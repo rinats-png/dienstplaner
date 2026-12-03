@@ -70,7 +70,7 @@ import { regelHinweise, uhrDauerAbweichend, spurGrund, spurHinweise, pauseZuLang
 import { neueServermitteilungen } from "../lib/mitteilungen.mjs";
 import { bestaetigtAm, bestaetigungEntfernen } from "../lib/mailbestaetigung.mjs";
 import { zustellen, pushSchluessel, geraetAbmelden, geraetAusRumpf, personBereinigen, zustellStatusEigene } from "../lib/versand.mjs";
-import { auskunftBauen, protokollZurPerson, kontoFuerAuskunft, AUSKUNFT_FUER_ANDERE } from "../lib/auskunft.mjs";
+import { auskunftBauen, auskunftQuelleLeitung, protokollZurPerson, kontoFuerAuskunft, AUSKUNFT_FUER_ANDERE } from "../lib/auskunft.mjs";
 import { modulProtokollZeilen, bestandOhneModuleinstellungen, BRANCHENMODULE } from "../lib/branchenmodule.mjs";
 import { wachbuchAnhaengen, wachbuchEintragRolle, WACHBUCH_RUMPF_MAX, WB } from "../lib/modul-wachbuchweg.mjs";
 import { bereichsprotokollArchivieren, bereichsprotokollArchivierbar, ARCHIV_ENTFERNEN_FREIGEGEBEN, ARCHIV_ENTFERNEN_GESPERRT,
@@ -3704,7 +3704,8 @@ async function behandeln(req, context, ctx) {
       /* Die Person selbst bekommt ihren vollständigen Datensatz; die Leitung
          den Betrieb in ihrer eigenen Sicht — keine Erweiterung der Rechte. */
       const quelle = selbst ? mitA.bestand : bestandFuerRolle(mitA.bestand, s);
-      const mA = eigenerMandant(quelle, s);
+      /* P18-6 (mit P18-10 a): die Leitung bekommt die Entwurfszellen der Person in ihrer Lesesicht dazu (dunkel). */
+      const mA = selbst ? eigenerMandant(quelle, s) : auskunftQuelleLeitung(eigenerMandant(quelle, s), eigenerMandant(mitA.bestand, s), s);
       if (!mA) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
       const pid = selbst ? s.person : angefragt;
       const personA = (mA.personen || []).find((x) => x && String(x.id) === String(pid));
@@ -4091,7 +4092,7 @@ async function behandeln(req, context, ctx) {
       /* Den zurückzuspielenden Stand aus einem gelesenen Stand bauen und prüfen (Form, Orte). Zweimal benutzt:
          vor der Raumsperre für die Fachprüfung (P2-21) und unter der Sperre für den Tausch. Zurück kommt
          entweder eine fertige Antwort ({ ende }) oder der Stand ({ w }). */
-      const vorbereiten = async (jetztGelesen) => {
+      const vorbereiten = async (jetztGelesen, befunde = null) => {
         if (!jetztGelesen) return { ende: antwort({ fehler: "Kein Bestand vorhanden." }, 404) };
         if (etagW === undefined || etagW === null || String(etagW) !== String(jetztGelesen.stand))
           return { ende: antwort({ fehler: "konflikt",
@@ -4110,7 +4111,7 @@ async function behandeln(req, context, ctx) {
         const w = betriebWiederherstellen(jetztGelesen.bestand, alt2, s,
           { marke, sicherungsZeit: metaW?.metadata?.zeit || alt2.erzeugt || null,
             automatisch: metaW?.metadata?.automatisch === "ja",
-            zeitquelle: metaW?.metadata?.zeitquelle === "lesezeit" ? "lesezeit" : null });
+            zeitquelle: metaW?.metadata?.zeitquelle === "lesezeit" ? "lesezeit" : null, befunde });
         if (w.verweigert) {
           await protokoll("schreiben", kW, "abgewiesen", `wiederherstellen ${marke}: ${w.verweigert}`, wer);
           return { ende: antwort({ fehler: "Wiederherstellung nicht möglich.", text: w.verweigert }, w.status) };
@@ -4163,6 +4164,9 @@ async function behandeln(req, context, ctx) {
       }
       const berichtW = fachW.bericht;
       const berichtZeileW = wiederherstellungsBerichtZeile(berichtW);
+      /* P18-6 b (M-13): die Befunde dieser einen Prüfung gehen unter der Sperre als Parameter hinein (gleicher Stand). */
+      const befundeW = { sperrend: berichtW.sperrend, warnend: Math.max(0, berichtW.einteilungen - berichtW.sperrend),
+        orte: Array.isArray(fachW.sperrendeOrte) ? fachW.sperrendeOrte : [] };
       platzFreigeben();                                                     // die teure Rechnung ist vorbei
 
       /* Unter der Sperre des Raums: Die Prüfung „Stand unverändert", die
@@ -4178,7 +4182,7 @@ async function behandeln(req, context, ctx) {
           return antwort({ fehler: "konflikt",
             text: "Der Bestand hat sich geändert. Bitte neu laden und die Wiederherstellung erneut bestätigen.",
             etag: jetztGelesen.stand }, 409);
-        const unter = await vorbereiten(jetztGelesen);
+        const unter = await vorbereiten(jetztGelesen, befundeW);
         if ("ende" in unter) return unter.ende;
         const { w, ortNeuW } = unter;
         if (unter.abdruck !== vor.abdruck)
@@ -4248,6 +4252,8 @@ async function behandeln(req, context, ctx) {
           ? { bestandGroesse: { prozent: grW.prozent, warnung: true, ueberGrenze: grW.ueberGrenze,
               ...(grW.ueberGrenze ? { text: UEBER_GRENZE_TEXT } : {}) } } : {};
         return antwort({ ok: true, etag: ergW.stand, marke, fristen: w.fristen || null, fachpruefung: berichtW,
+          /* P18-6 b: Befunde und Hinweis auf die Nacharbeit für die Leitung (nur Monate im Entwurfsmodell). */
+          ...(w.pruefung ? { entwurfsmodellPruefung: w.pruefung } : {}),
           /* P2-26: nur, wenn geschützte Tage betroffen sind — sonst bleibt die Antwort wie bisher. */
           ...(zuordW.personenGeschuetzt ? { schichtzuordnungBericht: zuordW } : {}), ...hinweisW });
       });

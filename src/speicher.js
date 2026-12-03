@@ -612,10 +612,6 @@ export async function planMitteilungEntscheiden(id, entscheidung) {
   const { status, daten } = await ruf("plan-mitteilung-bestaetigen", { method: "POST", body: JSON.stringify({ id, entscheidung }) });
   return { status, daten: daten || {} };
 }
-/**
- * P18-9b-2: Entwurfszellen schreiben (POST /api/plan-entwurf, P18-7) — Rumpf { ym, basisVersion, marke, zellen }.
- * @param {any} rumpf @returns {Promise<{ status: number, daten: any }>}
- */
 /** POST /api/einsatz-zusagen (Review W10 M-12 (a)): Zusage auf ein Einsatzangebot der Planung. */
 export async function einsatzZusagen(rumpf) {
   const { status, daten } = await ruf("einsatz-zusagen", { method: "POST", body: JSON.stringify(rumpf) });
@@ -628,8 +624,21 @@ export async function einsatzAbsagen(rumpf) {
   return { status, daten: daten || {} };
 }
 
+/**
+ * P18-9b-2: Entwurfszellen schreiben (POST /api/plan-entwurf, P18-7) — Rumpf { ym, basisVersion, marke, zellen }.
+ * @param {any} rumpf @returns {Promise<{ status: number, daten: any }>}
+ */
 export async function planEntwurfSenden(rumpf) {
   const { status, daten } = await ruf("plan-entwurf", { method: "POST", body: JSON.stringify(rumpf) });
+  return { status, daten: daten || {} };
+}
+/**
+ * P18-10 b: Plan veröffentlichen (POST /api/plan-veroeffentlichen, P18-4) — Rumpf { ym, basisVersion, entwurf, bestaetigt?,
+ * bestaetigungen? }; ohne `bestaetigt` nur der Prüfmodus. Die Deutung steht in src/lib/entwurfsansicht.js.
+ * @param {any} rumpf @returns {Promise<{ status: number, daten: any }>}
+ */
+export async function planVeroeffentlichenSenden(rumpf) {
+  const { status, daten } = await ruf("plan-veroeffentlichen", { method: "POST", body: JSON.stringify(rumpf) });
   return { status, daten: daten || {} };
 }
 /**

@@ -319,7 +319,10 @@ describe("P18-5 Quelltext und Hinweis zur CENTRIC-Mitwirkung (8a offen)", () => 
     const r = await raum([m0]);
     await los(r, m0);
     for (const n of pub((await lesen(r)).bestand.mandanten[0])) expect(`${n.titel} ${n.text}`).not.toContain("CENTRIC");
-    expect(quelle("server/lib/plan-mitteilungen.mjs").split("HINWEIS_MITWIRKUNG").length).toBe(2);   // nur die Erklärung
+    /* P18-5 c: Erklärung und eine Verwendung, nur hinter MITWIRKUNG_HINWEIS_AUSGEBEN (aus; Test p18-5c). */
+    const q = quelle("server/lib/plan-mitteilungen.mjs");
+    expect(q.split("HINWEIS_MITWIRKUNG").length).toBe(3);
+    expect(q).toContain("if (hinweisAusgeben === true && mitwirkung instanceof Set && mitwirkung.has(pid)) text = `${text} ${HINWEIS_MITWIRKUNG}`;");
   });
 
   it("die Route stellt nach dem Schreiben zu, nur mit der Konstante", () => {

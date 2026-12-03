@@ -56,6 +56,7 @@ import { monatAbgeschlossen } from "./monatsabschluss.mjs";
 import { freigegebeneMonate, planFreigabeAktiv, istEntwurfstag } from "./planfreigabe.mjs";
 import { pruefeGestalt } from "./gestalt.mjs";
 import { RUECKGAENGIG_FELD, RUECKGAENGIG_GRENZE, RUECKGAENGIG_ID, aufbewahrenBis, rueckgaengigFaellig, rueckgaengigListe } from "./planer-rueckgaengig.mjs";
+import { entwurfsziel, entwurfVorbereiten, patchInEntwurf, rueckgaengigZiel, entwurfHashVon, KI_HERKUNFT, ZIEL_ENTWURF } from "./planer-entwurfsziel.mjs";
 
 /** Die Wege dieser Aktion (Pfad nach „/api/“). */
 export const PLANER_WEGE = Object.freeze(["planer-vorschlag", "planer-uebernahme", "planer-rueckgaengig", "planer-rueckgaengig-liste"]);
@@ -99,7 +100,7 @@ const STATUS = Object.freeze({
   "schreiben-fehlgeschlagen": 503, "planer-geschlossen": 503,
   /* Zustand (409): Planer-Freigabe und -Schalter, Zeit/Abschluss, Mehrfachklick, Konflikt, Grenze des Protokolls. */
   "planer-nicht-freigegeben": 409, "planer-pausiert": 409, "planer-im-betrieb-aus": 409, "vergangen": 409, "monat-abgeschlossen": 409,
-  "monat-veroeffentlicht": 409, "plan-sichtbar": 409,
+  "monat-veroeffentlicht": 409, "plan-sichtbar": 409, "benutzerkennung-fehlt": 409, "entwurf-unstimmig": 409,
   "bereits-uebernommen": 409, "uebernahme-laeuft": 409, "seit-vorschlag-geaendert": 409, "konflikt": 409, "protokoll-voll": 409,
   "bereits-rueckgaengig": 409, "seit-uebernahme-geaendert": 409, "bestaetigung-fehlt": 409, "anheftungen-unlesbar": 409, "zeit-ungueltig": 409,
 });
@@ -389,7 +390,7 @@ export async function vorschlagErzeugen({ store, sitzung, rumpf, jetzt }) {
      Abschluss unten auf frisch gelesenem Stand (bisheriger Datensatz, gehalten wie bisher). */
   const s = sitzungKopie(sitzung);
   const st = auftragStarten({ art: "vorschlag", besitz: v.besitz, m: v.m, ym, heute, basis: v.basis, optionen: { freigabe: kontext.freigabe },
-    abschluss: (erg) => vorschlagAbschliessen({ store, sitzung: s, ym, heute, jetzt, basis: v.basis, startBesitz: v.besitz, ergebnis: erg }) });
+    abschluss: (erg) => vorschlagAbschliessen({ store, sitzung: s, ym, heute, jetzt, basis: v.basis, entwurf: v.entwurf, startBesitz: v.besitz, ergebnis: erg }) });
   if (!st.ok) return nein(st.code, st.grund ? { grund: st.grund } : {});
   return { status: 202, ausgang: "erfolg", spur: "Planvorschlag: Auftrag angenommen", daten: { ok: true, auftragId: st.auftragId, zustand: st.zustand, ym } };
 }
@@ -403,11 +404,18 @@ export const sitzungKopie = (s) => Object.freeze({ bestand: s.bestand, betrieb: 
  */
 async function vorschlagVorpruefen(store, sitzung, ym, heute, jetzt) {
   const mit = await bestandLesenStreng(store, sitzung.bestand);
-  const m = eigener(mit, sitzung);
-  if (!m) return { absage: nein("betrieb-unbekannt") };
-  if (monatAbgeschlossen(m, ym)) return { absage: nein("monat-abgeschlossen") };
-  /* Sichtbarkeitssperre (T0): kein Vorschlag für einen Monat, dessen künftige Tage Beschäftigte schon sehen — nichts gerechnet. */
-  const sichtbar = sichtbarAbsage(m, tageDes(ym), heute);
+  const roh = eigener(mit, sitzung);
+  if (!roh) return { absage: nein("betrieb-unbekannt") };
+  if (monatAbgeschlossen(roh, ym)) return { absage: nein("monat-abgeschlossen") };
+  /* P18-12: im Monat mit Version (Entwurfsmodell) gerechnet auf „veröffentlicht ⊕ Entwurf“; sonst die Sichtbarkeitssperre (T0): kein Vorschlag
+     für einen Monat, dessen künftige Tage Beschäftigte schon sehen — nichts gerechnet. */
+  const ziel = entwurfsziel(roh, ym);
+  const ev = ziel ? entwurfVorbereiten(roh, ym, [], heute, sitzung.person) : null;
+  if (ev && ev.grund) return { absage: nein(ev.grund) };
+  const m = ev ? ev.sicht : roh;
+  /* Der Vorschlag ist auch an den Entwurf gebunden (Hash des Kopfes; Basis-Fingerprint um entwuerfe[ym].entwurf, P18-12). */
+  const entwurf = ev ? entwurfHashVon(ev.roh, ym) : null;
+  const sichtbar = ev ? null : sichtbarAbsage(m, tageDes(ym), heute);
   if (sichtbar) return { absage: sichtbar };
   const besitz = besitzAus(sitzung, m.id);
   const jetztMs = jetzt.getTime();
@@ -427,31 +435,31 @@ async function vorschlagVorpruefen(store, sitzung, ym, heute, jetzt) {
   if (bleibt.length >= G.gesamt || imRaum.length >= G.jeRaum) return { absage: nein("zu-viele-vorschlaege") };
   const basis = vorschlagBasis(m, ym);
   if (!basis) return { absage: nein("betrieb-ungueltig") };
-  return { m, besitz, basis, ersetzt, weg, bleibt, imRaum, G, jetztMs };
+  return { m, besitz, basis, entwurf, ersetzt, weg, bleibt, imRaum, G, jetztMs };
 }
 
 /**
  * Abschluss eines Vorschlag-Auftrags im Hauptfaden (B-4 Schritt 2): frisch lesen, dieselben Prüfungen wie vor dem Einreihen, Planungsgrundlage
  * vergleichen (abweichend ⇒ `veraltet`, nichts gehalten), dann der bisherige Datensatz. Die Planer-Freigabe gilt weiter (Notschalter PLANER_AN = false ⇒ abgelehnt).
  * Der Betrieb muss derselbe sein wie beim Start (startBesitz.mandantId; sonst `betrieb-unbekannt`, nichts gehalten).
- * @param {{ store: any, sitzung: any, ym: string, heute: string, jetzt: Date, basis: string, startBesitz: any, ergebnis: any }} e
+ * @param {{ store: any, sitzung: any, ym: string, heute: string, jetzt: Date, basis: string, entwurf: (string|null), startBesitz: any, ergebnis: any }} e
  * @returns {Promise<{ zustand: string, code?: string | null, status: number, daten: any }>}
  */
-async function vorschlagAbschliessen({ store, sitzung, ym, heute, jetzt, basis, startBesitz, ergebnis }) {
+async function vorschlagAbschliessen({ store, sitzung, ym, heute, jetzt, basis, entwurf, startBesitz, ergebnis }) {
   const fertig = (x) => ({ zustand: x.daten.ok === true ? "fertig" : "fehlgeschlagen", code: x.daten.ok === true ? null : x.daten.code, status: x.status, daten: x.daten });
   if (!planerFrei()) return fertig(nein("planer-nicht-freigegeben"));
   const v = await vorschlagVorpruefen(store, sitzung, ym, heute, jetzt);
   if (v.absage) return fertig(v.absage);
   if (v.besitz.mandantId !== startBesitz.mandantId) return fertig(nein("betrieb-unbekannt"));
-  if (v.basis !== basis) return { zustand: "veraltet", code: "seit-vorschlag-geaendert", status: 409, daten: null };
+  if (v.basis !== basis || v.entwurf !== entwurf) return { zustand: "veraltet", code: "seit-vorschlag-geaendert", status: 409, daten: null };
   const { m, besitz, ersetzt, weg, bleibt, imRaum, G, jetztMs } = v;
   const r = istObjekt(ergebnis) ? ergebnis.planer : null;
-  return fertig(vorschlagEintragen({ m, ym, heute, jetztMs, besitz, basis, ersetzt, weg, bleibt, imRaum, G, r,
+  return fertig(vorschlagEintragen({ m, ym, heute, jetztMs, besitz, basis, entwurf, ersetzt, weg, bleibt, imRaum, G, r,
     bericht: () => { if (ergebnis.berichtFehler === true) throw new Error("bericht"); return ergebnis.bericht; } }));
 }
 
 /** Der bisherige Datensatz zu einem gerechneten Vorschlag (synchron, ohne await: kein Wettlauf zwischen Prüfung der Grenzen und Eintragen). */
-function vorschlagEintragen({ m, ym, jetztMs, heute, besitz, basis, ersetzt, weg, bleibt, imRaum, G, r, bericht: berichtAusFaden }) {
+function vorschlagEintragen({ m, ym, jetztMs, heute, besitz, basis, entwurf = null, ersetzt, weg, bleibt, imRaum, G, r, bericht: berichtAusFaden }) {
   if (!r || r.status !== "ok") {
     const st = r && r.status;
     if (st === "pausiert") return nein("planer-pausiert");
@@ -474,7 +482,7 @@ function vorschlagEintragen({ m, ym, jetztMs, heute, besitz, basis, ersetzt, weg
     daten: { ok: true, vorschlag: null, ym, modus: r.modus, eintraege: [], offen: offenAnzahl, bericht, berichtGrund } };
   const id = `pv-${randomBytes(16).toString("hex")}`;
   const gueltigBisMs = jetztMs + VORSCHLAG_FRIST.hoechstMs;
-  VORSCHLAEGE.set(id, { id, besitz, ym, angelegt: jetztMs, gueltigBisMs, zustand: "offen", laeuft: false,
+  VORSCHLAEGE.set(id, { id, besitz, ym, angelegt: jetztMs, gueltigBisMs, zustand: "offen", laeuft: false, entwurf,
     vorschlag: Object.freeze({ status: "ok", ym, gesetzt: Object.freeze(gesetzt), basis }) });
   return { status: 201, ausgang: "erfolg", spur: `Planvorschlag erzeugt: ${gesetzt.length} Einteilungen`,
     daten: { ok: true, vorschlag: id, ym, modus: r.modus, gueltigBis: new Date(gueltigBisMs).toISOString(),
@@ -531,10 +539,17 @@ export async function uebernahmeAusfuehren({ store, sitzung, rumpf, jetzt }) {
       if (monatAbgeschlossen(m, v.ym)) return nein("monat-abgeschlossen");
       /* Sichtbarkeitssperre (T0) — nach Rolle, Besitz und Mandant, vor jeder Prüfung des Kerns; auch die Prüfung ohne Bestätigung. Auf dem frisch
          gelesenen Stand: ein seit dem Vorschlag freigegebener Monat sperrt tagesgenau. Der Vorschlag bleibt gehalten (nichts verbraucht). */
-      const sichtbar = sichtbarAbsage(m, a.auswahl.map((x) => x.datum), heute);
+      /* P18-12: im Monat mit Version schreibt die Übernahme in den Entwurf (gerechnet auf „veröffentlicht ⊕ Entwurf“); sonst die Sperre. */
+      const ziel = entwurfsziel(m, v.ym);
+      const ev = ziel ? entwurfVorbereiten(m, v.ym, a.auswahl.map((x) => x.datum), heute, sitzung.person) : null;
+      if (ev && ev.grund) return nein(ev.grund);
+      /* Der Entwurf hat sich seit dem Vorschlag geändert: verbraucht (wie eine geänderte Basis). */
+      if (ev && (v.entwurf || null) !== entwurfHashVon(ev.roh, v.ym)) { VORSCHLAEGE.delete(v.id); return nein("seit-vorschlag-geaendert"); }
+      const sichtbar = ziel ? null : sichtbarAbsage(m, a.auswahl.map((x) => x.datum), heute);
       if (sichtbar) return sichtbar;
+      const mr = ev ? ev.sicht : m;
       if (!bestaetigt) {
-        const p = /** @type {any} */ (uebernahmePruefen(m, v.ym, v.vorschlag, a.auswahl, kontext));
+        const p = /** @type {any} */ (uebernahmePruefen(mr, v.ym, v.vorschlag, a.auswahl, kontext));
         if (!p.ok) {
           if (p.grund === "seit-vorschlag-geaendert") VORSCHLAEGE.delete(v.id);
           return nein(p.grund, abgelehntAus(p));
@@ -542,17 +557,26 @@ export async function uebernahmeAusfuehren({ store, sitzung, rumpf, jetzt }) {
         return { status: 200, ausgang: "erfolg", spur: `Planvorschlag geprüft: ${p.eintraege.length} Einteilungen`,
           daten: { ok: true, geprueft: true, geschrieben: false, anzahl: p.eintraege.length } };
       }
-      const r = /** @type {any} */ (uebernahmeAnwenden(m, v.ym, v.vorschlag, a.auswahl, kontext));
+      const r = /** @type {any} */ (uebernahmeAnwenden(mr, v.ym, v.vorschlag, a.auswahl, kontext));
       if (!r.ok) {
         /* Der Stand hat sich seit dem Vorschlag geändert: der Vorschlag ist verbraucht, ein neuer muss gerechnet werden. */
         if (r.grund === "seit-vorschlag-geaendert") VORSCHLAEGE.delete(v.id);
         return nein(r.grund, abgelehntAus(r));
       }
-      const pa = patchAnwenden(m, r.patch);
-      if (!pa.ok) return nein("anwendung-fehlgeschlagen");
       const id = `pu-${randomBytes(16).toString("hex")}`;
-      const satz = { id, vorschlag: v.id, ...r.rueckgaengig, aufbewahrenBis: aufbewahrenBis(v.ym) };
-      let neuM = mitAenderungen(pa.mandant, r.aenderungen);
+      let neuM, satz;
+      if (ev) {
+        /* Entwurf: Zellen mit der Herkunft des Servers, nie `abweichungen`; keine Änderungseinträge (sichtbar wird erst die Veröffentlichung). */
+        const pe = patchInEntwurf(ev.roh, v.ym, r.patch, { herkunft: KI_HERKUNFT.vorschlag, am: kontext.jetzt, von: ev.von, version: ziel.version, heute });
+        if (!pe.ok) return nein(pe.grund);
+        neuM = pe.mandant;
+        satz = { id, vorschlag: v.id, ...r.rueckgaengig, ziel: ZIEL_ENTWURF, version: ziel.version, entwurfVorher: pe.vorher, aufbewahrenBis: aufbewahrenBis(v.ym) };
+      } else {
+        const pa = patchAnwenden(m, r.patch);
+        if (!pa.ok) return nein("anwendung-fehlgeschlagen");
+        neuM = mitAenderungen(pa.mandant, r.aenderungen);
+        satz = { id, vorschlag: v.id, ...r.rueckgaengig, aufbewahrenBis: aufbewahrenBis(v.ym) };
+      }
       neuM = mitProtokoll(neuM, r.protokoll, heute, false);
       if (!neuM) return nein("protokoll-voll");
       const rest = rueckgaengigFaellig(neuM, heute, { abgeschlossen: (ym) => monatAbgeschlossen(neuM, ym) }).rest;
@@ -596,21 +620,36 @@ export async function rueckgaengigAusfuehren({ store, sitzung, rumpf, jetzt }) {
     const gilt = rueckgaengigFaellig({ [RUECKGAENGIG_FELD]: [satz] }, heute, { abgeschlossen: (ym) => monatAbgeschlossen(m, ym) }).rest.length === 1;
     if (!gilt) return nein(monatAbgeschlossen(m, satz.ym) ? "monat-abgeschlossen" : "rueckgaengig-abgelaufen");
     /* Sichtbarkeitssperre (T0) wie beim Verbessern: auch die Rücknahme ändert keinen Tag, den Beschäftigte schon sehen (Prüfung und Ausführung). */
-    const sichtbar = sichtbarAbsage(m, tageDesSatzes(satz), heute, "rueckgaengig-ungueltig");
+    /* P18-12: Ziel des Datensatzes. Entwurf nur bei derselben Version; nach einer Veröffentlichung (oder ein Datensatz ohne Ziel in einem Monat
+       mit Version) nie — das schriebe den veröffentlichten Stand. */
+    const rz = rueckgaengigZiel(m, satz);
+    if ("grund" in rz) return nein(rz.grund, { hinweis: "entwurfsweg" });
+    const ev = rz.ziel ? entwurfVorbereiten(m, satz.ym, tageDesSatzes(satz), heute, sitzung.person) : null;
+    if (ev && ev.grund) return nein(ev.grund);
+    const sichtbar = rz.ziel ? null : sichtbarAbsage(m, tageDesSatzes(satz), heute, "rueckgaengig-ungueltig");
     if (sichtbar) return sichtbar;
+    const mr = ev ? ev.sicht : m;
     if (!bestaetigt) {
-      const p = /** @type {any} */ (rueckgaengigPruefen(m, satz.ym, satz, kontext));
+      const p = /** @type {any} */ (rueckgaengigPruefen(mr, satz.ym, satz, kontext));
       if (!p.ok) return nein(p.grund, abgelehntAus(p));
-      const probe = patchAnwenden(m, { abweichungen: Object.fromEntries(p.eintraege.map((e) => [e.schluessel, e.vorher])) });
+      const probe = patchAnwenden(mr, { abweichungen: Object.fromEntries(p.eintraege.map((e) => [e.schluessel, e.vorher])) });
       return { status: 200, ausgang: "erfolg", spur: `Planvorschlag Rücknahme geprüft: ${p.eintraege.length} Einteilungen`,
         daten: { ok: true, geprueft: true, geschrieben: false, anzahl: p.eintraege.length,
           unterbesetzt: probe.ok ? unterbesetztNach(probe.mandant, p.eintraege, heute) : null } };
     }
-    const r = /** @type {any} */ (rueckgaengigAnwenden(m, satz.ym, satz, kontext));
+    const r = /** @type {any} */ (rueckgaengigAnwenden(mr, satz.ym, satz, kontext));
     if (!r.ok) return nein(r.grund, abgelehntAus(r));
-    const pa = patchAnwenden(m, r.patch);
-    if (!pa.ok) return nein("anwendung-fehlgeschlagen");
-    let neuM = mitProtokoll(mitAenderungen(pa.mandant, r.aenderungen), r.protokoll, heute, true);
+    let neuM;
+    if (ev) {
+      const pe = patchInEntwurf(ev.roh, satz.ym, r.patch, { herkunft: KI_HERKUNFT.vorschlag, am: kontext.jetzt, von: ev.von, version: rz.ziel.version, heute,
+        zurueck: istObjekt(satz.entwurfVorher) ? satz.entwurfVorher : null });
+      if (!pe.ok) return nein(pe.grund);
+      neuM = mitProtokoll(pe.mandant, r.protokoll, heute, true);
+    } else {
+      const pa = patchAnwenden(m, r.patch);
+      if (!pa.ok) return nein("anwendung-fehlgeschlagen");
+      neuM = mitProtokoll(mitAenderungen(pa.mandant, r.aenderungen), r.protokoll, heute, true);
+    }
     const rest = rueckgaengigFaellig(neuM, heute, { abgeschlossen: (ym) => monatAbgeschlossen(neuM, ym) }).rest.filter((s) => s.id !== satz.id);
     const { [RUECKGAENGIG_FELD]: _weg, ...ohne } = neuM; // eslint-disable-line no-unused-vars
     neuM = rest.length ? { ...ohne, [RUECKGAENGIG_FELD]: rest } : ohne;
@@ -620,7 +659,7 @@ export async function rueckgaengigAusfuehren({ store, sitzung, rumpf, jetzt }) {
     if (!w.ok) return nein(w.code);
     return { status: 200, ausgang: "erfolg", spur: `Planvorschlag zurückgenommen: ${r.protokoll.anzahl} Einteilungen`,
       daten: { ok: true, geschrieben: true, anzahl: r.protokoll.anzahl, zeitraum: r.protokoll.zeitraum,
-        unterbesetzt: unterbesetztNach(neuM, eintraege, heute), etag: w.stand } };
+        unterbesetzt: unterbesetztNach(ev ? entwurfVorbereiten(neuM, satz.ym, [], heute, sitzung.person).sicht || neuM : neuM, eintraege, heute), etag: w.stand } };
   });
 }
 

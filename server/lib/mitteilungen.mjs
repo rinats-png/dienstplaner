@@ -52,6 +52,9 @@ export const ZUSTELLARTEN = {
   /* RB-4: Eingang einer Krankmeldung an Planung, Leitung und — wo sachlich erforderlich — die
      Schichtverantwortung (server/lib/krankmeldung.mjs, krankmeldungMitteilungen). Nur vom Server. */
   krankmeldungEingegangen: { mail: true, push: true, dringend: false },
+  /* Review W10 L-27: Zusage auf ein Einsatzangebot, an die anbietende Planung (einsatz-zusagen.mjs). Nicht dringend,
+     normales Versandlimit. Nur vom Server (Kennung n-einsatz-…). */
+  einsatzZugesagt: { mail: true, push: true, dringend: false },
 };
 
 export const TITEL_MAX = 120;

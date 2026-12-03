@@ -38,7 +38,7 @@
 import { fristen } from "./aufbewahrung.mjs";
 import { geplanterDienst, tagePlus } from "./zeiterfassung.mjs";
 import { accountLesenPerId } from "./accounts.mjs";
-import { BESTAETIGUNG_FELDER, wachbuchEigene, MODELL_FELDER_EIGEN } from "./sicht.mjs";
+import { BESTAETIGUNG_FELDER, wachbuchEigene, MODELL_FELDER_EIGEN, entwurfLesesicht } from "./sicht.mjs";
 import { modulprotokollPositiv } from "./branchenmodule.mjs";
 /* Eingefrorenes Ist mit aufgelöster Dienstart (Schema 2 verweist auf das Verzeichnis des Monats, WP-16 Nachtrag). */
 import { eingefrorenFuerPerson } from "./isteinfrieren.mjs";
@@ -165,6 +165,18 @@ function zuordnungenOhneKennungDritter(m, p) {
     const r = rolleVon(geaendertVon);
     return r ? { ...rest, geaendertVonRolle: r } : rest;
   }) };
+}
+
+/**
+ * P18-6 (mit P18-10 a): Quelle der Auskunft, die die Leitung über eine andere Person erstellt — ihre Sicht, dazu der Entwurf in ihrer
+ * Lesesicht (sicht.mjs entwurfLesesicht: dunkel, nur Planung und Leitung, nie die Altrolle „kunde“). Damit nennt die Auskunft die
+ * Entwurfszellen der Person wie die Selbstauskunft (gekennzeichnet, ohne `von`). Ohne Schalter oder Marke: die Sicht unverändert.
+ * @param {any} sichtM Betrieb in der Sicht der Leitung @param {any} rohM gespeicherter Betrieb @param {any} sitzung @param {any} [an] Schalter — nur für Prüfungen
+ */
+export function auskunftQuelleLeitung(sichtM, rohM, sitzung, an = undefined) {
+  if (!sichtM || typeof sichtM !== "object") return sichtM;
+  const e = entwurfLesesicht(rohM, sitzung, an);
+  return e && e.entwurfAbweichungen ? { ...sichtM, entwurfAbweichungen: e.entwurfAbweichungen } : sichtM;
 }
 
 /**

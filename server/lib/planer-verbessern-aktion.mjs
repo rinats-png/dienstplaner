@@ -44,6 +44,7 @@ import { auftragStarten } from "./planer-auftrag.mjs";
 import { bestandLesenStreng, unterRaumsperre } from "./bestand.mjs";
 import { monatAbgeschlossen } from "./monatsabschluss.mjs";
 import { RUECKGAENGIG_FELD, RUECKGAENGIG_GRENZE, RUECKGAENGIG_ID, aufbewahrenBis, rueckgaengigFaellig, rueckgaengigListe } from "./planer-rueckgaengig.mjs";
+import { entwurfsziel, entwurfVorbereiten, patchInEntwurf, rueckgaengigZiel, entwurfHashVon, KI_HERKUNFT, ZIEL_ENTWURF } from "./planer-entwurfsziel.mjs";
 
 /** Die Wege dieser Aktion (Pfad nach „/api/“). */
 export const VERBESSERN_WEGE = Object.freeze(["planer-verbessern", "planer-verbessern-uebernahme", "planer-verbessern-rueckgaengig", "planer-verbessern-ablehnen",
@@ -78,7 +79,7 @@ const STATUS = Object.freeze({
   "pruefung-fehlgeschlagen": 500, "anwendung-fehlgeschlagen": 500, "schreiben-unklar": 500,
   "schreiben-fehlgeschlagen": 503, "planer-geschlossen": 503,
   "planer-nicht-freigegeben": 409, "planer-pausiert": 409, "planer-im-betrieb-aus": 409, "vergangen": 409, "monat-abgeschlossen": 409,
-  "monat-veroeffentlicht": 409, "plan-sichtbar": 409, "benutzerkennung-fehlt": 409, "nicht-bewertet-unbestaetigt": 409,
+  "monat-veroeffentlicht": 409, "plan-sichtbar": 409, "benutzerkennung-fehlt": 409, "entwurf-unstimmig": 409, "nicht-bewertet-unbestaetigt": 409,
   "bereits-uebernommen": 409, "bereits-abgelehnt": 409, "uebernahme-laeuft": 409, "seit-vorschlag-geaendert": 409, "konflikt": 409, "protokoll-voll": 409,
   "bereits-rueckgaengig": 409, "seit-uebernahme-geaendert": 409, "bestaetigung-fehlt": 409, "anheftungen-unlesbar": 409, "zeit-ungueltig": 409, "angeheftet": 409,
 });
@@ -208,7 +209,7 @@ export async function verbessernVorschlag({ store, sitzung, rumpf, jetzt }) {
       const w = await verbessernVorpruefen(store, s, ym, heute, jetzt, kontextAus(s, jetzt), benutzer);
       if (w.absage) return fertig(w.absage);
       if (w.besitz.mandantId !== v.besitz.mandantId) return fertig(nein("betrieb-unbekannt"));   // derselbe Betrieb wie beim Start
-      if (w.basis !== v.basis) return { zustand: "veraltet", code: "seit-vorschlag-geaendert", status: 409, daten: null };
+      if (w.basis !== v.basis || w.entwurf !== v.entwurf) return { zustand: "veraltet", code: "seit-vorschlag-geaendert", status: 409, daten: null };
       /* Gebunden wird an die Grundlage, auf der GERECHNET wurde (v.basis), nie an die frisch gelesene: so bleibt die Basis-Prüfung der Übernahme wirksam. */
       return fertig(verbessernEintragen({ .../** @type {any} */ (w), basis: v.basis, ym, r: erg && typeof erg === "object" ? erg.verbessern : null }));
     } });
@@ -219,10 +220,17 @@ export async function verbessernVorschlag({ store, sitzung, rumpf, jetzt }) {
 /** Prüfungen vor dem Rechnen und im Abschluss (frisch gelesen): Betrieb, Abschluss, Sichtbarkeit, Sperre, Person, Grenzen nach Zahl, Basis. */
 async function verbessernVorpruefen(store, sitzung, ym, heute, jetzt, kontext, benutzer) {
   const mit = await bestandLesenStreng(store, sitzung.bestand);
-  const m = planerBetrieb(mit, sitzung);
-  if (!m) return { absage: nein("betrieb-unbekannt") };
-  if (monatAbgeschlossen(m, ym)) return { absage: nein("monat-abgeschlossen") };
-  const sichtbar = sichtbarAbsage(m, tageDes(ym), heute);
+  const roh = planerBetrieb(mit, sitzung);
+  if (!roh) return { absage: nein("betrieb-unbekannt") };
+  if (monatAbgeschlossen(roh, ym)) return { absage: nein("monat-abgeschlossen") };
+  /* P18-12: im Monat mit Version (Entwurfsmodell) begutachtet auf „veröffentlicht ⊕ Entwurf“; sonst die Sichtbarkeitssperre. */
+  const ziel = entwurfsziel(roh, ym);
+  const ev = ziel ? entwurfVorbereiten(roh, ym, [], heute, benutzer) : null;
+  if (ev && ev.grund) return { absage: nein(ev.grund) };
+  const m = ev ? ev.sicht : roh;
+  /* Die Liste ist auch an den Entwurf gebunden (Hash des Kopfes, P18-12). */
+  const entwurf = ev ? entwurfHashVon(ev.roh, ym) : null;
+  const sichtbar = ev ? null : sichtbarAbsage(m, tageDes(ym), heute);
   if (sichtbar) return { absage: sichtbar };
   const sperre = planerSperre(m, kontext);
   if (sperre) return { absage: nein(sperre) };
@@ -244,11 +252,11 @@ async function verbessernVorpruefen(store, sitzung, ym, heute, jetzt, kontext, b
   if (bleibt.length >= G.gesamt || imRaum.length >= G.jeRaum) return { absage: nein("zu-viele-vorschlaege") };
   const basis = vorschlagBasis(m, ym);
   if (!basis) return { absage: nein("betrieb-ungueltig") };
-  return { m, besitz, basis, ersetzt, weg, bleibt, imRaum, G, jetztMs };
+  return { m, besitz, basis, entwurf, ersetzt, weg, bleibt, imRaum, G, jetztMs };
 }
 
 /** Der bisherige Datensatz zu einer gerechneten Änderungsliste (synchron: kein Wettlauf zwischen Grenzen und Eintragen). */
-function verbessernEintragen({ ym, besitz, basis, ersetzt, weg, bleibt, imRaum, G, jetztMs, r }) {
+function verbessernEintragen({ ym, besitz, basis, entwurf = null, ersetzt, weg, bleibt, imRaum, G, jetztMs, r }) {
   if (!r || r.ok !== true) return engineNein(r);
   const liste = r.aenderungen.map((x) => Object.freeze({ typ: x.typ, datum: x.datum, dienstId: x.dienstId, vonPersonId: x.vonPersonId, nachPersonId: x.nachPersonId, grund: x.grund }));
   if (liste.length > VERBESSERN_GRENZE.aenderungen) return nein("vorschlag-ungueltig");
@@ -264,7 +272,7 @@ function verbessernEintragen({ ym, besitz, basis, ersetzt, weg, bleibt, imRaum, 
   if (!liste.length) return { status: 200, ausgang: "erfolg", spur: "Verbessern: 0 Änderungen", daten: { ok: true, vorschlag: null, aenderungen: [], ...gemeinsam } };
   const id = `vv-${randomBytes(16).toString("hex")}`;
   const gueltigBisMs = jetztMs + VERBESSERN_FRIST.hoechstMs;
-  LISTEN.set(id, { id, besitz, ym, angelegt: jetztMs, gueltigBisMs, zustand: "offen", laeuft: false, basis, aenderungen: Object.freeze(liste),
+  LISTEN.set(id, { id, besitz, ym, angelegt: jetztMs, gueltigBisMs, zustand: "offen", laeuft: false, basis, entwurf, aenderungen: Object.freeze(liste),
     nichtBewertet: Object.freeze(nichtBewertet) });
   return { status: 201, ausgang: "erfolg", spur: `Verbessern: ${liste.length} Änderungen vorgeschlagen`,
     daten: { ok: true, vorschlag: id, gueltigBis: new Date(gueltigBisMs).toISOString(),
@@ -321,17 +329,22 @@ export async function verbessernUebernahme({ store, sitzung, rumpf, jetzt }) {
       if (LISTEN.get(v.id) !== v) return nein("vorschlag-unbekannt");   // verdrängt oder verbraucht (Review #623 D1)
       const heute = betriebstag(jetzt);
       if (monatAbgeschlossen(m, v.ym)) return nein("monat-abgeschlossen");
-      const sichtbar = sichtbarAbsage(m, a.auswahl.map((x) => x.datum), heute);
+      /* P18-12: im Monat mit Version schreibt die Übernahme in den Entwurf (gerechnet auf „veröffentlicht ⊕ Entwurf“); sonst die Sperre. */
+      const ziel = entwurfsziel(m, v.ym);
+      const sichtbar = ziel ? null : sichtbarAbsage(m, a.auswahl.map((x) => x.datum), heute);
       if (sichtbar) return sichtbar;
       const sperre = planerSperre(m, kontext);
       if (sperre) return nein(sperre);
       if (!imBetrieb(m, benutzer)) return nein("benutzerkennung-fehlt");
       if (a.auswahl.some((x) => x.datum <= heute)) return nein("vergangen");
-      const basis = vorschlagBasis(m, v.ym);
-      if (!basis || basis !== v.basis) { LISTEN.delete(v.id); return nein("seit-vorschlag-geaendert"); }
+      const ev = ziel ? entwurfVorbereiten(m, v.ym, a.auswahl.map((x) => x.datum), heute, benutzer) : null;
+      if (ev && ev.grund) return nein(ev.grund);
+      const mr = ev ? ev.sicht : m;
+      const basis = vorschlagBasis(mr, v.ym);
+      if (!basis || basis !== v.basis || (ev && (v.entwurf || null) !== entwurfHashVon(ev.roh, v.ym))) { LISTEN.delete(v.id); return nein("seit-vorschlag-geaendert"); }
       /* NEU geprüft auf genau diesem Stand: die gewählte Teilmenge gemeinsam, Rang am Server (nie die Wirkung der gehaltenen Liste). */
       /** @type {any} */
-      const nr = verbesserungNachrechnen(m, v.ym, a.auswahl, { heute });
+      const nr = verbesserungNachrechnen(mr, v.ym, a.auswahl, { heute });
       if (!nr.ok) return engineNein(nr);
       if (nr.nichtBewertet.some((x) => !v.nichtBewertet.includes(x))) return nein("nicht-bewertet-unbestaetigt", { nichtBewertet: [...nr.nichtBewertet] });
       const ergebnis = { anzahl: a.auswahl.length, nichtGewaehlt: a.rest.length, zeitraum: zeitraumAus(a.auswahl), wirkung: nr.wirkung, nichtBewertet: [...nr.nichtBewertet] };
@@ -340,13 +353,22 @@ export async function verbessernUebernahme({ store, sitzung, rumpf, jetzt }) {
       /* Das nicht Bewertete muss AUSDRÜCKLICH bestätigt sein (eigenes Feld, nicht allein durch `bestaetigt`; die Oberfläche zeigt es vorher). */
       if (rumpf.nichtBewertetBestaetigt !== true) return nein("bestaetigung-fehlt", { nichtBewertet: [...nr.nichtBewertet] });
       /** @type {any} */
-      const r = ersetzenAnwenden(m, v.ym, a.auswahl, kontext, { benutzer, basis: v.basis, variante: VERBESSERN_VARIANTE });
+      const r = ersetzenAnwenden(mr, v.ym, a.auswahl, kontext, { benutzer, basis: v.basis, variante: VERBESSERN_VARIANTE });
       if (!r.ok) return nein(r.grund);
-      const pa = patchAnwenden(m, r.patch);
-      if (!pa.ok) return nein("anwendung-fehlgeschlagen");
       const id = `pu-${randomBytes(16).toString("hex")}`;
-      const satz = { id, vorschlag: v.id, ...r.rueckgaengig, aufbewahrenBis: aufbewahrenBis(v.ym) };
-      let neuM = planerAenderungen(pa.mandant, r.aenderungen);
+      let neuM, satz;
+      if (ev) {
+        /* Entwurf: Zellen mit der Herkunft des Servers, nie `abweichungen`; keine Änderungseinträge (sichtbar wird erst die Veröffentlichung). */
+        const pe = patchInEntwurf(ev.roh, v.ym, r.patch, { herkunft: KI_HERKUNFT.verbessern, am: kontext.jetzt, von: ev.von, version: ziel.version, heute });
+        if (!pe.ok) return nein(pe.grund);
+        neuM = pe.mandant;
+        satz = { id, vorschlag: v.id, ...r.rueckgaengig, ziel: ZIEL_ENTWURF, version: ziel.version, entwurfVorher: pe.vorher, aufbewahrenBis: aufbewahrenBis(v.ym) };
+      } else {
+        const pa = patchAnwenden(m, r.patch);
+        if (!pa.ok) return nein("anwendung-fehlgeschlagen");
+        neuM = planerAenderungen(pa.mandant, r.aenderungen);
+        satz = { id, vorschlag: v.id, ...r.rueckgaengig, aufbewahrenBis: aufbewahrenBis(v.ym) };
+      }
       neuM = planerProtokoll(neuM, { ...r.protokoll, vorgang: v.id }, heute, false);
       if (!neuM) return nein("protokoll-voll");
       if (a.rest.length) {
@@ -394,22 +416,39 @@ export async function verbessernRueckgaengig({ store, sitzung, rumpf, jetzt }) {
     const heute = betriebstag(jetzt);
     const gilt = rueckgaengigFaellig({ [RUECKGAENGIG_FELD]: [satz] }, heute, { abgeschlossen: (ym) => monatAbgeschlossen(m, ym) }).rest.length === 1;
     if (!gilt) return nein(monatAbgeschlossen(m, satz.ym) ? "monat-abgeschlossen" : "rueckgaengig-abgelaufen");
-    const sichtbar = sichtbarAbsage(m, planerSatzTage(satz), heute, "rueckgaengig-ungueltig");
+    /* P18-12: Ziel des Datensatzes — Entwurf nur bei derselben Version, nie der veröffentlichte Stand. */
+    const rz = rueckgaengigZiel(m, satz);
+    if ("grund" in rz) return nein(rz.grund, { hinweis: "entwurfsweg" });
+    const sichtbar = rz.ziel ? null : sichtbarAbsage(m, planerSatzTage(satz), heute, "rueckgaengig-ungueltig");
     if (sichtbar) return sichtbar;
     if (!imBetrieb(m, benutzer)) return nein("benutzerkennung-fehlt");
+    const ev = rz.ziel ? entwurfVorbereiten(m, satz.ym, planerSatzTage(satz), heute, benutzer) : null;
+    if (ev && ev.grund) return nein(ev.grund);
+    const mr = ev ? ev.sicht : m;
     if (!bestaetigt) {
-      const p = /** @type {any} */ (ersetzenRueckgaengigPruefen(m, satz.ym, satz, kontext));
+      const p = /** @type {any} */ (ersetzenRueckgaengigPruefen(mr, satz.ym, satz, kontext));
       if (!p.ok) return nein(p.grund, abgelehntAus(p));
-      const probe = patchAnwenden(m, { abweichungen: Object.fromEntries(p.eintraege.map((e) => [e.schluessel, e.vorher])) });
+      const probe = patchAnwenden(mr, { abweichungen: Object.fromEntries(p.eintraege.map((e) => [e.schluessel, e.vorher])) });
       return { status: 200, ausgang: "erfolg", spur: `Verbessern Rücknahme geprüft: ${p.eintraege.length / 2} Änderungen`,
         daten: { ok: true, geprueft: true, geschrieben: false, anzahl: p.eintraege.length / 2,
-          warnung: probe.ok ? warnungNach(m, probe.mandant, p.eintraege, heute) : WARNUNG_UNBEWERTBAR } };
+          warnung: probe.ok ? warnungNach(mr, probe.mandant, p.eintraege, heute) : WARNUNG_UNBEWERTBAR } };
     }
-    const r = /** @type {any} */ (ersetzenRueckgaengigAnwenden(m, satz.ym, satz, kontext, { benutzer, variante: VERBESSERN_VARIANTE }));
+    const r = /** @type {any} */ (ersetzenRueckgaengigAnwenden(mr, satz.ym, satz, kontext, { benutzer, variante: VERBESSERN_VARIANTE }));
     if (!r.ok) return nein(r.grund, abgelehntAus(r));
-    const pa = patchAnwenden(m, r.patch);
-    if (!pa.ok) return nein("anwendung-fehlgeschlagen");
-    let neuM = planerProtokoll(planerAenderungen(pa.mandant, r.aenderungen), { ...r.protokoll, vorgang: satz.id }, heute, true);
+    let neuM, nachher;
+    if (ev) {
+      const pe = patchInEntwurf(ev.roh, satz.ym, r.patch, { herkunft: KI_HERKUNFT.verbessern, am: kontext.jetzt, von: ev.von, version: rz.ziel.version, heute,
+        zurueck: istObjekt(satz.entwurfVorher) ? satz.entwurfVorher : null });
+      if (!pe.ok) return nein(pe.grund);
+      const pn = patchAnwenden(mr, r.patch);
+      nachher = pn.ok ? pn.mandant : null;
+      neuM = planerProtokoll(pe.mandant, { ...r.protokoll, vorgang: satz.id }, heute, true);
+    } else {
+      const pa = patchAnwenden(m, r.patch);
+      if (!pa.ok) return nein("anwendung-fehlgeschlagen");
+      neuM = planerProtokoll(planerAenderungen(pa.mandant, r.aenderungen), { ...r.protokoll, vorgang: satz.id }, heute, true);
+      nachher = neuM;
+    }
     const rest = rueckgaengigFaellig(neuM, heute, { abgeschlossen: (ym) => monatAbgeschlossen(neuM, ym) }).rest.filter((s) => s.id !== satz.id);
     const { [RUECKGAENGIG_FELD]: _weg, ...ohne } = neuM; // eslint-disable-line no-unused-vars
     neuM = rest.length ? { ...ohne, [RUECKGAENGIG_FELD]: rest } : ohne;
@@ -417,7 +456,7 @@ export async function verbessernRueckgaengig({ store, sitzung, rumpf, jetzt }) {
       (x) => !rueckgaengigListe(x).some((s) => s.id === satz.id) && hat(x, "abweichungen"), sitzung);
     if (!w.ok) return nein(w.code);
     return { status: 200, ausgang: "erfolg", spur: `Verbessern zurückgenommen: ${r.protokoll.anzahl} Änderungen`,
-      daten: { ok: true, geschrieben: true, anzahl: r.protokoll.anzahl, zeitraum: r.protokoll.zeitraum, warnung: warnungNach(m, neuM, satz.eintraege, heute), etag: w.stand } };
+      daten: { ok: true, geschrieben: true, anzahl: r.protokoll.anzahl, zeitraum: r.protokoll.zeitraum, warnung: nachher ? warnungNach(mr, nachher, satz.eintraege, heute) : WARNUNG_UNBEWERTBAR, etag: w.stand } };
   });
 }
 
@@ -495,7 +534,9 @@ export async function verbessernRueckgaengigListe({ store, sitzung, rumpf, jetzt
     /* Je Änderung zwei Schlüssel (von und nach): ungerade Zahl, leer oder unlesbar → nicht anbieten (die Rücknahme würde ihn ohnehin ablehnen). */
     if (!tage.length || tage.length % 2 !== 0 || !tage.every((d) => TAG.test(d))) continue;
     const sortiert = [...tage].sort();
-    const sperre = planerSichtbarGrund(m, tage, heute, "rueckgaengig-ungueltig");
+    /* P18-12: ein Entwurfs-Datensatz ist nur bei derselben Version frei; ein Datensatz ohne Ziel im Monat mit Version ist gesperrt. */
+    const rz = rueckgaengigZiel(m, s);
+    const sperre = "grund" in rz ? { grund: rz.grund } : rz.ziel ? null : planerSichtbarGrund(m, tage, heute, "rueckgaengig-ungueltig");
     eintraege.push({ am: String(s.am || ""), uebernahme: s.id, ym: s.ym, anzahl: tage.length / 2, von: sortiert[0], bis: sortiert[sortiert.length - 1],
       rueckgaengigBis: aufbewahrenBis(s.ym), gesperrt: sperre ? sperre.grund : null });
   }

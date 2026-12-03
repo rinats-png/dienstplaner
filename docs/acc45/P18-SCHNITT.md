@@ -139,9 +139,26 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
     Mitteilungsrecht anlegen; nur `planFreigegeben` ist nach RB-1 auf `darfPlanFreigeben` beschränkt. Mit eingeschaltetem
     Modell bekommt `planGeaendert` eine amtliche Bedeutung. Zu entscheiden: bei an wie `planFreigegeben` nur
     `darfPlanFreigeben`? Nicht vorweggenommen.
-  - **Offene Entscheidung I-11 (Review W6b, für P18-8):** Der Zweig „erste Version“ vergleicht gegen Version 0; wer im Monat
+  - **I-11 (Review W6b, für P18-8; gelöst durch P18-5 b unten):** Der Zweig „erste Version“ vergleicht gegen Version 0; wer im Monat
     nur unveränderte Dienste hat, stünde nicht in der Differenz. Mit der Migration (P18-8) fachlich zu klären, ob und an wen
     eine erste Version mitgeteilt wird (heute: Migration ohne Mitteilung).
+  - **P18-5 b (ENTSCHEIDUNG-ABSCHLUSS-2026-12-03 §4, löst I-11):** Als erste Veröffentlichung gilt die, vor der der Monat
+    noch keine Version der Art `veroeffentlichung` oder `sofortaenderung` hatte. Das gilt auch nach Migration oder
+    Wiederherstellung.
+    - Sie geht als `planFreigegeben` an alle, die künftig im Monat eingeplant sind; die Differenz wird gegen einen leeren
+      Plan gebildet.
+    - Ist der Plan gegenüber der migrierten Fassung unverändert, geht keine Mitteilung hinaus.
+    - Danach geht `planGeaendert` nur an die Geänderten. Die Kennung je Monat, Version und Person verhindert
+      Mehrfachversand.
+    - Test `pruefungen/entwuerfe-p18-5b-erste-veroeffentlichung.test.js`.
+  - **P18-5 c (§4, Kennzeichnung nur bei tatsächlicher Mitwirkung):**
+    - Mitwirkung ist eine mit der Version wirksame Zelle (künftiger Tag) mit Herkunft `centric-vorschlag` oder
+      `centric-verbessern`.
+    - Der Verlauf der Version trägt `mitwirkung` als Zahl, ohne Namen.
+    - Der Hinweis geht nur an Personen mit einer solchen Zelle und nur, wenn `MITWIRKUNG_HINWEIS_AUSGEBEN` an ist. Heute
+      ist er aus (8a offen).
+    - Vorlage für die Rechtsprüfung: `docs/acc45/P18-KI-KENNZEICHNUNG-RECHTSPRUEFUNG.md`.
+    - Test `pruefungen/entwuerfe-p18-5c-mitwirkung.test.js`.
   - Review W6b zu P18-6, I-8 (zur Kenntnis): Nach einer Wiederherstellung passt der gespeicherte `inhalt` eines ganz
     vergangenen Monats nicht mehr zu dessen Inhalt. Kein Vergleich baut darauf: `berechnen` weist vergangene Monate vorher ab.
 
@@ -164,6 +181,32 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
   P18-6 braucht eine bewusste Regel, damit die veröffentlichte Version nie zurückläuft (Version nur aufsteigend; eine
   zurückgespielte ältere Plandatenlage wird eine neue Version `wiederherstellung`, Review W6b).
 - **Pflicht-Mutation:** Wiederherstellung übernimmt einen Entwurf ohne `plan.publish`; Version läuft zurück.
+- **P18-6 b (ENTSCHEIDUNG-ABSCHLUSS-2026-12-03 §4, „Wiederherstellung als neue geprüfte Fassung“; Koordinator E-1 und
+  Review W10 M-13 zu 7e7821ac):** Nur für Monate im Entwurfsmodell; P2-21 bleibt für das alte Modell unverändert.
+  - Geprüft wird einmal: die budgetierte, asynchrone Fachprüfung der Route (`wiederherstellungsPruefung`, P2-21) vor der
+    Raumsperre. Unter der Sperre gehen ihre Zahlen bei gleichem Stand als Parameter `befunde` an `betriebWiederherstellen`
+    (keine zweite, synchrone Prüfung in `sicherungen.mjs`).
+  - `sperrend = 0`: neue Version `wiederherstellung` als gültiger Plan; `befunde: { sperrend, warnend }` im Verlaufseintrag
+    (Form in `pruefeEntwurfsmodell`, nur bei `wiederherstellung`).
+  - `sperrend > 0`: Der Restore wird nicht abgelehnt (Notweg, keine Daten verloren). Die zurückgespielten künftigen
+    Plandaten eines Monats kommen als Entwurf (`entwurfAbweichungen`, Herkunft `wiederherstellung`, Basis = heutiger
+    veröffentlichter Wert); der veröffentlichte Plan bleibt der heutige. Ändern Tage bis heute den Inhalt, entsteht dafür
+    wie bisher eine Version `wiederherstellung` (mit den Befunden), und der Entwurf baut auf ihr auf.
+  - Veröffentlicht wird nur über den normalen Weg. Dort wird gegen den veröffentlichten Plan geprüft; der Verstoß ist neu
+    und sperrt, bis er behoben ist.
+  - Die Leitung sieht die Befunde und den Hinweis auf die Nacharbeit in der Antwort (`entwurfsmodellPruefung`).
+  - Review W10 zu 98160fbe: L-35 auch heute bleibt bei `sperrend > 0` veröffentlicht (gepinnt, keine Entwurfszelle; der Tag
+    steht im Hinweis, Änderungen am heutigen Tag über den Sofortweg). L-36 (Entscheidung): zurückgespielte Stammdaten
+    bleiben als Notweg zulässig; die Antwort trägt bei Entwurfsmodell-Monaten immer `entwurfsmodellPruefung`
+    (`sperrend, warnend, entwurf, heute, sofort, ersetzt, hinweis?`). Sperrende Befunde auf dem veröffentlichten Plan stehen
+    mit Person und Tag als „wirkt sofort, bitte über den Sofortweg auflösen“ darin (Orte aus `wiederherstellungsPruefung`,
+    `sperrendeOrte`, höchstens 50 — nur in der Antwort, nie im Bericht oder Protokoll). I-r: Hinweis auf über heute hinaus
+    wirkende Befunde. Info: eine laufende Vorlage „zur Prüfung“, die die Wiederherstellung ersetzt, nennt der Hinweis.
+  - Review W10 zu 1a789452: M-16 ein Monat zählt bis einschließlich seines letzten Tages (heute = Monatsletzter: gepinnt
+    bzw. neue Version; vorher entfiel der Monat, der Wert lag live und die Version war veraltet). Tests für Mai, Februar,
+    Jahresende. L-38: ohne `sperrendeOrte` bleibt `sofort` leer.
+  - Mitteilungen gibt es weiterhin keine. Der Verlauf wird nur angehängt.
+  - Test `pruefungen/entwuerfe-p18-6b-wiederherstellung-geprueft.test.js`.
 - **Hängt an:** P18-2. Kann parallel zu P18-3 bis P18-5 laufen.
 - **Gebaut (2026-12-03, nach P18-4b):**
   - Aufbewahrung: `veroeffentlichung[ym]` und `entwuerfe[ym]` gehen mit der Plandatenfrist, wenn der ganze Monat aus der Frist
@@ -185,7 +228,12 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
     behandeln.
   - Review W10 I-1 (behoben): Das Räumen der Abbilder im Datenschutzlauf hat einen eigenen Fehlerweg (`vermerk.fehler`,
     Grund `abbilder: …`); die übrigen Schritte des Raums laufen weiter.
-  - Noch offen: Export (Leitung vollständig) und die Auskunft der Leitung über andere (mit P18-10 a).
+  - Gebaut (2026-12-03, dunkel): Export und Auskunft der Leitung.
+    - Die Vollausgabe der Leitung trägt `veroeffentlichung`, `entwuerfe` und `entwurfAbweichungen`
+      (`sicherungen.mjs EXPORT_ENTWURFSMODELL`); der Sicherungsschlüssel trägt sie nie.
+    - Die Auskunft der Leitung über eine andere Person nimmt die Entwurfszellen aus ihrer Lesesicht
+      (`auskunft.mjs auskunftQuelleLeitung`, sicht.mjs `entwurfLesesicht`): gekennzeichnet, ohne `von`, nie für die Altrolle „kunde“.
+    - Test `pruefungen/entwuerfe-p18-6d-auskunft-export.test.js`.
 
 ### P18-7 Entwurfs-Schreibweg am Server (T3, Teil 1) — 1,5–3 PT
 
@@ -225,7 +273,7 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
     gewöhnlichen PUT); Ändern bleibt gesperrt.
   - Review W10 L-2 (behoben): Die Pauschalausnahme `!loeschweg` ist gestrichen; auch der Löschlauf geht durch die Sperre,
     die das fristgerechte Löschen selbst durchlässt.
-  - Review W6b I-12 (zur Kenntnis, offen): Die Hinweiszahlen rechnen über alle künftigen Entwurfszellen des Monats, für eine
+  - Review W6b I-12 (erledigt mit Review W13 L-2, siehe unten: Kandidat nur aus den Zellen des Bereichs): Die Hinweiszahlen rechnen über alle künftigen Entwurfszellen des Monats, für eine
     Schichtverantwortung also auch fremde Einheiten (nur Zahlen). Sauberer: Kandidat nur aus den Zellen der Anfrage oder
     dem Bereich — mit P18-10 (Sicht) zu entscheiden.
   - **Harte Einschaltbedingung (Koordinator 2026-12-03):** Vor dem Einschalten muss P18-8 den Sofortweg bringen und klären,
@@ -501,6 +549,24 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
 - **c) Beschäftigte (1–2 PT):** „Stand vom … (Version N)“ in Meine Schichten, Mobil und Offline-Hinweis (`sw.js`). Einhängen
   in `mobil.jsx` durch W3.
 - Je Lieferung Browserprobe 1440/390 hell/dunkel mit axe.
+- **Gebaut: b), noch nicht eingehängt (dunkel):**
+  - Bibliothek `src/lib/entwurfsansicht.js`, im Kern rein:
+    - `differenzListe`: veröffentlicht → Entwurf, Herkunft, Konflikt wie Konfliktmodell 2.5 des Servers; verfallene
+      Zellen werden gezählt.
+    - Rümpfe für Verwerfen (eine, mehrere, alle Zellen; `wert: null`) und für die Konfliktlösung je Zelle („meins“ schreibt
+      den Entwurfswert neu auf die heutige Basis, `folge` bei Entfernen; „veroeffentlicht“ verwirft).
+    - Veröffentlichen in zwei Schritten: zuerst der Prüfmodus, dann mit `bestaetigt`. Bei `bestaetigung-noetig` gehen die
+      Bestätigungen (Aktion `veroeffentlichen`) mit dem zweiten Versuch.
+    - Aktionen über `kontext` (ref, melde, wer, serverstandNachladen).
+  - `src/speicher.js planVeroeffentlichenSenden`.
+  - Komponente `src/komponenten/entwurfsansicht.jsx` (`EntwurfAnsicht { sitz, ym, kontext }`): ohne Schalter, Marke oder
+    plan.publish rendert sie nichts.
+  - Tests `entwuerfe-p18-10b`, `-10b2`.
+  - **Einhängen (W3, App.jsx):** im Monatsplan (Ansicht „plan“) unter der Freigabeleiste
+    `<EntwurfAnsicht sitz={sitz} ym={ym} kontext={k} />`, mit `k` = `aktKontext` (der Kontext, den `aktionenPlan` bekommt, App.jsx). Die bisherige
+    Schaltfläche „Plan freigeben“ ist im aktivierten Betrieb dann durch „Veröffentlichen …“ ersetzt
+    (`FreigabeKnopf` ausblenden, wenn `entwurfAktiv(m)`).
+  - Browserprobe mit axe nach dem Einhängen.
 - **Gebaut: Leseteil von a), vorgezogen (Koordinator 2026-12-03, Entscheidung 2; Voraussetzung für den Entwurfsweg der
   Oberfläche, I-3):** `sicht.mjs entwurfLesesicht`, nur in der Antwort (`rechte.mjs bestandFuerAntwort`, wie `klaerung`),
   nicht in `bestandFuerRolle` (Auskunft, Import, Faktenpaket). Keine neue GET-Route; die Felder bleiben außerhalb jedes
@@ -549,6 +615,28 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
   Setzt voraus: mindestens eine Leitungs- oder Planungsperson mit persönlichem Zugang (B-3).
 - **c) Rückweg (0,5–1 PT):** 14 Kalendertage, nur ohne Version > 1 und ohne entgegenstehende Änderungen; eigener Serverweg.
 - **Pflicht-Mutationen:** Migration ohne Bestätigung; Rückweg nach Version 2.
+- **Stand 2026-12-03:** a) bis c) sind noch nicht gebaut.
+- **Review W10 I-m, Baustein gebaut:** `entwurfsmodell.mjs migrationVermerken(m, ym, { am, von, rolle })` ist der
+  Baustein für b).
+  - Hat der Monat schon eine Veröffentlichung, bleibt sie unverändert. Sonst entsteht Version 1 `migration` mit
+    Verlauf, und die Freigabe wird gespiegelt.
+  - Eine Migration kann damit keinen Verlauf erzeugen, der nur aus `migration` besteht. Sonst gälte die nächste
+    Veröffentlichung wieder als „erste“ (P18-5 b).
+  - Test in `entwuerfe-p18-5c`: Migration über einen veröffentlichten Monat, danach Veröffentlichen; benachrichtigt
+    wird nur, wer geändert ist.
+- **A-4, gebaut (dunkel):** Aktivierung je Betrieb, `server/lib/entwurfsmodell-aktivierung.mjs`. ENTWURFSMODELL_AN
+  bleibt der globale Notaus.
+  - `POST /api/mitbestimmungsnachweis` nimmt einen strukturierten Datensatz an:
+    - Vertretung (BR, PR, MAV oder keine) und Vereinbarungen (Art, Bezeichnung, Datum, Gegenstand, Fundstelle);
+      ohne Vertretung eine Begründung.
+    - Den Hinweis, dass der Nachweis keine Rechtsgrundlage ersetzt.
+    - Der Verlauf hält je Stand nur einen Hash der Vereinbarungen und wird nie gekürzt.
+  - `POST /api/entwurfsmodell-aktivierung` verlangt einen Nachweis im gesehenen Stand und eine dokumentierte
+    Rechtsgrundlage; diese steht in jedem Eintrag `aktiviert`. Der Rückweg ist 14 Tage offen und nur ohne Version > 1;
+    er hängt im Verlauf nur an.
+  - Nur die Leitung mit `zweifaktor: true` und frischer Sitzung.
+  - Beide Felder sind Serverfelder (PUT und Sicherung).
+  - Test `pruefungen/entwuerfe-p18-14-aktivierung.test.js`.
 
 ### P18-12 Intelligence-Anbindung (T5, mit WP-I9 PR-C) — 2–4 PT, außerhalb des WP-23-Budgets
 
@@ -556,7 +644,27 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
   `entwurf`/`bestand`; Basis-Fingerprint um `entwuerfe[ym].entwurf`; `monat-veroeffentlicht` bleibt für jeden Versuch, den
   veröffentlichten Stand zu schreiben.
 - **Pflicht-Mutationen:** Intelligence schreibt `abweichungen` in einem Monat mit Version; Rückgängig greift nach Veröffentlichung.
+- **Review W10 I-o:** Die Herkunft (`centric-vorschlag`, `centric-verbessern`) setzt der Server, nie der Client. Der
+  Entwurfsweg (`POST /api/plan-entwurf`) setzt heute immer `mensch`; P18-12 braucht dafür einen eigenen Serverweg (Übernahme
+  oder Verbessern schreibt die Zellen selbst). Ein vom Client mitgeschicktes Herkunftsfeld bleibt wirkungslos (PUT:
+  Review W10 L-32; derselbe Wert erneut lässt die Herkunft stehen: L-31).
 - **Hängt an:** P18-7. Wegen `PLANER_AN = true` direkt nach P18-7 einplanen, nicht erst nach P18-10.
+- **Gebaut (2026-12-03, dunkel):** `server/lib/planer-entwurfsziel.mjs`, eingebunden in `planer-aktion.mjs` und
+  `planer-verbessern-aktion.mjs`.
+  - Im aktivierten Betrieb (Konstante und Marke) und im Monat mit Version gilt: Vorschlag und Verbessern rechnen auf
+    „veröffentlicht ⊕ Entwurf“; der Monat gilt dabei für den Planer als nicht freigegeben. Die Übernahme schreibt nur
+    Entwurfszellen und nie `abweichungen`. Änderungseinträge entfallen; Modulprotokoll und Rückgängig-Datensatz bleiben.
+  - `basis` ist der veröffentlichte, aufgelöste Wert; die Herkunft setzt der Server (`centric-vorschlag` bzw.
+    `centric-verbessern`); `von` ist die aktive Person der Sitzung, `am` die Serveruhr. Ein Herkunftsfeld im Rumpf ergibt 400.
+    Nur Tage nach heute. Der Kopf `entwuerfe[ym]` wird nachgeführt (Status `offen`).
+  - Bindung an den Entwurf: Vorschlag und Liste halten den Entwurf-Hash. Hat er sich geändert, gilt
+    `seit-vorschlag-geaendert` bzw. `veraltet`. **Abweichung:** nicht in `vorschlagBasis` selbst, denn die
+    Faden-Projektion (feste Feldliste) kennt `entwuerfe` nicht und der Basisvergleich des Auftrags schlüge fehl.
+  - Rückgängig-Datensatz mit `ziel: "entwurf"`, `version` und den Vorzellen (`entwurfVorher`); die Rücknahme stellt eine
+    frühere Zelle (etwa `mensch`) unverändert her. Nach einer Veröffentlichung (andere Version), oder bei einem Datensatz
+    ohne Ziel im Monat mit Version: `monat-veroeffentlicht` (Hinweis `entwurfsweg`), auch in der Verbessern-Rückliste.
+  - Ohne Schalter oder Marke gilt der bisherige Weg samt Sichtbarkeitssperre. KI-Kennzeichnung weiter aus.
+  - Test `pruefungen/entwuerfe-p18-12-ki-herkunft.test.js` (Pflicht-Mutationen rot).
 
 ### P18-13 E2E isoliert und Mutationslauf (T9) — 2–4 PT, außerhalb des WP-23-Budgets
 

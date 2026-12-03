@@ -53,6 +53,7 @@ export const VEROEFFENTLICHEN_STATUS = Object.freeze({
 });
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+const MITWIRKUNG_HERKUNFT = Object.freeze(["centric-vorschlag", "centric-verbessern"]);
 const MONAT = /^(\d{4})-(0[1-9]|1[0-2])$/;
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
 const HASH = /^sha256:[0-9a-f]{64}$/;
@@ -145,7 +146,10 @@ function berechnen(m, r, { sitzung, heute }, an) {
     if (fremd !== basis && wert(nachher, k) !== fremd) konflikte++;
   }
   const stammdatenGeaendert = version > 0 && typeof v.inhalt === "string" && v.inhalt !== planInhaltHash(heuteAufgeloest);
-  return { ym, version, v, nachher, abweichungen: ueberlagert.abweichungen, diff, konflikte, stammdatenGeaendert };
+  /* P18-5 c: tatsächliche Mitwirkung — wirksame Zellen mit Herkunft aus einem übernommenen Vorschlag. */
+  const mitwirkend = Object.entries(kuenftig).filter(([, z]) => istObjekt(z) && MITWIRKUNG_HERKUNFT.includes(z.herkunft));
+  const mitwirkung = { zahl: mitwirkend.length, personen: new Set(mitwirkend.map(([k]) => k.slice(0, k.lastIndexOf("|")))) };
+  return { ym, version, v, nachher, abweichungen: ueberlagert.abweichungen, diff, konflikte, stammdatenGeaendert, mitwirkung };
 }
 
 /**
@@ -165,11 +169,20 @@ export function veroeffentlichungPruefen(m, r, { sitzung, heute }, an = ENTWURFS
 function veroeffentlichterBetrieb(m, b, { am, sitzung, basisStand, heute }) {
   const ym = b.ym, neu = b.version + 1;
   const inhalt = planInhaltHash(b.nachher);
-  const mitteilungen = veroeffentlichungsMitteilungen(m, { ym, version: neu, diff: b.diff, nachher: b.nachher, heute, am,
-    von: sitzung.person, erste: b.version === 0 });
+  /* P18-5 b (ENTSCHEIDUNG-ABSCHLUSS-2026-12-03 §4): Die erste echte Veröffentlichung — im Monat gab es noch keine
+     Version der Art „veroeffentlichung“ oder „sofortaenderung“, etwa nur die technische Migration oder eine
+     Wiederherstellung — benachrichtigt alle im Monat künftig Eingeplanten, nicht nur die Geänderten. Ändert sie nichts
+     (unveränderter Plan), geht keine Mitteilung hinaus. Danach nur die Geänderten; die Kennung je Monat, Version und
+     Person verhindert Mehrfachversand. */
+  const frueher = [...(b.v && Array.isArray(b.v.verlauf) ? b.v.verlauf : []), ...(b.v ? [b.v] : [])];
+  const erste = !frueher.some((x) => istObjekt(x) && (x.art === "veroeffentlichung" || x.art === "sofortaenderung"));
+  const diffM = erste && b.version > 0 ? (b.diff.length ? planDifferenz({}, b.nachher, { nachTag: heute }) : []) : b.diff;
+  const mitteilungen = veroeffentlichungsMitteilungen(m, { ym, version: neu, diff: diffM, nachher: b.nachher, heute, am,
+    von: sitzung.person, erste, mitwirkung: b.mitwirkung.personen });
   const betroffene = mitteilungen.length;
   const alt = b.v && Array.isArray(b.v.verlauf) ? b.v.verlauf : [];
-  const verlauf = verlaufBegrenzen([...alt, { version: neu, art: "veroeffentlichung", am, von: sitzung.person, inhalt, geaendert: b.diff.length, empfaenger: betroffene }]);
+  const verlauf = verlaufBegrenzen([...alt, { version: neu, art: "veroeffentlichung", am, von: sitzung.person, inhalt, geaendert: b.diff.length, empfaenger: betroffene,
+    mitwirkung: b.mitwirkung.zahl }]);
   const zellen = istObjekt(m.entwurfAbweichungen) ? m.entwurfAbweichungen : {};
   const entwuerfe = { ...(istObjekt(m.entwuerfe) ? m.entwuerfe : {}) };
   delete entwuerfe[ym];

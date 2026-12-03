@@ -25,7 +25,8 @@ import { heuteBerlin } from "./zeiterfassung.mjs";
 import { planFreigabeAktiv } from "./planfreigabe.mjs";
 import { MODULEINSTELLUNGEN_FELDER } from "./branchenmodule.mjs";
 import { KI_FELD } from "./ki-steuerung.mjs";
-import { versionNachWiederherstellung } from "./entwurfsmodell.mjs";
+import { versionNachWiederherstellung, PRUEFUNG, NACHARBEIT_HINWEIS, ENTWURFSMODELL_AN, betriebMarkiert } from "./entwurfsmodell.mjs";
+export { NACHARBEIT_HINWEIS };
 import { moduldatenBeiWiederherstellung } from "./modulschreibwege.mjs";
 import { RUECKGAENGIG_FELD } from "./planer-rueckgaengig.mjs";
 
@@ -199,11 +200,13 @@ export function listenEintrag(marke, meta, eigeneId) {
  * @param {any} jetzt
  * @param {any} sicherung
  * @param {any} sitzung
- * @param {{ marke?: string, sicherungsZeit?: (string|null), automatisch?: boolean, zeitquelle?: (string|null), heute?: Date, datenschutz?: string }} [o]
+ * @param {{ marke?: string, sicherungsZeit?: (string|null), automatisch?: boolean, zeitquelle?: (string|null), heute?: Date, datenschutz?: string,
+ *   befunde?: ({ sperrend: number, warnend: number }|null) }} [o]
+ *   befunde: Ergebnis der vorher (budgetiert, asynchron) gerechneten Fachprüfung (P18-6 b, M-13) — nur Entwurfsmodell
  *   datenschutz: Modus des Datenschutzlaufs („an" löscht nach Fristen, sonst nur melden)
  */
 export function betriebWiederherstellen(jetzt, sicherung, sitzung,
-  { marke, sicherungsZeit, automatisch = false, zeitquelle = null, heute = new Date(), datenschutz = datenschutzModus() } = {}) {
+  { marke, sicherungsZeit, automatisch = false, zeitquelle = null, heute = new Date(), datenschutz = datenschutzModus(), befunde = null } = {}) {
   const ort = eigenerBetrieb(jetzt, sitzung);
   if (!ort) return { verweigert: "Zu dieser Sitzung gehört kein gespeicherter Betrieb.", status: 409 };
   const alt = ort.betrieb;
@@ -393,7 +396,11 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
      nie zurück; ein geänderter veröffentlichter Inhalt wird eine neue Version „wiederherstellung“ (ohne Mitteilung).
      VOR den Fristen (Review W10 M-1): sonst setzte die Übernahme aus dem jetzigen Stand die eben geräumten Felder wieder ein,
      und der Bericht meldete sie trotzdem als gelöscht. */
-  const mitVersion = versionNachWiederherstellung(alt, stempelProtokoll, { am: heute.toISOString(), heute: heuteIso, sitzung });
+  /* P18-6 b (§4, Koordinator E-1, M-13): Die Befunde rechnet die Route einmal vor der Raumsperre (budgetiert, asynchron)
+     und reicht sie herein. sperrend = 0: neue Version `wiederherstellung` mit den Befunden im Verlauf. sperrend > 0: die
+     künftigen Plandaten kommen als Entwurf; veröffentlicht bleibt der heutige Plan (Notweg, keine Daten verloren). */
+  const mitVersion = versionNachWiederherstellung(alt, stempelProtokoll, { am: heute.toISOString(), heute: heuteIso, sitzung, befunde });
+  const pruefung = mitVersion && mitVersion[PRUEFUNG] ? mitVersion[PRUEFUNG] : null;
   const mitFristen = { ...mitVersion, aufbewahrung: alt.aufbewahrung ?? mitVersion.aufbewahrung };
   const ungueltig = aufbewahrungFehler(mitFristen.aufbewahrung);
   /* S-8: nur bestätigte Regeln wenden das Zurückspielen an — wie der Datenschutzlauf (loeschregeln.mjs). */
@@ -415,7 +422,7 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
   const neu = { ...jetzt, mandanten: jetzt.mandanten.map((m, i) => (i === ort.index ? ergebnis : m)) };
   const rw = rollenwechselErlaubt(jetzt, neu, sitzung);
   if (!rw.ok) return { verweigert: rw.grund, status: 403 };
-  return { bestand: neu, fristen, stempelBehalten: st.behalten };
+  return { bestand: neu, fristen, stempelBehalten: st.behalten, ...(pruefung ? { pruefung } : {}) };
 }
 
 /* --------------------------------------------------------------------------
@@ -455,10 +462,16 @@ export const EXPORT_PERSON = {
 const nimmNur = (o, felder) => Object.fromEntries(Object.entries(o || {}).filter(([k]) => felder.includes(k)));
 
 /** Der Betrieb im Umfang des Exports. modus: "leitung" oder "sicherung". */
-export function exportBetrieb(m, { modus }) {
+/** P18-6 „Export: Leitung vollständig“: die Serverfelder des Entwurfsmodells, nur in der Vollausgabe der Leitung (dunkel). */
+export const EXPORT_ENTWURFSMODELL = Object.freeze(["veroeffentlichung", "entwuerfe", "entwurfAbweichungen"]);
+export function exportBetrieb(m, { modus, an = ENTWURFSMODELL_AN }) {
   const personFelder = EXPORT_PERSON[modus];
   if (!personFelder) throw new Error(`Unbekannter Exportumfang: ${modus}`);
   const aus = nimmNur(m, EXPORT_BETRIEB);
+  /* Nur die Leitung, nur mit Schalter und Marke; der Sicherungsschlüssel nie (die Wiederherstellung nimmt die Felder ohnehin aus
+     dem jetzigen Stand, P18-2). */
+  if (modus === "leitung" && an === true && betriebMarkiert(m))
+    for (const f of EXPORT_ENTWURFSMODELL) if (Object.prototype.hasOwnProperty.call(m, f)) aus[f] = m[f];
   if (Array.isArray(m.personen)) aus.personen = m.personen.map((p) => (p && typeof p === "object" ? nimmNur(p, personFelder) : p));
   return aus;
 }

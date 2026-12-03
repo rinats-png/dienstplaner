@@ -60,6 +60,9 @@ export const ZUSTELLARTEN = {
   /* RB-4: nur Planung, Leitung und die zuständige Schichtverantwortung; Inhalt ohne Gesundheitsangaben. */
   krankmeldungEingegangen: { titel: "Neue Meldung zur Abwesenheit", mail: true, push: true, dringend: false,
     text: "Eine Meldung ist eingegangen, die Planung oder Bereich betrifft." },
+  /* Review W10 L-27: nur vom Server, an die Planung, die das Einsatzangebot gemacht hat. */
+  einsatzZugesagt: { titel: "Einsatz zugesagt", mail: true, push: true, dringend: false,
+    text: "Jemand hat ein Einsatzangebot der Planung angenommen." },
 };
 
 /** Voreinstellung je Person: alles an, was die Art vorsieht. */
