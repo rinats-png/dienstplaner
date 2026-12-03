@@ -139,7 +139,7 @@ function reicherBestand() {
     wachbuch: {}, bereitschaftStufen: [], bereitschaft: {}, funktionsbereiche: [], funktionsPlan: {}, rotationen: {}, pflegeNiveaus: [],
     sondereinsaetze: [], aenderungen: [], bestaetigungen: [], dienstbuch: [], uebergaben: [], protokoll: [],
     notizen: {}, tagesnotizen: {}, adressAenderungen: [],
-    tarif: "basis", seit: "2026-01-01", bis: null, testTage: 0, selbstAngelegt: false, preisgestaltung: {},
+    tarif: "basis", seit: "2026-01-01", bis: null, testTage: 0, selbstAngelegt: false, preisgestaltung: {}, preisversion: "2026-12-03", preisversionZustimmungen: [],
     rabattGrund: "", kontakt: "k@example.org", kontaktName: "K", anschrift: "Weg 1", ustId: "", notiz: "",
     raum: null, lohnarten: [], aufbewahrung: null, aushaenge: [], checklisten: [], listeneintraege: [], vorgaben: [],
     /* WP-I7 Teil 6: Anheften (Karte „Person|Tag“; Leitung/Planung). */
