@@ -51,17 +51,25 @@ lit. c, Art. 32 DSGVO). Wer Inhalte sehen will, öffnet die Anwendung — dort g
 
 ## 2. Push (Web Push, VAPID)
 
-1. Schlüsselpaar auf dem Server oder einem eigenen Rechner erzeugen (kein Fremddienst, keine Kosten):
+1. Schlüsselpaar auf dem Server erzeugen (kein Fremddienst, keine Kosten) — mit der Bibliothek `web-push` aus dem
+   laufenden Bild, Ausgabe **direkt in eine Datei mit Modus 600, nie auf die Konsole** (im Verzeichnis von `compose.yml`):
 
-       npx web-push generate-vapid-keys
+       umask 077
+       docker compose exec -T centric-dp-web node --input-type=module -e 'import { generateVAPIDKeys } from "web-push"; const k = generateVAPIDKeys(); process.stdout.write(`VAPID_PUBLIC=${k.publicKey}\nVAPID_PRIVATE=${k.privateKey}\n`);' > vapid-neu.env
 
-   Der **private** Schlüssel verlässt die Server-Umgebung nie (nicht in Chat, Ticket, Log oder Repository).
+   Danach den Inhalt von `vapid-neu.env` in die `.env` übernehmen (z. B. `cat vapid-neu.env >> .env`, vorher prüfen,
+   dass dort noch kein `VAPID_*` steht) und die Datei löschen (`shred -u vapid-neu.env`). Nicht `npx web-push
+   generate-vapid-keys` ohne Umleitung verwenden: das schreibt den privaten Schlüssel auf die Konsole (und ins
+   Terminalprotokoll). Der **private** Schlüssel verlässt die Server-Umgebung nie (nicht in Chat, Ticket, Log oder
+   Repository). Format: `VAPID_PUBLIC` 87 Zeichen base64url (65 Byte), `VAPID_PRIVATE` 43 Zeichen base64url (32 Byte).
 2. In die Produktions-`.env`:
 
        VAPID_PUBLIC=<OEFFENTLICHER-SCHLUESSEL>
        VAPID_PRIVATE=<PRIVATER-SCHLUESSEL>
        VAPID_KONTAKT=mailto:<KONTAKT-POSTFACH>
 
+   `VAPID_KONTAKT` muss mit `mailto:` oder `https:` beginnen. Ein ungültiger Kontakt oder ein falsch kopierter
+   Schlüssel wird beim Versand als Konfigurationsfehler gemeldet (`/gesund`: „Konfiguration abgelehnt“), es geht nichts hinaus.
    Beide Hälften gehören zusammen (die Verwalterkonsole warnt bei nur einer). Das Paar später **nicht** tauschen: Alle
    Anmeldungen der Geräte wären danach ungültig (Antwort 401/403, Kennzahl „Konfiguration abgelehnt“); jede Person müsste
    Mitteilungen neu einschalten.
