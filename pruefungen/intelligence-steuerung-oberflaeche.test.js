@@ -58,7 +58,8 @@ describe("Vorgabe: Prozessschalter an (Betreiberentscheidung 2026-12-02)", () =>
     const lt = rendere("leitung");
     expect(lt).toContain('role="switch"');
     expect(knoepfe(lt)).toEqual(expect.arrayContaining(["Ja", "Nein", KI_STEUERUNG_TEXTE.pauseAufheben]));
-    expect(knoepfe(rendere("betriebsrat", undefined, frei))).toEqual([KI_STEUERUNG_TEXTE.pauseSetzen]);
+    /* Nachtrag A-6 (03.12.2026): zusätzlich „Pausierung bei der Leitung verlangen“ (ohne laufende Pause, ohne offenes Verlangen). */
+    expect(knoepfe(rendere("betriebsrat", undefined, frei))).toEqual([KI_STEUERUNG_TEXTE.pauseSetzen, KI_STEUERUNG_TEXTE.verlangen]);
     const pl = rendere("planer");
     expect(knoepfe(pl)).toEqual([]);
     expect(pl).not.toContain('role="switch"');
@@ -159,7 +160,7 @@ describe("Prozessschalter an (nur im Test)", () => {
     expect(html).toContain(KI_STEUERUNG_TEXTE.pauseHinweisBetriebsrat);
     expect(html).not.toContain('role="switch"');
     const ohne = rendere("betriebsrat", "an", { kiSteuerung: { ...STAND.kiSteuerung, pause: { aktiv: false, am: "2026-11-12T08:00:00.000Z", vonRolle: "leitung" } } });
-    expect(knoepfe(ohne)).toEqual([KI_STEUERUNG_TEXTE.pauseSetzen]);
+    expect(knoepfe(ohne)).toEqual([KI_STEUERUNG_TEXTE.pauseSetzen, KI_STEUERUNG_TEXTE.verlangen]);   // Nachtrag A-6: verlangen
     expect(knoepfe(ohne)).not.toContain(KI_STEUERUNG_TEXTE.pauseAufheben);
   });
   it("Planung: nur lesen — keine Bedienelemente außer den Aufklappbereichen", () => {

@@ -20,6 +20,7 @@ export function kiAbsichtAnwenden(s, absicht) {
   if (absicht.planerModus) aus.planerModus = { ...(s.planerModus || {}), ...absicht.planerModus };      // Planer-Oberfläche (WP-I7 Teil 6, Stufe 1)
   if (absicht.planerSchalter) aus.planerSchalter = { ...(s.planerSchalter || {}), ...absicht.planerSchalter };
   if (absicht.systemSperre) aus.systemSperre = { ...(s.systemSperre || {}), ...absicht.systemSperre };   // Sperre durch das System: nur Aufheben (Leitung)
+  if (absicht.pauseVerlangen) aus.pauseVerlangen = { ...(s.pauseVerlangen || {}), ...absicht.pauseVerlangen };   // A-6: Entscheidung der Leitung
   return aus;
 }
 
@@ -34,6 +35,7 @@ export function kiSteuerungBestaetigt(absicht, stand) {
   if (absicht.planerModus && !gleich(absicht.planerModus, stand.planerModus, "modus")) return false;      // Planer-Oberfläche: Modus und Schalter wie der Server sie hält
   if (absicht.planerSchalter && !gleich(absicht.planerSchalter, stand.planerSchalter, "an")) return false;
   if (absicht.systemSperre && !gleich(absicht.systemSperre, stand.systemSperre, "aktiv")) return false;
+  if (absicht.pauseVerlangen && !gleich(absicht.pauseVerlangen, stand.pauseVerlangen, "status")) return false;
   if (absicht.funktionen) {
     for (const [id, w] of Object.entries(absicht.funktionen)) if (!gleich(w, (stand.funktionen || {})[id], "an")) return false;
   }
@@ -80,6 +82,19 @@ export function kiSteuerungAktionen(k) {
         onFehler: () => melde("Die Pause konnte nicht gespeichert werden."),
         onKonflikt: () => melde("Der Betrieb wurde zwischenzeitlich geändert. Bitte neu laden."),
         onGespeichert: () => melde("Intelligence ist pausiert.") });
+    },
+    /* A-6: Der Betriebsrat verlangt die Pausierung bei der Leitung — nur das Verlangen mit der gesehenen Revision, sofort; es pausiert
+       nichts. Der Server prüft Rolle, Betrieb und Revision (ki-steuerung.mjs) und benachrichtigt die Leitung. */
+    verlangeKiPause: (nr) => {
+      const s = ref && ref.current;
+      if (!s || !s.session || !s.mandanten) return;
+      const neu = (d) => ({ ...d, mandanten: d.mandanten.map((m) => (m.id === d.session.mandantId
+        ? mitSteuerung(m, (st) => ({ ...st, pauseVerlangen: { status: "offen", nr: Number.isInteger(nr) && nr >= 0 ? nr : 0 } })) : m)) });
+      upd((d) => neu(d));
+      SP.schreib(neu(s), { durch: "Betriebsrat", sofort: true,
+        onFehler: () => melde("Das Verlangen konnte nicht gespeichert werden."),
+        onKonflikt: () => melde("Der Betrieb wurde zwischenzeitlich geändert. Bitte neu laden."),
+        onGespeichert: () => melde("Die Leitung ist benachrichtigt. Bis zu ihrer Entscheidung läuft alles unverändert.") });
     },
   };
 }

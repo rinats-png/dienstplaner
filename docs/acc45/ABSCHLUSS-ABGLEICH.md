@@ -120,7 +120,7 @@ Stark ist der Korrekturkern (WP-16/16c: Freeze, Prüfsummen, Differenzexport, Zw
 | Schutz vor kombinierten Rückschlüssen | teilweise | `br-auswertung.mjs:33-45`, `:188-196`, `:240-258`, `:346-348` | Bestätigungszähler live, Differenz über zwei Abrufe (`sicht.mjs:575-577`, E-B3 offen). Kein allgemeiner Mehrfachabfrage-Schutz. |
 | Datensparsame Lesesicht der Planungsvorgaben | teilweise | `server/lib/vorgaben.mjs:221-230`, `:62` (`VORGABEN_BETRIEBSRAT_LESEN = false`); `sicht.mjs:778` | Gebaut, aber aus. Der BR bekommt `[]`. |
 | Protokollierung ohne Ergebniswerte | teilweise | `server/funktionen/daten.mjs:1643-1658`; `server/lib/ki-steuerung.mjs:36-37` | Erfolgreiche BR-Lesezugriffe werden nicht protokolliert (Zeile wer/wann/welche Ansicht, ohne Zahlen) |
-| `CENTRIC_KI_BR_PAUSE` aus; Weg „Pausierung bei der Leitung verlangen“ | teilweise | `server/lib/schalter.mjs:29`, `:35`; `ki-steuerung.mjs:24-26`, `:476` | Schalter aus. Es fehlt der Weg BR → Leitung (Anfrage mit Status, Mitteilung, Entscheidung der Leitung). |
+| `CENTRIC_KI_BR_PAUSE` aus; Weg „Pausierung bei der Leitung verlangen“ | umgesetzt (W19, Zweig `w19/r15-pause`) | `server/lib/ki-steuerung.mjs` (`pauseVerlangen`, `mitVerlangenMitteilungen`); `src/ansichten/ki-steuerung.jsx`; `pruefungen/intelligence-steuerung-pause-verlangen*.test.js` | Schalter bleibt aus. Offen: Mail/Push der Mitteilung an die Leitung (heute an wie `krankmeldungEingegangen`), BR/PR/MAV-Bezeichnung (Zeile unten) |
 | BR, Personalrat und MAV unterscheiden | fehlt | `src/lib/rollen.js:16`, `:51`; `src/main.jsx:35`, `:443`, `:575`; `server/lib/abwesenheitsarten.mjs:57` | Vertretungsart je Betrieb, Bezeichnung und Norm (BetrVG/BPersVG bzw. LPVG/MVG bzw. MAVO) in Rolle, Ansichten und Texten |
 
 ## A-7 Arbeitszeitrecht

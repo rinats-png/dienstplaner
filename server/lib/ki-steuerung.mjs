@@ -35,6 +35,12 @@
    - Rollenvergabe (roles.assign) hebelt die Schutzfunktion nicht aus: Bei aktiver Pause lassen sich Betriebsrat-Konten
      weder anlegen, ändern noch entfernen (`betriebsratKontenSperre`, eingehängt in `rollenwechselErlaubt`); jede
      Änderung an Betriebsrat-Konten steht im Betriebsprotokoll (`betriebsratKontenZeilen`).
+   - Pausierung bei der Leitung VERLANGEN (Betreiberentscheidung A-6, 03.12.2026; CENTRIC_KI_BR_PAUSE bleibt aus): Der Betriebsrat
+     (die Rolle der Mitbestimmungsvertretung) legt im eigenen Betrieb ein Verlangen an (`pauseVerlangen`, Status „offen“), unabhängig vom
+     Schalter. Es pausiert NICHTS und setzt keinen Schalter; die Leitung bekommt eine Server-Mitteilung (vorhandener Zustellweg) und
+     entscheidet selbst: „abgelehnt“ oder „pausiert“ — Letzteres nur, wenn Intelligence tatsächlich pausiert ist (ihre eigene
+     `leitungPause`, ausdrücklich in derselben oder einer früheren Anfrage gesetzt). Compare-and-set auf die Revisionsnummer `nr`; ein
+     offenes Verlangen genügt (kein zweites, keine zweite Mitteilung).
    Wer, was und wann steht im Protokoll des Betriebs (Rolle und Personenkennung, nie Namen oder Inhalte); wann und
    von wem setzt der Server, mitgeschickte Werte zählen nie.
 
@@ -42,6 +48,10 @@
    Funktionsliste und die Rollenliste sind hier festgehalten und werden von
    pruefungen/intelligence-steuerung.test.js mit der Positivliste abgeglichen.
    ========================================================================== */
+
+import { servermitteilung } from "./mitteilungen.mjs";
+import { aktivePerson } from "./personengueltig.mjs";
+import { laufenderTag } from "./planfreigabe.mjs";
 
 /** F1…F18 (Spiegel von FUNKTIONEN_IDS in schemas.mjs, per Test abgeglichen). */
 export const KI_FUNKTIONEN = Object.freeze(["F1", "F2", "F3", "F4", "F5", "F6", "F7A", "F8", "F9", "F10",
@@ -52,7 +62,15 @@ export const KI_ROLLEN_AUSLOESEN = Object.freeze(["leitung", "planer", "mitarbei
 export const KI_GESPERRT = Object.freeze({ F7A: "serverseitige Maskierung der Tabelle vor der Leck-Prüfung fehlt" });
 
 export const KI_FELD = "kiSteuerung";
-const KI_TEILE = Object.freeze(["betrieb", "funktion", "frage", "pauseAufheben", "pauseSetzen", "leitungPause", "planerModus", "planerSchalter", "systemSperre"]);
+const KI_TEILE = Object.freeze(["betrieb", "funktion", "frage", "pauseAufheben", "pauseSetzen", "leitungPause", "planerModus", "planerSchalter", "systemSperre",
+  "pauseVerlangen", "verlangenEntscheiden"]);
+/** A-6: Status des Verlangens `kiSteuerung.pauseVerlangen` ({ status, nr, am, vonRolle, vonPerson }). */
+export const KI_VERLANGEN_STATUS = Object.freeze(["offen", "pausiert", "abgelehnt"]);
+/** A-6: Art der Server-Mitteilung an die Leitung (mitteilungen.mjs ZUSTELLARTEN; Kennung „n-kipause-…“, nurVomServer). */
+export const KI_VERLANGEN_ART = "kiPauseVerlangt";
+const KI_VERLANGEN_TITEL = "Pausierung der Intelligence verlangt";
+const KI_VERLANGEN_TEXT = "Die Arbeitnehmervertretung verlangt, die Intelligence-Funktionen dieses Betriebs zu pausieren. Bitte in den Einstellungen "
+  + "entscheiden. Bis dahin läuft alles unverändert; die normale Dienstplanung ist nicht betroffen.";
 /** Sperre durch das System (Betreiberentscheidung 01.12., Review PR #715): `kiSteuerung.systemSperre` ({ aktiv, nr, am, vonRolle, vonPerson }).
     Setzt NUR der Server, wenn er einen unlesbaren Stand ersetzt (Rolle `system`); sie sperrt Intelligence wie eine Pause, ist aber weder
     eine Pause des Betriebsrats noch der Leitung und löst die Betriebsrat-Kontensperre nicht aus (kiBrPauseAktiv liest nur `pause`).
@@ -72,8 +90,9 @@ export const KI_PROTOKOLL_GRENZE = 200;
 export const KI_FRAGE_ANTWORTEN = Object.freeze(["ja", "nein"]);
 
 export const KI_RECHTE = Object.freeze({
-  leitung: Object.freeze(["betrieb", "funktion", "frage", "pauseAufheben", "leitungPause", "planerModus", "planerSchalter", "systemSperre"]),
-  betriebsrat: Object.freeze(["pauseSetzen"]),
+  leitung: Object.freeze(["betrieb", "funktion", "frage", "pauseAufheben", "leitungPause", "planerModus", "planerSchalter", "systemSperre", "verlangenEntscheiden"]),
+  /* pauseSetzen nur hinter CENTRIC_KI_BR_PAUSE (kiPauseDurchBetriebsrat); pauseVerlangen ohne Schalter (A-6). */
+  betriebsrat: Object.freeze(["pauseSetzen", "pauseVerlangen"]),
 });
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
@@ -91,12 +110,13 @@ const pauseOk = (p) => istObjekt(p) && typeof p.aktiv === "boolean" && stempelOk
 const nrVon = (p) => (p && Number.isInteger(p.nr) ? p.nr : 0);
 const planerModusOk = (x) => istObjekt(x) && typeof x.modus === "string" && KI_PLANER_MODI.includes(x.modus) && stempelOk(x);
 const schalterOk = (x) => istObjekt(x) && typeof x.an === "boolean" && stempelOk(x);
+const verlangenOk = (x) => istObjekt(x) && KI_VERLANGEN_STATUS.includes(x.status) && stempelOk(x) && nrOk(x.nr);
 
 /**
  * Der gespeicherte Stand, streng gelesen. Alles Ungültige heißt „nicht vorhanden“
  * (also aus); ein einzelner kaputter Eintrag macht nur sich selbst zu „aus“.
  * @param {any} e einstellungen des Betriebs
- * @returns {null | { betrieb: any, funktionen: Record<string, any>, betriebsratFrage: any, pause: any, pauseUngueltig: boolean, leitungPause: any, leitungPauseUngueltig: boolean, planerModus: any, planerModusUngueltig: boolean, planerSchalter: any, planerSchalterUngueltig: boolean, systemSperre: any, systemSperreUngueltig: boolean, systemSperreNeu?: boolean, protokoll: any[] }}
+ * @returns {null | { betrieb: any, funktionen: Record<string, any>, betriebsratFrage: any, pause: any, pauseUngueltig: boolean, leitungPause: any, leitungPauseUngueltig: boolean, planerModus: any, planerModusUngueltig: boolean, planerSchalter: any, planerSchalterUngueltig: boolean, systemSperre: any, systemSperreUngueltig: boolean, systemSperreNeu?: boolean, pauseVerlangen: any, protokoll: any[] }}
  */
 export function kiSteuerungLesen(e) {
   if (!istObjekt(e) || !hat(e, KI_FELD) || !istObjekt(e[KI_FELD])) return null;
@@ -123,6 +143,8 @@ export function kiSteuerungLesen(e) {
     planerSchalterUngueltig: hat(s, "planerSchalter") && !schalterOk(s.planerSchalter),
     systemSperre: pauseOk(s[KI_SYSTEM_SPERRE]) ? { ...s[KI_SYSTEM_SPERRE] } : null,
     systemSperreUngueltig: hat(s, KI_SYSTEM_SPERRE) && !pauseOk(s[KI_SYSTEM_SPERRE]),
+    /* A-6: ein ungültiges Verlangen gilt als nicht vorhanden; es pausiert ohnehin nichts. */
+    pauseVerlangen: verlangenOk(s.pauseVerlangen) ? { ...s.pauseVerlangen } : null,
     protokoll: Array.isArray(s.protokoll) ? s.protokoll.filter((x) => istObjekt(x) && typeof x.art === "string" && stempelOk(x)).slice(-KI_PROTOKOLL_GRENZE) : [],
   };
 }
@@ -249,8 +271,10 @@ export function kiSteuerungAnwenden(alt, absicht, sitzung, jetzt) {
       planerSchalter: alt.planerSchalterUngueltig ? { an: false, am: jetzt, vonRolle: "system", vonPerson: null } : alt.planerSchalter,
       /* Sperre durch das System: neu (unlesbarer Stand wird ersetzt) oder selbst unlesbar ⇒ aktiv, Rolle system (fail closed). */
       systemSperre: alt.systemSperreNeu || alt.systemSperreUngueltig ? { aktiv: true, nr: 1, am: jetzt, vonRolle: "system", vonPerson: null } : (alt.systemSperre || null),
+      pauseVerlangen: alt.pauseVerlangen || null,
       protokoll: [...alt.protokoll] }
-    : { betrieb: null, funktionen: {}, betriebsratFrage: null, pause: null, leitungPause: null, planerModus: null, planerSchalter: null, systemSperre: null, protokoll: [] };
+    : { betrieb: null, funktionen: {}, betriebsratFrage: null, pause: null, leitungPause: null, planerModus: null, planerSchalter: null, systemSperre: null,
+      pauseVerlangen: null, protokoll: [] };
   const ereignisse = [];
   if (absicht === undefined || absicht === null) return { stand, ereignisse };
   /* Ohne Recht an irgendeinem Teil zählt die Anfrage nicht: Der gespeicherte Stand bleibt (wie branchenmoduleZusammen). */
@@ -368,6 +392,28 @@ export function kiSteuerungAnwenden(alt, absicht, sitzung, jetzt) {
       ereignisse.push({ art: x.an ? "funktion-an" : "funktion-aus", ziel: id, wert: x.an, ...stempel });
     }
   }
+  /* A-6: Pausierung bei der Leitung verlangen. Nach den Pausen (eine in derselben Anfrage gesetzte leitungPause zählt schon). Der
+     Betriebsrat legt an (nur „offen“, nur ohne offenes Verlangen, `nr` = gesehene Revision, damit eine veraltete Kopie kein neues
+     erzeugt); die Leitung entscheidet (nur ein offenes, `nr` gesehen). „Offen“ von der Leitung und jede Entscheidung des Betriebsrats
+     zählen nicht (Rücksenden des gelesenen Stands). Die Entscheidung pausiert nie selbst: „pausiert“ verlangt eine tatsächlich aktive Pause. */
+  if (hat(absicht, "pauseVerlangen") && (darfRecht("pauseVerlangen") || darfRecht("verlangenEntscheiden"))) {
+    const v = absicht.pauseVerlangen;
+    if (!istObjekt(v) || (hat(v, "status") && !KI_VERLANGEN_STATUS.includes(v.status)) || (hat(v, "nr") && !(Number.isInteger(v.nr) && v.nr >= 0)))
+      return { grund: "Intelligence-Steuerung: Das Verlangen braucht den Status „offen“, „pausiert“ oder „abgelehnt“." };
+    const bisher = stand.pauseVerlangen;
+    const offen = !!bisher && bisher.status === "offen";
+    const gesehen = hat(v, "nr") ? v.nr === nrVon(bisher) : !bisher;
+    if (v.status === "offen" && darfRecht("pauseVerlangen") && !offen && gesehen) {
+      stand.pauseVerlangen = { status: "offen", nr: nrVon(bisher) + 1, ...stempel };
+      ereignisse.push({ art: "pause-verlangt", ziel: "betrieb", wert: "offen", ...stempel });
+    } else if ((v.status === "pausiert" || v.status === "abgelehnt") && darfRecht("verlangenEntscheiden") && offen && hat(v, "nr") && gesehen) {
+      const pausiert = (!!stand.leitungPause && stand.leitungPause.aktiv === true) || (!!stand.pause && stand.pause.aktiv === true);
+      if (v.status === "pausiert" && !pausiert)
+        return { grund: "Intelligence-Steuerung: „Pausiert“ gilt erst, wenn die Leitung die Pause selbst gesetzt hat." };
+      stand.pauseVerlangen = { status: v.status, nr: nrVon(bisher) + 1, ...stempel };
+      ereignisse.push({ art: `pause-verlangen-${v.status}`, ziel: "betrieb", wert: v.status, ...stempel });
+    }
+  }
   stand.protokoll = [...stand.protokoll, ...ereignisse].slice(-KI_PROTOKOLL_GRENZE);
   return { stand, ereignisse };
 }
@@ -383,6 +429,7 @@ function standFuerAblage(s) {
   if (s.planerModus) aus.planerModus = s.planerModus;
   if (s.planerSchalter) aus.planerSchalter = s.planerSchalter;
   if (s.systemSperre) aus[KI_SYSTEM_SPERRE] = s.systemSperre;
+  if (s.pauseVerlangen) aus.pauseVerlangen = s.pauseVerlangen;
   if (s.protokoll.length) aus.protokoll = s.protokoll;
   return aus;
 }
@@ -434,7 +481,7 @@ function mitSystemSperreVermerk(stand, einstellungen, jetzt) {
 function unlesbarerStand() {
   return { betrieb: null, funktionen: {}, betriebsratFrage: null, pause: null, pauseUngueltig: false, leitungPause: null, leitungPauseUngueltig: false,
     planerModus: null, planerModusUngueltig: false, planerSchalter: null, planerSchalterUngueltig: false,
-    systemSperre: null, systemSperreUngueltig: false, systemSperreNeu: true, protokoll: [] };
+    systemSperre: null, systemSperreUngueltig: false, systemSperreNeu: true, pauseVerlangen: null, protokoll: [] };
 }
 
 /** Nur die Art des unlesbaren Werts fürs Protokoll, nie sein Inhalt. */
@@ -464,7 +511,8 @@ function echoOhne(absicht, gespeichert, unlesbar) {
 }
 
 /**
- * Der Weg des Betriebsrats: Er schreibt sonst nirgends, hier genau das Setzen der Pause (nie das Aufheben). Aus dem gespeicherten Stand
+ * Der Weg des Betriebsrats: Er schreibt sonst nirgends, hier genau das Setzen der Pause (nie das Aufheben; nur mit dem Schalter) und
+ * das Verlangen der Pausierung bei der Leitung (A-6, ohne Schalter; mit Server-Mitteilung an jede aktive Leitung des Betriebs). Aus dem gespeicherten Stand
  * entsteht der neue; aus der Anfrage zählt nur `kiSteuerung.pause.aktiv` des eigenen Betriebs. Jede Änderung
  * eines anderen Teils der Steuerung (Hauptschalter, Funktion, Frage) wird ignoriert (der gespeicherte Wert bleibt);
  * abgewiesen wird nur eine ungültige Pause. Ohne Änderung der Pause: null
@@ -473,23 +521,48 @@ function echoOhne(absicht, gespeichert, unlesbar) {
  * @returns {null | { verweigert: string } | { mandant: any }}
  */
 export function kiPauseDurchBetriebsrat(gespeicherterBetrieb, geschickterBetrieb, sitzung, o = {}) {
-  /* Betreiberschalter CENTRIC_KI_BR_PAUSE (Vorgabe aus): nur genau true erlaubt dem Betriebsrat das Setzen der Pause. */
-  if (!o || o.schalter !== true) return null;
+  /* Betreiberschalter CENTRIC_KI_BR_PAUSE (Vorgabe aus): nur genau true erlaubt dem Betriebsrat das Setzen der Pause. Aus: zählt aus
+     der Anfrage allein das Verlangen (A-6). */
+  const mitSchalter = !!o && o.schalter === true;
   if (!sitzung || sitzung.rolle !== "betriebsrat" || sitzung.demo === true) return null;
   if (!istObjekt(gespeicherterBetrieb) || !istObjekt(geschickterBetrieb)) return null;
   const altE = istObjekt(gespeicherterBetrieb.einstellungen) ? gespeicherterBetrieb.einstellungen : {};
   const neuE = istObjekt(geschickterBetrieb.einstellungen) ? geschickterBetrieb.einstellungen : null;
   if (!neuE || !hat(neuE, KI_FELD)) return null;
+  const roh = neuE[KI_FELD];
+  const absicht = mitSchalter ? roh : (istObjekt(roh) && hat(roh, "pauseVerlangen") ? { pauseVerlangen: roh.pauseVerlangen } : null);
+  if (absicht === null) return null;
   /* Review #716 C-1: Auf einem ganz unlesbaren Stand bleibt die Sperre durch das System samt Vermerk erhalten; die Pause des Betriebsrats
      kommt zusätzlich. Die Rechte des Betriebsrats bleiben dieselben (nur die Pause setzen; die Sperre heben nur die Leitung auf). */
   const unlesbar = hat(gespeicherterBetrieb, "einstellungen") && kiSteuerungUnlesbar(gespeicherterBetrieb.einstellungen);
   const alt = unlesbar ? unlesbarerStand() : kiSteuerungLesen(altE);
   const jetzt = o.jetzt || new Date().toISOString();
-  const r = kiSteuerungAnwenden(alt, neuE[KI_FELD], sitzung, jetzt);
+  const r = kiSteuerungAnwenden(alt, absicht, sitzung, jetzt);
   if ("grund" in r) return { verweigert: r.grund };
   if (!r.ereignisse.length) return null;
   const stand = unlesbar ? mitSystemSperreVermerk(r.stand, gespeicherterBetrieb.einstellungen, jetzt) : r.stand;
-  return { mandant: { ...gespeicherterBetrieb, einstellungen: { ...altE, [KI_FELD]: standFuerAblage(stand) } } };
+  const mandant = { ...gespeicherterBetrieb, einstellungen: { ...altE, [KI_FELD]: standFuerAblage(stand) } };
+  return { mandant: r.ereignisse.some((x) => x.art === "pause-verlangt") ? mitVerlangenMitteilungen(mandant, stand.pauseVerlangen.nr, o.heute) : mandant };
+}
+
+/**
+ * A-6: Server-Mitteilungen an jede heute aktive Leitung des Betriebs zu einem neuen Verlangen — über den vorhandenen Weg (`nachrichten`
+ * mit `quelle`; zugestellt wird nach dem Speichern durch den Server, daten.mjs). Fester Titel und Text, ohne Namen oder Kennung des Mitglieds.
+ * @param {any} m @param {number} nr @param {string} [heute]
+ */
+function mitVerlangenMitteilungen(m, nr, heute = laufenderTag()) {
+  const basis = Array.isArray(m.nachrichten) ? m.nachrichten : [];
+  const vorhanden = new Set(basis.filter(istObjekt).map((n) => String(n.id)));
+  const dazu = [];
+  for (const p of (Array.isArray(m.personen) ? m.personen : []).filter(istObjekt)) {
+    if (p.rolle !== "leitung" || !aktivePerson(m, p.id, heute) || p.eintritt === null || p.eintritt === ""
+      || (typeof p.eintritt === "string" && p.eintritt > heute)) continue;
+    const id = `n-kipause-${m.id}-${nr}-${p.id}`;
+    if (vorhanden.has(id)) continue;
+    dazu.push(servermitteilung({ id, personId: p.id, art: KI_VERLANGEN_ART, titel: KI_VERLANGEN_TITEL, text: KI_VERLANGEN_TEXT,
+      ziel: "einstellungen", quelle: { art: "kiPauseVerlangen", nr } }));
+  }
+  return dazu.length ? { ...m, nachrichten: [...dazu, ...basis] } : m;
 }
 
 /* ------------------------------------------------- Neuer Betrieb, Sicherung, Sicht */
@@ -520,7 +593,7 @@ export function kiSteuerungSicht(e, rolle) {
     funktionen: Object.fromEntries(Object.entries(s2.funktionen).map(([k, v]) => [k, ohnePerson(v)])),
     betriebsratFrage: ohnePerson(s2.betriebsratFrage), pause: ohnePerson(s2.pause), leitungPause: ohnePerson(s2.leitungPause),
     planerModus: ohnePerson(s2.planerModus), planerSchalter: ohnePerson(s2.planerSchalter), systemSperre: ohnePerson(s2.systemSperre),
-    protokoll: s2.protokoll.map(ohnePerson) }) };
+    pauseVerlangen: ohnePerson(s2.pauseVerlangen), protokoll: s2.protokoll.map(ohnePerson) }) };
 }
 
 /**
@@ -552,6 +625,7 @@ export function kiSteuerungSichtVoll(e) {
   const ohne = (x) => (istObjekt(x) && x.vonRolle === "betriebsrat" && hat(x, "vonPerson") ? Object.fromEntries(Object.entries(x).filter(([n]) => n !== "vonPerson")) : x);
   const aus = { ...k };
   if (hat(k, "pause")) aus.pause = ohne(k.pause);
+  if (hat(k, "pauseVerlangen")) aus.pauseVerlangen = ohne(k.pauseVerlangen);
   if (Array.isArray(k.protokoll)) aus.protokoll = k.protokoll.map(ohne);
   return { ...e, [KI_FELD]: aus };
 }

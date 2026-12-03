@@ -55,6 +55,9 @@ export const ZUSTELLARTEN = {
   /* Review W10 L-27: Zusage auf ein Einsatzangebot, an die anbietende Planung (einsatz-zusagen.mjs). Nicht dringend,
      normales Versandlimit. Nur vom Server (Kennung n-einsatz-…). */
   einsatzZugesagt: { mail: true, push: true, dringend: false },
+  /* A-6 (Betreiberentscheidung 03.12.2026): Die Arbeitnehmervertretung verlangt die Pausierung der Intelligence-Funktionen; an jede
+     aktive Leitung des Betriebs (ki-steuerung.mjs, Kennung n-kipause-…). Nur vom Server; nach außen nur der neutrale Hinweistitel. */
+  kiPauseVerlangt: { mail: true, push: true, dringend: false },
 };
 
 export const TITEL_MAX = 120;
@@ -103,8 +106,8 @@ export const istNotruf = (n) => istObjekt(n) && istObjekt(n.quelle) && n.quelle.
     Review W10 I-e: ebenso „n-einsatz-…" (Mitteilung einer Zusage an die Planung, einsatz-zusagen.mjs). */
 export function nurVomServer(n) {
   return istObjekt(n) && (n.ziel === "notruf" || n.art === "tauschAngebot" || n.art === "krankmeldungEingegangen"
-    || n.art === "planBestaetigen"
-    || n.quelle !== undefined || /^n-(notruf|tausch|krank|protokoll80|schutzentfernt|schutzkonflikt|bestaetigung|pub|vorl|bestaetigt|einsatz)-/.test(String(n.id)));
+    || n.art === "planBestaetigen" || n.art === "kiPauseVerlangt"
+    || n.quelle !== undefined || /^n-(notruf|tausch|krank|protokoll80|schutzentfernt|schutzkonflikt|bestaetigung|pub|vorl|bestaetigt|einsatz|kipause)-/.test(String(n.id)));
 }
 
 /**

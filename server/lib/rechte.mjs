@@ -1842,8 +1842,9 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
   const rolle = sitzung.rolle;
   const umfang = schreibumfang(rolle);
   /* Der Betriebsrat schreibt sonst nirgends (Rechtematrix). WP-I16 Teil 1: einzige Ausnahme ist die Pause der
-     Intelligence-Funktionen im eigenen Betrieb — aus dem gespeicherten Stand, nichts sonst aus der Anfrage. Ohne
-     Änderung der Pause bleibt es bei null (keine Schreibberechtigung), wie bisher. */
+     Intelligence-Funktionen im eigenen Betrieb (nur mit CENTRIC_KI_BR_PAUSE) und, ohne Schalter, das Verlangen der Pausierung
+     bei der Leitung (A-6) — aus dem gespeicherten Stand, nichts sonst aus der Anfrage. Ohne Änderung bleibt es bei null
+     (keine Schreibberechtigung), wie bisher. */
   if (umfang === SCHREIBEN_NEIN && rolle === "betriebsrat") return betriebsratPause(gespeichert, uebermittelt, sitzung);
   if (umfang === SCHREIBEN_NEIN) return null;
 
