@@ -183,6 +183,10 @@ describe("Befunde aus W1s Livelauf (5b590d9): Schnellsuche-Suchwörter und Rundg
     /* nicht freigegebene Ansicht (fehlt in nav) wird auch über ein Suchwort nicht gefunden */
     expect(F.kommandoSuche(sitz, [["meine", "Meine Schichten"]], "Urlaub").filter((t) => t.art === "ansicht")).toEqual([]);
     expect(ziele(sitz, "u")).not.toContain("antraege");           // ein Buchstabe sucht nur im Titel
+    /* AB-1 (W9, D17): „Urlaub“ führt zuerst zu den Anträgen, auch wenn die Jahresansicht in nav davor steht */
+    const mitJahr = [["jahr", "Jahresansicht"], ...nav];
+    for (const q of ["Urlaub", "urla", "urlaub"]) expect(F.kommandoSuche(sitz, mitJahr, q).filter((t) => t.art === "ansicht")[0].id).toBe("antraege");
+    expect(F.kommandoSuche(sitz, mitJahr, "Urlaubsplanung").filter((t) => t.art === "ansicht")[0].id).toBe("jahr");
   });
   it("Telefonschale: „Mehr › Rundgang wiederholen“ öffnet den Rundgang (App rendert ihn auch im Telefonzweig)", () => {
     const app = lies("src/App.jsx");
