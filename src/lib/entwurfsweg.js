@@ -12,12 +12,21 @@
    Oberfläche unbekannt (Teilrolle außerhalb des Fensters), der bisherige Weg (der Server entscheidet).
    Antworten: keine-version → bisheriger Weg; vergangen (Mitternacht dazwischen) → Sofortweg; entwurf-geaendert und
    veroeffentlichung-geaendert → nachladen und Hinweis; Netzfehler → nachladen und „Ausgang unklar“.
-   Bei ENTWURFSMODELL_AN = false ruft zelleSetzen nur den bisherigen Weg, synchron, ohne den Stand zu lesen.
+   P18-9b-3 — zellenSetzen (mehrfachDienst, begleitung.js): dieselbe Aufteilung für viele Zellen, je Monat mit Version:
+   Tage nach heute in den Entwurf (Stücke zu höchstens 200 Zellen, die Marke der Antwort geht ins nächste Stück), heute
+   und gestern über den Sofortweg (Stücke zu höchstens 31, gestern und heute getrennt; unveränderte Zellen nicht; die
+   Version der Antwort geht ins nächste Stück und in den Entwurf des Monats; danach das Änderungsprotokoll; „vergangen“
+   für gestern → PUT), alles andere über den PUT (nur diese Zellen). Scheitert ein Stück, hält der Monat an (auch sein
+   Entwurf); am Ende nachladen und eine Meldung mit den Zahlen und dem Grund.
+   Bei ENTWURFSMODELL_AN = false rufen zelleSetzen und zellenSetzen nur den bisherigen Weg, synchron, ohne den Stand zu
+   lesen.
    ========================================================================== */
 import { ENTWURFSMODELL_AN, betriebMarkiert } from "../../server/lib/entwurfsmodell.mjs";
 import { betriebstag } from "../../server/lib/betriebszeit.mjs";
 import { einheitAm, einheitDienst, schichtfolgeAm, schichtfolgeOffen } from "../../server/lib/fachpruefung.mjs";
-import { darfEinheit } from "./fachlogik.js";
+import { darfEinheit, personTag, vorlauf } from "./fachlogik.js";
+import { uid } from "./format.js";
+import { REGELSTAND } from "../regelwerk.js";
 import { sofortOderKlassisch, betriebDer } from "./sofortweg.js";
 import * as SP from "../speicher.js";
 
@@ -48,6 +57,9 @@ function folgeWert(m, p, d) {
 }
 
 const TEXTE = {
+  "befund-sperrt": (d) => `Eine Regel sperrt: ${String(d.text || "").replace(/\.$/, "") || "Prüfung"}.`,
+  "bestaetigung-noetig": () => "Die Prüfung verlangt eine Bestätigung — bitte diese Tage einzeln ändern und bestätigen.",
+  "vergangen": () => "Der Tag ist inzwischen vorbei.",
   "entwurf-geaendert": () => "Der Entwurf wurde inzwischen geändert. Der aktuelle Stand ist geladen — bitte erneut versuchen.",
   "veroeffentlichung-geaendert": () => "Der Plan wurde inzwischen veröffentlicht oder geändert. Der aktuelle Stand ist geladen — bitte erneut versuchen.",
   "einrichtung-fehlt": () => "Der Entwurf ist auf diesem Server nicht eingerichtet. Bitte den Betreiber informieren.",
@@ -111,6 +123,119 @@ async function entwurfSenden(k, mandantId, rumpf, sofort, klassisch) {
   if (r.status === 409 && d.code === "vergangen") { await sofort(); return; }
   if (d.neuAnmelden === true) { k.melde(String(d.text || d.fehler || "Bitte neu anmelden.")); return; }
   if (d.code === "entwurf-geaendert" || d.code === "veroeffentlichung-geaendert") await k.serverstandNachladen((s) => s);
-  const t = TEXTE[d.code];
-  k.melde(t ? t() : String(d.text || d.fehler || "Die Änderung wurde nicht gespeichert."));
+  k.melde(grundText(d));
+}
+
+const grundText = (d) => { const t = TEXTE[d.code]; return t ? t(d) : String(d.text || d.fehler || "Die Änderung wurde nicht gespeichert."); };
+const versionIm = (m, ym) => {
+  const f = istObjekt(m.freigaben) ? m.freigaben[ym] : null;
+  return istObjekt(f) && Number.isInteger(f.stand) && f.stand >= 1 ? f.stand : null;
+};
+const markeIm = (m, ym) => {
+  const e = istObjekt(m.entwuerfe) && istObjekt(m.entwuerfe[ym]) ? m.entwuerfe[ym] : null;
+  return e && typeof e.marke === "string" ? e.marke : null;
+};
+const schluessel = (z) => `${z.person}|${z.tag}`;
+const stuecke = (liste, n) => Array.from({ length: Math.ceil(liste.length / n) }, (_, i) => liste.slice(i * n, (i + 1) * n));
+const dazu = (map, key, z) => { if (!map.has(key)) map.set(key, []); map.get(key).push(z); };
+
+/**
+ * Viele Zellen setzen (mehrfachDienst): im aktivierten Betrieb aufgeteilt auf Entwurf, Sofortweg und PUT, sonst
+ * `klassisch(null)` (alle Zellen, bisheriger Weg). `klassisch(nur)` schreibt nur die Zellen mit Schlüssel in `nur`.
+ * @param {any} k @param {Array<{ person: string, tag: string, wert: string }>} zellen
+ * @param {(nur: Set<string> | null) => any} klassisch @param {any} [an] Schalter — nur für Prüfungen
+ */
+export function zellenSetzen(k, zellen, klassisch, an = ENTWURFSMODELL_AN) {
+  if (an !== true) return klassisch(null);
+  const m = betriebDer(k);
+  if (!m || !betriebMarkiert(m)) return klassisch(null);
+  const jetzt = new Date();
+  const heute = betriebstag(jetzt);
+  const gestern = new Date(Date.parse(`${heute}T12:00:00Z`) - 86400000).toISOString().slice(0, 10);
+  /** @type {Map<string, any[]>} */ const entwurf = new Map();
+  /** @type {Map<string, any[]>} */ const sofort = new Map();
+  const rest = [];
+  for (const z of zellen) {
+    const ym = z.tag.slice(0, 7);
+    if (!versionIm(m, ym) || z.tag < gestern) rest.push(z);
+    else if (z.tag > heute) dazu(entwurf, ym, z);
+    else dazu(sofort, `${ym}|${z.tag === heute ? "heute" : "gestern"}`, z);
+  }
+  if (!entwurf.size && !sofort.size) return klassisch(null);
+  return zellenSenden(k, m, { entwurf, sofort, rest }, klassisch);
+}
+
+async function zellenSenden(k, m, { entwurf, sofort, rest }, klassisch) {
+  const zahl = { entwurf: 0, sofort: 0, direkt: 0, nicht: 0 };
+  const gruende = [];
+  const angehalten = new Set();
+  const version = new Map();
+  const protokoll = [];
+  const abw = {};
+  const marken = new Map();
+  let unklar = false;
+  const direkt = (liste) => { if (liste.length) { klassisch(new Set(liste.map(schluessel))); zahl.direkt += liste.length; } };
+  const personen = new Map((m.personen || []).map((p) => [p.id, p]));
+  direkt(rest);
+
+  /* Sofortweg: gestern vor heute (die Version läuft weiter). */
+  const sofortGruppen = [...sofort.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([g, l]) => [g.split("|")[0], g.endsWith("gestern"), l]);
+  for (const [ym, istGestern, liste] of sofortGruppen) {
+    if (unklar || angehalten.has(ym)) { zahl.nicht += liste.length; continue; }
+    const geaendert = liste.map((z) => ({ z, vorher: personen.get(z.person) ? personTag(m, personen.get(z.person), z.tag).dienstId || "-" : null }))
+      .filter((x) => x.vorher !== null && x.vorher !== x.z.wert);
+    for (const teil of stuecke(geaendert, 31)) {
+      if (unklar || angehalten.has(ym)) { zahl.nicht += teil.length; continue; }
+      const basis = version.get(ym) || versionIm(m, ym);
+      let r;
+      try { r = await SP.planSofortSenden({ ym, basisVersion: basis, zellen: teil.map((x) => x.z) }); }
+      catch { unklar = true; continue; }
+      const d = r && istObjekt(r.daten) ? r.daten : {};
+      if (r.status === 200 && d.ok === true) {
+        if (Number.isInteger(d.version)) version.set(ym, d.version);
+        zahl.sofort += teil.length;
+        for (const x of teil) { abw[schluessel(x.z)] = x.z.wert; protokoll.push(x); }
+      } else if (r.status === 409 && d.code === "vergangen" && istGestern) direkt(teil.map((x) => x.z));
+      else { angehalten.add(ym); zahl.nicht += teil.length; gruende.push(grundText(d)); }
+    }
+  }
+  /* Entwurf: je Monat, Marke und Version aus der vorigen Antwort. */
+  for (const [ym, liste] of entwurf) {
+    let basis = version.get(ym) || versionIm(m, ym);
+    let marke = markeIm(m, ym);
+    for (const teil of stuecke(liste, 200)) {
+      if (unklar || angehalten.has(ym)) { zahl.nicht += teil.length; continue; }
+      let r;
+      try { r = await SP.planEntwurfSenden({ ym, basisVersion: basis, marke, zellen: teil }); }
+      catch { unklar = true; continue; }
+      const d = r && istObjekt(r.daten) ? r.daten : {};
+      if (r.status === 200 && d.ok === true) {
+        marke = typeof d.marke === "string" ? d.marke : null;
+        marken.set(ym, { marke, basis });
+        zahl.entwurf += teil.length;
+      } else { angehalten.add(ym); zahl.nicht += teil.length; gruende.push(grundText(d)); }
+    }
+  }
+  await k.serverstandNachladen((s) => ({ ...s, mandanten: s.mandanten.map((x) => {
+    if (x.id !== m.id) return x;
+    const abweichungen = { ...(x.abweichungen || {}), ...abw };
+    const entwuerfe = { ...(istObjekt(x.entwuerfe) ? x.entwuerfe : {}) };
+    for (const [ym, { marke, basis }] of marken) {
+      if (marke) entwuerfe[ym] = { ...(istObjekt(entwuerfe[ym]) ? entwuerfe[ym] : {}), status: "offen", basisVersion: basis, marke };
+      else delete entwuerfe[ym];
+    }
+    return { ...x, abweichungen, entwuerfe };
+  }) }));
+  if (protokoll.length) {
+    const zeit = new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" });
+    k.mUpd((x) => ({ ...x, aenderungen: [...protokoll.map(({ z, vorher }) => ({ id: uid("c"), personId: z.person, datum: z.tag, von: vorher, nach: z.wert,
+      zeit, regelstand: REGELSTAND.version, vorlauf: vorlauf(z.tag) })), ...(x.aenderungen || [])].slice(0, 1200) }), null);
+  }
+  if (unklar) { k.melde(UNKLAR); return; }
+  const teile = [];
+  if (zahl.entwurf) teile.push(`${zahl.entwurf} im Entwurf`);
+  if (zahl.sofort) teile.push(`${zahl.sofort} sofort wirksam`);
+  if (zahl.direkt) teile.push(`${zahl.direkt} direkt geändert`);
+  const satz = teile.length ? `Mehrere Tage: ${teile.join(", ")}.` : "Mehrere Tage: nichts geändert.";
+  k.melde(zahl.nicht ? `${satz} ${zahl.nicht} nicht gespeichert: ${gruende[0] || "unbekannt"}` : satz);
 }

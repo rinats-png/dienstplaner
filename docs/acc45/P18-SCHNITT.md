@@ -362,6 +362,16 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
   - Dunkel: ohne `ENTWURFSMODELL_AN` ruft `zelleSetzen` den bisherigen Weg synchron, ohne den Stand zu lesen (Test
     p18-9a). Positivlisten nachgezogen (entwurfsmodell-Leser, `einheitDienst(`). Tests
     `pruefungen/entwuerfe-p18-9b2-entwurf-client.test.js` (Schalter per Modul-Attrappe); 15 Mutationen rot.
+- **Gebaut 9b-3 (2026-12-03): Mehrfachänderung (`mehrfachDienst`, begleitung.js).** Über `entwurfsweg.js zellenSetzen`; der
+  bisherige Rumpf bleibt als `klassisch(nur)` und schreibt nur die übergebenen Zellen. Im aktivierten Betrieb je Monat mit
+  Version: Tage nach heute in den Entwurf (Stücke zu höchstens 200 Zellen, die Marke der Antwort geht ins nächste Stück);
+  heute und gestern über den Sofortweg (getrennt, Stücke zu höchstens 31, unveränderte Zellen nicht; die Version der Antwort
+  geht ins nächste Stück und in den Entwurf des Monats; danach das Änderungsprotokoll, die Mitteilung schickt der Server;
+  „vergangen“ für gestern → PUT); alles andere (vorgestern, Monat ohne Version) über den PUT. Scheitert ein Stück, hält der
+  Monat an, auch sein Entwurf; am Ende Nachladen (Spiegel: Sofort-Zellen, Marken) und eine Meldung mit den Zahlen („n im
+  Entwurf, n sofort wirksam, n direkt geändert“, dazu „n nicht gespeichert: Grund“). Netzfehler: „Ausgang unklar“.
+  Warnende Befunde im Sofortweg verlangen eine Bestätigung, die die Mehrfachänderung nicht anbietet: Hinweis, diese Tage
+  einzeln zu ändern. Tests `pruefungen/entwuerfe-p18-9b3-mehrfach-client.test.js` und Dunkelfall in p18-9a; 14 Mutationen rot.
 - **Nacharbeit L-7 (Review W10, Koordinator 2026-12-03):** Ein Umweg in drei Schritten (Dienstart per PUT kürzen, dann eine
   Sofortänderung, dann ein PUT auf die laufende Nacht) übernahm die gekürzte Dienstzeit in die neue Version, und die
   PUT-Sperre fiel. `dienstzeitenFuerVersion(m, vorVersion)` (entwurfsmodell.mjs) führt beim Anlegen einer Version je Kennung
