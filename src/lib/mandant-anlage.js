@@ -3,6 +3,7 @@ import { RADIUS_VORGABE } from "../../server/lib/geo.mjs";
 import { addDays, montag, ruhezeitEinstellungFehler } from "../regelwerk.js";
 import { heute } from "./datum.js";
 import { uid } from "./format.js";
+import { testbetriebRegeln, AKTUELLE_PREISVERSION } from "../../server/lib/preise.mjs";
 import { BRANCHEN, PALETTE, DIENST_VORLAGEN, MODELLE } from "./fachlogik.js";
 import { ROLLEN, MATRIX_STD } from "./rollen.js";
 import { zustellungStandard } from "./zustellung.js";
@@ -186,7 +187,11 @@ const br = BRANCHEN.find((b) => b[0] === f.branche) || BRANCHEN[BRANCHEN.length 
   const m = {
     id: uid("m"), name: f.name.trim(), branche: f.branche, einheitLabel: f.einheitLabel,
     bundesland: standorte[0].bundesland, tarif: f.tarif, status: f.status || "test",
-    seit: heute(), stichtag: addDays(heute(), f.status === "test" ? (f.testTage || 90) : 30),
+    /* Neuer Vertrag: aktuelle Preisversion (der Server setzt sie beim Speichern ohnehin, preisfelderNeu). */
+    preisversion: AKTUELLE_PREISVERSION, preisversionZustimmungen: [],
+    /* Testbetrieb (P-6): höchstens 30 Tage (Preisquelle); mehr ist eine Verlängerung, und die gibt es nicht automatisch. */
+    seit: heute(), stichtag: addDays(heute(), f.status === "test"
+      ? Math.min(testbetriebRegeln().tage, Math.max(1, Math.round(Number(f.testTage) || testbetriebRegeln().tage))) : 30),
     rabattGrund: 0, kontakt: f.kontakt || "", anschrift: f.anschrift || "", ustId: f.ustId || "",
     anker, zyklus: { wochen: Math.ceil(mo.tage.length / 7),
       tage: mo.tage.map((t) => (t && t !== "-" ? abbild[t] : "-")), vorlage: mo.id },

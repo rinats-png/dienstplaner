@@ -97,6 +97,43 @@ const NACHTRAG_PILOT = {
   ],
 };
 
+/* Nachtrag Preisquelle (Betreiberentscheidung 03.12.2026 P-1/P-7, W12 Schritt 2): Die Tarifansicht ist nur noch lesbar
+   (Zahlen aus server/lib/preise.mjs, Migrationshinweis zur db.tarife-Kopie) — eine Neufassung der Datei ohne Radius- und
+   Farbstellen, daher nicht als Einzelersetzung zurückrechenbar. Gepinnt wird stattdessen der neue Stand per Prüfsumme;
+   die Basis-Prüfsumme der Fixture bleibt unverändert und wird mitgeprüft. Jede weitere Änderung braucht einen neuen Nachtrag. */
+const NACHTRAG_PREISQUELLE = {
+  datei: "src/ansichten/betreiber-tarife.jsx",
+  basis: "687503d0f43b3639706872606c85c3154a51ccc3605db7f0bed53654382199ac",
+  neu: "7b94c01c123323744ff44ada5069566087efc0af71222a2b5f697c00178acd60",
+};
+
+/* Nachtrag Preisquelle in der Mandantenanlage (P-1, P-6): Tarifliste aus der Preisquelle statt db.tarife, Testbetrieb
+   höchstens 30 Tage. Einzelersetzungen, rückwärts angewandt (wie NACHTRAG_PILOT). */
+const NACHTRAG_ANLEGEN = {
+  datei: "src/ansichten/mandantanlegen.jsx",
+  stellen: [
+    ["import { Schrittleiste } from \"./schrittleiste.jsx\";\nimport { STUFEN } from \"../stufen.js\";\nimport { testbetriebRegeln } from \"../../server/lib/preise.mjs\";\n",
+      "import { Schrittleiste } from \"./schrittleiste.jsx\";\n"],
+    ["    /* Testbetrieb (P-6): höchstens 30 Tage, ohne Zahlungsdaten, ohne automatische Verlängerung, ohne Kosten. */\n    tarif: \"pro\", status: \"test\", testTage: 30,",
+      "    tarif: \"pro\", status: \"test\", testTage: 90,"],
+    ["  /* Preisquelle (P-1): ein neuer Vertrag bekommt die aktuelle Preisversion — die gespeicherte Tarifkopie bestimmt nichts. */\n  const tarif = STUFEN.find((t) => t.id === f.tarif) || STUFEN[0];",
+      "  const tarif = db.tarife.find((t) => t.id === f.tarif) || db.tarife[0];"],
+    ["{STUFEN.map((t) => <option key={t.id} value={t.id}>{t.name} — {eur0(t.grund)}</option>)}",
+      "{db.tarife.map((t) => <option key={t.id} value={t.id}>{t.name} — {eur0(t.grund)}</option>)}"],
+    ["<Field label=\"Testphase in Tagen\" hint={`Höchstens ${testbetriebRegeln().tage} Tage. Keine Kosten, keine Zahlungsdaten, keine automatische Verlängerung.`}>\n                  <Inp type=\"number\" min={1} max={testbetriebRegeln().tage} value={f.testTage}",
+      "<Field label=\"Testphase in Tagen\" hint=\"In dieser Zeit wird nicht abgerechnet.\">\n                  <Inp type=\"number\" value={f.testTage}"],
+  ],
+};
+
+/* Nachtrag Preisquelle im Mandantenrechner (P-1): die Stufen der aktuellen Preisversion statt der db.tarife-Kopie. */
+const NACHTRAG_RECHNER = {
+  datei: "src/ansichten/mandantenrechner.jsx",
+  stellen: [
+    ["  /* Preisquelle (P-1): die Stufen der aktuellen Version, nicht die db.tarife-Kopie. */\n  const alle = useMemo(() => STUFEN.map((t) => preisFuer(t, planer, standorte)), [planer, standorte]);",
+      "  const alle = useMemo(() => db.tarife.map((t) => preisFuer(t, planer, standorte)), [db, planer, standorte]);"],
+  ],
+};
+
 /** Heutiger Quelltext mit den alten Werten der Tabelle (und dem alten Farbliteral) zurückgesetzt. */
 function rueckgerechnet(datei) {
   const stellen = BETREIBER_ZUORDNUNG[datei];
@@ -109,6 +146,8 @@ function rueckgerechnet(datei) {
   if (datei === FARBE.datei) t = t.replace(FARBE.nachher, FARBE.vorher);
   if (datei === NACHTRAG_PILOT.datei)
     for (const [neu, alt] of NACHTRAG_PILOT.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
+  for (const n of [NACHTRAG_ANLEGEN, NACHTRAG_RECHNER]) if (datei === n.datei)
+    for (const [neu, alt] of n.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
   return { text: t, ersetzt: i };
 }
 
@@ -154,6 +193,11 @@ describe("V4-3b Betreiberkonsole: Messung", () => {
     for (const datei of Object.keys(BETREIBER_ZUORDNUNG)) {
       const r = rueckgerechnet(datei);
       expect(r.ersetzt, `${datei}: Anzahl Stufen`).toBe(BETREIBER_ZUORDNUNG[datei].length);
+      if (datei === NACHTRAG_PREISQUELLE.datei) {
+        expect(fx.dateien[datei].sha256, `${datei}: Basis der Fixture`).toBe(NACHTRAG_PREISQUELLE.basis);
+        expect(sha256(r.text), `${datei}: Stand des Nachtrags Preisquelle`).toBe(NACHTRAG_PREISQUELLE.neu);
+        continue;
+      }
       expect(sha256(r.text), `${datei}: zurückgerechnet = Basis`).toBe(fx.dateien[datei].sha256);
     }
   });

@@ -99,7 +99,7 @@ describe("G9 — Pakete werben nur mit Nutzbarem; Module „in Vorbereitung“",
   });
   it("Preise und Merkmale bleiben (keine Zahlungs- oder Paywall-Änderung)", () => {
     expect(PAKETE.filter((p) => !p.pflicht).map((p) => [p.id, p.aufpreis, p.merkmale.length])).toEqual([
-      ["sicherheit", 79, 5], ["pflege", 89, 4], ["klinik", 129, 6], ["industrie", 59, 3]]);
+      ["sicherheit", 79, 5], ["pflege", 39, 4], ["klinik", 129, 6], ["industrie", 59, 3]]);   // Betreiberentscheidung 03.12.2026 P-4: Pflege 39 € (Preisquelle server/lib/preise.mjs, Version 2026-12-03); Version 2026-11-24 (Pflege 89 €) bleibt für Bestände
   });
 });
 

@@ -42,7 +42,7 @@
 import { addDays } from "./schutzpruefung.mjs";
 import { tagGueltig, paketBekannt, paketBuchbar, abrechnungsGrund, pilotImZeitraum, PAKET_FREIGABEN } from "./paketstand.mjs";
 import { BRANCHENMODULE } from "./branchenmodule.mjs";
-import { PAKETE_ROH } from "./paketliste.mjs";
+import { preisversion, preisversionImMonat } from "./preise.mjs";
 
 export const RECHNUNG_CODE = Object.freeze({
   FORM: "RECHNUNG_FORM",
@@ -208,7 +208,9 @@ function paketFehler(r, feld, mandant, o) {
     const stichtag = `${r.monat}-01`;
     if (pilotImZeitraum(mandant, stichtag)) return fehler(RECHNUNG_CODE.PAKET, "Im Pilotzeitraum wird kein Paket berechnet.", pf);
     if (p.frei === true) continue;   // in der Stufe enthalten: buchbar und ohne Pilot genügt, kein Preis
-    const preis = (o.pakete.find((x) => x.id === p.paketId) || {}).aufpreis;
+    /* Preis aus der Preisversion des Vertrags im Rechnungsmonat (P-7, W14 L-4); eine übergebene Liste (Prüfung) geht vor. */
+    const preis = Array.isArray(o.pakete) ? (o.pakete.find((x) => x.id === p.paketId) || {}).aufpreis
+      : preisversion(preisversionImMonat(mandant, r.monat)).pakete[p.paketId];
     if (!abrechnungsGrund(mandant, p.paketId, stichtag, preis))
       return fehler(RECHNUNG_CODE.PAKET, "Für dieses Paket liegt kein Abrechnungsgrund vor.", pf);
   }
@@ -256,7 +258,7 @@ export function altformFehler(x) {
  * @returns {{ fehler: { code: string, grund: string, feld: string } } | { rechnungen: any[], neu: number, lfdVon: number|null, lfdBis: number|null, geaendert: boolean }}
  */
 export function rechnungenPruefen(neu, alt, o) {
-  const opt = { liste: BRANCHENMODULE, freigaben: PAKET_FREIGABEN, pakete: PAKETE_ROH, mandanten: [], ...o };
+  const opt = { liste: BRANCHENMODULE, freigaben: PAKET_FREIGABEN, pakete: null, mandanten: [], ...o };
   const gespeichert = Array.isArray(alt) ? alt : [];
   if (neu === undefined) return { rechnungen: gespeichert, neu: 0, lfdVon: null, lfdBis: null, geaendert: false };
   if (!Array.isArray(neu)) return { fehler: fehler(RECHNUNG_CODE.FORM, "Rechnungen sind keine Liste.", "rechnungen") };

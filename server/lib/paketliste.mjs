@@ -8,7 +8,12 @@
    Inhalte, Preise und Merkmale sind gegenüber der Fassung in src/stufen.js unverändert.
    ========================================================================== */
 import { BRANCHENMODULE } from "./branchenmodule.mjs";
+import { preisversion, AKTUELLE_PREISVERSION } from "./preise.mjs";
 import { PAKET_MERKMALE, merkmalNutzbar, merkmaleInVorbereitung, paketNutzbar, paketZustand, paketBuchbar } from "./paketstand.mjs";
+
+/* Paketpreise aus der Preisquelle (server/lib/preise.mjs, aktuelle Version; Betreiberentscheidung 03.12.2026 P-4).
+   Ein Vertrag rechnet mit seiner eigenen Version (paketlogik.js mandantPaketkosten); `aufpreis` hier ist der Angebotspreis. */
+const PREIS = preisversion(AKTUELLE_PREISVERSION).pakete;
 
 export const PAKETE_ROH = [
   /* „sperreGesetz" steht bewusst im Kern und nicht in einem Zusatzpaket.
@@ -27,16 +32,16 @@ export const PAKETE_ROH = [
     beschreibung: "Schichtplanung, Anträge, Zeiten, Stundenkonten, Auswertungen. "
       + "Gesetzliche und eigene Vorgaben warnen in jeder Stufe, mit Bestätigungsprotokoll.",
     merkmale: PAKET_MERKMALE.kern },
-  { id: "sicherheit", name: "Sicherheitsdienst", aufpreis: 79,
+  { id: "sicherheit", name: "Sicherheitsdienst", aufpreis: PREIS.sicherheit,
     verfuegbar: "Standortprüfung beim Stempeln und branchentypische Vorlagen für interne Vorgaben.",
     merkmale: PAKET_MERKMALE.sicherheit },
-  { id: "pflege", name: "Pflege und Rettungsdienst", aufpreis: 89,
+  { id: "pflege", name: "Pflege und Rettungsdienst", aufpreis: PREIS.pflege,
     verfuegbar: "Fachkraftquote je Dienst und Übergabeprotokoll.",
     merkmale: PAKET_MERKMALE.pflege },
-  { id: "klinik", name: "Klinik", aufpreis: 129,
+  { id: "klinik", name: "Klinik", aufpreis: PREIS.klinik,
     verfuegbar: "Übergabeprotokoll und Fachkraftquote je Dienst.",
     merkmale: PAKET_MERKMALE.klinik },
-  { id: "industrie", name: "Industrie, Technik und Anlagen", aufpreis: 59,
+  { id: "industrie", name: "Industrie, Technik und Anlagen", aufpreis: PREIS.industrie,
     verfuegbar: "",
     merkmale: PAKET_MERKMALE.industrie },
 ];

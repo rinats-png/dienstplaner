@@ -65,7 +65,6 @@ export function aktionenBetreiber(k) {
           ? { ...x, preisgestaltung: { ...alt, aussetzungen: liste } } : x)) },
         `Aussetzung zurückgenommen bei ${m.name}`);
       }),
-      setzeTarifFeld: (id, k, v) => upd((s) => ({ ...s, tarife: s.tarife.map((t) => t.id === id ? { ...t, [k]: v } : t) })),
       neuerMandant: (f) => {
         /* WP-22: Ruhezeit wie der Server prüfen, BEVOR der Betrieb entsteht (sonst läge ein abgewiesener Bestand in der Warteschlange). */
         const rzFehler = anlageRuhezeitFehler(f);

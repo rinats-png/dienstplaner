@@ -23,7 +23,8 @@ export function Mandantenrechner({ db }) {
 
   const stufe = stufeVon(stufeId);
   const p = useMemo(() => preisFuer(stufe, planer, standorte), [stufeId, planer, standorte]);
-  const alle = useMemo(() => db.tarife.map((t) => preisFuer(t, planer, standorte)), [db, planer, standorte]);
+  /* Preisquelle (P-1): die Stufen der aktuellen Version, nicht die db.tarife-Kopie. */
+  const alle = useMemo(() => STUFEN.map((t) => preisFuer(t, planer, standorte)), [planer, standorte]);
 
   const aendereStandort = (i, wert) => setStandorte((s) => s.map((x, ix) => ix === i ? Math.max(0, wert) : x));
 

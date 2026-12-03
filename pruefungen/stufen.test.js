@@ -7,25 +7,36 @@
    Preis. Die Prüfung hier hält deshalb nicht nur die Rechenwege fest,
    sondern auch die Zahlen selbst — wer sie ändert, muss hier vorbei und
    erinnert sich an die zweite Fassung.
+
+   Seit der Betreiberentscheidung 03.12.2026 (P-2, P-4) stehen die Zahlen in
+   der versionierten Preisquelle server/lib/preise.mjs; STUFEN und PAKETE
+   zeigen die aktuelle Version 2026-12-03 (69/159/299, Enterprise 1 Paket,
+   Pflege 39). Die bisherigen Werte bleiben als Version 2026-11-24 für
+   Bestände ohne Versionsangabe gepinnt (unten, stufenFuer).
    ========================================================================== */
 
 import { describe, it, expect } from "vitest";
-import { STUFEN, stufeVon, ZUSATZ_PLANER, KONTAKT_AB_PLANER,
+import { STUFEN, stufeVon, stufenFuer, ZUSATZ_PLANER, KONTAKT_AB_PLANER,
   KONTAKT_AB_ZUSCHLAGSSTANDORTE, PAKETE, paketkosten, preisFuer, passendeStufe }
   from "../src/stufen.js";
+import { ALTE_PREISVERSION } from "../server/lib/preise.mjs";
 import { BRANCHENMODULE } from "../server/lib/branchenmodule.mjs";
 
 describe("Die Zahlen selbst", () => {
   it("nennt drei Stufen mit den vereinbarten Grundgebühren", () => {
     expect(STUFEN.map((s) => [s.id, s.name, s.grund])).toEqual([
-      ["basis", "Basis", 89],
+      ["basis", "Basis", 69],
       ["pro", "Business", 159],
-      ["enterprise", "Enterprise", 279],
+      ["enterprise", "Enterprise", 299],
     ]);
+    /* Version 2026-11-24 (Bestände ohne Versionsangabe) unverändert */
+    expect(stufenFuer(ALTE_PREISVERSION).map((s) => [s.id, s.grund])).toEqual([["basis", 89], ["pro", 159], ["enterprise", 279]]);
   });
 
   it("hält die Kontingente fest", () => {
     expect(STUFEN.map((s) => [s.planerInklusive, s.standorteInklusive, s.paketeFrei]))
+      .toEqual([[1, 1, 0], [3, 2, 0], [8, 4, 1]]);
+    expect(stufenFuer(ALTE_PREISVERSION).map((s) => [s.planerInklusive, s.standorteInklusive, s.paketeFrei]))
       .toEqual([[1, 1, 0], [3, 2, 0], [8, 4, 2]]);
   });
 
@@ -37,7 +48,7 @@ describe("Die Zahlen selbst", () => {
 
   it("nennt vier zahlende Branchenpakete", () => {
     expect(PAKETE.filter((p) => !p.pflicht).map((p) => [p.id, p.aufpreis])).toEqual([
-      ["sicherheit", 79], ["pflege", 89], ["klinik", 129], ["industrie", 59],
+      ["sicherheit", 79], ["pflege", 39], ["klinik", 129], ["industrie", 59],
     ]);
   });
 
@@ -48,7 +59,7 @@ describe("Die Zahlen selbst", () => {
 
 describe("Der Preis eines Betriebs", () => {
   it("ist im Kontingent die nackte Grundgebühr", () => {
-    expect(preisFuer(stufeVon("basis"), 1, [25]).gesamt).toBe(89);
+    expect(preisFuer(stufeVon("basis"), 1, [25]).gesamt).toBe(69);
     expect(preisFuer(stufeVon("pro"), 3, [200, 40]).gesamt).toBe(159);
   });
 
@@ -56,7 +67,7 @@ describe("Der Preis eines Betriebs", () => {
     const p = preisFuer(stufeVon("basis"), 4, [10]);
     expect(p.zusatzPlaner).toBe(3);
     expect(p.summePlaner).toBe(75);
-    expect(p.gesamt).toBe(89 + 75);
+    expect(p.gesamt).toBe(69 + 75);
   });
 
   it("lässt die größten Standorte ins Kontingent, nicht die zuerst genannten", () => {
@@ -71,7 +82,7 @@ describe("Der Preis eines Betriebs", () => {
     const p = preisFuer(stufeVon("basis"), 1, [500, 200, 60, 10]);
     // 500 frei; 200 → 119, 60 → 49, 10 → 0
     expect(p.zuschlaege.summe).toBe(168);
-    expect(p.gesamt).toBe(89 + 168);
+    expect(p.gesamt).toBe(69 + 168);
   });
 
   it("nimmt die Zahl der Beschäftigten nicht in die Rechnung auf", () => {
@@ -99,13 +110,25 @@ describe("Branchenpakete", () => {
     [id, { stufe: "buchbar", datum: "2026-12-15", von: "Betreiber", nachweis: "docs/y.md" }]));
 
   it("werden je Betrieb aufgeschlagen", () => {
-    const p = preisFuer(stufeVon("basis"), 1, [10], ["pflege", "klinik"], LISTE, FREI);
-    expect(p.summePakete).toBe(89 + 129);
-    expect(p.gesamt).toBe(89 + 89 + 129);
+    const p = preisFuer(stufeVon("basis"), 1, [10], ["sicherheit", "klinik"], LISTE, FREI);
+    expect(p.summePakete).toBe(79 + 129);
+    expect(p.gesamt).toBe(69 + 79 + 129);
   });
 
-  it("sind in Enterprise zweimal frei — und zwar die teuersten", () => {
-    const k = paketkosten(["industrie", "pflege", "klinik"], 2, LISTE, FREI);
+  it("Klinik enthält Pflege ohne Doppelberechnung (P-4)", () => {
+    const p = preisFuer(stufeVon("basis"), 1, [10], ["pflege", "klinik"], LISTE, FREI);
+    expect(p.summePakete).toBe(129);
+    expect(p.pakete.enthalten.map((x) => x.id)).toEqual(["pflege"]);
+  });
+
+  it("sind in Enterprise einmal frei — das teuerste (P-2, P-4)", () => {
+    const k = paketkosten(["industrie", "sicherheit", "klinik"], stufeVon("enterprise").paketeFrei, LISTE, FREI);
+    expect(k.frei.map((p) => p.id)).toEqual(["klinik"]);
+    expect(k.summe).toBe(79 + 59);
+  });
+
+  it("sind in Enterprise der Version 2026-11-24 zweimal frei — und zwar die teuersten", () => {
+    const k = paketkosten(["industrie", "pflege", "klinik"], 2, LISTE, FREI, false, undefined, ALTE_PREISVERSION);
     expect(k.frei.map((p) => p.id)).toEqual(["klinik", "pflege"]);
     expect(k.summe).toBe(59);
   });

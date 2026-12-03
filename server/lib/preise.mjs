@@ -125,6 +125,18 @@ export function preisversionFuer(m, monat) {
 }
 
 /**
+ * Die Preisversion für Abrechnung und Preisanzeige (W14 L-4): der Monat ist Pflicht, ohne ihn ein Fehler — sonst
+ * rechnete der Wechselmonat schon mit der neuen Version. `preisversionFuer(m)` ohne Monat bleibt nur für den
+ * Vertragsstand (Wechselweg).
+ * @param {any} m Betrieb oder null @param {string} monat JJJJ-MM
+ */
+export function preisversionImMonat(m, monat) {
+  if (typeof monat !== "string" || !MONAT.test(monat) || Number(monat.slice(5, 7)) < 1 || Number(monat.slice(5, 7)) > 12)
+    throw new Error(`Preisversion: Monat JJJJ-MM fehlt oder ist ungültig (${String(monat)})`);
+  return preisversionFuer(m, monat);
+}
+
+/**
  * Wechsel eines Bestands auf die aktuelle Preisversion — nur mit ausdrücklicher Zustimmung (wer), Datum vom Server.
  * Gibt nur die beiden Serverfelder zurück; geschrieben werden sie ausschließlich über den eigenen Weg
  * (POST /api/preisversion, nur Betreiber), nie über PUT, Teilweg, Wiederherstellen oder Import.
@@ -263,26 +275,40 @@ export function preisstufe(zustand) {
   return "geplant";
 }
 
+/** Ab dieser Stufe zeigt die Website einen Betrag als Preis; darunter nur mit Stufenhinweis (Koordinator 03.12.2026). */
+const ALS_PREIS = ["freigegeben", "buchbar"];
+const STUFENHINWEIS = {
+  "geplant": "Geplanter Preis — noch nicht freigegeben und nicht buchbar.",
+  "technisch verfügbar": "Technisch verfügbar, Preis noch nicht freigegeben — nicht buchbar.",
+  "freigegeben": "Preis freigegeben — noch nicht buchbar.",
+};
+const mitStufe = (stufe, inhalt) => ({ stufe, alsPreis: ALS_PREIS.includes(stufe),
+  ...(STUFENHINWEIS[stufe] ? { hinweis: STUFENHINWEIS[stufe] } : {}), ...inhalt });
+const stufeOder = (x) => (PREISSTUFEN.includes(x) ? x : "geplant");
+
 /**
- * Ableitung für die Website (W4): nur Daten, JSON-fest, aus der aktuellen Version; jeder Block trägt seine Stufe (W14 L-3).
+ * Ableitung für die Website (W4): nur Daten, JSON-fest, aus der aktuellen Version; jeder Block trägt seine Stufe (W14 L-3),
+ * `alsPreis` (erst ab „freigegeben") und darunter einen Stufenhinweis.
  * Grundtarife und alles Übrige bleiben „geplant", bis der Betreiber die Vertrags- und AGB-Texte freigibt
- * (`freigabe.grundtarife`); Intelligence und das Credit-Zusatzpaket sind „geplant". Pakete: Stufe aus dem Paketzustand.
+ * (`freigabe.grundtarife`); Intelligence und das Credit-Zusatzpaket haben eigene Stufen (`freigabe.intelligence`,
+ * `freigabe.creditZusatzpaket`, Vorgabe „geplant"). Pakete: Stufe aus dem Paketzustand.
  * Interne Größen gehen nicht hinaus: API-Budget, Rabattauslegung (gilt), Zahl der Pilotplätze.
- * @param {{ grundtarife?: string }} [freigabe] @param {(paketId: string) => number} [zustand] Vorgabe: Zustand 3 (Stand 03.12.)
+ * @param {{ grundtarife?: string, intelligence?: string, creditZusatzpaket?: string }} [freigabe]
+ * @param {(paketId: string) => number} [zustand] Vorgabe: Zustand 3 (Stand 03.12.)
  */
 export function websitePreise(freigabe = {}, zustand = () => 3) {
   const v = preisversion(AKTUELLE_PREISVERSION);
-  const stufe = PREISSTUFEN.includes(freigabe.grundtarife) ? freigabe.grundtarife : "geplant";
-  const block = (inhalt) => ({ stufe, ...inhalt });
+  const stufe = stufeOder(freigabe.grundtarife);
+  const block = (inhalt) => mitStufe(stufe, inhalt);
   return JSON.parse(JSON.stringify({
     version: v.id, gueltigAb: v.gueltigAb,
     tarife: block({ liste: v.tarife }),
-    pakete: { liste: Object.entries(v.pakete).map(([id, preis]) => ({ id, preis, enthaelt: v.paketEnthaelt[id] || [], stufe: preisstufe(zustand(id)) })) },
+    pakete: { liste: Object.entries(v.pakete).map(([id, preis]) => mitStufe(preisstufe(zustand(id)), { id, preis, enthaelt: v.paketEnthaelt[id] || [] })) },
     zusatzPlaner: block({ preis: v.zusatzPlaner }),
     standortStaffel: block({ liste: v.standortStaffel }),
     individuellAb: block({ ...v.individuellAb }),
-    intelligence: { stufe: "geplant", liste: v.intelligence.map((t) => ({ id: t.id, name: t.name, preis: t.preis, credits: t.credits })) },
-    creditZusatzpaket: { stufe: "geplant", ...v.creditZusatzpaket },
+    intelligence: mitStufe(stufeOder(freigabe.intelligence), { liste: v.intelligence.map((t) => ({ id: t.id, name: t.name, preis: t.preis, credits: t.credits })) }),
+    creditZusatzpaket: mitStufe(stufeOder(freigabe.creditZusatzpaket), { ...v.creditZusatzpaket }),
     rabatte: block({ jahresvorauszahlungProzent: v.rabatte.jahresvorauszahlungProzent,
       pilot: v.rabatte.pilot ? { prozent: v.rabatte.pilot.prozent, monate: v.rabatte.pilot.monate } : null, kumulierbar: v.rabatte.kumulierbar }),
     einrichtung: block({ ...v.einrichtung }),

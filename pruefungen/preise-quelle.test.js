@@ -8,6 +8,7 @@ import { describe, it, expect } from "vitest";
 import {
   PREISVERSIONEN, AKTUELLE_PREISVERSION, ALTE_PREISVERSION, preisversion, preisversionFuer, preisRechnen,
   standortZuschlagFuer, pilotrabattZulaessig, testbetriebRegeln, preisstufe, PREISSTUFEN, websitePreise, versionWechseln, datumGueltig,
+  preisversionImMonat, preisfelderAusGespeichert,
 } from "../server/lib/preise.mjs";
 
 const V = preisversion(AKTUELLE_PREISVERSION);
@@ -196,7 +197,7 @@ describe("Ableitung für die Website (W4)", () => {
     expect(w.pakete.liste.map((p) => [p.id, p.preis])).toEqual([["sicherheit", 79], ["pflege", 39], ["klinik", 129], ["industrie", 59]]);
     for (const p of w.pakete.liste) expect(PREISSTUFEN).toContain(p.stufe);
     expect(w.intelligence.stufe).toBe("geplant");
-    expect(w.creditZusatzpaket).toEqual({ stufe: "geplant", credits: 500, preis: 15 });
+    expect(w.creditZusatzpaket).toEqual({ stufe: "geplant", alsPreis: false, hinweis: expect.stringMatching(/geplant/i), credits: 500, preis: 15 });
     for (const k of ["zusatzPlaner", "standortStaffel", "rabatte", "einrichtung", "testbetrieb", "individuellAb"]) expect(w[k].stufe, k).toBe("geplant");
     expect(w.standortStaffel.liste.at(-1).bis).toBeNull();
   });
@@ -206,5 +207,44 @@ describe("Ableitung für die Website (W4)", () => {
   });
   it("mit Freigabe der Grundtarife (AGB) wird die Stufe übernommen", () => {
     expect(websitePreise({ grundtarife: "freigegeben" }).tarife.stufe).toBe("freigegeben");
+  });
+  it("Intelligence und Credit-Zusatzpaket: Stufe konfigurierbar wie die übrigen, Vorgabe „geplant“ (W14 Info)", () => {
+    const w = websitePreise({ intelligence: "technisch verfügbar", creditZusatzpaket: "freigegeben" });
+    expect(w.intelligence.stufe).toBe("technisch verfügbar");
+    expect(w.creditZusatzpaket.stufe).toBe("freigegeben");
+    expect(websitePreise({ intelligence: "unsinn" }).intelligence.stufe).toBe("geplant");
+    expect(websitePreise({ grundtarife: "buchbar" }).intelligence.stufe).toBe("geplant");   // Grundtarif-Freigabe zieht Intelligence nicht mit
+  });
+  it("Preis als Preis nur ab Stufe „freigegeben“; darunter Stufenhinweis (Koordinator 03.12.)", () => {
+    const w = websitePreise({}, (id) => (id === "klinik" ? 4 : 3));
+    expect(w.tarife.alsPreis).toBe(false);
+    expect(w.tarife.hinweis).toMatch(/geplant/i);
+    expect(w.pakete.liste.find((p) => p.id === "klinik")).toMatchObject({ stufe: "freigegeben", alsPreis: true });
+    expect(w.pakete.liste.find((p) => p.id === "pflege")).toMatchObject({ stufe: "technisch verfügbar", alsPreis: false });
+    expect(websitePreise({ grundtarife: "freigegeben" }).tarife).toMatchObject({ alsPreis: true });
+    expect(websitePreise({ grundtarife: "buchbar" }).tarife.hinweis).toBeUndefined();
+  });
+});
+
+describe("W14 L-4: Abrechnung und Preisanzeige brauchen den Monat", () => {
+  const Z = { von: "Leitung (synthetisch)", datum: "2026-12-15", von_version: ALTE_PREISVERSION, zu_version: AKTUELLE_PREISVERSION };
+  const m = { preisversion: AKTUELLE_PREISVERSION, preisversionZustimmungen: [Z] };
+  it("ohne gültigen Monat: Fehler", () => {
+    for (const x of [undefined, null, "", "2026-12-01", "2026-13", 202612]) expect(() => preisversionImMonat(m, x), String(x)).toThrow();
+  });
+  it("im Wechselmonat gilt noch die alte Version, ab dem Folgemonat die neue", () => {
+    expect(preisversionImMonat(m, "2026-12")).toBe(ALTE_PREISVERSION);
+    expect(preisversionImMonat(m, "2027-01")).toBe(AKTUELLE_PREISVERSION);
+    expect(preisversionImMonat({}, "2027-01")).toBe(ALTE_PREISVERSION);
+    expect(preisversionImMonat(null, "2027-01")).toBe(AKTUELLE_PREISVERSION);
+  });
+});
+
+describe("preisfelderAusGespeichert (Schutzzeile in rechte.mjs, eingeschränktes Schreiben)", () => {
+  it("nimmt beide Felder aus dem gespeicherten Stand, entfernt mitgeschickte ohne gespeicherten Wert", () => {
+    const alt = { preisversion: AKTUELLE_PREISVERSION, preisversionZustimmungen: [] };
+    expect(preisfelderAusGespeichert(alt, { name: "x", preisversion: ALTE_PREISVERSION, preisversionZustimmungen: [1] }))
+      .toEqual({ name: "x", preisversion: AKTUELLE_PREISVERSION, preisversionZustimmungen: [] });
+    expect(preisfelderAusGespeichert({}, { name: "x", preisversion: AKTUELLE_PREISVERSION })).toEqual({ name: "x" });
   });
 });

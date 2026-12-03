@@ -1,0 +1,162 @@
+/* ==========================================================================
+   Preisquelle, Schritt 2 — Verdrahtung (Betreiberentscheidung 03.12.2026 P-1 … P-7, Koordinator 03.12.)
+
+   Rechner, Betreiberkonsole, Kundenverwaltung, Paketverwaltung und Rechnungsausgang lesen nur noch aus
+   server/lib/preise.mjs. Die db.tarife-Kopie bleibt im Bestand, ist aber nur noch lesbar (Migrationshinweis) und
+   bestimmt keinen Preis. Ein Vertrag rechnet mit seiner Preisversion im berechneten Monat (Serverfelder
+   preisversion/preisversionZustimmungen, W14 M-2, L-4): Bestand ohne Version = Altversion (Live-Preise bleiben),
+   im Wechselmonat noch die alte. Testbetrieb 30 Tage, ohne Kosten. Keine Buchung, keine Zahlung.
+   ========================================================================== */
+import { describe, it, expect } from "vitest";
+import { readFileSync } from "node:fs";
+import { AKTUELLE_PREISVERSION, ALTE_PREISVERSION, preisversion, websitePreise } from "../server/lib/preise.mjs";
+import { STUFEN, stufenFuer, ZUSATZ_PLANER, KONTAKT_AB_PLANER, KONTAKT_AB_ZUSCHLAGSSTANDORTE, paketkosten, preisFuer, stufeVon,
+  branchenpaketeZeile, leistungenAnzeige } from "../src/stufen.js";
+import { STANDORT_BAENDER } from "../src/standorte.js";
+import { PAKETE_ROH } from "../server/lib/paketliste.mjs";
+import { BRANCHENMODULE } from "../server/lib/branchenmodule.mjs";
+import { preis } from "../src/lib/fachlogik.js";
+import { mandantPaketkosten, paketPositionen, zustimmungErfassen } from "../src/paketlogik.js";
+import { rechnungenPruefen } from "../server/lib/rechnungsausgang.mjs";
+
+const lies = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
+const V = preisversion(AKTUELLE_PREISVERSION);
+const ALT = preisversion(ALTE_PREISVERSION);
+const FREI = Object.freeze(Object.fromEntries(["sicherheit", "pflege", "klinik", "industrie"].map((id) =>
+  [id, { stufe: "buchbar", datum: "2026-12-01", von: "Betreiber (Gegenprobe)", nachweis: "Prüfung" }])));
+const Z = (datum) => ({ von: "Leitung (synthetisch)", datum, von_version: ALTE_PREISVERSION, zu_version: AKTUELLE_PREISVERSION });
+const betrieb = (m = {}) => ({ id: "m1", name: "Haus", einheiten: [{ id: "e1" }], dienstarten: [], personen: [],
+  abweichungen: {}, status: "aktiv", tarif: "pro", preisgestaltung: {}, pakete: [], ...m });
+/* manipulierte db.tarife-Kopie: darf nichts bewirken */
+const db = (m) => ({ tarife: STUFEN.map((t) => ({ ...t, grund: 1, planerInklusive: 99, paketeFrei: 9 })), mandanten: [m] });
+
+describe("Zahlen der Anwendung kommen aus der Preisquelle", () => {
+  it("STUFEN = aktuelle Version; stufenFuer(Alt) = Altversion", () => {
+    const zeile = (t) => [t.id, t.name, t.grund, t.planerInklusive, t.standorteInklusive, t.paketeInklusive];
+    expect(STUFEN.map((s) => [s.id, s.name, s.grund, s.planerInklusive, s.standorteInklusive, s.paketeFrei])).toEqual(V.tarife.map(zeile));
+    expect(stufenFuer(ALTE_PREISVERSION).map((s) => [s.id, s.name, s.grund, s.planerInklusive, s.standorteInklusive, s.paketeFrei]))
+      .toEqual(ALT.tarife.map(zeile));
+  });
+  it("Zusatzplaner, Standortstaffel, Grenze individuelles Angebot", () => {
+    expect(ZUSATZ_PLANER).toBe(V.zusatzPlaner);
+    expect(STANDORT_BAENDER.map((b) => [b.bis === Infinity ? null : b.bis, b.zuschlag])).toEqual(V.standortStaffel.map((b) => [b.bis, b.zuschlag]));
+    expect([KONTAKT_AB_PLANER, KONTAKT_AB_ZUSCHLAGSSTANDORTE]).toEqual([16, 9]);
+  });
+  it("Angebotspreis der Pakete (PAKETE_ROH.aufpreis) aus der aktuellen Version", () => {
+    for (const p of PAKETE_ROH.filter((x) => !x.pflicht)) expect(p.aufpreis, p.id).toBe(V.pakete[p.id]);
+  });
+  it("Leistungstexte (P-2/P-3, W8-Zuordnung): Arbeitszeit- und Ruhezeitgrundprüfung und AVV ab Basis, Enterprise ein Paket", () => {
+    const basis = stufeVon("basis").leistungen;
+    expect(basis).toContain("Arbeitszeit- und Ruhezeitgrundprüfung");
+    expect(basis.join(" | ")).toMatch(/Auftragsverarbeitungsvertrag/);
+    expect(stufeVon("pro").leistungen).not.toContain("Arbeitszeitprüfung");
+    const ent = stufeVon("enterprise").leistungen.join(" | ");
+    expect(ent).not.toMatch(/Zwei Branchenpakete|Auftragsverarbeitung/);
+    expect(branchenpaketeZeile(BRANCHENMODULE, FREI)).toBe("Ein Branchenpaket nach Wahl inklusive");
+    expect(branchenpaketeZeile()).toBe("Ein Branchenpaket nach Wahl inklusive – sobald buchbar");
+    expect(stufenFuer(ALTE_PREISVERSION).find((s) => s.id === "enterprise").leistungen.join(" | ")).toMatch(/Zwei Branchenpakete nach Wahl/);
+    /* ein gespeicherter Alttext folgt der Anzeige */
+    expect(leistungenAnzeige(["Zwei Branchenpakete enthalten"])).toEqual(["Ein Branchenpaket nach Wahl inklusive – sobald buchbar"]);
+  });
+});
+
+describe("Paketkosten aus der Preisquelle", () => {
+  it("Klinik enthält Pflege ohne Doppelberechnung; Enterprise rechnet ein Paket an (das teuerste)", () => {
+    const k = paketkosten(["pflege", "klinik", "industrie"], 1, BRANCHENMODULE, FREI);
+    expect(k.frei.map((p) => p.id)).toEqual(["klinik"]);
+    expect(k.zahlend.map((p) => [p.id, p.aufpreis])).toEqual([["industrie", 59]]);
+    expect(k.enthalten.map((p) => p.id)).toEqual(["pflege"]);
+    expect(k.summe).toBe(59);
+  });
+  it("Klinik nicht berechnet (ohne Grund): Pflege ist nicht „enthalten“ (W14 L-1)", () => {
+    const k = paketkosten(["pflege", "klinik"], 0, BRANCHENMODULE, FREI, false, (id) => id === "pflege");
+    expect(k.enthalten).toEqual([]);
+    expect(k.zahlend.map((p) => p.id)).toEqual(["pflege"]);
+  });
+  it("Altversion: Preise und kein Enthalten", () => {
+    const k = paketkosten(["pflege", "klinik"], 0, BRANCHENMODULE, FREI, false, undefined, ALTE_PREISVERSION);
+    expect(k.enthalten).toEqual([]);
+    expect(k.summe).toBe(ALT.pakete.pflege + ALT.pakete.klinik);
+  });
+  it("ohne Freigabe (heute) und im Pilot: nichts berechnet", () => {
+    expect(paketkosten(["klinik"], 0).summe).toBe(0);
+    expect(paketkosten(["klinik"], 0, BRANCHENMODULE, FREI, true).summe).toBe(0);
+  });
+  it("Rechner: individuelles Angebot ab 16 Planern bzw. 9 zuschlagspflichtigen Zusatzstandorten, Summe trotzdem korrekt", () => {
+    const e = stufeVon("enterprise");
+    expect(preisFuer(e, 15, [10]).kontaktEmpfohlen).toBe(false);
+    expect(preisFuer(e, 16, [10])).toMatchObject({ kontaktEmpfohlen: true, gesamt: 299 + 8 * 25 });
+    expect(preisFuer(e, 8, [100, 100, 100, 100, ...Array(9).fill(20)]).kontaktEmpfohlen).toBe(true);
+    expect(preisFuer(e, 8, [100, 100, 100, 100, ...Array(8).fill(20)]).kontaktEmpfohlen).toBe(false);
+    expect(preisFuer(e, 8, [100, 100, 100, 100, ...Array(12).fill(5)]).kontaktEmpfohlen).toBe(false);   // zuschlagsfrei zählt nicht
+  });
+});
+
+describe("Monatspreis eines Betriebs (fachlogik.preis): Version des Vertrags im Monat, db.tarife bestimmt nichts", () => {
+  it("Bestand ohne Version: Altversion (Live-Preise bleiben); neuer Vertrag: aktuelle", () => {
+    const a = betrieb({ tarif: "basis" });
+    expect(preis(db(a), a, "2027-01")).toMatchObject({ grund: ALT.tarife[0].grund, preisversion: ALTE_PREISVERSION });
+    const n = betrieb({ tarif: "basis", preisversion: AKTUELLE_PREISVERSION, preisversionZustimmungen: [] });
+    expect(preis(db(n), n, "2027-01")).toMatchObject({ grund: V.tarife[0].grund, preisversion: AKTUELLE_PREISVERSION });
+  });
+  it("Wechsel mit Zustimmung im Dezember: Dezember alt, Januar neu (W14 L-4)", () => {
+    const w = betrieb({ tarif: "enterprise", preisversion: AKTUELLE_PREISVERSION, preisversionZustimmungen: [Z("2026-12-03")] });
+    expect(preis(db(w), w, "2026-12")).toMatchObject({ grund: 279, preisversion: ALTE_PREISVERSION });
+    expect(preis(db(w), w, "2026-12").t.paketeFrei).toBe(2);
+    expect(preis(db(w), w, "2027-01")).toMatchObject({ grund: 299, preisversion: AKTUELLE_PREISVERSION });
+    expect(preis(db(w), w, "2027-01").t.paketeFrei).toBe(1);
+  });
+  it("Paketpreis und Abrechnungsgrund folgen der Version des Monats", () => {
+    const m = betrieb({ pakete: ["pflege"] });
+    expect(mandantPaketkosten(m, 0, BRANCHENMODULE, FREI, "2027-01-01").nichtBerechnet[0].aufpreis).toBe(ALT.pakete.pflege);
+    const n = { ...m, preisversion: AKTUELLE_PREISVERSION };
+    expect(mandantPaketkosten(n, 0, BRANCHENMODULE, FREI, "2027-01-01").nichtBerechnet[0].aufpreis).toBe(V.pakete.pflege);
+    /* Zustimmung zum Preis der eigenen Version zählt; zum Preis der anderen nicht */
+    const mit = { ...n, paketZustimmungen: [{ paket: "pflege", datum: "2026-12-10", preis: V.pakete.pflege, intervall: "monatlich", von: "Kunde" }] };
+    expect(mandantPaketkosten(mit, 0, BRANCHENMODULE, FREI, "2027-01-01").summe).toBe(V.pakete.pflege);
+    const falsch = { ...n, paketZustimmungen: [{ paket: "pflege", datum: "2026-12-10", preis: ALT.pakete.pflege, intervall: "monatlich", von: "Kunde" }] };
+    expect(mandantPaketkosten(falsch, 0, BRANCHENMODULE, FREI, "2027-01-01").summe).toBe(0);
+  });
+  it("Zustimmung erfasst den Preis der Vertragsversion ab dem Folgemonat", () => {
+    const m = betrieb({ pakete: ["pflege"] });
+    expect(zustimmungErfassen(m, "pflege", "2026-12-10", "Kunde", BRANCHENMODULE, FREI).eintrag.preis).toBe(ALT.pakete.pflege);
+    expect(zustimmungErfassen({ ...m, preisversion: AKTUELLE_PREISVERSION }, "pflege", "2026-12-10", "Kunde", BRANCHENMODULE, FREI).eintrag.preis)
+      .toBe(V.pakete.pflege);
+  });
+  it("Rechnungsposition: ein enthaltenes Paket erzeugt keine Position", () => {
+    const pos = paketPositionen({ pakete: [{ id: "klinik", name: "Klinik", aufpreis: 129 }, { id: "pflege", name: "Pflege", aufpreis: 39 }],
+      paketeFrei: [], paketeNichtBerechnet: [], paketeEnthalten: [{ id: "pflege" }], anteil: 1 });
+    expect(pos.map((p) => p.paketId)).toEqual(["klinik"]);
+  });
+  it("Rechnungsausgang (Server) prüft den Paketpreis nach der Vertragsversion im Rechnungsmonat (Quelltext)", () => {
+    const q = lies("server/lib/rechnungsausgang.mjs");
+    expect(q).toMatch(/preisversion\(preisversionImMonat\(mandant, r\.monat\)\)\.pakete\[p\.paketId\]/);
+    expect(q).not.toMatch(/PAKETE_ROH/);
+    expect(typeof rechnungenPruefen).toBe("function");
+  });
+});
+
+describe("Betreiberkonsole: Tarife nur lesbar, Migrationshinweis; Testbetrieb 30 Tage; Website", () => {
+  it("betreiber-tarife.jsx: keine Eingabefelder, keine Schreibaktion, Hinweis auf die Preisquelle, db.tarife nur verglichen", () => {
+    const q = lies("src/ansichten/betreiber-tarife.jsx");
+    expect(q).not.toMatch(/setzeTarifFeld|<Inp\b/);
+    expect(q).toMatch(/server\/lib\/preise\.mjs/);
+    expect(q).toMatch(/nur lesbar/);
+    expect(q).toMatch(/Migrationshinweis/);
+    expect(lies("src/app/aktionen/betreiber.js")).not.toMatch(/setzeTarifFeld/);
+    expect(lies("src/ansichten/mandantenrechner.jsx")).not.toMatch(/db\.tarife\.map/);
+    expect(lies("src/ansichten/mandantanlegen.jsx")).not.toMatch(/db\.tarife/);
+  });
+  it("Neuanlage: Testbetrieb höchstens 30 Tage (P-6), neuer Vertrag mit aktueller Version", () => {
+    expect(lies("src/ansichten/mandantanlegen.jsx")).toMatch(/testTage: 30\b/);
+    expect(lies("src/lib/mandant-anlage.js")).toMatch(/Math\.min\(testbetriebRegeln\(\)\.tage, /);
+    expect(lies("src/lib/mandant-anlage.js")).toMatch(/preisversion: AKTUELLE_PREISVERSION/);
+  });
+  it("Website = Backend: die Ableitung trägt die Zahlen der Quelle, Preis erst ab „freigegeben“", () => {
+    const w = websitePreise();
+    expect(w.tarife.liste.map((t) => [t.id, t.grund])).toEqual(STUFEN.map((s) => [s.id, s.grund]));
+    expect(w.zusatzPlaner.preis).toBe(ZUSATZ_PLANER);
+    expect(w.pakete.liste.map((p) => [p.id, p.preis])).toEqual(PAKETE_ROH.filter((p) => !p.pflicht).map((p) => [p.id, p.aufpreis]));
+    expect(w.tarife.alsPreis).toBe(false);
+  });
+});
