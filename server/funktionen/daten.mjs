@@ -71,7 +71,8 @@ import { bereichsprotokollArchivieren, bereichsprotokollArchivierbar, ARCHIV_ENT
 import { planerAktion, planerAktionErlaubt, rueckgaengigListeAusgeben } from "../lib/planer-aktion.mjs";
 import { ENTWURFSMODELL_AN } from "../lib/entwurfsmodell.mjs";
 import { veroeffentlichenAktion } from "../lib/plan-veroeffentlichen.mjs";
-import { entwurfSchreibenAktion, direkteAenderungGesperrt } from "../lib/plan-entwurf.mjs";
+import { entwurfSchreibenAktion, direkteAenderungGesperrt, nachtragVermerken } from "../lib/plan-entwurf.mjs";
+import { betriebstag } from "../lib/betriebszeit.mjs";
 import { sofortAktion } from "../lib/plan-sofort.mjs";
 import { verbessernAktion, VERBESSERN_WEGE } from "../lib/planer-verbessern-aktion.mjs";
 import { auftragAbrufen, auftragAbbrechen } from "../lib/planer-auftrag.mjs";
@@ -1995,9 +1996,11 @@ async function behandeln(req, context, ctx) {
            Entwurf und Veröffentlichung (Sofortweg: P18-8). Maßgeblich ist der gespeicherte Betrieb. Dunkel ohne die Konstante.
            Auch der Löschlauf der Leitung läuft durch die Sperre (Review W10 L-2): das fristgerechte Löschen lässt
            direkteAenderungGesperrt selbst durch (Review W6b L-3), alles andere nicht. */
+        const jetztE = new Date();
         if (ENTWURFSMODELL_AN === true) {
           for (const x of Array.isArray(zuSchreiben.mandanten) ? zuSchreiben.mandanten : []) {
-            const gE = x && typeof x === "object" ? direkteAenderungGesperrt(altNachId.get(x.id) || null, x, ENTWURFSMODELL_AN) : null;
+            /* Review W10 M-3: mit Zeitpunkt — ein laufender Nachtdienst von gestern zählt wie heute. */
+            const gE = x && typeof x === "object" ? direkteAenderungGesperrt(altNachId.get(x.id) || null, x, ENTWURFSMODELL_AN, betriebstag(jetztE), jetztE) : null;
             if (gE) {
               await protokoll("schreiben", ks, "abgewiesen", `Entwurfsmodell: ${gE.code}`, wer);
               return antwort({ fehler: "Dieser Monat ist veröffentlicht.", code: gE.code,
@@ -2036,6 +2039,16 @@ async function behandeln(req, context, ctx) {
             `${geloescht} Stempel nach Ablauf der Aufbewahrungsfrist gelöscht`, wer);
           if (stempelVerworfen) await protokoll("schreiben", ks, "stempel-verworfen",
             `${stempelVerworfen} Einträge jenseits der Aufbewahrungsfrist aus einer älteren Kopie nicht übernommen`, wer);
+        }
+
+        /* Entwurfsmodell, Nachweis (Review W10 I-3, Koordinator 2026-12-03): Rückwirkende Änderungen an veröffentlichten Tagen
+           (vor heute, über den PUT frei) hängen an die Version einen Verlaufseintrag „nachtrag“ — gleiche Version, keine
+           Mitteilung, nur Zahl und Tage. Nach der offenen Fachprüfung (WeakMap, oben), wie die Stempelsicherung. */
+        if (ENTWURFSMODELL_AN === true) {
+          zuSchreiben = { ...zuSchreiben, mandanten: (zuSchreiben.mandanten || []).map((x) => (x && typeof x === "object"
+            ? nachtragVermerken(altNachId.get(x.id) || null, x, ENTWURFSMODELL_AN,
+              { heute: betriebstag(jetztE), am: jetztE.toISOString(), von: s.person ?? null })
+            : x)) };
         }
 
         /* Fachprüfung (WP-22) in Häppchen, damit eine große Nachrechnung keinen

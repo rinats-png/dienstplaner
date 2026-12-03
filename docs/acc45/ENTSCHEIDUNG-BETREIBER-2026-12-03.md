@@ -40,13 +40,13 @@ Stufen: entschieden → in Umsetzung → implementiert (acc45) → live → live
 | Nr. | Stand | Zuständig | Bemerkung |
 |---|---|---|---|
 | E-1 | in Umsetzung | W5 | |
-| E-2 | implementiert (acc45 3a1ce52c), nicht live | W5, Review W10 | Serversperre 423, Fristausnahme, A4; Vorbereitung der späteren Funktion offen |
+| E-2 | in Nacharbeit | W5, Review W10 | Serversperre 423 für die manuelle Entfernung steht (3a1ce52c). Klarstellung des Betreibers: gesetzliche, kontrollierte Löschverfahren dürfen nicht blockiert werden. Die Fristausnahme für bereich-zuordnung im Löschlauf (L-3) wird deshalb zurückgenommen; Art.-17-Weg wird geprüft. Vorbereitung der späteren Funktion offen |
 | E-3 | in Umsetzung | W2 (nach Befunden 3–8) | |
 | E-4 | in Umsetzung | W5 (mit E-1) | |
 | E-5 | implementiert (Referenzdarstellung), Prüfung offen | W3 | mobil/Bedienbarkeit prüfen |
 | E-6 | in Umsetzung | W12 (neu) | |
 | E-7 | in Umsetzung (Sicherheitsprüfung, Grenzwertvorlage) | W6b | |
-| E-8 | in Umsetzung | Koordinator | Erneuerung läuft; Doku folgt nach Abschluss |
+| E-8 | in Umsetzung | Koordinator | Server vorbereitet, Durchführung durch den Betreiber offen; Deployments laufen wieder (Freigabe 03.12.); Doku folgt nach Abschluss |
 | E-9 | in Umsetzung (Vorprüfung auf Datenkopie) | W1 | |
 | E-10 | in Umsetzung | W4 | |
 | E-11 | in Umsetzung | W3 | |
