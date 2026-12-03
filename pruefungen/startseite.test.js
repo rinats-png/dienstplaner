@@ -16,7 +16,8 @@ import { berlinZeitpunkt } from "../server/lib/zeiterfassung.mjs";
 import { bestandFuerRolle } from "../server/lib/rechte.mjs";
 import { migriere } from "../src/migration.js";
 import { personenAngleichen } from "../server/lib/gestalt.mjs";
-import { besetzung, pruefen, istStunden, sollStunden } from "../src/lib/fachlogik.js";
+import { besetzung, pruefen, istStunden, sollStunden, ersatzVorschlaege } from "../src/lib/fachlogik.js";
+import * as S from "../src/komponenten/startkacheln.jsx";
 import { darf } from "../src/lib/berechtigung.js";
 import { n1 } from "../src/lib/format.js";
 import { startStil } from "../src/app/start-stil.js";
@@ -86,8 +87,34 @@ describe("Startseite (Rechner, Referenz 00)", () => {
     const html = startHtml(s);
     if (soll > 0) expect(html).toContain(`aria-label="${ist} von ${soll} Plätzen besetzt"`);
     else expect(html).toContain("Heute ist kein Bedarf festgelegt.");
-    const befunde = pruefen(s.mandant, "2026-11-01", HEUTE).length;
-    expect(text(h("div", { dangerouslySetInnerHTML: { __html: html } }))).toMatch(new RegExp(`Prüfung Dieser Monat bis heute ${befunde} Befund`));
+    const befunde = pruefen(s.mandant, "2026-11-01", HEUTE);
+    const t = text(h("div", { dangerouslySetInnerHTML: { __html: html } }));
+    /* Halbkreis des Ausgleichszeitraums aus ausgleichPruefen (höchster Durchschnitt je Werktag × 6), Pillen aus pruefen. */
+    const ausgl = S.ausgleichSpitze(s.mandant, HEUTE);
+    expect(ausgl).not.toBeNull();
+    expect(html).toContain(`aria-label="${n1(ausgl.woche)} Stunden im Schnitt pro Woche, Grenze 48 Stunden"`);
+    const v = befunde.filter((x) => x.schwere === "danger").length, w = befunde.filter((x) => x.schwere === "warn").length;
+    if (v) expect(t).toMatch(new RegExp(`${v} (Verstoß|Verstöße)`));
+    if (w) expect(t).toMatch(new RegExp(`${w} (Hinweis|Hinweise)`));
+  });
+  it("Prüfung ohne Ist-Daten: kein Halbkreis, Zahl der Befunde", () => {
+    const sv = sitzFuer(betrieb(), "subplaner");
+    if (!darf(sv, "plan.view.unit")) return;
+    expect(S.ausgleichSpitze(sv.mandant, HEUTE)).toBeNull();
+    const befunde = pruefen(sv.mandant, "2026-11-01", HEUTE).length;
+    expect(start(sv)).toMatch(new RegExp(`Prüfung Dieser Monat bis heute ${befunde} Befund`));
+  });
+  it("Intelligence nur bei wirksamem Planer; Personen aus ersatzVorschlaege", () => {
+    const s = sitzFuer(betrieb(), "leitung");
+    const an = S.intelligenceSichtbar(s);
+    expect(startHtml(s).includes('aria-label="Intelligence"')).toBe(an);
+    const v = S.naechsterVorschlag(s.mandant, HEUTE);
+    if (v) {
+      const erwartet = ersatzVorschlaege(s.mandant, v.d, v.da.id).filter((x) => x.moeglich).slice(0, 2).map((x) => x.person.id);
+      expect(v.personen.map((x) => x.person.id)).toEqual(erwartet);
+      const html = renderToStaticMarkup(h(S.IntelligenceKachel, { sitz: s, d0: HEUTE, oeffneTag: () => {}, gehZu: () => {} }));
+      for (const x of v.personen) expect(html).toContain(`${x.person.vorname} ${x.person.nachname}`);
+    }
   });
   it("Datenschutz: fremde Stempel nur mit allen Ist-Daten", () => {
     const m = betrieb();

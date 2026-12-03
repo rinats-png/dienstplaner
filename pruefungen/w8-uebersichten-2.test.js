@@ -165,6 +165,8 @@ describe("46 Telefon „Mehr“", () => {
       "Benachrichtigungen", "Mitteilungen", "Verfügbarkeit", "Kalender abonnieren", "Abmelden"]) expect(t).toContain(w);
     const q = lies("src/ansichten/mobil.jsx");
     expect(q).toContain("<MehrListe eintraege=");
-    expect(q).toContain('<header className="m-kopf">');
+    /* Kopfleiste „CENTRIC“ hat W3 im Rahmen-Auftrag entfernt (Referenz 43–46, Mitteilungen über „Mehr“); die Reiterleiste bleibt. */
+    expect(q).not.toContain('<header className="m-kopf">');
+    expect(q).toContain('<nav className="m-tabs"');
   });
 });

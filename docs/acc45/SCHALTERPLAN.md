@@ -116,3 +116,79 @@ Vitest (Skripte fahren den Schalter selbst in beiden Zuständen an):
 | `CENTRIC_TESTRAUM_MAIL=ja` | Betreiberfreigabe | Mails aus Demo- und Testräumen (mit Tagesgrenzen); lokal im Schalterlauf an |
 | `CENTRIC_PRUEFLINK=ja` | nie in der Produktion | wirkt unter `NODE_ENV=production` ohnehin nicht |
 | `CENTRIC_ZWEIFAKTOR_PFLICHT=1` | sicher-aktiv | in der Produktion durch `NODE_ENV=production` schon wirksam |
+
+## 6. Funktionen ohne Schalter: Z11, D14, D15 (Stand 2026-12-03, W5)
+
+Diese drei Funktionen haben keinen Schalter: Was fehlt, ist entweder Bauarbeit oder eine Entscheidung. Gebaut wurde nur,
+wo die Fachgrundlage eindeutig ist. Wo eine Entscheidung fehlt, steht unten eine Frage mit Empfehlung. Nichts davon ist
+produktiv geändert worden.
+
+### 6.1 Gebaut (test-first)
+
+| Funktion | Was | Grundlage | Test |
+|---|---|---|---|
+| D15 | Korrekturformular (`ZeitFormular`, `src/ansichten/korrekturen.jsx`): Der Knopf „Antrag stellen“/„Korrigieren“ bleibt bedienbar. Die Bedingung „mindestens 10 Zeichen“ steht als Hinweis am Grund-Feld (`aria-describedby`). Wer ohne gültige Angaben sendet, sendet nichts und sieht den Fehler (`role="alert"`, `aria-invalid` am betroffenen Feld). | WP-40 Befund 2 (`docs/acc45/WP-40-BEFUNDE.md`, WCAG 3.3.1/3.3.3), dort als Lösung beschrieben | `pruefungen/korrektur-oberflaeche.test.js` (Pin „disabled“ mit Begründung geändert, neuer Test `zeitFormularFehler`) |
+| D14 | Ansicht 13 Sondereinsätze nach der Referenz: Kennzahlreihe (Zeitraum mit Von/Bis, Anzahl, Stunden gesondert im Nachweis), Leerzustand mit „Ersten Einsatz anlegen“, Karte „Typische Sondereinsätze — zum Übernehmen“ (füllt nur das Formular vor; nur mit Recht zum Anlegen sichtbar) | `design/referenz/ansichten/hell/13_Sondereinsätze_1440x1024.png`, `docs/kennzahlen/design.json` (fehlende Blöcke waren benannt) | `pruefungen/w5-sondereinsaetze-13.test.js` (7 Tests, in `pruefung:querschnitt`) |
+
+Kennzahlen danach: entwickelt 103/24/0 (vorher 103/23/1). Design 39/47 umgesetzt. `node werkzeug/kennzahlen.mjs pruefen` ist grün.
+
+### 6.2 Fragen an den Betreiber (mit Empfehlung)
+
+**Z11 Betreiber-Wiederherstellung.** Grundlage: WR-BETREIBER (`docs/acc45/work-packages.json`, BLOCKED). Die Akzeptanz
+verlangt: keine Aktivierung, bevor zweite Vertrauensperson, Identitätsprüfung und Schutzmaßnahmen festgelegt sind. Keine
+Mastercodes, kein universelles Notfallpasswort, keine Wiederherstellung nur über E-Mail. Dazu kommen
+`docs/acc45/ENTSCHEIDUNGSLISTE.md` I.5 und I.6. Heute vorhanden ist nur der servernahe Rückweg
+`werkzeug/betreiber-2fa-zuruecksetzen.mjs` (WP-32d). Er braucht einen gestoppten Server, Zugriff auf die Daten und den
+Betreibercode. Er löscht den alten Faktor und startet die Ersteinrichtung neu. Deshalb steht Z11 jetzt auf entwickelt = teilweise.
+
+- **B1 (I.5): Bleibt es bei einem einzigen Betreiberkonto?**
+  - Empfehlung: Ja, vorerst. Die Wiederherstellung läuft dann ausschließlich über den servernahen Rückweg (SSH-Zugang zum VPS + Betreibercode).
+  - Es gibt keinen Weg über das Netz.
+  - Das ist der Zustand heute. Er muss nur als Entscheidung festgehalten werden (`BETREIBER-ENTSCHEIDUNG-KONTO.md`).
+  - Risiko: Verliert die eine Person SSH-Zugang und Faktor zugleich, hilft nur der Hoster (IONOS-Konsole). Das sollte im INCIDENT-RUNBOOK stehen.
+- **B2 (I.6): Welche Zweitfreigabe gilt, sobald es eine Wiederherstellung über das Netz geben soll?**
+  - Empfehlung: Option „zweiter personengebundener Betreiberzugang“ (eigene Anmeldung mit eigenem zweitem Faktor, Freigabe im Vier-Augen-Verfahren wie bei Z10), keine externe Instanz.
+  - Begründung: Das Muster ist in Z10 schon gebaut und geprüft.
+  - Bauen erst, wenn diese zweite Person benannt ist. Eine selbst erfundene Zweitfreigabe ist laut I.6 unzulässig.
+
+**D15 Barrierefreiheit.** Die offenen Punkte aus `docs/acc45/wp40-fragen.md` sind Gestaltungsentscheidungen, keine
+Fehler mit eindeutiger Lösung. Deshalb sind sie nicht gebaut.
+
+- **B3 (Frage 1, 2.5.8 Zielgrößen):**
+  - Empfehlung: Die Planzellen (34 px) bleiben. 2.5.8 verlangt 24 px oder genügend Abstand; nach der Höhe ist das erfüllt, die Breite ist nicht gemessen.
+  - Auf dem Telefon nur über die Telefonschale arbeiten (Ziele ≥ 44 px).
+  - Messung auf einem echten Gerät beauftragen.
+- **B4 (Frage 2, Fehlertext am Feld):**
+  - Empfehlung: Nur die Formulare mit Pflichtfeldern umbauen (Anmeldung, Konto, Antrag, Korrektur, Abwesenheit, Person anlegen), nicht alle rund 40.
+  - Vorbilder sind das Muster aus `ZeitFormular` (oben) und `hilfe-frage.jsx`.
+  - Die Konto-Formulare (`src/konto.jsx`, W5) wären der nächste Schnitt.
+- **B5 (Frage 3, `Seg` als Tabs):**
+  - Empfehlung: Umstellen auf `aria-pressed`, ohne Tablist-Rolle. Das ist das ehrlichere Muster ohne Tafelbereich und Pfeiltasten.
+  - Betrifft `pruefungen/bildersatz.mjs` und viele e2e-Selektoren (`getByRole("tab")`). Deshalb als eigener Schnitt mit W3.
+- **B6 (Frage 4, Gruppe in main.jsx):**
+  - Empfehlung: `role="group"` mit `aria-labelledby` wie bei der Branchenauswahl.
+  - Klein, aber `src/main.jsx` ist gepinnt (v4-3b) und gehört W6b/W1. Bitte dort beauftragen.
+- **B7 (Frage 5, Geo-Schalter „sofort“):**
+  - Empfehlung: „Sofort“ meint die Anzeige (so umgesetzt). Die Serverbestätigung folgt.
+  - Nur im Browser gegenprüfen, keine Änderung.
+- **B8 (Frage 6, Abrechnungsdaten bei 430 px):**
+  - Empfehlung: Querscrollen innerhalb der Datentabelle zulassen (1.4.10 nimmt Datentabellen aus).
+  - Den Akzeptanztext auf „kein Querscrollen der Seite“ präzisieren, keine Kartenansicht bauen.
+
+Weiter offen in WP-40, unabhängig von diesen Fragen:
+- Prüfungen: 1.4.12 Textabstände, Zoom 200/400 %, Screenreader (NVDA/VoiceOver), Safari, echte Geräte.
+- axe als CI-Pflichtprüfung.
+- Diese Prüfungen brauchen Geräte bzw. eine Entscheidung zur CI und gehören nicht in einen W5-Schnitt.
+
+**D14 Design.** Danach offen (teilweise):
+- 02 Handbuch, 03 Hilfe, 04 Übergabe (nur mit Paket pflege/klinik erreichbar, Seed fehlt), 07 Zeitachse.
+- 08 Monatsplan (W3/W4), 37 Betrieb, 39 Einstellungen, 44 Telefon Mein Plan.
+
+Eine Betreiberfrage gibt es hier nur bei 07:
+- **B9 (07 Zeitachse):** Die Referenz zeigt die Achse waagerecht je Tag, die App senkrecht mit Stunden links.
+  - Empfehlung: waagerecht nach Referenz für die Tagesansicht, senkrecht für die Woche behalten.
+  - Bitte bestätigen, denn das ändert die Bedienung.
+
+Die übrigen Ansichten sind reine Bauarbeit nach Referenz. Zuständig sind W3/W8 (Rahmen und Ansichten bzw. Designumsetzung).
+Bei 44 (Kalenderwochen-Blättern in `src/ansichten/mobil.jsx`) sind W3 (Telefonschale, gepinnt in
+`v4-3b-telefonschale`) und W8 (46 Telefon Mehr) zuständig.

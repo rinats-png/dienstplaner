@@ -6,7 +6,7 @@ import { Leer, Card, CardHead, Lab, Btn, Inp, Field, H1, Pill } from "../ui/baus
 import { NUM } from "../ui/thema.js";
 import { heute, fLang } from "../lib/datum.js";
 import { n1, zahl } from "../lib/format.js";
-import { Grosszahl } from "../gestalt/ansichten.jsx";
+import { SonderKennzahlen, SonderVorlagen, sonderKennzahlen, vorlageFormular } from "../komponenten/sondereinsaetze-uebersicht.jsx";
 import { Sheet } from "../ui/leisten.jsx";
 import { darf } from "../lib/berechtigung.js";
 import { sondereinsaetze } from "../lib/belastung.js";
@@ -24,7 +24,8 @@ export function Sondereinsaetze({ sitz, akt }) {
   const [neu, setNeu] = useState(false);
   const liste = useMemo(() => sondereinsaetze(m, von, bis), [m, von, bis]);
 
-  const summe = liste.reduce((s, x) => s + (x.stunden ? x.stunden.gesamt : 0), 0);
+  /* neu: false | true (leer) | Vorlage (SONDER_VORLAGEN) — die Vorlage füllt nur das Formular vor. */
+  const vor = vorlageFormular(neu && neu !== true ? neu : null, heute());
 
   return (
     <div>
@@ -34,22 +35,22 @@ export function Sondereinsaetze({ sitz, akt }) {
           Einsatz anlegen</Btn>}>
         Sondereinsätze</H1>
 
-      <Card style={{ marginBottom: 22 }}>
-        <div style={{ padding: "18px var(--pad-x)", display: "flex", gap: 16,
-          alignItems: "flex-end", flexWrap: "wrap" }}>
+      {/* W5 (D14, Referenz 13): Kennzahlreihe; der Zeitraum bleibt wählbar. */}
+      <SonderKennzahlen k={sonderKennzahlen(liste, von, bis)}>
+        <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 6 }}>
           <Field label="Von"><Inp type="date" value={von}
             onChange={(e) => setVon(e.target.value)} /></Field>
           <Field label="Bis"><Inp type="date" value={bis}
             onChange={(e) => setBis(e.target.value)} /></Field>
-          <div style={{ marginLeft: "auto", textAlign: "right" }}>
-            <Grosszahl wert={n1(summe)} label="Stunden im Zeitraum" />
-          </div>
         </div>
-      </Card>
+      </SonderKennzahlen>
 
+      <div className={darfAendern ? "uv uv-2-1" : ""}>
+      <div>
       {liste.length === 0 ? (
-        <Card><Leer titel="Keine Sondereinsätze"
-          text="Ein Sondereinsatz läuft außerhalb der Schichtfolge — etwa eine Veranstaltung am Wochenende. Die Stunden erscheinen getrennt im Nachweis." /></Card>
+        <Card><Leer titel="Noch keine Sondereinsätze" symbol="stern"
+          text="Zum Beispiel ein Sommerfest, eine Begleitung zum Facharzt oder eine Zusatzwache. Die Stunden erscheinen getrennt im Nachweis."
+          aktion={darfAendern && <Btn kind="primary" onClick={() => setNeu(true)}>Ersten Einsatz anlegen</Btn>} /></Card>
       ) : (
         <Card>
           <CardHead right={<Lab>{zahl(liste.length)}</Lab>}>Einsätze</CardHead>
@@ -85,16 +86,19 @@ export function Sondereinsaetze({ sitz, akt }) {
               </div>
             </div>))}
         </Card>)}
+      </div>
+      {darfAendern && <SonderVorlagen onUebernehmen={(v) => setNeu(v)} />}
+      </div>
 
       {neu && (
         <Sheet open onClose={() => setNeu(false)} titel="Sondereinsatz anlegen" width={520}>
           <div style={{ display: "grid", gap: 16 }}>
             <Field label="Bezeichnung"><Inp id="se-bez" autoFocus
-              placeholder="z. B. Stadtfest Absicherung" /></Field>
+              defaultValue={vor.bezeichnung} placeholder="z. B. Stadtfest Absicherung" /></Field>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 12 }}>
-              <Field label="Datum"><Inp id="se-datum" type="date" defaultValue={heute()} /></Field>
-              <Field label="Von"><Inp id="se-start" type="time" defaultValue="18:00" /></Field>
-              <Field label="Bis"><Inp id="se-ende" type="time" defaultValue="23:00" /></Field>
+              <Field label="Datum"><Inp id="se-datum" type="date" defaultValue={vor.datum} /></Field>
+              <Field label="Von"><Inp id="se-start" type="time" defaultValue={vor.start} /></Field>
+              <Field label="Bis"><Inp id="se-ende" type="time" defaultValue={vor.ende} /></Field>
             </div>
             <Field label="Ort"><Inp id="se-ort" placeholder="Einsatzort" /></Field>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
