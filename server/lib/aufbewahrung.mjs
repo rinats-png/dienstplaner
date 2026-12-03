@@ -111,8 +111,11 @@ export const STANDORT_FELDER = Object.freeze(["geoStart", "geoEnde", "ortStart",
 const hatStandort = (e) => !!e && typeof e === "object" && STANDORT_FELDER.some((f) => f in e);
 
 /** Zeitdaten je Person und Tag mit der Plandatenfrist; istEingefroren: das eingefrorene Ist
-    abgeschlossener Monate (WP-16, Review H1). */
-export const PLAN_FELDER = Object.freeze(["abweichungen", "erfassung", "einstempeln", "istEingefroren"]);
+    abgeschlossener Monate (WP-16, Review H1); entwurfAbweichungen: Entwurfszellen des Entwurfsmodells
+    (WP-23 Option C, P18-3b, Review W6b I-4) — keine Entwurfsangabe über eine Person ohne Löschfrist. */
+export const PLAN_FELDER = Object.freeze(["abweichungen", "erfassung", "einstempeln", "istEingefroren", "entwurfAbweichungen"]);
+/** Späte Felder: fehlt das Feld im Betrieb, entsteht weder ein Schlüssel im Betrieb noch eine Zeile im Bericht. */
+const PLAN_FELDER_SPAET = new Set(["istEingefroren", "entwurfAbweichungen"]);
 
 /** Der Tagesanteil aus einem Schlüssel "personId|JJJJ-MM-TT". */
 const tagVon = (schluessel) => {
@@ -373,6 +376,8 @@ export function vorschau(m, heuteIso, { module = BRANCHENMODULE, regeln = {} } =
   let planSumme = 0;
   /* istEingefroren (WP-16, Review H1): das eingefrorene Ist abgeschlossener Monate — Zeitdaten wie die Erfassung. */
   for (const feld of PLAN_FELDER) {
+    /* Der Bericht zählt istEingefroren wie bisher immer; Entwurfszellen nur, wenn der Betrieb das Feld trägt (Bericht wie heute). */
+    if (feld === "entwurfAbweichungen" && !(feld in m)) continue;
     const inhalt = m[feld];
     let n = 0;
     if (inhalt && typeof inhalt === "object") {
@@ -509,7 +514,7 @@ export function raeumen(m, heuteIso, { module = BRANCHENMODULE, regeln = {} } = 
   const gekuerzt = {};
   for (const feld of PLAN_FELDER) {
     const inhalt = m[feld];
-    if (feld === "istEingefroren" && !(feld in m)) continue;
+    if (PLAN_FELDER_SPAET.has(feld) && !(feld in m)) continue;
     if (!inhalt || typeof inhalt !== "object") { gekuerzt[feld] = inhalt; continue; }
     const neu = {};
     for (const [k, v] of Object.entries(inhalt)) {

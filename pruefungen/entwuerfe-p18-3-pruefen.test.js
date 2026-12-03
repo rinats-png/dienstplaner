@@ -4,7 +4,8 @@
    docs/acc45/P18-SCHNITT.md, Paket P18-3; Vorlage 2.4 Schritte 1–3 und 2.5.
    POST /api/plan-veroeffentlichen { ym, basisVersion, entwurf } prüft und zählt nur:
    - Rechte: plan.publish UND eine Person der Sitzung, die es im Betrieb gibt (Review I-1);
-     nie Demo, nie Sicherungsschlüssel, nie die Kundenrolle (RB-3).
+     nie Demo, nie Sicherungsschlüssel, nie die Altrolle „kunde“ ohne Personenzuordnung (RB-3; ein Kundenkonto mit
+     Zuordnung handelt über wirksameRolle als Leitung — das ist kein Umweg).
    - Basisversion und Entwurf-Hash (409 veroeffentlichung-geaendert / entwurf-geaendert, S4);
      der gespeicherte Entwurf-Hash muss zu den gespeicherten Zellen passen (entwurf-unstimmig).
    - Nur Monate mit einem Tag nach heute, nicht abgeschlossen.
@@ -117,7 +118,7 @@ describe("P18-3 Prüfung: Absagen", () => {
   fall("Beschäftigte", "keine-berechtigung", 403, m, rumpf(m), { ...PL, rolle: "mitarbeiter", person: "a1" });
   fall("Schichtverantwortung", "keine-berechtigung", 403, m, rumpf(m), { ...PL, rolle: "subplaner", person: "a1" });
   fall("Betriebsrat", "keine-berechtigung", 403, m, rumpf(m), { ...PL, rolle: "betriebsrat", person: "a1" });
-  fall("Kundenrolle ohne plan.publish (RB-3)", "keine-berechtigung", 403, m, rumpf(m), { ...PL, rolle: "kunde", person: "l1" });
+  fall("Altrolle kunde ohne Personenzuordnung, kein plan.publish (RB-3)", "keine-berechtigung", 403, m, rumpf(m), { ...PL, rolle: "kunde", person: "l1" });
   fall("Demo-Sitzung", "keine-berechtigung", 403, m, rumpf(m), { ...PL, demo: true });
   fall("Sicherungsschlüssel", "keine-berechtigung", 403, m, rumpf(m), { ...PL, nurSicherung: true });
   fall("Planungscode ohne Person", "benutzerkennung-fehlt", 409, m, rumpf(m), { ...PL, person: null });

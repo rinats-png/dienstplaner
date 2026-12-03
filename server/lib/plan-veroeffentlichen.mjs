@@ -11,7 +11,8 @@
    Der zweite Parameter (Schalter) ist nur für Prüfungen.
 
    Rechte: plan.publish mit vollem Schreibumfang (darfPlanFreigeben, also nie die
-   Kundenrolle, RB-3) UND eine Person der Sitzung, die es im Betrieb gibt
+   Altrolle „kunde“ ohne Personenzuordnung, RB-3; ein Kundenkonto mit Zuordnung kommt über wirksameRolle in daten.mjs
+   schon als Leitung an) UND eine Person der Sitzung, die es im Betrieb gibt
    (Review W6b I-1); nie Demo, nie Sicherungsschlüssel, nie Intelligence.
    Antwort und Spur ohne Person, Tag oder Dienst.
    ========================================================================== */
