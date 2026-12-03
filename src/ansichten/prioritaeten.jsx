@@ -16,7 +16,7 @@ import { DienstKarte } from "./dienstkarte.jsx";
 import { personTag, besetzung, offeneErfassung, useSchutzkonflikte, nachweisLage, tagesaufgaben, einrichtungsstand, belastbarkeit } from "../lib/fachlogik.js";
 import { darf } from "../lib/berechtigung.js";
 import { ppugvZeilen } from "../lib/planhilfen.js";
-import { StartGruss, StartAktionen, StartBento, StartBereich, bereichsAuswahl, schnellwege } from "../komponenten/startkacheln.jsx";
+import { StartGruss, StartAktionen, StartBento, StartBereich, bereichsAuswahl, bereichAusWahl, schnellwege } from "../komponenten/startkacheln.jsx";
 
 
 /* ==========================================================================
@@ -34,9 +34,8 @@ export function Prioritaeten({ sitz, akt, gehZu, oeffneTag }) {
   const [alles, setAlles] = useState(false);
   /* Bereichsumschalter (E-15): Leitung und Planung beginnen mit „Alle Bereiche“, die Schichtverantwortung mit ihrer Einheit. */
   const auswahl = bereichsAuswahl(sitz);
-  const [bereichWahl, setBereich] = useState(auswahl && !auswahl.alle ? auswahl.einheiten[0].id : null);
-  const bereich = !auswahl ? null : auswahl.einheiten.some((e) => e.id === bereichWahl) ? bereichWahl
-    : auswahl.alle ? null : auswahl.einheiten[0].id;
+  const [bereichWahl, setBereich] = useState(null);
+  const bereich = bereichAusWahl(auswahl, bereichWahl);
   const aufgaben = useMemo(() => tagesaufgaben(sitz), [m, p.id]);
   const map = Object.fromEntries(m.dienstarten.map((d) => [d.id, d]));
   const meinDienst = p.imSchichtdienst !== false ? personTag(m, p, d0) : null;
@@ -124,7 +123,8 @@ export function Prioritaeten({ sitz, akt, gehZu, oeffneTag }) {
         : oben.length === 1 ? "Eine Sache steht heute an." : `${oben.length} Dinge stehen heute an — das erste zuerst.`}`} />
       <StartBereich auswahl={auswahl} wert={bereich} setWert={setBereich} />
       <StartAktionen wege={schnellwege(sitz, akt, gehZu)} />
-      <StartBento sitz={sitz} oben={oben} d0={d0} gehZu={gehZu} oeffneTag={oeffneTag} einheit={bereich} />
+      <StartBento sitz={sitz} oben={oben} d0={d0} gehZu={gehZu} oeffneTag={oeffneTag} einheit={bereich}
+        ohneBereich={!!(auswahl && auswahl.ohneBereich)} />
 
       {/* Einrichtung und Untergrenzen: nur, wo es etwas zu zeigen gibt. */}
       {(() => {

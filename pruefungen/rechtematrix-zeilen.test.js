@@ -478,8 +478,8 @@ const ZEILEN = {
     const b1 = z.sonden[2];
     const wert = (s, k) => (s.betrieb.einsatzbereiche || {})[`${k}|${tag(1)}`];
     return { sonden: z.sonden, bedingt: { "nur eigene": z.bedingt["nur eigene"],
-      /* W13 M-1: die Kollegin aus dem eigenen Bereich, anderswo eingesetzt, nur als Marker — nie die fremde Einheit. */
-      "eigene Einheit; eigener Bereich anderswo ohne Einheit": (s) => {
+      /* W13 M-1, Fall B: Kollegin aus dem eigenen Bereich (und Springer), anderswo eingesetzt, nur als Marker — nie die fremde Einheit. */
+      "eigene Einheit; eigener Bereich und Springer anderswo ohne Einheit": (s) => {
         expect(wert(s, "m0"), "in die eigene Einheit").toBe("e1");
         expect(wert(s, "a1"), "Kollegin, anderswo eingesetzt").toBe(EINSATZ_ANDERE);
         expect(b1(s), "fremd").toBe(false);

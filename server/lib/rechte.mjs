@@ -46,7 +46,7 @@ import { postenZusammen, postenWechselZusammen, postenAusnahmePruefungen, objekt
 import { dienstAm } from "./fachpruefung.mjs";
 import { REGEL_SPERRE_CODE } from "./regelwerk.mjs";
 import { bedarfGeaendert } from "./einheitsbedarf.mjs";
-import { einsatzbereicheSchicht } from "./einsatzbereiche.mjs";
+import { einsatzbereicheSchicht, einsatzbereicheVerborgenGeschickt } from "./einsatzbereiche.mjs";
 import { bereichsplanZusammen, bereichsPlanSchicht, bereichsprotokollEintrag, bereichsprotokollAnhaengen, bereichsprotokollVoll } from "./modul-bereichsplan.mjs";
 import { createHash } from "node:crypto";
 import { fallAusAbwesenheit, svZustaendig, krankSchrittErlaubt, krankmeldungMitteilungen } from "./krankmeldung.mjs";
@@ -1751,12 +1751,15 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
     if (umfang === SCHREIBEN_VOLL && optionen.loeschlauf !== true) geschickt = fehlendeFelderAusGespeichert(ort.betrieb, geschickt);
     /* Schichtverantwortung: Kennungen von Einträgen, die ihre Sicht nicht zeigt, gelten als unbekannt — vor jedem
        kennungsabhängigen Schritt (auch mitteilungenVorfiltern). Siehe schichtVerborgenAlsUnbekannt. */
-    let svPlatzhalter = null, svSicht = null;
+    let svPlatzhalter = null, svSicht = null, svEinsatzVerborgen = null;
     if (umfang === SCHREIBEN_EINHEIT) {
       const v = schichtVerborgenAlsUnbekannt(ort.betrieb, geschickt, sitzung);
       geschickt = v.mandant;
       svPlatzhalter = v.platzhalter;
       svSicht = v.sicht || null;
+      /* W13 L-1-Rest D/E: mitgeschickte, aber verborgene Tageszuordnungen — vor der Rückfüllung (einsatzbereiche.mjs). */
+      svEinsatzVerborgen = einsatzbereicheVerborgenGeschickt(ort.betrieb.einsatzbereiche, geschickt && geschickt.einsatzbereiche,
+        svSicht ? svSicht.einsatzbereiche : betriebSichtSchicht(ort.betrieb, schichtSichtKontext(ort.betrieb, sitzung)).einsatzbereiche);
     }
 
     /* Dienstarten (WP-22, Nutzerentscheidung): anlegen, ändern und löschen,
@@ -1920,7 +1923,7 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       geschickt = schichtRueckfuellen(ort.betrieb, geschickt, sitzung, svSicht);
       /* Monatsabschluss (WP-16): immer der gespeicherte Stand — die verkürzte Form der Sicht ist keine Änderung. */
       geschickt = abschlussAusGespeichert(ort.betrieb, geschickt);
-      const urteil = einheitZusammen(ort.betrieb, geschickt, sitzung);
+      const urteil = einheitZusammen(ort.betrieb, geschickt, sitzung, { einsatzVerborgen: svEinsatzVerborgen });
       if (!urteil.ok) return { verweigert: urteil.grund, ...(urteil.code ? { code: urteil.code } : {}) };
       /* Bestanden: Einträge unter Platzhalter-Kennung still übergangen, der verborgene Eintrag bleibt byte-gleich. */
       geschickt = platzhalterEntfernen(urteil.mandant, svPlatzhalter);
@@ -2559,7 +2562,7 @@ const ANTRAG_STATUS = ["offen", "genehmigt", "abgelehnt", "zurueckgezogen"];
  * Führt den Betrieb einer einheitsgebundenen Rolle zusammen.
  * @returns {{ok: boolean, mandant?: any, grund?: string, code?: string}}
  */
-export function einheitZusammen(altM, neuM, sitzung) {
+export function einheitZusammen(altM, neuM, sitzung, { einsatzVerborgen = null } = {}) {
   const nein = (grund) => ({ ok: false, grund });
   if (!altM || !neuM || typeof neuM !== "object") return nein("Unvollständig.");
   const personen = new Map((altM.personen || []).filter(Boolean).map((p) => [String(p.id), p]));
@@ -2600,7 +2603,8 @@ export function einheitZusammen(altM, neuM, sitzung) {
   for (const feld of reihenfolge) {
     if (!felder.has(feld)) continue;
     const a = altM[feld], n = neuM[feld];
-    if (gleich(a, n)) continue;
+    /* W13 L-1-Rest D/E: Mitgeschickte verborgene Tageszuordnungen werden beurteilt, auch wenn das Feld gleich aussieht. */
+    if (gleich(a, n) && !(feld === "einsatzbereiche" && einsatzVerborgen && einsatzVerborgen.size)) continue;
 
     switch (feld) {
       /* --- Der Plan: Tag für Tag, Person für Person --- */
@@ -2649,12 +2653,14 @@ export function einheitZusammen(altM, neuM, sitzung) {
       case "einsatzbereiche": {
         const pool = new Set((altM.einheiten || []).filter((x) => x && x.pool).map((x) => String(x.id)));
         const bekannteEinheiten = new Set((altM.einheiten || []).filter(Boolean).map((x) => String(x.id)));
-        const urteil = einsatzbereicheSchicht(a, n, { eigene: String(eigene), ab: heuteBerlin(),
-          imBereich: (pid, tag) => imBereich(pid, tag), bekannt: (eid) => bekannteEinheiten.has(String(eid)), personErlaubt: (pid, tag) => {
+        /* Wie die Sicht (Fall B): eigener Bereich, Springer und Pool am Tag. */
+        const zeigeAnders = (pid, tag) => {
           const p = personen.get(String(pid));
-          if (!p || !eigeneNutzbar) return false;
-          return imBereich(pid, tag) || p.springer === true || pool.has(String(einheitAm(p, tag)));
-        } });
+          return !!p && (imBereich(pid, tag) || p.springer === true || pool.has(String(einheitAm(p, tag))));
+        };
+        const urteil = einsatzbereicheSchicht(a, n, { eigene: String(eigene), ab: heuteBerlin(), zeigeAnders,
+          verborgen: einsatzVerborgen, bekannt: (eid) => bekannteEinheiten.has(String(eid)),
+          personErlaubt: (pid, tag) => eigeneNutzbar && zeigeAnders(pid, tag) });
         if (urteil.ok === false) return nein(urteil.grund);
         aus.einsatzbereiche = urteil.plan;
         break;

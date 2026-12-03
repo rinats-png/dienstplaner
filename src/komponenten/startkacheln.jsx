@@ -76,9 +76,10 @@ export function einheitsLage(m, eid, d0) {
 
 /**
  * Welche Bereiche die Startseite zeigen darf (E-15): mit plan.view.all „Alle Bereiche“ und jede Einheit außer dem
- * Springerpool; die Schichtverantwortung (plan.edit.unit ohne plan.view.all) nur die eigene Einheit; sonst null (kein
+ * Springerpool; die Schichtverantwortung (plan.edit.unit ohne plan.view.all) nur die eigene Einheit — hat sie an dem Tag
+ * keine gültige (Pool oder keine), `ohneBereich` (W14 L-1: kein Rückfall auf betriebsweite Werte); sonst null (kein
  * Umschalter, Startseite wie bisher).
- * @returns {{ alle: boolean, einheiten: { id: string, name: string }[] } | null}
+ * @returns {{ alle: boolean, einheiten: { id: string, name: string }[], ohneBereich?: boolean } | null}
  */
 export function bereichsAuswahl(sitz) {
   const m = sitz.mandant;
@@ -90,12 +91,12 @@ export function bereichsAuswahl(sitz) {
   }
   if (!darf(sitz, "plan.edit.unit")) return null;
   const e = einheitVon(m, eigeneEinheitVon(sitz));
-  return e && e.pool !== true ? { alle: false, einheiten: [kurz(e)] } : null;
+  return e && e.pool !== true ? { alle: false, einheiten: [kurz(e)] } : { alle: false, einheiten: [], ohneBereich: true };
 }
 
 /** Umschalter „Alle Bereiche“ / Einheiten (Segmentleiste). wert null = Alle Bereiche. */
 export function StartBereich({ auswahl, wert, setWert }) {
-  if (!auswahl) return null;
+  if (!auswahl || (!auswahl.alle && !auswahl.einheiten.length)) return null;
   const knopf = (id, name) => (
     <button key={id === null ? "alle" : id} type="button" className="st-bereich-knopf" aria-pressed={wert === id ? "true" : "false"}
       onClick={() => setWert(id)}>{name}</button>);
@@ -104,6 +105,13 @@ export function StartBereich({ auswahl, wert, setWert }) {
       {auswahl.alle && knopf(null, "Alle Bereiche")}
       {auswahl.einheiten.map((e) => knopf(e.id, e.name))}
     </nav>);
+}
+
+/** Gewählter Bereich aus Auswahl und Wunsch: nur Erlaubtes; ohne „Alle Bereiche“ die erste (einzige) Einheit. */
+export function bereichAusWahl(auswahl, wunsch) {
+  if (!auswahl || !auswahl.einheiten.length) return null;
+  if (auswahl.einheiten.some((e) => e.id === wunsch)) return wunsch;
+  return auswahl.alle ? null : auswahl.einheiten[0].id;
 }
 
 /** Schnellwege: die ersten vier, die diese Sitzung gehen darf. */
@@ -418,7 +426,17 @@ export function IntelligenceKachel({ sitz, d0, oeffneTag, gehZu, einheit = vorsc
 }
 
 /** Das Raster. Ohne Planansicht (plan.view.unit) nur „Heute zu erledigen“. `einheit`: gewählter Bereich (E-15), null = alle. */
-export function StartBento({ sitz, oben, d0, gehZu, oeffneTag, einheit = null }) {
+export function StartBento({ sitz, oben, d0, gehZu, oeffneTag, einheit = null, ohneBereich = false }) {
+  /* W14 L-1: ohne eigene Einheit keine Kacheln für Bedarf und Besetzung (auch nicht betriebsweit). */
+  if (ohneBereich) return (
+    <div className="st-bento">
+      <section className="st-k st-held" aria-label="Kein Bereich zugeordnet">
+        <Kopf icon="haus" titel="Kein Bereich zugeordnet" sub={fLang(d0)} />
+        <div className="st-status"><small>Status</small><b>Für heute ist dir keine Einheit zugeordnet.</b>
+          <p className="leise" style={{ margin: "8px 0 0" }}>Bedarf und Besetzung zeigt die Startseite nur für deinen Bereich. Die Leitung ordnet dich einer Einheit zu.</p></div>
+      </section>
+      <HeuteErledigen oben={oben} />
+    </div>);
   const lageRecht = darf(sitz, "plan.view.unit");
   const lage = !lageRecht ? null : einheit ? einheitsLage(sitz.mandant, einheit, d0) : tageslage(sitz.mandant, d0);
   const intelligence = lageRecht && intelligenceSichtbar(sitz);
