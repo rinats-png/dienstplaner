@@ -17,7 +17,7 @@
      - Serverstart meldet den Befund im Protokoll
    ========================================================================== */
 
-import { describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from "vitest";
 import { mkdtemp, rm, cp, readFile, writeFile, chmod, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { spawn, spawnSync } from "node:child_process";
@@ -31,7 +31,13 @@ const LIMIT = 60000;
 
 let basis, DATEN, ZUSTAND, getStore, ZF, KW, VB;
 
+/* Feste Uhr nur für Date (Fall, Freigabe, Einlösen, TOTP). setTimeout bleibt echt: Der Kindprozess server.mjs und das
+   Werkzeug vergleichen nur Verlustbuch und Ablage, keine Zeiten. Jeder TOTP-Code rückt die Uhr um einen Zeitschritt
+   weiter, damit der Wiederholungsschutz nicht greift. */
+const FEST = Date.UTC(2026, 11, 3, 9, 0, 0);
 beforeAll(async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(FEST);
   basis = await mkdtemp(path.join(tmpdir(), "centric-o1-"));
   DATEN = path.join(basis, "daten");
   ZUSTAND = path.join(basis, "zustand");
@@ -44,11 +50,11 @@ beforeAll(async () => {
   KW = await import("../server/lib/kontowiederherstellung.mjs");
   VB = await import("../server/lib/verlustbuch.mjs");
 });
-afterAll(async () => { await rm(basis, { recursive: true, force: true }); });
+afterAll(async () => { vi.useRealTimers(); await rm(basis, { recursive: true, force: true }); });
 afterEach(() => { ZF.wiederherstellungEpocheQuelle(undefined); });
 
 const laden = () => getStore({ name: "centric", consistency: "strong" });
-const totp = (b32) => ZF.totp(ZF.base32Dekodieren(b32), Date.now());
+const totp = (b32) => { vi.setSystemTime(Date.now() + 31000); return ZF.totp(ZF.base32Dekodieren(b32), Date.now()); };
 let nr = 0;
 const leitung = (n) => ({ kennung: `k-l${n}`, schluessel: `s-l${n}`, person: `l${n}`, raum: "r1",
   mandantId: "m1", betrieb: 0, rolle: "leitung", einheiten: [`e${n}`], faktorAktiviertMs: Date.UTC(2026, 0, 1) });

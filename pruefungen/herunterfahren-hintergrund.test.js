@@ -15,6 +15,7 @@
        (HINTERGRUND_FRIST_MS), deutlich vor den zehn Sekunden von Docker
    ========================================================================== */
 
+// zeit-ok: echter Kindprozess server.mjs mit SIGTERM und echtem TLS-SMTP-Empfänger; gemessen wird die echte Wanddauer bis zum Prozessende gegen HINTERGRUND_FRIST_MS — eine Testuhr erreicht den Kindprozess nicht
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { mkdtemp, rm, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";

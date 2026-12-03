@@ -35,7 +35,12 @@ const PROFIL = { vorname: "Rina", nachname: "Schmitt", betriebsname: "Wachdienst
 let post = [];
 let verzoegerung = 0;
 
+/* Feste Uhr nur für Date (Token, Versandbuch, Bremsfenster). setTimeout und performance.now bleiben echt: R1 misst
+   die echte Antwortdauer gegen die Mindestdauer und einen verzögerten Mailanbieter. */
+const FEST = Date.UTC(2026, 11, 3, 9, 0, 0);
 beforeAll(async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(FEST);
   wurzel = await mkdtemp(path.join(tmpdir(), "centric-w6d-"));
   process.env.CENTRIC_DATEN = wurzel;
   process.env.CENTRIC_ABLAGE = "dateien";
@@ -55,7 +60,7 @@ beforeAll(async () => {
   R = await import("../server/lib/registrierung.mjs");
   ZR = await import("../server/lib/passwortzuruecksetzen.mjs");
 });
-afterAll(async () => { await rm(wurzel, { recursive: true, force: true }); });
+afterAll(async () => { vi.useRealTimers(); await rm(wurzel, { recursive: true, force: true }); });
 
 const laden = () => getStore({ name: "centric", consistency: "strong" });
 beforeEach(async () => {
@@ -132,7 +137,7 @@ describe("R3: abgelaufene Token verschwinden im täglichen Lauf", () => {
   it("testbetriebeAufraeumen entfernt abgelaufene Token, gültige bleiben", async () => {
     const T = await import("../server/lib/token.mjs");
     const alt = await T.tokenAusstellen(laden(), { zweck: "verifizierung", nr: 1, inhalt: { accountId: "a_alt" },
-      jetzt: () => Date.now() - 3 * 24 * 60 * 60 * 1000 });
+      jetzt: () => FEST - 3 * 24 * 60 * 60 * 1000 });
     const neu = await T.tokenAusstellen(laden(), { zweck: "verifizierung", nr: 1, inhalt: { accountId: "a_neu" } });
     const vorher = (await laden().list({ prefix: "token:" })).blobs.length;
     const { testbetriebeAufraeumen } = await import("../server/lib/aufraeumen.mjs");
