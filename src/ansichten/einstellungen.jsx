@@ -312,7 +312,7 @@ export function Einstellungen({ sitz, akt, gehZu }) {
           text={SP.pushMoeglich()
             ? "Bei kurzfristigen Änderungen wirst du sofort unterrichtet."
             : "Dieses Gerät unterstützt keine Mitteilungen. Auf dem iPhone muss CENTRIC dafür auf dem Startbildschirm liegen."}>
-          <Schalter an={SP.pushErlaubt()} label="Mitteilungen"
+          <Schalter an={SP.pushAktiv()} label="Mitteilungen"
             onChange={(v) => akt.pushUmschalten(v)} />
         </Zeile>
         {/* E-9: Bestätigung der eigenen E-Mail-Adresse (nur wenn der Server den Weg anbietet). */}

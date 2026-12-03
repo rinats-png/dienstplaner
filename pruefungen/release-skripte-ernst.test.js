@@ -43,13 +43,13 @@ const MINDEST = {
   "pruefung:hilfe-assistent": 3,
   "pruefung:imp6-mehrfachmodelle": 8,
   "pruefung:import-endpunkt": 3,
-  "pruefung:import-oberflaeche": 2,
+  "pruefung:import-oberflaeche": 7,   // 2026-12-03 W5: Importgrenze 10 MB vor dem Senden (I-1)
   "pruefung:import-parser": 2,
   "pruefung:intelligence": 2,
   "pruefung:kontowiederherstellung-verlust": 5,   // 2026-12-03 W6b: Verlustbuch (O1); W6c: Benachrichtigung I.11, Faktoralter H1
   "pruefung:branchschutz": 1,
   "pruefung:mail-push-anbieter": 2,
-  "pruefung:mail-push-handler": 3,
+  "pruefung:mail-push-handler": 4,   // 2026-12-03 W5: Push-Schlüssel mit Sitzung, Schalterstand (P-1, P-2)
   "pruefung:modulabnahme": 2,
   "pruefung:modulaktiv": 3,
   "pruefung:person-eintritt": 4,
