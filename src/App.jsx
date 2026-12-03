@@ -123,6 +123,7 @@ import { Rechtliches } from "./rechtstexte.jsx";
 
 
 import { vertragsstandUebernehmen } from "./paketlogik.js";
+import { modulstandBeobachten } from "./app/modulstand.js";
 
 
 
@@ -1493,6 +1494,7 @@ function AppInnen() {
       }
       upd(spiegeln);
     };
+    modulstandBeobachten(serverstandNachladen);
     const stempelUebernehmen = async (pid, eintraege) => {
       if (!eintraege.length) return;
       /* Gab es danach nichts Ungespeichertes, ist der lokale Stand der

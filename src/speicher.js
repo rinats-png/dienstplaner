@@ -64,6 +64,12 @@ const teilOffen = () => !!teil && !teilRuhig(teil);
 /** Wartet ein Schreibvorgang oder ist einer unterwegs? Dann ist der lokale
     Stand nicht der gespeicherte. */
 export const schreibenAusstehend = () => !!offen || unterwegs > 0 || teilOffen() || !!konfliktSperre;
+/* W3 (M-UI-1): ein Beobachter jedes gelungenen Speicherns (zusätzlich zu onGespeichert des Auftrags), mit dem gesendeten
+   Bestand. Genau einer; ein neuer ersetzt den alten (src/app/modulstand.js). Fehler des Beobachters ändern nichts am Speichern. */
+let gespeichertBeobachter = null;
+/** @param {null | ((bestand: any) => void)} fn */
+export function beiGespeichert(fn) { gespeichertBeobachter = typeof fn === "function" ? fn : null; }
+const gespeichertMelden = (b) => { if (gespeichertBeobachter) { try { gespeichertBeobachter(b); } catch { /* egal */ } } };
 let name = null;
 let zugang = null;         // Rolle, Person und Betrieb aus dem Zugangscode
 
@@ -1178,6 +1184,7 @@ async function teilwegSchreiben(auftrag, beimSchliessen, vollGewuenscht, abbruch
       /* Delta-Review #381 (9): gespeichert mit dem geprüften Merkmal — Merker erledigt. */
       if (vorSitzungsende && fuerTeil && token === fuerTeil && vorSitzungsende.fuer === fuerTeil) vorSitzungsende = null;
       if (auftrag.onGespeichert) { try { auftrag.onGespeichert(r.gesendet || auftrag.bestand); } catch { /* egal */ } }
+      gespeichertMelden(r.gesendet || auftrag.bestand);
       return { weiter: false, status: 200 };
     case "nichts":
       if (typeof r.grund === "string" && r.grund.endsWith("-beim-schliessen")) { if (!offen) offen = auftrag; }
@@ -1432,6 +1439,7 @@ async function schreibenAusfuehren(beimSchliessen) {
     /* Der Betreiber bekommt den gespeicherten Vertragsstand der Pakete zurück (Servertag, Pilot, Historie). */
     if (auftrag.onServerstand && daten.vertragsstand) { try { auftrag.onServerstand(daten.vertragsstand); } catch { /* egal */ } }
     if (auftrag.onGespeichert) { try { auftrag.onGespeichert(auftrag.bestand); } catch { /* egal */ } }
+    gespeichertMelden(auftrag.bestand);
   } catch (e) {
     const art = fehlerart(e, status);
     /* Der Auftrag bleibt liegen, damit er sich wiederholen lässt. */
