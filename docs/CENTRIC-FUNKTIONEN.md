@@ -27,7 +27,7 @@ Stand 2026-12-03 · Entwicklung `acc45/steuerung-archiv@e9f397b7` · Produktion 
 | live (Image und produktiv konfiguriert) | 90 | 26 | 11 |
 | live geprüft | 9 | 14 | 104 |
 
-127 Funktionen · blockiert 67 · fehlerhaft 0 · Funktionsfortschritt 64,3 % · Design 46/47 umgesetzt (98,9 %, `docs/kennzahlen/design.json`) · Gesamtfortschritt 73,7 %
+127 Funktionen · blockiert 67 · fehlerhaft 0 · Funktionsfortschritt 64,3 % · Design 47/47 umgesetzt (100,0 %, `docs/kennzahlen/design.json`) · Gesamtfortschritt 74,0 %
 
 - Wert je Spalte: ja = 1, teilweise = 0,5, nein = 0.
 - Funktion = 0,4 · entwickelt + 0,3 · live + 0,3 · live geprüft; Funktionsfortschritt = Mittel über alle Funktionen.
