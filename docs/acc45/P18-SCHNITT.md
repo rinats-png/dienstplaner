@@ -727,6 +727,13 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
     Der Seed setzt keine erledigte Tour mehr; die E2E ist ohne den Umweg grün (ohne Behebung rot mit „Gleichzeitig bearbeitet“).
     Offen: Der Sofortweg (`sofortweg.js senden`, Einzelaktionen) schließt die Warteschlange nur nach „Abwesenheit aufheben“ ab;
     derselbe Fall ist dort möglich. Ein Rest bleibt, wenn während des POST eine neue Eingabe entsteht (dann wird gespiegelt).
+  - **E2E ergänzt (W25), grün 9/9:** 2b Betriebsrat (Zugang `br1`): API ohne Entwurfsfelder, Entwurf schreiben und Veröffentlichen
+    403, Monatsplan ohne Entwurfsleiste, axe `entwurf-betriebsrat`. 4b Offline-Anzeige der Beschäftigten („Keine Verbindung“ mit
+    „Veröffentlichter Plan: Stand vom … (Version 2)“), axe `entwurf-offline`. 7 zweiter Betrieb `m-entwurf-2` im selben Raum
+    (Planung `pl2`): nur eigene Sicht, eigene Version 1 nach der Freigabe des ersten, Schreibprobe auf Personen des ersten ≠ 200.
+    Offen: „Konflikt mit einer Sofortänderung“. Der Sofortweg gilt nur für heute und gestern, der Entwurf nur für Tage danach;
+    ein Konflikt auf derselben Zelle braucht einen Tageswechsel im Testserver (Uhr `e2e/uhr-vorlauf.mjs`) — Vorschlag: eigener
+    Raum mit Entwurfszelle für morgen und Vorlauf der Serveruhr um einen Tag, oder Prüfung nur auf Ebene der Einzeltests.
   - Der Dateikopf von `src/komponenten/entwurfsansicht.jsx` ist korrigiert („eingehängt“, Zeilenzahl gleich). Kein
     `v4-3b`-Pin erfasst die Datei; alle `v4-3b`-Tests sind grün.
 

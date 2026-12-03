@@ -18,7 +18,7 @@ import * as E from "../server/lib/entwurfsmodell.mjs";
 import { baueLeerenBetrieb } from "../server/lib/leerbetrieb.mjs";
 import { SCHALTER_AUS, SCHALTER_AN, schalterQuelleAnheben, istSchalterModul, testfreigabeVoraussetzungen, seedZielPruefen, MARKER_VAR,
   MARKER_WERT, DATEN_PRAEFIX, MARKER_DATEI, MARKER_INHALT, entwurfTestfreigabeVite } from "../e2e/entwurf-freigabe.mjs";
-import { entwurfBestand, ENTWURF_YM, TAG_ENTWURF, TAG_DANACH, ENTWURF_ZUGAENGE } from "../e2e/entwurf-seed.mjs";
+import { entwurfBestand, ENTWURF_YM, TAG_ENTWURF, TAG_DANACH, ENTWURF_ZUGAENGE, ZWEITER_BETRIEB, ZWEITER_ZUGAENGE } from "../e2e/entwurf-seed.mjs";
 import { entwurfServerUmgebung, entwurfServerArgumente, ENTWURF_PROJEKTE, ENTWURF_PORT } from "../e2e/entwurf-testumgebung.mjs";
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -150,6 +150,20 @@ describe("E: Seed", () => {
     const ids = new Set(m.personen.map((p) => p.id));
     for (const [pid] of Object.values(ENTWURF_ZUGAENGE)) expect(ids.has(pid), pid).toBe(true);
     expect(JSON.stringify(g)).toMatch(/example\.invalid/);
+  });
+  it("W25: Betriebsrat mit Zugang; zweiter Betrieb markiert, Version 1 gültig, eigene Personen, kein Entwurf", () => {
+    const g = entwurfBestand(k);
+    expect(g.mandanten.map((m) => m.id)).toEqual(["m-entwurf", ZWEITER_BETRIEB]);
+    expect(g.mandanten[0].personen.find((p) => p.id === "br1")).toMatchObject({ rolle: "betriebsrat" });
+    const m2 = g.mandanten[1];
+    expect(E.betriebMarkiert(m2)).toBe(true);
+    expect(E.pruefeEntwurfsmodell(m2)).toBeNull();
+    expect(m2.veroeffentlichung[ENTWURF_YM].inhalt).toBe(E.planInhaltHash(E.aufgeloesterMonat(m2, ENTWURF_YM)));
+    expect(m2.entwurfAbweichungen).toEqual({});
+    const ids0 = new Set(g.mandanten[0].personen.map((p) => p.id));
+    const ids2 = m2.personen.map((p) => p.id);
+    expect(ids2.filter((id) => ids0.has(id)), "keine gemeinsamen Personenkennungen").toEqual([]);
+    for (const [pid] of Object.values(ZWEITER_ZUGAENGE)) expect(ids2).toContain(pid);
   });
 });
 
