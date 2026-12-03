@@ -219,6 +219,29 @@ describe("Oberfläche: Postfach der Planung", () => {
     for (const mm of [m, freigegeben]) expect(ui.aufgabeOffen(a, mm)).toBe(aufgabeOffen(a, mm, HEUTE));
     expect(ui.aufgabeOffen({ ...a, quelle: { ...a.quelle, erledigt: "verworfen" } }, m)).toBe(false);
   });
+  /* W10 Info 1: Die Leitung bestätigt genau das, was verschickt wird — Titel und Text getrennt und vollständig. */
+  it("Aufgabe zeigt Titel und Text der verbindlichen Mitteilung getrennt und vollständig, gleich dem, was „bestaetigen“ verschickt", async () => {
+    const ui = await import("../src/ansichten/nachrichten.jsx");
+    const { createElement: h } = await import("react");
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const langText = `Neu: Nacht 22:00–06:00 statt Früh. ${"Bitte beachte die geänderte Übergabe. ".repeat(12)}`.slice(0, 500);
+    const langTitel = `Dienst am 2026-06-21 geändert – ${"x".repeat(200)}`.slice(0, 120);
+    for (const [titel, text] of [[langTitel, langText], ["Dienst geändert", ""]]) {
+      const m = svSchreibt(bestand(), sv("2026-06-21", { titel, text })).mandanten[0];
+      const a = m.nachrichten.find((n) => n.id === "n-vorl-n-sv-2026-06-21-p1");
+      const gezeigt = ui.bestaetigungsInhalt(a, m);
+      const e = aufgabeEntscheiden(m, { id: a.id, entscheidung: "bestaetigen", ich: "p1", rolle: "planer",
+        darfFreigeben: darfPlanFreigeben, heute: HEUTE, am: `${HEUTE}T10:00:00Z` });
+      const v = e.mandant.nachrichten.find((n) => n.id === "n-bestaetigt-n-sv-2026-06-21");
+      expect([gezeigt.titel, gezeigt.text]).toEqual([v.titel, v.text]);
+      expect([gezeigt.titel, gezeigt.text]).toEqual([titel, text]);
+      expect(gezeigt.an).toBe("V Na1");
+      const html = renderToStaticMarkup(h(ui.Nachrichten, { sitz: { mandant: m, person: { id: "p1" } },
+        akt: { alleGelesen() {}, planMitteilungEntscheiden() {} }, onClose() {} }));
+      expect(html).toContain(`>${v.titel.replace(/&/g, "&amp;")}</dd>`);
+      expect(html).toContain(`>${v.text ? v.text.replace(/&/g, "&amp;") : "(ohne Text)"}</dd>`);
+    }
+  });
   it("Knöpfe und Aufruf: nur Kennung und Entscheidung an den Server, danach nachladen", () => {
     const v = readFileSync(path.join(WURZEL, "src/ansichten/nachrichten.jsx"), "utf8");
     expect(v).toContain('akt.planMitteilungEntscheiden(n.id, "bestaetigen")');

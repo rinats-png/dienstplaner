@@ -1,0 +1,112 @@
+/* ==========================================================================
+   RESTURLAUB-HINWEISE — Betriebsmodi und Versandschutz (E-14, Betreiberentscheidung 03.12.2026)
+
+   Der Hinweis auf verfallenden Urlaub ist eine Pflicht des Arbeitgebers
+   (EuGH C-684/16, BAG 9 AZR 541/15; Regel in regelwerk.mjs). Bisher löste ihn
+   das Öffnen durch Leitung oder Planung still aus. Jetzt wählt der Betrieb
+   (einstellungen.resturlaubHinweise, nur org.edit):
+   - "bestaetigung" (Vorgabe, auch ohne oder bei ungültiger Angabe): ein Band
+     „N Hinweise fällig – Jetzt verschicken“, verschickt erst auf Klick;
+   - "automatisch": wie bisher beim Öffnen;
+   - "aus": nichts wird verschickt; die Oberfläche weist auf die eigene Pflicht hin.
+   Der Server sichert, was der Client nicht umgehen darf:
+   - bei "aus" keine neue Mitteilung `urlaubVerfaellt`;
+   - kein Mehrfachversand: höchstens einer je Person und Jahr (gespeicherte
+     Marke `urlaubshinweis` der Person) und je Speichern;
+   - aus Demo- und Prüfbetrieben geht ein Resturlaub-Hinweis nie hinaus
+     (weder Mail noch Push, auch nicht mit Testraum-Mailfreigabe; versand.mjs).
+   Rein: keine Ablage, kein Versand.
+   ========================================================================== */
+import { istTestOderDemoraum } from "./testraum.mjs";
+
+export const RESTURLAUB_MODI = Object.freeze(["bestaetigung", "automatisch", "aus"]);
+const FELDER = ["resturlaubHinweise", "resturlaubHinweiseAm", "resturlaubHinweiseVon"];
+const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+const jahr = (d) => (typeof d === "string" && /^\d{4}-/.test(d) ? d.slice(0, 4) : null);
+
+/** Der wirksame Modus eines Betriebs. */
+export function resturlaubModus(m) {
+  const w = m && istObjekt(m.einstellungen) ? m.einstellungen.resturlaubHinweise : undefined;
+  return RESTURLAUB_MODI.includes(w) ? w : "bestaetigung";
+}
+
+/** Einstellung zusammenführen: nur mit org.edit (`darfSchalten`), nur gültige Werte; Wann und Wer setzt der Server. */
+export function resturlaubEinstellungZusammen(altM, neuM, sitzung, darfSchalten, jetzt = new Date()) {
+  if (!istObjekt(neuM) || !istObjekt(neuM.einstellungen)) return neuM;
+  const altE = istObjekt(altM) && istObjekt(altM.einstellungen) ? altM.einstellungen : {};
+  const e = { ...neuM.einstellungen };
+  for (const f of FELDER) { if (f in altE) e[f] = altE[f]; else delete e[f]; }
+  const wunsch = neuM.einstellungen.resturlaubHinweise;
+  if (darfSchalten && RESTURLAUB_MODI.includes(wunsch) && wunsch !== altE.resturlaubHinweise) {
+    e.resturlaubHinweise = wunsch;
+    e.resturlaubHinweiseAm = jetzt.toISOString();
+    e.resturlaubHinweiseVon = sitzung && sitzung.person !== undefined ? sitzung.person : null;
+  }
+  return { ...neuM, einstellungen: e };
+}
+
+/**
+ * `urlaubVerfaellt`-Mitteilungen schützen (nach dem Vorfiltern der Mitteilungen; Review W13 M-1, L-1, L-2):
+ * - neu nur mit vollem Schreibumfang (`voll`: Leitung, Planung, Kundenrolle), sonst verworfen (L-2);
+ * - Modus "aus" (gespeicherter Stand): alle neuen verworfen;
+ * - höchstens einer je Person und Jahr: schon hingewiesen ist, wer die gespeicherte Marke `urlaubshinweis` im Jahr trägt
+ *   oder eine gespeicherte `urlaubVerfaellt` mit `erstellt` im Jahr hat (M-1 a); je Person höchstens eine je Speichern;
+ * - `urlaubshinweis` ist ein Server-Feld: der Wert aus dem Client zählt nie; der Server setzt den Betriebstag, wenn er
+ *   einen Hinweis annimmt (M-1 b, c);
+ * - die Art einer gespeicherten Mitteilung wechselt nicht von oder zu `urlaubVerfaellt` (L-1, Umwidmung).
+ * Angenommene Hinweise bekommen `erstellt` vom Server.
+ */
+export function urlaubshinweiseSchuetzen(altM, neuM, heute, { voll = false, jetzt = new Date() } = {}) {
+  if (!istObjekt(neuM)) return neuM;
+  const altListe = (Array.isArray(altM && altM.nachrichten) ? altM.nachrichten : []).filter(istObjekt);
+  const alt = new Map(altListe.map((n) => [String(n.id), n]));
+  const altPersonen = new Map((Array.isArray(altM && altM.personen) ? altM.personen : []).filter(istObjekt).map((p) => [String(p.id), p]));
+  const aus = resturlaubModus(altM) === "aus";
+  const j = jahr(heute);
+  const schonGeschickt = new Set(altListe.filter((n) => n.art === "urlaubVerfaellt" && j && jahr(n.erstellt) === j).map((n) => String(n.personId)));
+  const angenommen = new Set();
+  let nachrichten = neuM.nachrichten;
+  if (Array.isArray(nachrichten)) {
+    nachrichten = nachrichten.flatMap((n) => {
+      if (!istObjekt(n)) return [n];
+      const vorher = alt.get(String(n.id));
+      if (vorher) {
+        /* L-1: keine Umwidmung von oder zu urlaubVerfaellt. */
+        if ((n.art === "urlaubVerfaellt" || vorher.art === "urlaubVerfaellt") && n.art !== vorher.art) return [{ ...n, art: vorher.art }];
+        return [n];
+      }
+      if (n.art !== "urlaubVerfaellt") return [n];
+      const pid = String(n.personId);
+      const v = altPersonen.get(pid);
+      const schon = (v && j && jahr(v.urlaubshinweis) === j) || schonGeschickt.has(pid);
+      if (!voll || aus || schon || angenommen.has(pid)) return [];
+      angenommen.add(pid);
+      /* erstellt: der Wert des Clients nur, wenn er höchstens einen Tag von der Serverzeit abweicht (sonst Serverzeit) —
+         so bleibt der Stand des schreibenden Clients gleich dem gespeicherten, ohne dass ein Altdatum (a) aushebelt. */
+      const t = Date.parse(n.erstellt || "");
+      const ok = Number.isFinite(t) && Math.abs(t - jetzt.getTime()) <= 24 * 3600 * 1000;
+      return [{ ...n, erstellt: ok ? new Date(t).toISOString() : jetzt.toISOString() }];
+    });
+  }
+  /* Server-Feld: gespeicherter Wert, für angenommene Hinweise der Betriebstag. */
+  const personen = Array.isArray(neuM.personen) ? neuM.personen.map((p) => {
+    if (!istObjekt(p)) return p;
+    const r = { ...p };
+    const v = altPersonen.get(String(p.id));
+    /* Angenommen: der Stichtag des Clients nur, wenn er im laufenden Jahr und nicht nach heute liegt, sonst der Betriebstag. */
+    if (angenommen.has(String(p.id))) {
+      const c = typeof p.urlaubshinweis === "string" && /^\d{4}-\d{2}-\d{2}$/.test(p.urlaubshinweis) ? p.urlaubshinweis : "";
+      r.urlaubshinweis = c && jahr(c) === j && c <= heute ? c : heute;
+    }
+    else if (v && "urlaubshinweis" in v) r.urlaubshinweis = v.urlaubshinweis;
+    else delete r.urlaubshinweis;
+    return r;
+  }) : neuM.personen;
+  return { ...neuM, nachrichten, personen };
+}
+
+/** Geht dieser Resturlaub-Hinweis nie hinaus? Aus Test- und Demobetrieben nie (Mail und Push), unabhängig von
+    CENTRIC_TESTRAUM_MAIL: keine Nachricht aus Demo- oder Prüfbetrieben an echte Personen (E-14). */
+export function resturlaubHinweisNieHinaus(raum, m, n) {
+  return istObjekt(n) && n.art === "urlaubVerfaellt" && istTestOderDemoraum(raum, m);
+}

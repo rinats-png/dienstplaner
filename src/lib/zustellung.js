@@ -128,6 +128,28 @@ export function baueMitteilung(m, personId, art, titel, text, ziel, tag) {
    Ausgelöst wird höchstens einmal je Person und Jahr — festgehalten wird das
    an der Person selbst, damit es auch nach einem Gerätewechsel gilt.
    -------------------------------------------------------------------------- */
+/* E-14 (Betreiberentscheidung 03.12.2026): Betriebsmodus der Resturlaub-Hinweise — wie resturlaubModus in
+   server/lib/resturlaub-hinweise.mjs (der Server sichert „aus“ und den Mehrfachversand). */
+export const RESTURLAUB_MODI = ["bestaetigung", "automatisch", "aus"];
+export function resturlaubModus(m) {
+  const w = m && m.einstellungen && typeof m.einstellungen === "object" ? m.einstellungen.resturlaubHinweise : undefined;
+  return RESTURLAUB_MODI.includes(w) ? w : "bestaetigung";
+}
+/** Hinweis bei „aus“: Die Pflicht bleibt beim Betrieb. */
+export const RESTURLAUB_AUS_HINWEIS = "Resturlaub-Hinweise sind ausgeschaltet. Der Betrieb muss seine Beschäftigten dann selbst "
+  + "rechtzeitig und ausdrücklich auf verfallenden Urlaub hinweisen (EuGH C-684/16, BAG 9 AZR 541/15) — sonst verfällt der Urlaub nicht.";
+/**
+ * Was beim Öffnen geschieht. `darfAnlegen`: urlaubshinweiseAnlegen (voller Schreibumfang, Leitung/Planung);
+ * `demo`: Demozugang — dort läuft nichts, weder still noch über das Band; `faellig`: Zahl fälliger Hinweise.
+ * @returns {{ modus: string, automatisch: boolean, band: boolean, ausHinweis: boolean }}
+ */
+export function urlaubshinweisAblauf({ darfAnlegen, demo, faellig, m }) {
+  const modus = resturlaubModus(m);
+  const darf = !!darfAnlegen && !demo;
+  return { modus, automatisch: darf && modus === "automatisch" && faellig > 0,
+    band: darf && modus === "bestaetigung" && faellig > 0, ausHinweis: modus === "aus" };
+}
+
 export function urlaubshinweiseFaellig(m, stichtag) {
   const jahr = Number(String(stichtag).slice(0, 4));
   const aus = [];

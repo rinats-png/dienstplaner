@@ -6,7 +6,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import {
   funktionenAuswerten, designAuswerten, gesamtAuswerten, funktionenPruefen, designPruefen, kennzahlen, berichtText,
-  quellenLesen, dokuBlock, dokuEinsetzen, DOKU_DATEI, ANFANG, ENDE, FORMEL, GEWICHTE,
+  quellenLesen, dokuBlock, dokuEinsetzen, DOKU_DATEI, ANFANG, ENDE, FORMEL, GEWICHTE, BLOCKER_ARTEN,
 } from "../werkzeug/kennzahlen.mjs";
 
 const fn = (nr, entwickelt, live, geprueft, blocker = "", rest = {}) => ({ nr, bereich: "B", name: `F ${nr}`, entwickelt, live, geprueft, blocker, ...rest });
@@ -137,5 +137,41 @@ describe("Echte Quellen", () => {
     expect(text).toContain(ANFANG);
     expect(text).toContain(ENDE);
     expect(dokuEinsetzen(text, dokuBlock(q))).toBe(text);
+  });
+});
+
+/* Koordinator 03.12.2026: „blockiert“ getrennt nach Art (blockerArt), ohne Einfluss auf den Fortschritt. */
+describe("Blocker nach Art", () => {
+  const mit = (nr, blocker, blockerArt) => fn(nr, "ja", "ja", "nein", blocker, blockerArt === undefined ? {} : { blockerArt });
+  it("zählt getrennt; die Summe bleibt „blockiert“", () => {
+    const f = funktionenAuswerten([mit("1", "Betreiber offen", "extern"), mit("2", "entschieden E-6 (Betreiber 03.12.2026): x", "umsetzung"),
+      mit("3", "WP-15 REVIEW", "intern"), mit("4", "entschieden E-7 (Betreiber 03.12.2026): y", "umsetzung"), mit("5", "")]);
+    expect(f.blockiert).toBe(4);
+    expect(f.blockiertNachArt).toEqual({ extern: 1, umsetzung: 2, intern: 1 });
+    expect(Object.keys(BLOCKER_ARTEN)).toEqual(["extern", "umsetzung", "intern"]);
+  });
+  it("Prüfung: Art Pflicht bei Blocker, keine Art ohne Blocker, „umsetzung“ genau bei „entschieden E-n“", () => {
+    const fehler = funktionenPruefen([mit("1", "X"), mit("2", "X", "irgendwas"), mit("3", "", "extern"),
+      mit("4", "entschieden E-6: x", "extern"), mit("5", "WP-15 REVIEW", "umsetzung"), mit("6", "entschieden E-6: x", "umsetzung")]).join("\n");
+    expect(fehler).toContain("(1): blockerArt = undefined");
+    expect(fehler).toContain("(2): blockerArt = \"irgendwas\"");
+    expect(fehler).toContain("(3): blockerArt ohne Blocker");
+    expect(fehler).toContain("(4): blockerArt umsetzung genau dann");
+    expect(fehler).toContain("(5): blockerArt umsetzung genau dann");
+    expect(fehler).not.toContain("(6)");
+  });
+  it("ohne Formeländerung: der Fortschritt ist mit und ohne blockerArt gleich", () => {
+    const q = quellenLesen();
+    const ohne = q.funktionen.map((f) => { const r = { ...f }; delete r.blockerArt; return r; });
+    expect(funktionenAuswerten(ohne).fortschritt).toBe(funktionenAuswerten(q.funktionen).fortschritt);
+    expect(funktionenAuswerten(ohne).punkte).toBe(funktionenAuswerten(q.funktionen).punkte);
+  });
+  it("echte Quellen: die 30 Betreiberentscheidungen vom 03.12.2026 stehen als „entschieden, in Umsetzung“; Bericht und Doku nennen die Aufteilung", () => {
+    const q = quellenLesen();
+    const f = funktionenAuswerten(q.funktionen);
+    expect(f.blockiertNachArt.umsetzung).toBe(30);
+    expect(f.blockiertNachArt.extern + f.blockiertNachArt.umsetzung + f.blockiertNachArt.intern).toBe(f.blockiert);
+    expect(berichtText(kennzahlen(q))).toMatch(/blockiert nach Art: extern bzw\. Betreiber offen \d+ · entschieden, in Umsetzung 30 · interne Arbeit oder Prüfung offen \d+/);
+    expect(dokuBlock(q)).toContain("entschieden, in Umsetzung 30");
   });
 });
