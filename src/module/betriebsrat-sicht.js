@@ -43,8 +43,8 @@ const ART = {
   parameter: "Einstellungen geändert",
   regelwert: "Regelwert gesetzt",
   "regelwert-entfernt": "Regelwert entfernt",
-  loeschung: "Datenschutz-Ausnahmeweg: Löschung",
-  berichtigung: "Datenschutz-Ausnahmeweg: Berichtigung",
+  "moduldaten-loeschung": "Datenschutz-Ausnahmeweg: Löschung",
+  "moduldaten-berichtigung": "Datenschutz-Ausnahmeweg: Berichtigung",
   "vorgabe-angelegt": "Interne Vorgabe angelegt",
   "vorgabe-geaendert": "Interne Vorgabe geändert",
   "vorgabe-aktiviert": "Interne Vorgabe aktiviert",
@@ -105,7 +105,7 @@ export function protokollZeilen(m, liste = BRANCHENMODULE) {
       else if (x.modul === "vorgaben") teile.push("Interne Vorgaben");
       else if (typeof x.modul === "string" && x.modul) teile.push(x.modul);
       let was = typeof x.art === "string" && x.art ? (ART[x.art] || x.art) : "Eintrag";
-      if ((x.art === "loeschung" || x.art === "berichtigung") && Number.isInteger(x.anzahl))
+      if ((x.art === "moduldaten-loeschung" || x.art === "moduldaten-berichtigung") && Number.isInteger(x.anzahl))
         was += ` von ${x.anzahl} ${x.anzahl === 1 ? "Datensatz" : "Datensätzen"}`;
       if (regel) was += ` „${regel.bezeichnung}“`;
       else if (typeof x.regelId === "string" && x.regelId) was += ` (${x.regelId})`;

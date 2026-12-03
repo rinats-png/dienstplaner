@@ -30,7 +30,7 @@ function gesamt({ pakete = ["sicherheit"], protokoll } = {}) {
   m.einstellungen.modulprotokoll = protokoll || [
     { art: "eingeschaltet", modul: "posten", am: "2026-11-30T07:00:00.000Z", von: "l1" },
     { art: "eingeschaltet", modul: "wachbuch", am: AM, von: "l1", grundlage: "BV Wachbuch 2026, Abschnitt 3" },
-    { art: "loeschung", modul: "wachbuch", feld: "wachbuch", anzahl: 2, grund: "art17", aktenzeichen: "DS-2026-014",
+    { art: "moduldaten-loeschung", modul: "wachbuch", feld: "wachbuch", anzahl: 2, grund: "art17", aktenzeichen: "DS-2026-014",
       am: "2026-12-02T09:00:00.000Z", von: "l1" },
     { art: "bereich-zuordnung", modul: "bereichsplan", am: AM, von: "s1" },
     { art: "vorgabe-angelegt", modul: "vorgaben", am: AM, von: "l1" },
@@ -81,7 +81,7 @@ describe("Inhalt an der echten Serversicht des Betriebsrats", () => {
     expect(html).toMatch(/02\.12\.2026[^<]*Wachbuch[^<]*Datenschutz-Ausnahmeweg: Löschung von 2 Datensätzen/);
     expect(html.indexOf("02.12.2026")).toBeLessThan(html.indexOf("30.11.2026"));
     expect(html).toMatch(/30\.11\.2026[^<]*Objektbezogene Posten[^<]*eingeschaltet[^<]*von V Nl1/);
-    expect(html).not.toMatch(/DS-2026-014|art17/);
+    expect(html).not.toMatch(/DS-2026-014|art17|moduldaten-/);
   });
   it("was der Server dem Betriebsrat nicht liefert, erscheint nicht (Bereichszuordnung, interne Vorgaben)", () => {
     expect(html).not.toMatch(/bereich-zuordnung|vorgabe-angelegt|Interne Vorgabe/);
@@ -99,6 +99,10 @@ describe("Inhalt an der echten Serversicht des Betriebsrats", () => {
 });
 
 describe("protokollZeilen", () => {
+  it("die Art der Ausnahmeweg-Einträge ist die des Servers (moduldaten-…, modulschreibwege.mjs)", () => {
+    const q = readFileSync(new URL("../server/lib/modulschreibwege.mjs", import.meta.url), "utf8");
+    expect(q).toContain("art: `moduldaten-${ausnahme.art}`");
+  });
   const m = gesamt().mandanten[0];
   it("unbekannte Art und fehlende Felder: kein Absturz, Art bleibt sichtbar", () => {
     const z = protokollZeilen({ ...m, einstellungen: { modulprotokoll: [{ art: "neu-art" }, null, "x", { modul: "posten" }] } });
