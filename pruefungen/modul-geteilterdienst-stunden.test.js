@@ -13,9 +13,12 @@
    ========================================================================== */
 import { describe, it, expect } from "vitest";
 import { dauer, dauerAm, brutto, bruttoAm, fenster, pauseGenuegt } from "../server/lib/regelwerk.mjs";
-import { dauer as dauerSchutz } from "../server/lib/schutzpruefung.mjs";
+import { readFileSync } from "node:fs";
+import { dauer as dauerSchutz, zweiterAbschnittLage } from "../server/lib/schutzpruefung.mjs";
 import { istZeitFuer } from "../server/lib/istdaten.mjs";
-import { geteilteZeiten } from "../server/lib/modul-geteilterdienst.mjs";
+import { geteilteZeiten, pruefeGeteiltenDienst, geteilterdienstBefunde } from "../server/lib/modul-geteilterdienst.mjs";
+import { pruefeRegel } from "../server/lib/regelbaukasten.mjs";
+import { branchenbestand } from "./hilfen/branchenbetrieb.mjs";
 
 /* 06:00–10:00 und 15:00–19:00: acht Stunden Arbeit. */
 const GET = { id: "G", name: "Geteilt", start: "06:00", ende: "10:00", zweiterAbschnitt: { start: "15:00", ende: "19:00" } };
@@ -65,6 +68,45 @@ describe("D-1: unverändert — Anwesenheit (Pausenpflicht) und Lage (Ruhezeit) 
   });
   it("Pausenprüfung wie bisher: zwei Abschnitte zu je vier Stunden brauchen keine Pause", () => {
     expect(pauseGenuegt(GET)).toBe(true);
+  });
+});
+
+describe("W10 L-9: ein ungültiger zweiter Abschnitt zählt nicht (dieselbe Regel wie pruefeGeteiltenDienst)", () => {
+  const ungueltig = [
+    ["überlappt den ersten (06–14 + 10–18)", { ...EIN, zweiterAbschnitt: { start: "10:00", ende: "18:00" } }],
+    ["schließt ohne Lücke an (06–14 + 14–18)", { ...EIN, zweiterAbschnitt: { start: "14:00", ende: "18:00" } }],
+    ["beide zusammen über 24 h (06–10 + 22–08)", { ...GET, zweiterAbschnitt: { start: "22:00", ende: "08:00" } }],
+    ["fremdes Feld am Abschnitt", { ...GET, zweiterAbschnitt: { start: "15:00", ende: "19:00", x: 1 } }],
+    ["erster Abschnitt ohne gültige Uhrzeit", { ...GET, start: "6:00" }],
+  ];
+  for (const [was, da] of ungueltig) {
+    it(`${was}: pruefeGeteiltenDienst meldet, dauer zählt nur den ersten Abschnitt`, () => {
+      expect(pruefeGeteiltenDienst(da)).toBeTruthy();
+      expect(zweiterAbschnittLage(da)).toBeNull();
+      expect(dauer(da)).toBe(dauer({ ...da, zweiterAbschnitt: null }));
+    });
+  }
+  it("gültig ⇔ pruefeGeteiltenDienst ohne Meldung", () => {
+    expect(pruefeGeteiltenDienst(GET)).toBeNull();
+    expect(zweiterAbschnittLage(GET)).toEqual({ von: 900, bis: 1140 });
+  });
+  it("Befund bei wirkendem Modul: der ungültige Abschnitt wird genannt und zählt nicht (Hinweis, offen)", () => {
+    const da = ungueltig[0][1];
+    const m = { ...branchenbestand({ pakete: ["klinik"], branchenmodule: { geteilterdienst: { an: true } } }).mandanten[0], dienstarten: [da] };
+    const b = geteilterdienstBefunde(m, da, "2026-11-03", { auswerten: pruefeRegel, person: {}, dienstAm: () => null });
+    expect(b).toHaveLength(1);
+    expect(b[0]).toMatchObject({ modul: "geteilterdienst", stufe: "hinweis", offen: true });
+    expect(b[0].text).toMatch(/zählt nicht/);
+    /* ohne wirkendes Modul: kein Befund */
+    const aus = { ...m, einstellungen: { ...m.einstellungen, branchenmodule: {} } };
+    expect(geteilterdienstBefunde(aus, da, "2026-11-03", { auswerten: pruefeRegel, person: {}, dienstAm: () => null })).toEqual([]);
+  });
+});
+
+describe("W10 L-10: keine zweite Dauerrechnung für geteilte Dienste in src/lib/fachlogik.js", () => {
+  it("geteilteDauer gibt es nicht mehr (dauer zählt beide Abschnitte)", () => {
+    const q = readFileSync(new URL("../src/lib/fachlogik.js", import.meta.url), "utf8");
+    expect(q).not.toMatch(/geteilteDauer/);
   });
 });
 

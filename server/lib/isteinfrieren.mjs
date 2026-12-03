@@ -257,6 +257,8 @@ export function nachtAnteilAm(datum, d, einst) {
 export const BETRIEBSZONE_ZUSCHLAEGE = "Europe/Berlin";
 /** Rechenstand vor ZEIT-E: Kalendertage an der Wanduhr, ohne Zeitumstellung (abgeschlossene Altmonate). */
 export const RECHEN_STAND_WANDUHR = 2;
+/** Ab diesem Rechenstand zählen Zuschläge des zweiten Abschnitts eines geteilten Dienstes (E-6 D-1b, lohnrechnung.mjs Stand 4). */
+export const RECHEN_STAND_GETEILT = 4;
 /**
  * Der wirkliche Zeitpunkt (ms seit 1970, UTC) einer Wanduhrzeit in Europe/Berlin: Kalendertag `datum` plus
  * `minuten` (auch über 1440 hinaus, dann Folgetag). Rechnung und Auflösung der Lücke/Doppelstunde stehen in
@@ -327,7 +329,7 @@ export function zuschlagTagAddieren(m, p, d, da, r, stand = RECHEN_STAND) {
   abschnitt(d, da);
   /* Geteilter Dienst (E-6 D-1b): der zweite Abschnitt mit eigener Lage, ab dem heutigen Rechenstand. Altabschlüsse
      rechnen mit dem Stand ihres Abschlusses (zuschlagStand) und bleiben unverändert; Schema 2 liest ohnehin z. */
-  const z = stand >= RECHEN_STAND ? zweiterAbschnittLage(da) : null;
+  const z = stand >= RECHEN_STAND_GETEILT ? zweiterAbschnittLage(da) : null;
   if (z) abschnitt(z.von >= 1440 ? addDays(d, 1) : d, { start: da.zweiterAbschnitt.start, ende: da.zweiterAbschnitt.ende, pause: 0 });
 }
 
@@ -591,6 +593,25 @@ export function istAbweichungen(m, monat) {
   for (const k of new Set([...Object.keys(jetzt), ...Object.keys(eingefroren)])) {
     if (!istTagesSchluessel(k)) continue;
     if (vergleich(jetzt, k) !== vergleich(eingefroren, k)) n++;
+  }
+  return n;
+}
+
+/**
+ * Wie viele Personen nach der Neuberechnung andere Zuschläge (z: Nacht, Sonntag, Feiertag, Samstag) hätten als
+ * eingefroren — ohne Namen (W10 L-11). Grund: Ein gestempelter geteilter Dienst ändert ab Rechenstand 4 nur die
+ * Zuschläge, nicht das Ist des Tages; istAbweichungen sähe das nicht.
+ */
+export function zuschlagAbweichungen(m, monat) {
+  const jetzt = istEinfrieren(m, monat), eingefroren = eingefrorenDesMonats(m, monat);
+  const personZ = (w, k) => (objekt(w[k]) && Array.isArray(w[k].z) ? stabilJson(w[k].z) : null);
+  let n = 0;
+  for (const k of new Set([...Object.keys(jetzt), ...Object.keys(eingefroren)])) {
+    const [pid, mon] = String(k).split("|");
+    if (pid === "*" || mon !== monat) continue;
+    /* Altabschluss ohne eingefrorene Zuschläge (Schema 1): nichts zu vergleichen, zählt nicht. */
+    const alt = personZ(eingefroren, k);
+    if (alt !== null && personZ(jetzt, k) !== alt) n++;
   }
   return n;
 }

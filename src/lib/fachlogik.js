@@ -3310,15 +3310,6 @@ export function bereitschaftHinweise(da) {
   return aus;
 }
 
-/** Dauer eines geteilten Dienstes: beide Abschnitte ohne die Lücke dazwischen. */
-export function geteilteDauer(da) {
-  if (!da.zweiterAbschnitt) return dauer(da);
-  const a = dauer(da);
-  const zw = da.zweiterAbschnitt;
-  let b = toMin(zw.ende) - toMin(zw.start); if (b <= 0) b += 1440;
-  return Math.round((a + b / 60) * 100) / 100;
-}
-
 /* --------------------- Mehrstufige Genehmigung --------------------------- */
 /**
  * Manche Anträge brauchen zwei Unterschriften — etwa Sonderurlaub oder

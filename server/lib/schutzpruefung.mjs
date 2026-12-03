@@ -60,22 +60,40 @@ export const toMin = (t) => {
 const UHRZEIT_HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 /**
- * Lage des zweiten Abschnitts eines geteilten Dienstes (Branchenmodul geteilterdienst, Feld
- * `zweiterAbschnitt: { start, ende }`) in Minuten ab Mitternacht des Diensttages — beginnt er vor dem
- * ersten Abschnitt, liegt er am Folgetag (wie modul-geteilterdienst.mjs). Null ohne gültige Form
- * (beide Zeiten HH:MM, Beginn ≠ Ende). Die volle Formprüfung macht der Schreibweg des Moduls.
+ * Die EINE Gültigkeitsregel eines geteilten Dienstes (Branchenmodul geteilterdienst, Feld
+ * `zweiterAbschnitt: { start, ende }`; W10 L-9). modul-geteilterdienst.mjs (pruefeGeteiltenDienst,
+ * Schreibweg und Befund) und die Dauerrechnung (dauer, dauerAm, Zuschläge) lesen beide nur sie.
+ *   null                      kein geteilter Dienst (kein zweiter Abschnitt)
+ *   { fehler }                form (nicht { start, ende }), zeit (keine Uhrzeit HH:MM), gleich (Beginn = Ende),
+ *                             luecke (zweiter beginnt nicht nach einer Lücke), ueber24 (zusammen über 24 Stunden)
+ *   { abschnitte: [a1, a2] }  Minuten ab Mitternacht des Diensttages; der zweite kann hinter 1440 liegen
+ * @param {any} d Dienstart
+ * @returns {null | { fehler: "form" | "zeit" | "gleich" | "luecke" | "ueber24" } | { abschnitte: { von: number, bis: number }[] }}
+ */
+export function geteilteAbschnitte(d) {
+  if (!d || typeof d !== "object" || !d.zweiterAbschnitt) return null;
+  const z = d.zweiterAbschnitt;
+  if (typeof z !== "object" || Array.isArray(z) || Object.keys(z).some((k) => k !== "start" && k !== "ende")) return { fehler: "form" };
+  const ok = (s) => typeof s === "string" && UHRZEIT_HHMM.test(s);
+  if (![d.start, d.ende, z.start, z.ende].every(ok)) return { fehler: "zeit" };
+  const s1 = toMin(d.start); let e1 = toMin(d.ende); if (e1 <= s1) e1 += 1440;
+  let s2 = toMin(z.start); if (s2 < s1) s2 += 1440;
+  let e2 = toMin(z.ende); if (e2 <= s2) e2 += 1440;
+  if (d.start === d.ende || z.start === z.ende) return { fehler: "gleich" };
+  if (s2 <= e1) return { fehler: "luecke" };
+  if (e2 - s1 > 1440) return { fehler: "ueber24" };
+  return { abschnitte: [{ von: s1, bis: e1 }, { von: s2, bis: e2 }] };
+}
+
+/**
+ * Lage des gültigen zweiten Abschnitts in Minuten ab Mitternacht des Diensttages, sonst null —
+ * ein ungültiger zählt nirgends (der Befund kommt aus dem Modul).
  * @param {any} d Dienstart
  * @returns {{ von: number, bis: number } | null}
  */
 export function zweiterAbschnittLage(d) {
-  const z = d && d.zweiterAbschnitt;
-  if (!z || typeof z !== "object" || Array.isArray(z)) return null;
-  if (!UHRZEIT_HHMM.test(String(z.start)) || !UHRZEIT_HHMM.test(String(z.ende)) || z.start === z.ende) return null;
-  let von = toMin(z.start);
-  if (typeof d.start === "string" && UHRZEIT_HHMM.test(d.start) && von < toMin(d.start)) von += 1440;
-  let bis = von - toMin(z.start) + toMin(z.ende);
-  if (bis <= von) bis += 1440;
-  return { von, bis };
+  const g = geteilteAbschnitte(d);
+  return g && "abschnitte" in g ? g.abschnitte[1] : null;
 }
 
 /** Bezahlte Stunden eines Dienstes, Pause abgezogen. Ein geteilter Dienst zählt beide Abschnitte

@@ -25,6 +25,7 @@
 import { modulAktiv, modulParameter, BRANCHENMODULE } from "./branchenmodule.mjs";
 import { REGELN_BRANCHEN, alsEinteilungsBefund } from "./branchenkatalog.mjs";
 import { between, fenster, ruhezeitAusgenommen } from "./regelwerk.mjs";
+import { geteilteAbschnitte } from "./schutzpruefung.mjs";
 
 const UHRZEIT = /^([01]\d|2[0-3]):[0-5]\d$/;
 const min = (s) => { const [h, m] = s.split(":").map(Number); return h * 60 + m; };
@@ -36,6 +37,15 @@ const rufbereitschaft = ruhezeitAusgenommen;   // dieselbe Funktion wie jede Ruh
 /** @param {any} da */
 export const istGeteilt = (da) => istObjekt(da) && !!da.zweiterAbschnitt;
 
+/** Meldungen zur einen Gültigkeitsregel (geteilteAbschnitte, server/lib/schutzpruefung.mjs; W10 L-9). */
+const FEHLER_TEXT = Object.freeze({
+  form: "zweiter Abschnitt erwartet { start, ende }.",
+  zeit: "Beide Abschnitte brauchen Beginn und Ende als Uhrzeit (HH:MM).",
+  gleich: "Ein Abschnitt hat Beginn und Ende zur selben Zeit.",
+  luecke: "Der zweite Abschnitt muss nach einer Lücke auf den ersten folgen.",
+  ueber24: "Beide Abschnitte zusammen dauern über 24 Stunden.",
+});
+
 /**
  * Die zwei Abschnitte in Minuten ab Mitternacht des Diensttages (der zweite
  * kann hinter 1440 liegen). Null, wenn die Form nicht stimmt.
@@ -43,32 +53,21 @@ export const istGeteilt = (da) => istObjekt(da) && !!da.zweiterAbschnitt;
  * @returns {{ von: number, bis: number }[] | null}
  */
 function abschnitteRoh(da) {
-  const z = da.zweiterAbschnitt;
-  const ok = (s) => typeof s === "string" && UHRZEIT.test(s);
-  if (!istObjekt(da.zweiterAbschnitt)) return null;
-  if (![da.start, da.ende, z && z.start, z && z.ende].every(ok)) return null;
-  const s1 = min(da.start); let e1 = min(da.ende); if (e1 <= s1) e1 += 1440;
-  let s2 = min(z.start); if (s2 < s1) s2 += 1440;
-  let e2 = min(z.ende); if (e2 <= s2) e2 += 1440;
-  return [{ von: s1, bis: e1 }, { von: s2, bis: e2 }];
+  const g = geteilteAbschnitte(da);
+  return g && "abschnitte" in g ? g.abschnitte : null;
 }
 
 /**
  * Prüft die Form eines geteilten Dienstes. Keine geteilte Dienstart → null.
+ * Dieselbe Regel zählt die Arbeitszeit (dauer): ein ungültiger zweiter Abschnitt zählt nicht.
  * @param {any} da
  * @returns {string | null}
  */
 export function pruefeGeteiltenDienst(da) {
   if (!istGeteilt(da)) return null;
-  const name = String(da.name || da.id || "Dienst").slice(0, 60);
-  const z = da.zweiterAbschnitt;
-  if (!istObjekt(z) || Object.keys(z).some((k) => k !== "start" && k !== "ende")) return `Dienstart ${name}: zweiter Abschnitt erwartet { start, ende }.`;
-  const a = abschnitteRoh(da);
-  if (!a) return `Dienstart ${name}: Beide Abschnitte brauchen Beginn und Ende als Uhrzeit (HH:MM).`;
-  if (da.start === da.ende || z.start === z.ende) return `Dienstart ${name}: Ein Abschnitt hat Beginn und Ende zur selben Zeit.`;
-  if (a[1].von <= a[0].bis) return `Dienstart ${name}: Der zweite Abschnitt muss nach einer Lücke auf den ersten folgen.`;
-  if (a[1].bis - a[0].von > 1440) return `Dienstart ${name}: Beide Abschnitte zusammen dauern über 24 Stunden.`;
-  return null;
+  const g = geteilteAbschnitte(da);
+  if (!g || !("fehler" in g)) return null;
+  return `Dienstart ${String(da.name || da.id || "Dienst").slice(0, 60)}: ${FEHLER_TEXT[g.fehler]}`;
 }
 
 /**
@@ -147,7 +146,16 @@ export function geteilterdienstBefunde(m, da, d, { person, dienstAm, auswerten, 
   if (!da || !modulAktiv(m, "geteilterdienst", module)) return [];
   const aus = [];
   const dienstarten = Array.isArray(m && m.dienstarten) ? m.dienstarten : [];
-  const eigenGeteilt = istGeteilt(da) && !pruefeGeteiltenDienst(da);
+  const formFehler = pruefeGeteiltenDienst(da);
+  const eigenGeteilt = istGeteilt(da) && !formFehler;
+
+  /* Ungültiger zweiter Abschnitt (W10 L-9; etwa Altbestand oder Wiederherstellen — der Schreibweg weist ihn ab): er zählt
+     weder in Arbeitszeit, Konto und Lohn (dauer) noch in Ruhezeit und Spanne. Hinweis, offen: nicht bewertbar. */
+  if (formFehler) {
+    const b = alsEinteilungsBefund(regelNach("GETEILT-RUHE-01"), { zustand: "offen",
+      text: `${formFehler} Der zweite Abschnitt zählt nicht — Arbeitszeit nur erster Abschnitt, Ruhezeit ab dessen Ende nicht bewertbar.` });
+    if (b) aus.push(b);
+  }
 
   /* Höchstspanne (T2 b): nur mit eingetragener Grenze. */
   if (eigenGeteilt) {
