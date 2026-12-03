@@ -7,10 +7,11 @@
    A2 Stempeln am Telefon mit emuliertem Standort (R7)
    A3 Stempelkorrektur: Feldfehler bei leerem Grund, Antrag, Ablehnung durch die Leitung (R8)
    A4 Selbstauskunft (Zeiten-Antrag für gestern ohne Stempel), Freigabe durch die Leitung (R9)
-   A5 Auskunft nach Art. 15 für die Beschäftigte (B2)
+   A5 Auskunft nach Art. 15 für die Beschäftigte (B2); seit W31 nach der Regel von ablaeufe-3 K4 (Dritte nur in Mitteilungen
+      an die Person und in ihren eigenen Anträgen, JSON nach Pfaden ausgewertet)
    A6 Monatsabschluss des Vormonats und Wiederöffnen (S4; S5 = derselbe Weg mit CENTRIC_ABSCHLUSS_SEGMENTWEISE)
    A7 Selbstplanung: Runde öffnen, Wunsch der Beschäftigten, Runde schließen (P9)
-   A8 Sondereinsatz anlegen und wieder entfernen (P10)
+   A8 Sondereinsatz anlegen und wieder entfernen (P10); seit W31 über den Zeilenknopf mit Rückfrage wie ablaeufe-3 K2
    A9 Offene Schicht: Mindestbesetzung setzen, Lücke ausschreiben, Meldung der Beschäftigten, Zurückziehen (P11)
    A10 Kalender: „Kalender abonnieren“ am Telefon und Feed-Adresse aus den Einstellungen, Erneuern (P20)
 
@@ -317,7 +318,7 @@ test.describe("Live-Abläufe mit zwei Rollen im Prüfbetrieb A (W9)", () => {
     const m = await mandant();
     const andere = m.personen.filter((p) => p.id !== ma.id && p.rolle !== "leitung");
     const { ctx, page, beo } = await leitungSeite(browser);
-    let f = "", inhalt = "", datei = "";
+    let f = "", inhalt = "", datei = "", json = null;
     try {
       await ansicht(page, "Verwaltung", "Datenschutz");
       const auswahl = page.getByRole("combobox", { name: "Person für die Datenauskunft" });
@@ -326,13 +327,30 @@ test.describe("Live-Abläufe mit zwei Rollen im Prüfbetrieb A (W9)", () => {
       const [dl] = await Promise.all([page.waitForEvent("download", { timeout: 30000 }), page.getByRole("button", { name: "Auskunft erzeugen" }).click()]);
       datei = dl.suggestedFilename();
       inhalt = readFileSync(await dl.path(), "utf8");
+      json = JSON.parse(inhalt);
     } catch (e) { f = fehlerText(e); }
-    const fremd = andere.filter((p) => inhalt.includes(p.nachname)).map((p) => p.rolle);
+    /* Regel wie ablaeufe-3.live.mjs K4 (W31): Dritte (Name oder Kennung) nur in Mitteilungen AN die Person und in ihren
+       eigenen Anträgen (.mitteilungen[i] / .antraege[i] mit personId der Person); jede andere Fundstelle ist ein Befund.
+       Nicht lockerer als K4: die Datei muss JSON sein, sonst gibt es keine Pfade und die Probe schlägt an. */
+    const funde = [];
+    const lauf = (v, pfad) => {
+      if (typeof v === "string") { for (const p of andere) if (v.includes(p.nachname) || v === p.id) funde.push({ pfad, rolle: p.rolle }); return; }
+      if (Array.isArray(v)) v.forEach((x, i) => lauf(x, `${pfad}[${i}]`));
+      else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) lauf(x, `${pfad}.${k}`);
+    };
+    if (json) lauf(json, "");
+    const erlaubt = (pfad) => {
+      const g = pfad.match(/^\.(mitteilungen|antraege)\[(\d+)\]/);
+      if (!g) return false;
+      const e = json[g[1]][Number(g[2])];
+      return !!e && e.personId === ma.id;
+    };
+    const fremd = funde.filter((x) => !erlaubt(x.pfad));
     const leitungGenannt = m.personen.filter((p) => p.rolle === "leitung").some((p) => inhalt.includes(p.nachname));
     await pruefe(page, "A5-auskunft", { bereich: "Datenschutz", route: "Verwaltung › Datenschutz › Datenauskunft nach Artikel 15", rolle: "leitung", viewport: "1440",
-      erwartet: "Datei mit Daten der Person (Name, Stempel von heute), keine anderen Beschäftigten",
-      tatsaechlich: f || `Datei ${datei}, ${inhalt.length} Zeichen, Person genannt: ${inhalt.includes(ma.nachname) ? "ja" : "nein"}, Stempel ${H}: ${inhalt.includes(H) ? "ja" : "nein"}, fremde Personen: ${fremd.join(",") || "keine"}, Leitung als Handelnde: ${leitungGenannt ? "ja" : "nein"}`,
-      ok: !f && inhalt.includes(ma.nachname) && inhalt.includes(H) && fremd.length === 0, bild: await bild(page, "A5-datenschutz-1440"), details: beo.nehmen() });
+      erwartet: "JSON mit Daten der Person (Name, Stempel von heute); andere Beschäftigte nur in Mitteilungen an sie und in ihren eigenen Anträgen",
+      tatsaechlich: f || `Datei ${datei}, ${inhalt.length} Zeichen, Person genannt: ${inhalt.includes(ma.nachname) ? "ja" : "nein"}, Stempel ${H}: ${inhalt.includes(H) ? "ja" : "nein"}, Fundstellen Dritter: ${funde.map((x) => `${x.pfad.replace(/\[\d+\]/g, "[]")} (${x.rolle})`).join(", ") || "keine"}, davon unzulässig: ${fremd.length}, Leitung als Handelnde: ${leitungGenannt ? "ja" : "nein"}`,
+      ok: !f && !!json && inhalt.includes(ma.nachname) && inhalt.includes(H) && fremd.length === 0, bild: await bild(page, "A5-datenschutz-1440"), details: beo.nehmen() });
     await ctx.close();
   });
 
@@ -448,23 +466,23 @@ test.describe("Live-Abläufe mit zwei Rollen im Prüfbetrieb A (W9)", () => {
     await pruefe(page, "A8-anlegen", { bereich: "Sondereinsätze", route: "Planen › Sondereinsätze › Einsatz anlegen", rolle: "leitung", viewport: "1440",
       erwartet: "Kennzahl +1, Einsatz im Bestand", tatsaechlich: f || `Zahl ${vorher} → ${nachher}, Server: ${srv ? "vorhanden" : "fehlt"}`,
       ok: !f && nachher === vorher + 1 && srv, bild: await bild(page, "A8-angelegt-1440"), details: beo.nehmen() });
-    /* Entfernen: Die Liveprüfliste erwartet Löschen; bekannter Befund (W2): kein Löschen/Absagen in der Oberfläche. */
+    /* Entfernen wie ablaeufe-3.live.mjs K2 (W31): seit Befund 7 steht der Knopf in der Zeile („Sondereinsatz „…“ am TT.MM.JJJJ
+       löschen“) und fragt mit dem Dialog „Sondereinsatz löschen“ zurück; am geöffneten Einsatz gibt es keinen Löschknopf. */
     f = "";
-    let weg = null;
+    let weg = null, frage = "";
     try {
-      const eintrag = page.locator("main").getByText(KENNUNG).first();
-      await eintrag.click();
-      await ruhe(page);
-      await schnapp(page, "A8-einsatz-offen");
-      const knopf = page.getByRole("button", { name: /Löschen|Entfernen|Absagen|Stornieren/ });
-      if (!(await knopf.count())) throw new Error("kein Knopf Löschen/Entfernen/Absagen am Einsatz");
-      await knopf.first().click();
-      await page.getByRole("button", { name: /^(Löschen|Entfernen|Absagen|Ja)/ }).last().click().catch(() => {});
+      await page.locator("main").first().getByRole("button", { name: `Sondereinsatz „${KENNUNG}“ am ${tag.slice(8)}.${tag.slice(5, 7)}.${tag.slice(0, 4)} löschen` }).click();
+      const dlg = page.getByRole("dialog", { name: "Sondereinsatz löschen" });
+      await dlg.waitFor({ timeout: 8000 });
+      frage = text(await dlg.innerText()).slice(0, 120);
+      await dlg.getByRole("button", { name: "Löschen", exact: true }).click();
       await ruhe(page);
       weg = await zahl();
     } catch (e) { f = fehlerText(e); }
-    await pruefe(page, "A8-entfernen", { bereich: "Sondereinsätze", route: "Planen › Sondereinsätze › Einsatz › Löschen/Absagen", rolle: "leitung", viewport: "1440",
-      erwartet: "Kennzahl wieder −1", tatsaechlich: f || `Zahl ${nachher} → ${weg}`, ok: !f && weg === vorher, bild: await bild(page, "A8-entfernen-1440"), details: beo.nehmen() });
+    const srv2 = await abwarten(async () => ((await mandant()).sondereinsaetze || []).some((x) => x.bezeichnung === KENNUNG), (v) => !v, 10000);
+    await pruefe(page, "A8-entfernen", { bereich: "Sondereinsätze", route: "Planen › Sondereinsätze › Löschen › Rückfrage „Sondereinsatz löschen“ › Löschen", rolle: "leitung", viewport: "1440",
+      erwartet: "Rückfrage nennt den Einsatz; Kennzahl wieder −1, nicht mehr im Bestand", tatsaechlich: f || `Rückfrage „${frage}“; Zahl ${nachher} → ${weg}; Server: ${srv2 ? "noch da" : "entfernt"}`,
+      ok: !f && frage.includes(KENNUNG) && weg === vorher && !srv2, bild: await bild(page, "A8-entfernen-1440"), details: beo.nehmen() });
     await ctx.close();
   });
 
