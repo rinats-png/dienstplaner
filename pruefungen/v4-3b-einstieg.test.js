@@ -170,11 +170,15 @@ const ATTRIBUTE_BASIS = {
    unverändert. Prüfung des Inhalts: pruefungen/app-rechner-zusagen.test.js.
    Pin-Neubasierung 2026-12-03 (W12, Koordinator: Testzeitraum aus der Quelle, die der Server durchsetzt): Selbststart und
    Einstieg zeigen {TESTTAGE} (server/lib/testbetrieb.mjs über stufen.js) statt des Literals 30; Import um einen Namen
-   erweitert. Nur Text, Inline-Stile und Attributliste unverändert. Prüfung: pruefungen/app-rechner-zusagen.test.js. */
+   erweitert. Nur Text, Inline-Stile und Attributliste unverändert. Prüfung: pruefungen/app-rechner-zusagen.test.js.
+   Pin-Neubasierung 2026-12-03 (W12, W14 M-2/M-3): jeder Betrag im Rechner trägt die Kennzeichnung aus FREIGABE_STAND
+   (<Kennz>, nur className, kein Inline-Stil), die Summe heißt „Geplanter Monatsbetrag“, Staffel „0 €“ statt „kostenlos“,
+   Testbetrieb „<TESTTAGE> Tage, 0 €“ aus der Quelle, „zahlt dafür nie mehr“ neutralisiert. Keine Form-/Farbwerte;
+   Inline-Stile (290) und Attributliste (39) unverändert. Prüfung: pruefungen/app-rechner-zusagen.test.js (Sentinel je Betrag). */
 const NEUBASIS_SHA256 = {
   "src/rechtstexte.jsx": "2cd7505ee231774d6cdeb592db7bbce929b224b68c20bda0fdffd57cafb82a09",
   "src/verlustweg.jsx": "fabef78a86a59ff2ea265a26c3fc5c761f48fd20aa358c00ca24a04e56982dc4",
-  "src/main.jsx": "6dbcb4bc01bef80ae89f67b294c7c23ff346b84ed418e961750890c68d7afb14",
+  "src/main.jsx": "28a3e5c4aa9eb0c54ac5d2640ed3ffef5d32fa71295f45c30e5410cb5988846c",
   "src/betreiber-2fa.jsx": "63cceaf7965766dc3d13c87c586f0ebc9d9364efddd24e39b8d260b7b023b75c",
 };
 

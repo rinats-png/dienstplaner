@@ -11,7 +11,7 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { AKTUELLE_PREISVERSION, ALTE_PREISVERSION, preisversion, websitePreise, FREIGABE_STAND } from "../server/lib/preise.mjs";
 import { STUFEN, stufenFuer, ZUSATZ_PLANER, KONTAKT_AB_PLANER, KONTAKT_AB_ZUSCHLAGSSTANDORTE, paketkosten, preisFuer, stufeVon,
-  branchenpaketeZeile, leistungenAnzeige, oeffentlicherPreishinweis } from "../src/stufen.js";
+  branchenpaketeZeile, leistungenAnzeige, oeffentlicherPreishinweis, preisKennzeichnung } from "../src/stufen.js";
 import { STANDORT_BAENDER } from "../src/standorte.js";
 import { PAKETE_ROH } from "../server/lib/paketliste.mjs";
 import { BRANCHENMODULE } from "../server/lib/branchenmodule.mjs";
@@ -254,5 +254,23 @@ describe("W14 L-2: Zustimmung im Wechselmonat", () => {
     /* I-2 (fail-safe, gewollt): im Wechselmonat gilt noch die Altversion, ihr Preis ist nicht zugestimmt — nichts berechnet */
     expect(mandantPaketkosten(mit, 0, BRANCHENMODULE, FREI, "2026-12-15").summe).toBe(0);
     expect(mandantPaketkosten(mit, 0, BRANCHENMODULE, FREI, "2027-01-01").summe).toBe(39);
+  });
+});
+
+describe("W14 M-2: Kennzeichnung am Betrag (App wie Website)", () => {
+  it("heute: „Technisch verfügbar – noch nicht buchbar“, Summe „Geplanter Monatsbetrag“, Testbetrieb aus der Quelle", () => {
+    const K = preisKennzeichnung();
+    for (const k of ["tarife", "zusatzPlaner", "standortStaffel", "testbetrieb", "summe"]) expect(K[k], k).toBe("Technisch verfügbar – noch nicht buchbar");
+    expect(K.summeName).toBe("Geplanter Monatsbetrag");
+    expect([K.testTage, K.testKosten]).toEqual([30, 0]);
+  });
+  it("erst „buchbar“ (mit alsPreis) nimmt die Kennzeichnung weg; unbekannte Stufe gilt als „geplant“ (fail-closed)", () => {
+    const b = preisKennzeichnung({ ...FREIGABE_STAND, grundtarife: "buchbar" });
+    expect([b.tarife, b.summeName]).toEqual(["", "Monatsbetrag"]);
+    expect(preisKennzeichnung({ ...FREIGABE_STAND, grundtarife: "freigegeben" }).tarife).toBe("Freigegeben – noch nicht buchbar");
+    expect(preisKennzeichnung({ grundtarife: "unsinn" }).tarife).toBe("Geplant – noch nicht buchbar");
+    expect(preisKennzeichnung(FREIGABE_STAND, (id) => (id === "pflege" ? 5 : 3)).paket("pflege")).toBe("");
+    expect(preisKennzeichnung(FREIGABE_STAND, () => 3).paket("pflege")).toBe("Technisch verfügbar – noch nicht buchbar");
+    expect(preisKennzeichnung().paket("gibtsnicht")).toBe("Geplant – noch nicht buchbar");
   });
 });

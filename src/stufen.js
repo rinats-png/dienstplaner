@@ -96,6 +96,27 @@ export const oeffentlicherPreishinweis = (freigabe = FREIGABE_STAND) => {
   return t.alsPreis ? null : t.hinweis;
 };
 
+/* Kennzeichnung am Betrag (W14 M-2): derselbe Wortlaut wie die Website (website/build.py kennzeichnung) —
+   „<Stufe> – noch nicht buchbar“, leer nur für einen buchbaren Block. Unbekannte Stufe = „geplant“ (fail-closed). */
+const STUFEN_NAMEN = ["geplant", "technisch verfügbar", "freigegeben", "buchbar"];
+const kennzeichnungVon = (b) => {
+  const st = b && STUFEN_NAMEN.includes(b.stufe) && !(b.stufe === "buchbar" && b.alsPreis !== true) ? b.stufe : "geplant";
+  return st === "buchbar" ? "" : `${st[0].toUpperCase()}${st.slice(1)} – noch nicht buchbar`;
+};
+
+/** Kennzeichnungen je Betragsart für die öffentlichen Preisanzeigen der App (aus FREIGABE_STAND über websitePreise). */
+export const preisKennzeichnung = (freigabe = FREIGABE_STAND, zustand) => {
+  const w = zustand ? websitePreise(freigabe, zustand) : websitePreise(freigabe);
+  return {
+    tarife: kennzeichnungVon(w.tarife), zusatzPlaner: kennzeichnungVon(w.zusatzPlaner),
+    standortStaffel: kennzeichnungVon(w.standortStaffel), testbetrieb: kennzeichnungVon(w.testbetrieb),
+    paket: (id) => kennzeichnungVon(w.pakete.liste.find((p) => p.id === id)),
+    /** Die Summe ist erst ein Monatsbetrag, wenn die Grundtarife buchbar sind. */
+    summe: kennzeichnungVon(w.tarife), summeName: kennzeichnungVon(w.tarife) ? "Geplanter Monatsbetrag" : "Monatsbetrag",
+    testTage: w.testbetrieb.tage, testKosten: w.testbetrieb.kosten,
+  };
+};
+
 export const stufeVon = (id) => STUFEN.find((s) => s.id === id) || STUFEN[0];
 
 /* Ein Zugang über die eigene Planung hinaus ist eine bewusste

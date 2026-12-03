@@ -22,16 +22,59 @@ const MUSTER = [
   ["Datenmitnahme gratis", /ohne\s+Zusatzkosten|in\s+jeder\s+Stufe\s+enthalten|ohne\s+Gebühr/],
   ["Gratis-Zugänge", /unbegrenzt\s+und\s+(?:immer\s+)?kostenfrei|[Ww]er\s+geplant\s+wird,\s+kostet\s+nichts|Betriebsrat\s+(?:kosten|zahlt)\s+nichts|ist\s+kostenfrei/],
   ["Export-Zusage", /[Dd]atenmitnahme\s+jederzeit|[Vv]ollständige[rn]?\s+Export/],
-  ["Test gratis", /Kostenlos\s+·/],
+  ["Preiszusage für die Zukunft", /nie\s+mehr/i],
+  ["kostenlos", /kostenlos/i],
 ];
-const zusagen = (text) => MUSTER.filter(([, re]) => re.test(flach(text))).map(([was]) => was);
+/* „Kostenlos“ nur am Testbetrieb (Koordinator 03.12., W14 M-3): die Zeilen unter „Betrieb anlegen“ (Selbststart) und
+   „Selbst starten“ (Einstieg) beschreiben den laufenden Testbetrieb — ohne Zahlungsdaten, Dauer aus TESTTAGE (P-6). */
+const AUSNAHMEN = [
+  ["kostenlos", "Kostenlos · Keine Zahlungsdaten · {TESTTAGE} Tage Testzeitraum", "Selbststart: laufender Testbetrieb (P-6)"],
+  ["kostenlos", "Kostenlos · {TESTTAGE} Tage Testzeitraum", "Einstieg: laufender Testbetrieb (P-6)"],
+];
+const ohneAusnahmen = (text) => AUSNAHMEN.reduce((t, [, stelle]) => t.split(stelle).join(" "), flach(text));
+const zusagen = (text) => MUSTER.filter(([, re]) => re.test(ohneAusnahmen(text))).map(([was]) => was);
 
 describe("App-Rechner: keine Zusagen vor der Rechtsfreigabe (CP-717-C2)", () => {
-  it("der Abschnitt Preise ist gefunden und enthält keine Zusage", () => {
+  it("die ganze main.jsx enthält keine Zusage (Ausnahmen nur am Testbetrieb, je genau einmal)", () => {
+    expect(zusagen(abschnitt(MAIN)).length).toBe(0);
+    expect(zusagen(MAIN)).toEqual([]);
+    for (const [, stelle, grund] of AUSNAHMEN) expect(flach(MAIN).split(stelle).length - 1, grund).toBe(1);
+    expect(flach(abschnitt(MAIN))).toContain("Vertragsbedingungen nach Vereinbarung");
+  });
+
+  /* W14 M-2: jeder Betrag im Rechner trägt die Kennzeichnung aus der Quelle. Sentinel: die Liste der Beträge ist
+     vollständig (jedes „€“ im Abschnitt gehört zu einem Eintrag), und hinter jedem steht <Kennz t={K.…} />. */
+  const BETRAEGE = [
+    ["Paketauswahl", "+{p.aufpreis} €", "K.paket(p.id)"],
+    ["Grundgebühr", "{eur(passend.stufe.grund)}", "K.tarife"],
+    ["Zusatzplaner", "{eur(passend.summePlaner)}", "K.zusatzPlaner"],
+    ["Standortzuschläge", "{eur(passend.zuschlaege.summe)}", "K.standortStaffel"],
+    ["Paketzeile", "{eur(p.aufpreis)}", "K.paket(p.id)"],
+    ["enthaltenes Paket", "0,00 €", "K.paket(p.id)"],
+    ["Summe", "<Zahl wert={eur(passend.gesamt)} einheit=\"im Monat\" gross />", "K.summe"],
+    ["Tarifkarte", "<Zahl wert={a.stufe.grund + \" €\"} einheit=\"/ Monat\" />", "K.tarife"],
+    ["Staffel", "{b.zuschlag ? `+${b.zuschlag} €` : \"0 €\"}", "K.standortStaffel"],
+    ["Testbetrieb (Knopf)", "{K.testTage} Tage, {K.testKosten} €", "K.testbetrieb"],
+  ];
+  it("jeder Betrag im Rechner trägt die Kennzeichnung (Sentinel je Betrag)", () => {
     const t = abschnitt(MAIN);
-    expect(t.length).toBeGreaterThan(1000);
-    expect(zusagen(t)).toEqual([]);
-    expect(flach(t)).toContain("Vertragsbedingungen nach Vereinbarung");
+    for (const [wo, betrag, k] of BETRAEGE) {
+      const i = t.indexOf(betrag);
+      expect(i, `${wo}: Betrag gefunden`).toBeGreaterThan(0);
+      expect(t.indexOf(betrag, i + 1), `${wo}: genau einmal`).toBe(-1);
+      expect(t.slice(i + betrag.length, i + betrag.length + 40), `${wo}: Kennzeichnung direkt dahinter`).toContain(`<Kennz t={${k}} />`);
+    }
+    /* Vollständigkeit: jedes € im Abschnitt außerhalb der Liste wäre ein ungekennzeichneter Betrag */
+    let rest = t;
+    for (const [, betrag] of BETRAEGE) rest = rest.split(betrag).join("");
+    /* keine Beträge: ein Kommentar, die Formatierhilfe eur() und der Testbetriebstext der Liste (eigene Kennzeichnung) */
+    for (const kein of ['„279.00 €" zwei Zeilen über einem „279,00 €"','maximumFractionDigits: 2 }) + " €"', "${K.testKosten} € —"]) {
+      expect(rest.split(kein).length - 1, kein).toBe(1);
+      rest = rest.split(kein).join("");
+    }
+    expect((rest.match(/€/g) || []).length, "Beträge ohne Eintrag in BETRAEGE").toBe(0);
+    expect(t).toContain("{K.summeName}");
+    expect(flach(t)).toContain('`${K.testTage} Tage, ${K.testKosten} € — ohne Zahlungsdaten, ohne automatische Verlängerung.` + (K.testbetrieb ? ` ${K.testbetrieb}.` : "")');
   });
   it("Testzeitraum in Selbststart und Einstieg: dieselbe Quelle, die der Server durchsetzt — kein zweites Literal", async () => {
     const { TESTTAGE } = await import("../server/lib/testbetrieb.mjs");
@@ -50,7 +93,8 @@ describe("App-Rechner: keine Zusagen vor der Rechtsfreigabe (CP-717-C2)", () => 
   });
   it("Mutationsprobe: jede frühere Zusage fiele auf", () => {
     const alt = ["Wer geplant wird, kostet nichts", "sind unbegrenzt und kostenfrei", "monatlich kündbar", "Keine Einrichtungsgebühr",
-      "Datenmitnahme jederzeit", "30 Tage testen", "Der Betriebsrat zahlt nichts", "Kostenlos · Keine Zahlungsdaten", "ohne Gebühr, ohne Kündigungsfrist"];
+      "Datenmitnahme jederzeit", "30 Tage testen", "Der Betriebsrat zahlt nichts", "Kostenlos · Keine Zahlungsdaten", "ohne Gebühr, ohne Kündigungsfrist",
+      "wächst, zahlt dafür nie mehr", "kostenlos"];
     for (const z of alt) expect(zusagen(z), z).not.toEqual([]);
   });
 });
