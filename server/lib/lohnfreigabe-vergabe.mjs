@@ -9,7 +9,7 @@
 import { randomBytes } from "node:crypto";
 import { personVon, personAktiv, imBuch, rechtPruefwert, FELD, VERLAUF, TAG_MS, EINZELRECHT_ROLLEN, EINZELRECHT_VERLAUF_MAX,
   MINDESTALTER_TAGE, personAngelegtMs, buchGeneration, BETREIBER_FELD, betreiberFreigabeNoetig, einzelrechtStand, WARTEN_TAGE } from "./lohnfreigabe-person.mjs";
-import { EIGENKONTAKT_MELDUNG, KONTAKT_FORM } from "./lohnfreigabe-eigenkontakt.mjs";
+import { EIGENKONTAKT_MELDUNG, KONTAKT_FORM, bezugFehler, BEZUG_MIN, BEZUG_MAX } from "./lohnfreigabe-eigenkontakt.mjs";
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 
@@ -91,9 +91,18 @@ export function einzelrechtAendern(m, r, wer, jetzt, heute) {
    ablehnbar). Die Ziel-Person wird nur über die zufällige Kennung der Vergabe gefunden (keine Personenkennung im Rumpf).
    -------------------------------------------------------------------------- */
 /* W62: „rueckruf“ entfällt — die Nummer dafür kam von der vergebenden Leitung. „kontoadresse“: Rückfrage über den gezeigten,
-   von der Person selbst bestätigten Kontakt; „ausweis“: Ausweisprüfung, ebenfalls mit Referenz auf diesen Kontakt. */
+   von der Person selbst bestätigten Kontakt; „ausweis“: Ausweisprüfung.
+   W65 (Opus-Review W62, 1 b): BEIDE sind Pflicht — nachweis { art: "kontoadresse", bezug, kontakt, ausweis: { art: "ausweis",
+   bezug } }. Die Kontoadresse allein bindet nur an ein Postfach; der Ausweis bindet an die Person. Der Bezug nennt wer,
+   wann, wie — ohne Ausweisnummer und ohne Adresse (bezugFehler, lohnfreigabe-eigenkontakt.mjs; 5 bis 200 Zeichen). */
 export const NACHWEIS_ARTEN = Object.freeze(["kontoadresse", "ausweis"]);
-export const NACHWEIS_BEZUG_MIN = 5, NACHWEIS_BEZUG_MAX = 300;
+export const NACHWEIS_BEZUG_MIN = BEZUG_MIN, NACHWEIS_BEZUG_MAX = BEZUG_MAX;
+/** Sperren eines Eigenkontakts (W65, lohnfreigabe-eigenkontakt.mjs) → Absage der Freigabe. */
+const SPERRE_ABSAGE = Object.freeze({
+  leitung: { code: "EINZELRECHT_KONTAKT_LEITUNG", grund: "Der Kontakt ist nicht unabhängig: Adresse oder Domain gehört zu einem Konto einer Leitung dieses Betriebs (bei Freemail-Domains: dieselbe Adresse)." },
+  vertrag: { code: "EINZELRECHT_KONTAKT_VERTRAG", grund: "Der Kontakt ist nicht unabhängig: Adresse oder Domain passt zur Vertragsadresse des Betriebs (bei Freemail-Domains: dieselbe Adresse)." },
+  jung: { code: "EINZELRECHT_KONTAKT_JUNG", grund: "Konto oder Adressbestätigung der Person bestehen noch keine 30 Tage." },
+});
 const ENTSCHEIDUNGEN_B = ["freigeben", "ablehnen"];
 
 export const KENNUNG_FORM = /^lf-[0-9a-f]{24}$/;
@@ -109,18 +118,25 @@ export function betreiberFreigabeRumpf(r) {
     return { status: 400, grund: "Angaben: kennung (lf-…), entscheidung (freigeben oder ablehnen), bei der Freigabe nachweis { art, bezug, kontakt }." };
   if (x.entscheidung !== "freigeben") return null;
   const n = x.nachweis;
-  const bezug = istObjekt(n) && typeof n.bezug === "string" ? n.bezug.trim() : "";
-  if (!istObjekt(n) || !Object.keys(n).every((k) => k === "art" || k === "bezug" || k === "kontakt") || !NACHWEIS_ARTEN.includes(n.art)
-    || bezug.length < NACHWEIS_BEZUG_MIN || bezug.length > NACHWEIS_BEZUG_MAX || typeof n.kontakt !== "string" || !KONTAKT_FORM.test(n.kontakt))
+  const a = istObjekt(n) ? n.ausweis : null;
+  const fehler = !istObjekt(n) || !Object.keys(n).every((k) => ["art", "bezug", "kontakt", "ausweis"].includes(k)) || n.art !== "kontoadresse"
+    || typeof n.kontakt !== "string" || !KONTAKT_FORM.test(n.kontakt) ? "Form"
+    : bezugFehler(n.bezug) ? `nachweis.bezug: ${bezugFehler(n.bezug)}`
+      : !istObjekt(a) || !Object.keys(a).every((k) => k === "art" || k === "bezug") || a.art !== "ausweis" ? "nachweis.ausweis fehlt"
+        : bezugFehler(a.bezug) ? `nachweis.ausweis.bezug: ${bezugFehler(a.bezug)}` : null;
+  if (fehler)
     return { status: 422, code: "EINZELRECHT_NACHWEIS",
-      grund: `Ohne vermerkten Nachweis der Personenidentität keine Freigabe: nachweis.art (${NACHWEIS_ARTEN.join(" oder ")}), nachweis.bezug (${NACHWEIS_BEZUG_MIN} bis ${NACHWEIS_BEZUG_MAX} Zeichen: wer, wann, wie) und nachweis.kontakt (die Referenz kw-… des Kontakts aus der Freigabeansicht).` };
+      grund: `Ohne vermerkten Nachweis der Personenidentität keine Freigabe (${fehler}): nachweis.art "kontoadresse", nachweis.bezug `
+        + `(${NACHWEIS_BEZUG_MIN} bis ${NACHWEIS_BEZUG_MAX} Zeichen: wer, wann, wie — ohne Adresse, ohne Ziffernfolgen ab 6), nachweis.kontakt (die Referenz `
+        + "kw-… des Kontakts aus der Freigabeansicht) und nachweis.ausweis { art: \"ausweis\", bezug } (ohne Ausweisnummer, ohne Adresse)." };
   return null;
 }
 
 /**
  * @param {any} m @param {any} r Rumpf ohne mandantId und zweifaktor @param {Date} jetzt @param {string} heute
- * @param {{ kontakte?: string[]|null }} [opt] kontakte: Referenzen der heutigen Eigenkontakte der Zielperson (daten.mjs);
- *   fehlt die Angabe, gibt es keine (fail-closed)
+ * @param {{ kontakte?: (string|{ kontakt: string, sperre?: string })[]|null }} [opt] kontakte: die heutigen Eigenkontakte der
+ *   Zielperson (daten.mjs) — Referenz, mit W65 als Eintrag mit Sperre (leitung, vertrag, jung); fehlt die Angabe, gibt es
+ *   keine (fail-closed)
  * @returns {{ status: number, code?: string, grund: string } | { mandant: any, ereignis: any, widerruf: string|null }}
  */
 export function betreiberFreigabeEntscheiden(m, r, jetzt, heute, { kontakte = null } = {}) {
@@ -138,22 +154,28 @@ export function betreiberFreigabeEntscheiden(m, r, jetzt, heute, { kontakte = nu
   if (x.entscheidung === "freigeben") {
     const n = x.nachweis;
     const bezug = n.bezug.trim();
+    const ausweis = { art: "ausweis", bezug: n.ausweis.bezug.trim() };
     if (einzelrechtStand(m, ziel.id, heute) === "verfallen")
       return { status: 409, code: "EINZELRECHT_FREIGABE_VERFALLEN",
         grund: `Diese Vergabe hat ${WARTEN_TAGE} Tage auf die Betreiberfreigabe gewartet und ist verfallen. Die Leitung kann das Recht neu vergeben.` };
     /* W62: der gezeigte Eigenkontakt muss am heutigen Stand noch bestehen. */
     const heuteK = Array.isArray(kontakte) ? kontakte : [];
     if (!heuteK.length) return { status: 409, code: "EINZELRECHT_EIGENKONTAKT", grund: EIGENKONTAKT_MELDUNG };
-    if (!heuteK.includes(n.kontakt))
+    const treffer = heuteK.find((e) => (typeof e === "string" ? e : istObjekt(e) ? e.kontakt : null) === n.kontakt);
+    if (!treffer)
       return { status: 409, code: "EINZELRECHT_KONTAKT",
         grund: "Der Kontakt passt nicht zum heutigen Stand der Person. Bitte die Freigabeansicht neu laden und den dort gezeigten Kontakt verwenden." };
+    /* W65: nicht unabhängig (Leitung, Vertragsadresse) oder zu jung — keine Freigabe; eine unbekannte Sperre sperrt auch. */
+    const sperre = typeof treffer === "string" ? null : treffer.sperre ?? null;
+    if (sperre !== null)
+      return { status: 409, ...(Object.hasOwn(SPERRE_ABSAGE, sperre) ? SPERRE_ABSAGE[sperre] : { code: "EINZELRECHT_KONTAKT", grund: "Der Kontakt ist gesperrt." }) };
     if (buchGeneration() === null)
       return { status: 503, grund: "Das Widerrufbuch ist nicht nutzbar. Nichts geändert." };
     /* Die Voraussetzungen der Vergabe gelten bei der Freigabe noch: aktive Person der Planung, Rolle wie bei der Vergabe,
        nicht entzogen (Widerrufbuch). Zugang und Faktor (30 Tage) prüft daten.mjs zusätzlich. */
     if (!personAktiv(ziel, heute) || !EINZELRECHT_ROLLEN.includes(ziel.rolle) || ziel[FELD].rolle !== ziel.rolle || imBuch(m, ziel))
       return { status: 409, code: "EINZELRECHT_ZIEL", grund: "Die Person erfüllt die Voraussetzungen für das Recht zur Lohnfreigabe nicht mehr." };
-    nachweis = { art: n.art, bezug, kontakt: n.kontakt };
+    nachweis = { art: n.art, bezug, kontakt: n.kontakt, ausweis };
   }
   const freigeben = x.entscheidung === "freigeben";
   const ereignis = { aktion: freigeben ? "betreiberfreigabe" : "betreiberablehnung", person: String(ziel.id), am, von: "betreiber" };

@@ -598,8 +598,18 @@ Freigabe des Betreibers; bis dahin bleibt es bei Platzhaltern und der Handkopie 
 5. Crontab-Zeile aus `crontab.beispiel` einkommentieren (stündlich, Minute 17).
 6. In `deploy/compose.yml` `CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS` und den Mount `/sicherung-status` einkommentieren,
    Dienst neu starten; `/gesund?detail=1` (lokal) zeigt `widerrufbuchsicherung: ok`.
-7. Probe: `restic restore latest --tag widerrufbuch --target /tmp/wb-probe` und
-   `widerrufbuch-pruefen --zustand /zustand --vorher /tmp/wb-probe` im Bild → Exit 0.
+7. Probe (W65: nicht unter `/tmp`, das andere Benutzer lesen und das ein Neustart leert):
+   `P="$(mktemp -d ~/sicherung/wb-probe.XXXXXX)"` (Modus 700), dann
+   `restic restore latest --tag widerrufbuch --target "$P"` und
+   `widerrufbuch-pruefen --zustand /zustand --vorher "$P"` im Bild → Exit 0; danach `rm -rf -- "$P"`.
+   **Warnung zu `--target`:** nur ein frisch angelegter, leerer Ordner — nie `/zustand`, nie `./zustand` oder einen
+   anderen Ordner mit Daten (restic schreibt hinein und überschreibt; das Widerrufbuch wird nie zurückgespielt).
+   **B8 — Restrisiko (W63-Review, nur dokumentiert):** Der Container läuft als `1000:1000`, der Hostbenutzer `admin` hat
+   auf dem VPS üblicherweise dieselbe UID 1000. Ein Prozess im Container, der aus seiner Isolation ausbricht oder eine
+   Datei des Hosts eingebunden bekommt, hätte damit die Dateirechte von `admin` — auch auf
+   `~/.config/centric-sicherung/*` (Modus 600 schützt nicht gegen dieselbe UID). Gemindert, nicht beseitigt: read-only,
+   `cap_drop ALL`, `no-new-privileges`, nur `./data` und `./zustand` eingebunden, nichts aus `~/.config`. Eine eigene UID
+   für den Container ist nicht umgesetzt (Restrisiko, bewusst offen; Änderung bräuchte Besitzwechsel von `data/` und `zustand/`).
 
 8. Monatliche Probe `deploy/sicherung/widerrufbuch-probe.sh` (gleiche `widerrufbuch.env`, eigener Check `PROBE_PING_URL`,
    Crontab-Zeile am 5., 04:45 UTC): `check --read-data`, neuester und ältester Snapshot in leere Ordner, sha256-Prüfsummen,

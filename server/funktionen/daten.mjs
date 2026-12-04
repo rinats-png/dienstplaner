@@ -121,7 +121,7 @@ import { standardEinfuehren, standardWiederherstellen, quittungAusstellen } from
 import { selbeIdentitaet, einzelrechtAendern, betreiberFreigabeEntscheiden, betreiberFreigabeRumpf, KENNUNG_FORM } from "../lib/lohnfreigabe-vergabe.mjs";
 import { eigenkontakte, EIGENKONTAKT_MELDUNG } from "../lib/lohnfreigabe-eigenkontakt.mjs";
 import { einzelrechtGueltig, einzelrechtStand, einzelrechtVergabeMs, personAngelegtMs, EINZELRECHT_ROLLEN,
-  MINDESTALTER_TAGE, lohnfreigabeVerwerfen, lohnfreigabeAusGespeichert, widerrufPruefwert } from "../lib/lohnfreigabe-person.mjs";
+  MINDESTALTER_TAGE, WARTEN_TAGE, lohnfreigabeVerwerfen, lohnfreigabeAusGespeichert, widerrufPruefwert } from "../lib/lohnfreigabe-person.mjs";
 import { zugangVon, zugangKennung, zugangPruefen, zugangAltGenug, personHatAltenZugang, widerrufbuchLaden, widerrufEintragen,
   rechtMeldungen } from "../lib/lohnfreigabe-zugang.mjs";
 
@@ -3772,8 +3772,12 @@ async function behandeln(req, context, ctx) {
         && typeof p.lohnfreigabe === "object" && p.lohnfreigabe.kennung === rumpfA.kennung
         && p.lohnfreigabe.betreiberFreigabe && p.lohnfreigabe.betreiberFreigabe.status === "ausstehend");
       if (!pA) return antwort({ fehler: "Zu dieser Kennung wartet kein Recht zur Lohnfreigabe.", code: "EINZELRECHT_FREIGABE_UNBEKANNT" }, 404);
+      /* W65: eine verfallene Vergabe (30 Tage ohne Freigabe) zeigt weder Namen noch Kontakt — sie ist nur noch ablehnbar. */
+      if (einzelrechtStand(mA, pA.id, heuteBerlin()) === "verfallen")
+        return antwort({ fehler: `Diese Vergabe hat ${WARTEN_TAGE} Tage auf die Betreiberfreigabe gewartet und ist verfallen. Die Leitung kann das Recht neu vergeben.`,
+          code: "EINZELRECHT_FREIGABE_VERFALLEN" }, 409);
       const kontakteA = await eigenkontakte(store, { raum: s.bestand, mandantId: mA.id, betrieb: listeA.indexOf(mA),
-        person: String(pA.id), kennung: rumpfA.kennung });
+        person: String(pA.id), kennung: rumpfA.kennung, m: mA });
       /* Spur ohne Personenkennung, ohne Name und Adresse (WP-14b M1). */
       await protokoll("lohnfreigabe", kA, "erfolg", `Lohnfreigaberecht Freigabeansicht · Betrieb ${mA.id} · ${rumpfA.kennung}`, wer);
       return antwort({ ok: true, kennung: rumpfA.kennung,
@@ -3827,7 +3831,7 @@ async function behandeln(req, context, ctx) {
         const zielPF = rumpfF.entscheidung === "freigeben" ? (Array.isArray(mF.personen) ? mF.personen : [])
           .find((p) => p && typeof p === "object" && p.lohnfreigabe && typeof p.lohnfreigabe === "object" && p.lohnfreigabe.kennung === rumpfF.kennung) : null;
         const kontakteF = zielPF ? (await eigenkontakte(store, { raum: s.bestand, mandantId: mF.id, betrieb: listeF.indexOf(mF),
-          person: String(zielPF.id), kennung: rumpfF.kennung })).map((x) => x.kontakt) : [];
+          person: String(zielPF.id), kennung: rumpfF.kennung, m: mF })).map((x) => ({ kontakt: x.kontakt, sperre: x.sperre ?? null })) : [];
         const r = betreiberFreigabeEntscheiden(mF, rumpfF, new Date(), heuteBerlin(), { kontakte: kontakteF });
         if ("status" in r) return absageF(r);
         if (r.ereignis.aktion === "betreiberfreigabe"

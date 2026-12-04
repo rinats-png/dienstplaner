@@ -95,7 +95,11 @@ const token = async (id, raum) => {
 };
 /** Ein Konto (Login mit E-Mail) mit aktiver Mitgliedschaft der Person im Betrieb; `bestaetigt`: Adresse über das Konto bestätigt. */
 const kontoMitAdresse = async (raum, person, email, { bestaetigt = true, rolle = ROLLEN[person] } = {}) => {
+  /* W65 (1 c): Konto und Adressbestätigung der Zielperson müssen mindestens 30 Tage alt sein — das Konto entsteht deshalb
+     60 Tage vor JETZT (die Bestätigung 2027-01-01 war schon alt genug). */
+  vi.setSystemTime(new Date(Date.parse(JETZT) - 60 * 86400000));
   const a = await AC.accountAnlegen(laden(), { email, status: "aktiv", emailVerifiziertAm: bestaetigt ? "2027-01-01T00:00:00.000Z" : null });
+  vi.setSystemTime(new Date(JETZT));
   expect(a.ok, JSON.stringify(a)).toBe(true);
   const mg = await AC.mitgliedschaftAnlegen(laden(), { accountId: a.account.id, raum, betrieb: 0, mandantId: "m1", person, rolle, status: "aktiv" });
   expect(mg.ok, JSON.stringify(mg)).toBe(true);
@@ -134,6 +138,8 @@ const wartendeVergabe = async (raum) => {
 const ansicht = (t, rumpf) => anfrage("/api/lohnfreigabe-freigabeansicht", { token: t, rumpf: { mandantId: "m1", ...rumpf } });
 const freigabe = (t, rumpf) => anfrage("/api/lohnfreigabe-betreiberfreigabe", { token: t, rumpf: { mandantId: "m1", ...rumpf } });
 const BEZUG = "Rückfrage 10.04. an die bestätigte Kontoadresse der Person, Antwort aus ihrem Konto";
+/* W65 (1 b): zusätzlich zur Kontoadresse ist der Ausweisnachweis Pflicht. */
+const AUSWEIS = { art: "ausweis", bezug: "Personalausweis am 10.04. im Videogespräch vorgezeigt, Lichtbild und Name passen" };
 const spurText = async () => {
   const { readdir } = await import("node:fs/promises");
   const aus = [];
@@ -195,7 +201,7 @@ describe("W62 Nr. 1: Identitätsnachweis an die Person gebunden (eigener bestät
     expect(a.kontakte).toEqual([]);
     expect(a.meldung).toBe(EIGEN);
     const f = await freigabe(t, { kennung, entscheidung: "freigeben", zweifaktor: code(),
-      nachweis: { art: "kontoadresse", bezug: BEZUG, kontakt: `kw-${"a".repeat(24)}` } });
+      nachweis: { art: "kontoadresse", bezug: BEZUG, ausweis: AUSWEIS, kontakt: `kw-${"a".repeat(24)}` } });
     expect(f.status, f.roh).toBe(409);
     expect(f.code).toBe("EINZELRECHT_EIGENKONTAKT");
     expect(f.fehler).toBe(EIGEN);
@@ -213,7 +219,7 @@ describe("W62 Nr. 1: Identitätsnachweis an die Person gebunden (eigener bestät
     const a = await ansicht(t, { kennung, zweifaktor: code() });
     const kontakt = a.kontakte[0].kontakt;
     /* ohne Referenz, mit falscher Form, mit alter Art „rueckruf“: 422 (Rumpf) */
-    for (const nachweis of [{ art: "kontoadresse", bezug: BEZUG }, { art: "kontoadresse", bezug: BEZUG, kontakt: "p1-frei@example.org" },
+    for (const nachweis of [{ art: "kontoadresse", bezug: BEZUG }, { art: "kontoadresse", bezug: BEZUG, ausweis: AUSWEIS, kontakt: "p1-frei@example.org" },
       { art: "rueckruf", bezug: BEZUG, kontakt }]) {
       const f = await freigabe(t, { kennung, entscheidung: "freigeben", zweifaktor: code(), nachweis });
       expect(f.status, JSON.stringify(nachweis)).toBe(422);
@@ -221,20 +227,21 @@ describe("W62 Nr. 1: Identitätsnachweis an die Person gebunden (eigener bestät
     }
     /* Referenz, die zu keinem heutigen Eigenkontakt passt: 409 */
     const fremd = await freigabe(t, { kennung, entscheidung: "freigeben", zweifaktor: code(),
-      nachweis: { art: "kontoadresse", bezug: BEZUG, kontakt: `kw-${"b".repeat(24)}` } });
+      nachweis: { art: "kontoadresse", bezug: BEZUG, ausweis: AUSWEIS, kontakt: `kw-${"b".repeat(24)}` } });
     expect(fremd.status, fremd.roh).toBe(409);
     expect(fremd.code).toBe("EINZELRECHT_KONTAKT");
     /* Die Adresse ändert sich nach der Ansicht (unbestätigt): die gezeigte Referenz gilt nicht mehr */
     await AC.accountAendern(laden(), acc, { emailVerifiziertAm: null });
-    const alt = await freigabe(t, { kennung, entscheidung: "freigeben", zweifaktor: code(), nachweis: { art: "kontoadresse", bezug: BEZUG, kontakt } });
+    const alt = await freigabe(t, { kennung, entscheidung: "freigeben", zweifaktor: code(), nachweis: { art: "kontoadresse", bezug: BEZUG, ausweis: AUSWEIS, kontakt } });
     expect(alt.status, alt.roh).toBe(409);
     expect(alt.code).toBe("EINZELRECHT_EIGENKONTAKT");
-    await AC.accountAendern(laden(), acc, { emailVerifiziertAm: "2027-04-10T09:30:00.000Z" });
-    const ok = await freigabe(t, { kennung, entscheidung: "freigeben", zweifaktor: code(), nachweis: { art: "kontoadresse", bezug: BEZUG, kontakt } });
+    /* W65 (1 c): eine heute neu bestätigte Adresse wäre „jung“ — hier die alte Bestätigung zurück (derselbe Kontakt wie gezeigt). */
+    await AC.accountAendern(laden(), acc, { emailVerifiziertAm: "2027-01-02T00:00:00.000Z" });
+    const ok = await freigabe(t, { kennung, entscheidung: "freigeben", zweifaktor: code(), nachweis: { art: "kontoadresse", bezug: BEZUG, ausweis: AUSWEIS, kontakt } });
     expect(ok.status, ok.roh).toBe(200);
     expect(ok.roh).not.toContain("p1-frei@example.org");
     const bf = (await mandant(raum)).personen.find((p) => p.id === "p1").lohnfreigabe.betreiberFreigabe;
-    expect(bf).toMatchObject({ status: "freigegeben", nachweis: { art: "kontoadresse", bezug: BEZUG, kontakt } });
+    expect(bf).toMatchObject({ status: "freigegeben", nachweis: { art: "kontoadresse", bezug: BEZUG, ausweis: AUSWEIS, kontakt } });
     expect(JSON.stringify(bf)).not.toContain("p1-frei@example.org");     // am Recht nur die Referenz, nie die Adresse
     const spur = await spurText();
     expect(spur).not.toContain("p1-frei@example.org");
@@ -284,7 +291,7 @@ describe("W62 Nr. 3: TOTP erst nach der Rumpfprüfung; wartende Vergaben verfall
     expect(schlecht.status).toBe(422);
     expect((await freigabe(t, { kennung, entscheidung: "vielleicht", zweifaktor: c })).status).toBe(400);
     expect(nochmal()).toBe(c);
-    const ok = await freigabe(t, { kennung, entscheidung: "freigeben", zweifaktor: c, nachweis: { art: "kontoadresse", bezug: BEZUG, kontakt } });
+    const ok = await freigabe(t, { kennung, entscheidung: "freigeben", zweifaktor: c, nachweis: { art: "kontoadresse", bezug: BEZUG, ausweis: AUSWEIS, kontakt } });
     expect(ok.status, ok.roh).toBe(200);
   });
 
@@ -298,7 +305,7 @@ describe("W62 Nr. 3: TOTP erst nach der Rumpfprüfung; wartende Vergaben verfall
       rolle: "planer", kennung, buch: LB.buchStand().generation, betreiberFreigabe: { status: "ausstehend", seit: "2027-03-01T08:00:00.000Z" } } } : p)) };
     expect(LP.einzelrechtStand(m, "p1", "2027-03-30")).toBe("wartet");
     expect(LP.einzelrechtStand(m, "p1", "2027-03-31")).toBe("verfallen");
-    const f = V.betreiberFreigabeEntscheiden(m, { kennung, entscheidung: "freigeben", nachweis: { art: "kontoadresse", bezug: BEZUG, kontakt: `kw-${"d".repeat(24)}` } },
+    const f = V.betreiberFreigabeEntscheiden(m, { kennung, entscheidung: "freigeben", nachweis: { art: "kontoadresse", bezug: BEZUG, ausweis: AUSWEIS, kontakt: `kw-${"d".repeat(24)}` } },
       new Date("2027-03-31T10:00:00Z"), "2027-03-31", { kontakte: [`kw-${"d".repeat(24)}`] });
     expect(f).toMatchObject({ status: 409, code: "EINZELRECHT_FREIGABE_VERFALLEN" });
     const ab = V.betreiberFreigabeEntscheiden(m, { kennung, entscheidung: "ablehnen" }, new Date("2027-03-31T10:00:00Z"), "2027-03-31");
