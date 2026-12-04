@@ -1,7 +1,7 @@
 # Auslieferung 04.12.2026 – Bereitschaft für das gebündelte Deploy nach E-8 (W68)
 
 Live ist `centric-dp:5a1dca7b`. Geprüft wird der Stand `w68/auslieferung` (Basis `origin/w67/intern`, 32ae85e8).
-Alles lief lokal mit synthetischen Daten, ohne Serverzugriff und ohne `zustand/` des Servers. Alle Schalter waren aus.
+Alles lief lokal mit synthetischen Daten, ohne Serverzugriff und ohne `zustand/` des Servers. Die Datenverträglichkeit lief mit `NODE_ENV=production` und dem Live-Schalterstand sowie den Profilen in Abschnitt 2; kein Live-Schalter wurde geändert.
 
 ## 1. Übersicht der Änderungen `5a1dca7b..HEAD`
 
@@ -130,78 +130,89 @@ Dazu gehören Berichte, Entscheidungen, Kennzahlen, Inventur-Konsole, Geheimnis-
 
 ### Werkzeug und Aufruf
 
-Werkzeug: `werkzeug/datenvertraeglichkeit.mjs`. Der Lauf auf dem Lenovo (WSL2) mit Node 24 am 04.12.2026 ergab:
+Werkzeug: `werkzeug/datenvertraeglichkeit.mjs`. Alle Läufe am 04.12.2026 auf dem Lenovo (WSL2), Node 24, mit `NODE_ENV=production`.
 
 ```
 git worktree add --detach <scratch>/live 5a1dca7b     (node_modules verlinkt, package-lock unverändert)
-node werkzeug/datenvertraeglichkeit.mjs --alt <scratch>/live --neu .
-Ergebnis: bestanden 83 · fehlgeschlagen 0 · übersprungen 0   (Exitcode 0)
+node werkzeug/datenvertraeglichkeit.mjs --alt <scratch>/live --neu . --profil <profil>
 ```
+
+| Profil | Schalter | Ergebnis |
+|---|---|---|
+| `live` (Vorgabe) | wie in der Produktion laut `docs/CENTRIC-STAND.md`: DEMO, SELBSTSTART, TEILSPEICHERUNG, ABSCHLUSS_SEGMENTWEISE, ABSCHLUSS_OHNE_SPERRE, IMPORT_AKTIV, SCHICHTMODELL_PFLEGE, HILFE_ASSISTENT=suche | bestanden 136 · fehlgeschlagen 0 · übersprungen 0 |
+| `vierAugen` | `live` + `CENTRIC_LOHN_ZWEITE_FREIGABE=true` | bestanden 150 · fehlgeschlagen 0 · übersprungen 0 |
+| `vollNeu` | `vierAugen` + `CENTRIC_LOHN_FREIGABE_PERSON=true` (neues Buch in `zustand/`) | bestanden 151 · fehlgeschlagen 0 · übersprungen 0 |
+| `aus` | keine | bestanden 125 · fehlgeschlagen 0 · übersprungen 0 |
+
+Der erste Lauf (`NODE_ENV=development`, ohne Schalter, nur Phasen 1–4) ergab bestanden 83 · fehlgeschlagen 0 · übersprungen 0.
+
+- Das Profil `live` wird gegen `CENTRIC-STAND.md` getestet (`pruefungen/w68-datenvertraeglichkeit.test.js`), damit es nicht unbemerkt abweicht.
+- Die Profile gelten nur für den Wegwerfserver. Kein Live-Schalter wird geändert.
 
 ### Aufbau
 
-- Eine Wegwerfablage `CENTRIC_DATEN` mit `CENTRIC_ABLAGE=dateien`, so wie auf dem VPS.
-- Ein eigener Wegwerf-`CENTRIC_ZUSTAND`.
-- Pfeffer und Verwalterschlüssel sind zufällig und werden nie ausgegeben.
-- `NODE_ENV=development`.
-- Kein Schalter ist gesetzt.
+- Eine Wegwerfablage `CENTRIC_DATEN` mit `CENTRIC_ABLAGE=dateien`, wie auf dem VPS, und ein eigener Wegwerf-`CENTRIC_ZUSTAND`.
+- Der Zustand wird bei keinem Versionswechsel zurückgesetzt, genau wie beim Rollback auf dem VPS.
+- Pfeffer, Verwalterschlüssel und alle TOTP-Geheimnisse entstehen zufällig im Prüfprozess. Weder sie noch Codes oder Token werden ausgegeben.
+- Der Server erhält nur die Umgebung des Profils, keine Schalter des Aufrufers.
 
-### Testdaten
+### Testdaten und Konten
 
-- Zwei Muster-Betriebe über die API: `/einrichten` (Betreiber), `/api/bestand-anlegen` und `/api/zugaenge`.
-  - „pflege“ mit dem Paket Pflege im Pilot.
-  - „basis“ ohne Paket.
-- In jedem Betrieb:
-  - 4 Personen.
-  - Zugänge für Leitung, Planung und Beschäftigte.
-  - Plan für November und Dezember 2026.
-  - Abwesenheit.
-  - Gestempelte Tage als Altbestand.
+- **Verwalterfaktor** über `/einrichten/zweifaktor` (beginnen, bestätigen, Nachweis). Danach `/einrichten` mit dem Nachweis.
+- **Betreiber** über `/einrichten`. In production verlangt seine erste Anmeldung den zweiten Faktor (403 `einrichten`). Er wird eingerichtet und bei jeder weiteren Anmeldung abgefragt.
+- **Zwei Muster-Betriebe** über `/api/bestand-anlegen`: „pflege“ (Paket Pflege im Pilot) und „basis“.
+- **Zugänge** über `/api/zugaenge`, jeweils mit frischem Betreibercode: zwei Leitungen (l1, l2) und Beschäftigte.
+- **Planung:** persönlicher Code über `/api/einladung` und `/annehmen`, bestätigt mit dem Code der Leitung.
+- **Selbststart-Betrieb** über `/starten`, in den Profilen mit `CENTRIC_SELBSTSTART`.
+- **In jedem Betrieb:** 5 Personen, Plan September bis Dezember 2026, eine Abwesenheit und gestempelte Tage als Altbestand.
 
 ### Phasen
 
-| Phase | Stand | Was geschieht | Ergebnis |
-|---|---|---|---|
-| 1 | ALT `5a1dca7b` | Anlegen, Plan per PUT (Planung), 4 Stempelkorrekturen, Korrekturantrag und Entscheidung, Monatsabschluss 2026-10 | alles 200 |
-| 2 | NEU | Start auf der Ablage von ALT, Lesen, neue Person per PUT, Selbstkorrektur der Leitung, Korrektur, Antrag und Entscheidung, Monatsabschluss 2026-11 | alles 200, kein Verlust |
-| 3 | ALT (Rückweg) | Start auf der von NEU beschriebenen Ablage, Lesen, Rundweg-PUT wie die alte Oberfläche, Sperre des von NEU abgeschlossenen Monats, Wiederöffnen, Korrektur, erneuter Abschluss 2026-11, Korrektur im Dezember | alles wie erwartet, kein Verlust |
-| 4 | NEU (wieder vorwärts) | Lesen, Korrektur im Dezember, Plan per PUT, Wiederöffnen und Abschluss 2026-11 | alles 200, kein Verlust |
+| Phase | Stand | Was geschieht |
+|---|---|---|
+| 1 | ALT `5a1dca7b` | Faktoren, Konten, Einladung, Selbststart. Plan per PUT und per Teilspeicherung. 4 Korrekturen, Antrag und Entscheidung, Abschluss 2026-10. `vierAugen`: l1 gibt den Lohnexport 2026-10 frei; l1 selbst kann ihn nicht bestätigen (409). Zum Schluss die **Sicherung**: eine Dateikopie der Ablage. |
+| 2 | NEU | Start auf der Ablage von ALT. Lohnexport 2026-10 bestätigt; in `vierAugen` bestätigt l2 die Freigabe aus ALT. Neue Person, Teilspeicherung, Selbstkorrektur, Korrektur, Antrag. Abschluss 2026-11 und 2026-09. `vierAugen`: l1 gibt 2026-09 frei. |
+| 3 | ALT (Rückweg) | Start auf Ablage **und `zustand/`** von NEU. Rundweg-PUT und Teilspeicherung. Der in NEU exportierte Monat 2026-10 lässt sich nicht wiederöffnen (409). Lohnexport 2026-09 bestätigt; in `vierAugen` bestätigt l2 die Freigabe aus NEU, l1 wird abgewiesen. Eine Korrektur im abgeschlossenen Monat 2026-11 wird abgewiesen. Danach Wiederöffnen, Korrektur und erneuter Abschluss. |
+| 4 | NEU (wieder vorwärts) | Abschluss und Export aus ALT werden gelesen. Korrektur, PUT, Wiederöffnen und Abschluss 2026-11. Die Selbstfreigabe-Zählung ist wieder da. |
+| 5 | NEU auf der Sicherung von ALT | Die Ablage wird durch die Kopie aus Phase 1 ersetzt; `zustand/` von NEU bleibt. Gelesen wird der Stand der Sicherung, ohne Spur der Phasen 2–4. Anmeldung aller Rollen, Betreiber mit Faktor, Selbststart-Raum. PUT, Teilspeicherung, Korrektur. Lohnexport 2026-10; in `vierAugen` bestätigt l2 die Freigabe aus der Sicherung. Abschluss, Wiederöffnen und erneuter Abschluss 2026-11. Ein neuer Raum mit Zugang (frischer Code). Der Kundenraumschutz gilt weiter (409 `kundenraum_gesperrt`). |
 
 ### Was jeder Phasenwechsel prüft
 
-- Der Start löscht keine Datei der Ablage.
-- Der Start allein ändert keine Raum- oder Kontodatei. Ausgenommen sind nur Bremsen-, Takt- und Sitzungsdateien.
-- Neu angelegt wird beim Start nur die Prozessmarke `.prozess`.
-- `GET /api/bestand` liest den Stand der vorigen Phase ohne Verlust: Kein Pfad fehlt und kein Wert ist geändert (Vergleich je Feld).
-- Die Ablage selbst (Kern und Monatsscherben) zeigt nach jedem PUT keinen Verlust. Das schließt die Serverfelder ein, die keine Rolle sieht.
-- Keine Antwort 5xx in allen Phasen.
+- Der Start löscht keine Datei, weder in der Ablage noch in `zustand/`.
+- Der Start allein ändert keine Raum- oder Kontodatei. Ausgenommen sind Bremsen-, Takt- und Sitzungsdateien, darunter `centric-sitzungen/skbindung`: Diese Datei erneuert jeder Start mit Absicht (Schlüsselepoche, `server/lib/schluesselepoche.mjs`).
+- Alle Rollen melden sich an.
+- `GET /api/bestand` liest den Stand der vorigen Phase ohne Verlust; in Phase 5 den Stand der Sicherung. Verglichen wird je Feld.
+- Die Ablage selbst (Kern und Monatsscherben) zeigt nach jedem PUT keinen Verlust, auch nicht bei den Serverfeldern.
+- Nach dem Rückweg entfernt ALT keine Datei, die NEU in `zustand/` geschrieben hat. Das Buch `lohnfreigabe-widerruf.json` bleibt unverändert.
+- In keiner Phase kommt eine Antwort 5xx.
 
-Der Vergleich ist selbst getestet: `pruefungen/w68-datenvertraeglichkeit.test.js`, 6 Fälle. Er meldet ein fehlendes Serverfeld, einen geänderten Wert und ein verkürztes Array.
+Der Vergleich ist selbst getestet: `pruefungen/w68-datenvertraeglichkeit.test.js`, 7 Fälle. Er meldet ein fehlendes Serverfeld, einen geänderten Wert und ein verkürztes Array.
 
-### Befunde (Rollback)
+### Befunde
 
 1. **Der Rückweg geht ohne Datenverlust.**
    - Der alte Stand liest die vom neuen Stand beschriebene Ablage vollständig.
    - Er nimmt den Rundweg-PUT mit den neuen Feldern an (200). **Neue Felder verweigert er nicht.**
-   - Er behält die neuen Serverfelder im Speicher, also `person.angelegtAm`, `korrekturen[].selbstfreigabe` und `verlauf[].selbstfreigaben`.
+   - Er behält die neuen Serverfelder im Speicher: `person.angelegtAm`, `korrekturen[].selbstfreigabe` und `verlauf[].selbstfreigaben`.
    - Danach liest der neue Stand alles wieder.
-2. **Der vom neuen Stand gesetzte Monatsabschluss wirkt im alten Stand.** Eine Korrektur im Monat 2026-11 wird abgewiesen (4xx). Wiederöffnen und Abschließen gehen.
-3. **Grenze:** Ein Monatsabschluss, den der alte Stand während des Rückwegs setzt, trägt keine Zahl `selbstfreigaben`. Der alte Stand kennt R9 nicht.
-   - Der Vermerk in der Oberfläche fehlt dann für diesen Abschluss.
-   - Die Kennzeichen an den Korrekturen bleiben erhalten.
-   - Nach einem erneuten Abschluss im neuen Stand ist die Zahl wieder da. Belegt in Phase 4: Verlauf `abschluss:1, wiederoeffnung, abschluss:-, wiederoeffnung, abschluss:1`.
-4. **Sitzungen** bleiben über jeden Versionswechsel gültig, 6 von 6 je Wechsel. Nach dem Deploy oder Rollback muss sich niemand neu anmelden.
-5. **Beim ersten PUT ergänzt der neue Stand nur die neue Person.** Ihr Stempel `angelegtAm` ist enthalten. Bestandspersonen bleiben wertgleich; ein Lazy-Upgrade beim Lesen gibt es nicht.
+2. **Abschluss und Lohnexport wirken über den Versionswechsel.**
+   - Ein in NEU abgeschlossener Monat sperrt Korrekturen in ALT. Wiederöffnen und Abschließen gehen.
+   - Einen Monat mit bestätigtem Export kann ALT nicht einfach wiederöffnen (409, Korrekturprozess nötig).
+   - Die vier Augen halten über den Wechsel. Eine Freigabe aus ALT bestätigt eine zweite Leitung in NEU, und umgekehrt.
+   - Die freigebende Leitung selbst wird in beiden Ständen abgewiesen (409). Der Exportvermerk nennt l1 für die Freigabe und l2 für die Bestätigung.
+3. **Grenze: R9-Zählung.** Ein Monatsabschluss, den der alte Stand während des Rückwegs setzt, trägt keine Zahl `selbstfreigaben`, weil der alte Stand R9 nicht kennt.
+   - Für diesen Abschluss fehlt dann der Vermerk in der Oberfläche. Die Kennzeichen an den Korrekturen bleiben.
+   - Nach einem erneuten Abschluss im neuen Stand ist die Zahl wieder da. Verlauf: `abschluss:1, wiederoeffnung, abschluss:-, wiederoeffnung, abschluss:1`.
+4. **Sitzungen** bleiben bei jedem Versionswechsel gültig, 8 von 8, auch nach dem Zurückspielen der Sicherung. Nach Deploy oder Rollback muss sich niemand neu anmelden.
+5. **Beim ersten PUT ergänzt der neue Stand nur die neue Person**, samt ihrem Stempel `angelegtAm`. Bestandspersonen bleiben wertgleich; beim Lesen wird nichts nachträglich ergänzt.
+6. **Sicherung zurückspielen:** Eine von ALT geschriebene Ablage läuft unter NEU mit dem `zustand/` von NEU ohne Befund. Gelesen wird genau der Stand der Sicherung. Anmeldung mit Faktor, Schreiben, Abschluss und Lohnexport gehen.
 
 ### Nicht abgedeckt
 
-Dafür ist ein eigener Lauf nötig, falls gewünscht:
-- Kontositzungen (Konto statt Zugangscode).
-- Zurückspielen einer Sicherung.
-- Daten der Branchenmodule.
-- Lohnexport und dessen Freigaben (im Lauf nicht ausgeführt).
-- E7-W und das Einzelrecht. Beide sind aus; mit ihnen aus entstehen keine Daten.
-- `NODE_ENV=production` (Betreiberfaktor).
+- **Kontositzungen** (Konto statt Zugangscode). Live entstehen keine Konten, weil `CENTRIC_PUBLIC_REGISTRATION` aus ist; der Prüflink ist in production gesperrt.
+- **Sicherungsschlüssel (`sk:`) über eine Wiederherstellung.** Die Schlüsselepoche ist seit live unverändert und macht sie nach jeder Wiederherstellung mit Absicht ungültig.
+- **Daten der Branchenmodule und E7-W.** E7-W ist aus; ohne den Schalter entstehen keine Daten.
+- **Zurückspielen mit restic.** Geprüft ist nur die Dateikopie, wie beauftragt.
 
 ## 3. Schalter
 
@@ -229,3 +240,38 @@ Test: `pruefungen/w68-auslieferung-schalter.test.js`, 7 Fälle, verdrahtet in `p
 - `GET /api/zugaenge-gemeinsam`, nur Leitung und nur lesend.
 
 Alle diese Punkte sind Betreiberentscheidungen oder Sicherheitsbefunde mit Review.
+
+## 4. Rückweg-Bewertung
+
+Annahme für den Rollback: Das Bild `5a1dca7b` wird wieder gestartet. `data/` und `zustand/` bleiben so, wie NEU sie hinterlassen hat. Die Schalter bleiben wie live.
+
+### Sicher
+
+- **Kein Datenverlust auf dem Rückweg.** ALT liest und schreibt die von NEU beschriebene Ablage und verwirft dabei keine neuen Felder (Befund 1). NEU liest danach alles wieder.
+- **Das Ablageformat ist unverändert.** `server/lib/ablage.mjs`, `teilweg.mjs` und `sitzungen.mjs` sind seit live bytegleich. Es gibt keine Migration und keine neue Fassung von Kern oder Scherbe.
+- **Konten und Faktoren gelten in beiden Ständen:** Zugangscodes, persönliche Codes aus der Einladung, Betreiber- und Verwalterfaktor. `server/lib/zweifaktor.mjs` ist seit live unverändert.
+- **Sitzungen** überleben jeden Wechsel (8 von 8).
+- **Abschluss, Wiederöffnung, Lohnexport und vier Augen** wirken in beiden Richtungen (Befund 2).
+- **ALT verträgt den `zustand/` von NEU**, siehe „Datenversion für `zustand/`“.
+- **Eine Sicherung von ALT lässt sich unter NEU zurückspielen** (Befund 6).
+
+### Nicht sicher oder mit Einschränkung
+
+- **R9-Zählung:** Abschlüsse, die ALT während des Rückwegs setzt, haben keine Zahl `selbstfreigaben` (Befund 3). Wird der Vermerk gebraucht, den Monat nach dem erneuten Deploy in NEU wiederöffnen und abschließen.
+- **Regeln, die ALT nicht kennt, prüft ALT nicht.** Das betrifft die ohne Schalter wirksamen Regeln aus R9 (403 für Platzhalter und Zweitidentität) und die Preisversion. Während des Rückwegs gelten die Regeln von live. Daten gehen dabei nicht verloren.
+- **`CENTRIC_LOHN_FREIGABE_PERSON`** (live aus): ALT übergeht das Widerrufbuch `lohnfreigabe-widerruf.json` und das Einzelrecht.
+  - Ein Widerruf, den NEU dort eingetragen hat, wirkt in ALT nicht.
+  - ALT ändert das Buch nicht; nach dem erneuten Deploy gilt es wieder.
+  - Ist dieser Schalter an, ist ein Rückweg deshalb nur vertretbar, wenn das Einzelrecht vorher ausgeschaltet wird.
+- **E7-W** (live aus): Vertretungsvorgänge, die NEU angelegt hätte, kennt ALT nicht. Bei ausgeschaltetem Schalter entstehen keine.
+- **Sicherungsschlüssel (`sk:`):** Jede Wiederherstellung der Ablage macht sie ungültig. Das ist gewollt und seit live unverändert. Nach dem Zurückspielen einer Sicherung müssen sie neu ausgegeben werden.
+
+### Datenversion für `zustand/`
+
+- **ALT und NEU nutzen dieselbe Datenversion für `zustand/`.**
+  - Die Dateien: `schluessel-epoche.json`, `zugang-widerrufe.json`, `konto-widerrufe.json`.
+  - Die Bibliotheken, die sie schreiben (`schluesselepoche.mjs`, `widerrufbuch.mjs`, `kontowiderrufbuch.mjs`), sind seit live bytegleich.
+- **Nur mit `CENTRIC_LOHN_FREIGABE_PERSON=true` legt NEU eine weitere Datei an:** `lohnfreigabe-widerruf.json` (Fassung 2). ALT kennt den Namen nicht, lässt die Datei liegen und ändert sie nicht (geprüft im Profil `vollNeu`).
+- **Jeder Start erneuert die Bindung in `schluessel-epoche.json`**, in beiden Ständen auf dieselbe Weise.
+- **Beim Rollback wird `zustand/` nicht zurückgesetzt.** Geprüft ist: ALT startet auf dem von NEU geschriebenen `zustand/`, löscht keine Datei, alle Rollen melden sich an, und es kommt keine 5xx.
+- **`zustand/` gehört nie in die Sicherung.** Nach dem Zurückspielen einer Sicherung bleibt der aktuelle `zustand/` bestehen, und die Widerrufe darin gelten weiter.

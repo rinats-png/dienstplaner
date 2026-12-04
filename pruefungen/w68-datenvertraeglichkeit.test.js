@@ -3,7 +3,10 @@
    er läuft deshalb nicht in der Sammelprüfung, sein Ergebnis steht in docs/acc45/AUSLIEFERUNG-2026-12-04.md. Hier wird
    geprüft, dass der Vergleich einen Verlust wirklich meldet — sonst bewiese ein grüner Lauf nichts. */
 import { describe, it, expect } from "vitest";
-import { unterschiede, verluste } from "../werkzeug/datenvertraeglichkeit.mjs";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { unterschiede, verluste, LIVE_SCHALTER, PROFILE } from "../werkzeug/datenvertraeglichkeit.mjs";
 
 const vorher = { mandanten: [{ id: "m1", personen: [{ id: "a1", angelegtAm: "2026-12-04T10:00:00.000Z", rolle: "mitarbeiter" }],
   einstempeln: { "a1|2026-11-13": { korrekturen: [{ id: "k1", selbstfreigabe: true }] } }, monatsabschluss: { "2026-11": { verlauf: [{ art: "abschluss", selbstfreigaben: 1 }] } } }] };
@@ -41,6 +44,16 @@ describe("W68 Datenverträglichkeit: Vergleich", () => {
     expect(verluste(vorher, b, [/angelegtAm$/, "/mandanten/0/monatsabschluss"])).toEqual([]);
     /* Präfix nur an einer Pfadgrenze: „/mandanten/0/person“ deckt „/mandanten/0/personen/…“ nicht. */
     expect(verluste(vorher, b, ["/mandanten/0/person", "/mandanten/0/monatsabschluss"]).length).toBe(1);
+  });
+
+  it("Profil live entspricht dem Schalterstand der Produktion in docs/CENTRIC-STAND.md", () => {
+    const stand = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "docs", "CENTRIC-STAND.md"), "utf8");
+    const zeile = stand.split("\n").find((z) => z.startsWith("An: "));
+    expect(zeile, "Zeile „An:“ unter „Schalter live“").toBeTruthy();
+    const an = Object.fromEntries([...zeile.matchAll(/`(CENTRIC_[A-Z0-9_]+)(?:=([a-z]+))?`/g)].map((m) => [m[1], m[2] || "true"]));
+    expect(LIVE_SCHALTER).toEqual(an);
+    expect(PROFILE.aus).toEqual({});
+    for (const p of ["vierAugen", "vollNeu"]) expect(PROFILE[p].CENTRIC_LOHN_ZWEITE_FREIGABE).toBe("true");
   });
 
   it("Typwechsel Objekt → Wert ist ein Verlust", () => {
