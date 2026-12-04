@@ -10,6 +10,8 @@
    Schreibt in den Raum "dienstbuch-probe".
    ========================================================================== */
 
+import { heuteBerlin } from "../server/lib/zeiterfassung.mjs";
+
 const BASIS = process.env.CENTRIC_BASIS || "http://localhost:5173";
 const GEHEIM = process.env.CENTRIC_ADMIN || "testgeheim";
 const HERKUNFT = process.env.CENTRIC_HERKUNFT || "10.0.10.";
@@ -56,7 +58,9 @@ const pruef = (name, bedingung, detail) => {
   console.log(`${bedingung ? "  BESTANDEN" : "  FEHLGESCHLAGEN"}  ${name}${detail ? ` — ${detail}` : ""}`);
 };
 
-const D = "2026-10-15";
+/* W60: Seit M-8/L-21 (0fa74ba4) nimmt der Server neue Dienstbucheinträge nur von heute bis DIENSTBUCH_RUECKTAGE zurück an;
+   ein fester Tag (früher 2026-10-15) verfiel. Heute nach der betrieblichen Uhr. */
+const D = heuteBerlin();
 const person = (id, rolle, einheit) => ({ id, vorname: `V${id}`, nachname: `N${id}`, rolle, bereich: einheit,
   zugehoerigkeit: [{ ab: "2020-01-01", einheitId: einheit }] });
 const db = (id, einheitId) => ({ id, datum: D, art: "hinweis", text: `DB-${id}`, zeit: "07:00", durch: "Planung",

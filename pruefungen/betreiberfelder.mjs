@@ -10,6 +10,8 @@
    Schreibt in den Raum "betreiber-probe".
    ========================================================================== */
 
+import { LOHNARTEN_STD } from "../server/lib/lohnrechnung.mjs";
+
 const BASIS = process.env.CENTRIC_BASIS || "http://localhost:5173";
 const GEHEIM = process.env.CENTRIC_ADMIN || "testgeheim";
 const HERKUNFT = process.env.CENTRIC_HERKUNFT || "10.2.2.";
@@ -52,6 +54,9 @@ const kopie = (x) => JSON.parse(JSON.stringify(x));
 
 const person = (id, rolle, einheit) => ({ id, vorname: "V", nachname: `N${id}`, rolle, bereich: einheit,
   zugehoerigkeit: [{ ab: "2020-01-01", einheitId: einheit }], email: `${id}@x.de` });
+/* W60: Seit W14 I-4 prüft bestand-anlegen die Lohnarten wie der Editor (vollständiges Objekt mit Quelle); die alte
+   Listenform wies der Server mit 422 ab, und der Raum entstand nicht. */
+const LOHNARTEN_PRUEF = Object.fromEntries(Object.entries(LOHNARTEN_STD).map(([k, e]) => [k, { ...e, quelle: "Prüfdaten (synthetisch)" }]));
 const start = { version: 9, stand: 1, session: null,
   betreiber: { firma: "CENTRIC", ustId: "DE000" }, tarife: [{ id: "t1", preis: 99 }], rechnungen: [{ id: "r1", betrag: 119 }],
   protokoll: [{ id: "bp1", text: "Rechnung erstellt" }], selbststarts: [{ raum: "t-1" }],
@@ -59,10 +64,11 @@ const start = { version: 9, stand: 1, session: null,
     personen: [person("l1", "leitung", "ALLE"), person("p1", "planer", "ALLE"), person("s1", "subplaner", "e1"), person("a1", "mitarbeiter", "e1")],
     abweichungen: {}, anfragen: [], nachrichten: [], notrufe: [],
     preisgestaltung: { sonder: 10 }, kontakt: "kontakt@kunde.de", kontaktName: "Frau Kunde", anschrift: "Kundenweg 1",
-    ustId: "DE123", notiz: "Betreibernotiz", raum: "raum-1", lohnarten: [{ id: "lz", nr: "100" }] }] };
+    ustId: "DE123", notiz: "Betreibernotiz", raum: "raum-1", lohnarten: LOHNARTEN_PRUEF }] };
 
 const tB = await anmelden(await zugang("betreiber", null));
-pruef("Raum über den Betreiber eingerichtet", (await rufe(tB, "bestand-anlegen", "POST", { inhalt: start })).status === 200);
+const anlage = await rufe(tB, "bestand-anlegen", "POST", { inhalt: start });
+pruef("Raum über den Betreiber eingerichtet", anlage.status === 200, `Status ${anlage.status} ${anlage.fehler || ""} ${anlage.text || ""} ${anlage.feld || ""}`);
 /* SI-P6: Alle Kundencodes entstehen im Fenster der Ersteinrichtung, bevor sich jemand anmeldet —
    nach der ersten Kundenanmeldung legt der Betreiber für diesen Raum keine neuen Codes mehr an. */
 const codeTL = await zugang("leitung", "l1");

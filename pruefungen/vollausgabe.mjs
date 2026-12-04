@@ -11,6 +11,11 @@
    Schreibt in den Raum "export-probe".
    ========================================================================== */
 
+import { LOHNARTEN_STD } from "../server/lib/lohnrechnung.mjs";
+
+/* W60: Seit W14 I-4 prüft bestand-anlegen die Lohnarten wie der Editor (vollständiges Objekt mit Quelle); die alte
+   Listenform wies der Server mit 422 ab, und der Raum entstand nicht. */
+const LOHNARTEN_PRUEF = Object.fromEntries(Object.entries(LOHNARTEN_STD).map(([k, e]) => [k, { ...e, quelle: "Prüfdaten (synthetisch)" }]));
 const BASIS = process.env.CENTRIC_BASIS || "http://localhost:5173";
 const GEHEIM = process.env.CENTRIC_ADMIN || "testgeheim";
 const HERKUNFT = process.env.CENTRIC_HERKUNFT || "10.0.9.";
@@ -58,7 +63,7 @@ const start = { version: 9, stand: 1, session: null, betreiber: { firma: "CENTRI
   mandanten: [{ id: "export-probe", name: "Haus Export", einheiten: [{ id: "e1" }], dienstarten: [{ id: "F", name: "Früh", mindest: { mo_do: 0, fr: 0, sa: 0, so: 0 } }],
     personen: [person("l1", "leitung"), person("a1", "mitarbeiter")],
     abweichungen: { "a1|2026-12-01": "F" }, abwesenheiten: [{ id: "ab", personId: "a1", art: "krank", von: "2026-12-01", bis: "2026-12-01", notiz: "Grippe" }],
-    anfragen: [], nachrichten: [], notrufe: [], lohnarten: [{ id: "lz" }],
+    anfragen: [], nachrichten: [], notrufe: [], lohnarten: LOHNARTEN_PRUEF,
     preisgestaltung: { sonder: 10 }, kontakt: "kontakt@kunde.de", anschrift: "Kundenweg 1", ustId: "DE123",
     notiz: "interne Betreibernotiz", raum: "raum-intern", neuesGeheimesFeld: "darf-nicht-raus" },
   { id: "m-zwei", name: "Haus Zwei", einheiten: [{ id: "e1" }], personen: [person("f1", "leitung")] }] };
@@ -89,7 +94,7 @@ async function ausgabe(name, token, inhalt, hr) {
   const hrDa = ["IBAN-a1", "ST-a1", "SV-a1", "Mutter von a1", "alt-a1@"].filter((s) => text.includes(s));
   pruef(`${name}: Personaldaten ${hr ? "enthalten" : "nicht enthalten"}`, hr ? hrDa.length === 5 : hrDa.length === 0, hrDa.join(", "));
   pruef(`${name}: Planungsdaten, Sammlungen und lohnarten vollständig`, a && a.personalnummer === "PN-a1"
-    && v.bestand.mandanten[0].abwesenheiten[0].notiz === "Grippe" && v.bestand.mandanten[0].lohnarten.length === 1
+    && v.bestand.mandanten[0].abwesenheiten[0].notiz === "Grippe" && JSON.stringify(v.bestand.mandanten[0].lohnarten) === JSON.stringify(LOHNARTEN_PRUEF)
     && v.bestand.mandanten[0].abweichungen["a1|2026-12-01"] === "F");
 }
 
