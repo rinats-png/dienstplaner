@@ -662,9 +662,16 @@ describe("S. Schalter CENTRIC_SCHICHTMODELL_WIRKUNG (Vorgabe AUS; PR 2: verbunde
        definiert es aus schichtmodellWirkungAn, einrichten.mjs liest den Schalter nur für die Warnung „Stichtag fehlt“. */
     /* E-9/M-6 (bewusst eingeordnet): schichtmodell-sperre.mjs fragt schichtmodellWirkungWirksam nur, um den Wirkungsbeginn
        je Betrieb festzuschreiben und für /einrichten anzuzeigen — sie setzt die Quelle nicht (kein schichtmodellWirkungSetzen). */
+    /* W71 (bewusst eingeordnet): planer-auftrag.mjs fragt schichtmodellWirkungWirksam nur, um den Zustand je Betrieb für den
+       Planer-Faden als DATEN zu ermitteln (planwirkungFuerFaden) — sie setzt die Quelle nicht. Der Faden rechnet damit über
+       mitPlanwirkung (fachpruefung.mjs, nur für die Dauer eines Laufs); diesen Weg ruft im Server-Code allein der Faden. */
     const treffer = [...dateien("server"), ...dateien("src")].filter((r) => /schichtmodellWirkungSetzen|schichtmodellWirkung(An|Wirksam)\s*\(/.test(readFileSync(path.join(wurzel, r), "utf8")));
     expect(treffer.sort()).toEqual(["server/funktionen/daten.mjs", "server/funktionen/einrichten.mjs", "server/lib/fachpruefung.mjs",
-      "server/lib/schalter.mjs", "server/lib/schichtmodell-sperre.mjs", "server/lib/schichtmodell-wirkung.mjs", "src/speicher.js"]);
+      "server/lib/planer-auftrag.mjs", "server/lib/schalter.mjs", "server/lib/schichtmodell-sperre.mjs", "server/lib/schichtmodell-wirkung.mjs", "src/speicher.js"]);
+    expect(readFileSync(path.join(wurzel, "server/lib/planer-auftrag.mjs"), "utf8")).not.toMatch(/schichtmodellWirkungSetzen|schichtmodellStichtagSetzen|mitPlanwirkung/);
+    const mitPw = [...dateien("server"), ...dateien("src")].filter((r) => /mitPlanwirkung\s*\(/.test(readFileSync(path.join(wurzel, r), "utf8")));
+    expect(mitPw.sort()).toEqual(["server/lib/fachpruefung.mjs", "server/lib/planer-rechenworker.mjs"]);
+    expect(readFileSync(path.join(wurzel, "server/lib/planer-rechenworker.mjs"), "utf8").match(/mitPlanwirkung\(([^,)]*)/g)).toEqual(["mitPlanwirkung(a.wirkung"]);
     expect(readFileSync(path.join(wurzel, "server/lib/schichtmodell-sperre.mjs"), "utf8")).not.toMatch(/schichtmodellWirkungSetzen/);
     expect(readFileSync(path.join(wurzel, "server/lib/schalter.mjs"), "utf8")).toContain("export const schichtmodellWirkungAn = () => process.env.CENTRIC_SCHICHTMODELL_WIRKUNG === \"true\"");
     expect(readFileSync(path.join(wurzel, "server/lib/fachpruefung.mjs"), "utf8").match(/schichtmodellWirkungSetzen\(/g)).toHaveLength(1);

@@ -28,6 +28,8 @@ import { IST_EINGEFROREN } from "./isteinfrieren.mjs";
 import { bestandLesenStreng } from "./bestand.mjs";
 import { eigenerMandant } from "./rechte.mjs";
 import { planerLageAnmelden } from "./gesund.mjs";
+import { schichtmodellWirkungWirksam } from "./schalter.mjs";
+import { wirkungsbeginnServer, wirkungsRaum } from "./schichtmodell-sperre.mjs";
 
 /** Standardwerte im Betrieb (vorläufig, FREIGABE OFFEN). Sie passen mit zwei Fäden in das Containerlimit 2048m (SPEICHER_BUDGET, Betreiberentscheidung 2026-11-30).
     Laufzeit: gemessen 31,5 s (Median, Maximum 35,4 s) bei 160 Personen und 28–40 s ab 250 Personen, wenn das Aufwandsbudget endet
@@ -301,6 +303,24 @@ function ende(a, zustand, code, status = null, daten = null) {
 }
 
 /**
+ * W71 [S]: der wirksame Zustand der Planwirkung für diesen Betrieb, ermittelt im Hauptprozess unter dem Raum der Anfrage — als Daten für
+ * den Faden (der weder Schalter noch Raum kennt). Schalter aus: AUS. An: der Stichtag des Betriebs (wirkungsbeginnServer: Raum UND
+ * Betrieb freigegeben, festgeschrieben) — nur, wenn der Raum der Anfrage der Raum des Auftrags ist; sonst gesperrt (false).
+ * @param {any} m @param {any} raum @returns {Readonly<{ an: boolean, raum: string | null, betrieb: string | null, stichtag: string | false | null }>}
+ */
+export function planwirkungFuerFaden(m, raum) {
+  if (!schichtmodellWirkungWirksam()) return Object.freeze({ an: false, raum: null, betrieb: null, stichtag: null });
+  const r = typeof raum === "string" && raum ? raum : null;
+  const betrieb = m && typeof m === "object" && typeof m.id === "string" ? m.id : null;
+  let stichtag = /** @type {string | false} */ (false);
+  try {
+    const st = r !== null && r === wirkungsRaum() ? wirkungsbeginnServer(m) : false;
+    stichtag = typeof st === "string" ? st : false;
+  } catch { stichtag = false; }
+  return Object.freeze({ an: true, raum: r, betrieb, stichtag });
+}
+
+/**
  * Auftrag einreihen. Rechte, Freigabe, Besitz, Mandant, Abschluss und Sichtbarkeit hat der Aufrufer VORHER geprüft.
  * `abschluss(ergebnis)` baut nach dem Rechnen im Hauptfaden den Datensatz: { zustand: "fertig"|"fehlgeschlagen"|"veraltet", code?, status, daten }.
  * @param {{ art: "vorschlag" | "verbessern", besitz: any, m: any, ym: string, heute: string, basis: string, optionen?: Record<string, any>,
@@ -312,7 +332,8 @@ export function auftragStarten(e) {
   const aktiv = [...AUFTRAEGE.values()].filter((a) => a.endeMs === null).length;
   if (aktiv >= AUFTRAG_HOECHST.gesamt) return { ok: false, code: "planer-ausgelastet", grund: "gesamt" };
   const p = pool();
-  const r = p.einreihen({ art: e.art, besitz: e.besitz, bestand: projektionFuerFaden(e.m), ym: e.ym, heute: e.heute, optionen: e.optionen });
+  const r = p.einreihen({ art: e.art, besitz: e.besitz, bestand: projektionFuerFaden(e.m), ym: e.ym, heute: e.heute, optionen: e.optionen,
+    wirkung: planwirkungFuerFaden(e.m, e.besitz && e.besitz.raum) });
   if (!r.ok) return { ok: false, code: r.code === C.ausgelastet ? "planer-ausgelastet" : r.code === C.geschlossen ? "planer-geschlossen" : "pruefung-fehlgeschlagen",
     ...(r.code === C.ausgelastet && r.grund ? { grund: r.grund } : {}) };
   /* Die Projektion muss dieselbe Planungsgrundlage haben wie der volle Betrieb — sonst fail closed (nichts rechnen). */

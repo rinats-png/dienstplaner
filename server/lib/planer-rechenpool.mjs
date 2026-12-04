@@ -122,6 +122,17 @@ const TAG = /^\d{4}-\d{2}-\d{2}$/;
 const ZUSTAENDE = Object.freeze({ wartet: "wartet", laeuft: "laeuft", fertig: "fertig", fehler: "fehler", abgebrochen: "abgebrochen" });
 const istObjekt = (x) => x !== null && typeof x === "object" && !Array.isArray(x);
 const textOk = (x) => typeof x === "string" && x.length > 0 && x.length <= 200;
+/** W71: Planwirkung ohne Angabe = AUS. */
+export const PLANWIRKUNG_AUS = Object.freeze({ an: false, raum: null, betrieb: null, stichtag: null });
+/** W71: Form der mitgegebenen Planwirkung { an, raum, betrieb, stichtag } (Daten, kein Schalter); fehlt sie: AUS; falsche Form: null. */
+export function planwirkungForm(/** @type {any} */ w) {
+  if (w === undefined) return PLANWIRKUNG_AUS;
+  if (!istObjekt(w) || typeof w.an !== "boolean") return null;
+  const raum = w.raum ?? null, betrieb = w.betrieb ?? null, stichtag = w.stichtag ?? null;
+  if (!(raum === null || textOk(raum)) || !(betrieb === null || textOk(betrieb))
+    || !(stichtag === null || stichtag === false || (typeof stichtag === "string" && TAG.test(stichtag)))) return null;
+  return Object.freeze({ an: w.an, raum, betrieb, stichtag });
+}
 
 /**
  * Grenzen aus Rohwerten: je Schlüssel eine ganze Zahl im Bereich, sonst der Vorgabewert. Unbekannte Schlüssel zählen nicht.
@@ -425,7 +436,7 @@ export function rechenpoolErzeugen(einst = {}) {
       a.zeitgeber = setTimeout(() => { if (fz.auftrag === a) { fz.auftrag = null; beenden(a, ZUSTAENDE.fehler, C.zeit); fadenWeg(fz); verteilen(); } }, G.laufzeitMs);
       a.zeitgeber.unref();
       try {
-        f.worker.postMessage({ typ: "rechnen", id: a.id, art: a.art, bestand: a.bestand, ym: a.ym, heute: a.heute, optionen: a.optionen, umgebung: a.umgebung,
+        f.worker.postMessage({ typ: "rechnen", id: a.id, art: a.art, bestand: a.bestand, ym: a.ym, heute: a.heute, optionen: a.optionen, umgebung: a.umgebung, wirkung: a.wirkung,
           speicherHoechstMb: speicherHoechstMb(G) });
       } catch {
         f.auftrag = null; beenden(a, ZUSTAENDE.fehler, C.ausfall); fadenWeg(f); continue;
@@ -444,7 +455,8 @@ export function rechenpoolErzeugen(einst = {}) {
     grenzen: G,
     /**
      * Auftrag einreihen. Rechte prüft der Aufrufer vorher. Der Bestand wird sofort kopiert (spätere Änderungen wirken nicht).
-     * @param {{ art: string, besitz: { raum: string, mandantId: string, wer: string }, bestand: any, ym: string, heute: string, optionen?: Record<string, any> }} e
+     * @param {{ art: string, besitz: { raum: string, mandantId: string, wer: string }, bestand: any, ym: string, heute: string, optionen?: Record<string, any>,
+     *   wirkung?: any }} e  wirkung: W71, Planwirkung als Daten (planwirkungForm); fehlt sie: AUS
      * @returns {{ ok: true, auftragId: string, basis: string, wiederverwendet: null | "laufend" | "fertig" } | { ok: false, code: string, grund?: string }}
      */
     einreihen(e) {
@@ -455,6 +467,8 @@ export function rechenpoolErzeugen(einst = {}) {
         return { ok: false, code: C.ungueltig };
       const optionen = optionenPruefen(e.art, e.optionen, arten);
       if (!optionen) return { ok: false, code: C.ungueltig, grund: "optionen" };
+      const wirkung = planwirkungForm(e.wirkung);
+      if (!wirkung) return { ok: false, code: C.ungueltig, grund: "wirkung" };
       aufraeumen();
       /* C1: Größe der Kopie VOR dem Kopieren schätzen (obere Schranke, höchstens O(Grenze)); passt sie nicht in den Rest der Bytegrenze der
          Warteschlange, wird unten abgewiesen (nach dem Teilen eines laufenden gleichen Auftrags, der keine Kopie braucht). */
@@ -465,7 +479,7 @@ export function rechenpoolErzeugen(einst = {}) {
       if (!basis) return { ok: false, code: C.ungueltig, grund: "basis" };
       const besitz = Object.freeze({ raum: b.raum, mandantId: b.mandantId, wer: b.wer });
       const u = umgebung();
-      const fp = createHash("sha256").update(stabil({ art: e.art, ym: e.ym, heute: e.heute, basis, optionen, umgebung: u })).digest("hex");
+      const fp = createHash("sha256").update(stabil({ art: e.art, ym: e.ym, heute: e.heute, basis, optionen, umgebung: u, wirkung })).digest("hex");
       const schluessel = `${besitzKey(besitz)}\u0000${fp}`;
       const laufend = aktivNach.get(schluessel);
       if (laufend) { zaehler.wiederverwendet++; return { ok: true, auftragId: laufend.id, basis, wiederverwendet: "laufend" }; }
@@ -480,7 +494,7 @@ export function rechenpoolErzeugen(einst = {}) {
             : bestandByte === Infinity || warteByte() + bestandByte > G.warteschlangeMb * 1048576 ? "speicher" : null;
       if (grund) { zaehler.abgelehnt++; if (grund === "speicher") zaehler.abgelehntSpeicher++; return { ok: false, code: C.ausgelastet, grund }; }
       const a = {
-        id: `pa-${randomBytes(16).toString("hex")}`, art: e.art, besitzKey: bk, mandantKey: mk, raumKey: rk, schluessel, ym: e.ym, heute: e.heute, optionen, umgebung: u,
+        id: `pa-${randomBytes(16).toString("hex")}`, art: e.art, besitzKey: bk, mandantKey: mk, raumKey: rk, schluessel, ym: e.ym, heute: e.heute, optionen, umgebung: u, wirkung,
         basis, bestand: kopie, bestandByte, zustand: ZUSTAENDE.wartet, code: null, ergebnis: null, groesse: 0, fortschritt: null, startNr: null, endeMs: null, zeitgeber: null,
         /** @type {((x: any) => void)[]} */ wartende: [],
       };
