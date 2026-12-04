@@ -2,5 +2,9 @@
   {
     "datei": "bildersatz.mjs",
     "grund": "Browser-Werkzeug (Playwright, laufender Dev-Server), erzeugt Bilder und prüft nichts; im Kopf der Datei steht ausdrücklich: läuft nicht in CI."
+  },
+  {
+    "datei": "entwurfsmodell-axe-browser.test.js",
+    "grund": "P18-10c (W41): axe-Probe mit ENTWURFSMODELL_AN nur im vitest-Prozess, braucht Chromium (Playwright); die vitest-Jobs der CI haben kein Chromium, und ein E2E-Weg bräuchte einen zweiten Lade-Haken (Wächter W-1). Läuft im lokalen Volllauf (npx vitest run)."
   }
 ]

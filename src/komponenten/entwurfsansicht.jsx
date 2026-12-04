@@ -1,5 +1,7 @@
 /* ==========================================================================
-   P18-10 b — Entwurfsansicht des Monats (WP-23 Option C), eingehängt im Monatsplan (App.jsx, 17399e55, W3).
+   P18-10 b — Entwurfsansicht des Monats (WP-23 Option C). Eingehängt genau einmal in App.jsx als Steckplatz `entwurf` des
+   Monatsplans (monatsplan.jsx, unter der Freigabeleiste; 17399e55, W3), nicht in der Navigation. „Stand vom … (Version N)“
+   für Beschäftigte (P18-10 c) steht nicht hier, sondern in standHinweis (src/lib/entwurfsansicht.js).
 
    Differenzliste (veröffentlicht → Entwurf, Herkunft), Verwerfen je Zelle oder ganz, Konflikt je Zelle lösen
    („Meinen Entwurf behalten“ / „Veröffentlichten Wert übernehmen“) und der Veröffentlichungsdialog in zwei Schritten:

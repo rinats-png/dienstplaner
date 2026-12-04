@@ -1,8 +1,8 @@
 /* ==========================================================================
    P18-10 b — Entwurfsansicht am Client (ENTSCHEIDUNG-ABSCHLUSS-2026-12-03 §4)
 
-   Reine Bibliothek src/lib/entwurfsansicht.js und eine noch nicht eingehängte Komponente
-   (src/komponenten/entwurfsansicht.jsx; Einhängen beschreibt W7 für W3):
+   Reine Bibliothek src/lib/entwurfsansicht.js und die Komponente src/komponenten/entwurfsansicht.jsx
+   (seit 17399e55, W3, im Monatsplan eingehängt; Nachtrag W41 2026-12-04: Kopf nachgeführt, Prüfungen unverändert):
    - Differenzliste: je künftige Entwurfszelle des Monats Person, Tag, veröffentlicht → Entwurf, Herkunft, Konflikt
      (Konfliktmodell 2.5 wie der Server: veröffentlicht ≠ Basis und Entwurf ≠ veröffentlicht).
    - Verwerfen (eine, mehrere, alle Zellen): POST /api/plan-entwurf mit wert null.

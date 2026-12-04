@@ -99,7 +99,7 @@ describe("P18-1 verhaltensneutral: niemand liest den Kern", () => {
     /* P18-8a: plan-sofort.mjs (dunkle Route). P18-7: plan-entwurf.mjs (dunkle Route und PUT-Sperre, beide nur mit der Konstante). */
     /* P18-10a: sicht.mjs (entwurfLesesicht) und rechte.mjs (Antwort, Schreibsperre) — die Lesesicht nur mit der Konstante
        und der Marke (Test p18-10a); die Sperre nimmt nur die gespeicherten Felder, die ohne Schalter nie entstehen. */
-    /* P18-10b: src/lib/entwurfsansicht.js — ohne ENTWURFSMODELL_AN leer (Test p18-10b, dunkel; Komponente nicht eingehängt). */
+    /* P18-10b: src/lib/entwurfsansicht.js — ohne ENTWURFSMODELL_AN leer (Test p18-10b, dunkel; Komponente seit 17399e55 im Monatsplan eingehängt, selbst dunkel). */
     /* Entscheidung 4: einsatz-zusagen.mjs (dunkle Route, Test p18-11). A-4: entwurfsmodell-aktivierung.mjs (dunkle Routen, Test p18-14). */
     /* P18-11 (W33): entwurfsmodell-migration.mjs (dunkle Routen Migration und Rückweg, nur mit der Konstante; Test p18-11m). */
     /* P18-12: planer-entwurfsziel.mjs — Intelligence schreibt im Monat mit Version in den Entwurf; nur mit der Konstante und der Marke (Test p18-12). */
