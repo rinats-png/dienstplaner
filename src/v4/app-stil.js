@@ -227,7 +227,7 @@ html[data-v4-app] .btn-ok:hover{background:var(--v4-accent-hi); border-color:var
 /* 41 Datenschutz: Fristen über die volle Breite, darunter Löschlauf und Auskunft gleich breit (unter 1100 px untereinander). */
 :root[data-v4-app] .ds-raster{display:grid; gap:18px; min-width:0;}
 :root[data-v4-app] .ds-zwei{display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:18px; align-items:start;}
-:root[data-v4-app] .ds-notiz{margin:-6px 2px 0; font-size:12.5px; line-height:1.5; color:var(--v4-dim); max-width:90ch;}
+:root[data-v4-app] .ds-notiz{margin:-8px 2px 0; font-size:12.5px; line-height:1.5; color:var(--v4-dim); max-width:90ch;}
 /* 41 (W9-Befund): Personenauswahl als graues Feld wie die Referenz; nur die Grundfarbe, der Pfeil bleibt. */
 :root[data-v4-app] .ds-zwei .sel{background-color:var(--v4-flaeche-still);}
 @media (max-width: 1100px){ :root[data-v4-app] .ds-zwei{grid-template-columns:minmax(0, 1fr);} }
@@ -277,7 +277,7 @@ html[data-v4-app] .btn-ok:hover{background:var(--v4-accent-hi); border-color:var
   padding:16px 16px 18px; color:var(--v4-text); background:var(--v4-flaeche); border:2px solid transparent;
   border-radius:var(--v4-r-kachel); box-shadow:var(--v4-schatten);}
 :root[data-v4-app] .rechtskarte.an{border-color:var(--v4-accent);}
-:root[data-v4-app] .rechtskarte-kopf{display:flex; align-items:center; justify-content:space-between; margin-bottom:6px;}
+:root[data-v4-app] .rechtskarte-kopf{display:flex; align-items:center; justify-content:space-between; margin-bottom:2px;}
 :root[data-v4-app] .rechtskarte-pfeil{display:inline-flex; align-items:center; justify-content:center; width:32px; height:32px;
   border-radius:var(--v4-r-pille); background:var(--v4-flaeche-still);}
 :root[data-v4-app] .rechtskarte b{font-size:14.5px; font-weight:640;}
@@ -304,6 +304,17 @@ html[data-v4-app] .untertitel{max-width:820px;}
 :root[data-v4-app] .kartenraster.aushangraster{grid-template-columns:repeat(auto-fill, minmax(min(100%, 400px), 1fr)); align-items:stretch;}
 :root[data-v4-app] .aushangraster > .kachel-karte{min-height:360px;}
 :root[data-v4-app] .uv-frist .uv-zahl{font-size:40px;}
+
+/* W70 Designabnahme 41/42 (Referenz 41 Datenschutz, 42 Rechtliches; nur vorhandene Tokens, keine neue Komponente).
+   41: Kartenköpfe von Löschlauf und Auskunft ohne Trennlinie wie die Referenz. 42: Text der Rechtstexte über die volle
+   Kartenbreite (in der Anwendung; das Rechtsfenster der Anmeldung behält 760 px, rechtstexte.jsx bleibt byte-gleich, Pin
+   v4-3b-einstieg unverändert), Entwurfshinweis als ruhige Fläche ohne Seitenstrich, Dokumenttitel größer, §-Zeichen in
+   der Farbe seiner Fläche (Paar nacht/akzent4 wie die Referenz). Inline-Stile des gepinnten Bausteins nur hier überstimmt. */
+:root[data-v4-app] .ds-zwei > .karte > div:first-child{border-bottom-color:transparent !important; padding-bottom:4px !important;}
+:root[data-v4-app] .rechtsinhalt > div{max-width:none !important;}
+:root[data-v4-app] .rechtsinhalt [role="note"]{border:0 !important; border-radius:var(--v4-r-mittel) !important; margin-bottom:22px !important;}
+:root[data-v4-app] .rechtsinhalt h2:first-of-type{font-size:28px !important; letter-spacing:-.02em;}
+:root[data-v4-app] .rechtskarte .symbolfeld{color:var(--v4-nacht);}
 
 /* W37 Abrechnungsdaten (Referenz 36, table.dicht): Spaltenkopf ohne Versalien auf der Kartenfläche (34 px) und Zeilen um
    41 px statt der Rasterzeile (--zeile 48 px). Nur diese Tabelle — raster-stapel trägt allein „Je Person“

@@ -78,30 +78,25 @@ export function Datenschutz({ sitz, akt }) {
 
   /* Designreferenz 41 (W4-Abgleich): oben die drei Fristen als eigene Kacheln über die volle Breite, darunter zwei
      gleich breite Karten — Löschlauf und Auskunft nach Artikel 15 — mit Symbolfeld und Unterzeile im Kopf. Inhalt und
-     Aufrufe unverändert; der Erklärtext zu Artikel 17 steht als leise Zeile unter den Fristen. */
+     Aufrufe unverändert; der Erklärtext zu Artikel 17 steht als leise Zeile unten (W70). */
   return (
     <div className="ds-raster">
       <FristReihe>
         <FristFeldKachel akt={akt} schluessel="plandatenMonate" wert={f.plandatenMonate}
           label="Plandaten"
-          hint={`Schichten, Zeiten, Stempelungen. § 16 Abs. 2 ArbZG verlangt mindestens ${PLANDATEN_MINDEST} Monate.`} />
+          hint={`§ 16 Abs. 2 ArbZG verlangt mindestens ${PLANDATEN_MINDEST} Monate.`} />
         <FristFeldKachel akt={akt} schluessel="stammdatenMonate" wert={f.stammdatenMonate}
           label="Stammdaten nach Austritt"
-          hint="Danach wird die Person anonymisiert, nicht gelöscht — sonst zerfallen alte Pläne." />
+          hint="Danach anonymisiert, nicht gelöscht." />
         <FristFeldKachel akt={akt} schluessel="gruendeMonate" wert={f.gruendeMonate}
           label="Abwesenheitsgründe"
-          hint="Freitexte sind Gesundheitsangaben nach Artikel 9 DSGVO und gehören am kürzesten aufbewahrt." />
+          hint="Gesundheitsangaben nach Artikel 9 DSGVO." />
       </FristReihe>
-      <p className="ds-notiz">
-        Artikel 17 DSGVO verlangt, dass personenbezogene Daten gelöscht werden,
-        sobald der Zweck entfällt. Drei Fristen, drei verschiedene Eingriffe —
-        und alle drei sind hier nachrechenbar, bevor etwas geschieht.
-      </p>
       {v.warnung && <Hinweisband ton="danger" style={{ boxShadow: "none", marginBottom: 0 }}>{v.warnung}</Hinweisband>}
 
       <div className="ds-zwei">
       <Card>
-        <CardHead right={<Pill size="sm" tone={v.gesamt ? "warn" : "ok"}>{v.gesamt ? `${v.gesamt} fällig` : "nichts fällig"}</Pill>}>
+        <CardHead right={v.gesamt ? <Pill size="sm" tone="warn">{`${v.gesamt} fällig`}</Pill> : null}>
           <span className="kartenkopf"><span className={`symbolfeld klein ${v.gesamt ? "warn" : "a2"}`}><Icon n={v.gesamt ? "warnung" : "haken"} size={17} /></span>
             <span>Löschlauf<small>von Hand ausgelöst · die Vorschau rechnet wie der Lauf</small></span></span></CardHead>
         <div style={{ padding: "var(--pad-y) var(--pad-x) calc(var(--pad-y) + 8px)", display: "grid", gap: 18 }}>
@@ -158,5 +153,18 @@ export function Datenschutz({ sitz, akt }) {
       {/* W36 (Referenz 41): Löschlauf und Auskunft stehen wie in der Referenz direkt unter den Fristen; die Lohnunterlagen
           (eigene Aufbewahrungsklasse, in der Referenz nicht gezeigt) folgen darunter. Inhalt und Aufruf unverändert. */}
       <LohnFrist wert={f.lohnunterlagenMonate} zurueck={v.lohnunterlagenZurueckgehalten} akt={akt} />
+      {/* W70 (Referenz 41): Erklärungen, die vorher im Untertitel und in den Fristkacheln standen, als leise Zeilen unten —
+          die Kacheln tragen wie die Referenz nur eine kurze Zeile; kein Inhalt entfällt. */}
+      <p className="ds-notiz">
+        Plandaten sind Schichten, Zeiten und Stempelungen. Nach der Stammdatenfrist wird eine Person anonymisiert, nicht
+        gelöscht — sonst zerfallen alte Pläne. Freitexte zu Abwesenheiten sind Gesundheitsangaben und werden am kürzesten
+        aufbewahrt.
+      </p>
+      <p className="ds-notiz">
+        Artikel 17 DSGVO verlangt, dass personenbezogene Daten gelöscht werden,
+        sobald der Zweck entfällt. Drei Fristen, drei verschiedene Eingriffe —
+        und alle drei sind hier nachrechenbar, bevor etwas geschieht. Was hier steht, ist nachgerechnet — die Vorschau
+        benutzt denselben Code wie die Ausführung.
+      </p>
     </div>);
 }

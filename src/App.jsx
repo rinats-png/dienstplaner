@@ -1999,11 +1999,11 @@ function AppInnen() {
             {aktiveView === "einstellungen" && <Einstellungen sitz={sitz} akt={akt} gehZu={setView} />}
             {aktiveView === "hilfe" && <Hilfe sitz={sitz} gehZu={setView} />}
             {aktiveView === "datenschutz" && <div>
-              <H1 sub="Aufbewahrungsfristen, Löschlauf und Auskunft nach Artikel 15. Was hier steht, ist nachgerechnet — die Vorschau benutzt denselben Code wie die Ausführung.">
+              <H1 sub="Aufbewahrungsfristen, Löschlauf und Auskunft nach Artikel 15.">
                 Datenschutz</H1>
               <Datenschutz sitz={sitz} akt={akt} /></div>}
             {aktiveView === "rechtliches" && <div>
-              <H1 sub="Impressum, Datenschutzerklärung, Geschäftsbedingungen und die Unterlagen zur Auftragsverarbeitung. Änderungen an diesen Texten geschehen an einer Stelle — im Ordner rechtliches/ — und erscheinen hier.">
+              <H1 sub="Impressum, Datenschutzerklärung, Geschäftsbedingungen und Auftragsverarbeitung an einem Ort.">
                 Rechtliches</H1>
               <Rechtliches flaeche /></div>}
             {aktiveView === "selbstplan" && <Selbstplanung sitz={sitz} akt={akt} gehZu={setView} />}
