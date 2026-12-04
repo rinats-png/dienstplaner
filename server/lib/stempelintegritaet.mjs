@@ -135,6 +135,33 @@ function bekannteIstStaende(gespeichertE, stempel) {
 }
 
 /**
+ * W78 F4: Ändert die Übermittlung die Ist-Erfassung einer Person, die die handelnde Person selbst sein kann? Gilt für
+ * gestempelte und ungestempelte Tage (gewöhnliche Erfassung, Stapelbestätigung), über PUT und den Teilweg. Was die
+ * eigene Person ist, entscheidet der Aufrufer (`eigen`, mit Zweitidentität über die Personalnummer). Unverändert
+ * mitgeschickte Einträge und vom Datenschutzlauf gelöschte (Frist abgelaufen) sind kein Widerspruch.
+ * @param {object|null} altM gespeicherter Betrieb @param {object} neuM übermittelter Betrieb
+ * @param {(personId: string) => boolean} eigen @param {{heute?: string, loeschlauf?: boolean}} [o]
+ * @returns {null | {grund: string, schluessel: string}}
+ */
+export function selbstErfassungWiderspruch(altM, neuM, eigen, o = {}) {
+  if (!objekt(neuM) || !("erfassung" in neuM) || !objekt(neuM.erfassung) || typeof eigen !== "function") return null;
+  const altE = altM && objekt(altM.erfassung) ? altM.erfassung : {};
+  const stich = o.heute && altM ? loeschStichtag(altM, o.heute) : null;
+  for (const [k, e] of Object.entries(neuM.erfassung)) {
+    const pid = String(k).split("|")[0];
+    if (!eigen(pid)) continue;
+    const a = altE[k];
+    if (e === a || gleich(e, a)) continue;
+    if (!objekt(e)) {
+      if (a === undefined && (e === null || e === undefined)) continue;
+      if (stich && tagVon(k) && tagVon(k) < stich) continue;
+    }
+    return { grund: SELBSTKORREKTUR_TEXT, schluessel: k };
+  }
+  return null;
+}
+
+/**
  * Widerspricht die Übermittlung eines Betriebs seinen gespeicherten Stempeln?
  * @param {object|null} altM  gespeicherter Betrieb (null: neu angelegt)
  * @param {object} neuM       übermittelter Betrieb, wie gesendet
@@ -455,6 +482,16 @@ export function zeitumstellungSperre(alt, start, ende, stempel, datum) {
   return null;
 }
 
+/* W78 F4 (ENTSCHEIDUNG-BETREIBER-2026-12-04-1500.md F4, R9 „sperren statt zählen“): Wer die eigene Zeit korrigiert oder
+   einen eigenen Antrag genehmigt — dieselbe Kennung, eine zweite Identität derselben Person (Personalnummer, vom Aufrufer
+   geprüft) oder ein Zugang ohne Person (kann die eigene Zeit sein) —, bekommt 403 SELBSTKORREKTUR. Den Antrag stellen
+   darf jede Person; genehmigt wird er von einer anderen Person, im Ein-Personen-Betrieb nur über die Betreiberfreigabe. */
+export const SELBSTKORREKTUR = "SELBSTKORREKTUR";
+export const SELBSTKORREKTUR_TEXT = "Die eigene Arbeitszeit korrigiert oder genehmigt eine andere Person. "
+  + "Bitte einen Korrekturantrag stellen; ihn entscheidet eine andere Person der Leitung oder Planung.";
+export const SELBSTKORREKTUR_OHNE_PERSON = "Dieser Zugang ist keiner Person zugeordnet und könnte die eigene Zeit korrigieren. "
+  + "Stempelkorrekturen und Genehmigungen nur aus einem persönlichen Zugang.";
+
 /**
  * Eine Korrektur prüfen und als Ereignis anhängen.
  * @param {object} m  gespeicherter Betrieb
@@ -462,8 +499,8 @@ export function zeitumstellungSperre(alt, start, ende, stempel, datum) {
  * @param {{personId: string|null, name: string|null, rolle: string}} wer
  * @param {Date} jetzt
  * @param {string} id
- * @param {{antrag?: {id: string, vonPersonId: (string|number|null)}, nachWiederoeffnung?: (string|null), gleicheIdentitaet?: boolean}} [opt]  gleicheIdentitaet: handelnde und betroffene Person sind dieselbe (Personalnummer, vom Aufrufer geprüft; W67); antrag: die Korrektur geht auf diesen Antrag zurück (WP-14); nachWiederoeffnung: Kennung der Wiederöffnung des Monats (WP-16)
- * @returns {{status: number, grund: string} | {mandant: object, eintrag: object, erfassung: object, ereignis: object, hinweis: (string|null), hinweise: Array<{code: string, text: string}>}}
+ * @param {{antrag?: {id: string, vonPersonId: (string|number|null)}, nachWiederoeffnung?: (string|null), gleicheIdentitaet?: boolean, betreiberFreigabe?: {grund: string}}} [opt]  gleicheIdentitaet: handelnde und betroffene Person sind dieselbe (Personalnummer, vom Aufrufer geprüft; W67); antrag: die Korrektur geht auf diesen Antrag zurück (WP-14); nachWiederoeffnung: Kennung der Wiederöffnung des Monats (WP-16); betreiberFreigabe: W78 F4 — Genehmigung eines Antrags im Ein-Personen-Betrieb durch den Betreiber (frischer zweiter Faktor, Grund; nur vom Server gesetzt)
+ * @returns {{status: number, grund: string, code?: string} | {mandant: object, eintrag: object, erfassung: object, ereignis: object, hinweis: (string|null), hinweise: Array<{code: string, text: string}>}}
  */
 export function korrekturAnhaengen(m, k, wer, jetzt, id, opt = {}) {
   const { personId, datum, start, ende } = k || {};
@@ -482,6 +519,12 @@ export function korrekturAnhaengen(m, k, wer, jetzt, id, opt = {}) {
     return { status: 422, grund: `Eine Korrektur braucht einen Grund (${KORREKTUR_GRUND_MIN}–${KORREKTUR_GRUND_MAX} Zeichen).` };
   if (!(m.personen || []).some((p) => p && String(p.id) === String(personId)))
     return { status: 404, grund: "Person nicht gefunden." };
+  /* W78 F4: keine Korrektur und keine Genehmigung in eigener Sache — gesperrt, nicht mehr nur gezählt (vorher W67:
+     Kennzeichen selbstfreigabe/selbstfreigabeMoeglich). Ausnahme nur die Betreiberfreigabe (opt.betreiberFreigabe). */
+  const betreiberFreigabe = objekt(opt.betreiberFreigabe) && typeof opt.betreiberFreigabe.grund === "string" ? opt.betreiberFreigabe : null;
+  const werId = wer && wer.personId !== undefined && wer.personId !== null && String(wer.personId) !== "" ? String(wer.personId) : null;
+  if (!betreiberFreigabe && (werId === null || werId === String(personId) || opt.gleicheIdentitaet === true))
+    return { status: 403, code: SELBSTKORREKTUR, grund: werId === null ? SELBSTKORREKTUR_OHNE_PERSON : SELBSTKORREKTUR_TEXT };
   const schluessel = `${personId}|${datum}`;
   const stempel = (m.einstempeln || {})[schluessel];
   if (!objekt(stempel))
@@ -548,15 +591,11 @@ export function korrekturAnhaengen(m, k, wer, jetzt, id, opt = {}) {
     ...(opt.antrag ? { antrag: opt.antrag } : {}),
     /* WP-16: im wiedergeöffneten Monat die Kennung der Wiederöffnung — nachvollziehbar, dass nach einem Abschluss korrigiert wurde. */
     ...(opt.nachWiederoeffnung ? { nachWiederoeffnung: String(opt.nachWiederoeffnung) } : {}),
-    /* N2 (WP-14b): Die handelnde Person korrigiert bzw. genehmigt die eigene Zeit. Nur ein Kennzeichen —
-       ob das ohne zweite Person zulässig ist (Vier-Augen), ist eine offene Entscheidung; das Recht bleibt. */
-    /* W67 (Opus-Review R9): auch eine zweite Person derselben Leitung — die Identität (Personalnummer, lohnfreigabe-vergabe.mjs
-       selbeIdentitaet) prüft der Aufrufer und übergibt sie als opt.gleicheIdentitaet: Diese Datei liegt im Importbaum des Planers,
-       der Personalnummern nie liest (intelligence-planer-projektion.test.js). Ein Zugang ohne Person kann die eigene Zeit sein —
-       als „Selbstfreigabe möglich“ gekennzeichnet, im Monatsabschluss mitgezählt. */
-    ...((wer && wer.personId !== undefined && wer.personId !== null && String(wer.personId) === String(personId)) || opt.gleicheIdentitaet === true
-      ? { selbstfreigabe: true } : {}),
-    ...(!wer || wer.personId === undefined || wer.personId === null || String(wer.personId) === "" ? { selbstfreigabeMoeglich: true } : {}),
+    /* N2 (WP-14b) / W67 R9: Kennzeichen selbstfreigabe und selbstfreigabeMoeglich tragen nur noch ältere Ereignisse
+       (W78 F4: gesperrt, oben). Die Identität (Personalnummer) prüft weiter der Aufrufer (opt.gleicheIdentitaet): Diese
+       Datei liegt im Importbaum des Planers, der Personalnummern nie liest (intelligence-planer-projektion.test.js). */
+    /* W78 F4: Genehmigung durch den Betreiber (Ein-Personen-Betrieb) — wer (Betreiber) und wann stehen am Ereignis. */
+    ...(betreiberFreigabe ? { betreiberFreigabe: { grund: String(betreiberFreigabe.grund) } } : {}),
     ...(umstellungAusnahme ? { zeitumstellungAusnahme: true, zeitumstellungGrund: String(k.zeitumstellungGrund).trim() } : {}),
   };
   /* Die gültige Pause: die genannte, sonst die zuletzt erfasste, sonst die der geplanten Dienstart. */

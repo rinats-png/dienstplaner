@@ -45,18 +45,15 @@ describe("W67 R9 Nachbesserung 2: Zweitidentität und Codes ohne Person", () => 
     const t = readFileSync(new URL("../server/funktionen/daten.mjs", import.meta.url), "utf8");
     expect(t).toContain("gleicheIdentitaet: gleicheIdentitaet(mK, s.person ?? null, rumpfK.personId)");
   });
-  it("gleiche Personalnummer, andere Kennung: Selbstfreigabe (wie die Lohnfreigabe)", () => {
+  /* W78 F4 (ENTSCHEIDUNG-BETREIBER-2026-12-04-1500.md F4): gesperrt statt gekennzeichnet — vorher 200 mit selbstfreigabe bzw.
+     selbstfreigabeMoeglich. Die Erkennung (gleicheIdentitaet, Code ohne Person) bleibt dieselbe. */
+  it("gleiche Personalnummer, andere Kennung: 403 SELBSTKORREKTUR (W78 F4; vorher Selbstfreigabe gekennzeichnet)", () => {
     const r = korrigiere(betrieb(), { personId: "l2", name: "Zweitkonto", rolle: "leitung" });
-    if ("status" in r) throw new Error(r.grund);
-    expect(r.ereignis.selbstfreigabe).toBe(true);
-    expect(selbstfreigabenImMonat(r.mandant, "2026-10")).toBe(1);
+    expect([r.status, r.code]).toEqual([403, "SELBSTKORREKTUR"]);
   });
-  it("Code ohne Person (wer.personId null): als „Selbstfreigabe möglich“ gekennzeichnet und gezählt", () => {
+  it("Code ohne Person (wer.personId null): 403 SELBSTKORREKTUR (W78 F4; vorher „Selbstfreigabe möglich“)", () => {
     const r = korrigiere(betrieb(), { personId: null, name: "Leitungscode", rolle: "leitung" });
-    if ("status" in r) throw new Error(r.grund);
-    expect(r.ereignis.selbstfreigabeMoeglich).toBe(true);
-    expect(r.ereignis.selbstfreigabe).toBeUndefined();
-    expect(selbstfreigabenImMonat(r.mandant, "2026-10")).toBe(1);
+    expect([r.status, r.code]).toEqual([403, "SELBSTKORREKTUR"]);
   });
   it("andere Person mit anderer Personalnummer: kein Kennzeichen, nicht gezählt", () => {
     const r = korrigiere(betrieb(), { personId: "a1", name: "Andere", rolle: "planer" });
@@ -72,17 +69,27 @@ describe("W67 R9 Nachbesserung 2: Zweitidentität und Codes ohne Person", () => 
   });
 });
 
-/* Abgeschlossener Monat mit zwei Selbstfreigaben; Erstfreigabe des Lohnexports durch p1 liegt vor, die zweite Person bestätigt. */
+/* Abgeschlossener Monat mit zwei Selbstfreigaben; Erstfreigabe des Lohnexports durch p1 liegt vor, die zweite Person bestätigt.
+   W78 F4: Neue Selbstkorrekturen sind gesperrt; bestehende bleiben unverändert und zählen weiter. Darum hier Altbestand: die
+   Korrektur entsteht über korrekturAnhaengen durch eine andere Leitung (l3) und trägt dann handelnde Person und Kennzeichen
+   wie vor W78 (selbstfreigabe bzw. selbstfreigabeMoeglich). */
+const altbestand = (m, k, patch) => {
+  const e = m.einstempeln[k];
+  return { ...m, einstempeln: { ...m.einstempeln, [k]: { ...e, korrekturen: [...e.korrekturen.slice(0, -1), { ...e.korrekturen.at(-1), ...patch }] } } };
+};
+const L3 = { personId: "l3", name: "Zweite Leitung", rolle: "leitung" };
 function abgeschlossen() {
   const m = betrieb();
-  const r1 = korrigiere(m, { personId: "p1", name: "Eins", rolle: "leitung" });
+  const r1 = korrigiere(m, L3);
   if ("status" in r1) throw new Error(r1.grund);
-  const m2 = { ...r1.mandant, einstempeln: { ...r1.mandant.einstempeln, "a1|2026-10-27": st("06:00", "13:00") },
-    erfassung: { ...r1.mandant.erfassung, "a1|2026-10-27": { start: "06:00", ende: "13:00", bestaetigt: false } } };
+  const m1 = altbestand(r1.mandant, "p1|2026-10-28", { wer: { personId: "p1", name: "Eins", rolle: "leitung" }, selbstfreigabe: true });
+  const m2 = { ...m1, einstempeln: { ...m1.einstempeln, "a1|2026-10-27": st("06:00", "13:00") },
+    erfassung: { ...m1.erfassung, "a1|2026-10-27": { start: "06:00", ende: "13:00", bestaetigt: false } } };
   const r2 = korrekturAnhaengen(m2, { personId: "a1", datum: "2026-10-27", start: "06:00", ende: "14:00", pause: 30, grund: "Zeit laut Dienstbuch korrigiert" },
-    { personId: null, name: "Leitungscode", rolle: "leitung" }, JETZT, "k-2");
+    L3, JETZT, "k-2");
   if ("status" in r2) throw new Error(r2.grund);
-  const ab = abschliessen(r2.mandant, { monat: "2026-10" }, { personId: "p1", name: "Eins", rolle: "leitung" }, JETZT, "ma-1", "2026-11-05");
+  const m3 = altbestand(r2.mandant, "a1|2026-10-27", { wer: { personId: null, name: "Leitungscode", rolle: "leitung" }, selbstfreigabeMoeglich: true });
+  const ab = abschliessen(m3, { monat: "2026-10" }, { personId: "p1", name: "Eins", rolle: "leitung" }, JETZT, "ma-1", "2026-11-05");
   if ("status" in ab) throw new Error(ab.grund);
   return ab.mandant;
 }

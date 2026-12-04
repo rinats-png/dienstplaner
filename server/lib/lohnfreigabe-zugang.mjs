@@ -104,8 +104,11 @@ export async function personHatAltenZugang(store, wo, jetztMs) {
   const grenze = jetztMs - MINDESTALTER_TAGE * TAG_MS;
   try {
     const zugaenge = [];
+    /* W78 F4 (Opus 3a): ein Platzhaltercode (Selbststart, nicht Leitung — zugangsinventur.mjs platzhalterZugang) ist nicht
+       personengebunden und zählt nie als persönlicher Zugang. */
     for (const [schluessel, k] of Object.entries(await alleKontenStreng(store)))
-      if (k && k.bestand === wo.raum && String(k.person) === String(wo.person)) zugaenge.push({ art: "code", roh: schluessel });
+      if (k && k.bestand === wo.raum && String(k.person) === String(wo.person) && !(k.selbstAngelegt === true && k.rolle !== "leitung"))
+        zugaenge.push({ art: "code", roh: schluessel });
     for (const mg of await mitgliedschaftenDesRaums(store, wo.raum, { nurAktive: true }))
       if (String(mg.person) === String(wo.person)) zugaenge.push({ art: "konto", roh: mg.accountId });
     for (const z of zugaenge) if (zugangAltGenug(await zugangPruefen(store, z, wo), grenze)) return true;

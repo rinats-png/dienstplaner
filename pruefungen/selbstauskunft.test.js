@@ -18,6 +18,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { bestandFuerRolle, zusammenfuehren } from "../server/lib/rechte.mjs";
 import { offenePunkte } from "../server/lib/monatsabschluss.mjs";
+import { ALT_ANGELEGT, alterZugang } from "./entscheidende-alt.mjs";
 import { istZeitFuer } from "../server/lib/istdaten.mjs";
 import { selbstauskunftStellen, selbstauskunftEntscheiden, stempelAbgleich, abweichungVomPlan, offeneSelbstauskuenfte }
   from "../server/lib/selbstauskunft.mjs";
@@ -39,10 +40,11 @@ const anfrage = async (pfad, { rumpf, token } = {}) => {
   return { status: a.status, roh: text, ...d };
 };
 const person = (id, rolle) => ({ id, vorname: "V", nachname: id.toUpperCase(), rolle, bereich: "e1", status: "aktiv",
-  geburtstag: "1985-01-01", wochenstunden: 39, zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }] });
+  geburtstag: "1985-01-01", wochenstunden: 39, zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }], angelegtAm: ALT_ANGELEGT });
+const ZUGANG = {};   // W78 F4 Nacharbeit: persönlicher Zugang mit Faktor (entscheidende-alt.mjs)
 const ROLLEN = { l1: "leitung", l2: "leitung", p1: "planer", s1: "subplaner", a1: "mitarbeiter", a2: "mitarbeiter", r1: "betriebsrat" };
 const token = async (id) => (await sitzungAnlegen({ bestand: RAUM, name: `V ${id.toUpperCase()}`, rolle: ROLLEN[id], person: id,
-  betrieb: 0, mandantId: "m1", einheit: null }, 2 * 3600 * 1000)).token;
+  betrieb: 0, mandantId: "m1", einheit: null, ...(ZUGANG[id] ? { konto: ZUGANG[id] } : {}) }, 2 * 3600 * 1000)).token;
 const mandant = async () => (await B.bestandLesen(laden(), RAUM)).bestand.mandanten[0];
 const sa = (datum, extra = {}) => ({ datum, start: null, ende: null, grund: "", ...extra });
 const WEG_ENTSCHEIDEN = "/api/selbstauskunft-entscheiden";
@@ -83,6 +85,7 @@ beforeAll(async () => {
     dienstarten: [{ id: "F", name: "Früh", start: "06:00", ende: "14:00", pause: 30 }],
     personen: Object.entries(ROLLEN).map(([id, r]) => person(id, r)),
     abweichungen, abwesenheiten: [], erfassung, einstempeln, anfragen: [], nachrichten: [] }] }, { durch: "Pruefung" });
+  ZUGANG.l2 = await alterZugang(laden, { raum: RAUM, person: "l2", rolle: "leitung" });
 }, 60000);
 afterAll(async () => { if (wurzel) await rm(wurzel, { recursive: true, force: true }); });
 
@@ -190,6 +193,8 @@ describe("Entscheiden", { timeout: 120000 }, () => {
       expect(r.code).toBe("VIER_AUGEN");
     }
     expect((await antragVon("l1", tag(-1))).bestaetigt).toBe(false);
+    /* W78 F4 Nacharbeit (Opus 1): über die Zeit einer Leitung entscheidet nur eine Person mit Stempel und persönlichem Zugang
+       (zweiter Faktor), beides seit 30 Tagen — l2 ist dafür „alt“ eingerichtet (beforeAll); die Erwartung bleibt. */
     const frei = await ent("l2", { personId: "l1", datum: tag(-1), antragId: a.id, entscheidung: "genehmigt" });
     expect(frei.status, frei.roh).toBe(200);                           // eine andere Leitung darf
   });

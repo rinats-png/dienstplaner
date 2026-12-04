@@ -1079,6 +1079,10 @@ function fehlerart(e, status) {
   /* Befund 5 (W1-Livelauf 2026-12-03): Eine sperrende Regel (Ruhezeit, Schutz …) ist kein Rollenproblem. Erkannt nur am
      Code; ohne ihn (älterer Server) bleibt es „keinRecht“ mit Begründung. */
   if (status === 403 && e && e.code === REGEL_SPERRE_CODE) return "regel";
+  /* W78 F4 (Opus 3d): die eigene Ist-Zeit im Stapel (403 SELBSTKORREKTUR) oder die Zeit von Leitung/Planung durch eine zu neue
+     Person (403 ENTSCHEIDENDE_NEU) — keine Rollenfrage; der Grund des Servers („Eigene Zeit: bitte Korrektur beantragen …“)
+     steht in der Leiste. Gespeichert wurde nichts, auch keine andere Zeile. */
+  if (status === 403 && e && (e.code === "SELBSTKORREKTUR" || e.code === "ENTSCHEIDENDE_NEU")) return "regel";
   /* W1-Livelauf: abgeschlossene Übergabe (E-11) oder Dienstbuch (M-8) — der Eintrag ist fest, nicht die Rolle fehlt. */
   if (status === 403 && e && eintragFestFehler(e.code)) return "eintragFest";
   if (status === 403 && e && e.code === MODUL_WIRKT_NICHT_CODE) return "modulAus";

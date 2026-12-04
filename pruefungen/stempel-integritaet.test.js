@@ -370,13 +370,16 @@ describe("Veraltete Kopie, Löschlauf, Wiederherstellung, Altbestand", () => {
     expect(mandant.erfassung["a|2026-11-01"]).toEqual(jetzt.erfassung["a|2026-11-01"]);
     expect(behalten).toBe(2);
   });
+  /* W78 F4: Ohne handelnde Person (vorher `{}`) wäre jede Korrektur eine mögliche Selbstkorrektur (403). Diese Prüfungen gelten
+     den Grenzen, nicht der Person — darum korrigiert hier eine andere Person der Leitung. */
+  const ANDERE = { personId: "l", name: "Leitung", rolle: "leitung" };
   it("korrekturAnhaengen: begrenzt, verlangt Grund, unverändert bestätigte Zeit ist keine Korrektur", () => {
     const m = { personen: [{ id: "a" }], einstempeln: { "a|2026-11-01": { start: "06:00", ende: "14:00" } },
       erfassung: { "a|2026-11-01": { start: "06:00", ende: "14:00", bestaetigt: true } } };
-    expect(korrekturAnhaengen(m, { personId: "a", datum: "2026-11-01", start: "06:00", ende: "14:00", grund: "gleiche Zeit nochmal" }, {}, new Date(), "k").status).toBe(409);
-    expect(korrekturAnhaengen(m, { personId: "a", datum: "2026-11-01", start: "06:00", ende: "15:00", grund: "x".repeat(501) }, {}, new Date(), "k").status).toBe(422);
+    expect(korrekturAnhaengen(m, { personId: "a", datum: "2026-11-01", start: "06:00", ende: "14:00", grund: "gleiche Zeit nochmal" }, ANDERE, new Date(), "k").status).toBe(409);
+    expect(korrekturAnhaengen(m, { personId: "a", datum: "2026-11-01", start: "06:00", ende: "15:00", grund: "x".repeat(501) }, ANDERE, new Date(), "k").status).toBe(422);
     const voll = { ...m, einstempeln: { "a|2026-11-01": { start: "06:00", korrekturen: Array.from({ length: KORREKTUREN_MAX }, (_, i) => ({ id: i, grund: "g" })) } } };
-    expect(korrekturAnhaengen(voll, { personId: "a", datum: "2026-11-01", start: "06:00", ende: "15:00", grund: "noch eine Korrektur" }, {}, new Date(), "k").status).toBe(409);
+    expect(korrekturAnhaengen(voll, { personId: "a", datum: "2026-11-01", start: "06:00", ende: "15:00", grund: "noch eine Korrektur" }, ANDERE, new Date(), "k").status).toBe(409);
   });
 
   /* B4: Mindestgrund 10 Zeichen; die Obergrenze blockiert nicht mit Mini-Korrekturen,
@@ -385,13 +388,13 @@ describe("Veraltete Kopie, Löschlauf, Wiederherstellung, Altbestand", () => {
     const m = { personen: [{ id: "a" }], einstempeln: { "a|2026-11-01": { start: "06:00", ende: "14:00" } },
       erfassung: { "a|2026-11-01": { start: "06:00", ende: "14:00", bestaetigt: true } } };
     const k = (grund, ende = "15:00") => ({ personId: "a", datum: "2026-11-01", start: "06:00", ende, grund });
-    expect(korrekturAnhaengen(m, k("zu kurz"), {}, new Date(), "k").status).toBe(422);
-    expect(korrekturAnhaengen(m, k("neun Zeic"), {}, new Date(), "k").status).toBe(422);
-    expect(korrekturAnhaengen(m, k("zehn Zeich"), {}, new Date(), "k").ereignis).toBeTruthy();
+    expect(korrekturAnhaengen(m, k("zu kurz"), ANDERE, new Date(), "k").status).toBe(422);
+    expect(korrekturAnhaengen(m, k("neun Zeic"), ANDERE, new Date(), "k").status).toBe(422);
+    expect(korrekturAnhaengen(m, k("zehn Zeich"), ANDERE, new Date(), "k").ereignis).toBeTruthy();
     let stand = m;
     let letzter;
     for (let i = 0; i < 60; i++) {
-      letzter = korrekturAnhaengen(stand, k("Korrektur Nummer " + i, i % 2 ? "15:00" : "16:00"), {}, new Date(), "k" + i);
+      letzter = korrekturAnhaengen(stand, k("Korrektur Nummer " + i, i % 2 ? "15:00" : "16:00"), ANDERE, new Date(), "k" + i);
       expect(letzter.status, `Korrektur ${i}`).toBeUndefined();
       stand = letzter.mandant;
       if (i + 1 < KORREKTUR_HINWEIS_AB) expect(letzter.hinweis).toBeNull();
@@ -403,7 +406,7 @@ describe("Veraltete Kopie, Löschlauf, Wiederherstellung, Altbestand", () => {
     const lang = "y".repeat(KORREKTUR_GRUND_MAX);
     const vor = Array.from({ length: Math.floor(KORREKTUREN_GRUENDE_MAX / KORREKTUR_GRUND_MAX) }, (_, i) => ({ id: i, grund: lang }));
     const m = { personen: [{ id: "a" }], einstempeln: { "a|2026-11-01": { start: "06:00", korrekturen: vor } }, erfassung: {} };
-    const r = korrekturAnhaengen(m, { personId: "a", datum: "2026-11-01", start: "06:00", ende: "15:00", grund: "ein weiterer Grund" }, {}, new Date(), "k");
+    const r = korrekturAnhaengen(m, { personId: "a", datum: "2026-11-01", start: "06:00", ende: "15:00", grund: "ein weiterer Grund" }, ANDERE, new Date(), "k");
     expect(r.status).toBe(409);
     expect(r.grund).toMatch(/Betriebsleitung klären/);
   });

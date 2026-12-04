@@ -152,7 +152,7 @@ export function selbstauskunftStellen(m, person, von, datum, wert, jetzt, id, he
  * @param {{personId: (string|number), datum: string, antragId: string, entscheidung: string, begruendung?: string}} r
  * @param {{personId: (string|number|null), name?: (string|null), rolle?: (string|null)}} durch
  * @param {Date} jetzt
- * @param {{gleicheIdentitaet?: boolean}} [opt]  W67: entscheidende und antragstellende Person sind dieselbe (Personalnummer,
+ * @param {{gleicheIdentitaet?: boolean, betreiberFreigabe?: {grund: string}}} [opt]  W67: entscheidende und antragstellende Person sind dieselbe (Personalnummer,
  *   vom Aufrufer geprüft) — Vier-Augen-Sperre wie bei gleicher Kennung; Zurückziehen bleibt an die Kennung gebunden.
  * @returns {{status: number, grund: string, art?: string} | {mandant: object, eintrag: object, antrag: object,
  *   hinweise: Array<{code: string, text: string}>}}
@@ -181,7 +181,10 @@ export function selbstauskunftEntscheiden(m, r, durch, jetzt, opt = {}) {
     return { status: 422, grund: `Eine Ablehnung braucht eine Begründung (${SA_GRUND_MIN}–${SA_GRUND_MAX} Zeichen).` };
   if (begruendung.length > SA_GRUND_MAX) return { status: 422, grund: "Die Begründung ist zu lang." };
 
-  const entschieden = { durch: wer(durch), wann: jetzt.toISOString(), ...(begruendung ? { begruendung } : {}) };
+  /* W78 F4 (Opus 2): Betreiberfreigabe im Ein-Personen-Betrieb — nur genehmigen, mit Grund (vom Aufrufer geprüft). */
+  const betreiber = entscheidung === "genehmigt" && objekt(opt.betreiberFreigabe) && typeof opt.betreiberFreigabe.grund === "string"
+    ? { betreiberFreigabe: { grund: opt.betreiberFreigabe.grund } } : {};
+  const entschieden = { durch: wer(durch), wann: jetzt.toISOString(), ...(begruendung ? { begruendung } : {}), ...betreiber };
   const neuSa = { ...sa, status: entscheidung, entschieden };
   if (entscheidung !== "genehmigt") {
     const eintrag = { start: null, ende: null, bestaetigt: false, selbstauskunft: neuSa };
