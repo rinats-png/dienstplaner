@@ -1,5 +1,7 @@
 import { getStore } from "../lib/ablage.mjs";
 import { platzhalterZugang, platzhalterPersonen } from "../lib/zugangsinventur.mjs";
+import { abschlussPersonFehlt, ABSCHLUSS_PERSON_FEHLT, ABSCHLUSS_PERSON_TEXT } from "../lib/platzhalter.mjs";
+import { aktivePerson as aktivePersonF1 } from "../lib/personengueltig.mjs";
 import { gemeinsameZugaenge } from "../lib/b3-assistent.mjs";
 import { aufgabenOhnePlatzhalter } from "../lib/plan-vorlaeufig.mjs";
 /** Prüfmenge „jede Person“: findet heraus, ob eine Übermittlung überhaupt neue Bestätigungsaufgaben angelegt hat. */
@@ -3453,6 +3455,20 @@ async function behandeln(req, context, ctx) {
             : aktionM.startsWith("korrektur-") ? "Eine Korrektur nach dem Lohnexport beginnt die Leitung; freigeben darf sie zusätzlich nur eine ausdrücklich dafür berechtigte Person."
               : "Einen abgeschlossenen Monat öffnet nur die Leitung wieder." }, 403);
       }
+      /* W79 F1 [S] (Entscheidung 04.12.2026 15:00, F1): jede Aktion dieses Endpunkts nur aus einer personengebundenen Sitzung —
+         kein Platzhaltercode (Merkmal der Sitzung ODER der Zugang selbst; eine Sitzung ohne Merkmal, etwa von vor W57, kommt so
+         nicht durch), keine Sitzung ohne Person. Ein Zugang, der sich nicht lesen lässt, zählt als nicht zuordenbar (fail-closed).
+         Vor Bremse und Bestand: nichts wird gelesen oder geschrieben. Ob die Person im Betrieb gilt, prüft rechnenRoh am
+         frischen Stand. Bestehende Abschlüsse bleiben unberührt. */
+      let zugangPlatzhalterM = false;
+      if (typeof s0.konto === "string" && s0.konto) {
+        const zM = await kontoLesen(store, s0.konto).catch(() => null);
+        zugangPlatzhalterM = !zM || platzhalterZugang(zM);
+      }
+      if (abschlussPersonFehlt(s, { zugangPlatzhalter: zugangPlatzhalterM })) {
+        await protokoll("schreiben", kM, "abgewiesen", `Monatsabschluss ${aktionM} ${monatM}: keine personengebundene Sitzung`, wer);
+        return antwort({ fehler: ABSCHLUSS_PERSON_TEXT, code: ABSCHLUSS_PERSON_FEHLT }, 403);
+      }
       const bM = await bremse("schreiben", kM);
       if (!bM.frei) return zuVielAntwort(bM.wartet);
       /* Notschalter (Betreiberentscheidung 2026-11-29: Lohnexport aktiviert, LOHNEXPORT_AN = true): bei false sind Lohnexport und
@@ -3510,7 +3526,10 @@ async function behandeln(req, context, ctx) {
         if (!Object.prototype.hasOwnProperty.call(m0, "lohnarten")) delete zurueck.lohnarten;
         return { ...r, mandant: zurueck };
       };
-      const rechnenRoh = (m) => (einzelrechtWegM && einzelrechtAbsage(m)
+      const rechnenRoh = (m) => (!aktivePersonF1(m, s.person, heuteBerlin())
+        /* W79 F1: die Person der Sitzung muss im Betrieb gelten (eindeutig, nicht anonymisiert, nicht ausgetreten). */
+        ? { status: 403, code: ABSCHLUSS_PERSON_FEHLT, grund: ABSCHLUSS_PERSON_TEXT }
+        : einzelrechtWegM && einzelrechtAbsage(m)
         ? einzelrechtAbsage(m)
         : aktionM === "lohnexport-freigeben" && !zweiteFreigabeFuer(m, monatRohM)
           ? { status: 400, grund: "Eine zweite Freigabe gibt es für diesen Monat im Betrieb nicht (Standard nicht eingeführt)." }
@@ -3540,7 +3559,7 @@ async function behandeln(req, context, ctx) {
         /* WP-14b (M1): Die Spur liest der Betreiber — nur Monat, Ausgang, Kennung und Zahlen; der Grund (Freitext)
            steht im Verlauf am Monat, nicht in der Spur. */
         await protokoll("schreiben", kM, "erfolg", aktionM === "abschliessen"
-          ? `Monatsabschluss ${monatM} abgeschlossen${s.platzhalter === true ? " · Platzhalterzugang (nicht personengebunden, offene Entscheidung B-3)" : ""}${r.ereignis.revision > 1 ? ` · Revision ${r.ereignis.revision}` : ""}${r.ereignis.ohneZweiteFreigabe ? " · ohne zweite Freigabe (gesetzliche Berichtigung, Grund im Verlauf)" : ""}${r.ereignis.offen ? ` · trotz ${r.ereignis.offen.offeneStempel} unvollständiger Stempel, ${r.ereignis.offen.zurPruefung} Ist-Zeiten zur Prüfung` : ""}`
+          ? `Monatsabschluss ${monatM} abgeschlossen${r.ereignis.revision > 1 ? ` · Revision ${r.ereignis.revision}` : ""}${r.ereignis.ohneZweiteFreigabe ? " · ohne zweite Freigabe (gesetzliche Berichtigung, Grund im Verlauf)" : ""}${r.ereignis.offen ? ` · trotz ${r.ereignis.offen.offeneStempel} unvollständiger Stempel, ${r.ereignis.offen.zurPruefung} Ist-Zeiten zur Prüfung` : ""}`
           : aktionM === "lohnexport" ? `Monatsabschluss ${monatM} Lohnexport bestätigt ${r.ereignis.id} · Revision ${r.ereignis.revision}`
             /* Überstimmung offener/geänderter Vormonate (WP-16, Nachtrag vierter Review A-1): nur die Kategorie aus der festen Liste. */
             + (r.ereignis.trotzVormonat ? ` · trotz Vormonat (${r.ereignis.trotzVormonat.kategorie})` : "")
