@@ -708,6 +708,11 @@ let tBetreiber = null;
     body: JSON.stringify({ verwaltung: GEHEIM, name: "Zweite Konsole", bestand: "probe-betr2",
       rolle: "betreiber", person: null, betrieb: 0 }) })).json();
   const tBetr2 = await anmelden(betr2.zugangscode);
+  /* W60 (Review Opus): Gegenprobe zur Reihenfolge in daten.mjs — solange der t-Raum belegt ist, antwortet der Server 409
+     („belegt“) und nicht 400 (Vorsilbe). Erst dadurch beweist die 400 unten, dass der Raum frei ist. */
+  const selbstBelegt = await post("bestand-anlegen", tBetr2, JSON.stringify({ bestand: selbstD.raum,
+    inhalt: { version: 5, stand: 1, mandanten: [{ id: "m-frei", name: "Frei" }] } }));
+  pruef("Solange belegt: 409 vor der Kennungsprüfung", selbstBelegt.status === 409, `Status ${selbstBelegt.status}`);
   const selbstWeg = await post("raum-loeschen", tBetr2,
     JSON.stringify({ bestand: selbstD.raum, bestaetigung: selbstD.raum }));
   const selbstWegD = await selbstWeg.json().catch(() => ({}));

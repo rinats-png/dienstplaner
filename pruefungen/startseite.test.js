@@ -69,6 +69,11 @@ describe("Startseite (Rechner, Referenz 00)", () => {
         vi.setSystemTime(uhr(HEUTE, zeit));
         expect(S.gruss(), `${zeit} Berlin`).toBe(soll);
       }
+      /* Review Opus: auch in der Sommerzeit (MESZ, UTC+2) — unter TZ=UTC liegen die Grenzen dann zwei Stunden früher. */
+      for (const [zeit, soll] of [["04:59", "Gute Nacht"], ["10:59", "Guten Morgen"], ["11:00", "Guten Tag"], ["18:00", "Guten Abend"]]) {
+        vi.setSystemTime(uhr("2026-07-15", zeit));
+        expect(S.gruss(), `${zeit} Berlin (MESZ)`).toBe(soll);
+      }
     } finally { vi.setSystemTime(uhr(HEUTE, "11:00")); }
     expect(S.gruss(5)).toBe("Guten Morgen");
   });
