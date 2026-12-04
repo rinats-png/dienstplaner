@@ -1,4 +1,4 @@
-# Live-Prüfliste nach E-8 — Bereiche Zugang und Datenschutz und Betrieb (W74)
+# Live-Prüfliste nach E-8 — Zugang, Datenschutz und Betrieb (W74); Branchenmodule, Prüfung und Planer (W75)
 
 Stand 2026-12-04, Zweig `w74/bereiche` (Basis `acc45/steuerung-archiv@701a5e06`). Zweck: Die beiden schwächsten Bereiche
 in `docs/kennzahlen/funktionen.json` (Zugang 64,8 %, Datenschutz und Betrieb 77,0 %) dort prüfen, wo nur noch die
@@ -98,7 +98,47 @@ Verwalterschlüssel (`/einrichten`); **OL** Organisationsleitung eines Prüfbetr
 | B6 | Wiederherstellungsprobe nach `docs/RESTORE-ANLEITUNG.md` auf einer Kopie, nie zurück in die Produktion; erst nach Schlüsselverwahrung (BE-3/S-6) | Probe vollständig, Prüfsummen gleich | Host + BE | – |
 | B5 | Nachlauf S2/S5 (E-20) vom Betreiber gestartet | wie `docs/acc45/` E-20 | BE | – |
 
-## 4. Beleg
+## 4. Branchenmodule (W75) — Blocker und Live-Schritte
+
+Alle zwölf Module (M1–M12) und vier Pakete (K1–K4): **entwickelt ja**, technisch nichts offen. **live teilweise**: E-6 —
+nur im Pilot für Testbetriebe freischaltbar, nicht buchbar. **live geprüft nein**: Modulprüfung nach E-8 in synthetischen
+Prüfbetrieben mit Pilot-Freischaltung ohne Buchung (Entscheidung 04.12. 11:00 Nr. 3). Intern nichts lösbar. Fachlich bzw.
+rechtlich offen (nicht live prüfbar, Betreiber/Fachseite): M1 § 34a P3; M2 BewachV FN-01/02, R-1, WB-6, Mitbestimmung;
+M3 OB-1/3/4; M5 Q1, Q3 b; M6 WP-22, R3, R4; M9 RO-1 bis RO-3; M11 M2 a/M3 a.
+
+Live-Schritte: **nicht hier**, sondern genau nach `docs/acc45/MODULPRUEFUNG-ABLAUF.md` (§2 Freischaltung ohne Buchung,
+§3 Zugänge, §4 Ablauf, §5 Aufräumen) mit `werkzeug/modulpruefung.mjs` (W64; startet nur mit Bestätigung des Betreibers).
+Rolle: BE für die Pilot-Freischaltung (E-8), OL/PL/MA je Prüfbetrieb; Schalter: keiner (Freischaltung je Mandant).
+
+## 5. Prüfung und Planer (W75) — Blocker
+
+| Nr | Funktion | entwickelt | live | live geprüft | intern lösbar? |
+|---|---|---|---|---|---|
+| R2–R5, R11 | Untergrenzen, Lenkzeiten, Belastung, Besetzung, Assistent | ja | ja | ja | – |
+| R1 | Prüfung | ja | ja | ja | nein: P2-17 (Betreiber) |
+| R6 | Auswertung Betriebsrat | ja | ja | ja | nein: E-30 Rechtsprüfung. Aus A-6 intern: Schreibprüfung der Mindestgruppe **erledigt W75**; Protokoll der BR-Lesezugriffe **Betreiberfrage** (nicht gebaut, `ABSCHLUSS-ABGLEICH.md` A-6) |
+| R7 | Zeiterfassung | ja | ja | teilweise | nein: Geräteabnahmen E-4/E-6 |
+| R8, R9 | Stempelkorrektur, Selbstauskunft | ja | ja | ja | nein: nur Review bzw. PR-Beleg offen |
+| R10 | Regelwerk, Vorgaben | ja | ja | ja | nein: WP-I4 rechtliche Rückmeldung |
+| R12 | Planer: Vorschlag | ja | ja | ja | nein: Messung des Rechenpools produktionsnah, Freigabe der Grenzen |
+| R13, R14 | Verbessern, Aggregate | ja | ja | ja | nein: Messung, Betreiberfragen, Fachabnahme |
+| R15 | Intelligence-Steuerung | teilweise: BR/PR/MAV-Unterscheidung fehlt (A-6) | ja | teilweise | nicht im Rahmen „keine neuen Komponenten“ (Rolle, Ansichten, Texte); „Pausierung verlangen“ gebaut (W19) |
+| R16, R17 | Sprachmodell, Hilfe-Assistent | teilweise | nein bzw. teilweise | nein | nein: Anbieter/Gateway E-25…E-28 |
+
+## 6. Prüfung und Planer — Live-Schritte
+
+| Nr | Schritt | Erwartetes Ergebnis | Rolle / Zugang | Schalter |
+|---|---|---|---|---|
+| R15 | Prüfbetrieb mit BR-Zugang: BR öffnet Einstellungen › CENTRIC Intelligence, „Pausierung bei der Leitung verlangen“ | Verlangen gespeichert; BR kann nicht selbst pausieren | Betriebsrat, synthetisch | `CENTRIC_KI_BR_PAUSE` **bleibt aus** |
+| R15 | Leitung desselben Prüfbetriebs sieht das Verlangen, wählt „ablehnen“, dann erneut verlangt und „pausieren“ | Status abgelehnt bzw. pausiert, Mitteilung an die Leitung; Planer rechnet bei Pause nicht | OL, synthetisch | wie oben |
+| R17 | Als Planung: `GET /api/hilfe/status` und Hilfe-Suche mit einer allgemeinen Frage („Wie lege ich eine Dienstart an?“) | `modus: "suche"`; nur Hilfetexte der Rolle, keine formulierte Antwort; Frage nicht im Protokoll | PL, synthetisch | `CENTRIC_HILFE_ASSISTENT=suche` (nicht `an`) |
+| R17 | Als Betreiber `GET /api/hilfe/status` | 403 | BE (E-8) | wie oben |
+| R6 | Prüfbetrieb mit weniger als 5 Personen: BR öffnet die Auswertung | Zählwerte unter der Mindestgruppe unterdrückt; keine Einzelwerte | Betriebsrat, synthetisch | keine |
+| R6 | Leitung setzt die Mindestgruppe auf 4 (API, Prüfbetrieb) | 422 `KLEINGRUPPE_UNGUELTIG`, nichts gespeichert (erst nach Auslieferung von W75) | OL, synthetisch | keine |
+| R12 | Nur mit den Erklärungen der Leitung im Prüfbetrieb (wie W31 M1): Vorschlag, Übernahme, Rücknahme; danach alles wieder aus | wie Beleg W31; zusätzlich Laufzeit und Speicher des Rechenpools notieren (für die Freigabe der Grenzen) | OL, synthetisch | keiner (Betriebsschalter je Prüfbetrieb) |
+| R7 | Geräteabnahmen E-4/E-6 nach `docs/acc45/EXTERNE-ABNAHMEN-UEBERGABE.md` | dort beschrieben | MA mit echtem Gerät, synthetischer Betrieb | keine |
+
+## 7. Beleg
 
 Je ausgeführtem Schritt: Image (`centric-dp:<sha>`), Uhrzeit UTC, Rolle, Ergebnis in einem Satz. Erst mit diesem Beleg
 trägt der Koordinator „live geprüft“ in `docs/kennzahlen/funktionen.json` ein; lokale Prüfungen (z. B.
