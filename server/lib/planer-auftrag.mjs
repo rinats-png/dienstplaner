@@ -21,7 +21,7 @@
    Grenzen vorläufig, FREIGABE OFFEN (Messung auf Zielhardware, docs/acc45/WP-I7-nachweis.md „B-4 Schritt 2“).
    ========================================================================== */
 import { rechenpoolErzeugen, rechenpoolGrenzen, speicherHoechstMb, ergebnisGroesse, RECHENPOOL_VORGABEN, RECHENPOOL_BEREICH, RECHENPOOL_CODES } from "./planer-rechenpool.mjs";
-import { personenFuerPlaner, abwesenheitenFuerPlaner, einstellungenFuerPlaner } from "./engine/planer-uebernahme.mjs";
+import { personenFuerPlaner, abwesenheitenFuerPlaner, einstellungenFuerPlaner, schichtmodellFeldFuerPlaner } from "./engine/planer-uebernahme.mjs";
 import { ANGEHEFTET_FELD } from "./engine/anheften.mjs";
 import { ABSCHLUSS_FELD } from "./monatsabschluss.mjs";
 import { IST_EINGEFROREN } from "./isteinfrieren.mjs";
@@ -216,7 +216,7 @@ export function projektionFuerFaden(m) {
   /** @type {Record<string, any>} */
   const aus = {};
   for (const k of Object.keys(m)) {
-    if (!FELD.has(k) && !/schichtmodell/i.test(k)) continue;
+    if (!FELD.has(k) && !schichtmodellFeldFuerPlaner(k)) continue;   // ohne Nachweis des Wirkungsbeginns (wie vorschlagBasis)
     const v = m[k];
     aus[k] = Object.prototype.hasOwnProperty.call(FADEN_FORMEN, k) ? FADEN_FORMEN[k](v) : v;
   }

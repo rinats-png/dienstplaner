@@ -152,4 +152,53 @@ describe("W71: Planwirkung als Daten an den Planer-Faden", () => {
     expect(quelle).not.toMatch(/schichtmodell-wirkung|schalter\.mjs|wirkungsraum|CENTRIC_SCHICHTMODELL/);
     expect(PR.UMGEBUNG_ERLAUBT.filter((k) => /SCHICHTMODELL/.test(k))).toEqual([]);
   });
+
+  /* Opus-Nacharbeit W71 (1): Der Nachweis des Wirkungsbeginns (wer, Rolle, wann) ist für die Rechnung ohne Belang. Er bleibt an
+     BEIDEN Stellen gemeinsam draußen — in der Projektion für den Faden und in der Basis des Vorschlags —, damit der Faden keinen
+     Namen und keine Rolle trägt und der Basisabgleich stabil bleibt. */
+  it("P7 kein Nachweisfeld im Faden-Auftrag; Basis aus Projektion = Basis aus dem Betrieb; ein neuer Nachweis ändert die Basis nicht", async () => {
+    const { vorschlagBasis } = await import("../server/lib/engine/planer-uebernahme.mjs");
+    const m = betriebMitModell();
+    m[SP.NACHWEIS_FELD] = { durch: "Vera Leitwerk (leitung)", am: "2026-12-01T08:00:00.000Z", quelle: "festgeschrieben" };
+    const proj = PA.projektionFuerFaden(m);
+    expect(Object.keys(proj)).not.toContain(SP.NACHWEIS_FELD);
+    expect(Object.keys(proj).filter((k) => /nachweis/i.test(k))).toEqual([]);
+    expect(JSON.stringify(proj)).not.toContain("Vera Leitwerk");
+    expect(JSON.stringify(proj)).not.toContain("(leitung)");
+    /* die übrigen Schichtmodellfelder bleiben im Faden */
+    expect(proj[FELD]).toBe("2027-01-01");
+    expect(proj.schichtmodelle).toEqual(m.schichtmodelle);
+    const b = vorschlagBasis(m, YM);
+    expect(vorschlagBasis(proj, YM)).toBe(b);
+    expect(vorschlagBasis({ ...m, [SP.NACHWEIS_FELD]: { durch: "Otto Zweit (planung)", am: "2026-12-02T09:00:00.000Z" } }, YM)).toBe(b);
+    const ohne = { ...m }; delete ohne[SP.NACHWEIS_FELD];
+    expect(vorschlagBasis(ohne, YM)).toBe(b);
+    /* der Wirkungsbeginn selbst bleibt Teil der Basis */
+    expect(vorschlagBasis({ ...m, [FELD]: "2027-02-01" }, YM)).not.toBe(b);
+  });
+
+  /* Opus-Nacharbeit W71 (2): mitPlanwirkung setzt den Zustand und stellt ihn im finally zurück. Das trägt nur, solange rechnen()
+     strikt synchron ist — ein await darin ließe den Zustand für fremde Arbeit stehen. */
+  it("P8 rechnen() ist synchron: kein async/await in rechnen und rechnenOhneRahmen, das Ergebnis ist kein Promise", async () => {
+    const { readFile } = await import("node:fs/promises");
+    const quelle = await readFile(new URL("../server/lib/planer-rechenworker.mjs", import.meta.url), "utf8");
+    const rumpf = (name) => {
+      const i = quelle.search(new RegExp(`function ${name}\\(`));
+      expect(i, name).toBeGreaterThan(-1);
+      const rest = quelle.slice(i);
+      const ende = rest.search(/\n}\n/);
+      expect(ende, name).toBeGreaterThan(-1);
+      return { vor: quelle.slice(Math.max(0, i - 6), i), text: rest.slice(0, ende) };
+    };
+    for (const name of ["rechnen", "rechnenOhneRahmen"]) {
+      const { vor, text } = rumpf(name);
+      expect(vor, name).not.toMatch(/async\s*$/);
+      expect(text, name).not.toMatch(/\bawait\b|\basync\b|\.then\(/);
+    }
+    expect(quelle).toMatch(/nur synchron, nie async/);
+    const r = vorschlag(betriebMitModell(), undefined);
+    expect(r).not.toBeInstanceOf(Promise);
+    expect(typeof (/** @type {any} */ (r)).then).toBe("undefined");
+    expect(r.ok).toBe(true);
+  });
 });

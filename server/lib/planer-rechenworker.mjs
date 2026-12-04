@@ -53,6 +53,9 @@ export function tiefEinfrieren(wert) {
   return wert;
 }
 
+/* Opus-Nacharbeit W71 (2): rechnen() und rechnenOhneRahmen() sind nur synchron, nie async. mitPlanwirkung setzt den Zustand der
+   Planwirkung für die Dauer des Aufrufs und stellt ihn im finally zurück; ein await darin ließe ihn für fremde Arbeit stehen
+   (und das finally liefe zu früh). Wächter: pruefungen/w71-planer-wirkung.test.js, P8. */
 /**
  * Ein Auftrag, rein und synchron (dieselbe Funktion rechnet im Faden und in Prüfungen direkt). Wirft nie.
  * @param {{ art: string, bestand: any, ym: string, heute: string, optionen?: Record<string, any>, wirkung?: any }} a

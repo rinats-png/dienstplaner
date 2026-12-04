@@ -3394,7 +3394,9 @@ async function behandeln(req, context, ctx) {
         }
         const ergR = await bestandSchreiben(store, s.bestand,
           { ...mitR.bestand, mandanten: mitR.bestand.mandanten.map((x) => (x === mR ? r.mandant : x)) },
-          { erwarteterStand: mitR.stand, durch: s.name || "Zuschlagsregeln" });
+          { erwarteterStand: mitR.stand, durch: s.name || "Zuschlagsregeln",
+            /* Opus-Nacharbeit W71 (3): Nachweis des Wirkungsbeginns wie beim PUT — Name (Rolle) aus der Sitzung. */
+            nachweisDurch: `${s.name || "unbekannt"} (${s.rolle || "unbekannt"})` });
         if (!ergR.ok) {
           await protokoll("schreiben", kR, "konflikt", "Zuschlagsregeln", wer);
           return antwort({ fehler: "Gerade wurde gleichzeitig gespeichert. Bitte noch einmal versuchen." }, 409);
