@@ -57,6 +57,9 @@ jobs:
       - name: G9-Nachträge, Verkauf, Preisgestaltung, Stufen
         run: npm run pruefung:g9
 
+      - name: Modulprüfung (zwölf Branchenmodule, synthetische Prüfbetriebe, lokal)
+        run: npm run pruefung:modulpruefung
+
       - name: Rechtstexte, Social-Vorschau, Art.-9-Katalog
         run: npm run pruefung:rechtstexte
 
