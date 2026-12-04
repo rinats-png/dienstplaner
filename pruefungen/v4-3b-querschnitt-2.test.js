@@ -201,6 +201,11 @@ const APP_PIN_ZEILEN = Object.freeze([
 /** W5 (2026-12-03): „Verwaltung → Betrieb“ ohne `protokoll` — zwei Zeilen lesen die fehlende Liste als leer (Begründung und
     gleiche Liste in v4-3b-querschnitt-1.test.js, APP_PIN_ERSETZT). Wörtlich zurückgesetzt, jede genau einmal. */
 const APP_PIN_ERSETZT = Object.freeze([
+  /* W70 Designabnahme 41/42 (Koordinator 2026-12-04, Nachtrag): Untertitel einzeilig wie die Referenz. Gleiche Zeilenzahl,
+     nur Text des Attributs sub, kein Radius, keine Farbe, kein Inline-Stil. Der entfallene Satz zu 41 steht jetzt als leise
+     Zeile in src/ansichten/datenschutz.jsx; der Hinweis auf den Ordner rechtliches/ war Entwicklerwissen. */
+  ['<H1 sub="Aufbewahrungsfristen, Löschlauf und Auskunft nach Artikel 15.">', '<H1 sub="Aufbewahrungsfristen, Löschlauf und Auskunft nach Artikel 15. Was hier steht, ist nachgerechnet — die Vorschau benutzt denselben Code wie die Ausführung.">'],
+  ['<H1 sub="Impressum, Datenschutzerklärung, Geschäftsbedingungen und Auftragsverarbeitung an einem Ort.">', '<H1 sub="Impressum, Datenschutzerklärung, Geschäftsbedingungen und die Unterlagen zur Auftragsverarbeitung. Änderungen an diesen Texten geschehen an einer Stelle — im Ordner rechtliches/ — und erscheinen hier.">'],
   /* W9-B7 (2026-12-03, Auftrag des Koordinators): nach dem gelungenen Speichern die Leiste einer Regelsperre räumen
      (der abgewiesene Eintrag wurde korrigiert). Gleiche Zeilenzahl, kein Radius, keine Farbe, kein Inline-Stil. */
   ["      onGespeichert: (b) => { zustellungAnstossen(b); setNichtGespeichert((l) => (l && l.art === \"regel\" ? null : l)); },   // W9-B7: Regelsperre korrigiert und gespeichert",
