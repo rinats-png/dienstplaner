@@ -37,10 +37,10 @@ import { kiBetriebsratPauseAn, zweiteFreigabeAn, lohnStandardJetzt, ausnahmeGese
 import { zuschlagsregelnAusGespeichert } from "./zuschlagsregeln.mjs";
 import { einzelrechtGueltig, lohnfreigabeAusGespeichert, lohnfreigabeVerwerfen } from "./lohnfreigabe-person.mjs";
 import { paketfelderGeprueft, preisgestaltungFuerKunde } from "./paketstand.mjs";
-import { preisfelderNeu, preisfelderAusGespeichert, buchungPreisversionPruefen, tarifImMonat, tarifPutPruefen, TARIF_VERLAUF_FELD }
+import { preisfelderNeu, preisfelderAusGespeichert, buchungPreisversionPruefen, tarifPutPruefen, TARIF_VERLAUF_FELD }
   from "./preise.mjs";
 import { modulSchreibwegeAnwenden, bereichsprotokollPseudonymisieren, anonymeKennungen } from "./modulschreibwege.mjs";
-import { vorgabenZusammen } from "./vorgaben.mjs";
+import { vorgabenZusammen, vorgabenTarifHeute } from "./vorgaben.mjs";
 import { anheftenZusammen } from "./anheften.mjs";
 import { anheftungenLesen } from "./engine/anheften.mjs";
 import { schichtzuordnungZusammen, schichtmodellAbsageCode } from "./schichtzuordnung.mjs";
@@ -2051,7 +2051,7 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       const vorgaben = vorgabenZusammen(ort.betrieb, geschickt, { darfOrgEdit: darf(rolle, "org.edit"), person: sitzung.person,
         /* W85 F2: die Stufe des laufenden Monats aus dem Tarifverlauf (vor dem Wirkungsbeginn eines Wechsels der alte Tarif);
            ohne Verlauf der vereinbarte Tarif wie bisher. */
-        tarif: tarifImMonat(ort.betrieb, betriebstagHeute().slice(0, 7)), jetzt: new Date().toISOString() });
+        tarif: vorgabenTarifHeute(ort.betrieb), jetzt: new Date().toISOString() });
       if (vorgaben.grund) return { verweigert: vorgaben.grund };
       geschickt = vorgaben.mandant;
       /* Anheften (WP-I7 Teil 6): anheften und lösen nur Leitung und Planung (sonst wirkungslos); eine geänderte angeheftete Einteilung

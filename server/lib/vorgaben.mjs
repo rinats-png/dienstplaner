@@ -24,6 +24,8 @@
 import { pruefeRegel, testlauf, REGELARTEN_ALLE } from "./regelbaukasten-erweitert.mjs";
 import { zeitraum } from "./regelbaukasten.mjs";
 import { modulprotokollFaellig, modulprotokollUeberGrenze } from "./branchenmodule.mjs";
+import { tarifImMonat } from "./preise.mjs";
+import { betriebstag } from "./betriebszeit.mjs";
 
 export const VORGABEN_REGELARTEN = REGELARTEN_ALLE;
 export const VORGABEN_STAERKEN = Object.freeze(["muss", "soll", "wunsch"]);
@@ -52,6 +54,9 @@ export const VORGABEN_WIRKUNG_GRENZE = Object.freeze({ aktive: 50, fensterTage: 
 
 /** Aktive Vorgaben je Preisstufe (E-21, Plan 10.2). Unbekannte Stufe: die kleinste (fail closed). */
 export const VORGABEN_STUFENGRENZE = Object.freeze({ basis: 5, pro: 25, enterprise: Infinity });
+/** W85/W89: der Tarif des laufenden Monats (Betriebstag Europe/Berlin) aus dem Tarifverlauf; ohne Verlauf der vereinbarte.
+    Eine Quelle für die Serverprüfung (rechte.mjs) und die Anzeige (src/ansichten/vorgaben.jsx). @param {any} m @param {Date} [jetzt] */
+export const vorgabenTarifHeute = (m, jetzt = new Date()) => tarifImMonat(m, betriebstag(jetzt).slice(0, 7));
 /** @param {any} tarifId @returns {number} */
 export function vorgabenGrenze(tarifId) {
   return Object.prototype.hasOwnProperty.call(VORGABEN_STUFENGRENZE, tarifId) ? VORGABEN_STUFENGRENZE[tarifId] : VORGABEN_STUFENGRENZE.basis;

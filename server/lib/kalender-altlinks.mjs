@@ -32,18 +32,22 @@ export function altlinkBereinigenAb(/** @type {any} */ eintrag) {
 export const altlinkImSperrbuch = (store, h) => istWiderrufen(store, [sperrSchluessel(h)]);
 
 /**
- * Altfeed endgültig entfernen: feed:, feeddaten: und der feedperson:-Index, der genau auf diesen Hash zeigt.
+ * Altfeed endgültig entfernen: der feedperson:-Index, der genau auf diesen Hash zeigt, feeddaten: und zuletzt feed:.
+ * W89: `feed:` zuletzt — scheitert ein Schritt davor, wirft die Funktion und `feed:` bleibt stehen; der nächste Lauf findet
+ * den Eintrag über `feed:` wieder und räumt den Rest ab (kein verwaister Index, keine Termine ohne Eintrag). Ein fehlender
+ * Schlüssel ist kein Fehler (die Ablage löscht still).
  * @param {any} store @param {string} h @param {any} eintrag
  */
 export async function altlinkEntfernen(store, h, eintrag) {
-  await store.delete(`feed:${h}`);
-  await store.delete(`feeddaten:${h}`).catch(() => {});
-  if (!eintrag || typeof eintrag.bestand !== "string" || !eintrag.bestand) return;
-  const { blobs } = await store.list({ prefix: `feedperson:${eintrag.bestand}:` });
-  for (const x of blobs || []) {
-    const idx = await store.get(x.key, { type: "json" }).catch(() => null);
-    if (idx && idx.hash === h) await store.delete(x.key);
+  if (eintrag && typeof eintrag.bestand === "string" && eintrag.bestand) {
+    const { blobs } = await store.list({ prefix: `feedperson:${eintrag.bestand}:` });
+    for (const x of blobs || []) {
+      const idx = await store.get(x.key, { type: "json" });
+      if (idx && idx.hash === h) await store.delete(x.key);
+    }
   }
+  await store.delete(`feeddaten:${h}`);
+  await store.delete(`feed:${h}`);
 }
 
 /**

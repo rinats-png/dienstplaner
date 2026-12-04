@@ -1293,7 +1293,9 @@ export function betriebSichtBetreiber(m) {
   const aus = nimm(m, BETREIBER_BETRIEB);
   /* W85 F2 (dunkel, CENTRIC_TARIFWECHSEL_ZUSTIMMUNG): der Tarifverlauf, nur lesend — Rechnungen der Konsole rechnen den Tarif
      des Monats daraus. Schreiben nur über POST /api/tarifwechsel (der Betreiber-PUT übernimmt das Feld nicht). */
-  if (tarifwechselAn() && Array.isArray(m.tarifVerlauf)) aus.tarifVerlauf = m.tarifVerlauf.filter(istObj).map((e) => ({ ...e }));
+  /* W89: mit Schalter immer eine Liste (auch leer) — daran erkennt die Konsole den eigenen Weg und zeigt das Formular statt der
+     Tarifauswahl; ohne Schalter fehlt das Feld (Konsole wie bisher). */
+  if (tarifwechselAn()) aus.tarifVerlauf = Array.isArray(m.tarifVerlauf) ? m.tarifVerlauf.filter(istObj).map((e) => ({ ...e })) : [];
   if (Array.isArray(m.adressAenderungen))
     aus.adressAenderungen = m.adressAenderungen.filter(istObj).map((a) => nimm(a, BETREIBER_ADRESSAENDERUNG));
   aus.personen = liste(m.personen).filter(istObj).map(betreiberPersonSicht);

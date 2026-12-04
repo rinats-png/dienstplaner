@@ -15,7 +15,7 @@ import { darf } from "../lib/berechtigung.js";
 import { Pill, Btn, Card, CardHead, Field, Inp, Sel, Leer } from "../ui/bausteine.jsx";
 import {
   VORGABEN_REGELARTEN, VORGABEN_STAERKEN, VORGABEN_GRUNDLAGEN, VORGABEN_BEZUEGE, VORGABEN_GELTUNG, VORGABEN_GRENZEN_FELD, PARAMETER_FELDER,
-  pruefeVorgabe, vorgabeTestlauf, vorgabenGrenze, aktiveVorgaben, felderAusParametern, parameterAusFeldern,
+  pruefeVorgabe, vorgabeTestlauf, vorgabenGrenze, vorgabenTarifHeute, aktiveVorgaben, felderAusParametern, parameterAusFeldern,
 } from "../../server/lib/vorgaben.mjs";
 import { vorgabePlanwirkung } from "../../server/lib/vorgabenwirkung.mjs";
 
@@ -183,7 +183,7 @@ const loeschbar = (v) => v.status === "entwurf" && !v.aktiviertAm;
 function VorgabenInnen({ sitz, akt, lesend }) {
   const m = sitz.mandant;
   const liste = Array.isArray(m.vorgaben) ? m.vorgaben : [];
-  const grenze = vorgabenGrenze(m.tarif);
+  const grenze = vorgabenGrenze(vorgabenTarifHeute(m)); /* W89: Tarif des laufenden Monats, gleiche Quelle wie der Server */
   const aktiv = aktiveVorgaben(liste).length;
   const [bearbeite, setBearbeite] = useState(null);
   const [test, setTest] = useState({});

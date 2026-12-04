@@ -140,3 +140,36 @@ describe("F16 Bereinigung gesperrter Altlinks", { timeout: 120000 }, () => {
     expect(R.LOESCHREGELN.kalenderAltlinks.frist).toMatch(/90 Tage/);
   });
 });
+
+/* W89 (Opus-Hinweis zu F16): Reihenfolge beim Entfernen — erst Personenindex und Feeddaten, `feed:` zuletzt. Scheitert ein
+   Schritt dazwischen, bleibt `feed:` stehen; der nächste Lauf findet den Eintrag über `feed:` wieder und räumt den Rest ab
+   (sonst blieben ein verwaister Index oder Termine ohne Eintrag zurück, die kein Lauf mehr findet). */
+describe("W89 F16 Reihenfolge beim Entfernen", () => {
+  const H = "a".repeat(64);
+  const lager = (fehlerBei) => {
+    const m = new Map([[`feed:${H}`, { bestand: "r1" }], [`feeddaten:${H}`, { t: 1 }],
+      ["feedperson:r1:p1", { hash: H }], ["feedperson:r1:p2", { hash: "b".repeat(64) }]]);
+    const reihe = [];
+    return { m, reihe, store: {
+      async delete(k) { reihe.push(k); if (fehlerBei && k.startsWith(fehlerBei)) throw new Error(`Ablage: ${k}`); m.delete(k); },
+      async get(k) { return m.has(k) ? m.get(k) : null; },
+      async list({ prefix }) { return { blobs: [...m.keys()].filter((k) => k.startsWith(prefix)).map((key) => ({ key })) }; },
+    } };
+  };
+  it("Erfolg: feedperson: und feeddaten: vor feed:, fremder Index bleibt", async () => {
+    const { altlinkEntfernen } = await import("../server/lib/kalender-altlinks.mjs");
+    const l = lager(null);
+    await altlinkEntfernen(l.store, H, { bestand: "r1" });
+    expect(l.reihe.at(-1)).toBe(`feed:${H}`);
+    expect(l.reihe.indexOf("feedperson:r1:p1")).toBeLessThan(l.reihe.indexOf(`feed:${H}`));
+    expect(l.reihe.indexOf(`feeddaten:${H}`)).toBeLessThan(l.reihe.indexOf(`feed:${H}`));
+    expect([...l.m.keys()]).toEqual(["feedperson:r1:p2"]);
+  });
+  it.each(["feedperson:", "feeddaten:"])("Scheitern beim Löschen von %s: Fehler nach außen, feed: bleibt für den nächsten Lauf", async (bei) => {
+    const { altlinkEntfernen } = await import("../server/lib/kalender-altlinks.mjs");
+    const l = lager(bei);
+    await expect(altlinkEntfernen(l.store, H, { bestand: "r1" })).rejects.toThrow(/Ablage/);
+    expect(l.m.has(`feed:${H}`)).toBe(true);
+    expect(l.reihe).not.toContain(`feed:${H}`);
+  });
+});

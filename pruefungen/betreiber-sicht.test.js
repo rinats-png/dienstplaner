@@ -188,7 +188,9 @@ describe("Kennzahlen: aus dem Gerüst dasselbe wie aus dem vollen Bestand", () =
     const sichtCode = quelle("betreiberSicht");
     const felder = [...sichtCode.matchAll(/\bm\.([a-zA-Z]+)/g)].map((x) => x[1]);
     for (const f of felder) expect(["id", "name", "branche", "status", "seit", "stichtag", "kontakt", "anschrift", "tarif",
-      "rabattGrund", "pakete", "einheiten", "dienstarten", "protokoll", "personen", "standorte"], f).toContain(f);
+      "rabattGrund", "pakete", "einheiten", "dienstarten", "protokoll", "personen", "standorte",
+      /* W89 (F2): der Tarifverlauf steht mit Schalter in der Betreibersicht (sicht.mjs betriebSichtBetreiber), nur lesend. */
+      "tarifVerlauf"], f).toContain(f);
   });
 });
 

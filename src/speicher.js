@@ -2239,6 +2239,12 @@ export async function lohnfreigabeEntscheiden(rumpf) {
     body: JSON.stringify(rumpf) }));
 }
 
+/* W89 (F2, dunkel hinter CENTRIC_TARIFWECHSEL_ZUSTIMMUNG): Tarifwechsel über den eigenen Weg — { mandantId, zu, zustimmung, ab,
+   zweifaktor }; der Server prüft alles (Zustimmung, Folgemonat, Code). Fehler mit status und code wie bei der Lohnfreigabe. */
+export async function tarifwechsel(rumpf) {
+  return lohnfreigabeAntwort(await fetch("/api/tarifwechsel", { method: "POST", headers: kopf(), body: JSON.stringify(rumpf) }));
+}
+
 /** Betriebslage und Selbststarts — nur für den Betreiber. */
 export async function lage(tage) {
   const a = await fetch(`/lage?tage=${tage || 30}`, { headers: kopf() });
