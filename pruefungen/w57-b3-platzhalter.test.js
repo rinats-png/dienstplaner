@@ -60,12 +60,22 @@ afterAll(async () => {
   await rm(wurzel, { recursive: true, force: true });
 });
 
-const anmelden = async (code) => {
+const tokenFuer = async (code) => {
   const a = await daten(new Request("http://127.0.0.1:3000/api/anmelden", { method: "POST",
     headers: { "content-type": "application/json", "x-forwarded-for": herkunft() }, body: JSON.stringify({ zugangscode: code }) }));
   const d = await a.json();
   expect(a.status, JSON.stringify(d)).toBe(200);
-  return sitzungLesen(new Request("http://127.0.0.1:3000/api/bestand", { headers: { authorization: `Bearer ${d.token}` } }));
+  return d.token;
+};
+const anmelden = async (code) => {
+  const token = await tokenFuer(code);
+  return sitzungLesen(new Request("http://127.0.0.1:3000/api/bestand", { headers: { authorization: `Bearer ${token}` } }));
+};
+const senden = async (pfad, token, rumpf) => {
+  const a = await daten(new Request(`http://127.0.0.1:3000/api/${pfad}`, { method: "POST",
+    headers: { "content-type": "application/json", authorization: `Bearer ${token}`, "x-forwarded-for": herkunft() },
+    body: JSON.stringify(rumpf) }));
+  return { status: a.status, d: await a.json().catch(() => ({})) };
 };
 const zugang = (rolle) => st.zugaenge.find((z) => z.rolle === rolle);
 const sitzungZu = (rolle, person, extra = {}) => ({ bestand: st.raum, rolle, person, betrieb: 0, mandantId: m.id, name: rolle, ...extra });
@@ -113,12 +123,107 @@ describe("B-3 (a): Platzhalterpersonen sind nicht personengebunden", () => {
   });
 });
 
+/* Nachtrag (Opus-Nachprüfung W57, MITTEL): die E-13-Bestätigung macht aus einer vorläufigen Änderung die verbindliche
+   Mitteilung — Klasse „Veröffentlichen“. Ohne Personenbindung keine Bestätigung, keine Aufgabe an Platzhalterpersonen,
+   keine Eigenbestätigung der eigenen Änderung. */
+describe("B-3 Nachtrag: E-13-Bestätigung nur personengebunden", () => {
+  const aufgabe = (id, an, von) => ({ id, personId: an, art: "planBestaetigen", titel: "t", text: "x", ziel: "pruef",
+    quelle: { art: "vorlaeufig", nachricht: `orig-${id}`, personId: "p-betroffen", von, entwurf: false } });
+  const betriebMit = (nachrichten) => ({ id: "m1", personen: [{ id: "p-l", rolle: "leitung" }, { id: "p-pl", rolle: "planer" },
+    { id: "p-betroffen", rolle: "mitarbeiter" }], nachrichten });
+  const ja = () => true;
+
+  it("Platzhaltersitzung: 403 keine-berechtigung, bevor der Bestand gelesen wird; ohne Person ebenso", async () => {
+    const { aufgabeEntscheidenAktion } = await import("../server/lib/plan-vorlaeufig-aktion.mjs");
+    const leer = { get: async () => { throw new Error("nicht lesen"); } };
+    for (const s of [sitzungZu("planer", "p-pl", { platzhalter: true }), sitzungZu("planer", null)]) {
+      const r = await aufgabeEntscheidenAktion({ store: leer, sitzung: s, rumpf: { id: "n-1", entscheidung: "bestaetigen" },
+        jetzt: new Date(), darfFreigeben: ja });
+      expect(r.status).toBe(403);
+      expect(r.daten.code).toBe("keine-berechtigung");
+    }
+  });
+
+  it("keine Eigenbestätigung: wer die Änderung geschrieben hat, bestätigt sie nicht (auch nicht über eine zweite Kennung der Aufgabe)", async () => {
+    const { aufgabeEntscheiden } = await import("../server/lib/plan-vorlaeufig.mjs");
+    const m = betriebMit([aufgabe("n-a", "p-l", "p-l"), aufgabe("n-b", "p-l", "p-pl")]);
+    const eigen = aufgabeEntscheiden(m, { id: "n-a", entscheidung: "bestaetigen", ich: "p-l", rolle: "leitung", darfFreigeben: ja, heute: "2026-12-04" });
+    expect(eigen.absage && eigen.absage.daten.code).toBe("keine-berechtigung");
+    const fremd = aufgabeEntscheiden(m, { id: "n-b", entscheidung: "bestaetigen", ich: "p-l", rolle: "leitung", darfFreigeben: ja, heute: "2026-12-04" });
+    expect(fremd.absage).toBeUndefined();
+    expect(fremd.ergebnis).toBe("bestaetigt");
+  });
+
+  it("Verteilung: keine Aufgabe an Platzhalterpersonen (Personen hinter einem Platzhaltercode)", async () => {
+    const PV = await import("../server/lib/plan-vorlaeufig.mjs");
+    const { platzhalterPersonen } = await import("../server/lib/zugangsinventur.mjs");
+    const ohne = await platzhalterPersonen(laden(), st.raum);
+    const konten = Object.values(await alleKonten(laden())).filter((k) => k && k.bestand === st.raum);
+    const planer = konten.find((k) => k.rolle === "planer").person;
+    const leitung = konten.find((k) => k.rolle === "leitung").person;
+    expect(ohne.has(String(planer))).toBe(true);
+    expect(ohne.has(String(leitung))).toBe(false);
+    const original = [{ id: "orig-1", personId: m.personen.find((p) => p.rolle === "subplaner").id, titel: "Dienst", text: "neu", tag: "2026-12-20" }];
+    const darf = (r) => r === "leitung" || r === "planer";
+    const mit = PV.vorlaeufigAufgaben(m, { ...m, nachrichten: [] }, original, "p-schreibt", { darfFreigeben: darf, heute: "2026-12-04", ohne });
+    const an = mit.nachrichten.filter(PV.istAufgabe).map((x) => String(x.personId));
+    expect(an).toContain(String(leitung));
+    expect(an).not.toContain(String(planer));
+    /* Der PUT-Weg (rechte.mjs, synchron) filtert danach in daten.mjs: neue Aufgaben an Platzhalterpersonen fallen weg. */
+    const ohneFilter = PV.vorlaeufigAufgaben(m, { ...m, nachrichten: [] }, original, "p-schreibt", { darfFreigeben: darf, heute: "2026-12-04" });
+    expect(ohneFilter.nachrichten.filter(PV.istAufgabe).map((x) => String(x.personId))).toContain(String(planer));
+    const gefiltert = PV.aufgabenOhnePlatzhalter(m, ohneFilter, ohne);
+    expect(gefiltert.filter(PV.istAufgabe).map((x) => String(x.personId))).toEqual(an);
+    /* Gespeicherte Aufgaben bleiben (kein stilles Löschen im Altbestand). */
+    expect(PV.aufgabenOhnePlatzhalter(ohneFilter, ohneFilter, ohne)).toBeNull();
+  });
+});
+
+/* Nachtrag (Opus-Nachprüfung W57): Vier-Augen-Wege mit Platzhalter. Korrektur- und Selbstauskunftsentscheidung immer
+   gesperrt; der Monatsabschluss wird nicht gesperrt (Selbststart-Betriebe planen mit dem Platzhaltercode der Planung —
+   eine Sperre änderte ihr Verhalten), sondern protokolliert und als offene Entscheidung gemeldet. */
+describe("B-3 Nachtrag: Vier-Augen-Wege aus einer Platzhaltersitzung", () => {
+  it("Korrekturantrag und Selbstauskunft entscheiden: 403 mit Grund und Hinweis auf einen persönlichen Zugang", async () => {
+    const t = await tokenFuer(zugang("planer").code);
+    for (const pfad of ["korrektur-entscheiden", "selbstauskunft-entscheiden"]) {
+      const r = await senden(pfad, t, { entscheidung: "genehmigt", id: "x", personId: "y", datum: "2026-12-01" });
+      expect(r.status, pfad).toBe(403);
+      expect(r.d.code, pfad).toBe("platzhalter-zugang");
+      expect(r.d.text, pfad).toMatch(/persönlich/);
+    }
+    /* Gegenprobe: der persönliche Leitungscode kommt an der Sperre vorbei (Fehler danach aus der Sache, nicht 403). */
+    const tl = await tokenFuer(zugang("leitung").code);
+    for (const pfad of ["korrektur-entscheiden", "selbstauskunft-entscheiden"]) {
+      const r = await senden(pfad, tl, { entscheidung: "genehmigt", id: "x", personId: "y", datum: "2026-12-01" });
+      expect(r.d.code, pfad).not.toBe("platzhalter-zugang");
+    }
+  });
+
+  it("Monatsabschluss aus der Platzhaltersitzung: nicht gesperrt, aber im Protokoll als Platzhalterzugang vermerkt", async () => {
+    const t = await tokenFuer(zugang("planer").code);
+    const heute = betriebstag(new Date());
+    const vm = new Date(Date.UTC(+heute.slice(0, 4), +heute.slice(5, 7) - 2, 15)).toISOString().slice(0, 7);
+    const r = await senden("monatsabschluss", t, { aktion: "abschliessen", monat: vm, trotzPrueffaellen: true });
+    expect(r.d.code).not.toBe("platzhalter-zugang");
+    expect(r.status, JSON.stringify(r.d)).toBe(200);
+    const spur = getStore({ name: "centric-spur" });
+    const { blobs } = await spur.list({ prefix: `${heute.slice(0, 4)}` });
+    const zeilen = [];
+    for (const b of blobs) { const z = await spur.get(b.key, { type: "json" }); zeilen.push(...(Array.isArray(z) ? z : [z])); }
+    const treffer = zeilen.filter((z) => z && typeof z.zusatz === "string" && z.zusatz.startsWith(`Monatsabschluss ${vm} abgeschlossen`));
+    expect(treffer.length).toBe(1);
+    expect(treffer[0].zusatz).toContain("Platzhalterzugang");
+  });
+});
+
 describe("B-3 (b): ab Tag 61 Hinweis an die Leitung und Ausweis in der Inventur, kein Entzug", () => {
   const aktivieren = async (vorTagen) => {
     const g = await bestandLesen(laden(), st.raum);
     const b = g.bestand;
     const mm = b.mandanten[0];
-    const am = new Date(Date.now() - vorTagen * TAG).toISOString();
+    /* Mittag (Berlin) des Kalendertags vor `vorTagen` Tagen: der Tag der Frist hängt nicht an der Uhrzeit des Laufs. */
+    const tag = new Date(Date.parse(`${betriebstag(new Date())}T12:00:00Z`) - vorTagen * TAG).toISOString().slice(0, 10);
+    const am = `${tag}T11:00:00.000Z`;
     const neu = { ...mm, einstellungen: { ...mm.einstellungen, entwurfsmodell: { aktiv: true, am, von: "x", verlauf: [{ aktion: "aktiviert", am, von: "x" }] } } };
     await bestandSchreiben(laden(), st.raum, { ...b, mandanten: [neu] }, { durch: "Pruefung" });
   };
@@ -129,10 +234,24 @@ describe("B-3 (b): ab Tag 61 Hinweis an die Leitung und Ausweis in der Inventur,
     const mit = (tage, aktiv = true) => ({ einstellungen: { entwurfsmodell: { aktiv, am: new Date(jetzt - tage * TAG).toISOString() } } });
     expect(UE.UEBERGANG_TAGE).toBe(60);
     expect(UE.uebergangTag(mit(0), jetzt)).toBe(1);
-    expect(UE.uebergangFaellig(mit(59.5), jetzt)).toBe(false);   // Tag 60
-    expect(UE.uebergangFaellig(mit(60), jetzt)).toBe(true);      // Tag 61
     expect(UE.uebergangFaellig(mit(90, false), jetzt)).toBe(false);
     expect(UE.uebergangTag({ einstellungen: {} }, jetzt)).toBeNull();
+  });
+
+  /* Nachtrag (Opus-Nachprüfung W57, NIEDRIG): der Tag ist ein Kalendertag in Europe/Berlin — nicht 24-Stunden-Blöcke
+     ab der Aktivierung, nicht der UTC-Tag. Feste Zeitpunkte statt „vor 59,5 / 60 Tagen“ (die hingen an der Uhrzeit). */
+  it("Kalendertag Europe/Berlin: Tag 1 = Berliner Tag der Aktivierung; Tag 61 ab Mitternacht Berlin", () => {
+    const mit = (am) => ({ einstellungen: { entwurfsmodell: { aktiv: true, am } } });
+    const ms = (s) => Date.parse(s);
+    /* Aktivierung 06.10. 23:00 Berlin (Sommerzeit). 05.12. 08:00 Berlin: 59 Tage 10 Stunden später, aber Kalendertag 61. */
+    expect(UE.uebergangTag(mit("2026-10-06T21:00:00.000Z"), ms("2026-12-05T07:00:00.000Z"))).toBe(61);
+    expect(UE.uebergangFaellig(mit("2026-10-06T21:00:00.000Z"), ms("2026-12-05T07:00:00.000Z"))).toBe(true);
+    /* 04.12. 23:59 Berlin: noch Tag 60. */
+    expect(UE.uebergangTag(mit("2026-10-06T21:00:00.000Z"), ms("2026-12-04T22:59:00.000Z"))).toBe(60);
+    expect(UE.uebergangFaellig(mit("2026-10-06T21:00:00.000Z"), ms("2026-12-04T22:59:00.000Z"))).toBe(false);
+    /* Aktivierung 05.10. 22:30 UTC = 06.10. 00:30 Berlin: Tag 1 ist der 06.10. (UTC-Tag wäre der 05.10. → hier 62). */
+    expect(UE.uebergangTag(mit("2026-10-05T22:30:00.000Z"), ms("2026-12-05T10:00:00.000Z"))).toBe(61);
+    expect(UE.uebergangTag(mit("2026-10-05T22:30:00.000Z"), ms("2026-10-06T10:00:00.000Z"))).toBe(1);
   });
 
   it("Tag 60: kein Hinweis; Tag 61: Mitteilung an jede aktive Leitung (nur App), einmal; Codes bleiben unverändert", async () => {
@@ -154,7 +273,30 @@ describe("B-3 (b): ab Tag 61 Hinweis an die Leitung und Ausweis in der Inventur,
     expect(nurVomServer(n1[0])).toBe(true);
     const { gewuenscht } = await import("../server/lib/versand.mjs");
     expect(gewuenscht({}, "zugangUebergang")).toEqual({ mail: false, push: false });
-    /* Ein zweiter Lauf meldet nichts doppelt. */
+    /* quelle setzt der Server — die Mitteilung ist damit gegen Änderungen vom Client geschützt. */
+    for (const x of n1) expect(x.quelle).toEqual({ art: "b3uebergang" });
+    const { mitteilungenVorfiltern } = await import("../server/lib/mitteilungen.mjs");
+    const gefaelscht = { ...mm, nachrichten: mm.nachrichten.map((x) => (x.art === "zugangUebergang"
+      ? { ...x, titel: "anders", text: "anders", quelle: { art: "anders" }, gelesen: true } : x)) };
+    const vf = mitteilungenVorfiltern(mm, gefaelscht).mandant.nachrichten.filter((x) => x.art === "zugangUebergang");
+    for (const x of vf) {
+      const orig = n1.find((y) => y.id === x.id);
+      expect({ ...x, gelesen: orig.gelesen }).toEqual(orig);                 // nur „gelesen“ darf der Client ändern
+    }
+    /* Einmalig über eine eigene Marke im Betrieb (Serverfeld), nicht über die gespeicherten Mitteilungen. */
+    const marke = mm.einstellungen.entwurfsmodell.uebergangGemeldet;
+    expect(marke).toEqual({ am: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/), fuer: mm.einstellungen.entwurfsmodell.am });
+    const { entwurfsmodellAusGespeichert } = await import("../server/lib/rechte.mjs");
+    const ohneMarke = { ...mm, einstellungen: { ...mm.einstellungen, entwurfsmodell: { aktiv: true, am: mm.einstellungen.entwurfsmodell.am } } };
+    expect(entwurfsmodellAusGespeichert(mm, ohneMarke).einstellungen.entwurfsmodell.uebergangGemeldet).toEqual(marke);
+    /* Ein zweiter Lauf meldet nichts doppelt — auch nicht, wenn die Mitteilungen inzwischen gelöscht sind. */
+    expect((await UE.uebergangLauf(laden(), { jetzt: new Date() })).gemeldet).toBe(0);
+    {
+      const g = await bestandLesen(laden(), st.raum);
+      const m0 = g.bestand.mandanten[0];
+      await bestandSchreiben(laden(), st.raum, { ...g.bestand, mandanten: [{ ...m0,
+        nachrichten: m0.nachrichten.filter((x) => x.art !== "zugangUebergang") }] }, { durch: "Pruefung" });
+    }
     expect((await UE.uebergangLauf(laden(), { jetzt: new Date() })).gemeldet).toBe(0);
     /* Kein automatischer Entzug: alle Codes des Raums wie vorher. */
     expect(JSON.stringify(Object.values(await alleKonten(laden())).filter((k) => k && k.bestand === st.raum))).toBe(konten0);

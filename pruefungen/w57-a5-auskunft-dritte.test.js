@@ -88,3 +88,52 @@ describe("A5: Dritte nur in eigenen Anträgen und Mitteilungen an die Person", (
     }
   });
 });
+
+/* Nachtrag (Opus-Nachprüfung W57): Kennungen Dritter im eigenen Protokoll nur mit ihrer Rolle (protokollZurPerson), und
+   die Herkunft nennt andere Beschäftigte (Tauschanträge) — Art. 15 Abs. 1 lit. g DSGVO. */
+describe("A5 Nachtrag: Protokoll und Herkunft", () => {
+  /** Spur im Speicher, Schlüssel „JJJJ-MM-TT/art/…“ wie schutz.mjs. */
+  const spurMit = (zeilen) => {
+    const ablage = new Map(zeilen.map((z, i) => [`${z.zeit.slice(0, 10)}/${z.art}/${i}`, z]));
+    return {
+      list: async ({ prefix }) => ({ blobs: [...ablage.keys()].filter((k) => k.startsWith(prefix)).map((key) => ({ key })) }),
+      get: async (k) => ablage.get(k) ?? null,
+    };
+  };
+  const jetzt = new Date("2027-02-01T10:00:00Z");
+  const zeilen = [
+    /* eigene Zeilen der Person (hier: Leitung) — mit Kennungen Dritter im Zusatz */
+    { zeit: "2027-01-30T08:00:00.000Z", art: "auskunft", kennung: "K", ausgang: "erfolg", zusatz: `durch Leitung · Person ${DRITT}`, rolle: "leitung", person: LEITUNG },
+    { zeit: "2027-01-30T09:00:00.000Z", art: "schreiben", kennung: "K", ausgang: "erfolg", zusatz: `Schichtmodell-Zuordnung z1 neu: Person ${ICH}, Modell s1`, rolle: "leitung", person: LEITUNG },
+    { zeit: "2027-01-30T09:30:00.000Z", art: "schreiben", kennung: "K", ausgang: "erfolg", zusatz: "Schichtmodell-Zuordnung z2 entfernt (Person entfernt): Person p-weg, Modell s1", rolle: "leitung", person: LEITUNG },
+    { zeit: "2027-01-30T10:00:00.000Z", art: "auskunft", kennung: "K", ausgang: "erfolg", zusatz: `selbst · Person ${LEITUNG}`, rolle: "leitung", person: LEITUNG },
+    /* fremde Zeile */
+    { zeit: "2027-01-30T11:00:00.000Z", art: "schreiben", kennung: "K", ausgang: "erfolg", zusatz: "x", rolle: "mitarbeiter", person: DRITT },
+  ];
+
+  it("protokollZurPerson: nicht leer; Kennungen anderer Personen nur mit Rolle, die eigene bleibt", async () => {
+    const { protokollZurPerson } = await import("../server/lib/auskunft.mjs");
+    const m = betrieb();
+    const p = await protokollZurPerson(spurMit(zeilen), { raumKennung: "K", mandantId: "m1", personId: LEITUNG, einBetrieb: true, jetzt,
+      personen: m.personen });
+    expect(p.length).toBe(4);
+    p.sort((a, b) => a.zeit.localeCompare(b.zeit));
+    const roh = JSON.stringify(p);
+    for (const x of [DRITT, ICH, "p-weg"]) expect(roh, x).not.toContain(x);
+    expect(p[0].zusatz).toBe("durch Leitung · Person (Rolle mitarbeiter)");
+    expect(p[1].zusatz).toBe("Schichtmodell-Zuordnung z1 neu: Person (Rolle mitarbeiter), Modell s1");
+    expect(p[2].zusatz).toBe("Schichtmodell-Zuordnung z2 entfernt (Person entfernt): Person (andere Person), Modell s1");
+    expect(p[3].zusatz).toBe(`selbst · Person ${LEITUNG}`);
+    expect(p.every((z) => z.person === LEITUNG)).toBe(true);
+  });
+
+  it("Herkunft nennt andere Beschäftigte (Tauschanträge), in beiden Umfängen", () => {
+    const m = betrieb();
+    for (const umfang of ["selbst", "leitung"]) {
+      const a = auskunftBauen(m, m.personen[0], { raum: "r1", erstellt: "2027-02-01T10:00:00Z", umfang, eigeneSicht: m });
+      expect(a.herkunft).toContain("andere Beschäftigte (Tauschanträge)");
+      expect(a.herkunft).toMatch(/Leitung und Planung/);
+      expect(a.herkunft).toMatch(/Stempeluhr/);
+    }
+  });
+});
