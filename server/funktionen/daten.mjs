@@ -58,7 +58,7 @@ import { SK_HOECHST_TAGE, SK_HOECHSTZAHL, SK_STANDARD_TAGE, SK_WARNUNG_PASSWORT,
   schluesselDerZugaenge, schluesselWiderrufen, schluesselWiderrufenWenn, widerrufText } from "../lib/sicherungsschluessel.mjs";
 import { paketfelderGeprueft } from "../lib/paketstand.mjs";
 import { paketTag } from "../lib/paketstand.mjs";
-import { preisfelderNeu, versionWechseln } from "../lib/preise.mjs";
+import { preisfelderNeu, versionWechseln, buchungPreisversionPruefen, PREISVERSION_CODE } from "../lib/preise.mjs";
 import { rechnungenPruefen, rechnungAltform, altformFehler } from "../lib/rechnungsausgang.mjs";
 import { vertragsstandVon, paketAenderungen } from "../lib/paketstand.mjs";
 import { auswertungHolen } from "../lib/br-auswertung.mjs";
@@ -984,6 +984,11 @@ async function behandeln(req, context, ctx) {
         neuerBestand.mandanten = neuerBestand.mandanten.map((m) => paketfelderGeprueft(m, null));
       /* Preisversion (W14 M-2): jeder neue Raum (Vorlage, Demo, eigener Inhalt/Import) beginnt mit der aktuellen Version. */
       if (Array.isArray(neuerBestand.mandanten)) neuerBestand.mandanten = neuerBestand.mandanten.map(preisfelderNeu);
+      /* W59 (Entscheidung 04.12.2026 11:00 Nr. 2): mitgebrachte Buchungen gelten als neu — nur zu den Preisen der aktuellen Version. */
+      for (const m of Array.isArray(neuerBestand.mandanten) ? neuerBestand.mandanten : []) {
+        const b = buchungPreisversionPruefen(m, null);
+        if (b) return antwort({ fehler: "Neue Buchungen nur unter der aktuell freigegebenen Preisversion.", text: b.grund, code: b.code }, 422);
+      }
       const formA = pruefeGestalt(neuerBestand);
       if (!formA.ok) return antwort({ fehler: "Der Bestand ist ungültig.", text: formA.grund }, 422);
       /* Dienstarten (A-4): jede Dienstart braucht eine gültige Mindestbesetzung (ganze Zahlen ab 0) — sonst 422. */
@@ -2008,6 +2013,12 @@ async function behandeln(req, context, ctx) {
           await protokoll("schreiben", ks, "bestaetigung-noetig", `${zuSchreiben.fachbefunde.length} Einteilungen`, wer);
           return antwort({ fehler: zuSchreiben.verweigert, fachbefunde: zuSchreiben.fachbefunde,
             etag: jetzt ? jetzt.stand : null }, 409);
+        }
+        if (zuSchreiben.verweigert && zuSchreiben.code === PREISVERSION_CODE) {
+          /* W59 Nr. 2: keine Rechtefrage — klare Meldung, 422. */
+          await protokoll("schreiben", ks, "abgewiesen", "Buchung unter nicht aktueller Preisversion", wer);
+          return antwort({ fehler: "Neue Buchungen nur unter der aktuell freigegebenen Preisversion.", text: zuSchreiben.verweigert,
+            code: PREISVERSION_CODE }, 422);
         }
         if (zuSchreiben.verweigert) {
           await protokoll("schreiben", ks, "abgewiesen", zuSchreiben.verweigert, wer);

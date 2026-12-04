@@ -4,6 +4,7 @@ import { bremse, kennung, herkunftErlaubt, zuVielAntwort, protokoll } from "../l
 import { ablageSchluessel } from "../lib/codes.mjs";
 import { kontoSchreiben } from "../lib/konten.mjs";
 import { testbetriebAnlegen, selbststartVermerken, selbststartPersonen } from "../lib/provisionierung.mjs";
+import { AKTUELLE_PREISVERSION, PREISVERSION_CODE } from "../lib/preise.mjs";
 import { TESTTAGE } from "../lib/aufraeumen.mjs";
 import { erstleitungMarkeSchluessel } from "../lib/erstleitung.mjs";
 import { ersteinrichtungAbschliessen } from "../lib/widerrufbuch.mjs";
@@ -106,6 +107,11 @@ export default async (req) => {
       return antwort({ fehler: "Der Rumpf muss ein JSON-Objekt sein." }, 400);
     if (zuTief(rumpf)) return antwort(zuTiefRumpf(), 400);   /* WP-19.5 Nachtrag (Review #505 A1): Tiefendeckel vor jeder Verwendung des Rumpfs. */
     const { name, branche, email, rollen, land } = rumpf;
+    /* W59 (Entscheidung 04.12.2026 11:00 Nr. 2): ein Selbststart beginnt immer unter der aktuell freigegebenen Preisversion;
+       wer ausdrücklich eine andere verlangt, bekommt eine klare Absage statt stillschweigend einer anderen Version. */
+    if (Object.hasOwn(rumpf, "preisversion") && rumpf.preisversion !== AKTUELLE_PREISVERSION)
+      return antwort({ fehler: `Neue Buchungen nur unter der aktuell freigegebenen Preisversion ${AKTUELLE_PREISVERSION}.`,
+        code: PREISVERSION_CODE }, 422);
     if (!name || String(name).trim().length < 3)
       return antwort({ fehler: "Bitte einen Betriebsnamen mit mindestens drei Zeichen." }, 400);
     if (String(name).length > 80)
