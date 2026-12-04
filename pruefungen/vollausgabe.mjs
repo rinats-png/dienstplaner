@@ -21,7 +21,7 @@ async function zugang(rolle, person) {
   nr += 1;
   const a = await fetch(`${BASIS}/einrichten`, { method: "POST",
     headers: { "content-type": "application/json", "x-forwarded-for": `${HERKUNFT}${nr}` },
-    body: JSON.stringify({ verwaltung: GEHEIM, name: `Exportprobe ${rolle}`, bestand: RAUM, rolle, person, betrieb: 0 }) });
+    body: JSON.stringify({ verwaltung: GEHEIM, name: `Prüfzugang ${rolle}`, bestand: RAUM, rolle, person, betrieb: 0 }) });
   const d = await a.json();
   if (!d.zugangscode) throw new Error(`Zugang ${rolle} nicht angelegt: ${JSON.stringify(d)}`);
   return d.zugangscode;
