@@ -95,8 +95,9 @@ describe("L — reine Logik: Nachtrag statt Überschreiben", () => {
     expect(r.grund).toBeUndefined();
     expect(JSON.stringify(r.mandant.postenPlan)).toBe(vorher);
     expect(r.mandant.postenPlan).toBe(m.postenPlan);
-    expect(r.eintrag).toEqual({ id: "mb-1", modul: "posten", feld: "postenPlan", schluessel: K1, wert: "po3", grund: "art16",
-      aktenzeichen: "DS-2027-7", am: "2027-04-10T09:00:00.000Z", von: "l1" });
+    /* W86 (Opus-Befund 1): der Eintrag trägt zusätzlich den Prüfwert des Originals — exakt geprüft, also strenger. */
+    expect(r.eintrag).toEqual({ id: "mb-1", modul: "posten", feld: "postenPlan", schluessel: K1, wert: "po3",
+      originalPruef: MB.originalPruefwert("po1"), grund: "art16", aktenzeichen: "DS-2027-7", am: "2027-04-10T09:00:00.000Z", von: "l1" });
     expect(MB.berichtigungenWirken(r.mandant).postenPlan[K1]).toBe("po3");
     expect(MB.berichtigungenWirken(m)).toBe(m);
     expect(MB.berichtigtText("2027-04-10T09:00:00.000Z")).toBe("berichtigt am 10.04.2027 (Art. 16)");
@@ -372,7 +373,7 @@ describe("H — echter Handler POST /api/modul-berichtigung", { timeout: 240000 
     const rb = await berichtigen(b.t, { zweifaktor: b.code() });
     expect(rb.status).toBe(403);
     expect(rb.fehler).toContain("Verantwortlichen");
-    for (const p of ["p1", "a1"]) {
+    for (const p of ["p1", "a1", "k1"]) {   // W86 (Opus 3): auch die Altrolle kunde (org.edit) — der Name verspricht es
       const { t, code } = await sitzung(raum, p, { faktor: true });
       expect((await berichtigen(t, { zweifaktor: code() })).status, p).toBe(403);
     }

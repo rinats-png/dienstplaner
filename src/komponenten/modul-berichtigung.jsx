@@ -87,8 +87,9 @@ export function ModulBerichtigung({ m, akt, liste = BRANCHENMODULE }) {
               const mod = modulVon(b.modul, liste);
               return (
                 <li key={b.id || `${b.feld}|${b.schluessel}|${b.am}`}>
-                  {mod ? mod.name : b.modul}: {datensatzName(m, b.schluessel)} — {wertText(b.feld, b.wert)} · {b.text}
-                  {b.geloescht ? " · Datensatz gelöscht" : ` · Original: ${wertText(b.feld, b.original)}`}
+                  {/* W86: Zu einem gelöschten Datensatz liefert der Server weder Schlüssel noch Wert — nur den Vermerk. */}
+                  {mod ? mod.name : b.modul}: {b.geloescht ? "Datensatz gelöscht" : `${datensatzName(m, b.schluessel)} — ${wertText(b.feld, b.wert)}`} · {b.text}
+                  {b.geloescht ? "" : ` · Original: ${wertText(b.feld, b.original)}`}
                   {b.aktenzeichen ? ` · Aktenzeichen ${b.aktenzeichen}` : ""}</li>);
             })}
           </ul>)}

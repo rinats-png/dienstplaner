@@ -31,6 +31,8 @@ import { moduldatenBeiWiederherstellung } from "./modulschreibwege.mjs";
 import { RUECKGAENGIG_FELD } from "./planer-rueckgaengig.mjs";
 import { lohnfreigabeAusGespeichert } from "./lohnfreigabe-person.mjs";
 import { lohnartenEditorAn } from "./schalter.mjs";
+/* W86 (Opus-Befund 2): Nachträge nach Art. 16 nur zu Datensätzen, die es nach dem Wiederherstellen gibt. */
+import { berichtigungenBereinigen } from "./modul-berichtigung.mjs";
 
 /* Wer Sicherungen seines Betriebs anlegen und sehen darf. Die Leitung
    verwaltet den Betrieb; `kunde` ist der eigene Probierraum mit allen
@@ -473,6 +475,7 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
       text: plan.gesamt ? `Nach den Fristen fällig, aber nicht gelöscht (Datenschutzlauf „${datenschutz}"): ${berichtstext(plan)}`
         : berichtstext(plan) };
   }
+  ergebnis = berichtigungenBereinigen(ergebnis);
   const neu = { ...jetzt, mandanten: jetzt.mandanten.map((m, i) => (i === ort.index ? ergebnis : m)) };
   const rw = rollenwechselErlaubt(jetzt, neu, sitzung);
   if (!rw.ok) return { verweigert: rw.grund, status: 403 };

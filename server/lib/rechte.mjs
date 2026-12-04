@@ -36,7 +36,8 @@ import { kiSteuerungZusammen, kiSteuerungVerwerfen, kiPauseDurchBetriebsrat, bet
 import { kiBetriebsratPauseAn, zweiteFreigabeAn, lohnStandardJetzt, ausnahmeGesetzlichAn, lohnfreigabePersonAn, lohnartenEditorAn,
   modulBerichtigungAn } from "./schalter.mjs";
 /* W81 F9: Berichtigung nach Art. 16 als Nachtrag (dunkel, modul-berichtigung.mjs). */
-import { bestandMitBerichtigungen, berichtigungenSicht, berichtigungAusGespeichert, berichtigungenBereinigen, BERICHTIGUNG_FELD }
+import { bestandMitBerichtigungen, berichtigungenSicht, berichtigungAusGespeichert, berichtigungenBereinigen, BERICHTIGUNG_FELD,
+  berichtigungenUeberholtDurch, berichtigungenUeberholtSetzen }
   from "./modul-berichtigung.mjs";
 import { zuschlagsregelnAusGespeichert } from "./zuschlagsregeln.mjs";
 import { einzelrechtGueltig, lohnfreigabeAusGespeichert, lohnfreigabeVerwerfen } from "./lohnfreigabe-person.mjs";
@@ -1906,6 +1907,8 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
     const abweichung = einzigerEigenerBetrieb(uebermittelt, ort.betrieb.id);
     if (abweichung) return { verweigert: abweichung };
     let geschickt = uebermittelt.mandanten[0];
+    /** W86: Nachträge nach Art. 16, die diese Übermittlung überholt (vor dem Zurücksetzen bestimmt, nach den Modulwegen vermerkt). @type {string[]} */
+    let berichtigtUeberholt = [];
     /* Ausnahmeweg Art. 16/17 DSGVO für Daten ausgeschalteter Branchenmodule (modulschreibwege.mjs): Die Angabe ist kein
        Betriebsfeld (die Rückfüllung unten verwirft sie) — sie gilt nur aus der rohen Übermittlung, gelesen vor H-2
        (fehlendeFelderAusGespeichert), damit ein gespeicherter Altstand nie als Angabe der Anfrage zählt (W13 zu aebd42e8).
@@ -1931,6 +1934,7 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       geschickt = zuschlagsregelnAusGespeichert(ort.betrieb, geschickt, { serverweg: lohnartenEditorAn() && darf(rolle, "org.edit") });
       /* W81 F9: Die Nachträge nach Art. 16 schreibt nur POST /api/modul-berichtigung — mitgeschickt wirkungslos, für jede Rolle.
          Mit Schalter gilt ein auf den berichtigten Wert zurückgeschriebener Datensatz wieder als Original (byte-gleich). */
+      berichtigtUeberholt = berichtigungenUeberholtDurch(ort.betrieb, geschickt, { an: modulBerichtigungAn(), ...(Array.isArray(optionen.liste) ? { liste: optionen.liste } : {}) });
       geschickt = berichtigungAusGespeichert(ort.betrieb, geschickt, { an: modulBerichtigungAn() });
     }
     /* H-2 (Review W10 zu E-11, W13): Im vollen Schreibumfang heißt ein ganz fehlendes Feld des Betriebs „unverändert“, nicht
@@ -2145,6 +2149,9 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       /* W81 F9: Nachträge zu gelöschten Datensätzen entfallen mit ihnen (nur im vollen Umfang — die Teilsicht der
          Schichtverantwortung sieht nicht jeden Datensatz). Ohne Nachträge: dasselbe Objekt. */
       if (umfang === SCHREIBEN_VOLL) geschickt = berichtigungenBereinigen(geschickt);
+      /* W86 (Opus-Befund 1): Ein durch eine gewöhnliche Änderung überholter Nachtrag wirkt nicht mehr — vermerkt in der gespeicherten
+         Liste (sie kommt aus dem gespeicherten Stand, die Rückfüllung hat sie wieder eingesetzt). */
+      geschickt = berichtigungenUeberholtSetzen(geschickt, berichtigtUeberholt);
       /* M-UI-4: Waisenschutz der Anlagen (keine Kompetenz zeigt auf eine entfernte Anlage) — nach der Wache der Module. */
       const anlagenWaisen = anlagenWaisenschutz(geschickt, ort.betrieb);
       if (anlagenWaisen.grund) return { verweigert: anlagenWaisen.grund };

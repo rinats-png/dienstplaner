@@ -19,6 +19,12 @@
    - Schreiben nur über POST /api/modul-berichtigung (Leitung, zweiter Faktor mit frischem Code; daten.mjs). Über
      PUT /api/bestand ist das Feld wirkungslos: es kommt immer aus dem gespeicherten Stand (berichtigungAusGespeichert).
 
+   W86 (Opus-Befund 1): Jeder Nachtrag trägt den Prüfwert des Originals zur Zeit des Nachtrags (`originalPruef`, kein Wert).
+   Er WIRKT nur, solange der gespeicherte Wert noch dieses Original ist und er nicht als überholt vermerkt ist; sonst ist er
+   „überholt“ — in Sicht und Auskunft gekennzeichnet, ohne Wirkung, und nichts wird still zurückgesetzt (etwa nachdem das
+   Modul wieder eingeschaltet und der Datensatz gewöhnlich geändert wurde). Ohne Prüfwert (Altbestand): überholt (fail-closed).
+   Die Fachprüfung rechnet mit demselben Wert wie die Anzeige (branchenbefunde.mjs wendet wirkende Nachträge an).
+
    Rein: keine Ablage, keine Uhr, keine Umgebung (der Schalter kommt als Angabe).
    ========================================================================== */
 import { BRANCHENMODULE, modulVon, modulNurLesen, AKTENZEICHEN_MUSTER } from "./branchenmodule.mjs";
@@ -51,6 +57,34 @@ export function berichtigtText(am) {
   return `berichtigt am ${d}.${m}.${j} (Art. 16)`;
 }
 
+/**
+ * Prüfwert eines gespeicherten Werts (W86): erkennt eine spätere Änderung des Originals, ohne den Wert selbst zu speichern.
+ * Kein Geheimnis und kein Schutz gegen Absicht (der Wert liegt ohnehin daneben) — nur der Vergleich. Rein (auch im Browser).
+ * @param {any} wert
+ */
+export function originalPruefwert(wert) {
+  const t = JSON.stringify(wert === undefined ? null : wert);
+  let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+  for (let i = 0; i < t.length; i++) {
+    const c = t.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 2654435761);
+    h2 = Math.imul(h2 ^ c, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return `p1:${(h2 >>> 0).toString(16).padStart(8, "0")}${(h1 >>> 0).toString(16).padStart(8, "0")}`;
+}
+export const UEBERHOLT_TEXT = "überholt — der Datensatz wurde nach der Berichtigung geändert; der Nachtrag wirkt nicht mehr";
+/**
+ * Wirkt dieser Nachtrag (Datensatz vorhanden, noch das Original von damals, nicht als überholt vermerkt)?
+ * @param {any} m gespeicherter Betrieb @param {any} b Nachtrag
+ */
+export function berichtigungWirkt(m, b) {
+  if (!istObjekt(b) || b.ueberholt === true || typeof b.originalPruef !== "string") return false;
+  const roh = istObjekt(m) ? m[b.feld] : undefined;
+  return istObjekt(roh) && hat(roh, b.schluessel) && originalPruefwert(roh[b.schluessel]) === b.originalPruef;
+}
+
 /** Felder eines Moduls, die sich als Nachtrag berichtigen lassen: Personenfelder mit Wertschema. */
 export function berichtigbareFelder(mod) {
   if (!mod || !Array.isArray(mod.personenfelder) || !istObjekt(mod.berichtigungsWerte)) return [];
@@ -76,8 +110,8 @@ export function berichtigungenWirken(m) {
   /** @type {Record<string, any>} */
   const neu = {};
   for (const b of liste) {
+    if (!berichtigungWirkt(m, b)) continue;                    // W86: gelöscht, geändert (überholt) oder ohne Prüfwert
     const roh = m[b.feld];
-    if (!istObjekt(roh) || !hat(roh, b.schluessel)) continue;
     if (!neu[b.feld]) neu[b.feld] = { ...roh };
     neu[b.feld][b.schluessel] = kopie(b.wert);
   }
@@ -100,12 +134,16 @@ export function bestandMitBerichtigungen(bestand) {
  */
 export function berichtigungenSicht(m, { voll = true } = {}) {
   return berichtigungenListe(m).map((b) => {
-    const kopf = { id: b.id, modul: b.modul, feld: b.feld, am: b.am, grund: b.grund, text: berichtigtText(b.am),
-      ...(b.nachAbschluss === true ? { nachAbschluss: true, monat: b.monat } : {}) };
-    if (!voll) return kopf;
     const roh = istObjekt(m[b.feld]) && hat(m[b.feld], b.schluessel) ? m[b.feld][b.schluessel] : undefined;
-    return { ...kopf, schluessel: b.schluessel, wert: kopie(b.wert), original: roh === undefined ? null : kopie(roh),
-      ...(typeof b.aktenzeichen === "string" ? { aktenzeichen: b.aktenzeichen } : {}), ...(roh === undefined ? { geloescht: true } : {}) };
+    const ueberholt = roh !== undefined && !berichtigungWirkt(m, b);
+    const kopf = { id: b.id, modul: b.modul, feld: b.feld, am: b.am, grund: b.grund,
+      text: ueberholt ? `${berichtigtText(b.am)} · ${UEBERHOLT_TEXT}` : berichtigtText(b.am),
+      ...(b.nachAbschluss === true ? { nachAbschluss: true, monat: b.monat } : {}), ...(ueberholt ? { ueberholt: true } : {}) };
+    /* W86 (Opus-Befund 2): zu einem gelöschten Datensatz weder Wert noch Schlüssel — nur Kopf und Vermerk. */
+    if (roh === undefined) return { ...kopf, geloescht: true };
+    if (!voll) return kopf;
+    return { ...kopf, schluessel: b.schluessel, wert: kopie(b.wert), original: kopie(roh),
+      ...(typeof b.aktenzeichen === "string" ? { aktenzeichen: b.aktenzeichen } : {}) };
   });
 }
 
@@ -118,8 +156,10 @@ export function berichtigungenZurPerson(m, pid) {
   const praefix = `${String(pid)}|`;
   return berichtigungenListe(m).filter((b) => b.schluessel.startsWith(praefix)).map((b) => {
     const roh = istObjekt(m[b.feld]) && hat(m[b.feld], b.schluessel) ? m[b.feld][b.schluessel] : undefined;
+    const ueberholt = roh !== undefined && !berichtigungWirkt(m, b);
     return { modul: b.modul, feld: b.feld, datum: b.schluessel.slice(praefix.length), original: roh === undefined ? null : kopie(roh),
-      berichtigt: kopie(b.wert), am: b.am, grund: "Art. 16 DSGVO", vermerk: berichtigtText(b.am) };
+      berichtigt: kopie(b.wert), am: b.am, grund: "Art. 16 DSGVO",
+      vermerk: ueberholt ? `${berichtigtText(b.am)} · ${UEBERHOLT_TEXT}` : berichtigtText(b.am), ...(ueberholt ? { ueberholt: true } : {}) };
   }).filter((x) => x.original !== null);
 }
 
@@ -143,13 +183,53 @@ export function berichtigungAusGespeichert(altM, neuM, { an = false } = {}) {
   if (!an || !istObjekt(altM)) return aus;
   const wirk = berichtigungenWirken(altM);
   if (wirk === altM) return aus;
+  /* W86 (Opus-Befund 1): Zurückgesetzt wird nur auf einen WIRKENDEN Nachtrag — die Sicht trug den berichtigten Wert, er kommt
+     unverändert zurück, das Original bleibt byte-gleich und Anzeige wie Fachprüfung zeigen weiter die Berichtigung (kein
+     Unterschied, keine stille Änderung). Ein überholter Nachtrag setzt nie etwas zurück: Ein danach bewusst gleich
+     eingetragener Wert bleibt stehen. Eine echte Änderung vermerken berichtigungenUeberholtDurch/-Setzen. */
   for (const b of berichtigungenListe(altM)) {
+    if (!berichtigungWirkt(altM, b)) continue;
     const geschickt = aus[b.feld], roh = altM[b.feld];
-    if (!istObjekt(geschickt) || !hat(geschickt, b.schluessel) || !istObjekt(roh) || !hat(roh, b.schluessel)) continue;
-    if (!gleich(geschickt[b.schluessel], wirk[b.feld][b.schluessel]) || gleich(geschickt[b.schluessel], roh[b.schluessel])) continue;
+    if (!istObjekt(geschickt) || !hat(geschickt, b.schluessel)) continue;
+    const g = geschickt[b.schluessel];
+    if (!gleich(g, wirk[b.feld][b.schluessel]) || gleich(g, roh[b.schluessel])) continue;
     aus = { ...aus, [b.feld]: { ...aus[b.feld], [b.schluessel]: roh[b.schluessel] } };
   }
   return aus;
+}
+
+/**
+ * W86 (Opus-Befund 1): Welche wirkenden Nachträge überholt eine Übermittlung? Bei wieder eingeschaltetem Modul jede, die für den
+ * Datensatz einen ANDEREN Wert als den berichtigten schickt — eine gewöhnliche Änderung, auch das bewusste Zurücksetzen auf das
+ * Original (das sich am gespeicherten Wert nicht zeigt, deshalb vor berichtigungAusGespeichert zu fragen). Bei ausgeschaltetem
+ * Modul keine (nur lesbar, der gewöhnliche Weg weist eine Änderung ab). Ohne Schalter keine.
+ * @param {any} altM gespeicherter Betrieb @param {any} neuM rohe Übermittlung
+ * @param {{ an?: boolean, liste?: readonly any[] }} [o]
+ * @returns {string[]} Kennungen
+ */
+export function berichtigungenUeberholtDurch(altM, neuM, { an = false, liste = BRANCHENMODULE } = {}) {
+  if (!an || !istObjekt(altM) || !istObjekt(neuM)) return [];
+  const wirk = berichtigungenWirken(altM);
+  if (wirk === altM) return [];
+  /** @type {string[]} */
+  const ids = [];
+  for (const b of berichtigungenListe(altM)) {
+    if (!berichtigungWirkt(altM, b) || modulNurLesen(altM, b.modul, liste)) continue;
+    const geschickt = neuM[b.feld];
+    const neu = istObjekt(geschickt) && hat(geschickt, b.schluessel) ? geschickt[b.schluessel] : undefined;
+    if (neu !== undefined && !gleich(neu, wirk[b.feld][b.schluessel])) ids.push(b.id);
+  }
+  return ids;
+}
+
+/**
+ * Vermerkt die Nachträge `ids` als überholt (W86) — in der Liste, die gespeichert wird. Ohne Kennungen dasselbe Objekt.
+ * @param {any} m zu speichernder Betrieb @param {readonly string[]} ids
+ */
+export function berichtigungenUeberholtSetzen(m, ids) {
+  if (!istObjekt(m) || !ids || !ids.length || !Array.isArray(m[BERICHTIGUNG_FELD])) return m;
+  return { ...m, [BERICHTIGUNG_FELD]: m[BERICHTIGUNG_FELD].map((b) =>
+    (istObjekt(b) && ids.includes(b.id) && b.ueberholt !== true ? { ...b, ueberholt: true } : b)) };
 }
 
 /**
@@ -219,7 +299,8 @@ export function berichtigungAnwenden(m, a, { id, jetzt, von, liste = BRANCHENMOD
   }
   const tag = a.schluessel.split("|")[1];
   const nach = typeof tag === "string" && TAG.test(tag) && monatAbgeschlossen(m, tag);
-  const eintrag = { id, modul: mod.id, feld: a.feld, schluessel: a.schluessel, wert: kopie(a.wert), grund: BERICHTIGUNG_GRUND,
+  const eintrag = { id, modul: mod.id, feld: a.feld, schluessel: a.schluessel, wert: kopie(a.wert),
+    originalPruef: originalPruefwert(roh[a.schluessel]), grund: BERICHTIGUNG_GRUND,
     aktenzeichen: a.aktenzeichen, am: jetzt, von: von === undefined ? null : von, ...(nach ? { nachAbschluss: true, monat: tag.slice(0, 7) } : {}) };
   const e = istObjekt(m.einstellungen) ? m.einstellungen : {};
   const prot = Array.isArray(e.modulprotokoll) ? e.modulprotokoll : [];

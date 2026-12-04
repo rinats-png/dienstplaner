@@ -3900,7 +3900,8 @@ async function behandeln(req, context, ctx) {
         return antwort({ fehler: "Der Betreiber liest nur. Die Berichtigung nach Art. 16 DSGVO ist Sache des Verantwortlichen (Leitung des Betriebs).",
           text: absageText(s.rolle) }, 403);
       }
-      if (!darf(s.rolle, "org.edit") || s.person === null || s.person === undefined || s.demo === true || s.nurSicherung) {
+      /* W86 (Opus-Befund 3): nur die Leitung — nicht die Altrolle kunde, obwohl sie org.edit hat. */
+      if (s.rolle !== "leitung" || !darf(s.rolle, "org.edit") || s.person === null || s.person === undefined || s.demo === true || s.nurSicherung) {
         await protokoll("moduldaten", kM, "abgewiesen", `Berichtigung Art. 16 · Rolle ${s.rolle}`, wer);
         return antwort({ fehler: "Die Berichtigung nach Art. 16 DSGVO nimmt nur die Leitung persönlich vor.", text: absageText(s.rolle) }, 403);
       }
