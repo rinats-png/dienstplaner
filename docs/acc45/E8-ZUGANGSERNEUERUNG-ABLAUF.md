@@ -69,7 +69,7 @@ Zum Schluss:
    `docker compose exec -T centric-dp-web node --input-type=module < ~/zugaenge-kontrolle.mjs`
    Erwartet wird `Verwalter aktiv 1, mit Faktor 1; Betreibercodes aktiv 1 (alle Räume), mit Faktor 1; Ursprungsschlüssel GESETZT`.
    - Zeigt die Kontrolle `Betreibercodes aktiv` größer als 1: nicht weitermachen und `CENTRIC_ADMIN` nicht entfernen. Zuerst klären, wo der zusätzliche Code herkommt (Raum, Kennung, Anlagezeit). Dann in der Betreiberkonsole nach Kennung sperren und die Kontrolle wiederholen.
-3. `CENTRIC_ADMIN` aus der `.env` entfernen und den Container neu erzeugen (`docker compose up -d --force-recreate`).
+3. `CENTRIC_ADMIN` aus der `.env` entfernen und den Container neu erzeugen im App-Verzeichnis (`docker compose -f compose.yml -f compose.override.yml up -d --pull never --force-recreate centric-dp-web`; W77, ABLAUF-E8-DEPLOY.md).
    - Prüfung 2 erneut ausführen. Jetzt wird `Ursprungsschlüssel nicht gesetzt` erwartet.
    - `/gesund` muss ohne „kritisch“ antworten.
 4. Ablaufdatum aus der Kontrolle bzw. Betreiberkonsole übernehmen und mit Vorlauf (21 Tage) in den Kalender eintragen:

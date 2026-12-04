@@ -315,10 +315,14 @@ Stand `w75/branchen` @ `a8d89e72`, 04.12.2026, Lenovo (WSL2), nur lokal, synthet
   Zustand je in einem `mktemp -d` im Scratchpad. Synthetische `.env` mit Zufallswerten für Pfeffer und Verwalterschlüssel,
   **alle Feature-Schalter aus**. Der App-Baum ist schreibgeschützt (`chmod -R a-w`, Ersatz für `read_only`), `HOME` ist ein
   leerer schreibgeschützter Ordner, `TMPDIR` ein eigener Ordner (Ersatz für das tmpfs `/tmp`).
-- **Nicht nachgestellt:** schreibgeschütztes Wurzeldateisystem, `cap_drop ALL`, `no-new-privileges`, Speicher-/PID-Grenzen,
-  Alpine-Basis und Node 22 (lokal Node 24.23). Diese Punkte bleiben für eine echte Bildprobe offen.
+- **Node 22:** Wiederholung mit Node 22.23.5 (nvm, Laufzeit des Bildes; Server-Prozess geprüft über `/proc/<pid>/exe`), mit
+  neu gebautem Bildbaum (`npm ci --omit=dev` und `dist` unter Node 22). Der erste Lauf unter Node 24.23 ergab dieselben Zahlen.
+- **Nicht nachgestellt:** schreibgeschütztes Wurzeldateisystem, `cap_drop ALL`, `no-new-privileges`, Speicher-/PID-Grenzen
+  und die Alpine-Basis (musl statt glibc). Diese Punkte bleiben für eine echte Bildprobe offen.
 
 ### Ergebnisse
+
+Ergebnisse unter Node 22.23.5 (gleich unter Node 24.23):
 
 | Prüfung | Ergebnis |
 |---|---|

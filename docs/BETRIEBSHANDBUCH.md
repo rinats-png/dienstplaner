@@ -649,7 +649,7 @@ Die erste Zeile nennt den Stand des Schalters, nur zur Auskunft.
 
 1. Die Prüfung meldet `bereit`.
 2. In der `.env` die Zeile `CENTRIC_PUBLIC_REGISTRATION=true` setzen.
-3. `docker compose up -d --force-recreate centric-dp-web` ausführen.
+3. `docker compose -f compose.yml -f compose.override.yml up -d --pull never --force-recreate centric-dp-web` ausführen (im App-Verzeichnis, W77).
 4. Die Prüfung wiederholen. Die erste Zeile meldet jetzt „an“.
 5. Mit einer eigenen Testadresse einmal registrieren und bestätigen.
 
@@ -681,7 +681,7 @@ sichtbar. Es gibt keinen externen Dienst.
 **Notaus:**
 
 1. In der `.env` `CENTRIC_PUBLIC_REGISTRATION=false` setzen oder die Zeile entfernen.
-2. `docker compose up -d --force-recreate centric-dp-web` ausführen.
+2. `docker compose -f compose.yml -f compose.override.yml up -d --pull never --force-recreate centric-dp-web` ausführen (im App-Verzeichnis, W77).
 3. Mit dem Werkzeug prüfen. Die erste Zeile meldet „aus“.
 
 Registrierungen, die schon bestehen, bleiben erhalten. Unbestätigte Konten löscht der tägliche Lauf nach Ablauf der Frist.
@@ -775,7 +775,7 @@ Wirkung in den betroffenen Betrieben automatisch später (Laufzeitsperre).
 1. Sicherung ziehen (Rückweg).
 2. In der `.env` `CENTRIC_SCHICHTMODELL_WIRKUNG_AB=<Stichtag>`, `CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE=<Raum>/<Betrieb>=<Stichtag>`
    (nur Betriebe mit `passt` aus der Vorprüfung je Betrieb) und `CENTRIC_SCHICHTMODELL_WIRKUNG=true` setzen. Dann den Container
-   neu erzeugen (`docker compose up -d --force-recreate`).
+   neu erzeugen (`docker compose -f compose.yml -f compose.override.yml up -d --pull never --force-recreate centric-dp-web`).
 3. `/einrichten/umgebung` darf keine Warnung zum Stichtag zeigen.
 4. Deploy-Hinweis „Clients neu laden“ geben.
 5. Für jeden Raum mit `/einrichten/wirkungsbeginn` prüfen, dass jeder Betrieb nach der ersten Nutzung `festgeschrieben` ist.
