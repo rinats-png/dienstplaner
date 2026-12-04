@@ -288,11 +288,48 @@ const NACHTRAG_W4_FOKUS = [
   ["onClick={() => wechsle(t.id)}", "onClick={() => setTab(t.id)}"],
 ];
 
+/** Bewusste Abweichung (W38, 2026-12-04, Auftrag des Koordinators: Telefon Heute näher an Referenz 43): Ohne Dienst
+ *  heute und ohne nächsten veröffentlichten Dienst ist die oberste Karte („Heute frei“, Abwesenheit) jetzt ebenfalls die
+ *  dunkle Heldenkachel (Klassen th-held th-frei, Aussehen in src/app/start-stil.js, nur Tokens) statt einer hellen,
+ *  zentrierten Karte. Texte, Bedingungen und Reihenfolge unverändert; kein Radius, keine Farbe; −3 Inline-Stile
+ *  (Kartenrahmen, Titel, Unterzeile). Wird als Allererstes wörtlich zurückgenommen (jede Stelle genau einmal).
+ *  Prüfung des Inhalts: pruefungen/entwuerfe-oberflaeche.test.js, pruefungen/oberflaeche-render.test.js. */
+const NACHTRAG_W38_HEUTE = [
+   [
+    "        <div className=\"th-held th-frei\">\n          <div className=\"th-zeit\">\n            {t.abwesenheit ? abwArt(t.abwesenheit.art).label : \"Heute frei\"}</div>\n          <div className=\"th-ort\">\n",
+    "        <MKarte style={{ padding: 22, textAlign: \"center\" }}>\n          <div style={{ fontSize: 21, fontWeight: 600, marginBottom: 6 }}>\n            {t.abwesenheit ? abwArt(t.abwesenheit.art).label : \"Heute frei\"}</div>\n          <div style={{ fontSize: 14.5, color: C.dim }}>\n"
+   ],
+   [
+    "          </div>\n        </div>)}\n\n      <KorrekturKarte",
+    "          </div>\n        </MKarte>)}\n\n      <KorrekturKarte"
+   ]
+  ];
+
+/** Bewusste Abweichung (W38, 2026-12-04, Auftrag des Koordinators: Telefon Mein Plan näher an Referenz 44): MKarte mit
+ *  ton="warn" (einzige Verwendung: „n Zeiten bestätigen“ in „Mein Plan“) als gefülltes Band in der Hinweisfläche
+ *  (C.warnLight, Token) und flacher (Innenabstand 2px 14px statt 16) wie die Referenz. Kein Radius, keine neue Farbe,
+ *  kein neuer Inline-Stil; Text, Bedienung (Karte öffnet die Zeiten) unverändert. Wird als Allererstes wörtlich
+ *  zurückgenommen (jede Stelle genau einmal). */
+const NACHTRAG_W38_PLAN = [
+   [
+    "style={{ background: ton === \"warn\" ? C.warnLight : C.flaeche,",
+    "style={{ background: C.flaeche,"
+   ],
+   [
+    "padding: ton === \"warn\" ? \"2px 14px\" : 16, marginBottom: 10,",
+    "padding: 16, marginBottom: 10,"
+   ]
+  ];
+
 /** Heutiger mobil.jsx-Quelltext mit den alten Werten der Tabelle zurückgesetzt (und dem Nachtrag zurückgenommen). */
 function rueckgerechnetMobil() {
   const stellen = TELEFON_ZUORDNUNG[MOBIL];
   let i = 0;
   let roh = lies(MOBIL);
+  for (const [neu, alt] of [...NACHTRAG_W38_HEUTE, ...NACHTRAG_W38_PLAN]) {
+    if (roh.split(neu).length !== 2) throw new Error("Nachtrag W38 nicht genau einmal: " + neu.slice(0, 60));
+    roh = roh.replace(neu, () => alt);
+  }
   for (const [neu, alt] of NACHTRAG_P18_10C) {
     if (roh.split(neu).length !== 2) throw new Error("Nachtrag P18-10c nicht genau einmal: " + neu.slice(0, 60));
     roh = roh.replace(neu, () => alt);
@@ -365,7 +402,7 @@ describe("V4-3b Telefonschale: Messung", () => {
     expect(e.farbrein).toBe(1);
     /* „voll V4“ = Form und Farbe ohne Literale; Inline-Stile zählen nicht (separat: 241, V4-3d). */
     expect(e.voll).toBe(1);
-    expect(e.inlineStil).toBe(229);  /* W3 (NACHTRAG_W3_ABNAHME): −1 Inline-Stil (Filterpillen in „Mein Plan“, jetzt Klasse m-filter); vorher 230. W8 (NACHTRAG_W8_MEHR): −2 Inline-Stile unter „Mehr“ (Kartenrahmen, Haken der Checkliste), jetzt MehrListe; vorher 232. W3 vierter Auftrag (NACHTRAG_HEUTE): −9 Inline-Stile in MHeute (Gruß 3, Dienstkarte 6), jetzt Klassen th-… in start-stil.js; vorher 241 */
+    expect(e.inlineStil).toBe(226);  /* W38 (NACHTRAG_W38_HEUTE): −3 Inline-Stile („Heute frei“ jetzt dunkle Heldenkachel th-held th-frei); vorher 229. W3 (NACHTRAG_W3_ABNAHME): −1 Inline-Stil (Filterpillen in „Mein Plan“, jetzt Klasse m-filter); vorher 230. W8 (NACHTRAG_W8_MEHR): −2 Inline-Stile unter „Mehr“ (Kartenrahmen, Haken der Checkliste), jetzt MehrListe; vorher 232. W3 vierter Auftrag (NACHTRAG_HEUTE): −9 Inline-Stile in MHeute (Gruß 3, Dienstkarte 6), jetzt Klassen th-… in start-stil.js; vorher 241 */
     expect(e.dialog).toBe(15);   /* W9-B2 (2026-12-03): +1 Blatt „Kalender abonnieren“ (NACHTRAG_W9_KALENDER); vorher 14. W3 (2026-12-03): +1 Blatt „Wachbuch“ (NACHTRAG_WACHBUCH); vorher 13 */
     expect(inv.eintraege.filter((x) => hauptansicht(x) === SCHNITT).map((x) => x.datei)).toEqual([MOBIL]);
   }, 60000);

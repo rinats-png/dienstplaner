@@ -54,9 +54,9 @@ export const M_TABS = [
 
 /* ------------------------------- Bausteine ------------------------------- */
 export const MKarte = ({ children, onClick, ton, style }) => (
-  <div {...klickbar(onClick)} style={{ background: C.flaeche,
+  <div {...klickbar(onClick)} style={{ background: ton === "warn" ? C.warnLight : C.flaeche,
     border: `1px solid ${ton === "danger" ? `${C.danger}66` : ton === "warn" ? `${C.warn}66` : C.line}`,
-    borderRadius: "var(--v4-r-gross)", padding: 16, marginBottom: 10, cursor: onClick ? "pointer" : "default",
+    borderRadius: "var(--v4-r-gross)", padding: ton === "warn" ? "2px 14px" : 16, marginBottom: 10, cursor: onClick ? "pointer" : "default",
     boxShadow: "var(--schatten)", ...style }}>{children}</div>);
 
 /* zeiger: Zeile ohne eigene Bedienung in einer bedienbaren Karte (WP-40, kein Knopf im Knopf) behält den Zeiger. */
@@ -155,15 +155,15 @@ export function MHeute({ sitz, akt, setTab, oeffnen }) {
       ) : ungeplant ? (
         <MKarte style={{ padding: 22 }}><UngeplantHinweis m={m} p={p} d={d0} /></MKarte>
       ) : (
-        <MKarte style={{ padding: 22, textAlign: "center" }}>
-          <div style={{ fontSize: 21, fontWeight: 600, marginBottom: 6 }}>
+        <div className="th-held th-frei">
+          <div className="th-zeit">
             {t.abwesenheit ? abwArt(t.abwesenheit.art).label : "Heute frei"}</div>
-          <div style={{ fontSize: 14.5, color: C.dim }}>
+          <div className="th-ort">
             {t.abwesenheit ? `bis ${fDatum(t.abwesenheit.bis)}`
               : morgenDa ? `Nächster Dienst morgen: ${morgenDa.name} ab ${morgenDa.start}`
                 : morgen.quelle === "entwurf" ? "Der Plan für morgen ist noch nicht veröffentlicht." : "Auch morgen kein Dienst."}
           </div>
-        </MKarte>)}
+        </div>)}
 
       <KorrekturKarte sitz={sitz} akt={akt} />
       <TelefonWoche m={m} p={p} d0={d0} onPlan={() => setTab("plan")} />

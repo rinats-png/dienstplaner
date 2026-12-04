@@ -191,6 +191,7 @@ export const startStil = () => `
 .th-marke{padding:4px 10px; border-radius:var(--v4-r-pille); background:var(--st-hero-an); font-size:12.5px; font-weight:600;}
 .th-zeit{font-size:38px; font-weight:600; letter-spacing:-.03em; line-height:1.05; margin:12px 0 6px; font-variant-numeric:tabular-nums;}
 .th-ort{color:var(--st-hero-leise); font-size:14px;}
+.th-frei{padding:30px 20px 34px; min-height:200px; display:flex; flex-direction:column; justify-content:center;} .th-frei .th-zeit{margin-top:0; margin-bottom:10px;} .th-frei .th-ort{line-height:1.45;}
 /* Stempelfläche: eigene Kachelfläche in der Heldenkachel — die Bausteine darin (MStempel, Pausenfeld, Puffer) setzen
    ihre Schriftfarben für die Kachel, nicht für die dunkle Fläche. */
 .th-stempel{margin-top:16px; padding:12px; border-radius:var(--v4-r-gross); background:var(--st-kachel); color:var(--st-text);}
