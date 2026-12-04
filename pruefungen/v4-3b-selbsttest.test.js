@@ -76,9 +76,14 @@ const ABLAUF = "src/ansichten/testablauf.jsx";
  *  Sechste bewusste Abweichung (V4-Tokens Version 3, Auftrag Koordinator 2026-12-03, Inter-Reste): die Schriftfamilie der
  *  Selbsttest-Oberfläche (FONT) und der Druckstil der Handbuch-Kopie nennen 'Instrument Sans' statt Inter (zwei Zeilen
  *  ersetzt, Zeilenzahl unverändert, zeilenMehr -18 bleibt); Prüfsumme 43f3bde6… → 8016ad1a….
+ *  Siebte bewusste Abweichung (Betreiberentscheidung 04.12.2026 Nr. 13, W44): „sperreEigen“ ist kein Merkmal des Pakets
+ *  Sicherheit mehr. sperreWirkt der Kopie lässt eigene Vorgaben in jeder Stufe wirken (E-21), das Sicherheitskapitel der
+ *  Handbuch-Kopie hängt am gebuchten Paket statt am Merkmal (ohne Modulabfrage, G10), die Zusicherung „Sicherheitsbetrieb
+ *  setzt eigene Vorgaben durch“ wird zu zwei Zusicherungen (kein Paketmerkmal mehr; wirkt ohne Paket). +5 Zeilen
+ *  (7755 → 7760), zeilenMehr -18 → -13; Prüfsumme 8016ad1a… → 865776f1….
  *  Die Datei bleibt byte-genau festgelegt: Prüfsumme der Datei mit diesen Änderungen. Jede weitere
  *  Änderung an der Datei macht die Prüfung rot, wie zuvor gegen die Basis. */
-const NACHTRAG_QS2 = { [PRUEF]: { sha256: "8016ad1ae2a20c1e049250c58fd51925da2ddbe7d63ceb834f73dd6b7619c565", zeilenMehr: -18 } };
+const NACHTRAG_QS2 = { [PRUEF]: { sha256: "865776f1c6ec740b1f46b15ad5035a60ca9894b386b8c6e9b049817579121cf0", zeilenMehr: -13 } };
 const erwartetSha = (fx, d) => (NACHTRAG_QS2[d] ? NACHTRAG_QS2[d].sha256 : fx.dateien[d].sha256);
 
 /** Feste Zuordnung je Stelle (Quelltextreihenfolge). alt = Radius vorher (px); keine feste Kante (Höhe aus Inhalt). */

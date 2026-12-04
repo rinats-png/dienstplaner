@@ -184,11 +184,15 @@ const ATTRIBUTE_BASIS = {
    Keine Form-/Farbwerte; Inline-Stile und Attributliste unverändert. Prüfung: pruefungen/preise-verdrahtung.test.js (L2).
    Pin-Neubasierung 2026-12-03 (W12b, Live-Prüfung): <Kennz> bekommt die Variante `zeile` (Summe: eigene Zeile ohne „·“,
    Klasse preis-kennz-zeile); Größe und Gewicht des Hinweises kommen aus src/v4/stil.js (.preis-kennz, Tokens). Nur className,
-   kein Inline-Stil, keine Form-/Farbwerte. Prüfung: pruefungen/app-rechner-zusagen.test.js (Kennzeichnung). */
+   kein Inline-Stil, keine Form-/Farbwerte. Prüfung: pruefungen/app-rechner-zusagen.test.js (Kennzeichnung).
+   Pin-Neubasierung 2026-12-04 (W44, Betreiberentscheidung 04.12. Nr. 13, Paketbeschreibungen = Umfang): main.jsx nur Text in
+   der Selbststart-Zeile Sicherheitsdienst (BRANCHEN) — „Geofence“ entfernt, die Standortprüfung beim Stempeln hat jeder
+   Betrieb, sie ist kein Paketinhalt. Keine Form-/Farbwerte, Inline-Stile und Attributliste unverändert. Prüfung des
+   Inhalts: pruefungen/paket-beschreibung-umfang.test.js. */
 const NEUBASIS_SHA256 = {
   "src/rechtstexte.jsx": "2cd7505ee231774d6cdeb592db7bbce929b224b68c20bda0fdffd57cafb82a09",
   "src/verlustweg.jsx": "ecd2a9f16d57deca5e25b86e0106a98b16a20e29dc2677d4a2b4bc4732017998",
-  "src/main.jsx": "898ae3d43d6133ce66cb3fd9a68ea751ad9148a3a549a6c6ee6c90fdfe3d54e0",
+  "src/main.jsx": "6472b5ba3b8aedacf06ba53b783e2a1434e9f90f983aed6b3bec52aebe4b4b68",
   "src/betreiber-2fa.jsx": "63cceaf7965766dc3d13c87c586f0ebc9d9364efddd24e39b8d260b7b023b75c",
 };
 

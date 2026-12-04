@@ -447,7 +447,7 @@ function SelbstStarten({ onZurueck, onFertig }) {
   const BRANCHEN = [
     /* G9: nur Nutzbares wird beschrieben. E-6 E6-2: alle Module sind technisch fertig und im Testbetrieb nach Freischaltung
        durch den Betreiber nutzbar (Pilot, fachliche Abnahme offen) — nichts mehr „in Vorbereitung“. */
-    ["sicherheit", "Sicherheitsdienst", "Objektschutz, Sachkunde nach § 34a; Geofence, Posten, Wachbuch, Objektbericht im Pilot nach Freischaltung durch den Betreiber"],
+    ["sicherheit", "Sicherheitsdienst", "Objektschutz, Sachkunde nach § 34a; Posten, Wachbuch, Objektbericht im Pilot nach Freischaltung durch den Betreiber"],
     ["pflege", "Pflege", "Fachkraftquote, Übergabe, Bereichsplanung, Pflegequalifikationen im Pilot nach Freischaltung durch den Betreiber"],
     ["klinik", "Klinik", "Fachkraftquote, Übergabe, Bereitschaft und Rufbereitschaft, geteilte Dienste, Funktionsdienste, Rotationen im Pilot nach Freischaltung durch den Betreiber"],
     ["industrie", "Produktion", "Die Grundfunktionen; Anlagen, Maschinenqualifikationen, Kontischicht im Pilot nach Freischaltung durch den Betreiber"],

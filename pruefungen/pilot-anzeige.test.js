@@ -34,7 +34,9 @@ describe("Pilot-Anzeige", () => {
     expect(t).toMatch(/^Pilot – freigeschaltet, nicht berechnet: nutzbar: /);
     expect(t).toContain("Wachbuch");
     expect(t).toContain(merkmalName("posten"));
-    expect(t).toContain(merkmalName("sperreEigen"));
+    expect(t).toContain(merkmalName("objektbericht"));   // Nachtrag 04.12.2026 (Nr. 13): „Eigene Vorgaben“ ist kein Paketmerkmal mehr
+    expect(t).not.toContain(merkmalName("sperreEigen"));
+    expect(t).not.toContain(merkmalName("geofence"));
     expect(t).not.toMatch(/\bsperreEigen\b|\bgeofence\b|: posten\b/);
   });
   it("Zustandstext: ohne Pilot „Nicht buchbar“; mit Pilot gebucht „Im Pilot gebucht“; im Pilot noch nicht gebucht „im Pilot zubuchbar“", () => {

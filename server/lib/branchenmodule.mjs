@@ -216,7 +216,7 @@ export const BRANCHENMODULE = Object.freeze([
   /* Klinik */
   modul({ id: "bereitschaftsdienst", merkmal: "bereitschaftsdienst", name: "Bereitschaftsdienst und Rufbereitschaft mit Anrechnung",
     pakete: ["klinik"],
-    beschreibung: "Bereitschaftsstufen mit Anrechnungsfaktor und Inanspruchnahme. Die Prüfung einer wöchentlichen Höchstarbeitszeit ist vorbereitet; ihre Grenze ist in der Oberfläche noch nicht einstellbar.",
+    beschreibung: "Bereitschaftsstufen mit Anrechnungsfaktor und Inanspruchnahme. Die Prüfung einer wöchentlichen Höchstarbeitszeit ist vorbereitet; ihre Grenze ist in der Oberfläche noch nicht einstellbar. Die Anrechnung wird berechnet, fließt aber noch nicht ins Stundenkonto.",
     /* server/lib/modul-bereitschaftsdienst.mjs: Stufen (Sachfeld, R1 a) und Dienste je Person und Tag (Personenfeld,
        Verfasser- und Zeitbezug; Berichtigung gibt es nicht, nur Löschung). Keine Opt-out-Daten (R3 offen). */
     datenfelder: ["bereitschaftStufen", "bereitschaft"], sachfelder: ["bereitschaftStufen"], personenfelder: ["bereitschaft"],

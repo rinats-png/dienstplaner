@@ -23,7 +23,10 @@ import { betriebstag } from "./betriebszeit.mjs";
 
 export const PAKET_MERKMALE = Object.freeze({
   kern: Object.freeze(["plan", "antraege", "zeiten", "konten", "qualifikationen", "export", "sperreGesetz"]),
-  sicherheit: Object.freeze(["posten", "wachbuch", "sperreEigen", "geofence", "objektbericht"]),
+  /* Nr. 13 (04.12.2026): ohne „sperreEigen“ (eigene Vorgaben warnen in jeder Stufe, E-19/E-21) und „geofence“ (die
+     Standortprüfung beim Stempeln hat jeder Betrieb, sie ist nicht an ein Paket gebunden). Jedes Merkmal eines
+     Branchenpakets ist ein Registry-Modul des Pakets oder im Code an das Paket gebunden (paket-beschreibung-umfang.test.js). */
+  sicherheit: Object.freeze(["posten", "wachbuch", "objektbericht"]),
   pflege: Object.freeze(["fachkraftquote", "uebergabe", "bereichsplan", "pflegequal"]),
   klinik: Object.freeze(["bereitschaftsdienst", "geteilterdienst", "funktionsdienst", "rotation", "uebergabe", "fachkraftquote"]),
   industrie: Object.freeze(["anlagen", "maschinenqual", "kontimodelle"]),
