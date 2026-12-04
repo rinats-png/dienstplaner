@@ -46,7 +46,7 @@ Commits: dbe7ee0b, 368cc2f8, b73b51b3, 1a07e92b, acc03aa0, b3631615, a05d6ca2, d
 - Der Live-Stand schreibt die Datei nur bei gesetztem `CENTRIC_LOHN_FREIGABE_STANDARD_AB`. In Produktion ist der Wert leer.
 - Eine liegende Datei kann bleiben.
 
-**Routen:** `POST /api/lohnfreigabe-recht`, `/api/lohnfreigabe-freigabeansicht`, `/api/lohnfreigabe-betreiberfreigabe` und `/api/lohnfreigabe-standard`. Bei ausgeschaltetem Schalter bzw. leerem Wert antworten alle vier mit 404.
+**Routen:** `POST /api/lohnfreigabe-recht`, `/api/lohnfreigabe-freigabeansicht`, `/api/lohnfreigabe-betreiberfreigabe` und `/api/lohnfreigabe-standard`. Bei ausgeschaltetem Schalter bzw. leerem Wert antworten alle vier mit 404. W72: dazu `GET /api/lohnfreigabe-wartend` (Liste ohne Namen für die Oberfläche in „Selbststarts“), ohne Schalter ebenfalls 404 — die Karte erscheint dann nicht.
 
 **Sicherung:** Das Widerrufbuch hat eine eigene restic-Sicherung (`deploy/sicherung/`, W63). Das betrifft nur den Betrieb; die App bleibt davon unberührt.
 
