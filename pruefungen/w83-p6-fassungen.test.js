@@ -111,6 +111,19 @@ describe("K Kern: welche Folge gilt an einem Tag", () => {
       expect(lage(m, "2027-02-02").art).toBe("dienst");
     }
   });
+  it("K5 Opus-Review: Fassungen gelten nur für das Modell, für das sie gestempelt wurden (modellStand), sonst Grundfassung", () => {
+    const mod = (version, geaendertAm) => ({ ...m0, schichtmodelle: [{ id: "mA", name: "A", tage: ["F", "F", "-"], version, geaendertAm }] });
+    const fs = (stand) => ({ mA: [{ ...F_MAERZ, ...(stand ? { modellStand: stand } : {}) }] });
+    const T1 = "2026-12-01T00:00:00.000Z", T2 = "2026-12-03T00:00:00.000Z";
+    const tage = (m) => K.modellTageAm(m, "mA", "2027-03-02").tage;
+    expect(tage({ ...mod(2, T1), schichtmodellFassungen: fs({ version: 2, geaendertAm: T1 }) })).toEqual(["S", "S", "-"]);
+    expect(tage({ ...mod(3, T2), schichtmodellFassungen: fs({ version: 2, geaendertAm: T1 }) })).toEqual(["S", "S", "-"]); // später geändert
+    expect(tage({ ...mod(1, T2), schichtmodellFassungen: fs({ version: 2, geaendertAm: T1 }) })).toBeUndefined();         // neu angelegt
+    expect(tage({ ...mod(1, T2), schichtmodellFassungen: fs({ version: 1, geaendertAm: T1 }) })).toBeUndefined();         // neu angelegt
+    expect(tage({ ...mod(1, T2), schichtmodellFassungen: fs(null) })).toEqual(["S", "S", "-"]);                          // Altbestand
+    expect(K.fassungenVon({ ...mod(1, T2), schichtmodellFassungen: fs({ version: 1, geaendertAm: T1 }) }, "mA")).toEqual([]);
+    expect(K.fassungenVon({ ...m0, schichtmodelle: [], schichtmodellFassungen: fs(null) }, "mA")).toEqual([]);         // Modell fehlt
+  });
   it("K4 Einträge ohne Monatsersten zählen nicht; die Planwirkung kennt das Feld (Schutzrechnung)", () => {
     const m = { ...m0, schichtmodellFassungen: { mA: [{ gueltigAb: "2027-03-15", tage: ["S", "S", "-"] }] } };
     expect(K.modellTageAm(m, "mA", "2027-04-01")).toEqual({});
@@ -124,7 +137,10 @@ describe("H Schreibweg NEU", { timeout: 120000 }, () => {
     const r = await speichern(mit({ mA: [{ ...F_MAERZ, geaendertVon: "erfunden", version: 99 }] }));
     expect(r.status, r.roh.slice(0, 300)).toBe(200);
     const f = (await gespeichert()).schichtmodellFassungen.mA;
-    expect(f).toEqual([{ ...F_MAERZ, geaendertAm: new Date(T0).toISOString(), geaendertVon: "l1", version: 1 }]);
+    /* Opus-Review P6 (4): die Fassung trägt den Stand des Modells beim Stempeln (modellStand) — exakt geprüft, also strenger. */
+    const mA = (await gespeichert()).schichtmodelle.find((x) => x.id === "mA");
+    expect(f).toEqual([{ ...F_MAERZ, geaendertAm: new Date(T0).toISOString(), geaendertVon: "l1", version: 1,
+      modellStand: { version: mA.version ?? null, geaendertAm: mA.geaendertAm ?? null } }]);
     const g = await anfrage("bestand", { methode: "GET", token: await token("l1") });
     expect(g.bestand.mandanten[0].schichtmodellFassungen).toEqual({ mA: f });
   });
@@ -185,6 +201,21 @@ describe("H Schreibweg NEU", { timeout: 120000 }, () => {
     expect((await gespeichert()).schichtmodellFassungen || {}).toEqual({});
     const neu = await speichern(mit({ mA: [F_MAERZ] }));
     expect(neu.status, neu.roh.slice(0, 300)).toBe(200);
+  });
+  it("H7 Opus-Review: Ein gelöschtes Modell nimmt seine Fassungen mit; ein neu angelegtes Modell gleicher Kennung erbt keine", async () => {
+    const mB = { id: "mB", name: "Modell B", tage: ["F", "-", "-"] };
+    const r1 = await speichern((m) => ({ ...m, schichtmodelle: [...m.schichtmodelle, mB],
+      schichtmodellFassungen: { ...m.schichtmodellFassungen, mB: [{ gueltigAb: "2027-04-01", tage: ["S", "-", "-"] }] } }));
+    expect(r1.status, r1.roh.slice(0, 300)).toBe(200);
+    expect((await gespeichert()).schichtmodellFassungen.mB).toHaveLength(1);
+    const r2 = await speichern((m) => ({ ...m, schichtmodelle: m.schichtmodelle.filter((x) => x.id !== "mB") }));
+    expect(r2.status, r2.roh.slice(0, 300)).toBe(200);
+    const g2 = await gespeichert();
+    expect(g2.schichtmodellFassungen).not.toHaveProperty("mB");
+    expect(g2.schichtmodellFassungen.mA).toHaveLength(1);
+    const r3 = await speichern((m) => ({ ...m, schichtmodelle: [...m.schichtmodelle, mB] }));
+    expect(r3.status, r3.roh.slice(0, 300)).toBe(200);
+    expect(K.fassungenVon(await gespeichert(), "mB")).toEqual([]);
   });
 });
 

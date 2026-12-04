@@ -699,8 +699,12 @@ async function hauptlauf() {
       pruefe(`${art}: Wiederöffnen und Abschluss 2026-11 im neuen Stand`, wo.status === 200 && ab.status === 200, `Status ${wo.status}/${ab.status} ${wo.text} ${ab.text}`);
       const m4 = await gespeichert(art);
       const v4 = (m4 && m4.monatsabschluss && m4.monatsabschluss["2026-11"] && m4.monatsabschluss["2026-11"].verlauf) || [];
-      pruefe(`${art}: Selbstfreigabe-Zählung nach dem Rückweg wieder im neuen Abschluss`, v4.length > 0 && v4[v4.length - 1].selbstfreigaben >= 1,
-        JSON.stringify(v4.map((x) => x.selbstfreigaben ?? null)));
+      /* Opus-Review W68: beide Selbstfreigaben aus ALT (Phase 1 und Phase 3) — gespeichert und im Abschluss gezählt. */
+      const k4 = (m4 && m4.einstempeln["l1|2026-11-13"] && m4.einstempeln["l1|2026-11-13"].korrekturen) || [];
+      pruefe(`${art}: beide Selbstfreigaben aus ALT (Phase 1 und 3) gespeichert`, k4.filter((x) => x && x.selbstfreigabe === true).length === 2,
+        JSON.stringify(k4.map((x) => [x.wer?.personId, !!x.selbstfreigabe])));
+      pruefe(`${art}: Selbstfreigabe-Zählung nach dem Rückweg wieder im neuen Abschluss (beide Selbstfreigaben aus ALT)`,
+        v4.length > 0 && v4[v4.length - 1].selbstfreigaben >= 2, JSON.stringify(v4.map((x) => x.selbstfreigaben ?? null)));
       befund(`${art}: Verlauf 2026-11 nach NEU (Art:Selbstfreigaben)`, verlaufVon(m4, "2026-11"));
     }
     await phaseEnde();

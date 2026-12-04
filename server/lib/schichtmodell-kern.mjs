@@ -158,7 +158,18 @@ const dienstartenSet = (m) => {
 export function fassungenVon(m, modellId) {
   const alle = m && istObjekt(m[FASSUNGEN_FELD]) && Object.prototype.hasOwnProperty.call(m[FASSUNGEN_FELD], modellId) ? m[FASSUNGEN_FELD][modellId] : null;
   if (!Array.isArray(alle)) return [];
-  return alle.filter((f) => istObjekt(f) && typeof f.gueltigAb === "string" && MONATSERSTER.test(f.gueltigAb) && gueltigesDatum(f.gueltigAb))
+  /* Opus-Review P6 (4): nur Fassungen des jetzigen Modells — ohne Modell keine; mit `modellStand` nur, wenn das Modell
+     seitdem dasselbe blieb oder nur weiterentwickelt wurde (Version höher). Ein gelöschtes und neu angelegtes Modell beginnt
+     wieder bei Version 1 und erbt so keine alte Fassung. Ohne `modellStand` (vor dem Review gestempelt): wie bisher. */
+  const modell = modellVerzeichnisGemerkt(m).get(modellId);
+  if (!modell) return [];
+  const mv = Number.isInteger(modell.version) ? modell.version : 0;
+  const passt = (/** @type {any} */ f) => {
+    if (!istObjekt(f.modellStand)) return true;
+    const sv = Number.isInteger(f.modellStand.version) ? f.modellStand.version : 0;
+    return mv > sv || (mv === sv && (typeof modell.geaendertAm === "string" ? modell.geaendertAm : null) === (f.modellStand.geaendertAm ?? null));
+  };
+  return alle.filter((f) => istObjekt(f) && passt(f) && typeof f.gueltigAb === "string" && MONATSERSTER.test(f.gueltigAb) && gueltigesDatum(f.gueltigAb))
     .sort((a, b) => (a.gueltigAb < b.gueltigAb ? -1 : a.gueltigAb > b.gueltigAb ? 1 : 0));
 }
 /**

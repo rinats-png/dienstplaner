@@ -296,7 +296,14 @@ export function schichtzuordnungZusammen(altM, neuM, { darf, person, jetzt, heut
     const da = hat(aus, "dienstarten") ? aus.dienstarten : altM.dienstarten;
     const fehler = pruefeFassungen(neuM[FASSUNGEN_FELD], altF, modelleNeu, da, altM, heute);
     if (fehler) return { grund: `Fassungen der Schichtmodelle: ${fehler.text}`, code: fehler.code };
-    aus = { ...aus, [FASSUNGEN_FELD]: fassungenGestempelt(neuM[FASSUNGEN_FELD], altF, wer, jetzt) };
+    aus = { ...aus, [FASSUNGEN_FELD]: fassungenGestempelt(neuM[FASSUNGEN_FELD], altF, wer, jetzt, modelleNeu) };
+  }
+  /* Opus-Review P6 (4): Ein gelöschtes Modell nimmt seine Fassungen mit — ein später neu angelegtes Modell gleicher Kennung
+     erbt keine (zusätzlich gilt beim Lesen nur eine Fassung mit passendem modellStand). */
+  if (istObjekt(aus[FASSUNGEN_FELD]) && Object.keys(aus[FASSUNGEN_FELD]).some((id) => !modelleNeu.has(id))) {
+    const rest = {};
+    for (const [id, l] of Object.entries(aus[FASSUNGEN_FELD])) if (modelleNeu.has(id)) rest[id] = l;
+    aus = { ...aus, [FASSUNGEN_FELD]: rest };
   }
   /* Dienstart in einer Fassung: nicht löschbar (wie am Modell); geänderte Zykluslänge: erst die Fassungen anpassen. */
   if (istObjekt(aus[FASSUNGEN_FELD])) {
@@ -369,10 +376,14 @@ export function schichtzuordnungZusammen(altM, neuM, { darf, person, jetzt, heut
    -------------------------------------------------------------------------- */
 /** Höchstzahl der Fassungen je Modell (technische Grenze, keine Geschäftsregel). */
 export const FASSUNGEN_JE_MODELL = 60;
-const FASSUNG_FELDER = Object.freeze(["gueltigAb", "tage", ...SERVERFELDER]);
+/* Opus-Review P6 (4): `modellStand` (Version und Änderungszeit des Modells beim Stempeln) ist ein Serverfeld der Fassung —
+   eine Fassung gilt nur für das Modell, für das sie geschrieben wurde (schichtmodell-kern.mjs fassungenVon). */
+const FASSUNG_SERVERFELDER = Object.freeze([...SERVERFELDER, "modellStand"]);
+const FASSUNG_FELDER = Object.freeze(["gueltigAb", "tage", ...FASSUNG_SERVERFELDER]);
+const ohneStempelFassung = (x) => { if (!istObjekt(x)) return x; const k = { ...x }; for (const f of FASSUNG_SERVERFELDER) delete k[f]; return k; };
 const fassungenListe = (x) => (Array.isArray(x) ? x : []);
 const nachBeginn = (a, b) => { const x = istObjekt(a) ? String(a.gueltigAb) : "", y = istObjekt(b) ? String(b.gueltigAb) : ""; return x < y ? -1 : x > y ? 1 : 0; };
-const ohneStempelF = (l) => fassungenListe(l).map(ohneStempel).sort(nachBeginn);
+const ohneStempelF = (l) => fassungenListe(l).map(ohneStempelFassung).sort(nachBeginn);
 /** Gleich bis auf Serverstempel und Reihenfolge (leere Listen und fehlende Modelle gleich). */
 function fassungenGleich(a, b) {
   if (!istObjekt(a) || !istObjekt(b)) return false;
@@ -417,7 +428,7 @@ export function pruefeFassungen(neuF, altF, modelleNeu, dienstarten, altM, heute
     const grenzen = [...new Set([...altMap.keys(), ...neuMap.keys()])].filter((d) => typeof d === "string").sort();
     for (const d of grenzen) {
       const a = altMap.get(d), n = neuMap.get(d);
-      if (a && n && gleich(ohneStempel(a), ohneStempel(n))) continue;
+      if (a && n && gleich(ohneStempelFassung(a), ohneStempelFassung(n))) continue;
       if (!gueltigesDatum(d)) return f("DATUM", `Schichtmodell ${kennung(id)}: Eine gespeicherte Fassung ohne gültigen Beginn lässt sich nicht ändern.`);
       const naechste = grenzen.find((x) => x > d);
       const sperre = historischeSperre(altM, [{ von: d, bis: naechste ? plusTage(naechste, -1) : null }], heute);
@@ -427,11 +438,14 @@ export function pruefeFassungen(neuF, altF, modelleNeu, dienstarten, altM, heute
   return null;
 }
 /** Die Fassungen mit Serverstempeln: unverändert behält den gespeicherten Datensatz, neu/geändert bekommt Wann/Wer/Version. */
-function fassungenGestempelt(neuF, altF, wer, jetzt) {
+function fassungenGestempelt(neuF, altF, wer, jetzt, modelle = new Map()) {
   const aus = {};
   for (const [id, liste] of Object.entries(neuF)) {
     const alt = new Map(fassungenListe(altF[id]).filter(istObjekt).map((x) => [x.gueltigAb, x]));
-    const l = fassungenListe(liste).map((x) => { const v = alt.get(x.gueltigAb); return v && gleich(ohneStempel(v), ohneStempel(x)) ? v : stempeln(x, v, wer, jetzt); })
+    const mo = modelle.get(id);
+    const stand = { version: mo && Number.isInteger(mo.version) ? mo.version : null, geaendertAm: mo && typeof mo.geaendertAm === "string" ? mo.geaendertAm : null };
+    const l = fassungenListe(liste).map((x) => { const v = alt.get(x.gueltigAb);
+      return v && gleich(ohneStempelFassung(v), ohneStempelFassung(x)) ? v : { ...stempeln(ohneStempelFassung(x), v, wer, jetzt), modellStand: stand }; })
       .sort(nachBeginn);
     if (l.length) setze(aus, id, l);
   }
