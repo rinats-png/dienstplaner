@@ -56,6 +56,25 @@ function selbststart() {
   return Object.fromEntries([...q.matchAll(/\["(sicherheit|pflege|klinik|industrie)", "[^"]+", "([^"]+)"\]/g)].map((m) => [m[1], m[2]]));
 }
 
+/* Die Quelltexte der Oberfläche und des Servers. src/pruefung.jsx ist die alte Selbstprüfung mit eigenen Kopien, kein Paketweg. */
+const QUELLEN = (() => {
+  const aus = [];
+  const sammeln = (d) => {
+    for (const n of readdirSync(join(WURZEL, d))) {
+      const p = join(d, n);
+      if (statSync(join(WURZEL, p)).isDirectory()) sammeln(p);
+      else if (/\.(m?js|jsx)$/.test(n) && n !== "pruefung.jsx") aus.push([p, lies(p)]);
+    }
+  };
+  sammeln("src"); sammeln("server");
+  return aus;
+})();
+/** Wo ein Merkmal an ein Paket gebunden wird (kann/kannMerkmal mit der Kennung, Navigationsrecht PAKET:<merkmal>). */
+const gebundenIn = (mm) => {
+  const bindung = new RegExp(`kann(Merkmal)?\\([^)]*["']${mm}["']|PAKET:${mm}\\b`);
+  return QUELLEN.filter(([, t]) => bindung.test(t)).map(([p]) => p);
+};
+
 const STELLEN = {
   "App (paketliste)": { texte: () => Object.fromEntries(PAKETE.filter((p) => !p.pflicht).map((p) => [p.id, p.beschreibung])) },
   "App (Selbststart)": { texte: selbststart, kurz: true },
@@ -99,18 +118,20 @@ describe("Paketbeschreibung koppelt an die Modulzuordnung (Nr. 13)", () => {
   it("Gegenprobe: die nicht paketgebundenen Merkmale sind im Code wirklich nicht an ein Paket gebunden", () => {
     /* Wird eines davon später an ein Paket gebunden (kann/kannMerkmal/PAKET:), gehört es wieder in die Beschreibung — dann
        NICHT_PAKETGEBUNDEN anpassen. */
-    const dateien = [];
-    const sammeln = (d) => {
-      for (const n of readdirSync(join(WURZEL, d))) {
-        const p = join(d, n);
-        if (statSync(join(WURZEL, p)).isDirectory()) sammeln(p);
-        else if (/\.(m?js|jsx)$/.test(n) && n !== "pruefung.jsx") dateien.push(p);
+    for (const mm of NICHT_PAKETGEBUNDEN) expect(gebundenIn(mm), mm).toEqual([]);
+  });
+});
+
+describe("PAKET_MERKMALE koppelt an die Registry (Nr. 13)", () => {
+  it("jedes Merkmal eines Branchenpakets ist ein Registry-Modul dieses Pakets oder im Code an ein Paket gebunden", () => {
+    for (const p of BRANCHENPAKETE)
+      for (const mm of PAKET_MERKMALE[p]) {
+        const modul = BRANCHENMODULE.some((x) => x.merkmal === mm && x.pakete.includes(p));
+        expect(modul || gebundenIn(mm).length > 0, `${p}: Merkmal ${mm} ohne Modul und ohne Paketbindung`).toBe(true);
       }
-    };
-    sammeln("src"); sammeln("server");
-    for (const mm of NICHT_PAKETGEBUNDEN) {
-      const bindung = new RegExp(`kann(Merkmal)?\\([^)]*["']${mm}["']|PAKET:${mm}\\b`);
-      expect(dateien.filter((d) => bindung.test(lies(d))), mm).toEqual([]);
-    }
+  });
+  it("die nicht paketgebundenen Merkmale stehen in keinem Branchenpaket", () => {
+    for (const p of BRANCHENPAKETE)
+      for (const mm of NICHT_PAKETGEBUNDEN) expect(PAKET_MERKMALE[p], `${p}: ${mm}`).not.toContain(mm);
   });
 });
