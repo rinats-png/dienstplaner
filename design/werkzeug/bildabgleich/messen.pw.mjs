@@ -5,7 +5,10 @@ import { test, anmelden, geheZu } from "../../../e2e/hilfen.mjs";
 import { mkdirSync, writeFileSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { seedVorab } from "./seed.mjs";
+import { seedVorab, situation, situationZurueck, SITUATIONEN } from "./seed.mjs";
+/* W108: mit W36_SEED=1 stellt das Werkzeug je Ansicht (SITUATIONEN in seed.mjs, derzeit 43) zusätzlich den Datenzustand der
+   Referenz her und setzt ihn nach der Aufnahme zurück. */
+const MIT_SITUATION = !!process.env.W36_SEED;
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const REF = path.join(WURZEL, "design/referenz/ansichten/hell");
@@ -94,7 +97,9 @@ async function desktopLauf(browser, rolle, liste, ergebnisse, seed) {
   if (seed && process.env.W36_SEED) await seedVorab(page);
   for (const [nr, bereich, ansicht] of liste.filter((d) => !NUR || NUR.includes(d[0]))) {
     const e = { nr, bereich, ansicht, rolle, viewport: "1440x1024" };
+    const sit = seed && MIT_SITUATION && SITUATIONEN.includes(nr);
     try {
+      if (sit) e.situation = await situation(page, nr);
       const geh = async () => {
         await page.locator(".bereiche .bpille", { hasText: bereich }).first().click({ timeout: 5000 });
         await page.waitForTimeout(250);
@@ -111,6 +116,7 @@ async function desktopLauf(browser, rolle, liste, ergebnisse, seed) {
       e.dom = await page.evaluate(dom);
       e.vergleich = await vergleichen(page, path.join(REF, refDatei(nr)), bild, 1440, 1024);
     } catch (x) { e.fehler = String(x.message).split("\n")[0].slice(0, 200); }
+    if (sit) e.zurueck = await situationZurueck(page);
     ergebnisse.push(e);
     console.log(JSON.stringify(e));
   }
@@ -127,6 +133,16 @@ async function telefonLauf(browser, ergebnisse) {
   await anmelden(page, "mitarbeiter");
   for (const [nr, reiter] of liste) {
     const e = { nr, bereich: "Telefon", ansicht: reiter, rolle: "mitarbeiter", viewport: "390x844" };
+    /* W108: die Situation setzt die Leitung in einem eigenen Kontext (wie im Betrieb), die Beschäftigte lädt danach neu. */
+    let leitung = null;
+    if (MIT_SITUATION && SITUATIONEN.includes(nr)) {
+      leitung = await browser.newContext({ viewport: { width: 1440, height: 1024 }, locale: "de-DE", serviceWorkers: "block" });
+      const lp = await leitung.newPage();
+      await anmelden(lp, "leitung");
+      e.situation = await situation(lp, nr);
+      await page.reload();
+      await page.waitForSelector(".m-tabs", { timeout: 30000 });
+    }
     try {
       await geheZu(page, reiter);
       await ruhig(page);
@@ -136,6 +152,12 @@ async function telefonLauf(browser, ergebnisse) {
       e.dom = await page.evaluate(dom);
       e.vergleich = await vergleichen(page, path.join(REF, refDatei(nr)), bild, 390, 844);
     } catch (x) { e.fehler = String(x.message).split("\n")[0].slice(0, 200); }
+    if (leitung) {
+      /* W112: Rücksetzung bricht bei ungleichem Bestand ab (wirft); danach lädt auch die Seite der Beschäftigten neu. */
+      try { e.zurueck = await situationZurueck(leitung.pages()[0]); } finally { await leitung.close(); }
+      await page.reload();
+      await page.waitForSelector(".m-tabs", { timeout: 30000 });
+    }
     ergebnisse.push(e);
     console.log(JSON.stringify(e));
   }

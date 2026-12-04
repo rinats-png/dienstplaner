@@ -28,6 +28,7 @@ import { inventar, jeHauptansicht, hauptansicht, ohneKommentare, globalerStil } 
 import { MobilSchale, MKarte, MBlatt, M_TABS } from "../src/ansichten/mobil.jsx";
 import { demobestand } from "../src/lib/fachlogik.js";
 import { regelStufe, stufenIn, ladeBasisFixture, abgleichMitFixture, gitGegenprobe, sha256, basisText } from "./v4-radiusstufen.mjs";
+import { ohneW110Kopfband } from "./w110-nachtrag.mjs";   // W110 Kopfband (Koordinator 04.12.): gestalt/stil.js +12 Zeilen, Kommentar dort
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const lies = (d) => readFileSync(path.join(WURZEL, d), "utf8").replace(/\r\n/g, "\n");
@@ -373,7 +374,7 @@ function rueckgerechnetMobil() {
 
 /** Heutiger stil.js-Quelltext mit den alten Werten zurückgesetzt. */
 function rueckgerechnetStil(tabelle = STIL_ZUORDNUNG) {
-  let t = lies(STIL);
+  let t = ohneW110Kopfband(STIL, lies(STIL));   // W110 Kopfband: Nachtrag pruefungen/w110-nachtrag.mjs, danach wie bisher
   for (const s of tabelle) t = t.split(s.nachher).join(s.vorher);
   return t;
 }
