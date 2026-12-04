@@ -13,6 +13,7 @@ import { kontoSchreiben, kontoAendern, alleKonten, raumUebersicht } from "../lib
 import { bestandLesen, raumBelegt } from "../lib/bestand.mjs";
 import { neueRaumKennung, expliziteKennungFehler } from "../lib/raumkennung.mjs";
 import { wirkungsbeginnUebersicht, wirkungsVorpruefungBetrieb, wirkungsfreigabeWarnungen } from "../lib/schichtmodell-sperre.mjs";
+import { MARKE, datenrettungFreigeben, DATENRETTUNG_GRUND } from "../lib/sicherungen.mjs";
 import { betriebstag } from "../lib/betriebszeit.mjs";
 import { ROLLEN_VERGEBBAR, rolleVergebbar } from "../lib/rechte.mjs";
 import { betriebFuerNeuenCode, bindungsVorschau } from "../lib/erstbefuellung.mjs";
@@ -47,7 +48,7 @@ const antwort = (d, status = 200) => new Response(JSON.stringify(d, null, 2),
 export default async (req) => {
   const url = new URL(req.url);
   const pfad = url.pathname.replace(/^\/einrichten\/?/, "");
-  if (!["", "verwalter", "umgebung", "uebersicht", "wirkungsbeginn", "wirkungsvorpruefung", "bindung", "zweifaktor"].includes(pfad))
+  if (!["", "verwalter", "umgebung", "uebersicht", "wirkungsbeginn", "wirkungsvorpruefung", "bindung", "zweifaktor", "datenrettung"].includes(pfad))
     return antwort({ fehler: "Unbekannter Pfad." }, 404);
   if (pfad === "" && req.method !== "POST") return antwort({ fehler: "Nur POST." }, 405);
 
@@ -121,7 +122,8 @@ export default async (req) => {
   /* WP-32d (Review 1): In der Auslieferung ist der zweite Faktor auch für Verwalterschlüssel Pflicht — sonst legte
      der Schlüssel allein einen Betreibercode an und richtete dessen Faktor selbst ein. */
   const zfPflichtUmgebung = istProduktion() || (process.env.CENTRIC_ZWEIFAKTOR_PFLICHT || "").trim() === "1";
-  const zfVerwalterAenderung = pfad === "verwalter" && (req.method === "POST" || req.method === "DELETE");
+  const zfVerwalterAenderung = (pfad === "verwalter" && (req.method === "POST" || req.method === "DELETE"))
+    || pfad === "datenrettung";                                             // W78 P6 (5): nur mit frischem Code, nie mit Nachweis
   const zfKennungen = [`v:${wer.zweifaktorId.slice(0, 16)}`, k];
   /** Bremse für Code-Versuche: je Schlüssel und je Herkunft, fail-closed. */
   const zfBremse = async () => {
@@ -517,6 +519,35 @@ export default async (req) => {
     if (!m) return antwort({ fehler: "Betrieb nicht gefunden." }, 404);
     return antwort({ bestand: raum, betrieb: betriebId, freigabe: schichtmodellWirkungBetriebStichtag(raum, m.id),
       vorpruefung: wirkungsVorpruefungBetrieb(m, { ab: ab || null, heute: betriebstag(new Date()) }) });
+  }
+  /* W78 P6 (5) [S]: Ausnahmeweg Datenrettung — gibt EINE Wiederherstellung frei, die die Schichtmodelle wie in der Sicherung
+     zurückspielt (sonst Variante B). Nur mit eingerichtetem zweiten Faktor und frischem Code (oben, zfVerwalterAenderung);
+     ohne eingerichteten Faktor nie, auch wenn er (noch) keine Pflicht ist. Grund Pflicht; in der Spur nur Raum, Betrieb, Marke,
+     Verwalterkennung und die Länge des Grunds (der Grund selbst steht im Betriebsprotokoll der Wiederherstellung). */
+  if (pfad === "datenrettung") {
+    if (req.method !== "POST") return antwort({ fehler: "Nur POST." }, 405);
+    if (!zfStand.aktiv) {
+      await protokoll("einrichten", k, "abgewiesen", `Datenrettung: ohne zweiten Faktor · ${verwalterKennung(wer)}`);
+      return antwort({ fehler: "Die Freigabe einer Datenrettung verlangt einen eingerichteten zweiten Faktor.", code: "ZWEIFAKTOR_NOETIG" }, 403);
+    }
+    const raumD = String(body.bestand || "");
+    const betriebD = String(body.betrieb || "");
+    const markeD = String(body.marke || "");
+    const grundD = typeof body.grund === "string" ? body.grund.trim() : "";
+    if (!/^[a-z0-9][a-z0-9_-]{2,79}$/i.test(raumD)) return antwort({ fehler: "Kein gültiger Raumname." }, 400);
+    if (!MARKE.test(markeD)) return antwort({ fehler: "Keine gültige Marke." }, 400);
+    if (grundD.length < DATENRETTUNG_GRUND.min || grundD.length > DATENRETTUNG_GRUND.max)
+      return antwort({ fehler: `Der Grund ist Pflicht (${DATENRETTUNG_GRUND.min} bis ${DATENRETTUNG_GRUND.max} Zeichen).` }, 400);
+    const gelesenD = await bestandLesen(s0, raumD);
+    const mD = gelesenD && gelesenD.bestand && Array.isArray(gelesenD.bestand.mandanten)
+      ? gelesenD.bestand.mandanten.find((/** @type {any} */ x) => x && typeof x === "object" && String(x.id) === betriebD) : null;
+    if (!mD) return antwort({ fehler: "Betrieb nicht gefunden." }, 404);
+    if (!(await s0.get(`sicherung:${raumD}:${markeD}`, { type: "json" }).catch(() => null)))
+      return antwort({ fehler: "Diese Sicherung gibt es nicht." }, 404);
+    const { bis } = await datenrettungFreigeben(s0, { raum: raumD, betrieb: betriebD, marke: markeD, grund: grundD, durch: verwalterKennung(wer) });
+    await protokoll("einrichten", k, "erfolg",
+      `Datenrettung freigegeben: ${raumD}/${betriebD} Marke ${markeD} bis ${bis} · Grund ${grundD.length} Zeichen · ${verwalterKennung(wer)}`);
+    return antwort({ ok: true, bestand: raumD, betrieb: betriebD, marke: markeD, bis });
   }
   if (pfad === "uebersicht") {
     if (req.method !== "GET") return antwort({ fehler: "Nur GET." }, 405);

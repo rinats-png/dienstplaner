@@ -772,6 +772,28 @@ Wirkung in den betroffenen Betrieben automatisch später (Laufzeitsperre).
 Abschalten: `CENTRIC_SCHICHTMODELL_WIRKUNG` entfernen und den Container neu erzeugen. Festgeschriebene Wirkungsbeginne bleiben
 gespeichert und gelten beim Wiedereinschalten unverändert.
 
+**Wiederherstellen unter Planwirkung (W78 P6 (5), Restore Variante B).** Wirkt die Planwirkung für einen Betrieb, spielt
+`POST /api/wiederherstellen` die Schichtmodelle nicht mehr blind zurück: Bis zur Grenze (Tag nach heute bzw. nach dem spätesten
+abgeschlossenen oder freigegebenen Monat, jetziger Stand oder Sicherung) gilt für jede Person das Modell des jetzigen Stands, ab
+der Grenze das der Sicherung (Zykluslage bleibt). Eine Modelldefinition, die der jetzige Stand vor der Grenze verwendet, bleibt
+die jetzige. Der festgeschriebene Wirkungsbeginn und sein Nachweis bleiben immer; weicht die Sicherung ab, steht das in der
+Antwort (`wirkungsbeginnBehalten`) und im Betriebsprotokoll. Lässt sich das nicht sicher zusammensetzen: 409
+`WIEDERHERSTELLEN_GESCHUETZT`, nichts zurückgespielt. Ohne Planwirkung bleibt es bei P2-26 A (Bericht, keine Sperre).
+
+**Ausnahmeweg Datenrettung.** Soll eine Sicherung ausnahmsweise mit ihren Schichtmodellen ganz zurück, gibt ein Verwalter mit
+**eingerichtetem zweiten Faktor** genau eine Wiederherstellung frei:
+
+```
+curl -X POST https://<app>/einrichten/datenrettung -H "authorization: Bearer <Verwalterschlüssel>" -H "content-type: application/json" \
+  -d '{"bestand":"<Raum>","betrieb":"<Betrieb>","marke":"<Marke der Sicherung>","grund":"<20–300 Zeichen>","zweifaktor":"<frischer Code>"}'
+```
+
+Nur mit frischem Code aus der App (kein Nachweis, ohne eingerichteten Faktor 403 `ZWEIFAKTOR_NOETIG`), gilt eine Stunde und
+einmalig, nur für diesen Betrieb und diese Marke. Die Leitung löst sie in der Wiederherstellung mit `datenrettung: true` aus;
+ohne gültige Freigabe 403 `DATENRETTUNG_FEHLT` (nichts zurückgespielt, nie still Variante B). Protokoll: Serverprotokoll
+(Freigabe mit Raum, Betrieb, Marke, Verwalterkennung, Länge des Grunds; Wiederherstellung mit „Datenrettung mit
+Betreiberfreigabe“) und Betriebsprotokoll (mit Grund). Der Wirkungsbeginn bleibt auch hier.
+
 ## 9. Preisversion: Buchungen und Tarifwechsel (W59, W62)
 
 Betreiberentscheidung 04.12.2026 11:00 Nr. 2: Die Preisversion 24.11.2026 bleibt unverändert historisch; neue Buchungen nur unter der aktuell

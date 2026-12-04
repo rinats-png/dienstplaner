@@ -11,7 +11,7 @@ Statt einer Sperrliste gilt eine **Erlaubnisliste**: In der Zelle existiert nur,
 |---|---|
 | `/usr` (+ `/bin`, `/lib`), CA-Zertifikate, `resolv.conf`, `hosts`, `passwd`/`group`, Zeitzone | nur lesend |
 | Node 22 (`/opt/node`), Claude-CLI (`/opt/claude`) | nur lesend |
-| eigenständiger API-Klon `~/development/projects/dienstplaner-api` als `/arbeit` | lesend/schreibend |
+| eigenständiger API-Klon `~/development/projects/dienstplaner-api` als `/arbeit` | Arbeitsdateien lesend/schreibend, **`.git` nur lesend** |
 | `node_modules` des Hauptrepos | nur lesend |
 | API-Schlüssel, Zellen-Einstellungen, Schlüsselhelfer unter `/schluessel` | nur lesend |
 | `HOME=/home/api`, `/tmp`, `/run` | leere tmpfs, nach dem Lauf weg |
@@ -36,6 +36,18 @@ sein Remote ist das lokale Hauptrepo, das in der Zelle nicht existiert. Ergebnis
 | Prozesse außerhalb der Zelle | nicht sichtbar |
 | Schreiben außerhalb `/arbeit` (z. B. `/usr`) | verweigert |
 | Erlaubt: `/arbeit`, Node 22.23.5, Claude-CLI 2.1.335, `git log` im Klon, TLS zu `api.anthropic.com` | funktioniert |
+
+## Opus-Review (04.12.2026 ca. 17:35) und Korrektur
+- **High, behoben:** `.git` des Klons war in der Zelle beschreibbar. Ein Auftrag hätte Hooks, `core.fsmonitor`, `core.pager`, `diff.external` oder
+  `filter.*` setzen können, die später **außerhalb** der Zelle (mit vollem HOME) laufen, sobald der Koordinator im Klon `git status/diff` ausführt
+  oder `centric-api start` auscheckt. Korrektur: `.git` wird in der Zelle nur lesend eingehängt (Gegenprobe: Hook, Config und `.git` insgesamt
+  nicht schreibbar; Arbeitsdateien schreibbar). Auf dem Host laufen Git-Befehle im Klon nur mit `-c core.hooksPath=/dev/null -c core.fsmonitor=false`,
+  Ergebnisse holt `centric-api ergebnis` als Diff (`--no-ext-diff --no-textconv`). Der Worker committet nicht; der Koordinator übernimmt den Diff nach Prüfung.
+- **Medium, Restrisiko:** Der eigene API-Schlüssel ist in der Zelle mit anderen Werkzeugen als `cat` lesbar und könnte über das offene Netz abfließen.
+  Gegenmittel nur Budgetgrenzen und das Workspace-Limit in der Console. Empfehlung an den Betreiber: Workspace-Limit unter 200 USD setzen.
+- **Info:** Mit geteiltem Netz ist auch `localhost` des Lenovo erreichbar; heute lauscht dort nur DNS.
+- Sonst bestätigt: leere Umgebung, leeres `/home` und `/run`, `/etc` nur Teilmenge, eigener PID-Namensraum, keine Capabilities, NoNewPrivs,
+  kein `.env`/`data`/`zustand` im Klon, keine nach außen zeigenden Symlinks.
 
 ## Restrisiken (offen benannt)
 - **Netz ist offen.** Die Zelle erreicht das Internet, auch die öffentlichen Ports des VPS. Ohne Schlüssel bzw. Zugangsdaten ist dort keine Anmeldung möglich.
