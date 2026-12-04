@@ -993,7 +993,9 @@ export function betreiberSicht(db, m) {
     rabattGrund: m.rabattGrund, pakete: m.pakete || [],
     einheiten: m.einheiten.length, dienstarten: m.dienstarten.length,
     standorte: p.standorte, personen: p.personen, zugaenge, preis: p,
-    letzteAenderung: (m.protokoll || [])[0] ? m.protokoll[0].zeit : null };
+    letzteAenderung: (m.protokoll || [])[0] ? m.protokoll[0].zeit : null,
+    /* W89 (F2): nur mit Schalter trägt die Betreibersicht den Verlauf (sicht.mjs) — dann ersetzt das Formular die Tarifauswahl. */
+    ...(Array.isArray(m.tarifVerlauf) ? { tarifVerlauf: m.tarifVerlauf } : {}) };
 }
 
 /* ============================== PDF-Erzeugung =============================

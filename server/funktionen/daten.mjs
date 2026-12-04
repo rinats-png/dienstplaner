@@ -115,7 +115,8 @@ import { nachweisAktion, aktivierungAktion } from "../lib/entwurfsmodell-aktivie
 import { migrationAktion, migrationRueckwegAktion } from "../lib/entwurfsmodell-migration.mjs";
 import { verbessernAktion, VERBESSERN_WEGE } from "../lib/planer-verbessern-aktion.mjs";
 import { auftragAbrufen, auftragAbbrechen } from "../lib/planer-auftrag.mjs";
-import { schichtzuordnungProtokollZeilen, modellKuerzungFehlerBestand, wiederherstellungZuordnungen, wiederherstellungGeschuetztBehalten }
+import { schichtzuordnungProtokollZeilen, modellKuerzungFehlerBestand, wiederherstellungZuordnungen, wiederherstellungGeschuetztBehalten,
+  wiederherstellungBetriebsfolge }
   from "../lib/schichtzuordnung.mjs";
 import { kiSteuerungProtokollZeilen, kiSteuerungVerwerfen, betriebsratKontenZeilen, kiBrPauseAktiv } from "../lib/ki-steuerung.mjs";
 import { VORLAGEN, vorlageBestand, demoGestaltPruefen, demoOhneVertrag, codeBindung, betriebFuerNeuenCode }
@@ -5234,6 +5235,25 @@ async function behandeln(req, context, ctx) {
           w.bestand = { ...w.bestand, mandanten: w.bestand.mandanten.map((x) => (x && x.id === altId ? neuM : x)) };
           ortNeuW = eigenerBetrieb(w.bestand, s);
           if (!ortNeuW) return { ende: antwort({ fehler: "Diese Sicherung ist unbrauchbar.", text: "Der eigene Betrieb ist nicht prüfbar." }, 422) };
+        }
+        /* W87 F15 (Betreiberentscheidung 04.12.2026 19:00, bestätigt): Auch die Betriebsfolge (Zyklus, Anker, Einheiten) ändert
+           eine normale Rücksicherung nicht still — für Personen mit und ohne eigenes Modell, mit und ohne Planwirkung.
+           Einheitenzuordnung: bis zur Grenze die jetzige, ab ihr die der Sicherung. Andere Betriebsfolge einer benutzten
+           Einheit oder nicht sicher zusammensetzbar: 409, nichts zurückgespielt. Der Ausnahmeweg Datenrettung bleibt. */
+        if (!rettung) {
+          const folge = wiederherstellungBetriebsfolge(ortJetztW.betrieb, ortNeuW.betrieb, heuteBerlin());
+          if ("fehler" in folge) {
+            await protokoll("schreiben", kW, "abgewiesen", `wiederherstellen ${marke}: Betriebsfolge nicht zusammensetzbar`, wer);
+            return { ende: antwort({ fehler: "Die Betriebsfolge der geschützten Tage lässt sich mit dieser Sicherung nicht erhalten.",
+              text: `Es wurde nichts zurückgespielt. ${folge.fehler.text} Eine vollständige Rückkehr zu dieser Sicherung ist nur als Datenrettung mit Freigabe des Betreibers möglich.`,
+              code: folge.fehler.code }, 409) };
+          }
+          if (folge.mandant !== ortNeuW.betrieb) {
+            const neuF = folge.mandant, idF = ortNeuW.betrieb.id;
+            w.bestand = { ...w.bestand, mandanten: w.bestand.mandanten.map((x) => (x && x.id === idF ? neuF : x)) };
+            ortNeuW = eigenerBetrieb(w.bestand, s);
+            if (!ortNeuW) return { ende: antwort({ fehler: "Diese Sicherung ist unbrauchbar.", text: "Der eigene Betrieb ist nicht prüfbar." }, 422) };
+          }
         }
         /* Abdruck der Sicherung: Der Bericht gilt nur für genau diese Sicherung (Delta-Review #419). */
         const abdruck = createHash("sha256").update(JSON.stringify(alt2)).digest("hex");

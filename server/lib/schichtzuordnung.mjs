@@ -787,6 +787,75 @@ function vorGleich(altM, altP, neuM, neuP, g) {
 }
 
 /* --------------------------------------------------------------------------
+   W87 F15: RESTORE SCHÜTZT AUCH DIE BETRIEBSFOLGE (Betreiberentscheidung 04.12.2026 19:00, F15 — bestätigt)
+   Zyklus, Anker und Einheiten (Versatz, Pool) bestimmen die Dienste jeder Person, die keinem eigenen Modell folgt — ohne
+   Gültigkeitsbeginn: Eine andere Betriebsfolge aus der Sicherung änderte still jeden vergangenen Tag. Gleiches Prinzip wie
+   Variante B (P6 (5)): bis zur Grenze (wiederherstellungGrenze) der jetzige Stand, ab ihr der der Sicherung.
+   - Einheitenzuordnung (`zugehoerigkeit`, mit `ab`): zusammengesetzt — vor der Grenze die jetzige, ab ihr die der Sicherung.
+   - Betriebsfolge selbst (kein Gültigkeitsbeginn): lässt sich nicht zusammensetzen. Unterscheidet sie sich für eine Einheit,
+     der vor der Grenze jemand angehört (jetziger Stand), ist das ein Fehler (409, nichts zurückgespielt; Ausnahmeweg
+     Datenrettung). Fail-closed auch für Personen mit eigenem Modell (ihre Lücken und Betriebsabschnitte folgen der Einheit).
+   - Wirkungsbeginn der Schichtmodelle: bleibt ohnehin der jetzige (betriebWiederherstellen, Felder außerhalb VOLL_BETRIEB).
+   -------------------------------------------------------------------------- */
+export const BETRIEBSFOLGE_CODE = "WIEDERHERSTELLEN_BETRIEBSFOLGE";
+/** Die Betriebsfolge, wie sie für eine Einheit wirkt (Zyklus, Anker, Versatz; Pool ohne Folge; fehlende Einheit: null). */
+function folgeVon(m, eid) {
+  const e = (Array.isArray(m.einheiten) ? m.einheiten : []).find((x) => istObjekt(x) && String(x.id) === String(eid));
+  if (!e) return "null";
+  if (e.pool) return "pool";
+  const z = istObjekt(m.zyklus) ? m.zyklus : {};
+  const versatz = e.versatzTage !== undefined && e.versatzTage !== null ? e.versatzTage : (e.versatz || 0) * 7;
+  return JSON.stringify([Array.isArray(z.tage) ? z.tage : null, z.wochen ?? null, m.anker ?? null, versatz]);
+}
+const zugeh = (p) => (istObjekt(p) && Array.isArray(p.zugehoerigkeit) ? p.zugehoerigkeit.filter(istObjekt) : []);
+const zVor = (z, g) => !z.ab || String(z.ab) < g;
+
+/**
+ * Restore der Betriebsfolge für einen Betrieb (rein): zusammengesetzte Einheitenzuordnung oder Fehler.
+ * @param {any} jetztM @param {any} sicherM @param {string} heute JJJJ-MM-TT (Europe/Berlin)
+ * @returns {{ mandant: any, grenze: string, personenZusammengesetzt: number } | { fehler: { code: string, text: string } }}
+ */
+export function wiederherstellungBetriebsfolge(jetztM, sicherM, heute) {
+  const f = (text) => ({ fehler: { code: BETRIEBSFOLGE_CODE, text } });
+  if (!istObjekt(jetztM) || !istObjekt(sicherM) || !gueltigesDatum(heute)) return f("Der Betrieb ist nicht prüfbar.");
+  const g = wiederherstellungGrenze(jetztM, sicherM, heute);
+  /* 1. Betriebsfolge der Einheiten, denen vor der Grenze jemand angehört. */
+  const benutzt = new Set();
+  for (const p of Array.isArray(jetztM.personen) ? jetztM.personen : []) for (const z of zugeh(p)) if (zVor(z, g)) benutzt.add(String(z.einheitId));
+  for (const eid of benutzt)
+    if (folgeVon(jetztM, eid) !== folgeVon(sicherM, eid))
+      return f(`Die Sicherung hat eine andere Betriebsfolge (Zyklus, Anker oder Einheit ${kennung(eid)}) — vergangene und bestätigte Tage änderten sich still.`);
+  /* 2. Einheitenzuordnung je Person in beiden Ständen: vor der Grenze die jetzige, ab ihr die der Sicherung. */
+  const jetztP = new Map((Array.isArray(jetztM.personen) ? jetztM.personen : []).filter(istObjekt).map((p) => [String(p.id), p]));
+  const norm = (l) => l.map((z) => [z.ab ?? null, String(z.einheitId)]);
+  let n = 0, fehler = null;
+  const personen = (Array.isArray(sicherM.personen) ? sicherM.personen : []).map((b) => {
+    if (fehler || !istObjekt(b)) return b;
+    const a = jetztP.get(String(b.id));
+    if (!a || gleich(norm(zugeh(a).filter((z) => zVor(z, g))), norm(zugeh(b).filter((z) => zVor(z, g))))) return b;
+    const beiG = einheitAm(b, g);
+    if (beiG === null && einheitAm(a, plusTage(g, -1)) !== null) {
+      fehler = f(`Person ${kennung(b.id)}: Die Einheitenzuordnung lässt sich an der Grenze nicht fortsetzen.`); return b;
+    }
+    const vor = zugeh(a).filter((z) => zVor(z, g));
+    const nach = zugeh(b).filter((z) => !zVor(z, g));
+    const startG = beiG !== null && !nach.some((z) => String(z.ab) === g) ? [{ ab: g, einheitId: beiG }] : [];
+    const p = { ...b, zugehoerigkeit: [...vor, ...startG, ...nach] };
+    /* Gegenprobe an allen Grenzpunkten: vor der Grenze wie jetzt, ab ihr wie die Sicherung. */
+    const punkte = new Set([g, plusTage(g, -1)]);
+    for (const z of [...zugeh(a), ...zugeh(b)]) if (gueltigesDatum(z.ab)) { punkte.add(z.ab); punkte.add(plusTage(z.ab, -1)); }
+    for (const d of punkte)
+      if (einheitAm(p, d) !== einheitAm(d < g ? a : b, d)) {
+        fehler = f(`Person ${kennung(b.id)}: Die Einheitenzuordnung lässt sich an der Grenze nicht sicher zusammensetzen.`); return b;
+      }
+    n++;
+    return p;
+  });
+  if (fehler) return fehler;
+  return { mandant: n ? { ...sicherM, personen } : sicherM, grenze: g, personenZusammengesetzt: n };
+}
+
+/* --------------------------------------------------------------------------
    PROTOKOLL (nur Kennungen, keine Namen, keine Zeiträume)
    -------------------------------------------------------------------------- */
 const kennung = (x) => String(x ?? "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 40);
