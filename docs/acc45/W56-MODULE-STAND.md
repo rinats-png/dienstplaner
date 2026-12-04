@@ -104,3 +104,16 @@ Dunkel: Das Wachbuch wirkt nur gebucht, eingeschaltet und mit bestätigter Mitbe
 | Parametermaske (E6-3) führt `wachbuch.kontrollIntervallMinuten` (ganze Minuten 0–1440; Server prüft wie bei Kontimodellen, nur org.edit) | gebaut | `pruefungen/w56-w5b-kontrollgang.test.js`; Nachtrag `modul-e6-parameter.test.js` (Maskenliste) |
 | Tagesansicht: je Objekt „Kontrollgang-Lücke 08:45–10:30 (105 min; eingestellt höchstens 60 min)“ als Hinweis (`role="note"`), nur Planung/Leitung (Zugriff „voll“), ohne Namen; gerechnet mit der vorhandenen `kontrollgangLuecken` | gebaut | wie oben |
 | Regel im Regelregister (WB-6: Stufe, Prüfhinweis) und Lücke am Dienstbeginn/-ende (`von`/`bis` je Dienst) | offen: braucht Entscheidung des Betreibers (Stufe) | — |
+
+## 6 Korrekturen nach dem Opus-Review von db4d7772 (W56)
+
+Belege: `pruefungen/w56-review.test.js`, `pruefungen/w56-d2-stempeln-abschnitte.test.js` (Fälle „Review W56 Nr. 1“).
+
+| Nr. | Befund | Korrektur |
+|---|---|---|
+| 3 | Löschlauf ließ Standort-Ergebnisse im zweiten Stempelpaar (`abschnitt2.geo*/ort*/…`) stehen | `aufbewahrung.mjs` (`ohneStandort`, Zählung in der Vorschau) und `stempelintegritaet.mjs` (alte Kopie nicht abgewiesen, nichts zurückgeschrieben) |
+| 4 | Parametermaske des Wachbuchs nirgends eingehängt | in der Oberfläche des Wachbuchs (`src/module/index.js`); Nachtrag `v4-3b-branchenmodule` (+ 1 Rahmen) |
+| 1 | Langes zweites Paar ungeprüft bestätigt | beide Paare über geplanter Dauer + 2 h (`zweitesPaarGrenze`) → `LANGER_DIENST`-Prüffall; Regelhinweise § 3/§ 4/§ 5 beim zweiten Ende |
+| 2 | Ruhezeit § 5 ab dem Ende des ersten Abschnitts | `ruhezeitStunden` ab dem Ende des zweiten; `regelHinweise` kennt `zweiterAbschnitt` (auch am Nachbartag) |
+| 5 | Korrektur nahm `zweiterAbschnitt` ohne Modul-/Geteilt-Prüfung an | neu oder geändert nur mit `geteilterPlanDienst`; ein gespeicherter bleibt, entfernen geht immer |
+| 6 | `nachtMinuten`/`nachtAnteil` ohne zweiten Abschnitt | beide zählen ihn; Zuschläge zählen ihn weiter genau einmal (eigene Lage, Rechenstand) |

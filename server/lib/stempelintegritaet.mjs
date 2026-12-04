@@ -62,6 +62,7 @@ import { regelHinweise, pauseZuLang, uhrDauerAbweichend } from "./zeitregeln.mjs
 import { gemesseneDauerMin, dauerMinText } from "./istdaten.mjs";
 import { ketteAn } from "./kette.mjs";
 import { zweiterAbschnittLage } from "./schutzpruefung.mjs";
+import { geteilterPlanDienst } from "./modul-stempelabschnitt.mjs";
 
 /** Ein Grund sagt, warum — „ok" oder „Test" ist keiner (WP-06, B4). */
 export const KORREKTUR_GRUND_MIN = 10;
@@ -510,6 +511,12 @@ export function korrekturAnhaengen(m, k, wer, jetzt, id, opt = {}) {
         ? "Der zweite Abschnitt muss als Beginn und Ende (HH:MM) hinter dem ersten liegen, ohne Überschneidung, höchstens 24 Stunden insgesamt."
         : `Die Ist-Zeit hat einen zweiten Abschnitt (${String(z2Roh.start)}–${String(z2Roh.ende)}), der nicht hinter den ersten passt — `
           + "bitte den zweiten Abschnitt mit angeben oder entfernen." };
+    /* Review W56 Nr. 5: Einen zweiten Abschnitt NEU angeben (oder ändern) nur bei wirkendem Modul und geplantem geteilten
+       Dienst — wie das Stempeln (dunkel). Ein schon gespeicherter bleibt, auch nach dem Abschalten; entfernen (null) geht immer. */
+    const wieBisher = objekt(alt) && objekt(alt.zweiterAbschnitt) && alt.zweiterAbschnitt.start === z.start && alt.zweiterAbschnitt.ende === z.ende;
+    if (z2Gegeben && !wieBisher && !geteilterPlanDienst(m, (m.personen || []).find((p) => p && String(p.id) === String(personId)), datum))
+      return { status: 422, grund: "Einen zweiten Abschnitt gibt es nur beim geteilten Dienst: Das Modul „Geteilte Dienste“ muss wirken und an dem Tag "
+        + "ein geteilter Dienst geplant sein." };
     zweiterAbschnitt = z;
   }
   if (objekt(alt) && alt.bestaetigt && alt.start === start && alt.ende === ende && gleichePause && !altbestandUngeplant && !z2Gegeben)
@@ -552,7 +559,7 @@ export function korrekturAnhaengen(m, k, wer, jetzt, id, opt = {}) {
      Anwesenheit — gemessen an der wirklichen Dauer des Tages (Zeitumstellung, WP-14b M2). */
   if (pauseZuLang(start, ende, gueltigePause, datum))
     return { status: 422, grund: `Die Pause (${gueltigePause} min) muss kürzer sein als die Anwesenheit von ${start} bis ${ende} Uhr.` };
-  const hinweise = regelHinweise(m, personId, datum, { start, ende, pause: gueltigePause });
+  const hinweise = regelHinweise(m, personId, datum, { start, ende, pause: gueltigePause, ...(zweiterAbschnitt ? { zweiterAbschnitt } : {}) });
   if (hinweise.length) ereignis.hinweise = hinweise;
   const eintrag = { ...stempel, [KORREKTUREN]: [...bisher, ereignis] };
   /* Die Marke eines ungeplanten Dienstes (WP-13) bleibt: Mit ihr zählt der

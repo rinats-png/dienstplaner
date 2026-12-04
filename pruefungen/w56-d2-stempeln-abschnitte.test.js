@@ -263,13 +263,50 @@ describe("D-2 /api/stempeln: zwei Paare am geteilten Dienst", () => {
     await stempeln("d2-alt", { art: "ende", clientEventId: id(42) });
     zeitAuf("2026-11-03T10:00:00Z");
     await stempeln("d2-alt", { art: "start", clientEventId: id(43) });
-    zeitAuf("2026-11-03T17:00:00Z");
+    /* Nachtrag Review W56 Nr. 1: vorher 11:00–18:00 (11 h gesamt) — das liegt jetzt über Plan + 2 h (10 h) und ist ein
+       Prüffall (eigener Fall unten). Hier bleibt der gültige, kürzere Fall: 11:00–16:00, 9 h gesamt. */
+    zeitAuf("2026-11-03T15:00:00Z");
     const e = await stempeln("d2-alt", { art: "ende", clientEventId: id(44) });
     expect(e.status).toBe(200);
-    /* 11:00–18:00 liegt gültig hinter dem ersten Paar: bestätigt. */
-    expect(e.erfassung).toMatchObject({ bestaetigt: true, zweiterAbschnitt: { start: "11:00", ende: "18:00" } });
+    /* 11:00–16:00 liegt gültig hinter dem ersten Paar: bestätigt. */
+    expect(e.erfassung).toMatchObject({ bestaetigt: true, zweiterAbschnitt: { start: "11:00", ende: "16:00" } });
     const m = await stand("d2-alt");
-    expect(istZeitFuer(m, m.personen[0], TAG, GET).std).toBe(11);
+    expect(istZeitFuer(m, m.personen[0], TAG, GET).std).toBe(9);
+  });
+
+  it("Review W56 Nr. 1: langes zweites Paar (06–10 + 10:30–05:30 = 23 h) wird nicht still bestätigt — LANGER_DIENST, Hinweise § 3", async () => {
+    await raum("d2-lang", betrieb());
+    zeitAuf("2026-11-03T05:00:00Z");
+    await stempeln("d2-lang", { art: "start", clientEventId: id(51) });
+    zeitAuf("2026-11-03T09:00:00Z");
+    expect((await stempeln("d2-lang", { art: "ende", clientEventId: id(52) })).erfassung).toMatchObject({ bestaetigt: true });
+    zeitAuf("2026-11-03T09:30:00Z");
+    expect((await stempeln("d2-lang", { art: "start", clientEventId: id(53) })).abschnitt).toBe(2);
+    zeitAuf("2026-11-04T04:30:00Z");
+    const e = await stempeln("d2-lang", { art: "ende", clientEventId: id(54) });
+    expect(e).toMatchObject({ status: 200, datum: TAG, abschnitt: 2, zeit: "05:30" });
+    expect(e.erfassung).toMatchObject({ bestaetigt: false, zweiterAbschnitt: { start: "10:30", ende: "05:30" } });
+    expect(e.erfassung.grund).toMatch(/^LANGER_DIENST: 23 Stunden/);
+    expect(e.hinweise.map((x) => x.code)).toContain("TAGESGRENZE");
+    const m = await stand("d2-lang");
+    expect(m.einstempeln[`a1|${TAG}`].abschnitt2.markierungen).toContain("LANGER_DIENST");
+    expect(zurPruefung(m.erfassung[`a1|${TAG}`])).toBe(true);
+  });
+
+  it("Review W56 Nr. 1: Ruhezeit-Hinweis beim zweiten Ende gegen den bestätigten Folgetag (§ 5 ab dem Ende des zweiten Abschnitts)", async () => {
+    const SPAET = { ...GET, zweiterAbschnitt: { start: "17:00", ende: "22:00" } };
+    await raum("d2-ruhe", { ...betrieb(), dienstarten: [SPAET, FRUEH],
+      erfassung: { "a1|2026-11-04": { start: "07:00", ende: "15:00", bestaetigt: true } } });
+    zeitAuf("2026-11-03T05:00:00Z");
+    await stempeln("d2-ruhe", { art: "start", clientEventId: id(61) });
+    zeitAuf("2026-11-03T09:00:00Z");
+    await stempeln("d2-ruhe", { art: "ende", clientEventId: id(62) });
+    zeitAuf("2026-11-03T16:00:00Z");
+    await stempeln("d2-ruhe", { art: "start", clientEventId: id(63) });
+    zeitAuf("2026-11-03T21:00:00Z");
+    const e = await stempeln("d2-ruhe", { art: "ende", clientEventId: id(64) });
+    expect(e.erfassung).toMatchObject({ bestaetigt: true, zweiterAbschnitt: { start: "17:00", ende: "22:00" } });
+    expect(e.hinweise.map((x) => x.code)).toContain("RUHEZEIT");
   });
 });
 

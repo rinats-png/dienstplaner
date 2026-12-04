@@ -1,7 +1,7 @@
 /* ==========================================================================
    MODUL GETEILTERDIENST — Stempeln je Abschnitt (W56, D-2 / E6-8)
 
-   Ein Stempeleintrag (m.einstempeln["Person|Tag"]) trägt ein Paar Beginn/
+   Ein Stempeleintrag (Schlüssel „Person|Tag“, vom Aufrufer übergeben) trägt ein Paar Beginn/
    Ende. Beim geteilten Dienst (Dienstart mit `zweiterAbschnitt`) nimmt der
    Server nach dem ersten Paar ein zweites an — am selben Eintrag unter
    `abschnitt2` { start, startAm, ende, endeAm, endeDatum, ort…, ereignis…,
@@ -18,7 +18,7 @@ import { modulAktiv } from "./branchenmodule.mjs";
 import { istGeteilt, geteilteZeiten } from "./modul-geteilterdienst.mjs";
 import { dienstAm } from "./fachpruefung.mjs";
 import { zweiterAbschnittLage } from "./schutzpruefung.mjs";
-import { offenerBeginn } from "./zeiterfassung.mjs";
+import { offenerBeginn, langerDienstGrenze, geplanterDienst } from "./zeiterfassung.mjs";
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 
@@ -42,6 +42,18 @@ export function geteilterPlanDienst(m, person, datum) {
 export { offenerBeginn };
 
 /**
+ * Grenze (Minuten) für beide Stempelpaare zusammen, ab der die Ist-Zeit ein Prüffall ist (LANGER_DIENST, Review W56
+ * Nr. 1): wie beim ersten Paar geplante Dauer + 2 h (langerDienstGrenze), beim geteilten Plandienst samt zweitem
+ * Abschnitt; ohne Plan 12 h. Unabhängig vom Modulschalter — ein schon begonnenes zweites Paar bleibt beendbar.
+ */
+export function zweitesPaarGrenze(m, person, datum) {
+  const id = geplanterDienst(m, person, datum);
+  const da = id ? ((m && m.dienstarten) || []).find((x) => x && String(x.id) === String(id)) : null;
+  const z = da ? zweiterAbschnittLage(da) : null;
+  return langerDienstGrenze(m, person, datum) + (z ? z.bis - z.von : 0);
+}
+
+/**
  * Gehört dieser Stempel zum zweiten Paar? "start" | "ende" | null.
  * @param {any} m  Betrieb
  * @param {any} person
@@ -63,9 +75,10 @@ export function zweitesPaar(m, person, datum, alt, art) {
  * Die Ist-Zeit nach dem Ende des zweiten Paars, oder null (nichts ändern): ohne Ist-Zeit des ersten Paars oder
  * nach einer Korrektur der Leitung bleibt sie, wie sie ist — die Leitung trägt dann über die Korrektur ein.
  * Gültig und ohne Prüfkennzeichen: wie das erste Paar (bestätigt bleibt bestätigt). Sonst zur Prüfung
- * (`pruefen`: zusätzlicher Prüfanlass des Aufrufers, etwa ein spät eingegangener Offline-Stempel).
+ * (`pruefen`: zusätzlicher Prüfanlass des Aufrufers, etwa ein spät eingegangener Offline-Stempel; `langMinuten`: beide
+ * Paare zusammen über der Grenze zweitesPaarGrenze — Prüffall LANGER_DIENST wie beim ersten Paar, Review W56 Nr. 1).
  */
-export function erfassungZweiterAbschnitt(erf, alt, a2, { pruefen: zusatz = false } = {}) {
+export function erfassungZweiterAbschnitt(erf, alt, a2, { pruefen: zusatz = false, langMinuten = null } = {}) {
   if (!istObjekt(erf) || erf.korrigiert === true) return null;
   if (istObjekt(alt) && Array.isArray(alt.korrekturen) && alt.korrekturen.length) return null;
   if (!istObjekt(a2)) return null;
@@ -74,8 +87,11 @@ export function erfassungZweiterAbschnitt(erf, alt, a2, { pruefen: zusatz = fals
   const ende = erf.ende || (istObjekt(alt) ? alt.ende : null);
   const gueltig = !!zweiterAbschnittLage({ start, ende, zweiterAbschnitt });
   const mk = Array.isArray(a2.markierungen) ? a2.markierungen : [];
-  const pruefen = !gueltig || zusatz || ZWEITES_PAAR_PRUEFEN.some((x) => mk.includes(x));
+  const lang = gueltig && Number.isFinite(langMinuten);
+  const pruefen = !gueltig || lang || zusatz || ZWEITES_PAAR_PRUEFEN.some((x) => mk.includes(x));
   if (!pruefen || erf.bestaetigt !== true) return { ...erf, zweiterAbschnitt };
+  if (lang) return { ...erf, zweiterAbschnitt, bestaetigt: false,
+    grund: `LANGER_DIENST: ${Math.round(Number(langMinuten) / 6) / 10} Stunden in beiden Abschnitten — bitte prüfen` };
   return { ...erf, zweiterAbschnitt, bestaetigt: false,
     grund: `${GETEILT_PRUEFEN}: zweites Stempelpaar ${a2.start}–${a2.ende} ${gueltig ? "mit Kennzeichen" : "passt nicht hinter das erste"} — bitte prüfen` };
 }

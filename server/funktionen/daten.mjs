@@ -78,7 +78,7 @@ import { zustellen, pushSchluessel, geraetAbmelden, geraetAusRumpf, personBerein
 import { auskunftBauen, auskunftQuelleLeitung, protokollZurPerson, kontoFuerAuskunft, AUSKUNFT_FUER_ANDERE } from "../lib/auskunft.mjs";
 import { modulProtokollZeilen, bestandOhneModuleinstellungen, BRANCHENMODULE, bestandGrenzenFehler, GRENZE_UNGUELTIG_CODE } from "../lib/branchenmodule.mjs";
 import { wachbuchAnhaengen, wachbuchEintragRolle, WACHBUCH_RUMPF_MAX, WB } from "../lib/modul-wachbuchweg.mjs";
-import { zweitesPaar, erfassungZweiterAbschnitt } from "../lib/modul-stempelabschnitt.mjs";
+import { zweitesPaar, zweitesPaarGrenze, erfassungZweiterAbschnitt } from "../lib/modul-stempelabschnitt.mjs";
 import { bereichsprotokollArchivieren, bereichsprotokollArchivierbar, ARCHIV_ENTFERNEN_FREIGEGEBEN, ARCHIV_ENTFERNEN_GESPERRT,
   bereichsArchivBeantragen, bereichsArchivBestaetigen, bereichsArchivZurueckziehen, ARCHIV_VIER_AUGEN_PFLICHT } from "../lib/modul-bereichsplan.mjs";
 import { planerAktion, planerAktionErlaubt, rueckgaengigListeAusgeben } from "../lib/planer-aktion.mjs";
@@ -2672,10 +2672,14 @@ async function behandeln(req, context, ctx) {
             const mk2setzen = (x) => { if (!mk2.includes(x)) mk2.push(x); };
             for (const x of [...ziel.markierungen, ...stEreignis.markierungen, ...(urteil.markierungen || [])]) mk2setzen(x);
             if (art === "ende" && !startZuordenbar(String(datum), a2alt.start, jetzt, a2alt.startAm)) mk2setzen("START_VERALTET");
-            if (art === "ende") {
-              const min2 = offenSeitMinuten(String(datum), a2alt.start, jetzt, a2alt.startAm);
-              if (min2 !== null && min2 <= 0) mk2setzen("DAUER_NULL");
-            }
+            const min2 = art === "ende" ? offenSeitMinuten(String(datum), a2alt.start, jetzt, a2alt.startAm) : null;
+            if (min2 !== null && min2 <= 0) mk2setzen("DAUER_NULL");
+            /* Review W56 Nr. 1: beide Paare zusammen über geplanter Dauer + 2 h (zweitesPaarGrenze) — Prüffall wie beim
+               ersten Paar (LANGER_DIENST), nie still bestätigt. Gemessen an den eindeutigen Zeitpunkten (startAm/endeAm). */
+            const min1 = art === "ende" && alt.endeAm ? offenSeitMinuten(String(datum), alt.start, new Date(alt.endeAm), alt.startAm) : null;
+            const gesamt2 = min1 !== null && min1 > 0 && min2 !== null && min2 > 0 ? min1 + min2 : null;
+            const lang2 = gesamt2 !== null && gesamt2 > zweitesPaarGrenze(m, person, String(datum));
+            if (lang2) mk2setzen("LANGER_DIENST");
             const ph2 = art === "start" ? "Start" : "Ende";
             const a2 = art === "start"
               ? { start: zeit, startAm: jetzt.toISOString(), ortStart: urteil.text, innerhalbStart: urteil.innerhalb,
@@ -2690,12 +2694,21 @@ async function behandeln(req, context, ctx) {
             if (mk2.length) a2.markierungen = mk2;
             const neu2 = { ...alt, abschnitt2: a2 };
             let mandant2 = { ...m, einstempeln: { ...(m.einstempeln || {}), [k]: neu2 } };
-            const erf2 = art === "ende" ? erfassungZweiterAbschnitt((m.erfassung || {})[k], alt, a2, { pruefen: spaet2 }) : null;
+            const erfAlt2 = (m.erfassung || {})[k];
+            const erf2 = art === "ende" ? erfassungZweiterAbschnitt(erfAlt2, alt, a2, { pruefen: spaet2, langMinuten: lang2 ? gesamt2 : null }) : null;
+            /* Regelhinweise beim zweiten Ende (Review W56 Nr. 1): § 3 über beide Abschnitte, § 4 mit der Lücke als Pause,
+               § 5 ab dem Ende des zweiten — wie beim ersten Paar ein Hinweis, keine Sperre. Nicht bei Dauer 0. */
+            const planDa2 = (m.dienstarten || []).find((d) => d && String(d.id) === String(geplanterDienst(m, person, String(datum))));
+            const pause2 = erfAlt2 && Number.isFinite(Number(erfAlt2.pause)) && erfAlt2.pause !== null ? Number(erfAlt2.pause)
+              : Number.isFinite(Number(alt.pause)) && alt.pause !== null && alt.pause !== undefined ? Number(alt.pause) : (planDa2 && Number(planDa2.pause)) || 0;
+            const hinweise2 = art === "ende" && min2 !== null && min2 > 0
+              ? regelHinweise(m, person.id, String(datum), { start: (erfAlt2 && erfAlt2.start) || alt.start, ende: (erfAlt2 && erfAlt2.ende) || alt.ende,
+                pause: pause2, zweiterAbschnitt: { start: a2.start, ende: zeit } }) : [];
             if (erf2) mandant2 = { ...mandant2, erfassung: { ...(m.erfassung || {}), [k]: erf2 } };
             const erg2 = await bestandSchreiben(store, s.bestand,
               { ...bestand, mandanten: bestand.mandanten.map((x) => (x === m ? mandant2 : x)) },
               { erwarteterStand: mit.stand, durch: s.name || "Stempeluhr" });
-            if (erg2.ok) return { ergSt: erg2, urteil, neu: neu2, zeit, erfassung: erf2, hinweise: [], abschnitt: 2 };
+            if (erg2.ok) return { ergSt: erg2, urteil, neu: neu2, zeit, erfassung: erf2, hinweise: hinweise2, abschnitt: 2 };
             if (versuch < STEMPEL_WIEDERHOLUNGEN)
               await protokoll("schreiben", kSt, "wiederholt",
                 `stempeln ${art} · Versuch ${versuch + 1} von ${STEMPEL_WIEDERHOLUNGEN + 1}`, { ...wer, tag: datum });
