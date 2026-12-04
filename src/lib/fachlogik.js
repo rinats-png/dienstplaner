@@ -10,7 +10,7 @@ import { vergebbareRollen, RANG as ROLLEN_RANG } from "../../server/lib/rollenve
 import { orgSchluessel, orgAnzeigeName, orgNameMerken, orgAnlegen } from "../../server/lib/import/org.mjs";
 import { VERSION as BESTAND_VERSION } from "../migration.js";
 import { STUFEN, stufenFuer as tarifstufenFuer, kontaktEmpfohlenFuer } from "../stufen.js";
-import { preisversion, preisversionImMonat } from "../../server/lib/preise.mjs";
+import { preisversion, preisversionImMonat, tarifImMonat } from "../../server/lib/preise.mjs";
 import { eingefrorenerMonat, abschlussLuecke, freezeStatus, feiertagFuer, zuschlagTagAddieren, zuschlagStand, eingefrorenerBetrieb, eingefrorenFuerPerson, datevAusFreeze, datevHinweise, abschlussLuecken, abschlussLueckeText,
   ohneEintrittPrueffaelle, ohneEintrittFallText, OHNE_EINTRITT_TEXT, mindestWerte, mindestVorhanden, mindestLuecken, mindestUngueltig, mindestFeldStatus } from "../../server/lib/isteinfrieren.mjs";
 /* A-4: Mindestbesetzung robust lesen, ohne den Bestand zu verändern. Ein Altstand ohne mindest rechnet als 0
@@ -929,7 +929,8 @@ export function preis(db, m, ym = null) {
   const monat = ym || heuteD.slice(0, 7);
   const versionId = preisversionImMonat(m, monat);
   const stufen = tarifstufenFuer(versionId);
-  const st = stufen.find((s) => s.id === m.tarif) || stufen[0];
+  /* W85 F2: die Stufe des berechneten Monats aus dem Tarifverlauf (ohne Verlauf der vereinbarte Tarif, wie bisher). */
+  const st = stufen.find((s) => s.id === tarifImMonat(m, monat)) || stufen[0];
   const gewaehlt = st;
 
   const planerGesamt = planerZugaenge(m);

@@ -173,7 +173,9 @@ export function preisfelderAusGespeichert(altM, neuM) {
 /** Neuer Betrieb (Anlage, neuer Raum, Import): die aktuelle Version, keine Wechsel — was der Client schickt, zählt nicht. */
 export function preisfelderNeu(m) {
   if (!m || typeof m !== "object" || Array.isArray(m)) return m;
-  return { ...m, preisversion: AKTUELLE_PREISVERSION, preisversionZustimmungen: [] };
+  /* W85 F2: auch kein Tarifverlauf aus dem Client — ein neuer Vertrag hat seinen Tarif „seit jeher“. */
+  const { [TARIF_VERLAUF_FELD]: _weg, ...ohne } = m; // eslint-disable-line no-unused-vars
+  return { ...ohne, preisversion: AKTUELLE_PREISVERSION, preisversionZustimmungen: [] };
 }
 
 /* --------------------------------------------------------------------------
@@ -224,6 +226,128 @@ export function buchungPreisversionPruefen(neuM, altM, heute = paketTag()) {
   if (falsch)
     return { code: PREISVERSION_CODE, grund: `Paket ${falsch.paket}: Der Preis ${falsch.preis} € gehört nicht zur aktuell freigegebenen `
       + `Preisversion ${AKTUELLE_PREISVERSION} (${preise[falsch.paket]} €). Neue Buchungen nur zu deren Preisen.` };
+  return null;
+}
+
+/* --------------------------------------------------------------------------
+   TARIFWECHSEL MIT ZUSTIMMUNG (W85 F2; Betreiberentscheidung: „Ausdrückliche Zustimmung erforderlich. Keine rückwirkenden
+   Änderungen bestehender Abrechnungen.“)
+
+   `tarif` ist der vereinbarte Tarif. `tarifVerlauf` (nur der Server schreibt ihn, über POST /api/tarifwechsel, dunkel
+   hinter CENTRIC_TARIFWECHSEL_ZUSTIMMUNG) hält jeden Wechsel mit Wirkungsbeginn (Monatserster, frühestens der Folgemonat),
+   dem Tarif davor, der Zustimmung (Bezug auf die Zustimmung des Kunden: Freitext oder Aktenzeichen), Datum vom Server,
+   wer, und der Preisversion. Abrechnung und Grenzen lesen den Tarif des jeweiligen Monats (tarifImMonat); ein Bestand
+   ohne Verlauf hat seinen Tarif „seit jeher“ (Lazy-Upgrade, nichts wird umgeschrieben). Ab dem letzten Wirkungsbeginn
+   gilt der vereinbarte Tarif. Gespeicherte Rechnungen bleiben unveränderlich (rechnungsausgang.mjs).
+   Rückweg 5a1dca7b: Der alte Stand verwirft das Feld nicht (Beleg W85), kennt es aber nicht und liest den vereinbarten
+   Tarif auch für den laufenden Monat.
+   -------------------------------------------------------------------------- */
+export const TARIF_VERLAUF_FELD = "tarifVerlauf";
+export const TARIFWECHSEL_CODE = Object.freeze({
+  ANGABEN: "TARIFWECHSEL_ANGABEN", UNBEKANNT: "TARIF_UNBEKANNT", UNVERAENDERT: "TARIF_UNVERAENDERT",
+  VORGEMERKT: "TARIFWECHSEL_VORGEMERKT", VERLAUF: "TARIFVERLAUF_UNLESBAR", EIGENER_WEG: "TARIFWECHSEL_EIGENER_WEG",
+});
+/** Wie weit ein Wirkungsbeginn höchstens in der Zukunft liegen darf (Monate nach dem Folgemonat). */
+export const TARIFWECHSEL_VORLAUF_MONATE = 12;
+const ZUSTIMMUNG_LAENGE = 120;
+/** ohne Steuerzeichen und spitze Klammern */
+const sauber = (x) => [...x].every((c) => c.charCodeAt(0) >= 32 && c.charCodeAt(0) !== 127 && c !== "<" && c !== ">");
+const monatGueltig = (x) => typeof x === "string" && MONAT.test(x) && Number(x.slice(5, 7)) >= 1 && Number(x.slice(5, 7)) <= 12;
+const monatPlus = (monat, n) => {
+  const z = Number(monat.slice(0, 4)) * 12 + Number(monat.slice(5, 7)) - 1 + n;
+  return `${Math.floor(z / 12)}-${String((z % 12) + 1).padStart(2, "0")}`;
+};
+const textGueltig = (x, max) => typeof x === "string" && x.trim() !== "" && x.length <= max && sauber(x);
+const verlaufEintragGueltig = (e) => !!e && typeof e === "object" && !Array.isArray(e) && monatGueltig(e.ab)
+  && typeof e.von_tarif === "string" && typeof e.zu_tarif === "string" && datumGueltig(e.datum)
+  && typeof e.von === "string" && typeof e.zustimmung === "string";
+/** Gültige Einträge, nach Wirkungsbeginn (stabil). */
+const verlaufVon = (m) => (Array.isArray(m && m[TARIF_VERLAUF_FELD]) ? m[TARIF_VERLAUF_FELD] : []).filter(verlaufEintragGueltig)
+  .map((e, i) => [e, i]).sort((a, b) => a[0].ab.localeCompare(b[0].ab) || a[1] - b[1]).map(([e]) => e);
+
+/** Der Tarif eines Vertrags im Monat JJJJ-MM (Monat Pflicht, wie preisversionImMonat). */
+export function tarifImMonat(m, monat) {
+  if (!monatGueltig(monat)) throw new Error(`Tarif: Monat JJJJ-MM fehlt oder ist ungültig (${String(monat)})`);
+  const vereinbart = m && typeof m === "object" ? m.tarif : undefined;
+  const v = verlaufVon(m);
+  if (!v.length) return vereinbart;
+  if (monat < v[0].ab) return v[0].von_tarif;
+  let i = 0;
+  while (i + 1 < v.length && v[i + 1].ab <= monat) i++;
+  return i === v.length - 1 ? vereinbart : v[i].zu_tarif;
+}
+
+/** @param {number} status @param {string} code @param {string} grund @returns {{ ok: false, status: number, code: string, grund: string }} */
+const absage = (status, code, grund) => ({ ok: false, status, code, grund });
+const ANGABE_FELDER = new Set(["zu", "zustimmung", "ab"]);
+
+/**
+ * Prüft die Angaben eines Tarifwechsels (ohne Vertrag): Ziel, Zustimmung, Wirkungsbeginn. 422 vor jedem Code (der zweite
+ * Faktor wird erst danach geprüft und verbraucht).
+ * @param {any} r { zu, zustimmung, ab? } @param {string} heute Servertag
+ */
+export function tarifwechselAngabenFehler(r, heute) {
+  if (!r || typeof r !== "object" || Array.isArray(r)) return absage(422, TARIFWECHSEL_CODE.ANGABEN, "Die Angaben zum Tarifwechsel fehlen.");
+  for (const k of Object.keys(r)) if (!ANGABE_FELDER.has(k)) return absage(422, TARIFWECHSEL_CODE.ANGABEN, `Unbekannte Angabe ${k.slice(0, 40)}.`);
+  if (typeof r.zu !== "string" || !r.zu) return absage(422, TARIFWECHSEL_CODE.ANGABEN, "Der neue Tarif fehlt.");
+  if (!textGueltig(r.zustimmung, ZUSTIMMUNG_LAENGE))
+    return absage(422, TARIFWECHSEL_CODE.ANGABEN, `Ein Tarifwechsel braucht den Bezug auf die Zustimmung des Kunden (Freitext oder Aktenzeichen, `
+      + `höchstens ${ZUSTIMMUNG_LAENGE} Zeichen, ohne Steuerzeichen und spitze Klammern).`);
+  if (!tarifVon(PREISVERSIONEN[AKTUELLE_PREISVERSION], r.zu))
+    return absage(422, TARIFWECHSEL_CODE.UNBEKANNT, `Unbekannter Tarif. Möglich sind: ${PREISVERSIONEN[AKTUELLE_PREISVERSION].tarife.map((t) => t.id).join(", ")}.`);
+  if (!datumGueltig(heute)) return absage(422, TARIFWECHSEL_CODE.ANGABEN, "Ungültiges Datum.");
+  const frueh = folgemonatVon(heute);
+  if (r.ab !== undefined && (!monatGueltig(r.ab) || r.ab < frueh || r.ab > monatPlus(frueh, TARIFWECHSEL_VORLAUF_MONATE)))
+    return absage(422, TARIFWECHSEL_CODE.ANGABEN, `Ein Tarifwechsel wirkt frühestens ab ${frueh} (Monatserster, nie rückwirkend) `
+      + `und höchstens ${TARIFWECHSEL_VORLAUF_MONATE} Monate danach.`);
+  return null;
+}
+
+/**
+ * Tarifwechsel eines gespeicherten Vertrags. Rein; Datum und wer kommen vom Server.
+ * @param {any} m gespeicherter Betrieb @param {any} r Angaben { zu, zustimmung, ab? }
+ * @param {{ heute: string, von: string }} k
+ * @returns {{ ok: false, status: number, code: string, grund: string } | { ok: true, felder: { tarif: string, tarifVerlauf: any[] }, eintrag: any }}
+ */
+export function tarifWechseln(m, r, { heute, von }) {
+  const f = tarifwechselAngabenFehler(r, heute);
+  if (f) return f;
+  if (!textGueltig(von, 200)) return absage(422, TARIFWECHSEL_CODE.ANGABEN, "Es fehlt, wer den Tarifwechsel erfasst.");
+  if (!m || typeof m !== "object") return absage(404, TARIFWECHSEL_CODE.ANGABEN, "Kein Betrieb vorhanden.");
+  const roh = m[TARIF_VERLAUF_FELD];
+  /* fail-closed: einen unlesbaren Verlauf schreibt der Server nicht fort (er wäre sonst still verloren) */
+  if (roh !== undefined && !(Array.isArray(roh) && roh.every(verlaufEintragGueltig)))
+    return absage(409, TARIFWECHSEL_CODE.VERLAUF, "Der gespeicherte Tarifverlauf ist unlesbar. Es wurde nichts geändert.");
+  const laufend = heute.slice(0, 7);
+  const v = verlaufVon(m);
+  if (v.some((e) => e.ab > laufend))
+    return absage(409, TARIFWECHSEL_CODE.VORGEMERKT, "Für diesen Vertrag ist schon ein Tarifwechsel vorgemerkt. Er muss erst wirksam sein.");
+  if (r.zu === m.tarif) return absage(422, TARIFWECHSEL_CODE.UNVERAENDERT, "Der Vertrag hat diesen Tarif schon.");
+  const ab = r.ab === undefined ? folgemonatVon(heute) : r.ab;
+  const pv = preisversionFuer(m, ab);
+  if (pv !== AKTUELLE_PREISVERSION)
+    return absage(422, PREISVERSION_CODE, `Tarifwechsel nur unter der aktuell freigegebenen Preisversion ${AKTUELLE_PREISVERSION}. `
+      + `Dieser Vertrag rechnet ab ${ab} mit der Preisversion ${pv}; zuerst den Vertrag umstellen (Preisversion wechseln), dann den Tarif ändern.`);
+  const eintrag = { ab, von_tarif: tarifImMonat(m, monatPlus(ab, -1)), zu_tarif: r.zu, datum: heute, von: von.trim(),
+    zustimmung: r.zustimmung.trim(), preisversion: AKTUELLE_PREISVERSION, zweiterFaktor: true };
+  return { ok: true, eintrag, felder: { tarif: r.zu, [TARIF_VERLAUF_FELD]: [...(Array.isArray(roh) ? roh : []), eintrag] } };
+}
+
+/**
+ * Betreiber-PUT mit Schalter: der Tarif eines gespeicherten Vertrags ändert sich nur über den eigenen Weg; ein neuer
+ * Betrieb nur mit einem Tarif der aktuellen Preisversion. Rein.
+ * @param {any} neuM @param {any} altM gespeicherter Betrieb oder null
+ * @returns {null | { grund: string, code: string }}
+ */
+export function tarifPutPruefen(neuM, altM) {
+  if (!neuM || typeof neuM !== "object") return null;
+  if (altM && typeof altM === "object") {
+    if (neuM.tarif === altM.tarif) return null;
+    return { code: TARIFWECHSEL_CODE.EIGENER_WEG, grund: "Ein Tarifwechsel geht nur über den eigenen Weg mit dokumentierter Zustimmung "
+      + "und zweitem Faktor (Tarifwechsel); er wirkt frühestens ab dem Folgemonat." };
+  }
+  if (neuM.tarif !== undefined && !tarifVon(PREISVERSIONEN[AKTUELLE_PREISVERSION], neuM.tarif))
+    return { code: TARIFWECHSEL_CODE.UNBEKANNT, grund: "Unbekannter Tarif." };
   return null;
 }
 

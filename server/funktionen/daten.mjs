@@ -45,7 +45,7 @@ import { kontoLesen, kontoLesenStreng, kontoSchreiben, kontoAendern, alleKonten,
 import { demoAn, teilwegAn, abschlussSegmentweiseAn, abschlussOhneSperreAn, schichtmodellPflegeAn, schichtmodellWirkungWirksam,
   lohnartenEditorAn, lohnSchalterFuer, mehrarbeitWahlAn, zuschlagsbasisAn, klaerungAn,
   zweiteFreigabeAn, zweiteFreigabeFuer, stornoFuer, folgemonateFuer, lohnStichtagRoh, ausnahmeGesetzlichAn, lohnfreigabePersonAn,
-  modulBerichtigungAn } from "../lib/schalter.mjs";
+  modulBerichtigungAn, tarifwechselAn } from "../lib/schalter.mjs";
 /* W81 F9: Berichtigung nach Art. 16 DSGVO als Nachtrag (dunkel hinter CENTRIC_BERICHTIGUNG_NACHTRAG). */
 import { berichtigungAnwenden, berichtigungenWirken, berichtigungenZurPerson, berichtigungFormFehler, BERICHTIGUNG_ANGABEN }
   from "../lib/modul-berichtigung.mjs";
@@ -78,7 +78,8 @@ import { SK_HOECHST_TAGE, SK_HOECHSTZAHL, SK_STANDARD_TAGE, SK_WARNUNG_PASSWORT,
   schluesselDerZugaenge, schluesselWiderrufen, schluesselWiderrufenWenn, widerrufText } from "../lib/sicherungsschluessel.mjs";
 import { paketfelderGeprueft } from "../lib/paketstand.mjs";
 import { paketTag } from "../lib/paketstand.mjs";
-import { preisfelderNeu, versionWechseln, buchungPreisversionPruefen, PREISVERSION_CODE } from "../lib/preise.mjs";
+import { preisfelderNeu, versionWechseln, buchungPreisversionPruefen, PREISVERSION_CODE, tarifWechseln, tarifwechselAngabenFehler,
+  TARIFWECHSEL_CODE } from "../lib/preise.mjs";
 import { rechnungenPruefen, rechnungAltform, altformFehler } from "../lib/rechnungsausgang.mjs";
 import { vertragsstandVon, paketAenderungen } from "../lib/paketstand.mjs";
 import { auswertungHolen } from "../lib/br-auswertung.mjs";
@@ -2181,6 +2182,11 @@ async function behandeln(req, context, ctx) {
           await protokoll("schreiben", ks, "abgewiesen", "Buchung unter nicht aktueller Preisversion", wer);
           return antwort({ fehler: "Neue Buchungen nur unter der aktuell freigegebenen Preisversion.", text: zuSchreiben.verweigert,
             code: PREISVERSION_CODE }, 422);
+        }
+        if (zuSchreiben.verweigert && (zuSchreiben.code === TARIFWECHSEL_CODE.EIGENER_WEG || zuSchreiben.code === TARIFWECHSEL_CODE.UNBEKANNT)) {
+          /* W85 F2 (dunkel): kein Rechtefall — der Tarif ändert sich nur über POST /api/tarifwechsel; 422 mit Code. */
+          await protokoll("schreiben", ks, "abgewiesen", `Tarif: ${zuSchreiben.code}`, wer);
+          return antwort({ fehler: zuSchreiben.verweigert, text: zuSchreiben.verweigert, code: zuSchreiben.code }, 422);
         }
         if (zuSchreiben.verweigert) {
           await protokoll("schreiben", ks, "abgewiesen", zuSchreiben.verweigert, wer);
@@ -4339,6 +4345,59 @@ async function behandeln(req, context, ctx) {
         }
         await protokoll("schreiben", kP, "erfolg", `Preisversion gewechselt auf ${w.felder.preisversion}`, wer);
         return antwort({ ok: true, preisversion: w.felder.preisversion, preisversionZustimmungen: w.felder.preisversionZustimmungen, etag: ergP.stand || null });
+      });
+    }
+
+    /* ------ Tarifwechsel mit Zustimmung (W85 F2; Betreiberentscheidung: ausdrückliche Zustimmung, keine Rückwirkung) ------
+       Nur mit CENTRIC_TARIFWECHSEL_ZUSTIMMUNG (sonst 404). Nur der Betreiber, frisch angemeldet, mit eingerichtetem zweitem
+       Faktor und frischem Code in derselben Anfrage (betreiberFaktorFrisch, wie die Lohnfreigabe); ohne eingerichteten Faktor
+       kein Wechsel (fail-closed, auch ohne Faktorpflicht). Erst die Angaben (422 kostet keinen Code), dann der Code, dann
+       unter der Raumsperre der Vertrag: bekannter Tarif, frühestens ab dem Folgemonat, kein zweiter vorgemerkter Wechsel,
+       aktuelle Preisversion (preise.mjs tarifWechseln). Rechnungen bleiben unberührt. Spur ohne den Bezugstext. */
+    if (pfad === "tarifwechsel" && req.method === "POST") {
+      if (!tarifwechselAn()) return antwort({ fehler: "Nicht gefunden." }, 404);
+      const kT = kennung(req, s);
+      if (s.rolle !== "betreiber" || s.demo === true || s0.zweifaktor !== true) {
+        await protokoll("schreiben", kT, "abgewiesen", `Tarifwechsel · Rolle ${s.rolle}`, wer);
+        return antwort({ fehler: "Einen Tarifwechsel erfasst nur der Betreiber mit zweitem Faktor.", text: absageText(s.rolle) }, 403);
+      }
+      if (!frisch(s)) return neuAnmelden();
+      const bT = await bremse("schreiben", kT);
+      if (!bT.frei) return zuVielAntwort(bT.wartet);
+      const { mandantId: zielT, zweifaktor: codeT, ...angabenT } = rumpf && typeof rumpf === "object" && !Array.isArray(rumpf) ? rumpf : {};
+      const heuteT = heuteBerlin();
+      const fehlerT = tarifwechselAngabenFehler(angabenT, heuteT);
+      if (fehlerT) {
+        await protokoll("schreiben", kT, "abgewiesen", `Tarifwechsel: ${fehlerT.code}`, wer);
+        return antwort({ fehler: fehlerT.grund, code: fehlerT.code }, fehlerT.status);
+      }
+      const faktorT = await betreiberFaktorFrisch({ store, k: kT, sitzung: s0, code: codeT });
+      if (faktorT.antwort) return faktorT.antwort;
+      if (faktorT.aktiv !== true) {
+        await protokoll("schreiben", kT, "abgewiesen", "Tarifwechsel: kein zweiter Faktor eingerichtet", wer);
+        return antwort({ fehler: "Ein Tarifwechsel braucht einen eingerichteten zweiten Faktor und einen frischen Code aus der App.",
+          zweifaktor: "einrichten" }, 403);
+      }
+      return await unterRaumsperre(s.bestand, async () => {
+        const mitT = await bestandLesenStreng(store, s.bestand);
+        if (!mitT) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
+        const listeT = Array.isArray(mitT.bestand.mandanten) ? mitT.bestand.mandanten : [];
+        const mT = typeof zielT === "string" ? listeT.find((x) => x && typeof x === "object" && x.id === zielT) : null;
+        if (!mT) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
+        const w = tarifWechseln(mT, angabenT, { heute: heuteT, von: s.name || "Betreiber" });
+        if (!w.ok) {
+          await protokoll("schreiben", kT, "abgewiesen", `Tarifwechsel: ${w.code}`, wer);
+          return antwort({ fehler: w.grund, code: w.code }, w.status);
+        }
+        const ergT = await bestandSchreiben(store, s.bestand,
+          { ...mitT.bestand, mandanten: listeT.map((x) => (x === mT ? { ...mT, ...w.felder } : x)) },
+          { erwarteterStand: mitT.stand, durch: s.name || "Tarifwechsel" });
+        if (!ergT.ok) {
+          await protokoll("schreiben", kT, "konflikt", "Tarifwechsel", wer);
+          return antwort({ fehler: "Gerade wurde gleichzeitig gespeichert. Nichts geändert — bitte neu laden." }, 409);
+        }
+        await protokoll("schreiben", kT, "erfolg", `Tarifwechsel ${w.eintrag.von_tarif} → ${w.eintrag.zu_tarif} ab ${w.eintrag.ab} · Betrieb ${mT.id}`, wer);
+        return antwort({ ok: true, tarif: w.felder.tarif, ab: w.eintrag.ab, tarifVerlauf: w.felder.tarifVerlauf, etag: ergT.stand || null });
       });
     }
 
