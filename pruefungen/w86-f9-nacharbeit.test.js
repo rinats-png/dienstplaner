@@ -120,6 +120,60 @@ describe("N1 — Nachtrag mit Prüfwert: wirkt nur auf das Original, sonst über
     const vermerkt = { ...m0.modulBerichtigungen[0], ueberholt: true };
     expect(MB.berichtigungenWirken({ ...m0, modulBerichtigungen: [vermerkt] }).postenPlan[K1]).toBe("po1");
   });
+  it("Opus-Nachtrag: Altbestand ohne Prüfwert heißt nicht „geändert“, sondern nicht prüfbar", () => {
+    const m0 = anwenden(bestand().mandanten[0]).mandant;
+    const { originalPruef: _p, ...ohne } = m0.modulBerichtigungen[0];
+    const m = { ...m0, modulBerichtigungen: [ohne] };
+    for (const s of [MB.berichtigungenSicht(m)[0], MB.berichtigungenSicht(m, { voll: false })[0]]) {
+      expect(s).toMatchObject({ unpruefbar: true });
+      expect(s).not.toHaveProperty("ueberholt");
+      expect(s.text).not.toContain("geändert");
+      expect(s.text).toContain("wirkt nicht");
+    }
+    const z = MB.berichtigungenZurPerson(m, "a1")[0];
+    expect(z).toMatchObject({ unpruefbar: true });
+    expect(z.vermerk).not.toContain("geändert");
+  });
+  it("Opus-Nachtrag: einmal überholt bleibt überholt — auch wenn der Rohwert wieder das Original ist (Abgleich, rein)", () => {
+    const m0 = anwenden(bestand().mandanten[0]).mandant;
+    expect(MB.berichtigungenAbgleichen(m0)).toBe(m0);
+    const geaendert = MB.berichtigungenAbgleichen({ ...m0, postenPlan: { ...m0.postenPlan, [K1]: "po2" } });
+    expect(geaendert.modulBerichtigungen[0].ueberholt).toBe(true);
+    const zurueck = { ...geaendert, postenPlan: { ...geaendert.postenPlan, [K1]: "po1" } };
+    expect(MB.berichtigungenAbgleichen(zurueck)).toBe(zurueck);
+    expect(MB.berichtigungenWirken(zurueck).postenPlan[K1]).toBe("po1");
+    expect(MB.berichtigungenSicht(zurueck)[0]).toMatchObject({ ueberholt: true });
+  });
+});
+
+/* ======================================================================== */
+describe("N7 — Abgleich auf jedem Schreibweg (bestandSchreiben): Schalter aus, Ausnahmeweg, Import", () => {
+  it("Rohwert über einen Weg ohne Schalter geändert und zurückgesetzt: der Nachtrag wirkt nie wieder", async () => {
+    const raum = "w86-abgleich";
+    const g = mitNachtrag(AN);
+    await B.bestandSchreiben(laden(), raum, g, { durch: "Pruefung" });
+    const g1 = kopie((await B.bestandLesen(laden(), raum)).bestand);
+    expect(g1.mandanten[0].modulBerichtigungen[0]).not.toHaveProperty("ueberholt");
+    g1.mandanten[0].postenPlan[K1] = "po2";                      // z. B. Import oder Schreiben ohne Schalter
+    await B.bestandSchreiben(laden(), raum, g1, { durch: "Pruefung" });
+    const g2 = kopie((await B.bestandLesen(laden(), raum)).bestand);
+    expect(g2.mandanten[0].modulBerichtigungen[0].ueberholt).toBe(true);
+    g2.mandanten[0].postenPlan[K1] = "po1";
+    await B.bestandSchreiben(laden(), raum, g2, { durch: "Pruefung" });
+    const g3 = (await B.bestandLesen(laden(), raum)).bestand;
+    expect(g3.mandanten[0].modulBerichtigungen[0].ueberholt).toBe(true);
+    an();
+    expect(sicht(g3).postenPlan[K1]).toBe("po1");
+  });
+  it("Schalter aus, Modul an: gewöhnliche Änderung über den Speicherweg vermerkt den Nachtrag als überholt", async () => {
+    const raum = "w86-abgleich-aus";
+    await B.bestandSchreiben(laden(), raum, mitNachtrag(AN), { durch: "Pruefung" });
+    const g = (await B.bestandLesen(laden(), raum)).bestand;
+    const r = speichern(g, (m) => { m.postenPlan[K1] = "po2"; });
+    expect(r.verweigert).toBeUndefined();
+    await B.bestandSchreiben(laden(), raum, r, { durch: "Pruefung" });
+    expect((await B.bestandLesen(laden(), raum)).bestand.mandanten[0].modulBerichtigungen[0].ueberholt).toBe(true);
+  });
 });
 
 /* ======================================================================== */
@@ -177,6 +231,7 @@ describe("N3 — Fachprüfung rechnet mit dem Wert, den die Anzeige zeigt", () =
       qualGueltig: () => true, einheitAm: undefined, heute: "2027-04-07" }).map((b) => b.text).join(" | ");
   };
   it("wirkender Nachtrag: Befund zum berichtigten Posten (Rampe), nicht zum Original (Tor); überholt: wieder der gespeicherte", () => {
+    an();
     const ohne = befunde(bestand(AN, 2).mandanten[0]);
     expect(ohne).toContain("Tor");
     const g = mitNachtrag(AN, 2);
@@ -185,6 +240,12 @@ describe("N3 — Fachprüfung rechnet mit dem Wert, den die Anzeige zeigt", () =
     expect(mit).not.toContain("Tor");
     const m = g.mandanten[0];
     expect(befunde({ ...m, postenPlan: { ...m.postenPlan, [K1]: "po2" } })).toContain("Halle");
+  });
+  it("Opus-Nachtrag: ohne Schalter rechnet die Fachprüfung mit dem gespeicherten Wert (wie die Anzeige ohne Schalter)", () => {
+    const g = mitNachtrag(AN, 2);
+    const t = befunde(g.mandanten[0]);
+    expect(t).toContain("Tor");
+    expect(t).not.toContain("Rampe");
   });
 });
 

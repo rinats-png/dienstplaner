@@ -75,6 +75,39 @@ export function originalPruefwert(wert) {
   return `p1:${(h2 >>> 0).toString(16).padStart(8, "0")}${(h1 >>> 0).toString(16).padStart(8, "0")}`;
 }
 export const UEBERHOLT_TEXT = "überholt — der Datensatz wurde nach der Berichtigung geändert; der Nachtrag wirkt nicht mehr";
+/** Opus-Nachtrag W86: ein Nachtrag ohne Prüfwert (vor W86 angelegt) ist nicht „geändert“, sondern nicht prüfbar. */
+export const UNPRUEFBAR_TEXT = "nicht prüfbar — ohne Prüfwert des Originals erfasst; der Nachtrag wirkt nicht, bei Bedarf neu erfassen";
+/**
+ * Lage eines Nachtrags zum vorhandenen Datensatz (für Sicht und Auskunft): „wirkt“, „ueberholt“ oder „unpruefbar“.
+ * @param {any} m @param {any} b
+ */
+function nachtragLage(m, b) {
+  if (berichtigungWirkt(m, b)) return "wirkt";
+  return b.ueberholt !== true && typeof b.originalPruef !== "string" ? "unpruefbar" : "ueberholt";
+}
+/** @param {string} lage @param {string} am */
+const lageText = (lage, am) => (lage === "ueberholt" ? `${berichtigtText(am)} · ${UEBERHOLT_TEXT}`
+  : lage === "unpruefbar" ? `${berichtigtText(am)} · ${UNPRUEFBAR_TEXT}` : berichtigtText(am));
+/** @param {string} lage */
+const lageFlag = (lage) => (lage === "ueberholt" ? { ueberholt: true } : lage === "unpruefbar" ? { unpruefbar: true } : {});
+
+/**
+ * Opus-Nachtrag W86: Abgleich auf JEDEM Schreibweg (bestand.mjs, vor dem Ablegen). Ein Nachtrag, dessen Datensatz nicht mehr
+ * das Original von damals ist (geändert oder entfernt — Schalter aus, Ausnahmeweg, Import, Wiederherstellen …), wird dauerhaft
+ * als überholt vermerkt: Er wirkt nie wieder, auch wenn der Rohwert später wieder dem Original gleicht. Ohne Änderung dasselbe
+ * Objekt. Altbestand ohne Prüfwert bleibt unberührt (wirkt ohnehin nicht).
+ * @param {any} m zu speichernder Betrieb
+ */
+export function berichtigungenAbgleichen(m) {
+  if (!istObjekt(m) || !Array.isArray(m[BERICHTIGUNG_FELD])) return m;
+  let neu = false;
+  const l = m[BERICHTIGUNG_FELD].map((b) => {
+    if (!istObjekt(b) || b.ueberholt === true || typeof b.originalPruef !== "string" || berichtigungWirkt(m, b)) return b;
+    neu = true;
+    return { ...b, ueberholt: true };
+  });
+  return neu ? { ...m, [BERICHTIGUNG_FELD]: l } : m;
+}
 /**
  * Wirkt dieser Nachtrag (Datensatz vorhanden, noch das Original von damals, nicht als überholt vermerkt)?
  * @param {any} m gespeicherter Betrieb @param {any} b Nachtrag
@@ -135,10 +168,9 @@ export function bestandMitBerichtigungen(bestand) {
 export function berichtigungenSicht(m, { voll = true } = {}) {
   return berichtigungenListe(m).map((b) => {
     const roh = istObjekt(m[b.feld]) && hat(m[b.feld], b.schluessel) ? m[b.feld][b.schluessel] : undefined;
-    const ueberholt = roh !== undefined && !berichtigungWirkt(m, b);
-    const kopf = { id: b.id, modul: b.modul, feld: b.feld, am: b.am, grund: b.grund,
-      text: ueberholt ? `${berichtigtText(b.am)} · ${UEBERHOLT_TEXT}` : berichtigtText(b.am),
-      ...(b.nachAbschluss === true ? { nachAbschluss: true, monat: b.monat } : {}), ...(ueberholt ? { ueberholt: true } : {}) };
+    const lage = roh === undefined ? "wirkt" : nachtragLage(m, b);
+    const kopf = { id: b.id, modul: b.modul, feld: b.feld, am: b.am, grund: b.grund, text: lageText(lage, b.am),
+      ...(b.nachAbschluss === true ? { nachAbschluss: true, monat: b.monat } : {}), ...lageFlag(lage) };
     /* W86 (Opus-Befund 2): zu einem gelöschten Datensatz weder Wert noch Schlüssel — nur Kopf und Vermerk. */
     if (roh === undefined) return { ...kopf, geloescht: true };
     if (!voll) return kopf;
@@ -156,10 +188,9 @@ export function berichtigungenZurPerson(m, pid) {
   const praefix = `${String(pid)}|`;
   return berichtigungenListe(m).filter((b) => b.schluessel.startsWith(praefix)).map((b) => {
     const roh = istObjekt(m[b.feld]) && hat(m[b.feld], b.schluessel) ? m[b.feld][b.schluessel] : undefined;
-    const ueberholt = roh !== undefined && !berichtigungWirkt(m, b);
+    const lage = roh === undefined ? "wirkt" : nachtragLage(m, b);
     return { modul: b.modul, feld: b.feld, datum: b.schluessel.slice(praefix.length), original: roh === undefined ? null : kopie(roh),
-      berichtigt: kopie(b.wert), am: b.am, grund: "Art. 16 DSGVO",
-      vermerk: ueberholt ? `${berichtigtText(b.am)} · ${UEBERHOLT_TEXT}` : berichtigtText(b.am), ...(ueberholt ? { ueberholt: true } : {}) };
+      berichtigt: kopie(b.wert), am: b.am, grund: "Art. 16 DSGVO", vermerk: lageText(lage, b.am), ...lageFlag(lage) };
   }).filter((x) => x.original !== null);
 }
 

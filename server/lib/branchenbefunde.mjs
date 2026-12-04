@@ -30,6 +30,7 @@ import { geteilterdienstBefunde } from "./modul-geteilterdienst.mjs";
 import { postenBefunde } from "./modul-posten.mjs";
 import { bereichsplanBefunde } from "./modul-bereichsplan.mjs";
 import { berichtigungenWirken } from "./modul-berichtigung.mjs";
+import { modulBerichtigungAn } from "./schalter.mjs";
 
 /**
  * Die Befunde aktiver Branchenmodule zu Dienstart `da` am Tag `d`.
@@ -41,8 +42,9 @@ import { berichtigungenWirken } from "./modul-berichtigung.mjs";
 export function branchenBefunde(m0, da, d, { personenImDienst, person, dienstAm, qualGueltig, einheitAm, heute, module = BRANCHENMODULE }) {
   if (!m0 || !da || typeof personenImDienst !== "function") return [];
   /* W86 (Opus-Befund 1): Die Befunde rechnen mit dem Wert, den die Anzeige zeigt — wirkende Nachträge nach Art. 16
-     (modul-berichtigung.mjs). Ohne Nachträge dasselbe Objekt; in der Sicht der Oberfläche sind sie schon angewandt. */
-  const m = berichtigungenWirken(m0);
+     (modul-berichtigung.mjs), nur mit CENTRIC_BERICHTIGUNG_NACHTRAG (wie bestandFuerRolle). Ohne Nachträge dasselbe Objekt;
+     in der Sicht der Oberfläche sind sie schon angewandt (im Browser gibt es keinen Schalter: dort nichts anzuwenden). */
+  const m = typeof process !== "undefined" && process.env && modulBerichtigungAn() ? berichtigungenWirken(m0) : m0;
   const personen = (personenImDienst(d, da.id) || []).filter((p) => p && typeof p === "object");
   const auswerten = (r, kontext) => pruefeRegel(r, kontext);
   /* Betriebliche Regelwerte (WP-19.0, G4): ein geprüfter Wert mit Quelle hebt einen Hinweis auf
