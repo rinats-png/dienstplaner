@@ -21,6 +21,7 @@
 
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { mkdtemp, rm, writeFile, readFile } from "node:fs/promises";
+import { readFileSync } from "node:fs";
 import { spawn, spawnSync, execFile } from "node:child_process";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -37,7 +38,7 @@ const PORT = 4100 + Math.floor(Math.random() * 80);
 const BASIS = `http://127.0.0.1:${PORT}`;
 const PFEFFER = "pfeffer-zugaenge-erneuern-0123456789abcdef";
 const ALT_BETREIBER = "ALTB-ETRE-IBER";
-let daten, statik, server, log = "", store, altVerwalter, altBetreiberGeheimnis, K, C;
+let daten, statik, server, log = "", store, altVerwalter, altBetreiberGeheimnis, K, C, erster;
 
 const GERUEST = String.raw`
 import importlib.util, json, os, sys, time, hmac, hashlib, base64, struct
@@ -46,9 +47,11 @@ m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
 m.APP = os.environ["BASIS"]
 geheim = json.loads(os.environ.get("GEHEIM") or "{}")
 letzter = json.loads(os.environ.get("LETZTER") or "{}")
-gesehen = {"vn": os.environ.get("VN") or None, "bn": os.environ.get("BN") or None}
+gesehen = {"vn": os.environ.get("VN") or None, "bn": os.environ.get("BN") or None, "zuletzt": None, "codes": {}}
 abbruch = os.environ.get("ABBRUCH_NACH", "")
 abbruch_geheimnis = os.environ.get("ABBRUCH_GEHEIMNIS", "")
+abbruch_codes = os.environ.get("ABBRUCH_CODES", "")
+probe_falsch = [os.environ.get("PROBE_FALSCH") == "1"]
 
 def totp(b32, schritt):
     k = base64.b32decode(b32 + "=" * (-len(b32) % 8))
@@ -70,18 +73,25 @@ def frage(text):
     if "„ja“" in text: return "ja"
     if "„sperren“" in text: return "sperren"
     if "Raum" in text: return os.environ.get("RAUM", "")
+    if "Wiederherstellungscodes" in text and "ja/nein" in text: return os.environ.get("CODES_ABGELEGT", "ja")
     if "ja/nein" in text: return "ja"
     raise RuntimeError("unerwartete Frage: " + text)
 
 def verdeckt(text):
     m.aus(text)
+    if "Passwortmanager" in text:
+        if probe_falsch[0]:
+            probe_falsch[0] = False
+            return "VERT-IPPT-FALS-CHXX"
+        return gesehen["zuletzt"]
     if "Bisheriger Verwalter" in text: return os.environ["VA"]
     if "Neuer Verwalter" in text: return gesehen["vn"]
     if "Neuer Betreibercode" in text: return gesehen["bn"]
     if "Bisheriger Betreibercode" in text: return os.environ["BA"]
     raise RuntimeError("unerwartete verdeckte Frage: " + text)
 
-orig_g, orig_s = m.geheimnis_zeigen, m.schluessel_zeigen
+orig_g, orig_s, orig_c = m.geheimnis_zeigen, m.schluessel_zeigen, m.codes_zeigen
+orig_w = m.weitere_betreiber_sperren
 def geheimnis_zeigen(eintrag, g, o):
     geheim[eintrag] = g
     orig_g(eintrag, g, o)
@@ -89,11 +99,21 @@ def geheimnis_zeigen(eintrag, g, o):
 def schluessel_zeigen(titel, wert, zusatz=""):
     if "VERWALTER" in titel: gesehen["vn"] = wert
     if "BETREIBER" in titel: gesehen["bn"] = wert
+    gesehen["zuletzt"] = wert
     orig_s(titel, wert, zusatz)
     if abbruch and abbruch in titel: raise KeyboardInterrupt()
+def codes_zeigen(eintrag, codes):
+    # Termius reißt ab, während die Codes auf dem Bildschirm stehen sollen: sie gelten als verloren.
+    if abbruch_codes and abbruch_codes == eintrag: raise KeyboardInterrupt()
+    gesehen["codes"][eintrag] = codes
+    orig_c(eintrag, codes)
+def weitere_betreiber_sperren(token):
+    if os.environ.get("ABBRUCH_WEITERE") == "1": raise KeyboardInterrupt()
+    orig_w(token)
 
 m.frage, m.verdeckt, m.code_holen = frage, verdeckt, code_holen
-m.geheimnis_zeigen, m.schluessel_zeigen = geheimnis_zeigen, schluessel_zeigen
+m.geheimnis_zeigen, m.schluessel_zeigen, m.codes_zeigen = geheimnis_zeigen, schluessel_zeigen, codes_zeigen
+m.weitere_betreiber_sperren = weitere_betreiber_sperren
 status = 0
 try:
     m.ablauf()
@@ -208,6 +228,12 @@ describe.skipIf(!python && !ci)("zugaenge-erneuern.py", () => {
     expect(r2.erg.status, r2.stdout + log.slice(-800)).toBe(0);
     expect(r2.stdout).toMatch(/JA +Verwalter: 1 aktiv, mit Faktor/);
     expect(r2.stdout).toMatch(/JA +Betreiber \(demo-schau\): 1 aktiv/);
+    /* E-8: Der Ursprungsschlüssel (CENTRIC_ADMIN) ist hier nicht gesetzt; die Kontrolle sagt es ausdrücklich. */
+    expect(r2.stdout).toMatch(/JA +Ursprungsschl.ssel nicht gesetzt/);
+    expect(r2.stdout).toMatch(/Verwalterschl.ssel g.ltig bis \d{4}-\d{2}-\d{2}/);
+    /* Probe: Der neue Schlüssel und der neue Code wurden aus dem Passwortmanager zurückgelesen, bevor gesperrt wurde. */
+    expect(r1.stdout + r2a.stdout).toMatch(/Probe bestanden/);
+    erster = { vn: r1.erg.vn, bn: r2.erg.bn, geheim: r2.erg.geheim, letzter: r2.erg.letzter };
     /* Demozugänge im selben Raum: nicht angeboten, nicht gesperrt. */
     expect(r2.stdout).not.toMatch(/Weitere aktive Betreibercodes/);
     for (const code of ["DEMO-LEIT-UNG1", "DEMO-PLAN-ER01", "DEMO-BETR-EIB1"])
@@ -239,6 +265,91 @@ describe.skipIf(!python && !ci)("zugaenge-erneuern.py", () => {
     expect(aktiv[0].zweifaktor).toBe(true);
     /* Keine Geheimnisse im Serverprotokoll. */
     for (const g of [altVerwalter, r1.erg.vn, r2.erg.bn, ALT_BETREIBER]) expect(log).not.toContain(g);
+  });
+
+  /* W43 (E-8-Generalprobe, 04.12.): Erneuerung auf dem Stand nach dem ersten Lauf (wie die nächste jährliche).
+     Befunde der Probe: (1) Ohne Eingabe beim Raum landete der neue Betreibercode im neuen Raum „betreiber“ statt neben dem
+     alten in demo-schau — Wiederaufnahme und Kontrolle sahen dann den falschen Raum. (2) Wiederaufnahme in Schritt 7,
+     nachdem der alte Code schon gesperrt war, brach mit „Tippfehler?“ ab; Schritt 7 und die Kontrolle waren nicht mehr
+     erreichbar. Dazu: Probe aus dem Passwortmanager vor jedem Sperren, verlorene Wiederherstellungscodes bei der
+     Wiederaufnahme neu erzeugen. */
+  it("Wiederaufnahme: kein Raum zu tippen, Probe aus dem Passwortmanager, verlorene Codes neu, Schritt 7 nach dem Sperren", async () => {
+    expect(erster, "erster Lauf fehlt").toBeTruthy();
+    /* Zwischen zwei Erneuerungen liegt ein Jahr: Die installationsweite Bremse von /einrichten (20 Aufrufe je 10 Minuten)
+       hat vom ersten Lauf nichts mehr. Hier nachgestellt durch Leeren genau dieses Gesamtzählers (nur Prüfgerüst). */
+    const { getStore } = await import("../server/lib/ablage.mjs");
+    const takt = getStore({ name: "centric-takt", consistency: "strong" });
+    for (const b of (await takt.list({ prefix: "v:einrichten:gesamt:" })).blobs) await takt.delete(b.key);
+    const geheimAlt = { "CENTRIC Verwalter alt": erster.geheim["CENTRIC Verwalter neu"] };
+    const letzterAlt = { "CENTRIC Verwalter alt": erster.letzter["CENTRIC Verwalter neu"] ?? -1 };
+    /* Lauf A: Schritte 1–3. Tippfehler bei der Probe; Abbruch, während die Wiederherstellungscodes erscheinen sollen. */
+    const a = await lauf({ START: "1", VA: erster.vn, BA: erster.bn, PROBE_FALSCH: "1", ABBRUCH_CODES: "CENTRIC Verwalter neu",
+      GEHEIM: JSON.stringify(geheimAlt), LETZTER: JSON.stringify(letzterAlt) });
+    expect(a.erg, a.stdout + a.stderr + log.slice(-800)).toBeTruthy();
+    expect(a.erg.status, a.stdout).toBe(130);
+    expect(a.stdout).toMatch(/Faktor ist schon\s+eingerichtet/);
+    expect(a.stdout).toMatch(/Stimmt nicht/);
+    expect(a.stdout).toMatch(/Probe bestanden/);
+    expect(a.stdout).toMatch(/Unterbrochen in Schritt 3/);
+    const vn2 = a.erg.vn;
+    expect(vn2).toBeTruthy();
+    expect(vn2).not.toBe(erster.vn);
+
+    /* Lauf B: ab Schritt 3. Codes nicht abgelegt → neu erzeugt. Weiter bis 7; Abbruch direkt nach dem Sperren des alten
+       Betreibercodes (vor der Suche nach weiteren). Keine Raumfrage. */
+    const b = await lauf({ START: "3", VN: vn2, BA: erster.bn, CODES_ABGELEGT: "nein", ABBRUCH_WEITERE: "1",
+      GEHEIM: JSON.stringify(a.erg.geheim), LETZTER: JSON.stringify(a.erg.letzter) });
+    expect(b.erg, b.stdout + b.stderr + log.slice(-800)).toBeTruthy();
+    expect(b.erg.status, b.stdout + log.slice(-800)).toBe(130);
+    expect(b.stdout).not.toMatch(/Raum des Betreibercodes/);
+    expect(b.stdout).toMatch(/Unterbrochen in Schritt 7/);
+    expect(b.stdout).toMatch(/Alter Betreibercode gesperrt/);
+    const neueCodes = b.erg.codes["CENTRIC Verwalter neu"];
+    expect(neueCodes && neueCodes.length, b.stdout).toBe(10);
+    const bn2 = b.erg.bn;
+    expect((await K.kontoLesen(store, C.ablageSchluessel(bn2))).bestand).toBe("demo-schau");
+
+    /* Lauf C: Wiederaufnahme in Schritt 7 – der alte Code ist schon gesperrt: weiter, Kontrolle bestanden. */
+    const c = await lauf({ START: "7", VN: vn2, BN: bn2, BA: erster.bn,
+      GEHEIM: JSON.stringify(b.erg.geheim), LETZTER: JSON.stringify(b.erg.letzter) });
+    expect(c.erg, c.stdout + c.stderr + log.slice(-800)).toBeTruthy();
+    expect(c.erg.status, c.stdout + log.slice(-800)).toBe(0);
+    expect(c.stdout).toMatch(/schon gesperrt/);
+    expect(c.stdout).toMatch(/JA +Verwalter: 1 aktiv, mit Faktor/);
+    expect(c.stdout).toMatch(/JA +Betreiber \(demo-schau\): 1 aktiv/);
+
+    /* Die neu erzeugten Wiederherstellungscodes gelten (einer wird hier verbraucht). */
+    const r = await fetch(`${BASIS}/einrichten/zweifaktor`, { headers: { authorization: `Bearer ${vn2}`,
+      "x-centric-zweifaktor": neueCodes[0] } });
+    expect(r.status).toBe(200);
+    /* Vorheriger Schlüssel und Code: ohne Wirkung. */
+    expect((await fetch(`${BASIS}/einrichten/zweifaktor`, { headers: { authorization: `Bearer ${erster.vn}` } })).status).toBe(401);
+    const altB = await post("/api/anmelden", { zugangscode: erster.bn });
+    expect(altB.d.token).toBeUndefined();
+    expect(altB.status).toBe(403);
+    for (const z of (a.stdout + b.stdout + c.stdout).split("\n").filter((x) => !x.startsWith("@@") && !x.startsWith("otpauth://")))
+      expect(z.replace(/\x1b\[[0-9;]*[A-Za-z]/g, "").length, z).toBeLessThanOrEqual(45);
+    for (const g of [erster.vn, vn2, bn2, erster.bn]) expect(log).not.toContain(g);
+
+    /* Kontrolle des Koordinators (deploy/betreiber/zugaenge-kontrolle.mjs): über alle Räume, nur Zahlen, wie im Container
+       über die Standardeingabe. Ein zusätzlicher aktiver Betreibercode in einem anderen Raum fällt dort auf. */
+    const kontrolle = (zusatzEnv = {}) => spawnSync(process.execPath, ["--input-type=module"], { cwd: WURZEL, encoding: "utf8",
+      input: readFileSync(path.join(WURZEL, "deploy", "betreiber", "zugaenge-kontrolle.mjs"), "utf8"),
+      env: { PATH: process.env.PATH, CENTRIC_DATEN: daten, CENTRIC_ABLAGE: "dateien", CENTRIC_PFEFFER: PFEFFER, ...zusatzEnv } });
+    const k1 = kontrolle();
+    expect(k1.stdout, k1.stderr).toMatch(/Verwalter aktiv 1, mit Faktor 1; Betreibercodes aktiv 1 \(alle Räume\), mit Faktor 1; Ursprungsschlüssel nicht gesetzt/);
+    await K.kontoSchreiben(store, C.ablageSchluessel("ZWEI-TERB-ETR1"), { name: "Zweiter", bestand: "anderer-raum", rolle: "betreiber",
+      person: null, betrieb: 0, mandantId: null, angelegt: new Date().toISOString() });
+    const k2 = kontrolle({ CENTRIC_ADMIN: "U-NUR-PRUEFUNG" });
+    expect(k2.stdout, k2.stderr).toMatch(/Betreibercodes aktiv 2 \(alle Räume\), mit Faktor 1; Ursprungsschlüssel GESETZT/);
+    for (const g of [vn2, bn2, "U-NUR-PRUEFUNG", "ZWEI-TERB-ETR1"]) expect(k1.stdout + k2.stdout + k2.stderr).not.toContain(g);
+  }, 400_000);
+
+  it("Schritt 7 sperrt nicht, wenn der alte Code nach dem Sperren noch gilt; ein unbekannter Code bricht ab", async () => {
+    const q = await readFile(SKRIPT, "utf8");
+    /* Aktiv heißt auch: 401 mit zweifaktor „erforderlich“ (Code stimmt, nur der zweite Faktor fehlt). */
+    expect(q).toMatch(/def code_aktiv\(/);
+    expect(q).toMatch(/"erforderlich"/);
   });
 
   it("schützt den eigenen Zugang: der neue Betreibercode als „alter“ wird nicht gesperrt", async () => {

@@ -111,7 +111,7 @@
         "preis": 79,
         "enthaelt": [],
         "umfang": {
-          "verfuegbar": "Standortprüfung beim Stempeln und branchentypische Vorlagen für interne Vorgaben.",
+          "verfuegbar": "",
           "module": [
             {
               "id": "posten",
@@ -174,7 +174,7 @@
             {
               "id": "bereitschaftsdienst",
               "name": "Bereitschaftsdienst und Rufbereitschaft mit Anrechnung",
-              "beschreibung": "Bereitschaftsstufen mit Anrechnungsfaktor und Inanspruchnahme. Die Prüfung einer wöchentlichen Höchstarbeitszeit ist vorbereitet; ihre Grenze ist in der Oberfläche noch nicht einstellbar.",
+              "beschreibung": "Bereitschaftsstufen mit Anrechnungsfaktor und Inanspruchnahme. Die Prüfung einer wöchentlichen Höchstarbeitszeit ist vorbereitet; ihre Grenze ist in der Oberfläche noch nicht einstellbar. Die Anrechnung wird berechnet, fließt aber noch nicht ins Stundenkonto.",
               "status": "vorlaeufig"
             },
             {

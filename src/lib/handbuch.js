@@ -30,9 +30,11 @@ export function handbuchLaden() {
   return _handbuchLaeuft;
 }
 
-/** Welche Kapitel gelten für diesen Betrieb? */
-export const handbuchKapitel = (alle, m) => (alle || []).filter((k) =>
-  !k.merkmale || !m || k.merkmale.some((x) => kann(m, x)));
+/** Welche Kapitel gelten für diesen Betrieb? `merkmale`: eines davon nutzbar; `pakete` (Nr. 13): eines davon gebucht —
+ *  für Branchenkapitel ohne eigenes Paketmerkmal (Sicherheitsdienst), ohne Abfrage eines Moduls (G10). */
+const gebuchtePakete = (m) => (m && Array.isArray(m.pakete) ? m.pakete : []);
+export const handbuchKapitel = (alle, m) => (alle || []).filter((k) => !m
+  || ((!k.merkmale || k.merkmale.some((x) => kann(m, x))) && (!k.pakete || k.pakete.some((p) => gebuchtePakete(m).includes(p)))));
 
 
 /** Alle Abschnitte flach, für die Suche. */

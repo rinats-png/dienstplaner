@@ -19,6 +19,7 @@ Schlüssel noch keinen Faktor hat.
 - Zur Hand: den **bisherigen Verwalterschlüssel** („CENTRIC Hauptverwalter 2“) und den **bisherigen
   Betreibercode** („Betreiberkonsole“).
 - Etwa 20 Minuten ohne Unterbrechung. Bricht etwas ab, siehe unten „Bei Abbruch“.
+- Kurzfassung mit Vorbereitung und Kontrolle durch den Koordinator: [acc45/E8-ZUGANGSERNEUERUNG-ABLAUF.md](acc45/E8-ZUGANGSERNEUERUNG-ABLAUF.md).
 
 ### Kopieren zwischen den Apps
 
@@ -29,9 +30,11 @@ und „Einfügen“. Bei verdeckten Eingaben erscheint nichts auf dem Bildschirm
 
 ### 1. Verbinden
 
-Termius öffnen, die VPS-Verbindung antippen und dann starten:
+Termius öffnen, die VPS-Verbindung antippen und dann starten. `tmux` hält das Skript am Laufen, wenn Termius beim
+Wechsel in eine andere App die Verbindung verliert (zurück mit `tmux attach -t e8`):
 
 ```
+tmux new -A -s e8
 python3 ~/zugaenge-erneuern.py
 ```
 
@@ -56,6 +59,8 @@ Das Skript zeigt die acht Schritte und fragt **„Womit beginnen? [1]“**. Beim
 - Der **neue Verwalterschlüssel** erscheint genau einmal. Kopiere ihn in den Passwortmanager (Eintrag
   „CENTRIC Verwalterschlüssel neu“) und speichere.
 - `ja` eingeben. Der Bildschirm wird geleert.
+- **Probe:** Den Schlüssel aus dem Passwortmanager wieder einfügen (verdeckt). Stimmt er nicht, erscheint er noch einmal.
+  Erst mit bestandener Probe geht es weiter; gesperrt wird erst in Schritt 4.
 
 ### 4. Schritt 3: Faktor für den neuen Verwalterschlüssel
 
@@ -76,10 +81,10 @@ Hat der neue Schlüssel noch keinen Faktor, sperrt das Skript nichts.
 
 ### 6. Schritt 5: Neuer Betreibercode
 
-- Raum: **`demo-schau`** eintippen (nicht nur Enter). Dort liegt der bisherige Betreibercode (geprüft am
-  2026-12-03); nur dann findet Schritt 7 weitere alte Codes, und die Kontrolle zählt richtig.
+- Keine Eingabe zum Raum: Der neue Code entsteht im Raum **`demo-schau`**, wo der bisherige liegt (geprüft am
+  2026-12-03; anders nur mit `CENTRIC_BETREIBER_RAUM`). Dort suchen Schritt 7 und die Kontrolle.
 - Der **neue Betreibercode** erscheint genau einmal. In den Passwortmanager kopieren („CENTRIC
-  Betreibercode neu“) und `ja` eingeben.
+  Betreibercode neu“) und `ja` eingeben. Dann die **Probe**: den Code aus dem Passwortmanager wieder einfügen.
 
 ### 7. Schritt 6: Faktor für den neuen Betreibercode
 
@@ -99,11 +104,13 @@ Hat der neue Schlüssel noch keinen Faktor, sperrt das Skript nichts.
 
 ### 9. Schritt 8: Kontrolle
 
-Es erscheinen zwei Zeilen, beide sollen mit **JA** beginnen:
+Die ersten beiden Zeilen sollen mit **JA** beginnen. „OFFEN Ursprungsschlüssel“ erledigt danach der Koordinator.
 
 ```
 JA   Verwalter: 1 aktiv, mit Faktor
 JA   Betreiber (demo-schau): 1 aktiv
+OFFEN Ursprungsschlüssel gesetzt
+Verwalterschlüssel gültig bis 2027-…
 ```
 
 ### 10. Aufräumen
@@ -114,19 +121,22 @@ JA   Betreiber (demo-schau): 1 aktiv
   und „CENTRIC Verwalter alt“.
 - Im Passwortmanager den bisherigen Verwalterschlüssel und den bisherigen Betreibercode löschen, ebenso die
   alten Wiederherstellungscodes. Sie gelten als offengelegt.
-- Termius: `clear` eingeben und die Sitzung schließen.
+- Termius: `tmux kill-session -t e8` (löscht auch den Verlauf), dann `clear` und die Sitzung schließen.
 
 ## Bei Abbruch (Termius reißt ab, Telefon sperrt sich)
 
-Das Skript hält nichts auf der Platte fest. Starte es neu und wähle bei „Womit beginnen?“ den Schritt, in
+Zuerst `tmux attach -t e8`: Läuft das Skript noch, geht es am selben Bildschirm weiter. Sonst gilt: Das Skript hält
+nichts auf der Platte fest. Starte es neu und wähle bei „Womit beginnen?“ den Schritt, in
 dem es abgebrochen ist; die letzte Zeile nennt ihn, sofern sie noch zu sehen war. Schlüssel und Codes
 fragt es dann neu ab, verdeckt.
 
 | Abbruch in | Was tun |
 | --- | --- |
+| Schritt 3 oder 6, Wiederherstellungscodes nicht abgelegt | Den Schritt wiederholen. Auf „Wiederherstellungscodes abgelegt?“ `nein`: Mit einem Code aus der App entstehen neue; die alten gelten nicht mehr. |
 | Schritt 1 oder 3, bevor ein Code eingegeben war | Den Schritt wiederholen. Es erscheint ein **neues** Geheimnis. Den eben angelegten App-Eintrag löschen und neu anlegen. |
 | Schritt 2 oder 5, Schlüssel nicht gespeichert | Den Schritt wiederholen. Es entsteht ein weiterer neuer Zugang. Den verlorenen sperren Schritt 4 bzw. 7 mit. |
-| Schritt 4 oder 7 | Den Schritt wiederholen. Was schon gesperrt ist, bleibt gesperrt. |
+| Schritt 4 oder 7 | Den Schritt wiederholen. Was schon gesperrt ist, bleibt gesperrt. Ist der alte Betreibercode schon gesperrt, meldet Schritt 7 das und macht weiter. |
+| „Der Server bremst“ | Nichts eingeben; das Skript wartet selbst (höchstens 15 Minuten) und fragt dann nach einem neuen Code. |
 | Schritt 6, Geheimnis angezeigt, aber noch nicht bestätigt | Schritt 6 wiederholen. Auf „Eintrag in der App schon angelegt?“ mit `ja` antworten, wenn „CENTRIC Betreiber neu“ in der App steht; dann genügt der Code. Andernfalls `nein`: nach 15 Minuten ist die begonnene Einrichtung verfallen, dann Schritt 6 neu starten. |
 | Schritt 8 meldet NEIN | Die Zahl zeigt, was noch aktiv ist. Schritt 4 oder 7 wiederholen. |
 

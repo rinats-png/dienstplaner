@@ -25,15 +25,18 @@ export const PAKETE_ROH = [
      Stufe gebucht hat, wäre nach einem Vorfall nicht zu verteidigen.
 
      Seit E-19 sperrt CENTRIC nicht mehr, es warnt — gesetzliche und eigene
-     Vorgaben in jeder Stufe (E-21). „sperreEigen" bleibt als Merkmal stehen,
-     damit bestehende Bestände und Auswertungen lesbar bleiben; die
-     Warnung hängt nicht mehr daran. */
+     Vorgaben in jeder Stufe (E-21). Die Merkmale „sperreEigen" und „geofence"
+     sind seit Nr. 13 (04.12.2026) kein Inhalt des Pakets Sicherheit mehr
+     (server/lib/paketstand.mjs); ihre Namen bleiben in MERKMAL_NAMEN lesbar. */
   { id: "kern", name: "Kernplattform", pflicht: true,
     beschreibung: "Schichtplanung, Anträge, Zeiten, Stundenkonten, Auswertungen. "
       + "Gesetzliche und eigene Vorgaben warnen in jeder Stufe, mit Bestätigungsprotokoll.",
     merkmale: PAKET_MERKMALE.kern },
+  /* Nr. 13 (04.12.2026): `verfuegbar` nennt nur, was an das Paket gebunden ist. Die Standortprüfung beim Stempeln
+     (geofence) hat jeder Betrieb, eigene Vorgaben (sperreEigen) warnen in jeder Stufe, branchentypische Vorlagen für
+     interne Vorgaben gibt es nicht — nichts davon ist Paketinhalt (Merkmale und Text; pruefungen/paket-beschreibung-umfang.test.js). */
   { id: "sicherheit", name: "Sicherheitsdienst", aufpreis: PREIS.sicherheit,
-    verfuegbar: "Standortprüfung beim Stempeln und branchentypische Vorlagen für interne Vorgaben.",
+    verfuegbar: "",
     merkmale: PAKET_MERKMALE.sicherheit },
   { id: "pflege", name: "Pflege und Rettungsdienst", aufpreis: PREIS.pflege,
     verfuegbar: "Fachkraftquote je Dienst und Übergabeprotokoll.",
