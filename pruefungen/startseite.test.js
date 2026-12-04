@@ -61,6 +61,18 @@ const startHtml = (s) => renderToStaticMarkup(h(A.Prioritaeten, { sitz: s, akt, 
 const telefonHtml = (s) => renderToStaticMarkup(h(A.MHeute, { sitz: s, akt, setTab: () => {}, oeffnen: () => {} }));
 
 describe("Startseite (Rechner, Referenz 00)", () => {
+  /* W60: Der Gruß folgt der betrieblichen Uhr (Europe/Berlin, ZEIT-C), nicht der Zeitzone des Geräts oder Prozesses —
+     auf der CI (TZ=UTC) war 11:00 Berlin sonst 10:00 und „Guten Morgen“ neben dem Berliner Datum. */
+  it("Gruß nach Berliner Uhr, unabhängig von der Zeitzone des Prozesses", () => {
+    try {
+      for (const [zeit, soll] of [["04:59", "Gute Nacht"], ["10:59", "Guten Morgen"], ["11:00", "Guten Tag"], ["17:59", "Guten Tag"], ["18:00", "Guten Abend"]]) {
+        vi.setSystemTime(uhr(HEUTE, zeit));
+        expect(S.gruss(), `${zeit} Berlin`).toBe(soll);
+      }
+    } finally { vi.setSystemTime(uhr(HEUTE, "11:00")); }
+    expect(S.gruss(5)).toBe("Guten Morgen");
+  });
+
   it("Gruß wie in der Referenz, Kacheln je Recht", () => {
     const m = betrieb();
     for (const rolle of ROLLEN) {

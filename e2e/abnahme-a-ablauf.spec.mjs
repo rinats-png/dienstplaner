@@ -127,8 +127,14 @@ test.describe.serial("Abnahme Strang A: Betrieb → Personal → Plan → Freiga
     await geheZu(page, "Mein Plan");
     const t = await seitenText(page);
     expect(t).toMatch(/entwurf/i);          // Rubrik in Großbuchstaben (CSS), daher ohne Groß-/Kleinschreibung
-    expect(t).toContain("Keine Dienste in den nächsten sechs Wochen");
     expect(t).not.toContain(DIENST);
+    /* W60: Vorgabe ist seit W3 die Woche (docs/kennzahlen/design.json Nr. 44: „Woche“ ist Vorgabe wie Referenz, „Liste“ und
+       „Monat“ wählbar). Die sechs Wochen ab heute (TAG liegt darin) zeigt die Liste — dort prüfen. */
+    await page.getByRole("tab", { name: "Liste", exact: true }).click();
+    await expect(page.getByRole("tab", { name: "Liste", exact: true })).toHaveAttribute("aria-selected", "true");
+    const liste = await seitenText(page);
+    expect(liste).toContain("Keine Dienste in den nächsten sechs Wochen");
+    expect(liste).not.toContain(DIENST);
   });
 
   test("3 Planung gibt den Monat im Browser frei", async ({ page }, testInfo) => {
@@ -150,6 +156,8 @@ test.describe.serial("Abnahme Strang A: Betrieb → Personal → Plan → Freiga
     await page.setViewportSize({ width: 390, height: 844 });
     await anmeldenBrowser(page, C.a1);
     await geheZu(page, "Mein Plan");
+    /* W60: TAG liegt zehn Tage voraus, also nicht in der Vorgabe-Woche (design.json Nr. 44) — wie in Schritt 2 die Liste. */
+    await page.getByRole("tab", { name: "Liste", exact: true }).click();
     await expect(page.getByText(DIENST).first()).toBeVisible({ timeout: 15000 });
     expect(await seitenText(page)).toMatch(/freigegeben · stand 1/i);
     await axePruefen(page, testInfo, "plan-mitarbeiter");

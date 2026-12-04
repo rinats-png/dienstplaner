@@ -13,8 +13,8 @@
 
    Vor dem Löschen wird jeder dieser Räume geprüft:
      - gibt es einen Bestand, enthält er genau den erwarteten Betrieb, und
-       dessen Name beginnt mit „PPG-GATE“;
-     - jeder Zugang des Raums trägt einen Namen mit „PPG-GATE“;
+       dessen Name beginnt mit „WEGWERFPROBE“;
+     - jeder Zugang des Raums trägt einen Namen mit „WEGWERFPROBE“;
      - es gibt keine persönlichen Mitgliedschaften (Accounts) im Raum — die
        Proben legen keine an.
    Weicht irgendetwas ab, wird NICHTS gelöscht, in keinem der Räume (Exit 3).
@@ -41,7 +41,7 @@ import { pfeffrig } from "../server/lib/codes.mjs";
 import { buchGeprueft, NACHTRAG_SCHLUESSEL } from "../server/lib/widerrufbuch.mjs";
 
 const NAME = "STAGING-AUFRAEUMEN";
-const MARKE = "PPG-GATE";
+const MARKE = "WEGWERFPROBE";
 const RAEUME = Object.freeze({
   "ppg-gate-a": "ppg-gate-a-m",
   "ppg-gate-b": "ppg-gate-b-m",

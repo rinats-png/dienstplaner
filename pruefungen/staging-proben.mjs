@@ -133,9 +133,9 @@ try {
   }
   if (!bereit) throw new Error(`Server kam nicht hoch:\n${serverLog}`);
 
-  pruef("Kontrollraum fremd-kontrolle angelegt", await einrichten("fremd-kontrolle", "Kontrolle", { id: "fremd-m", name: "Fremder Betrieb" }) === 200);
+  pruef("Kontrollraum fremd-kontrolle angelegt", await einrichten("fremd-kontrolle", "Fremder Prüfraum", { id: "fremd-m", name: "Fremder Betrieb" }) === 200);
   pruef("namensähnlicher Kontrollraum ppg-gate-ab angelegt (nicht in der Gate-Liste)",
-    await einrichten("ppg-gate-ab", "PPG-GATE ähnlich", { id: "ppg-gate-ab-m", name: "PPG-GATE ähnlich" }) === 200);
+    await einrichten("ppg-gate-ab", "WEGWERFPROBE ähnlich", { id: "ppg-gate-ab-m", name: "WEGWERFPROBE ähnlich" }) === 200);
   const vorher = await abdruck(FREMD);
   pruef("Kontrollräume im Abdruck erfasst", Object.keys(vorher).length >= 4, `${Object.keys(vorher).length} Einträge`);
 
