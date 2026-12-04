@@ -17,7 +17,7 @@ Sicherheits- oder Rechtebezug ist mit **[S]** markiert; diese Punkte prüft Opus
 | R9 | Selbstauskunft | WP-15 REVIEW | Der Prüfauftrag F15-2 lautet: Umgehen gekennzeichnete Stempelkorrekturen unbemerkt die Freigabesicherheit? Befund und Behebung stehen unten. | S | keine | **erledigt (W67)** **[S]** |
 | R10 | Regelwerk, Vorgaben | WP-I4 | Die Entscheidungen 1.1, 1.3 und 1.5 sind gebaut (Teil 3). Offen: Für Regelarten ohne Beispielfälle („Anteil mit Merkmal“), Zählregeln mit Grenze über 31 und Muster „höchstens in Folge“ besteht der Pflicht-Testlauf nicht, solche Vorgaben sind also nicht aktivierbar. Die Betriebsratssicht wartet auf die rechtliche Rückmeldung. | M | keine (Beispielfälle); Betreiber (Betriebsratssicht) | **Beispielfälle erledigt (W67)**; Rest extern |
 | R12 | Planer: Vorschlag | RECHENPOOL_FREIGABE vorläufig; WP-I7 | Die Kapazitätsgrenzen kommen erst nach einer Messung auf einer produktionsnahen Umgebung (FREIGABE OFFEN). | M | Produktion | offen |
-| R13 | Planer: Verbessern | WP-I9 | PR-C (Oberfläche, eingehängt) ist erledigt, C7 (Folge vor dem Schritt) auch. Offen: der Weg „eigenen Plan trotzdem“ über `bestaetigungen.mjs` (Sammelbestätigung 4.3), Übernahme und Rücknahme im Browser gegen den Testserver, die Messung an einem großen Betrieb und die Betreiberfragen (Varianten, BR/SV-Sicht). | M | keine (trotzdem-Weg, E2E); Produktion (Messung); Betreiber | **trotzdem-Weg erledigt (W67)**; Rest extern, lokale E2E offen |
+| R13 | Planer: Verbessern | WP-I9 | PR-C (Oberfläche, eingehängt) ist erledigt, C7 (Folge vor dem Schritt) auch. Offen: der Weg „eigenen Plan trotzdem“ über `bestaetigungen.mjs` (Sammelbestätigung 4.3), Übernahme und Rücknahme im Browser gegen den Testserver, die Messung an einem großen Betrieb und die Betreiberfragen (Varianten, BR/SV-Sicht). | M | keine (trotzdem-Weg, E2E); Produktion (Messung); Betreiber | **trotzdem-Weg und lokale E2E erledigt (W67)**; Rest extern |
 | R14 | Planer-Aggregate | fachliche Abnahme offen | Die fachliche Abnahme der Budgets eigener Vorgaben fehlt. | – | Betreiber (Fach) | Blocker auf extern nachgezogen |
 | S1 | Speichern | WP-48-GB | Der Befund ist behoben (#271, #365, #374); die e2e-Suite läuft ohne `workers: 1`. Offen sind die Produktfragen P2-9, P2-20 und P2-32 (Tourzustand im Kern) sowie ein unabhängiges Review. | S | Betreiber; Review | offen |
 | S2 | Teilspeicherung | Messung WP-48.9 | Die Messung auf Staging (400 × 36) ist offen. | M | Produktion | offen |
@@ -26,7 +26,7 @@ Sicherheits- oder Rechtebezug ist mit **[S]** markiert; diese Punkte prüft Opus
 | B2 | Auskunft Art. 15 | WP-19-B6 | Die Berichtigung nach Art. 16 bei ausgeschaltetem Modul wartet auf die Entscheidung von Betreiber und Datenschutz; bis dahin keine Codeänderung (Paketnotiz). | S | Betreiber | Blocker auf extern nachgezogen **[S]** |
 | B5 | Server-Sicherungen | WP-28b | Befund 6 ist behoben (#100, #110, #362). Offen ist der Nachlauf S2/S5 (E-20), der einen Handstart durch den Betreiber braucht. | S | Betreiber | Blocker auf extern nachgezogen |
 
-Ohne Abhängigkeit umsetzbar sind R9 (erledigt), R10 (Beispielfälle, erledigt) und R13 (trotzdem-Weg erledigt; lokale Browser-E2E offen). Alle anderen hängen an Betreiber, Produktion, Design oder an einer Statusfrage des Koordinators.
+Ohne Abhängigkeit umsetzbar sind R9 (erledigt), R10 (Beispielfälle, erledigt) und R13 (trotzdem-Weg und Browser-E2E erledigt). Alle anderen hängen an Betreiber, Produktion, Design oder an einer Statusfrage des Koordinators.
 
 ## R9 (WP15-F15-2) – Befund und Behebung **[S]**
 
@@ -43,9 +43,22 @@ Ohne Abhängigkeit umsetzbar sind R9 (erledigt), R10 (Beispielfälle, erledigt) 
 - Weitergegeben werden nur Zahlen, keine Personen und keine Tage.
 - Test: `pruefungen/w67-selbstfreigabe-abschluss.test.js` (4 Tests, vor dem Code 2 rot).
 
+**Nachbesserung nach dem Opus-Review („ja nach Korrektur“)** [S]:
+1. HOCH, Platzhaltersitzung: `POST /api/stempel-korrektur` weist Platzhaltersitzungen jetzt mit 403 `platzhalter-zugang` ab, wie `korrektur-entscheiden` (W57). Test: `pruefungen/w57-b3-platzhalter.test.js`.
+2. HOCH, Zweitidentität:
+   - Gleiche Personalnummer bei anderer Kennung zählt als Selbstfreigabe (`gleicheIdentitaet` in `server/lib/lohnfreigabe-vergabe.mjs`, auf Basis von `selbeIdentitaet` der Lohnfreigabe). Die Prüfung macht der Handler, `korrekturAnhaengen` bekommt nur das Ergebnis; so liest der Importbaum des Planers weiter keine Personalnummer.
+   - Zugänge ohne Person tragen `selbstfreigabeMoeglich` und werden mitgezählt.
+3. MITTEL, „unbemerkt“: Die Monatsabschluss-Oberfläche zeigt die Zahl jetzt allen mit Zugriff auf den Abschluss.
+   - Das schließt die zweite Person ein, die dort den Lohnexport bestätigt: `data-vermerk="selbstfreigaben"` (Muster wie die übrigen Vermerke) und ein Vermerk in der Verlaufszeile.
+   - Keine neue Komponente. Der `v4-3b`-Pin der Datei (Rückfrage-Kasten) bleibt unverändert.
+4. Offen, nicht gebaut (Betreiberentscheidung): Ob die Planung die eigene Zeit überhaupt korrigieren darf. Heute ist das erlaubt und gekennzeichnet.
+5. Kein Leck: Beschäftigte und Betriebsrat sehen den Monatsabschluss nur als Status, ohne Verlauf und ohne Zahl. Dazu gibt es einen Test mit Gegenprobe für die Leitung.
+
+Tests: `pruefungen/w67-selbstfreigabe-nachbesserung.test.js` (12 Tests, vor dem Code 7 rot); in `w57-b3-platzhalter` ein neuer Test (vor dem Code rot, 404 statt 403).
+
 **Restrisiko für das Opus-Review:**
 - Eine Leitung im Einpersonenbetrieb sieht den Hinweis nur selbst.
-- Ob die Planung die eigene Zeit überhaupt korrigieren darf, wäre eine neue Entscheidung (heute: erlaubt, gekennzeichnet).
+- Ob die Planung die eigene Zeit überhaupt korrigieren darf: offene Betreiberentscheidung (heute erlaubt und gekennzeichnet).
 
 ## R10 (WP-I4) – Beispielfälle
 
@@ -86,4 +99,9 @@ Ohne Abhängigkeit umsetzbar sind R9 (erledigt), R10 (Beispielfälle, erledigt) 
 - Messung an einem großen Betrieb: braucht eine produktionsnahe Umgebung.
 - Betreiberfragen: Varianten, BR/SV-Sicht.
 - Übernahme und Rücknahme im Browser sind live belegt (W32 P5). Eine lokale Testserver-E2E dazu fehlt noch. Sie wäre Regressionsschutz, kein Funktionsrest. Dafür bräuchte es einen eigenen Seed-Raum mit sicherem Vorschlag (`e2e/planer-testumgebung.mjs`, `e2e/planer-seed.mjs`).
-- `blockerArt` ist deshalb jetzt extern. Ob die lokale E2E als interner Rest zählen soll, entscheidet der Koordinator.
+- Nachtrag (Koordinator): Die lokale E2E war interne Arbeit und ist jetzt erledigt.
+  - Spec: `e2e/intelligence-planer-verbessern-uebernahme.spec.mjs`.
+  - Eigener Raum je Viewport (`planerRaumVerbessern`); der Seed setzt dort sieben Frühdienste in Folge (`VERBESSERN_FOLGE`).
+  - Ablauf: begutachten, die Ersetzung der Testperson auswählen, prüfen (schreibt nichts), übernehmen. Am Server ändern sich genau zwei Zellen. Danach Rücknahme bis zum alten Stand; nach dem Neuladen ist nichts mehr zurückzunehmen.
+  - Chromium, 8 von 8 Viewports grün.
+  - Offen bleiben nur Messung und Betreiberfragen (extern).

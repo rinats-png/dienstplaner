@@ -74,10 +74,18 @@ export function planerBetrieb(baueLeerenBetrieb, welcher, id, { steuerung = true
   return m;
 }
 
-/** Der ganze Raum: Betrieb A (Index 0) und Betrieb B (Index 1). @param {(o: any) => any} baueLeerenBetrieb @param {{ steuerung?: boolean }} [o] */
+/** W67 (R13): Räume mit diesem Präfix bekommen die Folge für die Verbessern-Probe (e2e/intelligence-planer-verbessern-uebernahme.spec.mjs). */
+export const VERBESSERN_RAUM_PRAEFIX = "e2e-planer-verb-";
+/** W67 (R13): sieben Frühdienste in Folge für p1 in Betrieb A (Montag bis Sonntag im Planungsmonat) — der Verbessern-Modus schlägt
+    eine Ersetzung vor (wie die Live-Probe W32 P5: 7 × Früh, Grenze 6). */
+export const VERBESSERN_FOLGE = Object.freeze(["2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11", "2026-12-12", "2026-12-13"]);
+
+/** Der ganze Raum: Betrieb A (Index 0) und Betrieb B (Index 1). @param {(o: any) => any} baueLeerenBetrieb
+    @param {{ steuerung?: boolean, folge?: boolean }} [o] folge: VERBESSERN_FOLGE für p1 in Betrieb A (W67 R13) */
 export function planerBestand(baueLeerenBetrieb, o = {}) {
   const g = baueLeerenBetrieb({ name: "Testhaus Amselweg", branche: "pflege", email: "e2e@example.invalid", land: "HE", raum: "e2e" });
   g.mandanten = [planerBetrieb(baueLeerenBetrieb, "A", "m-a", o), planerBetrieb(baueLeerenBetrieb, "B", "m-b", o)];
+  if (o.folge) for (const t of VERBESSERN_FOLGE) g.mandanten[0].abweichungen[`p1|${t}`] = "F";
   g.version = 9;
   return g;
 }
@@ -106,7 +114,7 @@ async function seedSchreiben(raeume) {
   const codes = {};
   for (const [raum, steuerung] of raeume) {
     if (!/^[a-z0-9][a-z0-9_-]{2,79}$/i.test(raum)) throw new Error("Kein gültiger Raumname.");
-    const g = G.personenAngleichen(planerBestand(baueLeerenBetrieb, { steuerung }));
+    const g = G.personenAngleichen(planerBestand(baueLeerenBetrieb, { steuerung, folge: raum.startsWith(VERBESSERN_RAUM_PRAEFIX) }));
     await B.bestandSchreiben(store, raum, g, { durch: "E2E-Seed (synthetisch)" });
     codes[raum] = {};
     for (const [k, [person, rolle, betrieb]] of Object.entries(PLANER_ZUGAENGE)) {
