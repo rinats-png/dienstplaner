@@ -363,7 +363,7 @@ describe("Nr. 5: Hinweis jenseits des Fensters, Grenzen der Migration", () => {
   async function mitHinweis(r, extra = {}) {
     const t = await migrieren(r);
     expect(t.status, JSON.stringify(t.daten)).toBe(200);
-    return migrieren(r, { ...extra, bestaetigt: true, monate: t.daten.monate.map((x) => x.ym), jenseits: t.daten.hinweis.monate });
+    return migrieren(r, { ...extra, bestaetigt: true, monate: t.daten.monate.map((x) => x.ym), jenseits: t.daten.hinweis ? t.daten.hinweis.monate : [] });
   }
   it("ohne Hinweis: hinweis null, eine Quittung ohne Anlass ist eine Abweichung vom Trockenlauf", async () => {
     const r = await raum(betrieb());
