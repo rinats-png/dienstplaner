@@ -32,9 +32,18 @@
    Nachweis folgt denselben Regeln wie der Wert: aus dem gespeicherten Stand übernommen (auch ein fehlender bleibt fehlend,
    kein nachträglich erfundener), nur bei einer Rücksicherung in einen leeren Raum mitgebracht, sonst verworfen. Er geht
    nie hinaus (nicht im Katalog, NUR_SERVER im Teilweg; Raum/Betrieb anlegen verwerfen ihn); /einrichten zeigt ihn.
+
+   W71 P6 (1) [S], Freigabe je Betrieb (fail-closed): Neu festgeschrieben wird nur ein Betrieb, den
+   CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE für seinen Raum nennt (schalter.mjs), mit dem späteren Stichtag von global und
+   Eintrag. Zur Laufzeit wirkt ein festgeschriebener Beginn nur, solange die Kennung des Betriebs freigegeben ist (die
+   Planrechnung kennt den Raum nicht; festgeschrieben wird ohnehin nur mit Raum). Ohne Liste: kein Betrieb.
+   W71 P6 (2) [S], Vorprüfung je Betrieb (wirkungsVorpruefungBetrieb): nur lesend, nur Zahlen und Monate —
+   /einrichten/wirkungsvorpruefung und die Übersicht für freigegebene, noch offene Betriebe.
    ========================================================================== */
 import { stichtagGueltig, wirkungsbeginnBetrieb, geschuetzteMonate, WIRKUNG_AB_FELD } from "./fachpruefung.mjs";
-import { schichtmodellWirkungWirksam, schichtmodellWirkungAb } from "./schalter.mjs";
+import { schichtmodellWirkungWirksam, schichtmodellWirkungAb, schichtmodellWirkungBetriebe, schichtmodellWirkungBetriebStichtag,
+  schichtmodellWirkungBetriebFreigegeben } from "./schalter.mjs";
+import { stichtagZulaessig, wirkungsbeginn, wirkungsbeginnKonflikte, wirkungsVorpruefung } from "./schichtzuordnung.mjs";
 import { betriebstag } from "./betriebszeit.mjs";
 
 export { WIRKUNG_AB_FELD };
@@ -44,11 +53,11 @@ const hatFeld = (/** @type {any} */ x) => objekt(x) && Object.prototype.hasOwnPr
 const nachweisVon = (/** @type {any} */ x) => (objekt(x) && objekt(x[NACHWEIS_FELD]) ? x[NACHWEIS_FELD] : undefined);
 
 /** Der Nachweis einer neuen Festschreibung (rein). @param {any} m gespeicherter Stand des Betriebs (Grundlage) */
-function nachweisNeu(m, stichtag, tag, ergebnis, durch, jetzt) {
+function nachweisNeu(m, stichtag, tag, ergebnis, durch, jetzt, freigabe) {
   const g = geschuetzteMonate(m);
   const letzter = g.length ? g[g.length - 1] : null;
   return { am: jetzt, durch: typeof durch === "string" && durch.trim() ? durch.trim().slice(0, 200) : "unbekannt",
-    grundlage: { stichtag, beobachtungstag: /^\d{4}-\d{2}-\d{2}$/.test(String(tag)) ? tag : null,
+    grundlage: { stichtag, freigabe, beobachtungstag: /^\d{4}-\d{2}-\d{2}$/.test(String(tag)) ? tag : null,
       letzterGeschuetzterMonat: letzter ? { monat: letzter.monat, arten: [...letzter.arten] } : null, wirkungsbeginn: ergebnis } };
 }
 
@@ -63,11 +72,13 @@ const heute = () => heuteQuelle();
  * Stichtag; ohne gültigen Stichtag null.
  * @param {any} m Betrieb (gespeicherter Stand)
  * @param {string | null} [ab] Stichtag (Vorgabe: aus der Umgebung, nur wenn zulässig)
+ * @param {{ freigegeben?: (id: any) => boolean }} [o] W71 P6 (1): ist der Betrieb freigegeben? (Vorgabe: Umgebung)
  * @returns {string | false | null}
  */
-export function wirkungsbeginnServer(m, ab = schichtmodellWirkungAb()) {
+export function wirkungsbeginnServer(m, ab = schichtmodellWirkungAb(), { freigegeben = schichtmodellWirkungBetriebFreigegeben } = {}) {
   if (!stichtagGueltig(ab)) return null;
   if (!objekt(m)) return /** @type {string} */ (ab);
+  if (freigegeben(m.id) !== true) return false;                         // P6 (1): nicht freigegeben — gesperrt
   return hatFeld(m) && stichtagGueltig(m[WIRKUNG_AB_FELD]) ? m[WIRKUNG_AB_FELD] : false;
 }
 
@@ -84,10 +95,12 @@ export const stichtagJeBetrieb = (/** @type {any} */ m) => { try { return wirkun
  * @param {any} alt gespeicherter Bestand (oder Kern) vor dem Schreibvorgang; null = keiner
  * @param {any} neu zu schreibender Bestand (oder Kern)
  * Daneben der Nachweis (NACHWEIS_FELD): bei neuer Festschreibung neu (wer = durch, wann = jetzt), sonst wie der Wert.
- * @param {{ wirksam?: boolean, stichtag?: string | null, heute?: string, durch?: string, jetzt?: string }} [opt]
+ * P6 (1): neu festgeschrieben nur, wenn `freigabe(raum, id)` einen Stichtag liefert (ohne Raum: nie).
+ * @param {{ wirksam?: boolean, stichtag?: string | null, heute?: string, durch?: string, jetzt?: string, raum?: string,
+ *   freigabe?: (raum: any, id: any) => string | null }} [opt]
  */
 export function wirkungsbeginnFestschreiben(alt, neu, { wirksam = schichtmodellWirkungWirksam(), stichtag = schichtmodellWirkungAb(), heute: tag = heute(),
-  durch = undefined, jetzt = undefined } = {}) {
+  durch = undefined, jetzt = undefined, raum = undefined, freigabe = schichtmodellWirkungBetriebStichtag } = {}) {
   if (!objekt(neu) || !Array.isArray(neu.mandanten)) return neu;
   const an = wirksam === true && stichtagGueltig(stichtag);
   /** @type {Map<any, any>} */ const vorher = new Map();
@@ -99,9 +112,11 @@ export function wirkungsbeginnFestschreiben(alt, neu, { wirksam = schichtmodellW
     let soll, nw;
     if (a && hatFeld(a)) { soll = a[WIRKUNG_AB_FELD]; nw = nachweisVon(a); }
     else if (!a && stichtagGueltig(x[WIRKUNG_AB_FELD])) { soll = x[WIRKUNG_AB_FELD]; nw = nachweisVon(x); }
-    else if (an) {
-      soll = wirkungsbeginnBetrieb(a || x, /** @type {string} */ (stichtag), tag);
-      nw = nachweisNeu(a || x, stichtag, tag, soll, durch, typeof jetzt === "string" ? jetzt : new Date().toISOString());
+    else if (an && freigabeTag(freigabe, raum, x.id) !== null) {
+      const f = /** @type {string} */ (freigabeTag(freigabe, raum, x.id));
+      const st = f > /** @type {string} */ (stichtag) ? f : /** @type {string} */ (stichtag);
+      soll = wirkungsbeginnBetrieb(a || x, st, tag);
+      nw = nachweisNeu(a || x, st, tag, soll, durch, typeof jetzt === "string" ? jetzt : new Date().toISOString(), f);
     } else { soll = undefined; nw = undefined; }
     const hat = hatFeld(x);
     const wertGleich = soll === undefined ? !hat : hat && x[WIRKUNG_AB_FELD] === soll;
@@ -115,19 +130,64 @@ export function wirkungsbeginnFestschreiben(alt, neu, { wirksam = schichtmodellW
   return geaendert ? { ...neu, mandanten } : neu;
 }
 
+/** Der Freigabestichtag eines Betriebs (nur ein zulässiger Stichtag, nur mit Raum), sonst null; eine werfende Quelle: null. */
+function freigabeTag(/** @type {any} */ freigabe, /** @type {any} */ raum, /** @type {any} */ id) {
+  if (typeof raum !== "string" || !raum || typeof freigabe !== "function") return null;
+  try { const v = freigabe(raum, id); return stichtagZulaessig(v) ? v : null; } catch { return null; }
+}
+
+/**
+ * W71 P6 (2): Vorprüfung eines Betriebs für einen Stichtag (rein, nur lesend). Ohne `ab`: der früheste zulässige Beginn.
+ * Nur Zahlen und Monate, keine Personen: konflikte = geschützte Monate ab dem Stichtag (mit Art), personen = Zahl der
+ * Personen, deren Plan sich an geschützten Tagen ab ihm änderte (wirkungsVorpruefung). passt = zulässig, ohne Konflikt
+ * und ohne betroffene Person, und nicht vor dem frühesten zulässigen Beginn (laufender Monat oder geschützter Monat davor).
+ * @param {any} m Betrieb @param {{ ab?: string | null, heute: string }} o
+ */
+export function wirkungsVorpruefungBetrieb(m, { ab = null, heute: tag }) {
+  const fruehester = wirkungsbeginn(m, tag);
+  const st = ab === null || ab === undefined ? fruehester : ab;
+  const zulaessig = stichtagZulaessig(st);
+  if (!zulaessig) return { ab: st, zulaessig, fruehester, konflikte: [], personen: 0, begrenzt: false, passt: false };
+  const konflikte = wirkungsbeginnKonflikte(m, st).map((k) => ({ monat: k.monat, arten: [...k.arten] }));
+  const v = wirkungsVorpruefung(m, tag, { ab: st });
+  const personen = v.personen.length;
+  return { ab: st, zulaessig, fruehester, konflikte, personen, begrenzt: v.begrenzt === true,
+    passt: st >= fruehester && konflikte.length === 0 && personen === 0 && v.begrenzt !== true };
+}
+
+/** W71 P6 (1): Warnungen für /einrichten — Planwirkung an, aber kein Betrieb freigegeben bzw. ungültige Einträge. */
+export function wirkungsfreigabeWarnungen() {
+  if (!schichtmodellWirkungWirksam()) return [];
+  const l = schichtmodellWirkungBetriebe();
+  const aus = [];
+  if (l.eintraege.size === 0)
+    aus.push("CENTRIC_SCHICHTMODELL_WIRKUNG ist gesetzt, gibt aber keinen Betrieb frei (CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE leer "
+      + "oder ohne gültigen Eintrag): die Planwirkung wirkt in keinem Betrieb.");
+  if (l.ungueltig > 0)
+    aus.push(`${l.ungueltig} ${l.ungueltig === 1 ? "Eintrag" : "Einträge"} in CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE ungültig `
+      + "(Form <raum>/<betrieb>=JJJJ-MM-01, frühestens 2027-01-01, keine widersprüchliche Doppelnennung): diese Betriebe bleiben gesperrt.");
+  return aus;
+}
+
 /**
  * Für /einrichten: der Wirkungsbeginn je Betrieb, nur Kennung, Name und Datum. „offen“ = noch nicht beobachtet; die
  * Vorschau ist der Wert, den der Server bei einer Beobachtung heute festschriebe (nur mit Wirkung).
- * @param {any} bestand @param {{ wirksam?: boolean, stichtag?: string | null, heute?: string }} [opt]
+ * P6 (1)/(2): je Betrieb die Freigabe (Stichtag oder null); Vorschau und Vorprüfung nur für freigegebene, offene Betriebe.
+ * @param {any} bestand @param {{ wirksam?: boolean, stichtag?: string | null, heute?: string, raum?: string,
+ *   freigabe?: (raum: any, id: any) => string | null }} [opt]
  */
-export function wirkungsbeginnUebersicht(bestand, { wirksam = schichtmodellWirkungWirksam(), stichtag = schichtmodellWirkungAb(), heute: tag = heute() } = {}) {
+export function wirkungsbeginnUebersicht(bestand, { wirksam = schichtmodellWirkungWirksam(), stichtag = schichtmodellWirkungAb(), heute: tag = heute(),
+  raum = undefined, freigabe = schichtmodellWirkungBetriebStichtag } = {}) {
   const an = wirksam === true && stichtagGueltig(stichtag);
   return (objekt(bestand) && Array.isArray(bestand.mandanten) ? bestand.mandanten : []).filter(objekt).map((/** @type {any} */ m) => {
     const kopf = { id: m.id ?? null, name: typeof m.name === "string" ? m.name : null };
+    const f = freigabeTag(freigabe, raum, m.id);
     if (hatFeld(m)) return stichtagGueltig(m[WIRKUNG_AB_FELD])
-      ? { ...kopf, stand: "festgeschrieben", wirkungsbeginn: m[WIRKUNG_AB_FELD], nachweis: nachweisVon(m) ?? null }
-      : { ...kopf, stand: "ungueltig", wirkungsbeginn: null };
-    return { ...kopf, stand: "offen", wirkungsbeginn: null,
-      ...(an ? { vorschau: wirkungsbeginnBetrieb(m, /** @type {string} */ (stichtag), tag) } : {}) };
+      ? { ...kopf, stand: "festgeschrieben", wirkungsbeginn: m[WIRKUNG_AB_FELD], freigabe: f, nachweis: nachweisVon(m) ?? null }
+      : { ...kopf, stand: "ungueltig", wirkungsbeginn: null, freigabe: f };
+    if (f === null) return { ...kopf, stand: "offen", wirkungsbeginn: null, freigabe: f };
+    const st = an && /** @type {string} */ (stichtag) > f ? /** @type {string} */ (stichtag) : f;
+    return { ...kopf, stand: "offen", wirkungsbeginn: null, freigabe: f,
+      ...(an ? { vorschau: wirkungsbeginnBetrieb(m, st, tag) } : {}), vorpruefung: wirkungsVorpruefungBetrieb(m, { ab: st, heute: tag }) };
   });
 }

@@ -403,10 +403,13 @@ export default async (req, context) => {
    versucht es erneut. @returns {Promise<boolean>} ob geschrieben wurde */
 const wirkungBeobachtet = new Set();
 async function wirkungsbeginnBeobachtenEinmal(store, raum) {
-  if (wirkungBeobachtet.has(raum)) return false;
+  /* W71 P6 (1): gemerkt je Raum UND Freigabeliste — ein neu freigegebener Betrieb wird beim nächsten Abruf festgeschrieben
+     (im Betrieb ändert sich die Liste nur mit neuem Container; die Abkürzung bleibt so auch ohne Neustart richtig). */
+  const schluessel = `${raum}\0${process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE ?? ""}`;
+  if (wirkungBeobachtet.has(schluessel)) return false;
   try {
     const r = await wirkungsbeginnBeobachten(store, raum);
-    if (!r.offen) wirkungBeobachtet.add(raum);
+    if (!r.offen) wirkungBeobachtet.add(schluessel);
     return r.geschrieben === true;
   } catch { return false; }
 }

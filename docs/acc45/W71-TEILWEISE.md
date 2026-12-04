@@ -17,7 +17,7 @@ und „Monitoring und externe Alarmierung“ (BEREITSCHAFTSANALYSE-2026-11-12.md
 | W4 | Rechtsseiten | Rechtsfreigabe der Texte (WP-36, E-18); kein Code | – | Betreiber | unverändert |
 | Z11 | Betreiber-Wiederherstellung | Notfallverfahren im Incident-Runbook (erledigt, §15). Optional: automatische Warnung in `/gesund` bzw. Konsole bei mehr als einem aktiven Betreibercode (heute nur `deploy/betreiber/zugaenge-kontrolle.mjs` und 409 `mehrere-betreiber`), S. Betreiber: Zugangserneuerung E-8 ausführen, live prüfen. [S] | S | E-8 | **entwickelt → ja**: Runbook §15, Warnung bei mehr als einem aktiven Betreibercode in `/lage` und Betreiberkonsole (nicht `/gesund`); Opus-Review offen |
 | Z22 | Zweiter Faktor am Konto, neue Wiederherstellungscodes | Oberfläche für Pflichtrollen gebaut (`einladungen.jsx:207`, `konto.jsx:113,201-209`). Fehlt: freiwilliger Faktor für Rollen ohne Pflicht (heute 409 in `server/funktionen/einladung.mjs:177`), vorher Entscheidung Selbsteinrichtung ohne Ersteinrichtungscode. Betreiber: Bereitschaftslauf, Pflichtschalter nach E-8, Konten erst mit Z4. [S] | M | E-8, Design | unverändert |
-| P6 | Planwirkung der Schichtmodelle | Seit c5803e6d nichts geschlossen. Fehlt: (1) Freigabe je Betrieb, fail-closed, „01.02.2027 nur Prüfbetrieb A“ [S] M; (2) Vorprüfung je Betrieb M; (3) Nachweis Festschreiben (wer/wann/Grundlage) [S] S; (4) versionierte Fassungen mit `gueltigAb` L; (5) Restore Variante B und Ausnahmeweg Datenrettung [S] M; (6) P2-29 B keine fremden Modellzuordnungen an Teilrollen [S] M (DSB); (7) P2-30 B Lage-Art für Teilrollen S–M; (8) P2-31 B Entwurfstage weglassen [S] S (Vorlage `planOhneEntwurf`, `sicht.mjs:636-657`). Gesamt etwa 8–12 Tage | L | keine (DSB bei 6) | (8) und (3) gebaut (W71, dunkel); (1), (2), (4)–(7) offen; bleibt teilweise |
+| P6 | Planwirkung der Schichtmodelle | Seit c5803e6d nichts geschlossen. Fehlt: (1) Freigabe je Betrieb, fail-closed, „01.02.2027 nur Prüfbetrieb A“ [S] M; (2) Vorprüfung je Betrieb M; (3) Nachweis Festschreiben (wer/wann/Grundlage) [S] S; (4) versionierte Fassungen mit `gueltigAb` L; (5) Restore Variante B und Ausnahmeweg Datenrettung [S] M; (6) P2-29 B keine fremden Modellzuordnungen an Teilrollen [S] M (DSB); (7) P2-30 B Lage-Art für Teilrollen S–M; (8) P2-31 B Entwurfstage weglassen [S] S (Vorlage `planOhneEntwurf`, `sicht.mjs:636-657`). Gesamt etwa 8–12 Tage | L | keine (DSB bei 6) | (8), (3), (1) und (2) gebaut (W71, dunkel); (4)–(7) offen; bleibt teilweise |
 | R15 | Intelligence-Steuerung | Pause verlangen gebaut; Mail/Push für `kiPauseVerlangt` gesetzt (`mitteilungen.mjs:60`), nur Bestätigung. Fehlt: BR/PR/MAV unterscheiden (Art der Vertretung je Betrieb, Bezeichnung, Rechtsgrundlage) M–L; Randfall Schalter an ohne gespeicherte Steuerung S. [S] | M–L | Mitbestimmung, Design | unverändert |
 | R16 | LLM-Funktionen | Anbieter fehlt | – | Betreiber | unverändert |
 | R17 | Hilfe-Assistent „an“ | Anbieter und Freigabe fehlen | – | Betreiber | unverändert |
@@ -80,3 +80,17 @@ Bekannt und dokumentiert, nicht geändert:
   Schreibweg; der Zuschlagsverlauf ist dann lückenhaft, bis eingeschaltet wird.
 - Beschäftigte können aus der eigenen künftigen Modellzuordnung (Selbstauskunft, Q4) ihre eigenen Entwurfstage ausrechnen;
   das ist nach der Betreiberentscheidung zulässig. P2-31 B verbirgt nur den gerechneten Dienst, auch den anderer Personen.
+
+## P6 (1) und (2) [S]
+
+- **(1) Freigabe je Betrieb, fail-closed:** neuer Schalter `CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE` (Klasse `schalter-aus`,
+  Vorgabe leer = kein Betrieb), Einträge `<raum>/<betrieb>=JJJJ-MM-01`. Festgeschrieben wird nur ein genannter Betrieb (mit
+  Raum, `schichtmodell-sperre.mjs`), mit dem späteren Stichtag von `…_AB` und Eintrag; zur Laufzeit wirkt ein Beginn nur,
+  solange die Kennung freigegeben ist (Rücknahme sperrt). Leer, ungültig oder widersprüchlich: kein Betrieb. „01.02.2027 nur
+  Prüfbetrieb A“ ist damit einstellbar. `/einrichten/umgebung` warnt bei leerer Liste und ungültigen Einträgen; die
+  Beobachtung beim GET merkt sich Räume je Liste. Tests `w71-p6-freigabe.test.js` (F1–F5), `w68-auslieferung-schalter.test.js`.
+- **(2) Vorprüfung je Betrieb:** `wirkungsVorpruefungBetrieb` (zulässig, frühester Beginn, Konflikte mit Art, betroffene
+  Personen als Zahl, `passt`), `GET /einrichten/wirkungsvorpruefung?bestand=&betrieb=[&ab=]` (nur lesend, Verwalterschlüssel,
+  zweiter Faktor wie die übrigen Pfade) und in `/einrichten/wirkungsbeginn` für freigegebene, offene Betriebe.
+- Bestehende Tests angepasst (Begründung im Commit): `e9-schichtmodell-wirkungsbeginn`, `imp6-mehrfachmodelle` (10),
+  `imp6-zyklen-grenzfaelle` (D2, Wächterliste), `w71-p6-nachweis`; Sonden in `zweifaktor.test.js`, Routeninventar.

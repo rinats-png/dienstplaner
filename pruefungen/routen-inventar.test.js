@@ -131,6 +131,7 @@ export const INVENTAR = {
   "/einrichten/umgebung": ["zweifaktor.test.js"],
   "/einrichten/uebersicht": ["zweifaktor.test.js"],
   "/einrichten/wirkungsbeginn": ["zweifaktor.test.js"],   // M-6 (E-9): Wirkungsbeginn der Schichtmodelle je Betrieb, nur lesend
+  "/einrichten/wirkungsvorpruefung": ["zweifaktor.test.js", "w71-p6-freigabe.test.js"],   // W71 P6 (2): Vorprüfung je Betrieb, nur lesend
   "/einrichten/bindung": ["altcodes.test.js"],
   "/einrichten/zweifaktor": ["zweifaktor.test.js"],
   "/kalender/einrichten": ["kalender-rechte.test.js"],

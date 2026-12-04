@@ -940,7 +940,7 @@ describe("10. Schalter CENTRIC_SCHICHTMODELL_WIRKUNG am Server (IMP-6 Planwirkun
      beim bisherigen Stand — fail-safe; das ist eine Vorbedingung vor dem Einschalten. */
   it("GET meldet schichtmodellWirkung nur bei genau „true“ und nur an Rollen mit vollständiger Sicht", async () => {
     const FP = await import("../server/lib/fachpruefung.mjs");
-    const { token } = await neuerRaum({ rollen: ["LT", "KU", "PL", "SV", "MA", "MA_EIGEN", "BR"] });
+    const { raum, token } = await neuerRaum({ rollen: ["LT", "KU", "PL", "SV", "MA", "MA_EIGEN", "BR"] });
     const vorher = process.env.CENTRIC_SCHICHTMODELL_WIRKUNG;
     try {
       for (const w of [undefined, "TRUE", "1", " true"]) {
@@ -954,6 +954,10 @@ describe("10. Schalter CENTRIC_SCHICHTMODELL_WIRKUNG am Server (IMP-6 Planwirkun
       expect(FP.schichtmodellWirkungAktiv()).toBe(false);
       for (const k of Object.keys(token)) expect((await anfrage("/api/bestand", { token: token[k] })).schichtmodellWirkung, `ohne AB ${k}`).toBeUndefined();
       process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB = "2027-01-01";
+      /* W71 P6 (1): ohne Freigabe des Betriebs (CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE) kein Beginn (fail-closed), mit ihr der Stichtag. */
+      delete process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE;
+      for (const k of ["LT", "KU", "PL"]) expect((await anfrage("/api/bestand", { token: token[k] })).schichtmodellWirkungAb, `ohne Freigabe ${k}`).toBeNull();
+      process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE = `${raum}/m1=2027-01-01`;
       for (const k of ["LT", "KU", "PL"]) expect((await anfrage("/api/bestand", { token: token[k] })).schichtmodellWirkungAb, k).toBe("2027-01-01");
       /* Der Server-Einstieg (daten.mjs → schichtmodell-wirkung.mjs) hat die Quelle gesetzt: die Planrechnung des Servers folgt. */
       expect(FP.schichtmodellWirkungAktiv()).toBe(true);
@@ -962,6 +966,7 @@ describe("10. Schalter CENTRIC_SCHICHTMODELL_WIRKUNG am Server (IMP-6 Planwirkun
     } finally {
       if (vorher === undefined) delete process.env.CENTRIC_SCHICHTMODELL_WIRKUNG; else process.env.CENTRIC_SCHICHTMODELL_WIRKUNG = vorher;
       delete process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB;
+      delete process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE;
     }
     expect(FP.schichtmodellWirkungAktiv()).toBe(false);
   });

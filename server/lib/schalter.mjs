@@ -172,6 +172,50 @@ export const schichtmodellWirkungAbRoh = () => {
 export const schichtmodellWirkungWirksam = () => schichtmodellWirkungAn() && schichtmodellWirkungAb() !== null;
 
 /* --------------------------------------------------------------------------
+   FREIGABE JE BETRIEB (W71 P6 (1) [S]; Betreiberentscheidung 03.12. §3: „Stichtag je Betrieb … Der 01.02.2027 gilt nur
+   für Prüfbetrieb A, nicht pauschal“; ABSCHLUSS-ABGLEICH A-3 Nr. 3)
+
+   CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE  Einträge „<raum>/<betrieb>=JJJJ-MM-01“, getrennt durch Komma oder Leerraum.
+                 Nur genannte Betriebe werden festgeschrieben und wirken (schichtmodell-sperre.mjs); alle anderen sind
+                 gesperrt — auch wenn CENTRIC_SCHICHTMODELL_WIRKUNG=true und …_AB gesetzt sind. Fehlt die Liste oder ist
+                 sie leer, wirkt die Planwirkung in KEINEM Betrieb (fail-closed). Der Stichtag je Eintrag folgt den
+                 E-9-Regeln (Erster eines Monats, frühestens SCHICHTMODELL_WIRKUNG_FRUEHESTENS); es gilt der spätere von
+                 …_AB und Eintrag. Ungültige Einträge und widersprüchliche Doppelnennungen zählen nicht (/einrichten warnt).
+                 Beispiel Prüfbetrieb A: CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE=<raumA>/<betriebA>=2027-02-01
+                 Wird ein Eintrag entfernt, ist der Betrieb wieder gesperrt; sein festgeschriebener Beginn bleibt gespeichert.
+   -------------------------------------------------------------------------- */
+const FREIGABE_RAUM = /^[a-z0-9][a-z0-9_-]{2,79}$/i;
+const FREIGABE_BETRIEB = /^[A-Za-z0-9_.:-]{1,80}$/;
+/** Die gültigen Freigaben je Betrieb ("raum/betrieb" → Stichtag) und die Zahl der verworfenen Einträge. */
+export const schichtmodellWirkungBetriebe = () => {
+  /** @type {Map<string, string>} */ const eintraege = new Map();
+  /** @type {Set<string>} */ const widerspruch = new Set();
+  let ungueltig = 0;
+  for (const roh of String(process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE ?? "").split(/[\s,]+/).filter(Boolean)) {
+    const m = /^([^/=]+)\/([^/=]+)=(.*)$/.exec(roh);
+    const tag = m ? m[3] : "";
+    const gueltigerTag = /^\d{4}-(0[1-9]|1[0-2])-01$/.test(tag) && tag >= SCHICHTMODELL_WIRKUNG_FRUEHESTENS;
+    if (!m || !FREIGABE_RAUM.test(m[1]) || !FREIGABE_BETRIEB.test(m[2]) || !gueltigerTag) { ungueltig++; continue; }
+    const k = `${m[1]}/${m[2]}`;
+    if (widerspruch.has(k)) { ungueltig++; continue; }
+    if (eintraege.has(k) && eintraege.get(k) !== tag) { eintraege.delete(k); widerspruch.add(k); ungueltig += 2; continue; }
+    eintraege.set(k, tag);
+  }
+  return { eintraege, ungueltig };
+};
+/** Der Stichtag der Freigabe dieses Betriebs in diesem Raum, sonst null (nicht freigegeben). */
+export const schichtmodellWirkungBetriebStichtag = (/** @type {any} */ raum, /** @type {any} */ betrieb) =>
+  (typeof raum === "string" && betrieb !== undefined && betrieb !== null
+    ? schichtmodellWirkungBetriebe().eintraege.get(`${raum}/${String(betrieb)}`) ?? null : null);
+/** Ist ein Betrieb dieser Kennung (in irgendeinem Raum) freigegeben? Für die Laufzeit, die den Raum nicht kennt. */
+export const schichtmodellWirkungBetriebFreigegeben = (/** @type {any} */ betrieb) => {
+  if (betrieb === undefined || betrieb === null) return false;
+  const id = String(betrieb);
+  for (const k of schichtmodellWirkungBetriebe().eintraege.keys()) if (k.slice(k.indexOf("/") + 1) === id) return true;
+  return false;
+};
+
+/* --------------------------------------------------------------------------
    LOHNVORBEREITUNG (W9-Lohn, Betreiberentscheidung 03.12. §5, Abgleich A-5) — Vorgabe jeweils AUS
 
    Jeder Schritt, der Verhalten ändert, hat einen eigenen Schalter. Nur genau `true` schaltet ein. Eingeschaltet wird

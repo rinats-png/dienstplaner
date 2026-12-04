@@ -102,6 +102,10 @@
       "klasse": "konfiguration",
       "quelle": "server/lib/schalter.mjs (Stichtag der Planwirkung, P2-27 B; JJJJ-MM-TT; ohne gültigen Wert wirkt CENTRIC_SCHICHTMODELL_WIRKUNG nicht)"
     },
+    "CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs (W71 P6 (1): Freigabe je Betrieb, Einträge <raum>/<betrieb>=JJJJ-MM-01; fehlt oder leer: Planwirkung in keinem Betrieb, fail-closed)"
+    },
     "CENTRIC_KI_BR_PAUSE": {
       "klasse": "schalter-aus",
       "quelle": "server/lib/schalter.mjs (WP-I16, P2-8 Variante A; nur genau true)"

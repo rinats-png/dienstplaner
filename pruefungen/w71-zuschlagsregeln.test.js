@@ -216,7 +216,8 @@ describe("POST /api/zuschlagsregeln", { timeout: 120000 }, () => {
 /* Opus-Review W71 (MITTEL, P6 (3)): „durch“ im Nachweis des Wirkungsbeginns kam aus dem Rumpf des PUT (durch || s.name) — wer
    nach dem Einschalten zuerst schrieb, auch eine Beschäftigte, legte beliebigen Text fest. Der Nachweis nennt nur die Sitzung. */
 describe("P6 (3) Nachweis: wer kommt aus der Sitzung, nie aus dem Rumpf", { timeout: 120000 }, () => {
-  afterEach(() => { delete process.env.CENTRIC_SCHICHTMODELL_WIRKUNG; delete process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB; });
+  afterEach(() => { delete process.env.CENTRIC_SCHICHTMODELL_WIRKUNG; delete process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB;
+    delete process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE; });
   it("PUT mit gefälschtem durch: der Nachweis nennt Name und Rolle der Sitzung", async () => {
     const raum = "w71-nachweis-put";
     await raumMit(raum);
@@ -226,6 +227,7 @@ describe("P6 (3) Nachweis: wer kommt aus der Sitzung, nie aus dem Rumpf", { time
     b.mandanten[0].einstellungen = { ...b.mandanten[0].einstellungen, ruhezeit: 12 };
     process.env.CENTRIC_SCHICHTMODELL_WIRKUNG = "true";
     process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB = "2027-01-01";
+    process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE = `${raum}/m1=2027-01-01`;   // P6 (1): nur ein freigegebener Betrieb
     const r = await anfrage("bestand", { methode: "PUT", token: tL, rumpf: { bestand: b, etag: g.etag, durch: "Gefälscht vom Client" } });
     expect(r.status, r.roh).toBe(200);
     const m = await mandant(raum);
