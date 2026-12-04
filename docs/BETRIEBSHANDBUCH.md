@@ -793,6 +793,12 @@ die jetzige. Der festgeschriebene Wirkungsbeginn und sein Nachweis bleiben immer
 Antwort (`wirkungsbeginnBehalten`) und im Betriebsprotokoll. Lässt sich das nicht sicher zusammensetzen: 409
 `WIEDERHERSTELLEN_GESCHUETZT`, nichts zurückgespielt. Ohne Planwirkung bleibt es bei P2-26 A (Bericht, keine Sperre).
 
+**Betriebsfolge (W87 F15, immer — mit und ohne Planwirkung).** Zyklus, Anker und Einheiten (Versatz, Pool) haben keinen
+Gültigkeitsbeginn; eine andere Betriebsfolge aus der Sicherung änderte still jeden vergangenen Tag. Deshalb: Die
+Einheitenzuordnung der Personen gilt bis zur Grenze wie jetzt, ab ihr wie in der Sicherung. Unterscheidet sich die
+Betriebsfolge für eine Einheit, der vor der Grenze jemand angehört, oder lässt sich die Zuordnung nicht sicher fortsetzen:
+409 `WIEDERHERSTELLEN_BETRIEBSFOLGE`, nichts zurückgespielt. Der Wirkungsbeginn bleibt der jetzige. Ausnahmeweg: Datenrettung (unten).
+
 **Ausnahmeweg Datenrettung.** Soll eine Sicherung ausnahmsweise mit ihren Schichtmodellen ganz zurück, gibt ein Verwalter mit
 **eingerichtetem zweiten Faktor** genau eine Wiederherstellung frei:
 

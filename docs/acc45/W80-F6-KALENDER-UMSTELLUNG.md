@@ -47,6 +47,10 @@ Verhalten mit Schalter an:
 3. **Stichtag.** Ab dem Stichtag des Betriebs antwortet jeder Altfeed dieses Betriebs wie ein unbekanntes Geheimnis
    (404, gleicher Text). Neufeeds und Betriebe ohne Stichtag sind unverändert.
 4. **Keine Rückwirkung.** Die Stichtagssperre löscht nichts. Schalter aus oder Eintrag entfernt = Verhalten wie vorher.
+   **W87 F16:** 90 Tage nach dem Stichtag räumt der Datenschutzlauf (modus „an“, Regel AUFB-KALENDER-ALTLINK-01) den gesperrten
+   Altlink ab (Eintrag, Termine, Personenindex). Zuvor kommt der Sperrnachweis ins Widerrufbuch unter `CENTRIC_ZUSTAND`: nur die
+   Prüfsumme des Tokens (`feed:<sha256>`) mit Grund `kalender-altlink:<Stichtag>`. Ein mit einer Rücksicherung zurückgekehrter
+   Eintrag gilt nicht und wird beim Abruf wieder entfernt, auch mit Schalter aus. Ab diesem Punkt gilt also: Schalter aus heißt nicht mehr „wie vorher“.
 
 Schalter aus: kein Statusweg (404 wie ein unbekannter Pfad), kein Hinweis, Altfeeds wie bisher.
 
