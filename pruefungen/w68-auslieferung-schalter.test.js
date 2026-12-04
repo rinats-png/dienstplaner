@@ -14,7 +14,9 @@ const WURZEL = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const REGISTER = JSON.parse(readFileSync(path.join(WURZEL, "docs/acc45/RELEASE-SCHALTER.json"), "utf8")).variablen;
 
 /** Seit live 5a1dca7b neu im Code (git log 5a1dca7b..w68/auslieferung, W68 Teil 1). */
-const NEU_SEIT_LIVE = Object.freeze(["CENTRIC_LOHN_FREIGABE_PERSON", "CENTRIC_KONTOWIEDERHERSTELLUNG_VERTRETUNG"]);
+const NEU_SEIT_LIVE = Object.freeze(["CENTRIC_LOHN_FREIGABE_PERSON", "CENTRIC_KONTOWIEDERHERSTELLUNG_VERTRETUNG",
+  /* W71 P6 (1): Freigabe der Planwirkung je Betrieb — eine Liste, kein true/false; Vorgabe leer = kein Betrieb (Test unten). */
+  "CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE"]);
 
 function dateien(ordner, aus = []) {
   for (const n of readdirSync(ordner)) {
@@ -70,6 +72,24 @@ describe("W68 Schalter der Auslieferung", () => {
     for (const w of ["", "1", "TRUE", " true", "ja", "an"])
       expect(kontowiederherstellungVertretungSchalter({ CENTRIC_KONTOWIEDERHERSTELLUNG_VERTRETUNG: w }), JSON.stringify(w)).toBe(false);
     expect(kontowiederherstellungVertretungSchalter({ CENTRIC_KONTOWIEDERHERSTELLUNG_VERTRETUNG: "true" })).toBe(true);
+  });
+
+  it("CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE: leer, unbelegt oder ungültig heißt kein Betrieb (fail-closed)", async () => {
+    const S = await import("../server/lib/schalter.mjs");
+    const SP = await import("../server/lib/schichtmodell-sperre.mjs");
+    const m = { id: "b1", schichtmodellWirkungAb: "2027-02-01" };
+    for (const w of [undefined, "", " ", "true", "1", "*", "raum-a/*=2027-02-01", "raum-a/b1", "raum-a/b1=2027-02-15", "raum-a/b1=2026-12-01",
+      "raum-a/b1=2027-02-01,raum-a/b1=2027-03-01"]) {
+      if (w === undefined) delete process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE; else process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE = w;
+      expect(S.schichtmodellWirkungBetriebe().eintraege.size, String(w)).toBe(0);
+      expect(S.schichtmodellWirkungBetriebStichtag("raum-a", "b1"), String(w)).toBeNull();
+      expect(SP.wirkungsbeginnServer(m, "2027-01-01", { raum: "raum-a" }), String(w)).toBe(false);
+    }
+    process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE = "raum-a/b1=2027-02-01";
+    expect(SP.wirkungsbeginnServer(m, "2027-01-01", { raum: "raum-a" })).toBe("2027-02-01");
+    /* Opus W71: dieselbe Betriebskennung in einem anderen Raum, oder ohne Raum der Anfrage: gesperrt. */
+    expect(SP.wirkungsbeginnServer(m, "2027-01-01", { raum: "raum-b" })).toBe(false);
+    expect(SP.wirkungsbeginnServer(m, "2027-01-01")).toBe(false);
   });
 
   it("ohne Umgebung sind alle …An()-Getter aus", async () => {

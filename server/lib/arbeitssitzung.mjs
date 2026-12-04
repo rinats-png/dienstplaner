@@ -18,6 +18,7 @@ import { schluesselEpoche } from "./schluesselepoche.mjs";
 import { rollenSitzungOhneFaktor, zweifaktorRolle } from "./betreiber-zweifaktor.mjs";
 import { kontoFaktorAktiv } from "./kontofaktor.mjs";
 import { istWiderrufen } from "./widerrufbuch.mjs";
+import { wirkungsRaumMerken } from "./wirkungsraum.mjs";
 import { kontoFaktorPflichtImBuch, kontoZugangImBuch } from "./kontowiderrufbuch.mjs";
 
 /* ==========================================================================
@@ -254,6 +255,7 @@ export async function arbeitssitzungLesen(req,
   /* WP-48.3: eine Kennung genau dieser Sitzung (Hashwert, nie das Merkmal selbst) — für Vermerke, die an der
      Sitzung hängen (Wiederholschutz der Teilspeicherung). Doppelt gehasht, also nicht der Ablageschlüssel `t:`. */
   const sitzungsKennung = createHash("sha256").update(`sitzung|${createHash("sha256").update(String(merkmal)).digest("hex")}`).digest("hex").slice(0, 40);
+  if (!s0.nurSicherung) wirkungsRaumMerken(s0.bestand);   // W71: Raum der Anfrage für die Planwirkung (wirkungsraum.mjs)
   return { sitzung: s0, abgewiesen: false, grund: null, mitMerkmal: true, sitzungsKennung };
 }
 

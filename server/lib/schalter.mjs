@@ -20,6 +20,33 @@
                  wie bisher über den Voll-PUT.
    ========================================================================== */
 
+/* --------------------------------------------------------------------------
+   AUSNAHMEN VON „NUR GENAU true“ (W71, Auftrag des Koordinators; gepinnt in pruefungen/w71-schalter-ausnahmen.test.js)
+
+   Jeder Schalter (RELEASE-SCHALTER.json, alle Klassen außer „konfiguration“) gilt nur bei genau `true` — außer diesen.
+   Sie lesen eine andere Werteform; jede steht mit derselben Form in RELEASE-SCHALTER.json („werteform“) und im
+   Betriebshandbuch (Abschnitt 2, „Schalter mit anderer Werteform“). Ein neuer nicht-boolescher Schalter gehört hierher,
+   sonst schlägt die Prüfung fehl. Neu in W71: CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE (Liste, P6 (1)).
+   -------------------------------------------------------------------------- */
+export const NICHT_BOOLESCHE_SCHALTER = Object.freeze({
+  CENTRIC_HILFE_ASSISTENT: "aus | suche | an (Vorgabe aus)",
+  CENTRIC_KONTOWIEDERHERSTELLUNG: "genau 1 (sonst aus)",
+  CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE: "Liste <raum>/<betrieb>=JJJJ-MM-01, getrennt durch Komma oder Leerraum; leer, unbelegt oder ungültig = kein Betrieb",
+  CENTRIC_MAILBESTAETIGUNG: "aus | angebot | pflicht (Vorgabe aus)",
+  CENTRIC_DATENSCHUTZLAUF: "aus | vorschau | an (Vorgabe vorschau)",
+  CENTRIC_PRUEFLINK: "genau ja (sonst aus)",
+  CENTRIC_TESTRAUM_MAIL: "ja (getrimmt, Kleinschreibung; sonst aus)",
+  CENTRIC_PROBECONTAINER: "genau ja (sonst aus)",
+  CENTRIC_ZUSTELL_SPERREN_AUFHEBEN: "ja (getrimmt, Kleinschreibung; sonst aus)",
+  CENTRIC_KETTE_AUS: "genau 1 schaltet die Kette ab (sonst an)",
+  CENTRIC_AUFRAEUMEN: "an | aus (Vorgabe an; nur aus schaltet ab)",
+  CENTRIC_UEBERWACHUNG: "an | aus (Vorgabe an; nur aus schaltet ab)",
+  CENTRIC_ZUSTELL_TAKT: "an | aus (Vorgabe an; nur aus schaltet ab)",
+  CENTRIC_ZWEIFAKTOR_PFLICHT: "genau 1 (getrimmt; sonst aus, in der Produktion immer an)",
+  CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT: "genau 1 (getrimmt; sonst aus)",
+  CENTRIC_BETREIBER_ZWEIFAKTOR_PFLICHT: "genau 1 (getrimmt; sonst aus)",
+});
+
 export const demoAn = () => process.env.CENTRIC_DEMO === "true";
 export const teilwegAn = () => process.env.CENTRIC_TEILSPEICHERUNG === "true";
 
@@ -170,6 +197,45 @@ export const schichtmodellWirkungAbRoh = () => {
 };
 /** Wirkt die Planwirkung am Server? Schalter genau `true` UND gültiger Stichtag. */
 export const schichtmodellWirkungWirksam = () => schichtmodellWirkungAn() && schichtmodellWirkungAb() !== null;
+
+/* --------------------------------------------------------------------------
+   FREIGABE JE BETRIEB (W71 P6 (1) [S]; Betreiberentscheidung 03.12. §3: „Stichtag je Betrieb … Der 01.02.2027 gilt nur
+   für Prüfbetrieb A, nicht pauschal“; ABSCHLUSS-ABGLEICH A-3 Nr. 3)
+
+   CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE  Einträge „<raum>/<betrieb>=JJJJ-MM-01“, getrennt durch Komma oder Leerraum.
+                 Nur genannte Betriebe werden festgeschrieben und wirken (schichtmodell-sperre.mjs); alle anderen sind
+                 gesperrt — auch wenn CENTRIC_SCHICHTMODELL_WIRKUNG=true und …_AB gesetzt sind. Fehlt die Liste oder ist
+                 sie leer, wirkt die Planwirkung in KEINEM Betrieb (fail-closed). Der Stichtag je Eintrag folgt den
+                 E-9-Regeln (Erster eines Monats, frühestens SCHICHTMODELL_WIRKUNG_FRUEHESTENS); es gilt der spätere von
+                 …_AB und Eintrag. Ungültige Einträge und widersprüchliche Doppelnennungen zählen nicht (/einrichten warnt).
+                 Beispiel Prüfbetrieb A: CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE=<raumA>/<betriebA>=2027-02-01
+                 Wird ein Eintrag entfernt, ist der Betrieb wieder gesperrt; sein festgeschriebener Beginn bleibt gespeichert.
+   -------------------------------------------------------------------------- */
+const FREIGABE_RAUM = /^[a-z0-9][a-z0-9_-]{2,79}$/i;
+const FREIGABE_BETRIEB = /^[A-Za-z0-9_.:-]{1,80}$/;
+/** Die gültigen Freigaben je Betrieb ("raum/betrieb" → Stichtag) und die Zahl der verworfenen Einträge. */
+export const schichtmodellWirkungBetriebe = () => {
+  /** @type {Map<string, string>} */ const eintraege = new Map();
+  /** @type {Set<string>} */ const widerspruch = new Set();
+  let ungueltig = 0;
+  for (const roh of String(process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE ?? "").split(/[\s,]+/).filter(Boolean)) {
+    const m = /^([^/=]+)\/([^/=]+)=(.*)$/.exec(roh);
+    const tag = m ? m[3] : "";
+    const gueltigerTag = /^\d{4}-(0[1-9]|1[0-2])-01$/.test(tag) && tag >= SCHICHTMODELL_WIRKUNG_FRUEHESTENS;
+    if (!m || !FREIGABE_RAUM.test(m[1]) || !FREIGABE_BETRIEB.test(m[2]) || !gueltigerTag) { ungueltig++; continue; }
+    const k = `${m[1]}/${m[2]}`;
+    if (widerspruch.has(k)) { ungueltig++; continue; }
+    if (eintraege.has(k) && eintraege.get(k) !== tag) { eintraege.delete(k); widerspruch.add(k); ungueltig += 2; continue; }
+    eintraege.set(k, tag);
+  }
+  return { eintraege, ungueltig };
+};
+/** Der Stichtag der Freigabe dieses Betriebs in diesem Raum, sonst null (nicht freigegeben). */
+export const schichtmodellWirkungBetriebStichtag = (/** @type {any} */ raum, /** @type {any} */ betrieb) =>
+  (typeof raum === "string" && betrieb !== undefined && betrieb !== null
+    ? schichtmodellWirkungBetriebe().eintraege.get(`${raum}/${String(betrieb)}`) ?? null : null);
+/* Eine Freigabe nur nach Betriebskennung (in irgendeinem Raum) gibt es nicht mehr (Opus-Review W71): Die Laufzeit
+   kennt den Raum der Anfrage (wirkungsraum.mjs) und fragt schichtmodellWirkungBetriebStichtag(raum, betrieb). */
 
 /* --------------------------------------------------------------------------
    LOHNVORBEREITUNG (W9-Lohn, Betreiberentscheidung 03.12. §5, Abgleich A-5) — Vorgabe jeweils AUS

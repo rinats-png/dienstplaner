@@ -7,6 +7,7 @@ import { eigenerMandant, sitzungsRolleBekannt, rolleBekannt } from "../lib/recht
 import { heuteBerlin } from "../lib/zeiterfassung.mjs";
 import { aktivePerson } from "../lib/personengueltig.mjs";
 import { feedTermine } from "../lib/kalenderfeed.mjs";
+import { wirkungsRaumMerken } from "../lib/wirkungsraum.mjs";
 import { feedHerkunftAus, feedHerkunftGilt } from "../lib/feedherkunft.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 
@@ -376,6 +377,9 @@ export default async (req) => {
         return new Response("Nicht gefunden", { status: 404 });
       }
 
+      /* W71 (Opus zur Raumbindung): Der Feed hat keine Sitzung; die Planwirkung rechnet im Raum seines Eintrags,
+         erst nach allen Prüfungen — sonst zeigte der Feed bei freigegebener Planwirkung andere Dienste als die Oberfläche. */
+      wirkungsRaumMerken(eintrag.bestand);
       /* WP-24: live aus dem aktuellen Bestand — nur die eigenen Dienste dieser Person. */
       const m = bestand.mandanten.find((x) => x && x.id === eintrag.mandantId);
       const termine = feedTermine(m, eintrag.personId, heuteBerlin()).filter((t) => !terminFehler(t));
