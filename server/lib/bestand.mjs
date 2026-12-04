@@ -34,7 +34,9 @@
 
 import { erfassungAn, loeschungenAusSchreiben, loeschungenVermerken } from "./loeschbuch.mjs";
 import { zerlegen, zusammensetzen, abdruck, kernAbdruck, abdruckNormal, monatVon, MONATSFELDER,
-  kernSchluessel, scherbenSchluessel, scherbenKennungen, gleicheEintraege } from "./scherben.mjs";
+  kernSchluessel, scherbenSchluessel, gleicheEintraege,
+  zerlegenSchritte, zusammensetzenSchritte, abdruckSchritte, scherbenKennungenSchritte } from "./scherben.mjs";
+import { inHaeppchen, haeppchenUhr } from "./nachgeben.mjs";
 import { ketteAn } from "./kette.mjs";
 import { ereignis } from "./gesund-zaehler.mjs";
 import { protokoll } from "./schutz.mjs";
@@ -173,10 +175,15 @@ function abdruckSpeicherGrenze() {
 /** Wie viele Abdrücke gerade gemerkt sind (nur lesend, für die Prüfung). */
 export const abdruckSpeicherGroesse = () => ABDRUCK_JE_ETAG.size;
 
-function abdruckZumEtag(etag, s) {
+/* W131: Abdruck, Abdrücke und Zerlegen in Häppchen (lib/nachgeben.mjs) — dieselben Werte wie abdruck/zerlegen
+   (scherben.mjs abdruckSchritte/zerlegenSchritte), die Ereignisschleife bleibt dazwischen frei. */
+const abdruckH = (s) => inHaeppchen(abdruckSchritte(s));
+const zerlegenH = (b) => inHaeppchen(zerlegenSchritte(b));
+
+async function abdruckZumEtag(etag, s) {
   let h = ABDRUCK_JE_ETAG.get(etag);
   if (h === undefined) {
-    h = abdruck(s);
+    h = await abdruckH(s);
     const grenze = abdruckSpeicherGrenze();
     while (ABDRUCK_JE_ETAG.size >= grenze) ABDRUCK_JE_ETAG.delete(ABDRUCK_JE_ETAG.keys().next().value);
     ABDRUCK_JE_ETAG.set(etag, h);
@@ -192,12 +199,14 @@ function tiefEinfrieren(x) {
 }
 
 /** Abdrücke eines zerlegten Bestands — unveränderte Scherben aus dem Lesen (siehe oben), sonst gerechnet. */
-function abdrueckeVon(zerlegt, info) {
+async function abdrueckeVon(zerlegt, info) {
   if (!info || !ketteAn()) return abdruecke(zerlegt);
   const aus = { kern: kernAbdruck(zerlegt.kern) };
+  const weiter = haeppchenUhr();
   for (const [id, s] of zerlegt.scherben) {
+    await weiter();
     const g = info.get(id);
-    aus[id] = g && gleicheEintraege(s, g.s) ? g.h : abdruck(s);
+    aus[id] = g && gleicheEintraege(s, g.s) ? g.h : await abdruckH(s);
   }
   return aus;
 }
@@ -409,7 +418,7 @@ async function lesen(store, raum, streng, opt = {}) {
   const einmal = async () => {
     const j = await journal();
     const roh = await rohLesen(store, raum, versuch, kritisch, segmente, nurKern);
-    return zusammenbauen(ohneScherben(j ? ueberlagern(roh, raum, j) : roh), raum, streng, segmente);
+    return await zusammenbauen(ohneScherben(j ? ueberlagern(roh, raum, j) : roh), raum, streng, segmente);
   };
   if (sperreGehalten(raum)) return streng && merken ? mitLesecache(store, raum, einmal) : einmal();
 
@@ -436,10 +445,10 @@ async function lesen(store, raum, streng, opt = {}) {
       const k2 = await kernStand();
       fehler = null;
       if ((j1 && j1.id) !== (j2 && j2.id)) continue;            // ein Schreibvorgang begann oder endete
-      if (j1) return zusammenbauen(ohneScherben(ueberlagern(roh, raum, j1)), raum, streng);
+      if (j1) return await zusammenbauen(ohneScherben(ueberlagern(roh, raum, j1)), raum, streng);
       const kRoh = roh.kern ? roh.kern.metadata?.stand ?? null : null;
       if (k1 !== k2 || kRoh !== k2) continue;                    // ein ganzer lief durch
-      return zusammenbauen(roh, raum, streng);
+      return await zusammenbauen(roh, raum, streng);
     } catch (e) {
       if (!e || e.code !== BESTAND_UNLESBAR) throw e;
       fehler = e;
@@ -482,7 +491,7 @@ export function voruebergehend(e) {
   return !!e && [BESTAND_UNLESBAR, SPERRE_ZEITGRENZE, SPERRE_GESTOPPT].includes(/** @type {any} */ (e).code);
 }
 
-function zusammenbauen({ kern, alt, scherben, etags }, raum, streng, segmente = false) {
+async function zusammenbauen({ kern, alt, scherben, etags }, raum, streng, segmente = false) {
   if (!kern) {
     /* Noch nicht zerlegt? Dann liegt der Betrieb als ein Blob vor. Er wird
        hier gelesen, aber nicht angefasst — das Zerlegen geschieht beim
@@ -506,17 +515,19 @@ function zusammenbauen({ kern, alt, scherben, etags }, raum, streng, segmente = 
   let info = null;
   if (segmente && etags) {
     info = new Map();
+    const weiter = haeppchenUhr();   // W131
     for (const s of liste) {
+      await weiter();
       const etag = etags.get(s);
       if (!etag || !s || typeof s !== "object" || typeof s.monat !== "string") continue;
-      const h = abdruckZumEtag(etag, s);
+      const h = await abdruckZumEtag(etag, s);
       /* Nach dem Abdruck, bevor ein Aufrufer die Einträge sieht: Veränderung an Ort und Stelle scheitert laut. */
       tiefEinfrieren(s);
       info.set(`${s.mandantId}::${s.monat}`, { s, h });
     }
   }
   const erg = {
-    bestand: zusammensetzen(kern.data, liste),
+    bestand: await inHaeppchen(zusammensetzenSchritte(kern.data, liste)),
     stand: String(kern.metadata?.stand ?? 0),
     zeit: kern.metadata?.zeit || null,
     durch: kern.metadata?.durch || null,
@@ -532,9 +543,9 @@ function zusammenbauen({ kern, alt, scherben, etags }, raum, streng, segmente = 
    --------------------------------------------------------------------------- */
 
 /** Fingerabdrücke aller Scherben eines zerlegten Bestands. */
-function abdruecke(zerlegt) {
+async function abdruecke(zerlegt) {
   const aus = { kern: kernAbdruck(zerlegt.kern) };
-  for (const [id, s] of zerlegt.scherben) aus[id] = abdruck(s);
+  for (const [id, s] of zerlegt.scherben) aus[id] = await abdruckH(s);
   return aus;
 }
 
@@ -658,8 +669,8 @@ async function bestandSchreibenGesperrt(store, raum, neuerBestandRoh, {
     merk.alt = altbestand;
     neuerBestand = wirkungsbeginnFestschreiben(altbestand || null, neuerBestand, { durch: nachweisWer, raum });
   }
-  let zNeu = zerlegen(neuerBestand);
-  let abdNeu = abdrueckeVon(zNeu, info);
+  let zNeu = await zerlegenH(neuerBestand);
+  let abdNeu = await abdrueckeVon(zNeu, info);
 
   /* --- Erster Schreibvorgang oder Übernahme eines unzerlegten Betriebs --- */
   if (!kernMeta) {
@@ -703,8 +714,8 @@ async function bestandSchreibenGesperrt(store, raum, neuerBestandRoh, {
       || !abdAktuell || unbekannt) {
     if (aktuellerStand === 0) aktuellerStand = 1;
     const ist = await bestandLesenStreng(store, raum);
-    const zIst = zerlegen(ohneSitzung(ist.bestand));
-    abdAktuell = abdruecke(zIst);
+    const zIst = await zerlegenH(ohneSitzung(ist.bestand));
+    abdAktuell = await abdruecke(zIst);
     const zeit = new Date().toISOString();
     /* Nach einem Wiederanlauf beginnt eine neue Epoche (WP-48.2): Wer auf
        Erwartungswerten von vorher arbeitet, lädt neu. */
@@ -759,8 +770,8 @@ async function bestandSchreibenGesperrt(store, raum, neuerBestandRoh, {
       if (eintragen.size) {
         neuerBestand = { ...neuerBestand, mandanten: neuerBestand.mandanten.map((x) => (eintragen.has(x)
           ? korrekturMitwirkendeEintragen(x, kontext.person, eintragen.get(x)) : x)) };
-        zNeu = zerlegen(neuerBestand);
-        abdNeu = abdrueckeVon(zNeu, info);
+        zNeu = await zerlegenH(neuerBestand);
+        abdNeu = await abdrueckeVon(zNeu, info);
       }
     }
   }
@@ -806,7 +817,7 @@ async function bestandSchreibenGesperrt(store, raum, neuerBestandRoh, {
      Stand ist die Grundlage, die eigenen Änderungen kommen obendrauf. */
   /* Auch der übernommene aktuelle Kern verliert einen Altinhalt in session
      (D1b, D1c) — sonst bliebe er stehen, wenn nur andere den Kern geändert haben. */
-  const zAktuell = zerlegen(ohneSitzung(jetzt.bestand));
+  const zAktuell = await zerlegenH(ohneSitzung(jetzt.bestand));
   const kernNimmt = meine.has("kern") ? zNeu.kern : zAktuell.kern;
   const scherben = new Map(zAktuell.scherben);
   for (const id of meine) {
@@ -816,7 +827,7 @@ async function bestandSchreibenGesperrt(store, raum, neuerBestandRoh, {
   }
 
   const zusammen = { kern: kernNimmt, scherben };
-  const abdZusammen = abdruecke(zusammen);
+  const abdZusammen = await abdruecke(zusammen);
   const erg = await schreibeAlles(store, raum, zusammen, abdZusammen,
     aktuellerStand + 1, durch, { nurDiese: abweichende(abdAktuell, abdZusammen), abdVorher: abdAktuell,
       epoche, aufraeumenVoll: wiederanlauf });
@@ -1228,8 +1239,8 @@ export async function unveraenderteScherben(store, raum, erwarteterStand, aktuel
   /* WP-48.6: Mit aktuellem Stand (oder ohne) zählen nur die Kennungen — dieselben, die zerlegen bildet;
      kein Abdruck nötig. Sonst die Abdrücke, unveränderte aus dem Lesen (segmente: true). */
   if (ketteAn() && (erwarteterStand === null || erwarteterStand === undefined
-      || String(erwarteterStand) === String(aktuell.stand))) return scherbenKennungen(ohneSitzung(aktuell.bestand));
-  const abd = abdrueckeVon(zerlegen(ohneSitzung(aktuell.bestand)), GELESEN.get(aktuell) || null);
+      || String(erwarteterStand) === String(aktuell.stand))) return inHaeppchen(scherbenKennungenSchritte(ohneSitzung(aktuell.bestand)));
+  const abd = await abdrueckeVon(await zerlegenH(ohneSitzung(aktuell.bestand)), GELESEN.get(aktuell) || null);
   const ids = Object.keys(abd).filter((id) => id !== "kern");
   if (erwarteterStand === null || erwarteterStand === undefined
       || String(erwarteterStand) === String(aktuell.stand)) return new Set(ids);

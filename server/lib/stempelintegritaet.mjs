@@ -63,6 +63,7 @@ import { gemesseneDauerMin, dauerMinText } from "./istdaten.mjs";
 import { ketteAn } from "./kette.mjs";
 import { zweiterAbschnittLage } from "./schutzpruefung.mjs";
 import { geteilterPlanDienst } from "./modul-stempelabschnitt.mjs";
+import { synchron, TAKT } from "./nachgeben.mjs";
 
 /** Ein Grund sagt, warum — „ok" oder „Test" ist keiner (WP-06, B4). */
 export const KORREKTUR_GRUND_MIN = 10;
@@ -81,6 +82,24 @@ const TAG = /^\d{4}-\d{2}-\d{2}$/;
 const gleich = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const objekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const ziffer = (c) => c >= 48 && c <= 57;
+/* W131 (Häppchen, lib/nachgeben.mjs): Die drei Prüfungen über alle Stempel und Ist-Zeiten sind als Schritte-Generator
+   geschrieben; `yield` (ohne Wert) bietet alle TAKT Einträge eine Pause an. Die bisherigen Funktionen laufen dieselben
+   Schritte ohne Pause (synchron). Statt Object.entries über die großen Sammlungen (ein Block von einigen hundert
+   Millisekunden bei 400 × 36) Object.keys und der Wert je Schlüssel — dieselben eigenen Schlüssel in derselben
+   Reihenfolge; während der Prüfung ändert niemand die Daten. */
+const MASKE = TAKT - 1;
+/** Kopie wie { ...quelle }, in Schritten: dieselben eigenen Schlüssel in derselben Reihenfolge, „__proto__“ als Datenfeld. */
+function* kopieSchritte(quelle) {
+  const ziel = {};
+  const ks = Object.keys(quelle);
+  for (let i = 0; i < ks.length; i++) {
+    if ((i & MASKE) === MASKE) yield;
+    const k = ks[i];
+    if (k === "__proto__") Object.defineProperty(ziel, k, { value: quelle[k], writable: true, enumerable: true, configurable: true });
+    else ziel[k] = quelle[k];
+  }
+  return ziel;
+}
 /** Der Tag „JJJJ-MM-TT“ aus „personId|JJJJ-MM-TT“ — null ohne gültige Form. WP-48.6: ohne split/RegExp,
     gleichwertig zu  t = String(k).split("|")[1] || "";  TAG.test(t) ? t : null
     (der Teil nach dem ersten Strich ist genau zehn Zeichen in dieser Form; danach Ende oder der nächste Strich).
@@ -144,10 +163,19 @@ function bekannteIstStaende(gespeichertE, stempel) {
  * @returns {null | {grund: string, schluessel: string}}
  */
 export function selbstErfassungWiderspruch(altM, neuM, eigen, o = {}) {
+  return synchron(selbstErfassungWiderspruchSchritte(altM, neuM, eigen, o));
+}
+
+/** Dieselbe Prüfung als Schritte (W131): für inHaeppchen (lib/nachgeben.mjs). */
+export function* selbstErfassungWiderspruchSchritte(altM, neuM, eigen, o = {}) {
   if (!objekt(neuM) || !("erfassung" in neuM) || !objekt(neuM.erfassung) || typeof eigen !== "function") return null;
   const altE = altM && objekt(altM.erfassung) ? altM.erfassung : {};
   const stich = o.heute && altM ? loeschStichtag(altM, o.heute) : null;
-  for (const [k, e] of Object.entries(neuM.erfassung)) {
+  const nE = neuM.erfassung;
+  const ksE = Object.keys(nE);
+  for (let i = 0; i < ksE.length; i++) {
+    if ((i & MASKE) === MASKE) yield;
+    const k = ksE[i], e = nE[k];
     const pid = String(k).split("|")[0];
     if (!eigen(pid)) continue;
     const a = altE[k];
@@ -172,6 +200,11 @@ export function selbstErfassungWiderspruch(altM, neuM, eigen, o = {}) {
  * @returns {null | {grund: string, schluessel: string|null}}
  */
 export function stempelWiderspruch(altM, neuM, o = {}) {
+  return synchron(stempelWiderspruchSchritte(altM, neuM, o));
+}
+
+/** Dieselbe Prüfung als Schritte (W131): für inHaeppchen (lib/nachgeben.mjs). */
+export function* stempelWiderspruchSchritte(altM, neuM, o = {}) {
   if (!objekt(neuM)) return null;
   const kurz = ketteAn();                                       // WP-48.6: Abkürzungen (Vorgabe an)
   /* Existenzorakel (Folgepaket #361): Wer nicht alles sieht (o.sichtbar, nur ohne vollSicht), prüft gegen den Stand,
@@ -181,9 +214,22 @@ export function stempelWiderspruch(altM, neuM, o = {}) {
      Rechteprüfung). */
   const sichtFilter = !o.vollSicht && typeof o.sichtbar === "function" && ("einstempeln" in neuM || "erfassung" in neuM)
     ? /** @type {(feld: string, k: string) => boolean} */ (o.sichtbar) : null;
-  const nurSichtbar = (obj, feld) => (sichtFilter ? Object.fromEntries(Object.entries(obj).filter(([k]) => sichtFilter(feld, k))) : obj);
-  const altS = nurSichtbar(altM && objekt(altM.einstempeln) ? altM.einstempeln : {}, "einstempeln");
-  const altE = nurSichtbar(altM && objekt(altM.erfassung) ? altM.erfassung : {}, "erfassung");
+  /* Wie Object.fromEntries(Object.entries(obj).filter(([k]) => sichtFilter(feld, k))), in Schritten. */
+  const nurSichtbar = function* (obj, feld) {
+    if (!sichtFilter) return obj;
+    const aus = {};
+    const ks = Object.keys(obj);
+    for (let i = 0; i < ks.length; i++) {
+      if ((i & MASKE) === MASKE) yield;
+      const k = ks[i];
+      if (!sichtFilter(feld, k)) continue;
+      if (k === "__proto__") Object.defineProperty(aus, k, { value: obj[k], writable: true, enumerable: true, configurable: true });
+      else aus[k] = obj[k];
+    }
+    return aus;
+  };
+  const altS = yield* nurSichtbar(altM && objekt(altM.einstempeln) ? altM.einstempeln : {}, "einstempeln");
+  const altE = yield* nurSichtbar(altM && objekt(altM.erfassung) ? altM.erfassung : {}, "erfassung");
   const stich = o.loeschlauf && o.heute && altM ? loeschStichtag(altM, o.heute) : null;
   const abgelaufen = (k) => !!stich && !!tagVon(k) && tagVon(k) < stich;
   /* Ein Stempel jenseits der Aufbewahrungsfrist, den der Datenschutzlauf schon
@@ -208,7 +254,10 @@ export function stempelWiderspruch(altM, neuM, o = {}) {
     if (!objekt(n)) {
       if (Object.keys(altS).length) return nein("einstempeln: Stempel lassen sich nicht ersetzen oder löschen.");
     } else {
-      for (const [k, e] of Object.entries(n)) {
+      const ksN = Object.keys(n);
+      for (let i = 0; i < ksN.length; i++) {
+        if ((i & MASKE) === MASKE) yield;
+        const k = ksN[i], e = n[k];
         const a = altS[k];
         if (stempelUnveraendert(kurz, e, a)) continue;               // WP-48.6: derselbe Eintrag, kein Widerspruch
         if (a === undefined) {
@@ -267,7 +316,10 @@ export function stempelWiderspruch(altM, neuM, o = {}) {
          den Monat unverändert kennt, hat einen fehlenden Stempel gelöscht. */
       /* WP-48.6: Ist die Übermittlung dasselbe Objekt wie der gespeicherte Stand, fehlt kein Schlüssel. */
       if (o.vollSicht && !(kurz && n === altS)) {
-        for (const k of Object.keys(altS)) {
+        const ksA = Object.keys(altS);
+        for (let i = 0; i < ksA.length; i++) {
+          if ((i & MASKE) === MASKE) yield;
+          const k = ksA[i];
           if (k in n || abgelaufen(k) || !weggelassenErkennbar(k)) continue;
           return nein("Ein Stempel ist ein Beleg und lässt sich nicht löschen.", k);
         }
@@ -284,7 +336,11 @@ export function stempelWiderspruch(altM, neuM, o = {}) {
     const saFest = (x) => (objekt(x) ? { id: x.id, von: x.von, gestellt: x.gestellt, vorschlag: x.vorschlag, grund: x.grund,
       wieGeplant: x.wieGeplant, abweichung: x.abweichung } : null);
     const SA_NEIN = "Selbstauskünfte (Anträge auf Ist-Zeit) entstehen nur über die Zeitbestätigung und werden nur über die Freigabe entschieden — nicht über das Speichern.";
-    for (const [k, e] of Object.entries(neuM.erfassung)) {
+    const nE = neuM.erfassung;
+    const ksE = Object.keys(nE);
+    for (let i = 0; i < ksE.length; i++) {
+      if ((i & MASKE) === MASKE) yield;
+      const k = ksE[i], e = nE[k];
       const a = altE[k];
       /* WP-48.6: derselbe Eintrag ohne Selbstauskunft — beide Teile fehlen, nichts zu prüfen (wie unten). */
       if (kurz && e === a && !(objekt(e) && e.selbstauskunft !== undefined)) continue;
@@ -304,7 +360,11 @@ export function stempelWiderspruch(altM, neuM, o = {}) {
 
   /* Ist-Zeit eines gestempelten Tages: nur über die Stempelkorrektur. */
   if ("erfassung" in neuM && objekt(neuM.erfassung)) {
-    for (const [k, e] of Object.entries(neuM.erfassung)) {
+    const nE = neuM.erfassung;
+    const ksE = Object.keys(nE);
+    for (let i = 0; i < ksE.length; i++) {
+      if ((i & MASKE) === MASKE) yield;
+      const k = ksE[i], e = nE[k];
       if (kurz && e === altE[k]) continue;                  // WP-48.6: derselbe Wert — gleich(e, a) gälte
       const stempel = altS[k];
       if (!objekt(stempel)) continue;                           // kein Stempel: gewöhnliche Erfassung
@@ -319,7 +379,10 @@ export function stempelWiderspruch(altM, neuM, o = {}) {
       return nein("Die Ist-Zeit eines gestempelten Tages ändert nur eine Stempelkorrektur (mit Grund) — das Original bleibt.", k);
     }
     if (o.vollSicht && !(kurz && neuM.erfassung === altE)) {
-      for (const k of Object.keys(altE)) {
+      const ksA = Object.keys(altE);
+      for (let i = 0; i < ksA.length; i++) {
+        if ((i & MASKE) === MASKE) yield;
+        const k = ksA[i];
         if (!objekt(altS[k]) || k in neuM.erfassung || abgelaufen(k) || !weggelassenErkennbar(k)) continue;
         return nein("Die Ist-Zeit eines gestempelten Tages lässt sich nicht löschen.", k);
       }
@@ -340,6 +403,11 @@ export function stempelWiderspruch(altM, neuM, o = {}) {
  *   die nicht mehr gespeichert sind und aus einer älteren Kopie nicht zurückkommen (B1) — Stempel und Ist-Zeiten
  */
 export function stempelSichern(altM, gesendetM, zielM, o = {}) {
+  return synchron(stempelSichernSchritte(altM, gesendetM, zielM, o));
+}
+
+/** Dieselbe Rechnung als Schritte (W131): für inHaeppchen (lib/nachgeben.mjs). */
+export function* stempelSichernSchritte(altM, gesendetM, zielM, o = {}) {
   if (!objekt(zielM)) return { mandant: zielM, geloescht: 0, verworfen: 0 };
   const altS = altM && objekt(altM.einstempeln) ? altM.einstempeln : {};
   const altE = altM && objekt(altM.erfassung) ? altM.erfassung : {};
@@ -376,7 +444,10 @@ export function stempelSichern(altM, gesendetM, zielM, o = {}) {
   const zielS = objekt(zielM.einstempeln) ? zielM.einstempeln : {};
   const einstempeln = {};
   let geloescht = 0;
-  for (const [k, v] of Object.entries(altS)) {
+  const ksS = Object.keys(altS);
+  for (let i = 0; i < ksS.length; i++) {
+    if ((i & MASKE) === MASKE) yield;
+    const k = ksS[i], v = altS[k];
     if (weg(gs, k)) { geloescht++; continue; }
     if (sicher(k)) einstempeln[k] = v;
     else if (k in zielS) einstempeln[k] = zielS[k];
@@ -385,7 +456,10 @@ export function stempelSichern(altM, gesendetM, zielM, o = {}) {
      veränderten Monat bringt sie nicht zurück. Was gespeichert noch da ist, bleibt bis zum nächsten Lauf. */
   const sStich = o.heute ? standortStichtag(altM, o.heute) : null;
   if (sStich) {
-    for (const [k, v] of Object.entries(einstempeln)) {
+    const ksN = Object.keys(einstempeln);
+    for (let i = 0; i < ksN.length; i++) {
+      if ((i & MASKE) === MASKE) yield;
+      const k = ksN[i], v = einstempeln[k];
       if (!objekt(v) || !tagVon(k) || tagVon(k) >= sStich) continue;
       const a = altS[k];
       const a2 = objekt(v.abschnitt2) ? v.abschnitt2 : null, aa2 = objekt(a) && objekt(a.abschnitt2) ? a.abschnitt2 : null;
@@ -398,7 +472,7 @@ export function stempelSichern(altM, gesendetM, zielM, o = {}) {
       einstempeln[k] = rest;
     }
   }
-  const erfassung = objekt(zielM.erfassung) ? { ...zielM.erfassung } : {};
+  const erfassung = objekt(zielM.erfassung) ? yield* kopieSchritte(zielM.erfassung) : {};
   /* Was der Datenschutzlauf gelöscht hat (jenseits der Frist, gespeichert nicht
      mehr vorhanden), schreibt eine ältere Kopie nicht zurück (B1) — weder den
      Stempel (oben: es werden nur gespeicherte übernommen) noch seine Ist-Zeit. */
@@ -409,14 +483,22 @@ export function stempelSichern(altM, gesendetM, zielM, o = {}) {
        gespeichert nicht (mehr) da — gelöscht vom Lauf (Modus „an“) oder von der
        Leitung (Löschlauf in der Oberfläche) —, und die Kopie ist älter. Die
        Antwort sagt es der Leitung (hinweis in PUT /api/bestand). */
-    for (const k of Object.keys(erfassung)) {
+    const ksE = Object.keys(erfassung);
+    for (let i = 0; i < ksE.length; i++) {
+      if ((i & MASKE) === MASKE) yield;
+      const k = ksE[i];
       if (tagVon(k) && tagVon(k) < frist && !(k in altE) && !(k in altS)) { delete erfassung[k]; verworfen++; }
     }
-    for (const k of Object.keys(gs || {})) {
+    const ksG = Object.keys(gs || {});
+    for (let i = 0; i < ksG.length; i++) {
+      if ((i & MASKE) === MASKE) yield;
+      const k = ksG[i];
       if (tagVon(k) && tagVon(k) < frist && !(k in altS)) verworfen++;
     }
   }
-  for (const k of Object.keys(altS)) {
+  for (let i = 0; i < ksS.length; i++) {
+    if ((i & MASKE) === MASKE) yield;
+    const k = ksS[i];
     if (weg(ge, k)) { delete erfassung[k]; continue; }
     if (!sicher(k)) continue;
     if (k in altE) erfassung[k] = altE[k]; else delete erfassung[k];
