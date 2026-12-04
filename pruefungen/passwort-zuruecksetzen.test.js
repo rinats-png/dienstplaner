@@ -29,6 +29,8 @@ vi.mock("../server/lib/post.mjs", async (original) => {
 
 let wurzel, getStore, handler, KEKS, A, P, KF, KB, ZF, ZR, SCH, BZ;
 const LIMIT = 60000;
+/* A3 (W116): fester Zeitpunkt für die Bremse-Fälle; 10:35 UTC liegt im 600-s-Fenster bei 0,5 und im 3600-s-Fenster bei 0,58. */
+const BREMSE_UHR = Date.parse("2026-12-04T10:35:00.000Z");
 const WIRT = "127.0.0.1:3000";
 const ALT = "Nordwind und Sonne 1846";
 const NEU = "Sieben Raben auf dem Dach";
@@ -341,6 +343,21 @@ describe("Replay, Ablauf, Entwertung, Rücksprung", () => {
 });
 
 describe("Bremse", () => {
+  /* A3 (W116): Die Bremse zählt in festen Fenstern (600 s, 3600 s) und gewichtet das vorige Fenster gleitend. An der echten Uhr
+     konnte ein Lauf über eine Fenstergrenze (volle Stunde, volle zehn Minuten) fallen; dann zählten frühere Versuche nur noch anteilig.
+     Jetzt steht nur `Date` still, mitten in beiden Fenstern; Wecker und Ablage laufen echt. Die Erwartungen bleiben unverändert. */
+  beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(BREMSE_UHR); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("läuft mit gesteuerter Uhr, mitten in den Zählfenstern (600 s und 3600 s), nicht an der echten Uhr", () => {
+    expect(Date.now()).toBe(BREMSE_UHR);
+    for (const fenster of [600, 3600]) {
+      const anteil = (BREMSE_UHR % (fenster * 1000)) / (fenster * 1000);
+      expect(anteil, `Fenster ${fenster} s`).toBeGreaterThan(0.25);
+      expect(anteil, `Fenster ${fenster} s`).toBeLessThan(0.75);
+    }
+  });
+
   it("je Adresse über viele Herkünfte: ab der vierten Anfrage 429 — gleich, ob es das Konto gibt", async () => {
     const bekannt = adresse("bremse"); await konto(bekannt);
     const unbekannt = adresse("bremse-unbekannt");
