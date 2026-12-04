@@ -13,11 +13,13 @@ const WIRT = "127.0.0.1:3000";
 const JETZT = "2027-03-10T09:00:00Z";
 const SCHALTER = ["CENTRIC_LOHN_ZWEITE_FREIGABE", "CENTRIC_LOHN_STORNO", "CENTRIC_LOHN_FOLGEMONATE", "CENTRIC_LOHN_FREIGABE_STANDARD_AB",
   "CENTRIC_LOHN_AUSNAHME_GESETZLICH"];
-let wurzel, laden, daten, B, sitzungAnlegen, A, FL, MA;
+let wurzel, zustand, laden, daten, B, sitzungAnlegen, A, FL, MA, LS;
 
 beforeAll(async () => {
   wurzel = await mkdtemp(path.join(tmpdir(), "centric-s7-nr8-"));
+  zustand = await mkdtemp(path.join(tmpdir(), "centric-s7-nr8-zustand-"));
   process.env.CENTRIC_DATEN = wurzel;
+  process.env.CENTRIC_ZUSTAND = zustand;
   process.env.CENTRIC_ABLAGE = "dateien";
   process.env.CENTRIC_PFEFFER = "pfeffer-nur-zum-pruefen-0123456789";
   const { getStore } = await import("../server/lib/ablage.mjs");
@@ -32,16 +34,29 @@ beforeAll(async () => {
   A = await import("../src/App.jsx");
   FL = await import("../src/lib/fachlogik.js");
   MA = await import("../server/lib/monatsabschluss.mjs");
+  LS = await import("../server/lib/lohn-standard.mjs");
 }, 120000);
 afterAll(async () => {
   vi.useRealTimers();
   if (wurzel) await rm(wurzel, { recursive: true, force: true });
+  if (zustand) await rm(zustand, { recursive: true, force: true });
 });
-afterEach(() => { for (const k of SCHALTER) delete process.env[k]; });
+const standardVergessen = async () => {
+  LS.lohnStandardZuruecksetzen();
+  await rm(path.join(zustand, LS.LOHN_STANDARD_DATEI), { force: true });
+};
+afterEach(async () => { for (const k of SCHALTER) delete process.env[k]; vi.setSystemTime(new Date(JETZT)); await standardVergessen(); });
+/** Den Stichtag rechtzeitig ankündigen: erste Beobachtung im Dezember 2026 (in der Zukunft), danach zurück auf JETZT. */
+const standardAb = async (ab, beobachtet = "2026-12-15T09:00:00Z") => {
+  await standardVergessen();
+  process.env.CENTRIC_LOHN_FREIGABE_STANDARD_AB = ab;
+  vi.setSystemTime(new Date(beobachtet));
+  try { expect((await LS.lohnStandardBeobachten()).ab).toBe(ab); } finally { vi.setSystemTime(new Date(JETZT)); }
+};
 
 const ROLLEN = { l1: "leitung", l2: "leitung", p1: "planer", a1: "mitarbeiter", a2: "mitarbeiter" };
 const TAGE = { "2026-12": ["01", "02", "03", "04", "05"], "2027-01": ["11", "12", "13", "14", "16"], "2027-02": ["01", "02", "03", "04", "06"] };
-function betrieb() {
+function betrieb({ mitL1 = false } = {}) {
   const m = A.leererMandant("Lohn S7 Nr. 8 (erfunden)", "pflege");
   const e1 = m.einheiten[0].id;
   const ohneVorgabe = { mindest: { mo_do: 0, fr: 0, sa: 0, so: 0 }, mindestQual: {} };
@@ -54,7 +69,7 @@ function betrieb() {
     personalnummer: `P${i + 1}`, rolle: ROLLEN[id], eintritt: "2020-01-01", zugehoerigkeit: [{ ab: "2020-01-01", einheitId: e1 }],
     imSchichtdienst: false, wochenstunden: 39, geburtstag: "1985-01-01" }));
   m.abweichungen = {}; m.erfassung = {};
-  for (const id of ["a1", "a2"]) for (const [mon, tage] of Object.entries(TAGE)) for (const t of tage) {
+  for (const id of mitL1 ? ["a1", "a2", "l1"] : ["a1", "a2"]) for (const [mon, tage] of Object.entries(TAGE)) for (const t of tage) {
     m.abweichungen[`${id}|${mon}-${t}`] = "F";
     m.erfassung[`${id}|${mon}-${t}`] = { start: null, ende: null, bestaetigt: true, grund: "" };
   }
@@ -110,19 +125,23 @@ const JAN = "2027-01", FEB = "2027-02", DEZ = "2026-12";
 describe("Nr. 8: Schalter und Stichtag des Standards", () => {
   it("Stichtag: nur gültiger Monat ab dem frühesten Wert; Abrechnungsmonate davor unverändert; Ausnahmeweg nur genau „true“", async () => {
     const S = await import("../server/lib/schalter.mjs");
+    vi.setSystemTime(new Date("2026-12-15T09:00:00Z"));
     for (const w of [undefined, "", "2027", "2027-13", "2027-01-01", "true", " 2026-12 ", "2026-12"]) {
+      await standardVergessen();
       if (w === undefined) delete process.env.CENTRIC_LOHN_FREIGABE_STANDARD_AB; else process.env.CENTRIC_LOHN_FREIGABE_STANDARD_AB = w;
+      expect((await LS.lohnStandardBeobachten()).ab, String(w)).toBe(null);
       expect(S.lohnFreigabeStandardAb(), String(w)).toBe(null);
       expect(S.zweiteFreigabeFuer(JAN), String(w)).toBe(false);
     }
+    vi.setSystemTime(new Date(JETZT));
     expect(S.LOHN_FREIGABE_STANDARD_FRUEHESTENS > "2026-12").toBe(true);
-    process.env.CENTRIC_LOHN_FREIGABE_STANDARD_AB = S.LOHN_FREIGABE_STANDARD_FRUEHESTENS;
-    expect(S.lohnFreigabeStandardAb()).toBe(S.LOHN_FREIGABE_STANDARD_FRUEHESTENS);
-    process.env.CENTRIC_LOHN_FREIGABE_STANDARD_AB = JAN;
+    await standardAb(JAN);
+    expect(S.lohnFreigabeStandardAb()).toBe(JAN);
     expect([S.zweiteFreigabeFuer(JAN), S.stornoFuer(JAN), S.folgemonateFuer(JAN)]).toEqual([true, true, true]);
     expect([S.zweiteFreigabeFuer(FEB), S.zweiteFreigabeFuer(DEZ), S.stornoFuer(DEZ), S.folgemonateFuer(DEZ)]).toEqual([true, false, false, false]);
     expect(S.zweiteFreigabeFuer("unsinn")).toBe(false);
     delete process.env.CENTRIC_LOHN_FREIGABE_STANDARD_AB;
+    expect(S.zweiteFreigabeFuer(JAN)).toBe(false);          // Rückweg: Wert entfernen
     process.env.CENTRIC_LOHN_ZWEITE_FREIGABE = "true";
     expect(S.zweiteFreigabeFuer(DEZ)).toBe(true);           // der bisherige Schalter wirkt weiter für alle Monate
     for (const w of [undefined, "", "1", "TRUE", "yes"]) {
@@ -131,6 +150,38 @@ describe("Nr. 8: Schalter und Stichtag des Standards", () => {
     }
     process.env.CENTRIC_LOHN_AUSNAHME_GESETZLICH = "true";
     expect(S.ausnahmeGesetzlichAn()).toBe(true);
+  });
+
+  it("Befund 3: rückwirkender oder laufender Stichtag wirkt nicht (Warnhinweis); der erste beobachtete Wert ist festgeschrieben", async () => {
+    const S = await import("../server/lib/schalter.mjs");
+    /* März 2027, noch nie beobachtet: Januar und März (laufend) wirken nicht. */
+    for (const ab of [JAN, "2027-03"]) {
+      await standardVergessen();
+      process.env.CENTRIC_LOHN_FREIGABE_STANDARD_AB = ab;
+      const b = await LS.lohnStandardBeobachten();
+      expect(b.ab, ab).toBe(null);
+      expect(b.warnung, ab).toMatch(/wirkt nicht/);
+      expect(S.zweiteFreigabeFuer(ab), ab).toBe(false);
+    }
+    /* Im Dezember 2026 als Februar beobachtet — später auf Januar zurückgesetzt: bleibt Februar, mit Warnhinweis. */
+    await standardAb(FEB);
+    process.env.CENTRIC_LOHN_FREIGABE_STANDARD_AB = JAN;
+    const b = await LS.lohnStandardBeobachten();
+    expect(b.ab).toBe(FEB);
+    expect(b.warnung).toMatch(/festgeschrieben/);
+    expect([S.zweiteFreigabeFuer(JAN), S.zweiteFreigabeFuer(FEB)]).toEqual([false, true]);
+    /* Festgeschrieben im Zustand (nicht nur im Speicher): nach dem Vergessen des Speichers wieder Februar. */
+    LS.lohnStandardZuruecksetzen();
+    expect((await LS.lohnStandardBeobachten()).ab).toBe(FEB);
+    /* Über den echten Serverweg: ein rückwirkender Wert ohne Festschreibung zählt nicht (Januar bestätigt eine Person). */
+    await standardVergessen();
+    process.env.CENTRIC_LOHN_FREIGABE_STANDARD_AB = JAN;
+    const raum = "s7-nr8-rueckwirkend";
+    await schreiben(raum, betrieb());
+    const tL1 = await token("l1", raum);
+    expect((await post(tL1, JAN, { aktion: "abschliessen", trotzPrueffaellen: true })).status).toBe(200);
+    const ex = await post(tL1, JAN, { aktion: "lohnexport", ...(await stand(tL1, JAN)), ...TROTZ });
+    expect(ex.status, ex.roh).toBe(200);
   });
 
   it("RELEASE-SCHALTER, Betriebshandbuch und .env.example nennen beide Einträge; Vorgabe aus", async () => {
@@ -148,7 +199,7 @@ describe("Nr. 8: Schalter und Stichtag des Standards", () => {
 
 describe("Nr. 8: zweite Freigabe als Standard ab dem Stichtag", { timeout: 240000 }, () => {
   it("vor dem Stichtag bestätigt eine Leitung wie bisher; ab dem Stichtag ohne Freigabe 409, dieselbe Person 409, zweite Person 200", async () => {
-    process.env.CENTRIC_LOHN_FREIGABE_STANDARD_AB = JAN;
+    await standardAb(JAN);
     const raum = "s7-nr8-standard";
     await schreiben(raum, betrieb());
     const [tL1, tL2] = [await token("l1", raum), await token("l2", raum)];
@@ -173,7 +224,7 @@ describe("Nr. 8: zweite Freigabe als Standard ab dem Stichtag", { timeout: 24000
   });
 
   it("erster Export: kein Ausnahmeweg — auch bei genau einer Leitung und eingeschaltetem Ausnahmeschalter (409, nichts bestätigt)", async () => {
-    process.env.CENTRIC_LOHN_FREIGABE_STANDARD_AB = JAN;
+    await standardAb(JAN);
     process.env.CENTRIC_LOHN_AUSNAHME_GESETZLICH = "true";
     const raum = "s7-nr8-erster-export";
     const m = betrieb();
@@ -187,7 +238,7 @@ describe("Nr. 8: zweite Freigabe als Standard ab dem Stichtag", { timeout: 24000
   });
 
   it("Storno braucht zwei Personen; die bestätigte Fassung bleibt unverändert, die Korrektur ist eine neue Revision", async () => {
-    process.env.CENTRIC_LOHN_FREIGABE_STANDARD_AB = JAN;
+    await standardAb(JAN);
     const raum = "s7-nr8-storno";
     await schreiben(raum, betrieb());
     const [tL1, tL2] = [await token("l1", raum), await token("l2", raum)];
@@ -216,7 +267,7 @@ describe("Nr. 8: zweite Freigabe als Standard ab dem Stichtag", { timeout: 24000
   });
 
   it("veraltete Folgemonate werden gekennzeichnet (Standard, ohne CENTRIC_LOHN_FOLGEMONATE)", async () => {
-    process.env.CENTRIC_LOHN_FREIGABE_STANDARD_AB = JAN;
+    await standardAb(JAN);
     const raum = "s7-nr8-folgemonate";
     await schreiben(raum, betrieb());
     const [tL1, tL2] = [await token("l1", raum), await token("l2", raum)];
@@ -235,20 +286,20 @@ describe("Nr. 8: zweite Freigabe als Standard ab dem Stichtag", { timeout: 24000
 
 describe("Nr. 8: Ausnahmeweg nur für gesetzliche Berichtigungen bei genau einer Leitung", { timeout: 300000 }, () => {
   /** Januar zu zweit exportieren, dann l2 zur Planung machen und eine Korrektur mit `anlass` beginnen und das Ist ändern. */
-  const vorbereitet = async (raum, anlass, { eineLeitung = true } = {}) => {
-    await schreiben(raum, betrieb());
+  const vorbereitet = async (raum, anlass, { eineLeitung = true, mitL1 = false, tag = "a1|2027-01-16" } = {}) => {
+    await schreiben(raum, betrieb({ mitL1 }));
     const [tL1, tL2] = [await token("l1", raum), await token("l2", raum)];
     await exportZuZweit(tL1, tL2, JAN);
     if (eineLeitung) await nurNochEineLeitung(raum);
     const b = await post(tL1, JAN, { aktion: "korrektur-beginnen", anlass, grund: "Berichtigung des Samstagsdienstes" });
     expect(b.status, b.roh).toBe(200);
-    await istAendern(tL1);
+    await istAendern(tL1, tag);
     return { tL1, tL2, vorher: structuredClone((await mandant(raum)).monatsabschluss[JAN].revisionen) };
   };
   const ohne = (grund = GRUND) => ({ aktion: "abschliessen", trotzPrueffaellen: true, ohneZweiteFreigabe: true, ohneZweiteFreigabeGrund: grund });
 
   it("Anlass „gesetzlich“, eine Leitung, Begründung: abgeschlossen, protokolliert, bestätigte Fassung unverändert, Vermerk am Export", async () => {
-    process.env.CENTRIC_LOHN_FREIGABE_STANDARD_AB = JAN;
+    await standardAb(JAN);
     process.env.CENTRIC_LOHN_AUSNAHME_GESETZLICH = "true";
     const raum = "s7-nr8-ausnahme-ok";
     const { tL1, vorher } = await vorbereitet(raum, "gesetzlich");
@@ -265,19 +316,60 @@ describe("Nr. 8: Ausnahmeweg nur für gesetzliche Berichtigungen bei genau einer
     expect(e.abgeschlossen).toBe(true);
     expect(e.revision).toBe(2);
     expect(e.revisionen).toEqual(vorher);                                   // bestätigte Fassung R1 unverändert
-    expect(e.korrektur.ohneZweiteFreigabe).toMatchObject({ anlass: "gesetzlich", grund: GRUND, wer: { personId: "l1" } });
+    const abschlussEreignis = e.verlauf.at(-1);
+    expect(abschlussEreignis).toMatchObject({ art: "abschluss", revision: 2, ohneZweiteFreigabe: { anlass: "gesetzlich", grund: GRUND } });
+    /* Befund 4: die Begründung steht nur einmal (im Verlauf); Korrektur und Export verweisen auf den Eintrag. */
+    expect(e.korrektur.ohneZweiteFreigabe).toEqual({ anlass: "gesetzlich", verlauf: abschlussEreignis.id, am: abschlussEreignis.am, wer: abschlussEreignis.wer });
+    expect(e.korrektur.ohneZweiteFreigabe.wer).toMatchObject({ personId: "l1" });
     expect(e.korrektur.freigabe ?? null).toBe(null);
-    expect(e.verlauf.at(-1)).toMatchObject({ art: "abschluss", revision: 2, ohneZweiteFreigabe: { anlass: "gesetzlich", grund: GRUND } });
     /* Der Korrekturexport trägt den Vermerk; bestätigen kann die eine Leitung (Korrekturexporte tragen ihre eigene Freigabe). */
     const ex = await post(tL1, JAN, { aktion: "lohnexport", ...(await stand(tL1, JAN)), ...TROTZ });
     expect(ex.status, ex.roh).toBe(200);
     const e2 = (await mandant(raum)).monatsabschluss[JAN];
     expect(e2.lohnexport).toMatchObject({ revision: 2, korrekturZu: 1, ohneZweiteFreigabe: true, ausnahme: "gesetzlich" });
+    expect(e2.verlauf.at(-1).ohneZweiteFreigabe).toEqual({ anlass: "gesetzlich", verlauf: abschlussEreignis.id });
+    expect(JSON.stringify(e2).split(GRUND).length - 1).toBe(1);
     expect(e2.revisionen).toEqual(vorher);
   });
 
+  it("Befund 1a: mit Ausnahmeschalter (ohne Standard) setzt eine Leitung den Austritt der anderen nicht per PUT (403)", async () => {
+    process.env.CENTRIC_LOHN_AUSNAHME_GESETZLICH = "true";
+    const raum = "s7-nr8-rang";
+    await schreiben(raum, betrieb());
+    const tL1 = await token("l1", raum);
+    const g = await anfrage("bestand", { methode: "GET", token: tL1 });
+    const b = JSON.parse(JSON.stringify(g.bestand));
+    b.mandanten[0].personen = b.mandanten[0].personen.map((p) => (p.id === "l2" ? { ...p, austritt: "2027-03-09" } : p));
+    const put = await anfrage("bestand", { methode: "PUT", token: tL1, rumpf: { bestand: b, etag: g.etag } });
+    expect(put.status, put.roh).toBe(403);
+    expect((await mandant(raum)).personen.find((p) => p.id === "l2").austritt ?? null).toBe(null);
+  });
+
+  it("Befund 1b: gezählt wird gegen die Liste beim Korrekturbeginn — ein späterer Austritt der zweiten Leitung öffnet den Weg nicht", async () => {
+    await standardAb(JAN);
+    process.env.CENTRIC_LOHN_AUSNAHME_GESETZLICH = "true";
+    const raum = "s7-nr8-liste-beginn";
+    const { tL1 } = await vorbereitet(raum, "gesetzlich", { eineLeitung: false });
+    expect((await mandant(raum)).monatsabschluss[JAN].korrektur.freigabeBerechtigte).toEqual(["l1", "l2"]);
+    const m = await mandant(raum);
+    await schreiben(raum, { ...m, personen: m.personen.map((p) => (p.id === "l2" ? { ...p, austritt: "2027-03-09" } : p)) });
+    const r = await post(tL1, JAN, ohne());
+    expect([r.status, r.code], r.roh).toEqual([409, "ZWEITE_FREIGABE_MOEGLICH"]);
+    expect((await mandant(raum)).monatsabschluss[JAN].abgeschlossen).toBe(false);
+  });
+
+  it("Befund 2: ändert die Korrektur eigene Lohnzeilen der einzigen Leitung, gilt der Ausnahmeweg nicht (409)", async () => {
+    await standardAb(JAN);
+    process.env.CENTRIC_LOHN_AUSNAHME_GESETZLICH = "true";
+    const raum = "s7-nr8-eigene-zeilen";
+    const { tL1 } = await vorbereitet(raum, "gesetzlich", { mitL1: true, tag: "l1|2027-01-16" });
+    const r = await post(tL1, JAN, ohne());
+    expect([r.status, r.code], r.roh).toEqual([409, "AUSNAHME_EIGENE_ZEILEN"]);
+    expect((await mandant(raum)).monatsabschluss[JAN].abgeschlossen).toBe(false);
+  });
+
   it("anderer Anlass: abgewiesen (409), auch wenn der Rumpf „gesetzlich“ behauptet", async () => {
-    process.env.CENTRIC_LOHN_FREIGABE_STANDARD_AB = JAN;
+    await standardAb(JAN);
     process.env.CENTRIC_LOHN_AUSNAHME_GESETZLICH = "true";
     for (const anlass of ["fehler", "nachtrag", "sonstiges"]) {
       const raum = `s7-nr8-ausnahme-${anlass}`;
@@ -289,7 +381,7 @@ describe("Nr. 8: Ausnahmeweg nur für gesetzliche Berichtigungen bei genau einer
   });
 
   it("zwei oder mehr Leitungen: abgewiesen (409 ZWEITE_FREIGABE_MOEGLICH), nichts geschlossen", async () => {
-    process.env.CENTRIC_LOHN_FREIGABE_STANDARD_AB = JAN;
+    await standardAb(JAN);
     process.env.CENTRIC_LOHN_AUSNAHME_GESETZLICH = "true";
     const raum = "s7-nr8-ausnahme-zwei";
     const { tL1 } = await vorbereitet(raum, "gesetzlich", { eineLeitung: false });
@@ -299,7 +391,7 @@ describe("Nr. 8: Ausnahmeweg nur für gesetzliche Berichtigungen bei genau einer
   });
 
   it("Schalter aus: die Angabe ändert nichts — die Freigabe einer zweiten Person bleibt Pflicht", async () => {
-    process.env.CENTRIC_LOHN_FREIGABE_STANDARD_AB = JAN;
+    await standardAb(JAN);
     const raum = "s7-nr8-ausnahme-aus";
     const { tL1 } = await vorbereitet(raum, "gesetzlich");
     const r = await post(tL1, JAN, ohne());
