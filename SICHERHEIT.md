@@ -174,20 +174,31 @@ ist Absicht und setzt voraus, dass Caddy TLS beendet.
 6. **Raten von Zugangscodes im ungünstigsten Fall (W120).** Ausgewertet
    wird jeder Fehlversuch über die Bremse `anmelden` und jede Anfrage
    während einer Sperre, solange die Durchlässigkeit gilt.
-   - **Je Herkunft** (IPv4-Adresse bzw. /64) sind das höchstens 16
-     Rateversuche je Sperre: 8 frei, dann 8 Sperrversuche. Die Sperre
-     verdoppelt sich von 300 s bis 7200 s. Das ergibt höchstens 64 in der
-     ersten Stunde und danach 8 je Stunde.
+   - **Je Herkunft** (IPv4-Adresse bzw. /64) sind das höchstens 17
+     Rateversuche je Sperre (W123 berichtigt): 8 frei, dann 9
+     Sperrversuche. Der auslösende Versuch ist schon Sperrversuch Nr. 1;
+     hart wird die Sperre erst mit Nr. 9, und dessen Code ist da schon
+     ausgewertet. Die Sperre verdoppelt sich von 300 s bis 7200 s (Sperren
+     ab 0, 300, 900 und 2100 s). Das ergibt höchstens 68 in der ersten
+     Stunde und danach 8,5 je Stunde.
    - **Im ganzen Dienst** gelten 400 Fehlversuche je 5 min (genau
-     gezählt, seit W118) und 1200 Sperrversuche je 5 min. Die
-     Sperrversuche zählen gewichtet, je festem Fenster aber höchstens
-     1200. Zusammen sind das höchstens 19 200 Rateversuche je Stunde.
+     gezählt, seit W118) und 1201 Sperrversuche je festem Fenster (5 min):
+     Der Deckel von 1200 greift erst nach dem 1201., und dessen Code ist
+     schon ausgewertet. Die Sperrversuche zählen gewichtet, je festem
+     Fenster aber nicht mehr. Zusammen sind das höchstens 19 212
+     Rateversuche je Stunde (12 · (400 + 1201)).
+   - **Vorbehalt:** Die Grenze je Herkunft gilt nur, solange die
+     Dienstgrenze nicht voll ist. Weist die Bremse über `gesamt` oder die
+     Notbremse ab, endet die gezählte Sperre schon nach deren Wartezeit
+     (ab 1 s); danach beginnt die Zählung je Herkunft wieder bei null.
+     Verlässlich ist dann nur der Dienst-Deckel, und den kann dann auch
+     eine einzelne Herkunft füllen. Die Summe von 19 212 je Stunde bleibt.
    - **Je Raum** gibt es für das Raten keine eigene Grenze, und es braucht
      keine: Ein falscher Code gehört zu keinem Raum, jeder Versuch rät
      gegen alle Codes zugleich.
 
    Bei 26¹² ≈ 9,5 · 10¹⁶ möglichen Codes (rund 56 Bit) ergibt das im Jahr
-   etwa 1,8 · 10⁻⁹ je gültigem Code (19 200 · 8760 / 26¹²). Bei 10 000
+   etwa 1,8 · 10⁻⁹ je gültigem Code (19 212 · 8760 / 26¹²). Bei 10 000
    gültigen Codes ist im ungünstigsten Dauerangriff mit rund
    1,8 · 10⁻⁵ Treffern im Jahr zu rechnen.
 

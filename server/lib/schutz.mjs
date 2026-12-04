@@ -1633,11 +1633,13 @@ export function notentlasten(art, kennung, { nurGesamt = false, nurHerkunft = fa
 
 export const SPERRVERSUCHE = {
   /* Je SPERRE (nicht je Zeitfenster): mehr abgewiesene Anfragen als hier, und die Herkunft ist bis zum Ende dieser Sperre
-     hart gesperrt. Zusammen mit den acht freien Fehlversuchen vor der Sperre ergibt das höchstens 16 Rateversuche je Sperre
-     (früher acht). */
+     hart gesperrt. Der auslösende Versuch ist schon Sperrversuch Nr. 1, hart wird es mit Nr. 9, dessen Code noch ausgewertet
+     ist. Zusammen mit den acht freien Fehlversuchen vor der Sperre sind das höchstens 17 Rateversuche je Sperre (W123). */
   herkunft: { versuche: 8 },
-  /* Im ganzen Dienst je Fenster. Jede Herkunft trägt höchstens herkunft.versuche + 1 dazu: Eine einzelne Quelle kann den
-     Deckel nicht reißen, erst viele verschiedene (verteiltes Raten). */
+  /* Im ganzen Dienst je Fenster. Jede Herkunft trägt höchstens herkunft.versuche + 1 je SPERRE dazu. Das bremst eine
+     einzelne Quelle nur, solange die Dienstgrenze nicht voll ist (W123): Weist bremse() über `gesamt` oder die Notbremse ab,
+     ist `wartet` kurz (ab 1 s), die gezählte Sperre endet entsprechend früh, und sperrStand beginnt danach bei null. Dann
+     kann auch eine einzelne Quelle den Deckel reißen; verlässlich ist nur der Deckel selbst. */
   gesamt: { versuche: 1200, fenster: 300 },
   /* Höchstens so viele Herkünfte mit laufender Sperrzählung im Speicher (Review SI-P7, NIEDRIG). Darüber steht der Dienst unter
      verteiltem Raten aus sehr vielen Herkünften (/64): Die Durchlässigkeit gilt dann für niemanden mehr bis zum Ende des
