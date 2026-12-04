@@ -192,16 +192,22 @@ describe("Nr. 1: Einzelrecht „Lohnfreigabe“ — nur durch die Leitung, nur e
     const nach = await mandant(raum);
     /* W52-Review: jede Vergabe trägt eine zufällige Kennung (Prüfwert im Widerrufbuch). */
     expect(nach.personen.find((p) => p.id === "p1").lohnfreigabe).toEqual({ am: new Date(JETZT).toISOString(), von: "l1", rolle: "planer",
-      kennung: expect.stringMatching(/^lf-[0-9a-f]{24}$/), buch: expect.stringMatching(/^g-[0-9a-f]{16}$/) });   // Nacharbeit 2: Generation des Buchs
+      kennung: expect.stringMatching(/^lf-[0-9a-f]{24}$/), buch: expect.stringMatching(/^g-[0-9a-f]{16}$/),   // Nacharbeit 2: Generation des Buchs
+      /* W59 (Entscheidung 04.12. 11:00 Nr. 1): dieser Betrieb hat genau eine Leitung — die Vergabe wartet auf den Betreiber. */
+      betreiberFreigabe: { status: "ausstehend", seit: new Date(JETZT).toISOString() } });
     expect(nach.personen.find((p) => p.id === "p2").lohnfreigabe).toBeUndefined();   // einzeln, nicht für die ganze Rolle
-    expect(nach.lohnfreigabeVerlauf).toEqual([{ aktion: "erteilt", person: "p1", am: new Date(JETZT).toISOString(), von: "l1" }]);
-    /* W52-Review (b): Karenz von 14 Tagen — erst ab dem 24.04. wirksam und mitgezählt. */
+    const kennungP1 = nach.personen.find((p) => p.id === "p1").lohnfreigabe.kennung;
+    expect(nach.lohnfreigabeVerlauf).toEqual([{ aktion: "erteilt", person: "p1", am: new Date(JETZT).toISOString(), von: "l1",
+      betreiberFreigabe: "ausstehend", kennung: kennungP1 }]);
+    /* W52-Review (b) Karenz und W59: ohne Betreiberfreigabe wirkt das Recht nie, auch nicht nach 14 Tagen (Karenz mit zwei
+       Leitungen: Test „(b) Karenz“, Freigabe: w59-lohnrecht-betreiber.test.js). */
     expect(LP.einzelrechtGueltig(nach, "p1", "2027-04-10")).toBe(false);
     expect(LP.einzelrechtGueltig(nach, "p1", "2027-04-23")).toBe(false);
-    expect(LP.einzelrechtGueltig(nach, "p1", "2027-04-24")).toBe(true);
+    expect(LP.einzelrechtGueltig(nach, "p1", "2027-04-24")).toBe(false);
+    expect(LP.einzelrechtStand(nach, "p1", "2027-04-24")).toBe("wartet");
     const { freigabeBerechtigte } = await import("../server/lib/rechte.mjs");
     expect(freigabeBerechtigte(nach, "2027-04-10")).toEqual(["l1"]);
-    expect(freigabeBerechtigte(nach, "2027-04-24")).toEqual(["l1", "p1"]);
+    expect(freigabeBerechtigte(nach, "2027-04-24")).toEqual(["l1"]);
     /* Zweimal erteilen: 409; entziehen: 200, Verlauf hängt an. */
     expect((await recht(tL1, "p1")).status).toBe(409);
     expect((await recht(tL1, "p1", false)).status).toBe(200);
@@ -521,7 +527,9 @@ describe("W52-Review HOCH: Scheinperson — Karenz, Mindestalter, Zugang und Fak
   it("(b) Karenz: das Recht wirkt erst 14 Tage nach der Vergabe", async () => {
     an();
     const raum = "s7r-karenz";
-    await schreiben(raum, betrieb({ standard: M1 }));
+    /* W59: mit genau einer Leitung wartet die Vergabe auf den Betreiber; die Karenz ab Vergabe gilt im Betrieb mit zwei
+       Leitungen unverändert (eine Leitung: Karenz ab Betreiberfreigabe, w59-lohnrecht-betreiber.test.js). */
+    await schreiben(raum, zweiLeitungen(betrieb({ standard: M1 })));
     const tL1 = await token("l1", raum);
     /* Nacharbeit 2 (Befund 1): Die Vergabe verlangt schon einen persönlichen Zugang der Zielperson mit Faktor, beides
        seit 30 Tagen gebunden — hier ein 60 Tage alter Code. */
@@ -936,15 +944,19 @@ describe("W52-Review NIEDRIG", { timeout: 240000 }, () => {
     expect(nach.einstellungen.lohnFreigabeStandard).toEqual(heute.einstellungen.lohnFreigabeStandard);
   });
 
-  it("Betriebshandbuch: Warnhinweis zum Notaus (Wert entfernen und wieder setzen); Betreiberfreigabe der Vergabe nur Vorschlag", async () => {
+  it("Betriebshandbuch: Warnhinweis zum Notaus (Wert entfernen und wieder setzen); Betreiberfreigabe bei einer Leitung entschieden (W59)", async () => {
     const { readFile } = await import("node:fs/promises");
     const hb = await readFile(new URL("../docs/BETRIEBSHANDBUCH.md", import.meta.url), "utf8");
     expect(hb).toMatch(/Achtung beim Wiedersetzen/);
-    expect(hb).toMatch(/Vorschlag \(nicht gebaut\)/);
-    /* Nacharbeit 2: ehrliche Grenze (Gerät) und offene Entscheidung zum Betrieb mit einer Leitung. */
+    /* Nacharbeit 2: ehrliche Grenze (Gerät). W59: die frühere offene Entscheidung (e) zum Betrieb mit einer Leitung ist
+       entschieden (Betreiberentscheidung 04.12.2026 11:00 Nr. 1) und so beschrieben — kein „Vorschlag“, keine offene Entscheidung mehr. */
     expect(hb).toMatch(/technisch nicht unterscheidbar/);
     expect(hb).not.toMatch(/eigenem Gerät/);
-    expect(hb).toMatch(/Offene Entscheidung[^\n]*einer (einzigen )?Leitung/);
+    expect(hb).not.toMatch(/Vorschlag \(nicht gebaut\)/);
+    expect(hb).not.toMatch(/Offene Entscheidung[^\n]*einer (einzigen )?Leitung/);
+    expect(hb).toMatch(/\(e\) \*\*Betreiberfreigabe bei genau einer Leitung \(entschieden: Betreiberentscheidung 04\.12\.2026 11:00 Nr\. 1/);
+    expect(hb).toMatch(/Ohne vermerkten, unabhängigen Nachweis der Identität keine Freigabe/);
+    expect(hb).toMatch(/Der \*\*Entzug\*\* durch die Leitung wirkt weiter sofort/);
     const ra = await readFile(new URL("../docs/RESTORE-ANLEITUNG.md", import.meta.url), "utf8");
     expect(ra).toMatch(/Hostverlust/);
     expect(ra).toMatch(/lohnfreigabe-widerruf\.json/);
