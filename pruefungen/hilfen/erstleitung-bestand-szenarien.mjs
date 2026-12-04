@@ -186,18 +186,32 @@ function verdichten(x) {
    Verdichten herausgenommen und gezählt; der Test prüft Form und Zahl ausdrücklich, der Rest muss der Basis
    byte-gleich entsprechen. In der Basis (Golden-Erzeugung) gibt es beides nicht: dort ändert das nichts. */
 export const P21_ZUSATZ = / · Fachprüfung: [^"]*$/;
+export const IST_ZUSATZ = / · Ist-Zeiten aus dem jetzigen Stand: \d+ behalten/;
 export function p21Herausnehmen(schritte, ablage) {
-  const aus = { berichte: [], zusaetze: [] };
+  const aus = { berichte: [], zusaetze: [], istZeiten: [], istZeilen: [] };
   for (const st of schritte)
     if (st.schritt === "Wiederherstellen" && istObjekt(st.rumpf) && Object.prototype.hasOwnProperty.call(st.rumpf, "fachpruefung")) {
       aus.berichte.push(st.rumpf.fachpruefung);
       const { fachpruefung: _weg, ...rest } = st.rumpf; // eslint-disable-line no-unused-vars
       st.rumpf = rest;
     }
+  /* W94/W96 F13 (dokumentierte Abweichung B-6): Die Wiederherstellung nennt, woher die Ist-Zeiten kommen (`istZeiten`,
+     { quelle, anzahl }). In der Basis gibt es das Feld nicht; es wird hier herausgenommen und im Test geprüft. */
+  for (const st of schritte)
+    if (st.schritt === "Wiederherstellen" && istObjekt(st.rumpf) && Object.prototype.hasOwnProperty.call(st.rumpf, "istZeiten")) {
+      aus.istZeiten.push(st.rumpf.istZeiten);
+      const { istZeiten: _weg, ...rest } = st.rumpf; // eslint-disable-line no-unused-vars
+      st.rumpf = rest;
+    }
   const geh = (y) => {
     if (Array.isArray(y)) { for (let i = 0; i < y.length; i++) y[i] = geh(y[i]); return y; }
     if (istObjekt(y)) {
       /* Nur der Text eines Protokolleintrags „wiederhergestellt“ (Kennung w-<Marke>). */
+      /* B-6: die Ist-Zeiten-Angabe in der Erfolgszeile des Serverprotokolls (Feld zusatz). */
+      if (typeof y.zusatz === "string" && IST_ZUSATZ.test(y.zusatz)) {
+        aus.istZeilen.push(y.zusatz.match(IST_ZUSATZ)[0]);
+        y.zusatz = y.zusatz.replace(IST_ZUSATZ, "");
+      }
       if (typeof y.id === "string" && y.id.startsWith("w-") && typeof y.text === "string" && P21_ZUSATZ.test(y.text)) {
         aus.zusaetze.push(y.text.match(P21_ZUSATZ)[0]);
         y.text = y.text.replace(P21_ZUSATZ, "");

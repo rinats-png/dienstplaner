@@ -95,6 +95,10 @@ function fachpruefungsbericht(szenario, x) {
   /* … und genau ein Zusatz in der Erfolgszeile je Wiederherstellung. Der Zusatz am Protokolleintrag erscheint in jeder
      Kopie des Betriebs (Ablage, spätere Antworten) und wird darum oben nur in Form und Vorhandensein geprüft. */
   expect(p.erfolgszeilen || [], `${szenario}: B-4 Erfolgszeilen`).toEqual(Array.from({ length: erfolgreich }, () => " · Fachprüfung: keine neuen Befunde"));
+  /* B-6 (W94/W96 F13): je erfolgreicher Wiederherstellung genau eine Angabe der Ist-Zeiten — aus dem jetzigen Stand, hier
+     ohne Unterschied zur Sicherung (die Szenarien ändern keine Ist-Zeiten). */
+  expect(p.istZeiten || [], `${szenario}: B-6 Ist-Zeiten`).toEqual(Array.from({ length: erfolgreich }, () => ({ quelle: "jetzt", anzahl: 0 })));
+  expect(p.istZeilen || [], `${szenario}: B-6 Serverprotokoll`).toEqual(Array.from({ length: erfolgreich }, () => " · Ist-Zeiten aus dem jetzigen Stand: 0 behalten"));
   if (!erfolgreich) expect(p.zusaetze, `${szenario}: B-4 ohne Wiederherstellung kein Zusatz`).toEqual([]);
   else expect(p.zusaetze.length, `${szenario}: B-4 Zusatz im gespeicherten Betrieb`).toBeGreaterThan(0);
   delete x.p21;
