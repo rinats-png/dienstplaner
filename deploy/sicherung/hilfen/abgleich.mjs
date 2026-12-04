@@ -8,6 +8,10 @@
    zählt: gleich, abweichend, fehlend — dazu überzählige Dateien im Ziel, die
    das Manifest nicht kennt (Punktverzeichnisse ausgenommen).
 
+   Dazu, was die Probe danach im Container wiederfinden muss: erwartete
+   Bestände (kern:/bestand:), Kontodateien (account:*), Zugangsdateien
+   (konto:*) und ob der alte Sammelblob `konten` dabei ist.
+
    Ausgabe: eine JSON-Zeile auf stdout. Exit 0 nur, wenn alles gleich ist.
    ========================================================================== */
 import { createHash } from "node:crypto";
@@ -24,6 +28,7 @@ const manifest = JSON.parse(await readFile(path.join(sicherung, "MANIFEST.json")
 const sha256 = (b) => createHash("sha256").update(b).digest("hex");
 
 let gleich = 0, abweichend = 0, fehlend = 0;
+let kontenDateien = 0, zugaengeDateien = 0, zugaengeSammel = 0;
 const bekannt = new Set();
 const raeume = new Set();
 for (const d of manifest.dateien) {
@@ -33,6 +38,9 @@ for (const d of manifest.dateien) {
     const schluessel = decodeURIComponent(datei.slice(0, -5));
     for (const p of ["kern:", "bestand:"])
       if (schluessel.startsWith(p)) raeume.add(schluessel.slice(p.length));
+    if (schluessel.startsWith("account:")) kontenDateien++;
+    else if (schluessel.startsWith("konto:")) zugaengeDateien++;
+    else if (schluessel === "konten") zugaengeSammel = 1;
   }
   let inhalt;
   try { inhalt = await readFile(path.join(ziel, d.pfad)); }
@@ -50,6 +58,7 @@ for (const s of await readdir(ziel, { withFileTypes: true })) {
 }
 
 const erg = { manifest: manifest.dateien.length, gleich, abweichend, fehlend, ueberzaehlig,
-  bestaende_erwartet: raeume.size, erstellt: manifest.erstellt };
+  bestaende_erwartet: raeume.size, konten_dateien: kontenDateien, zugaenge_dateien: zugaengeDateien,
+  zugaenge_sammel: zugaengeSammel, erstellt: manifest.erstellt };
 console.log(JSON.stringify(erg));
 process.exit(gleich === manifest.dateien.length && !abweichend && !fehlend && !ueberzaehlig ? 0 : 1);
