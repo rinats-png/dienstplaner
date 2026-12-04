@@ -26,6 +26,14 @@ Pfade, die nicht schon in den Quellen stehen.
 - Z8, Z10 und `LOKAL_VERSCHLUESSELN=ja` (E8 §E, S6 C) gehören **nicht** in diesen Ablauf.
 - Es gelten nur synthetische Prüfbetriebe.
 
+**Compose-Aufruf (einziger in diesem Blatt, W-2):** im App-Verzeichnis `/opt/apps/centric-dienstplanung` mit `compose.yml` und
+`compose.override.yml` (`CLAUDE.md`, Abschnitt „Betrieb“):
+
+    cd /opt/apps/centric-dienstplanung
+    docker compose -f compose.yml -f compose.override.yml up -d --pull never --force-recreate centric-dp-web
+
+Wo dieses Blatt „Container neu erzeugen“ sagt, ist genau dieser Aufruf gemeint.
+
 Widersprüche zwischen den Quellen stehen gesammelt in Abschnitt 10. Wo ein Widerspruch einen Schritt betrifft, steht dort ein
 Verweis (**→ W-n**).
 
@@ -62,7 +70,7 @@ Verweis (**→ W-n**).
 
 | | |
 |---|---|
-| **Was** | E8 §D.3. Vorher macht KO eine Kopie der `.env` nach dem Muster `.env.vor-<UTC>` (BS Schritt 3, DD §7a). Danach entfernt er die Zeile `CENTRIC_ADMIN` und führt `docker compose up -d --force-recreate` aus (→ W-2). |
+| **Was** | E8 §D.3. Vorher macht KO eine Kopie der `.env` nach dem Muster `.env.vor-<UTC>` (BS Schritt 3, DD §7a). Danach entfernt er die Zeile `CENTRIC_ADMIN` und führt `docker compose -f compose.yml -f compose.override.yml up -d --pull never --force-recreate centric-dp-web` aus (→ W-2). |
 | **Erwartung** | Die Kontrolle aus Schritt 2 erneut: jetzt `Ursprungsschlüssel nicht gesetzt`, sonst unverändert. `/gesund` antwortet ohne „kritisch“. Der Container ist healthy. |
 | **Abbruch** | Der Container wird nicht healthy, `/gesund` meldet „kritisch“, oder die Kontrolle weicht ab. |
 | **Rückweg** | `.env.vor-<UTC>` zurückkopieren und den Container neu erzeugen. Dann gilt wieder der Stand nach Schritt 2. |
@@ -80,7 +88,7 @@ und das ist ALT für den Rückweg.
 | 4c Probe auf Kopien | `data/` und `zustand/` in ein Verzeichnis aus `mktemp -d` kopieren; das neue Bild ohne Netz auf den Kopien starten (Muster: DD §9, `docker run --rm --network none --read-only --cap-drop ALL --user 1000:1000`) | `/gesund` 200; Startlog ohne Fehler; Bestände lesbar | ein 5xx, Fehler im Start oder EACCES/EROFS | Kopien und Probecontainer löschen; Produktion unberührt |
 | 4d Sicherung | `~/centric-sicherung/sicherung-ausser-haus.sh` (SI; DD §8) | Exit 0; `status.json` meldet `ergebnis: ok` | Exit ≠ 0 | nicht weiter; nichts gewechselt |
 | 4e Rückwegsatz | `.vor-<ST>/` als Kopie von `data`, `zustand`, `.env` und `compose.override.yml` bei gestopptem Dienst bzw. aus der Sicherung 4d; ALT in `~/letzte-umstellung.txt` (Muster `CENTRIC-STAND.md`). Die verschlüsselte Fassung (`rueckweg-sichern.sh`, SI 2.10 Punkt 7) folgt erst in Schritt 6 (→ W-8). | Der Satz ist vollständig; Größe und Dateizahl stimmen mit dem Original überein | eine Kopie scheitert oder der Platz reicht nicht | Satz neu anlegen; noch nichts gewechselt |
-| 4f Wechsel | Bildverweis in der `.env` bzw. `compose.override.yml` auf das neue Bild setzen und `docker compose up -d --pull never centric-dp-web` ausführen (BS Schritt 3, → W-2, W-3) | healthy; die laufende Bild-ID ist das neue Bild; Prüfungen aus BS Schritt 3 („Danach prüfen“): `/gesund` `{"status":"ok"}`, Startseite 200, Log ohne Fehler, Caddy-Log ohne Fehler | nicht healthy innerhalb der Wartezeit (DA Schritt 7: mindestens 90 s), ein 5xx, Fehler im Log | **R0** `./abschalten.sh` (BH §4), dann Rückweg: `.env`/`compose.override.yml` aus `.vor-<ST>` und ALT `5a1dca7b` starten; `data/` und `zustand/` bleiben (AL §4: ALT verträgt beide) |
+| 4f Wechsel | Bildverweis in der `.env` bzw. `compose.override.yml` auf das neue Bild setzen und `docker compose -f compose.yml -f compose.override.yml up -d --pull never --force-recreate centric-dp-web` ausführen (BS Schritt 3, → W-2, W-3) | healthy; die laufende Bild-ID ist das neue Bild; Prüfungen aus BS Schritt 3 („Danach prüfen“): `/gesund` `{"status":"ok"}`, Startseite 200, Log ohne Fehler, Caddy-Log ohne Fehler | nicht healthy innerhalb der Wartezeit (DA Schritt 7: mindestens 90 s), ein 5xx, Fehler im Log | **R0** `./abschalten.sh` (BH §4), dann Rückweg: `.env`/`compose.override.yml` aus `.vor-<ST>` und ALT `5a1dca7b` starten; `data/` und `zustand/` bleiben (AL §4: ALT verträgt beide) |
 | 4g Sicherung danach | wie 4d; `CENTRIC_PROD_IMAGE` auf das neue Bild setzen (DD §8) | Exit 0, `bild` = neue Bild-ID | Exit ≠ 0 | Ursache klären; das Bild läuft weiter |
 | 4h Schalter | `.env` gegen `docs/acc45/RELEASE-SCHALTER.json` lesen; AL §3 | kein `schalter-aus` an; `CENTRIC_KONTOWIEDERHERSTELLUNG` aus; die beiden neuen Namen fehlen | ein neuer Schalter steht auf an | Zeile entfernen, Container neu erzeugen |
 
@@ -135,46 +143,56 @@ zurück.
 
 ---
 
-## 10. Widersprüche zwischen den Quellen (benannt, nicht aufgelöst)
+## 10. Widersprüche zwischen den Quellen
 
-- **W-1 Kontrollskript und laufendes Bild.**
+Stand nach Rückmeldung des Koordinators: W-1 angenommen, W-2 und W-6 bereinigt, die übrigen offen.
+
+- **W-1 Kontrollskript und laufendes Bild.** **Angenommen (Koordinator, W77): Wechsel nach dem Deploy, Schritt 5.**
   - E8 §A.2 legt fest: Getauscht wird erst nach E-8.
   - Der Auftrag W77 setzt den Tausch **vor** das gebündelte Deploy.
   - Die Repository-Fassung `258295e5…` importiert `verwalterAblaufLage` und `VERWALTER_HINWEIS_TAGE` aus `server/lib/verwalter.mjs`. Die gibt es erst ab W55 (13a20b6a). Das ist **nicht** im live laufenden `5a1dca7b` (geprüft mit `git merge-base --is-ancestor` und mit `git show 5a1dca7b:server/lib/verwalter.mjs`).
   - Auf dem alten Bild bricht die neue Fassung deshalb mit einem Importfehler ab.
-  - Dieses Blatt setzt den Tausch hinter das Deploy (Schritt 5). Die Reihenfolge entscheidet KO.
+  - Dieses Blatt setzt den Tausch hinter das Deploy (Schritt 5).
   - Ebenso gilt die „zweite Zeile der Kontrolle (ab W55)“ aus E8 §D.4 erst nach Schritt 4/5.
-- **W-2 Compose-Aufruf.** Die Quellen nennen drei Formen:
-  - E8 §D.3: `docker compose up -d --force-recreate`, ohne Dienstnamen und ohne `--pull never`.
-  - BS Schritt 3: `docker compose up -d --pull never centric-dp-web`.
-  - DD §9: `docker compose -f compose.yml -f compose.lokal.yml up -d --pull never centric-dp-web`.
-  - Laut `CLAUDE.md` liegt im App-Verzeichnis `compose.override.yml`, nicht `compose.lokal.yml`.
-  - Welche Dateien und welcher Bildverweis live gelten, sagt keine Quelle eindeutig.
-- **W-3 Bild per Digest oder lokal gebaut.**
+- **W-2 Compose-Aufruf.** **Bereinigt (W77):** ein Aufruf, oben unter „Compose-Aufruf“.
+  - Angeglichen in den lebenden Anleitungen: E8 §D.3 (vorher ohne Dienst und ohne `--pull never`), DD §9 (vorher mit
+    `compose.lokal.yml`, die es im App-Verzeichnis nicht gibt) und BH §7/§8 (drei Stellen).
+  - BS Schritt 3 ruft Compose im App-Verzeichnis ohne `-f` auf. Compose lädt `compose.override.yml` dann von selbst; die
+    Wirkung ist dieselbe, nur ohne `--force-recreate`. BS ist eine lebende Anleitung und verweist jetzt auf dieses Blatt.
+  - **Veraltet, nicht umgeschrieben** (historische Berichte und Nachweise): `docs/PRE-PRODUCTION-GATE.md` (Umstellung
+    10.10.), `docs/PHASE-A1-STAGING-REPORT.md`, `docs/acc45/wp03-nachweis.md`, `docs/acc45/ABNAHME-V4-*.md`. Sie gelten
+    nur für ihren damaligen Stand.
+  - **Neu gefunden, offen:** `deploy/freigabe-lib.sh` ruft `docker compose --project-directory … -f …/compose.yml` auf, also
+    **ohne** `compose.override.yml`. `deploy.sh`, `ruecksprung.sh` und `abschalten.sh` würden die Einstellungen der Override-
+    Datei (etwa einen dort gesetzten Bildverweis) nicht sehen. Die Skripte sind laut DA noch nicht eingerichtet; geändert
+    ist nichts. **offen, Entscheidung Koordinator bzw. Betreiber.**
+- **W-3 Bild per Digest oder lokal gebaut.** **offen, Entscheidung Koordinator bzw. Betreiber.**
   - BS Schritt 3 und DA (WP-03) erlauben auf der Produktion nur ein Bild per Digest aus `FREIGEGEBENE-IMAGES.md`, „nie ein Kennzeichen“.
   - Live läuft aber ein auf dem VPS gebautes `centric-dp:5a1dca7b` (`CENTRIC-STAND.md`), und DD §8 nennt dafür die Bild-ID.
   - Für das gebündelte Deploy „Bau auf dem VPS“ gibt es **kein** zusammenhängendes Blatt im Repository.
-  - DD beginnt bei §7 und verweist auf „Abschnitte 0–5“, die in der Datei fehlen. Die Schritte 4b–4e oben sind deshalb aus der Praxis in `CENTRIC-STAND.md` und den Berichten zusammengesetzt (Probestart auf Datenkopie, Sicherung vor und nach, `.vor-<ST>`, ALT in `~/letzte-umstellung.txt`), nicht aus einer Anleitung.
+  - DD begann bei §7 und verwies auf „Abschnitte 0–5“, die in der Datei fehlen. **Bereinigt (W77):** DD verweist jetzt auf
+    dieses Blatt (Schritt 4). Die Schritte 4b–4e oben sind aus der Praxis in `CENTRIC-STAND.md` und den Berichten zusammengesetzt (Probestart auf Datenkopie, Sicherung vor und nach, `.vor-<ST>`, ALT in `~/letzte-umstellung.txt`), nicht aus einer Anleitung.
   - `deploy.sh` (DA) ist laut DA „nicht eingerichtet“.
-- **W-4 `CENTRIC_ADMIN` nach E-8.**
+- **W-4 `CENTRIC_ADMIN` nach E-8.** **offen, Entscheidung Koordinator bzw. Betreiber.**
   - MP §3 verlangt `CENTRIC_ADMIN` als Verwalterschlüssel für die Modulprüfung.
   - Schritt 3 entfernt `CENTRIC_ADMIN` aus der `.env`.
   - Gemeint ist in MP die Shell-Variable mit dem **neuen** Verwalterschlüssel aus dem Passwortmanager (`read -s`), nicht der Ursprungsschlüssel.
   - Beide tragen denselben Namen. Das steht in keiner Quelle ausdrücklich.
-- **W-5 Wer führt die Modulprüfung aus, und gibt es Staging?**
+- **W-5 Wer führt die Modulprüfung aus, und gibt es Staging?** **offen, Entscheidung Koordinator bzw. Betreiber.**
   - MP: „nur der Betreiber, … erst nach E-8“ und „Staging zuerst, dann die Produktion“.
   - Ein laufendes Staging nennt `CENTRIC-STAND.md` nicht. BS §5.5 beschreibt es nur als Möglichkeit.
   - Der Auftrag nennt die Modulprüfung als Schritt in der Kette, ohne die Rolle festzulegen.
-- **W-6 Verwalterschlüssel 365 oder 90 Tage.**
-  - DD §9 zeigt einen `curl` mit `"tage":365`.
-  - Seit W55 stellt der Server höchstens 90 Tage aus (E8 §A.2, AL §3).
-  - DD §9 ist für die Erneuerung durch E-8 abgelöst, steht aber unverändert im Repository.
-- **W-7 Sicherung vor E-8 oder vor dem Deploy.**
+- **W-6 Verwalterschlüssel 365 oder 90 Tage.** **Bereinigt (W77):** DD §9 zeigt jetzt `"tage":90` mit Fundstelle
+  [ENTSCHEIDUNG-BETREIBER-2026-12-04-0900.md](ENTSCHEIDUNG-BETREIBER-2026-12-04-0900.md) **Nr. 5** („90 Tage Gültigkeit
+  für künftige Ausstellungen bestätigt“). Der Auftrag nannte Nr. 6; in der Datei steht der Punkt unter Nr. 5.
+  - DD §9 ist für die Erneuerung durch E-8 abgelöst (`zugaenge-erneuern.py`). Das Skript selbst schickt unverändert 365
+    (geprüfte Prüfsumme); der Server kürzt auf 90 (E8 §A.2).
+- **W-7 Sicherung vor E-8 oder vor dem Deploy.** **offen, Entscheidung Koordinator bzw. Betreiber.**
   - E8 §A.1 verlangt eine Sicherung vor E-8.
   - Die Deploy-Praxis verlangt eine Sicherung unmittelbar vor dem Wechsel und eine danach.
   - MP §4.1 verlangt eine gelaufene Tagessicherung.
   - Keine Quelle sagt, ob eine Sicherung mehrere dieser Zwecke abdecken darf. Dieses Blatt führt sie getrennt (Schritt 0, 4d, 4g).
-- **W-8 Rückwegsatz im Klartext.**
+- **W-8 Rückwegsatz im Klartext.** **offen, Entscheidung Koordinator bzw. Betreiber.**
   - Die Deploy-Praxis legt `.vor-<ST>/` als Klartextkopie an (`cp -a`).
   - SI 2.10 Punkt 7 und S6 C.3 verlangen dazu die verschlüsselte Fassung (`rueckweg-sichern.sh`).
   - Das geht aber erst, wenn K aus Schritt 6 existiert, also **nach** dem Deploy.
