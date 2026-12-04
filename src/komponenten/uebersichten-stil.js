@@ -18,7 +18,8 @@ export const uebersichtStil = () => `
 .uv-6{grid-template-columns:repeat(6, minmax(0, 1fr));}   /* 01 Ablauf: sechs Schritte in einer Reihe (W3-Abgleich) */
 .uv-pruef{grid-template-columns:repeat(3, minmax(0, 1fr));}
 .uv-pruef .uv-befunde{grid-column:3; grid-row:1 / span 2;}
-.uv-sp{grid-template-columns:minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr); align-items:start;}
+.uv-sp{grid-template-columns:minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr); align-items:stretch;}
+.uv-sp > div{align-self:start;}   /* W111 (Referenz 12): Rundenkarte und „Eingetragen“ über die volle Höhe, die Mitte oben */
 .uv-2-1{grid-template-columns:minmax(0, 2fr) minmax(0, 1fr); align-items:start;}
 .uv-k{background:var(--st-kachel); border-radius:var(--st-r); box-shadow:var(--schatten); padding:22px; min-width:0;
   display:flex; flex-direction:column; gap:16px; color:var(--st-text);}
