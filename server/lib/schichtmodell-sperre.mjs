@@ -25,14 +25,32 @@
    Wert — Raum anlegen (daten.mjs) und Betrieb anlegen (rechte.mjs) verwerfen ihn vorher. Das Feld geht nie hinaus
    (nicht im Katalog von sicht.mjs); /einrichten/wirkungsbeginn zeigt es je Betrieb.
    Ohne Nebenwirkung beim Laden (anders als schichtmodell-wirkung.mjs).
+
+   W71 P6 (3) [S], Nachweis („Stichtag dokumentiert“, Betreiberentscheidung 03.12.): Wer den Wert neu festschreibt, legt
+   daneben NACHWEIS_FELD ab — { am, durch, grundlage: { stichtag, beobachtungstag, letzterGeschuetzterMonat, wirkungsbeginn } }.
+   durch = Schreibvorgang (bestandSchreiben/teileSchreiben, auch „erste Beobachtung“), am = Zeitpunkt am Server. Der
+   Nachweis folgt denselben Regeln wie der Wert: aus dem gespeicherten Stand übernommen (auch ein fehlender bleibt fehlend,
+   kein nachträglich erfundener), nur bei einer Rücksicherung in einen leeren Raum mitgebracht, sonst verworfen. Er geht
+   nie hinaus (nicht im Katalog, NUR_SERVER im Teilweg; Raum/Betrieb anlegen verwerfen ihn); /einrichten zeigt ihn.
    ========================================================================== */
-import { stichtagGueltig, wirkungsbeginnBetrieb, WIRKUNG_AB_FELD } from "./fachpruefung.mjs";
+import { stichtagGueltig, wirkungsbeginnBetrieb, geschuetzteMonate, WIRKUNG_AB_FELD } from "./fachpruefung.mjs";
 import { schichtmodellWirkungWirksam, schichtmodellWirkungAb } from "./schalter.mjs";
 import { betriebstag } from "./betriebszeit.mjs";
 
 export { WIRKUNG_AB_FELD };
+export const NACHWEIS_FELD = "schichtmodellWirkungNachweis";
 const objekt = (/** @type {any} */ x) => !!x && typeof x === "object" && !Array.isArray(x);
 const hatFeld = (/** @type {any} */ x) => objekt(x) && Object.prototype.hasOwnProperty.call(x, WIRKUNG_AB_FELD);
+const nachweisVon = (/** @type {any} */ x) => (objekt(x) && objekt(x[NACHWEIS_FELD]) ? x[NACHWEIS_FELD] : undefined);
+
+/** Der Nachweis einer neuen Festschreibung (rein). @param {any} m gespeicherter Stand des Betriebs (Grundlage) */
+function nachweisNeu(m, stichtag, tag, ergebnis, durch, jetzt) {
+  const g = geschuetzteMonate(m);
+  const letzter = g.length ? g[g.length - 1] : null;
+  return { am: jetzt, durch: typeof durch === "string" && durch.trim() ? durch.trim().slice(0, 200) : "unbekannt",
+    grundlage: { stichtag, beobachtungstag: /^\d{4}-\d{2}-\d{2}$/.test(String(tag)) ? tag : null,
+      letzterGeschuetzterMonat: letzter ? { monat: letzter.monat, arten: [...letzter.arten] } : null, wirkungsbeginn: ergebnis } };
+}
 
 /* Der Beobachtungstag (Berlin). Prüfungen setzen ihn fest (wirkungsbeginnHeuteSetzen), sonst hinge ihr Ergebnis vom Kalender ab. */
 let heuteQuelle = () => betriebstag(new Date());
@@ -65,9 +83,11 @@ export const stichtagJeBetrieb = (/** @type {any} */ m) => { try { return wirkun
  *   sonst                                    → kein Feld (ein mitgeschicktes fällt weg)
  * @param {any} alt gespeicherter Bestand (oder Kern) vor dem Schreibvorgang; null = keiner
  * @param {any} neu zu schreibender Bestand (oder Kern)
- * @param {{ wirksam?: boolean, stichtag?: string | null, heute?: string }} [opt]
+ * Daneben der Nachweis (NACHWEIS_FELD): bei neuer Festschreibung neu (wer = durch, wann = jetzt), sonst wie der Wert.
+ * @param {{ wirksam?: boolean, stichtag?: string | null, heute?: string, durch?: string, jetzt?: string }} [opt]
  */
-export function wirkungsbeginnFestschreiben(alt, neu, { wirksam = schichtmodellWirkungWirksam(), stichtag = schichtmodellWirkungAb(), heute: tag = heute() } = {}) {
+export function wirkungsbeginnFestschreiben(alt, neu, { wirksam = schichtmodellWirkungWirksam(), stichtag = schichtmodellWirkungAb(), heute: tag = heute(),
+  durch = undefined, jetzt = undefined } = {}) {
   if (!objekt(neu) || !Array.isArray(neu.mandanten)) return neu;
   const an = wirksam === true && stichtagGueltig(stichtag);
   /** @type {Map<any, any>} */ const vorher = new Map();
@@ -76,16 +96,21 @@ export function wirkungsbeginnFestschreiben(alt, neu, { wirksam = schichtmodellW
   const mandanten = neu.mandanten.map((/** @type {any} */ x) => {
     if (!objekt(x)) return x;
     const a = vorher.get(x.id);
-    let soll;
-    if (a && hatFeld(a)) soll = a[WIRKUNG_AB_FELD];
-    else if (!a && stichtagGueltig(x[WIRKUNG_AB_FELD])) soll = x[WIRKUNG_AB_FELD];
-    else if (an) soll = wirkungsbeginnBetrieb(a || x, /** @type {string} */ (stichtag), tag);
-    else soll = undefined;
+    let soll, nw;
+    if (a && hatFeld(a)) { soll = a[WIRKUNG_AB_FELD]; nw = nachweisVon(a); }
+    else if (!a && stichtagGueltig(x[WIRKUNG_AB_FELD])) { soll = x[WIRKUNG_AB_FELD]; nw = nachweisVon(x); }
+    else if (an) {
+      soll = wirkungsbeginnBetrieb(a || x, /** @type {string} */ (stichtag), tag);
+      nw = nachweisNeu(a || x, stichtag, tag, soll, durch, typeof jetzt === "string" ? jetzt : new Date().toISOString());
+    } else { soll = undefined; nw = undefined; }
     const hat = hatFeld(x);
-    if (soll === undefined ? !hat : hat && x[WIRKUNG_AB_FELD] === soll) return x;
+    const wertGleich = soll === undefined ? !hat : hat && x[WIRKUNG_AB_FELD] === soll;
+    const hatNw = objekt(x) && Object.prototype.hasOwnProperty.call(x, NACHWEIS_FELD);
+    const nwGleich = nw === undefined ? !hatNw : hatNw && (x[NACHWEIS_FELD] === nw || JSON.stringify(x[NACHWEIS_FELD]) === JSON.stringify(nw));
+    if (wertGleich && nwGleich) return x;
     geaendert = true;
-    if (soll === undefined) { const { [WIRKUNG_AB_FELD]: _weg, ...rest } = x; return rest; }   // eslint-disable-line no-unused-vars
-    return { ...x, [WIRKUNG_AB_FELD]: soll };
+    const { [WIRKUNG_AB_FELD]: _weg, [NACHWEIS_FELD]: _nw, ...rest } = x;   // eslint-disable-line no-unused-vars
+    return { ...rest, ...(soll === undefined ? {} : { [WIRKUNG_AB_FELD]: soll }), ...(soll === undefined || nw === undefined ? {} : { [NACHWEIS_FELD]: nw }) };
   });
   return geaendert ? { ...neu, mandanten } : neu;
 }
@@ -100,7 +125,7 @@ export function wirkungsbeginnUebersicht(bestand, { wirksam = schichtmodellWirku
   return (objekt(bestand) && Array.isArray(bestand.mandanten) ? bestand.mandanten : []).filter(objekt).map((/** @type {any} */ m) => {
     const kopf = { id: m.id ?? null, name: typeof m.name === "string" ? m.name : null };
     if (hatFeld(m)) return stichtagGueltig(m[WIRKUNG_AB_FELD])
-      ? { ...kopf, stand: "festgeschrieben", wirkungsbeginn: m[WIRKUNG_AB_FELD] }
+      ? { ...kopf, stand: "festgeschrieben", wirkungsbeginn: m[WIRKUNG_AB_FELD], nachweis: nachweisVon(m) ?? null }
       : { ...kopf, stand: "ungueltig", wirkungsbeginn: null };
     return { ...kopf, stand: "offen", wirkungsbeginn: null,
       ...(an ? { vorschau: wirkungsbeginnBetrieb(m, /** @type {string} */ (stichtag), tag) } : {}) };

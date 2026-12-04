@@ -816,6 +816,9 @@ export const BETRIEB = {
   /* W9-Lohn 4 (W10 M-14): Zuschlagsbasis je Art — Leitung und Planung sehen sie (Vorschau, Editor, Export rechnen mit
      der gespeicherten Basis wie der Abschluss); Beschäftigte und Betriebsrat nicht. */
   zuschlagsbasis: [WEG, WEG],
+  /* W71 S6: Verlauf der Zuschlagsregeln (wer, wann, alt → neu) — für Leitung und Planung (VOLL_BETRIEB), nicht für
+     Beschäftigte, Betriebsrat und Schichtverantwortung. */
+  zuschlaegeVerlauf: [WEG, WEG],
 
   /* Altnamen aus früheren Fassungen, von keiner Ansicht gelesen. */
   aushaenge: [WEG, WEG], checklisten: [WEG, WEG], listeneintraege: [WEG, WEG],

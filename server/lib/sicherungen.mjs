@@ -30,6 +30,7 @@ export { NACHARBEIT_HINWEIS };
 import { moduldatenBeiWiederherstellung } from "./modulschreibwege.mjs";
 import { RUECKGAENGIG_FELD } from "./planer-rueckgaengig.mjs";
 import { lohnfreigabeAusGespeichert } from "./lohnfreigabe-person.mjs";
+import { lohnartenEditorAn } from "./schalter.mjs";
 
 /* Wer Sicherungen seines Betriebs anlegen und sehen darf. Die Leitung
    verwaltet den Betrieb; `kunde` ist der eigene Probierraum mit allen
@@ -289,6 +290,11 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
   /* Zuschlagsbasis (W9-Lohn 4, W10 M-14): entsteht nur über POST /api/zuschlagsbasis (mit Verlauf) — eine Sicherung dreht sie
      nicht zurück; sie bleibt, wie sie heute ist. */
   if ("zuschlagsbasis" in alt) zurueck.zuschlagsbasis = alt.zuschlagsbasis; else delete zurueck.zuschlagsbasis;
+  /* Zuschlagsregeln (W71 S6): Der Verlauf bleibt der heutige — eine Sicherung löscht keine Änderung aus ihm. Mit
+     CENTRIC_LOHNARTEN_EDITOR entstehen auch die Regeln nur über POST /api/zuschlagsregeln (mit Verlauf); dann dreht die
+     Sicherung sie nicht zurück. */
+  if ("zuschlaegeVerlauf" in alt) zurueck.zuschlaegeVerlauf = alt.zuschlaegeVerlauf; else delete zurueck.zuschlaegeVerlauf;
+  if (lohnartenEditorAn()) { if ("zuschlaege" in alt) zurueck.zuschlaege = alt.zuschlaege; else delete zurueck.zuschlaege; }
 
   /* Planfreigabe (WP-23): Die Pflicht samt Wann/Wer gilt weiter, wie sie heute ist — eine alte
      Sicherung (vor WP-23 oder vor der Aktivierung) schaltet den Entwurfsschutz nicht still ab.

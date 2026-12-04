@@ -41,6 +41,7 @@ import { schichtmodellWirkungAktiv, schichtmodellWirkungAm, schichtmodellLageAm,
 import { schreibumfang, darf, SCHREIBEN_VOLL, eigeneEinheit, einheitAm as einheitAmRechte } from "./rechte.mjs";
 import { SICHTFENSTER } from "./sicht.mjs";
 import { addDays } from "./regelwerk.mjs";
+import { planFreigabeAktiv, istEntwurfstag } from "./planfreigabe.mjs";
 
 const liste = (w) => (Array.isArray(w) ? w : []).filter((x) => x && typeof x === "object");
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
@@ -56,13 +57,21 @@ const betriebsLage = (l) => l.art === "ohne" || (l.art === "dienst" && l.quelle 
 
 /**
  * Der gerechnete Dienst für eine Teilrolle (GET /api/bestand), oder null (AUS, keine Daten).
+ * W71 P2-31 Variante B [S] (Betreiberentscheidung 03.12. A-3, IMP-6 B4): Für Beschäftigte gehen Entwurfstage als null
+ * hinaus — dieselbe Regel wie planOhneEntwurf (sicht.mjs) für die Abweichungen: nur mit aktiver Planfreigabe, ein Tag
+ * nach heute in einem nicht freigegebenen Monat (planfreigabe.mjs, istEntwurfstag). Ihre Oberfläche zeigt dort ohnehin
+ * keinen Plan; die Antwort trug aber den gerechneten Dienst, etwa eine noch nicht freigegebene Umstellung auf ein anderes
+ * Modell. Schichtverantwortung und Betriebsrat sehen Entwürfe wie in der Sicht.
  * @param {any} roh gespeicherter eigener Betrieb (mit Zuordnungen und Modellen)
  * @param {any} sicht derselbe Betrieb in der Sicht der Rolle (bestimmt, welche Personen vorkommen dürfen)
  * @param {string} heute JJJJ-MM-TT (Europe/Berlin)
+ * @param {{ rolle?: string }} [o] Rolle der Sitzung
  * @returns {null | { von: string, bis: string, personen: Record<string, any[]> }}
  */
-export function schichtfolgeFuerSicht(roh, sicht, heute, fenster = SICHTFENSTER) {
+export function schichtfolgeFuerSicht(roh, sicht, heute, fenster = SICHTFENSTER, o = {}) {
+  const rolle = o && typeof o === "object" ? o.rolle : undefined;
   if (!schichtmodellWirkungAktiv() || !roh || !sicht || typeof heute !== "string" || !TAG.test(heute)) return null;
+  const entwurfVerbergen = rolle === "mitarbeiter" && planFreigabeAktiv(roh);
   const von = addDays(heute, -fenster.vorTage), bis = addDays(heute, fenster.nachTage);
   const sichtbar = new Set(liste(sicht.personen).filter((p) => p.id !== undefined && p.id !== null).map((p) => String(p.id)));
   /** @type {Record<string, any[]>} */
@@ -71,6 +80,7 @@ export function schichtfolgeFuerSicht(roh, sicht, heute, fenster = SICHTFENSTER)
     if (!sichtbar.has(String(p.id)) || folgtNurBetriebsmodell(p) || p.springer || p.imSchichtdienst === false) continue;
     const reihe = [];
     for (let d = von; d <= bis; d = addDays(d, 1)) {
+      if (entwurfVerbergen && istEntwurfstag(roh, d, heute)) { reihe.push(null); continue; }   // P2-31 B: Entwurfstag
       const l = schichtmodellLageAm(roh, p, d);
       if (!schichtmodellWirkungAm(d, roh) || betriebsLage(l)) { reihe.push(null); continue; }   // vor dem Stichtag (P2-27): Betriebsmodell
       const r = l.art === "dienst" && l.dienstId ? String(l.dienstId) : "-";

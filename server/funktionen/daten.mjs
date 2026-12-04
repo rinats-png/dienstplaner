@@ -45,6 +45,7 @@ import { demoAn, teilwegAn, abschlussSegmentweiseAn, abschlussOhneSperreAn, schi
   zweiteFreigabeAn, zweiteFreigabeFuer, stornoFuer, folgemonateFuer, lohnStichtagRoh, ausnahmeGesetzlichAn, lohnfreigabePersonAn } from "../lib/schalter.mjs";
 import { lohnartenSetzen, mehrarbeitFormDunkel, lohnartenEinlass } from "../lib/lohnarten.mjs";
 import { zuschlagsbasisSetzen, zuschlagsbasisDunkel } from "../lib/zuschlagsbasis.mjs";
+import { zuschlagsregelnSetzen, ohneZuschlagsverlauf } from "../lib/zuschlagsregeln.mjs";
 import { wirkungsbeginnServer } from "../lib/schichtmodell-sperre.mjs";
 /* IMP-6 Planwirkung: Quelle der Planrechnung = CENTRIC_SCHICHTMODELL_WIRKUNG (Vorgabe aus; auch ohne server.mjs). */
 import "../lib/schichtmodell-wirkung.mjs";
@@ -123,7 +124,7 @@ import { eigenkontakte, EIGENKONTAKT_MELDUNG } from "../lib/lohnfreigabe-eigenko
 import { einzelrechtGueltig, einzelrechtStand, einzelrechtVergabeMs, personAngelegtMs, EINZELRECHT_ROLLEN,
   MINDESTALTER_TAGE, WARTEN_TAGE, lohnfreigabeVerwerfen, lohnfreigabeAusGespeichert, widerrufPruefwert } from "../lib/lohnfreigabe-person.mjs";
 import { zugangVon, zugangKennung, zugangPruefen, zugangAltGenug, personHatAltenZugang, widerrufbuchLaden, widerrufEintragen,
-  rechtMeldungen } from "../lib/lohnfreigabe-zugang.mjs";
+  rechtMeldungen, buchStand } from "../lib/lohnfreigabe-zugang.mjs";
 
 /* ==========================================================================
    DATENSPEICHER
@@ -999,8 +1000,9 @@ async function behandeln(req, context, ctx) {
           if (!x || typeof x !== "object") return x;
           /* Ebenso die Rückgängig-Daten der Planvorschlag-Übernahme (WP-I7 Stufe 2, nur die Server-Aktion planer-aktion.mjs)
              und der Wirkungsbeginn der Schichtmodelle (E-9, nur der Server schreibt ihn fest: schichtmodell-sperre.mjs). */
-          const { monatsabschluss: _ma, istEingefroren: _ie, planerRueckgaengig: _pr, schichtmodellWirkungAb: _wa, ...rest } = x;
-          void _ma; void _ie; void _pr; void _wa;
+          const { monatsabschluss: _ma, istEingefroren: _ie, planerRueckgaengig: _pr, schichtmodellWirkungAb: _wa,
+            schichtmodellWirkungNachweis: _wn, ...rest } = x;
+          void _ma; void _ie; void _pr; void _wa; void _wn;
           return rest;
         }) }
         : angeglichen;
@@ -1012,7 +1014,8 @@ async function behandeln(req, context, ctx) {
         const laF = laE.findIndex((x) => "grund" in x);
         if (laF >= 0) return antwort({ fehler: "Der Bestand ist ungültig.", text: laE[laF].grund, feld: `mandanten[${laF}].lohnarten` }, 422);
         /* W9-Lohn 4: die Zuschlagsbasis (mit Verlauf) entsteht nur über POST /api/zuschlagsbasis — aus dem Inhalt verworfen. */
-        neuerBestand = { ...neuerBestand, mandanten: laE.map((x) => zuschlagsbasisDunkel(x.mandant)) };
+        /* W71 S6: der Verlauf der Zuschlagsregeln ebenso — nur POST /api/zuschlagsregeln schreibt ihn. */
+        neuerBestand = { ...neuerBestand, mandanten: laE.map((x) => ohneZuschlagsverlauf(zuschlagsbasisDunkel(x.mandant))) };
       }
       /* G9 (Review N3): eigener Inhalt durchläuft dieselbe Paketregel wie der Betreiber-PUT —
          Pakete unter Zustand 5 nur mit Pilot, Pilot/Zustimmungen/Grundlagen mit Servertag.
@@ -1747,7 +1750,8 @@ async function behandeln(req, context, ctx) {
         ...(() => {
           if (!schichtmodellWirkungWirksam() || vollsichtSchichtmodelle(s.rolle) || s.rolle === "betreiber" || s.nurSicherung) return {};
           const roh = eigenerMandant(angeglichenG, s);
-          const f = roh ? schichtfolgeFuerSicht(roh, sichtBetrieb(sichtG, roh.id), heuteBerlin()) : null;
+          /* P2-31 B: mit der Rolle — Beschäftigte ohne Entwurfstage. */
+          const f = roh ? schichtfolgeFuerSicht(roh, sichtBetrieb(sichtG, roh.id), heuteBerlin(), undefined, { rolle: s.rolle }) : null;
           return f ? { schichtfolgeServer: f } : {};
         })(),
         geaendert: mit.zeit, durch: mit.durch });
@@ -2435,6 +2439,8 @@ async function behandeln(req, context, ctx) {
         const erg = await bestandSchreiben(store, s.bestand, zuSchreiben, {
           erwarteterStand: etag ?? null,
           durch: durch || s.name || "unbekannt",
+          /* Opus-Review W71: der Nachweis des Wirkungsbeginns nennt die Sitzung, nie `durch` aus dem Rumpf. */
+          nachweisDurch: `${s.name || "unbekannt"} (${s.rolle || "unbekannt"})`,
           gelesen: jetzt,
         });
 
@@ -3358,6 +3364,44 @@ async function behandeln(req, context, ctx) {
       });
     }
 
+    /* ------------------------ Zuschlagsregeln mit Verlauf (W71 S6) ------------------------
+       Schalter CENTRIC_LOHNARTEN_EDITOR (Vorgabe aus): aus → 404, bevor irgendetwas gelesen wird. Recht wie der Lohnexport
+       (org.edit: Leitung, Kundenrolle); Planung und Beschäftigte 403. Prüfung und Verlauf in lib/zuschlagsregeln.mjs; mit
+       dem Schalter ändert der allgemeine Schreibweg die Regeln nicht (rechte.mjs, zuschlagsregelnAusGespeichert). */
+    if (pfad === "zuschlagsregeln" && req.method === "POST") {
+      if (!lohnartenEditorAn()) return antwort({ fehler: "Nicht gefunden." }, 404);
+      const kR = kennung(req, s);
+      if (!abschlussRecht(s.rolle, "lohnexport")) {
+        await protokoll("schreiben", kR, "abgewiesen", `Zuschlagsregeln · Rolle ${s.rolle}`, wer);
+        return antwort({ fehler: "Keine Schreibberechtigung.", text: "Zuschlagsregeln ändert die Leitung." }, 403);
+      }
+      const bR = await bremse("schreiben", kR);
+      if (!bR.frei) return zuVielAntwort(bR.wartet);
+      const werR = { personId: s.person ?? null, name: s.name || null, rolle: s.rolle };
+      return await unterRaumsperre(s.bestand, async () => {
+        const mitR = await bestandLesenStreng(store, s.bestand);
+        if (!mitR) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
+        const mR = eigenerMandant(mitR.bestand, s);
+        if (!mR) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
+        const r = zuschlagsregelnSetzen(mR, { zuschlaege: rumpf && rumpf.zuschlaege }, werR, new Date());
+        if ("status" in r) {
+          await protokoll("schreiben", kR, "abgewiesen", `Zuschlagsregeln: ${spurGrund(r.grund)}`, wer);
+          return antwort({ fehler: r.grund }, r.status);
+        }
+        const ergR = await bestandSchreiben(store, s.bestand,
+          { ...mitR.bestand, mandanten: mitR.bestand.mandanten.map((x) => (x === mR ? r.mandant : x)) },
+          { erwarteterStand: mitR.stand, durch: s.name || "Zuschlagsregeln" });
+        if (!ergR.ok) {
+          await protokoll("schreiben", kR, "konflikt", "Zuschlagsregeln", wer);
+          return antwort({ fehler: "Gerade wurde gleichzeitig gespeichert. Bitte noch einmal versuchen." }, 409);
+        }
+        /* Spur: nur die Kennungen der Regeln, keine Prozentsätze oder Quellen. */
+        await protokoll("schreiben", kR, "erfolg", `Zuschlagsregeln geändert: ${r.geaendert.join(", ")}`, wer);
+        return antwort({ ok: true, zuschlaege: r.mandant.zuschlaege, zuschlaegeVerlauf: r.mandant.zuschlaegeVerlauf,
+          geaendert: r.geaendert, etag: ergR.stand || null });
+      });
+    }
+
     /* ------------------------ Monatsabschluss (WP-16) -----------------------
        Abschließen: Leitung, Planung, Kundenrolle (staff.edit, Vollschreibrecht).
        Wiederöffnen: nur Leitung und Kundenrolle (org.edit), mit Grund. Beides
@@ -3756,6 +3800,45 @@ async function behandeln(req, context, ctx) {
        lf-…) den Namen der Zielperson und ihre selbst bestätigten Kontakte (lib/lohnfreigabe-eigenkontakt.mjs) — nur hier,
        nicht in Lage oder Spur. Ohne Eigenkontakt: leere Liste und die Meldung, dass die Person zuerst einen eigenen
        bestätigten Kontakt hinterlegen muss (die Freigabe ist dann gesperrt). Nur lesend. */
+    /* ------ W72: Liste der Vergaben, die auf die Betreiberfreigabe warten (Betreiberkonsole) ------
+       Nur mit CENTRIC_LOHN_FREIGABE_PERSON (sonst 404), nur der Betreiber mit zweitem Faktor. Je Vergabe Betrieb, Kennung, seit
+       und Stand („wartet“ oder „verfallen“) — ohne Namen, Personenkennung und Kontakt: die stehen nur in der Freigabeansicht
+       (frischer Code, nur „wartet“). Widerrufbuch zuerst (W69-Befund); Vergaben im Buch oder sonst nicht mehr wartend fehlen. */
+    if (pfad === "lohnfreigabe-wartend" && req.method === "GET") {
+      if (!lohnfreigabePersonAn()) return antwort({ fehler: "Nicht gefunden." }, 404);
+      const kW = kennung(req, s);
+      if (s.rolle !== "betreiber" || s.demo === true || s0.zweifaktor !== true) {
+        await protokoll("lohnfreigabe", kW, "abgewiesen", `Lohnfreigaberecht Freigabeliste · Rolle ${s.rolle}`, wer);
+        return antwort({ fehler: "Die wartenden Freigaben sieht nur der Betreiber mit zweitem Faktor.", text: absageText(s.rolle) }, 403);
+      }
+      /* W72 Nacharbeit: dieselbe Frische wie Freigabeansicht und Betreiberfreigabe (Anmeldung jünger als zwanzig Minuten). */
+      if (!frisch(s)) return neuAnmelden();
+      const bW = await bremse("bestandlesen", kW);
+      if (!bW.frei) return zuVielAntwort(bW.wartet);
+      await widerrufbuchLaden();
+      /* W72 Nacharbeit: Ist das Buch nicht nutzbar, gälte jede Vergabe als entzogen — keine stille leere Liste, sondern 503. */
+      if (!buchStand()) {
+        await protokoll("lohnfreigabe", kW, "fehler", "Lohnfreigaberecht Freigabeliste: Widerrufbuch nicht lesbar", wer);
+        return antwort({ fehler: "Das Widerrufbuch ist gerade nicht prüfbar. Keine Liste — bitte später erneut laden.", code: "EINZELRECHT_BUCH" }, 503);
+      }
+      const mitW = await bestandLesenStreng(store, s.bestand);
+      const heuteW = heuteBerlin();
+      const vergaben = [];
+      for (const mW of (mitW && mitW.bestand && Array.isArray(mitW.bestand.mandanten) ? mitW.bestand.mandanten : [])) {
+        if (!mW || typeof mW !== "object") continue;
+        for (const pW of Array.isArray(mW.personen) ? mW.personen : []) {
+          const r = pW && typeof pW === "object" ? pW.lohnfreigabe : null;
+          if (!r || typeof r !== "object" || !r.betreiberFreigabe || r.betreiberFreigabe.status !== "ausstehend" || typeof r.kennung !== "string"
+            || !KENNUNG_FORM.test(r.kennung)) continue;
+          const stand = einzelrechtStand(mW, pW.id, heuteW);
+          if (stand !== "wartet" && stand !== "verfallen") continue;
+          vergaben.push({ mandantId: String(mW.id), betrieb: typeof mW.name === "string" ? mW.name : "", kennung: r.kennung,
+            seit: typeof r.betreiberFreigabe.seit === "string" ? r.betreiberFreigabe.seit : null, stand });
+        }
+      }
+      return antwort({ vergaben });
+    }
+
     if (pfad === "lohnfreigabe-freigabeansicht" && req.method === "POST") {
       if (!lohnfreigabePersonAn()) return antwort({ fehler: "Nicht gefunden." }, 404);
       const kA = kennung(req, s);

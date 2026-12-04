@@ -360,7 +360,8 @@ wie die Personensicht der Schichtverantwortung. Wert: `null` = an diesem Tag Bet
   des Fensters nicht still das Betriebsmodell zeigt. Laut Review #436 (B2) ist das vermeidbar und keine Kategorie B: offene
   Entscheidung **P2-29** vor AN.
 - Entwurfstage der Beschäftigten: `personTag` zeigt dort wie bisher keinen Plan (`sichtEntwuerfe`); die Angabe filtert sie aber
-  nicht (offene Entscheidung **P2-31**).
+  nicht (offene Entscheidung **P2-31**). W71: Variante B gebaut — Beschäftigte (Rolle `mitarbeiter`) bekommen Entwurfstage als
+  `null` (`istEntwurfstag`, wie `planOhneEntwurf`); Schichtverantwortung und Betriebsrat unverändert. Opus-Review offen.
 
 **Oberfläche.** `src/speicher.js` (`lies`) setzt die Angabe allein aus der Antwort (`schichtfolgeServerSetzen`, ungültige Form
 = keine Angabe). `planDienst` und `schichtfolgeAm` (`fachpruefung.mjs`) lesen sie nur im AUS-Zweig der eigenen Rechnung:

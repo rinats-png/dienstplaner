@@ -216,6 +216,42 @@ const NACHTRAG_W55 = {
   ],
 };
 
+/* Nachtrag W71 Z11 (Koordinator 04.12.2026, E-8 „ein personengebundener Betreiberzugang“): In „Selbststarts“ eine Karte,
+   nur wenn /lage mehr als einen aktiven Betreibercode meldet (betreibercodes). Nach dem Muster der W55-Karte: kein Radius,
+   keine neue Farbe (nur C.warn, C.dim), keine neue Form. Rückwärts angewandt ergibt sich die Basis byte-gleich.
+   Prüfung des Inhalts: pruefungen/w71-z11-betreibercodes.test.js. */
+const NACHTRAG_W71 = {
+  datei: "src/ansichten/selbststarts.jsx",
+  stellen: [
+    ["/* W71 Z11 (E-8: ein personengebundener Betreiberzugang): Karte nur, wenn /lage mehr als einen aktiven Betreibercode meldet. */\n"
+      + "export function BetreibercodesHinweis({ lage }) {\n"
+      + "  if (!lage || lage.stufe !== \"warnung\") return null;\n"
+      + "  return (\n"
+      + "    <Card style={{ marginBottom: 20, padding: \"18px var(--pad-x)\", borderColor: C.warn }}>\n"
+      + "      <div style={{ display: \"flex\", alignItems: \"center\", gap: 9, flexWrap: \"wrap\", fontSize: 14 }}>\n"
+      + "        <span>Mehr als ein Betreibercode aktiv</span>\n"
+      + "        <Pill size=\"sm\" tone=\"warn\">{`${lage.aktiv} aktiv`}</Pill>\n"
+      + "      </div>\n"
+      + "      {lage.hinweis && <div style={{ fontSize: 13, color: C.dim, marginTop: 6 }}>{lage.hinweis}</div>}\n"
+      + "    </Card>);\n"
+      + "}\n\n", ""],
+    ["      {stand && <BetreibercodesHinweis lage={stand.betreibercodes} />}\n", ""],
+  ],
+};
+
+/* Nachtrag W72 (Auftrag des Koordinators 04.12.2026): Oberfläche der Betreiberfreigabe des Lohnfreigaberechts in „Selbststarts“ —
+   nur der Import und die Einbindung der eigenen Karte (src/ansichten/lohnfreigabe-freigaben.jsx, dunkel: ohne Schalter 404,
+   dann keine Karte). Kein Radius, keine Farbe, keine neue Form in selbststarts.jsx. Rückwärts angewandt ergibt sich die Basis
+   byte-gleich. Prüfung des Inhalts: pruefungen/w72-freigabeansicht.test.js, Browser: e2e/dunkel-flaechen.spec.mjs (W72). */
+const NACHTRAG_W72 = {
+  datei: "src/ansichten/selbststarts.jsx",
+  stellen: [
+    ["import { LohnfreigabeFreigaben } from \"./lohnfreigabe-freigaben.jsx\";\n", ""],
+    ["      {/* W72: Betreiberfreigabe des Lohnfreigaberechts (dunkel: ohne Schalter 404, dann keine Karte). */}\n"
+      + "      <LohnfreigabeFreigaben />\n", ""],
+  ],
+};
+
 /** Heutiger Quelltext mit den alten Werten der Tabelle (und dem alten Farbliteral) zurückgesetzt. */
 function rueckgerechnet(datei) {
   const stellen = BETREIBER_ZUORDNUNG[datei];
@@ -228,7 +264,7 @@ function rueckgerechnet(datei) {
   if (datei === FARBE.datei) t = t.replace(FARBE.nachher, FARBE.vorher);
   if (datei === NACHTRAG_PILOT.datei)
     for (const [neu, alt] of NACHTRAG_PILOT.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
-  for (const n of [NACHTRAG_S7, NACHTRAG_ANLEGEN, NACHTRAG_RECHNER, NACHTRAG_DETAIL, NACHTRAG_MANDANTEN, NACHTRAG_W52_LAGE, NACHTRAG_W55]) if (datei === n.datei)
+  for (const n of [NACHTRAG_S7, NACHTRAG_ANLEGEN, NACHTRAG_RECHNER, NACHTRAG_DETAIL, NACHTRAG_MANDANTEN, NACHTRAG_W52_LAGE, NACHTRAG_W55, NACHTRAG_W71, NACHTRAG_W72]) if (datei === n.datei)
     for (const [neu, alt] of n.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
   return { text: t, ersetzt: i };
 }

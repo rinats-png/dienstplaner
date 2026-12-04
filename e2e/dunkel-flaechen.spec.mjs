@@ -17,10 +17,12 @@
    5. Stempel-Prüffall bei geteilter Schicht (Nr. 3): „zweites Stempelpaar des geteilten Dienstes — Ist-Zeit zur Prüfung“ unter
       Stempelbefunde für die Leitung; der gültige zweite Abschnitt am Folgetag ist kein Prüffall; Beschäftigte und Betriebsrat haben
       die Ansicht nicht.
+   W72: Seit W72 gibt es die Oberfläche der Betreiberfreigabe in „Selbststarts“ (Liste ohne Namen, Öffnen nur „wartet“, Freigeben mit
+      Kontoadresse und Ausweis, Ablehnen; verfallen ohne Öffnen und ohne Daten) — eigener Block am Ende, axe auf Liste und Ansicht.
    Gegen einen fremden Container (Staging-Gate) gibt es die Testumgebung nicht: dann übersprungen. */
 import { test, expect, anmeldenMitCode, geheZu, axePruefen } from "./hilfen.mjs";
 import { dunkelUmgebung, DUNKEL_PROJEKT } from "./dunkel-testumgebung.mjs";
-import { LF_WARTET, LF_VERFALLEN, GETEILT_PRUEF_TAG, GETEILT_OK_TAG, DUNKEL_ABSCHLUSS_YM } from "./dunkel-seed.mjs";
+import { LF_WARTET, LF_VERFALLEN, LF_FREIGABE, PF3_ADRESSE, GETEILT_PRUEF_TAG, GETEILT_OK_TAG, DUNKEL_ABSCHLUSS_YM } from "./dunkel-seed.mjs";
 import { jetzt } from "./zeitbasis.mjs";
 import { hotp, base32Dekodieren, schrittZu } from "../server/lib/zweifaktor.mjs";
 import { SELBSTFREIGABE_HINWEIS, SELBSTFREIGABE_VERMERK } from "../server/lib/monatsabschluss.mjs";
@@ -94,6 +96,18 @@ async function zuStempelbefunden(page, { vormonat }) {
     .or(page.getByRole("tab", { name: "Stempelbefunde" })).first().click();
 }
 
+/* Zweiter Faktor des Betreibercodes „betreiberFaktor“: in W69-2 eingerichtet, in W72 weiter benutzt (serielle Reihenfolge). */
+let faktorGeheimnis = null;
+let letzterSchritt = 0;
+/** Nächster ungenutzter Zeitschritt im erlaubten Fenster (±1); sonst bis zum nächsten Schritt warten. Jeder Code gilt nur einmal. */
+async function frisch() {
+  if (!faktorGeheimnis) throw new Error("Zweiter Faktor noch nicht eingerichtet (W69-2 zuerst)");
+  const s = Math.max(letzterSchritt + 1, schrittZu(jetzt().getTime()) - 1);
+  while (s > schrittZu(jetzt().getTime()) + 1) await new Promise((r) => setTimeout(r, 1000));
+  letzterSchritt = s;
+  return hotp(faktorGeheimnis, s);
+}
+
 /* ------------------------------------------------------------------ 1 ------------------------------------------------------------------ */
 test.describe("W69-1 Monatsabschluss: Selbstfreigaben (R9)", () => {
   for (const k of ["leitung", "leitung2"]) {
@@ -138,15 +152,8 @@ test.describe("W69-2 Lohnfreigabe-Einzelrecht: Freigabeansicht des Betreibers (W
     const anm = (rumpf) => api("/api/anmelden", { methode: "POST", rumpf: { zugangscode: code("betreiberFaktor"), ...rumpf } });
     const b = await anm({ zweifaktorAktion: "beginnen" });
     expect(b.status, b.text.slice(0, 200)).toBe(200);
-    const geheimnis = base32Dekodieren(b.d.geheimnis);
-    let letzter = schrittZu(jetzt().getTime()) - 1;
-    /** Nächster ungenutzter Zeitschritt im erlaubten Fenster (±1); sonst bis zum nächsten Schritt warten. */
-    const frisch = async () => {
-      let s = Math.max(letzter + 1, schrittZu(jetzt().getTime()) - 1);
-      while (s > schrittZu(jetzt().getTime()) + 1) await new Promise((r) => setTimeout(r, 1000));
-      letzter = s;
-      return hotp(geheimnis, s);
-    };
+    faktorGeheimnis = base32Dekodieren(b.d.geheimnis);
+    letzterSchritt = schrittZu(jetzt().getTime()) - 1;
     expect((await anm({ zweifaktorAktion: "bestaetigen", zweifaktor: await frisch() })).status).toBe(200);
     const mit = await anm({ zweifaktor: await frisch() });
     expect(mit.status, mit.text.slice(0, 200)).toBe(200);
@@ -271,4 +278,81 @@ test.describe("W69-5 Stempel-Prüffall bei geteilter Schicht (Nr. 3)", () => {
       await expect(page.getByText(MARKIERUNG_TEXT.GETEILT_PRUEFEN, { exact: false })).toHaveCount(0);
     });
   }
+});
+
+/* ------------------------------------------------------------------ W72 ----------------------------------------------------------------- */
+/* W72: Oberfläche der Betreiberfreigabe in „Selbststarts“ (src/ansichten/lohnfreigabe-freigaben.jsx). Liste ohne Namen; Öffnen nur bei
+   „wartet“ (Name und eigene Kontakte); Freigeben mit Kontoadresse und Ausweis; Ablehnen; verfallen: kein Öffnen, keine Daten. */
+test.describe("W72 Betreiberkonsole: Betreiberfreigabe des Lohnfreigaberechts", () => {
+  const kurz = (k) => `${k.slice(0, 9)}…`;
+  async function betreiberMitFaktor(page) {
+    await page.goto("/", { waitUntil: "load" });
+    await page.locator("input").first().fill(code("betreiberFaktor"));
+    await page.getByRole("button", { name: /anmelden/i }).first().click();
+    await page.locator("#zweifaktor").fill(await frisch());
+    await page.getByRole("button", { name: /anmelden/i }).first().click();
+    await page.waitForSelector(".kopfleiste, .m-tabs", { timeout: 30000 });
+    await geheZu(page, "Selbststarts");
+    const karte = page.locator("[data-lohnfreigabe-freigaben]");
+    await expect(karte).toBeVisible();
+    return karte;
+  }
+  const codeEingeben = async (karte) => karte.getByLabel("Code aus der Authenticator-App (zweiter Faktor)").fill(await frisch());
+
+  test("Liste ohne Namen; verfallen ohne Öffnen; Ansicht ohne Eigenkontakt: Meldung, kein Freigeben", async ({ page }, testInfo) => {
+    const karte = await betreiberMitFaktor(page);
+    const liste = karte.getByRole("list", { name: "Wartende Vergaben" });
+    await expect(liste.getByRole("listitem")).toHaveCount(3);
+    await expect(page.locator("body")).not.toContainText("Probeperson");
+    await expect(page.locator("body")).not.toContainText(PF3_ADRESSE);
+    /* Negativ: verfallen — kein Öffnen, nur Ablehnen. */
+    await expect(karte.getByRole("button", { name: `Vergabe ${kurz(LF_VERFALLEN.kennung)} öffnen` })).toHaveCount(0);
+    await expect(karte.getByRole("button", { name: `Vergabe ${kurz(LF_VERFALLEN.kennung)} ablehnen` })).toBeVisible();
+    /* Öffnen ohne Code: abgewiesen in der Oberfläche, keine Daten. */
+    await karte.getByRole("button", { name: `Vergabe ${kurz(LF_WARTET.kennung)} öffnen` }).click();
+    await expect(karte.getByRole("alert")).toContainText("Code aus der Authenticator-App");
+    await expect(page.locator("body")).not.toContainText("Probeperson");
+    await axeMatrix(page, testInfo, "w72-freigaben-liste", karte);
+    /* Wartend ohne Eigenkontakt: Name und Meldung, kein Freigeben. */
+    await codeEingeben(karte);
+    await karte.getByRole("button", { name: `Vergabe ${kurz(LF_WARTET.kennung)} öffnen` }).click();
+    const ansicht = karte.getByRole("region", { name: "Freigabeansicht" });
+    await expect(ansicht).toContainText("Probeperson Wartend");
+    await expect(ansicht).toContainText(EIGENKONTAKT_MELDUNG);
+    await expect(ansicht.getByRole("button", { name: "Freigeben" })).toHaveCount(0);
+    /* Verfallen über den Serverweg: 409, keine Daten (die Oberfläche bietet das Öffnen gar nicht an). */
+    const t = (await api("/api/anmelden", { methode: "POST", rumpf: { zugangscode: code("betreiberFaktor"), zweifaktor: await frisch() } })).d.token;
+    const v = await api("/api/lohnfreigabe-freigabeansicht", { methode: "POST", token: t,
+      rumpf: { mandantId: "m-b", kennung: LF_VERFALLEN.kennung, zweifaktor: await frisch() } });
+    expect(v.status).toBe(409);
+    expect(v.d.person).toBeUndefined();
+    const l = await api("/api/lohnfreigabe-wartend", { token: t });
+    expect(l.status).toBe(200);
+    expect(l.text).not.toMatch(/Probeperson|pf[123]|@/);
+  });
+
+  test("Öffnen mit Eigenkontakt, Freigeben mit Kontoadresse und Ausweis; verfallene Vergabe ablehnen", async ({ page }, testInfo) => {
+    const karte = await betreiberMitFaktor(page);
+    await codeEingeben(karte);
+    await karte.getByRole("button", { name: `Vergabe ${kurz(LF_FREIGABE.kennung)} öffnen` }).click();
+    const ansicht = karte.getByRole("region", { name: "Freigabeansicht" });
+    await expect(ansicht).toContainText("Probeperson Freigabe");
+    await expect(ansicht).toContainText(PF3_ADRESSE);
+    await axeMatrix(page, testInfo, "w72-freigabeansicht", ansicht);
+    await ansicht.getByRole("radio", { name: PF3_ADRESSE }).check();
+    await ansicht.getByLabel("Nachweis über die Kontoadresse").fill("Rückfrage am 14.11. an die bestätigte Kontoadresse der Person, Antwort aus ihrem Konto");
+    await ansicht.getByLabel("Nachweis über den Ausweis").fill("Personalausweis am 14.11. im Videogespräch vorgezeigt, Lichtbild und Name passen");
+    await codeEingeben(karte);
+    await ansicht.getByRole("button", { name: "Freigeben" }).click();
+    await expect(karte.getByRole("status")).toContainText(`Vergabe ${kurz(LF_FREIGABE.kennung)} freigegeben.`);
+    await expect(karte.getByRole("region", { name: "Freigabeansicht" })).toHaveCount(0);
+    const liste = karte.getByRole("list", { name: "Wartende Vergaben" });
+    await expect(liste.getByRole("listitem")).toHaveCount(2);
+    /* Ablehnen der verfallenen Vergabe. */
+    await codeEingeben(karte);
+    await karte.getByRole("button", { name: `Vergabe ${kurz(LF_VERFALLEN.kennung)} ablehnen` }).click();
+    await expect(karte.getByRole("status")).toContainText(`Vergabe ${kurz(LF_VERFALLEN.kennung)} abgelehnt.`);
+    await expect(liste.getByRole("listitem")).toHaveCount(1);
+    await expect(page.locator("body")).not.toContainText("Probeperson");
+  });
 });

@@ -2075,6 +2075,15 @@ export async function lohnartenSetzen(lohnarten) {
   return d;
 }
 
+/** W71 S6: Zuschlagsregeln mit Quelle und gültig ab (POST /api/zuschlagsregeln, nur mit CENTRIC_LOHNARTEN_EDITOR). */
+export async function zuschlagsregelnSetzen(zuschlaege) {
+  const a = await fetch("/api/zuschlagsregeln", { method: "POST", headers: kopf(), body: JSON.stringify({ zuschlaege }) });
+  let d = {};
+  try { d = await a.json(); } catch { /* keine Antwort */ }
+  if (!a.ok) throw new Error(d.text || d.fehler || "Die Zuschlagsregeln ließen sich nicht speichern.");
+  return d;
+}
+
 /** W9-Lohn 4: Zuschlagsbasis je Zuschlagsart (POST /api/zuschlagsbasis, nur mit Schalter). */
 export async function zuschlagsbasisSetzen(zuschlagsbasis) {
   const a = await fetch("/api/zuschlagsbasis", { method: "POST", headers: kopf(), body: JSON.stringify({ zuschlagsbasis }) });
@@ -2185,6 +2194,32 @@ export async function brAuswertung() {
   const d = await a.json().catch(() => ({}));
   if (!a.ok && a.status !== 202) throw new Error(d.fehler || "Die Auswertung konnte nicht geladen werden.");
   return d;
+}
+
+/* W72: Betreiberfreigabe des Lohnfreigaberechts (dunkel hinter CENTRIC_LOHN_FREIGABE_PERSON; ohne Schalter 404 → null).
+   Die Liste kommt ohne Namen; Name und Kontakte nur aus der Freigabeansicht (frischer Code, nur „wartet“). */
+const lohnfreigabeAntwort = async (a) => {
+  const d = await a.json().catch(() => ({}));
+  if (!a.ok) {
+    const e = new Error(d.fehler || "Das hat nicht geklappt.");
+    /** @type {any} */ (e).status = a.status;
+    if (d.code) /** @type {any} */ (e).code = d.code;
+    throw e;
+  }
+  return d;
+};
+export async function lohnfreigabeWartend() {
+  const a = await fetch("/api/lohnfreigabe-wartend", { headers: kopf() });
+  if (a.status === 404) return null;
+  return lohnfreigabeAntwort(a);
+}
+export async function lohnfreigabeAnsicht(mandantId, kennung, zweifaktor) {
+  return lohnfreigabeAntwort(await fetch("/api/lohnfreigabe-freigabeansicht", { method: "POST", headers: kopf(),
+    body: JSON.stringify({ mandantId, kennung, zweifaktor }) }));
+}
+export async function lohnfreigabeEntscheiden(rumpf) {
+  return lohnfreigabeAntwort(await fetch("/api/lohnfreigabe-betreiberfreigabe", { method: "POST", headers: kopf(),
+    body: JSON.stringify(rumpf) }));
 }
 
 /** Betriebslage und Selbststarts — nur für den Betreiber. */
