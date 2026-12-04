@@ -1392,8 +1392,9 @@ jobs:
       - name: Chromium für Playwright installieren
         run: npx --no-install playwright install --with-deps chromium
 
+      # Ohne die WCAG-Matrix: Sie läuft genau einmal, im eigenen Job `wcag-matrix` (Betreiberentscheidung 04.12.2026 Nr. 9).
       - name: Browserabnahme (Playwright, axe, 8 Viewports)
-        run: npm run e2e
+        run: npm run e2e -- --grep-invert "wcag-matrix\.spec"
 
       # Vollständige axe-Befunde je Fläche und Viewport (alle Schweregrade) und der JSON-Bericht.
       # Keine Bildschirmfotos, Spuren oder Videos (playwright.config.mjs).
@@ -1402,6 +1403,43 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: browser-abnahme
+          path: |
+            e2e/ergebnisse/axe
+            e2e/ergebnisse/ergebnis.json
+          retention-days: 14
+          if-no-files-found: warn
+
+  # W35/WP-40, Betreiberentscheidung 04.12.2026 Nr. 9: die WCAG-Matrix (e2e/wcag-matrix.spec.mjs: Leitung, Planung,
+  # Beschäftigte, Betriebsrat × Hauptansichten × 320/390/768/1440 px × hell/dunkel; axe WCAG 2.2 AA serious/critical,
+  # 2.5.8 Zielgröße, 2.4.11 Fokus nicht verdeckt, 1.4.10 Umfließen) als eigene Pflichtprüfung. Kein doppelter Volllauf:
+  # Die Spec läuft nur hier, nur im Projekt 1024x768 (Breite und Thema setzt sie selbst); `browser-abnahme` lässt sie aus.
+  # Externe Prüfungen bleiben nötig (Screenreader, Geräte, Safari, Zoom 200/400 %, 1.4.12 Textabstände).
+  wcag-matrix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+          cache: npm
+
+      - run: npm ci
+
+      - name: Chromium für Playwright installieren
+        run: npx --no-install playwright install --with-deps chromium
+
+      - name: WCAG-Matrix (Rollen × Ansichten × Breiten × Thema)
+        run: npm run e2e:wcag-matrix
+
+      - name: Befunde als Artefakt
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: wcag-matrix
           path: |
             e2e/ergebnisse/axe
             e2e/ergebnisse/ergebnis.json
