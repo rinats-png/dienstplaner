@@ -123,3 +123,65 @@ export function ZuschlagsbasisEditor({ m, akt, darf }) {
       </table>
     </Card>);
 }
+
+/* W71 S6: Zuschlagsregeln mit Quelle, gültig ab und Verlauf — nur mit Schalter CENTRIC_LOHNARTEN_EDITOR und org.edit.
+   Gespeichert über POST /api/zuschlagsregeln (akt.zuschlagsregelnSpeichern); den Verlauf (wer, wann, alt → neu) schreibt
+   der Server. Neue und geänderte Regeln brauchen eine Quelle. */
+const ZR_ANLASS = { nacht: "Nachtarbeit", sonntag: "Sonntag", feiertag: "Feiertag", samstag: "Samstag" };
+const zrEntwurfVon = (m) => (Array.isArray(m && m.zuschlaege) ? m.zuschlaege : []).map((z) => ({ id: z.id, name: z.name || "",
+  art: z.art, prozent: typeof z.prozent === "number" ? z.prozent : 0, aktiv: z.aktiv === true,
+  quelle: typeof z.quelle === "string" ? z.quelle : "", gueltigAb: typeof z.gueltigAb === "string" ? z.gueltigAb : "" }));
+const zrSenden = (liste) => liste.map(({ quelle, gueltigAb, ...z }) => ({ ...z, ...(quelle.trim() ? { quelle: quelle.trim() } : {}),
+  ...(gueltigAb ? { gueltigAb } : {}) }));
+const zrKurz = (z) => (z ? `${z.name} ${z.prozent} %${z.aktiv ? "" : " (aus)"}` : "—");
+let zrZaehler = 0;
+
+export function ZuschlagsregelnEditor({ m, akt, darf }) {
+  const [entwurf, setEntwurf] = useState(() => zrEntwurfVon(m));
+  const [verlaufOffen, setVerlaufOffen] = useState(false);
+  if (!lohnSchalter("lohnartenEditor") || !darf) return null;
+  const verlauf = Array.isArray(m.zuschlaegeVerlauf) ? m.zuschlaegeVerlauf : [];
+  const setze = (i, f, v) => setEntwurf((e) => e.map((z, j) => (j === i ? { ...z, [f]: v } : z)));
+  return (
+    <Card style={{ marginTop: 18 }}>
+      <CardHead right={<div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <Btn size="sm" onClick={() => setEntwurf((e) => [...e, { id: `z-${Date.now().toString(36)}-${(zrZaehler += 1)}`, name: "Neue Regel",
+          art: "nacht", prozent: 0, aktiv: false, quelle: "", gueltigAb: "" }])}>Regel hinzufügen</Btn>
+        <Btn size="sm" kind="primary" onClick={async () => {
+          const ok = await akt.zuschlagsregelnSpeichern(zrSenden(entwurf));
+          if (ok && ok.zuschlaege) setEntwurf(zrEntwurfVon({ zuschlaege: ok.zuschlaege }));
+        }}>Zuschlagsregeln speichern</Btn></div>}>Zuschlagsregeln mit Quelle</CardHead>
+      <div style={{ padding: "10px 20px 0", fontSize: 12.5, color: C.dim, lineHeight: 1.55 }}>
+        Je Regel die Quelle (woher Anlass und Prozentsatz stammen, etwa Tarifvertrag mit Paragraf). Neue und geänderte Regeln
+        brauchen sie. „gültig ab“ ist eine Angabe — sie rechnet nichts um. Jede Änderung hält der Server mit Zeitpunkt und Person fest.
+      </div>
+      <table className="raster">
+        <thead><tr>{["aktiv", "Bezeichnung", "Anlass", "Prozent", "Quelle", "gültig ab", ""].map((t, i) => <th key={i} style={{ textAlign: "left" }}>{t}</th>)}</tr></thead>
+        <tbody>
+          {entwurf.map((z, i) => (
+            <tr key={z.id}>
+              <td><input type="checkbox" checked={z.aktiv} aria-label={`Zuschlag ${z.name} berücksichtigen`} onChange={(ev) => setze(i, "aktiv", ev.target.checked)} /></td>
+              <td><Inp value={z.name} style={{ width: 160 }} aria-label={`Bezeichnung des Zuschlags (${z.name})`} onChange={(ev) => setze(i, "name", ev.target.value)} /></td>
+              <td><Sel value={z.art} aria-label={`Anlass des Zuschlags ${z.name}`} onChange={(ev) => setze(i, "art", ev.target.value)}>
+                {Object.entries(ZR_ANLASS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</Sel></td>
+              <td><Inp type="number" value={z.prozent} style={{ width: 80 }} aria-label={`Zuschlag ${z.name} in Prozent`}
+                onChange={(ev) => setze(i, "prozent", Number(ev.target.value))} /></td>
+              <td><Inp value={z.quelle} style={{ width: 220 }} aria-label={`Zuschlag ${z.name}: Quelle`} onChange={(ev) => setze(i, "quelle", ev.target.value)} /></td>
+              <td><Inp type="date" value={z.gueltigAb} style={{ width: 140 }} aria-label={`Zuschlag ${z.name}: gültig ab`} onChange={(ev) => setze(i, "gueltigAb", ev.target.value)} /></td>
+              <td><Btn size="sm" kind="danger" aria-label={`Regel ${z.name} entfernen`} title="Entfernen"
+                onClick={() => setEntwurf((e) => e.filter((_, j) => j !== i))}>Entfernen</Btn></td>
+            </tr>))}
+        </tbody>
+      </table>
+      <div style={{ padding: "10px 20px 14px", fontSize: 12.5, color: C.dim }}>
+        {verlauf.length === 0 ? "Noch keine Änderung über diesen Weg."
+          : <Btn size="sm" kind="quiet" aria-expanded={verlaufOffen} onClick={() => setVerlaufOffen(!verlaufOffen)}>
+            {verlauf.length} {verlauf.length === 1 ? "Änderung" : "Änderungen"}</Btn>}
+        {verlaufOffen && verlauf.slice(-50).reverse().map((v, i) => (
+          <div key={i} style={{ fontSize: 12, marginTop: 4 }}>
+            {zeit(v.am)}: {zrKurz(v.alt)} → {zrKurz(v.neu)}{v.neu && v.neu.quelle ? ` · ${v.neu.quelle}` : ""}
+            {v.neu && v.neu.gueltigAb ? ` · gültig ab ${zeit(v.neu.gueltigAb)}` : ""}
+            {v.von && v.von.name ? ` · ${v.von.name}` : ""}</div>))}
+      </div>
+    </Card>);
+}

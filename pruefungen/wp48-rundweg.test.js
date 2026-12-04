@@ -144,7 +144,7 @@ function reicherBestand() {
     notizen: {}, tagesnotizen: {}, adressAenderungen: [],
     tarif: "basis", seit: "2026-01-01", bis: null, testTage: 0, selbstAngelegt: false, preisgestaltung: {}, preisversion: "2026-12-03", preisversionZustimmungen: [],
     rabattGrund: "", kontakt: "k@example.org", kontaktName: "K", anschrift: "Weg 1", ustId: "", notiz: "",
-    raum: null, lohnarten: [], aufbewahrung: null, zuschlagsbasis: null, aushaenge: [], checklisten: [], listeneintraege: [], vorgaben: [],
+    raum: null, lohnarten: [], aufbewahrung: null, zuschlagsbasis: null, zuschlaegeVerlauf: [], aushaenge: [], checklisten: [], listeneintraege: [], vorgaben: [],
     /* WP-I7 Teil 6: Anheften (Karte „Person|Tag“; Leitung/Planung). */
     angeheftet: {},
     /* IMP-6 Teil 2: ein gültiges Schichtmodell (Dienstarten des Betriebs). */

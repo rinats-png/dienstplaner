@@ -6,6 +6,7 @@ import { alleKontenStreng } from "../lib/konten.mjs";
 import { zugangsInventur } from "../lib/zugangsinventur.mjs";
 import { verwalterListe, verwalterAblaufLage } from "../lib/verwalter.mjs";
 import { inventurMitUebergang } from "../lib/b3-uebergang.mjs";
+import { betreibercodesLage } from "../lib/betreibercodes-lage.mjs";
 
 /* ==========================================================================
    BETRIEBSLAGE
@@ -75,6 +76,9 @@ export default async (req) => {
     /* W55: Ablauf des Verwalterzugangs für die Betreiberkonsole — Datum, Resttage, gekürzte Kennungen, keine Namen. */
     verwalterablauf: await verwalterListe(getStore({ name: "centric", consistency: "strong" }))
       .then((l) => verwalterAblaufLage(l), () => ({ fehler: "nicht lesbar" })),
+    /* W71 Z11 (E-8): Zahl der aktiven Betreibercodes, Warnung bei mehr als einem — nur hier, nie in /gesund. */
+    betreibercodes: await alleKontenStreng(getStore({ name: "centric", consistency: "strong" }))
+      .then((k) => betreibercodesLage(k, Date.now()), () => ({ fehler: "nicht lesbar" })),
   });
 };
 

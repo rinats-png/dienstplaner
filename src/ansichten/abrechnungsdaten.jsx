@@ -16,6 +16,8 @@ import { vormonateMitPruefung } from "../istdaten.js";
 import { UNGEPLANT_PRUEFUNG_TEXT, PAUSE_ANWESENHEIT_TEXT } from "../istdaten.js";
 import { Lohnausgabe } from "./lohnausgabe.jsx";
 import { StempelBefunde } from "./korrekturen.jsx";
+import { ZuschlagsregelnEditor } from "../komponenten/lohnvorbereitung.jsx";
+import { lohnSchalter } from "../lib/lohn-schalter.js";
 
 const ZUSCHLAG_ANLASS = { nacht: "Nachtarbeit", sonntag: "Sonntag", feiertag: "Feiertag", samstag: "Samstag" };
 
@@ -100,7 +102,8 @@ export function Abrechnungsdaten({ sitz, ym, akt }) {
           </>}
           seite={<>
         <Card>
-          <CardHead right={darf(sitz, "org.edit") && <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          {/* W71 S6: Mit CENTRIC_LOHNARTEN_EDITOR ändert die Regeln nur der Editor darunter (Serverweg mit Verlauf). */}
+          <CardHead right={darf(sitz, "org.edit") && !lohnSchalter("lohnartenEditor") && <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             <Btn size="sm" aria-expanded={regelnBearbeiten} onClick={() => setRegelnBearbeiten(!regelnBearbeiten)}>
               {regelnBearbeiten ? "Fertig" : "Regeln bearbeiten"}</Btn>
             {regelnBearbeiten && <Btn size="sm" onClick={akt.neueZuschlagsregel}>Regel hinzufügen</Btn>}</div>}>
@@ -145,6 +148,7 @@ export function Abrechnungsdaten({ sitz, ym, akt }) {
             </div>
           </div>
         </Card>
+        <ZuschlagsregelnEditor key={`zr-${m.id}-${(m.zuschlaegeVerlauf || []).length}`} m={m} akt={akt} darf={darf(sitz, "org.edit")} />
           </>} />
       </>)}
 

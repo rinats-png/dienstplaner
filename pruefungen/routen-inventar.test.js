@@ -104,6 +104,7 @@ export const INVENTAR = {
   "/api/monatsabschluss": ["rollen-failclosed.test.js"],   // WP-16: abschliessen staff.edit, wiederoeffnen/lohnexport org.edit; Matrixzeile §2
   "/api/lohnarten": ["lohnvorbereitung-http-w9.test.js"],       // W9-Lohn 2, dunkel (CENTRIC_LOHNARTEN_EDITOR): aus 404; an: org.edit, sonst 403
   "/api/zuschlagsbasis": ["lohnvorbereitung-http-w9.test.js"],  // W9-Lohn 4, dunkel (CENTRIC_LOHN_ZUSCHLAGSBASIS): aus 404; an: org.edit, sonst 403
+  "/api/zuschlagsregeln": ["w71-zuschlagsregeln.test.js"],      // W71 S6, dunkel (CENTRIC_LOHNARTEN_EDITOR): aus 404; an: org.edit, sonst 403
   "/api/zeit-bestaetigen": ["rollen-failclosed.test.js", "zeiterfassung.test.js"],   // stempel-datenschutz: nur Kommentar (S4)
   "/api/auskunft": ["dsgvo-server.test.js"],
   "/api/vollausgabe": ["pentest.mjs", "rollen-failclosed.test.js"],

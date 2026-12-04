@@ -14,9 +14,25 @@ import { geteiltAbschaltRueckfrage } from "../../../server/lib/modul-geteilterdi
 import { rotationVerweise } from "../../../server/lib/modul-rotation.mjs";
 import { MATRIX_STD, FESTE_RECHTE } from "../../lib/rollen.js";
 import { nameGueltig } from "../../../server/lib/rollenvergabe.mjs";
+import { lohnSchalter } from "../../lib/lohn-schalter.js";
 
 export function aktionenBetrieb(k) {
   const { mUpd, melde, ref, sitz, serverstandNachladen } = k;
+  /* W71 S6 (Schalter CENTRIC_LOHNARTEN_EDITOR): Zuschlagsregeln über den Server; übernommen wird, was er gespeichert hat
+     (samt Verlauf). Rückgabe: die Antwort oder null. */
+  const zuschlagsregelnSpeichern = async (entwurf) => {
+    try {
+      const erg = await SP.zuschlagsregelnSetzen(entwurf);
+      const neu = (s2) => ({ ...s2, mandanten: s2.mandanten.map((m) => m.id !== (s2.session || {}).mandantId ? m
+        : { ...m, zuschlaege: erg.zuschlaege, zuschlaegeVerlauf: erg.zuschlaegeVerlauf }) });
+      if (typeof serverstandNachladen === "function") await serverstandNachladen(neu);
+      melde(`Zuschlagsregeln gespeichert (${erg.geaendert.length} geändert).`);
+      return erg;
+    } catch (e) {
+      melde(e.message || "Die Zuschlagsregeln ließen sich nicht speichern.");
+      return null;
+    }
+  };
   return {
       /* W9-Lohn 2 (Schalter CENTRIC_LOHNARTEN_EDITOR): Lohnarten über den Server; übernommen wird, was er gespeichert hat
          (samt Verlauf). Rückgabe: die Antwort oder null. */
@@ -33,6 +49,7 @@ export function aktionenBetrieb(k) {
           return null;
         }
       },
+      zuschlagsregelnSpeichern,
       zuschlagsbasisSpeichern: async (entwurf) => {
         try {
           const erg = await SP.zuschlagsbasisSetzen(entwurf);
@@ -83,6 +100,17 @@ export function aktionenBetrieb(k) {
           + "Personal, Dienstarten und Einheiten bleiben unberührt.\n\n"
           + "Bereits gerechnete Stunden ändern sich rückwirkend, weil Nachtfenster "
           + "und Wochenarbeitszeit in jede Auswertung eingehen.")) return;
+        /* W71 S6: Mit CENTRIC_LOHNARTEN_EDITOR gehen die Zuschlagsregeln nur über den Serverweg (mit Verlauf); Quelle ist
+           die des Tarifwerks. Der allgemeine Schreibweg trägt dann nur das übrige Regelwerk. */
+        if (lohnSchalter("lohnartenEditor")) {
+          const t = tarifwerk(id) || {};
+          const regeln = tarifAnwenden(m0, id, heute()).mandant.zuschlaege.map((z) => ({ ...z,
+            quelle: [t.name, t.stand, t.quelle].filter(Boolean).join(", ").slice(0, 200) }));
+          mUpd((m) => ({ ...tarifAnwenden(m, id, heute()).mandant, zuschlaege: m.zuschlaege }),
+            `Tarifwerk angewendet: ${t.name || id}`);
+          void zuschlagsregelnSpeichern(regeln);
+          return;
+        }
         mUpd((m) => tarifAnwenden(m, id, heute()).mandant,
           `Tarifwerk angewendet: ${(tarifwerk(id) || {}).name || id}`);
         melde(`${(tarifwerk(id) || {}).name || id} angewendet.`);
