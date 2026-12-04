@@ -36,7 +36,8 @@ export function Notizen({ sitz, akt, schluessel, titel, onClose }) {
         <textarea className="inp" rows={3} value={text} onChange={(e) => setText(e.target.value)}
           placeholder="z. B. neu im Team, bis Ende Mai nicht allein einteilen" /></Field>
       <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", marginTop: 16 }}>
-        {waehltEinheit(sitz) && <EinheitWahl m={m} wert={einheitId} setWert={setEinheitId} style={{ marginRight: "auto" }} />}
+        {waehltEinheit(sitz) && <label style={{ marginRight: "auto" }}><span className="nurLeser">Einheit der Notiz</span>
+          <EinheitWahl m={m} wert={einheitId} setWert={setEinheitId} /></label>}
         <Btn kind="quiet" onClick={onClose}>Schließen</Btn>
         <Btn kind="primary" disabled={!text.trim()}
           onClick={() => { akt.neueNotiz(schluessel, text, einheitId); setText(""); }}>Hinzufügen</Btn>

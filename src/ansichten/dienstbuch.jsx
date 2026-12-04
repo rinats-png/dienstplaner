@@ -59,7 +59,8 @@ export function Dienstbuch({ sitz, akt }) {
               aria-label="Eintrag ins Dienstbuch"
               placeholder="Kurz und sachlich. Keine Gesundheitsdaten, keine Bewertungen von Personen." />
             <div style={{ display: "flex", justifyContent: "flex-end" }}>
-              {waehltEinheit(sitz) && !bezug && <EinheitWahl m={m} wert={einheitId} setWert={setEinheitId} style={{ marginRight: "auto" }} />}
+              {waehltEinheit(sitz) && !bezug && <label style={{ marginRight: "auto" }}><span className="nurLeser">Einheit des Eintrags</span>
+                <EinheitWahl m={m} wert={einheitId} setWert={setEinheitId} /></label>}
               <Btn kind="primary" disabled={!text.trim() || (!bezug && !imFenster)}
                 onClick={() => { if (bezug) akt.dienstbuchEintrag(heute(), "berichtigung", text, bezug.einheitId === undefined ? null : bezug.einheitId, bezug.id);
                   else akt.dienstbuchEintrag(datum, art, text, einheitId); setText(""); setBezug(null); }}>{bezug ? "Berichtigung anhängen" : "Eintragen"}</Btn>

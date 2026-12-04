@@ -47,7 +47,8 @@ export function Schichtuebergabe({ sitz, akt }) {
         sub={`Die ${begriff(m, "uebergabe").toLowerCase()} hält fest, was die übernehmende Schicht wissen muss. Sie ist nachträglich nicht mehr änderbar — Ergänzungen werden angehängt.`}
         /* flexWrap: Einheit, Datum und Dienst passten bei 320 px (mit Einheitswahl bis 430 px) nicht in eine Zeile. */
         right={<div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-          {waehltEinheit(sitz) && <EinheitWahl m={m} wert={einheitId} setWert={setEinheitId} />}
+          {waehltEinheit(sitz) && <label><span className="nurLeser">Einheit</span>
+            <EinheitWahl m={m} wert={einheitId} setWert={setEinheitId} /></label>}
           {/* W3-Abgleich (Referenz 04): Dienst als Umschalter (Früh/Spät/Nacht …) statt Auswahlliste. */}
           <Seg value={dienstId} onChange={setDienstId}
             options={m.dienstarten.filter((d) => !d.posten && d.form !== "ruf").map((d) => ({ id: d.id, label: d.name }))} />

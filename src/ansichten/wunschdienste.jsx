@@ -36,6 +36,9 @@ export function Wunschdienste({ sitz, akt, personId, onClose }) {
   const hinweis = (<>
     Tippe einen Tag an: einmal für <b>möchte arbeiten</b>, zweimal für <b>lieber nicht</b>, dreimal zum Löschen.
     Wünsche sind keine Anträge — die Planung berücksichtigt sie, soweit die Besetzung es zulässt.</>);
+  /* W105 (Referenz 19): als Seite ein einzeiliger Untertitel; der Satz zur Planung steht unter dem Kalender. */
+  const hinweisKurz = (<>
+    Einmal tippen für <b>möchte arbeiten</b>, zweimal für <b>lieber nicht</b>, dreimal zum Löschen. Wünsche sind keine Anträge.</>);
   /* W103 (Referenz 19): Als Seite stehen Monat und Blättern als Pille rechts im Kopf, der Hinweis als Untertitel;
      als Blatt (onClose) bleibt beides im Blatt. Gleiche Knöpfe, der Monat wird beim Blättern angesagt. */
   const kern = (<>
@@ -48,11 +51,11 @@ export function Wunschdienste({ sitz, akt, personId, onClose }) {
         <Btn size="sm" onClick={() => shift(1)} aria-label="Nächster Monat"><Icon n="chevron-rechts" size={16} /></Btn>
       </div></>)}
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(7,1fr)", gap: 6, marginBottom: 8 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(7,1fr)", gap: 8, marginBottom: 8 }}>
         {DOW.map((d, i) => <div key={d} style={{ textAlign: "center", fontSize: 11.5, fontWeight: 600,
           color: i >= 5 ? C.dimmer : C.dim }}>{d}</div>)}
       </div>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(7,1fr)", gap: 6 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(7,1fr)", gap: 8 }}>
         {zellen.map((d, i) => {
           if (!d) return <div key={i} />;
           const w = wunschAm(m, p.id, d);
@@ -61,16 +64,18 @@ export function Wunschdienste({ sitz, akt, personId, onClose }) {
           const da = t.dienstId && map[t.dienstId];
           const vergangen = d < heute();
           return (
-            /* Referenz 19: Tageskachel links oben mit Tag, darunter der Wunsch in Worten (Fläche und Rand im Ton der Art). */
+            /* Referenz 19: Tageskachel links oben mit Tag, darunter der Wunsch in Worten (Fläche und Rand im Ton der Art).
+               W105 (axe label-content-name-mismatch): kein aria-label; der Name kommt aus dem sichtbaren Text, ergänzt
+               um Monat und Plandienst nur für Bildschirmleser (.nurLeser). Das Dienstkürzel ist dafür verborgen. */
             <button key={d} type="button" disabled={vergangen} onClick={() => akt.setzeWunsch(p.id, d)}
-              aria-label={`${Number(d.slice(8))}. ${MON[mo - 1]}${art ? `, ${art.label}` : ""}${da ? `, im Plan ${da.name}` : ""}`}
               className="wunschtag" style={{ opacity: vergangen ? .45 : 1, borderRadius: "var(--v4-r-mittel)",
                 background: art ? `${art.farbe}1C` : undefined,
                 boxShadow: art ? `inset 0 0 0 1.5px ${lesbar(art.farbe)}` : undefined }}>
               <span style={{ display: "flex", justifyContent: "space-between", gap: 4 }}>
-                <b style={{ fontSize: 13.5, ...NUM }}>{Number(d.slice(8))}</b>
-                {da && <span style={{ fontSize: 11, color: lesbar(da.farbe), ...NUM }}>{da.kurz}</span>}</span>
-              {art && <span className="wunschtag-art" style={{ color: lesbar(art.farbe) }}>{art.label.toLowerCase()}</span>}
+                <b style={{ fontSize: 13.5, ...NUM }}>{Number(d.slice(8))}<span className="nurLeser">. {MON[mo - 1]}</span></b>
+                {da && <span style={{ fontSize: 11, color: lesbar(da.farbe), ...NUM }}><span aria-hidden="true">{da.kurz}</span>
+                  <span className="nurLeser">, im Plan {da.name}</span></span>}</span>
+              {art && <span className="wunschtag-art" style={{ color: lesbar(art.farbe) }}><span className="nurLeser">, </span>{art.label.toLowerCase()}</span>}
             </button>);
         })}
       </div>
@@ -84,6 +89,8 @@ export function Wunschdienste({ sitz, akt, personId, onClose }) {
         <span style={{ fontSize: 13, color: C.dimmer, marginLeft: "auto", ...NUM }}>
           {meine.length} Wünsche in diesem Monat</span>
       </div>
+      {!onClose && <div style={{ fontSize: 13, color: C.dim, marginTop: 10 }}>
+        Die Planung berücksichtigt Wünsche, soweit die Besetzung es zulässt.</div>}
 
       {onClose && (
         <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 22 }}>
@@ -106,14 +113,14 @@ export function Wunschdienste({ sitz, akt, personId, onClose }) {
   return (
     <div>
       {/* W3-Abgleich (Referenz 19): als Seite immer die eigenen Wünsche, daher der Titel ohne Namen. */}
-      <H1 sub={hinweis}
+      <H1 sub={hinweisKurz}
         right={<div className="seg kopf-monat" role="group" aria-label="Monat">
           <button type="button" onClick={() => shift(-1)} aria-label="Vorheriger Monat"><Icon n="chevron-links" size={16} /></button>
           <span className="kopf-monat-text" aria-live="polite"><Icon n="kalender" size={16} />{MON[mo - 1]} {y}</span>
           <button type="button" onClick={() => shift(1)} aria-label="Nächster Monat"><Icon n="chevron-rechts" size={16} /></button>
         </div>}>Wunschdienste</H1>
       <Leitraster seiteBreite={360}
-        haupt={<Card style={{ padding: 22 }}>{kern}</Card>}
+        haupt={<Card className="wunsch-kalender" style={{ padding: 22 }}>{kern}</Card>}
         seite={(<>
           {/* Referenz 19: „Wünsche erfüllt“ als dunkle Karte mit Ring (Bausteine aus komponenten/uebersichten.jsx),
               darunter „Wünsche und Plan“ als Zeilenkacheln. Gezählt wird nur, was im Plan steht. */}

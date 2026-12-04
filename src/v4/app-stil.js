@@ -202,8 +202,10 @@ html[data-v4-app] .btn-ok:hover{background:var(--v4-accent-hi); border-color:var
 :root[data-v4-app] .saeulen-fest{margin:0;} /* Säulen aus komponenten/uebersichten.jsx mit fester Höhe je Säule */
 :root[data-v4-app] .saeulen-fest .uv-saeule .flaeche{flex:none;}
 :root[data-v4-app] .wunschtag{font:inherit; color:var(--v4-text); display:flex; flex-direction:column; gap:6px; align-items:stretch; text-align:left;
-  min-height:62px; padding:9px 10px; border:none; border-radius:var(--v4-r-mittel); background:var(--v4-flaeche-still); cursor:pointer; min-width:0;}
+  min-height:64px; padding:9px 10px; border:none; border-radius:var(--v4-r-mittel); background:var(--v4-flaeche-still); cursor:pointer; min-width:0;}
 :root[data-v4-app] .wunschtag:disabled{cursor:default;}
+/* W105 (Referenz 19): Die Kalenderkarte reicht in der breiten Ansicht wie in der Referenz bis an den unteren Rand. */
+@media (min-width:1025px){:root[data-v4-app] .wunsch-kalender{min-height:calc(100dvh - 325px); box-sizing:border-box;}}
 :root[data-v4-app] .wunschtag-art{font-size:11.5px; font-weight:620; line-height:1.2; overflow-wrap:anywhere;}
 
 /* Kopfknopf (H1, Designreferenz): Primärknopf im Seitenkopf als Tinten-Pille — text auf flaeche (>= 4,5:1 in beiden Themen,
