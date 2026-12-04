@@ -23,7 +23,7 @@ Maßgeblich für Status und Zählung ist dieser Abschnitt; er wird aus `docs/ken
 
 <!-- KENNZAHLEN:ANFANG (erzeugt: node werkzeug/kennzahlen.mjs schreiben; nicht von Hand ändern) -->
 
-Stand 2026-12-03 · Entwicklung `acc45/steuerung-archiv@73cb0ceb` · Produktion `centric-dp:73cb0ceb (01:11 UTC)` · Quelle `docs/kennzahlen/funktionen.json`
+Stand 2026-12-04 · Entwicklung `acc45/steuerung-archiv@5a1dca7b` · Produktion `centric-dp:5a1dca7b (08:23 UTC)` · Quelle `docs/kennzahlen/funktionen.json`
 
 | Spalte | ja | teilweise | nein |
 |---|---|---|---|
