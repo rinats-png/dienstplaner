@@ -538,7 +538,10 @@ describe("W9-Lohn 5 Nachtrag: einzige freigabeberechtigte Person", { timeout: 18
     expect((await mandant(raum)).monatsabschluss[OKT].lohnexport).toBeUndefined();
   });
 
-  it("nur eine Leitung: ohne ausdrückliche Angabe weiter 409; Begründung zu kurz 422; mit Begründung 200 und Vermerk", async () => {
+  /* Nachtrag W47 (Betreiberentscheidung 04.12.2026 Nr. 8): Der Ausnahmeweg gilt nur für gesetzliche Berichtigungen
+     (Korrekturrevision mit Anlass „gesetzlich“, pruefungen/s7-nr8-lohnfreigabe.test.js) — beim ersten Export nie. Die
+     bisherigen Prüfungen (Angabe genau true, Begründung, Zählung) bleiben davor; danach 409 statt 200, nichts bestätigt. */
+  it("nur eine Leitung: ohne ausdrückliche Angabe weiter 409; Begründung zu kurz 422; mit Begründung 409 AUSNAHME_NUR_GESETZLICH (Nr. 8)", async () => {
     process.env.CENTRIC_LOHN_ZWEITE_FREIGABE = "true";
     const raum = "w9-allein-eine";
     const { tL1, s } = await allein(raum, mitL2((p) => ({ ...p, rolle: "planer" })));
@@ -547,22 +550,22 @@ describe("W9-Lohn 5 Nachtrag: einzige freigabeberechtigte Person", { timeout: 18
       .toBe("ZWEITE_FREIGABE_FEHLT");
     expect((await post(tL1, { aktion: "lohnexport", ...s, ...TROTZ, ohneZweiteFreigabe: true, ohneZweiteFreigabeGrund: "zu kurz" })).status).toBe(422);
     expect((await post(tL1, { aktion: "lohnexport", ...s, ...TROTZ, ohneZweiteFreigabe: true, ohneZweiteFreigabeGrund: "x".repeat(501) })).status).toBe(422);
-    const ok = await post(tL1, { aktion: "lohnexport", ...s, ...TROTZ, ohneZweiteFreigabe: true, ohneZweiteFreigabeGrund: `  ${GRUND}  ` });
-    expect(ok.status, ok.roh).toBe(200);
+    const nein = await post(tL1, { aktion: "lohnexport", ...s, ...TROTZ, ohneZweiteFreigabe: true, ohneZweiteFreigabeGrund: `  ${GRUND}  ` });
+    expect([nein.status, nein.code], nein.roh).toEqual([409, "AUSNAHME_NUR_GESETZLICH"]);
     const e = (await mandant(raum)).monatsabschluss[OKT];
-    expect(e.lohnexport.ohneZweiteFreigabe).toBe(true);
-    expect(e.lohnexport.freigabe).toBeUndefined();
-    expect(e.verlauf.at(-1)).toMatchObject({ art: "lohnexport", ohneZweiteFreigabe: { grund: GRUND } });
+    expect(e.lohnexport).toBeUndefined();
+    expect(e.verlauf.some((x) => x.art === "lohnexport")).toBe(false);
     const FL = await import("../src/lib/fachlogik.js");
-    expect(FL.OHNE_ZWEITE_FREIGABE_TEXT).toBe("ohne zweite Freigabe");
+    expect(FL.OHNE_ZWEITE_FREIGABE_TEXT).toBe("ohne zweite Freigabe");    // Vermerk alter Exporte bleibt lesbar
   });
 
-  it("die zweite Leitung ist ausgetreten oder anonymisiert: zählt nicht — der Ausnahmeweg gilt", async () => {
+  it("die zweite Leitung ist ausgetreten oder anonymisiert: auch dann beim ersten Export kein Ausnahmeweg (Nr. 8)", async () => {
     process.env.CENTRIC_LOHN_ZWEITE_FREIGABE = "true";
     for (const [raum, f] of [["w9-allein-aus", (p) => ({ ...p, austritt: "2025-12-31" })], ["w9-allein-anon", (p) => ({ ...p, anonym: true })]]) {
       const { tL1, s } = await allein(raum, mitL2(f));
-      const ok = await post(tL1, { aktion: "lohnexport", ...s, ...TROTZ, ohneZweiteFreigabe: true, ohneZweiteFreigabeGrund: GRUND });
-      expect(ok.status, `${raum} ${ok.roh}`).toBe(200);
+      const nein = await post(tL1, { aktion: "lohnexport", ...s, ...TROTZ, ohneZweiteFreigabe: true, ohneZweiteFreigabeGrund: GRUND });
+      expect([nein.status, nein.code], `${raum} ${nein.roh}`).toEqual([409, "AUSNAHME_NUR_GESETZLICH"]);
+      expect((await mandant(raum)).monatsabschluss[OKT].lohnexport, raum).toBeUndefined();
     }
   });
 
