@@ -353,7 +353,8 @@ PAKETE = [
     dict(id="pflege", name="Pflege",
          kurz="Bereichs- und Wachabteilungsplanung, Pflegequalifikationen; Fachkraftquote je Dienst und Übergabeprotokoll."),
     dict(id="klinik", name="Klinik",
-         kurz="Bereitschaftsdienst und Rufbereitschaft mit Anrechnung, geteilte Dienste, Funktionsdienste, Rotationen; "
+         kurz="Enthält das Paket Pflege ohne Doppelberechnung (Bereichs- und Wachabteilungsplanung, Pflegequalifikationen); "
+              "dazu Bereitschaftsdienst und Rufbereitschaft mit Anrechnung, geteilte Dienste, Funktionsdienste, Rotationen; "
               "Übergabeprotokoll und Fachkraftquote je Dienst."),
     dict(id="industrie", name="Industrie und Anlagen",
          kurz="Anlagenbindung, Maschinenqualifikationen, Kontischichtmodelle mit Stufenversatz."),

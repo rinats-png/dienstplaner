@@ -188,11 +188,15 @@ const ATTRIBUTE_BASIS = {
    Pin-Neubasierung 2026-12-04 (W44, Betreiberentscheidung 04.12. Nr. 13, Paketbeschreibungen = Umfang): main.jsx nur Text in
    der Selbststart-Zeile Sicherheitsdienst (BRANCHEN) — „Geofence“ entfernt, die Standortprüfung beim Stempeln hat jeder
    Betrieb, sie ist kein Paketinhalt. Keine Form-/Farbwerte, Inline-Stile und Attributliste unverändert. Prüfung des
-   Inhalts: pruefungen/paket-beschreibung-umfang.test.js. */
+   Inhalts: pruefungen/paket-beschreibung-umfang.test.js.
+   Pin-Neubasierung 2026-12-04 (W54, Betreiberentscheidung P-4, bestätigt 04.12. 09:00 Nr. 4: Klinik enthält Pflege): main.jsx
+   nur Text in der Selbststart-Zeile Klinik (BRANCHEN) — nennt die enthaltenen Pflegefunktionen. Keine Form-/Farbwerte,
+   Inline-Stile und Attributliste unverändert. Prüfung des Inhalts: pruefungen/paket-beschreibung-umfang.test.js,
+   pruefungen/w54-klinik-pflege.test.js. */
 const NEUBASIS_SHA256 = {
   "src/rechtstexte.jsx": "2cd7505ee231774d6cdeb592db7bbce929b224b68c20bda0fdffd57cafb82a09",
   "src/verlustweg.jsx": "ecd2a9f16d57deca5e25b86e0106a98b16a20e29dc2677d4a2b4bc4732017998",
-  "src/main.jsx": "6472b5ba3b8aedacf06ba53b783e2a1434e9f90f983aed6b3bec52aebe4b4b68",
+  "src/main.jsx": "0c51da58b217cde74829776508438bb1b411bf5e16926108f35cd2143b120158",
   "src/betreiber-2fa.jsx": "63cceaf7965766dc3d13c87c586f0ebc9d9364efddd24e39b8d260b7b023b75c",
 };
 
