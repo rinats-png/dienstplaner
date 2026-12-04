@@ -23,6 +23,7 @@ import { test, expect } from "@playwright/test";
 import { VIEWPORTS, api, token, warte, maskieren, heuteIso, tagPlus, zugaengeLesen, betriebGeprueft, bildPfad } from "./live-umgebung.mjs";
 import { probe, probenRahmen, schwer, ruhe, tourZu, text, anmeldenUI, neuGeladen, neuerKontext } from "./live-browser.mjs";
 import { readFileSync } from "node:fs";
+import { MONAT_VOR, MONAT_ZURUECK, wunschtagName, wunschArtAus } from "./wunsch-namen.mjs";   // W109: zugängliche Namen
 
 const Z = zugaengeLesen();
 /* Laufkennung aus dem Laufbeginn der Konfiguration: bleibt gleich, wenn Playwright den Arbeiter nach einem Fehlschlag neu startet. */
@@ -40,9 +41,6 @@ const T = (n) => tagPlus(T0, n);
 const ym = (iso) => iso.slice(0, 7);
 const kurz = (iso) => `${iso.slice(8, 10)}.${iso.slice(5, 7)}.`;
 const MONATE = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
-const WTAG = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"];
-/** „Mo, 11. Januar 2027“ wie in den Kalendern der Oberfläche. */
-const langDe = (iso) => { const d = new Date(`${iso}T12:00:00Z`); return `${WTAG[d.getUTCDay()]}, ${d.getUTCDate()}. ${MONATE[d.getUTCMonth()]} ${d.getUTCFullYear()}`; };
 const fehlerText = (e) => maskieren(String(e && e.message).split("\n")[0]).slice(0, 180);
 
 /* ------------------------------- Hilfen ---------------------------------- */
@@ -71,7 +69,7 @@ async function zuMonat(page, iso, wo = page.locator("main").first()) {
     if (!g) throw new Error("Monat der Ansicht nicht lesbar");
     const diff = (zy - Number(g[2])) * 12 + (zm - (MONATE.indexOf(g[1]) + 1));
     if (!diff) return;
-    await wo.getByRole("button", { name: diff > 0 ? /^(Weiter|Monat vor)$/ : /^(Zurück|Monat zurück)$/ }).first().click();
+    await wo.getByRole("button", { name: diff > 0 ? MONAT_VOR : MONAT_ZURUECK }).first().click();
     await page.waitForTimeout(300);
   }
   throw new Error("Monat nicht erreicht");
@@ -381,10 +379,11 @@ test.describe("Live-Funktionen im Prüfbetrieb A", () => {
       await k.page.getByRole("button", { name: /^Wunschdienste/ }).click();
       const d = k.page.getByRole("dialog", { name: "Wunschdienste" });
       await zuMonat(k.page, T(8), d);
-      const tag = (iso) => d.getByRole("button", { name: new RegExp(`^${langDe(iso).replace(/\./g, "\\.")}`) }).first();
-      const w1 = await d.getByRole("button", { name: new RegExp(langDe(T(8)).replace(/\./g, "\\.")) }).first().getAttribute("aria-label");
-      if (!/möchte arbeiten/.test(w1)) await tag(T(8)).click();
-      for (let i = 0; i < 3; i++) { if (/lieber nicht/.test(await tag(T(9)).getAttribute("aria-label"))) break; await tag(T(9)).click(); await k.page.waitForTimeout(300); }
+      /* W109: Tagesknöpfe ohne aria-label (W105) — Name aus Text plus .nurLeser; die Art steht im Text. */
+      const tag = (iso) => d.getByRole("button", { name: wunschtagName(iso) }).first();
+      const art = async (iso) => wunschArtAus(await tag(iso).textContent());
+      for (let i = 0; i < 3 && (await art(T(8))) !== "moechte"; i++) { await tag(T(8)).click(); await k.page.waitForTimeout(300); }
+      for (let i = 0; i < 3 && (await art(T(9))) !== "lieber_nicht"; i++) { await tag(T(9)).click(); await k.page.waitForTimeout(300); }
     } catch (e) { s = fehlerText(e); }
     const w = await abwarten(async () => ((await mandant()).wuensche || []).filter((x) => x.personId === ma.id && (x.datum === T(8) || x.datum === T(9))),
       (l) => l.some((x) => x.datum === T(8) && x.art === "moechte") && l.some((x) => x.datum === T(9) && x.art === "lieber_nicht"));
@@ -394,8 +393,8 @@ test.describe("Live-Funktionen im Prüfbetrieb A", () => {
     let r = "";
     try {
       const d = k.page.getByRole("dialog", { name: "Wunschdienste" });
-      const tag = (iso) => d.getByRole("button", { name: new RegExp(`^${langDe(iso).replace(/\./g, "\\.")}`) }).first();
-      for (const iso of [T(8), T(9)]) for (let i = 0; i < 3 && /möchte arbeiten|lieber nicht/.test(await tag(iso).getAttribute("aria-label")); i++) {
+      const tag = (iso) => d.getByRole("button", { name: wunschtagName(iso) }).first();
+      for (const iso of [T(8), T(9)]) for (let i = 0; i < 3 && wunschArtAus(await tag(iso).textContent()); i++) {
         await tag(iso).click(); await k.page.waitForTimeout(400);
       }
     } catch (e) { r = fehlerText(e); }
