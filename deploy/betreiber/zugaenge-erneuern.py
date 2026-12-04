@@ -24,6 +24,12 @@ Sicherheit:
   geleert.
 - Gesperrt wird nur, was nicht der eigene (neue) Zugang ist, und erst,
   wenn der neue Zugang seinen zweiten Faktor hat.
+- W43: Neuer Schlüssel und neuer Code werden einmal aus dem
+  Passwortmanager zurückgelesen (Probe), bevor etwas gesperrt wird.
+  Raum des Betreibercodes ohne Eingabe (CENTRIC_BETREIBER_RAUM,
+  Vorgabe demo-schau). Wiederaufnahme: verlorene
+  Wiederherstellungscodes neu (Schritt 3/6); Schritt 7 geht weiter,
+  wenn der alte Code schon gesperrt ist.
 - In der Auslieferung verlangt /einrichten für jeden Aufruf außer
   /einrichten/zweifaktor einen eingerichteten Faktor – deshalb richtet
   Schritt 1 ihn für den bisherigen Schlüssel ein.
@@ -41,6 +47,9 @@ import urllib.error
 import urllib.request
 
 APP = os.environ.get("CENTRIC_APP", "https://app.centric-dienstplanung.de").rstrip("/")
+# Raum des bisherigen Betreibercodes (geprüft 2026-12-03). Der neue Code entsteht im selben Raum; dort suchen
+# Schritt 7 und die Kontrolle. Keine Eingabe am Telefon (W43: Enter führte vorher in einen neuen Raum „betreiber“).
+RAUM = os.environ.get("CENTRIC_BETREIBER_RAUM", "demo-schau")
 BREITE = 44
 
 E_VA = "CENTRIC Verwalter alt"
@@ -158,8 +167,34 @@ def schluessel_zeigen(titel, wert, zusatz=""):
     leeren()
 
 
+def ablage_probe(titel, wert, zusatz=""):
+    """Der abgelegte Wert wird aus dem Passwortmanager zurückgelesen, bevor irgendetwas gesperrt wird (W43)."""
+    for _ in range(3):
+        w = verdeckt("Probe aus Passwortmanager (verdeckt): ")
+        if norm(w) == norm(wert):
+            absatz("Probe bestanden.")
+            return
+        absatz("Stimmt nicht mit dem neuen Wert überein. Er erscheint noch einmal.")
+        schluessel_zeigen(titel, wert, zusatz)
+    raise Abbruch("Probe dreimal ohne Erfolg – nichts gesperrt")
+
+
 # ------------------------------------------------------------ Netz
 def anfrage(methode, pfad, rumpf=None, kopf=None):
+    """Wie _anfrage; bremst der Server (429, höchstens 15 Minuten), wartet das Skript sichtbar und fragt einmal neu.
+    Ein mitgeschickter Code ist danach veraltet – mit_code fragt dann nach dem nächsten (W43: /einrichten zählt
+    installationsweit 20 Aufrufe je 10 Minuten; ein Lauf braucht etwa 13, eine Wiederaufnahme mehr)."""
+    st, d = _anfrage(methode, pfad, rumpf, kopf)
+    w = (d or {}).get("wartet")
+    if st == 429 and isinstance(w, (int, float)) and 0 < w <= 900:
+        absatz(f"Der Server bremst. Bitte {int(w // 60) + 1} Minuten warten, nichts eingeben.")
+        time.sleep(w + 2)
+        absatz("Weiter.")
+        st, d = _anfrage(methode, pfad, rumpf, kopf)
+    return st, d
+
+
+def _anfrage(methode, pfad, rumpf=None, kopf=None):
     daten = json.dumps(rumpf).encode() if rumpf is not None else None
     req = urllib.request.Request(APP + pfad, data=daten, method=methode)
     req.add_header("origin", APP)
@@ -236,14 +271,27 @@ def nachweis_neu():
     return Z["nw"]
 
 
+def codes_abgelegt(eintrag):
+    """Wiederaufnahme nach einem Abbruch: Sind die Wiederherstellungscodes schon im Passwortmanager?"""
+    absatz(f"Sind die Wiederherstellungscodes für „{eintrag}“ schon im Passwortmanager?")
+    return frage("Wiederherstellungscodes abgelegt? ja/nein: ") == "ja"
+
+
 def faktor_verwalter(key, eintrag, codes_anzeigen):
-    st, d = verwaltung("GET", "/einrichten/zweifaktor", key)
+    # Direkt „beginnen“ (ein Aufruf weniger als Stand + Beginnen): Ist der Faktor schon aktiv, antwortet der Server
+    # ohne Code 401 „erforderlich“ und ändert nichts.
+    st, d = verwaltung("POST", "/einrichten/zweifaktor", key, {"aktion": "beginnen"})
     if st == 401 and d.get("zweifaktor") == "erforderlich":
         absatz(f"„{eintrag}“: Faktor ist schon eingerichtet.")
+        if codes_anzeigen and not codes_abgelegt(eintrag):
+            st, d = mit_code(eintrag, "neue Wiederherstellungscodes", lambda c: verwaltung(
+                "POST", "/einrichten/zweifaktor", key, {"aktion": "wiederherstellung-neu"}, code=c))
+            if st != 200:
+                raise Abbruch("keine neuen Codes – " + fehlertext(st, d))
+            codes_zeigen(eintrag, d.get("wiederherstellung"))
         return
-    if st != 200:
+    if st == 401:
         raise Abbruch("Schlüssel nicht angenommen – " + fehlertext(st, d))
-    st, d = verwaltung("POST", "/einrichten/zweifaktor", key, {"aktion": "beginnen"})
     if st != 200 or not d.get("geheimnis"):
         raise Abbruch("Einrichtung nicht begonnen – " + fehlertext(st, d))
     geheimnis_zeigen(eintrag, d["geheimnis"], d.get("otpauth", ""))
@@ -272,8 +320,9 @@ def schritt2():
     if st != 200 or not d.get("schluessel"):
         raise Abbruch("kein neuer Schlüssel – " + fehlertext(st, d))
     Z["vn"] = d["schluessel"]
-    schluessel_zeigen(f"NEUER VERWALTERSCHLÜSSEL „{name}“", d["schluessel"],
-                      f"Gültig bis {d.get('laeuftAb') or 'unbefristet'}.")
+    titel, zusatz = f"NEUER VERWALTERSCHLÜSSEL „{name}“", f"Gültig bis {(d.get('laeuftAb') or 'unbefristet')[:10]}."
+    schluessel_zeigen(titel, d["schluessel"], zusatz)
+    ablage_probe(titel, d["schluessel"], zusatz)
 
 
 def schritt3():
@@ -316,24 +365,24 @@ def schritt4():
 
 
 def raum_fragen():
-    if not Z.get("raum"):
-        r = frage("Raum des Betreibercodes [betreiber]: ") or "betreiber"
-        if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{2,79}", r, re.I):
-            raise Abbruch("ungültiger Raumname")
-        Z["raum"] = r
-    return Z["raum"]
+    if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{2,79}", RAUM, re.I):
+        raise Abbruch("ungültiger Raumname in CENTRIC_BETREIBER_RAUM")
+    return RAUM
 
 
 def schritt5():
     vn = schluessel("vn", "Neuer Verwalterschlüssel (verdeckt): ")
     raum = raum_fragen()
+    absatz(f"Raum: {raum}")
     name = "Betreiber " + datetime.date.today().isoformat()
     st, d = verwaltung("POST", "/einrichten", vn, {"name": name, "bestand": raum, "rolle": "betreiber"},
                        nachweis=nachweis_neu())
     if st != 200 or not d.get("zugangscode"):
         raise Abbruch("kein Betreibercode – " + fehlertext(st, d))
     Z["bn"] = d["zugangscode"]
-    schluessel_zeigen(f"NEUER BETREIBERCODE „{name}“", d["zugangscode"])
+    titel = f"NEUER BETREIBERCODE „{name}“"
+    schluessel_zeigen(titel, d["zugangscode"])
+    ablage_probe(titel, d["zugangscode"])
 
 
 def schritt6():
@@ -343,6 +392,12 @@ def schritt6():
         raise Abbruch("Code nicht angenommen – " + fehlertext(st, d))
     if d.get("aktiv"):
         absatz(f"„{E_BN}“: Faktor ist schon eingerichtet.")
+        if not codes_abgelegt(E_BN):
+            st, d = mit_code(E_BN, "neue Wiederherstellungscodes", lambda c: anmelden(
+                {"zugangscode": bn, "zweifaktorAktion": "wiederherstellung-neu", "zweifaktor": c}))
+            if st != 200:
+                raise Abbruch("keine neuen Codes – " + fehlertext(st, d))
+            codes_zeigen(E_BN, d.get("wiederherstellung"))
         return
     if d.get("ausstehend"):
         absatz("Einrichtung wurde schon begonnen (Abbruch?).")
@@ -380,15 +435,23 @@ def schritt7():
         st, d = anfrage("POST", "/api/zugang-sperren", {"code": alt}, {"authorization": "Bearer " + token})
         if st != 200:
             raise Abbruch("Sperren fehlgeschlagen – " + fehlertext(st, d))
-        if not d.get("gesperrt"):
-            raise Abbruch("kein Zugang mit diesem Code gefunden (Tippfehler?)")
+        gesperrt_jetzt = bool(d.get("gesperrt"))
         st, d = anmelden({"zugangscode": alt})
-        if st == 200 or d.get("token"):
-            raise Abbruch("alter Code meldet sich noch an")
-        absatz("Alter Betreibercode gesperrt.")
+        if code_aktiv(st, d):
+            raise Abbruch("alter Code gilt noch – nicht gesperrt")
+        if st != 403:
+            # 401 ohne Faktorhinweis: unbekannter Code. Nichts gesperrt, nichts verändert.
+            raise Abbruch("kein Zugang mit diesem Code gefunden (Tippfehler?)")
+        # 403: zurückgezogen – jetzt oder (Wiederaufnahme) schon vorher.
+        absatz("Alter Betreibercode gesperrt." if gesperrt_jetzt else "Alter Betreibercode war schon gesperrt.")
         weitere_betreiber_sperren(token)
     finally:
         anfrage("POST", "/api/abmelden", {}, {"authorization": "Bearer " + token})
+
+
+def code_aktiv(st, d):
+    """Meldet sich der Code noch an? Auch 401/403 mit Faktorhinweis heißt: Code gilt, nur der zweite Faktor fehlt."""
+    return st == 200 or bool((d or {}).get("token")) or (d or {}).get("zweifaktor") in ("erforderlich", "einrichten", "falsch")
 
 
 def ist_betreibercode(z):
@@ -433,9 +496,17 @@ def schritt8():
     betr = [z for z in d.get("zugaenge", []) if ist_betreibercode(z)]
     st, s = anmelden({"zugangscode": bn, "zweifaktorAktion": "stand"})
     ok_b = len(betr) == 1 and st == 200 and bool(s.get("aktiv"))
+    # Ursprungsschlüssel (CENTRIC_ADMIN in der .env): nur ja/nein, nie ein Wert. Entfernen kann ihn nur der
+    # Koordinator (Container neu erzeugen) – daher kein NEIN der Kontrolle, sondern ein offener Punkt.
+    st, u = verwaltung("GET", "/einrichten/umgebung", vn, nachweis=nachweis_neu())
+    urs = (u or {}).get("umgebung", {}).get("ursprungsschluessel") if st == 200 else None
+    bis = (aktiv[0].get("laeuftAb") or "unbefristet")[:10] if aktiv else "?"
     linie()
     absatz(("JA  " if ok_v else "NEIN") + f" Verwalter: {len(aktiv)} aktiv, mit Faktor")
     absatz(("JA  " if ok_b else "NEIN") + f" Betreiber ({raum}): {len(betr)} aktiv")
+    absatz({False: "JA   Ursprungsschlüssel nicht gesetzt", True: "OFFEN Ursprungsschlüssel gesetzt"}
+           .get(urs, "?    Ursprungsschlüssel unbekannt"))
+    absatz(f"Verwalterschlüssel gültig bis {bis}")
     linie()
     if not (ok_v and ok_b):
         raise Abbruch("Kontrolle nicht bestanden")

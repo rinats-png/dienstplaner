@@ -48,7 +48,7 @@ Produktionsänderungen: nur der Koordinator.
 
 ## Blocker
 - Paketbeschreibungen (`server/lib/paketliste.mjs`) nennen weniger Module als nutzbar: Betreiberentscheidung offen.
-- Betreiber-Zugangsdaten: aktiv „CENTRIC Hauptverwalter 2“ (2026-09-14), kein zweiter Faktor eingerichtet → Betreiber richtet Authenticator in der Maske ein, dann `python3 ~/verwalter-erneuern.py` auf dem VPS (Quelle `deploy/betreiber/verwalter-erneuern.py`).
+- Betreiber-Zugangsdaten (E-8): aktiv „CENTRIC Hauptverwalter 2“ (2026-09-14), kein zweiter Faktor; vorübergehender Ursprungsschlüssel in der .env → Ablauf `docs/acc45/E8-ZUGANGSERNEUERUNG-ABLAUF.md` (W43, Generalprobe grün): Koordinator kopiert `zugaenge-erneuern.py` (sha256 im Blatt) und `zugaenge-kontrolle.mjs` auf den VPS und löscht `~/verwalter-erneuern.py` (abgelöst); Betreiber `python3 ~/zugaenge-erneuern.py` in tmux; danach entfernt der Koordinator `CENTRIC_ADMIN`.
 - Hilfe-Assistent „an“: kein Antwortdienst/Anbieter (Entscheidung E-25/E-26).
 
 ## Vermerke
