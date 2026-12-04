@@ -13,6 +13,7 @@ import { ZUSCHLAGSBASIS_HINWEIS } from "../../server/lib/monatsabschluss.mjs";
 import { zuschlagsbasisZeilen } from "../../server/lib/zuschlagsbasis.mjs";
 import { LohnartenEditor, ZuschlagsbasisEditor } from "../komponenten/lohnvorbereitung.jsx";
 import { darf } from "../lib/berechtigung.js";
+import { lohnSchalter } from "../lib/lohn-schalter.js";
 
 
 
@@ -107,11 +108,10 @@ export function Lohnausgabe({ sitz, ym, akt }) {
           </table>)}
         <div style={{ padding: "14px 20px", fontSize: 12.5, color: C.dim, lineHeight: 1.6 }}>
           <b style={{ color: C.text }}>Die CSV-Datei</b> enthält je Person und Lohnart eine Zeile
-          mit Stunden, sortiert nach Personalnummer. Sie ist kein amtliches DATEV-Importformat —
-          davon gibt es zwei (LODAS sowie Lohn und Gehalt), beide mit vorgeschriebenem Kopfsatz.
-          Diese Datei ist eine klar benannte Spaltenliste, wie sie ein Lohnbüro einliest oder
+          mit Stunden, sortiert nach Personalnummer. Sie ist kein amtliches DATEV-Importformat,
+          sondern eine klar benannte Spaltenliste, wie sie ein Lohnbüro einliest oder
           übernimmt. Vor dem ersten Lauf einmal mit der Lohnbuchhaltung abstimmen, welche
-          Lohnartennummern dort geführt werden — sie lassen sich je Betrieb anpassen.
+          Lohnartennummern dort geführt werden{lohnSchalter("lohnartenEditor") ? " — sie lassen sich je Betrieb anpassen." : "."}
           <div style={{ marginTop: 8 }}>
             <b style={{ color: C.text }}>Lohnart {maNr}</b>: {mehrarbeitText(m, ym)}
           </div>
