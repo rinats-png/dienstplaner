@@ -76,7 +76,7 @@ import { neueServermitteilungen } from "../lib/mitteilungen.mjs";
 import { bestaetigtAm, bestaetigungEntfernen } from "../lib/mailbestaetigung.mjs";
 import { zustellen, pushSchluessel, geraetAbmelden, geraetAusRumpf, personBereinigen, zustellStatusEigene } from "../lib/versand.mjs";
 import { auskunftBauen, auskunftQuelleLeitung, protokollZurPerson, kontoFuerAuskunft, AUSKUNFT_FUER_ANDERE } from "../lib/auskunft.mjs";
-import { modulProtokollZeilen, bestandOhneModuleinstellungen, BRANCHENMODULE } from "../lib/branchenmodule.mjs";
+import { modulProtokollZeilen, bestandOhneModuleinstellungen, BRANCHENMODULE, bestandGrenzenFehler, GRENZE_UNGUELTIG_CODE } from "../lib/branchenmodule.mjs";
 import { wachbuchAnhaengen, wachbuchEintragRolle, WACHBUCH_RUMPF_MAX, WB } from "../lib/modul-wachbuchweg.mjs";
 import { bereichsprotokollArchivieren, bereichsprotokollArchivierbar, ARCHIV_ENTFERNEN_FREIGEGEBEN, ARCHIV_ENTFERNEN_GESPERRT,
   bereichsArchivBeantragen, bereichsArchivBestaetigen, bereichsArchivZurueckziehen, ARCHIV_VIER_AUGEN_PFLICHT } from "../lib/modul-bereichsplan.mjs";
@@ -1011,6 +1011,9 @@ async function behandeln(req, context, ctx) {
       /* P5 (2026-11-29): Rufbereitschafts-Merker nur mit der Form „ruf“ (regelwerk.mjs, bestandRufmerkerFehler). */
       const rufA = bestandRufmerkerFehler(null, neuerBestand);
       if (rufA) return antwort({ fehler: "Der Bestand ist ungültig.", code: RUFMERKER_UNGUELTIG_CODE, text: `${rufA.grund} Es wurde nichts angelegt.`, feld: rufA.feld }, 422);
+      /* E-3 (2026-12-03): betriebliche Arbeitszeitgrenzen nur mit Grundlage und nie über dem Gesetz. */
+      const grenzA = bestandGrenzenFehler(null, neuerBestand);
+      if (grenzA) return antwort({ fehler: "Der Bestand ist ungültig.", code: GRENZE_UNGUELTIG_CODE, text: `${grenzA.grund} Es wurde nichts angelegt.`, feld: grenzA.feld }, 422);
       if (vorlage === "demo") {
         const demoGrund = demoGestaltPruefen(neuerBestand);
         if (demoGrund) return antwort({ fehler: "Das ist nicht die Demo.", text: demoGrund }, 422);
@@ -2251,6 +2254,16 @@ async function behandeln(req, context, ctx) {
           await protokoll("schreiben", ks, "abgewiesen", "Dienstart: Rufbereitschafts-Merker ohne Form", wer);
           return antwort({ fehler: "Die Dienstart ist widersprüchlich.", code: RUFMERKER_UNGUELTIG_CODE,
             text: `${rufFehler.grund} Es wurde nichts geändert.`, feld: rufFehler.feld }, 422);
+        }
+        /* E-3 (Betreiberentscheidung 2026-12-03): Eine NEUE oder GEÄNDERTE betriebliche Arbeitszeitgrenze (Höchstspanne
+           geteilter Dienste, Höchstarbeitszeit einschließlich Bereitschaft) nur mit Grundlage (Tarifvertrag oder
+           Betriebsvereinbarung, Fundstelle, Gültigkeit) und nie über der gesetzlichen Obergrenze. Voll- und Teilweg, jede
+           Rolle; ein unveränderter gespeicherter Stand blockiert nie. */
+        const grenzFehler = bestandGrenzenFehler(jetzt ? jetzt.bestand : null, zuSchreiben);
+        if (grenzFehler) {
+          await protokoll("schreiben", ks, "abgewiesen", "Betriebliche Grenze ohne Grundlage oder über dem Gesetz", wer);
+          return antwort({ fehler: "Die betriebliche Grenze ist ungültig.", code: GRENZE_UNGUELTIG_CODE,
+            text: `${grenzFehler.grund} Es wurde nichts geändert.`, feld: grenzFehler.feld }, 422);
         }
 
         /* Auflage C (Datenreview PR #130): Personalnummer je Betrieb eindeutig — nur NEUE Doppelungen
@@ -4292,6 +4305,9 @@ async function behandeln(req, context, ctx) {
         /* Geänderte Standort- und Einsatzortangaben müssen gültig sein (Wertebereiche, Quelle, Art). */
         const ortW = bestandStandorteFehler(jetztGelesen.bestand, w.bestand);
         if (ortW) return { ende: antwort({ fehler: "Diese Sicherung ist unbrauchbar.", text: ortW }, 422) };
+        /* E-3: Geänderte betriebliche Grenzen nur mit Grundlage und nie über dem Gesetz (unverändert blockiert nie). */
+        const grenzW = bestandGrenzenFehler(jetztGelesen.bestand, w.bestand);
+        if (grenzW) return { ende: antwort({ fehler: "Diese Sicherung ist unbrauchbar.", code: GRENZE_UNGUELTIG_CODE, text: grenzW.grund, feld: grenzW.feld }, 422) };
         const ortJetztW = eigenerBetrieb(personenAngleichen(jetztGelesen.bestand), s);
         const ortNeuW = eigenerBetrieb(w.bestand, s);
         if (!ortJetztW || !ortNeuW)

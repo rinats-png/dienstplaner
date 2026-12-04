@@ -31,12 +31,17 @@ import { BranchenModule } from "../src/module/kern.jsx";
 import { MODUL_OBERFLAECHEN } from "../src/module/index.js";
 import { BRANCHENMODULE } from "../server/lib/branchenmodule.mjs";
 import { V4_RADIEN } from "../src/v4/tokens.js";
+import { ohneW2E3Nachtrag, W2_E3_KERN_STUECKE, W2_E3_KERN_ZEILEN } from "./w2-e3-nachtrag.mjs";
 import { ROLLEN, PRUEF_LISTE, betriebMitDaten, sitzungFuerOberflaeche, darfRolle } from "./hilfen/modulabnahme.mjs";
 import { regelStufe, stufenIn, ladeBasisFixture, abgleichMitFixture, gitGegenprobe, fixtureBefunde, sha256, SCHNITTE }
   from "./v4-radiusstufen.mjs";
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const lies = (d) => readFileSync(path.join(WURZEL, d), "utf8").replace(/\r\n/g, "\n");
+/* E-3 (Betreiberentscheidung 2026-12-03, w2-e3-nachtrag.mjs): Die Einstellungsmaske der betrieblichen Grenzen in kern.jsx
+   wird vor jedem Vergleich mit der Basis exakt zurückgerechnet — nur sie; fehlt sie oder steht sie anders da, wirft der Nachtrag. */
+const lies = (d) => ohneW2E3Nachtrag(d, readFileSync(path.join(WURZEL, d), "utf8").replace(/\r\n/g, "\n"));
+/** Inline-Stile der E-3-Maske (für den Zähler des Inventars, das die Dateien selbst liest). */
+const E3_INLINE = W2_E3_KERN_STUECKE.reduce((n, [neu, alt]) => n + (neu.match(/style=\{\{/g) || []).length - (alt.match(/style=\{\{/g) || []).length, 0);
 
 /** Basis des Schnitts (origin/integration/release-v4 mit V4-3b Plan bis Speicherlage, #463). */
 const BASIS = "bb782c44";
@@ -169,7 +174,7 @@ describe("V4-3b Branchenmodule: Messung", () => {
     const e = jeHauptansicht(inv)[SCHNITT];
     expect(e.dateien).toBe(13);
     expect(e.sichtbar).toBe(13);
-    expect(e.zeilen).toBe(876);
+    expect(e.zeilen).toBe(876 + W2_E3_KERN_ZEILEN);   // E-3: +70 Zeilen kern.jsx (GrenzeEinstellung, w2-e3-nachtrag.mjs)
     expect(e.formLiterale).toBe(0);
     expect(e.farbLiterale).toBe(0);
     expect(e.farbrein).toBe(13);
@@ -179,7 +184,7 @@ describe("V4-3b Branchenmodule: Messung", () => {
     expect(e.ohneForm).toEqual(OHNE_FORM);
     /* „voll V4“ = Form und Farbe ohne Literale; Inline-Stile zählen nicht (separat: 115, V4-3d). */
     expect(e.voll).toBe(8);
-    expect(e.inlineStil).toBe(115);
+    expect(e.inlineStil).toBe(115 + E3_INLINE);   // E-3: Inline-Stile der Maske (RAHMEN/FELD wie die übrigen Formulare in kern.jsx)
     expect(e.dialog).toBe(1);
     expect(inv.eintraege.filter((x) => hauptansicht(x) === SCHNITT).map((x) => x.datei).sort()).toEqual(DATEIEN);
   }, 60000);
@@ -268,8 +273,10 @@ describe("V4-3b Branchenmodule: Darstellung (echte Komponente BranchenModule)", 
     const r = radien(s);
     /* 12 Modulzeilen + 12 Rahmen der Oberflächen + 8 Karten in den Oberflächen des Prüfbetriebs.
        Nachtrag E6-3 (2026-12-03, W15): + 1 Rahmen der Moduleinstellungen in der Oberfläche der Kontimodelle
-       (src/module/parameter-pflege.js, RAHMEN aus modul-pflege.js, ebenfalls var(--v4-r-klein); keine der 13 Basisdateien geändert). */
-    expect(r.length).toBe(BRANCHENMODULE.length + MODUL_OBERFLAECHEN.length + 8 + 1);
+       (src/module/parameter-pflege.js, RAHMEN aus modul-pflege.js, ebenfalls var(--v4-r-klein); keine der 13 Basisdateien geändert).
+       Nachtrag E-3 (W2, übernommen in W56 2026-12-04): + 2 Masken der betrieblichen Grenzen (Bereitschaftsdienst und geteilte
+       Dienste sind im Prüfbetrieb an; RAHMEN, var(--v4-r-klein)). */
+    expect(r.length).toBe(BRANCHENMODULE.length + MODUL_OBERFLAECHEN.length + 8 + 1 + 2);
     expect([...new Set(r)]).toEqual(["var(--v4-r-klein)"]);
     expect(s).not.toMatch(/border-radius:\d/);
     expect(s).toContain("border:1px solid currentColor;border-radius:var(--v4-r-klein);padding:12px");

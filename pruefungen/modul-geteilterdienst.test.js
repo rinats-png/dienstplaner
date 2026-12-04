@@ -32,7 +32,9 @@ const AKTIV = BRANCHENMODULE.map((x) => (x.id === "geteilterdienst" ? { ...x, st
 const GEPLANT = BRANCHENMODULE.map((x) => (x.id === "geteilterdienst" ? { ...x, status: "geplant" } : x));
 const betrieb = ({ an = true, pakete = ["klinik"], hoechstSpanne } = {}) => {
   const parameter = hoechstSpanne === undefined ? undefined : { hoechstSpanneStunden: hoechstSpanne };
-  const m = branchenbestand({ pakete, branchenmodule: an ? { geteilterdienst: parameter ? { an: true, parameter } : { an: true } } : {} }).mandanten[0];
+  /* E-3 (2026-12-03): Eine Höchstspanne wirkt nur mit Grundlage (Tarifvertrag/Betriebsvereinbarung) — siehe w2-e3-grenzen.test.js. */
+  const grundlagen = parameter ? { hoechstSpanneStunden: { art: "tarifvertrag", bezeichnung: "TV Test", fundstelle: "§ 1", gueltigVon: "2026-01-01" } } : undefined;
+  const m = branchenbestand({ pakete, branchenmodule: an ? { geteilterdienst: parameter ? { an: true, parameter, grundlagen } : { an: true } } : {} }).mandanten[0];
   return { ...m, dienstarten: [GET, FRUEH, SPAET] };
 };
 const opts = (extra = {}) => ({ auswerten: pruefeRegel, module: AKTIV, ...extra });

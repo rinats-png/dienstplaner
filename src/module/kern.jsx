@@ -9,6 +9,9 @@
         Schalten nur mit org.edit; bei Mitbestimmung nur mit Bestätigung und
         Grundlage. Wann und Wer setzt der Server; er prüft alles noch einmal
         (branchenmoduleZusammen) — diese Ansicht vertraut sich selbst nicht.
+     1a. Betriebliche Arbeitszeitgrenzen (E-3): je Parameter mit Grundlagenpflicht Wert, Art der Grundlage
+        (Tarifvertrag/Betriebsvereinbarung), Bezeichnung, Fundstelle, Gültigkeit — angezeigt als „betriebliche
+        Grenze nach <Grundlage>“, nie als gesetzlich; nie über der gesetzlichen Obergrenze (Server prüft erneut).
      2. Betriebliche Regelwerte (G4): Wert, Quelle, Fundstelle, Fassung,
         Gültigkeit, Prüfstatus, Stufe. Ungeprüftes steht als „ungeprüft — kein
         geltendes Recht", „Achtung" nur geprüft, nie „recht".
@@ -25,7 +28,8 @@
    ========================================================================== */
 import { useState } from "react";
 import { BRANCHENMODULE, modulEinstellung, modulZustand, modulNurLesen, MITBESTIMMUNG_HINWEIS, GRUNDLAGE_MAX,
-  pruefeRegelwert, regelwertMigrieren } from "../../server/lib/branchenmodule.mjs";
+  pruefeRegelwert, regelwertMigrieren, pruefeModulEinstellung, betrieblicheGrenzeStand, grenzeText, grundlageGueltigText,
+  grenzeNichtWirksamText, GRENZE_GRUNDLAGE_ARTEN, GRENZ_TEXT_MAX } from "../../server/lib/branchenmodule.mjs";
 import { REGELN_BRANCHEN } from "../../server/lib/branchenkatalog.mjs";
 import { oberflaechenFuer, hatModuldaten, moduldatenExport } from "./index.js";
 import { AUSNAHME_GRUENDE, AUSNAHME_GRUND_ARTEN, ausnahmeAngabe, eintraegeListe, leeresFormular, datensatzObjektText } from "./ausnahmeweg.js";
@@ -160,6 +164,70 @@ export function AusnahmewegKarte({ m, mod, onAusfuehren, anfang }) {
     </section>);
 }
 
+const zahlText = (n) => String(n).replace(".", ",");
+
+/**
+ * Einstellungsmaske einer betrieblichen Arbeitszeitgrenze (E-3). Dieselbe Prüfung wie der Server
+ * (pruefeModulEinstellung); gespeichert wird über setze (branchenmoduleZusammen prüft org.edit und alles noch einmal).
+ * @param {{ m: any, mod: any, k: string, schema: any, e: any, liste: readonly any[], darfAendern: boolean, setze: (id: string, wert: any) => void }} props
+ */
+export function GrenzeEinstellung({ m, mod, k, schema, e, liste, darfAendern, setze }) {
+  const gespeichert = e && e.grundlagen && typeof e.grundlagen === "object" ? e.grundlagen[k] : undefined;
+  const wertGespeichert = e && e.parameter && typeof e.parameter === "object" ? e.parameter[k] : undefined;
+  const [f, setF] = useState(() => ({
+    wert: typeof wertGespeichert === "number" && wertGespeichert !== schema.standard ? String(wertGespeichert).replace(".", ",") : "",
+    art: (gespeichert && gespeichert.art) || "tarifvertrag", bezeichnung: (gespeichert && gespeichert.bezeichnung) || "",
+    fundstelle: (gespeichert && gespeichert.fundstelle) || "", gueltigVon: (gespeichert && gespeichert.gueltigVon) || "",
+    gueltigBis: (gespeichert && gespeichert.gueltigBis) || "" }));
+  const feld = (x) => (ev) => setF((y) => ({ ...y, [x]: ev.target.value }));
+  const stand = betrieblicheGrenzeStand(m, mod.id, k, heuteTag(), liste);
+  const gs = schema.grundlage;
+  const t = f.wert.trim().replace(",", ".");
+  const wert = /^\d+(?:\.\d+)?$/.test(t) ? Number(t) : NaN;
+  const grundlage = { art: f.art, bezeichnung: f.bezeichnung.trim(), fundstelle: f.fundstelle.trim(), gueltigVon: f.gueltigVon,
+    ...(f.gueltigBis ? { gueltigBis: f.gueltigBis } : {}) };
+  const basis = e && typeof e === "object" ? e : { an: false };
+  const neu = { ...basis, parameter: { ...(basis.parameter || {}), [k]: wert }, grundlagen: { ...(basis.grundlagen || {}), [k]: grundlage } };
+  const fehler = !t ? "Grenze in Stunden fehlt." : Number.isNaN(wert) || !(wert > 0) ? "Grenze in Stunden: eine Zahl größer 0." : pruefeModulEinstellung(mod.id, neu, liste);
+  const entfernen = () => {
+    const { [k]: _w, ...parameter } = basis.parameter || {}; void _w;
+    const { [k]: _g, ...grundlagen } = basis.grundlagen || {}; void _g;
+    const { parameter: _p, grundlagen: _gg, ...rest } = basis; void _p; void _gg;
+    setze(mod.id, { ...rest, ...(Object.keys(parameter).length ? { parameter } : {}), ...(Object.keys(grundlagen).length ? { grundlagen } : {}) });
+  };
+  const id = `grenze-${mod.id}-${k}`;
+  return (
+    <section aria-label={gs.bezeichnung} style={{ ...RAHMEN, marginTop: 8, display: "grid", gap: 6 }}>
+      <h4 style={{ margin: 0, fontSize: 14 }}>{gs.bezeichnung}</h4>
+      <p style={{ margin: 0 }}>
+        {stand.zustand === "keine" && "Keine betriebliche Grenze eingetragen — keine Prüfung."}
+        {stand.zustand === "wirksam" && `${zahlText(stand.wert)} h · ${grenzeText(stand.grundlage)}, ${grundlageGueltigText(stand.grundlage)}.`}
+        {stand.zustand === "ausserhalb" && `${zahlText(stand.wert)} h · ${grenzeText(stand.grundlage)}, ${grundlageGueltigText(stand.grundlage)} — gilt heute nicht, nicht geprüft.`}
+        {(stand.zustand === "ohneGrundlage" || stand.zustand === "ueberGesetz") && grenzeNichtWirksamText(stand, heuteTag())}
+      </p>
+      <p style={{ margin: 0 }}>Ohne Grundlage gilt keine betriebliche Grenze. Das gesetzliche Schutzniveau darf nicht unterschritten werden: {gs.gesetzText}.
+        Die gesetzlichen Prüfungen der Arbeitszeit bleiben unverändert.</p>
+      {darfAendern && (
+        <div style={{ display: "grid", gap: 6 }}>
+          <label style={FELD}>Grenze in Stunden (höchstens {zahlText(gs.gesetzMax)})
+            <input id={`${id}-wert`} value={f.wert} inputMode="decimal" onChange={feld("wert")} style={EINGABE} /></label>
+          <label style={FELD}>Art der Grundlage<select value={f.art} onChange={feld("art")} style={EINGABE}>
+            {Object.entries(GRENZE_GRUNDLAGE_ARTEN).map(([w, n]) => <option key={w} value={w}>{n}</option>)}</select></label>
+          <label style={FELD}>Bezeichnung (z. B. Name und Stand des Tarifvertrags)
+            <input value={f.bezeichnung} maxLength={GRENZ_TEXT_MAX} onChange={feld("bezeichnung")} style={EINGABE} /></label>
+          <label style={FELD}>Fundstelle (z. B. § oder Abschnitt)
+            <input value={f.fundstelle} maxLength={GRENZ_TEXT_MAX} onChange={feld("fundstelle")} style={EINGABE} /></label>
+          <label style={FELD}>Gültig ab<input type="date" value={f.gueltigVon} onChange={feld("gueltigVon")} style={EINGABE} /></label>
+          <label style={FELD}>Gültig bis (optional)<input type="date" value={f.gueltigBis} onChange={feld("gueltigBis")} style={EINGABE} /></label>
+          {fehler && <p role="alert" style={{ margin: 0 }}>{fehler}</p>}
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <button type="button" disabled={!!fehler} onClick={() => setze(mod.id, neu)}>Grenze speichern</button>
+            {(wertGespeichert !== undefined || gespeichert !== undefined) && <button type="button" onClick={entfernen}>Grenze entfernen</button>}
+          </div>
+        </div>)}
+    </section>);
+}
+
 /** Eine Zeile je Modul. */
 function ModulZeile({ m, mod, liste, darfSchalten, darfExport, setze, onAusnahme }) {
   const zustand = modulZustand(m, mod.id, liste);
@@ -188,6 +256,8 @@ function ModulZeile({ m, mod, liste, darfSchalten, darfExport, setze, onAusnahme
           onClick={() => herunterladen(`${mod.id}-daten.json`, moduldatenExport(m, mod.id, liste))}>Daten exportieren (JSON)</button></div>)}
       {nurLesen && darfSchalten && onAusnahme && hatModuldaten(m, mod.id, liste) && (
         <AusnahmewegKarte m={m} mod={mod} onAusfuehren={onAusnahme} />)}
+      {an && !nurLesen && Object.entries(mod.parameter || {}).filter(([, s]) => s && s.grundlage).map(([k, s]) => (
+        <GrenzeEinstellung key={k} m={m} mod={mod} k={k} schema={s} e={e} liste={liste} darfAendern={schaltbar} setze={setze} />))}
       {schaltbar && an && (
         <div style={{ marginTop: 8 }}><button type="button" onClick={() => setze(mod.id, { ...e, an: false })}>Ausschalten</button></div>)}
       {schaltbar && !an && mod.mitbestimmung && (
