@@ -58,6 +58,8 @@ import { pruefeGestalt } from "./gestalt.mjs";
 import { RUECKGAENGIG_FELD, RUECKGAENGIG_GRENZE, RUECKGAENGIG_ID, aufbewahrenBis, rueckgaengigFaellig, rueckgaengigListe } from "./planer-rueckgaengig.mjs";
 import { entwurfsziel, entwurfVorbereiten, patchInEntwurf, rueckgaengigZiel, entwurfHashVon, KI_HERKUNFT, ZIEL_ENTWURF } from "./planer-entwurfsziel.mjs";
 import { personDerSitzung } from "./platzhalter.mjs";
+import { planerRechenstandAus } from "./planer-berichtigung.mjs";
+import { modulBerichtigungAn } from "./schalter.mjs";
 
 /** Die Wege dieser Aktion (Pfad nach „/api/“). */
 export const PLANER_WEGE = Object.freeze(["planer-vorschlag", "planer-uebernahme", "planer-rueckgaengig", "planer-rueckgaengig-liste"]);
@@ -166,6 +168,14 @@ export const _vorschlaege = { anzahl: () => VORSCHLAEGE.size, leeren: () => VORS
 setInterval(() => vorschlaegeAufraeumen(), 10 * 60 * 1000).unref();
 
 /* ------------------------------------- Hilfen ------------------------------------- */
+/**
+ * W98 (Betreiberauftrag Nr. 15): der Stand, mit dem Planer, Verbessern und Übernahme rechnen — mit CENTRIC_BERICHTIGUNG_NACHTRAG die
+ * wirkenden Nachträge nach Art. 16 in `postenPlan`/`bereichsPlan` (wie die Anzeige), sonst derselbe Betrieb. Nur zum Rechnen: geschrieben
+ * wird auf den Rohstand (`m` bzw. `ev.roh`). `nachtraege` bindet Vorschlag und Liste an den Stand der Nachträge (planer-berichtigung.mjs).
+ * @param {any} m @returns {{ m: any, nachtraege: string | null }}
+ */
+export const planerRechenstand = (m) => planerRechenstandAus(m, { an: modulBerichtigungAn() });
+
 /** Den eigenen Betrieb aus dem Rohstand (nie die Sicht). */
 function eigener(mit, sitzung) {
   const m = mit && mit.bestand ? eigenerMandant(mit.bestand, sitzung) : null;
@@ -391,7 +401,8 @@ export async function vorschlagErzeugen({ store, sitzung, rumpf, jetzt }) {
      Abschluss unten auf frisch gelesenem Stand (bisheriger Datensatz, gehalten wie bisher). */
   const s = sitzungKopie(sitzung);
   const st = auftragStarten({ art: "vorschlag", besitz: v.besitz, m: v.m, ym, heute, basis: v.basis, optionen: { freigabe: kontext.freigabe },
-    abschluss: (erg) => vorschlagAbschliessen({ store, sitzung: s, ym, heute, jetzt, basis: v.basis, entwurf: v.entwurf, startBesitz: v.besitz, ergebnis: erg }) });
+    abschluss: (erg) => vorschlagAbschliessen({ store, sitzung: s, ym, heute, jetzt, basis: v.basis, entwurf: v.entwurf, nachtraege: v.nachtraege,
+      startBesitz: v.besitz, ergebnis: erg }) });
   if (!st.ok) return nein(st.code, st.grund ? { grund: st.grund } : {});
   return { status: 202, ausgang: "erfolg", spur: "Planvorschlag: Auftrag angenommen", daten: { ok: true, auftragId: st.auftragId, zustand: st.zustand, ym } };
 }
@@ -413,7 +424,10 @@ async function vorschlagVorpruefen(store, sitzung, ym, heute, jetzt) {
   const ziel = entwurfsziel(roh, ym);
   const ev = ziel ? entwurfVorbereiten(roh, ym, [], heute, personDerSitzung(sitzung)) : null;
   if (ev && ev.grund) return { absage: nein(ev.grund) };
-  const m = ev ? ev.sicht : roh;
+  /* W98: gerechnet (Faden, Basis, Bericht) mit den wirkenden Nachträgen nach Art. 16; ohne Schalter derselbe Stand. */
+  const rechen = planerRechenstand(ev ? ev.sicht : roh);
+  const m = rechen.m;
+  const nachtraege = rechen.nachtraege;
   /* Der Vorschlag ist auch an den Entwurf gebunden (Hash des Kopfes; Basis-Fingerprint um entwuerfe[ym].entwurf, P18-12). */
   const entwurf = ev ? entwurfHashVon(ev.roh, ym) : null;
   const sichtbar = ev ? null : sichtbarAbsage(m, tageDes(ym), heute);
@@ -436,31 +450,33 @@ async function vorschlagVorpruefen(store, sitzung, ym, heute, jetzt) {
   if (bleibt.length >= G.gesamt || imRaum.length >= G.jeRaum) return { absage: nein("zu-viele-vorschlaege") };
   const basis = vorschlagBasis(m, ym);
   if (!basis) return { absage: nein("betrieb-ungueltig") };
-  return { m, besitz, basis, entwurf, ersetzt, weg, bleibt, imRaum, G, jetztMs };
+  return { m, besitz, basis, entwurf, nachtraege, ersetzt, weg, bleibt, imRaum, G, jetztMs };
 }
 
 /**
  * Abschluss eines Vorschlag-Auftrags im Hauptfaden (B-4 Schritt 2): frisch lesen, dieselben Prüfungen wie vor dem Einreihen, Planungsgrundlage
  * vergleichen (abweichend ⇒ `veraltet`, nichts gehalten), dann der bisherige Datensatz. Die Planer-Freigabe gilt weiter (Notschalter PLANER_AN = false ⇒ abgelehnt).
  * Der Betrieb muss derselbe sein wie beim Start (startBesitz.mandantId; sonst `betrieb-unbekannt`, nichts gehalten).
- * @param {{ store: any, sitzung: any, ym: string, heute: string, jetzt: Date, basis: string, entwurf: (string|null), startBesitz: any, ergebnis: any }} e
+ * @param {{ store: any, sitzung: any, ym: string, heute: string, jetzt: Date, basis: string, entwurf: (string|null), nachtraege?: (string|null), startBesitz: any, ergebnis: any }} e
  * @returns {Promise<{ zustand: string, code?: string | null, status: number, daten: any }>}
  */
-async function vorschlagAbschliessen({ store, sitzung, ym, heute, jetzt, basis, entwurf, startBesitz, ergebnis }) {
+async function vorschlagAbschliessen({ store, sitzung, ym, heute, jetzt, basis, entwurf, nachtraege = null, startBesitz, ergebnis }) {
   const fertig = (x) => ({ zustand: x.daten.ok === true ? "fertig" : "fehlgeschlagen", code: x.daten.ok === true ? null : x.daten.code, status: x.status, daten: x.daten });
   if (!planerFrei()) return fertig(nein("planer-nicht-freigegeben"));
   const v = await vorschlagVorpruefen(store, sitzung, ym, heute, jetzt);
   if (v.absage) return fertig(v.absage);
   if (v.besitz.mandantId !== startBesitz.mandantId) return fertig(nein("betrieb-unbekannt"));
-  if (v.basis !== basis || v.entwurf !== entwurf) return { zustand: "veraltet", code: "seit-vorschlag-geaendert", status: 409, daten: null };
+  /* W98: auch ein Nachtrag nach Art. 16 seit dem Start macht das Gerechnete veraltet. */
+  if (v.basis !== basis || v.entwurf !== entwurf || v.nachtraege !== nachtraege)
+    return { zustand: "veraltet", code: "seit-vorschlag-geaendert", status: 409, daten: null };
   const { m, besitz, ersetzt, weg, bleibt, imRaum, G, jetztMs } = v;
   const r = istObjekt(ergebnis) ? ergebnis.planer : null;
-  return fertig(vorschlagEintragen({ m, ym, heute, jetztMs, besitz, basis, entwurf, ersetzt, weg, bleibt, imRaum, G, r,
+  return fertig(vorschlagEintragen({ m, ym, heute, jetztMs, besitz, basis, entwurf, nachtraege, ersetzt, weg, bleibt, imRaum, G, r,
     bericht: () => { if (ergebnis.berichtFehler === true) throw new Error("bericht"); return ergebnis.bericht; } }));
 }
 
 /** Der bisherige Datensatz zu einem gerechneten Vorschlag (synchron, ohne await: kein Wettlauf zwischen Prüfung der Grenzen und Eintragen). */
-function vorschlagEintragen({ m, ym, jetztMs, heute, besitz, basis, entwurf = null, ersetzt, weg, bleibt, imRaum, G, r, bericht: berichtAusFaden }) {
+function vorschlagEintragen({ m, ym, jetztMs, heute, besitz, basis, entwurf = null, nachtraege = null, ersetzt, weg, bleibt, imRaum, G, r, bericht: berichtAusFaden }) {
   if (!r || r.status !== "ok") {
     const st = r && r.status;
     if (st === "pausiert") return nein("planer-pausiert");
@@ -483,7 +499,7 @@ function vorschlagEintragen({ m, ym, jetztMs, heute, besitz, basis, entwurf = nu
     daten: { ok: true, vorschlag: null, ym, modus: r.modus, eintraege: [], offen: offenAnzahl, bericht, berichtGrund } };
   const id = `pv-${randomBytes(16).toString("hex")}`;
   const gueltigBisMs = jetztMs + VORSCHLAG_FRIST.hoechstMs;
-  VORSCHLAEGE.set(id, { id, besitz, ym, angelegt: jetztMs, gueltigBisMs, zustand: "offen", laeuft: false, entwurf,
+  VORSCHLAEGE.set(id, { id, besitz, ym, angelegt: jetztMs, gueltigBisMs, zustand: "offen", laeuft: false, entwurf, nachtraege,
     vorschlag: Object.freeze({ status: "ok", ym, gesetzt: Object.freeze(gesetzt), basis }) });
   return { status: 201, ausgang: "erfolg", spur: `Planvorschlag erzeugt: ${gesetzt.length} Einteilungen`,
     daten: { ok: true, vorschlag: id, ym, modus: r.modus, gueltigBis: new Date(gueltigBisMs).toISOString(),
@@ -548,7 +564,11 @@ export async function uebernahmeAusfuehren({ store, sitzung, rumpf, jetzt }) {
       if (ev && (v.entwurf || null) !== entwurfHashVon(ev.roh, v.ym)) { VORSCHLAEGE.delete(v.id); return nein("seit-vorschlag-geaendert"); }
       const sichtbar = ziel ? null : sichtbarAbsage(m, a.auswahl.map((x) => x.datum), heute);
       if (sichtbar) return sichtbar;
-      const mr = ev ? ev.sicht : m;
+      /* W98: geprüft mit den wirkenden Nachträgen (wie gerechnet); geschrieben unten auf `m` bzw. `ev.roh`. Ein Nachtrag seit dem
+         Vorschlag: verbraucht (wie eine geänderte Basis). */
+      const rechen = planerRechenstand(ev ? ev.sicht : m);
+      if ((v.nachtraege || null) !== rechen.nachtraege) { VORSCHLAEGE.delete(v.id); return nein("seit-vorschlag-geaendert"); }
+      const mr = rechen.m;
       if (!bestaetigt) {
         const p = /** @type {any} */ (uebernahmePruefen(mr, v.ym, v.vorschlag, a.auswahl, kontext));
         if (!p.ok) {
