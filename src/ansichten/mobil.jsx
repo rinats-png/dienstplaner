@@ -155,15 +155,15 @@ export function MHeute({ sitz, akt, setTab, oeffnen }) {
       ) : ungeplant ? (
         <MKarte style={{ padding: 22 }}><UngeplantHinweis m={m} p={p} d={d0} /></MKarte>
       ) : (
-        <MKarte style={{ padding: 22, textAlign: "center" }}>
-          <div style={{ fontSize: 21, fontWeight: 600, marginBottom: 6 }}>
+        <div className="th-held th-frei">
+          <div className="th-zeit">
             {t.abwesenheit ? abwArt(t.abwesenheit.art).label : "Heute frei"}</div>
-          <div style={{ fontSize: 14.5, color: C.dim }}>
+          <div className="th-ort">
             {t.abwesenheit ? `bis ${fDatum(t.abwesenheit.bis)}`
               : morgenDa ? `Nächster Dienst morgen: ${morgenDa.name} ab ${morgenDa.start}`
                 : morgen.quelle === "entwurf" ? "Der Plan für morgen ist noch nicht veröffentlicht." : "Auch morgen kein Dienst."}
           </div>
-        </MKarte>)}
+        </div>)}
 
       <KorrekturKarte sitz={sitz} akt={akt} />
       <TelefonWoche m={m} p={p} d0={d0} onPlan={() => setTab("plan")} />
