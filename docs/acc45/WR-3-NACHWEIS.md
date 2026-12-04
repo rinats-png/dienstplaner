@@ -251,3 +251,19 @@ Betriebsschritte für den Koordinator (nur Liste; Schalter nicht umgestellt):
 - Mailweg betriebsbereit (`/einrichten`: `betriebsbereit.mailweg`).
 - Danach `CENTRIC_KONTOWIEDERHERSTELLUNG=1`, Container neu erzeugen; `/einrichten`: `betriebsbereit.kontowiederherstellung: true`, keine Z10-Warnung.
 - Live-Probe mit synthetischem Prüfbetrieb: Verlust melden und zurückziehen; Betreibercode `verlust-melden` → 403.
+
+## 13. E7-W nach Betreiberentscheidung 04.12.2026 Nr. 1 (W46, 2026-12-04)
+
+Branch `w46/e7w-rueckruf` (Basis `origin/acc45/steuerung-archiv`, `w20/e7w-rueckruf` zusammengeführt). Dunkel:
+`CENTRIC_KONTOWIEDERHERSTELLUNG_VERTRETUNG` und `CENTRIC_KONTOWIEDERHERSTELLUNG` bleiben aus. Einzelheiten, Abgleich und
+Begründung der Karenz: `E7-W-EINE-LEITUNG-ENTWURF.md`, Abschnitt „Ausrichtung auf … Nr. 1“.
+
+- Den verifizierten Rückruf vermerkt nur der einzige Betreiberzugang mit frischem Code aus der App; eine andere Leitung
+  desselben Betriebs zeichnet gegen. Ohne beides zählt keine Vertretung, also bleibt der Fall gesperrt.
+- Rückrufwege: Betreiber hinterlegt, Leitung bestätigt, geeignet erst 7 Tage danach (Karenz).
+- Kein zweiter Betreiberzugang: Bei mehr als einem nutzbaren Betreibercode vermerkt niemand (409); Vermerke mit zwei
+  Betreiber-Kennungen oder ohne Betreiber wirken nie.
+- Z10 bleibt maßgeblich: ohne wirksames Ablösebuch sind auch die Vertretungswege zu (404, nicht prüfbar 503).
+- Tests: `pruefungen/e7w-nr1-rueckruf.test.js` (rot vor grün 12/12), Ergänzungen in `e7w-vertretung-benennung.test.js`.
+  Die w20-Prüfungen laufen unverändert in ihren Assertions; ihre Attrappen folgen Nr. 1 (Betreiber + Leitung statt zweier
+  Betreiber, Wege außerhalb der Karenz), und die HTTP-Prüfungen stellen das Ablösebuch wie im Betrieb her.

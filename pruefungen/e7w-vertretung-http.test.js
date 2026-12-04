@@ -88,14 +88,16 @@ async function sitzung(z) {
 
 let raumNr = 0;
 /**
- * Ein hinterlegter Rückrufweg des Betriebs zur Person „vertragspartner-gf", hinterlegt und von einer zweiten Person
- * bestätigt VOR jetzt (Attrappe: nur ein Bezug in die Vertragsunterlagen, keine Nummer, niemand wird angerufen).
+ * Ein hinterlegter Rückrufweg des Betriebs zur Person „vertragspartner-gf", hinterlegt (Betreiber) und von einer zweiten
+ * Person bestätigt VOR jetzt — nach Nr. 1 (04.12.2026) außerhalb der Karenz (Vorgabe acht Tage vor jetzt). Attrappe: nur
+ * ein Bezug in die Vertragsunterlagen, keine Nummer, niemand wird angerufen. Ablauf über HTTP: e7w-nr1-rueckruf.test.js.
  */
-async function rueckrufweg(raum, { person: wer = "vertragspartner-gf", von = "betreiber-b1", bestaetigtVon = "betreiber-b2" } = {}) {
+async function rueckrufweg(raum, { person: wer = "vertragspartner-gf", von = "betreiber:b1", bestaetigtVon = "leitung-extern",
+  hinterlegtMs = jetzt - 9 * 24 * H, bestaetigtMs = jetzt - 8 * 24 * H } = {}) {
   const w = await V.rueckrufwegHinterlegen(laden(), { raum, mandantId: "m1", betrieb: 0, art: "telefon", bezug: "VERTRAG-E7W",
-    person: wer, von, ms: jetzt - 2 * H });
+    person: wer, von, ms: hinterlegtMs });
   expect(w.ok, JSON.stringify(w)).toBe(true);
-  expect(await V.rueckrufwegBestaetigen(laden(), { id: w.id, von: bestaetigtVon, ms: jetzt - H })).toMatchObject({ ok: true });
+  expect(await V.rueckrufwegBestaetigen(laden(), { id: w.id, von: bestaetigtVon, ms: bestaetigtMs })).toMatchObject({ ok: true });
   return w.id;
 }
 /**
@@ -128,7 +130,7 @@ async function benennen(l) {
 }
 /** Der verifizierte Rückruf (menschlicher Schritt), vermerkt über die Bibliothek — vier Augen, Attrappen-Personen. */
 const rueckruf = (v, extra = {}) => { weiter(); return V.benennungRueckrufVermerken(laden(), { id: v.id, rueckrufweg: v.weg,
-  verifiziertVon: "betreiber-b1", zweitesAugeVon: "betreiber-b2", ms: jetzt, ...extra }); };
+  verifiziertVon: "betreiber:b1", zweitesAugeVon: "leitung-gegenzeichnung", ms: jetzt, ...extra }); };
 /** Benannt, per Rückruf bestätigt, Faktor eingerichtet — wirksam erst 72 h nach der Benennung. */
 async function vertretungBereit(l) {
   const { r, v } = await benennen(l);
@@ -268,7 +270,7 @@ describe("E7-W über HTTP (Schalter an)", () => {
     expect(m).toMatchObject({ status: 200, vertretung: true });
     const eroeffnet = jetzt;
     expect(await freigeben(w1, m.fall, "t")).toMatchObject({ status: 200, stand: "teilfreigegeben" });
-    expect(await V.rueckrufwegWiderrufen(laden(), { id: z.weg, von: "betreiber-b1", ms: jetzt })).toMatchObject({ ok: true });
+    expect(await V.rueckrufwegWiderrufen(laden(), { id: z.weg, von: "betreiber:b1", ms: jetzt })).toMatchObject({ ok: true });
     uhr(eroeffnet + 25 * H);
     expect(await freigeben(w2, m.fall, "t")).toMatchObject(NEIN);
   });
@@ -343,7 +345,7 @@ describe("E7-W über HTTP (Schalter an)", () => {
       .toMatchObject(RUECKRUF_OHNE_WEG);
     /* Ein Weg, der erst nach der Eröffnung hinterlegt wurde, zählt nicht. */
     uhr(jetzt + 3 * H);
-    const spaet = await rueckrufweg(z.raum, { person: "gf-spaet" });
+    const spaet = await rueckrufweg(z.raum, { person: "gf-spaet", hinterlegtMs: jetzt - 2 * H, bestaetigtMs: jetzt - H });
     expect(await freigeben(z.L[0], m.fall, "t", { verfahren: "rueckruf", rueckrufweg: spaet })).toMatchObject(RUECKRUF_OHNE_WEG);
     expect(await freigeben(z.L[0], m.fall, "t", { verfahren: "rueckruf", rueckrufweg: z.weg }))
       .toMatchObject({ status: 200, stand: "teilfreigegeben" });

@@ -38,11 +38,17 @@
      Benennung und kein Rückrufweg (fail-closed; ein später ausgesprochener Widerspruch kann so nicht verloren gehen).
    - Der Betreiber legt keine Benennung an und sieht keinen Code.
 
-   OFFEN (Entscheidungsfrage, siehe E7-W-EINE-LEITUNG-ENTWURF.md): WER einen Rückrufweg hinterlegen und bestätigen und
-   WER einen Rückruf vermerken darf, ist nicht festgelegt. Deshalb gibt es dafür KEINEN HTTP-Weg — ohne ihn gibt es
-   keinen geeigneten Weg, also keine Benennung (fail-closed). Diese Datei ist Ablage und Regel, ohne HTTP und ohne
-   Schalter; der Schalter CENTRIC_KONTOWIEDERHERSTELLUNG_VERTRETUNG wird an den Wegen geprüft (funktionen/vertretung.mjs,
-   kontowiederherstellung-zugang.mjs).
+   Betreiberentscheidung 04.12.2026 Nr. 1 (ENTSCHEIDUNG-BETREIBER-2026-12-04.md, verbindlich; W46):
+   - Den verifizierten Rückruf vermerkt der EINZIGE personengebundene Betreiber mit frischem zweitem Faktor
+     (benennungRueckrufVormerken; Kennung `betreiber:…`). Eine tatsächlich berechtigte ANDERE Person des Betriebs
+     (Leitung, nicht die benennende, nicht die angerufene) zeichnet gegen (benennungGegenzeichnen). Erst beides zusammen
+     ist der Rückrufvermerk; ein Vermerk ohne Betreiber oder mit zwei Betreiber-Kennungen wirkt nie (kein zweiter
+     Betreiberzugang, kein-betreiber/zweiter-betreiber).
+   - Rückrufwege: der Betreiber hinterlegt (aus den Vertragsunterlagen), eine Leitung des Betriebs bestätigt — nie zwei
+     Betreiber-Kennungen. Geeignet erst RUECKRUFWEG_KARENZ_MS nach der Bestätigung (Änderungsschutz: eine Änderung ist
+     Widerruf + neuer Weg, die Karenz beginnt neu; ein kurz vor dem Vorfall geänderter Weg zählt nicht).
+   Wer was über HTTP darf (Rollen, frischer Faktor, einziger Betreiberzugang), prüfen die Wege (funktionen/vertretung.mjs);
+   diese Datei ist Ablage und Regel, ohne HTTP und ohne Schalter.
    ========================================================================== */
 
 import { randomBytes } from "node:crypto";
@@ -53,6 +59,14 @@ import { faktorEpoche } from "./zweifaktor.mjs";
 export const BENENNUNG_WARTEFRIST_MS = 72 * 60 * 60 * 1000;
 /** So viele Benennungen, die noch wirksam werden können (benennungBelegtPlatz), hat ein Betrieb höchstens. */
 export const BENENNUNGEN_HOECHSTENS = 2;
+/**
+ * Nr. 1 (Änderungsschutz): Ein Rückrufweg ist erst so lange NACH seiner Bestätigung geeignet. Länger als ein
+ * Vertretungsfall (48 h) und als die Wartefrist einer Benennung (72 h): Wer einen Weg kurz vor einem Vorfall neu
+ * hinterlegen und bestätigen lässt, kann ihn für diesen Vorfall nicht nutzen.
+ */
+export const RUECKRUFWEG_KARENZ_MS = 7 * 24 * 60 * 60 * 1000;
+/** Kennung des (einzigen) Betreibers in Vermerken (vom Weg gebildet, pseudonym). */
+export const istBetreiberKennung = (x) => typeof x === "string" && x.startsWith("betreiber:");
 /** Die Arten eines Rückrufwegs: nur Telefon (ein Postfach kann die Leitung selbst kontrollieren). */
 export const RUECKRUFWEG_ARTEN = Object.freeze(["telefon"]);
 /** Die Pseudo-Person einer Vertretung (sie steht nicht im Dienstplan). */
@@ -127,7 +141,8 @@ async function rueckrufwegeDesBetriebs(store, raum, mandantId, betrieb) {
 
 /**
  * Ist der Rückrufweg für diesen Betrieb geeignet? Rein. Nur ein Telefonweg desselben Betriebs, aus der jetzigen
- * Epoche, nicht widerrufen, hinterlegt und von einer ZWEITEN Person bestätigt — beides strikt vor `vorMs` —, und keine
+ * Epoche, nicht widerrufen, hinterlegt und von einer ZWEITEN Person bestätigt (nicht beide Betreiber) — beides vor
+ * `vorMs`, die Bestätigung mindestens RUECKRUFWEG_KARENZ_MS davor (Nr. 1) —, und keine
  * der `ausgeschlossen` (die benennende bzw. antragstellende Leitung …) ist die angerufene Person oder hat den Weg
  * hinterlegt, bestätigt oder geändert. Eine Änderung nach der Bestätigung macht ihn ungeeignet.
  * @param {any} w @param {{raum: string, mandantId: string, betrieb: number, vorMs: number, ausgeschlossen: string[],
@@ -138,8 +153,12 @@ export function rueckrufwegGeeignet(w, { raum, mandantId, betrieb, vorMs, ausges
   if (!RUECKRUFWEG_ARTEN.includes(w.art) || epocheFremd(w, ep)) return false;
   if (!Number.isFinite(w.hinterlegtMs) || !Number.isFinite(w.bestaetigtMs) || !Number.isFinite(vorMs)) return false;
   if (!(w.hinterlegtMs <= w.bestaetigtMs && w.bestaetigtMs < vorMs)) return false;
+  /* Nr. 1: erst nach der Karenz ab der Bestätigung (Änderungsschutz). */
+  if (!(w.bestaetigtMs + RUECKRUFWEG_KARENZ_MS <= vorMs)) return false;
   if (!kennungOk(w.person) || !kennungOk(w.hinterlegtVon) || !kennungOk(w.bestaetigtVon) || w.hinterlegtVon === w.bestaetigtVon)
     return false;
+  /* Nr. 1: unabhängig bestätigt heißt nicht „zwei Betreiber" — es gibt nur einen. */
+  if (istBetreiberKennung(w.hinterlegtVon) && istBetreiberKennung(w.bestaetigtVon)) return false;
   const aend = Array.isArray(w.aenderungen) ? w.aenderungen : [];
   if (aend.some((x) => !x || !Number.isFinite(x.ms) || x.ms >= w.bestaetigtMs)) return false;
   const aus = new Set((ausgeschlossen || []).filter((x) => !leer(x)).map(String));
@@ -149,7 +168,8 @@ export function rueckrufwegGeeignet(w, { raum, mandantId, betrieb, vorMs, ausges
 }
 
 /**
- * Einen Rückrufweg hinterlegen (unbestätigt). Kein HTTP-Weg: wer das darf, ist eine offene Betreiberentscheidung.
+ * Einen Rückrufweg hinterlegen (unbestätigt). Nr. 1: über HTTP nur der Betreiber aus den Vertragsunterlagen
+ * (funktionen/vertretung.mjs); bestätigt wird er von einer Leitung des Betriebs (rueckrufwegBestaetigen).
  * @param {any} store
  * @param {{raum: string, mandantId: string, betrieb: number, art: string, bezug: string, person: string, von: string,
  *   ms?: number}} a
@@ -228,6 +248,9 @@ async function benennungenDesBetriebs(store, raum, mandantId, betrieb) {
 /** Ist der Rückruf der Benennung fristgerecht vermerkt (innerhalb der 72 h ab Benennung)? Rein. */
 const rueckrufFristgerecht = (b) => !!(b && b.rueckruf && typeof b.rueckruf === "object" && Number.isFinite(b.rueckruf.ms)
   && Number.isFinite(b.benanntMs) && b.rueckruf.ms >= b.benanntMs && b.rueckruf.ms < b.benanntMs + BENENNUNG_WARTEFRIST_MS);
+/** Nr. 1: vermerkt vom Betreiber, gegengezeichnet von jemand anderem als einem Betreiber. Sonst wirkt er nie. */
+const rueckrufNachNr1 = (b) => !!(b && b.rueckruf && istBetreiberKennung(b.rueckruf.verifiziertVon)
+  && kennungOk(b.rueckruf.zweitesAugeVon) && !istBetreiberKennung(b.rueckruf.zweitesAugeVon));
 
 /**
  * Ab wann ist die Benennung wirksam — und ist sie es jetzt? Zahl (ms) nur, wenn per Rückruf fristgerecht bestätigt,
@@ -237,6 +260,7 @@ const rueckrufFristgerecht = (b) => !!(b && b.rueckruf && typeof b.rueckruf === 
  */
 export function benennungWirksamAb(b, ms, ep) {
   if (!b || typeof b !== "object" || b.widerspruch || !Number.isFinite(b.benanntMs) || !rueckrufFristgerecht(b)) return null;
+  if (!rueckrufNachNr1(b)) return null;
   if (epocheFremd(b, ep)) return null;
   const ab = b.benanntMs + BENENNUNG_WARTEFRIST_MS;
   return Number.isFinite(ms) && ms >= ab ? ab : null;
@@ -307,8 +331,9 @@ export async function benennungAnlegen(store, { raum, mandantId, betrieb, kennun
  * Den verifizierten Rückruf vermerken (menschlicher Schritt; hier nur das Protokoll). Einmalig, nur innerhalb der 72 h
  * ab Benennung, nicht nach einem Widerspruch. Vier Augen: `verifiziertVon` und `zweitesAugeVon` sind zwei verschiedene
  * Personen; keine davon ist die benennende Leitung oder die angerufene Person. Der Weg muss für die Benennung geeignet
- * sein (rueckrufwegGeeignet, vor der Benennung). Kein HTTP-Weg: wer vermerken darf, ist eine offene
- * Betreiberentscheidung.
+ * sein (rueckrufwegGeeignet, vor der Benennung). Nr. 1: `verifiziertVon` ist der Betreiber (`betreiber:…`),
+ * `zweitesAugeVon` nie ein Betreiber. Über HTTP nur in zwei Schritten (benennungRueckrufVormerken durch den Betreiber,
+ * benennungGegenzeichnen durch eine Leitung des Betriebs; funktionen/vertretung.mjs).
  * @param {any} store
  * @param {{id: string, rueckrufweg: string, verifiziertVon: string, zweitesAugeVon: string, ms?: number}} a
  * @returns {Promise<{ok: true, id: string, wirksamFruehestensMs: number}|{ok: false, grund: string}>}
@@ -328,12 +353,59 @@ export async function benennungRueckrufVermerken(store, { id, rueckrufweg, verif
     if ([verifiziertVon, zweitesAugeVon].includes(b.von)) return { ok: false, grund: "selbst" };
     const w = await rueckrufwegLesen(store, rueckrufweg);
     if (w && [verifiziertVon, zweitesAugeVon].includes(w.person)) return { ok: false, grund: "selbst" };
+    /* Nr. 1: der Betreiber vermerkt, gegengezeichnet wird von einer Person des Betriebs — nie von einem zweiten Betreiber. */
+    if (istBetreiberKennung(zweitesAugeVon)) return { ok: false, grund: "zweiter-betreiber" };
+    if (!istBetreiberKennung(verifiziertVon)) return { ok: false, grund: "kein-betreiber" };
     if (!rueckrufwegGeeignet(w, { raum: b.raum, mandantId: b.mandantId, betrieb: b.betrieb, vorMs: b.benanntMs,
       ausgeschlossen: [b.von], ep })) return { ok: false, grund: "kein-rueckrufweg" };
-    await store.setJSON(SCHLUESSEL(b.id), { ...b, rueckruf: { rueckrufweg: w.id, person: w.person, verifiziertVon,
-      zweitesAugeVon, ms, am: new Date(ms).toISOString() } });
+    await store.setJSON(SCHLUESSEL(b.id), { ...b, rueckrufVorgemerkt: null, rueckruf: { rueckrufweg: w.id, person: w.person,
+      verifiziertVon, zweitesAugeVon, ms, am: new Date(ms).toISOString() } });
     return { ok: true, id: b.id, wirksamFruehestensMs: b.benanntMs + BENENNUNG_WARTEFRIST_MS };
   });
+}
+
+/**
+ * Nr. 1, erster Schritt: Der Betreiber vermerkt den verifizierten Rückruf (frischer zweiter Faktor und „einziger
+ * Betreiberzugang" prüft der Weg). Das ist noch KEIN Rückrufvermerk — wirksam erst mit der Gegenzeichnung
+ * (benennungGegenzeichnen). Dieselben Regeln wie benennungRueckrufVermerken an Frist, Stand, Epoche und Weg; ein
+ * erneuter Vermerk des Betreibers ersetzt den vorigen, solange niemand gegengezeichnet hat.
+ * @param {any} store @param {{id: string, rueckrufweg: string, von: string, ms?: number}} a
+ * @returns {Promise<{ok: true, id: string}|{ok: false, grund: string}>}
+ */
+export async function benennungRueckrufVormerken(store, { id, rueckrufweg, von, ms = Date.now() }) {
+  if (!kennungOk(von) || !istBetreiberKennung(von)) return { ok: false, grund: "kein-betreiber" };
+  const ep = await faktorEpoche();
+  if (ep.gebunden && !ep.epoche) return { ok: false, grund: "epoche" };
+  const vorab = await benennungLesen(store, id);
+  if (!vorab) return { ok: false, grund: "unbekannt" };
+  return unterSperre(betriebKennung(vorab.raum, vorab.mandantId, vorab.betrieb), async () => {
+    const b = await benennungLesen(store, id);
+    if (!b || b.widerspruch || b.rueckruf || epocheFremd(b, ep)) return { ok: false, grund: "stand" };
+    if (!(ms >= b.benanntMs && ms < b.benanntMs + BENENNUNG_WARTEFRIST_MS)) return { ok: false, grund: "frist" };
+    const w = await rueckrufwegLesen(store, rueckrufweg);
+    if (!rueckrufwegGeeignet(w, { raum: b.raum, mandantId: b.mandantId, betrieb: b.betrieb, vorMs: b.benanntMs,
+      ausgeschlossen: [b.von], ep })) return { ok: false, grund: "kein-rueckrufweg" };
+    await store.setJSON(SCHLUESSEL(b.id), { ...b, rueckrufVorgemerkt: { rueckrufweg: w.id, von, ms,
+      am: new Date(ms).toISOString() } });
+    return { ok: true, id: b.id };
+  });
+}
+
+/**
+ * Nr. 1, zweiter Schritt: Eine berechtigte andere Person des Betriebs zeichnet den Betreibervermerk gegen (Rolle,
+ * Betrieb und frische Bestätigung prüft der Weg). Ohne Betreibervermerk: `kein-vermerk`. Dann gelten alle Regeln von
+ * benennungRueckrufVermerken (nicht die benennende Leitung, nicht die angerufene Person, Frist, Weg jetzt geeignet).
+ * @param {any} store @param {{id: string, von: string, ms?: number}} a
+ * @returns {Promise<{ok: true, id: string, wirksamFruehestensMs: number}|{ok: false, grund: string}>}
+ */
+export async function benennungGegenzeichnen(store, { id, von, ms = Date.now() }) {
+  const b = await benennungLesen(store, id);
+  if (!b) return { ok: false, grund: "unbekannt" };
+  if (b.rueckruf) return { ok: false, grund: "stand" };
+  const vg = b.rueckrufVorgemerkt;
+  if (!vg || typeof vg !== "object" || !istBetreiberKennung(vg.von) || !Number.isFinite(vg.ms) || !(ms >= vg.ms))
+    return { ok: false, grund: "kein-vermerk" };
+  return benennungRueckrufVermerken(store, { id, rueckrufweg: vg.rueckrufweg, verifiziertVon: vg.von, zweitesAugeVon: String(von), ms });
 }
 
 /**

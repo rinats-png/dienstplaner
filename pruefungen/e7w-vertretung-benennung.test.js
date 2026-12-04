@@ -52,9 +52,9 @@ function speicher() {
 const BETRIEB = { raum: "r1", mandantId: "m1", betrieb: 0 };
 
 /** Ein hinterlegter Rückrufweg (vor T0) zur Person „vertragspartner-gf", bestätigt von einer zweiten Person. */
-async function rueckrufweg(s, extra = {}, bestaetigtVon = "betreiber-b2") {
+async function rueckrufweg(s, extra = {}, bestaetigtVon = "leitung-l2") {
   const w = await V.rueckrufwegHinterlegen(s, { ...BETRIEB, art: "telefon", bezug: "VERTRAG-2026-0815",
-    person: "vertragspartner-gf", von: "betreiber-b1", ms: VORHER, ...extra });
+    person: "vertragspartner-gf", von: "betreiber:b1", ms: VORHER, ...extra });
   expect(w, JSON.stringify(w)).toMatchObject({ ok: true });
   if (bestaetigtVon) expect(await V.rueckrufwegBestaetigen(s, { id: w.id, von: bestaetigtVon, ms: (extra.ms ?? VORHER) + H }))
     .toMatchObject({ ok: true });
@@ -66,7 +66,7 @@ const anlegen = async (s, ms = T0, extra = {}) => {
 };
 /** Der Rückruf: über den Weg, verifiziert durch eine Person, gegengezeichnet durch eine zweite. */
 const rueckruf = (s, id, ms, extra = {}) => V.benennungRueckrufVermerken(s, { id, rueckrufweg: s.weg,
-  verifiziertVon: "betreiber-b1", zweitesAugeVon: "betreiber-b2", ms, ...extra });
+  verifiziertVon: "betreiber:b1", zweitesAugeVon: "leitung-l2", ms, ...extra });
 const UNGEBUNDEN = { gebunden: false };
 
 describe("E7-W Benennung", () => {
@@ -89,8 +89,8 @@ describe("E7-W Benennung", () => {
     expect(await rueckruf(s, a.id, T0 + H)).toMatchObject({ ok: true, id: a.id });
     b = await V.benennungLesen(s, a.id);
     /* Protokolliert: wer, wann, über welchen hinterlegten Weg, wer als zweites Augenpaar. */
-    expect(b.rueckruf).toMatchObject({ rueckrufweg: s.weg, person: "vertragspartner-gf", verifiziertVon: "betreiber-b1",
-      zweitesAugeVon: "betreiber-b2", ms: T0 + H });
+    expect(b.rueckruf).toMatchObject({ rueckrufweg: s.weg, person: "vertragspartner-gf", verifiziertVon: "betreiber:b1",
+      zweitesAugeVon: "leitung-l2", ms: T0 + H });
     expect(V.benennungWirksamAb(b, T0 + 72 * H - 1, UNGEBUNDEN)).toBeNull();
     expect(V.benennungWirksamAb(b, T0 + 72 * H, UNGEBUNDEN)).toBe(T0 + 72 * H);
     expect(await V.benennungWirksamPruefen(s, b, T0 + 72 * H, UNGEBUNDEN)).toBe(T0 + 72 * H);
@@ -99,7 +99,7 @@ describe("E7-W Benennung", () => {
   it("Rückruf einmalig, nur binnen 72 h, nur mit vier Augen, nie durch die benennende Leitung", async () => {
     const s = speicher();
     const a = await anlegen(s);
-    expect(await rueckruf(s, a.id, T0 + H, { zweitesAugeVon: "betreiber-b1" })).toMatchObject({ ok: false, grund: "vier-augen" });
+    expect(await rueckruf(s, a.id, T0 + H, { zweitesAugeVon: "betreiber:b1" })).toMatchObject({ ok: false, grund: "vier-augen" });
     expect(await rueckruf(s, a.id, T0 + H, { zweitesAugeVon: "" })).toMatchObject({ ok: false, grund: "vier-augen" });
     expect(await rueckruf(s, a.id, T0 + H, { verifiziertVon: "leitung-l1" })).toMatchObject({ ok: false, grund: "selbst" });
     expect(await rueckruf(s, a.id, T0 + H, { zweitesAugeVon: "leitung-l1" })).toMatchObject({ ok: false, grund: "selbst" });
@@ -120,7 +120,7 @@ describe("E7-W Benennung", () => {
     s.weg = await rueckrufweg(s, {}, null);
     expect(await anlegen(s)).toMatchObject({ ok: false, grund: "kein-rueckrufweg" });
     /* Bestätigung durch dieselbe Person, die hinterlegt hat: nein */
-    expect(await V.rueckrufwegBestaetigen(s, { id: s.weg, von: "betreiber-b1", ms: VORHER + H }))
+    expect(await V.rueckrufwegBestaetigen(s, { id: s.weg, von: "betreiber:b1", ms: VORHER + H }))
       .toMatchObject({ ok: false, grund: "vier-augen" });
     expect(await anlegen(s)).toMatchObject({ ok: false, grund: "kein-rueckrufweg" });
     /* nur Telefon (Rückruf), keine Mailadresse — ein Postfach kann die Leitung selbst lesen */
@@ -153,12 +153,12 @@ describe("E7-W Benennung", () => {
     t.weg = await rueckrufweg(t);
     const a = await anlegen(t);
     const spaet = await V.rueckrufwegHinterlegen(t, { ...BETRIEB, art: "telefon", bezug: "VERTRAG-2", person: "gf-2",
-      von: "betreiber-b1", ms: T0 + H });
-    await V.rueckrufwegBestaetigen(t, { id: spaet.id, von: "betreiber-b2", ms: T0 + 2 * H });
+      von: "betreiber:b1", ms: T0 + H });
+    await V.rueckrufwegBestaetigen(t, { id: spaet.id, von: "leitung-l2", ms: T0 + 2 * H });
     expect(await rueckruf(t, a.id, T0 + 3 * H, { rueckrufweg: spaet.id })).toMatchObject({ ok: false, grund: "kein-rueckrufweg" });
     const fremd = await V.rueckrufwegHinterlegen(t, { ...BETRIEB, mandantId: "m2", art: "telefon", bezug: "VERTRAG-3",
-      person: "gf-3", von: "betreiber-b1", ms: VORHER });
-    await V.rueckrufwegBestaetigen(t, { id: fremd.id, von: "betreiber-b2", ms: VORHER + H });
+      person: "gf-3", von: "betreiber:b1", ms: VORHER });
+    await V.rueckrufwegBestaetigen(t, { id: fremd.id, von: "leitung-l2", ms: VORHER + H });
     expect(await rueckruf(t, a.id, T0 + 3 * H, { rueckrufweg: fremd.id })).toMatchObject({ ok: false, grund: "kein-rueckrufweg" });
     expect(await rueckruf(t, a.id, T0 + 3 * H)).toMatchObject({ ok: true });
   });
@@ -169,7 +169,7 @@ describe("E7-W Benennung", () => {
     expect(await rueckruf(s, a.id, T0 + H)).toMatchObject({ ok: true });
     const b = await V.benennungLesen(s, a.id);
     expect(await V.benennungWirksamPruefen(s, b, T0 + 73 * H, UNGEBUNDEN)).toBe(T0 + 72 * H);
-    expect(await V.rueckrufwegWiderrufen(s, { id: s.weg, von: "betreiber-b1", ms: T0 + 2 * H })).toMatchObject({ ok: true });
+    expect(await V.rueckrufwegWiderrufen(s, { id: s.weg, von: "betreiber:b1", ms: T0 + 2 * H })).toMatchObject({ ok: true });
     expect(await V.benennungWirksamPruefen(s, b, T0 + 73 * H, UNGEBUNDEN)).toBeNull();
     const c = await anlegen(s, T0 + 3 * H);
     expect(c).toMatchObject({ ok: false, grund: "kein-rueckrufweg" });
@@ -274,5 +274,48 @@ describe("E7-W Benennung", () => {
     expect(V.vertragsadresse({ kontakt: "  Vertrag@Beispiel.test " })).toBe("vertrag@beispiel.test");
     for (const m of [null, {}, { kontakt: "" }, { kontakt: "keine adresse" }, { kontakt: "a@b" }, { email: "x@y.de" }])
       expect(V.vertragsadresse(m)).toBeNull();
+  });
+});
+
+describe("Nr. 1 (Betreiberentscheidung 04.12.2026): Karenz, ein Betreiber, Vermerk in zwei Schritten", () => {
+  const roh = (extra = {}) => ({ id: "R-AAAAAAAAAAAAAAAA", ...BETRIEB, art: "telefon", person: "gf", hinterlegtVon: "betreiber:b1",
+    hinterlegtMs: T0 - 20 * 24 * H, bestaetigtVon: "leitung-l2", bestaetigtMs: T0 - 10 * 24 * H, aenderungen: [], widerrufen: null, ...extra });
+  const pruef = (w, vorMs) => V.rueckrufwegGeeignet(w, { ...BETRIEB, vorMs, ausgeschlossen: ["leitung-l1"], ep: UNGEBUNDEN });
+
+  it("Karenz: geeignet erst RUECKRUFWEG_KARENZ_MS (7 Tage) nach der Bestätigung — genau an der Grenze ja, davor nein", () => {
+    expect(V.RUECKRUFWEG_KARENZ_MS).toBe(7 * 24 * H);
+    const w = roh();
+    expect(pruef(w, w.bestaetigtMs + V.RUECKRUFWEG_KARENZ_MS)).toBe(true);
+    expect(pruef(w, w.bestaetigtMs + V.RUECKRUFWEG_KARENZ_MS - 1)).toBe(false);
+  });
+
+  it("zwei Betreiber-Kennungen bestätigen keinen Weg (es gibt nur einen Betreiber)", () => {
+    expect(pruef(roh({ bestaetigtVon: "betreiber:b2" }), T0)).toBe(false);
+    expect(pruef(roh(), T0)).toBe(true);
+  });
+
+  it("Vermerk ohne Betreiber oder Gegenzeichnung durch einen Betreiber: nie wirksam; zwei Schritte über Vormerken", async () => {
+    const s = speicher();
+    const a = await anlegen(s);
+    expect(await rueckruf(s, a.id, T0 + H, { verifiziertVon: "leitung-l3" })).toMatchObject({ ok: false, grund: "kein-betreiber" });
+    expect(await rueckruf(s, a.id, T0 + H, { zweitesAugeVon: "betreiber:b2" })).toMatchObject({ ok: false, grund: "zweiter-betreiber" });
+    /* Ein alter Vermerk ohne Betreiber (etwa aus einem älteren Stand) macht die Benennung nicht wirksam. */
+    const b0 = await V.benennungLesen(s, a.id);
+    const alt = { ...b0, rueckruf: { rueckrufweg: s.weg, person: "vertragspartner-gf", verifiziertVon: "leitung-l3",
+      zweitesAugeVon: "leitung-l2", ms: T0 + H } };
+    expect(V.benennungWirksamAb(alt, T0 + 73 * H, UNGEBUNDEN)).toBeNull();
+    /* Gegenzeichnen ohne Vormerken: kein-vermerk; Vormerken nur durch den Betreiber. */
+    expect(await V.benennungGegenzeichnen(s, { id: a.id, von: "leitung-l2", ms: T0 + H })).toMatchObject({ ok: false, grund: "kein-vermerk" });
+    expect(await V.benennungRueckrufVormerken(s, { id: a.id, rueckrufweg: s.weg, von: "leitung-l2", ms: T0 + H }))
+      .toMatchObject({ ok: false, grund: "kein-betreiber" });
+    expect(await V.benennungRueckrufVormerken(s, { id: a.id, rueckrufweg: s.weg, von: "betreiber:b1", ms: T0 + H }))
+      .toMatchObject({ ok: true });
+    expect(V.benennungWirksamAb(await V.benennungLesen(s, a.id), T0 + 73 * H, UNGEBUNDEN)).toBeNull();
+    expect(await V.benennungGegenzeichnen(s, { id: a.id, von: "leitung-l1", ms: T0 + 2 * H })).toMatchObject({ ok: false, grund: "selbst" });
+    expect(await V.benennungGegenzeichnen(s, { id: a.id, von: "leitung-l2", ms: T0 + 2 * H })).toMatchObject({ ok: true });
+    const b = await V.benennungLesen(s, a.id);
+    expect(b.rueckruf).toMatchObject({ verifiziertVon: "betreiber:b1", zweitesAugeVon: "leitung-l2" });
+    expect(b.rueckrufVorgemerkt).toBeNull();
+    expect(await V.benennungWirksamPruefen(s, b, T0 + 73 * H, UNGEBUNDEN)).toBe(T0 + 72 * H);
   });
 });

@@ -157,21 +157,66 @@ Identitätsprüfung möglich, gibt es keine Freigabe.
   - Schalter nur bei genau `true`
   - Betreiber ohne Weg zur Benennung und ohne Freigabe
 
-**Offene Entscheidungsfrage (fail-closed, bis entschieden)**
+**Offene Entscheidungsfrage** — entschieden am 04.12.2026 (Nr. 1, Abschnitt unten). Der Vorschlag eines zweiten
+Betreiberkontos (Bestätigung und Gegenzeichnung) ist verworfen und nicht gebaut; „Rückruf“ im Vertretungsfall bleibt
+zulässig wie gebaut, nur über einen vorab bestätigten Weg zu einer anderen Person als dem Träger (jetzt mit Karenz).
 
-Wer darf einen Rückrufweg hinterlegen und bestätigen, und wer darf den Rückruf durchführen und vermerken? Die Doku legt
-das für E7-W nicht fest. Nach E7-W ist der Betreiber nie Freigebender. Für gestrandete Betriebe (A-4 b) ruft dagegen der
-Betreiber über die im Vertrag hinterlegte Nummer zurück. Bis zur Entscheidung gibt es dafür keinen HTTP-Weg. Damit gibt
-es keine wirksame Benennung und keinen „Rückruf“ im Vertretungsfall. Vorschlag:
+## Ausrichtung auf Betreiberentscheidung 04.12.2026 Nr. 1 (W46, Branch `w46/e7w-rueckruf`; dunkel, Schalter aus)
 
-- Der Betreiber hinterlegt den Rückrufweg aus den Vertragsunterlagen, also die vertretungsberechtigte Person des Kunden
-  laut Vertrag.
-- Ein zweites, personengebundenes Betreiberkonto bestätigt ihn. Bis I.5 entschieden ist (es gibt nur ein Betreiberkonto),
-  bleibt der Weg dadurch gesperrt.
-- Der Betreiber führt den Rückruf durch und vermerkt ihn mit frischem zweitem Faktor; ein zweites Betreiberkonto
-  zeichnet gegen. Der Betreiber sieht dabei keinen Code und gibt nie selbst einen Fall frei.
-- Ein eigener Weg kommt dafür in die Betreiberkonsole, mit Protokoll und ohne Nummer in der Ablage.
+Grundlage: ENTSCHEIDUNG-BETREIBER-2026-12-04.md Nr. 1 (verbindlich). Der einzige personengebundene Betreiber vermerkt den
+verifizierten Rückruf mit frischem zweitem Faktor. Rückrufwege bestehen vor dem Vorfall, sind unabhängig bestätigt und
+gegen unkontrollierte Änderung geschützt. Eine tatsächlich berechtigte andere Person des Betriebs zeichnet gegen. Keine
+Selbstfreigabe, kein zweiter gewöhnlicher Betreiberzugang. Ohne Nachweis und Gegenzeichnung bleibt die Sperre.
 
-Zusatzfrage: Soll „Rückruf“ als Identitätsprüfung des Trägers im Vertretungsfall über einen solchen Weg überhaupt
-zulässig sein, oder nur „persönlich“? Vorschlag: zulässig wie gebaut, nur über einen vorab bestätigten Weg zu einer
-anderen Person als dem Träger.
+**Ablauf**
+
+1. Rückrufweg: der Betreiber hinterlegt ihn aus den Vertragsunterlagen (`POST /api/vertretung/rueckrufweg-hinterlegen`,
+   frischer Code aus der App). Eine Leitung des Betriebs bestätigt ihn (`…/rueckrufweg-bestaetigen`, frische
+   Bestätigung). Geeignet ist er erst 7 Tage nach der Bestätigung (`RUECKRUFWEG_KARENZ_MS`).
+2. Benennung wie bisher durch eine Leitung (`…/benennen`), nur mit einem geeigneten Weg, den sie nicht kontrolliert.
+3. Der Betreiber ruft über den Weg zurück und vermerkt den verifizierten Rückruf (`…/rueckruf-vermerken`, frischer Code
+   aus der App). Das allein bewirkt nichts.
+4. Eine andere Leitung desselben Betriebs zeichnet gegen (`…/gegenzeichnen`, frische Bestätigung; nicht die benennende,
+   nicht die angerufene Person). Erst jetzt ist der Rückruf vermerkt; wirksam wird die Benennung 72 h nach der Benennung.
+5. Im Vertretungsfall zählt die Vertretung nur mit diesem Vermerk (frisch geprüft, auch der Weg). Ohne ihn: dasselbe
+   Nein wie bisher, kein Token.
+
+**Karenz bzw. Änderungsschutz: gewählt und warum**
+
+Gewählt: beides. Die Karenz von 7 Tagen ab der Bestätigung durch den Betrieb, dazu die Bestätigung durch eine zweite,
+unabhängige Seite (Betreiber hinterlegt, Leitung bestätigt; nie zwei Betreiber-Kennungen).
+
+- Die Karenz ist am Server nachprüfbar und unabhängig davon, wer handelt. 7 Tage sind länger als die Wartefrist einer
+  Benennung (72 h) und ein ganzer Vertretungsfall (48 h). Ein kurz vor dem Vorfall angelegter oder ersetzter Weg ist
+  also für genau diesen Vorfall nie geeignet, auch wenn Betreiber und eine Leitung mitgespielt hätten.
+- Ändern lässt sich ein Weg nicht. Eine Änderung heißt Widerruf und neuer Weg, und dann beginnt die Karenz neu. Ein
+  Änderungsvermerk nach der Bestätigung macht den Weg ungeeignet, ein Widerruf ebenso, auch für schon erteilte
+  Teilfreigaben.
+- Ein reiner Bestätigungsweg ohne Frist hülfe nicht gegen eine Absprache zwischen den beiden Bestätigenden. Eine reine
+  Frist ohne zweite Seite hieße, dass der Betreiber allein Wege anlegt. Deshalb beides.
+
+**Abgleich w20 → Nr. 1**
+
+| Anforderung | im Code wo | Test | Lücke (w20) → geschlossen |
+|---|---|---|---|
+| Einziger personengebundener Betreiber vermerkt den Rückruf | `funktionen/vertretung.mjs` `betreiber()`, `…/rueckruf-vermerken`; Bibliothek `benennungRueckrufVormerken`, `istBetreiberKennung` | `e7w-nr1-rueckruf` „Betreiber vermerkt …“, „kein zweiter Betreiberzugang …“ | kein HTTP-Weg, beliebige Kennungen → nur Betreiber, genau ein nutzbarer Betreibercode (sonst 409 `mehrere-betreiber`), Kennung `betreiber:` Pflicht |
+| mit frischem zweitem Faktor | `betreiber()`: sechs Ziffern + `betreiberFaktorFrisch`, Faktor muss eingerichtet sein | „ohne frischen zweiten Faktor …“ | fehlte → ohne Code, falscher Code, Wiederherstellungscode: 401 |
+| Rückrufweg vor dem Vorfall | `rueckrufwegGeeignet` (`vorMs` = Benennung bzw. Eröffnung) | „Rückrufweg innerhalb der Karenz oder nach dem Vorfall …“; w20 „Vertretungsfall: Rückruf …“ | war gebaut; jetzt über HTTP belegt |
+| unabhängig bestätigt | Betreiber hinterlegt, Leitung bestätigt (`…/rueckrufweg-hinterlegen`, `…/rueckrufweg-bestaetigen`); nie zwei Betreiber-Kennungen | „Rückrufweg: der Betreiber allein bestätigt nicht …“; Kern „zwei Betreiber-Kennungen …“ | kein HTTP-Weg, zwei beliebige Personen (Fixtures: zwei Betreiber) → Betreiber + Leitung |
+| gegen kurzfristige Änderung geschützt | `RUECKRUFWEG_KARENZ_MS` (7 Tage) in `rueckrufwegGeeignet`; Änderung = Widerruf + neu | „Karenz: … Grenze“, „Rückrufweg innerhalb der Karenz …“ | fehlte (Bestätigung eine Millisekunde vor dem Vorfall genügte) |
+| Gegenzeichnung durch berechtigte andere Person des Betriebs | `…/gegenzeichnen` (wirksame Rolle Leitung, Betrieb der Benennung), `benennungGegenzeichnen` | „Gegenzeichnung durch eine nicht berechtigte Person …“, „… aus einem anderen Betrieb …“ | kein HTTP-Weg → Planung/Betreiber 403, fremder Betrieb 404 wie unbekannt |
+| keine Selbstfreigabe | `benennungRueckrufVermerken` (`selbst`: benennende Leitung, angerufene Person); Kern `freigebenderUnzulaessig` (Träger) | „Selbstfreigabe: …“ | Bibliothek gebaut, über HTTP jetzt belegt |
+| kein zweiter Betreiberzugang | `zweiter-betreiber`, `kein-betreiber`; `rueckrufNachNr1` in `benennungWirksamAb` | „kein zweiter Betreiberzugang …“; Kern „Vermerk ohne Betreiber …“ | w20-Vorschlag „zweites Betreiberkonto“ (nur Doku und Fixtures) → entfernt; ein alter Vermerk ohne Betreiber wirkt nie |
+| ohne Nachweis und Gegenzeichnung gesperrt | `rueckrufNachNr1`, `benennungWirksamPruefen`, Kern `vertretungNochGueltig` | „ohne Gegenzeichnung bleibt es gesperrt …“, „ohne Betreibervermerk keine Gegenzeichnung …“ | — (fail-closed schon in w20, jetzt mit Betreibervermerk belegt) |
+| Ablösebuch nicht wirksam → gesperrt (Z10) | `verlustwegAn` (zusammengeführt), `vertretung.mjs`: `abloesebuchWirksam` vor jedem Weg | „CENTRIC_ABLOESEBUCH fehlt …“, „Ablösebuch nicht prüfbar …“ | w20 kannte Z10 nicht → Wege 404 bzw. 503 |
+
+Rot vor grün: `e7w-nr1-rueckruf.test.js` gegen den zusammengeführten Stand ohne die Änderungen: 12 von 12 rot.
+
+**Grenzen, die bleiben**
+
+- Bootstrap im Betrieb mit genau einer Leitung: Die erste Benennung kann nur eine ANDERE Leitung gegenzeichnen. Gibt es
+  keine, bleibt E7-W für diesen Betrieb gesperrt (fail-closed). Ob dafür etwa die vertragsberechtigte Person mit eigenem
+  Zugang gegenzeichnen darf, ist eine Betreiberentscheidung.
+- „Einziger Betreiberzugang“ zählt nutzbare Betreibercodes in der Ablage. Ob ein Code personengebunden ist, steht nicht
+  in der Ablage; das sichert E-8 organisatorisch.
+- Eine Oberfläche für die neuen Wege gibt es nicht; sie sind dunkel und nur über die Schnittstelle erreichbar.

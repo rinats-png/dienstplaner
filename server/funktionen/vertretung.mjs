@@ -3,16 +3,19 @@ import { bremse, kennung, kennungPerson, herkunftErlaubt, zuVielAntwort, protoko
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
 import { bestandLesenStreng } from "../lib/bestand.mjs";
 import { wirksameRolle } from "../lib/rechte.mjs";
-import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
+import { createHash } from "node:crypto";
+import { rollenSitzungOhneFaktor, betreiberFaktorFrisch } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { einladungRechtePruefen, frischeBestaetigung, _neuerCode } from "../lib/einladungen.mjs";
-import { kontoLesenStreng, kontoSchreiben, kontoAendern } from "../lib/konten.mjs";
+import { kontoLesenStreng, kontoSchreiben, kontoAendern, alleKontenStreng } from "../lib/konten.mjs";
+import { abloesebuchWirksam } from "../lib/zweifaktor.mjs";
 import { gesperrtesKonto } from "../lib/widerrufbuch.mjs";
 import { ablageSchluessel } from "../lib/codes.mjs";
 import { vertretungswegAn } from "../lib/kontowiederherstellung-zugang.mjs";
-import { VERTRETUNG_ROLLE } from "../lib/kontowiederherstellung.mjs";
-import { benennungAnlegen, benennungWidersprechen } from "../lib/kontowiederherstellung-vertretung.mjs";
+import { VERTRETUNG_ROLLE, FREIGABE_ROLLE } from "../lib/kontowiederherstellung.mjs";
+import { benennungAnlegen, benennungWidersprechen, benennungLesen, benennungRueckrufVormerken, benennungGegenzeichnen,
+  rueckrufwegHinterlegen, rueckrufwegBestaetigen, rueckrufwegLesen } from "../lib/kontowiederherstellung-vertretung.mjs";
 
 /* ==========================================================================
    E7-W: HINTERLEGTE VERTRETUNG — WEGE (Schalter CENTRIC_KONTOWIEDERHERSTELLUNG_VERTRETUNG, Vorgabe aus: 404)
@@ -25,11 +28,24 @@ import { benennungAnlegen, benennungWidersprechen } from "../lib/kontowiederhers
                                         (lib/kontowiederherstellung-vertretung.mjs); sonst 409 `kein-rueckrufweg`.
      POST /api/vertretung/bestaetigen   immer 409 `rueckruf-erforderlich` (Betreiberentscheidung 03.12.2026 abends):
                                         Ein Bestätigungscode an die Vertragsadresse genügt nicht mehr. Wirksam wird eine
-                                        Benennung nur nach einem protokollierten, verifizierten Rückruf; wer ihn
-                                        vermerken darf, ist offen — dafür gibt es noch keinen Weg (fail-closed).
+                                        Benennung nur nach einem protokollierten, verifizierten Rückruf (Betreiber
+                                        vermerkt, Leitung zeichnet gegen — Nr. 1, Wege unten).
      POST /api/vertretung/widersprechen Leitung (roles.assign): { id? } → { ok, widersprochen } — ohne id alle des Betriebs
 
-   Der Betreiber erreicht keinen Weg (keine Rollenvergabe im Betrieb) und sieht keinen Code. Fachlogik:
+   Betreiberentscheidung 04.12.2026 Nr. 1 (verbindlich, W46):
+     POST /api/vertretung/rueckrufweg-hinterlegen  Betreiber, frischer Code aus der App: { bestand, mandantId, bezug,
+                                        person, zweifaktor } → { id }. Aus den Vertragsunterlagen; keine Nummer.
+     POST /api/vertretung/rueckrufweg-bestaetigen  Leitung des Betriebs (wirksame Rolle Leitung), frische Bestätigung:
+                                        { id, bestaetigung } — unabhängige Bestätigung; geeignet erst nach der Karenz.
+     POST /api/vertretung/rueckruf-vermerken  Betreiber, frischer Code aus der App: { id, rueckrufweg, zweifaktor } —
+                                        der verifizierte Rückruf zur Benennung; wirkt erst mit der Gegenzeichnung.
+     POST /api/vertretung/gegenzeichnen Leitung des Betriebs, nicht die benennende, frische Bestätigung: { id, bestaetigung }
+   Betreiber heißt hier: Sitzung der Rolle `betreiber`, eingerichteter Faktor, frischer Code aus der App (sechs Ziffern;
+   weder eine junge Anmeldung noch ein Wiederherstellungscode genügt) UND genau ein nutzbarer Betreibercode in der Ablage
+   (sonst 409 `mehrere-betreiber`: kein zweiter Betreiberzugang). Alle Wege nur mit wirksamem Ablösebuch (Z10):
+   Schalter aus → 404 wie der ganze Weg, Buch nicht prüfbar → 503.
+
+   Der Betreiber benennt nicht, widerspricht nicht, bestätigt keinen Rückrufweg, zeichnet nicht gegen und sieht keinen Code. Fachlogik:
    lib/kontowiederherstellung-vertretung.mjs; Zählregel und Wartefristen im Kern (lib/kontowiederherstellung.mjs).
    Protokolliert werden Kennung der Benennung und Ereignis, nie Code oder Kontaktdaten.
    ========================================================================== */
@@ -85,6 +101,79 @@ async function leitung(req, ablage, art) {
   return { s, k, bestand, m: v.m, wer };
 }
 
+/** Die pseudonyme Kennung des Betreibers in Vermerken (kein Code, kein Schlüssel im Klartext). */
+const betreiberKennung = (konto) => `betreiber:${createHash("sha256").update(`e7w-betreiber|${konto}`).digest("hex").slice(0, 24)}`;
+/** Nutzbare Betreibercodes (nicht gesperrt, nicht umgeschlüsselt, nicht abgelaufen). Ein Lesefehler wirft. */
+async function betreiberZugaenge(ablage, ms) {
+  return Object.values(await alleKontenStreng(ablage)).filter((e) => e && typeof e === "object" && e.rolle === "betreiber"
+    && !e.gesperrt && !(typeof e.ersetztDurch === "string" && e.ersetztDurch)
+    && !(e.laeuftAb && new Date(e.laeuftAb).getTime() < ms)).length;
+}
+/**
+ * Nr. 1: der einzige personengebundene Betreiber mit frischem zweitem Faktor. Immer ein Code aus der App (sechs
+ * Ziffern) — ohne eingerichteten Faktor kein Ja, auch ohne Pflicht (fail-closed).
+ */
+async function betreiber(req, ablage, art, rumpf) {
+  const s = (await arbeitssitzungLesen(req, { store: ablage })).sitzung;
+  if (!s) return { antwort: antwort({ fehler: "Nicht angemeldet." }, 401) };
+  const k = kennung(req, s);
+  const b = await bremse("schreiben", kennungPerson(s));
+  if (!b.frei) { await protokoll("vertretung", k, "gebremst", b.grund); return { antwort: zuVielAntwort(b.wartet) }; }
+  if (s.rolle !== "betreiber") {
+    await protokoll("vertretung", k, "abgewiesen", `${art}: nur Betreiber`);
+    return { antwort: antwort({ fehler: "Nur für den Betreiber." }, 403) };
+  }
+  const code = typeof rumpf.zweifaktor === "string" ? rumpf.zweifaktor.trim() : "";
+  if (!/^\d{6}$/.test(code)) {
+    await protokoll("vertretung", k, "abgewiesen", `${art}: ohne frischen Code aus der App`);
+    return { antwort: antwort({ fehler: "Dafür ist ein frischer Code aus der App nötig.", zweifaktor: "erforderlich" }, 401) };
+  }
+  const f = await betreiberFaktorFrisch({ store: ablage, k, sitzung: s, code });
+  if (f.antwort) return { antwort: f.antwort };
+  if (f.aktiv !== true) {
+    await protokoll("vertretung", k, "abgewiesen", `${art}: Betreiber ohne zweiten Faktor`);
+    return { antwort: antwort({ fehler: "Dafür ist ein eingerichteter zweiter Faktor nötig.", zweifaktor: "einrichten" }, 403) };
+  }
+  if ((await betreiberZugaenge(ablage, Date.now())) !== 1) {
+    await protokoll("vertretung", k, "abgewiesen", `${art}: mehr als ein nutzbarer Betreiberzugang`);
+    return { antwort: antwort({ fehler: "Es gibt mehr als einen nutzbaren Betreiberzugang. Der Rückruf wird nur vom einzigen, "
+      + "personengebundenen Betreiberzugang vermerkt.", vertretung: "mehrere-betreiber" }, 409) };
+  }
+  return { s, k, von: betreiberKennung(String(s.konto || "")) };
+}
+/** Leitung mit wirksamer Rolle Leitung (nicht nur roles.assign) und frischer Bestätigung — für Nr. 1. */
+async function leitungFrisch(req, ablage, art, rumpf) {
+  const l = await leitung(req, ablage, art);
+  if ("antwort" in l) return l;
+  const { s, k, bestand, wer } = l;
+  if (wirksameRolle(s, bestand) !== FREIGABE_ROLLE || s.person === null || s.person === undefined || s.person === "") {
+    await protokoll("vertretung", k, "abgewiesen", `${art}: keine Leitung mit Person`, wer);
+    return { antwort: antwort({ fehler: "Das tut nur eine Leitung dieses Betriebs." }, 403) };
+  }
+  const f = await frischeBestaetigung(ablage, { sitzung: s, bestaetigung: rumpf.bestaetigung, k });
+  if (!f.ok) {
+    await protokoll("vertretung", k, "abgewiesen", `${art}: ${f.grund}`, wer);
+    return { antwort: antwort({ fehler: f.fehler, ...("bestaetigung" in f ? { bestaetigung: f.bestaetigung } : {}) }, f.status) };
+  }
+  return l;
+}
+const UNBEKANNT_BENENNUNG = () => antwort({ fehler: "Diese Benennung ist nicht bekannt.", vertretung: "unbekannt" }, 404);
+const UNBEKANNT_WEG = () => antwort({ fehler: "Dieser Rückrufweg ist nicht bekannt.", vertretung: "unbekannt" }, 404);
+/** Absagen der Bibliothek nach außen (ohne Personendaten). */
+function absage(grund) {
+  if (grund === "unbekannt") return UNBEKANNT_BENENNUNG();
+  if (grund === "epoche") return antwort({ fehler: "Gerade nicht möglich. Bitte später erneut versuchen." }, 503);
+  if (grund === "selbst") return antwort({ fehler: "Gegenzeichnen darf nur eine andere berechtigte Person als die benennende "
+    + "Leitung und die angerufene Person.", vertretung: "selbst" }, 403);
+  /** @type {Record<string, string>} */
+  const texte = { "kein-vermerk": "Der Betreiber hat noch keinen verifizierten Rückruf vermerkt.",
+    "kein-rueckrufweg": "Dieser Rückrufweg ist für diese Benennung nicht geeignet (vor der Benennung, nach der Karenz, "
+      + "unabhängig bestätigt, nicht von der benennenden Leitung).",
+    frist: "Der Rückruf ist nur innerhalb von 72 Stunden ab der Benennung möglich.",
+    stand: "Für diese Benennung oder diesen Weg ist das nicht mehr möglich (widersprochen, widerrufen oder schon vermerkt)." };
+  return antwort({ fehler: texte[grund] || "Das ist so nicht möglich.", vertretung: grund }, 409);
+}
+
 export default async (req) => {
   const pfad = new URL(req.url).pathname;
   if (!vertretungswegAn()) return antwort({ fehler: "Unbekannter Weg." }, 404);
@@ -94,7 +183,67 @@ export default async (req) => {
   if (r.antwort) return r.antwort;
   const rumpf = r.daten;
   const ablage = store();
+  /* Z10: nur mit wirksamem Ablösebuch — nicht gebunden wie aus (404), nicht prüfbar 503. */
+  let buch;
+  try { buch = await abloesebuchWirksam(ablage); } catch { buch = "buch"; }
+  if (buch === "aus") return antwort({ fehler: "Unbekannter Weg." }, 404);
+  if (buch !== "ok") return antwort({ fehler: "Gerade nicht prüfbar. Bitte später erneut versuchen." }, 503);
   try {
+    if (pfad === "/api/vertretung/rueckrufweg-hinterlegen") {
+      const be = await betreiber(req, ablage, "rueckrufweg-hinterlegen", rumpf);
+      if ("antwort" in be) return be.antwort;
+      const raum = typeof rumpf.bestand === "string" && /^[a-z0-9][a-z0-9_-]{2,79}$/i.test(rumpf.bestand) ? rumpf.bestand : null;
+      let gelesen = null;
+      try { gelesen = raum ? await bestandLesenStreng(ablage, raum) : null; } catch { return nichtLesbar(); }
+      const ms = gelesen && gelesen.bestand && Array.isArray(gelesen.bestand.mandanten) ? gelesen.bestand.mandanten : [];
+      const betrieb = ms.findIndex((m) => m && typeof rumpf.mandantId === "string" && m.id === rumpf.mandantId);
+      if (!raum || betrieb < 0) return antwort({ fehler: "Dieser Betrieb ist nicht bekannt." }, 404);
+      const h = await rueckrufwegHinterlegen(ablage, { raum, mandantId: rumpf.mandantId, betrieb, art: "telefon",
+        bezug: rumpf.bezug, person: rumpf.person, von: be.von });
+      if (!h.ok) {
+        if (h.grund === "epoche") return absage("epoche");
+        return antwort({ fehler: "Bezug (wie ein Aktenzeichen) und pseudonyme Kennung der Person angeben, keine Nummer.",
+          vertretung: h.grund }, 400);
+      }
+      await protokoll("vertretung", be.k, "warnung", `Rückrufweg hinterlegt · ${h.id} · wartet auf Bestätigung durch den Betrieb`);
+      return antwort({ ok: true, id: h.id });
+    }
+
+    if (pfad === "/api/vertretung/rueckrufweg-bestaetigen") {
+      const l = await leitungFrisch(req, ablage, "rueckrufweg-bestaetigen", rumpf);
+      if ("antwort" in l) return l.antwort;
+      const { s, k, bestand, m, wer } = l;
+      const w = await rueckrufwegLesen(ablage, rumpf.id);
+      if (!w || w.raum !== s.bestand || w.mandantId !== m.id || Number(w.betrieb ?? 0) !== bestand.mandanten.indexOf(m))
+        return UNBEKANNT_WEG();
+      const b = await rueckrufwegBestaetigen(ablage, { id: w.id, von: String(s.person) });
+      if (!b.ok) { await protokoll("vertretung", k, "abgewiesen", `rueckrufweg-bestaetigen: ${b.grund}`, wer); return absage(b.grund); }
+      await protokoll("vertretung", k, "warnung", `Rückrufweg bestätigt · ${w.id}`, wer);
+      return antwort({ ok: true, id: w.id });
+    }
+
+    if (pfad === "/api/vertretung/rueckruf-vermerken") {
+      const be = await betreiber(req, ablage, "rueckruf-vermerken", rumpf);
+      if ("antwort" in be) return be.antwort;
+      const v = await benennungRueckrufVormerken(ablage, { id: rumpf.id, rueckrufweg: rumpf.rueckrufweg, von: be.von });
+      if (!v.ok) { await protokoll("vertretung", be.k, "abgewiesen", `rueckruf-vermerken: ${v.grund}`); return absage(v.grund); }
+      await protokoll("vertretung", be.k, "warnung", `Rückruf vom Betreiber vermerkt · ${v.id} · wartet auf Gegenzeichnung`);
+      return antwort({ ok: true, id: v.id, hinweis: "Wirksam erst mit der Gegenzeichnung durch eine andere Leitung des Betriebs." });
+    }
+
+    if (pfad === "/api/vertretung/gegenzeichnen") {
+      const l = await leitungFrisch(req, ablage, "gegenzeichnen", rumpf);
+      if ("antwort" in l) return l.antwort;
+      const { s, k, bestand, m, wer } = l;
+      const b = await benennungLesen(ablage, rumpf.id);
+      if (!b || b.raum !== s.bestand || b.mandantId !== m.id || Number(b.betrieb ?? 0) !== bestand.mandanten.indexOf(m))
+        return UNBEKANNT_BENENNUNG();
+      const g = await benennungGegenzeichnen(ablage, { id: b.id, von: String(s.person) });
+      if (!g.ok) { await protokoll("vertretung", k, "abgewiesen", `gegenzeichnen: ${g.grund}`, wer); return absage(g.grund); }
+      await protokoll("vertretung", k, "warnung", `Rückruf gegengezeichnet · ${g.id}`, wer);
+      return antwort({ ok: true, id: g.id, wirksamFruehestens: new Date(g.wirksamFruehestensMs).toISOString() });
+    }
+
     if (pfad === "/api/vertretung/benennen") {
       const l = await leitung(req, ablage, "benennen");
       if ("antwort" in l) return l.antwort;
@@ -179,5 +328,7 @@ export default async (req) => {
   }
 };
 
-export const config = { path: ["/api/vertretung/benennen", "/api/vertretung/bestaetigen", "/api/vertretung/widersprechen"],
+export const config = { path: ["/api/vertretung/benennen", "/api/vertretung/bestaetigen", "/api/vertretung/widersprechen",
+  "/api/vertretung/rueckrufweg-hinterlegen", "/api/vertretung/rueckrufweg-bestaetigen", "/api/vertretung/rueckruf-vermerken",
+  "/api/vertretung/gegenzeichnen"],
   aktiv: () => vertretungswegAn() };
