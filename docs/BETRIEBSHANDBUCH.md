@@ -312,7 +312,7 @@ Alle Variablen stehen in `.env.example` (die optionalen auskommentiert, Prüf-Va
 |---|---|---|
 | `CENTRIC_PFEFFER` | `.env` (Modus 600) **und** Passwortmanager | nie ändern — alle Codes, Konten-Prüfsummen und Zwei-Faktor-Geheimnisse hängen daran |
 | restic-Passwort, Zugang zum Speicherziel | Passwortmanager, Dateien mit Modus 600 auf dem VPS | [BETRIEB-SICHERUNG.md](BETRIEB-SICHERUNG.md) §2 |
-| Verwalterschlüssel (`/einrichten`) | je Person, nur bei ihr | einzeln sperren (`DELETE /einrichten/verwalter`, mit Code); Zwei-Faktor einrichten |
+| Verwalterschlüssel (`/einrichten`) | je Person, nur bei ihr | einzeln sperren (`DELETE /einrichten/verwalter`, mit Code); Zwei-Faktor einrichten. Neu ausgestellte Verwalterschlüssel gelten 90 Tage (W55, Betreiberentscheidung 04.12.2026 Nr. 5; auch wenn `tage` mehr verlangt), bereits ausgestellte behalten ihr gespeichertes Ablaufdatum. Ab 21 Tagen vor Ablauf des am längsten gültigen aktiven Schlüssels: Hinweis in der Betreiberkonsole (Selbststarts), unter den Warnungen von `GET /einrichten/umgebung`, in `/gesund` (Prüfung `verwalter`, nur Warnung) und in `deploy/betreiber/zugaenge-kontrolle.mjs` (zweite Zeile). Rechtzeitig neu ausstellen (docs/BETREIBER-ZUGAENGE-ERNEUERN.md) |
 | `CENTRIC_ADMIN` | nur vorübergehend in der `.env` | nach dem ersten Verwalterkonto entfernen |
 | Betreibercodes, Zugangscodes | erscheinen genau einmal bei der Anlage | zurückziehen in der Konsole bzw. per Leitung; Sitzungen enden mit |
 | Zwei-Faktor-Wiederherstellungscodes | offline bei der Person | jeder gilt einmal |
