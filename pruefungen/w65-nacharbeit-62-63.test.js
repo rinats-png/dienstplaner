@@ -286,6 +286,23 @@ describe("W65 HTTP: Freigabeweg mit Unabhängigkeit, Alter und Ausweis", { timeo
     expect(weg.roh).not.toContain("p1-verfallen@example.org");
   });
 
+  /* W69-Befund (Browser-E2E e2e/dunkel-flaechen.spec.mjs, frischer Server): Ohne vorher geladenes Widerrufbuch lieferte
+     einzelrechtStand „fehlt“ statt „verfallen“ — die Ansicht zeigte Namen und Kontakt der verfallenen Vergabe (200). */
+  it("W69: nach einem Neustart (Widerrufbuch noch nicht geladen) bleibt die verfallene Vergabe 409 ohne Namen und Kontakt", async () => {
+    an();
+    const raum = "w69-verfallen-neustart";
+    const { kennung } = await wartendeVergabe(raum);
+    await kontoMitAdresse(raum, "p1", "p1-neustart@example.org");
+    vi.setSystemTime(new Date(Date.parse(JETZT) + 31 * 86400000));
+    const { t, code } = await betreiberMitFaktor(raum);
+    (await import("../server/lib/lohnfreigabe-zugang.mjs")).widerrufbuchVergessen();   // wie ein Neustart
+    const a = await ansicht(t, { kennung, zweifaktor: code() });
+    expect(a.status, a.roh).toBe(409);
+    expect(a.code).toBe("EINZELRECHT_FREIGABE_VERFALLEN");
+    expect(a.roh).not.toContain("p1-neustart@example.org");
+    expect(a.roh).not.toContain("Muster-P1");
+  });
+
   it("Schalter aus: kein Weg (404) — dunkel integriert", async () => {
     const raum = "w65-aus";
     await schreiben(raum, betrieb());
