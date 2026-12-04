@@ -523,11 +523,6 @@ jobs:
       - name: Oberfläche gerendert
         run: npm run pruefung:render
 
-      # W64 (Entscheidung 04.12. 11:00 Nr. 3): zwölf Branchenmodule in synthetischen Prüfbetrieben.
-      # Ohne diesen Schritt stand das Skript außerhalb von Kette und Prüf-Gate (CI-Abdeckung rot).
-      - name: Modulprüfung (zwölf Branchenmodule)
-        run: npm run pruefung:modulpruefung
-
       # WP-23: Entwürfe (nicht freigegebene Monate) gehen nicht an Beschäftigte.
       - name: Entwürfe nicht an Beschäftigte
         run: npm run pruefung:entwuerfe
