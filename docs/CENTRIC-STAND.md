@@ -44,7 +44,7 @@ Produktionsänderungen: nur der Koordinator.
 - Hilfe-Assistent „an“: kein Antwortdienst/Anbieter (Entscheidung E-25/E-26).
 
 ## Vermerke
-- Nacht 03./04.12. (für den Morgenbericht gesammelt):
+- Nacht 03./04.12. (im Morgenbericht 0700 vorgelegt; offene Fragen dort Abschnitt 9, neu: Sicherungsskripte nachziehen, Klartext-Rückwegkopien):
   - R15/A-6 Pause verlangen (W19, b238558a): Opus-Review fand High (Handler-Gate ließ das Verlangen ohne Schalter nie durch) – behoben mit Handler-Test, Rollback der Oberfläche, Verlangen bei laufender Pause abgelehnt. Restlücke bewusst: Schalter an + noch keine gespeicherte Steuerung → „Pause setzen“ fehlt dem Betriebsrat (fail-closed).
   - E7-W verifizierter Rückruf (W20, `w20/e7w-rueckruf` 0130048b): gebaut, fail-closed, nicht integriert. Offen: wer Rückrufwege hinterlegt/bestätigt und den Rückruf vermerkt. W20 schlug ein zweites Betreiberkonto vor – widerspricht E-8; Vorschlag für den Bericht: Rückruf durch den (einzigen, personengebundenen) Betreiber mit frischem zweiten Faktor, Gegenzeichnung durch eine im Betrieb berechtigte andere Person (Leitung/Freigabe ≠ Träger) statt zweitem Betreiberkonto; bis zur Entscheidung gesperrt.
   - S7 Korrekturrevisionen (W21, `w21/s7-korrektur` 6cf38d89): Lücke „nur Konto geändert → Folgemonat ohne Vermerk“ behoben. Offen: (1) A-5 „zweite Freigabe als Standard“ – Schalter CENTRIC_LOHN_ZWEITE_FREIGABE, Storno, Folgemonate zur Voreinstellung machen? (2) Ausnahmeweg für Korrekturen bei nur einer Leitung (nur Anlass „gesetzlich“, Pflichtbegründung) übernehmen?
@@ -66,7 +66,7 @@ Produktionsänderungen: nur der Koordinator.
 - Geteilte Dienste (E-6 D-1 bis D-1d, W12): Offene Vormonate ändern Plan- und Kontostunden bei geteilten Diensten, weil jetzt beide Abschnitte zählen. Das ist eine gewollte Korrektur. Geschlossene Monate bleiben eingefroren (Rechenstand 3 nennt sich in der Lohnausgabe, neue Abschlüsse Rechenstand 4).
 
 ## Berichte
-Letzter Bericht: `docs/berichte/2026-12-03/1817-FORTSCHRITT.md`. Nächster: gebündelter Morgenbericht Fr 04.12. 07:00 (einmaliger Job, setzt die Kette zu jeder ungeraden Stunde fort; d8d6b32c gelöscht).
+Letzter Bericht: `docs/berichte/2026-12-04/0700-FORTSCHRITT.md` (gebündelter Morgenbericht seit 03.12. 18:17). Nächster: 09:00 MEZ (einmaliger Job cd949ce4, setzt die Kette zu jeder ungeraden Stunde fort). Leerlauf 03:00–07:00 MEZ ohne Worker im Bericht offen benannt.
 
 ## Berichtsvorgaben (Betreiber, 2026-12-03 ~08:20, verbindlich ab dem nächsten Zweistundenbericht)
 
