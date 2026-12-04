@@ -41,6 +41,9 @@ const hat = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
    der Vertretung aus; kürzer läge innerhalb eines Abrechnungsmonats und wäre im Monatsabschluss nicht zwingend sichtbar. */
 export const KARENZ_TAGE = 14;
 export const MINDESTALTER_TAGE = 30;
+/** W62 (Nacharbeit W59 Nr. 3): eine Vergabe, die auf die Betreiberfreigabe wartet, verfällt nach 30 Tagen ohne Freigabe —
+    die Lage, auf der sie beruht (Rolle, Zugang, Zahl der Leitungen), ist dann nicht mehr frisch; die Leitung vergibt neu. */
+export const WARTEN_TAGE = 30;
 export const TAG_MS = 86400000;
 
 /* W52-Review (Rücksicherung): Prüfwerte entzogener Rechte aus dem Widerrufbuch im Zustand (lohnfreigabe-zugang.mjs,
@@ -93,7 +96,7 @@ export const imBuch = (m, p) => WIDERRUFE === null || GENERATION === null || !is
 
 /**
  * Stand des Einzelrechts einer Person heute: "ok", "karenz" (vergeben, aber noch keine 14 Tage), "wartet" (W59: auf die
- * Betreiberfreigabe) oder "fehlt" (keins, entzogen laut Widerrufbuch, Rolle gewechselt, ausgetreten, anonymisiert,
+ * Betreiberfreigabe), "verfallen" (W62: 30 Tage ohne Betreiberfreigabe) oder "fehlt" (keins, entzogen laut Widerrufbuch, Rolle gewechselt, ausgetreten, anonymisiert,
  * Betreiberfreigabe in unbekannter Form). Schalter prüft der Aufrufer.
  * @param {any} m @param {any} id @param {string} heute
  */
@@ -104,7 +107,8 @@ export function einzelrechtStand(m, id, heute) {
   let ab = p[FELD].am;
   if (hat(p[FELD], BETREIBER_FELD)) {
     const bf = p[FELD][BETREIBER_FELD];
-    if (istObjekt(bf) && bf.status === "ausstehend") return "wartet";
+    if (istObjekt(bf) && bf.status === "ausstehend")   // W62: ohne lesbares „seit“ verfallen (fail-closed)
+      return Number.isFinite(Date.parse(bf.seit)) && tagPlus(bf.seit, WARTEN_TAGE) > heute ? "wartet" : "verfallen";
     if (!istObjekt(bf) || bf.status !== "freigegeben" || !Number.isFinite(Date.parse(bf.am))) return "fehlt";   // fail-closed
     ab = bf.am;   // die Karenz beginnt mit der Freigabe
   }

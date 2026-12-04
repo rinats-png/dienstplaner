@@ -189,6 +189,8 @@ export function rechtMeldungen(m, ereignis, heute) {
         ? `Der Betreiber hat das Recht zur Lohnfreigabe der Person ${ereignis.person} freigegeben (wirksam nach 14 Tagen).`
         : ereignis.aktion === "betreiberablehnung"
           ? `Der Betreiber hat das Recht zur Lohnfreigabe der Person ${ereignis.person} nicht freigegeben; es ist entfallen.`
+          : ereignis.aktion === "verfallen"   // W62: 30 Tage ohne Betreiberfreigabe (lohnfreigabe-verfall.mjs)
+            ? `Die Vergabe des Rechts zur Lohnfreigabe an die Person ${ereignis.person} hat 30 Tage auf die Betreiberfreigabe gewartet und ist verfallen. Wenn das Recht weiter nötig ist, bitte neu vergeben.`
           : `Das Recht zur Lohnfreigabe der Person ${ereignis.person} wurde entzogen.`;
   const marke = String(ereignis.am).replace(/[^0-9]/g, "");
   return ziele.map((p) => servermitteilung({ id: `n-lohnrecht-${ereignis.aktion}-${ereignis.person}-${String(p.id)}-${marke}`, personId: p.id,

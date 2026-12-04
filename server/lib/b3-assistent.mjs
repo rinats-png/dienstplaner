@@ -4,7 +4,8 @@
    Welche gemeinsam nutzbaren Zugangscodes hat der EIGENE Betrieb noch (ohne Person oder mit Platzhalterperson aus dem
    Selbststart), seit wann, und wo steht die Übergangsfrist (Tag, fällig ab Tag 61; b3-uebergang.mjs)?
 
-   Nur lesend. Kein Code, keine Prüfsumme — nur die gekürzte Kennung (letzte acht Zeichen), mit der die Leitung über den
+   Nur lesend. Kein Code, keine Prüfsumme — nur die gekürzte Kennung (letzte acht Zeichen des gepfefferten Schlüssels;
+   bei Altcodes unter ungesalzenem SHA-256 keine, W62), mit der die Leitung über den
    bestehenden Weg POST /api/zugang-sperren { kennung } bewusst selbst sperrt; derselbe Weg prüft dort erneut den eigenen
    Betrieb. Keine automatische Sperrung oder Veränderung: Diese Datei schreibt nichts.
    Gezählt wird wie in der Inventur (zugangsinventur.mjs): nicht Demo, Sicherung, Betreiber, gesperrt, abgelaufen,
@@ -44,13 +45,15 @@ export function gemeinsameZugaenge(konten, raum, ort, jetztMs) {
   const codes = Object.entries(istObjekt(konten) ? konten : {})
     .filter(([, k]) => imBetrieb(k, raum, ort) && gemeinsamerCode(k, jetztMs))
     .map(([h, k]) => ({
-      kennung: String(h).slice(-8),
+      /* W62 (Nacharbeit B3-2): Altcodes, die noch unter dem ungesalzenen SHA-256 liegen (nicht umgeschlüsselt, codes.mjs),
+         zeigen keine Hash-Ziffern — nur „älterer Code“. Sperren dann über den Betreiber (raumweit) oder den Code selbst. */
+      ...(String(h).startsWith("p1:") ? { kennung: String(h).slice(-8) } : { kennung: null, aelter: true }),
       rolle: typeof k.rolle === "string" ? k.rolle : null,
       art: ohnePerson(k.person) ? "ohnePerson" : "platzhalter",
       ...(ohnePerson(k.person) ? {} : { person: String(k.person) }),
       seit: typeof k.angelegt === "string" && TAG.test(k.angelegt) ? betriebstag(new Date(k.angelegt)) : null,
     }))
-    .sort((a, b) => String(a.seit || "").localeCompare(String(b.seit || "")) || a.kennung.localeCompare(b.kennung));
+    .sort((a, b) => String(a.seit || "").localeCompare(String(b.seit || "")) || String(a.kennung || "").localeCompare(String(b.kennung || "")));
   const tag = uebergangTag(ort && ort.betrieb, jetztMs);
   let uebergang = null;
   if (tag !== null) {

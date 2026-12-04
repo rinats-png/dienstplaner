@@ -32,7 +32,7 @@ export const SCHRITTE = [
   { id: "person", titel: "Person anlegen", text: "Jede Person, die heute einen gemeinsamen Code nutzt, steht einzeln in der Personalliste — oben „Person hinzufügen“. Eine Platzhalterperson aus dem Selbststart öffnen und auf den echten Namen umbenennen.", aktion: "Zur Personalliste" },
   { id: "einladung", titel: "Persönlich einladen", text: "In der Karte „Zugang einladen“ die Person wählen und die Einladung ausstellen. Nur der Person selbst geben.", aktion: "Zur Einladung" },
   { id: "code", titel: "Eigener Code je Person", text: "Beim Einlösen bekommt die Person ihren persönlichen Zugangscode. In der Liste der Einladungen steht dann „eingelöst“." },
-  { id: "sperren", titel: "Gemeinsamen Code sperren", text: "Erst wenn alle, die ihn genutzt haben, persönlich angemeldet sind: den gemeinsamen Code unten sperren. Er wird nie automatisch gesperrt." },
+  { id: "sperren", titel: "Gemeinsamen Code sperren", text: "Erst wenn alle, die ihn genutzt haben, persönlich angemeldet sind: den gemeinsamen Code unten sperren. Er wird nie automatisch gesperrt. Einen „älteren Code“ ohne Kennung sperrt der Betreiber auf Bitte der Leitung." },
 ];
 
 /** `vorgabe`: ein schon geladener Stand (Prüfung des Renderns; sonst lädt die Ansicht selbst). */
@@ -85,16 +85,16 @@ export function ZugangsUebergang({ sitz, api = SP, oeffnePerson, vorgabe = null 
         <table style={{ width: "100%", fontSize: 13, borderCollapse: "collapse" }}>
           <thead><tr style={{ textAlign: "left", color: C.dim }}><th>Rolle</th><th>Art</th><th>Seit</th><th>Kennung</th><th /></tr></thead>
           <tbody>
-            {stand.codes.map((c) => (
-              <tr key={c.kennung} data-kennung={c.kennung} style={{ borderTop: `1px solid ${C.line}` }}>
+            {stand.codes.map((c, i) => (
+              <tr key={c.kennung || `aelter-${i}`} data-kennung={c.kennung || undefined} style={{ borderTop: `1px solid ${C.line}` }}>
                 <td>{ROLLENBEZEICHNUNG[c.rolle] || c.rolle}</td>
                 <td><Pill size="sm" tone={c.art === "ohnePerson" ? "warn" : "neutral"}>{ART[c.art] || c.art}</Pill>
                   {c.person && name(c.person) ? ` ${name(c.person)}` : ""}</td>
                 <td>{c.seit ? fDatum(c.seit) : "—"}</td>
-                <td style={NUM}>…{c.kennung}</td>
+                <td style={NUM}>{c.kennung ? `…${c.kennung}` : "älterer Code"}</td>
                 <td style={{ textAlign: "right" }}>
                   {c.person && oeffnePerson && personVon(c.person) && <Btn size="sm" onClick={() => oeffnePerson(personVon(c.person).id)}>Person öffnen</Btn>}{" "}
-                  <Btn size="sm" disabled={laeuft} onClick={() => sperren(c)}>Sperren</Btn></td>
+                  {c.kennung ? <Btn size="sm" disabled={laeuft} onClick={() => sperren(c)}>Sperren</Btn> : null}</td>
               </tr>))}
           </tbody>
         </table>
