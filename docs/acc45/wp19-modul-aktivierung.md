@@ -69,7 +69,12 @@ gilt nur für `ENTWURFSMODELL_AN` und nur in der isolierten Testumgebung `e2e/en
 - Text: Das Ziel ist genau `server/lib/entwurfsmodell.mjs`, ersetzt wird genau eine Zeile. Der Planer und die Registry kommen nicht vor.
 - Registrierung erst nach `testfreigabeVoraussetzungen`, sonst bricht der Start ab.
 - Mutationsproben stehen in `pruefungen/intelligence-planer-testumgebung.test.js`.
-- Im Bild nicht enthalten, keine Aktivierung durch Anfragen: Negativ- und Mutationsnachweis in `pruefungen/e2e-entwurf-testumgebung.test.js` G. Produktionswege (C-3): `pruefungen/e2e-module-testumgebung.test.js`
+- Im Bild nicht enthalten, keine Aktivierung durch Anfragen: Negativ- und Mutationsnachweis in `pruefungen/e2e-entwurf-testumgebung.test.js` G.
+
+Der Modul-Haken ist seit dem 02.12.2026 ein No-op: Die zwölf Module stehen schon im Code auf „vorlaeufig“, und
+`registryQuelleAnheben` prüft nur noch die Gestalt. Der Entwurfs-Haken ist damit der einzige Haken, der tatsächlich etwas verändert.
+Seit Review W49 prüft eine einzige Regel (`ladewegeFunde`) alle Ladewege in `e2e/` und `playwright.config.mjs` gegen eine
+Positivliste: Haken, `registerHooks`, `--loader`, `--import`-Vorläufe und `NODE_OPTIONS`. Produktionswege (C-3): `pruefungen/e2e-module-testumgebung.test.js`
 D prüft Dockerfile (auch Vorlauf/Loader), `.dockerignore` (schließt `e2e` aus, kein `!e2e…`), `vite.config.js`, ALLE `package.json`-Skripte,
 `.github/workflows/` und `deploy/` mit Negativnachweis und neun Mutationsproben.
 

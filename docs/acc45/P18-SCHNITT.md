@@ -811,6 +811,23 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
     - Dockerfile und `.dockerignore` sind unverändert.
     - Lauf: `npx playwright test e2e/entwurfsmodell-ablauf.spec.mjs --trace off` → 9/9 grün (1024x768), die übrigen 63 Projektläufe
       wie vorgesehen übersprungen. Ohne Testumgebung (fremder Container) bleibt die Spec übersprungen (`test.skip(!U, …)`).
+    - Warum keine Wegwerfkopie von `server/` mit geänderter Zeile: Sie käme im Server ohne Lade-Haken aus. Sie brächte aber eigene
+      Risiken mit:
+      - Geänderter Servercode läge als Datei auf der Platte.
+      - Die Kopie bräuchte eine Verknüpfung auf `node_modules`.
+      - Geprüft würde nicht mehr die Datei aus dem Repository an ihrem Ort.
+      - Für den Testbau der Oberfläche bliebe ohnehin ein eigener Austausch nötig, das Vite-Plugin.
+
+      Nr. 3 erlaubt ausdrücklich den eng begrenzten Haken mit Wächtern. Die Kopie wäre daher nicht klar besser, wir haben sie nicht
+      gewählt.
+    - Review W49:
+      - W-1 ist jetzt EINE Regel (`ladewegeFunde`) über alle Ladewege in `e2e/` und `playwright.config.mjs`. Dazu gehören `register(`,
+        `module.register`, `registerHooks`, `--loader`, `--experimental-loader`, `--import`, `NODE_OPTIONS`, `execArgv` und
+        `register` aus `node:module`. Geprüft wird gegen die Positivlisten `ERLAUBTE_HAKEN` und `ERLAUBTE_VORLAEUFE`.
+      - Der Entwurfs-Haken hat ebenfalls eine Regel (`entwurfHakenFunde`) mit exaktem Zielvergleich in `istSchalterModul`.
+      - Echte Prüfung und Mutationsproben benutzen dieselbe Funktion. Echte Mutationen vor der Korrektur: Eine Datei in `e2e/`
+        mit `registerHooks` (M3) oder mit `--loader` (M4) sowie `endsWith` in `istSchalterModul` waren im alten Wächter grün und
+        sind im neuen rot.
 
 ### Daneben: B-3 personengebundene Zugänge (WP-18/WP-44) — 4–8 PT
 
