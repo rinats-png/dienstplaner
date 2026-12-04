@@ -1,0 +1,98 @@
+/* ==========================================================================
+   W107 (Regel des Koordinators, 04.12.2026): Zuordnung der elf UI-Dateien, die bis W107 ohne Eintrag in ZUORDNUNG
+   (werkzeug/v4-inventar.mjs) in „Querschnitt/Bausteine“ fielen. Jede gehört zu der Hauptansicht, über die sie in
+   src/app/navigation.js bzw. im Routing erreichbar ist; bei mehreren Wegen gilt der erste Navigationsweg (Tabelle mit
+   Beleg: Kommentar an ZUORDNUNG in werkzeug/v4-inventar.mjs).
+
+   Bestehendes Muster (WP-I16, NEU_SEIT_BASIS in v4-3b-querschnitt-1/-2): Eine Datei, die es auf der Basis eines Schnitts
+   nicht gab, steht nicht in der Fixture und nicht in der festen Tabelle (dort gibt es keinen alten Wert); stattdessen
+   wird sie hier je Zeile fest geführt und streng geprüft: in der Zeile, ohne jedes Form- und Farbliteral, genau die
+   festgehaltenen Radiusstufen, nicht in der Fixture. Die zehn Dateien verlassen damit die Ausnahmeliste der
+   Querschnittszeile und stehen in der Liste ihrer Zeile (keine Prüfung entfällt, sie wandert mit).
+
+   Abweichung vom Wortlaut „alle elf neu seit der Basis“: src/ansichten/schichtmodelle.jsx (IMP-6, 20.11.) liegt auf
+   der Basis b2a42a7f der Zeile Plan/Dienstplan byte-gleich vor (heute unverändert) und stand bisher in beiden
+   Querschnitt-Schnitten der Fixture. Sie wird deshalb nicht als „nicht in der Fixture“ geführt, sondern als
+   VERSCHOBEN_W107: in der Fixture von den Querschnitt-Schnitten nach Plan/Dienstplan, Eintrag byte-gleich. Die
+   Rückrechnung fruehereOhneW107 nimmt genau diese Verschiebung zurück; danach gilt die alte Prüfsumme der früheren
+   Schnitte (v4-3b-selbsttest.test.js) unverändert.
+   ========================================================================== */
+import { hauptansicht } from "../werkzeug/v4-inventar.mjs";
+import { stufenIn, sha256 } from "./v4-radiusstufen.mjs";
+
+/** Je Zeile: Datei → Radiusstufen im heutigen Quelltext (Reihenfolge wie im Quelltext). */
+export const NEU_SEIT_BASIS_W107 = Object.freeze({
+  Einstieg: Object.freeze({ "src/konto.jsx": Object.freeze(["mittel", "pille", "mittel", "gross", "gross", "gross"]) }),
+  "Plan/Dienstplan": Object.freeze({
+    "src/ansichten/anheftungen.jsx": Object.freeze([]),
+    "src/ansichten/monatsplan-personen.jsx": Object.freeze(["pille"]),
+    "src/ansichten/planer-steuerung.jsx": Object.freeze([]),
+    "src/ansichten/planer-vorschlag.jsx": Object.freeze([]),
+    "src/ansichten/schichtmodelle.jsx": Object.freeze([]),
+  }),
+  Personal: Object.freeze({ "src/ansichten/zugangsuebergang.jsx": Object.freeze([]) }),
+  Import: Object.freeze({ "src/ansichten/import-schicht.jsx": Object.freeze([]) }),
+  "Einstellungen/Verwaltung": Object.freeze({
+    "src/ansichten/ki-steuerung.jsx": Object.freeze([]),
+    "src/ansichten/resturlaub-hinweise.jsx": Object.freeze([]),
+  }),
+  Betreiberkonsole: Object.freeze({ "src/ansichten/lohnfreigabe-freigaben.jsx": Object.freeze(["mittel"]) }),
+});
+
+/** Auf der Basis vorhanden und byte-gleich: von den Querschnitt-Schnitten nach Plan/Dienstplan verschoben. */
+export const VERSCHOBEN_W107 = Object.freeze({
+  datei: "src/ansichten/schichtmodelle.jsx",
+  von: Object.freeze(["Querschnitt/Bausteine (Teil 1)", "Querschnitt/Bausteine (Teil 2)"]),
+  nach: "Plan/Dienstplan",
+});
+
+/** Alle elf Dateien (für Querschnitt: keine bleibt dort). */
+export const DATEIEN_W107 = Object.freeze(Object.values(NEU_SEIT_BASIS_W107).flatMap((z) => Object.keys(z)).sort());
+
+/** Die W107-Dateien einer Zeile (Name der Hauptansicht, nicht des Schnitts). */
+export function neuW107(zeile) {
+  return Object.keys(NEU_SEIT_BASIS_W107[zeile] || {});
+}
+
+/** Dateiliste ohne die W107-Dateien der Zeile. */
+export function ohneNeuW107(zeile, dateien) {
+  const n = neuW107(zeile);
+  return dateien.filter((d) => !n.includes(d));
+}
+
+/** Strenge Prüfung der W107-Dateien einer Zeile; leere Liste = alles erfüllt.
+ *  @param {string} zeile @param {any} inv @param {any} fx @param {(d: string) => string} lies @param {string} [schnitt] */
+export function befundeNeuW107(zeile, inv, fx, lies, schnitt = zeile) {
+  const befunde = [];
+  const eintraege = (fx.schnitte[schnitt] || { dateien: {} }).dateien;
+  for (const [d, stufen] of Object.entries(NEU_SEIT_BASIS_W107[zeile] || {})) {
+    const x = inv.eintraege.find((y) => y.datei === d);
+    if (!x) { befunde.push(`${d}: nicht im Inventar`); continue; }
+    if (hauptansicht(x) !== zeile) befunde.push(`${d}: Zeile ${hauptansicht(x)} statt ${zeile}`);
+    if (x.formLiterale !== 0 || x.rgb + x.hex !== 0) befunde.push(`${d}: Literale ${x.formLiterale}/${x.rgb + x.hex}`);
+    const ist = stufenIn(lies(d));
+    if (JSON.stringify(ist) !== JSON.stringify(stufen)) befunde.push(`${d}: Stufen ${JSON.stringify(ist)}`);
+    if (d === VERSCHOBEN_W107.datei) {
+      if (!(d in eintraege) || eintraege[d].sha256 !== sha256(lies(d)) || eintraege[d].literale.length !== 0)
+        befunde.push(`${d}: Fixture-Eintrag nicht byte-gleich zur Basis`);
+    } else if (d in eintraege) befunde.push(`${d}: steht in der Fixture`);
+  }
+  return befunde;
+}
+
+/** Rückrechnung der früheren Schnitte der Fixture auf den Stand vor W107: die Verschiebung von schichtmodelle.jsx
+ *  zurücknehmen (genau einmal in „nach“, in keinem „von“; sonst Fehler), Schlüsselreihenfolge wie im Erzeugnis (sortiert). */
+export function fruehereOhneW107(frueher) {
+  const { datei, von, nach } = VERSCHOBEN_W107;
+  if (!frueher[nach] || !(datei in frueher[nach].dateien)) throw new Error("W107: Verschiebung nicht in der Fixture");
+  const eintrag = frueher[nach].dateien[datei];
+  const sortiert = (o) => Object.fromEntries(Object.keys(o).sort().map((k) => [k, o[k]]));
+  const r = { ...frueher };
+  r[nach] = { ...frueher[nach], dateien: Object.fromEntries(Object.entries(frueher[nach].dateien).filter(([k]) => k !== datei)) };
+  for (const s of von) {
+    if (!frueher[s]) continue;
+    if (datei in frueher[s].dateien) throw new Error(`W107: ${datei} steht noch in ${s}`);
+    r[s] = { ...frueher[s], dateien: sortiert({ ...frueher[s].dateien, [datei]: eintrag }) };
+  }
+  return r;
+}

@@ -30,6 +30,7 @@ import { Planungsreife } from "../src/ansichten/planungsreife.jsx";
 import { EinladungAnnehmen } from "../src/ansichten/einladungen.jsx";
 import { regelStufe, stufenIn, ladeBasisFixture, abgleichMitFixture, gitGegenprobe, fixtureBefunde, literalSumme }
   from "./v4-radiusstufen.mjs";
+import { neuW107, ohneNeuW107, befundeNeuW107 } from "./w107-nachtrag.mjs";   // W107: Zuordnung nach dem ersten Navigationsweg
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const lies = (d) => readFileSync(path.join(WURZEL, d), "utf8").replace(/\r\n/g, "\n");
@@ -92,7 +93,11 @@ describe("V4-3b Einstellungen/Verwaltung: Messung", () => {
 
   it("feste Tabelle: jede Stelle trägt genau die Stufe der Zuordnungsregel", async () => {
     const inv = await inventar();
-    const dateien = inv.eintraege.filter((x) => hauptansicht(x) === SCHNITT).map((x) => x.datei).sort();
+    const dateien = ohneNeuW107(SCHNITT, inv.eintraege.filter((x) => hauptansicht(x) === SCHNITT).map((x) => x.datei).sort());
+    /* W107 (Koordinator 04.12.2026, Zuordnung nach dem ersten Navigationsweg; Nachtrag pruefungen/w107-nachtrag.mjs NEU_SEIT_BASIS_W107): ki-steuerung.jsx (Verwaltung › Einstellungen) und resturlaub-hinweise.jsx (Verwaltung › Betrieb) haben keine
+       Basis (kein alter Wert); streng geprüft in befundeNeuW107. */
+    expect(neuW107(SCHNITT)).toEqual(["src/ansichten/ki-steuerung.jsx", "src/ansichten/resturlaub-hinweise.jsx"]);
+    expect(befundeNeuW107(SCHNITT, inv, ladeBasisFixture(WURZEL), lies)).toEqual([]);
     expect(Object.keys(EINSTELLUNGEN_ZUORDNUNG).sort()).toEqual(dateien);
     for (const [datei, stellen] of Object.entries(EINSTELLUNGEN_ZUORDNUNG)) {
       for (const s of stellen) expect(regelStufe(s.alt, s.kante), `${datei}: ${s.wo} (${s.alt})`).toBe(s.stufe);

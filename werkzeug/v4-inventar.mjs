@@ -49,10 +49,37 @@ export const FAMILIEN = {
 
 /**
  * Familie und Zweck je Datei. Zuordnung ist ein Urteil (Dateiname, Exporte, Navigation), keine Messung.
- * Fehlt eine Datei hier, bekommt sie die Familie „offen“; der Test warnt, `--streng` endet mit Exit 1.
+ * Fehlt eine Datei hier, bekommt sie die Familie „offen“; der Test (pruefungen/v4-inventar.test.js) wird rot (seit W107), `--streng` endet mit Exit 1.
  */
 export const ZUORDNUNG = {
   "src/App.jsx": ["querschnitt", "Anwendungsschale: Navigation, Ansichtswahl, Dialogblock, Stil"],
+  /* W107 (Regel des Koordinators, 04.12.2026): Jede bisher nicht zugeordnete Datei gehört zur Hauptansicht, über die sie in
+     src/app/navigation.js bzw. im Routing erreichbar ist; bei mehreren Wegen gilt der erste Navigationsweg; reine Bausteine
+     bleiben Querschnitt. Alle elf sind nach der Basis ihrer Zeile entstanden bzw. dort unverändert (schichtmodelle.jsx).
+     Datei → Hauptansicht ← Beleg (erster Weg):
+       anheftungen.jsx           → Plan/Dienstplan     ← Heute › Meine Schichten (meineschichten.jsx; auch Monatsplan, Telefon)
+       monatsplan-personen.jsx   → Plan/Dienstplan     ← Planen › Monatsplan (monatsplan.jsx)
+       planer-steuerung.jsx      → Plan/Dienstplan     ← Planen › Monatsplan (monatsplan.jsx; später Verwaltung › Einstellungen)
+       planer-vorschlag.jsx      → Plan/Dienstplan     ← Planen › Monatsplan (monatsplan.jsx)
+       schichtmodelle.jsx        → Plan/Dienstplan     ← Planen › Schichtfolge (schichtfolge.jsx)
+       zugangsuebergang.jsx      → Personal            ← Team › Personal (App.jsx, aktiveView "personal", nur Leitung)
+       import-schicht.jsx        → Import              ← Import (import.jsx, Schichtzyklus-Zweig)
+       ki-steuerung.jsx          → Einstellungen/Verw. ← Verwaltung › Einstellungen (einstellungen.jsx)
+       lohnfreigabe-freigaben.jsx → Betreiberkonsole   ← Betreiber › Selbststarts (selbststarts.jsx)
+       konto.jsx                 → Einstieg            ← Einstieg vor der App (main.jsx: Konto-Anmeldung, Verifizieren, Zurücksetzen)
+       resturlaub-hinweise.jsx   → Einstellungen/Verw. ← Verwaltung › Betrieb (ResturlaubSchalter, App.jsx Betrieb); das Band über jeder
+                                                         Ansicht ist kein Navigationsweg */
+  "src/konto.jsx": ["einstellung", "Konto-Anmeldung, Verifizieren, Zurücksetzen (Einstieg)"],
+  "src/ansichten/anheftungen.jsx": ["plan", "Planer: Anheftungen"],
+  "src/ansichten/monatsplan-personen.jsx": ["plan", "Monatsplan: Personenzeilen"],
+  "src/ansichten/planer-steuerung.jsx": ["plan", "Planer-Steuerung und Verteilung"],
+  "src/ansichten/planer-vorschlag.jsx": ["plan", "Planer: Vorschlag übernehmen und zurücknehmen"],
+  "src/ansichten/schichtmodelle.jsx": ["plan", "Schichtmodelle und Zuordnungen je Person"],
+  "src/ansichten/zugangsuebergang.jsx": ["personal", "Gemeinsame Zugangscodes (B3-2)"],
+  "src/ansichten/import-schicht.jsx": ["personal", "Import Schichtzyklus"],
+  "src/ansichten/ki-steuerung.jsx": ["einstellung", "KI-Steuerung, Betriebsrat-Pause"],
+  "src/ansichten/lohnfreigabe-freigaben.jsx": ["betreiber", "Betreiberfreigabe des Lohnfreigaberechts"],
+  "src/ansichten/resturlaub-hinweise.jsx": ["einstellung", "Resturlaub-Hinweise: Schalter in Betrieb, Band der Anwendungsschale"],
   "src/betreiber-2fa.jsx": ["einstellung", "Zwei-Faktor für Betreiber und Zugänge"],
   "src/main.jsx": ["einstellung", "Einstieg: Anmeldung, Registrierung, Fehlerseiten vor der App"],
   "src/marke.jsx": ["querschnitt", "C-Bildmarke (SVG/Canvas)"],
@@ -408,10 +435,11 @@ export const formErreicht = (stufe) => FORM_ERREICHT.has(stufe);
  */
 export const HAUPTANSICHT_DATEIEN = {
   Einstieg: ["src/main.jsx", "src/startbild.jsx", "src/verlustweg.jsx", "src/betreiber-2fa.jsx", "src/rechtstexte.jsx",
-    "src/marke.jsx", "src/ansichten/anmeldung.jsx", "src/ansichten/mailbestaetigung.jsx", "src/ansichten/ladefehler.jsx"],
+    "src/marke.jsx", "src/ansichten/anmeldung.jsx", "src/ansichten/mailbestaetigung.jsx", "src/ansichten/ladefehler.jsx",
+    "src/konto.jsx"], /* W107 */
   Telefonschale: ["src/ansichten/mobil.jsx"],
   Speicherlage: ["src/ansichten/speicherlage.jsx", "src/ansichten/teilkonflikt.jsx"],
-  Import: ["src/ansichten/import.jsx", "src/ansichten/import-datei.jsx"],
+  Import: ["src/ansichten/import.jsx", "src/ansichten/import-datei.jsx", "src/ansichten/import-schicht.jsx"], /* W107 */
   Selbsttest: ["src/pruefung.jsx", "src/ansichten/testablauf.jsx"],
 };
 export const HAUPTANSICHTEN = ["Einstieg", "Plan/Dienstplan", "Personal", "Zeit/Abrechnung", "Import",

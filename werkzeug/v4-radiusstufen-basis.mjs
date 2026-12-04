@@ -25,7 +25,13 @@ export async function erzeugeBasisFixture(wurzel = WURZEL) {
     /* Schnitt in Teilen („Querschnitt/Bausteine (Teil 1)“): alle Dateien der Zeile, nicht nur die des Teils. */
     const dateien = inv.eintraege.filter((e) => e.gruppe !== "V4" && hauptansicht(e) === ansichtVon(h)).map((e) => e.datei).sort();
     const eintraege = {};
-    for (const d of dateien) eintraege[d] = basisEintrag(basisText(wurzel, basis, d));
+    /* W107: Dateien, die es auf der Basis des Schnitts nicht gab, stehen nicht in der Fixture; die Tests führen sie als
+       „neu seit der Basis“ (NEU_SEIT_BASIS, WP-I16). Bis W107 nahm das Erzeugnis sie mit sha256 null auf und wich so seit
+       der ersten neuen Datei (WP-I16, 25.11.) von der historischen Fixture ab. */
+    for (const d of dateien) {
+      const text = basisText(wurzel, basis, d);
+      if (text !== null) eintraege[d] = basisEintrag(text);
+    }
     schnitte[h] = { basis, dateien: eintraege };
   }
   return {

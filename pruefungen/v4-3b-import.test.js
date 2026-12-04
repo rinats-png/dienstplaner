@@ -35,6 +35,7 @@ import { erzeugeAblauf } from "../src/lib/import-ablauf.js";
 import { erzeugeAttrappe } from "./hilfen/import-schnittstelle-attrappe.mjs";
 import { demobestand } from "../src/lib/fachlogik.js";
 import { regelStufe, stufenIn, ladeBasisFixture, abgleichMitFixture, gitGegenprobe, sha256 } from "./v4-radiusstufen.mjs";
+import { neuW107, ohneNeuW107, befundeNeuW107 } from "./w107-nachtrag.mjs";   // W107: Zuordnung nach dem ersten Navigationsweg
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const lies = (d) => readFileSync(path.join(WURZEL, d), "utf8").replace(/\r\n/g, "\n");
@@ -130,20 +131,24 @@ describe("V4-3b Import: Messung", () => {
   it("keine Form-Literale; Farbliterale nur die zwei begründeten Ausnahmen; Form 2/2; „voll V4“ ehrlich 0/2", async () => {
     const inv = await inventar();
     const e = jeHauptansicht(inv)[SCHNITT];
-    expect(e.sichtbar).toBe(2);
+    /* W107 (Koordinator 04.12.2026, Zuordnung nach dem ersten Navigationsweg; Nachtrag pruefungen/w107-nachtrag.mjs NEU_SEIT_BASIS_W107): +src/ansichten/import-schicht.jsx (Import, Schichtzyklus-Zweig; ohne Form- und Farbliteral), vorher 2 / 2 / 0 / 0. */
+    expect(e.sichtbar).toBe(3);
     expect(e.ohneForm).toEqual([]);
-    expect(e.formErreicht).toBe(2);
+    expect(e.formErreicht).toBe(3);
     const mitLiteral = inv.eintraege.filter((x) => hauptansicht(x) === SCHNITT && x.formLiterale > 0).map((x) => x.datei);
     expect(mitLiteral).toEqual([]);
     expect(e.farbLiterale).toBe(AUSNAHMEN.length);
     /* „voll V4“ = Form und Farbe ohne Literale; beide Dateien tragen je eine Ausnahme, also 0/2 (Inline-Stile zählen nicht). */
-    expect(e.farbrein).toBe(0);
-    expect(e.voll).toBe(0);
+    expect(e.farbrein).toBe(1);   // W107: nur import-schicht.jsx
+    expect(e.voll).toBe(1);       // W107: nur import-schicht.jsx; die zwei Dateien mit Ausnahme bleiben 0/2
   }, 60000);
 
   it("feste Tabelle: jede Stelle trägt genau die Stufe der Zuordnungsregel", async () => {
     const inv = await inventar();
-    const dateien = inv.eintraege.filter((x) => hauptansicht(x) === SCHNITT).map((x) => x.datei).sort();
+    const dateien = ohneNeuW107(SCHNITT, inv.eintraege.filter((x) => hauptansicht(x) === SCHNITT).map((x) => x.datei).sort());
+    /* W107 (Koordinator 04.12.2026, Zuordnung nach dem ersten Navigationsweg; Nachtrag pruefungen/w107-nachtrag.mjs NEU_SEIT_BASIS_W107): import-schicht.jsx hat keine Basis (kein alter Wert); streng geprüft in befundeNeuW107. */
+    expect(neuW107(SCHNITT)).toEqual(["src/ansichten/import-schicht.jsx"]);
+    expect(befundeNeuW107(SCHNITT, inv, ladeBasisFixture(WURZEL), lies)).toEqual([]);
     expect(Object.keys(IMPORT_ZUORDNUNG).sort()).toEqual(dateien);
     for (const [datei, stellen] of Object.entries(IMPORT_ZUORDNUNG)) {
       for (const s of stellen) expect(regelStufe(s.alt, s.kante), `${datei}: ${s.wo} (${s.alt})`).toBe(s.stufe);

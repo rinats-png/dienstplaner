@@ -40,6 +40,7 @@ import { MandantNeuAnlegen } from "../src/ansichten/mandantneuanlegen.jsx";
 import { demobestand } from "../src/lib/fachlogik.js";
 import { C } from "../src/farben.js";
 import { regelStufe, stufenIn, ladeBasisFixture, abgleichMitFixture, gitGegenprobe, sha256 } from "./v4-radiusstufen.mjs";
+import { neuW107, ohneNeuW107, befundeNeuW107 } from "./w107-nachtrag.mjs";   // W107: Zuordnung nach dem ersten Navigationsweg
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const lies = (d) => readFileSync(path.join(WURZEL, d), "utf8").replace(/\r\n/g, "\n");
@@ -273,7 +274,7 @@ describe("V4-3b Betreiberkonsole: Messung", () => {
   it("keine Form- und keine Farbliterale, alle 12 Dateien mit V4-Form und „voll V4“", async () => {
     const inv = await inventar();
     const e = jeHauptansicht(inv)[SCHNITT];
-    expect(e.sichtbar).toBe(12);
+    expect(e.sichtbar).toBe(13); /* W107 (Koordinator 04.12.2026, Zuordnung nach dem ersten Navigationsweg; Nachtrag pruefungen/w107-nachtrag.mjs NEU_SEIT_BASIS_W107): +src/ansichten/lohnfreigabe-freigaben.jsx (Betreiber › Selbststarts), vorher 12. */
     expect(e.ohneForm).toEqual([]);
     expect(e.farbLiterale).toBe(0);
     expect(e.farbrein).toBe(e.sichtbar);
@@ -285,7 +286,10 @@ describe("V4-3b Betreiberkonsole: Messung", () => {
 
   it("feste Tabelle: jede Stelle trägt genau die Stufe der Zuordnungsregel", async () => {
     const inv = await inventar();
-    const dateien = inv.eintraege.filter((x) => hauptansicht(x) === SCHNITT).map((x) => x.datei).sort();
+    const dateien = ohneNeuW107(SCHNITT, inv.eintraege.filter((x) => hauptansicht(x) === SCHNITT).map((x) => x.datei).sort());
+    /* W107 (Koordinator 04.12.2026, Zuordnung nach dem ersten Navigationsweg; Nachtrag pruefungen/w107-nachtrag.mjs NEU_SEIT_BASIS_W107): lohnfreigabe-freigaben.jsx hat keine Basis (kein alter Wert); streng geprüft in befundeNeuW107. */
+    expect(neuW107(SCHNITT)).toEqual(["src/ansichten/lohnfreigabe-freigaben.jsx"]);
+    expect(befundeNeuW107(SCHNITT, inv, ladeBasisFixture(WURZEL), lies)).toEqual([]);
     expect(Object.keys(BETREIBER_ZUORDNUNG).sort()).toEqual(dateien);
     for (const [datei, stellen] of Object.entries(BETREIBER_ZUORDNUNG)) {
       for (const s of stellen) expect(regelStufe(s.alt, s.kante), `${datei}: ${s.wo} (${s.alt})`).toBe(s.stufe);

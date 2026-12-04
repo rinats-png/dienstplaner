@@ -46,6 +46,7 @@ import { kontrastVon } from "../src/gestalt/lesbar.js";
 import { V4_RADIEN, v4AlsAltePalette } from "../src/v4/tokens.js";
 import { regelStufe, ladeBasisFixture, abgleichMitFixture, gitGegenprobe, fixtureBefunde, sha256, SCHNITTE, ansichtVon }
   from "./v4-radiusstufen.mjs";
+import { fruehereOhneW107 } from "./w107-nachtrag.mjs";   // W107: Verschiebung von schichtmodelle.jsx in der Fixture, genau zurückgenommen
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const lies = (d) => readFileSync(path.join(WURZEL, d), "utf8").replace(/\r\n/g, "\n");
@@ -200,8 +201,9 @@ describe("V4-3b Selbsttest: Messung", () => {
     const zeilen = jeHauptansicht(await inventar());
     const offen = Object.entries(zeilen).filter(([, x]) => x.formErreicht < x.sichtbar)
       .map(([n, x]) => `${n} ${x.formErreicht}/${x.sichtbar}`);
-    expect(offen).toEqual(["Einstieg 7/9", "Zeit/Abrechnung 22/23", "Einstellungen/Verwaltung 20/21", "Branchenmodule 8/13",
-      "Querschnitt/Bausteine 31/34", "Selbsttest 1/2"]); /* W72 (Koordinator 04.12.2026, Betreiberfreigabe des Lohnfreigaberechts; Nachtrag in pruefungen/v4-3b-betreiber.test.js NACHTRAG_W72): +src/ansichten/lohnfreigabe-freigaben.jsx (144 Zeilen mit der Nacharbeit, 22 Inline-Stile, nur vorhandene Bausteine und Tokens C.*, ohne Form-/Farbliterale); vorher Querschnitt/Bausteine 30/33. */ /* W61 B3-2 (Betreiberentscheidung 04.12. 11:00 Nr. 4, Koordinator; pruefungen/w61-nachtrag.mjs): +src/ansichten/zugangsuebergang.jsx (Leseansicht gemeinsame Zugangscodes, 112 Zeilen, 15 Inline-Stile, nur vorhandene Bausteine und Tokens C.*, ohne Form-/Farbliterale) und +4 Zeilen App.jsx (Import, Einhängung); (vorher 29/32); W3 Design-Abgleich 08 (Koordinator 2026-12-03): +src/ansichten/monatsplan-personen.jsx (Personenzeilen, Token direkt, voll V4; vorher 28/31); E-14 W8 Resturlaub-Hinweise: +src/ansichten/resturlaub-hinweise.jsx (Band und Betriebsschalter, 53 Zeilen, ohne Form-/Farbliterale, Farben über C.*); (vorher 27/30); W5: +src/konto.jsx (vorher 26/29);  A2: +import-schicht.jsx (vorher 25/28);  WP-I7 Stufe 3: +planer-vorschlag.jsx (vorher 24/27); WP-I7 Teil 6: +anheftungen.jsx (vorher 22/25); Planer-Oberfläche Stufe 1: +planer-steuerung.jsx (vorher 23/26) */
+    /* W107 (Koordinator 04.12.2026, Zuordnung nach dem ersten Navigationsweg; Nachtrag pruefungen/w107-nachtrag.mjs): die elf Dateien von NEU_SEIT_BASIS_W107 wechseln in ihre Zeilen (Plan 5, Einstellungen 2, Personal, Import, Betreiber, Einstieg je 1); vorher Einstieg 7/9, Einstellungen/Verwaltung 20/21, Querschnitt/Bausteine 31/34. */
+    expect(offen).toEqual(["Einstieg 8/10", "Zeit/Abrechnung 22/23", "Einstellungen/Verwaltung 22/23", "Branchenmodule 8/13",
+      "Querschnitt/Bausteine 20/23", "Selbsttest 1/2"]); /* W72 (Koordinator 04.12.2026, Betreiberfreigabe des Lohnfreigaberechts; Nachtrag in pruefungen/v4-3b-betreiber.test.js NACHTRAG_W72): +src/ansichten/lohnfreigabe-freigaben.jsx (144 Zeilen mit der Nacharbeit, 22 Inline-Stile, nur vorhandene Bausteine und Tokens C.*, ohne Form-/Farbliterale); vorher Querschnitt/Bausteine 30/33. */ /* W61 B3-2 (Betreiberentscheidung 04.12. 11:00 Nr. 4, Koordinator; pruefungen/w61-nachtrag.mjs): +src/ansichten/zugangsuebergang.jsx (Leseansicht gemeinsame Zugangscodes, 112 Zeilen, 15 Inline-Stile, nur vorhandene Bausteine und Tokens C.*, ohne Form-/Farbliterale) und +4 Zeilen App.jsx (Import, Einhängung); (vorher 29/32); W3 Design-Abgleich 08 (Koordinator 2026-12-03): +src/ansichten/monatsplan-personen.jsx (Personenzeilen, Token direkt, voll V4; vorher 28/31); E-14 W8 Resturlaub-Hinweise: +src/ansichten/resturlaub-hinweise.jsx (Band und Betriebsschalter, 53 Zeilen, ohne Form-/Farbliterale, Farben über C.*); (vorher 27/30); W5: +src/konto.jsx (vorher 26/29);  A2: +import-schicht.jsx (vorher 25/28);  WP-I7 Stufe 3: +planer-vorschlag.jsx (vorher 24/27); WP-I7 Teil 6: +anheftungen.jsx (vorher 22/25); Planer-Oberfläche Stufe 1: +planer-steuerung.jsx (vorher 23/26) */
   }, 60000);
 
   it("feste Tabelle: die Stelle trägt genau die Stufe der Zuordnungsregel; keine sichtbare Änderung (12 px → 12 px)", () => {
@@ -222,7 +224,10 @@ describe("V4-3b Selbsttest: Messung", () => {
     expect(Object.keys(fx.schnitte)).toEqual(Object.keys(SCHNITTE));
     expect(FRUEHERE_SCHNITTE).toHaveLength(13);
     const frueher = Object.fromEntries(FRUEHERE_SCHNITTE.map((s) => [s, fx.schnitte[s]]));
-    expect(sha256(JSON.stringify(frueher)), "frühere Schnitte gleich der Fixture auf fd9dea35").toBe(FRUEHERE_SCHNITTE_SHA256);
+    /* W107: schichtmodelle.jsx von den Querschnitt-Schnitten nach Plan/Dienstplan verschoben (Eintrag byte-gleich); die
+       Rückrechnung nimmt genau diese Verschiebung zurück, die Prüfsumme bleibt die alte. Ohne Rückrechnung weicht sie ab. */
+    expect(sha256(JSON.stringify(frueher))).not.toBe(FRUEHERE_SCHNITTE_SHA256);
+    expect(sha256(JSON.stringify(fruehereOhneW107(frueher))), "frühere Schnitte gleich der Fixture auf fd9dea35").toBe(FRUEHERE_SCHNITTE_SHA256);
     const inv = await inventar();
     const alle = inv.eintraege.filter((x) => x.gruppe !== "V4" && hauptansicht(x) === ZEILE).map((x) => x.datei).sort();
     expect(Object.keys(fx.schnitte[SCHNITT].dateien).sort()).toEqual(alle);
@@ -291,7 +296,7 @@ describe("V4-3b Selbsttest: Messung", () => {
     /* Ein veränderter früherer Schnitt fällt über die Prüfsumme auf. */
     const frueher = Object.fromEntries(FRUEHERE_SCHNITTE.map((s) => [s, fx.schnitte[s]]));
     frueher.Personal = { ...frueher.Personal, basis: frueher.Personal.basis.replace(/^./, "0") };
-    expect(sha256(JSON.stringify(frueher))).not.toBe(FRUEHERE_SCHNITTE_SHA256);
+    expect(sha256(JSON.stringify(fruehereOhneW107(frueher)))).not.toBe(FRUEHERE_SCHNITTE_SHA256);   // W107: auch nach der Rückrechnung
     /* Regel: 12 ohne Kante → mittel; 12 bei Kante 24 → pille (Kapsel); 14 → mittel. */
     expect([regelStufe(12), regelStufe(12, 24), regelStufe(14)]).toEqual(["mittel", "pille", "mittel"]);
   });

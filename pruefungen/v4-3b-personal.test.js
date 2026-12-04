@@ -26,6 +26,7 @@ import { inventar, jeHauptansicht, hauptansicht, ohneKommentare } from "../werkz
 import { v4AlsAltePalette } from "../src/v4/tokens.js";
 import { kontrastVon } from "../src/gestalt/lesbar.js";
 import { regelStufe, stufenIn, ladeBasisFixture, abgleichMitFixture, gitGegenprobe } from "./v4-radiusstufen.mjs";
+import { neuW107, ohneNeuW107, befundeNeuW107 } from "./w107-nachtrag.mjs";   // W107: Zuordnung nach dem ersten Navigationsweg
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Personalakte } from "../src/ansichten/personalakte.jsx";
@@ -80,7 +81,10 @@ describe("V4-3b Personal: Messung", () => {
 
   it("feste Tabelle: jede Stelle trägt genau die Stufe der Zuordnungsregel (Review #440)", async () => {
     const inv = await inventar();
-    const dateien = inv.eintraege.filter((e) => hauptansicht(e) === "Personal").map((e) => e.datei).sort();
+    const dateien = ohneNeuW107("Personal", inv.eintraege.filter((e) => hauptansicht(e) === "Personal").map((e) => e.datei).sort());
+    /* W107 (Koordinator 04.12.2026, Zuordnung nach dem ersten Navigationsweg; Nachtrag pruefungen/w107-nachtrag.mjs NEU_SEIT_BASIS_W107): zugangsuebergang.jsx (Team › Personal) hat keine Basis (kein alter Wert); streng geprüft in befundeNeuW107. */
+    expect(neuW107("Personal")).toEqual(["src/ansichten/zugangsuebergang.jsx"]);
+    expect(befundeNeuW107("Personal", inv, ladeBasisFixture(WURZEL), lies)).toEqual([]);
     expect(Object.keys(PERSONAL_ZUORDNUNG).sort()).toEqual(dateien);
     for (const [datei, stellen] of Object.entries(PERSONAL_ZUORDNUNG)) {
       for (const s of stellen) expect(regelStufe(s.alt, s.kante), `${datei}: ${s.wo} (${s.alt})`).toBe(s.stufe);

@@ -31,6 +31,7 @@ import { KiEntwurf } from "../src/ansichten/intelligence/KiEntwurf.jsx";
 import { TeamAuslastungLeiste } from "../src/ansichten/teamauslastungleiste.jsx";
 import { ISTDATEN_TEXT } from "../src/istdaten.js";
 import { regelStufe, stufenIn, ladeBasisFixture, abgleichMitFixture, gitGegenprobe } from "./v4-radiusstufen.mjs";
+import { neuW107, befundeNeuW107 } from "./w107-nachtrag.mjs";   // W107: Zuordnung nach dem ersten Navigationsweg
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const lies = (d) => readFileSync(path.join(WURZEL, d), "utf8").replace(/\r\n/g, "\n");
@@ -114,6 +115,15 @@ describe("V4-3b Plan/Dienstplan: Messung", () => {
     expect(Object.keys(PLAN_ZUORDNUNG).sort()).toEqual([...GEAENDERT].sort());
     expect(Object.values(PLAN_ZUORDNUNG).flat()).toHaveLength(26);
   });
+
+  /* W107 (Koordinator 04.12.2026, Zuordnung nach dem ersten Navigationsweg; Nachtrag pruefungen/w107-nachtrag.mjs): fünf Dateien
+     wechseln aus Querschnitt/Bausteine in diese Zeile. Vier ohne Basis, schichtmodelle.jsx byte-gleich auf der Basis b2a42a7f. */
+  it("W107: die fünf zugeordneten Dateien in der Zeile, ohne Literale, Stufen und Fixture wie festgehalten", async () => {
+    const inv = await inventar();
+    expect(neuW107("Plan/Dienstplan")).toEqual(["src/ansichten/anheftungen.jsx", "src/ansichten/monatsplan-personen.jsx",
+      "src/ansichten/planer-steuerung.jsx", "src/ansichten/planer-vorschlag.jsx", "src/ansichten/schichtmodelle.jsx"]);
+    expect(befundeNeuW107("Plan/Dienstplan", inv, ladeBasisFixture(WURZEL), lies)).toEqual([]);
+  }, 60000);
 
   /* Review #442 (B2): alt/kante der Tabelle gegen den Quelltext vor dem Plan-Schnitt (Basis b2a42a7f).
      Review #443 (B1): immer gegen die eingecheckte Fixture (auch im flachen CI-Checkout); git show nur als Gegenprobe. */

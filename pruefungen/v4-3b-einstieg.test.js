@@ -32,6 +32,7 @@ import { RechtFenster } from "../src/rechtstexte.jsx";
 import { kontrastVon } from "../src/gestalt/lesbar.js";
 import { v4AlsAltePalette, V4_UEBERLAGERUNG, V4_SCHATTEN } from "../src/v4/tokens.js";
 import { regelStufe, stufenIn, ladeBasisFixture, abgleichMitFixture, gitGegenprobe, sha256 } from "./v4-radiusstufen.mjs";
+import { neuW107, ohneNeuW107, befundeNeuW107 } from "./w107-nachtrag.mjs";   // W107: Zuordnung nach dem ersten Navigationsweg
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const lies = (d) => readFileSync(path.join(WURZEL, d), "utf8").replace(/\r\n/g, "\n");
@@ -248,18 +249,21 @@ describe("V4-3b Einstieg: Messung", () => {
   it("Form-Literale 38 → 2, Farbliterale 7 → 4; Form 7/9, „voll V4“ 5/9; Inline-Stile und Dialogstellen unverändert", async () => {
     const inv = await inventar();
     const e = jeHauptansicht(inv)[SCHNITT];
-    expect(e.dateien).toBe(9);
-    expect(e.sichtbar).toBe(9);
+    /* W107 (Koordinator 04.12.2026, Zuordnung nach dem ersten Navigationsweg; Nachtrag pruefungen/w107-nachtrag.mjs NEU_SEIT_BASIS_W107): +src/konto.jsx (Einstieg vor der App: main.jsx bindet Konto-Anmeldung, Verifizieren und Zurücksetzen ein;
+       ohne Form- und Farbliteral, sechs Radiusstufen, 57 Inline-Stile). Vorher 9 / 9 / 7 / 7 / 5 und Inline-Stile 292. */
+    expect(e.dateien).toBe(10);
+    expect(e.sichtbar).toBe(10);
     expect(e.formLiterale).toBe(2);
     expect(e.farbLiterale).toBe(4);
-    expect(e.formErreicht).toBe(7);
+    expect(e.formErreicht).toBe(8);
     expect(e.ohneForm).toEqual([MARKE, STARTBILD]);
-    expect(e.farbrein).toBe(7);
+    expect(e.farbrein).toBe(8);
     /* „voll V4“ = Form und Farbe ohne Literale; Inline-Stile zählen nicht (separat: 289, V4-3d). */
-    expect(e.voll).toBe(5);
+    expect(e.voll).toBe(6);
     /* Pin-Neubasierung 2026-12-02 (Betreiber-Ersteinrichtung des zweiten Faktors, nur Logik): 289 → 290, ein neues Hinweisfeld mit Inline-Stil in betreiber-2fa.jsx. */
     /* W74 (Z14/B3-3): 290 → 292, zwei Hinweisfelder in SelbstStarten (main.jsx). */
-    expect(e.inlineStil).toBe(292);
+    /* W107: 292 → 349, +57 Inline-Stile aus src/konto.jsx (Datei neu in der Zeile, nicht geändert). */
+    expect(e.inlineStil).toBe(349);
     expect(e.dialog).toBe(5);
     expect(inv.eintraege.filter((x) => hauptansicht(x) === SCHNITT).map((x) => x.datei).sort())
       .toEqual([...HAUPTANSICHT_DATEIEN.Einstieg].sort());
@@ -283,14 +287,18 @@ describe("V4-3b Einstieg: Messung", () => {
       expect(stufenIn(lies(datei)), datei).toEqual(stellen.map((s) => s.stufe));
     }
     expect(Object.values(EINSTIEG_ZUORDNUNG).flat()).toHaveLength(37);
-    /* Dateien ohne Tabelle tragen keine Radiusstufe. */
-    for (const d of dateien.filter((x) => !EINSTIEG_ZUORDNUNG[x])) expect(stufenIn(lies(d)), d).toEqual([]);
+    /* Dateien ohne Tabelle tragen keine Radiusstufe. W107 (Koordinator 04.12.2026, Zuordnung nach dem ersten Navigationsweg; Nachtrag pruefungen/w107-nachtrag.mjs NEU_SEIT_BASIS_W107): konto.jsx hat keine Basis
+       (kein alter Wert) und trägt genau die festgehaltenen Stufen; streng geprüft in befundeNeuW107. */
+    for (const d of ohneNeuW107(SCHNITT, dateien).filter((x) => !EINSTIEG_ZUORDNUNG[x])) expect(stufenIn(lies(d)), d).toEqual([]);
+    expect(neuW107(SCHNITT)).toEqual(["src/konto.jsx"]);
+    expect(befundeNeuW107(SCHNITT, inv, ladeBasisFixture(WURZEL), lies)).toEqual([]);
   }, 60000);
 
   it("Tabellenwerte alt/kante stimmen mit der Basis überein, ohne Git aus der Fixture", () => {
     const fx = ladeBasisFixture(WURZEL);
     expect(fx.schnitte[SCHNITT].basis.startsWith(BASIS)).toBe(true);
-    expect(Object.keys(fx.schnitte[SCHNITT].dateien).sort()).toEqual([...HAUPTANSICHT_DATEIEN.Einstieg].sort());
+    /* W107: konto.jsx steht nicht in der Fixture (keine Basis). */
+    expect(Object.keys(fx.schnitte[SCHNITT].dateien).sort()).toEqual(ohneNeuW107(SCHNITT, [...HAUPTANSICHT_DATEIEN.Einstieg]).sort());
     expect(abgleichMitFixture(fx, SCHNITT, EINSTIEG_ZUORDNUNG, lies)).toEqual([]);
   });
 
@@ -303,7 +311,9 @@ describe("V4-3b Einstieg: Messung", () => {
 
   it("Rückrechnung: nur Radius- und Farbwerte geändert, sonst byte-gleich zur Basis (alle neun Dateien, ohne Git)", () => {
     const fx = ladeBasisFixture(WURZEL).schnitte[SCHNITT];
-    for (const d of HAUPTANSICHT_DATEIEN.Einstieg) {
+    /* W107: konto.jsx hat keine Basis; ihre Prüfung (keine Literale, feste Stufen, nicht in der Fixture) steht oben. */
+    expect(ohneNeuW107(SCHNITT, HAUPTANSICHT_DATEIEN.Einstieg)).toHaveLength(9);
+    for (const d of ohneNeuW107(SCHNITT, HAUPTANSICHT_DATEIEN.Einstieg)) {
       const r = rueckgerechnet(d);
       expect(r.ersetzt, `Anzahl Stufen in ${d}`).toBe((EINSTIEG_ZUORDNUNG[d] || []).length);
       expect(sha256(r.text), `${d} zurückgerechnet = Basis`).toBe(NEUBASIS_SHA256[d] || fx.dateien[d].sha256);
