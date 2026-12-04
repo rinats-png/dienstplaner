@@ -64,6 +64,8 @@ export default async (req) => {
       .map(([kennung, n]) => ({ kennung, versuche: n })),
     /* Ohne Personenbezug (WP-14b, M1): keine Personenkennung, keine Ist-Zeiten, keine Schutzkennungen. */
     letzte: spur.slice(0, 100).map(spurFuerBetreiber),
+    /* W52-Review (d): Betreiberhinweis — Vergabe und Entzug des Einzelrechts zur Lohnfreigabe (Spur der Art „lohnfreigabe“). */
+    lohnfreigabe: spur.filter((z) => z && z.art === "lohnfreigabe").slice(0, 50).map(spurFuerBetreiber),
     selbststarts: selbst.slice(0, 60),
     zugangsinventur,
   });

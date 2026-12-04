@@ -8,6 +8,7 @@
    Über den echten Serverweg (server/funktionen/daten.mjs), Wegwerfablage, erfundene Daten. */
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
+import { randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { VERSION } from "../src/migration.js";
@@ -114,7 +115,8 @@ const token = async (id, raum, { zf = true, rolle, zugang = {} } = {}) => {
 const vergeben = async (raum, id, tage = 20) => {
   const m = await mandant(raum);
   await schreiben(raum, { ...m, personen: m.personen.map((p) => (p.id === id
-    ? { ...p, lohnfreigabe: { am: new Date(Date.now() - tage * 86400000).toISOString(), von: "l1", rolle: p.rolle } } : p)) });
+    ? { ...p, lohnfreigabe: { am: new Date(Date.now() - tage * 86400000).toISOString(), von: "l1", rolle: p.rolle,
+      kennung: `lf-${randomBytes(12).toString("hex")}` } } : p)) });
 };
 const betreiber = async (raum, { zf = true } = {}) => (await sitzungAnlegen({ bestand: raum, name: "Betreiber", rolle: "betreiber", person: null,
   betrieb: 0, mandantId: null, einheit: null, ...(zf ? { zweifaktor: true } : {}) }, 3600 * 1000)).token;
@@ -184,7 +186,9 @@ describe("Nr. 1: Einzelrecht „Lohnfreigabe“ — nur durch die Leitung, nur e
     const ok = await recht(tL1, "p1");
     expect(ok.status, ok.roh).toBe(200);
     const nach = await mandant(raum);
-    expect(nach.personen.find((p) => p.id === "p1").lohnfreigabe).toEqual({ am: new Date(JETZT).toISOString(), von: "l1", rolle: "planer" });
+    /* W52-Review: jede Vergabe trägt eine zufällige Kennung (Prüfwert im Widerrufbuch). */
+    expect(nach.personen.find((p) => p.id === "p1").lohnfreigabe).toEqual({ am: new Date(JETZT).toISOString(), von: "l1", rolle: "planer",
+      kennung: expect.stringMatching(/^lf-[0-9a-f]{24}$/) });
     expect(nach.personen.find((p) => p.id === "p2").lohnfreigabe).toBeUndefined();   // einzeln, nicht für die ganze Rolle
     expect(nach.lohnfreigabeVerlauf).toEqual([{ aktion: "erteilt", person: "p1", am: new Date(JETZT).toISOString(), von: "l1" }]);
     /* W52-Review (b): Karenz von 14 Tagen — erst ab dem 24.04. wirksam und mitgezählt. */
@@ -309,7 +313,8 @@ describe("Nr. 1: Einzelrecht „Lohnfreigabe“ — nur durch die Leitung, nur e
        sind dieselbe Identität. */
     const m2 = await mandant(raum);
     await schreiben(raum, { ...m2, personen: m2.personen.map((p) => (p.id === "p2" ? { ...p, lohnfreigabe: { am: "2027-01-01T00:00:00.000Z", von: "l1", rolle: "planer" } } : p)) });
-    const tP2 = await token("p2", raum);
+    /* W52-Review: der Zugang bestand bei der (Altbestands-)Vergabe schon 30 Tage (Mindestalter). */
+    const tP2 = await token("p2", raum, { zugang: { alterTage: 200 } });
     expect((await post(tL1, M1, { aktion: "abschliessen", trotzPrueffaellen: true })).status).toBe(200);
     const s = await stand(tL1, M1);
     expect((await post(tP2, M1, { aktion: "lohnexport-freigeben", ...s })).status).toBe(200);

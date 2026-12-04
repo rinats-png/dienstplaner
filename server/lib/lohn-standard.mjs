@@ -23,7 +23,9 @@
    ========================================================================== */
 import { lohnStichtagRoh, LOHN_FREIGABE_STANDARD_FRUEHESTENS } from "./schalter.mjs";
 import { servermitteilung } from "./mitteilungen.mjs";
-import { personAktiv } from "./lohnfreigabe-person.mjs";
+import { personAktiv, widerrufPruefwert } from "./lohnfreigabe-person.mjs";
+import { widerrufen } from "./lohnfreigabe-zugang.mjs";
+import { createHmac, timingSafeEqual } from "node:crypto";
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const MONAT = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -68,7 +70,7 @@ export function standardEinfuehren(m, r, jetzt, heute) {
     if (!laeuft) return { status: 409, code: "STANDARD_NICHT_EINGEFUEHRT", grund: "Im Betrieb ist der Standard nicht eingeführt." };
     if (heute.slice(0, 7) >= laeuft.ab)
       return { status: 409, code: "STANDARD_WIRKT_SCHON", grund: `Der Standard wirkt seit ${monatText(laeuft.ab)} — eine Rücknahme wäre rückwirkend.` };
-    const ereignis = { aktion: "zurueckgenommen", ab: laeuft.ab, am };
+    const ereignis = { aktion: "zurueckgenommen", ab: laeuft.ab, am, eingefuehrtAm: laeuft.eingefuehrtAm };
     return { ereignis, mitteilungen: 0, mandant: { ...m, einstellungen: { ...ein,
       lohnFreigabeStandard: { ...laeuft, zurueckgenommen: { am }, verlauf: [...verlauf, ereignis] } } } };
   }
@@ -86,4 +88,62 @@ export function standardEinfuehren(m, r, jetzt, heute) {
   return { ereignis, mitteilungen: neu.length, mandant: { ...m,
     nachrichten: [...(Array.isArray(m.nachrichten) ? m.nachrichten : []), ...neu],
     einstellungen: { ...ein, lohnFreigabeStandard: { ab: x.ab, eingefuehrtAm: am, von: "betreiber", verlauf: [...verlauf, ereignis] } } } };
+}
+
+/* ==========================================================================
+   W52-Review (MITTEL): Rücksicherung des ganzen Datenbestands auf einen Stand vor der Einführung.
+   Die Einführungsquittung (Antwort der Einführung, signiert mit einem aus CENTRIC_PFEFFER abgeleiteten Schlüssel) belegt
+   Betrieb, Raum, Wirkungsmonat und Zeitpunkt. Mit ihr stellt der Betreiber die Einführung mit dem URSPRÜNGLICHEN
+   Wirkungsmonat wieder her — auch wenn eine neue Einführung jetzt an der Vorankündigung scheitern würde (die Leitungen
+   wurden damals angekündigt). Eine danach zurückgenommene Einführung steht im Widerrufbuch (Zustand) und kommt mit der
+   alten Quittung nicht wieder.
+   ========================================================================== */
+const QUITTUNG_FELDER = ["mandantId", "raum", "ab", "eingefuehrtAm"];
+const quittungSchluessel = () => createHmac("sha256", process.env.CENTRIC_PFEFFER || "").update("lohn-standard-quittung-v1").digest();
+const quittungInhalt = (q) => QUITTUNG_FELDER.map((k) => `${k}=${String(q[k])}`).join("|");
+const signieren = (q) => createHmac("sha256", quittungSchluessel()).update(quittungInhalt(q)).digest("hex");
+
+/** Quittung einer Einführung (ohne Personenbezug). @param {{mandantId: any, raum: string, ab: string, eingefuehrtAm: string}} q */
+export function quittungAusstellen(q) {
+  const k = { mandantId: q.mandantId, raum: q.raum, ab: q.ab, eingefuehrtAm: q.eingefuehrtAm };
+  return { ...k, signatur: signieren(k) };
+}
+/** Prüft eine Quittung gegen Betrieb und Raum; null, wenn sie nicht passt. @param {any} q @param {any} m @param {string} raum */
+function quittungPruefen(q, m, raum) {
+  if (!process.env.CENTRIC_PFEFFER || !istObjekt(q) || Object.keys(q).length !== QUITTUNG_FELDER.length + 1) return null;
+  if (!QUITTUNG_FELDER.every((k) => typeof q[k] === "string" || (k === "mandantId" && typeof q[k] === "number")) || typeof q.signatur !== "string") return null;
+  if (!/^[0-9a-f]{64}$/.test(q.signatur) || !MONAT.test(q.ab) || !Number.isFinite(Date.parse(q.eingefuehrtAm))) return null;
+  if (String(q.mandantId) !== String(m.id) || q.raum !== raum) return null;
+  const soll = Buffer.from(signieren(q), "hex"), ist = Buffer.from(q.signatur, "hex");
+  return soll.length === ist.length && timingSafeEqual(soll, ist) ? q : null;
+}
+/**
+ * Wiederherstellung nach dem Zurückspielen (rein bis auf das Widerrufbuch, das daten.mjs vorher lädt).
+ * @param {any} m @param {any} r Rumpf { wiederherstellen: Quittung } @param {string} raum @param {Date} jetzt @param {string} heute
+ * @returns {{ status: number, code?: string, grund: string } | { mandant: any, ereignis: any, mitteilungen: number }}
+ */
+export function standardWiederherstellen(m, r, raum, jetzt, heute) {
+  const x = istObjekt(r) ? r : {};
+  if (!Object.keys(x).every((k) => k === "wiederherstellen") || !TAG.test(heute))
+    return { status: 400, grund: "Angaben: wiederherstellen (die Quittung der Einführung)." };
+  const q = quittungPruefen(x.wiederherstellen, m, raum);
+  if (!q) return { status: 409, code: "STANDARD_QUITTUNG", grund: "Die Quittung passt nicht zu diesem Betrieb oder ist nicht echt." };
+  if (widerrufen(widerrufPruefwert(["standard", raum, m.id, q.eingefuehrtAm])))
+    return { status: 409, code: "STANDARD_ZURUECKGENOMMEN", grund: "Diese Einführung wurde später zurückgenommen — sie kommt mit der alten Quittung nicht wieder." };
+  const ein = istObjekt(m.einstellungen) ? m.einstellungen : {};
+  const alt = istObjekt(ein.lohnFreigabeStandard) ? ein.lohnFreigabeStandard : null;
+  if (alt && !istObjekt(alt.zurueckgenommen))
+    return { status: 409, code: "STANDARD_SCHON_EINGEFUEHRT", grund: `Im Betrieb ist der Standard schon ab ${monatText(alt.ab)} eingeführt.` };
+  const verlauf = alt && Array.isArray(alt.verlauf) ? alt.verlauf : [];
+  if (verlauf.length >= 100) return { status: 409, grund: "Der Verlauf der Einführung ist voll." };
+  const am = jetzt.toISOString();
+  const ereignis = { aktion: "wiederhergestellt", ab: q.ab, am, eingefuehrtAm: q.eingefuehrtAm };
+  const text = `Nach einer Wiederherstellung des Datenbestands gilt die angekündigte zweite Freigabe weiter ab ${monatText(q.ab)}.`;
+  const neu = (Array.isArray(m.personen) ? m.personen : [])
+    .filter((p) => personAktiv(p, heute) && p.rolle === "leitung" && p.id !== undefined && p.id !== null)
+    .map((p) => servermitteilung({ id: `n-lohnstd-${q.ab}-w-${String(p.id)}-${am.replace(/[^0-9]/g, "")}`, personId: p.id, art: STANDARD_ART,
+      titel: "Zweite Freigabe im Lohn: Einführung wiederhergestellt", text, ziel: "betrieb", quelle: undefined }));
+  return { ereignis, mitteilungen: neu.length, mandant: { ...m,
+    nachrichten: [...(Array.isArray(m.nachrichten) ? m.nachrichten : []), ...neu],
+    einstellungen: { ...ein, lohnFreigabeStandard: { ab: q.ab, eingefuehrtAm: q.eingefuehrtAm, von: "betreiber", verlauf: [...verlauf, ereignis] } } } };
 }
