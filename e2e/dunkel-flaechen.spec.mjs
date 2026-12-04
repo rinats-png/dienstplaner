@@ -19,15 +19,21 @@
       die Ansicht nicht.
    W72: Seit W72 gibt es die Oberfläche der Betreiberfreigabe in „Selbststarts“ (Liste ohne Namen, Öffnen nur „wartet“, Freigeben mit
       Kontoadresse und Ausweis, Ablehnen; verfallen ohne Öffnen und ohne Daten) — eigener Block am Ende, axe auf Liste und Ansicht.
+   W73 (Flächen aus W71, Schalter CENTRIC_LOHNARTEN_EDITOR und CENTRIC_SCHICHTMODELL_WIRKUNG[_AB] nur im Kindprozess):
+      S6 Regeleditor der Zuschläge in den Abrechnungsdaten (Leitung ändert, Verlauf zeigt den Eintrag; Planung kein Editor und 403;
+      Beschäftigte nichts); Z11 Warnung bei mehr als einem Betreibercode in „Selbststarts“ (zwei Codes ja, nach dem Sperren des
+      zweiten nein — deshalb ganz am Ende); P6 (3) /einrichten/wirkungsbeginn mit Nachweis „Name (Rolle)“ aus der Sitzung.
    Gegen einen fremden Container (Staging-Gate) gibt es die Testumgebung nicht: dann übersprungen. */
 import { test, expect, anmeldenMitCode, geheZu, axePruefen } from "./hilfen.mjs";
 import { dunkelUmgebung, DUNKEL_PROJEKT } from "./dunkel-testumgebung.mjs";
-import { LF_WARTET, LF_VERFALLEN, LF_FREIGABE, PF3_ADRESSE, GETEILT_PRUEF_TAG, GETEILT_OK_TAG, DUNKEL_ABSCHLUSS_YM } from "./dunkel-seed.mjs";
+import { LF_WARTET, LF_VERFALLEN, LF_FREIGABE, PF3_ADRESSE, W73_RAUM, W73_LEITUNG, w73Bestand, GETEILT_PRUEF_TAG, GETEILT_OK_TAG, DUNKEL_ABSCHLUSS_YM } from "./dunkel-seed.mjs";
 import { jetzt } from "./zeitbasis.mjs";
 import { hotp, base32Dekodieren, schrittZu } from "../server/lib/zweifaktor.mjs";
 import { SELBSTFREIGABE_HINWEIS, SELBSTFREIGABE_VERMERK } from "../server/lib/monatsabschluss.mjs";
 import { EIGENKONTAKT_MELDUNG } from "../server/lib/lohnfreigabe-eigenkontakt.mjs";
 import { MARKIERUNG_TEXT } from "../src/stempelvorgang.js";
+import { baueLeerenBetrieb } from "../server/lib/leerbetrieb.mjs";
+import { personenAngleichen } from "../server/lib/gestalt.mjs";
 
 const U = dunkelUmgebung();
 test.use({ baseURL: U ? U.basis : undefined });
@@ -354,5 +360,104 @@ test.describe("W72 Betreiberkonsole: Betreiberfreigabe des Lohnfreigaberechts", 
     await expect(karte.getByRole("status")).toContainText(`Vergabe ${kurz(LF_VERFALLEN.kennung)} abgelehnt.`);
     await expect(liste.getByRole("listitem")).toHaveCount(1);
     await expect(page.locator("body")).not.toContainText("Probeperson");
+  });
+});
+
+/* ------------------------------------------------------------------ W73 ----------------------------------------------------------------- */
+test.describe("W73 S6: Regeleditor der Zuschläge in den Abrechnungsdaten (CENTRIC_LOHNARTEN_EDITOR)", () => {
+  const KARTE = "Zuschlagsregeln mit Quelle";
+  const QUELLE = "Haustarif Probehaus § 7 (erfunden)";
+  test("Leitung ändert eine Regel; der Verlauf zeigt den Eintrag mit Person", async ({ page }, testInfo) => {
+    await anmeldenMitCode(page, code("leitung"));
+    await geheZu(page, "Abrechnungsdaten");
+    const karte = page.locator(".karte").filter({ hasText: KARTE });
+    await expect(karte).toBeVisible();
+    await expect(karte).toContainText("Noch keine Änderung über diesen Weg.");
+    const prozent = karte.getByLabel(/in Prozent$/).first();
+    await prozent.fill("27");
+    await karte.getByLabel(/: Quelle$/).first().fill(QUELLE);
+    await karte.getByRole("button", { name: "Zuschlagsregeln speichern" }).click();
+    const verlauf = page.locator(".karte").filter({ hasText: KARTE }).getByRole("button", { name: "1 Änderung" });
+    await expect(verlauf).toBeVisible();
+    await verlauf.click();
+    const neu = page.locator(".karte").filter({ hasText: KARTE });
+    await expect(neu).toContainText("27 %");
+    await expect(neu).toContainText(QUELLE);
+    await expect(neu).toContainText("E2E leitung");
+    await axeMatrix(page, testInfo, "w73-zuschlagsregeln", neu);
+  });
+  test("Planung: kein Editor, der Serverweg antwortet 403", async ({ page }) => {
+    await anmeldenMitCode(page, code("planer"));
+    if (await hatAnsicht(page, "Abrechnungsdaten")) {
+      await geheZu(page, "Abrechnungsdaten");
+      await expect(page.locator("main, body").first()).toBeVisible();
+    }
+    await expect(page.getByText(KARTE)).toHaveCount(0);
+    const r = await api("/api/zuschlagsregeln", { methode: "POST", token: await token("planer"), rumpf: { zuschlaege: [] } });
+    expect(r.status, r.text.slice(0, 200)).toBe(403);
+  });
+  test("Beschäftigte: keine Abrechnungsdaten, kein Editor, 403", async ({ page }) => {
+    await anmeldenMitCode(page, code("mitarbeiter"));
+    expect(await hatAnsicht(page, "Abrechnungsdaten")).toBe(0);
+    await expect(page.getByText(KARTE)).toHaveCount(0);
+    const r = await api("/api/zuschlagsregeln", { methode: "POST", token: await token("mitarbeiter"), rumpf: { zuschlaege: [] } });
+    expect(r.status, r.text.slice(0, 200)).toBe(403);
+  });
+});
+
+test.describe("W73 P6 (3): /einrichten/wirkungsbeginn mit Nachweis", () => {
+  const einrichten = (raum) => api(`/einrichten/wirkungsbeginn?bestand=${raum}`, { token: U.admin });
+  test("erster Schreibvorgang der Leitung: Nachweis „Name (Rolle)“ aus der Sitzung, nie `durch` aus dem Rumpf", async () => {
+    const vorher = await einrichten(W73_RAUM);
+    expect(vorher.status, vorher.text.slice(0, 200)).toBe(200);
+    expect(vorher.d.betriebe.map((b) => [b.id, b.stand]), vorher.text.slice(0, 600)).toEqual([["m-w73", "offen"]]);
+    const t = await token(W73_LEITUNG.schluessel);
+    /* Wie die Oberfläche ohne vorheriges Laden: ohne ETag 409 mit dem Stand der Sitzung — das schreibt noch nichts fest. */
+    const ohne = await api("/api/bestand", { methode: "PUT", token: t,
+      rumpf: { bestand: w73Bestand(baueLeerenBetrieb, personenAngleichen), etag: null, durch: "Gefälscht im Rumpf" } });
+    expect(ohne.status, ohne.text.slice(0, 300)).toBe(409);
+    expect((await einrichten(W73_RAUM)).d.betriebe[0].stand).toBe("offen");
+    /* Erneut mit dem gemeldeten Stand und ETag: erster Schreibvorgang unter Wirkung, `durch` im Rumpf gefälscht. */
+    const put = await api("/api/bestand", { methode: "PUT", token: t,
+      rumpf: { bestand: ohne.d.bestand, etag: ohne.d.etag, durch: "Gefälscht im Rumpf" } });
+    expect(put.status, put.text.slice(0, 300)).toBe(200);
+    const nach = await einrichten(W73_RAUM);
+    const b = nach.d.betriebe[0];
+    expect(b.stand).toBe("festgeschrieben");
+    expect(b.wirkungsbeginn).toBe("2027-01-01");
+    expect(b.nachweis).toMatchObject({ durch: `${W73_LEITUNG.name} (leitung)`, grundlage: { stichtag: "2027-01-01", wirkungsbeginn: "2027-01-01" } });
+    expect(nach.text).not.toContain("Gefälscht");
+    /* Gegenprobe: im gelesenen Raum schrieb die erste Beobachtung fest — dort steht keine Sitzung. */
+    const g = await einrichten("e2e-dunkel");
+    const a = g.d.betriebe.find((x) => x.id === "m-a");
+    expect(a.nachweis.durch).toBe("Wirkungsbeginn der Schichtmodelle (erste Beobachtung)");
+    /* Ohne Verwalterschlüssel: 401. */
+    expect((await api(`/einrichten/wirkungsbeginn?bestand=${W73_RAUM}`)).status).toBe(401);
+  });
+});
+
+test.describe("W73 Z11: Warnung bei mehr als einem Betreibercode (Selbststarts)", () => {
+  const TITEL = "Mehr als ein Betreibercode aktiv";
+  test("zwei aktive Betreibercodes: Karte mit Zahl, ohne Codes; axe", async ({ page }, testInfo) => {
+    await anmeldenMitCode(page, code("betreiber"));
+    await geheZu(page, "Selbststarts");
+    const titel = page.getByText(TITEL, { exact: true });
+    await expect(titel).toBeVisible();
+    const karte = page.locator(".karte").filter({ hasText: TITEL });
+    await expect(karte).toContainText("2 aktiv");
+    for (const k of ["betreiber", "betreiberFaktor"]) await expect(karte).not.toContainText(code(k));
+    await axeMatrix(page, testInfo, "w73-betreibercodes", karte);
+  });
+  test("ein aktiver Betreibercode (zweiter gesperrt): keine Karte; /lage stufe ok", async ({ page }) => {
+    const t = await token("betreiber");
+    const sp = await api("/api/zugang-sperren", { methode: "POST", token: t, rumpf: { code: code("betreiberFaktor") } });
+    expect(sp.status, sp.text.slice(0, 200)).toBe(200);
+    const lage = await api("/lage?tage=30", { token: t });
+    expect(lage.d.betreibercodes).toEqual({ aktiv: 1, stufe: "ok", hinweis: null });
+    await anmeldenMitCode(page, code("betreiber"));
+    await geheZu(page, "Selbststarts");
+    await expect(page.getByRole("heading", { name: "Selbststarts" })).toBeVisible();
+    await expect(page.getByText("Insgesamt").first()).toBeVisible();
+    await expect(page.getByText(TITEL, { exact: true })).toHaveCount(0);
   });
 });
