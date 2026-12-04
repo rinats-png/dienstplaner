@@ -311,7 +311,9 @@ describe("Gateway mit Credits (gegen die Attrappe)", () => {
       anbieter, ladeBestand: () => bestand(), schluesselbund: schluesselbundTest(), registry: registryTest(), versionen: VERSIONEN, limits,
       audit: erzeugeAudit({ senke: (e) => ereignisse.push(e), jetzt: () => uhr.t }), schalter: AN, betriebAktiv: o.betriebAktiv || (() => true),
       funktionenFreigegeben: ["F1", "F2", "F3"], faktenquelle: vollQuelle, namenspolitik: NAMENSPOLITIK_TEST,
-      zeiten: { stufeMs: 250, deadlineMs: 2000, maxWiederholungen: 0, minRestMs: 0, ...(o.zeiten || {}) }, schlafen: () => Promise.resolve(),
+      /* Vorgabefristen großzügig (wie intelligence-gateway-kern, 45ced93a): Der Gateway misst mit echter Uhr; 250 ms je Stufe
+         konnten unter Volllast reißen. Tests, die Zeitüberschreitung prüfen, setzen ihre Fristen selbst. */
+      zeiten: { stufeMs: 5000, deadlineMs: 20000, maxWiederholungen: 0, minRestMs: 0, ...(o.zeiten || {}) }, schlafen: () => Promise.resolve(),
       zufallId: () => `Credittest${String(++auftrag).padStart(6, "0")}`, alarmHaken: (a) => alarme.push(...a),
       ...(o.mitUhr ? { jetzt: () => uhr.t } : {}),
     });
@@ -393,7 +395,8 @@ describe("Gateway mit Credits (gegen die Attrappe)", () => {
       expect(t.limits.stand("raum-a|0").credits.verbraucht).toBe(1);
     });
     it("Frist nach Stufe 1 abgelaufen: Rückfall KI_ZEIT, gebucht bleibt Stufe 1", async () => {
-      const t = bauen({ mitUhr: true, skript: () => { t.uhr.t += 5000; return schlecht; } });
+      /* Frist bewusst knapp (vorgetäuschte Uhr springt 5000 ms über die Frist von 2000 ms) — wie vor dem Anheben der Vorgaben. */
+      const t = bauen({ mitUhr: true, zeiten: { stufeMs: 250, deadlineMs: 2000 }, skript: () => { t.uhr.t += 5000; return schlecht; } });
       const r = await t.gw.ausfuehren(S.leitung, anfrage("F2", { creditsFreigabe: 40 }));
       expect([r.status, r.rueckfall.code]).toEqual(["rueckfall", "KI_ZEIT"]);
       expect(t.anbieter.aufrufe.map((x) => x.stufe)).toEqual([1]);
@@ -435,7 +438,9 @@ describe("I-a/I-b: Kosten und Zählerstand sind Pflicht", () => {
   const basis = (o = {}) => ({ anbieter: o.anbieter || erzeugeAttrappe({ modus: o.skript ? "skript" : "ok", skript: o.skript }), ladeBestand: () => bestand(),
     schluesselbund: schluesselbundTest(), registry: registryTest(), versionen: VERSIONEN, audit: erzeugeAudit({ senke: () => {}, jetzt: () => T0 }), schalter: AN,
     betriebAktiv: () => true, funktionenFreigegeben: ["F2", "F3"], faktenquelle: vollQuelle, namenspolitik: NAMENSPOLITIK_TEST, schlafen: () => Promise.resolve(),
-    zeiten: { stufeMs: 250, deadlineMs: 2000, maxWiederholungen: 0, minRestMs: 0, ...(o.zeiten || {}) }, zufallId: () => `Pflichttest${String(++nr).padStart(6, "0")}` });
+    /* Vorgabefristen großzügig (wie intelligence-gateway-kern, 45ced93a): Der Gateway misst mit echter Uhr; 250 ms je Stufe
+       konnten unter Volllast reißen. Tests, die Zeitüberschreitung prüfen, setzen ihre Fristen selbst. */
+    zeiten: { stufeMs: 5000, deadlineMs: 20000, maxWiederholungen: 0, minRestMs: 0, ...(o.zeiten || {}) }, zufallId: () => `Pflichttest${String(++nr).padStart(6, "0")}` });
   const anf = (funktion = "F2", extra = {}) => ({ funktion, eingabe: { zeitraum: ZR }, ...extra });
   const fehlerCode = (f) => { try { f(); return "ok"; } catch (e) { return e.code || String(e); } };
 

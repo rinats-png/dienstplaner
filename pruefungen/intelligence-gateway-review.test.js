@@ -40,7 +40,9 @@ function bauen(o = {}) {
   const gw = erzeugeGateway({ ...KOSTEN_TEST,
     anbieter, ladeBestand: () => bestand(), schluesselbund: schluesselbundTest(), registry: registryTest(), versionen: VERSIONEN, limits, audit,
     schalter: o.schalter || AN, betriebAktiv: o.betriebAktiv || (() => true), funktionenFreigegeben: ["F2", "F3"], faktenquelle: vollQuelle,
-    zeiten: { stufeMs: 250, deadlineMs: 2000, maxWiederholungen: 2, minRestMs: 0, ...(o.zeiten || {}) }, schlafen: () => Promise.resolve(),
+    /* Vorgabefristen großzügig (wie intelligence-gateway-kern, 45ced93a): Der Gateway misst mit echter Uhr; 250 ms je Stufe
+       konnten unter Volllast reißen. Tests, die Zeitüberschreitung prüfen, setzen ihre Fristen selbst. */
+    zeiten: { stufeMs: 5000, deadlineMs: 20000, maxWiederholungen: 2, minRestMs: 0, ...(o.zeiten || {}) }, schlafen: () => Promise.resolve(),
     zufallId: o.zufallId,
   });
   return { gw, anbieter, limits, audit, ereignisse, uhr };
