@@ -28,18 +28,18 @@ Rahmen seit 03.12. 16:45 (Betreiber): ein dauerhaft arbeitender Sonnet-Worker, b
 | Nr | Modell | Auftrag | Status |
 |---|---|---|---|
 | 19–41 | sonnet | Nacht 03./04.12., siehe Bericht 0700 | fertig, im Hauptstand |
-| 42 | sonnet | Sicherungsskripte VPS: Diff, Gleichlauf-Nachweis, Ablaufblatt (Entscheidung 04.12. Nr. 10) | läuft |
-| 43 | sonnet | E-8 Zugangserneuerung vorbereiten, Generalprobe, Telefonblatt (Nr. 13, hohe Priorität) | läuft |
+| 42–45 | sonnet | Sicherungsskripte VPS, E-8 Vorbereitung und Review-Korrekturen, Paketbeschreibungen | fertig, im Hauptstand |
+| 46 | sonnet | E7-W Rückruf nach Nr. 1 (`w46/e7w-rueckruf`): Opus-Review HOCH/MITTEL behoben, Nachprüfung „integrieren (dunkel): ja“; Nacharbeit NIEDRIG (i)/(ii) + E2E-Test | läuft |
+| 47 | sonnet | S7 nach Nr. 8 (`w47/s7`): zwei Opus-Reviews, Befunde behoben, Merge 30888109 (dunkel) | fertig, im Hauptstand |
+| 47→48 | sonnet | Intelligence-Testfristen unter Last, danach P18 Nr. 4 (`w48/naechstes`) | läuft |
 
 Reihenfolge danach (Entscheidungen 04.12.):
-1. Paketbeschreibungen an den Umfang anpassen (Nr. 13).
-2. E7-W Rückruf nach Nr. 1 ausrichten und integrieren (dunkel; `w20`/`w17`).
-3. S7 nach Nr. 8 (`w21`).
-4. P18-13 E2E mit der W-1-Ausnahme (Nr. 3).
-5. P18-11 (a) Hinweis statt Sperre (Nr. 5).
-6. P18 Nr. 4.
-7. wcag-matrix als CI-Pflichtjob (Nr. 9).
-8. S-6 Verschlüsselung vorbereiten, Ablauf Schlüsselverwahrung, befüllte synthetische Wiederherstellungsprobe (Nr. 10/11).
+1. App-Bild mit Paketbeschreibungen ausliefern; E-8 an den Betreiber übergeben (Dateien liegen seit 07:41 UTC auf dem VPS, sha256 geprüft).
+2. E7-W integrieren (dunkel) nach Nacharbeit.
+3. P18-13 E2E mit der W-1-Ausnahme (Nr. 3).
+4. P18-11 (a) Hinweis statt Sperre (Nr. 5).
+5. wcag-matrix als CI-Pflichtjob (Nr. 9).
+6. S-6 Verschlüsselung vorbereiten, Ablauf Schlüsselverwahrung, befüllte synthetische Wiederherstellungsprobe (Nr. 10/11); Widerrufbuch-Sicherung einrichten (Voraussetzung Z10).
 
 Produktionsänderungen: nur der Koordinator.
 
@@ -48,7 +48,7 @@ Produktionsänderungen: nur der Koordinator.
 
 ## Blocker
 - Paketbeschreibungen (`server/lib/paketliste.mjs`) nennen weniger Module als nutzbar: Betreiberentscheidung offen.
-- Betreiber-Zugangsdaten (E-8): aktiv „CENTRIC Hauptverwalter 2“ (2026-09-14), kein zweiter Faktor; vorübergehender Ursprungsschlüssel in der .env → Ablauf `docs/acc45/E8-ZUGANGSERNEUERUNG-ABLAUF.md` (W43, Generalprobe grün): Koordinator kopiert `zugaenge-erneuern.py` (sha256 im Blatt) und `zugaenge-kontrolle.mjs` auf den VPS und löscht `~/verwalter-erneuern.py` (abgelöst); Betreiber `python3 ~/zugaenge-erneuern.py` in tmux; danach entfernt der Koordinator `CENTRIC_ADMIN`.
+- Betreiber-Zugangsdaten (E-8): aktiv „CENTRIC Hauptverwalter 2“ (2026-09-14), kein zweiter Faktor; vorübergehender Ursprungsschlüssel in der .env. **Bereit für den Betreiber:** `~/zugaenge-erneuern.py` (sha256 7d63626f…) und `~/zugaenge-kontrolle.mjs` (aef7f09e…) liegen seit 04.12. 07:41 UTC auf dem VPS (`~/E8-SHA256SUMS`, `~/E8-HERKUNFT`); alte Fassung und `verwalter-erneuern.py` in `~/e8-beiseite-20261204T074124Z/` (nicht gelöscht). Ablauf `docs/acc45/E8-ZUGANGSERNEUERUNG-ABLAUF.md`; danach entfernt der Koordinator `CENTRIC_ADMIN`.
 - Hilfe-Assistent „an“: kein Antwortdienst/Anbieter (Entscheidung E-25/E-26).
 
 ## Vermerke
@@ -75,7 +75,7 @@ Produktionsänderungen: nur der Koordinator.
 - Geteilte Dienste (E-6 D-1 bis D-1d, W12): Offene Vormonate ändern Plan- und Kontostunden bei geteilten Diensten, weil jetzt beide Abschnitte zählen. Das ist eine gewollte Korrektur. Geschlossene Monate bleiben eingefroren (Rechenstand 3 nennt sich in der Lohnausgabe, neue Abschlüsse Rechenstand 4).
 
 ## Berichte
-Letzter Bericht: `docs/berichte/2026-12-04/0700-FORTSCHRITT.md` (gebündelter Morgenbericht seit 03.12. 18:17). Nächster: 09:00 MEZ (einmaliger Job cd949ce4, setzt die Kette zu jeder ungeraden Stunde fort). Leerlauf 03:00–07:00 MEZ ohne Worker im Bericht offen benannt.
+Letzter Bericht: `docs/berichte/2026-12-04/0900-FORTSCHRITT.md`. Nächster: 11:00 MEZ (einmaliger Job, setzt die Kette zu jeder ungeraden Stunde fort).
 
 ## Berichtsvorgaben (Betreiber, 2026-12-03 ~08:20, verbindlich ab dem nächsten Zweistundenbericht)
 
