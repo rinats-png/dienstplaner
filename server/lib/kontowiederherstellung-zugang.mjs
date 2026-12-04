@@ -45,15 +45,13 @@ import { codeBindung } from "./erstbefuellung.mjs";
 import { wirksameRolle, eigenerMandant, einheitAm } from "./rechte.mjs";
 import { bremse, entlasten, protokoll, zuVielAntwort, GRENZEN } from "./schutz.mjs";
 import { zweifaktorStand, zweifaktorPruefen, zweifaktorNachVerlustNeu, abloesebuchWirksam, faktorEpoche } from "./zweifaktor.mjs";
-import { kanaeleDesTraegers, kanalNamen, verlustBenachrichtigen, verlustNachricht } from "./verlustbenachrichtigung.mjs";
+import { kanaeleDesTraegers, kanalNamen, verlustBenachrichtigen, vertragsKanal } from "./verlustbenachrichtigung.mjs";
 import { fallEroeffnen, fallFreigeben, fallAblehnen, fallZurueckziehen, fallEinloesen, laufenderFall, fallZustellungVermerken,
   fallKennungLesen, VERFAHREN, ABLEHNUNGSGRUENDE, AKTENZEICHEN_MUSTER, FREIGABE_ROLLE, VERTRETUNG_ROLLE,
   vertretungenErlaubt } from "./kontowiederherstellung.mjs";
 import { benennungLesen, benennungWirksamPruefen, vertretungsPerson, vertragsadresse, rueckrufwegLesen, rueckrufwegGeeignet }
   from "./kontowiederherstellung-vertretung.mjs";
 import { kontowiederherstellungVertretungSchalter } from "./schalter.mjs";
-import { sendeMail } from "./post.mjs";
-import { imHintergrund } from "./passwortzuruecksetzen.mjs";
 
 /**
  * Ist der Verlustweg freigeschaltet? Nur mit CENTRIC_KONTOWIEDERHERSTELLUNG=1 (jeder andere Wert: aus) UND
@@ -385,11 +383,14 @@ export async function verlustAktion({ store, k, rumpf, aktion, id, vermerk, stan
     /* G-3: Erst eine echte Zustellung (kein Trockenlauf, kein Fehler) gilt als Benachrichtigung — sie steht im Fall. */
     verlustBenachrichtigen(kanaele, "eroeffnet", r.fall, {
       zugestellt: (kanal) => fallZustellungVermerken(store, { traegerId: id, fall: r.fall, kanaele: kanal }) });
-    /* E7-W: Im Vertretungsfall erfährt es auch die Vertragsadresse (ohne Link, Token oder Code). */
-    if (vertragsAn) { const n = verlustNachricht("eroeffnet", r.fall); imHintergrund(sendeMail(vertragsAn, n.titel, n.text)); }
+    /* E7-W: Im Vertretungsfall erfährt es auch die Vertragsadresse (eigener Text, ohne Link, Token oder Code) — W53:
+       nur als bestätigte Kontoadresse im Betrieb (vertragsKanal), über denselben Versandweg wie der Träger. */
+    const vertragsKanaele = await vertragsKanal(store, { raum: t.raum, mandantId: t.mandantId, betrieb: t.betrieb }, vertragsAn);
+    if (vertragsKanaele.mail.length) verlustBenachrichtigen(vertragsKanaele, "vertretungsfall", r.fall);
     await protokoll("zweifaktor", k, "warnung", `Verlust · Fall eröffnet ${r.fall} · ${pseud} · `
       + `${beendet.beendet} Sitzungen beendet · ${kn.length ? `benachrichtigt über ${kn.join("+")}` : "ohne Benachrichtigung (kein Kanal)"}`
-      + `${vertretungsfall ? ` · Vertretungsfall${vertragsAn ? " · Vertragsadresse benachrichtigt" : " · ohne Vertragsadresse"}` : ""}`);
+      + `${vertretungsfall ? ` · Vertretungsfall${vertragsKanaele.mail.length ? " · Vertragsadresse benachrichtigt"
+        : vertragsAn ? " · Vertragsadresse nicht bestätigt, nicht benachrichtigt" : " · ohne Vertragsadresse"}` : ""}`);
     if (vertretungsfall) return json({ ok: true, fall: r.fall, gueltigBis: new Date(r.bisMs).toISOString(), vertretung: true,
       hinweis: "Zwei Freigaben sind nötig: die Leitung dieses Betriebs und die hinterlegte Vertretung (oder zwei Vertretungen, "
         + "wenn es keine weitere Leitung gibt), jede mit einem frischen Code aus ihrer App. Freigegeben wird frühestens 24 Stunden "

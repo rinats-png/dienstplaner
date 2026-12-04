@@ -120,6 +120,23 @@ async function betrieb({ weitere = 1, kontakt = true, personen = null, weg: mitW
   return z;
 }
 
+/**
+ * W53 (Mail-Wächter): Die Vertragsadresse erhält die Nachricht nur, wenn sie die bestätigte Adresse eines aktiven
+ * Kontos mit aktiver Mitgliedschaft im selben Betrieb ist. `art`: "bestaetigt" | "unbestaetigt" | "fremder-betrieb".
+ */
+async function vertragskonto(z, art = "bestaetigt") {
+  const A = await import("../server/lib/accounts.mjs");
+  const e = await A.accountAnlegen(laden(), { email: z.adresse });
+  expect(e.ok, String(e.grund)).toBe(true);
+  const id = e.account.id;
+  if (art !== "unbestaetigt") await A.emailBestaetigen(laden(), id);
+  await A.accountAendern(laden(), id, { status: "aktiv" });
+  const m = await A.mitgliedschaftAnlegen(laden(), { accountId: id, raum: z.raum, betrieb: 0,
+    mandantId: art === "fremder-betrieb" ? "m2" : "m1", person: "ma", rolle: "mitarbeiter", status: "aktiv" });
+  expect(m.ok, String(m.grund)).toBe(true);
+  return id;
+}
+
 /** Benennen durch die Leitung `l`. */
 async function benennen(l) {
   const t = await sitzung(l);
@@ -318,12 +335,27 @@ describe("E7-W über HTTP (Schalter an)", () => {
       .toMatchObject(NUR_FREIGABE);
   });
 
+  it.each(["ohne-konto", "unbestaetigt", "fremder-betrieb"])(
+    "W53: Vertragsadresse %s — keine Mail an sie, der Fall läuft trotzdem (Betreiberstamm allein ist keine bestätigte Adresse)",
+    async (art) => {
+      const z = await betrieb({ weitere: 1 });
+      await vertretungVonDritter(z, "b1");
+      if (art !== "ohne-konto") await vertragskonto(z, art);
+      uhr(jetzt + 73 * H);
+      const vorher = POST.length;
+      const m = await melden(z.T);
+      expect(m).toMatchObject({ status: 200, vertretung: true });
+      await new Promise((x) => setTimeout(x, 20));
+      expect(POST.slice(vorher).filter((p) => p.to[0] === z.adresse)).toEqual([]);
+    });
+
   it("eine weitere Leitung: Leitung + Vertretung, frühestens 24 h nach Eröffnung, nie schriftlich", async () => {
     const z = await betrieb({ weitere: 1 });
     const v1 = await vertretungVonDritter(z, "b1");
     const v2 = await vertretungVonDritter(z, "b2");
     const t = await sitzung(z.T);
     expect(await weg("/api/vertretung/widersprechen", { id: v2.id }, t)).toMatchObject({ status: 200, widersprochen: 1 });
+    await vertragskonto(z);
     const t0 = jetzt;
     uhr(t0 + 73 * H);
     const m = await melden(z.T);
@@ -332,6 +364,11 @@ describe("E7-W über HTTP (Schalter an)", () => {
     const eroeffnet = jetzt;
     await new Promise((x) => setTimeout(x, 20));
     expect(POST.some((p) => p.to[0] === z.adresse && p.text.includes(m.fall))).toBe(true);
+    /* eigener Text für die Vertragsadresse (nicht „dein Zugangscode“), ohne Link und Code */
+    const anVertrag = POST.filter((p) => p.to[0] === z.adresse);
+    expect(anVertrag).toHaveLength(1);
+    expect(anVertrag[0].subject).toBe("CENTRIC: Vertretungsfall in Ihrem Betrieb eröffnet");
+    expect(anVertrag[0].text).not.toMatch(/https?:\/\/|#token=|otpauth:|deinen Zugangscode/);
     expect(await freigeben(z.L[0], m.fall, "t", { verfahren: "schriftlich" })).toMatchObject({ status: 403, verlust: "verfahren" });
     expect(await freigeben(z.L[0], m.fall, "t")).toMatchObject({ status: 200, stand: "teilfreigegeben" });
     /* widersprochene Vertretung: zählt nie — ihr Code ist gesperrt (L2) */
