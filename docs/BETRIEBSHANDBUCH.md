@@ -827,9 +827,10 @@ Betreiberfreigabe“) und Betriebsprotokoll (mit Grund). Der Wirkungsbeginn blei
 **Ist-Zeiten bei der Wiederherstellung (W94 F13, W96).** Eine gewöhnliche Wiederherstellung dreht keine Ist-Zeit zurück: Die
 Erfassung (Ist-Zeiten samt Selbstauskünften und Entscheidungen) und die Stempel kommen ganz aus dem jetzigen Stand — geändert,
 neu und gelöscht bleibt, wie es ist. Ein Stempel, den nur die Sicherung hat, kommt zurück (WP-06) und bringt seine Ist-Zeit
-aus der Sicherung mit — kein Stempel ohne seine Ist-Zeit. Antwort (`istZeiten: { quelle: "jetzt", anzahl }`), Betriebsprotokoll
-(„n Ist-Zeit(en) aus dem aktuellen Stand behalten“, „n Stempel nur in der Sicherung samt Ist-Zeit übernommen“) und
-Serverprotokoll nennen die Zahl. Die **Datenrettung** ist der
+aus der Sicherung mit — kein Stempel ohne seine Ist-Zeit, sofern die Sicherung eine hat. Antwort (`istZeiten: { quelle: "jetzt",
+anzahl, ausSicherung }`, `stempelOhneIst`), Betriebsprotokoll („n Ist-Zeit(en) aus dem aktuellen Stand behalten“, „n Stempel nur
+in der Sicherung samt Ist-Zeit übernommen“, „n Stempel nur in der Sicherung ohne Ist-Zeit übernommen (die Sicherung hat keine)“)
+und Serverprotokoll nennen die Zahlen getrennt (W104). Die **Datenrettung** ist der
 einzige Weg, der Ist-Zeiten auf den Stand der Sicherung setzt: Freigabe und Protokoll nennen das ausdrücklich („Schichtmodelle
 und Ist-Zeiten wie in der Sicherung“, Antwort der Freigabe `wirkung`); die Wiederherstellung meldet die Zahl der übernommenen,
 also zurückgedrehten Ist-Zeiten (`istZeiten: { quelle: "sicherung", anzahl }`, Betriebs- und Serverprotokoll). Gestempelte Tage

@@ -84,6 +84,22 @@ def namensraeume_pruefen(p, werte):
                  "eigener" if not wert else str(wert))
 
 
+def cgroup_host(wert):
+    """W104: der cgroup-Namensraum des Hosts ist eine Abweichung (leer oder private ist der Sollstand)."""
+    if wert is None or wert == "":
+        return False
+    return not isinstance(wert, str) or wert.strip().lower() == "host"
+
+
+def geraeteanforderungen(s):
+    """W104: Geräteanforderungen in Compose (gpus, deploy.resources.reservations.devices) — nur gezählt, keine Werte."""
+    deploy = s.get("deploy") if isinstance(s.get("deploy"), dict) else {}
+    res = deploy.get("resources") if isinstance(deploy.get("resources"), dict) else {}
+    reserv = res.get("reservations") if isinstance(res.get("reservations"), dict) else {}
+    n = len(reserv.get("devices") or [])
+    return n + (1 if s.get("gpus") else 0)
+
+
 def umgebung_pruefen(p, namen, erlaubt):
     fremd = sorted(n for n in set(namen) if n not in erlaubt)
     if fremd:
@@ -111,6 +127,10 @@ def config_pruefen(p, daten, soll, verz, dienst):
     namensraeume_pruefen(p, [("network_mode", s.get("network_mode")), ("pid", s.get("pid")), ("ipc", s.get("ipc")),
                              ("userns_mode", s.get("userns_mode"))])
     p.gleich("devices", not s.get("devices"), "Geräte durchgereicht: " + ", ".join(map(str, s.get("devices") or [])), "keine")
+    p.gleich("cgroup", not cgroup_host(s.get("cgroup")), f"ist {s.get('cgroup')!r}: cgroup-Namensraum des Hosts", s.get("cgroup") or "eigener")
+    p.gleich("device_cgroup_rules", not s.get("device_cgroup_rules"), f"{len(s.get('device_cgroup_rules') or [])} Regel(n) gesetzt", "keine")
+    n = geraeteanforderungen(s)
+    p.gleich("Geräteanforderungen", n == 0, f"{n} gesetzt (gpus/deploy.resources.reservations.devices)", "keine")
     p.gleich("tmpfs", sorted(s.get("tmpfs") or []) == sorted(soll["tmpfs"]), f"ist {s.get('tmpfs')!r}, soll {soll['tmpfs']}")
     p.gleich("ports", not s.get("ports"), "Port veröffentlicht", "keiner veröffentlicht")
     erwartet = soll_mounts(soll, verz)
@@ -158,6 +178,10 @@ def container_pruefen(p, daten, soll, verz, dienst):
                              ("UsernsMode", hc.get("UsernsMode"))])
     geraete = hc.get("Devices") or []
     p.gleich("Devices", not geraete, "Geräte durchgereicht: " + ", ".join(str(d.get("PathOnHost") if isinstance(d, dict) else d) for d in geraete), "keine")
+    p.gleich("CgroupnsMode", not cgroup_host(hc.get("CgroupnsMode")), f"ist {hc.get('CgroupnsMode')!r}: cgroup-Namensraum des Hosts",
+             hc.get("CgroupnsMode") or "eigener")
+    p.gleich("DeviceCgroupRules", not hc.get("DeviceCgroupRules"), f"{len(hc.get('DeviceCgroupRules') or [])} Regel(n) gesetzt", "keine")
+    p.gleich("DeviceRequests", not hc.get("DeviceRequests"), f"{len(hc.get('DeviceRequests') or [])} Anforderung(en) gesetzt", "keine")
     tm = sorted((hc.get("Tmpfs") or {}).keys())
     p.gleich("Tmpfs", tm == sorted(soll["tmpfs"]), f"ist {tm!r}, soll {soll['tmpfs']}")
     pb = {k: v for k, v in (hc.get("PortBindings") or {}).items() if v}

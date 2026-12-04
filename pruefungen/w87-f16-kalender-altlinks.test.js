@@ -172,4 +172,50 @@ describe("W89 F16 Reihenfolge beim Entfernen", () => {
     expect(l.m.has(`feed:${H}`)).toBe(true);
     expect(l.reihe).not.toContain(`feed:${H}`);
   });
+  /* W104 (Opus, niedrig): Ein unlesbarer feedperson:-Index (store.get wirft) blockierte die Bereinigung dauerhaft — jeder Lauf
+     scheiterte am selben Index, feed: blieb stehen. Jetzt: als defekt gezählt (nicht gelöscht: sein Ziel ist nicht prüfbar),
+     Feeddaten und feed: trotzdem bereinigt, feed: zuletzt; der Link bleibt gesperrt (Sperrbuch). */
+  it("W104 defekter feedperson:-Index: gezählt, nicht gelöscht; feeddaten: und zuletzt feed: trotzdem entfernt", async () => {
+    const { altlinkEntfernen } = await import("../server/lib/kalender-altlinks.mjs");
+    const l = lager(null);
+    l.m.set("feedperson:r1:p3", { kaputt: true });
+    const get = l.store.get;
+    l.store.get = async (k) => { if (k === "feedperson:r1:p3") throw new SyntaxError("Unexpected token in JSON"); return get(k); };
+    const r = await altlinkEntfernen(l.store, H, { bestand: "r1" });
+    expect(r).toEqual({ indexDefekt: 1 });
+    expect(l.reihe.at(-1)).toBe(`feed:${H}`);
+    expect([...l.m.keys()].sort()).toEqual(["feedperson:r1:p2", "feedperson:r1:p3"]);
+  });
+  it("W104 Datenschutzlauf: defekter Index vermerkt (ohne Schlüssel), bereinigt, Sperrnachweis steht", async () => {
+    const { altlinksBereinigen } = await import("../server/lib/kalender-altlinks.mjs");
+    const WB = await import("../server/lib/widerrufbuch.mjs");
+    const H = "c".repeat(64);
+    const echt = laden();
+    await echt.setJSON(`feeddaten:${H}`, { t: 1 });
+    await echt.setJSON("feedperson:raum1:p1", { hash: H });
+    await echt.setJSON("feedperson:raum1:p3", { kaputt: true });
+    /* Die echte Ablage; nur das Lesen des einen Index scheitert (wie kaputtes JSON). */
+    const store = new Proxy(echt, { get: (z, k) => (k === "get"
+      ? async (key, o) => { if (key === "feedperson:raum1:p3") throw new SyntaxError("Unexpected token in JSON"); return z.get(key, o); }
+      : typeof z[k] === "function" ? z[k].bind(z) : z[k]) });
+    const l = { m: { has: async (k) => (await echt.get(k, { type: "json" })) !== null } };
+    const vermerk = { fehler: [], kalenderAltlinksBereinigt: 0, kalenderAltlinksFaellig: 0, kalenderAltlinksZurueckgehalten: 0 };
+    process.env.CENTRIC_KALENDER_UMSTELLUNG = "true";
+    process.env.CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE = "raum1/m1=2027-02-01";
+    await echt.setJSON(`feed:${H}`, { bestand: "raum1", mandantId: "m1" });
+    try {
+      await altlinksBereinigen(store, { heute: "2027-06-01", loeschen: true, vermerk });
+    } finally {
+      delete process.env.CENTRIC_KALENDER_UMSTELLUNG;
+      delete process.env.CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE;
+    }
+    expect(vermerk.kalenderAltlinksBereinigt, JSON.stringify(vermerk)).toBe(1);
+    expect(await l.m.has(`feed:${H}`)).toBe(false);
+    expect(await l.m.has(`feeddaten:${H}`)).toBe(false);
+    expect(await l.m.has("feedperson:raum1:p1")).toBe(false);
+    expect(await l.m.has("feedperson:raum1:p3")).toBe(true);
+    expect(vermerk.fehler).toEqual([{ raum: "raum1", grund: "kalender-altlinks: 1 feedperson-Index defekt (nicht gelesen, nicht gelöscht)" }]);
+    expect(JSON.stringify(vermerk)).not.toContain("p3");
+    expect(await WB.istWiderrufen(echt, [`feed:${H}`])).toBe(true);
+  });
 });

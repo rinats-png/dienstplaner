@@ -36,18 +36,25 @@ export const altlinkImSperrbuch = (store, h) => istWiderrufen(store, [sperrSchlu
  * W89: `feed:` zuletzt — scheitert ein Schritt davor, wirft die Funktion und `feed:` bleibt stehen; der nächste Lauf findet
  * den Eintrag über `feed:` wieder und räumt den Rest ab (kein verwaister Index, keine Termine ohne Eintrag). Ein fehlender
  * Schlüssel ist kein Fehler (die Ablage löscht still).
+ * W104 (Opus, niedrig): Ein unlesbarer Index (store.get wirft, etwa kaputtes JSON) blockierte sonst jeden Lauf dauerhaft. Er wird
+ * gezählt und nicht gelöscht (sein Ziel ist nicht prüfbar — er könnte auf einen anderen Feed zeigen); Feeddaten und feed: werden
+ * trotzdem entfernt, feed: zuletzt. Der Link bleibt gesperrt (Sperrbuch). Fehler beim Löschen gehen weiter nach außen (W89).
  * @param {any} store @param {string} h @param {any} eintrag
+ * @returns {Promise<{ indexDefekt: number }>}
  */
 export async function altlinkEntfernen(store, h, eintrag) {
+  let indexDefekt = 0;
   if (eintrag && typeof eintrag.bestand === "string" && eintrag.bestand) {
     const { blobs } = await store.list({ prefix: `feedperson:${eintrag.bestand}:` });
     for (const x of blobs || []) {
-      const idx = await store.get(x.key, { type: "json" });
+      let idx;
+      try { idx = await store.get(x.key, { type: "json" }); } catch { indexDefekt += 1; continue; }
       if (idx && idx.hash === h) await store.delete(x.key);
     }
   }
   await store.delete(`feeddaten:${h}`);
   await store.delete(`feed:${h}`);
+  return { indexDefekt };
 }
 
 /**
@@ -67,8 +74,11 @@ export async function altlinksBereinigen(store, { heute, loeschen, vermerk, zuru
       if (!f || heute < f.ab) continue;
       if (!loeschen) { vermerk.kalenderAltlinksFaellig += 1; if (zurueckhalten) vermerk.kalenderAltlinksZurueckgehalten += 1; continue; }
       await widerrufen(store, [sperrSchluessel(h)], `${ALTLINK_GRUND}:${f.stichtag}`);   // zuerst der Nachweis, dann löschen
-      await altlinkEntfernen(store, h, eintrag);
+      const { indexDefekt } = await altlinkEntfernen(store, h, eintrag);
       vermerk.kalenderAltlinksBereinigt += 1;
+      /* W104: sichtbar für den Betrieb des Laufs — nur Raum und Zahl, kein Schlüssel (er trägt die Person). */
+      if (indexDefekt) vermerk.fehler.push({ raum: eintrag.bestand,
+        grund: `kalender-altlinks: ${indexDefekt} feedperson-Index defekt (nicht gelesen, nicht gelöscht)` });
     } catch (e) {
       vermerk.fehler.push({ raum: null, grund: `kalender-altlinks: ${String((e && /** @type {any} */ (e).message) || e).slice(0, 160)}` });
     }

@@ -240,16 +240,18 @@ function mitErfassung(m, alt) {
 }
 const schluessel = (x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.keys(x) : []);
 /** W96: Stempel, die nur die Sicherung hat, kommen zurück (WP-06) — dann mit ihrer Ist-Zeit aus der Sicherung (dort vom
-    Server aus Original bzw. Korrektur abgeleitet), nie ohne sie. Gibt den Betrieb und die Zahl solcher Stempel zurück. */
+    Server aus Original bzw. Korrektur abgeleitet), nie ohne sie. Gibt den Betrieb und die Zahl solcher Stempel zurück.
+    W104: getrennt gezählt — mitIst (Ist-Zeit aus der Sicherung übernommen) und ohneIst (die Sicherung hat keine). */
 function stempelNurSicherungMitIst(m, sicherE, jetztS) {
   const da = new Set(schluessel(jetztS));
   const nur = schluessel(m.einstempeln).filter((k) => !da.has(k));
   const quelle = sicherE && typeof sicherE === "object" && !Array.isArray(sicherE) ? sicherE : {};
   const mitIst = nur.filter((k) => k in quelle);
-  if (!mitIst.length) return { mandant: m, anzahl: nur.length };
+  const ohneIst = nur.length - mitIst.length;
+  if (!mitIst.length) return { mandant: m, anzahl: nur.length, mitIst: 0, ohneIst };
   const erfassung = { ...(m.erfassung && typeof m.erfassung === "object" ? m.erfassung : {}) };
   for (const k of mitIst) erfassung[k] = quelle[k];
-  return { mandant: { ...m, erfassung }, anzahl: nur.length };
+  return { mandant: { ...m, erfassung }, anzahl: nur.length, mitIst: mitIst.length, ohneIst };
 }
 
 /**
@@ -484,8 +486,12 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
      diesen Tag keinen Stempel und damit keine Entscheidung einer zweiten Person, die zurückgedreht würde (Korrekturen hängen
      am Stempel und kommen mit ihm). Die Datenrettung nimmt sie ohnehin aus der Sicherung (stempelBeiWiederherstellung). */
   const ohneNur = istAusSicherung ? null : mitErfassung(st1.mandant, alt);
-  const nurS = istAusSicherung ? { mandant: st1.mandant, anzahl: 0 } : stempelNurSicherungMitIst(ohneNur, st1.mandant.erfassung, alt.einstempeln);
+  const nurS = istAusSicherung ? { mandant: st1.mandant, anzahl: 0, mitIst: 0, ohneIst: 0 }
+    : stempelNurSicherungMitIst(ohneNur, st1.mandant.erfassung, alt.einstempeln);
   const stempelNurSicherung = nurS.anzahl;
+  /* W104 (Opus, niedrig): Zahl und Text sagen genau, was übernommen wurde — Ist-Zeiten mit ihrem Stempel aus der Sicherung
+     getrennt von Stempeln, zu denen die Sicherung keine Ist-Zeit hat (vorher hieß beides „samt Ist-Zeit“). */
+  const { mitIst: istMitStempel, ohneIst: stempelOhneIst } = nurS;
   const st = { ...st1, mandant: nurS.mandant };
   /* normal: Ist-Zeiten, die vom Stand der Sicherung abweichen und behalten wurden; Datenrettung: zurückgedrehte. */
   const istAnzahl = istAusSicherung ? istUnterschiede(alt.erfassung, st1.mandant.erfassung)
@@ -495,7 +501,8 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
     ? [st.behalten ? `${st.behalten} Stempel aus dem aktuellen Stand behalten` : "",
       `${istAnzahl} Ist-Zeit(en) wie in der Sicherung übernommen (Datenrettung)`]
     : [behaltenText ? `${behaltenText} aus dem aktuellen Stand behalten` : "",
-      stempelNurSicherung ? `${stempelNurSicherung} Stempel nur in der Sicherung samt Ist-Zeit übernommen` : ""];
+      istMitStempel ? `${istMitStempel} Stempel nur in der Sicherung samt Ist-Zeit übernommen` : "",
+      stempelOhneIst ? `${stempelOhneIst} Stempel nur in der Sicherung ohne Ist-Zeit übernommen (die Sicherung hat keine)` : ""];
   const zusatz = teile.filter(Boolean).join(" · ");
   const stempelProtokoll = zusatz
     ? { ...st.mandant, protokoll: [{ ...eintrag, text: `${eintrag.text} · ${zusatz}` },
@@ -540,7 +547,8 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
   const rw = rollenwechselErlaubt(jetzt, neu, sitzung);
   if (!rw.ok) return { verweigert: rw.grund, status: 403 };
   return { bestand: neu, fristen, stempelBehalten: st.behalten, stempelNurSicherung,
-    istZeiten: { quelle: istAusSicherung ? "sicherung" : "jetzt", anzahl: istAnzahl }, ...(pruefung ? { pruefung } : {}) };
+    istZeiten: { quelle: istAusSicherung ? "sicherung" : "jetzt", anzahl: istAnzahl, ...(istMitStempel ? { ausSicherung: istMitStempel } : {}) },
+    ...(stempelOhneIst ? { stempelOhneIst } : {}), ...(pruefung ? { pruefung } : {}) };
 }
 
 /* --------------------------------------------------------------------------
