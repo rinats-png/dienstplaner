@@ -320,6 +320,8 @@ describe("D Ausnahmeweg Datenrettung", { timeout: 120000 }, () => {
     const fr = await verwaltung("/einrichten/datenrettung", { rumpf: { bestand: RAUM, betrieb: "m-a", marke, grund, zweifaktor: totp() } });
     expect(fr.status, fr.roh).toBe(200);
     expect(fr.bis).toBe(new Date(jetzt + 60 * 60 * 1000).toISOString());
+    /* W96: der Freigabetext nennt ausdrücklich, was die Datenrettung zurückspielt — auch die Ist-Zeiten. */
+    expect(fr.wirkung).toMatch(/Ist-Zeiten wie in der Sicherung/);
     /* ohne datenrettung im Rumpf: Variante B wie immer (die Freigabe bleibt ungenutzt) — hier nicht ausgeführt */
     const w = await wiederherstellen(marke, { datenrettung: true });
     expect(w.status, w.roh).toBe(200);
@@ -329,12 +331,15 @@ describe("D Ausnahmeweg Datenrettung", { timeout: 120000 }, () => {
     expect(m.schichtmodellWirkungAb).toBe("2027-01-01");
     expect(m.schichtmodellWirkungNachweis).toEqual(nw);
     expect(m.protokoll[0].text).toMatch(/Datenrettung mit Betreiberfreigabe v:/);
+    expect(m.protokoll[0].text).toMatch(/Schichtmodelle und Ist-Zeiten wie in der Sicherung/);
     expect(m.protokoll[0].text).toContain(grund);
     const spur = await S.spurLesen(1);
     const zeilen = spur.filter((z) => String(z.zusatz).includes("Datenrettung"));
     expect(zeilen.some((z) => z.art === "einrichten" && z.ausgang === "erfolg" && String(z.zusatz).includes(`${RAUM}/m-a`))).toBe(true);
     expect(zeilen.some((z) => z.art === "schreiben" && String(z.zusatz).includes(`wiederhergestellt aus ${marke}`))).toBe(true);
     for (const z of zeilen) expect(String(z.zusatz)).not.toContain("Störfall");
+    expect(zeilen.some((z) => z.art === "einrichten" && String(z.zusatz).includes("Ist-Zeiten wie in der Sicherung"))).toBe(true);
+    expect(w.istZeiten).toMatchObject({ quelle: "sicherung" });
     /* einmalig: ein zweiter Versuch mit derselben Freigabe scheitert */
     const w2 = await wiederherstellen(marke, { datenrettung: true });
     expect(w2.status).toBe(403);
