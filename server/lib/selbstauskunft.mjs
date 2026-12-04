@@ -152,10 +152,12 @@ export function selbstauskunftStellen(m, person, von, datum, wert, jetzt, id, he
  * @param {{personId: (string|number), datum: string, antragId: string, entscheidung: string, begruendung?: string}} r
  * @param {{personId: (string|number|null), name?: (string|null), rolle?: (string|null)}} durch
  * @param {Date} jetzt
+ * @param {{gleicheIdentitaet?: boolean}} [opt]  W67: entscheidende und antragstellende Person sind dieselbe (Personalnummer,
+ *   vom Aufrufer geprüft) — Vier-Augen-Sperre wie bei gleicher Kennung; Zurückziehen bleibt an die Kennung gebunden.
  * @returns {{status: number, grund: string, art?: string} | {mandant: object, eintrag: object, antrag: object,
  *   hinweise: Array<{code: string, text: string}>}}
  */
-export function selbstauskunftEntscheiden(m, r, durch, jetzt) {
+export function selbstauskunftEntscheiden(m, r, durch, jetzt, opt = {}) {
   const { personId, datum, antragId, entscheidung } = r || {};
   const begruendung = typeof (r && r.begruendung) === "string" ? r.begruendung.trim() : "";
   if (!["genehmigt", "abgelehnt", "zurueckgezogen"].includes(entscheidung))
@@ -173,7 +175,7 @@ export function selbstauskunftEntscheiden(m, r, durch, jetzt) {
   if (entscheidung === "zurueckgezogen" && !eigen)
     return { status: 403, grund: "Zurückziehen kann nur, wer den Antrag gestellt hat." };
   /* Vier-Augen: die eigene Selbstauskunft gibt niemand selbst frei oder lehnt sie selbst ab. */
-  if (entscheidung !== "zurueckgezogen" && eigen)
+  if (entscheidung !== "zurueckgezogen" && (eigen || opt.gleicheIdentitaet === true))
     return { status: 403, grund: "Die eigene Selbstauskunft gibt eine andere Person frei.", art: "VIER_AUGEN" };
   if (entscheidung === "abgelehnt" && (begruendung.length < SA_GRUND_MIN || begruendung.length > SA_GRUND_MAX))
     return { status: 422, grund: `Eine Ablehnung braucht eine Begründung (${SA_GRUND_MIN}–${SA_GRUND_MAX} Zeichen).` };

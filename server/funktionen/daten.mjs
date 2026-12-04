@@ -118,7 +118,7 @@ import { sitzungsSpeicher as sitzungen,
   sitzungAnlegen, sitzungBeenden, sitzungenBeendenWenn, merkmalAus, dauerFuer }
   from "../lib/sitzungen.mjs";
 import { standardEinfuehren, standardWiederherstellen, quittungAusstellen } from "../lib/lohn-standard.mjs";
-import { selbeIdentitaet, einzelrechtAendern, betreiberFreigabeEntscheiden, betreiberFreigabeRumpf, KENNUNG_FORM } from "../lib/lohnfreigabe-vergabe.mjs";
+import { selbeIdentitaet, gleicheIdentitaet, einzelrechtAendern, betreiberFreigabeEntscheiden, betreiberFreigabeRumpf, KENNUNG_FORM } from "../lib/lohnfreigabe-vergabe.mjs";
 import { eigenkontakte, EIGENKONTAKT_MELDUNG } from "../lib/lohnfreigabe-eigenkontakt.mjs";
 import { einzelrechtGueltig, einzelrechtStand, einzelrechtVergabeMs, personAngelegtMs, EINZELRECHT_ROLLEN,
   MINDESTALTER_TAGE, WARTEN_TAGE, lohnfreigabeVerwerfen, lohnfreigabeAusGespeichert, widerrufPruefwert } from "../lib/lohnfreigabe-person.mjs";
@@ -3019,6 +3019,12 @@ async function behandeln(req, context, ctx) {
         return antwort({ fehler: "Keine Schreibberechtigung.",
           text: "Stempelzeiten korrigieren Leitung und Planung." }, 403);
       }
+      /* W67 (Opus-Review R9): wie korrektur-entscheiden (W57) nur personengebunden — aus einer Platzhaltersitzung
+         (gemeinsamer Code) bliebe die Korrektur der eigenen echten Person als Selbstfreigabe ungezählt. */
+      if (s.platzhalter === true) {
+        await protokoll("schreiben", kK, "abgewiesen", `Stempelkorrektur: Platzhalterzugang · Rolle ${s.rolle}`, wer);
+        return antwort({ fehler: "Keine Schreibberechtigung.", code: PLATZHALTER_CODE, text: PLATZHALTER_TEXT }, 403);
+      }
       const bK = await bremse("schreiben", kK);
       if (!bK.frei) return zuVielAntwort(bK.wartet);
       return await unterRaumsperre(s.bestand, async () => {
@@ -3036,7 +3042,9 @@ async function behandeln(req, context, ctx) {
         const rumpfK = { ...(rumpf || {}) };
         if (!darf(s.rolle, "org.edit")) delete rumpfK.zeitumstellungAusnahme;
         const r = korrekturAnhaengen(mK, rumpfK, { personId: s.person ?? null, name: s.name || null, rolle: s.rolle },
-          new Date(), `k-${randomBytes(6).toString("hex")}`, { nachWiederoeffnung: letzteWiederoeffnung(mK, String((rumpf && rumpf.datum) || "")) });
+          new Date(), `k-${randomBytes(6).toString("hex")}`, { nachWiederoeffnung: letzteWiederoeffnung(mK, String((rumpf && rumpf.datum) || "")),
+            /* W67 (Opus-Review R9): Zweitidentität über die Personalnummer (wie die Lohnfreigabe). */
+            gleicheIdentitaet: gleicheIdentitaet(mK, s.person ?? null, rumpfK.personId) });
         if ("status" in r) {
           await protokoll("schreiben", kK, "abgewiesen", `Stempelkorrektur: ${spurGrund(r.grund)}`, wer);
           return antwort({ fehler: r.grund }, r.status);
@@ -3134,7 +3142,9 @@ async function behandeln(req, context, ctx) {
           return antwort({ fehler: sperreE.grund, code: MONAT_ABGESCHLOSSEN, monat: sperreE.monat }, 409);
         }
         const r = antragEntscheiden(mE, rumpf || {}, { personId: s.person, name: s.name || null, rolle: s.rolle }, new Date(),
-          `k-${randomBytes(6).toString("hex")}`, { nachWiederoeffnung: letzteWiederoeffnung(mE, String((rumpf && rumpf.datum) || "")) });
+          `k-${randomBytes(6).toString("hex")}`, { nachWiederoeffnung: letzteWiederoeffnung(mE, String((rumpf && rumpf.datum) || "")),
+            /* W67 (zweite Opus-Nachprüfung R9): Zweitidentität auch beim Genehmigen eines Antrags (Personalnummer). */
+            gleicheIdentitaet: gleicheIdentitaet(mE, s.person ?? null, rumpf && rumpf.personId) });
         if ("status" in r) {
           await protokoll("schreiben", kE, "abgewiesen", `Korrekturantrag entscheiden: ${spurGrund(r.grund)}`, wer);
           return antwort({ fehler: r.grund }, r.status);
@@ -3648,7 +3658,9 @@ async function behandeln(req, context, ctx) {
           await protokoll("schreiben", kS, "abgewiesen", `Selbstauskunft entscheiden: Monat abgeschlossen ${sperreS.monat}`, wer);
           return antwort({ fehler: sperreS.grund, code: MONAT_ABGESCHLOSSEN, monat: sperreS.monat }, 409);
         }
-        const r = selbstauskunftEntscheiden(mS, rumpf || {}, { personId: s.person, name: s.name || null, rolle: s.rolle }, new Date());
+        /* W67 (zweite Opus-Nachprüfung R9): Vier-Augen auch gegen eine Zweitidentität (gleiche Personalnummer). */
+        const r = selbstauskunftEntscheiden(mS, rumpf || {}, { personId: s.person, name: s.name || null, rolle: s.rolle }, new Date(),
+          { gleicheIdentitaet: gleicheIdentitaet(mS, s.person ?? null, rumpf && rumpf.personId) });
         if ("status" in r) {
           await protokoll("schreiben", kS, "abgewiesen", `Selbstauskunft entscheiden: ${spurGrund(r.grund)}`, wer);
           return antwort({ fehler: r.grund, ...(r.art ? { code: r.art } : {}) }, r.status);

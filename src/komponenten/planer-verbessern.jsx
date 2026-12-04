@@ -56,6 +56,9 @@ export const VERBESSERN_TEXTE = Object.freeze({
   bestaetigenHinweis: "Mit der Bestätigung werden genau diese Änderungen in den Plan eingetragen. Beschäftigte werden dabei nicht benachrichtigt. Bis zum genannten Datum lässt sich die Übernahme zurücknehmen.",
   ablehnen: "Alle ablehnen",
   ablehnenHinweis: "Die Ablehnung wird protokolliert (ohne Namen und Gründe). Der Plan bleibt unverändert.",
+  /* W67 (R13): Weg „eigenen Plan trotzdem übernehmen“ (Plan-Warnen Abschn. 4.3): Freigabe über die Bestätigungsfrage mit Sammelbestätigung. */
+  trotzdem: "Eigenen Plan trotzdem übernehmen: „Alle ablehnen“ wählen und den Plan wie gewohnt freigeben. "
+    + "Offene Befunde bestätigen Sie dort im Warndialog, auf Wunsch gesammelt; ein Grund ist freiwillig. Die Freigabe ist immer möglich.",
   verwerfen: "Anzeige verwerfen",
   laeuft: "Wird ausgeführt …",
   ergebnisTitel: "Übernahme gespeichert",
@@ -189,6 +192,7 @@ export function PlanerVerbessernAnsicht({ ym, offen = false, onOffen = () => {},
             <Btn size="sm" kind="quiet" disabled={beschaeftigt} onClick={onAblehnen}>{T.ablehnen}</Btn>{" "}
             <Btn size="sm" kind="quiet" disabled={beschaeftigt} onClick={onVerwerfen}>{T.verwerfen}</Btn></p>
           <p>{T.ablehnenHinweis}</p>
+          <p>{T.trotzdem}</p>
           {auswahl.length === 0 && <p>{T.pruefenKeine}</p>}
           {geprueft && <>
             <p><strong>{gepSatz}</strong></p>

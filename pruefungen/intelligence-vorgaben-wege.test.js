@@ -460,7 +460,8 @@ describe("7. Teil 3: Deaktivieren, Protokoll, Test vor dem Aktivieren, Bezüge z
     expect(protokollVorgaben((await gespeichert(raum)).m1)).toEqual(nachher);
   });
   it("Aktivieren ohne bestehbaren Test lehnt der Server ab (über den echten Weg), als Entwurf geht es", async () => {
-    const OHNE = (id, status) => V(id, status, { regelart: "besetzungsregel", parameter: { anforderungen: [{ art: "quoteMit", merkmal: "fachkraft", min: 0.5 }] } });
+    /* W67 (R10): „quoteMit“ hat seitdem Beispielfälle; „verhaeltnis“ hat weiter keine — die Abweisung bleibt geprüft. */
+    const OHNE = (id, status) => V(id, status, { regelart: "besetzungsregel", parameter: { anforderungen: [{ art: "verhaeltnis", zaehler: "fachkraft", nenner: "hilfskraft", min: 0.5 }] } });
     const { raum, token } = await neuerRaum();
     const vorher = await gespeichert(raum);
     const a = await schreibeAls(raum, token, "LT", (m) => { m.vorgaben.push(OHNE("unprobiert", "aktiv")); });

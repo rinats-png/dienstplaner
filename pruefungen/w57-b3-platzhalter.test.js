@@ -199,6 +199,20 @@ describe("B-3 Nachtrag: Vier-Augen-Wege aus einer Platzhaltersitzung", () => {
     }
   });
 
+  /* W67 (Opus-Review R9, HOCH): Die Stempelkorrektur ist wie die Korrekturentscheidung ein Vier-Augen-Weg — aus einer
+     Platzhaltersitzung bliebe eine Korrektur der eigenen echten Person über den gemeinsamen Code ungezählt. */
+  it("Stempelkorrektur aus der Platzhaltersitzung: 403 platzhalter-zugang; der persönliche Leitungscode kommt an der Sperre vorbei", async () => {
+    const t = await tokenFuer(zugang("planer").code);
+    const rumpf = { personId: "y", datum: "2026-12-01", start: "06:00", ende: "14:00", grund: "Zeit laut Dienstbuch korrigiert" };
+    const r = await senden("stempel-korrektur", t, rumpf);
+    expect(r.status).toBe(403);
+    expect(r.d.code).toBe("platzhalter-zugang");
+    expect(r.d.text).toMatch(/persönlich/);
+    const tl = await tokenFuer(zugang("leitung").code);
+    const rl = await senden("stempel-korrektur", tl, rumpf);
+    expect(rl.d.code).not.toBe("platzhalter-zugang");
+  });
+
   it("Monatsabschluss aus der Platzhaltersitzung: nicht gesperrt, aber im Protokoll als Platzhalterzugang vermerkt", async () => {
     const t = await tokenFuer(zugang("planer").code);
     const heute = betriebstag(new Date());

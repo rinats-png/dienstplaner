@@ -24,9 +24,10 @@ const ktx = (extra = {}) => ({ darfOrgEdit: true, person: "l1", tarif: "pro", je
 const V = (id, status, extra = {}) => ({ id, name: `Vorgabe ${id}`, beschreibung: "GEHEIMER-TEXT", regelart: "grenzregel",
   parameter: { groesse: "Überstunden im Monat", hoechstens: 10 }, geltung: { art: "betrieb" }, bezug: "monat", staerke: "muss", prioritaet: 1,
   grundlage: { art: "hausregel" }, status, ...extra });
-/* Gültig, aber ohne Beispielfälle: der Test kann nicht bestehen. */
+/* Gültig, aber ohne Beispielfälle: der Test kann nicht bestehen. W67 (R10): „quoteMit“ hat seitdem Beispielfälle;
+   die Vorlage nimmt deshalb „verhaeltnis“ (weiter ohne Beispiel) — die Abweisung selbst bleibt unverändert geprüft. */
 const OHNE_TEST = (id, status, extra = {}) => V(id, status, { regelart: "besetzungsregel",
-  parameter: { anforderungen: [{ art: "quoteMit", merkmal: "fachkraft", min: 0.5 }] }, ...extra });
+  parameter: { anforderungen: [{ art: "verhaeltnis", zaehler: "fachkraft", nenner: "hilfskraft", min: 0.5 }] }, ...extra });
 const protokoll = (res) => (res.mandant && res.mandant.einstellungen && res.mandant.einstellungen.modulprotokoll) || [];
 const gespeichert = (vorgaben, einstellungen) => ({ vorgaben, ...(einstellungen ? { einstellungen } : {}), personen: [], einheiten: [] });
 

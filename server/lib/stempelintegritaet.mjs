@@ -462,7 +462,7 @@ export function zeitumstellungSperre(alt, start, ende, stempel, datum) {
  * @param {{personId: string|null, name: string|null, rolle: string}} wer
  * @param {Date} jetzt
  * @param {string} id
- * @param {{antrag?: {id: string, vonPersonId: (string|number|null)}, nachWiederoeffnung?: (string|null)}} [opt]  antrag: die Korrektur geht auf diesen Antrag zurück (WP-14); nachWiederoeffnung: Kennung der Wiederöffnung des Monats (WP-16)
+ * @param {{antrag?: {id: string, vonPersonId: (string|number|null)}, nachWiederoeffnung?: (string|null), gleicheIdentitaet?: boolean}} [opt]  gleicheIdentitaet: handelnde und betroffene Person sind dieselbe (Personalnummer, vom Aufrufer geprüft; W67); antrag: die Korrektur geht auf diesen Antrag zurück (WP-14); nachWiederoeffnung: Kennung der Wiederöffnung des Monats (WP-16)
  * @returns {{status: number, grund: string} | {mandant: object, eintrag: object, erfassung: object, ereignis: object, hinweis: (string|null), hinweise: Array<{code: string, text: string}>}}
  */
 export function korrekturAnhaengen(m, k, wer, jetzt, id, opt = {}) {
@@ -550,7 +550,13 @@ export function korrekturAnhaengen(m, k, wer, jetzt, id, opt = {}) {
     ...(opt.nachWiederoeffnung ? { nachWiederoeffnung: String(opt.nachWiederoeffnung) } : {}),
     /* N2 (WP-14b): Die handelnde Person korrigiert bzw. genehmigt die eigene Zeit. Nur ein Kennzeichen —
        ob das ohne zweite Person zulässig ist (Vier-Augen), ist eine offene Entscheidung; das Recht bleibt. */
-    ...(wer && wer.personId !== undefined && wer.personId !== null && String(wer.personId) === String(personId) ? { selbstfreigabe: true } : {}),
+    /* W67 (Opus-Review R9): auch eine zweite Person derselben Leitung — die Identität (Personalnummer, lohnfreigabe-vergabe.mjs
+       selbeIdentitaet) prüft der Aufrufer und übergibt sie als opt.gleicheIdentitaet: Diese Datei liegt im Importbaum des Planers,
+       der Personalnummern nie liest (intelligence-planer-projektion.test.js). Ein Zugang ohne Person kann die eigene Zeit sein —
+       als „Selbstfreigabe möglich“ gekennzeichnet, im Monatsabschluss mitgezählt. */
+    ...((wer && wer.personId !== undefined && wer.personId !== null && String(wer.personId) === String(personId)) || opt.gleicheIdentitaet === true
+      ? { selbstfreigabe: true } : {}),
+    ...(!wer || wer.personId === undefined || wer.personId === null || String(wer.personId) === "" ? { selbstfreigabeMoeglich: true } : {}),
     ...(umstellungAusnahme ? { zeitumstellungAusnahme: true, zeitumstellungGrund: String(k.zeitumstellungGrund).trim() } : {}),
   };
   /* Die gültige Pause: die genannte, sonst die zuletzt erfasste, sonst die der geplanten Dienstart. */

@@ -27,6 +27,14 @@ export function selbeIdentitaet(m, a, b) {
   return identitaet(m, a) === identitaet(m, b);
 }
 
+/** W67 (Opus-Review R9): Korrigiert die handelnde Person (Kennung) die Zeit derselben Person — gleiche Kennung oder gleiche
+    Personalnummer (Zweitidentität)? Ohne handelnde Person: false (dafür kennzeichnet die Stempelkorrektur „Selbstfreigabe möglich“).
+    @param {any} m @param {any} handelnd @param {any} betroffen */
+export function gleicheIdentitaet(m, handelnd, betroffen) {
+  if (handelnd === null || handelnd === undefined || String(handelnd) === "" || betroffen === null || betroffen === undefined) return false;
+  return selbeIdentitaet(m, handelnd, betroffen);
+}
+
 /**
  * POST /api/lohnfreigabe-recht { personId, erteilen }: das Einzelrecht erteilen (true) oder entziehen (false). Rein.
  * @param {any} m @param {any} r Rumpf @param {{ personId: any }} wer handelnde Leitung @param {Date} jetzt @param {string} heute

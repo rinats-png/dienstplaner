@@ -417,6 +417,38 @@ export function offenePunkte(m, monat) {
   return { antraege, offeneStempel, zurPruefung };
 }
 
+/**
+ * W67 (WP15-F15-2, Prüfauftrag 29.11. Nr. 4): Stempelkorrekturen in eigener Sache (Ereignis `selbstfreigabe: true`,
+ * stempelintegritaet.mjs) im Monat. Sie bleiben erlaubt (Option A), sollen aber nicht unbemerkt bleiben: Die Spur
+ * liest nur der Betreiber, deshalb nennt der Monatsabschluss ihre Zahl. Nur eine Zahl, keine Personen, keine Tage.
+ * @param {any} m gespeicherter Betrieb
+ * @param {string} monat "JJJJ-MM"
+ * @returns {number}
+ */
+export function selbstfreigabenImMonat(m, monat) {
+  const st = m && objekt(m.einstempeln) ? m.einstempeln : {};
+  let n = 0;
+  for (const [k, e] of Object.entries(st)) {
+    if (!imMonat(k, monat) || !objekt(e) || !Array.isArray(e.korrekturen)) continue;
+    for (const x of e.korrekturen) if (objekt(x) && (x.selbstfreigabe === true || x.selbstfreigabeMoeglich === true)) n++;
+  }
+  return n;
+}
+
+/** Hinweis an die abschließende Person (nur die Zahl). */
+export const SELBSTFREIGABE_HINWEIS = (n) => (n === 1
+  ? "1 Stempelkorrektur im Monat ohne zweite Person: Die korrigierende Person war selbst betroffen oder ist keiner Person zugeordnet (Selbstfreigabe). "
+  : `${n} Stempelkorrekturen im Monat ohne zweite Person: Die korrigierende Person war jeweils selbst betroffen oder ist keiner Person zugeordnet (Selbstfreigabe). `)
+  + "Bitte im Korrekturverlauf der Stempel gegenlesen.";
+/** Kurzvermerk im Verlauf (Monatsabschluss-Oberfläche). */
+export const SELBSTFREIGABE_VERMERK = (n) => ` · ${n} ${n === 1 ? "Stempelkorrektur" : "Stempelkorrekturen"} ohne zweite Person (Selbstfreigabe)`;
+/** Zahl der Selbstfreigaben aus dem letzten Abschluss im Verlauf eines Monats (0 ohne). @param {any} e Eintrag monatsabschluss[monat] */
+export function selbstfreigabenLetzterAbschluss(e) {
+  const v = objekt(e) && Array.isArray(e.verlauf) ? e.verlauf.filter((x) => objekt(x) && x.art === "abschluss") : [];
+  const n = v.length ? Number(v[v.length - 1].selbstfreigaben) : 0;
+  return Number.isInteger(n) && n > 0 ? n : 0;
+}
+
 /** Stempel vom letzten Tag des Monats mit Beginn und ohne Ende (laufender Dienst über Mitternacht). */
 export function laufendAmMonatsletzten(m, monat) {
   const [j, mo] = String(monat).split("-").map(Number);
@@ -496,6 +528,10 @@ export function abschliessen(m, r, wer, jetzt, id, heute, opt = {}) {
   const ereignis = { id, art: "abschluss", am: jetzt.toISOString(), wer: werForm(wer), grund, abdruck,
     ...(offen.offeneStempel || offen.zurPruefung || ohneEintritt ? { offen: { offeneStempel: offen.offeneStempel, zurPruefung: offen.zurPruefung,
       ...(ohneEintritt ? { ohneEintritt } : {}) } } : {}) };
+  /* W67 (F15-2): Selbstfreigaben des Monats im Verlauf vermerken und der abschließenden Person nennen — keine Sperre. */
+  const selbst = selbstfreigabenImMonat(m, monat);
+  if (selbst > 0) ereignis.selbstfreigaben = selbst;
+  const selbstHinweis = selbst > 0 ? [SELBSTFREIGABE_HINWEIS(selbst)] : [];
   /* Schema und Revision (WP-16 Nachtrag): Der Abschluss ist Revision 1 — revisionsfähig für WP-16c. */
   /* `stand`: Kennung dieses Abschlusses (WP-16, Nachtrag dritter Review H-2) — der Lohnexport bestätigt genau ihn;
      ein erneutes Abschließen nach dem Wiederöffnen ist ein anderer Stand, auch bei gleicher Prüfsumme. */
@@ -576,9 +612,10 @@ export function abschliessen(m, r, wer, jetzt, id, heute, opt = {}) {
     if (kontoGeaendert) ereignis.kontoGeaendert = true;
     const mitFolge = opt.folgemonate === true && (differenz.n > 0 || kontoGeaendert)
       ? folgemonateKennzeichnen(mandantNeu, monat, eintrag.revision, ereignis) : mandantNeu;
-    return { ereignis, eintrag, differenz, mandant: mitFolge, ...(uebertrag.length ? { hinweise: uebertrag.map((x) => x.text) } : {}) };
+    const hinweiseK = [...uebertrag.map((x) => x.text), ...selbstHinweis];
+    return { ereignis, eintrag, differenz, mandant: mitFolge, ...(hinweiseK.length ? { hinweise: hinweiseK } : {}) };
   }
-  return { ereignis, eintrag, mandant: mandantNeu };
+  return { ereignis, eintrag, mandant: mandantNeu, ...(selbstHinweis.length ? { hinweise: selbstHinweis } : {}) };
 }
 
 /**
