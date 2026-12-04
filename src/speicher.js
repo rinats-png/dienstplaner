@@ -2219,6 +2219,15 @@ export async function faktorcodeAusstellen(personId, bestaetigung) {
   return d;
 }
 
+/* B3-2 (Entscheidung 04.12.2026 11:00 Nr. 4): gemeinsame Zugangscodes des eigenen Betriebs — nur lesend, nur die Leitung.
+   Antwort { codes: [{ kennung, rolle, art, person?, seit }], uebergang: { tag, frist, faellig, faelligAb } | null }. */
+export async function gemeinsameZugaenge() {
+  const a = await fetch("/api/zugaenge-gemeinsam", { headers: kopf() });
+  const d = await a.json().catch(() => ({}));
+  if (!a.ok) { const f = new Error(d.fehler || "Die gemeinsamen Zugangscodes konnten nicht geladen werden."); f.status = a.status; throw f; }
+  return d;
+}
+
 /* WP-18 (B2): Liste der Einladungen des eigenen Betriebs — nur Metadaten, nie das Token. */
 export async function einladungenListe() {
   const a = await fetch("/api/einladung/liste", { method: "POST", headers: kopf(), body: "{}" });
