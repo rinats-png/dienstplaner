@@ -32,8 +32,11 @@ export const PAKETE_ROH = [
     beschreibung: "Schichtplanung, Anträge, Zeiten, Stundenkonten, Auswertungen. "
       + "Gesetzliche und eigene Vorgaben warnen in jeder Stufe, mit Bestätigungsprotokoll.",
     merkmale: PAKET_MERKMALE.kern },
+  /* Nr. 13 (04.12.2026): `verfuegbar` nennt nur, was an das Paket gebunden ist. Die Standortprüfung beim Stempeln
+     (geofence) hat jeder Betrieb, eigene Vorgaben (sperreEigen) warnen in jeder Stufe, branchentypische Vorlagen für
+     interne Vorgaben gibt es nicht — beides steht deshalb nicht als Paketinhalt da (pruefungen/paket-beschreibung-umfang.test.js). */
   { id: "sicherheit", name: "Sicherheitsdienst", aufpreis: PREIS.sicherheit,
-    verfuegbar: "Standortprüfung beim Stempeln und branchentypische Vorlagen für interne Vorgaben.",
+    verfuegbar: "",
     merkmale: PAKET_MERKMALE.sicherheit },
   { id: "pflege", name: "Pflege und Rettungsdienst", aufpreis: PREIS.pflege,
     verfuegbar: "Fachkraftquote je Dienst und Übergabeprotokoll.",
