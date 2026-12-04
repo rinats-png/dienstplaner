@@ -33,13 +33,21 @@ Sicherheit:
 - In der Auslieferung verlangt /einrichten für jeden Aufruf außer
   /einrichten/zweifaktor einen eingerichteten Faktor – deshalb richtet
   Schritt 1 ihn für den bisherigen Schlüssel ein.
+- W45 (Review): Bildschirm wird auch bei Strg-C/EOF geleert, wenn ein
+  Geheimnis steht; Codes verdeckt. Netzfehler brechen sauber ab. Der
+  eigene Zugang muss der zuletzt ausgestellte sein, sonst wird nichts
+  gesperrt. Schritt 7 schickt den eingegebenen alten Code nie zum
+  Sperren: gesperrt werden nur Betreibercodes im Betreiberraum (nach
+  Kennung); der alte Code dient danach als Probe.
 """
 import datetime
 import getpass
 import hashlib
+import http.client
 import json
 import os
 import re
+import socket
 import sys
 import textwrap
 import time
@@ -51,6 +59,7 @@ APP = os.environ.get("CENTRIC_APP", "https://app.centric-dienstplanung.de").rstr
 # Schritt 7 und die Kontrolle. Keine Eingabe am Telefon (W43: Enter führte vorher in einen neuen Raum „betreiber“).
 RAUM = os.environ.get("CENTRIC_BETREIBER_RAUM", "demo-schau")
 BREITE = 44
+ZEITLIMIT = 30  # Sekunden je Anfrage
 
 E_VA = "CENTRIC Verwalter alt"
 E_VN = "CENTRIC Verwalter neu"
@@ -115,11 +124,12 @@ def bestaetigen_ja(text):
 
 
 def code_holen(eintrag, zweck):
-    """Ein Code aus der App (6 Ziffern) – je Aufruf ein NEUER Code. Notfalls ein Wiederherstellungscode."""
+    """Ein Code aus der App (6 Ziffern) – je Aufruf ein NEUER Code. Notfalls ein Wiederherstellungscode.
+    Verdeckt gelesen (W45): Ein Wiederherstellungscode gilt bis zur Benutzung und soll nicht auf dem Bildschirm stehen."""
     absatz(f"Code aus „{eintrag}“ für {zweck}.")
     absatz("Jeder Schritt braucht einen neuen Code; ggf. den Wechsel abwarten.")
     while True:
-        c = re.sub(r"\s", "", frage("Code: ")).upper()
+        c = re.sub(r"\s", "", verdeckt("Code (verdeckt): ")).upper()
         if re.fullmatch(r"\d{6}", c) or re.fullmatch(r"[A-Z0-9]{4}(-[A-Z0-9]{4}){3}", c):
             return c
         aus("Bitte 6 Ziffern.")
@@ -127,44 +137,51 @@ def code_holen(eintrag, zweck):
 
 def geheimnis_zeigen(eintrag, geheimnis, otpauth):
     leeren()
-    linie()
-    absatz(f"Authenticator-App: NEUEN Eintrag „{eintrag}“ anlegen. Alte Einträge noch NICHT löschen.")
-    aus("")
-    aus("Geheimnis (manuell eingeben):")
-    aus(geheimnis)
-    aus("")
-    aus("Oder diese Adresse kopieren:")
-    aus(otpauth)
-    linie()
-    bestaetigen_ja("Eintrag in der App angelegt?")
-    leeren()
+    try:
+        linie()
+        absatz(f"Authenticator-App: NEUEN Eintrag „{eintrag}“ anlegen. Alte Einträge noch NICHT löschen.")
+        aus("")
+        aus("Geheimnis (manuell eingeben):")
+        aus(geheimnis)
+        aus("")
+        aus("Oder diese Adresse kopieren:")
+        aus(otpauth)
+        linie()
+        bestaetigen_ja("Eintrag in der App angelegt?")
+    finally:
+        # W45: auch bei Strg-C oder EOF, solange das Geheimnis auf dem Bildschirm steht.
+        leeren()
 
 
 def codes_zeigen(eintrag, codes):
     leeren()
-    linie()
-    absatz(f"Wiederherstellungscodes für „{eintrag}“. Sie erscheinen nur jetzt. Im Passwortmanager ablegen.")
-    aus("")
-    for c in codes or []:
-        aus("  " + str(c))
-    linie()
-    bestaetigen_ja("Codes sicher abgelegt?")
-    leeren()
+    try:
+        linie()
+        absatz(f"Wiederherstellungscodes für „{eintrag}“. Sie erscheinen nur jetzt. Im Passwortmanager ablegen.")
+        aus("")
+        for c in codes or []:
+            aus("  " + str(c))
+        linie()
+        bestaetigen_ja("Codes sicher abgelegt?")
+    finally:
+        leeren()
 
 
 def schluessel_zeigen(titel, wert, zusatz=""):
     leeren()
-    linie()
-    absatz(titel)
-    if zusatz:
-        absatz(zusatz)
-    aus("")
-    aus(wert)
-    aus("")
-    absatz("Erscheint nur jetzt. Im Passwortmanager ablegen.")
-    linie()
-    bestaetigen_ja("Sicher abgelegt?")
-    leeren()
+    try:
+        linie()
+        absatz(titel)
+        if zusatz:
+            absatz(zusatz)
+        aus("")
+        aus(wert)
+        aus("")
+        absatz("Erscheint nur jetzt. Im Passwortmanager ablegen.")
+        linie()
+        bestaetigen_ja("Sicher abgelegt?")
+    finally:
+        leeren()
 
 
 def ablage_probe(titel, wert, zusatz=""):
@@ -195,6 +212,8 @@ def anfrage(methode, pfad, rumpf=None, kopf=None):
 
 
 def _anfrage(methode, pfad, rumpf=None, kopf=None):
+    """W45: Jeder Netz-, TLS- oder Zeitfehler und jede 2xx-Antwort ohne JSON-Objekt endet als Abbruch (mit
+    Wiederaufnahmehinweis in main), nie als Traceback. Die Meldung nennt nur die Art des Fehlers, keine Werte."""
     daten = json.dumps(rumpf).encode() if rumpf is not None else None
     req = urllib.request.Request(APP + pfad, data=daten, method=methode)
     req.add_header("origin", APP)
@@ -203,13 +222,29 @@ def _anfrage(methode, pfad, rumpf=None, kopf=None):
     for k, v in (kopf or {}).items():
         req.add_header(k, v)
     try:
-        with _OEFFNER.open(req, timeout=30) as r:
-            return r.status, json.loads(r.read() or b"{}")
+        with _OEFFNER.open(req, timeout=ZEITLIMIT) as r:
+            st, roh = r.status, r.read()
     except urllib.error.HTTPError as e:
         try:
-            return e.code, json.loads(e.read() or b"{}")
-        except ValueError:
-            return e.code, {}
+            d = json.loads(e.read() or b"{}")
+        except (ValueError, OSError, http.client.HTTPException):
+            d = {}
+        return e.code, d if isinstance(d, dict) else {}
+    except (socket.timeout, TimeoutError):
+        raise Abbruch("Netz: keine Antwort (Zeitüberschreitung)") from None
+    except urllib.error.URLError as e:
+        zeit = isinstance(getattr(e, "reason", None), (socket.timeout, TimeoutError))
+        raise Abbruch("Netz: keine Antwort (Zeitüberschreitung)" if zeit
+                      else f"Netzfehler ({type(getattr(e, 'reason', e)).__name__})") from None
+    except (OSError, http.client.HTTPException) as e:
+        raise Abbruch(f"Netzfehler ({type(e).__name__})") from None
+    try:
+        d = json.loads(roh or b"{}")
+    except ValueError:
+        raise Abbruch(f"Antwort ohne JSON (HTTP {st}) – Netz/Proxy prüfen") from None
+    if not isinstance(d, dict):
+        raise Abbruch(f"Antwort ohne JSON-Objekt (HTTP {st})")
+    return st, d
 
 
 def verwaltung(methode, pfad, schluessel, rumpf=None, code=None, nachweis=None):
@@ -256,6 +291,22 @@ def schluessel(feld, text):
 
 def eigene_kennung(s):
     return hashlib.sha256(s.encode()).hexdigest()[:8]
+
+
+def zuletzt_ausgestellt(eintraege):
+    """Der zuletzt angelegte Eintrag (nach Anlagezeit, gesperrte eingeschlossen), sonst None.
+    W45 (L3): Der neue Zugang aus Schritt 2 bzw. 5 ist immer der jüngste. Ein eigener Zugang, der es nicht ist, war eine
+    vertauschte Eingabe (alter statt neuer) – dann wird nichts gesperrt. Kein Geheimnis auf der Platte nötig.
+    Einträge ohne Anlagezeit stammen aus der Zeit vor dem Feld und gelten als älter."""
+    mit = [e for e in eintraege if e.get("angelegt")]
+    return max(mit, key=lambda e: str(e.get("angelegt"))) if mit else None
+
+
+def nicht_der_neue(art, n):
+    zeile = f"{n.get('kennung')} {str(n.get('angelegt'))[:10]} {str(n.get('name'))[:20]}" if n else "?"
+    absatz(f"Zuletzt ausgestellt ist: {zeile}")
+    return Abbruch(f"eingegebener {art} ist nicht der zuletzt ausgestellte – nichts gesperrt. "
+                   f"Mit dem neuesten wiederholen (fehlt er: Schritt {2 if 'Schl' in art else 5} neu)")
 
 
 def nachweis_neu():
@@ -345,6 +396,9 @@ def schritt4():
     ich = [v for v in liste if v.get("kennung") == eigen]
     if not ich or ich[0].get("gesperrt") or not ich[0].get("zweifaktor"):
         raise Abbruch("neuer Schlüssel ohne Faktor oder nicht aktiv – nichts gesperrt")
+    n = zuletzt_ausgestellt(liste)
+    if not n or n.get("kennung") != eigen:
+        raise nicht_der_neue("Schlüssel", n)
     alte = [v for v in liste if v.get("kennung") != eigen and not v.get("gesperrt") and not v.get("abgelaufen")]
     if not alte:
         absatz("Keine weiteren aktiven Verwalterschlüssel.")
@@ -427,26 +481,46 @@ def schritt7():
         raise Abbruch("Anmeldung mit dem neuen Code fehlgeschlagen – " + fehlertext(st, d))
     token = d["token"]
     try:
+        raum = raum_fragen()
+        zugaenge = raum_zugaenge(token, raum)
+        # L3: Der angemeldete Code muss der zuletzt ausgestellte Betreibercode des Raums sein.
+        ich = [z for z in zugaenge if z.get("eigen")]
+        n = zuletzt_ausgestellt([z for z in zugaenge if z.get("rolle") == "betreiber" and not z.get("demo")])
+        if len(ich) != 1 or not n or n.get("kennung") != ich[0].get("kennung"):
+            raise nicht_der_neue("Betreibercode", n)
         alt = verdeckt("Bisheriger Betreibercode (verdeckt): ")
         if not alt:
             raise Abbruch("nichts eingegeben")
         if norm(alt) == norm(bn):
             raise Abbruch("das ist der NEUE Code – wird nicht gesperrt")
-        st, d = anfrage("POST", "/api/zugang-sperren", {"code": alt}, {"authorization": "Bearer " + token})
-        if st != 200:
-            raise Abbruch("Sperren fehlgeschlagen – " + fehlertext(st, d))
-        gesperrt_jetzt = bool(d.get("gesperrt"))
-        st, d = anmelden({"zugangscode": alt})
-        if code_aktiv(st, d):
-            raise Abbruch("alter Code gilt noch – nicht gesperrt")
-        if st != 403:
+        # L4: Rolle und Raum eines Codes lassen sich ohne Serveränderung nicht lesen (die Übersicht kennt nur gekürzte
+        # Prüfsummen mit Pfeffer). Deshalb geht der eingegebene Code NIE an /api/zugang-sperren (dort sperrt ein
+        # Betreiber jeden Code in jedem Raum). Gesperrt werden nach Kennung nur aktive Betreibercodes im Betreiberraum
+        # (ohne Demozugänge, nie der eigene); der eingegebene Code dient vorher und nachher als Probe („stand“ legt
+        # keine Sitzung an).
+        st, d = anmelden({"zugangscode": alt, "zweifaktorAktion": "stand"})
+        if st == 400:
+            raise Abbruch("das ist kein Betreibercode – nichts gesperrt")
+        aktiv_vorher = st == 200 or code_aktiv(st, d)
+        if not aktiv_vorher and st != 403:
             # 401 ohne Faktorhinweis: unbekannter Code. Nichts gesperrt, nichts verändert.
             raise Abbruch("kein Zugang mit diesem Code gefunden (Tippfehler?)")
-        # 403: zurückgezogen – jetzt oder (Wiederaufnahme) schon vorher.
-        absatz("Alter Betreibercode gesperrt." if gesperrt_jetzt else "Alter Betreibercode war schon gesperrt.")
-        weitere_betreiber_sperren(token)
+        kandidaten = [z for z in zugaenge if ist_betreibercode(z) and not z.get("eigen")]
+        if aktiv_vorher and not kandidaten:
+            raise Abbruch(f"alter Code ist kein Betreibercode in „{raum}“ – nichts gesperrt")
+        betreiber_sperren(token, raum, alt, kandidaten, aktiv_vorher)
     finally:
-        anfrage("POST", "/api/abmelden", {}, {"authorization": "Bearer " + token})
+        try:
+            anfrage("POST", "/api/abmelden", {}, {"authorization": "Bearer " + token})
+        except Abbruch:
+            pass  # Sitzung endet ohnehin nach kurzer Zeit
+
+
+def raum_zugaenge(token, raum):
+    st, d = anfrage("GET", "/api/zugaenge-uebersicht?bestand=" + raum, None, {"authorization": "Bearer " + token})
+    if st != 200:
+        raise Abbruch("Übersicht nicht abrufbar – " + fehlertext(st, d))
+    return d.get("zugaenge", [])
 
 
 def code_aktiv(st, d):
@@ -460,42 +534,50 @@ def ist_betreibercode(z):
     return z.get("rolle") == "betreiber" and not z.get("demo") and not z.get("gesperrt")
 
 
-def weitere_betreiber_sperren(token):
-    """Weitere aktive Betreibercodes im Raum (etwa ein bei einem Abbruch verlorener neuer Code) – nie der eigene."""
-    raum = raum_fragen()
-    st, d = anfrage("GET", "/api/zugaenge-uebersicht?bestand=" + raum, None, {"authorization": "Bearer " + token})
-    if st != 200:
-        raise Abbruch("Übersicht nicht abrufbar – " + fehlertext(st, d))
-    weitere = [z for z in d.get("zugaenge", []) if ist_betreibercode(z) and not z.get("eigen")]
-    if not weitere:
-        return
-    absatz(f"Weitere aktive Betreibercodes in „{raum}“:")
-    for z in weitere:
-        aus(f"  {z.get('kennung')} {str(z.get('name'))[:30]}")
-    if frage("Auch sperren? Genau „sperren“ eingeben: ") != "sperren":
-        absatz("Nicht gesperrt. Die Kontrolle meldet sie.")
-        return
-    for z in weitere:
+def betreiber_sperren(token, raum, alt, kandidaten, aktiv_vorher):
+    """Alle aktiven Betreibercodes im Raum außer dem eigenen (der alte, dazu etwa ein bei einem Abbruch verlorener
+    neuer) – nach Kennung, nie per eingegebenem Code. Danach muss der alte Code abgewiesen werden (403)."""
+    if kandidaten:
+        absatz(f"Aktive Betreibercodes in „{raum}“ (werden gesperrt):")
+        for z in kandidaten:
+            aus(f"  {z.get('kennung')} {str(z.get('angelegt'))[:10]} {str(z.get('name'))[:20]}")
+        if frage("Sperren? Genau „sperren“ eingeben: ") != "sperren":
+            if aktiv_vorher:
+                raise Abbruch("nicht gesperrt – Schritt 7 später wiederholen")
+            absatz("Nicht gesperrt. Die Kontrolle meldet sie.")
+            kandidaten = []
+    for z in kandidaten:
         st, r = anfrage("POST", "/api/zugang-sperren", {"kennung": z.get("kennung")},
                         {"authorization": "Bearer " + token})
         if st != 200:
             raise Abbruch(f"Sperren von {z.get('kennung')} fehlgeschlagen – " + fehlertext(st, r))
         aus(f"  gesperrt: {z.get('kennung')}")
+    st, d = anmelden({"zugangscode": alt, "zweifaktorAktion": "stand"})
+    if st != 403 or code_aktiv(st, d):
+        raise Abbruch(f"alter Code gilt noch – er ist kein Betreibercode in „{raum}“")
+    absatz("Alter Betreibercode gesperrt." if aktiv_vorher else "Alter Betreibercode war schon gesperrt.")
 
 
 def schritt8():
     vn = schluessel("vn", "Neuer Verwalterschlüssel (verdeckt): ")
     bn = schluessel("bn", "Neuer Betreibercode (verdeckt): ")
     eigen = eigene_kennung(vn)
-    aktiv = [v for v in verwalter_liste() if not v.get("gesperrt") and not v.get("abgelaufen")]
-    ok_v = len(aktiv) == 1 and aktiv[0].get("kennung") == eigen and bool(aktiv[0].get("zweifaktor"))
+    liste = verwalter_liste()
+    aktiv = [v for v in liste if not v.get("gesperrt") and not v.get("abgelaufen")]
+    # L3: JA nur, wenn der verbleibende Schlüssel der eigene UND der zuletzt ausgestellte ist.
+    nv = zuletzt_ausgestellt(liste)
+    ok_v = (len(aktiv) == 1 and aktiv[0].get("kennung") == eigen and bool(aktiv[0].get("zweifaktor"))
+            and bool(nv) and nv.get("kennung") == eigen)
     raum = raum_fragen()
     st, d = verwaltung("GET", "/einrichten/uebersicht?bestand=" + raum, vn, nachweis=nachweis_neu())
     if st != 200:
         raise Abbruch("Übersicht nicht abrufbar – " + fehlertext(st, d))
     betr = [z for z in d.get("zugaenge", []) if ist_betreibercode(z)]
+    nb = zuletzt_ausgestellt([z for z in d.get("zugaenge", []) if z.get("rolle") == "betreiber" and not z.get("demo")])
     st, s = anmelden({"zugangscode": bn, "zweifaktorAktion": "stand"})
-    ok_b = len(betr) == 1 and st == 200 and bool(s.get("aktiv"))
+    # L3: der verbleibende Betreibercode muss der zuletzt ausgestellte sein (sonst blieb der alte stehen).
+    ok_b = (len(betr) == 1 and st == 200 and bool(s.get("aktiv"))
+            and bool(nb) and nb.get("kennung") == betr[0].get("kennung"))
     # Ursprungsschlüssel (CENTRIC_ADMIN in der .env): nur ja/nein, nie ein Wert. Entfernen kann ihn nur der
     # Koordinator (Container neu erzeugen) – daher kein NEIN der Kontrolle, sondern ein offener Punkt.
     st, u = verwaltung("GET", "/einrichten/umgebung", vn, nachweis=nachweis_neu())

@@ -91,7 +91,7 @@ def verdeckt(text):
     raise RuntimeError("unerwartete verdeckte Frage: " + text)
 
 orig_g, orig_s, orig_c = m.geheimnis_zeigen, m.schluessel_zeigen, m.codes_zeigen
-orig_w = m.weitere_betreiber_sperren
+orig_w = m.betreiber_sperren
 def geheimnis_zeigen(eintrag, g, o):
     geheim[eintrag] = g
     orig_g(eintrag, g, o)
@@ -107,13 +107,14 @@ def codes_zeigen(eintrag, codes):
     if abbruch_codes and abbruch_codes == eintrag: raise KeyboardInterrupt()
     gesehen["codes"][eintrag] = codes
     orig_c(eintrag, codes)
-def weitere_betreiber_sperren(token):
+def betreiber_sperren(*a):
+    # W45: Schritt 7 sperrt nach Kennung und prüft danach den alten Code; Abbruch direkt danach.
+    orig_w(*a)
     if os.environ.get("ABBRUCH_WEITERE") == "1": raise KeyboardInterrupt()
-    orig_w(token)
 
 m.frage, m.verdeckt, m.code_holen = frage, verdeckt, code_holen
 m.geheimnis_zeigen, m.schluessel_zeigen, m.codes_zeigen = geheimnis_zeigen, schluessel_zeigen, codes_zeigen
-m.weitere_betreiber_sperren = weitere_betreiber_sperren
+m.betreiber_sperren = betreiber_sperren
 status = 0
 try:
     m.ablauf()
@@ -132,6 +133,34 @@ const lauf = (env) => new Promise((fertig) => {
   });
   k.stdin.end("");
 });
+
+/* W45 (Review E-8, L1–L4): Einzelprüfungen ohne Server. Das Gerüst lädt das Skript und führt ein Szenario (Python) aus;
+   die Netzschicht ist dort, wo nötig, durch eine Attrappe ersetzt, die jede Anfrage aufzeichnet. */
+const EINHEIT = String.raw`
+import importlib.util, json, os, sys, hashlib
+spec = importlib.util.spec_from_file_location("ze", os.environ["SKRIPT"])
+m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+m.APP = os.environ.get("BASIS_EINHEIT", "https://127.0.0.1:9")
+def kenn(s): return hashlib.sha256(s.encode()).hexdigest()[:8]
+anfragen = []
+def attrappe(antworten):
+    def anfrage(methode, pfad, rumpf=None, kopf=None):
+        anfragen.append({"methode": methode, "pfad": pfad, "rumpf": rumpf})
+        for (mm, pp, f) in antworten:
+            if mm == methode and pfad.startswith(pp):
+                return f(rumpf) if callable(f) else f
+        return 500, {}
+    m.anfrage = anfrage
+def fertig(**x):
+    sys.stdout.write("\n@@ERGEBNIS " + json.dumps({"anfragen": anfragen, **x}) + "\n")
+exec(os.environ["SZENARIO"])
+`;
+const einheit = (szenario, env = {}) => spawnSync("python3", ["-c", EINHEIT], { encoding: "utf8", timeout: 60_000,
+  env: { PATH: process.env.PATH, SKRIPT, SZENARIO: szenario, ...env } });
+const ergebnis = (r) => {
+  const z = (r.stdout || "").split("\n").find((x) => x.startsWith("@@ERGEBNIS "));
+  return z ? JSON.parse(z.slice(11)) : null;
+};
 
 const post = (pfad, rumpf, kopf = {}) => fetch(`${BASIS}${pfad}`, { method: "POST",
   headers: { "content-type": "application/json", ...kopf }, body: JSON.stringify(rumpf) })
@@ -236,6 +265,9 @@ describe.skipIf(!python && !ci)("zugaenge-erneuern.py", () => {
     erster = { vn: r1.erg.vn, bn: r2.erg.bn, geheim: r2.erg.geheim, letzter: r2.erg.letzter };
     /* Demozugänge im selben Raum: nicht angeboten, nicht gesperrt. */
     expect(r2.stdout).not.toMatch(/Weitere aktive Betreibercodes/);
+    /* W45: Zum Sperren angeboten wird nur der alte Betreibercode (nach Kennung), keine Demozugänge. */
+    const angeboten = r2.stdout.split("\n").filter((z) => /^  [0-9a-f]{8} /.test(z)).map((z) => z.trim().slice(0, 8));
+    expect(angeboten).toEqual([C.ablageSchluessel(ALT_BETREIBER).slice(-8)]);
     for (const code of ["DEMO-LEIT-UNG1", "DEMO-PLAN-ER01", "DEMO-BETR-EIB1"])
       expect((await K.kontoLesen(store, C.ablageSchluessel(code))).gesperrt, code).toBeFalsy();
     expect((await K.kontoLesen(store, C.ablageSchluessel(r2.erg.bn))).bestand).toBe("demo-schau");
@@ -296,7 +328,7 @@ describe.skipIf(!python && !ci)("zugaenge-erneuern.py", () => {
     expect(vn2).not.toBe(erster.vn);
 
     /* Lauf B: ab Schritt 3. Codes nicht abgelegt → neu erzeugt. Weiter bis 7; Abbruch direkt nach dem Sperren des alten
-       Betreibercodes (vor der Suche nach weiteren). Keine Raumfrage. */
+       Betreibercodes (W45: nach dem Sperren nach Kennung und der Probe mit dem alten Code). Keine Raumfrage. */
     const b = await lauf({ START: "3", VN: vn2, BA: erster.bn, CODES_ABGELEGT: "nein", ABBRUCH_WEITERE: "1",
       GEHEIM: JSON.stringify(a.erg.geheim), LETZTER: JSON.stringify(a.erg.letzter) });
     expect(b.erg, b.stdout + b.stderr + log.slice(-800)).toBeTruthy();
@@ -357,5 +389,224 @@ describe.skipIf(!python && !ci)("zugaenge-erneuern.py", () => {
     expect(q).toMatch(/norm\(alt\) == norm\(bn\)/);
     expect(q).toMatch(/v\.get\("kennung"\) != eigen/);
     expect(q).toMatch(/not z\.get\("eigen"\)/);
+  });
+});
+
+/* W45 (unabhängiges Review E-8): L1–L4 ohne Server, über das Gerüst EINHEIT mit aufzeichnender Netzattrappe. */
+describe.skipIf(!python && !ci)("zugaenge-erneuern.py – Review W45", () => {
+  const LOESCHEN = "\x1b[2J\x1b[3J";
+
+  it("L1: Strg-C oder EOF, während ein Geheimnis steht, leert den Bildschirm; Wiederaufnahmehinweis folgt", () => {
+    for (const [fn, aufruf, fehler] of [
+      ["schluessel_zeigen", `m.schluessel_zeigen("NEUER VERWALTERSCHLÜSSEL", "GEHEIM-WERT-0001")`, "KeyboardInterrupt"],
+      ["geheimnis_zeigen", `m.geheimnis_zeigen("CENTRIC Verwalter neu", "GEHEIM-WERT-0001", "otpauth://totp/x?secret=GEHEIM-WERT-0001")`, "EOFError"],
+      ["codes_zeigen", `m.codes_zeigen("CENTRIC Betreiber neu", ["GEHEIM-WERT-0001"])`, "KeyboardInterrupt"],
+    ]) {
+      const r = einheit(`
+def frage(t):
+    m.aus(t)
+    raise ${fehler}()
+m.frage = frage
+def ablauf(start=None):
+    m.Z["schritt"] = 5
+    ${aufruf}
+m.ablauf = ablauf
+try:
+    m.main()
+except SystemExit as e:
+    fertig(status=e.code)
+`);
+      const e = ergebnis(r);
+      expect(e, fn + r.stdout + r.stderr).toBeTruthy();
+      expect(e.status, fn).toBe(130);
+      const aus = r.stdout.split("@@ERGEBNIS")[0];
+      expect(aus.lastIndexOf(LOESCHEN), fn + JSON.stringify(aus)).toBeGreaterThan(aus.lastIndexOf("GEHEIM-WERT-0001"));
+      expect(aus.slice(aus.lastIndexOf(LOESCHEN)), fn).toMatch(/Später mit Schritt 5\s+weitermachen/);
+    }
+  });
+
+  it("L1: der Code (auch ein Wiederherstellungscode) wird verdeckt gelesen, nie mit Echo", () => {
+    const r = einheit(`
+def frage(t):
+    raise RuntimeError("sichtbare Eingabe: " + t)
+m.frage = frage
+def verdeckt(t):
+    m.aus(t)
+    return "abcd-efgh-jklm-npqr"
+m.verdeckt = verdeckt
+fertig(code=m.code_holen("CENTRIC Verwalter neu", "die Prüfung"))
+`);
+    const e = ergebnis(r);
+    expect(e, r.stdout + r.stderr).toBeTruthy();
+    expect(e.code).toBe("ABCD-EFGH-JKLM-NPQR");
+    expect(r.stdout.split("@@ERGEBNIS")[0]).not.toMatch(/abcd-efgh|ABCD-EFGH/i);
+  });
+
+  const NETZ = `
+import http.server, threading, time
+class H(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def do_POST(self):
+        art = os.environ["ART"]
+        if art == "langsam": time.sleep(3)
+        self.send_response(200)
+        self.send_header("content-type", "text/html" if art == "html" else "application/json")
+        self.end_headers()
+        self.wfile.write(b"<html>Wartung</html>" if art == "html" else b"{}")
+    do_GET = do_POST
+srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+port = srv.server_address[1]
+m.frage = lambda t: "1"
+m.verdeckt = lambda t: "SYNTH-SCHLUESSEL-L2-0001"
+`;
+
+  it("L2: Netzfehler, TLS-Fehler, Zeitüberschreitung und 2xx ohne JSON brechen sauber ab, mit Wiederaufnahmehinweis, ohne Geheimnis", () => {
+    /* TLS: https gegen einen Klartext-Server; abgewiesene Verbindung: geschlossener Port. Beide über main(). */
+    for (const ziel of ["tls", "zu"]) {
+      const r = einheit(NETZ + `
+m.APP = "https://127.0.0.1:%d" % (port if "${ziel}" == "tls" else 9)
+try:
+    m.main()
+except SystemExit as e:
+    fertig(status=e.code)
+`, { ART: "json" });
+      const e = ergebnis(r);
+      expect(e, ziel + r.stdout + r.stderr).toBeTruthy();
+      expect(e.status, ziel).toBe(1);
+      expect(r.stdout, ziel).toMatch(/ABBRUCH in Schritt 1/);
+      expect(r.stdout, ziel).toMatch(/Netz/);
+      expect(r.stdout, ziel).toMatch(/Später mit Schritt 1\s+weitermachen/);
+      expect(r.stderr, ziel).not.toMatch(/Traceback/);
+      expect(r.stdout + r.stderr, ziel).not.toContain("SYNTH-SCHLUESSEL-L2-0001");
+    }
+    /* 2xx ohne JSON und Zeitüberschreitung (Zeitlimit hier 1 s, Server antwortet nach 3 s). */
+    for (const [art, muster] of [["html", /JSON/], ["langsam", /Zeit/]]) {
+      const r = einheit(NETZ + `
+m.APP = "http://127.0.0.1:%d" % port
+m.ZEITLIMIT = 1
+try:
+    m.ablauf(1)
+    fertig(abbruch=None)
+except m.Abbruch as e:
+    fertig(abbruch=str(e))
+`, { ART: art });
+      const e = ergebnis(r);
+      expect(e, art + r.stdout + r.stderr).toBeTruthy();
+      expect(e.abbruch, art).toMatch(muster);
+      expect(e.abbruch, art).not.toContain("SYNTH-SCHLUESSEL-L2-0001");
+    }
+  });
+
+  /* Gemeinsame Attrappe für Schritt 4, 7 und 8. */
+  const ATTRAPPE = (o) => `
+V = json.loads(${JSON.stringify(JSON.stringify(o.verwalter || []))})
+for v in V: v["kennung"] = kenn(v.pop("schluessel"))
+B = json.loads(${JSON.stringify(JSON.stringify(o.betreiber || []))})
+STAND = json.loads(${JSON.stringify(JSON.stringify(o.stand || {}))})
+m.code_holen = lambda e, z: "123456"
+m.frage = lambda t: (m.aus(t), "sperren" if "sperren" in t else "ja")[1]
+m.verdeckt = lambda t: (m.aus(t), ${JSON.stringify(o.alt || "")})[1]
+def anmelden(r):
+    if r.get("zweifaktorAktion") == "stand":
+        return tuple(STAND.get(r["zugangscode"], [401, {}]))
+    if r.get("zweifaktor"): return 200, {"token": "T"}
+    return 401, {"zweifaktor": "erforderlich"}
+def sperren(r):
+    for z in B:
+        if r.get("kennung") == z["kennung"]: z["gesperrt"] = True
+    return 200, {"gesperrt": 1}
+attrappe([
+    ("POST", "/einrichten/zweifaktor", (200, {"nachweis": "N"})),
+    ("GET", "/einrichten/verwalter", lambda r: (200, {"verwalter": V})),
+    ("DELETE", "/einrichten/verwalter", (200, {"ok": True})),
+    ("GET", "/einrichten/uebersicht", lambda r: (200, {"zugaenge": [{k: w for k, w in z.items() if k != "eigen"} for z in B]})),
+    ("GET", "/einrichten/umgebung", (200, {"umgebung": {"ursprungsschluessel": True}})),
+    ("GET", "/api/zugaenge-uebersicht", lambda r: (200, {"zugaenge": B})),
+    ("POST", "/api/anmelden", anmelden),
+    ("POST", "/api/zugang-sperren", sperren),
+    ("POST", "/api/abmelden", (200, {})),
+])
+m.Z.update(json.loads(${JSON.stringify(JSON.stringify(o.z || {}))}))
+try:
+    m.schritt${o.schritt}()
+    fertig(abbruch=None)
+except m.Abbruch as e:
+    fertig(abbruch=str(e))
+`;
+  const VA = { schluessel: "ALT-VERW-ALTE-R001", name: "CENTRIC Hauptverwalter 2", angelegt: "2026-09-01T10:00:00.000Z", zweifaktor: true, gesperrt: false };
+  const VN = { schluessel: "NEU-VERW-NEUE-R001", name: "Verwalter 2026-12-04", angelegt: "2026-12-04T10:00:00.000Z", zweifaktor: true, gesperrt: false };
+  const BA = { kennung: "aaaaaaaa", rolle: "betreiber", demo: false, name: "Betreiberkonsole", angelegt: "2026-09-14T20:48:55.000Z", gesperrt: false };
+  const BN = { kennung: "bbbbbbbb", rolle: "betreiber", demo: false, name: "Betreiber 2026-12-04", angelegt: "2026-12-04T10:05:00.000Z", gesperrt: false };
+  const DEMO = { kennung: "dddddddd", rolle: "betreiber", demo: true, name: "Demo betreiber", angelegt: "2026-12-04T11:00:00.000Z", gesperrt: false };
+
+  it("L3: Schritt 4 sperrt nicht, wenn der eingegebene „neue“ Schlüssel nicht der zuletzt ausgestellte ist", () => {
+    const r = einheit(ATTRAPPE({ schritt: 4, verwalter: [VA, VN], z: { vn: VA.schluessel } }));
+    const e = ergebnis(r);
+    expect(e, r.stdout + r.stderr).toBeTruthy();
+    expect(e.abbruch, r.stdout).toMatch(/nicht der zuletzt/);
+    expect(e.anfragen.filter((a) => a.methode === "DELETE")).toHaveLength(0);
+    /* Gegenprobe: mit dem neuen Schlüssel wird der alte gesperrt. */
+    const g = ergebnis(einheit(ATTRAPPE({ schritt: 4, verwalter: [VA, VN], z: { vn: VN.schluessel } })));
+    expect(g.abbruch).toBeNull();
+    expect(g.anfragen.filter((a) => a.methode === "DELETE")).toHaveLength(1);
+  });
+
+  it("L3: Schritt 7 sperrt nicht, wenn der angemeldete „neue“ Betreibercode nicht der zuletzt ausgestellte ist", () => {
+    const r = einheit(ATTRAPPE({ schritt: 7, betreiber: [{ ...BA, eigen: true }, { ...BN, eigen: false }],
+      stand: { "NEU-BETR-EIBE-R001": [200, { aktiv: true }] }, alt: "NEU-BETR-EIBE-R001", z: { bn: "ALT-BETR-EIBE-R001" } }));
+    const e = ergebnis(r);
+    expect(e, r.stdout + r.stderr).toBeTruthy();
+    expect(e.abbruch, r.stdout).toMatch(/nicht der zuletzt/);
+    expect(e.anfragen.filter((a) => a.pfad === "/api/zugang-sperren")).toHaveLength(0);
+  });
+
+  it("L3: Schritt 8 meldet nur JA, wenn der verbleibende Zugang der neue ist", () => {
+    /* Vertauscht: der neue Verwalterschlüssel und der neue Betreibercode sind gesperrt, die alten blieben. */
+    const r = einheit(ATTRAPPE({ schritt: 8, verwalter: [VA, { ...VN, gesperrt: true }],
+      betreiber: [BA, { ...BN, gesperrt: true }, DEMO], stand: { "ALT-BETR-EIBE-R001": [200, { aktiv: true }] },
+      z: { vn: VA.schluessel, bn: "ALT-BETR-EIBE-R001" } }));
+    const e = ergebnis(r);
+    expect(e, r.stdout + r.stderr).toBeTruthy();
+    expect(r.stdout).toMatch(/NEIN Verwalter/);
+    expect(r.stdout).toMatch(/NEIN Betreiber/);
+    expect(e.abbruch).toMatch(/Kontrolle nicht bestanden/);
+    /* Gegenprobe: richtig erneuert. */
+    const g = einheit(ATTRAPPE({ schritt: 8, verwalter: [{ ...VA, gesperrt: true }, VN],
+      betreiber: [{ ...BA, gesperrt: true }, BN, DEMO], stand: { "NEU-BETR-EIBE-R001": [200, { aktiv: true }] },
+      z: { vn: VN.schluessel, bn: "NEU-BETR-EIBE-R001" } }));
+    expect(g.stdout).toMatch(/JA +Verwalter: 1 aktiv/);
+    expect(g.stdout).toMatch(/JA +Betreiber \(demo-schau\): 1 aktiv/);
+    expect(ergebnis(g).abbruch).toBeNull();
+  });
+
+  it("L4: Schritt 7 schickt nie einen eingegebenen Code zum Sperren; gesperrt werden nur Betreibercodes im Betreiberraum", () => {
+    const sperrAnfragen = (e) => e.anfragen.filter((a) => a.pfad === "/api/zugang-sperren");
+    /* Versehentlich ein Leitungscode eines Kunden eingefügt (meldet sich mit „stand“ als aktiv). */
+    const r = einheit(ATTRAPPE({ schritt: 7, betreiber: [BA, { ...BN, eigen: true }, DEMO],
+      stand: { "KUND-ENLE-ITUN-G001": [200, { aktiv: false, ausstehend: false }] }, alt: "KUND-ENLE-ITUN-G001",
+      z: { bn: "NEU-BETR-EIBE-R001" } }));
+    const e = ergebnis(r);
+    expect(e, r.stdout + r.stderr).toBeTruthy();
+    expect(e.abbruch, r.stdout).toMatch(/gilt noch/);
+    for (const a of sperrAnfragen(e)) {
+      expect(a.rumpf.code, JSON.stringify(a)).toBeUndefined();
+      expect(a.rumpf.kennung).toBe(BA.kennung);
+    }
+    /* Ein Code ohne zweiten Faktor (etwa Mitarbeiter, „stand“ → 400): kein Betreibercode, nichts gesperrt. */
+    const mi = ergebnis(einheit(ATTRAPPE({ schritt: 7, betreiber: [BA, { ...BN, eigen: true }],
+      stand: { "MITA-RBEI-TERX-0001": [400, { fehler: "Einen zweiten Faktor gibt es nur für …" }] }, alt: "MITA-RBEI-TERX-0001",
+      z: { bn: "NEU-BETR-EIBE-R001" } })));
+    expect(mi.abbruch).toMatch(/kein Betreibercode/);
+    expect(sperrAnfragen(mi)).toHaveLength(0);
+    /* Der richtige alte Code: gesperrt über seine Kennung, danach meldet er sich nicht mehr (403). */
+    const g = einheit(ATTRAPPE({ schritt: 7, betreiber: [BA, { ...BN, eigen: true }, DEMO],
+      stand: { "ALT-BETR-EIBE-R001": [200, { aktiv: true }] }, alt: "ALT-BETR-EIBE-R001", z: { bn: "NEU-BETR-EIBE-R001" } })
+      .replace("def sperren(r):", "def sperren(r):\n    STAND['ALT-BETR-EIBE-R001'] = [403, {}]"));
+    const ge = ergebnis(g);
+    expect(ge, g.stdout + g.stderr).toBeTruthy();
+    expect(ge.abbruch, g.stdout).toBeNull();
+    expect(g.stdout).toMatch(/Alter Betreibercode gesperrt/);
+    expect(sperrAnfragen(ge).map((a) => a.rumpf)).toEqual([{ kennung: BA.kennung }]);
   });
 });

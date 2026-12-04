@@ -1,18 +1,23 @@
 # E-8 Zugangserneuerung – Ablauf
 
-Stand 04.12.2026 (W43). Lokale Generalprobe gegen `server.mjs` im production-Modus, alle acht Schritte und Abbrüche: grün.
+Stand 04.12.2026 (W45, nach unabhängigem Review). Lokale Generalprobe gegen `server.mjs` im production-Modus, alle acht Schritte, Abbrüche und Strg-C bei angezeigtem Geheimnis: grün.
 Ausführlich: [BETREIBER-ZUGAENGE-ERNEUERN.md](../BETREIBER-ZUGAENGE-ERNEUERN.md).
 
 ## A. Koordinator vorher
 1. Sicherung von Hand: `~/centric-sicherung/sicherung-ausser-haus.sh`, Exit 0.
 2. Auf den VPS nach `~/` kopieren und mit `sha256sum` prüfen:
-   - `deploy/betreiber/zugaenge-erneuern.py`: `f5e286562b69303f3aed5e13b74ca7d4e671f6bcadfac3bc9e5a536a02fc6340`
+   - `deploy/betreiber/zugaenge-erneuern.py`: `7d63626f4aa9c8052bbfdd0bcb4572471c1822a3d5d2848853891912bac04f18`
    - `deploy/betreiber/zugaenge-kontrolle.mjs`: `aef7f09e3adfd5a394fb0f8ab63291013492edaa8379069443f4197f097b03d4`
 3. Das abgelöste Skript `~/verwalter-erneuern.py` (5d2dde30…) vom VPS löschen. `command -v tmux` muss etwas ausgeben.
 4. `CENTRIC_ADMIN` bleibt bis D3 in der `.env`. Das ist der Rückweg.
 
 ## B. Betreiber (Termius, etwa 20 Minuten)
 Bereithalten: den Passwortmanager mit „Hauptverwalter 2“ und dem bisherigen Betreibercode.
+
+**Vorher:** Sitzungsprotokoll in Termius aus (Einstellung prüfen). Ein eingeschaltetes Protokoll zeichnet alles auf, was
+auf dem Bildschirm erscheint: Schlüssel, Geheimnisse, otpauth-Adressen und Wiederherstellungscodes. Das Leeren des
+Bildschirms und `tmux kill-session` löschen ein solches Protokoll nicht.
+
 `tmux new -A -s e8`, dann `python3 ~/zugaenge-erneuern.py`.
 
 | Auf dem Bildschirm | Du gibst ein |
@@ -25,17 +30,21 @@ Bereithalten: den Passwortmanager mit „Hauptverwalter 2“ und dem bisherigen 
 | `Noch aktiv (werden gesperrt)` | Code, `sperren`, Code |
 | `NEUER BETREIBERCODE` | in den Passwortmanager, `ja`, `Probe` |
 | Geheimnis, dann 10 Wiederherstellungscodes | App, `ja`, Code; die Codes in den Passwortmanager, `ja` |
-| `Code:`, dann `Bisheriger Betreibercode` | Code; den alten Code einfügen |
+| `Code (verdeckt):`, dann `Bisheriger Betreibercode` | Code; den alten Code einfügen |
+| `Aktive Betreibercodes … (werden gesperrt)` | prüfen: der alte („Betreiberkonsole“), dazu höchstens verlorene neue; dann `sperren` |
 | Kontrolle: `JA`, `JA`, `OFFEN Ursprungsschlüssel` | fertig; die vier Zeilen dem Koordinator melden |
 
-Insgesamt sind es 20 Eingaben, davon 7 Codes aus der App. Jeder Code muss neu sein; zeigt die App noch denselben, wartest du bis zu 30 Sekunden.
+Insgesamt sind es 21 Eingaben, davon 7 Codes aus der App. Codes werden verdeckt eingegeben (nichts erscheint). Jeder Code muss neu sein; zeigt die App noch denselben, wartest du bis zu 30 Sekunden.
 
 **Authenticator-App:**
 - Drei neue Einträge: „CENTRIC Verwalter alt“, „CENTRIC Verwalter neu“ und „CENTRIC Betreiber neu“.
 - Anlegen jeweils über „Schlüssel eingeben“ mit dem Geheimnis.
 - Die alten Einträge löschst du erst, wenn die Anmeldung in der Betreiberkonsole mit dem neuen Code und „Betreiber neu“ geklappt hat.
 
-Zum Schluss: `tmux kill-session -t e8`.
+Zum Schluss:
+- `tmux kill-session -t e8`. Das löscht nur den Verlauf in tmux, nicht ein Sitzungsprotokoll von Termius.
+- Zwischenablage leeren: Das Telefon hält den zuletzt kopierten Schlüssel oder Code fest. Einen harmlosen Text kopieren
+  und, falls vorhanden, den Verlauf der Zwischenablage (Tastatur-App) leeren.
 
 ## C. Abbruch und Wiederaufnahme
 - Verbindung weg: Termius neu öffnen und `tmux attach -t e8` eingeben. Es geht am selben Bildschirm weiter.
@@ -44,6 +53,9 @@ Zum Schluss: `tmux kill-session -t e8`.
   - Bei `Wiederherstellungscodes abgelegt?` mit `nein` antworten, dann entstehen neue.
   - Schritt 7 geht weiter, wenn der alte Code schon gesperrt ist.
 - Gesperrt wird erst, wenn der neue Zugang einen Faktor hat, die Probe aus dem Passwortmanager bestanden ist und ein frischer Code aus der App vorliegt.
+- Gesperrt wird nur, wenn der eigene Zugang der zuletzt ausgestellte ist. Sonst meldet das Skript „nicht der zuletzt ausgestellte“: mit dem neuesten Schlüssel bzw. Code wiederholen.
+- Schritt 7 sperrt nur Betreibercodes im Betreiberraum, nach Kennung. Der eingefügte alte Code dient nur als Probe; ein versehentlich eingefügter Kundencode wird nicht gesperrt.
+- Strg-C oder Verbindungsabbruch, während ein Geheimnis steht: Der Bildschirm wird geleert. Netzfehler enden mit „ABBRUCH … mit Schritt N weitermachen“.
 - Bei `Der Server bremst` nichts tun. Das Skript wartet selbst.
 
 ## D. Koordinator danach (ohne Geheimnisse)
