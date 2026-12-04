@@ -36,7 +36,7 @@ Art der Lücke: **technisch** · **fachliche Abnahme** (Betreiber/Kunde) · **re
 | M4 Bereichsplan | ja | teilweise | kein Paket im Prüfbetrieb (E-2-Sperre live belegt) | Live-Prüfung |
 | M5 Pflegequalifikationen | ja | teilweise | Besetzungswerte je Niveau Q3 b, geprüfte Vorlagen Q1 | fachliche Abnahme · Live-Prüfung |
 | M6 Bereitschaftsdienst | ja | teilweise | ~~Grenze ohne Maske~~ (E-3 in W56 übernommen) · Stundenkonto WP-22, Opt-out R3, Ruhezeit R4 | fachliche Abnahme · Live-Prüfung |
-| M7 Geteilte Dienste | ja | teilweise | ~~Grenze ohne Maske~~ (E-3 übernommen) · ~~Stempeln je Abschnitt D-2~~ (W56, Abschnitt 4) · Lohnexport der Modulzeiten · ein Paar über die Lücke | fachliche Abnahme · Live-Prüfung |
+| M7 Geteilte Dienste | ja | teilweise | ~~Grenze ohne Maske~~ (E-3 übernommen) · ~~Stempeln je Abschnitt D-2~~ (W56, Abschnitt 4) · Lohnexport der Modulzeiten · ~~ein Paar über die Lücke~~ (Prüffall, Entscheidung 04.12. Nr. 3, Abschnitt 6) | fachliche Abnahme · Live-Prüfung |
 | M8 Funktionsdienste | ja | teilweise | kein Paket im Prüfbetrieb | Live-Prüfung |
 | M9 Rotationen | ja | teilweise | Versetzung § 99 BetrVG RO-1/RO-2, tagesgenaue Sicht RO-3 | rechtlich · Live-Prüfung |
 | M10 Anlagenbindung | ja | teilweise | kein Paket im Prüfbetrieb | Live-Prüfung |
@@ -117,3 +117,8 @@ Belege: `pruefungen/w56-review.test.js`, `pruefungen/w56-d2-stempeln-abschnitte.
 | 2 | Ruhezeit § 5 ab dem Ende des ersten Abschnitts | `ruhezeitStunden` ab dem Ende des zweiten; `regelHinweise` kennt `zweiterAbschnitt` (auch am Nachbartag) |
 | 5 | Korrektur nahm `zweiterAbschnitt` ohne Modul-/Geteilt-Prüfung an | neu oder geändert nur mit `geteilterPlanDienst`; ein gespeicherter bleibt, entfernen geht immer |
 | 6 | `nachtMinuten`/`nachtAnteil` ohne zweiten Abschnitt | beide zählen ihn; Zuschläge zählen ihn weiter genau einmal (eigene Lage, Rechenstand) |
+
+Nachtrag (Betreiberentscheidung 04.12.2026 11:00 Nr. 3): Ein einzelnes Stempelpaar über die Unterbrechung des geplanten geteilten
+Dienstes (Beginn bis zum Ende des ersten Abschnitts, Ende ab dem Beginn des zweiten; Modul wirkt) ergibt eine Ist-Zeit zur Prüfung
+(`GETEILT_PRUEFEN`, `paarUeberLuecke`). Stempel unverändert, keine Kürzung, keine Pause gebucht, kein zweites Paar danach; die Leitung
+klärt über die Korrektur (zwei Abschnitte oder durchgehend). Belege: `pruefungen/w56-d2-stempeln-abschnitte.test.js`.

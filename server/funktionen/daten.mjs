@@ -78,7 +78,7 @@ import { zustellen, pushSchluessel, geraetAbmelden, geraetAusRumpf, personBerein
 import { auskunftBauen, auskunftQuelleLeitung, protokollZurPerson, kontoFuerAuskunft, AUSKUNFT_FUER_ANDERE } from "../lib/auskunft.mjs";
 import { modulProtokollZeilen, bestandOhneModuleinstellungen, BRANCHENMODULE, bestandGrenzenFehler, GRENZE_UNGUELTIG_CODE } from "../lib/branchenmodule.mjs";
 import { wachbuchAnhaengen, wachbuchEintragRolle, WACHBUCH_RUMPF_MAX, WB } from "../lib/modul-wachbuchweg.mjs";
-import { zweitesPaar, zweitesPaarGrenze, erfassungZweiterAbschnitt } from "../lib/modul-stempelabschnitt.mjs";
+import { zweitesPaar, zweitesPaarGrenze, erfassungZweiterAbschnitt, paarUeberLuecke, GETEILT_PRUEFEN } from "../lib/modul-stempelabschnitt.mjs";
 import { bereichsprotokollArchivieren, bereichsprotokollArchivierbar, ARCHIV_ENTFERNEN_FREIGEGEBEN, ARCHIV_ENTFERNEN_GESPERRT,
   bereichsArchivBeantragen, bereichsArchivBestaetigen, bereichsArchivZurueckziehen, ARCHIV_VIER_AUGEN_PFLICHT } from "../lib/modul-bereichsplan.mjs";
 import { planerAktion, planerAktionErlaubt, rueckgaengigListeAusgeben } from "../lib/planer-aktion.mjs";
@@ -2802,6 +2802,9 @@ async function behandeln(req, context, ctx) {
           const pauseZuLangSt = mitErfassung && !dauerNull && !uhrAbweichend && !!alt.start && wirksamePauseSt > 0
             && pauseZuLang(alt.start, zeit, wirksamePauseSt, String(datum));
           if (pauseZuLangSt) markieren("PAUSE_ZU_LANG");
+          /* Betreiberentscheidung 04.12.2026 11:00 Nr. 3: ein Paar über die Unterbrechung des geplanten geteilten Dienstes
+             (Modul wirkt) ist ein Prüffall. Stempel unverändert, keine Kürzung, keine erfundene Pause — Klärung über die Korrektur. */
+          const ueberLuecke = mitErfassung && !!paarUeberLuecke(m, person, String(datum), alt.start, zeit, neu.endeDatum);
           /* Keine Hinweise aus Uhrzeiten, die die Dauer nicht wiedergeben (Dauer 0, Herbstnacht — WP-14b M2). */
           const hinweise = mitErfassung && !dauerNull && !uhrAbweichend && !pauseZuLangSt && alt.start
             ? regelHinweise(m, person.id, String(datum), { start: alt.start, ende: zeit,
@@ -2858,6 +2861,9 @@ async function behandeln(req, context, ctx) {
                 : pauseZuLangSt
                 ? { start: neu.start, ende: zeit, bestaetigt: false, ...(ungeplant ? { ungeplant: true } : {}),
                   grund: `PAUSE_ZU_LANG: Pause ${wirksamePauseSt} min bei ${Math.round(dauerMin)} min Anwesenheit — Zeiten und Pause bitte über die Korrektur eintragen` }
+                : ueberLuecke
+                ? { start: neu.start, ende: zeit, bestaetigt: false,
+                  grund: `${GETEILT_PRUEFEN}: ein Stempelpaar über die Unterbrechung des geteilten Dienstes — Abschnitte oder durchgehende Arbeit bitte über die Korrektur klären` }
                 : ungeplant
                 ? { start: neu.start, ende: zeit, bestaetigt: false, ungeplant: true,
                   grund: `UNGEPLANT: ${Math.round(dauerMin / 6) / 10} Stunden ohne geplanten Dienst${langerDienst ? " (länger als 12 Stunden)" : ""} — Leitung bestätigt` }
