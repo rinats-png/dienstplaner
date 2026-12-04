@@ -1,0 +1,90 @@
+/* ==========================================================================
+   W57 — A5 nach der Betreiberentscheidung 04.12.2026 Nr. 7 (Art. 15 DSGVO)
+
+   Daten Dritter stehen in der Auskunft nur im erforderlichen Zusammenhang eigener Anträge und an die Person gerichteter
+   Mitteilungen. Keine pauschale Offenlegung; Rechte Dritter (Art. 15 Abs. 4) im Einzelfall über die Leitung; keine
+   erfundene abschließende Rechtsfreigabe im Text.
+   Geprüft an auskunftBauen (beide Umfänge: Selbstauskunft und die Auskunft, die die Leitung der Person aushändigt).
+   ========================================================================== */
+import { describe, it, expect, beforeAll } from "vitest";
+
+let auskunftBauen;
+beforeAll(async () => { ({ auskunftBauen } = await import("../server/lib/auskunft.mjs")); });
+
+const ICH = "p-ich", DRITT = "p-dritt", LEITUNG = "p-leitung";
+const DRITTNAME = "Drittname";
+function betrieb() {
+  return {
+    id: "m1", name: "Erfunden GmbH",
+    personen: [
+      { id: ICH, vorname: "Ida", nachname: "Ich", rolle: "mitarbeiter" },
+      { id: DRITT, vorname: "Dora", nachname: DRITTNAME, rolle: "mitarbeiter" },
+      { id: LEITUNG, vorname: "Lea", nachname: "Leitname", rolle: "leitung" },
+    ],
+    einstempeln: {
+      [`${ICH}|2027-01-05`]: { start: "06:00", ende: "14:00",
+        korrekturen: [{ id: "k1", vorher: { start: "06:00" }, nachher: { start: "06:10" }, wer: { personId: LEITUNG, name: "Lea Leitname", rolle: "leitung" }, wann: "2027-01-06T08:00:00Z", grund: "Uhr" },
+          { id: "k2", vorher: { start: "06:10" }, nachher: { start: "06:05" }, wer: { personId: ICH, name: "Ida Ich", rolle: "mitarbeiter" }, wann: "2027-01-07T08:00:00Z", grund: "selbst" }],
+        /* Eigener Antrag: wer entschieden hat, gehört zum Zusammenhang des eigenen Antrags (bleibt). */
+        antraege: [{ id: "a1", von: { personId: ICH, name: "Ida Ich", rolle: "mitarbeiter" }, status: "genehmigt",
+          entschieden: { durch: { personId: LEITUNG, name: "Lea Leitname", rolle: "leitung" }, wann: "2027-01-06T09:00:00Z" } }] },
+    },
+    krankmeldungen: [{ id: "k-1", personId: ICH, von: "2027-01-10", bis: "2027-01-11", status: "endgueltig",
+      verlauf: [{ schritt: "eingegangen", von: ICH, rolle: "mitarbeiter", zeit: "2027-01-10T06:00:00Z" },
+        { schritt: "endgueltig", von: LEITUNG, rolle: "leitung", zeit: "2027-01-10T09:00:00Z" }] }],
+    anfragen: [
+      /* eigener Antrag mit Interessentin (Dritte im Zusammenhang des eigenen Antrags: bleibt) */
+      { id: "t-eigen", typ: "tausch", personId: ICH, von: "2027-01-20", bis: "2027-01-20", status: "offen", text: "Tausch?", interessenten: [DRITT] },
+      /* fremder Antrag, in dem ich Partnerin bin: nur das Gerüst, ohne Kennung der antragstellenden Person */
+      { id: "t-fremd", typ: "tausch", personId: DRITT, partnerId: ICH, von: "2027-01-22", bis: "2027-01-22", status: "offen", text: "geheim", antwort: "x" },
+    ],
+    nachrichten: [{ id: "n1", personId: ICH, art: "antragEntschieden", titel: "Tausch", text: `${DRITTNAME} hat zugesagt.` }],
+    abwesenheiten: [], abweichungen: {}, erfassung: {}, aenderungen: [], bestaetigungen: [], protokoll: [],
+    einstellungen: {},
+  };
+}
+
+const ohneErlaubtes = (a) => {
+  const { mitteilungen: _m, antraege, stempel, ...rest } = a;
+  return { ...rest, antraege: antraege.filter((x) => x.personId !== ICH),
+    stempel: stempel.map(({ antraege: _a, ...s }) => s) };
+};
+
+describe("A5: Dritte nur in eigenen Anträgen und Mitteilungen an die Person", () => {
+  for (const umfang of ["selbst", "leitung"]) {
+    it(`${umfang}: außerhalb der erlaubten Zusammenhänge keine Kennung und kein Name einer anderen Person`, () => {
+      const m = betrieb();
+      const a = auskunftBauen(m, m.personen[0], { raum: "r1", erstellt: "2027-02-01T10:00:00Z", umfang, eigeneSicht: m });
+      const roh = JSON.stringify(ohneErlaubtes(a));
+      for (const x of [DRITT, DRITTNAME, LEITUNG, "Leitname"]) expect(roh, x).not.toContain(x);
+      /* Wer eine Zeit korrigiert oder eine Krankmeldung bearbeitet hat: nur die Rolle. Die eigenen Handlungen bleiben. */
+      const k = a.stempel[0].korrekturen;
+      expect(k[0].wer).toEqual({ rolle: "leitung" });
+      expect(k[1].wer).toEqual({ personId: ICH, name: "Ida Ich", rolle: "mitarbeiter" });
+      expect(a.krankmeldungen[0].verlauf.map((v) => v.von ?? null)).toEqual([ICH, null]);
+      expect(a.krankmeldungen[0].verlauf[1].rolle).toBe("leitung");
+      /* Fremder Antrag, in dem ich Partnerin bin: Gerüst ohne die antragstellende Person, ohne Text und Antwort. */
+      const fremd = a.antraege.find((x) => x.id === "t-fremd");
+      expect(fremd).toEqual({ id: "t-fremd", typ: "tausch", von: "2027-01-22", bis: "2027-01-22", status: "offen", partnerId: ICH, fremderAntrag: true });
+    });
+
+    it(`${umfang}: eigener Antrag und Mitteilung an die Person bleiben vollständig`, () => {
+      const m = betrieb();
+      const a = auskunftBauen(m, m.personen[0], { raum: "r1", erstellt: "2027-02-01T10:00:00Z", umfang, eigeneSicht: m });
+      expect(a.antraege.find((x) => x.id === "t-eigen").interessenten).toEqual([DRITT]);
+      expect(a.mitteilungen[0].text).toContain(DRITTNAME);
+      expect(a.stempel[0].antraege[0].entschieden.durch.personId).toBe(LEITUNG);
+    });
+  }
+
+  it("Hinweis: nennt die Regel und den Weg für Ausnahmefälle; keine erfundene Rechtsfreigabe", () => {
+    const m = betrieb();
+    for (const umfang of ["selbst", "leitung"]) {
+      const a = auskunftBauen(m, m.personen[0], { raum: "r1", erstellt: "2027-02-01T10:00:00Z", umfang, eigeneSicht: m });
+      expect(a.drittdaten).toMatch(/eigenen Anträgen/);
+      expect(a.drittdaten).toMatch(/Mitteilungen an dich|an die Person gerichtete/);
+      expect(a.drittdaten).toMatch(/Leitung/);
+      expect(JSON.stringify(a)).not.toMatch(/rechtlich (geprüft|freigegeben)|abschließend (geprüft|freigegeben)/i);
+    }
+  });
+});
