@@ -305,13 +305,29 @@ const NACHTRAG_W38_HEUTE = [
    ]
   ];
 
+/** Bewusste Abweichung (W38, 2026-12-04, Auftrag des Koordinators: Telefon Mein Plan näher an Referenz 44): MKarte mit
+ *  ton="warn" (einzige Verwendung: „n Zeiten bestätigen“ in „Mein Plan“) als gefülltes Band in der Hinweisfläche
+ *  (C.warnLight, Token) und flacher (Innenabstand 2px 14px statt 16) wie die Referenz. Kein Radius, keine neue Farbe,
+ *  kein neuer Inline-Stil; Text, Bedienung (Karte öffnet die Zeiten) unverändert. Wird als Allererstes wörtlich
+ *  zurückgenommen (jede Stelle genau einmal). */
+const NACHTRAG_W38_PLAN = [
+   [
+    "style={{ background: ton === \"warn\" ? C.warnLight : C.flaeche,",
+    "style={{ background: C.flaeche,"
+   ],
+   [
+    "padding: ton === \"warn\" ? \"2px 14px\" : 16, marginBottom: 10,",
+    "padding: 16, marginBottom: 10,"
+   ]
+  ];
+
 /** Heutiger mobil.jsx-Quelltext mit den alten Werten der Tabelle zurückgesetzt (und dem Nachtrag zurückgenommen). */
 function rueckgerechnetMobil() {
   const stellen = TELEFON_ZUORDNUNG[MOBIL];
   let i = 0;
   let roh = lies(MOBIL);
-  for (const [neu, alt] of NACHTRAG_W38_HEUTE) {
-    if (roh.split(neu).length !== 2) throw new Error("Nachtrag W38 Heute nicht genau einmal: " + neu.slice(0, 60));
+  for (const [neu, alt] of [...NACHTRAG_W38_HEUTE, ...NACHTRAG_W38_PLAN]) {
+    if (roh.split(neu).length !== 2) throw new Error("Nachtrag W38 nicht genau einmal: " + neu.slice(0, 60));
     roh = roh.replace(neu, () => alt);
   }
   for (const [neu, alt] of NACHTRAG_P18_10C) {

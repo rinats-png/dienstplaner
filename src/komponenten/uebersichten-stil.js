@@ -257,7 +257,7 @@ button.uv-zelle{cursor:pointer;}
 .uv-einst-zeile:first-of-type{margin-top:4px;}
 .uv-einst-zeile .titel{font-size:14.5px; font-weight:600;}
 .uv-einst-zeile .text{font-size:12.5px; color:var(--st-dim); margin-top:2px; line-height:1.45;}
-.uv-pw{gap:10px; margin:0 0 14px;}
+.uv-pw{gap:8px; margin:0 0 14px;}
 .uv-pw-kopf{display:flex; align-items:center; gap:10px;}
 .uv-pw-kopf > div{flex:1;} .uv-pw-kopf b{display:block; font-size:24px; font-weight:650; letter-spacing:-.02em;}
 .uv-pw-tag{flex-direction:row; align-items:center; gap:14px; padding:12px 16px; border:0; text-align:left; font-family:inherit;

@@ -54,9 +54,9 @@ export const M_TABS = [
 
 /* ------------------------------- Bausteine ------------------------------- */
 export const MKarte = ({ children, onClick, ton, style }) => (
-  <div {...klickbar(onClick)} style={{ background: C.flaeche,
+  <div {...klickbar(onClick)} style={{ background: ton === "warn" ? C.warnLight : C.flaeche,
     border: `1px solid ${ton === "danger" ? `${C.danger}66` : ton === "warn" ? `${C.warn}66` : C.line}`,
-    borderRadius: "var(--v4-r-gross)", padding: 16, marginBottom: 10, cursor: onClick ? "pointer" : "default",
+    borderRadius: "var(--v4-r-gross)", padding: ton === "warn" ? "2px 14px" : 16, marginBottom: 10, cursor: onClick ? "pointer" : "default",
     boxShadow: "var(--schatten)", ...style }}>{children}</div>);
 
 /* zeiger: Zeile ohne eigene Bedienung in einer bedienbaren Karte (WP-40, kein Knopf im Knopf) behält den Zeiger. */
