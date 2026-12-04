@@ -722,7 +722,12 @@ let tBetreiber = null;
   pruef("Seine Zugangscodes führen ins Leere", selbstAnm.status === 401, `Status ${selbstAnm.status}`);
   const selbstFrei = await post("bestand-anlegen", tBetr2, JSON.stringify({ bestand: selbstD.raum,
     inhalt: { version: 5, stand: 1, mandanten: [{ id: "m-frei", name: "Frei" }] } }));
-  pruef("Und der Raum ist wieder frei", selbstFrei.status === 200, `Status ${selbstFrei.status}`);
+  /* W60: Seit S-7/Review W14 I-1 (8c1d9652, raumkennung.mjs) nimmt der Server die Vorsilbe „t-“ von außen nie an (400). Der
+     Server prüft „belegt“ (409) VOR der Kennung: 400 mit dem Grund der Vorsilbe heißt also, der Raum ist frei. */
+  const selbstFreiD = await selbstFrei.json().catch(() => ({}));
+  pruef("Und der Raum ist wieder frei (nicht belegt; „t-“ bleibt dem Selbststart vorbehalten)",
+    selbstFrei.status === 400 && /Vorsilbe „t-“/.test(String(selbstFreiD.fehler || "")),
+    `Status ${selbstFrei.status} ${selbstFreiD.fehler || ""}`);
   await post("raum-loeschen", tBetr2, JSON.stringify({ bestand: selbstD.raum, bestaetigung: selbstD.raum }));
 
   /* Sperren über die öffentliche Demo-Kennung und die gekürzte Kennung —
