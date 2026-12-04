@@ -195,6 +195,40 @@ export const folgemonateAn = () => process.env.CENTRIC_LOHN_FOLGEMONATE === "tru
 /** W9-Lohn 8: Klärungsvorgang für nicht reproduzierbare Zeilen. Nur genau "true". */
 export const klaerungAn = () => process.env.CENTRIC_LOHN_KLAERUNG === "true";
 
+/* --------------------------------------------------------------------------
+   S7 NACH BETREIBERENTSCHEIDUNG 04.12.2026 NR. 8 (W47) — zweite Freigabe als Standard
+
+   CENTRIC_LOHN_FREIGABE_STANDARD_AB  Stichtag JJJJ-MM (Abrechnungsmonat). Für Abrechnungsmonate ab dem Stichtag gelten
+                 zweite Freigabe des ersten Lohnexports, Storno und Neubuchung und die Kennzeichnung veralteter Folgemonate
+                 ohne die Einzelschalter — für alle Betriebe, ohne Abwahl je Betrieb. Monate davor laufen wie bisher (kein
+                 Betrieb wird mitten im Monat überrascht). Ohne gültigen Wert, oder vor LOHN_FREIGABE_STANDARD_FRUEHESTENS:
+                 keine Wirkung. Die Einzelschalter (genau `true`) wirken daneben unverändert für alle Monate.
+   CENTRIC_LOHN_AUSNAHME_GESETZLICH  Ausnahmeweg bei genau einer freigabeberechtigten Person: nur für Korrekturrevisionen mit
+                 Anlass „gesetzlich“, mit Pflichtbegründung und Protokoll (lib/monatsabschluss.mjs abschliessen). Nur genau
+                 `true`; vor der Aktivierung gesonderte sicherheitliche und fachliche Prüfung (Nr. 8).
+   -------------------------------------------------------------------------- */
+/** Frühester zulässiger Stichtag: der erste Monat nach Umsetzung — ein Stichtag in einem schon laufenden oder vergangenen
+    Monat würde abgeschlossene, noch nicht exportierte Monate nachträglich ändern. */
+export const LOHN_FREIGABE_STANDARD_FRUEHESTENS = "2027-01";
+const MONAT_JJJJ_MM = /^\d{4}-(0[1-9]|1[0-2])$/;
+/** Der gültige Stichtag des Standards (JJJJ-MM) oder null. */
+export const lohnFreigabeStandardAb = () => {
+  const v = process.env.CENTRIC_LOHN_FREIGABE_STANDARD_AB;
+  return typeof v === "string" && MONAT_JJJJ_MM.test(v) && v >= LOHN_FREIGABE_STANDARD_FRUEHESTENS ? v : null;
+};
+/** Gilt der Standard für den Abrechnungsmonat `monat` (JJJJ-MM)? */
+export const lohnStandardFuer = (monat) => {
+  const ab = lohnFreigabeStandardAb();
+  return ab !== null && typeof monat === "string" && MONAT_JJJJ_MM.test(monat) && monat >= ab;
+};
+/** Gilt der Standard für den laufenden Monat (Berlin)? Für monatsunabhängige Wege (Oberfläche, Personenpflege). */
+export const lohnStandardJetzt = () => lohnStandardFuer(new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Berlin" }).slice(0, 7));
+export const zweiteFreigabeFuer = (monat) => zweiteFreigabeAn() || lohnStandardFuer(monat);
+export const stornoFuer = (monat) => stornoAn() || lohnStandardFuer(monat);
+export const folgemonateFuer = (monat) => folgemonateAn() || lohnStandardFuer(monat);
+/** Ausnahmeweg für gesetzliche Berichtigungen (Nr. 8). Nur genau "true"; Vorgabe aus. */
+export const ausnahmeGesetzlichAn = () => process.env.CENTRIC_LOHN_AUSNAHME_GESETZLICH === "true";
+
 /**
  * Was GET /api/bestand der Oberfläche über die Lohnschalter sagt — nur die eingeschalteten, sonst null (keine Angabe).
  * Nur für Leitung, Planung und Kundenrolle; die übrigen sehen Lohnarten und Abschlussaktionen ohnehin nicht.
@@ -208,8 +242,8 @@ export function lohnSchalterFuer(rolle) {
   if (lohnartenEditorAn()) aus.lohnartenEditor = true;
   if (mehrarbeitWahlAn()) aus.mehrarbeitWahl = true;
   if (zuschlagsbasisAn()) aus.zuschlagsbasis = true;
-  if (zweiteFreigabeAn()) aus.zweiteFreigabe = true;
-  if (stornoAn()) aus.storno = true;
+  if (zweiteFreigabeAn() || lohnStandardJetzt()) aus.zweiteFreigabe = true;
+  if (stornoAn() || lohnStandardJetzt()) aus.storno = true;
   return Object.keys(aus).length ? aus : null;
 }
 
