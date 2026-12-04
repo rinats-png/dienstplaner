@@ -33,7 +33,8 @@ import { fachpruefungUebermittlung, sperrendeBefunde, letzteLaufzeit } from "./s
 import { EINWILLIGUNG_ARTEN } from "./schutzpruefung.mjs";
 import { branchenmoduleZusammen, moduleinstellungenVerwerfen } from "./branchenmodule.mjs";
 import { kiSteuerungZusammen, kiSteuerungVerwerfen, kiPauseDurchBetriebsrat, betriebsratKontenSperre } from "./ki-steuerung.mjs";
-import { kiBetriebsratPauseAn, zweiteFreigabeAn, lohnStandardJetzt, ausnahmeGesetzlichAn, lohnfreigabePersonAn } from "./schalter.mjs";
+import { kiBetriebsratPauseAn, zweiteFreigabeAn, lohnStandardJetzt, ausnahmeGesetzlichAn, lohnfreigabePersonAn, lohnartenEditorAn } from "./schalter.mjs";
+import { zuschlagsregelnAusGespeichert } from "./zuschlagsregeln.mjs";
 import { einzelrechtGueltig, lohnfreigabeAusGespeichert, lohnfreigabeVerwerfen } from "./lohnfreigabe-person.mjs";
 import { paketfelderGeprueft, preisgestaltungFuerKunde } from "./paketstand.mjs";
 import { preisfelderNeu, preisfelderAusGespeichert, buchungPreisversionPruefen } from "./preise.mjs";
@@ -1903,6 +1904,9 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       geschickt = entwurfsfelderAusGespeichert(ort.betrieb, geschickt);
       /* W9-Lohn 4: Die Zuschlagsbasis setzt nur POST /api/zuschlagsbasis — mitgeschickt wirkungslos, für jede Rolle. */
       geschickt = zuschlagsbasisAusGespeichert(ort.betrieb, geschickt);
+      /* W71 S6: Den Verlauf der Zuschlagsregeln schreibt nur POST /api/zuschlagsregeln — mitgeschickt wirkungslos, für jede
+         Rolle. Mit CENTRIC_LOHNARTEN_EDITOR auch die Regeln selbst (kein Umweg am Verlauf vorbei); ohne ihn wie bisher. */
+      geschickt = zuschlagsregelnAusGespeichert(ort.betrieb, geschickt, { serverweg: lohnartenEditorAn() });
     }
     /* H-2 (Review W10 zu E-11, W13): Im vollen Schreibumfang heißt ein ganz fehlendes Feld des Betriebs „unverändert“, nicht
        „leer“ — vor jeder Prüfung, damit alle Prüfungen den gespeicherten Wert sehen. Ausnahmen bei fehlendeFelderAusGespeichert. */
@@ -2240,6 +2244,8 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
           delete neuerBetrieb.lohnarten;
           /* Zuschlagsbasis (W9-Lohn 4) ebenso: nur über POST /api/zuschlagsbasis. */
           delete neuerBetrieb.zuschlagsbasis;
+          /* Verlauf der Zuschlagsregeln (W71 S6): schreibt nur der Server — ein neuer Betrieb beginnt ohne. */
+          delete neuerBetrieb.zuschlaegeVerlauf;
           /* Schichtmodelle und Zuordnungen (IMP-6 Teil 2) ebenso: nur über schichtzuordnungZusammen (Planung, Leitung). */
           delete neuerBetrieb.schichtmodelle;
           if (Array.isArray(neuerBetrieb.personen))

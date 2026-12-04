@@ -45,6 +45,7 @@ import { demoAn, teilwegAn, abschlussSegmentweiseAn, abschlussOhneSperreAn, schi
   zweiteFreigabeAn, zweiteFreigabeFuer, stornoFuer, folgemonateFuer, lohnStichtagRoh, ausnahmeGesetzlichAn, lohnfreigabePersonAn } from "../lib/schalter.mjs";
 import { lohnartenSetzen, mehrarbeitFormDunkel, lohnartenEinlass } from "../lib/lohnarten.mjs";
 import { zuschlagsbasisSetzen, zuschlagsbasisDunkel } from "../lib/zuschlagsbasis.mjs";
+import { zuschlagsregelnSetzen, ohneZuschlagsverlauf } from "../lib/zuschlagsregeln.mjs";
 import { wirkungsbeginnServer } from "../lib/schichtmodell-sperre.mjs";
 /* IMP-6 Planwirkung: Quelle der Planrechnung = CENTRIC_SCHICHTMODELL_WIRKUNG (Vorgabe aus; auch ohne server.mjs). */
 import "../lib/schichtmodell-wirkung.mjs";
@@ -1012,7 +1013,8 @@ async function behandeln(req, context, ctx) {
         const laF = laE.findIndex((x) => "grund" in x);
         if (laF >= 0) return antwort({ fehler: "Der Bestand ist ungültig.", text: laE[laF].grund, feld: `mandanten[${laF}].lohnarten` }, 422);
         /* W9-Lohn 4: die Zuschlagsbasis (mit Verlauf) entsteht nur über POST /api/zuschlagsbasis — aus dem Inhalt verworfen. */
-        neuerBestand = { ...neuerBestand, mandanten: laE.map((x) => zuschlagsbasisDunkel(x.mandant)) };
+        /* W71 S6: der Verlauf der Zuschlagsregeln ebenso — nur POST /api/zuschlagsregeln schreibt ihn. */
+        neuerBestand = { ...neuerBestand, mandanten: laE.map((x) => ohneZuschlagsverlauf(zuschlagsbasisDunkel(x.mandant))) };
       }
       /* G9 (Review N3): eigener Inhalt durchläuft dieselbe Paketregel wie der Betreiber-PUT —
          Pakete unter Zustand 5 nur mit Pilot, Pilot/Zustimmungen/Grundlagen mit Servertag.
@@ -3355,6 +3357,44 @@ async function behandeln(req, context, ctx) {
         }
         await protokoll("schreiben", kZ, "erfolg", `Zuschlagsbasis geändert: ${r.geaendert.join(", ")}`, wer);
         return antwort({ ok: true, zuschlagsbasis: r.mandant.zuschlagsbasis, geaendert: r.geaendert, etag: ergZ.stand || null });
+      });
+    }
+
+    /* ------------------------ Zuschlagsregeln mit Verlauf (W71 S6) ------------------------
+       Schalter CENTRIC_LOHNARTEN_EDITOR (Vorgabe aus): aus → 404, bevor irgendetwas gelesen wird. Recht wie der Lohnexport
+       (org.edit: Leitung, Kundenrolle); Planung und Beschäftigte 403. Prüfung und Verlauf in lib/zuschlagsregeln.mjs; mit
+       dem Schalter ändert der allgemeine Schreibweg die Regeln nicht (rechte.mjs, zuschlagsregelnAusGespeichert). */
+    if (pfad === "zuschlagsregeln" && req.method === "POST") {
+      if (!lohnartenEditorAn()) return antwort({ fehler: "Nicht gefunden." }, 404);
+      const kR = kennung(req, s);
+      if (!abschlussRecht(s.rolle, "lohnexport")) {
+        await protokoll("schreiben", kR, "abgewiesen", `Zuschlagsregeln · Rolle ${s.rolle}`, wer);
+        return antwort({ fehler: "Keine Schreibberechtigung.", text: "Zuschlagsregeln ändert die Leitung." }, 403);
+      }
+      const bR = await bremse("schreiben", kR);
+      if (!bR.frei) return zuVielAntwort(bR.wartet);
+      const werR = { personId: s.person ?? null, name: s.name || null, rolle: s.rolle };
+      return await unterRaumsperre(s.bestand, async () => {
+        const mitR = await bestandLesenStreng(store, s.bestand);
+        if (!mitR) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
+        const mR = eigenerMandant(mitR.bestand, s);
+        if (!mR) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
+        const r = zuschlagsregelnSetzen(mR, { zuschlaege: rumpf && rumpf.zuschlaege }, werR, new Date());
+        if ("status" in r) {
+          await protokoll("schreiben", kR, "abgewiesen", `Zuschlagsregeln: ${spurGrund(r.grund)}`, wer);
+          return antwort({ fehler: r.grund }, r.status);
+        }
+        const ergR = await bestandSchreiben(store, s.bestand,
+          { ...mitR.bestand, mandanten: mitR.bestand.mandanten.map((x) => (x === mR ? r.mandant : x)) },
+          { erwarteterStand: mitR.stand, durch: s.name || "Zuschlagsregeln" });
+        if (!ergR.ok) {
+          await protokoll("schreiben", kR, "konflikt", "Zuschlagsregeln", wer);
+          return antwort({ fehler: "Gerade wurde gleichzeitig gespeichert. Bitte noch einmal versuchen." }, 409);
+        }
+        /* Spur: nur die Kennungen der Regeln, keine Prozentsätze oder Quellen. */
+        await protokoll("schreiben", kR, "erfolg", `Zuschlagsregeln geändert: ${r.geaendert.join(", ")}`, wer);
+        return antwort({ ok: true, zuschlaege: r.mandant.zuschlaege, zuschlaegeVerlauf: r.mandant.zuschlaegeVerlauf,
+          geaendert: r.geaendert, etag: ergR.stand || null });
       });
     }
 

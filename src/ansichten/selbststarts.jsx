@@ -19,6 +19,19 @@ import { fKurz } from "../lib/datum.js";
    gehört keinem Betrieb, er ist ein Vorgang zwischen Interessent und
    Betreiber.
    ========================================================================== */
+/* W71 Z11 (E-8: ein personengebundener Betreiberzugang): Karte nur, wenn /lage mehr als einen aktiven Betreibercode meldet. */
+export function BetreibercodesHinweis({ lage }) {
+  if (!lage || lage.stufe !== "warnung") return null;
+  return (
+    <Card style={{ marginBottom: 20, padding: "18px var(--pad-x)", borderColor: C.warn }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 9, flexWrap: "wrap", fontSize: 14 }}>
+        <span>Mehr als ein Betreibercode aktiv</span>
+        <Pill size="sm" tone="warn">{`${lage.aktiv} aktiv`}</Pill>
+      </div>
+      {lage.hinweis && <div style={{ fontSize: 13, color: C.dim, marginTop: 6 }}>{lage.hinweis}</div>}
+    </Card>);
+}
+
 export function Selbststarts({ db, akt }) {
   const [stand, setStand] = useState(null);
   const [laeuft, setLaeuft] = useState(true);
@@ -102,6 +115,7 @@ export function Selbststarts({ db, akt }) {
           </div>
           {va.hinweis && <div style={{ fontSize: 13, color: C.dim, marginTop: 6 }}>{va.hinweis}</div>}
         </Card>))(stand.verwalterablauf)}
+      {stand && <BetreibercodesHinweis lage={stand.betreibercodes} />}
 
       {laeuft && !stand ? (
         <Card><div style={{ padding: "40px var(--pad-x)", textAlign: "center",

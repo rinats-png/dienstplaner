@@ -15,13 +15,13 @@ und „Monitoring und externe Alarmierung“ (BEREITSCHAFTSANALYSE-2026-11-12.md
 |---|---|---|---|---|---|
 | W3 | Kontakt, Vorführung/Test anfragen | Code nichts mehr: Pflichtfelder nach §9 (`server/lib/kontakt.mjs:67-68`, Betrieb freiwillig), Websiteformular hinter `CENTRIC_WEBSITE_KONTAKT=server` (`website/build.py:3534-3551`). Offen nur: Rechtsfreigabe Datenschutzhinweis, Postfach, Caddy-Route, Schalter, Website neu bauen. [S] (Datenschutz) | – | Betreiber | **entwickelt → ja** (Beleg: `kontakt-formular.test.js` grün) |
 | W4 | Rechtsseiten | Rechtsfreigabe der Texte (WP-36, E-18); kein Code | – | Betreiber | unverändert |
-| Z11 | Betreiber-Wiederherstellung | Notfallverfahren im Incident-Runbook (erledigt, §15). Optional: automatische Warnung in `/gesund` bzw. Konsole bei mehr als einem aktiven Betreibercode (heute nur `deploy/betreiber/zugaenge-kontrolle.mjs` und 409 `mehrere-betreiber`), S. Betreiber: Zugangserneuerung E-8 ausführen, live prüfen. [S] | S | E-8 | Runbook §15 + Test; **bleibt teilweise** bis Opus-Review |
+| Z11 | Betreiber-Wiederherstellung | Notfallverfahren im Incident-Runbook (erledigt, §15). Optional: automatische Warnung in `/gesund` bzw. Konsole bei mehr als einem aktiven Betreibercode (heute nur `deploy/betreiber/zugaenge-kontrolle.mjs` und 409 `mehrere-betreiber`), S. Betreiber: Zugangserneuerung E-8 ausführen, live prüfen. [S] | S | E-8 | **entwickelt → ja**: Runbook §15, Warnung bei mehr als einem aktiven Betreibercode in `/lage` und Betreiberkonsole (nicht `/gesund`); Opus-Review offen |
 | Z22 | Zweiter Faktor am Konto, neue Wiederherstellungscodes | Oberfläche für Pflichtrollen gebaut (`einladungen.jsx:207`, `konto.jsx:113,201-209`). Fehlt: freiwilliger Faktor für Rollen ohne Pflicht (heute 409 in `server/funktionen/einladung.mjs:177`), vorher Entscheidung Selbsteinrichtung ohne Ersteinrichtungscode. Betreiber: Bereitschaftslauf, Pflichtschalter nach E-8, Konten erst mit Z4. [S] | M | E-8, Design | unverändert |
 | P6 | Planwirkung der Schichtmodelle | Seit c5803e6d nichts geschlossen. Fehlt: (1) Freigabe je Betrieb, fail-closed, „01.02.2027 nur Prüfbetrieb A“ [S] M; (2) Vorprüfung je Betrieb M; (3) Nachweis Festschreiben (wer/wann/Grundlage) [S] S; (4) versionierte Fassungen mit `gueltigAb` L; (5) Restore Variante B und Ausnahmeweg Datenrettung [S] M; (6) P2-29 B keine fremden Modellzuordnungen an Teilrollen [S] M (DSB); (7) P2-30 B Lage-Art für Teilrollen S–M; (8) P2-31 B Entwurfstage weglassen [S] S (Vorlage `planOhneEntwurf`, `sicht.mjs:636-657`). Gesamt etwa 8–12 Tage | L | keine (DSB bei 6) | unverändert, alle [S]-Teile an Opus |
 | R15 | Intelligence-Steuerung | Pause verlangen gebaut; Mail/Push für `kiPauseVerlangt` gesetzt (`mitteilungen.mjs:60`), nur Bestätigung. Fehlt: BR/PR/MAV unterscheiden (Art der Vertretung je Betrieb, Bezeichnung, Rechtsgrundlage) M–L; Randfall Schalter an ohne gespeicherte Steuerung S. [S] | M–L | Mitbestimmung, Design | unverändert |
 | R16 | LLM-Funktionen | Anbieter fehlt | – | Betreiber | unverändert |
 | R17 | Hilfe-Assistent „an“ | Anbieter und Freigabe fehlen | – | Betreiber | unverändert |
-| S6 | Lohnexport | A-5 überwiegend gebaut und dunkel (Lohnarten-Editor, 1200 wählbar, Zuschlagsbasis, Storno, Folgemonate, zweite Freigabe, Klärung, Lohnunterlagenfrist). Erledigt W71: unbelegte DATEV-Aussage der Lohnausgabe entfernt, „je Betrieb anpassen“ nur mit Editor. Fehlt: Quelle/Gültigkeit und **serverseitiger Änderungsverlauf der Zuschlagsregeln** (`setzeZuschlag`/`loescheZuschlag` laufen über den allgemeinen Schreibweg, `rechte.mjs:895,931`) [S] M | M | keine | Text + Test; **bleibt teilweise** (Verlauf an Opus) |
+| S6 | Lohnexport | A-5 überwiegend gebaut und dunkel (Lohnarten-Editor, 1200 wählbar, Zuschlagsbasis, Storno, Folgemonate, zweite Freigabe, Klärung, Lohnunterlagenfrist). Erledigt W71: unbelegte DATEV-Aussage der Lohnausgabe entfernt, „je Betrieb anpassen“ nur mit Editor. Fehlt: Quelle/Gültigkeit und **serverseitiger Änderungsverlauf der Zuschlagsregeln** (`setzeZuschlag`/`loescheZuschlag` laufen über den allgemeinen Schreibweg, `rechte.mjs:895,931`) [S] M | M | keine | **entwickelt → ja**: DATEV-Text; Zuschlagsregeln mit Quelle, gültig ab und Serververlauf (`POST /api/zuschlagsregeln`, dunkel); Opus-Review offen |
 | D11 | Mobile | externe Abnahmen (E-2/3/5) | – | Betreiber | unverändert |
 | D13 | Rechtliches in der App | Platzhalter, Rechtsfreigabe WP-36 | – | Betreiber | unverändert |
 | D15 | WCAG | Betreiberfragen B3–B8, externe Prüfung | – | Betreiber | unverändert |
@@ -36,7 +36,7 @@ und „Monitoring und externe Alarmierung“ (BEREITSCHAFTSANALYSE-2026-11-12.md
 5. **P6 (6), (5), (7), (2), (4)** — zusammen etwa 6–9 Tage.
 6. **Z11 Warnung bei mehr als einem Betreibercode** — S, [S].
 
-Alle verbleibenden Code-Punkte ohne Abhängigkeit tragen [S]. Nach der Vorgabe gehen sie zu Opus; W71 hat sie nicht umgesetzt.
+Alle verbleibenden Code-Punkte ohne Abhängigkeit tragen [S]. Klarstellung des Koordinators (04.12.): [S] heißt „bauen, danach prüft Opus“. Reihenfolge W71: S6-Verlauf, Z11-Warnung, P6 (8), P6 (3); danach P6 (1), (2), (4), (5), (7) nach Zeit, (6) nur als Plan nach DSB-Bezug.
 
 ## Umgesetzt in W71
 
@@ -44,3 +44,14 @@ Alle verbleibenden Code-Punkte ohne Abhängigkeit tragen [S]. Nach der Vorgabe g
   Betrieb anpassen“ nur mit eingeschaltetem `CENTRIC_LOHNARTEN_EDITOR`. Test `pruefungen/w71-s6-lohn.test.js`.
 - **Z11 [S]:** `docs/INCIDENT-RUNBOOK.md` §15 „Betreiberzugang: zweiter Faktor verloren“. Test `pruefungen/w71-z11-notfall.test.js`.
 - **W3, B8:** `entwickelt` → ja mit Beleg. „live“ und „geprüft“ unverändert.
+- **S6 [S] Zuschlagsregeln:** `server/lib/zuschlagsregeln.mjs`, `POST /api/zuschlagsregeln` hinter dem vorhandenen Schalter
+  `CENTRIC_LOHNARTEN_EDITOR` (aus: 404). Nur `org.edit` (Leitung, Kundenrolle); Planung und Beschäftigte 403. Neue und geänderte
+  Regeln mit Quelle, `gueltigAb` als Angabe. Verlauf `zuschlaegeVerlauf` je Änderung `{ am, von, id, alt, neu }`, nur vom Server.
+  Allgemeiner Schreibweg: Verlauf immer aus dem gespeicherten Stand; mit Schalter auch die Regeln (kein Umweg); ohne Schalter wie
+  bisher. Neuer Betrieb und Import ohne Verlauf; Wiederherstellung behält den heutigen Verlauf (mit Schalter auch die Regeln).
+  Sicht: Leitung und Planung mit Verlauf, Beschäftigte, Betriebsrat und Schichtverantwortung leer. Oberfläche: Editor in den
+  Abrechnungsdaten (vorhandene Bausteine), Tarifwerk übernimmt die Regeln dann über den Serverweg mit der Quelle des Tarifwerks.
+  RECHTEMATRIX-Zeile, Routeninventar. Test `pruefungen/w71-zuschlagsregeln.test.js`.
+- **Z11 [S] Betreibercodes:** `server/lib/betreibercodes-lage.mjs`; `/lage` (nur Betreiber) meldet `betreibercodes`
+  `{ aktiv, stufe, hinweis }` (nur die Zahl). Karte in „Selbststarts“ nur bei Warnung (Pin-Nachtrag `NACHTRAG_W71` in
+  `v4-3b-betreiber.test.js`). Nicht in `/gesund`. Test `pruefungen/w71-z11-betreibercodes.test.js` (positiv und negativ).
