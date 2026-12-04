@@ -47,6 +47,7 @@ import { anheftungenLesen, anheftungSperrt, ANGEHEFTET_FELD } from "./anheften.m
 import { personTag, abwesenheitAm, besetzung } from "./plan.mjs";
 import { hindernisBefunde, stufeRang } from "./einsatz.mjs";
 import { mitTagesdatum } from "./zeit.mjs";
+import { modulPlananteil } from "../planer-modulfelder.mjs";   // W106: Randmodul ohne Importe
 
 /* Opus-Nacharbeit W71 (1): Schichtmodellfelder, die der Planer nicht braucht — der Nachweis des Wirkungsbeginns
    (schichtmodell-sperre.mjs, NACHWEIS_FELD: wer mit Rolle, wann). Gilt an BEIDEN Stellen gemeinsam: in der Basis des Vorschlags
@@ -232,7 +233,11 @@ export function vorschlagBasis(m, ym) {
        Mitbestimmungsgrundlage der Branchenmodule nur als Kennung (einstellungenFuerPlaner); ohne gespeicherte Mitbestimmung unverändert (die
        mitbestimmungspflichtigen Module stehen auf „geplant“ und sind über den Schreibweg heute nicht einschaltbar). Seit Review #692 C-2 (ebenso v: 3): `qualNachweise[].datei` nur als Kennung
        (personenFuerPlaner, NACHWEIS_DATEI_HINTERLEGT). */
-    const text = stabil({ v: 3, ym, abweichungen: ab, angeheftet: anh, abwesenheiten: abw, einstellungen: einst, regeln });
+    /* W99: Modulfelder der Branchenmodule nur als Hash und nur, wenn sie etwas tragen — ohne sie bleibt die Basis exakt die
+       bisherige. W106: Welche Felder das sind, weiß nur das Randmodul (planer-modulfelder.mjs); der Rechenkern nennt sie nicht. */
+    const modul = modulPlananteil(m, imFenster);
+    const text = stabil({ v: 3, ym, abweichungen: ab, angeheftet: anh, abwesenheiten: abw, einstellungen: einst, regeln,
+      ...(Object.keys(modul).length ? { modul } : {}) });
     return `sha256:${sha256Hex(text)}`;
   } catch {
     return null;

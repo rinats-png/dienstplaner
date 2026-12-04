@@ -24,7 +24,12 @@
    Aufruf (Einzelheiten im Ablaufdokument):
      node werkzeug/modulpruefung.mjs --basis http://127.0.0.1:8888 [--zustand datei.json] [--behalten]
      node werkzeug/modulpruefung.mjs --basis URL --aufraeumen datei.json
-   Umgebung: CENTRIC_ADMIN (Verwalterschlüssel, für den Betreiberzugang über /einrichten); in production zusätzlich
+   Verwalterschlüssel (für den Betreiberzugang über /einrichten), W88 F14b (Entscheidung 04.12.2026 19:00):
+     --schluessel-stdin  liest ihn von stdin — am Terminal verdeckt (Rohmodus ohne Echo), sonst die erste Zeile
+                         einer Pipe bzw. eines Dateideskriptors. Er bleibt nur im Speicher dieses Prozesses:
+                         nie Argument, nie Umgebungsvariable, nie Ausgabe oder Zustandsdatei.
+     Gegen eine fremde Basis ist das der EINZIGE Weg; CENTRIC_ADMIN aus der Umgebung gilt nur lokal (127.0.0.1).
+   Umgebung: CENTRIC_ADMIN (nur lokal, s. o.); in production zusätzlich
    CENTRIC_ZWEIFAKTOR_NACHWEIS (Nachweis des Verwalterfaktors, 15 Minuten). Fremde Basis (nicht 127.0.0.1/localhost):
    MODULPRUEFUNG_BESTAETIGT=<Host der Basis-URL>. Aufräumen: MODULPRUEFUNG_BETREIBERCODE (ein Betreiberzugang des
    Betreibers) und, falls dessen zweiter Faktor gilt, MODULPRUEFUNG_ZWEIFAKTOR (aktueller Code).
@@ -66,10 +71,12 @@ function abbruch(code, text) {
 }
 const argv = process.argv.slice(2);
 const arg = (n) => { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] : undefined; };
-const bekannt = new Set(["--basis", "--zustand", "--aufraeumen", "--behalten"]);
+const bekannt = new Set(["--basis", "--zustand", "--aufraeumen", "--behalten", "--schluessel-stdin"]);
+const OHNE_WERT = new Set(["--behalten", "--schluessel-stdin"]);
 for (let i = 0; i < argv.length; i++) {
-  if (!bekannt.has(argv[i])) await abbruch(2, `Unbekanntes Argument ${argv[i]}`);
-  if (argv[i] !== "--behalten") i++;
+  /* Den Wert eines unbekannten Arguments nie wiederholen: es könnte ein versehentlich übergebener Schlüssel sein (F14b). */
+  if (!bekannt.has(argv[i])) await abbruch(2, `Unbekanntes Argument ${/^--[a-z-]{1,30}$/.test(argv[i]) ? argv[i] : "(Wert ausgeblendet)"}`);
+  if (!OHNE_WERT.has(argv[i])) i++;
 }
 let BASIS;
 try { BASIS = new URL(arg("--basis") || "").origin; } catch { await abbruch(2, "--basis <URL> fehlt oder ist ungültig."); }
@@ -133,8 +140,44 @@ if (arg("--aufraeumen")) {
   process.exit(offen ? 1 : 0);
 }
 
-const VERWALTUNG = process.env.CENTRIC_ADMIN;
-if (!VERWALTUNG) await abbruch(2, "CENTRIC_ADMIN fehlt (Verwalterschlüssel für den Betreiberzugang der Prüfung).");
+/* Verwalterschlüssel (W88, F14b): verdeckt über stdin; CENTRIC_ADMIN aus der Umgebung nur gegen eine lokale Basis. */
+function schluesselLesen() {
+  const ein = process.stdin;
+  if (ein.isTTY) {
+    return new Promise((fertig) => {
+      let s = "";
+      process.stderr.write("Verwalterschlüssel (verdeckt, Eingabe endet mit Enter): ");
+      ein.setRawMode(true);
+      ein.resume();
+      const ende = (wert) => { ein.setRawMode(false); ein.pause(); ein.removeListener("data", zeichen); process.stderr.write("\n"); fertig(wert); };
+      const zeichen = (puffer) => {
+        for (const z of puffer.toString("utf8")) {
+          if (z === "\r" || z === "\n") return ende(s);
+          if (z === "\u0003" || z === "\u0004") { ende(""); return process.exit(130); }
+          if (z === "\u007f" || z === "\b") s = s.slice(0, -1); else if (z >= " ") s += z;
+        }
+      };
+      ein.on("data", zeichen);
+    });
+  }
+  return new Promise((fertig) => {
+    let s = "";
+    ein.setEncoding("utf8");
+    ein.on("data", (d) => { s += d; });
+    ein.on("end", () => fertig(s.split(/\r?\n/)[0]));
+  });
+}
+let VERWALTUNG;
+if (argv.includes("--schluessel-stdin")) {
+  if (process.env.CENTRIC_ADMIN) await abbruch(2, "CENTRIC_ADMIN ist gesetzt und --schluessel-stdin angegeben: genau ein Weg. Erst unset CENTRIC_ADMIN.");
+  VERWALTUNG = (await schluesselLesen()).trim();
+  if (!VERWALTUNG) await abbruch(2, "Verwalterschlüssel leer (stdin).");
+  geheim.add(VERWALTUNG);
+} else {
+  VERWALTUNG = process.env.CENTRIC_ADMIN;
+  if (VERWALTUNG && !LOKAL) await abbruch(2, `Gegen die fremde Basis ${HOST} kommt der Verwalterschlüssel nur verdeckt über --schluessel-stdin, nie als Umgebungsvariable (F14b). Erst unset CENTRIC_ADMIN.`);
+  if (!VERWALTUNG) await abbruch(2, "CENTRIC_ADMIN fehlt (Verwalterschlüssel für den Betreiberzugang der Prüfung); verdeckt: --schluessel-stdin.");
+}
 const ZUSTAND = arg("--zustand") || path.join(process.cwd(), `modulpruefung-zustand-${Date.now()}.json`);
 
 /* ------------------------------ Ergebnisse ------------------------------ */

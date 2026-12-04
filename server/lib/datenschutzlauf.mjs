@@ -61,6 +61,7 @@ import { kontingent, sicherungAnlegen, betriebsSicherung, VORLAUF_DURCH, VORLAUF
 import { protokoll, spurAufraeumen } from "./schutz.mjs";
 import { LOESCHREGELN, loeschtRegel, gesperrteArten, vorlaeufigeRegeln } from "./loeschregeln.mjs";
 import { heuteBerlin } from "./zeiterfassung.mjs";
+import { altlinksBereinigen } from "./kalender-altlinks.mjs";
 import { bestaetigungEntfernen } from "./mailbestaetigung.mjs";
 
 export const VERMERK = "datenschutzlauf:letzter";
@@ -161,7 +162,9 @@ export async function datenschutzLauf(store, { jetzt = new Date(), spur = true, 
     feeddatenGeloescht: 0, feeddatenFaellig: 0, abbilderGeloescht: 0, abbilderFaellig: 0, fehler: [],
     /* S-8: Regeln, die heute vorläufig sind; je Betrieb, was an ihnen hängt und deshalb bleibt. */
     regelnVorlaeufig: vorlaeufigeRegeln(regeln, heuteBerlin(jetzt)), zurueckgehalten: [], sicherungenZurueckgehalten: 0,
-    feeddatenZurueckgehalten: 0, abbilderZurueckgehalten: 0 };
+    feeddatenZurueckgehalten: 0, abbilderZurueckgehalten: 0,
+    /* W87 F16: gesperrte Kalender-Altlinks 90 Tage nach dem Stichtag (kalender-altlinks.mjs). */
+    kalenderAltlinksBereinigt: 0, kalenderAltlinksFaellig: 0, kalenderAltlinksZurueckgehalten: 0 };
   if (modus === "aus") return { ...vermerk, uebersprungen: true };
   if (laeuft) return { ...vermerk, uebersprungen: true };
   laeuft = true;
@@ -314,6 +317,11 @@ async function lauf(store, { jetzt, spur, modus, vermerk, regeln }) {
         WP-24 rechnet der Feed live aus dem Bestand; diese Einträge liest und schreibt nichts mehr. Sie
         haben keinen Zweck mehr (Art. 5 Abs. 1 lit. c, e DSGVO). Vorschau: nur zählen; an: löschen. */
   await feeddatenRaeumen(store, { loeschen: loeschen && darf("feeddaten"), vermerk, zurueckhalten: loeschen && !darf("feeddaten") });
+
+  /* 3b. W87 F16: gesperrte Kalender-Altlinks (W80 F6) 90 Tage nach wirksamer Sperrung — Sperrnachweis ins Widerrufbuch
+         (CENTRIC_ZUSTAND, nur Prüfsumme und Stichtag), dann Eintrag, Termine und Index weg. Vorschau: nur zählen. */
+  await altlinksBereinigen(store, { heute, loeschen: loeschen && darf("kalenderAltlinks"), vermerk,
+    zurueckhalten: loeschen && !darf("kalenderAltlinks") });
 
   /* 4. Spur nach 30 Tagen — nur, wenn der Lauf eingeschaltet und ihre Regel bestätigt ist (S-8). */
   if (spur && loeschen && darf("spur")) await spurAufraeumen();

@@ -26,6 +26,16 @@ export function aktionenBetreiber(k) {
       }),
       setzeTarif: (id, t) => upd((s) => bLog({ ...s, mandanten: s.mandanten.map((x) => x.id === id ? { ...x, tarif: t } : x) },
         `${s.mandanten.find((x) => x.id === id).name}: Tarifwechsel`)),
+      /* W89 (F2, dunkel): Tarifwechsel mit Zustimmung über POST /api/tarifwechsel; danach den gespeicherten Stand samt ETag
+         nachladen (eigener Serverweg, wie der Monatsabschluss), sonst lokal spiegeln. Fehler gehen an das Formular. */
+      tarifWechseln: async (id, rumpf) => {
+        const d = await SP.tarifwechsel({ ...rumpf, mandantId: id });
+        const spiegeln = (s) => ({ ...s, mandanten: s.mandanten.map((x) => x.id === id ? { ...x, tarif: d.tarif, tarifVerlauf: d.tarifVerlauf } : x) });
+        if (typeof k.serverstandNachladen === "function") await k.serverstandNachladen(spiegeln); else upd(spiegeln);
+        const m = db.mandanten.find((x) => x.id === id);
+        melde(`${m ? m.name : id}: Tarifwechsel ab ${d.ab} erfasst.`);
+        return d;
+      },
       setzeMandantFeld: (id, k, v) => upd((s) => ({ ...s, mandanten: s.mandanten.map((x) => x.id === id ? { ...x, [k]: v } : x) })),
       setzeBetreiber: (k, v) => upd((s) => ({ ...s, betreiber: { ...s.betreiber, [k]: v } })),
 

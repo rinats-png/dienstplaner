@@ -66,7 +66,7 @@ Ein Weg, der nur über eine Buchung freischaltet, wurde nicht gebraucht.
 
 | Variable | Wofür |
 |---|---|
-| `CENTRIC_ADMIN` | Verwalterschlüssel; legt den Betreiberzugang der Prüfung über `/einrichten` an (eigener neuer Raum `r-…`). |
+| Verwalterschlüssel | Legt den Betreiberzugang der Prüfung über `/einrichten` an (eigener neuer Raum `r-…`). Gegen Staging oder Produktion **nur** verdeckt über `--schluessel-stdin` (F14b, unten). `CENTRIC_ADMIN` aus der Umgebung nimmt das Werkzeug nur gegen 127.0.0.1/localhost an. |
 | `CENTRIC_ZWEIFAKTOR_NACHWEIS` | Nur in production: Nachweis des Verwalterfaktors, 15 Minuten gültig. Holen mit `POST /einrichten/zweifaktor {aktion:"nachweis", zweifaktor:"<Code>"}`. |
 | `MODULPRUEFUNG_BESTAETIGT` | Muss genau den Host der Basis-URL nennen (z. B. `app.centric-dienstplanung.de`). Ohne diese Bestätigung läuft das Werkzeug nur gegen 127.0.0.1/localhost. |
 | `MODULPRUEFUNG_BETREIBERCODE` | Nur zum Aufräumen: ein Betreiberzugang des Betreibers. Dazu `MODULPRUEFUNG_ZWEIFAKTOR`, der aktuelle Code seines zweiten Faktors. |
@@ -78,6 +78,14 @@ Zugang nicht mehr.
 Codes, Token und Schlüssel erscheinen weder in der Ausgabe noch in der Zustandsdatei; sie werden geschwärzt. In der
 Zustandsdatei stehen nur Basis, Zeitpunkt und Raumkennungen.
 
+**Eingabeweg des Verwalterschlüssels (F14b, [ENTSCHEIDUNG-BETREIBER-2026-12-04-1900.md](ENTSCHEIDUNG-BETREIBER-2026-12-04-1900.md)):**
+`--schluessel-stdin` liest den Schlüssel am Terminal verdeckt (Rohmodus, kein Echo; Aufforderung auf stderr). Ohne Terminal
+gilt die erste Zeile von stdin, etwa aus dem Passwortmanager per Pipe oder über einen Dateideskriptor (`0<&3`). Der Schlüssel
+bleibt nur im Speicher des Prozesses. Er steht nie in einem Argument, nie in einer Umgebungsvariable der Shell, nie in der
+Shell-Historie, nie in Ausgabe, Zustandsdatei, Protokoll, Chat oder Projektdatei. Gegen eine fremde Basis bricht das Werkzeug
+mit `CENTRIC_ADMIN` in der Umgebung ab (Exit 2). Es bleibt bei synthetischen Prüfbetrieben (`ZZ-MODULPRUEFUNG`) und der
+Bestätigung des Hosts. Fehlendes Staging wird nicht durch unkontrollierte Produktionsprüfungen ersetzt.
+
 ## 4. Ablauf (Betreiber, nach E-8)
 
 1. Prüfen, dass die Sicherung des Tages gelaufen ist (`docs/BETRIEB-SICHERUNG.md`). Das Werkzeug legt nur neue Räume an und
@@ -86,15 +94,17 @@ Zustandsdatei stehen nur Basis, Zeitpunkt und Raumkennungen.
 3. Staging zuerst, dann die Produktion; je Ziel ein eigener Lauf:
 
    ```sh
-   export CENTRIC_ADMIN=…                      # nicht in die Shell-Historie: read -s
    export CENTRIC_ZWEIFAKTOR_NACHWEIS=…        # frisch, 15 Minuten
    export MODULPRUEFUNG_BESTAETIGT=app.centric-dienstplanung.de
-   node werkzeug/modulpruefung.mjs --basis https://app.centric-dienstplanung.de --zustand ~/modulpruefung-$(date +%F).json
+   node werkzeug/modulpruefung.mjs --basis https://app.centric-dienstplanung.de --schluessel-stdin \
+     --zustand ~/modulpruefung-$(date +%F).json
+   # fragt: „Verwalterschlüssel (verdeckt …)“ — aus dem Passwortmanager einfügen, Enter; danach Zwischenablage leeren
    ```
 
 4. Die Tabelle ablegen; es sind keine Werte enthalten. Erwartet werden 0 `FEHLGESCHLAGEN`; `übersprungen` nur wie in
    Abschnitt 1.
-5. Die Variablen wieder entfernen: `unset CENTRIC_ADMIN CENTRIC_ZWEIFAKTOR_NACHWEIS MODULPRUEFUNG_BESTAETIGT`.
+5. Die Variablen wieder entfernen: `unset CENTRIC_ZWEIFAKTOR_NACHWEIS MODULPRUEFUNG_BESTAETIGT`. Der Verwalterschlüssel
+   war nie eine Variable.
 
 Das Werkzeug geht mit den Bremsen des Servers um. Bei 429 wartet es die angesagte Zeit ab, höchstens dreimal je 120 s, statt
 sie zu umgehen. Ein Lauf braucht 20 Minuten oder weniger; sonst muss sich der Betreiber zum Löschen neu anmelden (Frische der

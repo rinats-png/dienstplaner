@@ -11,6 +11,7 @@ import { wirkungsRaumMerken } from "../lib/wirkungsraum.mjs";
 import { feedHerkunftAus, feedHerkunftGilt } from "../lib/feedherkunft.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { kalenderUmstellungAn, kalenderUmstellungStichtag, KALENDER_UMSTELLUNG_FRUEHESTENS } from "../lib/schalter.mjs";
+import { istAltfeed, altlinkImSperrbuch, altlinkEntfernen } from "../lib/kalender-altlinks.mjs";
 
 /* ==========================================================================
    KALENDER-FEED
@@ -184,7 +185,7 @@ const hash = (s) => createHash("sha256").update(String(s)).digest("hex");
    Person Stichtag und Zahl ihrer Altlinks, der Leitung dazu nur die Zahl im eigenen Betrieb — nie ein Geheimnis,
    einen Hash oder eine Person.
    -------------------------------------------------------------------------- */
-const istAltfeed = (eintrag) => !!eintrag && (eintrag.herkunft === undefined || eintrag.herkunft === null);
+/* Altfeed-Erkennung und Bereinigung (W87 F16): server/lib/kalender-altlinks.mjs. */
 /** Ist dieser Altfeed ab heute gesperrt? Nur mit Schalter und gültigem Stichtag seines Betriebs. */
 function altfeedGesperrt(eintrag, heute) {
   if (!istAltfeed(eintrag)) return false;
@@ -404,6 +405,17 @@ export default async (req) => {
       if (!eintrag.mandantId) {
         await feedEndgueltigWiderrufen(hash(geheim), eintrag);
         return new Response("Nicht gefunden", { status: 404 });
+      }
+      /* W87 F16: Ein bereinigter Altlink steht im Sperrbuch (Widerrufbuch, CENTRIC_ZUSTAND). Kommt sein Eintrag mit einer
+         Rücksicherung zurück, gilt er nicht und wird wieder entfernt — unabhängig vom Schalter. Buch nicht prüfbar: 503. */
+      if (istAltfeed(eintrag)) {
+        let gesperrt;
+        try { gesperrt = await altlinkImSperrbuch(store(), hash(geheim)); }
+        catch { return new Response("Vorübergehend nicht verfügbar", { status: 503, headers: { "retry-after": "60" } }); }
+        if (gesperrt) {
+          await altlinkEntfernen(store(), hash(geheim), eintrag).catch(() => {});
+          return new Response("Nicht gefunden", { status: 404 });
+        }
       }
       /* W80 F6: Altfeed ab dem Stichtag seines Betriebs — dieselbe Antwort wie ein unbekanntes Geheimnis, nichts gelöscht. */
       if (altfeedGesperrt(eintrag, heuteBerlin())) return new Response("Nicht gefunden", { status: 404 });

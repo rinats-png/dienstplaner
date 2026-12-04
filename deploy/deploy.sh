@@ -19,6 +19,8 @@
 #       (Auflage B1, immer — schon in Schritt 1); zusätzlich wird vermerkt,
 #       ob das Bild die Liste kennt. Sonst Abbruch vor jedem Wechsel.
 #   3b. Platz: im Sicherungsverzeichnis mindestens 2 × Daten frei
+#   3c. Härtung (W88, F14e): aufgelöste Compose-Konfiguration gegen haertung-soll.json
+#       (haertung-pruefen.sh config) — bei Abweichung Abbruch vor jedem Wechsel
 #    4. alten Container anhalten (compose stop), Ablage sichern
 #       (werkzeug/ablage-sicherung.mjs im neuen Bild, Daten read-only, kein
 #       Netz) und die Sicherung prüfen; ältere Sicherungen über
@@ -46,7 +48,8 @@
 #
 #  Nur eine Auslieferung zugleich: flock auf $CENTRIC_VERZ/.deploy.lock.
 #
-#  --trocken   prüft 1–3 (ohne Pull; fehlt das Bild lokal, entfallen 2b/3)
+#  --trocken   prüft 1–3 (ohne Pull; fehlt das Bild lokal, entfallen 2b/3) und
+#              die Härtung der aufgelösten Konfiguration (3c, nur lesend, W96)
 #              und zeigt den Plan. Ändert nichts: kein Pull, kein Stop, keine
 #              .env, kein Protokoll. Einzige Docker-Aufrufe: info, image inspect
 #              und die lesende Probe „kennt das Bild die Proxy-Liste?“ (run --network none grep).
@@ -282,12 +285,16 @@ if ((frei_bytes < 2 * daten_bytes)); then
 fi
 
 if ((trocken)); then
+  # W96: auch der Trockenlauf prüft die aufgelöste Compose-Konfiguration mit dem Ziel (nur lesend, ohne Protokoll).
+  IMAGE_DIGEST="$digest" "$FREIGABE_SKRIPT_VERZ/haertung-pruefen.sh" config --trocken ||
+    abbruch 4 "Trockenlauf: Härtung der aufgelösten Compose-Konfiguration weicht ab (F14e) — keine Umschaltung"
   hinweis "TROCKENLAUF — es wird nichts verändert."
   hinweis "  Ziel:         $digest (Status $status, Commit $commit)"
   hinweis "  Bild lokal:   $([[ $bild_da == 1 ]] && echo "ja, geprüft" || echo "nein — würde gezogen und dann geprüft")"
   hinweis "  XFF-Liste:    gesetzt; Bild kennt sie: $kennt_xff"
   hinweis "  Bisher:       ${bisher:-<leer>} — bei Sicherungsfehler $(bisher_startbar && echo "wieder starten" || echo "R0 (nicht startbar)")"
   hinweis "  Platz:        Daten $daten_bytes Bytes, frei $frei_bytes Bytes"
+  hinweis "  Härtung:      haertung-pruefen.sh config vor dem Stop, container nach healthy (F14e; Dateien: $(compose_dateien | tr '\n' ' '))"
   hinweis "  Ablauf:       compose stop $CENTRIC_DIENST → Sicherung nach $SICHERUNGEN → prüfen"
   hinweis "  .env:         IMAGE_DIGEST=${bisher:-<leer>} → $digest (Kopie $(basename "$env_kopie"))"
   hinweis "  Start:        docker compose up -d --pull never $CENTRIC_DIENST"
@@ -377,6 +384,11 @@ unerwartet() {
 }
 set -E
 trap 'unerwartet $LINENO' ERR
+
+# --- 3c. Härtung der aufgelösten Konfiguration (W88, F14e) ------------
+# Dieselbe Dateiliste wie das folgende `up` (compose() in freigabe-lib.sh), mit dem neuen Bild.
+IMAGE_DIGEST="$digest" "$FREIGABE_SKRIPT_VERZ/haertung-pruefen.sh" config ||
+  abbruch 4 "Härtung der aufgelösten Compose-Konfiguration weicht ab (F14e) — keine Umschaltung"
 
 # --- 4. anhalten, sichern, prüfen ---------------------------------------
 compose stop "$CENTRIC_DIENST" || alt_wieder_starten "compose stop scheiterte"
@@ -522,6 +534,9 @@ done
 lauf_id="$(docker inspect --format '{{.Image}}' "$CENTRIC_DIENST" 2>/dev/null || true)"
 [[ -n "$soll_id" && "$lauf_id" == "$soll_id" ]] ||
   fehlschlag "laufendes Bild $lauf_id ist nicht $ref ($soll_id)"
+# Härtung im gestarteten Container nachweisen (W88, F14e): dieselbe Sollliste.
+"$FREIGABE_SKRIPT_VERZ/haertung-pruefen.sh" container ||
+  fehlschlag "Härtung des gestarteten Containers weicht ab (F14e)"
 
 # --- 8. Smoke -----------------------------------------------------------
 docker exec -i "$CENTRIC_DIENST" node --input-type=module - <"$SMOKE" ||

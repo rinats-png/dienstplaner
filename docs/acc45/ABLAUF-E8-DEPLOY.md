@@ -4,6 +4,10 @@ Stand 04.12.2026, Zweig `w77/ablauf-e8`. Dieses Blatt legt die verstreuten Schri
 Quelle. Befehle stehen in den Quellen, hier steht nur der Verweis. Es enthält keine Geheimnisse und nennt keine Hostnamen oder
 Pfade, die nicht schon in den Quellen stehen.
 
+**Nachtrag W88 (04.12.2026):** Betreiberentscheidung [ENTSCHEIDUNG-BETREIBER-2026-12-04-1900.md](ENTSCHEIDUNG-BETREIBER-2026-12-04-1900.md), Punkte F14a bis F14e. Neu: Prüfschritt Härtung
+(F14e, Schritte 3 und 4f), verdeckter Schlüsselweg der Modulprüfung (F14b, Schritt 7), Digest-Vorgabe vorläufig
+ausgesetzt mit Protokollvorlage (F14a, Abschnitt 11), Sicherungen und Klartext-Rückwegsatz (F14c, F14d, Abschnitt 12).
+
 **Quellen:**
 - [E8-ZUGANGSERNEUERUNG-ABLAUF.md](E8-ZUGANGSERNEUERUNG-ABLAUF.md) (kurz **E8**), dazu [BETREIBER-ZUGAENGE-ERNEUERN.md](../BETREIBER-ZUGAENGE-ERNEUERN.md)
 - [BETRIEBSHANDBUCH.md](../BETRIEBSHANDBUCH.md) §4 (**BH**)
@@ -33,6 +37,34 @@ Pfade, die nicht schon in den Quellen stehen.
     docker compose -f compose.yml -f compose.override.yml up -d --pull never --force-recreate centric-dp-web
 
 Wo dieses Blatt „Container neu erzeugen“ sagt, ist genau dieser Aufruf gemeint.
+
+**Prüfschritt Härtung (F14e, einziger in diesem Blatt):** Die Skripte stammen aus dem Arbeitsstand des Bild-Commits
+(`~/build-<ST>/deploy/`: `haertung-pruefen.sh`, `haertung-pruefen.py`, `haertung-soll.json`, `freigabe-lib.sh`). Sie
+laden dieselbe Dateiliste wie der Aufruf oben (`compose()` in `freigabe-lib.sh`: `compose.yml` und `compose.override.yml`):
+
+    CENTRIC_VERZ=/opt/apps/centric-dienstplanung ~/build-<ST>/deploy/haertung-pruefen.sh config      # vor dem Aufruf oben
+    CENTRIC_VERZ=/opt/apps/centric-dienstplanung ~/build-<ST>/deploy/haertung-pruefen.sh container   # nach „healthy“
+
+Geprüft wird gegen `deploy/haertung-soll.json`: `read_only: true`, `cap_drop: [ALL]` ohne `cap_add`, nicht privilegiert,
+Benutzer `1000:1000`, `security_opt` **exakt** `[no-new-privileges:true]` (nichts zusätzlich, etwa kein
+`seccomp:unconfined`; W96), `network_mode`, `pid`, `ipc` und `userns_mode` weder `host` noch auf einen anderen Container
+oder Dienst (`container:…`, `service:…`; W96), keine `devices`, `tmpfs /tmp`, kein veröffentlichter Port, Mounts genau
+`data` und `zustand` (Bind aus dem App-Verzeichnis, schreibbar), Umgebung nur mit erwarteten **Namen**. `container` prüft
+dasselbe im laufenden Container (`docker inspect`: ReadonlyRootfs, CapDrop, Privileged, User, SecurityOpt, NetworkMode,
+PidMode, IpcMode, UsernsMode, Devices, Mounts, Env-Namen). Werte der Umgebung werden nie ausgegeben. Exit ≠ 0 bei `config`
+heißt: **keine Umschaltung**. Exit ≠ 0 bei `container` heißt: Rückweg des Schritts; `deploy.sh` und `ruecksprung.sh` lösen
+dann selbst R0 aus (W96). Die Trockenläufe beider Skripte führen `config` mit aus (`--trocken`: nur lesend, ohne
+Protokolleintrag). Ein unerwarteter Name (etwa ein Tippfehler in einem Schalter) ist eine Abweichung, die erst geklärt wird.
+
+**Sollliste der Umgebungsnamen kontrolliert nachziehen (W96):** Die Liste `umgebung` in `deploy/haertung-soll.json` ist
+die Vereinigung aus `.env.example`, `docs/acc45/RELEASE-SCHALTER.json`, dem `environment`-Block aus `deploy/compose.yml`
+und den Namen des Basisbilds (`PATH`, `NODE_VERSION`, `YARN_VERSION`); `pruefungen/w88-f14e-haertung.test.js` pinnt genau
+diese Vereinigung. Ein neuer Name kommt daher nur so hinzu: (1) im Repo in `.env.example` und, wenn es ein Schalter ist, in
+`RELEASE-SCHALTER.json` und im Betriebshandbuch eintragen; (2) die Liste in `haertung-soll.json` sortiert ergänzen (der Test
+nennt die Differenz); (3) Prüfung grün, Review, Merge — die Liste reist mit dem Bild-Commit (`~/build-<ST>/deploy/`).
+**Nie** auf dem VPS in `haertung-soll.json` von Hand nachtragen und nie einen Namen in die `.env` setzen, den die Liste des
+Bild-Commits nicht kennt: dann meldet `config` eine Abweichung, und es wird nicht umgeschaltet, bis der Name über den Weg
+oben im Repo steht. Ein entfallener Name bleibt in der Liste, bis er auch aus `.env.example` und der `.env` entfernt ist.
 
 Widersprüche zwischen den Quellen stehen gesammelt in Abschnitt 10. Wo ein Widerspruch einen Schritt betrifft, steht dort ein
 Verweis (**→ W-n**).
@@ -70,9 +102,9 @@ Verweis (**→ W-n**).
 
 | | |
 |---|---|
-| **Was** | E8 §D.3. Vorher macht KO eine Kopie der `.env` nach dem Muster `.env.vor-<UTC>` (BS Schritt 3, DD §7a). Danach entfernt er die Zeile `CENTRIC_ADMIN` und führt `docker compose -f compose.yml -f compose.override.yml up -d --pull never --force-recreate centric-dp-web` aus (→ W-2). |
-| **Erwartung** | Die Kontrolle aus Schritt 2 erneut: jetzt `Ursprungsschlüssel nicht gesetzt`, sonst unverändert. `/gesund` antwortet ohne „kritisch“. Der Container ist healthy. |
-| **Abbruch** | Der Container wird nicht healthy, `/gesund` meldet „kritisch“, oder die Kontrolle weicht ab. |
+| **Was** | E8 §D.3. Vorher macht KO eine Kopie der `.env` nach dem Muster `.env.vor-<UTC>` (BS Schritt 3, DD §7a). Danach entfernt er die Zeile `CENTRIC_ADMIN`, führt `haertung-pruefen.sh config` aus (F14e, oben) und erst bei Exit 0 `docker compose -f compose.yml -f compose.override.yml up -d --pull never --force-recreate centric-dp-web` (→ W-2). Nach „healthy“ folgt `haertung-pruefen.sh container`. |
+| **Erwartung** | Die Kontrolle aus Schritt 2 erneut: jetzt `Ursprungsschlüssel nicht gesetzt`, sonst unverändert. `/gesund` antwortet ohne „kritisch“. Der Container ist healthy. Beide Härtungsprüfungen enden mit `HAERTUNG OK`. |
+| **Abbruch** | `haertung-pruefen.sh config` weicht ab (dann keine Umschaltung, `.env.vor-<UTC>` zurück), der Container wird nicht healthy, `/gesund` meldet „kritisch“, `haertung-pruefen.sh container` weicht ab, oder die Kontrolle weicht ab. |
 | **Rückweg** | `.env.vor-<UTC>` zurückkopieren und den Container neu erzeugen. Dann gilt wieder der Stand nach Schritt 2. |
 | **Danach** | E8 §D.4: Ablaufdatum des Verwalterschlüssels mit 21 Tagen Vorlauf in den Kalender eintragen. Quelle ist die Zeile „Verwalterschlüssel gültig bis …“ aus Schritt 8 des Skripts. Die zweite Zeile der Kontrolle gibt es erst nach Schritt 5 (→ W-1). Nicht selbst rechnen. |
 
@@ -84,12 +116,12 @@ und das ist ALT für den Rückweg.
 | Teil | Was | Erwartung | Abbruch | Rückweg |
 |---|---|---|---|---|
 | 4a Volllauf | `npm run pruefung` auf genau dem Commit, der gebaut wird | alles grün | ein Fehler | nichts geändert |
-| 4b Bau auf dem VPS | Quelltext des Commits nach `~/build-<ST>` holen (DD §9 nennt dieses Verzeichnis) und `docker build` mit den `VITE_*`-Werten aus `CLAUDE.md` bzw. `docs/UEBERGABE-STAND-2026-12-03.md` ausführen; Tag `centric-dp:<sha>` (→ W-3) | das Bild existiert; das Label `org.opencontainers.image.revision` ist der Commit | der Bau scheitert oder das Label weicht ab | Bild entfernen; Produktion unberührt |
+| 4b Bau auf dem VPS | Quelltext des Commits nach `~/build-<ST>` holen (DD §9 nennt dieses Verzeichnis) und `docker build` mit den `VITE_*`-Werten aus `CLAUDE.md` bzw. `docs/UEBERGABE-STAND-2026-12-03.md` ausführen; Tag `centric-dp:<sha>` (→ W-3) | das Bild existiert; das Label `org.opencontainers.image.revision` ist der Commit; Quellcommit, Basisimage und Image-ID stehen im Deploy-Protokoll (Abschnitt 11, F14a) | der Bau scheitert oder das Label weicht ab | Bild entfernen; Produktion unberührt |
 | 4c Probe auf Kopien | `data/` und `zustand/` in ein Verzeichnis aus `mktemp -d` kopieren; das neue Bild ohne Netz auf den Kopien starten (Muster: DD §9, `docker run --rm --network none --read-only --cap-drop ALL --user 1000:1000`) | `/gesund` 200; Startlog ohne Fehler; Bestände lesbar | ein 5xx, Fehler im Start oder EACCES/EROFS | Kopien und Probecontainer löschen; Produktion unberührt |
-| 4d Sicherung | `~/centric-sicherung/sicherung-ausser-haus.sh` (SI; DD §8) | Exit 0; `status.json` meldet `ergebnis: ok` | Exit ≠ 0 | nicht weiter; nichts gewechselt |
-| 4e Rückwegsatz | `.vor-<ST>/` als Kopie von `data`, `zustand`, `.env` und `compose.override.yml` bei gestopptem Dienst bzw. aus der Sicherung 4d; ALT in `~/letzte-umstellung.txt` (Muster `CENTRIC-STAND.md`). Die verschlüsselte Fassung (`rueckweg-sichern.sh`, SI 2.10 Punkt 7) folgt erst in Schritt 6 (→ W-8). | Der Satz ist vollständig; Größe und Dateizahl stimmen mit dem Original überein | eine Kopie scheitert oder der Platz reicht nicht | Satz neu anlegen; noch nichts gewechselt |
-| 4f Wechsel | Bildverweis in der `.env` bzw. `compose.override.yml` auf das neue Bild setzen und `docker compose -f compose.yml -f compose.override.yml up -d --pull never --force-recreate centric-dp-web` ausführen (BS Schritt 3, → W-2, W-3) | healthy; die laufende Bild-ID ist das neue Bild; Prüfungen aus BS Schritt 3 („Danach prüfen“): `/gesund` `{"status":"ok"}`, Startseite 200, Log ohne Fehler, Caddy-Log ohne Fehler | nicht healthy innerhalb der Wartezeit (DA Schritt 7: mindestens 90 s), ein 5xx, Fehler im Log | **R0** `./abschalten.sh` (BH §4), dann Rückweg: `.env`/`compose.override.yml` aus `.vor-<ST>` und ALT `5a1dca7b` starten; `data/` und `zustand/` bleiben (AL §4: ALT verträgt beide) |
-| 4g Sicherung danach | wie 4d; `CENTRIC_PROD_IMAGE` auf das neue Bild setzen (DD §8) | Exit 0, `bild` = neue Bild-ID | Exit ≠ 0 | Ursache klären; das Bild läuft weiter |
+| 4d Sicherung | `~/centric-sicherung/sicherung-ausser-haus.sh` (SI; DD §8). Zwecke und Nachweise nach Abschnitt 12 (F14c) | Exit 0; `status.json` meldet `ergebnis: ok`; die Nachweise je Zweck stehen im Protokoll | Exit ≠ 0 oder ein Nachweis fehlt | nicht weiter; nichts gewechselt |
+| 4e Rückwegsatz | `.vor-<ST>/` als Kopie von `data`, `zustand`, `.env` und `compose.override.yml` bei gestopptem Dienst bzw. aus der Sicherung 4d, unter den Schutzbedingungen aus Abschnitt 12 (F14d: Verzeichnis 700, Dateien 600, nicht öffentlich, zeitlich begrenzt); ALT in `~/letzte-umstellung.txt` (Muster `CENTRIC-STAND.md`). Die verschlüsselte Fassung (`rueckweg-sichern.sh`, SI 2.10 Punkt 7) folgt erst in Schritt 6 (→ W-8). | Der Satz ist vollständig; Größe und Dateizahl stimmen mit dem Original überein | eine Kopie scheitert oder der Platz reicht nicht | Satz neu anlegen; noch nichts gewechselt |
+| 4f Wechsel | Bildverweis in der `.env` bzw. `compose.override.yml` auf das neue Bild setzen; `haertung-pruefen.sh config` (F14e) — nur bei `HAERTUNG OK` weiter, sonst **keine Umschaltung** und Bildverweis zurück; dann `docker compose -f compose.yml -f compose.override.yml up -d --pull never --force-recreate centric-dp-web` ausführen (BS Schritt 3, → W-2, W-3); nach „healthy“ `haertung-pruefen.sh container` | healthy; `haertung-pruefen.sh container` meldet `HAERTUNG OK`; die laufende Bild-ID ist das neue Bild; Prüfungen aus BS Schritt 3 („Danach prüfen“): `/gesund` `{"status":"ok"}`, Startseite 200, Log ohne Fehler, Caddy-Log ohne Fehler | nicht healthy innerhalb der Wartezeit (DA Schritt 7: mindestens 90 s), `haertung-pruefen.sh container` weicht ab, ein 5xx, Fehler im Log | **R0** `./abschalten.sh` (BH §4), dann Rückweg: `.env`/`compose.override.yml` aus `.vor-<ST>` und ALT `5a1dca7b` starten; `data/` und `zustand/` bleiben (AL §4: ALT verträgt beide) |
+| 4g Sicherung danach | wie 4d; `CENTRIC_PROD_IMAGE` auf das neue Bild setzen (DD §8). Unmittelbar danach die Wiederherstellungsprobe (`wiederherstellung-probe.sh`, SI) auf diesen Snapshot: das ist die verschlüsselte Ersatzsicherung für `data` (F14d, Abschnitt 12) | Exit 0, `bild` = neue Bild-ID; die Probe endet mit Exit 0 | Exit ≠ 0 | Ursache klären; das Bild läuft weiter; `.vor-<ST>` bleibt |
 | 4h Schalter | `.env` gegen `docs/acc45/RELEASE-SCHALTER.json` lesen; AL §3 | kein `schalter-aus` an; `CENTRIC_KONTOWIEDERHERSTELLUNG` aus; die beiden neuen Namen fehlen | ein neuer Schalter steht auf an | Zeile entfernen, Container neu erzeugen |
 
 Für den Rückweg gelten die Einschränkungen aus AL §4 („Nicht sicher oder mit Einschränkung“). Ein Rückweg setzt `zustand/` nie
@@ -118,7 +150,7 @@ zurück.
 
 | | |
 |---|---|
-| **Was** | MP §4 mit `werkzeug/modulpruefung.mjs` aus einem Arbeitsstand auf **demselben Commit** wie das Bild aus Schritt 4. Dazu gehören die Zugänge aus MP §3 (→ W-4, W-5). Nach dem Lauf folgt MP §5 (`--aufraeumen`). |
+| **Was** | MP §4 mit `werkzeug/modulpruefung.mjs` aus einem Arbeitsstand auf **demselben Commit** wie das Bild aus Schritt 4. Dazu gehören die Zugänge aus MP §3 (→ W-4, W-5). Der Verwalterschlüssel kommt nur verdeckt über `--schluessel-stdin` (F14b): nie als Variable, Argument oder in einem Protokoll. Nur synthetische Prüfbetriebe `ZZ-MODULPRUEFUNG`. Nach dem Lauf folgt MP §5 (`--aufraeumen`). |
 | **Erwartung** | Die Tabelle zeigt 0 `FEHLGESCHLAGEN`. `übersprungen` darf nur nach MP §1 vorkommen: lokal waren es 2, `objektbericht` und `kontimodelle` (AL §5: bestanden 106 · fehlgeschlagen 0 · übersprungen 2). Nach dem Aufräumen gibt es keinen Raum `ZZ-MODULPRUEFUNG` mehr. |
 | **Abbruch** | Ein `FEHLGESCHLAGEN`, ein Lauf über 20 Minuten, oder 429 dreimal hintereinander. |
 | **Rückweg** | `--aufraeumen` mit der Zustandsdatei. Das Werkzeug legt nur neue Räume an und ändert keine bestehenden (MP §4.1). |
@@ -164,21 +196,29 @@ Stand nach Rückmeldung des Koordinators: W-1 angenommen, W-2 und W-6 bereinigt,
     nur für ihren damaligen Stand.
   - **Neu gefunden, offen:** `deploy/freigabe-lib.sh` ruft `docker compose --project-directory … -f …/compose.yml` auf, also
     **ohne** `compose.override.yml`. `deploy.sh`, `ruecksprung.sh` und `abschalten.sh` würden die Einstellungen der Override-
-    Datei (etwa einen dort gesetzten Bildverweis) nicht sehen. Die Skripte sind laut DA noch nicht eingerichtet; geändert
-    ist nichts. **offen, Entscheidung Koordinator bzw. Betreiber.**
-- **W-3 Bild per Digest oder lokal gebaut.** **offen, Entscheidung Koordinator bzw. Betreiber.**
+    Datei (etwa einen dort gesetzten Bildverweis) nicht sehen. Die Skripte sind laut DA noch nicht eingerichtet.
+    **Bereinigt (W88, F14e, [ENTSCHEIDUNG-BETREIBER-2026-12-04-1900.md](ENTSCHEIDUNG-BETREIBER-2026-12-04-1900.md)):** `compose()` lädt `compose.override.yml`, wenn sie vorhanden ist; alle Deploy- und
+    Rückweg-Skripte nutzen diese eine Dateiliste. `deploy.sh` und `ruecksprung.sh` prüfen die Härtung vor und nach dem Start
+    selbst (`haertung-pruefen.sh`).
+- **W-3 Bild per Digest oder lokal gebaut.** **Entschieden (F14a, [ENTSCHEIDUNG-BETREIBER-2026-12-04-1900.md](ENTSCHEIDUNG-BETREIBER-2026-12-04-1900.md)):** Bau auf dem VPS vorerst beibehalten; die
+  Digest-Vorgabe ist **vorläufig ausgesetzt**. Jede Auslieferung wird nach Abschnitt 11 protokolliert. Umstellung auf
+  reproduzierbare, attestierte Registry-Images ist vorgemerkt. Bisheriger Befund:
   - BS Schritt 3 und DA (WP-03) erlauben auf der Produktion nur ein Bild per Digest aus `FREIGEGEBENE-IMAGES.md`, „nie ein Kennzeichen“.
   - Live läuft aber ein auf dem VPS gebautes `centric-dp:5a1dca7b` (`CENTRIC-STAND.md`), und DD §8 nennt dafür die Bild-ID.
   - Für das gebündelte Deploy „Bau auf dem VPS“ gibt es **kein** zusammenhängendes Blatt im Repository.
   - DD begann bei §7 und verwies auf „Abschnitte 0–5“, die in der Datei fehlen. **Bereinigt (W77):** DD verweist jetzt auf
     dieses Blatt (Schritt 4). Die Schritte 4b–4e oben sind aus der Praxis in `CENTRIC-STAND.md` und den Berichten zusammengesetzt (Probestart auf Datenkopie, Sicherung vor und nach, `.vor-<ST>`, ALT in `~/letzte-umstellung.txt`), nicht aus einer Anleitung.
   - `deploy.sh` (DA) ist laut DA „nicht eingerichtet“.
-- **W-4 `CENTRIC_ADMIN` nach E-8.** **offen, Entscheidung Koordinator bzw. Betreiber.**
+- **W-4 `CENTRIC_ADMIN` nach E-8.** **Entschieden (F14b, [ENTSCHEIDUNG-BETREIBER-2026-12-04-1900.md](ENTSCHEIDUNG-BETREIBER-2026-12-04-1900.md)):** Der Verwalterschlüssel geht nie als Shell-Variable,
+  Argument oder in ein Protokoll. Die Modulprüfung liest ihn verdeckt mit `--schluessel-stdin` (MP §3); gegen eine fremde
+  Basis lehnt sie `CENTRIC_ADMIN` aus der Umgebung ab. Damit gibt es keine Namensgleichheit mehr. Bisheriger Befund:
   - MP §3 verlangt `CENTRIC_ADMIN` als Verwalterschlüssel für die Modulprüfung.
   - Schritt 3 entfernt `CENTRIC_ADMIN` aus der `.env`.
   - Gemeint ist in MP die Shell-Variable mit dem **neuen** Verwalterschlüssel aus dem Passwortmanager (`read -s`), nicht der Ursprungsschlüssel.
   - Beide tragen denselben Namen. Das steht in keiner Quelle ausdrücklich.
-- **W-5 Wer führt die Modulprüfung aus, und gibt es Staging?** **offen, Entscheidung Koordinator bzw. Betreiber.**
+- **W-5 Wer führt die Modulprüfung aus, und gibt es Staging?** **offen, Entscheidung Koordinator bzw. Betreiber.** F14b legt
+  fest: nur synthetische Prüfbetriebe, Mitwirkung minimal, fehlendes Staging nicht durch unkontrollierte Produktionsprüfungen
+  ersetzen. Die Rolle bleibt offen.
   - MP: „nur der Betreiber, … erst nach E-8“ und „Staging zuerst, dann die Produktion“.
   - Ein laufendes Staging nennt `CENTRIC-STAND.md` nicht. BS §5.5 beschreibt es nur als Möglichkeit.
   - Der Auftrag nennt die Modulprüfung als Schritt in der Kette, ohne die Rolle festzulegen.
@@ -187,13 +227,79 @@ Stand nach Rückmeldung des Koordinators: W-1 angenommen, W-2 und W-6 bereinigt,
   für künftige Ausstellungen bestätigt“). Der Auftrag nannte Nr. 6; in der Datei steht der Punkt unter Nr. 5.
   - DD §9 ist für die Erneuerung durch E-8 abgelöst (`zugaenge-erneuern.py`). Das Skript selbst schickt unverändert 365
     (geprüfte Prüfsumme); der Server kürzt auf 90 (E8 §A.2).
-- **W-7 Sicherung vor E-8 oder vor dem Deploy.** **offen, Entscheidung Koordinator bzw. Betreiber.**
+- **W-7 Sicherung vor E-8 oder vor dem Deploy.** **Entschieden (F14c, [ENTSCHEIDUNG-BETREIBER-2026-12-04-1900.md](ENTSCHEIDUNG-BETREIBER-2026-12-04-1900.md)):** Eine Sicherung darf mehrere Zwecke abdecken,
+  wenn je Zweck die fünf Nachweise vorliegen (Abschnitt 12). Keine unnötigen Doppelsicherungen. Bisheriger Befund:
   - E8 §A.1 verlangt eine Sicherung vor E-8.
   - Die Deploy-Praxis verlangt eine Sicherung unmittelbar vor dem Wechsel und eine danach.
   - MP §4.1 verlangt eine gelaufene Tagessicherung.
   - Keine Quelle sagt, ob eine Sicherung mehrere dieser Zwecke abdecken darf. Dieses Blatt führt sie getrennt (Schritt 0, 4d, 4g).
-- **W-8 Rückwegsatz im Klartext.** **offen, Entscheidung Koordinator bzw. Betreiber.**
+- **W-8 Rückwegsatz im Klartext.** **Entschieden (F14d, [ENTSCHEIDUNG-BETREIBER-2026-12-04-1900.md](ENTSCHEIDUNG-BETREIBER-2026-12-04-1900.md)):** Klartextsatz nur unter den Schutzbedingungen und zeitlich
+  begrenzt; verschlüsselte Ersatzsicherung unmittelbar nach der Umstellung mit Wiederherstellungsprobe; keine Löschung ohne
+  Sicherungsnachweise und Freigabe des Betreibers (Abschnitt 12). Bisheriger Befund:
   - Die Deploy-Praxis legt `.vor-<ST>/` als Klartextkopie an (`cp -a`).
   - SI 2.10 Punkt 7 und S6 C.3 verlangen dazu die verschlüsselte Fassung (`rueckweg-sichern.sh`).
   - Das geht aber erst, wenn K aus Schritt 6 existiert, also **nach** dem Deploy.
   - Für das Deploy bleibt deshalb nur der Klartextsatz. S6 C.3 verschlüsselt ihn nachträglich.
+
+---
+
+## 11. Deploy-Protokoll (Vorlage, F14a)
+
+Die Registry-Digest-Vorgabe (BS Schritt 3, DA WP-03, `deploy/compose.yml`: „Bild NUR per Digest“) ist **vorläufig ausgesetzt**
+([ENTSCHEIDUNG-BETREIBER-2026-12-04-1900.md](ENTSCHEIDUNG-BETREIBER-2026-12-04-1900.md), F14a). Gebaut wird vorerst auf dem VPS. Diese Aussetzung gilt nur, bis reproduzierbare, attestierte Registry-Images
+eingeführt sind. Ein lokal gebautes Bild wird nie als „Registry-verifiziert“ bezeichnet, auch nicht verkürzt.
+
+Für jede Auslieferung legt KO ein Protokoll nach dieser Vorlage an (ohne Codes, Schlüssel oder Werte der `.env`):
+
+    Deploy-Protokoll <JJJJ-MM-TT HH:MM UTC>
+    Quellcommit:        <40 Hex> (Kopf von acc45/steuerung-archiv; Volllauf 4a auf genau diesem Commit)
+    Basisimage:         <FROM-Zeile mit Digest aus dem Dockerfile des Quellcommits: grep '^FROM' Dockerfile>
+    Bild:               centric-dp:<sha> (lokal auf dem VPS gebaut, 4b)
+    Image-ID:           <docker image inspect --format '{{.Id}}' centric-dp:<sha>>
+    Label revision:     <org.opencontainers.image.revision> = Quellcommit: ja/nein
+    Registry-Digest: keiner (lokal gebaut)
+    Prüfergebnisse:
+      Volllauf 4a:                    bestanden X · fehlgeschlagen Y · übersprungen Z
+      Probe auf Kopien 4c:            /gesund <Status>, Startlog <ok/Befund>
+      haertung-pruefen.sh config:     HAERTUNG OK / Abweichung <Merkmale>
+      haertung-pruefen.sh container:  HAERTUNG OK / Abweichung <Merkmale>
+      healthy, laufende Image-ID = Image-ID oben: ja/nein
+      /gesund, Startseite, Log, Caddy-Log: <Ergebnis>
+    Sicherungen:        4d <Snapshot, Nachweise je Zweck>, 4g <Snapshot>, Wiederherstellungsprobe <Exit>
+    Rückwegsatz:        .vor-<ST> (700/600), Löschtermin <vom Betreiber freigegeben am …> oder „offen“
+    Rückweg:            ALT <Bild und Image-ID>, .env/compose.override.yml aus .vor-<ST>; zustand/ wird nie zurückgesetzt
+    Ergebnis:           ausgeliefert / abgebrochen in Schritt <n> (Grund)
+
+## 12. Sicherungen und Rückwegsatz (F14c, F14d)
+
+**F14c — eine Sicherung, mehrere Zwecke.** Eine Sicherung darf mehrere Zwecke abdecken, wenn **je Zweck** diese fünf
+Nachweise im Deploy-Protokoll stehen:
+
+| Nachweis | Woran er erkannt wird |
+|---|---|
+| Vollständigkeit | `status.json` `ergebnis: ok`; Dateizahl und Manifest der Ablage stimmen (SI) |
+| Wiederherstellbarkeit | eine bestandene Wiederherstellungsprobe auf diesen Snapshot bzw. `rueckweg-sichern.sh pruefen` |
+| Aufbewahrung | Aufbewahrungsregel des Speicherziels (SI), kein Ablauf vor dem Zweck |
+| Verschlüsselung | restic-Repository bzw. `.tar.gpg`; Klartext nur nach F14d |
+| Gültigkeit | Zeitpunkt passt zum Zweck: nach dem letzten Schreibstand, den der Zweck schützen soll |
+
+| Sicherung | Zwecke | Hinweis |
+|---|---|---|
+| Schritt 0 (vor E-8) | E8 §A.1; Tagessicherung für MP §4.1, wenn sie am selben Tag liegt | deckt das Deploy **nicht**, sobald danach geschrieben wurde (Gültigkeit) |
+| 4d (unmittelbar vor dem Wechsel) | Sicherung vor dem Wechsel; Quelle für 4e | ersetzt Schritt 0 nicht rückwirkend |
+| 4g (unmittelbar nach dem Wechsel) | Sicherung danach; verschlüsselte Ersatzsicherung für `data` (F14d) | mit Wiederherstellungsprobe |
+
+Keine unnötigen Doppelsicherungen: Fällt Schritt 0 mit 4d zusammen (gleicher Tag, kein Schreibstand dazwischen), genügt
+eine Sicherung mit allen Nachweisen.
+
+**F14d — Klartext-Rückwegsatz `.vor-<ST>`.**
+- Nur zeitlich begrenzt: bis die verschlüsselte Ersatzsicherung samt Prüfung nachgewiesen ist und der Betreiber die Löschung
+  freigegeben hat. Keine dauerhafte Sammlung; je Deploy höchstens ein Satz.
+- Schutz: Verzeichnis 700 (`install -d -m 700 .vor-<ST>`), Dateien 600, Eigentümer `admin`; im App-Verzeichnis,
+  nicht öffentlich erreichbar (nicht unter einem von Caddy ausgelieferten Pfad, nicht in `data/`); Zugriff nur KO.
+- Verschlüsselte Ersatzsicherung unmittelbar nach der Umstellung: für `data` die Sicherung 4g mit Wiederherstellungsprobe;
+  für den ganzen Satz (`data`, `zustand`, `.env`, `compose.override.yml`) `rueckweg-sichern.sh sichern --verz <app>/.vor-<ST>
+  --ziel <app> --stempel <ST>` und `rueckweg-sichern.sh pruefen --stempel <ST> --gegen <app>/.vor-<ST>`, sobald der Kopien-
+  schlüssel K aus Schritt 6 besteht (SI 2.10 Punkt 7, S6 C.3).
+- **Keine Löschung ohne** Sicherungsnachweise (4g mit Probe, `pruefen --gegen` Exit 0) **und ohne Freigabe des Betreibers.**
+  Die Löschvorschau geht als Vorlage an BE; gelöscht wird erst nach seiner Freigabe, mit Vermerk im Deploy-Protokoll.

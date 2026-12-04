@@ -31,7 +31,7 @@ import { moduleinstellungenSicht } from "./branchenmodule.mjs";
 import { vorgabenBetriebsratSicht, VORGABEN_BETRIEBSRAT_LESEN } from "./vorgaben.mjs";
 import { kiSteuerungSicht, kiSteuerungSichtVoll } from "./ki-steuerung.mjs";
 /* A-6, Koordinator 03.12.: nur der Wahrheitswert „wirkt die Pause des Betriebsrats“ geht in dessen Sicht (kiSteuerungSicht). */
-import { kiBetriebsratPauseAn } from "./schalter.mjs";
+import { kiBetriebsratPauseAn, tarifwechselAn } from "./schalter.mjs";
 import { abschlussStatus } from "./monatsabschluss.mjs";
 import { istBetriebsSchluessel, istMonatsSchluessel } from "./isteinfrieren.mjs";
 import { anheftungenLesen } from "./engine/anheften.mjs";
@@ -1291,6 +1291,11 @@ export function betreiberPersonSicht(p) {
 export function betriebSichtBetreiber(m) {
   if (!istObj(m)) return null;
   const aus = nimm(m, BETREIBER_BETRIEB);
+  /* W85 F2 (dunkel, CENTRIC_TARIFWECHSEL_ZUSTIMMUNG): der Tarifverlauf, nur lesend — Rechnungen der Konsole rechnen den Tarif
+     des Monats daraus. Schreiben nur über POST /api/tarifwechsel (der Betreiber-PUT übernimmt das Feld nicht). */
+  /* W89: mit Schalter immer eine Liste (auch leer) — daran erkennt die Konsole den eigenen Weg und zeigt das Formular statt der
+     Tarifauswahl; ohne Schalter fehlt das Feld (Konsole wie bisher). */
+  if (tarifwechselAn()) aus.tarifVerlauf = Array.isArray(m.tarifVerlauf) ? m.tarifVerlauf.filter(istObj).map((e) => ({ ...e })) : [];
   if (Array.isArray(m.adressAenderungen))
     aus.adressAenderungen = m.adressAenderungen.filter(istObj).map((a) => nimm(a, BETREIBER_ADRESSAENDERUNG));
   aus.personen = liste(m.personen).filter(istObj).map(betreiberPersonSicht);

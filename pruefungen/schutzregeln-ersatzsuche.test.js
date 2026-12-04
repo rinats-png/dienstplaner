@@ -205,7 +205,8 @@ describe("hindernisse() in der Oberfläche fragt einsatzSchutz", () => {
   it("weiche Schutzregeln erscheinen in der Ersatzsuche — einmal, als Befund, die Grenze als Hinweis", () => {
     const a = app.indexOf("function ersatzVorschlaege(");
     const e = app.slice(a, app.indexOf("\n}\n", a));
-    expect(e).toContain("const bef = hindernisBefunde(m, p, d, da, { vorgabenBudget, vorgabenAutomatisch });");
+    /* W94: zusätzlich `nachtraege` (Art. 16, Wert vom Rand); die Schutzprüfung läuft unverändert über hindernisBefunde. */
+    expect(e).toContain("const bef = hindernisBefunde(m, p, d, da, { vorgabenBudget, vorgabenAutomatisch, nachtraege });");
     expect(e).toContain("stundengrenzeHinweis(p, da, d,");
     expect(e).not.toContain("einsatzSchutz(");
   });
