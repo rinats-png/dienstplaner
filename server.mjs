@@ -28,6 +28,7 @@
    ========================================================================== */
 
 import { uebergangLauf } from "./server/lib/b3-uebergang.mjs";
+import { verfallLauf } from "./server/lib/lohnfreigabe-verfall.mjs";
 import { createServer } from "node:http";
 import { createReadStream } from "node:fs";
 import { readdir, stat } from "node:fs/promises";
@@ -697,6 +698,14 @@ if ((process.env.CENTRIC_AUFRAEUMEN || "an").trim().toLowerCase() !== "aus") {
       if (u.gemeldet || u.fehler) console.log(`B-3 Übergang: ${u.gemeldet} Hinweise, ${u.fehler} Fehler`);
     } catch (e) {
       console.error("B-3 Übergang fehlgeschlagen:", e && e.message ? e.message : e);
+    }
+    /* W62: wartende Vergaben des Lohnfreigaberechts verfallen nach 30 Tagen ohne Betreiberfreigabe; Hinweis an Leitung und
+       Person nur in der App (lib/lohnfreigabe-verfall.mjs). Ohne CENTRIC_LOHN_FREIGABE_PERSON schreibt der Lauf nichts. */
+    try {
+      const v = await verfallLauf(getStore({ name: "centric", consistency: "strong" }));
+      if (v.verfallen || v.fehler) console.log(`Lohnfreigaberecht Verfall: ${v.verfallen} verfallen, ${v.fehler} Fehler`);
+    } catch (e) {
+      console.error("Lohnfreigaberecht Verfall fehlgeschlagen:", e && e.message ? e.message : e);
     }
     /* Zustellprotokoll, Kontingentplätze, verwaiste Push-Anmeldungen (WP-30).
        Gleicher Schalter wie der Datenschutzlauf: aus | vorschau | an. Frist:

@@ -207,9 +207,15 @@ export function buchungPreisversionPruefen(neuM, altM, heute = paketTag()) {
   const neue = [];
   for (const feld of ["paketZustimmungen", "paketGrundlage"])
     for (const e of liste(neuM[feld])) if (e && typeof e === "object" && !liste(alt[feld]).some((a) => gleich(a, e))) neue.push(e);
-  if (!neue.length) return null;
+  /* W62 (Nacharbeit W59 Nr. 2, konservative Auslegung): ein Tarifwechsel an einem gespeicherten Vertrag ist ebenfalls eine
+     neue Buchung. Ein unveränderter Tarif berührt bestehende Verträge nicht; ein neuer Betrieb hat ohnehin die aktuelle Version. */
+  const tarifWechsel = !!altM && typeof altM === "object" && Object.hasOwn(altM, "tarif") && neuM.tarif !== altM.tarif;
+  if (!neue.length && !tarifWechsel) return null;
   const ab = folgemonatVon(heute);
   const v = preisversionFuer(neuM, ab);
+  if (v !== AKTUELLE_PREISVERSION && tarifWechsel)
+    return { code: PREISVERSION_CODE, grund: `Tarifwechsel nur unter der aktuell freigegebenen Preisversion ${AKTUELLE_PREISVERSION}. `
+      + `Dieser Vertrag rechnet ab ${ab} mit der Preisversion ${v}; zuerst den Vertrag umstellen (Preisversion wechseln), dann den Tarif ändern.` };
   if (v !== AKTUELLE_PREISVERSION)
     return { code: PREISVERSION_CODE, grund: `Neue Buchungen nur unter der aktuell freigegebenen Preisversion ${AKTUELLE_PREISVERSION}. `
       + `Dieser Vertrag rechnet ab ${ab} mit der Preisversion ${v}; zuerst den Vertrag umstellen (Preisversion wechseln), dann buchen.` };

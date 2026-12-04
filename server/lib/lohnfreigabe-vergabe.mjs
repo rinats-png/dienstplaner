@@ -8,7 +8,8 @@
    ========================================================================== */
 import { randomBytes } from "node:crypto";
 import { personVon, personAktiv, imBuch, rechtPruefwert, FELD, VERLAUF, TAG_MS, EINZELRECHT_ROLLEN, EINZELRECHT_VERLAUF_MAX,
-  MINDESTALTER_TAGE, personAngelegtMs, buchGeneration, BETREIBER_FELD, betreiberFreigabeNoetig } from "./lohnfreigabe-person.mjs";
+  MINDESTALTER_TAGE, personAngelegtMs, buchGeneration, BETREIBER_FELD, betreiberFreigabeNoetig, einzelrechtStand, WARTEN_TAGE } from "./lohnfreigabe-person.mjs";
+import { EIGENKONTAKT_MELDUNG, KONTAKT_FORM } from "./lohnfreigabe-eigenkontakt.mjs";
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 
@@ -47,7 +48,8 @@ export function einzelrechtAendern(m, r, wer, jetzt, heute) {
   if (x.erteilen && buchGeneration() === null)
     return { status: 503, grund: "Das Widerrufbuch ist nicht nutzbar. Nichts geändert — bitte den Betreiber verständigen." };
   /* Ein Recht, das laut Widerrufbuch entzogen ist (etwa nach dem Zurückspielen des ganzen Datenbestands), zählt als keins. */
-  const vorhanden = istObjekt(ziel[FELD]) && !imBuch(m, ziel);
+  /* W62: eine verfallene wartende Vergabe (30 Tage ohne Betreiberfreigabe) zählt nicht — die Leitung vergibt neu. */
+  const vorhanden = istObjekt(ziel[FELD]) && !imBuch(m, ziel) && einzelrechtStand(m, ziel.id, heute) !== "verfallen";
   if (x.erteilen) {
     if (!personAktiv(ziel, heute) || !EINZELRECHT_ROLLEN.includes(ziel.rolle) || selbeIdentitaet(m, ich, ziel.id))
       return { status: 409, code: "EINZELRECHT_ZIEL",
@@ -79,26 +81,52 @@ export function einzelrechtAendern(m, r, wer, jetzt, heute) {
 /* --------------------------------------------------------------------------
    W59 — BETREIBERFREIGABE (Betreiberentscheidung 04.12.2026 11:00 Nr. 1)
 
-   POST /api/lohnfreigabe-betreiberfreigabe { mandantId, kennung, entscheidung, nachweis: { art, bezug }, zweifaktor }:
+   POST /api/lohnfreigabe-betreiberfreigabe { mandantId, kennung, entscheidung, nachweis: { art, bezug, kontakt }, zweifaktor }:
    der Betreiber gibt ein wartendes Recht frei oder lehnt es ab. Frischer zweiter Faktor (betreiberFaktorFrisch) und
-   frische Anmeldung prüft daten.mjs. Hier (rein): ohne vermerkten unabhängigen Nachweis der Personenidentität keine
-   Freigabe — Art aus einer festen Liste, dazu ein Bezug als Freitext (wer, wann, über welchen hinterlegten Weg). Der
-   Server erfindet keinen Nachweis und prüft ihn nicht selbst; er hält fest, was der Betreiber vermerkt.
-   Die Ziel-Person wird nur über die zufällige Kennung der Vergabe gefunden (keine Personenkennung im Rumpf).
+   frische Anmeldung prüft daten.mjs — W62: erst NACH der Rumpfprüfung (betreiberFreigabeRumpf), eine 400/422 kostet
+   keinen Code. Hier (rein): ohne vermerkten Nachweis der Personenidentität keine Freigabe — Art aus einer festen Liste,
+   ein Bezug als Freitext und (W62) die Referenz des Eigenkontakts, den die Freigabeansicht gezeigt hat
+   (lohnfreigabe-eigenkontakt.mjs); daten.mjs rechnet die heutigen Referenzen und reicht sie herein (opt.kontakte).
+   Ohne Eigenkontakt keine Freigabe (fail-closed). Nach 30 Tagen ohne Freigabe ist die Vergabe verfallen (nur noch
+   ablehnbar). Die Ziel-Person wird nur über die zufällige Kennung der Vergabe gefunden (keine Personenkennung im Rumpf).
    -------------------------------------------------------------------------- */
-export const NACHWEIS_ARTEN = Object.freeze(["rueckruf", "ausweis"]);
+/* W62: „rueckruf“ entfällt — die Nummer dafür kam von der vergebenden Leitung. „kontoadresse“: Rückfrage über den gezeigten,
+   von der Person selbst bestätigten Kontakt; „ausweis“: Ausweisprüfung, ebenfalls mit Referenz auf diesen Kontakt. */
+export const NACHWEIS_ARTEN = Object.freeze(["kontoadresse", "ausweis"]);
 export const NACHWEIS_BEZUG_MIN = 5, NACHWEIS_BEZUG_MAX = 300;
 const ENTSCHEIDUNGEN_B = ["freigeben", "ablehnen"];
 
+export const KENNUNG_FORM = /^lf-[0-9a-f]{24}$/;
+
 /**
- * @param {any} m @param {any} r Rumpf ohne mandantId und zweifaktor @param {Date} jetzt @param {string} heute
- * @returns {{ status: number, code?: string, grund: string } | { mandant: any, ereignis: any, widerruf: string|null }}
+ * W62: Prüfung des Rumpfs allein (ohne Bestand) — vor dem frischen Code, damit eine fehlerhafte Anfrage keinen Code kostet.
+ * @param {any} r Rumpf ohne mandantId und zweifaktor @returns {null | { status: number, code?: string, grund: string }}
  */
-export function betreiberFreigabeEntscheiden(m, r, jetzt, heute) {
+export function betreiberFreigabeRumpf(r) {
   const x = istObjekt(r) ? r : {};
   if (!Object.keys(x).every((k) => ["kennung", "entscheidung", "nachweis"].includes(k)) || typeof x.kennung !== "string"
-    || !/^lf-[0-9a-f]{24}$/.test(x.kennung) || !ENTSCHEIDUNGEN_B.includes(x.entscheidung))
-    return { status: 400, grund: "Angaben: kennung (lf-…), entscheidung (freigeben oder ablehnen), bei der Freigabe nachweis { art, bezug }." };
+    || !KENNUNG_FORM.test(x.kennung) || !ENTSCHEIDUNGEN_B.includes(x.entscheidung))
+    return { status: 400, grund: "Angaben: kennung (lf-…), entscheidung (freigeben oder ablehnen), bei der Freigabe nachweis { art, bezug, kontakt }." };
+  if (x.entscheidung !== "freigeben") return null;
+  const n = x.nachweis;
+  const bezug = istObjekt(n) && typeof n.bezug === "string" ? n.bezug.trim() : "";
+  if (!istObjekt(n) || !Object.keys(n).every((k) => k === "art" || k === "bezug" || k === "kontakt") || !NACHWEIS_ARTEN.includes(n.art)
+    || bezug.length < NACHWEIS_BEZUG_MIN || bezug.length > NACHWEIS_BEZUG_MAX || typeof n.kontakt !== "string" || !KONTAKT_FORM.test(n.kontakt))
+    return { status: 422, code: "EINZELRECHT_NACHWEIS",
+      grund: `Ohne vermerkten Nachweis der Personenidentität keine Freigabe: nachweis.art (${NACHWEIS_ARTEN.join(" oder ")}), nachweis.bezug (${NACHWEIS_BEZUG_MIN} bis ${NACHWEIS_BEZUG_MAX} Zeichen: wer, wann, wie) und nachweis.kontakt (die Referenz kw-… des Kontakts aus der Freigabeansicht).` };
+  return null;
+}
+
+/**
+ * @param {any} m @param {any} r Rumpf ohne mandantId und zweifaktor @param {Date} jetzt @param {string} heute
+ * @param {{ kontakte?: string[]|null }} [opt] kontakte: Referenzen der heutigen Eigenkontakte der Zielperson (daten.mjs);
+ *   fehlt die Angabe, gibt es keine (fail-closed)
+ * @returns {{ status: number, code?: string, grund: string } | { mandant: any, ereignis: any, widerruf: string|null }}
+ */
+export function betreiberFreigabeEntscheiden(m, r, jetzt, heute, { kontakte = null } = {}) {
+  const x = istObjekt(r) ? r : {};
+  const rumpfFehler = betreiberFreigabeRumpf(x);
+  if (rumpfFehler) return rumpfFehler;
   const ziel = (Array.isArray(m.personen) ? m.personen : []).find((p) => istObjekt(p) && istObjekt(p[FELD]) && p[FELD].kennung === x.kennung);
   if (!ziel) return { status: 404, code: "EINZELRECHT_FREIGABE_UNBEKANNT", grund: "Zu dieser Kennung wartet kein Recht zur Lohnfreigabe." };
   const bf = ziel[FELD][BETREIBER_FELD];
@@ -109,18 +137,23 @@ export function betreiberFreigabeEntscheiden(m, r, jetzt, heute) {
   let nachweis = null;
   if (x.entscheidung === "freigeben") {
     const n = x.nachweis;
-    const bezug = istObjekt(n) && typeof n.bezug === "string" ? n.bezug.trim() : "";
-    if (!istObjekt(n) || !Object.keys(n).every((k) => k === "art" || k === "bezug") || !NACHWEIS_ARTEN.includes(n.art)
-      || bezug.length < NACHWEIS_BEZUG_MIN || bezug.length > NACHWEIS_BEZUG_MAX)
-      return { status: 422, code: "EINZELRECHT_NACHWEIS",
-        grund: `Ohne vermerkten unabhängigen Nachweis der Personenidentität keine Freigabe: nachweis.art (${NACHWEIS_ARTEN.join(" oder ")}) und nachweis.bezug (${NACHWEIS_BEZUG_MIN} bis ${NACHWEIS_BEZUG_MAX} Zeichen: wer, wann, über welchen hinterlegten Weg).` };
+    const bezug = n.bezug.trim();
+    if (einzelrechtStand(m, ziel.id, heute) === "verfallen")
+      return { status: 409, code: "EINZELRECHT_FREIGABE_VERFALLEN",
+        grund: `Diese Vergabe hat ${WARTEN_TAGE} Tage auf die Betreiberfreigabe gewartet und ist verfallen. Die Leitung kann das Recht neu vergeben.` };
+    /* W62: der gezeigte Eigenkontakt muss am heutigen Stand noch bestehen. */
+    const heuteK = Array.isArray(kontakte) ? kontakte : [];
+    if (!heuteK.length) return { status: 409, code: "EINZELRECHT_EIGENKONTAKT", grund: EIGENKONTAKT_MELDUNG };
+    if (!heuteK.includes(n.kontakt))
+      return { status: 409, code: "EINZELRECHT_KONTAKT",
+        grund: "Der Kontakt passt nicht zum heutigen Stand der Person. Bitte die Freigabeansicht neu laden und den dort gezeigten Kontakt verwenden." };
     if (buchGeneration() === null)
       return { status: 503, grund: "Das Widerrufbuch ist nicht nutzbar. Nichts geändert." };
     /* Die Voraussetzungen der Vergabe gelten bei der Freigabe noch: aktive Person der Planung, Rolle wie bei der Vergabe,
        nicht entzogen (Widerrufbuch). Zugang und Faktor (30 Tage) prüft daten.mjs zusätzlich. */
     if (!personAktiv(ziel, heute) || !EINZELRECHT_ROLLEN.includes(ziel.rolle) || ziel[FELD].rolle !== ziel.rolle || imBuch(m, ziel))
       return { status: 409, code: "EINZELRECHT_ZIEL", grund: "Die Person erfüllt die Voraussetzungen für das Recht zur Lohnfreigabe nicht mehr." };
-    nachweis = { art: n.art, bezug };
+    nachweis = { art: n.art, bezug, kontakt: n.kontakt };
   }
   const freigeben = x.entscheidung === "freigeben";
   const ereignis = { aktion: freigeben ? "betreiberfreigabe" : "betreiberablehnung", person: String(ziel.id), am, von: "betreiber" };

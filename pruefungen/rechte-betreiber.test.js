@@ -16,6 +16,7 @@
    ========================================================================== */
 
 import { describe, it, expect } from "vitest";
+import { AKTUELLE_PREISVERSION } from "../server/lib/preise.mjs";
 import { schreibumfang, zusammenfuehren, SCHREIBEN_BETREIBER, SCHREIBEN_NEIN }
   from "../server/lib/rechte.mjs";
 
@@ -58,7 +59,8 @@ describe("Schreibumfang", () => {
 
 describe("Kaufmännisches geht durch", () => {
   it("Tarif, Status und Stichtag", () => {
-    const alt = bestand();
+    /* W62 (Nacharbeit W59 Nr. 2): ein Tarifwechsel ist eine neue Buchung und geht nur unter der aktuellen Preisversion — der Vertrag steht deshalb unter ihr. */
+    const alt = bestand({ mandanten: [betrieb({ preisversion: AKTUELLE_PREISVERSION, preisversionZustimmungen: [] })] });
     const neu = bestand({ mandanten: [betrieb({ status: "aktiv", tarif: "pro",
       stichtag: "2026-12-31" })] });
     const e = zusammenfuehren(alt, neu, SITZUNG);
@@ -241,7 +243,10 @@ describe("Der frisch angelegte Mandant kann arbeiten", () => {
     const vomBetreiber = bestand({ mandanten: [betrieb(),
       { ...betrieb(), id: "m2", name: "Lindenhof", tarif: "enterprise",
         preisgestaltung: { freiBis: "2026-12-31" } }] });
-    const e = zusammenfuehren(gespeichert, vomBetreiber, SITZUNG);
+    /* W62 (Nacharbeit W59 Nr. 2): ein Tarifwechsel ist eine neue Buchung und geht nur unter der aktuellen Preisversion — der Vertrag steht deshalb unter ihr. */
+    const aktuell = { ...gespeichert, mandanten: gespeichert.mandanten.map((m) => (m.id === "m2"
+      ? { ...m, preisversion: AKTUELLE_PREISVERSION, preisversionZustimmungen: [] } : m)) };
+    const e = zusammenfuehren(aktuell, vomBetreiber, SITZUNG);
     const m2 = e.mandanten.find((m) => m.id === "m2");
     expect(m2.tarif).toBe("enterprise");
     expect(m2.preisgestaltung.freiBis).toBe("2026-12-31");
