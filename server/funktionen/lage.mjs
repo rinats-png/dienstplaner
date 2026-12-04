@@ -4,6 +4,7 @@ import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
 import { registrierungLage } from "../lib/registrierung-lage.mjs";
 import { alleKontenStreng } from "../lib/konten.mjs";
 import { zugangsInventur } from "../lib/zugangsinventur.mjs";
+import { verwalterListe, verwalterAblaufLage } from "../lib/verwalter.mjs";
 
 /* ==========================================================================
    BETRIEBSLAGE
@@ -66,6 +67,9 @@ export default async (req) => {
     letzte: spur.slice(0, 100).map(spurFuerBetreiber),
     selbststarts: selbst.slice(0, 60),
     zugangsinventur,
+    /* W55: Ablauf des Verwalterzugangs für die Betreiberkonsole — Datum, Resttage, gekürzte Kennungen, keine Namen. */
+    verwalterablauf: await verwalterListe(getStore({ name: "centric", consistency: "strong" }))
+      .then((l) => verwalterAblaufLage(l), () => ({ fehler: "nicht lesbar" })),
   });
 };
 

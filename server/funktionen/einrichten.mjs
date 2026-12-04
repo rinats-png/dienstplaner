@@ -18,7 +18,7 @@ import { raumLage, ersteinrichtungVermerken, neueZugaengeErlaubt, KUNDENRAUM_TEX
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { erstleitungAusstellen, erstleitungVermerk, erstleitungEingerichtet, erstleitungRegimeVermerken }
   from "../lib/erstleitung.mjs";
-import { verwalterPruefen, verwalterAnlegen, verwalterListe, verwalterSperren, verwalterAktiv,
+import { verwalterPruefen, verwalterAnlegen, verwalterListe, verwalterSperren, verwalterAktiv, verwalterAblaufLage,
   verwalterZweifaktorIrgendwo, VerwalterBuchFehler }
   from "../lib/verwalter.mjs";
 import { abloesebuchWirksam, zweifaktorStand, zweifaktorBeginnen, zweifaktorBestaetigen, zweifaktorPruefen,
@@ -433,6 +433,9 @@ export default async (req) => {
         ? "CENTRIC_SCHICHTMODELL_WIRKUNG ist gesetzt, aber CENTRIC_SCHICHTMODELL_WIRKUNG_AB fehlt oder ist kein Kalendertag (JJJJ-MM-TT): die Planwirkung ist AUS."
         /* E-9 (2026-12-03): nur der Erste eines Monats, frühestens SCHICHTMODELL_WIRKUNG_FRUEHESTENS. */
         : `CENTRIC_SCHICHTMODELL_WIRKUNG_AB muss der Erste eines Monats sein, frühestens ${SCHICHTMODELL_WIRKUNG_FRUEHESTENS} (Betreiberentscheidung E-9): die Planwirkung ist AUS.`);
+    /* W55: Ablauf des Verwalterzugangs (längster aktiver Schlüssel); ab 21 Tagen vorher ein Hinweis — nie ein Fehler. */
+    const verwalterablauf = verwalterAblaufLage(await verwalterListe(s0));
+    if (verwalterablauf.hinweis) warnungen.push(verwalterablauf.hinweis);
     /* SI-P4, Review-Auflage N4: Der Schalter kennt nur „1“. Ein anderer Wert schaltet die Pflicht NICHT ein. */
     if (rollenPflichtUnerwartet())
       warnungen.push("CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT hat einen unerwarteten Wert. Nur „1“ schaltet die Pflicht "
@@ -455,6 +458,8 @@ export default async (req) => {
         rollenZweifaktorPflicht: rollenPflicht(),
       },
       verwalterkonten: await verwalterAktiv(s0),
+      verwalterablauf: { stufe: verwalterablauf.stufe, aktiv: verwalterablauf.aktiv, laeuftAb: verwalterablauf.laeuftAb,
+        tageBisAblauf: verwalterablauf.tageBisAblauf, schluessel: verwalterablauf.schluessel },
       betriebsbereit,
       warnungen,
       /* Ein leeres `warnungen` ist die einzige Aussage, die zählt. */

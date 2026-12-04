@@ -91,6 +91,17 @@ export function Selbststarts({ db, akt }) {
         <Card style={{ marginBottom: 20, padding: "18px var(--pad-x)", borderColor: C.ok }}>
           <div style={{ fontSize: 14 }}>{hinweis}</div>
         </Card>)}
+      {/* W55 (Betreiberentscheidung 04.12. Nr. 5): Ablauf des Verwalterzugangs; Hinweis ab 21 Tagen vor Ablauf. */}
+      {stand && stand.verwalterablauf && !stand.verwalterablauf.fehler && ((va) => (
+        <Card style={{ marginBottom: 20, padding: "18px var(--pad-x)", borderColor: va.stufe === "warnung" ? C.warn : C.lineSoft }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 9, flexWrap: "wrap", fontSize: 14 }}>
+            <span>{!va.aktiv ? "Verwalterschlüssel: keiner aktiv"
+              : va.laeuftAb ? `Verwalterschlüssel gültig bis ${va.laeuftAb.slice(0, 10)} (noch ${va.tageBisAblauf} Tage)`
+                : "Verwalterschlüssel unbefristet (vor der 90-Tage-Regel ausgestellt)"}</span>
+            {va.stufe === "warnung" && <Pill size="sm" tone="warn">Erneuerung fällig</Pill>}
+          </div>
+          {va.hinweis && <div style={{ fontSize: 13, color: C.dim, marginTop: 6 }}>{va.hinweis}</div>}
+        </Card>))(stand.verwalterablauf)}
 
       {laeuft && !stand ? (
         <Card><div style={{ padding: "40px var(--pad-x)", textAlign: "center",
