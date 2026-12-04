@@ -31,6 +31,12 @@
      4 NEU  wieder vorwärts: Lesen, Schreiben, Wiederöffnen/Abschluss 2026-11; Fassung wie in Phase 2, Grundfassung = ALT-Stand
      5 NEU  Sicherung aus Phase 1 (von ALT geschrieben) als Dateikopie zurückgespielt, `zustand/` von NEU bleibt:
             Lesen = Stand der Sicherung, Anmeldung, Schreiben, Abschluss, Lohnexport
+   W83 (F4, Selbstkorrektur gesperrt): Die eigene Zeit der Leitung korrigiert in ALT die Leitung selbst (Phase 1 und 3, alte
+   Regel, Kennzeichen selbstfreigabe), in NEU nicht (403 SELBSTKORREKTUR, Phase 2 und 4 — erwartete, dokumentierte
+   Verhaltensänderung). In NEU korrigiert sie die zweite Leitung l2, als „alte entscheidende Person“ eingerichtet (Person und
+   persönlicher Zugang mit zweitem Faktor ≥ 30 Tage; nach Phase 1 in der Wegwerfablage vordatiert, wie
+   pruefungen/entscheidende-alt.mjs). Geprüft wird weiter: die Kennzeichen überstehen ALT→NEU→ALT→NEU, NEU zählt sie im Abschluss.
+
    Je Phasenwechsel: keine Datei verschwindet (Ablage und Zustand), Start ändert keine Raum-/Kontodatei, Lesen ohne
    Verlust, keine Antwort 5xx.
 
@@ -200,6 +206,20 @@ async function hauptlauf() {
       a = await http("/api/anmelden", { methode: "POST", rumpf: { zugangscode: code, zweifaktor: await naechsterCode(faktoren.get(code)) } });
     }
     return a;
+  }
+  /** Freiwilliger zweiter Faktor für einen Code (beginnen, bestätigen, neu anmelden); das Geheimnis bleibt im Prozess. */
+  async function faktorEinrichten(art, wer) {
+    const code = R[art].codes[wer];
+    const b = await http("/api/anmelden", { methode: "POST", rumpf: { zugangscode: code, zweifaktorAktion: "beginnen" } });
+    if (!b.d || !b.d.geheimnis) return false;
+    const f = { geheimnis: merken(b.d.geheimnis), letzter: null };
+    faktoren.set(code, f);
+    const c = await http("/api/anmelden", { methode: "POST", rumpf: { zugangscode: code, zweifaktorAktion: "bestaetigen", zweifaktor: await naechsterCode(f) } });
+    if (c.status !== 200) return false;
+    const a = await anmelden(code);
+    if (a.status !== 200 || !a.d.token) return false;
+    R[art].T[wer] = a.d.token;
+    return true;
   }
   const verwalter = { geheimnis: null, letzter: null, nachweis: null };
   async function verwalterFaktor() {
@@ -414,6 +434,44 @@ async function hauptlauf() {
     }
     return bild;
   }
+  const selbstfreigabeDa = (m) => !!(m && m.einstempeln && m.einstempeln["l1|2026-11-13"]
+    && (m.einstempeln["l1|2026-11-13"].korrekturen || []).some((x) => x && x.selbstfreigabe === true));
+  /** F4: Die zweite Leitung l2 wird „alte entscheidende Person“ — Person (angelegtAm), persönlicher Code (angelegt) und sein
+      zweiter Faktor (aktiviert) 60 Tage vordatiert, wie pruefungen/entscheidende-alt.mjs. Nur Wegwerfablage, Server gestoppt;
+      mit den Bibliotheken des alten Stands (die Ablage bleibt eine des alten Stands). */
+  async function zweiteLeitungAltern() {
+    const vorher = { CENTRIC_DATEN: process.env.CENTRIC_DATEN, CENTRIC_ZUSTAND: process.env.CENTRIC_ZUSTAND,
+      CENTRIC_ABLAGE: process.env.CENTRIC_ABLAGE, CENTRIC_PFEFFER: process.env.CENTRIC_PFEFFER };
+    Object.assign(process.env, { CENTRIC_DATEN: DATEN, CENTRIC_ZUSTAND: ZUSTAND, CENTRIC_ABLAGE: "dateien", CENTRIC_PFEFFER: PFEFFER });
+    try {
+      const alt = (rel) => import(pathToFileURL(path.join(ALT, rel)).href);
+      const { getStore } = await alt("server/lib/ablage.mjs");
+      const K = await alt("server/lib/konten.mjs");
+      const BZ = await alt("server/lib/betreiber-zweifaktor.mjs");
+      const B = await alt("server/lib/bestand.mjs");
+      const store = () => getStore({ name: "centric", consistency: "strong" });
+      const am = new Date(Date.now() - 60 * 86400000).toISOString();
+      const konten = await K.alleKonten(store());
+      let n = 0;
+      for (const art of ARTEN) {
+        const raum = R[art].bestand;
+        for (const [schl, k] of Object.entries(konten)) {
+          if (!k || k.bestand !== raum || String(k.person) !== "l2") continue;
+          await K.kontoSchreiben(store(), schl, { ...k, angelegt: am });
+          const fk = `zweifaktor:${BZ.rollenZweifaktorId(schl)}`;
+          const f = await store().get(fk, { type: "json" });
+          if (f && f.stand === "aktiv") { await store().setJSON(fk, { ...f, aktiviert: am }); n++; }
+        }
+        const g = await B.bestandLesen(store(), raum);
+        const b = g.bestand;
+        b.mandanten[0].personen = b.mandanten[0].personen.map((x) => (x.id === "l2" ? { ...x, angelegtAm: "2020-01-01T00:00:00.000Z" } : x));
+        await B.bestandSchreiben(store(), raum, b, { durch: MARKE });
+      }
+      pruefe("Zweite Leitung l2 als alte entscheidende Person eingerichtet (Person, Code und Faktor ≥ 30 Tage; synthetisch)", n === ARTEN.length, `Faktoren ${n}`);
+    } finally {
+      for (const [k, v] of Object.entries(vorher)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    }
+  }
   const verlaufVon = (m, monat) => ((m && m.monatsabschluss && m.monatsabschluss[monat] && m.monatsabschluss[monat].verlauf) || [])
     .map((x) => `${x.art || x.aktion || "?"}${x.selbstfreigaben ? `:${x.selbstfreigaben}` : ""}`);
 
@@ -451,6 +509,8 @@ async function hauptlauf() {
       pruefe(`${art}: Einladung der Planung ausgestellt und angenommen`, ei.status === 200 && ea.status === 200 && !!ea.d.zugangscode, `Status ${ei.status}/${ea.status} ${ea.text}`);
       R[art].codes.PL = ea.d.zugangscode;
       const ap = await anmelden(R[art].codes.PL); R[art].T.PL = ap.d.token;
+      /* F4: Die zweite Leitung richtet ihren zweiten Faktor freiwillig ein (nach Phase 1 vordatiert, zweiteLeitungAltern). */
+      pruefe(`${art}: zweite Leitung richtet den zweiten Faktor ein`, await faktorEinrichten(art, "L2"));
       pruefe(`Anmeldung ${art}: vier Zugänge`, ROLLEN.every((k) => R[art].T[k]), JSON.stringify(ROLLEN.map((k) => !!R[art].T[k])));
       if (MODUS === "production") befund(`${art}: Zugänge mit eingerichtetem zweitem Faktor`, ROLLEN.filter((k) => faktoren.has(R[art].codes[k])));
     }
@@ -480,11 +540,16 @@ async function hauptlauf() {
       }
       const ae = await antragUndEntscheidung(art, "2026-11-11");
       pruefe(`${art}: Korrekturantrag und Entscheidung`, ae.a.status === 200 && ae.e && ae.e.status === 200, `Antrag ${ae.a.status} ${ae.a.text} Entscheidung ${ae.e && ae.e.status} ${ae.e && ae.e.text}`);
+      /* F4: im alten Stand korrigiert die Leitung ihre eigene Zeit selbst (alte Regel, Kennzeichen selbstfreigabe). */
+      const s1 = await korrektur(art, "LT", "l1", "2026-11-13", "06:00", "14:10", "Eigene Zeit nachgetragen (synthetisch)");
+      pruefe(`${art}: ALT nimmt die Selbstkorrektur der Leitung an (alte Regel)`, s1.status === 200, `Status ${s1.status} ${s1.text}`);
+      pruefe(`${art}: Kennzeichen selbstfreigabe von ALT gespeichert`, selbstfreigabeDa(await gespeichert(art)));
       const ab = await abschluss(art, "abschliessen", "2026-10");
       pruefe(`${art}: Monatsabschluss 2026-10`, ab.status === 200, `Status ${ab.status} ${ab.text}`);
       if (VIER_AUGEN) { await exportFreigeben(art, "2026-10"); await selbeLeitungWirdAbgewiesen(art, "2026-10"); }
     }
     await phaseEnde();
+    await zweiteLeitungAltern();
     /* Sicherung: Dateikopie des Ablageverzeichnisses, geschrieben vom alten Stand (zustand/ gehört nie in die Sicherung). */
     await cp(DATEN, SICHERUNG, { recursive: true });
     const bildSicherung = bildVorher;
@@ -511,14 +576,27 @@ async function hauptlauf() {
         const t = await teilSchreiben(art, "PL", "a2|2026-12-20", "S");
         pruefe(`${art}: Teilspeicherung im neuen Stand`, t.status === 200, `Status ${t.status} ${t.text}`);
       }
-      const k1 = await korrektur(art, "LT", "l1", "2026-11-13", "06:00", "14:10", "Eigene Zeit nachgetragen (synthetisch)");
-      pruefe(`${art}: Selbstkorrektur der Leitung 2026-11-13`, k1.status === 200, `Status ${k1.status} ${k1.text}`);
+      /* F4: NEU lehnt die Selbstkorrektur ab (nichts geändert); die zweite, alte Leitung korrigiert. */
+      const vorK = JSON.stringify(((await gespeichert(art)) || {}).einstempeln?.["l1|2026-11-13"] ?? null);
+      const k0 = await korrektur(art, "LT", "l1", "2026-11-13", "06:00", "14:12", "Eigene Zeit nachgetragen (synthetisch)");
+      pruefe(`${art}: NEU lehnt die Selbstkorrektur der Leitung ab (403 SELBSTKORREKTUR), nichts geändert`,
+        k0.status === 403 && k0.d.code === "SELBSTKORREKTUR" && JSON.stringify(((await gespeichert(art)) || {}).einstempeln?.["l1|2026-11-13"] ?? null) === vorK,
+        `Status ${k0.status} ${k0.text}`);
+      const k1 = await korrektur(art, "L2", "l1", "2026-11-13", "06:00", "14:11", "Korrektur durch die zweite Leitung (synthetisch)");
+      pruefe(`${art}: Korrektur der Leitungszeit durch die zweite, alte Leitung`, k1.status === 200, `Status ${k1.status} ${k1.text}`);
+      const kl = (((await gespeichert(art)) || {}).einstempeln?.["l1|2026-11-13"]?.korrekturen) || [];
+      pruefe(`${art}: Korrektur von l2 gespeichert (ohne selbstfreigabe), Kennzeichen aus ALT erhalten`,
+        kl.length >= 2 && kl[kl.length - 1].wer?.personId === "l2" && kl[kl.length - 1].selbstfreigabe !== true && kl.some((x) => x.selbstfreigabe === true),
+        JSON.stringify(kl.map((x) => [x.wer?.personId, !!x.selbstfreigabe])));
       const k2 = await korrektur(art, "LT", "a1", "2026-11-17", "06:00", "14:00", "Nachtrag laut Dienstbuch (synthetisch)");
       pruefe(`${art}: Stempelkorrektur a1 2026-11-17`, k2.status === 200, `Status ${k2.status} ${k2.text}`);
       const ae = await antragUndEntscheidung(art, "2026-11-12");
       pruefe(`${art}: Korrekturantrag und Entscheidung`, ae.a.status === 200 && ae.e && ae.e.status === 200, `Antrag ${ae.a.status} ${ae.a.text} Entscheidung ${ae.e && ae.e.status} ${ae.e && ae.e.text}`);
       const ab = await abschluss(art, "abschliessen", "2026-11");
       pruefe(`${art}: Monatsabschluss 2026-11`, ab.status === 200, `Status ${ab.status} ${ab.text}`);
+      const v2 = ((await gespeichert(art))?.monatsabschluss?.["2026-11"]?.verlauf) || [];
+      pruefe(`${art}: NEU zählt die Selbstfreigabe aus ALT im Abschluss 2026-11`, v2.length > 0 && v2[v2.length - 1].selbstfreigaben >= 1,
+        JSON.stringify(v2.map((x) => x.selbstfreigaben ?? null)));
       const ab9 = await abschluss(art, "abschliessen", "2026-09");
       pruefe(`${art}: Monatsabschluss 2026-09`, ab9.status === 200, `Status ${ab9.status} ${ab9.text}`);
       if (VIER_AUGEN) await exportFreigeben(art, "2026-09");
@@ -526,7 +604,7 @@ async function hauptlauf() {
       const a3 = m && m.personen.find((x) => x.id === "a3");
       befund(`${art}: neue Felder nach NEU (gespeichert)`, {
         angelegtAm: !!(a3 && a3.angelegtAm),
-        selbstfreigabe: !!(m && m.einstempeln["l1|2026-11-13"] && (m.einstempeln["l1|2026-11-13"].korrekturen || []).some((x) => x.selbstfreigabe === true)),
+        selbstfreigabe: selbstfreigabeDa(m),
         verlauf202611: verlaufVon(m, "2026-11"),
         exportFreigabe202609: !!(m && m.monatsabschluss["2026-09"] && m.monatsabschluss["2026-09"].exportFreigabe),
       });
@@ -573,6 +651,8 @@ async function hauptlauf() {
       pruefe(`${art}: Wiederöffnen 2026-11 (von NEU abgeschlossen)`, wo.status === 200, `Status ${wo.status} ${wo.text}`);
       const k = await korrektur(art, "LT", "a1", "2026-11-18", "06:00", "14:00", "Nachtrag nach Wiederöffnen (synthetisch)");
       pruefe(`${art}: Stempelkorrektur nach Wiederöffnen`, k.status === 200, `Status ${k.status} ${k.text}`);
+      const s3 = await korrektur(art, "LT", "l1", "2026-11-13", "06:00", "14:15", "Eigene Zeit nach dem Rückweg (synthetisch)");
+      pruefe(`${art}: nach dem Rückweg gilt die alte Regel — ALT nimmt die Selbstkorrektur wieder an`, s3.status === 200, `Status ${s3.status} ${s3.text}`);
       const ab = await abschluss(art, "abschliessen", "2026-11");
       pruefe(`${art}: erneuter Monatsabschluss 2026-11 im alten Stand`, ab.status === 200, `Status ${ab.status} ${ab.text}`);
       const kd = await korrektur(art, "LT", "a1", "2026-12-01", "06:00", "14:00", "Nachtrag Dezember (synthetisch)");
@@ -580,8 +660,10 @@ async function hauptlauf() {
       const m = await gespeichert(art);
       const a3 = m && m.personen.find((x) => x.id === "a3");
       pruefe(`${art}: Serverstempel angelegtAm nach dem alten Stand erhalten`, !!(a3 && a3.angelegtAm));
-      pruefe(`${art}: Kennzeichen selbstfreigabe nach dem alten Stand erhalten`,
-        !!(m && m.einstempeln["l1|2026-11-13"] && (m.einstempeln["l1|2026-11-13"].korrekturen || []).some((x) => x.selbstfreigabe === true)));
+      pruefe(`${art}: Kennzeichen selbstfreigabe nach dem alten Stand erhalten`, selbstfreigabeDa(m));
+      const k3 = (m && m.einstempeln["l1|2026-11-13"] && m.einstempeln["l1|2026-11-13"].korrekturen) || [];
+      pruefe(`${art}: Korrektur der zweiten Leitung (in NEU geschrieben) nach dem alten Stand erhalten`, k3.some((x) => x && x.wer && x.wer.personId === "l2"),
+        JSON.stringify(k3.map((x) => [x.wer?.personId, !!x.selbstfreigabe])));
       befund(`${art}: Verlauf 2026-11 nach ALT (Art:Selbstfreigaben)`, verlaufVon(m, "2026-11"));
     }
     await phaseEnde();
@@ -610,6 +692,9 @@ async function hauptlauf() {
       const vA = verluste(vorAblage, await ablageBild(art), ERLAUBT_ABLAGE);
       pruefe(`${art}: Ablage nach dem PUT des neuen Stands ohne Verlust`, vA.length === 0, JSON.stringify(vA.slice(0, 8)));
       const wo = await abschluss(art, "wiederoeffnen", "2026-11", { grund: "Vorwärts-Prüfung W68: Monat wiedergeöffnet (synthetisch)" });
+      const s4 = await korrektur(art, "LT", "l1", "2026-11-13", "06:00", "14:20", "Eigene Zeit wieder im neuen Stand (synthetisch)");
+      pruefe(`${art}: wieder im neuen Stand lehnt NEU die Selbstkorrektur ab (403 SELBSTKORREKTUR)`, s4.status === 403 && s4.d.code === "SELBSTKORREKTUR",
+        `Status ${s4.status} ${s4.text}`);
       const ab = await abschluss(art, "abschliessen", "2026-11");
       pruefe(`${art}: Wiederöffnen und Abschluss 2026-11 im neuen Stand`, wo.status === 200 && ab.status === 200, `Status ${wo.status}/${ab.status} ${wo.text} ${ab.text}`);
       const m4 = await gespeichert(art);
