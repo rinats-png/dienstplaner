@@ -254,24 +254,43 @@ const kalenderTagGueltig = (/** @type {string} */ v) => {
   const t = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
   return t.getUTCFullYear() === +m[1] && t.getUTCMonth() === +m[2] - 1 && t.getUTCDate() === +m[3];
 };
-/** Die gültigen Stichtage je Betrieb ("raum/betrieb" → JJJJ-MM-TT) und die Zahl der verworfenen Einträge. */
+/** Die gültigen Stichtage je Betrieb ("raum/betrieb" → JJJJ-MM-TT); verworfen: `ungueltig` (alle), davon `form` (Form oder
+    Kalendertag), `zuFrueh` (vor KALENDER_UMSTELLUNG_FRUEHESTENS) und die widersprüchlich doppelt genannten Betriebe. */
 export const kalenderUmstellungBetriebe = () => {
   /** @type {Map<string, string>} */ const eintraege = new Map();
   /** @type {Set<string>} */ const widerspruch = new Set();
-  let ungueltig = 0;
+  let ungueltig = 0, form = 0, zuFrueh = 0;
   for (const roh of String(process.env.CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE ?? "").split(/[\s,]+/).filter(Boolean)) {
     const m = /^([^/=]+)\/([^/=]+)=(.*)$/.exec(roh);
     const tag = m ? m[3] : "";
-    if (!m || !FREIGABE_RAUM.test(m[1]) || !FREIGABE_BETRIEB.test(m[2]) || !kalenderTagGueltig(tag) || tag < KALENDER_UMSTELLUNG_FRUEHESTENS) {
-      ungueltig++; continue;
-    }
+    if (!m || !FREIGABE_RAUM.test(m[1]) || !FREIGABE_BETRIEB.test(m[2]) || !kalenderTagGueltig(tag)) { ungueltig++; form++; continue; }
+    if (tag < KALENDER_UMSTELLUNG_FRUEHESTENS) { ungueltig++; zuFrueh++; continue; }
     const k = `${m[1]}/${m[2]}`;
     if (widerspruch.has(k)) { ungueltig++; continue; }
     if (eintraege.has(k) && eintraege.get(k) !== tag) { eintraege.delete(k); widerspruch.add(k); ungueltig += 2; continue; }
     eintraege.set(k, tag);
   }
-  return { eintraege, ungueltig };
+  return { eintraege, ungueltig, form, zuFrueh, widerspruch };
 };
+/** Nacharbeit W80 (1): Warnungen für /einrichten/umgebung — wie wirkungsfreigabeWarnungen (schichtmodell-sperre.mjs). */
+export function kalenderUmstellungWarnungen() {
+  const l = kalenderUmstellungBetriebe();
+  const aus = [];
+  const n = (x) => `${x} ${x === 1 ? "Eintrag" : "Einträge"}`;
+  if (l.form > 0)
+    aus.push(`${n(l.form)} in CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE ungültig (Form <raum>/<betrieb>=JJJJ-MM-TT mit einem Kalendertag): `
+      + "für diese Betriebe gilt kein Stichtag, ihre Altfeeds liefern weiter.");
+  if (l.zuFrueh > 0)
+    aus.push(`${n(l.zuFrueh)} in CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE vor dem ${KALENDER_UMSTELLUNG_FRUEHESTENS} (frühester Stichtag, `
+      + "Betreiberentscheidung F6): zählt nicht, kein Stichtag.");
+  if (l.widerspruch.size > 0)
+    aus.push(`CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE nennt Betriebe widersprüchlich doppelt (${[...l.widerspruch].join(", ")}): `
+      + "für sie gilt kein Stichtag.");
+  if (kalenderUmstellungAn() && l.eintraege.size === 0)
+    aus.push("CENTRIC_KALENDER_UMSTELLUNG ist an, aber kein Betrieb hat einen Stichtag (CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE leer oder "
+      + "ohne gültigen Eintrag): Altfeeds liefern weiter, der Hinweis nennt kein Datum.");
+  return aus;
+}
 /** Der Umstellungsstichtag dieses Betriebs in diesem Raum — nur bei eingeschaltetem Schalter, sonst null. */
 export const kalenderUmstellungStichtag = (/** @type {any} */ raum, /** @type {any} */ betrieb) =>
   (kalenderUmstellungAn() && typeof raum === "string" && betrieb !== undefined && betrieb !== null

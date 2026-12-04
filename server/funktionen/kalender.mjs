@@ -1,6 +1,6 @@
 import { getStore } from "../lib/ablage.mjs";
 import { createHash, randomBytes } from "node:crypto";
-import { bremse, kennung, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
+import { bremse, kennung, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
 import { bestandLesen, bestandLesenStreng, voruebergehend } from "../lib/bestand.mjs";
 import { eigenerMandant, sitzungsRolleBekannt, rolleBekannt } from "../lib/rechte.mjs";
@@ -194,19 +194,26 @@ function altfeedGesperrt(eintrag, heute) {
 async function umstellungsStand(s, b) {
   const heute = heuteBerlin();
   const stichtag = kalenderUmstellungStichtag(b.raum, b.mandantId);
-  const index = await store().get(indexSchluessel(b), { type: "json" });
-  const aktiv = index && index.hash ? await store().get(`feed:${index.hash}`, { type: "json" }) : null;
-  let eigeneAltLinks = 0, betriebAltLinks = 0;
-  const { blobs } = await store().list({ prefix: "feed:" });
+  /* Nacharbeit (2): keine Vollabfrage über alle Feeds. Seit Commit 3 trägt jeder Feed mit Betriebskennung einen Index je
+     Person (feedperson:<raum>:<betrieb>:<person> → Hash); Feeds ohne Betriebskennung werden beim Abruf ohnehin widerrufen.
+     Gelesen wird also nur der Index des eigenen Raums und Betriebs. Ein unlesbarer Eintrag wird übersprungen und gezählt. */
+  let unlesbar = 0;
+  const lies = async (k) => { try { return await store().get(k, { type: "json" }); } catch { unlesbar++; return null; } };
+  const istLeitung = s.rolle === "leitung";
+  const praefix = istLeitung ? `feedperson:${b.raum}:${b.mandantId}:` : indexSchluessel(b);
+  const { blobs } = istLeitung ? await store().list({ prefix: praefix }) : { blobs: [{ key: praefix }] };
+  let eigeneAltLinks = 0, betriebAltLinks = 0, neuerLink = false;
   for (const x of blobs || []) {
-    const e = await store().get(x.key, { type: "json" });
-    if (!istAltfeed(e) || e.bestand !== b.raum) continue;
-    if (gehoertMir(e, b)) eigeneAltLinks++;
-    if (e.mandantId === b.mandantId) betriebAltLinks++;
+    const idx = await lies(x.key);
+    if (!idx || typeof idx.hash !== "string" || !idx.hash) continue;
+    const e = await lies(`feed:${idx.hash}`);
+    if (!e || e.bestand !== b.raum || e.mandantId !== b.mandantId) continue;
+    const eigen = x.key === indexSchluessel(b) && gehoertMir(e, b);
+    if (istAltfeed(e)) { betriebAltLinks++; if (eigen) eigeneAltLinks++; }
+    else if (eigen) neuerLink = true;
   }
   return { stichtag, fruehestens: KALENDER_UMSTELLUNG_FRUEHESTENS, gesperrt: stichtag !== null && heute >= stichtag,
-    eigeneAltLinks, neuerLink: !!(aktiv && gehoertMir(aktiv, b) && !istAltfeed(aktiv)),
-    ...(s.rolle === "leitung" ? { betriebAltLinks } : {}) };
+    eigeneAltLinks, neuerLink, unlesbar, ...(istLeitung ? { betriebAltLinks } : {}) };
 }
 
 const antwort = (d, status = 200) => new Response(JSON.stringify(d),
@@ -449,6 +456,9 @@ export default async (req) => {
     /* Alle Wege ab hier: nur für die eigene Person. */
     /* W80 F6: Stand der Umstellung — nur mit Schalter; aus: wie ein unbekannter Pfad. */
     if (pfad === "umstellung" && req.method === "GET" && kalenderUmstellungAn()) {
+      /* Nacharbeit (2): gebremst je Person (Art „lesen“), vor jedem Lesen der Ablage. */
+      const bl = await bremse("lesen", kennungPerson(s));
+      if (!bl.frei) return zuVielAntwort(bl.wartet);
       const bu = await eigeneBindung(s);
       if (!bu) return antwort({ fehler: NUR_EIGENE }, 403);
       return antwort(await umstellungsStand(s, bu));

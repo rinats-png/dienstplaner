@@ -36,7 +36,10 @@ Verhalten mit Schalter an:
 
 1. **Hinweis.** `GET /kalender/umstellung` (Sitzung, nur eigene Person) liefert `stichtag`, `fruehestens`, `gesperrt`,
    `eigeneAltLinks` (Zahl), `neuerLink` (bool) und nur für die Leitung `betriebAltLinks` (Zahl im eigenen Betrieb).
-   Kein Geheimnis, kein Hash, keine Person. Die Einstellungen (Karte „Kalender und Weckzeiten“) und das mobile
+   Kein Geheimnis, kein Hash, keine Person. Gebremst je Person (Art `lesen`); gelesen wird nur der Index
+   `feedperson:<raum>:<betrieb>:…` (die eigene Person bzw. für die Leitung der eigene Betrieb), keine Vollabfrage über
+   alle Feeds. Ein unlesbarer Eintrag wird übersprungen und als `unlesbar` gezählt (kein 500). Altfeeds ohne Index
+   gibt es nur ohne Betriebskennung; sie werden beim Abruf ohnehin widerrufen. Die Einstellungen (Karte „Kalender und Weckzeiten“) und das mobile
    Blatt „Kalender abonnieren“ zeigen der Person mit Altlink das Datum, drei Schritte und „Neuen Link erzeugen“. Die
    Leitung sieht die Zahl und das Datum (ohne Namen) und informiert die Beschäftigten.
 2. **Wechselweg.** „Neuen Link erzeugen“ = `POST /kalender/einrichten`: neuer Feed mit Herkunft; der alte gilt sofort
@@ -46,6 +49,9 @@ Verhalten mit Schalter an:
 4. **Keine Rückwirkung.** Die Stichtagssperre löscht nichts. Schalter aus oder Eintrag entfernt = Verhalten wie vorher.
 
 Schalter aus: kein Statusweg (404 wie ein unbekannter Pfad), kein Hinweis, Altfeeds wie bisher.
+
+`/einrichten/umgebung` warnt bei ungültigen, zu frühen (vor 2027-02-01) und widersprüchlich doppelt genannten
+Einträgen sowie bei eingeschaltetem Schalter ohne gültigen Stichtag (`kalenderUmstellungWarnungen`, schalter.mjs).
 
 ## 3. Einschalten (Betreiber)
 

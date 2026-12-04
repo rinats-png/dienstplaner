@@ -85,11 +85,11 @@ beforeAll(async () => {
   B = await import("../server/lib/bestand.mjs");
   SCH = await import("../server/lib/schalter.mjs");
   await B.bestandSchreiben(laden(), RAUM, { version: 9, mandanten: [
-    betrieb("m-a", [person("l1", "leitung"), person("a1"), person("a2"), person("a3"), person("n1")]),
+    betrieb("m-a", [person("l1", "leitung"), person("a1"), person("a2"), person("a3"), person("n1"), person("a4"), person("a5")]),
     betrieb("m-b", [person("b1")]),
   ] }, { durch: "Pruefung" });
   await konto("UMST-0001-LEIT", "l1", "leitung", 0, "m-a");
-  for (const [i, id] of ["a1", "a2", "a3", "n1"].entries()) await konto(`UMST-000${i + 2}-MITA`, id, "mitarbeiter", 0, "m-a");
+  for (const [i, id] of ["a1", "a2", "a3", "n1", "a4", "a5"].entries()) await konto(`UMST-00${i + 10}-MITA`, id, "mitarbeiter", 0, "m-a");
   await konto("UMST-0009-BBBB", "b1", "mitarbeiter", 1, "m-b");
 }, 60000);
 afterEach(() => { env(AUS); vi.useRealTimers(); });
@@ -114,6 +114,23 @@ describe("Stichtag je Betrieb: Werteform", () => {
     expect(SCH.kalenderUmstellungStichtag("raum1", "m2")).toBeNull();
     expect(SCH.kalenderUmstellungStichtag(undefined, "m1")).toBeNull();
     expect(SCH.NICHT_BOOLESCHE_SCHALTER.CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE).toMatch(/JJJJ-MM-TT/);
+  });
+  it("Nacharbeit (1): Warnungen für /einrichten/umgebung — ungültig, zu früh, widersprüchlich getrennt; sonst keine", async () => {
+    env({ CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE: "raum1/m1=2027-02-01" });
+    expect(SCH.kalenderUmstellungWarnungen()).toEqual([]);
+    env({ CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE: "raum1/m2=2027-01-31 raum1/m3=2027-02-30 kaputt raum3/m1=2027-04-01 raum3/m1=2027-05-01" });
+    const w = SCH.kalenderUmstellungWarnungen().join(" ");
+    expect(w).toMatch(/2 Einträge in CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE ungültig/);
+    expect(w).toMatch(/1 Eintrag in CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE vor dem 2027-02-01/);
+    expect(w).toMatch(/widersprüchlich.*raum3\/m1/);
+    const l = SCH.kalenderUmstellungBetriebe();
+    expect([l.ungueltig, l.zuFrueh, [...l.widerspruch]]).toEqual([5, 1, ["raum3/m1"]]);
+    /* Schalter an ohne gültigen Stichtag: Hinweis, dass Altfeeds weiter liefern */
+    env({ CENTRIC_KALENDER_UMSTELLUNG: "true", CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE: undefined });
+    expect(SCH.kalenderUmstellungWarnungen().join(" ")).toMatch(/kein Betrieb hat einen Stichtag/);
+    const { readFile } = await import("node:fs/promises");
+    const ein = await readFile(path.resolve(import.meta.dirname, "../server/funktionen/einrichten.mjs"), "utf8");
+    expect(ein).toMatch(/warnungen\.push\(\.\.\.kalenderUmstellungWarnungen\(\)\)/);
   });
 });
 
@@ -223,5 +240,40 @@ describe("Oberfläche: Hinweis und Wechselweg", () => {
     expect(l).toContain(`Ab ${fLang("2027-02-01")} funktionieren diese Links nicht mehr.`);
     expect(l).not.toMatch(/<button/);                         // die Leitung bekommt nur die Zahl, keinen fremden Wechselweg
     expect(html).toMatch(/<button[^>]*>Neuen Link erzeugen<\/button>/);
+  });
+});
+
+describe("Nacharbeit (2): Statusweg mit Bremse, ohne Vollabfrage, unlesbare Einträge übersprungen", () => {
+  it("ein unlesbarer Feed-Eintrag: kein 500, übersprungen und gezählt", async () => {
+    env({ CENTRIC_KALENDER_UMSTELLUNG: "true", CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE: `${RAUM}/m-a=2027-02-01` });
+    const vorher = (await status(await anmelden("l1"))).betriebAltLinks;
+    const g = await altfeed("a4");
+    await laden().set(`feed:${hash(g)}`, "{kaputt");
+    const l = await status(await anmelden("l1"));
+    expect(l.status, l.text).toBe(200);
+    expect([l.betriebAltLinks, l.unlesbar]).toEqual([vorher, 1]);
+    const a = await status(await anmelden("a4"));
+    expect(a.status, a.text).toBe(200);
+    expect([a.eigeneAltLinks, a.unlesbar]).toEqual([0, 1]);
+  });
+  it("Bremse: zu viele Abrufe derselben Person → 429", async () => {
+    env({ CENTRIC_KALENDER_UMSTELLUNG: "true" });
+    const schutz = await import("../server/lib/schutz.mjs");
+    const alt = schutz.GRENZEN.lesen;
+    const t = await anmelden("a5");
+    schutz.GRENZEN.lesen = { ...alt, versuche: 2 };
+    try {
+      const st = [];
+      for (let i = 0; i < 4; i++) st.push((await status(t)).status);
+      expect(st.slice(0, 2)).toEqual([200, 200]);
+      expect(st.slice(2)).toContain(429);
+    } finally { schutz.GRENZEN.lesen = alt; }
+  });
+  it("keine Vollabfrage: der Statusweg liest nur den Index des eigenen Raums und Betriebs, nicht alle Feeds", async () => {
+    const { readFile } = await import("node:fs/promises");
+    const q = await readFile(path.resolve(import.meta.dirname, "../server/funktionen/kalender.mjs"), "utf8");
+    const f = q.slice(q.indexOf("async function umstellungsStand"), q.indexOf("\n}\n", q.indexOf("async function umstellungsStand")));
+    expect(f).not.toMatch(/prefix: "feed:"/);
+    expect(f).toMatch(/feedperson:\$\{b\.raum\}:\$\{b\.mandantId\}:/);
   });
 });
