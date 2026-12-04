@@ -1,5 +1,12 @@
 import { getStore } from "../lib/ablage.mjs";
-import { platzhalterZugang } from "../lib/zugangsinventur.mjs";
+import { platzhalterZugang, platzhalterPersonen } from "../lib/zugangsinventur.mjs";
+import { aufgabenOhnePlatzhalter } from "../lib/plan-vorlaeufig.mjs";
+/** Prüfmenge „jede Person“: findet heraus, ob eine Übermittlung überhaupt neue Bestätigungsaufgaben angelegt hat. */
+const ALLE_AUFGABEN = { size: 1, has: () => true };
+/** B-3 Nachtrag: Absage der Vier-Augen-Wege aus einer Platzhaltersitzung. */
+const PLATZHALTER_CODE = "platzhalter-zugang";
+const PLATZHALTER_TEXT = "Dieser Zugang ist ein gemeinsamer Code und nicht an eine Person gebunden. Entscheiden können nur "
+  + "personengebundene Zugänge — bitte mit einem persönlichen Zugang anmelden (Einladung durch die Leitung).";
 import { neueRaumKennung, expliziteKennungFehler } from "../lib/raumkennung.mjs";
 import { loeschbuchAn, raumFreigabe, bestandVorFreigabe } from "../lib/loeschbuch.mjs";
 import { createHash, randomBytes } from "node:crypto";
@@ -2023,6 +2030,21 @@ async function behandeln(req, context, ctx) {
            nicht löschen; Reihenfolge vom Server), neue nach festem Schema, Paketpositionen nur buchbar mit Grund und ohne
            Pilot, Storno nur als Gegenbuchung; lfd, erstellt, datum und faellig setzt der Server
            (lib/rechnungsausgang.mjs). Antwort und Protokoll ohne Werte aus der Rechnung. */
+        /* B-3 Nachtrag (Opus-Nachprüfung W57): neue E-13-Bestätigungsaufgaben nicht an Platzhalterpersonen. Die
+           Rechtezusammenführung ist synchron und kennt die Zugänge nicht — darum hier, an Ort und Stelle (zuSchreiben
+           bleibt dasselbe Objekt), und nur, wenn diese Übermittlung überhaupt neue Aufgaben angelegt hat. */
+        if (Array.isArray(zuSchreiben.mandanten)) {
+          const altListe = jetzt && jetzt.bestand && Array.isArray(jetzt.bestand.mandanten) ? jetzt.bestand.mandanten : [];
+          const altZu = (x) => altListe.find((a) => a && x && a.id === x.id) || null;
+          const mitNeuen = zuSchreiben.mandanten.filter((x) => aufgabenOhnePlatzhalter(altZu(x), x, ALLE_AUFGABEN) !== null);
+          if (mitNeuen.length) {
+            const ohneP = await platzhalterPersonen(store, s.bestand);
+            for (const x of mitNeuen) {
+              const liste = aufgabenOhnePlatzhalter(altZu(x), x, ohneP);
+              if (liste) x.nachrichten = liste;
+            }
+          }
+        }
         let rechnungenNeu = null;
         if (s.rolle === "betreiber") {
           const rgS = rechnungenPruefen(zuSchreiben.rechnungen, jetzt && jetzt.bestand ? jetzt.bestand.rechnungen : undefined,
@@ -2960,6 +2982,12 @@ async function behandeln(req, context, ctx) {
       if (!bE.frei) return zuVielAntwort(bE.wartet);
       if (s.person === null || s.person === undefined)
         return antwort({ fehler: "Dieser Zugang ist keiner Person zugeordnet." }, 400);
+      /* B-3 Nachtrag (Opus-Nachprüfung W57): Vier-Augen-Entscheidung nur personengebunden — nicht aus einer
+         Platzhaltersitzung (gemeinsamer Selbststart-Code). Das eigene Zurückziehen bleibt. */
+      if (s.platzhalter === true && entscheidungE !== "zurueckgezogen") {
+        await protokoll("schreiben", kE, "abgewiesen", `Korrekturantrag entscheiden: Platzhalterzugang · Rolle ${s.rolle}`, wer);
+        return antwort({ fehler: "Keine Schreibberechtigung.", code: PLATZHALTER_CODE, text: PLATZHALTER_TEXT }, 403);
+      }
       return await unterRaumsperre(s.bestand, async () => {
         const mitE = await bestandLesenStreng(store, s.bestand);
         if (!mitE) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
@@ -3266,7 +3294,7 @@ async function behandeln(req, context, ctx) {
         /* WP-14b (M1): Die Spur liest der Betreiber — nur Monat, Ausgang, Kennung und Zahlen; der Grund (Freitext)
            steht im Verlauf am Monat, nicht in der Spur. */
         await protokoll("schreiben", kM, "erfolg", aktionM === "abschliessen"
-          ? `Monatsabschluss ${monatM} abgeschlossen${r.ereignis.revision > 1 ? ` · Revision ${r.ereignis.revision}` : ""}${r.ereignis.ohneZweiteFreigabe ? " · ohne zweite Freigabe (gesetzliche Berichtigung, Grund im Verlauf)" : ""}${r.ereignis.offen ? ` · trotz ${r.ereignis.offen.offeneStempel} unvollständiger Stempel, ${r.ereignis.offen.zurPruefung} Ist-Zeiten zur Prüfung` : ""}`
+          ? `Monatsabschluss ${monatM} abgeschlossen${s.platzhalter === true ? " · Platzhalterzugang (nicht personengebunden, offene Entscheidung B-3)" : ""}${r.ereignis.revision > 1 ? ` · Revision ${r.ereignis.revision}` : ""}${r.ereignis.ohneZweiteFreigabe ? " · ohne zweite Freigabe (gesetzliche Berichtigung, Grund im Verlauf)" : ""}${r.ereignis.offen ? ` · trotz ${r.ereignis.offen.offeneStempel} unvollständiger Stempel, ${r.ereignis.offen.zurPruefung} Ist-Zeiten zur Prüfung` : ""}`
           : aktionM === "lohnexport" ? `Monatsabschluss ${monatM} Lohnexport bestätigt ${r.ereignis.id} · Revision ${r.ereignis.revision}`
             /* Überstimmung offener/geänderter Vormonate (WP-16, Nachtrag vierter Review A-1): nur die Kategorie aus der festen Liste. */
             + (r.ereignis.trotzVormonat ? ` · trotz Vormonat (${r.ereignis.trotzVormonat.kategorie})` : "")
@@ -3430,6 +3458,12 @@ async function behandeln(req, context, ctx) {
       if (!bS.frei) return zuVielAntwort(bS.wartet);
       if (s.person === null || s.person === undefined)
         return antwort({ fehler: "Dieser Zugang ist keiner Person zugeordnet." }, 400);
+      /* B-3 Nachtrag (Opus-Nachprüfung W57): Vier-Augen-Entscheidung nur personengebunden — nicht aus einer
+         Platzhaltersitzung (gemeinsamer Selbststart-Code). Das eigene Zurückziehen bleibt. */
+      if (s.platzhalter === true && entscheidungS !== "zurueckgezogen") {
+        await protokoll("schreiben", kS, "abgewiesen", `Selbstauskunft entscheiden: Platzhalterzugang · Rolle ${s.rolle}`, wer);
+        return antwort({ fehler: "Keine Schreibberechtigung.", code: PLATZHALTER_CODE, text: PLATZHALTER_TEXT }, 403);
+      }
       return await unterRaumsperre(s.bestand, async () => {
         const mitS = await bestandLesenStreng(store, s.bestand);
         if (!mitS) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
@@ -3873,7 +3907,7 @@ async function behandeln(req, context, ctx) {
       if (selbst) {
         const einBetrieb = Array.isArray(mitA.bestand.mandanten) && mitA.bestand.mandanten.length === 1;
         const protokollA = await protokollZurPerson(getStore({ name: "centric-spur" }),
-          { raumKennung: kennung(null, s), mandantId: mA.id, personId: personA.id, einBetrieb });
+          { raumKennung: kennung(null, s), mandantId: mA.id, personId: personA.id, einBetrieb, personen: mA.personen });
         const push = !!(await store.getMetadata(pushSchluessel(s.bestand, mA.id, personA.id)).catch(() => null));
         const kalender = !!(await store.getMetadata(`feedperson:${s.bestand}:${mA.id}:${personA.id}`).catch(() => null));
         /* Die Sammlungen mit eigenen Einträgen aus der Sicht einer

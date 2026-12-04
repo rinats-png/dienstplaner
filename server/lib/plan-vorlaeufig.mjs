@@ -47,9 +47,26 @@ export const istAufgabe = (n) => istObjekt(n) && n.art === AUFGABE_ART && istObj
 
 /** Wer die Aufgabe bekommt: Personen mit Planfreigaberecht im Betrieb, nicht die schreibende Person, nicht ausgetreten
     oder anonymisiert. `darfFreigeben` kommt von rechte.mjs (darfPlanFreigeben) — keine zweite Rollenlogik. */
-export function freigabeEmpfaenger(personen, ich, darfFreigeben, heute = laufenderTag()) {
+export function freigabeEmpfaenger(personen, ich, darfFreigeben, heute = laufenderTag(), ohne = null) {
   return (Array.isArray(personen) ? personen : []).filter((p) => istObjekt(p) && darfFreigeben(p.rolle) && !gleichId(p.id, ich)
+    && !(ohne && ohne.has(String(p.id)))
     && !p.anonym && p.status !== "inaktiv" && !(typeof p.austritt === "string" && p.austritt && p.austritt < heute));
+}
+
+/**
+ * B-3 Nachtrag (Opus-Nachprüfung W57): Platzhalterpersonen (hinter einem Platzhaltercode, zugangsinventur.mjs
+ * platzhalterPersonen) bekommen keine Bestätigungsaufgabe — die Bestätigung ist ein Veröffentlichen und braucht eine
+ * Person. Für den PUT-Weg (rechte.mjs, synchron, ohne Zugänge): danach in daten.mjs die in DIESER Übermittlung neu
+ * angelegten Aufgaben an diese Personen entfernen. Gespeicherte bleiben. Rein; null, wenn nichts wegfällt.
+ * @param {any} altM gespeicherter Betrieb @param {any} neuM zu schreibender Betrieb
+ * @param {{ size: number, has: (id: string) => boolean }} ohne Kennungen (Set) der Platzhalterpersonen
+ * @returns {any[]|null} die neue Liste der Mitteilungen oder null
+ */
+export function aufgabenOhnePlatzhalter(altM, neuM, ohne) {
+  if (!istObjekt(neuM) || !Array.isArray(neuM.nachrichten) || !ohne || !ohne.size) return null;
+  const da = new Set((Array.isArray(altM && altM.nachrichten) ? altM.nachrichten : []).filter(istObjekt).map((n) => String(n.id)));
+  const weg = (n) => istAufgabe(n) && !da.has(String(n.id)) && ohne.has(String(n.personId));
+  return neuM.nachrichten.some(weg) ? neuM.nachrichten.filter((n) => !weg(n)) : null;
 }
 
 /**
@@ -59,7 +76,7 @@ export function freigabeEmpfaenger(personen, ich, darfFreigeben, heute = laufend
  * im Betrieb ist, fallen weg (Art. 17: kein Rest mit Bezug auf die entfernte Person).
  * @returns {any} der Betrieb mit den neuen Aufgaben hinten
  */
-export function vorlaeufigAufgaben(altM, neuM, originale, ich, { darfFreigeben, heute = laufenderTag(), jetzt = new Date() }) {
+export function vorlaeufigAufgaben(altM, neuM, originale, ich, { darfFreigeben, heute = laufenderTag(), jetzt = new Date(), ohne = null }) {
   if (!istObjekt(neuM)) return neuM;
   const personen = (Array.isArray(neuM.personen) ? neuM.personen : Array.isArray(altM && altM.personen) ? altM.personen : [])
     .filter(istObjekt);
@@ -78,7 +95,7 @@ export function vorlaeufigAufgaben(altM, neuM, originale, ich, { darfFreigeben, 
   for (const o of liste) {
     const tag = typeof o.tag === "string" && TAG.test(o.tag) ? o.tag : null;
     const entwurf = tag ? istEntwurfstag(neuM, tag, heute) : false;
-    for (const e of freigabeEmpfaenger(personen, ich, darfFreigeben, heute)) {
+    for (const e of freigabeEmpfaenger(personen, ich, darfFreigeben, heute, ohne)) {
       const id = `n-vorl-${o.id}-${e.id}`;
       if (vorhanden.has(id)) continue;
       vorhanden.add(id);
@@ -115,6 +132,9 @@ export function aufgabeEntscheiden(m, { id, entscheidung, ich, rolle, darfFreige
   const liste = Array.isArray(m && m.nachrichten) ? m.nachrichten : [];
   const a = liste.find((n) => istObjekt(n) && String(n.id) === id);
   if (!istAufgabe(a) || !gleichId(a.personId, ich)) return { absage: nein("nicht-gefunden") };
+  /* B-3 Nachtrag: keine Eigenbestätigung — wer die Änderung geschrieben hat (quelle.von), bestätigt sie nicht, auch
+     wenn ihr die Aufgabe über eine zweite Kennung zugegangen ist. */
+  if (gleichId(a.quelle.von, ich)) return { absage: nein("keine-berechtigung") };
   if (!aufgabeOffen(a, m, heute)) return { absage: nein("erledigt") };
   const q = a.quelle;
   const personDa = (Array.isArray(m.personen) ? m.personen : []).some((p) => istObjekt(p) && gleichId(p.id, q.personId));

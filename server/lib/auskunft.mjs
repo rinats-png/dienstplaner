@@ -304,7 +304,9 @@ export function auskunftBauen(m, person, { raum, erstellt, umfang, protokoll = [
     empfaenger: "Leitung und Planung des Betriebs im Rahmen ihrer Rechte; keine Übermittlung an Dritte "
       + "außer dem technischen Betreiber (Auftragsverarbeitung). Von der Leitung erteilte Auskünfte über dich "
       + "stehen im Protokoll unten.",
-    herkunft: "Eingaben der Person, der Leitung und Planung sowie die Stempeluhr (Serverzeit, Ortsbefund).",
+    /* A5 Nachtrag: Art. 15 Abs. 1 lit. g — auch andere Beschäftigte sind Quelle (Angaben in Tauschanträgen). */
+    herkunft: "Die Person selbst, Leitung und Planung, andere Beschäftigte (Tauschanträge) sowie die Stempeluhr "
+      + "(Serverzeit, Ortsbefund).",
     aufbewahrung: {
       plandatenMonate: f.plandatenMonate, stammdatenMonateNachAustritt: f.stammdatenMonate,
       abwesenheitsgruendeMonate: f.gruendeMonate, letzterLoeschlauf: f.zuletztGeraeumt,
@@ -373,7 +375,17 @@ export function auskunftBauen(m, person, { raum, erstellt, umfang, protokoll = [
  * mehreren könnte dieselbe Kennung einer anderen Person gehören.
  * Gelesen werden nur die Tage der letzten PROTOKOLL_TAGE.
  */
-export async function protokollZurPerson(spurStore, { raumKennung, mandantId, personId, einBetrieb, jetzt = new Date() }) {
+export async function protokollZurPerson(spurStore, { raumKennung, mandantId, personId, einBetrieb, jetzt = new Date(), personen = [] }) {
+  /* A5 Nachtrag (Opus-Nachprüfung W57): Kennungen anderer Personen im Text eigener Zeilen („… · Person <Kennung>“) nur
+     mit ihrer Rolle; unbekannte (entfernte) Personen als „andere Person“. Die eigene Kennung bleibt. */
+  const rollen = new Map((Array.isArray(personen) ? personen : []).filter((p) => p && typeof p === "object")
+    .map((p) => [String(p.id), typeof p.rolle === "string" && p.rolle ? p.rolle : null]));
+  const eigeneK = new Set([String(personId), String(personId ?? "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 40)]);
+  const ohneDritte = (t) => (typeof t !== "string" ? t : t.replace(/\bPerson ([A-Za-z0-9_.:@-]+)/g, (g, k) => {
+    if (eigeneK.has(k) || k === "entfernt") return g;
+    const r = rollen.get(k);
+    return r ? `Person (Rolle ${r})` : "Person (andere Person)";
+  }));
   const aus = [];
   /* Je Tag ein Präfix (Schlüssel „JJJJ-MM-TT/art/…", schutz.mjs): Gelesen
      wird nur das Fenster der letzten PROTOKOLL_TAGE, nicht die ganze Spur.
@@ -394,7 +406,7 @@ export async function protokollZurPerson(spurStore, { raumKennung, mandantId, pe
       const eigen = gleich(r.person, personId);
       const ueberMich = r.art === "auskunft" && typeof r.zusatz === "string"
         && r.zusatz.endsWith(`Person ${personId}`) && !eigen;
-      if (eigen) aus.push(r);
+      if (eigen) aus.push(typeof r.zusatz === "string" ? { ...r, zusatz: ohneDritte(r.zusatz) } : r);
       /* Über sie durch die Leitung (N-2): nur Rolle, Zeit, Art — keine
          Kennung, keine Herkunft der handelnden Person. */
       else if (ueberMich) aus.push({ zeit: r.zeit, art: r.art, ...(r.rolle ? { rolle: r.rolle } : {}) });
