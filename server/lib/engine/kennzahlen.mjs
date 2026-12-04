@@ -50,9 +50,11 @@ export function verteilung(m, von, bis) {
 export function planKennzahlen(m, von, bis) {
   const bef = pruefen(m, von, bis);
   const schwer = bef.filter((x) => x.schwere === "danger").length;
-  let unterbesetzt = 0, ueberbesetzt = 0, dienste = 0, stunden = 0;
+  let unterbesetzt = 0, ueberbesetzt = 0, dienste = 0, stunden = 0, ohneBedarf = 0;
   for (let d = von; d <= bis; d = addDays(d, 1)) {
     for (const [k, e] of Object.entries(besetzung(m, d))) {
+      /* W79 F7: ohne festgelegten Bedarf weder unter- noch überbesetzt — eigene Zahl, nie als erfüllt gezählt. */
+      if (e.bedarfOffen) { ohneBedarf++; dienste += e.anzahl; if (e.da) stunden += e.anzahl * dauer(e.da); continue; }
       if (e.soll === 0) continue;
       dienste += e.anzahl;
       if (e.diff < 0) unterbesetzt++;
@@ -65,7 +67,7 @@ export function planKennzahlen(m, von, bis) {
      wochenenden = Summe der Wochenendtage mit Dienst (Sa/So) über alle Personen. Immer endliche Zahlen. */
   const v = verteilung(m, von, bis);
   const last = v.zeilen.map((z) => z.weNacht + z.feier);
-  return { befunde: bef.length, schwer, unterbesetzt, ueberbesetzt, dienste,
+  return { befunde: bef.length, schwer, unterbesetzt, ueberbesetzt, ohneBedarf, dienste,
     stunden: Math.round(stunden),
     spanne: last.length ? Math.max(...last) - Math.min(...last) : 0,
     wochenenden: v.zeilen.reduce((a, z) => a + z.wochenenden, 0) };

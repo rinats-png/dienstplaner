@@ -1,6 +1,7 @@
 {
  "erzeugtMit": "bda8b68 src/lib/fachlogik.js",
  "uhr": "2026-11-06T10:00:00.000Z",
+ "nachtrag": "W79 F7 (Betreiberentscheidung 04.12.2026 15:00): planKennzahlen nennt zusaetzlich ohneBedarf (Dienste ohne festgelegten Bedarf, nie als erfuellt gezaehlt). In allen vier Betrieben 0; alle Hashes und uebrigen Werte unveraendert.",
  "betriebe": {
   "leer": {
    "personen": 0,
@@ -27,6 +28,7 @@
     "schwer": 0,
     "unterbesetzt": 0,
     "ueberbesetzt": 0,
+    "ohneBedarf": 0,
     "dienste": 0,
     "stunden": 0,
     "spanne": 0,
@@ -75,6 +77,7 @@
     "schwer": 1315,
     "unterbesetzt": 0,
     "ueberbesetzt": 89,
+    "ohneBedarf": 0,
     "dienste": 1315,
     "stunden": 12851,
     "spanne": 2,
@@ -123,6 +126,7 @@
     "schwer": 1036,
     "unterbesetzt": 0,
     "ueberbesetzt": 90,
+    "ohneBedarf": 0,
     "dienste": 1036,
     "stunden": 8288,
     "spanne": 3,
@@ -173,6 +177,7 @@
     "schwer": 869,
     "unterbesetzt": 0,
     "ueberbesetzt": 90,
+    "ohneBedarf": 0,
     "dienste": 846,
     "stunden": 6768,
     "spanne": 3,

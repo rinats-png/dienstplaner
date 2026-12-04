@@ -165,7 +165,7 @@ export function PruefUebersicht({ sitz, befunde, von, bis, oeffneTag }) {
                 <span key={`${z.da.id}-n`} className="zeile" title={z.da.name}>{z.da.name}</span>,
                 ...z.zellen.map((c) => {
                   const ton = c.urteil === "ok" ? "ok" : c.urteil === "fehlt" ? "rot" : "grau";
-                  const txt = c.urteil === "frei" ? "kein Bedarf" : `${c.anzahl} von ${c.soll}`;
+                  const txt = c.urteil === "frei" ? "kein Bedarf" : c.urteil === "offen" ? `${c.anzahl} eingeteilt, Bedarf nicht festgelegt` : `${c.anzahl} von ${c.soll}`;
                   return (
                     <button key={`${z.da.id}|${c.datum}`} type="button" className={`uv-zelle ${ton}`}
                       aria-label={`${z.da.name} ${DOW[dow(c.datum)]} ${fKurz(c.datum)}: ${txt}`} title={txt}

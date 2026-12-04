@@ -136,7 +136,7 @@ export function Lagebild({ sitz, oeffneTag, akt }) {
                   : <Pill size="sm" tone="ok">vollständig</Pill>)}
               </div>
               <SchichtRing b={b} sollText={sollAnzeige(b)} name={d.name} />
-              {b.bedarfOffen && <div style={{ fontSize: 12, color: C.warn, marginTop: 4 }}>{BEDARF_OFFEN_TEXT}</div>}
+              {b.bedarfOffen && <div style={{ fontSize: 12, color: C.dim, marginTop: 4 }}>{BEDARF_OFFEN_TEXT}</div>}
               <div style={{ fontSize: 12, color: C.dim, marginTop: 10 }}>{e ? `${e.name} im Regeldienst` : "aus Abweichungen besetzt"}</div>
               {/* IMP-6 Planwirkung (Vorgabe aus): „im Regeldienst“ meint die Folge der Einheit (Betriebsmodell). */}
               {(() => { const t = e && schichtmodellHinweis(abweichendVomBetriebsmodell(m, e.id, [d0]));

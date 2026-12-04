@@ -33,9 +33,9 @@ export function Ersatzliste({ sitz, datum, dienstId, akt, onFertig }) {
           <div style={{ fontSize: 12.5, color: C.dimmer, ...NUM }}>{da.start}–{da.ende} · {da.ort}</div>
         </div>
         <div style={{ textAlign: "right" }}>
-          <div style={{ fontSize: 22, fontWeight: 650, color: b.diff < 0 ? C.danger : C.ok, ...NUM }}>
+          <div style={{ fontSize: 22, fontWeight: 650, color: b.bedarfOffen ? C.dim : b.diff < 0 ? C.danger : C.ok, ...NUM }}>
             {b.anzahl}<span style={{ fontSize: 13, color: C.dimmer, fontWeight: 500 }}>/{sollAnzeige(b)}</span></div>
-          <div style={{ fontSize: 11.5, color: b.bedarfOffen ? C.warn : C.dimmer }}>{b.bedarfOffen ? BEDARF_OFFEN_TEXT
+          <div style={{ fontSize: 11.5, color: C.dimmer }}>{b.bedarfOffen ? BEDARF_OFFEN_TEXT
             : b.diff < 0 ? `${Math.abs(b.diff)} fehlen` : "gedeckt"}</div>
         </div>
       </div>

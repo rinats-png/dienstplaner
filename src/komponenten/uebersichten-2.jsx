@@ -16,7 +16,7 @@ import { Icon } from "../gestalt/icons.jsx";
 import { klickbar } from "../ui/bausteine.jsx";
 import { n1, sgn, zahl } from "../lib/format.js";
 import { MON } from "../lib/datum.js";
-import { sollStunden, urlaubskonto } from "../lib/fachlogik.js";
+import { sollStunden, urlaubskonto, BEDARF_OFFEN_TEXT } from "../lib/fachlogik.js";
 import { UebersichtStil, Kopf, Ring, Saeulen } from "./uebersichten.jsx";
 import { ablaufStand, besetzungAnteil, jahresSaeulen, kuerzelVon } from "./uebersichten-daten.js";
 
@@ -61,13 +61,14 @@ export function AblaufUebersicht({ stationen, m, rolleText, gehZu }) {
 /* ------------------------------ 06 Lagebild ----------------------------- */
 /** Ring der Besetzung eines Dienstes: b aus besetzung(), sollText aus sollAnzeige(b). */
 export function SchichtRing({ b, sollText, name }) {
-  const ton = b.diff < 0 ? (b.status === "danger" ? "rot" : "warn") : "ok";
+  /* W79 F7: ohne festgelegten Bedarf neutral (grau) und „Bedarf nicht festgelegt“ — nie „ok“/„besetzt“. */
+  const ton = b.bedarfOffen ? "grau" : b.diff < 0 ? (b.status === "danger" ? "rot" : "warn") : "ok";
   return (
     <div className="uv-schichtring">
       <UebersichtStil />
       <Ring anteil={besetzungAnteil(b)} gross={`${b.anzahl}/${sollText}`} groesse={78} staerke={8} ton={`klein ${ton}`}
         label={`${name}: ${b.anzahl} von ${sollText} besetzt`} />
-      <small className="uv-leise">{b.diff < 0 ? `${Math.abs(b.diff)} fehlen` : !b.bedarfOffen && !(b.soll > 0) && !b.anzahl ? "kein Bedarf" : "besetzt"}</small>
+      <small className="uv-leise">{b.bedarfOffen ? BEDARF_OFFEN_TEXT : b.diff < 0 ? `${Math.abs(b.diff)} fehlen` : !(b.soll > 0) && !b.anzahl ? "kein Bedarf" : "besetzt"}</small>
     </div>);
 }
 
