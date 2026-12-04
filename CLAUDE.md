@@ -25,7 +25,9 @@ Projektinformationen. Aufträge kommen im Gespräch; der laufende Betreiberauftr
 - Node 22 ist die Laufzeit des Bildes; lokal getestet auch mit Node 24.
 
 ## Technische Besonderheiten
-- Feature-Schalter sind Umgebungsvariablen und gelten nur bei genau `true` (Ausnahmen: `CENTRIC_HILFE_ASSISTENT` = `aus|suche|an`, `CENTRIC_KONTOWIEDERHERSTELLUNG` = `1`).
+- Feature-Schalter sind Umgebungsvariablen und gelten nur bei genau `true`. Ausnahmen mit anderer Werteform (z. B. `CENTRIC_HILFE_ASSISTENT` = `aus|suche|an`,
+  `CENTRIC_KONTOWIEDERHERSTELLUNG` = `1`, `CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE` = Liste `<raum>/<betrieb>=JJJJ-MM-01`) stehen vollständig in
+  `NICHT_BOOLESCHE_SCHALTER` (`server/lib/schalter.mjs`) und im Betriebshandbuch („Schalter mit anderer Werteform“), gepinnt durch `pruefungen/w71-schalter-ausnahmen.test.js`.
   Zentral: `server/lib/schalter.mjs`; Liste und Klassen: `docs/acc45/RELEASE-SCHALTER.json`.
 - Der Container läuft nicht privilegiert (`user 1000:1000`, read-only, `cap_drop ALL`); Daten `./data`, Zustand `./zustand` (nie in die Sicherung zurückspielen).
 - Der Server liest Schalter bei jeder Anfrage, nicht beim Start; Änderungen an der `.env` brauchen eine Neuerzeugung des Containers.
