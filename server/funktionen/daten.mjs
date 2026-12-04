@@ -22,6 +22,8 @@ import { ablageSchluessel, altHash } from "../lib/codes.mjs";
 import { betreiberZweifaktor, betreiberFaktorFrisch, rollenZweifaktor, zweifaktorRolle, merkenErlaubt,
   rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { ersteinrichtungOffen, ersteinrichtungsZugang } from "../lib/zugangscode-ersteinrichtung.mjs";
+import { vertretungswegAn } from "../lib/kontowiederherstellung-zugang.mjs";
+import { VERTRETUNG_ROLLE } from "../lib/kontowiederherstellung.mjs";
 import { erstleitungsZugang, erstleitungOffen, erstleitungUngueltig, erstleitungEinloesen, erstleitungAusstellen,
   erstleitungVermerk, erstleitungEingerichtet, leitungscodeOhnePerson, OHNE_PERSON_ANTWORT, erstleitungAbgelaufen, erstleitungStreng,
   erstleitungRegimeVermerken, neueBetriebsKennungen } from "../lib/erstleitung.mjs";
@@ -1262,7 +1264,10 @@ async function behandeln(req, context, ctx) {
       /* Eine Rolle, die es nicht gibt (Commit D1e): keine Sitzung. Vor dem
          Nachtragen der Betriebsbindung und vor dem Umschlüsseln — die
          Absage verändert nichts. Die Antwort nennt die Rolle nicht. */
-      if (!sitzungsRolleBekannt(eintrag.rolle)) {
+      /* E7-W: Der Code einer hinterlegten Vertretung (Rolle `freigabe`) ist nur mit dem Schalter bekannt — und öffnet
+         auch dann nur den Faktor und den Verlustweg (unten), nie eine Sitzung. */
+      const vertretungsCode = eintrag.rolle === VERTRETUNG_ROLLE && vertretungswegAn();
+      if (!sitzungsRolleBekannt(eintrag.rolle) && !vertretungsCode) {
         await protokoll("anmelden", k, "abgewiesen", "unbekannte Rolle");
         return antwort({ fehler: "Dieser Zugang ist nicht nutzbar.",
           text: "Bitte wende dich an die Organisationsleitung." }, 403);
@@ -1345,6 +1350,21 @@ async function behandeln(req, context, ctx) {
           kontoSchluessel: fund.schluessel, altSchluessel: altS, name: eintrag.name, nurHerkunft: betreiberGetrennt });
         if (zf.antwort) return zf.antwort;
         zfAktiv = !!zf.aktiv;
+      } else if (vertretungsCode) {
+        /* E7-W: nur Faktor einrichten und im Verlustweg freigeben oder ablehnen; jede andere Anfrage endet hier. */
+        const nurSo = () => antwort({ fehler: "Dieser Zugang öffnet keine Sitzung, nur Freigaben im Verlustweg.",
+          zweifaktor: "nur-freigabe" }, 403);
+        if (!["beginnen", "bestaetigen", "verlust-freigeben", "verlust-ablehnen"].includes(String(rumpf.zweifaktorAktion || ""))) {
+          await protokoll("anmelden", k, "abgewiesen", "Vertretung: keine Sitzung");
+          return nurSo();
+        }
+        const zf = await rollenZweifaktor({ store, k, rumpf, codeSchluessel: neuS,
+          kontoSchluessel: fund.schluessel, altSchluessel: altS, name: eintrag.name,
+          faktorVermerkt: eintrag.zweiterFaktor === true, pflichtErzwungen: true, ersteinrichtung: false,
+          verlustKontext: { eintrag, bestand: gelesenC ? gelesenC.bestand : null, mandantId: bindungC.mandantId,
+            rolleWirksam: VERTRETUNG_ROLLE } });
+        if (zf.antwort) return zf.antwort;
+        return nurSo();
       } else if (zweifaktorRolle(eintrag.rolle) || zweifaktorRolle(rolleWirksamC)) {
         const zf = await rollenZweifaktor({ store, k, rumpf, codeSchluessel: neuS,
           kontoSchluessel: fund.schluessel, altSchluessel: altS, name: eintrag.name,
