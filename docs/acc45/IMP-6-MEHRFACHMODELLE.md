@@ -408,7 +408,8 @@ entschiedenen Stand. Volle Rollen: unverändert (sie rechnen selbst mit allen Zu
 4. **Ersatzvorschlag** an Lücken-/Klärungstagen und an „offenen“ Tagen (außerhalb des Fensters): Teilrollen bekommen nur den Dienst,
    nicht die Art der Lage; der neutrale Grund „kein Schichtmodell an diesem Tag“ erscheint nur bei vollen Rollen (Teilrollen: wie
    ein Tag ohne Dienst der Folge gewertet, Grund „in der Dienstphase“, +8). Nur Rangfolge eines Vorschlags, kein Schreibweg.
-   Offene Entscheidung vor AN: **P2-30**.
+   Offene Entscheidung vor AN: **P2-30** — entschieden und gebaut (W71 P6 (7), Variante B: Lage-Art je Tag für Teilrollen,
+   neutrale Bewertung; docs/acc45/W71-TEILWEISE.md).
 6. **Mitteilung „eigene Zuordnung“** (Review #436 B2): siehe Abschnitt „Sicht“; vermeidbar, offene Entscheidung vor AN **P2-29**
    (Datenschutzbeauftragter/Betreiber; datensparsame Alternative dort).
 7. **Entwurfstage** (B4): `schichtfolgeServer` filtert Entwurfstage nicht (Beschäftigte sehen dort in der Oberfläche weiter keinen

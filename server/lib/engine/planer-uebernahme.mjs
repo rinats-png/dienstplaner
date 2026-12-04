@@ -48,6 +48,14 @@ import { personTag, abwesenheitAm, besetzung } from "./plan.mjs";
 import { hindernisBefunde, stufeRang } from "./einsatz.mjs";
 import { mitTagesdatum } from "./zeit.mjs";
 
+/* Opus-Nacharbeit W71 (1): Schichtmodellfelder, die der Planer nicht braucht — der Nachweis des Wirkungsbeginns
+   (schichtmodell-sperre.mjs, NACHWEIS_FELD: wer mit Rolle, wann). Gilt an BEIDEN Stellen gemeinsam: in der Basis des Vorschlags
+   (vorschlagBasis) und in der Projektion für den Faden (planer-auftrag.mjs, projektionFuerFaden). So trägt der Faden keinen Namen
+   und keine Rolle, und Basis aus Projektion = Basis aus dem Betrieb. Ein neuer Nachweis allein macht einen Vorschlag nicht alt. */
+export const PLANER_SCHICHTMODELL_OHNE = Object.freeze(["schichtmodellWirkungNachweis"]);
+/** @param {string} k */
+export const schichtmodellFeldFuerPlaner = (k) => /schichtmodell/i.test(k) && !PLANER_SCHICHTMODELL_OHNE.includes(k);
+
 /** Rollen, die einen Vorschlag übernehmen dürfen (zusätzlich `plan.edit.all`, nie Demo). */
 export const UEBERNAHME_ROLLEN = Object.freeze(["leitung", "planer"]);
 /** Arten im Protokoll (Modul „planer“). */
@@ -216,7 +224,7 @@ export function vorschlagBasis(m, ym) {
     const einst = istObjekt(m.einstellungen) ? einstellungenFuerPlaner(m.einstellungen) : { _form: stabil(m.einstellungen) };
     const regeln = {};
     for (const f of REGELFELDER) if (hat(m, f)) regeln[f] = f === "personen" ? personenFuerPlaner(m[f]) : m[f];
-    for (const f of Object.keys(m).filter((k) => /schichtmodell/i.test(k))) regeln[f] = m[f];
+    for (const f of Object.keys(m).filter(schichtmodellFeldFuerPlaner)) regeln[f] = m[f];
     /* v: 3 — Personen nur mit der Positivliste PLANER_PERSONENFELDER (datensparsame Planer-Projektion); v: 2 (T0) schloss nur
        BASIS_OHNE_PERSONENFELDER aus. Ein mit v: 2 gehaltener Vorschlag passt nie mehr ⇒ `seit-vorschlag-geaendert` bzw. `veraltet`.
        Seit Review B-3 (im selben, noch nicht ausgelieferten Schritt, daher weiter v: 3): Abwesenheiten ohne PLANER_ABWESENHEIT_OHNE,
