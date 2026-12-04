@@ -190,7 +190,7 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
                       <span className="mk-besetzung">Besetzung</span> {da.name}</div>
                       <div style={{ fontSize: 11, color: C.dimmer }}>{da.ort}</div></div></div></td>
                 {tage.map((d) => { const b = bes[d][da.id];
-                  const col = b.status === "ok" ? C.dim : b.status === "warn" ? C.warn : C.danger;
+                  const col = b.status === "ok" || b.status === "offen" ? C.dim : b.status === "warn" ? C.warn : C.danger;   // W79 F7: „offen“ grau
                   const anteil = Math.min(100, Math.round((b.anzahl / Math.max(1, b.bedarfOffen ? 0 : b.soll)) * 100));
                   const kalender = dow(d) >= 5 || feiertag(d, m.bundesland);
                   return (<td key={d}
@@ -209,7 +209,7 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
                         <span style={{ color: C.dimmer, fontSize: 9.5 }} {...(b.bedarfOffen ? { title: BEDARF_OFFEN_TEXT } : {})}>/{sollAnzeige(b)}</span></div>
                       <div style={{ width: "72%", height: 3, borderRadius: "var(--v4-r-pille)", background: C.lineSoft, overflow: "hidden" }}>
                         <div style={{ width: `${anteil}%`, height: "100%",
-                          background: b.status === "ok" ? C.ok : b.status === "warn" ? C.warn : C.danger }} /></div>
+                          background: b.status === "offen" ? C.dim : b.status === "ok" ? C.ok : b.status === "warn" ? C.warn : C.danger }} /></div>
                       {b.qualFehlt && <div title="Fachkraftquote nicht erfüllt"
                         style={{ width: 5, height: 5, borderRadius: "var(--v4-r-pille)", background: C.danger }} />}
                     </div></td>); })}

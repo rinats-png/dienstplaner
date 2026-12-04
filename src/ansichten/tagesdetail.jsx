@@ -61,9 +61,9 @@ export function Tagesdetail({ sitz, datum, onClose, akt }) {
               return <Pill key={q.qid} size="sm" tone={q.ok ? "ok" : "danger"}>{qn ? qn.kurz : q.qid} {q.ist}/{q.noetig}</Pill>; })}</div>}
         </div>
         <div style={{ textAlign: "right" }}>
-          <div style={{ fontSize: 28, fontWeight: 650, color: e.diff < 0 ? C.danger : C.ok, ...NUM }}>
+          <div style={{ fontSize: 28, fontWeight: 650, color: e.bedarfOffen ? C.dim : e.diff < 0 ? C.danger : C.ok, ...NUM }}>
             {e.anzahl}<span style={{ fontSize: 15, color: C.dimmer, fontWeight: 500 }}>/{sollAnzeige(e)}</span></div>
-          <div style={{ fontSize: 12, color: e.bedarfOffen ? C.warn : C.dimmer }}>{e.bedarfOffen ? BEDARF_OFFEN_TEXT
+          <div style={{ fontSize: 12, color: C.dimmer }}>{e.bedarfOffen ? BEDARF_OFFEN_TEXT
             : e.diff < 0 ? `${Math.abs(e.diff)} fehlen` : `${e.diff} über Soll`}</div>
         </div>
       </div>

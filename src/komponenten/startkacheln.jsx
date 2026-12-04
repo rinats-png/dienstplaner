@@ -19,7 +19,8 @@ import { Icon } from "../gestalt/icons.jsx";
 import { Btn } from "../ui/bausteine.jsx";
 import { addDays, dow } from "../regelwerk.js";
 import { DOW, fLang, fKurz } from "../lib/datum.js";
-import { besetzung, pruefen, abwesenheitAm, belastbarkeit, aktiveImAusgleich, ausgleichPruefen, ersatzVorschlaege, eigeneEinheitVon } from "../lib/fachlogik.js";
+import { besetzung, pruefen, abwesenheitAm, belastbarkeit, aktiveImAusgleich, ausgleichPruefen, ersatzVorschlaege, eigeneEinheitVon, BEDARF_OFFEN_TEXT } from "../lib/fachlogik.js";
+import { C } from "../farben.js";
 import { imDienst, einheitAm } from "../../server/lib/fachpruefung.mjs";
 import { darf } from "../lib/berechtigung.js";
 import { ansichtErlaubt } from "../app/navigation.js";
@@ -42,7 +43,9 @@ export function gruss(stunde = Number(wanduhr(new Date()).slice(0, 2))) {
 /** Lage des Tages für die Heldenkachel — nur aus besetzung und dem Bestand der Sitzung. */
 export function tageslage(m, d0) {
   const bes = Object.values(besetzung(m, d0));
-  const mitBedarf = bes.filter((b) => b.soll > 0);
+  /* W79 F7: Dienste ohne festgelegten Bedarf zählen nie als besetzt — eigene Zahl, eigene Zeile, grau. */
+  const ohneBedarf = bes.filter((b) => b.bedarfOffen).length;
+  const mitBedarf = bes.filter((b) => !b.bedarfOffen && b.soll > 0);
   const soll = mitBedarf.reduce((a, b) => a + b.soll, 0);
   const ist = mitBedarf.reduce((a, b) => a + Math.min(b.anzahl, b.soll), 0);
   const luecken = mitBedarf.filter((b) => b.diff < 0);
@@ -57,8 +60,8 @@ export function tageslage(m, d0) {
   const abwesend = (m.personen || []).filter((x) => imDienst(x, d0) && abwesenheitAm(m, x.id, d0)).length;
   let kommend = 0;
   for (let i = 1; i <= 7; i++) kommend += Object.values(besetzung(m, addDays(d0, i))).filter((b) => b.soll > 0 && b.diff < 0).length;
-  const zeilen = bes.filter((b) => b.soll > 0 || b.anzahl > 0);
-  return { soll, ist, luecken, offen, eingeteilt: eingeteilt.length, eingestempelt, stempelSicht, abwesend, kommend, zeilen };
+  const zeilen = bes.filter((b) => b.bedarfOffen || b.soll > 0 || b.anzahl > 0);
+  return { soll, ist, luecken, offen, eingeteilt: eingeteilt.length, eingestempelt, stempelSicht, abwesend, kommend, zeilen, ohneBedarf };
 }
 
 /** Lage des Tages für eine Einheit (E-15): nur Bedarf und Besetzung dieser Einheit. soll null = kein Bedarf hinterlegt. */
@@ -197,9 +200,10 @@ export function HeuteImDienst({ sitz, lage, d0, oeffneTag }) {
   const m = sitz.mandant;
   const { soll, ist, luecken, offen, zeilen } = lage;
   /* E-15: Einheit ohne Bedarf — nichts erfinden, kein Ring. */
+  const ohneB = lage.ohneBedarf || 0;
   const status = soll === null ? "Für diesen Bereich ist kein Bedarf hinterlegt."
-    : soll === 0 ? "Heute ist kein Bedarf festgelegt."
-    : offen === 0 ? "Alle Dienste sind besetzt."
+    : soll === 0 ? (ohneB ? "Bedarf nicht festgelegt." : "Heute ist kein Bedarf festgelegt.")
+    : offen === 0 ? (ohneB ? `Besetzt, soweit Bedarf festgelegt ist; ${ohneB === 1 ? "ein Dienst" : `${ohneB} Dienste`} ohne festgelegten Bedarf.` : "Alle Dienste sind besetzt.")
       : offen === 1 ? `Ein Platz im ${luecken[0].da.name} ist noch offen.`
         : `${offen} Plätze sind noch offen.`;
   const unter = luecken.length ? luecken.map((b) => `${b.da.name} ${b.anzahl}/${b.soll}`).join(" · ")
@@ -227,7 +231,9 @@ export function HeuteImDienst({ sitz, lage, d0, oeffneTag }) {
               <span className="st-leute" aria-label={`${b.anzahl} eingeteilt`}>
                 {b.personen.slice(0, 5).map((p) => <span key={p.id} className="st-ava" title={`${p.vorname} ${p.nachname}`}>{kuerzel(p)}</span>)}
               </span>
-              {b.soll > 0 && <span className={`st-anz${b.diff < 0 ? " fehlt" : ""}`}>{b.anzahl}/{b.soll}</span>}
+              {b.bedarfOffen
+                ? <span className="st-anz leise" style={{ color: C.dim }} title={BEDARF_OFFEN_TEXT}>{b.anzahl}/–</span>
+                : b.soll > 0 && <span className={`st-anz${b.diff < 0 ? " fehlt" : ""}`}>{b.anzahl}/{b.soll}</span>}
             </div>))}
         </div>)}
       <div className="st-werte">

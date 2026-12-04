@@ -100,9 +100,26 @@ export function besetzung(m, d) {
          ein Tageswert, der keine Zahl ergibt. Nur Kennzeichen für die Anzeige („Bedarf nicht festgelegt" statt
          0/0 oder NaN); soll, diff und status bleiben wie bisher. Das Feld fehlt bei festgelegtem Bedarf ganz. */
       if ((!e.da.posten && mindestTagOffen(m, e.da, d)) || !Number.isFinite(e.soll)) e.bedarfOffen = true;
+      /* W79 F7 (Entscheidung 04.12.2026 15:00, F7; P2-17): nicht festgelegter Bedarf erscheint nie als erfüllt — neutraler
+         Status „offen“ (grau, „Bedarf nicht festgelegt“), wie in der Bereichsrechnung (bereich.mjs). soll und diff bleiben,
+         damit keine Zahl erfunden wird; Zähler fragen bedarfOffen bzw. besetzungUrteil. */
+      if (e.bedarfOffen) e.status = "offen";
     }
     return out;
   });
+}
+
+/** W79 F7: die drei Urteile der Besetzung (Ampel). */
+export const BESETZUNG_URTEIL_TEXT = Object.freeze({ ausreichend: "ausreichend", unterbesetzung: "Unterbesetzung",
+  "ohne-grundlage": "Bedarf nicht festgelegt" });
+/**
+ * Urteil über einen Eintrag aus besetzung(): „ohne-grundlage“ (Bedarf nicht festgelegt, nie erfüllt), „unterbesetzung“
+ * (weniger eingeteilt als festgelegt) oder „ausreichend“. Fehlt der Eintrag: ohne Grundlage (fail-closed).
+ * @param {any} b @returns {"ausreichend"|"unterbesetzung"|"ohne-grundlage"}
+ */
+export function besetzungUrteil(b) {
+  if (!b || b.bedarfOffen === true || !Number.isFinite(b.soll) || !Number.isFinite(b.diff)) return "ohne-grundlage";
+  return b.diff < 0 ? "unterbesetzung" : "ausreichend";
 }
 export function sollStunden(m, p, ym) {
   return memo(m, `soll|${p.id}|${ym}`, () => {
