@@ -24,7 +24,7 @@ name: centric-dienstplanung
 
 services:
   centric-dp-web:
-    image: ghcr.io/rinats-png/dienstplaner@${IMAGE_DIGEST:?IMAGE_DIGEST fehlt – nur verifizierte Digests (FREIGEGEBENE-IMAGES.md)}
+    image: ghcr.io/rinats-png/dienstplaner@${IMAGE_DIGEST:?IMAGE_DIGEST fehlt – nur freigegebene Bilder (FREIGEGEBENE-IMAGES.md); lokal gebaut ist nicht registry-verifiziert (F14a)}
     # Nie selbst ziehen: das Bild muss lokal liegen und vorher mit
     # ./digest-pruefen.sh geprüft sein (docker pull nur bewusst, per Digest).
     pull_policy: never

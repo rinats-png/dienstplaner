@@ -366,11 +366,25 @@ describe.skipIf(!BASH)("deploy.sh gegen Docker-Stub", { timeout: 180000 }, () =>
     const r = lauf([A, "--trocken"]);
     expect(r.code, r.alles).toBe(0);
     expect(r.alles).toContain("TROCKENLAUF");
-    expect(aufrufe()).not.toMatch(/^(pull|compose|run|exec)/m);
+    /* W96: der Trockenlauf führt die Config-Prüfung der Härtung aus — nur `compose … config --format json` (lesend). */
+    expect(aufrufe()).not.toMatch(/^(pull|run|exec)/m);
+    expect(aufrufe().split("\n").filter((z) => /^compose/.test(z) && !/ config --format json$/.test(z))).toEqual([]);
+    expect(aufrufe()).toMatch(/ config --format json$/m);
+    expect(r.alles).toMatch(/HAERTUNG OK/);
     expect(env()).toBe(ENV_START);
     expect(kopien()).toEqual([]);
     expect(protokoll()).toBe("");
     expect(containerStatus()).toBe("running");
+  });
+
+  it("W96 Trockenlauf: Härtung der aufgelösten Konfiguration weicht ab → Abbruch 4, nichts geändert, kein Protokoll", () => {
+    setze("haertung_abweichung");
+    const r = lauf([A, "--trocken"]);
+    expect(r.code, r.alles).toBe(4);
+    expect(r.alles).toMatch(/keine Umschaltung/);
+    expect(env()).toBe(ENV_START);
+    expect(protokoll()).toBe("");
+    expect(aufrufe()).not.toMatch(/ stop centric-dp-web| up -d /);
   });
 
   it("fehlende Proxy-Liste bei einem Bild, das sie kennt: Abbruch vor jedem Wechsel", () => {
@@ -428,7 +442,9 @@ describe.skipIf(!BASH)("deploy.sh gegen Docker-Stub", { timeout: 180000 }, () =>
       expect(r.code, b).toBe(2);
     }
     expect(lauf(["--ssh", A]).code).toBe(2);
-    expect(aufrufe()).not.toMatch(/^(pull|compose|exec)| sichern /m);
+    /* W96: Trockenläufe rufen nur das lesende `compose … config --format json` (Härtungsprüfung). */
+    expect(aufrufe()).not.toMatch(/^(pull|exec)| sichern /m);
+    expect(aufrufe().split("\n").filter((z) => /^compose/.test(z) && !/ config --format json$/.test(z))).toEqual([]);
   });
 });
 

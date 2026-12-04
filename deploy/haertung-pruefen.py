@@ -6,7 +6,9 @@
 #  Liest JSON von stdin und vergleicht mit deploy/haertung-soll.json:
 #    config     Ausgabe von `docker compose … config --format json` (aufgelöst, vor der Umschaltung)
 #    container  Ausgabe von `docker inspect <dienst>` (nach dem Start)
-#  Geprüft: read_only/ReadonlyRootfs, cap_drop ALL ohne cap_add, nicht privilegiert, Benutzer, no-new-privileges,
+#  Geprüft: read_only/ReadonlyRootfs, cap_drop ALL ohne cap_add, nicht privilegiert, Benutzer, security_opt exakt
+#  gleich der Sollliste (W96: keine Teilmenge, also auch kein zusätzliches seccomp/apparmor:unconfined),
+#  Namensräume network/pid/ipc/userns weder host noch auf einen anderen Container oder Dienst (W96), keine Geräte,
 #  tmpfs /tmp, kein veröffentlichter Port, Mounts genau data und zustand (Bind, schreibbar, aus --verz),
 #  Umgebung nur mit erwarteten NAMEN. Werte der Umgebung werden nie ausgegeben, nur Namen.
 #
@@ -66,6 +68,22 @@ def soll_mounts(soll, verz):
     return {m["ziel"]: (f"{basis}/{m['quelle']}", bool(m["schreibbar"])) for m in soll["mounts"]}
 
 
+def namensraum_fremd(wert):
+    """W96: host oder ein fremder Container/Dienst (container:…, service:…) teilt den Namensraum — Abweichung."""
+    if wert is None or wert == "":
+        return False
+    if not isinstance(wert, str):
+        return True
+    w = wert.strip().lower()
+    return w == "host" or w.startswith("container:") or w.startswith("service:")
+
+
+def namensraeume_pruefen(p, werte):
+    for merkmal, wert in werte:
+        p.gleich(merkmal, not namensraum_fremd(wert), f"ist {wert!r}: host oder fremder Container/Dienst",
+                 "eigener" if not wert else str(wert))
+
+
 def umgebung_pruefen(p, namen, erlaubt):
     fremd = sorted(n for n in set(namen) if n not in erlaubt)
     if fremd:
@@ -85,10 +103,14 @@ def config_pruefen(p, daten, soll, verz, dienst):
     p.gleich("read_only", s.get("read_only") is True, f"ist {s.get('read_only')!r}, soll true")
     p.gleich("cap_drop", sorted(s.get("cap_drop") or []) == sorted(soll["cap_drop"]), f"ist {s.get('cap_drop')!r}, soll {soll['cap_drop']}")
     p.gleich("cap_add", not s.get("cap_add"), f"gesetzt: {s.get('cap_add')!r}", "leer")
-    p.gleich("privileged", not s.get("privileged"), "privileged ist gesetzt", "aus")
+    p.gleich("privileged", s.get("privileged") in (None, False), f"ist {s.get('privileged')!r}, soll false", "aus")
     p.gleich("user", s.get("user") == soll["user"], f"ist {s.get('user')!r}, soll {soll['user']}", soll["user"])
     so = s.get("security_opt") or []
-    p.gleich("no-new-privileges", all(x in so for x in soll["security_opt"]), f"security_opt ist {so!r}")
+    p.gleich("security_opt", isinstance(so, list) and sorted(so) == sorted(soll["security_opt"]),
+             f"ist {so!r}, soll exakt {soll['security_opt']} (no-new-privileges, nichts zusätzlich)", ", ".join(soll["security_opt"]))
+    namensraeume_pruefen(p, [("network_mode", s.get("network_mode")), ("pid", s.get("pid")), ("ipc", s.get("ipc")),
+                             ("userns_mode", s.get("userns_mode"))])
+    p.gleich("devices", not s.get("devices"), "Geräte durchgereicht: " + ", ".join(map(str, s.get("devices") or [])), "keine")
     p.gleich("tmpfs", sorted(s.get("tmpfs") or []) == sorted(soll["tmpfs"]), f"ist {s.get('tmpfs')!r}, soll {soll['tmpfs']}")
     p.gleich("ports", not s.get("ports"), "Port veröffentlicht", "keiner veröffentlicht")
     erwartet = soll_mounts(soll, verz)
@@ -130,7 +152,12 @@ def container_pruefen(p, daten, soll, verz, dienst):
     p.gleich("Privileged", hc.get("Privileged") is False, f"ist {hc.get('Privileged')!r}", "false")
     p.gleich("User", cfg.get("User") == soll["user"], f"ist {cfg.get('User')!r}, soll {soll['user']}", soll["user"])
     so = hc.get("SecurityOpt") or []
-    p.gleich("SecurityOpt", all(x in so for x in soll["security_opt"]), f"ist {so!r}")
+    p.gleich("SecurityOpt", isinstance(so, list) and sorted(so) == sorted(soll["security_opt"]),
+             f"ist {so!r}, soll exakt {soll['security_opt']}", ", ".join(soll["security_opt"]))
+    namensraeume_pruefen(p, [("NetworkMode", hc.get("NetworkMode")), ("PidMode", hc.get("PidMode")), ("IpcMode", hc.get("IpcMode")),
+                             ("UsernsMode", hc.get("UsernsMode"))])
+    geraete = hc.get("Devices") or []
+    p.gleich("Devices", not geraete, "Geräte durchgereicht: " + ", ".join(str(d.get("PathOnHost") if isinstance(d, dict) else d) for d in geraete), "keine")
     tm = sorted((hc.get("Tmpfs") or {}).keys())
     p.gleich("Tmpfs", tm == sorted(soll["tmpfs"]), f"ist {tm!r}, soll {soll['tmpfs']}")
     pb = {k: v for k, v in (hc.get("PortBindings") or {}).items() if v}

@@ -46,11 +46,25 @@ laden dieselbe Dateiliste wie der Aufruf oben (`compose()` in `freigabe-lib.sh`:
     CENTRIC_VERZ=/opt/apps/centric-dienstplanung ~/build-<ST>/deploy/haertung-pruefen.sh container   # nach „healthy“
 
 Geprüft wird gegen `deploy/haertung-soll.json`: `read_only: true`, `cap_drop: [ALL]` ohne `cap_add`, nicht privilegiert,
-Benutzer `1000:1000`, `no-new-privileges:true`, `tmpfs /tmp`, kein veröffentlichter Port, Mounts genau `data` und `zustand`
-(Bind aus dem App-Verzeichnis, schreibbar), Umgebung nur mit erwarteten **Namen**. `container` prüft dasselbe im laufenden
-Container (`docker inspect`: ReadonlyRootfs, CapDrop, User, SecurityOpt, Mounts, Env-Namen). Werte der Umgebung werden nie
-ausgegeben. Exit ≠ 0 bei `config` heißt: **keine Umschaltung**. Exit ≠ 0 bei `container` heißt: Rückweg des Schritts.
-Ein unerwarteter Name (etwa ein Tippfehler in einem Schalter) ist eine Abweichung, die erst geklärt wird.
+Benutzer `1000:1000`, `security_opt` **exakt** `[no-new-privileges:true]` (nichts zusätzlich, etwa kein
+`seccomp:unconfined`; W96), `network_mode`, `pid`, `ipc` und `userns_mode` weder `host` noch auf einen anderen Container
+oder Dienst (`container:…`, `service:…`; W96), keine `devices`, `tmpfs /tmp`, kein veröffentlichter Port, Mounts genau
+`data` und `zustand` (Bind aus dem App-Verzeichnis, schreibbar), Umgebung nur mit erwarteten **Namen**. `container` prüft
+dasselbe im laufenden Container (`docker inspect`: ReadonlyRootfs, CapDrop, Privileged, User, SecurityOpt, NetworkMode,
+PidMode, IpcMode, UsernsMode, Devices, Mounts, Env-Namen). Werte der Umgebung werden nie ausgegeben. Exit ≠ 0 bei `config`
+heißt: **keine Umschaltung**. Exit ≠ 0 bei `container` heißt: Rückweg des Schritts; `deploy.sh` und `ruecksprung.sh` lösen
+dann selbst R0 aus (W96). Die Trockenläufe beider Skripte führen `config` mit aus (`--trocken`: nur lesend, ohne
+Protokolleintrag). Ein unerwarteter Name (etwa ein Tippfehler in einem Schalter) ist eine Abweichung, die erst geklärt wird.
+
+**Sollliste der Umgebungsnamen kontrolliert nachziehen (W96):** Die Liste `umgebung` in `deploy/haertung-soll.json` ist
+die Vereinigung aus `.env.example`, `docs/acc45/RELEASE-SCHALTER.json`, dem `environment`-Block aus `deploy/compose.yml`
+und den Namen des Basisbilds (`PATH`, `NODE_VERSION`, `YARN_VERSION`); `pruefungen/w88-f14e-haertung.test.js` pinnt genau
+diese Vereinigung. Ein neuer Name kommt daher nur so hinzu: (1) im Repo in `.env.example` und, wenn es ein Schalter ist, in
+`RELEASE-SCHALTER.json` und im Betriebshandbuch eintragen; (2) die Liste in `haertung-soll.json` sortiert ergänzen (der Test
+nennt die Differenz); (3) Prüfung grün, Review, Merge — die Liste reist mit dem Bild-Commit (`~/build-<ST>/deploy/`).
+**Nie** auf dem VPS in `haertung-soll.json` von Hand nachtragen und nie einen Namen in die `.env` setzen, den die Liste des
+Bild-Commits nicht kennt: dann meldet `config` eine Abweichung, und es wird nicht umgeschaltet, bis der Name über den Weg
+oben im Repo steht. Ein entfallener Name bleibt in der Liste, bis er auch aus `.env.example` und der `.env` entfernt ist.
 
 Widersprüche zwischen den Quellen stehen gesammelt in Abschnitt 10. Wo ein Widerspruch einen Schritt betrifft, steht dort ein
 Verweis (**→ W-n**).

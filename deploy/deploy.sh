@@ -48,7 +48,8 @@
 #
 #  Nur eine Auslieferung zugleich: flock auf $CENTRIC_VERZ/.deploy.lock.
 #
-#  --trocken   prüft 1–3 (ohne Pull; fehlt das Bild lokal, entfallen 2b/3)
+#  --trocken   prüft 1–3 (ohne Pull; fehlt das Bild lokal, entfallen 2b/3) und
+#              die Härtung der aufgelösten Konfiguration (3c, nur lesend, W96)
 #              und zeigt den Plan. Ändert nichts: kein Pull, kein Stop, keine
 #              .env, kein Protokoll. Einzige Docker-Aufrufe: info, image inspect
 #              und die lesende Probe „kennt das Bild die Proxy-Liste?“ (run --network none grep).
@@ -284,6 +285,9 @@ if ((frei_bytes < 2 * daten_bytes)); then
 fi
 
 if ((trocken)); then
+  # W96: auch der Trockenlauf prüft die aufgelöste Compose-Konfiguration mit dem Ziel (nur lesend, ohne Protokoll).
+  IMAGE_DIGEST="$digest" "$FREIGABE_SKRIPT_VERZ/haertung-pruefen.sh" config --trocken ||
+    abbruch 4 "Trockenlauf: Härtung der aufgelösten Compose-Konfiguration weicht ab (F14e) — keine Umschaltung"
   hinweis "TROCKENLAUF — es wird nichts verändert."
   hinweis "  Ziel:         $digest (Status $status, Commit $commit)"
   hinweis "  Bild lokal:   $([[ $bild_da == 1 ]] && echo "ja, geprüft" || echo "nein — würde gezogen und dann geprüft")"
