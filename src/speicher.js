@@ -2004,10 +2004,12 @@ export async function krankmeldung(aktion, angaben) {
   return d;
 }
 
-export async function stempelKorrektur(personId, datum, start, ende, grund, pause) {
+/* W56 D-2: `zweiterAbschnitt` (geteilter Dienst) — { start, ende } ersetzt, null entfernt, undefined lässt ihn, wie er ist. */
+export async function stempelKorrektur(personId, datum, start, ende, grund, pause, zweiterAbschnitt) {
   const a = await fetch("/api/stempel-korrektur", { method: "POST", headers: kopf(),
     body: JSON.stringify({ personId, datum, start, ende, grund: grund || "",
-      ...(pause === undefined || pause === null || pause === "" ? {} : { pause: Number(pause) }) }) });
+      ...(pause === undefined || pause === null || pause === "" ? {} : { pause: Number(pause) }),
+      ...(zweiterAbschnitt === undefined ? {} : { zweiterAbschnitt }) }) });
   let d = {};
   try { d = await a.json(); } catch { /* keine Antwort */ }
   if (!a.ok) throw new Error(d.text || d.fehler || "Die Korrektur ließ sich nicht speichern.");

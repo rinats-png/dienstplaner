@@ -26,7 +26,9 @@ const STUFEN = [STUFE_B, STUFE_R, STUFE_OHNE];
 const AKTIV = BRANCHENMODULE.map((x) => (x.id === "bereitschaftsdienst" ? { ...x, status: "vorlaeufig" } : x));
 const betrieb = ({ an = true, grenze = 0, bereitschaft = {} } = {}) => ({
   id: "b1", pakete: ["klinik"], bereitschaftStufen: STUFEN, bereitschaft,
-  einstellungen: { branchenmodule: an ? { bereitschaftsdienst: { an: true, parameter: { hoechstArbeitszeitStunden: grenze } } } : {} },
+  /* E-3 (2026-12-03): Eine Höchstarbeitszeit wirkt nur mit Grundlage (Tarifvertrag/Betriebsvereinbarung) — siehe w2-e3-grenzen.test.js. */
+  einstellungen: { branchenmodule: an ? { bereitschaftsdienst: { an: true, parameter: { hoechstArbeitszeitStunden: grenze },
+    ...(grenze ? { grundlagen: { hoechstArbeitszeitStunden: { art: "tarifvertrag", bezeichnung: "TV Test", fundstelle: "§ 1", gueltigVon: "2026-01-01" } } } : {}) } } : {} },
 });
 const TAG = "2026-11-02";
 const DIENST = (extra = {}) => ({ stufe: "B", beginn: "16:00", ende: "08:00", ...extra });

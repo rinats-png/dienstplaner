@@ -78,8 +78,9 @@ import { neueServermitteilungen } from "../lib/mitteilungen.mjs";
 import { bestaetigtAm, bestaetigungEntfernen } from "../lib/mailbestaetigung.mjs";
 import { zustellen, pushSchluessel, geraetAbmelden, geraetAusRumpf, personBereinigen, zustellStatusEigene } from "../lib/versand.mjs";
 import { auskunftBauen, auskunftQuelleLeitung, protokollZurPerson, kontoFuerAuskunft, AUSKUNFT_FUER_ANDERE } from "../lib/auskunft.mjs";
-import { modulProtokollZeilen, bestandOhneModuleinstellungen, BRANCHENMODULE } from "../lib/branchenmodule.mjs";
+import { modulProtokollZeilen, bestandOhneModuleinstellungen, BRANCHENMODULE, bestandGrenzenFehler, GRENZE_UNGUELTIG_CODE } from "../lib/branchenmodule.mjs";
 import { wachbuchAnhaengen, wachbuchEintragRolle, WACHBUCH_RUMPF_MAX, WB } from "../lib/modul-wachbuchweg.mjs";
+import { zweitesPaar, zweitesPaarGrenze, erfassungZweiterAbschnitt } from "../lib/modul-stempelabschnitt.mjs";
 import { bereichsprotokollArchivieren, bereichsprotokollArchivierbar, ARCHIV_ENTFERNEN_FREIGEGEBEN, ARCHIV_ENTFERNEN_GESPERRT,
   bereichsArchivBeantragen, bereichsArchivBestaetigen, bereichsArchivZurueckziehen, ARCHIV_VIER_AUGEN_PFLICHT } from "../lib/modul-bereichsplan.mjs";
 import { planerAktion, planerAktionErlaubt, rueckgaengigListeAusgeben } from "../lib/planer-aktion.mjs";
@@ -1015,6 +1016,9 @@ async function behandeln(req, context, ctx) {
       /* P5 (2026-11-29): Rufbereitschafts-Merker nur mit der Form „ruf“ (regelwerk.mjs, bestandRufmerkerFehler). */
       const rufA = bestandRufmerkerFehler(null, neuerBestand);
       if (rufA) return antwort({ fehler: "Der Bestand ist ungültig.", code: RUFMERKER_UNGUELTIG_CODE, text: `${rufA.grund} Es wurde nichts angelegt.`, feld: rufA.feld }, 422);
+      /* E-3 (2026-12-03): betriebliche Arbeitszeitgrenzen nur mit Grundlage und nie über dem Gesetz. */
+      const grenzA = bestandGrenzenFehler(null, neuerBestand);
+      if (grenzA) return antwort({ fehler: "Der Bestand ist ungültig.", code: GRENZE_UNGUELTIG_CODE, text: `${grenzA.grund} Es wurde nichts angelegt.`, feld: grenzA.feld }, 422);
       if (vorlage === "demo") {
         const demoGrund = demoGestaltPruefen(neuerBestand);
         if (demoGrund) return antwort({ fehler: "Das ist nicht die Demo.", text: demoGrund }, 422);
@@ -2275,6 +2279,16 @@ async function behandeln(req, context, ctx) {
           return antwort({ fehler: "Die Dienstart ist widersprüchlich.", code: RUFMERKER_UNGUELTIG_CODE,
             text: `${rufFehler.grund} Es wurde nichts geändert.`, feld: rufFehler.feld }, 422);
         }
+        /* E-3 (Betreiberentscheidung 2026-12-03): Eine NEUE oder GEÄNDERTE betriebliche Arbeitszeitgrenze (Höchstspanne
+           geteilter Dienste, Höchstarbeitszeit einschließlich Bereitschaft) nur mit Grundlage (Tarifvertrag oder
+           Betriebsvereinbarung, Fundstelle, Gültigkeit) und nie über der gesetzlichen Obergrenze. Voll- und Teilweg, jede
+           Rolle; ein unveränderter gespeicherter Stand blockiert nie. */
+        const grenzFehler = bestandGrenzenFehler(jetzt ? jetzt.bestand : null, zuSchreiben);
+        if (grenzFehler) {
+          await protokoll("schreiben", ks, "abgewiesen", "Betriebliche Grenze ohne Grundlage oder über dem Gesetz", wer);
+          return antwort({ fehler: "Die betriebliche Grenze ist ungültig.", code: GRENZE_UNGUELTIG_CODE,
+            text: `${grenzFehler.grund} Es wurde nichts geändert.`, feld: grenzFehler.feld }, 422);
+        }
 
         /* Auflage C (Datenreview PR #130): Personalnummer je Betrieb eindeutig — nur NEUE Doppelungen
            (bestehende bleiben unverändert, die eigene unveränderte Nummer ist kein Konflikt; lib/personalnummer.mjs).
@@ -2670,6 +2684,59 @@ async function behandeln(req, context, ctx) {
              sonst den Eintrag samt Ende — Gestempeltes bleibt. Geprüft am
              frischen Stand: Zwei gleichzeitige Einstempelversuche derselben
              Person ergeben genau einen Stempel und eine Absage. */
+          /* Geteilter Dienst (W56 D-2 / E6-8, dunkel hinter dem Modul geteilterdienst): Nach dem ersten Paar nimmt der
+             Server ein zweites an — am selben Eintrag unter `abschnitt2`, das erste Paar bleibt unverändert. Das Ende
+             schreibt `zweiterAbschnitt` an die Ist-Zeit (erfassungZweiterAbschnitt; ungültig oder mit Kennzeichen zur
+             Prüfung). Ohne wirkendes Modul oder ohne geteilten Plandienst gilt unten weiter „schon gestempelt“. */
+          const paar2 = zweitesPaar(m, person, String(datum), alt, art);
+          if (paar2) {
+            const a2alt = alt.abschnitt2 && typeof alt.abschnitt2 === "object" ? alt.abschnitt2 : {};
+            const mk2 = [...(Array.isArray(a2alt.markierungen) ? a2alt.markierungen : [])];
+            const mk2setzen = (x) => { if (!mk2.includes(x)) mk2.push(x); };
+            for (const x of [...ziel.markierungen, ...stEreignis.markierungen, ...(urteil.markierungen || [])]) mk2setzen(x);
+            if (art === "ende" && !startZuordenbar(String(datum), a2alt.start, jetzt, a2alt.startAm)) mk2setzen("START_VERALTET");
+            const min2 = art === "ende" ? offenSeitMinuten(String(datum), a2alt.start, jetzt, a2alt.startAm) : null;
+            if (min2 !== null && min2 <= 0) mk2setzen("DAUER_NULL");
+            /* Review W56 Nr. 1: beide Paare zusammen über geplanter Dauer + 2 h (zweitesPaarGrenze) — Prüffall wie beim
+               ersten Paar (LANGER_DIENST), nie still bestätigt. Gemessen an den eindeutigen Zeitpunkten (startAm/endeAm). */
+            const min1 = art === "ende" && alt.endeAm ? offenSeitMinuten(String(datum), alt.start, new Date(alt.endeAm), alt.startAm) : null;
+            const gesamt2 = min1 !== null && min1 > 0 && min2 !== null && min2 > 0 ? min1 + min2 : null;
+            const lang2 = gesamt2 !== null && gesamt2 > zweitesPaarGrenze(m, person, String(datum));
+            if (lang2) mk2setzen("LANGER_DIENST");
+            const ph2 = art === "start" ? "Start" : "Ende";
+            const a2 = art === "start"
+              ? { start: zeit, startAm: jetzt.toISOString(), ortStart: urteil.text, innerhalbStart: urteil.innerhalb,
+                  geprueftStart: urteil.geprueft, geoStart: urteil.geo }
+              : { ...a2alt, ende: zeit, endeAm: jetzt.toISOString(), ortEnde: urteil.text, innerhalbEnde: urteil.innerhalb,
+                  geprueftEnde: urteil.geprueft, geoEnde: urteil.geo };
+            if (art === "ende" && heute !== String(datum)) a2.endeDatum = heute;
+            if (stEreignis.id) a2[`ereignis${ph2}`] = stEreignis.id;
+            if (stEreignis.info) a2[`offline${ph2}`] = stEreignis.info;
+            /* Auflage A1 wie beim ersten Paar: spät eingegangen (offline) ohne Betriebsschalter → Ist-Zeit zur Prüfung. */
+            const spaet2 = art === "ende" && !offlineVertrauen(m) && (offlineVerspaetet(a2alt.offlineStart) || offlineVerspaetet(stEreignis.info));
+            if (mk2.length) a2.markierungen = mk2;
+            const neu2 = { ...alt, abschnitt2: a2 };
+            let mandant2 = { ...m, einstempeln: { ...(m.einstempeln || {}), [k]: neu2 } };
+            const erfAlt2 = (m.erfassung || {})[k];
+            const erf2 = art === "ende" ? erfassungZweiterAbschnitt(erfAlt2, alt, a2, { pruefen: spaet2, langMinuten: lang2 ? gesamt2 : null }) : null;
+            /* Regelhinweise beim zweiten Ende (Review W56 Nr. 1): § 3 über beide Abschnitte, § 4 mit der Lücke als Pause,
+               § 5 ab dem Ende des zweiten — wie beim ersten Paar ein Hinweis, keine Sperre. Nicht bei Dauer 0. */
+            const planDa2 = (m.dienstarten || []).find((d) => d && String(d.id) === String(geplanterDienst(m, person, String(datum))));
+            const pause2 = erfAlt2 && Number.isFinite(Number(erfAlt2.pause)) && erfAlt2.pause !== null ? Number(erfAlt2.pause)
+              : Number.isFinite(Number(alt.pause)) && alt.pause !== null && alt.pause !== undefined ? Number(alt.pause) : (planDa2 && Number(planDa2.pause)) || 0;
+            const hinweise2 = art === "ende" && min2 !== null && min2 > 0
+              ? regelHinweise(m, person.id, String(datum), { start: (erfAlt2 && erfAlt2.start) || alt.start, ende: (erfAlt2 && erfAlt2.ende) || alt.ende,
+                pause: pause2, zweiterAbschnitt: { start: a2.start, ende: zeit } }) : [];
+            if (erf2) mandant2 = { ...mandant2, erfassung: { ...(m.erfassung || {}), [k]: erf2 } };
+            const erg2 = await bestandSchreiben(store, s.bestand,
+              { ...bestand, mandanten: bestand.mandanten.map((x) => (x === m ? mandant2 : x)) },
+              { erwarteterStand: mit.stand, durch: s.name || "Stempeluhr" });
+            if (erg2.ok) return { ergSt: erg2, urteil, neu: neu2, zeit, erfassung: erf2, hinweise: hinweise2, abschnitt: 2 };
+            if (versuch < STEMPEL_WIEDERHOLUNGEN)
+              await protokoll("schreiben", kSt, "wiederholt",
+                `stempeln ${art} · Versuch ${versuch + 1} von ${STEMPEL_WIEDERHOLUNGEN + 1}`, { ...wer, tag: datum });
+            continue;
+          }
           if ((art === "start" && (alt.start || alt.ende)) || (art === "ende" && alt.ende)) {
             await protokoll("schreiben", kSt, "abgewiesen", `stempeln ${art}: schon gestempelt`, { ...wer, tag: datum });
             return antwort({ fehler: art === "start" && alt.start ? "Für diesen Tag ist schon eingestempelt."
@@ -2857,18 +2924,18 @@ async function behandeln(req, context, ctx) {
         await protokoll("schreiben", kSt, "wiederholt", `stempeln ${w.art}: Ereignis schon gespeichert`, wer);
         return antwort({ ok: true, wiederholt: true, art: w.art, zeit: e[w.art] || null, ort: e[`ort${ph}`] ?? null,
           innerhalb: e[`innerhalb${ph}`] ?? null, geprueft: e[`geprueft${ph}`] ?? null, geo: e[`geo${ph}`] ?? null,
-          markierungen: e.markierungen || [], etag: stand || null, datum: w.datum, eintrag: e,
-          erfassung: w.art === "ende" ? erfW : null, inhaber, offline: !!e[`offline${ph}`] });
+          markierungen: e.markierungen || [], etag: stand || null, datum: w.datum, eintrag: w.gesamt || e,
+          erfassung: w.art === "ende" ? erfW : null, inhaber, offline: !!e[`offline${ph}`], ...(w.abschnitt ? { abschnitt: w.abschnitt } : {}) });
       }
 
-      const { ergSt, urteil, neu, zeit, erfassung, hinweise } = ergebnis;
+      const { ergSt, urteil, neu, zeit, erfassung, hinweise, abschnitt } = ergebnis;
       await protokoll("schreiben", kSt, "erfolg", `stempeln ${art}${stEreignis.offline ? " · offline" : ""}`, wer);
       /* Zurück geht der gespeicherte Stempel — genau der Eintrag, den der
          erfolgreiche Versuch geschrieben hat —, damit die Oberfläche ihn
          übernimmt, statt eine eigene, gekürzte Kopie zu bauen. */
       return antwort({ ok: true, zeit, ort: urteil.text, innerhalb: urteil.innerhalb,
         geprueft: urteil.geprueft, geo: urteil.geo, markierungen: neu.markierungen || [], etag: ergSt.stand || null, datum: zielDatum, eintrag: neu,
-        erfassung, art, inhaber, offline: stEreignis.offline, hinweise: hinweise || [] });
+        erfassung, art, inhaber, offline: stEreignis.offline, hinweise: hinweise || [], ...(abschnitt ? { abschnitt } : {}) });
     }
 
     /* ------------------------ Stempelkorrektur (WP-06) ---------------------
@@ -4467,6 +4534,9 @@ async function behandeln(req, context, ctx) {
         /* Geänderte Standort- und Einsatzortangaben müssen gültig sein (Wertebereiche, Quelle, Art). */
         const ortW = bestandStandorteFehler(jetztGelesen.bestand, w.bestand);
         if (ortW) return { ende: antwort({ fehler: "Diese Sicherung ist unbrauchbar.", text: ortW }, 422) };
+        /* E-3: Geänderte betriebliche Grenzen nur mit Grundlage und nie über dem Gesetz (unverändert blockiert nie). */
+        const grenzW = bestandGrenzenFehler(jetztGelesen.bestand, w.bestand);
+        if (grenzW) return { ende: antwort({ fehler: "Diese Sicherung ist unbrauchbar.", code: GRENZE_UNGUELTIG_CODE, text: grenzW.grund, feld: grenzW.feld }, 422) };
         const ortJetztW = eigenerBetrieb(personenAngleichen(jetztGelesen.bestand), s);
         const ortNeuW = eigenerBetrieb(w.bestand, s);
         if (!ortJetztW || !ortNeuW)

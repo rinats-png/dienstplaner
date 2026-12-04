@@ -12,8 +12,8 @@
    { code, text }.
    ========================================================================== */
 
-import { brutto, bruttoAm, pausePflicht, ruhezeitStunden, ruhezeitLage, HOECHST_TAG } from "./regelwerk.mjs";
-import { alterAm } from "./schutzpruefung.mjs";
+import { brutto, bruttoAm, dauerAm, pausePflicht, pausenAnwesenheit, pausenLuecke, ruhezeitStunden, ruhezeitLage, HOECHST_TAG } from "./regelwerk.mjs";
+import { alterAm, zweiterAbschnittLage } from "./schutzpruefung.mjs";
 
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
 const UHR = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -80,16 +80,22 @@ export const spurHinweise = (hinweise) => {
  * @param {any} m        Betrieb (personen, erfassung, einstellungen)
  * @param {string|number} personId
  * @param {string} datum "JJJJ-MM-TT"
- * @param {{start: string, ende: string, pause?: (number|null)}} ist
+ * @param {{start: string, ende: string, pause?: (number|null), zweiterAbschnitt?: ({start: string, ende: string}|null)}} ist
+ *   zweiterAbschnitt: geteilter Dienst (W56 D-2, Review Nr. 1/2) — § 3 zählt beide Abschnitte, eine Lücke ab 15 min ist
+ *   Ruhepause (§ 4, W13 L-3), die Ruhezeit (§ 5) läuft ab dem Ende des zweiten; ungültig bleibt er außer Betracht.
  * @returns {Array<{code: string, text: string}>}
  */
 export function regelHinweise(m, personId, datum, ist) {
   const aus = [];
   if (!objekt(ist) || !UHR.test(String(ist.start)) || !UHR.test(String(ist.ende)) || !TAG.test(String(datum))) return aus;
   const pause = Number.isFinite(Number(ist.pause)) && ist.pause !== null ? Number(ist.pause) : 0;
-  const dienst = { start: ist.start, ende: ist.ende, pause };
-  const anwesend = bruttoAm(datum, dienst);                   // mit Zeitumstellung (WP-14b, M2)
-  const netto = anwesend - pause / 60;
+  const z2 = objekt(ist.zweiterAbschnitt) ? { start: ist.zweiterAbschnitt.start, ende: ist.zweiterAbschnitt.ende } : null;
+  const geteilt = !!z2 && !!zweiterAbschnittLage({ start: ist.start, ende: ist.ende, zweiterAbschnitt: z2 });
+  const dienst = geteilt ? { start: ist.start, ende: ist.ende, pause, zweiterAbschnitt: z2 } : { start: ist.start, ende: ist.ende, pause };
+  /* Mit Zeitumstellung (WP-14b, M2). Geteilt: beide Abschnitte (dauerAm), Anwesenheit ohne Lücke ab 15 min (pausenAnwesenheit). */
+  const anwesend = geteilt ? pausenAnwesenheit(dienst) : bruttoAm(datum, dienst);
+  const netto = geteilt ? dauerAm(datum, dienst) : anwesend - pause / 60;
+  const luecke = geteilt ? pausenLuecke(dienst) : 0;
   const p = (m && Array.isArray(m.personen) ? m.personen : []).find((x) => x && String(x.id) === String(personId));
   const alter = p ? alterAm(p.geburtstag, datum) : null;
   const jugendlich = alter !== null && alter < 18;
@@ -97,13 +103,13 @@ export function regelHinweise(m, personId, datum, ist) {
   /* C4: Pause (§ 4 ArbZG; Jugendliche § 11 JArbSchG, WP-16) — gegen die Anwesenheit gerechnet. */
   const noetig = pausePflicht(netto, jugendlich);
   const norm = jugendlich ? "§ 11 JArbSchG" : "§ 4 ArbZG";
-  if (pause < noetig)
+  if (pause + luecke < noetig)
     aus.push({ code: "PAUSE", text: pause
       ? `Pause ${pause} min eingetragen, nötig sind ${noetig} min bei ${zeitText(anwesend)} h Anwesenheit (${norm}).`
       : `Keine Pause erfasst, nötig sind ${noetig} min bei ${zeitText(anwesend)} h Anwesenheit (${norm}).` });
 
   /* Die Pause macht den größten Teil der Anwesenheit aus: ein Hinweis, keine Sperre (die Sperre ist pauseZuLang). */
-  if (pause > 0 && pause * 2 > anwesend * 60 && !pauseZuLang(ist.start, ist.ende, pause, datum))
+  if (pause > 0 && pause * 2 > anwesend * 60 && !(geteilt ? pause >= anwesend * 60 : pauseZuLang(ist.start, ist.ende, pause, datum)))
     aus.push({ code: "PAUSE_LANG", text: `Pause ${pause} min bei ${zeitText(anwesend)} h Anwesenheit — die Pause ist der größte Teil der Schicht. Bitte prüfen.` });
 
   /* C3: Tageshöchstzeit (§ 3 ArbZG). */
@@ -118,7 +124,10 @@ export function regelHinweise(m, personId, datum, ist) {
   const ruheHinweis = ruheLage.hinweis ? ` ${ruheLage.hinweis}.` : "";
   const nachbar = (t) => {
     const e = erf[`${personId}|${t}`];
-    return objekt(e) && e.bestaetigt === true && UHR.test(String(e.start)) && UHR.test(String(e.ende)) ? { start: e.start, ende: e.ende } : null;
+    if (!(objekt(e) && e.bestaetigt === true && UHR.test(String(e.start)) && UHR.test(String(e.ende)))) return null;
+    /* Mit zweitem Abschnitt (W56, Review Nr. 2): ruhezeitStunden rechnet ab dessen Ende. */
+    return objekt(e.zweiterAbschnitt) ? { start: e.start, ende: e.ende, zweiterAbschnitt: { start: e.zweiterAbschnitt.start, ende: e.zweiterAbschnitt.ende } }
+      : { start: e.start, ende: e.ende };
   };
   const davor = nachbar(tagPlus(datum, -1));
   if (davor) {
@@ -132,7 +141,7 @@ export function regelHinweise(m, personId, datum, ist) {
   }
 
   /* C3: Mutterschutz und Jugendschutz — Zeiten vor 6 und nach 20 Uhr. */
-  if (p && inderNacht(ist.start, ist.ende)) {
+  if (p && (inderNacht(ist.start, ist.ende) || (geteilt && inderNacht(z2.start, z2.ende)))) {
     if (p.mutterschutz === true)
       aus.push({ code: "MUTTERSCHUTZ", text: `Arbeit zwischen ${NACHT_NACH} und ${NACHT_VOR} Uhr bei Mutterschutz (§ 5 MuSchG) — bitte prüfen.` });
     if (jugendlich)

@@ -67,13 +67,31 @@ export async function sendenGeprueft(v, onSenden, kontext) {
 /** Beginn, Ende, Pause und Grund — für Antrag und direkte Korrektur.
  *  WP-40 Befund 2 (WCAG 3.3.1/3.3.3): Der Knopf bleibt bedienbar; die Bedingung steht als Hinweis am Grund-Feld
  *  (aria-describedby), ein Senden ohne gültige Angaben sendet nichts und zeigt den Fehler (role="alert", aria-invalid). */
-export function ZeitFormular({ datum, start = "", ende = "", pause = "", knopf, onSenden, onAbbrechen, grundHilfe = "Grund (mindestens 10 Zeichen)", fehlerVorgabe = null }) {
-  const [v, setV] = useState({ start, ende, pause: pause === undefined || pause === null ? "" : String(pause), grund: "" });
+/**
+ * Zweiter Abschnitt eines geteilten Dienstes aus dem Formular (W56 D-2): undefined ohne Felder, null wenn beide leer
+ * (entfernen), { start, ende } wenn beide gesetzt, sonst { fehler }. Ob er hinter den ersten passt, prüft der Server.
+ */
+export function zweiterAusFormular(v, gezeigt) {
+  if (!gezeigt) return undefined;
+  const s = (v && v.z2start) || "", e = (v && v.z2ende) || "";
+  if (!s && !e) return null;
+  if (!s || !e) return { fehler: "Beim zweiten Abschnitt Beginn und Ende angeben — oder beide leer lassen, um ihn zu entfernen." };
+  return { start: s, ende: e };
+}
+
+export function ZeitFormular({ datum, start = "", ende = "", pause = "", zweiter, knopf, onSenden, onAbbrechen, grundHilfe = "Grund (mindestens 10 Zeichen)", fehlerVorgabe = null }) {
+  const mitZweitem = zweiter !== undefined;
+  const [v, setV] = useState({ start, ende, pause: pause === undefined || pause === null ? "" : String(pause), grund: "",
+    z2start: (zweiter && zweiter.start) || "", z2ende: (zweiter && zweiter.ende) || "" });
   const [fehler, setFehler] = useState(fehlerVorgabe);
   const id = useId();
   const hinweisId = `${id}-grund-hinweis`, fehlerId = `${id}-fehler`;
   const set = (f) => (e) => { setFehler(null); setV((x) => ({ ...x, [f]: e.target.value })); };
-  const senden = async () => { const f = await sendenGeprueft(v, onSenden, { datum }); if (f) setFehler(f); };
+  const senden = async () => {
+    const z2 = zweiterAusFormular(v, mitZweitem);
+    if (z2 && "fehler" in z2) { setFehler(z2.fehler); return; }
+    const f = await sendenGeprueft(mitZweitem ? { ...v, zweiterAbschnitt: z2 } : v, onSenden, { datum }); if (f) setFehler(f);
+  };
   const feld = fehlerFeld(fehler);
   const zeitFehler = feld === "zeit", endeFehler = zeitFehler || feld === "ende", grundFehler = feld === "grund";
   return (
@@ -83,6 +101,10 @@ export function ZeitFormular({ datum, start = "", ende = "", pause = "", knopf, 
       <label style={{ fontSize: 12, color: C.dim }}>Ende<br /><Inp type="time" value={v.ende} onChange={set("ende")} aria-label="Ende" style={{ width: 110 }}
         aria-invalid={endeFehler ? "true" : undefined} aria-describedby={endeFehler ? fehlerId : undefined} /></label>
       <label style={{ fontSize: 12, color: C.dim }}>Pause (min)<br /><Inp type="number" min="0" max="180" value={v.pause} onChange={set("pause")} aria-label="Pause in Minuten" style={{ width: 90 }} /></label>
+      {mitZweitem && <>
+        <label style={{ fontSize: 12, color: C.dim }}>2. Abschnitt Beginn<br /><Inp type="time" value={v.z2start} onChange={set("z2start")} aria-label="2. Abschnitt Beginn" style={{ width: 110 }} /></label>
+        <label style={{ fontSize: 12, color: C.dim }}>2. Abschnitt Ende<br /><Inp type="time" value={v.z2ende} onChange={set("z2ende")} aria-label="2. Abschnitt Ende" style={{ width: 110 }} /></label>
+      </>}
       <label style={{ fontSize: 12, color: C.dim, flex: 1, minWidth: 220 }}>Grund<br /><Inp value={v.grund} onChange={set("grund")} aria-label="Grund" placeholder={grundHilfe} style={{ width: "100%" }}
         aria-invalid={grundFehler ? "true" : undefined} aria-describedby={grundFehler ? `${hinweisId} ${fehlerId}` : hinweisId} />
         <span id={hinweisId} style={{ display: "block", marginTop: 4 }}>Grund mit mindestens 10 Zeichen.</span></label>
@@ -191,11 +213,12 @@ export function StempelBefunde({ sitz, ym, akt }) {
             Der Export (Zuschläge) und die Lohnausgabe fragen vor dem Download noch einmal nach.</div>
           {pruef.map(({ personId, datum, erfassung }) => (
             <div key={`${personId}|${datum}`} style={{ display: "flex", gap: 12, alignItems: "center", padding: "5px 0", flexWrap: "wrap" }}>
-              <span style={{ flex: 1, minWidth: 180, ...NUM }}>{name(personId)} · {fKurz(datum)} · {erfassung.start || "–"}–{erfassung.ende || "–"}</span>
+              <span style={{ flex: 1, minWidth: 180, ...NUM }}>{name(personId)} · {fKurz(datum)} · {erfassung.start || "–"}–{erfassung.ende || "–"}{erfassung.zweiterAbschnitt ? ` · ${erfassung.zweiterAbschnitt.start}–${erfassung.zweiterAbschnitt.ende}` : ""}</span>
               <Pill size="sm" tone="warn">{String(erfassung.grund || "").startsWith("DAUER_NULL") ? MARKIERUNG_TEXT.DAUER_NULL
                 : String(erfassung.grund || "").startsWith("ZEITUMSTELLUNG") ? MARKIERUNG_TEXT.ZEITUMSTELLUNG
                 : String(erfassung.grund || "").startsWith("PAUSE_ZU_LANG") ? MARKIERUNG_TEXT.PAUSE_ZU_LANG
                 : String(erfassung.grund || "").startsWith("OFFLINE_PRUEFEN") ? MARKIERUNG_TEXT.OFFLINE_PRUEFEN
+                : String(erfassung.grund || "").startsWith("GETEILT_PRUEFEN") ? MARKIERUNG_TEXT.GETEILT_PRUEFEN
                 : istUngeplant(erfassung) ? MARKIERUNG_TEXT.UNGEPLANT_PRUEFUNG : MARKIERUNG_TEXT.LANGER_DIENST}</Pill>
               {istUngeplant(erfassung) && abwesenheitAm(m, personId, datum) && (
                 <Pill size="sm" tone="danger">Abwesenheit an diesem Tag — {UNGEPLANT_ABWESEND_TEXT}, auch nach der Bestätigung</Pill>)}

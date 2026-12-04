@@ -10,21 +10,25 @@
    Wann/Wer und das Modulprotokoll („parameter“) setzt er selbst. Andere Rollen sehen nur die wirksamen Werte;
    was sie schicken, verwirft der Server.
 
-   Zunächst nur für `kontimodelle` (PARAMETER_MASKE). Die Grenzen des geteilten Dienstes und der Bereitschaft
-   brauchen eine Grundlage (TV/BV, Fundstelle) und kommen mit W2 (E-3); das Kontrollintervall des Wachbuchs mit W5.
+   Für `kontimodelle` und (W56, W5-b) das Kontrollintervall des Wachbuchs (PARAMETER_MASKE). Die Grenzen des geteilten
+   Dienstes und der Bereitschaft brauchen eine Grundlage (TV/BV, Fundstelle) und haben eigene Masken (W2, E-3).
    ========================================================================== */
 import { createElement as h, useState } from "react";
 import { BRANCHENMODULE, modulVon, modulAktiv, modulParameter, pruefeModulEinstellung } from "../../server/lib/branchenmodule.mjs";
 import { RAHMEN, FELD, EINGABE, ZEILE, UEBERSCHRIFT, istObjekt, knopf, meldungZeile, statusZeile } from "./modul-pflege.js";
 
-/** Module mit Parametermaske (Freigabe des Koordinators 03.12.2026: zuerst nur Kontimodelle). */
-export const PARAMETER_MASKE = Object.freeze(["kontimodelle"]);
+/** Module mit Parametermaske (Freigabe des Koordinators 03.12.2026: zuerst nur Kontimodelle; W56 04.12.2026: das
+    Kontrollintervall des Wachbuchs, W5-b — ganze Minuten, Vorgabe 0 = aus). */
+export const PARAMETER_MASKE = Object.freeze(["kontimodelle", "wachbuch"]);
 
 /** Bezeichnungen der Felder; die Erläuterung kommt aus der Registry (`text`). */
 const NAMEN = Object.freeze({
   kontimodelle: Object.freeze({
     sollWochenstunden: "Vertragliche Wochenarbeitszeit (Stunden)",
     stundenJeFreischicht: "Dauer einer Freischicht (Stunden)",
+  }),
+  wachbuch: Object.freeze({
+    kontrollIntervallMinuten: "Längste Zeit zwischen zwei Kontrollgängen (Minuten, 0 = keine Meldung)",
   }),
 });
 

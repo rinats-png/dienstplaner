@@ -400,7 +400,9 @@ export function offenePunkte(m, monat) {
     antraege += (Array.isArray(e.antraege) ? e.antraege : []).filter((a) => objekt(a) && a.status === "offen").length;
     const ist = erf[k];
     const marken = Array.isArray(e.markierungen) ? e.markierungen : [];
-    const fall = !e.start || !e.ende || marken.includes("KONFLIKT") || marken.includes("START_VERALTET") || marken.includes("START_FEHLT");
+    /* W56 D-2: auch ein begonnenes, nicht beendetes zweites Paar am geteilten Dienst (abschnitt2). */
+    const a2offen = objekt(e.abschnitt2) && !!e.abschnitt2.start && !e.abschnitt2.ende;
+    const fall = !e.start || !e.ende || a2offen || marken.includes("KONFLIKT") || marken.includes("START_VERALTET") || marken.includes("START_FEHLT");
     if (fall && !(objekt(ist) && ist.bestaetigt === true && ist.korrigiert === true)) offeneStempel++;
   }
   for (const [k, e] of Object.entries(erf)) {
@@ -420,7 +422,8 @@ export function laufendAmMonatsletzten(m, monat) {
   const [j, mo] = String(monat).split("-").map(Number);
   const letzter = new Date(Date.UTC(j, mo, 0)).toISOString().slice(0, 10);
   const st = m && objekt(m.einstempeln) ? m.einstempeln : {};
-  return Object.entries(st).filter(([k, e]) => String(k).split("|")[1] === letzter && objekt(e) && e.start && !e.ende).length;
+  return Object.entries(st).filter(([k, e]) => String(k).split("|")[1] === letzter && objekt(e)
+    && ((e.start && !e.ende) || (objekt(e.abschnitt2) && e.abschnitt2.start && !e.abschnitt2.ende))).length;
 }
 
 /* --------------------------------------------------------------------------
