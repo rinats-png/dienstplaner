@@ -112,7 +112,7 @@ async function betrieb({ weitere = 1, kontakt = true, personen = null, weg: mitW
   const liste = personen || [person("t", "leitung"),
     ...Array.from({ length: weitere }, (_, i) => person(`l${i + 1}`, "leitung")), person("ma", "mitarbeiter")];
   await B.bestandSchreiben(laden(), raum, { version: 9, mandanten: [mandant("m1", liste, adresse)] }, { durch: "E7-W" });
-  const z = { raum, adresse, weg: mitWeg ? await rueckrufweg(raum) : null, T: await zugang(raum, "leitung", "t"), L: [] };
+  const z = { raum, adresse, liste, weg: mitWeg ? await rueckrufweg(raum) : null, T: await zugang(raum, "leitung", "t"), L: [] };
   for (let i = 0; i < weitere; i += 1) z.L.push(await zugang(raum, "leitung", `l${i + 1}`));
   await einrichten(z.T);
   for (const l of z.L) await einrichten(l);
@@ -137,6 +137,21 @@ async function vertretungBereit(l) {
   expect(r.status, r.roh).toBe(200);
   expect(await rueckruf(v)).toMatchObject({ ok: true });
   await einrichten(v);
+  return v;
+}
+/**
+ * Review W46 (HOCH): Wer benennt, gibt im Fall nie mit frei und ist nie Träger. Für die Abläufe benennt deshalb eine
+ * dritte Leitung `name`, die die Leitung danach abgibt (jetzt Mitarbeiterin: zählt nicht als Leitung). Nur Testdaten.
+ */
+async function vertretungVonDritter(z, name) {
+  const mitLeitung = [...z.liste, person(name, "leitung")];
+  await B.bestandSchreiben(laden(), z.raum, { version: 9, mandanten: [mandant("m1", mitLeitung, z.adresse)] }, { durch: "E7-W" });
+  const l = await zugang(z.raum, "leitung", name);
+  await einrichten(l);
+  l.weg = z.weg;
+  const v = await vertretungBereit(l);
+  z.liste = [...z.liste, person(name, "mitarbeiter")];
+  await B.bestandSchreiben(laden(), z.raum, { version: 9, mandanten: [mandant("m1", z.liste, z.adresse)] }, { durch: "E7-W" });
   return v;
 }
 const freigeben = (z, fall, traeger, extra = {}) => { weiter();
@@ -263,8 +278,8 @@ describe("E7-W über HTTP (Schalter an)", () => {
 
   it("Rückrufweg nach der Eröffnung widerrufen: die Teilfreigabe der Vertretung verfällt, sie gibt nicht mehr frei", async () => {
     const z = await betrieb({ weitere: 0 });
-    const w1 = await vertretungBereit(z.T);
-    const w2 = await vertretungBereit(z.T);
+    const w1 = await vertretungVonDritter(z, "b1");
+    const w2 = await vertretungVonDritter(z, "b2");
     uhr(jetzt + 73 * H);
     const m = await melden(z.T);
     expect(m).toMatchObject({ status: 200, vertretung: true });
@@ -305,8 +320,8 @@ describe("E7-W über HTTP (Schalter an)", () => {
 
   it("eine weitere Leitung: Leitung + Vertretung, frühestens 24 h nach Eröffnung, nie schriftlich", async () => {
     const z = await betrieb({ weitere: 1 });
-    const v1 = await vertretungBereit(z.L[0]);
-    const v2 = await vertretungBereit(z.L[0]);
+    const v1 = await vertretungVonDritter(z, "b1");
+    const v2 = await vertretungVonDritter(z, "b2");
     const t = await sitzung(z.T);
     expect(await weg("/api/vertretung/widersprechen", { id: v2.id }, t)).toMatchObject({ status: 200, widersprochen: 1 });
     const t0 = jetzt;
@@ -334,7 +349,7 @@ describe("E7-W über HTTP (Schalter an)", () => {
   it("Vertretungsfall: „Rückruf“ nur über einen hinterlegten Rückrufweg, nicht über einen des Trägers", async () => {
     const z = await betrieb({ weitere: 1 });
     const wegTraeger = await rueckrufweg(z.raum, { person: "t" });
-    const v = await vertretungBereit(z.L[0]);
+    const v = await vertretungVonDritter(z, "b1");
     uhr(jetzt + 73 * H);
     const m = await melden(z.T);
     expect(m).toMatchObject({ status: 200, vertretung: true });
@@ -355,8 +370,8 @@ describe("E7-W über HTTP (Schalter an)", () => {
 
   it("Träger einzige Leitung: zwei Vertretungen; eine allein reicht nie", async () => {
     const z = await betrieb({ weitere: 0 });
-    const w1 = await vertretungBereit(z.T);
-    const w2 = await vertretungBereit(z.T);
+    const w1 = await vertretungVonDritter(z, "b1");
+    const w2 = await vertretungVonDritter(z, "b2");
     uhr(jetzt + 73 * H);
     const m = await melden(z.T);
     expect(m).toMatchObject({ status: 200, vertretung: true });
@@ -405,8 +420,8 @@ describe("E7-W über HTTP (Schalter an)", () => {
     const z = await betrieb({ personen: [person("t", "leitung"), { ...person("l9", "leitung"), anonym: true },
       person("ma", "mitarbeiter")], weitere: 0 });
     await zugang(z.raum, "leitung", "l9");
-    const w1 = await vertretungBereit(z.T);
-    const w2 = await vertretungBereit(z.T);
+    const w1 = await vertretungVonDritter(z, "b1");
+    const w2 = await vertretungVonDritter(z, "b2");
     uhr(jetzt + 73 * H);
     const m = await melden(z.T);
     /* n = 1 (l9 über den Code) statt 0: ein Vertretungsfall, aber nur EINE Vertretung zählt. */

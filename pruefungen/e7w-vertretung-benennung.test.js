@@ -318,4 +318,28 @@ describe("Nr. 1 (Betreiberentscheidung 04.12.2026): Karenz, ein Betreiber, Verme
     expect(b.rueckrufVorgemerkt).toBeNull();
     expect(await V.benennungWirksamPruefen(s, b, T0 + 73 * H, UNGEBUNDEN)).toBe(T0 + 72 * H);
   });
+
+  it("Review W46 (b): die Gegenzeichnung liest den Betreibervermerk unter der Sperre (nicht einen älteren Stand)", async () => {
+    const s = speicher();
+    const a = await anlegen(s);
+    const weg1 = s.weg;
+    const weg2 = await rueckrufweg(s, { person: "gf-zwei" });
+    expect(await V.benennungRueckrufVormerken(s, { id: a.id, rueckrufweg: weg1, von: "betreiber:b1", ms: T0 + H }))
+      .toMatchObject({ ok: true });
+    /* Nach dem ERSTEN Lesen der Benennung ändert ein zweiter Vermerk des Betreibers den Weg (wie ein paralleler Aufruf). */
+    const schluessel = `vertretung:${a.id}`;
+    const get = s.get.bind(s);
+    let erst = true;
+    s.get = async (k) => {
+      const v = await get(k);
+      if (k === schluessel && erst) {
+        erst = false;
+        const roh = JSON.parse(s.m.get(k));
+        s.m.set(k, JSON.stringify({ ...roh, rueckrufVorgemerkt: { ...roh.rueckrufVorgemerkt, rueckrufweg: weg2 } }));
+      }
+      return v;
+    };
+    expect(await V.benennungGegenzeichnen(s, { id: a.id, von: "leitung-l2", ms: T0 + 2 * H })).toMatchObject({ ok: true });
+    expect((await V.benennungLesen(s, a.id)).rueckruf).toMatchObject({ rueckrufweg: weg2, person: "gf-zwei" });
+  });
 });

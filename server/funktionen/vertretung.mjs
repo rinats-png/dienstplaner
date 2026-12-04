@@ -248,6 +248,12 @@ export default async (req) => {
       const l = await leitung(req, ablage, "benennen");
       if ("antwort" in l) return l.antwort;
       const { s, k, bestand, m, wer } = l;
+      /* Review W46 (MITTEL): benennen nur mit wirksamer Rolle Leitung UND Person (wie leitungFrisch) — nicht die
+         Altrolle Kunde, kein Erstleitungscode ohne Person; sonst greifen die Ausschlüsse über `von` nicht. */
+      if (wirksameRolle(s, bestand) !== FREIGABE_ROLLE || s.person === null || s.person === undefined || s.person === "") {
+        await protokoll("vertretung", k, "abgewiesen", "benennen: keine Leitung mit Person", wer);
+        return antwort({ fehler: "Eine Vertretung benennt nur eine Leitung dieses Betriebs mit eigener Person." }, 403);
+      }
       const bz = await bremse("einladung", k);
       if (!bz.frei) { await protokoll("vertretung", k, "gebremst", bz.grund); return zuVielAntwort(bz.wartet); }
       const f = await frischeBestaetigung(ablage, { sitzung: s, bestaetigung: rumpf.bestaetigung, k });
@@ -264,7 +270,7 @@ export default async (req) => {
       if (!code) return antwort({ fehler: "Der Zugang ließ sich gerade nicht anlegen. Bitte erneut versuchen." }, 503);
       const schluessel = ablageSchluessel(code);
       const b = await benennungAnlegen(ablage, { raum: s.bestand, mandantId: m.id, betrieb, kennung: schluessel,
-        von: String(s.person ?? k) });
+        von: String(s.person) });
       if (!b.ok) {
         if (b.grund === "epoche") return antwort({ fehler: "Gerade nicht möglich. Bitte später erneut versuchen." }, 503);
         await protokoll("vertretung", k, "abgewiesen", `benennen: ${b.grund}`, wer);

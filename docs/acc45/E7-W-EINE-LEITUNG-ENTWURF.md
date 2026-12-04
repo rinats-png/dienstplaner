@@ -93,16 +93,41 @@ Gebaut hinter `CENTRIC_KONTOWIEDERHERSTELLUNG_VERTRETUNG`. Er schaltet nur bei g
    und eine Sitzung gibt es nicht (403 `nur-freigabe`). Verliert sie ihren Faktor, wird neu benannt.
 10. **Ablehnen** darf eine Vertretung im Vertretungsfall. Das ist sicher, denn es beendet den Fall nur. Die Sperre nach
     zwei Ablehnungen verschiedener Personen gilt unverändert.
-11. **Rechte zum Benennen und Widersprechen** hat `roles.assign`, also Leitung und die Altrolle Kunde, wie bei
-    Einladungen. Benennen verlangt eine frische Bestätigung, Widersprechen nicht.
+11. **Rechte zum Benennen und Widersprechen.** Widersprechen darf, wer `roles.assign` hat, also eine Leitung oder die
+    Altrolle Kunde, wie bei Einladungen. Benennen darf seit dem Review W46 nur, wer die wirksame Rolle Leitung hat und
+    an eine Person gebunden ist. Die Altrolle Kunde und Erstleitungscodes ohne Person bekommen 403, denn ohne Person
+    greifen die Ausschlüsse über `von` nicht. Benennen verlangt eine frische Bestätigung, Widersprechen nicht.
 12. **Identität.** Auch die Vertretung gibt die Personalnummer des Trägers aus ihrer Identitätsprüfung an. Es gilt
     dieselbe Prüfung wie für Leitungen.
 
 ### Grenzen, die bleiben
 
-- Den Code der Vertretung sieht die benennende Leitung einmal. Dass sie sich damit selbst als Vertretung einträgt,
-  verhindert seit dem Umbau der Rückruf: Wirksam wird die Benennung nur, wenn eine andere, unabhängig hinterlegte
-  Person sie am Telefon bestätigt hat (siehe unten). Die Leitung allein kommt nicht mehr über ihr eigenes Postfach durch.
+- Den Code der Vertretung sieht die benennende Leitung einmal. Sie kann ihn behalten. Der Rückruf und die
+  Gegenzeichnung verhindern das nicht, denn sie bestätigen nur die Benennung, nicht, wer den Code später hält.
+  Berichtigt im Review W46: Die benennende Person (`von`) wird mit jeder Freigabe der Vertretung in den Fall
+  übernommen (`benanntVon`) und bei jeder Prüfung frisch aus der Benennung gelesen. Der Kern weist eine
+  Vertretungsfreigabe ab (Grund `selbst-benannt`) in drei Fällen:
+  - Die benennende Person ist der Träger, oder sie ist nicht bekannt.
+  - Sie hat im selben Fall schon selbst freigegeben, oder gibt danach frei.
+  - Eine zweite Vertretung im Fall wurde von derselben Person benannt.
+
+  Damit stehen hinter den zwei Freigaben immer zwei verschiedene Menschen, auch wenn die benennende Leitung den Code
+  behält. Das gilt nur, wenn die benennende Person nicht über den Fall selbst freigibt. Darum lohnt es sich, eine
+  Vertretung von einer Person benennen zu lassen, die im Fall nicht freigeben wird.
+- Der Betrieb mit genau einer Leitung ist damit eng: Die einzige Leitung ist der Träger, und von ihr benannte
+  Vertretungen zählen nie. Eine Vertretung, die zählen soll, muss eine andere Person mit wirksamer Rolle Leitung benennen.
+  Das kann zum Beispiel eine zweite Leitung sein, die später geht. Sonst bleibt der Betrieb beim Betreiberweg
+  (WIEDERHERSTELLUNG-GESTRANDETE-BETRIEBE.md).
+- `rueckrufweg.person` ist eine freie Kennung, keine geprüfte Personenkennung des Betriebs. Das ist Absicht (Review W46,
+  Befund a). Der Rückruf soll gerade eine Person erreichen, die außerhalb des Systems steht, etwa die Geschäftsführung des
+  Vertragspartners. Sie hat oft kein Konto, eine Bindung an Personen des Bestands würde sie ausschließen. Geschützt wird der
+  Weg auf andere Art:
+  - Der Betreiber hinterlegt ihn.
+  - Eine Leitung des Betriebs bestätigt ihn unabhängig.
+  - Danach gilt eine Karenz von 7 Tagen.
+
+  Die Kennung dient nur dem Ausschluss: Sie darf nicht gleich der benennenden, vermerkenden oder gegenzeichnenden Person
+  sein, und im Vertretungsfall nicht gleich dem Träger.
 - Eine Oberfläche für Benennen, Bestätigen und Widersprechen gibt es noch nicht. Die Wege sind dunkel und nur über die
   Schnittstelle erreichbar.
 - Eine Liste der Benennungen für die Leitung ist nicht gebaut. Ein Widerspruch ohne Kennung trifft alle.

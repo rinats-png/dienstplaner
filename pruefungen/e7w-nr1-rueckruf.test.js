@@ -89,15 +89,23 @@ let raumNr = 0;
  * Ein Raum mit Betrieb m1: Träger t (Leitung), l1 (Leitung), p1 (Planung), ma (Mitarbeiterin); Zugänge mit Faktor.
  * Ohne Rückrufweg — den legen die Tests über HTTP an.
  */
-async function betrieb() {
+const personenListe = (lbRolle) => [person("t", "leitung"), person("l1", "leitung"), person("p1", "planer"),
+  person("ma", "mitarbeiter"), ...(lbRolle ? [person("lb", lbRolle)] : [])];
+async function betrieb({ mitLb = false } = {}) {
   raumNr += 1;
   const raum = `nr1-probe-${raumNr}`;
-  await B.bestandSchreiben(laden(), raum, { version: 9, mandanten: [mandant("m1", [person("t", "leitung"),
-    person("l1", "leitung"), person("p1", "planer"), person("ma", "mitarbeiter")])] }, { durch: "Nr1" });
+  await B.bestandSchreiben(laden(), raum, { version: 9, mandanten: [mandant("m1", personenListe(mitLb ? "leitung" : null))] },
+    { durch: "Nr1" });
   const z = { raum, T: await zugang(raum, "leitung", "t"), L1: await zugang(raum, "leitung", "l1"),
-    P: await zugang(raum, "planer", "p1"), MA: await zugang(raum, "mitarbeiter", "ma") };
-  for (const x of [z.T, z.L1, z.P]) await einrichten(x);
+    P: await zugang(raum, "planer", "p1"), MA: await zugang(raum, "mitarbeiter", "ma"),
+    LB: mitLb ? await zugang(raum, "leitung", "lb") : null };
+  for (const x of [z.T, z.L1, z.P, ...(z.LB ? [z.LB] : [])]) await einrichten(x);
   return z;
+}
+/** Die benennende Leitung lb gibt die Leitung ab (jetzt Mitarbeiterin): sie zählt nicht mehr als Leitung (n). */
+async function lbGeht(z) {
+  await B.bestandSchreiben(laden(), z.raum, { version: 9, mandanten: [mandant("m1", personenListe("mitarbeiter"))] },
+    { durch: "Nr1" });
 }
 /** Rückrufweg: Betreiber hinterlegt (HTTP), Leitung `bestaetiger` bestätigt (HTTP). */
 async function wegAnlegen(z, bestaetiger, { person: wer = "vertragspartner-gf" } = {}) {
@@ -166,15 +174,22 @@ afterAll(async () => {
 
 describe("Nr. 1: Ablauf bis zur Wiederherstellung", () => {
   it("Betreiber vermerkt (frischer Code), andere Leitung zeichnet gegen → Vertretung zählt, Token", async () => {
-    const { z, wegId, v } = await bisZurBenennung();
+    /* Review W46 (HOCH): Die Vertretung benennt eine dritte Leitung lb, die die Leitung später abgibt — so ist niemand,
+       der im Fall freigibt (l1) oder Träger ist (t), zugleich die benennende Person. */
+    const z = await betrieb({ mitLb: true });
+    const wegId = await wegAnlegen(z, z.T);
+    uhr(jetzt + 8 * D);
+    const { r: rb, v } = await benennen(z.LB);
+    expect(rb.status, rb.roh).toBe(200);
     const m1 = await vormerken(v, wegId);
     expect(m1.status, m1.roh).toBe(200);
-    const g = await gegenzeichnen(z.T, v);
+    const g = await gegenzeichnen(z.L1, v);
     expect(g.status, g.roh).toBe(200);
     const b = await V.benennungLesen(laden(), v.id);
-    expect(b.rueckruf).toMatchObject({ rueckrufweg: wegId, zweitesAugeVon: "t" });
+    expect(b.rueckruf).toMatchObject({ rueckrufweg: wegId, zweitesAugeVon: "l1" });
     expect(b.rueckruf.verifiziertVon).toMatch(/^betreiber:/);
     await einrichten(v);
+    await lbGeht(z);
     uhr(jetzt + 73 * H);
     /* Träger t, eine weitere Leitung l1 (n = 1): Vertretungsfall — l1 und die Vertretung geben frei. */
     const m = await melden(z.T);
@@ -315,6 +330,96 @@ describe("Nr. 1: Negativfälle", () => {
     /* Leitungen hinterlegen keinen Weg (nur der Betreiber aus den Vertragsunterlagen). */
     expect((await alsLeitung(z.T, "/api/vertretung/rueckrufweg-hinterlegen", { bestand: z.raum, mandantId: "m1",
       bezug: "X", person: "gf" })).status).toBe(403);
+  });
+});
+
+describe("Review W46 (Opus): keine Selbstfreigabe über die Benennung", () => {
+  /** lb (oder `wer`) benennt, `zeichner` zeichnet gegen; Vertretung bereit; Antwort { z, v }. */
+  async function vertretungVon(z, wer, zeichner, wegId) {
+    const { r, v } = await benennen(wer);
+    expect(r.status, r.roh).toBe(200);
+    expect((await vormerken(v, wegId)).status).toBe(200);
+    const g = await gegenzeichnen(zeichner, v);
+    expect(g.status, g.roh).toBe(200);
+    await einrichten(v);
+    return v;
+  }
+
+  it("HOCH: l1 benennt, t zeichnet gegen — l1 gibt den Fall von t nicht zweimal (als Leitung und über die Vertretung) frei", async () => {
+    const z = await betrieb();
+    const wegId = await wegAnlegen(z, z.T);
+    uhr(jetzt + 8 * D);
+    const v = await vertretungVon(z, z.L1, z.T, wegId);
+    uhr(jetzt + 73 * H);
+    const m = await melden(z.T);
+    expect(m).toMatchObject({ status: 200, vertretung: true });
+    const eroeffnet = jetzt;
+    expect(await freigeben(z.L1, m.fall, "t")).toMatchObject({ status: 200, stand: "teilfreigegeben" });
+    uhr(eroeffnet + 25 * H);
+    expect(await freigeben(v, m.fall, "t")).toMatchObject(NEIN);
+    /* andersherum: erst die Vertretung, dann l1 */
+    expect((await V.benennungLesen(laden(), v.id)).von).toBe("l1");
+  });
+
+  it("HOCH: die Vertretung zuerst, dann ihre benennende Leitung — die zweite Freigabe zählt nicht", async () => {
+    const z = await betrieb();
+    const wegId = await wegAnlegen(z, z.T);
+    uhr(jetzt + 8 * D);
+    const v = await vertretungVon(z, z.L1, z.T, wegId);
+    uhr(jetzt + 73 * H);
+    const m = await melden(z.T);
+    const eroeffnet = jetzt;
+    expect(await freigeben(v, m.fall, "t")).toMatchObject({ status: 200, stand: "teilfreigegeben" });
+    uhr(eroeffnet + 25 * H);
+    const r = await freigeben(z.L1, m.fall, "t");
+    expect(r).toMatchObject(NEIN);
+    expect(r.freigabe).toBeUndefined();
+  });
+
+  it("HOCH: t benennt selbst, l1 zeichnet gegen — die Vertretung gibt den Fall von t nicht frei", async () => {
+    const z = await betrieb();
+    const wegId = await wegAnlegen(z, z.L1);
+    uhr(jetzt + 8 * D);
+    const v = await vertretungVon(z, z.T, z.L1, wegId);
+    uhr(jetzt + 73 * H);
+    const m = await melden(z.T);
+    expect(m).toMatchObject({ status: 200, vertretung: true });
+    const eroeffnet = jetzt;
+    expect(await freigeben(z.L1, m.fall, "t")).toMatchObject({ status: 200, stand: "teilfreigegeben" });
+    uhr(eroeffnet + 25 * H);
+    expect(await freigeben(v, m.fall, "t")).toMatchObject(NEIN);
+  });
+
+  it("HOCH: zwei Vertretungen derselben benennenden Person zählen nicht zusammen", async () => {
+    const z = await betrieb({ mitLb: true });
+    const wegId = await wegAnlegen(z, z.T);
+    uhr(jetzt + 8 * D);
+    const v1 = await vertretungVon(z, z.LB, z.L1, wegId);
+    const v2 = await vertretungVon(z, z.LB, z.L1, wegId);
+    await lbGeht(z);
+    /* l1 gibt die Leitung ebenfalls ab: Träger t ist die einzige Leitung (n = 0, zwei Vertretungen nötig). */
+    await B.bestandSchreiben(laden(), z.raum, { version: 9, mandanten: [mandant("m1", [person("t", "leitung"),
+      person("l1", "mitarbeiter"), person("p1", "planer"), person("ma", "mitarbeiter"), person("lb", "mitarbeiter")])] },
+    { durch: "Nr1" });
+    await K.kontoAendern(laden(), CODES.ablageSchluessel(z.L1.code), (alt) => ({ ...alt, gesperrt: true }));
+    uhr(jetzt + 73 * H);
+    const m = await melden(z.T);
+    expect(m).toMatchObject({ status: 200, vertretung: true });
+    const eroeffnet = jetzt;
+    expect(await freigeben(v1, m.fall, "t")).toMatchObject({ status: 200, stand: "teilfreigegeben" });
+    uhr(eroeffnet + 25 * H);
+    expect(await freigeben(v2, m.fall, "t")).toMatchObject(NEIN);
+  });
+
+  it("MITTEL: Benennen nur mit wirksamer Rolle Leitung und Person — nicht Altrolle Kunde, nicht ohne Person", async () => {
+    const z = await betrieb();
+    await wegAnlegen(z, z.T);
+    uhr(jetzt + 8 * D);
+    const kunde = await zugang(z.raum, "kunde", null);
+    await einrichten(kunde);
+    const r = await alsLeitung(kunde, "/api/vertretung/benennen", {});
+    expect(r.status, r.roh).toBe(403);
+    expect(r.zugangscode).toBeUndefined();
   });
 });
 

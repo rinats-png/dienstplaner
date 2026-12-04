@@ -345,23 +345,35 @@ export async function benennungRueckrufVermerken(store, { id, rueckrufweg, verif
   if (ep.gebunden && !ep.epoche) return { ok: false, grund: "epoche" };
   const vorab = await benennungLesen(store, id);
   if (!vorab) return { ok: false, grund: "unbekannt" };
-  return unterSperre(betriebKennung(vorab.raum, vorab.mandantId, vorab.betrieb), async () => {
-    const b = await benennungLesen(store, id);
-    if (!b || b.widerspruch || b.rueckruf) return { ok: false, grund: "stand" };
-    if (epocheFremd(b, ep)) return { ok: false, grund: "stand" };
-    if (!(ms >= b.benanntMs && ms < b.benanntMs + BENENNUNG_WARTEFRIST_MS)) return { ok: false, grund: "frist" };
-    if ([verifiziertVon, zweitesAugeVon].includes(b.von)) return { ok: false, grund: "selbst" };
-    const w = await rueckrufwegLesen(store, rueckrufweg);
-    if (w && [verifiziertVon, zweitesAugeVon].includes(w.person)) return { ok: false, grund: "selbst" };
-    /* Nr. 1: der Betreiber vermerkt, gegengezeichnet wird von einer Person des Betriebs — nie von einem zweiten Betreiber. */
-    if (istBetreiberKennung(zweitesAugeVon)) return { ok: false, grund: "zweiter-betreiber" };
-    if (!istBetreiberKennung(verifiziertVon)) return { ok: false, grund: "kein-betreiber" };
-    if (!rueckrufwegGeeignet(w, { raum: b.raum, mandantId: b.mandantId, betrieb: b.betrieb, vorMs: b.benanntMs,
-      ausgeschlossen: [b.von], ep })) return { ok: false, grund: "kein-rueckrufweg" };
-    await store.setJSON(SCHLUESSEL(b.id), { ...b, rueckrufVorgemerkt: null, rueckruf: { rueckrufweg: w.id, person: w.person,
-      verifiziertVon, zweitesAugeVon, ms, am: new Date(ms).toISOString() } });
-    return { ok: true, id: b.id, wirksamFruehestensMs: b.benanntMs + BENENNUNG_WARTEFRIST_MS };
-  });
+  return unterSperre(betriebKennung(vorab.raum, vorab.mandantId, vorab.betrieb), async () =>
+    rueckrufVermerkenGesperrt(store, await benennungLesen(store, id), { rueckrufweg, verifiziertVon, zweitesAugeVon, ms, ep }));
+}
+
+/**
+ * Der Rückrufvermerk unter der schon gehaltenen Sperre des Betriebs (b frisch gelesen).
+ * @param {any} store @param {any} b
+ * @param {{rueckrufweg: string, verifiziertVon: string, zweitesAugeVon: string, ms: number, ep?: any}} a
+ * @returns {Promise<{ok: true, id: string, wirksamFruehestensMs: number}|{ok: false, grund: string}>}
+ */
+async function rueckrufVermerkenGesperrt(store, b, { rueckrufweg, verifiziertVon, zweitesAugeVon, ms, ep = null }) {
+  if (!kennungOk(verifiziertVon) || !kennungOk(zweitesAugeVon) || verifiziertVon === zweitesAugeVon)
+    return { ok: false, grund: "vier-augen" };
+  if (!ep) ep = await faktorEpoche();
+  if (ep.gebunden && !ep.epoche) return { ok: false, grund: "epoche" };
+  if (!b || b.widerspruch || b.rueckruf) return { ok: false, grund: "stand" };
+  if (epocheFremd(b, ep)) return { ok: false, grund: "stand" };
+  if (!(ms >= b.benanntMs && ms < b.benanntMs + BENENNUNG_WARTEFRIST_MS)) return { ok: false, grund: "frist" };
+  if ([verifiziertVon, zweitesAugeVon].includes(b.von)) return { ok: false, grund: "selbst" };
+  const w = await rueckrufwegLesen(store, rueckrufweg);
+  if (w && [verifiziertVon, zweitesAugeVon].includes(w.person)) return { ok: false, grund: "selbst" };
+  /* Nr. 1: der Betreiber vermerkt, gegengezeichnet wird von einer Person des Betriebs — nie von einem zweiten Betreiber. */
+  if (istBetreiberKennung(zweitesAugeVon)) return { ok: false, grund: "zweiter-betreiber" };
+  if (!istBetreiberKennung(verifiziertVon)) return { ok: false, grund: "kein-betreiber" };
+  if (!rueckrufwegGeeignet(w, { raum: b.raum, mandantId: b.mandantId, betrieb: b.betrieb, vorMs: b.benanntMs,
+    ausgeschlossen: [b.von], ep })) return { ok: false, grund: "kein-rueckrufweg" };
+  await store.setJSON(SCHLUESSEL(b.id), { ...b, rueckrufVorgemerkt: null, rueckruf: { rueckrufweg: w.id, person: w.person,
+    verifiziertVon, zweitesAugeVon, ms, am: new Date(ms).toISOString() } });
+  return { ok: true, id: b.id, wirksamFruehestensMs: b.benanntMs + BENENNUNG_WARTEFRIST_MS };
 }
 
 /**
@@ -399,13 +411,19 @@ export async function benennungRueckrufVormerken(store, { id, rueckrufweg, von, 
  * @returns {Promise<{ok: true, id: string, wirksamFruehestensMs: number}|{ok: false, grund: string}>}
  */
 export async function benennungGegenzeichnen(store, { id, von, ms = Date.now() }) {
-  const b = await benennungLesen(store, id);
-  if (!b) return { ok: false, grund: "unbekannt" };
-  if (b.rueckruf) return { ok: false, grund: "stand" };
-  const vg = b.rueckrufVorgemerkt;
-  if (!vg || typeof vg !== "object" || !istBetreiberKennung(vg.von) || !Number.isFinite(vg.ms) || !(ms >= vg.ms))
-    return { ok: false, grund: "kein-vermerk" };
-  return benennungRueckrufVermerken(store, { id, rueckrufweg: vg.rueckrufweg, verifiziertVon: vg.von, zweitesAugeVon: String(von), ms });
+  const vorab = await benennungLesen(store, id);
+  if (!vorab) return { ok: false, grund: "unbekannt" };
+  /* Review W46 (b): den Betreibervermerk erst unter der Sperre lesen (nicht einen älteren Stand von vorher). */
+  return unterSperre(betriebKennung(vorab.raum, vorab.mandantId, vorab.betrieb), async () => {
+    const b = await benennungLesen(store, id);
+    if (!b) return { ok: false, grund: "unbekannt" };
+    if (b.rueckruf) return { ok: false, grund: "stand" };
+    const vg = b.rueckrufVorgemerkt;
+    if (!vg || typeof vg !== "object" || !istBetreiberKennung(vg.von) || !Number.isFinite(vg.ms) || !(ms >= vg.ms))
+      return { ok: false, grund: "kein-vermerk" };
+    return rueckrufVermerkenGesperrt(store, b, { rueckrufweg: vg.rueckrufweg, verifiziertVon: vg.von,
+      zweitesAugeVon: String(von), ms });
+  });
 }
 
 /**

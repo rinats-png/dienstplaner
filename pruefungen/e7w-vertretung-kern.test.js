@@ -24,7 +24,8 @@ process.env.CENTRIC_DATEN = path.join(TMP, "daten");
 process.env.CENTRIC_ZUSTAND = path.join(TMP, "zustand");
 /* L4: Die Sonderregeln des Vertretungsfalls (48 h, 24-h-Wartefrist, nie „schriftlich") richten sich nach dem
    Schalterstand im Moment der Prüfung — für die Tests unten ist er an; „Schalter aus" schaltet ihn gezielt ab. */
-const schalterAn = () => { process.env.CENTRIC_KONTOWIEDERHERSTELLUNG = "1"; process.env.CENTRIC_KONTOWIEDERHERSTELLUNG_VERTRETUNG = "true"; };
+const schalterAn = () => { process.env.CENTRIC_KONTOWIEDERHERSTELLUNG = "1"; process.env.CENTRIC_KONTOWIEDERHERSTELLUNG_VERTRETUNG = "true";
+  process.env.CENTRIC_ABLOESEBUCH = "true"; };
 const schalterAus = () => { delete process.env.CENTRIC_KONTOWIEDERHERSTELLUNG_VERTRETUNG; };
 schalterAn();
 
@@ -58,9 +59,10 @@ const leitung = (n, extra = {}) => ({ kennung: `k-l${n}`, schluessel: `s-l${n}`,
   mandantId: "m1", betrieb: 0, rolle: "leitung", einheiten: [`e${n}`], faktorAktiviertMs: LANGE_VORHER, ...extra });
 const vertretung = (n, extra = {}) => ({ kennung: `k-v${n}`, schluessel: `s-v${n}`, person: `vertretung:v${n}`, raum: "r1",
   mandantId: "m1", betrieb: 0, rolle: "freigabe", einheiten: [], faktorAktiviertMs: LANGE_VORHER,
-  vertretungWirksamAbMs: LANGE_VORHER, ...extra });
+  vertretungWirksamAbMs: LANGE_VORHER, benanntVon: `benenner-v${n}`, ...extra });
 /* Die Prüfung früherer Freigaben meldet für eine Vertretung den jetzigen Wirksamkeitszeitpunkt ihrer Benennung. */
-const gueltig = async (fr) => (fr.rolle === "freigabe" ? { vertretungWirksamAbMs: fr.vertretungWirksamAbMs } : true);
+const gueltig = async (fr) => (fr.rolle === "freigabe"
+  ? { vertretungWirksamAbMs: fr.vertretungWirksamAbMs, benanntVon: fr.benanntVon } : true);
 const passt = async () => true;
 const mitLeitungen = (n) => ({ leitungen: async () => n });
 
@@ -271,8 +273,58 @@ describe("E7-W Kern: Vertretung bei zwei Leitungen und weitere Bremsen", () => {
   });
 });
 
+describe("Review W46 (HOCH): keine Selbstfreigabe über die Benennung (Kern)", () => {
+  it("vom Träger benannt oder ohne benennende Person: nie", async () => {
+    const s = speicher();
+    const { fall } = await eroeffnet(s);
+    expect(await freigeben(s, fall, vertretung(1, { benanntVon: "t1" }), T0 + 25 * H, { vertretung: mitLeitungen(1) }))
+      .toMatchObject({ ok: false, grund: "selbst-benannt" });
+    expect(await freigeben(s, fall, vertretung(1, { benanntVon: undefined }), T0 + 25 * H, { vertretung: mitLeitungen(1) }))
+      .toMatchObject({ ok: false, grund: "selbst-benannt" });
+  });
+  it("Leitung l1 und die von l1 benannte Vertretung: nein (beide Reihenfolgen)", async () => {
+    const s = speicher();
+    const { fall } = await eroeffnet(s);
+    expect(await freigeben(s, fall, leitung(1), T0 + H, { vertretung: mitLeitungen(1) })).toMatchObject({ ok: true });
+    expect(await freigeben(s, fall, vertretung(1, { benanntVon: "l1" }), T0 + 25 * H, { vertretung: mitLeitungen(1) }))
+      .toMatchObject({ ok: false, grund: "selbst-benannt" });
+    const s2 = speicher();
+    const f2 = (await eroeffnet(s2)).fall;
+    expect(await freigeben(s2, f2, vertretung(1, { benanntVon: "l1" }), T0 + H, { vertretung: mitLeitungen(1) }))
+      .toMatchObject({ ok: true });
+    expect(await freigeben(s2, f2, leitung(1), T0 + 25 * H, { vertretung: mitLeitungen(1) }))
+      .toMatchObject({ ok: false, grund: "selbst-benannt" });
+  });
+  it("zwei Vertretungen derselben benennenden Person: nein", async () => {
+    const s = speicher();
+    const { fall } = await eroeffnet(s);
+    expect(await freigeben(s, fall, vertretung(1, { benanntVon: "lx" }), T0 + H, { vertretung: mitLeitungen(0) }))
+      .toMatchObject({ ok: true });
+    expect(await freigeben(s, fall, vertretung(2, { benanntVon: "lx" }), T0 + 25 * H, { vertretung: mitLeitungen(0) }))
+      .toMatchObject({ ok: false, grund: "selbst-benannt" });
+  });
+  it("die benennende Person einer früheren Vertretungsfreigabe ändert sich: die Freigabe verfällt", async () => {
+    const s = speicher();
+    const { fall } = await eroeffnet(s);
+    expect(await freigeben(s, fall, vertretung(1), T0 + H, { vertretung: mitLeitungen(1) })).toMatchObject({ ok: true });
+    const anders = async (fr) => (fr.rolle === "freigabe"
+      ? { vertretungWirksamAbMs: fr.vertretungWirksamAbMs, benanntVon: "jemand-anders" } : true);
+    const r = await freigeben(s, fall, leitung(1), T0 + 25 * H, { vertretung: mitLeitungen(1), nochGueltig: anders });
+    expect(r).toMatchObject({ ok: true, stand: "teilfreigegeben" });
+  });
+});
+
 describe("E7-W Kern L4: Schalter nach der Eröffnung ausgeschaltet — die gewöhnlichen Regeln gelten", () => {
   const ohneSchalter = async (arbeit) => { schalterAus(); try { return await arbeit(); } finally { schalterAn(); } };
+  it("Review W46 (c): ohne CENTRIC_ABLOESEBUCH=true gelten die Sonderregeln nicht (Z10 zu) — Frist 24 h", async () => {
+    const s = speicher();
+    await eroeffnet(s);
+    const f = JSON.parse([...s.m.entries()].find(([k]) => k.startsWith("verlustfall:F-"))[1]);
+    expect(KW.wirksamerStand(f, T0 + 30 * H, { gebunden: false })).toBe("offen");
+    delete process.env.CENTRIC_ABLOESEBUCH;
+    try { expect(KW.wirksamerStand(f, T0 + 30 * H, { gebunden: false })).toBe("abgelaufen"); }
+    finally { schalterAn(); }
+  });
   it("„schriftlich“ ist wieder möglich (Träger benachrichtigt, G-3 erfüllt)", async () => {
     const s = speicher();
     const r0 = await KW.fallEroeffnen(s, { traeger: TRAEGER, faktorKennung: "g:gen1:x", ms: T0, vertretung: true,

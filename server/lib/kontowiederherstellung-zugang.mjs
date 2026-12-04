@@ -195,7 +195,8 @@ function handelnder(kontext, ms) {
  * E7-W: Gilt die Vertretung (Zugang der Rolle `freigabe`) noch? Schalter an, Zugang nutzbar, Benennung zu genau diesem
  * Zugang und Betrieb, per verifiziertem Rückruf bestätigt (der Rückrufweg JETZT noch geeignet), nicht widersprochen,
  * wirksam (72 h), Faktor aktiv. Ein Lesefehler wirft.
- * @returns {Promise<false|{einheiten: string[], faktorAktiviertMs: number, vertretungWirksamAbMs: number}>}
+ * Review W46 (HOCH): meldet auch, wer benannt hat (`benanntVon`) — der Kern lässt sie nie mit dieser Person zusammen zählen.
+ * @returns {Promise<false|{einheiten: string[], faktorAktiviertMs: number, vertretungWirksamAbMs: number, benanntVon: string}>}
  */
 async function vertretungNochGueltig(store, faktorIdFuer, ms, fr, e) {
   if (!vertretungswegAn() || typeof e.vertretung !== "string") return false;
@@ -208,7 +209,8 @@ async function vertretungNochGueltig(store, faktorIdFuer, ms, fr, e) {
   const fid = faktorIdFuer(fr.kennung);
   const st = await zweifaktorStand(store, fid);
   if (!st.aktiv) return false;
-  return { einheiten: [], faktorAktiviertMs: st.aktiviertMs, vertretungWirksamAbMs: ab };
+  if (typeof b.von !== "string" || !b.von) return false;
+  return { einheiten: [], faktorAktiviertMs: st.aktiviertMs, vertretungWirksamAbMs: ab, benanntVon: b.von };
 }
 
 /**
@@ -470,6 +472,7 @@ export async function verlustAktion({ store, k, rumpf, aktion, id, vermerk, stan
     /* E7-W: Wirksamkeit der Benennung (für den Kern: vor der Eröffnung?). */
     if (typeof selbst === "object" && "vertretungWirksamAbMs" in selbst)
       /** @type {any} */ (w).vertretungWirksamAbMs = selbst.vertretungWirksamAbMs;
+    if (typeof selbst === "object" && "benanntVon" in selbst) /** @type {any} */ (w).benanntVon = selbst.benanntVon;
     /* E7-W: Zählung nur mit Schalter — frisch aus Bestand und Codes (L1, leitungenZaehlen). Aus: null, der Kern wie bisher. */
     const vertretung = vertretungswegAn() ? { leitungen: (/** @type {any} */ f) => leitungenZaehlen(store, f.traeger, ms) } : null;
     /* E7-W (Betreiberentscheidung 03.12.2026 abends): „Rückruf" im Vertretungsfall nur über einen Rückrufweg des

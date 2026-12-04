@@ -323,7 +323,10 @@ describe("(a) Z10 wirksam an: Betreiberkonten und Betreiberbereich vollständig 
     expect(dt.match(/import \{[^}]*\} from "\.\.\/lib\/kontowiederherstellung-zugang\.mjs";/g))
       .toEqual(['import { vertretungswegAn } from "../lib/kontowiederherstellung-zugang.mjs";']);
     const vt = await readFile(path.resolve("server/funktionen/vertretung.mjs"), "utf8");
-    expect(vt).toMatch(/import \{ vertretungswegAn \} from "\.\.\/lib\/kontowiederherstellung-zugang\.mjs";/);
+    /* Review W46 (d): genau dieser eine Import, wie bei daten.mjs. */
+    expect(vt.match(/import \{[^}]*\} from "\.\.\/lib\/kontowiederherstellung-zugang\.mjs";/g))
+      .toEqual(['import { vertretungswegAn } from "../lib/kontowiederherstellung-zugang.mjs";']);
+    expect(vt.match(/kontowiederherstellung-zugang/g)).toHaveLength(1);
     for (const verboten of ["verlustAktion", "fallFreigeben", "fallAblehnen", "fallEinloesen", "fallEroeffnen", "tokenNeu",
       "zweifaktorNachVerlustNeu"])
       expect(vt).not.toContain(verboten);

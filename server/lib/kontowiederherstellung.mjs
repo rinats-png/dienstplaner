@@ -117,6 +117,18 @@ export function vertretungenErlaubt(n) {
   return Math.max(0, FREIGABEN_NOETIG - n);
 }
 const istVertretung = (w) => !!w && w.rolle === VERTRETUNG_ROLLE;
+/** Review W46 (HOCH): die Person, die die Vertretung benannt hat (Benennung `von`); ohne: null (zählt nie). */
+const benennerVon = (w) => (istVertretung(w) && typeof w.benanntVon === "string" && w.benanntVon ? w.benanntVon : null);
+/**
+ * Review W46 (HOCH): Fällt das Vier-Augen-Prinzip über eine Benennung auf eine Person zusammen? Ja, wenn eine
+ * Vertretung von der Person der anderen Freigabe benannt wurde oder beide Vertretungen von derselben Person.
+ * @param {any} a @param {any} b
+ */
+const benennerGleich = (a, b) => {
+  const va = benennerVon(a), vb = benennerVon(b);
+  return (va !== null && va === String(b.person)) || (vb !== null && vb === String(a.person))
+    || (va !== null && va === vb);
+};
 /**
  * L4 (Review E7-W, Entscheidung Koordination): Die Sonderregeln eines Vertretungsfalls (48 h, 24-h-Wartefrist, nie
  * „schriftlich") richten sich nach dem Schalterstand im MOMENT DER PRÜFUNG, nicht nach dem bei der Eröffnung. Ist
@@ -126,7 +138,9 @@ const istVertretung = (w) => !!w && w.rolle === VERTRETUNG_ROLLE;
  * @param {any} f
  */
 const vertretungsregeln = (f) => !!f && f.vertretung === true && kontowiederherstellungVertretungSchalter()
-  && String(process.env.CENTRIC_KONTOWIEDERHERSTELLUNG || "").trim() === "1";
+  && String(process.env.CENTRIC_KONTOWIEDERHERSTELLUNG || "").trim() === "1"
+  /* Review W46 (c): wie verlustwegAn an das Ablösebuch gekoppelt (Z10) — ohne es gelten die gewöhnlichen Regeln. */
+  && process.env.CENTRIC_ABLOESEBUCH === "true";
 /** Die Frist eines Falls: der Vertretungsfall 48 h (nur bei Schalter an, L4), sonst 24 h. */
 const fristVon = (f) => (vertretungsregeln(f) ? VERTRETUNG_ANTRAG_FRIST_MS : ANTRAG_FRIST_MS);
 /** Wurde die Benennung (ms) vor der Eröffnung wirksam? Unbekannt: nein (fail-closed). */
@@ -402,7 +416,7 @@ export const faktorVorEroeffnung = (aktiviertMs, f) =>
  * Antwort ohne Grund nach außen: `ok: false` heißt immer dasselbe.
  * @param {any} store
  * @param {{fall: string, freigebender: any, verfahren: string, aktenzeichen?: string|null, ms?: number,
- *   nochGueltig: (f: any) => Promise<boolean|{einheiten?: string[], vertretungWirksamAbMs?: number}>,
+ *   nochGueltig: (f: any) => Promise<boolean|{einheiten?: string[], vertretungWirksamAbMs?: number, benanntVon?: string}>,
  *   identitaetPassend: (f: any) => Promise<boolean>,
  *   vertretung?: {leitungen: (f: any) => Promise<number>}|null,
  *   rueckrufweg?: string|null, rueckrufwegPruefen?: ((id: string, f: any, fr: any) => Promise<boolean>)|null}} a
@@ -432,6 +446,10 @@ export async function fallFreigeben(store, { fall, freigebender, verfahren, akte
     const vz = vertretungImFall(vertretung, f);
     if (istVertretung(freigebender) && !benennungVorEroeffnung(freigebender.vertretungWirksamAbMs, f))
       return { ok: false, grund: "benennung-nach-eroeffnung" };
+    /* Review W46 (HOCH): Eine Vertretung, die der Träger selbst benannt hat (oder ohne bekannte benennende Person),
+       gibt seinen Fall nie frei — sonst Selbstfreigabe über die Benennung. */
+    if (istVertretung(freigebender) && (benennerVon(freigebender) === null
+      || benennerVon(freigebender) === String(f.traeger.person))) return { ok: false, grund: "selbst-benannt" };
     /* E7-W: Im Vertretungsfall nur „persönlich" oder „Rückruf", nie „schriftlich" — für alle Freigebenden. */
     if (vertretungsregeln(f) && verfahren === "schriftlich") return { ok: false, grund: "verfahren-vertretung" };
     /* E7-W (Betreiberentscheidung 03.12.2026 abends): „Rückruf" ist im Vertretungsfall nur ein verifizierter Rückruf über
@@ -457,6 +475,9 @@ export async function fallFreigeben(store, { fall, freigebender, verfahren, akte
       if (g && typeof g === "object" && "faktorAktiviertMs" in g && !faktorVorEroeffnung(g.faktorAktiviertMs, f)) continue;
       /* E7-W: Meldet die Prüfung den JETZIGEN Wirksamkeitszeitpunkt der Benennung, muss auch er vor der Eröffnung liegen. */
       if (istVertretung(fr) && !(g && typeof g === "object" && benennungVorEroeffnung(g.vertretungWirksamAbMs, f))) continue;
+      /* Review W46 (HOCH): die benennende Person frisch aus der Benennung — anders oder unbekannt: verfällt. */
+      if (istVertretung(fr) && !(g && typeof g === "object" && benennerVon(fr) !== null && g.benanntVon === benennerVon(fr)
+        && benennerVon(fr) !== String(f.traeger.person))) continue;
       if (g === true) bleiben.push(fr);
       else if (g && typeof g === "object") bleiben.push({ ...fr, einheiten: Array.isArray(g.einheiten) ? g.einheiten : fr.einheiten });
     }
@@ -468,13 +489,16 @@ export async function fallFreigeben(store, { fall, freigebender, verfahren, akte
     if (istVertretung(freigebender) && bleiben.filter(istVertretung).length + 1 > erlaubtV)
       return { ok: false, grund: "vertretung-zaehlt-nicht" };
     for (const fr of bleiben) { if (nichtUnabhaengig(fr, freigebender)) return { ok: false, grund: "nicht-unabhaengig" }; }
+    /* Review W46 (HOCH): keine zwei Freigaben, hinter denen über eine Benennung dieselbe Person steht. */
+    for (const fr of bleiben) { if (benennerGleich(fr, freigebender)) return { ok: false, grund: "selbst-benannt" }; }
     const neu = { kennung: freigebender.kennung, schluessel: freigebender.schluessel || null,
       person: String(freigebender.person), rolle: freigebender.rolle, raum: freigebender.raum,
       mandantId: freigebender.mandantId, betrieb: Number(freigebender.betrieb ?? 0),
       einheiten: [...einheitenVon(freigebender)], verfahren, ...(aktenzeichen ? { aktenzeichen: String(aktenzeichen) } : {}),
       faktorAktiviertMs: freigebender.faktorAktiviertMs,
       ...(vertretungsregeln(f) && verfahren === "rueckruf" ? { rueckrufweg: String(rueckrufweg) } : {}),
-      ...(istVertretung(freigebender) ? { vertretungWirksamAbMs: freigebender.vertretungWirksamAbMs } : {}),
+      ...(istVertretung(freigebender) ? { vertretungWirksamAbMs: freigebender.vertretungWirksamAbMs,
+        benanntVon: benennerVon(freigebender) } : {}),
       zeit: new Date(ms).toISOString() };
     const freigaben = [...bleiben, neu];
     /* E7-W: Ein Vertretungsfall wird frühestens 24 h nach der Eröffnung freigegeben — die zweite Freigabe davor wird
