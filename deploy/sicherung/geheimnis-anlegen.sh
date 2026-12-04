@@ -20,7 +20,11 @@
 #     Zwischendatei, auch nicht unter /tmp. Eine vorhandene Datei wird nie
 #     überschrieben.
 #   - Kontrollzeilen beginnen mit „KONTROLLE“; der Betreiber meldet sie zurück.
+#   - W65: W nur mit lesbarer Konfiguration der Ablage-Sicherung (~/.config/centric-sicherung/env mit
+#     RESTIC_PASSWORD_FILE, Datei lesbar) — sonst ließe sich „W verschieden vom Passwort der Ablage“ nicht
+#     prüfen: ABBRUCH mit Code 78 (EX_CONFIG), vor der Eingabe, nichts geschrieben (wie widerrufbuch-init.sh).
 #  Exit: 0 gut · 1 Abbruch (nichts geschrieben) bzw. VERSCHIEDEN · 2 Aufruf · 3 Datei besteht schon
+#        · 78 W ohne lesbare Ablage-Konfiguration (nichts geschrieben)
 # =====================================================================
 set -Eeuo pipefail
 set +x
@@ -88,6 +92,10 @@ anlegen() {
   name="${ziel##*/}"
   verzeichnis_pruefen
   [[ ! -e "$ziel" ]] || abbruch "$name besteht schon — nichts geschrieben, dem Koordinator melden" 3
+  # W65: ohne vergleichbares Passwort der Ablage kein W (sonst würde still ohne diese Prüfung geschrieben).
+  if [[ "$was" == W && -z "$(ablage_passwortdatei)" ]]; then
+    abbruch "Ablage-Konfiguration nicht lesbar ($ABLAGE_KONFIG mit RESTIC_PASSWORD_FILE, Datei lesbar) — W nicht angelegt, nichts geschrieben" 78
+  fi
   verdeckt_lesen ">>> JETZT $was einfügen (unsichtbar), dann Enter: "
   if [[ ${#S} -ne $LAENGE || ! "$S" =~ ^[A-Za-z0-9]+$ ]]; then
     S=""

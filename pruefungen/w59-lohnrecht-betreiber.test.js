@@ -149,7 +149,9 @@ const zweiLeitungen = (m) => ({ ...m, personen: [...m.personen,
   { ...m.personen.find((p) => p.id === "l1"), id: "l2", nachname: "L2", personalnummer: "P8" }] });
 /* W62 (Nacharbeit nach Opus-Review): „rueckruf“ über eine Nummer der Leitung ist kein unabhängiger Nachweis mehr — der Nachweis
    nennt den Eigenkontakt der Person aus der Freigabeansicht (kontakt: kw-…). NACHWEIS ohne Referenz ist nur noch die Grundform. */
-const NACHWEIS = { art: "kontoadresse", bezug: "Rückfrage 10.04. an die bestätigte Kontoadresse der Person" };
+/* W65 (Opus-Review W62, 1 b): zusätzlich zur Kontoadresse ist der Ausweisnachweis Pflicht (ohne Nummer, ohne Adresse). */
+const NACHWEIS = { art: "kontoadresse", bezug: "Rückfrage 10.04. an die bestätigte Kontoadresse der Person",
+  ausweis: { art: "ausweis", bezug: "Personalausweis am 10.04. im Videogespräch vorgezeigt" } };
 /** Form gültig, aber zu keinem Kontakt passend (für Wege, die vor dem Abgleich enden). */
 const NACHWEIS_FORM = { ...NACHWEIS, kontakt: `kw-${"e".repeat(24)}` };
 
@@ -176,7 +178,11 @@ const betreiberMitFaktor = async (raum, { faktor = true } = {}) => {
 const freigabe = (t, rumpf) => anfrage("/api/lohnfreigabe-betreiberfreigabe", { token: t, rumpf: { mandantId: "m1", ...rumpf } });
 /** W62: eigenes Konto der Person mit bestätigter Adresse; die Freigabeansicht (frischer Code) liefert die Referenz. */
 const eigenkontakt = async (raum, personId, t, code, kennung) => {
+  /* W65 (1 c): Konto und Adressbestätigung mindestens 30 Tage alt — das Konto entsteht 60 Tage vor der Freigabe. */
+  const vor = Date.now();
+  vi.setSystemTime(new Date(vor - 60 * 86400000));
   const a = await AC.accountAnlegen(laden(), { email: `${personId}-${raum}@example.org`, status: "aktiv", emailVerifiziertAm: "2027-01-01T00:00:00.000Z" });
+  vi.setSystemTime(new Date(vor));
   expect(a.ok).toBe(true);
   expect((await AC.mitgliedschaftAnlegen(laden(), { accountId: a.account.id, raum, betrieb: 0, mandantId: "m1", person: personId, rolle: ROLLEN[personId], status: "aktiv" })).ok).toBe(true);
   const v = await anfrage("/api/lohnfreigabe-freigabeansicht", { token: t, rumpf: { mandantId: "m1", kennung, zweifaktor: code() } });

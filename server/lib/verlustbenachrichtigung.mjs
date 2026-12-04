@@ -71,6 +71,11 @@ export async function kanaeleDesTraegers(store, t) {
  * @returns {Promise<string[]>}
  */
 async function bestaetigteAdressen(store, t) {
+  return (await bestaetigteKonten(store, t)).map((x) => x.adresse);
+}
+/** Wie bestaetigteAdressen, je Adresse mit Anlage des Kontos und Zeit der Adressbestätigung (W65). Wirft wie dort. */
+async function bestaetigteKonten(store, t) {
+  /** @type {{ adresse: string, erstellt: string|null, bestaetigt: string|null }[]} */
   const mail = [];
   const mitPerson = t.person !== undefined;
   for (const m of await mitgliedschaftenDesRaums(store, t.raum, { nurAktive: true })) {
@@ -84,7 +89,8 @@ async function bestaetigteAdressen(store, t) {
     try { gesperrt = await kontoZugangImBuch(store, k.id, { raum: t.raum, generation: m.generation }); } catch { gesperrt = true; }
     if (gesperrt) continue;
     const an = String(k.email || k.emailNorm);
-    if (!mail.includes(an)) mail.push(an);
+    if (!mail.some((x) => x.adresse === an))
+      mail.push({ adresse: an, erstellt: typeof k.erstellt === "string" ? k.erstellt : null, bestaetigt: typeof k.emailVerifiziertAm === "string" ? k.emailVerifiziertAm : null });
   }
   return mail;
 }
@@ -100,6 +106,18 @@ export async function eigeneBestaetigteAdressen(store, t) {
   if (!t || t.person === undefined || t.person === null || String(t.person) === "") return [];
   return bestaetigteAdressen(store, { ...t, person: String(t.person) });
 }
+
+/**
+ * W65 (Eigenkontakt, Mindestalter): wie eigeneBestaetigteAdressen, je Adresse mit Anlage des Kontos (`erstellt`) und Zeit
+ * der Adressbestätigung (`bestaetigt`). Wirft, wenn die Mitgliedschaften nicht lesbar sind.
+ * @param {any} store @param {{raum: string, mandantId: string, betrieb: number, person: string}} t
+ * @returns {Promise<{ adresse: string, erstellt: string|null, bestaetigt: string|null }[]>}
+ */
+export async function eigeneBestaetigteKonten(store, t) {
+  if (!t || t.person === undefined || t.person === null || String(t.person) === "") return [];
+  return bestaetigteKonten(store, { ...t, person: String(t.person) });
+}
+
 
 /**
  * E7-W, Vertretungsfall (W53, Mail-Wächter): die Vertragsadresse des Betriebs (`kontakt` im Betreiberstamm, nur der
