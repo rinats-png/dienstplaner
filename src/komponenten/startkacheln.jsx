@@ -25,6 +25,7 @@ import { darf } from "../lib/berechtigung.js";
 import { ansichtErlaubt } from "../app/navigation.js";
 import { planerZustand } from "../lib/planer-oberflaeche.js";
 import { n1 } from "../lib/format.js";
+import { wanduhr } from "../../server/lib/betriebszeit.mjs";
 import { bereichsLageTag, besetzungEinheit, pruefenEinheit, aktiveInEinheit, bereichsEinheiten, einheitHatBedarf, einheitVon,
   einsatzEinheitAm }
   from "../../server/lib/engine/bereich.mjs";
@@ -32,8 +33,9 @@ import { bereichsLageTag, besetzungEinheit, pruefenEinheit, aktiveInEinheit, ber
 /** Kürzel aus Vor- und Nachname (zwei Buchstaben). */
 export const kuerzel = (p) => (((p && p.vorname) || " ")[0] + ((p && p.nachname) || " ")[0]).trim().toUpperCase() || "?";
 
-/** Tageszeitgruß wie bisher (Prioritaeten, MHeute). */
-export function gruss(stunde = new Date().getHours()) {
+/** Tageszeitgruß wie bisher (Prioritaeten, MHeute) — nach der betrieblichen Uhr (Europe/Berlin, ZEIT-C) wie Datum und
+    Tagesplan daneben, nicht nach der Zeitzone des Geräts (W60). */
+export function gruss(stunde = Number(wanduhr(new Date()).slice(0, 2))) {
   return stunde < 5 ? "Gute Nacht" : stunde < 11 ? "Guten Morgen" : stunde < 18 ? "Guten Tag" : "Guten Abend";
 }
 

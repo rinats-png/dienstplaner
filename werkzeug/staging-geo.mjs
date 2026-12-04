@@ -6,7 +6,7 @@
 
    Ziel ist fest http://127.0.0.1:3000 — keine Argumente, keine Basis-URL
    aus der Umgebung, keine Weiterleitungen. Wegwerfdaten: genau ein Raum,
-   ppg-gate-geo, mit einem Betrieb, alle Namen mit „PPG-GATE". Weg damit
+   ppg-gate-geo, mit einem Betrieb, alle Namen mit „WEGWERFPROBE". Weg damit
    nur über werkzeug/staging-aufraeumen.mjs. Reste eines früheren Laufs:
    Abbruch vor jedem Schreibvorgang (Exit 3).
 
@@ -25,7 +25,7 @@ import { heuteBerlin, uhrzeitBerlin, startZuordenbar } from "../server/lib/zeite
 
 const BASIS = "http://127.0.0.1:3000";
 const RAUM = "ppg-gate-geo";
-const MARKE = "PPG-GATE";
+const MARKE = "WEGWERFPROBE";
 const NAME = "STAGING-GEO";
 
 function abbruch(code, text) {
@@ -148,7 +148,7 @@ const geoVon = (x) => (x.d.eintrag && (x.d.eintrag.geoStart || x.d.eintrag.geoEn
 
 await abschnitt("Anlage", async () => {
   const e = await http("/einrichten", { methode: "POST", rumpf: { verwaltung: VERWALTUNG,
-    name: "Wegwerf-Betreiber Standort", bestand: RAUM, rolle: "betreiber", person: null, betrieb: 0 } });
+    name: `${MARKE} Betreiber Standort`, bestand: RAUM, rolle: "betreiber", person: null, betrieb: 0 } });
   merken(e.d.zugangscode);
   T.betr = await anmelden(e.d.zugangscode);
   const a = await http("/api/bestand-anlegen", { methode: "POST", token: T.betr, rumpf: { inhalt: { version: 9, stand: 1, session: null, mandanten: [BETRIEB] } } });
