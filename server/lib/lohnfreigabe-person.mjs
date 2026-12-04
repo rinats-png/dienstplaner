@@ -16,6 +16,14 @@
    - Nutzen (daten.mjs): nur mit Sitzung mit Person und bestandenem zweitem Faktor (personengebunden), nie Demo.
    - Verlauf am Betrieb (lohnfreigabeVerlauf: erteilt, entzogen, entfallen), Spur im Betriebsprotokoll (nur Kennungen).
    Dunkel hinter CENTRIC_LOHN_FREIGABE_PERSON (schalter.mjs lohnfreigabePersonAn).
+
+   W59 (Betreiberentscheidung 04.12.2026 11:00 Nr. 1): In einem Betrieb mit genau einer aktiven Leitung wird eine Vergabe
+   (auch an eine andere Person oder nach einem Entzug) erst wirksam, wenn der BETREIBER sie freigibt — mit frischem zweitem
+   Faktor und einem vermerkten, unabhängigen Nachweis der Personenidentität (lohnfreigabe-vergabe.mjs
+   betreiberFreigabeEntscheiden, POST /api/lohnfreigabe-betreiberfreigabe). Bis dahin trägt das Recht
+   `betreiberFreigabe: { status: "ausstehend" }` und wirkt nicht („wartet“); die Karenz von 14 Tagen beginnt mit der Freigabe.
+   Der Entzug wirkt weiter sofort. Maßgeblich ist die Zahl der Leitungen bei der Vergabe; Rechte ohne das Feld (vergeben,
+   als es zwei Leitungen gab) bleiben, wie sie sind.
    ========================================================================== */
 
 import { createHash } from "node:crypto";
@@ -61,6 +69,8 @@ export const rechtPruefwert = (m, p) => {
     ? widerrufPruefwert(["recht", r.kennung]) : widerrufPruefwert(["recht", m && m.id, p.id, r && r.am]);
 };
 export const VERLAUF = "lohnfreigabeVerlauf";
+/** W59: Betreiberfreigabe am Recht (Serverfeld innerhalb von FELD). */
+export const BETREIBER_FELD = "betreiberFreigabe";
 const STANDARD = "lohnFreigabeStandard";
 
 /** @param {any} m @param {any} id */
@@ -70,21 +80,35 @@ export const personVon = (m, id) => (Array.isArray(m && m.personen) ? m.personen
 export const personAktiv = (p, heute) => istObjekt(p) && !p.anonym && !(typeof p.austritt === "string" && p.austritt && p.austritt.slice(0, 10) < heute);
 
 
+/** W59: Zahl der aktiven Leitungen; unter zwei braucht eine Vergabe die Betreiberfreigabe. @param {any} m @param {string} heute */
+export const leitungenAktiv = (m, heute) => (Array.isArray(m && m.personen) ? m.personen : [])
+  .filter((p) => istObjekt(p) && p.rolle === "leitung" && personAktiv(p, heute)).length;
+/** @param {any} m @param {string} heute */
+export const betreiberFreigabeNoetig = (m, heute) => leitungenAktiv(m, heute) < 2;
+
 const tagPlus = (iso, n) => new Date(Date.parse(String(iso).slice(0, 10) + "T00:00:00Z") + n * TAG_MS).toISOString().slice(0, 10);
 /** Ist das gespeicherte Recht einer Person im Widerrufbuch (oder das Buch nicht nutzbar)? */
 export const imBuch = (m, p) => WIDERRUFE === null || GENERATION === null || !istObjekt(p[FELD]) || p[FELD].buch !== GENERATION
   || WIDERRUFE.has(rechtPruefwert(m, p));
 
 /**
- * Stand des Einzelrechts einer Person heute: "ok", "karenz" (vergeben, aber noch keine 14 Tage) oder "fehlt" (keins,
- * entzogen laut Widerrufbuch, Rolle gewechselt, ausgetreten, anonymisiert). Schalter prüft der Aufrufer.
+ * Stand des Einzelrechts einer Person heute: "ok", "karenz" (vergeben, aber noch keine 14 Tage), "wartet" (W59: auf die
+ * Betreiberfreigabe) oder "fehlt" (keins, entzogen laut Widerrufbuch, Rolle gewechselt, ausgetreten, anonymisiert,
+ * Betreiberfreigabe in unbekannter Form). Schalter prüft der Aufrufer.
  * @param {any} m @param {any} id @param {string} heute
  */
 export function einzelrechtStand(m, id, heute) {
   const p = personVon(m, id);
   if (!p || !personAktiv(p, heute) || !EINZELRECHT_ROLLEN.includes(p.rolle) || !istObjekt(p[FELD]) || p[FELD].rolle !== p.rolle
     || !Number.isFinite(Date.parse(p[FELD].am)) || imBuch(m, p)) return "fehlt";
-  return tagPlus(p[FELD].am, KARENZ_TAGE) <= heute ? "ok" : "karenz";
+  let ab = p[FELD].am;
+  if (hat(p[FELD], BETREIBER_FELD)) {
+    const bf = p[FELD][BETREIBER_FELD];
+    if (istObjekt(bf) && bf.status === "ausstehend") return "wartet";
+    if (!istObjekt(bf) || bf.status !== "freigegeben" || !Number.isFinite(Date.parse(bf.am))) return "fehlt";   // fail-closed
+    ab = bf.am;   // die Karenz beginnt mit der Freigabe
+  }
+  return tagPlus(ab, KARENZ_TAGE) <= heute ? "ok" : "karenz";
 }
 /** Hat die Person heute ein wirksames Einzelrecht? @param {any} m @param {any} id @param {string} heute */
 export const einzelrechtGueltig = (m, id, heute) => einzelrechtStand(m, id, heute) === "ok";

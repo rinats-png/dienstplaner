@@ -36,7 +36,7 @@ import { kiSteuerungZusammen, kiSteuerungVerwerfen, kiPauseDurchBetriebsrat, bet
 import { kiBetriebsratPauseAn, zweiteFreigabeAn, lohnStandardJetzt, ausnahmeGesetzlichAn, lohnfreigabePersonAn } from "./schalter.mjs";
 import { einzelrechtGueltig, lohnfreigabeAusGespeichert, lohnfreigabeVerwerfen } from "./lohnfreigabe-person.mjs";
 import { paketfelderGeprueft, preisgestaltungFuerKunde } from "./paketstand.mjs";
-import { preisfelderNeu, preisfelderAusGespeichert } from "./preise.mjs";
+import { preisfelderNeu, preisfelderAusGespeichert, buchungPreisversionPruefen } from "./preise.mjs";
 import { modulSchreibwegeAnwenden, bereichsprotokollPseudonymisieren, anonymeKennungen } from "./modulschreibwege.mjs";
 import { vorgabenZusammen } from "./vorgaben.mjs";
 import { anheftenZusammen } from "./anheften.mjs";
@@ -2259,6 +2259,11 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
         }
         return paketeGeprueft(zusammen, alt);     // alles Übrige bleibt, wie es war
       });
+    /* W59 (Entscheidung 04.12.2026 11:00 Nr. 2): neue Buchungen nur unter der aktuell freigegebenen Preisversion. */
+    for (const m of aus.mandanten) {
+      const b = buchungPreisversionPruefen(m, (m && alteNachId.get(m.id)) || null);
+      if (b) return { verweigert: b.grund, code: b.code, status: 422 };
+    }
     return aus;
   }
 

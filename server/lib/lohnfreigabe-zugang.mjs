@@ -180,9 +180,16 @@ export const widerrufen = (wert) => buchFehler || !!(buch && buch.has(wert));
 export function rechtMeldungen(m, ereignis, heute) {
   const aktiv = (p) => p && typeof p === "object" && !p.anonym && !(typeof p.austritt === "string" && p.austritt && p.austritt.slice(0, 10) < heute);
   const ziele = (Array.isArray(m.personen) ? m.personen : []).filter((p) => aktiv(p) && (p.rolle === "leitung" || String(p.id) === ereignis.person));
-  const text = ereignis.aktion === "erteilt"
-    ? `Das Recht zur Lohnfreigabe wurde der Person ${ereignis.person} erteilt (wirksam nach 14 Tagen). Wenn das nicht abgesprochen war, bitte sofort klären.`
-    : `Das Recht zur Lohnfreigabe der Person ${ereignis.person} wurde entzogen.`;
+  /* W59: „wartet auf Betreiberfreigabe“ bei genau einer Leitung; Freigabe und Ablehnung durch den Betreiber. */
+  const text = ereignis.aktion === "erteilt" && ereignis.betreiberFreigabe === "ausstehend"
+    ? `Das Recht zur Lohnfreigabe wurde der Person ${ereignis.person} erteilt und wartet auf Betreiberfreigabe (Betrieb mit einer Leitung; wirksam 14 Tage nach der Freigabe). Wenn das nicht abgesprochen war, bitte sofort klären.`
+    : ereignis.aktion === "erteilt"
+      ? `Das Recht zur Lohnfreigabe wurde der Person ${ereignis.person} erteilt (wirksam nach 14 Tagen). Wenn das nicht abgesprochen war, bitte sofort klären.`
+      : ereignis.aktion === "betreiberfreigabe"
+        ? `Der Betreiber hat das Recht zur Lohnfreigabe der Person ${ereignis.person} freigegeben (wirksam nach 14 Tagen).`
+        : ereignis.aktion === "betreiberablehnung"
+          ? `Der Betreiber hat das Recht zur Lohnfreigabe der Person ${ereignis.person} nicht freigegeben; es ist entfallen.`
+          : `Das Recht zur Lohnfreigabe der Person ${ereignis.person} wurde entzogen.`;
   const marke = String(ereignis.am).replace(/[^0-9]/g, "");
   return ziele.map((p) => servermitteilung({ id: `n-lohnrecht-${ereignis.aktion}-${ereignis.person}-${String(p.id)}-${marke}`, personId: p.id,
     art: "lohnfreigabeRecht", titel: "Recht zur Lohnfreigabe geändert", text, ziel: "betrieb", quelle: undefined }));

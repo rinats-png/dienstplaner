@@ -13,7 +13,7 @@
    ========================================================================== */
 
 import { tarifLeistungen, leistungFuerWebsite } from "./leistungen.mjs";
-import { paketZustand } from "./paketstand.mjs";
+import { paketZustand, paketTag } from "./paketstand.mjs";
 import { TESTTAGE } from "./testbetrieb.mjs";
 
 const tief = (o) => {
@@ -174,6 +174,51 @@ export function preisfelderAusGespeichert(altM, neuM) {
 export function preisfelderNeu(m) {
   if (!m || typeof m !== "object" || Array.isArray(m)) return m;
   return { ...m, preisversion: AKTUELLE_PREISVERSION, preisversionZustimmungen: [] };
+}
+
+/* --------------------------------------------------------------------------
+   NEUE BUCHUNGEN NUR UNTER DER AKTUELLEN PREISVERSION (Betreiberentscheidung 04.12.2026 11:00 Nr. 2, W59)
+
+   Eine neue Buchung ist ein Eintrag in `paketZustimmungen` oder `paketGrundlage`, der nicht inhaltsgleich (ohne Datum,
+   das setzt der Server) schon gespeichert war. Sie gilt ab dem Folgemonat (src/paketlogik.js zustimmungErfassen) und
+   ist nur zulässig, wenn der Vertrag dann unter der aktuell freigegebenen Preisversion rechnet und der Preis genau deren
+   Paketpreis ist. Gespeicherte Einträge, die Preisversion 24.11.2026 und historische Abrechnungsnachweise bleiben
+   unverändert und lesbar (keine Rückwirkung, P-7). Rein; die Wege (Betreiber-PUT, eigener Inhalt bei der Anlage,
+   Selbststart) prüfen damit und weisen mit 422 PREISVERSION_NICHT_AKTUELL ab.
+   -------------------------------------------------------------------------- */
+export const PREISVERSION_CODE = "PREISVERSION_NICHT_AKTUELL";
+const folgemonatVon = (tag) => {
+  const j = Number(tag.slice(0, 4)), m = Number(tag.slice(5, 7));
+  return m === 12 ? `${j + 1}-01` : `${j}-${String(m + 1).padStart(2, "0")}`;
+};
+
+/**
+ * @param {any} neuM Betrieb nach der Paketregel (paketfelderGeprueft) @param {any} altM gespeicherter Betrieb oder null
+ * @param {string} [heute] Servertag JJJJ-MM-TT
+ * @returns {null | { grund: string, code: string }}
+ */
+export function buchungPreisversionPruefen(neuM, altM, heute = paketTag()) {
+  if (!neuM || typeof neuM !== "object") return null;
+  const alt = altM && typeof altM === "object" ? altM : {};
+  const liste = (x) => (Array.isArray(x) ? x : []);
+  /* inhaltsgleich: alle Felder außer dem Datum (das setzt der Server), wie paketstand.mjs eintraegeBereinigen */
+  const gleich = (a, b) => a && typeof a === "object"
+    && [...new Set([...Object.keys(a), ...Object.keys(b)])].every((k) => k === "datum" || a[k] === b[k]);
+  const neue = [];
+  for (const feld of ["paketZustimmungen", "paketGrundlage"])
+    for (const e of liste(neuM[feld])) if (e && typeof e === "object" && !liste(alt[feld]).some((a) => gleich(a, e))) neue.push(e);
+  if (!neue.length) return null;
+  const ab = folgemonatVon(heute);
+  const v = preisversionFuer(neuM, ab);
+  if (v !== AKTUELLE_PREISVERSION)
+    return { code: PREISVERSION_CODE, grund: `Neue Buchungen nur unter der aktuell freigegebenen Preisversion ${AKTUELLE_PREISVERSION}. `
+      + `Dieser Vertrag rechnet ab ${ab} mit der Preisversion ${v}; zuerst den Vertrag umstellen (Preisversion wechseln), dann buchen.` };
+  const preise = PREISVERSIONEN[AKTUELLE_PREISVERSION].pakete;
+  const falsch = neue.find((e) => e.preis !== preise[e.paket]);
+  if (falsch)
+    return { code: PREISVERSION_CODE, grund: `Paket ${falsch.paket}: Der Preis ${falsch.preis} € gehört nicht zur aktuell freigegebenen `
+      + `Preisversion ${AKTUELLE_PREISVERSION} (${preise[falsch.paket]} €). Neue Buchungen nur zu deren Preisen.` };
+  return null;
 }
 
 export const tarifVon = (v, id) => v.tarife.find((t) => t.id === id) || null;

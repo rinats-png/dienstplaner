@@ -68,7 +68,7 @@ import { SK_HOECHST_TAGE, SK_HOECHSTZAHL, SK_STANDARD_TAGE, SK_WARNUNG_PASSWORT,
   schluesselDerZugaenge, schluesselWiderrufen, schluesselWiderrufenWenn, widerrufText } from "../lib/sicherungsschluessel.mjs";
 import { paketfelderGeprueft } from "../lib/paketstand.mjs";
 import { paketTag } from "../lib/paketstand.mjs";
-import { preisfelderNeu, versionWechseln } from "../lib/preise.mjs";
+import { preisfelderNeu, versionWechseln, buchungPreisversionPruefen, PREISVERSION_CODE } from "../lib/preise.mjs";
 import { rechnungenPruefen, rechnungAltform, altformFehler } from "../lib/rechnungsausgang.mjs";
 import { vertragsstandVon, paketAenderungen } from "../lib/paketstand.mjs";
 import { auswertungHolen } from "../lib/br-auswertung.mjs";
@@ -117,7 +117,7 @@ import { sitzungsSpeicher as sitzungen,
   sitzungAnlegen, sitzungBeenden, sitzungenBeendenWenn, merkmalAus, dauerFuer }
   from "../lib/sitzungen.mjs";
 import { standardEinfuehren, standardWiederherstellen, quittungAusstellen } from "../lib/lohn-standard.mjs";
-import { selbeIdentitaet, einzelrechtAendern } from "../lib/lohnfreigabe-vergabe.mjs";
+import { selbeIdentitaet, einzelrechtAendern, betreiberFreigabeEntscheiden } from "../lib/lohnfreigabe-vergabe.mjs";
 import { einzelrechtGueltig, einzelrechtStand, einzelrechtVergabeMs, personAngelegtMs, EINZELRECHT_ROLLEN,
   MINDESTALTER_TAGE, lohnfreigabeVerwerfen, lohnfreigabeAusGespeichert, widerrufPruefwert } from "../lib/lohnfreigabe-person.mjs";
 import { zugangVon, zugangKennung, zugangPruefen, zugangAltGenug, personHatAltenZugang, widerrufbuchLaden, widerrufEintragen,
@@ -995,6 +995,11 @@ async function behandeln(req, context, ctx) {
         neuerBestand.mandanten = neuerBestand.mandanten.map((m) => paketfelderGeprueft(m, null));
       /* Preisversion (W14 M-2): jeder neue Raum (Vorlage, Demo, eigener Inhalt/Import) beginnt mit der aktuellen Version. */
       if (Array.isArray(neuerBestand.mandanten)) neuerBestand.mandanten = neuerBestand.mandanten.map(preisfelderNeu);
+      /* W59 (Entscheidung 04.12.2026 11:00 Nr. 2): mitgebrachte Buchungen gelten als neu — nur zu den Preisen der aktuellen Version. */
+      for (const m of Array.isArray(neuerBestand.mandanten) ? neuerBestand.mandanten : []) {
+        const b = buchungPreisversionPruefen(m, null);
+        if (b) return antwort({ fehler: "Neue Buchungen nur unter der aktuell freigegebenen Preisversion.", text: b.grund, code: b.code }, 422);
+      }
       const formA = pruefeGestalt(neuerBestand);
       if (!formA.ok) return antwort({ fehler: "Der Bestand ist ungültig.", text: formA.grund }, 422);
       /* Dienstarten (A-4): jede Dienstart braucht eine gültige Mindestbesetzung (ganze Zahlen ab 0) — sonst 422. */
@@ -2042,6 +2047,12 @@ async function behandeln(req, context, ctx) {
           await protokoll("schreiben", ks, "bestaetigung-noetig", `${zuSchreiben.fachbefunde.length} Einteilungen`, wer);
           return antwort({ fehler: zuSchreiben.verweigert, fachbefunde: zuSchreiben.fachbefunde,
             etag: jetzt ? jetzt.stand : null }, 409);
+        }
+        if (zuSchreiben.verweigert && zuSchreiben.code === PREISVERSION_CODE) {
+          /* W59 Nr. 2: keine Rechtefrage — klare Meldung, 422. */
+          await protokoll("schreiben", ks, "abgewiesen", "Buchung unter nicht aktueller Preisversion", wer);
+          return antwort({ fehler: "Neue Buchungen nur unter der aktuell freigegebenen Preisversion.", text: zuSchreiben.verweigert,
+            code: PREISVERSION_CODE }, 422);
         }
         if (zuSchreiben.verweigert) {
           await protokoll("schreiben", ks, "abgewiesen", zuSchreiben.verweigert, wer);
@@ -3370,6 +3381,7 @@ async function behandeln(req, context, ctx) {
       const einzelrechtAbsage = (m) => {
         const st = einzelrechtStand(m, s.person, heuteBerlin());
         if (st === "karenz") return { status: 403, code: "EINZELRECHT_KARENZ", grund: "Das Recht zur Lohnfreigabe wirkt erst 14 Tage nach der Vergabe." };
+        if (st === "wartet") return { status: 403, code: "EINZELRECHT_BETREIBER", grund: "Das Recht zur Lohnfreigabe wartet auf Betreiberfreigabe (Betrieb mit einer Leitung)." };
         if (st !== "ok") return { status: 403, code: "EINZELRECHT_FEHLT", grund: "Für die Lohnfreigabe fehlt das ausdrückliche Recht (vergibt die Leitung)." };
         const vergabe = einzelrechtVergabeMs(m, s.person);
         const grenze = vergabe === null ? null : vergabe - MINDESTALTER_TAGE * 86400000;
@@ -3691,8 +3703,74 @@ async function behandeln(req, context, ctx) {
         }
         /* Spur der Art „lohnfreigabe“: in der Betriebslage des Betreibers als eigener Hinweis (lage.mjs), ohne Personenkennung. */
         /* Nacharbeit 2 (Befund 5, WP-14b M1): keine Personenkennung in der Spur — nur Vorgang und Betrieb. */
-        await protokoll("lohnfreigabe", kR, "erfolg", `Lohnfreigaberecht ${r.ereignis.aktion} · Betrieb ${mR.id}`, wer);
-        return antwort({ ok: true, ereignis: r.ereignis, etag: ergR.stand || null });
+        /* W59: die wartende Vergabe nennt der Betreiberlage ihre zufällige Kennung (keine Personenkennung) — sie ist der Bezug
+           der Betreiberfreigabe. */
+        await protokoll("lohnfreigabe", kR, "erfolg", `Lohnfreigaberecht ${r.ereignis.aktion} · Betrieb ${mR.id}${r.ereignis.betreiberFreigabe === "ausstehend"
+          ? ` · wartet auf Betreiberfreigabe ${r.ereignis.kennung}` : ""}`, wer);
+        return antwort({ ok: true, ereignis: r.ereignis, etag: ergR.stand || null,
+          ...(r.ereignis.betreiberFreigabe === "ausstehend" ? { hinweis: "Wartet auf Betreiberfreigabe." } : {}) });
+      });
+    }
+
+    /* ------ Betreiberfreigabe des Einzelrechts „Lohnfreigabe“ (W59; Entscheidung 04.12.2026 11:00 Nr. 1) ------
+       Nur mit CENTRIC_LOHN_FREIGABE_PERSON (sonst 404). Nur der Betreiber, frisch angemeldet, mit eingerichtetem zweitem Faktor
+       und frischem Code in derselben Anfrage (betreiberFaktorFrisch, wie /api/zugaenge); ohne eingerichteten Faktor keine
+       Freigabe (fail-closed, auch ohne Faktorpflicht). Freigeben nur mit vermerktem, unabhängigem Nachweis der Identität
+       (lohnfreigabe-vergabe.mjs). Bei der Freigabe gilt die Zugangsprüfung der Vergabe erneut (persönlicher Zugang und Faktor
+       seit 30 Tagen). Ablehnen wirkt wie ein Entzug (Widerrufbuch zuerst). Spur und Antwort ohne Personenkennung und ohne
+       den Nachweistext (WP-14b M1). */
+    if (pfad === "lohnfreigabe-betreiberfreigabe" && req.method === "POST") {
+      if (!lohnfreigabePersonAn()) return antwort({ fehler: "Nicht gefunden." }, 404);
+      const kF = kennung(req, s);
+      if (s.rolle !== "betreiber" || s.demo === true || s0.zweifaktor !== true) {
+        await protokoll("lohnfreigabe", kF, "abgewiesen", `Lohnfreigaberecht Betreiberfreigabe · Rolle ${s.rolle}`, wer);
+        return antwort({ fehler: "Die Betreiberfreigabe gibt nur der Betreiber mit zweitem Faktor.", text: absageText(s.rolle) }, 403);
+      }
+      if (!frisch(s)) return neuAnmelden();
+      const bF = await bremse("schreiben", kF);
+      if (!bF.frei) return zuVielAntwort(bF.wartet);
+      const { mandantId: zielF, zweifaktor: codeF, ...rumpfF } = rumpf && typeof rumpf === "object" && !Array.isArray(rumpf) ? rumpf : {};
+      const faktorF = await betreiberFaktorFrisch({ store, k: kF, sitzung: s0, code: codeF });
+      if (faktorF.antwort) return faktorF.antwort;
+      if (faktorF.aktiv !== true) {
+        await protokoll("lohnfreigabe", kF, "abgewiesen", "Lohnfreigaberecht Betreiberfreigabe: kein zweiter Faktor eingerichtet", wer);
+        return antwort({ fehler: "Die Betreiberfreigabe braucht einen eingerichteten zweiten Faktor und einen frischen Code aus der App.",
+          zweifaktor: "einrichten" }, 403);
+      }
+      await widerrufbuchLaden();
+      return await unterRaumsperre(s.bestand, async () => {
+        const mitF = await bestandLesenStreng(store, s.bestand);
+        if (!mitF) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
+        const listeF = Array.isArray(mitF.bestand.mandanten) ? mitF.bestand.mandanten : [];
+        const mF = typeof zielF === "string" ? listeF.find((x) => x && typeof x === "object" && x.id === zielF) : null;
+        if (!mF) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
+        const absageF = async (r) => {
+          await protokoll("lohnfreigabe", kF, "abgewiesen", `Lohnfreigaberecht Betreiberfreigabe: ${r.code || r.status}`, wer);
+          return antwort({ fehler: r.grund, ...(r.code ? { code: r.code } : {}) }, r.status);
+        };
+        const r = betreiberFreigabeEntscheiden(mF, rumpfF, new Date(), heuteBerlin());
+        if ("status" in r) return absageF(r);
+        if (r.ereignis.aktion === "betreiberfreigabe"
+          && !(await personHatAltenZugang(store, { raum: s.bestand, person: r.ereignis.person, mandantId: mF.id }, Date.now())))
+          return absageF({ status: 409, code: "EINZELRECHT_ZUGANG",
+            grund: `Die Person hat keinen persönlichen Zugang mit zweitem Faktor, beides seit mindestens ${MINDESTALTER_TAGE} Tagen an diesen Betrieb gebunden.` });
+        if (r.widerruf) {
+          try { await widerrufEintragen(r.widerruf); } catch {
+            await protokoll("lohnfreigabe", kF, "fehler", "Lohnfreigaberecht Betreiberfreigabe: Widerrufbuch nicht schreibbar", wer);
+            return antwort({ fehler: "Die Ablehnung ließ sich nicht dauerhaft vermerken. Nichts geändert." }, 503);
+          }
+        }
+        const mNeuF = { ...r.mandant, nachrichten: [...(Array.isArray(r.mandant.nachrichten) ? r.mandant.nachrichten : []),
+          ...rechtMeldungen(r.mandant, r.ereignis, heuteBerlin())] };
+        const ergF = await bestandSchreiben(store, s.bestand, { ...mitF.bestand, mandanten: listeF.map((x) => (x === mF ? mNeuF : x)) },
+          { erwarteterStand: mitF.stand, durch: "Betreiberfreigabe Lohnfreigaberecht" });
+        if (!ergF.ok) {
+          await protokoll("lohnfreigabe", kF, "konflikt", "Lohnfreigaberecht Betreiberfreigabe", wer);
+          return antwort({ fehler: "Gerade wurde gleichzeitig gespeichert. Nichts geändert — bitte neu laden." }, 409);
+        }
+        await protokoll("lohnfreigabe", kF, "erfolg", `Lohnfreigaberecht ${r.ereignis.aktion} · Betrieb ${mF.id} · ${rumpfF.kennung}`
+          + (r.ereignis.aktion === "betreiberfreigabe" ? ` · Nachweis ${rumpfF.nachweis.art}` : ""), wer);
+        return antwort({ ok: true, aktion: r.ereignis.aktion, kennung: rumpfF.kennung, etag: ergF.stand || null });
       });
     }
 
