@@ -39,6 +39,24 @@ export const NEU_SEIT_BASIS_W107 = Object.freeze({
   Betreiberkonsole: Object.freeze({ "src/ansichten/lohnfreigabe-freigaben.jsx": Object.freeze(["mittel"]) }),
 });
 
+/** W109 (Opus, niedrig): Inline-Stile (style={{…}}, Zählung von werkzeug/v4-inventar.mjs) je W107-Datei, festgehalten zum
+ *  Umzug. Vorher steckten sie in der gepinnten Summe der Querschnittszeile (565 → 388, −177); jetzt prüft jede Zielzeile
+ *  (Plan, Personal, Einstellungen, Import, Betreiber; Einstieg zusätzlich zu seiner Summe 349) ihre Dateien einzeln. Die
+ *  Summe der zehn ohne konto.jsx ist 120. Ein Abbau senkt den Wert hier mit Begründung, ein Zuwachs ist rot. */
+export const INLINE_STIL_W107 = Object.freeze({
+  "src/ansichten/anheftungen.jsx": 0,
+  "src/ansichten/import-schicht.jsx": 0,
+  "src/ansichten/ki-steuerung.jsx": 30,
+  "src/ansichten/lohnfreigabe-freigaben.jsx": 22,
+  "src/ansichten/monatsplan-personen.jsx": 10,
+  "src/ansichten/planer-steuerung.jsx": 0,
+  "src/ansichten/planer-vorschlag.jsx": 0,
+  "src/ansichten/resturlaub-hinweise.jsx": 7,
+  "src/ansichten/schichtmodelle.jsx": 36,
+  "src/ansichten/zugangsuebergang.jsx": 15,
+  "src/konto.jsx": 57,
+});
+
 /** Auf der Basis vorhanden und byte-gleich: von den Querschnitt-Schnitten nach Plan/Dienstplan verschoben. */
 export const VERSCHOBEN_W107 = Object.freeze({
   datei: "src/ansichten/schichtmodelle.jsx",
@@ -70,6 +88,7 @@ export function befundeNeuW107(zeile, inv, fx, lies, schnitt = zeile) {
     if (!x) { befunde.push(`${d}: nicht im Inventar`); continue; }
     if (hauptansicht(x) !== zeile) befunde.push(`${d}: Zeile ${hauptansicht(x)} statt ${zeile}`);
     if (x.formLiterale !== 0 || x.rgb + x.hex !== 0) befunde.push(`${d}: Literale ${x.formLiterale}/${x.rgb + x.hex}`);
+    if (x.inlineStil !== INLINE_STIL_W107[d]) befunde.push(`${d}: Inline-Stile ${x.inlineStil} statt ${INLINE_STIL_W107[d]}`);   // W109
     const ist = stufenIn(lies(d));
     if (JSON.stringify(ist) !== JSON.stringify(stufen)) befunde.push(`${d}: Stufen ${JSON.stringify(ist)}`);
     if (d === VERSCHOBEN_W107.datei) {
