@@ -17,3 +17,21 @@ export const personGebunden = (s) => !!s && typeof s === "object" && s.platzhalt
 
 /** Die Person der Sitzung für Wege mit nachvollziehbarer Person — null bei einem Platzhaltercode. @param {any} s */
 export const personDerSitzung = (s) => (personGebunden(s) && s.person !== undefined && s.person !== null ? s.person : null);
+
+/* --------------------------------------------------------------------------
+   W79 F1 [S] (Betreiberentscheidung 04.12.2026 15:00, F1): Ein verbindlicher Monatsabschluss — und jede andere Aktion von
+   POST /api/monatsabschluss — braucht eine eindeutig zuordenbare, berechtigte Person. Gesperrt sind Sitzungen aus einem
+   Platzhaltercode (Merkmal ODER Zugang selbst, damit eine Sitzung ohne Merkmal nicht durchrutscht) und Sitzungen ohne
+   Person. Ob die Person im Betrieb gilt, prüft der Aufrufer am frischen Stand (personengueltig.mjs aktivePerson).
+   -------------------------------------------------------------------------- */
+export const ABSCHLUSS_PERSON_FEHLT = "ABSCHLUSS_PERSON_FEHLT";
+export const ABSCHLUSS_PERSON_TEXT = "Monatsabschluss, Wiederöffnen, Lohnexport und ihre Freigaben gehen nur über einen persönlichen Zugang einer berechtigten Person — nicht über einen gemeinsam nutzbaren Platzhalterzugang oder einen Zugang ohne Person. Es wurde nichts geändert.";
+
+/**
+ * Fehlt der Sitzung für den Monatsabschluss eine eindeutig zuordenbare Person?
+ * @param {any} s Sitzung  @param {{ zugangPlatzhalter?: boolean }} [o] ist der Zugang der Sitzung ein Platzhaltercode?
+ */
+export function abschlussPersonFehlt(s, { zugangPlatzhalter = false } = {}) {
+  const p = personDerSitzung(s);
+  return zugangPlatzhalter === true || p === null || String(p).trim() === "";
+}

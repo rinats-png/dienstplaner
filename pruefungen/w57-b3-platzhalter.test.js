@@ -213,20 +213,22 @@ describe("B-3 Nachtrag: Vier-Augen-Wege aus einer Platzhaltersitzung", () => {
     expect(rl.d.code).not.toBe("platzhalter-zugang");
   });
 
-  it("Monatsabschluss aus der Platzhaltersitzung: nicht gesperrt, aber im Protokoll als Platzhalterzugang vermerkt", async () => {
+  it("Monatsabschluss aus der Platzhaltersitzung: gesperrt (Nachtrag W79 F1, Entscheidung 04.12.2026 15:00), mit Spur", async () => {
+    /* Bis W79 war der Abschluss aus einer Platzhaltersitzung offen (B-3) und nur im Protokoll vermerkt. F1 sperrt ihn:
+       403 ABSCHLUSS_PERSON_FEHLT, nichts abgeschlossen, Spur „keine personengebundene Sitzung“ (pruefungen/w79-f1-abschluss-platzhalter.test.js). */
     const t = await tokenFuer(zugang("planer").code);
     const heute = betriebstag(new Date());
     const vm = new Date(Date.UTC(+heute.slice(0, 4), +heute.slice(5, 7) - 2, 15)).toISOString().slice(0, 7);
     const r = await senden("monatsabschluss", t, { aktion: "abschliessen", monat: vm, trotzPrueffaellen: true });
-    expect(r.d.code).not.toBe("platzhalter-zugang");
-    expect(r.status, JSON.stringify(r.d)).toBe(200);
+    expect(r.status, JSON.stringify(r.d)).toBe(403);
+    expect(r.d.code).toBe("ABSCHLUSS_PERSON_FEHLT");
+    expect(((await bestandLesen(laden(), st.raum)).bestand.mandanten[0].monatsabschluss || {})[vm]).toBeUndefined();
     const spur = getStore({ name: "centric-spur" });
     const { blobs } = await spur.list({ prefix: `${heute.slice(0, 4)}` });
     const zeilen = [];
     for (const b of blobs) { const z = await spur.get(b.key, { type: "json" }); zeilen.push(...(Array.isArray(z) ? z : [z])); }
-    const treffer = zeilen.filter((z) => z && typeof z.zusatz === "string" && z.zusatz.startsWith(`Monatsabschluss ${vm} abgeschlossen`));
-    expect(treffer.length).toBe(1);
-    expect(treffer[0].zusatz).toContain("Platzhalterzugang");
+    expect(zeilen.filter((z) => z && typeof z.zusatz === "string" && z.zusatz.startsWith(`Monatsabschluss ${vm} abgeschlossen`))).toHaveLength(0);
+    expect(zeilen.some((z) => z && typeof z.zusatz === "string" && z.zusatz === `Monatsabschluss abschliessen ${vm}: keine personengebundene Sitzung`)).toBe(true);
   });
 });
 
