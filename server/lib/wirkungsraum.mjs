@@ -8,6 +8,7 @@
 
    - server.mjs legt je Anfrage einen leeren Kontext an (imWirkungsRaum(null, …)).
    - Die Sitzungsprüfung (arbeitssitzung.mjs) und der Datenweg (daten.mjs) merken den Raum der Sitzung.
+   - Merken ohne Kontext setzt nichts (kein enterWith); wer einen Handler ohne server.mjs ruft, legt den Kontext selbst an.
    - Ohne Kontext, ohne Raum oder mit zwei verschiedenen Räumen in einer Anfrage: kein Raum — die Planwirkung ist dann
      für jeden Betrieb gesperrt (fail-closed).
    ========================================================================== */
@@ -26,7 +27,7 @@ export function imWirkungsRaum(/** @type {any} */ raum, /** @type {() => any} */
 export function wirkungsRaumMerken(/** @type {any} */ raum) {
   const r = raumWert(raum);
   const st = speicher.getStore();
-  if (!st) { speicher.enterWith({ raum: r, widerspruch: false }); return; }
+  if (!st) return;                                    // ohne Kontext der Anfrage: nichts setzen (fail-closed, Opus)
   if (r === null) return;
   if (st.raum === null) st.raum = r;
   else if (st.raum !== r) st.widerspruch = true;

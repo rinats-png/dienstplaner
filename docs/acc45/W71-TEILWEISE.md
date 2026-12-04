@@ -109,3 +109,20 @@ Bekannt und dokumentiert, nicht geändert:
   Ergebnis der Vorprüfung (`:50`). `BETREIBERAUFGABEN.md` enthält dazu nichts.
 - Angepasste Tests (alte Schnittstelle nur nach Kennung): F3, F4, `e9-schichtmodell-wirkungsbeginn` (Server, Server-Quelle
   im Raum `e9-rein`; der Eintrag `x/f` war wegen der Raumregel nie gültig), `w68-auslieferung-schalter` (Raum ausdrücklich).
+
+### Opus-Review zur Raumbindung (78521d4b)
+
+- **MITTEL, behoben (Rückschritt aus 78521d4b):** Der Kalender-Feed (`kalender.mjs`, ohne Sitzung) merkte sich keinen Raum;
+  bei freigegebener Planwirkung zeigte der .ics-Feed andere Dienste als die Oberfläche. Jetzt `wirkungsRaumMerken(eintrag.bestand)`
+  nach allen Feed-Prüfungen. Test über den echten Server (`w71-wirkungsraum-anfrage.test.js`: server.mjs als Kindprozess,
+  GET `/api/bestand` und Feed-Abruf; freigegebener Raum Nachtdienst, nicht freigegebener Raum mit gleicher Betriebs-id und
+  gespeichertem Wert Frühdienst, jeweils Tag für Tag gleich der Rechnung der Oberfläche).
+- **NIEDRIG, behoben:** `wirkungsRaumMerken` ohne Kontext setzt nichts mehr (kein `enterWith`; F9).
+- **NIEDRIG, behoben:** zusätzlich zum Quelltexttest F8 der echte Anfrageweg (oben).
+- **NIEDRIG, behoben:** Pin `z10-nachweis` prüft auch, dass die Zeile im Block `NICHT_BOOLESCHE_SCHALTER` steht, dass
+  `schalter.mjs` kein `process.env[…]` enthält und dass die Liste im Server-Code nur deklariert, nie verwendet wird.
+- **Offen zu P6 (nur dokumentiert):** Der Planer-Worker (`server/lib/planer-rechenworker.mjs`, gestartet von
+  `planer-rechenpool.mjs` als eigener Faden mit leerer Umgebung) lädt `schichtmodell-wirkung.mjs` nicht und rechnet immer wie
+  AUS. Folge bei freigegebener Planwirkung: Planvorschläge und „Verbessern“ gehen von der Betriebsfolge aus, nicht von den
+  Schichtmodellen der freigegebenen Betriebe; Vorschlag und angezeigter Plan können auseinanderlaufen. Vor dem Einschalten
+  zu klären (Stichtag je Betrieb an den Faden übergeben, ohne Umgebung).

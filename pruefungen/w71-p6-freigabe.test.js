@@ -189,6 +189,21 @@ describe("W71 P6 (1): Freigabe je Betrieb, fail-closed", () => {
     expect(await lies("server/funktionen/daten.mjs")).toMatch(/wirkungsRaumMerken\(s\.nurSicherung \? null : s\.bestand\)/);
     expect(await lies("server/lib/arbeitssitzung.mjs")).toMatch(/wirkungsRaumMerken\(/);
     expect(await lies("server.mjs")).toMatch(/imWirkungsRaum\(null, \(\) => route\.handler\(anfrage, kontext\)\)/);
+    /* Opus (Raumbindung) 1: der Kalender-Feed läuft ohne Sitzung und merkt den Raum seines Eintrags. */
+    expect(await lies("server/funktionen/kalender.mjs")).toMatch(/wirkungsRaumMerken\(eintrag\.bestand\)/);
+    /* Der echte Anfrageweg: pruefungen/w71-wirkungsraum-anfrage.test.js (server.mjs als Kindprozess). */
+  });
+
+  it("F9 Opus (Raumbindung) 2: ohne Kontext der Anfrage setzt wirkungsRaumMerken nichts (fail-closed)", async () => {
+    const m = betrieb("pa", { [FELD]: "2027-02-01" });
+    wirksam(true, "raum-a/pa=2027-02-01");
+    SP.wirkungsRaumMerken("raum-a");
+    expect(SP.wirkungsRaum()).toBeNull();
+    expect(SP.wirkungsbeginnServer(m)).toBe(false);
+    await Promise.resolve();
+    expect(SP.wirkungsRaum()).toBeNull();
+    /* Im Kontext wirkt dasselbe Merken. */
+    expect(SP.imWirkungsRaum(null, () => { SP.wirkungsRaumMerken("raum-a"); return SP.wirkungsbeginnServer(m); })).toBe("2027-02-01");
   });
 
   it("F5 /einrichten: Übersicht nennt die Freigabe je Betrieb, Vorschau nur für freigegebene; Warnungen bei leerer oder fehlerhafter Liste", async () => {

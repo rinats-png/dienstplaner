@@ -36,6 +36,8 @@ import { createHash } from "node:crypto";
 import * as L from "../server/lib/schichtzuordnung.mjs";
 import { schichtVorschau } from "../server/lib/import/schichtvorschau.mjs";
 import { heuteBerlin } from "../server/lib/zeiterfassung.mjs";
+import { imWirkungsRaum } from "../server/lib/wirkungsraum.mjs";
+
 
 const WIRT = "127.0.0.1:3000";
 let wurzel, laden, daten, imp, B, G, sitzungAnlegen, spur;
@@ -53,8 +55,9 @@ async function anfrage(pfad, { methode = "GET", rumpf, token, handler } = {}) {
   const kopf = { host: WIRT, origin: `http://${WIRT}`, "x-forwarded-for": `10.78.${Math.floor(nr / 250) % 250}.${nr % 250}` };
   if (methode !== "GET") kopf["content-type"] = "application/json";
   if (token) kopf.authorization = `Bearer ${token}`;
-  const a = await (handler || daten)(new Request(`http://${WIRT}${pfad}`, { method: methode, headers: kopf,
-    ...(methode === "GET" ? {} : { body: typeof rumpf === "string" ? rumpf : JSON.stringify(rumpf || {}) }) }), {});
+  /* W71 (Opus zur Raumbindung): wie server.mjs je Anfrage ein Kontext für den Raum der Planwirkung (wirkungsraum.mjs). */
+  const a = await imWirkungsRaum(null, () => (handler || daten)(new Request(`http://${WIRT}${pfad}`, { method: methode, headers: kopf,
+    ...(methode === "GET" ? {} : { body: typeof rumpf === "string" ? rumpf : JSON.stringify(rumpf || {}) }) }), {}));
   let d = {}; try { d = await a.json(); } catch { /* leer */ }
   return { status: a.status, ...d };
 }
