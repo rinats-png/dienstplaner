@@ -1,6 +1,6 @@
 /* STAGING-Fassung der Probe zu Abnahmepunkt 7 und 9. NUR im Staging-Container ausführen:
      docker exec -i centric-staging-web node --input-type=module < abnahme-7-9-staging.mjs
-   Schreibt ausschließlich in den Raum ppg-gate-a (Namen mit PPG-GATE); entfernen mit werkzeug/staging-aufraeumen.mjs.
+   Schreibt ausschließlich in den Raum ppg-gate-a (Namen mit WEGWERFPROBE); entfernen mit werkzeug/staging-aufraeumen.mjs.
    Bricht vor jedem Schreibvorgang ab, wenn CENTRIC_BASIS nicht nach Staging aussieht, Gate-Räume schon existieren
    oder CENTRIC_ADMIN fehlt. */
 import path from "node:path";
@@ -49,7 +49,7 @@ const anmelden = (code) => http("/api/anmelden", { methode: "POST", rumpf: { zug
 if ((await http("/gesund")).status !== 200) { console.log("Server nicht erreichbar"); process.exit(1); }
 
 /* ------------------------------ Anlage Wegwerfraum ------------------------------ */
-const RAUM = "ppg-gate-a", MARKE = "PPG-GATE";
+const RAUM = "ppg-gate-a", MARKE = "WEGWERFPROBE";
 const berlin = (v) => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Berlin" }).format(new Date(Date.now() + v * 86400000));
 const person = (id, rolle) => ({ id, vorname: "LOKAL", nachname: `Probe-${id}`, rolle,
   bereich: rolle === "leitung" ? "ALLE" : "e1", status: "aktiv", zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }] });
@@ -57,7 +57,7 @@ const betrieb = { id: `${RAUM}-m`, name: `${MARKE} Betrieb`, status: "aktiv", ei
   einheiten: [{ id: "e1", name: "WB 1" }], dienstarten: [{ id: "F", name: "Früh", start: "06:00", ende: "14:00", mindest: { mo_do: 0, fr: 0, sa: 0, so: 0 } }],
   personen: [person("l", "leitung"), person("m1", "mitarbeiter"), person("m2", "mitarbeiter")],
   abweichungen: {}, einstempeln: {}, erfassung: {}, anfragen: [], nachrichten: [], protokoll: [] };
-const e = await http("/einrichten", { methode: "POST", rumpf: { verwaltung: ADMIN, name: "Wegwerf-Betreiber", bestand: RAUM, rolle: "betreiber", person: null, betrieb: 0 } });
+const e = await http("/einrichten", { methode: "POST", rumpf: { verwaltung: ADMIN, name: `${MARKE} Betreiber`, bestand: RAUM, rolle: "betreiber", person: null, betrieb: 0 } });
 const betr = (await anmelden(e.d.zugangscode)).d.token;
 const an = await http("/api/bestand-anlegen", { methode: "POST", token: betr, rumpf: { inhalt: { version: 9, stand: 1, session: null, mandanten: [betrieb] } } });
 const zu = await http("/api/zugaenge", { methode: "POST", token: betr, rumpf: { bestand: RAUM, eintraege: [

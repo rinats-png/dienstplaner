@@ -113,17 +113,22 @@ test.describe("Intelligence-Steuerung: Voraussetzungen des Planers in der Oberfl
 
   /* Seit 7ae99807 (Betreiberentscheidung 2026-12-02, KI_STEUERUNG_PROZESS = "an") ist die Karte „Intelligence: Steuerung und
      Transparenz“ sichtbar; der Betriebsrat sieht sie zur Transparenz, nur lesend bis auf „Pause setzen“ (Variante A, P2-8).
-     Die Fläche „Planer: Voraussetzungen“ (ki-grundlagen) bleibt ihm verborgen. Der Test schreibt nichts. */
-  test("Betriebsrat sieht die Fläche nicht; die Karte „Intelligence: Steuerung“ zeigt ihm nur Transparenz und „Pause setzen“", async ({ page }, testInfo) => {
+     Die Fläche „Planer: Voraussetzungen“ (ki-grundlagen) bleibt ihm verborgen. Der Test schreibt nichts.
+     W60: Seit ENTSCHEIDUNG-ABSCHLUSS-2026-12-03.md Abschnitt 6 („`CENTRIC_KI_BR_PAUSE` bleibt aus; stattdessen Weg
+     „Pausierung bei der Leitung verlangen““, umgesetzt in 8cfe0333) zeigt die Karte bei ausgeschaltetem Schalter (so in der
+     Browserabnahme) keinen Knopf „Pause setzen“ mehr, sondern das Verlangen. */
+  test("Betriebsrat sieht die Fläche nicht; die Karte „Intelligence: Steuerung“ zeigt ihm nur Transparenz und das Verlangen der Pausierung", async ({ page }, testInfo) => {
     test.skip(!["1024x768", "390x844"].includes(testInfo.project.name), "Rollen je ein breites und ein schmales Gerät");
     await zuDenEinstellungen(page, testInfo, "betriebsrat");
     await expect(page.getByText("Intelligence: Steuerung und Transparenz", { exact: true })).toBeVisible();
     await expect(page.getByText("Dieser Bereich ist für diesen Betrieb derzeit nicht verfügbar.", { exact: true })).toHaveCount(0);
     await expect(page.getByText("Nur lesen: Schalten kann die Leitung.", { exact: true })).toBeVisible();
-    await expect(page.getByText(/^Der Betriebsrat kann alle Intelligence-Funktionen dieses Betriebs sofort pausieren\./)).toBeVisible();
+    await expect(page.getByText("Über die Pausierung entscheidet die Leitung.", { exact: true })).toBeVisible();
+    await expect(page.getByText(/^Der Betriebsrat kann alle Intelligence-Funktionen dieses Betriebs sofort pausieren\./)).toHaveCount(0);
     await expect(page.getByRole("switch", { name: "Intelligence für diesen Betrieb", exact: true })).toHaveCount(0);
-    for (const n of ["Ja", "Nein", "Pause aufheben"]) await expect(page.getByRole("button", { name: n, exact: true }), n).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Pause setzen", exact: true })).toBeVisible();
+    for (const n of ["Ja", "Nein", "Pause aufheben", "Pause setzen", "Pausieren", "Ablehnen"])
+      await expect(page.getByRole("button", { name: n, exact: true }), n).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Pausierung bei der Leitung verlangen", exact: true })).toBeVisible();
     await expect(karte(page)).toHaveCount(0);
   });
 

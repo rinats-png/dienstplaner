@@ -378,7 +378,7 @@ eigener Gate-Schritt.
 - Feste Liste `ppg-gate-a`, `ppg-gate-b`, `ppg-gate-geo` — kein Muster, keine Suche.
   Namensähnliche Räume (z. B. `ppg-gate-ab`) bleiben unberührt.
 - Vor dem Löschen je Raum: genau der erwartete Betrieb (`ppg-gate-…-m`) mit Namen
-  „PPG-GATE …“; jeder Zugang des Raums mit „PPG-GATE“; keine persönlichen Mitgliedschaften.
+  „WEGWERFPROBE …“; jeder Zugang des Raums mit „WEGWERFPROBE“; keine persönlichen Mitgliedschaften.
   Eine Abweichung in irgendeinem Raum: nichts gelöscht, Exit 3.
 - Gelöscht wird mit `raumLoeschen` (lib/raumloeschung.mjs), dazu der Index
   `feedperson:<raum>:*`, den diese Funktion nicht kennt (siehe unten).

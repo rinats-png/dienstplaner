@@ -82,7 +82,7 @@ Klartextadressen). Kein Tag, kein `latest`, kein `docker pull` ohne Digest; die 
   Sicherung der Produktion zurückgespielt, keine echte Person angelegt.
 - Daten entstehen ausschließlich synthetisch: Betrieb über `/einrichten` mit dem Staging-Verwalterschlüssel, Demo-Bestand mit
   erfundenen Personen (derselbe Weg wie `e2e/global-setup.mjs`), und die Gate-Proben `werkzeug/staging-smoke.mjs` (Räume
-  `ppg-gate-a`/`-b`, Kennzeichnung „PPG-GATE“, Entfernung nur über `werkzeug/staging-aufraeumen.mjs`).
+  `ppg-gate-a`/`-b`, Kennzeichnung „WEGWERFPROBE“, Entfernung nur über `werkzeug/staging-aufraeumen.mjs`).
 - Mail und Push: kein Anbieter im Staging; Zustellung nur an Testadressen nach Betreiberentscheidung. Geheimnisse (Verwalterschlüssel,
   Pfeffer, Zugangscodes) stehen nur in der `.env` auf der VM und in Gedächtnis oder Passwortverwaltung des Betreibers, nie im Repository.
 - Der CI-Lauf (C2) erzeugt Schlüssel und Pfeffer zufällig je Lauf, maskiert sie und wirft sie mit dem Runner weg.
