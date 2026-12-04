@@ -329,7 +329,9 @@ describe("F Freigabewege weisen die eigene Person ab", { timeout: 120000 }, () =
     const g = await anfrage("bestand", { methode: "GET", token: tl });
     const w = await anfrage("wiederherstellen", { token: tl, rumpf: { marke: s.marke, etag: g.etag } });
     expect(w.status, w.roh.slice(0, 300)).toBe(200);
-    expect(w.istZeiten).toEqual({ quelle: "jetzt", anzahl: 1 });
+    /* W104: getrennt gezählt — 1 behaltene Ist-Zeit, 1 Ist-Zeit mit ihrem Stempel aus der Sicherung, kein Stempel ohne Ist. */
+    expect(w.istZeiten).toEqual({ quelle: "jetzt", anzahl: 1, ausSicherung: 1 });
+    expect(w.stempelOhneIst ?? 0).toBe(0);
     const m = await mandant();
     expect(m.einstempeln["a1|2026-11-20"]).toEqual(stempel("2026-11-20"));
     expect(m.erfassung["a1|2026-11-20"], "kein Stempel ohne Ist-Zeit").toEqual(IST);
@@ -337,6 +339,34 @@ describe("F Freigabewege weisen die eigene Person ab", { timeout: 120000 }, () =
     expect(m.erfassung["a1|2026-11-27"].ende).toBe("09:30");
     expect(m.protokoll[0].text).toMatch(/1 Ist-Zeit\(en\) aus dem aktuellen Stand behalten/);
     expect(m.protokoll[0].text).toMatch(/1 Stempel nur in der Sicherung samt Ist-Zeit übernommen/);
+    expect(m.protokoll[0].text).not.toMatch(/ohne Ist-Zeit/);
+  });
+  /* W104 (Opus, niedrig): Hat die Sicherung zum Stempel keine Ist-Zeit, kommt der Stempel allein zurück. Zahl und Text sagen
+     genau das — nicht „samt Ist-Zeit“, und istZeiten zählt ihn nicht als übernommene Ist-Zeit. */
+  it("W104 Stempel nur in der Sicherung ohne Ist-Zeit: getrennt gezählt und benannt", async () => {
+    const tl = await token("l1");
+    const s = await anfrage("sicherung", { token: tl });
+    expect(s.status, s.roh).toBe(200);
+    const sicherung = await laden().get(`sicherung:${RX}:${s.marke}`, { type: "json" });
+    const sm = sicherung.mandant;
+    sm.einstempeln = { ...(sm.einstempeln || {}), "a1|2026-11-19": stempel("2026-11-19"), "a1|2026-11-18": stempel("2026-11-18") };
+    sm.erfassung = { ...(sm.erfassung || {}), "a1|2026-11-18": IST };
+    delete sm.erfassung["a1|2026-11-19"];
+    await laden().setJSON(`sicherung:${RX}:${s.marke}`, sicherung);
+    const g = await anfrage("bestand", { methode: "GET", token: tl });
+    const w = await anfrage("wiederherstellen", { token: tl, rumpf: { marke: s.marke, etag: g.etag } });
+    expect(w.status, w.roh.slice(0, 300)).toBe(200);
+    expect(w.istZeiten).toEqual({ quelle: "jetzt", anzahl: 0, ausSicherung: 1 });
+    expect(w.stempelOhneIst).toBe(1);
+    const m = await mandant();
+    expect(m.einstempeln["a1|2026-11-19"]).toEqual(stempel("2026-11-19"));
+    expect(m.erfassung["a1|2026-11-19"]).toBeUndefined();
+    expect(m.erfassung["a1|2026-11-18"]).toEqual(IST);
+    expect(m.protokoll[0].text).toMatch(/1 Stempel nur in der Sicherung samt Ist-Zeit übernommen/);
+    expect(m.protokoll[0].text).toMatch(/1 Stempel nur in der Sicherung ohne Ist-Zeit übernommen \(die Sicherung hat keine\)/);
+    const spur = await (await import("../server/lib/schutz.mjs")).spurLesen(1);
+    expect(spur.some((z) => z.art === "schreiben" && z.ausgang === "erfolg"
+      && /1 Stempel nur in der Sicherung samt Ist-Zeit übernommen · 1 Stempel nur in der Sicherung ohne Ist-Zeit übernommen/.test(String(z.zusatz)))).toBe(true);
   });
 });
 

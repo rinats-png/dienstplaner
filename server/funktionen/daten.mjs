@@ -5410,7 +5410,9 @@ async function behandeln(req, context, ctx) {
         await protokoll("schreiben", kW, "erfolg",
           `wiederhergestellt aus ${marke}${w.stempelBehalten ? ` · ${w.stempelBehalten} Stempel behalten` : ""}`
           + (w.istZeiten && w.istZeiten.quelle === "jetzt" ? ` · Ist-Zeiten aus dem jetzigen Stand: ${w.istZeiten.anzahl} behalten` : "")
-          + (w.stempelNurSicherung ? ` · ${w.stempelNurSicherung} Stempel nur in der Sicherung samt Ist-Zeit übernommen` : "")
+          /* W104: getrennt — Stempel samt Ist-Zeit aus der Sicherung und Stempel, zu denen die Sicherung keine Ist-Zeit hat. */
+          + (w.istZeiten && w.istZeiten.ausSicherung ? ` · ${w.istZeiten.ausSicherung} Stempel nur in der Sicherung samt Ist-Zeit übernommen` : "")
+          + (w.stempelOhneIst ? ` · ${w.stempelOhneIst} Stempel nur in der Sicherung ohne Ist-Zeit übernommen` : "")
           + `${w.fristen ? ` · Fristen (${w.fristen.modus}): ${w.fristen.text}` : ""}`.slice(0, 400)
           + ` · ${berichtZeileW}`.slice(0, 400) + spurZusatzW.slice(0, 300), wer);
         for (const z of schichtzuordnungProtokollZeilen(jetztGelesen.bestand, w.bestand))
@@ -5424,6 +5426,7 @@ async function behandeln(req, context, ctx) {
         return antwort({ ok: true, etag: ergW.stand, marke, fristen: w.fristen || null, fachpruefung: berichtW,
           /* W96: Herkunft und Zahl der Ist-Zeiten (jetzt: behalten; sicherung: Datenrettung, zurückgedreht). */
           ...(w.istZeiten ? { istZeiten: w.istZeiten } : {}),
+          ...(w.stempelOhneIst ? { stempelOhneIst: w.stempelOhneIst } : {}),
           /* P18-6 b: Befunde und Hinweis auf die Nacharbeit für die Leitung (nur Monate im Entwurfsmodell). */
           ...(w.pruefung ? { entwurfsmodellPruefung: w.pruefung } : {}),
           /* P2-26: nur, wenn geschützte Tage betroffen sind — sonst bleibt die Antwort wie bisher. */

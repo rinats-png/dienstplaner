@@ -136,6 +136,11 @@ describe("F14e Prüfer: aufgelöste Compose-Konfiguration (vor der Umschaltung)"
     ["ipc auf anderen Dienst", (s) => ({ ...s, ipc: "service:caddy" }), /ipc/],
     ["userns_mode host", (s) => ({ ...s, userns_mode: "host" }), /userns_mode/],
     ["devices gesetzt", (s) => ({ ...s, devices: [{ source: "/dev/fuse", target: "/dev/fuse", permissions: "rwm" }] }), /devices/],
+    /* W104 (Opus, niedrig): cgroup-Namensraum, Gerätefreigaben über cgroup-Regeln und Geräteanforderungen (GPU). */
+    ["cgroup host", (s) => ({ ...s, cgroup: "host" }), /ABWEICHUNG\s+cgroup/],
+    ["device_cgroup_rules gesetzt", (s) => ({ ...s, device_cgroup_rules: ["c 1:3 mr"] }), /device_cgroup_rules/],
+    ["Geräteanforderung (deploy.resources.reservations.devices)", (s) => ({ ...s, deploy: { resources: { reservations: { devices: [{ capabilities: ["gpu"] }] } } } }), /Geraeteanforderungen|Geräteanforderungen/],
+    ["gpus gesetzt", (s) => ({ ...s, gpus: "all" }), /Geraeteanforderungen|Geräteanforderungen/],
     ["privileged als Text", (s) => ({ ...s, privileged: "true" }), /privileged/],
     ["tmpfs fehlt", (s) => { delete s.tmpfs; return s; }, /tmpfs/],
     ["zusätzlicher Mount", (s) => ({ ...s, volumes: [...s.volumes, { type: "bind", source: "/var/run/docker.sock", target: "/var/run/docker.sock" }] }), /Mounts/],
@@ -165,6 +170,15 @@ describe("F14e Prüfer: aufgelöste Compose-Konfiguration (vor der Umschaltung)"
     expect(r.aus).toMatch(/4 Abweichung/);
   });
 
+  it("W104 synthetisches Beispiel: cgroup host, device_cgroup_rules, GPU-Anforderung → rot, jedes Merkmal einzeln; cgroup private bleibt grün", () => {
+    const r = pruefe("config", configJson((s) => ({ ...s, cgroup: "host", device_cgroup_rules: ["a *:* rwm"],
+      deploy: { resources: { reservations: { devices: [{ driver: "nvidia", count: "all", capabilities: ["gpu"] }] } } } })));
+    expect(r.code, r.aus).toBe(1);
+    for (const m of ["cgroup", "device_cgroup_rules", "Geräteanforderungen"]) expect(r.aus).toMatch(new RegExp(`ABWEICHUNG\\s+${m}`));
+    expect(r.aus).toMatch(/3 Abweichung/);
+    expect(pruefe("config", configJson((s) => ({ ...s, cgroup: "private", device_cgroup_rules: [] }))).code).toBe(0);
+  });
+
   it("Umgebung als Liste (NAME=WERT) wird ebenso nur mit Namen geprüft", () => {
     const r = pruefe("config", configJson((s) => ({ ...s, environment: [`CENTRIC_PFEFFER=${PFEFFER}`, `UNBEKANNT_XY=${GEHEIM}`] })));
     expect(r.code).toBe(1);
@@ -186,7 +200,8 @@ describe("F14e Prüfer: gestarteter Container (docker inspect)", () => {
   it("Sollstand → Exit 0", () => {
     const r = pruefe("container", inspectJson());
     expect(r.code, r.aus).toBe(0);
-    for (const m of ["ReadonlyRootfs", "CapDrop", "User", "SecurityOpt", "NetworkMode", "PidMode", "IpcMode", "UsernsMode", "Devices", "Mounts", "Umgebung"])
+    for (const m of ["ReadonlyRootfs", "CapDrop", "User", "SecurityOpt", "NetworkMode", "PidMode", "IpcMode", "UsernsMode", "CgroupnsMode", "Devices",
+      "DeviceCgroupRules", "DeviceRequests", "Mounts", "Umgebung"])
       expect(r.aus).toMatch(new RegExp(`OK\\s+${m}`));
     keinWert(r.aus);
   });
@@ -206,6 +221,10 @@ describe("F14e Prüfer: gestarteter Container (docker inspect)", () => {
     ["IpcMode anderer Container", (c) => ({ ...c, HostConfig: { ...c.HostConfig, IpcMode: "container:0123abcd" } }), /IpcMode/],
     ["UsernsMode host", (c) => ({ ...c, HostConfig: { ...c.HostConfig, UsernsMode: "host" } }), /UsernsMode/],
     ["Devices gesetzt", (c) => ({ ...c, HostConfig: { ...c.HostConfig, Devices: [{ PathOnHost: "/dev/fuse", PathInContainer: "/dev/fuse", CgroupPermissions: "rwm" }] } }), /Devices/],
+    /* W104 */
+    ["CgroupnsMode host", (c) => ({ ...c, HostConfig: { ...c.HostConfig, CgroupnsMode: "host" } }), /CgroupnsMode/],
+    ["DeviceCgroupRules gesetzt", (c) => ({ ...c, HostConfig: { ...c.HostConfig, DeviceCgroupRules: ["c 1:3 mr"] } }), /DeviceCgroupRules/],
+    ["DeviceRequests gesetzt", (c) => ({ ...c, HostConfig: { ...c.HostConfig, DeviceRequests: [{ Driver: "nvidia", Count: -1, Capabilities: [["gpu"]] }] } }), /DeviceRequests/],
     ["Privileged fehlt", (c) => { const { Privileged, ...hc } = c.HostConfig; return { ...c, HostConfig: hc }; }, /Privileged/],
     ["Tmpfs fehlt", (c) => ({ ...c, HostConfig: { ...c.HostConfig, Tmpfs: null } }), /Tmpfs/],
     ["Port veröffentlicht", (c) => ({ ...c, HostConfig: { ...c.HostConfig, PortBindings: { "3000/tcp": [{ HostPort: "3000" }] } } }), /PortBindings/],
@@ -236,6 +255,15 @@ describe("F14e Prüfer: gestarteter Container (docker inspect)", () => {
       SecurityOpt: ["no-new-privileges:true", "seccomp=unconfined"] } })));
     expect(r.code, r.aus).toBe(1);
     for (const m of ["NetworkMode", "PidMode", "Devices", "SecurityOpt"]) expect(r.aus).toMatch(new RegExp(`ABWEICHUNG\\s+${m}`));
+  });
+
+  it("W104 synthetisches Beispiel im Container: CgroupnsMode host, DeviceCgroupRules, DeviceRequests → rot; private/leer grün", () => {
+    const r = pruefe("container", inspectJson((c) => ({ ...c, HostConfig: { ...c.HostConfig, CgroupnsMode: "host", DeviceCgroupRules: ["a *:* rwm"],
+      DeviceRequests: [{ Driver: "nvidia", Count: -1, Capabilities: [["gpu"]] }] } })));
+    expect(r.code, r.aus).toBe(1);
+    for (const m of ["CgroupnsMode", "DeviceCgroupRules", "DeviceRequests"]) expect(r.aus).toMatch(new RegExp(`ABWEICHUNG\\s+${m}`));
+    expect(pruefe("container", inspectJson((c) => ({ ...c, HostConfig: { ...c.HostConfig, CgroupnsMode: "private", DeviceCgroupRules: null,
+      DeviceRequests: null } }))).code).toBe(0);
   });
 
   it("Inspect mit mehreren oder keinem Container → Abbruch", () => {

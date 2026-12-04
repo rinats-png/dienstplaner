@@ -47,6 +47,7 @@ import { anheftungenLesen, anheftungSperrt, ANGEHEFTET_FELD } from "./anheften.m
 import { personTag, abwesenheitAm, besetzung } from "./plan.mjs";
 import { hindernisBefunde, stufeRang } from "./einsatz.mjs";
 import { mitTagesdatum } from "./zeit.mjs";
+import { modulPlananteil } from "../planer-modulfelder.mjs";   // W106: Randmodul ohne Importe
 
 /* Opus-Nacharbeit W71 (1): Schichtmodellfelder, die der Planer nicht braucht — der Nachweis des Wirkungsbeginns
    (schichtmodell-sperre.mjs, NACHWEIS_FELD: wer mit Rolle, wann). Gilt an BEIDEN Stellen gemeinsam: in der Basis des Vorschlags
@@ -93,15 +94,6 @@ function stabil(x) {
 }
 
 /** Felder des Betriebs, die Regeln, Besetzung und Personentag tragen (ganz in den Fingerprint; `personen` projiziert, s. u.). */
-/**
- * W99: die planrelevanten Felder der Branchenmodule, die an den Faden gehen (Datenfelder der Registry ∩ FADEN_FELDER; Drift:
- * pruefungen/w99-pool-basis.test.js). Sie gehen nur als Hash in die Basis — und damit in den Fingerabdruck des Rechenpools: Ein
- * Ergebnis auf einem veralteten Posten- oder Bereichsplan wird nicht wiederverwendet, ein Vorschlag darauf nicht übernommen. Mit
- * CENTRIC_BERICHTIGUNG_NACHTRAG rechnet der Aufrufer die Basis aus dem Rechenstand (berichtigte Werte, planer-aktion.mjs).
- * Einträge „Person|Tag“ nur im Fenster des Monats (wie `abweichungen`).
- */
-export const MODUL_PLANFELDER = Object.freeze(["objekte", "postenPlan", "bereichsPlan", "funktionsbereiche"]);
-const MODUL_PLANFELDER_JE_TAG = new Set(["postenPlan", "bereichsPlan"]);
 const REGELFELDER = Object.freeze(["personen", "dienstarten", "einheiten", "zyklus", "vorgaben", "qualifikationen", "kompetenzen", "bundesland", "anker", "standorte", "belegung"]);
 /**
  * Personenfelder, die KEINE Regel, kein Planer, keine Prüfung und keine Besetzung liest (WP-I7 T0, Review-Befund C1) — sie bleiben aus dem
@@ -241,14 +233,9 @@ export function vorschlagBasis(m, ym) {
        Mitbestimmungsgrundlage der Branchenmodule nur als Kennung (einstellungenFuerPlaner); ohne gespeicherte Mitbestimmung unverändert (die
        mitbestimmungspflichtigen Module stehen auf „geplant“ und sind über den Schreibweg heute nicht einschaltbar). Seit Review #692 C-2 (ebenso v: 3): `qualNachweise[].datei` nur als Kennung
        (personenFuerPlaner, NACHWEIS_DATEI_HINTERLEGT). */
-    /* W99: Modulfelder nur, wenn sie etwas tragen — ohne sie bleibt die Basis exakt die bisherige (kein unnötiges Neurechnen). */
-    const modul = {};
-    for (const f of MODUL_PLANFELDER) {
-      if (!hat(m, f)) continue;
-      const w = MODUL_PLANFELDER_JE_TAG.has(f) && istObjekt(m[f]) ? Object.fromEntries(Object.entries(m[f]).filter(([k]) => imFenster(k))) : m[f];
-      if ((Array.isArray(w) && !w.length) || (istObjekt(w) && !Object.keys(w).length)) continue;
-      modul[f] = w;
-    }
+    /* W99: Modulfelder der Branchenmodule nur als Hash und nur, wenn sie etwas tragen — ohne sie bleibt die Basis exakt die
+       bisherige. W106: Welche Felder das sind, weiß nur das Randmodul (planer-modulfelder.mjs); der Rechenkern nennt sie nicht. */
+    const modul = modulPlananteil(m, imFenster);
     const text = stabil({ v: 3, ym, abweichungen: ab, angeheftet: anh, abwesenheiten: abw, einstellungen: einst, regeln,
       ...(Object.keys(modul).length ? { modul } : {}) });
     return `sha256:${sha256Hex(text)}`;
