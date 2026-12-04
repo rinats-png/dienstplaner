@@ -37,10 +37,11 @@ const H = 3600000;
 const sicherung = (x = {}) => ({ art: "widerrufbuch", zeit: iso(JETZT - H), ergebnis: "ok", schritt: "fertig", code: 0,
   host: "centric", letzte_erfolgreiche: iso(JETZT - H), snapshot_id: "a".repeat(64), snapshots: 12, buecher: 2,
   eintraege_codes: 3, eintraege_konten: 4, fehlend: 0, nachweis: "check+liste+rueckholung+siegel", dauer_s: 5, bild: "sha256:x",
-  repo: "0123456789abcdef", ...x });
+  repo: "0123456789abcdef", getrennt: "repo+passwort", ...x });
 const probe = (x = {}) => ({ art: "widerrufbuch-probe", zeit: iso(JETZT - 3 * 24 * H), ergebnis: "ok", schritt: "fertig",
   code: 0, snapshots: 12, neuester: "b".repeat(64), vergleich: "c".repeat(64), live_fehlend: 0, gegenprobe: "erkannt",
-  gegenprobe_fehlend: 2, pruefsummen: "", dauer_s: 9, bild: "sha256:x", repo: "0123456789abcdef", ...x });
+  gegenprobe_fehlend: 2, pruefsummen: "", dauer_s: 9, bild: "sha256:x", repo: "0123456789abcdef",
+  getrennt: "repo+passwort", check: "read-data", ...x });
 const lage = (s, p) => nachweisLage(s, p, { jetzt: JETZT });
 
 describe("N1/N2 nachweisLage", () => {

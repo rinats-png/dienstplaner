@@ -129,8 +129,8 @@ status_schreiben() {
   [[ "$letzte" =~ ^[0-9T:Z-]{0,25}$ ]] || letzte=""
   [[ "${RESTIC_HOST:-}" =~ ^[A-Za-z0-9._-]{1,64}$ ]] && host="$RESTIC_HOST"
   [[ "$code" =~ ^[0-9]{1,3}$ ]] || code=1
-  status_ablegen "$STATUS_DATEI" "$(printf '{"art":"widerrufbuch","zeit":"%s","ergebnis":"%s","schritt":"%s","code":%d,"host":"%s","letzte_erfolgreiche":"%s","snapshot_id":"%s","snapshots":%d,"buecher":%d,"eintraege_codes":%d,"eintraege_konten":%d,"fehlend":%d,"nachweis":"%s","dauer_s":%d,"bild":"%s","repo":"%s"}' \
-    "$START_ISO" "$ergebnis" "$SCHRITT" "$code" "$host" "$letzte" "$SNAPSHOT_ID" "$SNAPSHOTS" "$BUECHER_N" "$CODES_N" "$KONTEN_N" "$FEHLEND" "$NACHWEIS" "$dauer" "${CENTRIC_PROD_IMAGE##*@}" "$(repo_kennung)")"
+  status_ablegen "$STATUS_DATEI" "$(printf '{"art":"widerrufbuch","zeit":"%s","ergebnis":"%s","schritt":"%s","code":%d,"host":"%s","letzte_erfolgreiche":"%s","snapshot_id":"%s","snapshots":%d,"buecher":%d,"eintraege_codes":%d,"eintraege_konten":%d,"fehlend":%d,"nachweis":"%s","dauer_s":%d,"bild":"%s","repo":"%s","getrennt":"%s"}' \
+    "$START_ISO" "$ergebnis" "$SCHRITT" "$code" "$host" "$letzte" "$SNAPSHOT_ID" "$SNAPSHOTS" "$BUECHER_N" "$CODES_N" "$KONTEN_N" "$FEHLEND" "$NACHWEIS" "$dauer" "${CENTRIC_PROD_IMAGE##*@}" "$(repo_kennung)" "$GETRENNT")"
 }
 
 # restic für diesen Job: wartet begrenzt auf fremde Sperren (--retry-lock) und
@@ -149,47 +149,7 @@ restic_wb() {
   fi
 }
 
-# Repository-Angabe vergleichbar machen: Anführungszeichen, ~/, „local:“ und
-# Schrägstriche am Ende entfernen; lokale Pfade auflösen.
-repo_norm() {
-  local r="$1"
-  r="${r%$'\r'}"
-  if [[ "$r" =~ $DOPPELT_MUSTER || "$r" =~ $EINFACH_MUSTER ]]; then r="${BASH_REMATCH[1]}"; fi
-  case "$r" in \~/*) r="$HOME/${r#\~/}" ;; esac
-  r="${r#local:}"
-  while [[ "$r" == */ && "$r" != / ]]; do r="${r%/}"; done
-  if [[ "$r" == /* ]]; then r="$(realpath -m -- "$r")"; fi
-  printf '%s' "$r"
-}
-
-# PFLICHT eigenes Repository: Das Repository der Sicherung der Ablage (ihre
-# Konfiguration `env` neben dieser Datei bzw. am Vorgabeort) darf nicht
-# dasselbe sein. Die Angabe selbst kommt nie ins Log (kann Zugangsdaten tragen).
-eigenes_repository_pruefen() {
-  local eigen kandidat datei zeile fremd gesehen=" " geprueft=0 selbst
-  eigen="$(repo_norm "$RESTIC_REPOSITORY")"
-  selbst="$(realpath -e -- "$KONFIG")"
-  for kandidat in "$(dirname "$KONFIG")/env" "$HOME/.config/centric-sicherung/env"; do
-    [[ -f "$kandidat" ]] || continue
-    datei="$(realpath -e -- "$kandidat")"
-    [[ "$gesehen" == *" $datei "* ]] && continue
-    gesehen+="$datei "
-    [[ "$datei" != "$selbst" ]] ||
-      abbruch_konfig "Die Konfiguration der Ablage ($kandidat) ist zugleich die der Widerrufbücher — eigene widerrufbuch.env mit eigenem Repository ist Pflicht"
-    [[ -r "$datei" ]] || { log "Hinweis: Konfiguration der Ablage $kandidat nicht lesbar — Repository-Vergleich übersprungen"; continue; }
-    zeile="$(grep -E '^RESTIC_REPOSITORY=' "$datei" | tail -n1 || true)"
-    [[ -n "$zeile" ]] || continue
-    fremd="$(repo_norm "${zeile#RESTIC_REPOSITORY=}")"
-    geprueft=$((geprueft + 1))
-    [[ -z "$fremd" || "$fremd" != "$eigen" ]] ||
-      abbruch_konfig "RESTIC_REPOSITORY ist dasselbe Repository wie die Sicherung der Ablage ($kandidat). Pflicht ist ein EIGENES Repository: das stündliche forget --prune/check sperrt es exklusiv und ließe die tägliche Sicherung scheitern (docs/BETRIEB-SICHERUNG.md §7)"
-  done
-  if ((geprueft > 0)); then
-    log "Eigenes Repository: verschieden von dem der Sicherung der Ablage"
-  else
-    log "Hinweis: keine Konfiguration der Ablage gefunden (env neben $KONFIG oder ~/.config/centric-sicherung/env) — eigenes Repository bleibt Pflicht des Betreibers"
-  fi
-}
+# Pflicht eigenes Repository und eigenes Passwort: eigenes_repository_pruefen (gemeinsam.sh, W63).
 
 # Zahl der Snapshots mit Tag widerrufbuch, Filter optional (z. B. --host X).
 # restic-Fehler beenden den Job mit CODE_RESTIC; keine Treffer = 0.
@@ -230,7 +190,7 @@ ping_senden "$ALARM_PING_URL" "/start" || true
 
 # --- 0b. eigenes Repository (Pflicht), restic-Version -------------------
 SCHRITT="konfiguration"
-eigenes_repository_pruefen
+eigenes_repository_pruefen "$KONFIG"
 SCHRITT="restic-version"
 restic_version_pruefen
 

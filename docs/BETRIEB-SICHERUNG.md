@@ -580,9 +580,14 @@ Freigabe des Betreibers; bis dahin bleibt es bei Platzhaltern und der Handkopie 
 
 1. Ziel wählen und freigeben — **eigenes Repository ist Pflicht** (z. B. eigenes Unterverzeichnis der Storage Box oder
    eigener Bucket), nie das Repository der Ablage. `restic version` ≥ 0.16.0 sicherstellen.
-2. Passwortdatei auf dem VPS ohne Anzeige anlegen — erzeugt oder verdeckt eingegeben, direkt in die Datei mit Modus 600,
-   ohne Zwischendatei (Betreiberschritte: `acc45/S6-WIDERRUFBUCH-BETREIBERSCHRITTE.md`), Kopie außer Haus;
-   `restic init` gegen das neue Repository.
+2. Passwortdatei auf dem VPS ohne Anzeige anlegen — **nur der Betreiber**, mit `geheimnis-anlegen.sh anlegen W`
+   (verdeckt `read -rs`, stdin muss ein Terminal sein, genau 40 Buchstaben/Ziffern, direkt Modus 600 ohne Zwischendatei,
+   nie überschreiben, W verschieden von K und vom Passwort der Ablage; `gegenprobe W`, `pruefen` zeigen nie einen Wert;
+   Betreiberschritte: `acc45/S6-WIDERRUFBUCH-BETREIBERSCHRITTE.md`), Kopie außer Haus im Passwortmanager.
+   Dann `widerrufbuch-init.sh` (W63): legt das eigene Repository einmal an (`restic init`, danach `cat config` und
+   `check`), nie bei gleichem Repository, gleicher Passwortdatei, gleichem Passwort wie die Ablage oder gleich K, nie ohne
+   vergleichbare Konfiguration der Ablage (Code 78); besteht es schon, kein zweites init („BESTEHT“); passt W nicht
+   zum vorhandenen Repository: Code 4, nie neu anlegen. Kontrollzeilen `KONTROLLE REPO|GETRENNT|INIT|CHECK`.
 3. `cp deploy/sicherung/widerrufbuch.env.beispiel ~/.config/centric-sicherung/widerrufbuch.env && chmod 600 …`,
    Platzhalter ersetzen (Bild-Digest wie in `env`, Repository, Passwortdatei, eigener Ping).
 4. Skript nach `~/centric-sicherung/` kopieren (mit `gemeinsam.sh`), einmal von Hand laufen lassen: Exit 0,
@@ -616,7 +621,10 @@ Snapshot-ID, ≥ 1 Snapshot und Buch, `fehlend` 0, Nachweis `check+liste+rueckho
 `widerrufbuch-probe-status.json` (`ergebnis` ok, höchstens 35 Tage alt, `live_fehlend` 0, Rollback-Gegenprobe `erkannt`
 — nach der Einrichtung also erst, wenn mindestens zwei Snapshots bestehen). Beide tragen `repo` (16 Hex der sha256 von
 `RESTIC_REPOSITORY`, nie der Wert) und müssen dasselbe nennen; lief die Probe nach dem letzten Job, muss ihr `neuester`
-dessen `snapshot_id` sein. Fehlt eine oder widerspricht sie sich: Verlustweg 503, Protokoll „Sicherungsnachweis <grund>“, `/einrichten` warnt mit dem Grund
+dessen `snapshot_id` sein. **W63:** Beide tragen `getrennt` = `repo+passwort` (Job und Probe haben Repository und
+Passwort mit der Konfiguration der Ablage verglichen, `deploy/sicherung/gemeinsam.sh` `eigenes_repository_pruefen`;
+gleich → Code 78, nicht vergleichbar → `ungeprueft`), die Probe zusätzlich `check` = `read-data` und alle drei Bücher
+(mit Löschbuch). Fehlt eine oder widerspricht sie sich: Verlustweg 503, Protokoll „Sicherungsnachweis <grund>“, `/einrichten` warnt mit dem Grund
 (`server/lib/widerrufbuchsicherung.mjs` `nachweisLage`; `pruefungen/z10-sicherungsnachweis.test.js`). Anmeldungen bleiben
 davon unberührt.
 
