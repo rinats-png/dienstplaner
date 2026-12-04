@@ -221,6 +221,10 @@ Im Verzeichnis `/opt/apps/centric-dienstplanung`, Digest aus dem Lauf
     docker compose up -d --pull never centric-dp-web
     docker compose ps            # centric-dp-web … (healthy)
 
+Compose lädt im App-Verzeichnis `compose.override.yml` ohne `-f` von selbst. Für das gebündelte Deploy nach E-8 gilt der
+ausdrückliche Aufruf aus [ABLAUF-E8-DEPLOY.md](docs/acc45/ABLAUF-E8-DEPLOY.md) (W77):
+`docker compose -f compose.yml -f compose.override.yml up -d --pull never --force-recreate centric-dp-web`.
+
 `digest-pruefen.sh` prüft Format, Eintrag und Status in der Liste, Sperre (auch
 per Präfix und auf die Bild-ID), ob das Bild lokal liegt, und ob das Label
 `org.opencontainers.image.revision` zum Commit der Liste passt. Bilder vor WP-03

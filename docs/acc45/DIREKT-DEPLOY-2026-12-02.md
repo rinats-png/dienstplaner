@@ -1,8 +1,16 @@
 
-## 7 Aktivierung (Stand: Commit siehe `C` unten) — gilt zusätzlich zu 0–6
-Variante: `C` = der in der Nachricht genannte Commit von `ccr-9d49e38c-tpomun`, `T` = die ersten 7 Zeichen. Abschnitte 0–5 laufen unverändert mit diesem `C`.
+## 7 Aktivierung (Stand: Commit siehe `C` unten)
+Variante: `C` = der in der Nachricht genannte Commit von `ccr-9d49e38c-tpomun`, `T` = die ersten 7 Zeichen.
 
-### 7a Schalter in der `.env` (nach Abschnitt 4, vor Abschnitt 5; die Neuerzeugung in 5 lädt sie)
+> **W77:** Die Teile vor §7 (Bau, Probe, Sicherung, Wechsel) stehen nicht in dieser Datei. Maßgeblich für
+> Reihenfolge, Bau auf dem VPS, Sicherung, Rückwegsatz und den Compose-Aufruf ist jetzt
+> [ABLAUF-E8-DEPLOY.md](ABLAUF-E8-DEPLOY.md) (Schritt 4); die Verweise unten zeigen dorthin.
+> Compose-Aufruf im Betrieb (`/opt/apps/centric-dienstplanung`, `compose.yml` + `compose.override.yml`):
+> `docker compose -f compose.yml -f compose.override.yml up -d --pull never --force-recreate centric-dp-web`.
+
+### 7a Schalter in der `.env` (vor dem Wechsel, ABLAUF-E8-DEPLOY.md 4f; die Neuerzeugung dort lädt sie)
+> **W77:** Dieser Abschnitt schaltet Schalter ein. Im gebündelten Deploy nach E-8 wird **kein** Schalter eingeschaltet
+> (ABLAUF-E8-DEPLOY.md 4h); `CENTRIC_KONTOWIEDERHERSTELLUNG` bleibt aus. Nur nach eigener Betreiberfreigabe verwenden.
 ```bash
 cd /opt/apps/centric-dienstplanung
 cp -p .env .env.vor-akt-$ST
@@ -15,9 +23,9 @@ grep -oE '^(RESEND_API_KEY|CENTRIC_SMTP_HOST|CENTRIC_ABSENDER|CENTRIC_MAIL_WEG|V
 ```
 Bewusst NICHT gesetzt: `CENTRIC_DATENSCHUTZLAUF` (an = löscht Personendaten; bleibt „vorschau“), `CENTRIC_KI_BR_PAUSE` (rechtlich nicht freigegeben), `CENTRIC_KETTE_AUS` (Notfall-Rückfall), `CENTRIC_ERSTLEITUNG_STRENG` (nur nach Bestandsanalyse).
 Ohne Mailweg (RESEND/SMTP + Absender) senden Registrierung, Passwort und Kontowiederherstellung keine Mail; ohne VAPID keine Push-Mitteilungen. Werte nie in Chat/Repo.
-Zurücknehmen: `cp -p .env.vor-akt-$ST .env` und Neuerzeugung wie in 5.
+Zurücknehmen: `cp -p .env.vor-akt-$ST .env` und Neuerzeugung mit dem Compose-Aufruf oben.
 
-### 8 Datensicherung an das laufende Bild anpassen (nach erfolgreichem Abschnitt 5)
+### 8 Datensicherung an das laufende Bild anpassen (nach erfolgreichem Wechsel, ABLAUF-E8-DEPLOY.md 4g)
 Das Sicherungsskript startet das Werkzeug aus dem Produktionsbild und verlangt `CENTRIC_PROD_IMAGE` als Digest-Form; für ein lokal gebautes Bild gilt die Bild-ID (`sha256:<64 hex>`).
 ```bash
 IMG=$(docker inspect centric-dp-web --format '{{.Image}}'); echo "$IMG"
@@ -41,14 +49,14 @@ printf '%s\n' "$BC" | docker run --rm -i --network none --read-only --cap-drop A
   -e CENTRIC_DATEN=/data -e CENTRIC_ZUSTAND=/zustand -v "$PWD/data:/data" -v "$PWD/zustand:/zustand" \
   -v ~/build-$ST/werkzeug:/app/werkzeug2:ro --entrypoint node centric-dp:$T /app/werkzeug2/betreiber-2fa-zuruecksetzen.mjs --ja
 unset BC; shred -u ~/zf.env
-docker compose -f compose.yml -f compose.lokal.yml up -d --pull never centric-dp-web
+docker compose -f compose.yml -f compose.override.yml up -d --pull never --force-recreate centric-dp-web
 ```
 Das Werkzeug zeigt ein neues Geheimnis; danach in der Maske mit dem ersten Code bestätigen.
-**Verwalterschlüssel (`/einrichten`) erneuern:** neuen benannten Schlüssel ausstellen, mit dem neuen den alten sperren (der eigene lässt sich nicht sperren). Jeder Aufruf braucht einen frischen Code aus der App (je ein neuer 30-s-Schritt):
+**Verwalterschlüssel (`/einrichten`) erneuern** (für die Erneuerung bei E-8 abgelöst durch `deploy/betreiber/zugaenge-erneuern.py`, E8-ZUGANGSERNEUERUNG-ABLAUF.md; künftige Ausstellungen höchstens 90 Tage nach [ENTSCHEIDUNG-BETREIBER-2026-12-04-0900.md](ENTSCHEIDUNG-BETREIBER-2026-12-04-0900.md) Nr. 5, der Server kürzt längere Angaben seit W55): neuen benannten Schlüssel ausstellen, mit dem neuen den alten sperren (der eigene lässt sich nicht sperren). Jeder Aufruf braucht einen frischen Code aus der App (je ein neuer 30-s-Schritt):
 ```bash
 read -rs -p 'ALTER Verwalterschlüssel: ' K; echo; read -rp 'Code aus der App: ' Z
 curl -sS -X POST https://app.centric-dienstplanung.de/einrichten/verwalter -H "authorization: Bearer $K" -H "x-centric-zweifaktor: $Z" \
-  -H 'content-type: application/json' -d '{"neuerName":"Betreiber 2026-12","tage":365}'      # neuer Schlüssel erscheint genau einmal
+  -H 'content-type: application/json' -d '{"neuerName":"Betreiber 2026-12","tage":90}'      # neuer Schlüssel erscheint genau einmal
 curl -sS https://app.centric-dienstplanung.de/einrichten/verwalter -H "authorization: Bearer $K" -H "x-centric-zweifaktor: <neuer Code>"   # Liste: Kennung des alten
 # mit dem NEUEN Schlüssel (K=…): alten sperren
 curl -sS -X DELETE https://app.centric-dienstplanung.de/einrichten/verwalter -H "authorization: Bearer $K" -H "x-centric-zweifaktor: <frischer Code>" \
