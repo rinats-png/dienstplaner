@@ -155,7 +155,8 @@ describe("Fachprüfung bleibt wirksam, wenn der Bestand Stempel enthält", { tim
     const { readFile } = await import("node:fs/promises");
     const src = await readFile(new URL("../server/funktionen/daten.mjs", import.meta.url), "utf8");
     const i = src.indexOf("const offen = fachpruefungOffen(zuSchreiben);");
-    const j = src.indexOf("stempelSichern(altNachId");
+    /* W131: die Kette ruft die Schritte-Fassung (Häppchen); dieselbe Stelle, dieselbe Reihenfolge. */
+    const j = src.indexOf("stempelSichernSchritte(altNachId");
     expect(i).toBeGreaterThan(-1);
     expect(j).toBeGreaterThan(i);
   });

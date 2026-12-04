@@ -100,3 +100,48 @@ Sperre nicht.
   Antwortzeit von B (anderer Betrieb) sinkt **nicht**. Eine Anfrage von B braucht mehrere Runden der Ereignisschleife und wartet
   in jeder Runde auf den nächsten Block von A (bis 2,3 s), insgesamt also etwa die Dauer von A. Das hilft erst mit Häppchen von
   wenigen Millisekunden in den Schleifen (zweiter Schritt von A) oder mit C.
+
+## 6. W131: zweiter Schritt von A (Häppchen in den Schleifen)
+- **Code:** Die großen Schleifen sind Schritte-Generatoren (`yield` alle `TAKT` = 32 Einträge). `inHaeppchen` bzw.
+  `haeppchenUhr` (`server/lib/nachgeben.mjs`) geben die Ereignisschleife nach dem Zeitbudget `HAEPPCHEN_MS` frei. Betroffen sind:
+  - Stempelprüfung `stempelWiderspruch` (samt Sichtfilter), `selbstErfassungWiderspruch` und `stempelSichern`;
+  - Gestalt `pruefeGestalt` (Längenprüfung jetzt ohne Rekursion), `kalendertagFehler`, `erfassungPauseFehler`;
+  - beim Schreiben `zerlegen`, Abdrücke (SHA-256 stückweise über denselben Text) und `scherbenKennungen`;
+  - beim Lesen `zusammensetzen`, Abdruck je Scherbe und Einfrieren;
+  - die Versionen der Antwort (`teileVersionen`, `beruehrteVersionen`).
+
+  Die synchronen Funktionen bleiben für alle anderen Aufrufer erhalten und laufen dieselben Schritte ohne Pause. Kein neuer
+  Schalter. Rückweg: der Code davor; Datenformat, Abdrücke und Antworten sind unverändert.
+- **Budget 1 ms statt 20–50 ms, gemessen:** Eine Anfrage von B braucht viele Runden der Ereignisschleife, denn jede gelesene Datei
+  ist eine. Jede Runde wartet auf ein Häppchen von A. Bei 400 × 36 (3 Läufe) lag B max bei 20 ms Budget bei 4537 ms, bei 2 ms bei
+  1077 ms und bei 1 ms bei 788 ms. Der Teil-PUT von A wird dabei kaum langsamer, weil B mehr Rechenzeit bekommt.
+- **Gleich geblieben:**
+  - Die Raumsperre gilt über die ganze Strecke; die Häppchen laufen innerhalb von `unterRaumsperre`.
+  - `w128-teilput-haeppchen` ist grün. Die Mocks umhüllen jetzt die Schritte-Fassungen. „Ohne Freigabe“ heißt dort: keine
+    Häppchen und kein `nachgeben`. Antworten und Bestand sind byte-gleich, bei gleichzeitigen PUTs und Stempeln gibt es
+    keinen stillen Verlust.
+  - Neu ist `pruefungen/w131-haeppchen-schleifen.test.js` mit 9 Tests:
+    - Gleichwertigkeit gegen die Fassungen vor W131, die in der Prüfung als Referenz abgeschrieben sind, einschließlich
+      `__proto__`, Schlüsseln ohne Datum oder mit Trennern, spätem Feld und Tiefen- bzw. Listengrenze der Längenprüfung;
+    - Budget 0 bzw. ∞;
+    - Ende zu Ende 120 × 24: größte Lücke < 150 ms. Mit dem W128-Stand war sie 252–265 ms (rot), jetzt ≈ 50 ms.
+  - `stempel-fachpruefung` sucht im Quelltext jetzt `stempelSichernSchritte(altNachId`; die Reihenfolge wird wie bisher geprüft.
+    `wp48-mutanten` (W1, T5) sucht die neuen Aufrufe. Alle 92 Mutanten sind anwendbar.
+- **Messung lokal** (`wp48-messung --abnahme`, 20 Läufe, W128 → W131):
+
+| Zelle | Schleife max | Teil-PUT p95 | Teil-PUT Median | B max | B Median |
+|---|---|---|---|---|---|
+| 150 × 36 | 725 → 41 ms | 2667 → 2250 ms | 2275 → 2058 ms | 2508 → **512 ms** | 462 → 259 ms |
+| 400 × 36 | 2319 → 219 ms | 8686 → 7163 ms | 8134 → 7032 ms | 7983 → **818 ms** | 527 → 345 ms |
+
+  B allein: 174 bzw. 162 ms max. Das Ziel „B deutlich unter 1 s“ ist bei 150 × 36 erreicht. Bei 400 × 36 liegt B mit 818 ms
+  unter 1 s, aber nicht weit darunter. Die Blockade liegt bei 41 bzw. 219 ms; bei 400 × 36 ist sie also noch knapp über 200 ms.
+- **Was synchron bleibt** (gemessen bei 400 × 36, Median):
+  - `Object.keys` der großen Sammlungen vor jeder Schleife: `erfassung` und `einstempeln` haben je 287 561 Schlüssel, das dauert
+    je 62–66 ms. Zusammen mit der Prüfung zwischen zwei `yield` entstehen die restlichen Lücken von 50–100 ms in Stempelprüfung,
+    Gestalt und `stempelSichern`.
+  - `JSON.parse` einer Scherbe: höchstens 3,13 MB, 17 ms. Der Kern hat 0,64 MB und braucht 2 ms.
+  - `JSON.stringify` beim Schreiben: 11 ms je Scherbe, 1,4 ms für den Kern. Prüfsumme und Umschlag des Journals hängen an der Zahl
+    der geschriebenen Scherben; beim Teil-PUT ist es eine.
+  - Außerhalb des Teil-PUT, ein eigener nächster Schritt: GET bzw. Voll-PUT stringifizieren den ganzen Bestand (107 MB, ≈ 0,5 s
+    je Durchgang, `bytesMerken`, Antwort). Das erste Schreiben eines ganzen Bestands bildet Journal-Prüfsumme und Umschlag am Stück.

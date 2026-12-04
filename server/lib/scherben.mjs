@@ -29,6 +29,7 @@
    ========================================================================== */
 
 import { createHash } from "node:crypto";
+import { synchron, TAKT } from "./nachgeben.mjs";
 
 /** Felder, die je Monat abgelegt werden. Alle tragen Schlüssel der
     Form "personId|JJJJ-MM-TT". */
@@ -69,42 +70,55 @@ export const kernSchluessel = (raum) => `kern:${raum}`;
  * @returns {{kern: object, scherben: Map<string, object>}}
  */
 export function zerlegen(bestand) {
+  return synchron(zerlegenSchritte(bestand));
+}
+
+/* W131 (Häppchen, lib/nachgeben.mjs): zerlegen, scherbenKennungen, zusammensetzen und der Abdruck sind auch als
+   Schritte-Generator da; `yield` bietet alle TAKT Einträge eine Pause an (inHaeppchen). Dieselben Schritte in derselben
+   Reihenfolge — die bisherigen Funktionen laufen sie ohne Pause (synchron). Object.keys und der Wert je Schlüssel statt
+   Object.entries: dieselben eigenen Schlüssel in derselben Reihenfolge, ohne das große Zwischenfeld. */
+const MASKE = TAKT - 1;
+
+/** zerlegen in Schritten (W131). */
+export function* zerlegenSchritte(bestand) {
   const scherben = new Map();
   if (!bestand || !Array.isArray(bestand.mandanten))
     return { kern: bestand, scherben };
 
-  const kern = {
-    ...bestand,
-    mandanten: bestand.mandanten.map((m) => {
-      if (!m || typeof m !== "object") return m;
-      const rest = { ...m };
-      for (const feld of MONATSFELDER) {
-        const inhalt = m[feld];
-        if (!inhalt || typeof inhalt !== "object") continue;
-        /* Im Kern bleibt ein leeres Objekt stehen, damit die Oberfläche
-           beim Zusammensetzen nichts vermisst — und damit sichtbar bleibt,
-           dass das Feld existiert. */
-        rest[feld] = {};
-        for (const [k, v] of Object.entries(inhalt)) {
-          const monat = monatVon(k);
-          if (!monat) {
-            /* Ein Schlüssel ohne erkennbares Datum bleibt im Kern. Lieber
-               eine unerwartete Form mitschleppen als sie verlieren. */
-            rest[feld][k] = v;
-            continue;
-          }
-          const id = `${m.id}::${monat}`;
-          if (!scherben.has(id)) {
-            scherben.set(id, { mandantId: m.id, monat,
-              felder: Object.fromEntries(MONATSFELDER.map((f) => [f, {}])) });
-          }
-          scherben.get(id).felder[feld][k] = v;
+  const mandanten = [];
+  let z = 0;
+  for (const m of bestand.mandanten) {
+    if (!m || typeof m !== "object") { mandanten.push(m); continue; }
+    const rest = { ...m };
+    for (const feld of MONATSFELDER) {
+      const inhalt = m[feld];
+      if (!inhalt || typeof inhalt !== "object") continue;
+      /* Im Kern bleibt ein leeres Objekt stehen, damit die Oberfläche
+         beim Zusammensetzen nichts vermisst — und damit sichtbar bleibt,
+         dass das Feld existiert. */
+      rest[feld] = {};
+      const ks = Object.keys(inhalt);
+      for (let i = 0; i < ks.length; i++) {
+        if ((++z & MASKE) === 0) yield;
+        const k = ks[i], v = inhalt[k];
+        const monat = monatVon(k);
+        if (!monat) {
+          /* Ein Schlüssel ohne erkennbares Datum bleibt im Kern. Lieber
+             eine unerwartete Form mitschleppen als sie verlieren. */
+          rest[feld][k] = v;
+          continue;
         }
+        const id = `${m.id}::${monat}`;
+        if (!scherben.has(id)) {
+          scherben.set(id, { mandantId: m.id, monat,
+            felder: Object.fromEntries(MONATSFELDER.map((f) => [f, {}])) });
+        }
+        scherben.get(id).felder[feld][k] = v;
       }
-      return rest;
-    }),
-  };
-  return { kern, scherben };
+    }
+    mandanten.push(rest);
+  }
+  return { kern: { ...bestand, mandanten }, scherben };
 }
 
 /**
@@ -113,7 +127,13 @@ export function zerlegen(bestand) {
  * @returns {Set<string>}
  */
 export function scherbenKennungen(bestand) {
+  return synchron(scherbenKennungenSchritte(bestand));
+}
+
+/** scherbenKennungen in Schritten (W131). */
+export function* scherbenKennungenSchritte(bestand) {
   const ids = new Set();
+  let z = 0;
   if (!bestand || !Array.isArray(bestand.mandanten)) return ids;
   for (const m of bestand.mandanten) {
     if (!m || typeof m !== "object") continue;
@@ -121,6 +141,7 @@ export function scherbenKennungen(bestand) {
       const inhalt = m[feld];
       if (!inhalt || typeof inhalt !== "object") continue;
       for (const k of Object.keys(inhalt)) {
+        if ((++z & MASKE) === 0) yield;
         const monat = monatVon(k);
         if (monat) ids.add(`${m.id}::${monat}`);
       }
@@ -155,6 +176,11 @@ export function gleicheEintraege(a, b) {
  * Die Oberfläche bekommt genau das, was sie vorher auch bekam.
  */
 export function zusammensetzen(kern, scherbenListe) {
+  return synchron(zusammensetzenSchritte(kern, scherbenListe));
+}
+
+/** zusammensetzen in Schritten (W131): eine Pause höchstens zwischen zwei Scherben bzw. Feldern. */
+export function* zusammensetzenSchritte(kern, scherbenListe) {
   if (!kern || !Array.isArray(kern.mandanten)) return kern;
 
   /* Nach Betrieb bündeln, damit je Mandant nur einmal gearbeitet wird. */
@@ -165,23 +191,22 @@ export function zusammensetzen(kern, scherbenListe) {
     jeMandant.get(s.mandantId).push(s);
   }
 
-  return {
-    ...kern,
-    mandanten: kern.mandanten.map((m) => {
-      if (!m || typeof m !== "object") return m;
-      const meine = jeMandant.get(m.id);
-      if (!meine || !meine.length) return m;
-      const zusammen = { ...m };
-      for (const feld of MONATSFELDER) {
-        if (SPAETE_FELDER.has(feld) && !(feld in m)
-          && !meine.some((s) => s.felder && s.felder[feld] && Object.keys(s.felder[feld]).length)) continue;
-        const ziel = { ...(m[feld] || {}) };
-        for (const s of meine) Object.assign(ziel, (s.felder || {})[feld] || {});
-        zusammen[feld] = ziel;
-      }
-      return zusammen;
-    }),
-  };
+  const mandanten = [];
+  for (const m of kern.mandanten) {
+    if (!m || typeof m !== "object") { mandanten.push(m); continue; }
+    const meine = jeMandant.get(m.id);
+    if (!meine || !meine.length) { mandanten.push(m); continue; }
+    const zusammen = { ...m };
+    for (const feld of MONATSFELDER) {
+      if (SPAETE_FELDER.has(feld) && !(feld in m)
+        && !meine.some((s) => s.felder && s.felder[feld] && Object.keys(s.felder[feld]).length)) continue;
+      const ziel = { ...(m[feld] || {}) };
+      for (const s of meine) { Object.assign(ziel, (s.felder || {})[feld] || {}); yield; }
+      zusammen[feld] = ziel;
+    }
+    mandanten.push(zusammen);
+  }
+  return { ...kern, mandanten };
 }
 
 /**
@@ -199,6 +224,25 @@ export function zusammensetzen(kern, scherbenListe) {
 export function abdruck(scherbe) {
   if (!scherbe) return "";
   return praefix(abdruckText(scherbe));
+}
+
+/**
+ * Derselbe Abdruck in Schritten (W131): der Hash wird stückweise über genau den Text von abdruckText gerechnet
+ * (SHA-256 über die aneinandergereihten Stücke = SHA-256 über den ganzen Text), ohne den ganzen Text zu bauen.
+ * @returns {Generator<void, string, void>}
+ */
+export function* abdruckSchritte(scherbe) {
+  if (!scherbe) return "";
+  const h = createHash("sha256");
+  let puffer = "";
+  let z = 0;
+  for (const stueck of abdruckStuecke(scherbe)) {
+    puffer += stueck;
+    if (puffer.length >= 65536) { h.update(puffer); puffer = ""; }
+    if ((++z & MASKE) === 0) yield;
+  }
+  h.update(puffer);
+  return h.digest("hex").slice(0, 32);
 }
 
 /** Der Abdruck des Kerns: SHA-256-Präfix seines JSON-Texts (vorher der Text selbst). */
@@ -251,15 +295,26 @@ function schluesselText(k) {
     leerem Feld haben denselben Abdruck, und Vermerke vor WP-16 bleiben gültig. */
 export function abdruckText(scherbe) {
   if (!scherbe) return "";
-  const teile = [];
+  let text = "";
+  for (const stueck of abdruckStuecke(scherbe)) text += stueck;
+  return text;
+}
+
+/** Die Stücke des Abdrucktexts in ihrer Reihenfolge (W131): aneinandergereiht ergeben sie genau abdruckText — Felder mit
+    „|“ getrennt, je Feld „feld:anzahl:“ und die Einträge mit „,“ getrennt. abdruckSchritte hasht sie stückweise. */
+function* abdruckStuecke(scherbe) {
+  let erstes = true;
   for (const feld of MONATSFELDER) {
     const inhalt = (scherbe.felder || {})[feld] || {};
     const schluessel = Object.keys(inhalt).sort();
     if (!schluessel.length && SPAETE_FELDER.has(feld)) continue;
-    teile.push(`${feld}:${schluessel.length}:`
-      + schluessel.map((k) => `${schluesselText(k)}=${JSON.stringify(inhalt[k])}`).join(","));
+    yield `${erstes ? "" : "|"}${feld}:${schluessel.length}:`;
+    erstes = false;
+    for (let i = 0; i < schluessel.length; i++) {
+      const k = schluessel[i];
+      yield `${i ? "," : ""}${schluesselText(k)}=${JSON.stringify(inhalt[k])}`;
+    }
   }
-  return teile.join("|");
 }
 
 /**

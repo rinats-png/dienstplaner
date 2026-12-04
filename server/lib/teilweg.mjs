@@ -24,6 +24,7 @@
 import { createHash } from "node:crypto";
 import { BETRIEB } from "./sicht.mjs";
 import { MONATSFELDER, monatVon } from "./scherben.mjs";
+import { synchron, TAKT } from "./nachgeben.mjs";
 
 export const TEILWEG_FORMAT = 1;
 
@@ -177,21 +178,34 @@ export function sichtBetrieb(sicht, mandantId) {
 
 /** Versionen aller Segmente der Sicht (2.3 „Fähigkeit"): Kernfelder und Monatsscherben. */
 export function teileVersionen(sicht, mandantId) {
+  return synchron(teileVersionenSchritte(sicht, mandantId));
+}
+
+/* W131 (Häppchen, lib/nachgeben.mjs): Versionen und Monatsinhalte auch als Schritte-Generator — `yield` bietet alle TAKT
+   Einträge bzw. nach jedem Segment eine Pause an; dieselben Werte in derselben Reihenfolge. */
+const MASKE = TAKT - 1;
+
+/** teileVersionen in Schritten (W131). */
+export function* teileVersionenSchritte(sicht, mandantId) {
   const m = sichtBetrieb(sicht, mandantId);
   if (!m) return {};
   const aus = {};
-  for (const feld of Object.keys(m)) if (KERNFELDER.includes(feld)) aus[`kern:${feld}`] = version(m[feld]);
-  for (const [monat, inhalt] of monatsInhalte(m)) aus[`${mandantId}::${monat}`] = version(inhalt);
+  for (const feld of Object.keys(m)) if (KERNFELDER.includes(feld)) { aus[`kern:${feld}`] = version(m[feld]); yield; }
+  for (const [monat, inhalt] of yield* monatsInhalte(m)) { aus[`${mandantId}::${monat}`] = version(inhalt); yield; }
   return aus;
 }
 
-/** Monat → { abweichungen: {…}, erfassung: {…} } aus der Sicht (nur die Zellfelder). */
-function monatsInhalte(m, nur = null) {
+/** Monat → { abweichungen: {…}, erfassung: {…} } aus der Sicht (nur die Zellfelder). In Schritten (W131). */
+function* monatsInhalte(m, nur = null) {
   const je = new Map();
+  let z = 0;
   for (const feld of ZELLFELDER) {
     const w = m[feld];
     if (!w || typeof w !== "object" || Array.isArray(w)) continue;
-    for (const [k, v] of Object.entries(w)) {
+    const ks = Object.keys(w);
+    for (let i = 0; i < ks.length; i++) {
+      if ((++z & MASKE) === 0) yield;
+      const k = ks[i], v = w[k];
       const monat = monatVon(k) || "ohne";
       if (nur && !nur.has(monat)) continue;
       if (!je.has(monat)) je.set(monat, Object.fromEntries(ZELLFELDER.map((f) => [f, {}])));
@@ -203,12 +217,17 @@ function monatsInhalte(m, nur = null) {
 
 /** Versionen nur der berührten Segmente (Antwort 200). */
 export function beruehrteVersionen(sicht, mandantId, beruehrt) {
+  return synchron(beruehrteVersionenSchritte(sicht, mandantId, beruehrt));
+}
+
+/** beruehrteVersionen in Schritten (W131). */
+export function* beruehrteVersionenSchritte(sicht, mandantId, beruehrt) {
   const m = sichtBetrieb(sicht, mandantId);
   if (!m) return {};
   const aus = {};
   for (const feld of beruehrt.kern) aus[`kern:${feld}`] = version(m[feld]);
   const monate = new Set(beruehrt.monate);
-  const inhalte = monatsInhalte(m, monate);
+  const inhalte = yield* monatsInhalte(m, monate);
   for (const monat of monate) aus[`${mandantId}::${monat}`] = version(inhalte.get(monat) || Object.fromEntries(ZELLFELDER.map((f) => [f, {}])));
   return aus;
 }

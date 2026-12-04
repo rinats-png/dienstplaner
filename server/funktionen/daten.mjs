@@ -26,7 +26,8 @@ import { schutzKonfliktMitteilungen, schutzEntferntAnzahl } from "../lib/bestaet
 import { fachpruefungUebermittlungAsync, sperreAntwort, strukturAenderung, strukturBremse, letzteLaufzeit,
   wiederherstellungsPruefung, wiederherstellungsBerichtZeile, WIEDERHERSTELLEN_GRENZEN } from "../lib/schutzdurchsetzung.mjs";
 import { pruefeGestalt, schrumpfung, SICHERUNGSSCHWELLE, mandantenKennungenGeprueft, uebergabenAngleichen,
-  personenAngleichen, personenFehler, dienstartenFehler, dienstartenAngleichen, kalendertagFehler, erfassungPauseFehler } from "../lib/gestalt.mjs";
+  personenAngleichen, personenFehler, dienstartenFehler, dienstartenAngleichen, kalendertagFehlerSchritte, erfassungPauseFehlerSchritte,
+  pruefeGestaltSchritte } from "../lib/gestalt.mjs";
 import { einheitenBedarfAngleichen, einheitenBedarfFehler } from "../lib/einheitsbedarf.mjs";
 import { einsatzbereicheAngleichen } from "../lib/einsatzbereiche.mjs";
 import { ablageSchluessel, altHash } from "../lib/codes.mjs";
@@ -60,8 +61,8 @@ import "../lib/schichtmodell-wirkung.mjs";
 import { vollsichtSchichtmodelle, schichtfolgeFuerSicht, abweichungenTeilrollen } from "../lib/schichtfolge-teilrollen.mjs";
 import { ABSCHLUSS_SEGMENT_AKTIONEN, ABSCHLUSS_VERSUCHE, abschlussAuswahl, abschlussTeile } from "../lib/abschluss-segmentweise.mjs";
 import { loeschlaufRecht, loeschlaufFormFehler, loeschlaufVorbereiten, ohneWirkung } from "../lib/loeschlauf.mjs";
-import { nachgeben } from "../lib/nachgeben.mjs";
-import { TEILWEG_FORMAT, teileFormFehler, teileAnwenden, teileVersionen, sichtBetrieb, beruehrteVersionen, rumpfAbdruck, anfragePruefen, anfrageMerken, anfragenAufraeumen } from "../lib/teilweg.mjs";
+import { nachgeben, inHaeppchen } from "../lib/nachgeben.mjs";
+import { TEILWEG_FORMAT, teileFormFehler, teileAnwenden, teileVersionenSchritte, sichtBetrieb, beruehrteVersionenSchritte, rumpfAbdruck, anfragePruefen, anfrageMerken, anfragenAufraeumen } from "../lib/teilweg.mjs";
 import { bestandLesen, bestandLesenStreng, bestandKernLesenStreng, bestandLesenAuswahlStreng, bestandSchreiben, teileSchreiben, raumBelegt, unterRaumsperre, unveraenderteScherben,
   bestandSchnappschussAuswahl, standUnveraendert, SPERRE_ZEITGRENZE, SPERRE_GESTOPPT, BESTAND_UNLESBAR, wirkungsbeginnBeobachten } from "../lib/bestand.mjs";
 import { geoUrteil, bestandStandorteFehler, bestandDienstartOrtFehler } from "../lib/geo.mjs";
@@ -85,7 +86,8 @@ import { rechnungenPruefen, rechnungAltform, altformFehler } from "../lib/rechnu
 import { vertragsstandVon, paketAenderungen } from "../lib/paketstand.mjs";
 import { auswertungHolen } from "../lib/br-auswertung.mjs";
 import { bestandKleingruppeFehler, KLEINGRUPPE_UNGUELTIG_CODE } from "../lib/kleingruppe.mjs";
-import { stempelWiderspruch, stempelSichern, korrekturAnhaengen, selbstErfassungWiderspruch, SELBSTKORREKTUR } from "../lib/stempelintegritaet.mjs";
+import { korrekturAnhaengen, SELBSTKORREKTUR,
+  stempelWiderspruchSchritte, stempelSichernSchritte, selbstErfassungWiderspruchSchritte } from "../lib/stempelintegritaet.mjs";
 import { antragStellen, antragEntscheiden, KORREKTUR_BETREIBER_GRUND } from "../lib/korrekturworkflow.mjs";
 import { KRANK_SCHRITTE, krankSchrittErlaubt, krankmeldungMelden, krankmeldungSchritt, krankProtokollZeilen,
   krankmeldungMitteilungen, krankBenachrichtigungZeilen } from "../lib/krankmeldung.mjs";
@@ -1793,10 +1795,11 @@ async function behandeln(req, context, ctx) {
       /* WP-48.3: Fähigkeit der Teilspeicherung — nur mit Schalter, nur mit Epoche (ein Altbestand ohne Epoche
          bekommt sie beim nächsten vollen Schreiben), nur für Rollen, die den Teilweg nutzen dürfen. Versionen
          über die SICHT dieser Rolle, nie über verborgene Daten. */
-      const teileG = teilwegNutzbar(s) && mit.epoche ? (() => {
+      /* W131: die Versionen in Häppchen (lib/nachgeben.mjs) — dieselben Werte. */
+      const teileG = teilwegNutzbar(s) && mit.epoche ? await (async () => {
         const roh = eigenerMandant(angeglichenG, s);
         return roh && typeof roh.id === "string"
-          ? { format: TEILWEG_FORMAT, epoche: mit.epoche, versionen: teileVersionen(sichtG, roh.id) } : undefined;
+          ? { format: TEILWEG_FORMAT, epoche: mit.epoche, versionen: await inHaeppchen(teileVersionenSchritte(sichtG, roh.id)) } : undefined;
       })() : undefined;
       return antwort({ bestand: sichtG, etag: mit.stand, ...(teileG ? { teile: teileG } : {}),
         rolle: s.rolle, person: s.person, betrieb: s.betrieb, name: s.name,
@@ -2004,7 +2007,7 @@ async function behandeln(req, context, ctx) {
               `Teilweg: ${a.konflikt.kern.length} Kernfeld(er), ${a.konflikt.zellen.length} Zelle(n)`, wer);
             return antwort({ fehler: "konflikt", code: "TEILE_KONFLIKT",
               text: "Jemand anderes hat inzwischen dieselben Angaben geändert. Es wurde nichts geändert.",
-              konflikt: a.konflikt, epoche: jetzt.epoche, versionen: teileVersionen(sichtT, teilMandant) }, 409);
+              konflikt: a.konflikt, epoche: jetzt.epoche, versionen: await inHaeppchen(teileVersionenSchritte(sichtT, teilMandant)) }, 409);
           }
           bestand = a.virtuell;
           etag = jetzt.stand;
@@ -2099,7 +2102,8 @@ async function behandeln(req, context, ctx) {
         };
         for (const [id, gesendet] of gesendetNachId) {
           await nachgeben();                                                // W128: Phasengrenze
-          const w = stempelWiderspruch(altNachId.get(id) || null, gesendet, voll ? stempelO : { ...stempelO, sichtbar: sichtbarIn(id) });
+          /* W131: in Häppchen (lib/nachgeben.mjs) — dieselbe Prüfung, die Ereignisschleife bleibt dazwischen frei. */
+          const w = await inHaeppchen(stempelWiderspruchSchritte(altNachId.get(id) || null, gesendet, voll ? stempelO : { ...stempelO, sichtbar: sichtbarIn(id) }));
           if (w) {
             /* WP-16b: Der Schlüssel (Person|Tag) steht nicht im Text der Spur; der Tag steht im eigenen Feld (nur
                Auskunft nach Art. 15), die Betreiber-Lage zeigt ihn nicht (spurFuerBetreiber). */
@@ -2118,7 +2122,7 @@ async function behandeln(req, context, ctx) {
             const personenSE = new Map(((altSE && Array.isArray(altSE.personen)) ? altSE.personen : []).filter((p) => p && typeof p === "object").map((p) => [String(p.id), p]));
             const eigenSE = (pid) => (ichSE !== null ? gleicheIdentitaet(altSE || gesendet, ichSE, pid)
               : entscheidetKorrekturen(personenSE.get(String(pid)), stempelO.heute));
-            const ws = selbstErfassungWiderspruch(altSE, gesendet, eigenSE, { heute: stempelO.heute });
+            const ws = await inHaeppchen(selbstErfassungWiderspruchSchritte(altSE, gesendet, eigenSE, { heute: stempelO.heute }));
             if (ws) {
               const tagSE = typeof ws.schluessel === "string" ? (ws.schluessel.split("|")[1] || "") : "";
               await protokoll("schreiben", ks, "abgewiesen", `Ist-Zeit in eigener Sache: ${SELBSTKORREKTUR}`, { ...wer, tag: tagSE });
@@ -2128,8 +2132,8 @@ async function behandeln(req, context, ctx) {
             }
             /* W78 F4 Nacharbeit (Opus 1): die Ist-Zeit von Leitung/Planung ändert über das Speichern nur, wer selbst alt genug ist. */
             if (ichSE !== null) {
-              const wn = selbstErfassungWiderspruch(altSE, gesendet, (pid) => entscheidetKorrekturen(personenSE.get(String(pid)), stempelO.heute),
-                { heute: stempelO.heute });
+              const wn = await inHaeppchen(selbstErfassungWiderspruchSchritte(altSE, gesendet,
+                (pid) => entscheidetKorrekturen(personenSE.get(String(pid)), stempelO.heute), { heute: stempelO.heute }));
               if (wn && !(await sitzungEntscheidetAlt(store, altSE || gesendet, s, s0))) {
                 const tagN = typeof wn.schluessel === "string" ? (wn.schluessel.split("|")[1] || "") : "";
                 await protokoll("schreiben", ks, "abgewiesen", `Ist-Zeit: ${ENTSCHEIDENDE_NEU}`, { ...wer, tag: tagN });
@@ -2268,7 +2272,7 @@ async function behandeln(req, context, ctx) {
            gibt (2026-02-30) oder der nicht die Form JJJJ-MM-TT hat (2026-2-3), ist 422 — nur diese
            Anfrage. Gespeicherte Alteinträge bleiben unverändert speicherbar (weder normalisiert noch gefiltert noch
            gelöscht) und blockieren keine unabhängigen Speichervorgänge. Voll- und Teilweg, nach der Rechteprüfung. */
-        const ktS = kalendertagFehler(zuSchreiben, jetzt ? jetzt.bestand : null);
+        const ktS = await inHaeppchen(kalendertagFehlerSchritte(zuSchreiben, jetzt ? jetzt.bestand : null));   // W131
         if (ktS) {
           await protokoll("schreiben", ks, "abgewiesen", `Gestalt: ${ktS.code}`, wer);
           return antwort({ fehler: "Diesen Kalendertag gibt es nicht.", code: ktS.code,
@@ -2277,7 +2281,7 @@ async function behandeln(req, context, ctx) {
         /* WP-14c-Nachbesserung: Eine NEUE oder GEÄNDERTE Ist-Zeit mit ungültiger Pause (negativ, Text, über PAUSE_MAX,
            so lang wie die Anwesenheit) ist 422 — sie zählte sonst still als mehr oder als 0 h Arbeitszeit. Alteinträge
            bleiben unverändert speicherbar (P2-16). Voll- und Teilweg, nach der Rechteprüfung. */
-        const paS = erfassungPauseFehler(zuSchreiben, jetzt ? jetzt.bestand : null);
+        const paS = await inHaeppchen(erfassungPauseFehlerSchritte(zuSchreiben, jetzt ? jetzt.bestand : null));   // W131
         if (paS) {
           await protokoll("schreiben", ks, "abgewiesen", `Gestalt: ${paS.code}`, wer);
           return antwort({ fehler: "Die Pause einer Ist-Zeit ist ungültig.", code: paS.code,
@@ -2324,13 +2328,16 @@ async function behandeln(req, context, ctx) {
            kennt; in den übrigen entscheidet der Drei-Wege-Abgleich. */
         {
           let geloescht = 0;
-          zuSchreiben = { ...zuSchreiben, mandanten: (zuSchreiben.mandanten || []).map((x) => {
-            if (!x || typeof x !== "object") return x;
-            const r = stempelSichern(altNachId.get(x.id) || null, gesendetNachId.get(x.id), x, stempelO);
+          /* W131: je Mandant in Häppchen (lib/nachgeben.mjs); Reihenfolge und Ergebnis wie bisher (map). */
+          const gesichert = [];
+          for (const x of (zuSchreiben.mandanten || [])) {
+            if (!x || typeof x !== "object") { gesichert.push(x); continue; }
+            const r = await inHaeppchen(stempelSichernSchritte(altNachId.get(x.id) || null, gesendetNachId.get(x.id), x, stempelO));
             geloescht += r.geloescht;
             stempelVerworfen += r.verworfen;
-            return r.mandant;
-          }) };
+            gesichert.push(r.mandant);
+          }
+          zuSchreiben = { ...zuSchreiben, mandanten: gesichert };
           /* B-N3: Das Löschen abgelaufener Stempel per Speichern (Löschlauf der Leitung, geloescht)
              ist bewusst nicht an den Modus des Datenschutzlaufs gekoppelt: Der Modus steuert den
              täglichen Lauf des Servers; die Leitung löscht in der Oberfläche von Hand, wenn die Frist
@@ -2496,7 +2503,7 @@ async function behandeln(req, context, ctx) {
         }
 
         await nachgeben();                                                  // W128: Phasengrenze
-        const form = pruefeGestalt(zuSchreiben, { vorher: jetzt ? jetzt.bestand : null });
+        const form = await inHaeppchen(pruefeGestaltSchritte(zuSchreiben, { vorher: jetzt ? jetzt.bestand : null }));   // W131
         await nachgeben();                                                  // W128: Phasengrenze
         if (!form.ok) {
           await protokoll("schreiben", ks, "abgewiesen", `Gestalt: ${form.grund}`, wer);
@@ -2605,7 +2612,7 @@ async function behandeln(req, context, ctx) {
         if (teilweg) {
           const sichtN = bestandFuerAntwort(personenAngleichen(zuSchreiben), s);
           teilAntwort = { ok: true, etag: erg.stand, epoche: erg.epoche || teilEpoche,
-            versionen: beruehrteVersionen(sichtN, teilMandant, teilBeruehrt), zusammengefuehrt: false,
+            versionen: await inHaeppchen(beruehrteVersionenSchritte(sichtN, teilMandant, teilBeruehrt)), zusammengefuehrt: false,
             ...(stempelVerworfen ? { hinweis: `${stempelVerworfen} Einträge jenseits der Aufbewahrungsfrist waren schon gelöscht und wurden aus der älteren Kopie nicht übernommen. Bitte neu laden.` } : {}) };
           await anfrageMerken(store, s.bestand, teilSitzung, rumpf.anfrage, teilAbdruck, teilAntwort).catch(async (e) => {
             await protokoll("fehler", ks, "teilanfrage-vermerk", String(e && e.message || e).slice(0, 200)).catch(() => {});

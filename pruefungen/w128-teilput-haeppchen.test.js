@@ -27,16 +27,19 @@ const spur = { an: false, ereignisse: /** @type {{f: string, tick: number}[]} */
 let ticks = 0;
 const vermerk = (f) => { if (spur.an) spur.ereignisse.push({ f, tick: ticks }); };
 const umhuellen = (f, fn) => (...a) => { vermerk(f); const r = fn(...a); vermerk(`${f}:ende`); return r; };
+/* W131: Die Kette ruft die Schritte-Fassungen (Generator, lib/nachgeben.mjs inHaeppchen). Vermerkt wird beim ersten
+   und nach dem letzten Schritt — dieselbe Phase wie vorher die synchrone Funktion. */
+const umhuellenSchritte = (f, gen) => function* (...a) { vermerk(f); const r = yield* gen(...a); vermerk(`${f}:ende`); return r; };
 
 vi.mock("../server/lib/stempelintegritaet.mjs", async (orig) => {
   const o = await orig();
-  return { ...o, stempelWiderspruch: umhuellen("stempelWiderspruch", o.stempelWiderspruch),
-    selbstErfassungWiderspruch: umhuellen("selbstErfassungWiderspruch", o.selbstErfassungWiderspruch),
-    stempelSichern: umhuellen("stempelSichern", o.stempelSichern) };
+  return { ...o, stempelWiderspruchSchritte: umhuellenSchritte("stempelWiderspruch", o.stempelWiderspruchSchritte),
+    selbstErfassungWiderspruchSchritte: umhuellenSchritte("selbstErfassungWiderspruch", o.selbstErfassungWiderspruchSchritte),
+    stempelSichernSchritte: umhuellenSchritte("stempelSichern", o.stempelSichernSchritte) };
 });
 vi.mock("../server/lib/gestalt.mjs", async (orig) => {
   const o = await orig();
-  return { ...o, pruefeGestalt: umhuellen("pruefeGestalt", o.pruefeGestalt) };
+  return { ...o, pruefeGestaltSchritte: umhuellenSchritte("pruefeGestalt", o.pruefeGestaltSchritte) };
 });
 vi.mock("../server/lib/rechte.mjs", async (orig) => {
   const o = await orig();
@@ -48,16 +51,20 @@ vi.mock("../server/lib/teilweg.mjs", async (orig) => {
 });
 vi.mock("../server/lib/scherben.mjs", async (orig) => {
   const o = await orig();
-  return { ...o, zerlegen: umhuellen("zerlegen", o.zerlegen) };
+  return { ...o, zerlegenSchritte: umhuellenSchritte("zerlegen", o.zerlegenSchritte) };
 });
 vi.mock("../server/lib/bestand.mjs", async (orig) => {
   const o = await orig();
   return { ...o, bestandLesenStreng: async (...a) => { const r = await o.bestandLesenStreng(...a); vermerk("gelesen"); return r; } };
 });
-/* Bisheriger Pfad für den Vergleich: dieselbe Kette ohne Freigabe der Ereignisschleife. */
+/* Bisheriger Pfad für den Vergleich: dieselbe Kette ohne Freigabe der Ereignisschleife (W131: auch keine Häppchen —
+   die Schritte laufen ohne Pause durch, wie die synchronen Funktionen). */
 vi.mock("../server/lib/nachgeben.mjs", async (orig) => {
   const o = await orig();
-  return { ...o, nachgeben: () => (globalThis.__w128OhneNachgeben ? Promise.resolve() : o.nachgeben()) };
+  const ohne = () => !!globalThis.__w128OhneNachgeben;
+  return { ...o, nachgeben: () => (ohne() ? Promise.resolve() : o.nachgeben()),
+    inHaeppchen: (it, opt) => (ohne() ? Promise.resolve(o.synchron(it)) : o.inHaeppchen(it, opt)),
+    haeppchenUhr: (opt) => { const u = o.haeppchenUhr(opt); return () => (ohne() ? Promise.resolve() : u()); } };
 });
 
 const WIRT = "127.0.0.1:3000";

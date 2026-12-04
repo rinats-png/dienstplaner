@@ -128,7 +128,7 @@ export const MUTANTEN = [
   { id: "T4", was: "ungültiges Datum im Zellschlüssel zugelassen", datei: "server/lib/teilweg.mjs",
     ersetzungen: [["if (!m || !datumGueltig(m[2], m[3], m[4]))", "if (!m)"]], pruefungen: TEILWEG },
   { id: "T5", was: "Versionen über ungefilterte Daten (Seitenkanal)", datei: "server/funktionen/daten.mjs",
-    ersetzungen: [["versionen: teileVersionen(sichtG, roh.id) }", "versionen: teileVersionen(angeglichenG, roh.id) }"]], pruefungen: TEILWEG },
+    ersetzungen: [["versionen: await inHaeppchen(teileVersionenSchritte(sichtG, roh.id)) }", "versionen: await inHaeppchen(teileVersionenSchritte(angeglichenG, roh.id)) }"]], pruefungen: TEILWEG },
   { id: "T6", was: "Epoche ignoriert", datei: "server/funktionen/daten.mjs",
     ersetzungen: [["|| jetzt.epoche !== rumpf.epoche) {", ") {"]], pruefungen: TEILWEG },
   { id: "T7", was: "Kernfeld null als Löschung zugelassen", datei: "server/lib/teilweg.mjs",
@@ -179,7 +179,7 @@ export const MUTANTEN = [
     ersetzungen: [["    if (new Set(ids).size !== ids.length) return null;", "    if (ids.filter((x) => x === m.id).length !== 1) return null;"]], pruefungen: ABSCHLUSS },
   /* --- WP-48.9: aktiver Weg ohne Schalter (Voll-PUT, zusammenfuehren, Kette) --- */
   { id: "W1", was: "Voll-PUT: Stempel-Integrität nicht geprüft", datei: "server/funktionen/daten.mjs",
-    ersetzungen: [["const w = stempelWiderspruch(altNachId.get(id) || null, gesendet,", "const w = false && stempelWiderspruch(altNachId.get(id) || null, gesendet,"]], pruefungen: AKTIV },
+    ersetzungen: [["const w = await inHaeppchen(stempelWiderspruchSchritte(altNachId.get(id) || null, gesendet,", "const w = false && await inHaeppchen(stempelWiderspruchSchritte(altNachId.get(id) || null, gesendet,"]], pruefungen: AKTIV },
   { id: "W2", was: "Voll-PUT: Monatsabschluss-Sperre nicht geprüft", datei: "server/funktionen/daten.mjs",
     ersetzungen: [["const wa = abschlussWiderspruch(altNachId.get(id) || null, gesendet, stempelO);", "const wa = false && abschlussWiderspruch(altNachId.get(id) || null, gesendet, stempelO);"]], pruefungen: AKTIV },
   { id: "W3", was: "Voll-PUT: ohne ETag auf vorhandenem Bestand erlaubt (stilles Überschreiben)", datei: "server/funktionen/daten.mjs",
