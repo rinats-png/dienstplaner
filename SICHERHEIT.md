@@ -171,6 +171,31 @@ ist Absicht und setzt voraus, dass Caddy TLS beendet.
 5. **Branch-Schutz** auf GitHub ist Einstellungssache des Kontos und
    nicht aus dem Repository heraus erzwingbar. Empfohlen: `main` nur
    über Pull Request mit grüner Prüfung.
+6. **Raten von Zugangscodes im ungünstigsten Fall (W120).** Ausgewertet
+   wird jeder Fehlversuch über die Bremse `anmelden` und jede Anfrage
+   während einer Sperre, solange die Durchlässigkeit gilt.
+   - **Je Herkunft** (IPv4-Adresse bzw. /64) sind das höchstens 16
+     Rateversuche je Sperre: 8 frei, dann 8 Sperrversuche. Die Sperre
+     verdoppelt sich von 300 s bis 7200 s. Das ergibt höchstens 64 in der
+     ersten Stunde und danach 8 je Stunde.
+   - **Im ganzen Dienst** gelten 400 Fehlversuche je 5 min (genau
+     gezählt, seit W118) und 1200 Sperrversuche je 5 min. Die
+     Sperrversuche zählen gewichtet, je festem Fenster aber höchstens
+     1200. Zusammen sind das höchstens 19 200 Rateversuche je Stunde.
+   - **Je Raum** gibt es für das Raten keine eigene Grenze, und es braucht
+     keine: Ein falscher Code gehört zu keinem Raum, jeder Versuch rät
+     gegen alle Codes zugleich.
+
+   Bei 26¹² ≈ 9,5 · 10¹⁶ möglichen Codes (rund 56 Bit) ergibt das im Jahr
+   etwa 1,8 · 10⁻⁹ je gültigem Code (19 200 · 8760 / 26¹²). Bei 10 000
+   gültigen Codes ist im ungünstigsten Dauerangriff mit rund
+   1,8 · 10⁻⁵ Treffern im Jahr zu rechnen.
+
+   Die Lastbremse `anmelden-code` (20 je 5 min) greift erst nach einem
+   gültigen Code und begrenzt nur die Anmeldungen mit einem bekannten
+   Code. Dass sie gewichtet zählt (bis knapp das Doppelte im gleitenden
+   Fenster), ist deshalb kein Raterisiko und bleibt so. Dasselbe gilt für
+   `anmelden-erfolg`, `stempeln` und `stempeln-raum`.
 
 ## Vor jeder Auslieferung
 

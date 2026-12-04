@@ -232,7 +232,13 @@ auch über eine volle Stunde oder fünf Minuten hinweg. Bewusst **gewichtet** z�
 (`REDIS_REST_URL`, Vorgabe aus). Sie rechnen das vorige feste Fenster anteilig mit (1 − Anteil). Deshalb lassen sie an der
 Fenstergrenze etwas durch: Direkt nach der Grenze geht ein Versuch mehr durch. Bei einem Schub kurz vor der Grenze sind es über ein
 gleitendes Fenster im ungünstigsten Fall knapp doppelt so viele, wie die Grenze nennt. Bei gleichmäßigem Aufkommen gilt die Grenze
-genau. Für Lastgrenzen und den Notbetrieb ist das hingenommen und wird nicht umgebaut.
+genau. Für Lastgrenzen und den Notbetrieb ist das hingenommen und wird nicht umgebaut. Gewichtet zählt auch der Dienst-Deckel der
+Sperrversuche (1200 je 5 min). Er kommt aber je festem Fenster nicht über seine Grenze, und die Stundensumme bleibt gleich.
+
+W120: Die Lastbremse `anmelden-code` greift erst nach einem gültigen Code. Sie bremst kein Raten, deshalb ist ihre gewichtete Zählung
+kein Raterisiko. Die Obergrenzen für das Raten (16 je Sperre und Herkunft, höchstens 19 200 je Stunde im ganzen Dienst) und ihre
+Einordnung zur Code-Entropie stehen in `SICHERHEIT.md`, „Verbleibende Risiken“ Nr. 6. Gepinnt sind sie durch
+`pruefungen/w120-code-raten.test.js`.
 
 **IPv6 zählt je /64** (Geräte wechseln ihre Adresse darin frei). Das gilt für ALLE Bremsen, die je Herkunft zählen — Zugangscode, Konto-Anmeldung,
 Registrierung, Einrichten, Demo und der zweite Faktor —, nicht nur für die Anmeldung mit Zugangscode: Ein /64 ist wie eine IPv4-Adresse hinter
