@@ -57,6 +57,7 @@ import { kanalStarten, haltObergrenze, HALT_ORDNER } from "./server/lib/schreibh
 import { vertrauteListe, herkunftBestimmen, xffOhneVertrauenMelden, adresseFuersProtokoll } from "./server/lib/schutz.mjs";
 /* IMP-6 Planwirkung: Quelle der Planrechnung = CENTRIC_SCHICHTMODELL_WIRKUNG (Vorgabe aus; je Aufruf gelesen). */
 import "./server/lib/schichtmodell-wirkung.mjs";
+import { imWirkungsRaum } from "./server/lib/wirkungsraum.mjs";
 
 const PORT = Number(process.env.PORT) || 3000;
 
@@ -563,7 +564,7 @@ const server = createServer(async (req, res) => {
       const anfrage = webRequest(req, url, rumpf);
       if (!anfrage) { json(res, 400, { fehler: "Ungültiger Host." }); return; }
       const kontext = { ip: anfrage.headers.get("x-forwarded-for") };
-      const antwort = await route.handler(anfrage, kontext);
+      const antwort = await imWirkungsRaum(null, () => route.handler(anfrage, kontext));   // W71: Raum der Anfrage für die Planwirkung
       if (!(antwort instanceof Response)) throw new Error(`Funktion ${route.name}: keine Response`);
       if (antwort.status >= 500) ereignis("5xx");
       await antwortSenden(antwort, res, req.method === "HEAD");

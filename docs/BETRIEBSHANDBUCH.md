@@ -731,7 +731,10 @@ und wirken; alle anderen rechnen wie AUS, auch wenn `CENTRIC_SCHICHTMODELL_WIRKU
 die Planwirkung in keinem Betrieb. Es gilt der spätere Stichtag von `…_AB` und Eintrag. Beispiel nach der Betreiberentscheidung
 vom 03.12. („01.02.2027 nur Prüfbetrieb A“): `CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE=<Raum A>/<Betrieb A>=2027-02-01`.
 Ein entfernter Eintrag sperrt den Betrieb wieder; sein festgeschriebener Beginn bleibt gespeichert. `/einrichten/umgebung`
-warnt bei leerer Liste und bei ungültigen Einträgen.
+warnt bei leerer Liste und bei ungültigen Einträgen. Die Freigabe gilt für Raum **und** Betrieb: Zur Laufzeit zählt der Raum
+der Anfrage (`server/lib/wirkungsraum.mjs`); dieselbe Betriebskennung in einem anderen Raum bleibt gesperrt. Ein mitgebrachter
+Beginn (Rücksicherung in einen anderen Raum, Raumkopie, Import) wird nur übernommen, wenn der Eintrag für diesen Raum besteht,
+und wirkt frühestens ab dem Stichtag des Eintrags (der spätere von festgeschriebenem Beginn und Eintrag).
 
 **Vorprüfung je Betrieb** (W71 P6 (2)). `GET /einrichten/wirkungsvorpruefung?bestand=<Raum>&betrieb=<Kennung>[&ab=JJJJ-MM-01]`
 (mit Verwalterschlüssel) prüft einen Betrieb vor seinem Eintrag in die Liste: zulässig, frühester Beginn, Konflikte (geschützte

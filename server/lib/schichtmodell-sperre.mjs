@@ -35,18 +35,22 @@
 
    W71 P6 (1) [S], Freigabe je Betrieb (fail-closed): Neu festgeschrieben wird nur ein Betrieb, den
    CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE für seinen Raum nennt (schalter.mjs), mit dem späteren Stichtag von global und
-   Eintrag. Zur Laufzeit wirkt ein festgeschriebener Beginn nur, solange die Kennung des Betriebs freigegeben ist (die
-   Planrechnung kennt den Raum nicht; festgeschrieben wird ohnehin nur mit Raum). Ohne Liste: kein Betrieb.
+   Eintrag. Zur Laufzeit wirkt ein festgeschriebener Beginn nur, solange RAUM UND Betrieb freigegeben sind (Opus-Review:
+   der Raum der Anfrage kommt aus wirkungsraum.mjs; ohne ihn gesperrt), und frühestens ab dem Stichtag des Eintrags.
+   Ein mitgebrachter Wert (Rücksicherung, Raumkopie, Import) wird nur übernommen, wenn der Eintrag für DIESEN Raum
+   besteht. Ohne Liste: kein Betrieb.
    W71 P6 (2) [S], Vorprüfung je Betrieb (wirkungsVorpruefungBetrieb): nur lesend, nur Zahlen und Monate —
    /einrichten/wirkungsvorpruefung und die Übersicht für freigegebene, noch offene Betriebe.
    ========================================================================== */
 import { stichtagGueltig, wirkungsbeginnBetrieb, geschuetzteMonate, WIRKUNG_AB_FELD } from "./fachpruefung.mjs";
-import { schichtmodellWirkungWirksam, schichtmodellWirkungAb, schichtmodellWirkungBetriebe, schichtmodellWirkungBetriebStichtag,
-  schichtmodellWirkungBetriebFreigegeben } from "./schalter.mjs";
+import { schichtmodellWirkungWirksam, schichtmodellWirkungAb, schichtmodellWirkungBetriebe, schichtmodellWirkungBetriebStichtag }
+  from "./schalter.mjs";
+import { wirkungsRaum } from "./wirkungsraum.mjs";
 import { stichtagZulaessig, wirkungsbeginn, wirkungsbeginnKonflikte, wirkungsVorpruefung } from "./schichtzuordnung.mjs";
 import { betriebstag } from "./betriebszeit.mjs";
 
 export { WIRKUNG_AB_FELD };
+export { imWirkungsRaum, wirkungsRaumMerken, wirkungsRaum } from "./wirkungsraum.mjs";
 export const NACHWEIS_FELD = "schichtmodellWirkungNachweis";
 const objekt = (/** @type {any} */ x) => !!x && typeof x === "object" && !Array.isArray(x);
 const hatFeld = (/** @type {any} */ x) => objekt(x) && Object.prototype.hasOwnProperty.call(x, WIRKUNG_AB_FELD);
@@ -72,14 +76,18 @@ const heute = () => heuteQuelle();
  * Stichtag; ohne gültigen Stichtag null.
  * @param {any} m Betrieb (gespeicherter Stand)
  * @param {string | null} [ab] Stichtag (Vorgabe: aus der Umgebung, nur wenn zulässig)
- * @param {{ freigegeben?: (id: any) => boolean }} [o] W71 P6 (1): ist der Betrieb freigegeben? (Vorgabe: Umgebung)
+ * @param {{ raum?: string | null, freigabe?: (raum: any, id: any) => string | null }} [o] W71 P6 (1), Opus-Review: Raum
+ *   (Vorgabe: der Raum der Anfrage, wirkungsraum.mjs) und Freigabe je Raum und Betrieb (Vorgabe: Umgebung)
  * @returns {string | false | null}
  */
-export function wirkungsbeginnServer(m, ab = schichtmodellWirkungAb(), { freigegeben = schichtmodellWirkungBetriebFreigegeben } = {}) {
+export function wirkungsbeginnServer(m, ab = schichtmodellWirkungAb(), { raum = wirkungsRaum(), freigabe = schichtmodellWirkungBetriebStichtag } = {}) {
   if (!stichtagGueltig(ab)) return null;
   if (!objekt(m)) return /** @type {string} */ (ab);
-  if (freigegeben(m.id) !== true) return false;                         // P6 (1): nicht freigegeben — gesperrt
-  return hatFeld(m) && stichtagGueltig(m[WIRKUNG_AB_FELD]) ? m[WIRKUNG_AB_FELD] : false;
+  const f = freigabeTag(freigabe, raum, m.id);
+  if (f === null) return false;                                         // P6 (1): Raum/Betrieb nicht freigegeben — gesperrt
+  if (!(hatFeld(m) && stichtagGueltig(m[WIRKUNG_AB_FELD]))) return false;
+  const w = /** @type {string} */ (m[WIRKUNG_AB_FELD]);
+  return w > f ? w : f;                                                 // Opus 2: frühestens ab dem Stichtag des Eintrags
 }
 
 /** Die Quelle des Stichtags für die Planrechnung am Server (fachpruefung.mjs schichtmodellStichtagSetzen); im Zweifel gesperrt. */
@@ -89,7 +97,8 @@ export const stichtagJeBetrieb = (/** @type {any} */ m) => { try { return wirkun
  * Den Wirkungsbeginn je Betrieb in einen neuen Bestand übernehmen (rein; gibt `neu` selbst zurück, wenn nichts zu tun ist).
  * Je Betrieb (gleiche Kennung):
  *   gespeichert mit Feld (gültig oder nicht) → dieses Feld unverändert (auch bei Wirkung aus)
- *   kein gespeicherter Betrieb               → ein gültiger mitgebrachter Wert bleibt; sonst wie unten aus dem neuen Stand
+ *   kein gespeicherter Betrieb               → ein gültiger mitgebrachter Wert bleibt, wenn der Raum ihn freigibt;
+ *                                              sonst wie unten aus dem neuen Stand
  *   ohne Feld, Wirkung an                    → berechnet aus dem GESPEICHERTEN Stand und dem Beobachtungstag `heute`
  *   sonst                                    → kein Feld (ein mitgeschicktes fällt weg)
  * @param {any} alt gespeicherter Bestand (oder Kern) vor dem Schreibvorgang; null = keiner
@@ -111,7 +120,9 @@ export function wirkungsbeginnFestschreiben(alt, neu, { wirksam = schichtmodellW
     const a = vorher.get(x.id);
     let soll, nw;
     if (a && hatFeld(a)) { soll = a[WIRKUNG_AB_FELD]; nw = nachweisVon(a); }
-    else if (!a && stichtagGueltig(x[WIRKUNG_AB_FELD])) { soll = x[WIRKUNG_AB_FELD]; nw = nachweisVon(x); }
+    else if (!a && stichtagGueltig(x[WIRKUNG_AB_FELD]) && freigabeTag(freigabe, raum, x.id) !== null) {
+      soll = x[WIRKUNG_AB_FELD]; nw = nachweisVon(x);                    // mitgebracht: nur mit Eintrag für DIESEN Raum
+    }
     else if (an && freigabeTag(freigabe, raum, x.id) !== null) {
       const f = /** @type {string} */ (freigabeTag(freigabe, raum, x.id));
       const st = f > /** @type {string} */ (stichtag) ? f : /** @type {string} */ (stichtag);

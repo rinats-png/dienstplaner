@@ -83,11 +83,13 @@ describe("W68 Schalter der Auslieferung", () => {
       if (w === undefined) delete process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE; else process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE = w;
       expect(S.schichtmodellWirkungBetriebe().eintraege.size, String(w)).toBe(0);
       expect(S.schichtmodellWirkungBetriebStichtag("raum-a", "b1"), String(w)).toBeNull();
-      expect(S.schichtmodellWirkungBetriebFreigegeben("b1"), String(w)).toBe(false);
-      expect(SP.wirkungsbeginnServer(m, "2027-01-01"), String(w)).toBe(false);
+      expect(SP.wirkungsbeginnServer(m, "2027-01-01", { raum: "raum-a" }), String(w)).toBe(false);
     }
     process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE = "raum-a/b1=2027-02-01";
-    expect(SP.wirkungsbeginnServer(m, "2027-01-01")).toBe("2027-02-01");
+    expect(SP.wirkungsbeginnServer(m, "2027-01-01", { raum: "raum-a" })).toBe("2027-02-01");
+    /* Opus W71: dieselbe Betriebskennung in einem anderen Raum, oder ohne Raum der Anfrage: gesperrt. */
+    expect(SP.wirkungsbeginnServer(m, "2027-01-01", { raum: "raum-b" })).toBe(false);
+    expect(SP.wirkungsbeginnServer(m, "2027-01-01")).toBe(false);
   });
 
   it("ohne Umgebung sind alle …An()-Getter aus", async () => {

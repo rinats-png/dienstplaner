@@ -234,13 +234,8 @@ export const schichtmodellWirkungBetriebe = () => {
 export const schichtmodellWirkungBetriebStichtag = (/** @type {any} */ raum, /** @type {any} */ betrieb) =>
   (typeof raum === "string" && betrieb !== undefined && betrieb !== null
     ? schichtmodellWirkungBetriebe().eintraege.get(`${raum}/${String(betrieb)}`) ?? null : null);
-/** Ist ein Betrieb dieser Kennung (in irgendeinem Raum) freigegeben? Für die Laufzeit, die den Raum nicht kennt. */
-export const schichtmodellWirkungBetriebFreigegeben = (/** @type {any} */ betrieb) => {
-  if (betrieb === undefined || betrieb === null) return false;
-  const id = String(betrieb);
-  for (const k of schichtmodellWirkungBetriebe().eintraege.keys()) if (k.slice(k.indexOf("/") + 1) === id) return true;
-  return false;
-};
+/* Eine Freigabe nur nach Betriebskennung (in irgendeinem Raum) gibt es nicht mehr (Opus-Review W71): Die Laufzeit
+   kennt den Raum der Anfrage (wirkungsraum.mjs) und fragt schichtmodellWirkungBetriebStichtag(raum, betrieb). */
 
 /* --------------------------------------------------------------------------
    LOHNVORBEREITUNG (W9-Lohn, Betreiberentscheidung 03.12. §5, Abgleich A-5) — Vorgabe jeweils AUS

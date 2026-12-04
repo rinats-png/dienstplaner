@@ -22,6 +22,8 @@ import { mkdtemp, mkdir, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createHash } from "node:crypto";
+import { imWirkungsRaum } from "../server/lib/wirkungsraum.mjs";
+
 
 const tagNach = (s, n) => { const [y, m, d] = s.split("-").map(Number); return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10); };
 const tageVon = (von, bis) => { const aus = []; for (let d = von; d <= bis; d = tagNach(d, 1)) aus.push(d); return aus; };
@@ -394,7 +396,7 @@ describe("F. Laufzeitsperre: Wirkungsbeginn je Betrieb, beim ersten Wirksamwerde
 
   it("Server: ein festgeschriebener Wirkungsbeginn gilt, auch wenn später Monate freigegeben wurden; ohne ihn (oder ungültig) gesperrt (M-6)", () => {
     /* W71 P6 (1): nur ein freigegebener Betrieb; ohne Freigabe (Liste leer) gesperrt, auch mit festgeschriebenem Wert. */
-    const frei = { freigegeben: () => true };
+    const frei = { raum: "e9-rein", freigabe: () => "2027-01-01" };   // Opus W71: Freigabe je Raum UND Betrieb
     expect(SW.wirkungsbeginnServer(mit("b", { freigaben: { "2027-05": { stand: 1 } }, [FELD]: "2027-02-01" }), "2027-01-01", frei)).toBe("2027-02-01");
     expect(SW.wirkungsbeginnServer(mit("b", { freigaben: { "2027-05": { stand: 1 } }, [FELD]: "2027-02-01" }), "2027-01-01")).toBe(false);
     /* M-6 (W10 zu d47ced57): je Betrieb fail-closed — noch nicht festgeschrieben oder unlesbar heißt keine Wirkung (false),
@@ -547,9 +549,14 @@ describe("M. M-6 (W10 zu d47ced57): je Betrieb fail-closed, erster Beobachtungst
     const fest = { ...betrieb([p]), id: "f", [FELD]: "2027-01-01" };
     const kaputt = { ...betrieb([p]), id: "k", [FELD]: "2027-13-01" };
     const tage = ["2027-02-02", "2027-02-03"];
-    expect(tage.every((d) => FP.planDienst(fest, p, d) === "F")).toBe(true);
-    expect(tage.some((d) => FP.planDienst(offen, p, d) !== "F")).toBe(true);
-    expect(tage.some((d) => FP.planDienst(kaputt, p, d) !== "F")).toBe(true);
+    /* Opus W71: die Laufzeit prüft Raum UND Betrieb; der Raum kommt aus der Anfrage (hier: Raum „e9-rein“, Freigabe „e9-rein/f“). */
+    imWirkungsRaum("e9-rein", () => {
+      expect(tage.every((d) => FP.planDienst(fest, p, d) === "F")).toBe(true);
+      expect(tage.some((d) => FP.planDienst(offen, p, d) !== "F")).toBe(true);
+      expect(tage.some((d) => FP.planDienst(kaputt, p, d) !== "F")).toBe(true);
+    });
+    /* Ohne Raum der Anfrage: auch der festgeschriebene Betrieb gesperrt. */
+    expect(tage.some((d) => FP.planDienst(fest, p, d) !== "F")).toBe(true);
   });
 
   it("festschreiben: Beobachtungstag zählt; ein gespeicherter ungültiger Wert bleibt (gesperrt, nie neu berechnet)", () => {

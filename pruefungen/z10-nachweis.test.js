@@ -331,6 +331,15 @@ describe("(a) Z10 wirksam an: Betreiberkonten und Betreiberbereich vollständig 
        CENTRIC_KONTOWIEDERHERSTELLUNG_VERTRETUNG, dessen Name mit demselben Wort beginnt. */
     const leser = execFileSync("git", ["grep", "-lE", "CENTRIC_KONTOWIEDERHERSTELLUNG([^_A-Z]|$)", "--", "server", "server.mjs"],
       { encoding: "utf8" }).trim().split("\n").filter((d) => !d.includes("graphify-out")).sort();
+    /* W71: schalter.mjs NENNT den Namen nur als Schlüssel der Liste NICHT_BOOLESCHE_SCHALTER (Dokumentation der Werteform),
+       es liest ihn nicht. Zugelassen nur, wenn JEDE Fundstelle dort genau dieser Listeneintrag ist. */
+    if (leser.includes("server/lib/schalter.mjs")) {
+      const { readFileSync } = await import("node:fs");
+      const zeilen = readFileSync("server/lib/schalter.mjs", "utf8").split("\n").filter((z) => /CENTRIC_KONTOWIEDERHERSTELLUNG([^_A-Z]|$)/.test(z));
+      expect(zeilen.length).toBe(1);
+      expect(zeilen[0]).toMatch(/^ {2}CENTRIC_KONTOWIEDERHERSTELLUNG: "[^"]*",?$/);
+      leser.splice(leser.indexOf("server/lib/schalter.mjs"), 1);
+    }
     /* einrichten.mjs meldet nur den Stand (Verwalterschlüssel), öffnet nichts. kontowiederherstellung.mjs (Kern) liest
        ihn nur für L4 (E7-W): Die Sonderregeln eines Vertretungsfalls gelten nur, solange der Verlustweg an ist — das
        kann nur einengen, nie etwas öffnen. */

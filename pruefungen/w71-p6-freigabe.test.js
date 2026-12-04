@@ -92,14 +92,14 @@ describe("W71 P6 (1): Freigabe je Betrieb, fail-closed", () => {
 
   it("F3 Laufzeit: ein festgeschriebener Beginn wirkt nur, solange der Betrieb freigegeben ist (Rücknahme sperrt)", () => {
     const m = betrieb("pa", { [FELD]: "2027-02-01" });
-    expect(SP.wirkungsbeginnServer(m, "2027-01-01", { freigegeben: () => true })).toBe("2027-02-01");
-    expect(SP.wirkungsbeginnServer(m, "2027-01-01", { freigegeben: () => false })).toBe(false);
+    expect(SP.wirkungsbeginnServer(m, "2027-01-01", { raum: "raum-a", freigabe: () => "2027-01-01" })).toBe("2027-02-01");
+    expect(SP.wirkungsbeginnServer(m, "2027-01-01", { raum: "raum-a", freigabe: () => null })).toBe(false);
     wirksam(true, "raum-a/pa=2027-02-01");
-    expect(SP.wirkungsbeginnServer(m)).toBe("2027-02-01");
+    expect(SP.imWirkungsRaum("raum-a", () => SP.wirkungsbeginnServer(m))).toBe("2027-02-01");
     wirksam(true, "raum-a/andere=2027-02-01");
-    expect(SP.wirkungsbeginnServer(m)).toBe(false);
+    expect(SP.imWirkungsRaum("raum-a", () => SP.wirkungsbeginnServer(m))).toBe(false);
     SW.schichtmodellWirkungVerbinden();
-    expect(FP.schichtmodellWirkungAm("2027-03-02", m)).toBe(false);
+    expect(SP.imWirkungsRaum("raum-a", () => FP.schichtmodellWirkungAm("2027-03-02", m))).toBe(false);
   });
 
   it("F4 Schreibweg: zwei Betriebe in einem Raum, nur Prüfbetrieb A freigegeben — B bleibt gesperrt und rechnet wie AUS", async () => {
@@ -113,13 +113,82 @@ describe("W71 P6 (1): Freigabe je Betrieb, fail-closed", () => {
     const [ma, mb] = (await B.bestandLesenStreng(store, raum)).bestand.mandanten;
     expect(ma[FELD]).toBe("2027-02-01");
     expect(FELD in mb).toBe(false);
-    expect(FP.schichtmodellWirkungAm("2027-02-02", ma)).toBe(true);
-    expect(FP.schichtmodellWirkungAm("2027-01-31", ma)).toBe(false);
-    expect(FP.schichtmodellWirkungAm("2027-02-02", mb)).toBe(false);
-    expect(FP.planDienst(ma, ma.personen[0], "2027-02-02")).toBe("N");
-    expect(FP.planDienst(mb, mb.personen[0], "2027-02-02")).toBe("F");
+    SP.imWirkungsRaum(raum, () => {   // Opus W71: Laufzeit im Raum der Anfrage
+      expect(FP.schichtmodellWirkungAm("2027-02-02", ma)).toBe(true);
+      expect(FP.schichtmodellWirkungAm("2027-01-31", ma)).toBe(false);
+      expect(FP.schichtmodellWirkungAm("2027-02-02", mb)).toBe(false);
+      expect(FP.planDienst(ma, ma.personen[0], "2027-02-02")).toBe("N");
+      expect(FP.planDienst(mb, mb.personen[0], "2027-02-02")).toBe("F");
+    });
     /* Erste Beobachtung im Raum: B wird auch dann nicht festgeschrieben. */
     expect((await B.wirkungsbeginnBeobachten(store, raum)).geschrieben).toBe(false);
+  });
+
+  it("F6 Opus 1: die Laufzeit prüft Raum UND Betrieb — gleiche Betriebs-id in Raum B bleibt gesperrt", () => {
+    const m = betrieb("pa", { [FELD]: "2027-02-01" });
+    wirksam(true, "raum-a/pa=2027-02-01");
+    SW.schichtmodellWirkungVerbinden();
+    expect(SP.wirkungsbeginnServer(m, "2027-01-01", { raum: "raum-a" })).toBe("2027-02-01");
+    expect(SP.wirkungsbeginnServer(m, "2027-01-01", { raum: "raum-b" })).toBe(false);
+    expect(SP.wirkungsbeginnServer(m, "2027-01-01", { raum: null })).toBe(false);
+    /* Ohne Raum der Anfrage (kein Kontext) gesperrt; im Kontext nur der freigegebene Raum. */
+    expect(SP.wirkungsbeginnServer(m)).toBe(false);
+    expect(FP.schichtmodellWirkungAm("2027-03-02", m)).toBe(false);
+    expect(SP.imWirkungsRaum("raum-a", () => FP.schichtmodellWirkungAm("2027-03-02", m))).toBe(true);
+    expect(SP.imWirkungsRaum("raum-b", () => FP.schichtmodellWirkungAm("2027-03-02", m))).toBe(false);
+    expect(SP.imWirkungsRaum("raum-b", () => FP.planDienst(m, m.personen[0], "2027-03-02"))).toBe("F");
+    expect(SP.imWirkungsRaum("raum-a", () => FP.planDienst(m, m.personen[0], "2027-03-02"))).toBe("N");
+    /* Widersprüchlicher Raum in einer Anfrage: gesperrt. */
+    expect(SP.imWirkungsRaum("raum-a", () => { SP.wirkungsRaumMerken("raum-b"); return SP.wirkungsbeginnServer(m); })).toBe(false);
+    expect(SP.imWirkungsRaum("raum-a", () => { SP.wirkungsRaumMerken("raum-a"); return SP.wirkungsbeginnServer(m); })).toBe("2027-02-01");
+  });
+
+  it("F6b Opus 1: Kopie bzw. Rücksicherung in einen anderen Raum — der mitgebrachte Wert wirkt dort nur mit Eintrag für DIESEN Raum", async () => {
+    const store = A.getStore({ name: "centric", consistency: "strong" });
+    const ra = "w71-kopie-quelle", rb = "w71-kopie-ziel", rc = "w71-kopie-frei";
+    let e = await B.bestandSchreiben(store, ra, { mandanten: [betrieb("pa")] }, { durch: "P" });
+    wirksam(true, `${ra}/pa=2027-02-01,${rc}/pa=2027-03-01`);
+    SW.schichtmodellWirkungVerbinden();
+    e = await B.bestandSchreiben(store, ra, { mandanten: [betrieb("pa")] }, { erwarteterStand: e.stand, durch: "Leitung" });
+    expect(e.ok).toBe(true);
+    const quelle = (await B.bestandLesenStreng(store, ra)).bestand;
+    expect(quelle.mandanten[0][FELD]).toBe("2027-02-01");
+    /* Raum B ohne Eintrag: der mitgebrachte Wert wird nicht übernommen und wirkt nicht. */
+    expect((await B.bestandSchreiben(store, rb, JSON.parse(JSON.stringify(quelle)), { durch: "Kopie" })).ok).toBe(true);
+    const mb = (await B.bestandLesenStreng(store, rb)).bestand.mandanten[0];
+    expect(FELD in mb).toBe(false);
+    expect(SP.imWirkungsRaum(rb, () => FP.schichtmodellWirkungAm("2027-03-02", mb))).toBe(false);
+    /* Auch ein Wert, der am Schreibweg vorbei im Bestand steht, wirkt in B nicht. */
+    const roh = JSON.parse(JSON.stringify(quelle.mandanten[0]));
+    expect(SP.imWirkungsRaum(rb, () => FP.schichtmodellWirkungAm("2027-03-02", roh))).toBe(false);
+    expect((await B.wirkungsbeginnBeobachten(store, rb)).geschrieben).toBe(false);
+    /* Raum C mit eigenem Eintrag: der Wert bleibt, wirkt aber erst ab dem späteren Stichtag des Eintrags. */
+    expect((await B.bestandSchreiben(store, rc, JSON.parse(JSON.stringify(quelle)), { durch: "Kopie" })).ok).toBe(true);
+    const mc = (await B.bestandLesenStreng(store, rc)).bestand.mandanten[0];
+    expect(mc[FELD]).toBe("2027-02-01");
+    expect(SP.imWirkungsRaum(rc, () => FP.schichtmodellWirkungAm("2027-02-15", mc))).toBe(false);
+    expect(SP.imWirkungsRaum(rc, () => FP.schichtmodellWirkungAm("2027-03-01", mc))).toBe(true);
+    /* Die Quelle selbst wirkt weiter, in ihrem Raum. */
+    expect(SP.imWirkungsRaum(ra, () => FP.schichtmodellWirkungAm("2027-02-02", quelle.mandanten[0]))).toBe(true);
+  });
+
+  it("F7 Opus 2: zur Laufzeit gilt der spätere von festgeschriebenem Wert und Stichtag des Eintrags", () => {
+    const m = betrieb("pa", { [FELD]: "2027-01-01" });
+    wirksam(true, "raum-a/pa=2027-02-01");
+    SW.schichtmodellWirkungVerbinden();
+    expect(SP.wirkungsbeginnServer(m, "2027-01-01", { raum: "raum-a" })).toBe("2027-02-01");
+    expect(SP.imWirkungsRaum("raum-a", () => FP.schichtmodellWirkungAm("2027-01-15", m))).toBe(false);
+    expect(SP.imWirkungsRaum("raum-a", () => FP.schichtmodellWirkungAm("2027-01-31", m))).toBe(false);
+    expect(SP.imWirkungsRaum("raum-a", () => FP.schichtmodellWirkungAm("2027-02-01", m))).toBe(true);
+    /* Später festgeschrieben als der Eintrag: der festgeschriebene Wert. */
+    expect(SP.wirkungsbeginnServer(betrieb("pa", { [FELD]: "2027-04-01" }), "2027-01-01", { raum: "raum-a" })).toBe("2027-04-01");
+  });
+
+  it("F8 Opus 1: der Datenweg und die Sitzungsprüfung merken den Raum der Anfrage; der Server legt je Anfrage einen Kontext an", async () => {
+    const lies = (p) => readFile(path.join(path.dirname(new URL(import.meta.url).pathname), "..", p), "utf8");
+    expect(await lies("server/funktionen/daten.mjs")).toMatch(/wirkungsRaumMerken\(s\.nurSicherung \? null : s\.bestand\)/);
+    expect(await lies("server/lib/arbeitssitzung.mjs")).toMatch(/wirkungsRaumMerken\(/);
+    expect(await lies("server.mjs")).toMatch(/imWirkungsRaum\(null, \(\) => route\.handler\(anfrage, kontext\)\)/);
   });
 
   it("F5 /einrichten: Übersicht nennt die Freigabe je Betrieb, Vorschau nur für freigegebene; Warnungen bei leerer oder fehlerhafter Liste", async () => {

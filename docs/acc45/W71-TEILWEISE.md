@@ -94,3 +94,18 @@ Bekannt und dokumentiert, nicht geändert:
   zweiter Faktor wie die übrigen Pfade) und in `/einrichten/wirkungsbeginn` für freigegebene, offene Betriebe.
 - Bestehende Tests angepasst (Begründung im Commit): `e9-schichtmodell-wirkungsbeginn`, `imp6-mehrfachmodelle` (10),
   `imp6-zyklen-grenzfaelle` (D2, Wächterliste), `w71-p6-nachweis`; Sonden in `zweifaktor.test.js`, Routeninventar.
+
+### Opus-Review zu a96543bc/344c0e20
+
+- **MITTEL, behoben:** Die Laufzeit prüfte nur die Betriebskennung (in irgendeinem Raum). Jetzt Raum **und** Betrieb: Jede
+  Anfrage trägt ihren Raum (`server/lib/wirkungsraum.mjs`, AsyncLocalStorage; `server.mjs` legt je Anfrage einen Kontext an,
+  `arbeitssitzung.mjs` und `daten.mjs` merken den Raum der Sitzung). Ohne Raum oder mit zwei Räumen in einer Anfrage:
+  gesperrt. `schichtmodellWirkungBetriebFreigegeben` (nur Kennung) entfällt. Ein mitgebrachter Beginn ohne Eintrag für
+  diesen Raum wird beim Schreiben nicht übernommen und wirkt nicht. Tests F6, F6b (Kopie bzw. Rücksicherung in Raum B und C).
+- **NIEDRIG, behoben:** Zur Laufzeit gilt der spätere von festgeschriebenem Beginn und Stichtag des Eintrags (Test F7).
+- **Geklärt, nicht geändert:** Untergrenze 2027-01-01 bleibt. Belegt in `ENTSCHEIDUNG-ABSCHLUSS-2026-12-03.md:23`
+  („frühestens 01.01.2027 … Der 01.02.2027 gilt nur für Prüfbetrieb A, nicht pauschal“) und
+  `ENTSCHEIDUNG-BETREIBER-2026-12-03.md:21` (E-9: „Nur zukünftig, frühestens 01.01.2027“); 2027-02-01 steht dort nur als
+  Ergebnis der Vorprüfung (`:50`). `BETREIBERAUFGABEN.md` enthält dazu nichts.
+- Angepasste Tests (alte Schnittstelle nur nach Kennung): F3, F4, `e9-schichtmodell-wirkungsbeginn` (Server, Server-Quelle
+  im Raum `e9-rein`; der Eintrag `x/f` war wegen der Raumregel nie gültig), `w68-auslieferung-schalter` (Raum ausdrücklich).
