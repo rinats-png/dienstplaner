@@ -96,7 +96,9 @@ function bauen(o = {}) {
     anbieter, ladeBestand: () => bestand(), schluesselbund: schluesselbundTest(), registry: registryTest(), versionen: VERSIONEN, limits,   // WP-I18: G19/G20/G21 Pflicht
     audit: erzeugeAudit({ senke: (e) => ereignisse.push(e), jetzt: () => uhr.t }),
     schalter: "schalter" in o ? o.schalter : AN, betriebAktiv: () => true, funktionenFreigegeben: ["F1", "F2"], faktenquelle: vollQuelle,
-    zeiten: { stufeMs: 250, deadlineMs: 2000, maxWiederholungen: 0, minRestMs: 0, ...(o.zeiten || {}) }, schlafen: () => Promise.resolve(),
+    /* Vorgabefristen großzügig (wie intelligence-gateway-kern, 45ced93a): Der Gateway misst mit echter Uhr; 250 ms je Stufe
+       konnten unter Volllast reißen. Tests, die Zeitüberschreitung prüfen, setzen ihre Fristen selbst. */
+    zeiten: { stufeMs: 5000, deadlineMs: 20000, maxWiederholungen: 0, minRestMs: 0, ...(o.zeiten || {}) }, schlafen: () => Promise.resolve(),
     zufallId: () => `Kostenauftrag${String(++zaehler).padStart(6, "0")}`,
     ...(o.gw || {}),
   });

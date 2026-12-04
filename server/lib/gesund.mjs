@@ -40,6 +40,8 @@
                  (widerrufbuch.mjs, widerrufbuchLage)                 → warnung
      kontowiderrufbuch  BE-1: Konto-Widerrufbuch nicht prüfbar oder Sperre/
                  Entzug nicht im Buch (kontowiderrufbuch.mjs)          → warnung
+     verwalter   W55: Verwalterzugang läuft in höchstens 21 Tagen ab
+                 (verwalter.mjs, verwalterAblaufLage)                   → warnung
      widerrufbuchsicherung  BE-3: Sicherung der Widerrufbücher gescheitert,
                  veraltet oder Rücksprung erkannt (widerrufbuchsicherung.mjs;
                  Statusdatei des Jobs) — nur Warnung, sperrt keine Anmeldung
@@ -61,6 +63,7 @@ import { zaehlung, FENSTER_MS } from "./gesund-zaehler.mjs";
 import { zustellZaehlung, ZAEHL_FENSTER_MS } from "./zustellzaehler.mjs";
 import { zustellKonfiguration } from "./versand.mjs";
 import { raeumeUeberSchwelle } from "./bestandgroesse.mjs";
+import { verwalterAblaufPruefen } from "./verwalter.mjs";
 
 export const STUFEN = ["ok", "warnung", "kritisch"];
 const rang = (s) => STUFEN.indexOf(s);
@@ -321,6 +324,10 @@ async function pruefenAlle(g, jetzt) {
     /* W13 Info: NODE_ENV=development/test auf einer produktiven Ablage (Anker des Konto-Widerrufbuchs vorhanden) —
        Ablösebuch und Schlüsselepoche wären nicht gebunden. Warnung, nie eine Sperre. */
     umgebung: await umgebungPruefen().catch(() => ({ stufe: "ok", text: "nicht prüfbar" })),
+    /* W55: Der Verwalterzugang läuft in höchstens 21 Tagen ab (verwalter.mjs, verwalterAblaufLage) — Warnung, nie eine
+       Sperre; nur Stufe und Zahlen, keine Kennung. */
+    verwalter: await verwalterAblaufPruefen(getStore({ name: "centric", consistency: "strong" }), { jetzt })
+      .catch(() => ({ stufe: "warnung", text: "nicht prüfbar" })),
   };
   const stufe = Object.values(pruefungen).reduce((a, p) => schlimmer(a, p.stufe), "ok");
   const ergebnis = { stufe, pruefungen, zeit: new Date(jetzt).toISOString() };

@@ -59,9 +59,22 @@ import { imHintergrund } from "./passwortzuruecksetzen.mjs";
  * @returns {Promise<{mail: string[], push: any|null}>}
  */
 export async function kanaeleDesTraegers(store, t) {
+  const mail = await bestaetigteAdressen(store, t);
+  const push = await store.get(pushSchluessel(t.raum, t.mandantId, t.person), { type: "json" });
+  return { mail, push: push && typeof push === "object" && push.endpoint ? push : null };
+}
+
+/**
+ * Die bestätigten Adressen der Konten mit AKTIVER Mitgliedschaft im Betrieb (mit `person`: nur dieser Person) —
+ * Konto aktiv, Adresse bestätigt, nicht im Konto-Widerrufbuch gesperrt (nicht prüfbar zählt als gesperrt).
+ * @param {any} store @param {{raum: string, mandantId: string, betrieb: number, person?: string}} t
+ * @returns {Promise<string[]>}
+ */
+async function bestaetigteAdressen(store, t) {
   const mail = [];
+  const mitPerson = t.person !== undefined;
   for (const m of await mitgliedschaftenDesRaums(store, t.raum, { nurAktive: true })) {
-    if (String(m.person) !== String(t.person) || m.mandantId !== t.mandantId
+    if ((mitPerson && String(m.person) !== String(t.person)) || m.mandantId !== t.mandantId
       || Number(m.betrieb ?? 0) !== Number(t.betrieb ?? 0)) continue;
     const k = await accountLesenPerId(store, m.accountId);
     if (!k || k.status !== "aktiv" || !k.emailVerifiziertAm || !(k.email || k.emailNorm)) continue;
@@ -73,8 +86,25 @@ export async function kanaeleDesTraegers(store, t) {
     const an = String(k.email || k.emailNorm);
     if (!mail.includes(an)) mail.push(an);
   }
-  const push = await store.get(pushSchluessel(t.raum, t.mandantId, t.person), { type: "json" });
-  return { mail, push: push && typeof push === "object" && push.endpoint ? push : null };
+  return mail;
+}
+
+/**
+ * E7-W, Vertretungsfall (W53, Mail-Wächter): die Vertragsadresse des Betriebs (`kontakt` im Betreiberstamm, nur der
+ * Betreiber pflegt sie — rechte.mjs BETREIBERSTAMM) als Kanal, aber NUR wenn sie die bestätigte Adresse eines
+ * aktiven, nicht gesperrten Kontos mit aktiver Mitgliedschaft im selben Betrieb ist. Der Betreiberstamm allein ist
+ * keine bestätigte Adresse (der Selbststart übernimmt sie ungeprüft aus dem Formular). Sonst kein Kanal.
+ * @param {any} store @param {{raum: string, mandantId: string, betrieb: number}} t @param {string|null} adresse
+ * Wirft nie.
+ * @returns {Promise<{mail: string[], push: null}>}
+ */
+export async function vertragsKanal(store, t, adresse) {
+  if (typeof adresse !== "string" || !adresse) return { mail: [], push: null };
+  const soll = adresse.trim().toLowerCase();
+  /* Der Fall ist schon eröffnet: ein Lesefehler heißt hier nur „kein Kanal“ (fail-closed für den Versand). */
+  let adressen = [];
+  try { adressen = await bestaetigteAdressen(store, t); } catch { adressen = []; }
+  return { mail: adressen.filter((a) => a.trim().toLowerCase() === soll).slice(0, 1), push: null };
 }
 
 /** Die Kanalnamen für den Vermerk im Fall. */
@@ -82,9 +112,25 @@ export const kanalNamen = (k) => [...(k.mail.length ? ["mail"] : []), ...(k.push
 
 /**
  * Betreff/Titel und Text. Keine Wirkung, kein Link.
- * @param {"eroeffnet"|"eingeloest"} ereignis @param {string} fall
+ * @param {"eroeffnet"|"eingeloest"|"vertretungsfall"} ereignis @param {string} fall
  */
 export function verlustNachricht(ereignis, fall) {
+  if (ereignis === "vertretungsfall") {
+    return {
+      titel: "CENTRIC: Vertretungsfall in Ihrem Betrieb eröffnet",
+      text: [
+        `In Ihrem Betrieb wurde für einen Zugang der Leitung der Verlust des zweiten Faktors gemeldet (Fall ${fall}).`,
+        "Weil es weniger als zwei weitere Leitungen gibt, gibt eine hinterlegte Vertretung mit frei — frühestens",
+        "24 Stunden nach der Eröffnung. Sie erhalten diese Nachricht als Vertragsadresse des Betriebs.",
+        "",
+        "Ist Ihnen dieser Fall nicht bekannt? Wenden Sie sich an Ihre Organisationsleitung oder an den Betreiber,",
+        `damit der Fall ${fall} abgelehnt wird.`,
+        "",
+        "Diese Nachricht enthält bewusst keinen Link und keinen Code.",
+      ].join("\n"),
+      push: "In Ihrem Betrieb wurde ein Vertretungsfall eröffnet.",
+    };
+  }
   if (ereignis === "eingeloest") {
     return {
       titel: "CENTRIC: Zweiter Faktor deines Zugangs wurde ersetzt",
@@ -125,7 +171,7 @@ export function verlustNachricht(ereignis, fall) {
 /**
  * Nach der Antwort über alle Kanäle versenden. Wirft nie.
  * @param {{mail: string[], push: any|null}} kanaele
- * @param {"eroeffnet"|"eingeloest"} ereignis @param {string} fall
+ * @param {"eroeffnet"|"eingeloest"|"vertretungsfall"} ereignis @param {string} fall
  * @param {{mail?: Function, push?: Function, zugestellt?: ((kanaele: string[]) => Promise<any>)|null}} [wege]
  *   `zugestellt` (G-3): nach jeder echten Zustellung mit dem Kanal gerufen (Fehler darin bleiben im Hintergrund).
  */

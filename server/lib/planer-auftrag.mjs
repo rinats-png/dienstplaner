@@ -157,7 +157,7 @@ function abschlussFuerFaden(v) {
 
 /** Kennungen am Anfang von `erfassung[].grund`, nach denen die Ist-Rechnung fragt (istdaten.mjs zurPruefung, ohnePlanDauerNull,
     nurKorrekturGrund: nur `startsWith`; Drift geprüft). Der Rest des Grundes ist Freitext und geht nicht an den Faden. */
-export const ERFASSUNG_GRUND_KENNUNGEN = Object.freeze(["LANGER_DIENST", "OFFLINE_PRUEFEN", "DAUER_NULL", "ZEITUMSTELLUNG", "PAUSE_ZU_LANG"]);
+export const ERFASSUNG_GRUND_KENNUNGEN = Object.freeze(["LANGER_DIENST", "OFFLINE_PRUEFEN", "DAUER_NULL", "ZEITUMSTELLUNG", "PAUSE_ZU_LANG", "GETEILT_PRUEFEN"]);
 /** Schlüssel je Ist-Erfassung, die an den Faden gehen (wie die Bereichssicht der Schichtverantwortung, sicht.mjs schichtErfassung), dazu
     `grund` NUR als Kennung (ERFASSUNG_GRUND_KENNUNGEN). Nicht: Freitext-Grund, `selbstauskunft` (Namen, Begründungen), `korrigiert`. */
 export const ERFASSUNG_FADEN_FELDER = Object.freeze(["start", "ende", "bestaetigt", "pause", "ungeplant"]);

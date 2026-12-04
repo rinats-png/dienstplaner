@@ -206,6 +206,16 @@ export function wirksameRolle(sitzung, bestand) {
    Sitzung ohne Rolle gilt weiterhin als „kunde". Alles andere ist keine
    Rolle: kein Bestand, keine Sicht, kein Rückfall. */
 export const BEKANNTE_ROLLEN = Object.freeze([...Object.keys(RANG), "kunde"]);
+
+/* E7-W (docs/acc45/E7-W-EINE-LEITUNG-ENTWURF.md, RECHTEMATRIX „Rolle `freigabe`“): die hinterlegte Vertretung eines
+   Betriebs mit weniger als zwei freigabeberechtigten Leitungen. Sie ist bewusst KEINE bekannte und keine vergebbare
+   Rolle und steht nicht in MATRIX: kein Recht, keine Sitzung, kein Bestand, keine Sicht. Ihr Zugangscode öffnet nur
+   den eigenen zweiten Faktor und Freigabe/Ablehnung im Verlustweg (funktionen/daten.mjs, lib/kontowiederherstellung*.mjs)
+   — und auch das nur mit dem Schalter CENTRIC_KONTOWIEDERHERSTELLUNG_VERTRETUNG. Angelegt wird sie nur über
+   POST /api/vertretung/benennen. */
+export const VERTRETUNG_ROLLE = "freigabe";
+/** Die Rechte der Rolle `freigabe` im Rechtemodell: keine. */
+export const VERTRETUNG_RECHTE = Object.freeze([]);
 export const rolleBekannt = (rolle) => typeof rolle === "string" && BEKANNTE_ROLLEN.includes(rolle);
 
 /* Rollen, die ein NEUER Zugang tragen darf (Betreiberentscheidung 2026-11-07).

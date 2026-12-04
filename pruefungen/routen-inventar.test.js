@@ -51,6 +51,13 @@ export const INVENTAR = {
   "/api/einladung/liste": ["einladungen.test.js"],      // WP-18 (B2): nur Metadaten, nie das Token
   "/api/einladung/widerrufen": ["einladungen.test.js"], // WP-18 (B2): sperrt dauerhaft, Einlösen danach 410
   "/api/einladung/faktorcode": ["e16-zweifaktor-pflicht.test.js"], // E-16: Ersteinrichtungscode für ein Konto des Betriebs
+  "/api/vertretung/benennen": ["e7w-vertretung-http.test.js"],      // E7-W: Leitung benennt eine Vertretung (Schalter aus: 404)
+  "/api/vertretung/bestaetigen": ["e7w-vertretung-http.test.js"],   // E7-W: immer 409 — nur verifizierter Rückruf (Betreiberentscheidung 03.12. abends)
+  "/api/vertretung/widersprechen": ["e7w-vertretung-http.test.js"], // E7-W: jede Leitung des Betriebs; Betreiber 403
+  "/api/vertretung/rueckrufweg-hinterlegen": ["e7w-nr1-rueckruf.test.js"], // Nr. 1: nur der einzige Betreiber, frischer Code
+  "/api/vertretung/rueckrufweg-bestaetigen": ["e7w-nr1-rueckruf.test.js"],  // Nr. 1: Leitung des Betriebs, frische Bestätigung
+  "/api/vertretung/rueckruf-vermerken": ["e7w-nr1-rueckruf.test.js"],       // Nr. 1: Betreiber vermerkt den Rückruf
+  "/api/vertretung/gegenzeichnen": ["e7w-nr1-rueckruf.test.js"],            // Nr. 1: andere Leitung zeichnet gegen
   "/einladung": ["einladungen-oberflaeche.test.js"],    // WP-18 (B4): Einlöseseite, Referrer-Policy no-referrer
   "/api/bestand-anlegen": ["rechte.mjs"],
   "/api/demos": ["demozugang.mjs"],

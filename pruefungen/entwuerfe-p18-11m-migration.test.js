@@ -110,16 +110,27 @@ describe("a) Trockenlauf: lesend, Horizont nach ENTWURF-E-3", () => {
     expect(t.daten.horizont).toMatchObject({ grundBis: "2099-06", bis: "2099-09", erweitert: true });
     expect(t.daten).toMatchObject({ sperre: null, unsichtbar: [] });
   });
-  it("was das Fenster nicht fasst, sperrt die Bestätigung (Schichtfolge ohne Ende, Einteilung jenseits des Fensters)", async () => {
+  /* Betreiberentscheidung 04.12.2026 Nr. 5 (a) (docs/acc45/ENTSCHEIDUNG-BETREIBER-2026-12-04.md): Was das Fenster nicht
+     fasst, ist ein Hinweis statt einer Sperre. Bis W33 stand hier „sperrt die Bestätigung (horizont-grenze)“; die
+     Entscheidung ersetzt diese Erwartung. Die Prüfung vor der wirksamen Änderung bleibt: Die Bestätigung muss den Hinweis
+     ausdrücklich mit genau den gesehenen Monaten quittieren (sonst hinweis-unbestaetigt bzw. trockenlauf-geaendert). */
+  it("was das Fenster nicht fasst, ist ein Hinweis statt einer Sperre (Schichtfolge ohne Ende, Einteilung jenseits des Fensters)", async () => {
     const ohneEnde = betrieb({ abweichungen: {}, zyklus: { tage: ["F", "-"] }, anker: "2099-01-05" });
     const jenseits = betrieb({ abweichungen: { "a1|2100-07-01": "F" } });   // Fenster 2099-05 bis 2100-05 (13 Monate)
     for (const [name, m, ym] of [["Schichtfolge", ohneEnde, "2100-06"], ["Einteilung", jenseits, "2100-07"]]) {
       const r = await raum(m);
       const t = await migrieren(r);
-      expect(t.daten.sperre, name).toBe("horizont-grenze");
+      expect(t.daten.sperre, name).toBeNull();
       expect(t.daten.unsichtbar.map((x) => x.ym), name).toContain(ym);
+      expect(t.daten.hinweis, name).toEqual({ code: "jenseits-fenster", ab: "2100-06", monate: t.daten.unsichtbar.map((x) => x.ym) });
       expect(t.daten.monate.at(-1).ym, name).toBe("2100-05");
-      await abgewiesen(r, () => migrieren(r, { bestaetigt: true, monate: t.daten.monate.map((x) => x.ym) }), "horizont-grenze");
+      const monate = t.daten.monate.map((x) => x.ym);
+      /* Ohne Quittung, mit leerer oder abweichender Quittung: nichts geschrieben. */
+      await abgewiesen(r, () => migrieren(r, { bestaetigt: true, monate }), "hinweis-unbestaetigt");
+      await abgewiesen(r, () => migrieren(r, { bestaetigt: true, monate, jenseits: [] }), "hinweis-unbestaetigt");
+      await abgewiesen(r, () => migrieren(r, { bestaetigt: true, monate, jenseits: ["2100-09"] }), "trockenlauf-geaendert");
+      for (const jenseits of ["2100-06", [5], ["2100-13"]])
+        await abgewiesen(r, () => migrieren(r, { bestaetigt: true, monate, jenseits }), "anfrage-ungueltig", 400);
     }
   });
   it("mit Planfreigabe (3.2): die freigegebenen Monate, nichts wird unsichtbar, kein Erweitern", async () => {
@@ -336,6 +347,83 @@ describe("c) Rückweg", () => {
     await abgewiesen(r, () => zurueck(r), "nicht-migriert");
     await bestaetigen(r);
     for (const rumpf of [{}, { bestaetigt: "ja" }, { bestaetigt: true, extra: 1 }]) await abgewiesen(r, () => zurueck(r, rumpf), "anfrage-ungueltig", 400);
+  });
+});
+
+/* Betreiberentscheidung 04.12.2026 Nr. 5: (a) Hinweis statt Sperre jenseits des 13-Monats-Fensters; außerhalb des
+   geprüften Bereichs weiter sichere Prüfungen vor wirksamen Änderungen; keine unbeabsichtigte Veröffentlichung, keine
+   rückwirkende Änderung geschützter Pläne, kein unkontrollierter Rückweg. (b) „Version > 1“ = eine weitere Version nach der
+   Migration. (c) Nachweis → Aktivierung → Migration. */
+describe("Nr. 5: Hinweis jenseits des Fensters, Grenzen der Migration", () => {
+  const ohneEnde = () => betrieb({ abweichungen: { "a1|2099-03-02": "F" }, zyklus: { tage: ["F", "-"] }, anker: "2099-01-05",
+    veroeffentlichung: { "2099-03": { version: 1, art: "veroeffentlichung", am: "2099-03-01T08:00:00.000Z", von: "l1", rolle: "leitung",
+      inhalt: `sha256:${"d".repeat(64)}`, verlauf: [{ version: 1, art: "veroeffentlichung", am: "2099-03-01T08:00:00.000Z", von: "l1",
+        inhalt: `sha256:${"d".repeat(64)}`, geaendert: 1 }] } },
+    freigaben: {} });
+  async function mitHinweis(r, extra = {}) {
+    const t = await migrieren(r);
+    expect(t.status, JSON.stringify(t.daten)).toBe(200);
+    return migrieren(r, { ...extra, bestaetigt: true, monate: t.daten.monate.map((x) => x.ym), jenseits: t.daten.hinweis ? t.daten.hinweis.monate : [] });
+  }
+  it("ohne Hinweis: hinweis null, eine Quittung ohne Anlass ist eine Abweichung vom Trockenlauf", async () => {
+    const r = await raum(betrieb());
+    const t = await migrieren(r);
+    expect(t.daten.hinweis).toBeNull();
+    const monate = t.daten.monate.map((x) => x.ym);
+    await abgewiesen(r, () => migrieren(r, { bestaetigt: true, monate, jenseits: ["2100-06"] }), "trockenlauf-geaendert");
+    expect((await migrieren(r, { bestaetigt: true, monate, jenseits: [] })).status).toBe(200);
+  });
+  it("quittiert: nur der geprüfte Bereich wird versioniert; jenseits keine Version, keine Freigabe, keine Mitteilung; Vergangenes unberührt", async () => {
+    const r = await raum(ohneEnde());
+    const vor = await lesen(r);
+    const e = await mitHinweis(r);
+    expect(e.status, JSON.stringify(e.daten)).toBe(200);
+    expect(e.daten).toMatchObject({ migriert: true, jenseits: { ab: "2100-06", monate: ["2100-06"] } });
+    expect(e.spur).toMatch(/Hinweis jenseits 1/);
+    const m = await lesen(r);
+    /* Keine unbeabsichtigte Veröffentlichung: jenseits des Fensters weder Version noch Freigabe. */
+    for (const ym of ["2100-06", "2100-07", "2101-01"]) {
+      expect(m.veroeffentlichung[ym], ym).toBeUndefined();
+      expect(m.freigaben[ym], ym).toBeUndefined();
+      expect(istEntwurfstag(m, `${ym}-15`, HEUTE), ym).toBe(true);
+    }
+    expect(Object.keys(m.veroeffentlichung).filter((ym) => ym > "2100-05")).toEqual([]);
+    /* Keine rückwirkende Änderung: der veröffentlichte Vormonat byte-gleich, Plan und Mitteilungen unverändert. */
+    expect(m.veroeffentlichung["2099-03"]).toEqual(vor.veroeffentlichung["2099-03"]);
+    expect(m.abweichungen).toEqual(vor.abweichungen);
+    expect(m.nachrichten).toEqual(vor.nachrichten);
+    /* Vermerk und Verlauf halten den quittierten Hinweis. */
+    expect(m.einstellungen.entwurfsmodell.migration.jenseits).toEqual({ ab: "2100-06", monate: ["2100-06"] });
+    expect(m.einstellungen.entwurfsmodell.verlauf.at(-1)).toMatchObject({ aktion: "migriert", jenseits: 1 });
+  });
+  it("kontrollierter Rückweg: binnen 14 Tagen genau zurück; eine spätere Veröffentlichung jenseits des Fensters schließt ihn", async () => {
+    const r1 = await raum(ohneEnde());
+    const vor = await lesen(r1);
+    expect((await mitHinweis(r1)).status).toBe(200);
+    expect((await zurueck(r1)).status).toBe(200);
+    const m = await lesen(r1);
+    expect(m.veroeffentlichung).toEqual(vor.veroeffentlichung);
+    expect(m.freigaben).toEqual(vor.freigaben);
+    expect(Object.prototype.hasOwnProperty.call(m.einstellungen, "planFreigabePflicht")).toBe(false);
+    /* Jenseits des Fensters später veröffentlicht (Version nach der Migration, Nr. 5 b): rueckweg-zu, Raum byte-gleich. */
+    const r2 = await raum(ohneEnde());
+    expect((await mitHinweis(r2)).status).toBe(200);
+    const mit = await B.bestandLesenStreng(laden(), r2);
+    const m2 = mit.bestand.mandanten[0];
+    const basis = m2.veroeffentlichung["2099-05"];
+    const neu = { ...mit.bestand, mandanten: [{ ...m2, veroeffentlichung: { ...m2.veroeffentlichung, "2100-06": { ...basis, art: "veroeffentlichung",
+      verlauf: [{ ...basis.verlauf[0], art: "veroeffentlichung" }] } }, freigaben: { ...m2.freigaben, "2100-06": { stand: 1, zeit: "z", durch: null } } }] };
+    expect((await B.bestandSchreiben(laden(), r2, neu, { erwarteterStand: mit.stand, durch: "Pruefung" })).ok).toBe(true);
+    await abgewiesen(r2, () => zurueck(r2), "rueckweg-zu");
+  });
+  it("der Hinweis hebt keine andere Sperre auf: ohne Aktivierung nicht-aktiv, zweimal schon-migriert (Nr. 5 c)", async () => {
+    const r = await raum({ ...ohneEnde(), einstellungen: {} });
+    const t = await migrieren(r);
+    expect([t.daten.sperre, t.daten.hinweis?.code]).toEqual(["nicht-aktiv", "jenseits-fenster"]);
+    await abgewiesen(r, () => mitHinweis(r), "nicht-aktiv");
+    const r2 = await raum(ohneEnde());
+    expect((await mitHinweis(r2)).status).toBe(200);
+    await abgewiesen(r2, () => mitHinweis(r2), "schon-migriert");
   });
 });
 

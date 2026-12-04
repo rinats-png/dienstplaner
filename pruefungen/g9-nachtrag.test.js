@@ -135,7 +135,9 @@ describe("F1: kann() — nutzbar bei gebuchtem Paket, geplant nie", () => {
     const liste = lage(["pflege"]);
     expect(kannMerkmal({ pakete: ["pflege"] }, "bereichsplan", liste)).toBe(true);
     expect(kannMerkmal({ pakete: [] }, "bereichsplan", liste)).toBe(false);
-    expect(kannMerkmal({ pakete: ["klinik"] }, "bereichsplan", liste)).toBe(false);
+    /* W54 (P-4): Klinik enthält Pflege — mit Klinik gebucht ist das Pflegemodul ebenso nutzbar; ein fremdes Paket nicht. */
+    expect(kannMerkmal({ pakete: ["klinik"] }, "bereichsplan", liste)).toBe(true);
+    expect(kannMerkmal({ pakete: ["industrie"] }, "bereichsplan", liste)).toBe(false);
   });
 
   it("App.jsx und die Prüfanzeige benutzen genau diese Funktion", () => {

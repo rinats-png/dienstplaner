@@ -30,7 +30,7 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { mkdtemp, rm, readFile, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, copyFileSync } from "node:fs";
+import { mkdirSync, copyFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import tls from "node:tls";
 import path from "node:path";
@@ -214,6 +214,14 @@ function bestandAnlegen(daten, zustand) {
   const letzte = path.join(path.dirname(statusDatei(daten)), "widerrufbuch-letzte");
   mkdirSync(letzte, { recursive: true });
   copyFileSync(path.join(zustand, "konto-widerrufe.json"), path.join(letzte, "konto-widerrufe.json"));
+  /* W51: Z10 nur mit geprüfter Widerrufbuch-Sicherung — Status des Jobs und der Probe wie nach bestandenen Läufen. */
+  const jetzt = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
+  writeFileSync(statusDatei(daten), JSON.stringify({ art: "widerrufbuch", zeit: jetzt, ergebnis: "ok", schritt: "fertig", code: 0,
+    host: "centric", letzte_erfolgreiche: jetzt, snapshot_id: "a".repeat(64), snapshots: 1, buecher: 2, eintraege_codes: 0,
+    eintraege_konten: 0, fehlend: 0, nachweis: "check+liste+rueckholung+siegel", dauer_s: 1, bild: "sha256:pruefung", repo: "0123456789abcdef" }));
+  writeFileSync(path.join(path.dirname(statusDatei(daten)), "widerrufbuch-probe-status.json"), JSON.stringify({
+    art: "widerrufbuch-probe", zeit: jetzt, ergebnis: "ok", schritt: "fertig", code: 0, snapshots: 1, neuester: "a".repeat(64),
+    vergleich: "", live_fehlend: 0, gegenprobe: "erkannt", gegenprobe_fehlend: 1, pruefsummen: "", dauer_s: 1, bild: "sha256:pruefung", repo: "0123456789abcdef" }));
 }
 /** Z10 (W27): Statusdatei der Buchsicherung (Ordner neben der Ablage). */
 const statusDatei = (daten) => path.join(path.dirname(daten), "buchsicherung", "widerrufbuch-status.json");

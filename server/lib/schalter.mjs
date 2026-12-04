@@ -277,3 +277,17 @@ export function lohnSchalterFuer(rolle, m = null) {
                  Wirkt nur beim Anlegen; bestehende Codes und Betriebe bleiben unberührt. Nur genau `true`.
    -------------------------------------------------------------------------- */
 export const selbststartPersonengebundenAn = () => process.env.CENTRIC_SELBSTSTART_PERSONENGEBUNDEN === "true";
+
+/* --------------------------------------------------------------------------
+   KONTOWIEDERHERSTELLUNG MIT HINTERLEGTER VERTRETUNG (E7-W) — Vorgabe AUS
+
+   CENTRIC_KONTOWIEDERHERSTELLUNG_VERTRETUNG  Betriebe mit weniger als zwei freigabeberechtigten Leitungen (außer dem
+                 Träger) benennen eine Vertretung (Rolle `freigabe`, nur Verlustweg, nie eine Sitzung); Wege
+                 /api/vertretung/* (Nr. 1 vom 04.12.2026: Rückrufweg, Betreibervermerk, Gegenzeichnung). Wirkt nur
+                 zusammen mit dem Verlustweg samt Ablösebuch (Z10; kontowiederherstellung-zugang.mjs, vertretungswegAn). Aus: die Wege
+                 antworten 404, ein Code der Rolle `freigabe` ist unbekannt (403), Fälle wie vor E7-W.
+                 docs/acc45/E7-W-EINE-LEITUNG-ENTWURF.md. Nur genau `true` schaltet ein.
+   -------------------------------------------------------------------------- */
+/** @param {Record<string, string|undefined>} [env] */
+export const kontowiederherstellungVertretungSchalter = (env = process.env) =>
+  env.CENTRIC_KONTOWIEDERHERSTELLUNG_VERTRETUNG === "true";

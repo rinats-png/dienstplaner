@@ -223,6 +223,32 @@ describe("(b) Z10 an, Ablösebuch nicht wirksam: der Weg ist geschlossen (fail-c
     const a = await anmelden("T4", totp(F.T4.geheimnis));
     expect(a.status, a.roh).toBe(200);
   }, LIMIT);
+
+  /* W51 (Betreiberentscheidung 04.12. nach 09:00, Nr. 3): Z10 erst nach wirksamer, GEPRÜFTER Widerrufbuch-Sicherung —
+     fehlt ein Sicherungsnachweis oder widerspricht er sich: fail-closed (503), kein Fall, Anmeldung wie immer. */
+  it.each([
+    ["Probe-Status fehlt", "widerrufbuch-probe-status.json", null],
+    ["Sicherungsstatus fehlt", "widerrufbuch-status.json", null],
+    ["Sicherungsstatus widersprüchlich (ok, aber fehlend 1)", "widerrufbuch-status.json", { fehlend: 1 }],
+    ["Probe gescheitert", "widerrufbuch-probe-status.json", { ergebnis: "fehler", code: 1 }],
+  ])("Sicherungsnachweis: %s → 503, kein Fall", async (_, datei, aenderung) => {
+    const pfad = path.join(path.dirname(String(process.env.CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS)), datei);
+    const alt = await readFile(pfad, "utf8");
+    try {
+      if (aenderung) await writeFile(pfad, JSON.stringify({ ...JSON.parse(alt), ...aenderung }));
+      else await rm(pfad);
+      for (const aktion of AKTIONEN) {
+        weiter();
+        const r = await anfrage(rumpfFuer("T4", aktion));
+        expect(r.status, `${aktion}: ${r.roh}`).toBe(503);
+        expect(r.fall).toBeUndefined();
+        expect(r.freigabe).toBeUndefined();
+      }
+    } finally { await writeFile(pfad, alt); }
+    expect(await fallVon("T4")).toBeNull();
+    const a = await anmelden("T4", totp(F.T4.geheimnis));
+    expect(a.status, a.roh).toBe(200);
+  }, LIMIT);
 });
 
 describe("(a) Z10 wirksam an: Betreiberkonten und Betreiberbereich vollständig ausgeschlossen", () => {
@@ -301,14 +327,35 @@ describe("(a) Z10 wirksam an: Betreiberkonten und Betreiberbereich vollständig 
 
   it("Quelltext: nur der Verlustweg liest den Z10-Schalter; er ist nur über die Rollen-Anmeldung erreichbar", async () => {
     const { execFileSync } = await import("node:child_process");
-    const leser = execFileSync("git", ["grep", "-l", "CENTRIC_KONTOWIEDERHERSTELLUNG", "--", "server", "server.mjs"],
+    /* W46 (E7-W zusammengeführt): genau der Z10-Schalter — nicht der eigene E7-W-Schalter
+       CENTRIC_KONTOWIEDERHERSTELLUNG_VERTRETUNG, dessen Name mit demselben Wort beginnt. */
+    const leser = execFileSync("git", ["grep", "-lE", "CENTRIC_KONTOWIEDERHERSTELLUNG([^_A-Z]|$)", "--", "server", "server.mjs"],
       { encoding: "utf8" }).trim().split("\n").filter((d) => !d.includes("graphify-out")).sort();
-    /* einrichten.mjs meldet nur den Stand (Verwalterschlüssel), öffnet nichts. */
-    expect(leser).toEqual(["server/funktionen/einrichten.mjs", "server/lib/kontowiederherstellung-zugang.mjs"]);
+    /* einrichten.mjs meldet nur den Stand (Verwalterschlüssel), öffnet nichts. kontowiederherstellung.mjs (Kern) liest
+       ihn nur für L4 (E7-W): Die Sonderregeln eines Vertretungsfalls gelten nur, solange der Verlustweg an ist — das
+       kann nur einengen, nie etwas öffnen. */
+    expect(leser).toEqual(["server/funktionen/einrichten.mjs", "server/lib/kontowiederherstellung-zugang.mjs",
+      "server/lib/kontowiederherstellung.mjs"]);
     const nutzer = execFileSync("git", ["grep", "-lE", "from \"[./]+(lib/)?kontowiederherstellung-zugang\\.mjs\"|import\\([^)]*kontowiederherstellung-zugang",
       "--", "server", "server.mjs"],
-      { encoding: "utf8" }).trim().split("\n").filter((d) => !d.includes("graphify-out"));
-    expect(nutzer).toEqual(["server/lib/betreiber-zweifaktor.mjs"]);
+      { encoding: "utf8" }).trim().split("\n").filter((d) => !d.includes("graphify-out")).sort();
+    /* E7-W-Wege (funktionen/vertretung.mjs und der Anmeldeweg der Vertretung in daten.mjs, eigener Schalter, Vorgabe aus) holen sich dort NUR vertretungswegAn. Sie
+       öffnen dem Betreiber keinen Teil des Verlustwegs: kein Fall, keine Freigabe, kein Token, keine Einlösung — der
+       Betreiber hinterlegt dort nur Rückrufwege und vermerkt Rückrufe (Betreiberentscheidung 04.12.2026 Nr. 1). */
+    expect(nutzer).toEqual(["server/funktionen/daten.mjs", "server/funktionen/vertretung.mjs",
+      "server/lib/betreiber-zweifaktor.mjs"]);
+    /* daten.mjs (Anmeldung): nur, ob der Code einer Vertretung bekannt ist — sie bekommt nie eine Sitzung. */
+    const dt = await readFile(path.resolve("server/funktionen/daten.mjs"), "utf8");
+    expect(dt.match(/import \{[^}]*\} from "\.\.\/lib\/kontowiederherstellung-zugang\.mjs";/g))
+      .toEqual(['import { vertretungswegAn } from "../lib/kontowiederherstellung-zugang.mjs";']);
+    const vt = await readFile(path.resolve("server/funktionen/vertretung.mjs"), "utf8");
+    /* Review W46 (d): genau dieser eine Import, wie bei daten.mjs. */
+    expect(vt.match(/import \{[^}]*\} from "\.\.\/lib\/kontowiederherstellung-zugang\.mjs";/g))
+      .toEqual(['import { vertretungswegAn } from "../lib/kontowiederherstellung-zugang.mjs";']);
+    expect(vt.match(/kontowiederherstellung-zugang/g)).toHaveLength(1);
+    for (const verboten of ["verlustAktion", "fallFreigeben", "fallAblehnen", "fallEinloesen", "fallEroeffnen", "tokenNeu",
+      "zweifaktorNachVerlustNeu"])
+      expect(vt).not.toContain(verboten);
     const bz = await readFile(path.resolve("server/lib/betreiber-zweifaktor.mjs"), "utf8");
     expect(bz).toMatch(/verlustAktion\(\{[^}]*vermerk: art\.vermerk === true/);
     expect(bz).toMatch(/betreiber: \{[^}]*\}/);
@@ -468,6 +515,16 @@ describe("Low-1 (Opus-Review zu c36e2c92): /einrichten zeigt Z10 nur als bereit,
         expect(z10(u).betriebsbereit).toBe(false);
         expect(warnZ10(u)).toMatch(/CENTRIC_ABLOESEBUCH=true fehlt/);
       } finally { process.env.CENTRIC_ABLOESEBUCH = "true"; }
+
+      /* W51: ohne geprüfte Widerrufbuch-Sicherung (Probe fehlt) nicht bereit, mit eigener Warnung. */
+      const probe = path.join(path.dirname(String(process.env.CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS)), "widerrufbuch-probe-status.json");
+      const alt = await readFile(probe, "utf8");
+      await rm(probe);
+      try {
+        const u = await umgebung();
+        expect(z10(u).betriebsbereit).toBe(false);
+        expect(warnZ10(u)).toMatch(/Widerrufbuch-Sicherung nicht nachgewiesen \(probe-fehlt\)/);
+      } finally { await writeFile(probe, alt); }
 
       expect(z10(await umgebung()).betriebsbereit).toBe(true);
     } finally {

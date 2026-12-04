@@ -182,9 +182,9 @@ export function aktionenPlan(k) {
       /* Stempelkorrektur (WP-06): Die Ist-Zeit eines gestempelten Tages
          ändert nur der Server, als Ereignis mit Grund am Stempel — das
          Original bleibt. Übernommen wird, was er gespeichert hat. */
-      stempelKorrigieren: async (pid, d, start, ende, grund, pause) => {
+      stempelKorrigieren: async (pid, d, start, ende, grund, pause, zweiterAbschnitt) => {
         try {
-          const erg = await SP.stempelKorrektur(pid, d, start, ende, grund, pause);
+          const erg = await SP.stempelKorrektur(pid, d, start, ende, grund, pause, zweiterAbschnitt);
           const k = `${pid}|${d}`;
           upd((s2) => ({ ...s2, mandanten: s2.mandanten.map((m) => m.id !== (s2.session || {}).mandantId ? m
             : { ...m, einstempeln: { ...(m.einstempeln || {}), [k]: erg.eintrag },

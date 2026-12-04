@@ -524,9 +524,10 @@ jünger als zwanzig Minuten ist.
     curl -X POST https://app.centric-dienstplanung.de/einrichten/verwalter \
       -H "content-type: application/json" \
       -H "authorization: Bearer <CENTRIC_ADMIN>" \
-      -d '{"neuerName":"<Vor- und Nachname>","email":"<E-Mail>","tage":365}'
+      -d '{"neuerName":"<Vor- und Nachname>","email":"<E-Mail>","tage":90}'
 
-Der zurückgegebene Schlüssel erscheint **genau einmal**. Danach
+Neu ausgestellte Verwalterschlüssel gelten höchstens 90 Tage (W55; ein größerer Wert wird auf 90 begrenzt,
+`laeuftAb` steht in der Antwort). Der zurückgegebene Schlüssel erscheint **genau einmal**. Danach
 `CENTRIC_ADMIN` aus der `.env` entfernen und `docker compose up -d` — ab dann
 ist jede Handlung einer Person zuzuordnen und einzeln widerrufbar
 (`DELETE /einrichten/verwalter {"kennung":"<8 Zeichen>"}`; der eigene Zugang
@@ -545,7 +546,7 @@ wie ein falscher: `401`. Sicherer ist der Weg über die Zwischenablage:
 
     const v = await (await fetch("/einrichten/verwalter", { method: "POST",
       headers: { "content-type": "application/json", authorization: "Bearer <CENTRIC_ADMIN>" },
-      body: JSON.stringify({ neuerName: "<Name>", email: "<E-Mail>", tage: 365 }) })).json();
+      body: JSON.stringify({ neuerName: "<Name>", email: "<E-Mail>", tage: 90 }) })).json();
     await navigator.clipboard.writeText(v.schluessel);
     console.log("Laenge:", v.schluessel.length);   // muss 25 sein
 

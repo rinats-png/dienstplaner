@@ -122,6 +122,7 @@ function preisfelder(szenario, x) {
  *  Personen vor dem Maskieren heraus (personenstempelHerausnehmen); hier wird geprüft, dass jeder Wert eine ISO-Zeit
  *  des Servers aus diesem Lauf ist und dass das Feld sonst nirgends mehr steht. Der Rest bleibt byte-gleich zur Basis. */
 const ISO_ZEIT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+// zeit-ok: B-6 prüft, dass der Serverstempel aus diesem Lauf stammt (echte Serveruhr, Klammer Laufbeginn…jetzt).
 const LAUF_BEGINN = Date.now();
 function personenstempel(szenario, x) {
   for (const v of x.b6 || []) {

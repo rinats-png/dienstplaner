@@ -95,6 +95,8 @@ const FORMEN = [
   /^tsc -p [\w./-]+$/,
   /^vite build$/,
   /^playwright test$/,
+  // W50 (Betreiberentscheidung 04.12.2026 Nr. 9): genau die WCAG-Matrix als eigener CI-Job, ein Projekt; kein freier Filter.
+  /^playwright test e2e\/wcag-matrix\.spec\.mjs --project=1024x768$/,
   /^eslint \.$/,
 ];
 const VERBOTEN = [

@@ -316,6 +316,12 @@ im_bild() {
 # Erste Zahl hinter "schluessel": in einer JSON-Zeile.
 json_zahl() { grep -o "\"$1\":[0-9]*" | head -n1 | cut -d: -f2; }
 json_text() { grep -o "\"$1\":\"[^\"]*\"" | head -n1 | cut -d'"' -f4; }
+# Kennung des Repositorys für Statusdateien (W51, Z10-Nachweis): die ersten 16 Hex der sha256 von RESTIC_REPOSITORY —
+# Job und Probe müssen dasselbe Repository nennen, ohne Ziel oder Zugangsdaten preiszugeben. Leer ohne Repository.
+repo_kennung() {
+  [[ -n "${RESTIC_REPOSITORY:-}" ]] || return 0
+  printf '%s' "$RESTIC_REPOSITORY" | sha256sum | cut -c1-16
+}
 
 # Statusdatei atomar schreiben (Inhalt kommt als Argument, ist kein Geheimnis).
 status_ablegen() {

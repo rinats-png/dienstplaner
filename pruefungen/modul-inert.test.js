@@ -687,7 +687,12 @@ describe("P3/P4 — Regelwerte und Parameter zu Regeln und Modulen, die im Betri
     const m = grundbestand({ daten: true }).mandanten[0];
     for (const x of MIT_PARAMETER) {
       const neu = kopie(m);
-      neu.einstellungen.branchenmodule[x.id] = { ...neu.einstellungen.branchenmodule[x.id], parameter: parameterAnders(x) };
+      /* E-3: betriebliche Grenzen nur mit Grundlage und höchstens bis zur gesetzlichen Obergrenze — sonst wiese schon
+         die Form ab; geprüft wird hier die Verfügbarkeit. */
+      const grenzen = Object.entries(x.parameter).filter(([, s]) => s.grundlage);
+      const parameter = { ...parameterAnders(x), ...Object.fromEntries(grenzen.map(([k, s]) => [k, s.grundlage.gesetzMax])) };
+      neu.einstellungen.branchenmodule[x.id] = { ...neu.einstellungen.branchenmodule[x.id], parameter,
+        ...(grenzen.length ? { grundlagen: Object.fromEntries(grenzen.map(([k]) => [k, { art: "tarifvertrag", bezeichnung: "TV Test", fundstelle: "§ 1", gueltigVon: "2026-01-01" }])) } : {}) };
       const r = branchenmoduleZusammen(m, neu, { person: "l1" }, true, GEPLANT);
       expect(r.grund, x.id).toMatch(/verfügbar/);
     }

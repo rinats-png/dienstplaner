@@ -8,6 +8,11 @@ Ausführlich: [BETREIBER-ZUGAENGE-ERNEUERN.md](../BETREIBER-ZUGAENGE-ERNEUERN.md
 2. Auf den VPS nach `~/` kopieren und mit `sha256sum` prüfen:
    - `deploy/betreiber/zugaenge-erneuern.py`: `7d63626f4aa9c8052bbfdd0bcb4572471c1822a3d5d2848853891912bac04f18`
    - `deploy/betreiber/zugaenge-kontrolle.mjs`: `aef7f09e3adfd5a394fb0f8ab63291013492edaa8379069443f4197f097b03d4`
+   - Hinweis W55 (Betreiberentscheidung 04.12.2026 nach 09:00 Nr. 5): Das Skript schickt unverändert `"tage": 365`, ein Server ab W55 stellt trotzdem nur 90 Tage aus.
+     Es zeigt das tatsächliche Datum aus der Antwort („Gültig bis …“) und bleibt unverändert (Prüfsumme oben). Läuft E-8 auf
+     dem Stand vor W55, gilt das dort gezeigte Datum (365 Tage); keine rückwirkende Verkürzung.
+   - `zugaenge-kontrolle.mjs` im Repository ab W55 mit zweiter Zeile (Ablauf des Verwalterzugangs): `258295e550bcef95fc911ef47bd5b47d41b0545c8410c4f5b5e113ac96f0d7ac`.
+     Für E-8 bleibt auf dem VPS die geprüfte Fassung `aef7f09e…`; getauscht wird erst nach E-8 (Koordinator).
 3. Das abgelöste Skript `~/verwalter-erneuern.py` (5d2dde30…) vom VPS löschen. `command -v tmux` muss etwas ausgeben.
 4. `CENTRIC_ADMIN` bleibt bis D3 in der `.env`. Das ist der Rückweg.
 
@@ -67,7 +72,9 @@ Zum Schluss:
 3. `CENTRIC_ADMIN` aus der `.env` entfernen und den Container neu erzeugen (`docker compose up -d --force-recreate`).
    - Prüfung 2 erneut ausführen. Jetzt wird `Ursprungsschlüssel nicht gesetzt` erwartet.
    - `/gesund` muss ohne „kritisch“ antworten.
-4. Ablaufdatum des Verwalterschlüssels in den Kalender eintragen, mit Vorlauf: Er gilt 365 Tage.
+4. Ablaufdatum aus der Kontrolle bzw. Betreiberkonsole übernehmen und mit Vorlauf (21 Tage) in den Kalender eintragen:
+   zweite Zeile der Kontrolle (ab W55) oder Karte in der Betreiberkonsole (Selbststarts), sonst die Zeile „Verwalterschlüssel
+   gültig bis …“ aus Schritt 8 des Skripts. Nicht selbst rechnen.
 
 ## E. Danach freischaltbar (je mit Sicherung und Rückweg)
 - **Z8:** `CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT=1`.

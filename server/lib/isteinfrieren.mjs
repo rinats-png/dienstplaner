@@ -324,7 +324,10 @@ export function zuschlagTagAddieren(m, p, d, da, r, stand = RECHEN_STAND, zb = n
   const t = zb ? { nacht: 0, sonntag: 0, feiertag: 0, samstag: 0 } : r;
   let minuten = 0;
   const abschnitt = (tag, x) => {
-    t.nacht += nachtAnteilAm(tag, x, m.einstellungen);
+    /* Je Abschnitt genau dessen Nachtanteil: nachtAnteil zählt seit W56 (Review Nr. 6) den zweiten Abschnitt mit — hier
+       steht er unten mit eigener Lage und Rechenstand, Altstände (vor D-1b) ohne ihn. */
+    const nurDieser = x && x.zweiterAbschnitt !== undefined ? { ...x, zweiterAbschnitt: undefined } : x;
+    t.nacht += nachtAnteilAm(tag, nurDieser, m.einstellungen);
     for (const teil of tagesanteile(tag, x, stand)) {
       minuten += teil.minuten;
       const std = teil.minuten / 60;

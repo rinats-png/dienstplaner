@@ -57,8 +57,8 @@ describe("P18-3b Selbstauskunft", () => {
   it("nennt nur die eigenen Entwurfszellen, gekennzeichnet, ohne von", () => {
     const a = bau(mitEntwurf(), "a1");
     expect(a.entwurfszellen).toEqual([
-      { datum: ALT, entwurf: "F", veroeffentlicht: "-", herkunft: "mensch", am: "2029-06-01T08:00:00Z" },
-      { datum: JUNG, entwurf: "-", veroeffentlicht: "F", herkunft: "mensch", am: "2029-06-01T08:00:00Z" }]);
+      { datum: ALT, status: "unveröffentlicht", entwurf: "F", veroeffentlicht: "-", herkunft: "mensch", am: "2029-06-01T08:00:00Z" },
+      { datum: JUNG, status: "unveröffentlicht", entwurf: "-", veroeffentlicht: "F", herkunft: "mensch", am: "2029-06-01T08:00:00Z" }]);
     expect(a.entwurfHinweis).toMatch(/Entwurf, nicht veröffentlicht/);
     expect(JSON.stringify(a.entwurfszellen)).not.toMatch(/p1|"von"/);
     expect(JSON.stringify(a)).not.toContain(`b1|${JUNG}`);
@@ -66,7 +66,7 @@ describe("P18-3b Selbstauskunft", () => {
 
   it("wert null (Abweichung entfernen) heißt in der Auskunft: Schichtfolge", () => {
     const m = betrieb({ entwurfAbweichungen: { [`a1|${JUNG}`]: zelle(null, "F") } });
-    expect(bau(m, "a1").entwurfszellen).toEqual([{ datum: JUNG, entwurf: null, veroeffentlicht: "F", herkunft: "mensch", am: "2029-06-01T08:00:00Z" }]);
+    expect(bau(m, "a1").entwurfszellen).toEqual([{ datum: JUNG, status: "unveröffentlicht", entwurf: null, veroeffentlicht: "F", herkunft: "mensch", am: "2029-06-01T08:00:00Z" }]);
   });
 
   it("ohne eigene Entwurfszelle: kein Feld (Auskunft wie heute)", () => {

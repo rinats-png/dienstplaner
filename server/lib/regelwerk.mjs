@@ -465,7 +465,9 @@ export function bestandRufmerkerFehler(altBestand, neuBestand) {
 }
 
 export function ruhezeitStunden(datumDavor, dienstDavor, dienstDanach, tageSpaeter = 1) {
-  const [, ende] = fenster(datumDavor, dienstDavor);
+  /* Geteilter Dienst (W56, Review Nr. 2): Die tägliche Arbeitszeit endet mit dem zweiten Abschnitt, nicht mit dem ersten. */
+  const z = zweiterAbschnittLage(dienstDavor);
+  const ende = z ? between("2000-01-01", datumDavor) * 1440 + z.bis : fenster(datumDavor, dienstDavor)[1];
   const [start] = fenster(addDays(datumDavor, tageSpaeter), dienstDanach);
   /* In der Nacht der Zeitumstellung ist die Ruhezeit eine Stunde kürzer
      oder länger, als die Uhr zeigt. Im März ist das der Fall, in dem elf

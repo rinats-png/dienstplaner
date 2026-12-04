@@ -121,6 +121,11 @@ OFFEN Ursprungsschlüssel gesetzt
 Verwalterschlüssel gültig bis 2027-…
 ```
 
+Das Datum in der letzten Zeile ist maßgeblich (in den Kalender, mit 21 Tagen Vorlauf). Neu ausgestellte
+Verwalterschlüssel gelten 90 Tage, auch wenn das Skript mehr verlangt; ältere behalten ihr Datum. Ab 21 Tagen vor
+Ablauf weisen Betreiberkonsole (Selbststarts), `/einrichten/umgebung`, `/gesund` (Warnung) und die Kontrolle
+`zugaenge-kontrolle.mjs` auf die Erneuerung hin.
+
 ### 10. Aufräumen
 
 - Prüfe zuerst in der Betreiberkonsole im Browser: Anmeldung mit dem neuen Betreibercode und einem Code aus

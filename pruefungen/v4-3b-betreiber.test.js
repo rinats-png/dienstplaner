@@ -195,6 +195,27 @@ const NACHTRAG_W52_LAGE = {
   ],
 };
 
+/* Nachtrag W55 (Betreiberentscheidung 04.12.2026 nach 09:00 Nr. 5): In „Selbststarts“ eine Karte mit dem Ablauf des
+   Verwalterzugangs (/lage, verwalterablauf) und dem Hinweis ab 21 Tagen. Nur eingefügt: kein Radius, keine neue Farbe
+   (nur die Tokens C.warn, C.lineSoft, C.dim). Rückwärts angewandt ergibt sich die Basis byte-gleich.
+   Prüfung des Inhalts: pruefungen/w55-verwalter-90.test.js (V7). */
+const NACHTRAG_W55 = {
+  datei: "src/ansichten/selbststarts.jsx",
+  stellen: [
+    ["      {/* W55 (Betreiberentscheidung 04.12. Nr. 5): Ablauf des Verwalterzugangs; Hinweis ab 21 Tagen vor Ablauf. */}\n"
+      + "      {stand && stand.verwalterablauf && !stand.verwalterablauf.fehler && ((va) => (\n"
+      + "        <Card style={{ marginBottom: 20, padding: \"18px var(--pad-x)\", borderColor: va.stufe === \"warnung\" ? C.warn : C.lineSoft }}>\n"
+      + "          <div style={{ display: \"flex\", alignItems: \"center\", gap: 9, flexWrap: \"wrap\", fontSize: 14 }}>\n"
+      + "            <span>{!va.aktiv ? \"Verwalterschlüssel: keiner aktiv\"\n"
+      + "              : va.laeuftAb ? `Verwalterschlüssel gültig bis ${va.laeuftAb.slice(0, 10)} (noch ${va.tageBisAblauf} Tage)`\n"
+      + "                : \"Verwalterschlüssel unbefristet (vor der 90-Tage-Regel ausgestellt)\"}</span>\n"
+      + "            {va.stufe === \"warnung\" && <Pill size=\"sm\" tone=\"warn\">Erneuerung fällig</Pill>}\n"
+      + "          </div>\n"
+      + "          {va.hinweis && <div style={{ fontSize: 13, color: C.dim, marginTop: 6 }}>{va.hinweis}</div>}\n"
+      + "        </Card>))(stand.verwalterablauf)}\n", ""],
+  ],
+};
+
 /** Heutiger Quelltext mit den alten Werten der Tabelle (und dem alten Farbliteral) zurückgesetzt. */
 function rueckgerechnet(datei) {
   const stellen = BETREIBER_ZUORDNUNG[datei];
@@ -207,7 +228,7 @@ function rueckgerechnet(datei) {
   if (datei === FARBE.datei) t = t.replace(FARBE.nachher, FARBE.vorher);
   if (datei === NACHTRAG_PILOT.datei)
     for (const [neu, alt] of NACHTRAG_PILOT.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
-  for (const n of [NACHTRAG_S7, NACHTRAG_ANLEGEN, NACHTRAG_RECHNER, NACHTRAG_DETAIL, NACHTRAG_MANDANTEN, NACHTRAG_W52_LAGE]) if (datei === n.datei)
+  for (const n of [NACHTRAG_S7, NACHTRAG_ANLEGEN, NACHTRAG_RECHNER, NACHTRAG_DETAIL, NACHTRAG_MANDANTEN, NACHTRAG_W52_LAGE, NACHTRAG_W55]) if (datei === n.datei)
     for (const [neu, alt] of n.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
   return { text: t, ersetzt: i };
 }

@@ -74,6 +74,11 @@ export const FREIGABEN = [
      Token (geprüft 2026-11-24 mit git show). Der Folgecommit baut den Wert zur Laufzeit; der Verlauf ist ohne
      Force-Push nicht umschreibbar. Eng: nur dieser Commit × diese Datei × diese Regel. */
   { commit: "9ca6d3dff01a87d3e6e40d48eb58ec8ad6469bc4", datei: "pruefungen/workflow-patch-ew3.test.js", regel: "Zuweisung Geheimnis-Variable", grund: "erfundener Prüfwert eines Negativtests, kein Token; Verlauf nicht umschreibbar" },
+  /* Commit W6f (Öffentliche Registrierung, 03.12.2026): Testumgebung GUT mit erfundenen Werten für CENTRIC_PFEFFER
+     und RESEND_API_KEY. Geprüft 04.12.2026 ohne Wertausgabe: Der Pfeffer-Testwert ist per SHA-256-Vergleich auf dem
+     VPS verschieden vom produktiven Pfeffer; RESEND_API_KEY ist in der Produktion nicht gesetzt (Mailweg SMTP), der
+     Testwert hat 20 Zeichen (echte Schlüssel sind länger). Eng: nur dieser Commit × diese Datei × diese Regel. */
+  { commit: "d140a56c2692c31b5b149f8e5637be1d24a0f282", datei: "pruefungen/registrierung-bereit.test.js", regel: "Zuweisung Geheimnis-Variable", grund: "erfundene Testwerte (Pfeffer ≠ Produktion, Resend nicht produktiv); Verlauf nicht umschreibbar" },
 ];
 
 /** Freigabe für einen einzelnen Treffer { commit, datei, regel } oder undefined.

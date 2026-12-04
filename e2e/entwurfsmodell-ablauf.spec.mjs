@@ -1,7 +1,6 @@
 /* P18-13 (WP-23 Option C, T9): Ende-zu-Ende-Ablauf des Entwurfsmodells in der isolierten synthetischen Testumgebung
-   (e2e/entwurf-testumgebung.mjs, seit W28 zurückgenommen, siehe unten: die Datei ist ÜBERSPRUNGEN). NUR in diesem Wegwerf-Testserver
-   und seinem Testbau war ENTWURFSMODELL_AN true (Lade-Haken und Vite-Plugin); im Code bleibt false (Gate G3), einschalten darf nur
-   der Betreiber (H-33).
+   (e2e/entwurf-testumgebung.mjs). NUR in diesem Wegwerf-Testserver und seinem Testbau ist ENTWURFSMODELL_AN true (Lade-Haken und
+   Vite-Plugin, e2e/entwurf-freigabe.mjs); im Code bleibt false (Gate G3), einschalten darf nur der Betreiber (H-33).
 
    Ein Raum je Projekt (1024x768): ein für das Entwurfsmodell markierter Betrieb mit veröffentlichter Version 1 des Abnahmemonats;
    Testkraft Ahorn (a1) hat am 20. und 21.11. Frühdienst. Die Tests bauen aufeinander auf (serial):
@@ -21,24 +20,14 @@
    Gate wie die übrige Suite (e2e/hilfen.mjs axePruefen: WCAG 2.2 AA, serious/critical rot, keine Ausnahmen).
    Gegen einen fremden Container (Staging-Gate, E2E_EXTERN_ADMIN) gibt es die Testumgebung nicht: dann übersprungen. */
 import { test, expect, anmeldenMitCode, geheZu, axePruefen } from "./hilfen.mjs";
+import { entwurfUmgebung, ENTWURF_PROJEKTE } from "./entwurf-testumgebung.mjs";
 import { ENTWURF_YM, TAG_ENTWURF, TAG_DANACH, ZWEITER_BETRIEB } from "./entwurf-seed.mjs";
 
-/* W28 (2026-12-03): Die ganze Datei ist übersprungen. Die isolierte Testumgebung, die ENTWURFSMODELL_AN nur im Testprozess
-   einschaltete (zweiter Lade-Haken in e2e/), ist zurückgenommen: Wächter W-1 (pruefungen/intelligence-planer-testumgebung.test.js,
-   docs/acc45/wp19-modul-aktivierung.md) erlaubt genau einen Haken, den der Branchenmodule. Der Ablauf bleibt hier stehen; zum
-   Wiedereinschalten braucht es die Betreiberentscheidung und die Testumgebung aus 21359020. */
-export const UEBERSPRUNGEN_GRUND = "wartet auf Betreiberentscheidung zur Erweiterung von W-1 (zweiter Lade-Haken für ENTWURFSMODELL_AN); "
-  + "Ergebnis vom 03.12. abends: 9/9 grün, axe 0";
-test.skip(true, UEBERSPRUNGEN_GRUND);
-
-/** Ohne Testumgebung gibt es keinen Server mit eingeschaltetem Entwurfsmodell. */
-const U = /** @type {any} */ (null);
-/** Die Projekte, in denen der Ablauf lief (Tablet quer; die Telefonansicht prüft die Spec im selben Raum). */
-const ENTWURF_PROJEKTE = Object.freeze(["1024x768"]);
+const U = entwurfUmgebung();
 test.use({ baseURL: U ? U.basis : undefined });
 test.describe.configure({ mode: "serial", timeout: 120_000 });
 
-/** Die axe-Flächen dieser Datei (pruefungen/entwuerfe-p18-13-seed.test.js hält sie eindeutig). */
+/** Die axe-Flächen dieser Datei (pruefungen/e2e-entwurf-testumgebung.test.js hält sie eindeutig). */
 export const ENTWURF_FLAECHEN = Object.freeze(["entwurf-monatsplan", "entwurf-beschaeftigte-vorher", "entwurf-pruefdialog",
   "entwurf-beschaeftigte-stand", "entwurf-mein-plan-telefon", "entwurf-betriebsrat", "entwurf-offline"]);
 
@@ -126,7 +115,6 @@ const fruehdienste = (page) => page.getByText("Frühdienst", { exact: true });
 
 test.describe("P18-13: Entwurfsmodell Ende zu Ende (Testserver mit ENTWURFSMODELL_AN nur im Testprozess)", () => {
   test.beforeEach(async ({}, testInfo) => {
-    test.skip(true, UEBERSPRUNGEN_GRUND);
     test.skip(!U, "Testumgebung des Entwurfsmodells nicht gestartet (fremder Container)");
     test.skip(!ENTWURF_PROJEKTE.includes(testInfo.project.name), "nur 1024x768 (eigener Raum der Testumgebung)");
   });

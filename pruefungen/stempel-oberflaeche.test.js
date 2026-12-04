@@ -78,7 +78,8 @@ describe("W1: langer Dienst zur Prüfung — nicht still", () => {
        Stempel und Betriebsprotokoll „Stempelkorrektur"), nicht mehr mUpd. */
     expect(app).toMatch(/langerDienstBestaetigen: \(pid, d\) => \{/);
     expect(app).toMatch(/return akt\.stempelKorrigieren\(pid, d, e\.start, e\.ende, bestaetigungsGrund\(e\)\);/);
-    expect(app).toMatch(/const erg = await SP\.stempelKorrektur\(pid, d, start, ende, grund, pause\);/);
+    /* W56 D-2: der zweite Abschnitt des geteilten Dienstes geht mit (Nachtrag; dieselbe genaue Zeile, ein Argument mehr). */
+    expect(app).toMatch(/const erg = await SP\.stempelKorrektur\(pid, d, start, ende, grund, pause, zweiterAbschnitt\);/);
     expect(MARKIERUNG_TEXT.LANGER_DIENST).toBeTruthy();
   });
 });

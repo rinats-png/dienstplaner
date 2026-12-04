@@ -11,6 +11,7 @@ import { entfernungText, geoAktiv, grundText, koordinateGueltig, genauigkeitGuel
 import { startZuordenbar, nachtdienstOffen, heuteBerlin, uhrzeitBerlin } from "../server/lib/zeiterfassung.mjs";
 import { betriebstag } from "../server/lib/betriebszeit.mjs";
 import { vorlaeufige } from "./stempelpuffer.js";
+import { offenerBeginn, zweitesPaar } from "../server/lib/modul-stempelabschnitt.mjs";
 
 /**
  * Die gespeicherten Stempel, ergänzt um die noch nicht quittierten aus dem
@@ -31,10 +32,13 @@ export function mitVorlaeufigen(tab, pid, ereignisse) {
     if (ev.art === "start") {
       const k = `${pid}|${heuteBerlin(am)}`;
       if (!t[k]) t[k] = { start: zeit, startAm: ev.erfasstAm, vorlaeufig: true };
+      /* Zweites Paar am geteilten Dienst (W56 D-2): angeboten wird es nur, wenn der Server es annimmt. */
+      else if (t[k].start && t[k].ende && !t[k].abschnitt2) t[k] = { ...t[k], abschnitt2: { start: zeit, startAm: ev.erfasstAm }, vorlaeufig: true };
     } else {
       const k = `${pid}|${typeof ev.datum === "string" && ev.datum ? ev.datum : heuteBerlin(am)}`;
       const e = t[k];
       if (e && e.start && !e.ende) t[k] = { ...e, ende: zeit, endeAm: ev.erfasstAm, vorlaeufig: true };
+      else if (e && offenerBeginn(e)) t[k] = { ...e, abschnitt2: { ...e.abschnitt2, ende: zeit, endeAm: ev.erfasstAm }, vorlaeufig: true };
       else if (!e) t[k] = { ende: zeit, endeAm: ev.erfasstAm, vorlaeufig: true };
     }
   }
@@ -130,6 +134,10 @@ export function stempelVorgang(m, p, heuteTag, jetzt = new Date(), ereignisse = 
   const vom = p ? tab[`${p.id}|${gestern}`] : null;
   if (vom && vom.start && !vom.ende && startZuordenbar(gestern, vom.start, jetzt, vom.startAm))
     return { datum: gestern, st: vom, vortag: true, offen: true, veraltet: false };
+  /* Geteilter Dienst (W56 D-2): ein offenes zweites Paar von gestern (zweiter Abschnitt über Mitternacht). */
+  const vom2 = offenerBeginn(vom);
+  if (vom2 && vom2.abschnitt === 2 && startZuordenbar(gestern, vom2.start, jetzt, vom2.startAm))
+    return { datum: gestern, st: vom.abschnitt2, vortag: true, offen: true, veraltet: false, abschnitt: 2 };
   const st = p ? tab[`${p.id}|${heute}`] || null : null;
   /* Einstempeln am Abend vergessen (WP-17, F1/W3): Gestern war ein Dienst
      über Mitternacht geplant, für gestern gibt es keinen Stempel, und sein
@@ -139,6 +147,13 @@ export function stempelVorgang(m, p, heuteTag, jetzt = new Date(), ereignisse = 
      (zeiterfassung.mjs, nachtdienstOffen), als Ende ohne Beginn. */
   if (p && !st && nachtdienstOffen({ ...m, einstempeln: tab }, p, heute, jetzt))
     return { datum: gestern, st: null, vortag: true, offen: false, veraltet: false, nachtEnde: true };
+  /* Geteilter Dienst (W56 D-2): nach dem ersten Paar „Einstempeln“ für den zweiten Abschnitt (dieselbe Regel wie der
+     Server, zweitesPaar), danach „Ausstempeln“ für ihn. */
+  const o2 = offenerBeginn(st);
+  if (o2 && o2.abschnitt === 2)
+    return { datum: heute, st: st.abschnitt2, vortag: false, offen: true, abschnitt: 2,
+      veraltet: !startZuordenbar(heute, o2.start, jetzt, o2.startAm) };
+  if (p && zweitesPaar(m, p, heute, st, "start")) return { datum: heute, st: null, vortag: false, offen: false, veraltet: false, abschnitt: 2 };
   const offen = !!st && !!st.start && !st.ende;
   return { datum: heute, st, vortag: false, offen, veraltet: offen && !startZuordenbar(heute, st.start, jetzt, st.startAm) };
 }
@@ -172,6 +187,7 @@ export const MARKIERUNG_TEXT = Object.freeze({
   DAUER_NULL: "Beginn gleich Ende — Zeiten über die Korrektur eintragen",
   ZEITUMSTELLUNG: "Nacht der Zeitumstellung — Uhrzeiten passen nicht zur Dauer, Zeiten über die Korrektur eintragen",
   PAUSE_ZU_LANG: "Pause so lang wie die Anwesenheit — Zeiten und Pause über die Korrektur eintragen",
+  GETEILT_PRUEFEN: "zweites Stempelpaar des geteilten Dienstes — Ist-Zeit zur Prüfung",
   ORT_PRUEFEN: "Ort nicht bestätigt — bitte klären",
   UNGEPLANT_PRUEFUNG: "ohne geplanten Dienst — Dauer zur Bestätigung",
   PAUSE_ZU_KURZ: "Pause kürzer als gesetzlich nötig (§ 4 ArbZG / § 11 JArbSchG) — Hinweis",

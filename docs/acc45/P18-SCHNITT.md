@@ -635,8 +635,18 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
     **Fenster:** Die Schichtfolge ist ohne Ende sichtbar. Geprüft werden 13 Monate ab dem laufenden
     (`ENTWURF_MONATE_HOECHSTENS`). Im Fenster erweitert der Server den Horizont selbst bis zum letzten Monat, in dem heute
     jemand einen Dienst sieht. Eine Einteilung jenseits des Fensters oder ein sichtbarer Dienst im ersten Monat danach
-    sperrt die Bestätigung (`horizont-grenze`, fail-closed). Damit ist ein Betrieb ohne Planfreigabe mit Schichtfolge ohne
-    Ende heute nicht migrierbar — Betreiberfrage „Fenster“ unten.
+    sperrte bis W33 die Bestätigung (`horizont-grenze`, fail-closed).
+    **Nachtrag W50 (Betreiberentscheidung 04.12.2026 Nr. 5):** (a) Jenseits des Fensters jetzt ein Hinweis statt einer
+    Sperre: `hinweis: { code: "jenseits-fenster", ab, monate }`. Die Bestätigung muss ihn mit `jenseits` (genau die
+    gesehenen Monate) quittieren; fehlt die Quittung, kommt 409 `hinweis-unbestaetigt`, weicht sie ab, kommt
+    `trockenlauf-geaendert`. Jenseits des Fensters legt die Migration weder Version noch Freigabe noch Mitteilung an.
+    Diese Monate sind danach Entwurf und werden nur über den gewöhnlichen, geprüften Veröffentlichungsweg sichtbar. Vor
+    dem laufenden Monat ändert sie nichts. Der Vermerk `migration.jenseits` und der Verlauf halten die Quittung. Andere
+    Sperren (`nicht-aktiv`, `schon-migriert`) bleiben.
+    (b) „Version > 1“ heißt eine weitere Version nach der Migration, so gebaut. Auch eine spätere Veröffentlichung
+    jenseits des Fensters schließt den Rückweg (`rueckweg-zu`).
+    (c) Nachweis → Aktivierung → Migration, so gebaut (`nicht-aktiv` ohne A-4).
+    Tests: `entwuerfe-p18-11m-migration.test.js`, Block „Nr. 5“. Mutation „Quittung entfernt“: 2 Tests rot.
   - b) Mit `bestaetigt: true` und genau den gesehenen `monate` (sonst `trockenlauf-geaendert`): nur im aktivierten Betrieb
     (A-4), Leitung mit Person und zweitem Faktor (Rechte wie A-4), frische Sitzung. Je Monat `migrationVermerken`, keine
     Mitteilung; 3.3 setzt `planFreigabePflicht`; Vermerk `einstellungen.entwurfsmodell.migration` (Serverfeld wie die
@@ -797,6 +807,37 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
     Entwurfstag bleibt, die Dienstart des Entwurfs erscheint nicht, und an einem veröffentlicht freien Tag kommt kein Dienst hinzu.
     Mutationsprobe (nicht committet): Liest `kalenderfeed.mjs` die Entwurfszelle vor `dienstAm`, sind 5 von 5 Tests rot. Überlagert
     `funktionen/kalender.mjs` die Entwurfszellen vor `feedTermine`, ist der Handler-Test rot (1 von 5). Zurückgesetzt sind alle grün.
+  - **Stand W49 (2026-12-04): E2E wieder aufgenommen nach Betreiberentscheidung 04.12.2026 Nr. 3.**
+    - Kein Weg ohne Haken: `ENTWURFSMODELL_AN` ist eine Konstante im Code (Gate G3) und keine Umgebungsvariable. Über die
+      Server-Umgebung des Testservers lässt sie sich deshalb nicht setzen. Eine Umgebungsvariable einzuführen hieße, einen
+      Einschaltweg im Produktionscode zu schaffen. Das wäre gegen H-33 und Nr. 3.
+    - Zurückgeholt ist die Testumgebung aus 21359020/c22ef58c unverändert: Haken, Einstieg, Vite-Testbau, fünfter Testserver,
+      Seed-Kindprozess, `pruefungen/e2e-entwurf-testumgebung.test.js` und `pruefung:e2e-flaechen`.
+    - W-1: `ERLAUBTE_HAKEN` hat genau diesen einen weiteren Eintrag, mit denselben Text- und Mutationsprüfungen wie der Modul-Haken.
+    - Neu G in `e2e-entwurf-testumgebung.test.js`:
+      - Bild, `.dockerignore`, `vite.config.js`, Skripte, Workflows und Deploy mit Negativ- und Mutationsnachweis.
+      - Keine Aktivierung durch Anfragen: Der Schalter liest keine Umgebung, kein Produktionscode lädt `e2e/`, der Einstieg
+        exportiert nichts, der Haken bietet nur `load`.
+    - Dockerfile und `.dockerignore` sind unverändert.
+    - Lauf: `npx playwright test e2e/entwurfsmodell-ablauf.spec.mjs --trace off` → 9/9 grün (1024x768), die übrigen 63 Projektläufe
+      wie vorgesehen übersprungen. Ohne Testumgebung (fremder Container) bleibt die Spec übersprungen (`test.skip(!U, …)`).
+    - Warum keine Wegwerfkopie von `server/` mit geänderter Zeile: Sie käme im Server ohne Lade-Haken aus. Sie brächte aber eigene
+      Risiken mit:
+      - Geänderter Servercode läge als Datei auf der Platte.
+      - Die Kopie bräuchte eine Verknüpfung auf `node_modules`.
+      - Geprüft würde nicht mehr die Datei aus dem Repository an ihrem Ort.
+      - Für den Testbau der Oberfläche bliebe ohnehin ein eigener Austausch nötig, das Vite-Plugin.
+
+      Nr. 3 erlaubt ausdrücklich den eng begrenzten Haken mit Wächtern. Die Kopie wäre daher nicht klar besser, wir haben sie nicht
+      gewählt.
+    - Review W49:
+      - W-1 ist jetzt EINE Regel (`ladewegeFunde`) über alle Ladewege in `e2e/` und `playwright.config.mjs`. Dazu gehören `register(`,
+        `module.register`, `registerHooks`, `--loader`, `--experimental-loader`, `--import`, `NODE_OPTIONS`, `execArgv` und
+        `register` aus `node:module`. Geprüft wird gegen die Positivlisten `ERLAUBTE_HAKEN` und `ERLAUBTE_VORLAEUFE`.
+      - Der Entwurfs-Haken hat ebenfalls eine Regel (`entwurfHakenFunde`) mit exaktem Zielvergleich in `istSchalterModul`.
+      - Echte Prüfung und Mutationsproben benutzen dieselbe Funktion. Echte Mutationen vor der Korrektur: Eine Datei in `e2e/`
+        mit `registerHooks` (M3) oder mit `--loader` (M4) sowie `endsWith` in `istSchalterModul` waren im alten Wächter grün und
+        sind im neuen rot.
 
 ### Daneben: B-3 personengebundene Zugänge (WP-18/WP-44) — 4–8 PT
 

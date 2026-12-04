@@ -105,7 +105,8 @@ export function zeitraumJahr(jahr) {
  */
 export const zurPruefung = (e) => !!e && e.bestaetigt === false
   && ((typeof e.grund === "string" && (e.grund.startsWith("LANGER_DIENST") || e.grund.startsWith("OFFLINE_PRUEFEN")
-    || e.grund.startsWith("DAUER_NULL") || e.grund.startsWith("ZEITUMSTELLUNG") || e.grund.startsWith("PAUSE_ZU_LANG")))
+    || e.grund.startsWith("DAUER_NULL") || e.grund.startsWith("ZEITUMSTELLUNG") || e.grund.startsWith("PAUSE_ZU_LANG")
+    || e.grund.startsWith("GETEILT_PRUEFEN")))
     || e.ungeplant === true);
 
 /** Ein Dienst, der gestempelt wurde, ohne dass an diesem Tag einer geplant war (WP-13). */
@@ -163,7 +164,9 @@ export const bestaetigungsGrund = (e) => (istUngeplant(e)
     : e && typeof e.grund === "string" && e.grund.startsWith("ZEITUMSTELLUNG")
       ? "Dienst in der Nacht der Zeitumstellung geprüft und bestätigt"
       : e && typeof e.grund === "string" && e.grund.startsWith("PAUSE_ZU_LANG")
-        ? "Dienst mit zu langer Pause geprüft und bestätigt" : "Langer Dienst geprüft und bestätigt");
+        ? "Dienst mit zu langer Pause geprüft und bestätigt"
+        : e && typeof e.grund === "string" && e.grund.startsWith("GETEILT_PRUEFEN")
+          ? "Zweites Stempelpaar des geteilten Dienstes geprüft und bestätigt" : "Langer Dienst geprüft und bestätigt");
 
 /** Text zu einem bestätigten ungeplanten Dienst an einem Tag mit Abwesenheit (C1): er zählt dort nicht. */
 export const UNGEPLANT_ABWESEND_TEXT = "zählt wegen der Abwesenheit an diesem Tag nicht im Stundenkonto";
@@ -250,9 +253,8 @@ export function istZeitFuer(m, p, d, da) {
      nicht still: `zurPruefung` lässt Konto und Auswertung darauf hinweisen. */
   if (e && !e.bestaetigt && zurPruefung(e)) return { std: dauerAm(d, da), erfasst: false, abweichung: 0, zurPruefung: true };
   if (!e || !e.bestaetigt) return { std: dauerAm(d, da), erfasst: false, abweichung: 0 };
-  /* Eine bei der Korrektur genannte Pause (WP-14) gilt vor der der Dienstart. */
-  const roh = { start: e.start || da.start, ende: e.ende || da.ende,
-    pause: e.pause !== undefined && e.pause !== null && Number.isFinite(Number(e.pause)) ? Number(e.pause) : (da.pause || 0) };
+  /* Eine bei der Korrektur genannte Pause (WP-14) gilt vor der der Dienstart. Geteilter Dienst (W56 D-2): beide Abschnitte. */
+  const roh = istZeiten(e, da);
   /* Nie negativ (WP-14b, M2): Altdaten mit einer Pause über der wirklichen Anwesenheit (Frühjahrsnacht)
      zählen 0 — eine negative Ist-Zeit zöge Konto, Zuschläge und Lohn ins Minus. */
   const std = Math.max(0, dauerAm(d, roh));
@@ -275,10 +277,21 @@ export function pruefZeitFuer(m, p, d, da) {
   const e = m.erfassung ? m.erfassung[`${p.id}|${d}`] : null;
   /* Eine erfasste Pause (Stempeln, Korrektur, Selbstauskunft; WP-14/WP-16) gilt vor der der Dienstart —
      dieselbe Regel wie istZeitFuer. */
-  return e && e.bestaetigt
-    ? { start: e.start || da.start, ende: e.ende || da.ende,
-      pause: e.pause !== undefined && e.pause !== null && Number.isFinite(Number(e.pause)) ? Number(e.pause) : (da.pause || 0) }
-    : da;
+  return e && e.bestaetigt ? istZeiten(e, da) : da;
+}
+
+/**
+ * Die Zeiten einer bestätigten Ist-Zeit (Beginn, Ende, Pause; eine erfasste Pause gilt vor der der Dienstart).
+ * Geteilter Dienst (W56 D-2 / E6-8): Ein zweites Stempelpaar steht als `zweiterAbschnitt` an der Ist-Zeit und zählt;
+ * „wie geplant“ (Beginn und Ende leer) übernimmt den zweiten Abschnitt der Dienstart — vorher zählte dann nur der
+ * erste. Ein einziges gestempeltes Paar bleibt, was gestempelt wurde.
+ */
+function istZeiten(e, da) {
+  const roh = { start: e.start || da.start, ende: e.ende || da.ende,
+    pause: e.pause !== undefined && e.pause !== null && Number.isFinite(Number(e.pause)) ? Number(e.pause) : (da.pause || 0) };
+  if (e.zweiterAbschnitt && typeof e.zweiterAbschnitt === "object") roh.zweiterAbschnitt = { start: e.zweiterAbschnitt.start, ende: e.zweiterAbschnitt.ende };
+  else if (!e.start && !e.ende && da.zweiterAbschnitt) roh.zweiterAbschnitt = da.zweiterAbschnitt;
+  return roh;
 }
 
 /** Leeres Ergebnis von istStunden für Personen ohne zugängliche Ist-Daten. */
