@@ -19,12 +19,19 @@ Schlüssel noch keinen Faktor hat.
 - Zur Hand: den **bisherigen Verwalterschlüssel** („CENTRIC Hauptverwalter 2“) und den **bisherigen
   Betreibercode** („Betreiberkonsole“).
 - Etwa 20 Minuten ohne Unterbrechung. Bricht etwas ab, siehe unten „Bei Abbruch“.
+- **Sitzungsprotokoll in Termius aus** (Einstellung prüfen). Ist es eingeschaltet, zeichnet es alles auf, was auf dem
+  Bildschirm erscheint: Verwalterschlüssel, Geheimnis, otpauth-Adresse, Wiederherstellungscodes und Betreibercode. Das
+  Leeren des Bildschirms durch das Skript und `tmux kill-session` löschen ein solches Protokoll nicht.
 - Kurzfassung mit Vorbereitung und Kontrolle durch den Koordinator: [acc45/E8-ZUGANGSERNEUERUNG-ABLAUF.md](acc45/E8-ZUGANGSERNEUERUNG-ABLAUF.md).
 
 ### Kopieren zwischen den Apps
 
 In Termius einen Text lange drücken, markieren und „Kopieren“ wählen. Einfügen geht ebenso: lange drücken
-und „Einfügen“. Bei verdeckten Eingaben erscheint nichts auf dem Bildschirm; das ist so gewollt.
+und „Einfügen“. Bei verdeckten Eingaben erscheint nichts auf dem Bildschirm; das ist so gewollt. Auch die Codes aus
+der App und Wiederherstellungscodes gibst du verdeckt ein (`Code (verdeckt):`).
+
+Was du kopierst, bleibt in der Zwischenablage des Telefons, bis etwas anderes kopiert wird. Deshalb am Ende die
+Zwischenablage leeren (siehe „Aufräumen“).
 
 ## Ablauf
 
@@ -95,12 +102,13 @@ Hat der neue Schlüssel noch keinen Faktor, sperrt das Skript nichts.
 ### 8. Schritt 7: Alten Betreibercode sperren
 
 - Code aus „CENTRIC Betreiber neu“ eingeben. Damit meldet sich das Skript mit dem neuen Code an; die
-  Anmeldung ist frisch, so wie es zum Sperren nötig ist.
+  Anmeldung ist frisch, so wie es zum Sperren nötig ist. Ist der angemeldete Code nicht der zuletzt ausgestellte
+  (vertauschte Eingabe), bricht das Skript ab, ohne etwas zu sperren.
 - Den **bisherigen** Betreibercode einfügen (verdeckt). Gibst du versehentlich den neuen ein, bricht das
-  Skript ab, ohne etwas zu sperren.
-- Das Skript sperrt den alten Code und prüft, dass er sich nicht mehr anmelden kann.
-- Gibt es im Raum weitere aktive Betreibercodes, etwa einen bei einem Abbruch verlorenen neuen Code,
-  zeigt das Skript sie an. Mit `sperren` werden auch sie gesperrt. Der eigene Code steht nie in der Liste.
+  Skript ab, ohne etwas zu sperren. Ist es gar kein Betreibercode (etwa ein Kundencode), wird er nicht gesperrt.
+- Das Skript zeigt die aktiven Betreibercodes im Raum (Kennung, Datum, Name): den alten und gegebenenfalls einen bei
+  einem Abbruch verlorenen neuen. Der eigene Code und Demozugänge stehen nie in der Liste. Mit `sperren` werden sie
+  gesperrt, nach Kennung; danach prüft das Skript, dass sich der eingefügte alte Code nicht mehr anmelden kann.
 
 ### 9. Schritt 8: Kontrolle
 
@@ -121,7 +129,10 @@ Verwalterschlüssel gültig bis 2027-…
   und „CENTRIC Verwalter alt“.
 - Im Passwortmanager den bisherigen Verwalterschlüssel und den bisherigen Betreibercode löschen, ebenso die
   alten Wiederherstellungscodes. Sie gelten als offengelegt.
-- Termius: `tmux kill-session -t e8` (löscht auch den Verlauf), dann `clear` und die Sitzung schließen.
+- Termius: `tmux kill-session -t e8` (löscht den Verlauf in tmux, nicht ein Sitzungsprotokoll von Termius), dann
+  `clear` und die Sitzung schließen.
+- **Zwischenablage leeren:** einen harmlosen Text kopieren, damit kein Schlüssel und kein Code mehr darin steht. Hat die
+  Tastatur-App einen Verlauf der Zwischenablage, auch diesen leeren.
 
 ## Bei Abbruch (Termius reißt ab, Telefon sperrt sich)
 
@@ -138,7 +149,9 @@ fragt es dann neu ab, verdeckt.
 | Schritt 4 oder 7 | Den Schritt wiederholen. Was schon gesperrt ist, bleibt gesperrt. Ist der alte Betreibercode schon gesperrt, meldet Schritt 7 das und macht weiter. |
 | „Der Server bremst“ | Nichts eingeben; das Skript wartet selbst (höchstens 15 Minuten) und fragt dann nach einem neuen Code. |
 | Schritt 6, Geheimnis angezeigt, aber noch nicht bestätigt | Schritt 6 wiederholen. Auf „Eintrag in der App schon angelegt?“ mit `ja` antworten, wenn „CENTRIC Betreiber neu“ in der App steht; dann genügt der Code. Andernfalls `nein`: nach 15 Minuten ist die begonnene Einrichtung verfallen, dann Schritt 6 neu starten. |
-| Schritt 8 meldet NEIN | Die Zahl zeigt, was noch aktiv ist. Schritt 4 oder 7 wiederholen. |
+| Schritt 8 meldet NEIN | Die Zahl zeigt, was noch aktiv ist. Schritt 4 oder 7 wiederholen. NEIN bei „1 aktiv“ heißt: Der verbleibende Zugang ist nicht der zuletzt ausgestellte. Dann nicht weitermachen, sondern den Koordinator fragen. |
+| „nicht der zuletzt ausgestellte“ | Der eingegebene Schlüssel bzw. Code ist nicht der neueste (vertauscht?). Nichts wurde gesperrt. Mit dem neuesten wiederholen; ist er verloren, Schritt 2 bzw. 5 neu. |
+| „ABBRUCH … Netz…“ oder „Antwort ohne JSON“ | Verbindung oder Proxy gestört. Nichts erzwingen; später mit dem genannten Schritt weitermachen. |
 
 Eine Kennung, die auf dem Bildschirm steht, ist kein Geheimnis. Schlüssel, Codes und Geheimnisse
 erscheinen nur in den oben genannten Momenten.
@@ -172,6 +185,8 @@ etwas an der `.env` änderst.
 
 - Es spricht nur `https://` und folgt keiner Weiterleitung.
 - Schlüssel und Codes landen nicht auf der Platte, nicht im Verlauf und nicht in der Prozessliste.
-- Nach jeder Anzeige eines Geheimnisses wird der Bildschirm geleert.
+- Nach jeder Anzeige eines Geheimnisses wird der Bildschirm geleert, auch bei Strg-C oder Verbindungsabbruch.
+- Gesperrt wird nur, wenn der eigene Zugang der zuletzt ausgestellte ist. Den eingegebenen alten Betreibercode schickt
+  das Skript nie zum Sperren; es sperrt nur Betreibercodes im Betreiberraum, nach Kennung.
 - Es sperrt nie den eigenen oder neuen Zugang. Alte Verwalterschlüssel sperrt es erst, wenn der neue einen
   Faktor hat.

@@ -37,7 +37,10 @@ function bauen(o = {}) {
     schalter: "schalter" in o ? o.schalter : AN, betriebAktiv: o.betriebAktiv || (() => true),
     funktionenFreigegeben: o.freigegeben || ["F1", "F2", "F3", "F5", "F6"], faktenquelle: o.faktenquelle || vollQuelle,
     bausteinKatalog: o.katalog, hoechsteStufe: o.hoechste, namenspolitik: NAMENSPOLITIK_TEST,   // WP-I13 G18: F5/F6 brauchen eine Namenspolitik
-    zeiten: { stufeMs: 250, deadlineMs: 2000, maxWiederholungen: 2, minRestMs: 0, ...(o.zeiten || {}) }, schlafen: KEIN_WARTEN,
+    /* Vorgabefristen großzügig (04.12.2026): Der Gateway misst mit echter Uhr. 250 ms je Stufe rissen unter Volllast
+       (Volllauf neben laufenden Workern) und änderten die Stufenfolge („Stufen gehen nie abwärts“ rot, einzeln grün).
+       Tests, die Zeitüberschreitung prüfen, setzen ihre Fristen selbst (o.zeiten) und bleiben unverändert. */
+    zeiten: { stufeMs: 5000, deadlineMs: 20000, maxWiederholungen: 2, minRestMs: 0, ...(o.zeiten || {}) }, schlafen: KEIN_WARTEN,
     // Deterministische Auftrags-IDs: Zufallswerte (base64url) enthielten gelegentlich
     // Teilfolgen wie „l1“, die die Leck-Prüfung auf Personendaten fälschlich trafen.
     zufallId: o.zufallId || (() => `Testauftrag${String(++auftragZaehler).padStart(6, "0")}`),
