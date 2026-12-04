@@ -50,6 +50,8 @@ const ERLAUBTE_VORLAEUFE = Object.freeze({
   "global-setup.mjs": ["uhr-vorlauf.mjs"],
   "planer-testumgebung.mjs": ["uhr-vorlauf.mjs"],
   "teilweg-testumgebung.mjs": ["uhr-vorlauf.mjs"],
+  /* W69: Testserver der dunklen Flächen — nur der Uhr-Vorlauf wie Planer und Teilweg, kein Haken. */
+  "dunkel-testumgebung.mjs": ["uhr-vorlauf.mjs"],
   "module-testumgebung.mjs": ["uhr-vorlauf.mjs", "module-testfreigabe.mjs"],
   "entwurf-testumgebung.mjs": ["uhr-vorlauf.mjs", "entwurf-testfreigabe.mjs"],
 });

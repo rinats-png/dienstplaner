@@ -20,6 +20,7 @@ import { planerTestumgebungStarten } from "./planer-testumgebung.mjs";
 import { teilwegTestumgebungStarten } from "./teilweg-testumgebung.mjs";
 import { moduleTestumgebungStarten } from "./module-testumgebung.mjs";
 import { entwurfTestumgebungStarten } from "./entwurf-testumgebung.mjs";
+import { dunkelTestumgebungStarten } from "./dunkel-testumgebung.mjs";
 import { zugaengeLesen, vorabpruefung, BETRIEB_PRAEFIX, appZugangLesen, mitAppZugang } from "./echtserver.mjs";
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -49,12 +50,14 @@ export default async function globalSetup(config) {
   let teilwegZu = null;
   let moduleZu = null;
   let entwurfZu = null;
+  let dunkelZu = null;
   const aufraeumen = async () => {
     try { if (srv) srv.kill(); } catch { /* schon weg */ }
     try { if (planerZu) planerZu(); } catch { /* schon weg */ }
     try { if (teilwegZu) teilwegZu(); } catch { /* schon weg */ }
     try { if (moduleZu) moduleZu(); } catch { /* schon weg */ }
     try { if (entwurfZu) entwurfZu(); } catch { /* schon weg */ }
+    try { if (dunkelZu) dunkelZu(); } catch { /* schon weg */ }
     for (const d of weg) await rm(d, { recursive: true, force: true }).catch(() => {});
   };
   try {
@@ -201,6 +204,10 @@ export default async function globalSetup(config) {
        Test-Einstieg: NUR dort ist ENTWURFSMODELL_AN true (im Code bleibt false, Gate G3). Gegen einen fremden Container nicht: dort gilt
        allein das Bild, und e2e/entwurfsmodell-ablauf.spec.mjs entfällt. */
     if (!extern) entwurfZu = (await entwurfTestumgebungStarten({ versatz, weg })).aufraeumen;
+    /* W69: sechster, isolierter Testserver der heute dunkel gebauten Oberflächen (e2e/dunkel-testumgebung.mjs) mit
+       CENTRIC_LOHN_FREIGABE_PERSON=true NUR in diesem Kindprozess; die übrigen Flächen legt der synthetische Seed an. Gegen einen
+       fremden Container nicht: dort gilt allein das Bild, und e2e/dunkel-flaechen.spec.mjs entfällt. */
+    if (!extern) dunkelZu = (await dunkelTestumgebungStarten({ versatz, weg, dist: /** @type {string} */ (dist) })).aufraeumen;
     console.log(`E2E: Server ${BASIS}, Abnahmetag ${abnahmeHeute()}${extern ? " (echte Uhr, fremder Container)" : ""}, ${raeume} Raum/Räume (je Arbeiter einer) mit Demo-Bestand aus je ${personenZahl} erfundenen Personen, Zugänge für ${ROLLEN.join(", ")}`);
   } catch (x) {
     await aufraeumen();
