@@ -72,10 +72,12 @@ import { IST_EINGEFROREN, istEinfrieren, istAbweichungen, zuschlagAbweichungen, 
   ohneEintrittPrueffaelle, OHNE_EINTRITT_TEXT, abschlussLuecken } from "./isteinfrieren.mjs";
 import { abschlussPersonenRaeumen } from "./aufbewahrung.mjs";
 import { ketteAn } from "./kette.mjs";
-import { lohnfreigabePersonAn } from "./schalter.mjs";
-import { selbeIdentitaet } from "./lohnfreigabe-person.mjs";
 /** W52: dieselbe Person — mit Einzelrecht-Schalter auch eine zweite Identität (gleiche Personalnummer). */
-const dieselbe = (m, a, b) => String(a) === String(b) || (lohnfreigabePersonAn() && selbeIdentitaet(m, a, b));
+/* Drift-Wächter (intelligence-rechenpool-planer, -planer-projektion): Dieses Modul liegt in der Rechenkette des Planers und
+   darf weder schalter.mjs noch lohnfreigabe-person.mjs importieren. Die Identitätsprüfung des Einzelrechts (S7, W52; nur mit
+   CENTRIC_LOHN_FREIGABE_PERSON) reicht daten.mjs als `opt.selbeIdentitaet` herein; ohne sie zählt nur die Personenkennung. */
+const dieselbe = (m, a, b, opt) => String(a) === String(b)
+  || (!!opt && typeof opt.selbeIdentitaet === "function" && opt.selbeIdentitaet(m, a, b) === true);
 
 export { abschlussPersonenRaeumen };
 
@@ -805,7 +807,8 @@ export function lohnexportFreigeben(m, r, wer, jetzt, id, opt = {}) {
  * den Vermerk „ohne zweite Freigabe“ mit `ausnahme: "gesetzlich"`.
  * W52-Review: `opt.einzelrechtNoch(personId)` — hat die freigebende Person ihr Einzelrecht noch? `opt.faktorGleich(zugang)` —
  * trägt der Zugang der freigebenden Person dasselbe TOTP-Geheimnis wie der bestätigende (true/false, null: nicht prüfbar)?
- * @param {{zweiteFreigabe?: boolean, einzelrechtNoch?: (id: any) => boolean, faktorGleich?: (zugang: any) => (boolean|null)}} [opt]
+ * @param {{zweiteFreigabe?: boolean, einzelrechtNoch?: (id: any) => boolean, faktorGleich?: (zugang: any) => (boolean|null),
+ *   faktorPruefen?: boolean, selbeIdentitaet?: (m: any, a: any, b: any) => boolean}} [opt]
  */
 export function lohnexportBestaetigen(m, r, wer, jetzt, id, opt = {}) {
   const g = exportStandGeprueft(m, r);
@@ -835,9 +838,9 @@ export function lohnexportBestaetigen(m, r, wer, jetzt, id, opt = {}) {
         grund: `Den ersten Lohnexport für ${monatText(monat)} gibt zuerst eine Person frei, bestätigt wird er von einer zweiten (genau dieser Stand).` };
     const ich = wer && wer.personId !== undefined && wer.personId !== null ? String(wer.personId) : null;
     const erste = fg.wer && fg.wer.personId !== undefined && fg.wer.personId !== null ? String(fg.wer.personId) : null;
-    if (ich === null || erste === null || dieselbe(m, ich, erste) || selberZugang(fg.wer, wer))
+    if (ich === null || erste === null || dieselbe(m, ich, erste, opt) || selberZugang(fg.wer, wer))
       return { status: 409, code: ZWEITE_FREIGABE_SELBST, grund: "Bestätigen muss eine andere Person als die, die freigegeben hat." };
-    if (lohnfreigabePersonAn() && fg.wer && typeof fg.wer.zugang === "string") {
+    if (opt.faktorPruefen === true && fg.wer && typeof fg.wer.zugang === "string") {
       const gleich = typeof opt.faktorGleich === "function" ? opt.faktorGleich(fg.wer.zugang) : null;
       if (gleich === true || (gleich === null && fg.wer.einzelrecht === true))
         return { status: 409, code: ZWEITE_FREIGABE_SELBST,
@@ -1096,7 +1099,8 @@ export function korrekturBeginnen(m, r, wer, jetzt, id, opt = {}) {
  * Fail-closed: Wer beginnt, gibt nicht frei; ohne Personenkennung keine Freigabe.
  * @param {string} heute "JJJJ-MM-TT" (Berlin)
  */
-export function korrekturFreigeben(m, r, wer, jetzt, id, heute) {
+/** @param {{selbeIdentitaet?: (m: any, a: any, b: any) => boolean}} [opt] */
+export function korrekturFreigeben(m, r, wer, jetzt, id, heute, opt = {}) {
   const monat = r && r.monat;
   { const mf = monatEingangFehler(monat, "anlegen"); if (mf) return mf; }
   const alt = abschlussEintrag(m, monat);
@@ -1105,7 +1109,7 @@ export function korrekturFreigeben(m, r, wer, jetzt, id, heute) {
     return { status: 409, grund: `Für ${monatText(monat)} läuft keine offene Korrekturrevision.` };
   const ich = wer && wer.personId !== undefined && wer.personId !== null ? String(wer.personId) : null;
   const beginn = kor.wer && kor.wer.personId !== undefined && kor.wer.personId !== null ? String(kor.wer.personId) : null;
-  if (ich === null || (beginn !== null && dieselbe(m, ich, beginn)) || selberZugang(kor.wer, wer))
+  if (ich === null || (beginn !== null && dieselbe(m, ich, beginn, opt)) || selberZugang(kor.wer, wer))
     return { status: 403, code: "KORREKTUR_ZWEITE_PERSON",
       grund: "Die Freigabe gibt eine zweite Person — nicht die, die die Korrektur begonnen hat." };
   /* Wer die Änderungen dieser Revision gemacht hat, gibt sie nicht frei: Autoren der Stempelkorrekturen seit Beginn und alle,
@@ -1116,7 +1120,7 @@ export function korrekturFreigeben(m, r, wer, jetzt, id, heute) {
   if (autorenMenge.has("?"))
     return { status: 403, code: "KORREKTUR_AUTOR_UNBEKANNT",
       grund: "An dieser Korrektur hat ein Zugang ohne erkennbare Person mitgewirkt — eine Freigabe ist nicht möglich. Die Leitung kann die Korrektur verwerfen und neu beginnen." };
-  if (autorenMenge.has(ich) || [...autorenMenge].some((a) => dieselbe(m, a, ich)))
+  if (autorenMenge.has(ich) || [...autorenMenge].some((a) => dieselbe(m, a, ich, opt)))
     return { status: 403, code: "KORREKTUR_ZWEITE_PERSON",
       grund: "Die Freigabe gibt eine Person, die an dieser Korrektur nicht selbst mitgewirkt hat." };
   const verlauf = Array.isArray(alt.verlauf) ? alt.verlauf : [];

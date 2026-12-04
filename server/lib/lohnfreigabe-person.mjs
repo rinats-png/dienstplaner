@@ -18,7 +18,7 @@
    Dunkel hinter CENTRIC_LOHN_FREIGABE_PERSON (schalter.mjs lohnfreigabePersonAn).
    ========================================================================== */
 
-import { createHash, randomBytes } from "node:crypto";
+import { createHash } from "node:crypto";
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const hat = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
@@ -33,7 +33,7 @@ const hat = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
    der Vertretung aus; kürzer läge innerhalb eines Abrechnungsmonats und wäre im Monatsabschluss nicht zwingend sichtbar. */
 export const KARENZ_TAGE = 14;
 export const MINDESTALTER_TAGE = 30;
-const TAG_MS = 86400000;
+export const TAG_MS = 86400000;
 
 /* W52-Review (Rücksicherung): Prüfwerte entzogener Rechte aus dem Widerrufbuch im Zustand (lohnfreigabe-zugang.mjs,
    widerrufbuchLaden). null: Buch nicht lesbar oder (noch) nicht geladen — dann gilt kein Einzelrecht (fail-closed). */
@@ -46,41 +46,28 @@ export const widerrufPruefwert = (teile) => createHash("sha256").update(`lohnfre
 /** Rollen, denen die Leitung das Einzelrecht geben kann: nur die Planung (staff.edit, Vollschreibrecht, ohne org.edit). */
 export const EINZELRECHT_ROLLEN = Object.freeze(["planer"]);
 export const EINZELRECHT_VERLAUF_MAX = 500;
-const FELD = "lohnfreigabe";
+export const FELD = "lohnfreigabe";
 const STEMPEL = "angelegtAm";
 /** Der Prüfwert des Einzelrechts einer Person: die zufällige Kennung der Vergabe (seit dem W52-Review); ohne sie (Altbestand
     aus W52, nie aktiv) Betrieb, Person und Zeitpunkt. */
-const rechtPruefwert = (m, p) => {
+export const rechtPruefwert = (m, p) => {
   const r = p[FELD];
   return istObjekt(r) && typeof r.kennung === "string" && /^lf-[0-9a-f]{24}$/.test(r.kennung)
     ? widerrufPruefwert(["recht", r.kennung]) : widerrufPruefwert(["recht", m && m.id, p.id, r && r.am]);
 };
-const VERLAUF = "lohnfreigabeVerlauf";
+export const VERLAUF = "lohnfreigabeVerlauf";
 const STANDARD = "lohnFreigabeStandard";
 
 /** @param {any} m @param {any} id */
-const personVon = (m, id) => (Array.isArray(m && m.personen) ? m.personen : []).find((p) => istObjekt(p) && String(p.id) === String(id)) || null;
+export const personVon = (m, id) => (Array.isArray(m && m.personen) ? m.personen : []).find((p) => istObjekt(p) && String(p.id) === String(id)) || null;
 
 /** Aktiv: nicht anonymisiert, nicht vor `heute` ausgetreten. @param {any} p @param {string} heute */
 export const personAktiv = (p, heute) => istObjekt(p) && !p.anonym && !(typeof p.austritt === "string" && p.austritt && p.austritt.slice(0, 10) < heute);
 
-/** Identität einer Person für „keine Mehrfachidentität“: die Personalnummer, sonst die Kennung. @param {any} m @param {any} id */
-export function identitaet(m, id) {
-  if (id === null || id === undefined || String(id) === "") return null;
-  const p = personVon(m, id);
-  const pnr = p && typeof p.personalnummer === "string" ? p.personalnummer.trim() : p && typeof p.personalnummer === "number" ? String(p.personalnummer) : "";
-  return pnr ? `pnr:${pnr}` : `id:${String(id)}`;
-}
-/** Sind a und b dieselbe Person (Kennung oder Identität)? Unbekannt (null) zählt als dieselbe (fail-closed). */
-export function selbeIdentitaet(m, a, b) {
-  if (a === null || a === undefined || b === null || b === undefined) return true;
-  if (String(a) === String(b)) return true;
-  return identitaet(m, a) === identitaet(m, b);
-}
 
 const tagPlus = (iso, n) => new Date(Date.parse(String(iso).slice(0, 10) + "T00:00:00Z") + n * TAG_MS).toISOString().slice(0, 10);
 /** Ist das gespeicherte Recht einer Person im Widerrufbuch (oder das Buch nicht nutzbar)? */
-const imBuch = (m, p) => WIDERRUFE === null || WIDERRUFE.has(rechtPruefwert(m, p));
+export const imBuch = (m, p) => WIDERRUFE === null || WIDERRUFE.has(rechtPruefwert(m, p));
 
 /**
  * Stand des Einzelrechts einer Person heute: "ok", "karenz" (vergeben, aber noch keine 14 Tage) oder "fehlt" (keins,
@@ -106,49 +93,6 @@ export function personAngelegtMs(m, id) {
   const p = personVon(m, id);
   const t = p && typeof p[STEMPEL] === "string" ? Date.parse(p[STEMPEL]) : NaN;
   return Number.isFinite(t) ? t : null;
-}
-
-/**
- * POST /api/lohnfreigabe-recht { personId, erteilen }: das Einzelrecht erteilen (true) oder entziehen (false). Rein.
- * @param {any} m @param {any} r Rumpf @param {{ personId: any }} wer handelnde Leitung @param {Date} jetzt @param {string} heute
- * @returns {{ status: number, code?: string, grund: string } | { mandant: any, ereignis: any, widerruf: string|null }}
- */
-export function einzelrechtAendern(m, r, wer, jetzt, heute) {
-  const x = istObjekt(r) ? r : {};
-  if (!Object.keys(x).every((k) => k === "personId" || k === "erteilen") || typeof x.personId !== "string" || !x.personId || typeof x.erteilen !== "boolean")
-    return { status: 400, grund: "Angaben: personId (Kennung) und erteilen (true oder false)." };
-  const ich = wer && wer.personId !== null && wer.personId !== undefined ? String(wer.personId) : null;
-  if (ich === null) return { status: 403, grund: "Das Recht vergibt eine erkennbare Person der Leitung." };
-  const ziel = personVon(m, x.personId);
-  if (!ziel) return { status: 404, code: "EINZELRECHT_UNBEKANNT", grund: "Diese Person gibt es im Betrieb nicht." };
-  const verlauf = Array.isArray(m[VERLAUF]) ? m[VERLAUF] : [];
-  /* W52-Review (NIEDRIG): Ein voller Verlauf sperrt nur das Erteilen — Entziehen geht immer (ältester Eintrag fällt). */
-  if (x.erteilen && verlauf.length >= EINZELRECHT_VERLAUF_MAX)
-    return { status: 409, grund: "Der Verlauf der Lohnfreigaberechte ist voll. Bitte mit dem Betreiber klären." };
-  const am = jetzt.toISOString();
-  /* Ein Recht, das laut Widerrufbuch entzogen ist (etwa nach dem Zurückspielen des ganzen Datenbestands), zählt als keins. */
-  const vorhanden = istObjekt(ziel[FELD]) && !imBuch(m, ziel);
-  if (x.erteilen) {
-    if (!personAktiv(ziel, heute) || !EINZELRECHT_ROLLEN.includes(ziel.rolle) || selbeIdentitaet(m, ich, ziel.id))
-      return { status: 409, code: "EINZELRECHT_ZIEL",
-        grund: "Das Recht zur Lohnfreigabe bekommt nur eine aktive Person der Planung — nicht die Leitung selbst und keine zweite Identität derselben Person." };
-    if (vorhanden) return { status: 409, code: "EINZELRECHT_SCHON", grund: "Diese Person hat das Recht zur Lohnfreigabe schon." };
-    const seit = personAngelegtMs(m, ziel.id);
-    if (seit !== null && seit > jetzt.getTime() - MINDESTALTER_TAGE * TAG_MS)
-      return { status: 409, code: "EINZELRECHT_ZU_FRUEH",
-        grund: `Das Recht zur Lohnfreigabe bekommt eine Person frühestens ${MINDESTALTER_TAGE} Tage nach ihrer Anlage.` };
-  } else if (!istObjekt(ziel[FELD])) return { status: 409, code: "EINZELRECHT_FEHLT", grund: "Diese Person hat kein Recht zur Lohnfreigabe." };
-  /* Entzug: der Prüfwert des entzogenen Rechts kommt ins Widerrufbuch (der Aufrufer schreibt es VOR dem Bestand). */
-  const widerruf = x.erteilen ? null : rechtPruefwert(m, ziel);
-  const ereignis = { aktion: x.erteilen ? "erteilt" : "entzogen", person: String(ziel.id), am, von: ich };
-  const kennungNeu = `lf-${randomBytes(12).toString("hex")}`;
-  const personen = m.personen.map((p) => {
-    if (p !== ziel) return p;
-    if (x.erteilen) return { ...p, [FELD]: { am, von: ich, rolle: p.rolle, kennung: kennungNeu } };
-    const { [FELD]: _weg, ...rest } = p; // eslint-disable-line no-unused-vars
-    return rest;
-  });
-  return { ereignis, widerruf, mandant: { ...m, personen, [VERLAUF]: [...verlauf, ereignis].slice(-EINZELRECHT_VERLAUF_MAX) } };
 }
 
 /**

@@ -106,7 +106,8 @@ import { sitzungsSpeicher as sitzungen,
   sitzungAnlegen, sitzungBeenden, sitzungenBeendenWenn, merkmalAus, dauerFuer }
   from "../lib/sitzungen.mjs";
 import { standardEinfuehren, standardWiederherstellen, quittungAusstellen } from "../lib/lohn-standard.mjs";
-import { einzelrechtAendern, einzelrechtGueltig, einzelrechtStand, einzelrechtVergabeMs, personAngelegtMs, EINZELRECHT_ROLLEN,
+import { selbeIdentitaet, einzelrechtAendern } from "../lib/lohnfreigabe-vergabe.mjs";
+import { einzelrechtGueltig, einzelrechtStand, einzelrechtVergabeMs, personAngelegtMs, EINZELRECHT_ROLLEN,
   MINDESTALTER_TAGE, lohnfreigabeVerwerfen, widerrufPruefwert } from "../lib/lohnfreigabe-person.mjs";
 import { zugangVon, zugangKennung, zugangPruefen, faktorGleich, zugangMerken, zugangLesen, widerrufbuchLaden, widerrufEintragen,
   rechtMeldungen } from "../lib/lohnfreigabe-zugang.mjs";
@@ -3268,6 +3269,8 @@ async function behandeln(req, context, ctx) {
             grund: `Die Lohnfreigabe aus dem Einzelrecht geht nur über einen persönlichen Zugang mit eingerichtetem zweitem Faktor, der bei der Vergabe schon ${MINDESTALTER_TAGE} Tage bestand.` };
         return null;
       };
+      /* Mit Einzelrecht-Schalter: zwei Kennungen derselben Identität (Personalnummer) zählen als dieselbe Person. */
+      const identitaetM = personAn ? { selbeIdentitaet } : {};
       const einzelrechtNochM = (m) => (pid) => personAn && einzelrechtGueltig(m, pid, heuteBerlin());
       /* Positivliste (WP-16c, Review): nur diese Felder des Rumpfes erreichen die Monatsabschluss-Funktionen; interne Schalter
          (etwa die Vorschau der Freigabe) lassen sich von außen nicht setzen. */
@@ -3298,13 +3301,13 @@ async function behandeln(req, context, ctx) {
             ...(ausnahmeGesetzlichAn() ? { ausnahmeGesetzlich: { berechtigte: freigabeBerechtigte(m, heuteBerlin()) } } : {}),
             einzelrechtNoch: einzelrechtNochM(m) })
         : aktionM === "lohnexport" ? lohnexportBestaetigen(m, rumpfM, werM, new Date(), idM, { zweiteFreigabe: zweiteFreigabeFuer(m, monatRohM),
-          einzelrechtNoch: einzelrechtNochM(m), faktorGleich: faktorGleichM })
+          einzelrechtNoch: einzelrechtNochM(m), faktorGleich: faktorGleichM, faktorPruefen: personAn, ...identitaetM })
           : aktionM === "lohnexport-freigeben" ? lohnexportFreigeben(m, rumpfM, werM, new Date(), idM, { einzelrechtNoch: einzelrechtNochM(m) })
           : KLAERUNG_AKTIONEN.includes(aktionM) ? klaerung(m, rumpfM, aktionM, werM, new Date(), idM)
           : aktionM === "korrektur-beginnen" ? korrekturBeginnen(m, rumpfM, werM, new Date(), idM, { storno: stornoFuer(m, monatRohM), ...(folgemonateFuer(m, monatRohM) ? { konten: true } : {}),
             /* Nr. 8, Review-Befund 1b: die Freigabeberechtigten beim Beginn festhalten — gezählt wird der Ausnahmeweg gegen sie. */
             ...(ausnahmeGesetzlichAn() ? { freigabeBerechtigte: freigabeBerechtigte(m, heuteBerlin()) } : {}) })
-            : aktionM === "korrektur-freigeben" ? korrekturFreigeben(m, rumpfM, werM, new Date(), idM, heuteBerlin())
+            : aktionM === "korrektur-freigeben" ? korrekturFreigeben(m, rumpfM, werM, new Date(), idM, heuteBerlin(), identitaetM)
               : aktionM === "korrektur-verwerfen" ? korrekturVerwerfen(m, rumpfM, werM, new Date(), idM)
               : wiederoeffnen(m, rumpfM, werM, new Date(), idM));
       /* Absage und Erfolg: Spur und Antwort für alle Wege aus derselben Stelle — nur unter der Raumsperre aufgerufen. */
