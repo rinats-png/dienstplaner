@@ -316,7 +316,8 @@ von W68 (`32ae85e8`). Dieser Abschnitt ergänzt alles, was danach bis zum Kopf k
 `sitzungen.mjs`, `schluesselepoche.mjs`, `widerrufbuch.mjs`, `kontowiderrufbuch.mjs` und `zweifaktor.mjs` sind bytegleich;
 `teilweg.mjs` hat nur zwei weitere Serverfelder in `NUR_SERVER`). Steht beim Bau (4a) ein späterer Kopf an, wird dieser
 Abschnitt vorher nachgezogen. `pruefungen/w113-auslieferung.test.js` prüft Namen, Klassen, Proben, Rückweg und Liste.
-**Nicht** im Stand: W110 (Kopfband als Glas beim Scrollen) und W111 (Anordnung 12 und 28) liegen im Opus-Review.
+W110 (Kopfband als Glas beim Scrollen) ist seit `2c43cb3f` auf `acc45/steuerung-archiv` (Nachtrag W114); die Probe W110
+in §13.2 gilt damit. **Nicht** im Stand: W111 (Anordnung 12 und 28) liegt im Opus-Review.
 
 ### 13.1 Neue Schalter seit live — alle bleiben aus
 
