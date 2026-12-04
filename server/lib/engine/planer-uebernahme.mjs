@@ -93,6 +93,15 @@ function stabil(x) {
 }
 
 /** Felder des Betriebs, die Regeln, Besetzung und Personentag tragen (ganz in den Fingerprint; `personen` projiziert, s. u.). */
+/**
+ * W99: die planrelevanten Felder der Branchenmodule, die an den Faden gehen (Datenfelder der Registry ∩ FADEN_FELDER; Drift:
+ * pruefungen/w99-pool-basis.test.js). Sie gehen nur als Hash in die Basis — und damit in den Fingerabdruck des Rechenpools: Ein
+ * Ergebnis auf einem veralteten Posten- oder Bereichsplan wird nicht wiederverwendet, ein Vorschlag darauf nicht übernommen. Mit
+ * CENTRIC_BERICHTIGUNG_NACHTRAG rechnet der Aufrufer die Basis aus dem Rechenstand (berichtigte Werte, planer-aktion.mjs).
+ * Einträge „Person|Tag“ nur im Fenster des Monats (wie `abweichungen`).
+ */
+export const MODUL_PLANFELDER = Object.freeze(["objekte", "postenPlan", "bereichsPlan", "funktionsbereiche"]);
+const MODUL_PLANFELDER_JE_TAG = new Set(["postenPlan", "bereichsPlan"]);
 const REGELFELDER = Object.freeze(["personen", "dienstarten", "einheiten", "zyklus", "vorgaben", "qualifikationen", "kompetenzen", "bundesland", "anker", "standorte", "belegung"]);
 /**
  * Personenfelder, die KEINE Regel, kein Planer, keine Prüfung und keine Besetzung liest (WP-I7 T0, Review-Befund C1) — sie bleiben aus dem
@@ -232,7 +241,16 @@ export function vorschlagBasis(m, ym) {
        Mitbestimmungsgrundlage der Branchenmodule nur als Kennung (einstellungenFuerPlaner); ohne gespeicherte Mitbestimmung unverändert (die
        mitbestimmungspflichtigen Module stehen auf „geplant“ und sind über den Schreibweg heute nicht einschaltbar). Seit Review #692 C-2 (ebenso v: 3): `qualNachweise[].datei` nur als Kennung
        (personenFuerPlaner, NACHWEIS_DATEI_HINTERLEGT). */
-    const text = stabil({ v: 3, ym, abweichungen: ab, angeheftet: anh, abwesenheiten: abw, einstellungen: einst, regeln });
+    /* W99: Modulfelder nur, wenn sie etwas tragen — ohne sie bleibt die Basis exakt die bisherige (kein unnötiges Neurechnen). */
+    const modul = {};
+    for (const f of MODUL_PLANFELDER) {
+      if (!hat(m, f)) continue;
+      const w = MODUL_PLANFELDER_JE_TAG.has(f) && istObjekt(m[f]) ? Object.fromEntries(Object.entries(m[f]).filter(([k]) => imFenster(k))) : m[f];
+      if ((Array.isArray(w) && !w.length) || (istObjekt(w) && !Object.keys(w).length)) continue;
+      modul[f] = w;
+    }
+    const text = stabil({ v: 3, ym, abweichungen: ab, angeheftet: anh, abwesenheiten: abw, einstellungen: einst, regeln,
+      ...(Object.keys(modul).length ? { modul } : {}) });
     return `sha256:${sha256Hex(text)}`;
   } catch {
     return null;
