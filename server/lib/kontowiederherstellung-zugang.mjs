@@ -38,16 +38,22 @@
    ========================================================================== */
 
 import { createHash, timingSafeEqual } from "node:crypto";
-import { kontoLesenStreng } from "./konten.mjs";
+import { kontoLesenStreng, alleKontenStreng } from "./konten.mjs";
 import { heuteBerlin } from "./zeiterfassung.mjs";
 import { bestandLesenStreng } from "./bestand.mjs";
 import { codeBindung } from "./erstbefuellung.mjs";
 import { wirksameRolle, eigenerMandant, einheitAm } from "./rechte.mjs";
 import { bremse, entlasten, protokoll, zuVielAntwort, GRENZEN } from "./schutz.mjs";
-import { zweifaktorStand, zweifaktorPruefen, zweifaktorNachVerlustNeu, abloesebuchWirksam } from "./zweifaktor.mjs";
-import { kanaeleDesTraegers, kanalNamen, verlustBenachrichtigen } from "./verlustbenachrichtigung.mjs";
+import { zweifaktorStand, zweifaktorPruefen, zweifaktorNachVerlustNeu, abloesebuchWirksam, faktorEpoche } from "./zweifaktor.mjs";
+import { kanaeleDesTraegers, kanalNamen, verlustBenachrichtigen, verlustNachricht } from "./verlustbenachrichtigung.mjs";
 import { fallEroeffnen, fallFreigeben, fallAblehnen, fallZurueckziehen, fallEinloesen, laufenderFall, fallZustellungVermerken,
-  fallKennungLesen, VERFAHREN, ABLEHNUNGSGRUENDE, AKTENZEICHEN_MUSTER, FREIGABE_ROLLE } from "./kontowiederherstellung.mjs";
+  fallKennungLesen, VERFAHREN, ABLEHNUNGSGRUENDE, AKTENZEICHEN_MUSTER, FREIGABE_ROLLE, VERTRETUNG_ROLLE,
+  vertretungenErlaubt } from "./kontowiederherstellung.mjs";
+import { benennungLesen, benennungWirksamPruefen, vertretungsPerson, vertragsadresse, rueckrufwegLesen, rueckrufwegGeeignet }
+  from "./kontowiederherstellung-vertretung.mjs";
+import { kontowiederherstellungVertretungSchalter } from "./schalter.mjs";
+import { sendeMail } from "./post.mjs";
+import { imHintergrund } from "./passwortzuruecksetzen.mjs";
 
 /**
  * Ist der Verlustweg freigeschaltet? Nur mit CENTRIC_KONTOWIEDERHERSTELLUNG=1 (jeder andere Wert: aus) UND
@@ -60,6 +66,73 @@ import { fallEroeffnen, fallFreigeben, fallAblehnen, fallZurueckziehen, fallEinl
  */
 export const verlustwegAn = (env = process.env) => String(env.CENTRIC_KONTOWIEDERHERSTELLUNG || "").trim() === "1"
   && env.CENTRIC_ABLOESEBUCH === "true";
+
+/**
+ * E7-W: Ist die hinterlegte Vertretung freigeschaltet? Nur mit CENTRIC_KONTOWIEDERHERSTELLUNG_VERTRETUNG=true (genau)
+ * UND dem Verlustweg selbst. Aus: der Weg verhält sich wie vor E7-W (Rolle `freigabe` unbekannt, Fälle wie bisher).
+ * @param {Record<string, string|undefined>} [env]
+ */
+export const vertretungswegAn = (env = process.env) => verlustwegAn(env) && kontowiederherstellungVertretungSchalter(env);
+
+/**
+ * E7-W Zählung: freigabeberechtigte Leitungen des Betriebs AUSSER dem Träger, aus dem gespeicherten Bestand. Gezählt
+ * wird jede Person mit Rolle Leitung, die nicht anonymisiert ist — auch ohne Zugang oder Faktor (fail-closed: eher zu
+ * viele, dann zählt die Vertretung nicht). Betrieb nicht eindeutig: NaN (die Vertretung zählt nicht).
+ * @param {any} bestand @param {{mandantId: string, betrieb: number, person: string}} t
+ */
+export function leitungenAusserTraeger(bestand, t) {
+  const p = leitungsPersonen(bestand, t);
+  return p ? p.size : NaN;
+}
+/** Die Personen hinter leitungenAusserTraeger (Menge der Kennungen) oder null. */
+function leitungsPersonen(bestand, t) {
+  const m = eigenerMandant(bestand, { betrieb: t.betrieb ?? 0 });
+  if (!m || String(m.id) !== String(t.mandantId) || !Array.isArray(m.personen)) return null;
+  return new Set(m.personen.filter((p) => p && p.rolle === FREIGABE_ROLLE && p.anonym !== true
+    && String(p.id) !== String(t.person)).map((p) => String(p.id)));
+}
+
+/**
+ * L1 (Review E7-W): die Personen hinter den Zugangscodes des Betriebs, die nach DERSELBEN Regel freigeben dürften wie
+ * in nochGueltigFuer — nicht gesperrt, nicht abgelaufen, mit Person, an diesen Raum, Betrieb und Mandanten gebunden,
+ * wirksame Rolle Leitung (die auf die Coderolle zurückfällt, wenn die Person fehlt). Ohne den Träger. Rein.
+ * @param {Record<string, any>} konten @param {any} bestand
+ * @param {{raum: string, mandantId: string, betrieb: number, person: string}} t @param {number} ms
+ * @returns {Set<string>}
+ */
+function leitungscodePersonen(konten, bestand, t, ms) {
+  const aus = new Set();
+  for (const e of Object.values(konten || {})) {
+    if (!e || typeof e !== "object" || e.gesperrt || e.rolle === "betreiber" || e.rolle === VERTRETUNG_ROLLE) continue;
+    if (e.bestand !== t.raum || leer(e.person) || String(e.person) === String(t.person)) continue;
+    if (e.laeuftAb && new Date(e.laeuftAb).getTime() < ms) continue;
+    if (Number(e.betrieb ?? 0) !== Number(t.betrieb ?? 0)) continue;
+    const b = codeBindung(bestand, e);
+    if (!b.ok || leer(b.mandantId) || String(b.mandantId) !== String(t.mandantId)) continue;
+    const rolle = wirksameRolle({ rolle: e.rolle, person: e.person, betrieb: e.betrieb ?? 0, mandantId: b.mandantId }, bestand);
+    if (rolle === FREIGABE_ROLLE) aus.add(String(e.person));
+  }
+  return aus;
+}
+/** Zahl der Personen aus leitungscodePersonen (für Prüfungen). */
+export const leitungscodesAusserTraeger = (konten, bestand, t, ms = Date.now()) =>
+  leitungscodePersonen(konten, bestand, t, ms).size;
+
+/**
+ * E7-W Zählung n für die Zählregel, frisch aus der Ablage: die Vereinigung aus Leitungen im Bestand
+ * (leitungenAusserTraeger) und Personen mit freigabeberechtigtem Code (leitungscodesAusserTraeger) — so kann eine
+ * Leitung, deren Person entfernt oder anonymisiert wurde, deren Code aber noch freigibt, n nicht senken (fail-closed:
+ * eher zu viele). Betrieb nicht eindeutig: NaN. Ein Lesefehler wirft.
+ * @param {any} store @param {{raum: string, mandantId: string, betrieb: number, person: string}} t @param {number} ms
+ */
+export async function leitungenZaehlen(store, t, ms) {
+  const g = await bestandLesenStreng(store, t.raum);
+  const bestand = g && g.bestand;
+  const personen = leitungsPersonen(bestand, t);
+  if (!personen) return NaN;
+  for (const p of leitungscodePersonen(await alleKontenStreng(store), bestand, t, ms)) personen.add(p);
+  return personen.size;
+}
 
 /** Die Aktionen dieses Wegs (zweifaktorAktion). */
 export const VERLUST_AKTIONEN = Object.freeze(["verlust-melden", "verlust-zurueckziehen", "verlust-freigeben",
@@ -107,9 +180,37 @@ function einheitenVon(eintrag, bestand, ms) {
  */
 function handelnder(kontext, ms) {
   const e = kontext.eintrag || {};
+  /* E7-W: Die Vertretung steht nicht im Dienstplan — ihre Person ist die Benennung (eine je Zugang), ohne Einheit. */
+  if (e.rolle === VERTRETUNG_ROLLE) {
+    return { kennung: kontext.codeSchluessel, schluessel: kontext.kontoSchluessel || kontext.codeSchluessel,
+      person: typeof e.vertretung === "string" && e.vertretung ? vertretungsPerson(e.vertretung) : null, raum: e.bestand,
+      mandantId: kontext.mandantId || null, betrieb: Number(e.betrieb ?? 0), rolle: VERTRETUNG_ROLLE, einheiten: [] };
+  }
   return { kennung: kontext.codeSchluessel, schluessel: kontext.kontoSchluessel || kontext.codeSchluessel,
     person: leer(e.person) ? null : String(e.person), raum: e.bestand, mandantId: kontext.mandantId || null,
     betrieb: Number(e.betrieb ?? 0), rolle: kontext.rolleWirksam, einheiten: einheitenVon(e, kontext.bestand, ms) };
+}
+
+/**
+ * E7-W: Gilt die Vertretung (Zugang der Rolle `freigabe`) noch? Schalter an, Zugang nutzbar, Benennung zu genau diesem
+ * Zugang und Betrieb, per verifiziertem Rückruf bestätigt (der Rückrufweg JETZT noch geeignet), nicht widersprochen,
+ * wirksam (72 h), Faktor aktiv. Ein Lesefehler wirft.
+ * Review W46 (HOCH): meldet auch, wer benannt hat (`benanntVon`) — der Kern lässt sie nie mit dieser Person zusammen zählen.
+ * @returns {Promise<false|{einheiten: string[], faktorAktiviertMs: number, vertretungWirksamAbMs: number, benanntVon: string}>}
+ */
+async function vertretungNochGueltig(store, faktorIdFuer, ms, fr, e) {
+  if (!vertretungswegAn() || typeof e.vertretung !== "string") return false;
+  if (String(fr.person) !== vertretungsPerson(e.vertretung) || e.mandantId !== fr.mandantId) return false;
+  const b = await benennungLesen(store, e.vertretung);
+  if (!b || b.kennung !== fr.schluessel || b.raum !== fr.raum || b.mandantId !== fr.mandantId
+    || Number(b.betrieb ?? 0) !== Number(fr.betrieb ?? 0)) return false;
+  const ab = await benennungWirksamPruefen(store, b, ms, await faktorEpoche());
+  if (ab === null) return false;
+  const fid = faktorIdFuer(fr.kennung);
+  const st = await zweifaktorStand(store, fid);
+  if (!st.aktiv) return false;
+  if (typeof b.von !== "string" || !b.von) return false;
+  return { einheiten: [], faktorAktiviertMs: st.aktiviertMs, vertretungWirksamAbMs: ab, benanntVon: b.von };
 }
 
 /**
@@ -122,6 +223,8 @@ const nochGueltigFuer = (store, faktorIdFuer, ms) => async (fr) => {
   const e = await kontoLesenStreng(store, fr.schluessel);
   if (!e || e.gesperrt || e.rolle === "betreiber" || e.bestand !== fr.raum) return false;
   if (e.laeuftAb && new Date(e.laeuftAb).getTime() < ms) return false;
+  if (e.rolle === VERTRETUNG_ROLLE || fr.rolle === VERTRETUNG_ROLLE)
+    return e.rolle === fr.rolle ? vertretungNochGueltig(store, faktorIdFuer, ms, fr, e) : false;
   if (leer(e.person) || String(e.person) !== String(fr.person)) return false;
   if (Number(e.betrieb ?? 0) !== Number(fr.betrieb ?? 0)) return false;
   const g = await bestandLesenStreng(store, fr.raum);
@@ -229,6 +332,11 @@ export async function verlustAktion({ store, k, rumpf, aktion, id, vermerk, stan
         : "Für diesen Zugang ist kein zweiter Faktor eingerichtet.", zweifaktor: stand.ausstehend ? "ausstehend" : "nicht-aktiv" }, 409);
     }
     const t = handelnder(kontext, ms);
+    /* E7-W: Die Vertretung meldet keinen eigenen Fall — verliert sie ihren Faktor, wird neu benannt. */
+    if (t.rolle === VERTRETUNG_ROLLE) {
+      await protokoll("zweifaktor", k, "abgewiesen", "Verlust · Vertretung meldet keinen Fall");
+      return json(NEIN, 403);
+    }
     if (leer(t.person) || leer(t.mandantId) || leer(t.raum)) {
       /* Ohne Personenbezug lässt sich „keine Selbstfreigabe" nicht prüfen (J.2a/b) — kein Fall (fail-closed). */
       await protokoll("zweifaktor", k, "abgewiesen", "Verlust · ohne Person oder Betrieb");
@@ -238,11 +346,24 @@ export async function verlustAktion({ store, k, rumpf, aktion, id, vermerk, stan
     /* I.11 (W6): Kanäle des Trägers VOR der Eröffnung bestimmen; sie stehen im Fall. Keiner: der Fall wird trotzdem
        eröffnet (verlustbenachrichtigung.mjs, Begründung dort), vermerkt und den Freigebenden gezeigt. */
     const kanaele = await kanaeleDesTraegers(store, { raum: t.raum, mandantId: t.mandantId, betrieb: t.betrieb, person: t.person });
+    /* E7-W: Weniger als zwei Leitungen außer dem Träger (Schalter an) → Vertretungsfall (48 h, Freigabe frühestens nach
+       24 h, Nachricht auch an die Vertragsadresse). Gezählt frisch aus Bestand und Codes (L1, leitungenZaehlen). */
+    let vertretungsfall = false;
+    /** @type {string|null} */
+    let vertragsAn = null;
+    if (vertretungswegAn()) {
+      const n = await leitungenZaehlen(store, { raum: t.raum, mandantId: t.mandantId, betrieb: t.betrieb, person: t.person }, ms);
+      vertretungsfall = vertretungenErlaubt(n) > 0;
+      if (vertretungsfall) {
+        const g = await bestandLesenStreng(store, t.raum);
+        vertragsAn = vertragsadresse(eigenerMandant(g && g.bestand, { betrieb: t.betrieb }));
+      }
+    }
     /* M1 (Review #191): erst eröffnen, dann Sitzungen beenden — ein Aufruf, der keinen Fall eröffnet (offen,
        gesperrt, Epoche), beendet keine Sitzung. */
     const r = /** @type {any} */ (await fallEroeffnen(store, { traeger: { id, kennung: t.kennung, schluessel: t.schluessel, person: t.person,
       raum: t.raum, mandantId: t.mandantId, betrieb: t.betrieb, rolle: t.rolle }, faktorKennung: stand.faktorKennung, ms,
-      benachrichtigung: kanalNamen(kanaele) }));
+      benachrichtigung: kanalNamen(kanaele), ...(vertretungsfall ? { vertretung: true } : {}) }));
     if (!r.ok) {
       if (r.grund === "epoche" || r.grund === "buch") return nichtPruefbar();
       await protokoll("zweifaktor", k, "abgewiesen", `Verlust · Eröffnung · ${r.grund}`);
@@ -264,8 +385,15 @@ export async function verlustAktion({ store, k, rumpf, aktion, id, vermerk, stan
     /* G-3: Erst eine echte Zustellung (kein Trockenlauf, kein Fehler) gilt als Benachrichtigung — sie steht im Fall. */
     verlustBenachrichtigen(kanaele, "eroeffnet", r.fall, {
       zugestellt: (kanal) => fallZustellungVermerken(store, { traegerId: id, fall: r.fall, kanaele: kanal }) });
+    /* E7-W: Im Vertretungsfall erfährt es auch die Vertragsadresse (ohne Link, Token oder Code). */
+    if (vertragsAn) { const n = verlustNachricht("eroeffnet", r.fall); imHintergrund(sendeMail(vertragsAn, n.titel, n.text)); }
     await protokoll("zweifaktor", k, "warnung", `Verlust · Fall eröffnet ${r.fall} · ${pseud} · `
-      + `${beendet.beendet} Sitzungen beendet · ${kn.length ? `benachrichtigt über ${kn.join("+")}` : "ohne Benachrichtigung (kein Kanal)"}`);
+      + `${beendet.beendet} Sitzungen beendet · ${kn.length ? `benachrichtigt über ${kn.join("+")}` : "ohne Benachrichtigung (kein Kanal)"}`
+      + `${vertretungsfall ? ` · Vertretungsfall${vertragsAn ? " · Vertragsadresse benachrichtigt" : " · ohne Vertragsadresse"}` : ""}`);
+    if (vertretungsfall) return json({ ok: true, fall: r.fall, gueltigBis: new Date(r.bisMs).toISOString(), vertretung: true,
+      hinweis: "Zwei Freigaben sind nötig: die Leitung dieses Betriebs und die hinterlegte Vertretung (oder zwei Vertretungen, "
+        + "wenn es keine weitere Leitung gibt), jede mit einem frischen Code aus ihrer App. Freigegeben wird frühestens 24 Stunden "
+        + "nach der Eröffnung. Das Abschlusstoken gilt 15 Minuten. Der Fall endet nach 48 Stunden." });
     return json({ ok: true, fall: r.fall, gueltigBis: new Date(r.bisMs).toISOString(),
       hinweis: "Zwei Leitungen dieses Betriebs müssen den Fall freigeben, jede mit einem frischen Code aus ihrer App. "
         + "Das Ergebnis ist ein Abschlusstoken, das 15 Minuten gilt und persönlich übergeben wird. Der Fall endet nach 24 Stunden." });
@@ -288,6 +416,8 @@ export async function verlustAktion({ store, k, rumpf, aktion, id, vermerk, stan
     const grund = String((rumpf && rumpf.grund) || "");
     const aktenzeichen = rumpf && !leer(rumpf.aktenzeichen) ? String(rumpf.aktenzeichen) : null;
     const personalnummer = rumpf && typeof rumpf.personalnummer === "string" ? rumpf.personalnummer.trim() : "";
+    /* E7-W: über welchen hinterlegten Rückrufweg der Rückruf lief (nur im Vertretungsfall von Bedeutung). */
+    const rueckrufweg = rumpf && typeof rumpf.rueckrufweg === "string" && rumpf.rueckrufweg.length <= 40 ? rumpf.rueckrufweg : null;
     /* Form zuerst — sie sagt nichts über einen Fall. */
     if (!fall) return json({ fehler: "Bitte die Fallkennung angeben (F-…).", verlust: "ungueltig" }, 400);
     /* H1: Die Personalnummer der geprüften Person — aus der eigenen Identitätsprüfung, nicht vom Antragsteller. */
@@ -339,13 +469,30 @@ export async function verlustAktion({ store, k, rumpf, aktion, id, vermerk, stan
       return json(NEIN, 403);
     }
     if (typeof selbst === "object") w.einheiten = selbst.einheiten;
+    /* E7-W: Wirksamkeit der Benennung (für den Kern: vor der Eröffnung?). */
+    if (typeof selbst === "object" && "vertretungWirksamAbMs" in selbst)
+      /** @type {any} */ (w).vertretungWirksamAbMs = selbst.vertretungWirksamAbMs;
+    if (typeof selbst === "object" && "benanntVon" in selbst) /** @type {any} */ (w).benanntVon = selbst.benanntVon;
+    /* E7-W: Zählung nur mit Schalter — frisch aus Bestand und Codes (L1, leitungenZaehlen). Aus: null, der Kern wie bisher. */
+    const vertretung = vertretungswegAn() ? { leitungen: (/** @type {any} */ f) => leitungenZaehlen(store, f.traeger, ms) } : null;
+    /* E7-W (Betreiberentscheidung 03.12.2026 abends): „Rückruf" im Vertretungsfall nur über einen Rückrufweg des
+       Betriebs, vor der Eröffnung hinterlegt und von einer zweiten Person bestätigt, nicht vom Träger oder der
+       Freigebenden kontrolliert (angerufene Person, hinterlegt, bestätigt oder geändert). Frisch aus der Ablage. */
+    const rueckrufwegPruefen = vertretungswegAn()
+      ? async (/** @type {string} */ wid, /** @type {any} */ f, /** @type {any} */ fr) => rueckrufwegGeeignet(
+        await rueckrufwegLesen(store, wid), { raum: f.traeger.raum, mandantId: f.traeger.mandantId, betrieb: f.traeger.betrieb,
+          vorMs: f.eroeffnetMs, ausgeschlossen: [String(f.traeger.person), String(fr.person),
+            /* Nachprüfung W46 (ii): auch nicht die Person, die die Vertretung benannt hat. */
+            ...(typeof fr.benanntVon === "string" && fr.benanntVon ? [fr.benanntVon] : [])], ep: await faktorEpoche() })
+      : null;
     /* H1 (W6): Wann wurde der Faktor der Handelnden aktiviert? Der Kern lässt nur einen zählen, der vor der Eröffnung bestand. */
     /** @type {any} */ (w).faktorAktiviertMs = stand.aktiviertMs;
     const merk = { anzeige: null };
     const identitaetPassend = identitaetPruefer(store, personalnummer, merk, ms);
     const r = /** @type {any} */ (ablehnen
-      ? await fallAblehnen(store, { fall, freigebender: w, grund, ms, identitaetPassend })
-      : await fallFreigeben(store, { fall, freigebender: w, verfahren, aktenzeichen, ms, nochGueltig, identitaetPassend }));
+      ? await fallAblehnen(store, { fall, freigebender: w, grund, ms, identitaetPassend, vertretung })
+      : await fallFreigeben(store, { fall, freigebender: w, verfahren, aktenzeichen, ms, nochGueltig, identitaetPassend, vertretung,
+        rueckrufweg, rueckrufwegPruefen }));
     if (!r.ok) {
       if (r.grund === "epoche") return nichtPruefbar();
       await warten();
@@ -355,6 +502,18 @@ export async function verlustAktion({ store, k, rumpf, aktion, id, vermerk, stan
         return json({ fehler: "Der Träger wurde nicht benachrichtigt (kein Mail- oder Push-Anbieter hat die Nachricht angenommen). "
           + "Dann gilt nur eine Identitätsprüfung persönlich oder per Rückruf über die hinterlegte Telefonnummer, nicht schriftlich."
           + (r.altfall ? " " + ALTFALL_HINWEIS : ""), verlust: "verfahren", ...(r.altfall ? { altfall: true } : {}) }, 403);
+      /* E7-W: ebenfalls erst nach Authentifizierung UND passender Personalnummer. */
+      if (r.grund === "verfahren-vertretung")
+        return json({ fehler: "In einem Fall mit Vertretung gilt nur eine Identitätsprüfung persönlich oder per Rückruf, "
+          + "nicht schriftlich.", verlust: "verfahren" }, 403);
+      if (r.grund === "rueckruf-ohne-weg")
+        return json({ fehler: "In einem Fall mit Vertretung zählt ein Rückruf nur über einen hinterlegten Rückrufweg, der vor "
+          + "der Eröffnung von zwei Personen bestätigt wurde und nicht vom Träger oder von Ihnen kontrolliert wird. Ein solcher "
+          + "Weg ist nicht angegeben oder nicht vorhanden; die Identität ist dann persönlich zu prüfen.", verlust: "rueckruf-ohne-weg" }, 403);
+      if (r.grund === "wartefrist")
+        return json({ fehler: "Ein Fall mit Vertretung wird frühestens 24 Stunden nach der Eröffnung freigegeben. "
+          + "Bitte ab dem genannten Zeitpunkt erneut freigeben.", verlust: "wartefrist",
+          ab: new Date(r.abMs).toISOString() }, 403);
       return json(NEIN, 403);
     }
     await entlastenAlle("verlust", kennungenV);

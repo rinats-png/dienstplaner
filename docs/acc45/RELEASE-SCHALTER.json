@@ -149,6 +149,10 @@
       "klasse": "schalter-aus",
       "quelle": "server/lib/kontowiederherstellung-zugang.mjs (1; nur mit CENTRIC_ABLOESEBUCH=true und prüfbarem Ablösebuch, sonst geschlossen; Betreiber ausgeschlossen, Z10-Nachweis WR-3-NACHWEIS §12)"
     },
+    "CENTRIC_KONTOWIEDERHERSTELLUNG_VERTRETUNG": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs, kontowiederherstellung-zugang.mjs (E7-W: hinterlegte Vertretung, Rolle freigabe, /api/vertretung/*; nur genau true und nur mit CENTRIC_KONTOWIEDERHERSTELLUNG=1)"
+    },
     "CENTRIC_AUFRAEUMEN": {
       "klasse": "standard-an",
       "sicherWerte": [
