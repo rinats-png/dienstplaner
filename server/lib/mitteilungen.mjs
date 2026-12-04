@@ -103,11 +103,13 @@ export const istNotruf = (n) => istObjekt(n) && istObjekt(n.quelle) && n.quelle.
     sie schon gibt. Der Server erzeugt sie erst nach dieser Vorfilterung.
     P18-5 (Review W6b L-2): ebenso „n-pub-…" (Mitteilungen der Veröffentlichung, plan-mitteilungen.mjs) — die Kennung ist
     reserviert; die Ersetzung einer gleichnamigen gespeicherten Mitteilung beim Veröffentlichen bleibt als zweite Schicht.
-    Review W10 I-e: ebenso „n-einsatz-…" (Mitteilung einer Zusage an die Planung, einsatz-zusagen.mjs). */
+    Review W10 I-e: ebenso „n-einsatz-…" (Mitteilung einer Zusage an die Planung, einsatz-zusagen.mjs).
+    W57 (B-3 b): ebenso „n-b3uebergang-…" und die Art `zugangUebergang` (Hinweis ab Tag 61, b3-uebergang.mjs). */
 export function nurVomServer(n) {
   return istObjekt(n) && (n.ziel === "notruf" || n.art === "tauschAngebot" || n.art === "krankmeldungEingegangen"
     || n.art === "planBestaetigen" || n.art === "kiPauseVerlangt"
-    || n.quelle !== undefined || /^n-(notruf|tausch|krank|protokoll80|schutzentfernt|schutzkonflikt|bestaetigung|pub|vorl|bestaetigt|einsatz|kipause)-/.test(String(n.id)));
+    || n.art === "zugangUebergang"
+    || n.quelle !== undefined || /^n-(notruf|tausch|krank|protokoll80|schutzentfernt|schutzkonflikt|bestaetigung|pub|vorl|bestaetigt|einsatz|kipause|b3uebergang)-/.test(String(n.id)));
 }
 
 /**

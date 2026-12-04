@@ -810,7 +810,7 @@ B3-1 Inventur, B3-2 Hinweis und Assistent, B3-3 Selbststart ohne personenlosen P
 | B3-1 Inventur | gebaut, lesend, ohne Schalter (nur Betreiber). `/lage` trägt `zugangsinventur`: Zugangscodes ohne Person je Raum/Betriebskennung und Rolle, offene Erstanmeldecodes getrennt; Demo, gesperrt, abgelaufen, Betreiber, Sicherung nur als Zahl. Keine Codes, Prüfsummen, Namen, Personenkennungen. Kein neuer Weg. | `server/lib/zugangsinventur.mjs`, `pruefungen/b3-1-zugangsinventur.test.js` (Betreiber 200; Leitung, Planung, Beschäftigte, Betriebsrat, fremde Leitung, Code ohne Person 403; ohne Sitzung 401; Konten unverändert) |
 | B3-3 Selbststart | gebaut hinter `CENTRIC_SELBSTSTART_PERSONENGEBUNDEN` (Vorgabe aus, RELEASE-SCHALTER `schalter-aus`). An: nur der Leitungscode, an die Leitungsperson gebunden; keine Planungs- oder Zusatzcodes; Antwort `einladen: true` mit Hinweis. Aus: unverändert. Bestehende Codes bleiben gültig. Oberfläche (`src/main.jsx`) noch nicht angepasst: Rollenauswahl bleibt sichtbar, Hinweis wird nicht gezeigt (keine Designreferenz). | `pruefungen/b3-3-selbststart-personengebunden.test.js` |
 | B3-2 Hinweis und Assistent | offen. Für die Oberfläche fehlt eine Designreferenz unter `design/`; Sperren eines gemeinsamen Codes durch die Leitung gibt es schon (`/api/zugang-sperren`), Einladungen ebenso (WP-18). Fehlt: eine Leseansicht der eigenen Codes ohne Person für die Leitung und der Assistent. | — |
-| B3-4 Übergang 60 Tage | offen. Die neuen Wege (Veröffentlichen, Sofortweg, Entwurf, Planer-Übernahme) verlangen schon heute eine aktive Person (`benutzerkennung-fehlt`); was am Tag 61 zusätzlich gelten soll, ist offen (Frage an den Betreiber). | — |
+| B3-4 Übergang 60 Tage | gebaut (W57, Entscheidung 04.12. Nr. 6). (a) Eine Sitzung aus einem Platzhaltercode trägt `platzhalter: true` (Anmeldung mit Code); Veröffentlichen, Sofortweg, Entwurf, Planer-Übernahme, Aktivierung und Migration werten sie wie ohne Person (`lib/platzhalter.mjs`). (b) Ab Tag 61 nach `einstellungen.entwurfsmodell.am`: Mitteilung `zugangUebergang` an jede aktive Leitung (nur App, einmal, Aufräumtakt) und `uebergang { tag, faellig }` je Betrieb in der Inventur (`/lage`); kein Entzug, kein neuer Weg (`lib/b3-uebergang.mjs`). | `pruefungen/w57-b3-platzhalter.test.js` |
 
 Hinweis: Auf `acc45/steuerung-archiv` bindet der Selbststart schon seit W1-L1 (`a45a5582`) jeden Code an eine
 Platzhalterperson („Planung“, „Beschäftigte“ …); auf `main` entsteht der Planungscode noch mit `person: null`. Ein
@@ -821,7 +821,7 @@ gesetzt (`platzhalterZugang`, `server/lib/zugangsinventur.mjs`). Die Person selb
 Ist-Zustand (`pruefungen/b3-platzhalter-p18-wege-ist.test.js`, nur lesend): Veröffentlichen, Sofortweg, Entwurf und
 Planer-Übernahme lassen einen Platzhaltercode als personengebunden durch (die Prüfung fragt nur „aktive Person des
 Betriebs“); ein Code ohne Person bekommt `benutzerkennung-fehlt`. Für die Migration-Bestätigung gibt es noch keinen Weg.
-Möglicher Fix nach Entscheidung: `selbststartPersonen` setzt `platzhalter: true` an der Person (gelöscht beim Umbenennen
+Umgesetzt in W57 (B3-4) über ein Merkmal an der Sitzung statt an der Person. Damaliger Vorschlag: `selbststartPersonen` setzt `platzhalter: true` an der Person (gelöscht beim Umbenennen
 oder bei einer Einladung), und `aktivePerson`/`entwurfVorbereiten`/`imBetrieb` werten eine solche Person als fehlend.
 
 ## 3. Reihenfolge und Parallelität

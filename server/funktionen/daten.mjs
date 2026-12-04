@@ -1,4 +1,5 @@
 import { getStore } from "../lib/ablage.mjs";
+import { platzhalterZugang } from "../lib/zugangsinventur.mjs";
 import { neueRaumKennung, expliziteKennungFehler } from "../lib/raumkennung.mjs";
 import { loeschbuchAn, raumFreigabe, bestandVorFreigabe } from "../lib/loeschbuch.mjs";
 import { createHash, randomBytes } from "node:crypto";
@@ -1432,6 +1433,8 @@ async function behandeln(req, context, ctx) {
         ...(eintrag.demo === true ? { demo: true } : {}),
         /* SI-P4: Die Sitzung entstand mit bestandenem zweitem Faktor — Grundlage für „Zugang merken“. */
         ...(zfAktiv === true ? { zweifaktor: true } : {}),
+        /* B-3 (Entscheidung 04.12. Nr. 6 a): ein Platzhaltercode ist nicht personengebunden (lib/platzhalter.mjs). */
+        ...(platzhalterZugang(eintrag) ? { platzhalter: true } : {}),
       }, dauerFuer(eintrag.rolle));
       /* Über den alten Schlüssel gefunden und ein Pfeffer ist da: still
          umschlüsseln. So wandert der Bestand ohne Sammelvorgang hinüber —

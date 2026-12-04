@@ -35,6 +35,7 @@ import { bestandLesenStreng, bestandSchreiben, unterRaumsperre } from "./bestand
 import { pruefeGestalt } from "./gestalt.mjs";
 import { betriebstag, zeitpunktAusWanduhr } from "./betriebszeit.mjs";
 import { entwurfMarke, MARKE } from "./entwurfsmarke.mjs";
+import { personDerSitzung } from "./platzhalter.mjs";
 
 /** Codes und ihr Status. */
 export const ENTWURF_SCHREIBEN_STATUS = Object.freeze({
@@ -206,7 +207,7 @@ function berechnen(m, r, { sitzung, heute, am }, an) {
   const umfang = umfangDer(sitzung);
   if (!umfang) return { absage: nein("keine-berechtigung") };
   if (!istObjekt(m)) return { absage: nein("betrieb-unbekannt") };
-  const ich = aktivePerson(m, sitzung.person, heute);
+  const ich = aktivePerson(m, personDerSitzung(sitzung), heute);   // B-3: Platzhalter = keine Person
   if (!ich) return { absage: nein("benutzerkennung-fehlt") };
   if (!rumpfOk(r)) return { absage: nein("anfrage-ungueltig") };
   if (!betriebMarkiert(m)) return { absage: nein("entwurfsmodell-aus") };

@@ -1,7 +1,10 @@
 // zeit-ok: Ist-Test gegen die echten Handler, die den Betriebstag aus der echten Uhr ableiten; heute/morgen sind nur relative Bezugspunkte dazu.
 /* ==========================================================================
    B-3 — IST-ZUSTAND: lassen die P18-Wege Codes mit Platzhalterperson durch?
-   (Koordinator 2026-12-03; Entscheidung offen — diese Datei ändert nichts)
+   (Koordinator 2026-12-03; diese Datei ändert nichts)
+   Nachtrag W57: Entschieden (04.12. Nr. 6) — die Sitzung eines Platzhaltercodes trägt seither `platzhalter: true` und
+   zählt in diesen Wegen als ohne Person (pruefungen/w57-b3-platzhalter.test.js). Die Sitzungen hier tragen das Merkmal
+   nicht und belegen weiter: die Personenprüfung allein unterscheidet keinen Platzhalter.
 
    Seit W1-L1 bindet POST /starten jeden Code an eine eigens angelegte Person
    („Planung (bitte umbenennen)“ …). Die Personenprüfung der neuen Wege fragt

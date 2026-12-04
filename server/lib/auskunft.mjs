@@ -18,7 +18,7 @@
      gespeichert), Ist-Zeiten, Planabweichungen und der geplante Dienst der
      letzten und nächsten Monate; Abwesenheiten mit Anmerkung; die eigenen
      Anträge ganz, fremde Anträge, an denen sie als Tauschpartner beteiligt
-     ist, nur im Gerüst; Planänderungen, Mitteilungen und Notrufe an sie;
+     ist, nur im Gerüst (ohne die antragstellende Person, A5); Planänderungen, Mitteilungen und Notrufe an sie;
      die eigenen Einträge in den Sammlungen, die auch /api/bestand ihr allein
      zeigt (Wünsche, Einsprüche, Fahrzeiten, Checks, Ansichten, Kompetenzen,
      Einarbeitung, Betriebsmittel, Sondereinsätze, Bewerbungen auf
@@ -167,6 +167,27 @@ function zuordnungenOhneKennungDritter(m, p) {
   }) };
 }
 
+/* A5 (Betreiberentscheidung 04.12.2026 Nr. 7, Art. 15 Abs. 4 DSGVO): Angaben zu anderen Personen stehen in der Auskunft
+   nur im erforderlichen Zusammenhang eigener Anträge und an die Person gerichteter Mitteilungen. Sonst: wer gehandelt
+   hat, nur als Rolle (wie N-2 bei Bestätigungen und Protokollzeilen); fremde Anträge, an denen die Person als Partnerin
+   beteiligt ist, nur im Gerüst ohne die antragstellende Person. Gilt für beide Umfänge — auch die Auskunft der Leitung
+   geht an die Person. Ausnahmefälle (Rechte der Person oder Dritter) entscheidet die Leitung im Einzelfall. */
+export const DRITTDATEN_HINWEIS = "Angaben zu anderen Personen enthält diese Auskunft nur in deinen eigenen Anträgen und in "
+  + "Mitteilungen an dich. Wer sonst an deinen Daten gehandelt hat (etwa eine Zeitkorrektur oder die Bearbeitung einer "
+  + "Krankmeldung), steht nur mit der Rolle da. Brauchst du im Einzelfall mehr, wende dich an die Leitung: Sie prüft, ob "
+  + "Rechte anderer Personen entgegenstehen.";
+const nurRolle = (w, pid) => (eintrag(w) && !gleich(w.personId, pid) ? (typeof w.rolle === "string" && w.rolle ? { rolle: w.rolle } : {}) : w);
+/** Stempel: an Korrekturen anderer nur deren Rolle (die Anträge der Person bleiben ganz — eigener Antrag). */
+const stempelOhneDritte = (liste_, pid) => liste_.map((s) => (eintrag(s) && Array.isArray(s.korrekturen)
+  ? { ...s, korrekturen: s.korrekturen.map((k) => (eintrag(k) && "wer" in k ? { ...k, wer: nurRolle(k.wer, pid) } : k)) } : s));
+/** Krankmeldungen: im Verlauf ohne die Kennung anderer handelnder Personen (Rolle und Funktion bleiben). */
+const krankOhneDritte = (liste_, pid) => liste_.map((k) => (eintrag(k) && Array.isArray(k.verlauf)
+  ? { ...k, verlauf: k.verlauf.map((v) => {
+    if (!eintrag(v) || v.von === undefined || v.von === null || gleich(v.von, pid)) return v;
+    const { von: _v, ...rest } = v; // eslint-disable-line no-unused-vars
+    return rest;
+  }) } : k));
+
 /**
  * P18-6 (mit P18-10 a): Quelle der Auskunft, die die Leitung über eine andere Person erstellt — ihre Sicht, dazu der Entwurf in ihrer
  * Lesesicht (sicht.mjs entwurfLesesicht: dunkel, nur Planung und Leitung, nie die Altrolle „kunde“). Damit nennt die Auskunft die
@@ -252,7 +273,8 @@ export function auskunftBauen(m, person, { raum, erstellt, umfang, protokoll = [
     if (!a) continue;
     if (gleich(a.personId, pid)) antraege.push(a);
     else if (gleich(a.partnerId, pid))
-      antraege.push({ id: a.id, typ: a.typ, von: a.von, bis: a.bis, status: a.status, personId: a.personId, partnerId: a.partnerId });
+      /* A5: ohne die antragstellende Person (Dritte außerhalb eines eigenen Antrags). */
+      antraege.push({ id: a.id, typ: a.typ, von: a.von, bis: a.bis, status: a.status, partnerId: a.partnerId, fremderAntrag: true });
   }
   const f = fristen(m);
   const sammlungen = {};
@@ -275,6 +297,7 @@ export function auskunftBauen(m, person, { raum, erstellt, umfang, protokoll = [
         + "Sozialversicherungsdaten, persönliche Anzeige- und Benachrichtigungseinstellungen, Konto, Protokoll, "
         + "Push- und Kalenderstatus), fehlen — die Person erhält sie "
         + "über ihre eigene Auskunft.",
+    drittdaten: DRITTDATEN_HINWEIS,
     verantwortlicher: { betrieb: m.name || null, betriebId: m.id || null, raum },
     zwecke: ["Dienstplanung", "Arbeitszeiterfassung (§ 16 Abs. 2 ArbZG, ggf. § 17 MiLoG)",
       "Abwesenheitsverwaltung", "Kommunikation im Betrieb", "Sicherheit und Nachvollziehbarkeit (Protokoll)"],
@@ -289,7 +312,7 @@ export function auskunftBauen(m, person, { raum, erstellt, umfang, protokoll = [
     },
     person: selbst ? zuordnungenOhneKennungDritter(m, person) : person,
     ...(schichtmodelleDerPerson(m, person).length ? { schichtmodelle: schichtmodelleDerPerson(m, person) } : {}),
-    stempel: nachTag(m.einstempeln, pid),
+    stempel: stempelOhneDritte(nachTag(m.einstempeln, pid), pid),
     istZeiten: nachTag(m.erfassung, pid),
     /* Monatsabschluss (WP-16): das eingefrorene Ist abgeschlossener Monate (Review H1) und die nach dem
        Abschluss abgewiesenen eigenen Stempel samt Zähler (Review M2). */
@@ -312,7 +335,7 @@ export function auskunftBauen(m, person, { raum, erstellt, umfang, protokoll = [
     plan,
     abwesenheiten: eigene(m.abwesenheiten, pid),
     /* RB-2: eigene Krankmeldungen in Bearbeitung samt Verlauf (Schritt, Rolle, Zeit). */
-    krankmeldungen: eigene(m.krankmeldungen, pid),
+    krankmeldungen: krankOhneDritte(eigene(m.krankmeldungen, pid), pid),
     antraege,
     /* WP-I9 PR-B: die Herkunft (vorgeschlagen von CENTRIC, Variante) bleibt; die Kennung der bestätigenden Person ist eine Angabe über
        eine andere Person und geht hier nicht hinaus (Betreiberentscheidung 2026-11-28 c). */
