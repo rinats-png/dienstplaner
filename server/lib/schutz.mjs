@@ -136,6 +136,17 @@ const lokal = new Map();
    laufenden Fensters, gar nicht mehr an seinem Ende. Bei gleichmäßigem
    Aufkommen ist das genau die Rate; an der Grenze kann nichts mehr doppelt
    durchgehen. Die Grenzwerte selbst bleiben unverändert.
+
+   W118: Die Gewichtung war nur eine Näherung. Direkt nach einer vollen
+   Stunde zählten drei Versuche von 10:59 nur noch als 2,99, und ein vierter
+   ging durch. Umgekehrt zählten Versuche, die älter als ein Fenster waren,
+   noch anteilig mit. Ablage und Prozessspeicher zählen deshalb jetzt genau:
+   Jeder Vermerk trägt seinen Zeitstempel, und gezählt wird, was in den
+   letzten `fenster` Sekunden liegt (imFenster). Damit gilt die Grenze in
+   jedem gleitenden Fenster, nicht strenger und nicht lockerer. Die festen
+   Fenster bleiben nur als Ordnung der Schlüssel (Aufräumen, Leeren).
+   Gewichtet rechnen weiter nur der atomare Fremddienst (INCR kennt keine
+   Zeitstempel; Vorgabe aus) und die Notbremse im Speicher.
    -------------------------------------------------------------------------- */
 
 /** Lage eines Zeitpunkts in Fenstern von `fensterSekunden`. */
@@ -148,27 +159,46 @@ function fensterLage(ms, fensterSekunden) {
 /** Gleitender Stand aus laufendem und vorigem Fenster. */
 const gewichtet = (laufend, vorig, anteil) => laufend + vorig * (1 - anteil);
 
-/** Zählt im Speicher hoch. `bis`: bis wann der Eintrag gebraucht wird —
+/** Höchstzahl gemerkter Zeitstempel je Speichereintrag: Gezählt wird nur bis über die Grenze; mehr braucht niemand, und
+    im Ausfall der Ablage (ohne Sperre) wächst die Liste so nicht ohne Ende. */
+const LOKAL_ZEITEN_MAX = 1024;
+
+/** Vermerkt einen Versuch im Speicher. `bis`: bis wann der Eintrag gebraucht wird —
     das Ende des NÄCHSTEN Fensters, weil er dort noch als „voriges“ zählt. */
 function lokalZaehlen(schluessel, bis) {
   const jetzt = Date.now();
   const eintrag = lokal.get(schluessel);
   if (!eintrag || eintrag.bis < jetzt) {
-    lokal.set(schluessel, { n: 1, bis });
+    lokal.set(schluessel, { zeiten: [jetzt], bis });
     /* Beiläufig aufräumen, damit die Karte nicht wächst. */
     if (lokal.size > 500) {
       for (const [k, v] of lokal) if (v.bis < jetzt) lokal.delete(k);
     }
-    return 1;
+    return;
   }
-  eintrag.n++;
-  return eintrag.n;
+  eintrag.zeiten.push(jetzt);
+  if (eintrag.zeiten.length > LOKAL_ZEITEN_MAX) eintrag.zeiten.splice(0, eintrag.zeiten.length - LOKAL_ZEITEN_MAX);
 }
 
-/** Liest den Speicherzähler, ohne zu zählen. */
-function lokalLesen(schluessel) {
+/** Zeitstempel eines Speichereintrags, ohne zu zählen. */
+function lokalZeiten(schluessel) {
   const eintrag = lokal.get(schluessel);
-  return eintrag && eintrag.bis >= Date.now() ? eintrag.n : 0;
+  return eintrag && eintrag.bis >= Date.now() ? eintrag.zeiten : [];
+}
+
+/**
+ * Genaues gleitendes Fenster (W118): Wie viele Zeitstempel liegen in den letzten `fensterSekunden` vor `jetztMs`, und
+ * wann ist wieder Platz? `wartet` (Sekunden, aufgerundet, mindestens 1): bis so viele Versuche herausgefallen sind,
+ * dass der Stand unter `grenze` liegt. Unlesbare Zeitstempel (NaN) zählen mit — im Zweifel gezählt, nie still offen.
+ * @param {number[]} zeiten @param {number} jetztMs @param {number} fensterSekunden @param {number} grenze
+ */
+function imFenster(zeiten, jetztMs, fensterSekunden, grenze) {
+  const ab = jetztMs - fensterSekunden * 1000;
+  const drin = zeiten.filter((t) => !(t <= ab)).map((t) => (Number.isFinite(t) ? t : jetztMs)).sort((a, b) => a - b);
+  const n = drin.length;
+  const raus = n - grenze;   // so viele müssen herausfallen, damit der Stand unter der Grenze liegt
+  const wartet = raus >= 0 && raus < n ? Math.max(1, Math.ceil((drin[raus] + fensterSekunden * 1000 - jetztMs) / 1000)) : fensterSekunden;
+  return { n, wartet };
 }
 
 /* Ein Ausfall der Ablage soll auffallen, aber das Serverprotokoll nicht
@@ -235,14 +265,19 @@ async function versucheZaehlen(s, basis, fenster) {
   const praefix = `v:${basis}:`;
   const { blobs } = await s.list({ prefix: praefix });
   const laufend = `${fenster}:`, vorig = `${fenster - 1}:`;
-  let l = 0, v = 0;
+  /** @type {number[]} */
+  const zeiten = [];
   for (const b of blobs) {
     const rest = b.key.slice(praefix.length);
-    if (rest.startsWith(laufend)) l++;
-    else if (rest.startsWith(vorig)) v++;
+    const glied = rest.startsWith(laufend) ? laufend : rest.startsWith(vorig) ? vorig : null;
+    if (glied) zeiten.push(markeZeit(rest.slice(glied.length)));
   }
-  return { laufend: l, vorig: v };
+  return zeiten;
 }
+
+/** Zeitstempel aus der Marke eines Vermerks (versuchVermerken: Millisekunden zur Basis 36, dann 12 Hexzeichen Zufall).
+    Unlesbar: NaN (zählt in imFenster mit). */
+const markeZeit = (marke) => (marke.length > 12 ? parseInt(marke.slice(0, -12), 36) : NaN);
 
 /** Einen Versuch vermerken. Der Zufall im Namen verhindert Kollisionen.
     Wirft bei einem Fehler der Ablage (siehe bremse()). */
@@ -984,14 +1019,13 @@ export async function gesamtGrenze(art) {
   const w = WEITERE[art]?.gesamt;
   if (!w) return { frei: true };
   const jetztMs = Date.now();
-  const jetzt = Math.floor(jetztMs / 1000);
   const gl = fensterLage(jetztMs, w.fenster);
   const gb = `${art}:gesamt`;
   try {
     const s = takt();
-    const z = await versucheZaehlen(s, gb, gl.index);
-    if (gewichtet(z.laufend, z.vorig, gl.anteil) >= w.versuche)
-      return { frei: false, wartet: w.fenster - (jetzt % w.fenster), grund: "ungewöhnlich hohes Aufkommen", dimension: "gesamt" };
+    const z = imFenster(await versucheZaehlen(s, gb, gl.index), jetztMs, w.fenster, w.versuche);
+    if (z.n >= w.versuche)
+      return { frei: false, wartet: z.wartet, grund: "ungewöhnlich hohes Aufkommen", dimension: "gesamt" };
     await versuchVermerken(s, `${gb}:${gl.index}`);
     return { frei: true };
   } catch (e) {
@@ -1032,7 +1066,7 @@ export async function bremse(art, kennung, ziel, optionen = {}) {
   const lokalGezaehlt = () => {
     if (lokalStand === null) {
       lokalZaehlen(schluessel, lage.ende + g.fenster * 1000);
-      lokalStand = gewichtet(lokalLesen(schluessel), lokalLesen(vorigSchluessel), lage.anteil);
+      lokalStand = imFenster([...lokalZeiten(vorigSchluessel), ...lokalZeiten(schluessel)], jetztMs, g.fenster, g.versuche).n;
     }
     return lokalStand;
   };
@@ -1078,18 +1112,18 @@ export async function bremse(art, kennung, ziel, optionen = {}) {
       if (w.ziel && ziel) {
         const zl = fensterLage(jetztMs, w.ziel.fenster);
         const zb = `${art}:ziel:${ziel}`;
-        const z = await versucheZaehlen(s, zb, zl.index);
-        if (gewichtet(z.laufend, z.vorig, zl.anteil) >= w.ziel.versuche)
-          return { frei: false, wartet: w.ziel.fenster - (jetzt % w.ziel.fenster),
+        const z = imFenster(await versucheZaehlen(s, zb, zl.index), jetztMs, w.ziel.fenster, w.ziel.versuche);
+        if (z.n >= w.ziel.versuche)
+          return { frei: false, wartet: z.wartet,
             grund: "ungewöhnlich viele Versuche für diesen Betrieb", dimension: "ziel" };
         zurueck.push(await versuchVermerken(s, `${zb}:${zl.index}`));
       }
       if (w.gesamt) {
         const gl = fensterLage(jetztMs, w.gesamt.fenster);
         const gb = `${art}:gesamt`;
-        const z = await versucheZaehlen(s, gb, gl.index);
-        if (gewichtet(z.laufend, z.vorig, gl.anteil) >= w.gesamt.versuche)
-          return { frei: false, wartet: w.gesamt.fenster - (jetzt % w.gesamt.fenster),
+        const z = imFenster(await versucheZaehlen(s, gb, gl.index), jetztMs, w.gesamt.fenster, w.gesamt.versuche);
+        if (z.n >= w.gesamt.versuche)
+          return { frei: false, wartet: z.wartet,
             grund: "ungewöhnlich hohes Aufkommen", dimension: "gesamt" };
         zurueck.push(await versuchVermerken(s, `${gb}:${gl.index}`));
       }
@@ -1130,8 +1164,7 @@ export async function bremse(art, kennung, ziel, optionen = {}) {
     const atomarN = atomar ? gewichtet(atomar.laufend, atomar.vorig, lage.anteil) : 0;
     let blobN = 0;
     if (atomar === null) {
-      const z = await versucheZaehlen(s, basis, fenster);
-      blobN = gewichtet(z.laufend, z.vorig, lage.anteil);
+      blobN = imFenster(await versucheZaehlen(s, basis, fenster), jetztMs, g.fenster, g.versuche).n;
     }
     const stand = { n: Math.max(lokalN, atomarN, blobN) };
     if (stand.n > g.versuche) {
