@@ -8,9 +8,12 @@
    Vorgaben gelten, wo die Entscheidungen offen sind (docs/acc45/wp19-offene-fragen-agent.md,
    Abschnitt „Rechte“). Alle Module stehen seit der Live-Aktivierung 2026-12-02 auf „vorlaeufig“;
    „geplant“ (fail-closed) wird über Registry-Kopien (GEPLANT) geprüft.
+
+   W130: Feste Uhr (wie W129 in modul-arbeitsplatz): WTAG = betriebstag() und TAG hingen an der echten Uhr. Fest auf
+   Donnerstag, 03.12.2026, Mittag; Gegenprobe über W130_FESTER_TAG (Wochenende, Monats- und Jahresgrenze).
    ========================================================================== */
 import { betriebstag } from "../server/lib/betriebszeit.mjs";
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { BRANCHENMODULE, MODULDATEN_AUFBEWAHRUNG, modulVon, pruefeModulStatus } from "../server/lib/branchenmodule.mjs";
 import { MODUL_SCHREIBWEGE, pruefeModulSchreibwege, moduldatenZusammen, loeschvermerkHash, modulSchreibwegeAnwenden } from "../server/lib/modulschreibwege.mjs";
 import { bestandFuerRolle, zusammenfuehren } from "../server/lib/rechte.mjs";
@@ -28,6 +31,8 @@ const ROLLEN = ["PL", "LT", "KD", "SV", "MA", "BR"];
 const GEPRUEFT = (r) => ({ ...r, pruefstatus: "geprueft", geprueftAm: "2026-11-01T00:00:00.000Z", gueltigAb: "2026-01-01" });
 const kopie = (x) => JSON.parse(JSON.stringify(x));
 const gleich = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+vi.useFakeTimers({ toFake: ["Date"] });
+vi.setSystemTime(new Date(`${process.env.W130_FESTER_TAG || "2026-12-03"}T11:00:00.000Z`));
 const tagPlus = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
 const TAG = tagPlus(3);
 /* Wachbuch: neue Einträge nur heute oder gestern (Serveruhr, Europe/Berlin; wachbuchTagGrund) — der Betriebstag, nicht TAG. */
