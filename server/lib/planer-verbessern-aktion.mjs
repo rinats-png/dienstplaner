@@ -38,7 +38,7 @@ import { verbesserungNachrechnen, verbessernNeueBefunde, VERBESSERN_GRENZE, VERB
 import { vorschlagBasis, planerSperre, patchAnwenden, ersetzenAnwenden, ersetzenRueckgaengigPruefen, ersetzenRueckgaengigAnwenden, ERSETZEN_ART,
   ERSETZEN_PROTOKOLL, benutzerkennungOk } from "./engine/planer-uebernahme.mjs";
 import { kontextAus, planerAktionErlaubt, planerSchreiben, planerProtokoll, planerAenderungen, planerBetrieb, planerUnterbesetzt, planerSichtbarGrund,
-  planerMonatstage as tageDes, planerSatzTage, sitzungKopie as planerSitzungKopie } from "./planer-aktion.mjs";
+  planerMonatstage as tageDes, planerSatzTage, sitzungKopie as planerSitzungKopie, planerRechenstand } from "./planer-aktion.mjs";
 import { betriebstag } from "./betriebszeit.mjs";
 import { auftragStarten } from "./planer-auftrag.mjs";
 import { bestandLesenStreng, unterRaumsperre } from "./bestand.mjs";
@@ -210,7 +210,9 @@ export async function verbessernVorschlag({ store, sitzung, rumpf, jetzt }) {
       const w = await verbessernVorpruefen(store, s, ym, heute, jetzt, kontextAus(s, jetzt), benutzer);
       if (w.absage) return fertig(w.absage);
       if (w.besitz.mandantId !== v.besitz.mandantId) return fertig(nein("betrieb-unbekannt"));   // derselbe Betrieb wie beim Start
-      if (w.basis !== v.basis || w.entwurf !== v.entwurf) return { zustand: "veraltet", code: "seit-vorschlag-geaendert", status: 409, daten: null };
+      /* W98: auch ein Nachtrag nach Art. 16 seit dem Start macht das Gerechnete veraltet. */
+      if (w.basis !== v.basis || w.entwurf !== v.entwurf || w.nachtraege !== v.nachtraege)
+        return { zustand: "veraltet", code: "seit-vorschlag-geaendert", status: 409, daten: null };
       /* Gebunden wird an die Grundlage, auf der GERECHNET wurde (v.basis), nie an die frisch gelesene: so bleibt die Basis-Prüfung der Übernahme wirksam. */
       return fertig(verbessernEintragen({ .../** @type {any} */ (w), basis: v.basis, ym, r: erg && typeof erg === "object" ? erg.verbessern : null }));
     } });
@@ -228,7 +230,10 @@ async function verbessernVorpruefen(store, sitzung, ym, heute, jetzt, kontext, b
   const ziel = entwurfsziel(roh, ym);
   const ev = ziel ? entwurfVorbereiten(roh, ym, [], heute, benutzer) : null;
   if (ev && ev.grund) return { absage: nein(ev.grund) };
-  const m = ev ? ev.sicht : roh;
+  /* W98: begutachtet (Faden, Basis) mit den wirkenden Nachträgen nach Art. 16; ohne Schalter derselbe Stand. */
+  const rechen = planerRechenstand(ev ? ev.sicht : roh);
+  const m = rechen.m;
+  const nachtraege = rechen.nachtraege;
   /* Die Liste ist auch an den Entwurf gebunden (Hash des Kopfes, P18-12). */
   const entwurf = ev ? entwurfHashVon(ev.roh, ym) : null;
   const sichtbar = ev ? null : sichtbarAbsage(m, tageDes(ym), heute);
@@ -253,11 +258,11 @@ async function verbessernVorpruefen(store, sitzung, ym, heute, jetzt, kontext, b
   if (bleibt.length >= G.gesamt || imRaum.length >= G.jeRaum) return { absage: nein("zu-viele-vorschlaege") };
   const basis = vorschlagBasis(m, ym);
   if (!basis) return { absage: nein("betrieb-ungueltig") };
-  return { m, besitz, basis, entwurf, ersetzt, weg, bleibt, imRaum, G, jetztMs };
+  return { m, besitz, basis, entwurf, nachtraege, ersetzt, weg, bleibt, imRaum, G, jetztMs };
 }
 
 /** Der bisherige Datensatz zu einer gerechneten Änderungsliste (synchron: kein Wettlauf zwischen Grenzen und Eintragen). */
-function verbessernEintragen({ ym, besitz, basis, entwurf = null, ersetzt, weg, bleibt, imRaum, G, jetztMs, r }) {
+function verbessernEintragen({ ym, besitz, basis, entwurf = null, nachtraege = null, ersetzt, weg, bleibt, imRaum, G, jetztMs, r }) {
   if (!r || r.ok !== true) return engineNein(r);
   const liste = r.aenderungen.map((x) => Object.freeze({ typ: x.typ, datum: x.datum, dienstId: x.dienstId, vonPersonId: x.vonPersonId, nachPersonId: x.nachPersonId, grund: x.grund }));
   if (liste.length > VERBESSERN_GRENZE.aenderungen) return nein("vorschlag-ungueltig");
@@ -273,7 +278,7 @@ function verbessernEintragen({ ym, besitz, basis, entwurf = null, ersetzt, weg, 
   if (!liste.length) return { status: 200, ausgang: "erfolg", spur: "Verbessern: 0 Änderungen", daten: { ok: true, vorschlag: null, aenderungen: [], ...gemeinsam } };
   const id = `vv-${randomBytes(16).toString("hex")}`;
   const gueltigBisMs = jetztMs + VERBESSERN_FRIST.hoechstMs;
-  LISTEN.set(id, { id, besitz, ym, angelegt: jetztMs, gueltigBisMs, zustand: "offen", laeuft: false, basis, entwurf, aenderungen: Object.freeze(liste),
+  LISTEN.set(id, { id, besitz, ym, angelegt: jetztMs, gueltigBisMs, zustand: "offen", laeuft: false, basis, entwurf, nachtraege, aenderungen: Object.freeze(liste),
     nichtBewertet: Object.freeze(nichtBewertet) });
   return { status: 201, ausgang: "erfolg", spur: `Verbessern: ${liste.length} Änderungen vorgeschlagen`,
     daten: { ok: true, vorschlag: id, gueltigBis: new Date(gueltigBisMs).toISOString(),
@@ -340,7 +345,10 @@ export async function verbessernUebernahme({ store, sitzung, rumpf, jetzt }) {
       if (a.auswahl.some((x) => x.datum <= heute)) return nein("vergangen");
       const ev = ziel ? entwurfVorbereiten(m, v.ym, a.auswahl.map((x) => x.datum), heute, benutzer) : null;
       if (ev && ev.grund) return nein(ev.grund);
-      const mr = ev ? ev.sicht : m;
+      /* W98: geprüft mit den wirkenden Nachträgen (wie gerechnet); geschrieben unten auf `m` bzw. `ev.roh`. */
+      const rechen = planerRechenstand(ev ? ev.sicht : m);
+      if ((v.nachtraege || null) !== rechen.nachtraege) { LISTEN.delete(v.id); return nein("seit-vorschlag-geaendert"); }
+      const mr = rechen.m;
       const basis = vorschlagBasis(mr, v.ym);
       if (!basis || basis !== v.basis || (ev && (v.entwurf || null) !== entwurfHashVon(ev.roh, v.ym))) { LISTEN.delete(v.id); return nein("seit-vorschlag-geaendert"); }
       /* NEU geprüft auf genau diesem Stand: die gewählte Teilmenge gemeinsam, Rang am Server (nie die Wirkung der gehaltenen Liste). */

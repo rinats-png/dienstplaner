@@ -23,8 +23,12 @@ describe("W77 Ablaufblatt", () => {
   });
   it("offene Punkte sind als Entscheidung markiert", async () => {
     const b = await lies("docs/acc45/ABLAUF-E8-DEPLOY.md");
-    for (const w of ["W-3", "W-4", "W-5", "W-7", "W-8"]) {
+    /* W88: W-3, W-4, W-7 und W-8 hat die Betreiberentscheidung 04.12.2026 19:00 entschieden (F14a–F14d); W-5 bleibt offen. */
+    for (const w of ["W-5"]) {
       expect(b).toMatch(new RegExp(`\\*\\*${w}[^\\n]*offen, Entscheidung Koordinator bzw\\. Betreiber`));
+    }
+    for (const [w, f] of [["W-3", "F14a"], ["W-4", "F14b"], ["W-7", "F14c"], ["W-8", "F14d"]]) {
+      expect(b).toMatch(new RegExp(`\\*\\*${w}[^\\n]*\\*\\*Entschieden \\(${f}, \\[ENTSCHEIDUNG-BETREIBER-2026-12-04-1900\\.md\\]`));
     }
   });
   it("lebende Anleitungen nutzen den einen Aufruf; compose.lokal.yml ist weg", async () => {

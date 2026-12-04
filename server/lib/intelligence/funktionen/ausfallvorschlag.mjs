@@ -41,6 +41,7 @@ import { betriebIndexAusSitzung } from "../alias.mjs";
 import { gatewayAn, SCHALTER_AUS } from "../gateway/schalter.mjs";
 import { GatewayFehler } from "../gateway/codes.mjs";
 import { KiFehler } from "../fehler.mjs";
+import { nachtraegeAmRand } from "../../berichtigung-rand.mjs";
 
 export const F3_TEXT = "Der erklärende Text ist derzeit nicht verfügbar. Die Kandidaten unten sind vollständig und geprüft.";
 export const F3_HINWEIS = "Vorschlag, noch keine Änderung";
@@ -141,7 +142,7 @@ export async function ausfallVorschlag(o) {
         const fehlen = [p, ...r.personen.filter((q) => !gleich(q.id, p.id) && imFall(q.id, d))];
         const gedacht = { ...r, abwesenheiten: [...r.abwesenheiten, ...fehlen.map((q, i) => ({ id: `f3-gedacht-${i}`, personId: q.id, art: "abwesend", von: d, bis: d }))] };
         try {
-          const k = ersatzKandidaten(gedacht, d, String(da.id), { vorgabenBudget });
+          const k = ersatzKandidaten(gedacht, d, String(da.id), { vorgabenBudget, nachtraege: nachtraegeAmRand() });
           const person = (id) => r.personen.find((x) => gleich(x.id, id));
           const direkt = k.direkt.slice(0, KANDIDATEN_MAX)
             .map((c) => ({ personId: String(c.personId), name: name(person(c.personId)), punkte: c.punkte,

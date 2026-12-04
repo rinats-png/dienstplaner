@@ -253,6 +253,27 @@ const NACHTRAG_W72 = {
   ],
 };
 
+/* Nachtrag W89 (Koordinator 04.12.2026, nach dem Opus-Review zu F2): In der Mandantenliste ersetzt ein schlichtes Formular
+   für POST /api/tarifwechsel die Tarifauswahl, nur wenn die Betreibersicht den Tarifverlauf trägt (Schalter
+   CENTRIC_TARIFWECHSEL_ZUSTIMMUNG an); ohne Schalter bleibt die Ansicht wie heute. Nur vorhandene Bausteine (Field, Inp, Sel, Btn,
+   Pill), kein Radius, keine neue Farbe (nur C.danger), kein Übergang. Rückwärts angewandt ergibt sich der Stand vor W89 byte-gleich;
+   danach greift NACHTRAG_MANDANTEN. Prüfung des Inhalts: pruefungen/w89-tarifwechsel-konsole.test.js. */
+const NACHTRAG_W89 = {
+  datei: "src/ansichten/betreibermandanten.jsx",
+  stellen: [
+    ["import { H1, Btn, KpiRow, Kpi, Card, Pill, Sel, Field, Inp } from \"../ui/bausteine.jsx\";\n",
+      "import { H1, Btn, KpiRow, Kpi, Card, Pill, Sel } from \"../ui/bausteine.jsx\";\n"],
+    ["import { AKTUELLE_PREISVERSION } from \"../../server/lib/preise.mjs\";\nimport { betriebstag } from \"../../server/lib/betriebszeit.mjs\";\nimport { CODEFELD } from \"../lib/eingabefelder.js\";\n",
+      ""],
+    ["/* W89 (F2, dunkel hinter CENTRIC_TARIFWECHSEL_ZUSTIMMUNG): Tarifwechsel über den eigenen Weg (POST /api/tarifwechsel) statt der\n   Tarifauswahl — nur wenn die Betreibersicht den Verlauf trägt (Schalter an). Vorhandene Bausteine, kein Radius, keine Farbe außer\n   C.*. Tarif aus der aktuellen Preisversion, Bezug auf die Zustimmung des Kunden, Wirkung nur ab dem Folgemonat (bis zwölf Monate\n   danach, Betriebstag Europe/Berlin wie der Server), frischer Code. Der Server prüft alles; jeder Code gilt einmal. */\nconst monatPlus = (monat, n) => {\n  const z = Number(monat.slice(0, 4)) * 12 + Number(monat.slice(5, 7)) - 1 + n;\n  return `${Math.floor(z / 12)}-${String((z % 12) + 1).padStart(2, \"0\")}`;\n};\nexport function TarifwechselFormular({ s, akt, offenVorgabe = false }) {\n  const laufend = betriebstag().slice(0, 7);\n  const monate = Array.from({ length: 13 }, (_, i) => monatPlus(laufend, i + 1));\n  const tarife = stufenFuer(AKTUELLE_PREISVERSION).filter((t) => t.id !== s.tarif);\n  const [offen, setOffen] = useState(offenVorgabe);\n  const [zu, setZu] = useState(tarife[0] ? tarife[0].id : \"\");\n  const [zustimmung, setZustimmung] = useState(\"\");\n  const [ab, setAb] = useState(monate[0]);\n  const [code, setCode] = useState(\"\");\n  const [fehler, setFehler] = useState(null);\n  const [laeuft, setLaeuft] = useState(false);\n  const vorgemerkt = (s.tarifVerlauf || []).find((e) => e && typeof e.ab === \"string\" && e.ab > laufend);\n  const name = (stufenFuer(preisversionFuer(s)).find((t) => t.id === s.tarif) || { name: s.tarif || \"—\" }).name;\n  const senden = async () => {\n    setFehler(null); setLaeuft(true);\n    try {\n      await akt.tarifWechseln(s.id, { zu, zustimmung: zustimmung.trim(), ab, zweifaktor: code.trim() });\n      setOffen(false); setZustimmung(\"\");\n    } catch (e) { setFehler(e.message); } finally { setCode(\"\"); setLaeuft(false); }\n  };\n  if (!offen) return (<>\n    <Pill size=\"sm\">{vorgemerkt ? `${name} ab ${vorgemerkt.ab}` : name}</Pill>\n    <Btn size=\"sm\" disabled={!!vorgemerkt} onClick={() => setOffen(true)}>Tarif wechseln</Btn>\n  </>);\n  return (\n    <section aria-label={`Tarifwechsel ${s.name}`} style={{ flexBasis: \"100%\", display: \"grid\", gap: 12, maxWidth: 460 }}>\n      <Field label=\"Neuer Tarif\" hint={`Preisversion ${AKTUELLE_PREISVERSION}; vereinbart ist ${name}.`}>\n        <Sel value={zu} onChange={(e) => setZu(e.target.value)}>\n          {tarife.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</Sel></Field>\n      <Field label=\"Bezug auf die Zustimmung des Kunden\" hint=\"Freitext oder Aktenzeichen, keine weiteren Personendaten (höchstens 120 Zeichen).\">\n        <Inp value={zustimmung} maxLength={120} onChange={(e) => setZustimmung(e.target.value)} /></Field>\n      <Field label=\"Wirkt ab\" hint=\"Frühestens ab dem Folgemonat, nie rückwirkend.\">\n        <Sel value={ab} onChange={(e) => setAb(e.target.value)}>\n          {monate.map((m) => <option key={m} value={m}>{m}</option>)}</Sel></Field>\n      <Field label=\"Code aus der Authenticator-App (zweiter Faktor)\" hint=\"Jeder Code gilt nur einmal.\">\n        <Inp {...CODEFELD} value={code} maxLength={16} onChange={(e) => setCode(e.target.value)} placeholder=\"6-stelliger Code\" /></Field>\n      {fehler && <div role=\"alert\" style={{ fontSize: 13.5, color: C.danger, lineHeight: 1.5 }}>{fehler}</div>}\n      <div style={{ display: \"flex\", gap: 10, justifyContent: \"flex-end\" }}>\n        <Btn kind=\"quiet\" disabled={laeuft} onClick={() => { setOffen(false); setFehler(null); setCode(\"\"); }}>Abbrechen</Btn>\n        <Btn kind=\"primary\" disabled={laeuft || !zu || !zustimmung.trim() || !code.trim()} onClick={senden}>Tarif wechseln</Btn>\n      </div>\n    </section>);\n}\n\n",
+      ""],
+    ["                  {/* W89 (F2, dunkel): trägt die Sicht den Tarifverlauf (Schalter an), ersetzt der eigene Weg die Tarifauswahl. */}\n                  {Array.isArray(s.tarifVerlauf) ? <TarifwechselFormular s={s} akt={akt} /> : <Sel value={s.tarif ?? \"\"}",
+      "                  <Sel value={s.tarif ?? \"\"}"],
+    ["{t.name}</option>)}</Sel>}\n",
+      "{t.name}</option>)}</Sel>\n"],
+  ],
+};
+
 /** Heutiger Quelltext mit den alten Werten der Tabelle (und dem alten Farbliteral) zurückgesetzt. */
 function rueckgerechnet(datei) {
   const stellen = BETREIBER_ZUORDNUNG[datei];
@@ -265,7 +286,7 @@ function rueckgerechnet(datei) {
   if (datei === FARBE.datei) t = t.replace(FARBE.nachher, FARBE.vorher);
   if (datei === NACHTRAG_PILOT.datei)
     for (const [neu, alt] of NACHTRAG_PILOT.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
-  for (const n of [NACHTRAG_S7, NACHTRAG_ANLEGEN, NACHTRAG_RECHNER, NACHTRAG_DETAIL, NACHTRAG_MANDANTEN, NACHTRAG_W52_LAGE, NACHTRAG_W55, NACHTRAG_W71, NACHTRAG_W72]) if (datei === n.datei)
+  for (const n of [NACHTRAG_W89, NACHTRAG_S7, NACHTRAG_ANLEGEN, NACHTRAG_RECHNER, NACHTRAG_DETAIL, NACHTRAG_MANDANTEN, NACHTRAG_W52_LAGE, NACHTRAG_W55, NACHTRAG_W71, NACHTRAG_W72]) if (datei === n.datei)
     for (const [neu, alt] of n.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
   return { text: t, ersetzt: i };
 }

@@ -131,7 +131,9 @@ export function hindernisBefunde(m, p, d, da, opt) {
     branchen: { personenImDienst: (t, daId) => {
       const l = ((besetzung(m, t) || {})[daId] || { personen: [] }).personen;
       return l.some((y) => y.id === p.id) ? l : [...l, p];
-    } },
+    },
+    /* W94: Nachträge nach Art. 16 als Wert vom Rand (Schalter CENTRIC_BERICHTIGUNG_NACHTRAG dort gelesen); ohne: gespeicherter Wert. */
+    ...(opt && typeof opt.nachtraege === "function" ? { nachtraege: opt.nachtraege } : {}) },
   });
   const fachPush = (b) => {
     const regelId = b.art === "schutz" ? (b.neutral || b.quelle === SCHUTZ_QUELLE_EINSCHRAENKUNG ? null
@@ -359,6 +361,7 @@ export function ersatzVorschlaege(m, d, dienstId, ctx, opt) {
   /* WP-I5: ein Budget je äußerem Einstieg — wer eines übergibt (opt oder ctx), bekommt kein neues; sonst eines für alle Personen dieser Suche. */
   const vorgabenBudget = (opt && opt.vorgabenBudget) || (ctx && ctx.vorgabenBudget) || neuesVorgabenBudget();
   const vorgabenAutomatisch = !!((opt && opt.vorgabenAutomatisch) || (ctx && ctx.vorgabenAutomatisch));
+  const nachtraege = (opt && opt.nachtraege) || (ctx && ctx.nachtraege) || undefined;   // W94: wie hindernisBefunde
   const da = m.dienstarten.find((x) => x.id === dienstId);
   if (!da) return [];
   const ym = d.slice(0, 7);
@@ -392,7 +395,7 @@ export function ersatzVorschlaege(m, d, dienstId, ctx, opt) {
   for (const p of [...m.personen].sort((a, b2) => (String(a.id) < String(b2.id) ? -1 : String(a.id) > String(b2.id) ? 1 : 0))) {
     const t = personTag(m, p, d);
     if (t.dienstId) continue;                      // hat bereits Dienst
-    const bef = hindernisBefunde(m, p, d, da, { vorgabenBudget, vorgabenAutomatisch });
+    const bef = hindernisBefunde(m, p, d, da, { vorgabenBudget, vorgabenAutomatisch, nachtraege });
     const g = bef.filter((b) => stufeRang(b.stufe) >= 2).map((b) => b.text);
     if (anheftungSperrt(anh, p.id, d)) g.push(anh.ok ? "Einteilung an diesem Tag angeheftet" : "Anheftungen nicht lesbar");
     /* Befund 8 (W1-Livelauf, 2026-12-03): Wer nicht im Schichtdienst ist (Organisationsleitung, Planung, Betriebsrat …), wird nicht

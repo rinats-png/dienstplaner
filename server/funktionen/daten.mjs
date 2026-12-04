@@ -45,7 +45,7 @@ import { kontoLesen, kontoLesenStreng, kontoSchreiben, kontoAendern, alleKonten,
 import { demoAn, teilwegAn, abschlussSegmentweiseAn, abschlussOhneSperreAn, schichtmodellPflegeAn, schichtmodellWirkungWirksam,
   lohnartenEditorAn, lohnSchalterFuer, mehrarbeitWahlAn, zuschlagsbasisAn, klaerungAn,
   zweiteFreigabeAn, zweiteFreigabeFuer, stornoFuer, folgemonateFuer, lohnStichtagRoh, ausnahmeGesetzlichAn, lohnfreigabePersonAn,
-  modulBerichtigungAn } from "../lib/schalter.mjs";
+  modulBerichtigungAn, tarifwechselAn } from "../lib/schalter.mjs";
 /* W81 F9: Berichtigung nach Art. 16 DSGVO als Nachtrag (dunkel hinter CENTRIC_BERICHTIGUNG_NACHTRAG). */
 import { berichtigungAnwenden, berichtigungenWirken, berichtigungenZurPerson, berichtigungFormFehler, BERICHTIGUNG_ANGABEN }
   from "../lib/modul-berichtigung.mjs";
@@ -78,7 +78,8 @@ import { SK_HOECHST_TAGE, SK_HOECHSTZAHL, SK_STANDARD_TAGE, SK_WARNUNG_PASSWORT,
   schluesselDerZugaenge, schluesselWiderrufen, schluesselWiderrufenWenn, widerrufText } from "../lib/sicherungsschluessel.mjs";
 import { paketfelderGeprueft } from "../lib/paketstand.mjs";
 import { paketTag } from "../lib/paketstand.mjs";
-import { preisfelderNeu, versionWechseln, buchungPreisversionPruefen, PREISVERSION_CODE } from "../lib/preise.mjs";
+import { preisfelderNeu, versionWechseln, buchungPreisversionPruefen, PREISVERSION_CODE, tarifWechseln, tarifwechselAngabenFehler,
+  TARIFWECHSEL_CODE } from "../lib/preise.mjs";
 import { rechnungenPruefen, rechnungAltform, altformFehler } from "../lib/rechnungsausgang.mjs";
 import { vertragsstandVon, paketAenderungen } from "../lib/paketstand.mjs";
 import { auswertungHolen } from "../lib/br-auswertung.mjs";
@@ -114,7 +115,8 @@ import { nachweisAktion, aktivierungAktion } from "../lib/entwurfsmodell-aktivie
 import { migrationAktion, migrationRueckwegAktion } from "../lib/entwurfsmodell-migration.mjs";
 import { verbessernAktion, VERBESSERN_WEGE } from "../lib/planer-verbessern-aktion.mjs";
 import { auftragAbrufen, auftragAbbrechen } from "../lib/planer-auftrag.mjs";
-import { schichtzuordnungProtokollZeilen, modellKuerzungFehlerBestand, wiederherstellungZuordnungen, wiederherstellungGeschuetztBehalten }
+import { schichtzuordnungProtokollZeilen, modellKuerzungFehlerBestand, wiederherstellungZuordnungen, wiederherstellungGeschuetztBehalten,
+  wiederherstellungBetriebsfolge }
   from "../lib/schichtzuordnung.mjs";
 import { kiSteuerungProtokollZeilen, kiSteuerungVerwerfen, betriebsratKontenZeilen, kiBrPauseAktiv } from "../lib/ki-steuerung.mjs";
 import { VORLAGEN, vorlageBestand, demoGestaltPruefen, demoOhneVertrag, codeBindung, betriebFuerNeuenCode }
@@ -2181,6 +2183,11 @@ async function behandeln(req, context, ctx) {
           await protokoll("schreiben", ks, "abgewiesen", "Buchung unter nicht aktueller Preisversion", wer);
           return antwort({ fehler: "Neue Buchungen nur unter der aktuell freigegebenen Preisversion.", text: zuSchreiben.verweigert,
             code: PREISVERSION_CODE }, 422);
+        }
+        if (zuSchreiben.verweigert && (zuSchreiben.code === TARIFWECHSEL_CODE.EIGENER_WEG || zuSchreiben.code === TARIFWECHSEL_CODE.UNBEKANNT)) {
+          /* W85 F2 (dunkel): kein Rechtefall — der Tarif ändert sich nur über POST /api/tarifwechsel; 422 mit Code. */
+          await protokoll("schreiben", ks, "abgewiesen", `Tarif: ${zuSchreiben.code}`, wer);
+          return antwort({ fehler: zuSchreiben.verweigert, text: zuSchreiben.verweigert, code: zuSchreiben.code }, 422);
         }
         if (zuSchreiben.verweigert) {
           await protokoll("schreiben", ks, "abgewiesen", zuSchreiben.verweigert, wer);
@@ -4342,6 +4349,59 @@ async function behandeln(req, context, ctx) {
       });
     }
 
+    /* ------ Tarifwechsel mit Zustimmung (W85 F2; Betreiberentscheidung: ausdrückliche Zustimmung, keine Rückwirkung) ------
+       Nur mit CENTRIC_TARIFWECHSEL_ZUSTIMMUNG (sonst 404). Nur der Betreiber, frisch angemeldet, mit eingerichtetem zweitem
+       Faktor und frischem Code in derselben Anfrage (betreiberFaktorFrisch, wie die Lohnfreigabe); ohne eingerichteten Faktor
+       kein Wechsel (fail-closed, auch ohne Faktorpflicht). Erst die Angaben (422 kostet keinen Code), dann der Code, dann
+       unter der Raumsperre der Vertrag: bekannter Tarif, frühestens ab dem Folgemonat, kein zweiter vorgemerkter Wechsel,
+       aktuelle Preisversion (preise.mjs tarifWechseln). Rechnungen bleiben unberührt. Spur ohne den Bezugstext. */
+    if (pfad === "tarifwechsel" && req.method === "POST") {
+      if (!tarifwechselAn()) return antwort({ fehler: "Nicht gefunden." }, 404);
+      const kT = kennung(req, s);
+      if (s.rolle !== "betreiber" || s.demo === true || s0.zweifaktor !== true) {
+        await protokoll("schreiben", kT, "abgewiesen", `Tarifwechsel · Rolle ${s.rolle}`, wer);
+        return antwort({ fehler: "Einen Tarifwechsel erfasst nur der Betreiber mit zweitem Faktor.", text: absageText(s.rolle) }, 403);
+      }
+      if (!frisch(s)) return neuAnmelden();
+      const bT = await bremse("schreiben", kT);
+      if (!bT.frei) return zuVielAntwort(bT.wartet);
+      const { mandantId: zielT, zweifaktor: codeT, ...angabenT } = rumpf && typeof rumpf === "object" && !Array.isArray(rumpf) ? rumpf : {};
+      const heuteT = heuteBerlin();
+      const fehlerT = tarifwechselAngabenFehler(angabenT, heuteT);
+      if (fehlerT) {
+        await protokoll("schreiben", kT, "abgewiesen", `Tarifwechsel: ${fehlerT.code}`, wer);
+        return antwort({ fehler: fehlerT.grund, code: fehlerT.code }, fehlerT.status);
+      }
+      const faktorT = await betreiberFaktorFrisch({ store, k: kT, sitzung: s0, code: codeT });
+      if (faktorT.antwort) return faktorT.antwort;
+      if (faktorT.aktiv !== true) {
+        await protokoll("schreiben", kT, "abgewiesen", "Tarifwechsel: kein zweiter Faktor eingerichtet", wer);
+        return antwort({ fehler: "Ein Tarifwechsel braucht einen eingerichteten zweiten Faktor und einen frischen Code aus der App.",
+          zweifaktor: "einrichten" }, 403);
+      }
+      return await unterRaumsperre(s.bestand, async () => {
+        const mitT = await bestandLesenStreng(store, s.bestand);
+        if (!mitT) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
+        const listeT = Array.isArray(mitT.bestand.mandanten) ? mitT.bestand.mandanten : [];
+        const mT = typeof zielT === "string" ? listeT.find((x) => x && typeof x === "object" && x.id === zielT) : null;
+        if (!mT) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
+        const w = tarifWechseln(mT, angabenT, { heute: heuteT, von: s.name || "Betreiber" });
+        if (!w.ok) {
+          await protokoll("schreiben", kT, "abgewiesen", `Tarifwechsel: ${w.code}`, wer);
+          return antwort({ fehler: w.grund, code: w.code }, w.status);
+        }
+        const ergT = await bestandSchreiben(store, s.bestand,
+          { ...mitT.bestand, mandanten: listeT.map((x) => (x === mT ? { ...mT, ...w.felder } : x)) },
+          { erwarteterStand: mitT.stand, durch: s.name || "Tarifwechsel" });
+        if (!ergT.ok) {
+          await protokoll("schreiben", kT, "konflikt", "Tarifwechsel", wer);
+          return antwort({ fehler: "Gerade wurde gleichzeitig gespeichert. Nichts geändert — bitte neu laden." }, 409);
+        }
+        await protokoll("schreiben", kT, "erfolg", `Tarifwechsel ${w.eintrag.von_tarif} → ${w.eintrag.zu_tarif} ab ${w.eintrag.ab} · Betrieb ${mT.id}`, wer);
+        return antwort({ ok: true, tarif: w.felder.tarif, ab: w.eintrag.ab, tarifVerlauf: w.felder.tarifVerlauf, etag: ergT.stand || null });
+      });
+    }
+
     if (pfad === "bereichsprotokoll-archivieren" && req.method === "POST") {
       const kA = kennung(req, s);
       if (s.rolle !== "leitung" || s.demo) {
@@ -5114,7 +5174,9 @@ async function behandeln(req, context, ctx) {
         const w = betriebWiederherstellen(jetztGelesen.bestand, alt2, s,
           { marke, sicherungsZeit: metaW?.metadata?.zeit || alt2.erzeugt || null,
             automatisch: metaW?.metadata?.automatisch === "ja",
-            zeitquelle: metaW?.metadata?.zeitquelle === "lesezeit" ? "lesezeit" : null, befunde });
+            zeitquelle: metaW?.metadata?.zeitquelle === "lesezeit" ? "lesezeit" : null, befunde,
+            /* W94 F13: Ist-Zeiten aus der Sicherung nur auf dem Ausnahmeweg Datenrettung (ohne gültige Freigabe unten 403). */
+            istAusSicherung: rumpf.datenrettung === true });
         if (w.verweigert) {
           await protokoll("schreiben", kW, "abgewiesen", `wiederherstellen ${marke}: ${w.verweigert}`, wer);
           return { ende: antwort({ fehler: "Wiederherstellung nicht möglich.", text: w.verweigert }, w.status) };
@@ -5173,6 +5235,25 @@ async function behandeln(req, context, ctx) {
           w.bestand = { ...w.bestand, mandanten: w.bestand.mandanten.map((x) => (x && x.id === altId ? neuM : x)) };
           ortNeuW = eigenerBetrieb(w.bestand, s);
           if (!ortNeuW) return { ende: antwort({ fehler: "Diese Sicherung ist unbrauchbar.", text: "Der eigene Betrieb ist nicht prüfbar." }, 422) };
+        }
+        /* W87 F15 (Betreiberentscheidung 04.12.2026 19:00, bestätigt): Auch die Betriebsfolge (Zyklus, Anker, Einheiten) ändert
+           eine normale Rücksicherung nicht still — für Personen mit und ohne eigenes Modell, mit und ohne Planwirkung.
+           Einheitenzuordnung: bis zur Grenze die jetzige, ab ihr die der Sicherung. Andere Betriebsfolge einer benutzten
+           Einheit oder nicht sicher zusammensetzbar: 409, nichts zurückgespielt. Der Ausnahmeweg Datenrettung bleibt. */
+        if (!rettung) {
+          const folge = wiederherstellungBetriebsfolge(ortJetztW.betrieb, ortNeuW.betrieb, heuteBerlin());
+          if ("fehler" in folge) {
+            await protokoll("schreiben", kW, "abgewiesen", `wiederherstellen ${marke}: Betriebsfolge nicht zusammensetzbar`, wer);
+            return { ende: antwort({ fehler: "Die Betriebsfolge der geschützten Tage lässt sich mit dieser Sicherung nicht erhalten.",
+              text: `Es wurde nichts zurückgespielt. ${folge.fehler.text} Eine vollständige Rückkehr zu dieser Sicherung ist nur als Datenrettung mit Freigabe des Betreibers möglich.`,
+              code: folge.fehler.code }, 409) };
+          }
+          if (folge.mandant !== ortNeuW.betrieb) {
+            const neuF = folge.mandant, idF = ortNeuW.betrieb.id;
+            w.bestand = { ...w.bestand, mandanten: w.bestand.mandanten.map((x) => (x && x.id === idF ? neuF : x)) };
+            ortNeuW = eigenerBetrieb(w.bestand, s);
+            if (!ortNeuW) return { ende: antwort({ fehler: "Diese Sicherung ist unbrauchbar.", text: "Der eigene Betrieb ist nicht prüfbar." }, 422) };
+          }
         }
         /* Abdruck der Sicherung: Der Bericht gilt nur für genau diese Sicherung (Delta-Review #419). */
         const abdruck = createHash("sha256").update(JSON.stringify(alt2)).digest("hex");
@@ -5262,8 +5343,12 @@ async function behandeln(req, context, ctx) {
         }
         if (rettungW) {
           zuordBerichtW = { ...(zuordBerichtW || {}), variante: "datenrettung", personenGeschuetzt: zuordW.personenGeschuetzt };
-          zuordZeileW += ` · Datenrettung mit Betreiberfreigabe ${rettungW.durch}: Schichtmodelle wie in der Sicherung. Grund: ${rettungW.grund}`;
-          spurZusatzW = ` · Datenrettung mit Betreiberfreigabe ${rettungW.durch} (${zuordW.personenGeschuetzt} Person(en) an geschützten Tagen)`;
+          /* W96: ausdrücklich auch die Ist-Zeiten (W94 F13: nur dieser Weg dreht sie zurück), mit ihrer Zahl. */
+          const istN = w.istZeiten ? w.istZeiten.anzahl : 0;
+          zuordZeileW += ` · Datenrettung mit Betreiberfreigabe ${rettungW.durch}: Schichtmodelle und Ist-Zeiten wie in der Sicherung`
+            + ` (${istN} Ist-Zeit(en) übernommen). Grund: ${rettungW.grund}`;
+          spurZusatzW = ` · Datenrettung mit Betreiberfreigabe ${rettungW.durch} (${zuordW.personenGeschuetzt} Person(en) an geschützten Tagen;`
+            + ` Ist-Zeiten wie in der Sicherung: ${istN})`;
         }
         /* Festgeschriebener Wirkungsbeginn und Nachweis: bestandSchreiben behält den jetzigen (wirkungsbeginnFestschreiben);
            weicht die Sicherung ab, wird das gemeldet — nie still übernommen oder zurückgesetzt. */
@@ -5324,6 +5409,10 @@ async function behandeln(req, context, ctx) {
         }
         await protokoll("schreiben", kW, "erfolg",
           `wiederhergestellt aus ${marke}${w.stempelBehalten ? ` · ${w.stempelBehalten} Stempel behalten` : ""}`
+          + (w.istZeiten && w.istZeiten.quelle === "jetzt" ? ` · Ist-Zeiten aus dem jetzigen Stand: ${w.istZeiten.anzahl} behalten` : "")
+          /* W104: getrennt — Stempel samt Ist-Zeit aus der Sicherung und Stempel, zu denen die Sicherung keine Ist-Zeit hat. */
+          + (w.istZeiten && w.istZeiten.ausSicherung ? ` · ${w.istZeiten.ausSicherung} Stempel nur in der Sicherung samt Ist-Zeit übernommen` : "")
+          + (w.stempelOhneIst ? ` · ${w.stempelOhneIst} Stempel nur in der Sicherung ohne Ist-Zeit übernommen` : "")
           + `${w.fristen ? ` · Fristen (${w.fristen.modus}): ${w.fristen.text}` : ""}`.slice(0, 400)
           + ` · ${berichtZeileW}`.slice(0, 400) + spurZusatzW.slice(0, 300), wer);
         for (const z of schichtzuordnungProtokollZeilen(jetztGelesen.bestand, w.bestand))
@@ -5335,6 +5424,9 @@ async function behandeln(req, context, ctx) {
           ? { bestandGroesse: { prozent: grW.prozent, warnung: true, ueberGrenze: grW.ueberGrenze,
               ...(grW.ueberGrenze ? { text: UEBER_GRENZE_TEXT } : {}) } } : {};
         return antwort({ ok: true, etag: ergW.stand, marke, fristen: w.fristen || null, fachpruefung: berichtW,
+          /* W96: Herkunft und Zahl der Ist-Zeiten (jetzt: behalten; sicherung: Datenrettung, zurückgedreht). */
+          ...(w.istZeiten ? { istZeiten: w.istZeiten } : {}),
+          ...(w.stempelOhneIst ? { stempelOhneIst: w.stempelOhneIst } : {}),
           /* P18-6 b: Befunde und Hinweis auf die Nacharbeit für die Leitung (nur Monate im Entwurfsmodell). */
           ...(w.pruefung ? { entwurfsmodellPruefung: w.pruefung } : {}),
           /* P2-26: nur, wenn geschützte Tage betroffen sind — sonst bleibt die Antwort wie bisher. */

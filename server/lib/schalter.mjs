@@ -425,3 +425,16 @@ export const selbststartPersonengebundenAn = () => process.env.CENTRIC_SELBSTSTA
 /** @param {Record<string, string|undefined>} [env] */
 export const kontowiederherstellungVertretungSchalter = (env = process.env) =>
   env.CENTRIC_KONTOWIEDERHERSTELLUNG_VERTRETUNG === "true";
+
+/* --------------------------------------------------------------------------
+   TARIFWECHSEL MIT ZUSTIMMUNG (W85 F2) — Vorgabe AUS
+
+   CENTRIC_TARIFWECHSEL_ZUSTIMMUNG  Ein Tarifwechsel geht nur über POST /api/tarifwechsel: Betreiber mit eingerichtetem zweitem
+                 Faktor und frischem Code, Bezug auf die Zustimmung des Kunden, wirksam frühestens ab dem Folgemonat, mit
+                 Verlauf (`tarifVerlauf`, server/lib/preise.mjs). Der Betreiber-PUT ändert den Tarif nicht mehr (422), ein
+                 neuer Betrieb nur mit bekanntem Tarif; Betreiber und Leitung (billing.view) lesen den Verlauf. Aus: der Weg
+                 antwortet 404, Tarifwechsel per Betreiber-PUT wie bisher (W62). Rechnungen und Vorgabengrenze lesen den Tarif
+                 des Monats in beiden Fällen aus dem Verlauf; ohne Verlauf (jeder Bestand, solange der Schalter nie an war)
+                 ist das der vereinbarte Tarif wie bisher. Nur genau `true` schaltet ein.
+   -------------------------------------------------------------------------- */
+export const tarifwechselAn = () => process.env.CENTRIC_TARIFWECHSEL_ZUSTIMMUNG === "true";

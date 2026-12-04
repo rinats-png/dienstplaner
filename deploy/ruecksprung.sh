@@ -8,20 +8,29 @@
 #    1. Ziel = der eine Eintrag "vorherig" in FREIGEGEBENE-IMAGES.md.
 #       Keiner da, gesperrt oder Prüfung fehlgeschlagen → verweigert, R0.
 #    2. digest-pruefen.sh für das Ziel (Liste, Sperre, lokal, Label).
-#    3. .env sichern (.env.vor-ruecksprung-<UTC>), IMAGE_DIGEST setzen.
+#    3. Härtung der aufgelösten Konfiguration mit dem Ziel prüfen (haertung-pruefen.sh config,
+#       W88 F14e); Abweichung → verweigert, nichts geändert. Dann .env sichern
+#       (.env.vor-ruecksprung-<UTC>), IMAGE_DIGEST setzen.
 #    4. docker compose up -d --pull never <dienst>   (nie ein Pull)
-#    5. warten auf healthy, laufende Bild-ID mit dem Ziel vergleichen.
+#    5. warten auf healthy, laufende Bild-ID mit dem Ziel vergleichen,
+#       Härtung im Container prüfen (haertung-pruefen.sh container).
 #    6. Protokoll: betrieb-protokoll.log
 #
 #  --trocken   zeigt nur, was geschähe; ändert weder .env noch Container
-#              noch Protokoll.
+#              noch Protokoll. Prüft dabei die Härtung der aufgelösten
+#              Konfiguration mit dem Ziel (nur lesend, W96); Abweichung → 3.
 #  --ohne-label  an digest-pruefen.sh weiterreichen (Bilder ohne Label).
 #
 #  Es gibt KEINEN Rückfall auf latest, auf einen Tag oder auf ein
 #  gesperrtes Bild. Geht der Rücksprung schief, gilt R0 (abschalten.sh).
+#  Weicht der gestartete Container von der Härtung ab (Schritt 5), löst das
+#  Skript R0 selbst aus — wie deploy.sh (W96): ein ungehärteter Dienst läuft
+#  nicht weiter.
 #
 #  Rückgabe: 0 erfolgreich (oder Trockenlauf in Ordnung) · 1 Rücksprung
-#  fehlgeschlagen · 2 Aufruf · 3 verweigert · 4 Konfiguration
+#  fehlgeschlagen (nach einer Härtungsabweichung: R0 erreicht) · 2 Aufruf ·
+#  3 verweigert · 4 Konfiguration · 8 Härtung weicht ab UND R0 nicht sicher
+#  erreicht
 # =====================================================================
 set -euo pipefail
 
@@ -37,7 +46,7 @@ for arg in "$@"; do
   case "$arg" in
     --trocken) trocken=1 ;;
     --ohne-label) pruef_args+=(--ohne-label) ;;
-    -h | --hilfe) sed -n '2,26p' "$0"; exit 0 ;;
+    -h | --hilfe) sed -n '2,33p' "$0"; exit 0 ;;
     *) fehler "unbekannter Aufruf: $arg"; exit 2 ;;
   esac
 done
@@ -92,6 +101,11 @@ stempel="$(date -u +%Y%m%dT%H%M%SZ)"
 sicherung="$envdatei.vor-ruecksprung-$stempel"
 
 if ((trocken)); then
+  # W96: auch der Trockenlauf prüft die aufgelöste Konfiguration mit dem Ziel (nur lesend, ohne Protokoll).
+  if ! IMAGE_DIGEST="$ziel" "$FREIGABE_SKRIPT_VERZ/haertung-pruefen.sh" config --trocken; then
+    fehler "Trockenlauf: Rücksprung würde verweigert — Härtung der aufgelösten Konfiguration weicht ab (F14e)."
+    exit 3
+  fi
   hinweis "TROCKENLAUF — es wird nichts verändert."
   hinweis "  Ziel:        $ziel (Status vorherig, geprüft)"
   hinweis "  .env:        IMAGE_DIGEST=${bisher:-<leer>}  →  IMAGE_DIGEST=$ziel"
@@ -103,6 +117,13 @@ fi
 
 if [[ "$bisher" == "$ziel" ]]; then
   warnung "IMAGE_DIGEST steht bereits auf $ziel — Container wird trotzdem abgeglichen."
+fi
+
+if ! IMAGE_DIGEST="$ziel" "$FREIGABE_SKRIPT_VERZ/haertung-pruefen.sh" config; then
+  fehler "Rücksprung verweigert: Härtung der aufgelösten Konfiguration weicht ab (F14e). Nichts geändert."
+  fehler "$R0_HINWEIS"
+  protokoll "verweigert: haertung config nach=$ziel"
+  exit 3
 fi
 
 cp -p "$envdatei" "$sicherung"
@@ -158,6 +179,19 @@ done
 lauf_id="$(docker inspect --format '{{.Image}}' "$CENTRIC_DIENST" 2>/dev/null || true)"
 if [[ -z "$soll_id" || "$lauf_id" != "$soll_id" ]]; then
   fehlschlag "laufendes Bild $lauf_id ist nicht das Ziel $ref ($soll_id)"
+fi
+# W96: Weicht der gestartete Container ab, selbst R0 auslösen (wie deploy.sh) — ein ungehärteter Dienst läuft nicht weiter.
+if ! "$FREIGABE_SKRIPT_VERZ/haertung-pruefen.sh" container; then
+  grund="Härtung des gestarteten Containers weicht ab (F14e)"
+  fehler "Rücksprung FEHLGESCHLAGEN: $grund — R0 wird ausgelöst (abschalten.sh)."
+  fehler "Vorige .env liegt in $sicherung."
+  if "$FREIGABE_SKRIPT_VERZ/abschalten.sh"; then
+    protokoll "fehlgeschlagen: $grund, R0 erreicht"
+    exit 1
+  fi
+  protokoll "fehlgeschlagen: $grund, R0 NICHT sicher erreicht"
+  fehler "$R0_HINWEIS"
+  exit 8
 fi
 
 protokoll "erfolgreich nach=$ziel bild-id=$lauf_id"
