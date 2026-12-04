@@ -214,7 +214,7 @@
     "sammelpruefung": "node werkzeug/sammelpruefung.mjs",
     "pruefung:app-aufbau": "vitest run pruefungen/wp39-app-aufbau.test.js --testTimeout=60000",
     "pruefung:einladungen": "vitest run pruefungen/einladungen.test.js pruefungen/einladungen-oberflaeche.test.js pruefungen/abn-a2-s2-sicherheit.test.js",
-    "pruefung:b3-zugaenge": "vitest run pruefungen/b3-1-zugangsinventur.test.js pruefungen/b3-3-selbststart-personengebunden.test.js pruefungen/b3-platzhalter-p18-wege-ist.test.js pruefungen/w57-b3-platzhalter.test.js pruefungen/w61-b3-2-zugangsuebergang.test.js",
+    "pruefung:b3-zugaenge": "vitest run pruefungen/b3-1-zugangsinventur.test.js pruefungen/w74-selbststart-modus.test.js pruefungen/b3-3-selbststart-personengebunden.test.js pruefungen/b3-platzhalter-p18-wege-ist.test.js pruefungen/w57-b3-platzhalter.test.js pruefungen/w61-b3-2-zugangsuebergang.test.js",
     "pruefung:modulpruefung": "vitest run pruefungen/w64-modulpruefung.test.js",
     "pruefung:schreibhalt-last": "vitest run pruefungen/schreibhalt-last.test.js --testTimeout=120000",
     "pruefung:import-endpunkt": "vitest run pruefungen/import-endpunkt.test.js pruefungen/import-rumpfgrenze.test.js pruefungen/import-sonden.test.js",

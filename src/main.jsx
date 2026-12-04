@@ -443,6 +443,15 @@ function SelbstStarten({ onZurueck, onFertig }) {
   const [laeuft, setLaeuft] = useState(false);
   const [fehler, setFehler] = useState(null);
   const [fertig, setFertig] = useState(null);
+  /* W74 (Z14/B3-3): Unter CENTRIC_SELBSTSTART_PERSONENGEBUNDEN entsteht nur der Leitungscode. Ohne Antwort bleibt die
+     bisherige Auswahl stehen; der Server entscheidet ohnehin. */
+  const [nurLeitung, setNurLeitung] = useState(false);
+  useEffect(() => {
+    let weg = false;
+    fetch("/starten/modus").then((a) => (a.ok ? a.json() : null))
+      .then((d) => { if (!weg && d && d.personengebunden === true) setNurLeitung(true); }, () => {});
+    return () => { weg = true; };
+  }, []);
 
   const BRANCHEN = [
     /* G9: nur Nutzbares wird beschrieben. E-6 E6-2: alle Module sind technisch fertig und im Testbetrieb nach Freischaltung
@@ -462,7 +471,7 @@ function SelbstStarten({ onZurueck, onFertig }) {
     try {
       const a = await fetch("/starten", { method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ name: name.trim(), branche, email: email.trim(), rollen }) });
+        body: JSON.stringify({ name: name.trim(), branche, email: email.trim(), ...(nurLeitung ? {} : { rollen }) }) });
       const d = await a.json();
       if (!a.ok) throw new Error(d.text || d.fehler || "Das hat nicht geklappt.");
       setFertig(d);
@@ -480,6 +489,8 @@ function SelbstStarten({ onZurueck, onFertig }) {
           Der Betrieb ist leer — kein Beispielpersonal, keine erfundenen Dienstpläne.
           Beim ersten Öffnen führt dich eine Tour durch alles Nötige.
         </div>
+        {fertig.einladen && fertig.hinweis && (
+          <div style={{ fontSize: 14.5, color: C.dim, lineHeight: 1.6, marginTop: 7 }}>{fertig.hinweis}</div>)}
       </div>
 
       <div style={{ ...KARTE, padding: 24, marginBottom: 20 }}>
@@ -577,6 +588,13 @@ function SelbstStarten({ onZurueck, onFertig }) {
           </div>
         </div>
 
+        {nurLeitung && (
+          <div style={{ fontSize: 12.5, color: C.dim, lineHeight: 1.5 }}>
+            Es entsteht nur der Zugang der Organisationsleitung. Weitere Personen lädt sie nach der Anmeldung
+            persönlich ein.
+          </div>)}
+
+        {!nurLeitung && (
         <div>
           <label style={{ display: "block", fontSize: 12.5, fontWeight: 600,
             color: C.dim, marginBottom: 9 }}>Welche Zugänge brauchst du?</label>
@@ -598,7 +616,7 @@ function SelbstStarten({ onZurueck, onFertig }) {
                 <span style={{ fontSize: 14 }}>{label}</span>
               </label>))}
           </div>
-        </div>
+        </div>)}
 
         <div>
           <label htmlFor="betrieb-email" style={{ display: "block", fontSize: 12.5, fontWeight: 600,
