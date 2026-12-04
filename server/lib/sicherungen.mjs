@@ -61,6 +61,48 @@ export function markeNeu(jetzt = new Date(), zufall = Math.random, versuch = 0) 
 }
 export const MARKE = /^\d{4}-\d{2}-\d{2}-\d{2}-\d{2}-\d{2}(-\d{4})?$/;
 
+/* --------------------------------------------------------------------------
+   W78 P6 (5): AUSNAHMEWEG DATENRETTUNG (ENTSCHEIDUNG-ABSCHLUSS-2026-12-03.md:23 „außergewöhnliche Datenrettung über
+   dokumentierten Weg“). Mit freigegebener Planwirkung spielt /api/wiederherstellen die Schichtmodelle nach Variante B
+   zurück (geschützte Tage aus dem jetzigen Stand). Soll eine Sicherung ausnahmsweise GANZ zurück, gibt ein Verwalter mit
+   eingerichtetem zweiten Faktor und frischem Code (POST /einrichten/datenrettung) genau EINE Wiederherstellung frei:
+   Raum, Betrieb, Marke, Grund (Pflicht), höchstens eine Stunde, einmalig. Die Leitung löst sie mit `datenrettung: true`
+   aus. Der festgeschriebene Wirkungsbeginn und sein Nachweis bleiben auch dann (bestand.mjs, wirkungsbeginnFestschreiben).
+   Abgelaufen, verbraucht, unlesbar oder für etwas anderes: keine Freigabe (fail-closed). Eine zurückgespielte alte
+   Freigabe ist längst abgelaufen.
+   -------------------------------------------------------------------------- */
+export const DATENRETTUNG_GUELTIG_MS = 60 * 60 * 1000;
+export const DATENRETTUNG_GRUND = Object.freeze({ min: 20, max: 300 });
+const datenrettungSchluessel = (/** @type {string} */ raum) => `datenrettung:${raum}`;
+
+/**
+ * Eine Freigabe ablegen (ersetzt eine frühere desselben Raums).
+ * @param {any} store @param {{ raum: string, betrieb: string, marke: string, grund: string, durch: string, jetzt?: Date }} a
+ * @returns {Promise<{ bis: string }>}
+ */
+export async function datenrettungFreigeben(store, { raum, betrieb, marke, grund, durch, jetzt = new Date() }) {
+  const bis = new Date(jetzt.getTime() + DATENRETTUNG_GUELTIG_MS).toISOString();
+  await store.setJSON(datenrettungSchluessel(raum), { betrieb, marke, grund, durch, am: jetzt.toISOString(), bis });
+  return { bis };
+}
+
+/**
+ * Die gültige Freigabe für genau diesen Betrieb und diese Marke — oder null.
+ * @param {any} store @param {string} raum @param {{ betrieb: string, marke: string, jetzt?: Date }} o
+ * @returns {Promise<null | { betrieb: string, marke: string, grund: string, durch: string, am: string, bis: string }>}
+ */
+export async function datenrettungGueltig(store, raum, { betrieb, marke, jetzt = new Date() }) {
+  let f;
+  try { f = await store.get(datenrettungSchluessel(raum), { type: "json" }); } catch { return null; }
+  if (!f || typeof f !== "object" || f.betrieb !== betrieb || f.marke !== marke || typeof f.bis !== "string"
+    || typeof f.grund !== "string" || typeof f.durch !== "string") return null;
+  const bis = Date.parse(f.bis);
+  return Number.isFinite(bis) && jetzt.getTime() < bis ? f : null;
+}
+
+/** Die Freigabe verbrauchen (nach dem Schreiben). @param {any} store @param {string} raum */
+export async function datenrettungVerbrauchen(store, raum) { await store.delete(datenrettungSchluessel(raum)); }
+
 /** Wie oft bei einer belegten Marke neu gebildet wird, bevor das Anlegen scheitert. */
 export const MARKE_VERSUCHE = 50;
 

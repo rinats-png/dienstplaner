@@ -102,7 +102,12 @@ keine Sperre, aber `wiederherstellungZuordnungen` (`server/lib/schichtzuordnung.
 Modell sich an geschützten Tagen ändert (Regeln wie `historischeSperre`), Anzahl in der Antwort (`schichtzuordnungBericht.personenGeschuetzt`, nur wenn > 0)
 und im Eintrag „wiederhergestellt“ des Betriebsprotokolls; je Modell-/Zuordnungsänderung eine Zeile im Serverprotokoll (Ausgang
 `schichtmodell`, nur Kennungen). Prüfung: `pruefungen/p2-26-wiederherstellen-zuordnungen.test.js`. Variante B (geschützte
-Abschnitte aus dem jetzigen Stand behalten) bleibt Ziel, nicht gebaut.
+Abschnitte aus dem jetzigen Stand behalten) **gebaut in W78 P6 (5)** (dunkel: nur mit wirksamer Planwirkung des Betriebs):
+`wiederherstellungGrenze`, `wiederherstellungGeschuetztBehalten` (`server/lib/schichtzuordnung.mjs`), Ausnahmeweg
+`POST /einrichten/datenrettung` (Verwalter, zweiter Faktor, Grund, 1 h, einmalig), Wirkungsbeginn und Nachweis bleiben;
+Prüfung `pruefungen/w78-p6-restore.test.js`, Betrieb: `docs/BETRIEBSHANDBUCH.md` Abschnitt 8. Grenzen: eine Grenze statt
+einzelner Abschnitte (ein offener Monat zwischen geschützten bleibt beim jetzigen Stand); Personen, die nur in einem Stand
+stehen, und die Betriebsfolge (`zyklus`, Einheiten) folgen weiter der Sicherung.
 
 **Auskunft (P2-25, Betreiberentscheidung 2026-11-25: Variante C, gebaut 2026-12-03, `w2/server`):** `server/lib/auskunft.mjs`
 gibt die Definition der Modelle der eigenen Zuordnungen mit (`schichtmodelle`: Kennung, Name, Zyklustage; wie

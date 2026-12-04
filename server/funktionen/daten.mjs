@@ -108,10 +108,12 @@ import { nachweisAktion, aktivierungAktion } from "../lib/entwurfsmodell-aktivie
 import { migrationAktion, migrationRueckwegAktion } from "../lib/entwurfsmodell-migration.mjs";
 import { verbessernAktion, VERBESSERN_WEGE } from "../lib/planer-verbessern-aktion.mjs";
 import { auftragAbrufen, auftragAbbrechen } from "../lib/planer-auftrag.mjs";
-import { schichtzuordnungProtokollZeilen, modellKuerzungFehlerBestand, wiederherstellungZuordnungen } from "../lib/schichtzuordnung.mjs";
+import { schichtzuordnungProtokollZeilen, modellKuerzungFehlerBestand, wiederherstellungZuordnungen, wiederherstellungGeschuetztBehalten }
+  from "../lib/schichtzuordnung.mjs";
 import { kiSteuerungProtokollZeilen, kiSteuerungVerwerfen, betriebsratKontenZeilen, kiBrPauseAktiv } from "../lib/ki-steuerung.mjs";
 import { VORLAGEN, vorlageBestand, demoGestaltPruefen, demoOhneVertrag, codeBindung, betriebFuerNeuenCode }
   from "../lib/erstbefuellung.mjs";
+import { datenrettungGueltig, datenrettungVerbrauchen, betriebAusSicherung } from "../lib/sicherungen.mjs";
 import { SICHERUNG_ROLLEN, WIEDERHERSTELLEN_ROLLEN, MARKE, sicherungAnlegen, eigenerBetrieb,
   betriebsSicherung, auszuduennen, listenEintrag, betriebWiederherstellen,
   vollausgabeBetrieb } from "../lib/sicherungen.mjs";
@@ -4880,12 +4882,41 @@ async function behandeln(req, context, ctx) {
         const grenzW = bestandGrenzenFehler(jetztGelesen.bestand, w.bestand);
         if (grenzW) return { ende: antwort({ fehler: "Diese Sicherung ist unbrauchbar.", code: GRENZE_UNGUELTIG_CODE, text: grenzW.grund, feld: grenzW.feld }, 422) };
         const ortJetztW = eigenerBetrieb(personenAngleichen(jetztGelesen.bestand), s);
-        const ortNeuW = eigenerBetrieb(w.bestand, s);
+        let ortNeuW = eigenerBetrieb(w.bestand, s);
         if (!ortJetztW || !ortNeuW)
           return { ende: antwort({ fehler: "Diese Sicherung ist unbrauchbar.", text: "Der eigene Betrieb ist nicht prüfbar." }, 422) };
+        /* W78 P6 (5) [S], Restore Variante B (ENTSCHEIDUNG-ABSCHLUSS-2026-12-03.md:23, P2-26 B): Wirkt die Planwirkung für
+           diesen Betrieb, kommen die Schichtmodelle der geschützten Tage (bis heute, abgeschlossene und freigegebene Monate)
+           aus dem jetzigen Stand, die Zukunft aus der Sicherung. Lässt sich das nicht sicher zusammensetzen: nichts
+           zurückgespielt (409), Ausnahmeweg Datenrettung. Mit `datenrettung: true` nur mit gültiger Freigabe eines Verwalters
+           (zweiter Faktor, /einrichten/datenrettung) — dann die Sicherung ganz; ohne Freigabe 403, nie still Variante B. */
+        let schutz = null, rettung = null;
+        if (rumpf.datenrettung === true) {
+          rettung = await datenrettungGueltig(store, s.bestand, { betrieb: String(ortNeuW.betrieb.id), marke: String(marke) });
+          if (!rettung) {
+            await protokoll("schreiben", kW, "abgewiesen", `wiederherstellen ${marke}: Datenrettung ohne gültige Freigabe`, wer);
+            return { ende: antwort({ fehler: "Für diese Wiederherstellung liegt keine gültige Freigabe zur Datenrettung vor.",
+              text: "Es wurde nichts zurückgespielt. Die Freigabe erteilt der Betreiber für diesen Betrieb und diese Sicherung (höchstens eine Stunde, einmalig).",
+              code: "DATENRETTUNG_FEHLT" }, 403) };
+          }
+        } else if (schichtmodellWirkungWirksam() && wirkungsbeginnServer(ortJetztW.betrieb)) {
+          schutz = wiederherstellungGeschuetztBehalten(ortJetztW.betrieb, ortNeuW.betrieb, heuteBerlin());
+          if ("fehler" in schutz) {
+            await protokoll("schreiben", kW, "abgewiesen", `wiederherstellen ${marke}: Variante B nicht möglich (${schutz.fehler.code})`, wer);
+            return { ende: antwort({ fehler: "Die geschützten Schichtmodell-Tage lassen sich mit dieser Sicherung nicht erhalten.",
+              text: `Es wurde nichts zurückgespielt. ${schutz.fehler.text} Eine vollständige Rückkehr zu dieser Sicherung ist nur als Datenrettung mit Freigabe des Betreibers möglich.`,
+              code: "WIEDERHERSTELLEN_GESCHUETZT" }, 409) };
+          }
+          const neuM = schutz.mandant, altId = ortNeuW.betrieb.id;
+          w.bestand = { ...w.bestand, mandanten: w.bestand.mandanten.map((x) => (x && x.id === altId ? neuM : x)) };
+          ortNeuW = eigenerBetrieb(w.bestand, s);
+          if (!ortNeuW) return { ende: antwort({ fehler: "Diese Sicherung ist unbrauchbar.", text: "Der eigene Betrieb ist nicht prüfbar." }, 422) };
+        }
         /* Abdruck der Sicherung: Der Bericht gilt nur für genau diese Sicherung (Delta-Review #419). */
         const abdruck = createHash("sha256").update(JSON.stringify(alt2)).digest("hex");
-        return { w, ortJetztW, ortNeuW, abdruck };
+        /* Wirkungsbeginn der Sicherung, roh (betriebWiederherstellen behält Felder außerhalb VOLL_BETRIEB ohnehin aus dem jetzigen Stand). */
+        const sicherRohW = betriebAusSicherung(alt2, ortJetztW.betrieb.id);
+        return { w, ortJetztW, ortNeuW, abdruck, schutz, rettung, sicherRohW };
       };
 
       /* P2-21 (Empfehlung B, ENTSCHEIDUNGSLISTE): Fachprüfung der zurückgespielten Einteilungen mit derselben
@@ -4954,8 +4985,33 @@ async function behandeln(req, context, ctx) {
            Sperre, Datenrettung bleibt möglich), aber nachvollziehbar — Anzahl der Personen mit geändertem Modell an
            geschützten Tagen in Antwort und Betriebsprotokoll, je Änderung eine Zeile im Serverprotokoll (nur Kennungen). */
         const zuordW = wiederherstellungZuordnungen(unter.ortJetztW.betrieb, ortNeuW.betrieb, heuteBerlin());
-        const zuordZeileW = zuordW.personenGeschuetzt
+        let zuordZeileW = zuordW.personenGeschuetzt
           ? ` · Schichtmodell-Zuordnungen an geschützten Tagen geändert: ${zuordW.personenGeschuetzt} Person(en)` : "";
+        /* W78 P6 (5): Variante B bzw. Datenrettung — sichtbar für die Leitung (Betriebsprotokoll) und im Serverprotokoll. */
+        const { schutz: schutzW, rettung: rettungW } = unter;
+        /** @type {any} */ let zuordBerichtW = zuordW.personenGeschuetzt ? { ...zuordW } : null;
+        let spurZusatzW = "";
+        if (schutzW && !("fehler" in schutzW) && (schutzW.personenBehalten || schutzW.modelleBehalten)) {
+          zuordBerichtW = { ...(zuordBerichtW || {}), variante: "B", grenze: schutzW.grenze,
+            personenBehalten: schutzW.personenBehalten, modelleBehalten: schutzW.modelleBehalten };
+          zuordZeileW += ` · Schichtmodelle (Variante B): geschützte Tage aus dem jetzigen Stand: ${schutzW.personenBehalten} Person(en),`
+            + ` ${schutzW.modelleBehalten} Modell(e), Sicherung ab ${schutzW.grenze}`;
+          spurZusatzW = ` · Variante B: ${schutzW.personenBehalten} Person(en), ${schutzW.modelleBehalten} Modell(e) behalten, ab ${schutzW.grenze}`;
+        }
+        if (rettungW) {
+          zuordBerichtW = { ...(zuordBerichtW || {}), variante: "datenrettung", personenGeschuetzt: zuordW.personenGeschuetzt };
+          zuordZeileW += ` · Datenrettung mit Betreiberfreigabe ${rettungW.durch}: Schichtmodelle wie in der Sicherung. Grund: ${rettungW.grund}`;
+          spurZusatzW = ` · Datenrettung mit Betreiberfreigabe ${rettungW.durch} (${zuordW.personenGeschuetzt} Person(en) an geschützten Tagen)`;
+        }
+        /* Festgeschriebener Wirkungsbeginn und Nachweis: bestandSchreiben behält den jetzigen (wirkungsbeginnFestschreiben);
+           weicht die Sicherung ab, wird das gemeldet — nie still übernommen oder zurückgesetzt. */
+        const wbFelder = (/** @type {any} */ x) => JSON.stringify([x && x.schichtmodellWirkungAb, x && x.schichtmodellWirkungNachweis]);
+        const wirkungsbeginnBehaltenW = Object.prototype.hasOwnProperty.call(unter.ortJetztW.betrieb, "schichtmodellWirkungAb")
+          && wbFelder(unter.ortJetztW.betrieb) !== wbFelder(unter.sicherRohW);
+        if (wirkungsbeginnBehaltenW) {
+          zuordZeileW += " · Wirkungsbeginn: der festgeschriebene bleibt (Sicherung weicht ab)";
+          spurZusatzW += " · Wirkungsbeginn behalten";
+        }
         /* Sichtbar für die Leitung: im Eintrag „wiederhergestellt" des Betriebsprotokolls (nur neuer Eintrag). */
         w.bestand = { ...w.bestand, mandanten: w.bestand.mandanten.map((m) => (m && m.id === ortNeuW.betrieb.id
           && Array.isArray(m.protokoll) && m.protokoll[0] && m.protokoll[0].id === `w-${marke}`
@@ -4994,7 +5050,13 @@ async function behandeln(req, context, ctx) {
         await protokoll("schreiben", kW, "erfolg",
           `wiederhergestellt aus ${marke}${w.stempelBehalten ? ` · ${w.stempelBehalten} Stempel behalten` : ""}`
           + `${w.fristen ? ` · Fristen (${w.fristen.modus}): ${w.fristen.text}` : ""}`.slice(0, 400)
-          + ` · ${berichtZeileW}`.slice(0, 400), wer);
+          + ` · ${berichtZeileW}`.slice(0, 400) + spurZusatzW.slice(0, 300), wer);
+        if (rettungW) {
+          /* Einmalig: nach dem Schreiben verbraucht. Scheitert das Löschen, ist die Freigabe ohnehin binnen einer Stunde
+             abgelaufen; es wird gemeldet. */
+          try { await datenrettungVerbrauchen(store, s.bestand); }
+          catch { await protokoll("fehler", kW, "wiederherstellen", `Datenrettung ${marke}: Freigabe nicht verbraucht`).catch(() => {}); }
+        }
         for (const z of schichtzuordnungProtokollZeilen(jetztGelesen.bestand, w.bestand))
           await protokoll("schreiben", kW, "schichtmodell", `wiederhergestellt aus ${marke}: ${z}`.slice(0, 400), wer);
         /* WP-48: Die Notfallwiederherstellung wird nie wegen der Größe abgelehnt; die Leitung bekommt einen Hinweis. */
@@ -5007,7 +5069,8 @@ async function behandeln(req, context, ctx) {
           /* P18-6 b: Befunde und Hinweis auf die Nacharbeit für die Leitung (nur Monate im Entwurfsmodell). */
           ...(w.pruefung ? { entwurfsmodellPruefung: w.pruefung } : {}),
           /* P2-26: nur, wenn geschützte Tage betroffen sind — sonst bleibt die Antwort wie bisher. */
-          ...(zuordW.personenGeschuetzt ? { schichtzuordnungBericht: zuordW } : {}), ...hinweisW });
+          ...(zuordBerichtW ? { schichtzuordnungBericht: zuordBerichtW } : {}),
+          ...(wirkungsbeginnBehaltenW ? { wirkungsbeginnBehalten: true } : {}), ...hinweisW });
       });
       } finally { platzFreigeben(); }
     }

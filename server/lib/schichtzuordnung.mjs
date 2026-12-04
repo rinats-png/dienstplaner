@@ -32,7 +32,7 @@
 import { einheitAm, einheitDienst, imDienst, schichtmodellLageAm, schichtmodellStichtag, geschuetzteMonate, wirkungsbeginnBetrieb } from "./fachpruefung.mjs";
 import { abgeschlosseneMonate, monatText } from "./monatsabschluss.mjs";
 import { BETRIEB_MODELL, ZUORDNUNG_FELD, MODELLE_FELD, gueltigesDatum, plusTage, modellVerzeichnis, IMPLIZIT, zuordnungenVon,
-  anzuwendendesModell, modellLage } from "./schichtmodell-kern.mjs";
+  anzuwendendesModell, modellLage, zwischen } from "./schichtmodell-kern.mjs";
 
 /** Stabile Codes der inhaltlichen Absagen (403) des Schreibwegs: SCHICHTMODELL_<Code der Prüfung>, etwa
     SCHICHTMODELL_UEBERSCHNEIDUNG, SCHICHTMODELL_RUECKWIRKEND, SCHICHTMODELL_DIENSTART_VERWENDET. Die Oberfläche
@@ -532,6 +532,141 @@ export function wiederherstellungZuordnungen(altM, neuM, heute) {
     if (z.length && (historischeSperre(altM, z, heute) || historischeSperre(neuM, z, heute))) n++;
   }
   return { personenGeschuetzt: n };
+}
+
+/* --------------------------------------------------------------------------
+   W78 P6 (5): RESTORE VARIANTE B — geschützte Abschnitte aus dem jetzigen Stand
+   (ENTSCHEIDUNG-ABSCHLUSS-2026-12-03.md:23 „Restore erhält geschützte Zuordnungen; außergewöhnliche Datenrettung über
+   dokumentierten Weg“; ENTSCHEIDUNGSLISTE P2-26 Variante B „Zuordnungen bis heute und in abgeschlossenen/freigegebenen
+   Monaten aus dem jetzigen Stand, die Zukunft aus der Sicherung“).
+   -------------------------------------------------------------------------- */
+
+/**
+ * Der erste Tag, den eine Wiederherstellung aus der Sicherung nehmen darf: der Tag nach dem letzten geschützten Tag — heute,
+ * letzter Tag des spätesten abgeschlossenen oder freigegebenen Monats (im jetzigen ODER im zurückgespielten Stand).
+ * Bewusst eine Grenze statt einzelner Abschnitte: Ein offener Monat zwischen zwei geschützten bleibt ebenfalls beim jetzigen
+ * Stand (fail-closed: eher zu viel behalten als Geschütztes überschreiben).
+ * @param {any} jetztM @param {any} sicherM @param {string} heute JJJJ-MM-TT
+ */
+export function wiederherstellungGrenze(jetztM, sicherM, heute) {
+  let letzter = heute;
+  for (const m of [jetztM, sicherM]) {
+    if (!istObjekt(m)) continue;
+    for (const mon of [...abgeschlosseneMonate(m), ...freigegebeneMonate(m)]) { const l = monatLetzter(mon); if (l > letzter) letzter = l; }
+  }
+  return plusTage(letzter, 1);
+}
+
+/** Zuordnung z ab dem Tag g (Zykluslage bleibt): neuer Beginn g, Versatz so, dass jeder Tag ab g denselben Zyklustag hat. */
+function abGrenze(z, g, verz) {
+  if (z.modellId === BETRIEB_MODELL) return { ...z, gueltigAb: g };
+  const modell = verz.get(z.modellId);
+  if (!modell || !gueltigesDatum(z.gueltigAb)) return null;
+  const v = Number.isInteger(z.versatz) ? z.versatz : 0;
+  const n = modell.tage.length;
+  return { ...z, gueltigAb: g, versatz: (((zwischen(z.gueltigAb, g) + v) % n) + n) % n };
+}
+
+/**
+ * Restore Variante B für einen Betrieb (rein). Vor der Grenze (wiederherstellungGrenze) gilt für jede Person, die es in
+ * beiden Ständen gibt, das anzuwendende Modell des jetzigen Stands, ab der Grenze das der Sicherung. Personen ohne Änderung
+ * vor der Grenze behalten die Liste der Sicherung unverändert. Modelle: Eine Modelldefinition, die der jetzige Stand vor der
+ * Grenze verwendet, bleibt die jetzige, wenn die Sicherung sie ändert oder nicht kennt (eine Definition gilt für alle Tage;
+ * versionierte Fassungen sind P6 (4)). Ein Ergebnis, das die Prüfung der Zuordnungen nicht besteht oder geschützte Tage
+ * dennoch änderte, ist ein Fehler (fail-closed: kein Zurückspielen, Ausnahmeweg Datenrettung).
+ * @param {any} jetztM jetziger Betrieb @param {any} sicherM zurückgespielter Betrieb @param {string} heute JJJJ-MM-TT (Europe/Berlin)
+ * @returns {{ mandant: any, grenze: string, personenBehalten: number, modelleBehalten: number } | { fehler: { code: string, text: string } }}
+ */
+export function wiederherstellungGeschuetztBehalten(jetztM, sicherM, heute) {
+  const f = (code, text) => ({ fehler: { code, text } });
+  if (!istObjekt(jetztM) || !istObjekt(sicherM) || !gueltigesDatum(heute)) return f("FORM", "Der Betrieb ist nicht prüfbar.");
+  const g = wiederherstellungGrenze(jetztM, sicherM, heute);
+  const vorG = (z) => istObjekt(z) && (z.gueltigAb === null || z.gueltigAb === undefined || z.gueltigAb < g);
+  const jetztP = new Map((Array.isArray(jetztM.personen) ? jetztM.personen : []).filter(istObjekt).map((p) => [String(p.id), p]));
+
+  /* 1. Modelle: die der Sicherung, außer der jetzige Stand verwendet ein Modell vor der Grenze und die Sicherung ändert es. */
+  const benutztVorG = new Set();
+  for (const p of jetztP.values()) for (const z of zuordnungenVon(p)) if (vorG(z) && z.modellId !== BETRIEB_MODELL) benutztVorG.add(z.modellId);
+  const jetztVerz = modellVerzeichnis(jetztM);
+  const sicherListe = Array.isArray(sicherM[MODELLE_FELD]) ? sicherM[MODELLE_FELD] : [];
+  const jetztListe = Array.isArray(jetztM[MODELLE_FELD]) ? jetztM[MODELLE_FELD] : [];
+  const sicherVerz = modellVerzeichnis(sicherM);
+  let modelleBehalten = 0;
+  const modelle = sicherListe.map((x) => {
+    if (!istObjekt(x) || !benutztVorG.has(x.id) || !jetztVerz.has(x.id) || gleich(jetztVerz.get(x.id).tage, sicherVerz.get(x.id)?.tage)) return x;
+    modelleBehalten++;
+    return jetztListe.find((y) => istObjekt(y) && y.id === x.id);
+  });
+  for (const id of benutztVorG) {
+    if (sicherVerz.has(id) || !jetztVerz.has(id)) continue;
+    modelleBehalten++;
+    modelle.push(jetztListe.find((y) => istObjekt(y) && y.id === id));
+  }
+  const modellFeld = hat(sicherM, MODELLE_FELD) || modelle.length ? { [MODELLE_FELD]: modelle } : {};
+  /** @type {any} */ const basis = { ...sicherM, ...modellFeld };
+  const verz = modellVerzeichnis(basis);
+  const geaendert = new Set([...jetztVerz.keys()].filter((id) => verz.has(id) && !gleich(jetztVerz.get(id).tage, verz.get(id).tage)));
+
+  /* 2. Zuordnungen je Person (nur Personen in beiden Ständen; eine neue oder entfernte Person hat keinen jetzigen Plan). */
+  const zusammengesetzt = new Set();
+  let zyklusFehler = false;
+  const personen = (Array.isArray(sicherM.personen) ? sicherM.personen : []).map((b) => {
+    if (!istObjekt(b)) return b;
+    const a = jetztP.get(String(b.id));
+    if (!a) return b;
+    const z = geaenderteZeitraeume(jetztM, a, basis, b, geaendert);
+    if (!z.some((x) => x.von === null || x.von < g)) return b;
+    const vor = zuordnungenVon(a).filter(vorG).map((x) => ({ ...x, ...(x.id === null ? { id: "wh-vorher" } : {}),
+      ...(x.gueltigBis === null || x.gueltigBis === undefined || x.gueltigBis >= g ? { gueltigBis: plusTage(g, -1) } : {}) }));
+    const ids = new Set(vor.map((x) => x.id));
+    const nach = [];
+    for (const x of zuordnungenVon(b)) {
+      if (!istObjekt(x) || (x.gueltigBis !== null && x.gueltigBis !== undefined && x.gueltigBis < g)) continue;
+      const x2 = x.id === null ? { ...x, id: "wh-nachher" } : x;
+      let y = x2.gueltigAb === null || x2.gueltigAb === undefined || x2.gueltigAb < g ? abGrenze(x2, g, verz) : x2;
+      if (!y) { zyklusFehler = true; continue; }                           // Zykluslage nicht bestimmbar: fail-closed
+      if (ids.has(y.id)) { let i = 1; let k; do { k = `${String(y.id).slice(0, 34)}-wh${i++}`; } while (ids.has(k)); y = { ...y, id: k }; }
+      ids.add(y.id);
+      nach.push(y);
+    }
+    const p = { ...b, [ZUORDNUNG_FELD]: [...vor, ...nach] };
+    zusammengesetzt.add(p);
+    return p;
+  });
+  if (zyklusFehler) return f("ZYKLUS", "Eine Zuordnung der Sicherung lässt sich an der Grenze nicht fortsetzen.");
+  const mandant = { ...basis, personen };
+
+  /* 3. Gegenprobe: jede zusammengesetzte Liste ist gültig, und vor der Grenze gilt an jedem Tag dasselbe wie jetzt. */
+  for (const p of zusammengesetzt) {
+    const fehler = pruefeZuordnungen(p[ZUORDNUNG_FELD], verz);
+    if (fehler) return f(fehler.code, `Person ${kennung(p.id)}: ${fehler.text}`);
+    if (!vorGleich(jetztM, jetztP.get(String(p.id)), mandant, p, g))
+      return f("GESCHUETZT", `Person ${kennung(p.id)}: Die geschützten Tage ließen sich nicht erhalten.`);
+  }
+  return { mandant, grenze: g, personenBehalten: zusammengesetzt.size, modelleBehalten };
+}
+
+/** Gleicht das anzuwendende Modell (Art, Modell, Zyklustag) vor der Grenze, abschnittsweise an allen Grenzpunkten beider Listen. */
+function vorGleich(altM, altP, neuM, neuP, g) {
+  const punkte = new Set();
+  for (const z of [...zuordnungenVon(altP), ...zuordnungenVon(neuP)]) {
+    if (!istObjekt(z)) continue;
+    if (gueltigesDatum(z.gueltigAb)) punkte.add(z.gueltigAb);
+    if (gueltigesDatum(z.gueltigBis)) punkte.add(plusTage(z.gueltigBis, 1));
+  }
+  const tage = [...punkte].filter((d) => d < g).sort();
+  const proben = [tage.length ? plusTage(tage[0], -1) : plusTage(g, -1), ...tage, plusTage(g, -1)];
+  /* Art, Modell und Zyklustag (eigenes Modell); die Betriebsfolge zählt als „betrieb“ (ihre Tage kommen aus der Einheit). */
+  const lage = (m, p, d) => {
+    const r = anzuwendendesModell(m, p, d);
+    if (r.art !== "modell" || r.quelle !== "zuordnung") return JSON.stringify([r.art, r.modellId ?? null]);
+    const l = modellLage(m, /** @type {any} */ (r), d);
+    return JSON.stringify([r.modellId, l.index, l.tage[l.index]]);
+  };
+  const verz = modellVerzeichnis(neuM);
+  const laenge = Math.max(1, ...[...verz.values()].map((x) => x.tage.length));
+  for (const d of proben) for (let i = 0; i < laenge && plusTage(d, i) < g; i++) if (lage(altM, altP, plusTage(d, i)) !== lage(neuM, neuP, plusTage(d, i))) return false;
+  return true;
 }
 
 /* --------------------------------------------------------------------------
