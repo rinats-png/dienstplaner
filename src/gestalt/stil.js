@@ -81,6 +81,16 @@ export const gestaltStil = () => `
 .kopfblock{position:sticky; top:0; z-index:30; background:var(--c-kopf-grund);
   backdrop-filter:saturate(160%) blur(12px); -webkit-backdrop-filter:saturate(160%) blur(12px);
   border-bottom:1px solid ${C.line};}
+/* W110: Wie die Referenz (.kopf und .unter ohne Hintergrund, der Verlauf liegt ab oben dahinter) ist der Kopf am
+   Seitenanfang durchsichtig; sobald die Seite scrollt, trägt er das Glas wie bisher (scroll-getrieben, ohne Skript).
+   Ohne diese Unterstützung, ohne Weichzeichner und bei reduzierter Transparenz bleibt es beim Glas bzw. der Fläche.
+   Grund ist durchsichtig, die Animation legt den Glasgrund auf: Eine Seite, die nicht scrollt (Zeitleiste inaktiv),
+   bleibt durchsichtig. Der Weichzeichner der Grundregel bleibt stehen. */
+@keyframes kopfblock-glas{to{background:var(--c-kopf-grund);}}
+@supports (animation-timeline: scroll()){
+  .kopfblock{background:transparent; animation:kopfblock-glas linear both; animation-timeline:scroll(root block);
+    animation-range:0 24px;}
+}
 .fokus .bereiche, .fokus .unterleiste{display:none;}
 
 .kopf-marke{display:flex; align-items:center; gap:9px; flex:0 1 auto; min-width:0;}
@@ -419,10 +429,12 @@ html:has(.m-tabs){scroll-padding-top:76px; scroll-padding-bottom:calc(92px + env
    verliert nur den Weichzeichner; die Abdunklung bleibt. */
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))){
   .kopfblock, .tabbar, .m-kopf, .m-tabs{background:var(--c-flaeche);}
+  .kopfblock{animation:none;}
 }
 @media (prefers-reduced-transparency: reduce){
   .kopfblock, .tabbar, .m-kopf, .m-tabs{background:var(--c-flaeche);
     backdrop-filter:none; -webkit-backdrop-filter:none;}
+  .kopfblock{animation:none;}
   .m-blattrahmen{backdrop-filter:none; -webkit-backdrop-filter:none;}
 }
 `;
