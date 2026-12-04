@@ -20,6 +20,7 @@ import { MailBestaetigung } from "./mailbestaetigung.jsx";
 import { KiSteuerung } from "./ki-steuerung.jsx";
 import { PlanerSteuerung } from "./planer-steuerung.jsx";
 import { UebersichtStil } from "../komponenten/uebersichten.jsx";
+import { KalenderUmstellung } from "../komponenten/kalender-umstellung.jsx";
 
 
 /* ==========================================================================
@@ -197,6 +198,10 @@ export function Einstellungen({ sitz, akt, gehZu }) {
         </div>
       </Card>)}
 
+      {/* W80 F6: Leitung ohne eigene Kalenderkarte — Hinweis zu alten Kalender-Links im Betrieb (Zahl kommt nur für die Leitung). */}
+      {sitz.mandant && sitz.person && sitz.person.imSchichtdienst === false && serverRolle === "leitung" && (
+        <Card><CardHead>Kalender-Links</CardHead><KalenderUmstellung /></Card>)}
+
       {/* ------------------- Kalender und Weckzeiten ------------------- */}
       {sitz.mandant && sitz.person && sitz.person.imSchichtdienst !== false && (
         <Card>
@@ -218,6 +223,8 @@ export function Einstellungen({ sitz, akt, gehZu }) {
                 {p.kalenderVerweis ? "Neu erzeugen" : "Einrichten"}</Btn>
             </div>
           </Zeile>
+          {/* W80 F6: Umstellung alter Kalender-Links — nur wenn der Server sie meldet (Schalter, eigener Altlink). */}
+          <KalenderUmstellung neuErzeugen={akt.kalenderEinrichten} melde={melde} />
 
           {p.kalenderVerweis && (<>
             <Zeile titel="Dein Verweis"

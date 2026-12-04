@@ -58,10 +58,15 @@ export function tageslage(m, d0) {
   const eingestempelt = stempelSicht
     ? eingeteilt.filter((p) => stempel[`${p.id}|${d0}`] && stempel[`${p.id}|${d0}`].start).length : null;
   const abwesend = (m.personen || []).filter((x) => imDienst(x, d0) && abwesenheitAm(m, x.id, d0)).length;
-  let kommend = 0;
-  for (let i = 1; i <= 7; i++) kommend += Object.values(besetzung(m, addDays(d0, i))).filter((b) => b.soll > 0 && b.diff < 0).length;
+  let kommend = 0, kommendOhneBedarf = 0;
+  for (let i = 1; i <= 7; i++) {
+    const bt = Object.values(besetzung(m, addDays(d0, i)));
+    kommend += bt.filter((b) => !b.bedarfOffen && b.soll > 0 && b.diff < 0).length;
+    /* W80 F7: ein Tag, an dem für einen Dienst kein Bedarf festgelegt ist, gilt nie als gedeckt. */
+    if (bt.some((b) => b.bedarfOffen)) kommendOhneBedarf++;
+  }
   const zeilen = bes.filter((b) => b.bedarfOffen || b.soll > 0 || b.anzahl > 0);
-  return { soll, ist, luecken, offen, eingeteilt: eingeteilt.length, eingestempelt, stempelSicht, abwesend, kommend, zeilen, ohneBedarf };
+  return { soll, ist, luecken, offen, eingeteilt: eingeteilt.length, eingestempelt, stempelSicht, abwesend, kommend, kommendOhneBedarf, zeilen, ohneBedarf };
 }
 
 /** Lage des Tages für eine Einheit (E-15): nur Bedarf und Besetzung dieser Einheit. soll null = kein Bedarf hinterlegt. */
@@ -72,11 +77,18 @@ export function einheitsLage(m, eid, d0) {
   const eingestempelt = stempelSicht
     ? l.eingeteilt.filter((p) => stempel[`${p.id}|${d0}`] && stempel[`${p.id}|${d0}`].start).length : null;
   const abwesend = aktiveInEinheit(m, eid, d0).filter((x) => abwesenheitAm(m, x.id, d0)).length;
-  let kommend = 0;
-  for (let i = 1; i <= 7; i++)
-    kommend += Object.values(besetzungEinheit(m, eid, addDays(d0, i))).filter((b) => b.soll !== null && b.soll > 0 && b.diff < 0).length;
+  let kommend = 0, kommendOhneBedarf = 0;
+  const ein = einheitVon(m, eid);
+  const teilBedarf = (daId) => !!(ein && ein.bedarf && typeof ein.bedarf === "object" && ein.bedarf[daId] && typeof ein.bedarf[daId] === "object");
+  for (let i = 1; i <= 7; i++) {
+    const bt = Object.values(besetzungEinheit(m, eid, addDays(d0, i)));
+    kommend += bt.filter((b) => b.soll !== null && b.soll > 0 && b.diff < 0).length;
+    /* W80 F7: ohne Bereichsbedarf zählt ein Tag, an dem jemand eingeteilt ist oder der Bereichsbedarf der Dienstart nur
+       teilweise festgelegt ist — Dienstarten, die der Bereich gar nicht führt, bleiben außen vor. */
+    if (bt.some((b) => b.bedarfOffen && (b.anzahl > 0 || teilBedarf(b.da.id)))) kommendOhneBedarf++;
+  }
   return { soll: l.soll, ist: l.ist, luecken: l.luecken, offen: l.offen, eingeteilt: l.eingeteilt.length, eingestempelt, stempelSicht,
-    abwesend, kommend, zeilen: l.zeilen, bedarfHinterlegt: l.bedarfHinterlegt, einheit: einheitVon(m, eid) };
+    abwesend, kommend, kommendOhneBedarf, zeilen: l.zeilen, bedarfHinterlegt: l.bedarfHinterlegt, einheit: einheitVon(m, eid) };
 }
 
 /**
@@ -196,6 +208,17 @@ function Ring({ ist, soll }) {
 }
 
 /** Heldenkachel „Heute im Dienst“ (Referenz: Ring, Status, Zeilen je Dienst, drei Werte, zwei Knöpfe). */
+/**
+ * W80 F7: Text „Nächste 7 Tage“ — Tage ohne festgelegten Bedarf gelten nie als gedeckt.
+ * @param {{ kommend: number, kommendOhneBedarf?: number }} lage
+ */
+export function naechsteTageText(lage) {
+  const n = lage.kommendOhneBedarf || 0;
+  if (n >= 7 && !lage.kommend) return BEDARF_OFFEN_TEXT;
+  const basis = lage.kommend ? `${lage.kommend} Lücken` : "gedeckt";
+  return n ? `${basis} · ${n} ${n === 1 ? "Tag" : "Tage"} ohne Bedarf` : basis;
+}
+
 export function HeuteImDienst({ sitz, lage, d0, oeffneTag }) {
   const m = sitz.mandant;
   const { soll, ist, luecken, offen, zeilen } = lage;
@@ -241,7 +264,7 @@ export function HeuteImDienst({ sitz, lage, d0, oeffneTag }) {
           ? <div className="st-wert"><small>Eingestempelt</small><b>{lage.eingestempelt} von {lage.eingeteilt}</b></div>
           : <div className="st-wert"><small>Eingeteilt</small><b>{lage.eingeteilt}</b></div>}
         <div className="st-wert"><small>Abwesend</small><b>{lage.abwesend}</b></div>
-        <div className="st-wert"><small>Nächste 7 Tage</small><b>{lage.kommend ? `${lage.kommend} Lücken` : "gedeckt"}</b></div>
+        <div className="st-wert"><small>Nächste 7 Tage</small><b>{naechsteTageText(lage)}</b></div>
       </div>
       <div className="st-knoepfe st-unten">
         {offen > 0 && darf(sitz, "plan.edit.unit") && <Btn kind="primary" onClick={() => oeffneTag(d0)}>Lücken schließen</Btn>}

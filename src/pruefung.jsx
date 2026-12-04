@@ -23,6 +23,9 @@ import { orgSchluessel, orgAnzeigeName, orgNameMerken } from "../server/lib/impo
    (server/lib/engine/kennzahlen.mjs, weitergereicht über src/lib/fachlogik.js). Die frühere
    Kopie hier rief verteilung mit einem Monat statt von/bis auf (spanne undefined, wochenenden NaN). */
 import { planKennzahlen, planeMonat } from "./lib/fachlogik.js";
+/* W80 F7: das Urteil über die Besetzung und die Erkennung „Bedarf nicht festgelegt“ gibt es nur einmal. */
+import { besetzungUrteil } from "../server/lib/engine/plan.mjs";
+import { mindestTagOffen } from "../server/lib/isteinfrieren.mjs";
 /* Den Planungsassistenten (planeMonat) und die Klartexte seiner Gründe gibt es nur einmal (fachlogik.js, assistentGruende.js). */
 import { offenText } from "./lib/assistentGruende.js";
 let _dunkel = false;
@@ -815,7 +818,13 @@ function personTag(m, p, d) {
 function besetzung(m, d) {
   return memo(m, `bes|${d}`, () => {
     const out = {};
-    for (const da of m.dienstarten) out[da.id] = { da, personen: [], soll: mindestFuer(m, da, d) };
+    /* W80 F7: Bedarf an diesem Tag nicht festgelegt (wie engine/plan.mjs, mindestTagOffen) — kein Absturz an fehlendem
+       mindest, soll 0 nur als Platzhalter; das Urteil kommt aus besetzungUrteil (Status „offen“, nie „ok“). */
+    for (const da of m.dienstarten) {
+      const offen = !da.posten && mindestTagOffen(m, da, d);
+      const soll = offen ? 0 : mindestFuer(m, da, d);
+      out[da.id] = { da, personen: [], soll: Number.isFinite(soll) ? soll : 0, ...(offen || !Number.isFinite(soll) ? { bedarfOffen: true } : {}) };
+    }
     for (const p of aktive(m, d)) { const t = personTag(m, p, d); if (t.dienstId && out[t.dienstId]) out[t.dienstId].personen.push(p); }
     for (const k of Object.keys(out)) {
       const e = out[k];
@@ -825,7 +834,7 @@ function besetzung(m, d) {
         return { qid, noetig: n, ist, ok: ist >= n };
       });
       e.qualFehlt = e.qual.some((q) => !q.ok);
-      e.status = e.diff < -1 ? "danger" : e.diff < 0 || e.qualFehlt ? "warn" : "ok";
+      e.status = besetzungUrteil(e) === "ohne-grundlage" ? "offen" : e.diff < -1 ? "danger" : e.diff < 0 || e.qualFehlt ? "warn" : "ok";
     }
     return out;
   });
@@ -7757,4 +7766,4 @@ function selbsttest() {
     HANDBUCH.filter((k) => !k.nurWenn || k.nurWenn(m)).every((k) => hd.includes(k.titel)));
   return T;
 }
-export { selbsttest, mandantAnlegen, leererMandant, zugangsPerson };
+export { selbsttest, mandantAnlegen, leererMandant, zugangsPerson, besetzung as besetzungSelbsttest };

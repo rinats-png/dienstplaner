@@ -207,4 +207,10 @@ describe("V8 Doku und E-8", () => {
     const be = await lies("BEREITSTELLUNG.md");
     expect(be).not.toMatch(/"tage":365|tage: 365/);
   });
+  it("W77: DIREKT-DEPLOY stellt 90 Tage aus und nennt die Fundstelle (Entscheidung 09:00 Nr. 5)", async () => {
+    const dd = await lies("docs/acc45/DIREKT-DEPLOY-2026-12-02.md");
+    expect(dd).not.toMatch(/"tage":\s*365/);
+    expect(dd).toMatch(/"tage":90/);
+    expect(dd).toMatch(/ENTSCHEIDUNG-BETREIBER-2026-12-04-0900\.md[^\n]*Nr\. 5/);
+  });
 });

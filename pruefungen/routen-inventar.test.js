@@ -141,6 +141,7 @@ export const INVENTAR = {
   "/kalender/daten": ["kalender-rechte.test.js"],
   "/kalender/loeschen": ["kalender-rechte.test.js"],
   "/kalender/feed": ["kalender-feed-live.test.js"],
+  "/kalender/umstellung": ["w80-f6-kalender-umstellung.test.js"],   // W80 F6: eigene Person, Zahlen; Leitung zusätzlich Zahl im Betrieb; Schalter aus: 404
   "/zustellung/senden": ["zustellung-rechte.test.js"],
   "/zustellung/anmelden": ["zustellung-rechte.test.js", "sicherheit-intern.test.js"],
   "/zustellung/abmelden": ["zustellung-rechte.test.js"],

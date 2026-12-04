@@ -32,6 +32,7 @@ export const NICHT_BOOLESCHE_SCHALTER = Object.freeze({
   CENTRIC_HILFE_ASSISTENT: "aus | suche | an (Vorgabe aus)",
   CENTRIC_KONTOWIEDERHERSTELLUNG: "genau 1 (sonst aus)",
   CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE: "Liste <raum>/<betrieb>=JJJJ-MM-01, getrennt durch Komma oder Leerraum; leer, unbelegt oder ungültig = kein Betrieb",
+  CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE: "Liste <raum>/<betrieb>=JJJJ-MM-TT (frühestens 2027-02-01), getrennt durch Komma oder Leerraum; leer, unbelegt oder ungültig = kein Stichtag",
   CENTRIC_MAILBESTAETIGUNG: "aus | angebot | pflicht (Vorgabe aus)",
   CENTRIC_DATENSCHUTZLAUF: "aus | vorschau | an (Vorgabe vorschau)",
   CENTRIC_PRUEFLINK: "genau ja (sonst aus)",
@@ -234,6 +235,67 @@ export const schichtmodellWirkungBetriebe = () => {
 export const schichtmodellWirkungBetriebStichtag = (/** @type {any} */ raum, /** @type {any} */ betrieb) =>
   (typeof raum === "string" && betrieb !== undefined && betrieb !== null
     ? schichtmodellWirkungBetriebe().eintraege.get(`${raum}/${String(betrieb)}`) ?? null : null);
+/* --------------------------------------------------------------------------
+   KALENDER-FEEDS: UMSTELLUNG DER ALTFEEDS (W80 F6 [S]; Betreiberentscheidung 04.12.2026 15:00, F6) — Vorgabe AUS
+
+   CENTRIC_KALENDER_UMSTELLUNG  genau `true`: Statusweg GET /kalender/umstellung (Stichtag, Zahl der Altlinks — Hinweis
+                 in den Einstellungen mit Wechselweg) und die Sperre der Altfeeds (Feed ohne Herkunft, vor WP-24) ab dem
+                 Stichtag ihres Betriebs. Aus: alles wie bisher.
+   CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE  Einträge „<raum>/<betrieb>=JJJJ-MM-TT“, getrennt durch Komma oder Leerraum. Ein
+                 Stichtag vor KALENDER_UMSTELLUNG_FRUEHESTENS (01.02.2027), ein ungültiger Tag und widersprüchliche
+                 Doppelnennungen zählen nicht. Ohne Eintrag hat der Betrieb keinen Stichtag (Altfeeds liefern weiter).
+                 Die Sperre löscht nichts: Schalter aus oder Eintrag entfernt = wie vorher.
+   -------------------------------------------------------------------------- */
+export const KALENDER_UMSTELLUNG_FRUEHESTENS = "2027-02-01";
+export const kalenderUmstellungAn = () => process.env.CENTRIC_KALENDER_UMSTELLUNG === "true";
+const kalenderTagGueltig = (/** @type {string} */ v) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v);
+  if (!m) return false;
+  const t = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+  return t.getUTCFullYear() === +m[1] && t.getUTCMonth() === +m[2] - 1 && t.getUTCDate() === +m[3];
+};
+/** Die gültigen Stichtage je Betrieb ("raum/betrieb" → JJJJ-MM-TT); verworfen: `ungueltig` (alle), davon `form` (Form oder
+    Kalendertag), `zuFrueh` (vor KALENDER_UMSTELLUNG_FRUEHESTENS) und die widersprüchlich doppelt genannten Betriebe. */
+export const kalenderUmstellungBetriebe = () => {
+  /** @type {Map<string, string>} */ const eintraege = new Map();
+  /** @type {Set<string>} */ const widerspruch = new Set();
+  let ungueltig = 0, form = 0, zuFrueh = 0;
+  for (const roh of String(process.env.CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE ?? "").split(/[\s,]+/).filter(Boolean)) {
+    const m = /^([^/=]+)\/([^/=]+)=(.*)$/.exec(roh);
+    const tag = m ? m[3] : "";
+    if (!m || !FREIGABE_RAUM.test(m[1]) || !FREIGABE_BETRIEB.test(m[2]) || !kalenderTagGueltig(tag)) { ungueltig++; form++; continue; }
+    if (tag < KALENDER_UMSTELLUNG_FRUEHESTENS) { ungueltig++; zuFrueh++; continue; }
+    const k = `${m[1]}/${m[2]}`;
+    if (widerspruch.has(k)) { ungueltig++; continue; }
+    if (eintraege.has(k) && eintraege.get(k) !== tag) { eintraege.delete(k); widerspruch.add(k); ungueltig += 2; continue; }
+    eintraege.set(k, tag);
+  }
+  return { eintraege, ungueltig, form, zuFrueh, widerspruch };
+};
+/** Nacharbeit W80 (1): Warnungen für /einrichten/umgebung — wie wirkungsfreigabeWarnungen (schichtmodell-sperre.mjs). */
+export function kalenderUmstellungWarnungen() {
+  const l = kalenderUmstellungBetriebe();
+  const aus = [];
+  const n = (x) => `${x} ${x === 1 ? "Eintrag" : "Einträge"}`;
+  if (l.form > 0)
+    aus.push(`${n(l.form)} in CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE ungültig (Form <raum>/<betrieb>=JJJJ-MM-TT mit einem Kalendertag): `
+      + "für diese Betriebe gilt kein Stichtag, ihre Altfeeds liefern weiter.");
+  if (l.zuFrueh > 0)
+    aus.push(`${n(l.zuFrueh)} in CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE vor dem ${KALENDER_UMSTELLUNG_FRUEHESTENS} (frühester Stichtag, `
+      + "Betreiberentscheidung F6): zählt nicht, kein Stichtag.");
+  if (l.widerspruch.size > 0)
+    aus.push(`CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE nennt Betriebe widersprüchlich doppelt (${[...l.widerspruch].join(", ")}): `
+      + "für sie gilt kein Stichtag.");
+  if (kalenderUmstellungAn() && l.eintraege.size === 0)
+    aus.push("CENTRIC_KALENDER_UMSTELLUNG ist an, aber kein Betrieb hat einen Stichtag (CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE leer oder "
+      + "ohne gültigen Eintrag): Altfeeds liefern weiter, der Hinweis nennt kein Datum.");
+  return aus;
+}
+/** Der Umstellungsstichtag dieses Betriebs in diesem Raum — nur bei eingeschaltetem Schalter, sonst null. */
+export const kalenderUmstellungStichtag = (/** @type {any} */ raum, /** @type {any} */ betrieb) =>
+  (kalenderUmstellungAn() && typeof raum === "string" && betrieb !== undefined && betrieb !== null
+    ? kalenderUmstellungBetriebe().eintraege.get(`${raum}/${String(betrieb)}`) ?? null : null);
+
 /* Eine Freigabe nur nach Betriebskennung (in irgendeinem Raum) gibt es nicht mehr (Opus-Review W71): Die Laufzeit
    kennt den Raum der Anfrage (wirkungsraum.mjs) und fragt schichtmodellWirkungBetriebStichtag(raum, betrieb). */
 

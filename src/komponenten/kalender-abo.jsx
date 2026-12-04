@@ -7,11 +7,13 @@
    kalenderEinrichten (Einrichten / Neu erzeugen), kalenderLoeschen (Entfernen).
    Der Server bindet den Feed immer an die eigene Person (server/funktionen/
    kalender.mjs). Der einmalige Download bleibt als eigene, benannte Aktion.
-   Ohne Haken: die Komponente ist eine reine Funktion ihrer Eigenschaften.
+   Ohne Haken: die Komponente ist eine reine Funktion ihrer Eigenschaften (der Umstellungshinweis W80 F6 lädt in
+   seiner eigenen Komponente, kalender-umstellung.jsx).
    ========================================================================== */
 import { C } from "../farben.js";
 import { Btn } from "../ui/bausteine.jsx";
 import { NUM } from "../ui/thema.js";
+import { KalenderUmstellung } from "./kalender-umstellung.jsx";
 
 /** Dieselbe Bedingung wie die Einstellungen (src/ansichten/einstellungen.jsx, „Kalender und Weckzeiten“). */
 export const kalenderAboErlaubt = (sitz) => !!(sitz && sitz.mandant && sitz.person && sitz.person.imSchichtdienst !== false);
@@ -36,6 +38,8 @@ export function KalenderAbo({ p, akt, melde }) {
         {v ? "Dein Abo ist eingerichtet. Es aktualisiert sich von selbst, wenn sich dein Plan ändert."
           : "Abonniere deinen Plan in Apple, Google oder Outlook. Er aktualisiert sich dann von selbst — du musst nichts abtippen."}
       </p>
+      {/* W80 F6: Umstellung alter Kalender-Links (lädt selbst; ohne Meldung des Servers nichts). */}
+      <KalenderUmstellung neuErzeugen={akt.kalenderEinrichten} melde={melde} />
 
       {v ? (<>
         <a href={webcal(v)} className="btn btn-primary" style={{ ...knopf, display: "flex", alignItems: "center", justifyContent: "center", textDecoration: "none", boxSizing: "border-box" }}>Im Kalender öffnen</a>
