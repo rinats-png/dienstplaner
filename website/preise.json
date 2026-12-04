@@ -186,13 +186,13 @@
             {
               "id": "bereitschaftsdienst",
               "name": "Bereitschaftsdienst und Rufbereitschaft mit Anrechnung",
-              "beschreibung": "Bereitschaftsstufen mit Anrechnungsfaktor und Inanspruchnahme. Die Prüfung einer wöchentlichen Höchstarbeitszeit ist vorbereitet; ihre Grenze ist in der Oberfläche noch nicht einstellbar. Die Anrechnung wird berechnet, fließt aber noch nicht ins Stundenkonto.",
+              "beschreibung": "Bereitschaftsstufen mit Anrechnungsfaktor und Inanspruchnahme. Eine wöchentliche Höchstarbeitszeit einschließlich Bereitschaft stellt die Leitung als betriebliche Grenze mit Grundlage (Tarifvertrag oder Betriebsvereinbarung) ein. Die Anrechnung wird berechnet, fließt aber noch nicht ins Stundenkonto.",
               "status": "vorlaeufig"
             },
             {
               "id": "geteilterdienst",
               "name": "Geteilte Dienste",
-              "beschreibung": "Dienste mit zwei Abschnitten: zweiter Abschnitt je Dienstart, Ruhezeit ab Ende des zweiten Abschnitts (Hinweis). Die Prüfung einer Höchstspanne ist vorbereitet; ihre Grenze ist in der Oberfläche noch nicht einstellbar.",
+              "beschreibung": "Dienste mit zwei Abschnitten: zweiter Abschnitt je Dienstart, Ruhezeit ab Ende des zweiten Abschnitts (Hinweis). Eine Höchstspanne stellt die Leitung als betriebliche Grenze mit Grundlage (Tarifvertrag oder Betriebsvereinbarung) ein.",
               "status": "vorlaeufig"
             },
             {
