@@ -159,10 +159,6 @@ function fensterLage(ms, fensterSekunden) {
 /** Gleitender Stand aus laufendem und vorigem Fenster. */
 const gewichtet = (laufend, vorig, anteil) => laufend + vorig * (1 - anteil);
 
-/** Höchstzahl gemerkter Zeitstempel je Speichereintrag: Gezählt wird nur bis über die Grenze; mehr braucht niemand, und
-    im Ausfall der Ablage (ohne Sperre) wächst die Liste so nicht ohne Ende. */
-const LOKAL_ZEITEN_MAX = 1024;
-
 /** Vermerkt einen Versuch im Speicher. `bis`: bis wann der Eintrag gebraucht wird —
     das Ende des NÄCHSTEN Fensters, weil er dort noch als „voriges“ zählt. */
 function lokalZaehlen(schluessel, bis) {
@@ -341,6 +337,17 @@ async function zaehlerLeeren(s, art, kennung, fenster) {
   await atomarLoeschen([laufend, vorig]);
 }
 
+/**
+ * Höchstzahl gemerkter Zeitstempel je Speichereintrag (W118/W119): Gezählt wird nur bis über die Grenze; mehr braucht
+ * niemand, und im Ausfall der Ablage (ohne Sperre) wächst die Liste so nicht ohne Ende. Abgeleitet aus den Grenzen je
+ * Herkunft: höchste Grenze plus Puffer, mindestens 1024 — eine höhere Grenze hebt die Kappung mit.
+ * @param {Record<string, {versuche: number}>} grenzen
+ */
+export function lokalZeitenMax(grenzen) {
+  const hoechste = Math.max(0, ...Object.values(grenzen).map((g) => (Number.isFinite(g?.versuche) ? g.versuche : 0)));
+  return Math.max(1024, hoechste + 64);
+}
+
 /** Die Zahlen der Art `zugaenge`; R-A2-1 übernimmt sie unverändert für Einladen und Zurückziehen (siehe GRENZEN). */
 const ZUGAENGE_ZAHLEN = Object.freeze({ versuche: 10, fenster: 600, sperre: 1800, steigend: true, max: 86400,
   failClosed: true });
@@ -515,6 +522,9 @@ export const GRENZEN = {
      `zweifaktor` (eigener Zähler `vf:`). failClosed: Ausfall der Zählerablage → 503, nie Durchlass. */
   verlust: { versuche: 3, fenster: 3600, sperre: 3600, steigend: true, max: 86400, failClosed: true },
 };
+
+/** Kappung der Zeitstempel im Prozessspeicher, aus GRENZEN abgeleitet (lokalZeitenMax). */
+export const LOKAL_ZEITEN_MAX = lokalZeitenMax(GRENZEN);
 
 /* Raum-Bytegrenze für Bestandsabrufe (WP-47b, WP-28 Befund 5). Gemessen: ein
    Kern schafft bei 4,6-MB-Beständen rund 200 Antworten je Minute. Die Grenze

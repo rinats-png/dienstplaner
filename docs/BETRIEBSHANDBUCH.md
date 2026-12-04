@@ -225,6 +225,15 @@ Zählerablage aus, weist die Bremse jeden Fehlversuch ab (fail-closed); die Sper
 laufender Zählung (verteiltes Raten über sehr viele /64) schalten die Durchlässigkeit bis zum Ende des Fensters für alle ab. Die
 Steigerungsstufe baut sich ab dem Ende einer Sperre ab; wer ohne Pause anrennt, erreicht die zwei Stunden.
 
+**Zählweise (W118):** Die Bremse zählt je Herkunft, je Ziel und gesamt die Versuche der letzten `fenster` Sekunden genau, nach dem
+Zeitstempel jedes Vermerks (Ablage und Prozessspeicher). Die dokumentierten Grenzen gelten damit in jedem gleitenden Fenster,
+auch über eine volle Stunde oder fünf Minuten hinweg. Bewusst **gewichtet** zählen weiterhin: die `lastbremse` (`stempeln`,
+`stempeln-raum`, `anmelden-code`, `anmelden-erfolg`), die Notbremse im Speicher und der atomare Zähler über Redis
+(`REDIS_REST_URL`, Vorgabe aus). Sie rechnen das vorige feste Fenster anteilig mit (1 − Anteil). Deshalb lassen sie an der
+Fenstergrenze etwas durch: Direkt nach der Grenze geht ein Versuch mehr durch. Bei einem Schub kurz vor der Grenze sind es über ein
+gleitendes Fenster im ungünstigsten Fall knapp doppelt so viele, wie die Grenze nennt. Bei gleichmäßigem Aufkommen gilt die Grenze
+genau. Für Lastgrenzen und den Notbetrieb ist das hingenommen und wird nicht umgebaut.
+
 **IPv6 zählt je /64** (Geräte wechseln ihre Adresse darin frei). Das gilt für ALLE Bremsen, die je Herkunft zählen — Zugangscode, Konto-Anmeldung,
 Registrierung, Einrichten, Demo und der zweite Faktor —, nicht nur für die Anmeldung mit Zugangscode: Ein /64 ist wie eine IPv4-Adresse hinter
 einem NAT ein Anschluss. Folge: In einem IPv6-Netz, in dem viele Geräte ein /64 teilen, zählen deren Fehlversuche gemeinsam; die Spur zeigt

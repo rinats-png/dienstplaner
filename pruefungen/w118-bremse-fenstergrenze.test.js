@@ -101,6 +101,20 @@ describe("Herkunft: passwort-vergessen, 5 je Stunde", () => {
   });
 });
 
+describe("W119: Kappung der gemerkten Zeitstempel im Prozessspeicher", () => {
+  it("abgeleitet aus GRENZEN: höchste Grenze plus Puffer, mindestens 1024", () => {
+    expect(S.lokalZeitenMax({ klein: { versuche: 5 } })).toBe(1024);
+    expect(S.lokalZeitenMax({ gross: { versuche: 5000 }, klein: { versuche: 5 } })).toBeGreaterThan(5000);
+    expect(S.LOKAL_ZEITEN_MAX).toBe(S.lokalZeitenMax(S.GRENZEN));
+  });
+
+  it("keine Grenze je Herkunft übersteigt die Kappung (sonst zählte der Speicher nicht mehr bis über die Grenze)", () => {
+    for (const [art, g] of Object.entries(S.GRENZEN)) expect(g.versuche, art).toBeLessThan(S.LOKAL_ZEITEN_MAX);
+    /* Die Lesebremse setzt je Aufruf eine eigene Grenze, höchstens GRENZEN.lesen. */
+    expect(S.lesenGrenze(1)).toBeLessThan(S.LOKAL_ZEITEN_MAX);
+  });
+});
+
 describe("Andere Wege mit derselben Rechnung", () => {
   it("Anmeldung mit Code (anmelden, Ziel je Betrieb): an der Fünf-Minuten-Grenze kein Durchschlupf", async () => {
     const zurueck = aendern(S.WEITERE.anmelden.ziel, { versuche: 3 });

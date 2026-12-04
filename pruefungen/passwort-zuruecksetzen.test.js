@@ -29,7 +29,7 @@ vi.mock("../server/lib/post.mjs", async (original) => {
 
 let wurzel, getStore, handler, KEKS, A, P, KF, KB, ZF, ZR, SCH, BZ;
 const LIMIT = 60000;
-/* A3 (W116): fester Zeitpunkt für die Bremse-Fälle; 10:35 UTC liegt im 600-s-Fenster bei 0,5 und im 3600-s-Fenster bei 0,58. */
+/* A3 (W116): fester Zeitpunkt für die Bremse-Fälle; 10:35 UTC liegt mitten im 600-s-Fenster (Anteil 0,5) und im 3600-s-Fenster (0,58). */
 const BREMSE_UHR = Date.parse("2026-12-04T10:35:00.000Z");
 const WIRT = "127.0.0.1:3000";
 const ALT = "Nordwind und Sonne 1846";
@@ -343,9 +343,10 @@ describe("Replay, Ablauf, Entwertung, Rücksprung", () => {
 });
 
 describe("Bremse", () => {
-  /* A3 (W116): Die Bremse zählt in festen Fenstern (600 s, 3600 s) und gewichtet das vorige Fenster gleitend. An der echten Uhr
-     konnte ein Lauf über eine Fenstergrenze (volle Stunde, volle zehn Minuten) fallen; dann zählten frühere Versuche nur noch anteilig.
-     Jetzt steht nur `Date` still, mitten in beiden Fenstern; Wecker und Ablage laufen echt. Die Erwartungen bleiben unverändert. */
+  /* A3 (W116): Die Bremse zählt die Versuche der letzten 600 s bzw. 3600 s (seit W118 genau nach Zeitstempel; bis dahin
+     gewichtete sie das vorige feste Fenster, und an einer Fenstergrenze zählten frühere Versuche nur noch anteilig). Die Fälle
+     hier sollen nicht an der echten Uhr hängen: Nur `Date` steht still, mitten in beiden Fenstern; Wecker und Ablage laufen echt.
+     Die Erwartungen bleiben unverändert. Die Fenstergrenze selbst prüft pruefungen/w118-bremse-fenstergrenze.test.js. */
   beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(BREMSE_UHR); });
   afterEach(() => { vi.useRealTimers(); });
 
