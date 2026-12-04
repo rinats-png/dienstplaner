@@ -107,11 +107,13 @@ export function personAngelegtMs(m, id) {
  * weggelassen: wirkungslos. Ändert sich die Rolle einer Person mit Recht, fällt es weg (Verlauf „entfallen“).
  * @param {any} altM gespeicherter Betrieb @param {any} neuM übermittelter (oder zurückgeholter) Betrieb
  * W52-Review (c), Nacharbeit 2 (Befund 2): Der Serverstempel angelegtAm einer Person kommt aus dem gespeicherten Stand und
- * wird IMMER gesetzt, unabhängig vom Schalter: neue Person, Bestandsperson ohne Stempel (erster Schreibvorgang nach dem
- * Einspielen — vorher gilt sie als „jung“), sowie NEU bei einem Rollenwechsel zu einer Rolle des Einzelrechts, einer
- * Namensänderung oder dem Leeren eines Austritts (die Frist von 30 Tagen beginnt neu). Ein Wert vom Client zählt nie.
+ * wird IMMER gesetzt, unabhängig vom Schalter: neue Person sowie NEU bei einem Rollenwechsel zu einer Rolle des
+ * Einzelrechts, einer Namensänderung oder dem Leeren eines Austritts (die Frist von 30 Tagen beginnt neu). Ein Wert vom
+ * Client zählt nie. Bestandsperson ohne Stempel: sie gilt als „jung“ (fail-closed) und bekommt ihn erst beim ersten
+ * Vergabeversuch (`o.altStempeln`, Vergabeweg) — nicht bei jedem PUT, damit ein unveränderter Rundweg den gespeicherten
+ * Stand wertgleich lässt (wp48-rundweg, rechtematrix-zeilen u. a.).
  * `o.neueBehalten` (Wiederherstellung): eine Person, die es heute nicht mehr gibt, behält den Stempel der Sicherung.
- * @param {{ am?: string, neueBehalten?: boolean }} [o]
+ * @param {{ am?: string, neueBehalten?: boolean, altStempeln?: boolean }} [o]
  */
 export function lohnfreigabeAusGespeichert(altM, neuM, o = {}) {
   if (!istObjekt(neuM)) return neuM;
@@ -125,8 +127,9 @@ export function lohnfreigabeAusGespeichert(altM, neuM, o = {}) {
       if (!istObjekt(p)) return p;
       const a = personVon(alt, p.id);
       const { [FELD]: _weg, [STEMPEL]: _st, ...ohne0 } = p; // eslint-disable-line no-unused-vars
-      const ohne = { ...ohne0, [STEMPEL]: a ? (fristNeu(a, p) || typeof a[STEMPEL] !== "string" ? am : a[STEMPEL])
-        : o.neueBehalten === true && typeof p[STEMPEL] === "string" && Number.isFinite(Date.parse(p[STEMPEL])) ? p[STEMPEL] : am };
+      const stempel = a ? (fristNeu(a, p) || (o.altStempeln === true && typeof a[STEMPEL] !== "string") ? am : a[STEMPEL])
+        : o.neueBehalten === true && typeof p[STEMPEL] === "string" && Number.isFinite(Date.parse(p[STEMPEL])) ? p[STEMPEL] : am;
+      const ohne = typeof stempel === "string" ? { ...ohne0, [STEMPEL]: stempel } : ohne0;
       if (!a || !istObjekt(a[FELD])) return ohne;
       if (a.rolle !== p.rolle) { entfallen.push(String(p.id)); return ohne; }
       return { ...ohne, [FELD]: a[FELD] };

@@ -3527,7 +3527,7 @@ async function behandeln(req, context, ctx) {
         if (!mR0) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
         /* Nacharbeit 2 (Befund 2): Personen ohne Serverstempel bekommen ihn hier (gelten bis dahin als „jung“) — die Frist von
            30 Tagen beginnt mit diesem Schreibvorgang, auch wenn die Vergabe gleich abgewiesen wird. */
-        const mR = lohnfreigabeAusGespeichert(mR0, mR0);
+        const mR = lohnfreigabeAusGespeichert(mR0, mR0, { altStempeln: true });   // Altbestand ohne Stempel: ab jetzt
         const stempelNeu = JSON.stringify(mR.personen) !== JSON.stringify(mR0.personen);
         const ersetzt = (mNeu) => ({ ...mitR.bestand, mandanten: mitR.bestand.mandanten.map((x) => (x === mR0 ? mNeu : x)) });
         const absageR = async (r) => {
