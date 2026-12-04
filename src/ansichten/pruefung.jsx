@@ -215,10 +215,14 @@ export function Pruefung({ sitz, ym, setYm, oeffneTag }) {
         { label: "Betroffene Tage", wert: new Set(befunde.map((b) => b.datum)).size, sub: `von ${dim_(y, mo - 1)}` }]} />
       <Leitraster seiteBreite={340}
         haupt={<>
+          {/* W58: umbrochen kein eigener Rollbereich (.seg-umbruch: overflow-x visible) — als Rollbereich traf Chromium die
+              umbrochenen Knöpfe nach wachsender Beschriftung nicht mehr (2.4.11 Fokus verdeckt, Klick daneben; e2e/wcag-320.spec.mjs). */}
+          <div className="seg-umbruch">
           <div id="pruef-befunde" className="seg" role="group" aria-label="Befunde filtern" style={{ flexWrap: "wrap" }}>
             {arten.map(([id, l]) => { const n = id === "alle" ? befunde.length : befunde.filter((b) => b.art === id).length;
               return <button key={id} type="button" className={f === id ? "on" : ""} aria-pressed={f === id}
                 onClick={() => setF(id)}>{l}{n > 0 ? ` · ${n}` : ""}</button>; })}
+          </div>
           </div>
           <Card>
             {gez.length === 0
