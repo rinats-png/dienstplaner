@@ -1,18 +1,20 @@
 /* ==========================================================================
    W124: Dienst-Deckel der Sperrversuche und eine einzelne Herkunft (Analyse, Ist-Stand)
 
-   W123 hat belegt: Weist die Bremse über `gesamt` (oder die Notbremse) ab, ist `wartet` kurz (ab 1 s). Die gezählte Sperre
-   einer Herkunft endet dann entsprechend früh, und `sperrStand` beginnt bei null. Diese Prüfung hält den IST-Stand am
-   Anmeldeweg fest (feste Uhr), als Grundlage für docs/acc45/DECKEL-HERKUNFT.md:
+   W123 hat belegt: Weist die Bremse über `gesamt` (oder die Notbremse) ab, ist `wartet` kurz (ab 1 s). Bis W124 endete die
+   gezählte Sperre einer Herkunft dann entsprechend früh, `sperrStand` begann bei null, und EINE Herkunft riss den Deckel,
+   solange eine Flotte die Gesamtgrenze voll hielt (docs/acc45/DECKEL-HERKUNFT.md). W125 (Variante A): Eine Abweisung ohne
+   eigene Sperre der Herkunft zählt in sperrversuchZaehlen mindestens GRENZEN.anmelden.sperre.
 
    W1  Solange der Deckel hält, kommt ein gültiger Code einer anderen Herkunft auch bei voller Gesamtgrenze durch.
-   W2  Eine Flotte hält nur die Gesamtgrenze (400 je 5 min) gleichmäßig voll; EINE weitere Herkunft reißt dann den
-       Deckel allein. Danach wird der gültige Code einer unbeteiligten Herkunft abgewiesen (429), bis das Fenster des
-       Deckels endet UND die Gesamtgrenze wieder Platz hat.
+   W2  Eine Flotte hält die Gesamtgrenze (400 je 5 min) gleichmäßig voll, EINE weitere Herkunft rennt ohne Pause an: Sie
+       reißt den Deckel nicht mehr (9 ausgewertete Sperrversuche je Sperre), und der gültige Code einer fremden Herkunft
+       geht durch.
    W3  Deckel gerissen, Gesamtgrenze frei: Der gültige Code einer sauberen Herkunft kommt über die Bremse durch.
-   W4  Ursache: Bei Abweisung über `gesamt` wird die Herkunft nicht vermerkt (keine eigene Sperre, keine Stufe).
+   W4  Bei Abweisung über `gesamt` wird die Herkunft weiter nicht vermerkt (keine eigene Sperre, keine Stufe in der Ablage).
+   F5  NAT hinter voller Gesamtgrenze: acht abgewiesene Tippfehler lassen gültige Codes durch, erst der neunte macht hart,
+       höchstens für GRENZEN.anmelden.sperre.
 
-   Ändert eine spätere Korrektur das Verhalten, wird W2 rot und ist bewusst nachzuziehen.
    Aufruf: npx vitest run pruefungen/w124-deckel-herkunft.test.js
    ========================================================================== */
 
@@ -111,37 +113,52 @@ describe("W1/W3: gültige Codes anderer Herkünfte", () => {
   });
 });
 
-describe("W2: eine einzelne Herkunft reißt den Deckel, solange eine Flotte die Gesamtgrenze voll hält", () => {
-  it("danach wird der gültige Code einer unbeteiligten Herkunft abgewiesen", async () => {
+describe("W2: eine einzelne Herkunft reißt den Deckel nicht mehr, auch wenn eine Flotte die Gesamtgrenze voll hält", () => {
+  it("die Herkunft wertet 9 je Sperre aus, der Deckel hält, der gültige Code einer fremden Herkunft geht durch", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     let t = await flotteGleichmaessig(T0);
+    const start = t;
     const angreifer = "10.124.2.1", ka = kennungVon(angreifer);
-    let runden = 0, nachfuellen = 0, kurz = 0;
-    for (; runden < 400 && S.gueltigeDurchlassen("a:w124-unbeteiligt"); runden++) {
+    const sperre = S.GRENZEN.anmelden.sperre * 1000;
+    let runden = 0, ausgewertet = 0, kurz = 0;
+    /* Ohne Pause: zehn Versuche je Runde, nach Retry-After (1–2 s) die nächste, über eine Sperrdauer hinaus. */
+    for (; t - start < sperre + 100 * 1000; runden++) {
       vi.setSystemTime(t);
-      nachfuellen += await flotteFuellt();          // die Flotte ersetzt, was herausgefallen ist
+      await flotteFuellt();
       let ra = 0;
-      while (S.gueltigeDurchlassen(ka)) {
+      for (let i = 0; i < 10; i++) {
+        if (S.gueltigeDurchlassen(ka)) ausgewertet++;
         const r = await anmelden(angreifer, unbekannt());
-        expect(r.status, "jeder Versuch des Angreifers wird über die Gesamtgrenze abgewiesen").toBe(429);
+        expect(r.status, "jeder Versuch des Angreifers wird abgewiesen").toBe(429);
         ra = r.retryAfter;
       }
       if (ra <= 2) kurz++;
+      expect(S.gueltigeDurchlassen("a:w124-unbeteiligt"), `Deckel hält (Runde ${runden})`).toBe(true);
       t += Math.max(1, ra) * 1000 + 1;
     }
-    expect(S.gueltigeDurchlassen("a:w124-unbeteiligt"), "Deckel gerissen").toBe(false);
-    expect(runden, "rund 1201 / 9 Runden einer Herkunft").toBeLessThanOrEqual(135);
-    expect(kurz, "die Wartezeit über `gesamt` ist kurz (1–2 s)").toBe(runden);
-    expect(t - T0, "alles im selben Fenster des Deckels").toBeLessThan(2 * FENSTER);
-    /* Die Herkunft des Angreifers hat keine eigene Sperre (W4): Die Bremse vermerkt sie bei `gesamt` nicht. */
+    expect(kurz, "die Wartezeit über `gesamt` bleibt kurz (1–2 s)").toBe(runden);
+    expect(runden).toBeGreaterThan(130);
+    expect(ausgewertet, "zwei Sperren zu je 9 ausgewerteten Sperrversuchen").toBe(18);
+    /* W4: weiterhin keine eigene Sperre der Herkunft in der Ablage. */
     const s = (await import("../server/lib/ablage.mjs")).getStore({ name: "centric-takt", consistency: "strong" });
     expect(await s.get(`sperre:anmelden:${ka}`, { type: "json" })).toBeFalsy();
-    /* Wirkung: Ein gültiger Code einer unbeteiligten Herkunft wird abgewiesen. */
     vi.setSystemTime(t);
     await flotteFuellt();
-    const legit = await anmelden("10.124.2.99", await gueltig());
-    expect(legit.status, "Verfügbarkeitsschwäche: gültiger Code abgewiesen").toBe(429);
-    /* Kennzahlen für die Analyse. */
-    console.log(`W124: Runden ${runden}, Flotte nachgefüllt ${nachfuellen} (plus 400 zu Beginn), Zeit ${Math.round((t - T0) / 1000)} s`);
+    expect((await anmelden("10.124.2.99", await gueltig())).status, "gültiger Code einer fremden Herkunft").toBe(200);
+  });
+});
+
+describe("F5: NAT hinter voller Gesamtgrenze", () => {
+  it("acht abgewiesene Tippfehler: gültige Codes gehen durch; der neunte macht hart, höchstens für die Sperrdauer", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(T0);
+    await flotteFuellt();
+    const nat = "10.124.5.1";
+    for (let i = 0; i < 8; i++) expect((await anmelden(nat, unbekannt())).status).toBe(429);
+    expect((await anmelden(nat, await gueltig())).status, "nach acht abgewiesenen: durchlässig").toBe(200);
+    expect((await anmelden(nat, unbekannt())).status).toBe(429);
+    expect((await anmelden(nat, await gueltig())).status, "neunter: hart").toBe(429);
+    vi.setSystemTime(T0 + S.GRENZEN.anmelden.sperre * 1000 + 1);
+    expect((await anmelden(nat, await gueltig())).status, "nach der Sperrdauer wieder durchlässig").toBe(200);
   });
 });

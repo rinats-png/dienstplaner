@@ -215,7 +215,7 @@ nicht mehr aus. Gültige Anmeldungen zählen nicht und nehmen auch keine Fehlver
 
 Wer während einer Sperre weiter rät, wird weiter gezählt: mehr als acht abgewiesene Anfragen in derselben Sperre, und diese Herkunft ist bis
 zum Ende der Sperre auch für gültige Codes gesperrt (höchstens 17 Rateversuche je Sperre: acht frei und neun Sperrversuche, deren neunter noch ausgewertet wird; W123). Bei mehr als 1200 abgewiesenen
-Anfragen je fünf Minuten im ganzen Dienst (jede Herkunft trägt höchstens neun je Sperre bei; das gilt nur, solange die Dienstgrenze nicht voll ist: Weist die Bremse über `gesamt` oder die Notbremse ab, endet die gezählte Sperre schon nach ab 1 s, die Zählung je Herkunft beginnt neu, und auch eine einzelne Herkunft kann den Deckel füllen) gilt die
+Anfragen je fünf Minuten im ganzen Dienst (jede Herkunft trägt höchstens neun je Sperre bei, eine einzelne reißt den Deckel nicht: Weist die Bremse über `ziel`, `gesamt` oder die Notbremse ab, endet die gezählte Sperre der Herkunft frühestens nach `GRENZEN.anmelden.sperre` (300 s), auch wenn die Abweisung nur 1 s Wartezeit meldet; W125) gilt die
 Durchlässigkeit für niemanden mehr, bis das Fenster endet: Der Dienst steht dann unter verteiltem Raten. Betreibercodes behalten die volle
 Bremse. Die Last je Code (20 Anmeldungen in fünf Minuten) und je Betrieb bleibt begrenzt. Die Zähler der Sperrversuche liegen im
 Prozessspeicher (ein Prozess je Container). Gleichzeitige Anfragen ändern daran nichts: Ein gültiger Code wartet, bis die Fehlversuche, die
@@ -236,7 +236,7 @@ genau. Für Lastgrenzen und den Notbetrieb ist das hingenommen und wird nicht um
 Sperrversuche (1200 je 5 min). Er kommt aber je festem Fenster nicht über seine Grenze, und die Stundensumme bleibt gleich.
 
 W120: Die Lastbremse `anmelden-code` greift erst nach einem gültigen Code. Sie bremst kein Raten, deshalb ist ihre gewichtete Zählung
-kein Raterisiko. Die Obergrenzen für das Raten (17 je Sperre und Herkunft, höchstens 19 212 je Stunde im ganzen Dienst; die Grenze je Herkunft nur, solange die Dienstgrenze nicht voll ist) und ihre
+kein Raterisiko. Die Obergrenzen für das Raten (17 je Sperre und Herkunft, höchstens 19 212 je Stunde im ganzen Dienst; seit W125 auch bei voller Dienstgrenze) und ihre
 Einordnung zur Code-Entropie stehen in `SICHERHEIT.md`, „Verbleibende Risiken“ Nr. 6. Gepinnt sind sie durch
 `pruefungen/w120-code-raten.test.js`.
 

@@ -51,3 +51,12 @@ Herkünfte. Den Normalweg ändert sie nicht, sie braucht keine Ablage und ist vo
 
 Was bleibt, ist der gewollte Ausnahmezustand: Ab rund 134 Herkünften (bei IPv6 billig) laufen gültige Codes wieder über die
 Bremse. Das ist im Betriebshandbuch beschrieben.
+
+## 5. Umgesetzt (W125, Variante A)
+
+`sperrversuchZaehlen(k, wartet, { ohneEigeneSperre })`: Bei einer Abweisung über `ziel`, `gesamt` oder die Notbremse endet die
+gezählte Sperre frühestens nach `GRENZEN.anmelden.sperre`. Eine Abweisung über die eigene Sperre behält deren Restlaufzeit, ist
+also nicht strenger. Belegt im W124-Test: Dieselbe Herkunft kommt auf 18 ausgewertete Sperrversuche in zwei Sperren, der Deckel
+hält, und der gültige Code einer fremden Herkunft geht durch (200). Der F5-Fall (NAT) bleibt grün. **Rückweg zu ALT:** Geändert
+ist nur der Prozessspeicher (`sperrStand`, `hartBis`), es gibt keinen Ablageschlüssel und kein Datenformat. Ein Rückweg auf ALT
+stellt mit dem Neustart des Containers das alte Verhalten her, ohne Nacharbeit.
