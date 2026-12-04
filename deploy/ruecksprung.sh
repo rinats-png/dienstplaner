@@ -8,9 +8,12 @@
 #    1. Ziel = der eine Eintrag "vorherig" in FREIGEGEBENE-IMAGES.md.
 #       Keiner da, gesperrt oder Prüfung fehlgeschlagen → verweigert, R0.
 #    2. digest-pruefen.sh für das Ziel (Liste, Sperre, lokal, Label).
-#    3. .env sichern (.env.vor-ruecksprung-<UTC>), IMAGE_DIGEST setzen.
+#    3. Härtung der aufgelösten Konfiguration mit dem Ziel prüfen (haertung-pruefen.sh config,
+#       W88 F14e); Abweichung → verweigert, nichts geändert. Dann .env sichern
+#       (.env.vor-ruecksprung-<UTC>), IMAGE_DIGEST setzen.
 #    4. docker compose up -d --pull never <dienst>   (nie ein Pull)
-#    5. warten auf healthy, laufende Bild-ID mit dem Ziel vergleichen.
+#    5. warten auf healthy, laufende Bild-ID mit dem Ziel vergleichen,
+#       Härtung im Container prüfen (haertung-pruefen.sh container).
 #    6. Protokoll: betrieb-protokoll.log
 #
 #  --trocken   zeigt nur, was geschähe; ändert weder .env noch Container
@@ -105,6 +108,13 @@ if [[ "$bisher" == "$ziel" ]]; then
   warnung "IMAGE_DIGEST steht bereits auf $ziel — Container wird trotzdem abgeglichen."
 fi
 
+if ! IMAGE_DIGEST="$ziel" "$FREIGABE_SKRIPT_VERZ/haertung-pruefen.sh" config; then
+  fehler "Rücksprung verweigert: Härtung der aufgelösten Konfiguration weicht ab (F14e). Nichts geändert."
+  fehler "$R0_HINWEIS"
+  protokoll "verweigert: haertung config nach=$ziel"
+  exit 3
+fi
+
 cp -p "$envdatei" "$sicherung"
 neu="$(mktemp "$CENTRIC_VERZ/.env.neu.XXXXXX")"
 trap 'rm -f "$neu"' EXIT
@@ -159,6 +169,8 @@ lauf_id="$(docker inspect --format '{{.Image}}' "$CENTRIC_DIENST" 2>/dev/null ||
 if [[ -z "$soll_id" || "$lauf_id" != "$soll_id" ]]; then
   fehlschlag "laufendes Bild $lauf_id ist nicht das Ziel $ref ($soll_id)"
 fi
+"$FREIGABE_SKRIPT_VERZ/haertung-pruefen.sh" container ||
+  fehlschlag "Härtung des gestarteten Containers weicht ab (F14e)"
 
 protokoll "erfolgreich nach=$ziel bild-id=$lauf_id"
 hinweis "Rücksprung erfolgreich: $CENTRIC_DIENST läuft healthy auf $ziel"

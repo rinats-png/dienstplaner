@@ -74,6 +74,11 @@ case "$1" in
       *) echo "stub: unbekanntes Format $fmt" >&2; exit 9 ;;
     esac ;;
   inspect)
+    if [[ "$2" != --format ]]; then  # W88 F14e: docker inspect <dienst> als JSON
+      if [[ -f "$z/haertung_container_abweichung" ]]; then ro=false; else ro=true; fi
+      printf '[{"Name":"/centric-dp-web","State":{"Running":true},"Config":{"User":"1000:1000","Env":["NODE_ENV=production"]},''"HostConfig":{"ReadonlyRootfs":%s,"CapDrop":["ALL"],"CapAdd":null,"Privileged":false,"SecurityOpt":["no-new-privileges:true"],''"Tmpfs":{"/tmp":""},"PortBindings":{}},"Mounts":[{"Type":"bind","Source":"%s/data","Destination":"/data","RW":true},''{"Type":"bind","Source":"%s/zustand","Destination":"/zustand","RW":true}]}]' "$ro" "$CENTRIC_VERZ" "$CENTRIC_VERZ"
+      exit 0
+    fi
     fmt="$3"; c="$z/container"
     if [[ -f "$z/inspect_fehler" ]]; then echo "permission denied while trying to connect" >&2; exit 1; fi
     [[ -f "$z/inspect_warnung" ]] && echo 'WARNING: Error loading config file: "/root/.docker/config.json"' >&2
@@ -118,6 +123,9 @@ case "$1" in
         [[ -f "$z/neustart_spaeter" ]] && echo 0 >"$z/spaet_zaehler"
         [[ -f "$z/verschwindet_nach_stop" ]] && rm -f "$c/status"
         true ;;
+      config)
+        if [[ -f "$z/haertung_abweichung" ]]; then ro=false; else ro=true; fi
+        printf '{"services":{"centric-dp-web":{"user":"1000:1000","read_only":%s,"tmpfs":["/tmp"],"cap_drop":["ALL"],''"security_opt":["no-new-privileges:true"],"environment":{"NODE_ENV":"production"},"volumes":[''{"type":"bind","source":"%s/data","target":"/data"},{"type":"bind","source":"%s/zustand","target":"/zustand"}]}}}' "$ro" "$CENTRIC_VERZ" "$CENTRIC_VERZ" ;;
       *) echo "stub: compose $1 nicht nachgebildet" >&2; exit 9 ;;
     esac ;;
   stop)
@@ -500,6 +508,18 @@ describe.skipIf(!BASH)("ruecksprung.sh", { timeout: 60_000 }, () => {
     expect(readFileSync(path.join(stubDir, "container", "image"), "utf8").trim()).toBe(ID_A);
     expect(protokoll()).toMatch(new RegExp(`start von=${B} nach=${A}`));
     expect(protokoll()).toMatch(/erfolgreich/);
+    expect(protokoll()).toMatch(/haertung config ok[\s\S]*haertung container ok/);
+  });
+
+  it("W88 F14e: Härtung der aufgelösten Konfiguration weicht ab → verweigert, .env und Container unverändert", () => {
+    writeFileSync(path.join(stubDir, "haertung_abweichung"), "");
+    const r = lauf("ruecksprung.sh");
+    expect(r.code, r.alles).toBe(3);
+    expect(r.alles).toMatch(/keine Umschaltung/);
+    expect(lesen(".env")).toContain(`IMAGE_DIGEST=${B}`);
+    expect(aufrufe()).not.toMatch(/ up -d /);
+    expect(readFileSync(path.join(stubDir, "container", "image"), "utf8").trim()).toBe(ID_B);
+    expect(protokoll()).toMatch(/verweigert: haertung config/);
   });
 
   it("--trocken ändert nichts: keine .env-Änderung, kein compose, kein Protokoll", () => {

@@ -67,6 +67,11 @@ case "$1" in
       *) echo "stub: unbekanntes Format $fmt" >&2; exit 9 ;;
     esac ;;
   inspect)
+    if [[ "$2" != --format ]]; then  # W88 F14e: docker inspect <dienst> als JSON
+      if [[ -f "$z/haertung_container_abweichung" ]]; then ro=false; else ro=true; fi
+      printf '[{"Name":"/centric-dp-web","State":{"Running":true},"Config":{"User":"1000:1000","Env":["NODE_ENV=production"]},''"HostConfig":{"ReadonlyRootfs":%s,"CapDrop":["ALL"],"CapAdd":null,"Privileged":false,"SecurityOpt":["no-new-privileges:true"],''"Tmpfs":{"/tmp":""},"PortBindings":{}},"Mounts":[{"Type":"bind","Source":"%s/data","Destination":"/data","RW":true},''{"Type":"bind","Source":"%s/zustand","Destination":"/zustand","RW":true}]}]' "$ro" "$CENTRIC_VERZ" "$CENTRIC_VERZ"
+      exit 0
+    fi
     fmt="$3"; c="$z/container"
     if [[ ! -f "$c/status" ]]; then echo "Error: No such object: $4" >&2; exit 1; fi
     case "$fmt" in
@@ -94,6 +99,9 @@ case "$1" in
         if [[ -f "$z/health_nach_up" && "$dg" == "$(cat "$z/neues_digest" 2>/dev/null)" ]]; then cp "$z/health_nach_up" "$c/health"; else echo healthy >"$c/health"; fi
         if [[ -f "$z/schreibt_nach_up" ]]; then mkdir -p "$proj/data/centric"; echo neu >"$proj/data/centric/neu.json"; fi ;;
       stop) echo exited >"$c/status" ;;
+      config)
+        if [[ -f "$z/haertung_abweichung" ]]; then ro=false; else ro=true; fi
+        printf '{"services":{"centric-dp-web":{"user":"1000:1000","read_only":%s,"tmpfs":["/tmp"],"cap_drop":["ALL"],''"security_opt":["no-new-privileges:true"],"environment":{"NODE_ENV":"production"},"volumes":[''{"type":"bind","source":"%s/data","target":"/data"},{"type":"bind","source":"%s/zustand","target":"/zustand"}]}}}' "$ro" "$CENTRIC_VERZ" "$CENTRIC_VERZ" ;;
       *) echo "stub: compose $1 nicht nachgebildet" >&2; exit 9 ;;
     esac ;;
   stop) echo exited >"$z/container/status" ;;
@@ -218,6 +226,7 @@ describe.skipIf(!BASH)("deploy.sh gegen Docker-Stub", { timeout: 180000 }, () =>
     expect(a).not.toMatch(/^pull /m);                         // Bild lag lokal: kein Pull
     expect(a).toMatch(/run .*--network none .*-v [^ ]*data:\/data:ro/);
     expect(protokoll()).toMatch(/erfolgreich digest=sha256:a{64}/);
+    expect(protokoll()).toMatch(/haertung config ok[\s\S]*haertung container ok/);
   });
 
   it("S-6: mit CENTRIC_KOPIEN_SCHLUESSEL liegt die vorige .env nur verschlüsselt (.tar.gpg, 600), entschlüsselbar; ohne wie bisher", () => {
@@ -267,6 +276,29 @@ describe.skipIf(!BASH)("deploy.sh gegen Docker-Stub", { timeout: 180000 }, () =>
     const r = lauf([A]);
     expect(r.code, r.alles).toBe(1);
     expect(containerStatus()).toBe("exited");
+    expect(protokoll()).toMatch(/fehlgeschlagen, R0 erreicht/);
+    expect(aufrufe()).not.toContain("exec -i");
+  });
+
+  it("W88 F14e: aufgelöste Konfiguration weicht ab → Abbruch vor jedem Wechsel (kein Stop, .env unverändert)", () => {
+    setze("haertung_abweichung");
+    const r = lauf([A]);
+    expect(r.code, r.alles).toBe(4);
+    expect(r.alles).toMatch(/keine Umschaltung/);
+    expect(env()).toBe(ENV_START);
+    expect(containerStatus()).toBe("running");
+    expect(containerBild()).toBe(ID_B);
+    expect(aufrufe()).toMatch(/ config --format json$/m);
+    expect(aufrufe()).not.toMatch(/ stop centric-dp-web| up -d /);
+    expect(protokoll()).toMatch(/haertung config ABWEICHUNG/);
+  });
+
+  it("W88 F14e: gestarteter Container weicht ab → R0", () => {
+    setze("haertung_container_abweichung");
+    const r = lauf([A]);
+    expect(r.code, r.alles).toBe(1);
+    expect(containerStatus()).toBe("exited");
+    expect(protokoll()).toMatch(/haertung container ABWEICHUNG/);
     expect(protokoll()).toMatch(/fehlgeschlagen, R0 erreicht/);
     expect(aufrufe()).not.toContain("exec -i");
   });

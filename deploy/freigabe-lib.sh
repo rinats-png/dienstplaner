@@ -217,6 +217,16 @@ bild_id() {
   docker image inspect --format '{{.Id}}' "$1" 2>/dev/null || true
 }
 
+# Die eine Dateiliste aller Deploy- und Rückweg-Skripte (W88, F14e): compose.yml und — wie im
+# Compose-Aufruf von docs/acc45/ABLAUF-E8-DEPLOY.md — compose.override.yml, falls vorhanden.
+# Vorher fehlte die Override-Datei: ein dort gesetzter Bildverweis oder Mount blieb unsichtbar.
+compose_dateien() {
+  printf '%s\n' "$CENTRIC_VERZ/compose.yml"
+  if [[ -f "$CENTRIC_VERZ/compose.override.yml" ]]; then printf '%s\n' "$CENTRIC_VERZ/compose.override.yml"; fi
+}
+
 compose() {
-  docker compose --project-directory "$CENTRIC_VERZ" -f "$CENTRIC_VERZ/compose.yml" "$@"
+  local datei args=()
+  while IFS= read -r datei; do args+=(-f "$datei"); done < <(compose_dateien)
+  docker compose --project-directory "$CENTRIC_VERZ" "${args[@]}" "$@"
 }

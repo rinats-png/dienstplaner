@@ -277,6 +277,15 @@ Alle Variablen stehen in `.env.example` (die optionalen auskommentiert, Prüf-Va
 - **Weg:** nur freigegebene Digests. Von Hand: [BEREITSTELLUNG.md](../BEREITSTELLUNG.md) Schritt 3; automatisiert:
   `deploy/deploy.sh` mit Freigabe in der GitHub-Umgebung `produktion`
   ([DEPLOY-AUTOMATISIERUNG.md](DEPLOY-AUTOMATISIERUNG.md)). Immer zuerst Trockenlauf.
+- **Digest-Vorgabe vorläufig ausgesetzt (F14a, [ENTSCHEIDUNG-BETREIBER-2026-12-04-1900.md](acc45/ENTSCHEIDUNG-BETREIBER-2026-12-04-1900.md)).**
+  Bis zur Umstellung auf reproduzierbare, attestierte Registry-Images wird weiter auf dem VPS gebaut. Jede Auslieferung
+  wird mit der Vorlage in [ABLAUF-E8-DEPLOY.md](acc45/ABLAUF-E8-DEPLOY.md) Abschnitt 11 protokolliert (Quellcommit,
+  Basisimage, Image-ID, „Registry-Digest: keiner (lokal gebaut)“, Prüfergebnisse, Rückweg). Ein lokal gebautes Bild heißt
+  nie „Registry-verifiziert“.
+- **Härtung vor der Umschaltung und nach dem Start (F14e):** `deploy/haertung-pruefen.sh config` bzw. `… container`
+  gegen `deploy/haertung-soll.json`; `deploy.sh` und `ruecksprung.sh` rufen beides selbst auf. Bei Abweichung keine
+  Umschaltung. Alle Skripte laden `compose.yml` und, falls vorhanden, `compose.override.yml` (`compose()` in
+  `deploy/freigabe-lib.sh`).
 - **Vor Deploy prüfen: Offline-Warteschlangen (Stand 181b4fe/ba5f7c5, [WP-18-NACHWEIS.md](acc45/WP-18-NACHWEIS.md) 9.3).**
   Der Inhaber der Offline-Stempel-Warteschlange ändert sich für Konto-Sitzungen mit Funktionsrolle, für alle Sitzungen in
   Betrieben mit rein numerischer Raum-ID und für alte Code-Sitzungen ohne Betriebsnummer. Offline erfasste Stempel mit
