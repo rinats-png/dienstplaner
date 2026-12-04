@@ -249,6 +249,31 @@ export function preisfelderHerausnehmen(schritte, ablage) {
   return aus;
 }
 
+/* Personenstempel (W52 Nacharbeit 2, Befund 2; dokumentierte Abweichung B-6 in erstleitung-bestand-differenz.test.js):
+   Seit b73b51b3 setzt der Server jeder NEUEN Person (und bei Rollenwechsel zur Planung, Namensänderung, geleertem
+   Austritt) immer den Serverstempel `angelegtAm` — ohne Schalter, fail-closed für das Mindestalter der Lohnfreigabe.
+   Genau dieses Feld wird hier VOR dem Maskieren und Verdichten aus jeder Person (Eintrag einer Liste `personen`)
+   herausgenommen und mit seinem Wert gezählt; der Test prüft Form und Herkunft ausdrücklich. Jedes andere Vorkommen
+   bleibt stehen und lässt den Vergleich scheitern. In der Basis gibt es das Feld nicht. */
+export const PERSONENSTEMPEL = "angelegtAm";
+export function personenstempelHerausnehmen(schritte, ablage) {
+  const aus = [];
+  const geh = (y) => {
+    if (Array.isArray(y)) { for (const v of y) geh(v); return; }
+    if (!istObjekt(y)) return;
+    if (Array.isArray(y.personen))
+      for (const p of y.personen)
+        if (istObjekt(p) && Object.prototype.hasOwnProperty.call(p, PERSONENSTEMPEL)) {
+          aus.push(p[PERSONENSTEMPEL]);
+          delete p[PERSONENSTEMPEL];
+        }
+    for (const v of Object.values(y)) geh(v);
+  };
+  geh(ablage);
+  for (const st of schritte) geh(st.rumpf);
+  return aus;
+}
+
 export function maskieren(x, register, tage = tagesangaben(), anker = wochenanker()) {
   const geh = (y) => {
     if (typeof y === "string") return maskeText(y, register, tage);
@@ -481,11 +506,12 @@ export async function lauf({ wurzel, schalter, meldung = () => {} }) {
       const ablage = abbildDifferenz(vorher, nachher);
       const p21 = p21Herausnehmen(schritte, ablage);
       const b5 = preisfelderHerausnehmen(schritte, ablage);
+      const b6 = personenstempelHerausnehmen(schritte, ablage);
       const m = maskieren({ schritte, ablage }, register);
       const uhr = m.ablage.filter(uhrgetrieben).length;
       if (uhr) meldung(`    ${uhr} Schreibvorgang/-vorgänge nach der Uhr herausgenommen (UHRGETRIEBEN)`);
       m.ablage = m.ablage.filter((e) => !uhrgetrieben(e)).map((e) => JSON.stringify(e)).sort().map((e) => JSON.parse(e));
-      ergebnis[name] = { klasse, ...m, p21, b5 };
+      ergebnis[name] = { klasse, ...m, p21, b5, b6 };
     }
 
     /* ---------------- Betreiber der Konsole (eigener Raum) ---------------- */
