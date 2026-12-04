@@ -14,9 +14,11 @@
      gleich  Statuscodes, Antwortrümpfe, angelegte/geänderte/entfernte
              Ablagedateien (Bestand, Zugänge, Sitzungen, Protokoll, Marken,
              Sicherungen) müssen der Basis entsprechen — bis auf die unten
-             einzeln benannten, dokumentierten Abweichungen (B-1, B-2, B-4, B-5;
+             einzeln benannten, dokumentierten Abweichungen (B-1, B-2, B-4, B-5, B-6;
              B-4 = Fachprüfungsbericht der Wiederherstellung, P2-21/PR #419;
-             B-5 = Preisversion neuer Betriebe, Preisentscheidung 03.12.2026).
+             B-5 = Preisversion neuer Betriebe, Preisentscheidung 03.12.2026;
+             B-6 = Serverstempel `angelegtAm` neuer Personen, W52 Nacharbeit 2
+             Befund 2, Bericht 04.12. 09:00 Nr. 1 — fail-closed, ohne Schalter).
      kipp    die Vorgänge, die einen Betrieb auf das strenge Regime stellen,
              werden ausdrücklich geprüft (Marke, Wirkung).
    Dazu B-3 (Oberfläche, ohne Server): der bisherige Ablauf für die erste
@@ -115,8 +117,25 @@ function preisfelder(szenario, x) {
   delete x.b5;
 }
 
+/** B-6 (W52 Nacharbeit 2, Befund 2; Bericht 04.12. 09:00 Nr. 1): Jede neue Person trägt den Serverstempel `angelegtAm`
+ *  (immer, ohne Schalter — fail-closed für das Mindestalter der Lohnfreigabe). Der Lauf nimmt genau dieses Feld der
+ *  Personen vor dem Maskieren heraus (personenstempelHerausnehmen); hier wird geprüft, dass jeder Wert eine ISO-Zeit
+ *  des Servers aus diesem Lauf ist und dass das Feld sonst nirgends mehr steht. Der Rest bleibt byte-gleich zur Basis. */
+const ISO_ZEIT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+const LAUF_BEGINN = Date.now();
+function personenstempel(szenario, x) {
+  for (const v of x.b6 || []) {
+    expect(v, `${szenario}: B-6 Form`).toMatch(ISO_ZEIT);
+    const t = Date.parse(v);
+    expect(t >= LAUF_BEGINN - 60_000 && t <= Date.now(), `${szenario}: B-6 Serverzeit dieses Laufs (${v})`).toBe(true);
+  }
+  delete x.b6;
+  expect(JSON.stringify(x), `${szenario}: B-6 nur an Personen`).not.toContain("\"angelegtAm\"");
+}
+
 function bereinigt(szenario, ist) {
   const x = kopie(ist);
+  personenstempel(szenario, x);
   preisfelder(szenario, x);
   ohneStrengAngabe(szenario, x);
   bindungBeimUmschluesseln(szenario, x);
@@ -129,6 +148,7 @@ const schritt = (e, name) => { const s = e.schritte.find((x) => x.schritt === na
 /** Für die Kipp-Szenarien: die bekannte Marke, Vermerk und Kennzeichen herausnehmen — der Rest muss der Basis gleichen. */
 function ohneRegime(x) {
   const y = kopie(x);
+  personenstempel("kipp", y);
   preisfelder("kipp", y);
   fachpruefungsbericht("kipp", y);                                          // B-4: in den Kipp-Szenarien ohne Wiederherstellung leer
   y.ablage = y.ablage.filter((a) => !/^centric\/erstleitung-regime:/.test(a.schluessel)).map((a) => {
