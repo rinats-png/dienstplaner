@@ -223,6 +223,32 @@ describe("(b) Z10 an, Ablösebuch nicht wirksam: der Weg ist geschlossen (fail-c
     const a = await anmelden("T4", totp(F.T4.geheimnis));
     expect(a.status, a.roh).toBe(200);
   }, LIMIT);
+
+  /* W51 (Betreiberentscheidung 04.12. nach 09:00, Nr. 3): Z10 erst nach wirksamer, GEPRÜFTER Widerrufbuch-Sicherung —
+     fehlt ein Sicherungsnachweis oder widerspricht er sich: fail-closed (503), kein Fall, Anmeldung wie immer. */
+  it.each([
+    ["Probe-Status fehlt", "widerrufbuch-probe-status.json", null],
+    ["Sicherungsstatus fehlt", "widerrufbuch-status.json", null],
+    ["Sicherungsstatus widersprüchlich (ok, aber fehlend 1)", "widerrufbuch-status.json", { fehlend: 1 }],
+    ["Probe gescheitert", "widerrufbuch-probe-status.json", { ergebnis: "fehler", code: 1 }],
+  ])("Sicherungsnachweis: %s → 503, kein Fall", async (_, datei, aenderung) => {
+    const pfad = path.join(path.dirname(String(process.env.CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS)), datei);
+    const alt = await readFile(pfad, "utf8");
+    try {
+      if (aenderung) await writeFile(pfad, JSON.stringify({ ...JSON.parse(alt), ...aenderung }));
+      else await rm(pfad);
+      for (const aktion of AKTIONEN) {
+        weiter();
+        const r = await anfrage(rumpfFuer("T4", aktion));
+        expect(r.status, `${aktion}: ${r.roh}`).toBe(503);
+        expect(r.fall).toBeUndefined();
+        expect(r.freigabe).toBeUndefined();
+      }
+    } finally { await writeFile(pfad, alt); }
+    expect(await fallVon("T4")).toBeNull();
+    const a = await anmelden("T4", totp(F.T4.geheimnis));
+    expect(a.status, a.roh).toBe(200);
+  }, LIMIT);
 });
 
 describe("(a) Z10 wirksam an: Betreiberkonten und Betreiberbereich vollständig ausgeschlossen", () => {
@@ -468,6 +494,16 @@ describe("Low-1 (Opus-Review zu c36e2c92): /einrichten zeigt Z10 nur als bereit,
         expect(z10(u).betriebsbereit).toBe(false);
         expect(warnZ10(u)).toMatch(/CENTRIC_ABLOESEBUCH=true fehlt/);
       } finally { process.env.CENTRIC_ABLOESEBUCH = "true"; }
+
+      /* W51: ohne geprüfte Widerrufbuch-Sicherung (Probe fehlt) nicht bereit, mit eigener Warnung. */
+      const probe = path.join(path.dirname(String(process.env.CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS)), "widerrufbuch-probe-status.json");
+      const alt = await readFile(probe, "utf8");
+      await rm(probe);
+      try {
+        const u = await umgebung();
+        expect(z10(u).betriebsbereit).toBe(false);
+        expect(warnZ10(u)).toMatch(/Widerrufbuch-Sicherung nicht nachgewiesen \(probe-fehlt\)/);
+      } finally { await writeFile(probe, alt); }
 
       expect(z10(await umgebung()).betriebsbereit).toBe(true);
     } finally {

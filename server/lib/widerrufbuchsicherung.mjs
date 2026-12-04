@@ -227,6 +227,73 @@ export async function widerrufbuchSicherungPruefen({ jetzt = Date.now() } = {}) 
 }
 
 /* --------------------------------------------------------------------------
+   W51: Sicherungsnachweis für Z10 (Betreiberentscheidung 04.12. nach 09:00, Nr. 3)
+   „Z10 erst nach wirksamer, geprüfter Widerrufbuch-Sicherung. Fehlt ein Status oder widerspricht er sich, gilt das
+   fail-closed für Z10.“ Anders als /gesund (nur Warnung, die Anmeldung bleibt) schließt dieser Nachweis allein den
+   Verlustweg (kontowiederherstellung-zugang.mjs) und meldet /einrichten „nicht bereit“. Gelesen werden die Statusdatei
+   des Jobs (CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS) und die der monatlichen Probe daneben (widerrufbuch-probe.sh).
+   Nur Gründe als Kürzel nach außen — keine Pfade, keine Kennungen.
+   -------------------------------------------------------------------------- */
+/** Statusdatei der Probe (widerrufbuch-probe.sh), im selben Ordner wie die des Jobs. */
+export const PROBE_STATUS_DATEI = "widerrufbuch-probe-status.json";
+/** Die Probe läuft monatlich (am 5.); länger als 35 Tage ohne bestandene Probe = mindestens ein Lauf fehlt. */
+export const PROBE_HOECHSTALTER_TAGE = 35;
+/** Spielraum für Uhrabweichung zwischen Job und Server. */
+const ZUKUNFT_MS = 5 * 60000;
+const VOLLER_NACHWEIS = "check+liste+rueckholung+siegel";
+const istZahl = (x) => Number.isInteger(x) && x >= 0;
+const istId = (x) => typeof x === "string" && /^[0-9a-f]{8,64}$/.test(x);
+const zeitVon = (x) => (typeof x === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(x) ? Date.parse(x) : NaN);
+
+/**
+ * Reine Bewertung beider Nachweise (feste Uhr in den Prüfungen). null = Datei fehlt oder ist nicht lesbar.
+ * @param {any} st  Status des Jobs  @param {any} pr  Status der Probe  @param {{jetzt: number}} o
+ * @returns {{ok: true}|{ok: false, grund: string}}
+ */
+export function nachweisLage(st, pr, { jetzt }) {
+  const nein = (grund) => ({ ok: false, grund });
+  if (st === null || st === undefined) return nein("status-fehlt");
+  if (!istMap(st) || st.art !== "widerrufbuch" || typeof st.ergebnis !== "string") return nein("status-widerspruch");
+  if (st.ergebnis !== "ok") return nein("status-nicht-ok");
+  const zeit = zeitVon(st.zeit);
+  if (!Number.isFinite(zeit) || zeitVon(st.letzte_erfolgreiche) !== zeit || zeit > jetzt + ZUKUNFT_MS
+    || !istId(st.snapshot_id) || !istZahl(st.snapshots) || st.snapshots < 1 || !istZahl(st.buecher) || st.buecher < 1
+    || st.fehlend !== 0 || st.nachweis !== VOLLER_NACHWEIS) return nein("status-widerspruch");
+  if (jetzt - zeit > SICHERUNG_WARNUNG_STUNDEN * 3600000) return nein("status-alt");
+  if (pr === null || pr === undefined) return nein("probe-fehlt");
+  if (!istMap(pr) || pr.art !== "widerrufbuch-probe" || typeof pr.ergebnis !== "string") return nein("probe-widerspruch");
+  if (pr.ergebnis !== "ok") return nein("probe-nicht-ok");
+  const pz = zeitVon(pr.zeit);
+  if (!Number.isFinite(pz) || pz > jetzt + ZUKUNFT_MS || !istZahl(pr.snapshots) || pr.snapshots < 1 || !istId(pr.neuester)
+    || pr.live_fehlend !== 0 || pr.gegenprobe_fehlend !== 0) return nein("probe-widerspruch");
+  if (jetzt - pz > PROBE_HOECHSTALTER_TAGE * 86400000) return nein("probe-alt");
+  return { ok: true };
+}
+
+/** @type {((datei: string) => Promise<any>)|undefined} */
+let nachweisLeserFn;
+/**
+ * Leser der Statusdateien ersetzen (nur Prüfungen: Läufe mit gedrehter Uhr stellen den stündlichen Job nach,
+ * pruefungen/hilfen/abloesebuch-wirksam.mjs). `undefined` stellt das Lesen der Datei wieder her. Bewertet wird immer
+ * mit nachweisLage — der Leser liefert nur Inhalte (null = fehlt).
+ * @param {((datei: string) => Promise<any>)|undefined} fn
+ */
+export function nachweisLeser(fn) { nachweisLeserFn = fn; }
+
+/**
+ * Für Z10 und /einrichten: beide Statusdateien lesen und bewerten. Ohne CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS:
+ * „status-fehlt“ (fail-closed).
+ * @param {{jetzt?: number}} [o]
+ */
+export async function z10Sicherungsnachweis({ jetzt = Date.now() } = {}) {
+  const datei = (process.env[STATUS_VARIABLE] || "").trim();
+  if (!datei) return { ok: false, grund: "status-fehlt" };
+  const lies = nachweisLeserFn
+    || (async (/** @type {string} */ p) => { try { return JSON.parse(await readFile(p, "utf8")); } catch { return null; } });
+  return nachweisLage(await lies(datei), await lies(path.join(path.dirname(datei), PROBE_STATUS_DATEI)), { jetzt });
+}
+
+/* --------------------------------------------------------------------------
    W13 (b): Rücksprung des Zustands erkennen (Start und /gesund)
    Der Job legt nach jeder erfolgreichen, nachgeprüften Sicherung eine Kopie der gesicherten Bücher neben seine
    Statusdatei (`<Ordner der Statusdatei>/widerrufbuch-letzte/`, nur HMAC-Kennungen, 0600). Fehlen im aktuellen Buch
