@@ -7,13 +7,18 @@
             gleicher Kennung (vorher 200).
    3. POST /api/stempel-korrektur: lb korrigiert pa direkt → selbstfreigabe: true.
    Gegenproben: eine andere Leitung (lc, andere Personalnummer) entscheidet ohne Kennzeichen bzw. mit 200.
-   Grenze (dokumentiert, nicht gebaut): Personalnummern werden nur getrimmt verglichen; „04711“ und „4711“ sind verschieden.
+   Grenze (dokumentiert, nicht gebaut): Personalnummern werden getrimmt und ohne Groß-/Kleinschreibung verglichen (W78 F4,
+   Opus 3b); „04711“ und „4711“ sind verschieden.
+   W78 F4 Nacharbeit (Opus 1): Über die Zeit von Leitung/Planung entscheidet nur, wessen Person und persönlicher Zugang mit
+   zweitem Faktor seit 30 Tagen bestehen — die Gegenproben-Leitungen lc und ld sind deshalb „alt“ eingerichtet
+   (entscheidende-alt.mjs); die Erwartungen bleiben unverändert.
    ========================================================================== */
 // zeit-ok: Tage relativ zum Berliner Heute (Z.heuteBerlin), keine feste Uhrzeit verglichen
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { ALT_ANGELEGT, alterZugang } from "./entscheidende-alt.mjs";
 
 const WIRT = "127.0.0.1:3000";
 const RAUM = "w67-zweitidentitaet";
@@ -31,9 +36,10 @@ const anfrage = async (pfad, { rumpf, token } = {}) => {
 const ROLLEN = { pa: "planer", lb: "leitung", lc: "leitung", ld: "leitung" };
 const PNR = { pa: "4711", lb: " 4711", lc: "0815", ld: "04711" };
 const person = (id) => ({ id, vorname: "Testperson", nachname: id.toUpperCase(), rolle: ROLLEN[id], bereich: "e1", status: "aktiv",
-  personalnummer: PNR[id], geburtstag: "1985-01-01", wochenstunden: 39, zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }] });
+  personalnummer: PNR[id], geburtstag: "1985-01-01", wochenstunden: 39, zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }], angelegtAm: ALT_ANGELEGT });
+const ZUGANG = {};
 const token = async (id) => (await sitzungAnlegen({ bestand: RAUM, name: `Testperson ${id.toUpperCase()}`, rolle: ROLLEN[id], person: id,
-  betrieb: 0, mandantId: "m1", einheit: null }, 2 * 3600 * 1000)).token;
+  betrieb: 0, mandantId: "m1", einheit: null, ...(ZUGANG[id] ? { konto: ZUGANG[id] } : {}) }, 2 * 3600 * 1000)).token;
 const mandant = async () => (await B.bestandLesen(laden(), RAUM)).bestand.mandanten[0];
 const stempel = (n) => ({ start: "06:02", startAm: `${tag(n)}T05:02:00.000Z`, ende: "14:01", endeAm: `${tag(n)}T13:01:00.000Z` });
 
@@ -63,6 +69,7 @@ beforeAll(async () => {
     einstellungen: { ruhezeit: 11 }, dienstarten: [{ id: "F", name: "Früh", start: "06:00", ende: "14:00", pause: 30 }],
     personen: Object.keys(ROLLEN).map(person), abweichungen, abwesenheiten: [], erfassung, einstempeln, anfragen: [], nachrichten: [] }] },
   { durch: "Pruefung" });
+  for (const id of ["lc", "ld"]) ZUGANG[id] = await alterZugang(laden, { raum: RAUM, person: id, rolle: ROLLEN[id] });
 }, 60000);
 afterAll(async () => { if (wurzel) await rm(wurzel, { recursive: true, force: true }); });
 

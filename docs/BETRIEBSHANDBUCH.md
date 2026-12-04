@@ -826,6 +826,19 @@ Koordinators. Kein Schalter — die Regel gilt immer.
 - **Bestand:** Ältere Korrekturen mit den Kennzeichen `selbstfreigabe` bzw. `selbstfreigabeMoeglich` (W67) bleiben unverändert
   und werden im Monatsabschluss weiter gezählt.
 - **Grenzen:** Die Klärung wird beim Stellen des Antrags festgestellt; kommt später eine zweite Person hinzu, entscheidet sie den
-  Antrag regulär (der Betreiberweg antwortet dann 409 `KEINE_KLAERUNG`). Eine **Selbstauskunft** (Tag ohne Stempel) einer
-  einzigen Leitung hat keinen Betreiberweg; sie bleibt offen (Vier-Augen, `VIER_AUGEN`). Die Monatsabschluss-Oberfläche zeigt
-  die Klärung im Text des Prüffalls beim Abschließen, nicht als eigenen Vermerk im Verlauf (keine neue Komponente).
+  Antrag regulär (der Betreiberweg antwortet dann 409 `KEINE_KLAERUNG`). Die Monatsabschluss-Oberfläche zeigt die Klärung im
+  Text des Prüffalls beim Abschließen, nicht als eigenen Vermerk im Verlauf (keine neue Komponente).
+- **Nacharbeit (Opus „ja nach Korrektur“):**
+  - *Neu angelegte oder umnummerierte Zweitidentität:* Über die Zeit einer Person, die selbst entscheidet (Leitung, Planung),
+    entscheidet nur, wessen Person (Serverstempel `angelegtAm`) **und** persönlicher Zugang mit eingerichtetem zweitem Faktor
+    (kein Platzhaltercode) seit mindestens 30 Tagen bestehen — wie bei der Lohnfreigabe. Sonst 403 `ENTSCHEIDENDE_NEU` beim
+    Genehmigen (Korrekturantrag, Selbstauskunft), bei der direkten Korrektur und beim Speichern der Ist-Zeit; für die
+    Ein-Personen-Erkennung zählt die Person nicht (Klärung, Betreiberweg). Eine geänderte Personalnummer beginnt die 30 Tage neu
+    (`angelegtAm` wird „jetzt“). Ohne Stempel (Altbestand) gilt eine Person als zu neu (fail-closed).
+  - *Selbstauskunft im Ein-Personen-Betrieb:* derselbe Betreiberweg `POST /api/korrektur-betreiberfreigabe` mit der Kennung der
+    Selbstauskunft als `antragId` — zweiter Faktor, Grund, einmalig, am Antrag sichtbar (`entschieden.durch` „Betreiber“,
+    `entschieden.betreiberFreigabe.grund`).
+  - Personalnummern werden für die Zweitidentität wie bei der Eindeutigkeitsprüfung verglichen (getrimmt, ohne Groß-/Kleinschreibung).
+  - Ein Stapel mit der eigenen Zeile wird ganz abgewiesen; die Oberfläche zeigt „Eigene Zeit: bitte Korrektur beantragen“ als
+    Grund (Leiste „Regel“). Die übrigen Zeilen werden nicht gespeichert (der Speicherweg ist ganz oder gar nicht).
+  - Ein verbrauchter Faktor-Code vor 404/`KEINE_KLAERUNG` bleibt bewusst so (gegen Code-Proben).

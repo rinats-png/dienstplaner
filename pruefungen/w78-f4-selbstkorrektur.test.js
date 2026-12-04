@@ -10,6 +10,12 @@
 
    S1–S9  je Umgehungsweg ein negativer Test (403 SELBSTKORREKTUR bzw. platzhalter-zugang, nichts geändert), mit Gegenproben.
    E1–E5  Ein-Personen-Betrieb: Klärung, Monatsabschluss, Betreiberfreigabe (zweiter Faktor, Grund, einmalig, sichtbar).
+   N1–N6  Nacharbeit nach dem Opus-Review („ja nach Korrektur“): über die Zeit von Leitung und Planung entscheidet nur, wessen
+          Person (Serverstempel angelegtAm) UND persönlicher Zugang mit zweitem Faktor seit 30 Tagen bestehen (sonst 403
+          ENTSCHEIDENDE_NEU; für die Ein-Personen-Erkennung zählt sie nicht); eine geänderte Personalnummer beginnt die Frist
+          neu; Selbstauskunft im Ein-Personen-Betrieb über die Betreiberfreigabe; Personalnummer normalisiert verglichen.
+   Raum C: l5 Leitung (alt); p6 neu angelegt (alter Zugang), p7 alte Person mit neuem Zugang, p8 ohne zweiten Faktor,
+   p10 ohne Zugang — keine von ihnen entscheidet über l5.
    Raum A: l1 Leitung, l2 zweite Identität von l1 (gleiche Personalnummer), p1 Planung, a1 Beschäftigte.
    Raum B: nur l9 (Leitung) und a9 (Beschäftigte). Nur erfundene Daten, Wegwerfablage im Temp-Verzeichnis.
    ========================================================================== */
@@ -19,7 +25,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 const WIRT = "127.0.0.1:3000";
-const RA = "w78-f4-a", RB = "w78-f4-b";
+const RA = "w78-f4-a", RB = "w78-f4-b", RC = "w78-f4-c";
 const T0 = Date.UTC(2026, 11, 4, 9, 0, 0);
 let wurzel, zustand, laden, daten, B, S, K, ZF, BZ, sitzungAnlegen;
 let nr = 0, jetzt = T0;
@@ -35,12 +41,32 @@ const anfrage = async (pfad, { methode = "POST", rumpf, token } = {}) => {
   let d = {}; try { d = JSON.parse(text); } catch { /* leer */ }
   return { status: a.status, roh: text, ...d };
 };
-const ROLLEN = { l1: "leitung", l2: "leitung", p1: "planer", a1: "mitarbeiter", l9: "leitung", a9: "mitarbeiter" };
-const PNR = { l1: "1000", l2: "1000", p1: "2000", a1: "3000", l9: "9000", a9: "9001" };
+const ROLLEN = { l1: "leitung", l2: "leitung", p1: "planer", a1: "mitarbeiter", l9: "leitung", a9: "mitarbeiter",
+  l5: "leitung", p6: "planer", p7: "planer", p8: "planer", p10: "planer" };
+const PNR = { l1: "1000", l2: "1000", p1: "2000", a1: "3000", l9: "9000", a9: "9001", l5: "5000", p6: "5006", p7: "5007", p8: "5008", p10: "5010" };
+const ALT = "2026-01-01T00:00:00.000Z";
+const NEU_ANGELEGT = new Set(["p6"]);
 const person = (id) => ({ id, vorname: "Testperson", nachname: id.toUpperCase(), rolle: ROLLEN[id], bereich: "e1", status: "aktiv",
-  personalnummer: PNR[id], geburtstag: "1985-01-01", wochenstunden: 39, eintritt: "2020-01-01", zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }] });
+  personalnummer: PNR[id], geburtstag: "1985-01-01", wochenstunden: 39, eintritt: "2020-01-01", zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }],
+  angelegtAm: NEU_ANGELEGT.has(id) ? new Date(T0).toISOString() : ALT });
+/** Persönlicher Zugang (Code) mit wahlweise eingerichtetem zweitem Faktor (wie w59); `tage`: seit wann gebunden bzw. eingerichtet. */
+const ZUGANG = {};
+async function zugangAnlegen(raum, id, { tage = 60, faktor = true } = {}) {
+  nr += 1;
+  const schluessel = `pruef-${raum}-${id}-${nr}`;
+  const am = new Date(jetzt - tage * 86400_000).toISOString();
+  await K.kontoSchreiben(laden(), schluessel, { bestand: raum, rolle: ROLLEN[id], person: id, betrieb: 0, mandantId: "m1",
+    name: `Testperson ${id.toUpperCase()}`, angelegt: am });
+  if (faktor) {
+    const fid = BZ.rollenZweifaktorId(schluessel);
+    await laden().setJSON(`zweifaktor:${fid}`, { stand: "aktiv", geheimnis: ZF.verschluesseln(Buffer.from(`geheim-${raum}-${id}`), fid),
+      generation: 1, aktiviert: am });
+  }
+  ZUGANG[`${raum}/${id}`] = schluessel;
+}
 const token = async (raum, id, extra = {}) => (await sitzungAnlegen({ bestand: raum, name: `Testperson ${String(id).toUpperCase()}`,
-  rolle: ROLLEN[id] || "leitung", person: id, betrieb: 0, mandantId: "m1", einheit: null, ...extra }, 24 * 3600 * 1000)).token;
+  rolle: ROLLEN[id] || "leitung", person: id, betrieb: 0, mandantId: "m1", einheit: null,
+  ...(ZUGANG[`${raum}/${id}`] ? { konto: ZUGANG[`${raum}/${id}`] } : {}), ...extra }, 24 * 3600 * 1000)).token;
 const mandant = async (raum) => (await B.bestandLesen(laden(), raum)).bestand.mandanten[0];
 const stempel = (d) => ({ start: "06:02", startAm: `${d}T05:02:00.000Z`, ende: "14:01", endeAm: `${d}T13:01:00.000Z` });
 const IST = { start: "06:02", ende: "14:01", bestaetigt: true, grund: "" };
@@ -101,7 +127,20 @@ beforeAll(async () => {
   /* Raum B: nur eine Leitung (l9); gestempelt am 20., 21. und 24.11. */
   const einB = {}, erfB = {};
   for (const d of ["2026-11-20", "2026-11-21", "2026-11-24"]) { einB[`l9|${d}`] = stempel(d); erfB[`l9|${d}`] = { ...IST }; }
-  await B.bestandSchreiben(laden(), RB, { version: 9, mandanten: [betrieb(["l9", "a9"], einB, erfB)] }, { durch: "Pruefung" });
+  const mB = betrieb(["l9", "a9"], einB, erfB);
+  mB.abweichungen = { "l9|2026-12-01": "F" };   // geplanter Dienst für die Selbstauskunft (N5)
+  await B.bestandSchreiben(laden(), RB, { version: 9, mandanten: [mB] }, { durch: "Pruefung" });
+  /* Raum C: l5 gestempelt am 01.–03.12., ungestempelt am 27.11. */
+  const einC = {}, erfC = {};
+  for (const d of ["2026-12-01", "2026-12-02", "2026-12-03"]) { einC[`l5|${d}`] = stempel(d); erfC[`l5|${d}`] = { ...IST }; }
+  erfC["l5|2026-11-27"] = { start: "06:00", ende: "14:00", bestaetigt: true, grund: "" };
+  await B.bestandSchreiben(laden(), RC, { version: 9, mandanten: [betrieb(["l5", "p6", "p7", "p8", "p10"], einC, erfC)] }, { durch: "Pruefung" });
+  /* Zugänge: in Raum A die entscheidende Planung p1 (alt, mit Faktor); in Raum C l5 alt, p6 alt (Person neu), p7 neu, p8 ohne Faktor. */
+  await zugangAnlegen(RA, "p1");
+  await zugangAnlegen(RC, "l5");
+  await zugangAnlegen(RC, "p6");
+  await zugangAnlegen(RC, "p7", { tage: 2 });
+  await zugangAnlegen(RC, "p8", { faktor: false });
 }, 60000);
 afterAll(async () => {
   delete process.env.CENTRIC_TEILSPEICHERUNG;
@@ -319,5 +358,79 @@ describe("E Ein-Personen-Betrieb (Raum B): Klärung statt stiller Selbstfreigabe
     /* Die Klärung bleibt offen, es zählt der Originalwert. */
     expect(m.einstempeln["l9|2026-11-20"].antraege.find((x) => x.id === antrag20).status).toBe("offen");
     expect(m.erfassung["l9|2026-11-20"]).toEqual(IST);
+  });
+});
+
+describe("N Nacharbeit (Opus „ja nach Korrektur“): neue Zweitidentität, Selbstauskunft, Personalnummer", { timeout: 120000 }, () => {
+  const NEU = "ENTSCHEIDENDE_NEU";
+  let antragL5;
+  it("N1 Ein-Personen-Erkennung: neue Person, neuer Zugang, Zugang ohne Faktor oder ohne Zugang zählen nicht → Klärung", async () => {
+    const a = await antrag(RC, "l5", "2026-12-01");
+    antragL5 = a.antrag.id;
+    expect(a.antrag.selbstKlaerung).toBe(true);
+  });
+  it("N2 Genehmigen, direkt korrigieren, Speichern: über die Zeit der Leitung entscheidet keine zu neue Person (403, nichts geändert)", async () => {
+    const vorher = await mandant(RC);
+    for (const id of ["p6", "p7", "p8", "p10"]) {
+      const t = await token(RC, id);
+      const g = await entscheiden(t, "l5", "2026-12-01", antragL5);
+      expect([g.status, g.code], `${id} ${g.roh}`).toEqual([403, NEU]);
+      const k = await korrektur(t, "l5", "2026-12-02");
+      expect([k.status, k.code], `${id} ${k.roh}`).toEqual([403, NEU]);
+      const p = await speichern(t, (e) => ende(e, "l5|2026-11-27"));
+      expect([p.status, p.code], `${id} ${p.roh}`).toEqual([403, NEU]);
+    }
+    const m = await mandant(RC);
+    expect([m.erfassung, m.einstempeln]).toEqual([vorher.erfassung, vorher.einstempeln]);
+  });
+  it("N3 im Ein-Personen-Fall entscheidet der Betreiber (keine KEINE_KLAERUNG), einmalig", async () => {
+    const { t, code } = await betreiberMitFaktor(RC);
+    const r = await anfrage("/api/korrektur-betreiberfreigabe", { token: t, rumpf: { mandantId: "m1", personId: "l5", datum: "2026-12-01",
+      antragId: antragL5, grund: GRUND_B, zweifaktor: code() } });
+    expect(r.status, r.roh).toBe(200);
+    expect((await mandant(RC)).erfassung["l5|2026-12-01"].ende).toBe("14:30");
+  });
+  it("N4 Personalnummer geändert: die Frist beginnt neu — p1 entscheidet nicht mehr über die Leitung; ein neuer Antrag ist Klärung", async () => {
+    const t = await token(RA, "l1");
+    const g = await anfrage("bestand", { methode: "GET", token: t });
+    const b = JSON.parse(JSON.stringify(g.bestand));
+    b.mandanten[0].personen = b.mandanten[0].personen.map((x) => (x.id === "p1" ? { ...x, personalnummer: "2001" } : x));
+    const put = await anfrage("bestand", { methode: "PUT", token: t, rumpf: { bestand: b, etag: g.etag, durch: "Pruefung" } });
+    expect(put.status, put.roh).toBe(200);
+    const p1 = (await mandant(RA)).personen.find((x) => x.id === "p1");
+    expect([p1.personalnummer, p1.angelegtAm]).toEqual(["2001", new Date(jetzt).toISOString()]);
+    const k = await korrektur(await token(RA, "p1"), "l1", "2026-12-01");
+    expect([k.status, k.code], k.roh).toEqual([403, NEU]);
+  });
+  it("N5 Selbstauskunft der einzigen Leitung: selbst 403 VIER_AUGEN; Betreiberfreigabe (Faktor, Grund, einmalig, sichtbar)", async () => {
+    const tl = await token(RB, "l9");
+    const st = await anfrage("zeit-bestaetigen", { token: tl, rumpf: { datum: "2026-12-01", start: "06:00", ende: "14:00", grund: "Dienst ohne Stempel, Uhr defekt" } });
+    expect(st.status, st.roh).toBe(200);
+    const id = (await mandant(RB)).erfassung["l9|2026-12-01"].selbstauskunft.id;
+    const selbst = await anfrage("selbstauskunft-entscheiden", { token: tl, rumpf: { personId: "l9", datum: "2026-12-01", antragId: id, entscheidung: "genehmigt" } });
+    expect([selbst.status, selbst.code], selbst.roh).toEqual([403, "VIER_AUGEN"]);
+    const { t, code } = await betreiberMitFaktor(RB);
+    const rumpf = { mandantId: "m1", personId: "l9", datum: "2026-12-01", antragId: id, grund: GRUND_B };
+    const kurz = await anfrage("/api/korrektur-betreiberfreigabe", { token: t, rumpf: { ...rumpf, grund: "kurz", zweifaktor: code() } });
+    expect(kurz.status).toBe(422);
+    const r = await anfrage("/api/korrektur-betreiberfreigabe", { token: t, rumpf: { ...rumpf, zweifaktor: code() } });
+    expect(r.status, r.roh).toBe(200);
+    const e = (await mandant(RB)).erfassung["l9|2026-12-01"];
+    expect([e.bestaetigt, e.start, e.ende, e.selbstauskunft.status]).toEqual([true, "06:00", "14:00", "genehmigt"]);
+    expect(e.selbstauskunft.entschieden).toMatchObject({ durch: { name: "Betreiber", rolle: "betreiber", personId: null },
+      wann: new Date(jetzt).toISOString(), betreiberFreigabe: { grund: GRUND_B } });
+    const g = await anfrage("bestand", { methode: "GET", token: tl });
+    expect(g.bestand.mandanten[0].erfassung["l9|2026-12-01"].selbstauskunft.entschieden.durch.rolle).toBe("betreiber");
+    expect((await anfrage("/api/korrektur-betreiberfreigabe", { token: t, rumpf: { ...rumpf, zweifaktor: code() } })).status).toBe(409);
+  });
+  it("N6 Personalnummer normalisiert (trim, Groß-/Kleinschreibung) wie die Eindeutigkeitsprüfung; Meldung „eigene Zeit“ beim Speichern", async () => {
+    const { gleicheIdentitaet } = await import("../server/lib/lohnfreigabe-vergabe.mjs");
+    const m = { personen: [{ id: "x", personalnummer: "AB-12" }, { id: "y", personalnummer: " ab-12 " }, { id: "z", personalnummer: "ab-13" }] };
+    expect([gleicheIdentitaet(m, "x", "y"), gleicheIdentitaet(m, "x", "z")]).toEqual([true, false]);
+    const r = await speichern(await token(RA, "l1"), (e) => ende(e, "l1|2026-11-27", "16:30"));
+    expect([r.status, r.code], r.roh).toEqual([403, "SELBSTKORREKTUR"]);
+    expect(r.text).toMatch(/^Eigene Zeit: bitte Korrektur beantragen/);
+    const sp = await readFile(new URL("../src/speicher.js", import.meta.url), "utf8");
+    expect(sp).toContain('e.code === "SELBSTKORREKTUR"');
   });
 });

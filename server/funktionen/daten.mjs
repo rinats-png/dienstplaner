@@ -58,7 +58,7 @@ import { TEILWEG_FORMAT, teileFormFehler, teileAnwenden, teileVersionen, sichtBe
 import { bestandLesen, bestandLesenStreng, bestandKernLesenStreng, bestandLesenAuswahlStreng, bestandSchreiben, teileSchreiben, raumBelegt, unterRaumsperre, unveraenderteScherben,
   bestandSchnappschussAuswahl, standUnveraendert, SPERRE_ZEITGRENZE, SPERRE_GESTOPPT, BESTAND_UNLESBAR, wirkungsbeginnBeobachten } from "../lib/bestand.mjs";
 import { geoUrteil, bestandStandorteFehler, bestandDienstartOrtFehler } from "../lib/geo.mjs";
-import { personalnummerKonflikt, personalnummerText } from "../lib/personalnummer.mjs";
+import { personalnummerKonflikt, personalnummerText, personalnummerFristNeu } from "../lib/personalnummer.mjs";
 import { bestandRuhezeitFehler, RUHEZEIT_UNGUELTIG_CODE, bestandRufmerkerFehler, RUFMERKER_UNGUELTIG_CODE, REGEL_SPERRE_CODE, REGEL_SPERRE_FEHLER, eintragFestFehler, MODUL_WIRKT_NICHT_CODE, MODUL_WIRKT_NICHT_FEHLER } from "../lib/regelwerk.mjs";
 import { raumLoeschen } from "../lib/raumloeschung.mjs";
 import { stempelZiel, geplanterDienst, heuteBerlin, uhrzeitBerlin, startZuordenbar, tagePlus,
@@ -274,6 +274,49 @@ const entscheidetKorrekturen = (p, heute) => !!p && typeof p === "object" && per
     Ohne sie bleibt ein Antrag „offen – Klärung“ (Ein-Personen-Betrieb). @param {any} m @param {any} personId @param {string} heute */
 const andereEntscheidende = (m, personId, heute) => (Array.isArray(m && m.personen) ? m.personen : [])
   .some((p) => entscheidetKorrekturen(p, heute) && String(p.id) !== String(personId) && !gleicheIdentitaet(m, p.id, personId));
+
+/* W78 F4 Nacharbeit (Opus „ja nach Korrektur“ 1, 3a): Die Zweitidentität erkennt nur die Personalnummer — eine NEU angelegte
+   Person (eigene Nummer) oder eine umnummerierte wäre sonst sofort „eine andere entscheidende Person“. Über die Zeit einer
+   Person, die selbst entscheidet (Leitung, Planung), entscheidet deshalb nur, wessen Person (Serverstempel angelegtAm,
+   lohnfreigabe-person.mjs; ohne Stempel: zu neu) UND persönlicher Zugang mit zweitem Faktor (lohnfreigabe-zugang.mjs; kein
+   Platzhaltercode) seit MINDESTALTER_TAGE bestehen — wie bei der Lohnfreigabe. Sonst 403 ENTSCHEIDENDE_NEU; für die
+   Ein-Personen-Erkennung zählt die Person nicht (Klärung, Betreiberweg). Strenger, nie lockerer; Lesefehler: zu neu. */
+const ENTSCHEIDENDE_NEU = "ENTSCHEIDENDE_NEU";
+const ENTSCHEIDENDE_NEU_TEXT = `Über die Arbeitszeit von Leitung und Planung entscheidet nur, wer als Person und mit persönlichem Zugang mit zweitem Faktor seit mindestens ${MINDESTALTER_TAGE} Tagen im Betrieb eingerichtet ist. Es wurde nichts geändert.`;
+const mindestGrenzeMs = () => Date.now() - MINDESTALTER_TAGE * 86400000;
+const personAltGenug = (m, id, grenze) => { const t = personAngelegtMs(m, id); return t !== null && t <= grenze; };
+/** Zählt p als „andere entscheidende Person“ (aktiv, staff.edit, Person und persönlicher Zugang alt genug)? */
+async function entscheidetAlt(store, m, p, heute, raum) {
+  if (!entscheidetKorrekturen(p, heute)) return false;
+  const grenze = mindestGrenzeMs();
+  if (!personAltGenug(m, p.id, grenze)) return false;
+  return personHatAltenZugang(store, { raum, person: p.id, mandantId: m && m.id }, Date.now());
+}
+/** Bleibt ein Antrag der Person „offen – Klärung“? Entscheidet sie selbst (Leitung, Planung): nur ältere andere Personen mit
+    altem persönlichem Zugang zählen; sonst wie bisher (andereEntscheidende). */
+async function klaerungNoetig(store, m, personId, heute, raum) {
+  const p = (Array.isArray(m && m.personen) ? m.personen : []).find((x) => x && String(x.id) === String(personId));
+  if (!entscheidetKorrekturen(p, heute)) return !andereEntscheidende(m, personId, heute);
+  for (const q of m.personen) {
+    if (!q || typeof q !== "object" || String(q.id) === String(personId) || gleicheIdentitaet(m, q.id, personId)) continue;
+    if (await entscheidetAlt(store, m, q, heute, raum)) return false;
+  }
+  return true;
+}
+/** Darf die Sitzung über die Zeit von Leitung/Planung entscheiden (Person und eigener Zugang alt genug, kein Platzhalter)? */
+async function sitzungEntscheidetAlt(store, m, sx, roh) {
+  if (!sx || sx.platzhalter === true || sx.person === null || sx.person === undefined) return false;
+  const grenze = mindestGrenzeMs();
+  if (!personAltGenug(m, sx.person, grenze)) return false;
+  return zugangAltGenug(await zugangPruefen(store, zugangVon(roh), { raum: sx.bestand, person: sx.person, mandantId: m && m.id }), grenze);
+}
+/** Betrifft die Entscheidung eine entscheidende Person, und ist die Sitzung dafür zu neu? Dann die Absage, sonst null. */
+async function entscheidendeNeu(store, m, sx, roh, personId, heute) {
+  const p = (Array.isArray(m && m.personen) ? m.personen : []).find((x) => x && String(x.id) === String(personId));
+  if (!entscheidetKorrekturen(p, heute)) return null;
+  if (await sitzungEntscheidetAlt(store, m, sx, roh)) return null;
+  return { status: 403, code: ENTSCHEIDENDE_NEU, grund: ENTSCHEIDENDE_NEU_TEXT };
+}
 
 /** Aufträge gleichen Schlüssels laufen nacheinander (Sicherungsschlüssel: Zählen und Anlegen je Betrieb, SI-P1). */
 const skKetten = new Map();
@@ -2064,7 +2107,19 @@ async function behandeln(req, context, ctx) {
             if (ws) {
               const tagSE = typeof ws.schluessel === "string" ? (ws.schluessel.split("|")[1] || "") : "";
               await protokoll("schreiben", ks, "abgewiesen", `Ist-Zeit in eigener Sache: ${SELBSTKORREKTUR}`, { ...wer, tag: tagSE });
-              return antwort({ fehler: "Keine Schreibberechtigung.", code: SELBSTKORREKTUR, text: ws.grund }, 403);
+              /* Opus 3d: klare Meldung für die Leiste (speicher.js: „regel“, Grund des Servers); der Stand bleibt ganz ungespeichert. */
+              return antwort({ fehler: "Keine Schreibberechtigung.", code: SELBSTKORREKTUR,
+                text: `Eigene Zeit: bitte Korrektur beantragen (${tagSE || "Tag"}). ${ws.grund}` }, 403);
+            }
+            /* W78 F4 Nacharbeit (Opus 1): die Ist-Zeit von Leitung/Planung ändert über das Speichern nur, wer selbst alt genug ist. */
+            if (ichSE !== null) {
+              const wn = selbstErfassungWiderspruch(altSE, gesendet, (pid) => entscheidetKorrekturen(personenSE.get(String(pid)), stempelO.heute),
+                { heute: stempelO.heute });
+              if (wn && !(await sitzungEntscheidetAlt(store, altSE || gesendet, s, s0))) {
+                const tagN = typeof wn.schluessel === "string" ? (wn.schluessel.split("|")[1] || "") : "";
+                await protokoll("schreiben", ks, "abgewiesen", `Ist-Zeit: ${ENTSCHEIDENDE_NEU}`, { ...wer, tag: tagN });
+                return antwort({ fehler: "Keine Schreibberechtigung.", code: ENTSCHEIDENDE_NEU, text: ENTSCHEIDENDE_NEU_TEXT }, 403);
+              }
             }
           }
           /* Monatsabschluss (WP-16, lib/monatsabschluss.mjs): Ist-Zeiten und Stempel eines
@@ -2409,6 +2464,8 @@ async function behandeln(req, context, ctx) {
            Stand. Sie bringt keinen Bestand mit; ein neuerer ETag ohne Bestand ließe einen veralteten Client (auch
            eine ältere, noch zwischengespeicherte Oberfläche) beim nächsten Speichern eine zwischenzeitliche fremde
            Änderung ohne Konflikt überschreiben. */
+        /* W78 F4 (Opus 1, Zusatz): geänderte Personalnummer → Mindestalter der Person beginnt neu (personalnummer.mjs). */
+        zuSchreiben = personalnummerFristNeu(jetzt ? jetzt.bestand : null, zuSchreiben, new Date().toISOString());
         const pnr = personalnummerKonflikt(jetzt ? jetzt.bestand : null, zuSchreiben);
         if (pnr) {
           await protokoll("schreiben", ks, "abgewiesen", "Personalnummer doppelt", wer);
@@ -3092,6 +3149,13 @@ async function behandeln(req, context, ctx) {
         /* WP-14c/Review: Die Ausnahme von der Zeitumstellungs-Sperre (zeitumstellungAusnahme) gilt nur für die Leitung (org.edit). */
         const rumpfK = { ...(rumpf || {}) };
         if (!darf(s.rolle, "org.edit")) delete rumpfK.zeitumstellungAusnahme;
+        /* W78 F4 Nacharbeit (Opus 1): über die Zeit von Leitung/Planung nur, wer selbst alt genug ist (sonst nichts geändert). */
+        const neuK = s.person === null || s.person === undefined || gleicheIdentitaet(mK, s.person, rumpfK.personId) ? null
+          : await entscheidendeNeu(store, mK, s, s0, rumpfK.personId, heuteBerlin());
+        if (neuK) {
+          await protokoll("schreiben", kK, "abgewiesen", `Stempelkorrektur: ${ENTSCHEIDENDE_NEU}`, wer);
+          return antwort({ fehler: neuK.grund, code: neuK.code }, neuK.status);
+        }
         const r = korrekturAnhaengen(mK, rumpfK, { personId: s.person ?? null, name: s.name || null, rolle: s.rolle },
           new Date(), `k-${randomBytes(6).toString("hex")}`, { nachWiederoeffnung: letzteWiederoeffnung(mK, String((rumpf && rumpf.datum) || "")),
             /* W67 (Opus-Review R9): Zweitidentität über die Personalnummer (wie die Lohnfreigabe). */
@@ -3142,7 +3206,7 @@ async function behandeln(req, context, ctx) {
         }
         /* W78 F4: Darf keine andere Person den Antrag entscheiden, bleibt er „offen – Klärung“ (kein Automatismus, keine
            Freigabe durch Zeitablauf); es zählt die bisherige Ist-Zeit, genehmigen kann nur der Betreiber. */
-        const klaerungA = !andereEntscheidende(mA, pA.id, heuteBerlin());
+        const klaerungA = await klaerungNoetig(store, mA, pA.id, heuteBerlin(), s.bestand);
         const r = antragStellen(mA, { personId: pA.id, name: s.name || null, rolle: s.rolle }, rumpf || {}, new Date(),
           `ka-${randomBytes(6).toString("hex")}`, heuteBerlin(), { selbstKlaerung: klaerungA });
         if ("status" in r) {
@@ -3196,6 +3260,13 @@ async function behandeln(req, context, ctx) {
         if (sperreE) {
           await protokoll("schreiben", kE, "abgewiesen", `Korrekturantrag entscheiden: Monat abgeschlossen ${sperreE.monat}`, wer);
           return antwort({ fehler: sperreE.grund, code: MONAT_ABGESCHLOSSEN, monat: sperreE.monat }, 409);
+        }
+        /* W78 F4 Nacharbeit (Opus 1): genehmigt wird die Zeit von Leitung/Planung nur von einer Person, die alt genug ist. */
+        const neuE = entscheidungE !== "genehmigt" || gleicheIdentitaet(mE, s.person ?? null, rumpf && rumpf.personId) ? null
+          : await entscheidendeNeu(store, mE, s, s0, rumpf && rumpf.personId, heuteBerlin());
+        if (neuE) {
+          await protokoll("schreiben", kE, "abgewiesen", `Korrekturantrag entscheiden: ${ENTSCHEIDENDE_NEU}`, wer);
+          return antwort({ fehler: neuE.grund, code: neuE.code }, neuE.status);
         }
         const r = antragEntscheiden(mE, rumpf || {}, { personId: s.person, name: s.name || null, rolle: s.rolle }, new Date(),
           `k-${randomBytes(6).toString("hex")}`, { nachWiederoeffnung: letzteWiederoeffnung(mE, String((rumpf && rumpf.datum) || "")),
@@ -3771,6 +3842,13 @@ async function behandeln(req, context, ctx) {
           await protokoll("schreiben", kS, "abgewiesen", `Selbstauskunft entscheiden: Monat abgeschlossen ${sperreS.monat}`, wer);
           return antwort({ fehler: sperreS.grund, code: MONAT_ABGESCHLOSSEN, monat: sperreS.monat }, 409);
         }
+        /* W78 F4 Nacharbeit (Opus 1): wie beim Korrekturantrag — die Selbstauskunft von Leitung/Planung genehmigt nur, wer alt genug ist. */
+        const neuS = entscheidungS !== "genehmigt" || gleicheIdentitaet(mS, s.person ?? null, rumpf && rumpf.personId) ? null
+          : await entscheidendeNeu(store, mS, s, s0, rumpf && rumpf.personId, heuteBerlin());
+        if (neuS) {
+          await protokoll("schreiben", kS, "abgewiesen", `Selbstauskunft entscheiden: ${ENTSCHEIDENDE_NEU}`, wer);
+          return antwort({ fehler: neuS.grund, code: neuS.code }, neuS.status);
+        }
         /* W67 (zweite Opus-Nachprüfung R9): Vier-Augen auch gegen eine Zweitidentität (gleiche Personalnummer). */
         const r = selbstauskunftEntscheiden(mS, rumpf || {}, { personId: s.person, name: s.name || null, rolle: s.rolle }, new Date(),
           { gleicheIdentitaet: gleicheIdentitaet(mS, s.person ?? null, rumpf && rumpf.personId) });
@@ -4002,8 +4080,25 @@ async function behandeln(req, context, ctx) {
         };
         const sperreB = abschlussSperre(mB, rumpfB.datum);
         if (sperreB) return absageB(409, sperreB.grund, MONAT_ABGESCHLOSSEN);
-        if (andereEntscheidende(mB, rumpfB.personId, heuteBerlin()))
+        if (!(await klaerungNoetig(store, mB, rumpfB.personId, heuteBerlin(), s.bestand)))
           return absageB(409, "Im Betrieb kann eine andere Person der Leitung oder Planung diesen Antrag entscheiden — keine Betreiberfreigabe.", "KEINE_KLAERUNG");
+        /* W78 F4 Nacharbeit (Opus 2): dieselbe Betreiberfreigabe für eine Selbstauskunft im Ein-Personen-Betrieb (Kennung
+           am Tag: erfassung[Person|Tag].selbstauskunft) — Faktor, Grund, einmalig (danach 409), sichtbar am Antrag. */
+        const eintragB = mB.erfassung && typeof mB.erfassung === "object" ? mB.erfassung[`${rumpfB.personId}|${rumpfB.datum}`] : null;
+        const saB = eintragB && typeof eintragB === "object" ? eintragB.selbstauskunft : null;
+        if (saB && typeof saB === "object" && saB.id === rumpfB.antragId) {
+          const rS = selbstauskunftEntscheiden(mB, { personId: rumpfB.personId, datum: rumpfB.datum, antragId: rumpfB.antragId, entscheidung: "genehmigt" },
+            { personId: null, name: "Betreiber", rolle: "betreiber" }, new Date(), { betreiberFreigabe: { grund: grundB } });
+          if ("status" in rS) return absageB(rS.status, rS.grund, rS.art);
+          const ergS = await bestandSchreiben(store, s.bestand, { ...mitB.bestand, mandanten: listeB.map((x) => (x === mB ? rS.mandant : x)) },
+            { erwarteterStand: mitB.stand, durch: "Betreiberfreigabe Selbstauskunft" });
+          if (!ergS.ok) {
+            await protokoll("schreiben", kB, "konflikt", "Betreiberfreigabe Selbstauskunft", wer);
+            return antwort({ fehler: "Gerade wurde gleichzeitig gespeichert. Nichts geändert — bitte neu laden." }, 409);
+          }
+          await protokoll("schreiben", kB, "erfolg", `Betreiberfreigabe Selbstauskunft ${rS.antrag.id} · Betrieb ${mB.id}${spurHinweise(rS.hinweise)}`, wer);
+          return antwort({ ok: true, antrag: rS.antrag, eintrag: rS.eintrag, etag: ergS.stand || null });
+        }
         const r = antragEntscheiden(mB, { personId: rumpfB.personId, datum: rumpfB.datum, antragId: rumpfB.antragId, entscheidung: "genehmigt" },
           { personId: null, name: "Betreiber", rolle: "betreiber" }, new Date(), `k-${randomBytes(6).toString("hex")}`,
           { nachWiederoeffnung: letzteWiederoeffnung(mB, rumpfB.datum), betreiberFreigabe: { grund: grundB } });
