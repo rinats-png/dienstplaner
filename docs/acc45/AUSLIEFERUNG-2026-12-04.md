@@ -275,3 +275,41 @@ Annahme für den Rollback: Das Bild `5a1dca7b` wird wieder gestartet. `data/` un
 - **Jeder Start erneuert die Bindung in `schluessel-epoche.json`**, in beiden Ständen auf dieselbe Weise.
 - **Beim Rollback wird `zustand/` nicht zurückgesetzt.** Geprüft ist: ALT startet auf dem von NEU geschriebenen `zustand/`, löscht keine Datei, alle Rollen melden sich an, und es kommt keine 5xx.
 - **`zustand/` gehört nie in die Sicherung.** Nach dem Zurückspielen einer Sicherung bleibt der aktuelle `zustand/` bestehen, und die Widerrufe darin gelten weiter.
+
+## 5. Bildprobe lokal (W76)
+
+Stand `w75/branchen` @ `a8d89e72`, 04.12.2026, Lenovo (WSL2), nur lokal, synthetische Daten. Kein VPS, keine Registry.
+
+### Grenze: ohne Docker (Ersatzprobe)
+
+`docker build` war nicht möglich. Der Benutzer ist nicht in der Gruppe `docker` (`/var/run/docker.sock` root:docker 660 →
+„permission denied“), `sudo` verlangt ein Passwort, eine andere Container-Laufzeit fehlt. Es gab daher **kein Bild
+`centric-dp:probe-w76` und keinen Container**; nichts davon war aufzuräumen. Stattdessen eine **Ersatzprobe**:
+
+- **Bildinhalt nachgestellt** aus der Stufe `bild` des Dockerfiles: genau die `COPY`-Quellen, gefiltert nach `.dockerignore`
+  (302 Dateien), `npm ci --omit=dev` (Laufzeitpakete) und `dist/` mit `VITE_ANWENDUNG_URL=https://app.example.invalid`,
+  `VITE_KONTAKT_MAIL=test@example.invalid`.
+- **Laufzeit wie `deploy/compose.yml`, soweit ohne Container möglich:** `NODE_ENV=production`, Port 3000, uid 1000, Daten und
+  Zustand je in einem `mktemp -d` im Scratchpad. Synthetische `.env` mit Zufallswerten für Pfeffer und Verwalterschlüssel,
+  **alle Feature-Schalter aus**. Der App-Baum ist schreibgeschützt (`chmod -R a-w`, Ersatz für `read_only`), `HOME` ist ein
+  leerer schreibgeschützter Ordner, `TMPDIR` ein eigener Ordner (Ersatz für das tmpfs `/tmp`).
+- **Nicht nachgestellt:** schreibgeschütztes Wurzeldateisystem, `cap_drop ALL`, `no-new-privileges`, Speicher-/PID-Grenzen,
+  Alpine-Basis und Node 22 (lokal Node 24.23). Diese Punkte bleiben für eine echte Bildprobe offen.
+
+### Ergebnisse
+
+| Prüfung | Ergebnis |
+|---|---|
+| `GET /gesund` | 200 `{"status":"ok"}`; Startseite 200 |
+| `werkzeug/staging-smoke.mjs` aus dem Bildbaum (Anmeldung, Plan lesen/schreiben, Stempeln, Kalender, Sicherung/Wiederherstellung, Raum löschen) | bestanden 51 · fehlgeschlagen 0 · übersprungen 0 |
+| W64-Modulprüfung `werkzeug/modulpruefung.mjs --basis http://127.0.0.1:3000` (eigener frischer Server, da der Verwalterfaktor je Lauf entsteht) | Vorbereitung 25/25; Tabelle bestanden 106 · fehlgeschlagen 0 · übersprungen 2 (objektbericht, kontimodelle: keine eigenen Moduldaten, wie im Ablauf §1) |
+| W68-Datenverträglichkeit `--alt 5a1dca7b --neu <Bildbaum> --profil aus` (production; Anmeldung aller Rollen, Plan, Korrekturen, Monatsabschluss, Lohnexport, Rückweg, Sicherung) | bestanden 125 · fehlgeschlagen 0 · übersprungen 0 (wie W68 im Quellbaum) |
+| Schreibt der Dienst außerhalb von Daten/Zustand/TMPDIR? | **nein**: Bildbaum nach allen Läufen bytegleich (327 Dateien ohne `node_modules`, SHA-256 vorher/nachher), `HOME` leer, `TMPDIR` leer, 0 × EACCES/EROFS/EPERM, keine Fehlerzeile auf stderr |
+| Fehlen Dateien im Bild? | **nein**: alle `COPY`-Quellen im Bau-Kontext; alle relativen Importe der 295 Server- und Werkzeugdateien lösen auf (0 fehlend); `werkzeug/*.mjs` im Bild syntaktisch gültig; `werkzeug/alarm-probe.mjs` im Bild (Trockenlauf ohne Kanal: Exit 2, nichts gesendet) |
+| `werkzeug/modulpruefung.mjs`, `werkzeug/datenvertraeglichkeit.mjs` | **bewusst nicht im Bild**: Sie laufen vom Arbeitsplatz gegen die Basis-URL (MODULPRUEFUNG-ABLAUF §4: „Arbeitsstand: derselbe Commit … liest den Quelltext“). Kein Befund |
+
+### Aufräumen
+
+Server angehalten; Bildbaum, Altbaum, Daten-, Zustands-, TMPDIR- und HOME-Ordner sowie die synthetische `.env` gelöscht. Die
+Prüfräume lagen nur in der Wegwerfablage. Für die echte Bildprobe (Container wie `deploy/compose.yml`) braucht es Zugriff
+auf Docker (Benutzer in der Gruppe `docker`) oder einen anderen Rechner.
