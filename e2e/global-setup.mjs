@@ -177,6 +177,16 @@ export default async function globalSetup(config) {
         if (!Array.isArray(zp.d.zugaenge) || zp.d.zugaenge.length !== pool.length) throw new Error("Zugangs-Pool nicht angelegt (Status " + zp.s + ")");
         pool.forEach((x, i) => { codes[x.k] = zp.d.zugaenge[i].code; });
       }
+      /* W82 (B10): ein vollständiger Stempel einer Beschäftigten (letzte aktive, sonst ungenutzt) am 15. des Vormonats — ohne ihn
+         übersprang B10 die Korrektur nach dem Wiederöffnen. Nur am eigenen Wegwerfserver (e2e/abnahme-b-seed.mjs). */
+      if (!extern) {
+        const bs = aktiv("mitarbeiter").at(-1);
+        if (!bs) throw new Error("Demo-Bestand ohne Beschäftigte für den B10-Stempel");
+        const h = abnahmeHeute();
+        const vm = new Date(Date.UTC(Number(h.slice(0, 4)), Number(h.slice(5, 7)) - 2, 15)).toISOString().slice(0, 10);
+        execFileSync(process.execPath, [path.join(WURZEL, "e2e", "abnahme-b-seed.mjs"), raum, String(bs.id), vm],
+          { cwd: WURZEL, stdio: "inherit", env: { ...process.env, CENTRIC_DATEN: daten, CENTRIC_ABLAGE: "dateien" } });
+      }
       personenZahl = personen.length;
       return { codes, betreiber: e.d.zugangscode };
     };

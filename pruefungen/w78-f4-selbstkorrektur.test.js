@@ -433,4 +433,21 @@ describe("N Nacharbeit (Opus „ja nach Korrektur“): neue Zweitidentität, Sel
     const sp = await readFile(new URL("../src/speicher.js", import.meta.url), "utf8");
     expect(sp).toContain('e.code === "SELBSTKORREKTUR"');
   });
+  it("N7 Rollenwechsel in eine entscheidende Rolle (Leitung, Planung) beginnt die Frist neu (W82, auch für die Lohnfreigabe)", async () => {
+    /* Leitung vergibt „leitung“ nicht über das Speichern (Rang); geprüft am Serverstempel-Schritt selbst (rechte.mjs ruft ihn
+       bei jedem Speichern), dazu Gegenproben: Wechsel in eine nicht entscheidende Rolle und unveränderte Rolle behalten ihn. */
+    const LP = await import("../server/lib/lohnfreigabe-person.mjs");
+    const am = new Date(jetzt).toISOString();
+    const alt = { personen: [{ id: "x", vorname: "A", nachname: "B", rolle: "planer", angelegtAm: ALT },
+      { id: "y", vorname: "C", nachname: "D", rolle: "mitarbeiter", angelegtAm: ALT },
+      { id: "z", vorname: "E", nachname: "F", rolle: "leitung", angelegtAm: ALT },
+      { id: "w", vorname: "G", nachname: "H", rolle: "leitung", angelegtAm: ALT }] };
+    const neu = { personen: [{ ...alt.personen[0], rolle: "leitung" }, { ...alt.personen[1], rolle: "leitung" },
+      { ...alt.personen[2], rolle: "mitarbeiter" }, { ...alt.personen[3] }] };
+    const aus = LP.lohnfreigabeAusGespeichert(alt, neu, { am });
+    expect(aus.personen.map((p) => p.angelegtAm)).toEqual([am, am, ALT, ALT]);
+    /* Gleich: die entscheidenden Rollen sind genau die vergebbaren mit staff.edit. */
+    const R = await import("../server/lib/rechte.mjs");
+    expect([...LP.ENTSCHEIDENDE_ROLLEN].sort()).toEqual(R.ROLLEN_VERGEBBAR.filter((r) => R.darf(r, "staff.edit")).sort());
+  });
 });
