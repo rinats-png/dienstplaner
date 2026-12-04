@@ -128,7 +128,8 @@ export function antragStellen(m, von, rumpf, jetzt, id, heute) {
  * @param {{personId: (string|number|null), name?: (string|null), rolle?: (string|null)}} durch  wer entscheidet
  * @param {Date} jetzt
  * @param {string} korrekturId  Kennung des Korrekturereignisses (nur bei „genehmigt")
- * @param {{nachWiederoeffnung?: (string|null)}} [zusatz]  WP-16: Kennung der Wiederöffnung des Monats für das Korrekturereignis
+ * @param {{nachWiederoeffnung?: (string|null), gleicheIdentitaet?: boolean}} [zusatz]  WP-16: Kennung der Wiederöffnung des Monats für das
+ *   Korrekturereignis; W67: gleicheIdentitaet — entscheidende und betroffene Person sind dieselbe (Personalnummer, vom Aufrufer geprüft)
  * @returns {{status: number, grund: string} | {mandant: object, eintrag: object, antrag: object, erfassung?: object, ereignis?: object, hinweise?: Array<{code: string, text: string}>}}
  */
 export function antragEntscheiden(m, r, durch, jetzt, korrekturId, zusatz = {}) {

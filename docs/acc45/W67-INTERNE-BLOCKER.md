@@ -56,6 +56,17 @@ Ohne Abhängigkeit umsetzbar sind R9 (erledigt), R10 (Beispielfälle, erledigt) 
 
 Tests: `pruefungen/w67-selbstfreigabe-nachbesserung.test.js` (12 Tests, vor dem Code 7 rot); in `w57-b3-platzhalter` ein neuer Test (vor dem Code rot, 404 statt 403).
 
+**Zweite Opus-Nachprüfung (14638400, „ja nach Korrektur“)** [S]:
+1. HOCH: Beim Genehmigen eines Korrekturantrags (`korrektur-entscheiden`) reicht der Handler jetzt `gleicheIdentitaet` durch. Genehmigt die Zweitperson (gleiche Personalnummer) den Antrag der Person, trägt das Ereignis `selbstfreigabe: true`.
+2. MITTEL: `selbstauskunft-entscheiden` sperrt Freigabe und Ablehnung auch bei gleicher Identität (403 `VIER_AUGEN`), wie bei gleicher Kennung. Das Zurückziehen bleibt an die Kennung gebunden.
+3. Testechtheit: `pruefungen/w67-zweitidentitaet-http.test.js` prüft alle Fälle über die echten HTTP-Wege.
+   - Fälle: Antrag, direkte Korrektur, Zugang ohne Person, Selbstauskunft, jeweils mit Gegenprobe.
+   - Am alten Code fachlich rot: Mit testweise zurückgenommenen Fixes (Handler und Kennzeichen) waren 4 von 6 Tests rot, dazu der Platzhaltertest in `w57-b3-platzhalter` (geprüft in zwei Durchgängen). Grün blieben nur die beiden Tests, die das unveränderte Verhalten belegen (Gegenprobe und die dokumentierte Grenze). Nach der Wiederherstellung sind alle grün.
+4. Grenze, nur dokumentiert: Der Abgleich vergleicht Personalnummern nur ohne Leerzeichen am Rand.
+   - Fehlt die Nummer oder ist sie anders geschrieben („04711“ statt „4711“), wird die Zweitperson nicht erkannt.
+   - Die Personalnummer pflegt die Leitung selbst und einheitlich. Führende Nullen werden nicht normiert (bewusst nicht gebaut).
+   - Ein Test belegt die Grenze.
+
 **Restrisiko für das Opus-Review:**
 - Eine Leitung im Einpersonenbetrieb sieht den Hinweis nur selbst.
 - Ob die Planung die eigene Zeit überhaupt korrigieren darf: offene Betreiberentscheidung (heute erlaubt und gekennzeichnet).
