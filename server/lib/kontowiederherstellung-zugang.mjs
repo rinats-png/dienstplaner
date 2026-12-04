@@ -45,6 +45,7 @@ import { codeBindung } from "./erstbefuellung.mjs";
 import { wirksameRolle, eigenerMandant, einheitAm } from "./rechte.mjs";
 import { bremse, entlasten, protokoll, zuVielAntwort, GRENZEN } from "./schutz.mjs";
 import { zweifaktorStand, zweifaktorPruefen, zweifaktorNachVerlustNeu, abloesebuchWirksam, faktorEpoche } from "./zweifaktor.mjs";
+import { z10Sicherungsnachweis } from "./widerrufbuchsicherung.mjs";
 import { kanaeleDesTraegers, kanalNamen, verlustBenachrichtigen, vertragsKanal } from "./verlustbenachrichtigung.mjs";
 import { fallEroeffnen, fallFreigeben, fallAblehnen, fallZurueckziehen, fallEinloesen, laufenderFall, fallZustellungVermerken,
   fallKennungLesen, VERFAHREN, ABLEHNUNGSGRUENDE, AKTENZEICHEN_MUSTER, FREIGABE_ROLLE, VERTRETUNG_ROLLE,
@@ -307,6 +308,14 @@ export async function verlustAktion({ store, k, rumpf, aktion, id, vermerk, stan
     await protokoll("zweifaktor", k, buch === "aus" ? "abgewiesen" : "fehler", `Verlust · Ablösebuch ${buch === "aus"
       ? "nicht wirksam" : "nicht prüfbar"}`);
     return buch === "aus" ? nichtFrei() : nichtPruefbar();
+  }
+  /* W51 (Betreiberentscheidung 04.12. Nr. 3): nur mit wirksamer, GEPRÜFTER Widerrufbuch-Sicherung — fehlt ein Status
+     des Jobs oder der Probe oder widerspricht er sich: 503, fail-closed. Ebenfalls vor jeder Wirkung. */
+  let nachweis;
+  try { nachweis = await z10Sicherungsnachweis(); } catch { nachweis = { ok: false, grund: "status-fehlt" }; }
+  if (!nachweis.ok) {
+    await protokoll("zweifaktor", k, "fehler", `Verlust · Sicherungsnachweis ${"grund" in nachweis ? nachweis.grund : "?"}`);
+    return nichtPruefbar();
   }
   const id16 = id.slice(0, 16);
   const pseud = `r:${id16}`;

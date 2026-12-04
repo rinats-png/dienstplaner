@@ -21,6 +21,7 @@ import { erstleitungAusstellen, erstleitungVermerk, erstleitungEingerichtet, ers
 import { verwalterPruefen, verwalterAnlegen, verwalterListe, verwalterSperren, verwalterAktiv,
   verwalterZweifaktorIrgendwo, VerwalterBuchFehler }
   from "../lib/verwalter.mjs";
+import { z10Sicherungsnachweis } from "../lib/widerrufbuchsicherung.mjs";
 import { abloesebuchWirksam, zweifaktorStand, zweifaktorBeginnen, zweifaktorBestaetigen, zweifaktorPruefen,
   zweifaktorAbschalten, nachweisAusstellen, zweifaktorMoeglich, wiederherstellungNeu } from "../lib/zweifaktor.mjs";
 
@@ -408,12 +409,17 @@ export default async (req) => {
     if (schalterAn.kontowiederherstellung && abloesebuchAn) {
       try { z10Buch = await abloesebuchWirksam(s0); } catch { z10Buch = "buch"; }
     }
+    /* W51: dieselbe Nachweisprüfung wie der Weg (geprüfte Widerrufbuch-Sicherung, fail-closed). */
+    let z10Nachweis = { ok: false, grund: "aus" };
+    if (schalterAn.kontowiederherstellung && abloesebuchAn && z10Buch === "ok") {
+      try { z10Nachweis = await z10Sicherungsnachweis(); } catch { z10Nachweis = { ok: false, grund: "status-fehlt" }; }
+    }
     const betriebsbereit = {
       mailweg,
       registrierung: { schalterAn: schalterAn.registrierung, betriebsbereit: schalterAn.registrierung && mailweg },
       /* Z10 (W27): ohne wirksames Ablösebuch (CENTRIC_ABLOESEBUCH=true) bleibt der Verlustweg geschlossen (fail-closed). */
       kontowiederherstellung: { schalterAn: schalterAn.kontowiederherstellung,
-        betriebsbereit: schalterAn.kontowiederherstellung && mailweg && abloesebuchAn && z10Buch === "ok" },
+        betriebsbereit: schalterAn.kontowiederherstellung && mailweg && abloesebuchAn && z10Buch === "ok" && z10Nachweis.ok },
     };
     if (schalterAn.registrierung && !mailweg)
       warnungen.push("Die öffentliche Registrierung ist eingeschaltet, aber der Mailweg funktioniert nicht (SMTP oder RESEND_API_KEY mit eigener Absenderadresse fehlt): nicht betriebsbereit.");
@@ -427,6 +433,9 @@ export default async (req) => {
     else if (schalterAn.kontowiederherstellung && z10Buch === "buch")
       warnungen.push("Die Kontowiederherstellung ist eingeschaltet, aber das Ablösebuch ist nicht prüfbar (Buch, Siegel, Rücksprung oder "
         + "CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS): der Verlustweg antwortet 503.");
+    else if (schalterAn.kontowiederherstellung && !z10Nachweis.ok)
+      warnungen.push(`Die Kontowiederherstellung ist eingeschaltet, aber die Widerrufbuch-Sicherung nicht nachgewiesen (${
+        "grund" in z10Nachweis ? z10Nachweis.grund : "?"}): der Verlustweg antwortet 503 (docs/acc45/S6-WIDERRUFBUCH-BETREIBERSCHRITTE.md).`);
     /* P2-27 (Variante B): Planwirkung nur mit gültigem Stichtag — sonst wirkt der Schalter nicht (fail-closed). */
     if (schichtmodellWirkungAn() && schichtmodellWirkungAb() === null)
       warnungen.push(schichtmodellWirkungAbRoh() === null
