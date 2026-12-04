@@ -47,6 +47,7 @@ curl -s -o /dev/null -w '%{http_code}\n' -X POST https://<host>/starten \
 | Pfad | Schreibwirkung ohne Sitzung | Schalter |
 |---|---|---|
 | `POST /starten`, `/starten/neu` | legt Raum, Betrieb, Zugangscodes, Nachfassliste an | `CENTRIC_SELBSTSTART` (Standard aus) |
+| `GET /starten/modus` | keine; sagt nur, ob nur der Leitungscode entsteht (W74) | `CENTRIC_SELBSTSTART` (aus: 403) |
 | `POST /api/registrierung`, `/verifizieren`, `/passwort` | legt Konto und Token an, löst Mail aus | `CENTRIC_PUBLIC_REGISTRATION` (Standard aus) |
 | `POST /api/demo`, `GET /api/demos` | öffnet eine 12-Stunden-Sitzung für einen vorhandenen Demozugang (nur Räume `demo-*`, keine Betreiberrolle); legt keinen Raum, kein Konto und keine Mail an | `CENTRIC_DEMO` (Standard aus, `docs/DEMO-SCHALTER.md`) |
 | `POST /api/anmelden`, `/api/account/anmelden` | Sitzung bei gültigem Code bzw. Passwort; Fehlversuche werden gebremst und protokolliert | keiner (Anmeldung) |
@@ -63,5 +64,11 @@ Entscheidung KENNUNG-E-5 (Option A): neue Betriebe ohne gemeinsamen Planungscode
 Zusätzlicher Schalter, Standard aus, an nur bei genau `true` (`server/lib/schalter.mjs`). An: `POST /starten` legt nur
 die Leitungsperson an und gibt genau einen, an sie gebundenen Code aus; verlangte Zusatzrollen werden nicht angelegt; die
 Antwort trägt `einladen: true` und einen Hinweis. Aus: unverändert. Wirkt nur beim Anlegen, bestehende Codes bleiben.
-Prüfung: `pruefungen/b3-3-selbststart-personengebunden.test.js`. Die Oberfläche (`src/main.jsx`, Selbststart) zeigt die
-Codeliste unverändert an; Rollenauswahl und Einladehinweis sind dort noch nicht angepasst (Designreferenz fehlt).
+Prüfung: `pruefungen/b3-3-selbststart-personengebunden.test.js`.
+
+Oberfläche (W74, Z14): `GET /starten/modus` sagt vor dem Anlegen, ob nur die Leitung entsteht (nur lesend, ohne Bremse
+und Datei; Selbststart aus 403 mit derselben Absage, ohne Auskunft über den zweiten Schalter). `src/main.jsx`
+(SelbstStarten) blendet dann die Rollenauswahl aus, sendet keine Rollen und zeigt nach dem Anlegen den Einladehinweis des
+Servers. Ohne Antwort bleibt die bisherige Auswahl; der Server entscheidet ohnehin. Gestaltet nur mit vorhandenen Mitteln
+(Hinweistext wie die bestehenden Erläuterungen, keine neue Komponente); eine eigene Designreferenz fehlt weiter.
+Prüfung: `pruefungen/w74-selbststart-modus.test.js`. Schalter bleiben aus.

@@ -22,7 +22,11 @@
      Auftrag seine wirksame Heap-Grenze und rechnet nicht, wenn sie über der
      vom Pool verlangten liegt (`planer-speicher-unwirksam`, fail closed).
 
-   Nachrichten (Pool → Faden): { typ: "rechnen", id, art, bestand, ym, heute, optionen, umgebung, speicherHoechstMb }
+   - Planwirkung der Schichtmodelle (W71): nur als Daten `wirkung` { an, raum, betrieb, stichtag }, ermittelt im Hauptprozess unter
+     dem Raum der Anfrage (planer-auftrag.mjs planwirkungFuerFaden); der Faden liest dafür keinen Schalter (mitPlanwirkung,
+     fachpruefung.mjs). Fehlt sie oder ist sie ungültig: wie AUS.
+
+   Nachrichten (Pool → Faden): { typ: "rechnen", id, art, bestand, ym, heute, optionen, umgebung, wirkung, speicherHoechstMb }
    Nachrichten (Faden → Pool): { typ: "fortschritt", id, phase, erledigt, gesamt }
                                { typ: "fertig", id, ergebnis } | { typ: "fehler", id, code }
    ========================================================================== */
@@ -32,6 +36,7 @@ import { planerEinstieg } from "./engine/planer.mjs";
 import { planVerbessern } from "./engine/planer-verbessern.mjs";
 import { erfuellungsbericht } from "./engine/erfuellungsbericht.mjs";
 import { mitTagesdatum } from "./engine/zeit.mjs";
+import { mitPlanwirkung } from "./fachpruefung.mjs";
 
 /** Kennung, mit der der Pool diesen Faden startet (ohne sie hängt sich das Modul nirgends an, etwa beim Import in Prüfungen). */
 export const RECHENWORKER_MARKE = "centric-planer-rechenworker-1";
@@ -48,13 +53,28 @@ export function tiefEinfrieren(wert) {
   return wert;
 }
 
+/* Opus-Nacharbeit W71 (2): rechnen() und rechnenOhneRahmen() sind nur synchron, nie async. mitPlanwirkung setzt den Zustand der
+   Planwirkung für die Dauer des Aufrufs und stellt ihn im finally zurück; ein await darin ließe ihn für fremde Arbeit stehen
+   (und das finally liefe zu früh). Wächter: pruefungen/w71-planer-wirkung.test.js, P8. */
 /**
  * Ein Auftrag, rein und synchron (dieselbe Funktion rechnet im Faden und in Prüfungen direkt). Wirft nie.
- * @param {{ art: string, bestand: any, ym: string, heute: string, optionen?: Record<string, any> }} a
+ * @param {{ art: string, bestand: any, ym: string, heute: string, optionen?: Record<string, any>, wirkung?: any }} a
  * @param {(s: { phase: string, erledigt: number, gesamt: number }) => void} [melden]
  * @returns {{ ok: true, ergebnis: any } | { ok: false, code: string }}
  */
 export function rechnen(a, melden = () => {}) {
+  try {
+    return mitPlanwirkung(a.wirkung, () => rechnenOhneRahmen(a, melden));
+  } catch {
+    return { ok: false, code: "planer-rechenfehler" };
+  }
+}
+
+/**
+ * @param {{ art: string, bestand: any, ym: string, heute: string, optionen?: Record<string, any> }} a @param {(s: any) => void} melden
+ * @returns {{ ok: true, ergebnis: any } | { ok: false, code: string }}
+ */
+function rechnenOhneRahmen(a, melden) {
   try {
     const opt = a.optionen && typeof a.optionen === "object" ? a.optionen : {};
     const m = a.bestand;

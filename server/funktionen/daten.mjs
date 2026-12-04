@@ -76,6 +76,7 @@ import { preisfelderNeu, versionWechseln, buchungPreisversionPruefen, PREISVERSI
 import { rechnungenPruefen, rechnungAltform, altformFehler } from "../lib/rechnungsausgang.mjs";
 import { vertragsstandVon, paketAenderungen } from "../lib/paketstand.mjs";
 import { auswertungHolen } from "../lib/br-auswertung.mjs";
+import { bestandKleingruppeFehler, KLEINGRUPPE_UNGUELTIG_CODE } from "../lib/kleingruppe.mjs";
 import { stempelWiderspruch, stempelSichern, korrekturAnhaengen } from "../lib/stempelintegritaet.mjs";
 import { antragStellen, antragEntscheiden } from "../lib/korrekturworkflow.mjs";
 import { KRANK_SCHRITTE, krankSchrittErlaubt, krankmeldungMelden, krankmeldungSchritt, krankProtokollZeilen,
@@ -1061,6 +1062,9 @@ async function behandeln(req, context, ctx) {
       const ruheA = bestandRuhezeitFehler(null, neuerBestand);
       if (ruheA) return antwort({ fehler: "Der Bestand ist ungültig.", code: RUHEZEIT_UNGUELTIG_CODE, text: `${ruheA.grund} Es wurde nichts angelegt.`, feld: ruheA.feld }, 422);
       /* P5 (2026-11-29): Rufbereitschafts-Merker nur mit der Form „ruf“ (regelwerk.mjs, bestandRufmerkerFehler). */
+      /* W75 [S] (A-6): Mindestgruppe nur als ganze Zahl 5 bis 1000 (kleingruppe.mjs). */
+      const kgA = bestandKleingruppeFehler(null, neuerBestand);
+      if (kgA) return antwort({ fehler: "Der Bestand ist ungültig.", code: KLEINGRUPPE_UNGUELTIG_CODE, text: `${kgA.grund} Es wurde nichts angelegt.`, feld: kgA.feld }, 422);
       const rufA = bestandRufmerkerFehler(null, neuerBestand);
       if (rufA) return antwort({ fehler: "Der Bestand ist ungültig.", code: RUFMERKER_UNGUELTIG_CODE, text: `${rufA.grund} Es wurde nichts angelegt.`, feld: rufA.feld }, 422);
       /* E-3 (2026-12-03): betriebliche Arbeitszeitgrenzen nur mit Grundlage und nie über dem Gesetz. */
@@ -2345,6 +2349,14 @@ async function behandeln(req, context, ctx) {
         /* P5 (Betreiberentscheidung 2026-11-29): Eine NEUE oder in Form/Merker GEÄNDERTE Dienstart mit
            Rufbereitschafts-Merker ohne Form „ruf“ wird abgewiesen — der Merker allein nimmt nichts mehr von der
            Ruhezeitprüfung aus. Unveränderte gespeicherte Dienstarten blockieren nie (keine Umschreibung). */
+        /* W75 [S] (A-6): Mindestgruppe neu oder geändert nur als ganze Zahl 5 bis 1000 (kleingruppe.mjs). Unverändert
+           blockiert nie. Protokoll ohne Wert und ohne Person. */
+        const kgFehler = bestandKleingruppeFehler(jetzt ? jetzt.bestand : null, zuSchreiben);
+        if (kgFehler) {
+          await protokoll("schreiben", ks, "abgewiesen", "Einstellung Mindestgruppe ungültig", wer);
+          return antwort({ fehler: "Die Mindestgruppe ist ungültig.", code: KLEINGRUPPE_UNGUELTIG_CODE,
+            text: `${kgFehler.grund} Es wurde nichts geändert.`, feld: kgFehler.feld }, 422);
+        }
         const rufFehler = bestandRufmerkerFehler(jetzt ? jetzt.bestand : null, zuSchreiben);
         if (rufFehler) {
           await protokoll("schreiben", ks, "abgewiesen", "Dienstart: Rufbereitschafts-Merker ohne Form", wer);
@@ -3396,7 +3408,9 @@ async function behandeln(req, context, ctx) {
         }
         const ergR = await bestandSchreiben(store, s.bestand,
           { ...mitR.bestand, mandanten: mitR.bestand.mandanten.map((x) => (x === mR ? r.mandant : x)) },
-          { erwarteterStand: mitR.stand, durch: s.name || "Zuschlagsregeln" });
+          { erwarteterStand: mitR.stand, durch: s.name || "Zuschlagsregeln",
+            /* Opus-Nacharbeit W71 (3): Nachweis des Wirkungsbeginns wie beim PUT — Name (Rolle) aus der Sitzung. */
+            nachweisDurch: `${s.name || "unbekannt"} (${s.rolle || "unbekannt"})` });
         if (!ergR.ok) {
           await protokoll("schreiben", kR, "konflikt", "Zuschlagsregeln", wer);
           return antwort({ fehler: "Gerade wurde gleichzeitig gespeichert. Bitte noch einmal versuchen." }, 409);

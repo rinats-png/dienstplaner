@@ -8,7 +8,8 @@
 
    1. Sicht (schichtfolgeFuerSicht): GET /api/bestand liefert den vom Server
       gerechneten Dienst der Personen ihrer Sicht im Sichtfenster (SICHTFENSTER,
-      wie die Schichtverantwortung) — nur Dienstkennungen je Tag, nie Modelle,
+      wie die Schichtverantwortung) — nur Dienstkennungen je Tag (W71 P6 (7), P2-30 B: an
+      Tagen ohne Modell { l: "k" }, bei Klärung { l: "u" }), nie Modelle,
       Modellnamen, Zuordnungen, Versatz oder Gültigkeit. Nur Personen mit eigener
       Zuordnung stehen darin (alle anderen rechnet die Oberfläche selbst richtig).
    2. Schreibweg (abweichungenTeilrollen): Änderungen an Abweichungen werden mit
@@ -83,6 +84,9 @@ export function schichtfolgeFuerSicht(roh, sicht, heute, fenster = SICHTFENSTER,
       if (entwurfVerbergen && istEntwurfstag(roh, d, heute)) { reihe.push(null); continue; }   // P2-31 B: Entwurfstag
       const l = schichtmodellLageAm(roh, p, d);
       if (!schichtmodellWirkungAm(d, roh) || betriebsLage(l)) { reihe.push(null); continue; }   // vor dem Stichtag (P2-27): Betriebsmodell
+      /* W71 P6 (7), P2-30 B: Lage-Art statt „frei“ — nur „kein Modell“ oder „Klärung“, nie Modell, Zuordnung oder Grund. */
+      if (l.art === "keine") { reihe.push({ l: "k" }); continue; }
+      if (l.art === "uneindeutig" || l.art === "ungueltig") { reihe.push({ l: "u" }); continue; }
       const r = l.art === "dienst" && l.dienstId ? String(l.dienstId) : "-";
       const plan = planDienst(roh, p, d);
       const pl = plan ? String(plan) : "-";

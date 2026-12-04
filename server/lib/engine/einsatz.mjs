@@ -14,7 +14,7 @@
    beim Laden von fachlogik.js; ohne Haken (Server) gilt null.
    ========================================================================== */
 import { addDays, montag, toMin, dow, dauer, pad, stundengrenzeHinweis } from "../regelwerk.mjs";
-import { einteilungsBefunde, einheitAm, einheitDienst, imDienst, nachtAnteil, nachtschwelle, schichtmodellWirkungAm,
+import { einteilungsBefunde, einheitAm, einheitDienst, imDienst, nachtAnteil, nachtschwelle, schichtmodellWirkungAm, schichtmodellLageTeilrolle,
   schichtmodellLageAm, schichtfolgeAm, landFuerEinheit } from "../fachpruefung.mjs";
 import { feiertagFuer } from "../isteinfrieren.mjs";
 import { feiertage } from "../feiertage.mjs";
@@ -426,8 +426,14 @@ export function ersatzVorschlaege(m, d, dienstId, ctx, opt) {
          gilt weder „hätte regulär frei“ noch „in der Dienstphase“ — beides wäre eine Aussage über eine Folge, die es an
          diesem Tag nicht gibt. Neutral: keine Punkte, der Grund wird genannt (die Planung entscheidet). */
       const lage = schichtmodellWirkungAm(d, m) ? schichtmodellLageAm(m, p, d) : null;   // vor dem Stichtag (P2-27): wie AUS
+      /* W71 P6 (7), P2-30 B: Teilrollen rechnen nicht selbst; die Lage-Art kommt vom Server (schichtfolgeServer). Dieselben Regeln wie
+         bei vollen Rollen: kein Modell und Klärung neutral; „offen“ (außerhalb des Fensters) ebenso — nie „in der Dienstphase“. */
+      const teilLage = lage ? null : schichtmodellLageTeilrolle(p, d);
       if (lage && (lage.art === "keine" || lage.art === "uneindeutig" || lage.art === "ungueltig"))
         gruende.push(lage.art === "keine" ? "kein Schichtmodell an diesem Tag" : "Schichtmodell unklar (Klärung)");
+      else if (teilLage)
+        gruende.push(teilLage === "keine" ? "kein Schichtmodell an diesem Tag" : teilLage === "klaerung" ? "Schichtmodell unklar (Klärung)"
+          : "Schichtmodell an diesem Tag nicht bekannt");
       else if (schichtfolgeAm(m, p, d, () => eid && einheitDienst(m, eid, d))) { punkte -= 10; gruende.push("hätte regulär frei"); }
       else { punkte += 8; gruende.push("in der Dienstphase"); }
       if (p.teilzeit && p.teilzeit.aktiv) { punkte -= 6; gruende.push("Teilzeit"); }

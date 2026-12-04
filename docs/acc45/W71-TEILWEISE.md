@@ -17,7 +17,7 @@ und „Monitoring und externe Alarmierung“ (BEREITSCHAFTSANALYSE-2026-11-12.md
 | W4 | Rechtsseiten | Rechtsfreigabe der Texte (WP-36, E-18); kein Code | – | Betreiber | unverändert |
 | Z11 | Betreiber-Wiederherstellung | Notfallverfahren im Incident-Runbook (erledigt, §15). Optional: automatische Warnung in `/gesund` bzw. Konsole bei mehr als einem aktiven Betreibercode (heute nur `deploy/betreiber/zugaenge-kontrolle.mjs` und 409 `mehrere-betreiber`), S. Betreiber: Zugangserneuerung E-8 ausführen, live prüfen. [S] | S | E-8 | **entwickelt → ja**: Runbook §15, Warnung bei mehr als einem aktiven Betreibercode in `/lage` und Betreiberkonsole (nicht `/gesund`); Opus-Review offen |
 | Z22 | Zweiter Faktor am Konto, neue Wiederherstellungscodes | Oberfläche für Pflichtrollen gebaut (`einladungen.jsx:207`, `konto.jsx:113,201-209`). Fehlt: freiwilliger Faktor für Rollen ohne Pflicht (heute 409 in `server/funktionen/einladung.mjs:177`), vorher Entscheidung Selbsteinrichtung ohne Ersteinrichtungscode. Betreiber: Bereitschaftslauf, Pflichtschalter nach E-8, Konten erst mit Z4. [S] | M | E-8, Design | unverändert |
-| P6 | Planwirkung der Schichtmodelle | Seit c5803e6d nichts geschlossen. Fehlt: (1) Freigabe je Betrieb, fail-closed, „01.02.2027 nur Prüfbetrieb A“ [S] M; (2) Vorprüfung je Betrieb M; (3) Nachweis Festschreiben (wer/wann/Grundlage) [S] S; (4) versionierte Fassungen mit `gueltigAb` L; (5) Restore Variante B und Ausnahmeweg Datenrettung [S] M; (6) P2-29 B keine fremden Modellzuordnungen an Teilrollen [S] M (DSB); (7) P2-30 B Lage-Art für Teilrollen S–M; (8) P2-31 B Entwurfstage weglassen [S] S (Vorlage `planOhneEntwurf`, `sicht.mjs:636-657`). Gesamt etwa 8–12 Tage | L | keine (DSB bei 6) | (8), (3), (1) und (2) gebaut (W71, dunkel); (4)–(7) offen; bleibt teilweise |
+| P6 | Planwirkung der Schichtmodelle | Seit c5803e6d nichts geschlossen. Fehlt: (1) Freigabe je Betrieb, fail-closed, „01.02.2027 nur Prüfbetrieb A“ [S] M; (2) Vorprüfung je Betrieb M; (3) Nachweis Festschreiben (wer/wann/Grundlage) [S] S; (4) versionierte Fassungen mit `gueltigAb` L; (5) Restore Variante B und Ausnahmeweg Datenrettung [S] M; (6) P2-29 B keine fremden Modellzuordnungen an Teilrollen [S] M (DSB); (7) P2-30 B Lage-Art für Teilrollen S–M; (8) P2-31 B Entwurfstage weglassen [S] S (Vorlage `planOhneEntwurf`, `sicht.mjs:636-657`). Gesamt etwa 8–12 Tage | L | keine (DSB bei 6) | (8), (3), (1), (2) und (7) gebaut (W71, dunkel), dazu Planwirkung im Planer-Faden; (4)–(6) offen; bleibt teilweise |
 | R15 | Intelligence-Steuerung | Pause verlangen gebaut; Mail/Push für `kiPauseVerlangt` gesetzt (`mitteilungen.mjs:60`), nur Bestätigung. Fehlt: BR/PR/MAV unterscheiden (Art der Vertretung je Betrieb, Bezeichnung, Rechtsgrundlage) M–L; Randfall Schalter an ohne gespeicherte Steuerung S. [S] | M–L | Mitbestimmung, Design | unverändert |
 | R16 | LLM-Funktionen | Anbieter fehlt | – | Betreiber | unverändert |
 | R17 | Hilfe-Assistent „an“ | Anbieter und Freigabe fehlen | – | Betreiber | unverändert |
@@ -121,8 +121,25 @@ Bekannt und dokumentiert, nicht geändert:
 - **NIEDRIG, behoben:** zusätzlich zum Quelltexttest F8 der echte Anfrageweg (oben).
 - **NIEDRIG, behoben:** Pin `z10-nachweis` prüft auch, dass die Zeile im Block `NICHT_BOOLESCHE_SCHALTER` steht, dass
   `schalter.mjs` kein `process.env[…]` enthält und dass die Liste im Server-Code nur deklariert, nie verwendet wird.
-- **Offen zu P6 (nur dokumentiert):** Der Planer-Worker (`server/lib/planer-rechenworker.mjs`, gestartet von
+- **Offen zu P6 (nur dokumentiert; behoben, siehe unten):** Der Planer-Worker (`server/lib/planer-rechenworker.mjs`, gestartet von
   `planer-rechenpool.mjs` als eigener Faden mit leerer Umgebung) lädt `schichtmodell-wirkung.mjs` nicht und rechnet immer wie
   AUS. Folge bei freigegebener Planwirkung: Planvorschläge und „Verbessern“ gehen von der Betriebsfolge aus, nicht von den
   Schichtmodellen der freigegebenen Betriebe; Vorschlag und angezeigter Plan können auseinanderlaufen. Vor dem Einschalten
   zu klären (Stichtag je Betrieb an den Faden übergeben, ohne Umgebung).
+
+## Planer-Faden und P6 (7) [S]
+
+- **Planwirkung im Planer-Faden:** Der Hauptprozess ermittelt den wirksamen Zustand je Betrieb unter dem Raum der Anfrage
+  (`planer-auftrag.mjs` `planwirkungFuerFaden`: `{ an, raum, betrieb, stichtag }`; Stichtag aus `wirkungsbeginnServer`, also Raum
+  **und** Betrieb freigegeben und festgeschrieben; passt der Raum der Anfrage nicht zum Auftrag: gesperrt) und gibt ihn **als
+  Daten** mit (`planer-rechenpool.mjs` `planwirkungForm`, Teil des Fingerprints; falsche Form: `planer-auftrag-ungueltig`). Der
+  Faden liest keinen Schalter und lädt weder `schalter.mjs` noch `schichtmodell-wirkung.mjs`; er rechnet mit
+  `mitPlanwirkung` (`fachpruefung.mjs`): wirksam nur bei `an`, Monatserstem und genau diesem Betrieb, sonst wie AUS; danach
+  der vorige Zustand. `UMGEBUNG_ERLAUBT` unverändert. Tests `w71-planer-wirkung.test.js` (P1–P6: Zustand, Rahmen,
+  Vorschlag freigegeben/nicht freigegeben gegen den Hauptprozess und `planDienst`, echter Faden, `auftragStarten`).
+- **(7) P2-30 Variante B, Lage-Art für Teilrollen:** `schichtfolgeServer` trägt an Tagen ohne Modell `{ l: "k" }`, bei
+  Klärung `{ l: "u" }` (nie Modell, Zuordnung oder Grund); die Planrechnung bleibt (kein Dienst an diesen Tagen). Der
+  Ersatzvorschlag (`einsatz.mjs`) wertet diese Tage für Teilrollen wie für volle Rollen neutral (gleicher Grund, gleiche
+  Punkte); „offen“ (außerhalb des Fensters) ebenso neutral („Schichtmodell an diesem Tag nicht bekannt“) statt „in der
+  Dienstphase“ (+8). Falsche Formen verwerfen die ganze Angabe (fail-closed). Tests `w71-p6-lage-teilrollen.test.js` (L1–L4).
+

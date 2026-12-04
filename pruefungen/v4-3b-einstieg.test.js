@@ -192,11 +192,15 @@ const ATTRIBUTE_BASIS = {
    Pin-Neubasierung 2026-12-04 (W54, Betreiberentscheidung P-4, bestätigt 04.12. 09:00 Nr. 4: Klinik enthält Pflege): main.jsx
    nur Text in der Selbststart-Zeile Klinik (BRANCHEN) — nennt die enthaltenen Pflegefunktionen. Keine Form-/Farbwerte,
    Inline-Stile und Attributliste unverändert. Prüfung des Inhalts: pruefungen/paket-beschreibung-umfang.test.js,
-   pruefungen/w54-klinik-pflege.test.js. */
+   pruefungen/w54-klinik-pflege.test.js.
+   Pin-Neubasierung 2026-12-04 (W74 [S], Z14/B3-3, Selbststart personengebunden): main.jsx fragt in SelbstStarten
+   GET /starten/modus, blendet die Rollenauswahl aus, wenn nur die Leitung entsteht, sendet dann keine Rollen und zeigt
+   den Einladehinweis des Servers. Zwei neue Hinweisfelder mit Inline-Stil (290 → 292), nur Token-Farben (C.dim), keine
+   Form-/Farbliterale. Prüfung: pruefungen/w74-selbststart-modus.test.js. */
 const NEUBASIS_SHA256 = {
   "src/rechtstexte.jsx": "2cd7505ee231774d6cdeb592db7bbce929b224b68c20bda0fdffd57cafb82a09",
   "src/verlustweg.jsx": "ecd2a9f16d57deca5e25b86e0106a98b16a20e29dc2677d4a2b4bc4732017998",
-  "src/main.jsx": "0c51da58b217cde74829776508438bb1b411bf5e16926108f35cd2143b120158",
+  "src/main.jsx": "d3c9b5feeb6f1cadb6728685c78f0daef120974e56196ecc7ff0f235c013edf5",
   "src/betreiber-2fa.jsx": "63cceaf7965766dc3d13c87c586f0ebc9d9364efddd24e39b8d260b7b023b75c",
 };
 
@@ -254,7 +258,8 @@ describe("V4-3b Einstieg: Messung", () => {
     /* „voll V4“ = Form und Farbe ohne Literale; Inline-Stile zählen nicht (separat: 289, V4-3d). */
     expect(e.voll).toBe(5);
     /* Pin-Neubasierung 2026-12-02 (Betreiber-Ersteinrichtung des zweiten Faktors, nur Logik): 289 → 290, ein neues Hinweisfeld mit Inline-Stil in betreiber-2fa.jsx. */
-    expect(e.inlineStil).toBe(290);
+    /* W74 (Z14/B3-3): 290 → 292, zwei Hinweisfelder in SelbstStarten (main.jsx). */
+    expect(e.inlineStil).toBe(292);
     expect(e.dialog).toBe(5);
     expect(inv.eintraege.filter((x) => hauptansicht(x) === SCHNITT).map((x) => x.datei).sort())
       .toEqual([...HAUPTANSICHT_DATEIEN.Einstieg].sort());

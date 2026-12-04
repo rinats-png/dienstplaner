@@ -20,6 +20,8 @@ werkzeug/*
 # W6f Freischalt-Prüfung der Registrierung (Dockerfile, COPY werkzeug/registrierung-bereit.mjs).
 !werkzeug/registrierung-bereit.mjs
 !werkzeug/ersteinrichtungscode-neu.mjs
+# W74 B8 Probealarm (Dockerfile, COPY werkzeug/alarm-probe.mjs).
+!werkzeug/alarm-probe.mjs
 # Der Bau setzt die Fassung des Dienstarbeiters (vite.config.js, WP-37).
 !werkzeug/sw-fassung.mjs
 pruefungen

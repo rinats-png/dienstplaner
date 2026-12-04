@@ -148,3 +148,15 @@ Probe ohne echten Kanal: Detailansicht (1) im Container lesen; für einen
 Probealarm `CENTRIC_GESUND_PLATZ_WARNUNG_PROZENT=101` setzen — nach rund drei
 Minuten erscheint der Alarm im Log bzw. beim Kanal, danach den Wert wieder
 entfernen.
+
+**Probealarm ohne künstliche Störung (W74, B8):** `werkzeug/alarm-probe.mjs` liegt im Bild und liest
+`CENTRIC_ALARM_WEBHOOK` aus der Umgebung des Dienstes.
+
+    docker exec centric-dp-web node /app/werkzeug/alarm-probe.mjs            # Trockenlauf, sendet nichts
+    docker exec centric-dp-web node /app/werkzeug/alarm-probe.mjs --senden   # genau eine Probenachricht
+
+Vorgabe ist der Trockenlauf: Ausgabe nur Ziel-Host (ohne Pfad, Abfrage, Zugangsdaten) und Nutzlast. Gesendet wird nur mit
+`--senden` und nur nach Absprache mit dem Betreiber; die Nachricht trägt `"art":"probe"`, `"stufe":"ok"`, keine betroffenen
+Prüfungen und den Text „PROBEALARM – kein Störfall …“. URL, Pfad oder Token erscheinen in keiner Ausgabe (Fehler nur mit
+Fehlernamen). Rückgabe 0 = Erfolg bzw. Trockenlauf, 1 = Kanal ohne Erfolg/nicht erreichbar, 2 = kein bzw. kein
+https-Kanal oder falscher Aufruf. Prüfung: `pruefungen/w74-alarm-probe.test.js`.

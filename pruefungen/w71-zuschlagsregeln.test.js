@@ -235,6 +235,26 @@ describe("P6 (3) Nachweis: wer kommt aus der Sitzung, nie aus dem Rumpf", { time
     expect(m.schichtmodellWirkungNachweis.durch).toBe("V L1 (leitung)");
     expect(JSON.stringify(m.schichtmodellWirkungNachweis)).not.toContain("Gefälscht");
   });
+
+  /* Opus-Nacharbeit W71 (3, aus W73): POST /api/zuschlagsregeln schrieb `durch` nur als Name. War das der erste Schreibvorgang
+     unter Wirkung, fehlte im Nachweis „(Rolle)“. Jetzt wie beim PUT über nachweisDurch: Name (Rolle) aus der Sitzung. */
+  it("POST /api/zuschlagsregeln als erster Schreibvorgang unter Wirkung: der Nachweis nennt Name und Rolle", async () => {
+    const raum = "w71-nachweis-zuschlag";
+    await raumMit(raum);
+    const tL = await token("l1", raum);
+    process.env.CENTRIC_LOHNARTEN_EDITOR = "true";
+    try {
+      process.env.CENTRIC_SCHICHTMODELL_WIRKUNG = "true";
+      process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB = "2027-01-01";
+      process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE = `${raum}/m1=2027-01-01`;
+      const r = await anfrage("zuschlagsregeln", { methode: "POST", token: tL,
+        rumpf: { zuschlaege: [{ ...SA, prozent: 30, quelle: "TV synthetisch § 1" }, SO] } });
+      expect(r.status, r.roh).toBe(200);
+      const m = await mandant(raum);
+      expect(m.schichtmodellWirkungAb).toBe("2027-01-01");
+      expect(m.schichtmodellWirkungNachweis.durch).toBe("V L1 (leitung)");
+    } finally { delete process.env.CENTRIC_LOHNARTEN_EDITOR; }
+  });
 });
 
 describe("Sicht und Wiederherstellung", () => {

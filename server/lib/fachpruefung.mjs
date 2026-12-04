@@ -230,6 +230,28 @@ let stichtagQuelle = (/** @type {any} */ _m) => null;
 export function schichtmodellStichtagSetzen(quelle) {
   stichtagQuelle = typeof quelle === "function" ? quelle : (() => quelle);
 }
+/* W71 [S]: Planwirkung als DATEN für einen Rechenlauf (Planer-Faden, planer-rechenworker.mjs). Der Faden liest keinen Schalter und hat
+   keinen Raum der Anfrage; der Hauptprozess ermittelt den Zustand je Betrieb (planer-auftrag.mjs planwirkungFuerFaden) und gibt ihn mit:
+   { an, raum, betrieb, stichtag }. Wirksam nur bei an === true, Betriebskennung und Monatserstem als Stichtag, und nur für genau diesen
+   Betrieb; alles andere rechnet wie AUS (fail-closed). Danach gilt wieder der vorige Zustand (auch bei einem Fehler). */
+const PLANWIRKUNG_TAG = /^\d{4}-(0[1-9]|1[0-2])-01$/;
+/** Trägt `w` eine wirksame Planwirkung (an, Betrieb, Stichtag als Monatserster)? */
+export function planwirkungGueltig(/** @type {any} */ w) {
+  return w !== null && typeof w === "object" && w.an === true && typeof w.betrieb === "string" && w.betrieb !== ""
+    && typeof w.stichtag === "string" && PLANWIRKUNG_TAG.test(w.stichtag) && stichtagGueltig(w.stichtag);
+}
+/**
+ * `fn` mit der Planwirkung aus den Daten `w` rechnen (synchron), danach den vorigen Zustand wiederherstellen.
+ * @template T @param {any} w @param {() => T} fn @returns {T}
+ */
+export function mitPlanwirkung(w, fn) {
+  const vorWirkung = wirkungQuelle, vorStichtag = stichtagQuelle;
+  const frei = planwirkungGueltig(w);
+  const betrieb = frei ? String(w.betrieb) : null, stichtag = frei ? String(w.stichtag) : null;
+  wirkungQuelle = frei ? () => true : () => false;
+  stichtagQuelle = frei ? (/** @type {any} */ m) => (m !== null && typeof m === "object" && m.id === betrieb ? stichtag : false) : () => null;
+  try { return fn(); } finally { wirkungQuelle = vorWirkung; stichtagQuelle = vorStichtag; }
+}
 /** Der Stichtag (JJJJ-MM-TT) für diesen Betrieb (ohne: allgemein) oder null; eine werfende Quelle oder ein ungültiger Wert gilt als null. */
 export function schichtmodellStichtag(m) {
   try { const v = stichtagQuelle(m); return stichtagGueltig(v) ? v : null; } catch { return null; }
@@ -402,7 +424,9 @@ export function schichtfolgeAm(m, p, d, alt) {
    GET /api/bestand ihnen `schichtfolgeServer` (server/lib/schichtfolge-teilrollen.mjs):
      { von, bis, personen: { [personId]: Wert je Tag von … bis } }
    Wert: null = Betriebsmodell an diesem Tag (bisheriger Ausdruck), "F"/"-" = Dienst
-   (roh = Plan), ["F", "-"] = [roh, Plan mit Teilzeit]. Nur Personen mit eigener
+   (roh = Plan), ["F", "-"] = [roh, Plan mit Teilzeit]; W71 P6 (7), P2-30 B: { l: "k" } =
+   kein Modell an diesem Tag (Q5), { l: "u" } = Klärung (überschneidend oder ungültig) —
+   beides kein Dienst, nur die Lage-Art für den Ersatzvorschlag. Nur Personen mit eigener
    Zuordnung stehen darin; außerhalb des Fensters ist ihr Dienst „offen“: kein Dienst,
    nie still das Betriebsmodell (Q5).
    Gesetzt wird die Angabe allein von src/speicher.js aus der Antwort des Servers
@@ -411,8 +435,11 @@ export function schichtfolgeAm(m, p, d, alt) {
    (volle Rollen) wirkt sie nicht.
    ------------------------------------------------------------------------ */
 const FOLGE_TAG = /^\d{4}-\d{2}-\d{2}$/;
+const LAGE_ARTEN = Object.freeze({ k: "keine", u: "klaerung" });
+const lageWert = (v) => v !== null && typeof v === "object" && !Array.isArray(v) && Object.keys(v).length === 1
+  && typeof v.l === "string" && Object.prototype.hasOwnProperty.call(LAGE_ARTEN, v.l);
 const folgeWert = (v) => v === null || typeof v === "string"
-  || (Array.isArray(v) && v.length === 2 && typeof v[0] === "string" && typeof v[1] === "string");
+  || (Array.isArray(v) && v.length === 2 && typeof v[0] === "string" && typeof v[1] === "string") || lageWert(v);
 /** @type {null | { von: string, bis: string, personen: Map<string, any[]> }} */
 let serverFolge = null;
 /** Angabe des Servers prüfen und übernehmen; jede ungültige Form gilt als keine Angabe (fail-closed). */
@@ -444,7 +471,20 @@ function serverFolgeAm(p, d) {
   if (typeof d !== "string" || d < serverFolge.von || d > serverFolge.bis) return OFFEN;
   const v = reihe[between(serverFolge.von, d)];
   if (v === null || v === undefined) return undefined;
+  if (lageWert(v)) return { roh: null, plan: null, offen: false, lage: LAGE_ARTEN[/** @type {"k" | "u"} */ (v.l)] };   // P2-30 B: kein Dienst
   return typeof v === "string" ? { roh: ohneStrich(v), plan: ohneStrich(v), offen: false } : { roh: ohneStrich(v[0]), plan: ohneStrich(v[1]), offen: false };
+}
+/**
+ * W71 P6 (7), P2-30 B: die Lage-Art des Servers für eine Teilrolle — "keine" (kein Modell, Q5), "klaerung" oder "offen" (außerhalb
+ * des Fensters, eigenes Modell); null = Dienst oder Betriebsmodell oder keine Angabe (immer bei AUS und bei eigener Rechnung).
+ * @param {any} p @param {string} d @returns {null | "keine" | "klaerung" | "offen"}
+ */
+export function schichtmodellLageTeilrolle(p, d) {
+  if (schichtmodellWirkungAktiv()) return null;
+  const s = serverFolgeAm(p, d);
+  if (!s) return null;
+  if (s.offen) return "offen";
+  return /** @type {any} */ (s).lage || null;
 }
 /** Ist der Dienst dieser Person an diesem Tag für die Oberfläche unbekannt (außerhalb des Fensters, eigenes Modell)?
  *  Dann löscht eine Aktion keine Abweichung als „Plan“, sondern speichert ausdrücklich; der Server entscheidet. */
