@@ -133,6 +133,7 @@ export const INVENTAR = {
   "/einrichten/uebersicht": ["zweifaktor.test.js"],
   "/einrichten/wirkungsbeginn": ["zweifaktor.test.js"],   // M-6 (E-9): Wirkungsbeginn der Schichtmodelle je Betrieb, nur lesend
   "/einrichten/wirkungsvorpruefung": ["zweifaktor.test.js", "w71-p6-freigabe.test.js"],   // W71 P6 (2): Vorprüfung je Betrieb, nur lesend
+  "/einrichten/datenrettung": ["w78-p6-restore.test.js"],   // W78 P6 (5): Freigabe EINER Datenrettung (Wiederherstellen ohne Variante B), nur mit eingerichtetem zweiten Faktor und frischem Code, Grund Pflicht, 1 h, einmalig
   "/einrichten/bindung": ["altcodes.test.js"],
   "/einrichten/zweifaktor": ["zweifaktor.test.js"],
   "/kalender/einrichten": ["kalender-rechte.test.js"],
