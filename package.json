@@ -64,7 +64,7 @@
     "pruefung:pilot-tagesbericht": "vitest run pruefungen/pilot-tagesbericht.test.js",
     "pruefung:pilot-seeds": "vitest run pruefungen/pilot-seeds.test.js",
     "pruefung:wiederherstellen-ui": "vitest run pruefungen/wiederherstellen-ui.test.js pruefungen/sicherung-anlegen-ui.test.js",
-    "pruefung:sicherungsschluessel": "vitest run pruefungen/sicherungsschluessel-ersteller.test.js pruefungen/sicherungsschluessel-betreiberentscheid.test.js pruefungen/sicherungsschluessel-wiederherstellung.test.js pruefungen/code-sitzung-person.test.js pruefungen/wiederherstellung-probe-zustand.test.js",
+    "pruefung:sicherungsschluessel": "vitest run pruefungen/sicherungsschluessel-ersteller.test.js pruefungen/sicherungsschluessel-betreiberentscheid.test.js pruefungen/sicherungsschluessel-wiederherstellung.test.js pruefungen/code-sitzung-person.test.js pruefungen/wiederherstellung-probe-zustand.test.js pruefungen/wiederherstellung-probe-konten.test.js",
     "pruefung:zugaenge-faktor": "vitest run pruefungen/zugaenge-frischer-faktor.test.js pruefungen/zugaenge-vorlauf-produktion.test.js pruefungen/kundenraumschutz.test.js",
     "pruefung:prozesssperre": "vitest run pruefungen/prozesssperre.test.js",
     "pruefung:schreibhalt": "vitest run pruefungen/schreibhalt.test.js pruefungen/schreibhalt-fremde-tmp.test.js pruefungen/schreibhalt-messung.test.js pruefungen/wp28b-sicherung-last.test.js pruefungen/wp28b-sicherung-enoent.test.js pruefungen/wp28b-sicherung-klammer.test.js",

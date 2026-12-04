@@ -37,7 +37,8 @@ Grundlage: [BEREITSTELLUNG.md 5.4](../BEREITSTELLUNG.md) (Werkzeug `ablage-siche
 2. `ablage-sicherung pruefen`,
 3. `ablage-sicherung wiederherstellen` in ein leeres Datenziel — dabei prüft das Werkzeug den **Pfeffer aus der `.env` des Dienstes** gegen den Prüfwert der Sicherung,
 4. Manifest-Abgleich Datei für Datei (SHA-256): `N gleich, 0 abweichend, 0 fehlend, 0 überzählig` ist Pflicht,
-5. Probe-Container **ohne Netz** aus dem Produktionsbild auf dem Datenziel (nur Pfeffer in der Umgebung, `--read-only`, `--cap-drop ALL`), `healthy` abwarten, Bestände über die Leseschicht des Servers zählen (`lesbar == erwartet`), Konten zählen.
+5. Probe-Container **ohne Netz** aus dem Produktionsbild auf dem Datenziel (nur Pfeffer in der Umgebung, `--read-only`, `--cap-drop ALL`), `healthy` abwarten, Bestände über die Leseschicht des Servers zählen (`lesbar == erwartet`), Konten und Zugänge zählen (`deploy/sicherung/hilfen/bestaende-zaehlen.mjs`, jeder Datensatz gelesen):
+   **Konten** sind die E-Mail-Konten `account:*` (`server/lib/accounts.mjs`), **Zugänge** die Zugänge über Zugangscode `konto:*` samt altem Sammelblob `konten` (`server/lib/konten.mjs`, `alleKontenStreng`). Der Manifest-Abgleich liefert dazu `konten_dateien` und `zugaenge_dateien`; Pflicht ist `Konten == konten_dateien` und `Zugänge >= zugaenge_dateien` (der Sammelblob kann mehr bringen). Eine Sicherung ohne beides (frische Installation) besteht. Bis W40 (2026-12-04) zählte die Probe nur `account:*` und wertete 0 nie als Fehler — eine Ablage nur mit Codezugängen meldete „Konten: 0“.
    Der Container bekommt ein **eigenes, leeres Zustandsverzeichnis** (`<Probe-Temp-Ordner>/zustand`, Modus 700, als `/zustand` mit `CENTRIC_ZUSTAND=/zustand`), nie das echte `zustand/` des Dienstes; es verschwindet mit dem Temp-Ordner. Ohne es gälte `/data-zustand` im schreibgeschützten Wurzelsystem: `KRITISCH Zustandsverzeichnis`, `/gesund` 503, Probe scheitert in `probe-container` (Befund 2026-12-04). Mit dem leeren Zustand ist das Verhalten gewollt fail-closed: keine Schlüsselepoche (kein Sicherungsschlüssel gilt), die Widerrufbücher fehlen, obwohl die Ablage sie kennt (`WARNUNG Widerrufbuch …`, kein Zugang) — `/gesund` meldet „warnung“ mit 200, der Container wird healthy,
 6. Container und Temp-Ordner entfernen, `~/sicherung/probe-status.json`, Ping. Log: `~/sicherung/log/probe-<UTC>.log`.
 
@@ -130,7 +131,7 @@ Benachrichtigung per Mail/Push an dich. Die Skripte rufen `<URL>/start`, `<URL>`
     # Fehlalarm: Kopie der Konfiguration mit falscher Passwortdatei (Modus 600)
     ~/centric-sicherung/sicherung-ausser-haus.sh ~/.config/centric-sicherung/env.fehlalarm   # Exit ≠ 0, Alarm muss ankommen
 
-Erwartet bei der Probe: `Manifest-Abgleich: N gleich, 0 abweichend, 0 fehlend, 0 überzählig` und `Bestände lesbar: X von X`.
+Erwartet bei der Probe: `Manifest-Abgleich: N gleich, 0 abweichend, 0 fehlend, 0 überzählig` und `Bestände lesbar: X von X, Lesefehler: 0, Konten: K von K, Zugänge: Z (mindestens E)`. `probe-status.json` führt `konten` und `zugaenge`.
 
 **2.9 Cron** (`crontab -e`, Vorlage `deploy/sicherung/crontab.beispiel`): täglich 02:30 UTC Sicherung, am 3. jedes Monats 04:15 UTC Probe. Vorher `mkdir -p -m 700 ~/sicherung` (für `cron.log`) und Systemzeit prüfen (`timedatectl`). `cron.log` kürzen die Skripte selbst auf die letzten 5000 Zeilen, sobald es 1 MiB übersteigt.
 

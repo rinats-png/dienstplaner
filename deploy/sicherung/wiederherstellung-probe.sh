@@ -14,7 +14,8 @@
 #    4. Manifest-Abgleich: gleich / abweichend / fehlend / überzählig
 #    5. Probe-Container ohne Netz mit dem Produktionsbild auf dem Datenziel
 #       und einem eigenen, leeren Zustandsverzeichnis (nie das echte zustand/),
-#       healthy abwarten, Bestände über die Leseschicht des Servers zählen
+#       healthy abwarten, Bestände über die Leseschicht des Servers zählen,
+#       Konten (account:*) und Zugänge (konto:*) gegen das Manifest prüfen
 #    6. alles entfernen, probe-status.json schreiben, Ping
 #
 #  Exit-Codes: 0 gut · 1 Fehler · 75 anderer Lauf aktiv · 78 Konfiguration
@@ -52,8 +53,18 @@ ARBEIT=""
 PROBE_NAME=""
 SNAPSHOT_ID=""
 GLEICH=0 ABWEICHEND=0 FEHLEND=0 UEBERZAEHLIG=0 MANIFEST_N=0
-BESTAENDE_ERWARTET=0 BESTAENDE_LESBAR=0 KONTEN=0
+BESTAENDE_ERWARTET=0 BESTAENDE_LESBAR=0 KONTEN=0 ZUGAENGE=0
+KONTEN_DATEIEN=0 ZUGAENGE_DATEIEN=0
 GESUND="nein"
+
+# Konten (account:*) und Zugänge (konto:* plus Sammelblob) gegen das Manifest:
+#   konten_stimmen KONTEN KONTEN_DATEIEN ZUGAENGE ZUGAENGE_DATEIEN
+# Jede account:-Datei ist genau ein Konto; jede konto:-Datei ein eigener Zugang, der
+# Sammelblob kann weitere bringen. Nichts im Manifest, nichts gezählt (frische
+# Installation) besteht; Dateien im Manifest, aber 0 gezählt, scheitert (Befund W40).
+konten_stimmen() {
+  [[ $1 -eq $2 && $3 -ge $4 ]]
+}
 
 aufraeumen() {
   if [[ -n "$PROBE_NAME" ]]; then docker_lauf rm -fv "$PROBE_NAME" >/dev/null 2>&1 || true; fi
@@ -65,9 +76,9 @@ aufraeumen() {
 
 status_schreiben() {
   local dauer=$(($(date +%s) - START_S))
-  status_ablegen "$STATUS_DATEI" "$(printf '{"art":"wiederherstellungsprobe","zeit":"%s","ergebnis":"%s","schritt":"%s","snapshot_id":"%s","manifest":%d,"gleich":%d,"abweichend":%d,"fehlend":%d,"ueberzaehlig":%d,"bestaende_erwartet":%d,"bestaende_lesbar":%d,"konten":%d,"healthy":"%s","dauer_s":%d,"bild":"%s"}' \
+  status_ablegen "$STATUS_DATEI" "$(printf '{"art":"wiederherstellungsprobe","zeit":"%s","ergebnis":"%s","schritt":"%s","snapshot_id":"%s","manifest":%d,"gleich":%d,"abweichend":%d,"fehlend":%d,"ueberzaehlig":%d,"bestaende_erwartet":%d,"bestaende_lesbar":%d,"konten":%d,"zugaenge":%d,"healthy":"%s","dauer_s":%d,"bild":"%s"}' \
     "$START_ISO" "$1" "$SCHRITT" "$SNAPSHOT_ID" "$MANIFEST_N" "$GLEICH" "$ABWEICHEND" "$FEHLEND" "$UEBERZAEHLIG" \
-    "$BESTAENDE_ERWARTET" "$BESTAENDE_LESBAR" "$KONTEN" "$GESUND" "$dauer" "${CENTRIC_PROD_IMAGE##*@}")"
+    "$BESTAENDE_ERWARTET" "$BESTAENDE_LESBAR" "$KONTEN" "$ZUGAENGE" "$GESUND" "$dauer" "${CENTRIC_PROD_IMAGE##*@}")"
 }
 
 # beenden wird über trap aufgerufen
@@ -158,7 +169,9 @@ ABWEICHEND="$(printf '%s' "$ABGLEICH" | json_zahl abweichend)"
 FEHLEND="$(printf '%s' "$ABGLEICH" | json_zahl fehlend)"
 UEBERZAEHLIG="$(printf '%s' "$ABGLEICH" | json_zahl ueberzaehlig)"
 BESTAENDE_ERWARTET="$(printf '%s' "$ABGLEICH" | json_zahl bestaende_erwartet)"
-for v in MANIFEST_N GLEICH ABWEICHEND FEHLEND UEBERZAEHLIG BESTAENDE_ERWARTET; do
+KONTEN_DATEIEN="$(printf '%s' "$ABGLEICH" | json_zahl konten_dateien)"
+ZUGAENGE_DATEIEN="$(printf '%s' "$ABGLEICH" | json_zahl zugaenge_dateien)"
+for v in MANIFEST_N GLEICH ABWEICHEND FEHLEND UEBERZAEHLIG BESTAENDE_ERWARTET KONTEN_DATEIEN ZUGAENGE_DATEIEN; do
   [[ "${!v}" =~ ^[0-9]+$ ]] || { log "Abgleich lieferte kein Ergebnis"; printf -v "$v" 0; exit 1; }
 done
 log "Manifest-Abgleich: $GLEICH gleich, $ABWEICHEND abweichend, $FEHLEND fehlend, $UEBERZAEHLIG überzählig (Manifest: $MANIFEST_N)"
@@ -195,11 +208,14 @@ SCHRITT="bestaende-lesen"
 ZAEHLUNG="$(docker_lauf exec "$PROBE_NAME" node /hilfen/bestaende-zaehlen.mjs | tail -n1)" || true
 BESTAENDE_LESBAR="$(printf '%s' "$ZAEHLUNG" | json_zahl lesbar)"
 KONTEN="$(printf '%s' "$ZAEHLUNG" | json_zahl konten)"
+ZUGAENGE="$(printf '%s' "$ZAEHLUNG" | json_zahl zugaenge)"
 FEHLER_N="$(printf '%s' "$ZAEHLUNG" | json_zahl fehler)"
-: "${BESTAENDE_LESBAR:=0}" "${KONTEN:=0}" "${FEHLER_N:=1}"
-log "Bestände lesbar: $BESTAENDE_LESBAR von $BESTAENDE_ERWARTET, Lesefehler: $FEHLER_N, Konten: $KONTEN"
+: "${BESTAENDE_LESBAR:=0}" "${KONTEN:=0}" "${ZUGAENGE:=0}" "${FEHLER_N:=1}"
+log "Bestände lesbar: $BESTAENDE_LESBAR von $BESTAENDE_ERWARTET, Lesefehler: $FEHLER_N, Konten: $KONTEN von $KONTEN_DATEIEN, Zugänge: $ZUGAENGE (mindestens $ZUGAENGE_DATEIEN)"
 [[ $FEHLER_N -eq 0 && $BESTAENDE_LESBAR -eq $BESTAENDE_ERWARTET ]] ||
   { log "Nicht alle Bestände lesbar"; exit 1; }
+konten_stimmen "$KONTEN" "$KONTEN_DATEIEN" "$ZUGAENGE" "$ZUGAENGE_DATEIEN" ||
+  { log "Konten oder Zugänge fehlen gegenüber dem Manifest"; exit 1; }
 if [[ $BESTAENDE_ERWARTET -eq 0 ]]; then log "WARNUNG: Die Sicherung enthält keinen einzigen Bestand"; fi
 
 # --- 6. aufräumen, Status, Ping ------------------------------------------
