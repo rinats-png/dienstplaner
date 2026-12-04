@@ -35,8 +35,11 @@ export function Dienstbuch({ sitz, akt }) {
   return (
     <div>
       <H1 sub="Was die nächste Schicht wissen muss. Ersetzt den Zettel am Wachtisch und bleibt nachvollziehbar."
-        right={<Inp type="date" value={datum} aria-label="Tag des Dienstbuchs"
-          onChange={(e) => setDatum(e.target.value)} style={{ width: 180 }} />}>
+        /* W103 (Referenz 21): Datum als Pille rechts im Kopf. Bedienung bleibt das native Datumsfeld (Tastatur,
+           Screenreader, Datumsauswahl des Systems); Pille und Symbol nur über .kopf-datum (src/v4/app-stil.js). */
+        right={<label className="kopf-datum"><Icon n="kalender" size={16} />
+          <Inp type="date" value={datum} aria-label="Tag des Dienstbuchs"
+            onChange={(e) => setDatum(e.target.value)} /></label>}>
         Dienstbuch</H1>
 
       {darfSchreiben && (

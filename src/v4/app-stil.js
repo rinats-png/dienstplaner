@@ -215,6 +215,19 @@ html[data-v4-app] .btn-ok:hover{background:var(--v4-accent-hi); border-color:var
    zugänglichen Namen. */
 :root[data-v4-app] div:has(> h1.titel) + div .btn-primary:not(.kopf-akzent){background:var(--v4-text); border-color:var(--v4-text); color:var(--v4-flaeche);}
 :root[data-v4-app] div:has(> h1.titel) + div .btn-primary:not(.kopf-akzent):hover{background:var(--v4-dim); border-color:var(--v4-dim); color:var(--v4-flaeche);}
+/* W103 Kopfdatum (Referenz 04, 21) und Kopfmonat (19): Glas-Pille wie der Umschalter (.seg) mit Kalendersymbol.
+   Bedienelement bleibt das native Datumsfeld bzw. die Knöpfe; der Fokusring liegt an der ganzen Pille (focus-within),
+   das Feld selbst zeichnet keinen zweiten Ring. Zielgröße --v4-ziel. */
+:root[data-v4-app] .kopf-datum{display:inline-flex; align-items:center; gap:8px; min-height:var(--v4-ziel); padding:0 8px 0 16px;
+  box-sizing:border-box; background:var(--v4-glas); border-radius:var(--v4-r-pille); box-shadow:var(--v4-schatten);
+  color:var(--v4-text); cursor:pointer;}
+:root[data-v4-app] .kopf-datum:focus-within{outline:var(--v4-fokus-breite) solid var(--v4-focus); outline-offset:var(--v4-fokus-abstand);}
+:root[data-v4-app] .kopf-datum .inp{border:none; background:transparent; box-shadow:none; padding:0; min-height:var(--v4-ziel);
+  width:auto; min-width:0; font-weight:640; color:var(--v4-text); cursor:pointer;}
+:root[data-v4-app] .kopf-datum .inp:focus{outline:none;}
+:root[data-v4-app] .kopf-monat{display:inline-flex; align-items:center;}
+:root[data-v4-app] .kopf-monat-text{display:inline-flex; align-items:center; gap:8px; padding:0 6px; font-weight:640;
+  font-size:14.5px; color:var(--v4-text); white-space:nowrap;}
 :root[data-v4-app] div:has(> h1.titel) + div .btn-primary.mit-plus::before{content:"+" / ""; font-size:1.25em; font-weight:500; line-height:1; margin-right:8px;}
 
 /* 36 Zuschlagsregeln kompakt, 38 Dienstarten (Stift, Platzhalterkarte), 42 Rechtstexte als Karten. Nur Tokens. */

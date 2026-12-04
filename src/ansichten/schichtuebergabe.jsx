@@ -48,10 +48,13 @@ export function Schichtuebergabe({ sitz, akt }) {
         /* flexWrap: Einheit, Datum und Dienst passten bei 320 px (mit Einheitswahl bis 430 px) nicht in eine Zeile. */
         right={<div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
           {waehltEinheit(sitz) && <EinheitWahl m={m} wert={einheitId} setWert={setEinheitId} />}
-          <Inp type="date" value={datum} onChange={(e) => setDatum(e.target.value)} style={{ width: 160 }} />
           {/* W3-Abgleich (Referenz 04): Dienst als Umschalter (Früh/Spät/Nacht …) statt Auswahlliste. */}
           <Seg value={dienstId} onChange={setDienstId}
             options={m.dienstarten.filter((d) => !d.posten && d.form !== "ruf").map((d) => ({ id: d.id, label: d.name }))} />
+          {/* W103 (Referenz 04): Datum als Pille ganz rechts, natives Datumsfeld, jetzt mit Beschriftung. */}
+          <label className="kopf-datum"><Icon n="kalender" size={16} />
+            <Inp type="date" value={datum} aria-label={`Tag der ${begriff(m, "uebergabe")}`}
+              onChange={(e) => setDatum(e.target.value)} /></label>
         </div>}>
         {begriff(m, "uebergabe")}</H1>
 

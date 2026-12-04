@@ -33,17 +33,20 @@ export function Wunschdienste({ sitz, akt, personId, onClose }) {
      bemerkte es nicht, weil sie ihn nicht sieht. Ohne onClose ist es jetzt
      eine Seite. */
   const titel = `Wunschdienste · ${p.vorname} ${p.nachname}`;
+  const hinweis = (<>
+    Tippe einen Tag an: einmal für <b>möchte arbeiten</b>, zweimal für <b>lieber nicht</b>, dreimal zum Löschen.
+    Wünsche sind keine Anträge — die Planung berücksichtigt sie, soweit die Besetzung es zulässt.</>);
+  /* W103 (Referenz 19): Als Seite stehen Monat und Blättern als Pille rechts im Kopf, der Hinweis als Untertitel;
+     als Blatt (onClose) bleibt beides im Blatt. Gleiche Knöpfe, der Monat wird beim Blättern angesagt. */
   const kern = (<>
-      <div style={{ fontSize: 14.5, color: C.dim, lineHeight: 1.55, marginBottom: 18 }}>
-        Tippe einen Tag an: einmal für <b>möchte arbeiten</b>, zweimal für <b>lieber nicht</b>, dreimal zum Löschen.
-        Wünsche sind keine Anträge — die Planung berücksichtigt sie, soweit die Besetzung es zulässt.
-      </div>
+      {onClose && (<>
+      <div style={{ fontSize: 14.5, color: C.dim, lineHeight: 1.55, marginBottom: 18 }}>{hinweis}</div>
 
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
-        <Btn size="sm" onClick={() => shift(-1)} aria-label="Zurück"><Icon n="chevron-links" size={16} /></Btn>
+        <Btn size="sm" onClick={() => shift(-1)} aria-label="Vorheriger Monat"><Icon n="chevron-links" size={16} /></Btn>
         <span style={{ fontSize: 16, fontWeight: 620 }}>{MON[mo - 1]} {y}</span>
-        <Btn size="sm" onClick={() => shift(1)} aria-label="Weiter"><Icon n="chevron-rechts" size={16} /></Btn>
-      </div>
+        <Btn size="sm" onClick={() => shift(1)} aria-label="Nächster Monat"><Icon n="chevron-rechts" size={16} /></Btn>
+      </div></>)}
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(7,1fr)", gap: 6, marginBottom: 8 }}>
         {DOW.map((d, i) => <div key={d} style={{ textAlign: "center", fontSize: 11.5, fontWeight: 600,
@@ -103,7 +106,12 @@ export function Wunschdienste({ sitz, akt, personId, onClose }) {
   return (
     <div>
       {/* W3-Abgleich (Referenz 19): als Seite immer die eigenen Wünsche, daher der Titel ohne Namen. */}
-      <H1 sub="Wünsche sind keine Anträge — die Planung berücksichtigt sie, soweit die Besetzung es zulässt.">Wunschdienste</H1>
+      <H1 sub={hinweis}
+        right={<div className="seg kopf-monat" role="group" aria-label="Monat">
+          <button type="button" onClick={() => shift(-1)} aria-label="Vorheriger Monat"><Icon n="chevron-links" size={16} /></button>
+          <span className="kopf-monat-text" aria-live="polite"><Icon n="kalender" size={16} />{MON[mo - 1]} {y}</span>
+          <button type="button" onClick={() => shift(1)} aria-label="Nächster Monat"><Icon n="chevron-rechts" size={16} /></button>
+        </div>}>Wunschdienste</H1>
       <Leitraster seiteBreite={360}
         haupt={<Card style={{ padding: 22 }}>{kern}</Card>}
         seite={(<>
