@@ -275,8 +275,10 @@ describe("V4-3b Branchenmodule: Darstellung (echte Komponente BranchenModule)", 
        Nachtrag E6-3 (2026-12-03, W15): + 1 Rahmen der Moduleinstellungen in der Oberfläche der Kontimodelle
        (src/module/parameter-pflege.js, RAHMEN aus modul-pflege.js, ebenfalls var(--v4-r-klein); keine der 13 Basisdateien geändert).
        Nachtrag E-3 (W2, übernommen in W56 2026-12-04): + 2 Masken der betrieblichen Grenzen (Bereitschaftsdienst und geteilte
-       Dienste sind im Prüfbetrieb an; RAHMEN, var(--v4-r-klein)). */
-    expect(r.length).toBe(BRANCHENMODULE.length + MODUL_OBERFLAECHEN.length + 8 + 1 + 2);
+       Dienste sind im Prüfbetrieb an; RAHMEN, var(--v4-r-klein)).
+       Nachtrag W56 W5-b (2026-12-04, Review Nr. 4): + 1 Rahmen der Moduleinstellungen in der Oberfläche des Wachbuchs
+       (dieselbe Maske parameter-pflege.js, RAHMEN, var(--v4-r-klein); keine der 13 Basisdateien geändert). */
+    expect(r.length).toBe(BRANCHENMODULE.length + MODUL_OBERFLAECHEN.length + 8 + 1 + 2 + 1);
     expect([...new Set(r)]).toEqual(["var(--v4-r-klein)"]);
     expect(s).not.toMatch(/border-radius:\d/);
     expect(s).toContain("border:1px solid currentColor;border-radius:var(--v4-r-klein);padding:12px");

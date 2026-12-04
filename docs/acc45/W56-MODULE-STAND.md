@@ -42,9 +42,9 @@ Art der Lücke: **technisch** · **fachliche Abnahme** (Betreiber/Kunde) · **re
 | M10 Anlagenbindung | ja | teilweise | kein Paket im Prüfbetrieb | Live-Prüfung |
 | M11 Maschinenqualifikationen | ja | teilweise | BetrSichV/TRBS M2 a/M3 a | fachliche Abnahme · Live-Prüfung |
 | M12 Kontimodelle | ja | teilweise | kein Paket im Prüfbetrieb (Maske E6-3 vorhanden) | Live-Prüfung |
-| K1 Paket Sicherheit | ja (W56) | teilweise | technisch nichts offen (W5-b W56) · Preis/Freigabe `PAKET_FREIGABEN` (Betreiber) · Blockertext Website veraltet | technisch · fachliche Abnahme · Live-Prüfung |
+| K1 Paket Sicherheit | ja (W56) | teilweise | technisch nichts offen (W5-b W56, Maske im Wachbuch eingehängt nach Review Nr. 4) · Preis/Freigabe `PAKET_FREIGABEN` (Betreiber) | fachliche Abnahme · Live-Prüfung (extern) |
 | K2 Paket Pflege | ja (W56) | teilweise | technisch nichts offen (Website erledigt) · Paketzuordnung Klinik ⊃ Pflege in `w54/klinik-pflege` · nicht buchbar | fachliche Abnahme · Live-Prüfung |
-| K3 Paket Klinik | ja (W56) | teilweise | technisch nichts offen · nicht buchbar | technisch · fachliche Abnahme · Live-Prüfung |
+| K3 Paket Klinik | ja (W56) | teilweise | technisch nichts offen (D-2 mit Review-Korrekturen Nr. 1, 2, 5, 6) · nicht buchbar | fachliche Abnahme · Live-Prüfung (extern) |
 | K4 Paket Industrie | ja (W56) | teilweise | technisch nichts offen (Website erledigt) · nicht buchbar | fachliche Abnahme · Live-Prüfung |
 
 ## 2 Technische Lücken, nach Nutzen

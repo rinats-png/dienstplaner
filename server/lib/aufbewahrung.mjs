@@ -157,7 +157,20 @@ export function minusMonate(isoTag, monate) {
    Plandatenfrist. */
 export const STANDORT_FELDER = Object.freeze(["geoStart", "geoEnde", "ortStart", "ortEnde",
   "innerhalbStart", "innerhalbEnde", "geprueftStart", "geprueftEnde"]);
-const hatStandort = (e) => !!e && typeof e === "object" && STANDORT_FELDER.some((f) => f in e);
+const standortOben = (e) => !!e && typeof e === "object" && STANDORT_FELDER.some((f) => f in e);
+/* Auch am zweiten Stempelpaar eines geteilten Dienstes (W56 D-2, `abschnitt2`; Review W56 Nr. 3). */
+const hatStandort = (e) => standortOben(e) || (!!e && typeof e === "object" && standortOben(e.abschnitt2));
+/** Ein Stempel ohne Standort-Ergebnisse — oben und am zweiten Stempelpaar (`abschnitt2`); Zeiten bleiben. */
+export function ohneStandort(e) {
+  const rest = { ...e };
+  for (const f of STANDORT_FELDER) delete rest[f];
+  if (rest.abschnitt2 && typeof rest.abschnitt2 === "object" && !Array.isArray(rest.abschnitt2)) {
+    const a2 = { ...rest.abschnitt2 };
+    for (const f of STANDORT_FELDER) delete a2[f];
+    rest.abschnitt2 = a2;
+  }
+  return rest;
+}
 
 /** Zeitdaten je Person und Tag mit der Plandatenfrist; istEingefroren: das eingefrorene Ist
     abgeschlossener Monate (WP-16, Review H1); entwurfAbweichungen: Entwurfszellen des Entwurfsmodells
@@ -670,9 +683,7 @@ export function raeumen(m, heuteIso, { module = BRANCHENMODULE, regeln = {}, ges
       if (tag && tag < st.plan && !(feld === "istEingefroren" && lohn.bleibt(k, tag))) continue;
       /* Standort-Ergebnisse gehen früher als der Stempel selbst (WP-20); die Zeiten bleiben. */
       if (feld === "einstempeln" && tag && tag < st.standort && hatStandort(v)) {
-        const rest = { ...v };
-        for (const f of STANDORT_FELDER) delete rest[f];
-        neu[k] = rest;
+        neu[k] = ohneStandort(v);
         continue;
       }
       neu[k] = v;

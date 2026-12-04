@@ -220,6 +220,9 @@ export function stempelWiderspruch(altM, neuM, o = {}) {
             continue;
           }
           if (!(f in a) && standortVerfallen(k, f)) continue;     // vom Datenschutzlauf gelöscht (A1)
+          /* Zweites Stempelpaar (W56 D-2): gelöschte Standort-Ergebnisse darin wie oben (A1, Review W56 Nr. 3). */
+          if (f === "abschnitt2" && objekt(v) && objekt(a.abschnitt2) && standortVerfallen(k, "geoStart")
+              && gleich(Object.fromEntries(Object.entries(v).filter(([g]) => !STANDORT_FELDER.includes(g) || g in a.abschnitt2)), a.abschnitt2)) continue;
           if (!(f in a) || !gleich(v, a[f]))
             return nein("Ein gestempelter Wert lässt sich nicht ändern. Korrekturen werden als eigenes Ereignis angehängt — das Original bleibt.", k);
         }
@@ -357,9 +360,13 @@ export function stempelSichern(altM, gesendetM, zielM, o = {}) {
     for (const [k, v] of Object.entries(einstempeln)) {
       if (!objekt(v) || !tagVon(k) || tagVon(k) >= sStich) continue;
       const a = altS[k];
-      if (!STANDORT_FELDER.some((f) => f in v && !(objekt(a) && f in a))) continue;
+      const a2 = objekt(v.abschnitt2) ? v.abschnitt2 : null, aa2 = objekt(a) && objekt(a.abschnitt2) ? a.abschnitt2 : null;
+      const zuviel2 = !!a2 && STANDORT_FELDER.some((f) => f in a2 && !(aa2 && f in aa2));
+      if (!zuviel2 && !STANDORT_FELDER.some((f) => f in v && !(objekt(a) && f in a))) continue;
       const rest = { ...v };
       for (const f of STANDORT_FELDER) if (!(objekt(a) && f in a)) delete rest[f];
+      /* Zweites Stempelpaar (W56 D-2, Review W56 Nr. 3): ebenso. */
+      if (a2) { const r2 = { ...a2 }; for (const f of STANDORT_FELDER) if (!(aa2 && f in aa2)) delete r2[f]; rest.abschnitt2 = r2; }
       einstempeln[k] = rest;
     }
   }
