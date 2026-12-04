@@ -181,8 +181,8 @@ describe("T7 — Nachtrag nach dem Vorschlag: veraltet", () => {
     expect(vor.nachtraege).toBeNull();
     expect(nach.nachtraege).toMatch(/^sha256:/);
     expect(anders.nachtraege).not.toBe(nach.nachtraege);
-    /* Die Basis selbst bleibt (postenPlan ist nicht Teil der Basis); gebunden wird zusätzlich an die Kennung. */
-    expect(PU.vorschlagBasis(nach.m, YM)).toBe(PU.vorschlagBasis(vor.m, YM));
+    /* Seit W99 trägt auch die Basis den (berichtigten) postenPlan als Hash; gebunden wird zusätzlich an die Kennung. */
+    expect(PU.vorschlagBasis(nach.m, YM)).not.toBe(PU.vorschlagBasis(vor.m, YM));
     for (const datei of ["../server/lib/planer-aktion.mjs", "../server/lib/planer-verbessern-aktion.mjs"]) {
       const q = await readFile(new URL(datei, import.meta.url), "utf8");
       expect((q.match(/\(v\.nachtraege \|\| null\) !== [a-zA-Z.]*nachtraege/g) || []).length, datei).toBeGreaterThanOrEqual(1);
