@@ -204,7 +204,6 @@ Bereits entschieden und hier nicht erneut vorgelegt: Website, E7-W-Grundsatz, WR
 
 Unverändert offen:
 - Zugangserneuerung mit zweitem Faktor (E-8);
-- IONOS-Postfachpasswort (SMTP 535, Registrierung bleibt aus);
 - Rechtsfreigabe der Vertrags- und AGB-Texte sowie H-32/H-33;
 - Antwortdienst für den Hilfe-Assistenten (E-25/E-26);
 - Paketbeschreibungen;
@@ -251,3 +250,7 @@ Branchenmodule (51,9 %) und Zugang (63,9 %) sind die größten Hebel und hängen
 - Dauer-Worker wieder starten. Nächster Auftrag: P18-10c axe-Probe mit Schalter an und Dateikopf, danach R7/S5 live nachprüfen. Alles ohne Betreiberentscheidung umsetzbar.
 - Punkt 10 (Sicherungsskripte) vorbereiten: Diff und Probelauf. Ausrollen nur, wenn du nicht widersprichst.
 - Nächster Bericht 09:00 MEZ.
+
+## Nachtrag 04.12. ~08:00 MEZ: Berichtigung Mailweg
+
+Der Punkt „IONOS-Postfachpasswort (SMTP 535)“ unter „Unverändert offen“ war veraltet und ist gestrichen. Der Mailweg funktioniert seit 03.12. 09:12 MEZ (Bericht 1017, `funktionen.json` D5). Aktueller Beleg: SMTP-Anmeldeprobe 04.12. ~07:55 MEZ aus dem Produktionscontainer (nur EHLO/AUTH/QUIT, keine Zustellung, keine Werte ausgegeben): AUTH 235. Der veraltete Blocker stand noch in `CENTRIC-STAND.md`, `ENTSCHEIDUNGEN-OFFEN.md` und `LIVEPRUEFLISTE.md`; dort ist er berichtigt.

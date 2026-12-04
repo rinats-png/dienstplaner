@@ -143,7 +143,7 @@ Rollen: LT Leitung, PL Planung, SV Schichtverantwortung, MA Beschäftigte, BR Be
 |---|---|
 | destruktiv | Z18, S3, B4, B6 |
 | kostenpflichtig | Z16 (Rechnungen erzeugen) |
-| echte Mails | W3 (Kontakt senden), Z7 (Mail-Einladung). P15-Mails gehen ohnehin nicht (SMTP 535). |
+| echte Mails | W3 (Kontakt senden), Z7 (Mail-Einladung). SMTP funktioniert (Anmeldeprobe 04.12. AUTH 235); echte Mails nur an synthetische bzw. eigene Adressen. |
 | setzt Verbotenes voraus | S7 (bestätigter Lohnexport) |
 | nicht eingehängt | R13 |
 

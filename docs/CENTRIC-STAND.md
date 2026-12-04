@@ -19,7 +19,7 @@ An: `CENTRIC_DEMO`, `CENTRIC_SELBSTSTART`, `CENTRIC_TEILSPEICHERUNG`, `CENTRIC_A
 Zurückgenommen (Befund Worker 2, 2026-12-03 06:05):
 - `CENTRIC_SCHICHTMODELL_WIRKUNG=false` – rechnet sonst freigegebene Pläne rückwirkend um; Stichtag P2-27 ist gebaut; vor dem Einschalten fehlen noch Vorprüfung ab Stichtag (Worker 2), P2-28 Teilzeitprofil und eine Betreiberfreigabe des Stichtags.
 - `CENTRIC_KONTOWIEDERHERSTELLUNG=0` – I.11, H1 und O1 erledigt (W18 03.12.: Nachweis `docs/acc45/WR-3-NACHWEIS.md` §11, Prüflücke O1 mit 47f60456 geschlossen); O1 wird nur mit `CENTRIC_ABLOESEBUCH=true` verhindert, beide Schalter gehören zusammen. Bleibt aus: WR-4 (Zweitfreigabe für `betreiber-2fa-zuruecksetzen`) braucht Betreiberentscheidung I.6.
-- `CENTRIC_PUBLIC_REGISTRATION=false` – Oberfläche live; Mailweg fehlt (Betreiber: SMTP-Postfach).
+- `CENTRIC_PUBLIC_REGISTRATION=false` – Oberfläche live; Mailweg SMTP funktioniert (seit 03.12. 09:12 MEZ; SMTP-Anmeldeprobe 04.12. ~07:55 MEZ aus dem Produktionscontainer (nur EHLO/AUTH/QUIT, keine Zustellung, keine Werte ausgegeben): AUTH 235). Einschalten der Registrierung ist eine eigene Freischaltung mit Live-Prüfung, kein Blocker mehr durch den Mailweg.
 - `CENTRIC_HILFE_ASSISTENT=suche` statt `an` – kein Antwortdienst (Gateway) vorhanden.
 
 ## Zuständigkeiten (Worker)
@@ -39,7 +39,6 @@ Produktionsänderungen: nur der Koordinator.
 
 ## Blocker
 - Paketbeschreibungen (`server/lib/paketliste.mjs`) nennen weniger Module als nutzbar: Betreiberentscheidung offen.
-- Mailweg: SMTP-Werte seit 05:58 UTC in der `.env` (`CENTRIC_MAIL_WEG=smtp`, smtp.ionos.de:465 tls), aber IONOS lehnt die Anmeldung ab (SMTP 535, IMAP ebenso) → Betreiber prüft Postfachpasswort. Registrierung bleibt aus.
 - Betreiber-Zugangsdaten: aktiv „CENTRIC Hauptverwalter 2“ (2026-09-14), kein zweiter Faktor eingerichtet → Betreiber richtet Authenticator in der Maske ein, dann `python3 ~/verwalter-erneuern.py` auf dem VPS (Quelle `deploy/betreiber/verwalter-erneuern.py`).
 - Hilfe-Assistent „an“: kein Antwortdienst/Anbieter (Entscheidung E-25/E-26).
 

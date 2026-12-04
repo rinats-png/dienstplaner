@@ -19,7 +19,7 @@ maßgeblich ist dort der Wortlaut des Betreibers, der Umsetzungsstand steht eben
 | Nr | Funktion | Blocker | Art | Frage unten |
 |---|---|---|---|---|
 | W2 | Preise und Preisrechner | Pakete Zustand 3, kein Preis (WEBSITE-W4/W7) | Entscheidung | E-6 |
-| W3 | Kontakt, Vorführung anfragen | nur `mailto`; ein Serverformular braucht den Mailweg (D5, SMTP 535) | Entscheidung, Betrieb | E-10 |
+| W3 | Kontakt, Vorführung anfragen | nur `mailto`; ein Serverformular braucht den Mailweg (D5; SMTP funktioniert seit 03.12., Anmeldeprobe 04.12. AUTH 235) | Entscheidung, Betrieb | E-10 |
 | W4 | Rechtsseiten | Rechtsfreigabe (E-18, WP-36) | extern | — |
 | D13 | Rechtliches in der Anwendung | Platzhalter, WP-36 | extern | — |
 | Z10 | Kontowiederherstellung Zugangscode | WR-4, Mailweg, Grenzwerte | Entscheidung | E-7 |
