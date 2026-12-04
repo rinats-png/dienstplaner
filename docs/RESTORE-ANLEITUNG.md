@@ -82,9 +82,14 @@ Immer gilt: **erst proben, dann zurückspielen** (`wiederherstellung-probe.sh --
 
 | Wann | Was | Ergebnis |
 |---|---|---|
-| monatlich, automatisch (3., 04:15) | `wiederherstellung-probe.sh`: jüngsten Snapshot holen, prüfen, abgleichen, Pfeffer prüfen, Probecontainer ohne Netz | `~/sicherung/probe-status.json`, Ping |
+| monatlich, automatisch (3., 04:15) | `wiederherstellung-probe.sh`: jüngsten Snapshot holen, prüfen, abgleichen, Pfeffer prüfen, Probecontainer ohne Netz mit eigenem, leerem Zustandsverzeichnis | `~/sicherung/probe-status.json`, Ping |
 | monatlich, von Hand (5 min) | `probe-status.json` lesen: `ergebnis`, `abweichend`/`fehlend` = 0, `healthy` | im Betriebsprotokoll vermerken |
 | vierteljährlich | Probe mit einem **älteren** Snapshot (`--snapshot <ID>`) | Aufbewahrung wirkt wie geplant |
 | nach jeder Änderung an Sicherung, Bild-Digest oder Pfeffer-Verwahrung | Probe von Hand | vor dem nächsten Ernstfall wissen, dass es geht |
+
+Die Probe liest und schreibt das echte `zustand/` nie. Ihr Container bekommt ein leeres Zustandsverzeichnis im
+Probe-Temp-Ordner (`/zustand`, `CENTRIC_ZUSTAND=/zustand`), das mit dem Temp-Ordner verschwindet. Dass der Server darin
+keine Schlüsselepoche und keine Widerrufbücher findet (Warnungen im Log, kein Zugang), ist gewollt; healthy wird er
+trotzdem. Fehlt diese Einbindung, scheitert die Probe in `probe-container` (`KRITISCH Zustandsverzeichnis`, `/gesund` 503).
 
 Schlägt eine Probe fehl: [BETRIEB-SICHERUNG.md](BETRIEB-SICHERUNG.md) §3 (Tabelle nach `schritt`).

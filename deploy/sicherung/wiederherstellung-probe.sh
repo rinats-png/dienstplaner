@@ -12,7 +12,8 @@
 #    3. ablage-sicherung wiederherstellen in ein leeres Datenziel
 #       (prüft dabei den Pfeffer aus CENTRIC_ENV_DATEI gegen die Sicherung)
 #    4. Manifest-Abgleich: gleich / abweichend / fehlend / überzählig
-#    5. Probe-Container ohne Netz mit dem Produktionsbild auf dem Datenziel,
+#    5. Probe-Container ohne Netz mit dem Produktionsbild auf dem Datenziel
+#       und einem eigenen, leeren Zustandsverzeichnis (nie das echte zustand/),
 #       healthy abwarten, Bestände über die Leseschicht des Servers zählen
 #    6. alles entfernen, probe-status.json schreiben, Ping
 #
@@ -108,7 +109,11 @@ ping_senden "$PROBE_PING_URL" "/start" || true
 ARBEIT="$(mktemp -d "$PROBE_ARBEITSORDNER/probe-XXXXXX")"
 RESTIC_ZIEL="$ARBEIT/restic"
 DATEN_ZIEL="$ARBEIT/daten"
-mkdir -m 700 "$RESTIC_ZIEL" "$DATEN_ZIEL"
+# Eigenes, leeres Zustandsverzeichnis für den Probe-Container (/zustand).
+# Nie das echte zustand/ des Dienstes: Die Probe liest und schreibt es nicht,
+# und nichts daraus gehört in eine Sicherung oder zurück. Verschwindet mit $ARBEIT.
+ZUSTAND_ZIEL="$ARBEIT/zustand"
+mkdir -m 700 "$RESTIC_ZIEL" "$DATEN_ZIEL" "$ZUSTAND_ZIEL"
 
 # --- 1. restic restore ---------------------------------------------------
 SCHRITT="snapshot-waehlen"
@@ -165,10 +170,15 @@ SCHRITT="probe-container"
 PROBE_NAME="centric-probe-$(date -u +%Y%m%d%H%M%S)-$$"
 # Nur der Pfeffer geht hinein (gefilterte Env-Datei), nicht die ganze .env:
 # Der Probe-Server braucht weder Admin-Schlüssel noch Mail-Zugang.
+# Zustand: das leere Probe-Verzeichnis als /zustand. Ohne CENTRIC_ZUSTAND gälte
+# /data-zustand im schreibgeschützten Wurzelsystem — seit ad1aa526 zu Recht
+# kritisch (/gesund 503). Mit leerem Zustand beginnt der Server eine neue
+# Schlüsselepoche; die Widerrufbücher fehlen (die Ablage kennt sie) und melden
+# „warnung“ — gewollt fail-closed, /gesund bleibt 200 (BETRIEB-SICHERUNG.md §1, Schritt 5).
 docker_lauf run -d --name "$PROBE_NAME" --network none --read-only --tmpfs /tmp --cap-drop ALL \
   --security-opt no-new-privileges:true --memory 512m \
-  --user "$(id -u):$(id -g)" --env-file "$PFEFFER_ENV" \
-  -v "$DATEN_ZIEL:/data" -v "$HILFEN_VERZ:/hilfen:ro" \
+  --user "$(id -u):$(id -g)" --env-file "$PFEFFER_ENV" -e CENTRIC_ZUSTAND=/zustand \
+  -v "$DATEN_ZIEL:/data" -v "$ZUSTAND_ZIEL:/zustand" -v "$HILFEN_VERZ:/hilfen:ro" \
   --health-interval 3s --health-start-period 5s --health-retries 3 \
   "$CENTRIC_PROD_IMAGE" >/dev/null
 for _ in $(seq 1 60); do
