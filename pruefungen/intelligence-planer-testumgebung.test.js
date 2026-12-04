@@ -38,9 +38,12 @@ const PLANER_QUELLE = "server/lib/engine/planer.mjs";
 const echtFs = { tmpdir, realpath: (p) => realpathSync(p), lesen: (p) => readFileSync(p, "utf8") };
 /** Die entfallene Testfreigabe (bis 29.11.2026). */
 const ENTFALLEN = ["e2e/planer-testfreigabe.mjs", "e2e/planer-testfreigabe-haken.mjs", "e2e/planer-vite.config.mjs"];
-/** W-1 (Betreiberentscheidung 2026-11-30 19:32): die EINZIGE erlaubte Registrierung eines Lade-Hakens in e2e/ — Datei → Haken.
-    Synthetische Testumgebung der Branchenmodule (e2e/module-freigabe.mjs); keine allgemeine Lockerung. */
-const ERLAUBTE_HAKEN = Object.freeze({ "module-testfreigabe.mjs": "./module-testfreigabe-haken.mjs" });
+/** W-1 (Betreiberentscheidung 2026-11-30 19:32): die erlaubten Registrierungen eines Lade-Hakens in e2e/ — Datei → Haken.
+    Synthetische Testumgebung der Branchenmodule (e2e/module-freigabe.mjs); keine allgemeine Lockerung.
+    Betreiberentscheidung 04.12.2026 Nr. 3 (W-1-Ausnahme P18-13, eng begrenzt): genau EIN weiterer Eintrag, der Haken der isolierten
+    Testumgebung des Entwurfsmodells (e2e/entwurf-freigabe.mjs), Ziel nur ENTWURFSMODELL_AN. Keine weitere Ausweitung. */
+const ERLAUBTE_HAKEN = Object.freeze({ "module-testfreigabe.mjs": "./module-testfreigabe-haken.mjs",
+  "entwurf-testfreigabe.mjs": "./entwurf-testfreigabe-haken.mjs" });
 
 /* ------------------------------------------------------------------ 1 ------------------------------------------------------------------ */
 describe("1. Freigabe-Konstante (Betreiberauftrag 29./30.11.2026)", () => {
@@ -59,16 +62,57 @@ describe("1. Freigabe-Konstante (Betreiberauftrag 29./30.11.2026)", () => {
     for (const n of readdirSync(path.join(WURZEL, "e2e"))) if (/\.(mjs|js)$/.test(n)) {
       const t = lies(`e2e/${n}`);
       const haken = [...t.matchAll(/\bregister\(\s*["'`]([^"'`]*)["'`]/g)].map((x) => x[1]);
-      /* W-1 (Betreiberentscheidung 2026-11-30 19:32): genau EINE Ausnahme — der synthetische Haken der Modul-Testumgebung
-         (e2e/module-testfreigabe.mjs → ./module-testfreigabe-haken.mjs). Jeder andere Lade-Haken in e2e/ bleibt verboten. */
+      /* W-1 (Betreiberentscheidung 2026-11-30 19:32, erweitert 04.12.2026 Nr. 3): genau die Einträge aus ERLAUBTE_HAKEN — der
+         synthetische Haken der Modul-Testumgebung und der des Entwurfsmodells. Jeder andere Lade-Haken in e2e/ bleibt verboten. */
       expect(haken, `${n}: Lade-Haken`).toEqual(Object.hasOwn(ERLAUBTE_HAKEN, n) ? [ERLAUBTE_HAKEN[n]] : []);
       /* Der Austausch von PLANER_AN bleibt in JEDER Datei verboten, auch in der erlaubten. */
       expect(t.includes("export const PLANER_AN = true; /*"), `${n}: Austausch`).toBe(false);
       expect(/PLANER_AN|engine\/planer\.mjs|planer\.mjs/.test(t) && /module-testfreigabe/.test(n), `${n}: Modul-Haken nennt den Planer`).toBe(false);
+      expect(/PLANER_AN|engine\/planer\.mjs|planer\.mjs/.test(t) && /entwurf-testfreigabe/.test(n), `${n}: Entwurfs-Haken nennt den Planer`).toBe(false);
     }
   });
-  it("W-1: die Ausnahmeliste hat genau einen Eintrag; der erlaubte Haken schreibt nur die Modul-Registry um, nie den Planer", () => {
-    expect(Object.entries(ERLAUBTE_HAKEN)).toEqual([["module-testfreigabe.mjs", "./module-testfreigabe-haken.mjs"]]);
+  it("W-1: die Ausnahmeliste hat genau zwei Einträge (Module; Entwurfsmodell nach Entscheidung 04.12. Nr. 3)", () => {
+    expect(Object.entries(ERLAUBTE_HAKEN)).toEqual([["module-testfreigabe.mjs", "./module-testfreigabe-haken.mjs"],
+      ["entwurf-testfreigabe.mjs", "./entwurf-testfreigabe-haken.mjs"]]);
+  });
+  it("W-1 (Nr. 3): der Entwurfs-Haken schreibt nur die Schalterzeile von ENTWURFSMODELL_AN um, nie den Planer, nie die Registry", () => {
+    const haken = lies("e2e/entwurf-testfreigabe-haken.mjs");
+    const austausch = lies("e2e/entwurf-freigabe.mjs");
+    const einstieg = lies("e2e/entwurf-testfreigabe.mjs");
+    for (const t of [haken, austausch, einstieg]) {
+      expect(t).not.toMatch(/PLANER_AN|PLANER_AGGREGATE_AN|engine\/planer|planeraggregate|branchenmodule\.mjs|registryQuelleAnheben/);
+    }
+    /* Der Haken greift nur, wenn istSchalterModul zutrifft; das Ziel ist genau server/lib/entwurfsmodell.mjs, genau eine Zeile. */
+    expect(haken).toMatch(/if \(!istSchalterModul\(url, WURZEL\)\) return r;/);
+    expect(haken.match(/source:/g)).toHaveLength(1);
+    expect(austausch).toMatch(/path\.resolve\(wurzel, "server", "lib", "entwurfsmodell\.mjs"\)/);
+    expect(austausch.match(/path\.resolve\(wurzel,/g)).toHaveLength(1);
+    expect(austausch).toContain('export const SCHALTER_AUS = "export const ENTWURFSMODELL_AN = false;";');
+    expect(austausch).toContain('export const SCHALTER_AN = "export const ENTWURFSMODELL_AN = true;";');
+    /* Der Einstieg registriert erst nach den Voraussetzungen und bricht sonst ab (fail closed). */
+    expect(einstieg.indexOf("if (!v.ok) throw")).toBeGreaterThan(0);
+    expect(einstieg.indexOf("if (!v.ok) throw")).toBeLessThan(einstieg.indexOf("register("));
+    /* Der Modul-Haken kennt das Entwurfsmodell nicht. */
+    for (const t of [lies("e2e/module-testfreigabe-haken.mjs"), lies("e2e/module-freigabe.mjs"), lies("e2e/module-testfreigabe.mjs")])
+      expect(t).not.toMatch(/ENTWURFSMODELL_AN|entwurfsmodell\.mjs/);
+  });
+  it("W-1 (Nr. 3) Mutationsprobe: anderes Ziel, zweite Ersetzung, Planer oder Registerung vor der Prüfung würden erkannt", () => {
+    const ok = (haken, austausch, einstieg) => /if \(!istSchalterModul\(url, WURZEL\)\) return r;/.test(haken)
+      && (haken.match(/source:/g) || []).length === 1
+      && /path\.resolve\(wurzel, "server", "lib", "entwurfsmodell\.mjs"\)/.test(austausch)
+      && (austausch.match(/path\.resolve\(wurzel,/g) || []).length === 1
+      && ![haken, austausch, einstieg].some((t) => /PLANER_AN|engine\/planer|branchenmodule\.mjs/.test(t))
+      && einstieg.indexOf("if (!v.ok) throw") > 0 && einstieg.indexOf("if (!v.ok) throw") < einstieg.indexOf("register(");
+    const h = lies("e2e/entwurf-testfreigabe-haken.mjs"), a = lies("e2e/entwurf-freigabe.mjs"), e = lies("e2e/entwurf-testfreigabe.mjs");
+    expect(ok(h, a, e)).toBe(true);
+    expect(ok(h.replace("if (!istSchalterModul(url, WURZEL)) return r;", ""), a, e)).toBe(false);
+    expect(ok(h, a.replace('"entwurfsmodell.mjs")', '"planer.mjs")'), e)).toBe(false);
+    expect(ok(h, `${a}\nconst x = path.resolve(wurzel, "server", "lib", "branchenmodule.mjs");`, e)).toBe(false);
+    expect(ok(`${h}\n// source: zweit`, a, e)).toBe(false);
+    expect(ok(h, a, `register("./entwurf-testfreigabe-haken.mjs", import.meta.url);\n${e}`)).toBe(false);
+    expect(ok(h, `${a}\n// PLANER_AN`, e)).toBe(false);
+  });
+  it("W-1: der Modul-Haken schreibt nur die Modul-Registry um, nie den Planer", () => {
     const haken = lies("e2e/module-testfreigabe-haken.mjs");
     const austausch = lies("e2e/module-freigabe.mjs");
     for (const t of [haken, austausch, lies("e2e/module-testfreigabe.mjs")]) {
@@ -92,6 +136,13 @@ describe("1. Freigabe-Konstante (Betreiberauftrag 29./30.11.2026)", () => {
     expect(pruefe("module-testfreigabe.mjs", echt.replace("./module-testfreigabe-haken.mjs", "./planer-haken.mjs"))).toBe(false);
     expect(pruefe("module-testfreigabe.mjs", `${echt}\nregister("./zweiter.mjs", import.meta.url);`)).toBe(false);
     expect(pruefe("module-testfreigabe.mjs", `${echt}\n// export const PLANER_AN = true; /* x */`)).toBe(false);
+    /* Nr. 3: dieselben Proben für den Entwurfs-Haken */
+    const entwurf = lies("e2e/entwurf-testfreigabe.mjs");
+    expect(pruefe("entwurf-testfreigabe.mjs", entwurf)).toBe(true);
+    expect(pruefe("entwurf-zweit.mjs", entwurf)).toBe(false);
+    expect(pruefe("entwurf-testfreigabe.mjs", entwurf.replace("./entwurf-testfreigabe-haken.mjs", "./module-testfreigabe-haken.mjs"))).toBe(false);
+    expect(pruefe("entwurf-testfreigabe.mjs", `${entwurf}\nregister("./zweiter.mjs", import.meta.url);`)).toBe(false);
+    expect(pruefe("module-testfreigabe.mjs", entwurf)).toBe(false);
   });
 });
 

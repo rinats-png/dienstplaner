@@ -261,7 +261,7 @@
     "pruefung:schnell": "node werkzeug/pruefung-schnell.mjs",
     "pruefung:v4-radiusbasis": "node werkzeug/v4-radiusstufen-basis.mjs --pruefen",
     "pruefung:staging-o2": "vitest run pruefungen/staging-o2.test.js pruefungen/workflow-patch-ew3.test.js pruefungen/rst5-staging-probe.test.js pruefungen/rst5-migrationsprobe.test.js",
-    "pruefung:e2e-flaechen": "vitest run pruefungen/e2e-flaechen.test.js pruefungen/wp48-teilweg-testumgebung.test.js pruefungen/p2-11a-antraege-nested.test.js pruefungen/zeit-f-zonenprojekte.test.js pruefungen/v4-visuell-qa.test.js pruefungen/e2e-echtserver-modus.test.js pruefungen/e2e-testbetrieb-seed.test.js pruefungen/e2e-module-testumgebung.test.js",
+    "pruefung:e2e-flaechen": "vitest run pruefungen/e2e-flaechen.test.js pruefungen/wp48-teilweg-testumgebung.test.js pruefungen/p2-11a-antraege-nested.test.js pruefungen/zeit-f-zonenprojekte.test.js pruefungen/v4-visuell-qa.test.js pruefungen/e2e-echtserver-modus.test.js pruefungen/e2e-testbetrieb-seed.test.js pruefungen/e2e-module-testumgebung.test.js pruefungen/e2e-entwurf-testumgebung.test.js",
     "pruefung:zeit-tagesformeln": "vitest run pruefungen/zeit-tagesformeln.test.js pruefungen/p212-kalendertag.test.js pruefungen/p212-client-kalendertag.test.js pruefungen/zeit-schnellweg.test.js && npm run pruefung:zeit-f-zonen && npm run pruefung:zeit-f-serveruhr",
     "pruefung:zeit-f-zonen": "node pruefungen/zeit-f-zonen.mjs",
     "pruefung:zeit-f-serveruhr": "vitest run pruefungen/zeit-f-serveruhr.test.js --maxWorkers=1",

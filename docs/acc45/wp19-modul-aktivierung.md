@@ -63,7 +63,13 @@ Registrierung eines Lade-Hakens in `e2e/`. Jetzt: Ausnahmeliste `ERLAUBTE_HAKEN`
 `./module-testfreigabe-haken.mjs`); jede andere Datei und jeder weitere Haken bleiben verboten. Der Austausch von `PLANER_AN` bleibt in JEDER
 Datei verboten (auch der erlaubten); Textprüfung: Haken, Einstieg und Austausch nennen weder `PLANER_AN`/`PLANER_AGGREGATE_AN` noch
 `engine/planer`/`planeraggregate`, der Haken greift nur über `istRegistryModul`, dessen einziges Ziel `server/lib/branchenmodule.mjs` ist.
-Mutationsprobe: zweiter Haken, anderes Ziel, andere Datei, `PLANER_AN`-Austausch → rot. Produktionswege (C-3): `pruefungen/e2e-module-testumgebung.test.js`
+Mutationsprobe: zweiter Haken, anderes Ziel, andere Datei, `PLANER_AN`-Austausch → rot. **Erweitert durch Betreiberentscheidung 04.12.2026 Nr. 3 (W-1-Ausnahme P18-13, eng
+begrenzt):** Die Liste hat seitdem genau zwei Einträge. Dazugekommen ist `entwurf-testfreigabe.mjs` → `./entwurf-testfreigabe-haken.mjs`; der Haken
+gilt nur für `ENTWURFSMODELL_AN` und nur in der isolierten Testumgebung `e2e/entwurf-testumgebung.mjs`. Prüfungen wie beim Modul-Haken:
+- Text: Das Ziel ist genau `server/lib/entwurfsmodell.mjs`, ersetzt wird genau eine Zeile. Der Planer und die Registry kommen nicht vor.
+- Registrierung erst nach `testfreigabeVoraussetzungen`, sonst bricht der Start ab.
+- Mutationsproben stehen in `pruefungen/intelligence-planer-testumgebung.test.js`.
+- Im Bild nicht enthalten, keine Aktivierung durch Anfragen: Negativ- und Mutationsnachweis in `pruefungen/e2e-entwurf-testumgebung.test.js` G. Produktionswege (C-3): `pruefungen/e2e-module-testumgebung.test.js`
 D prüft Dockerfile (auch Vorlauf/Loader), `.dockerignore` (schließt `e2e` aus, kein `!e2e…`), `vite.config.js`, ALLE `package.json`-Skripte,
 `.github/workflows/` und `deploy/` mit Negativnachweis und neun Mutationsproben.
 
