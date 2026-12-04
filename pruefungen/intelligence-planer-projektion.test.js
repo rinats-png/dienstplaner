@@ -178,8 +178,9 @@ describe("2. Lesezugriffe der Rechenkette ⊆ Positivliste (Drift)", { timeout: 
     }
     for (const v of Object.values(treffer)) v.sort();
     /* personalnummer: nur der Lohnexport (istEinfrieren beim Monatsabschluss, DATEV-Zeilen) — vom Planer nie aufgerufen (Aufzeichnung oben);
-       notiz: Paketgrundlage (paketstand.mjs) und Krankmeldung (krankmeldung.mjs), keine Personenfelder. */
-    expect(treffer).toEqual({ personalnummer: ["server/lib/isteinfrieren.mjs", "server/lib/monatsabschluss.mjs"],
+       notiz: Paketgrundlage (paketstand.mjs) und Krankmeldung (krankmeldung.mjs), keine Personenfelder;
+       lohn: schalter.mjs nennt nur den Dateinamen „lohn-standard.mjs“ in Kommentaren (S7 Nr. 8, 04.12.), kein Feldzugriff (geprüft). */
+    expect(treffer).toEqual({ lohn: ["server/lib/schalter.mjs"], personalnummer: ["server/lib/isteinfrieren.mjs", "server/lib/monatsabschluss.mjs"],
       notiz: ["server/lib/krankmeldung.mjs", "server/lib/paketstand.mjs"] });
   });
 });
