@@ -3784,10 +3784,15 @@ async function behandeln(req, context, ctx) {
         && typeof p.lohnfreigabe === "object" && p.lohnfreigabe.kennung === rumpfA.kennung
         && p.lohnfreigabe.betreiberFreigabe && p.lohnfreigabe.betreiberFreigabe.status === "ausstehend");
       if (!pA) return antwort({ fehler: "Zu dieser Kennung wartet kein Recht zur Lohnfreigabe.", code: "EINZELRECHT_FREIGABE_UNBEKANNT" }, 404);
-      /* W65: eine verfallene Vergabe (30 Tage ohne Freigabe) zeigt weder Namen noch Kontakt — sie ist nur noch ablehnbar. */
-      if (einzelrechtStand(mA, pA.id, heuteBerlin()) === "verfallen")
+      /* W65: eine verfallene Vergabe (30 Tage ohne Freigabe) zeigt weder Namen noch Kontakt — sie ist nur noch ablehnbar.
+         W69-Befund (Browser-E2E, frischer Server): erst das Widerrufbuch laden — sonst gilt jedes Recht als „fehlt“, und die
+         verfallene Vergabe zeigte Namen und Kontakt. Fail-closed: Name und Kontakt nur, solange die Vergabe wirklich wartet. */
+      await widerrufbuchLaden();
+      const standA = einzelrechtStand(mA, pA.id, heuteBerlin());
+      if (standA === "verfallen")
         return antwort({ fehler: `Diese Vergabe hat ${WARTEN_TAGE} Tage auf die Betreiberfreigabe gewartet und ist verfallen. Die Leitung kann das Recht neu vergeben.`,
           code: "EINZELRECHT_FREIGABE_VERFALLEN" }, 409);
+      if (standA !== "wartet") return antwort({ fehler: "Zu dieser Kennung wartet kein Recht zur Lohnfreigabe.", code: "EINZELRECHT_FREIGABE_UNBEKANNT" }, 404);
       const kontakteA = await eigenkontakte(store, { raum: s.bestand, mandantId: mA.id, betrieb: listeA.indexOf(mA),
         person: String(pA.id), kennung: rumpfA.kennung, m: mA });
       /* Spur ohne Personenkennung, ohne Name und Adresse (WP-14b M1). */
