@@ -45,6 +45,7 @@ import { bestandLesenStreng, unterRaumsperre } from "./bestand.mjs";
 import { monatAbgeschlossen } from "./monatsabschluss.mjs";
 import { RUECKGAENGIG_FELD, RUECKGAENGIG_GRENZE, RUECKGAENGIG_ID, aufbewahrenBis, rueckgaengigFaellig, rueckgaengigListe } from "./planer-rueckgaengig.mjs";
 import { entwurfsziel, entwurfVorbereiten, patchInEntwurf, rueckgaengigZiel, entwurfHashVon, KI_HERKUNFT, ZIEL_ENTWURF } from "./planer-entwurfsziel.mjs";
+import { personDerSitzung } from "./platzhalter.mjs";
 
 /** Die Wege dieser Aktion (Pfad nach „/api/“). */
 export const VERBESSERN_WEGE = Object.freeze(["planer-verbessern", "planer-verbessern-uebernahme", "planer-verbessern-rueckgaengig", "planer-verbessern-ablehnen",
@@ -112,7 +113,7 @@ const engineNein = (r) => {
 
 /** Stabile Benutzerkennung der Sitzung (Personenkennung, nie der Name) — oder null. */
 export function benutzerAus(sitzung) {
-  if (!istObjekt(sitzung) || sitzung.person === null || sitzung.person === undefined) return null;
+  if (!istObjekt(sitzung) || personDerSitzung(sitzung) === null) return null;   // B-3: Platzhaltercode = keine Benutzerkennung
   const s = String(sitzung.person);
   return benutzerkennungOk(s) ? s : null;
 }

@@ -42,6 +42,7 @@ import { pruefeGestalt } from "./gestalt.mjs";
 import { betriebstag } from "./betriebszeit.mjs";
 import { veroeffentlichungsMitteilungen, mitteilungenAnhaengen } from "./plan-mitteilungen.mjs";
 import { angeboteVerfallen } from "./einsatzangebot.mjs";
+import { personDerSitzung } from "./platzhalter.mjs";
 
 /** Codes und ihr Status. */
 export const VEROEFFENTLICHEN_STATUS = Object.freeze({
@@ -102,7 +103,7 @@ function berechnen(m, r, { sitzung, heute }, an) {
   if (!sitzungDarf(sitzung)) return { absage: nein("keine-berechtigung") };
   if (!istObjekt(m)) return { absage: nein("betrieb-unbekannt") };
   if (typeof heute !== "string" || !TAG.test(heute)) return { absage: nein("vergangen") };
-  if (!aktivePerson(m, sitzung.person, heute)) return { absage: nein("benutzerkennung-fehlt") };
+  if (!aktivePerson(m, personDerSitzung(sitzung), heute)) return { absage: nein("benutzerkennung-fehlt") };   // B-3: Platzhalter = keine Person
   if (!rumpfOk(r)) return { absage: nein("anfrage-ungueltig") };
   if (!betriebMarkiert(m)) return { absage: nein("entwurfsmodell-aus") };
   const ym = r.ym;

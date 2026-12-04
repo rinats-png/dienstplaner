@@ -5,6 +5,7 @@ import { laufenderTag } from "./planfreigabe.mjs";
 import { bestandLesenStreng, bestandSchreiben, unterRaumsperre } from "./bestand.mjs";
 import { eigenerMandant } from "./rechte.mjs";
 import { pruefeGestalt } from "./gestalt.mjs";
+import { personDerSitzung } from "./platzhalter.mjs";
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 /** Der eigene Betrieb der Sitzung (wie eigenerBetrieb in plan-veroeffentlichen.mjs, ohne die P18-Aktion zu laden). */
@@ -24,13 +25,16 @@ export async function aufgabeEntscheidenAktion({ store, sitzung, rumpf, jetzt, d
   if (!istObjekt(sitzung) || sitzung.demo === true || sitzung.nurSicherung === true || sitzung.intelligence === true)
     return ab(nein("keine-berechtigung"));
   if (!darfFreigeben(sitzung.rolle)) return ab(nein("keine-berechtigung"));
+  /* B-3 Nachtrag (Opus-Nachprüfung W57): die Bestätigung macht die verbindliche Mitteilung (Klasse „Veröffentlichen“) —
+     nur aus einer personengebundenen Sitzung. Platzhalter oder ohne Person: 403, bevor der Bestand gelesen wird. */
+  const ich = personDerSitzung(sitzung);
+  if (ich === null) return ab(nein("keine-berechtigung"));
   if (!istObjekt(rumpf) || !Object.keys(rumpf).every((k) => k === "id" || k === "entscheidung")) return ab(nein("anfrage-ungueltig"));
   const raum = String(sitzung.bestand);
   return await unterRaumsperre(raum, async () => {
     const mit = await bestandLesenStreng(store, sitzung.bestand);
     const m = eigenerBetrieb(mit, sitzung);
     if (!m) return ab(nein("nicht-gefunden"));
-    const ich = sitzung.person;
     const e = aufgabeEntscheiden(m, { id: rumpf.id, entscheidung: rumpf.entscheidung, ich, rolle: sitzung.rolle, darfFreigeben,
       heute: laufenderTag(jetzt), am: jetzt.toISOString() });
     if (e.absage) return ab(e.absage);

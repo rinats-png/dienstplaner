@@ -106,11 +106,13 @@ export const istNotruf = (n) => istObjekt(n) && istObjekt(n.quelle) && n.quelle.
     Review W10 I-e: ebenso „n-einsatz-…" (Mitteilung einer Zusage an die Planung, einsatz-zusagen.mjs).
     W52-Review: ebenso „n-lohnrecht-…" und die Art lohnfreigabeRecht (Vergabe und Entzug des Einzelrechts, nur in der App).
     W52: ebenso „n-lohnstd-…" und die Art lohnStandardAngekuendigt (Vorankündigung des Lohn-Standards an die Leitungen,
-    lohn-standard.mjs) — nur in der App; die Art steht bewusst nicht in ZUSTELLARTEN (keine Mail, kein Push). */
+    lohn-standard.mjs) — nur in der App; die Art steht bewusst nicht in ZUSTELLARTEN (keine Mail, kein Push).
+    W57 (B-3 b): ebenso „n-b3uebergang-…" und die Art `zugangUebergang` (Hinweis ab Tag 61, b3-uebergang.mjs). */
 export function nurVomServer(n) {
   return istObjekt(n) && (n.ziel === "notruf" || n.art === "tauschAngebot" || n.art === "krankmeldungEingegangen"
     || n.art === "planBestaetigen" || n.art === "kiPauseVerlangt" || n.art === "lohnStandardAngekuendigt" || n.art === "lohnfreigabeRecht"
-    || n.quelle !== undefined || /^n-(notruf|tausch|krank|protokoll80|schutzentfernt|schutzkonflikt|bestaetigung|pub|vorl|bestaetigt|einsatz|kipause|lohnstd|lohnrecht)-/.test(String(n.id)));
+    || n.art === "zugangUebergang"
+    || n.quelle !== undefined || /^n-(notruf|tausch|krank|protokoll80|schutzentfernt|schutzkonflikt|bestaetigung|pub|vorl|bestaetigt|einsatz|kipause|lohnstd|lohnrecht|b3uebergang)-/.test(String(n.id)));
 }
 
 /**

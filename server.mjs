@@ -27,6 +27,7 @@
    Prüfen: GET /gesund  ->  200 {"status":"ok"}
    ========================================================================== */
 
+import { uebergangLauf } from "./server/lib/b3-uebergang.mjs";
 import { createServer } from "node:http";
 import { createReadStream } from "node:fs";
 import { readdir, stat } from "node:fs/promises";
@@ -688,6 +689,14 @@ if ((process.env.CENTRIC_AUFRAEUMEN || "an").trim().toLowerCase() !== "aus") {
         + `${d.feeddatenGeloescht} alte Kalender-Termine entfernt (${d.feeddatenFaellig} fällig), ${d.fehler.length} Fehler`);
     } catch (e) {
       console.error("Datenschutzlauf fehlgeschlagen:", e && e.message ? e.message : e);
+    }
+    /* B-3 (b): ab Tag 61 nach der Aktivierung je Betrieb ein Hinweis an die Leitung (nur App), kein Entzug
+       (lib/b3-uebergang.mjs). Ohne aktivierten Betrieb (Entwurfsmodell aus) schreibt der Lauf nichts. */
+    try {
+      const u = await uebergangLauf(getStore({ name: "centric", consistency: "strong" }));
+      if (u.gemeldet || u.fehler) console.log(`B-3 Übergang: ${u.gemeldet} Hinweise, ${u.fehler} Fehler`);
+    } catch (e) {
+      console.error("B-3 Übergang fehlgeschlagen:", e && e.message ? e.message : e);
     }
     /* Zustellprotokoll, Kontingentplätze, verwaiste Push-Anmeldungen (WP-30).
        Gleicher Schalter wie der Datenschutzlauf: aus | vorschau | an. Frist:
