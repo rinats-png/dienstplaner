@@ -366,26 +366,55 @@ Lokal belegt sind alle Zeilen durch `w78-f4-selbstkorrektur`, `w79-f1-abschluss-
 ### 13.3 Rückweg auf `5a1dca7b` je Änderung
 
 Annahme wie AL §4: ALT `5a1dca7b` startet auf `data/` und `zustand/` von NEU; Schalter wie live. Werkzeug
-`werkzeug/datenvertraeglichkeit.mjs` (W68), Lauf für W113 am 04.12.2026 auf `f5d2bcb2`, Profil `live`, `NODE_ENV=production`, Lenovo (WSL2), Node 24, ALT als `git archive 5a1dca7b` mit verlinkten `node_modules`:
-bestanden 167 · fehlgeschlagen 0 · übersprungen 0 (W68 auf `32ae85e8`: 136; dazugekommen sind die Prüfungen aus W83 zu F4 und
-den Fassungen). Alle fünf Phasen samt Sicherung, keine Antwort 5xx, kein Live-Schalter geändert.
+`werkzeug/datenvertraeglichkeit.mjs` (W68, seit W114 mit F1, F13/F15, F16 und A-6). Läufe am 04.12.2026 auf dem Stand
+`w114/rueckweg-luecken` (Basis `f5d2bcb2`), `NODE_ENV=production`, Lenovo (WSL2), Node 24, ALT als `git archive 5a1dca7b` mit
+verlinkten `node_modules`, Wegwerfablage und Wegwerf-`zustand/`. Ein **Rückweg-Risiko** zählt nicht als Fehlschlag. Es heißt:
+ALT kann eine Regel des neuen Stands nicht halten. Jedes Risiko steht mit Namen in der Ergebniszeile.
+
+- `live`: bestanden 198 · fehlgeschlagen 0 · übersprungen 0; Rückweg-Risiken 5
+- `vierAugen`: bestanden 212 · fehlgeschlagen 0 · übersprungen 0; Rückweg-Risiken 5
+- `vollNeu`: bestanden 213 · fehlgeschlagen 0 · übersprungen 0; Rückweg-Risiken 5
+- `aus`: bestanden 183 · fehlgeschlagen 0 · übersprungen 3; Rückweg-Risiken 4. Übersprungen ist F1 in drei Phasen, weil es ohne
+  `CENTRIC_SELBSTSTART` keinen Platzhaltercode gibt; deshalb fehlt auch das F1-Risiko.
+
+Zum Vergleich: W113 mit dem Profil `live` vor W114: 167; W68 auf `32ae85e8`: 136. In allen Läufen gab es keine Antwort 5xx
+und keinen Absturz, und kein Live-Schalter wurde geändert.
+
+**Gemessene Rückweg-Risiken (W114).** Diese Regeln des neuen Stands hält ALT nicht:
+- **F13**: Eine Rücksicherung über das Produkt in ALT **entfernt eine ungestempelte Ist-Zeit**, die nach der Sicherung erfasst
+  wurde. Eine gestempelte Ist-Zeit, die Stempel selbst, Abschlüsse, Lohnexport und die neuen Felder (Fassungen, Mindestgruppe,
+  `angelegtAm`, `selbstfreigabe`) behält ALT.
+- **F15**: ALT spielt eine andere Betriebsfolge (Anker) aus der Sicherung still zurück und antwortet nicht mit 409.
+- **F1**: ALT nimmt den Monatsabschluss über den Platzhaltercode der Planung an (200). NEU liest diesen Abschluss danach und
+  weist den Platzhalter wieder ab.
+- **F16**: ALT liefert einen bereinigten Altlink wieder aus (200), wenn eine Rücksicherung des Hosts ihn zurückgebracht hat.
+  Das Sperrbuch `zugang-widerrufe.json` lässt ALT unverändert. Danach sperrt NEU den Link wieder (404) und entfernt den Eintrag,
+  auch ohne Schalter und auch nach dem Zurückspielen der Sicherung.
+- **A-6**: ALT speichert eine Mindestgruppe unter 5 (3). NEU liest sie fail-closed (wirksam 5) und weist neue ungültige Werte
+  wieder ab (422).
+
+Daraus folgt für den Rückweg: **keine Rücksicherung über das Produkt** (F13, F15). Kein Abschluss über Platzhaltercodes; die
+Leitung schließt mit ihrem persönlichen Code ab (F1). Keine Host-Rücksicherung der Ablage, solange ALT läuft (F16). Die
+Mindestgruppe nicht ändern (A-6). Live sind F16 und das Sperrbuch heute leer, weil die Kalender-Umstellung aus ist; das
+Risiko besteht erst nach einem Stichtag.
 
 | Nr | Änderung | Daten nach Rollback | Lücke |
 |---|---|---|---|
 | F4 | Selbstkorrektur, alte entscheidende Person, Rollenwechsel (W82) | keine neuen Felder; ALT nimmt die Selbstkorrektur wieder an (200, Kennzeichen `selbstfreigabe`), NEU zählt sie beim nächsten Abschluss; `person.angelegtAm` (W82 setzt es beim Wechsel in Leitung oder Planung neu) behält ALT ungelesen. W68-Werkzeug Phasen 1–4 | während des Rückwegs keine Sperre; betroffene Monate nach dem erneuten Deploy in NEU wiederöffnen und abschließen |
-| F1 | Abschluss nur durch eine Person | keine neuen Felder; ALT nimmt einen Abschluss über Platzhalter oder einen Zugang ohne Person wieder an | **nicht im W68-Werkzeug** (nur `w79-f1-abschluss-platzhalter`); ein in ALT so gesetzter Abschluss bleibt nach dem Rückweg ohne Person im Verlauf |
-| F13, F15 | Rücksicherung: Ist-Zeiten bleiben, Betriebsfolge geschützt; Datenrettungsfreigabe (W78 P6 (5), W96) | keine neuen Felder; ALT spielt eine Sicherung wieder vollständig zurück, Ist-Zeiten und Betriebsfolge eingeschlossen, und kennt `/einrichten/datenrettung` nicht | **nicht im W68-Werkzeug** (`/api/wiederherstellen` fehlt dort). Regel: während des Rückwegs keine Rücksicherung über das Produkt; nur Host-Sicherung nach `docs/RESTORE-ANLEITUNG.md` |
-| F16 | Altfeeds fragen das Widerrufbuch | Sperrnachweise `feed:<sha256>` in `zugang-widerrufe.json` entstehen erst 90 Tage nach einem Stichtag; live gibt es keinen. ALT liest das Buch bytegleich und fragt es für Altfeeds nicht | keine, solange die Kalender-Umstellung aus ist; danach liefert ALT einen zurückgesicherten Altfeed wieder aus (vor einem Rückweg mit Stichtag klären) |
+| F1 | Abschluss nur durch eine Person | keine neuen Felder; ALT nimmt einen Abschluss über den Platzhaltercode der Planung wieder an (W114 gemessen, 200) | Rückweg-Risiko: ein in ALT so gesetzter Abschluss bleibt; NEU liest ihn und weist den Platzhalter danach wieder ab (403 `ABSCHLUSS_PERSON_FEHLT`) |
+| F13, F15 | Rücksicherung: Ist-Zeiten bleiben, Betriebsfolge geschützt; Datenrettungsfreigabe (W78 P6 (5), W96) | keine neuen Felder; ALT liest die Sicherung von NEU und spielt sie ohne Absturz zurück; gestempelte Ist-Zeit, Stempel, Abschlüsse, Lohnexport und neue Felder bleiben (W114) | Rückweg-Risiko: ALT entfernt eine nach der Sicherung erfasste ungestempelte Ist-Zeit und setzt den Anker still zurück. Regel: während des Rückwegs keine Rücksicherung über das Produkt; NEU schützt danach wieder (Ist-Zeit bleibt, 409 `WIEDERHERSTELLEN_BETRIEBSFOLGE`) |
+| F16 | Altfeeds fragen das Widerrufbuch | Sperrnachweise `feed:<sha256>` in `zugang-widerrufe.json` entstehen erst 90 Tage nach einem Stichtag (live keiner); ALT lässt das Buch unverändert (W114) | Rückweg-Risiko: ALT liefert einen zurückgesicherten, bereinigten Altlink wieder aus; NEU sperrt ihn danach wieder (404) und entfernt ihn. Keine Host-Rücksicherung, solange ALT läuft |
 | F7 | Ampel ohne Bedarf neutral | nur Rechenlogik und Oberfläche, keine Daten | ALT zeigt Bedarf 0 wieder als erfüllt (fachlich falsch, kein Datenverlust) |
-| A-6 | Mindestgruppe `einstellungen.kleingruppeK` | ALT nimmt wieder jeden Wert an; das Lesen bleibt in beiden Ständen fail-closed (nie unter 5) | ein in ALT gespeicherter ungültiger Wert bleibt; NEU blockiert ihn als unveränderten Altwert nicht. Nicht im W68-Werkzeug |
+| A-6 | Mindestgruppe `einstellungen.kleingruppeK` | ein Wert aus NEU (7) übersteht Rücksicherung und PUTs von ALT; ALT nimmt wieder jeden Wert an (W114: 3 gespeichert) | Rückweg-Risiko: der ungültige Wert bleibt gespeichert; NEU liest ihn fail-closed (wirksam 5) und weist neue ungültige Werte ab |
 | F14e | Härtungsprüfung | nur Deploy-Skripte, keine App-Daten; `ruecksprung.sh` prüft `config` selbst | keine: die Namen der alten `.env` sind eine Teilmenge der Sollliste |
 | W103, W110 | Kopfband | nur Oberfläche | keine; ALT zeigt die alte Kopfzeile |
 | P6 (4) | Fassungen der Schichtmodelle (W83), über den live eingeschalteten Pflegeweg | `schichtmodellFassungen` am Betrieb: ALT behält das unbekannte Betriebsfeld bei PUT, Teilweg und Modelländerung und liefert es nicht aus (`w83-p6-fassungen-alt`, Werkzeug Phasen 2–4) | ALT plant künftige Monate nur nach der Grundfassung; ändert ALT die Zykluslänge, meldet NEU die Fassung als ungültig, bis die Leitung sie anpasst |
 | 13.1 | die sieben neuen Schalter (`CENTRIC_LOHN_FREIGABE_PERSON`, `CENTRIC_KONTOWIEDERHERSTELLUNG_VERTRETUNG`, `CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE`, `CENTRIC_KALENDER_UMSTELLUNG`, `CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE`, `CENTRIC_BERICHTIGUNG_NACHTRAG`, `CENTRIC_TARIFWECHSEL_ZUSTIMMUNG`) | alle aus: es entstehen keine `lohnfreigabe-widerruf.json`, `vertretung:*`, `schichtmodellWirkungNachweis`, `modulBerichtigungen` und `tarifVerlauf` | keine, solange aus. Wird einer später eingeschaltet, braucht der Rückweg eine eigene Bewertung (Muster AL §4 zum Einzelrecht); Tarif- und Berichtigungsdaten deckt das Werkzeug nicht ab |
 
-Lücken insgesamt: Das W68-Werkzeug prüft F1, die Rücksicherung über das Produkt (F13/F15), F16 und A-6 nicht. Sie sind
-lokal mit eigenen Tests belegt und bringen keine neuen Datenfelder; ein Rückweg verliert dabei keine Daten, setzt aber die
-alten Regeln wieder in Kraft (wie AL §4).
+Lücken insgesamt: Das W68-Werkzeug deckt seit W114 alle ohne Schalter wirksamen Datenregeln ab. Offen sind nur die
+gemessenen Rückweg-Risiken oben. Ein Rückweg verliert keine Daten aus NEU; er setzt aber für seine Dauer die alten Regeln
+wieder in Kraft (wie AL §4). Einzige Ausnahme: eine Rücksicherung über das Produkt während des Rückwegs entfernt ungestempelte
+Ist-Zeiten. Deshalb gilt die Regel „keine Rücksicherung über das Produkt“.
 
 ### 13.4 Kandidaten für `funktionen.json` (Schritt 9)
 
