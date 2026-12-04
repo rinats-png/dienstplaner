@@ -35,8 +35,11 @@ export function Dienstbuch({ sitz, akt }) {
   return (
     <div>
       <H1 sub="Was die nächste Schicht wissen muss. Ersetzt den Zettel am Wachtisch und bleibt nachvollziehbar."
-        right={<Inp type="date" value={datum} aria-label="Tag des Dienstbuchs"
-          onChange={(e) => setDatum(e.target.value)} style={{ width: 180 }} />}>
+        /* W103 (Referenz 21): Datum als Pille rechts im Kopf. Bedienung bleibt das native Datumsfeld (Tastatur,
+           Screenreader, Datumsauswahl des Systems); Pille und Symbol nur über .kopf-datum (src/v4/app-stil.js). */
+        right={<label className="kopf-datum"><Icon n="kalender" size={16} />
+          <Inp type="date" value={datum} aria-label="Tag des Dienstbuchs"
+            onChange={(e) => setDatum(e.target.value)} /></label>}>
         Dienstbuch</H1>
 
       {darfSchreiben && (
@@ -56,7 +59,8 @@ export function Dienstbuch({ sitz, akt }) {
               aria-label="Eintrag ins Dienstbuch"
               placeholder="Kurz und sachlich. Keine Gesundheitsdaten, keine Bewertungen von Personen." />
             <div style={{ display: "flex", justifyContent: "flex-end" }}>
-              {waehltEinheit(sitz) && !bezug && <EinheitWahl m={m} wert={einheitId} setWert={setEinheitId} style={{ marginRight: "auto" }} />}
+              {waehltEinheit(sitz) && !bezug && <label style={{ marginRight: "auto" }}><span className="nurLeser">Einheit des Eintrags</span>
+                <EinheitWahl m={m} wert={einheitId} setWert={setEinheitId} /></label>}
               <Btn kind="primary" disabled={!text.trim() || (!bezug && !imFenster)}
                 onClick={() => { if (bezug) akt.dienstbuchEintrag(heute(), "berichtigung", text, bezug.einheitId === undefined ? null : bezug.einheitId, bezug.id);
                   else akt.dienstbuchEintrag(datum, art, text, einheitId); setText(""); setBezug(null); }}>{bezug ? "Berichtigung anhängen" : "Eintragen"}</Btn>
