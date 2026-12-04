@@ -187,7 +187,6 @@ export function preisfelderNeu(m) {
    Selbststart) prüfen damit und weisen mit 422 PREISVERSION_NICHT_AKTUELL ab.
    -------------------------------------------------------------------------- */
 export const PREISVERSION_CODE = "PREISVERSION_NICHT_AKTUELL";
-const BUCHUNG_INHALT = ["paket", "preis", "intervall", "von", "notiz"];
 const folgemonatVon = (tag) => {
   const j = Number(tag.slice(0, 4)), m = Number(tag.slice(5, 7));
   return m === 12 ? `${j + 1}-01` : `${j}-${String(m + 1).padStart(2, "0")}`;
@@ -202,7 +201,9 @@ export function buchungPreisversionPruefen(neuM, altM, heute = paketTag()) {
   if (!neuM || typeof neuM !== "object") return null;
   const alt = altM && typeof altM === "object" ? altM : {};
   const liste = (x) => (Array.isArray(x) ? x : []);
-  const gleich = (a, b) => a && typeof a === "object" && BUCHUNG_INHALT.every((k) => a[k] === b[k]);
+  /* inhaltsgleich: alle Felder außer dem Datum (das setzt der Server), wie paketstand.mjs eintraegeBereinigen */
+  const gleich = (a, b) => a && typeof a === "object"
+    && [...new Set([...Object.keys(a), ...Object.keys(b)])].every((k) => k === "datum" || a[k] === b[k]);
   const neue = [];
   for (const feld of ["paketZustimmungen", "paketGrundlage"])
     for (const e of liste(neuM[feld])) if (e && typeof e === "object" && !liste(alt[feld]).some((a) => gleich(a, e))) neue.push(e);
