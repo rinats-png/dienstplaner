@@ -273,7 +273,8 @@ describe("E. P2-31 B: keine Entwurfstage für Beschäftigte im Dienst des Server
       const g = await anfrage("/api/bestand", { token: token[k] });
       expect(g.status, k).toBe(200);
       const a1 = g.schichtfolgeServer.personen.a1;
-      expect(JSON.stringify(a1), k).not.toContain("N");
+      /* QS-5: kein Teilstring-Vergleich mit Kurzliteral; geprüft wird jedes Element der Reihe exakt */
+      expect(a1.filter((x) => x === "N"), k).toEqual([]);
       /* nach heute im nicht freigegebenen Monat: keine Angabe; heute und früher wie bisher */
       for (let d = plus(HEUTE, 1); d <= BIS; d = plus(d, 1)) expect(a1[between(VON, d)], `${k} ${d}`).toBeNull();
       expect(a1[between(VON, HEUTE)], k).toBe(modellFolge(HEUTE));

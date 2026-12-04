@@ -77,6 +77,7 @@ export const INVENTAR = {
   "/api/selbstauskunft-entscheiden": ["rollen-failclosed.test.js", "selbstauskunft.test.js"],   // WP-15
   "/api/bereichsprotokoll-archivieren": ["modul-bereichsplan-archiv.test.js", "modul-bereichsplan-archiv-sperre.test.js"],   // WP-19.4 E7: nur Leitung, frisch, nach Export (Prüfsumme); Entfernen gesperrt (423), solange ARCHIV_ENTFERNEN_FREIGEGEBEN nicht true
   "/api/lohnfreigabe-recht": ["s7-person-lohnfreigabe.test.js"],   // S7, W52: Einzelrecht Lohnfreigabe nur durch die Leitung (Person, zweiter Faktor, frisch), nur mit Schalter (sonst 404)
+  "/api/lohnfreigabe-wartend": ["w72-freigabeansicht.test.js"],   // W72: Liste der wartenden Vergaben ohne Namen, nur Betreiber mit zweitem Faktor, nur lesend, no-store; nur mit Schalter (sonst 404)
   "/api/lohnfreigabe-freigabeansicht": ["w62-w59-nacharbeit.test.js"],   // W62 (Nacharbeit W59 Nr. 1): Name und selbst bestätigter Kontakt der Zielperson, nur Betreiber mit frischem Code, nur lesend
   "/api/lohnfreigabe-betreiberfreigabe": ["w59-lohnrecht-betreiber.test.js"],   // W59 (Entscheidung 04.12. 11:00 Nr. 1): Betreiberfreigabe des Einzelrechts bei genau einer Leitung; nur Betreiber, frischer Code, vermerkter Nachweis; nur mit Schalter (sonst 404)
   "/api/lohnfreigabe-standard": ["s7-person-lohnfreigabe.test.js"],   // S7, W52: Einführung des Lohn-Standards je Betrieb nur durch den Betreiber (zweiter Faktor, frisch), ohne Umgebungswert 404
