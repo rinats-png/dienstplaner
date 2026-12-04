@@ -2,6 +2,38 @@
 
 Stand: 2026-12-03 16:45 Europe/Berlin · Koordinator: lokale Claude-Code-Sitzung auf dem Lenovo (`DESKTOP-TO0I59E`)
 
+## Übergabestand (04.12.2026 abends, W101)
+Dieser Abschnitt ist maßgeblich für eine Übernahme ohne Gesprächsverlauf. Die älteren Abschnitte darunter sind Vorgeschichte.
+
+**Geprüfter Stand**
+- Letzter geprüfter Commit auf `acc45/steuerung-archiv`: `8a7f987c`. Volllauf: bestanden 20455 · fehlgeschlagen 0 · übersprungen 19.
+- Produktion: `centric-dp:5a1dca7b`, unverändert. Es gibt keine Produktionsänderung ohne Sicherung und Rückweg; Produktionsänderungen macht nur der Koordinator.
+- Betriebsmodus: **abo**. Der API-Überbrückungsbetrieb ist nicht aktiviert (`docs/acc45/API-UEBERBRUECKUNG-ISOLATION.md`).
+- Kontingent und API-Budget werden hier nicht eingetragen. Maßgeblich ist `centric-kontingent status` (`docs/acc45/RESSOURCENSTEUERUNG.md`).
+- Alle neuen Schalter sind aus; die Live-Schalter sind unverändert (siehe „Schalter live“).
+
+**Noch nicht integriert**
+| Zweig | Inhalt | Stand |
+|---|---|---|
+| `w95/sammel` mit w97, w98, w99 | Sammelzweig: w85, w88, w89, w91, w92–w94, w96 | Volllauf und Opus-Prüfung laufen |
+| `w100/parallelitaet` | Bewertung 2 gegen 3 Agenten (nur Doku) | fertig, Empfehlung: vorerst 2 |
+| `w101/uebergabe` | dieser Abschnitt, `docs/acc45/API-UEBERGABE.md` | fertig |
+
+**Offene Arbeitspakete (Priorität, Abhängigkeit)**
+1. **P1:** `w95/sammel` mit w97–w99 nach acc45 integrieren. Voraussetzung: grüner Volllauf und Opus „integrieren: ja“.
+2. **P1:** w100 und w101 integrieren (nur Doku). Voraussetzung: Schritt 1, damit es keinen Doppelmerge gibt.
+3. **P2:** Prüflisten aus `package.json` in eigene Dateien auslagern, mit einer Verdrahtungsprüfung für neue Tests (Empfehlung W100). Voraussetzung: Schritt 1, weil sonst Konflikte in `package.json` entstehen.
+4. **P2:** Härtung der zeitabhängigen Tests (`passwort-zuruecksetzen`, `intelligence-*`). Hat keine Abhängigkeit.
+5. **P3:** Kennzahlen-Restbelege nachziehen (`docs/kennzahlen/funktionen.json`); `kennzahlen.test.js` pinnt umsetzung = 34. Voraussetzung: Schritt 1.
+6. **P3:** Widerrufbuch-Sicherung auf dem VPS einrichten (Voraussetzung für Z10). Braucht ein eigenes restic-Repository und den Koordinator.
+
+**Bekannte Fehler und Blocker**
+- E-8 (Zugangserneuerung des Betreibers): verschoben. Die Dateien liegen bereit; die Durchführung braucht den Betreiber.
+- Offene Betreiberfragen F5, F8, F12. Nr. 15 (Erweiterung von `FADEN_FELDER`) wird nicht gebaut, bis der Betreiber fachlich entscheidet.
+- Statuszeile: Der Eintrag `statusLine` braucht die Freigabe des Betreibers. Ohne ihn gibt es keine Messwerte.
+- Console-Werte (Guthaben, Workspace-Limit, Verfall) sind unbestätigt, deshalb gibt es keine kostenpflichtigen Aufträge.
+- `release-pruefung` scheitert im lokalen Volllauf aus bekannter Umgebungsursache, nicht fachlich.
+
 ## Versionen
 - Entwicklung: `acc45/steuerung-archiv` lokal integriert (Push nach grünem Volllauf): W12-Rotfix 28f08abe (B-5), W4 fb9ff448 + S-7 8c1d9652, W3 a8090e44, W8 00fc15f8 (Rechtsprüfungsbündel) + 9d90c6fb (A-4-Routen), W6b 679f8410 (Intelligence Stufe 2), W11 28f2ef38 (E7-1, Schalter aus), W5 804d62d0 (S-1/S-2/S-6). Offen vor Integration: W9 w9/lohn (M-15, L-37), W7 w7/module (M-16, L-38), W12 dbb93097 (M-1, App-Rechner-Zusagen), W3 Pins (inventur-konsole, schutzkonflikte, oberflaeche-selbstservice).
 - App live: `centric-dp:5a1dca7b` (acc45 5a1dca7b), healthy seit 2026-12-04 09:23 MEZ (Koordinator; Volllauf 763/763 auf 45ced93a, danach nur Doku; Probestart auf Datenkopie /gesund 200; Sicherung vor/nach ok; Rückweg `.vor-20261204T082246Z`, ALT 73cb0ceb). Neu: Paketbeschreibungen nach Umfang (W44, Nr. 13; Geofence entfernt), E-8-Skripte/Doku (W45). Bewusst ohne S7/E7-W/P18-Stand (noch nicht volllaufgeprüft). Live (lesend): /gesund 200, Start 200, Website 200, Log ohne Fehler; zugaenge-kontrolle: Verwalter aktiv 1 (Faktor 0), Betreibercodes aktiv 1 (Faktor 1), Ursprungsschlüssel GESETZT – Ausgangslage für E-8.
