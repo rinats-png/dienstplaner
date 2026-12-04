@@ -3,6 +3,12 @@
 Live ist `centric-dp:5a1dca7b`. Geprüft wird der Stand `w68/auslieferung` (Basis `origin/w67/intern`, 32ae85e8).
 Alles lief lokal mit synthetischen Daten, ohne Serverzugriff und ohne `zustand/` des Servers. Die Datenverträglichkeit lief mit `NODE_ENV=production` und dem Live-Schalterstand sowie den Profilen in Abschnitt 2; kein Live-Schalter wurde geändert.
 
+**Nachtrag W113 (04.12.2026):** Dieses Blatt beschreibt den Stand von W68. Was bis zum Kopf von `acc45/steuerung-archiv`
+(`f5d2bcb2`) hinzukam, steht in [ABLAUF-E8-DEPLOY.md](ABLAUF-E8-DEPLOY.md) §13: statt zwei sind es jetzt **sieben** neue
+Namen, alle `schalter-aus` und aus (§13.1); die ohne Schalter wirksamen Änderungen F4, F1, F13, F15, F16, F7, A-6, F14e und das
+Kopfband je mit Live-Probe (§13.2); der Rückweg auf `5a1dca7b` je Änderung mit Lücken und einem neuen W68-Lauf (§13.3); die
+Kandidaten für `funktionen.json` (§13.4). Abschnitt 3 und 4 unten gelten weiter, die Zahlen dort sind die von W68.
+
 ## 1. Übersicht der Änderungen `5a1dca7b..HEAD`
 
 **Umfang**

@@ -26,6 +26,14 @@ export function Betriebsmittel({ sitz, akt, liste: register = BRANCHENMODULE }) 
   const darfPflegen = darf(sitz, "staff.edit") || darf(sitz, "org.edit");
   const jeArt = Object.fromEntries(MITTEL_ARTEN.map(([id]) => [id, liste.filter((x) => x.art === id).length]));
   const ausgegeben = liste.filter((x) => x.personId).length;
+  /* W111 (Referenz 28): der Pfeil einer Kategoriekachel springt zur Liste und setzt den Fokus dorthin. W117 (Opus): reiner
+     Sprung ohne Filter — keine Funktionserweiterung (Betreibervorgabe). */
+  const zurListe = () => {
+    requestAnimationFrame(() => {
+      const ziel = document.getElementById("mittel-liste");
+      if (ziel) { ziel.scrollIntoView({ block: "start" }); ziel.focus({ preventScroll: true }); }
+    });
+  };
 
   return (
     <div>
@@ -37,7 +45,13 @@ export function Betriebsmittel({ sitz, akt, liste: register = BRANCHENMODULE }) 
       <div className="kategorieraster">
         {MITTEL_ARTEN.filter(([id]) => id !== "sonstiges" || jeArt[id]).map(([id, l], i) => (
           <div key={id} className="karte kachel-karte">
-            <span className={`symbolfeld a${[3, 2, 4, 5, 1][i]}`} aria-hidden="true"><Icon n={{ schluessel: "schluessel", fahrzeug: "fahrzeug", geraet: "zahnrad", kleidung: "person" }[id] || "raster"} size={18} /></span>
+            <div className="kachel-karte-kopf">
+              <span className={`symbolfeld a${[3, 2, 4, 5, 1][i]}`} aria-hidden="true"><Icon n={{ schluessel: "schluessel", fahrzeug: "fahrzeug", geraet: "zahnrad", kleidung: "person" }[id] || "raster"} size={18} /></span>
+              <button type="button" className="ikn kachel-pfeil" aria-label={`${l}: zur Liste aller Betriebsmittel`} aria-controls="mittel-liste"
+                onClick={zurListe}
+                style={{ marginLeft: "auto", background: C.flaecheStill, color: C.text }}>
+                <Icon n="pfeil-rechts" size={16} strokeWidth={2} style={{ transform: "rotate(-45deg)" }} /></button>
+            </div>
             <h2 style={{ fontSize: 16, fontWeight: 660, margin: 0 }}>{l}</h2>
             <div className="kategorie-wert" style={NUM}><b>{liste.filter((x) => x.art === id && x.personId).length}</b><span> / {jeArt[id] || 0} ausgegeben</span></div>
           </div>))}
@@ -65,7 +79,7 @@ export function Betriebsmittel({ sitz, akt, liste: register = BRANCHENMODULE }) 
           </div>}
       </Card>
 
-      <Card>
+      <Card id="mittel-liste" role="region" aria-label="Alle Betriebsmittel" tabIndex={-1}>
         <CardHead right={<Lab>{liste.length} erfasst</Lab>}>Alle Betriebsmittel</CardHead>
         {liste.length === 0
           ? <Leer titel="Noch nichts erfasst" text="Lege Schlüssel, Fahrzeuge oder Geräte an und weise sie Personen zu." />
@@ -86,7 +100,7 @@ export function Betriebsmittel({ sitz, akt, liste: register = BRANCHENMODULE }) 
                   {x.kennung && <div style={{ fontSize: 12.5, color: C.dimmer, ...NUM }}>{x.kennung}</div>}
                 </div>
                 {schreibbar
-                  ? <Sel value={x.personId || ""} style={{ width: 220 }}
+                  ? <Sel value={x.personId || ""} style={{ width: 220 }} aria-label={`${x.name}: ausgegeben an`}
                       onChange={(e) => akt.setzeMittel(x.id, "personId", e.target.value || null)}>
                       <option value="">— im Bestand —</option>
                       {m.personen.filter((y) => imDienst(y, heute())).map((y) => (

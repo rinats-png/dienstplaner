@@ -6,6 +6,11 @@ Produktion fehlt. Diese Liste setzt **nichts** auf „live“ oder „live gepr�
 vom laufenden Produkt (Regel in `funktionen.json` → `spalten.geprueft`: „lokale Prüfungen zählen nicht, sie stehen nur im
 Beleg“; „live“ = im Image **und** produktiv konfiguriert).
 
+**Nachtrag W113 (04.12.2026):** Die Proben der ohne Schalter wirksamen Änderungen seit W68 (F4 `SELBSTKORREKTUR` und
+`ENTSCHEIDENDE_NEU`, F1 `ABSCHLUSS_PERSON_FEHLT`, F13/F15 Rücksicherung, F16, F7 grau, A-6, Härtungsprüfung, Kopfband) stehen
+in [ABLAUF-E8-DEPLOY.md](ABLAUF-E8-DEPLOY.md) §13.2, die Kandidaten für „live“ bzw. „live geprüft“ in §13.4. Es gelten die
+Grundregeln unten; Prüfbetrieb dort „Prüfbetrieb W113“.
+
 Grundregeln für jeden Schritt:
 
 - Nur lesende oder synthetische Schritte. Synthetisch heißt: eigener Prüfbetrieb bzw. Prüfraum mit erfundenen Namen

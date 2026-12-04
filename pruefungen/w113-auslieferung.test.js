@@ -1,0 +1,205 @@
+/* W113 — Auslieferung nach E-8 vollständig vorbereitet (nur Doku und Prüfskripte, kein VPS).
+   Das Ablaufblatt docs/acc45/ABLAUF-E8-DEPLOY.md, Abschnitt 13, muss:
+   1. jeden seit live 5a1dca7b neuen Schalter nennen, mit Klasse laut RELEASE-SCHALTER.json und „aus“;
+      die neuen Schalter selbst wirken nur bei genau „true“ bzw. ohne gültigen Listeneintrag gar nicht;
+   2. die ohne Schalter wirksamen Änderungen je mit einer Live-Probe (Rolle, Schritt, Erwartung) nennen, nur synthetisch;
+   3. den Rückweg auf 5a1dca7b je Änderung mit Lücke bewerten;
+   4. die Kandidaten für „live“ bzw. „live geprüft“ in funktionen.json als Liste führen (die Datei ändert sich jetzt nicht).
+   Dazu: Schritt 4h prüft alle neuen Namen, AL und LP verweisen auf den Abschnitt, keine Geheimnisse. */
+import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import path from "node:path";
+
+const WURZEL = path.resolve(import.meta.dirname, "..");
+const lies = (...p) => readFileSync(path.join(WURZEL, ...p), "utf8");
+const blatt = lies("docs", "acc45", "ABLAUF-E8-DEPLOY.md");
+const al = lies("docs", "acc45", "AUSLIEFERUNG-2026-12-04.md");
+const lp = lies("docs", "acc45", "LIVE-PRUEFLISTE-NACH-E8.md");
+const REGISTER = JSON.parse(lies("docs", "acc45", "RELEASE-SCHALTER.json")).variablen;
+const FUNKTIONEN = JSON.parse(lies("docs", "kennzahlen", "funktionen.json")).funktionen;
+
+/** Seit live 5a1dca7b neu im Code (git grep CENTRIC_ in server/, server.mjs, src/ beider Stände, 04.12.2026). */
+const NEU_SEIT_LIVE = Object.freeze([
+  "CENTRIC_LOHN_FREIGABE_PERSON", "CENTRIC_KONTOWIEDERHERSTELLUNG_VERTRETUNG", "CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE",
+  "CENTRIC_KALENDER_UMSTELLUNG", "CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE", "CENTRIC_BERICHTIGUNG_NACHTRAG",
+  "CENTRIC_TARIFWECHSEL_ZUSTIMMUNG"]);
+
+/** Ohne Schalter wirksame Änderungen, die eine Live-Probe brauchen (Kennung in der Spalte „Nr“ des Probenblocks). */
+const OHNE_SCHALTER = Object.freeze(["F4", "F1", "F13", "F15", "F16", "F7", "A-6", "F14e", "W103", "W110"]);
+const ROLLEN = new Set(["BE", "KO", "VW", "OL", "PL", "MA", "Host", "öffentlich"]);
+
+const abschnitt = (text, titel) => {
+  const i = text.indexOf(titel);
+  expect(i, titel).toBeGreaterThanOrEqual(0);
+  const rest = text.slice(i + titel.length);
+  const j = rest.search(/^#{2,3} /m);
+  return j < 0 ? rest : rest.slice(0, j);
+};
+/** Zeilen einer Markdown-Tabelle als Zellenlisten (ohne Kopf und Trennlinie). */
+const tabelle = (text) => text.split("\n").filter((z) => /^\|/.test(z)).slice(2)
+  .map((z) => z.replace(/^\||\|$/g, "").split("|").map((c) => c.trim()));
+
+function dateien(ordner, aus = []) {
+  for (const n of readdirSync(ordner)) {
+    const p = path.join(ordner, n);
+    if (statSync(p).isDirectory()) dateien(p, aus);
+    else if (/\.(mjs|js|jsx)$/.test(n)) aus.push(p);
+  }
+  return aus;
+}
+const NAMEN_IM_CODE = new Set();
+for (const d of [...dateien(path.join(WURZEL, "server")), path.join(WURZEL, "server.mjs"), ...dateien(path.join(WURZEL, "src"))])
+  for (const m of readFileSync(d, "utf8").matchAll(/CENTRIC_[A-Z0-9_]+/g)) NAMEN_IM_CODE.add(m[0]);
+
+let gesichert = {};
+beforeEach(() => {
+  gesichert = {};
+  for (const k of Object.keys(process.env)) if (k.startsWith("CENTRIC_")) { gesichert[k] = process.env[k]; delete process.env[k]; }
+});
+afterEach(() => {
+  for (const k of Object.keys(process.env)) if (k.startsWith("CENTRIC_")) delete process.env[k];
+  Object.assign(process.env, gesichert);
+});
+
+describe("W113 (1) neue Schalter seit live", () => {
+  it("stehen im Code und sind schalter-aus", () => {
+    for (const n of NEU_SEIT_LIVE) {
+      expect(NAMEN_IM_CODE.has(n), n).toBe(true);
+      expect(REGISTER[n] && REGISTER[n].klasse, n).toBe("schalter-aus");
+    }
+  });
+
+  it("Berichtigung, Tarifwechsel und Kalender-Umstellung wirken nur bei genau „true“", async () => {
+    const S = await import("../server/lib/schalter.mjs");
+    const faelle = [["CENTRIC_BERICHTIGUNG_NACHTRAG", S.modulBerichtigungAn], ["CENTRIC_TARIFWECHSEL_ZUSTIMMUNG", S.tarifwechselAn],
+      ["CENTRIC_KALENDER_UMSTELLUNG", S.kalenderUmstellungAn]];
+    for (const [n, an] of faelle) {
+      delete process.env[n];
+      expect(an(), n).toBe(false);
+      for (const w of ["", "1", "TRUE", "True", " true", "true ", "ja", "an", "yes", "on"]) {
+        process.env[n] = w;
+        expect(an(), `${n}=${JSON.stringify(w)}`).toBe(false);
+      }
+      process.env[n] = "true";
+      expect(an(), n).toBe(true);
+    }
+  });
+
+  it("CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE: leer, ungültig oder vor dem 01.02.2027 heißt kein Stichtag", async () => {
+    const S = await import("../server/lib/schalter.mjs");
+    for (const w of [undefined, "", " ", "true", "raum-a/b1", "raum-a/b1=2027-01-31", "raum-a/b1=2027-02-30", "raum-a/*=2027-02-01",
+      "raum-a/b1=2027-02-01,raum-a/b1=2027-03-01"]) {
+      if (w === undefined) delete process.env.CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE; else process.env.CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE = w;
+      expect(S.kalenderUmstellungBetriebe().eintraege.size, String(w)).toBe(0);
+    }
+    process.env.CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE = "raum-a/b1=2027-02-01";
+    expect(S.kalenderUmstellungBetriebe().eintraege.get("raum-a/b1")).toBe("2027-02-01");
+  });
+
+  it("Blatt §13.1 nennt jeden neuen Namen mit seiner Klasse und „aus“", () => {
+    const s = abschnitt(blatt, "### 13.1");
+    const zeilen = tabelle(s);
+    for (const n of NEU_SEIT_LIVE) {
+      const z = zeilen.find((c) => c[0] === `\`${n}\``);
+      expect(z, n).toBeTruthy();
+      expect(z.join(" | "), n).toContain(`\`${REGISTER[n].klasse}\``);
+      expect(z.join(" | "), n).toMatch(/\*\*aus\*\*/);
+    }
+    expect(zeilen.length).toBe(NEU_SEIT_LIVE.length);
+  });
+
+  it("Schritt 4h prüft alle neuen Namen über §13.1, nicht mehr nur „die beiden“", () => {
+    const s4 = abschnitt(blatt, "## 4. Gebündeltes Deploy (KO)");
+    const h = s4.split("\n").find((z) => z.startsWith("| 4h "));
+    expect(h).toBeTruthy();
+    expect(h).toMatch(/§13\.1/);
+    expect(h).toMatch(/sieben/);
+    expect(h).not.toMatch(/die beiden neuen Namen/);
+  });
+});
+
+describe("W113 (2) Live-Proben der ohne Schalter wirksamen Änderungen", () => {
+  const zeilen = () => tabelle(abschnitt(blatt, "### 13.2"));
+
+  it("jede Änderung hat eine Probe mit Rolle, Schritt und Erwartung", () => {
+    const z = zeilen();
+    for (const nr of OHNE_SCHALTER) expect(z.some((c) => c[0] === nr), nr).toBe(true);
+    for (const c of z) {
+      expect(c.length, c[0]).toBe(5);
+      const [nr, aenderung, rolle, schritt, erwartung] = c;
+      expect(nr, "Nr").not.toBe("");
+      expect(aenderung, nr).not.toBe("");
+      for (const r of rolle.split(/,\s*|\s*\+\s*/)) expect(ROLLEN.has(r), `${nr}: Rolle ${r}`).toBe(true);
+      expect(schritt, nr).not.toBe("");
+      expect(erwartung, nr).not.toBe("");
+    }
+  });
+
+  it("nur synthetische Prüfbetriebe: jede Probe einer Betriebsrolle nennt einen Prüfbetrieb", () => {
+    for (const [nr, , rolle, schritt] of zeilen()) {
+      if (/\b(OL|PL|MA)\b/.test(rolle)) expect(schritt, nr).toMatch(/Prüfbetrieb/);
+    }
+    expect(abschnitt(blatt, "### 13.2")).toMatch(/keine echten Kundendaten/);
+  });
+
+  it("die erwarteten Codes stehen in der Probe und im Server", () => {
+    const s = abschnitt(blatt, "### 13.2");
+    const server = [lies("server", "lib", "stempelintegritaet.mjs"), lies("server", "lib", "platzhalter.mjs"),
+      lies("server", "lib", "schichtzuordnung.mjs"), lies("server", "funktionen", "daten.mjs"), lies("server", "lib", "kleingruppe.mjs")].join("\n");
+    for (const code of ["SELBSTKORREKTUR", "ABSCHLUSS_PERSON_FEHLT", "ENTSCHEIDENDE_NEU", "WIEDERHERSTELLEN_BETRIEBSFOLGE", "KLEINGRUPPE_UNGUELTIG"]) {
+      expect(s, code).toContain(code);
+      expect(server, code).toContain(code);
+    }
+  });
+});
+
+describe("W113 (3) Rückweg auf 5a1dca7b je Änderung", () => {
+  it("Tabelle mit Datenfolge und Lücke je Änderung, W68-Werkzeug genannt", () => {
+    const s = abschnitt(blatt, "### 13.3");
+    expect(s).toContain("5a1dca7b");
+    expect(s).toContain("werkzeug/datenvertraeglichkeit.mjs");
+    const z = tabelle(s);
+    expect(z.length).toBeGreaterThanOrEqual(OHNE_SCHALTER.length);
+    for (const c of z) {
+      expect(c.length, c[0]).toBe(4);
+      expect(c[2], `${c[0]}: Daten`).not.toBe("");
+      expect(c[3], `${c[0]}: Lücke`).not.toBe("");
+    }
+    for (const nr of OHNE_SCHALTER) expect(z.some((c) => c[0].split(/,\s*/).includes(nr)), nr).toBe(true);
+    for (const n of NEU_SEIT_LIVE) expect(s, n).toContain(n);
+  });
+});
+
+describe("W113 (4) Kandidaten für funktionen.json", () => {
+  it("jede genannte Nr steht in funktionen.json; Zielspalte live oder geprueft; ausdrücklich jetzt nicht geändert", () => {
+    const s = abschnitt(blatt, "### 13.4");
+    expect(s).toMatch(/jetzt nicht geändert/);
+    const z = tabelle(s);
+    expect(z.length).toBeGreaterThan(5);
+    const nrs = new Set(FUNKTIONEN.map((f) => f.nr));
+    for (const c of z) {
+      expect(nrs.has(c[0]), c[0]).toBe(true);
+      expect(c[2], c[0]).toMatch(/^(`live`|`geprueft`)/);
+      expect(c[3], `${c[0]}: Probe`).not.toBe("");
+    }
+  });
+});
+
+describe("W113 Verweise und keine Geheimnisse", () => {
+  it("AL und LP verweisen auf Abschnitt 13 des Ablaufblatts", () => {
+    for (const t of [al, lp]) {
+      expect(t).toMatch(/Nachtrag W113/);
+      expect(t).toMatch(/ABLAUF-E8-DEPLOY\.md\)? §13/);
+    }
+    expect(al).toMatch(/sieben/);
+  });
+
+  it("Abschnitt 13 enthält weder Codes noch Schlüssel noch einen weiteren Compose-Aufruf", () => {
+    const s = blatt.slice(blatt.indexOf("## 13."));
+    expect(s.length).toBeGreaterThan(1000);
+    expect(s).not.toMatch(/\b[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}\b/);
+    expect(s).not.toMatch(/CENTRIC_[A-Z_]+=\S/);
+    expect(s).not.toMatch(/docker compose[^\n]*up -d/);
+    expect(s).not.toMatch(/https?:\/\/\S*(token|secret|schluessel)=/i);
+  });
+});
