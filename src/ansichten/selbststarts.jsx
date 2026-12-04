@@ -199,6 +199,18 @@ export function Selbststarts({ db, akt }) {
                       {a.kennung.slice(0, 10)}… · {a.versuche}×</Pill>))}
                 </div>
               </div>)}
+            {/* W52-Review (d): Betreiberhinweis — Vergabe und Entzug des Einzelrechts „Lohnfreigabe“ (nur mit Schalter belegt). */}
+            {(stand.lohnfreigabe || []).length > 0 && (
+              <div style={{ padding: "0 var(--pad-x) 18px" }}>
+                <div style={{ fontSize: 13, color: C.dim, lineHeight: 1.55, marginBottom: 10 }}>
+                  Recht zur Lohnfreigabe vergeben oder entzogen — bei Unklarheit mit dem Betrieb klären.
+                </div>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  {stand.lohnfreigabe.slice(0, 8).map((z, i) => (
+                    <Pill key={i} size="sm" tone={z.ausgang === "erfolg" ? "warn" : undefined}>
+                      {String(z.zeit || "").slice(0, 10)} · {String(z.zusatz || z.ausgang || "")}</Pill>))}
+                </div>
+              </div>)}
           </Card>)}
       </>)}
     </div>);

@@ -382,7 +382,7 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
      (Art. 5 Abs. 1 lit. e DSGVO). Umgekehrt käme Gelöschtes zurück. */
   /* Lohnfreigabe (W52): Einzelrechte, ihr Verlauf und die Einführung des Standards gelten weiter, wie sie heute sind — eine
      alte Sicherung gibt kein Recht zurück und nimmt keine Einführung zurück (lohnfreigabe-person.mjs). */
-  const st0 = stempelBeiWiederherstellung(alt, lohnfreigabeAusGespeichert(alt, zurueck));
+  const st0 = stempelBeiWiederherstellung(alt, lohnfreigabeAusGespeichert(alt, zurueck, { neueBehalten: true }));
   /* Monatsabschluss (WP-16): Der Abschlussstand bleibt der heutige, und in heute abgeschlossenen Monaten
      bleiben Stempel und Ist-Zeiten, wie sie heute sind — eine Sicherung öffnet keinen Monat und dreht
      kein abgeschlossenes Ist zurück. Vor den Fristen (gleicher Grund wie oben). */

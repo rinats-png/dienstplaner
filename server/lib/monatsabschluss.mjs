@@ -72,10 +72,12 @@ import { IST_EINGEFROREN, istEinfrieren, istAbweichungen, zuschlagAbweichungen, 
   ohneEintrittPrueffaelle, OHNE_EINTRITT_TEXT, abschlussLuecken } from "./isteinfrieren.mjs";
 import { abschlussPersonenRaeumen } from "./aufbewahrung.mjs";
 import { ketteAn } from "./kette.mjs";
-import { lohnfreigabePersonAn } from "./schalter.mjs";
-import { selbeIdentitaet } from "./lohnfreigabe-person.mjs";
 /** W52: dieselbe Person — mit Einzelrecht-Schalter auch eine zweite Identität (gleiche Personalnummer). */
-const dieselbe = (m, a, b) => String(a) === String(b) || (lohnfreigabePersonAn() && selbeIdentitaet(m, a, b));
+/* Drift-Wächter (intelligence-rechenpool-planer, -planer-projektion): Dieses Modul liegt in der Rechenkette des Planers und
+   darf weder schalter.mjs noch lohnfreigabe-person.mjs importieren. Die Identitätsprüfung des Einzelrechts (S7, W52; nur mit
+   CENTRIC_LOHN_FREIGABE_PERSON) reicht daten.mjs als `opt.selbeIdentitaet` herein; ohne sie zählt nur die Personenkennung. */
+const dieselbe = (m, a, b, opt) => String(a) === String(b)
+  || (!!opt && typeof opt.selbeIdentitaet === "function" && opt.selbeIdentitaet(m, a, b) === true);
 
 export { abschlussPersonenRaeumen };
 
@@ -425,13 +427,22 @@ export function laufendAmMonatsletzten(m, monat) {
    Abschließen und wiederöffnen
    -------------------------------------------------------------------------- */
 const werForm = (w) => ({ personId: w && w.personId !== undefined ? w.personId : null,
-  name: (w && w.name) || null, rolle: (w && w.rolle) || null });
+  name: (w && w.name) || null, rolle: (w && w.rolle) || null,
+  /* W52-Review (a): mit CENTRIC_LOHN_FREIGABE_PERSON setzt daten.mjs die Kennung des Zugangs (gekürzte HMAC, nie der Code)
+     und vermerkt eine Freigabe aus dem Einzelrecht — sonst bleibt die Form wie bisher. */
+  ...(w && typeof w.zugang === "string" && /^z1:[0-9a-f]{32}$/.test(w.zugang) ? { zugang: w.zugang } : {}),
+  ...(w && w.einzelrecht === true ? { einzelrecht: true } : {}) });
+/** W52-Review: Zwei Freigaben aus demselben Zugang sind dieselbe Person — gleich, welche Person im Bestand dahintersteht. */
+const selberZugang = (a, b) => !!(a && b && typeof a.zugang === "string" && a.zugang === b.zugang);
+/** W52-Review (MITTEL): Eine Freigabe aus dem Einzelrecht gilt nur, solange die Person das Recht noch hat. */
+const freigabeTraegtNoch = (wer, opt) => !(wer && wer.einzelrecht === true)
+  || (!!opt && typeof opt.einzelrechtNoch === "function" && opt.einzelrechtNoch(wer.personId) === true);
 
 /**
  * Einen vergangenen Monat abschließen.
  * @param {any} m gespeicherter Betrieb
  * @param {{monat?: string, grund?: string, trotzPrueffaellen?: boolean, ohneZweiteFreigabe?: unknown, ohneZweiteFreigabeGrund?: unknown}} r
- * @param {{vorschau?: boolean, freigabeBerechtigte?: string[], folgemonate?: boolean, ausnahmeGesetzlich?: {berechtigte: string[]}}} [opt]  NUR intern (korrekturFreigeben) — nie aus dem Rumpf einer Anfrage
+ * @param {{vorschau?: boolean, freigabeBerechtigte?: string[], folgemonate?: boolean, ausnahmeGesetzlich?: {berechtigte: string[]}, einzelrechtNoch?: (id: any) => boolean}} [opt]  NUR intern (korrekturFreigeben) — nie aus dem Rumpf einer Anfrage
  * @param {{personId: any, name?: string|null, rolle?: string|null}} wer
  * @param {Date} jetzt
  * @param {string} id Kennung des Verlaufseintrags
@@ -502,7 +513,7 @@ export function abschliessen(m, r, wer, jetzt, id, heute, opt = {}) {
     let ohneZweite = null;
     if (!vorschau && differenz.n > 0) {
       const f = kor.freigabe;
-      const passt = objekt(f) && f.differenz === differenz.abdruck && f.abdruck === abdruck;
+      const passt = objekt(f) && f.differenz === differenz.abdruck && f.abdruck === abdruck && freigabeTraegtNoch(f.wer, opt);
       /* Nr. 8: Ausnahmeweg bei genau einer freigabeberechtigten Person — nur mit Schalter (opt.ausnahmeGesetzlich, vom Server
          gezählt), nur ausdrücklich (genau true), nur für den bei korrektur-beginnen festgehaltenen Anlass „gesetzlich“, nur mit
          Pflichtbegründung; ohne Zugang ohne Personenkennung unter den Mitwirkenden. Die bestätigte Fassung (revisionen) bleibt
@@ -758,8 +769,10 @@ function exportStandGeprueft(m, r) {
  * W9-Lohn 5: Den ausgegebenen Stand des ersten Lohnexports (Revision 1) freigeben — erste Person. Bestätigen muss dann
  * eine andere Person (lohnexportBestaetigen mit zweiteFreigabe). Gebunden an Abdruck, Abschluss, Revision und Zeilen;
  * Wiederöffnen verwirft die Freigabe. Ab Revision 2 gilt die Freigabe der Korrektur (korrekturFreigeben).
+ * W52-Review: Eine Freigabe aus einem inzwischen entzogenen Einzelrecht trägt nicht mehr — eine andere Person darf neu freigeben.
+ * @param {{einzelrechtNoch?: (id: any) => boolean}} [opt]
  */
-export function lohnexportFreigeben(m, r, wer, jetzt, id) {
+export function lohnexportFreigeben(m, r, wer, jetzt, id, opt = {}) {
   const g = exportStandGeprueft(m, r);
   if ("status" in g) return g;
   const { monat, alt, verlauf, abdruck, revision, zeilen, zeilenAbdruck } = g;
@@ -768,8 +781,15 @@ export function lohnexportFreigeben(m, r, wer, jetzt, id) {
   const ich = wer && wer.personId !== undefined && wer.personId !== null ? String(wer.personId) : null;
   if (ich === null)
     return { status: 403, code: ZWEITE_FREIGABE_SELBST, grund: "Die Freigabe gibt eine erkennbare Person — dieser Zugang hat keine Personenkennung." };
+  /* W52-Review (NIEDRIG): Wer das Einzelrecht nutzt, gibt keinen Export frei, der eigene Lohnzeilen enthält. */
+  if (wer && wer.einzelrecht === true) {
+    const p = (Array.isArray(m.personen) ? m.personen : []).find((x) => x && String(x.id) === ich);
+    const eigenePnr = p ? String(p.personalnummer || p.id) : ich;
+    if (zeilen.some((z) => String(z.personalnummer) === eigenePnr))
+      return { status: 403, code: "FREIGABE_EIGENE_ZEILEN", grund: "Der Export enthält eigene Lohnzeilen — die Freigabe gibt eine andere Person." };
+  }
   const fg = objekt(alt.exportFreigabe) ? alt.exportFreigabe : null;
-  if (fg && fg.abdruck === abdruck && String(fg.stand) === String(alt.stand) && fg.zeilen === zeilenAbdruck)
+  if (fg && fg.abdruck === abdruck && String(fg.stand) === String(alt.stand) && fg.zeilen === zeilenAbdruck && freigabeTraegtNoch(fg.wer, opt))
     return { status: 409, grund: `Der Lohnexport für ${monatText(monat)} ist schon freigegeben — bestätigen muss eine andere Person.` };
   const ereignis = { id, art: "lohnexport-freigabe", am: jetzt.toISOString(), wer: werForm(wer), abdruck, revision, stand: alt.stand,
     zeilen: zeilenAbdruck, n: zeilen.length };
@@ -785,7 +805,9 @@ export function lohnexportFreigeben(m, r, wer, jetzt, id) {
  * Prüfungen (Liste `freigabeBerechtigte` beim Abschluss, Begründung) mit 409 AUSNAHME_NUR_GESETZLICH abgewiesen. Der
  * Ausnahmeweg gilt nur beim Abschluss einer Korrekturrevision mit Anlass „gesetzlich“ (abschliessen); deren Export trägt
  * den Vermerk „ohne zweite Freigabe“ mit `ausnahme: "gesetzlich"`.
- * @param {{zweiteFreigabe?: boolean}} [opt]
+ * W52-Review: `opt.einzelrechtNoch(personId)` — hat die freigebende Person ihr Einzelrecht noch? (Ein Vergleich der
+ * TOTP-Geheimnisse ist entfallen: jede Einrichtung hat ein eigenes Zufallsgeheimnis, ein Gerät ist nicht unterscheidbar.)
+ * @param {{zweiteFreigabe?: boolean, einzelrechtNoch?: (id: any) => boolean, selbeIdentitaet?: (m: any, a: any, b: any) => boolean}} [opt]
  */
 export function lohnexportBestaetigen(m, r, wer, jetzt, id, opt = {}) {
   const g = exportStandGeprueft(m, r);
@@ -815,8 +837,11 @@ export function lohnexportBestaetigen(m, r, wer, jetzt, id, opt = {}) {
         grund: `Den ersten Lohnexport für ${monatText(monat)} gibt zuerst eine Person frei, bestätigt wird er von einer zweiten (genau dieser Stand).` };
     const ich = wer && wer.personId !== undefined && wer.personId !== null ? String(wer.personId) : null;
     const erste = fg.wer && fg.wer.personId !== undefined && fg.wer.personId !== null ? String(fg.wer.personId) : null;
-    if (ich === null || erste === null || dieselbe(m, ich, erste))
+    if (ich === null || erste === null || dieselbe(m, ich, erste, opt) || selberZugang(fg.wer, wer))
       return { status: 409, code: ZWEITE_FREIGABE_SELBST, grund: "Bestätigen muss eine andere Person als die, die freigegeben hat." };
+    if (!freigabeTraegtNoch(fg.wer, opt))
+      return { status: 409, code: "FREIGABE_RECHT_ENTZOGEN",
+        grund: "Die Person, die freigegeben hat, hat das Recht zur Lohnfreigabe nicht mehr — bitte neu freigeben lassen." };
     freigabe = { am: fg.am, wer: fg.wer };
   }
   /* Vormonate (WP-16, Nachtrag vierter Review A-1/A-2): Das Konto im Freeze rechnet mit den Vormonaten des Jahres, wie
@@ -1067,7 +1092,8 @@ export function korrekturBeginnen(m, r, wer, jetzt, id, opt = {}) {
  * Fail-closed: Wer beginnt, gibt nicht frei; ohne Personenkennung keine Freigabe.
  * @param {string} heute "JJJJ-MM-TT" (Berlin)
  */
-export function korrekturFreigeben(m, r, wer, jetzt, id, heute) {
+/** @param {{selbeIdentitaet?: (m: any, a: any, b: any) => boolean}} [opt] */
+export function korrekturFreigeben(m, r, wer, jetzt, id, heute, opt = {}) {
   const monat = r && r.monat;
   { const mf = monatEingangFehler(monat, "anlegen"); if (mf) return mf; }
   const alt = abschlussEintrag(m, monat);
@@ -1076,7 +1102,7 @@ export function korrekturFreigeben(m, r, wer, jetzt, id, heute) {
     return { status: 409, grund: `Für ${monatText(monat)} läuft keine offene Korrekturrevision.` };
   const ich = wer && wer.personId !== undefined && wer.personId !== null ? String(wer.personId) : null;
   const beginn = kor.wer && kor.wer.personId !== undefined && kor.wer.personId !== null ? String(kor.wer.personId) : null;
-  if (ich === null || (beginn !== null && dieselbe(m, ich, beginn)))
+  if (ich === null || (beginn !== null && dieselbe(m, ich, beginn, opt)) || selberZugang(kor.wer, wer))
     return { status: 403, code: "KORREKTUR_ZWEITE_PERSON",
       grund: "Die Freigabe gibt eine zweite Person — nicht die, die die Korrektur begonnen hat." };
   /* Wer die Änderungen dieser Revision gemacht hat, gibt sie nicht frei: Autoren der Stempelkorrekturen seit Beginn und alle,
@@ -1087,7 +1113,7 @@ export function korrekturFreigeben(m, r, wer, jetzt, id, heute) {
   if (autorenMenge.has("?"))
     return { status: 403, code: "KORREKTUR_AUTOR_UNBEKANNT",
       grund: "An dieser Korrektur hat ein Zugang ohne erkennbare Person mitgewirkt — eine Freigabe ist nicht möglich. Die Leitung kann die Korrektur verwerfen und neu beginnen." };
-  if (autorenMenge.has(ich) || [...autorenMenge].some((a) => dieselbe(m, a, ich)))
+  if (autorenMenge.has(ich) || [...autorenMenge].some((a) => dieselbe(m, a, ich, opt)))
     return { status: 403, code: "KORREKTUR_ZWEITE_PERSON",
       grund: "Die Freigabe gibt eine Person, die an dieser Korrektur nicht selbst mitgewirkt hat." };
   const verlauf = Array.isArray(alt.verlauf) ? alt.verlauf : [];

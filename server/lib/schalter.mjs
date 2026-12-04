@@ -201,7 +201,7 @@ export const klaerungAn = () => process.env.CENTRIC_LOHN_KLAERUNG === "true";
    CENTRIC_LOHN_FREIGABE_STANDARD_AB  Frühester Abrechnungsmonat JJJJ-MM, ab dem ein Betrieb den Standard (zweite Freigabe
                  des ersten Lohnexports, Storno und Neubuchung, Kennzeichnung veralteter Folgemonate) bekommen KANN — und
                  Notaus. Seit W52 stellt der Wert allein keinen Betrieb um: Wirksam wird der Standard je Betrieb erst mit der
-                 Einführung durch den Betreiber (einstellungen.lohnFreigabeStandard, lib/lohn-standard.mjs) und nur für
+                 Einführung durch den Betreiber (einstellungen.lohnFreigabeStandard, standardEinfuehren) und nur für
                  Abrechnungsmonate ab deren Wirkungsmonat. Ohne gültigen Wert (oder vor LOHN_FREIGABE_STANDARD_FRUEHESTENS)
                  wirkt keine Einführung. Ein später geänderter Wert verschiebt eingeführte Betriebe nicht (keine
                  rückwirkende Änderung). Die Einzelschalter (genau `true`) wirken daneben unverändert für alle Monate.

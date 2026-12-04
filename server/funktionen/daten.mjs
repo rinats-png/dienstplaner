@@ -107,8 +107,12 @@ import { SICHERUNG_ROLLEN, WIEDERHERSTELLEN_ROLLEN, MARKE, sicherungAnlegen, eig
 import { sitzungsSpeicher as sitzungen,
   sitzungAnlegen, sitzungBeenden, sitzungenBeendenWenn, merkmalAus, dauerFuer }
   from "../lib/sitzungen.mjs";
-import { standardEinfuehren } from "../lib/lohn-standard.mjs";
-import { einzelrechtAendern, einzelrechtGueltig, EINZELRECHT_ROLLEN, lohnfreigabeVerwerfen } from "../lib/lohnfreigabe-person.mjs";
+import { standardEinfuehren, standardWiederherstellen, quittungAusstellen } from "../lib/lohn-standard.mjs";
+import { selbeIdentitaet, einzelrechtAendern } from "../lib/lohnfreigabe-vergabe.mjs";
+import { einzelrechtGueltig, einzelrechtStand, einzelrechtVergabeMs, personAngelegtMs, EINZELRECHT_ROLLEN,
+  MINDESTALTER_TAGE, lohnfreigabeVerwerfen, lohnfreigabeAusGespeichert, widerrufPruefwert } from "../lib/lohnfreigabe-person.mjs";
+import { zugangVon, zugangKennung, zugangPruefen, zugangAltGenug, personHatAltenZugang, widerrufbuchLaden, widerrufEintragen,
+  rechtMeldungen } from "../lib/lohnfreigabe-zugang.mjs";
 
 /* ==========================================================================
    DATENSPEICHER
@@ -3246,7 +3250,34 @@ async function behandeln(req, context, ctx) {
         return antwort({ fehler: "Lohnexport und Korrektur nach dem Lohnexport sind in dieser Version nicht freigegeben. Nichts geändert.",
           code: LOHNEXPORT_NICHT_FREIGEGEBEN }, 409);
       }
-      const werM = { personId: s.person ?? null, name: s.name || null, rolle: s.rolle };
+      /* W52-Review (a): Mit Einzelrecht-Schalter hält jede Abschlussaktion den Zugang der Sitzung fest (gekürzte HMAC des
+         Codes bzw. Kontos, nie der Code) — Freigabe und Bestätigung aus demselben Zugang sind dieselbe Person. Eine Freigabe
+         aus dem Einzelrecht trägt den Vermerk `einzelrecht` (gilt nur, solange das Recht besteht). */
+      const personAn = lohnfreigabePersonAn();
+      if (personAn) await widerrufbuchLaden();
+      const zugangM = personAn ? zugangVon(s0) : null;
+      const zugangKennM = zugangKennung(zugangM);
+      const werM = { personId: s.person ?? null, name: s.name || null, rolle: s.rolle,
+        ...(zugangKennM ? { zugang: zugangKennM } : {}), ...(einzelrechtWegM ? { einzelrecht: true } : {}) };
+      /* Vorab (außerhalb der Sperre, nur lesend): seit wann der Zugang der Sitzung an Betrieb und Person gebunden ist und seit
+         wann sein zweiter Faktor eingerichtet ist (Nacharbeit 2, Befund 1). Geräte sind nicht unterscheidbar (Befund 3). */
+      const zugangInfoM = einzelrechtWegM ? await zugangPruefen(store, zugangM, { raum: s.bestand, person: s.person, mandantId: s.mandantId }) : null;
+      /** Einzelrecht am frischen Stand: Karenz, Mindestalter des Zugangs (30 Tage vor der Vergabe, aktiver Faktor) und der Person. */
+      const einzelrechtAbsage = (m) => {
+        const st = einzelrechtStand(m, s.person, heuteBerlin());
+        if (st === "karenz") return { status: 403, code: "EINZELRECHT_KARENZ", grund: "Das Recht zur Lohnfreigabe wirkt erst 14 Tage nach der Vergabe." };
+        if (st !== "ok") return { status: 403, code: "EINZELRECHT_FEHLT", grund: "Für die Lohnfreigabe fehlt das ausdrückliche Recht (vergibt die Leitung)." };
+        const vergabe = einzelrechtVergabeMs(m, s.person);
+        const grenze = vergabe === null ? null : vergabe - MINDESTALTER_TAGE * 86400000;
+        const personSeit = personAngelegtMs(m, s.person);
+        if (grenze === null || !zugangKennM || !zugangAltGenug(zugangInfoM, grenze) || personSeit === null || personSeit > grenze)
+          return { status: 403, code: "EINZELRECHT_ZUGANG",
+            grund: `Die Lohnfreigabe aus dem Einzelrecht geht nur über einen persönlichen Zugang mit eingerichtetem zweitem Faktor, der bei der Vergabe schon ${MINDESTALTER_TAGE} Tage bestand.` };
+        return null;
+      };
+      /* Mit Einzelrecht-Schalter: zwei Kennungen derselben Identität (Personalnummer) zählen als dieselbe Person. */
+      const identitaetM = personAn ? { selbeIdentitaet } : {};
+      const einzelrechtNochM = (m) => (pid) => personAn && einzelrechtGueltig(m, pid, heuteBerlin());
       /* Positivliste (WP-16c, Review): nur diese Felder des Rumpfes erreichen die Monatsabschluss-Funktionen; interne Schalter
          (etwa die Vorschau der Freigabe) lassen sich von außen nicht setzen. */
       const rumpfM = {};
@@ -3265,22 +3296,24 @@ async function behandeln(req, context, ctx) {
         if (!Object.prototype.hasOwnProperty.call(m0, "lohnarten")) delete zurueck.lohnarten;
         return { ...r, mandant: zurueck };
       };
-      const rechnenRoh = (m) => (einzelrechtWegM && !einzelrechtGueltig(m, s.person, heuteBerlin())
-        ? { status: 403, code: "EINZELRECHT_FEHLT", grund: "Für die Lohnfreigabe fehlt das ausdrückliche Recht (vergibt die Leitung)." }
+      const rechnenRoh = (m) => (einzelrechtWegM && einzelrechtAbsage(m)
+        ? einzelrechtAbsage(m)
         : aktionM === "lohnexport-freigeben" && !zweiteFreigabeFuer(m, monatRohM)
           ? { status: 400, grund: "Eine zweite Freigabe gibt es für diesen Monat im Betrieb nicht (Standard nicht eingeführt)." }
         : aktionM === "abschliessen"
         ? abschliessen(m, rumpfM, werM, new Date(), idM, heuteBerlin(),
           { ...(zweiteFreigabeFuer(m, monatRohM) ? { freigabeBerechtigte: freigabeBerechtigte(m, heuteBerlin()) } : {}), ...(folgemonateFuer(m, monatRohM) ? { folgemonate: true } : {}),
             /* Nr. 8: Ausnahmeweg nur mit Schalter; gezählt wird heute, am frischen Stand unter der Raumsperre. */
-            ...(ausnahmeGesetzlichAn() ? { ausnahmeGesetzlich: { berechtigte: freigabeBerechtigte(m, heuteBerlin()) } } : {}) })
-        : aktionM === "lohnexport" ? lohnexportBestaetigen(m, rumpfM, werM, new Date(), idM, { zweiteFreigabe: zweiteFreigabeFuer(m, monatRohM) })
-          : aktionM === "lohnexport-freigeben" ? lohnexportFreigeben(m, rumpfM, werM, new Date(), idM)
+            ...(ausnahmeGesetzlichAn() ? { ausnahmeGesetzlich: { berechtigte: freigabeBerechtigte(m, heuteBerlin()) } } : {}),
+            einzelrechtNoch: einzelrechtNochM(m) })
+        : aktionM === "lohnexport" ? lohnexportBestaetigen(m, rumpfM, werM, new Date(), idM, { zweiteFreigabe: zweiteFreigabeFuer(m, monatRohM),
+          einzelrechtNoch: einzelrechtNochM(m), ...identitaetM })
+          : aktionM === "lohnexport-freigeben" ? lohnexportFreigeben(m, rumpfM, werM, new Date(), idM, { einzelrechtNoch: einzelrechtNochM(m) })
           : KLAERUNG_AKTIONEN.includes(aktionM) ? klaerung(m, rumpfM, aktionM, werM, new Date(), idM)
           : aktionM === "korrektur-beginnen" ? korrekturBeginnen(m, rumpfM, werM, new Date(), idM, { storno: stornoFuer(m, monatRohM), ...(folgemonateFuer(m, monatRohM) ? { konten: true } : {}),
             /* Nr. 8, Review-Befund 1b: die Freigabeberechtigten beim Beginn festhalten — gezählt wird der Ausnahmeweg gegen sie. */
             ...(ausnahmeGesetzlichAn() ? { freigabeBerechtigte: freigabeBerechtigte(m, heuteBerlin()) } : {}) })
-            : aktionM === "korrektur-freigeben" ? korrekturFreigeben(m, rumpfM, werM, new Date(), idM, heuteBerlin())
+            : aktionM === "korrektur-freigeben" ? korrekturFreigeben(m, rumpfM, werM, new Date(), idM, heuteBerlin(), identitaetM)
               : aktionM === "korrektur-verwerfen" ? korrekturVerwerfen(m, rumpfM, werM, new Date(), idM)
               : wiederoeffnen(m, rumpfM, werM, new Date(), idM));
       /* Absage und Erfolg: Spur und Antwort für alle Wege aus derselben Stelle — nur unter der Raumsperre aufgerufen. */
@@ -3500,30 +3533,55 @@ async function behandeln(req, context, ctx) {
       if (!lohnfreigabePersonAn()) return antwort({ fehler: "Nicht gefunden." }, 404);
       const kR = kennung(req, s);
       if (!abschlussRecht(s.rolle, "lohnexport") || s.person === null || s.person === undefined || s.demo === true || s0.zweifaktor !== true) {
-        await protokoll("schreiben", kR, "abgewiesen", `Lohnfreigaberecht · Rolle ${s.rolle}`, wer);
+        await protokoll("lohnfreigabe", kR, "abgewiesen", `Lohnfreigaberecht · Rolle ${s.rolle}`, wer);
         return antwort({ fehler: "Das Recht zur Lohnfreigabe vergibt nur die Leitung persönlich (mit zweitem Faktor).", text: absageText(s.rolle) }, 403);
       }
       if (!frisch(s)) return neuAnmelden();
       const bR = await bremse("schreiben", kR);
       if (!bR.frei) return zuVielAntwort(bR.wartet);
+      await widerrufbuchLaden();
       return await unterRaumsperre(s.bestand, async () => {
         const mitR = await bestandLesenStreng(store, s.bestand);
         if (!mitR) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
-        const mR = eigenerMandant(mitR.bestand, s);
-        if (!mR) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
-        const r = einzelrechtAendern(mR, rumpf, { personId: s.person }, new Date(), heuteBerlin());
-        if ("status" in r) {
-          await protokoll("schreiben", kR, "abgewiesen", `Lohnfreigaberecht: ${r.code || r.status}`, wer);
+        const mR0 = eigenerMandant(mitR.bestand, s);
+        if (!mR0) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
+        /* Nacharbeit 2 (Befund 2): Personen ohne Serverstempel bekommen ihn hier (gelten bis dahin als „jung“) — die Frist von
+           30 Tagen beginnt mit diesem Schreibvorgang, auch wenn die Vergabe gleich abgewiesen wird. */
+        const mR = lohnfreigabeAusGespeichert(mR0, mR0, { altStempeln: true });   // Altbestand ohne Stempel: ab jetzt
+        const stempelNeu = JSON.stringify(mR.personen) !== JSON.stringify(mR0.personen);
+        const ersetzt = (mNeu) => ({ ...mitR.bestand, mandanten: mitR.bestand.mandanten.map((x) => (x === mR0 ? mNeu : x)) });
+        const absageR = async (r) => {
+          if (stempelNeu) await bestandSchreiben(store, s.bestand, ersetzt(mR), { erwarteterStand: mitR.stand, durch: "Personenstempel" }).catch(() => null);
+          await protokoll("lohnfreigabe", kR, "abgewiesen", `Lohnfreigaberecht: ${r.code || r.status}`, wer);
           return antwort({ fehler: r.grund, ...(r.code ? { code: r.code } : {}) }, r.status);
+        };
+        const r = einzelrechtAendern(mR, rumpf, { personId: s.person }, new Date(), heuteBerlin());
+        if ("status" in r) return absageR(r);
+        /* Nacharbeit 2 (Befund 1): schon bei der Vergabe — die Person hat einen persönlichen Zugang (Code oder Konto), seit
+           mindestens 30 Tagen an Betrieb und Person gebunden, mit einem ebenso lange eingerichteten zweiten Faktor. */
+        if (r.ereignis.aktion === "erteilt"
+          && !(await personHatAltenZugang(store, { raum: s.bestand, person: r.ereignis.person, mandantId: mR.id }, Date.now())))
+          return absageR({ status: 409, code: "EINZELRECHT_ZUGANG",
+            grund: `Das Recht zur Lohnfreigabe bekommt nur eine Person mit persönlichem Zugang und zweitem Faktor, beides seit mindestens ${MINDESTALTER_TAGE} Tagen an diesen Betrieb gebunden.` });
+        /* W52-Review (Rücksicherung): der Entzug steht ZUERST im Widerrufbuch (Zustand) — scheitert das, ändert sich nichts. */
+        if (r.widerruf) {
+          try { await widerrufEintragen(r.widerruf); } catch {
+            await protokoll("lohnfreigabe", kR, "fehler", "Lohnfreigaberecht: Widerrufbuch nicht schreibbar", wer);
+            return antwort({ fehler: "Der Entzug ließ sich nicht dauerhaft vermerken. Nichts geändert — bitte den Betreiber verständigen." }, 503);
+          }
         }
-        const ergR = await bestandSchreiben(store, s.bestand,
-          { ...mitR.bestand, mandanten: mitR.bestand.mandanten.map((x) => (x === mR ? r.mandant : x)) },
+        /* W52-Review (d): Meldung an alle Leitungen und die betroffene Person, nur in der App. */
+        const mNeuR = { ...r.mandant, nachrichten: [...(Array.isArray(r.mandant.nachrichten) ? r.mandant.nachrichten : []),
+          ...rechtMeldungen(r.mandant, r.ereignis, heuteBerlin())] };
+        const ergR = await bestandSchreiben(store, s.bestand, ersetzt(mNeuR),
           { erwarteterStand: mitR.stand, durch: s.name || "Lohnfreigaberecht" });
         if (!ergR.ok) {
-          await protokoll("schreiben", kR, "konflikt", "Lohnfreigaberecht", wer);
+          await protokoll("lohnfreigabe", kR, "konflikt", "Lohnfreigaberecht", wer);
           return antwort({ fehler: "Gerade wurde gleichzeitig gespeichert. Nichts geändert — bitte neu laden." }, 409);
         }
-        await protokoll("schreiben", kR, "erfolg", `Lohnfreigaberecht ${r.ereignis.aktion} · Person ${r.ereignis.person}`, wer);
+        /* Spur der Art „lohnfreigabe“: in der Betriebslage des Betreibers als eigener Hinweis (lage.mjs), ohne Personenkennung. */
+        /* Nacharbeit 2 (Befund 5, WP-14b M1): keine Personenkennung in der Spur — nur Vorgang und Betrieb. */
+        await protokoll("lohnfreigabe", kR, "erfolg", `Lohnfreigaberecht ${r.ereignis.aktion} · Betrieb ${mR.id}`, wer);
         return antwort({ ok: true, ereignis: r.ereignis, etag: ergR.stand || null });
       });
     }
@@ -3543,16 +3601,26 @@ async function behandeln(req, context, ctx) {
       const bS = await bremse("schreiben", kS);
       if (!bS.frei) return zuVielAntwort(bS.wartet);
       const { mandantId: zielS, ...rumpfS } = rumpf && typeof rumpf === "object" && !Array.isArray(rumpf) ? rumpf : {};
+      await widerrufbuchLaden();
       return await unterRaumsperre(s.bestand, async () => {
         const mitS = await bestandLesenStreng(store, s.bestand);
         if (!mitS) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
         const liste = Array.isArray(mitS.bestand.mandanten) ? mitS.bestand.mandanten : [];
         const mS = typeof zielS === "string" ? liste.find((x) => x && typeof x === "object" && x.id === zielS) : null;
         if (!mS) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
-        const r = standardEinfuehren(mS, rumpfS, new Date(), heuteBerlin());
+        const wiederS = Object.prototype.hasOwnProperty.call(rumpfS, "wiederherstellen");
+        const r = wiederS ? standardWiederherstellen(mS, rumpfS, s.bestand, new Date(), heuteBerlin())
+          : standardEinfuehren(mS, rumpfS, new Date(), heuteBerlin());
         if ("status" in r) {
           await protokoll("schreiben", kS, "abgewiesen", `Lohn-Standard: ${r.code || r.status}`, wer);
           return antwort({ fehler: r.grund, ...(r.code ? { code: r.code } : {}) }, r.status);
+        }
+        /* W52-Review: eine Rücknahme steht zuerst im Widerrufbuch — eine alte Quittung stellt sie nach dem Zurückspielen
+           des Datenbestands nicht wieder her. */
+        if (r.ereignis.aktion === "zurueckgenommen") {
+          try { await widerrufEintragen(widerrufPruefwert(["standard", s.bestand, mS.id, r.ereignis.eingefuehrtAm])); } catch {
+            return antwort({ fehler: "Die Rücknahme ließ sich nicht dauerhaft vermerken. Nichts geändert." }, 503);
+          }
         }
         const ergS = await bestandSchreiben(store, s.bestand,
           { ...mitS.bestand, mandanten: liste.map((x) => (x === mS ? r.mandant : x)) },
@@ -3562,7 +3630,10 @@ async function behandeln(req, context, ctx) {
           return antwort({ fehler: "Gerade wurde gleichzeitig gespeichert. Nichts geändert — bitte neu laden." }, 409);
         }
         await protokoll("schreiben", kS, "erfolg", `Lohn-Standard ${r.ereignis.aktion} ab ${r.ereignis.ab}${r.mitteilungen ? ` · Vorankündigung an ${r.mitteilungen} Leitungen (nur in der App)` : ""}`, wer);
-        return antwort({ ok: true, ereignis: r.ereignis, etag: ergS.stand || null });
+        /* Quittung der Einführung (signiert, ohne Personenbezug): Nachweis für die Wiederherstellung nach dem Zurückspielen. */
+        const quittungS = r.ereignis.aktion === "eingefuehrt" ? quittungAusstellen({ mandantId: mS.id, raum: s.bestand, ab: r.ereignis.ab,
+          eingefuehrtAm: r.ereignis.am }) : null;
+        return antwort({ ok: true, ereignis: r.ereignis, ...(quittungS ? { quittung: quittungS } : {}), etag: ergS.stand || null });
       });
     }
 

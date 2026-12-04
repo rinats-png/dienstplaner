@@ -184,6 +184,17 @@ const NACHTRAG_MANDANTEN = {
   ],
 };
 
+/* Nachtrag W52-Review (d), Auftrag des Koordinators 04.12.2026: Betreiberhinweis „Recht zur Lohnfreigabe vergeben oder
+   entzogen“ in der Betriebslage (selbststarts.jsx) — ein zusätzlicher Abschnitt nach dem Muster der auffälligen Herkünfte,
+   ohne Radius, ohne Farbliteral, ohne neue Form. Die Rückrechnung entfernt genau diesen Abschnitt; danach muss der Text
+   byte-gleich die Basis ergeben. Prüfung des Inhalts: pruefungen/s7-person-lohnfreigabe.test.js („(d) Vergabe und Entzug“). */
+const NACHTRAG_W52_LAGE = {
+  datei: "src/ansichten/selbststarts.jsx",
+  stellen: [
+    ["            {/* W52-Review (d): Betreiberhinweis — Vergabe und Entzug des Einzelrechts „Lohnfreigabe“ (nur mit Schalter belegt). */}\n            {(stand.lohnfreigabe || []).length > 0 && (\n              <div style={{ padding: \"0 var(--pad-x) 18px\" }}>\n                <div style={{ fontSize: 13, color: C.dim, lineHeight: 1.55, marginBottom: 10 }}>\n                  Recht zur Lohnfreigabe vergeben oder entzogen — bei Unklarheit mit dem Betrieb klären.\n                </div>\n                <div style={{ display: \"flex\", gap: 8, flexWrap: \"wrap\" }}>\n                  {stand.lohnfreigabe.slice(0, 8).map((z, i) => (\n                    <Pill key={i} size=\"sm\" tone={z.ausgang === \"erfolg\" ? \"warn\" : undefined}>\n                      {String(z.zeit || \"\").slice(0, 10)} · {String(z.zusatz || z.ausgang || \"\")}</Pill>))}\n                </div>\n              </div>)}\n", ""],
+  ],
+};
+
 /** Heutiger Quelltext mit den alten Werten der Tabelle (und dem alten Farbliteral) zurückgesetzt. */
 function rueckgerechnet(datei) {
   const stellen = BETREIBER_ZUORDNUNG[datei];
@@ -196,7 +207,7 @@ function rueckgerechnet(datei) {
   if (datei === FARBE.datei) t = t.replace(FARBE.nachher, FARBE.vorher);
   if (datei === NACHTRAG_PILOT.datei)
     for (const [neu, alt] of NACHTRAG_PILOT.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
-  for (const n of [NACHTRAG_S7, NACHTRAG_ANLEGEN, NACHTRAG_RECHNER, NACHTRAG_DETAIL, NACHTRAG_MANDANTEN]) if (datei === n.datei)
+  for (const n of [NACHTRAG_S7, NACHTRAG_ANLEGEN, NACHTRAG_RECHNER, NACHTRAG_DETAIL, NACHTRAG_MANDANTEN, NACHTRAG_W52_LAGE]) if (datei === n.datei)
     for (const [neu, alt] of n.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
   return { text: t, ersetzt: i };
 }
