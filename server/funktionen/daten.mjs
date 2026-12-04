@@ -118,7 +118,8 @@ import { sitzungsSpeicher as sitzungen,
   sitzungAnlegen, sitzungBeenden, sitzungenBeendenWenn, merkmalAus, dauerFuer }
   from "../lib/sitzungen.mjs";
 import { standardEinfuehren, standardWiederherstellen, quittungAusstellen } from "../lib/lohn-standard.mjs";
-import { selbeIdentitaet, einzelrechtAendern, betreiberFreigabeEntscheiden } from "../lib/lohnfreigabe-vergabe.mjs";
+import { selbeIdentitaet, einzelrechtAendern, betreiberFreigabeEntscheiden, betreiberFreigabeRumpf, KENNUNG_FORM } from "../lib/lohnfreigabe-vergabe.mjs";
+import { eigenkontakte, EIGENKONTAKT_MELDUNG } from "../lib/lohnfreigabe-eigenkontakt.mjs";
 import { einzelrechtGueltig, einzelrechtStand, einzelrechtVergabeMs, personAngelegtMs, EINZELRECHT_ROLLEN,
   MINDESTALTER_TAGE, lohnfreigabeVerwerfen, lohnfreigabeAusGespeichert, widerrufPruefwert } from "../lib/lohnfreigabe-person.mjs";
 import { zugangVon, zugangKennung, zugangPruefen, zugangAltGenug, personHatAltenZugang, widerrufbuchLaden, widerrufEintragen,
@@ -3737,6 +3738,49 @@ async function behandeln(req, context, ctx) {
       });
     }
 
+    /* ------ Freigabeansicht der Betreiberfreigabe (W62, Nacharbeit W59 Nr. 1) ------
+       Nur mit CENTRIC_LOHN_FREIGABE_PERSON (sonst 404). Nur der Betreiber, frisch angemeldet, mit eingerichtetem zweitem
+       Faktor und frischem Code in derselben Anfrage (erst nach der Rumpfprüfung). Zeigt zu EINER wartenden Vergabe (Kennung
+       lf-…) den Namen der Zielperson und ihre selbst bestätigten Kontakte (lib/lohnfreigabe-eigenkontakt.mjs) — nur hier,
+       nicht in Lage oder Spur. Ohne Eigenkontakt: leere Liste und die Meldung, dass die Person zuerst einen eigenen
+       bestätigten Kontakt hinterlegen muss (die Freigabe ist dann gesperrt). Nur lesend. */
+    if (pfad === "lohnfreigabe-freigabeansicht" && req.method === "POST") {
+      if (!lohnfreigabePersonAn()) return antwort({ fehler: "Nicht gefunden." }, 404);
+      const kA = kennung(req, s);
+      if (s.rolle !== "betreiber" || s.demo === true || s0.zweifaktor !== true) {
+        await protokoll("lohnfreigabe", kA, "abgewiesen", `Lohnfreigaberecht Freigabeansicht · Rolle ${s.rolle}`, wer);
+        return antwort({ fehler: "Die Freigabeansicht sieht nur der Betreiber mit zweitem Faktor.", text: absageText(s.rolle) }, 403);
+      }
+      if (!frisch(s)) return neuAnmelden();
+      const bA = await bremse("bestandlesen", kA);
+      if (!bA.frei) return zuVielAntwort(bA.wartet);
+      const { mandantId: zielA, zweifaktor: codeA, ...rumpfA } = rumpf && typeof rumpf === "object" && !Array.isArray(rumpf) ? rumpf : {};
+      if (Object.keys(rumpfA).some((k) => k !== "kennung") || typeof rumpfA.kennung !== "string" || !KENNUNG_FORM.test(rumpfA.kennung))
+        return antwort({ fehler: "Angaben: mandantId, kennung (lf-…) und ein frischer Code (zweifaktor)." }, 400);
+      const faktorA = await betreiberFaktorFrisch({ store, k: kA, sitzung: s0, code: codeA });
+      if (faktorA.antwort) return faktorA.antwort;
+      if (faktorA.aktiv !== true) {
+        await protokoll("lohnfreigabe", kA, "abgewiesen", "Lohnfreigaberecht Freigabeansicht: kein zweiter Faktor eingerichtet", wer);
+        return antwort({ fehler: "Die Freigabeansicht braucht einen eingerichteten zweiten Faktor und einen frischen Code aus der App.",
+          zweifaktor: "einrichten" }, 403);
+      }
+      const mitA = await bestandLesenStreng(store, s.bestand);
+      const listeA = mitA && mitA.bestand && Array.isArray(mitA.bestand.mandanten) ? mitA.bestand.mandanten : [];
+      const mA = typeof zielA === "string" ? listeA.find((x) => x && typeof x === "object" && x.id === zielA) : null;
+      if (!mA) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
+      const pA = (Array.isArray(mA.personen) ? mA.personen : []).find((p) => p && typeof p === "object" && p.lohnfreigabe
+        && typeof p.lohnfreigabe === "object" && p.lohnfreigabe.kennung === rumpfA.kennung
+        && p.lohnfreigabe.betreiberFreigabe && p.lohnfreigabe.betreiberFreigabe.status === "ausstehend");
+      if (!pA) return antwort({ fehler: "Zu dieser Kennung wartet kein Recht zur Lohnfreigabe.", code: "EINZELRECHT_FREIGABE_UNBEKANNT" }, 404);
+      const kontakteA = await eigenkontakte(store, { raum: s.bestand, mandantId: mA.id, betrieb: listeA.indexOf(mA),
+        person: String(pA.id), kennung: rumpfA.kennung });
+      /* Spur ohne Personenkennung, ohne Name und Adresse (WP-14b M1). */
+      await protokoll("lohnfreigabe", kA, "erfolg", `Lohnfreigaberecht Freigabeansicht · Betrieb ${mA.id} · ${rumpfA.kennung}`, wer);
+      return antwort({ ok: true, kennung: rumpfA.kennung,
+        person: { name: `${typeof pA.vorname === "string" ? pA.vorname : ""} ${typeof pA.nachname === "string" ? pA.nachname : ""}`.trim() },
+        kontakte: kontakteA, ...(kontakteA.length ? {} : { meldung: EIGENKONTAKT_MELDUNG }) });
+    }
+
     /* ------ Betreiberfreigabe des Einzelrechts „Lohnfreigabe“ (W59; Entscheidung 04.12.2026 11:00 Nr. 1) ------
        Nur mit CENTRIC_LOHN_FREIGABE_PERSON (sonst 404). Nur der Betreiber, frisch angemeldet, mit eingerichtetem zweitem Faktor
        und frischem Code in derselben Anfrage (betreiberFaktorFrisch, wie /api/zugaenge); ohne eingerichteten Faktor keine
@@ -3755,6 +3799,12 @@ async function behandeln(req, context, ctx) {
       const bF = await bremse("schreiben", kF);
       if (!bF.frei) return zuVielAntwort(bF.wartet);
       const { mandantId: zielF, zweifaktor: codeF, ...rumpfF } = rumpf && typeof rumpf === "object" && !Array.isArray(rumpf) ? rumpf : {};
+      /* W62 (Nacharbeit W59 Nr. 3): erst der Rumpf, dann der Code — eine 400/422 kostet keinen Code. */
+      const rumpfFehlerF = betreiberFreigabeRumpf(rumpfF);
+      if (rumpfFehlerF) {
+        await protokoll("lohnfreigabe", kF, "abgewiesen", `Lohnfreigaberecht Betreiberfreigabe: ${rumpfFehlerF.code || rumpfFehlerF.status}`, wer);
+        return antwort({ fehler: rumpfFehlerF.grund, ...(rumpfFehlerF.code ? { code: rumpfFehlerF.code } : {}) }, rumpfFehlerF.status);
+      }
       const faktorF = await betreiberFaktorFrisch({ store, k: kF, sitzung: s0, code: codeF });
       if (faktorF.antwort) return faktorF.antwort;
       if (faktorF.aktiv !== true) {
@@ -3773,7 +3823,12 @@ async function behandeln(req, context, ctx) {
           await protokoll("lohnfreigabe", kF, "abgewiesen", `Lohnfreigaberecht Betreiberfreigabe: ${r.code || r.status}`, wer);
           return antwort({ fehler: r.grund, ...(r.code ? { code: r.code } : {}) }, r.status);
         };
-        const r = betreiberFreigabeEntscheiden(mF, rumpfF, new Date(), heuteBerlin());
+        /* W62 (Nacharbeit W59 Nr. 1): die heutigen Eigenkontakte der Zielperson (nur bei der Freigabe gebraucht). */
+        const zielPF = rumpfF.entscheidung === "freigeben" ? (Array.isArray(mF.personen) ? mF.personen : [])
+          .find((p) => p && typeof p === "object" && p.lohnfreigabe && typeof p.lohnfreigabe === "object" && p.lohnfreigabe.kennung === rumpfF.kennung) : null;
+        const kontakteF = zielPF ? (await eigenkontakte(store, { raum: s.bestand, mandantId: mF.id, betrieb: listeF.indexOf(mF),
+          person: String(zielPF.id), kennung: rumpfF.kennung })).map((x) => x.kontakt) : [];
+        const r = betreiberFreigabeEntscheiden(mF, rumpfF, new Date(), heuteBerlin(), { kontakte: kontakteF });
         if ("status" in r) return absageF(r);
         if (r.ereignis.aktion === "betreiberfreigabe"
           && !(await personHatAltenZugang(store, { raum: s.bestand, person: r.ereignis.person, mandantId: mF.id }, Date.now())))

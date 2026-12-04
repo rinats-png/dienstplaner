@@ -159,10 +159,11 @@ describe("B3-2 GET /api/zugaenge-gemeinsam — Leseansicht", () => {
 
   it("rein: Zugehörigkeit wie /api/zugang-sperren (ältere Codes über die Position), Erstanmeldecode zählt nicht", () => {
     const ort = { betrieb: { id: "m-x", einstellungen: {} }, index: 1 };
-    const k = { r1: { bestand: "r", rolle: "planer", person: null, betrieb: 1 }, r2: { bestand: "r", rolle: "planer", person: null, betrieb: 0 },
-      r3: { bestand: "r", rolle: "leitung", person: null, mandantId: "m-x", erstleitung: { mandantId: "m-x", angelegt: new Date().toISOString() } },
-      r4: { bestand: "r", rolle: "betreiber", person: null, betrieb: 1 } };
-    expect(BA.gemeinsameZugaenge(k, "r", ort, Date.now()).codes.map((c) => c.kennung)).toEqual(["r1"]);
+    /* W62: Schlüssel in gepfefferter Form (p1:…) — Altschlüssel zeigen keine Kennung mehr (w62-w59-nacharbeit.test.js). */
+    const k = { "p1:000000r1": { bestand: "r", rolle: "planer", person: null, betrieb: 1 }, "p1:000000r2": { bestand: "r", rolle: "planer", person: null, betrieb: 0 },
+      "p1:000000r3": { bestand: "r", rolle: "leitung", person: null, mandantId: "m-x", erstleitung: { mandantId: "m-x", angelegt: new Date().toISOString() } },
+      "p1:000000r4": { bestand: "r", rolle: "betreiber", person: null, betrieb: 1 } };
+    expect(BA.gemeinsameZugaenge(k, "r", ort, Date.now()).codes.map((c) => c.kennung)).toEqual(["000000r1"]);
   });
 });
 

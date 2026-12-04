@@ -18,6 +18,7 @@ import { appQuelle } from "./app-quelle.js";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { bestandFuerRolle, zusammenfuehren } from "../server/lib/rechte.mjs";
+import { AKTUELLE_PREISVERSION } from "../server/lib/preise.mjs";
 import { jeStandort } from "../src/standorte.js";
 /* einheitAm und imDienst stehen seit WP-22 in server/lib/fachpruefung.mjs (die Oberfläche importiert sie). */
 import { einheitAm as fpEinheitAm, imDienst as fpImDienst } from "../server/lib/fachpruefung.mjs";
@@ -194,6 +195,8 @@ describe("Kennzahlen: aus dem Gerüst dasselbe wie aus dem vollen Bestand", () =
 describe("Schreibweg und Rundweg", () => {
   it("gekürzt lesen, kaufmännisches Feld ändern, zurückschreiben: alles Verborgene exakt gespeichert", () => {
     const g = bestand();
+    /* W62 (Nacharbeit W59 Nr. 2): ein Tarifwechsel ist eine neue Buchung und geht nur unter der aktuellen Preisversion — der Vertrag steht deshalb unter ihr. */
+    g.mandanten[0] = { ...g.mandanten[0], preisversion: AKTUELLE_PREISVERSION, preisversionZustimmungen: [] };
     const gelesen = JSON.parse(JSON.stringify(sicht(BT, g)));
     gelesen.mandanten[0].tarif = "enterprise";
     const e = zusammenfuehren(g, gelesen, BT);

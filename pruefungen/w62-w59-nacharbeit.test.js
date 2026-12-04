@@ -162,7 +162,7 @@ describe("W62 Nr. 1: Identitätsnachweis an die Person gebunden (eigener bestät
     expect(a.kontakte).toEqual([{ art: "mail", adresse: "p1-eigen@example.org", kontakt: expect.stringMatching(/^kw-[0-9a-f]{24}$/) }]);
     expect(a.meldung).toBeUndefined();
     expect(a.roh).not.toContain("personalnummer");
-    expect(a.roh).not.toContain("\"p1\"");
+    expect(a.roh).not.toMatch(/"p1"/);   // Personenkennung als JSON-Wert (QS-5)
     /* Spur: Vorgang, Betrieb, Kennung — kein Name, keine Adresse, keine Personenkennung */
     const spur = await spurText();
     expect(spur).toContain(`Lohnfreigaberecht Freigabeansicht · Betrieb m1 · ${kennung}`);
@@ -273,7 +273,12 @@ describe("W62 Nr. 3: TOTP erst nach der Rumpfprüfung; wartende Vergaben verfall
     const { kennung } = await wartendeVergabe(raum);
     await kontoMitAdresse(raum, "p1", "p1-totp@example.org");
     const { t, code, nochmal } = await betreiberMitFaktor(raum);
-    const kontakt = (await ansicht(t, { kennung, zweifaktor: code() })).kontakte[0].kontakt;
+    /* Ansicht: eine 400 kostet keinen Code */
+    const c0 = code();
+    expect((await ansicht(t, { kennung: "kaputt", zweifaktor: c0 })).status).toBe(400);
+    const a0 = await ansicht(t, { kennung, zweifaktor: c0 });
+    expect(a0.status, a0.roh).toBe(200);
+    const kontakt = a0.kontakte[0].kontakt;
     const c = code();
     const schlecht = await freigabe(t, { kennung, entscheidung: "freigeben", zweifaktor: c, nachweis: { art: "kontoadresse", bezug: "x", kontakt } });
     expect(schlecht.status).toBe(422);
@@ -281,10 +286,6 @@ describe("W62 Nr. 3: TOTP erst nach der Rumpfprüfung; wartende Vergaben verfall
     expect(nochmal()).toBe(c);
     const ok = await freigabe(t, { kennung, entscheidung: "freigeben", zweifaktor: c, nachweis: { art: "kontoadresse", bezug: BEZUG, kontakt } });
     expect(ok.status, ok.roh).toBe(200);
-    /* Ansicht ebenso: eine 400 kostet keinen Code */
-    const c2 = code();
-    expect((await ansicht(t, { kennung: "kaputt", zweifaktor: c2 })).status).toBe(400);
-    expect((await ansicht(t, { kennung, zweifaktor: c2 })).status).toBe(200);
   });
 
   it("rein: nach 30 Tagen ohne Freigabe „verfallen“ — nicht mehr freigebbar, Ablehnen bleibt", async () => {
@@ -317,7 +318,8 @@ describe("W62 Nr. 3: TOTP erst nach der Rumpfprüfung; wartende Vergaben verfall
     expect(r.verfallen).toBe(0);
     expect((await mandant(raum)).personen.find((p) => p.id === "p1").lohnfreigabe).toBeTruthy();
     r = await L.verfallLauf(laden(), { jetzt: new Date("2027-05-10T10:00:00Z") });
-    expect(r).toMatchObject({ verfallen: 1, fehler: 0 });
+    expect(r.fehler).toBe(0);
+    expect(r.verfallen).toBeGreaterThanOrEqual(1);   // auch wartende Vergaben der übrigen Räume dieser Datei (gleicher Tag)
     const m = await mandant(raum);
     expect(m.personen.find((p) => p.id === "p1").lohnfreigabe).toBeUndefined();
     expect(m.lohnfreigabeVerlauf.at(-1)).toMatchObject({ aktion: "verfallen", person: "p1", von: "server" });

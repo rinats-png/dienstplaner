@@ -90,6 +90,18 @@ async function bestaetigteAdressen(store, t) {
 }
 
 /**
+ * W62 (Lohnfreigabe, Betreiberfreigabe): die bestätigten Adressen der EIGENEN Konten einer Person im Betrieb — dieselbe
+ * Prüfung wie oben (Konto aktiv, Adresse bestätigt, nicht gesperrt, aktive Mitgliedschaft dieser Person). Ohne Person
+ * keine Adresse (nie die des ganzen Betriebs). Wirft, wenn die Mitgliedschaften nicht lesbar sind.
+ * @param {any} store @param {{raum: string, mandantId: string, betrieb: number, person: string}} t
+ * @returns {Promise<string[]>}
+ */
+export async function eigeneBestaetigteAdressen(store, t) {
+  if (!t || t.person === undefined || t.person === null || String(t.person) === "") return [];
+  return bestaetigteAdressen(store, { ...t, person: String(t.person) });
+}
+
+/**
  * E7-W, Vertretungsfall (W53, Mail-Wächter): die Vertragsadresse des Betriebs (`kontakt` im Betreiberstamm, nur der
  * Betreiber pflegt sie — rechte.mjs BETREIBERSTAMM) als Kanal, aber NUR wenn sie die bestätigte Adresse eines
  * aktiven, nicht gesperrten Kontos mit aktiver Mitgliedschaft im selben Betrieb ist. Der Betreiberstamm allein ist

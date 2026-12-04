@@ -16,7 +16,7 @@ const WIRT = "127.0.0.1:3000";
 const JETZT = "2027-04-10T09:00:00Z";
 const SCHALTER = ["CENTRIC_LOHN_ZWEITE_FREIGABE", "CENTRIC_LOHN_STORNO", "CENTRIC_LOHN_FOLGEMONATE", "CENTRIC_LOHN_FREIGABE_STANDARD_AB",
   "CENTRIC_LOHN_AUSNAHME_GESETZLICH", "CENTRIC_LOHN_FREIGABE_PERSON"];
-let wurzel, zustand, laden, daten, B, sitzungAnlegen, A, FL, S, LP, LSt, K, ZF, BZ;
+let wurzel, zustand, laden, daten, B, sitzungAnlegen, A, FL, S, LP, LSt, K, ZF, BZ, AC;
 
 beforeAll(async () => {
   wurzel = await mkdtemp(path.join(tmpdir(), "centric-w59-lohnrecht-"));
@@ -42,6 +42,7 @@ beforeAll(async () => {
   K = await import("../server/lib/konten.mjs");
   ZF = await import("../server/lib/zweifaktor.mjs");
   BZ = await import("../server/lib/betreiber-zweifaktor.mjs");
+  AC = await import("../server/lib/accounts.mjs");
 }, 120000);
 afterAll(async () => {
   vi.useRealTimers();
@@ -146,7 +147,11 @@ const istAendern = async (t, tag = "a1|2027-02-06") => {
 
 const zweiLeitungen = (m) => ({ ...m, personen: [...m.personen,
   { ...m.personen.find((p) => p.id === "l1"), id: "l2", nachname: "L2", personalnummer: "P8" }] });
-const NACHWEIS = { art: "rueckruf", bezug: "Rückruf 10.04. über die im Vertrag hinterlegte Nummer der Geschäftsführung" };
+/* W62 (Nacharbeit nach Opus-Review): „rueckruf“ über eine Nummer der Leitung ist kein unabhängiger Nachweis mehr — der Nachweis
+   nennt den Eigenkontakt der Person aus der Freigabeansicht (kontakt: kw-…). NACHWEIS ohne Referenz ist nur noch die Grundform. */
+const NACHWEIS = { art: "kontoadresse", bezug: "Rückfrage 10.04. an die bestätigte Kontoadresse der Person" };
+/** Form gültig, aber zu keinem Kontakt passend (für Wege, die vor dem Abgleich enden). */
+const NACHWEIS_FORM = { ...NACHWEIS, kontakt: `kw-${"e".repeat(24)}` };
 
 /** Betreiber mit eigenem Code und (wahlweise) eingerichtetem zweitem Faktor; Token und eine Funktion für frische Codes. */
 const betreiberMitFaktor = async (raum, { faktor = true } = {}) => {
@@ -169,6 +174,15 @@ const betreiberMitFaktor = async (raum, { faktor = true } = {}) => {
   return { t, code };
 };
 const freigabe = (t, rumpf) => anfrage("/api/lohnfreigabe-betreiberfreigabe", { token: t, rumpf: { mandantId: "m1", ...rumpf } });
+/** W62: eigenes Konto der Person mit bestätigter Adresse; die Freigabeansicht (frischer Code) liefert die Referenz. */
+const eigenkontakt = async (raum, personId, t, code, kennung) => {
+  const a = await AC.accountAnlegen(laden(), { email: `${personId}-${raum}@example.org`, status: "aktiv", emailVerifiziertAm: "2027-01-01T00:00:00.000Z" });
+  expect(a.ok).toBe(true);
+  expect((await AC.mitgliedschaftAnlegen(laden(), { accountId: a.account.id, raum, betrieb: 0, mandantId: "m1", person: personId, rolle: ROLLEN[personId], status: "aktiv" })).ok).toBe(true);
+  const v = await anfrage("/api/lohnfreigabe-freigabeansicht", { token: t, rumpf: { mandantId: "m1", kennung, zweifaktor: code() } });
+  expect(v.status, v.roh).toBe(200);
+  return { ...NACHWEIS, kontakt: v.kontakte[0].kontakt };
+};
 /** Ein Betrieb mit genau einer Leitung, p1 mit 60 Tage altem Zugang; l1 erteilt das Recht — es wartet. */
 const wartendeVergabe = async (raum) => {
   await schreiben(raum, betrieb({ standard: M1 }));
@@ -202,7 +216,9 @@ describe("W59 Nr. 1: Vergabe bei genau einer Leitung wartet auf die Betreiberfre
     const m = await mandant(raum);
     const p1 = m.personen.find((p) => p.id === "p1");
     expect(p1.lohnfreigabe.betreiberFreigabe).toEqual({ status: "ausstehend", seit: new Date(JETZT).toISOString() });
-    for (const tag of ["2027-04-10", "2027-04-24", "2027-06-30"]) expect(LP.einzelrechtStand(m, "p1", tag), tag).toBe("wartet");
+    /* W62: nach 30 Tagen ohne Freigabe verfallen (vorher hier 2027-06-30 „wartet“) */
+    for (const tag of ["2027-04-10", "2027-04-24", "2027-05-09"]) expect(LP.einzelrechtStand(m, "p1", tag), tag).toBe("wartet");
+    expect(LP.einzelrechtStand(m, "p1", "2027-05-10")).toBe("verfallen");
     const { freigabeBerechtigte } = await import("../server/lib/rechte.mjs");
     expect(freigabeBerechtigte(m, "2027-06-30")).toEqual(["l1"]);
     /* Die Leitung (und die Person) sehen „wartet auf Betreiberfreigabe“ (Mitteilung nur in der App). */
@@ -235,32 +251,33 @@ describe("W59 Nr. 1: Vergabe bei genau einer Leitung wartet auf die Betreiberfre
     const { r } = await wartendeVergabe(raum);
     const { t, code } = await betreiberMitFaktor(raum);
     const kennung = r.ereignis.kennung;
+    const nachweis1 = await eigenkontakt(raum, "p1", t, code, kennung);
     /* ohne frischen Code: 401; ohne Nachweis, ohne Bezug, mit fremder Art oder Zusatzfeld: 422 */
-    expect((await freigabe(t, { kennung, entscheidung: "freigeben", nachweis: NACHWEIS })).status).toBe(401);
+    expect((await freigabe(t, { kennung, entscheidung: "freigeben", nachweis: nachweis1 })).status).toBe(401);
     for (const nachweis of [undefined, { art: "rueckruf" }, { art: "rueckruf", bezug: "ok" }, { art: "selbstauskunft", bezug: NACHWEIS.bezug },
-      { ...NACHWEIS, extra: 1 }]) {
+      { ...nachweis1, extra: 1 }, { art: "rueckruf", bezug: NACHWEIS.bezug, kontakt: nachweis1.kontakt }]) {
       const a = await freigabe(t, { kennung, entscheidung: "freigeben", zweifaktor: code(), ...(nachweis ? { nachweis } : {}) });
       expect(a.status, JSON.stringify(nachweis)).toBe(422);
       expect(a.code).toBe("EINZELRECHT_NACHWEIS");
     }
-    expect(LP.einzelrechtStand(await mandant(raum), "p1", "2027-06-30")).toBe("wartet");
-    const ok = await freigabe(t, { kennung, entscheidung: "freigeben", zweifaktor: code(), nachweis: NACHWEIS });
+    expect(LP.einzelrechtStand(await mandant(raum), "p1", "2027-05-09")).toBe("wartet");
+    const ok = await freigabe(t, { kennung, entscheidung: "freigeben", zweifaktor: code(), nachweis: nachweis1 });
     expect(ok.status, ok.roh).toBe(200);
     expect(ok).toMatchObject({ ok: true, aktion: "betreiberfreigabe", kennung });
     expect(ok.roh).not.toContain("p1");                       // Antwort ohne Personenkennung
     const m = await mandant(raum);
     const bf = m.personen.find((p) => p.id === "p1").lohnfreigabe.betreiberFreigabe;
-    expect(bf).toMatchObject({ status: "freigegeben", nachweis: NACHWEIS });
+    expect(bf).toMatchObject({ status: "freigegeben", nachweis: nachweis1 });
     const freiAm = bf.am.slice(0, 10);
     expect(LP.einzelrechtStand(m, "p1", freiAm)).toBe("karenz");
     const tag14 = new Date(Date.parse(`${freiAm}T00:00:00Z`) + 14 * 86400000).toISOString().slice(0, 10);
     expect(LP.einzelrechtStand(m, "p1", tag14)).toBe("ok");
     expect(m.lohnfreigabeVerlauf.map((x) => x.aktion)).toEqual(["erteilt", "betreiberfreigabe"]);
     /* ein zweites Mal: 409 */
-    expect((await freigabe(t, { kennung, entscheidung: "freigeben", zweifaktor: code(), nachweis: NACHWEIS })).status).toBe(409);
+    expect((await freigabe(t, { kennung, entscheidung: "freigeben", zweifaktor: code(), nachweis: nachweis1 })).status).toBe(409);
     /* Spur: Vorgang, Betrieb, Kennung, Art des Nachweises — kein Bezugstext, keine Personenkennung */
     const spur = await spurText();
-    expect(spur).toContain(`Lohnfreigaberecht betreiberfreigabe · Betrieb m1 · ${kennung} · Nachweis rueckruf`);
+    expect(spur).toContain(`Lohnfreigaberecht betreiberfreigabe · Betrieb m1 · ${kennung} · Nachweis kontoadresse`);
     expect(spur).not.toContain(NACHWEIS.bezug);
   });
 
@@ -268,13 +285,13 @@ describe("W59 Nr. 1: Vergabe bei genau einer Leitung wartet auf die Betreiberfre
     an();
     const raum = "w59-wer";
     const { tL1, r } = await wartendeVergabe(raum);
-    const rumpf = { kennung: r.ereignis.kennung, entscheidung: "freigeben", zweifaktor: "123456", nachweis: NACHWEIS };
+    const rumpf = { kennung: r.ereignis.kennung, entscheidung: "freigeben", zweifaktor: "123456", nachweis: NACHWEIS_FORM };
     expect((await freigabe(tL1, rumpf)).status).toBe(403);                     // keine Selbstfreigabe durch die Leitung
     expect((await freigabe(await token("p1", raum), rumpf)).status).toBe(403);
     expect((await freigabe(await betreiber(raum, { zf: false }), rumpf)).status).toBe(403);
     const ohne = await betreiberMitFaktor(raum, { faktor: false });
     expect((await freigabe(ohne.t, rumpf)).status).toBe(403);
-    expect(LP.einzelrechtStand(await mandant(raum), "p1", "2027-06-30")).toBe("wartet");
+    expect(LP.einzelrechtStand(await mandant(raum), "p1", "2027-05-09")).toBe("wartet");
   });
 
   it("Ablehnung wirkt wie ein Entzug; Wiedervergabe wartet erneut; Entzug eines wartenden Rechts sofort", async () => {
@@ -291,11 +308,11 @@ describe("W59 Nr. 1: Vergabe bei genau einer Leitung wartet auf die Betreiberfre
     expect(neu.status).toBe(200);
     expect(neu.ereignis.betreiberFreigabe).toBe("ausstehend");
     expect(neu.ereignis.kennung).not.toBe(r.ereignis.kennung);
-    expect((await freigabe(t, { kennung: r.ereignis.kennung, entscheidung: "freigeben", zweifaktor: code(), nachweis: NACHWEIS })).status).toBe(404);
+    expect((await freigabe(t, { kennung: r.ereignis.kennung, entscheidung: "freigeben", zweifaktor: code(), nachweis: NACHWEIS_FORM })).status).toBe(404);
     expect((await recht(tL1, "p1", false)).status).toBe(200);
     m = await mandant(raum);
     expect(LP.einzelrechtStand(m, "p1", "2027-06-30")).toBe("fehlt");
-    expect((await freigabe(t, { kennung: neu.ereignis.kennung, entscheidung: "freigeben", zweifaktor: code(), nachweis: NACHWEIS })).status).toBe(404);
+    expect((await freigabe(t, { kennung: neu.ereignis.kennung, entscheidung: "freigeben", zweifaktor: code(), nachweis: NACHWEIS_FORM })).status).toBe(404);
   });
 
   it("Freigabe prüft Zugang und Faktor (30 Tage) erneut; Personenwechsel braucht eine eigene Freigabe", async () => {
@@ -303,16 +320,18 @@ describe("W59 Nr. 1: Vergabe bei genau einer Leitung wartet auf die Betreiberfre
     const raum = "w59-zugang";
     const { tL1, r } = await wartendeVergabe(raum);
     const { t, code } = await betreiberMitFaktor(raum);
-    expect((await freigabe(t, { kennung: r.ereignis.kennung, entscheidung: "freigeben", zweifaktor: code(), nachweis: NACHWEIS })).status).toBe(200);
+    const n1 = await eigenkontakt(raum, "p1", t, code, r.ereignis.kennung);
+    expect((await freigabe(t, { kennung: r.ereignis.kennung, entscheidung: "freigeben", zweifaktor: code(), nachweis: n1 })).status).toBe(200);
     expect((await recht(tL1, "p1", false)).status).toBe(200);
     await zugangAnlegen("p2", raum);
     const r2 = await recht(tL1, "p2");
     expect(r2.ereignis.betreiberFreigabe).toBe("ausstehend");
-    expect(LP.einzelrechtStand(await mandant(raum), "p2", "2027-06-30")).toBe("wartet");
+    expect(LP.einzelrechtStand(await mandant(raum), "p2", "2027-05-09")).toBe("wartet");
+    const n2 = await eigenkontakt(raum, "p2", t, code, r2.ereignis.kennung);
     /* Der Zugang von p2 wird nachträglich gesperrt (keiner mehr mit 30 Tagen): die Freigabe scheitert. */
     const konten = await K.alleKonten(laden());
     for (const [k, v] of Object.entries(konten)) if (v && v.bestand === raum && v.person === "p2") await K.kontoSchreiben(laden(), k, { ...v, gesperrt: true });
-    const a = await freigabe(t, { kennung: r2.ereignis.kennung, entscheidung: "freigeben", zweifaktor: code(), nachweis: NACHWEIS });
+    const a = await freigabe(t, { kennung: r2.ereignis.kennung, entscheidung: "freigeben", zweifaktor: code(), nachweis: n2 });
     expect(a.status, a.roh).toBe(409);
     expect(a.code).toBe("EINZELRECHT_ZUGANG");
   });
@@ -349,7 +368,7 @@ describe("W59 Nr. 1: Vergabe bei genau einer Leitung wartet auf die Betreiberfre
     await LB.widerrufbuchLaden();
     const mit = (bf) => ({ ...m, personen: m.personen.map((p) => (p.id === "p1" ? { ...p, lohnfreigabe: { am: "2027-01-01T00:00:00.000Z", von: "l1",
       rolle: "planer", kennung: `lf-${"b".repeat(24)}`, buch: LB.buchStand().generation, betreiberFreigabe: bf } } : p)) });
-    expect(LP.einzelrechtStand(mit({ status: "ausstehend" }), "p1", "2027-06-30")).toBe("wartet");
+    expect(LP.einzelrechtStand(mit({ status: "ausstehend", seit: "2027-06-20T00:00:00.000Z" }), "p1", "2027-06-30")).toBe("wartet");   // W62: mit „seit“, < 30 Tage
     expect(LP.einzelrechtStand(mit({ status: "irgendwas" }), "p1", "2027-06-30")).toBe("fehlt");
     expect(LP.einzelrechtStand(mit(null), "p1", "2027-06-30")).toBe("fehlt");
     expect(LP.einzelrechtStand(mit({ status: "freigegeben", am: "2027-03-01T00:00:00.000Z" }), "p1", "2027-03-14")).toBe("karenz");
