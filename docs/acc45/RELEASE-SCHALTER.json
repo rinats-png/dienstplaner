@@ -88,7 +88,7 @@
     },
     "CENTRIC_LOHN_FREIGABE_STANDARD_AB": {
       "klasse": "konfiguration",
-      "quelle": "server/lib/schalter.mjs (S7 Nr. 8: Stichtag JJJJ-MM des Standards zweite Freigabe, Storno, Folgemonate je Abrechnungsmonat; frühestens 2027-01; ohne gültigen Wert keine Wirkung; setzt nur der Koordinator nach Prüfung)"
+      "quelle": "server/lib/schalter.mjs (S7 Nr. 8: Stichtag JJJJ-MM des Standards zweite Freigabe, Storno, Folgemonate je Abrechnungsmonat; frühestens 2027-01; wirkt nur, wenn bei der ersten Beobachtung in der Zukunft, dann festgeschrieben unter CENTRIC_ZUSTAND (lib/lohn-standard.mjs); ohne gültigen Wert keine Wirkung; setzt nur der Koordinator nach Prüfung)"
     },
     "CENTRIC_LOHN_AUSNAHME_GESETZLICH": {
       "klasse": "schalter-aus",

@@ -105,6 +105,7 @@ import { SICHERUNG_ROLLEN, WIEDERHERSTELLEN_ROLLEN, MARKE, sicherungAnlegen, eig
 import { sitzungsSpeicher as sitzungen,
   sitzungAnlegen, sitzungBeenden, sitzungenBeendenWenn, merkmalAus, dauerFuer }
   from "../lib/sitzungen.mjs";
+import { lohnStandardBeobachten } from "../lib/lohn-standard.mjs";
 
 /* ==========================================================================
    DATENSPEICHER
@@ -361,6 +362,9 @@ const SK_ABSTAND = 10000;
 
 export default async (req, context) => {
   const ctx = { raum: null, loeschlaufAusgefuehrt: false };
+  /* S7 Nr. 8 (Review-Befund 3): den Stichtag des Lohn-Standards vor jeder Anfrage beobachten (ohne gesetzten Wert, oder
+     schon festgeschrieben/abgewiesen: ohne Dateizugriff). Fehler: der Standard wirkt nicht (fail-closed, Warnhinweis). */
+  await lohnStandardBeobachten();
   const a = await behandeln(req, context, ctx);
   if (ctx.raum && req.method !== "GET" && req.method !== "HEAD" && a && a.status < 400) {
     const pfad = new URL(req.url).pathname.replace(/^\/api\/?/, "");
@@ -3243,7 +3247,9 @@ async function behandeln(req, context, ctx) {
         : aktionM === "lohnexport" ? lohnexportBestaetigen(m, rumpfM, werM, new Date(), idM, { zweiteFreigabe: zweiteFreigabeFuer(monatRohM) })
           : aktionM === "lohnexport-freigeben" ? lohnexportFreigeben(m, rumpfM, werM, new Date(), idM)
           : KLAERUNG_AKTIONEN.includes(aktionM) ? klaerung(m, rumpfM, aktionM, werM, new Date(), idM)
-          : aktionM === "korrektur-beginnen" ? korrekturBeginnen(m, rumpfM, werM, new Date(), idM, { storno: stornoFuer(monatRohM), ...(folgemonateFuer(monatRohM) ? { konten: true } : {}) })
+          : aktionM === "korrektur-beginnen" ? korrekturBeginnen(m, rumpfM, werM, new Date(), idM, { storno: stornoFuer(monatRohM), ...(folgemonateFuer(monatRohM) ? { konten: true } : {}),
+            /* Nr. 8, Review-Befund 1b: die Freigabeberechtigten beim Beginn festhalten — gezählt wird der Ausnahmeweg gegen sie. */
+            ...(ausnahmeGesetzlichAn() ? { freigabeBerechtigte: freigabeBerechtigte(m, heuteBerlin()) } : {}) })
             : aktionM === "korrektur-freigeben" ? korrekturFreigeben(m, rumpfM, werM, new Date(), idM, heuteBerlin())
               : aktionM === "korrektur-verwerfen" ? korrekturVerwerfen(m, rumpfM, werM, new Date(), idM)
               : wiederoeffnen(m, rumpfM, werM, new Date(), idM));

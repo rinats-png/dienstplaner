@@ -211,11 +211,19 @@ export const klaerungAn = () => process.env.CENTRIC_LOHN_KLAERUNG === "true";
     Monat würde abgeschlossene, noch nicht exportierte Monate nachträglich ändern. */
 export const LOHN_FREIGABE_STANDARD_FRUEHESTENS = "2027-01";
 const MONAT_JJJJ_MM = /^\d{4}-(0[1-9]|1[0-2])$/;
-/** Der gültige Stichtag des Standards (JJJJ-MM) oder null. */
-export const lohnFreigabeStandardAb = () => {
+/** Der gesetzte Stichtag aus der Umgebung, wenn der Form nach zulässig (JJJJ-MM, ab dem frühesten Wert), sonst null.
+    Wirksam wird er erst festgeschrieben (lib/lohn-standard.mjs, Review-Befund 3). */
+export const lohnStichtagRoh = () => {
   const v = process.env.CENTRIC_LOHN_FREIGABE_STANDARD_AB;
   return typeof v === "string" && MONAT_JJJJ_MM.test(v) && v >= LOHN_FREIGABE_STANDARD_FRUEHESTENS ? v : null;
 };
+/* Der bei der ersten Beobachtung festgeschriebene Stichtag (lohn-standard.mjs setzt ihn); null: keiner. */
+let lohnStandardFest = /** @type {string | null} */ (null);
+/** Nur lohn-standard.mjs: den festgeschriebenen Wert setzen. */
+export const lohnStandardFestSetzen = (/** @type {string | null} */ v) => { lohnStandardFest = typeof v === "string" && MONAT_JJJJ_MM.test(v) ? v : null; };
+/** Der wirksame Stichtag des Standards (JJJJ-MM) oder null: nur festgeschrieben UND in der Umgebung gesetzt (Rückweg:
+    Wert entfernen). Fail-closed: vor der ersten Beobachtung null. */
+export const lohnFreigabeStandardAb = () => (lohnStichtagRoh() !== null ? lohnStandardFest : null);
 /** Gilt der Standard für den Abrechnungsmonat `monat` (JJJJ-MM)? */
 export const lohnStandardFuer = (monat) => {
   const ab = lohnFreigabeStandardAb();
