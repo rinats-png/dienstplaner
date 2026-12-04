@@ -740,6 +740,19 @@ der Anfrage (`server/lib/wirkungsraum.mjs`); dieselbe Betriebskennung in einem a
 Beginn (Rücksicherung in einen anderen Raum, Raumkopie, Import) wird nur übernommen, wenn der Eintrag für diesen Raum besteht,
 und wirkt frühestens ab dem Stichtag des Eintrags (der spätere von festgeschriebenem Beginn und Eintrag).
 
+**Fassungen mit Gültigkeitsbeginn** (W83 P6 (4)). Ein Schichtmodell kann künftige Fassungen bekommen: am Betrieb
+`schichtmodellFassungen` = `{ <Modell>: [{ gueltigAb: "JJJJ-MM-01", tage, Wann/Wer/Version }] }` (nicht am Modell: der
+Live-Stand 5a1dca7b weist dort ein unbekanntes Feld ab, ein unbekanntes Betriebsfeld behält er bei PUT, Teilweg und
+Modelländerung unverändert und liefert es nicht aus — `pruefungen/w83-p6-fassungen-alt.test.js`, W68-Werkzeug Phasen 2–4).
+`tage` am Modell bleibt die Grundfassung; an einem Tag gilt die letzte Fassung mit `gueltigAb` ≤ Tag. Eine Fassung ändert die
+Dienste je Zyklustag, nicht die Zykluslänge. Schreiben nur Planung, Leitung, Kundenrolle; neu, geändert oder entfernt wird nur
+eine Fassung, die an einem **Monatsersten nach heute** beginnt und keinen abgeschlossenen oder freigegebenen Monat berührt
+(Codes `SCHICHTMODELL_DATUM`, `…_RUECKWIRKEND`, `…_MONAT_ABGESCHLOSSEN`, `…_MONAT_FREIGEGEBEN`, `…_FASSUNG_LAENGE`,
+`…_DIENSTART`, `…_MODELL_UNBEKANNT`). Ohne Feld gilt nur die Grundfassung (keine Migration). Ändert der alte Stand nach einem
+Rückweg die Tage eines Modells, ist das die neue Grundfassung; künftige Fassungen gelten weiter. Ändert er die Zykluslänge,
+rechnet der neue Stand die Tage einer nicht mehr passenden Fassung als „ungültig“ (Klärung, nie still die Grundfassung), bis
+die Leitung die Fassung anpasst.
+
 **Vorprüfung je Betrieb** (W71 P6 (2)). `GET /einrichten/wirkungsvorpruefung?bestand=<Raum>&betrieb=<Kennung>[&ab=JJJJ-MM-01]`
 (mit Verwalterschlüssel) prüft einen Betrieb vor seinem Eintrag in die Liste: zulässig, frühester Beginn, Konflikte (geschützte
 Monate ab dem Stichtag, mit Art), Zahl der Personen, deren Plan sich an geschützten Tagen änderte, und `passt`. Nur lesend, nur
@@ -780,6 +793,12 @@ der Grenze das der Sicherung (Zykluslage bleibt). Eine Modelldefinition, die der
 die jetzige. Der festgeschriebene Wirkungsbeginn und sein Nachweis bleiben immer; weicht die Sicherung ab, steht das in der
 Antwort (`wirkungsbeginnBehalten`) und im Betriebsprotokoll. Lässt sich das nicht sicher zusammensetzen: 409
 `WIEDERHERSTELLEN_GESCHUETZT`, nichts zurückgespielt. Ohne Planwirkung bleibt es bei P2-26 A (Bericht, keine Sperre).
+
+**Betriebsfolge (W87 F15, immer — mit und ohne Planwirkung).** Zyklus, Anker und Einheiten (Versatz, Pool) haben keinen
+Gültigkeitsbeginn; eine andere Betriebsfolge aus der Sicherung änderte still jeden vergangenen Tag. Deshalb: Die
+Einheitenzuordnung der Personen gilt bis zur Grenze wie jetzt, ab ihr wie in der Sicherung. Unterscheidet sich die
+Betriebsfolge für eine Einheit, der vor der Grenze jemand angehört, oder lässt sich die Zuordnung nicht sicher fortsetzen:
+409 `WIEDERHERSTELLEN_BETRIEBSFOLGE`, nichts zurückgespielt. Der Wirkungsbeginn bleibt der jetzige. Ausnahmeweg: Datenrettung (unten).
 
 **Ausnahmeweg Datenrettung.** Soll eine Sicherung ausnahmsweise mit ihren Schichtmodellen ganz zurück, gibt ein Verwalter mit
 **eingerichtetem zweiten Faktor** genau eine Wiederherstellung frei:

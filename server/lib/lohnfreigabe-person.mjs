@@ -174,10 +174,14 @@ export function lohnfreigabeAusGespeichert(altM, neuM, o = {}) {
   return aus;
 }
 
-/** Beginnt die Frist (Mindestalter) für eine Person neu? Rollenwechsel zu einer Rolle des Einzelrechts, anderer Name,
-    geleerter Austritt. */
+/** W82 (Opus zu F4, Low): Rollen, die über Arbeitszeiten entscheiden (staff.edit: Leitung, Planung). Hier als Liste, weil
+    rechte.mjs diese Datei importiert; gepinnt gegen rechte.mjs in pruefungen/w78-f4-selbstkorrektur.test.js (N7). */
+export const ENTSCHEIDENDE_ROLLEN = Object.freeze(["leitung", "planer"]);
+
+/** Beginnt die Frist (Mindestalter) für eine Person neu? Rollenwechsel zu einer Rolle des Einzelrechts oder (W82) zu einer
+    entscheidenden Rolle — gilt für Lohnfreigabe und Korrekturentscheidung gleich —, anderer Name, geleerter Austritt. */
 const austrittGesetzt = (p) => typeof p.austritt === "string" && p.austritt.trim() !== "";
-const fristNeu = (a, p) => (EINZELRECHT_ROLLEN.includes(p.rolle) && a.rolle !== p.rolle)
+const fristNeu = (a, p) => ((EINZELRECHT_ROLLEN.includes(p.rolle) || ENTSCHEIDENDE_ROLLEN.includes(p.rolle)) && a.rolle !== p.rolle)
   || String(a.vorname ?? "") !== String(p.vorname ?? "") || String(a.nachname ?? "") !== String(p.nachname ?? "")
   || (austrittGesetzt(a) && !austrittGesetzt(p));
 

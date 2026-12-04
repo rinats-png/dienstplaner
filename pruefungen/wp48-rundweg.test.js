@@ -149,6 +149,8 @@ function reicherBestand() {
     angeheftet: {},
     /* IMP-6 Teil 2: ein gültiges Schichtmodell (Dienstarten des Betriebs). */
     schichtmodelle: [{ id: "wechsel", name: "Wechsel", tage: ["F", "N", "-"], geaendertAm: "2026-01-01T00:00:00.000Z", geaendertVon: "l1", version: 1 }],
+    /* W83 P6 (4): eine künftige Fassung des Modells (Betriebsebene). */
+    schichtmodellFassungen: { wechsel: [{ gueltigAb: "2099-01-01", tage: ["N", "F", "-"], geaendertAm: "2026-01-01T00:00:00.000Z", geaendertVon: "l1", version: 1 }] },
   }] };
 }
 

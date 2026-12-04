@@ -2256,6 +2256,7 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
           delete neuerBetrieb.zuschlaegeVerlauf;
           /* Schichtmodelle und Zuordnungen (IMP-6 Teil 2) ebenso: nur über schichtzuordnungZusammen (Planung, Leitung). */
           delete neuerBetrieb.schichtmodelle;
+          delete neuerBetrieb.schichtmodellFassungen;   // W83 P6 (4): Fassungen ebenso
           if (Array.isArray(neuerBetrieb.personen))
             neuerBetrieb.personen = neuerBetrieb.personen.map((x) => {
               if (!x || typeof x !== "object" || !Object.prototype.hasOwnProperty.call(x, "schichtmodellZuordnungen")) return x;

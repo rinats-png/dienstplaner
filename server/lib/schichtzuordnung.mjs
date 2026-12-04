@@ -32,7 +32,7 @@
 import { einheitAm, einheitDienst, imDienst, schichtmodellLageAm, schichtmodellStichtag, geschuetzteMonate, wirkungsbeginnBetrieb } from "./fachpruefung.mjs";
 import { abgeschlosseneMonate, monatText } from "./monatsabschluss.mjs";
 import { BETRIEB_MODELL, ZUORDNUNG_FELD, MODELLE_FELD, gueltigesDatum, plusTage, modellVerzeichnis, IMPLIZIT, zuordnungenVon,
-  anzuwendendesModell, modellLage, zwischen } from "./schichtmodell-kern.mjs";
+  anzuwendendesModell, modellLage, zwischen, FASSUNGEN_FELD, MONATSERSTER } from "./schichtmodell-kern.mjs";
 
 /** Stabile Codes der inhaltlichen Absagen (403) des Schreibwegs: SCHICHTMODELL_<Code der Prüfung>, etwa
     SCHICHTMODELL_UEBERSCHNEIDUNG, SCHICHTMODELL_RUECKWIRKEND, SCHICHTMODELL_DIENSTART_VERWENDET. Die Oberfläche
@@ -45,7 +45,7 @@ export const schichtmodellAbsageCode = (code) => SCHICHTMODELL_CODE_PRAEFIX
 /* Kern (Kennungen, Datum, anzuwendendes Modell): server/lib/schichtmodell-kern.mjs — ausgelagert ohne Importe, damit die
    Planrechnung ihn ohne Importkreis liest (IMP-6 Planwirkung). Hier unverändert re-exportiert. */
 export { BETRIEB_MODELL, ZUORDNUNG_FELD, MODELLE_FELD, gueltigesDatum, plusTage, modellVerzeichnis, IMPLIZIT, zuordnungenVon,
-  anzuwendendesModell };
+  anzuwendendesModell, FASSUNGEN_FELD };
 
 /** Technische Grenzen (keine Geschäftsregel): gegen unsinnige oder teure Eingaben. */
 export const SCHICHTMODELL_GRENZEN = Object.freeze({ modelle: 50, tage: 1000, nameLaenge: 80, zuordnungenJePerson: 50,
@@ -72,7 +72,8 @@ export function modellDienstAm(m, p, datum) {
     const eid = einheitAm(p, datum);
     return { art: "dienst", modellId: BETRIEB_MODELL, dienstId: eid ? einheitDienst(m, eid, datum) : null };
   }
-  const { index, tage } = modellLage(m, /** @type {any} */ (r), datum);
+  const { index, tage, ungueltig } = modellLage(m, /** @type {any} */ (r), datum);
+  if (ungueltig) return { art: "ungueltig", grund: "fassung" };   // W83 P6 (4)
   const id = tage[index];
   return { art: "dienst", modellId: r.modellId, dienstId: id && id !== "-" ? id : null };
 }
@@ -285,6 +286,41 @@ export function schichtzuordnungZusammen(altM, neuM, { darf, person, jetzt, heut
       if (t !== undefined) return { grund: `Dienstarten: Die Dienstart ${kennung(t)} wird noch im Schichtmodell ${kennung(x.id)} verwendet. Bitte zuerst das Schichtmodell ändern.`, code: "DIENSTART_VERWENDET" };
     }
   }
+  /* 1b. W83 P6 (4): Fassungen mit Gültigkeitsbeginn (Betriebsebene, schichtmodell-kern.mjs). Nur wer Modelle pflegt; ohne
+        Feld, ohne Recht oder unverändert: der gespeicherte Stand. Neu, geändert oder entfernt wird nur eine künftige Fassung
+        (Monatserster nach heute) außerhalb abgeschlossener und freigegebener Monate; vergangene Fassungen bleiben, wie sie sind. */
+  const altF = istObjekt(altM[FASSUNGEN_FELD]) ? altM[FASSUNGEN_FELD] : {};
+  const fassungenGeaendert = darf && hat(neuM, FASSUNGEN_FELD) && !fassungenGleich(neuM[FASSUNGEN_FELD], altF);
+  if (!fassungenGeaendert) aus = feldZurueck(aus, altM, FASSUNGEN_FELD);
+  else {
+    const da = hat(aus, "dienstarten") ? aus.dienstarten : altM.dienstarten;
+    const fehler = pruefeFassungen(neuM[FASSUNGEN_FELD], altF, modelleNeu, da, altM, heute);
+    if (fehler) return { grund: `Fassungen der Schichtmodelle: ${fehler.text}`, code: fehler.code };
+    aus = { ...aus, [FASSUNGEN_FELD]: fassungenGestempelt(neuM[FASSUNGEN_FELD], altF, wer, jetzt, modelleNeu) };
+  }
+  /* Opus-Review P6 (4): Ein gelöschtes Modell nimmt seine Fassungen mit — ein später neu angelegtes Modell gleicher Kennung
+     erbt keine (zusätzlich gilt beim Lesen nur eine Fassung mit passendem modellStand). */
+  if (istObjekt(aus[FASSUNGEN_FELD]) && Object.keys(aus[FASSUNGEN_FELD]).some((id) => !modelleNeu.has(id))) {
+    const rest = {};
+    for (const [id, l] of Object.entries(aus[FASSUNGEN_FELD])) if (modelleNeu.has(id)) rest[id] = l;
+    aus = { ...aus, [FASSUNGEN_FELD]: rest };
+  }
+  /* Dienstart in einer Fassung: nicht löschbar (wie am Modell); geänderte Zykluslänge: erst die Fassungen anpassen. */
+  if (istObjekt(aus[FASSUNGEN_FELD])) {
+    const da = hat(aus, "dienstarten") ? aus.dienstarten : altM.dienstarten;
+    const bekannt = new Set((Array.isArray(da) ? da : []).filter(istObjekt).map((d) => String(d.id)));
+    const altBekannt = new Set((Array.isArray(altM.dienstarten) ? altM.dienstarten : []).filter(istObjekt).map((d) => String(d.id)));
+    for (const [id, liste] of Object.entries(aus[FASSUNGEN_FELD])) {
+      if (!modelleNeu.has(id) || !Array.isArray(liste)) continue;
+      for (const f of liste.filter(istObjekt)) {
+        const t = Array.isArray(f.tage) ? f.tage.find((y) => typeof y === "string" && y !== "-" && !bekannt.has(y) && altBekannt.has(y)) : undefined;
+        if (t !== undefined) return { grund: `Dienstarten: Die Dienstart ${kennung(t)} wird noch in einer Fassung des Schichtmodells ${kennung(id)} verwendet. Bitte zuerst die Fassung ändern.`, code: "DIENSTART_VERWENDET" };
+        if ((modelleGeaendert || fassungenGeaendert) && typeof f.gueltigAb === "string" && f.gueltigAb > heute && Array.isArray(f.tage)
+            && f.tage.length !== modelleNeu.get(id).tage.length)
+          return { grund: `Schichtmodelle: Die Fassung ab ${f.gueltigAb} des Schichtmodells ${kennung(id)} hat eine andere Zahl von Zyklustagen. Eine Fassung ändert die Dienste, nicht die Zykluslänge — bitte zuerst die Fassung anpassen.`, code: "FASSUNG_LAENGE" };
+      }
+    }
+  }
   /* Welche Modelle haben andere Tage bekommen (die Zykluslage aller Personen mit diesem Modell ändert sich)? */
   const altVerz = modellVerzeichnis(altM);
   const tageGeaendert = new Set([...altVerz.keys()].filter((id) => modelleNeu.has(id) && !gleich(altVerz.get(id).tage, modelleNeu.get(id).tage)));
@@ -333,6 +369,87 @@ export function schichtzuordnungZusammen(altM, neuM, { darf, person, jetzt, heut
     }
   }
   return { mandant: aus };
+}
+
+/* --------------------------------------------------------------------------
+   W83 P6 (4): FASSUNGEN PRÜFEN UND STEMPELN
+   -------------------------------------------------------------------------- */
+/** Höchstzahl der Fassungen je Modell (technische Grenze, keine Geschäftsregel). */
+export const FASSUNGEN_JE_MODELL = 60;
+/* Opus-Review P6 (4): `modellStand` (Version und Änderungszeit des Modells beim Stempeln) ist ein Serverfeld der Fassung —
+   eine Fassung gilt nur für das Modell, für das sie geschrieben wurde (schichtmodell-kern.mjs fassungenVon). */
+const FASSUNG_SERVERFELDER = Object.freeze([...SERVERFELDER, "modellStand"]);
+const FASSUNG_FELDER = Object.freeze(["gueltigAb", "tage", ...FASSUNG_SERVERFELDER]);
+const ohneStempelFassung = (x) => { if (!istObjekt(x)) return x; const k = { ...x }; for (const f of FASSUNG_SERVERFELDER) delete k[f]; return k; };
+const fassungenListe = (x) => (Array.isArray(x) ? x : []);
+const nachBeginn = (a, b) => { const x = istObjekt(a) ? String(a.gueltigAb) : "", y = istObjekt(b) ? String(b.gueltigAb) : ""; return x < y ? -1 : x > y ? 1 : 0; };
+const ohneStempelF = (l) => fassungenListe(l).map(ohneStempelFassung).sort(nachBeginn);
+/** Gleich bis auf Serverstempel und Reihenfolge (leere Listen und fehlende Modelle gleich). */
+function fassungenGleich(a, b) {
+  if (!istObjekt(a) || !istObjekt(b)) return false;
+  for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) if (!gleich(ohneStempelF(a[k]), ohneStempelF(b[k]))) return false;
+  return true;
+}
+/**
+ * Prüft die übermittelten Fassungen gegen die gespeicherten: Form, Monatserster, Länge und Dienstarten wie das Modell;
+ * jede neue, geänderte oder entfernte Fassung nur in der Zukunft und außerhalb abgeschlossener/freigegebener Monate.
+ * @returns {null | { code: string, text: string }}
+ */
+export function pruefeFassungen(neuF, altF, modelleNeu, dienstarten, altM, heute) {
+  const f = (code, text) => ({ code, text });
+  if (!istObjekt(neuF)) return f("FORM", "Erwartet wird ein Verzeichnis je Schichtmodell.");
+  const bekannt = new Set((Array.isArray(dienstarten) ? dienstarten : []).filter(istObjekt).map((d) => String(d.id)));
+  const keys = new Set([...Object.keys(neuF), ...Object.keys(altF)]);
+  if (keys.size > SCHICHTMODELL_GRENZEN.modelle * 2) return f("ZU_VIELE", "Zu viele Schichtmodelle mit Fassungen.");
+  for (const id of keys) {
+    const neu = hat(neuF, id) ? neuF[id] : [];
+    const alt = hat(altF, id) ? altF[id] : [];
+    if (!Array.isArray(neu)) return f("FORM", `Schichtmodell ${kennung(id)}: Erwartet wird eine Liste von Fassungen.`);
+    if (gleich(ohneStempelF(neu), ohneStempelF(alt))) continue;
+    if (!modelleNeu.has(id)) return f("MODELL_UNBEKANNT", `Das Schichtmodell ${kennung(id)} gibt es im Betrieb nicht.`);
+    if (neu.length > FASSUNGEN_JE_MODELL) return f("ZU_VIELE", `Höchstens ${FASSUNGEN_JE_MODELL} Fassungen je Schichtmodell.`);
+    const laenge = modelleNeu.get(id).tage.length;
+    const ab = new Set();
+    for (const x of neu) {
+      if (!istObjekt(x)) return f("FORM", "Eine Fassung ist kein Datensatz.");
+      for (const k of Object.keys(x)) if (!FASSUNG_FELDER.includes(k)) return f("FORM", "Unbekanntes Feld an einer Fassung.");
+      if (typeof x.gueltigAb !== "string" || !MONATSERSTER.test(x.gueltigAb) || !gueltigesDatum(x.gueltigAb))
+        return f("DATUM", `Schichtmodell ${kennung(id)}: Eine Fassung beginnt an einem Monatsersten (JJJJ-MM-01).`);
+      if (ab.has(x.gueltigAb)) return f("DOPPELT", `Schichtmodell ${kennung(id)}: Zwei Fassungen beginnen am ${x.gueltigAb}.`);
+      ab.add(x.gueltigAb);
+      if (!Array.isArray(x.tage) || x.tage.length !== laenge)
+        return f("FASSUNG_LAENGE", `Schichtmodell ${kennung(id)}: Die Fassung ab ${x.gueltigAb} braucht ${laenge} Zyklustage wie das Modell.`);
+      for (const t of x.tage)
+        if (typeof t !== "string" || (t !== "-" && !bekannt.has(t))) return f("DIENSTART", `Schichtmodell ${kennung(id)}: Jeder Zyklustag ist eine Dienstart des Betriebs oder „-“ (frei).`);
+    }
+    /* Was ändert sich? Jede neue, geänderte oder entfernte Fassung, je bis zur nächsten Grenze (alt oder neu). */
+    const altMap = new Map(fassungenListe(alt).filter(istObjekt).map((x) => [x.gueltigAb, x]));
+    const neuMap = new Map(neu.map((x) => [x.gueltigAb, x]));
+    const grenzen = [...new Set([...altMap.keys(), ...neuMap.keys()])].filter((d) => typeof d === "string").sort();
+    for (const d of grenzen) {
+      const a = altMap.get(d), n = neuMap.get(d);
+      if (a && n && gleich(ohneStempelFassung(a), ohneStempelFassung(n))) continue;
+      if (!gueltigesDatum(d)) return f("DATUM", `Schichtmodell ${kennung(id)}: Eine gespeicherte Fassung ohne gültigen Beginn lässt sich nicht ändern.`);
+      const naechste = grenzen.find((x) => x > d);
+      const sperre = historischeSperre(altM, [{ von: d, bis: naechste ? plusTage(naechste, -1) : null }], heute);
+      if (sperre) return f(sperre.code, `Schichtmodell ${kennung(id)}, Fassung ab ${d}: ${sperre.text}`);
+    }
+  }
+  return null;
+}
+/** Die Fassungen mit Serverstempeln: unverändert behält den gespeicherten Datensatz, neu/geändert bekommt Wann/Wer/Version. */
+function fassungenGestempelt(neuF, altF, wer, jetzt, modelle = new Map()) {
+  const aus = {};
+  for (const [id, liste] of Object.entries(neuF)) {
+    const alt = new Map(fassungenListe(altF[id]).filter(istObjekt).map((x) => [x.gueltigAb, x]));
+    const mo = modelle.get(id);
+    const stand = { version: mo && Number.isInteger(mo.version) ? mo.version : null, geaendertAm: mo && typeof mo.geaendertAm === "string" ? mo.geaendertAm : null };
+    const l = fassungenListe(liste).map((x) => { const v = alt.get(x.gueltigAb);
+      return v && gleich(ohneStempelFassung(v), ohneStempelFassung(x)) ? v : { ...stempeln(ohneStempelFassung(x), v, wer, jetzt), modellStand: stand }; })
+      .sort(nachBeginn);
+    if (l.length) setze(aus, id, l);
+  }
+  return aus;
 }
 
 /* --------------------------------------------------------------------------
@@ -661,12 +778,81 @@ function vorGleich(altM, altP, neuM, neuP, g) {
     const r = anzuwendendesModell(m, p, d);
     if (r.art !== "modell" || r.quelle !== "zuordnung") return JSON.stringify([r.art, r.modellId ?? null]);
     const l = modellLage(m, /** @type {any} */ (r), d);
-    return JSON.stringify([r.modellId, l.index, l.tage[l.index]]);
+    return JSON.stringify([r.modellId, l.index, l.ungueltig ? "ungueltig" : l.tage[l.index]]);
   };
   const verz = modellVerzeichnis(neuM);
   const laenge = Math.max(1, ...[...verz.values()].map((x) => x.tage.length));
   for (const d of proben) for (let i = 0; i < laenge && plusTage(d, i) < g; i++) if (lage(altM, altP, plusTage(d, i)) !== lage(neuM, neuP, plusTage(d, i))) return false;
   return true;
+}
+
+/* --------------------------------------------------------------------------
+   W87 F15: RESTORE SCHÜTZT AUCH DIE BETRIEBSFOLGE (Betreiberentscheidung 04.12.2026 19:00, F15 — bestätigt)
+   Zyklus, Anker und Einheiten (Versatz, Pool) bestimmen die Dienste jeder Person, die keinem eigenen Modell folgt — ohne
+   Gültigkeitsbeginn: Eine andere Betriebsfolge aus der Sicherung änderte still jeden vergangenen Tag. Gleiches Prinzip wie
+   Variante B (P6 (5)): bis zur Grenze (wiederherstellungGrenze) der jetzige Stand, ab ihr der der Sicherung.
+   - Einheitenzuordnung (`zugehoerigkeit`, mit `ab`): zusammengesetzt — vor der Grenze die jetzige, ab ihr die der Sicherung.
+   - Betriebsfolge selbst (kein Gültigkeitsbeginn): lässt sich nicht zusammensetzen. Unterscheidet sie sich für eine Einheit,
+     der vor der Grenze jemand angehört (jetziger Stand), ist das ein Fehler (409, nichts zurückgespielt; Ausnahmeweg
+     Datenrettung). Fail-closed auch für Personen mit eigenem Modell (ihre Lücken und Betriebsabschnitte folgen der Einheit).
+   - Wirkungsbeginn der Schichtmodelle: bleibt ohnehin der jetzige (betriebWiederherstellen, Felder außerhalb VOLL_BETRIEB).
+   -------------------------------------------------------------------------- */
+export const BETRIEBSFOLGE_CODE = "WIEDERHERSTELLEN_BETRIEBSFOLGE";
+/** Die Betriebsfolge, wie sie für eine Einheit wirkt (Zyklus, Anker, Versatz; Pool ohne Folge; fehlende Einheit: null). */
+function folgeVon(m, eid) {
+  const e = (Array.isArray(m.einheiten) ? m.einheiten : []).find((x) => istObjekt(x) && String(x.id) === String(eid));
+  if (!e) return "null";
+  if (e.pool) return "pool";
+  const z = istObjekt(m.zyklus) ? m.zyklus : {};
+  const versatz = e.versatzTage !== undefined && e.versatzTage !== null ? e.versatzTage : (e.versatz || 0) * 7;
+  return JSON.stringify([Array.isArray(z.tage) ? z.tage : null, z.wochen ?? null, m.anker ?? null, versatz]);
+}
+const zugeh = (p) => (istObjekt(p) && Array.isArray(p.zugehoerigkeit) ? p.zugehoerigkeit.filter(istObjekt) : []);
+const zVor = (z, g) => !z.ab || String(z.ab) < g;
+
+/**
+ * Restore der Betriebsfolge für einen Betrieb (rein): zusammengesetzte Einheitenzuordnung oder Fehler.
+ * @param {any} jetztM @param {any} sicherM @param {string} heute JJJJ-MM-TT (Europe/Berlin)
+ * @returns {{ mandant: any, grenze: string, personenZusammengesetzt: number } | { fehler: { code: string, text: string } }}
+ */
+export function wiederherstellungBetriebsfolge(jetztM, sicherM, heute) {
+  const f = (text) => ({ fehler: { code: BETRIEBSFOLGE_CODE, text } });
+  if (!istObjekt(jetztM) || !istObjekt(sicherM) || !gueltigesDatum(heute)) return f("Der Betrieb ist nicht prüfbar.");
+  const g = wiederherstellungGrenze(jetztM, sicherM, heute);
+  /* 1. Betriebsfolge der Einheiten, denen vor der Grenze jemand angehört. */
+  const benutzt = new Set();
+  for (const p of Array.isArray(jetztM.personen) ? jetztM.personen : []) for (const z of zugeh(p)) if (zVor(z, g)) benutzt.add(String(z.einheitId));
+  for (const eid of benutzt)
+    if (folgeVon(jetztM, eid) !== folgeVon(sicherM, eid))
+      return f(`Die Sicherung hat eine andere Betriebsfolge (Zyklus, Anker oder Einheit ${kennung(eid)}) — vergangene und bestätigte Tage änderten sich still.`);
+  /* 2. Einheitenzuordnung je Person in beiden Ständen: vor der Grenze die jetzige, ab ihr die der Sicherung. */
+  const jetztP = new Map((Array.isArray(jetztM.personen) ? jetztM.personen : []).filter(istObjekt).map((p) => [String(p.id), p]));
+  const norm = (l) => l.map((z) => [z.ab ?? null, String(z.einheitId)]);
+  let n = 0, fehler = null;
+  const personen = (Array.isArray(sicherM.personen) ? sicherM.personen : []).map((b) => {
+    if (fehler || !istObjekt(b)) return b;
+    const a = jetztP.get(String(b.id));
+    if (!a || gleich(norm(zugeh(a).filter((z) => zVor(z, g))), norm(zugeh(b).filter((z) => zVor(z, g))))) return b;
+    const beiG = einheitAm(b, g);
+    if (beiG === null && einheitAm(a, plusTage(g, -1)) !== null) {
+      fehler = f(`Person ${kennung(b.id)}: Die Einheitenzuordnung lässt sich an der Grenze nicht fortsetzen.`); return b;
+    }
+    const vor = zugeh(a).filter((z) => zVor(z, g));
+    const nach = zugeh(b).filter((z) => !zVor(z, g));
+    const startG = beiG !== null && !nach.some((z) => String(z.ab) === g) ? [{ ab: g, einheitId: beiG }] : [];
+    const p = { ...b, zugehoerigkeit: [...vor, ...startG, ...nach] };
+    /* Gegenprobe an allen Grenzpunkten: vor der Grenze wie jetzt, ab ihr wie die Sicherung. */
+    const punkte = new Set([g, plusTage(g, -1)]);
+    for (const z of [...zugeh(a), ...zugeh(b)]) if (gueltigesDatum(z.ab)) { punkte.add(z.ab); punkte.add(plusTage(z.ab, -1)); }
+    for (const d of punkte)
+      if (einheitAm(p, d) !== einheitAm(d < g ? a : b, d)) {
+        fehler = f(`Person ${kennung(b.id)}: Die Einheitenzuordnung lässt sich an der Grenze nicht sicher zusammensetzen.`); return b;
+      }
+    n++;
+    return p;
+  });
+  if (fehler) return fehler;
+  return { mandant: n ? { ...sicherM, personen } : sicherM, grenze: g, personenZusammengesetzt: n };
 }
 
 /* --------------------------------------------------------------------------

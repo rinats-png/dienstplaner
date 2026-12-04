@@ -170,11 +170,19 @@ Der erste Lauf (`NODE_ENV=development`, ohne Schalter, nur Phasen 1–4) ergab b
 
 | Phase | Stand | Was geschieht |
 |---|---|---|
-| 1 | ALT `5a1dca7b` | Faktoren, Konten, Einladung, Selbststart. Plan per PUT und per Teilspeicherung. 4 Korrekturen, Antrag und Entscheidung, Abschluss 2026-10. `vierAugen`: l1 gibt den Lohnexport 2026-10 frei; l1 selbst kann ihn nicht bestätigen (409). Zum Schluss die **Sicherung**: eine Dateikopie der Ablage. |
-| 2 | NEU | Start auf der Ablage von ALT. Lohnexport 2026-10 bestätigt; in `vierAugen` bestätigt l2 die Freigabe aus ALT. Neue Person, Teilspeicherung, Selbstkorrektur, Korrektur, Antrag. Abschluss 2026-11 und 2026-09. `vierAugen`: l1 gibt 2026-09 frei. |
-| 3 | ALT (Rückweg) | Start auf Ablage **und `zustand/`** von NEU. Rundweg-PUT und Teilspeicherung. Der in NEU exportierte Monat 2026-10 lässt sich nicht wiederöffnen (409). Lohnexport 2026-09 bestätigt; in `vierAugen` bestätigt l2 die Freigabe aus NEU, l1 wird abgewiesen. Eine Korrektur im abgeschlossenen Monat 2026-11 wird abgewiesen. Danach Wiederöffnen, Korrektur und erneuter Abschluss. |
-| 4 | NEU (wieder vorwärts) | Abschluss und Export aus ALT werden gelesen. Korrektur, PUT, Wiederöffnen und Abschluss 2026-11. Die Selbstfreigabe-Zählung ist wieder da. |
+| 1 | ALT `5a1dca7b` | Faktoren, Konten, Einladung, Selbststart; l2 richtet freiwillig den zweiten Faktor ein. Plan per PUT und per Teilspeicherung. 4 Korrekturen, Antrag und Entscheidung, **Selbstkorrektur der Leitung l1 (alte Regel, 200, Kennzeichen `selbstfreigabe`)**, Abschluss 2026-10. `vierAugen`: l1 gibt den Lohnexport 2026-10 frei; l1 selbst kann ihn nicht bestätigen (409). Zum Schluss die **Sicherung**: eine Dateikopie der Ablage. |
+| 2 | NEU | Start auf der Ablage von ALT. Lohnexport 2026-10 bestätigt; in `vierAugen` bestätigt l2 die Freigabe aus ALT. Neue Person, Teilspeicherung. **Selbstkorrektur der Leitung: 403 `SELBSTKORREKTUR`, nichts geändert (W78 F4)**; dieselbe Zeit korrigiert die zweite, alte Leitung l2 (200). Korrektur, Antrag. Abschluss 2026-11 (zählt die Selbstfreigabe aus ALT) und 2026-09. Schichtmodell mit künftiger Fassung (W83 P6 (4)). `vierAugen`: l1 gibt 2026-09 frei. |
+| 3 | ALT (Rückweg) | Start auf Ablage **und `zustand/`** von NEU. Rundweg-PUT und Teilspeicherung. Der in NEU exportierte Monat 2026-10 lässt sich nicht wiederöffnen (409). Lohnexport 2026-09 bestätigt; in `vierAugen` bestätigt l2 die Freigabe aus NEU, l1 wird abgewiesen. Eine Korrektur im abgeschlossenen Monat 2026-11 wird abgewiesen. Danach Wiederöffnen, Korrektur, **Selbstkorrektur der Leitung wieder angenommen (alte Regel)** und erneuter Abschluss. Modelländerung (Tage); die Fassungen bleiben in der Ablage unverändert. Die Korrektur von l2 bleibt erhalten. |
+| 4 | NEU (wieder vorwärts) | Abschluss und Export aus ALT werden gelesen. Korrektur, PUT, Wiederöffnen, **Selbstkorrektur wieder 403 `SELBSTKORREKTUR`** und Abschluss 2026-11. Die Selbstfreigabe-Zählung ist wieder da: Geprüft wird, dass beide Selbstfreigaben aus ALT (Phase 1 und 3) gespeichert sind und der Abschluss mindestens zwei zählt. Fassung wie in Phase 2, Grundfassung = ALT-Stand. |
 | 5 | NEU auf der Sicherung von ALT | Die Ablage wird durch die Kopie aus Phase 1 ersetzt; `zustand/` von NEU bleibt. Gelesen wird der Stand der Sicherung, ohne Spur der Phasen 2–4. Anmeldung aller Rollen, Betreiber mit Faktor, Selbststart-Raum. PUT, Teilspeicherung, Korrektur. Lohnexport 2026-10; in `vierAugen` bestätigt l2 die Freigabe aus der Sicherung. Abschluss, Wiederöffnen und erneuter Abschluss 2026-11. Ein neuer Raum mit Zugang (frischer Code). Der Kundenraumschutz gilt weiter (409 `kundenraum_gesperrt`). |
+
+**Alte entscheidende Person (W83, Anpassung an W78 F4).** Über die Zeit einer Leitung entscheidet in NEU nur eine andere Leitung
+oder Planung, deren Person und persönlicher Zugang mit zweitem Faktor seit mindestens 30 Tagen bestehen. Das Werkzeug richtet
+dafür l2 ein: In Phase 1 richtet l2 den zweiten Faktor über `/api/anmelden` ein. Nach Phase 1, bei gestopptem Server und vor der
+Sicherung, werden in der Wegwerfablage drei Werte zurückdatiert: `angelegt` des Codes und `aktiviert` des Faktors um 60 Tage,
+`angelegtAm` der Person auf 2020-01-01. Das geschieht mit den Bibliotheken des alten Stands, wie in `pruefungen/entscheidende-alt.mjs`. Die
+geprüften Daten-Eigenschaften bleiben bestehen: Das Kennzeichen `selbstfreigabe` übersteht ALT→NEU→ALT→NEU, und NEU zählt es im
+Abschluss. Hinzu kommt die Prüfung, dass die von NEU geschriebene Korrektur nach dem Rückweg erhalten bleibt.
 
 ### Was jeder Phasenwechsel prüft
 
@@ -258,6 +266,20 @@ Annahme für den Rollback: Das Bild `5a1dca7b` wird wieder gestartet. `data/` un
 ### Nicht sicher oder mit Einschränkung
 
 - **R9-Zählung:** Abschlüsse, die ALT während des Rückwegs setzt, haben keine Zahl `selbstfreigaben` (Befund 3). Wird der Vermerk gebraucht, den Monat nach dem erneuten Deploy in NEU wiederöffnen und abschließen.
+- **Verhaltensänderung F1/F4 – nach einem Rollback gelten die alten Regeln wieder (bewusst so).** Das sind Regeln der
+  Fachlogik, keine Datenformate. Deshalb prüft ALT sie nach einem Rückweg nicht, und Daten gehen dabei nicht verloren. Das
+  W68-Werkzeug belegt es in Phase 2 bis 4. Betroffen sind diese Fälle:
+  - **F4 Selbstkorrektur:** Eine Leitung oder Planung korrigiert ihre eigene Ist-Zeit, entscheidet über einen eigenen
+    Korrekturantrag oder bestätigt eigene Zeit über den Speicherweg. In NEU gibt das 403 `SELBSTKORREKTUR`, in ALT 200 mit dem
+    Kennzeichen `selbstfreigabe`. NEU zählt diese Kennzeichen im nächsten Abschluss.
+  - **F4 alte entscheidende Person:** Über die Zeit von Leitung und Planung entscheidet in NEU nur, wessen Person und
+    persönlicher Zugang mit zweitem Faktor seit mindestens 30 Tagen bestehen; sonst 403 `ENTSCHEIDENDE_NEU`. Dasselbe gilt
+    für die Klärung im Ein-Personen-Betrieb (Betreiberfreigabe) und für die Datenrettungsfreigabe, die fail-closed ist. ALT
+    kennt beides nicht.
+  - **F1 Monatsabschluss:** Ein Abschluss über einen Platzhalter, einen Code ohne Merkmal oder eine Sitzung ohne Person gibt
+    in NEU 403 `ABSCHLUSS_PERSON_FEHLT`. ALT nimmt ihn an.
+  - **Nach dem erneuten Deploy** gelten die neuen Regeln wieder, ohne Migration. Was ALT in der Zwischenzeit angenommen hat,
+    bleibt gespeichert und gekennzeichnet. Wird ein Vermerk gebraucht, den Monat in NEU wiederöffnen und abschließen.
 - **Regeln, die ALT nicht kennt, prüft ALT nicht.** Das betrifft die ohne Schalter wirksamen Regeln aus R9 (403 für Platzhalter und Zweitidentität) und die Preisversion. Während des Rückwegs gelten die Regeln von live. Daten gehen dabei nicht verloren.
 - **`CENTRIC_LOHN_FREIGABE_PERSON`** (live aus): ALT übergeht das Widerrufbuch `lohnfreigabe-widerruf.json` und das Einzelrecht.
   - Ein Widerruf, den NEU dort eingetragen hat, wirkt in ALT nicht.
