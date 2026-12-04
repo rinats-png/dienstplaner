@@ -27,11 +27,20 @@ Rahmen seit 03.12. 16:45 (Betreiber): ein dauerhaft arbeitender Sonnet-Worker, b
 
 | Nr | Modell | Auftrag | Status |
 |---|---|---|---|
-| 15 | sonnet | E-6-Rest: Moduleinstellungen, Anlagen, Kennzahlen | fertig, im Hauptstand |
-| 16 | sonnet | Website-Überarbeitung mit Hallmark (drei Reviewrunden) | fertig, im Hauptstand (813555b9), Auslieferung wartet auf Betreiber-sudo |
-| 17 | sonnet | E7-W Low L1–L4 und Testschwächen | fertig, Zweig `w17/e7w-nachbesserung`, dunkel, wartet auf Betreiberentscheidung |
-| 18 | sonnet | Z10-Sperrgründe | fertig, im Hauptstand; WR-4 braucht Entscheidung |
-| – | opus | E7-W-Sicherheitsreview, Designreview mit Nachprüfung | fertig |
+| 19–41 | sonnet | Nacht 03./04.12., siehe Bericht 0700 | fertig, im Hauptstand |
+| 42 | sonnet | Sicherungsskripte VPS: Diff, Gleichlauf-Nachweis, Ablaufblatt (Entscheidung 04.12. Nr. 10) | läuft |
+| 43 | sonnet | E-8 Zugangserneuerung vorbereiten, Generalprobe, Telefonblatt (Nr. 13, hohe Priorität) | läuft |
+
+Reihenfolge danach (Entscheidungen 04.12.):
+1. Paketbeschreibungen an den Umfang anpassen (Nr. 13).
+2. E7-W Rückruf nach Nr. 1 ausrichten und integrieren (dunkel; `w20`/`w17`).
+3. S7 nach Nr. 8 (`w21`).
+4. P18-13 E2E mit der W-1-Ausnahme (Nr. 3).
+5. P18-11 (a) Hinweis statt Sperre (Nr. 5).
+6. P18 Nr. 4.
+7. wcag-matrix als CI-Pflichtjob (Nr. 9).
+8. S-6 Verschlüsselung vorbereiten, Ablauf Schlüsselverwahrung, befüllte synthetische Wiederherstellungsprobe (Nr. 10/11).
+
 Produktionsänderungen: nur der Koordinator.
 
 ## Funktionsübersicht
