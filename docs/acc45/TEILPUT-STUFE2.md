@@ -78,3 +78,25 @@ Sperre nicht.
 - **Nicht ohne Risiko:** die Stempelprüfung für Monate überspringen, die mit dem Gespeicherten identisch sind (≈ 40 % weniger).
   Wegen Löschfrist und Stichtag braucht das den Orakel-Test, also gehört es zu C.
 - Nachweis danach: `werkzeug/wp48-messung.mjs --abnahme` (Spalte Schleife) und die Gleichwertigkeitsprüfungen (`pruefung:wp48-teilweg`).
+
+## 5. W128: erster Schritt von A umgesetzt (setImmediate an den Phasengrenzen)
+- **Sperre:** Die Raumsperre gibt es schon. Sie umfasst im Handler Lesen, Prüfen und Schreiben (`raumsperre.mjs:157`,
+  `daten.mjs:1954`); Stempeln (`2775`), Wiederherstellen (`5313`) sowie `bestandSchreiben` und `teileSchreiben` (`bestand.mjs:587`,
+  `1071`) reihen sich dort ein. Die Kette hatte schon vorher echte `await`s unter der Sperre. Eine neue Sperre und ein neuer
+  Schalter sind deshalb nicht nötig; der Rückweg ist der Code davor, das Datenformat ist unverändert.
+- **Code:** `server/lib/nachgeben.mjs`, 7 × `await nachgeben()` in `daten.mjs` (nach dem Lesen, je Betrieb vor Stempel- und
+  Ist-Prüfung, vor dem Zusammenführen, nach der Stempelsicherung, vor und nach der Gestalt).
+- **Prüfung** `pruefungen/w128-teilput-haeppchen.test.js` (8 Tests, in `pruefung:wp48-teilweg`): Phasengrenzen über einen
+  setImmediate-Zähler (vorher rot), gleichzeitige Teil-PUTs bzw. Teil-PUT + Stempel bzw. Voll-PUT + Stempel (beide gespeichert oder
+  sauberer 409), dieselbe Folge mit und ohne Freigabe: Antworten und Bestand byte-gleich.
+- **Messung lokal** (`wp48-messung --abnahme`, 20 Läufe, gleicher Rechner wie W122, je vorher → nachher):
+
+| Zelle | Schleife max | Teil-PUT p95 | Teil-PUT Median | B max | B Median |
+|---|---|---|---|---|---|
+| 150 × 36 | 1803 → 725 ms | 2730 → 2667 ms | 2304 → 2275 ms | 2445 → 2508 ms | 194 → 462 ms |
+| 400 × 36 | 5641 → 2319 ms | 8395 → 8686 ms | 7687 → 8134 ms | 7550 → 7983 ms | 453 → 527 ms |
+
+  Die längste Blockade sinkt um etwa 60 %. p95 bleibt im Rauschen; das Ziel < 200 ms ist nicht erreicht. **Ehrlich:** Die
+  Antwortzeit von B (anderer Betrieb) sinkt **nicht**. Eine Anfrage von B braucht mehrere Runden der Ereignisschleife und wartet
+  in jeder Runde auf den nächsten Block von A (bis 2,3 s), insgesamt also etwa die Dauer von A. Das hilft erst mit Häppchen von
+  wenigen Millisekunden in den Schleifen (zweiter Schritt von A) oder mit C.

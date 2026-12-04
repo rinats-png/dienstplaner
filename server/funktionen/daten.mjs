@@ -60,6 +60,7 @@ import "../lib/schichtmodell-wirkung.mjs";
 import { vollsichtSchichtmodelle, schichtfolgeFuerSicht, abweichungenTeilrollen } from "../lib/schichtfolge-teilrollen.mjs";
 import { ABSCHLUSS_SEGMENT_AKTIONEN, ABSCHLUSS_VERSUCHE, abschlussAuswahl, abschlussTeile } from "../lib/abschluss-segmentweise.mjs";
 import { loeschlaufRecht, loeschlaufFormFehler, loeschlaufVorbereiten, ohneWirkung } from "../lib/loeschlauf.mjs";
+import { nachgeben } from "../lib/nachgeben.mjs";
 import { TEILWEG_FORMAT, teileFormFehler, teileAnwenden, teileVersionen, sichtBetrieb, beruehrteVersionen, rumpfAbdruck, anfragePruefen, anfrageMerken, anfragenAufraeumen } from "../lib/teilweg.mjs";
 import { bestandLesen, bestandLesenStreng, bestandKernLesenStreng, bestandLesenAuswahlStreng, bestandSchreiben, teileSchreiben, raumBelegt, unterRaumsperre, unveraenderteScherben,
   bestandSchnappschussAuswahl, standUnveraendert, SPERRE_ZEITGRENZE, SPERRE_GESTOPPT, BESTAND_UNLESBAR, wirkungsbeginnBeobachten } from "../lib/bestand.mjs";
@@ -1955,6 +1956,10 @@ async function behandeln(req, context, ctx) {
            übernimmt sie für unveränderte Scherben (gelesen: jetzt). Der Teilweg schreibt mit dem eben gelesenen Stand
            (etag = jetzt.stand) und liest kein zweites Mal: kein Lesecache, keine Kopie des ganzen Bestands. */
         const jetzt = await bestandLesenStreng(store, s.bestand, { segmente: true, ...(teilweg ? { merken: false } : {}) });
+        /* W128 (TEILPUT-STUFE2.md, Variante A): An jeder Phasengrenze der Kette die Ereignisschleife freigeben
+           (lib/nachgeben.mjs) — andere Betriebe im Prozess warten nicht mehr auf den ganzen Block. Am Ergebnis ändert das
+           nichts; die Raumsperre hält weiter Lesen, Prüfen und Schreiben zusammen (Prüfung w128-teilput-haeppchen). */
+        await nachgeben();
 
         /* WP-48.3: virtueller Rumpf unter der Sperre (2.3 Schritte 2–6). Epoche anders (Wiederherstellen,
            Wiederanlauf) oder ein Bestand ohne Epoche → NEU_LADEN, kein Abgleich je Zelle. Ein einziger
@@ -2093,6 +2098,7 @@ async function behandeln(req, context, ctx) {
           return !!f && typeof f === "object" && !Array.isArray(f) && Object.prototype.hasOwnProperty.call(f, k);
         };
         for (const [id, gesendet] of gesendetNachId) {
+          await nachgeben();                                                // W128: Phasengrenze
           const w = stempelWiderspruch(altNachId.get(id) || null, gesendet, voll ? stempelO : { ...stempelO, sichtbar: sichtbarIn(id) });
           if (w) {
             /* WP-16b: Der Schlüssel (Person|Tag) steht nicht im Text der Spur; der Tag steht im eigenen Feld (nur
@@ -2106,6 +2112,7 @@ async function behandeln(req, context, ctx) {
              Speichern nicht — sie bestätigt eine andere Person (Korrekturantrag bzw. Zeitbestätigung). Eigen: dieselbe Person
              oder eine Zweitidentität (Personalnummer); ein Zugang ohne Person: jede Person, die Anträge entscheiden darf. */
           if (voll) {
+            await nachgeben();                                              // W128: Phasengrenze
             const altSE = altNachId.get(id) || null;
             const ichSE = s.person !== null && s.person !== undefined && String(s.person) !== "" ? s.person : null;
             const personenSE = new Map(((altSE && Array.isArray(altSE.personen)) ? altSE.personen : []).filter((p) => p && typeof p === "object").map((p) => [String(p.id), p]));
@@ -2142,6 +2149,7 @@ async function behandeln(req, context, ctx) {
           }
         }
 
+        await nachgeben();                                                  // W128: Phasengrenze
         /* Grundlage ist der gespeicherte Stand, nicht der übermittelte. Eine
            eingeschränkte Rolle kann damit nichts überschreiben, was sie beim
            Lesen gar nicht bekommen hat. */
@@ -2333,6 +2341,7 @@ async function behandeln(req, context, ctx) {
           if (stempelVerworfen) await protokoll("schreiben", ks, "stempel-verworfen",
             `${stempelVerworfen} Einträge jenseits der Aufbewahrungsfrist aus einer älteren Kopie nicht übernommen`, wer);
         }
+        await nachgeben();                                                  // W128: Phasengrenze
 
         /* Entwurfsmodell, Nachweis (Review W10 I-3, Koordinator 2026-12-03): Rückwirkende Änderungen an veröffentlichten Tagen
            (vor heute, über den PUT frei) hängen an die Version einen Verlaufseintrag „nachtrag“ — gleiche Version, keine
@@ -2486,7 +2495,9 @@ async function behandeln(req, context, ctx) {
             text: personalnummerText(pnr), etag: etag ?? null }, 409);
         }
 
+        await nachgeben();                                                  // W128: Phasengrenze
         const form = pruefeGestalt(zuSchreiben, { vorher: jetzt ? jetzt.bestand : null });
+        await nachgeben();                                                  // W128: Phasengrenze
         if (!form.ok) {
           await protokoll("schreiben", ks, "abgewiesen", `Gestalt: ${form.grund}`, wer);
           return antwort({ fehler: "Der Stand sieht unvollständig aus.",
