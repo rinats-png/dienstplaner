@@ -109,3 +109,78 @@ export async function seedVorab(page) {
     const t = page.locator(zu).first(); if (await t.count()) await t.click().catch(() => {});
   }
 }
+
+/* W108: Situation je Ansicht (nur erfundene Daten, nur Wegwerfserver). Stellt genau den Datenzustand her, den die Referenz
+   zeigt, nur für die Aufnahme dieser einen Ansicht; danach setzt situationZurueck den Bestand auf den Stand davor zurück
+   (PUT des gemerkten Bestands, Gleichheit wird geprüft), damit keine andere Ansicht davon berührt wird. Kein Produktcode:
+   derselbe PUT /api/bestand wie die Oberfläche; was der Server ablehnt, bleibt aus (Status steht im Protokoll).
+     43 Telefon Heute: die angemeldete Beschäftigte hat heute einen Dienst (Referenz: dunkle Dienstkarte mit Einstempeln), und der
+        laufende Monat ist freigegeben wie im Demo-Bestand. Der Testserver läuft auf der Abnahmeuhr (e2e/zeitbasis.mjs, 14.11.),
+        der Browser auf der echten Uhr; ohne Freigabe gilt der Browser-Tag für die Beschäftigte als Entwurf und ihr Dienst fehlt.
+   Gemessen und verworfen (W108): 01 Ablauf (Betrieb vor der ersten Freigabe) — der Server lehnt das Entfernen von Freigabe,
+   Zeiten und Vorgängen ab (403 „Keine Schreibberechtigung“); 14 Schichtfolge (Wochenmuster der Referenz) — 403 „Eine Regel
+   lässt diese Änderung nicht zu“ (die Fachprüfung des Betriebs sperrt das Muster); 33 Belastbarkeit — die Referenz zeigt
+   ein kleines Team mit 0–3 tragbaren Ausfällen, der Demo-Betrieb hat 86 Personen: 14 erfundene Urlaube in einer Woche senkten
+   die Säulen nur auf 6–11 (Messwert unverändert 19,4 %); mehr hieße, die Zahl des Produkts auf das Bild hinzurechnen. */
+export const SITUATIONEN = ["43"];
+
+export async function situation(page, nr) {
+  if (!SITUATIONEN.includes(nr)) return null;
+  const r = await page.evaluate(async (nr) => {
+    const t = sessionStorage.getItem("centric:token");
+    const kopf = { "content-type": "application/json", authorization: `Bearer ${t}` };
+    const d = await (await fetch("/api/bestand", { headers: kopf })).json();
+    const vorher = JSON.stringify(d.bestand);
+    const iso = (x) => x.toISOString().slice(0, 10);
+    const jetzt = Date.now();
+    const heute = iso(new Date(jetzt));
+    /* Dieselbe Auswahl wie e2e/global-setup.mjs für den Zugang „mitarbeiter“ (erste aktive Beschäftigte im Schichtdienst). */
+    const ma = d.bestand.mandanten[0].personen.filter((p) => p.rolle === "mitarbeiter" && p.status !== "inaktiv" && p.imSchichtdienst !== false);
+    const versuche = [];
+    if (nr === "43") {
+      for (const dienst of ["S", "F", "N"]) {
+        const x = JSON.parse(vorher);
+        const xm = x.mandanten[0];
+        xm.abweichungen = { ...xm.abweichungen, [`${ma[0].id}|${heute}`]: dienst };
+        const ym = heute.slice(0, 7);
+        if (!(xm.freigaben || {})[ym]) xm.freigaben = { ...xm.freigaben, [ym]: { stand: 1, zeit: new Date(jetzt - 6048e5).toLocaleString("de-DE"), durch: "Ines Sommer" } };
+        versuche.push([dienst, x]);
+      }
+    }
+    let status = null, fehler = null, gesetzt = null, etag = d.etag;
+    for (const [was, x] of versuche) {
+      const p = await fetch("/api/bestand", { method: "PUT", headers: kopf, body: JSON.stringify({ bestand: { ...x, session: null }, etag }) });
+      status = p.status;
+      if (p.status === 200) { gesetzt = was; break; }
+      try { const j = await p.json(); fehler = j.fehler || j.text || j.code || null; } catch { /* leer */ }
+      etag = (await (await fetch("/api/bestand", { headers: kopf })).json()).etag;
+    }
+    return { nr, status, gesetzt, fehler: fehler && String(fehler).slice(0, 160), vorher };
+  }, nr);
+  page.__w108Vorher = r.vorher; delete r.vorher;
+  console.log("Situation:", JSON.stringify(r));
+  await page.reload();
+  await page.waitForSelector(".kopfleiste, .m-tabs", { timeout: 30000 });
+  await page.waitForTimeout(800);
+  return r;
+}
+
+export async function situationZurueck(page) {
+  const vorher = page.__w108Vorher; page.__w108Vorher = null;
+  if (!vorher) return null;
+  const r = await page.evaluate(async (vorher) => {
+    const t = sessionStorage.getItem("centric:token");
+    const kopf = { "content-type": "application/json", authorization: `Bearer ${t}` };
+    const d = await (await fetch("/api/bestand", { headers: kopf })).json();
+    const p = await fetch("/api/bestand", { method: "PUT", headers: kopf,
+      body: JSON.stringify({ bestand: { ...JSON.parse(vorher), session: null }, etag: d.etag }) });
+    const n = await (await fetch("/api/bestand", { headers: kopf })).json();
+    const gleich = JSON.stringify(n.bestand.mandanten[0]) === JSON.stringify(JSON.parse(vorher).mandanten[0]);
+    return { status: p.status, gleich };
+  }, vorher);
+  console.log("Situation zurück:", JSON.stringify(r));
+  await page.reload();
+  await page.waitForSelector(".kopfleiste, .m-tabs", { timeout: 30000 });
+  await page.waitForTimeout(800);
+  return r;
+}
