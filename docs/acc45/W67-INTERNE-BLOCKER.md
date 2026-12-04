@@ -17,7 +17,7 @@ Sicherheits- oder Rechtebezug ist mit **[S]** markiert; diese Punkte prüft Opus
 | R9 | Selbstauskunft | WP-15 REVIEW | Der Prüfauftrag F15-2 lautet: Umgehen gekennzeichnete Stempelkorrekturen unbemerkt die Freigabesicherheit? Befund und Behebung stehen unten. | S | keine | **erledigt (W67)** **[S]** |
 | R10 | Regelwerk, Vorgaben | WP-I4 | Die Entscheidungen 1.1, 1.3 und 1.5 sind gebaut (Teil 3). Offen: Für Regelarten ohne Beispielfälle („Anteil mit Merkmal“), Zählregeln mit Grenze über 31 und Muster „höchstens in Folge“ besteht der Pflicht-Testlauf nicht, solche Vorgaben sind also nicht aktivierbar. Die Betriebsratssicht wartet auf die rechtliche Rückmeldung. | M | keine (Beispielfälle); Betreiber (Betriebsratssicht) | **Beispielfälle erledigt (W67)**; Rest extern |
 | R12 | Planer: Vorschlag | RECHENPOOL_FREIGABE vorläufig; WP-I7 | Die Kapazitätsgrenzen kommen erst nach einer Messung auf einer produktionsnahen Umgebung (FREIGABE OFFEN). | M | Produktion | offen |
-| R13 | Planer: Verbessern | WP-I9 | PR-C (Oberfläche, eingehängt) ist erledigt, C7 (Folge vor dem Schritt) auch. Offen: der Weg „eigenen Plan trotzdem“ über `bestaetigungen.mjs` (Sammelbestätigung 4.3), Übernahme und Rücknahme im Browser gegen den Testserver, die Messung an einem großen Betrieb und die Betreiberfragen (Varianten, BR/SV-Sicht). | M | keine (trotzdem-Weg, E2E); Produktion (Messung); Betreiber | geplant |
+| R13 | Planer: Verbessern | WP-I9 | PR-C (Oberfläche, eingehängt) ist erledigt, C7 (Folge vor dem Schritt) auch. Offen: der Weg „eigenen Plan trotzdem“ über `bestaetigungen.mjs` (Sammelbestätigung 4.3), Übernahme und Rücknahme im Browser gegen den Testserver, die Messung an einem großen Betrieb und die Betreiberfragen (Varianten, BR/SV-Sicht). | M | keine (trotzdem-Weg, E2E); Produktion (Messung); Betreiber | **trotzdem-Weg erledigt (W67)**; Rest extern, lokale E2E offen |
 | R14 | Planer-Aggregate | fachliche Abnahme offen | Die fachliche Abnahme der Budgets eigener Vorgaben fehlt. | – | Betreiber (Fach) | Blocker auf extern nachgezogen |
 | S1 | Speichern | WP-48-GB | Der Befund ist behoben (#271, #365, #374); die e2e-Suite läuft ohne `workers: 1`. Offen sind die Produktfragen P2-9, P2-20 und P2-32 (Tourzustand im Kern) sowie ein unabhängiges Review. | S | Betreiber; Review | offen |
 | S2 | Teilspeicherung | Messung WP-48.9 | Die Messung auf Staging (400 × 36) ist offen. | M | Produktion | offen |
@@ -26,7 +26,7 @@ Sicherheits- oder Rechtebezug ist mit **[S]** markiert; diese Punkte prüft Opus
 | B2 | Auskunft Art. 15 | WP-19-B6 | Die Berichtigung nach Art. 16 bei ausgeschaltetem Modul wartet auf die Entscheidung von Betreiber und Datenschutz; bis dahin keine Codeänderung (Paketnotiz). | S | Betreiber | Blocker auf extern nachgezogen **[S]** |
 | B5 | Server-Sicherungen | WP-28b | Befund 6 ist behoben (#100, #110, #362). Offen ist der Nachlauf S2/S5 (E-20), der einen Handstart durch den Betreiber braucht. | S | Betreiber | Blocker auf extern nachgezogen |
 
-Ohne Abhängigkeit umsetzbar sind R9 (erledigt), R10 (Beispielfälle, erledigt) und R13 (trotzdem-Weg, E2E). Alle anderen hängen an Betreiber, Produktion, Design oder an einer Statusfrage des Koordinators.
+Ohne Abhängigkeit umsetzbar sind R9 (erledigt), R10 (Beispielfälle, erledigt) und R13 (trotzdem-Weg erledigt; lokale Browser-E2E offen). Alle anderen hängen an Betreiber, Produktion, Design oder an einer Statusfrage des Koordinators.
 
 ## R9 (WP15-F15-2) – Befund und Behebung **[S]**
 
@@ -68,3 +68,22 @@ Ohne Abhängigkeit umsetzbar sind R9 (erledigt), R10 (Beispielfälle, erledigt) 
 - Zwei bestehende Tests nahmen „quoteMit“ als Beispiel für „ohne bestehbaren Test“. Sie nehmen jetzt „verhaeltnis“ (weiter ohne Beispiel); die Abweisung selbst prüfen sie unverändert (`intelligence-vorgaben-teil3`, `intelligence-vorgaben-wege`).
 
 **Bezug zu Rechten:** Die Funktion betrifft Schreibrechte nur mittelbar (Aktivieren mit `org.edit`). An Rechten und Schutzregeln ändert sich nichts; das Aufwandsbudget je Anfrage gilt weiter.
+
+## R13 (WP-I9) – Weg „eigenen Plan trotzdem übernehmen“
+
+**Befund:**
+- Der Weg ist funktional gebaut:
+  - „Alle ablehnen“ lässt den Plan unverändert und protokolliert die Ablehnung.
+  - Speichern und Freigeben laufen über die Bestätigungsfrage mit Sammelbestätigung (`src/App.jsx`, Plan-Warnen 4.3; die Freigabe ist immer möglich).
+- Die Fläche „Plan verbessern“ nannte diesen Weg aber nicht.
+
+**Behebung:**
+- Ein Absatz unter dem Hinweis zur Ablehnung (`VERBESSERN_TEXTE.trotzdem`).
+- Kein neuer Knopf, keine neue Komponente, keine Änderung an Rechten oder Schreibwegen.
+- Test: `pruefungen/w67-verbessern-trotzdem.test.js` (3 Tests, vor dem Code 3 rot).
+
+**Offen:**
+- Messung an einem großen Betrieb: braucht eine produktionsnahe Umgebung.
+- Betreiberfragen: Varianten, BR/SV-Sicht.
+- Übernahme und Rücknahme im Browser sind live belegt (W32 P5). Eine lokale Testserver-E2E dazu fehlt noch. Sie wäre Regressionsschutz, kein Funktionsrest. Dafür bräuchte es einen eigenen Seed-Raum mit sicherem Vorschlag (`e2e/planer-testumgebung.mjs`, `e2e/planer-seed.mjs`).
+- `blockerArt` ist deshalb jetzt extern. Ob die lokale E2E als interner Rest zählen soll, entscheidet der Koordinator.
