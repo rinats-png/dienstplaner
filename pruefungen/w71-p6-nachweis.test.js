@@ -10,14 +10,16 @@ import path from "node:path";
 
 const FELD = "schichtmodellWirkungAb";
 const NW = "schichtmodellWirkungNachweis";
-const OPT = { wirksam: true, stichtag: "2027-01-01", heute: "2026-12-03", durch: "Planung Test", jetzt: "2026-12-03T09:00:00.000Z" };
+const OPT = { wirksam: true, stichtag: "2027-01-01", heute: "2026-12-03", durch: "Planung Test", jetzt: "2026-12-03T09:00:00.000Z",
+  raum: "w71n-rein", freigabe: () => "2027-01-01" };   // W71 P6 (1): festgeschrieben wird nur ein freigegebener Betrieb
 const betrieb = (id, extra = {}) => ({ id, name: `Betrieb ${id}`, personen: [], schichtmodelle: [], ...extra });
 
 let SW, B, A, basis;
 const env = { w: undefined, ab: undefined, daten: undefined };
 const wirksam = (an) => {
-  if (an) { process.env.CENTRIC_SCHICHTMODELL_WIRKUNG = "true"; process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB = "2027-01-01"; }
-  else { delete process.env.CENTRIC_SCHICHTMODELL_WIRKUNG; delete process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB; }
+  if (an) { process.env.CENTRIC_SCHICHTMODELL_WIRKUNG = "true"; process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB = "2027-01-01";
+    process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE = "w71n-weg/b1=2027-01-01,w71n-beob/b1=2027-01-01"; }   // P6 (1)
+  else { delete process.env.CENTRIC_SCHICHTMODELL_WIRKUNG; delete process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB; delete process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE; }
 };
 beforeAll(async () => {
   env.w = process.env.CENTRIC_SCHICHTMODELL_WIRKUNG; env.ab = process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB; env.daten = process.env.CENTRIC_DATEN;
@@ -44,11 +46,11 @@ describe("W71 P6 (3): Nachweis beim Festschreiben (wer, wann, Grundlage)", () =>
     expect(aus.mandanten[0][FELD]).toBe("2027-03-01");
     expect(aus.mandanten[0][NW]).toEqual({
       am: "2026-12-03T09:00:00.000Z", durch: "Planung Test",
-      grundlage: { stichtag: "2027-01-01", beobachtungstag: "2026-12-03", letzterGeschuetzterMonat: { monat: "2027-02", arten: ["freigegeben"] },
+      grundlage: { stichtag: "2027-01-01", freigabe: "2027-01-01", beobachtungstag: "2026-12-03", letzterGeschuetzterMonat: { monat: "2027-02", arten: ["freigegeben"] },
         wirkungsbeginn: "2027-03-01" },
     });
     expect(aus.mandanten[1][NW]).toEqual({ am: "2026-12-03T09:00:00.000Z", durch: "Planung Test",
-      grundlage: { stichtag: "2027-01-01", beobachtungstag: "2026-12-03", letzterGeschuetzterMonat: null, wirkungsbeginn: "2027-01-01" } });
+      grundlage: { stichtag: "2027-01-01", freigabe: "2027-01-01", beobachtungstag: "2026-12-03", letzterGeschuetzterMonat: null, wirkungsbeginn: "2027-01-01" } });
     /* Ohne Angabe „wer“: ausdrücklich unbekannt, nie leer. */
     const ohne = SW.wirkungsbeginnFestschreiben(alt, alt, { ...OPT, durch: undefined });
     expect(ohne.mandanten[1][NW].durch).toBe("unbekannt");
@@ -107,7 +109,7 @@ describe("W71 P6 (3): Nachweis beim Festschreiben (wer, wann, Grundlage)", () =>
     const nw = { am: "2026-12-01T00:00:00.000Z", durch: "A", grundlage: { stichtag: "2027-01-01", beobachtungstag: "2026-12-01", letzterGeschuetzterMonat: null, wirkungsbeginn: "2027-01-01" } };
     const u = SW.wirkungsbeginnUebersicht({ mandanten: [betrieb("b1", { [FELD]: "2027-01-01", [NW]: nw }), betrieb("b2", { [FELD]: "2027-01-01" })] },
       { wirksam: true, stichtag: "2027-01-01", heute: "2026-12-03" });
-    expect(u[0]).toEqual({ id: "b1", name: "Betrieb b1", stand: "festgeschrieben", wirkungsbeginn: "2027-01-01", nachweis: nw });
+    expect(u[0]).toEqual({ id: "b1", name: "Betrieb b1", stand: "festgeschrieben", wirkungsbeginn: "2027-01-01", freigabe: null, nachweis: nw });
     expect(u[1].nachweis).toBeNull();
   });
 });

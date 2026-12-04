@@ -22,6 +22,8 @@ import { mkdtemp, mkdir, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createHash } from "node:crypto";
+import { imWirkungsRaum } from "../server/lib/wirkungsraum.mjs";
+
 
 const tagNach = (s, n) => { const [y, m, d] = s.split("-").map(Number); return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10); };
 const tageVon = (von, bis) => { const aus = []; for (let d = von; d <= bis; d = tagNach(d, 1)) aus.push(d); return aus; };
@@ -51,6 +53,11 @@ const person = (id, zuordnungen, extra = {}) => ({ id, vorname: "V", nachname: i
   urlaubsanspruch: 30, zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }],
   ...(zuordnungen ? { schichtmodellZuordnungen: zuordnungen } : {}), ...extra });
 const zu = (id, modellId, gueltigAb, gueltigBis = null, versatz = 0) => ({ id, modellId, gueltigAb, gueltigBis, versatz });
+/* W71 P6 (1): Freigabe je Betrieb (CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE) — die Räume und Betriebe dieser Prüfungen. Reine
+   Aufrufe bekommen Raum und Freigabe ausdrücklich (FREI). Ohne Freigabe wird nichts festgeschrieben (w71-p6-freigabe.test.js). */
+const E9_FREIGABEN = ["e9f-raum/b1", "e9f-teilweg/b1", "e9m-beob/b1", "e9m-beob/b2", "e9m-altbestand/b1", "e9m-altbestand-aus/b1", "x/f", "e9-rein/f"]
+  .map((k) => `${k}=2027-01-01`).join(",");
+const FREI = { raum: "e9-rein", freigabe: () => "2027-01-01" };
 
 /* ======================================================================== */
 describe("W. Stichtag am Server: Erster eines Monats, frühestens 2027-01-01 (E-9)", () => {
@@ -341,8 +348,9 @@ describe("F. Laufzeitsperre: Wirkungsbeginn je Betrieb, beim ersten Wirksamwerde
   const FELD = "schichtmodellWirkungAb";
   const env = { w: undefined, ab: undefined, daten: undefined };
   const wirksam = (an, ab = "2027-01-01") => {
-    if (an) { process.env.CENTRIC_SCHICHTMODELL_WIRKUNG = "true"; process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB = ab; }
-    else { delete process.env.CENTRIC_SCHICHTMODELL_WIRKUNG; delete process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB; }
+    if (an) { process.env.CENTRIC_SCHICHTMODELL_WIRKUNG = "true"; process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB = ab;
+      process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE = E9_FREIGABEN; }   // W71 P6 (1): nur freigegebene Betriebe wirken
+    else { delete process.env.CENTRIC_SCHICHTMODELL_WIRKUNG; delete process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB; delete process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE; }
   };
   beforeAll(async () => {
     env.w = process.env.CENTRIC_SCHICHTMODELL_WIRKUNG; env.ab = process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB; env.daten = process.env.CENTRIC_DATEN;
@@ -387,18 +395,21 @@ describe("F. Laufzeitsperre: Wirkungsbeginn je Betrieb, beim ersten Wirksamwerde
   });
 
   it("Server: ein festgeschriebener Wirkungsbeginn gilt, auch wenn später Monate freigegeben wurden; ohne ihn (oder ungültig) gesperrt (M-6)", () => {
-    expect(SW.wirkungsbeginnServer(mit("b", { freigaben: { "2027-05": { stand: 1 } }, [FELD]: "2027-02-01" }), "2027-01-01")).toBe("2027-02-01");
+    /* W71 P6 (1): nur ein freigegebener Betrieb; ohne Freigabe (Liste leer) gesperrt, auch mit festgeschriebenem Wert. */
+    const frei = { raum: "e9-rein", freigabe: () => "2027-01-01" };   // Opus W71: Freigabe je Raum UND Betrieb
+    expect(SW.wirkungsbeginnServer(mit("b", { freigaben: { "2027-05": { stand: 1 } }, [FELD]: "2027-02-01" }), "2027-01-01", frei)).toBe("2027-02-01");
+    expect(SW.wirkungsbeginnServer(mit("b", { freigaben: { "2027-05": { stand: 1 } }, [FELD]: "2027-02-01" }), "2027-01-01")).toBe(false);
     /* M-6 (W10 zu d47ced57): je Betrieb fail-closed — noch nicht festgeschrieben oder unlesbar heißt keine Wirkung (false),
        nie ein still berechneter Wert. Festgeschrieben wird bei der ersten Beobachtung (Abschnitt M). */
-    expect(SW.wirkungsbeginnServer(mit("b", { freigaben: { "2027-05": { stand: 1 } } }), "2027-01-01")).toBe(false);
-    expect(SW.wirkungsbeginnServer(mit("b", { freigaben: { "2027-05": { stand: 1 } }, [FELD]: "kaputt" }), "2027-01-01")).toBe(false);
-    expect(SW.wirkungsbeginnServer(mit("b", { [FELD]: null }), "2027-01-01")).toBe(false);
+    expect(SW.wirkungsbeginnServer(mit("b", { freigaben: { "2027-05": { stand: 1 } } }), "2027-01-01", frei)).toBe(false);
+    expect(SW.wirkungsbeginnServer(mit("b", { freigaben: { "2027-05": { stand: 1 } }, [FELD]: "kaputt" }), "2027-01-01", frei)).toBe(false);
+    expect(SW.wirkungsbeginnServer(mit("b", { [FELD]: null }), "2027-01-01", frei)).toBe(false);
     expect(SW.wirkungsbeginnServer(undefined, "2027-01-01")).toBe("2027-01-01");
     expect(SW.wirkungsbeginnServer(mit("b", {}), null)).toBeNull();
   });
 
   it("festschreiben (rein): aus dem ALTEN Stand; unveränderlich; ohne Wirkung nie neu gesetzt; Eingaben unverändert", () => {
-    const opt = { wirksam: true, stichtag: "2027-01-01", heute: "2026-12-03" };
+    const opt = { wirksam: true, stichtag: "2027-01-01", heute: "2026-12-03", ...FREI };
     const alt = { mandanten: [mit("b1", { freigaben: { "2027-02": { stand: 1 } } }), mit("b2", { [FELD]: "2027-04-01" }), mit("b3", {})] };
     /* Zwischen Kopie und Einschalten gibt b1 den März frei; der Client schickt erfundene Werte für b2 und b3. */
     const neu = { mandanten: [mit("b1", { freigaben: { "2027-02": { stand: 1 }, "2027-03": { stand: 1 } } }),
@@ -481,8 +492,9 @@ describe("M. M-6 (W10 zu d47ced57): je Betrieb fail-closed, erster Beobachtungst
   const FELD = "schichtmodellWirkungAb";
   const env = { w: undefined, ab: undefined, daten: undefined };
   const wirksam = (an, ab = "2027-01-01") => {
-    if (an) { process.env.CENTRIC_SCHICHTMODELL_WIRKUNG = "true"; process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB = ab; }
-    else { delete process.env.CENTRIC_SCHICHTMODELL_WIRKUNG; delete process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB; }
+    if (an) { process.env.CENTRIC_SCHICHTMODELL_WIRKUNG = "true"; process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB = ab;
+      process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE = E9_FREIGABEN; }   // W71 P6 (1): nur freigegebene Betriebe wirken
+    else { delete process.env.CENTRIC_SCHICHTMODELL_WIRKUNG; delete process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB; delete process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE; }
   };
   beforeAll(async () => {
     env.w = process.env.CENTRIC_SCHICHTMODELL_WIRKUNG; env.ab = process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB; env.daten = process.env.CENTRIC_DATEN;
@@ -537,13 +549,18 @@ describe("M. M-6 (W10 zu d47ced57): je Betrieb fail-closed, erster Beobachtungst
     const fest = { ...betrieb([p]), id: "f", [FELD]: "2027-01-01" };
     const kaputt = { ...betrieb([p]), id: "k", [FELD]: "2027-13-01" };
     const tage = ["2027-02-02", "2027-02-03"];
-    expect(tage.every((d) => FP.planDienst(fest, p, d) === "F")).toBe(true);
-    expect(tage.some((d) => FP.planDienst(offen, p, d) !== "F")).toBe(true);
-    expect(tage.some((d) => FP.planDienst(kaputt, p, d) !== "F")).toBe(true);
+    /* Opus W71: die Laufzeit prüft Raum UND Betrieb; der Raum kommt aus der Anfrage (hier: Raum „e9-rein“, Freigabe „e9-rein/f“). */
+    imWirkungsRaum("e9-rein", () => {
+      expect(tage.every((d) => FP.planDienst(fest, p, d) === "F")).toBe(true);
+      expect(tage.some((d) => FP.planDienst(offen, p, d) !== "F")).toBe(true);
+      expect(tage.some((d) => FP.planDienst(kaputt, p, d) !== "F")).toBe(true);
+    });
+    /* Ohne Raum der Anfrage: auch der festgeschriebene Betrieb gesperrt. */
+    expect(tage.some((d) => FP.planDienst(fest, p, d) !== "F")).toBe(true);
   });
 
   it("festschreiben: Beobachtungstag zählt; ein gespeicherter ungültiger Wert bleibt (gesperrt, nie neu berechnet)", () => {
-    const opt = { wirksam: true, stichtag: "2027-01-01", heute: "2027-02-15" };
+    const opt = { wirksam: true, stichtag: "2027-01-01", heute: "2027-02-15", ...FREI };
     const alt = { mandanten: [mit("b1", {}), mit("b2", { [FELD]: "kaputt" }), mit("b3", { freigaben: { "2027-04": { stand: 1 } } })] };
     const neu = { mandanten: [mit("b1", {}), mit("b2", { [FELD]: "2027-01-01" }), mit("b3", { freigaben: { "2027-04": { stand: 1 } } })] };
     expect(SW.wirkungsbeginnFestschreiben(alt, neu, opt).mandanten.map((x) => x[FELD])).toEqual(["2027-03-01", "kaputt", "2027-05-01"]);
@@ -611,11 +628,14 @@ describe("M. M-6 (W10 zu d47ced57): je Betrieb fail-closed, erster Beobachtungst
 
   it("/einrichten zeigt den Wirkungsbeginn je Betrieb (Stand festgeschrieben, offen mit Vorschau, ungültig)", async () => {
     const st = SW.wirkungsbeginnUebersicht({ mandanten: [mit("b1", { name: "Eins", [FELD]: "2027-02-01" }), mit("b2", { name: "Zwei" }),
-      mit("b3", { name: "Drei", [FELD]: "x" })] }, { wirksam: true, stichtag: "2027-01-01", heute: "2027-01-20" });
+      mit("b3", { name: "Drei", [FELD]: "x" })] }, { wirksam: true, stichtag: "2027-01-01", heute: "2027-01-20", ...FREI });
     expect(st).toEqual([
-      { id: "b1", name: "Eins", stand: "festgeschrieben", wirkungsbeginn: "2027-02-01", nachweis: null },   // W71 P6 (3): ohne Nachweis null
-      { id: "b2", name: "Zwei", stand: "offen", wirkungsbeginn: null, vorschau: "2027-02-01" },
-      { id: "b3", name: "Drei", stand: "ungueltig", wirkungsbeginn: null },
+      { id: "b1", name: "Eins", stand: "festgeschrieben", wirkungsbeginn: "2027-02-01", freigabe: "2027-01-01", nachweis: null },   // W71 P6 (3): ohne Nachweis null
+      /* W71 P6 (1)/(2): Freigabe je Betrieb; Vorprüfung für den offenen, freigegebenen Betrieb — der Januar läuft schon, der
+         Freigabestichtag passt nicht (frühestens Februar), festgeschrieben würde der Februar (Vorschau); die Person rechnete an den vergangenen Januartagen anders (1). */
+      { id: "b2", name: "Zwei", stand: "offen", wirkungsbeginn: null, freigabe: "2027-01-01", vorschau: "2027-02-01",
+        vorpruefung: { ab: "2027-01-01", zulaessig: true, fruehester: "2027-02-01", konflikte: [], personen: 1, begrenzt: false, passt: false } },
+      { id: "b3", name: "Drei", stand: "ungueltig", wirkungsbeginn: null, freigabe: "2027-01-01" },
     ]);
     const ein = await readFile(path.resolve(import.meta.dirname, "../server/funktionen/einrichten.mjs"), "utf8");
     expect(ein).toMatch(/pfad === "wirkungsbeginn"/);

@@ -48,6 +48,21 @@ export const DUNKEL_ZUGAENGE = Object.freeze({
   betreiber: [null, "betreiber", 0], betreiberFaktor: [null, "betreiber", 0],
 });
 
+/* W73 P6 (3): eigener Raum, den bis zum Test niemand liest (der erste GET /api/bestand unter Wirkung schriebe den Wirkungsbeginn
+   als „erste Beobachtung“ fest). Die Leitung schreibt dort zuerst; der Nachweis muss „Name (Rolle)“ aus der Sitzung nennen. */
+export const W73_RAUM = "e2e-dunkel-w73";
+export const W73_LEITUNG = Object.freeze({ schluessel: "w73leitung", person: "lw", name: "E2E w73leitung" });
+/** Bestand des W73-Raums — deterministisch, damit die Spec ohne Lesen (ohne Beobachtung) denselben Stand schreiben kann. */
+export function w73Bestand(baueLeerenBetrieb, personenAngleichen) {
+  const g = baueLeerenBetrieb({ name: "Probehaus Wirkung", branche: "pflege", email: "e2e-w73@example.invalid", land: "HE", raum: "e2e" });
+  const m = g.mandanten[0];
+  m.id = "m-w73"; m.status = "aktiv"; m.name = "Probehaus Wirkung"; m.seit = "2026-09-01"; delete m.laeuftAb;
+  m.personen = [{ id: W73_LEITUNG.person, vorname: "Probeperson", nachname: "Wirkungsleitung", rolle: "leitung", status: "aktiv",
+    eintritt: "2020-01-01", zugehoerigkeit: [{ einheitId: m.einheiten[0].id, ab: "2020-01-01" }], wochenstunden: 39, bereich: "ALLE", qualifikationen: [] }];
+  g.version = 9;
+  delete g.session;
+  return personenAngleichen(g);
+}
 const AM = "2026-11-05T09:00:00.000Z";
 const person = (id, vorname, nachname, rolle, e1, extra = {}) => ({ id, vorname, nachname, rolle, status: "aktiv", eintritt: "2020-01-01",
   zugehoerigkeit: [{ einheitId: e1, ab: "2020-01-01" }], wochenstunden: 39, bereich: "ALLE", qualifikationen: [], ...extra });
@@ -127,6 +142,11 @@ export function dunkelBestand(baueLeerenBetrieb, f) {
 
 /* ------------------------------ Kindprozess ------------------------------ */
 async function seedSchreiben() {
+  /* W73: Der Seed schreibt wie ein Bestand von vor dem Einschalten der Planwirkung — sonst schriebe schon er den Wirkungsbeginn
+     samt Nachweis („E2E-Seed“) fest, und weder die erste Beobachtung noch der erste Schreibvorgang der Leitung käme zum Zug.
+     Nur in diesem Kindprozess; der Server bekommt die Schalter unverändert. */
+  delete process.env.CENTRIC_SCHICHTMODELL_WIRKUNG;
+  delete process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB;
   const ziel = seedZielPruefen(process.env, { tmpdir, realpath: (p) => realpathSync(p), liste: (p) => readdirSync(p) });
   if (!ziel.ok) throw new Error(`Seed nur in einen frischen Wegwerf-Datenordner des Seeds (${ziel.grund}).`);
   const { baueLeerenBetrieb } = await import("../server/lib/leerbetrieb.mjs");
@@ -155,6 +175,14 @@ async function seedSchreiben() {
     await kontoSchreiben(store, ablageSchluessel(code), { name: `E2E ${k}`, bestand: DUNKEL_RAUM, rolle, person: pid, betrieb, mandantId: g.mandanten[betrieb].id,
       demo: false, gruppe: null, hinweis: null, angelegt: pid ? AM : "2026-09-02T08:00:00.000Z" });
     codes[k] = code;
+  }
+  /* W73: Raum für den Nachweis des Wirkungsbeginns (ohne Wirkung geschrieben; Wirkung hat nur der Server). */
+  await B.bestandSchreiben(store, W73_RAUM, w73Bestand(baueLeerenBetrieb, G.personenAngleichen), { durch: "E2E-Seed (synthetisch)" });
+  {
+    const c = planerCode();
+    await kontoSchreiben(store, ablageSchluessel(c), { name: W73_LEITUNG.name, bestand: W73_RAUM, rolle: "leitung", person: W73_LEITUNG.person,
+      betrieb: 0, mandantId: "m-w73", demo: false, gruppe: null, hinweis: null, angelegt: AM });
+    codes[W73_LEITUNG.schluessel] = c;
   }
   /* W72: pf3 — persönlicher Code mit eingerichtetem Faktor (beides seit ALT) und ein eigenes Konto mit bestätigter Adresse (seit ALT),
      aktive Mitgliedschaft in Betrieb B. Der Code von pf3 wird nicht gebraucht und nicht ausgegeben. */

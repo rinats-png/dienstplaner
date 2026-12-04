@@ -645,13 +645,13 @@ async function bestandSchreibenGesperrt(store, raum, neuerBestandRoh, {
   if (kernMeta && neuerBestand && Array.isArray(neuerBestand.mandanten)) {
     const kernAlt = await streng("Kern", () => store.get(kernSchluessel(raum), { type: "json" }));
     merk.alt = kernAlt;
-    neuerBestand = wirkungsbeginnFestschreiben(kernAlt, neuerBestand, { durch: nachweisWer });
+    neuerBestand = wirkungsbeginnFestschreiben(kernAlt, neuerBestand, { durch: nachweisWer, raum });
   } else {
     /* L-16 (W10): Ohne Kern kann ein unzerlegter Altbestand (bestand:<raum>) liegen — er ist dann der gespeicherte Stand.
        Nur ein wirklich leerer Raum (Rücksicherung, erstes Anlegen) behält einen gültigen mitgebrachten Wert. */
     const altbestand = await streng("Altbestand", () => store.get(ALT(raum), { type: "json" }));
     merk.alt = altbestand;
-    neuerBestand = wirkungsbeginnFestschreiben(altbestand || null, neuerBestand, { durch: nachweisWer });
+    neuerBestand = wirkungsbeginnFestschreiben(altbestand || null, neuerBestand, { durch: nachweisWer, raum });
   }
   let zNeu = zerlegen(neuerBestand);
   let abdNeu = abdrueckeVon(zNeu, info);
@@ -1076,7 +1076,7 @@ export function wirkungsbeginnBeobachten(store, raum) {
     let kernRoh;
     try { kernRoh = await store.getWithMetadata(kernSchluessel(raum), { type: "json" }); } catch (e) { throw unlesbar(raum, "Kern", e); }
     if (!kernRoh || !istObjekt(kernRoh.data)) return { geschrieben: false };
-    if (wirkungsbeginnFestschreiben(kernRoh.data, kernRoh.data) === kernRoh.data) return { geschrieben: false };
+    if (wirkungsbeginnFestschreiben(kernRoh.data, kernRoh.data, { raum }) === kernRoh.data) return { geschrieben: false };
     const r = await teileSchreibenGesperrt(store, raum, {}, { erwarteterStand: kernRoh.metadata?.stand,
       erwarteteEpoche: kernRoh.metadata?.epoche, durch: "Wirkungsbeginn der Schichtmodelle (erste Beobachtung)" });
     return r && r.ok ? { geschrieben: true, stand: r.stand } : { geschrieben: false, offen: true };
@@ -1115,7 +1115,7 @@ async function teileSchreibenGesperrt(store, raum, teile, { erwarteterStand, erw
   const neuerStand = stand + 1;
   const zeit = new Date().toISOString();
   /* Wirkungsbeginn je Betrieb (E-9): wie im vollen Weg aus dem gespeicherten Kern übernommen oder festgeschrieben. */
-  const kernNeu = wirkungsbeginnFestschreiben(kernRoh.data, kern || kernRoh.data, { durch, jetzt: zeit });
+  const kernNeu = wirkungsbeginnFestschreiben(kernRoh.data, kern || kernRoh.data, { durch, jetzt: zeit, raum });
   const abdNeu = { ...abd, kern: kernAbdruck(kernNeu) };
   let geschrieben = abdNeu.kern !== abd.kern ? 1 : 0;
   /** @type {Array<{art: "setzen"|"loeschen", schluessel: string, wert?: any, metadata?: object}>} */

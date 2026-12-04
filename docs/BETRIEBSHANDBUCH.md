@@ -106,6 +106,7 @@ steht in [.env.example](../.env.example). Werte mit Geheimnischarakter stehen ni
 | `CENTRIC_LOHN_AUSNAHME_GESETZLICH` | Ausnahmeweg nach Nr. 8 für Betriebe mit **genau einer** freigabeberechtigten Person (Recht der Lohnexport-Bestätigung, nicht ausgetreten, nicht anonymisiert; der Server zählt beim Abschluss am frischen Stand). Nur beim Abschluss einer Korrekturrevision nach dem Lohnexport, deren Anlass bei `korrektur-beginnen` „gesetzlich“ war; gezählt wird gegen die beim Korrekturbeginn festgehaltene Liste (`korrektur.freigabeBerechtigte`, nur mit Schalter) **und** den heutigen Stand, beide müssen genau die abschließende Person nennen. Mit Schalter gilt der Rang in der Personenpflege (Austritt oder Anonymisierung gleich- und höherrangiger Personen nur von oben, W10 M-15) auch ohne zweite Freigabe: `aktion: "abschliessen"` mit `ohneZweiteFreigabe: true` (genau true) und `ohneZweiteFreigabeGrund` (20–500 Zeichen). Abgewiesen: anderer Anlass 409 `AUSNAHME_NUR_GESETZLICH` (ein Anlass im Rumpf des Abschlusses zählt nicht), weitere berechtigte Person 409 `ZWEITE_FREIGABE_MOEGLICH`, Mitwirkung eines Zugangs ohne Personenkennung 403, eigene Lohnzeilen der abschließenden Person in der Differenz 409 `AUSNAHME_EIGENE_ZEILEN`, Begründung fehlt oder Länge falsch 422; beim ersten Export nie. Protokoll: die Begründung steht genau einmal, im Abschlussereignis des Verlaufs (`ohneZweiteFreigabe: { anlass, grund }`); Korrektur (`korrektur.ohneZweiteFreigabe`) und Exportereignis verweisen mit `verlauf: <Kennung>` darauf; Spur ohne Grund; der Korrekturexport trägt `ohneZweiteFreigabe: true, ausnahme: "gesetzlich"`. Die bestätigte Fassung bleibt unverändert in `revisionen`, geschlossen wird eine neue Revision. Aus: die Angabe ändert nichts, die Freigabe einer zweiten Person bleibt Pflicht. **Vor produktiver Aktivierung gesonderte sicherheitliche und fachliche Prüfung.** | aus |
 | `CENTRIC_SCHICHTMODELL_WIRKUNG` | Planwirkung der Schichtmodelle je Person (IMP-6, ENTSCHEIDUNGSLISTE P2-4 Punkt 6): An, rechnet die Planrechnung je Person und Tag mit dem zugeordneten Modell (Wechsel am Folgetag, eigene Zykluslänge und eigener Versatz, Lücke ohne Dienst, Überschneidung „uneindeutig“). Nur genau `true` schaltet ein. Aus: Planrechnung byte-gleich wie ohne Modelle. **Stand PR 2 (Verdrahtung): verbunden — `true` wirkt** auf die Planrechnung des Servers (Stempel, Selbstauskunft, Fachprüfung, Schutzrechnung samt Auslöser bei geänderten Modellen/Zuordnungen, Ersatzvorschlag) und, über `schichtmodellWirkung: true` im `GET /api/bestand`, auf die Oberfläche der Rollen mit vollständiger Sicht (Planung, Leitung, Kundenrolle: Plan, Aktionen, Urlaubskonto, Änderungen gegenüber der Freigabe, Hinweis in Aushang/Monatsplan/Lagebild). **Nur zusammen mit `CENTRIC_SCHICHTMODELL_WIRKUNG_AB=JJJJ-MM-TT`** (Stichtag, P2-27 Variante B): Die Wirkung gilt nur für Tage ab diesem Tag, davor rechnet alles wie bei AUS; fehlt der Stichtag oder ist er kein Kalendertag, wirkt `true` nicht (fail-closed, Warnung unter `/einrichten/umgebung`). Stichtag frühestens auf den Tag nach dem Einschalten setzen und danach nicht vorziehen. Gebaut: Sicht der Teilrollen (#436), P2-26 A (Wiederherstellen mit Bericht), P2-25 C (Auskunft), P2-27 B (Stichtag). Offen: P2-28 (Teilzeit im eigenen Modell, `teilzeitProfil`), P2-24 (b), P2-29 bis P2-31. Einschalten nur mit Betreiberfreigabe, danach „Clients neu laden“; vorher die Vorprüfung `wirkungsVorpruefung` (abweichende vergangene, freigegebene oder abgeschlossene Tage) ansehen (`docs/acc45/IMP-6-MEHRFACHMODELLE.md`, Abschnitt „Planwirkung“) | aus | ja (auskommentiert) |
 | `CENTRIC_SCHICHTMODELL_WIRKUNG_AB` | Stichtag der Planwirkung (IMP-6, P2-27 Variante B), Format `JJJJ-MM-01` (E-9, 2026-12-03): nur der **Erste eines Monats, frühestens 2027-01-01**; jeder andere Wert gilt als ungültig. `CENTRIC_SCHICHTMODELL_WIRKUNG=true` wirkt nur mit einem zulässigen Wert hier. Je Betrieb gilt dessen **Wirkungsbeginn** = max(Stichtag, Erster des Monats nach seinem letzten abgeschlossenen, freigegebenen oder veröffentlichten Monat), beim ersten Schreiben unter Wirkung vom Server festgeschrieben und danach unveränderlich (Abschnitt 8); davor rechnet alles wie bei AUS. Auch die Vorprüfung `wirkungsVorpruefung` und die Klärungsliste zählen nur Tage ab dem Wirkungsbeginn. Fehlt der Wert oder ist er unzulässig, wirkt der Schalter nicht (fail-closed, Warnung unter `/einrichten/umgebung` mit Grund). Nach dem Einschalten nicht mehr ändern. `GET /api/bestand` meldet den Wirkungsbeginn des eigenen Betriebs als `schichtmodellWirkungAb` | leer (keine Wirkung) | ja (auskommentiert) |
+| `CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE` | Freigabe der Planwirkung je Betrieb (W71 P6 (1), fail-closed): Einträge `<Raum>/<Betrieb>=JJJJ-MM-01`, getrennt durch Komma. Nur genannte Betriebe werden festgeschrieben und wirken; fehlt die Liste, wirkt die Planwirkung in keinem Betrieb. Es gilt der spätere Stichtag von `…_AB` und Eintrag (Monatserster, frühestens 2027-01-01). Abschnitt „Freigabe je Betrieb“ unten. |
 | `CENTRIC_KI_BR_PAUSE` | Betriebsrat darf die Intelligence-Funktionen seines Betriebs pausieren (WP-I16, Betreiberentscheidung P2-8 Variante A): An, kann der Betriebsrat über `PUT /api/bestand` genau die Pause **setzen** (`einstellungen.kiSteuerung.pause`), nie aufheben; Aufheben kann nur die Leitung (mit dem Stempel der gesehenen Pause). Die Leitung kann außerdem unabhängig von diesem Schalter eine eigene, getrennte Pause (`leitungPause`) setzen und aufheben; sie überschreibt die Pause des Betriebsrats nie, und ihr Aufheben beseitigt sie nicht. Die Konten-Sperre unten löst nur die Betriebsrat-Pause aus. Nur genau `true` schaltet ein. Aus (Vorgabe): die Pause setzt der Betriebsrat nicht (403 wie bisher); er kann nur die Pausierung bei der Leitung **verlangen** (A-6, 03.12.2026: `kiSteuerung.pauseVerlangen`, Mitteilung an die Leitung, die selbst entscheidet; nichts pausiert von allein). Seine Sicht trägt nur den Wahrheitswert `brPauseWirkt`. Bei aktiver Betriebsrat-Pause lassen sich Betriebsrat-Zugänge nicht anlegen, ändern, entfernen oder zurückziehen (`zugang-sperren`, auch „alle des Betriebs“; Ausnahme: der Betreiber darf kompromittierte Betriebsrat-Zugänge als Sicherheitssperre auch bei aktiver Pause sperren, protokolliert) und nicht über Einladungen oder `POST /api/zugaenge` neu anlegen; das gilt auch ohne diesen Schalter. **Die Antwort „ja“ auf die Frage nach Betriebsrat/Personalrat/MAV setzt auch bei Schalter AUS eine Leitung-Pause (`leitungPause`), keine Betriebsrat-Pause — sie pausiert Intelligence, löst diese Konten-Sperre aber nicht aus** (Betreiberentscheidung 2026-11-26); die Leitung hebt sie auf. **Bei Schalter AUS gibt es damit für neue Bestände keinen Auslöser der Konten-Sperre mehr** (nur Altbestand und unlesbarer Pausenstand sperren weiter); das gehört in die rechtliche Prüfung. Eine früher durch „ja“ gesetzte Pause (Altbestand in `pause`) wirkt unverändert als Betriebsrat-Pause weiter, bis die Leitung sie aufhebt. Die normale Dienstplanung läuft weiter. **Stand: gebaut und getestet, nicht freigegeben** — produktive Rechte und Wiederaktivierungsregeln erst nach rechtlicher Prüfung. |
 | `CENTRIC_IMPORT_ADRESSRAUM_KB` | Import-Parser (IMP-2): Adressraum-Limit (`ulimit -v`, in KB) für den Kindprozess, der hochgeladene Tabellendateien liest; begrenzt auch Speicher außerhalb des JS-Heaps (Heap selbst: 256 MB). **Wirkt nur unter Linux** (Docker-Image); unter Windows/macOS (Entwicklung) gibt es kein Adressraum-Limit. Werte über 4194304 (4 GB) werden auf 4 GB geklemmt, ungültige Werte führen zur Vorgabe, beides mit Warnung im Protokoll. `0` schaltet das Limit aus, ebenfalls mit Warnung bei jedem Parser-Lauf — nur für Ausnahmefälle (z. B. wenn Node unter dem Limit nicht startet). Lässt sich das Limit nicht setzen, wird die Datei nicht verarbeitet (fail closed). Dass Node im Zielbild (`node:22-alpine`) unter der Vorgabe startet und das Limit greift, ist erst mit dem Linux-Test `H1 (nur Linux) …` in `pruefungen/import-parser.test.js` nachgewiesen; dieser Test ist noch nicht auf Linux gelaufen (docs/acc45/IMPORT-VERTRAG.md §4, docs/acc45/IMP-2-NACHWEIS.md §11) | 1500000 | ja (auskommentiert) |
 | `CENTRIC_AUFRAEUMEN` | täglicher Löschlauf abgelaufener Testbetriebe; `aus` schaltet ab — **und mit ihm den Datenschutzlauf** (gleicher Block) | an | ja (auskommentiert) |
@@ -153,6 +154,31 @@ darf nicht `/opt/apps/centric-dienstplanung/.env` sein). **Achtung:** Die Probe 
 Das Passwort wird nur zur Laufzeit gelesen und nie ausgegeben; die `.env` des Probecontainers ist deshalb wie die der
 Produktion zu schützen (Rechte 600, nach der Probe löschen). Ein Wechsel des Passworts betrifft Produktion und Probe.
 | `REDIS_REST_URL`, `REDIS_REST_TOKEN` | atomare Bremse über Instanzen | aus (Ablage + Prozess) | ja |
+
+### Schalter mit anderer Werteform
+
+Schalter gelten nur bei genau `true`. Ausnahmen lesen eine andere Werteform. Die Liste ist dieselbe wie
+`NICHT_BOOLESCHE_SCHALTER` in `server/lib/schalter.mjs` und `werteform` in `docs/acc45/RELEASE-SCHALTER.json`
+(gepinnt in `pruefungen/w71-schalter-ausnahmen.test.js`). Neu in W71: `CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE`.
+
+| Variable | Werteform |
+|---|---|
+| `CENTRIC_HILFE_ASSISTENT` | aus | suche | an (Vorgabe aus) |
+| `CENTRIC_KONTOWIEDERHERSTELLUNG` | genau 1 (sonst aus) |
+| `CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE` | Liste <raum>/<betrieb>=JJJJ-MM-01, getrennt durch Komma oder Leerraum; leer, unbelegt oder ungültig = kein Betrieb |
+| `CENTRIC_MAILBESTAETIGUNG` | aus | angebot | pflicht (Vorgabe aus) |
+| `CENTRIC_DATENSCHUTZLAUF` | aus | vorschau | an (Vorgabe vorschau) |
+| `CENTRIC_PRUEFLINK` | genau ja (sonst aus) |
+| `CENTRIC_TESTRAUM_MAIL` | ja (getrimmt, Kleinschreibung; sonst aus) |
+| `CENTRIC_PROBECONTAINER` | genau ja (sonst aus) |
+| `CENTRIC_ZUSTELL_SPERREN_AUFHEBEN` | ja (getrimmt, Kleinschreibung; sonst aus) |
+| `CENTRIC_KETTE_AUS` | genau 1 schaltet die Kette ab (sonst an) |
+| `CENTRIC_AUFRAEUMEN` | an | aus (Vorgabe an; nur aus schaltet ab) |
+| `CENTRIC_UEBERWACHUNG` | an | aus (Vorgabe an; nur aus schaltet ab) |
+| `CENTRIC_ZUSTELL_TAKT` | an | aus (Vorgabe an; nur aus schaltet ab) |
+| `CENTRIC_ZWEIFAKTOR_PFLICHT` | genau 1 (getrimmt; sonst aus, in der Produktion immer an) |
+| `CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT` | genau 1 (getrimmt; sonst aus) |
+| `CENTRIC_BETREIBER_ZWEIFAKTOR_PFLICHT` | genau 1 (getrimmt; sonst aus) |
 
 ### Überwachung (WP-05, [BETRIEB-UEBERWACHUNG.md](BETRIEB-UEBERWACHUNG.md))
 
@@ -696,7 +722,24 @@ und Stand:
 - `offen`: noch nicht beobachtet; bei eingeschalteter Wirkung mit der Vorschau des Werts, der heute festgeschrieben würde,
 - `ungueltig`: gesperrt.
 
-Die Abfrage liest nur und schreibt nichts fest.
+Die Abfrage liest nur und schreibt nichts fest. Seit W71 nennt sie je Betrieb auch `freigabe` (Stichtag aus
+`CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE` oder `null`) und für freigegebene, offene Betriebe die `vorpruefung`.
+
+**Freigabe je Betrieb** (W71 P6 (1), fail-closed). `CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE` nennt die Betriebe, in denen die
+Planwirkung gilt: Einträge `<Raum>/<Betrieb>=JJJJ-MM-01`, getrennt durch Komma. Nur genannte Betriebe werden festgeschrieben
+und wirken; alle anderen rechnen wie AUS, auch wenn `CENTRIC_SCHICHTMODELL_WIRKUNG=true` gesetzt ist. Fehlt die Liste, wirkt
+die Planwirkung in keinem Betrieb. Es gilt der spätere Stichtag von `…_AB` und Eintrag. Beispiel nach der Betreiberentscheidung
+vom 03.12. („01.02.2027 nur Prüfbetrieb A“): `CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE=<Raum A>/<Betrieb A>=2027-02-01`.
+Ein entfernter Eintrag sperrt den Betrieb wieder; sein festgeschriebener Beginn bleibt gespeichert. `/einrichten/umgebung`
+warnt bei leerer Liste und bei ungültigen Einträgen. Die Freigabe gilt für Raum **und** Betrieb: Zur Laufzeit zählt der Raum
+der Anfrage (`server/lib/wirkungsraum.mjs`); dieselbe Betriebskennung in einem anderen Raum bleibt gesperrt. Ein mitgebrachter
+Beginn (Rücksicherung in einen anderen Raum, Raumkopie, Import) wird nur übernommen, wenn der Eintrag für diesen Raum besteht,
+und wirkt frühestens ab dem Stichtag des Eintrags (der spätere von festgeschriebenem Beginn und Eintrag).
+
+**Vorprüfung je Betrieb** (W71 P6 (2)). `GET /einrichten/wirkungsvorpruefung?bestand=<Raum>&betrieb=<Kennung>[&ab=JJJJ-MM-01]`
+(mit Verwalterschlüssel) prüft einen Betrieb vor seinem Eintrag in die Liste: zulässig, frühester Beginn, Konflikte (geschützte
+Monate ab dem Stichtag, mit Art), Zahl der Personen, deren Plan sich an geschützten Tagen änderte, und `passt`. Nur lesend, nur
+Zahlen und Monate.
 
 **Vorprüfung auf einer Datenkopie** (nur lesend, nie gegen Livedaten):
 
@@ -714,7 +757,8 @@ Wirkung in den betroffenen Betrieben automatisch später (Laufzeitsperre).
 **Einschalten.**
 
 1. Sicherung ziehen (Rückweg).
-2. In der `.env` `CENTRIC_SCHICHTMODELL_WIRKUNG_AB=<Stichtag>` und `CENTRIC_SCHICHTMODELL_WIRKUNG=true` setzen. Dann den Container
+2. In der `.env` `CENTRIC_SCHICHTMODELL_WIRKUNG_AB=<Stichtag>`, `CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE=<Raum>/<Betrieb>=<Stichtag>`
+   (nur Betriebe mit `passt` aus der Vorprüfung je Betrieb) und `CENTRIC_SCHICHTMODELL_WIRKUNG=true` setzen. Dann den Container
    neu erzeugen (`docker compose up -d --force-recreate`).
 3. `/einrichten/umgebung` darf keine Warnung zum Stichtag zeigen.
 4. Deploy-Hinweis „Clients neu laden“ geben.

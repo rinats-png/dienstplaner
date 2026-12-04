@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "hinweis": "Klassen ALLER CENTRIC_*-Namen im Server-Code (REL-1, Gate G3). werkzeug/release-pruefung.mjs sucht jeden Namen CENTRIC_… in server/ und server.mjs des Kandidaten; ein Name ohne Eintrag hier ist NO-GO, bis er klassifiziert ist (fail-closed). Klassen: schalter-aus = Funktion mit Vorgabe AUS, in keiner Release-Vorlage aktiv (erlaubt sind nur Aus-Werte und sicherWerte); standard-an = läuft ohne Eintrag, nur sicherWerte zulässig (Abschalten ist Wartung, nicht Auslieferung); sicher-aktiv = schärft Sicherheit, darf an sein; freigabepflichtig = darf nur an sein, wenn die Freigabedatei ihn in freigegebeneSchalter mit Grund nennt; konfiguration = Wert, Grenze oder Geheimnis, kein Schalter. Werte werden wie im Server getrimmt und klein geschrieben verglichen.",
+  "hinweis": "Klassen ALLER CENTRIC_*-Namen im Server-Code (REL-1, Gate G3). werkzeug/release-pruefung.mjs sucht jeden Namen CENTRIC_… in server/ und server.mjs des Kandidaten; ein Name ohne Eintrag hier ist NO-GO, bis er klassifiziert ist (fail-closed). Klassen: schalter-aus = Funktion mit Vorgabe AUS, in keiner Release-Vorlage aktiv (erlaubt sind nur Aus-Werte und sicherWerte); standard-an = läuft ohne Eintrag, nur sicherWerte zulässig (Abschalten ist Wartung, nicht Auslieferung); sicher-aktiv = schärft Sicherheit, darf an sein; freigabepflichtig = darf nur an sein, wenn die Freigabedatei ihn in freigegebeneSchalter mit Grund nennt; konfiguration = Wert, Grenze oder Geheimnis, kein Schalter. Werte werden wie im Server getrimmt und klein geschrieben verglichen. Feld werteform: nur bei Schaltern, die NICHT genau true lesen (Ausnahmen; Liste NICHT_BOOLESCHE_SCHALTER in server/lib/schalter.mjs, gepinnt in pruefungen/w71-schalter-ausnahmen.test.js).",
   "variablen": {
     "CENTRIC_DEMO": {
       "klasse": "schalter-aus",
@@ -48,6 +48,7 @@
     },
     "CENTRIC_HILFE_ASSISTENT": {
       "klasse": "schalter-aus",
+      "werteform": "aus | suche | an (Vorgabe aus)",
       "quelle": "server/lib/schalter.mjs (aus | suche | an)"
     },
     "CENTRIC_SCHICHTMODELL_PFLEGE": {
@@ -102,36 +103,48 @@
       "klasse": "konfiguration",
       "quelle": "server/lib/schalter.mjs (Stichtag der Planwirkung, P2-27 B; JJJJ-MM-TT; ohne gültigen Wert wirkt CENTRIC_SCHICHTMODELL_WIRKUNG nicht)"
     },
+    "CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE": {
+      "klasse": "schalter-aus",
+      "werteform": "Liste <raum>/<betrieb>=JJJJ-MM-01, getrennt durch Komma oder Leerraum; leer, unbelegt oder ungültig = kein Betrieb",
+      "quelle": "server/lib/schalter.mjs (W71 P6 (1): Freigabe je Betrieb, Einträge <raum>/<betrieb>=JJJJ-MM-01; fehlt oder leer: Planwirkung in keinem Betrieb, fail-closed)"
+    },
     "CENTRIC_KI_BR_PAUSE": {
       "klasse": "schalter-aus",
       "quelle": "server/lib/schalter.mjs (WP-I16, P2-8 Variante A; nur genau true)"
     },
     "CENTRIC_PRUEFLINK": {
       "klasse": "schalter-aus",
+      "werteform": "genau ja (sonst aus)",
       "quelle": "server/lib/post.mjs (ja)"
     },
     "CENTRIC_KETTE_AUS": {
       "klasse": "schalter-aus",
+      "werteform": "genau 1 schaltet die Kette ab (sonst an)",
       "quelle": "server/lib/kette.mjs (1 = Notfall-Rückfall)"
     },
     "CENTRIC_TESTRAUM_MAIL": {
       "klasse": "schalter-aus",
+      "werteform": "ja (getrimmt, Kleinschreibung; sonst aus)",
       "quelle": "server/lib/testraum.mjs (ja)"
     },
     "CENTRIC_PROBECONTAINER": {
       "klasse": "schalter-aus",
+      "werteform": "genau ja (sonst aus)",
       "quelle": "server/lib/gesund.mjs (ja; nur Kennung für werkzeug/mailprobe-funktionen.py, nie in der Produktion)"
     },
     "CENTRIC_ZUSTELL_SPERREN_AUFHEBEN": {
       "klasse": "schalter-aus",
+      "werteform": "ja (getrimmt, Kleinschreibung; sonst aus)",
       "quelle": "server.mjs (ja, einmalig)"
     },
     "CENTRIC_MAILBESTAETIGUNG": {
       "klasse": "schalter-aus",
+      "werteform": "aus | angebot | pflicht (Vorgabe aus)",
       "quelle": "server/lib/mailbestaetigung.mjs (angebot | pflicht)"
     },
     "CENTRIC_DATENSCHUTZLAUF": {
       "klasse": "schalter-aus",
+      "werteform": "aus | vorschau | an (Vorgabe vorschau)",
       "sicherWerte": [
         "vorschau"
       ],
@@ -151,6 +164,7 @@
     },
     "CENTRIC_KONTOWIEDERHERSTELLUNG": {
       "klasse": "schalter-aus",
+      "werteform": "genau 1 (sonst aus)",
       "quelle": "server/lib/kontowiederherstellung-zugang.mjs (1; nur mit CENTRIC_ABLOESEBUCH=true und prüfbarem Ablösebuch, sonst geschlossen; Betreiber ausgeschlossen, Z10-Nachweis WR-3-NACHWEIS §12)"
     },
     "CENTRIC_KONTOWIEDERHERSTELLUNG_VERTRETUNG": {
@@ -159,6 +173,7 @@
     },
     "CENTRIC_AUFRAEUMEN": {
       "klasse": "standard-an",
+      "werteform": "an | aus (Vorgabe an; nur aus schaltet ab)",
       "sicherWerte": [
         "an"
       ],
@@ -166,6 +181,7 @@
     },
     "CENTRIC_UEBERWACHUNG": {
       "klasse": "standard-an",
+      "werteform": "an | aus (Vorgabe an; nur aus schaltet ab)",
       "sicherWerte": [
         "an"
       ],
@@ -173,6 +189,7 @@
     },
     "CENTRIC_ZUSTELL_TAKT": {
       "klasse": "standard-an",
+      "werteform": "an | aus (Vorgabe an; nur aus schaltet ab)",
       "sicherWerte": [
         "an"
       ],
@@ -184,14 +201,17 @@
     },
     "CENTRIC_ZWEIFAKTOR_PFLICHT": {
       "klasse": "sicher-aktiv",
+      "werteform": "genau 1 (getrimmt; sonst aus, in der Produktion immer an)",
       "quelle": "server/funktionen/einrichten.mjs"
     },
     "CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT": {
       "klasse": "sicher-aktiv",
+      "werteform": "genau 1 (getrimmt; sonst aus)",
       "quelle": "SI-P4"
     },
     "CENTRIC_BETREIBER_ZWEIFAKTOR_PFLICHT": {
       "klasse": "sicher-aktiv",
+      "werteform": "genau 1 (getrimmt; sonst aus)",
       "quelle": "WP-32d"
     },
     "CENTRIC_ABDRUCK_SPEICHER_MAX": {

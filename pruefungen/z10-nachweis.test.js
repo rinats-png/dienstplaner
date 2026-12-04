@@ -331,6 +331,30 @@ describe("(a) Z10 wirksam an: Betreiberkonten und Betreiberbereich vollständig 
        CENTRIC_KONTOWIEDERHERSTELLUNG_VERTRETUNG, dessen Name mit demselben Wort beginnt. */
     const leser = execFileSync("git", ["grep", "-lE", "CENTRIC_KONTOWIEDERHERSTELLUNG([^_A-Z]|$)", "--", "server", "server.mjs"],
       { encoding: "utf8" }).trim().split("\n").filter((d) => !d.includes("graphify-out")).sort();
+    /* W71: schalter.mjs NENNT den Namen nur als Schlüssel der Liste NICHT_BOOLESCHE_SCHALTER (Dokumentation der Werteform),
+       es liest ihn nicht. Zugelassen nur, wenn JEDE Fundstelle dort genau dieser Listeneintrag ist. */
+    if (leser.includes("server/lib/schalter.mjs")) {
+      const { readFileSync } = await import("node:fs");
+      const quelle = readFileSync("server/lib/schalter.mjs", "utf8");
+      const zeilen = quelle.split("\n").filter((z) => /CENTRIC_KONTOWIEDERHERSTELLUNG([^_A-Z]|$)/.test(z));
+      expect(zeilen.length).toBe(1);
+      expect(zeilen[0]).toMatch(/^ {2}CENTRIC_KONTOWIEDERHERSTELLUNG: "[^"]*",?$/);
+      /* Die Zeile steht im Block NICHT_BOOLESCHE_SCHALTER (Object.freeze({ … })), nicht anderswo. */
+      const anfang = quelle.indexOf("export const NICHT_BOOLESCHE_SCHALTER = Object.freeze({");
+      const ende = quelle.indexOf("});", anfang);
+      const stelle = quelle.indexOf(zeilen[0]);
+      expect(anfang).toBeGreaterThan(-1);
+      expect(stelle > anfang && stelle < ende).toBe(true);
+      /* Niemand liest die Umgebung über die Liste: kein process.env[…] in schalter.mjs, und die Liste wird im
+         Server-Code nirgends verwendet außer an ihrer Deklaration. */
+      expect(quelle).not.toMatch(/process\.env\[/);
+      expect(quelle).not.toMatch(/\benv\[/);
+      const nutzer = execFileSync("git", ["grep", "-n", "NICHT_BOOLESCHE_SCHALTER", "--", "server", "server.mjs"], { encoding: "utf8" })
+        .trim().split("\n").filter((z) => !z.includes("graphify-out") && !/^\S+:\d+:\s*(\/\*|\*)/.test(z) && !/AUSNAHMEN|gehört hierher/.test(z));
+      expect(nutzer).toHaveLength(1);
+      expect(nutzer[0]).toMatch(/^server\/lib\/schalter\.mjs:\d+:export const NICHT_BOOLESCHE_SCHALTER = Object\.freeze\(\{$/);
+      leser.splice(leser.indexOf("server/lib/schalter.mjs"), 1);
+    }
     /* einrichten.mjs meldet nur den Stand (Verwalterschlüssel), öffnet nichts. kontowiederherstellung.mjs (Kern) liest
        ihn nur für L4 (E7-W): Die Sonderregeln eines Vertretungsfalls gelten nur, solange der Verlustweg an ist — das
        kann nur einengen, nie etwas öffnen. */

@@ -46,7 +46,7 @@ import { demoAn, teilwegAn, abschlussSegmentweiseAn, abschlussOhneSperreAn, schi
 import { lohnartenSetzen, mehrarbeitFormDunkel, lohnartenEinlass } from "../lib/lohnarten.mjs";
 import { zuschlagsbasisSetzen, zuschlagsbasisDunkel } from "../lib/zuschlagsbasis.mjs";
 import { zuschlagsregelnSetzen, ohneZuschlagsverlauf } from "../lib/zuschlagsregeln.mjs";
-import { wirkungsbeginnServer } from "../lib/schichtmodell-sperre.mjs";
+import { wirkungsbeginnServer, wirkungsRaumMerken } from "../lib/schichtmodell-sperre.mjs";
 /* IMP-6 Planwirkung: Quelle der Planrechnung = CENTRIC_SCHICHTMODELL_WIRKUNG (Vorgabe aus; auch ohne server.mjs). */
 import "../lib/schichtmodell-wirkung.mjs";
 import { vollsichtSchichtmodelle, schichtfolgeFuerSicht, abweichungenTeilrollen } from "../lib/schichtfolge-teilrollen.mjs";
@@ -404,10 +404,13 @@ export default async (req, context) => {
    versucht es erneut. @returns {Promise<boolean>} ob geschrieben wurde */
 const wirkungBeobachtet = new Set();
 async function wirkungsbeginnBeobachtenEinmal(store, raum) {
-  if (wirkungBeobachtet.has(raum)) return false;
+  /* W71 P6 (1): gemerkt je Raum UND Freigabeliste — ein neu freigegebener Betrieb wird beim nächsten Abruf festgeschrieben
+     (im Betrieb ändert sich die Liste nur mit neuem Container; die Abkürzung bleibt so auch ohne Neustart richtig). */
+  const schluessel = `${raum}\0${process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE ?? ""}`;
+  if (wirkungBeobachtet.has(schluessel)) return false;
   try {
     const r = await wirkungsbeginnBeobachten(store, raum);
-    if (!r.offen) wirkungBeobachtet.add(raum);
+    if (!r.offen) wirkungBeobachtet.add(schluessel);
     return r.geschrieben === true;
   } catch { return false; }
 }
@@ -1644,6 +1647,7 @@ async function behandeln(req, context, ctx) {
     /* Wer schreibt? Für den gemeinsamen Schreibpunkt (bestand.mjs): Mitwirkende an einer offenen Korrekturrevision (WP-16c). */
     schreibKontext.enterWith({ person: s.person ?? null });
     if (!s.nurSicherung) ctx.raum = s.bestand;
+    wirkungsRaumMerken(s.nurSicherung ? null : s.bestand);   // W71 Opus 1: Freigabe der Planwirkung je Raum UND Betrieb
     const wer = { rolle: s.rolle, person: s.person, weg: pfad,
       verfahren: req.method, herkunft: herkunft(req), mandantId: s.mandantId || null };
 

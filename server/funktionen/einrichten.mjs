@@ -1,4 +1,5 @@
-import { schichtmodellWirkungAn, schichtmodellWirkungAb, schichtmodellWirkungAbRoh, SCHICHTMODELL_WIRKUNG_FRUEHESTENS } from "../lib/schalter.mjs";
+import { schichtmodellWirkungAn, schichtmodellWirkungAb, schichtmodellWirkungAbRoh, SCHICHTMODELL_WIRKUNG_FRUEHESTENS,
+  schichtmodellWirkungBetriebStichtag } from "../lib/schalter.mjs";
 import { smtpStatus } from "../lib/post-smtp.mjs";
 import { getStore } from "../lib/ablage.mjs";
 import { randomBytes } from "node:crypto";
@@ -11,7 +12,8 @@ import { ablageSchluessel } from "../lib/codes.mjs";
 import { kontoSchreiben, kontoAendern, alleKonten, raumUebersicht } from "../lib/konten.mjs";
 import { bestandLesen, raumBelegt } from "../lib/bestand.mjs";
 import { neueRaumKennung, expliziteKennungFehler } from "../lib/raumkennung.mjs";
-import { wirkungsbeginnUebersicht } from "../lib/schichtmodell-sperre.mjs";
+import { wirkungsbeginnUebersicht, wirkungsVorpruefungBetrieb, wirkungsfreigabeWarnungen } from "../lib/schichtmodell-sperre.mjs";
+import { betriebstag } from "../lib/betriebszeit.mjs";
 import { ROLLEN_VERGEBBAR, rolleVergebbar } from "../lib/rechte.mjs";
 import { betriebFuerNeuenCode, bindungsVorschau } from "../lib/erstbefuellung.mjs";
 import { raumLage, ersteinrichtungVermerken, neueZugaengeErlaubt, KUNDENRAUM_TEXT } from "../lib/kundenraumschutz.mjs";
@@ -45,7 +47,7 @@ const antwort = (d, status = 200) => new Response(JSON.stringify(d, null, 2),
 export default async (req) => {
   const url = new URL(req.url);
   const pfad = url.pathname.replace(/^\/einrichten\/?/, "");
-  if (!["", "verwalter", "umgebung", "uebersicht", "wirkungsbeginn", "bindung", "zweifaktor"].includes(pfad))
+  if (!["", "verwalter", "umgebung", "uebersicht", "wirkungsbeginn", "wirkungsvorpruefung", "bindung", "zweifaktor"].includes(pfad))
     return antwort({ fehler: "Unbekannter Pfad." }, 404);
   if (pfad === "" && req.method !== "POST") return antwort({ fehler: "Nur POST." }, 405);
 
@@ -442,6 +444,8 @@ export default async (req) => {
         ? "CENTRIC_SCHICHTMODELL_WIRKUNG ist gesetzt, aber CENTRIC_SCHICHTMODELL_WIRKUNG_AB fehlt oder ist kein Kalendertag (JJJJ-MM-TT): die Planwirkung ist AUS."
         /* E-9 (2026-12-03): nur der Erste eines Monats, frühestens SCHICHTMODELL_WIRKUNG_FRUEHESTENS. */
         : `CENTRIC_SCHICHTMODELL_WIRKUNG_AB muss der Erste eines Monats sein, frühestens ${SCHICHTMODELL_WIRKUNG_FRUEHESTENS} (Betreiberentscheidung E-9): die Planwirkung ist AUS.`);
+    /* W71 P6 (1): Planwirkung an, aber kein Betrieb freigegeben bzw. ungültige Einträge der Freigabeliste. */
+    warnungen.push(...wirkungsfreigabeWarnungen());
     /* W55: Ablauf des Verwalterzugangs (längster aktiver Schlüssel); ab 21 Tagen vorher ein Hinweis — nie ein Fehler. */
     const verwalterablauf = verwalterAblaufLage(await verwalterListe(s0));
     if (verwalterablauf.hinweis) warnungen.push(verwalterablauf.hinweis);
@@ -493,8 +497,26 @@ export default async (req) => {
       return antwort({ fehler: "Kein gültiger Raumname." }, 400);
     const gelesenW = await bestandLesen(s0, raum);
     if (!gelesenW || !gelesenW.bestand) return antwort({ fehler: "Raum nicht gefunden." }, 404);
+    /* W71 P6 (1)/(2): mit dem Raum — Freigabe je Betrieb, Vorschau und Vorprüfung nur für freigegebene, offene Betriebe. */
     return antwort({ bestand: raum, schalter: schichtmodellWirkungAn(), stichtag: schichtmodellWirkungAb(),
-      betriebe: wirkungsbeginnUebersicht(gelesenW.bestand) });
+      warnungen: wirkungsfreigabeWarnungen(), betriebe: wirkungsbeginnUebersicht(gelesenW.bestand, { raum }) });
+  }
+  /* W71 P6 (2) [S]: Vorprüfung je Betrieb vor dem Eintrag in CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE — nur lesend (kein
+     Festschreiben, keine Beobachtung), nur Zahlen und Monate. ?bestand=<raum>&betrieb=<kennung>[&ab=JJJJ-MM-01] */
+  if (pfad === "wirkungsvorpruefung") {
+    if (req.method !== "GET") return antwort({ fehler: "Nur GET." }, 405);
+    const raum = url.searchParams.get("bestand") || "";
+    if (!/^[a-z0-9][a-z0-9_-]{2,79}$/i.test(raum))
+      return antwort({ fehler: "Kein gültiger Raumname." }, 400);
+    const betriebId = url.searchParams.get("betrieb") || "";
+    const ab = url.searchParams.get("ab");
+    const gelesenV = await bestandLesen(s0, raum);
+    if (!gelesenV || !gelesenV.bestand) return antwort({ fehler: "Raum nicht gefunden." }, 404);
+    const m = (Array.isArray(gelesenV.bestand.mandanten) ? gelesenV.bestand.mandanten : [])
+      .find((/** @type {any} */ x) => x && typeof x === "object" && String(x.id) === betriebId);
+    if (!m) return antwort({ fehler: "Betrieb nicht gefunden." }, 404);
+    return antwort({ bestand: raum, betrieb: betriebId, freigabe: schichtmodellWirkungBetriebStichtag(raum, m.id),
+      vorpruefung: wirkungsVorpruefungBetrieb(m, { ab: ab || null, heute: betriebstag(new Date()) }) });
   }
   if (pfad === "uebersicht") {
     if (req.method !== "GET") return antwort({ fehler: "Nur GET." }, 405);
