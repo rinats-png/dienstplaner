@@ -303,5 +303,51 @@ describe("F Freigabewege weisen die eigene Person ab", { timeout: 120000 }, () =
     const mit = await anfrage("wiederherstellen", { token: tl, rumpf: { marke: s.marke, etag: g.etag, datenrettung: true } });
     expect(mit.status, mit.roh.slice(0, 300)).toBe(200);
     expect((await mandant()).erfassung).toEqual(inSicherung);
+    /* W96: die Zahl der zurückgedrehten Ist-Zeiten steht in Antwort, Betriebsprotokoll und Spur (vorher istAnders=0). */
+    expect(mit.istZeiten).toEqual({ quelle: "sicherung", anzahl: 1 });
+    const m = await mandant();
+    expect(m.protokoll[0].text).toMatch(/1 Ist-Zeit\(en\) wie in der Sicherung übernommen \(Datenrettung\)/);
+    const spur = await (await import("../server/lib/schutz.mjs")).spurLesen(1);
+    expect(spur.some((z) => z.art === "schreiben" && z.ausgang === "erfolg" && /Ist-Zeiten wie in der Sicherung: 1/.test(String(z.zusatz)))).toBe(true);
+  });
+  it("W96 normale Wiederherstellung: Zahl der behaltenen Ist-Zeiten in Antwort und Spur; Stempel nur der Sicherung nie ohne Ist-Zeit", async () => {
+    const tl = await token("l1");
+    const s = await anfrage("sicherung", { token: tl });
+    expect(s.status, s.roh).toBe(200);
+    const p = await speichern(await token("p1"), (e) => { e["a1|2026-11-27"] = { ...e["a1|2026-11-27"], ende: "09:30" }; });
+    expect(p.status, p.roh).toBe(200);
+    /* ein Stempel, den nur die Sicherung hat (synthetisch: heute samt Ist entfernt, etwa vom Datenschutzlauf); er kommt
+       zurück (WP-06) — vorher ohne seine Ist-Zeit, jetzt mit der Ist-Zeit der Sicherung */
+    const gesp = await B.bestandLesen(laden(), RX);
+    const sicherung = await laden().get(`sicherung:${RX}:${s.marke}`, { type: "json" });
+    const sm = sicherung.mandant;
+    expect(sm.id).toBe("m1");
+    sm.einstempeln = { ...(sm.einstempeln || {}), "a1|2026-11-20": stempel("2026-11-20") };
+    sm.erfassung = { ...(sm.erfassung || {}), "a1|2026-11-20": IST };
+    await laden().setJSON(`sicherung:${RX}:${s.marke}`, sicherung);
+    expect(gesp.bestand.mandanten[0].einstempeln["a1|2026-11-20"]).toBeUndefined();
+    const g = await anfrage("bestand", { methode: "GET", token: tl });
+    const w = await anfrage("wiederherstellen", { token: tl, rumpf: { marke: s.marke, etag: g.etag } });
+    expect(w.status, w.roh.slice(0, 300)).toBe(200);
+    expect(w.istZeiten).toEqual({ quelle: "jetzt", anzahl: 1 });
+    const m = await mandant();
+    expect(m.einstempeln["a1|2026-11-20"]).toEqual(stempel("2026-11-20"));
+    expect(m.erfassung["a1|2026-11-20"], "kein Stempel ohne Ist-Zeit").toEqual(IST);
+    for (const k of Object.keys(m.einstempeln || {})) if (m.einstempeln[k].ende) expect(m.erfassung, k).toHaveProperty(k);
+    expect(m.erfassung["a1|2026-11-27"].ende).toBe("09:30");
+    expect(m.protokoll[0].text).toMatch(/1 Ist-Zeit\(en\) aus dem aktuellen Stand behalten/);
+    expect(m.protokoll[0].text).toMatch(/1 Stempel nur in der Sicherung samt Ist-Zeit übernommen/);
+  });
+});
+
+/* W96 (Opus-Befund): Betriebshandbuch und Restore-Anleitung sagen, dass versehentlich gelöschte Ist-Zeiten nur über die
+   Datenrettung zurückkommen. */
+describe("W96 Unterlagen Ist-Zeiten und Datenrettung", () => {
+  it("Betriebshandbuch und Restore-Anleitung nennen den einzigen Weg", async () => {
+    const bh = await readFile(new URL("../docs/BETRIEBSHANDBUCH.md", import.meta.url), "utf8");
+    const ra = await readFile(new URL("../docs/RESTORE-ANLEITUNG.md", import.meta.url), "utf8");
+    expect(bh).toMatch(/Versehentlich gelöschte Ist-Zeiten lassen sich nur über die Datenrettung\s+zurückholen/);
+    expect(ra).toMatch(/versehentlich gelöschte Ist-Zeiten lassen sich nur über die Datenrettung zurückholen/);
+    expect(bh).toMatch(/Schichtmodelle\s+und Ist-Zeiten wie in der Sicherung/);
   });
 });

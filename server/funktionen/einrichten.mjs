@@ -14,7 +14,7 @@ import { bestandLesen, raumBelegt } from "../lib/bestand.mjs";
 import { neueRaumKennung, expliziteKennungFehler } from "../lib/raumkennung.mjs";
 import { wirkungsbeginnUebersicht, wirkungsVorpruefungBetrieb, wirkungsfreigabeWarnungen } from "../lib/schichtmodell-sperre.mjs";
 import { kalenderUmstellungWarnungen } from "../lib/schalter.mjs";
-import { MARKE, datenrettungFreigeben, DATENRETTUNG_GRUND } from "../lib/sicherungen.mjs";
+import { MARKE, datenrettungFreigeben, DATENRETTUNG_GRUND, DATENRETTUNG_WIRKUNG } from "../lib/sicherungen.mjs";
 import { betriebstag } from "../lib/betriebszeit.mjs";
 import { ROLLEN_VERGEBBAR, rolleVergebbar } from "../lib/rechte.mjs";
 import { betriebFuerNeuenCode, bindungsVorschau } from "../lib/erstbefuellung.mjs";
@@ -549,8 +549,9 @@ export default async (req) => {
       return antwort({ fehler: "Diese Sicherung gibt es nicht." }, 404);
     const { bis } = await datenrettungFreigeben(s0, { raum: raumD, betrieb: betriebD, marke: markeD, grund: grundD, durch: verwalterKennung(wer) });
     await protokoll("einrichten", k, "erfolg",
-      `Datenrettung freigegeben: ${raumD}/${betriebD} Marke ${markeD} bis ${bis} · Grund ${grundD.length} Zeichen · ${verwalterKennung(wer)}`);
-    return antwort({ ok: true, bestand: raumD, betrieb: betriebD, marke: markeD, bis });
+      `Datenrettung freigegeben: ${raumD}/${betriebD} Marke ${markeD} bis ${bis} · ${DATENRETTUNG_WIRKUNG} · Grund ${grundD.length} Zeichen`
+      + ` · ${verwalterKennung(wer)}`);
+    return antwort({ ok: true, bestand: raumD, betrieb: betriebD, marke: markeD, bis, wirkung: DATENRETTUNG_WIRKUNG });
   }
   if (pfad === "uebersicht") {
     if (req.method !== "GET") return antwort({ fehler: "Nur GET." }, 405);

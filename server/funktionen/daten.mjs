@@ -5264,8 +5264,12 @@ async function behandeln(req, context, ctx) {
         }
         if (rettungW) {
           zuordBerichtW = { ...(zuordBerichtW || {}), variante: "datenrettung", personenGeschuetzt: zuordW.personenGeschuetzt };
-          zuordZeileW += ` · Datenrettung mit Betreiberfreigabe ${rettungW.durch}: Schichtmodelle wie in der Sicherung. Grund: ${rettungW.grund}`;
-          spurZusatzW = ` · Datenrettung mit Betreiberfreigabe ${rettungW.durch} (${zuordW.personenGeschuetzt} Person(en) an geschützten Tagen)`;
+          /* W96: ausdrücklich auch die Ist-Zeiten (W94 F13: nur dieser Weg dreht sie zurück), mit ihrer Zahl. */
+          const istN = w.istZeiten ? w.istZeiten.anzahl : 0;
+          zuordZeileW += ` · Datenrettung mit Betreiberfreigabe ${rettungW.durch}: Schichtmodelle und Ist-Zeiten wie in der Sicherung`
+            + ` (${istN} Ist-Zeit(en) übernommen). Grund: ${rettungW.grund}`;
+          spurZusatzW = ` · Datenrettung mit Betreiberfreigabe ${rettungW.durch} (${zuordW.personenGeschuetzt} Person(en) an geschützten Tagen;`
+            + ` Ist-Zeiten wie in der Sicherung: ${istN})`;
         }
         /* Festgeschriebener Wirkungsbeginn und Nachweis: bestandSchreiben behält den jetzigen (wirkungsbeginnFestschreiben);
            weicht die Sicherung ab, wird das gemeldet — nie still übernommen oder zurückgesetzt. */
@@ -5326,6 +5330,8 @@ async function behandeln(req, context, ctx) {
         }
         await protokoll("schreiben", kW, "erfolg",
           `wiederhergestellt aus ${marke}${w.stempelBehalten ? ` · ${w.stempelBehalten} Stempel behalten` : ""}`
+          + (w.istZeiten && w.istZeiten.quelle === "jetzt" ? ` · Ist-Zeiten aus dem jetzigen Stand: ${w.istZeiten.anzahl} behalten` : "")
+          + (w.stempelNurSicherung ? ` · ${w.stempelNurSicherung} Stempel nur in der Sicherung samt Ist-Zeit übernommen` : "")
           + `${w.fristen ? ` · Fristen (${w.fristen.modus}): ${w.fristen.text}` : ""}`.slice(0, 400)
           + ` · ${berichtZeileW}`.slice(0, 400) + spurZusatzW.slice(0, 300), wer);
         for (const z of schichtzuordnungProtokollZeilen(jetztGelesen.bestand, w.bestand))
@@ -5337,6 +5343,8 @@ async function behandeln(req, context, ctx) {
           ? { bestandGroesse: { prozent: grW.prozent, warnung: true, ueberGrenze: grW.ueberGrenze,
               ...(grW.ueberGrenze ? { text: UEBER_GRENZE_TEXT } : {}) } } : {};
         return antwort({ ok: true, etag: ergW.stand, marke, fristen: w.fristen || null, fachpruefung: berichtW,
+          /* W96: Herkunft und Zahl der Ist-Zeiten (jetzt: behalten; sicherung: Datenrettung, zurückgedreht). */
+          ...(w.istZeiten ? { istZeiten: w.istZeiten } : {}),
           /* P18-6 b: Befunde und Hinweis auf die Nacharbeit für die Leitung (nur Monate im Entwurfsmodell). */
           ...(w.pruefung ? { entwurfsmodellPruefung: w.pruefung } : {}),
           /* P2-26: nur, wenn geschützte Tage betroffen sind — sonst bleibt die Antwort wie bisher. */

@@ -75,6 +75,9 @@ export const MARKE = /^\d{4}-\d{2}-\d{2}-\d{2}-\d{2}-\d{2}(-\d{4})?$/;
    -------------------------------------------------------------------------- */
 export const DATENRETTUNG_GUELTIG_MS = 60 * 60 * 1000;
 export const DATENRETTUNG_GRUND = Object.freeze({ min: 20, max: 300 });
+/** W96: was eine freigegebene Datenrettung zurückspielt — Freigabetext und Protokoll nennen es ausdrücklich. */
+export const DATENRETTUNG_WIRKUNG = "Wirkung: Schichtmodelle und Ist-Zeiten wie in der Sicherung (Ist-Zeiten seit der Sicherung werden "
+  + "zurückgedreht; gestempelte Tage folgen den heutigen Stempeln)";
 const datenrettungSchluessel = (/** @type {string} */ raum) => `datenrettung:${raum}`;
 
 /**
@@ -234,6 +237,19 @@ function mitErfassung(m, alt) {
   if ("erfassung" in alt) return { ...m, erfassung: alt.erfassung };
   const { erfassung: _weg, ...ohne } = m;
   return ohne;
+}
+const schluessel = (x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.keys(x) : []);
+/** W96: Stempel, die nur die Sicherung hat, kommen zurück (WP-06) — dann mit ihrer Ist-Zeit aus der Sicherung (dort vom
+    Server aus Original bzw. Korrektur abgeleitet), nie ohne sie. Gibt den Betrieb und die Zahl solcher Stempel zurück. */
+function stempelNurSicherungMitIst(m, sicherE, jetztS) {
+  const da = new Set(schluessel(jetztS));
+  const nur = schluessel(m.einstempeln).filter((k) => !da.has(k));
+  const quelle = sicherE && typeof sicherE === "object" && !Array.isArray(sicherE) ? sicherE : {};
+  const mitIst = nur.filter((k) => k in quelle);
+  if (!mitIst.length) return { mandant: m, anzahl: nur.length };
+  const erfassung = { ...(m.erfassung && typeof m.erfassung === "object" ? m.erfassung : {}) };
+  for (const k of mitIst) erfassung[k] = quelle[k];
+  return { mandant: { ...m, erfassung }, anzahl: nur.length };
 }
 
 /**
@@ -460,11 +476,29 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
      die anderer (zwei Leitungen gegenseitig). Daher: die Erfassung ganz aus dem jetzigen Stand — geändert, neu und gelöscht
      bleibt, wie es ist; das Zusammensetzen kann so nicht scheitern. Ausnahmeweg: die Datenrettung mit Freigabe eines
      Verwalters (istAusSicherung, nur die Route mit gültiger Freigabe) nimmt die Ist-Zeiten der Sicherung. */
-  const istAnders = istAusSicherung ? 0 : istUnterschiede(alt.erfassung, st1.mandant.erfassung);
-  const st = istAusSicherung ? st1 : { ...st1, mandant: mitErfassung(st1.mandant, alt) };
-  const zusatz = [st.behalten ? `${st.behalten} Stempel` : "", istAnders ? `${istAnders} Ist-Zeit(en)` : ""].filter(Boolean).join(", ");
+  /* W96: die Zahl wird in beiden Fällen gezählt und protokolliert — behaltene Ist-Zeiten (normal) bzw. aus der Sicherung
+     übernommene, also zurückgedrehte (Datenrettung); vorher stand bei der Datenrettung immer 0.
+     Stempel nur in der Sicherung (W96, Opus-Befund niedrig): Sie kommen zurück (WP-06, Stempel sind Belege), bisher aber
+     ohne ihre Ist-Zeit (die Erfassung kam ganz aus dem jetzigen Stand). Jetzt kein Stempel ohne Ist-Zeit: Ein solcher Stempel
+     bringt seine Ist-Zeit aus der Sicherung mit — dort vom Server aus Original bzw. Korrektur abgeleitet. Heute gibt es für
+     diesen Tag keinen Stempel und damit keine Entscheidung einer zweiten Person, die zurückgedreht würde (Korrekturen hängen
+     am Stempel und kommen mit ihm). Die Datenrettung nimmt sie ohnehin aus der Sicherung (stempelBeiWiederherstellung). */
+  const ohneNur = istAusSicherung ? null : mitErfassung(st1.mandant, alt);
+  const nurS = istAusSicherung ? { mandant: st1.mandant, anzahl: 0 } : stempelNurSicherungMitIst(ohneNur, st1.mandant.erfassung, alt.einstempeln);
+  const stempelNurSicherung = nurS.anzahl;
+  const st = { ...st1, mandant: nurS.mandant };
+  /* normal: Ist-Zeiten, die vom Stand der Sicherung abweichen und behalten wurden; Datenrettung: zurückgedrehte. */
+  const istAnzahl = istAusSicherung ? istUnterschiede(alt.erfassung, st1.mandant.erfassung)
+    : istUnterschiede(st.mandant.erfassung, st1.mandant.erfassung);
+  const behaltenText = [st.behalten ? `${st.behalten} Stempel` : "", istAnzahl ? `${istAnzahl} Ist-Zeit(en)` : ""].filter(Boolean).join(", ");
+  const teile = istAusSicherung
+    ? [st.behalten ? `${st.behalten} Stempel aus dem aktuellen Stand behalten` : "",
+      `${istAnzahl} Ist-Zeit(en) wie in der Sicherung übernommen (Datenrettung)`]
+    : [behaltenText ? `${behaltenText} aus dem aktuellen Stand behalten` : "",
+      stempelNurSicherung ? `${stempelNurSicherung} Stempel nur in der Sicherung samt Ist-Zeit übernommen` : ""];
+  const zusatz = teile.filter(Boolean).join(" · ");
   const stempelProtokoll = zusatz
-    ? { ...st.mandant, protokoll: [{ ...eintrag, text: `${eintrag.text} · ${zusatz} aus dem aktuellen Stand behalten` },
+    ? { ...st.mandant, protokoll: [{ ...eintrag, text: `${eintrag.text} · ${zusatz}` },
       ...(Array.isArray(alt.protokoll) ? alt.protokoll : [])] }
     : st.mandant;
 
@@ -505,7 +539,8 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
   const neu = { ...jetzt, mandanten: jetzt.mandanten.map((m, i) => (i === ort.index ? ergebnis : m)) };
   const rw = rollenwechselErlaubt(jetzt, neu, sitzung);
   if (!rw.ok) return { verweigert: rw.grund, status: 403 };
-  return { bestand: neu, fristen, stempelBehalten: st.behalten, ...(pruefung ? { pruefung } : {}) };
+  return { bestand: neu, fristen, stempelBehalten: st.behalten, stempelNurSicherung,
+    istZeiten: { quelle: istAusSicherung ? "sicherung" : "jetzt", anzahl: istAnzahl }, ...(pruefung ? { pruefung } : {}) };
 }
 
 /* --------------------------------------------------------------------------

@@ -808,6 +808,21 @@ ohne gültige Freigabe 403 `DATENRETTUNG_FEHLT` (nichts zurückgespielt, nie sti
 (Freigabe mit Raum, Betrieb, Marke, Verwalterkennung, Länge des Grunds; Wiederherstellung mit „Datenrettung mit
 Betreiberfreigabe“) und Betriebsprotokoll (mit Grund). Der Wirkungsbeginn bleibt auch hier.
 
+**Ist-Zeiten bei der Wiederherstellung (W94 F13, W96).** Eine gewöhnliche Wiederherstellung dreht keine Ist-Zeit zurück: Die
+Erfassung (Ist-Zeiten samt Selbstauskünften und Entscheidungen) und die Stempel kommen ganz aus dem jetzigen Stand — geändert,
+neu und gelöscht bleibt, wie es ist. Ein Stempel, den nur die Sicherung hat, kommt zurück (WP-06) und bringt seine Ist-Zeit
+aus der Sicherung mit — kein Stempel ohne seine Ist-Zeit. Antwort (`istZeiten: { quelle: "jetzt", anzahl }`), Betriebsprotokoll
+(„n Ist-Zeit(en) aus dem aktuellen Stand behalten“, „n Stempel nur in der Sicherung samt Ist-Zeit übernommen“) und
+Serverprotokoll nennen die Zahl. Die **Datenrettung** ist der
+einzige Weg, der Ist-Zeiten auf den Stand der Sicherung setzt: Freigabe und Protokoll nennen das ausdrücklich („Schichtmodelle
+und Ist-Zeiten wie in der Sicherung“, Antwort der Freigabe `wirkung`); die Wiederherstellung meldet die Zahl der übernommenen,
+also zurückgedrehten Ist-Zeiten (`istZeiten: { quelle: "sicherung", anzahl }`, Betriebs- und Serverprotokoll). Gestempelte Tage
+folgen auch dort den heutigen Stempeln. **Folge:** Versehentlich gelöschte Ist-Zeiten lassen sich nur über die Datenrettung
+zurückholen (Verwalter mit zweitem Faktor gibt sie frei, Ablauf oben) — mit ihr gehen aber alle Ist-Zeiten des Betriebs auf den
+Stand der Sicherung zurück, auch Korrekturen und Entscheidungen seit der Sicherung. Vorher die Zahl prüfen (Trockenvergleich
+der Sicherung mit dem jetzigen Stand) und danach Korrekturen seit der Sicherung erneut erfassen; einzelne Ist-Zeiten erfasst
+die Leitung sonst gewöhnlich neu (Korrekturweg mit zweiter Person).
+
 ## 9. Preisversion: Buchungen und Tarifwechsel (W59, W62)
 
 Betreiberentscheidung 04.12.2026 11:00 Nr. 2: Die Preisversion 24.11.2026 bleibt unverändert historisch; neue Buchungen nur unter der aktuell
