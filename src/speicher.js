@@ -2187,6 +2187,32 @@ export async function brAuswertung() {
   return d;
 }
 
+/* W72: Betreiberfreigabe des Lohnfreigaberechts (dunkel hinter CENTRIC_LOHN_FREIGABE_PERSON; ohne Schalter 404 → null).
+   Die Liste kommt ohne Namen; Name und Kontakte nur aus der Freigabeansicht (frischer Code, nur „wartet“). */
+const lohnfreigabeAntwort = async (a) => {
+  const d = await a.json().catch(() => ({}));
+  if (!a.ok) {
+    const e = new Error(d.fehler || "Das hat nicht geklappt.");
+    /** @type {any} */ (e).status = a.status;
+    if (d.code) /** @type {any} */ (e).code = d.code;
+    throw e;
+  }
+  return d;
+};
+export async function lohnfreigabeWartend() {
+  const a = await fetch("/api/lohnfreigabe-wartend", { headers: kopf() });
+  if (a.status === 404) return null;
+  return lohnfreigabeAntwort(a);
+}
+export async function lohnfreigabeAnsicht(mandantId, kennung, zweifaktor) {
+  return lohnfreigabeAntwort(await fetch("/api/lohnfreigabe-freigabeansicht", { method: "POST", headers: kopf(),
+    body: JSON.stringify({ mandantId, kennung, zweifaktor }) }));
+}
+export async function lohnfreigabeEntscheiden(rumpf) {
+  return lohnfreigabeAntwort(await fetch("/api/lohnfreigabe-betreiberfreigabe", { method: "POST", headers: kopf(),
+    body: JSON.stringify(rumpf) }));
+}
+
 /** Betriebslage und Selbststarts — nur für den Betreiber. */
 export async function lage(tage) {
   const a = await fetch(`/lage?tage=${tage || 30}`, { headers: kopf() });

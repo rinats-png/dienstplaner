@@ -7,6 +7,7 @@ import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
 import { zahl } from "../lib/format.js";
 import { fKurz } from "../lib/datum.js";
+import { LohnfreigabeFreigaben } from "./lohnfreigabe-freigaben.jsx";
 
 /* ==========================================================================
    SELBSTSTARTS — die Nachfassliste
@@ -102,6 +103,8 @@ export function Selbststarts({ db, akt }) {
           </div>
           {va.hinweis && <div style={{ fontSize: 13, color: C.dim, marginTop: 6 }}>{va.hinweis}</div>}
         </Card>))(stand.verwalterablauf)}
+      {/* W72: Betreiberfreigabe des Lohnfreigaberechts (dunkel: ohne Schalter 404, dann keine Karte). */}
+      <LohnfreigabeFreigaben />
 
       {laeuft && !stand ? (
         <Card><div style={{ padding: "40px var(--pad-x)", textAlign: "center",

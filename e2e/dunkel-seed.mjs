@@ -33,6 +33,11 @@ export const ENTWURF_AKTIVIERT = "2026-09-01T08:00:00.000Z";
 /** Vergaben des Lohnfreigaberechts in Betrieb B: wartend (frisch) und verfallen. */
 export const LF_WARTET = { person: "pf1", kennung: `lf-${"a1".repeat(12)}`, seit: "2026-11-10T08:00:00.000Z" };
 export const LF_VERFALLEN = { person: "pf2", kennung: `lf-${"b2".repeat(12)}`, seit: "2026-10-01T08:00:00.000Z" };
+/** W72: wartende Vergabe MIT bestätigtem Eigenkontakt und altem persönlichem Zugang samt Faktor — die Freigabe gelingt. */
+export const LF_FREIGABE = { person: "pf3", kennung: `lf-${"c3".repeat(12)}`, seit: "2026-11-12T08:00:00.000Z" };
+/** Eigene, bestätigte Kontoadresse von pf3 (erfunden; keine Freemail-, keine Leitungs- und keine Vertragsdomain). */
+export const PF3_ADRESSE = "pf3-probe@example.org";
+const ALT = "2026-09-01T08:00:00.000Z";
 
 /** Zugänge: Schlüssel → [Person (null = gemeinsamer Code), Rolle, Betrieb-Index]. */
 export const DUNKEL_ZUGAENGE = Object.freeze({
@@ -113,6 +118,7 @@ export function dunkelBestand(baueLeerenBetrieb, f) {
     person("lB", "Probeperson", "Ulmenleitung", "leitung", eb),
     person(LF_WARTET.person, "Probeperson", "Wartend", "planer", eb, { lohnfreigabe: recht(LF_WARTET) }),
     person(LF_VERFALLEN.person, "Probeperson", "Verfallen", "planer", eb, { lohnfreigabe: recht(LF_VERFALLEN) }),
+    person(LF_FREIGABE.person, "Probeperson", "Freigabe", "planer", eb, { lohnfreigabe: recht(LF_FREIGABE) }),
   ];
   g.mandanten = [a, b];
   g.version = 9;
@@ -150,6 +156,22 @@ async function seedSchreiben() {
       demo: false, gruppe: null, hinweis: null, angelegt: pid ? AM : "2026-09-02T08:00:00.000Z" });
     codes[k] = code;
   }
+  /* W72: pf3 — persönlicher Code mit eingerichtetem Faktor (beides seit ALT) und ein eigenes Konto mit bestätigter Adresse (seit ALT),
+     aktive Mitgliedschaft in Betrieb B. Der Code von pf3 wird nicht gebraucht und nicht ausgegeben. */
+  const ZF = await import("../server/lib/zweifaktor.mjs");
+  const BZ = await import("../server/lib/betreiber-zweifaktor.mjs");
+  const AC = await import("../server/lib/accounts.mjs");
+  const pf3 = ablageSchluessel(planerCode());
+  await kontoSchreiben(store, pf3, { name: "E2E pf3", bestand: DUNKEL_RAUM, rolle: "planer", person: LF_FREIGABE.person, betrieb: 1,
+    mandantId: g.mandanten[1].id, demo: false, gruppe: null, hinweis: null, angelegt: ALT });
+  const fid = BZ.rollenZweifaktorId(pf3);
+  await store.setJSON(`zweifaktor:${fid}`, { stand: "aktiv", geheimnis: ZF.verschluesseln(Buffer.from(`e2e-${fid}`), fid), generation: 1, aktiviert: ALT });
+  const acc = await AC.accountAnlegen(store, { email: PF3_ADRESSE, status: "aktiv", emailVerifiziertAm: ALT });
+  if (!acc.ok) throw new Error(`Seed: Konto von pf3 (${acc.grund})`);
+  await store.setJSON(AC.accountSchluessel(PF3_ADRESSE), { ...acc.account, erstellt: ALT, aktualisiert: ALT });
+  const mg = await AC.mitgliedschaftAnlegen(store, { accountId: acc.account.id, raum: DUNKEL_RAUM, betrieb: 1, mandantId: g.mandanten[1].id,
+    person: LF_FREIGABE.person, rolle: "planer", status: "aktiv" });
+  if (!mg.ok) throw new Error(`Seed: Mitgliedschaft von pf3 (${mg.grund})`);
   return codes;
 }
 

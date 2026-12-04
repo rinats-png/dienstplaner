@@ -3756,6 +3756,38 @@ async function behandeln(req, context, ctx) {
        lf-…) den Namen der Zielperson und ihre selbst bestätigten Kontakte (lib/lohnfreigabe-eigenkontakt.mjs) — nur hier,
        nicht in Lage oder Spur. Ohne Eigenkontakt: leere Liste und die Meldung, dass die Person zuerst einen eigenen
        bestätigten Kontakt hinterlegen muss (die Freigabe ist dann gesperrt). Nur lesend. */
+    /* ------ W72: Liste der Vergaben, die auf die Betreiberfreigabe warten (Betreiberkonsole) ------
+       Nur mit CENTRIC_LOHN_FREIGABE_PERSON (sonst 404), nur der Betreiber mit zweitem Faktor. Je Vergabe Betrieb, Kennung, seit
+       und Stand („wartet“ oder „verfallen“) — ohne Namen, Personenkennung und Kontakt: die stehen nur in der Freigabeansicht
+       (frischer Code, nur „wartet“). Widerrufbuch zuerst (W69-Befund); Vergaben im Buch oder sonst nicht mehr wartend fehlen. */
+    if (pfad === "lohnfreigabe-wartend" && req.method === "GET") {
+      if (!lohnfreigabePersonAn()) return antwort({ fehler: "Nicht gefunden." }, 404);
+      const kW = kennung(req, s);
+      if (s.rolle !== "betreiber" || s.demo === true || s0.zweifaktor !== true) {
+        await protokoll("lohnfreigabe", kW, "abgewiesen", `Lohnfreigaberecht Freigabeliste · Rolle ${s.rolle}`, wer);
+        return antwort({ fehler: "Die wartenden Freigaben sieht nur der Betreiber mit zweitem Faktor.", text: absageText(s.rolle) }, 403);
+      }
+      const bW = await bremse("bestandlesen", kW);
+      if (!bW.frei) return zuVielAntwort(bW.wartet);
+      await widerrufbuchLaden();
+      const mitW = await bestandLesenStreng(store, s.bestand);
+      const heuteW = heuteBerlin();
+      const vergaben = [];
+      for (const mW of (mitW && mitW.bestand && Array.isArray(mitW.bestand.mandanten) ? mitW.bestand.mandanten : [])) {
+        if (!mW || typeof mW !== "object") continue;
+        for (const pW of Array.isArray(mW.personen) ? mW.personen : []) {
+          const r = pW && typeof pW === "object" ? pW.lohnfreigabe : null;
+          if (!r || typeof r !== "object" || !r.betreiberFreigabe || r.betreiberFreigabe.status !== "ausstehend" || typeof r.kennung !== "string"
+            || !KENNUNG_FORM.test(r.kennung)) continue;
+          const stand = einzelrechtStand(mW, pW.id, heuteW);
+          if (stand !== "wartet" && stand !== "verfallen") continue;
+          vergaben.push({ mandantId: String(mW.id), betrieb: typeof mW.name === "string" ? mW.name : "", kennung: r.kennung,
+            seit: typeof r.betreiberFreigabe.seit === "string" ? r.betreiberFreigabe.seit : null, stand });
+        }
+      }
+      return antwort({ vergaben });
+    }
+
     if (pfad === "lohnfreigabe-freigabeansicht" && req.method === "POST") {
       if (!lohnfreigabePersonAn()) return antwort({ fehler: "Nicht gefunden." }, 404);
       const kA = kennung(req, s);
