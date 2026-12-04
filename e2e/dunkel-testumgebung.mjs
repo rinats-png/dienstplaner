@@ -27,7 +27,10 @@ export const DUNKEL_UMGEBUNG_VAR = "CENTRIC_E2E_DUNKEL";
 /** Das Viewport-Projekt der Spec (schreibt: Verwalterschlüssel, Betreiberfaktor; Breiten und Thema setzt die Spec selbst). */
 export const DUNKEL_PROJEKT = "1024x768";
 /** Der einzige geöffnete Schalter. */
-export const DUNKEL_SCHALTER = Object.freeze({ CENTRIC_LOHN_FREIGABE_PERSON: "true" });
+/* W73: dazu der Regeleditor der Zuschläge (S6) und die Planwirkung der Schichtmodelle mit Stichtag (P6 (3), Nachweis des
+   Wirkungsbeginns) — wie W69 nur in diesem Kindprozess. */
+export const DUNKEL_SCHALTER = Object.freeze({ CENTRIC_LOHN_FREIGABE_PERSON: "true", CENTRIC_LOHNARTEN_EDITOR: "true",
+  CENTRIC_SCHICHTMODELL_WIRKUNG: "true", CENTRIC_SCHICHTMODELL_WIRKUNG_AB: "2027-01-01" });
 
 /** Die Umgebung im Testprozess (null: nicht gestartet, z. B. Staging-Gate mit fremdem Container oder Echtserver-Modus). */
 export function dunkelUmgebung(env = process.env) {
