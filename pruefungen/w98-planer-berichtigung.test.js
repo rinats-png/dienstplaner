@@ -104,7 +104,8 @@ describe("T2 — Projektion datensparsam, FADEN_FELDER unverändert", () => {
     for (const x of ["modulBerichtigungen", "DS-2027-7", "art16", "originalPruef", "\"p1:"]) expect(t).not.toContain(x);
     expect([...AUF.FADEN_FELDER]).toEqual(FADEN_FELDER_W97);
     expect(typeof r.nachtraege).toBe("string");
-    expect(r.nachtraege).not.toContain("po3");
+    /* nur die Kennung (Hash) — kein Wert, keine Posten-ID im Klartext */
+    expect(r.nachtraege).toMatch(/^sha256:[0-9a-f]{64}$/);
   });
 });
 

@@ -13,7 +13,9 @@
 import { describe, it, expect, afterEach } from "vitest";
 import { rechenpoolErzeugen } from "../server/lib/planer-rechenpool.mjs";
 import { VERHALTEN as V } from "./hilfen/rechenpool-testworker.mjs";
-import { vorschlagBasis, MODUL_PLANFELDER } from "../server/lib/engine/planer-uebernahme.mjs";
+import { vorschlagBasis } from "../server/lib/engine/planer-uebernahme.mjs";
+import { MODUL_PLANFELDER } from "../server/lib/planer-modulfelder.mjs";
+import { readFileSync, readdirSync } from "node:fs";
 import { FADEN_FELDER } from "../server/lib/planer-auftrag.mjs";
 import { BRANCHENMODULE } from "../server/lib/branchenmodule.mjs";
 import { kleinerBetrieb } from "./hilfen/rechenpool-betrieb.mjs";
@@ -118,5 +120,11 @@ describe("P5 — Drift der Modulfelder, FADEN_FELDER unverändert", () => {
     const daten = new Set(BRANCHENMODULE.flatMap((x) => x.datenfelder || []));
     expect([...MODUL_PLANFELDER].sort()).toEqual(FADEN_FELDER.filter((f) => daten.has(f)).sort());
     expect(FADEN_FELDER).toHaveLength(33);
+  });  /* W106: Der Rechenkern nennt die Modulfelder nicht (Pin modul-posten-wechsel Teil B); er holt nur den Hash-Anteil aus dem Randmodul. */
+  it("W106 kein Modulfeldname im Rechenkern; die Basis holt den Anteil aus planer-modulfelder.mjs", () => {
+    const dir = new URL("../server/lib/engine/", import.meta.url);
+    for (const f of readdirSync(dir).filter((x) => x.endsWith(".mjs")))
+      expect(readFileSync(new URL(f, dir), "utf8"), f).not.toMatch(/postenPlan|bereichsPlan|MODUL_PLANFELDER/);
+    expect(readFileSync(new URL("planer-uebernahme.mjs", dir), "utf8")).toMatch(/modulPlananteil\(m, imFenster\)/);
   });
 });

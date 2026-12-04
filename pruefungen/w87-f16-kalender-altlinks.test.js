@@ -193,10 +193,10 @@ describe("W89 F16 Reihenfolge beim Entfernen", () => {
     const echt = laden();
     await echt.setJSON(`feeddaten:${H}`, { t: 1 });
     await echt.setJSON("feedperson:raum1:p1", { hash: H });
-    await echt.setJSON("feedperson:raum1:p3", { kaputt: true });
+    await echt.setJSON("feedperson:raum1:person-defekt-w104", { kaputt: true });
     /* Die echte Ablage; nur das Lesen des einen Index scheitert (wie kaputtes JSON). */
     const store = new Proxy(echt, { get: (z, k) => (k === "get"
-      ? async (key, o) => { if (key === "feedperson:raum1:p3") throw new SyntaxError("Unexpected token in JSON"); return z.get(key, o); }
+      ? async (key, o) => { if (key === "feedperson:raum1:person-defekt-w104") throw new SyntaxError("Unexpected token in JSON"); return z.get(key, o); }
       : typeof z[k] === "function" ? z[k].bind(z) : z[k]) });
     const l = { m: { has: async (k) => (await echt.get(k, { type: "json" })) !== null } };
     const vermerk = { fehler: [], kalenderAltlinksBereinigt: 0, kalenderAltlinksFaellig: 0, kalenderAltlinksZurueckgehalten: 0 };
@@ -213,9 +213,9 @@ describe("W89 F16 Reihenfolge beim Entfernen", () => {
     expect(await l.m.has(`feed:${H}`)).toBe(false);
     expect(await l.m.has(`feeddaten:${H}`)).toBe(false);
     expect(await l.m.has("feedperson:raum1:p1")).toBe(false);
-    expect(await l.m.has("feedperson:raum1:p3")).toBe(true);
+    expect(await l.m.has("feedperson:raum1:person-defekt-w104")).toBe(true);
     expect(vermerk.fehler).toEqual([{ raum: "raum1", grund: "kalender-altlinks: 1 feedperson-Index defekt (nicht gelesen, nicht gelöscht)" }]);
-    expect(JSON.stringify(vermerk)).not.toContain("p3");
+    expect(JSON.stringify(vermerk)).not.toContain("person-defekt-w104");
     expect(await WB.istWiderrufen(echt, [`feed:${H}`])).toBe(true);
   });
 });
