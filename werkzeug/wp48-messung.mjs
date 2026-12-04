@@ -15,6 +15,11 @@
      node werkzeug/wp48-messung.mjs --abschluss [--personen 400 --monate 36]
                                                           Monatsabschluss über den echten Handler: voller Weg,
                                                           Stufe a, Stufe b (WP-48.7); Sonde an der Raumsperre
+     node werkzeug/wp48-messung.mjs --teilput [--wiederholungen 3]
+                                                          GET, Teil-PUT, Voll-PUT, Abschluss über den Handler
+     node werkzeug/wp48-messung.mjs --abnahme [--wiederholungen 20]
+                                                          W122 (WP-48.9): je Zelle Teil-PUT mit p95 und Abschluss,
+                                                          bewertet nach Abschnitt 4.4 (ABNAHME_ZIELE), JSON je Zeile
 
    Datenmenge: ein Betrieb in der Gestalt des Demobestands (src/App.jsx,
    baueMandant: Pflegebetrieb, Personen mit Qualifikationen, Nachweisen,
@@ -533,7 +538,11 @@ export async function teilputMessen(n, anzahlMonate, o = {}) {
 
     const vorgang = async (name, arbeit, vorbereiten = async () => null) => {
       const laeufe = [];
-      for (let w = 0; w < (name === "abschluss" ? 1 : wiederholungen); w++) {
+      /* W122: Nur der Teil-PUT läuft mit allen Wiederholungen (für p95). GET und Voll-PUT (mit einem GET davor) lesen den
+         ganzen Bestand; bei 400 × 24 riss die Lesebremse des Produkts (429) bei 20 Wiederholungen. Sie gehören nicht zu
+         Abschnitt 4.4, deshalb höchstens drei Läufe. */
+      const anzahl = name === "abschluss" ? 1 : name === "teilPut" ? wiederholungen : Math.min(3, wiederholungen);
+      for (let w = 0; w < anzahl; w++) {
         const vorab = await vorbereiten();
         let laeuft = true;
         const b = lastB(() => laeuft);
@@ -558,6 +567,9 @@ export async function teilputMessen(n, anzahlMonate, o = {}) {
       const mitte = laeufe[Math.floor(laeufe.length / 2)];
       aus[`${name}Ms`] = Math.round(mitte.ms);
       aus[`${name}MaxMs`] = Math.round(laeufe[laeufe.length - 1].ms);
+      /* W122: p95 nach dem Rang (nächster Rang, aufgerundet); bei wenigen Läufen ist das das Maximum. */
+      aus[`${name}P95Ms`] = Math.round(laeufe[Math.max(0, Math.ceil(0.95 * laeufe.length) - 1)].ms);
+      aus[`${name}Laeufe`] = laeufe.length;
       aus[`${name}Status`] = mitte.status;
       aus[`${name}RumpfKB`] = kb(mitte.rumpfBytes);
       aus[`${name}AntwortKB`] = kb(mitte.antwortBytes);
@@ -573,6 +585,7 @@ export async function teilputMessen(n, anzahlMonate, o = {}) {
     /* GET (Leitung) — liefert Epoche und Stand für die Schreibvorgänge. */
     let g = null;
     await vorgang("get", async () => (g = await anfrage("bestand", "GET", tokenA)));
+    if (g.status !== 200) throw new Error(`GET Mandant A: ${g.status} ${JSON.stringify(g.daten).slice(0, 200)}`);
     const epocheA = g.daten.teile && g.daten.teile.epoche;
     aus.epoche = !!epocheA;
     /* Teil-PUT: eine Einteilung im laufenden Monat, je Wiederholung hin und her. */
@@ -606,11 +619,52 @@ export async function teilputMessen(n, anzahlMonate, o = {}) {
   return aus;
 }
 
+/* --------------------------- Abnahme 4.4 (W122, WP-48.9) */
+
+/** Zielwerte aus docs/acc45/WP48-TEILSPEICHERUNG.md, Abschnitt 4.4. Unverändert übernommen; „<“ heißt: der Grenzwert
+    selbst ist nicht erfüllt. */
+export const ABNAHME_ZIELE = Object.freeze({
+  teilPutRumpfBytes: 2048,      // Nr. 1: eine Einteilung ≤ 2 KB
+  rumpfMax: RUMPF_MAX,          // Nr. 2: nie 413, RUMPF_MAX bleibt 6 MB
+  teilPutP95Ms: 1000,           // Nr. 3: Stufe 2 p95 < 1 s bei 400 × 36
+  abschlussHaltMs: 2000,        // Nr. 4: Raumsperre bei Abschluss < 2 s bei 400 × 36
+  schleifeMs: 200,              // Nr. 5: Event-Loop-Blockade am Stück < 200 ms
+});
+
+/**
+ * Bewertet eine Messzeile (Felder aus teilputMessen und abschlussMessen zusammen) gegen ABNAHME_ZIELE.
+ * Nicht bewertet werden hier 4.4 Nr. 4 (Speichern, 50 parallele Stempel), Nr. 6 (Gleichwertigkeit, eigene Tests) und Nr. 7 (Platte).
+ * @param {Record<string, any>} z
+ * @returns {{kriterium: string, wert: any, ziel: string, erfuellt: boolean}[]}
+ */
+export function abnahmeBewerten(z) {
+  const Z = ABNAHME_ZIELE;
+  return [
+    { kriterium: "1 Rumpf", wert: z.teilPutRumpfKB, ziel: `≤ ${Z.teilPutRumpfBytes} B`, erfuellt: z.teilPutRumpfKB * 1024 <= Z.teilPutRumpfBytes },
+    { kriterium: "2 kein 413", wert: z.teilPutStatus, ziel: "200", erfuellt: z.teilPutStatus === 200 },
+    { kriterium: "3 Teil-PUT p95", wert: z.teilPutP95Ms, ziel: `< ${Z.teilPutP95Ms} ms`, erfuellt: z.teilPutP95Ms < Z.teilPutP95Ms },
+    { kriterium: "4 Halt Stufe a", wert: z.stufeAHaltMs, ziel: `< ${Z.abschlussHaltMs} ms`, erfuellt: z.stufeAHaltMs < Z.abschlussHaltMs },
+    { kriterium: "4 Halt Stufe b", wert: z.stufeBHaltMs, ziel: `< ${Z.abschlussHaltMs} ms`, erfuellt: z.stufeBHaltMs < Z.abschlussHaltMs },
+    { kriterium: "5 Schleife", wert: z.teilPutSchleifeMaxMs, ziel: `< ${Z.schleifeMs} ms`, erfuellt: z.teilPutSchleifeMaxMs < Z.schleifeMs },
+  ];
+}
+
 async function main() {
   const arg = process.argv.slice(2);
   const wert = (n) => { const i = arg.indexOf(n); return i >= 0 ? Number(arg[i + 1]) : null; };
   const personen = wert("--personen") ? [wert("--personen")] : [60, 150, 400];
   const monate = wert("--monate") ? [wert("--monate")] : [12, 24, 36];
+  if (arg.includes("--abnahme")) {
+    /* W122 (WP-48.9): je Zelle Teil-PUT (HTTP über den Handler) und Abschluss, dann die Bewertung nach 4.4; eine JSON-Zeile je Zelle. */
+    for (const p of personen) for (const mo of monate) {
+      const t = await teilputMessen(p, mo, { wiederholungen: wert("--wiederholungen") || 20 });
+      const a = await abschlussMessen(p, mo);
+      const z = { ...t, ...a };
+      console.log(JSON.stringify({ ...z, abnahme: abnahmeBewerten(z) }));
+      process.stderr.write(`gemessen Abnahme ${p} × ${mo}\n`);
+    }
+    return;
+  }
   if (arg.includes("--teilput")) {
     for (const p of personen) for (const mo of monate) {
       const z = await teilputMessen(p, mo, { ohneAbschluss: arg.includes("--ohne-abschluss"), zeigeFehler: arg.includes("--fehler"), wiederholungen: wert("--wiederholungen") || 3 });
