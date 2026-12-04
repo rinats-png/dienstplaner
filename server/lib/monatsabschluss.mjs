@@ -426,8 +426,8 @@ const werForm = (w) => ({ personId: w && w.personId !== undefined ? w.personId :
 /**
  * Einen vergangenen Monat abschließen.
  * @param {any} m gespeicherter Betrieb
- * @param {{monat?: string, grund?: string, trotzPrueffaellen?: boolean}} r
- * @param {{vorschau?: boolean, freigabeBerechtigte?: string[], folgemonate?: boolean}} [opt]  NUR intern (korrekturFreigeben) — nie aus dem Rumpf einer Anfrage
+ * @param {{monat?: string, grund?: string, trotzPrueffaellen?: boolean, ohneZweiteFreigabe?: unknown, ohneZweiteFreigabeGrund?: unknown}} r
+ * @param {{vorschau?: boolean, freigabeBerechtigte?: string[], folgemonate?: boolean, ausnahmeGesetzlich?: {berechtigte: string[]}}} [opt]  NUR intern (korrekturFreigeben) — nie aus dem Rumpf einer Anfrage
  * @param {{personId: any, name?: string|null, rolle?: string|null}} wer
  * @param {Date} jetzt
  * @param {string} id Kennung des Verlaufseintrags
@@ -495,16 +495,49 @@ export function abschliessen(m, r, wer, jetzt, id, heute, opt = {}) {
     const ex = exportZeilenFuer(mandantNeu, monat);
     const differenz = differenzKurz(ex.zeilen);
     const vorschau = !!opt && opt.vorschau === true;
+    let ohneZweite = null;
     if (!vorschau && differenz.n > 0) {
       const f = kor.freigabe;
-      if (!objekt(f) || f.differenz !== differenz.abdruck || f.abdruck !== abdruck)
+      const passt = objekt(f) && f.differenz === differenz.abdruck && f.abdruck === abdruck;
+      /* Nr. 8: Ausnahmeweg bei genau einer freigabeberechtigten Person — nur mit Schalter (opt.ausnahmeGesetzlich, vom Server
+         gezählt), nur ausdrücklich (genau true), nur für den bei korrektur-beginnen festgehaltenen Anlass „gesetzlich“, nur mit
+         Pflichtbegründung; ohne Zugang ohne Personenkennung unter den Mitwirkenden. Die bestätigte Fassung (revisionen) bleibt
+         unberührt; geschlossen wird eine neue Revision. Protokoll: Verlauf (mit Grund) und Spur (ohne Grund). */
+      if (!passt && r && r.ohneZweiteFreigabe === true && objekt(opt.ausnahmeGesetzlich)) {
+        if (kor.anlass !== "gesetzlich")
+          return { status: 409, code: AUSNAHME_NUR_GESETZLICH,
+            grund: `Ohne zweite Freigabe geht es nur bei einer gesetzlich erforderlichen Berichtigung. Diese Korrektur wurde mit dem Anlass „${KORREKTUR_ANLAESSE[kor.anlass] || kor.anlass}“ begonnen — bitte von einer zweiten Person freigeben lassen.` };
+        const ich = wer && wer.personId !== undefined && wer.personId !== null ? String(wer.personId) : null;
+        /* Review-Befund 1b: gezählt wird gegen die beim Korrekturbeginn festgehaltene Liste UND den heutigen Stand — ein
+           späterer Austritt oder Rollenwechsel öffnet den Weg nicht; ohne festgehaltene Liste kein Ausnahmeweg. */
+        const beiBeginn = Array.isArray(kor.freigabeBerechtigte) ? kor.freigabeBerechtigte.map(String) : [];
+        const heuteListe = Array.isArray(opt.ausnahmeGesetzlich.berechtigte) ? opt.ausnahmeGesetzlich.berechtigte.map(String) : [];
+        if (ich === null || [beiBeginn, heuteListe].some((liste) => liste.length !== 1 || liste[0] !== ich))
+          return { status: 409, code: ZWEITE_FREIGABE_MOEGLICH,
+            grund: "Ohne zweite Freigabe schließt nur die einzige freigabeberechtigte Person des Betriebs. Hier gibt es eine weitere — bitte von ihr freigeben lassen." };
+        if (korrekturAutoren(m, monat, kor).has("?"))
+          return { status: 403, code: "KORREKTUR_AUTOR_UNBEKANNT",
+            grund: "An dieser Korrektur hat ein Zugang ohne erkennbare Person mitgewirkt — der Ausnahmeweg ist nicht möglich." };
+        /* Review-Befund 2: wessen Lohnzeilen die Korrektur ändert, schließt sie nicht allein ab (wie korrekturFreigeben). */
+        const eigenePnr = (() => { const p = (Array.isArray(m.personen) ? m.personen : []).find((x) => x && String(x.id) === ich); return p ? String(p.personalnummer || p.id) : ich; })();
+        if (ex.zeilen.some((z) => String(z.personalnummer) === eigenePnr))
+          return { status: 409, code: AUSNAHME_EIGENE_ZEILEN,
+            grund: "Die Korrektur ändert eigene Lohnzeilen — ohne zweite Freigabe ist das nicht möglich. Bitte eine zweite Person freigeben lassen." };
+        const g = typeof r.ohneZweiteFreigabeGrund === "string" ? r.ohneZweiteFreigabeGrund.trim() : "";
+        if (g.length < OHNE_ZWEITE_FREIGABE_GRUND.min || g.length > OHNE_ZWEITE_FREIGABE_GRUND.max)
+          return { status: 422, grund: `Ohne zweite Freigabe braucht der Abschluss eine Begründung der gesetzlichen Berichtigung (${OHNE_ZWEITE_FREIGABE_GRUND.min}–${OHNE_ZWEITE_FREIGABE_GRUND.max} Zeichen).` };
+        ohneZweite = { anlass: "gesetzlich", grund: g };
+      } else if (!passt)
         return { status: 409, code: KORREKTUR_FREIGABE_ERFORDERLICH, differenz,
           grund: `Die Korrektur für ${monatText(monat)} ändert ${differenz.n === 1 ? "1 Lohnzeile" : `${differenz.n} Lohnzeilen`}. Vor dem Abschluss gibt eine zweite Person (Leitung) genau diese Differenz frei${objekt(f) ? " — die bisherige Freigabe passt nicht mehr (Ist-Daten oder Differenz haben sich geändert)" : ""}.` };
     }
     ereignis.revision = eintrag.revision;
     ereignis.differenz = differenz;
+    if (ohneZweite) ereignis.ohneZweiteFreigabe = ohneZweite;
     eintrag.korrektur = { ...kor, offen: false, verworfen: false, geschlossenAm: ereignis.am, differenz,
-      ...(differenz.n > 0 && !vorschau ? { freigabe: kor.freigabe } : {}) };
+      ...(differenz.n > 0 && !vorschau ? { freigabe: ohneZweite ? null : kor.freigabe } : {}),
+      /* Review-Befund 4: die Begründung steht nur im Verlauf (Abschlussereignis); hier der Verweis darauf. */
+      ...(ohneZweite ? { ohneZweiteFreigabe: { anlass: ohneZweite.anlass, verlauf: id, am: ereignis.am, wer: ereignis.wer } } : {}) };
     if (vorschau) return { ereignis, eintrag, differenz, mandant: mandantNeu, differenzZeilen: ex.zeilen };
     /* W9-Lohn 7: Die eigene Korrektur rechnet das Konto dieses Monats neu — ein Vermerk „Kontostand veraltet“ entfällt
        (der Verlauf behält ihn und hält das Entfallen fest). */
@@ -668,6 +701,11 @@ export const ZWEITE_FREIGABE_SELBST = "ZWEITE_FREIGABE_SELBST";
 export const ZWEITE_FREIGABE_MOEGLICH = "ZWEITE_FREIGABE_MOEGLICH";
 /** Pflichtbegründung des Ausnahmewegs „ohne zweite Freigabe“ (Zeichen). */
 export const OHNE_ZWEITE_FREIGABE_GRUND = Object.freeze({ min: 20, max: 500 });
+/** Nr. 8 (Betreiberentscheidung 04.12.2026): Der Ausnahmeweg gilt nur für Korrekturrevisionen mit Anlass „gesetzlich“ —
+    nicht für den ersten Lohnexport und nicht für andere Anlässe. */
+export const AUSNAHME_NUR_GESETZLICH = "AUSNAHME_NUR_GESETZLICH";
+/** Nr. 8, Review-Befund 2: Im Ausnahmeweg ändert die Korrektur eigene Lohnzeilen der einzigen Leitung. */
+export const AUSNAHME_EIGENE_ZEILEN = "AUSNAHME_EIGENE_ZEILEN";
 
 /**
  * Die Prüfungen vor Freigabe und Bestätigung des Lohnexports: Monat abgeschlossen, noch nicht exportiert, reproduzierbar,
@@ -739,9 +777,10 @@ export function lohnexportFreigeben(m, r, wer, jetzt, id) {
 /**
  * Den Lohnexport eines abgeschlossenen Monats bestätigen — siehe oben. W9-Lohn 5: mit `opt.zweiteFreigabe` braucht der
  * erste Export (Revision 1) die passende Freigabe einer ANDEREN Person (lohnexportFreigeben).
- * Ausnahmeweg (§5, Koordination): Ist `wer` laut der beim Abschluss festgehaltenen Liste `freigabeBerechtigte` (vom
- * Server gezählt: org.edit, nicht ausgetreten, nicht anonymisiert; W10 M-15) die EINZIGE freigabeberechtigte Person, bestätigt sie selbst — nur mit
- * `ohneZweiteFreigabe: true` und einer Begründung (OHNE_ZWEITE_FREIGABE_GRUND); Vermerk am Export und im Verlauf.
+ * Ausnahmeweg beim ersten Export: seit Nr. 8 (04.12.2026) keiner. `ohneZweiteFreigabe: true` wird nach den bisherigen
+ * Prüfungen (Liste `freigabeBerechtigte` beim Abschluss, Begründung) mit 409 AUSNAHME_NUR_GESETZLICH abgewiesen. Der
+ * Ausnahmeweg gilt nur beim Abschluss einer Korrekturrevision mit Anlass „gesetzlich“ (abschliessen); deren Export trägt
+ * den Vermerk „ohne zweite Freigabe“ mit `ausnahme: "gesetzlich"`.
  * @param {{zweiteFreigabe?: boolean}} [opt]
  */
 export function lohnexportBestaetigen(m, r, wer, jetzt, id, opt = {}) {
@@ -749,7 +788,7 @@ export function lohnexportBestaetigen(m, r, wer, jetzt, id, opt = {}) {
   if ("status" in g) return g;
   const { monat, alt, verlauf, abdruck, revision, ex, zeilen, zeilenAbdruck } = g;
   const x = r || {};
-  let freigabe = null, ohneZweite = null;
+  let freigabe = null;
   if (opt.zweiteFreigabe === true && revision === 1 && x.ohneZweiteFreigabe === true) {
     const ich = wer && wer.personId !== undefined && wer.personId !== null ? String(wer.personId) : null;
     /* W10 M-15: gezählt wird gegen die beim Abschluss festgehaltene Liste — ein Austritt oder eine Anonymisierung danach
@@ -761,7 +800,10 @@ export function lohnexportBestaetigen(m, r, wer, jetzt, id, opt = {}) {
     const g = typeof x.ohneZweiteFreigabeGrund === "string" ? x.ohneZweiteFreigabeGrund.trim() : "";
     if (g.length < OHNE_ZWEITE_FREIGABE_GRUND.min || g.length > OHNE_ZWEITE_FREIGABE_GRUND.max)
       return { status: 422, grund: `Ohne zweite Freigabe braucht die Bestätigung eine Begründung (${OHNE_ZWEITE_FREIGABE_GRUND.min}–${OHNE_ZWEITE_FREIGABE_GRUND.max} Zeichen).` };
-    ohneZweite = { grund: g };
+    /* Nr. 8: Der erste Lohnexport ist keine Berichtigung — der Ausnahmeweg gilt hier nie, auch nicht bei einer einzigen
+       Leitung. Die zweite Freigabe ist Standard; der Ausnahmeweg steht nur der Korrekturrevision mit Anlass „gesetzlich“ offen. */
+    return { status: 409, code: AUSNAHME_NUR_GESETZLICH,
+      grund: "Ohne zweite Freigabe geht es nur bei einer gesetzlich erforderlichen Berichtigung (Korrektur mit Anlass „gesetzlich“), nicht beim ersten Lohnexport. Bitte eine zweite freigabeberechtigte Person freigeben lassen." };
   } else if (opt.zweiteFreigabe === true && revision === 1) {
     const fg = objekt(alt.exportFreigabe) ? alt.exportFreigabe : null;
     if (!fg || fg.abdruck !== abdruck || String(fg.stand) !== String(alt.stand) || fg.zeilen !== zeilenAbdruck)
@@ -800,13 +842,17 @@ export function lohnexportBestaetigen(m, r, wer, jetzt, id, opt = {}) {
   /* W10 I-s: die bei korrektur-beginnen festgehaltene Form dieser Revision (nur wenn festgehalten). */
   const formDerRevision = ex.korrekturZu !== null && objekt(alt.korrektur) && alt.korrektur.vonRevision === ex.korrekturZu
     && typeof alt.korrektur.exportform === "string" ? alt.korrektur.exportform : null;
+  /* Nr. 8: Eine Korrekturrevision, die über den Ausnahmeweg (gesetzliche Berichtigung) geschlossen wurde, trägt den Vermerk
+     auch an ihrem Export. */
+  const ohneZweite = ex.korrekturZu !== null && objekt(alt.korrektur) && alt.korrektur.vonRevision === ex.korrekturZu
+    && objekt(alt.korrektur.ohneZweiteFreigabe) ? { anlass: "gesetzlich", verlauf: alt.korrektur.ohneZweiteFreigabe.verlauf } : null;
   const ereignis = { id, art: "lohnexport", ...(freigabe ? { freigabe } : {}), ...(ohneZweite ? { ohneZweiteFreigabe: ohneZweite } : {}), am: jetzt.toISOString(), wer: werForm(wer), abdruck, revision, stand: alt.stand,
     zeilen: zeilenAbdruck, n: zeilen.length, ...(ex.korrekturZu !== null ? { korrekturZu: ex.korrekturZu } : {}),
     ...(formDerRevision ? { exportform: formDerRevision } : {}),
     ...(trotzVormonat ? { grund: vormonatGrund, trotzVormonat } : {}) };
   const { exportFreigabe: _fg, ...altOhne } = alt; // eslint-disable-line no-unused-vars
   const eintrag = { ...(freigabe ? altOhne : alt), revision, lohnexport: { am: ereignis.am, wer: ereignis.wer, ...(freigabe ? { freigabe } : {}),
-    ...(ohneZweite ? { ohneZweiteFreigabe: true } : {}), abdruck, revision, stand: alt.stand,
+    ...(ohneZweite ? { ohneZweiteFreigabe: true, ausnahme: "gesetzlich" } : {}), abdruck, revision, stand: alt.stand,
     zeilen: zeilenAbdruck, n: zeilen.length, ...(ex.korrekturZu !== null ? { korrekturZu: ex.korrekturZu } : {}),
     ...(ex.exportform ? { exportform: ex.exportform } : {}),
     ...(trotzVormonat ? { trotzVormonat } : {}) }, verlauf: [...verlauf, ereignis] };
@@ -934,7 +980,7 @@ const differenzKurz = (zeilen) => ({ abdruck: datevZeilenAbdruck(zeilen), n: zei
  * Korrekturen. Es gibt keine Frist: maßgeblich ist der Exportstatus.
  * @param {any} m
  * @param {{monat?: string, grund?: string, anlass?: string, exportform?: unknown}} r
- * @param {{storno?: boolean, konten?: boolean}} [opt]  W9-Lohn 6: Storno und Neubuchung erlaubt (Schalter); W9-Lohn 7: Kontostände
+ * @param {{storno?: boolean, konten?: boolean, freigabeBerechtigte?: string[]}} [opt]  W9-Lohn 6: Storno und Neubuchung erlaubt (Schalter); W9-Lohn 7: Kontostände
  *   des Dezembers festhalten (Schalter CENTRIC_LOHN_FOLGEMONATE)
  * @returns {{status: number, grund: string, code?: string} | {mandant: object, eintrag: object, ereignis: object}}
  */
@@ -1002,7 +1048,9 @@ export function korrekturBeginnen(m, r, wer, jetzt, id, opt = {}) {
   void _a; void _s; void _l;
   const eintrag = { ...rest, abgeschlossen: false, am: ereignis.am, wer: ereignis.wer, revision: revision + 1,
     revisionen: [...revisionen, snap],
-    korrektur: { offen: true, id, am: ereignis.am, wer: ereignis.wer, anlass, vonRevision: revision, freigabe: null, ...formFeld },
+    korrektur: { offen: true, id, am: ereignis.am, wer: ereignis.wer, anlass, vonRevision: revision, freigabe: null, ...formFeld,
+      /* Nr. 8, Review-Befund 1b: Grundlage des Ausnahmewegs (nur mit Schalter übergeben). */
+      ...(Array.isArray(opt.freigabeBerechtigte) ? { freigabeBerechtigte: opt.freigabeBerechtigte.map(String) } : {}) },
     verlauf: [...verlauf, ereignis] };
   return { ereignis, eintrag, mandant: { ...m, [IST_EINGEFROREN]: ohneMonat(m[IST_EINGEFROREN], monat),
     [ABSCHLUSS_FELD]: { ...m[ABSCHLUSS_FELD], [monat]: eintrag } } };

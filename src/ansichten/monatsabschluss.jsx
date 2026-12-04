@@ -24,8 +24,6 @@ export function Monatsabschluss({ sitz, ym, akt }) {
   const [oeffnen, setOeffnen] = useState(false);
   /* Überstimmung offener/geänderter Vormonate beim Lohnexport (WP-16, Nachtrag vierter Review A-2): Kategorie und Begründung. */
   const [trotz, setTrotz] = useState(null);
-  /* W9-Lohn 5 Nachtrag: Ausnahmeweg der einzigen freigabeberechtigten Person — Begründung 20–500 Zeichen, der Server zählt. */
-  const [allein, setAllein] = useState(null);
   if (!darf(sitz, "staff.edit") || !ym) return null;
   const e = m.monatsabschluss && m.monatsabschluss[ym] && typeof m.monatsabschluss[ym] === "object" ? m.monatsabschluss[ym] : null;
   const zu = !!e && e.abgeschlossen === true;
@@ -60,8 +58,7 @@ export function Monatsabschluss({ sitz, ym, akt }) {
         {zu && akt && akt.lohnexportFreigeben && lohnSchalter("zweiteFreigabe") && darf(sitz, "org.edit") && !exportiert && !oeffnen && !trotz
           && !(e.exportFreigabe && e.exportFreigabe.abdruck === e.abdruck)
           && <Btn size="sm" onClick={() => akt.lohnexportFreigeben(ym)}>Lohnexport freigeben</Btn>}
-        {zu && akt && akt.lohnexportBestaetigen && lohnSchalter("zweiteFreigabe") && darf(sitz, "org.edit") && !exportiert && !oeffnen && !trotz && !allein
-          && <Btn size="sm" onClick={() => setAllein({ grund: "" })}>Ohne zweite Freigabe …</Btn>}
+        {/* Nr. 8 (04.12.2026): beim ersten Export kein Ausnahmeweg „ohne zweite Freigabe“ — nur bei gesetzlicher Berichtigung. */}
         {zu && !exportiert && e.exportFreigabe && e.exportFreigabe.abdruck === e.abdruck
           && <span style={{ fontSize: 12.5, color: C.dim, ...NUM }}>freigegeben am {zeitpunktText(e.exportFreigabe.am)}{e.exportFreigabe.wer && e.exportFreigabe.wer.name ? ` von ${e.exportFreigabe.wer.name}` : ""} — bestätigen muss eine andere Person</span>}
         {exportiert && <span style={{ fontSize: 12.5, color: C.dim, ...NUM }}>Lohnexport bestätigt am {zeitpunktText(e.lohnexport.am)}{e.lohnexport.wer && e.lohnexport.wer.name ? ` von ${e.lohnexport.wer.name}` : ""}</span>}
@@ -87,21 +84,6 @@ export function Monatsabschluss({ sitz, ym, akt }) {
           ? (exportiert ? " Der Monat ist abgeschlossen und der Lohnexport bestätigt — berichtigen nur über den Korrekturprozess."
             : " Der Monat ist abgeschlossen — berichtigen nur über Wiederöffnen und erneuten Abschluss.")
           : ""}</div>}
-      {allein && zu && !exportiert && (
-        <div style={RUECKFRAGE_KASTEN}>
-          <div style={{ fontSize: 12.5, color: C.warn, lineHeight: 1.45 }}>Nur wenn Sie die einzige freigabeberechtigte Person des Betriebs sind (der Server prüft das). Der Export trägt dann den Vermerk „{OHNE_ZWEITE_FREIGABE_TEXT}“, die Begründung steht im Verlauf.</div>
-          <div style={{ display: "flex", gap: 10, alignItems: "center", marginTop: 8, flexWrap: "wrap" }}>
-            <Inp value={allein.grund} maxLength={500} onChange={(x) => setAllein({ grund: x.target.value })} aria-label="Begründung ohne zweite Freigabe"
-              placeholder="Begründung (20–500 Zeichen)" style={{ flex: 1, minWidth: 240 }} />
-            <Btn size="sm" kind="danger" disabled={allein.grund.trim().length < 20 || allein.grund.trim().length > 500}
-              onClick={async () => {
-                /* Offene/geänderte Vormonate: erst Kategorie und Begründung (der Knopf dort schickt den Ausnahmeweg mit). */
-                if (rueckfrage && rueckfrage.vormonate) { setTrotz({ kategorie: "", grund: "" }); return; }
-                if (await akt.lohnexportBestaetigen(ym, null, { grund: allein.grund.trim() })) setAllein(null);
-              }}>Ohne zweite Freigabe bestätigen</Btn>
-            <Btn size="sm" onClick={() => setAllein(null)}>Abbrechen</Btn>
-          </div>
-        </div>)}
       {trotz && zu && !exportiert && (
         <div style={RUECKFRAGE_KASTEN}>
           <div style={{ fontSize: 12.5, color: C.warn, whiteSpace: "pre-line", lineHeight: 1.45 }}>{rueckfrage ? rueckfrage.text : ""}</div>
@@ -113,8 +95,7 @@ export function Monatsabschluss({ sitz, ym, akt }) {
             <Inp value={trotz.grund} maxLength={500} onChange={(x) => setTrotz({ ...trotz, grund: x.target.value })} aria-label="Begründung für den Lohnexport trotz Vormonat"
               placeholder="Begründung (10–500 Zeichen)" style={{ flex: 1, minWidth: 240 }} />
             <Btn size="sm" kind="danger" disabled={!trotz.kategorie || trotz.grund.trim().length < 10 || trotz.grund.trim().length > 500}
-              onClick={async () => { if (await akt.lohnexportBestaetigen(ym, { kategorie: trotz.kategorie, grund: trotz.grund.trim() },
-                allein ? { grund: allein.grund.trim() } : null)) { setTrotz(null); setAllein(null); } }}>Trotz Vormonat bestätigen</Btn>
+              onClick={async () => { if (await akt.lohnexportBestaetigen(ym, { kategorie: trotz.kategorie, grund: trotz.grund.trim() })) setTrotz(null); }}>Trotz Vormonat bestätigen</Btn>
             <Btn size="sm" onClick={() => setTrotz(null)}>Abbrechen</Btn>
           </div>
         </div>)}

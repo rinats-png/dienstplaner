@@ -86,6 +86,14 @@
       "klasse": "schalter-aus",
       "quelle": "server/lib/schalter.mjs (W9-Lohn 5: zweite Freigabe beim ersten Lohnexport, Aktion lohnexport-freigeben; nur genau true)"
     },
+    "CENTRIC_LOHN_FREIGABE_STANDARD_AB": {
+      "klasse": "konfiguration",
+      "quelle": "server/lib/schalter.mjs (S7 Nr. 8: Stichtag JJJJ-MM des Standards zweite Freigabe, Storno, Folgemonate je Abrechnungsmonat; frühestens 2027-01; wirkt nur, wenn bei der ersten Beobachtung in der Zukunft, dann festgeschrieben unter CENTRIC_ZUSTAND (lib/lohn-standard.mjs); ohne gültigen Wert keine Wirkung; setzt nur der Koordinator nach Prüfung)"
+    },
+    "CENTRIC_LOHN_AUSNAHME_GESETZLICH": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs (S7 Nr. 8: Ausnahmeweg bei genau einer freigabeberechtigten Person nur für Korrekturen mit Anlass gesetzlich, Pflichtbegründung, Protokoll; vor Aktivierung gesonderte Prüfung; nur genau true)"
+    },
     "CENTRIC_SCHICHTMODELL_WIRKUNG_AB": {
       "klasse": "konfiguration",
       "quelle": "server/lib/schalter.mjs (Stichtag der Planwirkung, P2-27 B; JJJJ-MM-TT; ohne gültigen Wert wirkt CENTRIC_SCHICHTMODELL_WIRKUNG nicht)"
