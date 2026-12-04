@@ -14,7 +14,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { dunkelServerUmgebung, dunkelServerArgumente, dunkelUmgebung, DUNKEL_SCHALTER, DUNKEL_UMGEBUNG_VAR, DUNKEL_PROJEKT, DUNKEL_PORT,
   DUNKEL_BASIS } from "../e2e/dunkel-testumgebung.mjs";
-import { dunkelBestand, DUNKEL_ZUGAENGE, LF_WARTET, LF_VERFALLEN, GETEILT_PRUEF_TAG, GETEILT_OK_TAG, DUNKEL_ABSCHLUSS_YM } from "../e2e/dunkel-seed.mjs";
+import { dunkelBestand, DUNKEL_ZUGAENGE, LF_WARTET, LF_VERFALLEN, LF_FREIGABE, GETEILT_PRUEF_TAG, GETEILT_OK_TAG, DUNKEL_ABSCHLUSS_YM } from "../e2e/dunkel-seed.mjs";
 import { planerServerUmgebung, PLANER_PORT } from "../e2e/planer-testumgebung.mjs";
 import { TEILWEG_PORT } from "../e2e/teilweg-testumgebung.mjs";
 import { MODULE_PORT } from "../e2e/module-testumgebung.mjs";
@@ -90,6 +90,8 @@ describe("2. Seed: die Lagen der fünf Flächen, mit den Serverfunktionen", () =
     try {
       expect(einzelrechtStand(b, LF_WARTET.person, "2026-11-14")).toBe("wartet");
       expect(einzelrechtStand(b, LF_VERFALLEN.person, "2026-11-14")).toBe("verfallen");
+      /* W72: dritte Vergabe (pf3) wartet; Eigenkontakt und alter Zugang mit Faktor legt der Kindprozess an (e2e/dunkel-seed.mjs). */
+      expect(einzelrechtStand(b, LF_FREIGABE.person, "2026-11-14")).toBe("wartet");
       expect(b.personen.filter((p) => p.rolle === "leitung")).toHaveLength(1);
     } finally { widerrufeSetzen(null, null); }
   });
@@ -125,7 +127,9 @@ describe("4. Spec und global-setup", () => {
     expect(code).not.toMatch(/\.route\(|route\.fulfill|routeFromHAR|route\.abort/);
     for (const s of ['test.describe("W69-1', 'test.describe("W69-2', 'test.describe("W69-3', 'test.describe("W69-4', 'test.describe("W69-5',
       "toHaveCount(0)", "toBe(403)", "EINZELRECHT_FREIGABE_VERFALLEN", "EIGENKONTAKT_MELDUNG", "Erneuerung fällig", "axeMatrix(", '"dunkel"']) expect(code.includes(s), s).toBe(true);
-    expect(code.match(/await axeMatrix\(page/g) || []).toHaveLength(5);
+    /* W72: zwei weitere Flächen (Liste der Vergaben, geöffnete Freigabeansicht) in der Betreiberkonsole. */
+    expect(code.includes('test.describe("W72 Betreiberkonsole')).toBe(true);
+    expect(code.match(/await axeMatrix\(page/g) || []).toHaveLength(7);
   });
   it("global-setup startet die Umgebung nur lokal und räumt sie ab", () => {
     const gs = lies("e2e/global-setup.mjs");
