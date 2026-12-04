@@ -135,8 +135,9 @@ V4. **Keine verschlüsselten lokalen Kopien.** Erwartet wird eine leere Ausgabe,
 V5. **Liest der Server die Statusdatei der Widerrufbuch-Sicherung?** Die Ausgabe nur notieren, sie ändert nichts.
 `grep -c` gibt nur eine Zahl aus, keinen Wert aus der `.env`:
 
-    grep -c '^CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS=' /opt/apps/centric-dienstplanung/.env
-    grep -c '^CENTRIC_ABLOESEBUCH=true' /opt/apps/centric-dienstplanung/.env      # muss 0 sein
+    # Umgebung des laufenden Containers (deckt .env und compose.override.yml ab; nur Zählwerte):
+    docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' centric-dp-web | grep -c '^CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS='
+    docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' centric-dp-web | grep -ciE '^CENTRIC_ABLOESEBUCH="?true"?$'   # muss 0 sein
     docker inspect --format '{{range .Mounts}}{{.Destination}} {{end}}' "$(docker compose -f /opt/apps/centric-dienstplanung/compose.yml ps -q | head -n1)"
 
    Ist die Variable gesetzt und `/sicherung-status` eingebunden, beginnt nach dem ersten neuen Widerrufbuch-Lauf die
@@ -198,8 +199,8 @@ Inode). Ein trotzdem laufender bash liest dann weiter die alte Datei. Meldet ein
 BELEGT“, wird **nicht** weitergemacht: Sperren freigeben (`exec 8>&- 9>&-`) und das Ende des Laufs abwarten.
 
     cd ~/centric-sicherung
-    exec 8>>"$HOME/sicherung/lauf.lock";         flock -n 8 || echo "SPERRE BELEGT — abbrechen"
-    exec 9>>"$HOME/sicherung/widerrufbuch.lock"; flock -n 9 || echo "SPERRE BELEGT — abbrechen"
+    exec 8>>"$HOME/sicherung/lauf.lock";         flock -n 8 || { echo "SPERRE BELEGT — abbrechen"; exec 8>&-; return 1 2>/dev/null || exit 1; }
+    exec 9>>"$HOME/sicherung/widerrufbuch.lock"; flock -n 9 || { echo "SPERRE BELEGT — abbrechen"; exec 8>&- 9>&-; return 1 2>/dev/null || exit 1; }
     for f in gemeinsam.sh sicherung-ausser-haus.sh widerrufbuch-sicherung.sh; do
       install -m "$(stat -c %a "$f")" ".neu-$TS/$f" ".$f.neu" && mv -f ".$f.neu" "$f"
     done
@@ -248,7 +249,8 @@ E1. **Sicherung außer Haus** von Hand starten (oder den Lauf um 02:30 UTC abwar
    Danach das Log neben das vom Vortag legen. Gleich sein müssen die Schritte, die `forget`-Zeilen und
    `lokale Kopie entfernt` (höchstens eine).
 
-E2. **Widerrufbuch-Sicherung** von Hand starten, nicht während des stündlichen Laufs. Vorher `/gesund` ansehen, wie im
+E2. Nur falls eingerichtet (Stand VPS 04.12.: **nicht eingerichtet** – keine `widerrufbuch.env`, kein Cron-Eintrag; dann E2 entfällt).
+   **Widerrufbuch-Sicherung** von Hand starten, nicht während des stündlichen Laufs. Vorher `/gesund` ansehen, wie im
    Betriebshandbuch beschrieben:
 
     ~/centric-sicherung/widerrufbuch-sicherung.sh; echo "Exit $?"                       # 0
@@ -270,12 +272,19 @@ Danach `.neu-$TS` löschen. `.vor-$TS` bleibt bis zur nächsten erfolgreichen Na
 
 ## Rückweg
 
-Wenn eine Vorbedingung, der Prüfmodus, E1, E2 oder E3 scheitert:
+Review 04.12. (Opus, unabhängig): keine Blocker/High/Medium; Low 1 (Reihenfolge), Low 2 (Sperre bricht ab), Low 3 (V5 über die Container-Umgebung) und Low 5 (Geltungsbereich, `TS`) hier eingearbeitet; Low 4 (Fehlerfall beim Ablegen der Bücherkopie) betrifft nur die auf dem VPS nicht eingerichtete Widerrufbuch-Sicherung.
+
+Scheitert eine Vorbedingung oder der Prüfmodus **vor** dem Austausch, ist nichts zurückzulegen (`.vor-$TS` enthält dann
+nur den unveränderten Stand): abbrechen, `.neu-$TS` beiseitelegen. Der folgende Rückweg gilt, wenn E1, E2 oder E3 **nach**
+dem Austausch scheitert. In einer neuen Shell zuerst `TS` wieder auf den Zeitstempel von `.vor-<TS>` setzen.
+
+Reihenfolge (Review 04.12., Low 1): `gemeinsam.sh` **zuletzt** zurücklegen. Sonst ruft eine neue
+`sicherung-ausser-haus.sh` in der Lücke Funktionen auf, die die alte `gemeinsam.sh` nicht kennt (Exit 127).
 
     cd ~/centric-sicherung
-    exec 8>>"$HOME/sicherung/lauf.lock";         flock -n 8 || echo "SPERRE BELEGT — warten"
-    exec 9>>"$HOME/sicherung/widerrufbuch.lock"; flock -n 9 || echo "SPERRE BELEGT — warten"
-    for f in gemeinsam.sh sicherung-ausser-haus.sh widerrufbuch-sicherung.sh SHA256SUMS; do
+    exec 8>>"$HOME/sicherung/lauf.lock";         flock -n 8 || { echo "SPERRE BELEGT — warten"; exec 8>&-; return 1 2>/dev/null || exit 1; }
+    exec 9>>"$HOME/sicherung/widerrufbuch.lock"; flock -n 9 || { echo "SPERRE BELEGT — warten"; exec 8>&- 9>&-; return 1 2>/dev/null || exit 1; }
+    for f in sicherung-ausser-haus.sh widerrufbuch-sicherung.sh SHA256SUMS gemeinsam.sh; do
       cp -p ".vor-$TS/$f" ".$f.zurueck" && mv -f ".$f.zurueck" "$f"
     done
     sha256sum -c SHA256SUMS                                                             # alles OK
