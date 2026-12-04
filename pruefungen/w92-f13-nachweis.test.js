@@ -236,9 +236,8 @@ describe("F Freigabewege weisen die eigene Person ab", { timeout: 120000 }, () =
     expect([m.einstempeln["l1|2026-12-01"].antraege.at(-1).status, m.einstempeln["p1|2026-12-01"].antraege.at(-1).status]).toEqual(["offen", "offen"]);
     expect([m.erfassung["l1|2026-12-02"].selbstauskunft.status, m.erfassung["p1|2026-12-02"].selbstauskunft.status]).toEqual(["offen", "offen"]);
   });
-  /* ROT (Umgehung, W92): POST /api/wiederherstellen prüft die eigene Ist-Zeit nicht. Stempeltage behält der Restore
-     (stempelBeiWiederherstellung), ungestempelte Ist-Zeiten kommen aus der Sicherung — die Leitung dreht so die Entscheidung
-     einer zweiten Person über ihre eigene Zeit zurück (server/funktionen/daten.mjs, Route wiederherstellen; lib/sicherungen.mjs). */
+  /* W92 rot gefunden, W94 behoben: POST /api/wiederherstellen nahm ungestempelte Ist-Zeiten aus der Sicherung — die Leitung
+     drehte so die Entscheidung einer zweiten Person über ihre eigene Zeit zurück. Jetzt bleiben Ist-Zeiten aus dem jetzigen Stand. */
   it("F6 Wiederherstellung: die Leitung spielt keine eigene Ist-Zeit zurück, über die eine zweite Person entschieden hat", async () => {
     const tl = await token("l1");
     const s = await anfrage("sicherung", { token: tl });
@@ -253,5 +252,56 @@ describe("F Freigabewege weisen die eigene Person ab", { timeout: 120000 }, () =
     const g = await anfrage("bestand", { methode: "GET", token: tl });
     const w = await anfrage("wiederherstellen", { token: tl, rumpf: { marke: s.marke, etag: g.etag } });
     expect((await mandant()).erfassung[k], `wiederherstellen ${w.status}: ${w.roh.slice(0, 300)}`).toEqual(nachP1);
+  });
+  /* W94: nicht nur die eigene Person — sonst drehten zwei Leitungen die Korrekturen der jeweils anderen zurück. Ist-Zeiten
+     (Erfassung mit Selbstauskünften) sind Belege wie Stempel: Eine normale Rücksicherung lässt sie, wie sie heute sind —
+     geändert, neu oder gelöscht. Der Plan kommt aus der Sicherung. Abgeschlossene Monate samt Lohnexport behält der Restore
+     schon (abschlussBeiWiederherstellung, monatsabschluss-lib.test.js „abschlussBeiWiederherstellung“). */
+  it("F7 Wiederherstellung: Ist-Zeiten anderer Personen (geändert, neu, gelöscht) bleiben; der Plan kommt zurück", async () => {
+    const tl = await token("l1");
+    const s = await anfrage("sicherung", { token: tl });
+    expect(s.status, s.roh).toBe(200);
+    const vorher = (await mandant()).erfassung;
+    const tp = await token("p1");
+    const g0 = await anfrage("bestand", { methode: "GET", token: tp });
+    const b0 = JSON.parse(JSON.stringify(g0.bestand));
+    const m0 = b0.mandanten[0];
+    m0.erfassung["a1|2026-11-27"] = { ...m0.erfassung["a1|2026-11-27"], ende: "11:00" };   // geändert (zweite Person p1)
+    m0.erfassung["a1|2026-11-26"] = { ...ALTIST, ende: "13:00" };                         // neu
+    delete m0.erfassung["p2|2026-11-27"];                                                  // gelöscht
+    m0.abweichungen = { ...m0.abweichungen, "a1|2026-12-10": "F" };                       // Plan
+    const p = await anfrage("bestand", { methode: "PUT", token: tp, rumpf: { bestand: b0, etag: g0.etag, durch: "Pruefung" } });
+    expect(p.status, p.roh).toBe(200);
+    const nachP1 = (await mandant()).erfassung;
+    expect(nachP1["p2|2026-11-27"]).toBeUndefined();
+    expect(vorher["p2|2026-11-27"]).toBeTruthy();
+    for (const wer of ["l1", "l2"]) {
+      const t = await token(wer);
+      const g = await anfrage("bestand", { methode: "GET", token: t });
+      const w = await anfrage("wiederherstellen", { token: t, rumpf: { marke: s.marke, etag: g.etag } });
+      expect(w.status, `${wer} ${w.roh.slice(0, 300)}`).toBe(200);
+      const m = await mandant();
+      expect(m.erfassung, wer).toEqual(nachP1);
+      expect(m.abweichungen["a1|2026-12-10"], wer).toBeUndefined();
+    }
+  });
+  it("F8 Datenrettung (Freigabe eines Verwalters, Ausnahmeweg): Ist-Zeiten wie in der Sicherung; ohne Freigabe 403, nichts geändert", async () => {
+    const SI = await import("../server/lib/sicherungen.mjs");
+    const tl = await token("l1");
+    const s = await anfrage("sicherung", { token: tl });
+    expect(s.status, s.roh).toBe(200);
+    const inSicherung = (await mandant()).erfassung;
+    const p = await speichern(await token("p1"), (e) => { e["a1|2026-11-27"] = { ...e["a1|2026-11-27"], ende: "10:00" }; });
+    expect(p.status, p.roh).toBe(200);
+    const nachP1 = (await mandant()).erfassung;
+    let g = await anfrage("bestand", { methode: "GET", token: tl });
+    const ohne = await anfrage("wiederherstellen", { token: tl, rumpf: { marke: s.marke, etag: g.etag, datenrettung: true } });
+    expect(ohne.status, ohne.roh).toBe(403);
+    expect((await mandant()).erfassung).toEqual(nachP1);
+    await SI.datenrettungFreigeben(laden(), { raum: RX, betrieb: "m1", marke: s.marke, grund: "Prüfung Datenrettung (erfunden)", durch: "Verwalter" });
+    g = await anfrage("bestand", { methode: "GET", token: tl });
+    const mit = await anfrage("wiederherstellen", { token: tl, rumpf: { marke: s.marke, etag: g.etag, datenrettung: true } });
+    expect(mit.status, mit.roh.slice(0, 300)).toBe(200);
+    expect((await mandant()).erfassung).toEqual(inSicherung);
   });
 });

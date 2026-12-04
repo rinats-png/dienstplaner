@@ -221,6 +221,21 @@ export function listenEintrag(marke, meta, eigeneId) {
     durch: m.mandantId || automatisch ? (m.durch || null) : null };
 }
 
+/** W94 F13: Zahl der Ist-Schlüssel, in denen sich jetziger Stand und Sicherung unterscheiden (geändert, neu, gelöscht). */
+function istUnterschiede(jetztE, sicherE) {
+  const a = jetztE && typeof jetztE === "object" && !Array.isArray(jetztE) ? jetztE : {};
+  const b = sicherE && typeof sicherE === "object" && !Array.isArray(sicherE) ? sicherE : {};
+  let n = 0;
+  for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) if (JSON.stringify(a[k]) !== JSON.stringify(b[k])) n++;
+  return n;
+}
+/** W94 F13: der zurückgespielte Betrieb mit der Erfassung des jetzigen Stands (fehlt sie dort, fehlt sie auch danach). */
+function mitErfassung(m, alt) {
+  if ("erfassung" in alt) return { ...m, erfassung: alt.erfassung };
+  const { erfassung: _weg, ...ohne } = m;
+  return ohne;
+}
+
 /**
  * Den eigenen Betrieb aus einer Sicherung zurückspielen.
  *
@@ -247,12 +262,14 @@ export function listenEintrag(marke, meta, eigeneId) {
  * @param {any} sicherung
  * @param {any} sitzung
  * @param {{ marke?: string, sicherungsZeit?: (string|null), automatisch?: boolean, zeitquelle?: (string|null), heute?: Date, datenschutz?: string,
- *   befunde?: ({ sperrend: number, warnend: number }|null) }} [o]
+ *   befunde?: ({ sperrend: number, warnend: number }|null), istAusSicherung?: boolean }} [o]
+ *   istAusSicherung: nur Datenrettung (W94 F13) — Ist-Zeiten aus der Sicherung statt aus dem jetzigen Stand
  *   befunde: Ergebnis der vorher (budgetiert, asynchron) gerechneten Fachprüfung (P18-6 b, M-13) — nur Entwurfsmodell
  *   datenschutz: Modus des Datenschutzlaufs („an" löscht nach Fristen, sonst nur melden)
  */
 export function betriebWiederherstellen(jetzt, sicherung, sitzung,
-  { marke, sicherungsZeit, automatisch = false, zeitquelle = null, heute = new Date(), datenschutz = datenschutzModus(), befunde = null } = {}) {
+  { marke, sicherungsZeit, automatisch = false, zeitquelle = null, heute = new Date(), datenschutz = datenschutzModus(), befunde = null,
+    istAusSicherung = false } = {}) {
   const ort = eigenerBetrieb(jetzt, sitzung);
   if (!ort) return { verweigert: "Zu dieser Sitzung gehört kein gespeicherter Betrieb.", status: 409 };
   const alt = ort.betrieb;
@@ -436,9 +453,18 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
   /* Monatsabschluss (WP-16): Der Abschlussstand bleibt der heutige, und in heute abgeschlossenen Monaten
      bleiben Stempel und Ist-Zeiten, wie sie heute sind — eine Sicherung öffnet keinen Monat und dreht
      kein abgeschlossenes Ist zurück. Vor den Fristen (gleicher Grund wie oben). */
-  const st = { ...st0, mandant: abschlussBeiWiederherstellung(alt, st0.mandant).mandant };
-  const stempelProtokoll = st.behalten
-    ? { ...st.mandant, protokoll: [{ ...eintrag, text: `${eintrag.text} · ${st.behalten} Stempel aus dem aktuellen Stand behalten` },
+  const st1 = { ...st0, mandant: abschlussBeiWiederherstellung(alt, st0.mandant).mandant };
+  /* W94 F13: Ist-Zeiten (Erfassung samt Selbstauskünften und ihren Entscheidungen) sind Belege wie Stempel — sie ändern sich
+     nur über Zeitbestätigung, Korrekturantrag und deren Freigabe durch eine zweite Person (bzw. das Speichern fremder Zeiten).
+     Eine normale Rücksicherung drehte sonst die Entscheidung einer zweiten Person still zurück, über die eigene Zeit wie über
+     die anderer (zwei Leitungen gegenseitig). Daher: die Erfassung ganz aus dem jetzigen Stand — geändert, neu und gelöscht
+     bleibt, wie es ist; das Zusammensetzen kann so nicht scheitern. Ausnahmeweg: die Datenrettung mit Freigabe eines
+     Verwalters (istAusSicherung, nur die Route mit gültiger Freigabe) nimmt die Ist-Zeiten der Sicherung. */
+  const istAnders = istAusSicherung ? 0 : istUnterschiede(alt.erfassung, st1.mandant.erfassung);
+  const st = istAusSicherung ? st1 : { ...st1, mandant: mitErfassung(st1.mandant, alt) };
+  const zusatz = [st.behalten ? `${st.behalten} Stempel` : "", istAnders ? `${istAnders} Ist-Zeit(en)` : ""].filter(Boolean).join(", ");
+  const stempelProtokoll = zusatz
+    ? { ...st.mandant, protokoll: [{ ...eintrag, text: `${eintrag.text} · ${zusatz} aus dem aktuellen Stand behalten` },
       ...(Array.isArray(alt.protokoll) ? alt.protokoll : [])] }
     : st.mandant;
 

@@ -5114,7 +5114,9 @@ async function behandeln(req, context, ctx) {
         const w = betriebWiederherstellen(jetztGelesen.bestand, alt2, s,
           { marke, sicherungsZeit: metaW?.metadata?.zeit || alt2.erzeugt || null,
             automatisch: metaW?.metadata?.automatisch === "ja",
-            zeitquelle: metaW?.metadata?.zeitquelle === "lesezeit" ? "lesezeit" : null, befunde });
+            zeitquelle: metaW?.metadata?.zeitquelle === "lesezeit" ? "lesezeit" : null, befunde,
+            /* W94 F13: Ist-Zeiten aus der Sicherung nur auf dem Ausnahmeweg Datenrettung (ohne gültige Freigabe unten 403). */
+            istAusSicherung: rumpf.datenrettung === true });
         if (w.verweigert) {
           await protokoll("schreiben", kW, "abgewiesen", `wiederherstellen ${marke}: ${w.verweigert}`, wer);
           return { ende: antwort({ fehler: "Wiederherstellung nicht möglich.", text: w.verweigert }, w.status) };

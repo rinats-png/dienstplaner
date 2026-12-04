@@ -91,9 +91,10 @@ export function ersatzKandidaten(m, d, dienstId, opt) {
   const grenzeMin = ruhezeitWirksam((m.einstellungen || {}).ruhezeit) * 60;   // dieselbe Grenze wie die Einsatzprüfung
   /* WP-I5: EIN Budget für Suche und Nachprüfung; der äußere Einstieg (mehrere Dienste) übergibt seines in opt.vorgabenBudget. */
   const vorgabenBudget = (opt && opt.vorgabenBudget) || neuesVorgabenBudget();
-  for (const k of ersatzVorschlaege(m, d, dienstId, undefined, { vorgabenBudget })) {
+  const nachtraege = (opt && opt.nachtraege) || undefined;   // W94: Nachträge nach Art. 16 als Wert vom Rand
+  for (const k of ersatzVorschlaege(m, d, dienstId, undefined, { vorgabenBudget, nachtraege })) {
     if (k.moeglich) { aus.direkt.push({ personId: String(k.person.id), punkte: k.punkte }); continue; }
-    const ernst = hindernisBefunde(m, k.person, d, da, { vorgabenBudget }).filter((b) => stufeRang(b.stufe) >= 2);
+    const ernst = hindernisBefunde(m, k.person, d, da, { vorgabenBudget, nachtraege }).filter((b) => stufeRang(b.stufe) >= 2);
     const nurRuhe = ernst.length > 0 && ernst.every((b) => RUHE_REGELN.includes(b.regel));
     if (!nurRuhe) { aus.andere++; continue; }
     const { kuerzeste } = ruheZuNachbarn(m, k.person, d, da);
