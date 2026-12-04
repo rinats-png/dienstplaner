@@ -42,10 +42,10 @@ Art der Lücke: **technisch** · **fachliche Abnahme** (Betreiber/Kunde) · **re
 | M10 Anlagenbindung | ja | teilweise | kein Paket im Prüfbetrieb | Live-Prüfung |
 | M11 Maschinenqualifikationen | ja | teilweise | BetrSichV/TRBS M2 a/M3 a | fachliche Abnahme · Live-Prüfung |
 | M12 Kontimodelle | ja | teilweise | kein Paket im Prüfbetrieb (Maske E6-3 vorhanden) | Live-Prüfung |
-| K1 Paket Sicherheit | teilweise | teilweise | technisch nichts offen (W5-b W56) · Preis/Freigabe `PAKET_FREIGABEN` (Betreiber) · Blockertext Website veraltet | technisch · fachliche Abnahme · Live-Prüfung |
-| K2 Paket Pflege | teilweise | teilweise | technisch nichts offen (Website erledigt) · Paketzuordnung Klinik ⊃ Pflege in `w54/klinik-pflege` · nicht buchbar | fachliche Abnahme · Live-Prüfung |
-| K3 Paket Klinik | teilweise | teilweise | technisch nichts offen · nicht buchbar | technisch · fachliche Abnahme · Live-Prüfung |
-| K4 Paket Industrie | teilweise | teilweise | technisch nichts offen (Website erledigt) · nicht buchbar | fachliche Abnahme · Live-Prüfung |
+| K1 Paket Sicherheit | ja (W56) | teilweise | technisch nichts offen (W5-b W56) · Preis/Freigabe `PAKET_FREIGABEN` (Betreiber) · Blockertext Website veraltet | technisch · fachliche Abnahme · Live-Prüfung |
+| K2 Paket Pflege | ja (W56) | teilweise | technisch nichts offen (Website erledigt) · Paketzuordnung Klinik ⊃ Pflege in `w54/klinik-pflege` · nicht buchbar | fachliche Abnahme · Live-Prüfung |
+| K3 Paket Klinik | ja (W56) | teilweise | technisch nichts offen · nicht buchbar | technisch · fachliche Abnahme · Live-Prüfung |
+| K4 Paket Industrie | ja (W56) | teilweise | technisch nichts offen (Website erledigt) · nicht buchbar | fachliche Abnahme · Live-Prüfung |
 
 ## 2 Technische Lücken, nach Nutzen
 
