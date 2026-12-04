@@ -787,6 +787,9 @@ export const BETRIEB = {
      Kundenrolle; sie wirken noch nicht auf die Planrechnung. Beschäftigte und Schichtverantwortung (SCHICHT übernimmt die
      Spalte) seit IMP-6 Q4 nur die Modelle ihrer eigenen Zuordnungen ohne Stempel; der Betriebsrat nichts. */
   schichtmodelle: [R(schichtmodelleEigene), WEG],
+  /* W83 P6 (4): Fassungen der Schichtmodelle mit Gültigkeitsbeginn (Betriebsebene) — nur Planung, Leitung und Kundenrolle
+     (vorläufig; Beschäftigte und Schichtverantwortung sehen die Fassungen ihrer Modelle nicht, der Betriebsrat nichts). */
+  schichtmodellFassungen: [WEG, WEG],
   /* Anlagen (WP-19) sind Betriebsmittel der Art „anlage“ mit mindestBesetzung und
      laufzeit — keine Personendaten; sie folgen dieser Zeile (nicht ausgegeben → sichtbar). */
   betriebsmittel: [R(betriebsmittelEigen), WEG],
