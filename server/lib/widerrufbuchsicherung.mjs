@@ -243,6 +243,9 @@ const ZUKUNFT_MS = 5 * 60000;
 const VOLLER_NACHWEIS = "check+liste+rueckholung+siegel";
 const istZahl = (x) => Number.isInteger(x) && x >= 0;
 const istId = (x) => typeof x === "string" && /^[0-9a-f]{8,64}$/.test(x);
+const istRepo = (x) => typeof x === "string" && /^[0-9a-f]{16}$/.test(x);
+/** Dieselbe Snapshot-ID, auch wenn eine Seite die Kurzkennung trägt. */
+const gleicheId = (a, b) => a.startsWith(b) || b.startsWith(a);
 const zeitVon = (x) => (typeof x === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(x) ? Date.parse(x) : NaN);
 
 /**
@@ -258,14 +261,18 @@ export function nachweisLage(st, pr, { jetzt }) {
   const zeit = zeitVon(st.zeit);
   if (!Number.isFinite(zeit) || zeitVon(st.letzte_erfolgreiche) !== zeit || zeit > jetzt + ZUKUNFT_MS
     || !istId(st.snapshot_id) || !istZahl(st.snapshots) || st.snapshots < 1 || !istZahl(st.buecher) || st.buecher < 1
-    || st.fehlend !== 0 || st.nachweis !== VOLLER_NACHWEIS) return nein("status-widerspruch");
+    || st.fehlend !== 0 || st.nachweis !== VOLLER_NACHWEIS || !istRepo(st.repo)) return nein("status-widerspruch");
   if (jetzt - zeit > SICHERUNG_WARNUNG_STUNDEN * 3600000) return nein("status-alt");
   if (pr === null || pr === undefined) return nein("probe-fehlt");
   if (!istMap(pr) || pr.art !== "widerrufbuch-probe" || typeof pr.ergebnis !== "string") return nein("probe-widerspruch");
   if (pr.ergebnis !== "ok") return nein("probe-nicht-ok");
   const pz = zeitVon(pr.zeit);
   if (!Number.isFinite(pz) || pz > jetzt + ZUKUNFT_MS || !istZahl(pr.snapshots) || pr.snapshots < 1 || !istId(pr.neuester)
-    || pr.live_fehlend !== 0 || pr.gegenprobe_fehlend !== 0) return nein("probe-widerspruch");
+    || pr.live_fehlend !== 0 || pr.gegenprobe !== "erkannt" || !istZahl(pr.gegenprobe_fehlend) || pr.gegenprobe_fehlend < 1)
+    return nein("probe-widerspruch");
+  /* Opus-Review W51: dasselbe Repository; lief die Probe nach dem letzten Job, prüfte sie dessen Snapshot. */
+  if (!istRepo(pr.repo) || pr.repo !== st.repo) return nein("probe-widerspruch");
+  if (pz >= zeit && !gleicheId(pr.neuester, st.snapshot_id)) return nein("probe-widerspruch");
   if (jetzt - pz > PROBE_HOECHSTALTER_TAGE * 86400000) return nein("probe-alt");
   return { ok: true };
 }
@@ -273,7 +280,7 @@ export function nachweisLage(st, pr, { jetzt }) {
 /** @type {((datei: string) => Promise<any>)|undefined} */
 let nachweisLeserFn;
 /**
- * Leser der Statusdateien ersetzen (nur Prüfungen: Läufe mit gedrehter Uhr stellen den stündlichen Job nach,
+ * Leser der Statusdateien ersetzen (nur Prüfungen, wirkt nur bei NODE_ENV=test: Läufe mit gedrehter Uhr stellen den stündlichen Job nach,
  * pruefungen/hilfen/abloesebuch-wirksam.mjs). `undefined` stellt das Lesen der Datei wieder her. Bewertet wird immer
  * mit nachweisLage — der Leser liefert nur Inhalte (null = fehlt).
  * @param {((datei: string) => Promise<any>)|undefined} fn
@@ -288,7 +295,8 @@ export function nachweisLeser(fn) { nachweisLeserFn = fn; }
 export async function z10Sicherungsnachweis({ jetzt = Date.now() } = {}) {
   const datei = (process.env[STATUS_VARIABLE] || "").trim();
   if (!datei) return { ok: false, grund: "status-fehlt" };
-  const lies = nachweisLeserFn
+  /* Der ersetzte Leser gilt nur in Prüfungen (Opus-Review W51) — im Betrieb immer die Dateien. */
+  const lies = (nachweisLeserFn && process.env.NODE_ENV === "test" ? nachweisLeserFn : null)
     || (async (/** @type {string} */ p) => { try { return JSON.parse(await readFile(p, "utf8")); } catch { return null; } });
   return nachweisLage(await lies(datei), await lies(path.join(path.dirname(datei), PROBE_STATUS_DATEI)), { jetzt });
 }

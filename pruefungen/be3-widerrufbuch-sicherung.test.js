@@ -408,6 +408,23 @@ describe.skipIf(!BASH)("BE-3: eigener Sicherungsjob (Stub-restic, lokales Reposi
     expect(JSON.parse(await readFile(PROBE_STATUS(), "utf8"))).toMatchObject({ ergebnis: "fehler", schritt: "restic-check", code: 4 });
   }, LIMIT);
 
+  it("W51 (Z10-Nachweis): Job und Probe tragen dasselbe Repository (Prüfsumme, nicht der Wert); zusammen stimmig", async () => {
+    /* Nur lesend: kein neuer Job-Lauf (die folgenden Prüfungen zählen Snapshots); Status des letzten Jobs ist ok. */
+    const p = probe();
+    expect(p.code, p.aus).toBe(0);
+    const st = await statusLesen();
+    const pr = JSON.parse(await readFile(PROBE_STATUS(), "utf8"));
+    const repo = (await readFile(path.join(T, "widerrufbuch.env"), "utf8")).match(/^RESTIC_REPOSITORY=(.*)$/m)?.[1];
+    expect(repo).toBeTruthy();
+    const soll = createHash("sha256").update(String(repo)).digest("hex").slice(0, 16);
+    expect(st.repo).toBe(soll);
+    expect(pr.repo).toBe(soll);
+    expect(`${JSON.stringify(st)}${JSON.stringify(pr)}`).not.toContain(String(repo));
+    const { nachweisLage } = await import(pathToFileURL(path.join(WURZEL, "server", "lib", "widerrufbuchsicherung.mjs")).href);
+    expect(st.ergebnis, JSON.stringify(st)).toBe("ok");
+    expect(nachweisLage(st, pr, { jetzt: Date.now() }), JSON.stringify({ st, pr })).toEqual({ ok: true });
+  }, LIMIT);
+
   it("Probe wählt neuesten/ältesten nach Feld „time“, nie nach Ausgabereihenfolge (3 Snapshots, Zeitzonen); Unklares → Code 1", async () => {
     const [s1, s2] = await snapshots();
     const R3 = path.join(T, "repo-zeit"); const ST3 = path.join(T, "status-zeit");

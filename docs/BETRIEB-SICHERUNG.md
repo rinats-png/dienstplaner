@@ -201,9 +201,10 @@ nur als Datei, nie als Argument; eigenes kurzlebiges GNUPGHOME, kein Zwischenspe
 
        cd /opt/apps/centric-dienstplanung
        <deploy>/rueckweg-sichern.sh sichern  --verz .vor-<ST> --ziel . --stempel <ST>
-       <deploy>/rueckweg-sichern.sh pruefen  --stempel <ST> --gegen .vor-<ST>   # „… byte-gleich zum Klartextsatz“, Exit 0
+       <deploy>/rueckweg-sichern.sh pruefen  --stempel <ST> --gegen .vor-<ST>   # „… gleich in Inhalt, Modus und Eigentümer …“, Exit 0
 
-   `pruefen` entschlüsselt jeden Teil in ein eigenes 0700-Temp-Verzeichnis, vergleicht byte-gleich und entfernt es wieder;
+   `pruefen` entschlüsselt jeden Teil nur im Strom (`gpg -d | tar --compare`, `kopien-verschluesseln.sh vergleichen`),
+   nie auf die Platte; verglichen werden Inhalt, Modus, Eigentümer und die Eintragsliste (die Änderungszeit zählt nicht);
    ein fehlender, veränderter oder abweichender Teil ergibt Exit 1 („Klartext NICHT ersetzen“). Der Schlüssel darf weder im
    App-Verzeichnis noch im Ablageort (`--ziel`) liegen (Exit 78); `--ziel` darf nicht im Quellsatz liegen (Exit 2).
 8. **Löschvorschau der Rückwegkopien** (Nr. 11, nur lesen): `deploy/sicherung/rueckweg-loeschvorschau.sh --verzeichnis
@@ -612,8 +613,10 @@ ausgefallene Sicherung sperrt keine Anmeldung. Fail-closed (503) bleibt allein b
 „betriebsbereit“ in `/einrichten` gilt strenger als `/gesund`: Beide Statusdateien müssen vorliegen und stimmen —
 `widerrufbuch-status.json` (`ergebnis` ok, `letzte_erfolgreiche` = `zeit`, höchstens 3 h alt, nicht in der Zukunft,
 Snapshot-ID, ≥ 1 Snapshot und Buch, `fehlend` 0, Nachweis `check+liste+rueckholung+siegel`) und daneben
-`widerrufbuch-probe-status.json` (`ergebnis` ok, höchstens 35 Tage alt, `live_fehlend` und `gegenprobe_fehlend` 0). Fehlt
-eine oder widerspricht sie sich: Verlustweg 503, Protokoll „Sicherungsnachweis <grund>“, `/einrichten` warnt mit dem Grund
+`widerrufbuch-probe-status.json` (`ergebnis` ok, höchstens 35 Tage alt, `live_fehlend` 0, Rollback-Gegenprobe `erkannt`
+— nach der Einrichtung also erst, wenn mindestens zwei Snapshots bestehen). Beide tragen `repo` (16 Hex der sha256 von
+`RESTIC_REPOSITORY`, nie der Wert) und müssen dasselbe nennen; lief die Probe nach dem letzten Job, muss ihr `neuester`
+dessen `snapshot_id` sein. Fehlt eine oder widerspricht sie sich: Verlustweg 503, Protokoll „Sicherungsnachweis <grund>“, `/einrichten` warnt mit dem Grund
 (`server/lib/widerrufbuchsicherung.mjs` `nachweisLage`; `pruefungen/z10-sicherungsnachweis.test.js`). Anmeldungen bleiben
 davon unberührt.
 

@@ -10,6 +10,10 @@
 #    kopien-verschluesseln.sh verschluesseln  [--schluessel DATEI] QUELLE ZIEL.tar.gpg
 #    kopien-verschluesseln.sh entschluesseln  [--schluessel DATEI] KOPIE.tar.gpg NEUES_VERZEICHNIS
 #    kopien-verschluesseln.sh pruefen         [--schluessel DATEI] KOPIE.tar.gpg
+#    kopien-verschluesseln.sh vergleichen     [--schluessel DATEI] KOPIE.tar.gpg VERZEICHNIS
+#                                         (im Strom: gpg -d | tar --compare -C VERZEICHNIS, kein Klartext auf
+#                                         der Platte; Inhalt, Modus, Eigentümer und Eintragsliste gleich, die
+#                                         Änderungszeit zählt nicht; Exit 1 bei Abweichung)
 #    kopien-verschluesseln.sh schluessel-pruefen [--schluessel DATEI] --ziel ZIELVERZEICHNIS
 #                                         (nur prüfen: Modus, Eigentümer, Länge, nicht im Ziel, gpg da — für
 #                                         Vorprüfungen wie deploy.sh Schritt 3; ändert nichts)
@@ -209,6 +213,35 @@ pruefen() {
   log "geprüft: $kopie ($n Einträge lesbar)"
 }
 
+vergleichen() {
+  optionen_schluessel "$@"
+  [[ ${#ARGS[@]} -eq 2 ]] || abbruch "$CODE_AUFRUF" "vergleichen [--schluessel DATEI] KOPIE.tar.gpg VERZEICHNIS"
+  local kopie="${ARGS[0]}" verz="${ARGS[1]}" heim liste_kopie liste_ort aus rc=0 rest
+  [[ -f "$kopie" ]] || abbruch 1 "Kopie fehlt: $kopie"
+  [[ -d "$verz" ]] || abbruch "$CODE_AUFRUF" "Verzeichnis fehlt: $verz"
+  schluessel_pruefen "$SCHLUESSEL"
+  gpg_heim; heim="$GPG_HEIM"
+  # 1. Eintragsliste der Kopie (gpg weist eine veränderte Datei ab — pipefail macht daraus einen Fehler).
+  liste_kopie="$(gpg_lauf "$heim" "$SCHLUESSEL" --decrypt "$kopie" | tar -tf - | LC_ALL=C sort)" ||
+    abbruch 1 "Entschlüsseln gescheitert (falscher Schlüssel oder veränderte Datei): $kopie"
+  [[ -n "$liste_kopie" ]] || abbruch 1 "leeres Archiv: $kopie"
+  # 2. Dieselbe Liste aus dem Verzeichnis (tar --compare übersieht zusätzliche Dateien auf der Platte).
+  local -a oben=()
+  mapfile -t oben < <(printf '%s\n' "$liste_kopie" | cut -d/ -f1 | LC_ALL=C sort -u)
+  for t in "${oben[@]}"; do [[ -e "$verz/$t" || -L "$verz/$t" ]] || { log "vergleichen: $t fehlt in $verz"; return 1; }; done
+  liste_ort="$(tar -C "$verz" -cf - -- "${oben[@]}" | tar -tf - | LC_ALL=C sort)"
+  if [[ "$liste_kopie" != "$liste_ort" ]]; then log "vergleichen: Eintragsliste weicht ab ($kopie)"; return 1; fi
+  # 3. Inhalt, Modus, Eigentümer im Strom.
+  aus="$(gpg_lauf "$heim" "$SCHLUESSEL" --decrypt "$kopie" | tar --compare --numeric-owner -C "$verz" -f - 2>&1)" || rc=$?
+  rest="$(printf '%s\n' "$aus" | grep -v -e ': Mod time differs$' -e '^$' || true)"
+  if ((rc > 1)) || { ((rc == 1)) && [[ -z "$aus" ]]; }; then abbruch 1 "Vergleich gescheitert (Code $rc): $kopie"; fi
+  if [[ -n "$rest" ]]; then
+    log "vergleichen: $(printf '%s\n' "$rest" | wc -l) Abweichung(en) ($(printf '%s\n' "$rest" | sed -n 's/.*: \([A-Za-z ]*differ[s]*\)$/\1/p' | LC_ALL=C sort -u | paste -sd, -))"
+    return 1
+  fi
+  log "verglichen: $kopie gleich in Inhalt, Modus und Eigentümer ($(printf '%s\n' "$liste_kopie" | wc -l) Einträge)"
+}
+
 aufraeumen() {
   local verz="" muster="" behalten="" tage="" juengste="" ausfuehren=0
   while (($#)); do
@@ -265,6 +298,7 @@ case "$befehl" in
   verschluesseln) verschluesseln "$@" ;;
   entschluesseln) entschluesseln "$@" ;;
   pruefen) pruefen "$@" ;;
+  vergleichen) vergleichen "$@" ;;
   schluessel-pruefen) schluessel_pruefen_befehl "$@" ;;
   aufraeumen) aufraeumen "$@" ;;
   *) abbruch "$CODE_AUFRUF" "Aufruf: $0 schluessel-anlegen|verschluesseln|entschluesseln|pruefen|aufraeumen …" ;;

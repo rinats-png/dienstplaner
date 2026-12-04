@@ -14,6 +14,9 @@
      R8  pruefen: jeder Teil eines Stempels entschlüsselbar, mit --gegen byte-gleich zum Klartextsatz; ändert nichts,
          lässt keine Zwischendateien zurück; fehlender, veränderter oder abweichender Teil → Exit 1.
      R9  entpacken stellt Berechtigungen wieder her (.env 600, Verzeichnisse wie im Original).
+     R10 (Opus-Review W51) pruefen legt keinen Klartext ab: gpg -d | tar --compare im Strom (kopien-verschluesseln.sh
+         vergleichen), nie `entschluesseln`. Verglichen werden Inhalt, Modus und Eigentümer und die Liste der Einträge;
+         ein abweichender Modus oder eine zusätzliche Datei im Klartextsatz ergibt Exit 1, nur die Änderungszeit nicht.
    ========================================================================== */
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, statSync, rmSync, existsSync, cpSync, chmodSync, renameSync } from "node:fs";
@@ -190,7 +193,7 @@ describe("rueckweg-sichern.sh", { timeout: 120000 }, () => {
     const vorher = baum(app);
     const ok = lauf("pruefen", "--verz", app, "--schluessel", schl, "--stempel", ST, "--gegen", klar);
     expect(ok.code, ok.aus).toBe(0);
-    expect(ok.aus).toMatch(/Rückwegsatz 20261203T140000Z geprüft: 4 Teile entschlüsselbar, byte-gleich/);
+    expect(ok.aus).toMatch(/Rückwegsatz 20261203T140000Z geprüft: 4 Teile entschlüsselbar, gleich in Inhalt, Modus und Eigentümer/);
     expect(ok.aus).not.toContain(GEHEIM);
     expect(lauf("pruefen", "--verz", app, "--schluessel", schl, "--stempel", ST).code).toBe(0);
     expect(baum(app)).toEqual(vorher);
@@ -210,6 +213,42 @@ describe("rueckweg-sichern.sh", { timeout: 120000 }, () => {
     const f = lauf("pruefen", "--verz", app, "--schluessel", schl, "--stempel", ST);
     expect(f.code).toBe(1);
     expect(f.aus).toMatch(/Teil fehlt/);
+  });
+
+  it("R10: pruefen vergleicht im Strom (kein entschluesseln), auch Modus und Eintragsliste", () => {
+    const klar = path.join(tmp, `klar-${ST}`);
+    mkdirSync(klar, { mode: 0o700 });
+    for (const t of ["data", "zustand", ".env", "compose.override.yml"]) cpSync(path.join(app, t), path.join(klar, t), { recursive: true, preserveTimestamps: false });
+    expect(lauf("sichern", "--verz", app, "--schluessel", schl, "--stempel", ST).code).toBe(0);
+    /* Werkzeug-Hülle: protokolliert die Unterbefehle, die rueckweg-sichern aufruft. */
+    const protokoll = path.join(tmp, "aufrufe.txt");
+    const huelle = path.join(tmp, "huelle.sh");
+    writeFileSync(huelle, `#!/usr/bin/env bash\nprintf '%s\\n' "$1" >> "${protokoll}"\nexec bash "${WERKZEUG}" "$@"\n`, { mode: 0o700 });
+    const mitHuelle = (...a) => {
+      const r = spawnSync("bash", [SKRIPT, ...a], { encoding: "utf8", env: { ...process.env, CENTRIC_KOPIEN_WERKZEUG: huelle, TMPDIR: temp } });
+      return { code: r.status, aus: `${r.stdout}${r.stderr}` };
+    };
+    const ok = mitHuelle("pruefen", "--verz", app, "--schluessel", schl, "--stempel", ST, "--gegen", klar);
+    expect(ok.code, ok.aus).toBe(0);                                    // nur die Änderungszeit weicht ab
+    expect(ok.aus).toMatch(/4 Teile entschlüsselbar, gleich in Inhalt, Modus und Eigentümer/);
+    const aufrufe = readFileSync(protokoll, "utf8").trim().split("\n");
+    expect(aufrufe).toContain("vergleichen");
+    expect(aufrufe).not.toContain("entschluesseln");
+    expect(mitHuelle("pruefen", "--verz", app, "--schluessel", schl, "--stempel", ST).code).toBe(0);
+    expect(readFileSync(protokoll, "utf8")).not.toContain("entschluesseln");
+    /* Modus weicht ab → 1 */
+    chmodSync(path.join(klar, ".env"), 0o644);
+    const m = lauf("pruefen", "--verz", app, "--schluessel", schl, "--stempel", ST, "--gegen", klar);
+    expect(m.code, m.aus).toBe(1);
+    expect(m.aus).toMatch(/\.env weicht ab/);
+    chmodSync(path.join(klar, ".env"), 0o600);
+    expect(lauf("pruefen", "--verz", app, "--schluessel", schl, "--stempel", ST, "--gegen", klar).code).toBe(0);
+    /* zusätzliche Datei im Klartextsatz → 1 */
+    writeFileSync(path.join(klar, "data", "centric", "nachher.json"), "{}");
+    const z = lauf("pruefen", "--verz", app, "--schluessel", schl, "--stempel", ST, "--gegen", klar);
+    expect(z.code, z.aus).toBe(1);
+    expect(z.aus).toMatch(/data weicht ab/);
+    expect(z.aus).not.toContain(GEHEIM);
   });
 
   it("R9: entpacken stellt Berechtigungen wieder her (.env 600, Verzeichnisse wie im Original)", () => {

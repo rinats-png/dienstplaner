@@ -19,8 +19,9 @@
 #  .vor-<ST>/ (früher `cp -a data zustand .env compose.override.yml .vor-<ST>/`) unter DEMSELBEN Stempel
 #  verschlüsselt neben das App-Verzeichnis gelegt: sichern --verz <app>/.vor-<ST> --ziel <app> --stempel <ST>.
 #  Der Klartext bleibt; entfernt wird er erst nach `pruefen --gegen` und ausdrücklicher Freigabe (Nr. 11).
-#  pruefen: jeder Teil des Stempels wird in ein eigenes 0700-Temp-Verzeichnis entschlüsselt (Gegenprobe),
-#  mit --gegen zusätzlich byte-gleich gegen den Klartextsatz verglichen, danach entfernt. Ändert nichts.
+#  pruefen: jeder Teil des Stempels wird im Strom entschlüsselt (gpg -d | tar), nie auf die Platte: ohne --gegen
+#  nur gelesen (kopien-verschluesseln.sh pruefen), mit --gegen per tar --compare gegen den Klartextsatz (Inhalt,
+#  Modus, Eigentümer, Eintragsliste; die Änderungszeit zählt nicht). Ändert nichts.
 #  Schlüssel: nie in --verz oder --ziel (Exit 78) — sonst läge er neben den Kopien, die er schützt.
 #
 #  sichern bei gestopptem Dienst (wie bisher cp -a), sonst ist data kein fester Stand.
@@ -146,15 +147,8 @@ case "$befehl" in
   pruefen)
     [[ -n "$STEMPEL" ]] || abbruch 2 "--stempel fehlt"
     [[ -z "$GEGEN" || -d "$GEGEN" ]] || abbruch 2 "--gegen ist kein Verzeichnis: $GEGEN"
-    pr=""
-    # shellcheck disable=SC2317,SC2329
-    pr_weg() { if [[ -n "$pr" ]]; then chmod -R u+rwX "$pr" 2>/dev/null || true; rm -rf -- "$pr"; fi; }
-    trap pr_weg EXIT
-    trap 'exit 143' TERM INT HUP
-    pr="$(mktemp -d "${TMPDIR:-/tmp}/rueckweg-pruefen-XXXXXX")"
-    chmod 700 "$pr"
     n=0
-    for t in "${PFLICHT[@]}"; do   # erst Vollständigkeit, dann entschlüsseln
+    for t in "${PFLICHT[@]}"; do   # erst Vollständigkeit, dann lesen
       [[ -f "$VERZ/$t.vor-$STEMPEL.tar.gpg" ]] || abbruch 1 "Teil fehlt: $VERZ/$t.vor-$STEMPEL.tar.gpg"
     done
     for t in "${PFLICHT[@]}" "${OPTIONAL[@]}"; do
@@ -164,18 +158,18 @@ case "$befehl" in
         [[ -z "$GEGEN" || ! -e "$GEGEN/$t" ]] || abbruch 1 "Teil $t liegt im Klartextsatz, aber nicht verschlüsselt vor"
         continue
       fi
-      bash "$WERKZEUG" entschluesseln --schluessel "$SCHLUESSEL" "$kopie" "$pr/$t" || abbruch 1 "Teil $t nicht entschlüsselbar"
+      # Im Strom, kein Klartext auf der Platte (Opus-Review W51).
       if [[ -n "$GEGEN" ]]; then
         [[ -e "$GEGEN/$t" ]] || abbruch 1 "Teil $t fehlt im Klartextsatz $GEGEN"
-        diff -r --no-dereference -q -- "$pr/$t/$t" "$GEGEN/$t" >/dev/null 2>&1 ||
-          abbruch 1 "Teil $t weicht ab vom Klartextsatz — Klartext NICHT ersetzen"
+        bash "$WERKZEUG" vergleichen --schluessel "$SCHLUESSEL" "$kopie" "$GEGEN" ||
+          abbruch 1 "Teil $t weicht ab vom Klartextsatz (oder ist nicht entschlüsselbar) — Klartext NICHT ersetzen"
+      else
+        bash "$WERKZEUG" pruefen --schluessel "$SCHLUESSEL" "$kopie" || abbruch 1 "Teil $t nicht entschlüsselbar"
       fi
-      chmod -R u+rwX "$pr/$t" 2>/dev/null || true
-      rm -rf -- "${pr:?}/$t"
       n=$((n + 1))
     done
     if [[ -n "$GEGEN" ]]; then
-      log "Rückwegsatz $STEMPEL geprüft: $n Teile entschlüsselbar, byte-gleich zum Klartextsatz"
+      log "Rückwegsatz $STEMPEL geprüft: $n Teile entschlüsselbar, gleich in Inhalt, Modus und Eigentümer zum Klartextsatz"
     else
       log "Rückwegsatz $STEMPEL geprüft: $n Teile entschlüsselbar"
     fi

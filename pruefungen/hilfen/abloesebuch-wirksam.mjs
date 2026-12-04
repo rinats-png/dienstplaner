@@ -34,10 +34,10 @@ export async function abloesebuchWirksam({ laden, wurzel }) {
   await writeFile(process.env.CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS, JSON.stringify({ art: "widerrufbuch", zeit: jetzt,
     ergebnis: "ok", schritt: "fertig", code: 0, host: "centric", letzte_erfolgreiche: jetzt, snapshot_id: "a".repeat(64),
     snapshots: 1, buecher: 2, eintraege_codes: 0, eintraege_konten: 0, fehlend: 0, nachweis: "check+liste+rueckholung+siegel",
-    dauer_s: 1, bild: "sha256:pruefung" }));
+    dauer_s: 1, bild: "sha256:pruefung", repo: "0123456789abcdef" }));
   await writeFile(path.join(status, WS.PROBE_STATUS_DATEI), JSON.stringify({ art: "widerrufbuch-probe", zeit: jetzt,
     ergebnis: "ok", schritt: "fertig", code: 0, snapshots: 1, neuester: "a".repeat(64), vergleich: "", live_fehlend: 0,
-    gegenprobe: "ok", gegenprobe_fehlend: 0, pruefsummen: "", dauer_s: 1, bild: "sha256:pruefung" }));
+    gegenprobe: "erkannt", gegenprobe_fehlend: 1, pruefsummen: "", dauer_s: 1, bild: "sha256:pruefung", repo: "0123456789abcdef" }));
   /* Der Job läuft im Betrieb stündlich, die Probe monatlich: Prüfungen mit gedrehter Uhr (Stunden, Tage) lesen die
      Dateien unverändert, nur ein bestandener Lauf gilt als „eben gelaufen“. Fehlt eine Datei oder ist sie gescheitert
      oder widersprüchlich, bleibt sie es. */
