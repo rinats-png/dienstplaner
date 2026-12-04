@@ -414,6 +414,59 @@ describe("H — echter Handler POST /api/modul-berichtigung", { timeout: 240000 
     } finally { schutz.GRENZEN.schreiben = alt; }
     expect(await gespeichert(raum)).not.toHaveProperty("modulBerichtigungen");
   });
+  it("Teilweg (POST /api/bestand/teile) mit Schalter: Nachtrag unterschieben, Original überschreiben, Nachtrag löschen — wie PUT", async () => {
+    an();
+    process.env.CENTRIC_TEILSPEICHERUNG = "true";
+    try {
+      const raum = "w81-teilweg";
+      const g0 = bestand();
+      g0.mandanten[0] = anwenden(g0.mandanten[0]).mandant;
+      await schreiben(raum, g0);
+      const vorher = await gespeichert(raum);
+      const planVorher = JSON.stringify(vorher.postenPlan);
+      const nachtraegeVorher = JSON.stringify(vorher.modulBerichtigungen);
+      const unveraendert = async () => {
+        const m = await gespeichert(raum);
+        expect(JSON.stringify(m.postenPlan)).toBe(planVorher);
+        expect(JSON.stringify(m.modulBerichtigungen)).toBe(nachtraegeVorher);
+        return m;
+      };
+      const { t } = await sitzung(raum, "l1");
+      const lesen = async () => { const g = await anfrage("/api/bestand", { methode: "GET", token: t }); expect(g.teile, g.roh).toBeTruthy(); return g; };
+      let g = await lesen();
+      expect(g.bestand.mandanten[0].postenPlan[K1]).toBe("po3");                  // die Sicht trägt den berichtigten Wert
+      const teil = (kern) => anfrage("/api/bestand/teile", { token: t, rumpf: { format: 1, epoche: g.teile.epoche, kern } });
+      const basis = (feld) => g.teile.versionen[`kern:${feld}`] || "0".repeat(32);
+      /* Nachtrag unterschieben oder löschen: das Feld gehört dem Server, der Teilweg kennt es nicht (422). */
+      const fremd = [{ id: "x", modul: "posten", feld: "postenPlan", schluessel: S1, wert: "po1", grund: "art16", aktenzeichen: "DS-x" }];
+      for (const wert of [fremd, []]) {
+        const r = await teil({ modulBerichtigungen: { basis: basis("modulBerichtigungen"), wert } });
+        expect(r.status, r.roh).toBe(422);
+        await unveraendert();
+      }
+      /* Der überschreibende Ausnahmeweg ist über den Teilweg nicht erreichbar (kein Kernfeld). */
+      const ausnahme = await teil({ moduldatenAusnahme: { basis: basis("moduldatenAusnahme"),
+        wert: { modul: "posten", art: "berichtigung", grund: "art16", eintraege: { postenPlan: [K1] } } } });
+      expect(ausnahme.status, ausnahme.roh).toBe(422);
+      await unveraendert();
+      /* Original überschreiben: ein anderer Wert im nur lesbaren Modul → 403, nichts geschrieben. */
+      const plan = { ...g.bestand.mandanten[0].postenPlan, [K1]: "po2" };
+      const ueber = await teil({ postenPlan: { basis: basis("postenPlan"), wert: plan } });
+      expect(ueber.status, ueber.roh).toBe(403);
+      await unveraendert();
+      /* Den berichtigten Wert als Original festschreiben: die Sicht unverändert zurück (mit berichtigtem Wert) plus eine
+         erlaubte Änderung → 200, das Original bleibt byte-gleich, der Nachtrag bleibt. */
+      const zurueck = await teil({ postenPlan: { basis: basis("postenPlan"), wert: g.bestand.mandanten[0].postenPlan },
+        name: { basis: basis("name"), wert: "Testbetrieb Teilweg" } });
+      expect(zurueck.status, zurueck.roh).toBe(200);
+      const m = await unveraendert();
+      expect(m.name).toBe("Testbetrieb Teilweg");
+      expect(m.modulBerichtigungen[0]).not.toHaveProperty("original");
+      g = await lesen();
+      expect(g.bestand.mandanten[0].postenPlan[K1]).toBe("po3");
+      expect(g.bestand.mandanten[0].modulBerichtigungen[0]).toMatchObject({ original: "po1", wert: "po3" });
+    } finally { delete process.env.CENTRIC_TEILSPEICHERUNG; }
+  });
   it("Auskunft und Selbstauskunft: berichtigter Wert wirkt, Original und Berichtigung sind enthalten", async () => {
     an();
     const raum = "w81-auskunft";
