@@ -179,6 +179,9 @@ export async function situationZurueck(page) {
     return { status: p.status, gleich };
   }, vorher);
   console.log("Situation zurück:", JSON.stringify(r));
+  /* W112: ohne gleichen Bestand abbrechen — die folgenden Ansichten würden sonst auf dem veränderten Bestand gemessen. */
+  if (!r || !r.gleich || r.status < 200 || r.status >= 300)
+    throw new Error(`Situation nicht zurückgesetzt (Status ${r && r.status}, gleich ${r && r.gleich}): Messung abgebrochen`);
   await page.reload();
   await page.waitForSelector(".kopfleiste, .m-tabs", { timeout: 30000 });
   await page.waitForTimeout(800);

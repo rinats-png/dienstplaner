@@ -152,7 +152,12 @@ async function telefonLauf(browser, ergebnisse) {
       e.dom = await page.evaluate(dom);
       e.vergleich = await vergleichen(page, path.join(REF, refDatei(nr)), bild, 390, 844);
     } catch (x) { e.fehler = String(x.message).split("\n")[0].slice(0, 200); }
-    if (leitung) { e.zurueck = await situationZurueck(leitung.pages()[0]); await leitung.close(); }
+    if (leitung) {
+      /* W112: Rücksetzung bricht bei ungleichem Bestand ab (wirft); danach lädt auch die Seite der Beschäftigten neu. */
+      try { e.zurueck = await situationZurueck(leitung.pages()[0]); } finally { await leitung.close(); }
+      await page.reload();
+      await page.waitForSelector(".m-tabs", { timeout: 30000 });
+    }
     ergebnisse.push(e);
     console.log(JSON.stringify(e));
   }
