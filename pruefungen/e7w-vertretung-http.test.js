@@ -22,12 +22,13 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { hotp, base32Dekodieren, schrittZu } from "../server/lib/zweifaktor.mjs";
+import { abloesebuchWirksam } from "./hilfen/abloesebuch-wirksam.mjs";
 
 const WIRT = "127.0.0.1:3000";
 const T0 = Date.UTC(2026, 10, 10, 9, 0, 15);
 const H = 60 * 60 * 1000;
 
-let wurzel, laden, daten, vertretungWeg, B, K, CODES, V;
+let wurzel, laden, daten, vertretungWeg, B, K, CODES, V, abloesebuchProbe;
 let nr = 0;
 let jetzt = T0;
 const uhr = (ms) => { jetzt = ms; vi.setSystemTime(ms); };
@@ -169,8 +170,12 @@ beforeAll(async () => {
   K = await import("../server/lib/konten.mjs");
   CODES = await import("../server/lib/codes.mjs");
   V = await import("../server/lib/kontowiederherstellung-vertretung.mjs");
+  /* Z10 (W27, nach dem Zusammenführen in W46): Der Verlustweg öffnet nur mit wirksamem Ablösebuch — hier wie im Betrieb
+     hergestellt (Vorbedingung, keine Assertion gelockert). */
+  abloesebuchProbe = await abloesebuchWirksam({ laden, wurzel });
 }, 300000);
 afterAll(async () => {
+  if (abloesebuchProbe) await abloesebuchProbe.aufraeumen();
   vi.unstubAllGlobals();
   vi.useRealTimers();
   delete process.env.CENTRIC_KONTOWIEDERHERSTELLUNG_VERTRETUNG;
