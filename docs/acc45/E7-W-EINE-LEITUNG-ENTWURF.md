@@ -112,7 +112,10 @@ Gebaut hinter `CENTRIC_KONTOWIEDERHERSTELLUNG_VERTRETUNG`. Er schaltet nur bei g
   - Eine zweite Vertretung im Fall wurde von derselben Person benannt.
 
   Damit stehen hinter den zwei Freigaben immer zwei verschiedene Menschen, auch wenn die benennende Leitung den Code
-  behält. Das gilt nur, wenn die benennende Person nicht über den Fall selbst freigibt. Darum lohnt es sich, eine
+  behält. Zwei Ergänzungen aus der Nachprüfung W46:
+  - Lehnt eine Vertretung ab, zählt für die Sperre nach zwei Ablehnungen die benennende Person. Eine Leitung und ihre
+    Vertretung sind dort also eine Person.
+  - Gibt eine Vertretung per Rückruf frei, ist ein Rückrufweg zur benennenden Person ausgeschlossen. Das gilt nur, wenn die benennende Person nicht über den Fall selbst freigibt. Darum lohnt es sich, eine
   Vertretung von einer Person benennen zu lassen, die im Fall nicht freigeben wird.
 - Der Betrieb mit genau einer Leitung ist damit eng: Die einzige Leitung ist der Träger, und von ihr benannte
   Vertretungen zählen nie. Eine Vertretung, die zählen soll, muss eine andere Person mit wirksamer Rolle Leitung benennen.

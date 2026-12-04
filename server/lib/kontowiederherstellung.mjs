@@ -531,7 +531,10 @@ export async function fallAblehnen(store, { fall, freigebender, grund, ms = Date
     /* M2: Ablehnung am Verweis des Trägers vermerken (für die Sperre nach zwei verschiedenen Personen). */
     const z = (await store.get(TRAEGER(f.traeger.id), { type: "json" })) || { fall: f.fall };
     const alt = (Array.isArray(z.ablehnungen) ? z.ablehnungen : []).filter((a) => a && innerhalb(a.zeitMs, SPERRE_NACH_ABLEHNUNG_MS, ms));
-    await store.setJSON(TRAEGER(f.traeger.id), { ...z, ablehnungen: [...alt, { person: String(freigebender.person),
+    /* Nachprüfung W46 (i): Lehnt eine Vertretung ab, zählt die Person, die sie benannt hat — eine Leitung und ihre
+       Vertretung sind für die Sperre nach zwei Ablehnungen EINE Person. */
+    const ablehnendePerson = benennerVon(freigebender) ?? String(freigebender.person);
+    await store.setJSON(TRAEGER(f.traeger.id), { ...z, ablehnungen: [...alt, { person: ablehnendePerson,
       kennung: freigebender.kennung, zeitMs: ms, ...(ep.gebunden ? { epoche: ep.epoche } : {}) }] });
     await store.setJSON(FALL(f.fall), { ...f, stand: "abgelehnt", token: null, freigaben: f.freigaben || [],
       ablehnung: { kennung: freigebender.kennung, person: String(freigebender.person), grund, zeit: new Date(ms).toISOString() },

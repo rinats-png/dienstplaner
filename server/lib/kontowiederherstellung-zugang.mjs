@@ -481,7 +481,9 @@ export async function verlustAktion({ store, k, rumpf, aktion, id, vermerk, stan
     const rueckrufwegPruefen = vertretungswegAn()
       ? async (/** @type {string} */ wid, /** @type {any} */ f, /** @type {any} */ fr) => rueckrufwegGeeignet(
         await rueckrufwegLesen(store, wid), { raum: f.traeger.raum, mandantId: f.traeger.mandantId, betrieb: f.traeger.betrieb,
-          vorMs: f.eroeffnetMs, ausgeschlossen: [String(f.traeger.person), String(fr.person)], ep: await faktorEpoche() })
+          vorMs: f.eroeffnetMs, ausgeschlossen: [String(f.traeger.person), String(fr.person),
+            /* Nachprüfung W46 (ii): auch nicht die Person, die die Vertretung benannt hat. */
+            ...(typeof fr.benanntVon === "string" && fr.benanntVon ? [fr.benanntVon] : [])], ep: await faktorEpoche() })
       : null;
     /* H1 (W6): Wann wurde der Faktor der Handelnden aktiviert? Der Kern lässt nur einen zählen, der vor der Eröffnung bestand. */
     /** @type {any} */ (w).faktorAktiviertMs = stand.aktiviertMs;

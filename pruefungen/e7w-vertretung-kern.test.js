@@ -274,6 +274,26 @@ describe("E7-W Kern: Vertretung bei zwei Leitungen und weitere Bremsen", () => {
 });
 
 describe("Review W46 (HOCH): keine Selbstfreigabe über die Benennung (Kern)", () => {
+  it("Nachprüfung (i): Ablehnungen von Leitung l1 und der von l1 benannten Vertretung zählen als EINE Person (keine Sperre)", async () => {
+    const ablehnen = (st, fall, w, ms) => KW.fallAblehnen(st, { fall, freigebender: w, grund: "nicht-veranlasst", ms,
+      identitaetPassend: passt, vertretung: mitLeitungen(1) });
+    const s = speicher();
+    const f1 = (await eroeffnet(s)).fall;
+    expect(await ablehnen(s, f1, leitung(1), T0 + H)).toMatchObject({ ok: true, stand: "abgelehnt" });
+    const f2 = (await eroeffnet(s, { ms: T0 + 2 * H })).fall;
+    expect(await ablehnen(s, f2, vertretung(1, { benanntVon: "l1" }), T0 + 3 * H)).toMatchObject({ ok: true });
+    /* dieselbe Person hinter beiden Ablehnungen: der Träger kann neu eröffnen */
+    await eroeffnet(s, { ms: T0 + 4 * H });
+    /* Gegenprobe: von einer anderen Person benannt — zwei Personen, gesperrt */
+    const s2 = speicher();
+    const g1 = (await eroeffnet(s2)).fall;
+    expect(await ablehnen(s2, g1, leitung(1), T0 + H)).toMatchObject({ ok: true });
+    const g2 = (await eroeffnet(s2, { ms: T0 + 2 * H })).fall;
+    expect(await ablehnen(s2, g2, vertretung(1, { benanntVon: "lx" }), T0 + 3 * H)).toMatchObject({ ok: true });
+    expect(await KW.fallEroeffnen(s2, { traeger: TRAEGER, faktorKennung: "g:gen1:x", ms: T0 + 4 * H, vertretung: true }))
+      .toMatchObject({ ok: false, grund: "gesperrt" });
+  });
+
   it("vom Träger benannt oder ohne benennende Person: nie", async () => {
     const s = speicher();
     const { fall } = await eroeffnet(s);

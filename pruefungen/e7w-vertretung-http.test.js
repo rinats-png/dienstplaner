@@ -368,6 +368,41 @@ describe("E7-W über HTTP (Schalter an)", () => {
     expect(await freigeben(v, m.fall, "t")).toMatchObject({ status: 200, stand: "freigegeben" });
   });
 
+  it("Nachprüfung W46: L1 benennt, L1 und deren Vertretung geben frei → abgewiesen, kein Token (beide Reihenfolgen)", async () => {
+    for (const vertretungZuerst of [false, true]) {
+      const z = await betrieb({ weitere: 1 });
+      const v = await vertretungBereit(z.L[0]);
+      uhr(jetzt + 73 * H);
+      const m = await melden(z.T);
+      expect(m).toMatchObject({ status: 200, vertretung: true });
+      const eroeffnet = jetzt;
+      const [erst, dann] = vertretungZuerst ? [v, z.L[0]] : [z.L[0], v];
+      expect(await freigeben(erst, m.fall, "t")).toMatchObject({ status: 200, stand: "teilfreigegeben" });
+      uhr(eroeffnet + 25 * H);
+      const r = await freigeben(dann, m.fall, "t");
+      expect(r).toMatchObject(NEIN);
+      expect(r.freigabe).toBeUndefined();
+      uhr(jetzt + 49 * H);
+    }
+  });
+
+  it("Nachprüfung W46 (ii): Rückruf über einen Weg zur benennenden Person zählt nicht für deren Vertretung", async () => {
+    const z = await betrieb({ weitere: 1 });
+    const wegBenenner = await rueckrufweg(z.raum, { person: "b1" });
+    const v = await vertretungVonDritter(z, "b1");
+    uhr(jetzt + 73 * H);
+    const m = await melden(z.T);
+    expect(m).toMatchObject({ status: 200, vertretung: true });
+    const eroeffnet = jetzt;
+    expect(await freigeben(z.L[0], m.fall, "t")).toMatchObject({ status: 200, stand: "teilfreigegeben" });
+    uhr(eroeffnet + 25 * H);
+    expect(await freigeben(v, m.fall, "t", { verfahren: "rueckruf", rueckrufweg: wegBenenner }))
+      .toMatchObject({ status: 403, verlust: "rueckruf-ohne-weg" });
+    /* über den unabhängigen Weg: ja */
+    expect(await freigeben(v, m.fall, "t", { verfahren: "rueckruf", rueckrufweg: z.weg }))
+      .toMatchObject({ status: 200, stand: "freigegeben" });
+  });
+
   it("Träger einzige Leitung: zwei Vertretungen; eine allein reicht nie", async () => {
     const z = await betrieb({ weitere: 0 });
     const w1 = await vertretungVonDritter(z, "b1");
