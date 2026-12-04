@@ -202,6 +202,7 @@ import { Testablauf } from "./ansichten/testablauf.jsx";
 import { Personalakte } from "./ansichten/personalakte.jsx";
 import { Personal } from "./ansichten/personal.jsx";
 import { Einladungen } from "./ansichten/einladungen.jsx";
+import { ZugangsUebergang } from "./ansichten/zugangsuebergang.jsx";
 import { Schichtfolge } from "./ansichten/schichtfolge.jsx";
 import { Tagesdetail } from "./ansichten/tagesdetail.jsx";
 import { Einsatzplan } from "./ansichten/einsatzplan.jsx";
@@ -1977,6 +1978,9 @@ function AppInnen() {
             {aktiveView === "personal" && <Personal sitz={sitz} ym={ym} akt={akt} oeffnePerson={setPerson}
               standortId={standortId} setStandortId={setStandortId} />}
             {/* WP-18: Einladungen — nur mit Rollenvergabe und nicht im Demozugang; der Server prüft erneut. */}
+            {/* B3-2: gemeinsame Zugangscodes und Schritte zum persönlichen Zugang — nur die Leitung; der Server prüft erneut. */}
+            {aktiveView === "personal" && sitz.person && sitz.person.rolle === "leitung" && !(SP.zugangsdaten() || {}).demo
+              && <ZugangsUebergang sitz={sitz} oeffnePerson={setPerson} />}
             {aktiveView === "personal" && darf(sitz, "roles.assign") && !(SP.zugangsdaten() || {}).demo
               && <Einladungen sitz={sitz} />}
             {aktiveView === "planstand" && <div><H1 rubrik="Planung" right={<MonatsKnopf ym={ym} setYm={setYm} />}

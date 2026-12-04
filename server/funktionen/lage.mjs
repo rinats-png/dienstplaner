@@ -4,6 +4,7 @@ import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
 import { registrierungLage } from "../lib/registrierung-lage.mjs";
 import { alleKontenStreng } from "../lib/konten.mjs";
 import { zugangsInventur } from "../lib/zugangsinventur.mjs";
+import { inventurMitUebergang } from "../lib/b3-uebergang.mjs";
 
 /* ==========================================================================
    BETRIEBSLAGE
@@ -52,7 +53,9 @@ export default async (req) => {
   /* B3-1 (P18-SCHNITT, B-3): Zugänge ohne Person je Betrieb und Rolle — nur Zahlen, keine Codes, Prüfsummen oder
      Namen (lib/zugangsinventur.mjs). Streng gelesen: Eine unlesbare Ablage ist „nicht lesbar", nie „keine Zugänge". */
   const zugangsinventur = await alleKontenStreng(getStore({ name: "centric", consistency: "strong" }))
-    .then((k) => zugangsInventur(k), () => ({ fehler: "nicht lesbar" }));
+    .then((k) => zugangsInventur(k), () => ({ fehler: "nicht lesbar" }))
+    /* B-3 (b): Tag der Übergangsfrist und Fälligkeit je Betrieb mit gemeinsamen Codes (lib/b3-uebergang.mjs). */
+    .then((inv) => inventurMitUebergang(getStore({ name: "centric", consistency: "strong" }), inv, Date.now()).catch(() => inv));
 
   return antwort({
     tage, gesamt: spur.length, registrierung, zaehl, grenzen: GRENZEN,

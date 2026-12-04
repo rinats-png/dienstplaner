@@ -44,6 +44,7 @@ export const INVENTAR = {
   "/api/zugaenge": ["pentest.mjs", "sicherheit-intern.test.js"],
   "/api/raum-loeschen": ["pentest.mjs"],
   "/api/zugaenge-uebersicht": ["rechte.mjs", "server.test.js", "si-p5-sonden.test.js"],
+  "/api/zugaenge-gemeinsam": ["w61-b3-2-zugangsuebergang.test.js"],   // B3-2 (Entscheidung 04.12. 11:00 Nr. 4): nur Leitung als Person, eigener Betrieb, nur lesend; alle anderen 403, ohne Sitzung 401
   "/api/zugang-sperren": ["rechte.mjs", "sitzungsbindung.test.js"],
   "/api/einladung": ["einladungen.test.js"],            // WP-18: Leitung stellt aus; Planung, Beschäftigte, Demo 403
   "/api/einladung/annehmen": ["einladungen.test.js"],   // WP-18: ohne Sitzung, einmalig

@@ -38,6 +38,8 @@ import { bestandLesenStreng, bestandSchreiben, unterRaumsperre } from "./bestand
 import { pruefeGestalt } from "./gestalt.mjs";
 import { angeboteVerfallen } from "./einsatzangebot.mjs";
 import { betriebstag } from "./betriebszeit.mjs";
+import { personDerSitzung } from "./platzhalter.mjs";
+import { platzhalterPersonen } from "./zugangsinventur.mjs";
 
 /** Codes und ihr Status. */
 export const SOFORT_STATUS = Object.freeze({
@@ -71,12 +73,12 @@ function rumpfOk(r) {
 }
 
 /** Rechnung (rein) auf dem vollen Stand: { absage } oder { mandant, ym, version, diff, neueIds }. */
-function berechnen(m, r, { sitzung, heute, am, jetzt }, an) {
+function berechnen(m, r, { sitzung, heute, am, jetzt, ohne = null }, an) {
   if (an !== true) return { absage: nein("entwurfsmodell-aus") };
   const umfang = umfangDer(sitzung);
   if (!umfang) return { absage: nein("keine-berechtigung") };
   if (!istObjekt(m)) return { absage: nein("betrieb-unbekannt") };
-  const ich = aktivePerson(m, sitzung.person, heute);
+  const ich = aktivePerson(m, personDerSitzung(sitzung), heute);   // B-3: Platzhalter = keine Person
   if (!ich) return { absage: nein("benutzerkennung-fehlt") };
   if (!rumpfOk(r)) return { absage: nein("anfrage-ungueltig") };
   if (!betriebMarkiert(m)) return { absage: nein("entwurfsmodell-aus") };
@@ -97,7 +99,7 @@ function berechnen(m, r, { sitzung, heute, am, jetzt }, an) {
   }
   /* E-13: verbindlich mitteilen nur mit Planfreigaberecht (rechte.mjs planMitteilungStufe, dieselbe Quelle wie der PUT). */
   return sofortKern(m, { ym, v, version, zellen: r.zellen, ich, rolle: sitzung.rolle, heute, am, jetzt,
-    stufe: planMitteilungStufe(m, sitzung) });
+    stufe: planMitteilungStufe(m, sitzung), ohne });
 }
 
 /**
@@ -108,9 +110,10 @@ function berechnen(m, r, { sitzung, heute, am, jetzt }, an) {
  * sonst (auch ohne Angabe, fail-closed) `planVorlaeufig` (alsVorlaeufig) und je Mitteilung eine Bestätigungsaufgabe für
  * die Personen mit Planfreigaberecht (plan-vorlaeufig.mjs), mit dem ursprünglichen Inhalt nur für sie.
  * @param {any} m @param {{ ym: string, v: any, version: number, zellen: any[], ich: any, rolle: any, heute: string, am: string, jetzt?: Date,
- *   stufe?: "verbindlich"|"vorlaeufig"|null }} a
+ *   stufe?: "verbindlich"|"vorlaeufig"|null, ohne?: Set<string>|null }} a
+ * B-3 Nachtrag: `ohne` — Platzhalterpersonen (zugangsinventur.mjs platzhalterPersonen) bekommen keine Aufgabe.
  */
-export function sofortKern(m, { ym, v, version, zellen, ich, rolle, heute, am, jetzt, stufe = "vorlaeufig" }) {
+export function sofortKern(m, { ym, v, version, zellen, ich, rolle, heute, am, jetzt, stufe = "vorlaeufig", ohne = null }) {
   const vorher = aufgeloesterMonat(m, ym);
   const dienste = new Set((Array.isArray(m.dienstarten) ? m.dienstarten : []).filter((d) => istObjekt(d) && typeof d.id === "string").map((d) => d.id));
   const personen = new Map((Array.isArray(m.personen) ? m.personen : []).filter(istObjekt).map((p) => [String(p.id), p]));
@@ -153,7 +156,8 @@ export function sofortKern(m, { ym, v, version, zellen, ich, rolle, heute, am, j
     /* Der Tag der Aufgabe: der früheste geänderte Tag der Person (für Anzeige und Entwurfsregel; der Monat ist gespiegelt). */
     const ersterTag = (pid) => diff.filter((d) => String(d.person) === String(pid) && d.tag >= ab).map((d) => d.tag).sort()[0];
     const originale = roh.map((n) => ({ id: String(n.id), personId: n.personId, titel: n.titel, text: n.text, tag: ersterTag(n.personId) }));
-    mandant = vorlaeufigAufgaben(m, mandant, originale, ich.id, { darfFreigeben: darfPlanFreigeben, heute, jetzt: jetzt || new Date(am) });
+    /* B-3 Nachtrag: keine Aufgabe an Platzhalterpersonen (`ohne`). */
+    mandant = vorlaeufigAufgaben(m, mandant, originale, ich.id, { darfFreigeben: darfPlanFreigeben, heute, jetzt: jetzt || new Date(am), ohne });
   }
   return { mandant, ym, version: neu, inhalt, nachher, diff, neueIds: mitteilungen.map((n) => n.id) };
 }
@@ -208,10 +212,11 @@ export async function sofortAktion({ store, sitzung, rumpf, jetzt }, an = ENTWUR
   const heute = betriebstag(jetzt);
   const am = jetzt.toISOString();
   const raum = String(sitzung.bestand);
+  const ohne = await platzhalterPersonen(store, raum);
   return await unterRaumsperre(raum, async () => {
     const mit = await bestandLesenStreng(store, sitzung.bestand);
     const m = eigenerBetrieb(mit, sitzung);
-    const b = berechnen(m, rumpf, { sitzung, heute, am, jetzt }, an);
+    const b = berechnen(m, rumpf, { sitzung, heute, am, jetzt, ohne }, an);
     if (b.absage) return ab(b.absage);
     /* Review W10 M-2: Bestätigungen und Fachprüfung im Bereich der Schichtverantwortung, wie der PUT. */
     const f = await fachlich(m, b.mandant, rumpf, sitzung, heute, { pruefmodus: false, imBereich: umfangDer(sitzung) === SCHREIBEN_EINHEIT ? schichtBereich(m, sitzung) : null });
