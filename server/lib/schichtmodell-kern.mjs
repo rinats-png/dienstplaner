@@ -18,7 +18,7 @@ export const BETRIEB_MODELL = "betrieb";
 export const ZUORDNUNG_FELD = "schichtmodellZuordnungen";
 export const MODELLE_FELD = "schichtmodelle";
 /** Felder, die bei eingeschalteter Planwirkung die Planrechnung bestimmen (Auslöser der Schutzrechnung). */
-export const WIRKUNG_FELDER = Object.freeze({ betrieb: Object.freeze([MODELLE_FELD]), person: Object.freeze([ZUORDNUNG_FELD]) });
+export const WIRKUNG_FELDER = Object.freeze({ betrieb: Object.freeze([MODELLE_FELD, "schichtmodellFassungen"]), person: Object.freeze([ZUORDNUNG_FELD]) });
 
 const TAG = /^(\d{4})-(\d{2})-(\d{2})$/;
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
@@ -124,10 +124,58 @@ export function anzuwendendesModell(m, p, datum) {
  * @param {any} m Betrieb
  * @param {{ modellId: string, anker: string, versatz: number }} r Ergebnis von anzuwendendesModell
  * @param {string} datum JJJJ-MM-TT
- * @returns {{ nummer: number, index: number, tage: string[] }}
+ * @returns {{ nummer: number, index: number, tage: string[], ungueltig?: boolean, fassungAb?: string }} (W83: Tage der geltenden Fassung)
  */
 export function modellLage(m, r, datum) {
-  const tage = /** @type {any} */ (modellVerzeichnisGemerkt(m).get(r.modellId)).tage;
+  const f = modellTageAm(m, r.modellId, datum);
+  const tage = f.tage || /** @type {any} */ (modellVerzeichnisGemerkt(m).get(r.modellId)).tage;
   const nummer = zwischen(r.anker, datum) + r.versatz;
-  return { nummer, index: mod(nummer, tage.length), tage };
+  return { nummer, index: mod(nummer, tage.length), tage, ...(f.ungueltig ? { ungueltig: true } : {}), ...(f.gueltigAb ? { fassungAb: f.gueltigAb } : {}) };
+}
+
+/* --------------------------------------------------------------------------
+   W83 P6 (4): VERSIONIERTE FASSUNGEN MIT GÜLTIGKEITSBEGINN
+   m.schichtmodellFassungen = { [modellId]: [{ gueltigAb: "JJJJ-MM-01", tage, geaendertAm, geaendertVon, version }] }
+   Auf Betriebsebene, nicht am Modell: der Live-Stand 5a1dca7b weist ein unbekanntes Feld am Modell ab, ein unbekanntes
+   Betriebsfeld behält er unverändert (pruefungen/w83-p6-fassungen-alt.test.js). Die Folge `tage` am Modell bleibt die
+   Grundfassung (seit jeher); an einem Tag gilt die letzte Fassung mit gueltigAb ≤ Tag. Eine Fassung ändert die Dienste je
+   Zyklustag, nicht die Zykluslänge (Anker und Versatz der Zuordnungen bleiben gültig). Gelesen wird fail-closed: eine
+   Fassung, die nicht (mehr) passt — andere Länge als die Grundfassung (etwa nach einer Änderung im Live-Stand) oder eine
+   Dienstart, die es nicht mehr gibt —, macht ihre Tage „ungültig“ (Klärung), nie still die Grundfassung. Einträge ohne
+   gültigen Monatsersten lassen sich keinem Tag zuordnen und zählen nicht. Ohne Feld: nur die Grundfassung (Altbestand).
+   -------------------------------------------------------------------------- */
+export const FASSUNGEN_FELD = "schichtmodellFassungen";
+export const MONATSERSTER = /^\d{4}-(0[1-9]|1[0-2])-01$/;
+const BEKANNT = new WeakMap();
+const dienstartenSet = (m) => {
+  const da = m && Array.isArray(m.dienstarten) ? m.dienstarten : null;
+  if (!da) return new Set();
+  let s = BEKANNT.get(da);
+  if (!s) { s = new Set(da.filter(istObjekt).map((d) => String(d.id))); BEKANNT.set(da, s); }
+  return s;
+};
+/** Die gespeicherten Fassungen eines Modells mit datierbarem Beginn, aufsteigend (roh; Gültigkeit prüft modellTageAm). */
+export function fassungenVon(m, modellId) {
+  const alle = m && istObjekt(m[FASSUNGEN_FELD]) && Object.prototype.hasOwnProperty.call(m[FASSUNGEN_FELD], modellId) ? m[FASSUNGEN_FELD][modellId] : null;
+  if (!Array.isArray(alle)) return [];
+  return alle.filter((f) => istObjekt(f) && typeof f.gueltigAb === "string" && MONATSERSTER.test(f.gueltigAb) && gueltigesDatum(f.gueltigAb))
+    .sort((a, b) => (a.gueltigAb < b.gueltigAb ? -1 : a.gueltigAb > b.gueltigAb ? 1 : 0));
+}
+/**
+ * Die Zyklustage eines eigenen Modells an einem Tag: { tage } der geltenden Fassung (gueltigAb), { ungueltig: true } bei einer
+ * unpassenden Fassung, sonst {} (Grundfassung). @param {any} m @param {string} modellId @param {string} datum
+ * @returns {{ tage?: string[], gueltigAb?: string, ungueltig?: boolean }}
+ */
+export function modellTageAm(m, modellId, datum) {
+  const liste = fassungenVon(m, modellId);
+  if (!liste.length) return {};
+  let f = null;
+  for (const x of liste) if (x.gueltigAb <= datum) f = x;
+  if (!f) return {};
+  const basis = modellVerzeichnisGemerkt(m).get(modellId);
+  const bekannt = dienstartenSet(m);
+  const gleicheAb = liste.filter((x) => x.gueltigAb === f.gueltigAb).length;
+  if (!basis || gleicheAb > 1 || !Array.isArray(f.tage) || f.tage.length !== basis.tage.length
+      || f.tage.some((t) => typeof t !== "string" || (t !== "-" && !bekannt.has(t)))) return { ungueltig: true, gueltigAb: f.gueltigAb };
+  return { tage: f.tage, gueltigAb: f.gueltigAb };
 }

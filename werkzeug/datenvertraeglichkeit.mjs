@@ -23,10 +23,12 @@
             (nur mit CENTRIC_SELBSTSTART), Plan (PUT, mit Teilspeicherung auch /api/bestand/teile), Korrekturen, Antrag,
             Abschluss 2026-10, Lohnexport 2026-10 (vierAugen: nur die Freigabe der ersten Leitung). → Sicherung (Kopie)
      2 NEU  Lesen ohne Verlust; Lohnexport 2026-10 bestätigen (vierAugen: zweite Leitung bestätigt die ALT-Freigabe);
-            neue Person, Selbstkorrektur, Abschluss 2026-11, Abschluss 2026-09 und dessen Freigabe/Export
-     3 ALT  Rückweg: Lesen, Rundweg-PUT, Sperre des exportierten Monats, Lohnexport 2026-09 bestätigen (vierAugen:
+            neue Person, Selbstkorrektur, Abschluss 2026-11, Abschluss 2026-09 und dessen Freigabe/Export;
+            W83 P6 (4): ein Schichtmodell mit künftiger Fassung (m.schichtmodellFassungen, Betriebsebene)
+     3 ALT  Rückweg: Lesen (ALT liefert das unbekannte Betriebsfeld schichtmodellFassungen nicht aus — geprüft wird es in der
+            Ablage), Rundweg-PUT, Modelländerung (Tage), Fassungen danach unverändert gespeichert, Sperre des exportierten Monats, Lohnexport 2026-09 bestätigen (vierAugen:
             Freigabe aus NEU), Wiederöffnen/Abschluss 2026-11
-     4 NEU  wieder vorwärts: Lesen, Schreiben, Wiederöffnen/Abschluss 2026-11
+     4 NEU  wieder vorwärts: Lesen, Schreiben, Wiederöffnen/Abschluss 2026-11; Fassung wie in Phase 2, Grundfassung = ALT-Stand
      5 NEU  Sicherung aus Phase 1 (von ALT geschrieben) als Dateikopie zurückgespielt, `zustand/` von NEU bleibt:
             Lesen = Stand der Sicherung, Anmeldung, Schreiben, Abschluss, Lohnexport
    Je Phasenwechsel: keine Datei verschwindet (Ablage und Zustand), Start ändert keine Raum-/Kontodatei, Lesen ohne
@@ -296,6 +298,11 @@ async function hauptlauf() {
     einstempeln: { ...stempelSaat }, erfassung: { ...erfassungSaat }, anfragen: [], nachrichten: [], protokoll: [] });
 
   const ARTEN = ["pflege", "basis"];
+  /* W83 P6 (4): ein eigenes Schichtmodell und eine künftige Fassung (Monatserster nach dem Prüftag). */
+  const MODELL_W83 = { id: "mW83", name: `${MARKE} Modell`, tage: ["F", "S", "-"] };
+  const FASSUNG_W83 = { gueltigAb: "2027-03-01", tage: ["S", "S", "-"] };
+  /** @type {Record<string, any>} */
+  const FASSUNGEN_NEU = {};
   const ROLLEN = ["LT", "L2", "PL", "MA"];
   const lesen = (art, wer = "LT") => http("/api/bestand", { token: R[art].T[wer] });
   const betriebVon = (r) => (r.d.bestand && Array.isArray(r.d.bestand.mandanten) ? r.d.bestand.mandanten[0] : null);
@@ -376,7 +383,7 @@ async function hauptlauf() {
   let bildVorher = null, zustandVorher = null;
   async function phaseEnde() { bildVorher = await momentaufnahme(); await stoppen(); zustandVorher = await dateiStand(ZUSTAND); }
   /** Phasenbeginn: Dateien vollständig, Lesen ohne Verlust gegenüber `vergleich` (Vorgabe: Ende der vorigen Phase). */
-  async function phaseBeginn(baum, name, vergleich = bildVorher) {
+  async function phaseBeginn(baum, name, vergleich = bildVorher, erlaubtLesen = []) {
     const dateienStart = await dateiStand(DATEN);
     const zustandStart = await dateiStand(ZUSTAND);
     await starten(baum, name);
@@ -400,7 +407,7 @@ async function hauptlauf() {
     befund("Sitzungen der vorigen Phase gültig", `${s.gueltig} von ${ARTEN.length * ROLLEN.length}${s.neu ? `, ${s.neu} neu angemeldet` : ""}`);
     const bild = await momentaufnahme();
     for (const art of ARTEN) {
-      const v = verluste(vergleich[art], bild[art]);
+      const v = verluste(vergleich[art], bild[art], erlaubtLesen);
       pruefe(`Lesen ${art}: Stand ${vergleich === bildVorher ? "der vorigen Phase" : "der Sicherung"} ohne Verlust`, v.length === 0, JSON.stringify(v.slice(0, 8)));
       const neu = unterschiede(vergleich[art], bild[art]).filter((u) => u.art === "neu");
       if (neu.length) befund(`Lesen ${art}: beim Lesen ergänzte Felder`, neu.map((u) => u.pfad).slice(0, 12));
@@ -523,6 +530,11 @@ async function hauptlauf() {
         verlauf202611: verlaufVon(m, "2026-11"),
         exportFreigabe202609: !!(m && m.monatsabschluss["2026-09"] && m.monatsabschluss["2026-09"].exportFreigabe),
       });
+      /* W83 P6 (4): Schichtmodell mit künftiger Fassung (Betriebsebene); Rückweg und Wiedervorwärts prüfen Phase 3 und 4. */
+      const fa = await schreiben(art, "LT", (mm) => { mm.schichtmodelle = [MODELL_W83]; mm.schichtmodellFassungen = { [MODELL_W83.id]: [FASSUNG_W83] }; });
+      pruefe(`${art}: Schichtmodell mit künftiger Fassung per PUT (P6 4)`, fa.status === 200, `Status ${fa.status} ${fa.text}`);
+      FASSUNGEN_NEU[art] = ((await gespeichert(art)) || {}).schichtmodellFassungen || null;
+      pruefe(`${art}: Fassung gespeichert`, !!(FASSUNGEN_NEU[art] && FASSUNGEN_NEU[art][MODELL_W83.id]));
       pruefe(`${art}: Plan, Abwesenheit und Stempel aus ALT weiter da`, !!(m && m.abweichungen["a2|2026-12-01"] === "S" && m.abwesenheiten.some((x) => x.id === "abw1")
         && m.einstempeln["a1|2026-11-10"] && m.erfassung["a1|2026-11-10"]));
     }
@@ -530,7 +542,7 @@ async function hauptlauf() {
     const zustandNeu = zustandVorher;
 
     /* ======================= Phase 3: ALT (Rückweg) ====================== */
-    await phaseBeginn(ALT, "Phase 3 ALT (Rückweg) auf der von NEU beschriebenen Ablage und zustand/");
+    await phaseBeginn(ALT, "Phase 3 ALT (Rückweg) auf der von NEU beschriebenen Ablage und zustand/", bildVorher, ["/mandanten/0/schichtmodellFassungen"]);
     befund("zustand/ von NEU, den ALT vorfindet", Object.keys(zustandNeu).map(ohneKennung));
     for (const art of ARTEN) {
       const vor = betriebVon(await lesen(art));
@@ -546,6 +558,11 @@ async function hauptlauf() {
         const t = await teilSchreiben(art, "PL", "a2|2026-12-21", "S");
         pruefe(`${art}: Teilspeicherung im alten Stand`, t.status === 200, `Status ${t.status} ${t.text}`);
       }
+      const fm = await schreiben(art, "LT", (mm) => { mm.schichtmodelle = (mm.schichtmodelle || []).map((x) => (x.id === MODELL_W83.id ? { ...x, tage: ["S", "F", "-"] } : x)); });
+      pruefe(`${art}: Modelländerung (Tage) im alten Stand (P6 4)`, fm.status === 200, `Status ${fm.status} ${fm.text}`);
+      const f3 = ((await gespeichert(art)) || {}).schichtmodellFassungen || null;
+      pruefe(`${art}: Fassungen nach PUT, Teilweg und Modelländerung des alten Stands unverändert gespeichert (P6 4)`,
+        JSON.stringify(f3) === JSON.stringify(FASSUNGEN_NEU[art]), JSON.stringify(f3));
       const wo10 = await abschluss(art, "wiederoeffnen", "2026-10", { grund: "Rückweg-Prüfung W68: exportierter Monat (synthetisch)" });
       pruefe(`${art}: exportierter Monat 2026-10 (Export in NEU bestätigt) lässt sich im alten Stand nicht einfach wiederöffnen`, wo10.status === 409, `Status ${wo10.status} ${wo10.text}`);
       await selbeLeitungWirdAbgewiesen(art, "2026-09");
@@ -582,6 +599,9 @@ async function hauptlauf() {
       const m = betriebVon(await lesen(art));
       pruefe(`${art}: Abschluss 2026-11 (vom alten Stand erneuert) lesbar`, !!(m && m.monatsabschluss["2026-11"] && m.monatsabschluss["2026-11"].abgeschlossen === true));
       pruefe(`${art}: Lohnexport 2026-09 (in ALT bestätigt) lesbar`, !!(m && m.monatsabschluss["2026-09"] && m.monatsabschluss["2026-09"].lohnexport));
+      const mw = m && (m.schichtmodelle || []).find((x) => x.id === MODELL_W83.id);
+      pruefe(`${art}: Fassung wie in Phase 2, Grundfassung der ALT-Stand (P6 4)`, !!(mw && JSON.stringify(mw.tage) === JSON.stringify(["S", "F", "-"])
+        && JSON.stringify(m.schichtmodellFassungen) === JSON.stringify(FASSUNGEN_NEU[art])), JSON.stringify({ tage: mw && mw.tage, f: m && m.schichtmodellFassungen }));
       const k = await korrektur(art, "LT", "a1", "2026-12-02", "06:00", "14:00", "Nachtrag Dezember (synthetisch)");
       pruefe(`${art}: Stempelkorrektur Dezember`, k.status === 200, `Status ${k.status} ${k.text}`);
       const vorAblage = await ablageBild(art);

@@ -336,7 +336,7 @@ describe("S. Auslöser der Schutzrechnung bei geänderten Modellen und Zuordnung
     const q = quelle("../server/lib/schutzdurchsetzung.mjs");
     expect(q).toMatch(/schichtmodellPlanfelder\(\)/);
     aus(); expect(FP.schichtmodellPlanfelder()).toEqual({ betrieb: [], person: [] });
-    an(); expect(FP.schichtmodellPlanfelder()).toEqual({ betrieb: ["schichtmodelle"], person: ["schichtmodellZuordnungen"] });
+    an(); expect(FP.schichtmodellPlanfelder()).toEqual({ betrieb: ["schichtmodelle", "schichtmodellFassungen"], person: ["schichtmodellZuordnungen"] });
   });
 });
 

@@ -29,7 +29,7 @@ import { schutzEinsatz, nachtFenster, nachtschwelle, nachtAnteil } from "./schut
 import { pad, pISO, addDays, dow, between, montag, fenster, verbindlichkeit, fehlendeKompetenzen,
   HOECHST_TAG, RUHEZEIT_GESETZ, ruhezeitLage, ruhezeitWirksam, ruhezeitAusgenommen, uhrversatz, dauerAm } from "./regelwerk.mjs";
 import { BEFUND_KATALOG } from "./bestaetigungen.mjs";
-import { anzuwendendesModell, modellLage, modellVerzeichnisGemerkt, BETRIEB_MODELL, ZUORDNUNG_FELD, WIRKUNG_FELDER } from "./schichtmodell-kern.mjs";
+import { anzuwendendesModell, modellLage, modellVerzeichnisGemerkt, modellTageAm, BETRIEB_MODELL, ZUORDNUNG_FELD, WIRKUNG_FELDER } from "./schichtmodell-kern.mjs";
 import { branchenBefunde } from "./branchenbefunde.mjs";
 
 const liste = (w) => (Array.isArray(w) ? w : []).filter((x) => x && typeof x === "object");
@@ -332,6 +332,7 @@ export function schichtmodellLageAm(m, p, d) {
     return { art: "dienst", quelle: "betrieb", modellId: BETRIEB_MODELL, zuordnungId: r.zuordnungId, dienstId: eid ? einheitDienst(m, eid, d) : null };
   }
   const l = modellLage(m, /** @type {any} */ (r), d);
+  if (l.ungueltig) return { art: "ungueltig", grund: "fassung" };   // W83 P6 (4): unpassende Fassung — Klärung, nie still die Grundfassung
   const id = l.tage[l.index];
   return { art: "dienst", quelle: "zuordnung", modellId: r.modellId, zuordnungId: r.zuordnungId, dienstId: id && id !== "-" ? id : null,
     nummer: l.nummer, index: l.index, laenge: l.tage.length };
@@ -360,7 +361,7 @@ export function teilzeitImModell(m, p, d) {
   if (!schichtmodellWirkungAm(d, m)) return null;
   const l = schichtmodellLageAm(m, p, d);
   if (l.art !== "dienst" || l.quelle !== "zuordnung") return null;
-  const tage = modellVerzeichnisGemerkt(m).get(l.modellId).tage;
+  const tage = modellTageAm(m, l.modellId, d).tage || modellVerzeichnisGemerkt(m).get(l.modellId).tage;   // W83: geltende Fassung
   const dienst = (t) => !!t && t !== "-";
   const gesamt = tage.filter(dienst).length;
   const tz = p.teilzeit;
