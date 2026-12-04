@@ -14,7 +14,8 @@
    Namen nur, soweit der Betrieb sie in der Sicht der Rolle enthält; sonst „unbekannt“.
    ========================================================================== */
 import { createElement as h } from "react";
-import { wachbuchAusgabe } from "../../server/lib/modul-wachbuch.mjs";
+import { wachbuchAusgabe, kontrollgangLuecken } from "../../server/lib/modul-wachbuch.mjs";
+import { modulAktiv, modulParameter } from "../../server/lib/branchenmodule.mjs";
 
 const ART = { vorkommnis: "Vorkommnis", kontrollgang: "Kontrollgang", uebergabe: "Übergabe", hinweis: "Hinweis" };
 const KARTE = { border: "1px solid currentColor", borderRadius: "var(--v4-r-klein)", padding: 12, overflowWrap: "anywhere" };
@@ -50,6 +51,20 @@ export function nachtragZiele(m, { objektId, datum, zugriff = "keiner", person =
   return "eintraege" in a ? a.eintraege.map(({ nachtraege: _n, ...x }) => x) : [];
 }
 
+/**
+ * Kontrollgang-Lücken eines Objekts an einem Tag (W5-b, W56): nur bei wirkendem Modul (mit bestätigter Mitbestimmung,
+ * G6), gesetztem Intervall (Vorgabe 0 = aus) und Zugriff „voll“ (Planung, Leitung) — wer nur einen Ausschnitt der
+ * Einträge sieht, bekäme falsche Lücken. Gerechnet von kontrollgangLuecken (modul-wachbuch.mjs), ohne Personenbezug.
+ * @param {any} m
+ * @param {{ objektId: string, datum: string, zugriff?: string }} o
+ * @returns {{ von: string, bis: string, minuten: number }[]}
+ */
+export function kontrollgangHinweise(m, { objektId, datum, zugriff = "keiner" }) {
+  if (zugriff !== "voll" || !modulAktiv(m, "wachbuch")) return [];
+  const intervallMinuten = modulParameter(m, "wachbuch").kontrollIntervallMinuten;
+  return kontrollgangLuecken(m && m.wachbuch, { objektId, datum, intervallMinuten });
+}
+
 /** Beschriftung eines Ziels in der Auswahl. @param {any} e */
 export const nachtragZielText = (e) => `Nachtrag zu ${e.uhrzeit} · ${artText(e.art)}: ${String(e.text || "").slice(0, 40)}`;
 
@@ -63,8 +78,13 @@ export function WachbuchTagesVoll({ m, datum, zugriff = "keiner", person = null,
     objekte.map((o) => {
       const ausgabe = wachbuchAusgabe(m.wachbuch, { objektId: o.id, von: datum, bis: datum, zugriff, person, eigeneEinheit });
       const eintraege = "eintraege" in ausgabe ? ausgabe.eintraege : [];
+      const luecken = kontrollgangHinweise(m, { objektId: o.id, datum, zugriff });
+      const intervall = luecken.length ? modulParameter(m, "wachbuch").kontrollIntervallMinuten : 0;
       return h("article", { key: o.id, style: KARTE },
         h("h3", { style: { margin: 0, fontSize: 15 } }, o.name || o.id),
+        /* W5-b: Hinweis, keine Sperre (Kontrollintervall ist eine Vorgabe des Betriebs, keine Rechtsvorschrift). */
+        luecken.map((l) => h("p", { key: `l-${l.von}`, role: "note", style: { ...KLEIN, margin: "4px 0 0" } },
+          `Kontrollgang-Lücke ${l.von}–${l.bis} (${l.minuten} min; eingestellt höchstens ${intervall} min)`)),
         "grund" in ausgabe ? h("p", null, ausgabe.grund)
           : !eintraege.length ? h("p", null, "Keine sichtbaren Einträge an diesem Tag.")
             : h("ol", { style: { margin: "6px 0 0", paddingLeft: 18, display: "grid", gap: 6 } },

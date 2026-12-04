@@ -31,7 +31,7 @@ Art der Lücke: **technisch** · **fachliche Abnahme** (Betreiber/Kunde) · **re
 | Modul | entwickelt | live | Lücke | Art der Lücke |
 |---|---|---|---|---|
 | M1 Posten | ja | teilweise | § 34a-Zuordnung P3 (Fachberater) · Ausnahmeweg-Karte zeigt Postenkennung statt Name (`kern.jsx`, gepinnt, kosmetisch) · kein Paket im Prüfbetrieb | fachliche Abnahme · technisch (kosmetisch) · Live-Prüfung |
-| M2 Wachbuch | ja | teilweise | **Kontrollgang-Erkennung W5-b** (entschieden: standardmäßig aus) und Maske `kontrollIntervallMinuten` fehlen · BewachV-Frist FN-01/02 · SV-Eintragsrecht R-1 · Sicht WB-2 · Mitbestimmung | technisch · rechtlich · fachliche Abnahme · Live-Prüfung |
+| M2 Wachbuch | ja | teilweise | ~~Kontrollgang-Erkennung W5-b und Maske~~ (W56, Abschnitt 5) · Regel nicht im Regelregister (WB-6, Stufe nach Entscheidung) · BewachV-Frist FN-01/02 · SV-Eintragsrecht R-1 · Sicht WB-2 · Mitbestimmung | rechtlich · fachliche Abnahme · Live-Prüfung |
 | M3 Objektbericht | ja | teilweise | Weitergabe an Auftraggeber OB-1/3/4 · kein Paket im Prüfbetrieb | rechtlich · Live-Prüfung |
 | M4 Bereichsplan | ja | teilweise | kein Paket im Prüfbetrieb (E-2-Sperre live belegt) | Live-Prüfung |
 | M5 Pflegequalifikationen | ja | teilweise | Besetzungswerte je Niveau Q3 b, geprüfte Vorlagen Q1 | fachliche Abnahme · Live-Prüfung |
@@ -42,7 +42,7 @@ Art der Lücke: **technisch** · **fachliche Abnahme** (Betreiber/Kunde) · **re
 | M10 Anlagenbindung | ja | teilweise | kein Paket im Prüfbetrieb | Live-Prüfung |
 | M11 Maschinenqualifikationen | ja | teilweise | BetrSichV/TRBS M2 a/M3 a | fachliche Abnahme · Live-Prüfung |
 | M12 Kontimodelle | ja | teilweise | kein Paket im Prüfbetrieb (Maske E6-3 vorhanden) | Live-Prüfung |
-| K1 Paket Sicherheit | teilweise | teilweise | Wachbuch W5-b (technisch, s. M2) · Preis/Freigabe `PAKET_FREIGABEN` (Betreiber) · Blockertext Website veraltet | technisch · fachliche Abnahme · Live-Prüfung |
+| K1 Paket Sicherheit | teilweise | teilweise | technisch nichts offen (W5-b W56) · Preis/Freigabe `PAKET_FREIGABEN` (Betreiber) · Blockertext Website veraltet | technisch · fachliche Abnahme · Live-Prüfung |
 | K2 Paket Pflege | teilweise | teilweise | technisch nichts offen (Website erledigt) · Paketzuordnung Klinik ⊃ Pflege in `w54/klinik-pflege` · nicht buchbar | fachliche Abnahme · Live-Prüfung |
 | K3 Paket Klinik | teilweise | teilweise | technisch nichts offen · nicht buchbar | technisch · fachliche Abnahme · Live-Prüfung |
 | K4 Paket Industrie | teilweise | teilweise | technisch nichts offen (Website erledigt) · nicht buchbar | fachliche Abnahme · Live-Prüfung |
@@ -53,16 +53,16 @@ Art der Lücke: **technisch** · **fachliche Abnahme** (Betreiber/Kunde) · **re
 |---|---|---|---|---|
 | T1 | E-3 Grenzen mit Pflichtgrundlage (Masken Bereitschaft, geteilter Dienst) aus `w2/grenzen` auf den Hauptstand bringen | M6, M7, K3 | hoch: entschiedene Funktion, fertig, nur nicht eingehängt | übernommen (Merge `w2/grenzen`, Koordinator 04.12.) |
 | T2 | D-2 Stempeln je Abschnitt (zwei Kommen/Gehen je Tag beim geteilten Dienst; Ist ohne Lücke) | M7, K3 | hoch: Ist-Stunden, Konto und Lohn beim geteilten Dienst | gebaut (Abschnitt 4) |
-| T3 | Wachbuch W5-b: Soll-Kontrollintervall (Maske) und Erkennung ausgebliebener Kontrollgänge als Hinweis, standardmäßig aus | M2, K1 | mittel | offen |
+| T3 | Wachbuch W5-b: Soll-Kontrollintervall (Maske) und Erkennung ausgebliebener Kontrollgänge als Hinweis, standardmäßig aus | M2, K1 | mittel | gebaut (Abschnitt 5) |
 | T4 | Posten: Ausnahmeweg-Karte mit Postennamen | M1 | gering (kosmetisch, Pin) | offen |
-| T5 | `funktionen.json` K1–K4: Blocker „Website-Paketseiten noch Geplanter Umfang“ veraltet | K1–K4 | Doku | nachgeführt (nur Text, „entwickelt“ unverändert) |
+| T5 | `funktionen.json` K1–K4: Blocker „Website-Paketseiten noch Geplanter Umfang“ veraltet | K1–K4 | Doku | nachgeführt (W5-b-Commit; nur Text, „entwickelt“ unverändert) |
 
 ## 3 Nur Betreiber oder Kunde (wird nicht abgehakt)
 
 - **Pilot im Prüfbetrieb zubuchen** (Betreiber, Betreiberkonsole, Pflichtgrund): Voraussetzung jeder Live-Prüfung M1–M12.
 - Preise je Paket und `PAKET_FREIGABEN` (Zustand 4/5) — Betreiber.
 - Wachbuch: BewachV-Frist FN-01/02, SV-Eintragsrecht R-1, Sicht WB-2, Mitbestimmung (Betriebsrat), Einschalten der
-  Kontrollgang-Erkennung W5-b (Mitbestimmung).
+  Kontrollgang-Erkennung W5-b (Intervall setzen, Mitbestimmung), Stufe der Regel im Regelregister (WB-6).
 - Objektbericht: Rechtsgrundlage der Weitergabe an Auftraggeber OB-1/3/4.
 - Posten: § 34a-Zuordnung P3 (Fachberater).
 - Pflegequalifikationen: Besetzungswerte je Niveau Q3 b, geprüfte Vorlagen Q1.
@@ -93,3 +93,14 @@ Modul oder ohne geplanten geteilten Dienst verhält sich `/api/stempeln` unverä
 | Oberfläche der Leitung: Prüffall „zweites Stempelpaar“ mit eigenem Text und zweitem Paar in der Liste; „Offene Stempel“ führt offene/zu prüfende zweite Paare; Korrekturmaske mit „2. Abschnitt Beginn/Ende“ (`ZeitFormular` `zweiter`, `zweiterAusFormular`; leer = entfernen); `stempelKorrektur` schickt `zweiterAbschnitt` | gebaut | wie oben; Nachtrag `stempel-oberflaeche.test.js` (genaue Zeile mit dem neuen Argument) |
 | Ein einziges Paar über die Lücke zählt weiter, was gestempelt wurde (keine stille Kürzung) | bewusst so; fachliche Frage an den Betreiber | — |
 | Planer-Faden (`ERFASSUNG_FADEN_FELDER`) ohne `zweiterAbschnitt`; Intelligence dunkel | bewusst unverändert (feste Feldliste) | — |
+
+## 5 W5-b Kontrollintervall und Kontrollgang-Lücken (W56)
+
+Dunkel: Das Wachbuch wirkt nur gebucht, eingeschaltet und mit bestätigter Mitbestimmung (G6); das Intervall steht auf 0
+(keine Meldung), bis die Leitung es einträgt. Ein Kontrollintervall ist eine Vorgabe des Betriebs, keine Rechtsvorschrift.
+
+| Teil | Stand | Beleg |
+|---|---|---|
+| Parametermaske (E6-3) führt `wachbuch.kontrollIntervallMinuten` (ganze Minuten 0–1440; Server prüft wie bei Kontimodellen, nur org.edit) | gebaut | `pruefungen/w56-w5b-kontrollgang.test.js`; Nachtrag `modul-e6-parameter.test.js` (Maskenliste) |
+| Tagesansicht: je Objekt „Kontrollgang-Lücke 08:45–10:30 (105 min; eingestellt höchstens 60 min)“ als Hinweis (`role="note"`), nur Planung/Leitung (Zugriff „voll“), ohne Namen; gerechnet mit der vorhandenen `kontrollgangLuecken` | gebaut | wie oben |
+| Regel im Regelregister (WB-6: Stufe, Prüfhinweis) und Lücke am Dienstbeginn/-ende (`von`/`bis` je Dienst) | offen: braucht Entscheidung des Betreibers (Stufe) | — |
