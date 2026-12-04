@@ -60,10 +60,11 @@ describe("W67 R9: Selbstfreigaben bleiben im Betrieb nicht unbemerkt", () => {
     expect(r.hinweise).toEqual([SELBSTFREIGABE_HINWEIS(2)]);
     expect(SELBSTFREIGABE_HINWEIS(2)).toMatch(/2 Stempelkorrekturen/);
     expect(SELBSTFREIGABE_HINWEIS(1)).toMatch(/1 Stempelkorrektur /);
-    expect(SELBSTFREIGABE_HINWEIS(2)).toMatch(/eigene/);
-    /* nur die Zahl, keine Personenkennung, kein Tag */
-    expect(SELBSTFREIGABE_HINWEIS(2)).toBe("2 Stempelkorrekturen in eigener Sache im Monat: Personen haben ihre eigene Zeit ohne zweite Person "
-      + "bestätigt (Selbstfreigabe). Bitte im Korrekturverlauf der Stempel gegenlesen.");
+    expect(SELBSTFREIGABE_HINWEIS(2)).toMatch(/selbst betroffen/);
+    /* nur die Zahl, keine Personenkennung, kein Tag. Text nach dem Opus-Review (Nachbesserung 2: auch Zugänge ohne Person)
+       neu gefasst; der exakte Vergleich bleibt (pruefungen/w67-selbstfreigabe-nachbesserung.test.js). */
+    expect(SELBSTFREIGABE_HINWEIS(2)).toBe("2 Stempelkorrekturen im Monat ohne zweite Person: Die korrigierende Person war jeweils selbst "
+      + "betroffen oder ist keiner Person zugeordnet (Selbstfreigabe). Bitte im Korrekturverlauf der Stempel gegenlesen.");
   });
 
   it("Abschluss ohne Selbstfreigaben: kein Feld, kein Hinweis (Bestand unverändert)", () => {

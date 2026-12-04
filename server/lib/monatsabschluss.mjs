@@ -430,16 +430,24 @@ export function selbstfreigabenImMonat(m, monat) {
   let n = 0;
   for (const [k, e] of Object.entries(st)) {
     if (!imMonat(k, monat) || !objekt(e) || !Array.isArray(e.korrekturen)) continue;
-    for (const x of e.korrekturen) if (objekt(x) && x.selbstfreigabe === true) n++;
+    for (const x of e.korrekturen) if (objekt(x) && (x.selbstfreigabe === true || x.selbstfreigabeMoeglich === true)) n++;
   }
   return n;
 }
 
 /** Hinweis an die abschließende Person (nur die Zahl). */
 export const SELBSTFREIGABE_HINWEIS = (n) => (n === 1
-  ? "1 Stempelkorrektur in eigener Sache im Monat: Eine Person hat ihre eigene Zeit ohne zweite Person bestätigt (Selbstfreigabe). "
-  : `${n} Stempelkorrekturen in eigener Sache im Monat: Personen haben ihre eigene Zeit ohne zweite Person bestätigt (Selbstfreigabe). `)
+  ? "1 Stempelkorrektur im Monat ohne zweite Person: Die korrigierende Person war selbst betroffen oder ist keiner Person zugeordnet (Selbstfreigabe). "
+  : `${n} Stempelkorrekturen im Monat ohne zweite Person: Die korrigierende Person war jeweils selbst betroffen oder ist keiner Person zugeordnet (Selbstfreigabe). `)
   + "Bitte im Korrekturverlauf der Stempel gegenlesen.";
+/** Kurzvermerk im Verlauf (Monatsabschluss-Oberfläche). */
+export const SELBSTFREIGABE_VERMERK = (n) => ` · ${n} ${n === 1 ? "Stempelkorrektur" : "Stempelkorrekturen"} ohne zweite Person (Selbstfreigabe)`;
+/** Zahl der Selbstfreigaben aus dem letzten Abschluss im Verlauf eines Monats (0 ohne). @param {any} e Eintrag monatsabschluss[monat] */
+export function selbstfreigabenLetzterAbschluss(e) {
+  const v = objekt(e) && Array.isArray(e.verlauf) ? e.verlauf.filter((x) => objekt(x) && x.art === "abschluss") : [];
+  const n = v.length ? Number(v[v.length - 1].selbstfreigaben) : 0;
+  return Number.isInteger(n) && n > 0 ? n : 0;
+}
 
 /** Stempel vom letzten Tag des Monats mit Beginn und ohne Ende (laufender Dienst über Mitternacht). */
 export function laufendAmMonatsletzten(m, monat) {

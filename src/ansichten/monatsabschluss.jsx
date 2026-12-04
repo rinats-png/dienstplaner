@@ -5,7 +5,7 @@ import { OHNE_ZWEITE_FREIGABE_TEXT, KONTO_VERALTET_TEXT, freezeGeloescht, lohnex
 import { abschlussLuecken, abschlussLueckeText, ohneEintrittPrueffaelle, ohneEintrittFallText, OHNE_EINTRITT_TEXT } from "../../server/lib/isteinfrieren.mjs";
 import { heute, zeitpunktText, fKurz } from "../lib/datum.js";
 import { C } from "../farben.js";
-import { monatText } from "../../server/lib/monatsabschluss.mjs";
+import { monatText, SELBSTFREIGABE_HINWEIS, SELBSTFREIGABE_VERMERK, selbstfreigabenLetzterAbschluss } from "../../server/lib/monatsabschluss.mjs";
 import { NUM } from "../ui/thema.js";
 import { Btn, Sel, Inp } from "../ui/bausteine.jsx";
 import { lohnSchalter } from "../lib/lohn-schalter.js";
@@ -43,6 +43,8 @@ export function Monatsabschluss({ sitz, ym, akt }) {
   /* Review M3: weitere über der Obergrenze je Person nur gezählt. */
   const gezaehlt = e && e.abgewiesenGezaehlt && typeof e.abgewiesenGezaehlt === "object"
     ? Object.entries(e.abgewiesenGezaehlt).filter(([, n]) => Number(n) > 0) : [];
+  /* W67 (Opus-Review R9): Stempelkorrekturen ohne zweite Person — die Zahl sieht hier auch die zweite Person (Lohnexport). */
+  const selbst = zu ? selbstfreigabenLetzterAbschluss(e) : 0;
   const anzahlAbgewiesen = abgewiesen.reduce((a, x) => a + (Number(x.anzahl) || 1), 0) + gezaehlt.reduce((a, [, n]) => a + Number(n), 0);
   return (
     <div style={{ padding: "14px 18px", borderBottom: `1px solid ${C.lineSoft}` }}>
@@ -69,6 +71,7 @@ export function Monatsabschluss({ sitz, ym, akt }) {
       </div>
       {exportiert && <div style={{ fontSize: 12.5, color: C.warn, marginTop: 4 }}>
         Der Lohnexport ist bestätigt — der Abschluss lässt sich nicht mehr einfach wiederöffnen; eine Änderung braucht den Korrekturprozess.</div>}
+      {selbst > 0 && <div data-vermerk="selbstfreigaben" style={{ fontSize: 12.5, color: C.warn, marginTop: 4 }}>{SELBSTFREIGABE_HINWEIS(selbst)}</div>}
       {luecken.length > 0 && <div style={{ fontSize: 12.5, color: C.warn, marginTop: 4 }}>
         {luecken.length === 1 ? "1 Person" : `${luecken.length} Personen`} ohne eingefrorenes Ist ({luecken.map((p) => `${p.vorname} ${p.nachname}`).join(", ")}): {abschlussLueckeText(m, ym)}</div>}
       {ohneEintritt.length > 0 && <div style={{ fontSize: 12.5, color: C.warn, marginTop: 4 }}>
@@ -131,7 +134,7 @@ export function Monatsabschluss({ sitz, ym, akt }) {
         <div style={{ marginTop: 8 }}>
           {verlauf.map((x) => (
             <div key={x.id} style={{ fontSize: 12.5, color: C.dim, ...NUM }}>
-              {x.art === "wiederoeffnung" ? "wiedergeöffnet" : x.art === "lohnexport" ? "Lohnexport bestätigt" : "abgeschlossen"} {zeitpunktText(x.am)}{x.wer && x.wer.name ? ` · ${x.wer.name}` : ""}{x.grund ? ` — ${x.grund}` : ""}{x.art === "wiederoeffnung" && Number(x.istNeu) > 0 ? ` · Ist an ${x.istNeu} Personentagen seit dem Abschluss geändert (Plan, Dienstart oder Abwesenheit)` : ""}</div>))}
+              {x.art === "wiederoeffnung" ? "wiedergeöffnet" : x.art === "lohnexport" ? "Lohnexport bestätigt" : "abgeschlossen"} {zeitpunktText(x.am)}{x.wer && x.wer.name ? ` · ${x.wer.name}` : ""}{x.grund ? ` — ${x.grund}` : ""}{x.art === "abschluss" && Number(x.selbstfreigaben) > 0 ? SELBSTFREIGABE_VERMERK(Number(x.selbstfreigaben)) : ""}{x.art === "wiederoeffnung" && Number(x.istNeu) > 0 ? ` · Ist an ${x.istNeu} Personentagen seit dem Abschluss geändert (Plan, Dienstart oder Abwesenheit)` : ""}</div>))}
         </div>)}
     </div>);
 }
