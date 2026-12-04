@@ -202,8 +202,10 @@ html[data-v4-app] .btn-ok:hover{background:var(--v4-accent-hi); border-color:var
 :root[data-v4-app] .saeulen-fest{margin:0;} /* Säulen aus komponenten/uebersichten.jsx mit fester Höhe je Säule */
 :root[data-v4-app] .saeulen-fest .uv-saeule .flaeche{flex:none;}
 :root[data-v4-app] .wunschtag{font:inherit; color:var(--v4-text); display:flex; flex-direction:column; gap:6px; align-items:stretch; text-align:left;
-  min-height:62px; padding:9px 10px; border:none; border-radius:var(--v4-r-mittel); background:var(--v4-flaeche-still); cursor:pointer; min-width:0;}
+  min-height:64px; padding:9px 10px; border:none; border-radius:var(--v4-r-mittel); background:var(--v4-flaeche-still); cursor:pointer; min-width:0;}
 :root[data-v4-app] .wunschtag:disabled{cursor:default;}
+/* W105 (Referenz 19): Die Kalenderkarte reicht in der breiten Ansicht wie in der Referenz bis an den unteren Rand. */
+@media (min-width:1025px){:root[data-v4-app] .wunsch-kalender{min-height:calc(100dvh - 325px); box-sizing:border-box;}}
 :root[data-v4-app] .wunschtag-art{font-size:11.5px; font-weight:620; line-height:1.2; overflow-wrap:anywhere;}
 
 /* Kopfknopf (H1, Designreferenz): Primärknopf im Seitenkopf als Tinten-Pille — text auf flaeche (>= 4,5:1 in beiden Themen,
@@ -215,6 +217,19 @@ html[data-v4-app] .btn-ok:hover{background:var(--v4-accent-hi); border-color:var
    zugänglichen Namen. */
 :root[data-v4-app] div:has(> h1.titel) + div .btn-primary:not(.kopf-akzent){background:var(--v4-text); border-color:var(--v4-text); color:var(--v4-flaeche);}
 :root[data-v4-app] div:has(> h1.titel) + div .btn-primary:not(.kopf-akzent):hover{background:var(--v4-dim); border-color:var(--v4-dim); color:var(--v4-flaeche);}
+/* W103 Kopfdatum (Referenz 04, 21) und Kopfmonat (19): Glas-Pille wie der Umschalter (.seg) mit Kalendersymbol.
+   Bedienelement bleibt das native Datumsfeld bzw. die Knöpfe; der Fokusring liegt an der ganzen Pille (focus-within),
+   das Feld selbst zeichnet keinen zweiten Ring. Zielgröße --v4-ziel. */
+:root[data-v4-app] .kopf-datum{display:inline-flex; align-items:center; gap:8px; min-height:var(--v4-ziel); padding:0 8px 0 16px;
+  box-sizing:border-box; background:var(--v4-glas); border-radius:var(--v4-r-pille); box-shadow:var(--v4-schatten);
+  color:var(--v4-text); cursor:pointer;}
+:root[data-v4-app] .kopf-datum:focus-within{outline:var(--v4-fokus-breite) solid var(--v4-focus); outline-offset:var(--v4-fokus-abstand);}
+:root[data-v4-app] .kopf-datum .inp{border:none; background:transparent; box-shadow:none; padding:0; min-height:var(--v4-ziel);
+  width:auto; min-width:0; font-weight:640; color:var(--v4-text); cursor:pointer;}
+:root[data-v4-app] .kopf-datum .inp:focus{outline:none;}
+:root[data-v4-app] .kopf-monat{display:inline-flex; align-items:center;}
+:root[data-v4-app] .kopf-monat-text{display:inline-flex; align-items:center; gap:8px; padding:0 6px; font-weight:640;
+  font-size:14.5px; color:var(--v4-text); white-space:nowrap;}
 :root[data-v4-app] div:has(> h1.titel) + div .btn-primary.mit-plus::before{content:"+" / ""; font-size:1.25em; font-weight:500; line-height:1; margin-right:8px;}
 
 /* 36 Zuschlagsregeln kompakt, 38 Dienstarten (Stift, Platzhalterkarte), 42 Rechtstexte als Karten. Nur Tokens. */
