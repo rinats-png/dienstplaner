@@ -9,6 +9,7 @@ import { NUM } from "../ui/thema.js";
 import { Hinweisband } from "../gestalt/ansichten.jsx";
 import { Icon } from "../gestalt/icons.jsx";
 import { FristReihe, FristKachel, LoeschlaufRing } from "../komponenten/uebersichten-2.jsx";
+import { ModulBerichtigung } from "../komponenten/modul-berichtigung.jsx";
 
 /* Kachel je Frist (Designreferenz 41): große Zahl, darunter der Knopf „Frist ändern“; er öffnet das Feld — derselbe
    Aufruf wie bisher. Außerhalb der Ansicht definiert, damit der offene Zustand ein Neuzeichnen übersteht. */
@@ -153,6 +154,8 @@ export function Datenschutz({ sitz, akt }) {
       {/* W36 (Referenz 41): Löschlauf und Auskunft stehen wie in der Referenz direkt unter den Fristen; die Lohnunterlagen
           (eigene Aufbewahrungsklasse, in der Referenz nicht gezeigt) folgen darunter. Inhalt und Aufruf unverändert. */}
       <LohnFrist wert={f.lohnunterlagenMonate} zurueck={v.lohnunterlagenZurueckgehalten} akt={akt} />
+      {/* W81 F9 (CENTRIC_BERICHTIGUNG_NACHTRAG): Berichtigung nach Art. 16 als Nachtrag — nur, wenn der Server den Weg anbietet. */}
+      <ModulBerichtigung m={m} akt={akt} />
       {/* W70 (Referenz 41): Erklärungen, die vorher im Untertitel und in den Fristkacheln standen, als leise Zeilen unten —
           die Kacheln tragen wie die Referenz nur eine kurze Zeile; kein Inhalt entfällt. */}
       <p className="ds-notiz">

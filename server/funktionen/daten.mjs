@@ -44,7 +44,13 @@ import { kontoLesen, kontoLesenStreng, kontoSchreiben, kontoAendern, alleKonten,
   from "../lib/konten.mjs";
 import { demoAn, teilwegAn, abschlussSegmentweiseAn, abschlussOhneSperreAn, schichtmodellPflegeAn, schichtmodellWirkungWirksam,
   lohnartenEditorAn, lohnSchalterFuer, mehrarbeitWahlAn, zuschlagsbasisAn, klaerungAn,
-  zweiteFreigabeAn, zweiteFreigabeFuer, stornoFuer, folgemonateFuer, lohnStichtagRoh, ausnahmeGesetzlichAn, lohnfreigabePersonAn } from "../lib/schalter.mjs";
+  zweiteFreigabeAn, zweiteFreigabeFuer, stornoFuer, folgemonateFuer, lohnStichtagRoh, ausnahmeGesetzlichAn, lohnfreigabePersonAn,
+  modulBerichtigungAn } from "../lib/schalter.mjs";
+/* W81 F9: Berichtigung nach Art. 16 DSGVO als Nachtrag (dunkel hinter CENTRIC_BERICHTIGUNG_NACHTRAG). */
+import { berichtigungAnwenden, berichtigungenWirken, berichtigungenZurPerson, berichtigungFormFehler, BERICHTIGUNG_ANGABEN }
+  from "../lib/modul-berichtigung.mjs";
+import { berichtigungFaktorFrisch } from "../lib/modul-berichtigung-faktor.mjs";
+import { dienstAm as dienstAmFach } from "../lib/fachpruefung.mjs";
 import { lohnartenSetzen, mehrarbeitFormDunkel, lohnartenEinlass } from "../lib/lohnarten.mjs";
 import { zuschlagsbasisSetzen, zuschlagsbasisDunkel } from "../lib/zuschlagsbasis.mjs";
 import { zuschlagsregelnSetzen, ohneZuschlagsverlauf } from "../lib/zuschlagsregeln.mjs";
@@ -3880,6 +3886,67 @@ async function behandeln(req, context, ctx) {
        Nur mit CENTRIC_LOHN_FREIGABE_PERSON (sonst 404). Vergeben und entziehen nur die Leitung (org.edit) als erkennbare
        Person mit bestandenem zweitem Faktor, frisch angemeldet, keine Demo; einzeln je Person (lib/lohnfreigabe-person.mjs).
        Unter der Raumsperre am frischen Stand, ein Schreibvorgang; Verlauf am Betrieb, Spur nur mit Kennungen. */
+    /* ------ W81 F9 [S]: Berichtigung nach Art. 16 DSGVO als Nachtrag (Betreiberentscheidung 04.12.2026 15:00 F9) ------
+       Dunkel hinter CENTRIC_BERICHTIGUNG_NACHTRAG (sonst 404). Nur die Leitung (org.edit) persönlich, im eigenen Raum und Betrieb,
+       mit eingerichtetem zweitem Faktor und frischem Code aus der App in derselben Anfrage (ohne Faktor: 403 „einrichten“). Der
+       Betreiber liest nur — die Berichtigung ist Sache des Verantwortlichen. Gebremst je Person. Grund „art16“ und Aktenzeichen
+       Pflicht. Nur für Daten eines ausgeschalteten Moduls; das Modul bleibt aus. Das Original bleibt byte-gleich, der Nachtrag
+       wirkt beim Lesen (lib/modul-berichtigung.mjs). Protokolle ohne Werte und ohne Schlüssel. */
+    if (pfad === "modul-berichtigung" && req.method === "POST") {
+      if (!modulBerichtigungAn()) return antwort({ fehler: "Nicht gefunden." }, 404);
+      const kM = kennung(req, s);
+      if (s.rolle === "betreiber") {
+        await protokoll("moduldaten", kM, "abgewiesen", "Berichtigung Art. 16 · Betreiber", wer);
+        return antwort({ fehler: "Der Betreiber liest nur. Die Berichtigung nach Art. 16 DSGVO ist Sache des Verantwortlichen (Leitung des Betriebs).",
+          text: absageText(s.rolle) }, 403);
+      }
+      /* W86 (Opus-Befund 3): nur die Leitung — nicht die Altrolle kunde, obwohl sie org.edit hat. */
+      if (s.rolle !== "leitung" || !darf(s.rolle, "org.edit") || s.person === null || s.person === undefined || s.demo === true || s.nurSicherung) {
+        await protokoll("moduldaten", kM, "abgewiesen", `Berichtigung Art. 16 · Rolle ${s.rolle}`, wer);
+        return antwort({ fehler: "Die Berichtigung nach Art. 16 DSGVO nimmt nur die Leitung persönlich vor.", text: absageText(s.rolle) }, 403);
+      }
+      const bM = await bremse("schreiben", kennungPerson(s));
+      if (!bM.frei) return zuVielAntwort(bM.wartet);
+      const { mandantId: zielM, zweifaktor: codeM, ...angabeM } = rumpf && typeof rumpf === "object" && !Array.isArray(rumpf) ? rumpf : {};
+      const formM = berichtigungFormFehler(angabeM);
+      if (formM || Object.keys(angabeM).some((k) => !BERICHTIGUNG_ANGABEN.includes(k)))
+        return antwort({ fehler: formM || "Angaben: mandantId, modul, feld, schluessel, wert, grund, aktenzeichen und ein frischer Code (zweifaktor)." }, 400);
+      const faktorM = await berichtigungFaktorFrisch({ store, k: kM, sitzung: s0, code: codeM });
+      if (faktorM.ok !== true) {
+        await protokoll("moduldaten", kM, "abgewiesen", `Berichtigung Art. 16 · zweiter Faktor (${faktorM.grund})`, wer);
+        if (faktorM.status === 429) return zuVielAntwort(faktorM.wartet);
+        return antwort({ fehler: faktorM.fehler, ...(faktorM.zweifaktor ? { zweifaktor: faktorM.zweifaktor } : {}) }, faktorM.status);
+      }
+      return await unterRaumsperre(s.bestand, async () => {
+        const mitM = await bestandLesenStreng(store, s.bestand);
+        if (!mitM) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
+        const mM = eigenerMandant(mitM.bestand, s);
+        if (!mM) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
+        /* Betriebsbindung: nur der Betrieb der Sitzung, ausdrücklich benannt. */
+        if (typeof zielM !== "string" || zielM !== String(mM.id)) {
+          await protokoll("moduldaten", kM, "abgewiesen", "Berichtigung Art. 16 · fremder Betrieb", wer);
+          return antwort({ fehler: "Berichtigt wird nur im eigenen Betrieb." }, 403);
+        }
+        const rM = berichtigungAnwenden(mM, angabeM, { id: `mb-${randomBytes(8).toString("hex")}`, jetzt: new Date().toISOString(),
+          von: s.person, dienstAm: dienstAmFach });
+        if ("status" in rM) {
+          await protokoll("moduldaten", kM, "abgewiesen", `Berichtigung Art. 16 · ${rM.code || rM.status}`, wer);
+          return antwort({ fehler: rM.grund, ...(rM.code ? { code: rM.code } : {}) }, rM.status);
+        }
+        const ergM = await bestandSchreiben(store, s.bestand,
+          { ...mitM.bestand, mandanten: mitM.bestand.mandanten.map((x) => (x === mM ? rM.mandant : x)) },
+          { erwarteterStand: mitM.stand, durch: s.name || "Berichtigung Art. 16" });
+        if (!ergM.ok) {
+          await protokoll("moduldaten", kM, "konflikt", "Berichtigung Art. 16", wer);
+          return antwort({ fehler: "Gerade wurde gleichzeitig gespeichert. Nichts geändert — bitte neu laden." }, 409);
+        }
+        await protokoll("moduldaten", kM, "erfolg", `Berichtigung Art. 16 als Nachtrag · Modul ${rM.eintrag.modul} · Feld ${rM.eintrag.feld}`
+          + `${rM.eintrag.nachAbschluss ? " · nach Abschluss" : ""}`, wer);
+        return antwort({ ok: true, etag: ergM.stand || null, berichtigung: { id: rM.eintrag.id, am: rM.eintrag.am,
+          ...(rM.eintrag.nachAbschluss ? { nachAbschluss: true, monat: rM.eintrag.monat } : {}) } });
+      });
+    }
+
     if (pfad === "lohnfreigabe-recht" && req.method === "POST") {
       if (!lohnfreigabePersonAn()) return antwort({ fehler: "Nicht gefunden." }, 404);
       const kR = kennung(req, s);
@@ -4660,8 +4727,12 @@ async function behandeln(req, context, ctx) {
         const mailBestaetigtAm = await bestaetigtAm(store, s.bestand, mA.id, personA).catch(() => null);   // E-9
         zusatz = { protokoll: protokollA, push, kalender, mailBestaetigtAm, konto, eigeneSicht, zustellprotokoll };
       }
-      const inhalt = auskunftBauen(mA, personA, { raum: s.bestand, erstellt, umfang: selbst ? "selbst" : "leitung",
-        ...zusatz });
+      /* W81 F9: Mit Schalter wirkt der berichtigte Wert (die Sicht der Leitung trägt ihn schon, bestandFuerRolle); dazu Original
+         und Berichtigung der Person aus dem gespeicherten Stand. Ohne Schalter unverändert. */
+      const mitBerichtigung = modulBerichtigungAn();
+      const mRohA = mitBerichtigung ? eigenerMandant(mitA.bestand, s) : null;
+      const inhalt = auskunftBauen(mitBerichtigung && selbst ? berichtigungenWirken(mA) : mA, personA, { raum: s.bestand, erstellt,
+        umfang: selbst ? "selbst" : "leitung", ...zusatz, ...(mRohA ? { berichtigungen: berichtigungenZurPerson(mRohA, personA.id) } : {}) });
       await protokoll("auskunft", kA, "erfolg", `${selbst ? "selbst" : "durch Leitung"} · Person ${personA.id}`, wer);
       return antwort(inhalt, 200, { "content-disposition":
         `attachment; filename="auskunft-${String(personA.id).replace(/[^A-Za-z0-9_-]/g, "_")}-${erstellt.slice(0, 10)}.json"` });

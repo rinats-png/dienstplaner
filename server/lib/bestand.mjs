@@ -42,6 +42,7 @@ import { unterRaumsperre, sperreGehalten, sperrKontext, SPERRE_ZEITGRENZE, SPERR
 import { createHash, randomBytes } from "node:crypto";
 import { schreibKontext } from "./schreibkontext.mjs";
 import { wirkungsbeginnFestschreiben } from "./schichtmodell-sperre.mjs";
+import { berichtigungenAbgleichen } from "./modul-berichtigung.mjs";
 import { korrekturFingerabdruck, korrekturMitwirkendeEintragen, hatLaufendeKorrektur, laufendeKorrekturMonate } from "./monatsabschluss.mjs";
 
 /* Für Endpunkte, die Lesen, Prüfen und Schreiben gemeinsam schützen müssen
@@ -614,6 +615,10 @@ async function bestandSchreibenGesperrt(store, raum, neuerBestandRoh, {
      wird sie verworfen; ein Altinhalt verschwindet beim nächsten Schreiben.
      Ebenso session am Betrieb (Commit D1c). */
   let neuerBestand = ohneSitzung(neuerBestandRoh);
+  /* Opus-Nachtrag W86 (F9): Nachträge nach Art. 16, deren Datensatz sich gegenüber dem Original geändert hat, dauerhaft als
+     überholt vermerken — auf jedem Schreibweg (Schalter aus, Ausnahmeweg, Import, Wiederherstellen). Ohne Nachträge unverändert. */
+  if (neuerBestand && Array.isArray(neuerBestand.mandanten) && neuerBestand.mandanten.some((x) => x && Array.isArray(x.modulBerichtigungen)))
+    neuerBestand = { ...neuerBestand, mandanten: neuerBestand.mandanten.map(berichtigungenAbgleichen) };
 
   /* Alles, was hier über den gespeicherten Stand gelesen wird, wird streng
      gelesen: Ein unlesbarer Zeiger, Kern oder Vermerk bricht ab, statt als

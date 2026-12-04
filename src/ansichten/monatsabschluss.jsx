@@ -9,6 +9,7 @@ import { monatText, SELBSTFREIGABE_HINWEIS, SELBSTFREIGABE_VERMERK, selbstfreiga
 import { NUM } from "../ui/thema.js";
 import { Btn, Sel, Inp } from "../ui/bausteine.jsx";
 import { lohnSchalter } from "../lib/lohn-schalter.js";
+import { berichtigungenNachAbschluss, nachAbschlussHinweis } from "../../server/lib/modul-berichtigung.mjs";
 
 /**
  * Stand des Monats in den Stempelbefunden — nur für Leitung und Planung (staff.edit). Abgeschlossen:
@@ -45,6 +46,8 @@ export function Monatsabschluss({ sitz, ym, akt }) {
     ? Object.entries(e.abgewiesenGezaehlt).filter(([, n]) => Number(n) > 0) : [];
   /* W67 (Opus-Review R9): Stempelkorrekturen ohne zweite Person — die Zahl sieht hier auch die zweite Person (Lohnexport). */
   const selbst = zu ? selbstfreigabenLetzterAbschluss(e) : 0;
+  /* W81 F9 (CENTRIC_BERICHTIGUNG_NACHTRAG): Berichtigungen nach Art. 16 nach dem Abschluss — nur Nachtrag, keine Neuberechnung. */
+  const nachBerichtigt = zu ? berichtigungenNachAbschluss(m, ym) : 0;
   const anzahlAbgewiesen = abgewiesen.reduce((a, x) => a + (Number(x.anzahl) || 1), 0) + gezaehlt.reduce((a, [, n]) => a + Number(n), 0);
   return (
     <div style={{ padding: "14px 18px", borderBottom: `1px solid ${C.lineSoft}` }}>
@@ -72,6 +75,7 @@ export function Monatsabschluss({ sitz, ym, akt }) {
       {exportiert && <div style={{ fontSize: 12.5, color: C.warn, marginTop: 4 }}>
         Der Lohnexport ist bestätigt — der Abschluss lässt sich nicht mehr einfach wiederöffnen; eine Änderung braucht den Korrekturprozess.</div>}
       {selbst > 0 && <div data-vermerk="selbstfreigaben" style={{ fontSize: 12.5, color: C.warn, marginTop: 4 }}>{SELBSTFREIGABE_HINWEIS(selbst)}</div>}
+      {nachBerichtigt > 0 && <div data-vermerk="berichtigung-nach-abschluss" style={{ fontSize: 12.5, color: C.warn, marginTop: 4 }}>{nachAbschlussHinweis(nachBerichtigt)}</div>}
       {luecken.length > 0 && <div style={{ fontSize: 12.5, color: C.warn, marginTop: 4 }}>
         {luecken.length === 1 ? "1 Person" : `${luecken.length} Personen`} ohne eingefrorenes Ist ({luecken.map((p) => `${p.vorname} ${p.nachname}`).join(", ")}): {abschlussLueckeText(m, ym)}</div>}
       {ohneEintritt.length > 0 && <div style={{ fontSize: 12.5, color: C.warn, marginTop: 4 }}>

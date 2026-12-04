@@ -83,6 +83,14 @@ export function aktionenBetrieb(k) {
       },
       /* WP-19.0: Ausnahmeweg Art. 16/17/18 — Änderung lokal, die Angabe einmalig beim Speichern (speicher.js). */
       moduldatenAusnahme: (angabe, aendern, erkennt) => { if (!sitz || !sitz.mandant) return; SP.ausnahmeMitschicken(sitz.mandant.id, angabe, erkennt); mUpd(aendern, null); },
+      /* W81 F9 (CENTRIC_BERICHTIGUNG_NACHTRAG): Berichtigung nach Art. 16 als Nachtrag über den Server; danach den Serverstand übernehmen
+         (Nachtrag und berichtigter Wert kommen vom Server). Rückgabe: { ok, fehler? }. */
+      modulBerichtigen: async (rumpf) => {
+        if (!sitz || !sitz.mandant) return { ok: false, fehler: "Kein Betrieb." };
+        const r = await SP.modulBerichtigung({ mandantId: sitz.mandant.id, ...rumpf });
+        if (r.ok && typeof serverstandNachladen === "function") nachSpeichernNachladen(serverstandNachladen).catch(() => {});
+        return r;
+      },
       /* Aufbewahrungsfristen liegen je Betrieb, nicht in den Einstellungen —
          sie gehören zum Löschkonzept, nicht zum Regelwerk. */
       /* Direkt in ein Kapitel springen — die Tour öffnet sich dort. */

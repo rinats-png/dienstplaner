@@ -79,6 +79,8 @@ import { faelleFaellig, faelleRaeumen } from "./krankmeldung.mjs";
 /* Rückgängig-Daten der Planvorschlag-Übernahme (WP-I7 Stufe 2): nach Datum (Monatsende + Nachfrist), unabhängig von den Fristen
    des Betriebs — eine Annahme, Betreiberentscheidung offen (planer-rueckgaengig.mjs). Im Bericht nur als Zahl. */
 import { rueckgaengigRaeumen, rueckgaengigFaellig } from "./planer-rueckgaengig.mjs";
+/* W86 (Opus-Befund 2): Nachträge nach Art. 16 zu entfernten Datensätzen gehen mit (der berichtigte Wert ist selbst ein Datum). */
+import { berichtigungenBereinigen } from "./modul-berichtigung.mjs";
 
 /** Voreinstellungen, falls ein Betrieb sie noch nicht hat. */
 export const VORGABE = {
@@ -657,7 +659,7 @@ export function raeumen(m, heuteIso, { module = BRANCHENMODULE, regeln = {}, ges
   /* Eine Frist des Modulprotokolls je Betrieb (modulprotokollMonate) gibt es nicht mehr (M1): Sie fällt hier weg. */
   if (plan.gesamt === 0) {
     return {
-      mandant: { ...rueck(m), aufbewahrung: { ...fristen(m), zuletztGeraeumt: heuteIso } },
+      mandant: berichtigungenBereinigen({ ...rueck(m), aufbewahrung: { ...fristen(m), zuletztGeraeumt: heuteIso } }),
       bericht: { ...plan, ausgefuehrt: true },
     };
   }
@@ -718,7 +720,7 @@ export function raeumen(m, heuteIso, { module = BRANCHENMODULE, regeln = {}, ges
     gekuerzt.monatsabschluss = abschlussPersonenRaeumen(m.monatsabschluss, { personen: personenNeu, grundStichtag: st.grund, lohnStichtag: lohn.stichtag }).wert;
 
   return {
-    mandant: {
+    mandant: berichtigungenBereinigen({
       ...rueck(m),
       ...gekuerzt,
       personen: personenNeu,
@@ -740,7 +742,7 @@ export function raeumen(m, heuteIso, { module = BRANCHENMODULE, regeln = {}, ges
       ...(plan.modulprotokoll ? { einstellungen: { ...m.einstellungen,
         modulprotokoll: modulprotokollFaellig(m, heuteIso, { regel: regeln.modulprotokoll || MODULPROTOKOLL_FRIST, zweck: "loeschlauf" }).rest } } : {}),
       aufbewahrung: { ...fristen(m), zuletztGeraeumt: heuteIso },
-    },
+    }),
     bericht: { ...plan, ausgefuehrt: true },
   };
 }

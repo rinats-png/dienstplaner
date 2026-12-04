@@ -328,7 +328,7 @@ export async function frischeBestaetigung(store, { sitzung: s, bestaetigung, k =
  * Anmeldung). Fail-closed: Lesefehler 503, kein Faktor 403.
  * @returns {Promise<{ok: true}|{ok: false, status: number, fehler: string, grund: string, wartet?: number}>}
  */
-async function kontoFaktorFrisch({ store, k, sitzung: s, code }) {
+export async function kontoFaktorFrisch({ store, k, sitzung: s, code }) {
   const nichtPruefbarT = "Der zweite Faktor lässt sich gerade nicht prüfen. Bitte später erneut versuchen.";
   const accountId = String((s && s.herkunft && s.herkunft.accountId) || "");
   let aktiv;

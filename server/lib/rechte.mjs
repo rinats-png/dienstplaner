@@ -33,7 +33,12 @@ import { fachpruefungUebermittlung, sperrendeBefunde, letzteLaufzeit } from "./s
 import { EINWILLIGUNG_ARTEN } from "./schutzpruefung.mjs";
 import { branchenmoduleZusammen, moduleinstellungenVerwerfen } from "./branchenmodule.mjs";
 import { kiSteuerungZusammen, kiSteuerungVerwerfen, kiPauseDurchBetriebsrat, betriebsratKontenSperre } from "./ki-steuerung.mjs";
-import { kiBetriebsratPauseAn, zweiteFreigabeAn, lohnStandardJetzt, ausnahmeGesetzlichAn, lohnfreigabePersonAn, lohnartenEditorAn } from "./schalter.mjs";
+import { kiBetriebsratPauseAn, zweiteFreigabeAn, lohnStandardJetzt, ausnahmeGesetzlichAn, lohnfreigabePersonAn, lohnartenEditorAn,
+  modulBerichtigungAn } from "./schalter.mjs";
+/* W81 F9: Berichtigung nach Art. 16 als Nachtrag (dunkel, modul-berichtigung.mjs). */
+import { bestandMitBerichtigungen, berichtigungenSicht, berichtigungAusGespeichert, berichtigungenBereinigen, BERICHTIGUNG_FELD,
+  berichtigungenUeberholtDurch, berichtigungenUeberholtSetzen }
+  from "./modul-berichtigung.mjs";
 import { zuschlagsregelnAusGespeichert } from "./zuschlagsregeln.mjs";
 import { einzelrechtGueltig, lohnfreigabeAusGespeichert, lohnfreigabeVerwerfen } from "./lohnfreigabe-person.mjs";
 import { paketfelderGeprueft, preisgestaltungFuerKunde } from "./paketstand.mjs";
@@ -743,8 +748,24 @@ function ohneBetriebsSession(bestand) {
     an keine Rolle hinaus. Gilt für GET /api/bestand und die 409-Antwort.
     session am Betrieb fehlt ganz (Commit D1c). */
 export function bestandFuerRolle(bestand, sitzung) {
-  const aus = ohneBetriebsSession(bestandFuerRolleKern(ohneBetriebsSession(bestand), sitzung));
+  /* W81 F9 (CENTRIC_BERICHTIGUNG_NACHTRAG): Nachträge nach Art. 16 wirken beim Lesen — in jeder Sicht, also auch in Auskunft,
+     Import und Faktenpaket, die von hier lesen. Ohne Schalter unverändert (dasselbe Objekt). */
+  const berichtigt = modulBerichtigungAn();
+  const quelle = berichtigt ? bestandMitBerichtigungen(bestand) : bestand;
+  const kern = ohneBetriebsSession(bestandFuerRolleKern(ohneBetriebsSession(quelle), sitzung));
+  const aus = berichtigt ? berichtigungenAnhaengen(kern, bestand, sitzung) : kern;
   return aus && typeof aus === "object" && !Array.isArray(aus) ? { ...aus, session: null } : aus;
+}
+
+/** W81 F9: Die Liste der Nachträge am eigenen Betrieb — die Leitung (org.edit) mit Original und Berichtigung, die übrigen
+    Rollen mit vollem Schreibumfang (Planung) nur Kopf und Monat (Hinweis im Monatsabschluss); sonst nie. Nur in der Antwort. */
+function berichtigungenAnhaengen(aus, roh, sitzung) {
+  if (!aus || typeof aus !== "object" || !Array.isArray(aus.mandanten) || aus.mandanten.length !== 1 || !sitzung
+    || sitzung.rolle === "betreiber" || schreibumfang(sitzung.rolle) !== SCHREIBEN_VOLL) return aus;
+  const sicht = aus.mandanten[0];
+  const quelle = roh && Array.isArray(roh.mandanten) ? roh.mandanten.find((x) => x && sicht && x.id === sicht.id) : null;
+  if (!sicht || typeof sicht !== "object" || !quelle) return aus;
+  return { ...aus, mandanten: [{ ...sicht, [BERICHTIGUNG_FELD]: berichtigungenSicht(quelle, { voll: darf(sitzung.rolle, "org.edit") }) }] };
 }
 
 /** Die Antwort von GET /api/bestand (und der 409-Antwort von PUT): die Sicht der Rolle und — nur für
@@ -1886,6 +1907,8 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
     const abweichung = einzigerEigenerBetrieb(uebermittelt, ort.betrieb.id);
     if (abweichung) return { verweigert: abweichung };
     let geschickt = uebermittelt.mandanten[0];
+    /** W86: Nachträge nach Art. 16, die diese Übermittlung überholt (vor dem Zurücksetzen bestimmt, nach den Modulwegen vermerkt). @type {string[]} */
+    let berichtigtUeberholt = [];
     /* Ausnahmeweg Art. 16/17 DSGVO für Daten ausgeschalteter Branchenmodule (modulschreibwege.mjs): Die Angabe ist kein
        Betriebsfeld (die Rückfüllung unten verwirft sie) — sie gilt nur aus der rohen Übermittlung, gelesen vor H-2
        (fehlendeFelderAusGespeichert), damit ein gespeicherter Altstand nie als Angabe der Anfrage zählt (W13 zu aebd42e8).
@@ -1909,6 +1932,10 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
          Opus-Review W71: nur für org.edit hier zurückgestellt. Ohne org.edit bleibt die geschickte Liste stehen, damit
          orgFelderGeaendert eine echte Änderung mit 403 abweist (W14 L-3: kein „gespeichert“ ohne Wirkung). */
       geschickt = zuschlagsregelnAusGespeichert(ort.betrieb, geschickt, { serverweg: lohnartenEditorAn() && darf(rolle, "org.edit") });
+      /* W81 F9: Die Nachträge nach Art. 16 schreibt nur POST /api/modul-berichtigung — mitgeschickt wirkungslos, für jede Rolle.
+         Mit Schalter gilt ein auf den berichtigten Wert zurückgeschriebener Datensatz wieder als Original (byte-gleich). */
+      berichtigtUeberholt = berichtigungenUeberholtDurch(ort.betrieb, geschickt, { an: modulBerichtigungAn(), ...(Array.isArray(optionen.liste) ? { liste: optionen.liste } : {}) });
+      geschickt = berichtigungAusGespeichert(ort.betrieb, geschickt, { an: modulBerichtigungAn() });
     }
     /* H-2 (Review W10 zu E-11, W13): Im vollen Schreibumfang heißt ein ganz fehlendes Feld des Betriebs „unverändert“, nicht
        „leer“ — vor jeder Prüfung, damit alle Prüfungen den gespeicherten Wert sehen. Ausnahmen bei fehlendeFelderAusGespeichert. */
@@ -2116,9 +2143,15 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
          ohne sie gilt die Registry (server/lib/branchenmodule.mjs). */
       const nurPruefung = Array.isArray(optionen.liste) ? { liste: optionen.liste } : {};
       const modulweg = modulSchreibwegeAnwenden(ort.betrieb, geschickt, { ...nurPruefung, sitzung, rolle, umfang, darfOrgEdit: darf(rolle, "org.edit"),
-        ausnahme: moduldatenAusnahme });
+        berichtigungNachtrag: modulBerichtigungAn(), ausnahme: moduldatenAusnahme });
       if (modulweg.grund) return { verweigert: modulweg.grund, ...(modulweg.code ? { code: modulweg.code } : {}) };
       geschickt = modulweg.mandant;
+      /* W81 F9: Nachträge zu gelöschten Datensätzen entfallen mit ihnen (nur im vollen Umfang — die Teilsicht der
+         Schichtverantwortung sieht nicht jeden Datensatz). Ohne Nachträge: dasselbe Objekt. */
+      if (umfang === SCHREIBEN_VOLL) geschickt = berichtigungenBereinigen(geschickt);
+      /* W86 (Opus-Befund 1): Ein durch eine gewöhnliche Änderung überholter Nachtrag wirkt nicht mehr — vermerkt in der gespeicherten
+         Liste (sie kommt aus dem gespeicherten Stand, die Rückfüllung hat sie wieder eingesetzt). */
+      geschickt = berichtigungenUeberholtSetzen(geschickt, berichtigtUeberholt);
       /* M-UI-4: Waisenschutz der Anlagen (keine Kompetenz zeigt auf eine entfernte Anlage) — nach der Wache der Module. */
       const anlagenWaisen = anlagenWaisenschutz(geschickt, ort.betrieb);
       if (anlagenWaisen.grund) return { verweigert: anlagenWaisen.grund };
