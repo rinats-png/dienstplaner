@@ -2439,6 +2439,8 @@ async function behandeln(req, context, ctx) {
         const erg = await bestandSchreiben(store, s.bestand, zuSchreiben, {
           erwarteterStand: etag ?? null,
           durch: durch || s.name || "unbekannt",
+          /* Opus-Review W71: der Nachweis des Wirkungsbeginns nennt die Sitzung, nie `durch` aus dem Rumpf. */
+          nachweisDurch: `${s.name || "unbekannt"} (${s.rolle || "unbekannt"})`,
           gelesen: jetzt,
         });
 

@@ -1905,8 +1905,10 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       /* W9-Lohn 4: Die Zuschlagsbasis setzt nur POST /api/zuschlagsbasis — mitgeschickt wirkungslos, für jede Rolle. */
       geschickt = zuschlagsbasisAusGespeichert(ort.betrieb, geschickt);
       /* W71 S6: Den Verlauf der Zuschlagsregeln schreibt nur POST /api/zuschlagsregeln — mitgeschickt wirkungslos, für jede
-         Rolle. Mit CENTRIC_LOHNARTEN_EDITOR auch die Regeln selbst (kein Umweg am Verlauf vorbei); ohne ihn wie bisher. */
-      geschickt = zuschlagsregelnAusGespeichert(ort.betrieb, geschickt, { serverweg: lohnartenEditorAn() });
+         Rolle. Mit CENTRIC_LOHNARTEN_EDITOR auch die Regeln selbst (kein Umweg am Verlauf vorbei); ohne ihn wie bisher.
+         Opus-Review W71: nur für org.edit hier zurückgestellt. Ohne org.edit bleibt die geschickte Liste stehen, damit
+         orgFelderGeaendert eine echte Änderung mit 403 abweist (W14 L-3: kein „gespeichert“ ohne Wirkung). */
+      geschickt = zuschlagsregelnAusGespeichert(ort.betrieb, geschickt, { serverweg: lohnartenEditorAn() && darf(rolle, "org.edit") });
     }
     /* H-2 (Review W10 zu E-11, W13): Im vollen Schreibumfang heißt ein ganz fehlendes Feld des Betriebs „unverändert“, nicht
        „leer“ — vor jeder Prüfung, damit alle Prüfungen den gespeicherten Wert sehen. Ausnahmen bei fehlendeFelderAusGespeichert. */

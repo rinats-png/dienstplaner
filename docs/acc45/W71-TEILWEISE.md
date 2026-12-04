@@ -65,3 +65,18 @@ Alle verbleibenden Code-Punkte ohne Abhängigkeit tragen [S]. Klarstellung des K
   der Wert (alter Wert ohne Nachweis bekommt keinen erfundenen), NUR_SERVER im Teilweg, Raum/Betrieb anlegen verwerfen ihn,
   nicht im Sichtkatalog. `/einrichten/wirkungsbeginn` zeigt ihn (`nachweis`). Zwei Erwartungen in
   `e9-schichtmodell-wirkungsbeginn.test.js` um den Nachweis ergänzt (Begründung im Commit). Test `pruefungen/w71-p6-nachweis.test.js`.
+
+## Opus-Review W71 (0649bbd1..3806dac5)
+
+S6, Z11 und P6 (8) ja; P6 (3) ja nach Korrektur. Umgesetzt:
+- **MITTEL, P6 (3):** Der Nachweis nannte bei PUT `durch` aus dem Rumpf. Jetzt gibt der Schreibweg `nachweisDurch` aus der
+  Sitzung mit („Name (Rolle)“); `durch` aus der Anfrage erreicht den Nachweis nicht. Test in `w71-zuschlagsregeln.test.js`.
+- **NIEDRIG, S6:** `zuschlaegeVerlauf` in `NUR_SERVER` des Teilwegs.
+- **NIEDRIG, S6:** Mit Schalter stellte der allgemeine Schreibweg die Regeln auch für Rollen ohne `org.edit` vorab zurück
+  (200 ohne Wirkung). Jetzt nur für `org.edit`; eine Planung mit geänderten Regeln bekommt 403 (wie W14 L-3).
+
+Bekannt und dokumentiert, nicht geändert:
+- Bei ausgeschaltetem `CENTRIC_LOHNARTEN_EDITOR` ändern Leitung und Kundenrolle die Regeln weiter über den allgemeinen
+  Schreibweg; der Zuschlagsverlauf ist dann lückenhaft, bis eingeschaltet wird.
+- Beschäftigte können aus der eigenen künftigen Modellzuordnung (Selbstauskunft, Q4) ihre eigenen Entwurfstage ausrechnen;
+  das ist nach der Betreiberentscheidung zulässig. P2-31 B verbirgt nur den gerechneten Dienst, auch den anderer Personen.

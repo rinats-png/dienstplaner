@@ -192,6 +192,47 @@ describe("POST /api/zuschlagsregeln", { timeout: 120000 }, () => {
     expect(nach.zuschlaege[0].prozent).toBe(30);
     expect(nach.zuschlaegeVerlauf).toEqual([{ am: "2026-12-01T08:00:00.000Z", id: "z-sa" }]);
   });
+
+  /* Opus-Review W71 (NIEDRIG): mit Schalter lief die Rückstellung der Regeln vor orgFelderGeaendert — eine Planung, die Regeln
+     mitschickte, bekam 200 ohne Wirkung. Wie W14 L-3 („still zurückstellen hieße gespeichert ohne Wirkung“): 403. */
+  it("Schalter an: Planung schickt geänderte Regeln im allgemeinen Schreibweg ⇒ 403; unveränderte Kopie ⇒ 200", async () => {
+    process.env.CENTRIC_LOHNARTEN_EDITOR = "true";
+    const raum = "w71-zr-put-planung";
+    await raumMit(raum);
+    const tP = await token("p1", raum);
+    const r = await putMit(raum, tP, (b) => { b.zuschlaege = [{ ...SA, prozent: 77 }, SO]; });
+    expect(r.status, r.roh).toBe(403);
+    expect((await mandant(raum)).zuschlaege).toEqual([SA, SO]);
+    const ok = await putMit(raum, tP, (b) => { b.einstellungen = { ...b.einstellungen, ruhezeit: 12 }; });
+    expect(ok.status, ok.roh).toBe(200);
+  });
+
+  it("Teilweg: zuschlaegeVerlauf gehört dem Server (NUR_SERVER)", async () => {
+    const T = await import("../server/lib/teilweg.mjs");
+    expect(T.NUR_SERVER).toContain("zuschlaegeVerlauf");
+  });
+});
+
+/* Opus-Review W71 (MITTEL, P6 (3)): „durch“ im Nachweis des Wirkungsbeginns kam aus dem Rumpf des PUT (durch || s.name) — wer
+   nach dem Einschalten zuerst schrieb, auch eine Beschäftigte, legte beliebigen Text fest. Der Nachweis nennt nur die Sitzung. */
+describe("P6 (3) Nachweis: wer kommt aus der Sitzung, nie aus dem Rumpf", { timeout: 120000 }, () => {
+  afterEach(() => { delete process.env.CENTRIC_SCHICHTMODELL_WIRKUNG; delete process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB; });
+  it("PUT mit gefälschtem durch: der Nachweis nennt Name und Rolle der Sitzung", async () => {
+    const raum = "w71-nachweis-put";
+    await raumMit(raum);
+    const tL = await token("l1", raum);
+    const g = await anfrage("bestand", { methode: "GET", token: tL });   // Wirkung aus: keine Beobachtung beim Lesen
+    const b = JSON.parse(JSON.stringify(g.bestand));
+    b.mandanten[0].einstellungen = { ...b.mandanten[0].einstellungen, ruhezeit: 12 };
+    process.env.CENTRIC_SCHICHTMODELL_WIRKUNG = "true";
+    process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB = "2027-01-01";
+    const r = await anfrage("bestand", { methode: "PUT", token: tL, rumpf: { bestand: b, etag: g.etag, durch: "Gefälscht vom Client" } });
+    expect(r.status, r.roh).toBe(200);
+    const m = await mandant(raum);
+    expect(m.schichtmodellWirkungAb).toBe("2027-01-01");
+    expect(m.schichtmodellWirkungNachweis.durch).toBe("V L1 (leitung)");
+    expect(JSON.stringify(m.schichtmodellWirkungNachweis)).not.toContain("Gefälscht");
+  });
 });
 
 describe("Sicht und Wiederherstellung", () => {
