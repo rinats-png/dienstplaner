@@ -113,7 +113,8 @@ describe("Server-Weg und Oberfläche", () => {
     expect(block).toContain("lohnartenSetzen(");
   });
   it("GET /api/bestand meldet den Schalter nur, wenn er an ist; die Oberfläche zeigt den Editor nur dann", async () => {
-    expect(daten).toMatch(/\.\.\.\(lohnSchalterFuer\(s\.rolle\) \? \{ lohn: lohnSchalterFuer\(s\.rolle\) \} : \{\}\)/);
+    /* W52: der Lohn-Standard gilt je Betrieb — lohnSchalterFuer bekommt den eigenen Betrieb der Sitzung; sonst gleich. */
+    expect(daten).toMatch(/\.\.\.\(lohnSchalterFuer\(s\.rolle, eigenerMandant\(angeglichenG, s\)\) \? \{ lohn: lohnSchalterFuer\(s\.rolle, eigenerMandant\(angeglichenG, s\)\) \} : \{\}\)/);
     const S = await import("../src/lib/lohn-schalter.js");
     const { LohnartenEditor } = await import("../src/komponenten/lohnvorbereitung.jsx");
     const akt = new Proxy({}, { get: () => () => undefined });

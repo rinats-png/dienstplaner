@@ -33,7 +33,7 @@ import { kontoLesen, kontoLesenStreng, kontoSchreiben, kontoAendern, alleKonten,
   from "../lib/konten.mjs";
 import { demoAn, teilwegAn, abschlussSegmentweiseAn, abschlussOhneSperreAn, schichtmodellPflegeAn, schichtmodellWirkungWirksam,
   lohnartenEditorAn, lohnSchalterFuer, mehrarbeitWahlAn, zuschlagsbasisAn, klaerungAn,
-  zweiteFreigabeFuer, stornoFuer, folgemonateFuer, lohnStandardJetzt, ausnahmeGesetzlichAn } from "../lib/schalter.mjs";
+  zweiteFreigabeAn, zweiteFreigabeFuer, stornoFuer, folgemonateFuer, lohnStichtagRoh, ausnahmeGesetzlichAn, lohnfreigabePersonAn } from "../lib/schalter.mjs";
 import { lohnartenSetzen, mehrarbeitFormDunkel, lohnartenEinlass } from "../lib/lohnarten.mjs";
 import { zuschlagsbasisSetzen, zuschlagsbasisDunkel } from "../lib/zuschlagsbasis.mjs";
 import { wirkungsbeginnServer } from "../lib/schichtmodell-sperre.mjs";
@@ -107,7 +107,8 @@ import { SICHERUNG_ROLLEN, WIEDERHERSTELLEN_ROLLEN, MARKE, sicherungAnlegen, eig
 import { sitzungsSpeicher as sitzungen,
   sitzungAnlegen, sitzungBeenden, sitzungenBeendenWenn, merkmalAus, dauerFuer }
   from "../lib/sitzungen.mjs";
-import { lohnStandardBeobachten } from "../lib/lohn-standard.mjs";
+import { standardEinfuehren } from "../lib/lohn-standard.mjs";
+import { einzelrechtAendern, einzelrechtGueltig, EINZELRECHT_ROLLEN, lohnfreigabeVerwerfen } from "../lib/lohnfreigabe-person.mjs";
 
 /* ==========================================================================
    DATENSPEICHER
@@ -364,9 +365,6 @@ const SK_ABSTAND = 10000;
 
 export default async (req, context) => {
   const ctx = { raum: null, loeschlaufAusgefuehrt: false };
-  /* S7 Nr. 8 (Review-Befund 3): den Stichtag des Lohn-Standards vor jeder Anfrage beobachten (ohne gesetzten Wert, oder
-     schon festgeschrieben/abgewiesen: ohne Dateizugriff). Fehler: der Standard wirkt nicht (fail-closed, Warnhinweis). */
-  await lohnStandardBeobachten();
   const a = await behandeln(req, context, ctx);
   if (ctx.raum && req.method !== "GET" && req.method !== "HEAD" && a && a.status < 400) {
     const pfad = new URL(req.url).pathname.replace(/^\/api\/?/, "");
@@ -954,7 +952,7 @@ async function behandeln(req, context, ctx) {
       /* Auch die Intelligence-Steuerung (WP-I16) bringt kein Inhalt mit, ebenso wenig das Entwurfsmodell
          (Marke einstellungen.entwurfsmodell und Serverfelder; P18, Review M-1). */
       const angeglichen = angeglichen0 && Array.isArray(angeglichen0.mandanten)
-        ? { ...angeglichen0, mandanten: angeglichen0.mandanten.map((m) => entwurfsmodellVerwerfen(kiSteuerungVerwerfen(m))) } : angeglichen0;
+        ? { ...angeglichen0, mandanten: angeglichen0.mandanten.map((m) => lohnfreigabeVerwerfen(entwurfsmodellVerwerfen(kiSteuerungVerwerfen(m)))) } : angeglichen0;
       /* Monatsabschluss und eingefrorenes Ist entstehen nur auf dem Server (POST /api/monatsabschluss) — aus
          einem übermittelten Inhalt werden sie verworfen (WP-16, Nachtrag N4), nie ungeprüft übernommen. */
       let neuerBestand = angeglichen && Array.isArray(angeglichen.mandanten)
@@ -1685,7 +1683,8 @@ async function behandeln(req, context, ctx) {
         /* IMP-6/P2-24 B: Anzeige der Schichtmodell-Pflege nur mit Schalter (Vorgabe aus); fehlt die Angabe, bleibt sie aus. */
         ...(schichtmodellPflegeAn() ? { schichtmodellPflege: true } : {}),
         /* W9-Lohn: eingeschaltete Lohnschalter (Vorgabe aus); fehlt die Angabe, bleibt die Oberfläche wie bisher. */
-        ...(lohnSchalterFuer(s.rolle) ? { lohn: lohnSchalterFuer(s.rolle) } : {}),
+        /* W52: der Standard gilt je Betrieb — die Angabe sieht nur den eigenen Betrieb der Sitzung. */
+        ...(lohnSchalterFuer(s.rolle, eigenerMandant(angeglichenG, s)) ? { lohn: lohnSchalterFuer(s.rolle, eigenerMandant(angeglichenG, s)) } : {}),
         /* IMP-6 Planwirkung (Vorgabe aus): Die Oberfläche rechnet nur mit den Modellen, wenn sie ALLE Zuordnungen sieht —
            Rollen, die sie pflegen und vollständig lesen (Vollschreibrecht, org.edit oder pattern.edit, staff.edit; wie
            rechte.mjs). Teilsichten (Beschäftigte, Schichtverantwortung, Betriebsrat) rechneten sonst für andere still das
@@ -3213,21 +3212,28 @@ async function behandeln(req, context, ctx) {
     if (pfad === "monatsabschluss" && req.method === "POST") {
       const kM = kennung(req, s);
       const aktionM = rumpf && rumpf.aktion;
-      /* W9-Lohn 5: "lohnexport-freigeben" gibt es nur mit CENTRIC_LOHN_ZWEITE_FREIGABE oder dem Standard (Nr. 8, Stichtag) —
-         sonst wie jede unbekannte Aktion 400. Ob die Freigabe für den Monat Pflicht ist, entscheidet lohnexport (zweiteFreigabeFuer). */
+      /* W9-Lohn 5: "lohnexport-freigeben" gibt es nur mit CENTRIC_LOHN_ZWEITE_FREIGABE oder dem Standard (Nr. 8) —
+         sonst wie jede unbekannte Aktion 400. W52: Der Standard gilt je Betrieb; hier nur, ob er überhaupt möglich ist
+         (Umgebungswert), ob er für Betrieb und Monat gilt, prüft rechnenRoh am frischen Stand (zweiteFreigabeFuer). */
       const monatRohM = rumpf && typeof rumpf.monat === "string" ? rumpf.monat : "";
       if (!["abschliessen", "wiederoeffnen", "lohnexport", "korrektur-beginnen", "korrektur-freigeben", "korrektur-verwerfen"].includes(aktionM)
-        && !(aktionM === "lohnexport-freigeben" && (lohnStandardJetzt() || zweiteFreigabeFuer(monatRohM)))
+        && !(aktionM === "lohnexport-freigeben" && (zweiteFreigabeAn() || lohnStichtagRoh() !== null))
         && !(KLAERUNG_AKTIONEN.includes(aktionM) && klaerungAn()))
         return antwort({ fehler: "aktion: abschliessen, wiederoeffnen, lohnexport, korrektur-beginnen, korrektur-freigeben oder korrektur-verwerfen." }, 400);
       /* Nur ein gültiger Monat JJJJ-MM kommt in die Spur (WP-16, Nachtrag N2) — nie Freitext aus dem Rumpf. */
       const monatM = (rumpf && typeof rumpf.monat === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(rumpf.monat)) ? rumpf.monat : "ungültig";
-      if (!abschlussRecht(s.rolle, aktionM)) {
+      /* W52 (Entscheidung 04.12.2026 09:00 Nr. 1): Die zweite Freigabe (lohnexport-freigeben, korrektur-freigeben) darf
+         auch eine Person der Planung mit dem Einzelrecht „Lohnfreigabe“ geben — nur mit Schalter, nur personengebunden
+         (Person, bestandener zweiter Faktor, keine Demo). Ob das Recht heute gilt, prüft rechnenRoh am frischen Stand. */
+      const einzelrechtWegM = lohnfreigabePersonAn() && (aktionM === "lohnexport-freigeben" || aktionM === "korrektur-freigeben")
+        && s.person !== null && s.person !== undefined && s0.zweifaktor === true && s.demo !== true && EINZELRECHT_ROLLEN.includes(s.rolle)
+        && !abschlussRecht(s.rolle, aktionM);
+      if (!abschlussRecht(s.rolle, aktionM) && !einzelrechtWegM) {
         await protokoll("schreiben", kM, "abgewiesen", `Monatsabschluss ${aktionM} ${monatM} · Rolle ${s.rolle}`, wer);
         return antwort({ fehler: "Keine Schreibberechtigung.", text: aktionM === "abschliessen"
           ? "Monate schließen Leitung und Planung ab."
-          : aktionM === "lohnexport" || aktionM === "lohnexport-freigeben" ? "Den Lohnexport geben nur die Leitung frei und bestätigen nur sie."
-            : aktionM.startsWith("korrektur-") ? "Eine Korrektur nach dem Lohnexport beginnt und gibt nur die Leitung frei."
+          : aktionM === "lohnexport" || aktionM === "lohnexport-freigeben" ? "Den Lohnexport bestätigt die Leitung; freigeben darf ihn zusätzlich nur eine ausdrücklich dafür berechtigte Person."
+            : aktionM.startsWith("korrektur-") ? "Eine Korrektur nach dem Lohnexport beginnt die Leitung; freigeben darf sie zusätzlich nur eine ausdrücklich dafür berechtigte Person."
               : "Einen abgeschlossenen Monat öffnet nur die Leitung wieder." }, 403);
       }
       const bM = await bremse("schreiben", kM);
@@ -3259,15 +3265,19 @@ async function behandeln(req, context, ctx) {
         if (!Object.prototype.hasOwnProperty.call(m0, "lohnarten")) delete zurueck.lohnarten;
         return { ...r, mandant: zurueck };
       };
-      const rechnenRoh = (m) => (aktionM === "abschliessen"
+      const rechnenRoh = (m) => (einzelrechtWegM && !einzelrechtGueltig(m, s.person, heuteBerlin())
+        ? { status: 403, code: "EINZELRECHT_FEHLT", grund: "Für die Lohnfreigabe fehlt das ausdrückliche Recht (vergibt die Leitung)." }
+        : aktionM === "lohnexport-freigeben" && !zweiteFreigabeFuer(m, monatRohM)
+          ? { status: 400, grund: "Eine zweite Freigabe gibt es für diesen Monat im Betrieb nicht (Standard nicht eingeführt)." }
+        : aktionM === "abschliessen"
         ? abschliessen(m, rumpfM, werM, new Date(), idM, heuteBerlin(),
-          { ...(zweiteFreigabeFuer(monatRohM) ? { freigabeBerechtigte: freigabeBerechtigte(m, heuteBerlin()) } : {}), ...(folgemonateFuer(monatRohM) ? { folgemonate: true } : {}),
+          { ...(zweiteFreigabeFuer(m, monatRohM) ? { freigabeBerechtigte: freigabeBerechtigte(m, heuteBerlin()) } : {}), ...(folgemonateFuer(m, monatRohM) ? { folgemonate: true } : {}),
             /* Nr. 8: Ausnahmeweg nur mit Schalter; gezählt wird heute, am frischen Stand unter der Raumsperre. */
             ...(ausnahmeGesetzlichAn() ? { ausnahmeGesetzlich: { berechtigte: freigabeBerechtigte(m, heuteBerlin()) } } : {}) })
-        : aktionM === "lohnexport" ? lohnexportBestaetigen(m, rumpfM, werM, new Date(), idM, { zweiteFreigabe: zweiteFreigabeFuer(monatRohM) })
+        : aktionM === "lohnexport" ? lohnexportBestaetigen(m, rumpfM, werM, new Date(), idM, { zweiteFreigabe: zweiteFreigabeFuer(m, monatRohM) })
           : aktionM === "lohnexport-freigeben" ? lohnexportFreigeben(m, rumpfM, werM, new Date(), idM)
           : KLAERUNG_AKTIONEN.includes(aktionM) ? klaerung(m, rumpfM, aktionM, werM, new Date(), idM)
-          : aktionM === "korrektur-beginnen" ? korrekturBeginnen(m, rumpfM, werM, new Date(), idM, { storno: stornoFuer(monatRohM), ...(folgemonateFuer(monatRohM) ? { konten: true } : {}),
+          : aktionM === "korrektur-beginnen" ? korrekturBeginnen(m, rumpfM, werM, new Date(), idM, { storno: stornoFuer(m, monatRohM), ...(folgemonateFuer(m, monatRohM) ? { konten: true } : {}),
             /* Nr. 8, Review-Befund 1b: die Freigabeberechtigten beim Beginn festhalten — gezählt wird der Ausnahmeweg gegen sie. */
             ...(ausnahmeGesetzlichAn() ? { freigabeBerechtigte: freigabeBerechtigte(m, heuteBerlin()) } : {}) })
             : aktionM === "korrektur-freigeben" ? korrekturFreigeben(m, rumpfM, werM, new Date(), idM, heuteBerlin())
@@ -3482,6 +3492,80 @@ async function behandeln(req, context, ctx) {
        mit erwartetem Stand unter der Raumsperre (fail-closed). Der volle Weg leert das Protokoll weiterhin nicht.
        Sperre (ARCHIV_ENTFERNEN_FREIGEGEBEN, Ablauf E8/E10/E11 offen): ohne `=== true` nach Rolle, Frische und Bremse 423
        `archiv-entfernen-nicht-freigegeben` — vor jedem Lesen und Schreiben des Bestands; Spur ohne Personendaten. */
+    /* ------ Einzelrecht „Lohnfreigabe“ (S7, W52; Entscheidung 04.12.2026 09:00 Nr. 1) ------
+       Nur mit CENTRIC_LOHN_FREIGABE_PERSON (sonst 404). Vergeben und entziehen nur die Leitung (org.edit) als erkennbare
+       Person mit bestandenem zweitem Faktor, frisch angemeldet, keine Demo; einzeln je Person (lib/lohnfreigabe-person.mjs).
+       Unter der Raumsperre am frischen Stand, ein Schreibvorgang; Verlauf am Betrieb, Spur nur mit Kennungen. */
+    if (pfad === "lohnfreigabe-recht" && req.method === "POST") {
+      if (!lohnfreigabePersonAn()) return antwort({ fehler: "Nicht gefunden." }, 404);
+      const kR = kennung(req, s);
+      if (!abschlussRecht(s.rolle, "lohnexport") || s.person === null || s.person === undefined || s.demo === true || s0.zweifaktor !== true) {
+        await protokoll("schreiben", kR, "abgewiesen", `Lohnfreigaberecht · Rolle ${s.rolle}`, wer);
+        return antwort({ fehler: "Das Recht zur Lohnfreigabe vergibt nur die Leitung persönlich (mit zweitem Faktor).", text: absageText(s.rolle) }, 403);
+      }
+      if (!frisch(s)) return neuAnmelden();
+      const bR = await bremse("schreiben", kR);
+      if (!bR.frei) return zuVielAntwort(bR.wartet);
+      return await unterRaumsperre(s.bestand, async () => {
+        const mitR = await bestandLesenStreng(store, s.bestand);
+        if (!mitR) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
+        const mR = eigenerMandant(mitR.bestand, s);
+        if (!mR) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
+        const r = einzelrechtAendern(mR, rumpf, { personId: s.person }, new Date(), heuteBerlin());
+        if ("status" in r) {
+          await protokoll("schreiben", kR, "abgewiesen", `Lohnfreigaberecht: ${r.code || r.status}`, wer);
+          return antwort({ fehler: r.grund, ...(r.code ? { code: r.code } : {}) }, r.status);
+        }
+        const ergR = await bestandSchreiben(store, s.bestand,
+          { ...mitR.bestand, mandanten: mitR.bestand.mandanten.map((x) => (x === mR ? r.mandant : x)) },
+          { erwarteterStand: mitR.stand, durch: s.name || "Lohnfreigaberecht" });
+        if (!ergR.ok) {
+          await protokoll("schreiben", kR, "konflikt", "Lohnfreigaberecht", wer);
+          return antwort({ fehler: "Gerade wurde gleichzeitig gespeichert. Nichts geändert — bitte neu laden." }, 409);
+        }
+        await protokoll("schreiben", kR, "erfolg", `Lohnfreigaberecht ${r.ereignis.aktion} · Person ${r.ereignis.person}`, wer);
+        return antwort({ ok: true, ereignis: r.ereignis, etag: ergR.stand || null });
+      });
+    }
+
+    /* ------ Lohn-Standard je Betrieb einführen (S7, W52; Entscheidung 04.12.2026 09:00 Nr. 1) ------
+       Keine globale Aktivierung: CENTRIC_LOHN_FREIGABE_STANDARD_AB ist nur der früheste Monat (ohne ihn 404, Notaus). Einführen
+       und (vor dem Wirkungsmonat) zurücknehmen nur der Betreiber mit bestandenem zweitem Faktor, frisch angemeldet; mindestens
+       ein voller Monat Vorankündigung, nie rückwirkend, Hinweis an die Leitungen nur in der App (lib/lohn-standard.mjs). */
+    if (pfad === "lohnfreigabe-standard" && req.method === "POST") {
+      if (lohnStichtagRoh() === null) return antwort({ fehler: "Nicht gefunden." }, 404);
+      const kS = kennung(req, s);
+      if (s.rolle !== "betreiber" || s.demo === true || s0.zweifaktor !== true) {
+        await protokoll("schreiben", kS, "abgewiesen", `Lohn-Standard einführen · Rolle ${s.rolle}`, wer);
+        return antwort({ fehler: "Den Lohn-Standard führt nur der Betreiber mit zweitem Faktor ein.", text: absageText(s.rolle) }, 403);
+      }
+      if (!frisch(s)) return neuAnmelden();
+      const bS = await bremse("schreiben", kS);
+      if (!bS.frei) return zuVielAntwort(bS.wartet);
+      const { mandantId: zielS, ...rumpfS } = rumpf && typeof rumpf === "object" && !Array.isArray(rumpf) ? rumpf : {};
+      return await unterRaumsperre(s.bestand, async () => {
+        const mitS = await bestandLesenStreng(store, s.bestand);
+        if (!mitS) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
+        const liste = Array.isArray(mitS.bestand.mandanten) ? mitS.bestand.mandanten : [];
+        const mS = typeof zielS === "string" ? liste.find((x) => x && typeof x === "object" && x.id === zielS) : null;
+        if (!mS) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
+        const r = standardEinfuehren(mS, rumpfS, new Date(), heuteBerlin());
+        if ("status" in r) {
+          await protokoll("schreiben", kS, "abgewiesen", `Lohn-Standard: ${r.code || r.status}`, wer);
+          return antwort({ fehler: r.grund, ...(r.code ? { code: r.code } : {}) }, r.status);
+        }
+        const ergS = await bestandSchreiben(store, s.bestand,
+          { ...mitS.bestand, mandanten: liste.map((x) => (x === mS ? r.mandant : x)) },
+          { erwarteterStand: mitS.stand, durch: s.name || "Lohn-Standard" });
+        if (!ergS.ok) {
+          await protokoll("schreiben", kS, "konflikt", "Lohn-Standard", wer);
+          return antwort({ fehler: "Gerade wurde gleichzeitig gespeichert. Nichts geändert — bitte neu laden." }, 409);
+        }
+        await protokoll("schreiben", kS, "erfolg", `Lohn-Standard ${r.ereignis.aktion} ab ${r.ereignis.ab}${r.mitteilungen ? ` · Vorankündigung an ${r.mitteilungen} Leitungen (nur in der App)` : ""}`, wer);
+        return antwort({ ok: true, ereignis: r.ereignis, etag: ergS.stand || null });
+      });
+    }
+
     /* ------ Preisversion wechseln (Betreiberentscheidung 03.12.2026 P-7, W14 M-2) ------
        Der einzige Weg, auf dem sich preisversion/preisversionZustimmungen eines Betriebs ändern: nur der Betreiber, nur mit
        ausdrücklicher Zustimmung (wer), Datum vom Server. Der Wechsel wirkt ab dem Folgemonat (preisversionFuer). Keine Buchung,

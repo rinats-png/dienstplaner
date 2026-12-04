@@ -88,7 +88,11 @@
     },
     "CENTRIC_LOHN_FREIGABE_STANDARD_AB": {
       "klasse": "konfiguration",
-      "quelle": "server/lib/schalter.mjs (S7 Nr. 8: Stichtag JJJJ-MM des Standards zweite Freigabe, Storno, Folgemonate je Abrechnungsmonat; frühestens 2027-01; wirkt nur, wenn bei der ersten Beobachtung in der Zukunft, dann festgeschrieben unter CENTRIC_ZUSTAND (lib/lohn-standard.mjs); ohne gültigen Wert keine Wirkung; setzt nur der Koordinator nach Prüfung)"
+      "quelle": "server/lib/schalter.mjs (S7 Nr. 8, W52 Entscheidung 04.12.2026 09:00 Nr. 1: frühester Monat JJJJ-MM, ab dem ein Betrieb den Standard zweite Freigabe, Storno, Folgemonate bekommen kann, frühestens 2027-02; stellt allein keinen Betrieb um — wirksam nur nach Einführung je Betrieb durch den Betreiber (POST /api/lohnfreigabe-standard, zweiter Faktor, mindestens ein Monat Vorankündigung, nie rückwirkend; einstellungen.lohnFreigabeStandard, lib/lohn-standard.mjs); ohne gültigen Wert wirkt keine Einführung (Notaus); setzt nur der Koordinator nach Prüfung)"
+    },
+    "CENTRIC_LOHN_FREIGABE_PERSON": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs (S7, W52 Entscheidung 04.12.2026 09:00 Nr. 1: Einzelrecht Lohnfreigabe — die Leitung gibt es einzeln einer Person der Planung (POST /api/lohnfreigabe-recht), die dann mit zweitem Faktor die zweite Freigabe geben darf und zu den Freigabeberechtigten zählt; lib/lohnfreigabe-person.mjs; nur genau true)"
     },
     "CENTRIC_LOHN_AUSNAHME_GESETZLICH": {
       "klasse": "schalter-aus",

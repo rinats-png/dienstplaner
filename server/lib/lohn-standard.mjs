@@ -1,113 +1,89 @@
 /* ==========================================================================
-   STICHTAG DES LOHN-STANDARDS FESTSCHREIBEN (S7 Nr. 8, Review-Befund 3)
+   LOHN-STANDARD JE BETRIEB (S7; Betreiberentscheidung 04.12.2026 09:00 Nr. 1, W52)
 
-   CENTRIC_LOHN_FREIGABE_STANDARD_AB gilt nur, wenn der Server ihn beim ERSTEN Beobachten in der Zukunft sieht
-   (mindestens im nächsten vollen Monat, Berlin). Dann schreibt er ihn fest:
+   „Frühestmöglicher Stichtag: 01.02.2027. Keine automatische globale Aktivierung an diesem Datum. Einführung je Betrieb
+   nach erfolgreicher Prüfung und mindestens einem Monat Vorankündigung. Keine rückwirkenden Änderungen.“
 
-     Z  <CENTRIC_ZUSTAND>/lohn-freigabe-standard.json   { ab, beobachtet }
+   POST /api/lohnfreigabe-standard { mandantId, ab }            Einführung (nur Betreiber, zweiter Faktor, frische Sitzung)
+   POST /api/lohnfreigabe-standard { mandantId, zuruecknehmen }  Rücknahme, nur solange der Wirkungsmonat nicht begonnen hat
 
-   Der Zustand liegt außerhalb der Ablage und wird nie zurückgesichert — eine Rücksicherung macht den Wert nicht
-   wieder „neu“. Danach gilt der festgeschriebene Wert; ein später geänderter (etwa rückwirkend zurückgesetzter)
-   Wert in der Umgebung wirkt nicht und erzeugt einen Warnhinweis. Ein Wert, der beim ersten Beobachten schon im
-   laufenden oder einem vergangenen Monat liegt, wirkt nie (Warnhinweis, nichts festgeschrieben). Rückweg: den Wert
-   aus der Umgebung entfernen — dann wirkt der Standard nicht; die Datei bleibt und hält den ersten Wert fest.
-   Fail-closed: Ist der Zustand nicht les- oder schreibbar, wirkt der Standard nicht (Warnhinweis).
+   Der Wirkungsmonat `ab` liegt frühestens im ersten vollen Monat, der mindestens einen Kalendermonat nach dem Tag der
+   Einführung beginnt (fruehesterWirkungsmonat), nie vor CENTRIC_LOHN_FREIGABE_STANDARD_AB und nie vor 2027-02. Die
+   Einführung steht als Serverfeld im Betrieb (einstellungen.lohnFreigabeStandard: ab, eingefuehrtAm, von, verlauf), dazu
+   eine Mitteilung in der App an jede aktive Leitung des Betriebs (Art lohnStandardAngekuendigt, ohne Mail und Push: die
+   Art steht nicht in ZUSTELLARTEN, gewuenscht() liefert für sie nie einen Weg).
 
-   Beobachtet wird bei jeder Anfrage an /api (daten.mjs), aber nur, wenn ein Wert gesetzt ist; ist der Wert schon
-   festgeschrieben oder abgewiesen, ohne Dateizugriff aus dem Speicher.
+   Warum im Betrieb und nicht wie bis W47 im Zustandsverzeichnis: Die Einführung gehört zu genau einem Betrieb und zu den
+   Monaten, die sie betrifft. Im Raum geht sie mit denselben Daten in die Sicherung und kommt mit ihnen zurück — nach einem
+   Hostverlust passen Einführung und Abschlüsse zusammen (bis W47 hätte der Zustand gefehlt und von Hand neu geschrieben
+   werden müssen). PUT /api/bestand und die Wiederherstellung aus der App halten sie aus dem gespeicherten Stand
+   (lohnfreigabe-person.mjs lohnfreigabeAusGespeichert); eine alte Sicherung nimmt keine Einführung zurück. Wird der ganze
+   Datenbestand vom Band zurückgespielt, gilt der Stand der Sicherung; eine Einführung nach dieser Sicherung prüft der
+   Betreiber im Protokoll und wiederholt sie (RESTORE-ANLEITUNG).
    ========================================================================== */
-import { chmod, mkdir, open, readFile, rename, rm, stat } from "node:fs/promises";
-import path from "node:path";
-import { randomBytes } from "node:crypto";
-import { zustandsVerzeichnis } from "./schluesselepoche.mjs";
-import { lohnStichtagRoh, lohnStandardFestSetzen, LOHN_FREIGABE_STANDARD_FRUEHESTENS } from "./schalter.mjs";
+import { lohnStichtagRoh, LOHN_FREIGABE_STANDARD_FRUEHESTENS } from "./schalter.mjs";
+import { servermitteilung } from "./mitteilungen.mjs";
+import { personAktiv } from "./lohnfreigabe-person.mjs";
 
-export const LOHN_STANDARD_DATEI = "lohn-freigabe-standard.json";
+const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const MONAT = /^\d{4}-(0[1-9]|1[0-2])$/;
-const berlinMonat = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Berlin" }).slice(0, 7);
+const TAG = /^\d{4}-\d{2}-\d{2}$/;
+export const STANDARD_ART = "lohnStandardAngekuendigt";
+const MONATSNAMEN = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
+/** „Juni 2027“ @param {string} ym */
+export const monatText = (ym) => `${MONATSNAMEN[Number(ym.slice(5, 7)) - 1]} ${ym.slice(0, 4)}`;
+const plus = (ym, n) => { const i = Number(ym.slice(0, 4)) * 12 + Number(ym.slice(5, 7)) - 1 + n; return `${Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, "0")}`; };
 
-/** Speicher: zuletzt gesehener Umgebungswert und Ergebnis (nur, wenn es sich ohne Dateizugriff nicht mehr ändert). */
-let merk = /** @type {{ roh: string, ab: string | null, warnung?: string } | null} */ (null);
-const gewarnt = new Set();
-const warnen = (/** @type {string} */ t) => { if (!gewarnt.has(t)) { gewarnt.add(t); console.warn(`Lohn-Standard: ${t}`); } return t; };
-
-/** Nur für Prüfungen: den Speicher vergessen (die Datei bleibt). */
-export function lohnStandardZuruecksetzen() { merk = null; gewarnt.clear(); lohnStandardFestSetzen(null); }
-
-async function dateiLesen(verz) {
-  let roh;
-  try { roh = await readFile(path.join(verz, LOHN_STANDARD_DATEI), "utf8"); } catch (e) {
-    if (e && /** @type {any} */ (e).code === "ENOENT") return null;
-    throw e;
-  }
-  const d = JSON.parse(roh);
-  if (!d || typeof d.ab !== "string" || !MONAT.test(d.ab)) throw new Error("Datei ungültig");
-  return d;
-}
-async function dateiSchreiben(verz, inhalt) {
-  await mkdir(verz, { recursive: true, mode: 0o700 });
-  const ziel = path.join(verz, LOHN_STANDARD_DATEI);
-  const tmp = `${ziel}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
-  const fh = await open(tmp, "wx", 0o600);
-  try { await fh.writeFile(JSON.stringify(inhalt)); await fh.sync(); } finally { await fh.close(); }
-  try { await rename(tmp, ziel); } catch (e) { await rm(tmp, { force: true }); throw e; }
+/**
+ * Frühester Wirkungsmonat bei Einführung am Tag `heute` (Berlin): der erste Monat, dessen 1. mindestens einen
+ * Kalendermonat nach `heute` liegt (31.01. → 28.02. → März), nie vor dem Umgebungswert und nie vor 2027-02.
+ * @param {string} heute JJJJ-MM-TT
+ */
+export function fruehesterWirkungsmonat(heute) {
+  const ym = heute.slice(0, 7);
+  const tag = Number(heute.slice(8, 10));
+  const frist = tag === 1 ? plus(ym, 1) : plus(ym, 2);
+  const env = lohnStichtagRoh() || LOHN_FREIGABE_STANDARD_FRUEHESTENS;
+  return [frist, env, LOHN_FREIGABE_STANDARD_FRUEHESTENS].sort().at(-1);
 }
 
 /**
- * Nachprüfung (Hostverlust): die Datei mit dem früher festgeschriebenen Stichtag neu anlegen — nur diese Datei, nur wenn
- * sie fehlt (nie überschreiben), nur in ein bestehendes Verzeichnis, Rechte 600. Werkzeug: werkzeug/lohn-standard-festschreiben.mjs.
- * Anders als die erste Beobachtung prüft es nicht, ob der Wert in der Zukunft liegt: Er stammt aus der Zeit vor dem Verlust.
- * @param {string} verz Zustandsverzeichnis
- * @param {string} ab JJJJ-MM (ab LOHN_FREIGABE_STANDARD_FRUEHESTENS)
- * @param {{ beobachtet?: string }} [opt] ursprünglicher Beobachtungszeitpunkt (ISO), falls bekannt
+ * Einführung oder Rücknahme (rein). Den Betreiber, den zweiten Faktor und den Umgebungswert prüft daten.mjs.
+ * @param {any} m Betrieb @param {any} r Rumpf (ohne mandantId) @param {Date} jetzt @param {string} heute JJJJ-MM-TT (Berlin)
+ * @returns {{ status: number, code?: string, grund: string } | { mandant: any, ereignis: any, mitteilungen: number }}
  */
-export async function lohnStandardDateiAnlegen(verz, ab, opt = {}) {
-  if (typeof ab !== "string" || !MONAT.test(ab) || ab < LOHN_FREIGABE_STANDARD_FRUEHESTENS)
-    throw new Error(`Stichtag ungültig (JJJJ-MM, frühestens ${LOHN_FREIGABE_STANDARD_FRUEHESTENS}).`);
-  const beobachtet = opt.beobachtet === undefined ? null : String(opt.beobachtet);
-  if (beobachtet !== null && Number.isNaN(Date.parse(beobachtet))) throw new Error("--beobachtet ist kein Zeitpunkt (ISO).");
-  const st = await stat(verz);
-  if (!st.isDirectory()) throw new Error(`${verz} ist kein Verzeichnis.`);
-  const datei = path.join(verz, LOHN_STANDARD_DATEI);
-  let fh;
-  try { fh = await open(datei, "wx", 0o600); } catch (e) {
-    if (e && /** @type {any} */ (e).code === "EEXIST") throw new Error(`${datei} besteht schon — nichts geschrieben (nie überschreiben).`);
-    throw e;
+export function standardEinfuehren(m, r, jetzt, heute) {
+  const x = istObjekt(r) ? r : {};
+  const zurueck = x.zuruecknehmen === true;
+  if (!(zurueck ? Object.keys(x).every((k) => k === "zuruecknehmen") : Object.keys(x).every((k) => k === "ab") && typeof x.ab === "string" && MONAT.test(x.ab))
+    || !TAG.test(heute))
+    return { status: 400, grund: "Angaben: ab (Wirkungsmonat JJJJ-MM) oder zuruecknehmen: true." };
+  const ein = istObjekt(m.einstellungen) ? m.einstellungen : {};
+  const alt = istObjekt(ein.lohnFreigabeStandard) ? ein.lohnFreigabeStandard : null;
+  const laeuft = alt && !istObjekt(alt.zurueckgenommen) ? alt : null;
+  const verlauf = alt && Array.isArray(alt.verlauf) ? alt.verlauf : [];
+  if (verlauf.length >= 100) return { status: 409, grund: "Der Verlauf der Einführung ist voll." };
+  const am = jetzt.toISOString();
+  if (zurueck) {
+    if (!laeuft) return { status: 409, code: "STANDARD_NICHT_EINGEFUEHRT", grund: "Im Betrieb ist der Standard nicht eingeführt." };
+    if (heute.slice(0, 7) >= laeuft.ab)
+      return { status: 409, code: "STANDARD_WIRKT_SCHON", grund: `Der Standard wirkt seit ${monatText(laeuft.ab)} — eine Rücknahme wäre rückwirkend.` };
+    const ereignis = { aktion: "zurueckgenommen", ab: laeuft.ab, am };
+    return { ereignis, mitteilungen: 0, mandant: { ...m, einstellungen: { ...ein,
+      lohnFreigabeStandard: { ...laeuft, zurueckgenommen: { am }, verlauf: [...verlauf, ereignis] } } } };
   }
-  try {
-    await fh.writeFile(JSON.stringify({ ab, ...(beobachtet !== null ? { beobachtet } : {}), wiederhergestellt: new Date().toISOString() }));
-    await fh.sync();
-  } finally { await fh.close(); }
-  await chmod(datei, 0o600);
-  return { datei, ab };
-}
-
-/**
- * Den Stichtag beobachten und, beim ersten Mal in der Zukunft, festschreiben. Setzt den wirksamen Wert in schalter.mjs.
- * @returns {Promise<{ ab: string | null, warnung?: string }>}
- */
-export async function lohnStandardBeobachten() {
-  const roh = lohnStichtagRoh();
-  if (roh === null) { lohnStandardFestSetzen(null); return { ab: null }; }
-  if (merk && merk.roh === roh) { lohnStandardFestSetzen(merk.ab); return { ab: merk.ab, ...(merk.warnung ? { warnung: merk.warnung } : {}) }; }
-  let ergebnis;
-  try {
-    const verz = zustandsVerzeichnis();
-    const d = await dateiLesen(verz);
-    if (d) {
-      ergebnis = d.ab === roh ? { ab: d.ab }
-        : { ab: d.ab, warnung: warnen(`Stichtag ${roh} weicht vom festgeschriebenen ${d.ab} ab — es gilt ${d.ab} (festgeschrieben bei der ersten Beobachtung).`) };
-    } else if (roh > berlinMonat()) {
-      await dateiSchreiben(verz, { ab: roh, beobachtet: new Date().toISOString() });
-      ergebnis = { ab: roh };
-    } else {
-      ergebnis = { ab: null, warnung: warnen(`Stichtag ${roh} liegt bei der ersten Beobachtung nicht in der Zukunft (frühestens der nächste Monat) — er wirkt nicht.`) };
-    }
-  } catch (e) {
-    lohnStandardFestSetzen(null);
-    return { ab: null, warnung: warnen(`Zustand nicht nutzbar (${e && /** @type {any} */ (e).message}) — der Standard wirkt nicht.`) };
-  }
-  merk = { roh, ...ergebnis };
-  lohnStandardFestSetzen(ergebnis.ab);
-  return ergebnis;
+  if (laeuft) return { status: 409, code: "STANDARD_SCHON_EINGEFUEHRT", grund: `Im Betrieb ist der Standard schon ab ${monatText(laeuft.ab)} eingeführt.` };
+  const frueh = fruehesterWirkungsmonat(heute);
+  if (x.ab < frueh)
+    return { status: 409, code: "STANDARD_VORANKUENDIGUNG",
+      grund: `Mindestens ein voller Monat Vorankündigung und nie vor dem frühesten Monat: frühestens ${monatText(frueh)}.` };
+  const ereignis = { aktion: "eingefuehrt", ab: x.ab, am };
+  const text = `Ab ${monatText(x.ab)} gilt im Betrieb die zweite Freigabe als Standard: Lohnexport und Korrekturen gibt eine zweite berechtigte Person frei (Vier-Augen-Prinzip). Monate davor bleiben unverändert.`;
+  const neu = (Array.isArray(m.personen) ? m.personen : [])
+    .filter((p) => personAktiv(p, heute) && p.rolle === "leitung" && p.id !== undefined && p.id !== null)
+    .map((p) => servermitteilung({ id: `n-lohnstd-${x.ab}-${String(p.id)}-${am.replace(/[^0-9]/g, "")}`, personId: p.id, art: STANDARD_ART,
+      titel: "Vorankündigung: zweite Freigabe im Lohn", text, ziel: "betrieb", quelle: undefined }));
+  return { ereignis, mitteilungen: neu.length, mandant: { ...m,
+    nachrichten: [...(Array.isArray(m.nachrichten) ? m.nachrichten : []), ...neu],
+    einstellungen: { ...ein, lohnFreigabeStandard: { ab: x.ab, eingefuehrtAm: am, von: "betreiber", verlauf: [...verlauf, ereignis] } } } };
 }

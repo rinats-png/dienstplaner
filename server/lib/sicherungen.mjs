@@ -29,6 +29,7 @@ import { versionNachWiederherstellung, PRUEFUNG, NACHARBEIT_HINWEIS, ENTWURFSMOD
 export { NACHARBEIT_HINWEIS };
 import { moduldatenBeiWiederherstellung } from "./modulschreibwege.mjs";
 import { RUECKGAENGIG_FELD } from "./planer-rueckgaengig.mjs";
+import { lohnfreigabeAusGespeichert } from "./lohnfreigabe-person.mjs";
 
 /* Wer Sicherungen seines Betriebs anlegen und sehen darf. Die Leitung
    verwaltet den Betrieb; `kunde` ist der eigene Probierraum mit allen
@@ -379,7 +380,9 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
      Das kommt VOR den Fristen: Was die Aufbewahrungsfrist überschritten hat, löscht der
      Datenschutzlauf (Modus „an") — auch aus dem, was die Sicherung zurückbringt
      (Art. 5 Abs. 1 lit. e DSGVO). Umgekehrt käme Gelöschtes zurück. */
-  const st0 = stempelBeiWiederherstellung(alt, zurueck);
+  /* Lohnfreigabe (W52): Einzelrechte, ihr Verlauf und die Einführung des Standards gelten weiter, wie sie heute sind — eine
+     alte Sicherung gibt kein Recht zurück und nimmt keine Einführung zurück (lohnfreigabe-person.mjs). */
+  const st0 = stempelBeiWiederherstellung(alt, lohnfreigabeAusGespeichert(alt, zurueck));
   /* Monatsabschluss (WP-16): Der Abschlussstand bleibt der heutige, und in heute abgeschlossenen Monaten
      bleiben Stempel und Ist-Zeiten, wie sie heute sind — eine Sicherung öffnet keinen Monat und dreht
      kein abgeschlossenes Ist zurück. Vor den Fristen (gleicher Grund wie oben). */
