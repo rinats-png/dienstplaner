@@ -60,7 +60,7 @@
     },
     "CENTRIC_LOHNARTEN_EDITOR": {
       "klasse": "schalter-aus",
-      "quelle": "server/lib/schalter.mjs (W9-Lohn 2: Lohnarten je Betrieb mit Quelle, Gültigkeit, Verlauf; POST /api/lohnarten; nur genau true)"
+      "quelle": "server/lib/schalter.mjs (W9-Lohn 2: Lohnarten je Betrieb mit Quelle, Gültigkeit, Verlauf; POST /api/lohnarten; W71 S6: Zuschlagsregeln mit Verlauf über POST /api/zuschlagsregeln; nur genau true)"
     },
     "CENTRIC_LOHN_KLAERUNG": {
       "klasse": "schalter-aus",

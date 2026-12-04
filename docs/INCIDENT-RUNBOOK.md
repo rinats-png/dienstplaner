@@ -208,3 +208,27 @@ ungewöhnliche Lesezugriffe, fremde Änderungen an Rollen.
   `"status":"ok"` (§4). Ein einzelner kurzer Befund während des stündlichen Jobs ist ausgeschlossen: Der Job ersetzt
   die Kopie je Datei atomar, und der Server liest eine fehlende Kopie nach 1 s erneut, ohne den Fehlbefund
   zwischenzuspeichern (L-1).
+
+## 15. Betreiberzugang: zweiter Faktor verloren (Authenticator und Wiederherstellungscodes)
+
+Betreiberentscheidung E-8 (03.12.2026): ein personengebundener Betreiberzugang, Wiederherstellung nur servernah. Es gibt
+keinen Weg über das Netz, keinen zweiten Betreiberzugang „für den Notfall“ und keine feste Vorgabe.
+
+- **Erkennen:** Die Betreiberkonsole verlangt den zweiten Faktor, der Betreiber hat weder Authenticator noch
+  Wiederherstellungscode. Kein Systemalarm — die Meldung kommt vom Betreiber selbst.
+- **Sofortmaßnahme:** Erst einen Wiederherstellungscode versuchen (das Erneuerungsskript nimmt ihn statt des
+  6-stelligen Codes an). Ist der Verlust nicht erklärbar (Gerät gestohlen, Code weitergegeben), zuerst §10 prüfen. Wer
+  den Faktor zurücksetzt, braucht beides: Bedienung des Servers **und** den Betreibercode.
+- **Diagnose (lesend):** Wie viele Betreibercodes sind aktiv? Prüfung mit `deploy/betreiber/zugaenge-kontrolle.mjs`
+  (Aufruf in [BETREIBER-ZUGAENGE-ERNEUERN.md](BETREIBER-ZUGAENGE-ERNEUERN.md) bzw. `docs/acc45/E8-ZUGANGSERNEUERUNG-ABLAUF.md`
+  Abschnitt D). Erwartet: `Betreibercodes aktiv 1`. Zeigt die Kontrolle mehr als einen aktiven Betreibercode (größer als 1),
+  nicht weitermachen: erst klären, woher der zusätzliche Code stammt (Raum, Kennung, Anlagezeit).
+- **Behebung:** Offline-Rücksetzung mit `werkzeug/betreiber-2fa-zuruecksetzen.mjs`, Ablauf
+  [BETREIBER-ZUGAENGE-ERNEUERN.md](BETREIBER-ZUGAENGE-ERNEUERN.md) „Notfall: Authenticator verloren“: Server stoppen,
+  Betreibercode verdeckt eingeben (`read -rs C`, dann per Pipe an das Werkzeug, nie als Argument), Server starten, das
+  neue Geheimnis in der App eintragen und mit dem ersten Code bestätigen. Alle Sitzungen des Codes enden; neue
+  Wiederherstellungscodes erscheinen bei der Bestätigung. Die Anwendung ist während der Rücksetzung kurz nicht erreichbar.
+  Fehlt auch der Betreibercode selbst, gilt der Ablauf der Zugangserneuerung (E-8), nicht dieser Weg.
+- **Nachbereitung:** Kontrolle erneut ausführen (`Betreibercodes aktiv 1`, mit Faktor 1), `/gesund` ohne „kritisch“.
+  Vorgang festhalten (Datum, Anlass, wer den Server bedient hat); keine Codes, Geheimnisse oder Wiederherstellungscodes
+  ins Protokoll, in Tickets oder Chats. Neue Wiederherstellungscodes offline verwahren.

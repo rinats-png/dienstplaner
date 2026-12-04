@@ -2075,6 +2075,15 @@ export async function lohnartenSetzen(lohnarten) {
   return d;
 }
 
+/** W71 S6: Zuschlagsregeln mit Quelle und gültig ab (POST /api/zuschlagsregeln, nur mit CENTRIC_LOHNARTEN_EDITOR). */
+export async function zuschlagsregelnSetzen(zuschlaege) {
+  const a = await fetch("/api/zuschlagsregeln", { method: "POST", headers: kopf(), body: JSON.stringify({ zuschlaege }) });
+  let d = {};
+  try { d = await a.json(); } catch { /* keine Antwort */ }
+  if (!a.ok) throw new Error(d.text || d.fehler || "Die Zuschlagsregeln ließen sich nicht speichern.");
+  return d;
+}
+
 /** W9-Lohn 4: Zuschlagsbasis je Zuschlagsart (POST /api/zuschlagsbasis, nur mit Schalter). */
 export async function zuschlagsbasisSetzen(zuschlagsbasis) {
   const a = await fetch("/api/zuschlagsbasis", { method: "POST", headers: kopf(), body: JSON.stringify({ zuschlagsbasis }) });

@@ -178,7 +178,8 @@ export const schichtmodellWirkungWirksam = () => schichtmodellWirkungAn() && sch
    erst nach fachlicher Abnahme und Betreiberfreigabe. Gespeicherte Angaben (etwa eine Lohnart mit Quelle) bleiben bei
    AUS im Bestand und wirken weiter, wo sie eingefroren sind — der Schalter steuert nur, ob sie sich neu setzen lassen.
 
-   CENTRIC_LOHNARTEN_EDITOR  Editor der Lohnarten je Betrieb mit Quelle, Gültigkeit und Änderungshistorie
+   CENTRIC_LOHNARTEN_EDITOR  Editor der Lohnarten je Betrieb mit Quelle, Gültigkeit und Änderungshistorie; W71 S6: ebenso die Zuschlagsregeln
+                             (POST /api/zuschlagsregeln, Verlauf vom Server; der allgemeine Schreibweg ändert sie dann nicht)
                  (POST /api/lohnarten, lib/lohnarten.mjs). Aus: 404, Lohnarten bleiben Betreiberstamm.
    -------------------------------------------------------------------------- */
 export const lohnartenEditorAn = () => process.env.CENTRIC_LOHNARTEN_EDITOR === "true";
