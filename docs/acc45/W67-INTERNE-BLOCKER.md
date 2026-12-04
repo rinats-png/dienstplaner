@@ -15,7 +15,7 @@ Sicherheits- oder Rechtebezug ist mit **[S]** markiert; diese Punkte prüft Opus
 | R1 | Prüfung | RB-P217 | P2-17 (Ampel bei nicht festgelegtem Bedarf) ist seit 24.11. als Kategorie C beim Betreiber; bis dahin bleibt das gebaute Verhalten. | M | Betreiber | Blocker auf extern nachgezogen |
 | R8 | Stempelkorrektur | WP-14c, WP-07b REVIEW | WP-07b: Alle sechs Szenarien sind belegt; offen bleibt der echte Last-500 auf Staging/VPS. WP-14c: F6/F2 sind entschieden (29.11.). Die Restrisiken A1 bis A4 und N3 sind dokumentiert. Der Status hängt am fehlenden PR-Beleg des Direkt-Merges (Koordinator). | S | Produktion; Statusfrage Koordinator | offen |
 | R9 | Selbstauskunft | WP-15 REVIEW | Der Prüfauftrag F15-2 lautet: Umgehen gekennzeichnete Stempelkorrekturen unbemerkt die Freigabesicherheit? Befund und Behebung stehen unten. | S | keine | **erledigt (W67)** **[S]** |
-| R10 | Regelwerk, Vorgaben | WP-I4 | Die Entscheidungen 1.1, 1.3 und 1.5 sind gebaut (Teil 3). Offen: Für Regelarten ohne Beispielfälle („Anteil mit Merkmal“), Zählregeln mit Grenze über 31 und Muster „höchstens in Folge“ besteht der Pflicht-Testlauf nicht, solche Vorgaben sind also nicht aktivierbar. Die Betriebsratssicht wartet auf die rechtliche Rückmeldung. | M | keine (Beispielfälle); Betreiber (Betriebsratssicht) | geplant |
+| R10 | Regelwerk, Vorgaben | WP-I4 | Die Entscheidungen 1.1, 1.3 und 1.5 sind gebaut (Teil 3). Offen: Für Regelarten ohne Beispielfälle („Anteil mit Merkmal“), Zählregeln mit Grenze über 31 und Muster „höchstens in Folge“ besteht der Pflicht-Testlauf nicht, solche Vorgaben sind also nicht aktivierbar. Die Betriebsratssicht wartet auf die rechtliche Rückmeldung. | M | keine (Beispielfälle); Betreiber (Betriebsratssicht) | **Beispielfälle erledigt (W67)**; Rest extern |
 | R12 | Planer: Vorschlag | RECHENPOOL_FREIGABE vorläufig; WP-I7 | Die Kapazitätsgrenzen kommen erst nach einer Messung auf einer produktionsnahen Umgebung (FREIGABE OFFEN). | M | Produktion | offen |
 | R13 | Planer: Verbessern | WP-I9 | PR-C (Oberfläche, eingehängt) ist erledigt, C7 (Folge vor dem Schritt) auch. Offen: der Weg „eigenen Plan trotzdem“ über `bestaetigungen.mjs` (Sammelbestätigung 4.3), Übernahme und Rücknahme im Browser gegen den Testserver, die Messung an einem großen Betrieb und die Betreiberfragen (Varianten, BR/SV-Sicht). | M | keine (trotzdem-Weg, E2E); Produktion (Messung); Betreiber | geplant |
 | R14 | Planer-Aggregate | fachliche Abnahme offen | Die fachliche Abnahme der Budgets eigener Vorgaben fehlt. | – | Betreiber (Fach) | Blocker auf extern nachgezogen |
@@ -26,7 +26,7 @@ Sicherheits- oder Rechtebezug ist mit **[S]** markiert; diese Punkte prüft Opus
 | B2 | Auskunft Art. 15 | WP-19-B6 | Die Berichtigung nach Art. 16 bei ausgeschaltetem Modul wartet auf die Entscheidung von Betreiber und Datenschutz; bis dahin keine Codeänderung (Paketnotiz). | S | Betreiber | Blocker auf extern nachgezogen **[S]** |
 | B5 | Server-Sicherungen | WP-28b | Befund 6 ist behoben (#100, #110, #362). Offen ist der Nachlauf S2/S5 (E-20), der einen Handstart durch den Betreiber braucht. | S | Betreiber | Blocker auf extern nachgezogen |
 
-Ohne Abhängigkeit umsetzbar sind R9 (erledigt), R10 (Beispielfälle) und R13 (trotzdem-Weg, E2E). Alle anderen hängen an Betreiber, Produktion, Design oder an einer Statusfrage des Koordinators.
+Ohne Abhängigkeit umsetzbar sind R9 (erledigt), R10 (Beispielfälle, erledigt) und R13 (trotzdem-Weg, E2E). Alle anderen hängen an Betreiber, Produktion, Design oder an einer Statusfrage des Koordinators.
 
 ## R9 (WP15-F15-2) – Befund und Behebung **[S]**
 
@@ -46,3 +46,25 @@ Ohne Abhängigkeit umsetzbar sind R9 (erledigt), R10 (Beispielfälle) und R13 (t
 **Restrisiko für das Opus-Review:**
 - Eine Leitung im Einpersonenbetrieb sieht den Hinweis nur selbst.
 - Ob die Planung die eigene Zeit überhaupt korrigieren darf, wäre eine neue Entscheidung (heute: erlaubt, gekennzeichnet).
+
+## R10 (WP-I4) – Beispielfälle
+
+**Befund:**
+- Seit Entscheidung 1.5 muss jede aktive Vorgabe ihren Testlauf bestehen.
+- Drei Arten gültiger Vorgaben konnten den Testlauf nie bestehen und waren deshalb nicht aktivierbar:
+  - Zählregeln mit Grenze über 31 oder mit rollierendem Fenster: Die Ereignisse lagen fest ab dem 01.03.
+  - Muster „höchstens in Folge“: Der Block lag am Zeitraumanfang und wurde deshalb als „offen“ gewertet.
+  - „Anteil mit Merkmal“: Dafür gab es gar kein Beispiel.
+
+**Behebung** (nur `beispielFaelle` und `vorgabeTestAufwand`, der Rechenweg im Baukasten bleibt unverändert):
+- Zählregel: Die Ereignisse liegen im Fenster der Regel.
+  - Bei „höchstens“ fehlt der verletzende Fall, wenn das Fenster keinen Verstoß zulässt.
+  - Bei „mindestens“ über der Fenstergröße gibt es kein Beispiel; die Vorgabe ist nie erfüllbar und bleibt deshalb nicht aktivierbar.
+- Muster „höchstens in Folge“: Vor dem Block steht ein freier Tag.
+- Anteil mit Merkmal: 100 synthetische Personen, an der Grenze und eine Person daneben. Die Aufwandsschätzung ist mitgeführt.
+
+**Tests:**
+- `pruefungen/w67-vorgaben-beispielfaelle.test.js` (25 Tests, vor dem Code 16 bzw. 2 rot).
+- Zwei bestehende Tests nahmen „quoteMit“ als Beispiel für „ohne bestehbaren Test“. Sie nehmen jetzt „verhaeltnis“ (weiter ohne Beispiel); die Abweisung selbst prüfen sie unverändert (`intelligence-vorgaben-teil3`, `intelligence-vorgaben-wege`).
+
+**Bezug zu Rechten:** Die Funktion betrifft Schreibrechte nur mittelbar (Aktivieren mit `org.edit`). An Rechten und Schutzregeln ändert sich nichts; das Aufwandsbudget je Anfrage gilt weiter.

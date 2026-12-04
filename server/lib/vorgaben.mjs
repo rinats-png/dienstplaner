@@ -22,6 +22,7 @@
    Rein: keine Ablage; einzige Uhr: `jetzt` wird übergeben (Server stempelt).
    ========================================================================== */
 import { pruefeRegel, testlauf, REGELARTEN_ALLE } from "./regelbaukasten-erweitert.mjs";
+import { zeitraum } from "./regelbaukasten.mjs";
 import { modulprotokollFaellig, modulprotokollUeberGrenze } from "./branchenmodule.mjs";
 
 export const VORGABEN_REGELARTEN = REGELARTEN_ALLE;
@@ -118,7 +119,11 @@ export function vorgabeTestAufwand(v) {
   switch (v && v.regelart) {
     case "zaehlregel": return 2 * (Number(p.grenze) + 2);
     case "musterregel": return 2 * ((Number(p.max) || 0) + (Number(p.danachFrei) || 0) + 3);
-    case "besetzungsregel": return 2 * (((p.anforderungen && p.anforderungen[0] && Number(p.anforderungen[0].min)) || 0) + 2);
+    case "besetzungsregel": {
+      const a0 = p.anforderungen && p.anforderungen[0];
+      if (a0 && a0.art === "quoteMit") return 2 * (100 + 2);   // W67 (R10): Beispielfälle mit 100 synthetischen Personen
+      return 2 * (((a0 && Number(a0.min)) || 0) + 2);
+    }
     case "paarregel": return 2 * ((p.min === undefined ? 1 : Number(p.min)) + 2);
     default: return 10;
   }
@@ -468,10 +473,19 @@ export function beispielFaelle(v) {
       const g = Number(p.grenze);
       if (!Number.isInteger(g) || g < 0 || !p.fenster) return null;
       const stich = "2026-03-31";
-      const ereig = (n) => Array.from({ length: n }, (_, i) => addT("2026-03-01", i));
+      /* W67 (R10): Die Ereignisse liegen im Fenster der Regel (bisher immer ab 01.03. — bei rollierenden Fenstern und
+         Grenzen über 31 zählten sie nicht). Gezählt werden verschiedene Tage; passt die Zahl nicht ins Fenster, fehlt der
+         Fall: „höchstens“ ohne möglichen Verstoß hat nur den erfüllenden Fall, „mindestens“ über der Fenstergröße keinen. */
+      let z;
+      try { z = zeitraum(p.fenster, stich); } catch { return null; }
+      const fensterTage = [];
+      for (let t = z.von; t <= z.bis && fensterTage.length <= g + 1; t = addT(t, 1)) fensterTage.push(t);
+      const ereig = (n) => (n >= 0 && n <= fensterTage.length ? fensterTage.slice(0, n) : null);
       const bis = p.richtung === "hoechstens";
-      return [{ id: "1-genau-an-der-grenze", erwartet: "erfuellt", kontext: { ereignisse: ereig(g), stichtag: stich } },
-        { id: "2-eins-daneben", erwartet: "verletzt", kontext: { ereignisse: ereig(bis ? g + 1 : Math.max(0, g - 1)), stichtag: stich } }].filter((f) => !(g === 0 && !bis));
+      const ok = ereig(bis ? Math.min(g, fensterTage.length) : g), daneben = bis ? ereig(g + 1) : (g >= 1 ? ereig(g - 1) : null);
+      if (!ok) return null;
+      return [{ id: "1-genau-an-der-grenze", erwartet: "erfuellt", kontext: { ereignisse: ok, stichtag: stich } },
+        ...(daneben ? [{ id: "2-eins-daneben", erwartet: "verletzt", kontext: { ereignisse: daneben, stichtag: stich } }] : [])];
     }
     case "grenzregel": {
       const h = p.hoechstens, m = p.mindestens;
@@ -503,6 +517,19 @@ export function beispielFaelle(v) {
         { id: "2-zu-wenige", erwartet: "verletzt", kontext: { personen: ohne(a.min - 1) } }];
       if (a.art === "anzahlMit" && a.merkmal && Number.isInteger(a.min) && a.min >= 1) return [{ id: "1-genug", erwartet: "erfuellt", kontext: { personen: mit(a.merkmal, a.min) } },
         { id: "2-zu-wenige", erwartet: "verletzt", kontext: { personen: [...mit(a.merkmal, a.min - 1), ...ohne(1)] } }];
+      if (a.art === "quoteMit" && a.merkmal) {
+        /* W67 (R10): „Anteil mit Merkmal“ — 100 synthetische Personen; erfüllt genau an der Grenze, verletzt eine Person daneben. */
+        const N = 100, E = 1e-9;
+        const zahlOk = (x) => typeof x === "number" && Number.isFinite(x) && x >= 0 && x <= 1;
+        const hatMin = zahlOk(a.min), hatMax = zahlOk(a.max);
+        if ((!hatMin && !hatMax) || (hatMin && hatMax && a.min > a.max)) return null;
+        const k = hatMin ? Math.ceil(a.min * N - E) : Math.floor(a.max * N + E);
+        if (hatMax && k > Math.floor(a.max * N + E)) return null;
+        const kv = hatMin && k >= 1 ? k - 1 : (hatMax && Math.floor(a.max * N + E) + 1 <= N ? Math.floor(a.max * N + E) + 1 : null);
+        const fall = (n) => [...mit(a.merkmal, n), ...ohne(N - n)];
+        return [{ id: "1-anteil-an-der-grenze", erwartet: "erfuellt", kontext: { personen: fall(k) } },
+          ...(kv === null ? [] : [{ id: "2-anteil-daneben", erwartet: "verletzt", kontext: { personen: fall(kv) } }])];
+      }
       return null;
     }
     case "musterregel": {
@@ -515,7 +542,9 @@ export function beispielFaelle(v) {
         const danach = Number.isInteger(p.danachFrei) ? p.danachFrei : 0;
         const k = (n) => Array(n).fill(p.klassen[0]);
         const frei = Array(danach).fill("frei");
-        const ok = [...k(p.max), ...frei, "frei"], zuLang = [...k(p.max + 1), ...frei, "frei"];
+        /* W67 (R10): ein freier Tag vor dem Block — ein Block am ersten Tag des Zeitraums ist im Baukasten ehrlich „offen“
+           (er könnte vorher begonnen haben), der erfüllende Fall bestand deshalb nie. */
+        const ok = ["frei", ...k(p.max), ...frei, "frei"], zuLang = ["frei", ...k(p.max + 1), ...frei, "frei"];
         return [{ id: "1-im-Rahmen", erwartet: "erfuellt", kontext: { tage: tage(TAG0, ok), von: TAG0, bis: addT(TAG0, ok.length - 1) } },
           { id: "2-zu-lang", erwartet: "verletzt", kontext: { tage: tage(TAG0, zuLang), von: TAG0, bis: addT(TAG0, zuLang.length - 1) } }];
       }
