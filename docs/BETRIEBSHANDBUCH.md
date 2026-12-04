@@ -214,8 +214,8 @@ Herkunft und von den Grenzen je Betrieb und für den Dienst nicht abgewiesen** �
 nicht mehr aus. Gültige Anmeldungen zählen nicht und nehmen auch keine Fehlversuche zurück.
 
 Wer während einer Sperre weiter rät, wird weiter gezählt: mehr als acht abgewiesene Anfragen in derselben Sperre, und diese Herkunft ist bis
-zum Ende der Sperre auch für gültige Codes gesperrt (höchstens 16 Rateversuche je Sperre, früher acht). Bei mehr als 1200 abgewiesenen
-Anfragen je fünf Minuten im ganzen Dienst (jede Herkunft trägt höchstens neun bei, eine einzelne kann das also nicht auslösen) gilt die
+zum Ende der Sperre auch für gültige Codes gesperrt (höchstens 17 Rateversuche je Sperre: acht frei und neun Sperrversuche, deren neunter noch ausgewertet wird; W123). Bei mehr als 1200 abgewiesenen
+Anfragen je fünf Minuten im ganzen Dienst (jede Herkunft trägt höchstens neun je Sperre bei; das gilt nur, solange die Dienstgrenze nicht voll ist: Weist die Bremse über `gesamt` oder die Notbremse ab, endet die gezählte Sperre schon nach ab 1 s, die Zählung je Herkunft beginnt neu, und auch eine einzelne Herkunft kann den Deckel füllen) gilt die
 Durchlässigkeit für niemanden mehr, bis das Fenster endet: Der Dienst steht dann unter verteiltem Raten. Betreibercodes behalten die volle
 Bremse. Die Last je Code (20 Anmeldungen in fünf Minuten) und je Betrieb bleibt begrenzt. Die Zähler der Sperrversuche liegen im
 Prozessspeicher (ein Prozess je Container). Gleichzeitige Anfragen ändern daran nichts: Ein gültiger Code wartet, bis die Fehlversuche, die
@@ -224,6 +224,21 @@ Zählerablage aus, weist die Bremse jeden Fehlversuch ab (fail-closed); die Sper
 (höchstens acht Sperrversuche je Abschnitt, danach bis zu dessen Ende auch für gültige Codes gesperrt). Mehr als 100 000 Herkünfte mit
 laufender Zählung (verteiltes Raten über sehr viele /64) schalten die Durchlässigkeit bis zum Ende des Fensters für alle ab. Die
 Steigerungsstufe baut sich ab dem Ende einer Sperre ab; wer ohne Pause anrennt, erreicht die zwei Stunden.
+
+**Zählweise (W118):** Die Bremse zählt je Herkunft, je Ziel und gesamt die Versuche der letzten `fenster` Sekunden genau, nach dem
+Zeitstempel jedes Vermerks (Ablage und Prozessspeicher). Die dokumentierten Grenzen gelten damit in jedem gleitenden Fenster,
+auch über eine volle Stunde oder fünf Minuten hinweg. Bewusst **gewichtet** zählen weiterhin: die `lastbremse` (`stempeln`,
+`stempeln-raum`, `anmelden-code`, `anmelden-erfolg`), die Notbremse im Speicher und der atomare Zähler über Redis
+(`REDIS_REST_URL`, Vorgabe aus). Sie rechnen das vorige feste Fenster anteilig mit (1 − Anteil). Deshalb lassen sie an der
+Fenstergrenze etwas durch: Direkt nach der Grenze geht ein Versuch mehr durch. Bei einem Schub kurz vor der Grenze sind es über ein
+gleitendes Fenster im ungünstigsten Fall knapp doppelt so viele, wie die Grenze nennt. Bei gleichmäßigem Aufkommen gilt die Grenze
+genau. Für Lastgrenzen und den Notbetrieb ist das hingenommen und wird nicht umgebaut. Gewichtet zählt auch der Dienst-Deckel der
+Sperrversuche (1200 je 5 min). Er kommt aber je festem Fenster nicht über seine Grenze, und die Stundensumme bleibt gleich.
+
+W120: Die Lastbremse `anmelden-code` greift erst nach einem gültigen Code. Sie bremst kein Raten, deshalb ist ihre gewichtete Zählung
+kein Raterisiko. Die Obergrenzen für das Raten (17 je Sperre und Herkunft, höchstens 19 212 je Stunde im ganzen Dienst; die Grenze je Herkunft nur, solange die Dienstgrenze nicht voll ist) und ihre
+Einordnung zur Code-Entropie stehen in `SICHERHEIT.md`, „Verbleibende Risiken“ Nr. 6. Gepinnt sind sie durch
+`pruefungen/w120-code-raten.test.js`.
 
 **IPv6 zählt je /64** (Geräte wechseln ihre Adresse darin frei). Das gilt für ALLE Bremsen, die je Herkunft zählen — Zugangscode, Konto-Anmeldung,
 Registrierung, Einrichten, Demo und der zweite Faktor —, nicht nur für die Anmeldung mit Zugangscode: Ein /64 ist wie eine IPv4-Adresse hinter

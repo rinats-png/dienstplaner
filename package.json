@@ -31,7 +31,7 @@
     "pruefung:aufraeumen": "vitest run pruefungen/aufraeumen.test.js",
     "pruefung:bremse-lokal": "vitest run pruefungen/bremse-lokal.test.js",
     "pruefung:anmeldesperre": "vitest run pruefungen/anmeldesperre.test.js",
-    "pruefung:bremse-wp47": "vitest run pruefungen/bremse-wp47.test.js pruefungen/stempel-429-client.test.js",
+    "pruefung:bremse-wp47": "vitest run pruefungen/bremse-wp47.test.js pruefungen/stempel-429-client.test.js pruefungen/w118-bremse-fenstergrenze.test.js pruefungen/w120-code-raten.test.js",
     "pruefung:server": "vitest run pruefungen/server.test.js",
     "pruefung:zugaenge": "vitest run pruefungen/zugaenge-anlegen.test.js",
     "lint": "eslint .",
