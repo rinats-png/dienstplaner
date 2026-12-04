@@ -2183,6 +2183,19 @@ export async function kalenderDaten(geheim, name, betrieb, termine) {
   return d;
 }
 
+/**
+ * W80 F6: Stand der Umstellung der Kalender-Altfeeds (nur mit CENTRIC_KALENDER_UMSTELLUNG; sonst und bei jedem Fehler null —
+ * dann zeigt die Oberfläche keinen Hinweis). { stichtag, fruehestens, gesperrt, eigeneAltLinks, neuerLink, betriebAltLinks? }
+ */
+export async function kalenderUmstellung() {
+  try {
+    const a = await fetch("/kalender/umstellung", { headers: kopf() });
+    if (!a.ok) return null;
+    const d = await a.json();
+    return d && typeof d === "object" && typeof d.fruehestens === "string" ? d : null;
+  } catch { return null; }
+}
+
 export async function kalenderLoeschen(geheim) {
   await fetch("/kalender/loeschen", { method: "POST", headers: kopf(),
     body: JSON.stringify({ geheim }) });
