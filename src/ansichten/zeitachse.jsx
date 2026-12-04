@@ -54,7 +54,7 @@ export function Zeitachse({ sitz, oeffneTag, akt }) {
           whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{s.da.kurz}</div>
         {hoehe > 40 && (
           <div style={{ fontSize: 10.5, marginTop: 2, lineHeight: 1.25,
-            color: s.status === "ok" ? C.dim : s.status === "warn" ? C.warn : C.danger, ...NUM }}>
+            color: s.status === "ok" || s.status === "offen" ? C.dim : s.status === "warn" ? C.warn : C.danger, ...NUM }}>
             {s.anzahl}/{sollAnzeige(s)}</div>)}
         {hoehe > 62 && namen && (
           <div style={{ fontSize: 10, color: C.dimmer, marginTop: 2, lineHeight: 1.25,

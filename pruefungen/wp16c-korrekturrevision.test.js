@@ -471,7 +471,9 @@ describe("Review-Befunde 1–3, 5, 6: Umgehung, Person, Autoren, Differenzzeilen
     await B.bestandSchreiben(laden(), raum, { version: VERSION, mandanten: [exportiert(zu(betrieb()))] }, { durch: "Pruefung" });
     const tOhne = (await sitzungAnlegen({ bestand: raum, name: "Code", rolle: "leitung", person: null, betrieb: 0, mandantId: "m1", einheit: null }, 3600000)).token;
     const r = await abschlussPost(tOhne, { aktion: "korrektur-beginnen", anlass: "fehler", grund: "Samstagsdienst war nicht geleistet" });
-    expect([r.status, r.code]).toEqual([403, "KORREKTUR_PERSON_NOETIG"]);
+    /* Nachtrag W79 F1 (Entscheidung 04.12.2026 15:00): Der Endpunkt weist eine Sitzung ohne Person schon vor der Rechnung ab
+       (ABSCHLUSS_PERSON_FEHLT, für alle Abschlussaktionen); die Prüfung der Bibliothek (KORREKTUR_PERSON_NOETIG) gilt unten weiter. */
+    expect([r.status, r.code]).toEqual([403, "ABSCHLUSS_PERSON_FEHLT"]);
     expect((await mandant(raum)).monatsabschluss[OKT].abgeschlossen).toBe(true);
     const m = exportiert(zu(betrieb()));
     expect(beginnen(m, {}, { personId: null, rolle: "leitung" }).code).toBe("KORREKTUR_PERSON_NOETIG");

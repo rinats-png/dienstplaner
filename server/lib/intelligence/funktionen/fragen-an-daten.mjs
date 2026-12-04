@@ -152,10 +152,12 @@ const ABFRAGEN = Object.freeze([
       const zeilen = liste(c.sicht.dienstarten).sort(nachKennung).filter((da) => !c.dienst || gleich(da.id, c.dienst)).map((da) => {
         const e = b[da.id];
         if (!e) return null;
-        const soll = c.rolle === "subplaner" ? null : e.soll;
+        /* W79 F7: ohne festgelegten Bedarf kein Soll und keine Differenz (nie als erfüllt), aber gekennzeichnet. */
+        const offen = c.rolle !== "subplaner" && e.bedarfOffen === true;
+        const soll = c.rolle === "subplaner" || offen ? null : e.soll;
         return { dienstId: String(da.id), dienst: dienstKurz(da), beginn: da.start ?? null, ende: da.ende ?? null, ist: e.anzahl, soll,
-          differenz: soll === null ? null : e.anzahl - soll };
-      }).filter((z) => z && (z.ist > 0 || (z.soll !== null && z.soll > 0)));
+          differenz: soll === null ? null : e.anzahl - soll, ...(offen ? { bedarfOffen: true } : {}) };
+      }).filter((z) => z && (z.ist > 0 || z.bedarfOffen === true || (z.soll !== null && z.soll > 0)));
       return { geltung: sc.art, parameter: { datum: c.tag, dienstId: c.dienst }, antwort: { datum: c.tag, dienste: zeilen },
         quellen: [{ rechnung: "besetzung", datum: c.tag }] };
     } },

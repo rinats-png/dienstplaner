@@ -1,5 +1,7 @@
 import { getStore } from "../lib/ablage.mjs";
 import { platzhalterZugang, platzhalterPersonen } from "../lib/zugangsinventur.mjs";
+import { abschlussPersonFehlt, ABSCHLUSS_PERSON_FEHLT, ABSCHLUSS_PERSON_TEXT } from "../lib/platzhalter.mjs";
+import { aktivePerson as aktivePersonF1 } from "../lib/personengueltig.mjs";
 import { gemeinsameZugaenge } from "../lib/b3-assistent.mjs";
 import { aufgabenOhnePlatzhalter } from "../lib/plan-vorlaeufig.mjs";
 /** Prüfmenge „jede Person“: findet heraus, ob eine Übermittlung überhaupt neue Bestätigungsaufgaben angelegt hat. */
@@ -74,6 +76,7 @@ import { preisfelderNeu, versionWechseln, buchungPreisversionPruefen, PREISVERSI
 import { rechnungenPruefen, rechnungAltform, altformFehler } from "../lib/rechnungsausgang.mjs";
 import { vertragsstandVon, paketAenderungen } from "../lib/paketstand.mjs";
 import { auswertungHolen } from "../lib/br-auswertung.mjs";
+import { bestandKleingruppeFehler, KLEINGRUPPE_UNGUELTIG_CODE } from "../lib/kleingruppe.mjs";
 import { stempelWiderspruch, stempelSichern, korrekturAnhaengen, selbstErfassungWiderspruch, SELBSTKORREKTUR } from "../lib/stempelintegritaet.mjs";
 import { antragStellen, antragEntscheiden, KORREKTUR_BETREIBER_GRUND } from "../lib/korrekturworkflow.mjs";
 import { KRANK_SCHRITTE, krankSchrittErlaubt, krankmeldungMelden, krankmeldungSchritt, krankProtokollZeilen,
@@ -1070,6 +1073,9 @@ async function behandeln(req, context, ctx) {
       const ruheA = bestandRuhezeitFehler(null, neuerBestand);
       if (ruheA) return antwort({ fehler: "Der Bestand ist ungültig.", code: RUHEZEIT_UNGUELTIG_CODE, text: `${ruheA.grund} Es wurde nichts angelegt.`, feld: ruheA.feld }, 422);
       /* P5 (2026-11-29): Rufbereitschafts-Merker nur mit der Form „ruf“ (regelwerk.mjs, bestandRufmerkerFehler). */
+      /* W75 [S] (A-6): Mindestgruppe nur als ganze Zahl 5 bis 1000 (kleingruppe.mjs). */
+      const kgA = bestandKleingruppeFehler(null, neuerBestand);
+      if (kgA) return antwort({ fehler: "Der Bestand ist ungültig.", code: KLEINGRUPPE_UNGUELTIG_CODE, text: `${kgA.grund} Es wurde nichts angelegt.`, feld: kgA.feld }, 422);
       const rufA = bestandRufmerkerFehler(null, neuerBestand);
       if (rufA) return antwort({ fehler: "Der Bestand ist ungültig.", code: RUFMERKER_UNGUELTIG_CODE, text: `${rufA.grund} Es wurde nichts angelegt.`, feld: rufA.feld }, 422);
       /* E-3 (2026-12-03): betriebliche Arbeitszeitgrenzen nur mit Grundlage und nie über dem Gesetz. */
@@ -2370,6 +2376,14 @@ async function behandeln(req, context, ctx) {
         /* P5 (Betreiberentscheidung 2026-11-29): Eine NEUE oder in Form/Merker GEÄNDERTE Dienstart mit
            Rufbereitschafts-Merker ohne Form „ruf“ wird abgewiesen — der Merker allein nimmt nichts mehr von der
            Ruhezeitprüfung aus. Unveränderte gespeicherte Dienstarten blockieren nie (keine Umschreibung). */
+        /* W75 [S] (A-6): Mindestgruppe neu oder geändert nur als ganze Zahl 5 bis 1000 (kleingruppe.mjs). Unverändert
+           blockiert nie. Protokoll ohne Wert und ohne Person. */
+        const kgFehler = bestandKleingruppeFehler(jetzt ? jetzt.bestand : null, zuSchreiben);
+        if (kgFehler) {
+          await protokoll("schreiben", ks, "abgewiesen", "Einstellung Mindestgruppe ungültig", wer);
+          return antwort({ fehler: "Die Mindestgruppe ist ungültig.", code: KLEINGRUPPE_UNGUELTIG_CODE,
+            text: `${kgFehler.grund} Es wurde nichts geändert.`, feld: kgFehler.feld }, 422);
+        }
         const rufFehler = bestandRufmerkerFehler(jetzt ? jetzt.bestand : null, zuSchreiben);
         if (rufFehler) {
           await protokoll("schreiben", ks, "abgewiesen", "Dienstart: Rufbereitschafts-Merker ohne Form", wer);
@@ -3473,6 +3487,20 @@ async function behandeln(req, context, ctx) {
             : aktionM.startsWith("korrektur-") ? "Eine Korrektur nach dem Lohnexport beginnt die Leitung; freigeben darf sie zusätzlich nur eine ausdrücklich dafür berechtigte Person."
               : "Einen abgeschlossenen Monat öffnet nur die Leitung wieder." }, 403);
       }
+      /* W79 F1 [S] (Entscheidung 04.12.2026 15:00, F1): jede Aktion dieses Endpunkts nur aus einer personengebundenen Sitzung —
+         kein Platzhaltercode (Merkmal der Sitzung ODER der Zugang selbst; eine Sitzung ohne Merkmal, etwa von vor W57, kommt so
+         nicht durch), keine Sitzung ohne Person. Ein Zugang, der sich nicht lesen lässt, zählt als nicht zuordenbar (fail-closed).
+         Vor Bremse und Bestand: nichts wird gelesen oder geschrieben. Ob die Person im Betrieb gilt, prüft rechnenRoh am
+         frischen Stand. Bestehende Abschlüsse bleiben unberührt. */
+      let zugangPlatzhalterM = false;
+      if (typeof s0.konto === "string" && s0.konto) {
+        const zM = await kontoLesen(store, s0.konto).catch(() => null);
+        zugangPlatzhalterM = !zM || platzhalterZugang(zM);
+      }
+      if (abschlussPersonFehlt(s, { zugangPlatzhalter: zugangPlatzhalterM })) {
+        await protokoll("schreiben", kM, "abgewiesen", `Monatsabschluss ${aktionM} ${monatM}: keine personengebundene Sitzung`, wer);
+        return antwort({ fehler: ABSCHLUSS_PERSON_TEXT, code: ABSCHLUSS_PERSON_FEHLT }, 403);
+      }
       const bM = await bremse("schreiben", kM);
       if (!bM.frei) return zuVielAntwort(bM.wartet);
       /* Notschalter (Betreiberentscheidung 2026-11-29: Lohnexport aktiviert, LOHNEXPORT_AN = true): bei false sind Lohnexport und
@@ -3530,7 +3558,10 @@ async function behandeln(req, context, ctx) {
         if (!Object.prototype.hasOwnProperty.call(m0, "lohnarten")) delete zurueck.lohnarten;
         return { ...r, mandant: zurueck };
       };
-      const rechnenRoh = (m) => (einzelrechtWegM && einzelrechtAbsage(m)
+      const rechnenRoh = (m) => (!aktivePersonF1(m, s.person, heuteBerlin())
+        /* W79 F1: die Person der Sitzung muss im Betrieb gelten (eindeutig, nicht anonymisiert, nicht ausgetreten). */
+        ? { status: 403, code: ABSCHLUSS_PERSON_FEHLT, grund: ABSCHLUSS_PERSON_TEXT }
+        : einzelrechtWegM && einzelrechtAbsage(m)
         ? einzelrechtAbsage(m)
         : aktionM === "lohnexport-freigeben" && !zweiteFreigabeFuer(m, monatRohM)
           ? { status: 400, grund: "Eine zweite Freigabe gibt es für diesen Monat im Betrieb nicht (Standard nicht eingeführt)." }
@@ -3560,7 +3591,7 @@ async function behandeln(req, context, ctx) {
         /* WP-14b (M1): Die Spur liest der Betreiber — nur Monat, Ausgang, Kennung und Zahlen; der Grund (Freitext)
            steht im Verlauf am Monat, nicht in der Spur. */
         await protokoll("schreiben", kM, "erfolg", aktionM === "abschliessen"
-          ? `Monatsabschluss ${monatM} abgeschlossen${s.platzhalter === true ? " · Platzhalterzugang (nicht personengebunden, offene Entscheidung B-3)" : ""}${r.ereignis.revision > 1 ? ` · Revision ${r.ereignis.revision}` : ""}${r.ereignis.ohneZweiteFreigabe ? " · ohne zweite Freigabe (gesetzliche Berichtigung, Grund im Verlauf)" : ""}${r.ereignis.offen ? ` · trotz ${r.ereignis.offen.offeneStempel} unvollständiger Stempel, ${r.ereignis.offen.zurPruefung} Ist-Zeiten zur Prüfung` : ""}`
+          ? `Monatsabschluss ${monatM} abgeschlossen${r.ereignis.revision > 1 ? ` · Revision ${r.ereignis.revision}` : ""}${r.ereignis.ohneZweiteFreigabe ? " · ohne zweite Freigabe (gesetzliche Berichtigung, Grund im Verlauf)" : ""}${r.ereignis.offen ? ` · trotz ${r.ereignis.offen.offeneStempel} unvollständiger Stempel, ${r.ereignis.offen.zurPruefung} Ist-Zeiten zur Prüfung` : ""}`
           : aktionM === "lohnexport" ? `Monatsabschluss ${monatM} Lohnexport bestätigt ${r.ereignis.id} · Revision ${r.ereignis.revision}`
             /* Überstimmung offener/geänderter Vormonate (WP-16, Nachtrag vierter Review A-1): nur die Kategorie aus der festen Liste. */
             + (r.ereignis.trotzVormonat ? ` · trotz Vormonat (${r.ereignis.trotzVormonat.kategorie})` : "")

@@ -81,6 +81,14 @@ export default async (req) => {
     return antwort({ fehler: "Diese Anfrage kommt nicht von der Anwendung." }, 403);
 
   try {
+    /* W74 [S] (Z14/B3-3): Die Oberfläche fragt VOR dem Anlegen, ob nur die Leitung entsteht. Nur lesend: kein Rumpf,
+       keine Bremse, keine Datei. Bei ausgeschaltetem Selbststart dieselbe Absage wie beim Anlegen, ohne Auskunft über
+       den zweiten Schalter. */
+    if (pfad === "modus") {
+      if (req.method !== "GET") return antwort({ fehler: "Nur GET." }, 405);
+      if (!selbststartAn()) return antwort({ ok: false, fehler: NICHT_FREIGESCHALTET }, 403);
+      return antwort({ personengebunden: selbststartPersonengebundenAn() });
+    }
     if (pfad !== "" && pfad !== "neu") return antwort({ fehler: "Unbekannter Pfad." }, 404);
     if (req.method !== "POST") return antwort({ fehler: "Nur POST." }, 405);
 

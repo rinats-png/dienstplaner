@@ -68,8 +68,10 @@ export function besetzungRaster(m, mo) {
   const dienste = (m.dienstarten || []).filter((d) => !d.posten && d.form !== "ruf");
   const zeilen = dienste.map((da) => ({ da, zellen: tage.map((d) => {
     const b = besetzung(m, d)[da.id] || { soll: 0, anzahl: 0 };
+    /* W79 F7: ohne festgelegten Bedarf „offen“ (grau) — nie „frei“ oder „ok“; die Zeile bleibt sichtbar. */
+    if (b.bedarfOffen) return { datum: d, soll: null, anzahl: b.anzahl, urteil: "offen" };
     return { datum: d, soll: b.soll, anzahl: b.anzahl, urteil: b.soll === 0 ? "frei" : b.anzahl >= b.soll ? "ok" : "fehlt" };
-  }) })).filter((z) => z.zellen.some((c) => c.soll > 0));
+  }) })).filter((z) => z.zellen.some((c) => c.soll > 0 || c.urteil === "offen"));
   return { kw: isoKw(tage[0]), tage, zeilen };
 }
 

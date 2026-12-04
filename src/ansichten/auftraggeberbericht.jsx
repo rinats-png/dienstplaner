@@ -42,6 +42,7 @@ export function Auftraggeberbericht({ sitz, akt }) {
       "",
       `Besetzung vollständig an ${b.vollstaendig} von ${b.tage} Tagen` +
         (b.quote !== null ? ` (${b.quote} %)` : "") +
+        (b.ohneGrundlage ? ` · ${b.ohneGrundlage} ${b.ohneGrundlage === 1 ? "Tag" : "Tage"} ohne festgelegten Bedarf (nicht bewertet)` : "") +
         (b.betriebsweit ? " — Betrieb gesamt; die Mindestbesetzung ist je Dienstart hinterlegt, nicht je Einheit" : ""),
       `Dienste aus ${e ? e.name : "der Einheit"}: ${b.diensteEinheit}` +
         (b.tageOhneEinheit ? ` · ${b.tageOhneEinheit} Tage ohne Dienst aus dieser Einheit` : ""),
@@ -101,10 +102,10 @@ export function Auftraggeberbericht({ sitz, akt }) {
         <Kennzahlen min={180} kacheln={[
           { label: "Zeitraum", wert: zahl(b.tage), einheit: "Tage", sub: `${fKurz(b.von)} bis ${fKurz(b.bis)}` },
           { label: "Vollständig besetzt", wert: `${zahl(b.vollstaendig)}`, einheit: `/ ${zahl(b.tage)}`, ton: "ok",
-            sub: `Tage${b.betriebsweit ? " · Betrieb gesamt" : ""}` },
+            sub: `Tage${b.ohneGrundlage ? ` · ${zahl(b.ohneGrundlage)} ohne festgelegten Bedarf (nicht bewertet)` : ""}${b.betriebsweit ? " · Betrieb gesamt" : ""}` },
           { label: "Deckungsquote", wert: b.quote === null ? "—" : `${b.quote} %`,
             ton: b.quote === null ? undefined : b.quote >= 95 ? "ok" : "warn",
-            sub: (b.quote !== null && b.quote >= 98 ? "sehr gut" : b.quote >= 95 ? "gut" : "mit Lücken")
+            sub: (b.quote === null ? "Bedarf nicht festgelegt" : b.quote >= 98 ? "sehr gut" : b.quote >= 95 ? "gut" : "mit Lücken")
               + (b.betriebsweit ? " · Mindestbesetzung gilt je Dienstart, nicht je Einheit" : "") },
           { label: `Dienste aus ${e ? e.name : "der Einheit"}`, wert: zahl(b.diensteEinheit),
             sub: b.tageOhneEinheit ? `${zahl(b.tageOhneEinheit)} Tage ohne Dienst aus dieser Einheit` : "an jedem Tag im Dienst" },
