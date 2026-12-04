@@ -51,6 +51,18 @@ export function Belastbarkeit({ sitz, akt, oeffneTag }) {
         <Hinweisband ton={befund.ton === "danger" ? "danger" : befund.ton === "warn" ? "warn" : "ok"}
           titel={befund.satz}>{befund.dazu}</Hinweisband>)}
 
+      {/* Wie Referenz 33: unter dem Band zuerst das Diagramm und die Krankheitswelle als gleich hohe Reihe,
+          die Kennzahlen danach. */}
+      <Leitraster seiteBreite={370} style={{ alignItems: "stretch", marginBottom: 16 }}
+        haupt={<>
+            {/* Diagramm nach der Designreferenz (Ansicht 33): schwächster Dienst je Woche aus belastbarkeit. */}
+            <ReserveDiagramm bl={bl} />
+        </>}
+        seite={<>
+          {/* Krankheitswelle als dunkle Karte (Referenz 33): eine Durchrechnung groß, die vier Anteile wählbar. */}
+          <WelleKarte szenarien={szenarien} wahl={welle} setWahl={setWelle} />
+        </>} />
+
       <Kennzahlen kacheln={[
         { label: "Wochen ohne Reserve", wert: kritisch.length, ton: kritisch.length ? "danger" : "ok",
           hervor: kritisch.length ? "danger" : undefined,
@@ -65,8 +77,6 @@ export function Belastbarkeit({ sitz, akt, oeffneTag }) {
 
       <Leitraster seiteBreite={370}
         haupt={<>
-            {/* Diagramm nach der Designreferenz (Ansicht 33): schwächster Dienst je Woche aus belastbarkeit. */}
-            <ReserveDiagramm bl={bl} />
             <Card>
         <CardHead right={<Lab>Reserve je Woche</Lab>}>Wo bricht es zuerst</CardHead>
 
@@ -155,8 +165,6 @@ export function Belastbarkeit({ sitz, akt, oeffneTag }) {
 
         </>}
         seite={<>
-          {/* Krankheitswelle als dunkle Karte (Referenz 33): eine Durchrechnung groß, die vier Anteile wählbar. */}
-          <WelleKarte szenarien={szenarien} wahl={welle} setWahl={setWelle} />
           <Erklaerkasten>
             Gerechnet über die nächsten vierzehn Tage. Der Ausfall wird gleichmäßig über die Belegschaft
             verteilt, nicht zufällig — ein Zufallsergebnis wäre bei jedem Aufruf anders und damit

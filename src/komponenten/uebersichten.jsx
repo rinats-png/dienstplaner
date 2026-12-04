@@ -410,7 +410,7 @@ export function ReserveDiagramm({ bl }) {
   const oben = Math.max(3, ...r.map((x) => Math.min(x.min || 0, 6)));
   return (<>
     <UebersichtStil />
-    <section className="uv-k" aria-label="Ausfälle, die jede Woche verkraftet" style={{ marginBottom: 16 }}>
+    <section className="uv-k" aria-label="Ausfälle, die jede Woche verkraftet">
       <Kopf icon="saeulen" ton="blau" titel="Ausfälle, die jede Woche verkraftet" sub="gleichzeitig, je schwächster Schicht" />
       <div className="uv-saeulen" role="img"
         aria-label={r.map((x) => `KW ${x.kw}: ${x.min === null ? "keine Mindestbesetzung" : `${x.min} Ausfälle`}`).join(", ")}>
