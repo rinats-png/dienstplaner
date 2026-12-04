@@ -264,7 +264,7 @@ describe("W59 Nr. 1: Vergabe bei genau einer Leitung wartet auf die Betreiberfre
     const ok = await freigabe(t, { kennung, entscheidung: "freigeben", zweifaktor: code(), nachweis: nachweis1 });
     expect(ok.status, ok.roh).toBe(200);
     expect(ok).toMatchObject({ ok: true, aktion: "betreiberfreigabe", kennung });
-    expect(ok.roh).not.toContain("p1");                       // Antwort ohne Personenkennung
+    expect(ok.roh).not.toMatch(/"p1"/);                       // Antwort ohne Personenkennung (als JSON-Wert; kein Zufallskollisionsrisiko)
     const m = await mandant(raum);
     const bf = m.personen.find((p) => p.id === "p1").lohnfreigabe.betreiberFreigabe;
     expect(bf).toMatchObject({ status: "freigegeben", nachweis: nachweis1 });
