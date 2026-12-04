@@ -78,6 +78,7 @@ import { zustellen, pushSchluessel, geraetAbmelden, geraetAusRumpf, personBerein
 import { auskunftBauen, auskunftQuelleLeitung, protokollZurPerson, kontoFuerAuskunft, AUSKUNFT_FUER_ANDERE } from "../lib/auskunft.mjs";
 import { modulProtokollZeilen, bestandOhneModuleinstellungen, BRANCHENMODULE, bestandGrenzenFehler, GRENZE_UNGUELTIG_CODE } from "../lib/branchenmodule.mjs";
 import { wachbuchAnhaengen, wachbuchEintragRolle, WACHBUCH_RUMPF_MAX, WB } from "../lib/modul-wachbuchweg.mjs";
+import { zweitesPaar, erfassungZweiterAbschnitt } from "../lib/modul-stempelabschnitt.mjs";
 import { bereichsprotokollArchivieren, bereichsprotokollArchivierbar, ARCHIV_ENTFERNEN_FREIGEGEBEN, ARCHIV_ENTFERNEN_GESPERRT,
   bereichsArchivBeantragen, bereichsArchivBestaetigen, bereichsArchivZurueckziehen, ARCHIV_VIER_AUGEN_PFLICHT } from "../lib/modul-bereichsplan.mjs";
 import { planerAktion, planerAktionErlaubt, rueckgaengigListeAusgeben } from "../lib/planer-aktion.mjs";
@@ -2660,6 +2661,46 @@ async function behandeln(req, context, ctx) {
              sonst den Eintrag samt Ende — Gestempeltes bleibt. Geprüft am
              frischen Stand: Zwei gleichzeitige Einstempelversuche derselben
              Person ergeben genau einen Stempel und eine Absage. */
+          /* Geteilter Dienst (W56 D-2 / E6-8, dunkel hinter dem Modul geteilterdienst): Nach dem ersten Paar nimmt der
+             Server ein zweites an — am selben Eintrag unter `abschnitt2`, das erste Paar bleibt unverändert. Das Ende
+             schreibt `zweiterAbschnitt` an die Ist-Zeit (erfassungZweiterAbschnitt; ungültig oder mit Kennzeichen zur
+             Prüfung). Ohne wirkendes Modul oder ohne geteilten Plandienst gilt unten weiter „schon gestempelt“. */
+          const paar2 = zweitesPaar(m, person, String(datum), alt, art);
+          if (paar2) {
+            const a2alt = alt.abschnitt2 && typeof alt.abschnitt2 === "object" ? alt.abschnitt2 : {};
+            const mk2 = [...(Array.isArray(a2alt.markierungen) ? a2alt.markierungen : [])];
+            const mk2setzen = (x) => { if (!mk2.includes(x)) mk2.push(x); };
+            for (const x of [...ziel.markierungen, ...stEreignis.markierungen, ...(urteil.markierungen || [])]) mk2setzen(x);
+            if (art === "ende" && !startZuordenbar(String(datum), a2alt.start, jetzt, a2alt.startAm)) mk2setzen("START_VERALTET");
+            if (art === "ende") {
+              const min2 = offenSeitMinuten(String(datum), a2alt.start, jetzt, a2alt.startAm);
+              if (min2 !== null && min2 <= 0) mk2setzen("DAUER_NULL");
+            }
+            const ph2 = art === "start" ? "Start" : "Ende";
+            const a2 = art === "start"
+              ? { start: zeit, startAm: jetzt.toISOString(), ortStart: urteil.text, innerhalbStart: urteil.innerhalb,
+                  geprueftStart: urteil.geprueft, geoStart: urteil.geo }
+              : { ...a2alt, ende: zeit, endeAm: jetzt.toISOString(), ortEnde: urteil.text, innerhalbEnde: urteil.innerhalb,
+                  geprueftEnde: urteil.geprueft, geoEnde: urteil.geo };
+            if (art === "ende" && heute !== String(datum)) a2.endeDatum = heute;
+            if (stEreignis.id) a2[`ereignis${ph2}`] = stEreignis.id;
+            if (stEreignis.info) a2[`offline${ph2}`] = stEreignis.info;
+            /* Auflage A1 wie beim ersten Paar: spät eingegangen (offline) ohne Betriebsschalter → Ist-Zeit zur Prüfung. */
+            const spaet2 = art === "ende" && !offlineVertrauen(m) && (offlineVerspaetet(a2alt.offlineStart) || offlineVerspaetet(stEreignis.info));
+            if (mk2.length) a2.markierungen = mk2;
+            const neu2 = { ...alt, abschnitt2: a2 };
+            let mandant2 = { ...m, einstempeln: { ...(m.einstempeln || {}), [k]: neu2 } };
+            const erf2 = art === "ende" ? erfassungZweiterAbschnitt((m.erfassung || {})[k], alt, a2, { pruefen: spaet2 }) : null;
+            if (erf2) mandant2 = { ...mandant2, erfassung: { ...(m.erfassung || {}), [k]: erf2 } };
+            const erg2 = await bestandSchreiben(store, s.bestand,
+              { ...bestand, mandanten: bestand.mandanten.map((x) => (x === m ? mandant2 : x)) },
+              { erwarteterStand: mit.stand, durch: s.name || "Stempeluhr" });
+            if (erg2.ok) return { ergSt: erg2, urteil, neu: neu2, zeit, erfassung: erf2, hinweise: [], abschnitt: 2 };
+            if (versuch < STEMPEL_WIEDERHOLUNGEN)
+              await protokoll("schreiben", kSt, "wiederholt",
+                `stempeln ${art} · Versuch ${versuch + 1} von ${STEMPEL_WIEDERHOLUNGEN + 1}`, { ...wer, tag: datum });
+            continue;
+          }
           if ((art === "start" && (alt.start || alt.ende)) || (art === "ende" && alt.ende)) {
             await protokoll("schreiben", kSt, "abgewiesen", `stempeln ${art}: schon gestempelt`, { ...wer, tag: datum });
             return antwort({ fehler: art === "start" && alt.start ? "Für diesen Tag ist schon eingestempelt."
@@ -2847,18 +2888,18 @@ async function behandeln(req, context, ctx) {
         await protokoll("schreiben", kSt, "wiederholt", `stempeln ${w.art}: Ereignis schon gespeichert`, wer);
         return antwort({ ok: true, wiederholt: true, art: w.art, zeit: e[w.art] || null, ort: e[`ort${ph}`] ?? null,
           innerhalb: e[`innerhalb${ph}`] ?? null, geprueft: e[`geprueft${ph}`] ?? null, geo: e[`geo${ph}`] ?? null,
-          markierungen: e.markierungen || [], etag: stand || null, datum: w.datum, eintrag: e,
-          erfassung: w.art === "ende" ? erfW : null, inhaber, offline: !!e[`offline${ph}`] });
+          markierungen: e.markierungen || [], etag: stand || null, datum: w.datum, eintrag: w.gesamt || e,
+          erfassung: w.art === "ende" ? erfW : null, inhaber, offline: !!e[`offline${ph}`], ...(w.abschnitt ? { abschnitt: w.abschnitt } : {}) });
       }
 
-      const { ergSt, urteil, neu, zeit, erfassung, hinweise } = ergebnis;
+      const { ergSt, urteil, neu, zeit, erfassung, hinweise, abschnitt } = ergebnis;
       await protokoll("schreiben", kSt, "erfolg", `stempeln ${art}${stEreignis.offline ? " · offline" : ""}`, wer);
       /* Zurück geht der gespeicherte Stempel — genau der Eintrag, den der
          erfolgreiche Versuch geschrieben hat —, damit die Oberfläche ihn
          übernimmt, statt eine eigene, gekürzte Kopie zu bauen. */
       return antwort({ ok: true, zeit, ort: urteil.text, innerhalb: urteil.innerhalb,
         geprueft: urteil.geprueft, geo: urteil.geo, markierungen: neu.markierungen || [], etag: ergSt.stand || null, datum: zielDatum, eintrag: neu,
-        erfassung, art, inhaber, offline: stEreignis.offline, hinweise: hinweise || [] });
+        erfassung, art, inhaber, offline: stEreignis.offline, hinweise: hinweise || [], ...(abschnitt ? { abschnitt } : {}) });
     }
 
     /* ------------------------ Stempelkorrektur (WP-06) ---------------------

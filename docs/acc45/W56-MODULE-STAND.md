@@ -36,7 +36,7 @@ Art der Lücke: **technisch** · **fachliche Abnahme** (Betreiber/Kunde) · **re
 | M4 Bereichsplan | ja | teilweise | kein Paket im Prüfbetrieb (E-2-Sperre live belegt) | Live-Prüfung |
 | M5 Pflegequalifikationen | ja | teilweise | Besetzungswerte je Niveau Q3 b, geprüfte Vorlagen Q1 | fachliche Abnahme · Live-Prüfung |
 | M6 Bereitschaftsdienst | ja | teilweise | ~~Grenze ohne Maske~~ (E-3 in W56 übernommen) · Stundenkonto WP-22, Opt-out R3, Ruhezeit R4 | fachliche Abnahme · Live-Prüfung |
-| M7 Geteilte Dienste | ja | teilweise | ~~Grenze ohne Maske~~ (E-3 in W56 übernommen) · **Stempeln je Abschnitt D-2** (ein Stempelpaar je Tag zählt die Lücke als Arbeitszeit) · Lohnexport der Modulzeiten | technisch · fachliche Abnahme · Live-Prüfung |
+| M7 Geteilte Dienste | ja | teilweise | ~~Grenze ohne Maske~~ (E-3 übernommen) · ~~Stempeln je Abschnitt D-2~~ (W56, Abschnitt 4) · Lohnexport der Modulzeiten · ein Paar über die Lücke | fachliche Abnahme · Live-Prüfung |
 | M8 Funktionsdienste | ja | teilweise | kein Paket im Prüfbetrieb | Live-Prüfung |
 | M9 Rotationen | ja | teilweise | Versetzung § 99 BetrVG RO-1/RO-2, tagesgenaue Sicht RO-3 | rechtlich · Live-Prüfung |
 | M10 Anlagenbindung | ja | teilweise | kein Paket im Prüfbetrieb | Live-Prüfung |
@@ -44,7 +44,7 @@ Art der Lücke: **technisch** · **fachliche Abnahme** (Betreiber/Kunde) · **re
 | M12 Kontimodelle | ja | teilweise | kein Paket im Prüfbetrieb (Maske E6-3 vorhanden) | Live-Prüfung |
 | K1 Paket Sicherheit | teilweise | teilweise | Wachbuch W5-b (technisch, s. M2) · Preis/Freigabe `PAKET_FREIGABEN` (Betreiber) · Blockertext Website veraltet | technisch · fachliche Abnahme · Live-Prüfung |
 | K2 Paket Pflege | teilweise | teilweise | technisch nichts offen (Website erledigt) · Paketzuordnung Klinik ⊃ Pflege in `w54/klinik-pflege` · nicht buchbar | fachliche Abnahme · Live-Prüfung |
-| K3 Paket Klinik | teilweise | teilweise | D-2 (M7) · nicht buchbar | technisch · fachliche Abnahme · Live-Prüfung |
+| K3 Paket Klinik | teilweise | teilweise | technisch nichts offen · nicht buchbar | technisch · fachliche Abnahme · Live-Prüfung |
 | K4 Paket Industrie | teilweise | teilweise | technisch nichts offen (Website erledigt) · nicht buchbar | fachliche Abnahme · Live-Prüfung |
 
 ## 2 Technische Lücken, nach Nutzen
@@ -52,7 +52,7 @@ Art der Lücke: **technisch** · **fachliche Abnahme** (Betreiber/Kunde) · **re
 | # | Lücke | Module | Nutzen | Stand W56 |
 |---|---|---|---|---|
 | T1 | E-3 Grenzen mit Pflichtgrundlage (Masken Bereitschaft, geteilter Dienst) aus `w2/grenzen` auf den Hauptstand bringen | M6, M7, K3 | hoch: entschiedene Funktion, fertig, nur nicht eingehängt | übernommen (Merge `w2/grenzen`, Koordinator 04.12.) |
-| T2 | D-2 Stempeln je Abschnitt (zwei Kommen/Gehen je Tag beim geteilten Dienst; Ist ohne Lücke) | M7, K3 | hoch: Ist-Stunden, Konto und Lohn beim geteilten Dienst | offen |
+| T2 | D-2 Stempeln je Abschnitt (zwei Kommen/Gehen je Tag beim geteilten Dienst; Ist ohne Lücke) | M7, K3 | hoch: Ist-Stunden, Konto und Lohn beim geteilten Dienst | gebaut (Abschnitt 4) |
 | T3 | Wachbuch W5-b: Soll-Kontrollintervall (Maske) und Erkennung ausgebliebener Kontrollgänge als Hinweis, standardmäßig aus | M2, K1 | mittel | offen |
 | T4 | Posten: Ausnahmeweg-Karte mit Postennamen | M1 | gering (kosmetisch, Pin) | offen |
 | T5 | `funktionen.json` K1–K4: Blocker „Website-Paketseiten noch Geplanter Umfang“ veraltet | K1–K4 | Doku | nachgeführt (nur Text, „entwickelt“ unverändert) |
@@ -69,6 +69,27 @@ Art der Lücke: **technisch** · **fachliche Abnahme** (Betreiber/Kunde) · **re
 - Bereitschaft: Übernahme ins Stundenkonto WP-22, Opt-out R3, Ruhezeit R4; die Grenzwerte selbst trägt der Kunde mit Grundlage
   (TV/BV, Fundstelle) ein (E-3) — kein allgemeiner gesetzlicher Wert.
 - Geteilte Dienste, Bereitschaft: Lohnexport der Modulzeiten (Fachfragen Lohnexport).
+- Geteilte Dienste (D-2): Soll ein einziges Stempelpaar über die Lücke (Person nicht ausgestempelt) gekürzt oder zur
+  Prüfung gestellt werden? Heute zählt, was gestempelt wurde (keine stille Kürzung) — fachliche Entscheidung des Betreibers.
 - Rotationen: § 99 BetrVG RO-1/RO-2, tagesgenaue Sicht RO-3.
 - Maschinenqualifikationen: BetrSichV/TRBS M2 a/M3 a.
 - Fachliche Abnahme jedes Moduls (Status „vorläufig“ bleibt bis dahin).
+
+## 4 D-2 Stempeln je Abschnitt (W56)
+
+Dunkel hinter dem Modul `geteilterdienst` (wirkt nur gebucht, eingeschaltet, Status vorläufig/freigegeben). Ohne wirkendes
+Modul oder ohne geplanten geteilten Dienst verhält sich `/api/stempeln` unverändert (409 nach dem ersten Paar).
+
+| Teil | Stand | Beleg |
+|---|---|---|
+| Regel `server/lib/modul-stempelabschnitt.mjs` (Name passt zur Modul-Allowlist G10): `zweitesPaar` (zweiter Beginn nur nach vollständigem, unauffälligem erstem Paar am selben Tag; ein begonnenes zweites Paar bleibt beendbar, auch nach dem Abschalten), `erfassungZweiterAbschnitt`; `offenerBeginn` in `zeiterfassung.mjs` (die Rechenkette lädt die Modulregistry nicht) | gebaut | `pruefungen/w56-d2-stempeln-abschnitte.test.js` |
+| `/api/stempeln`: zweites Paar unter `abschnitt2` am Eintrag des Tages (Ort, Ereigniskennung, Offline-Angaben, Kennzeichen wie beim ersten Paar); Idempotenz (`ereignisFinden`), Ende nach Mitternacht beim Vortag (`stempelZiel`); Antwort mit `abschnitt: 2` | gebaut | wie oben (echter Handler, feste Uhr) |
+| Ist-Zeit: Ende des zweiten Paars schreibt `zweiterAbschnitt` an `erfassung`; gültig bleibt bestätigt, überschneidend/über 20 h/Dauer 0/spät offline → `GETEILT_PRUEFEN` (Prüffall, neue Grund-Kennung auch in `ERFASSUNG_GRUND_KENNUNGEN`) | gebaut | wie oben |
+| `istZeitFuer`/`pruefZeitFuer`: zweiter Abschnitt der Ist-Zeit zählt; **Befund behoben:** „wie geplant“ bestätigt (Selbstauskunft) zählte bisher nur den ersten Abschnitt | gebaut | wie oben |
+| Monatsabschluss: offenes zweites Paar ist ein offener Stempel (`offenePunkte`, `laufendAmMonatsletzten`) | gebaut | wie oben |
+| Stempeluhr (`src/stempelvorgang.js`): nach dem ersten Paar „Einstempeln“, danach „Ausstempeln“ für den zweiten Abschnitt; vorläufige Offline-Ereignisse | gebaut | wie oben |
+| Stempelkorrektur der Leitung: zweiter Abschnitt bleibt (vorher verloren), lässt sich angeben oder entfernen (`zweiterAbschnitt`, null); passt er nicht, 422 statt stiller Verlust | gebaut | wie oben |
+| Sicht der Schichtverantwortung im Bereich: `zweiterAbschnitt` wie Beginn und Ende | gebaut | wie oben |
+| Oberfläche der Leitung: Prüffall „zweites Stempelpaar“ mit eigenem Text und zweitem Paar in der Liste; „Offene Stempel“ führt offene/zu prüfende zweite Paare; Korrekturmaske mit „2. Abschnitt Beginn/Ende“ (`ZeitFormular` `zweiter`, `zweiterAusFormular`; leer = entfernen); `stempelKorrektur` schickt `zweiterAbschnitt` | gebaut | wie oben; Nachtrag `stempel-oberflaeche.test.js` (genaue Zeile mit dem neuen Argument) |
+| Ein einziges Paar über die Lücke zählt weiter, was gestempelt wurde (keine stille Kürzung) | bewusst so; fachliche Frage an den Betreiber | — |
+| Planer-Faden (`ERFASSUNG_FADEN_FELDER`) ohne `zweiterAbschnitt`; Intelligence dunkel | bewusst unverändert (feste Feldliste) | — |

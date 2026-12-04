@@ -61,6 +61,7 @@ import { geplanterDienst, BEGINN_GLEICH_ENDE } from "./zeiterfassung.mjs";
 import { regelHinweise, pauseZuLang, uhrDauerAbweichend } from "./zeitregeln.mjs";
 import { gemesseneDauerMin, dauerMinText } from "./istdaten.mjs";
 import { ketteAn } from "./kette.mjs";
+import { zweiterAbschnittLage } from "./schutzpruefung.mjs";
 
 /** Ein Grund sagt, warum — „ok" oder „Test" ist keiner (WP-06, B4). */
 export const KORREKTUR_GRUND_MIN = 10;
@@ -449,7 +450,7 @@ export function zeitumstellungSperre(alt, start, ende, stempel, datum) {
 /**
  * Eine Korrektur prüfen und als Ereignis anhängen.
  * @param {object} m  gespeicherter Betrieb
- * @param {{personId: string, datum: string, start: string, ende: string, grund: string, pause?: number, zeitumstellungAusnahme?: boolean, zeitumstellungGrund?: string}} k
+ * @param {{personId: string, datum: string, start: string, ende: string, grund: string, pause?: number, zeitumstellungAusnahme?: boolean, zeitumstellungGrund?: string, zweiterAbschnitt?: {start: string, ende: string} | null}} k
  * @param {{personId: string|null, name: string|null, rolle: string}} wer
  * @param {Date} jetzt
  * @param {string} id
@@ -490,7 +491,21 @@ export function korrekturAnhaengen(m, k, wer, jetzt, id, opt = {}) {
   const ohnePlan = !planDienst && Array.isArray(stempel.markierungen) && stempel.markierungen.includes("UNGEPLANTER_DIENST");
   const altbestandUngeplant = ohnePlan && objekt(alt) && alt.bestaetigt === true && alt.ungeplant !== true;
   const gleichePause = !pauseGegeben || (objekt(alt) && alt.pause === pause);
-  if (objekt(alt) && alt.bestaetigt && alt.start === start && alt.ende === ende && gleichePause && !altbestandUngeplant)
+  /* W56 D-2: zweiter Abschnitt eines geteilten Dienstes (zweites Stempelpaar). Ohne Angabe bleibt der bisherige an der
+     Ist-Zeit — er muss hinter den neuen ersten passen; angegeben ersetzt er ihn, null entfernt ihn. Nie still verworfen. */
+  const z2Gegeben = !!k && Object.prototype.hasOwnProperty.call(k, "zweiterAbschnitt");
+  const z2Roh = z2Gegeben ? k.zweiterAbschnitt : (objekt(alt) && objekt(alt.zweiterAbschnitt) ? alt.zweiterAbschnitt : null);
+  let zweiterAbschnitt = null;
+  if (z2Roh !== null && z2Roh !== undefined) {
+    const z = objekt(z2Roh) ? { start: z2Roh.start, ende: z2Roh.ende } : null;
+    if (!z || !zweiterAbschnittLage({ start, ende, zweiterAbschnitt: z }))
+      return { status: 422, grund: z2Gegeben
+        ? "Der zweite Abschnitt muss als Beginn und Ende (HH:MM) hinter dem ersten liegen, ohne Überschneidung, höchstens 24 Stunden insgesamt."
+        : `Die Ist-Zeit hat einen zweiten Abschnitt (${String(z2Roh.start)}–${String(z2Roh.ende)}), der nicht hinter den ersten passt — `
+          + "bitte den zweiten Abschnitt mit angeben oder entfernen." };
+    zweiterAbschnitt = z;
+  }
+  if (objekt(alt) && alt.bestaetigt && alt.start === start && alt.ende === ende && gleichePause && !altbestandUngeplant && !z2Gegeben)
     return { status: 409, grund: "Diese Zeit ist schon so bestätigt — nichts zu korrigieren." };
   /* WP-14b (M2): Ein Stempel aus der Herbstnacht, dessen Uhrzeiten nicht zur gemessenen Dauer passen, lässt
      sich nicht „wie gestempelt" bestätigen — dieselben Uhrzeiten ergäben wieder die falsche Dauer. */
@@ -510,8 +525,8 @@ export function korrekturAnhaengen(m, k, wer, jetzt, id, opt = {}) {
   const ereignis = {
     id,
     vorher: objekt(alt) ? { start: alt.start || null, ende: alt.ende || null, bestaetigt: !!alt.bestaetigt,
-      ...(alt.pause !== undefined ? { pause: alt.pause } : {}) } : null,
-    nachher: { start, ende, ...(pauseGegeben ? { pause } : {}) },
+      ...(alt.pause !== undefined ? { pause: alt.pause } : {}), ...(objekt(alt.zweiterAbschnitt) ? { zweiterAbschnitt: alt.zweiterAbschnitt } : {}) } : null,
+    nachher: { start, ende, ...(pauseGegeben ? { pause } : {}), ...(zweiterAbschnitt ? { zweiterAbschnitt } : {}) },
     wer: { personId: wer && wer.personId !== undefined ? wer.personId : null,
       name: (wer && wer.name) || null, rolle: (wer && wer.rolle) || null },
     wann: jetzt.toISOString(),
@@ -540,7 +555,8 @@ export function korrekturAnhaengen(m, k, wer, jetzt, id, opt = {}) {
      Korrektur ohne Marke; WP-14b, M3): Sonst zählte der Tag nie. */
   const erfassung = { start, ende, bestaetigt: true, grund: KORRIGIERT_TEXT, korrigiert: true,
     ...(pauseGegeben ? { pause } : (objekt(alt) && alt.pause !== undefined ? { pause: alt.pause } : {})),
-    ...((objekt(alt) && alt.ungeplant === true) || ohnePlan ? { ungeplant: true } : {}) };
+    ...((objekt(alt) && alt.ungeplant === true) || ohnePlan ? { ungeplant: true } : {}),
+    ...(zweiterAbschnitt ? { zweiterAbschnitt } : {}) };
   /* Auffällig oft korrigiert: Die Leitung bekommt es in der Antwort gesagt. */
   const hinweis = bisher.length + 1 >= KORREKTUR_HINWEIS_AB
     ? `Dieser Stempel wurde jetzt ${bisher.length + 1}-mal korrigiert — bitte prüfen, ob etwas nicht stimmt.` : null;

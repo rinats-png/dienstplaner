@@ -88,6 +88,19 @@ export function heuteBerlin(jetzt = new Date()) {
 export const OFFEN_MAX_MINUTEN = 20 * 60;
 
 /**
+ * Der offene Beginn eines Stempeleintrags: erstes Paar ohne Ende, sonst ein begonnenes zweites Paar am geteilten
+ * Dienst (W56 D-2, `abschnitt2`) — oder null.
+ * @returns {{ start: string, startAm: any, abschnitt: 1|2 } | null}
+ */
+export function offenerBeginn(e) {
+  if (!e || typeof e !== "object" || Array.isArray(e)) return null;
+  if (e.start && !e.ende) return { start: e.start, startAm: e.startAm, abschnitt: 1 };
+  const a2 = e.abschnitt2 && typeof e.abschnitt2 === "object" && !Array.isArray(e.abschnitt2) ? e.abschnitt2 : null;
+  if (e.ende && a2 && a2.start && !a2.ende) return { start: a2.start, startAm: a2.startAm, abschnitt: 2 };
+  return null;
+}
+
+/**
  * Zeitpunkt (ms) einer Berliner Wanduhrzeit „JJJJ-MM-TT" + „HH:MM" — oder null. Die Abbildung (Frühjahrslücke nach
  * vorn, doppelte Herbststunde die spätere) liegt in betriebszeit.mjs (zeitpunktAusWanduhr, WP-ZEIT).
  */
@@ -273,8 +286,9 @@ export function stempelZiel(m, person, art, jetzt = new Date(), geraeteDatum = n
   const gestern = tagePlus(heute, -1);
   const tab = (m && m.einstempeln) || {};
   const eintrag = (d) => tab[`${person.id}|${d}`] || null;
-  const offen = (e) => !!e && !!e.start && !e.ende;
-  const vonGestern = offen(eintrag(gestern)) ? eintrag(gestern) : null;
+  /* Offen ist auch ein begonnenes zweites Paar am geteilten Dienst (W56 D-2, abschnitt2) — sein Ende nach
+     Mitternacht gehört wie beim Nachtdienst zum Vortag. */
+  const vonGestern = offenerBeginn(eintrag(gestern));
   const gesternZuordenbar = !!vonGestern && startZuordenbar(gestern, vonGestern.start, jetzt, vonGestern.startAm);
 
   const markierungen = [];
@@ -480,7 +494,7 @@ export function stempelEreignis(rumpf, eingang = new Date()) {
 
 /**
  * Steht ein Ereignis mit dieser Kennung schon an einem Stempel der Person?
- * @returns {{ schluessel: string, datum: string, art: "start"|"ende", eintrag: object } | null}
+ * @returns {{ schluessel: string, datum: string, art: "start"|"ende", eintrag: object, gesamt?: object, abschnitt?: number } | null}
  */
 export function ereignisFinden(m, personId, id, heute, ereignisTag = heute) {
   if (!id || !m || !m.einstempeln) return null;
@@ -492,6 +506,10 @@ export function ereignisFinden(m, personId, id, heute, ereignisTag = heute) {
     if (datum < ab) continue;
     if (e.ereignisStart === id) return { schluessel: k, datum, art: "start", eintrag: e };
     if (e.ereignisEnde === id) return { schluessel: k, datum, art: "ende", eintrag: e };
+    /* Zweites Stempelpaar am geteilten Dienst (W56 D-2): `eintrag` ist das Paar, `gesamt` der Eintrag des Tages. */
+    const a2 = e.abschnitt2 && typeof e.abschnitt2 === "object" ? e.abschnitt2 : null;
+    if (a2 && a2.ereignisStart === id) return { schluessel: k, datum, art: "start", eintrag: a2, gesamt: e, abschnitt: 2 };
+    if (a2 && a2.ereignisEnde === id) return { schluessel: k, datum, art: "ende", eintrag: a2, gesamt: e, abschnitt: 2 };
   }
   return null;
 }
