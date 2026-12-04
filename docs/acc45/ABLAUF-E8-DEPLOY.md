@@ -8,6 +8,10 @@ Pfade, die nicht schon in den Quellen stehen.
 (F14e, Schritte 3 und 4f), verdeckter Schlüsselweg der Modulprüfung (F14b, Schritt 7), Digest-Vorgabe vorläufig
 ausgesetzt mit Protokollvorlage (F14a, Abschnitt 11), Sicherungen und Klartext-Rückwegsatz (F14c, F14d, Abschnitt 12).
 
+**Nachtrag W113 (04.12.2026):** Stand nach W68 bis zum Kopf von `acc45/steuerung-archiv` in Abschnitt 13: neue Schalter
+(alle aus), ohne Schalter wirksame Änderungen je mit Live-Probe, Rückweg auf `5a1dca7b` je Änderung mit Lücken, Kandidaten
+für `funktionen.json`. Schritt 4h prüft jetzt alle sieben seit live neuen Namen; Schritte 8 und 9 verweisen auf §13.2 und §13.4.
+
 **Quellen:**
 - [E8-ZUGANGSERNEUERUNG-ABLAUF.md](E8-ZUGANGSERNEUERUNG-ABLAUF.md) (kurz **E8**), dazu [BETREIBER-ZUGAENGE-ERNEUERN.md](../BETREIBER-ZUGAENGE-ERNEUERN.md)
 - [BETRIEBSHANDBUCH.md](../BETRIEBSHANDBUCH.md) §4 (**BH**)
@@ -122,7 +126,7 @@ und das ist ALT für den Rückweg.
 | 4e Rückwegsatz | `.vor-<ST>/` als Kopie von `data`, `zustand`, `.env` und `compose.override.yml` bei gestopptem Dienst bzw. aus der Sicherung 4d, unter den Schutzbedingungen aus Abschnitt 12 (F14d: Verzeichnis 700, Dateien 600, nicht öffentlich, zeitlich begrenzt); ALT in `~/letzte-umstellung.txt` (Muster `CENTRIC-STAND.md`). Die verschlüsselte Fassung (`rueckweg-sichern.sh`, SI 2.10 Punkt 7) folgt erst in Schritt 6 (→ W-8). | Der Satz ist vollständig; Größe und Dateizahl stimmen mit dem Original überein | eine Kopie scheitert oder der Platz reicht nicht | Satz neu anlegen; noch nichts gewechselt |
 | 4f Wechsel | Bildverweis in der `.env` bzw. `compose.override.yml` auf das neue Bild setzen; `haertung-pruefen.sh config` (F14e) — nur bei `HAERTUNG OK` weiter, sonst **keine Umschaltung** und Bildverweis zurück; dann `docker compose -f compose.yml -f compose.override.yml up -d --pull never --force-recreate centric-dp-web` ausführen (BS Schritt 3, → W-2, W-3); nach „healthy“ `haertung-pruefen.sh container` | healthy; `haertung-pruefen.sh container` meldet `HAERTUNG OK`; die laufende Bild-ID ist das neue Bild; Prüfungen aus BS Schritt 3 („Danach prüfen“): `/gesund` `{"status":"ok"}`, Startseite 200, Log ohne Fehler, Caddy-Log ohne Fehler | nicht healthy innerhalb der Wartezeit (DA Schritt 7: mindestens 90 s), `haertung-pruefen.sh container` weicht ab, ein 5xx, Fehler im Log | **R0** `./abschalten.sh` (BH §4), dann Rückweg: `.env`/`compose.override.yml` aus `.vor-<ST>` und ALT `5a1dca7b` starten; `data/` und `zustand/` bleiben (AL §4: ALT verträgt beide) |
 | 4g Sicherung danach | wie 4d; `CENTRIC_PROD_IMAGE` auf das neue Bild setzen (DD §8). Unmittelbar danach die Wiederherstellungsprobe (`wiederherstellung-probe.sh`, SI) auf diesen Snapshot: das ist die verschlüsselte Ersatzsicherung für `data` (F14d, Abschnitt 12) | Exit 0, `bild` = neue Bild-ID; die Probe endet mit Exit 0 | Exit ≠ 0 | Ursache klären; das Bild läuft weiter; `.vor-<ST>` bleibt |
-| 4h Schalter | `.env` gegen `docs/acc45/RELEASE-SCHALTER.json` lesen; AL §3 | kein `schalter-aus` an; `CENTRIC_KONTOWIEDERHERSTELLUNG` aus; die beiden neuen Namen fehlen | ein neuer Schalter steht auf an | Zeile entfernen, Container neu erzeugen |
+| 4h Schalter | `.env` gegen `docs/acc45/RELEASE-SCHALTER.json` lesen; AL §3 und §13.1 dieses Blatts (W113) | kein `schalter-aus` an; `CENTRIC_KONTOWIEDERHERSTELLUNG` aus; die sieben seit live neuen Namen aus §13.1 fehlen in der `.env` ganz (die Härtungs-Sollliste kennt sie, `haertung-pruefen.sh config` würde einen gesetzten Namen also **nicht** melden) | ein neuer Name steht in der `.env`, gleich mit welchem Wert | Zeile entfernen, Container neu erzeugen |
 
 Für den Rückweg gelten die Einschränkungen aus AL §4 („Nicht sicher oder mit Einschränkung“). Ein Rückweg setzt `zustand/` nie
 zurück.
@@ -159,7 +163,7 @@ zurück.
 
 | | |
 |---|---|
-| **Was** | LP §2 (Zugang), §3 (Datenschutz und Betrieb), §4 (Branchenmodule, verweist auf Schritt 7) und §6 (Prüfung und Planer). Je Schritt gilt die dort genannte Rolle. Der Probealarm B8 läuft nur nach Absprache mit BE (`werkzeug/alarm-probe.mjs`: ohne `--senden` ein Trockenlauf). |
+| **Was** | LP §2 (Zugang), §3 (Datenschutz und Betrieb), §4 (Branchenmodule, verweist auf Schritt 7) und §6 (Prüfung und Planer), dazu die Proben der ohne Schalter wirksamen Änderungen in §13.2 dieses Blatts (W113). Je Schritt gilt die dort genannte Rolle. Der Probealarm B8 läuft nur nach Absprache mit BE (`werkzeug/alarm-probe.mjs`: ohne `--senden` ein Trockenlauf). |
 | **Erwartung** | Je Zeile das in LP genannte Ergebnis. Der Beleg folgt LP §7: Image, Uhrzeit UTC, Rolle und Ergebnis in einem Satz, ohne Codes. |
 | **Abbruch** | Ein Ergebnis weicht ab. Dann wird die Zeile nicht als geprüft gewertet, und KO meldet den Befund. |
 | **Rückweg** | Angelegte Prüfbetriebe entfernen (LP Grundregeln). |
@@ -168,7 +172,7 @@ zurück.
 
 | | |
 |---|---|
-| **Was** | Nur mit dem Beleg aus Schritt 8 in `docs/kennzahlen/funktionen.json` `live` bzw. `geprueft` setzen. `live` heißt: im Image **und** produktiv konfiguriert. Lokale Prüfungen stehen nur im Beleg. Danach `node werkzeug/kennzahlen.mjs schreiben`, `node werkzeug/kennzahlen.mjs pruefen` und `npx vitest run pruefungen/kennzahlen.test.js`. |
+| **Was** | Nur mit dem Beleg aus Schritt 8 in `docs/kennzahlen/funktionen.json` `live` bzw. `geprueft` setzen; die Kandidaten stehen in §13.4 (W113). `live` heißt: im Image **und** produktiv konfiguriert. Lokale Prüfungen stehen nur im Beleg. Danach `node werkzeug/kennzahlen.mjs schreiben`, `node werkzeug/kennzahlen.mjs pruefen` und `npx vitest run pruefungen/kennzahlen.test.js`. |
 | **Erwartung** | `pruefen` endet mit Exit 0, und der Test ist grün. Der Block in `docs/CENTRIC-FUNKTIONEN.md` ist erneuert. |
 | **Abbruch** | Ein Eintrag ohne Beleg. Der Pin des Tests (34 `umsetzung`) kann sich nur über eine Betreiberentscheidung ändern, nicht über einen Live-Beleg. |
 | **Rückweg** | Den Commit zurücknehmen. Die Kennzahlen sind nur Dokumentation. |
@@ -303,3 +307,159 @@ eine Sicherung mit allen Nachweisen.
   schlüssel K aus Schritt 6 besteht (SI 2.10 Punkt 7, S6 C.3).
 - **Keine Löschung ohne** Sicherungsnachweise (4g mit Probe, `pruefen --gegen` Exit 0) **und ohne Freigabe des Betreibers.**
   Die Löschvorschau geht als Vorlage an BE; gelöscht wird erst nach seiner Freigabe, mit Vermerk im Deploy-Protokoll.
+
+## 13. Nachtrag W113: Stand nach W68, Live-Proben, Rückweg, Kennzahlen
+
+Stand 04.12.2026, Kopf von `acc45/steuerung-archiv` @ `f5d2bcb2` (Zweig `w113/auslieferung`). AL §1–§4 bewertet den Stand
+von W68 (`32ae85e8`). Dieser Abschnitt ergänzt alles, was danach bis zum Kopf kam: W71 bis W109. Seit live `5a1dca7b` sind das
+291 Commits, davon 188 ohne Merges. `package-lock.json` ist unverändert, das Ablageformat ebenfalls (`ablage.mjs`,
+`sitzungen.mjs`, `schluesselepoche.mjs`, `widerrufbuch.mjs`, `kontowiderrufbuch.mjs` und `zweifaktor.mjs` sind bytegleich;
+`teilweg.mjs` hat nur zwei weitere Serverfelder in `NUR_SERVER`). Steht beim Bau (4a) ein späterer Kopf an, wird dieser
+Abschnitt vorher nachgezogen. `pruefungen/w113-auslieferung.test.js` prüft Namen, Klassen, Proben, Rückweg und Liste.
+W110 (Kopfband als Glas beim Scrollen) ist seit `2c43cb3f` auf `acc45/steuerung-archiv` (Nachtrag W114); die Probe W110
+in §13.2 gilt damit. **Nicht** im Stand: W111 (Anordnung 12 und 28) liegt im Opus-Review.
+
+### 13.1 Neue Schalter seit live — alle bleiben aus
+
+Ermittelt mit `git grep CENTRIC_` in `server/`, `server.mjs` und `src/` beider Stände: genau sieben neue Namen. Das Register
+`RELEASE-SCHALTER.json` hat jetzt 113 Einträge (38 `schalter-aus`, 3 `standard-an`, 3 `sicher-aktiv`, 1 `freigabepflichtig`,
+68 `konfiguration`). Kein neuer Name gehört in die `.env` (Schritt 4h).
+
+| Name | Klasse | Live | Wirkung, wenn an (Quelle) | Ohne Eintrag |
+|---|---|---|---|---|
+| `CENTRIC_LOHN_FREIGABE_PERSON` | `schalter-aus` | **aus** | Einzelrecht Lohnfreigabe für eine Planung (S7/W52, AL §1.1) | fünf Lohnfreigabe-Routen 404, Karte in „Selbststarts“ fehlt |
+| `CENTRIC_KONTOWIEDERHERSTELLUNG_VERTRETUNG` | `schalter-aus` | **aus** | hinterlegte Vertretung (E7-W, AL §1.2), nur mit der Kontowiederherstellung | `/api/vertretung/*` 404 |
+| `CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE` | `schalter-aus` | **aus** | Planwirkung der Schichtmodelle je `<raum>/<betrieb>=JJJJ-MM-01` (W71 P6 (1)) | Planwirkung in keinem Betrieb (fail-closed) |
+| `CENTRIC_KALENDER_UMSTELLUNG` | `schalter-aus` | **aus** | Umstellung der Kalender-Altfeeds, `GET /kalender/umstellung` (W80 F6) | Altfeeds liefern wie bisher |
+| `CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE` | `schalter-aus` | **aus** | Stichtag der Altfeed-Sperre je Betrieb, frühestens 01.02.2027 (W80 F6) | kein Stichtag, nichts gesperrt |
+| `CENTRIC_BERICHTIGUNG_NACHTRAG` | `schalter-aus` | **aus** | Berichtigung nach Art. 16 als Nachtrag, `POST /api/modul-berichtigung` (W81/W86 F9) | Route 404, Ausnahmeweg überschreibt wie bisher |
+| `CENTRIC_TARIFWECHSEL_ZUSTIMMUNG` | `schalter-aus` | **aus** | Tarifwechsel nur mit Zustimmung ab Folgemonat, `POST /api/tarifwechsel` (W85/W89 F2) | Route 404, Betreiber ändert den Tarif wie bisher |
+
+Bereits live bekannte Schalter mit neuer Wirkung (bleiben aus): `CENTRIC_LOHNARTEN_EDITOR` (W71 S6, Zuschlagsregeln mit
+Serververlauf), `CENTRIC_SELBSTSTART_PERSONENGEBUNDEN` (W74, LP §2 Z14).
+
+### 13.2 Ohne Schalter wirksam — Live-Probe je Änderung
+
+Nur in synthetischen Prüfbetrieben (z. B. „Prüfbetrieb W113“ mit erfundenen Namen), keine echten Kundendaten; am Ende
+entfernen (LP Grundregeln, Z18). Beleg wie LP §7: Image, Uhrzeit UTC, Rolle, Ergebnis in einem Satz, ohne Codes. Rollen wie
+LP: BE, KO, VW, OL, PL, MA, Host. Hinweis für alle F4-Proben: In einem frisch angelegten Prüfbetrieb ist **jede** Person
+jünger als 30 Tage. Über die Zeit einer Leitung kann dort deshalb niemand entscheiden (`ENTSCHEIDENDE_NEU`); das ist erwartet.
+
+| Nr | Änderung | Rolle | Schritt | Erwartung |
+|---|---|---|---|---|
+| F4 | Selbstkorrektur gesperrt (W78, W82) | OL | Prüfbetrieb W113, persönlicher Code der Leitung (Einladung angenommen): eigene gestempelte Ist-Zeit über „Zeit korrigieren“ ändern | 403 `SELBSTKORREKTUR` mit „Die eigene Arbeitszeit korrigiert oder genehmigt eine andere Person.“; die Ist-Zeit ist unverändert |
+| F4 | alte entscheidende Person (30 Tage) | OL, MA | Prüfbetrieb W113: eine zweite Leitung entscheidet über den Korrekturantrag der ersten; Gegenprobe: dieselbe Leitung korrigiert die Zeit einer Beschäftigten | erst 403 `ENTSCHEIDENDE_NEU`, nichts geändert; Gegenprobe 200 |
+| F1 | Monatsabschluss nur durch eine eindeutige Person (W79) | BE, OL | Prüfbetrieb W113: Prüfmonat abschließen, zuerst mit einem Leitungszugang ohne Person (von BE in der Konsole ausgestellt, vor der Einladung), dann mit dem persönlichen Code | erst 403 — schon bei der Anmeldung „Ihr Zugang ist keiner Person zugeordnet.“ (E-D1, W117 gemessen) oder beim Abschluss `ABSCHLUSS_PERSON_FEHLT` „… Es wurde nichts geändert.“; dann Abschluss mit Namen im Verlauf |
+| F13 | Rücksicherung dreht keine Ist-Zeit zurück (W94) | OL, MA | Prüfbetrieb W113: Server-Sicherung anlegen (B5); danach stempelt MA einen Tag; dann die Sicherung zurückspielen | Plan wie in der Sicherung, die neue Ist-Zeit bleibt; Betriebsprotokoll „… Ist-Zeit(en) aus dem aktuellen Stand behalten“ |
+| F15 | Rücksicherung schützt die Betriebsfolge (W87) | OL | Prüfbetrieb W113 mit Schichtfolge und mindestens einer zugeordneten Person: Sicherung; dann Zykluslänge oder Anker der Betriebsfolge ändern; dann die Sicherung zurückspielen | 409 `WIEDERHERSTELLEN_BETRIEBSFOLGE`, nichts zurückgespielt; den Ausnahmeweg Datenrettung nicht benutzen |
+| F16 | Altfeeds fragen das Widerrufbuch (W87, auch ohne Schalter) | PL | Prüfbetrieb W113: eigenen Kalender-Feed einrichten und im Kalenderprogramm abrufen | 200 mit ICS. Ein Altfeed (vor WP-24) lässt sich nicht synthetisch anlegen; 404 nach Rücksicherung und 503 bei nicht prüfbarem Buch sind nur lokal belegt (`w87-f16-kalender-altlinks`) |
+| F7 | Ampel bei nicht festgelegtem Bedarf neutral (W79, W80) | OL | Prüfbetrieb W113: einen Dienst ohne Bedarf einteilen; Start (Kachel „Nächste 7 Tage“), Übersicht Besetzung und Prüfung öffnen | neutral grau mit „Bedarf nicht festgelegt“, nie grün oder „erfüllt“; ein unterbesetzter Dienst mit Bedarf bleibt Warnung |
+| A-6 | Mindestgruppe der BR-Auswertung (W75) | OL | Prüfbetrieb W113: Mindestgruppe auf 4 setzen (wie LP §6 R6) | 422 `KLEINGRUPPE_UNGUELTIG`, nichts gespeichert |
+| F14e | Härtungsprüfung im Deploy (W88, W96) | KO + Host | Schritte 3 und 4f: `haertung-pruefen.sh config` vor und `container` nach „healthy“ | je `HAERTUNG OK`; kein Wert der Umgebung in der Ausgabe |
+| W103 | Kopfband: Datum bzw. Monat als Pille im Seitenkopf | OL | Prüfbetrieb W113: Start, Monatsplan und Abrechnungsdaten öffnen, hell und dunkel; Monat wechseln | Datum bzw. Monat als Pille im Seitenkopf; Monatswechsel wie bisher; keine Konsolenfehler |
+| W110 | Kopfband als Glas erst beim Scrollen (nur wenn W110 im Bild-Commit) | OL | Prüfbetrieb W113: Monatsplan öffnen und scrollen; dann mit „Transparenz reduzieren“ im System | oben ohne Glas, nach etwa 24 px mit Glas; bei reduzierter Transparenz fester Grund. Fehlt W110 im Bild: Zeile entfällt |
+| Z11 | Warnung bei mehr als einem Betreibercode (W71, ohne Schalter; nur `/lage` und Betreiberkonsole, nie `/gesund`) | BE | Betreiberkonsole „Selbststarts“ mit dem einen personengebundenen Betreibercode öffnen | genau 1 aktiv, kein Hinweis. Keinen zweiten Betreibercode zum Prüfen anlegen (E-8, kein zweiter Betreiberzugang); die Warnung bei mehr als einem ist nur lokal belegt (`w71-z11-betreibercodes`) |
+| 13.1 | neue Wege bleiben dunkel | BE, OL, PL | `POST /api/tarifwechsel` (BE, Zielbetrieb Prüfbetrieb W113); im Prüfbetrieb W113 `POST /api/modul-berichtigung` (OL) und `GET /kalender/umstellung` (PL) | jeweils 404; nichts angelegt |
+
+Lokal belegt sind alle Zeilen durch `w78-f4-selbstkorrektur`, `w79-f1-abschluss-platzhalter`, `w92-f13-nachweis`,
+`w87-f15-betriebsfolge`, `w87-f16-kalender-altlinks`, `w79-f7-bedarf-offen`, `w80-f7-rest`, `w75-kleingruppe-schreibweg`,
+`w88-f14e-haertung`, `w71-z11-betreibercodes`, `w103-kopf-datum` und `w110-kopfband`. Diese Belege zählen nicht als Live-Prüfung.
+
+### 13.3 Rückweg auf `5a1dca7b` je Änderung
+
+Annahme wie AL §4: ALT `5a1dca7b` startet auf `data/` und `zustand/` von NEU; Schalter wie live. Werkzeug
+`werkzeug/datenvertraeglichkeit.mjs` (W68, seit W114 mit F1, F13/F15, F16 und A-6). Läufe am 04.12.2026 auf dem Stand
+`w114/rueckweg-luecken` (Basis `f5d2bcb2`; `live` und `aus` am 04.12.2026 erneut auf `w117/opus-rest`), `NODE_ENV=production`, Lenovo (WSL2), Node 24, ALT als `git archive 5a1dca7b` mit
+verlinkten `node_modules`, Wegwerfablage und Wegwerf-`zustand/`. Ein **Rückweg-Risiko** zählt nicht als Fehlschlag. Es heißt:
+ALT kann eine Regel des neuen Stands nicht halten. Jedes Risiko steht mit Namen in der Ergebniszeile.
+
+- `live`: bestanden 201 · fehlgeschlagen 0 · übersprungen 0; Rückweg-Risiken 5 (W117, mit F1 für den Leitungszugang ohne
+  Person; vorher 198)
+- `vierAugen`: bestanden 212 · fehlgeschlagen 0 · übersprungen 0; Rückweg-Risiken 5 (Lauf W114, in W117 nicht wiederholt)
+- `vollNeu`: bestanden 213 · fehlgeschlagen 0 · übersprungen 0; Rückweg-Risiken 5 (Lauf W114, in W117 nicht wiederholt)
+- `aus`: bestanden 186 · fehlgeschlagen 0 · übersprungen 3; Rückweg-Risiken 4 (W117; vorher 183). Übersprungen ist F1 für den
+  Platzhaltercode in drei Phasen, weil es ohne `CENTRIC_SELBSTSTART` keinen gibt; deshalb fehlt auch das F1-Risiko. F1 für den
+  Leitungszugang ohne Person läuft auch hier (W117).
+
+Zum Vergleich: W113 mit dem Profil `live` vor W114: 167; W68 auf `32ae85e8`: 136. In allen Läufen gab es keine Antwort 5xx
+und keinen Absturz, und kein Live-Schalter wurde geändert.
+
+**Gemessene Rückweg-Risiken (W114).** Diese Regeln des neuen Stands hält ALT nicht:
+- **F13**: Eine Rücksicherung über das Produkt in ALT **entfernt eine ungestempelte Ist-Zeit**, die nach der Sicherung erfasst
+  wurde. Eine gestempelte Ist-Zeit, die Stempel selbst, Abschlüsse, Lohnexport und die neuen Felder (Fassungen, Mindestgruppe,
+  `angelegtAm`, `selbstfreigabe`) behält ALT.
+- **F15**: ALT spielt eine andere Betriebsfolge (Anker) aus der Sicherung still zurück und antwortet nicht mit 409.
+- **F1**: ALT nimmt den Monatsabschluss über den Platzhaltercode der Planung an (200). NEU liest diesen Abschluss danach und
+  weist den Platzhalter wieder ab. Ein Leitungszugang ohne Person (W117, in allen Profilen gemessen) ist **kein** Risiko: ALT
+  und NEU öffnen dafür schon keine Sitzung (E-D1, Anmeldung 403 „Ihr Zugang ist keiner Person zugeordnet.“).
+- **F16**: ALT liefert einen bereinigten Altlink wieder aus (200), wenn eine Rücksicherung des Hosts ihn zurückgebracht hat.
+  Das Sperrbuch `zugang-widerrufe.json` lässt ALT unverändert. Danach sperrt NEU den Link wieder (404) und entfernt den Eintrag,
+  auch ohne Schalter und auch nach dem Zurückspielen der Sicherung.
+- **F16, Fenster zwischen Stichtag und Bereinigung (W117)**: ALT kennt die Stichtagssperre der Altfeeds nicht (W80 F6, in
+  `5a1dca7b` gibt es `CENTRIC_KALENDER_UMSTELLUNG` nicht). Ab dem Stichtag eines Betriebs sperrt NEU dessen Altlinks (404), die
+  Einträge bleiben aber bis zur Bereinigung 90 Tage danach in der Ablage. Läuft in diesem Fenster ALT, liefert ALT **jeden**
+  gesperrten Altlink wieder aus (200), auch ohne Rücksicherung.
+- **A-6**: ALT speichert eine Mindestgruppe unter 5 (3). NEU liest sie fail-closed (wirksam 5) und weist neue ungültige Werte
+  wieder ab (422).
+
+Daraus folgt für den Rückweg: **keine Rücksicherung über das Produkt** (F13, F15). Kein Abschluss über Platzhaltercodes; die
+Leitung schließt mit ihrem persönlichen Code ab (F1). Keine Host-Rücksicherung der Ablage, solange ALT läuft (F16). Die
+Mindestgruppe nicht ändern (A-6).
+
+**Pflicht ab dem ersten wirksamen Stichtag** (F16): Solange ALT läuft, sperrt Caddy `/kalender/feed/*` mit 404. Kurzanleitung,
+hier nicht ausführen: in der Site von `app.centric-dienstplanung.de` (`/opt/proxy/sites/…caddy`, Vorlage
+`deploy/caddy/Caddyfile.vorlage`) vor `reverse_proxy` einfügen
+
+```
+	@altfeed path /kalender/feed/*
+	respond @altfeed 404
+```
+
+dann Caddy neu laden (Konfiguration vorher mit `caddy validate` prüfen). Das sperrt während des Rückwegs auch die neuen Feeds;
+nach dem erneuten Deploy von NEU die beiden Zeilen entfernen und Caddy neu laden. Alternative: ab dem ersten wirksamen Stichtag
+kein Rückweg auf `5a1dca7b`. Größe heute: **null**. Die Kalender-Umstellung ist live aus, `CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE`
+nennt keinen Betrieb, und ein Stichtag kann frühestens am 01.02.2027 liegen (`KALENDER_UMSTELLUNG_FRUEHESTENS`). Also ist kein
+Altlink gesperrt, und das Sperrbuch ist leer.
+
+| Nr | Änderung | Daten nach Rollback | Lücke |
+|---|---|---|---|
+| F4 | Selbstkorrektur, alte entscheidende Person, Rollenwechsel (W82) | keine neuen Felder; ALT nimmt die Selbstkorrektur wieder an (200, Kennzeichen `selbstfreigabe`), NEU zählt sie beim nächsten Abschluss; `person.angelegtAm` (W82 setzt es beim Wechsel in Leitung oder Planung neu) behält ALT ungelesen. W68-Werkzeug Phasen 1–4 | während des Rückwegs keine Sperre; betroffene Monate nach dem erneuten Deploy in NEU wiederöffnen und abschließen |
+| F1 | Abschluss nur durch eine Person | keine neuen Felder; ALT nimmt einen Abschluss über den Platzhaltercode der Planung wieder an (W114 gemessen, 200); einen Leitungszugang ohne Person lassen ALT und NEU nicht anmelden (W117 gemessen, E-D1) | Rückweg-Risiko: ein in ALT so gesetzter Abschluss bleibt; NEU liest ihn und weist den Platzhalter danach wieder ab (403 `ABSCHLUSS_PERSON_FEHLT`) |
+| F13, F15 | Rücksicherung: Ist-Zeiten bleiben, Betriebsfolge geschützt; Datenrettungsfreigabe (W78 P6 (5), W96) | keine neuen Felder; ALT liest die Sicherung von NEU und spielt sie ohne Absturz zurück; gestempelte Ist-Zeit, Stempel, Abschlüsse, Lohnexport und neue Felder bleiben (W114) | Rückweg-Risiko: ALT entfernt eine nach der Sicherung erfasste ungestempelte Ist-Zeit und setzt den Anker still zurück. Regel: während des Rückwegs keine Rücksicherung über das Produkt; NEU schützt danach wieder (Ist-Zeit bleibt, 409 `WIEDERHERSTELLEN_BETRIEBSFOLGE`) |
+| F16 | Altfeeds fragen das Widerrufbuch | Sperrnachweise `feed:<sha256>` in `zugang-widerrufe.json` entstehen erst 90 Tage nach einem Stichtag (live keiner); ALT lässt das Buch unverändert (W114) | Rückweg-Risiko: ALT liefert einen zurückgesicherten, bereinigten Altlink wieder aus; NEU sperrt ihn danach wieder (404) und entfernt ihn. Keine Host-Rücksicherung, solange ALT läuft. Zwischen Stichtag und Bereinigung liefert ALT jeden gesperrten Altlink aus, auch ohne Rücksicherung: ab dem ersten wirksamen Stichtag Caddy-Sperre oder kein Rückweg (oben, W117); heute null |
+| Z11 | Warnung bei mehr als einem Betreibercode | nur Anzeige in `/lage` und Konsole, keine Daten | keine; ALT zeigt die Warnung nicht |
+| F7 | Ampel ohne Bedarf neutral | nur Rechenlogik und Oberfläche, keine Daten | ALT zeigt Bedarf 0 wieder als erfüllt (fachlich falsch, kein Datenverlust) |
+| A-6 | Mindestgruppe `einstellungen.kleingruppeK` | ein Wert aus NEU (7) übersteht Rücksicherung und PUTs von ALT; ALT nimmt wieder jeden Wert an (W114: 3 gespeichert) | Rückweg-Risiko: der ungültige Wert bleibt gespeichert; NEU liest ihn fail-closed (wirksam 5) und weist neue ungültige Werte ab |
+| F14e | Härtungsprüfung | nur Deploy-Skripte, keine App-Daten; `ruecksprung.sh` prüft `config` selbst | keine: die Namen der alten `.env` sind eine Teilmenge der Sollliste |
+| W103, W110 | Kopfband | nur Oberfläche | keine; ALT zeigt die alte Kopfzeile |
+| P6 (4) | Fassungen der Schichtmodelle (W83), über den live eingeschalteten Pflegeweg | `schichtmodellFassungen` am Betrieb: ALT behält das unbekannte Betriebsfeld bei PUT, Teilweg und Modelländerung und liefert es nicht aus (`w83-p6-fassungen-alt`, Werkzeug Phasen 2–4) | ALT plant künftige Monate nur nach der Grundfassung; ändert ALT die Zykluslänge, meldet NEU die Fassung als ungültig, bis die Leitung sie anpasst |
+| 13.1 | die sieben neuen Schalter (`CENTRIC_LOHN_FREIGABE_PERSON`, `CENTRIC_KONTOWIEDERHERSTELLUNG_VERTRETUNG`, `CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE`, `CENTRIC_KALENDER_UMSTELLUNG`, `CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE`, `CENTRIC_BERICHTIGUNG_NACHTRAG`, `CENTRIC_TARIFWECHSEL_ZUSTIMMUNG`) | alle aus: es entstehen keine `lohnfreigabe-widerruf.json`, `vertretung:*`, `schichtmodellWirkungNachweis`, `modulBerichtigungen` und `tarifVerlauf` | keine, solange aus. Wird einer später eingeschaltet, braucht der Rückweg eine eigene Bewertung (Muster AL §4 zum Einzelrecht); Tarif- und Berichtigungsdaten deckt das Werkzeug nicht ab |
+
+Lücken insgesamt: Das W68-Werkzeug deckt seit W114 alle ohne Schalter wirksamen Datenregeln ab. Offen sind nur die
+gemessenen Rückweg-Risiken oben. Ein Rückweg verliert keine Daten aus NEU; er setzt aber für seine Dauer die alten Regeln
+wieder in Kraft (wie AL §4). Einzige Ausnahme: eine Rücksicherung über das Produkt während des Rückwegs entfernt ungestempelte
+Ist-Zeiten. Deshalb gilt die Regel „keine Rücksicherung über das Produkt“.
+
+### 13.4 Kandidaten für `funktionen.json` (Schritt 9)
+
+`docs/kennzahlen/funktionen.json` wird jetzt nicht geändert. Nach erfolgreicher Probe setzt KO in Schritt 9 nur die genannte
+Spalte, mit Beleg. Die Spaltenbeschreibung `spalten.live` nennt noch das Image `0ed91cc`; KO zieht sie mit dem ersten Eintrag
+auf das neue Bild nach.
+
+| Nr | Funktion | Ziel | Probe |
+|---|---|---|---|
+| Z9 | Betreiber-Anmeldung mit 2FA | `live` ja, `geprueft` ja | Schritte 1–3 und LP §2 Z9 |
+| Z12 | Verwalterschlüssel, Übersicht, Bindung | `geprueft` ja | LP §2 Z12 |
+| Z13 | Umgebungsbericht „betriebsbereit“ | `geprueft` ja | LP §2 Z13 |
+| Z15 | Betreiberkonsole | `geprueft` ja | LP §2 Z15 |
+| Z16 | Rechnungen, Tarife, Rechner | `geprueft` ja | LP §2 Z16 und §13.2 Zeile 13.1 (Tarifwechsel 404) |
+| Z18 | Datenraum löschen | `geprueft` ja | LP §2 Z18 (Aufräumen des Prüfbetriebs W113) |
+| B4 | Sicherung außer Haus mit Sicherungsschlüssel | `geprueft` ja | LP §3 B4 |
+| B6 | Host-Sicherung | `geprueft` ja | 4g mit Wiederherstellungsprobe und Schritt 6 (BE-3/S-6) |
+| B8 | Überwachung mit externem Alarm | `live` ja, `geprueft` ja | LP §3 B8 (Webhook aus E-8, Probealarm nach Absprache) |
+| B9 | Betriebslage | `geprueft` ja | LP §3 B9 |
+| B10 | Speicherlage | `geprueft` ja | LP §3 B10 |
+| D14 | Neues Design der Anwendung | `geprueft` bleibt teilweise, Beleg ergänzen | §13.2 W103 (und W110, wenn im Bild) |
+
+Zusätzlich die Branchenmodule M1–M12 und Pakete K1–K4: `geprueft` je Modul erst nach Schritt 7 (MP), `live` bleibt
+„teilweise“ (E-6). R1, R8, S4 und B5 sind schon „ja“; die Proben F7, F4, F1 und F13/F15 ergänzen dort nur den Beleg.

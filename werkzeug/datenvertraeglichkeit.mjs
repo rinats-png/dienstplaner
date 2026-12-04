@@ -37,6 +37,24 @@
    persönlicher Zugang mit zweitem Faktor ≥ 30 Tage; nach Phase 1 in der Wegwerfablage vordatiert, wie
    pruefungen/entscheidende-alt.mjs). Geprüft wird weiter: die Kennzeichen überstehen ALT→NEU→ALT→NEU, NEU zählt sie im Abschluss.
 
+   W114 (Rückweglücken): ALT 5a1dca7b auf Daten des neuen Stands, je Regel ohne Schalter:
+     F1      NEU weist den Abschluss über den Platzhaltercode der Planung (Selbststart aus ALT) ab (Phase 2 und 4); ALT
+             nimmt ihn an → Rückweg-Risiko (Phase 3). Ohne CENTRIC_SELBSTSTART (Profil aus): übersprungen.
+             W117: ebenso für einen Leitungszugang ohne Person (BE über /api/zugaenge, Betrieb basis, Monat 2026-08) —
+             in allen Profilen. Gemessen: ALT und NEU öffnen dafür schon keine Sitzung (E-D1, 403 bei der Anmeldung).
+     F13/F15 NEU legt über das Produkt eine Sicherung an, ändert danach Ist-Zeit und Anker der Betriebsfolge; ALT spielt
+             sie zurück (Phase 3): kein Absturz, Stempel, Abschlüsse und neue Felder bleiben; Ist-Zeit und Anker werden
+             gemessen (Rückweg-Risiko, wenn zurückgedreht). Phase 4: NEU auf den ALT-Daten — Ist-Zeit bleibt, andere
+             Betriebsfolge 409 WIEDERHERSTELLEN_BETRIEBSFOLGE.
+     F16     Feed der Beschäftigten aus ALT als Altfeed (ohne Herkunft); nach Phase 2 bereinigt ihn der Datenschutzlauf
+             des neuen Stands (altlinksBereinigen, Sperrnachweis in zustand/zugang-widerrufe.json), eine Host-Rücksicherung
+             bringt den Eintrag zurück. Phase 3: ALT liefert ihn aus? (Rückweg-Risiko); ALT lässt das Sperrbuch unverändert.
+             Phase 4 und 5: NEU sperrt (404) und entfernt den Eintrag, auch nach dem Zurückspielen der Sicherung.
+     A-6     NEU: Mindestgruppe 4 → 422 KLEINGRUPPE_UNGUELTIG, 7 gespeichert; ALT behält 7 und nimmt 3 an (Rückweg-Risiko);
+             NEU liest 3 fail-closed (≥ 5) und weist neue ungültige Werte wieder ab.
+   Ergebnis: bestanden · fehlgeschlagen · übersprungen · Rückweg-Risiken (zusammenfassung). Risiken sind kein Fehlschlag,
+   werden aber immer mit Namen ausgegeben.
+
    Je Phasenwechsel: keine Datei verschwindet (Ablage und Zustand), Start ändert keine Raum-/Kontodatei, Lesen ohne
    Verlust, keine Antwort 5xx.
 
@@ -91,6 +109,19 @@ export const PROFILE = Object.freeze({ aus: {}, live: LIVE_SCHALTER, vierAugen: 
   /* vierAugen + Einzelrecht-Schalter: NEU hält den Zugang an jeder Abschlussaktion fest (wer.zugang) und legt das
      Widerrufbuch lohnfreigabe-widerruf.json in zustand/ an — ALT findet es beim Rückweg vor (ALT kennt den Namen nicht). */
   vollNeu: { ...LIVE_SCHALTER, CENTRIC_LOHN_ZWEITE_FREIGABE: "true", CENTRIC_LOHN_FREIGABE_PERSON: "true" } });
+
+/** W114: Ergebniszeile. Ein Rückweg-Risiko (ALT kann eine Regel des neuen Stands nicht halten) zählt weder als bestanden
+    noch als fehlgeschlagen, steht aber immer mit Namen in der Zeile; übersprungene Prüfungen stehen mit Grund in der Zahl.
+    @param {{ profil: string, modus: string, ergebnisse: { phase: string, name: string, ok: boolean }[],
+      risiken: { phase: string, name: string }[], uebersprungen: { phase: string, name: string, grund: string }[] }} o */
+export function zusammenfassung({ profil, modus, ergebnisse, risiken, uebersprungen }) {
+  const bestanden = ergebnisse.filter((x) => x.ok).length, fehl = ergebnisse.filter((x) => !x.ok);
+  const liste = (l, f) => (l.length ? ` (${l.map(f).join("; ")})` : "");
+  const text = `Ergebnis (Profil ${profil}, ${modus}): bestanden ${bestanden} · fehlgeschlagen ${fehl.length}${liste(fehl, (x) => `${x.phase}: ${x.name}`)}`
+    + ` · übersprungen ${uebersprungen.length}${liste(uebersprungen, (x) => `${x.phase}: ${x.name} — ${x.grund}`)}`
+    + ` · Rückweg-Risiken ${risiken.length}${liste(risiken, (x) => `${x.phase}: ${x.name}`)}`;
+  return { text, exit: fehl.length ? 1 : 0 };
+}
 
 /* ------------------------------- Aufruf ---------------------------------- */
 
@@ -171,13 +202,13 @@ async function hauptlauf() {
       const text = await a.text();
       if (a.status === 429 && versuch < 4) {
         const s = Math.min(120, Math.max(1, Number(a.headers.get("retry-after")) || 30));
-        console.log(`  (Bremse auf ${pfad}: ${s} s warten)`);
+        console.log(`  (Bremse auf ${sauber(pfad)}: ${s} s warten)`);
         await new Promise((r) => setTimeout(r, s * 1000));
         continue;
       }
       if (a.status >= 500) status5xx.push(`${stand} ${methode} ${pfad} ${a.status} ${sauber(text)}`);
       let d = {}; try { d = JSON.parse(text); } catch { /* kein JSON */ }
-      if (d && typeof d === "object") { merken(d.token); merken(d.zugangscode); merken(d.geheimnis); merken(d.nachweis); merken(d.einladung); }
+      if (d && typeof d === "object") { merken(d.token); merken(d.zugangscode); merken(d.geheimnis); merken(d.nachweis); merken(d.einladung); merken(d.geheim); }
       return { status: a.status, text: sauber(text), d: d && typeof d === "object" ? d : {} };
     }
   }
@@ -243,6 +274,16 @@ async function hauptlauf() {
     console.log(`  ${ok ? "BESTANDEN     " : "FEHLGESCHLAGEN"}  ${name}${ok || !detail ? "" : ` — ${sauber(detail)}`}`);
     return !!ok;
   }
+  /** W114: Rückweg-Risiko — `ok` heißt, ALT hält die Regel doch; sonst wird es als Risiko geführt (nicht verschwiegen). */
+  const risiken = [];
+  function risiko(name, ok, detail = "") {
+    if (ok) return pruefe(`${name} (hält auch in ALT)`, true);
+    risiken.push({ phase: stand, name, detail: sauber(detail) });
+    console.log(`  RÜCKWEG-RISIKO  ${name}${detail ? ` — ${sauber(detail)}` : ""}`);
+    return false;
+  }
+  const uebersprungen = [];
+  function ueberspringe(name, grund) { uebersprungen.push({ phase: stand, name, grund }); console.log(`  ÜBERSPRUNGEN    ${name} — ${grund}`); }
   const befunde = [];
   function befund(name, wert) { befunde.push({ phase: stand, name, wert }); console.log(`  BEFUND          ${name}: ${typeof wert === "string" ? wert : JSON.stringify(wert)}`); }
 
@@ -472,6 +513,64 @@ async function hauptlauf() {
       for (const [k, v] of Object.entries(vorher)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
     }
   }
+  /* ------------------------- W114: Rückweglücken ------------------------- */
+  /** Bibliotheken eines Stands direkt auf der Wegwerfablage (Server gestoppt), wie zweiteLeitungAltern. */
+  async function mitAblage(baum, extra, fn) {
+    const setzen = { CENTRIC_DATEN: DATEN, CENTRIC_ZUSTAND: ZUSTAND, CENTRIC_ABLAGE: "dateien", CENTRIC_PFEFFER: PFEFFER, ...extra };
+    const vorher = Object.fromEntries(Object.keys(setzen).map((k) => [k, process.env[k]]));
+    Object.assign(process.env, setzen);
+    try {
+      const { getStore } = await import(pathToFileURL(path.join(baum, "server/lib/ablage.mjs")).href);
+      return await fn(() => getStore({ name: "centric", consistency: "strong" }), (rel) => import(pathToFileURL(path.join(baum, rel)).href));
+    } finally {
+      for (const [k, v] of Object.entries(vorher)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    }
+  }
+  const W114 = "basis";                     // Betrieb für F13/F15, F16 und A-6
+  const F16 = { geheim: null, hash: null, eintrag: null, buch: null };
+  const F1O = { code: null, monat: "2026-08", alt: null };   // W117: Leitungszugang ohne Person
+  const feedAbrufen = () => http(`/kalender/feed/${F16.geheim}.ics`);
+  const feedDateiDa = async () => (await readdir(path.join(DATEN, "centric"))).some((n) => decodeURIComponent(n).replace(/\.json$/, "") === `feed:${F16.hash}`);
+  const buchStand = async () => { const d = await dateiStand(ZUSTAND); return d["zugang-widerrufe.json"] || null; };
+  /** F1: der Platzhaltercode der Planung aus dem Selbststart (ALT legt ihn mit selbstAngelegt an; NEU erkennt ihn). */
+  async function platzhalterAbschluss(aktion, extra = {}) {
+    const a = await anmelden(R.selbst.planer);
+    if (a.status !== 200) return { status: a.status, text: `Anmeldung ${a.text}`, d: a.d };
+    return http("/api/monatsabschluss", { methode: "POST", token: a.d.token, rumpf: { aktion, monat: "2026-11", trotzPrueffaellen: true, trotzVormonat: true, ...extra } });
+  }
+  /** W117 F1: Abschluss über den Leitungszugang ohne Person (Betrieb basis, Monat 2026-08; unabhängig vom Selbststart). */
+  async function ohnePersonAbschluss(aktion) {
+    const a = await anmelden(F1O.code);
+    /* E-D1: ein gewöhnlicher Leitungscode ohne Person öffnet keine Sitzung (in ALT und NEU) — dann gibt es keinen Abschluss. */
+    if (a.status !== 200) return { status: a.status, text: `Anmeldung ${a.text}`, d: a.d, anmeldung: true };
+    return http("/api/monatsabschluss", { methode: "POST", token: a.d.token, rumpf: { aktion, monat: F1O.monat, trotzPrueffaellen: true, trotzVormonat: true } });
+  }
+  /** abgewiesen: keine Sitzung (E-D1, 403 bei der Anmeldung) oder 403 ABSCHLUSS_PERSON_FEHLT */
+  const ohnePersonAbgewiesen = (f) => f.status === 403 && (f.anmeldung === true || f.d.code === "ABSCHLUSS_PERSON_FEHLT");
+  const ohnePersonStand = async () => { const m = await gespeichert(W114); return JSON.stringify((m && m.monatsabschluss) || null); };
+  async function selbstAbschluss() {
+    let r = await http("/api/bestand", { token: R.selbst.T });
+    if (r.status !== 200) { const a = await anmelden(R.selbst.code); R.selbst.T = a.d.token; r = await http("/api/bestand", { token: R.selbst.T }); }
+    const m = betriebVon(r);
+    return JSON.stringify((m && m.monatsabschluss) || null);   // alle Monate: auch ein Nachbarmonat darf sich nicht ändern
+  }
+  /** F13/F15: Sicherung und Wiederherstellung über das Produkt, mit frischer Anmeldung der Leitung (frisch(s)). */
+  async function frischeLeitung(art) { const a = await anmelden(R[art].codes.LT); if (a.status === 200) R[art].T.LT = a.d.token; return a.status; }
+  async function sicherungAnlegen(art) {
+    await frischeLeitung(art);
+    return http("/api/sicherung", { methode: "POST", token: R[art].T.LT, rumpf: {} });
+  }
+  async function wiederherstellen(art, marke) {
+    await frischeLeitung(art);
+    const g = await lesen(art);
+    return http("/api/wiederherstellen", { methode: "POST", token: R[art].T.LT, rumpf: { marke, etag: g.d.etag } });
+  }
+  const istVon = (m, k) => JSON.stringify((m && m.erfassung && m.erfassung[k]) || null);
+  const stempelVon = (m, k) => JSON.stringify((m && m.einstempeln && m.einstempeln[k] && { s: m.einstempeln[k].start, e: m.einstempeln[k].ende }) || null);
+  const F13 = { tag: "a1|2026-12-03", ohne: "a2|2026-12-02", marke: null };   // tag: gestempelt; ohne: ungestempelte Ist-Zeit
+  const OHNE_STEMPEL = { start: "06:00", ende: "12:00", bestaetigt: true, grund: "Ungestempelt nachgetragen (synthetisch, W114)" };
+  const kgVon = (m) => (m && m.einstellungen ? m.einstellungen.kleingruppeK : undefined);
+
   const verlaufVon = (m, monat) => ((m && m.monatsabschluss && m.monatsabschluss[monat] && m.monatsabschluss[monat].verlauf) || [])
     .map((x) => `${x.art || x.aktion || "?"}${x.selbstfreigaben ? `:${x.selbstfreigaben}` : ""}`);
 
@@ -498,9 +597,14 @@ async function hauptlauf() {
       if (!pruefe(`Muster-Betrieb ${art} über die API angelegt`, r.status === 200 && !!r.d.bestand, `Status ${r.status} ${r.text}`)) throw new Error("Abbruch");
       const z = await http("/api/zugaenge", { methode: "POST", token: BT, rumpf: { bestand: r.d.bestand,
         ...(faktoren.has(BC) ? { zweifaktor: await naechsterCode(faktoren.get(BC)) } : {}),
-        eintraege: [["leitung", "l1"], ["leitung", "l2"], ["mitarbeiter", "a1"]].map(([rolle, personId]) => ({ rolle, personId, name: `${MARKE} ${art} ${rolle} ${personId}` })) } });
+        eintraege: [...[["leitung", "l1"], ["leitung", "l2"], ["mitarbeiter", "a1"]].map(([rolle, personId]) => ({ rolle, personId, name: `${MARKE} ${art} ${rolle} ${personId}` })),
+          /* W117 F1: im selben Aufruf (danach ist der Kundenraum für neue Betreiberzugänge gesperrt) ein Leitungszugang ohne
+             Person, wie LP §13.2 F1 (von BE ausgestellt, vor der Einladung). */
+          ...(art === W114 ? [{ rolle: "leitung", name: `${MARKE} ${W114} Leitung ohne Person` }] : [])] } });
       const cs = (z.d.zugaenge || []).map((x) => merken(x.code));
-      if (!pruefe(`Zugänge ${art} über /api/zugaenge (Leitung ×2, Beschäftigte)`, z.status === 200 && cs.length === 3, `Status ${z.status} ${z.text}`)) throw new Error("Abbruch");
+      const soll = art === W114 ? 4 : 3;
+      if (!pruefe(`Zugänge ${art} über /api/zugaenge (Leitung ×2, Beschäftigte${art === W114 ? ", Leitung ohne Person" : ""})`, z.status === 200 && cs.length === soll, `Status ${z.status} ${z.text}`)) throw new Error("Abbruch");
+      if (art === W114) F1O.code = cs[3];
       R[art] = { bestand: r.d.bestand, codes: { LT: cs[0], L2: cs[1], MA: cs[2] }, T: {} };
       for (const k of ["LT", "L2", "MA"]) { const a = await anmelden(R[art].codes[k]); R[art].T[k] = a.d.token; }
       /* Persönlicher Code der Planung über die Einladung der Leitung (WP-18), bestätigt mit dem Code der Leitung. */
@@ -521,6 +625,8 @@ async function hauptlauf() {
         R.selbst = { bestand: st.d.raum || st.d.bestand };
         const codes = Array.isArray(st.d.zugaenge) ? st.d.zugaenge.map((x) => merken(x.code)) : [merken(st.d.zugangscode || st.d.code)].filter(Boolean);
         R.selbst.code = codes[0] || null;
+        /* W114 F1: der Code der Planung aus dem Selbststart ist ein Platzhaltercode (selbstAngelegt, nicht Leitung). */
+        R.selbst.planer = Array.isArray(st.d.zugaenge) ? ((st.d.zugaenge.find((x) => x && x.rolle === "planer") || {}).code || null) : null;
         const sa = R.selbst.code ? await anmelden(R.selbst.code) : { status: 0, text: "kein Code" };
         pruefe("Selbststart-Betrieb: Anmeldung mit dem ausgegebenen Code", sa.status === 200, `Status ${sa.status} ${sa.text}`);
         R.selbst.T = sa.d && sa.d.token;
@@ -548,8 +654,28 @@ async function hauptlauf() {
       pruefe(`${art}: Monatsabschluss 2026-10`, ab.status === 200, `Status ${ab.status} ${ab.text}`);
       if (VIER_AUGEN) { await exportFreigeben(art, "2026-10"); await selbeLeitungWirdAbgewiesen(art, "2026-10"); }
     }
+    {
+      /* W114 F16: die Beschäftigte richtet in ALT ihren Kalender-Feed ein; nach Phase 1 wird er zum Altfeed (ohne Herkunft). */
+      const k = await http("/kalender/einrichten", { methode: "POST", token: R[W114].T.MA, rumpf: {} });
+      F16.geheim = k.status === 200 && typeof k.d.geheim === "string" ? merken(k.d.geheim) : null;
+      F16.hash = F16.geheim ? createHash("sha256").update(F16.geheim).digest("hex") : null;
+      pruefe(`${W114}: Kalender-Feed der Beschäftigten in ALT eingerichtet (F16)`, !!F16.geheim, `Status ${k.status} ${k.text}`);
+      if (F16.geheim) { const f = await feedAbrufen(); pruefe(`${W114}: Feed in ALT abrufbar (F16)`, f.status === 200, `Status ${f.status}`); }
+    }
     await phaseEnde();
     await zweiteLeitungAltern();
+    if (F16.hash) {
+      /* Altfeed wie vor WP-24: Eintrag ohne Herkunft (nur Wegwerfablage, Server gestoppt, Bibliotheken des alten Stands). */
+      const ok = await mitAblage(ALT, {}, async (store) => {
+        const e = await store().get(`feed:${F16.hash}`, { type: "json" });
+        if (!e) return false;
+        delete e.herkunft;
+        await store().setJSON(`feed:${F16.hash}`, e);
+        F16.eintrag = e;
+        return true;
+      });
+      pruefe(`${W114}: Feed zum Altfeed gemacht (ohne Herkunft, synthetisch; F16)`, ok);
+    }
     /* Sicherung: Dateikopie des Ablageverzeichnisses, geschrieben vom alten Stand (zustand/ gehört nie in die Sicherung). */
     await cp(DATEN, SICHERUNG, { recursive: true });
     const bildSicherung = bildVorher;
@@ -616,12 +742,90 @@ async function hauptlauf() {
       pruefe(`${art}: Plan, Abwesenheit und Stempel aus ALT weiter da`, !!(m && m.abweichungen["a2|2026-12-01"] === "S" && m.abwesenheiten.some((x) => x.id === "abw1")
         && m.einstempeln["a1|2026-11-10"] && m.erfassung["a1|2026-11-10"]));
     }
+    /* ---- W114 in NEU: F1, F16, A-6, Vorbereitung F13/F15 ---- */
+    if (R.selbst && R.selbst.planer) {
+      const vor = await selbstAbschluss();
+      const f1 = await platzhalterAbschluss("abschliessen");
+      pruefe("F1: NEU weist den Abschluss über den Platzhaltercode aus ALT ab (403 ABSCHLUSS_PERSON_FEHLT), nichts geändert",
+        f1.status === 403 && f1.d.code === "ABSCHLUSS_PERSON_FEHLT" && (await selbstAbschluss()) === vor, `Status ${f1.status} ${f1.text}`);
+    } else ueberspringe("F1 Platzhalter-Abschluss in NEU", SELBSTSTART ? "Selbststart ohne Platzhaltercode der Planung" : "ohne CENTRIC_SELBSTSTART kein Platzhaltercode im Profil");
+    if (F1O.code) {
+      const vor = await ohnePersonStand();
+      const f1 = await ohnePersonAbschluss("abschliessen");
+      pruefe("F1 (Leitungszugang ohne Person): NEU weist den Abschluss ab (403: keine Sitzung oder ABSCHLUSS_PERSON_FEHLT), nichts geändert",
+        ohnePersonAbgewiesen(f1) && (await ohnePersonStand()) === vor, `Status ${f1.status} ${f1.text}`);
+    }
+    if (F16.eintrag) {
+      const f = await feedAbrufen();
+      pruefe("F16: Altfeed in NEU ohne Schalter weiter abrufbar (Sperrbuch leer)", f.status === 200, `Status ${f.status}`);
+    }
+    {
+      const k4 = await schreiben(W114, "LT", (mm) => { mm.einstellungen = { ...(mm.einstellungen || {}), kleingruppeK: 4 }; });
+      pruefe(`A-6: NEU weist Mindestgruppe 4 ab (422 KLEINGRUPPE_UNGUELTIG), nichts gespeichert`,
+        k4.status === 422 && k4.d.code === "KLEINGRUPPE_UNGUELTIG" && kgVon(await gespeichert(W114)) === undefined, `Status ${k4.status} ${k4.text}`);
+      const k7 = await schreiben(W114, "LT", (mm) => { mm.einstellungen = { ...(mm.einstellungen || {}), kleingruppeK: 7 }; });
+      pruefe(`A-6: NEU speichert Mindestgruppe 7`, k7.status === 200 && kgVon(await gespeichert(W114)) === 7, `Status ${k7.status} ${k7.text}`);
+      /* F13/F15: Betriebsfolge (Anker) setzen, Sicherung über das Produkt, danach Ist-Zeit und Anker ändern. */
+      const a1 = await schreiben(W114, "LT", (mm) => { mm.anker = "2026-01-05"; });
+      pruefe(`F15: Anker der Betriebsfolge per PUT (NEU)`, a1.status === 200, `Status ${a1.status} ${a1.text}`);
+      const s = await sicherungAnlegen(W114);
+      F13.marke = s.status === 200 ? s.d.marke : null;
+      pruefe(`F13/F15: Sicherung über das Produkt in NEU (POST /api/sicherung)`, !!F13.marke, `Status ${s.status} ${s.text}`);
+      F13.istSicherung = istVon(await gespeichert(W114), F13.tag);
+      const k = await korrektur(W114, "LT", "a1", "2026-12-03", "06:00", "13:33", "Nach der Sicherung korrigiert (synthetisch, W114)");
+      const a2 = await schreiben(W114, "LT", (mm) => { mm.anker = "2026-01-06"; });
+      /* ungestempelte Ist-Zeit (kein Stempel schützt sie) nach der Sicherung, durch die Planung (wie W92 F7) */
+      const u = await schreiben(W114, "PL", (mm) => { mm.erfassung = { ...(mm.erfassung || {}), [F13.ohne]: OHNE_STEMPEL }; });
+      pruefe(`F13: ungestempelte Ist-Zeit a2 2026-12-02 nach der Sicherung gespeichert`, u.status === 200 && istVon(await gespeichert(W114), F13.ohne) !== "null", `Status ${u.status} ${u.text}`);
+      const m = await gespeichert(W114);
+      F13.istJetzt = istVon(m, F13.tag); F13.stempel = stempelVon(m, F13.tag); F13.ohneJetzt = istVon(m, F13.ohne);
+      pruefe(`F13/F15: nach der Sicherung Ist-Zeit a1 2026-12-03 und Anker geändert`, k.status === 200 && a2.status === 200 && F13.istJetzt !== F13.istSicherung && m.anker === "2026-01-06",
+        `Status ${k.status}/${a2.status} ${k.text} ${a2.text}`);
+    }
     await phaseEnde();
     const zustandNeu = zustandVorher;
+    if (F16.eintrag) {
+      /* W114 F16: der Datenschutzlauf des neuen Stands bereinigt den gesperrten Altlink (Stichtag 01.02.2027, Lauf am Tag
+         90 danach; Schalter nur im Werkzeugprozess, nie im Server) — Sperrnachweis feed:<sha256> ins Widerrufbuch, Eintrag
+         entfernt. Danach bringt eine Host-Rücksicherung den Eintrag zurück (hier: derselbe Eintrag wieder in die Ablage). */
+      const v = await mitAblage(NEU, { CENTRIC_KALENDER_UMSTELLUNG: "true",
+        CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE: `${F16.eintrag.bestand}/${F16.eintrag.mandantId}=2027-02-01` }, async (store, lib) => {
+        const { altlinksBereinigen } = await lib("server/lib/kalender-altlinks.mjs");
+        const vermerk = { fehler: [], kalenderAltlinksBereinigt: 0, kalenderAltlinksFaellig: 0, kalenderAltlinksZurueckgehalten: 0 };
+        await altlinksBereinigen(store(), { heute: "2027-05-03", loeschen: true, vermerk });
+        const weg = !(await store().get(`feed:${F16.hash}`, { type: "json" }));
+        await store().setJSON(`feed:${F16.hash}`, F16.eintrag);
+        return { bereinigt: vermerk.kalenderAltlinksBereinigt, fehler: vermerk.fehler.length, weg };
+      });
+      F16.buch = await buchStand();
+      pruefe("F16: Altlink mit den Bibliotheken des neuen Stands bereinigt, Sperrnachweis in zustand/zugang-widerrufe.json",
+        v.bereinigt === 1 && v.fehler === 0 && v.weg && !!F16.buch, JSON.stringify({ ...v, buch: !!F16.buch }));
+      pruefe("F16: Host-Rücksicherung bringt den Altfeed-Eintrag zurück (synthetisch)", await feedDateiDa());
+    }
 
     /* ======================= Phase 3: ALT (Rückweg) ====================== */
     await phaseBeginn(ALT, "Phase 3 ALT (Rückweg) auf der von NEU beschriebenen Ablage und zustand/", bildVorher, ["/mandanten/0/schichtmodellFassungen"]);
     befund("zustand/ von NEU, den ALT vorfindet", Object.keys(zustandNeu).map(ohneKennung));
+    if (F13.marke) {
+      /* W114 F13/F15: ALT spielt die von NEU angelegte Sicherung über das Produkt zurück (gegen die Regel „während des
+         Rückwegs keine Rücksicherung“ — hier nur, um zu messen, was ALT dann tut). */
+      const w = await wiederherstellen(W114, F13.marke);
+      pruefe("F13/F15: ALT liest die Sicherung von NEU und spielt sie ohne Absturz zurück (kein 5xx)", w.status === 200, `Status ${w.status} ${w.text}`);
+      const m = await gespeichert(W114);
+      risiko("F13: Rücksicherung in ALT lässt die nach der Sicherung geänderte Ist-Zeit stehen", istVon(m, F13.tag) === F13.istJetzt,
+        `Ist-Zeit ${istVon(m, F13.tag) === F13.istSicherung ? "auf den Stand der Sicherung zurückgedreht" : "verändert"}`);
+      risiko("F13: Rücksicherung in ALT lässt die nach der Sicherung erfasste ungestempelte Ist-Zeit stehen", istVon(m, F13.ohne) === F13.ohneJetzt,
+        `ungestempelte Ist-Zeit nach der Rücksicherung ${istVon(m, F13.ohne) === "null" ? "entfernt" : "verändert"}`);
+      risiko("F15: Rücksicherung in ALT verweigert eine andere Betriebsfolge (Anker)", !!m && m.anker === "2026-01-06",
+        `Anker nach der Rücksicherung ${m && m.anker}`);
+      pruefe("F13: Stempel bleiben bei der Rücksicherung in ALT", stempelVon(m, F13.tag) === F13.stempel, stempelVon(m, F13.tag));
+      pruefe("F13/F15: Rücksicherung in ALT behält die Felder des neuen Stands (Fassungen, Mindestgruppe, angelegtAm, Selbstfreigabe)",
+        !!m && JSON.stringify(m.schichtmodellFassungen) === JSON.stringify(FASSUNGEN_NEU[W114]) && kgVon(m) === 7
+        && !!(m.personen.find((x) => x.id === "a3") || {}).angelegtAm && selbstfreigabeDa(m),
+        JSON.stringify({ f: !!m?.schichtmodellFassungen, kg: kgVon(m) }));
+      pruefe("F13/F15: Abschlüsse und Lohnexport bleiben bei der Rücksicherung in ALT", !!(m && m.monatsabschluss["2026-11"]?.abgeschlossen === true
+        && m.monatsabschluss["2026-10"]?.lohnexport && m.monatsabschluss["2026-09"]?.abgeschlossen === true));
+    }
     for (const art of ARTEN) {
       const vor = betriebVon(await lesen(art));
       const vorAblage = await ablageBild(art);
@@ -666,7 +870,31 @@ async function hauptlauf() {
         JSON.stringify(k3.map((x) => [x.wer?.personId, !!x.selbstfreigabe])));
       befund(`${art}: Verlauf 2026-11 nach ALT (Art:Selbstfreigaben)`, verlaufVon(m, "2026-11"));
     }
+    /* ---- W114 in ALT: F1, F16, A-6 ---- */
+    if (R.selbst && R.selbst.planer) {
+      const f1 = await platzhalterAbschluss("abschliessen");
+      F13.f1Alt = f1.status;
+      risiko("F1: ALT weist den Abschluss über den Platzhaltercode ab", f1.status !== 200, `Status ${f1.status} (alte Regel)`);
+    } else ueberspringe("F1 Platzhalter-Abschluss in ALT", SELBSTSTART ? "Selbststart ohne Platzhaltercode der Planung" : "ohne CENTRIC_SELBSTSTART kein Platzhaltercode im Profil");
+    if (F1O.code) {
+      const f1 = await ohnePersonAbschluss("abschliessen");
+      F1O.alt = f1.status;
+      risiko("F1 (Leitungszugang ohne Person): ALT weist den Abschluss ab", f1.status !== 200, `Status ${f1.status}${f1.anmeldung ? " bei der Anmeldung (E-D1)" : ""} (alte Regel)`);
+    }
+    if (F16.eintrag) {
+      const f = await feedAbrufen();
+      F16.alt = f.status;
+      risiko("F16: zurückgesicherter, bereinigter Altlink bleibt in ALT gesperrt", f.status === 404, `Status ${f.status}`);
+    }
+    {
+      const kg = (await gespeichert(W114)) || {};
+      pruefe("A-6: Mindestgruppe 7 aus NEU übersteht Rücksicherung und PUTs des alten Stands", kgVon(kg) === 7, String(kgVon(kg)));
+      const k3 = await schreiben(W114, "LT", (mm) => { mm.einstellungen = { ...(mm.einstellungen || {}), kleingruppeK: 3 }; });
+      F13.kgAlt = kgVon(await gespeichert(W114));
+      risiko("A-6: ALT weist eine Mindestgruppe unter 5 ab", !(k3.status === 200 && F13.kgAlt === 3), `Status ${k3.status}, gespeichert ${F13.kgAlt}`);
+    }
     await phaseEnde();
+    if (F16.buch) pruefe("F16: ALT lässt das Sperrbuch zugang-widerrufe.json unverändert", (await buchStand()) === F16.buch);
     {
       const weg = Object.keys(zustandNeu).filter((k) => !(k in zustandVorher));
       pruefe("ALT entfernt keine Datei, die NEU in zustand/ geschrieben hat", weg.length === 0, weg.map(ohneKennung).join(", "));
@@ -707,6 +935,63 @@ async function hauptlauf() {
         v4.length > 0 && v4[v4.length - 1].selbstfreigaben >= 2, JSON.stringify(v4.map((x) => x.selbstfreigaben ?? null)));
       befund(`${art}: Verlauf 2026-11 nach NEU (Art:Selbstfreigaben)`, verlaufVon(m4, "2026-11"));
     }
+    /* ---- W114 wieder in NEU: die Regeln greifen auf den Daten, die ALT geschrieben hat ---- */
+    if (R.selbst && R.selbst.planer) {
+      const vor = await selbstAbschluss();
+      const altAbgeschlossen = F13.f1Alt === 200;
+      if (altAbgeschlossen) pruefe("F1: der in ALT über den Platzhalter gesetzte Abschluss ist in NEU lesbar", vor !== "null" && (JSON.parse(vor)["2026-11"] || {}).abgeschlossen === true, vor);
+      if (altAbgeschlossen) {
+        /* Wiederöffnen darf die Planung ohnehin nicht (Rechteprüfung vor F1): 403, nichts geändert. */
+        const wo = await platzhalterAbschluss("wiederoeffnen", { grund: "Rückweg-Prüfung W114 (synthetisch)" });
+        pruefe("F1: NEU lässt den in ALT gesetzten Abschluss vom Platzhaltercode nicht wiederöffnen (403), nichts geändert",
+          wo.status === 403 && (await selbstAbschluss()) === vor, `Status ${wo.status} ${wo.text}`);
+      }
+      const f1 = await platzhalterAbschluss("abschliessen", { monat: "2026-10" });
+      pruefe("F1: NEU weist den Platzhaltercode wieder ab (403 ABSCHLUSS_PERSON_FEHLT), nichts geändert",
+        f1.status === 403 && f1.d.code === "ABSCHLUSS_PERSON_FEHLT" && (await selbstAbschluss()) === vor, `Status ${f1.status} ${f1.text}`);
+    } else ueberspringe("F1 Platzhalter-Abschluss wieder in NEU", SELBSTSTART ? "Selbststart ohne Platzhaltercode der Planung" : "ohne CENTRIC_SELBSTSTART kein Platzhaltercode im Profil");
+    if (F1O.code) {
+      const vor = await ohnePersonStand();
+      if (F1O.alt === 200) befund("F1 (Leitungszugang ohne Person): in ALT gesetzter Abschluss 2026-08 in NEU", (JSON.parse(vor) || {})["2026-08"]?.abgeschlossen === true ? "lesbar, abgeschlossen" : "nicht abgeschlossen");
+      const f1 = await ohnePersonAbschluss(F1O.alt === 200 ? "wiederoeffnen" : "abschliessen");
+      pruefe("F1 (Leitungszugang ohne Person): NEU weist den Abschluss ab (403: keine Sitzung oder ABSCHLUSS_PERSON_FEHLT), nichts geändert — wieder vorwärts",
+        ohnePersonAbgewiesen(f1) && (await ohnePersonStand()) === vor, `Status ${f1.status} ${f1.text}`);
+    }
+    if (F16.eintrag) {
+      const f = await feedAbrufen();
+      pruefe("F16: NEU sperrt den zurückgesicherten Altlink wieder (404, ohne Schalter) und entfernt den Eintrag", f.status === 404 && !(await feedDateiDa()), `Status ${f.status}`);
+    }
+    {
+      const m = await gespeichert(W114);
+      const { kleingruppeK } = await import(pathToFileURL(path.join(NEU, "server/lib/kleingruppe.mjs")).href);
+      pruefe("A-6: NEU liest den ALT-Wert der Mindestgruppe fail-closed (wirksam mindestens 5)", kleingruppeK(m) >= 5, `gespeichert ${kgVon(m)}, wirksam ${kleingruppeK(m)}`);
+      befund("A-6: in ALT gespeicherte Mindestgruppe nach dem Rückweg", { gespeichert: kgVon(m), wirksam: kleingruppeK(m) });
+      const k2 = await schreiben(W114, "LT", (mm) => { mm.einstellungen = { ...(mm.einstellungen || {}), kleingruppeK: 2 }; });
+      pruefe("A-6: NEU weist eine neue Mindestgruppe 2 wieder ab (422 KLEINGRUPPE_UNGUELTIG)", k2.status === 422 && k2.d.code === "KLEINGRUPPE_UNGUELTIG", `Status ${k2.status} ${k2.text}`);
+      const k7 = await schreiben(W114, "LT", (mm) => { mm.einstellungen = { ...(mm.einstellungen || {}), kleingruppeK: 7 }; });
+      pruefe("A-6: Leitung setzt in NEU wieder einen gültigen Wert", k7.status === 200 && kgVon(await gespeichert(W114)) === 7, `Status ${k7.status} ${k7.text}`);
+    }
+    {
+      /* F13/F15 auf den Daten, die ALT geschrieben hat: Sicherung, Ist-Zeit ändern, Rücksicherung → Ist-Zeit bleibt;
+         Anker ändern, Rücksicherung → 409 WIEDERHERSTELLEN_BETRIEBSFOLGE, nichts zurückgespielt. */
+      const s = await sicherungAnlegen(W114);
+      const marke = s.status === 200 ? s.d.marke : null;
+      pruefe("F13/F15: Sicherung über das Produkt wieder in NEU", !!marke, `Status ${s.status} ${s.text}`);
+      const k = await korrektur(W114, "LT", "a1", "2026-12-03", "06:00", "13:44", "Nach der Sicherung korrigiert (synthetisch, W114)");
+      const u = await schreiben(W114, "PL", (mm) => { mm.erfassung = { ...(mm.erfassung || {}), "a2|2026-12-03": { ...OHNE_STEMPEL, ende: "11:00" } }; });
+      const g0 = await gespeichert(W114);
+      const ist = istVon(g0, F13.tag), ohne = istVon(g0, "a2|2026-12-03");
+      const w = marke ? await wiederherstellen(W114, marke) : { status: 0, text: "keine Marke", d: {} };
+      const g1 = await gespeichert(W114);
+      pruefe("F13: NEU lässt bei der Rücksicherung gestempelte und ungestempelte Ist-Zeiten stehen", k.status === 200 && u.status === 200 && w.status === 200
+        && istVon(g1, F13.tag) === ist && ohne !== "null" && istVon(g1, "a2|2026-12-03") === ohne, `Status ${k.status}/${u.status}/${w.status} ${w.text}`);
+      const a = await schreiben(W114, "LT", (mm) => { mm.anker = "2026-01-07"; });
+      const vor = JSON.stringify(await gespeichert(W114));
+      const w2 = marke ? await wiederherstellen(W114, marke) : { status: 0, text: "keine Marke", d: {} };
+      pruefe("F15: NEU verweigert die Rücksicherung einer anderen Betriebsfolge (409 WIEDERHERSTELLEN_BETRIEBSFOLGE), nichts zurückgespielt",
+        a.status === 200 && w2.status === 409 && w2.d.code === "WIEDERHERSTELLEN_BETRIEBSFOLGE" && JSON.stringify(await gespeichert(W114)) === vor,
+        `Status ${a.status}/${w2.status} ${w2.text}`);
+    }
     await phaseEnde();
 
     /* ============ Phase 5: Sicherung von ALT unter NEU zurückgespielt ============ */
@@ -719,6 +1004,13 @@ async function hauptlauf() {
       const r = sa.status === 200 ? await http("/api/bestand", { token: sa.d.token }) : sa;
       const v = r.status === 200 && selbstSicherung ? verluste(selbstSicherung, r.d.bestand) : [{ art: "fehlt", pfad: `Status ${r.status}` }];
       pruefe("Selbststart-Betrieb nach dem Zurückspielen: Anmeldung, Lesen ohne Verlust", v.length === 0, JSON.stringify(v.slice(0, 6)));
+    }
+    if (F16.eintrag) {
+      /* W114 F16: Die Sicherung aus Phase 1 enthält den Altfeed; das Sperrbuch in zustand/ (nie mitgesichert) bleibt. */
+      const vorher = await feedDateiDa();
+      const f = await feedAbrufen();
+      pruefe("F16: nach dem Zurückspielen der Sicherung bleibt der bereinigte Altlink gesperrt (404) und wird entfernt",
+        vorher && f.status === 404 && !(await feedDateiDa()), `Status ${f.status}, Eintrag aus der Sicherung ${vorher}`);
     }
     const an5 = await anmelden(BC);
     pruefe("Betreiber nach dem Zurückspielen angemeldet (Faktor aus der Sicherung)", an5.status === 200, `Status ${an5.status} ${an5.text}`);
@@ -766,8 +1058,8 @@ async function hauptlauf() {
     await stoppen();
     if (BEHALTEN) console.log(`Ablage behalten: ${wurzel}`); else await rm(wurzel, { recursive: true, force: true });
   }
-  const bestanden = ergebnisse.filter((x) => x.ok).length, fehl = ergebnisse.filter((x) => !x.ok);
-  console.log(`\nErgebnis (Profil ${PROFIL}, ${MODUS}): bestanden ${bestanden} · fehlgeschlagen ${fehl.length}${fehl.length ? ` (${fehl.map((x) => `${x.phase}: ${x.name}`).join("; ")})` : ""} · übersprungen 0`);
-  if (BERICHT) await writeFile(BERICHT, JSON.stringify({ profil: PROFIL, modus: MODUS, ergebnisse, befunde, am: new Date().toISOString() }, null, 2));
-  process.exit(fehl.length ? 1 : 0);
+  const z = zusammenfassung({ profil: PROFIL, modus: MODUS, ergebnisse, risiken, uebersprungen });
+  console.log(`\n${z.text}`);
+  if (BERICHT) await writeFile(BERICHT, JSON.stringify({ profil: PROFIL, modus: MODUS, ergebnisse, risiken, uebersprungen, befunde, am: new Date().toISOString() }, null, 2));
+  process.exit(z.exit);
 }
