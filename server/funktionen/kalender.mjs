@@ -1,6 +1,6 @@
 import { getStore } from "../lib/ablage.mjs";
 import { createHash, randomBytes } from "node:crypto";
-import { bremse, kennung, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
+import { bremse, kennung, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
 import { bestandLesen, bestandLesenStreng, voruebergehend } from "../lib/bestand.mjs";
 import { eigenerMandant, sitzungsRolleBekannt, rolleBekannt } from "../lib/rechte.mjs";
@@ -10,6 +10,7 @@ import { feedTermine } from "../lib/kalenderfeed.mjs";
 import { wirkungsRaumMerken } from "../lib/wirkungsraum.mjs";
 import { feedHerkunftAus, feedHerkunftGilt } from "../lib/feedherkunft.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
+import { kalenderUmstellungAn, kalenderUmstellungStichtag, KALENDER_UMSTELLUNG_FRUEHESTENS } from "../lib/schalter.mjs";
 
 /* ==========================================================================
    KALENDER-FEED
@@ -171,6 +172,49 @@ async function eigeneFeedsWiderrufen(b, behalten = null, zusaetzlich = null) {
   return weg;
 }
 const hash = (s) => createHash("sha256").update(String(s)).digest("hex");
+
+/* --------------------------------------------------------------------------
+   UMSTELLUNG DER ALTFEEDS (W80 F6 [S]; Betreiberentscheidung 04.12.2026 15:00, F6) — dunkel hinter
+   CENTRIC_KALENDER_UMSTELLUNG (schalter.mjs); Ist-Stand und Ablauf: docs/acc45/W80-F6-KALENDER-UMSTELLUNG.md
+
+   Altfeed = Eintrag ohne Herkunft (vor WP-24, feedherkunft.mjs). Ab dem Stichtag seines Betriebs (je Betrieb, nie vor
+   dem 01.02.2027) antwortet ein Altfeed wie ein unbekanntes Geheimnis (404) — gelöscht wird nichts, damit nichts
+   rückwirkend verloren geht. Wechselweg: „Neu erzeugen“ (POST /kalender/einrichten) legt einen Feed MIT Herkunft an
+   und widerruft alle eigenen älteren sofort (eigeneFeedsWiderrufen). GET /kalender/umstellung nennt der eigenen
+   Person Stichtag und Zahl ihrer Altlinks, der Leitung dazu nur die Zahl im eigenen Betrieb — nie ein Geheimnis,
+   einen Hash oder eine Person.
+   -------------------------------------------------------------------------- */
+const istAltfeed = (eintrag) => !!eintrag && (eintrag.herkunft === undefined || eintrag.herkunft === null);
+/** Ist dieser Altfeed ab heute gesperrt? Nur mit Schalter und gültigem Stichtag seines Betriebs. */
+function altfeedGesperrt(eintrag, heute) {
+  if (!istAltfeed(eintrag)) return false;
+  const tag = kalenderUmstellungStichtag(eintrag.bestand, eintrag.mandantId);
+  return tag !== null && heute >= tag;
+}
+async function umstellungsStand(s, b) {
+  const heute = heuteBerlin();
+  const stichtag = kalenderUmstellungStichtag(b.raum, b.mandantId);
+  /* Nacharbeit (2): keine Vollabfrage über alle Feeds. Seit Commit 3 trägt jeder Feed mit Betriebskennung einen Index je
+     Person (feedperson:<raum>:<betrieb>:<person> → Hash); Feeds ohne Betriebskennung werden beim Abruf ohnehin widerrufen.
+     Gelesen wird also nur der Index des eigenen Raums und Betriebs. Ein unlesbarer Eintrag wird übersprungen und gezählt. */
+  let unlesbar = 0;
+  const lies = async (k) => { try { return await store().get(k, { type: "json" }); } catch { unlesbar++; return null; } };
+  const istLeitung = s.rolle === "leitung";
+  const praefix = istLeitung ? `feedperson:${b.raum}:${b.mandantId}:` : indexSchluessel(b);
+  const { blobs } = istLeitung ? await store().list({ prefix: praefix }) : { blobs: [{ key: praefix }] };
+  let eigeneAltLinks = 0, betriebAltLinks = 0, neuerLink = false;
+  for (const x of blobs || []) {
+    const idx = await lies(x.key);
+    if (!idx || typeof idx.hash !== "string" || !idx.hash) continue;
+    const e = await lies(`feed:${idx.hash}`);
+    if (!e || e.bestand !== b.raum || e.mandantId !== b.mandantId) continue;
+    const eigen = x.key === indexSchluessel(b) && gehoertMir(e, b);
+    if (istAltfeed(e)) { betriebAltLinks++; if (eigen) eigeneAltLinks++; }
+    else if (eigen) neuerLink = true;
+  }
+  return { stichtag, fruehestens: KALENDER_UMSTELLUNG_FRUEHESTENS, gesperrt: stichtag !== null && heute >= stichtag,
+    eigeneAltLinks, neuerLink, unlesbar, ...(istLeitung ? { betriebAltLinks } : {}) };
+}
 
 const antwort = (d, status = 200) => new Response(JSON.stringify(d),
   { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
@@ -361,6 +405,8 @@ export default async (req) => {
         await feedEndgueltigWiderrufen(hash(geheim), eintrag);
         return new Response("Nicht gefunden", { status: 404 });
       }
+      /* W80 F6: Altfeed ab dem Stichtag seines Betriebs — dieselbe Antwort wie ein unbekanntes Geheimnis, nichts gelöscht. */
+      if (altfeedGesperrt(eintrag, heuteBerlin())) return new Response("Nicht gefunden", { status: 404 });
       /* Commit D1g: Fehlt die Berechtigung, ist der Verweis endgültig
          verbraucht — auch wenn die Person später zurückkehrt. Ein Lesefehler
          wirft vorher (feedBetrieb) und widerruft nichts. */
@@ -408,6 +454,16 @@ export default async (req) => {
     if (!sitzungsRolleBekannt(s.rolle)) return antwort({ fehler: "Keine Berechtigung." }, 403);
 
     /* Alle Wege ab hier: nur für die eigene Person. */
+    /* W80 F6: Stand der Umstellung — nur mit Schalter; aus: wie ein unbekannter Pfad. */
+    if (pfad === "umstellung" && req.method === "GET" && kalenderUmstellungAn()) {
+      /* Nacharbeit (2): gebremst je Person (Art „lesen“), vor jedem Lesen der Ablage. */
+      const bl = await bremse("lesen", kennungPerson(s));
+      if (!bl.frei) return zuVielAntwort(bl.wartet);
+      const bu = await eigeneBindung(s);
+      if (!bu) return antwort({ fehler: NUR_EIGENE }, 403);
+      return antwort(await umstellungsStand(s, bu));
+    }
+
     const b = (pfad === "einrichten" || pfad === "daten" || pfad === "loeschen") ? await eigeneBindung(s) : null;
     if ((pfad === "einrichten" || pfad === "daten" || pfad === "loeschen") && req.method === "POST" && !b)
       return antwort({ fehler: NUR_EIGENE }, 403);

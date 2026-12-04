@@ -108,6 +108,15 @@
       "werteform": "Liste <raum>/<betrieb>=JJJJ-MM-01, getrennt durch Komma oder Leerraum; leer, unbelegt oder ungültig = kein Betrieb",
       "quelle": "server/lib/schalter.mjs (W71 P6 (1): Freigabe je Betrieb, Einträge <raum>/<betrieb>=JJJJ-MM-01; fehlt oder leer: Planwirkung in keinem Betrieb, fail-closed)"
     },
+    "CENTRIC_KALENDER_UMSTELLUNG": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs (W80 F6 [S], Entscheidung 04.12.2026 15:00 F6: Umstellung der Kalender-Altfeeds ohne Herkunft; GET /kalender/umstellung und Sperre der Altfeeds ab dem Stichtag ihres Betriebs, nichts gelöscht; nur genau true)"
+    },
+    "CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE": {
+      "klasse": "schalter-aus",
+      "werteform": "Liste <raum>/<betrieb>=JJJJ-MM-TT (frühestens 2027-02-01), getrennt durch Komma oder Leerraum; leer, unbelegt oder ungültig = kein Stichtag",
+      "quelle": "server/lib/schalter.mjs (W80 F6: Stichtag der Altfeed-Sperre je Betrieb, frühestens 01.02.2027; wirkt nur mit CENTRIC_KALENDER_UMSTELLUNG=true)"
+    },
     "CENTRIC_KI_BR_PAUSE": {
       "klasse": "schalter-aus",
       "quelle": "server/lib/schalter.mjs (WP-I16, P2-8 Variante A; nur genau true)"

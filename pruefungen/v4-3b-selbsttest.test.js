@@ -81,9 +81,14 @@ const ABLAUF = "src/ansichten/testablauf.jsx";
  *  Handbuch-Kopie hängt am gebuchten Paket statt am Merkmal (ohne Modulabfrage, G10), die Zusicherung „Sicherheitsbetrieb
  *  setzt eigene Vorgaben durch“ wird zu zwei Zusicherungen (kein Paketmerkmal mehr; wirkt ohne Paket). +5 Zeilen
  *  (7755 → 7760), zeilenMehr -18 → -13; Prüfsumme 8016ad1a… → 865776f1….
+ *  Achte bewusste Abweichung (W80 F7, Betreiberentscheidung 04.12.2026 15:00 F7): die besetzung() der Selbsttest-Kopie
+ *  erkennt nicht festgelegten Bedarf (mindestTagOffen aus server/lib/isteinfrieren.mjs, kein Absturz an fehlendem mindest)
+ *  und urteilt über besetzungUrteil (server/lib/engine/plan.mjs): Status „offen“, nie „ok“; zwei Imports, Export
+ *  besetzungSelbsttest für pruefungen/w80-f7-rest.test.js. +9 Zeilen (7760 → 7769), zeilenMehr -13 → -4;
+ *  Prüfsumme 865776f1… → f746605a….
  *  Die Datei bleibt byte-genau festgelegt: Prüfsumme der Datei mit diesen Änderungen. Jede weitere
  *  Änderung an der Datei macht die Prüfung rot, wie zuvor gegen die Basis. */
-const NACHTRAG_QS2 = { [PRUEF]: { sha256: "865776f1c6ec740b1f46b15ad5035a60ca9894b386b8c6e9b049817579121cf0", zeilenMehr: -13 } };
+const NACHTRAG_QS2 = { [PRUEF]: { sha256: "f746605a7e66789789f2b4d3bf049298c4ffa2b16e39d41d987dfb5e4b1246ce", zeilenMehr: -4 } };
 const erwartetSha = (fx, d) => (NACHTRAG_QS2[d] ? NACHTRAG_QS2[d].sha256 : fx.dateien[d].sha256);
 
 /** Feste Zuordnung je Stelle (Quelltextreihenfolge). alt = Radius vorher (px); keine feste Kante (Höhe aus Inhalt). */

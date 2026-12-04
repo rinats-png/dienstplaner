@@ -13,6 +13,7 @@ import { kontoSchreiben, kontoAendern, alleKonten, raumUebersicht } from "../lib
 import { bestandLesen, raumBelegt } from "../lib/bestand.mjs";
 import { neueRaumKennung, expliziteKennungFehler } from "../lib/raumkennung.mjs";
 import { wirkungsbeginnUebersicht, wirkungsVorpruefungBetrieb, wirkungsfreigabeWarnungen } from "../lib/schichtmodell-sperre.mjs";
+import { kalenderUmstellungWarnungen } from "../lib/schalter.mjs";
 import { MARKE, datenrettungFreigeben, DATENRETTUNG_GRUND } from "../lib/sicherungen.mjs";
 import { betriebstag } from "../lib/betriebszeit.mjs";
 import { ROLLEN_VERGEBBAR, rolleVergebbar } from "../lib/rechte.mjs";
@@ -448,6 +449,8 @@ export default async (req) => {
         : `CENTRIC_SCHICHTMODELL_WIRKUNG_AB muss der Erste eines Monats sein, frühestens ${SCHICHTMODELL_WIRKUNG_FRUEHESTENS} (Betreiberentscheidung E-9): die Planwirkung ist AUS.`);
     /* W71 P6 (1): Planwirkung an, aber kein Betrieb freigegeben bzw. ungültige Einträge der Freigabeliste. */
     warnungen.push(...wirkungsfreigabeWarnungen());
+    /* W80 F6 Nacharbeit (1): Stichtage der Kalender-Umstellung — ungültig, zu früh, widersprüchlich, Schalter ohne Stichtag. */
+    warnungen.push(...kalenderUmstellungWarnungen());
     /* W55: Ablauf des Verwalterzugangs (längster aktiver Schlüssel); ab 21 Tagen vorher ein Hinweis — nie ein Fehler. */
     const verwalterablauf = verwalterAblaufLage(await verwalterListe(s0));
     if (verwalterablauf.hinweis) warnungen.push(verwalterablauf.hinweis);
