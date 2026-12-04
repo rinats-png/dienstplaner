@@ -16,7 +16,8 @@
 
    Rein: keine Ablage, keine Uhr.
    ========================================================================== */
-import { modulVon, AUSNAHME_GRUENDE, AUSNAHME_GRUND_ARTEN, AKTENZEICHEN_MUSTER } from "../../server/lib/branchenmodule.mjs";
+import { modulVon, modulNurLesen, BRANCHENMODULE, AUSNAHME_GRUENDE, AUSNAHME_GRUND_ARTEN, AKTENZEICHEN_MUSTER } from "../../server/lib/branchenmodule.mjs";
+import { berichtigbareFelder } from "../../server/lib/modul-berichtigung.mjs";
 import { postenAbschnitte, postenWertText, postenWertAusText } from "../../server/lib/modul-posten.mjs";
 
 export { AUSNAHME_GRUENDE, AUSNAHME_GRUND_ARTEN, AKTENZEICHEN_MUSTER };
@@ -193,4 +194,19 @@ export function mitEinmaligerAngabe(bestand, einmalig) {
   const mandanten = bestand.mandanten.slice();
   mandanten[i] = { ...mandanten[i], moduldatenAusnahme: einmalig.angabe };
   return { bestand: { ...bestand, mandanten }, verbraucht: true };
+}
+
+/**
+ * W81 F9 (CENTRIC_BERICHTIGUNG_NACHTRAG): die Datensätze, die sich als Nachtrag nach Art. 16 berichtigen lassen — Module, die nur
+ * lesbar sind (ausgeschaltet), und ihre Personenfelder mit Wertschema. Für die Karte src/komponenten/modul-berichtigung.jsx.
+ * @param {any} m @param {readonly any[]} [liste]
+ */
+export function berichtigbareDatensaetze(m, liste = BRANCHENMODULE) {
+  const aus = [];
+  for (const mod of liste) {
+    const felder = berichtigbareFelder(mod);
+    if (!felder.length || !modulNurLesen(m, mod.id, liste)) continue;
+    for (const x of eintraegeListe(m, mod)) if (felder.includes(x.feld) && x.berichtigbar) aus.push({ mod, ...x });
+  }
+  return aus;
 }

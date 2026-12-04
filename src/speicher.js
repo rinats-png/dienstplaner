@@ -2187,6 +2187,17 @@ export async function kalenderDaten(geheim, name, betrieb, termine) {
  * W80 F6: Stand der Umstellung der Kalender-Altfeeds (nur mit CENTRIC_KALENDER_UMSTELLUNG; sonst und bei jedem Fehler null —
  * dann zeigt die Oberfläche keinen Hinweis). { stichtag, fruehestens, gesperrt, eigeneAltLinks, neuerLink, betriebAltLinks? }
  */
+/** W81 F9: Berichtigung nach Art. 16 DSGVO als Nachtrag (POST /api/modul-berichtigung, nur mit CENTRIC_BERICHTIGUNG_NACHTRAG).
+    Rückgabe: { ok: true, … } oder { ok: false, fehler }. */
+export async function modulBerichtigung(rumpf) {
+  try {
+    const a = await fetch("/api/modul-berichtigung", { method: "POST", headers: kopf(), body: JSON.stringify(rumpf) });
+    let d = {};
+    try { d = await a.json(); } catch { /* keine Antwort */ }
+    return a.ok ? { ok: true, ...d } : { ok: false, fehler: d.text || d.fehler || "Die Berichtigung ließ sich nicht speichern." };
+  } catch { return { ok: false, fehler: "Keine Verbindung zum Server. Bitte erneut versuchen." }; }
+}
+
 export async function kalenderUmstellung() {
   try {
     const a = await fetch("/kalender/umstellung", { headers: kopf() });

@@ -108,6 +108,10 @@
       "werteform": "Liste <raum>/<betrieb>=JJJJ-MM-01, getrennt durch Komma oder Leerraum; leer, unbelegt oder ungültig = kein Betrieb",
       "quelle": "server/lib/schalter.mjs (W71 P6 (1): Freigabe je Betrieb, Einträge <raum>/<betrieb>=JJJJ-MM-01; fehlt oder leer: Planwirkung in keinem Betrieb, fail-closed)"
     },
+    "CENTRIC_BERICHTIGUNG_NACHTRAG": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs (W81 F9 [S], Entscheidung 04.12.2026 15:00 F9: Berichtigung nach Art. 16 DSGVO für Daten ausgeschalteter Branchenmodule als Nachtrag, Original bleibt; POST /api/modul-berichtigung nur Leitung mit zweitem Faktor und frischem Code; produktive Freigabe erst nach Datenschutzprüfung; nur genau true)"
+    },
     "CENTRIC_KALENDER_UMSTELLUNG": {
       "klasse": "schalter-aus",
       "quelle": "server/lib/schalter.mjs (W80 F6 [S], Entscheidung 04.12.2026 15:00 F6: Umstellung der Kalender-Altfeeds ohne Herkunft; GET /kalender/umstellung und Sperre der Altfeeds ab dem Stichtag ihres Betriebs, nichts gelöscht; nur genau true)"

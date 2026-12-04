@@ -205,12 +205,13 @@ export function auskunftQuelleLeitung(sichtM, rohM, sitzung, an = undefined) {
  * @param {object} m  der Betrieb (vollständig bzw. in der Sicht der anfragenden Leitung)
  * @param {object} person  der Personendatensatz aus m
  * @param {{ raum: string, erstellt: string, umfang: "selbst"|"leitung", protokoll?: object[],
- *   push?: boolean, kalender?: boolean, mailBestaetigtAm?: string|null, konto?: object|null, eigeneSicht?: object|null, zustellprotokoll?: object[]|null }} o
+ *   push?: boolean, kalender?: boolean, mailBestaetigtAm?: string|null, konto?: object|null, eigeneSicht?: object|null, zustellprotokoll?: object[]|null,
+ *   berichtigungen?: object[]|null }} o
  *   `eigeneSicht`: derselbe Betrieb in der Sicht einer Beschäftigten (bestandFuerRolle) —
  *   aus ihr kommen die Sammlungen mit eigenen Einträgen, ohne Daten Dritter.
  */
 export function auskunftBauen(m, person, { raum, erstellt, umfang, protokoll = [], push = false, kalender = false, mailBestaetigtAm = null,
-  konto = null, eigeneSicht = null, zustellprotokoll = null }) {
+  konto = null, eigeneSicht = null, zustellprotokoll = null, berichtigungen = null }) {
   const pid = person.id;
   const selbst = umfang === "selbst";
   const abweichungen = Object.entries(m.abweichungen || {}).filter(([k]) => eigenerSchluessel(pid)(k))
@@ -333,6 +334,11 @@ export function auskunftBauen(m, person, { raum, erstellt, umfang, protokoll = [
     ...(wachbucheintraege.length ? { wachbucheintraege, wachbuchHinweis: "Der Text der Wachbucheinträge ist nicht enthalten, weil er Angaben zu Dritten tragen kann (Art. 15 Abs. 4 DSGVO); die Leitung gibt ihn nach Prüfung heraus." } : {}),
     ...(bereitschaftsdienste.length ? { bereitschaftsdienste } : {}),
     ...(funktionszuordnungen.length ? { funktionszuordnungen } : {}),
+    /* W81 F9 (CENTRIC_BERICHTIGUNG_NACHTRAG): Berichtigungen nach Art. 16 als Nachtrag — Original und Berichtigung; die Zuordnungen
+       oben tragen schon den berichtigten Wert. Ohne Schalter fehlt der Abschnitt (daten.mjs übergibt dann nichts). */
+    ...(Array.isArray(berichtigungen) && berichtigungen.length ? { modulberichtigungen: berichtigungen,
+      modulberichtigungHinweis: "Diese Einträge wurden nach Art. 16 DSGVO berichtigt. Es gilt der berichtigte Wert; das Original bleibt "
+        + "zum Nachweis gespeichert und ist hier mit angegeben." } : {}),
     ...(rotationen.length ? { rotationen } : {}),
     ...(modulhandlungen.length ? { modulhandlungen } : {}),
     plan,

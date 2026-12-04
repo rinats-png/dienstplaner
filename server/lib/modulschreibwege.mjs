@@ -67,7 +67,7 @@ const hat = (o, k) => istObjekt(o) && Object.prototype.hasOwnProperty.call(o, k)
 const gleich = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 /**
- * @typedef {{ sitzung?: any, rolle?: string, umfang?: string, darfOrgEdit?: boolean, ausnahme?: any, liste?: readonly any[] }} SchreibKontext
+ * @typedef {{ sitzung?: any, rolle?: string, umfang?: string, darfOrgEdit?: boolean, ausnahme?: any, liste?: readonly any[], berichtigungNachtrag?: boolean }} SchreibKontext
  * @typedef {{ modul: string, felder: readonly string[],
  *   zusammen: (altM: any, neuM: any, ktx: SchreibKontext) => ({ mandant: any, grund?: undefined } | { grund: string, mandant?: undefined }) }} ModulSchreibweg
  */
@@ -341,6 +341,9 @@ export function moduldatenBeiWiederherstellung(alt, zurueck, liste = BRANCHENMOD
   const lv = loeschvermerkeAnwenden(zurueck, alt, liste, { sicherungsZeit });
   Object.assign(zurueck, lv.mandant);                         // ändert nur Datenfelder
   delete zurueck.moduldatenAusnahme;
+  /* W81 F9: Nachträge nach Art. 16 kommen aus dem jetzigen Stand — eine ältere Sicherung bringt den Stand vor der Berichtigung
+     nicht zurück, und ein gelöschter Nachtrag nicht wieder. Ohne Nachträge (heute der Normalfall) ändert sich nichts. */
+  if (hat(alt, "modulBerichtigungen")) zurueck.modulBerichtigungen = alt.modulBerichtigungen; else delete zurueck.modulBerichtigungen;
   return { entfernt: lv.entfernt, berichtigt: lv.berichtigt, unpruefbar: lv.unpruefbar };
 }
 
@@ -375,7 +378,7 @@ function ausnahmeFormFehler(a, liste) {
  * @param {any} altM gespeicherter Betrieb
  * @param {any} neuM übermittelter Betrieb
  * @param {readonly any[]} [liste]
- * @param {{ darfOrgEdit?: boolean, sitzung?: any, jetzt?: string, ausnahme?: any }} [ktx]
+ * @param {{ darfOrgEdit?: boolean, sitzung?: any, jetzt?: string, ausnahme?: any, berichtigungNachtrag?: boolean }} [ktx]
  *   ausnahme: die Angabe, die der Schreibweg vor der Rückfüllung aus der Übermittlung gemerkt hat
  *   (rechte.mjs) — die einzige Quelle. `neuM.moduldatenAusnahme` (etwa ein gespeichertes Feld, das die
  *   Rückfüllung wieder eingesetzt hat) zählt nie und wird entfernt (zweiter Opus-Review H1).
@@ -388,6 +391,11 @@ export function moduldatenZusammen(altM, neuM, liste = BRANCHENMODULE, { darfOrg
   if (!istObjekt(altM)) return { mandant: aus };
   /* Die Ausnahmeangabe ist nie Teil des gespeicherten Betriebs — nur aus dem Kontext. */
   const ausnahme = ktx.ausnahme;
+  /* W81 F9 (CENTRIC_BERICHTIGUNG_NACHTRAG): Mit dem Berichtigungsweg als Nachtrag überschreibt der Ausnahmeweg nicht mehr — das
+     Original bleibt (modul-berichtigung.mjs, POST /api/modul-berichtigung). Die Löschung bleibt hier. Ohne Schalter wie bisher. */
+  if (ktx.berichtigungNachtrag === true && istObjekt(ausnahme) && ausnahme.art === "berichtigung")
+    return { grund: "Berichtigung nach Art. 16 DSGVO geht als Nachtrag über „Berichtigung nach Art. 16“ (Datenschutz): Das Original "
+      + "bleibt erhalten, der berichtigte Wert wirkt. Überschreiben über den Ausnahmeweg ist dafür geschlossen." };
   const stand = { ...altM, einstellungen: istObjekt(neuM.einstellungen) ? neuM.einstellungen : altM.einstellungen };
   let benutzt = false;
   /** @type {any[]} */
@@ -486,7 +494,8 @@ export function moduldatenZusammen(altM, neuM, liste = BRANCHENMODULE, { darfOrg
  * @returns {{ mandant: any, grund?: undefined, code?: undefined } | { grund: string, mandant?: undefined, code?: string }}
  */
 export function modulSchreibwegeAnwenden(altM, neuM, { wege = MODUL_SCHREIBWEGE, liste = BRANCHENMODULE, ...ktx } = {}) {
-  const lesen = moduldatenZusammen(altM, neuM, liste, { darfOrgEdit: ktx.darfOrgEdit === true, sitzung: ktx.sitzung, ausnahme: ktx.ausnahme });
+  const lesen = moduldatenZusammen(altM, neuM, liste, { darfOrgEdit: ktx.darfOrgEdit === true, sitzung: ktx.sitzung, ausnahme: ktx.ausnahme,
+    berichtigungNachtrag: ktx.berichtigungNachtrag === true });
   if (lesen.grund) return lesen;
   let aus = lesen.mandant;
   /* WP-19 B1: die fünf älteren Module — Änderung nur bei wirkendem Modul (wie `weg` in modul-wege.mjs). */

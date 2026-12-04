@@ -246,6 +246,11 @@ export const schichtmodellWirkungBetriebStichtag = (/** @type {any} */ raum, /**
                  Doppelnennungen zählen nicht. Ohne Eintrag hat der Betrieb keinen Stichtag (Altfeeds liefern weiter).
                  Die Sperre löscht nichts: Schalter aus oder Eintrag entfernt = wie vorher.
    -------------------------------------------------------------------------- */
+/* W81 F9 [S] (Betreiberentscheidung 04.12.2026 15:00 F9): Berichtigung nach Art. 16 DSGVO für Daten ausgeschalteter
+   Branchenmodule als Nachtrag (server/lib/modul-berichtigung.mjs, POST /api/modul-berichtigung). Aus: wie bisher (der
+   Ausnahmeweg überschreibt). Nur genau `true`; produktive Freigabe erst nach Datenschutzprüfung. */
+export const modulBerichtigungAn = () => process.env.CENTRIC_BERICHTIGUNG_NACHTRAG === "true";
+
 export const KALENDER_UMSTELLUNG_FRUEHESTENS = "2027-02-01";
 export const kalenderUmstellungAn = () => process.env.CENTRIC_KALENDER_UMSTELLUNG === "true";
 const kalenderTagGueltig = (/** @type {string} */ v) => {
