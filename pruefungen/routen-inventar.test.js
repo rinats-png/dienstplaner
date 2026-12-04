@@ -68,6 +68,8 @@ export const INVENTAR = {
   "/api/wachbuch": ["wachbuch-endpunkt.test.js", "wachbuch-endpunkt-registry.test.js"],   // WB-1: nur anhängen; LT/PL/MA mit Posten am Tag; Modul „geplant“ → 403
   "/api/selbstauskunft-entscheiden": ["rollen-failclosed.test.js", "selbstauskunft.test.js"],   // WP-15
   "/api/bereichsprotokoll-archivieren": ["modul-bereichsplan-archiv.test.js", "modul-bereichsplan-archiv-sperre.test.js"],   // WP-19.4 E7: nur Leitung, frisch, nach Export (Prüfsumme); Entfernen gesperrt (423), solange ARCHIV_ENTFERNEN_FREIGEGEBEN nicht true
+  "/api/lohnfreigabe-recht": ["s7-person-lohnfreigabe.test.js"],   // S7, W52: Einzelrecht Lohnfreigabe nur durch die Leitung (Person, zweiter Faktor, frisch), nur mit Schalter (sonst 404)
+  "/api/lohnfreigabe-standard": ["s7-person-lohnfreigabe.test.js"],   // S7, W52: Einführung des Lohn-Standards je Betrieb nur durch den Betreiber (zweiter Faktor, frisch), ohne Umgebungswert 404
   "/api/preisversion": ["preise-wechselweg.test.js"],   // Preisentscheidung 03.12. P-7, W14 M-2: nur Betreiber (frisch), Zustimmung Pflicht, Servertag; alle anderen Rollen 403 ohne Orakel, ohne Sitzung 401
   "/api/planer-vorschlag": ["intelligence-planer-uebernahme-aktion.test.js"],     // WP-I7 Stufe 2: nur Leitung/Planung; Notschalter PLANER_AN aus → planer-nicht-freigegeben
   "/api/planer-uebernahme": ["intelligence-planer-uebernahme-aktion.test.js"],    // WP-I7 Stufe 2: Patch nur abweichungen, ein Schreiben, 409 bei Konflikt

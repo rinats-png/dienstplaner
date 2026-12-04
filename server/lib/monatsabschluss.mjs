@@ -72,6 +72,10 @@ import { IST_EINGEFROREN, istEinfrieren, istAbweichungen, zuschlagAbweichungen, 
   ohneEintrittPrueffaelle, OHNE_EINTRITT_TEXT, abschlussLuecken } from "./isteinfrieren.mjs";
 import { abschlussPersonenRaeumen } from "./aufbewahrung.mjs";
 import { ketteAn } from "./kette.mjs";
+import { lohnfreigabePersonAn } from "./schalter.mjs";
+import { selbeIdentitaet } from "./lohnfreigabe-person.mjs";
+/** W52: dieselbe Person — mit Einzelrecht-Schalter auch eine zweite Identität (gleiche Personalnummer). */
+const dieselbe = (m, a, b) => String(a) === String(b) || (lohnfreigabePersonAn() && selbeIdentitaet(m, a, b));
 
 export { abschlussPersonenRaeumen };
 
@@ -811,7 +815,7 @@ export function lohnexportBestaetigen(m, r, wer, jetzt, id, opt = {}) {
         grund: `Den ersten Lohnexport für ${monatText(monat)} gibt zuerst eine Person frei, bestätigt wird er von einer zweiten (genau dieser Stand).` };
     const ich = wer && wer.personId !== undefined && wer.personId !== null ? String(wer.personId) : null;
     const erste = fg.wer && fg.wer.personId !== undefined && fg.wer.personId !== null ? String(fg.wer.personId) : null;
-    if (ich === null || erste === null || ich === erste)
+    if (ich === null || erste === null || dieselbe(m, ich, erste))
       return { status: 409, code: ZWEITE_FREIGABE_SELBST, grund: "Bestätigen muss eine andere Person als die, die freigegeben hat." };
     freigabe = { am: fg.am, wer: fg.wer };
   }
@@ -1072,7 +1076,7 @@ export function korrekturFreigeben(m, r, wer, jetzt, id, heute) {
     return { status: 409, grund: `Für ${monatText(monat)} läuft keine offene Korrekturrevision.` };
   const ich = wer && wer.personId !== undefined && wer.personId !== null ? String(wer.personId) : null;
   const beginn = kor.wer && kor.wer.personId !== undefined && kor.wer.personId !== null ? String(kor.wer.personId) : null;
-  if (ich === null || (beginn !== null && ich === beginn))
+  if (ich === null || (beginn !== null && dieselbe(m, ich, beginn)))
     return { status: 403, code: "KORREKTUR_ZWEITE_PERSON",
       grund: "Die Freigabe gibt eine zweite Person — nicht die, die die Korrektur begonnen hat." };
   /* Wer die Änderungen dieser Revision gemacht hat, gibt sie nicht frei: Autoren der Stempelkorrekturen seit Beginn und alle,
@@ -1083,7 +1087,7 @@ export function korrekturFreigeben(m, r, wer, jetzt, id, heute) {
   if (autorenMenge.has("?"))
     return { status: 403, code: "KORREKTUR_AUTOR_UNBEKANNT",
       grund: "An dieser Korrektur hat ein Zugang ohne erkennbare Person mitgewirkt — eine Freigabe ist nicht möglich. Die Leitung kann die Korrektur verwerfen und neu beginnen." };
-  if (autorenMenge.has(ich))
+  if (autorenMenge.has(ich) || [...autorenMenge].some((a) => dieselbe(m, a, ich)))
     return { status: 403, code: "KORREKTUR_ZWEITE_PERSON",
       grund: "Die Freigabe gibt eine Person, die an dieser Korrektur nicht selbst mitgewirkt hat." };
   const verlauf = Array.isArray(alt.verlauf) ? alt.verlauf : [];

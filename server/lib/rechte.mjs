@@ -33,7 +33,8 @@ import { fachpruefungUebermittlung, sperrendeBefunde, letzteLaufzeit } from "./s
 import { EINWILLIGUNG_ARTEN } from "./schutzpruefung.mjs";
 import { branchenmoduleZusammen, moduleinstellungenVerwerfen } from "./branchenmodule.mjs";
 import { kiSteuerungZusammen, kiSteuerungVerwerfen, kiPauseDurchBetriebsrat, betriebsratKontenSperre } from "./ki-steuerung.mjs";
-import { kiBetriebsratPauseAn, zweiteFreigabeAn, lohnStandardJetzt, ausnahmeGesetzlichAn } from "./schalter.mjs";
+import { kiBetriebsratPauseAn, zweiteFreigabeAn, lohnStandardJetzt, ausnahmeGesetzlichAn, lohnfreigabePersonAn } from "./schalter.mjs";
+import { einzelrechtGueltig, lohnfreigabeAusGespeichert, lohnfreigabeVerwerfen } from "./lohnfreigabe-person.mjs";
 import { paketfelderGeprueft, preisgestaltungFuerKunde } from "./paketstand.mjs";
 import { preisfelderNeu, preisfelderAusGespeichert } from "./preise.mjs";
 import { modulSchreibwegeAnwenden, bereichsprotokollPseudonymisieren, anonymeKennungen } from "./modulschreibwege.mjs";
@@ -279,13 +280,16 @@ export function abschlussRecht(rolle, aktion) {
 /**
  * W9-Lohn 5 Nachtrag: Wer im Betrieb den Lohnexport freigeben darf — Personen mit dem Recht der Bestätigung (org.edit),
  * nicht ausgetreten (Austritt vor heute), nicht anonymisiert. Grundlage des Ausnahmewegs „ohne zweite Freigabe“.
+ * W52 (Entscheidung 04.12.2026 09:00 Nr. 1): mit CENTRIC_LOHN_FREIGABE_PERSON dazu jede Person mit wirksamem Einzelrecht
+ * „Lohnfreigabe“ (lohnfreigabe-person.mjs einzelrechtGueltig) — sie kann die zweite Freigabe geben, also zählt sie.
  * @param {any} m  @param {string} heute "JJJJ-MM-TT"  @returns {string[]}
  */
 export function freigabeBerechtigte(m, heute) {
+  const einzeln = lohnfreigabePersonAn();
   return (Array.isArray(m && m.personen) ? m.personen : [])
     .filter((p) => p && typeof p === "object" && p.id !== undefined && p.id !== null && !p.anonym
       && !(typeof p.austritt === "string" && p.austritt && p.austritt.slice(0, 10) < heute)
-      && abschlussRecht(p.rolle, "lohnexport"))
+      && (abschlussRecht(p.rolle, "lohnexport") || (einzeln && einzelrechtGueltig(m, p.id, heute))))
     .map((p) => String(p.id));
 }
 
@@ -1713,7 +1717,7 @@ export function rollenwechselErlaubt(gespeichert, uebermittelt, sitzung) {
      am Server ermittelt, nie aus einer Anfrage; fehlt der Vermerk, gilt der Rang. */
   if (sitzung.ersteinrichtungAltweg === true && (!Array.isArray(alt.personen) || alt.personen.length === 0))
     return { ok: true, grund: null };
-  const rv = pruefeRollenwechsel(Array.isArray(alt.personen) ? alt.personen : [], neu.personen, rolle, { rangStatus: zweiteFreigabeAn() || lohnStandardJetzt() || ausnahmeGesetzlichAn() });
+  const rv = pruefeRollenwechsel(Array.isArray(alt.personen) ? alt.personen : [], neu.personen, rolle, { rangStatus: zweiteFreigabeAn() || lohnStandardJetzt(alt) || ausnahmeGesetzlichAn() || lohnfreigabePersonAn() });
   if (!rv.ok) return rv;
   /* WP-I16: Die Rollenvergabe hebelt die Pause des Betriebsrats nicht aus (betriebsratKontenSperre). */
   const sp = betriebsratKontenSperre(alt, neu);
@@ -1998,6 +2002,9 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       geschickt = entwurfsmodellAusGespeichert(ort.betrieb, geschickt);
       /* Preisversion (W14 M-2): Serverfelder, nur über POST /api/preisversion — hier immer aus dem gespeicherten Stand. */
       geschickt = preisfelderAusGespeichert(ort.betrieb, geschickt);
+      /* Lohnfreigabe (W52): Einzelrecht je Person, sein Verlauf und die Einführung des Standards sind Serverfelder — nur über
+         POST /api/lohnfreigabe-recht und /api/lohnfreigabe-standard; ein Rollenwechsel lässt das Einzelrecht entfallen. */
+      geschickt = lohnfreigabeAusGespeichert(ort.betrieb, geschickt);
       /* Anlagen (WP-19): Form von Mindestbesetzung und Laufzeit an Betriebsmitteln der Art „anlage“. */
       const anlagen = anlagenZusammen(geschickt, ort.betrieb);
       if (anlagen.grund) return { verweigert: anlagen.grund };
@@ -2233,7 +2240,7 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
             });
           /* Entwurfsmodell (P18, Review M-1): weder Marke noch Versionen, Entwürfe oder Entwurfszellen. */
           /* Preisversion (W14 M-2): ein neuer Vertrag hat die aktuelle Version, keine Wechsel — nie, was der Client schickt. */
-          return paketeGeprueft(preisfelderNeu(entwurfsmodellVerwerfen(kiSteuerungVerwerfen(neuerBetrieb))), null);
+          return paketeGeprueft(preisfelderNeu(lohnfreigabeVerwerfen(entwurfsmodellVerwerfen(kiSteuerungVerwerfen(neuerBetrieb)))), null);
         }
         const zusammen = { ...alt };
         for (const feld of KAUFMAENNISCHE_FELDER) {

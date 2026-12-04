@@ -103,11 +103,13 @@ export const istNotruf = (n) => istObjekt(n) && istObjekt(n.quelle) && n.quelle.
     sie schon gibt. Der Server erzeugt sie erst nach dieser Vorfilterung.
     P18-5 (Review W6b L-2): ebenso „n-pub-…" (Mitteilungen der Veröffentlichung, plan-mitteilungen.mjs) — die Kennung ist
     reserviert; die Ersetzung einer gleichnamigen gespeicherten Mitteilung beim Veröffentlichen bleibt als zweite Schicht.
-    Review W10 I-e: ebenso „n-einsatz-…" (Mitteilung einer Zusage an die Planung, einsatz-zusagen.mjs). */
+    Review W10 I-e: ebenso „n-einsatz-…" (Mitteilung einer Zusage an die Planung, einsatz-zusagen.mjs).
+    W52: ebenso „n-lohnstd-…" und die Art lohnStandardAngekuendigt (Vorankündigung des Lohn-Standards an die Leitungen,
+    lohn-standard.mjs) — nur in der App; die Art steht bewusst nicht in ZUSTELLARTEN (keine Mail, kein Push). */
 export function nurVomServer(n) {
   return istObjekt(n) && (n.ziel === "notruf" || n.art === "tauschAngebot" || n.art === "krankmeldungEingegangen"
-    || n.art === "planBestaetigen" || n.art === "kiPauseVerlangt"
-    || n.quelle !== undefined || /^n-(notruf|tausch|krank|protokoll80|schutzentfernt|schutzkonflikt|bestaetigung|pub|vorl|bestaetigt|einsatz|kipause)-/.test(String(n.id)));
+    || n.art === "planBestaetigen" || n.art === "kiPauseVerlangt" || n.art === "lohnStandardAngekuendigt"
+    || n.quelle !== undefined || /^n-(notruf|tausch|krank|protokoll80|schutzentfernt|schutzkonflikt|bestaetigung|pub|vorl|bestaetigt|einsatz|kipause|lohnstd)-/.test(String(n.id)));
 }
 
 /**

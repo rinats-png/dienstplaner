@@ -76,7 +76,7 @@ const anfrage = async (pfad, { methode = "POST", rumpf, token } = {}) => {
   const kopf = { host: WIRT, origin: `http://${WIRT}`, "x-forwarded-for": `10.52.${Math.floor(nr / 250) % 250}.${nr % 250}` };
   if (methode !== "GET") kopf["content-type"] = "application/json";
   if (token) kopf.authorization = `Bearer ${token}`;
-  const a = await daten(new Request(`http://${WIRT}/api/${pfad}`, { method: methode, headers: kopf,
+  const a = await daten(new Request(`http://${WIRT}${pfad.startsWith("/api/") ? pfad : `/api/${pfad}`}`, { method: methode, headers: kopf,
     ...(methode === "GET" ? {} : { body: JSON.stringify(rumpf || {}) }) }), {});
   const text = await a.text();
   let d = {}; try { d = JSON.parse(text); } catch { /* leer */ }
@@ -92,7 +92,7 @@ const schreiben = async (raum, m) => { await B.bestandSchreiben(laden(), raum, {
 const TROTZ = { trotzVormonat: true, vormonatKategorie: "vor_inbetriebnahme", vormonatGrund: "Vormonate ohne Zeitdaten vor dem Start" };
 const GRUND = "Berichtigung nach Betriebsprüfung der Rentenversicherung, Bescheid vom 01.04.2027";
 const post = (t, monat, rumpf) => anfrage("monatsabschluss", { token: t, rumpf: { monat, ...rumpf } });
-const recht = (t, personId, erteilen = true) => anfrage("lohnfreigabe-recht", { token: t, rumpf: { personId, erteilen } });
+const recht = (t, personId, erteilen = true) => anfrage("/api/lohnfreigabe-recht", { token: t, rumpf: { personId, erteilen } });
 const sicht = async (t) => (await anfrage("bestand", { methode: "GET", token: t })).bestand.mandanten[0];
 const stand = async (t, monat) => FL.lohnexportStand(await sicht(t), monat);
 const person = async (raum, id) => (await mandant(raum)).personen.find((p) => p.id === id);
@@ -147,7 +147,7 @@ describe("Nr. 1: Einzelrecht „Lohnfreigabe“ — nur durch die Leitung, nur e
       expect([r.status, r.code], `${ziel} ${r.roh}`).toEqual([status, code]);
     }
     for (const rumpf of [{}, { personId: "p1" }, { personId: "p1", erteilen: "ja" }, { personId: 5, erteilen: true }, { personId: "p1", erteilen: true, rolle: "leitung" }]) {
-      const r = await anfrage("lohnfreigabe-recht", { token: tL1, rumpf });
+      const r = await anfrage("/api/lohnfreigabe-recht", { token: tL1, rumpf });
       expect(r.status, JSON.stringify(rumpf)).toBe(400);
     }
     const ok = await recht(tL1, "p1");
@@ -239,15 +239,21 @@ describe("Nr. 1: Einzelrecht „Lohnfreigabe“ — nur durch die Leitung, nur e
     expect(LP.einzelrechtGueltig(await mandant(raum), "p1", "2027-04-10")).toBe(false);
     const { freigabeBerechtigte } = await import("../server/lib/rechte.mjs");
     expect(freigabeBerechtigte(await mandant(raum), "2027-04-10")).toEqual(["l1"]);
-    /* Wieder Planung, aber ausgetreten: wirkungslos (aktive Person ist Voraussetzung). */
-    const m2 = await mandant(raum);
-    await schreiben(raum, { ...m2, personen: m2.personen.map((p) => (p.id === "p1" ? { ...p, rolle: "planer", austritt: "2027-04-01" } : p)) });
-    expect(LP.einzelrechtGueltig(await mandant(raum), "p1", "2027-04-10")).toBe(false);
+    /* Als Beschäftigte (wirksame Rolle aus dem Bestand) gibt p1 nicht frei. */
     const tP1 = await token("p1", raum);
     expect((await post(tL1, M1, { aktion: "abschliessen", trotzPrueffaellen: true })).status).toBe(200);
     const s = await stand(tL1, M1);
     const r = await post(tP1, M1, { aktion: "lohnexport-freigeben", ...s });
     expect(r.status, r.roh).toBe(403);
+    expect((await mandant(raum)).monatsabschluss[M1].exportFreigabe).toBeUndefined();
+    /* Wieder Planung, aber ausgetreten: wirkungslos (aktive Person ist Voraussetzung); die Sitzung trägt ohnehin nicht mehr. */
+    const m2 = await mandant(raum);
+    await schreiben(raum, { ...m2, personen: m2.personen.map((p) => (p.id === "p1" ? { ...p, rolle: "planer", austritt: "2027-04-01" } : p)) });
+    expect(LP.einzelrechtGueltig(await mandant(raum), "p1", "2027-04-10")).toBe(false);
+    expect(freigabeBerechtigte(await mandant(raum), "2027-04-10")).toEqual(["l1"]);
+    const r2 = await post(await token("p1", raum), M1, { aktion: "lohnexport-freigeben", ...s });
+    expect(r2.status, r2.roh).not.toBe(200);
+    expect((await mandant(raum)).monatsabschluss[M1].exportFreigabe).toBeUndefined();
     expect((await post(tL1, M1, { aktion: "lohnexport-freigeben", ...s })).status).toBe(200);
     const selbst = await post(tL1, M1, { aktion: "lohnexport", ...s, ...TROTZ });
     expect([selbst.status, selbst.code]).toEqual([409, "ZWEITE_FREIGABE_SELBST"]);
@@ -369,7 +375,7 @@ describe("Nr. 1: Stichtag je Betrieb — keine globale Aktivierung, Einführung 
     const m = betrieb();
     await schreiben(raum, { ...m, personen: [...m.personen, { ...m.personen.find((p) => p.id === "l1"), id: "l2", nachname: "L2", personalnummer: "P8" },
       { ...m.personen.find((p) => p.id === "l1"), id: "l3", nachname: "L3", personalnummer: "P7", austritt: "2027-01-31" }] });
-    const ein = (t, rumpf) => anfrage("lohnfreigabe-standard", { token: t, rumpf: { mandantId: "m1", ...rumpf } });
+    const ein = (t, rumpf) => anfrage("/api/lohnfreigabe-standard", { token: t, rumpf: { mandantId: "m1", ...rumpf } });
     const [tB, tBohne, tL1] = [await betreiber(raum), await betreiber(raum, { zf: false }), await token("l1", raum)];
     /* Ohne Umgebungswert: kein Weg. */
     expect((await ein(tB, { ab: "2027-06" })).status).toBe(404);
@@ -377,7 +383,7 @@ describe("Nr. 1: Stichtag je Betrieb — keine globale Aktivierung, Einführung 
     expect((await ein(tL1, { ab: "2027-06" })).status).toBe(403);
     expect((await ein(tBohne, { ab: "2027-06" })).status).toBe(403);
     for (const ab of ["2027-6", "2027-13", 202706, undefined]) expect((await ein(tB, { ab })).status, String(ab)).toBe(400);
-    expect((await anfrage("lohnfreigabe-standard", { token: tB, rumpf: { mandantId: "m9", ab: "2027-06" } })).status).toBe(404);
+    expect((await anfrage("/api/lohnfreigabe-standard", { token: tB, rumpf: { mandantId: "m9", ab: "2027-06" } })).status).toBe(404);
     for (const ab of ["2027-03", "2027-04", "2027-05"]) {
       const r = await ein(tB, { ab });
       expect([r.status, r.code], ab).toEqual([409, "STANDARD_VORANKUENDIGUNG"]);
