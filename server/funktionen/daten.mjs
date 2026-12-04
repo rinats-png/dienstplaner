@@ -1,5 +1,6 @@
 import { getStore } from "../lib/ablage.mjs";
 import { platzhalterZugang, platzhalterPersonen } from "../lib/zugangsinventur.mjs";
+import { gemeinsameZugaenge } from "../lib/b3-assistent.mjs";
 import { aufgabenOhnePlatzhalter } from "../lib/plan-vorlaeufig.mjs";
 /** Prüfmenge „jede Person“: findet heraus, ob eine Übermittlung überhaupt neue Bestätigungsaufgaben angelegt hat. */
 const ALLE_AUFGABEN = { size: 1, has: () => true };
@@ -627,6 +628,30 @@ async function behandeln(req, context, ctx) {
       if (!raum || typeof raum !== "string" || !/^[a-z0-9][a-z0-9_-]{2,79}$/i.test(raum))
         return antwort({ fehler: "Kein gültiger Raumname." }, 400);
       return antwort(await raumUebersicht(store, raum, { eigen: sB.konto || null }));
+    }
+
+    /* ------ B3-2: gemeinsame Zugangscodes des eigenen Betriebs (Leitung, nur lesend) ------
+       Betreiberentscheidung 04.12.2026 11:00 Nr. 4 (lib/b3-assistent.mjs). Nur die Leitung als Person (kein Demo-,
+       Platzhalter- oder personenloser Zugang), nur der eigene Betrieb. Antwort: je Code gekürzte Kennung, Rolle, Art
+       (ohne Person / Platzhalter), seit (Tag); dazu die Übergangsfrist (Tag, fällig ab). Ändert nichts — sperren,
+       einladen, Person anlegen bleiben die bestehenden, bewussten Wege der Leitung. */
+    if (pfad === "zugaenge-gemeinsam" && req.method === "GET") {
+      const lB = await arbeitssitzungLesen(req, { store });
+      const aB = await ungueltigesMerkmal(req, lB);
+      if (aB) return aB;
+      const sB = lB.sitzung;
+      if (!sB) return antwort({ fehler: "Nicht angemeldet." }, 401);
+      if (sB.rolle !== "leitung" || sB.demo === true || sB.platzhalter === true || sB.person === null || sB.person === undefined || sB.person === "") {
+        await protokoll("zugaenge", kennung(req, sB), "abgewiesen", "Gemeinsame Codes ohne Recht");
+        return antwort({ fehler: "Nur für die Leitung mit persönlichem Zugang." }, 403);
+      }
+      const bG = await bremse("bestandlesen", kennung(req, sB));
+      if (!bG.frei) return zuVielAntwort(bG.wartet);
+      /* Kein .catch: Ein unlesbarer Bestand ist ein Fehler (→ 503), kein leerer Betrieb. */
+      const gelesenG = await bestandLesen(store, sB.bestand);
+      const ortG = gelesenG && gelesenG.bestand ? eigenerBetrieb(gelesenG.bestand, sB) : null;
+      if (!ortG) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
+      return antwort({ ok: true, ...gemeinsameZugaenge(await alleKonten(store), sB.bestand, ortG, Date.now()) });
     }
 
     /* ------------------------ Einen Zugang sperren -------------------- */
