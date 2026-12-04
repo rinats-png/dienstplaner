@@ -95,6 +95,10 @@
       "klasse": "schalter-aus",
       "quelle": "server/lib/schalter.mjs (S7, W52 Entscheidung 04.12.2026 09:00 Nr. 1: Einzelrecht Lohnfreigabe — die Leitung gibt es einzeln einer Person der Planung (POST /api/lohnfreigabe-recht), die dann mit zweitem Faktor die zweite Freigabe geben darf und zu den Freigabeberechtigten zählt; lib/lohnfreigabe-person.mjs; nur genau true); W59 Entscheidung 04.12.2026 11:00 Nr. 1: bei genau einer Leitung erst nach Betreiberfreigabe mit frischem Code und vermerktem Identitätsnachweis (POST /api/lohnfreigabe-betreiberfreigabe)"
     },
+    "CENTRIC_TARIFWECHSEL_ZUSTIMMUNG": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs (W85 F2, Betreiberentscheidung: ausdrückliche Zustimmung, keine Rückwirkung: Tarifwechsel nur über POST /api/tarifwechsel — Betreiber mit zweitem Faktor und frischem Code, Bezug auf die Zustimmung des Kunden, wirksam frühestens ab dem Folgemonat, Verlauf tarifVerlauf (lib/preise.mjs); Betreiber-PUT ändert den Tarif dann nicht mehr (422); nur genau true)"
+    },
     "CENTRIC_LOHN_AUSNAHME_GESETZLICH": {
       "klasse": "schalter-aus",
       "quelle": "server/lib/schalter.mjs (S7 Nr. 8: Ausnahmeweg bei genau einer freigabeberechtigten Person nur für Korrekturen mit Anlass gesetzlich, Pflichtbegründung, Protokoll; vor Aktivierung gesonderte Prüfung; nur genau true)"

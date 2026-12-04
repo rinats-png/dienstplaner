@@ -42,7 +42,7 @@
 import { addDays } from "./schutzpruefung.mjs";
 import { tagGueltig, paketBekannt, paketBuchbar, abrechnungsGrund, pilotImZeitraum, PAKET_FREIGABEN } from "./paketstand.mjs";
 import { BRANCHENMODULE } from "./branchenmodule.mjs";
-import { preisversion, preisversionImMonat } from "./preise.mjs";
+import { preisversion, preisversionImMonat, tarifImMonat } from "./preise.mjs";
 
 export const RECHNUNG_CODE = Object.freeze({
   FORM: "RECHNUNG_FORM",
@@ -203,7 +203,8 @@ function paketeImMonat(mandant, monat, o) {
   const stichtag = `${monat}-01`;
   const gebucht = (Array.isArray(mandant.pakete) ? mandant.pakete : [])
     .filter((id) => typeof id === "string" && id !== "kern" && Object.hasOwn(v.pakete, id) && paketBuchbar(id, o.liste, o.freigaben));
-  const tarif = v.tarife.find((t) => t.id === mandant.tarif);
+  /* W85 F2: der Tarif des Rechnungsmonats aus dem Tarifverlauf (ohne Verlauf der vereinbarte, wie bisher). */
+  const tarif = v.tarife.find((t) => t.id === tarifImMonat(mandant, monat));
   const frei = [...gebucht].sort((a, b) => v.pakete[b] - v.pakete[a] || a.localeCompare(b))
     .slice(0, tarif ? Math.max(0, tarif.paketeInklusive || 0) : 0);
   return [...frei, ...gebucht.filter((id) => abrechnungsGrund(mandant, id, stichtag, v.pakete[id]))];

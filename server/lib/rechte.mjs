@@ -33,11 +33,12 @@ import { fachpruefungUebermittlung, sperrendeBefunde, letzteLaufzeit } from "./s
 import { EINWILLIGUNG_ARTEN } from "./schutzpruefung.mjs";
 import { branchenmoduleZusammen, moduleinstellungenVerwerfen } from "./branchenmodule.mjs";
 import { kiSteuerungZusammen, kiSteuerungVerwerfen, kiPauseDurchBetriebsrat, betriebsratKontenSperre } from "./ki-steuerung.mjs";
-import { kiBetriebsratPauseAn, zweiteFreigabeAn, lohnStandardJetzt, ausnahmeGesetzlichAn, lohnfreigabePersonAn, lohnartenEditorAn } from "./schalter.mjs";
+import { kiBetriebsratPauseAn, zweiteFreigabeAn, lohnStandardJetzt, ausnahmeGesetzlichAn, lohnfreigabePersonAn, lohnartenEditorAn, tarifwechselAn } from "./schalter.mjs";
 import { zuschlagsregelnAusGespeichert } from "./zuschlagsregeln.mjs";
 import { einzelrechtGueltig, lohnfreigabeAusGespeichert, lohnfreigabeVerwerfen } from "./lohnfreigabe-person.mjs";
 import { paketfelderGeprueft, preisgestaltungFuerKunde } from "./paketstand.mjs";
-import { preisfelderNeu, preisfelderAusGespeichert, buchungPreisversionPruefen } from "./preise.mjs";
+import { preisfelderNeu, preisfelderAusGespeichert, buchungPreisversionPruefen, tarifImMonat, tarifPutPruefen, TARIF_VERLAUF_FELD }
+  from "./preise.mjs";
 import { modulSchreibwegeAnwenden, bereichsprotokollPseudonymisieren, anonymeKennungen } from "./modulschreibwege.mjs";
 import { vorgabenZusammen } from "./vorgaben.mjs";
 import { anheftenZusammen } from "./anheften.mjs";
@@ -816,6 +817,8 @@ function bestandFuerRolleKern(bestand, sitzung) {
     if (eigenerV && aus.mandanten && darf(rolle, "billing.view")) {
       for (const feld of PREISGRUNDLAGE) if (hat(eigenerV, feld))
         aus.mandanten[0][feld] = feld === "preisgestaltung" ? preisgestaltungFuerKunde(eigenerV[feld]) : eigenerV[feld];
+      /* W85 F2 (dunkel): der Tarifverlauf, damit die Preisanzeige den Tarif des Monats rechnet — nur lesend. */
+      if (tarifwechselAn() && hat(eigenerV, TARIF_VERLAUF_FELD)) aus.mandanten[0][TARIF_VERLAUF_FELD] = eigenerV[TARIF_VERLAUF_FELD];
       /* W14 I-1: die Tarifkopie (bestand.tarife) geht nicht mehr mit — der Preis kommt seit der Preisquelle
          (server/lib/preise.mjs, Version des Vertrags) nicht mehr aus ihr; der Leseweg war tot. */
     }
@@ -2046,7 +2049,9 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       if (bereiche.grund) return { verweigert: bereiche.grund };
       /* Interne Vorgaben (WP-I4): nur org.edit (sonst wirkungslos), Form, Stufengrenze und Wann/Wer vom Server (vorgaben.mjs). */
       const vorgaben = vorgabenZusammen(ort.betrieb, geschickt, { darfOrgEdit: darf(rolle, "org.edit"), person: sitzung.person,
-        tarif: ort.betrieb.tarif, jetzt: new Date().toISOString() });
+        /* W85 F2: die Stufe des laufenden Monats aus dem Tarifverlauf (vor dem Wirkungsbeginn eines Wechsels der alte Tarif);
+           ohne Verlauf der vereinbarte Tarif wie bisher. */
+        tarif: tarifImMonat(ort.betrieb, betriebstagHeute().slice(0, 7)), jetzt: new Date().toISOString() });
       if (vorgaben.grund) return { verweigert: vorgaben.grund };
       geschickt = vorgaben.mandant;
       /* Anheften (WP-I7 Teil 6): anheften und lösen nur Leitung und Planung (sonst wirkungslos); eine geänderte angeheftete Einteilung
@@ -2270,6 +2275,10 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       });
     /* W59 (Entscheidung 04.12.2026 11:00 Nr. 2): neue Buchungen nur unter der aktuell freigegebenen Preisversion. */
     for (const m of aus.mandanten) {
+      /* W85 F2 (dunkel, CENTRIC_TARIFWECHSEL_ZUSTIMMUNG): der Tarif eines gespeicherten Vertrags nur über POST /api/tarifwechsel;
+         ein neuer Betrieb nur mit einem Tarif der aktuellen Preisversion. */
+      const t = tarifwechselAn() ? tarifPutPruefen(m, (m && alteNachId.get(m.id)) || null) : null;
+      if (t) return { verweigert: t.grund, code: t.code, status: 422 };
       const b = buchungPreisversionPruefen(m, (m && alteNachId.get(m.id)) || null);
       if (b) return { verweigert: b.grund, code: b.code, status: 422 };
     }

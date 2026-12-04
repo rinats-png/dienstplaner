@@ -82,7 +82,8 @@ export const INVENTAR = {
   "/api/lohnfreigabe-freigabeansicht": ["w62-w59-nacharbeit.test.js"],   // W62 (Nacharbeit W59 Nr. 1): Name und selbst bestätigter Kontakt der Zielperson, nur Betreiber mit frischem Code, nur lesend
   "/api/lohnfreigabe-betreiberfreigabe": ["w59-lohnrecht-betreiber.test.js"],   // W59 (Entscheidung 04.12. 11:00 Nr. 1): Betreiberfreigabe des Einzelrechts bei genau einer Leitung; nur Betreiber, frischer Code, vermerkter Nachweis; nur mit Schalter (sonst 404)
   "/api/lohnfreigabe-standard": ["s7-person-lohnfreigabe.test.js"],   // S7, W52: Einführung des Lohn-Standards je Betrieb nur durch den Betreiber (zweiter Faktor, frisch), ohne Umgebungswert 404
-  "/api/preisversion": ["preise-wechselweg.test.js"],   // Preisentscheidung 03.12. P-7, W14 M-2: nur Betreiber (frisch), Zustimmung Pflicht, Servertag; alle anderen Rollen 403 ohne Orakel, ohne Sitzung 401
+  "/api/preisversion": ["preise-wechselweg.test.js"],
+  "/api/tarifwechsel": ["w85-f2-tarifwechsel.test.js"],   // W85 F2, dunkel (CENTRIC_TARIFWECHSEL_ZUSTIMMUNG): nur Betreiber mit zweitem Faktor und frischem Code, Zustimmung Pflicht, ab Folgemonat   // Preisentscheidung 03.12. P-7, W14 M-2: nur Betreiber (frisch), Zustimmung Pflicht, Servertag; alle anderen Rollen 403 ohne Orakel, ohne Sitzung 401
   "/api/planer-vorschlag": ["intelligence-planer-uebernahme-aktion.test.js"],     // WP-I7 Stufe 2: nur Leitung/Planung; Notschalter PLANER_AN aus → planer-nicht-freigegeben
   "/api/planer-uebernahme": ["intelligence-planer-uebernahme-aktion.test.js"],    // WP-I7 Stufe 2: Patch nur abweichungen, ein Schreiben, 409 bei Konflikt
   "/api/planer-rueckgaengig": ["intelligence-planer-uebernahme-aktion.test.js"],  // WP-I7 Stufe 2: einmalig, nur Rechte (C-4)
