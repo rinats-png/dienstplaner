@@ -83,5 +83,9 @@ html:has(.kopfblock){scroll-padding-top:calc(var(--kopf-hoehe) + var(--unter-hoe
    Pille und im Unterreiter. Ausgeblendet wird nur die Rubrik, die H1 (ui/bausteine.jsx) unmittelbar vor h1.titel setzt;
    Rubriken in Karten und Menüs bleiben. Größe und Gewicht der Überschrift setzt W4 (src/v4/app-stil.js, bis 32 px). */
 .rubrik:has(+ h1.titel){display:none;}
+/* W37: Abstand vom Kopfblock zur Seitenüberschrift wie die Referenz (main.inhalt padding-top 14 px → Überschrift bei 134 px).
+   Der Grundstil (App.jsx) setzt oben var(--luft) = 32 px; damit saß der Seitenkopf in allen Ansichten 16 px tiefer
+   (gemessen 149 statt 134 px). Unter 1025 px gelten bereits 16 bzw. 12 px (App.jsx), darum nur breit. */
+@media (min-width: 1025px){ main.bereich{padding-top:var(--v4-abstand-4);} }
 ${startStil()}
 `;

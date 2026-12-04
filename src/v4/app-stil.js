@@ -305,6 +305,16 @@ html[data-v4-app] .untertitel{max-width:820px;}
 :root[data-v4-app] .aushangraster > .kachel-karte{min-height:360px;}
 :root[data-v4-app] .uv-frist .uv-zahl{font-size:40px;}
 
+/* W37 Abrechnungsdaten (Referenz 36, table.dicht): Spaltenkopf ohne Versalien auf der Kartenfläche (34 px) und Zeilen um
+   41 px statt der Rasterzeile (--zeile 48 px). Nur diese Tabelle — raster-stapel trägt allein „Je Person“
+   (abrechnungsdaten.jsx); die gemeinsame Rasterregel (App.jsx table.raster) bleibt für alle anderen. Ab 481 px, darunter
+   gilt die Stapelung (WP-35) unverändert. Nur Tokens. */
+@media (min-width: 481px){
+  :root[data-v4-app] table.raster-stapel th{text-transform:none; letter-spacing:normal;
+    padding:var(--v4-abstand-2) var(--v4-abstand-3); background:var(--v4-flaeche);}
+  :root[data-v4-app] table.raster-stapel td{height:auto; padding:var(--v4-abstand-2) var(--v4-abstand-3);}
+}
+
 /* Bewegung und Transparenz: reduziert, ohne Glas */
 @media (prefers-reduced-motion: reduce){
   html[data-v4-app] .btn, html[data-v4-app] .slink{transition:none;}
