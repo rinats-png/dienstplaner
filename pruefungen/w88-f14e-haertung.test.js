@@ -88,11 +88,29 @@ describe("F14e Sollliste", () => {
   });
 });
 
+describe("W96 Unterlagen (Opus-Befunde, niedrig)", () => {
+  it("Ablaufblatt beschreibt, wie die Sollliste der Umgebungsnamen kontrolliert nachgezogen wird", () => {
+    const blatt = readFileSync(path.join(WURZEL, "docs/acc45/ABLAUF-E8-DEPLOY.md"), "utf8");
+    const i = blatt.indexOf("Sollliste der Umgebungsnamen kontrolliert nachziehen");
+    expect(i).toBeGreaterThan(0);
+    const abschnitt = blatt.slice(i, i + 1600);
+    for (const t of [".env.example", "RELEASE-SCHALTER.json", "haertung-soll.json", "w88-f14e-haertung.test.js", "Nie"]) expect(abschnitt).toContain(t);
+  });
+  it("compose.yml: Meldung ohne IMAGE_DIGEST nach F14a (kein „verifiziert“ für lokal gebaute Bilder)", () => {
+    const compose = readFileSync(path.join(DEPLOY, "compose.yml"), "utf8");
+    const z = compose.match(/\$\{IMAGE_DIGEST:\?([^}]+)\}/)[1];
+    expect(z).not.toMatch(/verifizierte Digests/);
+    expect(z).toMatch(/FREIGEGEBENE-IMAGES\.md/);
+    expect(z).toMatch(/F14a/);
+  });
+});
+
 describe("F14e Prüfer: aufgelöste Compose-Konfiguration (vor der Umschaltung)", () => {
   it("Sollstand → Exit 0, je Merkmal OK, Umgebung nur als Anzahl", () => {
     const r = pruefe("config", configJson());
     expect(r.code, r.aus).toBe(0);
-    for (const m of ["read_only", "cap_drop", "user", "no-new-privileges", "Mounts", "Umgebung"]) expect(r.aus).toMatch(new RegExp(`OK\\s+${m}`));
+    for (const m of ["read_only", "cap_drop", "user", "security_opt", "network_mode", "pid", "ipc", "userns_mode", "devices", "Mounts", "Umgebung"])
+      expect(r.aus).toMatch(new RegExp(`OK\\s+${m}`));
     expect(r.aus).toMatch(/HAERTUNG OK/);
     keinWert(r.aus);
   });
@@ -106,6 +124,19 @@ describe("F14e Prüfer: aufgelöste Compose-Konfiguration (vor der Umschaltung)"
     ["Benutzer root", (s) => ({ ...s, user: "0:0" }), /user/],
     ["Benutzer fehlt", (s) => { delete s.user; return s; }, /user/],
     ["no-new-privileges fehlt", (s) => ({ ...s, security_opt: [] }), /no-new-privileges/],
+    /* W96 (Opus-Befund, Mittel): security_opt exakt gleich der Sollliste, keine Teilmenge; Namensräume und Geräte. */
+    ["security_opt mit seccomp:unconfined", (s) => ({ ...s, security_opt: [...s.security_opt, "seccomp:unconfined"] }), /security_opt.*seccomp:unconfined/],
+    ["security_opt mit apparmor:unconfined", (s) => ({ ...s, security_opt: ["apparmor:unconfined", ...s.security_opt] }), /security_opt/],
+    ["network_mode host", (s) => ({ ...s, network_mode: "host" }), /network_mode/],
+    ["network_mode auf anderen Container", (s) => ({ ...s, network_mode: "container:fremd" }), /network_mode/],
+    ["network_mode auf anderen Dienst", (s) => ({ ...s, network_mode: "service:caddy" }), /network_mode/],
+    ["pid host", (s) => ({ ...s, pid: "host" }), /pid/],
+    ["pid auf anderen Container", (s) => ({ ...s, pid: "container:fremd" }), /pid/],
+    ["ipc host", (s) => ({ ...s, ipc: "host" }), /ipc/],
+    ["ipc auf anderen Dienst", (s) => ({ ...s, ipc: "service:caddy" }), /ipc/],
+    ["userns_mode host", (s) => ({ ...s, userns_mode: "host" }), /userns_mode/],
+    ["devices gesetzt", (s) => ({ ...s, devices: [{ source: "/dev/fuse", target: "/dev/fuse", permissions: "rwm" }] }), /devices/],
+    ["privileged als Text", (s) => ({ ...s, privileged: "true" }), /privileged/],
     ["tmpfs fehlt", (s) => { delete s.tmpfs; return s; }, /tmpfs/],
     ["zusätzlicher Mount", (s) => ({ ...s, volumes: [...s.volumes, { type: "bind", source: "/var/run/docker.sock", target: "/var/run/docker.sock" }] }), /Mounts/],
     ["data nur lesbar", (s) => ({ ...s, volumes: [{ ...s.volumes[0], read_only: true }, s.volumes[1]] }), /Mounts/],
@@ -125,6 +156,14 @@ describe("F14e Prüfer: aufgelöste Compose-Konfiguration (vor der Umschaltung)"
       keinWert(r.aus);
     });
   }
+
+  it("W96 synthetisches Beispiel: network_mode host, pid host, devices, seccomp:unconfined → rot, jedes Merkmal einzeln", () => {
+    const r = pruefe("config", configJson((s) => ({ ...s, network_mode: "host", pid: "host", devices: ["/dev/sda:/dev/sda"],
+      security_opt: [...s.security_opt, "seccomp:unconfined"] })));
+    expect(r.code, r.aus).toBe(1);
+    for (const m of ["network_mode", "pid", "devices", "security_opt"]) expect(r.aus).toMatch(new RegExp(`ABWEICHUNG\\s+${m}`));
+    expect(r.aus).toMatch(/4 Abweichung/);
+  });
 
   it("Umgebung als Liste (NAME=WERT) wird ebenso nur mit Namen geprüft", () => {
     const r = pruefe("config", configJson((s) => ({ ...s, environment: [`CENTRIC_PFEFFER=${PFEFFER}`, `UNBEKANNT_XY=${GEHEIM}`] })));
@@ -147,7 +186,8 @@ describe("F14e Prüfer: gestarteter Container (docker inspect)", () => {
   it("Sollstand → Exit 0", () => {
     const r = pruefe("container", inspectJson());
     expect(r.code, r.aus).toBe(0);
-    for (const m of ["ReadonlyRootfs", "CapDrop", "User", "SecurityOpt", "Mounts", "Umgebung"]) expect(r.aus).toMatch(new RegExp(`OK\\s+${m}`));
+    for (const m of ["ReadonlyRootfs", "CapDrop", "User", "SecurityOpt", "NetworkMode", "PidMode", "IpcMode", "UsernsMode", "Devices", "Mounts", "Umgebung"])
+      expect(r.aus).toMatch(new RegExp(`OK\\s+${m}`));
     keinWert(r.aus);
   });
 
@@ -158,6 +198,15 @@ describe("F14e Prüfer: gestarteter Container (docker inspect)", () => {
     ["Privileged", (c) => ({ ...c, HostConfig: { ...c.HostConfig, Privileged: true } }), /Privileged/],
     ["User leer (root)", (c) => ({ ...c, Config: { ...c.Config, User: "" } }), /User/],
     ["SecurityOpt leer", (c) => ({ ...c, HostConfig: { ...c.HostConfig, SecurityOpt: null } }), /SecurityOpt/],
+    /* W96: exakt, Namensräume, Geräte, Privileged */
+    ["SecurityOpt mit seccomp=unconfined", (c) => ({ ...c, HostConfig: { ...c.HostConfig, SecurityOpt: ["no-new-privileges:true", "seccomp=unconfined"] } }), /SecurityOpt/],
+    ["NetworkMode host", (c) => ({ ...c, HostConfig: { ...c.HostConfig, NetworkMode: "host" } }), /NetworkMode/],
+    ["NetworkMode anderer Container", (c) => ({ ...c, HostConfig: { ...c.HostConfig, NetworkMode: "container:0123abcd" } }), /NetworkMode/],
+    ["PidMode host", (c) => ({ ...c, HostConfig: { ...c.HostConfig, PidMode: "host" } }), /PidMode/],
+    ["IpcMode anderer Container", (c) => ({ ...c, HostConfig: { ...c.HostConfig, IpcMode: "container:0123abcd" } }), /IpcMode/],
+    ["UsernsMode host", (c) => ({ ...c, HostConfig: { ...c.HostConfig, UsernsMode: "host" } }), /UsernsMode/],
+    ["Devices gesetzt", (c) => ({ ...c, HostConfig: { ...c.HostConfig, Devices: [{ PathOnHost: "/dev/fuse", PathInContainer: "/dev/fuse", CgroupPermissions: "rwm" }] } }), /Devices/],
+    ["Privileged fehlt", (c) => { const { Privileged, ...hc } = c.HostConfig; return { ...c, HostConfig: hc }; }, /Privileged/],
     ["Tmpfs fehlt", (c) => ({ ...c, HostConfig: { ...c.HostConfig, Tmpfs: null } }), /Tmpfs/],
     ["Port veröffentlicht", (c) => ({ ...c, HostConfig: { ...c.HostConfig, PortBindings: { "3000/tcp": [{ HostPort: "3000" }] } } }), /PortBindings/],
     ["zusätzlicher Mount", (c) => ({ ...c, Mounts: [...c.Mounts, { Type: "bind", Source: "/home/admin/sicherung", Destination: "/sicherung-status", RW: false }] }), /Mounts/],
@@ -174,6 +223,20 @@ describe("F14e Prüfer: gestarteter Container (docker inspect)", () => {
       keinWert(r.aus);
     });
   }
+
+  it("W96 übliche Werte eines gehärteten Containers bleiben grün (Projektnetz, private IPC, leere Modi)", () => {
+    const r = pruefe("container", inspectJson((c) => ({ ...c, HostConfig: { ...c.HostConfig, NetworkMode: "proxy", PidMode: "", IpcMode: "private",
+      UsernsMode: "", Devices: [] } })));
+    expect(r.code, r.aus).toBe(0);
+  });
+
+  it("W96 synthetisches Beispiel im Container: NetworkMode host, PidMode host, Devices, seccomp=unconfined → rot", () => {
+    const r = pruefe("container", inspectJson((c) => ({ ...c, HostConfig: { ...c.HostConfig, NetworkMode: "host", PidMode: "host",
+      Devices: [{ PathOnHost: "/dev/sda", PathInContainer: "/dev/sda", CgroupPermissions: "rwm" }],
+      SecurityOpt: ["no-new-privileges:true", "seccomp=unconfined"] } })));
+    expect(r.code, r.aus).toBe(1);
+    for (const m of ["NetworkMode", "PidMode", "Devices", "SecurityOpt"]) expect(r.aus).toMatch(new RegExp(`ABWEICHUNG\\s+${m}`));
+  });
 
   it("Inspect mit mehreren oder keinem Container → Abbruch", () => {
     expect(pruefe("container", "[]").code).not.toBe(0);

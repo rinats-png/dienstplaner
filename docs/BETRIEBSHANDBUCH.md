@@ -285,7 +285,7 @@ Alle Variablen stehen in `.env.example` (die optionalen auskommentiert, Prüf-Va
   Basisimage, Image-ID, „Registry-Digest: keiner (lokal gebaut)“, Prüfergebnisse, Rückweg). Ein lokal gebautes Bild heißt
   nie „Registry-verifiziert“.
 - **Härtung vor der Umschaltung und nach dem Start (F14e):** `deploy/haertung-pruefen.sh config` bzw. `… container`
-  gegen `deploy/haertung-soll.json`; `deploy.sh` und `ruecksprung.sh` rufen beides selbst auf. Bei Abweichung keine
+  gegen `deploy/haertung-soll.json`; `deploy.sh` und `ruecksprung.sh` rufen beides selbst auf (W96: auch im Trockenlauf `config`, nur lesend; weicht der gestartete Container ab, lösen beide selbst R0 aus; `security_opt` exakt, Namensräume nicht `host` oder fremd, keine Geräte). Bei Abweichung keine
   Umschaltung. Alle Skripte laden `compose.yml` und, falls vorhanden, `compose.override.yml` (`compose()` in
   `deploy/freigabe-lib.sh`).
 - **Vor Deploy prüfen: Offline-Warteschlangen (Stand 181b4fe/ba5f7c5, [WP-18-NACHWEIS.md](acc45/WP-18-NACHWEIS.md) 9.3).**

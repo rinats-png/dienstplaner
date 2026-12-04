@@ -522,7 +522,47 @@ describe.skipIf(!BASH)("ruecksprung.sh", { timeout: 60_000 }, () => {
     expect(protokoll()).toMatch(/verweigert: haertung config/);
   });
 
-  it("--trocken ändert nichts: keine .env-Änderung, kein compose, kein Protokoll", () => {
+  it("W96: gestarteter Container weicht von der Härtung ab → selbst R0 (abschalten.sh), wie deploy.sh", () => {
+    writeFileSync(path.join(stubDir, "haertung_container_abweichung"), "");
+    const r = lauf("ruecksprung.sh");
+    expect(r.code, r.alles).toBe(1);
+    expect(r.alles).toMatch(/Härtung des gestarteten Containers weicht ab/);
+    expect(aufrufe()).toMatch(/ stop centric-dp-web$/m);
+    expect(readFileSync(path.join(stubDir, "container", "status"), "utf8").trim()).toBe("exited");
+    expect(protokoll()).toMatch(/haertung container ABWEICHUNG/);
+    expect(protokoll()).toMatch(/fehlgeschlagen: Härtung des gestarteten Containers weicht ab \(F14e\), R0 erreicht/);
+  });
+
+  it("W96: R0 nach der Abweichung scheitert → Exit 8, Protokoll „R0 NICHT sicher erreicht“", () => {
+    writeFileSync(path.join(stubDir, "haertung_container_abweichung"), "");
+    writeFileSync(path.join(stubDir, "neustart_nach_stop"), "");
+    const r = lauf("ruecksprung.sh");
+    expect(r.code, r.alles).toBe(8);
+    expect(protokoll()).toMatch(/R0 NICHT sicher erreicht/);
+  });
+
+  it("W96: andere Fehlschläge nach dem Start bleiben wie bisher (Exit 1, kein eigenes R0)", () => {
+    container({ image: ID_B });
+    writeFileSync(path.join(stubDir, "health_nach_up"), "unhealthy\n");
+    const r = lauf("ruecksprung.sh");
+    expect(r.code, r.alles).toBe(1);
+    expect(aufrufe()).not.toMatch(/ stop centric-dp-web$/m);
+  });
+
+  it("W96 --trocken prüft die Härtung der aufgelösten Konfiguration (nur lesend), Abweichung → verweigert", () => {
+    const r = lauf("ruecksprung.sh", ["--trocken"]);
+    expect(r.code, r.alles).toBe(0);
+    expect(r.alles).toMatch(/HAERTUNG OK/);
+    expect(aufrufe()).toMatch(/ config --format json$/m);
+    writeFileSync(path.join(stubDir, "haertung_abweichung"), "");
+    const ab = lauf("ruecksprung.sh", ["--trocken"]);
+    expect(ab.code, ab.alles).toBe(3);
+    expect(ab.alles).toMatch(/keine Umschaltung/);
+    expect(protokoll()).toBe("");
+    expect(aufrufe()).not.toMatch(/ up -d | stop /);
+  });
+
+  it("--trocken ändert nichts: keine .env-Änderung, kein compose außer dem lesenden config, kein Protokoll", () => {
     const vorher = lesen(".env");
     const r = lauf("ruecksprung.sh", ["--trocken"]);
     expect(r.code, r.alles).toBe(0);
@@ -530,7 +570,7 @@ describe.skipIf(!BASH)("ruecksprung.sh", { timeout: 60_000 }, () => {
     expect(r.out).toContain(A);
     expect(lesen(".env")).toBe(vorher);
     expect(readdirSync(verz).filter((f) => f.startsWith(".env."))).toEqual([]);
-    expect(aufrufe()).not.toMatch(/^compose/m);
+    expect(aufrufe().split("\n").filter((z) => /^compose/.test(z) && !/ config --format json$/.test(z))).toEqual([]);
     expect(aufrufe()).not.toMatch(/^stop/m);
     expect(protokoll()).toBe("");
     expect(readFileSync(path.join(stubDir, "container", "image"), "utf8").trim()).toBe(ID_B);
