@@ -355,3 +355,99 @@ logs_ausduennen() {
     rm -f "$cron.kurz"
   fi
 }
+
+# --- W63: Widerrufbuch-Sicherung getrennt von der Ablage ------------------
+# Betreiberentscheidung 04.12. 09:00 Nr. 3: eigenes restic-Repository UND
+# eigenes Passwort. Genutzt von widerrufbuch-sicherung.sh, widerrufbuch-probe.sh
+# und widerrufbuch-init.sh. Ergebnis in GETRENNT (steht in beiden Statusdateien,
+# der Z10-Nachweis verlangt „repo+passwort“):
+#   repo+passwort  Repository UND Passwort mit der Konfiguration der Ablage
+#                  verglichen und verschieden
+#   ungeprueft     keine (lesbare) Konfiguration der Ablage oder dort keine
+#                  lesbare Passwortdatei — Hinweis, Z10 bleibt geschlossen
+# Gleich → Abbruch (Code 78). Weder Repository-Angabe noch Passwort kommen ins
+# Log; verglichen wird nur in der Shell, nichts davon geht in eine Datei.
+GETRENNT="ungeprueft"
+
+# Repository-Angabe vergleichbar machen: Anführungszeichen, ~/, „local:“ und
+# Schrägstriche am Ende entfernen; lokale Pfade auflösen.
+repo_norm() {
+  local r="$1"
+  r="${r%$'\r'}"
+  if [[ "$r" =~ $DOPPELT_MUSTER || "$r" =~ $EINFACH_MUSTER ]]; then r="${BASH_REMATCH[1]}"; fi
+  case "$r" in \~/*) r="$HOME/${r#\~/}" ;; esac
+  r="${r#local:}"
+  while [[ "$r" == */ && "$r" != / ]]; do r="${r%/}"; done
+  if [[ "$r" == /* ]]; then r="$(realpath -m -- "$r")"; fi
+  printf '%s' "$r"
+}
+
+# Wert eines Schlüssels aus einer fremden Konfiguration (letzte Zeile), ohne sie
+# zu laden; Anführungszeichen und ~/ wie konfig_laden. Leer, wenn nicht gesetzt.
+fremd_wert() {
+  local zeile wert
+  zeile="$(grep -E "^$2=" "$1" | tail -n1 || true)"
+  [[ -n "$zeile" ]] || return 0
+  wert="${zeile#"$2"=}"
+  wert="${wert%$'\r'}"
+  if [[ "$wert" =~ $DOPPELT_MUSTER || "$wert" =~ $EINFACH_MUSTER ]]; then wert="${BASH_REMATCH[1]}"; fi
+  case "$wert" in \~/*) wert="$HOME/${wert#\~/}" ;; esac
+  printf '%s' "$wert"
+}
+
+# Gleicher Inhalt zweier Geheimnisdateien (ohne Zeilenende am Schluss)? Der
+# Vergleich bleibt in der Shell; nichts wird ausgegeben.
+gleiches_geheimnis() {
+  [[ -f "$1" && -r "$1" && -f "$2" && -r "$2" ]] || return 1
+  [[ "$(<"$1")" == "$(<"$2")" ]]
+}
+
+# PFLICHT eigenes Repository und eigenes Passwort: Repository, Passwortdatei und
+# Passwort der Sicherung der Ablage (ihre Konfiguration `env` neben KONFIG bzw.
+# am Vorgabeort) dürfen nicht dieselben sein; das Passwort auch nicht der
+# Kopienschlüssel K (S-6). Aufruf: eigenes_repository_pruefen KONFIG
+eigenes_repository_pruefen() {
+  local konfig="$1" eigen kandidat datei fremd gesehen=" " geprueft=0 pw_geprueft=0 selbst fpw k
+  eigen="$(repo_norm "$RESTIC_REPOSITORY")"
+  selbst="$(realpath -e -- "$konfig")"
+  for kandidat in "$(dirname "$konfig")/env" "$HOME/.config/centric-sicherung/env"; do
+    [[ -f "$kandidat" ]] || continue
+    datei="$(realpath -e -- "$kandidat")"
+    [[ "$gesehen" == *" $datei "* ]] && continue
+    gesehen+="$datei "
+    [[ "$datei" != "$selbst" ]] ||
+      abbruch_konfig "Die Konfiguration der Ablage ($kandidat) ist zugleich die der Widerrufbücher — eigene widerrufbuch.env mit eigenem Repository ist Pflicht"
+    [[ -r "$datei" ]] || { log "Hinweis: Konfiguration der Ablage $kandidat nicht lesbar — Repository-Vergleich übersprungen"; continue; }
+    fremd="$(fremd_wert "$datei" RESTIC_REPOSITORY)"
+    if [[ -n "$fremd" ]]; then
+      fremd="$(repo_norm "$fremd")"
+      geprueft=$((geprueft + 1))
+      [[ "$fremd" != "$eigen" ]] ||
+        abbruch_konfig "RESTIC_REPOSITORY ist dasselbe Repository wie die Sicherung der Ablage ($kandidat). Pflicht ist ein EIGENES Repository: das stündliche forget --prune/check sperrt es exklusiv und ließe die tägliche Sicherung scheitern (docs/BETRIEB-SICHERUNG.md §7)"
+    fi
+    fpw="$(fremd_wert "$datei" RESTIC_PASSWORD_FILE)"
+    if [[ -n "$fpw" && -f "$fpw" && -r "$fpw" ]]; then
+      [[ "$(realpath -e -- "$fpw")" != "$(realpath -e -- "$RESTIC_PASSWORD_FILE")" ]] ||
+        abbruch_konfig "RESTIC_PASSWORD_FILE ist dieselbe Datei wie die der Sicherung der Ablage ($kandidat) — eigenes Passwort ist Pflicht (W)"
+      ! gleiches_geheimnis "$fpw" "$RESTIC_PASSWORD_FILE" ||
+        abbruch_konfig "Das Passwort der Widerrufbücher gleicht dem der Sicherung der Ablage ($kandidat) — eigenes Passwort ist Pflicht (W)"
+      pw_geprueft=$((pw_geprueft + 1))
+    fi
+    k="$(fremd_wert "$datei" KOPIEN_SCHLUESSEL)"
+    : "${k:=$HOME/.config/centric-sicherung/kopien.schluessel}"
+    ! gleiches_geheimnis "$k" "$RESTIC_PASSWORD_FILE" ||
+      abbruch_konfig "Das Passwort der Widerrufbücher gleicht dem Kopienschlüssel K — eigenes Passwort ist Pflicht (W)"
+  done
+  if ((geprueft > 0)); then
+    log "Eigenes Repository: verschieden von dem der Sicherung der Ablage"
+  else
+    log "Hinweis: keine Konfiguration der Ablage gefunden (env neben $konfig oder ~/.config/centric-sicherung/env) — eigenes Repository bleibt Pflicht des Betreibers"
+  fi
+  if ((pw_geprueft > 0)); then
+    log "Eigenes Passwort: verschieden von dem der Sicherung der Ablage"
+  else
+    log "Hinweis: Passwort der Ablage nicht vergleichbar (keine lesbare RESTIC_PASSWORD_FILE in deren Konfiguration)"
+  fi
+  if ((geprueft > 0 && pw_geprueft > 0)); then GETRENNT="repo+passwort"; else GETRENNT="ungeprueft"; fi
+  return 0
+}

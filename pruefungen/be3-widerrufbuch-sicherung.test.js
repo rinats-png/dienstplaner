@@ -235,6 +235,12 @@ function probe(args = [], env = {}) {
       STUB_LOG: posix(path.join(STUB, "stub.log")), STUB_WURZEL: posix(WURZEL), ...env } });
   return { code: r.status, aus: `${r.stdout}\n${r.stderr}` };
 }
+/** W63: Konfiguration der Ablage neben widerrufbuch.env — eigenes Repository und eigenes Passwort (nur Platzhalter). */
+async function ablageKonfig() {
+  await writeFile(path.join(T, "ablage-pw"), "be3-ablage-passwort-nur-zum-pruefen-3e9d71\n", { mode: 0o600 });
+  await writeFile(path.join(T, "env"), `RESTIC_REPOSITORY=${posix(path.join(T, "ablage-repo"))}\nRESTIC_PASSWORD_FILE=${posix(path.join(T, "ablage-pw"))}\n`,
+    { mode: 0o600 });
+}
 /** Eine weitere Konfiguration (Modus 600) aus der des Tests ableiten: Zeilen ersetzen bzw. anhängen. */
 async function konfigAbleiten(name, aenderungen) {
   let text = await readFile(path.join(T, "widerrufbuch.env"), "utf8");
@@ -326,6 +332,9 @@ beforeAll(async () => {
     `RESTIC_REPOSITORY=${posix(REPO)}`, `RESTIC_PASSWORD_FILE=${posix(pwDatei)}`, `STATUS_VERZEICHNIS=${posix(STATUSV)}`,
     "ALARM_PING_URL=", "ZEITGRENZE_RESTIC=120", "ZEITGRENZE_CONTAINER=120", ""].join("\n"), { mode: 0o600 });
   for (const d of [envDatei, pwDatei, path.join(T, "widerrufbuch.env")]) await chmod(d, 0o600);
+  /* W63: Konfiguration der Ablage daneben (anderes Repository, anderes Passwort) — Job und Probe prüfen die Trennung und
+     tragen „getrennt: repo+passwort“ in den Status (Z10-Nachweis, Entscheidung 04.12. 09:00 Nr. 3). */
+  await ablageKonfig();
   await writeFile(path.join(STUB, "restic"), STUB_RESTIC, { mode: 0o755 });
   await writeFile(path.join(STUB, "docker"), STUB_DOCKER, { mode: 0o755 });
   if (WIN || spawnSync("bash", ["-c", "command -v flock"]).status !== 0) await writeFile(path.join(STUB, "flock"), STUB_FLOCK, { mode: 0o755 });
@@ -422,6 +431,8 @@ describe.skipIf(!BASH)("BE-3: eigener Sicherungsjob (Stub-restic, lokales Reposi
     expect(`${JSON.stringify(st)}${JSON.stringify(pr)}`).not.toContain(String(repo));
     const { nachweisLage } = await import(pathToFileURL(path.join(WURZEL, "server", "lib", "widerrufbuchsicherung.mjs")).href);
     expect(st.ergebnis, JSON.stringify(st)).toBe("ok");
+    /* W63: Trennung von der Ablage in beiden Status, ganzes Repository gelesen in der Probe. */
+    expect([st.getrennt, pr.getrennt, pr.check]).toEqual(["repo+passwort", "repo+passwort", "read-data"]);
     expect(nachweisLage(st, pr, { jetzt: Date.now() }), JSON.stringify({ st, pr })).toEqual({ ok: true });
   }, LIMIT);
 
@@ -636,7 +647,7 @@ describe.skipIf(!BASH)("BE-3: eigener Sicherungsjob (Stub-restic, lokales Reposi
       const j = job();
       expect(j.code, j.aus).toBe(0);
       expect(j.aus).toMatch(/Eigenes Repository: verschieden/);
-    } finally { await rm(ablage, { force: true }); }
+    } finally { await ablageKonfig(); }
   }, LIMIT);
 
   it("RESTIC_HOST geändert: kein stiller erster Lauf — Code 5 „vergleich-fehlt“, nichts gesichert; nur mit --erster-lauf", async () => {

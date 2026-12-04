@@ -3,6 +3,9 @@
      S1  Reihenfolge: erst die Zeile abschicken (Prompt „>>> JETZT … einfügen“), dann kopieren; B1 schaltet die
          Historie ab (unset HISTFILE, HISTCONTROL=ignorespace), jede Geheimniszeile beginnt mit einem Leerzeichen.
      S2  B2/B3 prüfen Länge (40) und Zeichen vor dem Schreiben; sonst ABBRUCH und keine Datei; vorhandene Datei bleibt.
+         W63: B2/B3 rufen geheimnis-anlegen.sh (eigenes Skript auf dem VPS, Auftrag W63 Punkt 2) statt Einzeiler; dessen
+         Verhalten (40 Zeichen, 600, nie überschreiben, kein Echo, nur Terminal) prüft pruefungen/w63-widerrufbuch-sicherung.test.js
+         im echten Pseudo-Terminal. Hier: das Blatt ruft genau dieses Skript, mit führendem Leerzeichen.
      S3  B4 ist wiederholungsfest (kein doppeltes S) und prüft das Format; B5 zählt S genau einmal.
      S4  B7 nennt das automatische Leeren der Zwischenablage im Passwortmanager und den Tastaturverlauf. */
 import { describe, it, expect, afterAll } from "vitest";
@@ -22,8 +25,9 @@ const zeile = (muster) => {
   return z[0];
 };
 const B1 = zeile(/unset HISTFILE/);
-const B2 = zeile(/> kopien\.schluessel &&/);
-const B3 = zeile(/> widerrufbuch-restic-passwort &&/);
+const B2 = zeile(/geheimnis-anlegen\.sh anlegen K$/);
+const B3 = zeile(/geheimnis-anlegen\.sh anlegen W$/);
+const SKRIPT = readFileSync(path.join(WURZEL, "deploy", "sicherung", "geheimnis-anlegen.sh"), "utf8");
 const B4 = zeile(/>> widerrufbuch\.env/);
 
 const tmp = mkdtempSync(path.join(tmpdir(), "s6-blatt-"));
@@ -36,7 +40,6 @@ function lauf(befehl, eingabe, home) {
   const r = spawnSync("bash", ["-c", `${B1} >/dev/null\n${befehl}`], { input: eingabe, encoding: "utf8", env: { PATH: process.env.PATH, HOME: h } });
   return { aus: `${r.stdout}${r.stderr}`, ort: path.join(h, ".config", "centric-sicherung"), home: h };
 }
-const W40 = "Ab3".repeat(13) + "x";
 
 describe("S6-Betreiberblatt Teil B", () => {
   it("S1: Reihenfolge, Prompt, Historie aus, führendes Leerzeichen", () => {
@@ -44,30 +47,22 @@ describe("S6-Betreiberblatt Teil B", () => {
     expect(TEIL_B.indexOf("Befehlszeile aus diesem Blatt einfügen und abschicken")).toBeGreaterThan(0);
     expect(TEIL_B.indexOf("Befehlszeile aus diesem Blatt einfügen und abschicken")).toBeLessThan(TEIL_B.indexOf("erst jetzt in den Passwortmanager"));
     expect(B1).toMatch(/unset HISTFILE; HISTCONTROL=ignorespace; umask 077; set -o noclobber/);
-    for (const z of [B2, B3, B4]) {
-      expect(z.startsWith(" "), z).toBe(true);
-      expect(z).toMatch(/>>> JETZT .*einfügen/);
-    }
+    for (const z of [B2, B3, B4]) expect(z.startsWith(" "), z).toBe(true);
+    expect(B4).toMatch(/>>> JETZT .*einfügen/);
+    /* W63: den Prompt zeigt das Skript (B2/B3). */
+    expect(SKRIPT).toMatch(/>>> JETZT \$was einfügen \(unsichtbar\), dann Enter: /);
   });
 
-  it("S2: B2/B3 schreiben nur 40 Buchstaben/Ziffern, Modus 600; sonst nichts; nie überschreiben", () => {
-    for (const [z, datei] of [[B2, "kopien.schluessel"], [B3, "widerrufbuch-restic-passwort"]]) {
-      const ok = lauf(z, `${W40}\n`);
-      expect(ok.aus).toMatch(/GESCHRIEBEN/);
-      expect(readFileSync(path.join(ok.ort, datei), "utf8")).toBe(W40);
-      expect(statSync(path.join(ok.ort, datei)).mode & 0o777).toBe(0o600);
-      expect(ok.aus).not.toContain(W40);
-      for (const falsch of [W40.slice(1), `${W40}y`, `${W40.slice(1)} `, `${W40.slice(1)}-`, ""]) {
-        const r = lauf(z, `${falsch}\n`);
-        expect(r.aus, JSON.stringify(falsch)).toMatch(/ABBRUCH/);
-        expect(existsSync(path.join(r.ort, datei)), JSON.stringify(falsch)).toBe(false);
-      }
-      /* zweiter Lauf: vorhandene Datei bleibt (noclobber) */
-      const anders = "Zz9".repeat(13) + "q";
-      const zwei = lauf(z, `${anders}\n`, ok.home);
-      expect(zwei.aus).not.toMatch(/GESCHRIEBEN/);
-      expect(readFileSync(path.join(ok.ort, datei), "utf8")).toBe(W40);
-    }
+  it("S2: B2/B3 rufen das Skript; es prüft 40 Buchstaben/Ziffern vor dem Schreiben, Modus 600, nie überschreiben", () => {
+    expect(B2.trim()).toBe("~/centric-sicherung/geheimnis-anlegen.sh anlegen K");
+    expect(B3.trim()).toBe("~/centric-sicherung/geheimnis-anlegen.sh anlegen W");
+    expect(SKRIPT).toMatch(/readonly LAENGE=40/);
+    expect(SKRIPT).toMatch(/\^\[A-Za-z0-9\]\+\$/);
+    expect(SKRIPT).toMatch(/umask 077/);
+    expect(SKRIPT).toMatch(/set -o noclobber/);
+    expect(SKRIPT).toMatch(/besteht schon — nichts geschrieben/);
+    /* Gegenproben K und W ebenfalls über das Skript */
+    expect(zeilen.filter((z) => /geheimnis-anlegen\.sh gegenprobe [KW]$/.test(z))).toHaveLength(2);
   });
 
   it("S3: B4 wiederholungsfest und formatgeprüft; B5 zählt einmal", () => {
