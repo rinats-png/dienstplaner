@@ -185,7 +185,8 @@ etwas an der `.env` änderst.
 
 - Es spricht nur `https://` und folgt keiner Weiterleitung.
 - Schlüssel und Codes landen nicht auf der Platte, nicht im Verlauf und nicht in der Prozessliste.
-- Nach jeder Anzeige eines Geheimnisses wird der Bildschirm geleert, auch bei Strg-C oder Verbindungsabbruch.
+- Nach jeder Anzeige eines Geheimnisses wird der Bildschirm geleert, auch bei Strg-C oder Eingabeende (EOF). Bei einem
+  Verbindungsabbruch ohne tmux geschieht das nicht; deshalb in tmux arbeiten.
 - Gesperrt wird nur, wenn der eigene Zugang der zuletzt ausgestellte ist. Den eingegebenen alten Betreibercode schickt
   das Skript nie zum Sperren; es sperrt nur Betreibercodes im Betreiberraum, nach Kennung.
 - Es sperrt nie den eigenen oder neuen Zugang. Alte Verwalterschlüssel sperrt es erst, wenn der neue einen

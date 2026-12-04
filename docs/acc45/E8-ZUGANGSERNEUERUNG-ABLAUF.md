@@ -55,7 +55,7 @@ Zum Schluss:
 - Gesperrt wird erst, wenn der neue Zugang einen Faktor hat, die Probe aus dem Passwortmanager bestanden ist und ein frischer Code aus der App vorliegt.
 - Gesperrt wird nur, wenn der eigene Zugang der zuletzt ausgestellte ist. Sonst meldet das Skript „nicht der zuletzt ausgestellte“: mit dem neuesten Schlüssel bzw. Code wiederholen.
 - Schritt 7 sperrt nur Betreibercodes im Betreiberraum, nach Kennung. Der eingefügte alte Code dient nur als Probe; ein versehentlich eingefügter Kundencode wird nicht gesperrt.
-- Strg-C oder Verbindungsabbruch, während ein Geheimnis steht: Der Bildschirm wird geleert. Netzfehler enden mit „ABBRUCH … mit Schritt N weitermachen“.
+- Strg-C oder Eingabeende (EOF), während ein Geheimnis steht: Der Bildschirm wird geleert. Bei einem Verbindungsabbruch ohne tmux wird er nicht geleert; deshalb in tmux arbeiten. Netzfehler enden mit „ABBRUCH … mit Schritt N weitermachen“.
 - Bei `Der Server bremst` nichts tun. Das Skript wartet selbst.
 
 ## D. Koordinator danach (ohne Geheimnisse)
@@ -63,6 +63,7 @@ Zum Schluss:
 2. Prüfung im Verzeichnis `/opt/apps/centric-dienstplanung`:
    `docker compose exec -T centric-dp-web node --input-type=module < ~/zugaenge-kontrolle.mjs`
    Erwartet wird `Verwalter aktiv 1, mit Faktor 1; Betreibercodes aktiv 1 (alle Räume), mit Faktor 1; Ursprungsschlüssel GESETZT`.
+   - Zeigt die Kontrolle `Betreibercodes aktiv` größer als 1: nicht weitermachen und `CENTRIC_ADMIN` nicht entfernen. Zuerst klären, wo der zusätzliche Code herkommt (Raum, Kennung, Anlagezeit). Dann in der Betreiberkonsole nach Kennung sperren und die Kontrolle wiederholen.
 3. `CENTRIC_ADMIN` aus der `.env` entfernen und den Container neu erzeugen (`docker compose up -d --force-recreate`).
    - Prüfung 2 erneut ausführen. Jetzt wird `Ursprungsschlüssel nicht gesetzt` erwartet.
    - `/gesund` muss ohne „kritisch“ antworten.
