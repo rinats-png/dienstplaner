@@ -200,7 +200,8 @@ export function auskunftBauen(m, person, { raum, erstellt, umfang, protokoll = [
   const zk = (x) => (typeof x === "string" ? x : null);
   const entwurfszellen = Object.entries(m.entwurfAbweichungen && typeof m.entwurfAbweichungen === "object" ? m.entwurfAbweichungen : {})
     .filter(([k, z]) => eigenerSchluessel(pid)(k) && z && typeof z === "object" && !Array.isArray(z))
-    .map(([k, z]) => ({ datum: String(k).split("|")[1], entwurf: zk(z.wert), veroeffentlicht: zk(z.basis), herkunft: zk(z.herkunft), am: zk(z.am) }))
+    /* Nr. 4 (Betreiberentscheidung 04.12.2026): jede Zelle eindeutig „unveröffentlicht“ — auch ohne den Hinweis gelesen. */
+    .map(([k, z]) => ({ datum: String(k).split("|")[1], status: "unveröffentlicht", entwurf: zk(z.wert), veroeffentlicht: zk(z.basis), herkunft: zk(z.herkunft), am: zk(z.am) }))
     .sort((a, b) => a.datum.localeCompare(b.datum));
   /* Einteilungen auf Posten (WP-19, modul-posten.mjs): nur die eigenen Einträge. */
   const postenzuordnungen = Object.entries(m.postenPlan || {}).filter(([k]) => eigenerSchluessel(pid)(k))
@@ -298,7 +299,7 @@ export function auskunftBauen(m, person, { raum, erstellt, umfang, protokoll = [
     istEingefrorenLegende: IST_EINGEFROREN_LEGENDE,
     abgewieseneStempel: abgewieseneStempel(m.monatsabschluss, pid),
     planabweichungen: abweichungen,
-    ...(entwurfszellen.length ? { entwurfszellen, entwurfHinweis: "Entwurf, nicht veröffentlicht: Diese Einteilungen hat die Planung "
+    ...(entwurfszellen.length ? { entwurfszellen, entwurfHinweis: "Unveröffentlicht (Entwurf, nicht veröffentlicht): Diese Einteilungen hat die Planung "
       + "vorbereitet; sie gelten erst, wenn der Plan veröffentlicht wird. „veroeffentlicht“ ist der Stand beim Anlegen des Entwurfs; "
       + "entwurf null heißt: die Schichtfolge gilt." } : {}),
     ...(postenzuordnungen.length ? { postenzuordnungen } : {}),
