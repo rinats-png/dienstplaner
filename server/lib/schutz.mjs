@@ -1637,9 +1637,9 @@ export const SPERRVERSUCHE = {
      ist. Zusammen mit den acht freien Fehlversuchen vor der Sperre sind das höchstens 17 Rateversuche je Sperre (W123). */
   herkunft: { versuche: 8 },
   /* Im ganzen Dienst je Fenster. Jede Herkunft trägt höchstens herkunft.versuche + 1 je SPERRE dazu. Das bremst eine
-     einzelne Quelle nur, solange die Dienstgrenze nicht voll ist (W123): Weist bremse() über `gesamt` oder die Notbremse ab,
-     ist `wartet` kurz (ab 1 s), die gezählte Sperre endet entsprechend früh, und sperrStand beginnt danach bei null. Dann
-     kann auch eine einzelne Quelle den Deckel reißen; verlässlich ist nur der Deckel selbst. */
+     einzelne Quelle auch bei voller Dienstgrenze: Weist bremse() über `ziel`/`gesamt` oder die Notbremse ab, ist `wartet` kurz
+     (ab 1 s); die gezählte Sperre endet dann trotzdem frühestens nach GRENZEN.anmelden.sperre (W125, vorher begann
+     sperrStand nach 1 s bei null, W123). Eine einzelne Quelle trägt so höchstens 9 je Sperre bei und reißt den Deckel nicht. */
   gesamt: { versuche: 1200, fenster: 300 },
   /* Höchstens so viele Herkünfte mit laufender Sperrzählung im Speicher (Review SI-P7, NIEDRIG). Darüber steht der Dienst unter
      verteiltem Raten aus sehr vielen Herkünften (/64): Die Durchlässigkeit gilt dann für niemanden mehr bis zum Ende des
@@ -1665,12 +1665,18 @@ let zuletztGeraeumt = 0;
  * Eine abgewiesene Anfrage (Sperre, Betriebs-, Dienst- oder Notgrenze) weiterzählen.
  * @param {string} kennung  die Kennung der Herkunft (kennung(req, null))
  * @param {number} [wartet]  wie lange die Sperre noch läuft (Sekunden)
+ * @param {{ohneEigeneSperre?: boolean}} [optionen]  ohneEigeneSperre: abgewiesen über Ziel, Gesamt oder die Notbremse, nicht
+ *   über eine Sperre der Herkunft. Dann endet die gezählte Sperre frühestens nach GRENZEN.anmelden.sperre (W125).
  * @returns {{hart: boolean, gesamtHart: boolean}}
  */
-export function sperrversuchZaehlen(kennung, wartet = 300) {
+export function sperrversuchZaehlen(kennung, wartet = 300, { ohneEigeneSperre = false } = {}) {
   const ms = Date.now();
   const he = SPERRVERSUCHE.herkunft, ge = SPERRVERSUCHE.gesamt;
-  const bis = ms + Math.max(1, Math.floor(wartet)) * 1000;
+  /* W125 (docs/acc45/DECKEL-HERKUNFT.md, Variante A): Eine globale Abweisung meldet nur, wann ihr Fenster Platz hat (ab 1 s).
+     Ohne Mindestdauer begann sperrStand danach bei null, und eine einzelne Herkunft riss den Dienst-Deckel, solange eine
+     Flotte die Gesamtgrenze voll hielt. Eine Abweisung über die eigene Sperre behält deren Restlaufzeit (nicht strenger). */
+  const sekunden = Math.max(1, Math.floor(wartet), ohneEigeneSperre ? GRENZEN.anmelden.sperre : 0);
+  const bis = ms + sekunden * 1000;
   const gl = fensterLage(ms, ge.fenster);
   /* Dieselbe Sperre: solange die gezählte noch läuft. Ihr Ende steht fest und wandert nicht mit (Review SI-P7, MITTEL): Bei
      ausgefallener Zählerablage meldet bremse() je Anfrage „noch g.sperre Sekunden“ — ein Ende, das mit jeder Anfrage

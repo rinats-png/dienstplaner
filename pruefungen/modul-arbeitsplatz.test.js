@@ -8,8 +8,12 @@
    Die neue Ansicht „module“ (src/module/arbeitsplatz.js) zeigt genau diesen Umfang. Geprüft wird an der echten
    Serversicht (bestandFuerRolle): Erreichbarkeit je Rolle, Inhalt der Ansicht, und dass fremde Einheiten, fremde
    Einträge und fremde Bereiche am Server verweigert bleiben.
+
+   W129: Feste Uhr. Der Zyklus der Vorlage (branchenbestand) ist Mo–Fr „F“, Sa/So frei; an einem Wochenende ist niemand im
+   Dienst und die Zuordnungsliste der Schichtverantwortung zu Recht leer. Mit der echten Uhr war die Prüfung deshalb an
+   Samstagen und Sonntagen rot. Jetzt läuft sie an jedem Datum gleich, an einem festen Werktag.
    ========================================================================== */
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { bestandFuerRolle } from "../server/lib/rechte.mjs";
@@ -20,6 +24,10 @@ import { arbeitsplatzModule, modulWirktLautSicht } from "../src/module/zugriff.j
 import { ModulArbeitsplatz, personenDerEinheit } from "../src/module/arbeitsplatz.js";
 import { BEREICHE, NAV_KUNDE, ansichtErlaubt } from "../src/app/navigation.js";
 
+/* Vor HEUTE und für alle Darstellungen (ModulArbeitsplatz ruft betriebstag() selbst): Donnerstag, 03.12.2026, Mittag. */
+const FESTER_TAG = process.env.W129_FESTER_TAG || "2026-12-03";
+vi.useFakeTimers({ toFake: ["Date"] });
+vi.setSystemTime(new Date(`${FESTER_TAG}T11:00:00.000Z`));
 const HEUTE = betriebstag();
 const AM = "2026-12-01T08:00:00.000Z";
 

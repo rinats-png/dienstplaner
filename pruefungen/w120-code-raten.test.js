@@ -9,7 +9,7 @@
    gültiger Code an dieser Stelle wäre angenommen worden. Ein gültiger Code zählt nicht mit (er nimmt nichts weg und
    fügt nichts hinzu); deshalb prüft ihn der Test unmittelbar vor jedem geratenen Code als Sonde. Je Sperre sind es 17,
    nicht 16: Der auslösende Versuch ist schon Sperrversuch Nr. 1, hart wird es erst mit Nr. 9 — und dessen Code ist da
-   schon ausgewertet. Dazu der Vorbehalt: Die Grenze je Herkunft trägt nur, solange die Dienstgrenze nicht voll ist.
+   schon ausgewertet. Der W123-Vorbehalt (Grenze je Herkunft nur bei freier Dienstgrenze) ist seit W125 behoben.
 
    Fester Zeitpunkt: nur `Date` wird ersetzt (die gleichlange Antwortzeit für unbekannte Codes läuft echt).
    Aufruf: npx vitest run pruefungen/w120-code-raten.test.js
@@ -156,30 +156,41 @@ describe("Im ganzen Dienst (feste Uhr, je festem Fenster)", () => {
   });
 });
 
-describe("Vorbehalt: Die Grenze je Herkunft trägt nur, solange die Dienstgrenze nicht voll ist", () => {
-  it("Abweisung über gesamt oder Notbremse (wartet ab 1 s): die Zählung je Herkunft beginnt danach bei null", () => {
+describe("W125: Abweisung ohne eigene Sperre (gesamt, ziel, Notbremse) zählt mindestens GRENZEN.anmelden.sperre", () => {
+  it("die Zählung je Herkunft beginnt nicht nach 1 s neu, sondern frühestens nach der Sperrdauer", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     setze(T0 + 1000);
     const k = "a:w120-kurz";
-    for (let i = 0; i < 9; i++) S.sperrversuchZaehlen(k, 1);
+    for (let i = 0; i < 9; i++) S.sperrversuchZaehlen(k, 1, { ohneEigeneSperre: true });
     expect(S.gueltigeDurchlassen(k), "Nr. 9 macht hart").toBe(false);
     setze(T0 + 2001);
-    expect(S.gueltigeDurchlassen(k), "nach 1 s wieder durchlässig, neue Zählung").toBe(true);
+    expect(S.gueltigeDurchlassen(k), "nach 1 s weiter hart").toBe(false);
+    setze(T0 + 1000 + S.GRENZEN.anmelden.sperre * 1000 + 1);
+    expect(S.gueltigeDurchlassen(k), "nach der Sperrdauer wieder durchlässig").toBe(true);
   });
 
-  it("eine einzelne Herkunft kann dann den Dienst-Deckel reißen; verlässlich ist nur der Deckel (1201 je Fenster)", () => {
+  it("eine einzelne Herkunft reißt den Dienst-Deckel nicht: 9 je Sperre, über zwei Fenster", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     const fenster = S.SPERRVERSUCHE.gesamt.fenster * 1000;
     let t = Math.floor(T0 / fenster) * fenster + 1000;
     const k = "a:w120-allein";
     let ausgewertet = 0;
-    for (let runde = 0; runde < 200 && S.gueltigeDurchlassen("a:w120-unbeteiligt"); runde++) {
+    for (let runde = 0; runde < 600; runde++) {
       setze(t);
-      while (S.gueltigeDurchlassen(k)) { ausgewertet++; S.sperrversuchZaehlen(k, 1); }
+      for (let i = 0; i < 10; i++) { if (S.gueltigeDurchlassen(k)) ausgewertet++; S.sperrversuchZaehlen(k, 1, { ohneEigeneSperre: true }); }
+      expect(S.gueltigeDurchlassen("a:w120-unbeteiligt"), `Runde ${runde}`).toBe(true);
       t += 1001;
     }
-    expect(S.gueltigeDurchlassen("a:w120-unbeteiligt"), "Deckel gerissen, von einer einzigen Herkunft").toBe(false);
-    expect(ausgewertet, "weit über 17, aber nicht über dem Deckel").toBe(1201);
+    expect(ausgewertet, "zwei Sperren in 600 s (die dritte begänne erst danach)").toBe(18);
+  });
+
+  it("eine Abweisung über die eigene Sperre endet weiter mit deren Restlaufzeit (nicht strenger)", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    setze(T0);
+    for (let i = 0; i < 9; i++) S.sperrversuchZaehlen("a:w120-rest", 120);
+    expect(S.gueltigeDurchlassen("a:w120-rest")).toBe(false);
+    setze(T0 + 121 * 1000);
+    expect(S.gueltigeDurchlassen("a:w120-rest")).toBe(true);
   });
 });
 
@@ -204,19 +215,20 @@ describe("SICHERHEIT.md und Betriebshandbuch nennen dieselben Zahlen", () => {
     const abschnitt = d.slice(i, i + 3500).replace(/\s+/g, " ");
     for (const satz of ["höchstens 17 Rateversuche je Sperre", "höchstens 68 in der ersten Stunde", "danach 8,5 je Stunde",
       "400 Fehlversuche je 5 min", "1201 Sperrversuche je festem Fenster", "höchstens 19 212 Rateversuche je Stunde",
-      "solange die Dienstgrenze nicht voll ist", "Verlässlich ist dann nur der Dienst-Deckel",
-      "`anmelden-code` (20 je 5 min)"])
+      "frühestens nach `GRENZEN.anmelden.sperre`", "`anmelden-code` (20 je 5 min)"])
       expect(abschnitt, satz).toContain(satz);
-    for (const alt of ["höchstens 16 Rateversuche", "höchstens 64 in der ersten", "19 200 Rateversuche"])
+    for (const alt of ["höchstens 16 Rateversuche", "höchstens 64 in der ersten", "19 200 Rateversuche",
+      "Verlässlich ist dann nur der Dienst-Deckel", "solange die Dienstgrenze nicht voll ist"])
       expect(abschnitt, alt).not.toContain(alt);
   });
 
-  it("Betriebshandbuch: 17 je Sperre, 19 212 je Stunde, Vorbehalt zur Dienstgrenze", () => {
+  it("Betriebshandbuch: 17 je Sperre, 19 212 je Stunde, Mindestdauer bei globaler Abweisung (W125)", () => {
     const h = lies("docs/BETRIEBSHANDBUCH.md").replace(/\s+/g, " ");
     for (const satz of ["höchstens 17 Rateversuche je Sperre", "17 je Sperre und Herkunft, höchstens 19 212 je Stunde",
-      "solange die Dienstgrenze nicht voll ist"])
+      "frühestens nach `GRENZEN.anmelden.sperre`"])
       expect(h, satz).toContain(satz);
-    for (const alt of ["höchstens 16 Rateversuche", "19 200 je Stunde", "eine einzelne kann das also nicht auslösen"])
+    for (const alt of ["höchstens 16 Rateversuche", "19 200 je Stunde", "eine einzelne kann das also nicht auslösen",
+      "auch eine einzelne Herkunft kann den Deckel füllen", "solange die Dienstgrenze nicht voll ist"])
       expect(h, alt).not.toContain(alt);
   });
 
@@ -224,7 +236,8 @@ describe("SICHERHEIT.md und Betriebshandbuch nennen dieselben Zahlen", () => {
     const q = lies("server/lib/schutz.mjs").replace(/\s+/g, " ");
     expect(q).not.toContain("Eine einzelne Quelle kann den Deckel nicht reißen, erst viele verschiedene");
     expect(q).not.toContain("höchstens 16 Rateversuche je Sperre");
-    expect(q).toContain("solange die Dienstgrenze nicht voll ist");
+    expect(q).not.toContain("Dann kann auch eine einzelne Quelle den Deckel reißen");
+    expect(q).toContain("frühestens nach GRENZEN.anmelden.sperre");
   });
 
   it("Erwartete Treffer im Jahr je gültigem Code: 19 212 · 8760 / 26^12 ≈ 1,8 · 10^-9", () => {

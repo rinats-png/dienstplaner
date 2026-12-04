@@ -187,12 +187,17 @@ ist Absicht und setzt voraus, dass Caddy TLS beendet.
      schon ausgewertet. Die Sperrversuche zählen gewichtet, je festem
      Fenster aber nicht mehr. Zusammen sind das höchstens 19 212
      Rateversuche je Stunde (12 · (400 + 1201)).
-   - **Vorbehalt:** Die Grenze je Herkunft gilt nur, solange die
-     Dienstgrenze nicht voll ist. Weist die Bremse über `gesamt` oder die
-     Notbremse ab, endet die gezählte Sperre schon nach deren Wartezeit
-     (ab 1 s); danach beginnt die Zählung je Herkunft wieder bei null.
-     Verlässlich ist dann nur der Dienst-Deckel, und den kann dann auch
-     eine einzelne Herkunft füllen. Die Summe von 19 212 je Stunde bleibt.
+   - **Bei voller Dienstgrenze (W125):** Weist die Bremse über `ziel` oder
+     `gesamt` oder die Notbremse ab, meldet sie nur eine kurze Wartezeit
+     (ab 1 s). Die gezählte Sperre der Herkunft endet trotzdem frühestens
+     nach `GRENZEN.anmelden.sperre` (300 s). Eine einzelne Herkunft wertet
+     dann höchstens 9 Sperrversuche je Sperre aus und reißt den
+     Dienst-Deckel nicht (W123 hatte das Gegenteil belegt, W124/W125
+     prüfen es am Anmeldeweg). Den Deckel reißen weiter nur viele
+     Herkünfte (rund 134); dann laufen gültige Codes über die Bremse.
+     NAT bzw. Firmen-WLAN bei voller Gesamtgrenze: hart nach 9 statt 17
+     eigenen Tippfehlern, höchstens 300 s. Ohne eigene Fehlversuche wird
+     niemand gesperrt.
    - **Je Raum** gibt es für das Raten keine eigene Grenze, und es braucht
      keine: Ein falscher Code gehört zu keinem Raum, jeder Versuch rät
      gegen alle Codes zugleich.

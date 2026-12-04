@@ -1334,7 +1334,7 @@ async function behandeln(req, context, ctx) {
           /* Ein Ausfall der Zählerablage bleibt nicht stumm (WP-46). */
           if (b.fehler) await protokoll("anmelden", k, "bremse-ausfall", b.fehler);
           if (!b.frei) {
-            sperrversuchZaehlen(k, b.wartet);
+            sperrversuchZaehlen(k, b.wartet, { ohneEigeneSperre: !!b.dimension });
             gezaehlt();
             await protokoll("anmelden", k, "gebremst", `${b.grund}${b.dimension ? ` (${b.dimension})` : ""}`);
             return zuVielAntwort(b.wartet);
@@ -1344,7 +1344,7 @@ async function behandeln(req, context, ctx) {
              Hauptbremse degradiert nur noch je Herkunft zählt. */
           const nb = notbremse("anmelden", k, nurHerkunft);
           if (!nb.frei) {
-            sperrversuchZaehlen(k, nb.wartet);
+            sperrversuchZaehlen(k, nb.wartet, { ohneEigeneSperre: true });
             gezaehlt();
             await protokoll("anmelden", k, "notbremse", nb.dimension || null);
             return zuVielAntwort(nb.wartet);
