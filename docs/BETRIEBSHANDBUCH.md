@@ -215,7 +215,7 @@ nicht mehr aus. Gültige Anmeldungen zählen nicht und nehmen auch keine Fehlver
 
 Wer während einer Sperre weiter rät, wird weiter gezählt: mehr als acht abgewiesene Anfragen in derselben Sperre, und diese Herkunft ist bis
 zum Ende der Sperre auch für gültige Codes gesperrt (höchstens 17 Rateversuche je Sperre: acht frei und neun Sperrversuche, deren neunter noch ausgewertet wird; W123). Bei mehr als 1200 abgewiesenen
-Anfragen je fünf Minuten im ganzen Dienst (jede Herkunft trägt höchstens neun je Sperre bei, eine einzelne reißt den Deckel nicht: Weist die Bremse über `ziel`, `gesamt` oder die Notbremse ab, endet die gezählte Sperre der Herkunft frühestens nach `GRENZEN.anmelden.sperre` (300 s), auch wenn die Abweisung nur 1 s Wartezeit meldet; W125) gilt die
+Anfragen je fünf Minuten im ganzen Dienst (jede Herkunft trägt höchstens neun je Sperre bei, eine einzelne reißt den Deckel nicht: Weist die Bremse über `ziel`, `gesamt` oder die Notbremse ab, endet die gezählte Sperre der Herkunft frühestens nach `GRENZEN.anmelden.sperre` (300 s), auch wenn die Abweisung nur 1 s Wartezeit meldet; W125. NAT bzw. Firmen-WLAN bei voller Gesamtgrenze: hart nach 9 statt 17 eigenen Tippfehlern, höchstens 300 s. Ohne eigene Fehlversuche wird niemand gesperrt.) gilt die
 Durchlässigkeit für niemanden mehr, bis das Fenster endet: Der Dienst steht dann unter verteiltem Raten. Betreibercodes behalten die volle
 Bremse. Die Last je Code (20 Anmeldungen in fünf Minuten) und je Betrieb bleibt begrenzt. Die Zähler der Sperrversuche liegen im
 Prozessspeicher (ein Prozess je Container). Gleichzeitige Anfragen ändern daran nichts: Ein gültiger Code wartet, bis die Fehlversuche, die

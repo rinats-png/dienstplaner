@@ -44,8 +44,8 @@ Stand 2026-12-04. Nur Analyse und Vorschlag, noch nichts gebaut. Beleg: `pruefun
 
 ## 4. Empfehlung
 
-**Variante A.** Sie stellt beide Grenzen wieder her: 17 je Sperre und Herkunft, und für den Deckel wieder rund 134
-Herkünfte. Den Normalweg ändert sie nicht, sie braucht keine Ablage und ist voll rückwegverträglich. Sie verschärft nur und
+**Variante A.** Sie stellt beide Grenzen wieder her: je Sperre und Herkunft 17 bei freier Gesamtgrenze und 9 bei voller
+(dann hart nach 9 eigenen Tippfehlern, höchstens 300 s), und für den Deckel wieder rund 134 Herkünfte. Den Normalweg ändert sie nicht, sie braucht keine Ablage und ist voll rückwegverträglich. Sie verschärft nur und
 öffnet nichts, deshalb braucht sie keinen neuen Schalter. Soll sie dennoch dunkel kommen, wäre ein Schalter nach
 `schalter.mjs` möglich. Mit A entfällt der W123-Vorbehalt in `SICHERHEIT.md` und im Betriebshandbuch.
 

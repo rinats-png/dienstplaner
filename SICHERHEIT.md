@@ -195,6 +195,9 @@ ist Absicht und setzt voraus, dass Caddy TLS beendet.
      Dienst-Deckel nicht (W123 hatte das Gegenteil belegt, W124/W125
      prüfen es am Anmeldeweg). Den Deckel reißen weiter nur viele
      Herkünfte (rund 134); dann laufen gültige Codes über die Bremse.
+     NAT bzw. Firmen-WLAN bei voller Gesamtgrenze: hart nach 9 statt 17
+     eigenen Tippfehlern, höchstens 300 s. Ohne eigene Fehlversuche wird
+     niemand gesperrt.
    - **Je Raum** gibt es für das Raten keine eigene Grenze, und es braucht
      keine: Ein falscher Code gehört zu keinem Raum, jeder Versuch rät
      gegen alle Codes zugleich.

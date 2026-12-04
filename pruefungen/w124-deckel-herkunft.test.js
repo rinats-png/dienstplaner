@@ -162,3 +162,17 @@ describe("F5: NAT hinter voller Gesamtgrenze", () => {
     expect((await anmelden(nat, await gueltig())).status, "nach der Sperrdauer wieder durchlässig").toBe(200);
   });
 });
+
+describe("W126: Doku zum NAT-Fall bei voller Gesamtgrenze", () => {
+  it("SICHERHEIT.md, Betriebshandbuch und DECKEL-HERKUNFT.md nennen 9 statt 17, höchstens 300 s", async () => {
+    const { readFileSync } = await import("node:fs");
+    const lies = (d) => readFileSync(path.resolve(import.meta.dirname, "..", d), "utf8").replace(/\s+/g, " ");
+    const satz = "NAT bzw. Firmen-WLAN bei voller Gesamtgrenze: hart nach 9 statt 17 eigenen Tippfehlern, höchstens 300 s. "
+      + "Ohne eigene Fehlversuche wird niemand gesperrt.";
+    expect(lies("SICHERHEIT.md")).toContain(satz);
+    expect(lies("docs/BETRIEBSHANDBUCH.md")).toContain(satz);
+    const d = lies("docs/acc45/DECKEL-HERKUNFT.md");
+    expect(d).toContain("je Sperre und Herkunft 17 bei freier Gesamtgrenze und 9 bei voller");
+    expect(d).not.toContain("wieder her: 17 je Sperre und Herkunft");
+  });
+});
