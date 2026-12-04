@@ -244,6 +244,61 @@ describe("G. Sicht: GET /api/bestand liefert den Teilrollen den gerechneten Dien
 });
 
 /* ======================================================================== */
+/* W71 P6 (8), P2-31 Variante B [S] (Betreiberentscheidung 03.12. A-3: keine Entwurfs- oder Drittpreisgabe; IMP-6 B4):
+   Beschäftigte bekommen in schichtfolgeServer keine Entwurfstage — wie planOhneEntwurf (sicht.mjs) für die Abweichungen:
+   Tage nach heute in einem nicht freigegebenen Monat gehen als null hinaus (ihre Oberfläche zeigt dort ohnehin keinen Plan).
+   Leck vorher: Die Planung stellt a1 ab dem Ersten des nächsten Monats auf ein Nachtmodell um (noch nicht freigegeben);
+   m0 (Beschäftigte) las in der Antwort a1s künftige Nachtdienste. Schichtverantwortung und Betriebsrat sehen Entwürfe weiter
+   (wie in der Sicht); was heute oder früher liegt, ist kein Entwurf. */
+describe("E. P2-31 B: keine Entwurfstage für Beschäftigte im Dienst des Servers", () => {
+  const NAECHSTER = (() => { const [y, m] = HEUTE.split("-").map(Number); return new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 10); })();
+  const umstellen = async (raum, { pflicht = true, freigaben = {} } = {}) => {
+    const g = await B.bestandLesenStreng(laden(), raum);
+    const b = kopie(g.bestand);
+    const m = b.mandanten[0];
+    m.einstellungen = { ...m.einstellungen, planFreigabePflicht: pflicht };
+    m.freigaben = freigaben;
+    m.schichtmodelle = [...m.schichtmodelle, { id: "nacht", name: "Nacht (erfunden)", tage: ["N", "N", "-"], ...STEMPEL }];
+    const a1 = m.personen.find((p) => p.id === "a1");
+    a1.schichtmodellZuordnungen = [ZU_A1()[0], { ...ZU_A1()[1], gueltigBis: plus(NAECHSTER, -1) },
+      { id: "a1-nacht", modellId: "nacht", gueltigAb: NAECHSTER, gueltigBis: null, versatz: 0, ...STEMPEL }];
+    await B.bestandSchreiben(laden(), raum, b, { durch: "Pruefung" });
+  };
+  const ab = (reihe, tag) => reihe.slice(between(VON, tag));
+  it("E1 Leck geschlossen: der geplante Nachtdienst von a1 erreicht Beschäftigte nicht; Schichtverantwortung und Betriebsrat sehen ihn", async () => {
+    const { raum, token } = await neuerRaum(["MA", "MA_EIGEN", "SV", "BR"]);
+    await umstellen(raum);
+    umgebung("true");
+    for (const k of ["MA", "MA_EIGEN"]) {
+      const g = await anfrage("/api/bestand", { token: token[k] });
+      expect(g.status, k).toBe(200);
+      const a1 = g.schichtfolgeServer.personen.a1;
+      expect(JSON.stringify(a1), k).not.toContain("N");
+      /* nach heute im nicht freigegebenen Monat: keine Angabe; heute und früher wie bisher */
+      for (let d = plus(HEUTE, 1); d <= BIS; d = plus(d, 1)) expect(a1[between(VON, d)], `${k} ${d}`).toBeNull();
+      expect(a1[between(VON, HEUTE)], k).toBe(modellFolge(HEUTE));
+      expect(a1[0], k).toBe(modellFolge(VON));
+    }
+    for (const k of ["SV", "BR"]) {
+      const g = await anfrage("/api/bestand", { token: token[k] });
+      expect(ab(g.schichtfolgeServer.personen.a1, NAECHSTER).slice(0, 3), k).toEqual(["N", "N", "-"]);
+    }
+  });
+  it("E2 Gegenprobe: freigegebener Monat bzw. ohne Freigabe — Beschäftigte sehen den Dienst wie bisher", async () => {
+    const a = await neuerRaum(["MA"]);
+    await umstellen(a.raum, { freigaben: { [NAECHSTER.slice(0, 7)]: { am: "2026-01-01T00:00:00.000Z", von: "p1" } } });
+    umgebung("true");
+    expect(ab((await anfrage("/api/bestand", { token: a.token.MA })).schichtfolgeServer.personen.a1, NAECHSTER).slice(0, 3)).toEqual(["N", "N", "-"]);
+    const b = await neuerRaum(["MA"]);
+    await umstellen(b.raum, { pflicht: false });
+    expect(ab((await anfrage("/api/bestand", { token: b.token.MA })).schichtfolgeServer.personen.a1, NAECHSTER).slice(0, 3)).toEqual(["N", "N", "-"]);
+  });
+  it("E3 Aufruf: GET /api/bestand gibt die Rolle der Sitzung mit (ohne sie filtert die Bibliothek nicht)", () => {
+    expect(quelle("../server/funktionen/daten.mjs")).toMatch(/schichtfolgeFuerSicht\(roh, sichtBetrieb\(sichtG, roh\.id\), heuteBerlin\(\), undefined, \{ rolle: s\.rolle \}\)/);
+  });
+});
+
+/* ======================================================================== */
 describe("W. Schreibweg: der Server vergleicht mit dem Modelldienst, nicht mit der Annahme des Clients", () => {
   const BASIS = { "x-centric-schichtfolge": "server" };
   async function putAls(token, k, aendern, kopf = {}) {

@@ -642,13 +642,13 @@ async function bestandSchreibenGesperrt(store, raum, neuerBestandRoh, {
   if (kernMeta && neuerBestand && Array.isArray(neuerBestand.mandanten)) {
     const kernAlt = await streng("Kern", () => store.get(kernSchluessel(raum), { type: "json" }));
     merk.alt = kernAlt;
-    neuerBestand = wirkungsbeginnFestschreiben(kernAlt, neuerBestand);
+    neuerBestand = wirkungsbeginnFestschreiben(kernAlt, neuerBestand, { durch });
   } else {
     /* L-16 (W10): Ohne Kern kann ein unzerlegter Altbestand (bestand:<raum>) liegen — er ist dann der gespeicherte Stand.
        Nur ein wirklich leerer Raum (Rücksicherung, erstes Anlegen) behält einen gültigen mitgebrachten Wert. */
     const altbestand = await streng("Altbestand", () => store.get(ALT(raum), { type: "json" }));
     merk.alt = altbestand;
-    neuerBestand = wirkungsbeginnFestschreiben(altbestand || null, neuerBestand);
+    neuerBestand = wirkungsbeginnFestschreiben(altbestand || null, neuerBestand, { durch });
   }
   let zNeu = zerlegen(neuerBestand);
   let abdNeu = abdrueckeVon(zNeu, info);
@@ -1112,7 +1112,7 @@ async function teileSchreibenGesperrt(store, raum, teile, { erwarteterStand, erw
   const neuerStand = stand + 1;
   const zeit = new Date().toISOString();
   /* Wirkungsbeginn je Betrieb (E-9): wie im vollen Weg aus dem gespeicherten Kern übernommen oder festgeschrieben. */
-  const kernNeu = wirkungsbeginnFestschreiben(kernRoh.data, kern || kernRoh.data);
+  const kernNeu = wirkungsbeginnFestschreiben(kernRoh.data, kern || kernRoh.data, { durch, jetzt: zeit });
   const abdNeu = { ...abd, kern: kernAbdruck(kernNeu) };
   let geschrieben = abdNeu.kern !== abd.kern ? 1 : 0;
   /** @type {Array<{art: "setzen"|"loeschen", schluessel: string, wert?: any, metadata?: object}>} */

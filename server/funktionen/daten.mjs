@@ -1000,8 +1000,9 @@ async function behandeln(req, context, ctx) {
           if (!x || typeof x !== "object") return x;
           /* Ebenso die Rückgängig-Daten der Planvorschlag-Übernahme (WP-I7 Stufe 2, nur die Server-Aktion planer-aktion.mjs)
              und der Wirkungsbeginn der Schichtmodelle (E-9, nur der Server schreibt ihn fest: schichtmodell-sperre.mjs). */
-          const { monatsabschluss: _ma, istEingefroren: _ie, planerRueckgaengig: _pr, schichtmodellWirkungAb: _wa, ...rest } = x;
-          void _ma; void _ie; void _pr; void _wa;
+          const { monatsabschluss: _ma, istEingefroren: _ie, planerRueckgaengig: _pr, schichtmodellWirkungAb: _wa,
+            schichtmodellWirkungNachweis: _wn, ...rest } = x;
+          void _ma; void _ie; void _pr; void _wa; void _wn;
           return rest;
         }) }
         : angeglichen;
@@ -1749,7 +1750,8 @@ async function behandeln(req, context, ctx) {
         ...(() => {
           if (!schichtmodellWirkungWirksam() || vollsichtSchichtmodelle(s.rolle) || s.rolle === "betreiber" || s.nurSicherung) return {};
           const roh = eigenerMandant(angeglichenG, s);
-          const f = roh ? schichtfolgeFuerSicht(roh, sichtBetrieb(sichtG, roh.id), heuteBerlin()) : null;
+          /* P2-31 B: mit der Rolle — Beschäftigte ohne Entwurfstage. */
+          const f = roh ? schichtfolgeFuerSicht(roh, sichtBetrieb(sichtG, roh.id), heuteBerlin(), undefined, { rolle: s.rolle }) : null;
           return f ? { schichtfolgeServer: f } : {};
         })(),
         geaendert: mit.zeit, durch: mit.durch });

@@ -74,6 +74,7 @@ export const NUR_SERVER = Object.freeze([
   "veroeffentlichung", "entwuerfe", "entwurfAbweichungen",
   /* Wirkungsbeginn der Schichtmodelle je Betrieb (E-9): nur der Server schreibt ihn fest (schichtmodell-sperre.mjs) */
   "schichtmodellWirkungAb",
+  "schichtmodellWirkungNachweis",
 ]);
 
 /** Kernfelder, die der Teilweg annimmt: der Positivkatalog (sicht.mjs BETRIEB) ohne Monats- und Serverfelder. */

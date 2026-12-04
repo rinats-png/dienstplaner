@@ -566,8 +566,10 @@ describe("M. M-6 (W10 zu d47ced57): je Betrieb fail-closed, erster Beobachtungst
     expect(r.geschrieben).toBe(true);
     const nach = await B.bestandLesenStreng(store, raum);
     expect(nach.bestand.mandanten.map((x) => x[FELD])).toEqual(["2027-04-01", "2027-04-01"]);
-    /* sonst unverändert */
-    const ohne = (b) => JSON.stringify(b.mandanten.map((x) => { const { [FELD]: _w, ...rest } = x; return rest; }));
+    /* sonst unverändert — außer dem Nachweis der Festschreibung (W71 P6 (3)), der zur Festschreibung gehört */
+    expect(nach.bestand.mandanten.map((x) => x.schichtmodellWirkungNachweis?.durch)).toEqual(["Wirkungsbeginn der Schichtmodelle (erste Beobachtung)",
+      "Wirkungsbeginn der Schichtmodelle (erste Beobachtung)"]);
+    const ohne = (b) => JSON.stringify(b.mandanten.map((x) => { const { [FELD]: _w, schichtmodellWirkungNachweis: _n, ...rest } = x; return rest; }));
     expect(ohne(nach.bestand)).toBe(ohne(vorher));
     /* Ein späterer Beobachtungstag ändert nichts mehr, und es wird nicht erneut geschrieben. */
     SW.wirkungsbeginnHeuteSetzen(() => "2027-08-10");
@@ -611,7 +613,7 @@ describe("M. M-6 (W10 zu d47ced57): je Betrieb fail-closed, erster Beobachtungst
     const st = SW.wirkungsbeginnUebersicht({ mandanten: [mit("b1", { name: "Eins", [FELD]: "2027-02-01" }), mit("b2", { name: "Zwei" }),
       mit("b3", { name: "Drei", [FELD]: "x" })] }, { wirksam: true, stichtag: "2027-01-01", heute: "2027-01-20" });
     expect(st).toEqual([
-      { id: "b1", name: "Eins", stand: "festgeschrieben", wirkungsbeginn: "2027-02-01" },
+      { id: "b1", name: "Eins", stand: "festgeschrieben", wirkungsbeginn: "2027-02-01", nachweis: null },   // W71 P6 (3): ohne Nachweis null
       { id: "b2", name: "Zwei", stand: "offen", wirkungsbeginn: null, vorschau: "2027-02-01" },
       { id: "b3", name: "Drei", stand: "ungueltig", wirkungsbeginn: null },
     ]);

@@ -2235,6 +2235,7 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
           delete neuerBetrieb.planerRueckgaengig;
           /* Wirkungsbeginn der Schichtmodelle (E-9): nur der Server schreibt ihn fest (schichtmodell-sperre.mjs). */
           delete neuerBetrieb.schichtmodellWirkungAb;
+          delete neuerBetrieb.schichtmodellWirkungNachweis;   // W71 P6 (3): Nachweis ebenso
           /* Monatsabschluss und eingefrorenes Ist (Lohnexport-Marke, WP-16/16c) entstehen nur auf dem Server (POST /api/monatsabschluss):
              eine erfundene Exportmarke dürfte sonst eine Korrekturrevision auf erfundener Grundlage freischalten (wie funktionen/daten.mjs, Raum anlegen). */
           delete neuerBetrieb.monatsabschluss;
