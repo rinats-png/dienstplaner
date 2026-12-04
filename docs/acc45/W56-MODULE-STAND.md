@@ -1,0 +1,74 @@
+# W56 — Stand der Branchenmodule (Betreiberentscheidung 04.12.2026 Nr. 13 / E-6)
+
+Stand: 2026-12-04 · Zweig `w56/module` auf `origin/acc45/steuerung-archiv` (`2b8d364c`).
+Ziel: alle vier Pakete und zwölf Module technisch vollständig und für autorisierte Prüfbetriebe freischaltbar. Keine fingierte
+fachliche oder rechtliche Abnahme, keine automatische kostenpflichtige Buchung. `node werkzeug/kennzahlen.mjs`: Branchenmodule
+16 Funktionen, **51,9 %** (niedrigster Bereich).
+
+Grundlagen (gelesen): `docs/kennzahlen/funktionen.json` (M1–M12, K1–K4), `server/lib/branchenmodule.mjs`, `src/module/*`,
+`docs/acc45/E6-MODULSTAND.md` (W12, 03.12.), offene Zweige `origin/w2/grenzen` (E-3) und `origin/w54/klinik-pflege` (nur gelesen).
+
+## 0 Kurzbefund
+
+- **Freischaltung ohne Buchung ist gebaut** (E6-1/E6-2): Pakete auf Zustand 3, `PAKET_FREIGABEN` leer, Zubuchen nur im Pilot
+  (Betreiber, Pflichtgrund), danach schaltet die Leitung jedes Modul ein. `SELBSTSTART_BUCHT_PAKET = false`. Nichts wird
+  automatisch gebucht oder berechnet.
+- **Der niedrige Wert kommt vor allem aus „live“ und „geprüft“**: In keinem Prüfbetrieb ist ein Paket im Pilot zugebucht, darum
+  ist kein Modul live prüfbar. Das ist eine Handlung des Betreibers (Pilot im Prüfbetrieb), keine Codelücke.
+- **E-3 (Grenzen mit Grundlage)** war gebaut, aber nicht integriert: `origin/w2/grenzen` (`cf86379f`, Review W13 `b55fc51b`).
+  W56 übernimmt den Zweig auf Weisung des Koordinators (04.12.); Konflikte gelöst in `server/lib/branchenmodule.mjs` (nur die
+  Beschreibung des Bereitschaftsdiensts: E-3-Satz plus der weiter gültige Satz zum Stundenkonto), `server/funktionen/daten.mjs`
+  (beide Importe vereint) und `pruefungen/v4-3b-branchenmodule.test.js` (Nachtrag E6-3 + Nachtrag E-3, Erwartung `+ 1 + 2`).
+  E-3-Logik unverändert wie reviewt. Damit sind die Masken für `hoechstArbeitszeitStunden` und `hoechstSpanneStunden` da.
+- **Website (Q-D) ist erledigt** (E6-4, `website/build.py` „Technisch fertig, im Testbetrieb freischaltbar …“); die Blocker K1–K4
+  in `funktionen.json` nennen noch „Geplanter Umfang“ (veraltet).
+
+## 1 Je Modul
+
+Art der Lücke: **technisch** · **fachliche Abnahme** (Betreiber/Kunde) · **rechtlich** · **Live-Prüfung**.
+„entwickelt“/„live“ wie in `funktionen.json` (live und geprüft setzt nur der Koordinator).
+
+| Modul | entwickelt | live | Lücke | Art der Lücke |
+|---|---|---|---|---|
+| M1 Posten | ja | teilweise | § 34a-Zuordnung P3 (Fachberater) · Ausnahmeweg-Karte zeigt Postenkennung statt Name (`kern.jsx`, gepinnt, kosmetisch) · kein Paket im Prüfbetrieb | fachliche Abnahme · technisch (kosmetisch) · Live-Prüfung |
+| M2 Wachbuch | ja | teilweise | **Kontrollgang-Erkennung W5-b** (entschieden: standardmäßig aus) und Maske `kontrollIntervallMinuten` fehlen · BewachV-Frist FN-01/02 · SV-Eintragsrecht R-1 · Sicht WB-2 · Mitbestimmung | technisch · rechtlich · fachliche Abnahme · Live-Prüfung |
+| M3 Objektbericht | ja | teilweise | Weitergabe an Auftraggeber OB-1/3/4 · kein Paket im Prüfbetrieb | rechtlich · Live-Prüfung |
+| M4 Bereichsplan | ja | teilweise | kein Paket im Prüfbetrieb (E-2-Sperre live belegt) | Live-Prüfung |
+| M5 Pflegequalifikationen | ja | teilweise | Besetzungswerte je Niveau Q3 b, geprüfte Vorlagen Q1 | fachliche Abnahme · Live-Prüfung |
+| M6 Bereitschaftsdienst | ja | teilweise | ~~Grenze ohne Maske~~ (E-3 in W56 übernommen) · Stundenkonto WP-22, Opt-out R3, Ruhezeit R4 | fachliche Abnahme · Live-Prüfung |
+| M7 Geteilte Dienste | ja | teilweise | ~~Grenze ohne Maske~~ (E-3 in W56 übernommen) · **Stempeln je Abschnitt D-2** (ein Stempelpaar je Tag zählt die Lücke als Arbeitszeit) · Lohnexport der Modulzeiten | technisch · fachliche Abnahme · Live-Prüfung |
+| M8 Funktionsdienste | ja | teilweise | kein Paket im Prüfbetrieb | Live-Prüfung |
+| M9 Rotationen | ja | teilweise | Versetzung § 99 BetrVG RO-1/RO-2, tagesgenaue Sicht RO-3 | rechtlich · Live-Prüfung |
+| M10 Anlagenbindung | ja | teilweise | kein Paket im Prüfbetrieb | Live-Prüfung |
+| M11 Maschinenqualifikationen | ja | teilweise | BetrSichV/TRBS M2 a/M3 a | fachliche Abnahme · Live-Prüfung |
+| M12 Kontimodelle | ja | teilweise | kein Paket im Prüfbetrieb (Maske E6-3 vorhanden) | Live-Prüfung |
+| K1 Paket Sicherheit | teilweise | teilweise | Wachbuch W5-b (technisch, s. M2) · Preis/Freigabe `PAKET_FREIGABEN` (Betreiber) · Blockertext Website veraltet | technisch · fachliche Abnahme · Live-Prüfung |
+| K2 Paket Pflege | teilweise | teilweise | technisch nichts offen (Website erledigt) · Paketzuordnung Klinik ⊃ Pflege in `w54/klinik-pflege` · nicht buchbar | fachliche Abnahme · Live-Prüfung |
+| K3 Paket Klinik | teilweise | teilweise | D-2 (M7) · nicht buchbar | technisch · fachliche Abnahme · Live-Prüfung |
+| K4 Paket Industrie | teilweise | teilweise | technisch nichts offen (Website erledigt) · nicht buchbar | fachliche Abnahme · Live-Prüfung |
+
+## 2 Technische Lücken, nach Nutzen
+
+| # | Lücke | Module | Nutzen | Stand W56 |
+|---|---|---|---|---|
+| T1 | E-3 Grenzen mit Pflichtgrundlage (Masken Bereitschaft, geteilter Dienst) aus `w2/grenzen` auf den Hauptstand bringen | M6, M7, K3 | hoch: entschiedene Funktion, fertig, nur nicht eingehängt | übernommen (Merge `w2/grenzen`, Koordinator 04.12.) |
+| T2 | D-2 Stempeln je Abschnitt (zwei Kommen/Gehen je Tag beim geteilten Dienst; Ist ohne Lücke) | M7, K3 | hoch: Ist-Stunden, Konto und Lohn beim geteilten Dienst | offen |
+| T3 | Wachbuch W5-b: Soll-Kontrollintervall (Maske) und Erkennung ausgebliebener Kontrollgänge als Hinweis, standardmäßig aus | M2, K1 | mittel | offen |
+| T4 | Posten: Ausnahmeweg-Karte mit Postennamen | M1 | gering (kosmetisch, Pin) | offen |
+| T5 | `funktionen.json` K1–K4: Blocker „Website-Paketseiten noch Geplanter Umfang“ veraltet | K1–K4 | Doku | nachgeführt (nur Text, „entwickelt“ unverändert) |
+
+## 3 Nur Betreiber oder Kunde (wird nicht abgehakt)
+
+- **Pilot im Prüfbetrieb zubuchen** (Betreiber, Betreiberkonsole, Pflichtgrund): Voraussetzung jeder Live-Prüfung M1–M12.
+- Preise je Paket und `PAKET_FREIGABEN` (Zustand 4/5) — Betreiber.
+- Wachbuch: BewachV-Frist FN-01/02, SV-Eintragsrecht R-1, Sicht WB-2, Mitbestimmung (Betriebsrat), Einschalten der
+  Kontrollgang-Erkennung W5-b (Mitbestimmung).
+- Objektbericht: Rechtsgrundlage der Weitergabe an Auftraggeber OB-1/3/4.
+- Posten: § 34a-Zuordnung P3 (Fachberater).
+- Pflegequalifikationen: Besetzungswerte je Niveau Q3 b, geprüfte Vorlagen Q1.
+- Bereitschaft: Übernahme ins Stundenkonto WP-22, Opt-out R3, Ruhezeit R4; die Grenzwerte selbst trägt der Kunde mit Grundlage
+  (TV/BV, Fundstelle) ein (E-3) — kein allgemeiner gesetzlicher Wert.
+- Geteilte Dienste, Bereitschaft: Lohnexport der Modulzeiten (Fachfragen Lohnexport).
+- Rotationen: § 99 BetrVG RO-1/RO-2, tagesgenaue Sicht RO-3.
+- Maschinenqualifikationen: BetrSichV/TRBS M2 a/M3 a.
+- Fachliche Abnahme jedes Moduls (Status „vorläufig“ bleibt bis dahin).
