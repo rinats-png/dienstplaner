@@ -247,7 +247,9 @@ describe("Im Gateway: Treffer statt Anbieteraufruf", () => {
       audit: erzeugeAudit({ senke: (e) => ereignisse.push(e) }), schalter: { prozess: () => "an", laufzeit: () => "an" }, betriebAktiv: () => true,
       funktionenFreigegeben: ["F2"], faktenquelle: vollQuelle, ergebnisSpeicher: sp,
       kiVersionen: o.kiVersionen || { prompt: "p1", pruefer: "v1", bausteinKatalog: "k1", routerRegistry: "rr1" },
-      zeiten: { stufeMs: 250, deadlineMs: 2000, maxWiederholungen: 0, minRestMs: 0 }, schlafen: () => Promise.resolve() });
+      /* Vorgabefristen großzügig (wie intelligence-gateway-kern, 45ced93a): Der Gateway misst mit echter Uhr; 250 ms je Stufe
+         konnten unter Volllast reißen. Tests, die Zeitüberschreitung prüfen, setzen ihre Fristen selbst. */
+      zeiten: { stufeMs: 5000, deadlineMs: 20000, maxWiederholungen: 0, minRestMs: 0 }, schlafen: () => Promise.resolve() });
     return { gw, anbieter, limits, store, sp, ereignisse, uhr };
   }
   const anf = (von = "2026-11-01") => ({ funktion: "F2", eingabe: { zeitraum: { von, bis: ZR.bis } } });

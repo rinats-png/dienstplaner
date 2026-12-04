@@ -38,7 +38,9 @@ function bauen(o = {}) {
     anbieter, ladeBestand, schluesselbund: schluesselbundTest(), registry: registryTest(), versionen: VERSIONEN, limits,
     audit: erzeugeAudit({ senke: () => {}, jetzt: () => uhr.t }), schalter: AN, betriebAktiv: () => true,
     funktionenFreigegeben: ["F2", "F3", "F4", "F11", "F12"], faktenquelle: vollQuelle,
-    zeiten: { stufeMs: 250, deadlineMs: 2000, maxWiederholungen: 0, minRestMs: 0 }, schlafen: KEIN_WARTEN,
+    /* Vorgabefristen großzügig (wie intelligence-gateway-kern, 45ced93a): Der Gateway misst mit echter Uhr; 250 ms je Stufe
+       konnten unter Volllast reißen. Tests, die Zeitüberschreitung prüfen, setzen ihre Fristen selbst. */
+    zeiten: { stufeMs: 5000, deadlineMs: 20000, maxWiederholungen: 0, minRestMs: 0 }, schlafen: KEIN_WARTEN,
     zufallId: () => `Testauftrag${String(++zaehlerId).padStart(6, "0")}`, kostenMaxJeStufe: o.kosten || KOSTEN_NULL, kostenIst: o.kosten || KOSTEN_NULL,   // I-a: Istkosten = Höchstwert (Attrappe)
   });
   const gateway = o.gateway === undefined ? { ausfuehren: vi.fn((s, a) => gw.ausfuehren(s, a)) } : o.gateway;
