@@ -155,6 +155,31 @@ Das Passwort wird nur zur Laufzeit gelesen und nie ausgegeben; die `.env` des Pr
 Produktion zu schützen (Rechte 600, nach der Probe löschen). Ein Wechsel des Passworts betrifft Produktion und Probe.
 | `REDIS_REST_URL`, `REDIS_REST_TOKEN` | atomare Bremse über Instanzen | aus (Ablage + Prozess) | ja |
 
+### Schalter mit anderer Werteform
+
+Schalter gelten nur bei genau `true`. Ausnahmen lesen eine andere Werteform. Die Liste ist dieselbe wie
+`NICHT_BOOLESCHE_SCHALTER` in `server/lib/schalter.mjs` und `werteform` in `docs/acc45/RELEASE-SCHALTER.json`
+(gepinnt in `pruefungen/w71-schalter-ausnahmen.test.js`). Neu in W71: `CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE`.
+
+| Variable | Werteform |
+|---|---|
+| `CENTRIC_HILFE_ASSISTENT` | aus | suche | an (Vorgabe aus) |
+| `CENTRIC_KONTOWIEDERHERSTELLUNG` | genau 1 (sonst aus) |
+| `CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE` | Liste <raum>/<betrieb>=JJJJ-MM-01, getrennt durch Komma oder Leerraum; leer, unbelegt oder ungültig = kein Betrieb |
+| `CENTRIC_MAILBESTAETIGUNG` | aus | angebot | pflicht (Vorgabe aus) |
+| `CENTRIC_DATENSCHUTZLAUF` | aus | vorschau | an (Vorgabe vorschau) |
+| `CENTRIC_PRUEFLINK` | genau ja (sonst aus) |
+| `CENTRIC_TESTRAUM_MAIL` | ja (getrimmt, Kleinschreibung; sonst aus) |
+| `CENTRIC_PROBECONTAINER` | genau ja (sonst aus) |
+| `CENTRIC_ZUSTELL_SPERREN_AUFHEBEN` | ja (getrimmt, Kleinschreibung; sonst aus) |
+| `CENTRIC_KETTE_AUS` | genau 1 schaltet die Kette ab (sonst an) |
+| `CENTRIC_AUFRAEUMEN` | an | aus (Vorgabe an; nur aus schaltet ab) |
+| `CENTRIC_UEBERWACHUNG` | an | aus (Vorgabe an; nur aus schaltet ab) |
+| `CENTRIC_ZUSTELL_TAKT` | an | aus (Vorgabe an; nur aus schaltet ab) |
+| `CENTRIC_ZWEIFAKTOR_PFLICHT` | genau 1 (getrimmt; sonst aus, in der Produktion immer an) |
+| `CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT` | genau 1 (getrimmt; sonst aus) |
+| `CENTRIC_BETREIBER_ZWEIFAKTOR_PFLICHT` | genau 1 (getrimmt; sonst aus) |
+
 ### Überwachung (WP-05, [BETRIEB-UEBERWACHUNG.md](BETRIEB-UEBERWACHUNG.md))
 
 | Variable | Bedeutung | Vorgabe | Vorlage |

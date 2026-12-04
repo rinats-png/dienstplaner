@@ -20,6 +20,33 @@
                  wie bisher über den Voll-PUT.
    ========================================================================== */
 
+/* --------------------------------------------------------------------------
+   AUSNAHMEN VON „NUR GENAU true“ (W71, Auftrag des Koordinators; gepinnt in pruefungen/w71-schalter-ausnahmen.test.js)
+
+   Jeder Schalter (RELEASE-SCHALTER.json, alle Klassen außer „konfiguration“) gilt nur bei genau `true` — außer diesen.
+   Sie lesen eine andere Werteform; jede steht mit derselben Form in RELEASE-SCHALTER.json („werteform“) und im
+   Betriebshandbuch (Abschnitt 2, „Schalter mit anderer Werteform“). Ein neuer nicht-boolescher Schalter gehört hierher,
+   sonst schlägt die Prüfung fehl. Neu in W71: CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE (Liste, P6 (1)).
+   -------------------------------------------------------------------------- */
+export const NICHT_BOOLESCHE_SCHALTER = Object.freeze({
+  CENTRIC_HILFE_ASSISTENT: "aus | suche | an (Vorgabe aus)",
+  CENTRIC_KONTOWIEDERHERSTELLUNG: "genau 1 (sonst aus)",
+  CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE: "Liste <raum>/<betrieb>=JJJJ-MM-01, getrennt durch Komma oder Leerraum; leer, unbelegt oder ungültig = kein Betrieb",
+  CENTRIC_MAILBESTAETIGUNG: "aus | angebot | pflicht (Vorgabe aus)",
+  CENTRIC_DATENSCHUTZLAUF: "aus | vorschau | an (Vorgabe vorschau)",
+  CENTRIC_PRUEFLINK: "genau ja (sonst aus)",
+  CENTRIC_TESTRAUM_MAIL: "ja (getrimmt, Kleinschreibung; sonst aus)",
+  CENTRIC_PROBECONTAINER: "genau ja (sonst aus)",
+  CENTRIC_ZUSTELL_SPERREN_AUFHEBEN: "ja (getrimmt, Kleinschreibung; sonst aus)",
+  CENTRIC_KETTE_AUS: "genau 1 schaltet die Kette ab (sonst an)",
+  CENTRIC_AUFRAEUMEN: "an | aus (Vorgabe an; nur aus schaltet ab)",
+  CENTRIC_UEBERWACHUNG: "an | aus (Vorgabe an; nur aus schaltet ab)",
+  CENTRIC_ZUSTELL_TAKT: "an | aus (Vorgabe an; nur aus schaltet ab)",
+  CENTRIC_ZWEIFAKTOR_PFLICHT: "genau 1 (getrimmt; sonst aus, in der Produktion immer an)",
+  CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT: "genau 1 (getrimmt; sonst aus)",
+  CENTRIC_BETREIBER_ZWEIFAKTOR_PFLICHT: "genau 1 (getrimmt; sonst aus)",
+});
+
 export const demoAn = () => process.env.CENTRIC_DEMO === "true";
 export const teilwegAn = () => process.env.CENTRIC_TEILSPEICHERUNG === "true";
 
