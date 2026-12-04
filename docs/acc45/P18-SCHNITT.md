@@ -635,8 +635,18 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
     **Fenster:** Die Schichtfolge ist ohne Ende sichtbar. Geprüft werden 13 Monate ab dem laufenden
     (`ENTWURF_MONATE_HOECHSTENS`). Im Fenster erweitert der Server den Horizont selbst bis zum letzten Monat, in dem heute
     jemand einen Dienst sieht. Eine Einteilung jenseits des Fensters oder ein sichtbarer Dienst im ersten Monat danach
-    sperrt die Bestätigung (`horizont-grenze`, fail-closed). Damit ist ein Betrieb ohne Planfreigabe mit Schichtfolge ohne
-    Ende heute nicht migrierbar — Betreiberfrage „Fenster“ unten.
+    sperrte bis W33 die Bestätigung (`horizont-grenze`, fail-closed).
+    **Nachtrag W50 (Betreiberentscheidung 04.12.2026 Nr. 5):** (a) Jenseits des Fensters jetzt ein Hinweis statt einer
+    Sperre: `hinweis: { code: "jenseits-fenster", ab, monate }`. Die Bestätigung muss ihn mit `jenseits` (genau die
+    gesehenen Monate) quittieren; fehlt die Quittung, kommt 409 `hinweis-unbestaetigt`, weicht sie ab, kommt
+    `trockenlauf-geaendert`. Jenseits des Fensters legt die Migration weder Version noch Freigabe noch Mitteilung an.
+    Diese Monate sind danach Entwurf und werden nur über den gewöhnlichen, geprüften Veröffentlichungsweg sichtbar. Vor
+    dem laufenden Monat ändert sie nichts. Der Vermerk `migration.jenseits` und der Verlauf halten die Quittung. Andere
+    Sperren (`nicht-aktiv`, `schon-migriert`) bleiben.
+    (b) „Version > 1“ heißt eine weitere Version nach der Migration, so gebaut. Auch eine spätere Veröffentlichung
+    jenseits des Fensters schließt den Rückweg (`rueckweg-zu`).
+    (c) Nachweis → Aktivierung → Migration, so gebaut (`nicht-aktiv` ohne A-4).
+    Tests: `entwuerfe-p18-11m-migration.test.js`, Block „Nr. 5“. Mutation „Quittung entfernt“: 2 Tests rot.
   - b) Mit `bestaetigt: true` und genau den gesehenen `monate` (sonst `trockenlauf-geaendert`): nur im aktivierten Betrieb
     (A-4), Leitung mit Person und zweitem Faktor (Rechte wie A-4), frische Sitzung. Je Monat `migrationVermerken`, keine
     Mitteilung; 3.3 setzt `planFreigabePflicht`; Vermerk `einstellungen.entwurfsmodell.migration` (Serverfeld wie die
