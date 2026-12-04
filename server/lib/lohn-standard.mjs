@@ -16,11 +16,11 @@
    Beobachtet wird bei jeder Anfrage an /api (daten.mjs), aber nur, wenn ein Wert gesetzt ist; ist der Wert schon
    festgeschrieben oder abgewiesen, ohne Dateizugriff aus dem Speicher.
    ========================================================================== */
-import { mkdir, open, readFile, rename, rm } from "node:fs/promises";
+import { chmod, mkdir, open, readFile, rename, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
 import { zustandsVerzeichnis } from "./schluesselepoche.mjs";
-import { lohnStichtagRoh, lohnStandardFestSetzen } from "./schalter.mjs";
+import { lohnStichtagRoh, lohnStandardFestSetzen, LOHN_FREIGABE_STANDARD_FRUEHESTENS } from "./schalter.mjs";
 
 export const LOHN_STANDARD_DATEI = "lohn-freigabe-standard.json";
 const MONAT = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -51,6 +51,35 @@ async function dateiSchreiben(verz, inhalt) {
   const fh = await open(tmp, "wx", 0o600);
   try { await fh.writeFile(JSON.stringify(inhalt)); await fh.sync(); } finally { await fh.close(); }
   try { await rename(tmp, ziel); } catch (e) { await rm(tmp, { force: true }); throw e; }
+}
+
+/**
+ * Nachprüfung (Hostverlust): die Datei mit dem früher festgeschriebenen Stichtag neu anlegen — nur diese Datei, nur wenn
+ * sie fehlt (nie überschreiben), nur in ein bestehendes Verzeichnis, Rechte 600. Werkzeug: werkzeug/lohn-standard-festschreiben.mjs.
+ * Anders als die erste Beobachtung prüft es nicht, ob der Wert in der Zukunft liegt: Er stammt aus der Zeit vor dem Verlust.
+ * @param {string} verz Zustandsverzeichnis
+ * @param {string} ab JJJJ-MM (ab LOHN_FREIGABE_STANDARD_FRUEHESTENS)
+ * @param {{ beobachtet?: string }} [opt] ursprünglicher Beobachtungszeitpunkt (ISO), falls bekannt
+ */
+export async function lohnStandardDateiAnlegen(verz, ab, opt = {}) {
+  if (typeof ab !== "string" || !MONAT.test(ab) || ab < LOHN_FREIGABE_STANDARD_FRUEHESTENS)
+    throw new Error(`Stichtag ungültig (JJJJ-MM, frühestens ${LOHN_FREIGABE_STANDARD_FRUEHESTENS}).`);
+  const beobachtet = opt.beobachtet === undefined ? null : String(opt.beobachtet);
+  if (beobachtet !== null && Number.isNaN(Date.parse(beobachtet))) throw new Error("--beobachtet ist kein Zeitpunkt (ISO).");
+  const st = await stat(verz);
+  if (!st.isDirectory()) throw new Error(`${verz} ist kein Verzeichnis.`);
+  const datei = path.join(verz, LOHN_STANDARD_DATEI);
+  let fh;
+  try { fh = await open(datei, "wx", 0o600); } catch (e) {
+    if (e && /** @type {any} */ (e).code === "EEXIST") throw new Error(`${datei} besteht schon — nichts geschrieben (nie überschreiben).`);
+    throw e;
+  }
+  try {
+    await fh.writeFile(JSON.stringify({ ab, ...(beobachtet !== null ? { beobachtet } : {}), wiederhergestellt: new Date().toISOString() }));
+    await fh.sync();
+  } finally { await fh.close(); }
+  await chmod(datei, 0o600);
+  return { datei, ab };
 }
 
 /**

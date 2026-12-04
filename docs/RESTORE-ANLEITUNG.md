@@ -44,6 +44,11 @@ Immer gilt: **erst proben, dann zurückspielen** (`wiederherstellung-probe.sh --
 - Was seit der Sicherung geschah, ist zurückgenommen — auch Zugangsentzüge, Passwortänderungen, Sperren. Diese
   Liste (aus Protokollen) nach dem Start **erneut ausführen**.
 - Derselbe `CENTRIC_PFEFFER` ist Pflicht; ohne ihn ist keine Sicherung gegenprüfbar.
+- **Lohn-Standard (S7 Nr. 8), nur bei Weg D mit neuem Host / verlorenem `zustand/`:** War
+  `CENTRIC_LOHN_FREIGABE_STANDARD_AB` gesetzt, vor dem ersten Start `zustand/lohn-freigabe-standard.json` mit dem
+  früheren Stichtag neu anlegen (`werkzeug/lohn-standard-festschreiben.mjs`, Rechte 600, Eigentümer 1000:1000) und danach
+  prüfen, dass das Protokoll keinen Warnhinweis `Lohn-Standard:` zeigt — Schritte im Betriebshandbuch §4 (i). Ohne die
+  Datei fiele die zweite Freigabe still weg.
 - **Eingelöste Verlustfälle (Betriebsauflage O1, Kontowiederherstellung WR-3):** Wurde nach dem Sicherungsstand ein
   Verlustfall eingelöst, steht in der zurückgespielten Ablage wieder der **alte** zweite Faktor dieses Zugangscodes —
   das Geheimnis des verlorenen Geräts gilt wieder. Das Einlösen vermerkt jeden Fall außerhalb der Ablage

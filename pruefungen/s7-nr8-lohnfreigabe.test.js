@@ -197,6 +197,31 @@ describe("Nr. 8: Schalter und Stichtag des Standards", () => {
   });
 });
 
+describe("Nr. 8 Nachprüfung: Stichtag nach Hostverlust wieder festschreiben", () => {
+  it("Werkzeug: legt nur die Datei an (Format, Rechte 600), nie über eine bestehende; danach gilt der frühere Stichtag", async () => {
+    const { stat } = await import("node:fs/promises");
+    const S = await import("../server/lib/schalter.mjs");
+    const W = await import("../werkzeug/lohn-standard-festschreiben.mjs");
+    await standardVergessen();
+    /* März 2027, Zustand verloren: ohne Datei wirkt der frühere Januar-Stichtag nicht (rückwirkend). */
+    process.env.CENTRIC_LOHN_FREIGABE_STANDARD_AB = JAN;
+    expect((await LS.lohnStandardBeobachten()).ab).toBe(null);
+    for (const falsch of ["", "2027-13", "2026-12", "2027-01-01"])
+      await expect(W.lohnStandardDateiAnlegen(zustand, falsch), falsch).rejects.toThrow();
+    await expect(W.lohnStandardDateiAnlegen(path.join(zustand, "fehlt"), JAN)).rejects.toThrow();
+    const r = await W.lohnStandardDateiAnlegen(zustand, JAN, { beobachtet: "2026-12-15T09:00:00.000Z" });
+    const datei = path.join(zustand, LS.LOHN_STANDARD_DATEI);
+    expect(r.datei).toBe(datei);
+    expect(JSON.parse(await readFile(datei, "utf8"))).toEqual({ ab: JAN, beobachtet: "2026-12-15T09:00:00.000Z", wiederhergestellt: JETZT.replace("Z", ".000Z") });
+    expect((await stat(datei)).mode & 0o777).toBe(0o600);
+    await expect(W.lohnStandardDateiAnlegen(zustand, FEB)).rejects.toThrow(/besteht/);
+    expect(JSON.parse(await readFile(datei, "utf8")).ab).toBe(JAN);
+    LS.lohnStandardZuruecksetzen();
+    expect((await LS.lohnStandardBeobachten()).ab).toBe(JAN);
+    expect(S.zweiteFreigabeFuer(JAN)).toBe(true);
+  });
+});
+
 describe("Nr. 8: zweite Freigabe als Standard ab dem Stichtag", { timeout: 240000 }, () => {
   it("vor dem Stichtag bestätigt eine Leitung wie bisher; ab dem Stichtag ohne Freigabe 409, dieselbe Person 409, zweite Person 200", async () => {
     await standardAb(JAN);
@@ -365,6 +390,30 @@ describe("Nr. 8: Ausnahmeweg nur für gesetzliche Berichtigungen bei genau einer
     const { tL1 } = await vorbereitet(raum, "gesetzlich", { mitL1: true, tag: "l1|2027-01-16" });
     const r = await post(tL1, JAN, ohne());
     expect([r.status, r.code], r.roh).toEqual([409, "AUSNAHME_EIGENE_ZEILEN"]);
+    expect((await mandant(raum)).monatsabschluss[JAN].abgeschlossen).toBe(false);
+  });
+
+  it("Nachprüfung: Korrektur ohne Ausnahmeschalter begonnen (keine Liste), Schalter danach an → 409", async () => {
+    await standardAb(JAN);
+    const raum = "s7-nr8-liste-fehlt";
+    const { tL1 } = await vorbereitet(raum, "gesetzlich");
+    expect((await mandant(raum)).monatsabschluss[JAN].korrektur.freigabeBerechtigte).toBeUndefined();
+    process.env.CENTRIC_LOHN_AUSNAHME_GESETZLICH = "true";
+    const r = await post(tL1, JAN, ohne());
+    expect([r.status, r.code], r.roh).toEqual([409, "ZWEITE_FREIGABE_MOEGLICH"]);
+    expect((await mandant(raum)).monatsabschluss[JAN].abgeschlossen).toBe(false);
+  });
+
+  it("Nachprüfung: zweite Leitung erst nach dem Korrekturbeginn angelegt → 409", async () => {
+    await standardAb(JAN);
+    process.env.CENTRIC_LOHN_AUSNAHME_GESETZLICH = "true";
+    const raum = "s7-nr8-leitung-neu";
+    const { tL1 } = await vorbereitet(raum, "gesetzlich");
+    expect((await mandant(raum)).monatsabschluss[JAN].korrektur.freigabeBerechtigte).toEqual(["l1"]);
+    const m = await mandant(raum);
+    await schreiben(raum, { ...m, personen: [...m.personen, { ...m.personen.find((p) => p.id === "l1"), id: "l3", nachname: "L3", personalnummer: "P9" }] });
+    const r = await post(tL1, JAN, ohne());
+    expect([r.status, r.code], r.roh).toEqual([409, "ZWEITE_FREIGABE_MOEGLICH"]);
     expect((await mandant(raum)).monatsabschluss[JAN].abgeschlossen).toBe(false);
   });
 
