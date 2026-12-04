@@ -123,7 +123,7 @@ import { eigenkontakte, EIGENKONTAKT_MELDUNG } from "../lib/lohnfreigabe-eigenko
 import { einzelrechtGueltig, einzelrechtStand, einzelrechtVergabeMs, personAngelegtMs, EINZELRECHT_ROLLEN,
   MINDESTALTER_TAGE, WARTEN_TAGE, lohnfreigabeVerwerfen, lohnfreigabeAusGespeichert, widerrufPruefwert } from "../lib/lohnfreigabe-person.mjs";
 import { zugangVon, zugangKennung, zugangPruefen, zugangAltGenug, personHatAltenZugang, widerrufbuchLaden, widerrufEintragen,
-  rechtMeldungen } from "../lib/lohnfreigabe-zugang.mjs";
+  rechtMeldungen, buchStand } from "../lib/lohnfreigabe-zugang.mjs";
 
 /* ==========================================================================
    DATENSPEICHER
@@ -3767,9 +3767,16 @@ async function behandeln(req, context, ctx) {
         await protokoll("lohnfreigabe", kW, "abgewiesen", `Lohnfreigaberecht Freigabeliste · Rolle ${s.rolle}`, wer);
         return antwort({ fehler: "Die wartenden Freigaben sieht nur der Betreiber mit zweitem Faktor.", text: absageText(s.rolle) }, 403);
       }
+      /* W72 Nacharbeit: dieselbe Frische wie Freigabeansicht und Betreiberfreigabe (Anmeldung jünger als zwanzig Minuten). */
+      if (!frisch(s)) return neuAnmelden();
       const bW = await bremse("bestandlesen", kW);
       if (!bW.frei) return zuVielAntwort(bW.wartet);
       await widerrufbuchLaden();
+      /* W72 Nacharbeit: Ist das Buch nicht nutzbar, gälte jede Vergabe als entzogen — keine stille leere Liste, sondern 503. */
+      if (!buchStand()) {
+        await protokoll("lohnfreigabe", kW, "fehler", "Lohnfreigaberecht Freigabeliste: Widerrufbuch nicht lesbar", wer);
+        return antwort({ fehler: "Das Widerrufbuch ist gerade nicht prüfbar. Keine Liste — bitte später erneut laden.", code: "EINZELRECHT_BUCH" }, 503);
+      }
       const mitW = await bestandLesenStreng(store, s.bestand);
       const heuteW = heuteBerlin();
       const vergaben = [];

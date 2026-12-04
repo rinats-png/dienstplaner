@@ -20,20 +20,23 @@ import { CODEFELD } from "../lib/eingabefelder.js";
 const SPERRE = { leitung: "gesperrt: Adresse der Leitung", vertrag: "gesperrt: Vertragsadresse", jung: "gesperrt: jünger als 30 Tage" };
 const kurz = (k) => `${String(k).slice(0, 9)}…`;
 
-/** @param {{ vorgabe?: any, offenVorgabe?: any }} p vorgabe/offenVorgabe nur für die Prüfung (serverseitiges Rendern) */
-export function LohnfreigabeFreigaben({ vorgabe, offenVorgabe } = {}) {
+/** @param {{ vorgabe?: any, offenVorgabe?: any, fehlerVorgabe?: string }} p Vorgaben nur für die Prüfung (serverseitiges Rendern) */
+export function LohnfreigabeFreigaben({ vorgabe, offenVorgabe, fehlerVorgabe } = {}) {
   const [daten, setDaten] = useState(vorgabe === undefined ? undefined : vorgabe);
   const [offen, setOffen] = useState(offenVorgabe || null);
   const [code, setCode] = useState("");
   const [kontakt, setKontakt] = useState("");
   const [bezug, setBezug] = useState("");
   const [ausweis, setAusweis] = useState("");
-  const [fehler, setFehler] = useState(null);
+  const [fehler, setFehler] = useState(fehlerVorgabe || null);
+  /* W72 Nacharbeit: Liste nicht ladbar (etwa 503, Widerrufbuch nicht prüfbar) — Fehlerhinweis statt einer leeren Liste. */
+  const [listeFehlt, setListeFehlt] = useState(!!fehlerVorgabe);
   const [hinweis, setHinweis] = useState(null);
   const [laeuft, setLaeuft] = useState(false);
 
   const laden = async () => {
-    try { setDaten(await SP.lohnfreigabeWartend()); } catch (e) { setFehler(e.message); setDaten({ vergaben: [] }); }
+    try { setDaten(await SP.lohnfreigabeWartend()); setListeFehlt(false); }
+    catch (e) { setFehler(e.message); setListeFehlt(true); setDaten({ vergaben: [] }); }
   };
   useEffect(() => { if (vorgabe === undefined) laden(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -87,7 +90,7 @@ export function LohnfreigabeFreigaben({ vorgabe, offenVorgabe } = {}) {
           color: C.danger, fontSize: 13.5, lineHeight: 1.5 }}>{fehler}</div>}
         {hinweis && <div role="status" style={{ fontSize: 14 }}>{hinweis}</div>}
 
-        {vergaben.length === 0 ? (
+        {listeFehlt ? null : vergaben.length === 0 ? (
           <Leer titel="Keine wartende Vergabe" text="Vergibt eine Leitung das Recht zur Lohnfreigabe, erscheint die Vergabe hier." />
         ) : (
           <ul aria-label="Wartende Vergaben" style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: 8 }}>

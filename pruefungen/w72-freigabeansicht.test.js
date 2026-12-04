@@ -8,7 +8,7 @@
    ========================================================================== */
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -218,5 +218,93 @@ describe("W72 Oberfläche: Liste ohne Namen, Ansicht nur nach dem Öffnen", () =
     expect(s).toContain("<LohnfreigabeFreigaben />");
     const sp = readFileSync(path.join(WURZEL, "src/speicher.js"), "utf8");
     for (const w of ["/api/lohnfreigabe-wartend", "/api/lohnfreigabe-freigabeansicht", "/api/lohnfreigabe-betreiberfreigabe"]) expect(sp).toContain(w);
+  });
+});
+
+/* ------------------------------------------------------------------------------------------------------------------------------
+   W72 Nacharbeit (Opus-Review, Koordinator 04.12.2026): Frische wie Ansicht und Freigabe; unbrauchbares Widerrufbuch → 503 statt
+   stiller leerer Liste; fremder Raum, Demo; Liste nach einem Neustart (Buch ungeladen) ohne vorherigen Aufruf von
+   /api/lohnfreigabe-recht (Reihenfolge wie 13bc8bd5).
+   ------------------------------------------------------------------------------------------------------------------------------ */
+describe("W72 Nacharbeit: Liste der wartenden Vergaben", { timeout: 240000 }, () => {
+  it("Frische: Anmeldung älter als zwanzig Minuten → 403 neu anmelden, ohne Daten", async () => {
+    an();
+    const raum = "w72-frisch";
+    await wartendeVergabe(raum);
+    const { t } = await betreiberMitFaktor(raum);
+    vi.setSystemTime(new Date(Date.now() + 21 * 60000));
+    const r = await liste(t);
+    expect(r.status, r.roh).toBe(403);
+    expect(r.neuAnmelden).toBe(true);
+    expect(r.vergaben).toBeUndefined();
+  });
+  it("Demo-Sitzung des Betreibers: 403, ohne Daten", async () => {
+    an();
+    const raum = "w72-demo";
+    await wartendeVergabe(raum);
+    const demo = (await sitzungAnlegen({ bestand: raum, name: "Betreiber", rolle: "betreiber", person: null, betrieb: 0, mandantId: null,
+      einheit: null, konto: "pruef-betreiber-demo", zweifaktor: true, demo: true }, 3600000)).token;
+    const r = await liste(demo);
+    expect(r.status, r.roh).toBe(403);
+    expect(r.vergaben).toBeUndefined();
+  });
+  it("fremder Raum: der Betreiber eines anderen Raums sieht die Vergabe nicht", async () => {
+    an();
+    const { kennung } = await wartendeVergabe("w72-raum-a");
+    await schreiben("w72-raum-b", betrieb());
+    const { t } = await betreiberMitFaktor("w72-raum-b");
+    const r = await liste(t);
+    expect(r.status, r.roh).toBe(200);
+    expect(r.vergaben).toEqual([]);
+    expect(r.roh).not.toContain(kennung);
+  });
+  it("nach einem Neustart (Buch ungeladen), ohne vorherigen Aufruf von /api/lohnfreigabe-recht: die Vergabe wartet weiter", async () => {
+    an();
+    const LZ = await import("../server/lib/lohnfreigabe-zugang.mjs");
+    await LZ.widerrufbuchLaden();
+    const gen = LZ.buchStand().generation;
+    const kennung = `lf-${"7".repeat(24)}`;
+    const m = betrieb();
+    const p1 = m.personen.find((p) => p.id === "p1");
+    p1.lohnfreigabe = { am: "2027-04-08T09:00:00.000Z", von: "l1", rolle: "planer", kennung, buch: gen,
+      betreiberFreigabe: { status: "ausstehend", seit: "2027-04-08T09:00:00.000Z" } };
+    await schreiben("w72-neustart", m);
+    const { t } = await betreiberMitFaktor("w72-neustart");
+    LZ.widerrufbuchVergessen();
+    LP.widerrufeSetzen(null);
+    const r = await liste(t);
+    expect(r.status, r.roh).toBe(200);
+    expect(r.vergaben.map((v) => [v.kennung, v.stand])).toEqual([[kennung, "wartet"]]);
+  });
+  it("Widerrufbuch nicht lesbar: 503 mit Code, keine stille leere Liste", async () => {
+    an();
+    const LZ = await import("../server/lib/lohnfreigabe-zugang.mjs");
+    const raum = "w72-buchfehler";
+    await wartendeVergabe(raum);
+    const { t } = await betreiberMitFaktor(raum);
+    const datei = path.join(zustand, "lohnfreigabe-widerruf.json");
+    const vorher = readFileSync(datei, "utf8");
+    try {
+      writeFileSync(datei, "{ kaputt");
+      LZ.widerrufbuchVergessen();
+      const r = await liste(t);
+      expect(r.status, r.roh).toBe(503);
+      expect(r.code).toBe("EINZELRECHT_BUCH");
+      expect(r.vergaben).toBeUndefined();
+    } finally {
+      writeFileSync(datei, vorher);
+      LZ.widerrufbuchVergessen();
+    }
+  });
+});
+
+describe("W72 Nacharbeit: Oberfläche bei Fehlern der Liste", () => {
+  it("Fehler beim Laden (503): Hinweis im vorhandenen Fehlermuster (role=alert), keine Liste", async () => {
+    const { LohnfreigabeFreigaben } = await import("../src/ansichten/lohnfreigabe-freigaben.jsx");
+    const html = renderToStaticMarkup(h(LohnfreigabeFreigaben, { vorgabe: { vergaben: [] },
+      fehlerVorgabe: "Das Widerrufbuch ist gerade nicht prüfbar. Keine Liste — bitte später erneut laden." }));
+    expect(html).toContain('role="alert"');
+    expect(html).toContain("Das Widerrufbuch ist gerade nicht prüfbar.");
+    expect(html).not.toContain("Keine wartende Vergabe");
   });
 });
