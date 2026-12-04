@@ -10,10 +10,12 @@
           ohne Wirkung wie bisher (P2-26 A).
    D1–D4  Ausnahmeweg Datenrettung: nur Verwalter mit zweitem Faktor (frischer Code), mit Grund, befristet, einmalig,
           protokolliert; ohne Freigabe fail-closed.
+   D5     Nacharbeit (Opus zu P6 (5), Low a): Die Freigabe wird vor dem ersten Schreiben verbraucht; lässt sie sich
+          nicht verbrauchen, wird nichts geschrieben (503) — nie eine Wiederherstellung mit noch brauchbarer Freigabe.
    Nur synthetische Daten, Wegwerfablage im Temp-Verzeichnis.
    ========================================================================== */
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, chmod } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { hotp, base32Dekodieren, schrittZu } from "../server/lib/zweifaktor.mjs";
@@ -352,5 +354,30 @@ describe("D Ausnahmeweg Datenrettung", { timeout: 120000 }, () => {
     const spaet = await wiederherstellen(markeA, { datenrettung: true });
     expect(spaet.status).toBe(403);
     expect(spaet.code).toBe("DATENRETTUNG_FEHLT");
+  });
+  it("D5 Freigabe nicht verbrauchbar: nichts zurückgespielt (503), keine Sicherung vorher; danach einmalig nutzbar", async () => {
+    await jetzigerStand();
+    const vorher = await gespeichert();
+    const sicher = betrieb({ zuordnungen: [zuordnung(tag(H, -30), { versatz: 1 })] });
+    const marke = await sicherungAblegen(sicher);
+    weiter();
+    expect((await verwaltung("/einrichten/datenrettung", { rumpf: { bestand: RAUM, betrieb: "m-a", marke, grund, zweifaktor: totp() } })).status).toBe(200);
+    await anmelden();
+    const etag = (await anfrage("/api/bestand", { methode: "GET", token: T.l1 })).etag;
+    const sicherungenVorher = (await laden().list({ prefix: `sicherung:${RAUM}:` })).blobs.length;
+    /* Die Ablage verweigert jedes Löschen und Anlegen von Dateien (Verzeichnis nur lesbar). */
+    const ablage = path.join(wurzel, "centric");
+    await chmod(ablage, 0o555);
+    let w;
+    try { w = await anfrage("/api/wiederherstellen", { token: T.l1, rumpf: { marke, etag, datenrettung: true } }); }
+    finally { await chmod(ablage, 0o755); }
+    expect([w.status, w.code], w.roh).toEqual([503, "DATENRETTUNG_NICHT_VERBRAUCHT"]);
+    expect(a1(await gespeichert()).schichtmodellZuordnungen).toEqual(a1(vorher).schichtmodellZuordnungen);
+    expect((await laden().list({ prefix: `sicherung:${RAUM}:` })).blobs.length).toBe(sicherungenVorher);
+    /* Die Freigabe ist unbenutzt geblieben: einmal nutzbar, danach verbraucht. */
+    const ok = await wiederherstellen(marke, { datenrettung: true });
+    expect(ok.status, ok.roh).toBe(200);
+    expect(await laden().get(`datenrettung:${RAUM}`, { type: "json" })).toBeNull();
+    expect((await wiederherstellen(marke, { datenrettung: true })).code).toBe("DATENRETTUNG_FEHLT");
   });
 });

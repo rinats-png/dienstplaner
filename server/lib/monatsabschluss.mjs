@@ -394,10 +394,15 @@ export function lohnexportVergleich(m, mon, zeilen) {
 export function offenePunkte(m, monat) {
   const st = m && objekt(m.einstempeln) ? m.einstempeln : {};
   const erf = m && objekt(m.erfassung) ? m.erfassung : {};
-  let antraege = 0, offeneStempel = 0, zurPruefung = 0;
+  let antraege = 0, offeneStempel = 0, zurPruefung = 0, selbstKlaerungen = 0;
   for (const [k, e] of Object.entries(st)) {
     if (!imMonat(k, monat) || !objekt(e)) continue;
-    antraege += (Array.isArray(e.antraege) ? e.antraege : []).filter((a) => objekt(a) && a.status === "offen").length;
+    /* W78 F4: Ein offener Antrag in eigener Sache ohne zweite entscheidende Person („offen – Klärung“) sperrt den
+       Abschluss nicht wie ein gewöhnlicher Antrag — es zählt der Originalwert; er ist ein Prüffall mit Hinweis. */
+    for (const a of Array.isArray(e.antraege) ? e.antraege : []) {
+      if (!objekt(a) || a.status !== "offen") continue;
+      if (a.selbstKlaerung === true) selbstKlaerungen++; else antraege++;
+    }
     const ist = erf[k];
     const marken = Array.isArray(e.markierungen) ? e.markierungen : [];
     /* W56 D-2: auch ein begonnenes, nicht beendetes zweites Paar am geteilten Dienst (abschnitt2). */
@@ -414,11 +419,17 @@ export function offenePunkte(m, monat) {
     }
     if (e.bestaetigt !== true) zurPruefung++;
   }
-  return { antraege, offeneStempel, zurPruefung };
+  return { antraege, offeneStempel, zurPruefung, ...(selbstKlaerungen ? { selbstKlaerungen } : {}) };
 }
 
+/** W78 F4: Hinweis zum Abschluss bei offenen Klärungen (nur die Zahl, keine Personen). */
+export const SELBSTKLAERUNG_HINWEIS = (n) => (n === 1
+  ? "1 Korrekturantrag in eigener Sache ist offen (Klärung): Im Betrieb entscheidet ihn keine zweite Person. "
+  : `${n} Korrekturanträge in eigener Sache sind offen (Klärung): Im Betrieb entscheidet sie keine zweite Person. `)
+  + "Es zählt die gestempelte bzw. bisherige Ist-Zeit; genehmigen kann nur der Betreiber (mit zweitem Faktor und Grund).";
+
 /**
- * W67 (WP15-F15-2, Prüfauftrag 29.11. Nr. 4): Stempelkorrekturen in eigener Sache (Ereignis `selbstfreigabe: true`,
+ * W67 (WP15-F15-2, Prüfauftrag 29.11. Nr. 4), seit W78 F4 nur noch Altbestand (neue sind gesperrt, 403 SELBSTKORREKTUR): Stempelkorrekturen in eigener Sache (Ereignis `selbstfreigabe: true`,
  * stempelintegritaet.mjs) im Monat. Sie bleiben erlaubt (Option A), sollen aber nicht unbemerkt bleiben: Die Spur
  * liest nur der Betreiber, deshalb nennt der Monatsabschluss ihre Zahl. Nur eine Zahl, keine Personen, keine Tage.
  * @param {any} m gespeicherter Betrieb
@@ -506,7 +517,8 @@ export function abschliessen(m, r, wer, jetzt, id, heute, opt = {}) {
   const ohneEintritt = oe.reduce((a, x) => a + x.anzahl, 0);
   const oeText = ohneEintritt ? ` ${OHNE_EINTRITT_TEXT} (Prüffall): ${oe.length === 1 ? "1 Person" : `${oe.length} Personen`} `
     + `ohne Eintrittsdatum mit ${ohneEintritt} Stempel${ohneEintritt === 1 ? "" : "n"} — bitte zuerst das Eintrittsdatum setzen.` : "";
-  if ((offen.offeneStempel || offen.zurPruefung || ohneEintritt) && !(r && r.trotzPrueffaellen === true)) {
+  const klaerungenOffen = Number(offen.selbstKlaerungen) || 0;
+  if ((offen.offeneStempel || offen.zurPruefung || ohneEintritt || klaerungenOffen) && !(r && r.trotzPrueffaellen === true)) {
     /* Nutzerführung (Review WP-16): Ein am Monatsletzten begonnener Dienst ohne Ende ist meist ein
        laufender Nachtdienst. Sein Ausstempeln gehört zum Tag des Beginns — nach dem Abschluss würde es
        abgewiesen. Das sagt die Meldung, statt nur „unvollständig" zu zählen. */
@@ -519,6 +531,7 @@ export function abschliessen(m, r, wer, jetzt, id, heute, opt = {}) {
           + "(etwa ein laufender Nachtdienst): Das Ausstempeln gehört noch zu diesem Monat und würde nach dem Abschluss abgewiesen "
           + "— besser erst abschließen, wenn ausgestempelt ist." : "")
         + oeText
+        + (klaerungenOffen ? ` Prüffall: ${SELBSTKLAERUNG_HINWEIS(klaerungenOffen)}` : "")
         + " Trotzdem abschließen?" };
   }
   /* Das Ist je Person und Tag einfrieren (Review H1) — am gespeicherten, vollständigen Stand. Die Prüfsumme deckt es mit. */
@@ -526,12 +539,12 @@ export function abschliessen(m, r, wer, jetzt, id, heute, opt = {}) {
   const abdruck = istAbdruck(mitIst, monat);
   /** @type {any} */
   const ereignis = { id, art: "abschluss", am: jetzt.toISOString(), wer: werForm(wer), grund, abdruck,
-    ...(offen.offeneStempel || offen.zurPruefung || ohneEintritt ? { offen: { offeneStempel: offen.offeneStempel, zurPruefung: offen.zurPruefung,
-      ...(ohneEintritt ? { ohneEintritt } : {}) } } : {}) };
+    ...(offen.offeneStempel || offen.zurPruefung || ohneEintritt || klaerungenOffen ? { offen: { offeneStempel: offen.offeneStempel, zurPruefung: offen.zurPruefung,
+      ...(ohneEintritt ? { ohneEintritt } : {}), ...(klaerungenOffen ? { selbstKlaerungen: klaerungenOffen } : {}) } } : {}) };
   /* W67 (F15-2): Selbstfreigaben des Monats im Verlauf vermerken und der abschließenden Person nennen — keine Sperre. */
   const selbst = selbstfreigabenImMonat(m, monat);
   if (selbst > 0) ereignis.selbstfreigaben = selbst;
-  const selbstHinweis = selbst > 0 ? [SELBSTFREIGABE_HINWEIS(selbst)] : [];
+  const selbstHinweis = [...(selbst > 0 ? [SELBSTFREIGABE_HINWEIS(selbst)] : []), ...(klaerungenOffen ? [SELBSTKLAERUNG_HINWEIS(klaerungenOffen)] : [])];
   /* Schema und Revision (WP-16 Nachtrag): Der Abschluss ist Revision 1 — revisionsfähig für WP-16c. */
   /* `stand`: Kennung dieses Abschlusses (WP-16, Nachtrag dritter Review H-2) — der Lohnexport bestätigt genau ihn;
      ein erneutes Abschließen nach dem Wiederöffnen ist ein anderer Stand, auch bei gleicher Prüfsumme. */

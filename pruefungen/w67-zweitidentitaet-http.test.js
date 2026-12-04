@@ -76,12 +76,13 @@ async function antragVonPa(n) {
 const letzteKorrektur = async (n) => (await mandant()).einstempeln[`pa|${tag(n)}`].korrekturen.at(-1);
 
 describe("W67 Zweitidentität über HTTP", { timeout: 120000 }, () => {
-  it("korrektur-entscheiden: Zweitperson derselben Personalnummer genehmigt → Selbstfreigabe gekennzeichnet", async () => {
+  /* W78 F4 (ENTSCHEIDUNG-BETREIBER-2026-12-04-1500.md F4): gesperrt statt gekennzeichnet (vorher 200 mit selbstfreigabe: true). */
+  it("korrektur-entscheiden: Zweitperson derselben Personalnummer genehmigt → 403 SELBSTKORREKTUR, Antrag offen (W78 F4)", async () => {
     const id = await antragVonPa(-1);
     const r = await anfrage("korrektur-entscheiden", { token: await token("lb"), rumpf: { personId: "pa", datum: tag(-1), antragId: id, entscheidung: "genehmigt" } });
-    expect(r.status, r.roh).toBe(200);
-    const k = await letzteKorrektur(-1);
-    expect([k.wer.personId, k.selbstfreigabe]).toEqual(["lb", true]);
+    expect([r.status, r.code], r.roh).toEqual([403, "SELBSTKORREKTUR"]);
+    const e = (await mandant()).einstempeln[`pa|${tag(-1)}`];
+    expect([e.antraege.at(-1).status, e.korrekturen]).toEqual(["offen", undefined]);
   });
   it("korrektur-entscheiden Gegenprobe: andere Leitung (andere Personalnummer) genehmigt → kein Kennzeichen", async () => {
     const id = await antragVonPa(-2);
@@ -90,19 +91,19 @@ describe("W67 Zweitidentität über HTTP", { timeout: 120000 }, () => {
     const k = await letzteKorrektur(-2);
     expect([k.wer.personId, k.selbstfreigabe === true, k.selbstfreigabeMoeglich === true]).toEqual(["lc", false, false]);
   });
-  it("stempel-korrektur: Zweitperson korrigiert direkt → Selbstfreigabe gekennzeichnet", async () => {
+  it("stempel-korrektur: Zweitperson korrigiert direkt → 403 SELBSTKORREKTUR, nichts geändert (W78 F4)", async () => {
     const r = await anfrage("stempel-korrektur", { token: await token("lb"), rumpf: { personId: "pa", datum: tag(-3), start: "06:00", ende: "14:15",
       pause: 30, grund: "Zeit laut Dienstbuch korrigiert" } });
-    expect(r.status, r.roh).toBe(200);
-    expect(r.ereignis.selbstfreigabe).toBe(true);
+    expect([r.status, r.code], r.roh).toEqual([403, "SELBSTKORREKTUR"]);
+    expect((await mandant()).einstempeln[`pa|${tag(-3)}`].korrekturen).toBeUndefined();
   });
-  it("stempel-korrektur aus einem Leitungszugang ohne Person → „Selbstfreigabe möglich“ gekennzeichnet", async () => {
+  it("stempel-korrektur aus einem Leitungszugang ohne Person → 403 SELBSTKORREKTUR (W78 F4; vorher „Selbstfreigabe möglich“)", async () => {
     const t = (await sitzungAnlegen({ bestand: RAUM, name: "Leitung ohne Person", rolle: "leitung", person: null, betrieb: 0, mandantId: "m1",
       einheit: null }, 3600_000)).token;
     const r = await anfrage("stempel-korrektur", { token: t, rumpf: { personId: "pa", datum: tag(-3), start: "06:00", ende: "14:20",
       pause: 30, grund: "Zeit laut Dienstbuch korrigiert" } });
-    expect(r.status, r.roh).toBe(200);
-    expect([r.ereignis.wer.personId, r.ereignis.selbstfreigabeMoeglich]).toEqual([null, true]);
+    expect([r.status, r.code], r.roh).toEqual([403, "SELBSTKORREKTUR"]);
+    expect((await mandant()).einstempeln[`pa|${tag(-3)}`].korrekturen).toBeUndefined();
   });
   it("selbstauskunft-entscheiden: Zweitperson gibt frei → 403 VIER_AUGEN, nichts entschieden; andere Leitung → 200", async () => {
     const st = await anfrage("zeit-bestaetigen", { token: await token("pa"), rumpf: { datum: tag(-6), start: null, ende: null, grund: "" } });

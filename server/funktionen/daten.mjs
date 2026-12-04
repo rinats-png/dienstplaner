@@ -74,8 +74,8 @@ import { preisfelderNeu, versionWechseln, buchungPreisversionPruefen, PREISVERSI
 import { rechnungenPruefen, rechnungAltform, altformFehler } from "../lib/rechnungsausgang.mjs";
 import { vertragsstandVon, paketAenderungen } from "../lib/paketstand.mjs";
 import { auswertungHolen } from "../lib/br-auswertung.mjs";
-import { stempelWiderspruch, stempelSichern, korrekturAnhaengen } from "../lib/stempelintegritaet.mjs";
-import { antragStellen, antragEntscheiden } from "../lib/korrekturworkflow.mjs";
+import { stempelWiderspruch, stempelSichern, korrekturAnhaengen, selbstErfassungWiderspruch, SELBSTKORREKTUR } from "../lib/stempelintegritaet.mjs";
+import { antragStellen, antragEntscheiden, KORREKTUR_BETREIBER_GRUND } from "../lib/korrekturworkflow.mjs";
 import { KRANK_SCHRITTE, krankSchrittErlaubt, krankmeldungMelden, krankmeldungSchritt, krankProtokollZeilen,
   krankmeldungMitteilungen, krankBenachrichtigungZeilen } from "../lib/krankmeldung.mjs";
 import { selbstauskunftStellen, selbstauskunftEntscheiden } from "../lib/selbstauskunft.mjs";
@@ -124,7 +124,7 @@ import { standardEinfuehren, standardWiederherstellen, quittungAusstellen } from
 import { selbeIdentitaet, gleicheIdentitaet, einzelrechtAendern, betreiberFreigabeEntscheiden, betreiberFreigabeRumpf, KENNUNG_FORM } from "../lib/lohnfreigabe-vergabe.mjs";
 import { eigenkontakte, EIGENKONTAKT_MELDUNG } from "../lib/lohnfreigabe-eigenkontakt.mjs";
 import { einzelrechtGueltig, einzelrechtStand, einzelrechtVergabeMs, personAngelegtMs, EINZELRECHT_ROLLEN,
-  MINDESTALTER_TAGE, WARTEN_TAGE, lohnfreigabeVerwerfen, lohnfreigabeAusGespeichert, widerrufPruefwert } from "../lib/lohnfreigabe-person.mjs";
+  MINDESTALTER_TAGE, WARTEN_TAGE, lohnfreigabeVerwerfen, lohnfreigabeAusGespeichert, widerrufPruefwert, personAktiv } from "../lib/lohnfreigabe-person.mjs";
 import { zugangVon, zugangKennung, zugangPruefen, zugangAltGenug, personHatAltenZugang, widerrufbuchLaden, widerrufEintragen,
   rechtMeldungen, buchStand } from "../lib/lohnfreigabe-zugang.mjs";
 
@@ -262,6 +262,15 @@ async function rumpfLesen(req) {
    neu an; wer ihn nicht hat, kommt hier nicht weiter. */
 const FRISCH = 20 * 60 * 1000;
 const frisch = (s) => !!(s && s.seit && Date.now() - s.seit < FRISCH);
+
+/* W78 F4 (ENTSCHEIDUNG-BETREIBER-2026-12-04-1500.md F4): Darf eine aktive Person Korrekturanträge entscheiden (Leitung,
+   Planung: staff.edit mit Schreibrecht)? */
+const entscheidetKorrekturen = (p, heute) => !!p && typeof p === "object" && personAktiv(p, heute) && typeof p.rolle === "string"
+  && schreibumfang(p.rolle) !== SCHREIBEN_NEIN && darf(p.rolle, "staff.edit");
+/** W78 F4: Gibt es außer der Person (und ihren Zweitidentitäten, Personalnummer) heute eine, die ihren Antrag entscheiden darf?
+    Ohne sie bleibt ein Antrag „offen – Klärung“ (Ein-Personen-Betrieb). @param {any} m @param {any} personId @param {string} heute */
+const andereEntscheidende = (m, personId, heute) => (Array.isArray(m && m.personen) ? m.personen : [])
+  .some((p) => entscheidetKorrekturen(p, heute) && String(p.id) !== String(personId) && !gleicheIdentitaet(m, p.id, personId));
 
 /** Aufträge gleichen Schlüssels laufen nacheinander (Sicherungsschlüssel: Zählen und Anlegen je Betrieb, SI-P1). */
 const skKetten = new Map();
@@ -2036,6 +2045,22 @@ async function behandeln(req, context, ctx) {
             return antwort({ fehler: "Keine Schreibberechtigung.", code: "STEMPEL_UNVERAENDERLICH",
               text: w.grund }, 403);
           }
+          /* W78 F4: Die eigene Ist-Zeit (auch ungestempelt, auch als Stapel, auch über den Teilweg) ändert sich über das
+             Speichern nicht — sie bestätigt eine andere Person (Korrekturantrag bzw. Zeitbestätigung). Eigen: dieselbe Person
+             oder eine Zweitidentität (Personalnummer); ein Zugang ohne Person: jede Person, die Anträge entscheiden darf. */
+          if (voll) {
+            const altSE = altNachId.get(id) || null;
+            const ichSE = s.person !== null && s.person !== undefined && String(s.person) !== "" ? s.person : null;
+            const personenSE = new Map(((altSE && Array.isArray(altSE.personen)) ? altSE.personen : []).filter((p) => p && typeof p === "object").map((p) => [String(p.id), p]));
+            const eigenSE = (pid) => (ichSE !== null ? gleicheIdentitaet(altSE || gesendet, ichSE, pid)
+              : entscheidetKorrekturen(personenSE.get(String(pid)), stempelO.heute));
+            const ws = selbstErfassungWiderspruch(altSE, gesendet, eigenSE, { heute: stempelO.heute });
+            if (ws) {
+              const tagSE = typeof ws.schluessel === "string" ? (ws.schluessel.split("|")[1] || "") : "";
+              await protokoll("schreiben", ks, "abgewiesen", `Ist-Zeit in eigener Sache: ${SELBSTKORREKTUR}`, { ...wer, tag: tagSE });
+              return antwort({ fehler: "Keine Schreibberechtigung.", code: SELBSTKORREKTUR, text: ws.grund }, 403);
+            }
+          }
           /* Monatsabschluss (WP-16, lib/monatsabschluss.mjs): Ist-Zeiten und Stempel eines
              abgeschlossenen Monats ändern sich über das Speichern für keine Rolle — weder
              ändern noch anlegen noch löschen (Ausnahme: Löschlauf nach Fristablauf). Erst
@@ -3058,8 +3083,8 @@ async function behandeln(req, context, ctx) {
             /* W67 (Opus-Review R9): Zweitidentität über die Personalnummer (wie die Lohnfreigabe). */
             gleicheIdentitaet: gleicheIdentitaet(mK, s.person ?? null, rumpfK.personId) });
         if ("status" in r) {
-          await protokoll("schreiben", kK, "abgewiesen", `Stempelkorrektur: ${spurGrund(r.grund)}`, wer);
-          return antwort({ fehler: r.grund }, r.status);
+          await protokoll("schreiben", kK, "abgewiesen", `Stempelkorrektur: ${r.code === SELBSTKORREKTUR ? SELBSTKORREKTUR : spurGrund(r.grund)}`, wer);
+          return antwort({ fehler: r.grund, ...(r.code ? { code: r.code } : {}) }, r.status);
         }
         const ergK = await bestandSchreiben(store, s.bestand,
           { ...mitK.bestand, mandanten: mitK.bestand.mandanten.map((x) => (x === mK ? r.mandant : x)) },
@@ -3101,8 +3126,11 @@ async function behandeln(req, context, ctx) {
           await protokoll("schreiben", kA, "abgewiesen", `Korrekturantrag: Monat abgeschlossen ${sperreA.monat}`, wer);
           return antwort({ fehler: sperreA.grund, code: MONAT_ABGESCHLOSSEN, monat: sperreA.monat }, 409);
         }
+        /* W78 F4: Darf keine andere Person den Antrag entscheiden, bleibt er „offen – Klärung“ (kein Automatismus, keine
+           Freigabe durch Zeitablauf); es zählt die bisherige Ist-Zeit, genehmigen kann nur der Betreiber. */
+        const klaerungA = !andereEntscheidende(mA, pA.id, heuteBerlin());
         const r = antragStellen(mA, { personId: pA.id, name: s.name || null, rolle: s.rolle }, rumpf || {}, new Date(),
-          `ka-${randomBytes(6).toString("hex")}`, heuteBerlin());
+          `ka-${randomBytes(6).toString("hex")}`, heuteBerlin(), { selbstKlaerung: klaerungA });
         if ("status" in r) {
           await protokoll("schreiben", kA, "abgewiesen", `Korrekturantrag: ${spurGrund(r.grund)}`, wer);
           return antwort({ fehler: r.grund, ...(r.art ? { code: r.art } : {}) }, r.status);
@@ -3115,8 +3143,10 @@ async function behandeln(req, context, ctx) {
           return antwort({ fehler: "Gerade wurde gleichzeitig gespeichert. Bitte noch einmal versuchen." }, 409);
         }
         /* WP-14b (M1): ohne Tag und Zeiten — sie stehen am Antrag (Stempel). */
-        await protokoll("schreiben", kA, "erfolg", `Korrekturantrag ${r.antrag.id}: gestellt`, wer);
-        return antwort({ ok: true, antrag: r.antrag, eintrag: r.eintrag, etag: ergA.stand || null });
+        await protokoll("schreiben", kA, "erfolg", `Korrekturantrag ${r.antrag.id}: gestellt${klaerungA ? " · Klärung" : ""}`, wer);
+        return antwort({ ok: true, antrag: r.antrag, eintrag: r.eintrag, etag: ergA.stand || null,
+          ...(klaerungA ? { hinweis: "Im Betrieb kann niemand außer dir diesen Antrag entscheiden. Er bleibt offen (Klärung); bis dahin zählt die bisherige Zeit. "
+            + "Genehmigen kann nur der Betreiber." } : {}) });
       });
     }
 
@@ -3158,8 +3188,8 @@ async function behandeln(req, context, ctx) {
             /* W67 (zweite Opus-Nachprüfung R9): Zweitidentität auch beim Genehmigen eines Antrags (Personalnummer). */
             gleicheIdentitaet: gleicheIdentitaet(mE, s.person ?? null, rumpf && rumpf.personId) });
         if ("status" in r) {
-          await protokoll("schreiben", kE, "abgewiesen", `Korrekturantrag entscheiden: ${spurGrund(r.grund)}`, wer);
-          return antwort({ fehler: r.grund }, r.status);
+          await protokoll("schreiben", kE, "abgewiesen", `Korrekturantrag entscheiden: ${r.code === SELBSTKORREKTUR ? SELBSTKORREKTUR : spurGrund(r.grund)}`, wer);
+          return antwort({ fehler: r.grund, ...(r.code ? { code: r.code } : {}) }, r.status);
         }
         const ergE = await bestandSchreiben(store, s.bestand,
           { ...mitE.bestand, mandanten: mitE.bestand.mandanten.map((x) => (x === mE ? r.mandant : x)) },
@@ -3891,6 +3921,72 @@ async function behandeln(req, context, ctx) {
       return antwort({ ok: true, kennung: rumpfA.kennung,
         person: { name: `${typeof pA.vorname === "string" ? pA.vorname : ""} ${typeof pA.nachname === "string" ? pA.nachname : ""}`.trim() },
         kontakte: kontakteA, ...(kontakteA.length ? {} : { meldung: EIGENKONTAKT_MELDUNG }) });
+    }
+
+    /* ------ W78 F4: Betreiberfreigabe eines Korrekturantrags in eigener Sache (Ein-Personen-Betrieb) ------
+       ENTSCHEIDUNG-BETREIBER-2026-12-04-1500.md F4 mit den Präzisierungen des Koordinators: nur der Betreiber, frisch
+       angemeldet, keine Demo, mit eingerichtetem zweitem Faktor und frischem Code in derselben Anfrage (wie 11:00 Nr. 1);
+       Grund Pflicht (KORREKTUR_BETREIBER_GRUND); einmalig je Antrag (danach 409, schon entschieden); nur, wenn heute keine
+       andere Person den Antrag entscheiden darf (sonst 409 KEINE_KLAERUNG — dann entscheidet sie). Kein Automatismus, keine
+       Freigabe durch Zeitablauf. Am Stempel stehen „Betreiber“, wann und der Grund (Korrekturereignis und Entscheidung, für die
+       Leitung sichtbar); die Spur nennt Antrag, Betrieb und Korrekturkennung, nicht den Grund. Rumpf vor dem Code geprüft. */
+    if (pfad === "korrektur-betreiberfreigabe" && req.method === "POST") {
+      const kB = kennung(req, s);
+      if (s.rolle !== "betreiber" || s.demo === true || s0.zweifaktor !== true) {
+        await protokoll("schreiben", kB, "abgewiesen", `Korrektur-Betreiberfreigabe · Rolle ${s.rolle}`, wer);
+        return antwort({ fehler: "Diese Freigabe gibt nur der Betreiber mit zweitem Faktor.", text: absageText(s.rolle) }, 403);
+      }
+      if (!frisch(s)) return neuAnmelden();
+      const bB = await bremse("schreiben", kB);
+      if (!bB.frei) return zuVielAntwort(bB.wartet);
+      const { mandantId: zielB, zweifaktor: codeB, ...rumpfB } = rumpf && typeof rumpf === "object" && !Array.isArray(rumpf) ? rumpf : {};
+      const grundB = typeof rumpfB.grund === "string" ? rumpfB.grund.trim() : "";
+      if (typeof zielB !== "string" || !zielB || Object.keys(rumpfB).some((x) => !["personId", "datum", "antragId", "grund"].includes(x))
+          || typeof rumpfB.personId !== "string" || !rumpfB.personId || typeof rumpfB.datum !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(rumpfB.datum)
+          || typeof rumpfB.antragId !== "string" || !rumpfB.antragId) {
+        await protokoll("schreiben", kB, "abgewiesen", "Korrektur-Betreiberfreigabe: Rumpf", wer);
+        return antwort({ fehler: "Rumpf: mandantId, personId, datum (JJJJ-MM-TT), antragId, grund, zweifaktor." }, 400);
+      }
+      if (grundB.length < KORREKTUR_BETREIBER_GRUND.min || grundB.length > KORREKTUR_BETREIBER_GRUND.max) {
+        await protokoll("schreiben", kB, "abgewiesen", "Korrektur-Betreiberfreigabe: Grund", wer);
+        return antwort({ fehler: `Die Freigabe braucht einen Grund (${KORREKTUR_BETREIBER_GRUND.min}–${KORREKTUR_BETREIBER_GRUND.max} Zeichen).`,
+          code: "BETREIBERFREIGABE_GRUND" }, 422);
+      }
+      const faktorB = await betreiberFaktorFrisch({ store, k: kB, sitzung: s0, code: codeB });
+      if (faktorB.antwort) return faktorB.antwort;
+      if (faktorB.aktiv !== true) {
+        await protokoll("schreiben", kB, "abgewiesen", "Korrektur-Betreiberfreigabe: kein zweiter Faktor eingerichtet", wer);
+        return antwort({ fehler: "Die Freigabe braucht einen eingerichteten zweiten Faktor und einen frischen Code aus der App.",
+          zweifaktor: "einrichten" }, 403);
+      }
+      return await unterRaumsperre(s.bestand, async () => {
+        const mitB = await bestandLesenStreng(store, s.bestand);
+        if (!mitB) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
+        const listeB = Array.isArray(mitB.bestand.mandanten) ? mitB.bestand.mandanten : [];
+        const mB = listeB.find((x) => x && typeof x === "object" && x.id === zielB);
+        if (!mB) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
+        const absageB = async (status, grund, code) => {
+          await protokoll("schreiben", kB, "abgewiesen", `Korrektur-Betreiberfreigabe: ${code || status}`, wer);
+          return antwort({ fehler: grund, ...(code ? { code } : {}) }, status);
+        };
+        const sperreB = abschlussSperre(mB, rumpfB.datum);
+        if (sperreB) return absageB(409, sperreB.grund, MONAT_ABGESCHLOSSEN);
+        if (andereEntscheidende(mB, rumpfB.personId, heuteBerlin()))
+          return absageB(409, "Im Betrieb kann eine andere Person der Leitung oder Planung diesen Antrag entscheiden — keine Betreiberfreigabe.", "KEINE_KLAERUNG");
+        const r = antragEntscheiden(mB, { personId: rumpfB.personId, datum: rumpfB.datum, antragId: rumpfB.antragId, entscheidung: "genehmigt" },
+          { personId: null, name: "Betreiber", rolle: "betreiber" }, new Date(), `k-${randomBytes(6).toString("hex")}`,
+          { nachWiederoeffnung: letzteWiederoeffnung(mB, rumpfB.datum), betreiberFreigabe: { grund: grundB } });
+        if ("status" in r) return absageB(r.status, r.grund, r.code);
+        const ergB = await bestandSchreiben(store, s.bestand, { ...mitB.bestand, mandanten: listeB.map((x) => (x === mB ? r.mandant : x)) },
+          { erwarteterStand: mitB.stand, durch: "Betreiberfreigabe Korrekturantrag" });
+        if (!ergB.ok) {
+          await protokoll("schreiben", kB, "konflikt", "Korrektur-Betreiberfreigabe", wer);
+          return antwort({ fehler: "Gerade wurde gleichzeitig gespeichert. Nichts geändert — bitte neu laden." }, 409);
+        }
+        await protokoll("schreiben", kB, "erfolg", `Korrektur-Betreiberfreigabe ${r.antrag.id} · Betrieb ${mB.id} · Korrektur ${r.ereignis ? r.ereignis.id : "-"}`
+          + spurHinweise(r.hinweise), wer);
+        return antwort({ ok: true, antrag: r.antrag, ereignis: r.ereignis || null, etag: ergB.stand || null });
+      });
     }
 
     /* ------ Betreiberfreigabe des Einzelrechts „Lohnfreigabe“ (W59; Entscheidung 04.12.2026 11:00 Nr. 1) ------
@@ -4989,6 +5085,19 @@ async function behandeln(req, context, ctx) {
         /* Auditierbar, bevor getauscht wird: Bericht im Serverprotokoll. */
         await protokoll("schreiben", kW, "pruefung", `wiederherstellen ${marke}: ${berichtZeileW}`.slice(0, 400), wer);
 
+        /* W78 Nacharbeit (Opus zu P6 (5), Low a): Die Freigabe zur Datenrettung wird VOR dem ersten Schreiben verbraucht
+           (unter der Raumsperre). Scheitert das, wird nichts geschrieben (fail-closed, 503) — so gibt es nie eine
+           erfolgreiche Wiederherstellung mit noch brauchbarer Freigabe. Scheitert danach das Schreiben, ist sie trotzdem
+           verbraucht; der Betreiber erteilt eine neue. */
+        if (rettungW) {
+          try { await datenrettungVerbrauchen(store, s.bestand); }
+          catch {
+            await protokoll("schreiben", kW, "abgewiesen", `wiederherstellen ${marke}: Datenrettung, Freigabe nicht verbrauchbar`, wer);
+            return antwort({ fehler: "Die Freigabe zur Datenrettung ließ sich nicht als verbraucht kennzeichnen.",
+              text: "Es wurde nichts zurückgespielt. Bitte später erneut versuchen oder den Betreiber verständigen.",
+              code: "DATENRETTUNG_NICHT_VERBRAUCHT" }, 503);
+          }
+        }
         /* Erst den jetzigen Stand wegschreiben, dann tauschen. Betreiberentscheidung 2026-11-26 (A): Diese
            Sicherung ist der Rückweg der Wiederherstellung — scheitert sie, wird nicht getauscht (fail-closed). */
         try {
@@ -5020,12 +5129,6 @@ async function behandeln(req, context, ctx) {
           `wiederhergestellt aus ${marke}${w.stempelBehalten ? ` · ${w.stempelBehalten} Stempel behalten` : ""}`
           + `${w.fristen ? ` · Fristen (${w.fristen.modus}): ${w.fristen.text}` : ""}`.slice(0, 400)
           + ` · ${berichtZeileW}`.slice(0, 400) + spurZusatzW.slice(0, 300), wer);
-        if (rettungW) {
-          /* Einmalig: nach dem Schreiben verbraucht. Scheitert das Löschen, ist die Freigabe ohnehin binnen einer Stunde
-             abgelaufen; es wird gemeldet. */
-          try { await datenrettungVerbrauchen(store, s.bestand); }
-          catch { await protokoll("fehler", kW, "wiederherstellen", `Datenrettung ${marke}: Freigabe nicht verbraucht`).catch(() => {}); }
-        }
         for (const z of schichtzuordnungProtokollZeilen(jetztGelesen.bestand, w.bestand))
           await protokoll("schreiben", kW, "schichtmodell", `wiederhergestellt aus ${marke}: ${z}`.slice(0, 400), wer);
         /* WP-48: Die Notfallwiederherstellung wird nie wegen der Größe abgelehnt; die Leitung bekommt einen Hinweis. */

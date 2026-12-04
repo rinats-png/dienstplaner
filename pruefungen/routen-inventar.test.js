@@ -72,6 +72,7 @@ export const INVENTAR = {
   "/api/stempel-korrektur": ["korrekturworkflow.test.js", "rollen-failclosed.test.js"],
   "/api/korrektur-antrag": ["rollen-failclosed.test.js", "si-p5-sonden.test.js"],
   "/api/korrektur-entscheiden": ["rollen-failclosed.test.js"],
+  "/api/korrektur-betreiberfreigabe": ["w78-f4-selbstkorrektur.test.js"],   // W78 F4: Antrag in eigener Sache im Ein-Personen-Betrieb; nur Betreiber, frischer Code, Grund, einmalig
   "/api/krankmeldung": ["rb2-krankmeldung.test.js"],                // RB-2: melden, vorläufig (SV), endgültig (Planung/Leitung)
   "/api/wachbuch": ["wachbuch-endpunkt.test.js", "wachbuch-endpunkt-registry.test.js"],   // WB-1: nur anhängen; LT/PL/MA mit Posten am Tag; Modul „geplant“ → 403
   "/api/selbstauskunft-entscheiden": ["rollen-failclosed.test.js", "selbstauskunft.test.js"],   // WP-15
