@@ -9,7 +9,9 @@
      V5  /einrichten/umgebung: Ablauf sichtbar, Hinweis unter den Warnungen ab 21 Tagen.
      V6  zugaenge-kontrolle.mjs: erste Zeile unverändert (E-8-Soll), zweite Zeile mit Ablaufdatum und Hinweis.
      V7  Betreiberkonsole: /lage liefert den Ablauf (ohne Namen), die Ansicht „Selbststarts“ zeigt ihn.
-     V8  Code, Handbuch und E-8-Doku stimmen überein; das E-8-Skript ist unverändert. */
+     V8  Code, Handbuch und E-8-Doku stimmen überein; das E-8-Skript ist unverändert.
+   // zeit-ok: verwalterAnlegen liest die echte Uhr; geprüft wird relativ (Klammer vor/nach, Abstände in ganzen Tagen
+   //          weit weg von jeder Schwelle), nie gegen ein Kalenderdatum. */
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { mkdtemp, rm, readFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
