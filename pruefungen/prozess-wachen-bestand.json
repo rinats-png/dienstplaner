@@ -52,7 +52,6 @@
     "modul-bereichsplan.test.js",
     "modul-kern-nachtrag.test.js",
     "modul-posten.test.js",
-    "modul-rechte-wp19.test.js",
     "monatsabschluss-lib.test.js",
     "passwoerter.test.js",
     "passwort-http.test.js",
