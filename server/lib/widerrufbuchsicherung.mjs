@@ -241,6 +241,11 @@ export const PROBE_HOECHSTALTER_TAGE = 35;
 /** Spielraum für Uhrabweichung zwischen Job und Server. */
 const ZUKUNFT_MS = 5 * 60000;
 const VOLLER_NACHWEIS = "check+liste+rueckholung+siegel";
+/** W63 (Entscheidung Nr. 3): eigenes Repository UND eigenes Passwort, von Job und Probe gegen die Ablage geprüft
+ *  (deploy/sicherung/gemeinsam.sh, eigenes_repository_pruefen). „ungeprueft“ oder fehlend: kein Nachweis. */
+const GETRENNT = "repo+passwort";
+/** W63: Die Probe muss das ganze Repository gelesen haben (restic check --read-data). */
+const PROBE_CHECK = "read-data";
 const istZahl = (x) => Number.isInteger(x) && x >= 0;
 const istId = (x) => typeof x === "string" && /^[0-9a-f]{8,64}$/.test(x);
 const istRepo = (x) => typeof x === "string" && /^[0-9a-f]{16}$/.test(x);
@@ -261,14 +266,15 @@ export function nachweisLage(st, pr, { jetzt }) {
   const zeit = zeitVon(st.zeit);
   if (!Number.isFinite(zeit) || zeitVon(st.letzte_erfolgreiche) !== zeit || zeit > jetzt + ZUKUNFT_MS
     || !istId(st.snapshot_id) || !istZahl(st.snapshots) || st.snapshots < 1 || !istZahl(st.buecher) || st.buecher < 1
-    || st.fehlend !== 0 || st.nachweis !== VOLLER_NACHWEIS || !istRepo(st.repo)) return nein("status-widerspruch");
+    || st.fehlend !== 0 || st.nachweis !== VOLLER_NACHWEIS || !istRepo(st.repo) || st.getrennt !== GETRENNT) return nein("status-widerspruch");
   if (jetzt - zeit > SICHERUNG_WARNUNG_STUNDEN * 3600000) return nein("status-alt");
   if (pr === null || pr === undefined) return nein("probe-fehlt");
   if (!istMap(pr) || pr.art !== "widerrufbuch-probe" || typeof pr.ergebnis !== "string") return nein("probe-widerspruch");
   if (pr.ergebnis !== "ok") return nein("probe-nicht-ok");
   const pz = zeitVon(pr.zeit);
   if (!Number.isFinite(pz) || pz > jetzt + ZUKUNFT_MS || !istZahl(pr.snapshots) || pr.snapshots < 1 || !istId(pr.neuester)
-    || pr.live_fehlend !== 0 || pr.gegenprobe !== "erkannt" || !istZahl(pr.gegenprobe_fehlend) || pr.gegenprobe_fehlend < 1)
+    || pr.live_fehlend !== 0 || pr.gegenprobe !== "erkannt" || !istZahl(pr.gegenprobe_fehlend) || pr.gegenprobe_fehlend < 1
+    || pr.getrennt !== GETRENNT || pr.check !== PROBE_CHECK)
     return nein("probe-widerspruch");
   /* Opus-Review W51: dasselbe Repository; lief die Probe nach dem letzten Job, prüfte sie dessen Snapshot. */
   if (!istRepo(pr.repo) || pr.repo !== st.repo) return nein("probe-widerspruch");
