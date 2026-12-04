@@ -22,6 +22,19 @@ const heute = abnahmeHeute();                         // QS-ZEIT: gemeinsame Zei
 const plusTage = (t, n) => new Date(Date.parse(`${t}T12:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
 /* Zehn Tage voraus: sicher Zukunft (Entwurfstag) und in der Sechs-Wochen-Liste von „Mein Plan“. */
 const TAG = plusTage(heute, 10);
+/** Montag der Woche von TAG und „TT.MM.“ wie der Wochenkopf (PlanWoche, fKurz). */
+const montagVon = (d) => plusTage(d, -((new Date(`${d}T12:00:00Z`).getUTCDay() + 6) % 7));
+const kurz = (d) => `${d.slice(8, 10)}.${d.slice(5, 7)}.`;
+/** W60 (Review Opus): In der Wochenansicht (Vorgabe, design.json Nr. 44) bis zur Woche von TAG blättern; gibt die Tageskarte
+    von TAG zurück. Die Woche heute liegt vor TAG (TAG = heute + 10), also nur vorwärts, höchstens drei Wochen. */
+async function wocheVonTag(page) {
+  const kopf = page.getByText(`${kurz(montagVon(TAG))} – ${kurz(plusTage(montagVon(TAG), 6))}`, { exact: true });
+  for (let i = 0; i < 3 && !(await kopf.isVisible()); i++) await page.getByRole("button", { name: "Nächste Woche", exact: true }).click();
+  await expect(kopf).toBeVisible();
+  const karte = page.locator(".uv-pw-tag").filter({ has: page.locator(".datum b", { hasText: new RegExp(`^${Number(TAG.slice(8))}$`) }) });
+  await expect(karte).toHaveCount(1);
+  return karte;
+}
 const MONAT = TAG.slice(0, 7);
 
 let xff = 0;
@@ -127,8 +140,19 @@ test.describe.serial("Abnahme Strang A: Betrieb → Personal → Plan → Freiga
     await geheZu(page, "Mein Plan");
     const t = await seitenText(page);
     expect(t).toMatch(/entwurf/i);          // Rubrik in Großbuchstaben (CSS), daher ohne Groß-/Kleinschreibung
-    expect(t).toContain("Keine Dienste in den nächsten sechs Wochen");
-    expect(t).not.toContain(DIENST);
+    /* W60 (Review Opus): die Woche mit TAG — dort steht der Entwurfsdienst; die Karte zeigt „frei“, nicht den Dienst.
+       Gegenprobe mit demselben Weg nach der Freigabe in Schritt 4 (dieselbe Karte zeigt dann den Dienst). */
+    const karte = await wocheVonTag(page);
+    await expect(karte).toContainText("frei");
+    await expect(karte).not.toContainText(DIENST);
+    expect(await seitenText(page)).not.toContain(DIENST);
+    /* W60: Vorgabe ist seit W3 die Woche (docs/kennzahlen/design.json Nr. 44: „Woche“ ist Vorgabe wie Referenz, „Liste“ und
+       „Monat“ wählbar). Die sechs Wochen ab heute (TAG liegt darin) zeigt die Liste — dort prüfen. */
+    await page.getByRole("tab", { name: "Liste", exact: true }).click();
+    await expect(page.getByRole("tab", { name: "Liste", exact: true })).toHaveAttribute("aria-selected", "true");
+    const liste = await seitenText(page);
+    expect(liste).toContain("Keine Dienste in den nächsten sechs Wochen");
+    expect(liste).not.toContain(DIENST);
   });
 
   test("3 Planung gibt den Monat im Browser frei", async ({ page }, testInfo) => {
@@ -150,6 +174,11 @@ test.describe.serial("Abnahme Strang A: Betrieb → Personal → Plan → Freiga
     await page.setViewportSize({ width: 390, height: 844 });
     await anmeldenBrowser(page, C.a1);
     await geheZu(page, "Mein Plan");
+    /* W60: TAG liegt zehn Tage voraus, also nicht in der Vorgabe-Woche (design.json Nr. 44). Positive Gegenprobe zu Schritt 2
+       auf demselben Weg: dieselbe Tageskarte zeigt jetzt den freigegebenen Dienst; danach wie dort die Liste. */
+    const karte = await wocheVonTag(page);
+    await expect(karte).toContainText(DIENST, { timeout: 15000 });
+    await page.getByRole("tab", { name: "Liste", exact: true }).click();
     await expect(page.getByText(DIENST).first()).toBeVisible({ timeout: 15000 });
     expect(await seitenText(page)).toMatch(/freigegeben · stand 1/i);
     await axePruefen(page, testInfo, "plan-mitarbeiter");
