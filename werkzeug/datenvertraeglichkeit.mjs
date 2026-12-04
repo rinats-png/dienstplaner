@@ -40,6 +40,8 @@
    W114 (Rückweglücken): ALT 5a1dca7b auf Daten des neuen Stands, je Regel ohne Schalter:
      F1      NEU weist den Abschluss über den Platzhaltercode der Planung (Selbststart aus ALT) ab (Phase 2 und 4); ALT
              nimmt ihn an → Rückweg-Risiko (Phase 3). Ohne CENTRIC_SELBSTSTART (Profil aus): übersprungen.
+             W117: ebenso für einen Leitungszugang ohne Person (BE über /api/zugaenge, Betrieb basis, Monat 2026-08) —
+             in allen Profilen. Gemessen: ALT und NEU öffnen dafür schon keine Sitzung (E-D1, 403 bei der Anmeldung).
      F13/F15 NEU legt über das Produkt eine Sicherung an, ändert danach Ist-Zeit und Anker der Betriebsfolge; ALT spielt
              sie zurück (Phase 3): kein Absturz, Stempel, Abschlüsse und neue Felder bleiben; Ist-Zeit und Anker werden
              gemessen (Rückweg-Risiko, wenn zurückgedreht). Phase 4: NEU auf den ALT-Daten — Ist-Zeit bleibt, andere
@@ -526,6 +528,7 @@ async function hauptlauf() {
   }
   const W114 = "basis";                     // Betrieb für F13/F15, F16 und A-6
   const F16 = { geheim: null, hash: null, eintrag: null, buch: null };
+  const F1O = { code: null, monat: "2026-08", alt: null };   // W117: Leitungszugang ohne Person
   const feedAbrufen = () => http(`/kalender/feed/${F16.geheim}.ics`);
   const feedDateiDa = async () => (await readdir(path.join(DATEN, "centric"))).some((n) => decodeURIComponent(n).replace(/\.json$/, "") === `feed:${F16.hash}`);
   const buchStand = async () => { const d = await dateiStand(ZUSTAND); return d["zugang-widerrufe.json"] || null; };
@@ -535,6 +538,16 @@ async function hauptlauf() {
     if (a.status !== 200) return { status: a.status, text: `Anmeldung ${a.text}`, d: a.d };
     return http("/api/monatsabschluss", { methode: "POST", token: a.d.token, rumpf: { aktion, monat: "2026-11", trotzPrueffaellen: true, trotzVormonat: true, ...extra } });
   }
+  /** W117 F1: Abschluss über den Leitungszugang ohne Person (Betrieb basis, Monat 2026-08; unabhängig vom Selbststart). */
+  async function ohnePersonAbschluss(aktion) {
+    const a = await anmelden(F1O.code);
+    /* E-D1: ein gewöhnlicher Leitungscode ohne Person öffnet keine Sitzung (in ALT und NEU) — dann gibt es keinen Abschluss. */
+    if (a.status !== 200) return { status: a.status, text: `Anmeldung ${a.text}`, d: a.d, anmeldung: true };
+    return http("/api/monatsabschluss", { methode: "POST", token: a.d.token, rumpf: { aktion, monat: F1O.monat, trotzPrueffaellen: true, trotzVormonat: true } });
+  }
+  /** abgewiesen: keine Sitzung (E-D1, 403 bei der Anmeldung) oder 403 ABSCHLUSS_PERSON_FEHLT */
+  const ohnePersonAbgewiesen = (f) => f.status === 403 && (f.anmeldung === true || f.d.code === "ABSCHLUSS_PERSON_FEHLT");
+  const ohnePersonStand = async () => { const m = await gespeichert(W114); return JSON.stringify((m && m.monatsabschluss) || null); };
   async function selbstAbschluss() {
     let r = await http("/api/bestand", { token: R.selbst.T });
     if (r.status !== 200) { const a = await anmelden(R.selbst.code); R.selbst.T = a.d.token; r = await http("/api/bestand", { token: R.selbst.T }); }
@@ -584,9 +597,14 @@ async function hauptlauf() {
       if (!pruefe(`Muster-Betrieb ${art} über die API angelegt`, r.status === 200 && !!r.d.bestand, `Status ${r.status} ${r.text}`)) throw new Error("Abbruch");
       const z = await http("/api/zugaenge", { methode: "POST", token: BT, rumpf: { bestand: r.d.bestand,
         ...(faktoren.has(BC) ? { zweifaktor: await naechsterCode(faktoren.get(BC)) } : {}),
-        eintraege: [["leitung", "l1"], ["leitung", "l2"], ["mitarbeiter", "a1"]].map(([rolle, personId]) => ({ rolle, personId, name: `${MARKE} ${art} ${rolle} ${personId}` })) } });
+        eintraege: [...[["leitung", "l1"], ["leitung", "l2"], ["mitarbeiter", "a1"]].map(([rolle, personId]) => ({ rolle, personId, name: `${MARKE} ${art} ${rolle} ${personId}` })),
+          /* W117 F1: im selben Aufruf (danach ist der Kundenraum für neue Betreiberzugänge gesperrt) ein Leitungszugang ohne
+             Person, wie LP §13.2 F1 (von BE ausgestellt, vor der Einladung). */
+          ...(art === W114 ? [{ rolle: "leitung", name: `${MARKE} ${W114} Leitung ohne Person` }] : [])] } });
       const cs = (z.d.zugaenge || []).map((x) => merken(x.code));
-      if (!pruefe(`Zugänge ${art} über /api/zugaenge (Leitung ×2, Beschäftigte)`, z.status === 200 && cs.length === 3, `Status ${z.status} ${z.text}`)) throw new Error("Abbruch");
+      const soll = art === W114 ? 4 : 3;
+      if (!pruefe(`Zugänge ${art} über /api/zugaenge (Leitung ×2, Beschäftigte${art === W114 ? ", Leitung ohne Person" : ""})`, z.status === 200 && cs.length === soll, `Status ${z.status} ${z.text}`)) throw new Error("Abbruch");
+      if (art === W114) F1O.code = cs[3];
       R[art] = { bestand: r.d.bestand, codes: { LT: cs[0], L2: cs[1], MA: cs[2] }, T: {} };
       for (const k of ["LT", "L2", "MA"]) { const a = await anmelden(R[art].codes[k]); R[art].T[k] = a.d.token; }
       /* Persönlicher Code der Planung über die Einladung der Leitung (WP-18), bestätigt mit dem Code der Leitung. */
@@ -731,6 +749,12 @@ async function hauptlauf() {
       pruefe("F1: NEU weist den Abschluss über den Platzhaltercode aus ALT ab (403 ABSCHLUSS_PERSON_FEHLT), nichts geändert",
         f1.status === 403 && f1.d.code === "ABSCHLUSS_PERSON_FEHLT" && (await selbstAbschluss()) === vor, `Status ${f1.status} ${f1.text}`);
     } else ueberspringe("F1 Platzhalter-Abschluss in NEU", SELBSTSTART ? "Selbststart ohne Platzhaltercode der Planung" : "ohne CENTRIC_SELBSTSTART kein Platzhaltercode im Profil");
+    if (F1O.code) {
+      const vor = await ohnePersonStand();
+      const f1 = await ohnePersonAbschluss("abschliessen");
+      pruefe("F1 (Leitungszugang ohne Person): NEU weist den Abschluss ab (403: keine Sitzung oder ABSCHLUSS_PERSON_FEHLT), nichts geändert",
+        ohnePersonAbgewiesen(f1) && (await ohnePersonStand()) === vor, `Status ${f1.status} ${f1.text}`);
+    }
     if (F16.eintrag) {
       const f = await feedAbrufen();
       pruefe("F16: Altfeed in NEU ohne Schalter weiter abrufbar (Sperrbuch leer)", f.status === 200, `Status ${f.status}`);
@@ -852,6 +876,11 @@ async function hauptlauf() {
       F13.f1Alt = f1.status;
       risiko("F1: ALT weist den Abschluss über den Platzhaltercode ab", f1.status !== 200, `Status ${f1.status} (alte Regel)`);
     } else ueberspringe("F1 Platzhalter-Abschluss in ALT", SELBSTSTART ? "Selbststart ohne Platzhaltercode der Planung" : "ohne CENTRIC_SELBSTSTART kein Platzhaltercode im Profil");
+    if (F1O.code) {
+      const f1 = await ohnePersonAbschluss("abschliessen");
+      F1O.alt = f1.status;
+      risiko("F1 (Leitungszugang ohne Person): ALT weist den Abschluss ab", f1.status !== 200, `Status ${f1.status}${f1.anmeldung ? " bei der Anmeldung (E-D1)" : ""} (alte Regel)`);
+    }
     if (F16.eintrag) {
       const f = await feedAbrufen();
       F16.alt = f.status;
@@ -921,6 +950,13 @@ async function hauptlauf() {
       pruefe("F1: NEU weist den Platzhaltercode wieder ab (403 ABSCHLUSS_PERSON_FEHLT), nichts geändert",
         f1.status === 403 && f1.d.code === "ABSCHLUSS_PERSON_FEHLT" && (await selbstAbschluss()) === vor, `Status ${f1.status} ${f1.text}`);
     } else ueberspringe("F1 Platzhalter-Abschluss wieder in NEU", SELBSTSTART ? "Selbststart ohne Platzhaltercode der Planung" : "ohne CENTRIC_SELBSTSTART kein Platzhaltercode im Profil");
+    if (F1O.code) {
+      const vor = await ohnePersonStand();
+      if (F1O.alt === 200) befund("F1 (Leitungszugang ohne Person): in ALT gesetzter Abschluss 2026-08 in NEU", (JSON.parse(vor) || {})["2026-08"]?.abgeschlossen === true ? "lesbar, abgeschlossen" : "nicht abgeschlossen");
+      const f1 = await ohnePersonAbschluss(F1O.alt === 200 ? "wiederoeffnen" : "abschliessen");
+      pruefe("F1 (Leitungszugang ohne Person): NEU weist den Abschluss ab (403: keine Sitzung oder ABSCHLUSS_PERSON_FEHLT), nichts geändert — wieder vorwärts",
+        ohnePersonAbgewiesen(f1) && (await ohnePersonStand()) === vor, `Status ${f1.status} ${f1.text}`);
+    }
     if (F16.eintrag) {
       const f = await feedAbrufen();
       pruefe("F16: NEU sperrt den zurückgesicherten Altlink wieder (404, ohne Schalter) und entfernt den Eintrag", f.status === 404 && !(await feedDateiDa()), `Status ${f.status}`);

@@ -65,6 +65,51 @@ describe("W114 (2) Abdeckung im Werkzeug", () => {
   });
 });
 
+/* W117 (Opus, niedrig): F1 auch für den Leitungszugang ohne Person (von BE über /api/zugaenge ausgestellt, wie LP §13.2
+   F1) — unabhängig vom Selbststart, also auch im Profil `aus`; geprüft in NEU, ALT (Rückweg-Risiko) und wieder in NEU. */
+describe("W117 F1 Leitungszugang ohne Person im Werkzeug", () => {
+  it("Zugang ohne personId ausgestellt, Abschluss in NEU 403, in ALT gemessen, wieder in NEU 403; nicht an CENTRIC_SELBSTSTART gebunden", () => {
+    expect(werkzeug).toMatch(/rolle: "leitung", name: `\$\{MARKE\} \$\{W114\} Leitung ohne Person`/);
+    expect(werkzeug).toMatch(/async function ohnePersonAbschluss\(/);
+    const treffer = (re) => (werkzeug.match(re) || []).length;
+    expect(treffer(/pruefe\("F1 \(Leitungszugang ohne Person\): NEU weist den Abschluss ab/g)).toBe(2);
+    expect(treffer(/ohnePersonAbgewiesen\(f1\)/g)).toBe(2);
+    expect(treffer(/risiko\("F1 \(Leitungszugang ohne Person\): ALT weist den Abschluss ab"/g)).toBe(1);
+    const block = werkzeug.slice(werkzeug.indexOf("async function ohnePersonAbschluss("), werkzeug.indexOf("async function ohnePersonAbschluss(") + 600);
+    expect(block).not.toMatch(/SELBSTSTART/);
+  });
+  it("Blatt §13.3 nennt das F1-Risiko für beide Zugänge", () => {
+    const s = abschnitt("### 13.3");
+    expect(s).toMatch(/Leitungszugang ohne Person/);
+  });
+});
+
+/* W117 (Opus, mittel): Das F16-Fenster zwischen Stichtag und Bereinigung ist benannt — ALT kennt die Stichtagssperre (W80 F6)
+   nicht und liefert jeden gesperrten, noch nicht bereinigten Altlink aus, auch ohne Rücksicherung. Pflichtzeile ab dem ersten
+   wirksamen Stichtag (Caddy sperrt /kalender/feed/* mit 404, nur Kurzanleitung) oder kein Rückweg auf 5a1dca7b. */
+describe("W117 Blatt §13.3 F16-Fenster und §13.2 Nachträge", () => {
+  it("§13.3: Fenster Stichtag → Bereinigung benannt, Pflichtzeile mit Caddy-Kurzanleitung, Alternative, Größe heute null", () => {
+    const s = abschnitt("### 13.3");
+    expect(s).toMatch(/Fenster zwischen Stichtag und Bereinigung/);
+    expect(s).toMatch(/auch ohne Rücksicherung/);
+    expect(s).toMatch(/\*\*Pflicht ab dem ersten wirksamen Stichtag\*\*/);
+    expect(s).toMatch(/@altfeed path \/kalender\/feed\/\*\n\s*respond @altfeed 404/);
+    expect(s).toMatch(/nicht ausführen/i);
+    expect(s).toMatch(/kein Rückweg auf `5a1dca7b`/);
+    expect(s).toMatch(/Größe heute: \*\*null\*\*/);
+    expect(s).not.toMatch(/das\s+Risiko besteht erst nach einem Stichtag\.$/m);
+  });
+  it("§13.2: Tarifwechsel mit Zielbetrieb Prüfbetrieb W113; Zeile Z11 (W71-Warnung mehr als ein Betreibercode) ohne zweiten Betreiberzugang", () => {
+    const s = abschnitt("### 13.2");
+    expect(s).toMatch(/`POST \/api\/tarifwechsel` \(BE, Zielbetrieb Prüfbetrieb W113\)/);
+    const z11 = s.split("\n").find((z) => z.startsWith("| Z11 |"));
+    expect(z11, "Zeile Z11").toBeTruthy();
+    expect(z11).toMatch(/mehr als ein(em)? Betreibercode/);
+    expect(z11).toMatch(/[Kk]einen zweiten Betreibercode/);
+    expect(s).toMatch(/`w71-z11-betreibercodes`/);
+  });
+});
+
 describe("W114 (3) Blatt §13.3", () => {
   it("keine Lücke mehr „nicht im W68-Werkzeug“; Zahlen aller vier Profile; Risiken benannt", () => {
     const s = abschnitt("### 13.3");

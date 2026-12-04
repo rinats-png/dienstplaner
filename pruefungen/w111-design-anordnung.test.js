@@ -1,8 +1,9 @@
 /* ==========================================================================
    W111 Design-Anordnung (Koordinator 04.12.2026), zwei Ansichten nach der Referenz (design/referenz/ansichten/hell):
    - 28 Betriebsmittel: jede Kategoriekachel trägt oben rechts einen runden Pfeilknopf (Referenz: Kachel mit ↗). Der
-     Knopf zeigt die Liste „Alle Betriebsmittel“ nur für diese Art und setzt den Fokus dorthin; „Alle zeigen“ hebt die
-     Auswahl auf. Die Liste, das Pflegen und die Ausgabe per Ziehen bleiben unverändert erreichbar.
+     Knopf springt zur Liste „Alle Betriebsmittel“ und setzt den Fokus dorthin — ohne Filter (W117, Opus: keine
+     Funktionserweiterung; Artwahl, „Alle zeigen“, Zähler „x von y“ und eigener Leerzustand zurückgebaut). Die Liste, das
+     Pflegen und die Ausgabe per Ziehen bleiben unverändert.
    - 12 Selbstplanung: Rundenkarte (dunkel) und „Eingetragen“ reichen über die volle Höhe der Zeile, die Mitte bleibt
      oben (Referenz: beide Seitenkarten bis zum unteren Rand).
    Nur vorhandene Bausteine (.ikn, Icon pfeil-rechts gedreht wie Trend, Card, CardHead, Btn, Leer) und Tokens.
@@ -42,7 +43,7 @@ describe("W111 28 Betriebsmittel: Kategoriekacheln mit Pfeil", () => {
     const { Betriebsmittel } = await import("../src/ansichten/betriebsmittel.jsx");
     const html = renderToStaticMarkup(h(Betriebsmittel, { sitz: sitzVon(mitMitteln(), "leitung"), akt }));
     for (const art of ["Schlüssel", "Fahrzeug", "Gerät", "Dienstkleidung"]) {
-      const re = new RegExp(`<button type="button" class="ikn kachel-pfeil" aria-label="${art} in der Liste zeigen" aria-controls="mittel-liste" aria-pressed="false"`);
+      const re = new RegExp(`<button type="button" class="ikn kachel-pfeil" aria-label="${art}: zur Liste aller Betriebsmittel" aria-controls="mittel-liste"(?! aria-pressed)`);
       expect(html, art).toMatch(re);
     }
     expect((html.match(/class="kachel-karte-kopf"/g) || []).length).toBe(4);
@@ -65,13 +66,40 @@ describe("W111 28 Betriebsmittel: Kategoriekacheln mit Pfeil", () => {
     expect(html).not.toContain("Alle zeigen");
   });
 
-  it("Auswahl einer Art: Quelltext filtert die Liste, nennt die Art im Kopf, „Alle zeigen“ hebt auf, Fokus auf die Liste", () => {
-    const q = lies("src/ansichten/betriebsmittel.jsx");
-    expect(q).toContain("const sichtbar = artWahl ? liste.filter((x) => x.art === artWahl) : liste;");
-    expect(q).toContain('aria-pressed={artWahl === id}');
-    expect(q).toContain('<Btn size="sm" kind="quiet" onClick={() => setArtWahl(null)}>Alle zeigen</Btn>');
-    expect(q).toMatch(/document\.getElementById\("mittel-liste"\)/);
-    expect(q).toMatch(/\.focus\(\{ preventScroll: true \}\)/);
+  /* W117: Verhalten statt Quelltext. Der Baum der Ansicht wird in einer Hülle erzeugt (Hooks gehören der Hülle), der Klick
+     auf einen Pfeil läuft gegen ein nachgebildetes Dokument: Sprung und Fokus zur Liste, kein Zustand, kein Filter. */
+  it("Pfeil: springt zur Liste und setzt den Fokus, ohne Filter; die Liste bleibt vollständig", async () => {
+    const { Betriebsmittel } = await import("../src/ansichten/betriebsmittel.jsx");
+    const sitz = sitzVon(mitMitteln(), "leitung");
+    let baum = null;
+    const Huelle = () => { baum = Betriebsmittel({ sitz, akt }); return null; };
+    renderToStaticMarkup(h(Huelle));
+    const knoepfe = [];
+    const suche = (x) => {
+      if (Array.isArray(x)) return x.forEach(suche);
+      if (!x || typeof x !== "object" || !x.props) return;
+      if (typeof x.props.className === "string" && x.props.className.includes("kachel-pfeil")) knoepfe.push(x);
+      suche(x.props.children); suche(x.props.right);
+    };
+    suche(baum);
+    expect(knoepfe).toHaveLength(4);
+    const spur = [];
+    const ziel = { scrollIntoView: (o) => spur.push(["scroll", o]), focus: (o) => spur.push(["fokus", o]) };
+    const alt = { document: globalThis.document, raf: globalThis.requestAnimationFrame };
+    globalThis.document = { getElementById: (id) => (id === "mittel-liste" ? ziel : null) };
+    globalThis.requestAnimationFrame = (f) => { f(); return 1; };
+    try {
+      for (const k of knoepfe) { expect(k.props["aria-pressed"]).toBeUndefined(); k.props.onClick(); }
+    } finally {
+      if (alt.document === undefined) delete globalThis.document; else globalThis.document = alt.document;
+      if (alt.raf === undefined) delete globalThis.requestAnimationFrame; else globalThis.requestAnimationFrame = alt.raf;
+    }
+    expect(spur).toEqual(Array.from({ length: 4 }, () => [["scroll", { block: "start" }], ["fokus", { preventScroll: true }]]).flat());
+    /* kein Filter: nach den Klicks dieselbe vollständige Liste, kein „x von y“, kein „Alle zeigen“ */
+    const html = renderToStaticMarkup(h(Betriebsmittel, { sitz, akt }));
+    for (const name of ["Generalschlüssel WB 2", "Dienstwagen", "Pager Rufbereitschaft"]) expect(html, name).toContain(name);
+    expect(html).toContain("3 erfasst");
+    expect(html).not.toMatch(/\d+ von \d+ erfasst|Alle zeigen|Davon nichts erfasst/);
   });
 
   it("Mitarbeitende ohne Pflegerecht sehen die Kacheln mit Pfeil und die Liste ohne Bedienelemente", async () => {

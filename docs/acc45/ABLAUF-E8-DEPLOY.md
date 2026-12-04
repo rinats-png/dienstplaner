@@ -349,7 +349,7 @@ jünger als 30 Tage. Über die Zeit einer Leitung kann dort deshalb niemand ents
 |---|---|---|---|---|
 | F4 | Selbstkorrektur gesperrt (W78, W82) | OL | Prüfbetrieb W113, persönlicher Code der Leitung (Einladung angenommen): eigene gestempelte Ist-Zeit über „Zeit korrigieren“ ändern | 403 `SELBSTKORREKTUR` mit „Die eigene Arbeitszeit korrigiert oder genehmigt eine andere Person.“; die Ist-Zeit ist unverändert |
 | F4 | alte entscheidende Person (30 Tage) | OL, MA | Prüfbetrieb W113: eine zweite Leitung entscheidet über den Korrekturantrag der ersten; Gegenprobe: dieselbe Leitung korrigiert die Zeit einer Beschäftigten | erst 403 `ENTSCHEIDENDE_NEU`, nichts geändert; Gegenprobe 200 |
-| F1 | Monatsabschluss nur durch eine eindeutige Person (W79) | BE, OL | Prüfbetrieb W113: Prüfmonat abschließen, zuerst mit einem Leitungszugang ohne Person (von BE in der Konsole ausgestellt, vor der Einladung), dann mit dem persönlichen Code | erst 403 `ABSCHLUSS_PERSON_FEHLT` „… Es wurde nichts geändert.“; dann Abschluss mit Namen im Verlauf |
+| F1 | Monatsabschluss nur durch eine eindeutige Person (W79) | BE, OL | Prüfbetrieb W113: Prüfmonat abschließen, zuerst mit einem Leitungszugang ohne Person (von BE in der Konsole ausgestellt, vor der Einladung), dann mit dem persönlichen Code | erst 403 — schon bei der Anmeldung „Ihr Zugang ist keiner Person zugeordnet.“ (E-D1, W117 gemessen) oder beim Abschluss `ABSCHLUSS_PERSON_FEHLT` „… Es wurde nichts geändert.“; dann Abschluss mit Namen im Verlauf |
 | F13 | Rücksicherung dreht keine Ist-Zeit zurück (W94) | OL, MA | Prüfbetrieb W113: Server-Sicherung anlegen (B5); danach stempelt MA einen Tag; dann die Sicherung zurückspielen | Plan wie in der Sicherung, die neue Ist-Zeit bleibt; Betriebsprotokoll „… Ist-Zeit(en) aus dem aktuellen Stand behalten“ |
 | F15 | Rücksicherung schützt die Betriebsfolge (W87) | OL | Prüfbetrieb W113 mit Schichtfolge und mindestens einer zugeordneten Person: Sicherung; dann Zykluslänge oder Anker der Betriebsfolge ändern; dann die Sicherung zurückspielen | 409 `WIEDERHERSTELLEN_BETRIEBSFOLGE`, nichts zurückgespielt; den Ausnahmeweg Datenrettung nicht benutzen |
 | F16 | Altfeeds fragen das Widerrufbuch (W87, auch ohne Schalter) | PL | Prüfbetrieb W113: eigenen Kalender-Feed einrichten und im Kalenderprogramm abrufen | 200 mit ICS. Ein Altfeed (vor WP-24) lässt sich nicht synthetisch anlegen; 404 nach Rücksicherung und 503 bei nicht prüfbarem Buch sind nur lokal belegt (`w87-f16-kalender-altlinks`) |
@@ -358,25 +358,28 @@ jünger als 30 Tage. Über die Zeit einer Leitung kann dort deshalb niemand ents
 | F14e | Härtungsprüfung im Deploy (W88, W96) | KO + Host | Schritte 3 und 4f: `haertung-pruefen.sh config` vor und `container` nach „healthy“ | je `HAERTUNG OK`; kein Wert der Umgebung in der Ausgabe |
 | W103 | Kopfband: Datum bzw. Monat als Pille im Seitenkopf | OL | Prüfbetrieb W113: Start, Monatsplan und Abrechnungsdaten öffnen, hell und dunkel; Monat wechseln | Datum bzw. Monat als Pille im Seitenkopf; Monatswechsel wie bisher; keine Konsolenfehler |
 | W110 | Kopfband als Glas erst beim Scrollen (nur wenn W110 im Bild-Commit) | OL | Prüfbetrieb W113: Monatsplan öffnen und scrollen; dann mit „Transparenz reduzieren“ im System | oben ohne Glas, nach etwa 24 px mit Glas; bei reduzierter Transparenz fester Grund. Fehlt W110 im Bild: Zeile entfällt |
-| 13.1 | neue Wege bleiben dunkel | BE, OL, PL | `POST /api/tarifwechsel` (BE); im Prüfbetrieb W113 `POST /api/modul-berichtigung` (OL) und `GET /kalender/umstellung` (PL) | jeweils 404; nichts angelegt |
+| Z11 | Warnung bei mehr als einem Betreibercode (W71, ohne Schalter; nur `/lage` und Betreiberkonsole, nie `/gesund`) | BE | Betreiberkonsole „Selbststarts“ mit dem einen personengebundenen Betreibercode öffnen | genau 1 aktiv, kein Hinweis. Keinen zweiten Betreibercode zum Prüfen anlegen (E-8, kein zweiter Betreiberzugang); die Warnung bei mehr als einem ist nur lokal belegt (`w71-z11-betreibercodes`) |
+| 13.1 | neue Wege bleiben dunkel | BE, OL, PL | `POST /api/tarifwechsel` (BE, Zielbetrieb Prüfbetrieb W113); im Prüfbetrieb W113 `POST /api/modul-berichtigung` (OL) und `GET /kalender/umstellung` (PL) | jeweils 404; nichts angelegt |
 
 Lokal belegt sind alle Zeilen durch `w78-f4-selbstkorrektur`, `w79-f1-abschluss-platzhalter`, `w92-f13-nachweis`,
 `w87-f15-betriebsfolge`, `w87-f16-kalender-altlinks`, `w79-f7-bedarf-offen`, `w80-f7-rest`, `w75-kleingruppe-schreibweg`,
-`w88-f14e-haertung`, `w103-kopf-datum` und `w110-kopfband`. Diese Belege zählen nicht als Live-Prüfung.
+`w88-f14e-haertung`, `w71-z11-betreibercodes`, `w103-kopf-datum` und `w110-kopfband`. Diese Belege zählen nicht als Live-Prüfung.
 
 ### 13.3 Rückweg auf `5a1dca7b` je Änderung
 
 Annahme wie AL §4: ALT `5a1dca7b` startet auf `data/` und `zustand/` von NEU; Schalter wie live. Werkzeug
 `werkzeug/datenvertraeglichkeit.mjs` (W68, seit W114 mit F1, F13/F15, F16 und A-6). Läufe am 04.12.2026 auf dem Stand
-`w114/rueckweg-luecken` (Basis `f5d2bcb2`), `NODE_ENV=production`, Lenovo (WSL2), Node 24, ALT als `git archive 5a1dca7b` mit
+`w114/rueckweg-luecken` (Basis `f5d2bcb2`; `live` und `aus` am 04.12.2026 erneut auf `w117/opus-rest`), `NODE_ENV=production`, Lenovo (WSL2), Node 24, ALT als `git archive 5a1dca7b` mit
 verlinkten `node_modules`, Wegwerfablage und Wegwerf-`zustand/`. Ein **Rückweg-Risiko** zählt nicht als Fehlschlag. Es heißt:
 ALT kann eine Regel des neuen Stands nicht halten. Jedes Risiko steht mit Namen in der Ergebniszeile.
 
-- `live`: bestanden 198 · fehlgeschlagen 0 · übersprungen 0; Rückweg-Risiken 5
-- `vierAugen`: bestanden 212 · fehlgeschlagen 0 · übersprungen 0; Rückweg-Risiken 5
-- `vollNeu`: bestanden 213 · fehlgeschlagen 0 · übersprungen 0; Rückweg-Risiken 5
-- `aus`: bestanden 183 · fehlgeschlagen 0 · übersprungen 3; Rückweg-Risiken 4. Übersprungen ist F1 in drei Phasen, weil es ohne
-  `CENTRIC_SELBSTSTART` keinen Platzhaltercode gibt; deshalb fehlt auch das F1-Risiko.
+- `live`: bestanden 201 · fehlgeschlagen 0 · übersprungen 0; Rückweg-Risiken 5 (W117, mit F1 für den Leitungszugang ohne
+  Person; vorher 198)
+- `vierAugen`: bestanden 212 · fehlgeschlagen 0 · übersprungen 0; Rückweg-Risiken 5 (Lauf W114, in W117 nicht wiederholt)
+- `vollNeu`: bestanden 213 · fehlgeschlagen 0 · übersprungen 0; Rückweg-Risiken 5 (Lauf W114, in W117 nicht wiederholt)
+- `aus`: bestanden 186 · fehlgeschlagen 0 · übersprungen 3; Rückweg-Risiken 4 (W117; vorher 183). Übersprungen ist F1 für den
+  Platzhaltercode in drei Phasen, weil es ohne `CENTRIC_SELBSTSTART` keinen gibt; deshalb fehlt auch das F1-Risiko. F1 für den
+  Leitungszugang ohne Person läuft auch hier (W117).
 
 Zum Vergleich: W113 mit dem Profil `live` vor W114: 167; W68 auf `32ae85e8`: 136. In allen Läufen gab es keine Antwort 5xx
 und keinen Absturz, und kein Live-Schalter wurde geändert.
@@ -387,24 +390,44 @@ und keinen Absturz, und kein Live-Schalter wurde geändert.
   `angelegtAm`, `selbstfreigabe`) behält ALT.
 - **F15**: ALT spielt eine andere Betriebsfolge (Anker) aus der Sicherung still zurück und antwortet nicht mit 409.
 - **F1**: ALT nimmt den Monatsabschluss über den Platzhaltercode der Planung an (200). NEU liest diesen Abschluss danach und
-  weist den Platzhalter wieder ab.
+  weist den Platzhalter wieder ab. Ein Leitungszugang ohne Person (W117, in allen Profilen gemessen) ist **kein** Risiko: ALT
+  und NEU öffnen dafür schon keine Sitzung (E-D1, Anmeldung 403 „Ihr Zugang ist keiner Person zugeordnet.“).
 - **F16**: ALT liefert einen bereinigten Altlink wieder aus (200), wenn eine Rücksicherung des Hosts ihn zurückgebracht hat.
   Das Sperrbuch `zugang-widerrufe.json` lässt ALT unverändert. Danach sperrt NEU den Link wieder (404) und entfernt den Eintrag,
   auch ohne Schalter und auch nach dem Zurückspielen der Sicherung.
+- **F16, Fenster zwischen Stichtag und Bereinigung (W117)**: ALT kennt die Stichtagssperre der Altfeeds nicht (W80 F6, in
+  `5a1dca7b` gibt es `CENTRIC_KALENDER_UMSTELLUNG` nicht). Ab dem Stichtag eines Betriebs sperrt NEU dessen Altlinks (404), die
+  Einträge bleiben aber bis zur Bereinigung 90 Tage danach in der Ablage. Läuft in diesem Fenster ALT, liefert ALT **jeden**
+  gesperrten Altlink wieder aus (200), auch ohne Rücksicherung.
 - **A-6**: ALT speichert eine Mindestgruppe unter 5 (3). NEU liest sie fail-closed (wirksam 5) und weist neue ungültige Werte
   wieder ab (422).
 
 Daraus folgt für den Rückweg: **keine Rücksicherung über das Produkt** (F13, F15). Kein Abschluss über Platzhaltercodes; die
 Leitung schließt mit ihrem persönlichen Code ab (F1). Keine Host-Rücksicherung der Ablage, solange ALT läuft (F16). Die
-Mindestgruppe nicht ändern (A-6). Live sind F16 und das Sperrbuch heute leer, weil die Kalender-Umstellung aus ist; das
-Risiko besteht erst nach einem Stichtag.
+Mindestgruppe nicht ändern (A-6).
+
+**Pflicht ab dem ersten wirksamen Stichtag** (F16): Solange ALT läuft, sperrt Caddy `/kalender/feed/*` mit 404. Kurzanleitung,
+hier nicht ausführen: in der Site von `app.centric-dienstplanung.de` (`/opt/proxy/sites/…caddy`, Vorlage
+`deploy/caddy/Caddyfile.vorlage`) vor `reverse_proxy` einfügen
+
+```
+	@altfeed path /kalender/feed/*
+	respond @altfeed 404
+```
+
+dann Caddy neu laden (Konfiguration vorher mit `caddy validate` prüfen). Das sperrt während des Rückwegs auch die neuen Feeds;
+nach dem erneuten Deploy von NEU die beiden Zeilen entfernen und Caddy neu laden. Alternative: ab dem ersten wirksamen Stichtag
+kein Rückweg auf `5a1dca7b`. Größe heute: **null**. Die Kalender-Umstellung ist live aus, `CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE`
+nennt keinen Betrieb, und ein Stichtag kann frühestens am 01.02.2027 liegen (`KALENDER_UMSTELLUNG_FRUEHESTENS`). Also ist kein
+Altlink gesperrt, und das Sperrbuch ist leer.
 
 | Nr | Änderung | Daten nach Rollback | Lücke |
 |---|---|---|---|
 | F4 | Selbstkorrektur, alte entscheidende Person, Rollenwechsel (W82) | keine neuen Felder; ALT nimmt die Selbstkorrektur wieder an (200, Kennzeichen `selbstfreigabe`), NEU zählt sie beim nächsten Abschluss; `person.angelegtAm` (W82 setzt es beim Wechsel in Leitung oder Planung neu) behält ALT ungelesen. W68-Werkzeug Phasen 1–4 | während des Rückwegs keine Sperre; betroffene Monate nach dem erneuten Deploy in NEU wiederöffnen und abschließen |
-| F1 | Abschluss nur durch eine Person | keine neuen Felder; ALT nimmt einen Abschluss über den Platzhaltercode der Planung wieder an (W114 gemessen, 200) | Rückweg-Risiko: ein in ALT so gesetzter Abschluss bleibt; NEU liest ihn und weist den Platzhalter danach wieder ab (403 `ABSCHLUSS_PERSON_FEHLT`) |
+| F1 | Abschluss nur durch eine Person | keine neuen Felder; ALT nimmt einen Abschluss über den Platzhaltercode der Planung wieder an (W114 gemessen, 200); einen Leitungszugang ohne Person lassen ALT und NEU nicht anmelden (W117 gemessen, E-D1) | Rückweg-Risiko: ein in ALT so gesetzter Abschluss bleibt; NEU liest ihn und weist den Platzhalter danach wieder ab (403 `ABSCHLUSS_PERSON_FEHLT`) |
 | F13, F15 | Rücksicherung: Ist-Zeiten bleiben, Betriebsfolge geschützt; Datenrettungsfreigabe (W78 P6 (5), W96) | keine neuen Felder; ALT liest die Sicherung von NEU und spielt sie ohne Absturz zurück; gestempelte Ist-Zeit, Stempel, Abschlüsse, Lohnexport und neue Felder bleiben (W114) | Rückweg-Risiko: ALT entfernt eine nach der Sicherung erfasste ungestempelte Ist-Zeit und setzt den Anker still zurück. Regel: während des Rückwegs keine Rücksicherung über das Produkt; NEU schützt danach wieder (Ist-Zeit bleibt, 409 `WIEDERHERSTELLEN_BETRIEBSFOLGE`) |
-| F16 | Altfeeds fragen das Widerrufbuch | Sperrnachweise `feed:<sha256>` in `zugang-widerrufe.json` entstehen erst 90 Tage nach einem Stichtag (live keiner); ALT lässt das Buch unverändert (W114) | Rückweg-Risiko: ALT liefert einen zurückgesicherten, bereinigten Altlink wieder aus; NEU sperrt ihn danach wieder (404) und entfernt ihn. Keine Host-Rücksicherung, solange ALT läuft |
+| F16 | Altfeeds fragen das Widerrufbuch | Sperrnachweise `feed:<sha256>` in `zugang-widerrufe.json` entstehen erst 90 Tage nach einem Stichtag (live keiner); ALT lässt das Buch unverändert (W114) | Rückweg-Risiko: ALT liefert einen zurückgesicherten, bereinigten Altlink wieder aus; NEU sperrt ihn danach wieder (404) und entfernt ihn. Keine Host-Rücksicherung, solange ALT läuft. Zwischen Stichtag und Bereinigung liefert ALT jeden gesperrten Altlink aus, auch ohne Rücksicherung: ab dem ersten wirksamen Stichtag Caddy-Sperre oder kein Rückweg (oben, W117); heute null |
+| Z11 | Warnung bei mehr als einem Betreibercode | nur Anzeige in `/lage` und Konsole, keine Daten | keine; ALT zeigt die Warnung nicht |
 | F7 | Ampel ohne Bedarf neutral | nur Rechenlogik und Oberfläche, keine Daten | ALT zeigt Bedarf 0 wieder als erfüllt (fachlich falsch, kein Datenverlust) |
 | A-6 | Mindestgruppe `einstellungen.kleingruppeK` | ein Wert aus NEU (7) übersteht Rücksicherung und PUTs von ALT; ALT nimmt wieder jeden Wert an (W114: 3 gespeichert) | Rückweg-Risiko: der ungültige Wert bleibt gespeichert; NEU liest ihn fail-closed (wirksam 5) und weist neue ungültige Werte ab |
 | F14e | Härtungsprüfung | nur Deploy-Skripte, keine App-Daten; `ruecksprung.sh` prüft `config` selbst | keine: die Namen der alten `.env` sind eine Teilmenge der Sollliste |
