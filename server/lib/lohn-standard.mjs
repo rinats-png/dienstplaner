@@ -24,7 +24,7 @@
 import { lohnStichtagRoh, LOHN_FREIGABE_STANDARD_FRUEHESTENS } from "./schalter.mjs";
 import { servermitteilung } from "./mitteilungen.mjs";
 import { personAktiv, widerrufPruefwert } from "./lohnfreigabe-person.mjs";
-import { widerrufen } from "./lohnfreigabe-zugang.mjs";
+import { widerrufen, buchStand } from "./lohnfreigabe-zugang.mjs";
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
@@ -124,10 +124,17 @@ function quittungPruefen(q, m, raum) {
  */
 export function standardWiederherstellen(m, r, raum, jetzt, heute) {
   const x = istObjekt(r) ? r : {};
-  if (!Object.keys(x).every((k) => k === "wiederherstellen") || !TAG.test(heute))
-    return { status: 400, grund: "Angaben: wiederherstellen (die Quittung der Einführung)." };
+  if (!Object.keys(x).every((k) => k === "wiederherstellen" || (k === "bestaetigt" && x.bestaetigt === true)) || !TAG.test(heute))
+    return { status: 400, grund: "Angaben: wiederherstellen (die Quittung der Einführung), optional bestaetigt: true." };
   const q = quittungPruefen(x.wiederherstellen, m, raum);
   if (!q) return { status: 409, code: "STANDARD_QUITTUNG", grund: "Die Quittung passt nicht zu diesem Betrieb oder ist nicht echt." };
+  /* Nacharbeit 2 (Befund 4, Hostverlust): Ist das Widerrufbuch jünger als die Einführung, weiß es von einer späteren Rücknahme
+     nichts — dann nur mit ausdrücklicher Bestätigung des Betreibers (Abgleich mit betrieb-protokoll.log, RESTORE-ANLEITUNG). */
+  const bs = buchStand();
+  if (!bs) return { status: 503, grund: "Das Widerrufbuch ist nicht nutzbar. Nichts geändert." };
+  if (!(Date.parse(String(bs.angelegt)) <= Date.parse(q.eingefuehrtAm)) && x.bestaetigt !== true)
+    return { status: 409, code: "STANDARD_BUCH_NEU",
+      grund: "Das Widerrufbuch ist jünger als diese Einführung (Hostverlust?) — eine spätere Rücknahme ist nicht nachweisbar. Nach Abgleich mit dem Betriebsprotokoll mit bestaetigt: true wiederholen." };
   if (widerrufen(widerrufPruefwert(["standard", raum, m.id, q.eingefuehrtAm])))
     return { status: 409, code: "STANDARD_ZURUECKGENOMMEN", grund: "Diese Einführung wurde später zurückgenommen — sie kommt mit der alten Quittung nicht wieder." };
   const ein = istObjekt(m.einstellungen) ? m.einstellungen : {};

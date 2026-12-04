@@ -67,7 +67,9 @@ function betrieb({ standard = null, mitP1 = false, rollen = ROLLEN, extra = {} }
   m.zuschlaege = [{ id: "z-sa", art: "samstag", name: "Samstag", prozent: 10, aktiv: true }];
   m.personen = Object.keys(rollen).map((id, i) => ({ ...A.zugangsPerson(rollen[id], e1, i + 1), id, vorname: "V", nachname: id.toUpperCase(),
     personalnummer: `P${i + 1}`, rolle: rollen[id], eintritt: "2020-01-01", zugehoerigkeit: [{ ab: "2020-01-01", einheitId: e1 }],
-    imSchichtdienst: false, wochenstunden: 39, geburtstag: "1985-01-01" }));
+    imSchichtdienst: false, wochenstunden: 39, geburtstag: "1985-01-01",
+    /* Nacharbeit 2: Serverstempel der Anlage (ohne Stempel gilt eine Person als „jung“); die Personen bestehen seit 2020. */
+    angelegtAm: "2020-01-01T00:00:00.000Z" }));
   m.abweichungen = {}; m.erfassung = {};
   for (const id of mitP1 ? ["a1", "a2", "p1"] : ["a1", "a2"]) for (const [mon, tage] of Object.entries(TAGE)) for (const t of tage) {
     m.abweichungen[`${id}|${mon}-${t}`] = "F";
@@ -91,7 +93,7 @@ const anfrage = async (pfad, { methode = "POST", rumpf, token } = {}) => {
 };
 /** W52-Review: ein persönlicher Zugangscode der Person (Konto in der Ablage) mit aktivem zweitem Faktor — `alterTage`:
     wie lange der Zugang besteht, `geheimnis`: das TOTP-Geheimnis (erfunden). Gibt den Speicherschlüssel des Codes zurück. */
-const zugangAnlegen = async (id, raum, { alterTage = 60, geheimnis = `geheim-${raum}-${id}`, faktor = true, rolle } = {}) => {
+const zugangAnlegen = async (id, raum, { alterTage = 60, faktorTage = alterTage, geheimnis = `geheim-${raum}-${id}`, faktor = true, rolle } = {}) => {
   nr += 1;
   const schluessel = `pruef-${raum}-${id}-${nr}`;
   await K.kontoSchreiben(laden(), schluessel, { bestand: raum, rolle: rolle || ROLLEN[id], person: id, betrieb: 0, mandantId: "m1",
@@ -99,7 +101,7 @@ const zugangAnlegen = async (id, raum, { alterTage = 60, geheimnis = `geheim-${r
   if (faktor) {
     const fid = BZ.rollenZweifaktorId(schluessel);
     await laden().setJSON(`zweifaktor:${fid}`, { stand: "aktiv", geheimnis: ZF.verschluesseln(Buffer.from(geheimnis), fid), generation: 1,
-      aktiviert: new Date(Date.now() - alterTage * 86400000).toISOString() });
+      aktiviert: new Date(Date.now() - faktorTage * 86400000).toISOString() });
   }
   return schluessel;
 };
@@ -114,9 +116,11 @@ const token = async (id, raum, { zf = true, rolle, zugang = {} } = {}) => {
     ist eigens geprüft). */
 const vergeben = async (raum, id, tage = 20) => {
   const m = await mandant(raum);
+  const LB = await import("../server/lib/lohnfreigabe-zugang.mjs");
+  await LB.widerrufbuchLaden();
   await schreiben(raum, { ...m, personen: m.personen.map((p) => (p.id === id
     ? { ...p, lohnfreigabe: { am: new Date(Date.now() - tage * 86400000).toISOString(), von: "l1", rolle: p.rolle,
-      kennung: `lf-${randomBytes(12).toString("hex")}` } } : p)) });
+      kennung: `lf-${randomBytes(12).toString("hex")}`, buch: LB.buchStand().generation } } : p)) });
 };
 const betreiber = async (raum, { zf = true } = {}) => (await sitzungAnlegen({ bestand: raum, name: "Betreiber", rolle: "betreiber", person: null,
   betrieb: 0, mandantId: null, einheit: null, ...(zf ? { zweifaktor: true } : {}) }, 3600 * 1000)).token;
@@ -188,7 +192,7 @@ describe("Nr. 1: Einzelrecht „Lohnfreigabe“ — nur durch die Leitung, nur e
     const nach = await mandant(raum);
     /* W52-Review: jede Vergabe trägt eine zufällige Kennung (Prüfwert im Widerrufbuch). */
     expect(nach.personen.find((p) => p.id === "p1").lohnfreigabe).toEqual({ am: new Date(JETZT).toISOString(), von: "l1", rolle: "planer",
-      kennung: expect.stringMatching(/^lf-[0-9a-f]{24}$/) });
+      kennung: expect.stringMatching(/^lf-[0-9a-f]{24}$/), buch: expect.stringMatching(/^g-[0-9a-f]{16}$/) });   // Nacharbeit 2: Generation des Buchs
     expect(nach.personen.find((p) => p.id === "p2").lohnfreigabe).toBeUndefined();   // einzeln, nicht für die ganze Rolle
     expect(nach.lohnfreigabeVerlauf).toEqual([{ aktion: "erteilt", person: "p1", am: new Date(JETZT).toISOString(), von: "l1" }]);
     /* W52-Review (b): Karenz von 14 Tagen — erst ab dem 24.04. wirksam und mitgezählt. */
@@ -213,6 +217,9 @@ describe("Nr. 1: Einzelrecht „Lohnfreigabe“ — nur durch die Leitung, nur e
     const raum = "s7p-put";
     await schreiben(raum, betrieb({ standard: M1 }));
     const tL1 = await token("l1", raum);
+    /* Nacharbeit 2 (Befund 1): Die Vergabe verlangt schon einen persönlichen Zugang der Zielperson mit Faktor, beides
+       seit 30 Tagen gebunden — hier ein 60 Tage alter Code. */
+    await zugangAnlegen("p1", raum);
     expect((await recht(tL1, "p1")).status).toBe(200);
     const vorher = await mandant(raum);
     const g = await anfrage("bestand", { methode: "GET", token: tL1 });
@@ -312,7 +319,10 @@ describe("Nr. 1: Einzelrecht „Lohnfreigabe“ — nur durch die Leitung, nur e
     /* Altbestand: das Recht steht schon an der Doppelidentität (etwa per Wiederherstellung) — Freigabe und Bestätigung
        sind dieselbe Identität. */
     const m2 = await mandant(raum);
-    await schreiben(raum, { ...m2, personen: m2.personen.map((p) => (p.id === "p2" ? { ...p, lohnfreigabe: { am: "2027-01-01T00:00:00.000Z", von: "l1", rolle: "planer" } } : p)) });
+    /* Nacharbeit 2 (Befund 4): ein gespeichertes Recht trägt die Generation des Widerrufbuchs (vergeben setzt sie); die
+       Vergabe liegt wie bisher rund 100 Tage zurück. */
+    await schreiben(raum, m2);
+    await vergeben(raum, "p2", 99);
     /* W52-Review: der Zugang bestand bei der (Altbestands-)Vergabe schon 30 Tage (Mindestalter). */
     const tP2 = await token("p2", raum, { zugang: { alterTage: 200 } });
     expect((await post(tL1, M1, { aktion: "abschliessen", trotzPrueffaellen: true })).status).toBe(200);
@@ -513,6 +523,9 @@ describe("W52-Review HOCH: Scheinperson — Karenz, Mindestalter, Zugang und Fak
     const raum = "s7r-karenz";
     await schreiben(raum, betrieb({ standard: M1 }));
     const tL1 = await token("l1", raum);
+    /* Nacharbeit 2 (Befund 1): Die Vergabe verlangt schon einen persönlichen Zugang der Zielperson mit Faktor, beides
+       seit 30 Tagen gebunden — hier ein 60 Tage alter Code. */
+    await zugangAnlegen("p1", raum);
     expect((await recht(tL1, "p1")).status).toBe(200);
     expect((await post(tL1, M1, { aktion: "abschliessen", trotzPrueffaellen: true })).status).toBe(200);
     const s = await stand(tL1, M1);
@@ -546,8 +559,12 @@ describe("W52-Review HOCH: Scheinperson — Karenz, Mindestalter, Zugang und Fak
   it("(c) Mindestalter der Person: neue Personen tragen einen Serverstempel; Vergabe erst 30 Tage danach", async () => {
     an();
     const raum = "s7r-person";
-    await schreiben(raum, betrieb({ standard: M1 }));
+    const m0 = betrieb({ standard: M1 });
+    /* Altbestand: p1 ohne Serverstempel (vor Nacharbeit 2 gespeichert). */
+    await schreiben(raum, { ...m0, personen: m0.personen.map((p) => (p.id === "p1" ? (({ angelegtAm: _s, ...rest }) => rest)(p) : p)) });
     const tL1 = await token("l1", raum);
+    await zugangAnlegen("p1", raum, { alterTage: 400 });
+    await zugangAnlegen("p9", raum, { alterTage: 400, rolle: "planer" });
     const g = await anfrage("bestand", { methode: "GET", token: tL1 });
     const b = JSON.parse(JSON.stringify(g.bestand));
     const vorlage = b.mandanten[0].personen.find((p) => p.id === "p2");
@@ -556,36 +573,49 @@ describe("W52-Review HOCH: Scheinperson — Karenz, Mindestalter, Zugang und Fak
     const put = await anfrage("bestand", { methode: "PUT", token: tL1, rumpf: { bestand: b, etag: g.etag } });
     expect(put.status, put.roh).toBe(200);
     expect((await person(raum, "p9")).angelegtAm).toBe(new Date(JETZT).toISOString());   // vom Server, nicht vom Client
-    expect((await person(raum, "p1")).angelegtAm).toBeUndefined();                       // Altbestand: kein erfundener Stempel
-    const r = await recht(tL1, "p9");
-    expect([r.status, r.code], r.roh).toEqual([409, "EINZELRECHT_ZU_FRUEH"]);
-    expect((await recht(tL1, "p1")).status).toBe(200);
+    /* Nacharbeit 2 (Befund 2): Altbestand ohne Stempel gilt als „jung“ (fail-closed) — der PUT erfindet keinen Stempel
+       (auch nicht den vom Client; ein unveränderter Rundweg bleibt wertgleich); der erste Vergabeversuch setzt JETZT, die
+       30 Tage beginnen sichtbar neu. Ersetzt die Erwartung „kein Stempel, Vergabe sofort“ aus dem W52-Review (Opus-Review:
+       fehlender Stempel war fail-open). */
+    expect((await person(raum, "p1")).angelegtAm).toBeUndefined();
+    for (const id of ["p9", "p1"]) {
+      const r = await recht(tL1, id);
+      expect([r.status, r.code], `${id} ${r.roh}`).toEqual([409, "EINZELRECHT_ZU_FRUEH"]);
+    }
+    expect((await person(raum, "p1")).angelegtAm).toBe(new Date(JETZT).toISOString());
     vi.setSystemTime(tagePlus(30));
-    expect((await recht(await token("l1", raum), "p9")).status).toBe(200);
+    const tL1b = await token("l1", raum);
+    for (const id of ["p9", "p1"]) expect((await recht(tL1b, id)).status, id).toBe(200);
   });
 
-  it("(a) Freigabe hält Zugang und Person fest; derselbe TOTP-Faktor wie die bestätigende Person zählt als dieselbe Person", async () => {
+  it("(a) Freigabe hält Zugang und Person fest; ein fremder Code gilt nicht, derselbe Zugang bestätigt nicht; das Gerät ist nicht unterscheidbar", async () => {
     an();
     const raum = "s7r-faktor";
     await schreiben(raum, betrieb({ standard: M1 }));
     await vergeben(raum, "p1");
-    const geheimnis = "geheim-gemeinsam-0001";
-    const tL1 = await token("l1", raum, { zugang: { geheimnis } });
+    const codeL1 = await zugangAnlegen("l1", raum);
+    const codeP1 = await zugangAnlegen("p1", raum);
+    const tL1 = await token("l1", raum, { zugang: codeL1 });
     expect((await post(tL1, M1, { aktion: "abschliessen", trotzPrueffaellen: true })).status).toBe(200);
     const s = await stand(tL1, M1);
-    const fg = await post(await token("p1", raum, { zugang: { geheimnis } }), M1, { aktion: "lohnexport-freigeben", ...s });
+    /* Die Planung mit dem Code der Leitung: der Code ist nicht an p1 gebunden — keine Freigabe über das Einzelrecht. */
+    const fremd = await post(await token("p1", raum, { zugang: codeL1 }), M1, { aktion: "lohnexport-freigeben", ...s });
+    expect([fremd.status, fremd.code], fremd.roh).toEqual([403, "EINZELRECHT_ZUGANG"]);
+    const fg = await post(await token("p1", raum, { zugang: codeP1 }), M1, { aktion: "lohnexport-freigeben", ...s });
     expect(fg.status, fg.roh).toBe(200);
     const wer = (await mandant(raum)).monatsabschluss[M1].exportFreigabe.wer;
     expect(wer).toMatchObject({ personId: "p1", einzelrecht: true });
     expect(wer.zugang).toMatch(/^z1:[0-9a-f]{32}$/);
-    const b = await post(tL1, M1, { aktion: "lohnexport", ...s, ...TROTZ });
+    /* Bestätigung über denselben Zugang (Code von p1) zählt als dieselbe Person. */
+    const b = await post(await token("l1", raum, { zugang: codeP1 }), M1, { aktion: "lohnexport", ...s, ...TROTZ });
     expect([b.status, b.code], b.roh).toEqual([409, "ZWEITE_FREIGABE_SELBST"]);
     expect((await mandant(raum)).monatsabschluss[M1].lohnexport).toBeUndefined();
-    /* Kein Geheimnis, kein Codeschlüssel in Antwort oder Bestand. */
     const roh = JSON.stringify(await mandant(raum)) + fg.roh + b.roh;
     expect(roh).not.toMatch(/geheim-|pruef-s7r/);
-    /* Eigener Faktor der Leitung: bestätigt. */
-    const ok = await post(await token("l1", raum), M1, { aktion: "lohnexport", ...s, ...TROTZ });
+    /* Nacharbeit 2 (Befund 3): Ob zwei Faktoren auf demselben Telefon liegen, ist technisch nicht unterscheidbar (jede
+       Einrichtung hat ein eigenes Zufallsgeheimnis). Ein eigener Zugang der Leitung bestätigt deshalb — die Grenze steht
+       im Betriebshandbuch, nicht als scheinbarer Schutz im Code. */
+    const ok = await post(tL1, M1, { aktion: "lohnexport", ...s, ...TROTZ });
     expect(ok.status, ok.roh).toBe(200);
   });
 
@@ -594,6 +624,9 @@ describe("W52-Review HOCH: Scheinperson — Karenz, Mindestalter, Zugang und Fak
     const raum = "s7r-meldung";
     await schreiben(raum, zweiLeitungen(betrieb({ standard: M1 })));
     const tL1 = await token("l1", raum);
+    /* Nacharbeit 2 (Befund 1): Die Vergabe verlangt schon einen persönlichen Zugang der Zielperson mit Faktor, beides
+       seit 30 Tagen gebunden — hier ein 60 Tage alter Code. */
+    await zugangAnlegen("p1", raum);
     expect((await recht(tL1, "p1")).status).toBe(200);
     expect((await recht(tL1, "p1", false)).status).toBe(200);
     const n = (await mandant(raum)).nachrichten.filter((x) => x.art === "lohnfreigabeRecht");
@@ -606,12 +639,152 @@ describe("W52-Review HOCH: Scheinperson — Karenz, Mindestalter, Zugang und Fak
     const { spurLesen } = await import("../server/lib/schutz.mjs");
     const spur = (await spurLesen(1)).filter((z) => z.art === "lohnfreigabe" && z.ausgang === "erfolg");
     expect(spur.length).toBeGreaterThanOrEqual(2);
+    /* Nacharbeit 2 (WP-14b M1): die Betreiberspur nennt den Betrieb, keine Person. */
+    for (const z of spur) expect(JSON.stringify(z)).not.toMatch(/Person|p1/);
     const lage = (await import("../server/funktionen/lage.mjs")).default;
     const a = await lage(new Request(`http://${WIRT}/lage`, { headers: { host: WIRT, authorization: `Bearer ${await betreiber(raum)}` } }));
     const d = await a.json();
     expect(a.status).toBe(200);
     expect(d.lohnfreigabe.length).toBeGreaterThanOrEqual(2);
     expect(JSON.stringify(d.lohnfreigabe)).not.toMatch(/"person"/);
+  });
+});
+
+describe("W52 Nacharbeit 2: Zugangsalter bei der Vergabe, Personenstempel, Hostverlust", { timeout: 240000 }, () => {
+  it("Befund 1: die Vergabe prüft Bindung und Faktor der Zielperson — beides 30 Tage alt; ein frisch eingerichteter Faktor reicht nicht", async () => {
+    an();
+    const raum = "s7n-vergabe-zugang";
+    await schreiben(raum, betrieb({ standard: M1 }));
+    const tL1 = await token("l1", raum);
+    /* Kein Zugang; ein junger Code; ein alter Code mit frischem Faktor (Telefon der Leitung, eben eingerichtet); ohne Faktor. */
+    for (const z of [null, { alterTage: 10 }, { alterTage: 400, faktorTage: 5 }, { alterTage: 400, faktor: false }]) {
+      if (z) await zugangAnlegen("p1", raum, z);
+      const r = await recht(tL1, "p1");
+      expect([r.status, r.code], `${JSON.stringify(z)} ${r.roh}`).toEqual([409, "EINZELRECHT_ZUGANG"]);
+      expect((await person(raum, "p1")).lohnfreigabe).toBeUndefined();
+    }
+    /* Auch bei der Nutzung zählt der Faktor: ein alter Code mit frischem Faktor gibt nicht frei. */
+    await vergeben(raum, "p1");
+    expect((await post(tL1, M1, { aktion: "abschliessen", trotzPrueffaellen: true })).status).toBe(200);
+    const s = await stand(tL1, M1);
+    const jung = await post(await token("p1", raum, { zugang: { alterTage: 400, faktorTage: 5 } }), M1, { aktion: "lohnexport-freigeben", ...s });
+    expect([jung.status, jung.code], jung.roh).toEqual([403, "EINZELRECHT_ZUGANG"]);
+    /* Ein Code und sein Faktor seit 31 Tagen: die Vergabe geht. */
+    const raum2 = "s7n-vergabe-zugang-ok";
+    await schreiben(raum2, betrieb({ standard: M1 }));
+    await zugangAnlegen("p1", raum2, { alterTage: 31 });
+    expect((await recht(await token("l1", raum2), "p1")).status).toBe(200);
+  });
+
+  it("Befund 1, Kontoweg: ein altes Zweitkonto der Leitung, frisch an die Scheinperson gebunden, gilt erst 30 Tage nach der Bindung", async () => {
+    const AC = await import("../server/lib/accounts.mjs");
+    const { kontoFaktorId } = await import("../server/lib/kontofaktor.mjs");
+    const LB = await import("../server/lib/lohnfreigabe-zugang.mjs");
+    const raum = "s7n-kontoweg";
+    const J = Date.parse(JETZT);
+    const wo = { raum, person: "p1", mandantId: "m1" };
+    /* Das Konto besteht seit einem Jahr (erstellt), sein Faktor ebenso. */
+    vi.setSystemTime(new Date(J - 365 * 86400000));
+    const e = await AC.accountAnlegen(laden(), { email: `zweit-${randomBytes(4).toString("hex")}@example.org`, status: "aktiv" });
+    expect(e.ok, e.grund).toBe(true);
+    const id = e.account.id;
+    const fid = kontoFaktorId(id);
+    await laden().setJSON(`zweifaktor:${fid}`, { stand: "aktiv", geheimnis: ZF.verschluesseln(Buffer.from("erfunden-konto"), fid), generation: 1,
+      aktiviert: new Date().toISOString() });
+    /* Gestern an Betrieb und Person p1 gebunden. */
+    vi.setSystemTime(new Date(J - 86400000));
+    const mg = await AC.mitgliedschaftAnlegen(laden(), { accountId: id, raum, betrieb: 0, mandantId: "m1", person: "p1", rolle: "planer", status: "aktiv" });
+    expect(mg.ok, mg.grund).toBe(true);
+    vi.setSystemTime(new Date(J));
+    const z = LB.zugangVon({ herkunft: { art: "account", accountId: id } });
+    expect(z).toEqual({ art: "konto", roh: id });
+    const info = await LB.zugangPruefen(laden(), z, wo);
+    expect(info.gebundenMs).toBe(J - 86400000);                  // die Bindung zählt, nicht das Kontoalter
+    expect(info.faktorMs).toBe(J - 365 * 86400000);
+    const grenze = J - 30 * 86400000;
+    expect(LB.zugangAltGenug(info, grenze)).toBe(false);
+    expect(await LB.personHatAltenZugang(laden(), wo, J)).toBe(false);
+    /* Für eine andere Person oder einen anderen Betrieb gilt das Konto nie. */
+    expect((await LB.zugangPruefen(laden(), z, { ...wo, person: "p2" })).gebundenMs).toBeNull();
+    expect((await LB.zugangPruefen(laden(), z, { ...wo, mandantId: "m9" })).gebundenMs).toBeNull();
+    /* 31 Tage nach der Bindung: alt genug. */
+    expect(await LB.personHatAltenZugang(laden(), wo, J + 30 * 86400000)).toBe(true);
+    /* Faktor erst nach der Bindung eingerichtet (frisch): wieder zu jung. */
+    await laden().setJSON(`zweifaktor:${fid}`, { stand: "aktiv", geheimnis: ZF.verschluesseln(Buffer.from("erfunden-konto"), fid), generation: 2,
+      aktiviert: new Date(J + 5 * 86400000).toISOString() });
+    expect(await LB.personHatAltenZugang(laden(), wo, J + 30 * 86400000)).toBe(false);
+  });
+
+  it("Befund 2: der Stempel wird auch mit Schalter aus gesetzt und beginnt neu bei Rolle Planung, Namensänderung und geleertem Austritt", async () => {
+    process.env.CENTRIC_LOHN_FREIGABE_STANDARD_AB = M1;   // Einzelrecht-Schalter aus
+    const raum = "s7n-stempel";
+    const m0 = betrieb();
+    await schreiben(raum, { ...m0, personen: [...m0.personen.map((p) => (p.id === "a2" ? (({ angelegtAm: _s, ...rest }) => rest)(p)
+      : p.id === "p2" ? { ...p, austritt: "2027-12-31" } : p))] });
+    const tL1 = await token("l1", raum);
+    const g = await anfrage("bestand", { methode: "GET", token: tL1 });
+    const b = JSON.parse(JSON.stringify(g.bestand));
+    const vorlage = b.mandanten[0].personen.find((p) => p.id === "a1");
+    b.mandanten[0].personen = [...b.mandanten[0].personen.map((p) => (p.id === "a1" ? { ...p, rolle: "planer" }
+      : p.id === "p1" ? { ...p, nachname: "Anders" } : p.id === "p2" ? { ...p, austritt: "" } : p)),
+    { ...vorlage, id: "a9", nachname: "A9", personalnummer: "P90", angelegtAm: "2020-01-01T00:00:00.000Z" }];
+    const put = await anfrage("bestand", { methode: "PUT", token: tL1, rumpf: { bestand: b, etag: g.etag } });
+    expect(put.status, put.roh).toBe(200);
+    const nach = await mandant(raum);
+    const st = (id) => nach.personen.find((p) => p.id === id).angelegtAm;
+    const jetzt = new Date(JETZT).toISOString();
+    expect({ a1: st("a1"), p1: st("p1"), p2: st("p2"), a9: st("a9") }).toEqual({ a1: jetzt, p1: jetzt, p2: jetzt, a9: jetzt });
+    expect({ l1: st("l1"), a2: st("a2") }).toEqual({ l1: "2020-01-01T00:00:00.000Z", a2: undefined });   // unverändert; ohne Stempel: „jung“
+    /* Ein Stempel vom Client ändert den gespeicherten nie. */
+    const g2 = await anfrage("bestand", { methode: "GET", token: tL1 });
+    const b2 = JSON.parse(JSON.stringify(g2.bestand));
+    b2.mandanten[0].personen = b2.mandanten[0].personen.map((p) => (p.id === "a1" ? { ...p, angelegtAm: "2001-01-01T00:00:00.000Z" } : p));
+    expect((await anfrage("bestand", { methode: "PUT", token: tL1, rumpf: { bestand: b2, etag: g2.etag } })).status).toBe(200);
+    expect((await person(raum, "a1")).angelegtAm).toBe(jetzt);
+  });
+
+  it("Befund 4: Hostverlust — ein neues Widerrufbuch macht alle Einzelrechte unwirksam, bis sie neu vergeben sind; Quittung nur mit Bestätigung", async () => {
+    an();
+    const raum = "s7n-hostverlust";
+    await schreiben(raum, betrieb({ standard: M1 }));
+    await vergeben(raum, "p1");
+    expect(LP.einzelrechtGueltig(await mandant(raum), "p1", "2027-04-10")).toBe(true);
+    /* Zweiter Betrieb ohne Einführung: der Betreiber führt den Standard ein (Quittung), die Sicherung liegt davor. */
+    const raum2 = "s7n-hostverlust-quittung";
+    await schreiben(raum2, betrieb());
+    const vorher2 = await mandant(raum2);
+    const ein = async (rumpf) => anfrage("/api/lohnfreigabe-standard", { token: await betreiber(raum2), rumpf: { mandantId: "m1", ...rumpf } });
+    const e = await ein({ ab: "2027-06" });
+    expect(e.status, e.roh).toBe(200);
+    /* Einen Tag später: der Zustand ist weg (neuer Host); der Datenbestand kommt aus der Sicherung. */
+    vi.setSystemTime(tagePlus(1));
+    const LB = await import("../server/lib/lohnfreigabe-zugang.mjs");
+    const alt = LB.buchStand().generation;
+    await rm(path.join(zustand, "lohnfreigabe-widerruf.json"), { force: true });
+    LB.widerrufbuchVergessen();
+    await LB.widerrufbuchLaden();
+    expect(LB.buchStand().generation).not.toBe(alt);
+    expect(LP.einzelrechtGueltig(await mandant(raum), "p1", "2027-04-10")).toBe(false);
+    const { freigabeBerechtigte } = await import("../server/lib/rechte.mjs");
+    expect(freigabeBerechtigte(await mandant(raum), "2027-04-10")).toEqual(["l1"]);
+    /* Neu vergeben geht (mit neuer Karenz). */
+    const tL1 = await token("l1", raum);
+    await zugangAnlegen("p1", raum);
+    const neu = await recht(tL1, "p1");
+    expect(neu.status, neu.roh).toBe(200);
+    expect((await person(raum, "p1")).lohnfreigabe.buch).toBe(LB.buchStand().generation);
+    /* Eine Einführung aus der Zeit vor dem neuen Buch: Wiederherstellung nur nach Abgleich mit dem Protokoll (bestaetigt). */
+    await schreiben(raum2, vorher2);
+    const r = await ein({ wiederherstellen: e.quittung });
+    expect([r.status, r.code], r.roh).toEqual([409, "STANDARD_BUCH_NEU"]);
+    expect((await ein({ wiederherstellen: e.quittung, bestaetigt: "ja" })).status).toBe(400);
+    const w = await ein({ wiederherstellen: e.quittung, bestaetigt: true });
+    expect(w.status, w.roh).toBe(200);
+    /* Aufräumen für die folgenden Tests dieser Datei: ein Buch wie auf einem Host, der vor allen Einführungen bestand. */
+    await rm(path.join(zustand, "lohnfreigabe-widerruf.json"), { force: true });
+    LB.widerrufbuchVergessen();
+    vi.setSystemTime(new Date("2020-01-01T00:00:00Z"));
+    await LB.widerrufbuchLaden();
   });
 });
 
@@ -768,5 +941,12 @@ describe("W52-Review NIEDRIG", { timeout: 240000 }, () => {
     const hb = await readFile(new URL("../docs/BETRIEBSHANDBUCH.md", import.meta.url), "utf8");
     expect(hb).toMatch(/Achtung beim Wiedersetzen/);
     expect(hb).toMatch(/Vorschlag \(nicht gebaut\)/);
+    /* Nacharbeit 2: ehrliche Grenze (Gerät) und offene Entscheidung zum Betrieb mit einer Leitung. */
+    expect(hb).toMatch(/technisch nicht unterscheidbar/);
+    expect(hb).not.toMatch(/eigenem Gerät/);
+    expect(hb).toMatch(/Offene Entscheidung[^\n]*einer (einzigen )?Leitung/);
+    const ra = await readFile(new URL("../docs/RESTORE-ANLEITUNG.md", import.meta.url), "utf8");
+    expect(ra).toMatch(/Hostverlust/);
+    expect(ra).toMatch(/lohnfreigabe-widerruf\.json/);
   });
 });

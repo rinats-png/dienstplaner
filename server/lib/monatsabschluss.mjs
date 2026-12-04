@@ -805,10 +805,9 @@ export function lohnexportFreigeben(m, r, wer, jetzt, id, opt = {}) {
  * Prüfungen (Liste `freigabeBerechtigte` beim Abschluss, Begründung) mit 409 AUSNAHME_NUR_GESETZLICH abgewiesen. Der
  * Ausnahmeweg gilt nur beim Abschluss einer Korrekturrevision mit Anlass „gesetzlich“ (abschliessen); deren Export trägt
  * den Vermerk „ohne zweite Freigabe“ mit `ausnahme: "gesetzlich"`.
- * W52-Review: `opt.einzelrechtNoch(personId)` — hat die freigebende Person ihr Einzelrecht noch? `opt.faktorGleich(zugang)` —
- * trägt der Zugang der freigebenden Person dasselbe TOTP-Geheimnis wie der bestätigende (true/false, null: nicht prüfbar)?
- * @param {{zweiteFreigabe?: boolean, einzelrechtNoch?: (id: any) => boolean, faktorGleich?: (zugang: any) => (boolean|null),
- *   faktorPruefen?: boolean, selbeIdentitaet?: (m: any, a: any, b: any) => boolean}} [opt]
+ * W52-Review: `opt.einzelrechtNoch(personId)` — hat die freigebende Person ihr Einzelrecht noch? (Ein Vergleich der
+ * TOTP-Geheimnisse ist entfallen: jede Einrichtung hat ein eigenes Zufallsgeheimnis, ein Gerät ist nicht unterscheidbar.)
+ * @param {{zweiteFreigabe?: boolean, einzelrechtNoch?: (id: any) => boolean, selbeIdentitaet?: (m: any, a: any, b: any) => boolean}} [opt]
  */
 export function lohnexportBestaetigen(m, r, wer, jetzt, id, opt = {}) {
   const g = exportStandGeprueft(m, r);
@@ -840,12 +839,6 @@ export function lohnexportBestaetigen(m, r, wer, jetzt, id, opt = {}) {
     const erste = fg.wer && fg.wer.personId !== undefined && fg.wer.personId !== null ? String(fg.wer.personId) : null;
     if (ich === null || erste === null || dieselbe(m, ich, erste, opt) || selberZugang(fg.wer, wer))
       return { status: 409, code: ZWEITE_FREIGABE_SELBST, grund: "Bestätigen muss eine andere Person als die, die freigegeben hat." };
-    if (opt.faktorPruefen === true && fg.wer && typeof fg.wer.zugang === "string") {
-      const gleich = typeof opt.faktorGleich === "function" ? opt.faktorGleich(fg.wer.zugang) : null;
-      if (gleich === true || (gleich === null && fg.wer.einzelrecht === true))
-        return { status: 409, code: ZWEITE_FREIGABE_SELBST,
-          grund: "Freigabe und Bestätigung kommen vom selben zweiten Faktor (oder das ließ sich nicht prüfen) — bestätigen muss eine andere Person mit eigenem Gerät." };
-    }
     if (!freigabeTraegtNoch(fg.wer, opt))
       return { status: 409, code: "FREIGABE_RECHT_ENTZOGEN",
         grund: "Die Person, die freigegeben hat, hat das Recht zur Lohnfreigabe nicht mehr — bitte neu freigeben lassen." };

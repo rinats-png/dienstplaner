@@ -38,8 +38,13 @@ export const TAG_MS = 86400000;
 /* W52-Review (Rücksicherung): Prüfwerte entzogener Rechte aus dem Widerrufbuch im Zustand (lohnfreigabe-zugang.mjs,
    widerrufbuchLaden). null: Buch nicht lesbar oder (noch) nicht geladen — dann gilt kein Einzelrecht (fail-closed). */
 let WIDERRUFE = /** @type {Set<string>|null} */ (null);
-/** @param {Set<string>|null} menge */
-export function widerrufeSetzen(menge) { WIDERRUFE = menge; }
+/* Nacharbeit 2 (Befund 4, Hostverlust): Generation des Widerrufbuchs. Ein Recht wirkt nur, wenn es unter der laufenden
+   Generation vergeben wurde (Feld `buch`); fehlt das Buch, entsteht eine neue — Rechte aus der verlorenen wirken nicht. */
+let GENERATION = /** @type {string|null} */ (null);
+/** @param {Set<string>|null} menge @param {string|null} [generation] */
+export function widerrufeSetzen(menge, generation = null) { WIDERRUFE = menge; GENERATION = menge ? generation : null; }
+/** Die laufende Generation des Widerrufbuchs (null: nicht geladen oder nicht nutzbar). */
+export const buchGeneration = () => GENERATION;
 /** Prüfwert eines Buch-Eintrags (Kennungen ohne Personenbezug). @param {any[]} teile */
 export const widerrufPruefwert = (teile) => createHash("sha256").update(`lohnfreigabe-widerruf|${teile.map(String).join("|")}`).digest("hex");
 
@@ -67,7 +72,8 @@ export const personAktiv = (p, heute) => istObjekt(p) && !p.anonym && !(typeof p
 
 const tagPlus = (iso, n) => new Date(Date.parse(String(iso).slice(0, 10) + "T00:00:00Z") + n * TAG_MS).toISOString().slice(0, 10);
 /** Ist das gespeicherte Recht einer Person im Widerrufbuch (oder das Buch nicht nutzbar)? */
-export const imBuch = (m, p) => WIDERRUFE === null || WIDERRUFE.has(rechtPruefwert(m, p));
+export const imBuch = (m, p) => WIDERRUFE === null || GENERATION === null || !istObjekt(p[FELD]) || p[FELD].buch !== GENERATION
+  || WIDERRUFE.has(rechtPruefwert(m, p));
 
 /**
  * Stand des Einzelrechts einer Person heute: "ok", "karenz" (vergeben, aber noch keine 14 Tage) oder "fehlt" (keins,
@@ -88,7 +94,7 @@ export function einzelrechtVergabeMs(m, id) {
   const t = p && istObjekt(p[FELD]) ? Date.parse(p[FELD].am) : NaN;
   return Number.isFinite(t) ? t : null;
 }
-/** Serverstempel der Person (ms) oder null (Altbestand). @param {any} m @param {any} id */
+/** Serverstempel der Person (ms) oder null (ohne Stempel — gilt als „jung“, fail-closed). @param {any} m @param {any} id */
 export function personAngelegtMs(m, id) {
   const p = personVon(m, id);
   const t = p && typeof p[STEMPEL] === "string" ? Date.parse(p[STEMPEL]) : NaN;
@@ -100,10 +106,12 @@ export function personAngelegtMs(m, id) {
  * sein Verlauf und die Einführung des Standards (einstellungen.lohnFreigabeStandard). Mitgeschickt, verändert oder
  * weggelassen: wirkungslos. Ändert sich die Rolle einer Person mit Recht, fällt es weg (Verlauf „entfallen“).
  * @param {any} altM gespeicherter Betrieb @param {any} neuM übermittelter (oder zurückgeholter) Betrieb
- * W52-Review (c): Der Serverstempel angelegtAm einer Person kommt ebenso aus dem gespeicherten Stand; eine neue Person
- * bekommt ihn mit `o.stempeln` (Schalter an), sonst keinen. `o.neueBehalten` (Wiederherstellung): eine Person, die es heute
- * nicht mehr gibt, behält den Stempel der Sicherung (Serverdaten, nicht vom Client).
- * @param {{ am?: string, stempeln?: boolean, neueBehalten?: boolean }} [o]
+ * W52-Review (c), Nacharbeit 2 (Befund 2): Der Serverstempel angelegtAm einer Person kommt aus dem gespeicherten Stand und
+ * wird IMMER gesetzt, unabhängig vom Schalter: neue Person, Bestandsperson ohne Stempel (erster Schreibvorgang nach dem
+ * Einspielen — vorher gilt sie als „jung“), sowie NEU bei einem Rollenwechsel zu einer Rolle des Einzelrechts, einer
+ * Namensänderung oder dem Leeren eines Austritts (die Frist von 30 Tagen beginnt neu). Ein Wert vom Client zählt nie.
+ * `o.neueBehalten` (Wiederherstellung): eine Person, die es heute nicht mehr gibt, behält den Stempel der Sicherung.
+ * @param {{ am?: string, neueBehalten?: boolean }} [o]
  */
 export function lohnfreigabeAusGespeichert(altM, neuM, o = {}) {
   if (!istObjekt(neuM)) return neuM;
@@ -117,9 +125,8 @@ export function lohnfreigabeAusGespeichert(altM, neuM, o = {}) {
       if (!istObjekt(p)) return p;
       const a = personVon(alt, p.id);
       const { [FELD]: _weg, [STEMPEL]: _st, ...ohne0 } = p; // eslint-disable-line no-unused-vars
-      const ohne = a && typeof a[STEMPEL] === "string" ? { ...ohne0, [STEMPEL]: a[STEMPEL] }
-        : !a && o.neueBehalten === true && typeof p[STEMPEL] === "string" ? { ...ohne0, [STEMPEL]: p[STEMPEL] }
-          : !a && o.stempeln === true ? { ...ohne0, [STEMPEL]: am } : ohne0;
+      const ohne = { ...ohne0, [STEMPEL]: a ? (fristNeu(a, p) || typeof a[STEMPEL] !== "string" ? am : a[STEMPEL])
+        : o.neueBehalten === true && typeof p[STEMPEL] === "string" && Number.isFinite(Date.parse(p[STEMPEL])) ? p[STEMPEL] : am };
       if (!a || !istObjekt(a[FELD])) return ohne;
       if (a.rolle !== p.rolle) { entfallen.push(String(p.id)); return ohne; }
       return { ...ohne, [FELD]: a[FELD] };
@@ -136,15 +143,23 @@ export function lohnfreigabeAusGespeichert(altM, neuM, o = {}) {
   return aus;
 }
 
-/** Neuer Betrieb, neuer Raum: ohne Einzelrechte, ohne Verlauf, ohne Einführung. @param {any} m */
-export function lohnfreigabeVerwerfen(m) {
+/** Beginnt die Frist (Mindestalter) für eine Person neu? Rollenwechsel zu einer Rolle des Einzelrechts, anderer Name,
+    geleerter Austritt. */
+const austrittGesetzt = (p) => typeof p.austritt === "string" && p.austritt.trim() !== "";
+const fristNeu = (a, p) => (EINZELRECHT_ROLLEN.includes(p.rolle) && a.rolle !== p.rolle)
+  || String(a.vorname ?? "") !== String(p.vorname ?? "") || String(a.nachname ?? "") !== String(p.nachname ?? "")
+  || (austrittGesetzt(a) && !austrittGesetzt(p));
+
+/** Neuer Betrieb, neuer Raum: ohne Einzelrechte, ohne Verlauf, ohne Einführung; jede Person mit Serverstempel „jetzt“.
+    @param {any} m @param {string} [am] */
+export function lohnfreigabeVerwerfen(m, am = new Date().toISOString()) {
   if (!istObjekt(m)) return m;
   const aus = { ...m };
   delete aus[VERLAUF];
   if (Array.isArray(aus.personen)) aus.personen = aus.personen.map((p) => {
-    if (!istObjekt(p) || (!hat(p, FELD) && !hat(p, STEMPEL))) return p;
+    if (!istObjekt(p)) return p;
     const { [FELD]: _weg, [STEMPEL]: _st, ...rest } = p; // eslint-disable-line no-unused-vars
-    return rest;
+    return { ...rest, [STEMPEL]: am };
   });
   if (istObjekt(aus.einstellungen) && hat(aus.einstellungen, STANDARD)) {
     const { [STANDARD]: _weg, ...rest } = aus.einstellungen; // eslint-disable-line no-unused-vars

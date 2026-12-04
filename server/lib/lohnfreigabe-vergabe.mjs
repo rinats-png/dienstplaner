@@ -8,7 +8,7 @@
    ========================================================================== */
 import { randomBytes } from "node:crypto";
 import { personVon, personAktiv, imBuch, rechtPruefwert, FELD, VERLAUF, TAG_MS, EINZELRECHT_ROLLEN, EINZELRECHT_VERLAUF_MAX,
-  MINDESTALTER_TAGE, personAngelegtMs } from "./lohnfreigabe-person.mjs";
+  MINDESTALTER_TAGE, personAngelegtMs, buchGeneration } from "./lohnfreigabe-person.mjs";
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 
@@ -44,6 +44,8 @@ export function einzelrechtAendern(m, r, wer, jetzt, heute) {
   if (x.erteilen && verlauf.length >= EINZELRECHT_VERLAUF_MAX)
     return { status: 409, grund: "Der Verlauf der Lohnfreigaberechte ist voll. Bitte mit dem Betreiber klären." };
   const am = jetzt.toISOString();
+  if (x.erteilen && buchGeneration() === null)
+    return { status: 503, grund: "Das Widerrufbuch ist nicht nutzbar. Nichts geändert — bitte den Betreiber verständigen." };
   /* Ein Recht, das laut Widerrufbuch entzogen ist (etwa nach dem Zurückspielen des ganzen Datenbestands), zählt als keins. */
   const vorhanden = istObjekt(ziel[FELD]) && !imBuch(m, ziel);
   if (x.erteilen) {
@@ -52,7 +54,7 @@ export function einzelrechtAendern(m, r, wer, jetzt, heute) {
         grund: "Das Recht zur Lohnfreigabe bekommt nur eine aktive Person der Planung — nicht die Leitung selbst und keine zweite Identität derselben Person." };
     if (vorhanden) return { status: 409, code: "EINZELRECHT_SCHON", grund: "Diese Person hat das Recht zur Lohnfreigabe schon." };
     const seit = personAngelegtMs(m, ziel.id);
-    if (seit !== null && seit > jetzt.getTime() - MINDESTALTER_TAGE * TAG_MS)
+    if (seit === null || seit > jetzt.getTime() - MINDESTALTER_TAGE * TAG_MS)   // ohne Stempel: „jung“ (Nacharbeit 2)
       return { status: 409, code: "EINZELRECHT_ZU_FRUEH",
         grund: `Das Recht zur Lohnfreigabe bekommt eine Person frühestens ${MINDESTALTER_TAGE} Tage nach ihrer Anlage.` };
   } else if (!istObjekt(ziel[FELD])) return { status: 409, code: "EINZELRECHT_FEHLT", grund: "Diese Person hat kein Recht zur Lohnfreigabe." };
@@ -62,7 +64,7 @@ export function einzelrechtAendern(m, r, wer, jetzt, heute) {
   const kennungNeu = `lf-${randomBytes(12).toString("hex")}`;
   const personen = m.personen.map((p) => {
     if (p !== ziel) return p;
-    if (x.erteilen) return { ...p, [FELD]: { am, von: ich, rolle: p.rolle, kennung: kennungNeu } };
+    if (x.erteilen) return { ...p, [FELD]: { am, von: ich, rolle: p.rolle, kennung: kennungNeu, buch: buchGeneration() } };
     const { [FELD]: _weg, ...rest } = p; // eslint-disable-line no-unused-vars
     return rest;
   });
