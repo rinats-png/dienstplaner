@@ -72,7 +72,8 @@ beforeAll(() => {
   klartextsatz("20261002T100000Z", { ohne: ["zustand"] }); // unvollständig, 63 Tage → fällig
   writeFileSync(path.join(app, ".env.vor-20260915T080000Z"), "B=2\n");        // Einzelkopie, 80 Tage → fällig
   mkdirSync(path.join(app, ".vor-kaputt"));                                  // nicht erkannt → bleibt
-  utimesSync(path.join(app, ".env.vor-20260915T080000Z"), new Date(), new Date());
+  /* Änderungszeit = feste Referenzzeit JETZT (jünger als der Stempel): das Alter muss aus dem Stempel kommen. */
+  utimesSync(path.join(app, ".env.vor-20260915T080000Z"), new Date(JETZT), new Date(JETZT));
 });
 afterAll(() => { rmSync(tmp, { recursive: true, force: true }); });
 
