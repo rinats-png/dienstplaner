@@ -22,8 +22,12 @@
    Horizont (3.3) und Fenster: Die Schichtfolge ist ohne Ende sichtbar. Der Trockenlauf prüft deshalb ein Fenster von
    ENTWURF_MONATE_HOECHSTENS Monaten ab dem laufenden Monat und erweitert den Horizont selbst bis zum letzten Monat im
    Fenster, in dem heute jemand einen Dienst sieht. Was das Fenster nicht fasst (eine Einteilung dahinter oder ein
-   sichtbarer Dienst im ersten Monat danach), sperrt die Bestätigung (`horizont-grenze`) — fail-closed, bis der Betreiber
-   über das Fenster entscheidet.
+   sichtbarer Dienst im ersten Monat danach), ist nach Betreiberentscheidung 04.12.2026 Nr. 5 (a) ein Hinweis statt einer
+   Sperre (`hinweis: { code: "jenseits-fenster", ab, monate }`). Die Prüfung vor der wirksamen Änderung bleibt: Die
+   Bestätigung quittiert den Hinweis mit genau den gesehenen Monaten (`jenseits`, sonst 409 hinweis-unbestaetigt bzw.
+   trockenlauf-geaendert). Jenseits des Fensters legt die Migration nichts an (keine Version, keine Freigabe, keine
+   Mitteilung): Diese Monate sind danach Entwurf und werden nur über den gewöhnlichen, geprüften Weg veröffentlicht; jede
+   solche Version schließt den Rückweg (Nr. 5 b). Vor dem laufenden Monat ändert die Migration nichts.
 
    Rechte: dieselben wie A-4 (entwurfsmodell-aktivierung.mjs sitzungFehler): nur die Leitung (org.edit und plan.publish)
    mit Person und zweitem Faktor; im Betrieb eine aktive, nicht anonymisierte Person (B-3, persönlicher Zugang). Nie Demo,
@@ -42,7 +46,7 @@ import { betriebstag } from "./betriebszeit.mjs";
 
 export const MIGRATION_RUECKWEG_TAGE = 14;
 const STATUS = Object.freeze({ "keine-berechtigung": 403, "zweiter-faktor-noetig": 403, "entwurfsmodell-aus": 409, "betrieb-unbekannt": 404,
-  "anfrage-ungueltig": 400, "nicht-aktiv": 409, "schon-migriert": 409, "horizont-grenze": 409, "trockenlauf-geaendert": 409,
+  "anfrage-ungueltig": 400, "nicht-aktiv": 409, "schon-migriert": 409, "hinweis-unbestaetigt": 409, "trockenlauf-geaendert": 409,
   "nicht-migriert": 409, "rueckweg-zu": 409, "aenderung-entgegen": 409, "konflikt": 409, "bestand-grenze": 422, "schreiben-unklar": 500 });
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
@@ -94,7 +98,7 @@ export function migrationsplan(m, heute, { bis } = {}) {
     /* 3.2: datenneutral — je freigegebenem Monat eine Version; nicht Freigegebenes bleibt Entwurf, wie heute. */
     if (bis !== undefined) return { fehler: "anfrage-ungueltig" };
     return { art: "planfreigabe", monate: [...freigegebeneMonate(m)].sort().map((ym) => zahlen(m, ym)), horizont: null, unsichtbar: [],
-      sperre: sperreVorab };
+      hinweis: null, sperre: sperreVorab };
   }
   if (bis !== undefined && !(typeof bis === "string" && MONAT.test(bis) && bis >= von && bis <= fensterBis)) return { fehler: "anfrage-ungueltig" };
   /* 3.3 Horizont nach ENTWURF-E-3. */
@@ -117,7 +121,9 @@ export function migrationsplan(m, heute, { bis } = {}) {
     monate: monateVonBis(von, bisWirklich).map((ym) => zahlen(m, ym)),
     horizont: { von, bis: bisWirklich, grundBis, letzterMitEinteilungen: letzter, fensterBis, erweitert },
     unsichtbar,
-    sperre: sperreVorab || (unsichtbar.length ? "horizont-grenze" : null),
+    /* Nr. 5 (a): Hinweis statt Sperre; ab dem ersten Monat nach dem Fenster gilt er für alle späteren Monate. */
+    hinweis: unsichtbar.length ? { code: "jenseits-fenster", ab: monatPlus(fensterBis, 1), monate: unsichtbar.map((z) => z.ym) } : null,
+    sperre: sperreVorab,
   };
 }
 
@@ -155,9 +161,11 @@ export async function migrationAktion({ store, sitzung, rumpf, jetzt }, an = ENT
   const sf = sitzungFehler(sitzung);
   if (sf) return ab(nein(sf));
   const r = istObjekt(rumpf) ? rumpf : {};
-  if (!nurFelder(r, ["bis", "bestaetigt", "monate"])) return ab(nein("anfrage-ungueltig"));
+  if (!nurFelder(r, ["bis", "bestaetigt", "monate", "jenseits"])) return ab(nein("anfrage-ungueltig"));
   const bestaetigt = r.bestaetigt === true;
   if (bestaetigt && !(Array.isArray(r.monate) && r.monate.length <= 120 && r.monate.every((x) => typeof x === "string" && MONAT.test(x))))
+    return ab(nein("anfrage-ungueltig"));
+  if (hat(r, "jenseits") && !(Array.isArray(r.jenseits) && r.jenseits.length <= 120 && r.jenseits.every((x) => typeof x === "string" && MONAT.test(x))))
     return ab(nein("anfrage-ungueltig"));
   const heute = betriebstag(jetzt);
   const am = jetzt.toISOString();
@@ -167,9 +175,14 @@ export async function migrationAktion({ store, sitzung, rumpf, jetzt }, an = ENT
     if (plan.fehler) return { absage: nein(plan.fehler) };
     const yms = plan.monate.map((x) => x.ym);
     const zahl = `Art ${plan.art} · Monate ${yms.length}`;
-    if (!bestaetigt) return { lesen: plan, spur: `${durch} Trockenlauf · ${zahl} · Sperre ${plan.sperre || "keine"}` };
+    if (!bestaetigt) return { lesen: plan, spur: `${durch} Trockenlauf · ${zahl} · Sperre ${plan.sperre || "keine"} · Hinweis ${plan.hinweis ? plan.hinweis.monate.length : 0}` };
     if (plan.sperre) return { absage: nein(plan.sperre) };
     if (JSON.stringify(r.monate) !== JSON.stringify(yms)) return { absage: nein("trockenlauf-geaendert") };
+    /* Nr. 5 (a): Der Hinweis jenseits des Fensters ist ausdrücklich mit genau den gesehenen Monaten quittiert. */
+    const gesehen = Array.isArray(r.jenseits) ? r.jenseits : [];
+    if (plan.hinweis && gesehen.length === 0) return { absage: nein("hinweis-unbestaetigt") };
+    if (JSON.stringify(gesehen) !== JSON.stringify(plan.hinweis ? plan.hinweis.monate : [])) return { absage: nein("trockenlauf-geaendert") };
+    const jenseits = plan.hinweis ? { ab: plan.hinweis.ab, monate: plan.hinweis.monate } : null;
     /* Bestätigt: je Monat die Version (migrationVermerken lässt eine vorhandene unverändert). */
     const vorV = istObjekt(m.veroeffentlichung) ? m.veroeffentlichung : {};
     const vorF = istObjekt(m.freigaben) ? m.freigaben : {};
@@ -182,11 +195,13 @@ export async function migrationAktion({ store, sitzung, rumpf, jetzt }, an = ENT
     const e = istObjekt(ein.entwurfsmodell) ? ein.entwurfsmodell : {};
     const versionen = Object.fromEntries(Object.entries(istObjekt(neu.veroeffentlichung) ? neu.veroeffentlichung : {})
       .map(([ym, v]) => [ym, istObjekt(v) ? v.version : null]));
-    const migration = { am, von, art: plan.art, monate: yms, angelegt, freigabenAngelegt, pflichtVorher, versionen };
+    const migration = { am, von, art: plan.art, monate: yms, angelegt, freigabenAngelegt, pflichtVorher, versionen, ...(jenseits ? { jenseits } : {}) };
     const einstellungen = { ...ein, ...(plan.art === "ohne-planfreigabe" ? { planFreigabePflicht: true } : {}),
-      entwurfsmodell: { ...e, migration, verlauf: [...(Array.isArray(e.verlauf) ? e.verlauf : []), { aktion: "migriert", am, von, monate: yms.length }] } };
-    return { mandant: { ...neu, einstellungen }, ausgang: "entwurfsmodell-migriert", spur: `Entwurfsmodell migriert · ${zahl}`,
-      daten: { migriert: true, art: plan.art, monate: yms } };
+      entwurfsmodell: { ...e, migration, verlauf: [...(Array.isArray(e.verlauf) ? e.verlauf : []), { aktion: "migriert", am, von, monate: yms.length,
+        ...(jenseits ? { jenseits: jenseits.monate.length } : {}) }] } };
+    const spurHinweis = jenseits ? ` · Hinweis jenseits ${jenseits.monate.length}` : "";
+    return { mandant: { ...neu, einstellungen }, ausgang: "entwurfsmodell-migriert", spur: `Entwurfsmodell migriert · ${zahl}${spurHinweis}`,
+      daten: { migriert: true, art: plan.art, monate: yms, jenseits } };
   });
 }
 

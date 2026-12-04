@@ -50,7 +50,9 @@ function bauen(o = {}) {
     anbieter, ladeBestand: () => bestand(), schluesselbund: o.schluesselbund || schluesselbundTest(), versionen: VERSIONEN, limits,
     audit: erzeugeAudit({ senke: (e) => ereignisse.push(e) }), schalter: AN, betriebAktiv: () => true,
     funktionenFreigegeben: o.freigegeben || ["F1", "F2", "F3", "F5", "F6", "F7A", "F9", "F16"], faktenquelle: vollQuelle,
-    hoechsteStufe: o.hoechste, zeiten: { stufeMs: 250, deadlineMs: 2000, maxWiederholungen: 0, minRestMs: 0 },
+    /* Vorgabefristen großzügig (wie intelligence-gateway-kern, 45ced93a): Der Gateway misst mit echter Uhr; 250 ms je Stufe
+       konnten unter Volllast reißen. Tests, die Zeitüberschreitung prüfen, setzen ihre Fristen selbst. */
+    hoechsteStufe: o.hoechste, zeiten: { stufeMs: 5000, deadlineMs: 20000, maxWiederholungen: 0, minRestMs: 0, ...(o.zeiten || {}) },
     schlafen: () => Promise.resolve(), zufallId: o.zufallId || (() => `Testauftrag${String(++nr).padStart(6, "0")}`), ...extra,
   });
   return { gw, anbieter, limits, ereignisse };
@@ -253,7 +255,7 @@ describe("Kette gegen die Attrappe (deterministisch; Bedingungen 3 und 4)", () =
   });
   it("fehler → Rückfall KI_ANBIETER; Zeitüberschreitung → Rückfall KI_ZEIT (keine Ausnahme nach außen)", async () => {
     expect((await lauf({ modus: "fehler" })).r.rueckfall.code).toBe("KI_ANBIETER");
-    expect((await lauf({ modus: "zeitueberschreitung" })).r.rueckfall.code).toBe("KI_ZEIT");
+    expect((await lauf({ modus: "zeitueberschreitung", zeiten: { stufeMs: 250, deadlineMs: 2000 } })).r.rueckfall.code).toBe("KI_ZEIT");   // Frist bewusst knapp, wie bisher
   });
   it("falsche Zahl → Prüfer verwirft auf jeder Stufe, Eskalation nur aufwärts 1→2→3, dann Rückfall KI_PRUEFER", async () => {
     const { r, stufen } = await lauf({ modus: "falsche_zahl" });

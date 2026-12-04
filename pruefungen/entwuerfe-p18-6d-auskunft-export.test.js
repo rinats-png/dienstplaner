@@ -33,7 +33,7 @@ describe("Auskunft der Leitung über eine andere Person", () => {
     const roh = betrieb();
     const q = auskunftQuelleLeitung(sicht(roh), roh, LT, true);
     const a = auskunftBauen(q, q.personen.find((p) => p.id === "a1"), { raum: "r", erstellt: "2099-05-10T10:00:00.000Z", umfang: "leitung" });
-    expect(a.entwurfszellen).toEqual([{ datum: "2099-05-20", entwurf: "-", veroeffentlicht: "F", herkunft: "centric-vorschlag", am: "2099-05-01T08:00:00Z" }]);
+    expect(a.entwurfszellen).toEqual([{ datum: "2099-05-20", status: "unveröffentlicht", entwurf: "-", veroeffentlicht: "F", herkunft: "centric-vorschlag", am: "2099-05-01T08:00:00Z" }]);
     expect(a.entwurfHinweis).toMatch(/Entwurf, nicht veröffentlicht/);
     for (const z of a.entwurfszellen) expect(z).not.toHaveProperty("von");
     expect(JSON.stringify(a.entwurfszellen)).not.toMatch(/\bpl1\b/);

@@ -121,7 +121,9 @@ describe("Art. 15: GET /api/auskunft", () => {
   it("M3: als Tauschpartner einen fremden Antrag nur im Gerüst — ohne Text, Antwort, Interessenten", async () => {
     const a = await anfrage("/api/auskunft", { token: await sitzung(RAUM, "a1", "mitarbeiter", "m1") });
     const q2 = a.antraege.find((x) => x.id === "q2");
-    expect(q2).toEqual({ id: "q2", typ: "tausch", von: "2026-12-05", bis: "2026-12-05", status: "offen", personId: "b1", partnerId: "a1" });
+    /* W57 (A5, Betreiberentscheidung 04.12. Nr. 7): Dritte nur in eigenen Anträgen und Mitteilungen — das Gerüst eines
+       fremden Antrags nennt die antragstellende Person nicht mehr (vorher personId: "b1"), sondern fremderAntrag: true. */
+    expect(q2).toEqual({ id: "q2", typ: "tausch", von: "2026-12-05", bis: "2026-12-05", status: "offen", partnerId: "a1", fremderAntrag: true });
     expect(JSON.stringify(a)).not.toContain("Arzttermin");
     expect(a.antraege.find((x) => x.id === "q1")).toMatchObject({ typ: "urlaub" });
   });

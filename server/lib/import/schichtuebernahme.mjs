@@ -34,6 +34,7 @@
    Ausgabe an die Oberfläche: keine Modellnamen, keine Personalnummern, keine Namen, keine Kennungen von Personen;
    Modelle als „Modell #n“, Zuordnungen als Zeilennummer.
    ========================================================================== */
+import { bestandGrenzenFehler, GRENZE_UNGUELTIG_CODE } from "../branchenmodule.mjs";
 import { createHash, randomBytes } from "node:crypto";
 import { bestandLesenStreng, bestandSchreiben, unterRaumsperre } from "../bestand.mjs";
 import { bestandFuerRolle, zusammenfuehren, eigenerMandant, fachpruefungOffen } from "../rechte.mjs";
@@ -364,6 +365,8 @@ export function schichtUebernehmen({ store, sitzung, vorgang, bestaetigung, mome
     if (modellKuerzungFehlerBestand(zuSchreiben, jetzt.bestand)) return nein(422, "MODELL_UNGUELTIG", "Ein Schichtmodell ist ungültig. Es wurde nichts geändert.");
     if (bestandStandorteFehler(jetzt.bestand, zuSchreiben) || bestandDienstartOrtFehler(jetzt.bestand, zuSchreiben))
       return nein(422, "STANDORT_UNGUELTIG", "Eine Standortangabe ist ungültig. Es wurde nichts geändert.");
+    /* E-3: betriebliche Arbeitszeitgrenzen (unverändert blockiert nie; die Übernahme ändert sie nicht). */
+    if (bestandGrenzenFehler(jetzt.bestand, zuSchreiben)) return nein(422, GRENZE_UNGUELTIG_CODE, "Eine betriebliche Grenze ist ohne gültige Grundlage oder über dem Gesetz. Es wurde nichts geändert.");
     const form = pruefeGestalt(zuSchreiben, { vorher: jetzt.bestand });
     if (!form.ok) return nein(422, "GESTALT", "Der neue Stand wäre unvollständig. Es wurde nichts geändert.");
 

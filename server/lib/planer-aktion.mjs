@@ -57,6 +57,7 @@ import { freigegebeneMonate, planFreigabeAktiv, istEntwurfstag } from "./planfre
 import { pruefeGestalt } from "./gestalt.mjs";
 import { RUECKGAENGIG_FELD, RUECKGAENGIG_GRENZE, RUECKGAENGIG_ID, aufbewahrenBis, rueckgaengigFaellig, rueckgaengigListe } from "./planer-rueckgaengig.mjs";
 import { entwurfsziel, entwurfVorbereiten, patchInEntwurf, rueckgaengigZiel, entwurfHashVon, KI_HERKUNFT, ZIEL_ENTWURF } from "./planer-entwurfsziel.mjs";
+import { personDerSitzung } from "./platzhalter.mjs";
 
 /** Die Wege dieser Aktion (Pfad nach „/api/“). */
 export const PLANER_WEGE = Object.freeze(["planer-vorschlag", "planer-uebernahme", "planer-rueckgaengig", "planer-rueckgaengig-liste"]);
@@ -410,7 +411,7 @@ async function vorschlagVorpruefen(store, sitzung, ym, heute, jetzt) {
   /* P18-12: im Monat mit Version (Entwurfsmodell) gerechnet auf „veröffentlicht ⊕ Entwurf“; sonst die Sichtbarkeitssperre (T0): kein Vorschlag
      für einen Monat, dessen künftige Tage Beschäftigte schon sehen — nichts gerechnet. */
   const ziel = entwurfsziel(roh, ym);
-  const ev = ziel ? entwurfVorbereiten(roh, ym, [], heute, sitzung.person) : null;
+  const ev = ziel ? entwurfVorbereiten(roh, ym, [], heute, personDerSitzung(sitzung)) : null;
   if (ev && ev.grund) return { absage: nein(ev.grund) };
   const m = ev ? ev.sicht : roh;
   /* Der Vorschlag ist auch an den Entwurf gebunden (Hash des Kopfes; Basis-Fingerprint um entwuerfe[ym].entwurf, P18-12). */
@@ -541,7 +542,7 @@ export async function uebernahmeAusfuehren({ store, sitzung, rumpf, jetzt }) {
          gelesenen Stand: ein seit dem Vorschlag freigegebener Monat sperrt tagesgenau. Der Vorschlag bleibt gehalten (nichts verbraucht). */
       /* P18-12: im Monat mit Version schreibt die Übernahme in den Entwurf (gerechnet auf „veröffentlicht ⊕ Entwurf“); sonst die Sperre. */
       const ziel = entwurfsziel(m, v.ym);
-      const ev = ziel ? entwurfVorbereiten(m, v.ym, a.auswahl.map((x) => x.datum), heute, sitzung.person) : null;
+      const ev = ziel ? entwurfVorbereiten(m, v.ym, a.auswahl.map((x) => x.datum), heute, personDerSitzung(sitzung)) : null;
       if (ev && ev.grund) return nein(ev.grund);
       /* Der Entwurf hat sich seit dem Vorschlag geändert: verbraucht (wie eine geänderte Basis). */
       if (ev && (v.entwurf || null) !== entwurfHashVon(ev.roh, v.ym)) { VORSCHLAEGE.delete(v.id); return nein("seit-vorschlag-geaendert"); }
@@ -624,7 +625,7 @@ export async function rueckgaengigAusfuehren({ store, sitzung, rumpf, jetzt }) {
        mit Version) nie — das schriebe den veröffentlichten Stand. */
     const rz = rueckgaengigZiel(m, satz);
     if ("grund" in rz) return nein(rz.grund, { hinweis: "entwurfsweg" });
-    const ev = rz.ziel ? entwurfVorbereiten(m, satz.ym, tageDesSatzes(satz), heute, sitzung.person) : null;
+    const ev = rz.ziel ? entwurfVorbereiten(m, satz.ym, tageDesSatzes(satz), heute, personDerSitzung(sitzung)) : null;
     if (ev && ev.grund) return nein(ev.grund);
     const sichtbar = rz.ziel ? null : sichtbarAbsage(m, tageDesSatzes(satz), heute, "rueckgaengig-ungueltig");
     if (sichtbar) return sichtbar;
@@ -659,7 +660,7 @@ export async function rueckgaengigAusfuehren({ store, sitzung, rumpf, jetzt }) {
     if (!w.ok) return nein(w.code);
     return { status: 200, ausgang: "erfolg", spur: `Planvorschlag zurückgenommen: ${r.protokoll.anzahl} Einteilungen`,
       daten: { ok: true, geschrieben: true, anzahl: r.protokoll.anzahl, zeitraum: r.protokoll.zeitraum,
-        unterbesetzt: unterbesetztNach(ev ? entwurfVorbereiten(neuM, satz.ym, [], heute, sitzung.person).sicht || neuM : neuM, eintraege, heute), etag: w.stand } };
+        unterbesetzt: unterbesetztNach(ev ? entwurfVorbereiten(neuM, satz.ym, [], heute, personDerSitzung(sitzung)).sicht || neuM : neuM, eintraege, heute), etag: w.stand } };
   });
 }
 

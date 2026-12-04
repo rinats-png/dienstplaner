@@ -26,7 +26,10 @@ export function KorrekturOffene({ sitz, ym, akt }) {
     if (!datum || !datum.startsWith(ym) || !e) continue;
     const ist = (m.erfassung || {})[k];
     const marken = e.markierungen || [];
-    const offenerFall = !e.start || !e.ende || marken.includes("KONFLIKT") || marken.includes("START_VERALTET") || marken.includes("START_FEHLT");
+    /* W56 D-2: auch ein zweites Stempelpaar am geteilten Dienst, offen oder zur Prüfung (GETEILT_PRUEFEN). */
+    const a2 = e.abschnitt2 && typeof e.abschnitt2 === "object" ? e.abschnitt2 : null;
+    const geteiltFall = (!!a2 && !!a2.start && !a2.ende) || (!!ist && ist.bestaetigt !== true && String(ist.grund || "").startsWith("GETEILT_PRUEFEN"));
+    const offenerFall = !e.start || !e.ende || geteiltFall || marken.includes("KONFLIKT") || marken.includes("START_VERALTET") || marken.includes("START_FEHLT");
     if (offenerFall && !(ist && ist.bestaetigt === true && ist.korrigiert === true)) fehlend.push({ pid, datum, e, ist });
     const person = m.personen.find((q) => String(q.id) === String(pid));
     /* WP-14b (M3): auch eine früher korrigierte Ist-Zeit ohne Marke — sie zählte nie (DAUER_NULL-Tag ohne Plan). */
@@ -42,7 +45,8 @@ export function KorrekturOffene({ sitz, ym, akt }) {
       <div key={kennung} style={{ padding: "6px 0", borderTop: `1px solid ${C.lineSoft}` }}>
         <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
           <span style={{ minWidth: 200, ...NUM }}>{name(pid)} · {fKurz(datum)}</span>
-          <span style={{ ...NUM }}>Stempel {e.start || "–"}–{e.ende || "–"}</span>
+          <span style={{ ...NUM }}>Stempel {e.start || "–"}–{e.ende || "–"}{e.abschnitt2 ? ` · ${e.abschnitt2.start || "–"}–${e.abschnitt2.ende || "–"}` : ""}</span>
+          {ist && ist.bestaetigt !== true && String(ist.grund || "").startsWith("GETEILT_PRUEFEN") && <Pill size="sm" tone="warn">{MARKIERUNG_TEXT.GETEILT_PRUEFEN}</Pill>}
           {ist && ist.bestaetigt && <span style={{ color: C.dim, ...NUM }}>gilt {ist.start}–{ist.ende}</span>}
           {(e.markierungen || []).map((x) => <Pill key={x} size="sm" tone="warn">{MARKIERUNG_TEXT[x] || x}</Pill>)}
           {art === "altbestand" && <Pill size="sm" tone="warn">früher ohne Prüfung bestätigt — zählt nicht</Pill>}
@@ -51,8 +55,9 @@ export function KorrekturOffene({ sitz, ym, akt }) {
         </div>
         {offen === kennung && (
           <ZeitFormular start={(ist && ist.start) || e.start || ""} ende={(ist && ist.ende) || e.ende || ""} pause={ist && ist.pause !== undefined ? ist.pause : ""}
+            zweiter={ist && ist.zweiterAbschnitt ? ist.zweiterAbschnitt : e.abschnitt2 ? { start: e.abschnitt2.start || "", ende: e.abschnitt2.ende || "" } : undefined}
             knopf={art === "altbestand" ? "Als geprüft bestätigen" : "Korrektur speichern"} onAbbrechen={() => setOffen(null)}
-            onSenden={async (v) => { if (await akt.stempelKorrigieren(pid, datum, v.start, v.ende, v.grund, v.pause)) setOffen(null); }} />)}
+            onSenden={async (v) => { if (await akt.stempelKorrigieren(pid, datum, v.start, v.ende, v.grund, v.pause, v.zweiterAbschnitt)) setOffen(null); }} />)}
       </div>);
   };
   return (

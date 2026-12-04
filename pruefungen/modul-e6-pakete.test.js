@@ -30,7 +30,9 @@ const PAKETE = ["sicherheit", "pflege", "klinik", "industrie"];
 const ERWARTET = {
   sicherheit: ["posten", "wachbuch", "objektbericht"],
   pflege: ["bereichsplan", "pflegequal"],
-  klinik: ["bereitschaftsdienst", "geteilterdienst", "funktionsdienst", "rotation"],
+  /* W54 (P-4, bestätigt 04.12.2026 09:00 Nr. 4): Klinik enthält Pflege — die zwei Pflegemodule gehören auch zur Klinik
+     (dasselbe Modul, kein zweites). Nur sie stehen in zwei Paketen. */
+  klinik: ["bereichsplan", "pflegequal", "bereitschaftsdienst", "geteilterdienst", "funktionsdienst", "rotation"],
   industrie: ["anlagen", "maschinenqual", "kontimodelle"],
 };
 const HEUTE = "2026-12-03";
@@ -42,7 +44,7 @@ const matrix = readFileSync(new URL("../RECHTEMATRIX.md", import.meta.url), "utf
 const schalterFuer = (ids) => Object.fromEntries(ids.map((id) => [id, { an: true,
   ...(modulVon(id).mitbestimmung ? { mitbestimmung: { bestaetigt: true, grundlage: "Betriebsvereinbarung (synthetisch)" } } : {}) }]));
 
-describe("E-6 Umfang: vier Pakete, zwölf Module, jedes Modul genau einem Paket zugeordnet", () => {
+describe("E-6 Umfang: vier Pakete, zwölf Module, jedes Modul seinem Paket zugeordnet (W54: Pflegemodule auch in Klinik)", () => {
   it("die Registry-Module je Paket sind genau die erwarteten und stehen in PAKET_MERKMALE", () => {
     for (const p of PAKETE) {
       expect(BRANCHENMODULE.filter((x) => x.pakete.includes(p)).map((x) => x.id), p).toEqual(ERWARTET[p]);

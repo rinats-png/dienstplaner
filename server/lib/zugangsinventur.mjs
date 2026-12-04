@@ -30,6 +30,7 @@
    ========================================================================== */
 
 import { erstleitungOffen } from "./erstleitung.mjs";
+import { alleKonten } from "./konten.mjs";
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const ohnePerson = (p) => p === null || p === undefined || p === "";
@@ -37,6 +38,12 @@ const ROLLE = /^[a-z]{2,24}$/;
 
 /** Selbststart-Code einer Nicht-Leitungsrolle mit Person (W1-L1) — Merkmal am Zugang, nie der Name. */
 export const platzhalterZugang = (k) => istObjekt(k) && k.selbstAngelegt === true && k.rolle !== "leitung" && !ohnePerson(k.person);
+
+/** B-3 Nachtrag: die Personen eines Raums hinter einem Platzhaltercode (Kennungen als Text). Liest nur die Zugänge. */
+export async function platzhalterPersonen(store, raum) {
+  const konten = await alleKonten(store);
+  return new Set(Object.values(konten || {}).filter((k) => platzhalterZugang(k) && k.bestand === raum).map((k) => String(k.person)));
+}
 
 /**
  * @param {Record<string, any>|null|undefined} konten  Prüfsumme → Zugang (alleKonten)

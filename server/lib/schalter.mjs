@@ -196,62 +196,74 @@ export const folgemonateAn = () => process.env.CENTRIC_LOHN_FOLGEMONATE === "tru
 export const klaerungAn = () => process.env.CENTRIC_LOHN_KLAERUNG === "true";
 
 /* --------------------------------------------------------------------------
-   S7 NACH BETREIBERENTSCHEIDUNG 04.12.2026 NR. 8 (W47) — zweite Freigabe als Standard
+   S7 NACH BETREIBERENTSCHEIDUNG 04.12.2026 NR. 8 (W47) UND 04.12.2026 09:00 NR. 1 (W52) — zweite Freigabe als Standard
 
-   CENTRIC_LOHN_FREIGABE_STANDARD_AB  Stichtag JJJJ-MM (Abrechnungsmonat). Für Abrechnungsmonate ab dem Stichtag gelten
-                 zweite Freigabe des ersten Lohnexports, Storno und Neubuchung und die Kennzeichnung veralteter Folgemonate
-                 ohne die Einzelschalter — für alle Betriebe, ohne Abwahl je Betrieb. Monate davor laufen wie bisher (kein
-                 Betrieb wird mitten im Monat überrascht). Ohne gültigen Wert, oder vor LOHN_FREIGABE_STANDARD_FRUEHESTENS:
-                 keine Wirkung. Die Einzelschalter (genau `true`) wirken daneben unverändert für alle Monate.
+   CENTRIC_LOHN_FREIGABE_STANDARD_AB  Frühester Abrechnungsmonat JJJJ-MM, ab dem ein Betrieb den Standard (zweite Freigabe
+                 des ersten Lohnexports, Storno und Neubuchung, Kennzeichnung veralteter Folgemonate) bekommen KANN — und
+                 Notaus. Seit W52 stellt der Wert allein keinen Betrieb um: Wirksam wird der Standard je Betrieb erst mit der
+                 Einführung durch den Betreiber (einstellungen.lohnFreigabeStandard, standardEinfuehren) und nur für
+                 Abrechnungsmonate ab deren Wirkungsmonat. Ohne gültigen Wert (oder vor LOHN_FREIGABE_STANDARD_FRUEHESTENS)
+                 wirkt keine Einführung. Ein später geänderter Wert verschiebt eingeführte Betriebe nicht (keine
+                 rückwirkende Änderung). Die Einzelschalter (genau `true`) wirken daneben unverändert für alle Monate.
    CENTRIC_LOHN_AUSNAHME_GESETZLICH  Ausnahmeweg bei genau einer freigabeberechtigten Person: nur für Korrekturrevisionen mit
                  Anlass „gesetzlich“, mit Pflichtbegründung und Protokoll (lib/monatsabschluss.mjs abschliessen). Nur genau
                  `true`; vor der Aktivierung gesonderte sicherheitliche und fachliche Prüfung (Nr. 8).
+   CENTRIC_LOHN_FREIGABE_PERSON  Einzelrecht „Lohnfreigabe“ (W52, lib/lohnfreigabe-person.mjs): Die Leitung gibt es einer
+                 einzelnen Person der Planung; sie darf dann die zweite Freigabe geben (lohnexport-freigeben,
+                 korrektur-freigeben) und zählt zu den Freigabeberechtigten. Nur genau `true`; aus: kein Weg, gespeicherte
+                 Rechte wirken nicht.
    -------------------------------------------------------------------------- */
-/** Frühester zulässiger Stichtag: der erste Monat nach Umsetzung — ein Stichtag in einem schon laufenden oder vergangenen
-    Monat würde abgeschlossene, noch nicht exportierte Monate nachträglich ändern. */
-export const LOHN_FREIGABE_STANDARD_FRUEHESTENS = "2027-01";
+/** Frühester zulässiger Wirkungsmonat (Entscheidung 04.12.2026 09:00 Nr. 1: frühestmöglicher Stichtag 01.02.2027). */
+export const LOHN_FREIGABE_STANDARD_FRUEHESTENS = "2027-02";
 const MONAT_JJJJ_MM = /^\d{4}-(0[1-9]|1[0-2])$/;
-/** Der gesetzte Stichtag aus der Umgebung, wenn der Form nach zulässig (JJJJ-MM, ab dem frühesten Wert), sonst null.
-    Wirksam wird er erst festgeschrieben (Standard-Modul, standardEinfuehren; Review-Befund 3). */
+/** Der gesetzte früheste Monat aus der Umgebung, wenn der Form nach zulässig (JJJJ-MM, ab dem frühesten Wert), sonst null. */
 export const lohnStichtagRoh = () => {
   const v = process.env.CENTRIC_LOHN_FREIGABE_STANDARD_AB;
   return typeof v === "string" && MONAT_JJJJ_MM.test(v) && v >= LOHN_FREIGABE_STANDARD_FRUEHESTENS ? v : null;
 };
-/* Der bei der ersten Beobachtung festgeschriebene Stichtag (das Standard-Modul setzt ihn); null: keiner. */
-let lohnStandardFest = /** @type {string | null} */ (null);
-/** Nur das Standard-Modul (standardEinfuehren/standardWiederherstellen): den festgeschriebenen Wert setzen. */
-export const lohnStandardFestSetzen = (/** @type {string | null} */ v) => { lohnStandardFest = typeof v === "string" && MONAT_JJJJ_MM.test(v) ? v : null; };
-/** Der wirksame Stichtag des Standards (JJJJ-MM) oder null: nur festgeschrieben UND in der Umgebung gesetzt (Rückweg:
-    Wert entfernen). Fail-closed: vor der ersten Beobachtung null. */
-export const lohnFreigabeStandardAb = () => (lohnStichtagRoh() !== null ? lohnStandardFest : null);
-/** Gilt der Standard für den Abrechnungsmonat `monat` (JJJJ-MM)? */
-export const lohnStandardFuer = (monat) => {
-  const ab = lohnFreigabeStandardAb();
-  return ab !== null && typeof monat === "string" && MONAT_JJJJ_MM.test(monat) && monat >= ab;
+/** Die gültige, nicht zurückgenommene Einführung des Betriebs ({ ab }) oder null. @param {any} m */
+export const lohnStandardEinfuehrung = (m) => {
+  const e = m && typeof m === "object" && m.einstellungen && typeof m.einstellungen === "object" ? m.einstellungen.lohnFreigabeStandard : null;
+  if (!e || typeof e !== "object" || Array.isArray(e) || (e.zurueckgenommen && typeof e.zurueckgenommen === "object")) return null;
+  return typeof e.ab === "string" && MONAT_JJJJ_MM.test(e.ab) && e.ab >= LOHN_FREIGABE_STANDARD_FRUEHESTENS ? { ab: e.ab } : null;
 };
-/** Gilt der Standard für den laufenden Monat (Berlin)? Für monatsunabhängige Wege (Oberfläche, Personenpflege). */
-export const lohnStandardJetzt = () => lohnStandardFuer(new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Berlin" }).slice(0, 7));
-export const zweiteFreigabeFuer = (monat) => zweiteFreigabeAn() || lohnStandardFuer(monat);
-export const stornoFuer = (monat) => stornoAn() || lohnStandardFuer(monat);
-export const folgemonateFuer = (monat) => folgemonateAn() || lohnStandardFuer(monat);
+/** Gilt der Standard im Betrieb `m` für den Abrechnungsmonat `monat` (JJJJ-MM)? Umgebungswert gesetzt UND eingeführt UND
+    Monat ab dem Wirkungsmonat. @param {any} m @param {any} monat */
+export const lohnStandardFuer = (m, monat) => {
+  if (lohnStichtagRoh() === null) return false;
+  const e = lohnStandardEinfuehrung(m);
+  return e !== null && typeof monat === "string" && MONAT_JJJJ_MM.test(monat) && monat >= e.ab;
+};
+/** Gilt der Standard im Betrieb für den laufenden Monat (Berlin)? Für monatsunabhängige Wege (Oberfläche, Personenpflege). @param {any} m */
+export const lohnStandardJetzt = (m) => lohnStandardFuer(m, new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Berlin" }).slice(0, 7));
+/** @param {any} m @param {any} monat */
+export const zweiteFreigabeFuer = (m, monat) => zweiteFreigabeAn() || lohnStandardFuer(m, monat);
+/** @param {any} m @param {any} monat */
+export const stornoFuer = (m, monat) => stornoAn() || lohnStandardFuer(m, monat);
+/** @param {any} m @param {any} monat */
+export const folgemonateFuer = (m, monat) => folgemonateAn() || lohnStandardFuer(m, monat);
 /** Ausnahmeweg für gesetzliche Berichtigungen (Nr. 8). Nur genau "true"; Vorgabe aus. */
 export const ausnahmeGesetzlichAn = () => process.env.CENTRIC_LOHN_AUSNAHME_GESETZLICH === "true";
+/** Einzelrecht „Lohnfreigabe“ (W52). Nur genau "true"; Vorgabe aus. */
+export const lohnfreigabePersonAn = () => process.env.CENTRIC_LOHN_FREIGABE_PERSON === "true";
 
 /**
  * Was GET /api/bestand der Oberfläche über die Lohnschalter sagt — nur die eingeschalteten, sonst null (keine Angabe).
  * Nur für Leitung, Planung und Kundenrolle; die übrigen sehen Lohnarten und Abschlussaktionen ohnehin nicht.
+ * W52: Der Standard gilt je Betrieb — `m` ist der eigene Betrieb der Sitzung (ohne: nur die Einzelschalter).
  * @param {string} rolle
+ * @param {any} [m]
  * @returns {Record<string, true> | null}
  */
-export function lohnSchalterFuer(rolle) {
+export function lohnSchalterFuer(rolle, m = null) {
   if (!["leitung", "planer", "kunde"].includes(String(rolle))) return null;
   /** @type {Record<string, true>} */
   const aus = {};
   if (lohnartenEditorAn()) aus.lohnartenEditor = true;
   if (mehrarbeitWahlAn()) aus.mehrarbeitWahl = true;
   if (zuschlagsbasisAn()) aus.zuschlagsbasis = true;
-  if (zweiteFreigabeAn() || lohnStandardJetzt()) aus.zweiteFreigabe = true;
-  if (stornoAn() || lohnStandardJetzt()) aus.storno = true;
+  if (zweiteFreigabeAn() || lohnStandardJetzt(m)) aus.zweiteFreigabe = true;
+  if (stornoAn() || lohnStandardJetzt(m)) aus.storno = true;
   return Object.keys(aus).length ? aus : null;
 }
 
@@ -265,3 +277,17 @@ export function lohnSchalterFuer(rolle) {
                  Wirkt nur beim Anlegen; bestehende Codes und Betriebe bleiben unberührt. Nur genau `true`.
    -------------------------------------------------------------------------- */
 export const selbststartPersonengebundenAn = () => process.env.CENTRIC_SELBSTSTART_PERSONENGEBUNDEN === "true";
+
+/* --------------------------------------------------------------------------
+   KONTOWIEDERHERSTELLUNG MIT HINTERLEGTER VERTRETUNG (E7-W) — Vorgabe AUS
+
+   CENTRIC_KONTOWIEDERHERSTELLUNG_VERTRETUNG  Betriebe mit weniger als zwei freigabeberechtigten Leitungen (außer dem
+                 Träger) benennen eine Vertretung (Rolle `freigabe`, nur Verlustweg, nie eine Sitzung); Wege
+                 /api/vertretung/* (Nr. 1 vom 04.12.2026: Rückrufweg, Betreibervermerk, Gegenzeichnung). Wirkt nur
+                 zusammen mit dem Verlustweg samt Ablösebuch (Z10; kontowiederherstellung-zugang.mjs, vertretungswegAn). Aus: die Wege
+                 antworten 404, ein Code der Rolle `freigabe` ist unbekannt (403), Fälle wie vor E7-W.
+                 docs/acc45/E7-W-EINE-LEITUNG-ENTWURF.md. Nur genau `true` schaltet ein.
+   -------------------------------------------------------------------------- */
+/** @param {Record<string, string|undefined>} [env] */
+export const kontowiederherstellungVertretungSchalter = (env = process.env) =>
+  env.CENTRIC_KONTOWIEDERHERSTELLUNG_VERTRETUNG === "true";

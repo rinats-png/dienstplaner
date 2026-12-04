@@ -195,11 +195,43 @@ nur als Datei, nie als Argument; eigenes kurzlebiges GNUPGHOME, kein Zwischenspe
    Verzeichnis unter `~/sicherung/probe` und mit dem Original vergleichen (`diff -r`); danach das Probeverzeichnis löschen.
 6. **Unverschlüsselte Altkopien** (`~/sicherung/lokal/centric-sicherung-*`, `~/sicherungen-h8`, `*.vor-*`) bleiben, bis ihr
    verschlüsselter Ersatz geprüft ist und der Betreiber die erste Entfernung freigibt (S-6, S-10).
+7. **Klartext-Rückwegsätze ersetzen** (W51, Nr. 10/11). Ein vorhandener Satz `.vor-<ST>/` (früher
+   `cp -a data zustand .env compose.override.yml .vor-<ST>/`) wird unter DEMSELBEN Stempel verschlüsselt neben das
+   App-Verzeichnis gelegt und dann gegen den Klartext geprüft — der Klartext bleibt bis zur Freigabe:
+
+       cd /opt/apps/centric-dienstplanung
+       <deploy>/rueckweg-sichern.sh sichern  --verz .vor-<ST> --ziel . --stempel <ST>
+       <deploy>/rueckweg-sichern.sh pruefen  --stempel <ST> --gegen .vor-<ST>   # „… gleich in Inhalt, Modus und Eigentümer …“, Exit 0
+
+   `pruefen` entschlüsselt jeden Teil nur im Strom (`gpg -d | tar --compare`, `kopien-verschluesseln.sh vergleichen`),
+   nie auf die Platte; verglichen werden Inhalt, Modus, Eigentümer und die Eintragsliste (die Änderungszeit zählt nicht);
+   ein fehlender, veränderter oder abweichender Teil ergibt Exit 1 („Klartext NICHT ersetzen“). Der Schlüssel darf weder im
+   App-Verzeichnis noch im Ablageort (`--ziel`) liegen (Exit 78); `--ziel` darf nicht im Quellsatz liegen (Exit 2).
+8. **Löschvorschau der Rückwegkopien** (Nr. 11, nur lesen): `deploy/sicherung/rueckweg-loeschvorschau.sh --verzeichnis
+   /opt/apps/centric-dienstplanung [--behalten 3] [--hoechstalter-tage 14]`. Sie erkennt Klartextsätze `.vor-<ST>/`,
+   Klartext-Einzelkopien `<teil>.vor-<ST>` und verschlüsselte Teile `<teil>.vor-<ST>.tar.gpg` (auch `.env.vor-deploy-<ST>`),
+   je Stempel ein Satz, vollständig mit data, zustand und .env. Regel: die 3 jüngsten vollständigen Sätze bleiben immer,
+   jeder andere fällt erst, wenn er älter als 14 Tage ist (Alter aus dem Stempel). Ausgabe je Satz BLEIBT/FÄLLIG mit Art,
+   Alter und Umfang, Summen, verbleibende Wiederherstellung (vollständige Sätze, ältester bis jüngster), letzte Zeile JSON.
+   Sie hat keine Ausführen-Option; länger zurückliegende Wiederherstellung kommt aus restic (2.11). Die erste Bereinigung
+   erst nach ausdrücklicher Freigabe, von Hand.
+9. **Befüllte synthetische Wiederherstellungsprobe** (Nr. 10, nur Test/CI, nie auf dem VPS):
+   `LAUFZEIT=docker BILD=<bild> deploy/sicherung/ci/befuellte-probe.sh` (gegen das gebaute Bild) bzw. `LAUFZEIT=node …`
+   (Checkout). Synthetisch 3 Räume, 6 Konten (1 gesperrt), 6 Codezugänge, 5 aktive zweite Faktoren, Plan, Abwesenheiten,
+   Schlüsselepoche und Konto-Widerrufbuch; Kette sichern → `.tar.gpg` (Klartext weg) → entschlüsseln → pruefen →
+   wiederherstellen in ein leeres Ziel → Manifest-Abgleich, Bestände, Inhaltsabgleich (Prüfsummen, Faktoren mit frischem
+   Code) → Rückwegsatz `pruefen --gegen` und `entpacken` (Zustandsdateien byte-gleich als `zustand.nur-ansehen`). Das
+   Protokoll wird gegen die Geheimnisse des Laufs geprüft. Gegenproben (`PROBE_STOERUNG`) müssen scheitern.
+   Befund dabei: Das Werkzeug `wiederherstellen` weist mit gesetztem `CENTRIC_ZUSTAND` ein Ziel ab, dessen Zustand das
+   Konto-Widerrufbuch nicht kennt („Erst die Kopie des Konto-Widerrufbuchs zurücklegen …“) — gewollt fail-closed; die Probe
+   läuft wie `wiederherstellung-probe.sh` ohne Zustand, im Ernstfall gilt BEREITSTELLUNG.md §5.4.
 
 Nachweis: `pruefungen/sicherung-kopien-verschluesseln.test.js` (Schlüsselmodus und -lage, kein Klartext, Probe-Restore
 byte-gleich, falscher Schlüssel und veränderte Datei abgewiesen ohne Teilinhalt, TMPDIR danach leer und kein gpg-agent mehr,
 Rotation nur mit `--ausfuehren`, NUL-getrennt), `pruefungen/sicherung-lokal-verschluesselt.test.js` (Schritt 6a Ende zu Ende
-gegen Stubs, auch der Fehlerpfad), `pruefungen/rueckweg-sichern.test.js` (Rückwegsatz sichern/entpacken),
+gegen Stubs, auch der Fehlerpfad), `pruefungen/rueckweg-sichern.test.js` (Rückwegsatz sichern/entpacken, R6 Schlüssellage,
+R7 Ersatz eines Klartextsatzes, R8 `pruefen --gegen`, R9 Rechte), `pruefungen/sicherung-rueckweg-loeschvorschau.test.js`
+(Löschvorschau, nur lesen), `pruefungen/sicherung-befuellte-probe.test.js` (befüllte Probe mit Gegenproben),
 `pruefungen/deploy-automatik.test.js` (verschlüsselte `.env`-Kopie), CI `deploy/sicherung/ci/ende-zu-ende.sh` T19 (echtes
 Bild und restic).
 
@@ -548,8 +580,9 @@ Freigabe des Betreibers; bis dahin bleibt es bei Platzhaltern und der Handkopie 
 
 1. Ziel wählen und freigeben — **eigenes Repository ist Pflicht** (z. B. eigenes Unterverzeichnis der Storage Box oder
    eigener Bucket), nie das Repository der Ablage. `restic version` ≥ 0.16.0 sicherstellen.
-2. Passwortdatei anlegen (`install -m 600 /dev/null ~/.config/centric-sicherung/widerrufbuch-restic-passwort`, Inhalt
-   aus dem Passwortmanager), `restic init` gegen das neue Repository.
+2. Passwortdatei auf dem VPS ohne Anzeige anlegen — erzeugt oder verdeckt eingegeben, direkt in die Datei mit Modus 600,
+   ohne Zwischendatei (Betreiberschritte: `acc45/S6-WIDERRUFBUCH-BETREIBERSCHRITTE.md`), Kopie außer Haus;
+   `restic init` gegen das neue Repository.
 3. `cp deploy/sicherung/widerrufbuch.env.beispiel ~/.config/centric-sicherung/widerrufbuch.env && chmod 600 …`,
    Platzhalter ersetzen (Bild-Digest wie in `env`, Repository, Passwortdatei, eigener Ping).
 4. Skript nach `~/centric-sicherung/` kopieren (mit `gemeinsam.sh`), einmal von Hand laufen lassen: Exit 0,
@@ -575,6 +608,17 @@ Optional (nicht umgesetzt, **[unsicher]**): ein systemd-Pfadauslöser auf die B�
 Grenzen in `server/lib/widerrufbuchsicherung.mjs`, nicht je Betrieb). Das ist **nur eine Warnung**: Eine
 ausgefallene Sicherung sperrt keine Anmeldung. Fail-closed (503) bleibt allein bei einem unklaren Buch
 (unlesbar, fremd, falsches Siegel, fehlt bei Anker).
+
+**Z10 nur mit geprüfter Sicherung (W51, Betreiberentscheidung 04.12. Nr. 3):** Für den Verlustweg (Z10) und die Anzeige
+„betriebsbereit“ in `/einrichten` gilt strenger als `/gesund`: Beide Statusdateien müssen vorliegen und stimmen —
+`widerrufbuch-status.json` (`ergebnis` ok, `letzte_erfolgreiche` = `zeit`, höchstens 3 h alt, nicht in der Zukunft,
+Snapshot-ID, ≥ 1 Snapshot und Buch, `fehlend` 0, Nachweis `check+liste+rueckholung+siegel`) und daneben
+`widerrufbuch-probe-status.json` (`ergebnis` ok, höchstens 35 Tage alt, `live_fehlend` 0, Rollback-Gegenprobe `erkannt`
+— nach der Einrichtung also erst, wenn mindestens zwei Snapshots bestehen). Beide tragen `repo` (16 Hex der sha256 von
+`RESTIC_REPOSITORY`, nie der Wert) und müssen dasselbe nennen; lief die Probe nach dem letzten Job, muss ihr `neuester`
+dessen `snapshot_id` sein. Fehlt eine oder widerspricht sie sich: Verlustweg 503, Protokoll „Sicherungsnachweis <grund>“, `/einrichten` warnt mit dem Grund
+(`server/lib/widerrufbuchsicherung.mjs` `nachweisLage`; `pruefungen/z10-sicherungsnachweis.test.js`). Anmeldungen bleiben
+davon unberührt.
 
 **Zurücklegen = vereinigen:** `widerrufbuch-vereinen` bzw. `wiederherstellen --widerrufbuch-kopie`
 (BEREITSTELLUNG §5.4). Nie eine Kopie über `zustand/` kopieren. Einzelheiten, Matrix und Restrisiken:

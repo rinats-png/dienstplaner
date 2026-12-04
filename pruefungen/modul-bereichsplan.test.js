@@ -52,7 +52,7 @@ function bestand({ pakete = ["pflege"], an = true, plan = {} } = {}) {
 
 describe("Registry und Katalog", () => {
   it("Modul registriert, Pflege, „vorlaeufig“ (Live-Aktivierung 2026-12-02), mit vorläufiger Regel und Datenfeld", () => {
-    expect(modulVon("bereichsplan")).toMatchObject({ pakete: ["pflege"], status: "vorlaeufig", abnahme: { datum: "2026-12-02" }, datenfelder: ["bereichsPlan"],
+    expect(modulVon("bereichsplan")).toMatchObject({ pakete: ["pflege", "klinik"], status: "vorlaeufig", abnahme: { datum: "2026-12-02" }, datenfelder: ["bereichsPlan"],
       regelIds: ["BEREICH-BESETZUNG-01"] });
     expect(REGELN_BRANCHEN.find((r) => r.id === "BEREICH-BESETZUNG-01")).toMatchObject({ modul: "bereichsplan", pruefstatus: "provisional",
       hoechsteStufe: "hinweis", regelstand: null });

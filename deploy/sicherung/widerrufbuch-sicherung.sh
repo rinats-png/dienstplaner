@@ -129,8 +129,8 @@ status_schreiben() {
   [[ "$letzte" =~ ^[0-9T:Z-]{0,25}$ ]] || letzte=""
   [[ "${RESTIC_HOST:-}" =~ ^[A-Za-z0-9._-]{1,64}$ ]] && host="$RESTIC_HOST"
   [[ "$code" =~ ^[0-9]{1,3}$ ]] || code=1
-  status_ablegen "$STATUS_DATEI" "$(printf '{"art":"widerrufbuch","zeit":"%s","ergebnis":"%s","schritt":"%s","code":%d,"host":"%s","letzte_erfolgreiche":"%s","snapshot_id":"%s","snapshots":%d,"buecher":%d,"eintraege_codes":%d,"eintraege_konten":%d,"fehlend":%d,"nachweis":"%s","dauer_s":%d,"bild":"%s"}' \
-    "$START_ISO" "$ergebnis" "$SCHRITT" "$code" "$host" "$letzte" "$SNAPSHOT_ID" "$SNAPSHOTS" "$BUECHER_N" "$CODES_N" "$KONTEN_N" "$FEHLEND" "$NACHWEIS" "$dauer" "${CENTRIC_PROD_IMAGE##*@}")"
+  status_ablegen "$STATUS_DATEI" "$(printf '{"art":"widerrufbuch","zeit":"%s","ergebnis":"%s","schritt":"%s","code":%d,"host":"%s","letzte_erfolgreiche":"%s","snapshot_id":"%s","snapshots":%d,"buecher":%d,"eintraege_codes":%d,"eintraege_konten":%d,"fehlend":%d,"nachweis":"%s","dauer_s":%d,"bild":"%s","repo":"%s"}' \
+    "$START_ISO" "$ergebnis" "$SCHRITT" "$code" "$host" "$letzte" "$SNAPSHOT_ID" "$SNAPSHOTS" "$BUECHER_N" "$CODES_N" "$KONTEN_N" "$FEHLEND" "$NACHWEIS" "$dauer" "${CENTRIC_PROD_IMAGE##*@}" "$(repo_kennung)")"
 }
 
 # restic für diesen Job: wartet begrenzt auf fremde Sperren (--retry-lock) und

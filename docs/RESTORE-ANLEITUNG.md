@@ -44,11 +44,25 @@ Immer gilt: **erst proben, dann zurückspielen** (`wiederherstellung-probe.sh --
 - Was seit der Sicherung geschah, ist zurückgenommen — auch Zugangsentzüge, Passwortänderungen, Sperren. Diese
   Liste (aus Protokollen) nach dem Start **erneut ausführen**.
 - Derselbe `CENTRIC_PFEFFER` ist Pflicht; ohne ihn ist keine Sicherung gegenprüfbar.
-- **Lohn-Standard (S7 Nr. 8), nur bei Weg D mit neuem Host / verlorenem `zustand/`:** War
-  `CENTRIC_LOHN_FREIGABE_STANDARD_AB` gesetzt, vor dem ersten Start `zustand/lohn-freigabe-standard.json` mit dem
-  früheren Stichtag neu anlegen (`werkzeug/lohn-standard-festschreiben.mjs`, Rechte 600, Eigentümer 1000:1000) und danach
-  prüfen, dass das Protokoll keinen Warnhinweis `Lohn-Standard:` zeigt — Schritte im Betriebshandbuch §4 (i). Ohne die
-  Datei fiele die zweite Freigabe still weg.
+- **Lohn-Standard und Einzelrecht „Lohnfreigabe“ (S7, W52):** Die Einführung des Standards steht je Betrieb in den
+  Raumdaten (`einstellungen.lohnFreigabeStandard`) und kommt mit ihnen zurück; im Zustand ist nichts nachzuschreiben.
+  `CENTRIC_LOHN_FREIGABE_STANDARD_AB` muss wieder in der `.env` stehen (sonst wirkt keine Einführung). Einführungen und
+  Einzelrechte **nach** dem Sicherungsstand fehlen: aus `betrieb-protokoll.log` erneut ausführen — eine Einführung nur mit
+  mindestens einem Monat Vorankündigung, nie rückwirkend (Betriebshandbuch §4 (i)).
+  W52-Review: Eine nach dem Sicherungsstand eingeführte Einführung stellt der Betreiber mit ihrer **Quittung** und dem
+  ursprünglichen Wirkungsmonat wieder her (`POST /api/lohnfreigabe-standard { mandantId, wiederherstellen }`,
+  BETRIEBSHANDBUCH Abschnitt 4 (i)). Entzogene Einzelrechte und zurückgenommene Einführungen stehen im Widerrufbuch
+  `zustand/lohnfreigabe-widerruf.json` und leben nach dem Zurückspielen nicht wieder auf — den Zustand nie zurückspielen.
+- **Hostverlust (Einzelrecht „Lohnfreigabe“, W52 Nacharbeit 2):** Ist `zustand/` verloren (neuer Host), legt der Server
+  beim ersten Zugriff ein neues `lohnfreigabe-widerruf.json` mit **neuer Generation** an. Folge: **kein** gespeichertes
+  Einzelrecht wirkt mehr (fail-closed), auch wenn es in den zurückgespielten Raumdaten steht. Schritte:
+  1. Nach dem Start prüfen, dass `zustand/lohnfreigabe-widerruf.json` neu entstanden ist (Rechte 600).
+  2. Die Leitungen betroffener Betriebe informieren: Einzelrechte neu vergeben (`POST /api/lohnfreigabe-recht`; neue
+     Karenz von 14 Tagen, die Zugangsprüfung gilt wie immer).
+  3. Einführungen des Standards bleiben wirksam. Fehlt eine (nach dem Sicherungsstand eingeführt), zuerst in
+     `betrieb-protokoll.log` prüfen, dass sie danach **nicht** zurückgenommen wurde; erst dann mit Quittung und
+     `bestaetigt: true` wiederherstellen (`POST /api/lohnfreigabe-standard { mandantId, wiederherstellen, bestaetigt: true }`;
+     ohne Bestätigung 409 `STANDARD_BUCH_NEU`).
 - **Eingelöste Verlustfälle (Betriebsauflage O1, Kontowiederherstellung WR-3):** Wurde nach dem Sicherungsstand ein
   Verlustfall eingelöst, steht in der zurückgespielten Ablage wieder der **alte** zweite Faktor dieses Zugangscodes —
   das Geheimnis des verlorenen Geräts gilt wieder. Das Einlösen vermerkt jeden Fall außerhalb der Ablage

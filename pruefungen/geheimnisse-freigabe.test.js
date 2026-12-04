@@ -54,10 +54,12 @@ async function scan(eintraege, freigaben = FREIGABEN) {
 describe("Geheimnis-Werkzeug: Freigabe für Commit b8e67edd ist eng", () => {
   it("Eintrag existiert mit vollständigem SHA, genau dieser Datei, genau der PEM-Regel und Grund", () => {
     // Commit-gebundene Freigaben: genau diese Liste (jede weitere braucht hier einen Eintrag). 9ca6d3df: PR #537 (GATE-EW3),
-    // erfundener Prüfwert eines Negativtests, Folgecommit baut ihn zur Laufzeit.
+    // erfundener Prüfwert eines Negativtests, Folgecommit baut ihn zur Laufzeit. d140a56c: W6f, erfundene Testwerte
+    // (Pfeffer per Hash-Vergleich ≠ Produktion, RESEND_API_KEY produktiv nicht gesetzt; geprüft 04.12.2026).
     expect(FREIGABEN.filter((g) => g.commit).map((g) => `${g.commit}|${g.datei}|${g.regel}`)).toEqual([
       `${SHA}|${DATEI}|${PEM}`,
       "9ca6d3dff01a87d3e6e40d48eb58ec8ad6469bc4|pruefungen/workflow-patch-ew3.test.js|Zuweisung Geheimnis-Variable",
+      "d140a56c2692c31b5b149f8e5637be1d24a0f282|pruefungen/registrierung-bereit.test.js|Zuweisung Geheimnis-Variable",
     ]);
     const e = FREIGABEN.filter((g) => g.commit === SHA);
     expect(e).toHaveLength(1);

@@ -165,7 +165,7 @@ describe("Preis > 0 € nur in Zustand 5 — Rechner und Summen", () => {
   it("Fixture (alle Module „geplant“): Pakete zeigen „In Vorbereitung“ je Merkmal", () => {
     const an = Object.fromEntries(paketeAngebot(GEPLANT).map((p) => [p.id, p]));
     expect(an.sicherheit.inVorbereitung).toEqual(expect.arrayContaining(["Wachbuch"]));
-    expect(an.klinik.inVorbereitung.length).toBe(4);
+    expect(an.klinik.inVorbereitung.length).toBe(6);   // W54 (P-4): vier Klinik- und die zwei enthaltenen Pflegemodule
     expect(an.pflege.inVorbereitung.length).toBe(2);
     const ind = PAKETE_ROH.find((p) => p.id === "industrie");
     expect(inVorbereitungModule(ind, GEPLANT).map((x) => x.name).join(", ")).toMatch(/Anlagenbindung/);

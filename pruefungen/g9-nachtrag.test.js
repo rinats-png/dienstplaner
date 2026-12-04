@@ -135,7 +135,9 @@ describe("F1: kann() — nutzbar bei gebuchtem Paket, geplant nie", () => {
     const liste = lage(["pflege"]);
     expect(kannMerkmal({ pakete: ["pflege"] }, "bereichsplan", liste)).toBe(true);
     expect(kannMerkmal({ pakete: [] }, "bereichsplan", liste)).toBe(false);
-    expect(kannMerkmal({ pakete: ["klinik"] }, "bereichsplan", liste)).toBe(false);
+    /* W54 (P-4): Klinik enthält Pflege — mit Klinik gebucht ist das Pflegemodul ebenso nutzbar; ein fremdes Paket nicht. */
+    expect(kannMerkmal({ pakete: ["klinik"] }, "bereichsplan", liste)).toBe(true);
+    expect(kannMerkmal({ pakete: ["industrie"] }, "bereichsplan", liste)).toBe(false);
   });
 
   it("App.jsx und die Prüfanzeige benutzen genau diese Funktion", () => {
@@ -558,9 +560,10 @@ describe("Abrechnung nur mit Zustand 5 UND Abrechnungsgrund (Zustimmung oder Ver
       mandanten: [{ id: "m1", name: "Haus", einheiten: [{ id: "e1" }], dienstarten: [], personen: [{ id: "l1", vorname: "V", nachname: "N",
         rolle: "leitung", bereich: "ALLE", zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "ALLE" }], email: "l@x.de" }],
         abweichungen: {}, anfragen: [], nachrichten: [], notrufe: [], status: "aktiv", tarif: "pro", preisgestaltung: {}, pakete: ["pflege"],
-        selbstAngelegt: false }] };   // Nachtrag 2 (M1): Zustimmungen zählen nur für gebuchte Pakete
+        selbstAngelegt: false, preisversion: "2026-12-03", preisversionZustimmungen: [] }] };   // Nachtrag 2 (M1): Zustimmungen zählen nur für gebuchte Pakete
     const u = JSON.parse(JSON.stringify(alt));
-    u.mandanten[0].paketZustimmungen = [gut, { paket: "pflege" }];
+    /* W59 (Entscheidung 04.12.2026 11:00 Nr. 2): neue Buchungen nur unter der aktuellen Preisversion — Vertrag auf 2026-12-03, Pflege 39. */
+    u.mandanten[0].paketZustimmungen = [{ ...gut, preis: 39 }, { paket: "pflege" }];
     u.mandanten[0].paketGrundlage = { datum: "2026-12-01", von: "B" };
     const b = zusammenfuehren(alt, u, { rolle: "betreiber", person: null, betrieb: 0 }).mandanten[0];
     expect(b.paketZustimmungen).toHaveLength(1);

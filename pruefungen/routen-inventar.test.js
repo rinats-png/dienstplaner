@@ -44,12 +44,20 @@ export const INVENTAR = {
   "/api/zugaenge": ["pentest.mjs", "sicherheit-intern.test.js"],
   "/api/raum-loeschen": ["pentest.mjs"],
   "/api/zugaenge-uebersicht": ["rechte.mjs", "server.test.js", "si-p5-sonden.test.js"],
+  "/api/zugaenge-gemeinsam": ["w61-b3-2-zugangsuebergang.test.js"],   // B3-2 (Entscheidung 04.12. 11:00 Nr. 4): nur Leitung als Person, eigener Betrieb, nur lesend; alle anderen 403, ohne Sitzung 401
   "/api/zugang-sperren": ["rechte.mjs", "sitzungsbindung.test.js"],
   "/api/einladung": ["einladungen.test.js"],            // WP-18: Leitung stellt aus; Planung, Beschäftigte, Demo 403
   "/api/einladung/annehmen": ["einladungen.test.js"],   // WP-18: ohne Sitzung, einmalig
   "/api/einladung/liste": ["einladungen.test.js"],      // WP-18 (B2): nur Metadaten, nie das Token
   "/api/einladung/widerrufen": ["einladungen.test.js"], // WP-18 (B2): sperrt dauerhaft, Einlösen danach 410
   "/api/einladung/faktorcode": ["e16-zweifaktor-pflicht.test.js"], // E-16: Ersteinrichtungscode für ein Konto des Betriebs
+  "/api/vertretung/benennen": ["e7w-vertretung-http.test.js"],      // E7-W: Leitung benennt eine Vertretung (Schalter aus: 404)
+  "/api/vertretung/bestaetigen": ["e7w-vertretung-http.test.js"],   // E7-W: immer 409 — nur verifizierter Rückruf (Betreiberentscheidung 03.12. abends)
+  "/api/vertretung/widersprechen": ["e7w-vertretung-http.test.js"], // E7-W: jede Leitung des Betriebs; Betreiber 403
+  "/api/vertretung/rueckrufweg-hinterlegen": ["e7w-nr1-rueckruf.test.js"], // Nr. 1: nur der einzige Betreiber, frischer Code
+  "/api/vertretung/rueckrufweg-bestaetigen": ["e7w-nr1-rueckruf.test.js"],  // Nr. 1: Leitung des Betriebs, frische Bestätigung
+  "/api/vertretung/rueckruf-vermerken": ["e7w-nr1-rueckruf.test.js"],       // Nr. 1: Betreiber vermerkt den Rückruf
+  "/api/vertretung/gegenzeichnen": ["e7w-nr1-rueckruf.test.js"],            // Nr. 1: andere Leitung zeichnet gegen
   "/einladung": ["einladungen-oberflaeche.test.js"],    // WP-18 (B4): Einlöseseite, Referrer-Policy no-referrer
   "/api/bestand-anlegen": ["rechte.mjs"],
   "/api/demos": ["demozugang.mjs"],
@@ -68,6 +76,9 @@ export const INVENTAR = {
   "/api/wachbuch": ["wachbuch-endpunkt.test.js", "wachbuch-endpunkt-registry.test.js"],   // WB-1: nur anhängen; LT/PL/MA mit Posten am Tag; Modul „geplant“ → 403
   "/api/selbstauskunft-entscheiden": ["rollen-failclosed.test.js", "selbstauskunft.test.js"],   // WP-15
   "/api/bereichsprotokoll-archivieren": ["modul-bereichsplan-archiv.test.js", "modul-bereichsplan-archiv-sperre.test.js"],   // WP-19.4 E7: nur Leitung, frisch, nach Export (Prüfsumme); Entfernen gesperrt (423), solange ARCHIV_ENTFERNEN_FREIGEGEBEN nicht true
+  "/api/lohnfreigabe-recht": ["s7-person-lohnfreigabe.test.js"],   // S7, W52: Einzelrecht Lohnfreigabe nur durch die Leitung (Person, zweiter Faktor, frisch), nur mit Schalter (sonst 404)
+  "/api/lohnfreigabe-betreiberfreigabe": ["w59-lohnrecht-betreiber.test.js"],   // W59 (Entscheidung 04.12. 11:00 Nr. 1): Betreiberfreigabe des Einzelrechts bei genau einer Leitung; nur Betreiber, frischer Code, vermerkter Nachweis; nur mit Schalter (sonst 404)
+  "/api/lohnfreigabe-standard": ["s7-person-lohnfreigabe.test.js"],   // S7, W52: Einführung des Lohn-Standards je Betrieb nur durch den Betreiber (zweiter Faktor, frisch), ohne Umgebungswert 404
   "/api/preisversion": ["preise-wechselweg.test.js"],   // Preisentscheidung 03.12. P-7, W14 M-2: nur Betreiber (frisch), Zustimmung Pflicht, Servertag; alle anderen Rollen 403 ohne Orakel, ohne Sitzung 401
   "/api/planer-vorschlag": ["intelligence-planer-uebernahme-aktion.test.js"],     // WP-I7 Stufe 2: nur Leitung/Planung; Notschalter PLANER_AN aus → planer-nicht-freigegeben
   "/api/planer-uebernahme": ["intelligence-planer-uebernahme-aktion.test.js"],    // WP-I7 Stufe 2: Patch nur abweichungen, ein Schreiben, 409 bei Konflikt

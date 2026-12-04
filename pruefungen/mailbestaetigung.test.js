@@ -543,6 +543,36 @@ describe("Wächter (Befund §4.1): Zugangs- und Wiederherstellungsinformationen 
     expect(iC).toBeGreaterThan(iF);
   });
 
+  it("Vertretungsfall (E7-W, W53): Vertragsadresse nur über verlustbenachrichtigung.mjs, nur als bestätigte Kontoadresse im Betrieb, fester Text, gedrosselt", async () => {
+    const ohne = (t) => t.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
+    const zg = ohne(await readFile(path.join(WURZEL, "server/lib/kontowiederherstellung-zugang.mjs"), "utf8"));
+    expect(zg).not.toMatch(/\bsendeMail\b|post\.mjs/);                 // kein eigener Versand im Verlustweg
+    /* Die Adresse (Betreiberstamm `kontakt`) gilt nur, wenn vertragsKanal sie als bestätigte Kontoadresse findet. */
+    expect([...zg.matchAll(/verlustBenachrichtigen\(\s*([^,]+),/g)].map((x) => x[1]).sort())
+      .toEqual(["await kanaeleDesTraegers(store", "kanaele", "vertragsKanaele"]);   // Träger (Eröffnung, Einlösung), Vertragsadresse
+    expect([...zg.matchAll(/const vertragsKanaele = ([^;]+);/g)].map((x) => x[1].replace(/\s+/g, " ")))
+      .toEqual(["await vertragsKanal(store, { raum: t.raum, mandantId: t.mandantId, betrieb: t.betrieb }, vertragsAn)"]);
+    expect(zg).toMatch(/verlustBenachrichtigen\(vertragsKanaele, "vertretungsfall", r\.fall\)/);
+    /* Drosselung: nur nach der Bremse des Verlustwegs (je Zugang und Herkunft) und nach einer Eröffnung
+       (je Zugang höchstens ein offener Fall, nach Ablehnung gesperrt). */
+    const iB = zg.indexOf('bremsen("verlust"'), iE = zg.indexOf("await fallEroeffnen("), iV = zg.indexOf("vertragsKanal(store");
+    expect(iB).toBeGreaterThan(0);
+    expect(iE).toBeGreaterThan(iB);
+    expect(iV).toBeGreaterThan(iB);
+    expect(zg.indexOf('"vertretungsfall", r.fall')).toBeGreaterThan(iE);
+    const vb = ohne(await readFile(path.join(WURZEL, "server/lib/verlustbenachrichtigung.mjs"), "utf8"));
+    /* vertragsKanal liefert nur, was die Kontoprüfung (aktiv, bestätigt, nicht im Widerrufbuch) im Betrieb fand. */
+    const vk = vb.slice(vb.indexOf("export async function vertragsKanal"), vb.indexOf("\n}\n", vb.indexOf("export async function vertragsKanal")));
+    expect(vk).toMatch(/await bestaetigteAdressen\(store, t\)/);
+    expect(vk).toMatch(/\.filter\(\(a\) => a\.trim\(\)\.toLowerCase\(\) === soll\)/);
+    expect(vk).not.toMatch(/\bmail\(|sendeMail|push:\s*(?!null\b)\S/);
+    const { verlustNachricht } = await import("../server/lib/verlustbenachrichtigung.mjs");
+    const n = verlustNachricht("vertretungsfall", "F-AAAAAAAAAAAAAAAA");
+    for (const t of [n.titel, n.text, n.push]) expect(t).not.toMatch(/https?:\/\/|#token=|otpauth:|\/zuruecksetzen|[A-Z0-9]{4}-[A-Z0-9]{4}-/);
+    expect(n.titel).not.toMatch(/[\r\n]/);
+    expect(n.text).toContain("F-AAAAAAAAAAAAAAAA");
+  });
+
   it("funktionen/kontakt.mjs (E-10): nur an das eigene Postfach, Kopfzeile nur aus geprüften Einzeilern, gedrosselt, kein Geheimnis", async () => {
     const kt = await readFile(path.join(WURZEL, "server/funktionen/kontakt.mjs"), "utf8");
     const ktCode = kt.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");

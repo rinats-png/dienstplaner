@@ -635,8 +635,18 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
     **Fenster:** Die Schichtfolge ist ohne Ende sichtbar. Geprüft werden 13 Monate ab dem laufenden
     (`ENTWURF_MONATE_HOECHSTENS`). Im Fenster erweitert der Server den Horizont selbst bis zum letzten Monat, in dem heute
     jemand einen Dienst sieht. Eine Einteilung jenseits des Fensters oder ein sichtbarer Dienst im ersten Monat danach
-    sperrt die Bestätigung (`horizont-grenze`, fail-closed). Damit ist ein Betrieb ohne Planfreigabe mit Schichtfolge ohne
-    Ende heute nicht migrierbar — Betreiberfrage „Fenster“ unten.
+    sperrte bis W33 die Bestätigung (`horizont-grenze`, fail-closed).
+    **Nachtrag W50 (Betreiberentscheidung 04.12.2026 Nr. 5):** (a) Jenseits des Fensters jetzt ein Hinweis statt einer
+    Sperre: `hinweis: { code: "jenseits-fenster", ab, monate }`. Die Bestätigung muss ihn mit `jenseits` (genau die
+    gesehenen Monate) quittieren; fehlt die Quittung, kommt 409 `hinweis-unbestaetigt`, weicht sie ab, kommt
+    `trockenlauf-geaendert`. Jenseits des Fensters legt die Migration weder Version noch Freigabe noch Mitteilung an.
+    Diese Monate sind danach Entwurf und werden nur über den gewöhnlichen, geprüften Veröffentlichungsweg sichtbar. Vor
+    dem laufenden Monat ändert sie nichts. Der Vermerk `migration.jenseits` und der Verlauf halten die Quittung. Andere
+    Sperren (`nicht-aktiv`, `schon-migriert`) bleiben.
+    (b) „Version > 1“ heißt eine weitere Version nach der Migration, so gebaut. Auch eine spätere Veröffentlichung
+    jenseits des Fensters schließt den Rückweg (`rueckweg-zu`).
+    (c) Nachweis → Aktivierung → Migration, so gebaut (`nicht-aktiv` ohne A-4).
+    Tests: `entwuerfe-p18-11m-migration.test.js`, Block „Nr. 5“. Mutation „Quittung entfernt“: 2 Tests rot.
   - b) Mit `bestaetigt: true` und genau den gesehenen `monate` (sonst `trockenlauf-geaendert`): nur im aktivierten Betrieb
     (A-4), Leitung mit Person und zweitem Faktor (Rechte wie A-4), frische Sitzung. Je Monat `migrationVermerken`, keine
     Mitteilung; 3.3 setzt `planFreigabePflicht`; Vermerk `einstellungen.entwurfsmodell.migration` (Serverfeld wie die
@@ -797,6 +807,37 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
     Entwurfstag bleibt, die Dienstart des Entwurfs erscheint nicht, und an einem veröffentlicht freien Tag kommt kein Dienst hinzu.
     Mutationsprobe (nicht committet): Liest `kalenderfeed.mjs` die Entwurfszelle vor `dienstAm`, sind 5 von 5 Tests rot. Überlagert
     `funktionen/kalender.mjs` die Entwurfszellen vor `feedTermine`, ist der Handler-Test rot (1 von 5). Zurückgesetzt sind alle grün.
+  - **Stand W49 (2026-12-04): E2E wieder aufgenommen nach Betreiberentscheidung 04.12.2026 Nr. 3.**
+    - Kein Weg ohne Haken: `ENTWURFSMODELL_AN` ist eine Konstante im Code (Gate G3) und keine Umgebungsvariable. Über die
+      Server-Umgebung des Testservers lässt sie sich deshalb nicht setzen. Eine Umgebungsvariable einzuführen hieße, einen
+      Einschaltweg im Produktionscode zu schaffen. Das wäre gegen H-33 und Nr. 3.
+    - Zurückgeholt ist die Testumgebung aus 21359020/c22ef58c unverändert: Haken, Einstieg, Vite-Testbau, fünfter Testserver,
+      Seed-Kindprozess, `pruefungen/e2e-entwurf-testumgebung.test.js` und `pruefung:e2e-flaechen`.
+    - W-1: `ERLAUBTE_HAKEN` hat genau diesen einen weiteren Eintrag, mit denselben Text- und Mutationsprüfungen wie der Modul-Haken.
+    - Neu G in `e2e-entwurf-testumgebung.test.js`:
+      - Bild, `.dockerignore`, `vite.config.js`, Skripte, Workflows und Deploy mit Negativ- und Mutationsnachweis.
+      - Keine Aktivierung durch Anfragen: Der Schalter liest keine Umgebung, kein Produktionscode lädt `e2e/`, der Einstieg
+        exportiert nichts, der Haken bietet nur `load`.
+    - Dockerfile und `.dockerignore` sind unverändert.
+    - Lauf: `npx playwright test e2e/entwurfsmodell-ablauf.spec.mjs --trace off` → 9/9 grün (1024x768), die übrigen 63 Projektläufe
+      wie vorgesehen übersprungen. Ohne Testumgebung (fremder Container) bleibt die Spec übersprungen (`test.skip(!U, …)`).
+    - Warum keine Wegwerfkopie von `server/` mit geänderter Zeile: Sie käme im Server ohne Lade-Haken aus. Sie brächte aber eigene
+      Risiken mit:
+      - Geänderter Servercode läge als Datei auf der Platte.
+      - Die Kopie bräuchte eine Verknüpfung auf `node_modules`.
+      - Geprüft würde nicht mehr die Datei aus dem Repository an ihrem Ort.
+      - Für den Testbau der Oberfläche bliebe ohnehin ein eigener Austausch nötig, das Vite-Plugin.
+
+      Nr. 3 erlaubt ausdrücklich den eng begrenzten Haken mit Wächtern. Die Kopie wäre daher nicht klar besser, wir haben sie nicht
+      gewählt.
+    - Review W49:
+      - W-1 ist jetzt EINE Regel (`ladewegeFunde`) über alle Ladewege in `e2e/` und `playwright.config.mjs`. Dazu gehören `register(`,
+        `module.register`, `registerHooks`, `--loader`, `--experimental-loader`, `--import`, `NODE_OPTIONS`, `execArgv` und
+        `register` aus `node:module`. Geprüft wird gegen die Positivlisten `ERLAUBTE_HAKEN` und `ERLAUBTE_VORLAEUFE`.
+      - Der Entwurfs-Haken hat ebenfalls eine Regel (`entwurfHakenFunde`) mit exaktem Zielvergleich in `istSchalterModul`.
+      - Echte Prüfung und Mutationsproben benutzen dieselbe Funktion. Echte Mutationen vor der Korrektur: Eine Datei in `e2e/`
+        mit `registerHooks` (M3) oder mit `--loader` (M4) sowie `endsWith` in `istSchalterModul` waren im alten Wächter grün und
+        sind im neuen rot.
 
 ### Daneben: B-3 personengebundene Zugänge (WP-18/WP-44) — 4–8 PT
 
@@ -809,8 +850,8 @@ B3-1 Inventur, B3-2 Hinweis und Assistent, B3-3 Selbststart ohne personenlosen P
 |---|---|---|
 | B3-1 Inventur | gebaut, lesend, ohne Schalter (nur Betreiber). `/lage` trägt `zugangsinventur`: Zugangscodes ohne Person je Raum/Betriebskennung und Rolle, offene Erstanmeldecodes getrennt; Demo, gesperrt, abgelaufen, Betreiber, Sicherung nur als Zahl. Keine Codes, Prüfsummen, Namen, Personenkennungen. Kein neuer Weg. | `server/lib/zugangsinventur.mjs`, `pruefungen/b3-1-zugangsinventur.test.js` (Betreiber 200; Leitung, Planung, Beschäftigte, Betriebsrat, fremde Leitung, Code ohne Person 403; ohne Sitzung 401; Konten unverändert) |
 | B3-3 Selbststart | gebaut hinter `CENTRIC_SELBSTSTART_PERSONENGEBUNDEN` (Vorgabe aus, RELEASE-SCHALTER `schalter-aus`). An: nur der Leitungscode, an die Leitungsperson gebunden; keine Planungs- oder Zusatzcodes; Antwort `einladen: true` mit Hinweis. Aus: unverändert. Bestehende Codes bleiben gültig. Oberfläche (`src/main.jsx`) noch nicht angepasst: Rollenauswahl bleibt sichtbar, Hinweis wird nicht gezeigt (keine Designreferenz). | `pruefungen/b3-3-selbststart-personengebunden.test.js` |
-| B3-2 Hinweis und Assistent | offen. Für die Oberfläche fehlt eine Designreferenz unter `design/`; Sperren eines gemeinsamen Codes durch die Leitung gibt es schon (`/api/zugang-sperren`), Einladungen ebenso (WP-18). Fehlt: eine Leseansicht der eigenen Codes ohne Person für die Leitung und der Assistent. | — |
-| B3-4 Übergang 60 Tage | offen. Die neuen Wege (Veröffentlichen, Sofortweg, Entwurf, Planer-Übernahme) verlangen schon heute eine aktive Person (`benutzerkennung-fehlt`); was am Tag 61 zusätzlich gelten soll, ist offen (Frage an den Betreiber). | — |
+| B3-2 Hinweis und Assistent | gebaut (W61, Betreiberentscheidung 04.12.2026 11:00 Nr. 4: nach den Mustern der Betriebslage). Leseansicht `GET /api/zugaenge-gemeinsam` (nur Leitung als Person, eigener Betrieb, nur lesend): gemeinsame Codes mit gekürzter Kennung, Rolle, Art, Tag; Übergangstag und „fällig ab“ (Tag 61, Berliner Kalendertag). Karte „Gemeinsame Zugangscodes“ im Personalbereich (Card, CardHead, Kennzahlen, Pill — keine neuen Bausteine), sichtbar nur mit aktivem Übergang (Entwurfsmodell aktiviert, heute dunkel) und mindestens einem gemeinsamen Code. Schritte über die vorhandenen Wege: Person hinzufügen/öffnen, Einladung (WP-18, Code je Person beim Einlösen), Sperren (`/api/zugang-sperren`, nur nach Rückfrage). Keine automatische Sperrung oder Änderung. | `server/lib/b3-assistent.mjs`, `src/ansichten/zugangsuebergang.jsx`, `pruefungen/w61-b3-2-zugangsuebergang.test.js` |
+| B3-4 Übergang 60 Tage | gebaut (W57, Entscheidung 04.12. Nr. 6). (a) Eine Sitzung aus einem Platzhaltercode trägt `platzhalter: true` (Anmeldung mit Code); Veröffentlichen, Sofortweg, Entwurf, Planer-Übernahme, Aktivierung und Migration werten sie wie ohne Person (`lib/platzhalter.mjs`). (b) Ab Tag 61 nach `einstellungen.entwurfsmodell.am`: Mitteilung `zugangUebergang` an jede aktive Leitung (nur App, einmal, Aufräumtakt) und `uebergang { tag, faellig }` je Betrieb in der Inventur (`/lage`); kein Entzug, kein neuer Weg (`lib/b3-uebergang.mjs`). Nachtrag (Opus-Nachprüfung W57): Tag = Kalendertag Europe/Berlin; einmalig über die Marke `entwurfsmodell.uebergangGemeldet { am, fuer }`; `quelle` vom Server. E-13-Bestätigung nur personengebunden (Platzhalter/ohne Person 403, keine Eigenbestätigung, keine Aufgabe an Platzhalterpersonen); Korrektur- und Selbstauskunftsentscheidung aus einer Platzhaltersitzung 403 `platzhalter-zugang`. **Offene Entscheidung:** Monatsabschluss aus einer Platzhaltersitzung bleibt erlaubt (Selbststart-Betriebe schließen mit dem Platzhaltercode der Planung ab; eine Sperre änderte ihr Verhalten) und wird nur im Protokoll vermerkt. | `pruefungen/w57-b3-platzhalter.test.js` |
 
 Hinweis: Auf `acc45/steuerung-archiv` bindet der Selbststart schon seit W1-L1 (`a45a5582`) jeden Code an eine
 Platzhalterperson („Planung“, „Beschäftigte“ …); auf `main` entsteht der Planungscode noch mit `person: null`. Ein
@@ -821,7 +862,7 @@ gesetzt (`platzhalterZugang`, `server/lib/zugangsinventur.mjs`). Die Person selb
 Ist-Zustand (`pruefungen/b3-platzhalter-p18-wege-ist.test.js`, nur lesend): Veröffentlichen, Sofortweg, Entwurf und
 Planer-Übernahme lassen einen Platzhaltercode als personengebunden durch (die Prüfung fragt nur „aktive Person des
 Betriebs“); ein Code ohne Person bekommt `benutzerkennung-fehlt`. Für die Migration-Bestätigung gibt es noch keinen Weg.
-Möglicher Fix nach Entscheidung: `selbststartPersonen` setzt `platzhalter: true` an der Person (gelöscht beim Umbenennen
+Umgesetzt in W57 (B3-4) über ein Merkmal an der Sitzung statt an der Person. Damaliger Vorschlag: `selbststartPersonen` setzt `platzhalter: true` an der Person (gelöscht beim Umbenennen
 oder bei einer Einladung), und `aktivePerson`/`entwurfVorbereiten`/`imBetrieb` werten eine solche Person als fehlend.
 
 ## 3. Reihenfolge und Parallelität

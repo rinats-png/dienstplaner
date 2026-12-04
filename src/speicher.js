@@ -2004,10 +2004,12 @@ export async function krankmeldung(aktion, angaben) {
   return d;
 }
 
-export async function stempelKorrektur(personId, datum, start, ende, grund, pause) {
+/* W56 D-2: `zweiterAbschnitt` (geteilter Dienst) — { start, ende } ersetzt, null entfernt, undefined lässt ihn, wie er ist. */
+export async function stempelKorrektur(personId, datum, start, ende, grund, pause, zweiterAbschnitt) {
   const a = await fetch("/api/stempel-korrektur", { method: "POST", headers: kopf(),
     body: JSON.stringify({ personId, datum, start, ende, grund: grund || "",
-      ...(pause === undefined || pause === null || pause === "" ? {} : { pause: Number(pause) }) }) });
+      ...(pause === undefined || pause === null || pause === "" ? {} : { pause: Number(pause) }),
+      ...(zweiterAbschnitt === undefined ? {} : { zweiterAbschnitt }) }) });
   let d = {};
   try { d = await a.json(); } catch { /* keine Antwort */ }
   if (!a.ok) throw new Error(d.text || d.fehler || "Die Korrektur ließ sich nicht speichern.");
@@ -2214,6 +2216,15 @@ export async function faktorcodeAusstellen(personId, bestaetigung) {
   const d = await a.json().catch(() => ({}));
   if (!a.ok) throw Object.assign(new Error(d.fehler || "Der Code konnte nicht ausgestellt werden."),
     { status: a.status, bestaetigung: d.bestaetigung || null });
+  return d;
+}
+
+/* B3-2 (Entscheidung 04.12.2026 11:00 Nr. 4): gemeinsame Zugangscodes des eigenen Betriebs — nur lesend, nur die Leitung.
+   Antwort { codes: [{ kennung, rolle, art, person?, seit }], uebergang: { tag, frist, faellig, faelligAb } | null }. */
+export async function gemeinsameZugaenge() {
+  const a = await fetch("/api/zugaenge-gemeinsam", { headers: kopf() });
+  const d = await a.json().catch(() => ({}));
+  if (!a.ok) { const f = new Error(d.fehler || "Die gemeinsamen Zugangscodes konnten nicht geladen werden."); f.status = a.status; throw f; }
   return d;
 }
 

@@ -1010,7 +1010,8 @@ const schichtAnfragen = (w, ctx) => {
 const schichtErfassung = (w, ctx) => objektFilter(w, (k, v) => {
   const u = umfangImZeitraum(ctx, schluesselPerson(k), schluesselTag(k));
   if (u === "eigen") return v;
-  if (u === "bereich") return nimm(v, ["start", "ende", "bestaetigt", "pause", "ungeplant"]);
+  /* W56 D-2: der zweite Abschnitt eines geteilten Dienstes sind Zeiten wie Beginn und Ende (kein Freitext). */
+  if (u === "bereich") return nimm(v, ["start", "ende", "bestaetigt", "pause", "ungeplant", "zweiterAbschnitt"]);
   return undefined;
 });
 /* Eingefrorenes Ist (WP-16, Review H1): wie die Erfassung — eigene Tage ganz, im Bereich an genau diesem Tag;

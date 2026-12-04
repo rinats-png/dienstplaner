@@ -101,7 +101,7 @@ describe("G9 — Pakete werben nur mit Nutzbarem; Module „in Vorbereitung“",
     /* Nachtrag 04.12.2026 (Betreiberentscheidung Nr. 13): Sicherheit 5 → 3 Merkmale, ohne geofence/sperreEigen (kein Paketinhalt:
        Standortprüfung für jeden Betrieb, eigene Vorgaben in jeder Stufe). Preise unverändert. */
     expect(PAKETE.filter((p) => !p.pflicht).map((p) => [p.id, p.aufpreis, p.merkmale.length])).toEqual([
-      ["sicherheit", 79, 3], ["pflege", 39, 4], ["klinik", 129, 6], ["industrie", 59, 3]]);   // Betreiberentscheidung 03.12.2026 P-4: Pflege 39 € (Preisquelle server/lib/preise.mjs, Version 2026-12-03); Version 2026-11-24 (Pflege 89 €) bleibt für Bestände
+      ["sicherheit", 79, 3], ["pflege", 39, 4], ["klinik", 129, 8], ["industrie", 59, 3]]);   // W54 (P-4): Klinik + 2 enthaltene Pflegemerkmale, Preis unverändert   // Betreiberentscheidung 03.12.2026 P-4: Pflege 39 € (Preisquelle server/lib/preise.mjs, Version 2026-12-03); Version 2026-11-24 (Pflege 89 €) bleibt für Bestände
   });
 });
 

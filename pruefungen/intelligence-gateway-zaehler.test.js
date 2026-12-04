@@ -209,7 +209,9 @@ describe("Limits mit Persistenz", () => {
       const alarme = [];
       const gw = erzeugeGateway({ ...KOSTEN_TEST, anbieter, ladeBestand: () => bestand(), schluesselbund: schluesselbundTest(), registry: registryTest(), versionen: VERSIONEN, limits,
         audit: erzeugeAudit({ senke: () => {} }), schalter: { prozess: () => "an", laufzeit: () => "an" }, betriebAktiv: () => true, funktionenFreigegeben: ["F1", "F2"],
-        faktenquelle: vollQuelle, alarmHaken: o.alarmHaken || ((a) => alarme.push(a)), zeiten: { stufeMs: 250, deadlineMs: 2000, maxWiederholungen: 0, minRestMs: 0 } });
+        /* Vorgabefristen großzügig (wie intelligence-gateway-kern, 45ced93a): Der Gateway misst mit echter Uhr; 250 ms je Stufe
+           konnten unter Volllast reißen. Tests, die Zeitüberschreitung prüfen, setzen ihre Fristen selbst. */
+        faktenquelle: vollQuelle, alarmHaken: o.alarmHaken || ((a) => alarme.push(a)), zeiten: { stufeMs: 5000, deadlineMs: 20000, maxWiederholungen: 0, minRestMs: 0 } });
       return { gw, anbieter, limits, z, alarme };
     };
     const anf = (f, von = "2026-11-01") => ({ funktion: f, eingabe: { zeitraum: { von, bis: ZR.bis } } });

@@ -109,19 +109,23 @@ export function dauer(d) {
 export const NACHT_VON = 23 * 60;
 export const NACHT_BIS = 6 * 60;
 
-/** Minuten eines Dienstes, die in die Nachtzeit fallen. */
+/** Minuten eines Dienstes, die in die Nachtzeit fallen. Ein geteilter Dienst zählt beide Abschnitte (§ 6, W56 Review Nr. 6). */
 export function nachtMinuten(d) {
   const s = toMin(d.start);
   let e = toMin(d.ende);
   if (e <= s) e += 1440;
-  let summe = 0;
   /* Zwei Abschnitte, weil die Nachtzeit über Mitternacht läuft: 23–24 Uhr
      des Vortags reicht als 1380–1440 herein, 0–6 Uhr als 0–360, und für
      Dienste, die über Mitternacht gehen, noch einmal 1440+ */
-  for (const [a, b] of [[0, NACHT_BIS], [NACHT_VON, 1440 + NACHT_BIS], [1440 + NACHT_VON, 2880]]) {
-    summe += Math.max(0, Math.min(e, b) - Math.max(s, a));
-  }
-  return Math.min(summe, e - s);
+  const im = (von, bis) => {
+    let summe = 0;
+    for (const [a, b] of [[0, NACHT_BIS], [NACHT_VON, 1440 + NACHT_BIS], [1440 + NACHT_VON, 2880]]) {
+      summe += Math.max(0, Math.min(bis, b) - Math.max(von, a));
+    }
+    return Math.min(summe, bis - von);
+  };
+  const z = zweiterAbschnittLage(d);
+  return im(s, e) + (z ? im(z.von, z.bis) : 0);
 }
 
 /* Nachtfenster des Betriebs (Einstellungen nachtVon/nachtBis, Schwelle
@@ -145,6 +149,9 @@ export function nachtAnteil(d, einst) {
   const fenster2 = [[0, bis], [von, 1440], [1440, 1440 + bis], [1440 + von, 2880]];
   let sum = 0;
   for (const [a, b] of fenster2) sum += Math.max(0, Math.min(e, b) - Math.max(s, a));
+  /* Geteilter Dienst (§ 6, W56 Review Nr. 6): auch der zweite Abschnitt, auf derselben Achse ab Mitternacht des Diensttags. */
+  const z = zweiterAbschnittLage(d);
+  if (z) for (const [a, b] of fenster2) sum += Math.max(0, Math.min(z.bis, b) - Math.max(z.von, a));
   return Math.round(sum / 60 * 100) / 100;
 }
 

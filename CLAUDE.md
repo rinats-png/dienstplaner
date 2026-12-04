@@ -30,7 +30,10 @@ Projektinformationen. Aufträge kommen im Gespräch; der laufende Betreiberauftr
 - Der Container läuft nicht privilegiert (`user 1000:1000`, read-only, `cap_drop ALL`); Daten `./data`, Zustand `./zustand` (nie in die Sicherung zurückspielen).
 - Der Server liest Schalter bei jeder Anfrage, nicht beim Start; Änderungen an der `.env` brauchen eine Neuerzeugung des Containers.
 - Viele Tests pinnen Zeilen-/Hashstände von UI-Dateien (`pruefungen/v4-3b-*.test.js`); Änderungen an `src/main.jsx` und `src/betreiber-2fa.jsx` ziehen diese Pins nach.
-- `inventur-*`, `import-schicht*` und `intelligence-*` schlugen in einer Cloud-Umgebung unabhängig von Änderungen fehl; auf dem Lenovo (WSL2) laufen sie grün.
+- `inventur-*` und `import-schicht*` schlugen in einer Cloud-Umgebung unabhängig von Änderungen fehl; auf dem Lenovo (WSL2) laufen sie grün.
+- `intelligence-*`: Unter Last rissen die Vorgabefristen der Testhilfen (250 ms je Stufe, echte Uhr). Seit W48 gelten 5000/20000 ms;
+  Tests, die eine Zeitüberschreitung prüfen, setzen ihre Fristen selbst. Unter Last grün: 88 Dateien, `--maxWorkers=2`, neben einer
+  zweiten Vitest-Gruppe auf WSL2.
 
 ## Sicherheit
 - Mandantentrennung, Rollen- und Rechtemodell (`RECHTEMATRIX.md`, `server/lib/rechte.mjs`, `sicht.mjs`); Autorisierung immer serverseitig.

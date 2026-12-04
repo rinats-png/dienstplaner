@@ -61,11 +61,13 @@ export const MODUL_OBERFLAECHEN = Object.freeze([
     ansicht: (k) => h(Fragment, null,
       h(PostenUebersicht, { m: k.m, datum: k.datum, dienstId: k.dienstId, personenImDienst: k.personenImDienst }),
       h(PostenErgaenzung, { k })) },
-  /* Darunter das Eintragen über den eigenen Schreibweg (WB-1, wachbuch-eintrag.js) — nur für berechtigte, eingeteilte Personen. */
+  /* Darunter das Eintragen über den eigenen Schreibweg (WB-1, wachbuch-eintrag.js) — nur für berechtigte, eingeteilte Personen.
+     W56 W5-b (Review Nr. 4): darunter die Moduleinstellungen (Kontrollintervall; parameter-pflege.js, ändern nur org.edit). */
   { modul: "wachbuch", ort: "tag", titel: "Wachbuch",
     ansicht: (k) => h(Fragment, null,
       h(WachbuchTagesVoll, { m: k.m, datum: k.datum, zugriff: k.wachbuchZugriff || "keiner", person: k.person || null, eigeneEinheit: k.eigeneEinheit || null }),
-      h(WachbuchEintrag, { k })) },
+      h(WachbuchEintrag, { k }),
+      h(ModulParameterPflege, { k, modul: "wachbuch" })) },
   /* Darunter die Ausgabe als CSV für Objekt und Zeitraum (objektbericht-ausgabe.js, O4 b) — nur Planung und Leitung, nur bei wirkendem Modul. */
   { modul: "objektbericht", ort: "betrieb", titel: "Objektbericht (Vorschau)",
     ansicht: (k) => h(Fragment, null,
