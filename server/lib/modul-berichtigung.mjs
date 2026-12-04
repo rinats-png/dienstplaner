@@ -28,7 +28,7 @@
    Rein: keine Ablage, keine Uhr, keine Umgebung (der Schalter kommt als Angabe).
    ========================================================================== */
 import { BRANCHENMODULE, modulVon, modulNurLesen, AKTENZEICHEN_MUSTER } from "./branchenmodule.mjs";
-import { monatAbgeschlossen } from "./monatsabschluss.mjs";
+import { monatAbgeschlossen } from "./monatsabschluss-stand.mjs";   // W93: Blattmodul, kein Zyklus über aufbewahrung
 import { postenZusammen } from "./modul-posten.mjs";
 
 export const BERICHTIGUNG_FELD = "modulBerichtigungen";

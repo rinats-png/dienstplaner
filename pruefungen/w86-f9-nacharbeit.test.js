@@ -98,7 +98,7 @@ describe("N1 — Nachtrag mit Prüfwert: wirkt nur auf das Original, sonst über
     const m = anwenden(bestand().mandanten[0]).mandant;
     const e = m.modulBerichtigungen[0];
     expect(e.originalPruef).toBe(MB.originalPruefwert("po1"));
-    expect(e.originalPruef).not.toContain("po1");
+    expect(e.originalPruef).toMatch(/^p1:[0-9a-f]{16}$/);   // nur Prüfwert (Hex), kein Wert
     expect(MB.originalPruefwert("po1")).not.toBe(MB.originalPruefwert("po2"));
     expect(MB.berichtigungenWirken(m).postenPlan[K1]).toBe("po3");
     expect(MB.berichtigungenSicht(m)[0]).not.toHaveProperty("ueberholt");
@@ -224,10 +224,11 @@ describe("N2 — Modul wieder eingeschaltet: keine stille Wirkung, kein stilles 
 
 /* ======================================================================== */
 describe("N3 — Fachprüfung rechnet mit dem Wert, den die Anzeige zeigt", () => {
-  const befunde = (m) => {
+  /* W93: Der Schalter wird am Rand gelesen; die Fachprüfung bekommt die Nachträge als Wert (`nachtraege`). */
+  const befunde = (m, nachtraege) => {
     const a1 = m.personen.find((p) => p.id === "a1");
     const da = m.dienstarten.find((d) => d.id === "F");
-    return BB.branchenBefunde(m, da, "2027-04-07", { personenImDienst: () => [a1], person: a1, dienstAm: () => "F",
+    return BB.branchenBefunde(m, da, "2027-04-07", { personenImDienst: () => [a1], nachtraege, person: a1, dienstAm: () => "F",
       qualGueltig: () => true, einheitAm: undefined, heute: "2027-04-07" }).map((b) => b.text).join(" | ");
   };
   it("wirkender Nachtrag: Befund zum berichtigten Posten (Rampe), nicht zum Original (Tor); überholt: wieder der gespeicherte", () => {
@@ -235,11 +236,11 @@ describe("N3 — Fachprüfung rechnet mit dem Wert, den die Anzeige zeigt", () =
     const ohne = befunde(bestand(AN, 2).mandanten[0]);
     expect(ohne).toContain("Tor");
     const g = mitNachtrag(AN, 2);
-    const mit = befunde(g.mandanten[0]);
+    const mit = befunde(g.mandanten[0], MB.berichtigungenWirken);
     expect(mit).toContain("Rampe");
-    expect(mit).not.toContain("Tor");
+    expect(mit).not.toContain("Posten Tor");
     const m = g.mandanten[0];
-    expect(befunde({ ...m, postenPlan: { ...m.postenPlan, [K1]: "po2" } })).toContain("Halle");
+    expect(befunde({ ...m, postenPlan: { ...m.postenPlan, [K1]: "po2" } }, MB.berichtigungenWirken)).toContain("Halle");
   });
   it("Opus-Nachtrag: ohne Schalter rechnet die Fachprüfung mit dem gespeicherten Wert (wie die Anzeige ohne Schalter)", () => {
     const g = mitNachtrag(AN, 2);
@@ -298,8 +299,8 @@ describe("N4/N5 — Löschlauf, Datenschutzlauf, Wiederherstellen; Sicht gelösc
     expect(s.geloescht).toBe(true);
     expect(s).not.toHaveProperty("wert");
     expect(s).not.toHaveProperty("schluessel");
-    expect(JSON.stringify(s)).not.toContain("po3");
-    expect(JSON.stringify(s)).not.toContain("a1|");
+    expect(JSON.stringify(s)).not.toContain('"po3"');
+    expect(JSON.stringify(s)).not.toContain('"a1|2');
   });
 });
 

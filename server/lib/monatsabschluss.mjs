@@ -72,6 +72,9 @@ import { IST_EINGEFROREN, istEinfrieren, istAbweichungen, zuschlagAbweichungen, 
   ohneEintrittPrueffaelle, OHNE_EINTRITT_TEXT, abschlussLuecken } from "./isteinfrieren.mjs";
 import { abschlussPersonenRaeumen } from "./aufbewahrung.mjs";
 import { ketteAn } from "./kette.mjs";
+/* W93: Lesender Stand des Abschlusses als Blattmodul (kein Importzyklus über modul-berichtigung.mjs); hier weiter exportiert. */
+import { MONAT, ABSCHLUSS_FELD, monatVon, abschlussEintrag, monatAbgeschlossen } from "./monatsabschluss-stand.mjs";
+export { MONAT, ABSCHLUSS_FELD, monatVon, abschlussEintrag, monatAbgeschlossen };
 /** W52: dieselbe Person — mit Einzelrecht-Schalter auch eine zweite Identität (gleiche Personalnummer). */
 /* Drift-Wächter (intelligence-rechenpool-planer, -planer-projektion): Dieses Modul liegt in der Rechenkette des Planers und
    darf weder schalter.mjs noch lohnfreigabe-person.mjs importieren. Die Identitätsprüfung des Einzelrechts (S7, W52; nur mit
@@ -140,7 +143,6 @@ export function sha256Hex(text) {
   return [...h].map((x) => x.toString(16).padStart(8, "0")).join("");
 }
 
-export const MONAT = /^\d{4}-(0[1-9]|1[0-2])$/;
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
 export const UNGUELTIGER_MONAT = "UNGUELTIGER_MONAT";
 
@@ -166,7 +168,6 @@ function monatEingangFehler(monat, art, bestand = null) {
   if (art === "verwerfen" && bestand && abschlussEintrag(bestand, monat)) return null;
   return { status: 422, grund: "Kein gültiger Monat (Jahr 2000 bis 2999).", code: UNGUELTIGER_MONAT };
 }
-export const ABSCHLUSS_FELD = "monatsabschluss";
 export const MONAT_ABGESCHLOSSEN = "MONAT_ABGESCHLOSSEN";
 /** Wiederöffnen nach bestätigtem Lohnexport: abgelehnt, Korrektur nur über den Revisionsprozess (WP-16c). */
 export const KORREKTUR_ERFORDERLICH = "KORREKTUR_ERFORDERLICH";
@@ -260,13 +261,6 @@ function gleichWert(a, b) {
 }
 const MONATSNAMEN = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
 
-/** "JJJJ-MM" eines Tages oder Monats — sonst null. */
-export function monatVon(x) {
-  const s = String(x ?? "");
-  if (MONAT.test(s)) return s;
-  if (TAG.test(s) && MONAT.test(s.slice(0, 7))) return s.slice(0, 7);
-  return null;
-}
 /** Lesbarer Monat: „Oktober 2026". */
 export const monatText = (monat) => (MONAT.test(String(monat))
   ? `${MONATSNAMEN[Number(monat.slice(5, 7)) - 1]} ${monat.slice(0, 4)}` : String(monat));
@@ -279,20 +273,6 @@ const imMonat = (k, monat) => {
   return i >= 0 && s.startsWith(monat, i + 1) && monatDesSchluessels(s) === monat;
 };
 
-/** Der gespeicherte Eintrag eines Monats — oder null. */
-export function abschlussEintrag(m, monat) {
-  const a = m && objekt(m[ABSCHLUSS_FELD]) ? m[ABSCHLUSS_FELD] : null;
-  const e = a && MONAT.test(String(monat)) ? a[monat] : null;
-  return objekt(e) ? e : null;
-}
-
-/** Ist der Monat dieses Tages (oder dieser Monat) abgeschlossen? */
-export function monatAbgeschlossen(m, tagOderMonat) {
-  const mon = monatVon(tagOderMonat);
-  if (!mon) return false;
-  const e = abschlussEintrag(m, mon);
-  return !!e && e.abgeschlossen === true;
-}
 
 /** Alle abgeschlossenen Monate des Betriebs. */
 export function abgeschlosseneMonate(m) {

@@ -29,22 +29,22 @@ import { maschinenqualBefunde } from "./modul-maschinenqual.mjs";
 import { geteilterdienstBefunde } from "./modul-geteilterdienst.mjs";
 import { postenBefunde } from "./modul-posten.mjs";
 import { bereichsplanBefunde } from "./modul-bereichsplan.mjs";
-import { berichtigungenWirken } from "./modul-berichtigung.mjs";
-import { modulBerichtigungAn } from "./schalter.mjs";
 
 /**
  * Die Befunde aktiver Branchenmodule zu Dienstart `da` am Tag `d`.
  * @param {any} m0 Betrieb
  * @param {any} da Dienstart
  * @param {string} d Tag JJJJ-MM-TT
- * @param {{ personenImDienst: (d: string, daId: any) => any[], person?: any, dienstAm?: (p: any, d: string) => any, qualGueltig?: (m: any, p: any, qid: string, heute: string) => boolean, einheitAm?: (p: any, d: string) => any, heute?: string, module?: readonly any[] }} o
+ * @param {{ personenImDienst: (d: string, daId: any) => any[], nachtraege?: (m: any) => any, person?: any, dienstAm?: (p: any, d: string) => any, qualGueltig?: (m: any, p: any, qid: string, heute: string) => boolean, einheitAm?: (p: any, d: string) => any, heute?: string, module?: readonly any[] }} o
  */
-export function branchenBefunde(m0, da, d, { personenImDienst, person, dienstAm, qualGueltig, einheitAm, heute, module = BRANCHENMODULE }) {
+export function branchenBefunde(m0, da, d, { personenImDienst, nachtraege, person, dienstAm, qualGueltig, einheitAm, heute, module = BRANCHENMODULE }) {
   if (!m0 || !da || typeof personenImDienst !== "function") return [];
   /* W86 (Opus-Befund 1): Die Befunde rechnen mit dem Wert, den die Anzeige zeigt — wirkende Nachträge nach Art. 16
-     (modul-berichtigung.mjs), nur mit CENTRIC_BERICHTIGUNG_NACHTRAG (wie bestandFuerRolle). Ohne Nachträge dasselbe Objekt;
-     in der Sicht der Oberfläche sind sie schon angewandt (im Browser gibt es keinen Schalter: dort nichts anzuwenden). */
-  const m = typeof process !== "undefined" && process.env && modulBerichtigungAn() ? berichtigungenWirken(m0) : m0;
+     (modul-berichtigung.mjs), nur mit CENTRIC_BERICHTIGUNG_NACHTRAG (wie bestandFuerRolle). W93: Der Schalter wird am Rand
+     gelesen und kommt als Wert (`nachtraege`, etwa berichtigungenWirken) — diese Datei liegt in der Engine-Kette und importiert
+     weder schalter.mjs noch modul-berichtigung.mjs (Importzyklus, Umgebung des Fadens). Ohne `nachtraege` dasselbe Objekt;
+     in der Sicht der Oberfläche sind sie schon angewandt. */
+  const m = typeof nachtraege === "function" ? nachtraege(m0) : m0;
   const personen = (personenImDienst(d, da.id) || []).filter((p) => p && typeof p === "object");
   const auswerten = (r, kontext) => pruefeRegel(r, kontext);
   /* Betriebliche Regelwerte (WP-19.0, G4): ein geprüfter Wert mit Quelle hebt einen Hinweis auf
