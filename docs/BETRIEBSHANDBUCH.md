@@ -802,3 +802,46 @@ Einträge in `paketZustimmungen` oder `paketGrundlage` (W59) und — W62 — ein
 Tarifwechsel nur unter der aktuellen Preisversion, als konservative Auslegung der Betreiberentscheidung Nr. 2 (dem Betreiber zur Bestätigung vorgelegt).
 Bestehende Verträge mit unverändertem Tarif bleiben unberührt; ein neuer Betrieb hat ohnehin die aktuelle Version. Vorgehen bei einem Vertrag unter
 der alten Version: zuerst `POST /api/preisversion` (Wechsel mit Zustimmung), dann den Tarif ändern.
+
+## 10. Korrektur der eigenen Arbeitszeit (W78 F4)
+
+Grundlage: `docs/acc45/ENTSCHEIDUNG-BETREIBER-2026-12-04-1500.md` F4 (R9: sperren statt zählen) mit den Präzisierungen des
+Koordinators. Kein Schalter — die Regel gilt immer.
+
+- **Gesperrt (403 `SELBSTKORREKTUR`):** die eigene Zeit direkt korrigieren (`/api/stempel-korrektur`), den eigenen Antrag
+  genehmigen (`/api/korrektur-entscheiden`), jeweils auch als zweite Identität (gleiche Personalnummer, anderer Code), in einer
+  anderen Rolle derselben Person und aus einem Zugang ohne Person; die eigene Ist-Erfassung über `PUT /api/bestand` oder den
+  Teilweg ändern, anlegen oder löschen — auch an ungestempelten Tagen und im Stapel mit fremden Zeiten (dann wird nichts
+  gespeichert). Ein Zugang ohne Person ändert dort keine Ist-Zeit von Leitung oder Planung. Platzhalterzugänge entscheiden
+  weiter gar nicht (403 `platzhalter-zugang`). Der Import kennt keine Ist-Zeiten und Stempel.
+- **Erlaubt:** den Korrekturantrag für die eigene Zeit stellen; ihn entscheidet eine **andere** aktive Person der Leitung oder
+  Planung.
+- **Ein-Personen-Betrieb** (keine andere aktive Person der Leitung oder Planung, Zweitidentitäten zählen nicht): Der Antrag
+  bleibt „offen – Klärung“ (`selbstKlaerung: true` am Antrag, Hinweis in der Antwort). Es zählt die bisherige Ist-Zeit, der
+  Originalstempel bleibt. Kein Automatismus, keine Freigabe durch Zeitablauf. Im Monatsabschluss ist die offene Klärung ein
+  **Prüffall mit Hinweis** (409 `ABSCHLUSS_PRUEFFAELLE`, `offen.selbstKlaerungen`; mit „trotzdem“ abschließbar, der Verlauf
+  trägt die Zahl) — sie sperrt nicht wie ein gewöhnlicher offener Antrag.
+- **Betreiberfreigabe:** `POST /api/korrektur-betreiberfreigabe { mandantId, personId, datum, antragId, grund, zweifaktor }` —
+  nur der Betreiber, frisch angemeldet, mit eingerichtetem zweitem Faktor und frischem Code in derselben Anfrage; Grund 20–300
+  Zeichen (Rumpf vor dem Code geprüft). Nur, wenn heute keine andere Person entscheiden kann (sonst 409 `KEINE_KLAERUNG`);
+  einmalig je Antrag; nicht im abgeschlossenen Monat. Am Stempel stehen „Betreiber“, Zeitpunkt und Grund (für die Leitung
+  sichtbar); die Spur nennt Antrag, Betrieb und Korrekturkennung, nicht den Grund.
+- **Bestand:** Ältere Korrekturen mit den Kennzeichen `selbstfreigabe` bzw. `selbstfreigabeMoeglich` (W67) bleiben unverändert
+  und werden im Monatsabschluss weiter gezählt.
+- **Grenzen:** Die Klärung wird beim Stellen des Antrags festgestellt; kommt später eine zweite Person hinzu, entscheidet sie den
+  Antrag regulär (der Betreiberweg antwortet dann 409 `KEINE_KLAERUNG`). Die Monatsabschluss-Oberfläche zeigt die Klärung im
+  Text des Prüffalls beim Abschließen, nicht als eigenen Vermerk im Verlauf (keine neue Komponente).
+- **Nacharbeit (Opus „ja nach Korrektur“):**
+  - *Neu angelegte oder umnummerierte Zweitidentität:* Über die Zeit einer Person, die selbst entscheidet (Leitung, Planung),
+    entscheidet nur, wessen Person (Serverstempel `angelegtAm`) **und** persönlicher Zugang mit eingerichtetem zweitem Faktor
+    (kein Platzhaltercode) seit mindestens 30 Tagen bestehen — wie bei der Lohnfreigabe. Sonst 403 `ENTSCHEIDENDE_NEU` beim
+    Genehmigen (Korrekturantrag, Selbstauskunft), bei der direkten Korrektur und beim Speichern der Ist-Zeit; für die
+    Ein-Personen-Erkennung zählt die Person nicht (Klärung, Betreiberweg). Eine geänderte Personalnummer beginnt die 30 Tage neu
+    (`angelegtAm` wird „jetzt“). Ohne Stempel (Altbestand) gilt eine Person als zu neu (fail-closed).
+  - *Selbstauskunft im Ein-Personen-Betrieb:* derselbe Betreiberweg `POST /api/korrektur-betreiberfreigabe` mit der Kennung der
+    Selbstauskunft als `antragId` — zweiter Faktor, Grund, einmalig, am Antrag sichtbar (`entschieden.durch` „Betreiber“,
+    `entschieden.betreiberFreigabe.grund`).
+  - Personalnummern werden für die Zweitidentität wie bei der Eindeutigkeitsprüfung verglichen (getrimmt, ohne Groß-/Kleinschreibung).
+  - Ein Stapel mit der eigenen Zeile wird ganz abgewiesen; die Oberfläche zeigt „Eigene Zeit: bitte Korrektur beantragen“ als
+    Grund (Leiste „Regel“). Die übrigen Zeilen werden nicht gespeichert (der Speicherweg ist ganz oder gar nicht).
+  - Ein verbrauchter Faktor-Code vor 404/`KEINE_KLAERUNG` bleibt bewusst so (gegen Code-Proben).

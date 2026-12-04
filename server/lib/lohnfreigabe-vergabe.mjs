@@ -7,17 +7,20 @@
    monatsabschluss.mjs bekommt selbeIdentitaet hineingereicht (opt.selbeIdentitaet).
    ========================================================================== */
 import { randomBytes } from "node:crypto";
+import { personalnummerNorm } from "./personalnummer.mjs";
 import { personVon, personAktiv, imBuch, rechtPruefwert, FELD, VERLAUF, TAG_MS, EINZELRECHT_ROLLEN, EINZELRECHT_VERLAUF_MAX,
   MINDESTALTER_TAGE, personAngelegtMs, buchGeneration, BETREIBER_FELD, betreiberFreigabeNoetig, einzelrechtStand, WARTEN_TAGE } from "./lohnfreigabe-person.mjs";
 import { EIGENKONTAKT_MELDUNG, KONTAKT_FORM, bezugFehler, BEZUG_MIN, BEZUG_MAX } from "./lohnfreigabe-eigenkontakt.mjs";
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 
-/** Identität einer Person für „keine Mehrfachidentität“: die Personalnummer, sonst die Kennung. @param {any} m @param {any} id */
+/** Identität einer Person für „keine Mehrfachidentität“: die Personalnummer, sonst die Kennung. W78 F4 (Opus 3b): verglichen
+    wie die Eindeutigkeitsprüfung (personalnummerNorm: getrimmt, Kleinbuchstaben) — „AB-12“ und „ ab-12 “ sind dieselbe.
+    @param {any} m @param {any} id */
 export function identitaet(m, id) {
   if (id === null || id === undefined || String(id) === "") return null;
   const p = personVon(m, id);
-  const pnr = p && typeof p.personalnummer === "string" ? p.personalnummer.trim() : p && typeof p.personalnummer === "number" ? String(p.personalnummer) : "";
+  const pnr = p ? personalnummerNorm(p.personalnummer) : "";
   return pnr ? `pnr:${pnr}` : `id:${String(id)}`;
 }
 /** Sind a und b dieselbe Person (Kennung oder Identität)? Unbekannt (null) zählt als dieselbe (fail-closed). */

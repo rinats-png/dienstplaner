@@ -96,13 +96,23 @@ export function dunkelBestand(baueLeerenBetrieb, f) {
   a.einstempeln = { "l1|2026-10-28": stempel("2026-10-28", "06:00", "13:00"), "a1|2026-10-27": stempel("2026-10-27", "06:00", "13:00") };
   a.erfassung = { "l1|2026-10-28": { start: "06:00", ende: "13:00", bestaetigt: false }, "a1|2026-10-27": { start: "06:00", ende: "13:00", bestaetigt: false } };
   const jetzt = new Date(AM);
+  /* W78 F4: Korrekturen in eigener Sache sind gesperrt; bestehende bleiben unverändert und zählen weiter. Die Testumgebung zeigt
+     darum Altbestand: erzeugt über korrekturAnhaengen durch die zweite Leitung (l3), dann mit handelnder Person und Kennzeichen
+     wie vor W78 (selbstfreigabe bzw. selbstfreigabeMoeglich). */
+  const L3 = { personId: "l3", name: "Testperson Zweitleitung", rolle: "leitung" };
+  const altbestand = (m, k, patch) => {
+    const e = m.einstempeln[k];
+    return { ...m, einstempeln: { ...m.einstempeln, [k]: { ...e, korrekturen: [...e.korrekturen.slice(0, -1), { ...e.korrekturen.at(-1), ...patch }] } } };
+  };
   const k1 = f.korrekturAnhaengen(a, { personId: "l1", datum: "2026-10-28", start: "06:00", ende: "14:00", pause: 30, grund: "Zeit laut Dienstbuch korrigiert" },
-    { personId: "l1", name: "Testperson Lindenleitung", rolle: "leitung" }, jetzt, "k-1", { gleicheIdentitaet: f.gleicheIdentitaet(a, "l1", "l1") });
+    L3, jetzt, "k-1", { gleicheIdentitaet: f.gleicheIdentitaet(a, "l3", "l1") });
   if ("status" in k1) throw new Error(`Seed: Korrektur 1 (${k1.grund})`);
-  const k2 = f.korrekturAnhaengen(k1.mandant, { personId: "a1", datum: "2026-10-27", start: "06:00", ende: "14:00", pause: 30, grund: "Zeit laut Dienstbuch korrigiert" },
-    { personId: null, name: "Leitungscode", rolle: "leitung" }, jetzt, "k-2", { gleicheIdentitaet: f.gleicheIdentitaet(k1.mandant, null, "a1") });
+  const m1 = altbestand(k1.mandant, "l1|2026-10-28", { wer: { personId: "l1", name: "Testperson Lindenleitung", rolle: "leitung" }, selbstfreigabe: true });
+  const k2 = f.korrekturAnhaengen(m1, { personId: "a1", datum: "2026-10-27", start: "06:00", ende: "14:00", pause: 30, grund: "Zeit laut Dienstbuch korrigiert" },
+    L3, jetzt, "k-2", { gleicheIdentitaet: f.gleicheIdentitaet(m1, "l3", "a1") });
   if ("status" in k2) throw new Error(`Seed: Korrektur 2 (${k2.grund})`);
-  const ab = f.abschliessen(k2.mandant, { monat: DUNKEL_ABSCHLUSS_YM, trotzPrueffaellen: true }, { personId: "l1", name: "Testperson Lindenleitung", rolle: "leitung" },
+  const m2 = altbestand(k2.mandant, "a1|2026-10-27", { wer: { personId: null, name: "Leitungscode", rolle: "leitung" }, selbstfreigabeMoeglich: true });
+  const ab = f.abschliessen(m2, { monat: DUNKEL_ABSCHLUSS_YM, trotzPrueffaellen: true }, { personId: "l1", name: "Testperson Lindenleitung", rolle: "leitung" },
     jetzt, "ma-1", "2026-11-05");
   if ("status" in ab) throw new Error(`Seed: Abschluss (${ab.grund})`);
   a = ab.mandant;

@@ -58,3 +58,32 @@ export function personalnummerKonflikt(altBestand, neuBestand) {
 /** Verständliche Meldung — ohne Namen der anderen Person (die Rolle sieht sie womöglich nicht). */
 export const personalnummerText = (k) => `Die Personalnummer „${k.personalnummer}" ist in diesem Betrieb schon an eine andere Person vergeben. `
   + "Bitte eine andere Nummer wählen. Es wurde nichts geändert.";
+
+/**
+ * W78 F4 (Opus „ja nach Korrektur“ 1): Eine geänderte Personalnummer beginnt das Mindestalter der Person neu — der
+ * Serverstempel `angelegtAm` (lohnfreigabe-person.mjs) wird „jetzt“. Sonst machte das Umnummerieren eine alte Person zur
+ * scheinbar anderen Identität, die sofort über die Zeit der früheren entscheidet. Verglichen normalisiert (personalnummerNorm),
+ * je Betrieb (gleiche Betriebskennung) und Person (gleiche Kennung); neue Personen stempelt der Server ohnehin.
+ * @param {any} alt  gespeicherter Bestand  @param {any} neu  zu schreibender Bestand  @param {string} am  ISO-Zeit
+ */
+export function personalnummerFristNeu(alt, neu, am) {
+  if (!objekt(alt) || !objekt(neu) || !Array.isArray(alt.mandanten) || !Array.isArray(neu.mandanten)) return neu;
+  let geaendert = false;
+  const mandanten = neu.mandanten.map((m) => {
+    if (!objekt(m) || !Array.isArray(m.personen)) return m;
+    const a = alt.mandanten.find((x) => objekt(x) && x.id === m.id);
+    if (!a || !Array.isArray(a.personen)) return m;
+    const vorher = new Map(a.personen.filter(objekt).map((x) => [String(x.id), personalnummerNorm(x.personalnummer)]));
+    let hier = false;
+    const personen = m.personen.map((x) => {
+      if (!objekt(x) || !vorher.has(String(x.id)) || vorher.get(String(x.id)) === personalnummerNorm(x.personalnummer)) return x;
+      hier = true;
+      return { ...x, angelegtAm: am };
+    });
+    if (!hier) return m;
+    geaendert = true;
+    return { ...m, personen };
+  });
+  return geaendert ? { ...neu, mandanten } : neu;
+}
+

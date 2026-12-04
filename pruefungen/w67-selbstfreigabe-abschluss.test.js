@@ -28,12 +28,13 @@ const basis = (einstempeln) => ({ id: "m1", personen: [{ id: "a1" }, { id: "p1" 
   erfassung: Object.fromEntries(Object.keys(einstempeln).map((k) => [k, { start: "06:00", ende: "14:00", bestaetigt: true }])) });
 
 describe("W67 R9: Selbstfreigaben bleiben im Betrieb nicht unbemerkt", () => {
-  it("Planung (staff.edit, ohne org.edit) korrigiert die eigene Zeit ⇒ Ereignis selbstfreigabe: true (Ist-Befund)", () => {
+  /* W78 F4 (ENTSCHEIDUNG-BETREIBER-2026-12-04-1500.md F4): Option A ist abgelöst — gesperrt statt gezählt. Vorher: Ereignis mit
+     selbstfreigabe: true. Ältere Ereignisse mit dem Kennzeichen zählt der Monatsabschluss weiter (unten, unverändert). */
+  it("Planung (staff.edit, ohne org.edit) korrigiert die eigene Zeit ⇒ 403 SELBSTKORREKTUR (W78 F4; vorher gekennzeichnet)", () => {
     const m = basis({ "p1|2026-10-28": st("06:00", "13:00") });
     const r = korrekturAnhaengen(m, { personId: "p1", datum: "2026-10-28", start: "06:00", ende: "14:00", pause: 30, grund: "Eigene Zeit laut Dienstbuch" },
       { personId: "p1", name: "P", rolle: "planer" }, JETZT, "k-1");
-    expect("status" in r, JSON.stringify(r)).toBe(false);
-    expect(r.ereignis.selbstfreigabe).toBe(true);
+    expect([r.status, r.code]).toEqual([403, "SELBSTKORREKTUR"]);
   });
 
   it("selbstfreigabenImMonat zählt nur Korrekturen in eigener Sache im Monat", () => {
