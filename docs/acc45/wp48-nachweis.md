@@ -61,3 +61,60 @@ Spaltenbedeutung:
 - Die lokalen Werte ersetzen die Staging-Messung nicht. Sie verfehlen zudem 4.4 Nr. 3 und 5 bei großen Betrieben.
 - Der Blocker „Messung WP-48.9“ von S2 und S5 bleibt bestehen. Neu ist nur, dass er jetzt beziffert ist.
 - Rauchtest: `pruefungen/w122-wp48-messung-rauch.test.js`, eingebunden in `pruefung:wp48-teilweg`. Er prüft die Zielwerte, die Bewertung und einen Lauf 20 × 12 über den Handler.
+
+## Nachtrag W133: 50 parallele Stempel, `/gesund`, Platte (05.12.2026)
+Zweig `w133/stempel-last` von `w128/teilput-haeppchen` @ `d907ab23`, also mit den Häppchen aus W128/W131. Nur gemessen, kein Produktcode geändert.
+
+**Umgebung:**
+- Dieselbe wie oben: i7-11850H, 14 logische Kerne, 48 GB RAM, WSL2, Node v24.23.0, Dateiablage in `/tmp`, in-process über den echten Handler.
+- Lauf am 04.12.2026, 23:53 bis 23:57 UTC. Kein Parallellauf anderer Tests. Höchster Speicherbedarf 2,3 GB RSS.
+- Nicht der VPS und nicht Node 22. Synthetische Daten, keine Schalter der Produktion.
+
+**Aufbau:**
+- Aufruf: `node --max-old-space-size=6144 werkzeug/wp48-messung.mjs --stempel --personen P --monate 36 [--ohne-abschluss] [--parallel 1]`.
+- 50 Beschäftigte stempeln gleichzeitig: Runde 1 „start“, Runde 2 „ende“, zusammen 100 Stempel.
+- In Runde 1 schließt die Leitung zugleich den Vormonat ab (voller Weg).
+- Anders als beim Teil-PUT gilt die **echte Stempelbremse**. Jede Anfrage kommt von einer eigenen Adresse.
+- Daneben arbeitet Mandant B (25 × 12): abwechselnd GET und Teil-PUT.
+- `/gesund` wird alle 50 ms über `zustand()` abgefragt, abwechselnd wie die Route (mit Zwischenspeicher) und frisch.
+- „Platte“ ist die Summe aller Dateien eines Raums in der Ablage (Kern, Scherben, Vermerke) nach dem Lauf.
+
+| Zelle | Stempel 200 / abgewiesen | Stempel p50 / p95 / max | Abstand zweier Stempel (Median / max) | Abschluss | Schleife max | B Median / max (Fehler) | `/gesund` Route / frisch max, Stufe | Platte A (Kern, größte Scherbe, Vermerk) |
+|---|---|---|---|---|---|---|---|---|
+| 150 × 36 | 18 / **82 × 503 `SPEICHERN_BELEGT`** | 15443 / 15454 / 16187 | 1588 / 2418 | 200 nach 18,7 s | 1389 | 273 / 1845 (0) | 200 / 1339, immer „ok“ | 40,3 MB (245 KB, 1,3 MB, 2,3 KB) |
+| 400 × 36 | 8 / **92 × 503 `SPEICHERN_BELEGT`** | 15573 / 15634 / 20198 | 4420 / 5629 | **503 `SPEICHERN_BELEGT`** nach 18,2 s | 2416 | 334 / 2794 (0) | 398 / 2443, immer „ok“ | 107,1 MB (651 KB, 3,2 MB, 2,3 KB) |
+| 400 × 36, ohne Abschluss | 6 / 94 × 503 | 15584 / 15735 / 21167 | 5665 / 7221 | – | 2930 | 355 / 3876 (0) | 461 / 2987, „ok“ | 107,1 MB |
+| 150 × 36, ein Stempel allein | 2 / 0 | 2055 / – / 2191 | – | – | 749 | 216 / 1258 (0) | 18 / 64 | 40,1 MB |
+| 400 × 36, ein Stempel allein | 2 / 0 | 5973 / – / 6030 | – | – | 2324 | 309 / 2870 (0) | 15 / 147 | 107,1 MB |
+
+Zur Einordnung: Mandant B belegt 2,1 MB (Kern 32 KB, größte Scherbe 200 KB).
+
+**Abweisungen:**
+- Alle Abweisungen sind 503 `SPEICHERN_BELEGT`. Die Anfrage hat also `SPERRE_ZEITGRENZE_MS` (15 s) an der Raumsperre erreicht, und es wurde nichts gespeichert. Das ist kein Messfehler.
+- Kein 429: Die Lastbremse (je Person; je Raum 900/min bis 1000 Personen) greift bei 100 Stempeln nicht.
+- Die abgewiesenen Stempel melden sich nach `retry-after: 5` erneut (Oberfläche). Diese Wiederholungen sind hier nicht nachgespielt.
+
+**Bewertung gegen 4.4 (Zielwerte unverändert):**
+- **Nr. 4, nicht erfüllt.** Verlangt ist „Haltezeit beim Speichern < 1 s“ und dass im Lasttest mit 50 Stempeln und einem Abschluss keine wartende Anfrage 15 s erreicht.
+  - Ein Stempel hält die Raumsperre bei 150 × 36 rund 1,6 s, bei 400 × 36 rund 4,4 bis 5,7 s.
+  - Allein dauert ein Stempel 2,1 s bzw. 6,0 s.
+  - Darum passen nur etwa 9 bzw. 3 Stempel in die 15 s. Der Rest bekommt 503.
+  - Bei 400 × 36 trifft das auch den Abschluss.
+- **Nr. 5:**
+  - `/gesund` wurde in keiner Zelle „kritisch“. Die Stufe war immer „ok“.
+  - Die Route antwortet aus dem Zwischenspeicher in höchstens 0,2 bzw. 0,5 s. Eine frische Prüfung wartet bis 1,3 bzw. 3,0 s; das ist die Blockade der Ereignisschleife.
+  - Die Blockade am Stück bleibt **nicht** unter 200 ms: 1,4 s bei 150 × 36, 2,4 bis 2,9 s bei 400 × 36. Ein einzelner Stempel allein blockiert schon 0,75 s bzw. 2,3 s.
+- **Anderer Betrieb:** B bekam keine Fehlerantwort, wartete aber bis 1,8 s (150 × 36) bzw. 2,8 bis 3,9 s (400 × 36).
+- **Nr. 7 (Platte):**
+  - Vermerk höchstens 2,3 KB (Ziel < 10 KB): **erfüllt**.
+  - Das Journal eines Teil-PUT wurde hier nicht einzeln gemessen.
+  - Die Platte je Raum entspricht dem Bestand (40 bzw. 107 MB). Ein Ziel ist dafür nicht definiert; nur benannt.
+- Ziele für die Stempelantwortzeit selbst (p50/p95) und für `/gesund` als Antwortzeit sind in 4.4 nicht definiert; hier nur gemessen.
+
+**Befund:**
+- Der Stempelweg (`/api/stempeln`) liest und schreibt unter der Raumsperre den ganzen Bestand (`bestandLesenStreng`, `bestandSchreiben`). Er ist O(Bestand) und nicht über den Teilweg geführt.
+- Die Häppchen aus W131 verkürzen die Blockade, nicht die Haltezeit.
+- Bei großen Betrieben ist das der Engpass für den Schichtwechsel: 50 Stempel in einer Minute gehen bei 150 × 36 nicht mehr ohne Abweisung durch.
+- Wie viele davon die Wiederholung nach 5 s noch rettet, misst dieser Lauf nicht.
+
+**Rauchtest:** `pruefungen/w133-stempel-messung-rauch.test.js` (20 × 12, 10 parallel), eingebunden in `pruefung:wp48-teilweg`.
