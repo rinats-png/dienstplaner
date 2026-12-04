@@ -2,7 +2,8 @@
    P18-13 (WP-23 Option C, T9): synthetischer Seed des Entwurfsmodells und die übersprungene Browser-Spec. Ohne Browser, ohne Haken.
      A  Im Code bleibt ENTWURFSMODELL_AN false (Gate G3), die Zeile steht genau einmal da.
      E  Seed: synthetisch, markiert, Version 1 gültig, kein Entwurf; zweiter Betrieb getrennt.
-     F  Die axe-Flächen der Spec sind eindeutig und nicht als Ausnahme geführt; die Spec ist mit Begründung übersprungen.
+     F  Die axe-Flächen der Spec sind eindeutig und nicht als Ausnahme geführt; die Spec läuft in der isolierten Testumgebung
+        (Betreiberentscheidung 04.12.2026 Nr. 3), übersprungen nur ohne sie.
    Herkunft: A, E und F standen bis W28 in pruefungen/e2e-entwurf-testumgebung.test.js. Die übrigen Teile dort (Austausch der
    Schalterzeile, Test-Einstieg, Vite-Plugin, Serverumgebung) prüften nur die Testumgebung mit dem zweiten Lade-Haken und sind mit
    ihr zurückgenommen (Wächter W-1, docs/acc45/P18-SCHNITT.md P18-13).
@@ -74,13 +75,15 @@ describe("F: axe-Flächen der Spec", () => {
     const ausnahmen = JSON.parse(lies("e2e/axe-ausnahmen.json")).ausnahmen;
     expect(ausnahmen.filter((a) => liste.includes(a.flaeche))).toEqual([]);
   });
-  it("W28: die Spec ist ganz übersprungen, mit Begründung; die Testumgebung mit dem zweiten Lade-Haken gibt es nicht", () => {
+  it("Nr. 3 (04.12.2026): die Spec läuft wieder in der isolierten Testumgebung; übersprungen nur ohne sie (fremder Container)", () => {
+    /* Ersetzt die W28-Prüfung „ganz übersprungen“: Die Betreiberentscheidung 04.12. Nr. 3 erlaubt den Entwurfs-Haken eng begrenzt. */
     const spec = lies("e2e/entwurfsmodell-ablauf.spec.mjs");
-    expect(spec).toMatch(/^test\.skip\(true, UEBERSPRUNGEN_GRUND\);$/m);
-    expect(spec).toContain("wartet auf Betreiberentscheidung zur Erweiterung von W-1 (zweiter Lade-Haken für ENTWURFSMODELL_AN); ");
-    expect(spec).toContain("Ergebnis vom 03.12. abends: 9/9 grün, axe 0");
+    expect(spec).not.toMatch(/test\.skip\(true\b/);
+    expect(spec).not.toContain("UEBERSPRUNGEN_GRUND");
+    expect(spec).toMatch(/const U = entwurfUmgebung\(\);/);
+    expect(spec).toContain('test.skip(!U, "Testumgebung des Entwurfsmodells nicht gestartet (fremder Container)");');
     for (const d of ["entwurf-testfreigabe.mjs", "entwurf-testfreigabe-haken.mjs", "entwurf-vite.config.mjs", "entwurf-testumgebung.mjs", "entwurf-freigabe.mjs"])
-      expect(existsSync(path.join(WURZEL, "e2e", d)), d).toBe(false);
-    expect(lies("e2e/global-setup.mjs")).not.toMatch(/entwurf/i);
+      expect(existsSync(path.join(WURZEL, "e2e", d)), d).toBe(true);
+    expect(lies("e2e/global-setup.mjs")).toMatch(/if \(!extern\) entwurfZu = \(await entwurfTestumgebungStarten\(\{ versatz, weg \}\)\)\.aufraeumen;/);
   });
 });
