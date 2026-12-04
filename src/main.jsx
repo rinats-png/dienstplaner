@@ -449,7 +449,7 @@ function SelbstStarten({ onZurueck, onFertig }) {
        durch den Betreiber nutzbar (Pilot, fachliche Abnahme offen) — nichts mehr „in Vorbereitung“. */
     ["sicherheit", "Sicherheitsdienst", "Objektschutz, Sachkunde nach § 34a; Posten, Wachbuch, Objektbericht im Pilot nach Freischaltung durch den Betreiber"],
     ["pflege", "Pflege", "Fachkraftquote, Übergabe, Bereichsplanung, Pflegequalifikationen im Pilot nach Freischaltung durch den Betreiber"],
-    ["klinik", "Klinik", "Fachkraftquote, Übergabe, Bereitschaft und Rufbereitschaft, geteilte Dienste, Funktionsdienste, Rotationen im Pilot nach Freischaltung durch den Betreiber"],
+    ["klinik", "Klinik", "Enthält Pflege (Fachkraftquote, Übergabe, Bereichsplanung, Pflegequalifikationen), dazu Bereitschaft und Rufbereitschaft, geteilte Dienste, Funktionsdienste, Rotationen im Pilot nach Freischaltung durch den Betreiber"],
     ["industrie", "Produktion", "Die Grundfunktionen; Anlagen, Maschinenqualifikationen, Kontischicht im Pilot nach Freischaltung durch den Betreiber"],
     ["sonstige", "Etwas anderes", "Die Grundfunktionen ohne Branchenzusatz"],
   ];

@@ -202,13 +202,14 @@ export const BRANCHENMODULE = Object.freeze([
     abhaengigVon: ["posten"], bewachvFrist: true,
     /* server/lib/modul-objektbericht.mjs: nur Ausgabe (CSV), keine eigenen Betriebsfelder. */
     beschreibung: "Bericht je Objekt und Zeitraum für den Auftraggeber: Soll- und Ist-Besetzung der Posten und die Wachbuchereignisse mit Datum, Uhrzeit und Art (ohne Text, ohne Namen)." }),
-  /* Pflege */
-  modul({ id: "bereichsplan", merkmal: "bereichsplan", name: "Bereichs- und Wachabteilungsplanung", pakete: ["pflege"],
+  /* Pflege — W54 (P-4): auch im Paket Klinik enthalten (ein Modul, gebucht über Pflege ODER Klinik; Schalter, Rollen und
+     Voraussetzungen des Moduls gelten unverändert). */
+  modul({ id: "bereichsplan", merkmal: "bereichsplan", name: "Bereichs- und Wachabteilungsplanung", pakete: ["pflege", "klinik"],
     beschreibung: "Zuordnung der Personen eines Dienstes zu Bereichen (Tageseinsatzplan) mit Besetzung je Bereich.",
     /* server/lib/modul-bereichsplan.mjs: Bereiche je Einheit (einheiten[].bereiche) und das Betriebsfeld bereichsPlan. */
     datenfelder: ["bereichsPlan"], personenfelder: ["bereichsPlan"], ausnahmeUi: true, regelIds: ["BEREICH-BESETZUNG-01"],
     berichtigungsWerte: Object.freeze({ bereichsPlan: bekannterBereich }) }),
-  modul({ id: "pflegequal", merkmal: "pflegequal", name: "Pflegequalifikationen", pakete: ["pflege"],
+  modul({ id: "pflegequal", merkmal: "pflegequal", name: "Pflegequalifikationen", pakete: ["pflege", "klinik"],
     beschreibung: "Qualifikationsniveaus und Betreuungskräfte nach § 43b SGB XI in der Besetzung je Dienst.",
     /* server/lib/modul-pflegequal.mjs: Niveaus als Sachfeld (Konfiguration, keine Personendaten). Betreuung wird getrennt
        gezählt (Q2 a). Keine Registerregel: die Besetzungswerte sind offen (Q3 b). */

@@ -28,7 +28,10 @@ export const PAKET_MERKMALE = Object.freeze({
      Branchenpakets ist ein Registry-Modul des Pakets oder im Code an das Paket gebunden (paket-beschreibung-umfang.test.js). */
   sicherheit: Object.freeze(["posten", "wachbuch", "objektbericht"]),
   pflege: Object.freeze(["fachkraftquote", "uebergabe", "bereichsplan", "pflegequal"]),
-  klinik: Object.freeze(["bereitschaftsdienst", "geteilterdienst", "funktionsdienst", "rotation", "uebergabe", "fachkraftquote"]),
+  /* W54 (P-4, bestätigt 04.12.2026 09:00 Nr. 4): Klinik enthält Pflege — alle Merkmale des Pflegepakets gehören auch zur
+     Klinik (dieselben Module, keine zweite Implementierung; pruefungen/w54-klinik-pflege.test.js). */
+  klinik: Object.freeze(["bereitschaftsdienst", "geteilterdienst", "funktionsdienst", "rotation", "uebergabe", "fachkraftquote",
+    "bereichsplan", "pflegequal"]),
   industrie: Object.freeze(["anlagen", "maschinenqual", "kontimodelle"]),
 });
 
