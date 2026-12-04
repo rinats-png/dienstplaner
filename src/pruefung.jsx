@@ -1007,7 +1007,7 @@ function pruefen(m, von, bis) {
          nicht nur dort, wo sie als Mindestbesetzung genannt ist.
 
          Der Wortlaut folgt der Ebene, und ob die Sperre überhaupt greift,
-         entscheidet sperreWirkt: Gesetzliches im Kern, Eigenes im Paket. */
+         entscheidet sperreWirkt: Gesetzliches im Kern, Eigenes in jeder Stufe (Nr. 13). */
       {
         for (const q of m.qualifikationen) {
           if (!q.harteSperre) continue;
@@ -2337,7 +2337,9 @@ function sperreWirkt(m, q, land) {
   if (!q || !q.harteSperre) return null;
   const v = verbindlichkeit(q, { land });
   if (!v.sperrt) return null;
-  return kann(m, v.gesetzlich ? "sperreGesetz" : "sperreEigen") ? v : null;
+  /* Nr. 13 (04.12.2026): eigene Vorgaben hängen an keinem Paket mehr (E-21: in jeder Stufe); „sperreEigen“ ist kein
+     Paketmerkmal. Gesetzliches bleibt am Kernmerkmal. */
+  return v.gesetzlich ? (kann(m, "sperreGesetz") ? v : null) : v;
 }
 
 function qualGueltig(m, p, qualId) {
@@ -3681,7 +3683,7 @@ const HANDBUCH = [
   {
     id: "sicherheit", titel: "Besonderheiten Sicherheitsdienst", dauer: "8 Minuten",
     /* Nur das Paketmerkmal des Bestands, kein Branchenmodul (G10, WP-19.0) — „posten" liegt im selben Paket. */
-    nurWenn: (m) => kann(m, "sperreEigen"),
+    nurWenn: (m) => Array.isArray(m.pakete) && m.pakete.includes("sicherheit"),   // Nr. 13: wie src/handbuch-inhalt.js (pakete)
     einleitung: "Was im Bewachungsgewerbe zusätzlich gilt.",
     abschnitte: [
       {
@@ -7197,7 +7199,10 @@ function selbsttest() {
   /* --- Branchenpakete --- */
   ok("Kernpaket ist Pflicht", true, PAKETE.find((p) => p.id === "kern").pflicht);
   ok("Jedes Paket nennt Merkmale", true, PAKETE.every((p) => p.merkmale.length > 0));
-  ok("Sicherheitsbetrieb setzt eigene Vorgaben durch", true, kann(db.mandanten[0], "sperreEigen"));
+  /* Nr. 13 (04.12.2026): „sperreEigen“ ist kein Merkmal des Pakets Sicherheit mehr; eigene Vorgaben wirken in jeder Stufe. */
+  ok("Eigene Vorgaben sind kein Paketmerkmal mehr (Nr. 13)", false, kann(db.mandanten[0], "sperreEigen"));
+  ok("Eigene Vorgaben wirken ohne Paket (Nr. 13)", true,
+    !!sperreWirkt({ ...db.mandanten[1], pakete: [] }, { harteSperre: true, ebene: "betrieb" }, "BY"));
   ok("Jeder Betrieb setzt gesetzliche Sperren durch", true, kann(db.mandanten[1], "sperreGesetz"));
   ok("Sicherheitsbetrieb hat keine Fachkraftquote", false, kann(db.mandanten[0], "fachkraftquote"));
   ok("Pflegebetrieb hat Fachkraftquote", true, kann(db.mandanten[1], "fachkraftquote"));

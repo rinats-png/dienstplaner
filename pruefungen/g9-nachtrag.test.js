@@ -56,7 +56,7 @@ describe("F1: heute nutzbare Merkmale (G10) — genaue Liste", () => {
     const alle = [...new Set(Object.values(PAKET_MERKMALE).flat())];
     const nutzbar = alle.filter((m) => merkmalNutzbar(m, GEPLANT));
     expect(nutzbar.filter((m) => !PAKET_MERKMALE.kern.includes(m)).sort())
-      .toEqual(["fachkraftquote", "geofence", "sperreEigen", "uebergabe"]);
+      .toEqual(["fachkraftquote", "uebergabe"]);   // Nachtrag 04.12.2026 (Nr. 13): geofence/sperreEigen sind kein Paketmerkmal mehr
     expect(PAKET_MERKMALE.kern.every((m) => merkmalNutzbar(m, GEPLANT))).toBe(true);
     const geplant = alle.filter((m) => !merkmalNutzbar(m, GEPLANT)).sort();
     expect(geplant).toEqual(BRANCHENMODULE.map((m) => m.merkmal).sort());
@@ -116,8 +116,10 @@ describe("F1: kann() — nutzbar bei gebuchtem Paket, geplant nie", () => {
     expect(k(klinik, "uebergabe")).toBe(true);
     for (const x of ["bereitschaftsdienst", "geteilterdienst", "funktionsdienst", "rotation"]) expect(k(klinik, x), x).toBe(false);
     const sich = { pakete: ["sicherheit"] };
-    expect(k(sich, "geofence")).toBe(true);
-    expect(k(sich, "sperreEigen")).toBe(true);
+    /* Nachtrag 04.12.2026 (Betreiberentscheidung Nr. 13): „geofence“ und „sperreEigen“ stehen nicht mehr in PAKET_MERKMALE.sicherheit —
+       die Standortprüfung hat jeder Betrieb, eigene Vorgaben warnen in jeder Stufe. Das Paket schaltet sie also nicht mehr frei. */
+    expect(k(sich, "geofence")).toBe(false);
+    expect(k(sich, "sperreEigen")).toBe(false);
     for (const x of ["posten", "wachbuch", "objektbericht"]) expect(k(sich, x), x).toBe(false);
     for (const x of PAKET_MERKMALE.industrie) expect(k({ pakete: ["industrie"] }, x), x).toBe(false);
   });

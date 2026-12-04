@@ -408,7 +408,7 @@ export const HANDBUCH = [
   /* ------------------------------------------------------------------ */
   {
     id: "sicherheit", titel: "Besonderheiten Sicherheitsdienst", dauer: "8 Minuten",
-    merkmale: ["sperreEigen", "posten"],
+    pakete: ["sicherheit"],   // Nr. 13: vorher Merkmal „sperreEigen“ (= Paket gebucht); kein Modul abfragen (G10)
     einleitung: "Was im Bewachungsgewerbe zusätzlich gilt.",
     abschnitte: [
       {

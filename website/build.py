@@ -247,10 +247,9 @@ def paket_status(p):
 # ohne Umfang, ohne Module, mit einem geplanten Modul oder mit Stufe „geplant“ bleibt „In Vorbereitung“.
 MODUL_STATUS = ("geplant", "vorlaeufig", "freigegeben")
 PAKET_TESTBETRIEB = "Technisch fertig, im Testbetrieb freischaltbar – noch nicht buchbar, fachliche Abnahme offen"
-# Hinweis je Modul, wo der Umfang hinter dem Namen zurückbleibt (WP-22): keine Kontowirkung bewerben.
-MODUL_ZUSATZ = {
-    "bereitschaftsdienst": "Die Anrechnung wird berechnet, fließt aber noch nicht ins Stundenkonto.",
-}
+# Hinweis je Modul, wo der Umfang hinter dem Namen zurückbleibt. Seit Nr. 13 (04.12.2026) steht er in der Registry-
+# Beschreibung (server/lib/branchenmodule.mjs), damit App und Website dasselbe sagen (Bereitschaft: WP-22, kein Konto).
+MODUL_ZUSATZ = {}
 for _p in PAKET_DATEN.values():
     for _m in ((_p.get("umfang") or {}).get("module") or []):
         if not isinstance(_m, dict) or _m.get("status") not in MODUL_STATUS:
@@ -350,12 +349,12 @@ def mehrzahl(n, eins, viele):
 PAKETE = [
     # Kurztext je Paket für Übersichten; der vollständige Umfang kommt aus der Registry (paket_module).
     dict(id="sicherheit", name="Sicherheitsdienst",
-         kurz="Objektbezogene Posten, Wachbuch und Objektbericht für den Auftraggeber; "
-              "Standortprüfung beim Stempeln."),
+         kurz="Objektbezogene Posten, Wachbuch und Objektbericht für den Auftraggeber."),
     dict(id="pflege", name="Pflege",
-         kurz="Bereichsplanung und Pflegequalifikationen; Fachkraftquote je Dienst und Übergabeprotokoll."),
+         kurz="Bereichs- und Wachabteilungsplanung, Pflegequalifikationen; Fachkraftquote je Dienst und Übergabeprotokoll."),
     dict(id="klinik", name="Klinik",
-         kurz="Bereitschaftsdienst und Rufbereitschaft, geteilte Dienste, Funktionsdienste, Rotationen."),
+         kurz="Bereitschaftsdienst und Rufbereitschaft mit Anrechnung, geteilte Dienste, Funktionsdienste, Rotationen; "
+              "Übergabeprotokoll und Fachkraftquote je Dienst."),
     dict(id="industrie", name="Industrie und Anlagen",
          kurz="Anlagenbindung, Maschinenqualifikationen, Kontischichtmodelle mit Stufenversatz."),
 ]
