@@ -13,7 +13,7 @@ const WURZEL = path.resolve(HIER, "..", "..", "..");
 
 export default {
   testDir: HIER,
-  testMatch: "messen.spec.mjs",
+  testMatch: /messen\.pw\.mjs$/, /* nicht *.spec.mjs: vitest sammelt sonst die Playwright-Messung ein (Volllauf 04.12.) */
   outputDir: path.join(process.env.W8_AUS || path.join(WURZEL, "e2e", "ergebnisse"), "artefakte"),
   globalSetup: path.join(WURZEL, "e2e", "global-setup.mjs"),
   fullyParallel: false,
