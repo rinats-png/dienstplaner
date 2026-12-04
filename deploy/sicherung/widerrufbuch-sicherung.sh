@@ -360,7 +360,8 @@ LETZTE="$STATUS_VERZEICHNIS/widerrufbuch-letzte"
 # W13 L-1: Das Verzeichnis bleibt bestehen; jedes Buch wird einzeln per rename(2) ersetzt (atomar je Datei) — der
 # Server sieht nie ein fehlendes Verzeichnis oder eine halbe Datei. Ein Buch der Kopie, das nicht mehr gesichert wird,
 # bleibt liegen (eine ältere gültige Kopie ist nie ein falscher Befund, nur ein schwächerer).
-mkdir -p -m 700 -- "$LETZTE"
+# W42: ohne -p (SC2174: -m gälte nur für die tiefste Ebene); STATUS_VERZEICHNIS legt konfig_pruefen an.
+[[ -d "$LETZTE" ]] || mkdir -m 700 -- "$LETZTE"
 for b in "${BUECHER[@]}"; do
   if [[ -f "$STUFE/$b" ]]; then
     install -m 600 -- "$STUFE/$b" "$LETZTE/.$b.neu"
