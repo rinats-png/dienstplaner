@@ -53,6 +53,29 @@ export function zweitesPaarGrenze(m, person, datum) {
   return langerDienstGrenze(m, person, datum) + (z ? z.bis - z.von : 0);
 }
 
+const UHR = /^([01]\d|2[0-3]):[0-5]\d$/;
+const minuten = (u) => Number(u.slice(0, 2)) * 60 + Number(u.slice(3));
+
+/**
+ * Ein einziges Stempelpaar über die Unterbrechung des geplanten geteilten Dienstes (Betreiberentscheidung 04.12.2026
+ * 11:00 Nr. 3): Beginn bis zum Ende des ersten Abschnitts, Ende ab dem Beginn des zweiten. Dann ist die Ist-Zeit ein
+ * Prüffall — die Originaldaten bleiben, nichts wird gekürzt, keine Pause erfunden; die Leitung klärt über die Korrektur.
+ * Nur bei wirkendem Modul (geteilterPlanDienst); sonst null. Gibt die Dienstart zurück.
+ * @param {any} m @param {any} person @param {string} datum @param {string} start @param {string} ende
+ * @param {string} [endeDatum]  Kalendertag des Endes, wenn nicht der Tag des Eintrags
+ */
+export function paarUeberLuecke(m, person, datum, start, ende, endeDatum) {
+  if (!UHR.test(String(start)) || !UHR.test(String(ende))) return null;
+  const da = geteilterPlanDienst(m, person, datum);
+  const g = da ? geteilteZeiten(da) : null;
+  if (!g) return null;
+  const s = minuten(start);
+  let e = minuten(ende);
+  if (endeDatum && endeDatum !== datum) e += Math.round((Date.parse(`${endeDatum}T12:00:00Z`) - Date.parse(`${datum}T12:00:00Z`)) / 60000);
+  else if (e <= s) e += 1440;
+  return s <= g.abschnitte[0].bis && e >= g.abschnitte[1].von ? da : null;
+}
+
 /**
  * Gehört dieser Stempel zum zweiten Paar? "start" | "ende" | null.
  * @param {any} m  Betrieb
@@ -68,6 +91,8 @@ export function zweitesPaar(m, person, datum, alt, art) {
   if (art !== "start" || a2 || !alt.start || !alt.ende || alt.endeDatum) return null;
   const mk = Array.isArray(alt.markierungen) ? alt.markierungen : [];
   if (ERSTES_PAAR_UNKLAR.some((x) => mk.includes(x))) return null;
+  /* Das erste Paar lief schon über die Unterbrechung (Prüffall, Entscheidung 04.12. Nr. 3): kein zweites. */
+  if (paarUeberLuecke(m, person, datum, alt.start, alt.ende, alt.endeDatum)) return null;
   return geteilterPlanDienst(m, person, datum) ? "start" : null;
 }
 

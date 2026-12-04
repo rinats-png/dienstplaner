@@ -310,6 +310,68 @@ describe("D-2 /api/stempeln: zwei Paare am geteilten Dienst", () => {
   });
 });
 
+/* Betreiberentscheidung 04.12.2026 11:00 Nr. 3: Ein einzelnes Stempelpaar über die Unterbrechung eines geteilten Dienstes wird
+   Prüffall — Originaldaten unverändert, keine automatische Kürzung, keine erfundene Pause; geklärt über die Korrektur.
+   Kurze Lücke (06–10 + 10:30–12:00), damit nicht schon LANGER_DIENST greift: 06:00–12:00 sind sechs Stunden. */
+describe("Entscheidung 04.12. Nr. 3: ein Stempelpaar über die Unterbrechung ist ein Prüffall", () => {
+  const KURZ = { ...GET, zweiterAbschnitt: { start: "10:30", ende: "12:00" } };
+  const mitKurz = (o = {}) => ({ ...betrieb(o), dienstarten: [KURZ, FRUEH] });
+
+  it("06:00–12:00 über die Lücke 10–10:30: Prüffall GETEILT_PRUEFEN, Stempel und Zeiten unverändert, kein zweites Paar", async () => {
+    await raum("d2-ueber", mitKurz());
+    zeitAuf("2026-11-03T05:00:00Z");
+    await stempeln("d2-ueber", { art: "start", clientEventId: id(71) });
+    zeitAuf("2026-11-03T11:00:00Z");
+    const e = await stempeln("d2-ueber", { art: "ende", clientEventId: id(72) });
+    expect(e.status, JSON.stringify(e)).toBe(200);
+    expect(e.erfassung).toMatchObject({ start: "06:00", ende: "12:00", bestaetigt: false });
+    expect(e.erfassung.grund).toMatch(/^GETEILT_PRUEFEN: .*Unterbrechung/);
+    expect(e.erfassung).not.toHaveProperty("pause");
+    expect(e.erfassung).not.toHaveProperty("zweiterAbschnitt");
+    const m = await stand("d2-ueber");
+    const st = m.einstempeln[`a1|${TAG}`];
+    expect(st).toMatchObject({ start: "06:00", ende: "12:00", ereignisStart: id(71), ereignisEnde: id(72) });
+    expect(st).not.toHaveProperty("abschnitt2");
+    expect(zurPruefung(m.erfassung[`a1|${TAG}`])).toBe(true);
+    /* Nicht automatisch gekürzt: bis zur Klärung zählt nichts Erfundenes; ein zweites Paar beginnt nicht. */
+    zeitAuf("2026-11-03T11:30:00Z");
+    expect(await stempeln("d2-ueber", { art: "start", clientEventId: id(73) })).toMatchObject({ status: 409, code: "STEMPEL_SCHON_EINGESTEMPELT" });
+    expect((await stand("d2-ueber")).einstempeln[`a1|${TAG}`]).toEqual(st);
+  });
+
+  it("Klärung über die bestehende Korrektur: als zwei Abschnitte oder wie gestempelt; das Original bleibt", async () => {
+    const { korrekturAnhaengen } = await import("../server/lib/stempelintegritaet.mjs");
+    const m = await stand("d2-ueber");
+    const LT = { personId: "l1", name: "Leitung", rolle: "leitung" };
+    const zwei = korrekturAnhaengen(m, { personId: "a1", datum: TAG, start: "06:00", ende: "10:00", grund: "Unterbrechung mit der Person geklärt",
+      zweiterAbschnitt: { start: "10:30", ende: "12:00" } }, LT, new Date("2026-11-04T08:00:00Z"), "k-u1");
+    expect(zwei.erfassung).toMatchObject({ bestaetigt: true, korrigiert: true, zweiterAbschnitt: { start: "10:30", ende: "12:00" } });
+    expect(istZeitFuer(zwei.mandant, P, TAG, KURZ).std).toBe(5.5);
+    expect(zwei.eintrag).toMatchObject({ start: "06:00", ende: "12:00" });
+    const durch = korrekturAnhaengen(m, { personId: "a1", datum: TAG, start: "06:00", ende: "12:00", grund: "Durchgearbeitet, mit der Person geklärt" },
+      LT, new Date("2026-11-04T08:00:00Z"), "k-u2");
+    expect(durch.erfassung).toMatchObject({ bestaetigt: true, start: "06:00", ende: "12:00" });
+    expect(istZeitFuer(durch.mandant, P, TAG, KURZ).std).toBe(6);
+  });
+
+  it("nur innerhalb des ersten Abschnitts (06–10) oder etwas länger (06–10:15): kein Prüffall; Modul aus: wie bisher", async () => {
+    for (const [name, ende, gruen] of [["d2-ue-a", "09:00:00Z", true], ["d2-ue-b", "09:15:00Z", true]]) {
+      await raum(name, mitKurz());
+      zeitAuf("2026-11-03T05:00:00Z");
+      await stempeln(name, { art: "start", clientEventId: id(name === "d2-ue-a" ? 81 : 83) });
+      zeitAuf(`2026-11-03T${ende}`);
+      const e = await stempeln(name, { art: "ende", clientEventId: id(name === "d2-ue-a" ? 82 : 84) });
+      expect(e.erfassung.bestaetigt, name).toBe(gruen);
+    }
+    await raum("d2-ue-aus", mitKurz({ modul: false }));
+    zeitAuf("2026-11-03T05:00:00Z");
+    await stempeln("d2-ue-aus", { art: "start", clientEventId: id(85) });
+    zeitAuf("2026-11-03T11:00:00Z");
+    const aus = await stempeln("d2-ue-aus", { art: "ende", clientEventId: id(86) });
+    expect(String(aus.erfassung.grund || "")).not.toMatch(/^GETEILT_PRUEFEN/);
+  });
+});
+
 describe("D-2 Stempelkorrektur der Leitung: der zweite Abschnitt geht nicht verloren", () => {
   const GRUND = "Zeiten mit der Person geklärt";
   const mitPrueffall = (z2 = { start: "09:00", ende: "12:00" }) => betrieb({ extra: {
