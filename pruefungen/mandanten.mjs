@@ -23,10 +23,11 @@ const HERKUNFT = process.env.CENTRIC_HERKUNFT || null;
 const herkunft = () => (HERKUNFT ? { "x-forwarded-for": HERKUNFT } : {});
 const RAUM = "mandanten-probe";
 
+/* S-7 L-1 (8c1d9652): außerhalb development/test keine Kennung mit Namensteil — der Anzeigename trägt keinen Teil von RAUM. */
 async function zugang(rolle, person, betrieb) {
   const a = await fetch(`${BASIS}/einrichten`, { method: "POST",
     headers: { "content-type": "application/json", ...herkunft() },
-    body: JSON.stringify({ verwaltung: GEHEIM, name: "Mandantenprobe", bestand: RAUM,
+    body: JSON.stringify({ verwaltung: GEHEIM, name: "Betreiber Trennlauf", bestand: RAUM,
       rolle, person, betrieb }) });
   const d = await a.json();
   if (!d.zugangscode) throw new Error(`Zugang ${rolle}/${betrieb} nicht angelegt: ${JSON.stringify(d)}`);

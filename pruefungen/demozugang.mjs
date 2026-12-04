@@ -38,7 +38,7 @@ const kopf = (extra = {}) => ({ "content-type": "application/json",
    einrichten darf ihn nur der Betreiber (/api/bestand-anlegen). */
 const betreiberCode = (await (await fetch(`${BASIS}/einrichten`, { method: "POST",
   headers: kopf({ authorization: `Bearer ${ADMIN}` }),
-  body: JSON.stringify({ name: "Betreiber Prüfung", bestand: "demo-pruefung", rolle: "betreiber" }),
+  body: JSON.stringify({ name: "Betreiber Kontrolllauf", bestand: "demo-pruefung", rolle: "betreiber" }),
 })).json()).zugangscode;
 const betreiber = await (await fetch(`${BASIS}/api/anmelden`, { method: "POST", headers: kopf(),
   body: JSON.stringify({ zugangscode: betreiberCode }) })).json();
