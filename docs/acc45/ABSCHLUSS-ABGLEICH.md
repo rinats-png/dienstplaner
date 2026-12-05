@@ -170,7 +170,7 @@ Seit dem 03.12. unverändert. Die Belege sind nachgeprüft.
 | Keine Übertragung auf Nicht-Tarifgebundene | fehlt | kein Treffer für `tarifgebunden`/`tarifbindung`. `CENTRIC_TARIFWECHSEL_ZUSTIMMUNG` betrifft den Preistarif, nicht die Tarifbindung. | Merkmal der Tarifbindung und Sperre (R-6). Teilaspekt: Die Zuschlagsbasis „tarif“ verlangt einen Beleg (`zuschlagsbasis.mjs:10-13`). |
 | Jugend- und Mutterschutz nicht per Einstellung umgehbar | teilweise | `rechte.mjs:1426-1450` (auch die Planung darf `mehrschichtig` setzen) | Nachweis; Recht nur für die Leitung |
 | Lange Einsätze (24 h) dokumentierbar | teilweise | `server/lib/zeiterfassung.mjs:48-50` | Ungeplante lange Einsätze erfassen |
-| R-1 bis R-10 an Fällen vorbereiten | fehlt | keine Prüffälle in `pruefungen/` | Je R-Frage ein Prüffall (ohne Aktivierung) |
+| R-1 bis R-10 an Fällen vorbereiten | **umgesetzt (W203)** | `pruefungen/w203-arbeitszeit-r-faelle.test.js`; `docs/acc45/A7-R-FAELLE.md` | Antworten der Rechtsprüfung (je Frage `it.todo`); Befund JArbSchG § 13 |
 
 ## A-8 Aufbewahrung und Datenschutz (FN-32)
 
