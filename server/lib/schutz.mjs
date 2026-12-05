@@ -170,19 +170,14 @@ function lokalZaehlen(schluessel, bis) {
     if (lokal.size > 500) {
       for (const [k, v] of lokal) if (v.bis < jetzt) lokal.delete(k);
     }
-    return;
+    return jetzt;
   }
   eintrag.zeiten.push(jetzt);
   if (eintrag.zeiten.length > LOKAL_ZEITEN_MAX) eintrag.zeiten.splice(0, eintrag.zeiten.length - LOKAL_ZEITEN_MAX);
+  return jetzt;
 }
 
 /** Zeitstempel eines Speichereintrags, ohne zu zählen. */
-/** Der jüngste Zeitstempel dieses Prozesses unter dem Schlüssel (eben gezählt; W190). @param {string} schluessel */
-function lokalEigeneZeit(schluessel) {
-  const z = lokalZeiten(schluessel);
-  return z.length ? z[z.length - 1] : null;
-}
-
 function lokalZeiten(schluessel) {
   const eintrag = lokal.get(schluessel);
   return eintrag && eintrag.bis >= Date.now() ? eintrag.zeiten : [];
@@ -1079,9 +1074,11 @@ export async function bremse(art, kennung, ziel, optionen = {}) {
   /* Der Speicherzähler zählt genau einmal je Aufruf — im Normalweg wie im
      Ausfall, egal an welcher Stelle die Ablage wirft. */
   let lokalStand = null;
+  /** W190 (Opus): der Zeitstempel, den DIESER Aufruf beim Zählen setzt — für eigeneVermerkeZuruecknehmen. */
+  let eigeneZeit = null;
   const lokalGezaehlt = () => {
     if (lokalStand === null) {
-      lokalZaehlen(schluessel, lage.ende + g.fenster * 1000);
+      eigeneZeit = lokalZaehlen(schluessel, lage.ende + g.fenster * 1000);
       lokalStand = imFenster([...lokalZeiten(vorigSchluessel), ...lokalZeiten(schluessel)], jetztMs, g.fenster, g.versuche).n;
     }
     return lokalStand;
@@ -1221,7 +1218,7 @@ export async function bremse(art, kennung, ziel, optionen = {}) {
     /* W190 (F5): `eigen` — genau die Vermerke DIESES Aufrufs je Herkunft (Ablage und Prozessspeicher), für
        eigeneVermerkeZuruecknehmen. Nie die anderer Aufrufe. */
     return { frei: true, uebrig: Math.max(0, Math.floor(g.versuche - stand.n)), zurueck,
-      eigen: { herkunft: eigenerVermerk, lokal: schluessel, zeit: lokalEigeneZeit(schluessel) } };
+      eigen: { herkunft: eigenerVermerk, lokal: schluessel, zeit: eigeneZeit } };
   } catch (e) {
     /* Fällt die Ablage aus, wird NICHT durchgelassen, sondern im
        Prozessspeicher weitergezählt. Vorher hieß es hier „Verfügbarkeit vor
