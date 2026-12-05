@@ -147,7 +147,7 @@ describe("W179 X.1: Einschleusung von `ohne` über Clientwege", () => {
     const alt = { mandanten: [{ id: "m1", personen: [], aufbewahrung: {} }] };
     const neu = { mandanten: [{ id: "m1", personen: [], aufbewahrung: { zuletztGeraeumt: HEUTE, zuletztGesperrt: ["standort"] } }] };
     expect(LB.loeschungenAusSchreiben(alt, neu)).toEqual([{ art: "loeschlauf", mandantId: "m1", tag: HEUTE }]);
-    expect(LB.loeschungenAusSchreiben(alt, neu, { ohne: true })).toEqual([{ art: "loeschlauf", mandantId: "m1", tag: HEUTE, ohne: ["standort"] }]);
+    expect(LB.loeschungenAusSchreiben(alt, neu, { ohne: true })).toEqual([{ art: "loeschlauf", mandantId: "m1", tag: HEUTE, ohne: ["standort"], serverweg: true }]);
   });
 });
 

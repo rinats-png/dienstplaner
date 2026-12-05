@@ -181,6 +181,11 @@ export function eintragAnhaengen(b, e, am = new Date().toISOString().slice(0, 10
   if (e.art === "loeschlauf" && !TAG.test(String(e.tag))) throw new LoeschbuchFehler("Löschlauf ohne gültigen Tag.");
   const k = kennungen(b, e, pfeffer);
   if (b.eintraege.some((x) => x.art === e.art && x.ziel === k.ziel)) return false;
+  /* W179 Korrektur Y: Ein Lauf ohne Serverweg (Nachspielen nach Restore, Speichern) an einem Tag, für den der Betrieb
+     schon einen Lauf gebucht hat, ändert die Sperrmenge nicht — sonst verlöre der nächste Restore das gebuchte `ohne`.
+     Ohne Schalter trägt kein Eintrag `ohne`; dann deckt schon die Zielgleichheit oben das ab (bytegleich). */
+  if (e.art === "loeschlauf" && e.serverweg !== true
+    && b.eintraege.some((x) => x.art === "loeschlauf" && x.mandant === k.mandant && x.tag === String(e.tag))) return false;
   const vor = b.eintraege.length ? b.eintraege[b.eintraege.length - 1].mac : NULL64;
   const ohne = e.art === "loeschlauf" && Array.isArray(e.ohne) ? [...new Set(e.ohne.map(String))].filter((c) => OHNE_CODES.includes(c)).sort() : [];
   const neu = { n: b.eintraege.length + 1, am: String(am).slice(0, 10), art: e.art, ...k,
@@ -290,7 +295,8 @@ export function loeschungenAusSchreiben(alt, neu, o = {}) {
     const zweiterLauf = serverweg && TAG.test(tagNeu) && tagNeu === tagAlt
       && JSON.stringify(ohne) !== JSON.stringify(codes(a.aufbewahrung?.zuletztGesperrt));
     if (TAG.test(tagNeu) && (tagNeu > tagAlt || zweiterLauf))
-      aus.push({ art: "loeschlauf", mandantId: String(m.id), tag: tagNeu, ...(ohne.length ? { ohne } : {}) });
+      aus.push({ art: "loeschlauf", mandantId: String(m.id), tag: tagNeu, ...(ohne.length ? { ohne } : {}),
+        ...(serverweg ? { serverweg: true } : {}) });
   }
   return /** @type {any} */ (aus);
 }
