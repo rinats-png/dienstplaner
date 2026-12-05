@@ -14,9 +14,11 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { inventar } from "../werkzeug/v4-inventar.mjs";
 import { ladeBasisFixture, sha256 } from "./v4-radiusstufen.mjs";
+import { ohneW205 } from "./w205-nachtrag.mjs";
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const lies = (d) => readFileSync(path.join(WURZEL, d), "utf8").replace(/\r\n/g, "\n");
+/* W205 (P2-34 HI-1, w205-nachtrag.mjs): eindeutiger Key in pflegequal.jsx — vor dem Pin zurückgerechnet (genau einmal, sonst Fehler). */
+const lies = (d) => ohneW205(d, readFileSync(path.join(WURZEL, d), "utf8").replace(/\r\n/g, "\n"));
 const FUENF = ["bereichsplan", "geteilterdienst", "kontimodelle", "maschinenqual", "pflegequal"].map((n) => `src/module/${n}.jsx`);
 
 describe("V4-3c Branchenmodule: Bestandsaufnahme", () => {

@@ -10,6 +10,7 @@ import { NUM } from "../ui/thema.js";
 import { Btn, Sel, Inp } from "../ui/bausteine.jsx";
 import { lohnSchalter } from "../lib/lohn-schalter.js";
 import { berichtigungenNachAbschluss, nachAbschlussHinweis } from "../../server/lib/modul-berichtigung.mjs";
+import { VeralteteFolgemonate } from "../komponenten/veraltete-folgemonate.jsx";
 
 /**
  * Stand des Monats in den Stempelbefunden — nur für Leitung und Planung (staff.edit). Abgeschlossen:
@@ -72,6 +73,7 @@ export function Monatsabschluss({ sitz, ym, akt }) {
         {e && Array.isArray(e.kontoVeraltet) && e.kontoVeraltet.length > 0 && <span data-vermerk="konto-veraltet" style={{ fontSize: 12.5, color: C.warn }}>
           {KONTO_VERALTET_TEXT}: {e.kontoVeraltet.map((x) => `${monatText(x.durch)} korrigiert (Revision ${x.revision})`).join(", ")} — bitte Korrektur dieses Monats beginnen</span>}
       </div>
+      <VeralteteFolgemonate m={m} />
       {exportiert && <div style={{ fontSize: 12.5, color: C.warn, marginTop: 4 }}>
         Der Lohnexport ist bestätigt — der Abschluss lässt sich nicht mehr einfach wiederöffnen; eine Änderung braucht den Korrekturprozess.</div>}
       {selbst > 0 && <div data-vermerk="selbstfreigaben" style={{ fontSize: 12.5, color: C.warn, marginTop: 4 }}>{SELBSTFREIGABE_HINWEIS(selbst)}</div>}

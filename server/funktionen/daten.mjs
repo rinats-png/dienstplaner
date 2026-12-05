@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { getStore } from "../lib/ablage.mjs";
+import { jugendfreizeitAn } from "../lib/jarbschg13.mjs";
 import { platzhalterZugang, platzhalterPersonen } from "../lib/zugangsinventur.mjs";
 import { abschlussPersonFehlt, ABSCHLUSS_PERSON_FEHLT, ABSCHLUSS_PERSON_TEXT } from "../lib/platzhalter.mjs";
 import { aktivePerson as aktivePersonF1 } from "../lib/personengueltig.mjs";
@@ -1905,6 +1906,8 @@ async function behandeln(req, context, ctx) {
         merkenErlaubt: merkenErlaubt([s0.rolle, s.rolle], s0.zweifaktor === true), erstleitungStreng: strengG,
         /* IMP-6/P2-24 B: Anzeige der Schichtmodell-Pflege nur mit Schalter (Vorgabe aus); fehlt die Angabe, bleibt sie aus. */
         ...(schichtmodellPflegeAn() ? { schichtmodellPflege: true } : {}),
+        /* W205 (A-7, § 13 JArbSchG, dunkel): Hinweis „Freizeit unter 12 h“ für Jugendliche in der Planprüfung der Oberfläche. */
+        ...(jugendfreizeitAn() ? { jugendFreizeitHinweis: true } : {}),
         /* W9-Lohn: eingeschaltete Lohnschalter (Vorgabe aus); fehlt die Angabe, bleibt die Oberfläche wie bisher. */
         /* W52: der Standard gilt je Betrieb — die Angabe sieht nur den eigenen Betrieb der Sitzung. */
         ...(lohnSchalterFuer(s.rolle, eigenerMandant(angeglichenG, s)) ? { lohn: lohnSchalterFuer(s.rolle, eigenerMandant(angeglichenG, s)) } : {}),

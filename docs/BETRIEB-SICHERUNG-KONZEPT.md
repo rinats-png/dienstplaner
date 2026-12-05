@@ -239,6 +239,7 @@ bleibt unverändert.
 | AUFB-PLANER-RUECK-01 | Rückgängig-Daten des Planers | vorläufig | Annahme, Betreiberentscheidung offen |
 | AUFB-INAPP-01 | In-App-Sicherungen | vorläufig | Höchstalter nach Variante (Abschnitt 1) offen |
 | AUFB-SPUR-01 | Spur | vorläufig | Frist nach Variante offen |
+| AUFB-TESTANSPRUCH-01 | Anspruchsvermerke der Testbetriebe (`testanspruch:`) | vorläufig | 12 Monate (W205, A-8); löscht erst nach Bestätigung durch den Betreiber |
 
 Die Einstufung ist ein Vorschlag; der Betreiber bestätigt oder ändert sie (eine Zeile je Regel in der Tafel, mit
 Review). Eine Regel ohne Eintrag gilt als vorläufig.

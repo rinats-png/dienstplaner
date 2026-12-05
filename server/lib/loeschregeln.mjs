@@ -99,6 +99,7 @@ export const LOESCHREGELN = Object.freeze({
     frist: "7 Tage (VORLAUF_TAGE)",
     gesetzlich: null,
     beleg: "Betreiberentscheidung 2026-12-03, S-3",
+    freigabe: { wer: "Betreiber", wann: "2026-12-03" },
     wiederherstellung: "–" }),
   feeddaten: regel({ regelId: "AUFB-FEEDDATEN-01", status: "bestaetigt",
     arten: ["alte Kalender-Termine vom Gerät (feeddaten)"],
@@ -111,7 +112,15 @@ export const LOESCHREGELN = Object.freeze({
     frist: "90 Tage nach wirksamer Sperrung (Stichtag des Betriebs); danach nur der Sperrnachweis (Prüfsumme, Sperrdatum) im Widerrufbuch",
     gesetzlich: null,
     beleg: "Betreiberentscheidung 2026-12-04 19:00, F16",
+    freigabe: { wer: "Betreiber", wann: "2026-12-04" },
     wiederherstellung: "kein Wiederaufleben: Sperrnachweis unter CENTRIC_ZUSTAND, beim Abruf erneut angewandt" }),
+  /* W205 (A-8): Missbrauchsschutz der Testbetriebe (provisionierung.mjs, W6e) — minimiert nach 12 Monaten. */
+  testanspruch: regel({ regelId: "AUFB-TESTANSPRUCH-01", status: "vorlaeufig",
+    arten: ["Anspruchsvermerke der Testbetriebe (testanspruch:, gepfefferter Prüfwert der Adresse und Kontokennung)"],
+    frist: "12 Monate nach dem Anspruch (TESTANSPRUCH_MONATE)",
+    gesetzlich: null,
+    beleg: "Abschlussentscheidung 03.12.2026 A-8 „Missbrauchsschutz Testbetriebe minimiert 12 Monate“; Bestätigung durch den Betreiber offen",
+    wiederherstellung: "nicht angewandt, solange vorläufig" }),
   spur: regel({ regelId: "AUFB-SPUR-01", status: "vorlaeufig",
     arten: ["Spur (centric-spur, Zugriffsprotokoll)"],
     frist: "30 Tage (SPUR_TAGE); Variante des Konzepts S-1 offen",
@@ -161,6 +170,31 @@ export function gesperrteArten(regeln, heute) {
 /** Namen der Regeln, die am Stichtag vorläufig sind (für Vermerk und Bericht). */
 export function vorlaeufigeRegeln(regeln, heute) {
   return Object.keys(regeln || {}).filter((n) => !loeschtRegel(regeln, n, heute)).sort();
+}
+
+/* W205 (A-8 „Löschung erst nach Bestätigung“): Laufzeitregister der Regelfreigaben — LESEMODELL. Je Regel Regel-ID,
+   Status, wer, wann. Der Status kommt allein aus der Tafel (regelStatus); `freigabe` (wer, wann) ist nur der Beleg einer
+   dokumentierten Entscheidung und hebt nie an. Einen Schreibweg gibt es bewusst nicht: „bestätigt“ zu setzen verlangte
+   den Betreiber mit frischem zweitem Faktor und eine Regel für das Zurückspielen von Sicherungen (Betreiberfrage). */
+const TAG_FORM = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * @param {Record<string, any>} regeln @param {string} [heute]
+ * @returns {Array<{name: string, regelId: string|null, status: string, wer: string, wann: string|null, quelle: "vorgabe"}>}
+ */
+export function regelRegister(regeln, heute) {
+  return Object.entries(regeln || {}).map(([name, r]) => {
+    const status = regelStatus(r, heute);
+    const f = r && r.freigabe && typeof r.freigabe === "object" ? r.freigabe : null;
+    const belegt = status === "bestaetigt" && f && typeof f.wer === "string" && f.wer.trim() && TAG_FORM.test(String(f.wann));
+    const geprueftAm = r && r.status === "regelstatus" && r.quelle && typeof r.quelle.geprueftAm === "string" ? r.quelle.geprueftAm.slice(0, 10) : null;
+    return {
+      name, regelId: r && r.regelId ? String(r.regelId) : null, status,
+      wer: belegt ? String(f.wer) : r && r.status === "regelstatus" ? "Regelstatus (regelstatus.mjs)" : "Vorgabe im Code",
+      wann: belegt ? String(f.wann) : status === "bestaetigt" && geprueftAm && TAG_FORM.test(geprueftAm) ? geprueftAm : null,
+      quelle: "vorgabe",
+    };
+  });
 }
 
 /** Alle Regeln bestätigt — nur für Prüfungen und die Zählvorschau („was löschte der Lauf, wäre alles bestätigt?“). */

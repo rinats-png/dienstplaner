@@ -12,7 +12,7 @@ import { Ersatzliste } from "../ansichten/ersatzliste.jsx";
 import { anzahlWort } from "../lib/rollen.js";
 import { imDienst } from "../../server/lib/fachpruefung.mjs";
 import { einheitAm } from "../../server/lib/fachpruefung.mjs";
-import { krankSchrittErlaubt } from "../../server/lib/krankmeldung.mjs";
+import { krankSchrittErlaubt, diagnoseHinweis } from "../../server/lib/krankmeldung.mjs";
 
 export function Krankmeldung({ sitz, akt, onClose, vorauswahl }) {
   const m = sitz.mandant;
@@ -58,7 +58,7 @@ export function Krankmeldung({ sitz, akt, onClose, vorauswahl }) {
             <Field label="Von"><Inp type="date" value={f.von} aria-describedby={fehler ? "krank-fehler" : undefined} onChange={(e) => setF({ ...f, von: e.target.value })} /></Field>
             <Field label="Voraussichtlich bis"><Inp type="date" value={f.bis} aria-invalid={fehler ? "true" : undefined} aria-describedby={fehler ? "krank-fehler" : undefined} onChange={(e) => setF({ ...f, bis: e.target.value })} /></Field>
           </div>
-          <Field label="Anmerkung" hint="Kein Grund, keine Diagnose — nur was für die Planung nötig ist.">
+          <Field label="Anmerkung" hint={diagnoseHinweis(f.notiz) || "Kein Grund, keine Diagnose — nur was für die Planung nötig ist."}>
             <Inp value={f.notiz} onChange={(e) => setF({ ...f, notiz: e.target.value })} /></Field>
           <div style={{ fontSize: 12.5, color: C.dimmer, lineHeight: 1.5 }}>
             {vorlaeufig

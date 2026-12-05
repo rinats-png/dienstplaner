@@ -310,7 +310,7 @@ describe("AU-3: Vergleich unabhängig von der Schlüsselreihenfolge (Altbestand 
   });
 });
 
-/* ------------------------------------------------------------------ HI-1 (Review #491) — OFFEN */
+/* ------------------------------------------------------------------ HI-1 (Review #491) — seit W205 erledigt (Nachtrag pruefungen/w205-nachtrag.mjs) */
 /* src/module/pflegequal.jsx nutzt `niveau` als React-Key. Die Datei ist byte-gepinnt (V4-3b, pruefungen/v4-3b-branchenmodule.test.js:
    Rückrechnung auf den Basis-Quelltext), daher hier nicht geändert. Belegt wird der Befund auf Datenebene: zwei Hinweise
    mit demselben Niveau; beide werden gerendert (kein Hinweis verschluckt). Fix (Key `${niveau}-${art||"fehl"}`) erst mit
@@ -329,8 +329,8 @@ describe("HI-1 (offen, Datei gepinnt): ein Niveau mit beiden Hinweisarten", () =
     const el = PflegeVerteilung({ m, personenImDienst: [], qualGueltig: () => true, heute: "2026-11-06" });
     const kinder = [el.props.children].flat(3).filter((k) => k && k.props && k.props.role === "note");
     expect(kinder).toHaveLength(2);
-    /* Stolperdraht: wird der Key berichtigt, schlägt diese Zeile an — dann hier auf eindeutige Keys umstellen. */
-    expect(new Set(kinder.map((k) => k.key)).size).toBe(1);
+    /* W205: HI-1 berichtigt (Key aus Niveau und Art) — die Keys sind eindeutig. */
+    expect(new Set(kinder.map((k) => k.key)).size).toBe(2);
     const html = renderToStaticMarkup(h(PflegeVerteilung, { m, personenImDienst: [], qualGueltig: () => true, heute: "2026-11-06" }));
     expect(html.match(/role="note"/g)).toHaveLength(2);
   });

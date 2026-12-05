@@ -139,6 +139,16 @@ export const loeschwegKontrolliertAn = () => process.env.CENTRIC_LOESCHWEG_KONTR
 export const klaerungsfristAn = () => process.env.CENTRIC_KORREKTUR_KLAERUNGSFRIST === "true";
 
 /* --------------------------------------------------------------------------
+   JArbSchG § 13 — FREIZEIT DER JUGENDLICHEN (W205, A-7) — Vorgabe AUS
+
+   CENTRIC_JARBSCHG13_HINWEIS  Die Planprüfung meldet weniger als 12 h Freizeit zwischen zwei Diensten einer
+                 jugendlichen Person als Hinweis (info, „Schutzvorschriften“). Kein Sperren. Ob die Regel hart gilt,
+                 ist nicht entschieden. Lesen in lib/jarbschg13.mjs (läuft auch in der Oberfläche).
+   Nur genau `true` schaltet ein.
+   -------------------------------------------------------------------------- */
+export { jugendfreizeitAn } from "./jarbschg13.mjs";
+
+/* --------------------------------------------------------------------------
    PLAN-NACHTRAG (F31 b, W189, lib/plan-nachtrag.mjs) — Vorgabe AUS
 
    CENTRIC_PLAN_NACHTRAG  Vergangene Abweichungen (vor gestern) ändern sich über

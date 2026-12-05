@@ -81,6 +81,28 @@ const TAG = /^\d{4}-\d{2}-\d{2}$/;
 const tagGueltig = (s) => typeof s === "string" && TAG.test(s)
   && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
 export const NOTIZ_MAX = 300;
+
+/* W205 (A-8 „Gesundheitsdaten nur mit Grundlage“): Die Anmerkung trägt keine Diagnose. Erkennt die Oberfläche einen
+   Diagnosebegriff oder einen ICD-Code, zeigt sie diesen Hinweis — NUR einen Hinweis, keine Sperre (gespeichert wird
+   trotzdem; eine Wortliste ist nie vollständig und irrt in beide Richtungen). Der Text nennt den Begriff nicht. */
+export const DIAGNOSE_HINWEIS_TEXT = "Hinweis: Das sieht nach einer Gesundheitsangabe aus. In die Anmerkung gehört keine Diagnose — nur was für die Planung nötig ist. Bitte prüfen und gegebenenfalls entfernen.";
+/* Am Wortanfang (auch „grippe“ in „hat eine grippe“). */
+const DIAGNOSE_WORTANFANG = ["grippe", "influenza", "erkält", "migräne", "depress", "burnout", "burn-out", "bandscheib",
+  "corona", "covid", "magen-darm", "magendarm", "gastro", "fieber", "krebs", "tumor", "operation", "operiert", "schwanger",
+  "psych", "therap", "diagnos", "herzinfarkt", "schlaganfall", "diabet", "asthma", "bronchitis", "angina", "borreliose",
+  "allergi", "gebrochen", "verletz", "zahnarzt", "reha", "chemo", "infarkt", "epilep", "demenz", "sucht", "alkohol"];
+/* Irgendwo im Wort (Komposita: „Mittelohrentzündung“, „Rückenschmerzen“). */
+const DIAGNOSE_IRGENDWO = ["entzündung", "infekt", "grippe", "schmerz", "vorfall", "virus", "krankheit"];
+const DIAGNOSE_MUSTER = new RegExp(`(?<![\\p{L}])(?:${DIAGNOSE_WORTANFANG.join("|")})`
+  + `|(?:${DIAGNOSE_IRGENDWO.join("|")})|(?<![\\p{L}\\p{N}])op(?![\\p{L}\\p{N}])`, "iu");
+/* ICD-10: Großbuchstabe, zwei Ziffern, optional Punkt und Stellen (J11.1, F32) — als eigenes Wort. */
+const ICD_MUSTER = /(?<![\p{L}\p{N}])[A-TV-Z]\d{2}(?:\.\d{1,2})?(?![\p{L}\p{N}])/u;
+
+/** Hinweistext, wenn die Anmerkung nach einer Gesundheitsangabe aussieht; sonst null. Rein. @param {unknown} text */
+export function diagnoseHinweis(text) {
+  if (typeof text !== "string" || !text.trim()) return null;
+  return DIAGNOSE_MUSTER.test(text) || ICD_MUSTER.test(text) ? DIAGNOSE_HINWEIS_TEXT : null;
+}
 const KENNUNG = /^[A-Za-z0-9_-]{1,64}$/;
 const istObj = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const liste = (x) => (Array.isArray(x) ? x.filter(istObj) : []);

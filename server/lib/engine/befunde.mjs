@@ -10,6 +10,7 @@ import { kannMerkmal } from "../paketliste.mjs";
 import { geteiltInaktivZusammenfassung } from "../modul-geteilterdienst.mjs";
 import { addMonate } from "../regelbaukasten.mjs";
 import { n1 } from "./textformat.mjs";
+import { jugendfreizeitAn, JUGEND_FREIZEIT_STUNDEN } from "../jarbschg13.mjs";
 import { fKurz } from "./textformat.mjs";
 import { nachtAnteil, nachtschwelle, sperreWirkt, landFuerEinheit, einheitAm, imDienst } from "../fachpruefung.mjs";
 import { eingefrorenerTag, feiertagFuer } from "../isteinfrieren.mjs";
@@ -113,6 +114,15 @@ export function pruefen(m, von, bis) {
           push({ art: "ruhezeit", schwere: ruhe < RUHEZEIT_GESETZ ? "danger" : "warn", datum: reihe[i].d, ref: p.id, personId: p.id,
             titel: `Ruhezeit unterschritten — ${p.nachname}`,
             text: `${n1(ruhe)} h zwischen ${reihe[i - 1].da.kurz} am ${fKurz(reihe[i - 1].d)} und ${reihe[i].da.kurz}${ruheHinweis}` });
+        /* W205 (A-7, § 13 JArbSchG, dunkel: CENTRIC_JARBSCHG13_HINWEIS): Jugendliche brauchen 12 h Freizeit. Nur ein
+           Hinweis (info) — hart oder Hinweis ist nicht entschieden. Unter der Ruhezeitgrenze meldet schon der Befund oben. */
+        else if (ruhe < JUGEND_FREIZEIT_STUNDEN && reihe[i].d >= von && reihe[i].d <= bis && jugendfreizeitAn()) {
+          const alter = alterAm(p.geburtstag || p.geburtsdatum, reihe[i].d);
+          if (alter !== null && alter < 18)
+            push({ art: "schutz", schwere: "info", datum: reihe[i].d, ref: `${p.id}|jarbschg13`, personId: p.id,
+              titel: `Freizeit unter 12 h (Jugendliche, § 13 JArbSchG) — ${p.nachname}`,
+              text: `${n1(ruhe)} h zwischen ${reihe[i - 1].da.kurz} am ${fKurz(reihe[i - 1].d)} und ${reihe[i].da.kurz}. Hinweis: Jugendliche brauchen nach der täglichen Arbeitszeit mindestens ${JUGEND_FREIZEIT_STUNDEN} Stunden ununterbrochene Freizeit.` });
+        }
       }
       /* Nachtdienste in Folge: nachtfolgeBefunde (unten, dieselbe Rechnung wie zuvor hier; gemeinsam mit dem Planungsassistenten),
          an derselben Stelle der Ausgabe wie bisher (nach „folge“ desselben Tags). */
