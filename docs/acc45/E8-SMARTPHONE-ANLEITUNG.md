@@ -115,10 +115,8 @@ tmux attach -t e8
 „CENTRIC Betreiber neu“.
 Sie sehen die Betreiberkonsole. Scheitert die Anmeldung: STOPP. Die alten App-Einträge bleiben, und Sie melden.
 
-**6.** Erst jetzt löschen Sie in der Authenticator-App die **alten** CENTRIC-Einträge, also die von vor E-8. Den Eintrag
-„CENTRIC Verwalter alt“ aus Schritt 4 löschen Sie ebenfalls. Er gehört zum abgelösten Schlüssel, der in
-Schritt 4 gesperrt wurde (Kontrollblock `JA   Verwalter: 1 aktiv`). Es bleiben genau zwei
-Einträge: „CENTRIC Verwalter neu“ und „CENTRIC Betreiber neu“.
+**6.** In der Authenticator-App **noch nichts löschen**. Die alten Einträge und „CENTRIC Verwalter alt“ bleiben, bis der
+Koordinator bestätigt hat, dass alle neuen Zugänge nachweislich funktionieren (Schritt 23).
 
 **7.** tmux schließen:
 
@@ -344,6 +342,10 @@ Zeile melden Sie Uhrzeit (UTC), Rolle und Ergebnis in einem Satz, ohne Codes.
 **22. Abschluss.** Jetzt trägt der Koordinator die Belege ein (Blatt §8 und §9). Warten auf „weiter“. Damit ist E-8 für
 Sie fertig.
 
+**23. Optional, erst nach allen Kontrollzeilen und dem „weiter“ aus Schritt 22:** Die alten Einträge (E8 §B) und den
+Eintrag „CENTRIC Verwalter alt“ im Authenticator löschen Sie erst, wenn der Koordinator bestätigt hat, dass alle neuen
+Zugänge funktionieren. Sonst behalten Sie sie.
+
 ---
 
 ## Nur auf Bitte des Koordinators: Inventur (nur lesend)
@@ -402,7 +404,7 @@ E8 JA Betreiber (<Raum>): 1 aktiv
 E8 OFFEN Ursprungsschlüssel gesetzt
 E8 Verwalterschlüssel gültig bis <Datum>
 E8 Anmeldung neuer Code + Betreiber neu: ja/nein
-E8 alte App-Einträge gelöscht: ja/nein
+S23 alte App-Einträge: behalten/gelöscht nach Bestätigung
 S8 Quellcommit beginnt mit 90c04c40: ja/nein
 S9 geheimnis-anlegen.sh beginnt mit e478ec54: ja/nein
 B2 KONTROLLE K: GESCHRIEBEN 600 40 kopien.schluessel
