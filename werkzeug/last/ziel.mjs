@@ -23,6 +23,11 @@
      (Abweichung vom Review-Vorschlag „undici-Agent“: undici ist keine Abhängigkeit des Repos; node:http(s) mit
      `lookup` bindet genauso und braucht keine neue Abhängigkeit. Der globale fetch-Dispatcher wird nicht benutzt.)
    - Client: nur /api/… und /gesund, keine Umleitungen (3xx zählt als Fehler und wird nicht verfolgt).
+   - Netzfehler (ENETUNREACH, ECONNREFUSED, ECONNRESET, Zeitüberschreitung, …) werfen nicht: Die Antwort ist Status 0
+     mit `fehler` samt Code; der Aufrufer entscheidet (netz-lauf.mjs: Exit ≠ 0 mit Meldung, kein Absturz).
+   - TESTHAKEN (W184): lookup, env, execArgv und anfrage gibt es NUR für Tests, nur unter dem Symbol
+     Symbol.for("centric.last.testhaken") in den Optionen, und nur, wenn der Prozess unter Vitest läuft
+     (process.env.VITEST). Als gewöhnliche Optionen werden sie abgewiesen. Der Lauf selbst setzt keinen davon.
    ========================================================================== */
 import { lookup as dnsLookup } from "node:dns/promises";
 import http from "node:http";
@@ -65,6 +70,18 @@ export function proxyGrund(env = process.env, execArgv = process.execArgv) {
   return null;
 }
 
+const HAKEN = Symbol.for("centric.last.testhaken");
+const HAKEN_NAMEN = ["lookup", "env", "execArgv", "anfrage"];
+/** Testhaken aus den Optionen — nur unter Vitest; als gewöhnliche Optionen abgewiesen. */
+function testhaken(o) {
+  if (o && HAKEN_NAMEN.some((k) => Object.prototype.hasOwnProperty.call(o, k)))
+    throw new Error(`${HAKEN_NAMEN.join("/")} sind Testhaken und keine Optionen des Laufs`);
+  const h = o && o[HAKEN];
+  if (!h) return {};
+  if (!process.env.VITEST) throw new Error("Testhaken gelten nur in Tests (Vitest)");
+  return h;
+}
+
 const fertig = (o, menge) => { const f = Object.freeze(o); menge.add(f); return f; };
 
 /**
@@ -100,17 +117,18 @@ export function zielPruefen(url, o = {}) {
  * Löst Ziel und gesperrte Namen EINMAL auf. Teilen sie eine Adresse, oder ist eines nicht auflösbar: abgelehnt.
  * Ergebnis: ein eingefrorenes Token mit den geprüften Adressen — nur so entsteht ein netzClient.
  * @param {any} ziel  Ergebnis von zielPruefen
- * @param {{lookup?: (h: string) => Promise<Array<{address: string}>>, env?: Record<string, string|undefined>, execArgv?: string[]}} [o]
+ * @param {object} [o]  nur Testhaken (siehe Kopf)
  */
 export async function zielAufloesen(ziel, o = {}) {
-  const proxy = proxyGrund(o.env ?? process.env, o.execArgv ?? process.execArgv);
+  const h = testhaken(o);
+  const proxy = proxyGrund(h.env ?? process.env, h.execArgv ?? process.execArgv);
   if (proxy) return nein(`${proxy} — der Proxy löste selbst auf und verbände selbst`);
   if (!ziel || !GEPRUEFT.has(ziel)) return nein("kein Ergebnis von zielPruefen");
   if (ziel.loopback) {
     return fertig({ ok: true, basis: ziel.basis, host: ziel.host, loopback: true,
       adressen: Object.freeze([LOOPBACK.get(ziel.host)]), produktion: Object.freeze([]) }, AUFGELOEST);
   }
-  const lookup = o.lookup || ((h) => dnsLookup(h, { all: true }));
+  const lookup = h.lookup || ((n) => dnsLookup(n, { all: true }));
   const adressen = async (h) => {
     try { return new Set((await lookup(h)).map((a) => String(a.address)).filter((a) => isIP(a))); } catch { return new Set(); }
   };
@@ -157,11 +175,14 @@ function anfrageMit(agent) {
     const req = mod.request({ ...opts, agent }, (r) => {
       const teile = [];
       r.on("data", (b) => teile.push(b));
-      r.on("end", () => res({ status: r.statusCode || 0, text: Buffer.concat(teile).toString("utf8") }));
+      r.on("end", () => (r.complete ? res({ status: r.statusCode || 0, text: Buffer.concat(teile).toString("utf8") })
+        : rej(Object.assign(new Error("Antwort abgebrochen"), { code: "ECONNRESET" }))));
       r.on("error", rej);
+      r.on("aborted", () => rej(Object.assign(new Error("Antwort abgebrochen"), { code: "ECONNRESET" })));
     });
     req.on("error", rej);
-    req.setTimeout(120000, () => req.destroy(new Error("Zeitüberschreitung")));
+    req.on("socket", (s) => s.on("error", () => { /* über req gemeldet; hier nur, damit kein unbehandelter Fehler bleibt */ }));
+    req.setTimeout(120000, () => req.destroy(Object.assign(new Error("Zeitüberschreitung"), { code: "ETIMEDOUT" })));
     if (rumpf !== undefined) req.write(rumpf);
     req.end();
   });
@@ -172,19 +193,19 @@ const PFAD = /^\/(api\/[A-Za-z0-9/_-]*|gesund)(\?[A-Za-z0-9=&_.-]*)?$/;
 /**
  * Ein Client, der nur das aufgelöste Ziel anspricht, verbunden nur mit dessen geprüften Adressen.
  * @param {any} token  Ergebnis von zielAufloesen (nicht nachbaubar)
- * @param {{anfrage?: (opts: any, rumpf?: string) => Promise<{status: number, text: string}>,
- *   env?: Record<string, string|undefined>, execArgv?: string[]}} [o]  anfrage nur für Tests
+ * @param {object} [o]  nur Testhaken (siehe Kopf)
  */
 export function netzClient(token, o = {}) {
+  const haken = testhaken(o);
   if (!token || token.ok !== true || !AUFGELOEST.has(token)) throw new Error("Kein Ziel aus zielAufloesen — der Client bestätigt sich nicht selbst");
-  const env = o.env ?? process.env, argv = o.execArgv ?? process.execArgv;
+  const env = haken.env ?? process.env, argv = haken.execArgv ?? process.execArgv;
   const proxy0 = proxyGrund(env, argv);
   if (proxy0) throw new Error(`${proxy0} — abgebrochen`);
   const basis = new URL(token.basis);
   const lookup = gebundenerLookup(token);
   const Agent = basis.protocol === "https:" ? https.Agent : http.Agent;
   const agent = new Agent({ keepAlive: true, maxSockets: 256, lookup });
-  const anfrage = o.anfrage || anfrageMit(agent);
+  const anfrage = haken.anfrage || anfrageMit(agent);
   /**
    * @param {string} pfad  /api/… oder /gesund
    * @param {{methode?: string, token?: string, rumpf?: any}} [a]
@@ -208,7 +229,9 @@ export function netzClient(token, o = {}) {
       let d = null; try { d = JSON.parse(r.text); } catch { /* kein JSON */ }
       return { status: r.status, ms: performance.now() - t0, d, bytes: r.text.length };
     } catch (e) {
-      return { status: 0, ms: performance.now() - t0, fehler: String(e && e.message || e), d: null, bytes: 0 };
+      const code = e && e.code ? String(e.code) : "";
+      const text = String(e && e.message || e).slice(0, 200);
+      return { status: 0, ms: performance.now() - t0, fehler: code && !text.includes(code) ? `${code} ${text}` : text, d: null, bytes: 0 };
     }
   }
   return { basis: token.basis, ruf, schliessen: () => agent.destroy() };

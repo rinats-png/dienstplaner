@@ -4,7 +4,8 @@
 
      node werkzeug/last/netz-lauf.mjs --ziel=https://wegwerf-last-150.example.org \
           --bestaetigung=wegwerf-last-150.example.org --codes=<codes.json aus einspielen.mjs> \
-          [--szenario=L1|lesen|alle] [--parallel=50] [--runden=2] [--lesen=20] [--aus=ergebnis.json]
+          [--szenario=L1|L2|L3|L5|L6|lesen|alle] [--parallel=50] [--runden=2] [--lesen=20] [--aus=ergebnis.json]
+          [--minuten=30] [--takt=30] [--planer=10] [--buendel=10] [--abstand=3] [--ab=50] [--loeschen-bestaetigt]
      Nur für lokale Proben: --ziel=http://127.0.0.1:<port> --bestaetigung=127.0.0.1:<port> --loopback-port=<port>
 
    Genau EINE Instanz, nur eine Wegwerfinstanz (werkzeug/last/ziel.mjs): Sperrliste der Produktion, Wegwerf-Marke,
@@ -12,11 +13,16 @@
    keine Umleitungen. Loopback nur mit --loopback-port. Ohne gültiges Ziel wird keine einzige Anfrage gestellt. Es gibt
    keinen Vorgabewert für das Ziel.
 
-   Szenarien (Teilmenge des Plans, über das Netz):
+   Szenarien (über das Netz; L2, L3, L5, L6 in netz-szenarien.mjs, W184):
      L1     Schichtwechsel: `parallel` Beschäftigte stempeln gleichzeitig, `runden` Mal (start, dann ende).
             Gezählt: Status, p50/p95/p99; danach liest die Leitung den Bestand und zählt, ob jede Erfolgsmeldung als
             Stempel steht (Verluste).
      lesen  GET /api/bestand als Leitung, `lesen` Mal nacheinander; p50/p95/p99, Bytes.
+     L2     Monatsabschluss während L1 und allein, Korrekturrevision nach Lohnexport (Vier Augen).
+     L3     fünf Betriebe planen parallel (`planer` je Betrieb, alle `takt` s, `minuten` lang), Lesen je Rolle.
+     L5     Löschlauf der Leitung je Betrieb: Vorschau; bestätigt nur mit --loeschen-bestaetigt.
+     L6     Mischlast: Stempelbündel (ab Beschäftigtem `ab`) und L3 gleichzeitig; Sicherung auf der VM.
+     alle   L2 (mit L1), lesen, L3, L5, L6 nacheinander.
    /gesund wird vor und nach dem Lauf gelesen (nur Stufe).
 
    Ergebnis ohne Codes, Token oder Inhalte (nur Zahlen, Statuscodes, Raumnamen der synthetischen Räume).
@@ -24,21 +30,12 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { zielPruefen, zielAufloesen, netzClient } from "./ziel.mjs";
+import { perzentile, statusZaehlen, heuteBerlin as heute, anmelden, raeumeAus, l2, l3, l5, l6 } from "./netz-szenarien.mjs";
+
+export { perzentile };
 
 const arg = (n, v) => { const a = process.argv.find((x) => x.startsWith(`--${n}=`)); return a ? a.slice(n.length + 3) : v; };
 
-export function perzentile(werte) {
-  const z = werte.slice().sort((a, b) => a - b);
-  const q = (p) => (z.length ? Math.round(z[Math.min(z.length - 1, Math.ceil(p * z.length) - 1)]) : null);
-  return { n: z.length, p50: q(0.5), p95: q(0.95), p99: q(0.99), max: z.length ? Math.round(z[z.length - 1]) : null };
-}
-const statusZaehlen = (rs) => rs.reduce((a, r) => { const k = r.d && r.d.code ? `${r.status} ${r.d.code}` : String(r.status); a[k] = (a[k] || 0) + 1; return a; }, {});
-const heute = () => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Berlin" }).format(new Date());
-
-async function anmelden(c, code) {
-  const r = await c.ruf("/api/anmelden", { methode: "POST", rumpf: { zugangscode: code } });
-  return r.status === 200 && r.d && r.d.token ? { token: r.d.token, person: r.d.person } : { fehler: r.status };
-}
 
 export async function l1(c, raum, codes, { parallel = 50, runden = 2 } = {}) {
   const ma = codes.mitarbeiter.slice(0, parallel);
@@ -89,7 +86,10 @@ export function codesLesen(datei) {
   return d;
 }
 
-const abbruch = (grund) => { console.error(`Abgebrochen, keine Anfrage gestellt: ${grund}`); process.exit(2); };
+const abbruch = (grund, code = 2) => {
+  console.error(code === 2 ? `Abgebrochen, keine Anfrage gestellt: ${grund}` : `Abgebrochen: ${grund}`);
+  process.exit(code);
+};
 
 async function main() {
   const lp = arg("loopback-port", "");
@@ -106,11 +106,21 @@ async function main() {
   const raeume = Object.keys(codes.raeume || {});
   const gross = codes.gross || raeume[0];
   const g0 = await c.ruf("/gesund");
+  if (g0.status === 0) { c.schliessen(); abbruch(`Ziel nicht erreichbar (${g0.fehler})`, 1); }
   const aus = { ziel: ziel.basis, beginn: new Date().toISOString(), gesundVorher: g0.status, ergebnisse: {} };
-  if (szen === "L1" || szen === "alle")
-    aus.ergebnisse.L1 = await l1(c, gross, codes.raeume[gross], { parallel: Number(arg("parallel", 50)), runden: Number(arg("runden", 2)) });
+  const n = (k, v) => Number(arg(k, v));
+  const ersteL1 = () => l1(c, gross, codes.raeume[gross], { parallel: n("parallel", 50), runden: n("runden", 2) });
+  const plan = { minuten: n("minuten", 30), taktS: n("takt", 30), planer: n("planer", 10) };
+  const alle = raeumeAus(codes);
+  if (szen === "L1") aus.ergebnisse.L1 = await ersteL1();
+  if (szen === "L2" || szen === "alle") aus.ergebnisse.L2 = await l2(c, gross, codes.raeume[gross], { waehrend: ersteL1 });
   if (szen === "lesen" || szen === "alle")
-    aus.ergebnisse.lesen = await lesen(c, gross, codes.raeume[gross], { anzahl: Number(arg("lesen", 20)) });
+    aus.ergebnisse.lesen = await lesen(c, gross, codes.raeume[gross], { anzahl: n("lesen", 20) });
+  if (szen === "L3" || szen === "alle") aus.ergebnisse.L3 = await l3(c, alle, plan);
+  if (szen === "L5" || szen === "alle") aus.ergebnisse.L5 = await l5(c, alle, { bestaetigt: process.argv.includes("--loeschen-bestaetigt") });
+  if (szen === "L6" || szen === "alle")
+    aus.ergebnisse.L6 = await l6(c, alle, { ...plan, buendel: n("buendel", 10), abstandS: n("abstand", 3), ab: n("ab", 50) });
+  if (!Object.keys(aus.ergebnisse).length) { c.schliessen(); abbruch(`unbekanntes Szenario ${szen}`, 1); }
   const g1 = await c.ruf("/gesund");
   aus.gesundNachher = g1.status;
   aus.ende = new Date().toISOString();
@@ -120,4 +130,10 @@ async function main() {
   c.schliessen();
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) main().catch((e) => { console.error(String(e && e.message || e).slice(0, 200)); process.exit(2); });
+if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+  /* Kein Absturz mit Stacktrace: ein Netzfehler, der doch durchschlägt, endet mit Meldung und Exit 2. */
+  const ende = (e) => { console.error(`Abgebrochen: ${String(e && (e.code ? `${e.code} ` : "") + (e.message || e)).slice(0, 200)}`); process.exit(2); };
+  process.on("uncaughtException", ende);
+  process.on("unhandledRejection", ende);
+  main().catch(ende);
+}
