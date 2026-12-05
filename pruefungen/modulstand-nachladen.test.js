@@ -3,7 +3,8 @@
    wirkt nicht“. modulstandNachladen erkennt einen gesendeten Stand, dem diese Serverfelder noch fehlen (App.jsx lädt dann nach). */
 import { describe, it, expect, vi } from "vitest";
 import { readFileSync } from "node:fs";
-import { modulstandNachladen, modulstandBeobachten } from "../src/app/modulstand.js";
+import { modulstandNachladen, modulstandBeobachten, speicherhinweisText } from "../src/app/modulstand.js";
+import * as SP from "../src/speicher.js";
 
 const bestand = (bm) => ({ mandanten: [{ id: "m1", einstellungen: { branchenmodule: bm } }] });
 
@@ -38,8 +39,59 @@ describe("modulstandNachladen", () => {
   });
   it("App.jsx meldet serverstandNachladen an; speicher.js meldet jedes gelungene Speichern", () => {
     const app = readFileSync(new URL("../src/App.jsx", import.meta.url), "utf8");
-    expect(app.split("    modulstandBeobachten(serverstandNachladen);\n").length).toBe(2);
+    /* W188 X1: App gibt `melde` mit (Hinweis nach dem Speichern, Nachtrag in v4-3b-querschnitt-1/2). */
+    expect(app.split("    modulstandBeobachten(serverstandNachladen, undefined, melde);\n").length).toBe(2);
     const sp = readFileSync(new URL("../src/speicher.js", import.meta.url), "utf8");
     expect(sp.match(/gespeichertMelden\(/g).length).toBe(2);   // beide Erfolgswege (Teilweg, Voll-PUT)
+  });
+});
+
+/* W188 X1 (Opus-Prüfung 2026-12-05): Der Server übernimmt Plandaten jenseits der Plandatenfrist nicht und antwortet 200 mit
+   `fristVerworfen` und `hinweis`. Die Oberfläche zeigte das nicht; die verworfene Zeile stand lokal weiter, als wäre sie
+   gespeichert. Jetzt: verständliche Meldung, danach den gespeicherten Stand nachladen (App.jsx serverstandNachladen —
+   übernimmt ihn nur ohne ausstehende Arbeit, sonst bleibt der lokale Stand und der nächste Abgleich versucht es wieder). */
+describe("W188 X1: Hinweis „Plandatenfrist“ nach dem Speichern", () => {
+  it("Text: Anzahl, Aufbewahrungsfrist, nicht gespeichert, wird nachgeladen", () => {
+    const t = speicherhinweisText({ fristVerworfen: 2 });
+    expect(t).toMatch(/^2 Einträge/);
+    expect(t).toMatch(/Aufbewahrungsfrist/);
+    expect(t).toMatch(/nicht gespeichert/);
+    expect(t).toMatch(/gespeicherte Stand wird geladen/);
+    expect(speicherhinweisText({ fristVerworfen: 1 })).toMatch(/^1 Eintrag /);
+  });
+  it("Beobachter: meldet und lädt nach; ohne Verworfenes nichts", async () => {
+    let hinweis = null;
+    const nachladen = vi.fn(async () => {});
+    const melde = vi.fn();
+    modulstandBeobachten(nachladen, () => {}, melde, (fn) => { hinweis = fn; });
+    hinweis({ fristVerworfen: 0 });
+    await new Promise((r) => setTimeout(r, 5));
+    expect(melde).not.toHaveBeenCalled();
+    expect(nachladen).not.toHaveBeenCalled();
+    hinweis({ fristVerworfen: 3, hinweis: "vom Server" });
+    await new Promise((r) => setTimeout(r, 5));
+    expect(melde).toHaveBeenCalledWith(speicherhinweisText({ fristVerworfen: 3 }));
+    expect(nachladen).toHaveBeenCalledTimes(1);
+  });
+  it("speicher.js: ein Voll-PUT mit 200 und fristVerworfen meldet den Hinweis; ohne meldet er nichts", async () => {
+    const vorher = globalThis.fetch;
+    const antworten = [[200, { ok: true, etag: "e1", fristVerworfen: 1, hinweis: "1 Einträge jenseits der Aufbewahrungsfrist …" }],
+      [200, { ok: true, etag: "e2" }]];
+    globalThis.fetch = async () => { const [status, d] = antworten.shift(); return { status, headers: { get: () => null }, json: async () => d }; };
+    const gemeldet = [];
+    SP.beiSpeicherhinweis((h) => gemeldet.push(h));
+    try {
+      const b = { version: 9, mandanten: [{ id: "m1", abweichungen: { "p-1|2024-10-03": "F" } }] };
+      await SP.schreib(b, { durch: "Test", sofort: true });
+      expect(gemeldet).toEqual([{ fristVerworfen: 1, hinweis: "1 Einträge jenseits der Aufbewahrungsfrist …" }]);
+      await SP.schreib({ ...b, mandanten: [{ id: "m1", abweichungen: {} }] }, { durch: "Test", sofort: true });
+      expect(gemeldet).toHaveLength(1);
+    } finally { globalThis.fetch = vorher; SP.beiSpeicherhinweis(null); SP.ausstehendVerwerfen(); }
+  });
+  it("beide Erfolgswege melden (Voll-PUT, Teilweg); der Teilweg reicht die Antwort durch", () => {
+    const sp = readFileSync(new URL("../src/speicher.js", import.meta.url), "utf8");
+    expect(sp.match(/speicherhinweisMelden\(/g).length).toBe(3);   // Definition + zwei Erfolgswege
+    const tw = readFileSync(new URL("../src/app/teilweg-steuerung.js", import.meta.url), "utf8");
+    expect(tw).toMatch(/ergebnis: "gespeichert", gesendet: bestand, antwort: a/);
   });
 });
