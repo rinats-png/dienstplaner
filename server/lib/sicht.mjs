@@ -1001,7 +1001,12 @@ export const BR_GELTUNG_REGELN = {
   belegung: G_UNVERAENDERT, therapie: G_UNVERAENDERT, monatsabschluss: G_UNVERAENDERT,
   /* Handeln der Planung/Leitung je Monat bzw. Tag und Dienst und das Schwarze Brett für alle: `durch`/`von` ist der Name der
      handelnden Person als Text, keine Kennung einer Person im Plan (F32-BR-GELTUNG.md, Positivliste). */
-  freigaben: G_UNVERAENDERT, unterschreitungen: G_UNVERAENDERT, aushang: G_UNVERAENDERT,
+  freigaben: G_UNVERAENDERT, aushang: G_UNVERAENDERT,
+  /* W198 (F32-Restpunkt): Eine dokumentierte Unterdeckung trägt keine Einheit (Datum, Dienst, durch, freier Grund). Ob sie im
+     Geltungsbereich liegt, lässt sich nicht feststellen; der Grund kann Personen nennen. Datum, Dienst und `durch` bleiben
+     (Information über die Unterdeckung), der Grund geht nicht hinaus (`grundVerborgen`). Betriebsweit („ALLE“) unverändert. */
+  unterschreitungen: (w) => liste(w).map((x) => (istObj(x) && typeof x.grund === "string" && x.grund
+    ? { ...x, grund: "", grundVerborgen: true } : x)),
   /* Aggregat mit Kleingruppenschutz (bestaetigungenBetriebsrat) — Informationsrecht des Betriebsrats, bleibt. */
   bestaetigungen: G_UNVERAENDERT,
   /* Personenbezogen. */

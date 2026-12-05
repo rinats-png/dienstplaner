@@ -16,12 +16,13 @@ Die Begrenzung steht **dunkel hinter `CENTRIC_BR_GELTUNG_SERVER`** (Vorgabe aus,
 
 Der Schalter wird erst eingeschaltet, wenn alle drei Punkte erledigt und festgehalten sind:
 
-1. **Inventur der Betriebsratscodes:** alle Zugangscodes der Rolle `betriebsrat` je Raum und Betrieb, die **ohne Person** sind, mit ihrer Einheit (`gruppe`). Zu klären sind besonders Codes mit `gruppe: null`, leerer, unbekannter oder fremder Einheit — diese bekämen nach dem Einschalten keine Einzelpersonendaten mehr. Die Inventur liest nur (keine Codes, keine Geheimnisse im Bericht; nur Anzahl je Betrieb und Einheitsart).
+1. **Inventur der Betriebsratscodes** (Hilfe für die Leitung, W198: mit Schalter liefert `GET /api/zugaenge-gemeinsam` zusätzlich `brGeltung` mit Kennung, Einräumung, Art `einheit|alle|keine|unbekannt` und der Zahl `offen`; dieselbe Karte zeigt sie): alle Zugangscodes der Rolle `betriebsrat` je Raum und Betrieb, die **ohne Person** sind, mit ihrer Einheit (`gruppe`). Zu klären sind besonders Codes mit `gruppe: null`, leerer, unbekannter oder fremder Einheit — diese bekämen nach dem Einschalten keine Einzelpersonendaten mehr. Die Inventur liest nur (keine Codes, keine Geheimnisse im Bericht; nur Anzahl je Betrieb und Einheitsart).
 2. **Einheit bzw. „ALLE“ setzen:** Für jeden betroffenen Code legt die Leitung fest, welcher Geltungsbereich eingeräumt ist. Der Weg:
    - **Einheit oder „ALLE“:** Die Oberfläche legt Codes nur mit `gruppe: null` an; eine Einheit oder „ALLE“ setzt heute nur der Verwalter über `/einrichten` (Verwalterschlüssel, Feld `gruppe`). Die Leitung nennt dem Verwalter schriftlich je Code die eingeräumte Einheit oder „ALLE“; der Verwalter legt den Code damit neu an, der alte wird widerrufen.
    - **Person:** Alternativ bindet die Leitung den Zugang an eine Person (personengebundener Betriebsrat; unverändert betriebsweit, nicht vom Schalter erfasst).
-   - Ein Weg, auf dem die Leitung die Einheit selbst in der Oberfläche setzt, existiert noch nicht (offener Punkt; ohne ihn bleibt der Verwalterweg).
+   - **Leitung selbst (W198, nur mit Schalter):** In der Personalansicht (Karte „Betriebsratszugänge ohne Person“ in der bestehenden Zugangsverwaltung, `src/ansichten/zugangsuebergang.jsx`) wählt die Leitung je Code eine Einheit oder „Alle Einheiten“. Der Server (`POST /api/zugang-br-einheit`, `server/lib/br-einheit.mjs`) prüft: Leitung persönlich mit `org.edit`, frisch angemeldet, nur der eigene Betrieb, nur ein wirksamer BR-Code ohne Person, Wert genau eine Einheit des Betriebs oder `ALLE`, nicht bei aktiver Pause der Intelligence-Funktionen. Er schreibt merge-sicher, beendet laufende Sitzungen des Codes und protokolliert „alt → neu“. Ein älterer Code ohne Kennung bleibt beim Verwalterweg.
    - Bis alle Codes eine eindeutige Einräumung tragen, bleibt der Schalter aus.
+   - **Reihenfolge (offener Punkt zur Betreiberentscheidung):** Inventur und Festlegung durch die Leitung stehen auftragsgemäß hinter demselben Schalter, der auch die Begrenzung einschaltet. Wer sie nutzen will, schaltet damit zugleich die Begrenzung ein; Codes ohne Festlegung sehen ab dann keine Einzelpersonendaten, bis die Leitung sie festlegt. Ohne Betreiberentscheidung bleibt deshalb der Verwalterweg vor dem Einschalten maßgeblich. Alternativen: ein eigener Vorbereitungsschalter nur für Inventur und Festlegung, oder beide ohne Schalter (die Festlegung wirkt ohne Begrenzung nur auf die Anzeige nach F26).
 3. **Betreiberbestätigung:** Der Betreiber bestätigt schriftlich, dass die Inventur vollständig ist, jeder Code eine Einheit, „ALLE“ oder eine Person trägt und die Betriebsräte der betroffenen Betriebe informiert sind. Erst danach wird `CENTRIC_BR_GELTUNG_SERVER=true` in der `.env` gesetzt und der Container neu erzeugt.
 
 ## Jetzt (mit Schalter)
@@ -42,13 +43,16 @@ Der Filter `brGeltungFiltern` in `server/lib/sicht.mjs` wird in `bestandSicht` a
 | Regel | Felder |
 |---|---|
 | Unverändert, ohne Personenkennung | Stammdaten, Regelwerk, Konfiguration (`id`, `name`, `einheiten`, `dienstarten`, `zyklus`, `einstellungen`, `matrix`, `qualifikationen`, `tarifwerk`, `vorgaben` u. a.), `belegung`, `therapie` (je Einheit), `monatsabschluss` (nur Status), `sichtIstDaten` |
-| Unverändert, Handeln der Planung als Name (Text, keine Kennung) | `freigaben` (`durch`), `unterschreitungen` (`durch`), `aushang` (`von`, Schwarzes Brett für alle) |
+| Unverändert, Handeln der Planung als Name (Text, keine Kennung) | `freigaben` (`durch`), `aushang` (`von`, Schwarzes Brett für alle) |
+| Grund verborgen (W198) | `unterschreitungen`: Datum, Dienst und `durch` bleiben; der freie `grund` wird leer, mit `grundVerborgen: true` |
 | Unverändert, Aggregat | `bestaetigungen` (Kleingruppenschutz) |
 | Schlüssel „Person\|Tag“ tagesgenau | `abweichungen`, `einsatzbereiche`, `planstaende` (je Monat) |
 | Einträge mit `personId` im Zeitraum | `abwesenheiten`, `aenderungen`, `kompetenzen` (dazu `personIds` gefiltert), `einarbeitung` |
 | Kennung neutralisiert (null) | `einarbeitung[].mentorId` außerhalb; `ausschreibungen[].vergebenAn` und `vergebenZeit` außerhalb (am Tag der Ausschreibung); `bewerbungen` nur im Geltungsbereich (für den Betriebsrat ohnehin leer) |
 | Leer (eigene Sammlungen; ein Zugang ohne Person hat keine) | `nachrichten`, `notrufe`, `einstempeln`, `ansichten` |
 | Eigene Regel | `personen` (oben) |
+
+**Begründungstexte in `unterschreitungen` (W198, Restpunkt):** Eine dokumentierte Unterdeckung trägt Datum, Dienst, `durch` und einen freien Grund, aber keine Einheit; ob sie im Geltungsbereich liegt, lässt sich nicht feststellen. Der Grund kann Personen nennen („… krank“). Für den Betriebsrat einer Einheit (und den unklaren Fall) geht er deshalb nicht hinaus. Dass und wann unterbesetzt war, bleibt sichtbar. Betriebsweit („ALLE“), personengebunden und ohne Schalter: unverändert. Prüfung: `pruefungen/w198-br-einheit.test.js`.
 
 Offener Punkt für den Betreiber: Die Namen der handelnden Planung in `freigaben`, `unterschreitungen` und `aushang` bleiben stehen (Organisationshandeln, keine Personenkennung). Soll der Betriebsrat einer Einheit sie nicht sehen, braucht es eine eigene Entscheidung.
 
@@ -68,6 +72,7 @@ Offener Punkt für den Betreiber: Die Namen der handelnden Planung in `freigaben
 - Ob die Anzeige bei „ALLE“ den ganzen Betrieb zeigen soll statt des F26-Hinweises, ist eine eigene Frage. Hier ist nichts geändert.
 
 **Tests:**
+- `pruefungen/w198-br-einheit.test.js` (W198): Festlegung durch die Leitung (ohne Schalter 404, Rollen, eigener Betrieb, Werte, Pause, Protokoll, Sitzungsende, Feldeinheit), Inventur in `zugaenge-gemeinsam`, Grund in `unterschreitungen`, Karte der Oberfläche.
 - `pruefungen/w186-br-geltung-server.test.js` deckt ab: Einheit A, Einheit B, ALLE, unklar (sieben Fälle), fremder Betrieb, personengebunden, andere Rollen, tagesgenauer Wechsel, Aggregate, Reinheit, HTTP und Teilweg.
 - `pruefungen/w186-br-geltung-korrektur.test.js`: Schalter (Werte, Registrierung, Einschaltvoraussetzung), ohne Schalter wie bisher, Positivliste (Wachhund gegen den Katalog, unbekannte Felder, Ausschreibungen, Einarbeitung, Planstände, Änderungen, Kompetenzen, keine Kennung außerhalb in der ganzen Antwort), `brGeltungTagFuer` und `schichtfolgeFuerSicht` tagesgenau.
 - `pruefungen/imp6-teilrollen.test.js`, G-W186: `schichtfolgeServer` über HTTP mit und ohne Schalter.
