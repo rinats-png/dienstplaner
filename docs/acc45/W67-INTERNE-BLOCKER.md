@@ -86,12 +86,22 @@ Beide Befunde sind behoben, die Tests stehen in `pruefungen/w78-f4-selbstkorrekt
    - Eine volle Liste (200) verdrängt keine Nummer mehr. Eine weitere Änderung der Nummer wird mit 409
      `PERSONALNUMMER_VERLAUF_VOLL` abgewiesen.
    - Der Löschlauf (`anonymisiere`) leert Nummer und Liste. Anonymisierte Personen werden nicht nachgeführt.
+4. **Nachprüfung 3c546cf2, HOCH: „Integrieren: nein“.** Die Ausnahme für anonyme Personen las den gesendeten Stand. Ein
+   `anonym: true` per PUT löschte so die Liste.
+   - Jetzt zählt `anonym` nur aus dem gespeicherten Stand, und das Speichern leert die Liste nie, auch nicht in zwei Schritten.
+   - Allein der Server-Löschlauf (`anonymisiere`) entfernt sie.
+   - Test R5: anonym und Leeren der Nummer über zwei PUTs; danach bekommt l2 403 bei Korrektur und PUT.
+   - Eine andere Stelle, die `anonym` aus dem gesendeten Stand für die Identität auswertet, gibt es nicht: `selbeIdentitaet`
+     liest den gespeicherten Betrieb, `personAktiv` und `entscheidetKorrekturen` zählen nur Entscheidende.
 
 **Restrisiko:**
 - Wird eine frühere Nummer neu an eine andere Person vergeben, gilt diese als dieselbe Person. Das ist fail-closed, kann aber
   eine Klärung auslösen (Ein-Personen-Erkennung, 403 bei gegenseitigen Korrekturen).
 - Nach 200 Umnummerierungen derselben Person ist die Nummer gesperrt; die Klärung läuft über den Betreiber.
-- Eine anonymisierte Person hat keine Liste mehr. Ihre Zweitidentität wird danach nicht mehr erkannt; der Löschlauf geht vor.
+- Nach dem Server-Löschlauf hat eine anonymisierte Person keine Liste mehr. Ihre Zweitidentität wird danach nicht mehr erkannt;
+  der Löschlauf geht vor (er erfasst nur fällige Personen, nicht per Speichern Anonymisierte).
+- Datenschutz: Wer über das Speichern anonymisiert wird (Einzelanonymisierung der Oberfläche), behält die Liste früherer
+  Nummern, bis der Server-Löschlauf die Person erfasst. Das ist bewusst fail-closed und zur Entscheidung gesammelt.
 - Eine Wiederherstellung übernimmt den Stand des Feldes aus der Sicherung.
 - Umnummerierungen vor W204 sind nicht nachträglich erkennbar.
 
