@@ -1256,7 +1256,7 @@ export async function vermerkeZuruecknehmen(b) {
  * W190 (Betreiberentscheidung F5, Option 1): Eine GELUNGENE Einlösung nimmt nur ihre eigenen Vermerke zurück — in der
  * Herkunft (der eigene Versuchsvermerk der Ablage und genau ein Zeitstempel im Prozessspeicher) und im Gesamtzähler.
  * Anders als entlasten() bleiben fremde und frühere Fehlversuche derselben Herkunft gezählt, eine bestehende Sperre und
- * die Sperrstufe bleiben stehen; die Gesamtgrenze selbst bleibt unverändert. Ein atomarer Zähler (REDIS_REST_*) wird
+ * die Sperrstufe bleiben stehen; die Gesamtgrenze selbst bleibt unverändert. Ein atomarer Zähler (REDIS_REST_URL/REDIS_REST_TOKEN) wird
  * nicht verringert (dort zählt die gelungene Einlösung weiter, im Zweifel streng).
  * @param {any} b Ergebnis von bremse() mit frei === true
  */

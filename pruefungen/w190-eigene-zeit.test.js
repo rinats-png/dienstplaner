@@ -24,7 +24,7 @@ afterAll(async () => {
 
 describe("W190: eigener Zeitstempel beim Zählen gemerkt", () => {
   it("zehn parallele Aufrufe derselben Herkunft: jeder nimmt genau seinen Stempel zurück, der Zähler steht wieder bei null", async () => {
-    let t = Date.now();
+    let t = Date.now(); // zeit-ok: nur Startwert, danach liefert der Spion streng steigende Zeiten (+3 ms je Aufruf)
     const echt = Date.now.bind(Date);
     const spion = vi.spyOn(Date, "now").mockImplementation(() => { t += 3; return t; });
     const ergebnisse = await Promise.all(Array.from({ length: 10 }, () => SCH.bremse(ART, "herkunft-1")));

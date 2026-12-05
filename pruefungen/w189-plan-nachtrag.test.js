@@ -215,7 +215,7 @@ describe("W189: Schreibwege mit Schalter an", () => {
     const VOR5 = plusTage(HEUTE, -5);                                          // ohne Nachbarn (Ruhezeit), vor gestern
     expect((await put(token.LT, (m) => { m.abweichungen[`m0|${VOR5}`] = "N"; }, { nachtrag: { [`m0|${VOR5}`]: "Nacht nachgetragen" } })).status).toBe(200);
     expect((await put(token.LT, (m) => { m.abweichungen[`m0|${VOR5}`] = "-"; }, { nachtrag: { [`m0|${VOR5}`]: "doch frei" } })).status).toBe(200);
-    expect(Object.values((await gespeichert(raum)).mandanten[0].abweichungen)).not.toContain("N");
+    expect(Object.values((await gespeichert(raum)).mandanten[0].abweichungen)).not.toContain("N"); // kollision-ok: fester Dienstartcode als Zellwert, keine Zufallskennung
     expect((await gespeichert(raum)).mandanten[0][NACHTRAG_FELD]).toHaveLength(2);
     const vorher = await gespeichert(raum);
     const a = await put(token.LT, (m) => { m.dienstarten = m.dienstarten.filter((d) => d.id !== "N"); });
