@@ -103,4 +103,8 @@ describe("L3 Hinweis beim Antrag", () => {
     const q = lies("src/app/aktionen/plan.js");
     expect(q).toContain(`melde(erg && typeof erg.hinweis === "string" && erg.hinweis ? erg.hinweis : "Antrag gestellt — die Leitung entscheidet. Dein Stempel bleibt unverändert.");`);
   });
+  it("plan.js meldet auch bei der Selbstauskunft erg.hinweis, den festen Text nur ohne Hinweis", () => {
+    const q = lies("src/app/aktionen/plan.js");
+    expect(q).toContain(`melde(erg && typeof erg.hinweis === "string" && erg.hinweis ? erg.hinweis : "Zeit beantragt — sie zählt nach der Freigabe durch die Leitung (WP-15).");`);
+  });
 });

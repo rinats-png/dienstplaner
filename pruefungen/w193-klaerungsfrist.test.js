@@ -45,8 +45,8 @@ const anfrage = async (pfad, { methode = "POST", rumpf, token } = {}) => {
   let d = {}; try { d = JSON.parse(text); } catch { /* leer */ }
   return { status: a.status, roh: text, ...d };
 };
-const ROLLEN = { l9: "leitung", l8: "leitung", a9: "mitarbeiter", p30: "planer" };
-const PNR = { l9: "9000", l8: "9000", a9: "9001", p30: "9030" };
+const ROLLEN = { l9: "leitung", l8: "leitung", l7: "leitung", a9: "mitarbeiter", p30: "planer" };
+const PNR = { l9: "9000", l8: "9000", l7: "9007", a9: "9001", p30: "9030" };
 const ALT = "2026-01-01T00:00:00.000Z";
 const person = (id) => ({ id, vorname: "Testperson", nachname: id.toUpperCase(), rolle: ROLLEN[id], bereich: "e1", status: "aktiv",
   personalnummer: PNR[id], geburtstag: "1985-01-01", wochenstunden: 39, eintritt: "2020-01-01", zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }],
@@ -126,12 +126,15 @@ beforeAll(async () => {
   ZF = await import("../server/lib/zweifaktor.mjs");
   BZ = await import("../server/lib/betreiber-zweifaktor.mjs");
   ({ sitzungAnlegen } = await import("../server/lib/sitzungen.mjs"));
-  for (const raum of [RO, RK, RD]) await B.bestandSchreiben(laden(), raum, { version: 9, mandanten: [betrieb(["l9", "a9"])] }, { durch: "Pruefung" });
+  for (const raum of [RO, RD]) await B.bestandSchreiben(laden(), raum, { version: 9, mandanten: [betrieb(["l9", "a9"])] }, { durch: "Pruefung" });
+  /* RK, RS: l7 ist eine zweite Leitung ohne persönlichen Zugang — sie entscheidet keinen Antrag von l9 (Klärungsfall bleibt),
+     darf aber den Auftrag zur Datenrettung für den fremden Fall setzen (Nacharbeit: nie für den eigenen). */
+  await B.bestandSchreiben(laden(), RK, { version: 9, mandanten: [betrieb(["l9", "l7", "a9"])] }, { durch: "Pruefung" });
   /* RZ: l8 ist eine zweite Identität von l9 (gleiche Personalnummer), alt und mit Zugang. */
   await B.bestandSchreiben(laden(), RZ, { version: 9, mandanten: [betrieb(["l9", "l8", "a9"])] }, { durch: "Pruefung" });
   await zugangAnlegen(RZ, "l8");
   /* RS: geplante Dienste ohne Stempel für die Selbstauskunft von l9 (24.11. ohne, 25.11. mit Schalter). */
-  const bs = betrieb(["l9", "a9"]);
+  const bs = betrieb(["l9", "l7", "a9"]);
   bs.abweichungen = { "l9|2026-11-24": "F", "l9|2026-11-25": "F" };
   await B.bestandSchreiben(laden(), RS, { version: 9, mandanten: [bs] }, { durch: "Pruefung" });
 }, 60000);
@@ -236,12 +239,20 @@ describe("K mit Schalter: Variante C", { timeout: 180000 }, () => {
         rumpf: { personId: "l9", datum: "2026-11-21", antragId: a21, grund: GRUND_AUFTRAG, ...extra } });
       const ma = await auftrag(await token(RK, "a9"));
       expect(ma.status, ma.roh).toBe(403);
-      const kurz = await auftrag(await token(RK, "l9"), { grund: "zu kurz" });
+      /* nie für den eigenen Fall — weder dieselbe Person noch eine Zweitidentität (gleiche Personalnummer) */
+      const eigen = await auftrag(await token(RK, "l9"));
+      expect([eigen.status, eigen.code], eigen.roh).toEqual([403, "DATENRETTUNG_EIGENER_FALL"]);
+      const zId = (await mandant(RZ)).einstempeln["l9|2026-11-21"].antraege.at(-1).id;
+      const zweit = await anfrage("/api/korrektur-datenrettungsauftrag", { token: await token(RZ, "l8"),
+        rumpf: { personId: "l9", datum: "2026-11-21", antragId: zId, grund: GRUND_AUFTRAG } });
+      expect([zweit.status, zweit.code], zweit.roh).toEqual([403, "DATENRETTUNG_EIGENER_FALL"]);
+      expect((await mandant(RZ)).einstempeln["l9|2026-11-21"].antraege.at(-1)).not.toHaveProperty("datenrettungAuftrag");
+      const kurz = await auftrag(await token(RK, "l7"), { grund: "zu kurz" });
       expect(kurz.status, kurz.roh).toBe(422);
-      const ok = await auftrag(await token(RK, "l9"));
+      const ok = await auftrag(await token(RK, "l7"));
       expect(ok.status, ok.roh).toBe(200);
-      expect(ok.antrag).toMatchObject({ status: "offen", datenrettungAuftrag: { grund: GRUND_AUFTRAG, durch: { rolle: "leitung", personId: "l9" } } });
-      const zwei = await auftrag(await token(RK, "l9"));
+      expect(ok.antrag).toMatchObject({ status: "offen", datenrettungAuftrag: { grund: GRUND_AUFTRAG, durch: { rolle: "leitung", personId: "l7" } } });
+      const zwei = await auftrag(await token(RK, "l7"));
       expect([zwei.status, zwei.code], zwei.roh).toEqual([409, "DATENRETTUNG_AUFTRAG_SCHON"]);
       const { t, code } = await betreiberMitFaktor(RK);
       const rumpf = { mandantId: "m1", personId: "l9", datum: "2026-11-21", antragId: a21, notweg: "datenrettung", grund: GRUND_NOT };
@@ -378,7 +389,10 @@ describe("S Selbstauskunft in eigener Sache mit Schalter (wie C)", { timeout: 18
       const rumpf = { mandantId: "m1", personId: "l9", datum: "2026-11-25", antragId: sa, notweg: "datenrettung", grund: GRUND_NOT };
       const ohne = await anfrage("/api/korrektur-betreiberfreigabe", { token: t, rumpf: { ...rumpf, zweifaktor: code() } });
       expect([ohne.status, ohne.code], ohne.roh).toEqual([409, "NOTWEG_OHNE_KRITERIUM"]);
-      const au = await anfrage("/api/korrektur-datenrettungsauftrag", { token: await token(RS, "l9"),
+      const eigenS = await anfrage("/api/korrektur-datenrettungsauftrag", { token: await token(RS, "l9"),
+        rumpf: { art: "selbstauskunft", personId: "l9", datum: "2026-11-25", antragId: sa, grund: GRUND_AUFTRAG } });
+      expect([eigenS.status, eigenS.code], eigenS.roh).toEqual([403, "DATENRETTUNG_EIGENER_FALL"]);
+      const au = await anfrage("/api/korrektur-datenrettungsauftrag", { token: await token(RS, "l7"),
         rumpf: { art: "selbstauskunft", personId: "l9", datum: "2026-11-25", antragId: sa, grund: GRUND_AUFTRAG } });
       expect(au.status, au.roh).toBe(200);
       const not = await anfrage("/api/korrektur-betreiberfreigabe", { token: t, rumpf: { ...rumpf, zweifaktor: code() } });

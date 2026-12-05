@@ -127,6 +127,7 @@ export const NOTWEG_OHNE_KRITERIUM = "NOTWEG_OHNE_KRITERIUM";
 export const NOTWEG_SCHON_VERMERKT = "NOTWEG_SCHON_VERMERKT";
 export const KEIN_KLAERUNGSFALL = "KEIN_KLAERUNGSFALL";
 export const DATENRETTUNG_AUFTRAG_SCHON = "DATENRETTUNG_AUFTRAG_SCHON";
+export const DATENRETTUNG_EIGENER_FALL = "DATENRETTUNG_EIGENER_FALL";
 /** Begründung des Auftrags der Leitung (wie der Notweg). */
 export const DATENRETTUNG_AUFTRAG_GRUND = NOTWEG_GRUND;
 /** Fallarten: Korrekturantrag am Stempel oder Selbstauskunft in der Erfassung. */
@@ -210,11 +211,13 @@ function fallErgaenzen(m, art, schluessel, id, feld, wert) {
 
 /**
  * Auftrag des Betriebs zur Datenrettung setzen (nur die Leitung; Rolle und Person prüft der Aufrufer). Einmal je Fall.
+ * Nie für den eigenen Fall (Antragsteller oder betroffene Person, Nacharbeit Opus) und nie aus einer Zweitidentität
+ * (`opt.gleicheIdentitaet`, gleiche Personalnummer — vom Aufrufer geprüft): 403 DATENRETTUNG_EIGENER_FALL.
  * @param {any} m @param {any} r {art?, personId, datum, antragId, grund}
- * @param {{personId: any, name?: any, rolle: string}} durch @param {Date} jetzt
+ * @param {{personId: any, name?: any, rolle: string}} durch @param {Date} jetzt @param {{gleicheIdentitaet?: boolean}} [opt]
  * @returns {{status: number, grund: string, code?: string} | {antrag: any, eintrag: any, mandant: any}}
  */
-export function datenrettungAuftragSetzen(m, r, durch, jetzt) {
+export function datenrettungAuftragSetzen(m, r, durch, jetzt, opt = {}) {
   const art = r && r.art !== undefined ? r.art : "antrag";
   if (!FALL_ARTEN.includes(art)) return { status: 400, grund: "Art: antrag oder selbstauskunft." };
   const grund = typeof (r && r.grund) === "string" ? r.grund.trim() : "";
@@ -222,6 +225,9 @@ export function datenrettungAuftragSetzen(m, r, durch, jetzt) {
     return { status: 422, grund: `Der Auftrag braucht eine Begründung (${DATENRETTUNG_AUFTRAG_GRUND.min}–${DATENRETTUNG_AUFTRAG_GRUND.max} Zeichen).` };
   const f = fallFinden(m, art, String(r.personId), String(r.datum), String(r.antragId));
   if (!f) return { status: 404, grund: "Diesen Antrag gibt es nicht." };
+  const ich = durch && durch.personId !== undefined && durch.personId !== null ? String(durch.personId) : null;
+  if (ich === null || ich === String(r.personId) || (objekt(f.fall.von) && String(f.fall.von.personId) === ich) || opt.gleicheIdentitaet === true)
+    return { status: 403, grund: "Den Auftrag zur Datenrettung gibt eine andere Person der Leitung, nicht die betroffene.", code: DATENRETTUNG_EIGENER_FALL };
   if (f.fall.status !== "offen" || f.fall.selbstKlaerung !== true)
     return { status: 409, grund: "Ein Auftrag zur Datenrettung gilt nur für einen offenen Klärungsfall.", code: KEIN_KLAERUNGSFALL };
   if (objekt(f.fall.datenrettungAuftrag)) return { status: 409, grund: "Für diesen Fall liegt schon ein Auftrag vor.", code: DATENRETTUNG_AUFTRAG_SCHON };

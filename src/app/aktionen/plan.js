@@ -369,7 +369,8 @@ export function aktionenPlan(k) {
           const erg = await SP.zeitBestaetigen(d, start, ende, grund);
           upd((s2) => ({ ...s2, mandanten: s2.mandanten.map((m) => m.id !== (s2.session || {}).mandantId ? m
             : { ...m, erfassung: { ...(m.erfassung || {}), [`${pid}|${d}`]: erg.eintrag } }) }));
-          melde("Zeit beantragt — sie zählt nach der Freigabe durch die Leitung (WP-15).");
+          /* W193 Nacharbeit: den Hinweis des Servers zeigen (Klärungsfall, Frist), sonst den festen Text. */
+          melde(erg && typeof erg.hinweis === "string" && erg.hinweis ? erg.hinweis : "Zeit beantragt — sie zählt nach der Freigabe durch die Leitung (WP-15).");
         } catch (e) {
           melde(e.message || "Die Zeit ließ sich nicht bestätigen.");
         }

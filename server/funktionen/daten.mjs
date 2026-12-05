@@ -4362,7 +4362,7 @@ async function behandeln(req, context, ctx) {
     }
 
     /* ------ W193 Nacharbeit (Opus, Lücke 1): Auftrag des Betriebs zur Datenrettung (nur mit CENTRIC_KORREKTUR_KLAERUNGSFRIST) ------
-       Nur die Leitung (personengebunden, kein Platzhalter) setzt am offenen Klärungsfall (Antrag oder Selbstauskunft) ein
+       Nur die Leitung (personengebunden, kein Platzhalter; nie für den eigenen Fall oder aus einer Zweitidentität: 403) setzt am offenen Klärungsfall (Antrag oder Selbstauskunft) ein
        dokumentiertes Kennzeichen mit Begründung (40–300), einmal je Fall. Es ist kein Entscheid: Es erlaubt dem Betreiber nur den
        Notweg (Vermerk), nie eine Genehmigung. Ohne Schalter: 404. Spur ohne Grund, ohne Person und Tag. */
     if (pfad === "korrektur-datenrettungsauftrag" && req.method === "POST") {
@@ -4386,7 +4386,8 @@ async function behandeln(req, context, ctx) {
         if (!mD) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
         const sperreD = abschlussSperre(mD, rumpfD.datum);
         if (sperreD) return antwort({ fehler: sperreD.grund, code: MONAT_ABGESCHLOSSEN, monat: sperreD.monat }, 409);
-        const rD = datenrettungAuftragSetzen(mD, rumpfD, { personId: s.person, name: s.name || null, rolle: s.rolle }, new Date());
+        const rD = datenrettungAuftragSetzen(mD, rumpfD, { personId: s.person, name: s.name || null, rolle: s.rolle }, new Date(),
+          { gleicheIdentitaet: gleicheIdentitaet(mD, s.person ?? null, rumpfD.personId) });
         if ("status" in rD) {
           await protokoll("schreiben", kD, "abgewiesen", `Datenrettungsauftrag: ${rD.code || rD.status}`, wer);
           return antwort({ fehler: rD.grund, ...(rD.code ? { code: rD.code } : {}) }, rD.status);
