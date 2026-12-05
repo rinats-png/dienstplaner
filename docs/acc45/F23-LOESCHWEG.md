@@ -393,7 +393,8 @@ Umgesetzt hinter `CENTRIC_LOESCHWEG_KONTROLLIERT=true`. (b) ist nicht begonnen; 
 
 **Ohne Schalter:** `raeumen` ohne Option ist bytegleich, ebenso Löschlauf (W149/W151: nicht ausführbar), Datenschutzlauf und Nachspielen. Das Kennzeichen kommt nicht vor. Einzige Folge ohne Schalter: der Text der Absage, falls ein Client das Feld erfindet („Kennzeichen eines Stempels setzt nur der Server“ statt „gestempelter Wert“). Beides ist 403.
 
-**Test:** `pruefungen/w183-standort-loeschweg.test.js`, 14 Fälle.
+**Test:** `pruefungen/w183-standort-loeschweg.test.js`, 15 Fälle.
+- W184 (Hinweis des Koordinators): Ohne Schalter scheitert die bestätigte Ausführung an 403 `STEMPEL_UNVERAENDERLICH`, wie die Vorschau ankündigt, und es wird nichts geändert. Mit Schalter gelingt dieselbe Bestätigung (200): Die Standortfelder sind weg, oben und in `abschnitt2`. `start`, `startAm`, `ende`, `endeAm`, `markierungen`, `erfassung` und `istEingefroren` sind unverändert.
 - Abgedeckt sind T-a1, T-a2, T-a4 und T-a5 (Ereignis und Bericht ohne Ortswert) sowie T-a6 (403).
 - Lohnexport: Freigabe vor der Löschung, Bestätigung durch die zweite Person danach; Korrektur beginnbar, auch nach bestätigtem Export.
 - Fail-closed rein und über HTTP; deterministisch und idempotent.
