@@ -490,3 +490,22 @@ Vor einer neuen Basis offen:
 - **Freigabe:** Die gesonderte Freigabe nach F28 steht aus.
 
 Die alte Basis ist unverändert.
+
+### Nachtrag W182: Maske `<BERECHNET>`, zwei Läufe gleich
+
+- **Maske:** `<BERECHNET>` (in `pruefungen/vergleich-quelltext.mjs`) ersetzt in „Berechnet am T.M.JJJJ, hh:mm:ss“
+  der BR-Auswertung den Zeitpunkt. Sie greift nur hinter „Berechnet am“; andere Datums- und Zeitangaben bleiben.
+  Test: `pruefungen/w182-vergleich-maske.test.js`. Die Zahl der Masken in `w160-vergleich-aufbau.test.js` steigt
+  dadurch von 3 auf 4.
+- **Zwei Läufe** mit `node werkzeug/vergleich-lauf.mjs --ordner=<leer>`, auf 2607021a bzw. bbe21379. Beide hatten
+  einen sauberen Arbeitsbaum; zwischen den Commits liegen nur Werkzeuge und Tests, kein Produktcode. Node v24.23.0,
+  je 354 s.
+  - Die Eingaben sind gleich bis auf `vergleich-quelltext.mjs`, jetzt
+    7b840360f3964d82caafdbc478469af3af9b6521a538d441e5da5d1fb37983ad.
+  - `stand.json` ist in beiden Läufen **byte-gleich**, SHA-256
+    00ab0272dcd4ef82d8ddf43aa93dc452b979d1aafed66c98e1f698bf25a4ed9d. Damit ist der Lauf reproduzierbar.
+- **Gegen die Basis:** 177 geprüft, 137 mit Unterschieden. 136 Blöcke sind wie in W160; der einzige andere ist
+  `betriebsrat einsatz` (F26-Hinweis, siehe oben).
+- **Basis:** Sie ist **nicht** erneuert.
+- **Werkzeug:** `vergleich-lauf.mjs` schreibt die vollständige Ausgabe jetzt in eine Datei statt in eine Pipe. Vorher
+  schnitt `process.exit` des Vergleichsskripts sie nach etwa 146 KB ab.

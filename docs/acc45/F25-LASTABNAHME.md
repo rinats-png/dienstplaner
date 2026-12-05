@@ -87,10 +87,29 @@ nicht erfunden. Wo noch keins besteht, steht „festlegen“: Darüber entscheid
    - Kein Original ist verändert; Korrekturen sind nur angehängt (`stempelintegritaet.mjs`).
    - Die Zählung macht der Lastclient wie in `last-stempeln.mjs`.
 
-Für Schritt 2 und 3 fehlt ein Werkzeug, das die Abdrücke einer ganzen Ablage lesend sammelt. Vorschlag:
-`werkzeug/integritaet-abdruck.mjs` liest `--daten` und `--zustand` und gibt eine sortierte JSON-Liste aus. Zwei Läufe
-werden mit `diff` verglichen. Es ist lokal und nur lesend und wäre vor dem ersten produktionsnahen Lauf zu bauen und
-zu testen. In W181 ist es nicht gebaut.
+Schritt 2 und 3 übernimmt `werkzeug/integritaet-abdruck.mjs` (W182, Test `pruefungen/w182-integritaet-abdruck.test.js`):
+
+    CENTRIC_PFEFFER=<Pfeffer der Instanz> node werkzeug/integritaet-abdruck.mjs sammeln --daten=<data> --zustand=<zustand> --aus=vorher.json
+    … Lauf …
+    CENTRIC_PFEFFER=<Pfeffer der Instanz> node werkzeug/integritaet-abdruck.mjs sammeln --daten=<data> --zustand=<zustand> --aus=nachher.json
+    node werkzeug/integritaet-abdruck.mjs vergleichen vorher.json nachher.json
+
+- **Fail-closed:** Keine Räume oder ungeprüfte Bücher (ohne `CENTRIC_PFEFFER`) sind ein Befund. `sammeln` endet dann
+  mit Exit 1.
+- **Was gesammelt wird:** Das Werkzeug liest nur. Es speichert Abdrücke, MACs, Anzahlen und SHA-256 der Schlüssel,
+  keine Inhalte.
+- **Befund** (Exit 1), jeder der folgenden Fälle:
+  - Raum oder Scherbe weg;
+  - Siegel oder Kette falsch;
+  - Löschbuch-Kette nicht fortgesetzt;
+  - Widerruf verschwunden;
+  - Abschluss-Abdruck ≠ Ist;
+  - Monat nicht mehr abgeschlossen.
+- **Änderung** (nur berichtet): geänderte oder neue Scherben, neue Bucheinträge.
+- **Wo es läuft:** auf der Wegwerf-VM bei gestopptem Container oder auf einer Kopie von `data/` und `zustand/`, nie
+  gegen die Produktion.
+- **Was es nicht meldet:** Eine Scherbe, die laut Standvermerk fehlen müsste, aber schon vor dem Lauf fehlte. Dafür
+  bleibt `werkzeug/ablage-pruefen.mjs` (Punkt 1).
 
 ## 4. Umgebung
 
@@ -115,9 +134,12 @@ zu testen. In W181 ist es nicht gebaut.
 - Keine Sicherung in das Produktionsrepository; keine Mail- oder Push-Zustellung (Versand aus).
 - Nach der Abnahme wird die VM gelöscht. Es bleiben nur Ergebnisdateien ohne Inhalte.
 
-**Wichtig:** `deploy/staging-o2/compose.yml` begrenzt heute auf `memory: 512m`. Für die Lastabnahme muss die Instanz die
-Grenzen der Produktion haben (2048m, 4 CPU). Sonst ist der Lauf nicht produktionsnah. Das ist eine bewusste
-Abweichung von der Staging-Vorlage, nur für diese Abnahme. Ausdrücklich nicht in Frage kommt ein zweiter Container auf
+**Voraussetzung, offen:** `deploy/staging-o2/compose.yml` begrenzt heute auf `memory: 512m`, die Produktion
+(`deploy/compose.yml`) auf `2048m` und `cpus "4"`.
+- Für die Lastabnahme muss die Instanz die Grenzen der Produktion haben, sonst ist der Lauf nicht produktionsnah.
+- Die Staging-Vorlage wird dafür **nicht** geändert (W182).
+- Der Betreiber legt für die Abnahme-VM die Grenzen der Produktion fest, als bewusste, nur für diese Abnahme geltende
+  Abweichung von der Staging-Vorlage, und nennt sie im Bericht. Ausdrücklich nicht in Frage kommt ein zweiter Container auf
 dem Produktions-VPS: Er teilte CPU, RAM und Platte mit dem Kundenbetrieb.
 
 **Wer führt aus, und was braucht der Betreiber?**
@@ -132,13 +154,42 @@ dem Produktions-VPS: Er teilte CPU, RAM und Platte mit dem Kundenbetrieb.
 | Integritätsprüfung vorher und nachher, Bericht | Ausführender | Ergebnisdateien |
 | Freigabe je Zielgröße (§6) | Betreiber | Bericht |
 
-Für die Messung über das Netz fehlt der Lastclient. `werkzeug/last/lauf.mjs` startet bewusst nur einen eigenen
-Server auf 127.0.0.1 und kennt kein fremdes Ziel. Für die Abnahme braucht es eine Variante, die genau **eine**
-ausdrücklich genannte Instanz-URL annimmt. Eine Sperrliste schließt `centric-dienstplanung.de` und alle Unterdomains
-aus. Der Bestand kommt über einen dokumentierten Einspielweg in die Instanz: Wiederherstellung einer synthetischen
-Sicherung, die `wp48-messung.mjs` bzw. `ablage-sicherung.mjs` erzeugt. Beides fehlt noch und ist vor dem ersten
-produktionsnahen Lauf zu bauen und mit Mutanten zu testen. Vorgabe: Ohne URL wird nichts ausgeführt; eine URL der
-Produktion bricht ab.
+**Netzclient und Einspielweg (W182).**
+
+*Einspielen*, offline auf dem Lastrechner, mit dem Pfeffer **der Instanz**:
+
+    CENTRIC_PFEFFER=<Pfeffer der Instanz> node werkzeug/last/einspielen.mjs --daten=<leer> --codes=<außerhalb des Repos> --personen=150 --monate=36
+
+- Es schreibt mit dem echten Schreibweg die Räume `wegwerf-gross` (Zielgröße) und `wegwerf-b` (25 × 12).
+- Es legt personengebundene Zugangscodes an: in der Ablage nur gepfeffert; die Codedatei bekommt Rechte 0600.
+- Der Ordner wird auf der VM zu `data/` (Eigentümer 1000:1000), bevor der Container startet.
+- Test: `pruefungen/w182-einspielen.test.js`, mit einer Probe über Loopback gegen `server.mjs`.
+
+*Netzclient* (`werkzeug/last/ziel.mjs` und `netz-lauf.mjs`):
+
+    node werkzeug/last/netz-lauf.mjs --ziel=https://wegwerf-<name>.<domain> --bestaetigung=wegwerf-<name>.<domain> --codes=<datei> [--szenario=L1|lesen|alle]
+
+- **Sperrliste:** `centric-dienstplanung.de` mit jeder Unterdomain wird immer abgelehnt.
+- **Gefordert sind:**
+  - eine Wegwerf-Marke im ersten Namensteil;
+  - https;
+  - keine rohe IP-Adresse;
+  - kein Pfad und keine Zugangsdaten in der URL;
+  - ein zweites Mal getippter Hostname.
+- **Vor der ersten Anfrage** werden Ziel und Produktion **einmal** aufgelöst. Teilen sie eine Adresse, oder ist eins
+  davon nicht auflösbar, gibt es keinen Lauf.
+- **Bindung:** Danach löst der Client nie neu auf. Jede Verbindung geht nur an die geprüften Adressen. Das schützt
+  gegen DNS-Rebinding.
+- **Proxy:** Ist eine Proxy-Umgebung gesetzt, bricht der Client ab. Gemeint sind `HTTP(S)_PROXY`, `ALL_PROXY` in
+  jeder Schreibweise, `NODE_USE_ENV_PROXY` und `--use-env-proxy`.
+- **Selbstbestätigung:** Der Client nimmt nur das Ergebnis von `zielAufloesen` an. Dieses lässt sich nicht nachbauen.
+- **Während des Laufs** gehen Anfragen nur an `/api/…` und `/gesund`. Der Client folgt keiner Umleitung.
+- **Loopback** ist standardmäßig aus, weil ein Tunnel oder der VPS selbst über Loopback die Produktion erreicht. Für
+  lokale Proben gilt es nur mit `--loopback-port=<port>`, einem ausdrücklichen Port und `--bestaetigung=<host>:<port>`.
+- Test: `pruefungen/w182-lastziel.test.js`, vier Mutanten rot.
+- **Umfang heute:** L1 (Stempelspitze mit Verlustzählung) und Lesen.
+- **Noch offen:** L2, L3, L5 und L6 über das Netz, auf derselben Grundlage. Dafür wird kein Werkzeug gebraucht, das
+  ein anderes Ziel annimmt.
 
 ## 5. Vorhandene Werkzeuge und Messungen
 
@@ -196,10 +247,9 @@ Grundsätze:
 
 ## 7. Reihenfolge
 
-1. Fehlende Werkzeuge bauen (lokal, mit Tests):
-   - Netzclient mit genau einer Instanz-URL und Sperrliste;
-   - Einspielweg für den synthetischen Bestand;
-   - `integritaet-abdruck.mjs`.
+1. Werkzeuge (lokal, mit Tests):
+   - erledigt in W182: Netzclient mit Sperrliste, Einspielweg, `integritaet-abdruck.mjs`;
+   - offen: L2, L3, L5 und L6 im Netzclient.
 2. Lokaler Probelauf mit allen Szenarien (nicht produktionsnah, nur Funktionsprobe der Werkzeuge).
 3. Betreiber: VM, Digest, Schalterstand, Geheimnisse der Instanz (§4).
 4. Drei Läufe je Zielgröße, zuerst 150 × 36, dann 400 × 36.
