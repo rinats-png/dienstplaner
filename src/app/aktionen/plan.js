@@ -321,7 +321,8 @@ export function aktionenPlan(k) {
           const k = `${sitz.person.id}|${datum}`;
           upd((s2) => ({ ...s2, mandanten: s2.mandanten.map((m) => m.id !== (s2.session || {}).mandantId ? m
             : { ...m, einstempeln: { ...(m.einstempeln || {}), [k]: erg.eintrag } }) }));
-          melde("Antrag gestellt — die Leitung entscheidet. Dein Stempel bleibt unverändert.");
+          /* W193 Nacharbeit (Lücke 3): den Hinweis des Servers zeigen (Klärungsfall, Frist), sonst den festen Text. */
+          melde(erg && typeof erg.hinweis === "string" && erg.hinweis ? erg.hinweis : "Antrag gestellt — die Leitung entscheidet. Dein Stempel bleibt unverändert.");
           return true;
         } catch (e) {
           /* W9-B6: die Begründung auch zurück ins Formular (am Feld), nicht nur in die Statuszeile. */
@@ -330,9 +331,9 @@ export function aktionenPlan(k) {
           return { fehler };
         }
       },
-      korrekturEntscheiden: async (pid, datum, antragId, entscheidung, begruendung) => {
+      korrekturEntscheiden: async (pid, datum, antragId, entscheidung, begruendung, nachklaerung) => {
         try {
-          const erg = await SP.korrekturEntscheiden(pid, datum, antragId, entscheidung, begruendung);
+          const erg = await SP.korrekturEntscheiden(pid, datum, antragId, entscheidung, begruendung, nachklaerung);
           const k = `${pid}|${datum}`;
           upd((s2) => ({ ...s2, mandanten: s2.mandanten.map((m) => m.id !== (s2.session || {}).mandantId ? m
             : { ...m, einstempeln: { ...(m.einstempeln || {}), [k]: erg.eintrag },
@@ -342,7 +343,8 @@ export function aktionenPlan(k) {
           return true;
         } catch (e) {
           melde(e.message || "Die Entscheidung ließ sich nicht speichern.");
-          return false;
+          /* W193 (F12 C): Klärungsfrist abgelaufen — die Ansicht bietet den nachträglichen Klärungsweg mit Begründung an. */
+          return e && e.code === "KLAERUNGSFRIST_ABGELAUFEN" ? { nachklaerung: true } : false;
         }
       },
       /* Lange Dienste zur Prüfung (WP-17, W1): Die Leitung bestätigt die
