@@ -43,7 +43,7 @@ import { raumLage, ersteinrichtungVermerken, neueZugaengeErlaubt, KUNDENRAUM_TEX
 import { herkunftsloseFeedsWiderrufen } from "../lib/feedwiderruf.mjs";
 import { kontoLesen, kontoLesenStreng, kontoSchreiben, kontoAendern, alleKonten, kontoVereinzeln, raumUebersicht }
   from "../lib/konten.mjs";
-import { demoAn, teilwegAn, abschlussSegmentweiseAn, abschlussOhneSperreAn, schichtmodellPflegeAn, schichtmodellWirkungWirksam,
+import { demoAn, teilwegAn, abschlussSegmentweiseAn, abschlussOhneSperreAn, stempelSegmentweiseAn, bestandStromAn, schichtmodellPflegeAn, schichtmodellWirkungWirksam,
   lohnartenEditorAn, lohnSchalterFuer, mehrarbeitWahlAn, zuschlagsbasisAn, klaerungAn,
   zweiteFreigabeAn, zweiteFreigabeFuer, stornoFuer, folgemonateFuer, lohnStichtagRoh, ausnahmeGesetzlichAn, lohnfreigabePersonAn,
   modulBerichtigungAn, tarifwechselAn } from "../lib/schalter.mjs";
@@ -60,8 +60,9 @@ import { wirkungsbeginnServer, wirkungsRaumMerken } from "../lib/schichtmodell-s
 import "../lib/schichtmodell-wirkung.mjs";
 import { vollsichtSchichtmodelle, schichtfolgeFuerSicht, abweichungenTeilrollen } from "../lib/schichtfolge-teilrollen.mjs";
 import { ABSCHLUSS_SEGMENT_AKTIONEN, ABSCHLUSS_VERSUCHE, abschlussAuswahl, abschlussTeile } from "../lib/abschluss-segmentweise.mjs";
+import { stempelMonate, stempelAuswahl, stempelTeile } from "../lib/stempel-segmentweise.mjs";
 import { loeschlaufRecht, loeschlaufFormFehler, loeschlaufVorbereiten, ohneWirkung } from "../lib/loeschlauf.mjs";
-import { nachgeben, inHaeppchen } from "../lib/nachgeben.mjs";
+import { nachgeben, inHaeppchen, jsonStrom, jsonBytesSchritte } from "../lib/nachgeben.mjs";
 import { TEILWEG_FORMAT, teileFormFehler, teileAnwenden, teileVersionenSchritte, sichtBetrieb, beruehrteVersionenSchritte, rumpfAbdruck, anfragePruefen, anfrageMerken, anfragenAufraeumen } from "../lib/teilweg.mjs";
 import { bestandLesen, bestandLesenStreng, bestandKernLesenStreng, bestandLesenAuswahlStreng, bestandSchreiben, teileSchreiben, raumBelegt, unterRaumsperre, unveraenderteScherben,
   bestandSchnappschussAuswahl, standUnveraendert, SPERRE_ZEITGRENZE, SPERRE_GESTOPPT, BESTAND_UNLESBAR, wirkungsbeginnBeobachten } from "../lib/bestand.mjs";
@@ -93,7 +94,7 @@ import { KRANK_SCHRITTE, krankSchrittErlaubt, krankmeldungMelden, krankmeldungSc
   krankmeldungMitteilungen, krankBenachrichtigungZeilen } from "../lib/krankmeldung.mjs";
 import { selbstauskunftStellen, selbstauskunftEntscheiden } from "../lib/selbstauskunft.mjs";
 import { schreibKontext } from "../lib/schreibkontext.mjs";
-import { abschlussSperre, abschlussWiderspruch, abschliessen, wiederoeffnen, lohnexportBestaetigen, lohnexportFreigeben, korrekturBeginnen, korrekturFreigeben, korrekturVerwerfen, abgewiesenVermerken, letzteWiederoeffnung,
+import { abschlussSperre, abschlussWiderspruch, abschliessenSchritte, wiederoeffnen, lohnexportBestaetigen, lohnexportFreigeben, korrekturBeginnen, korrekturFreigeben, korrekturVerwerfen, abgewiesenVermerken, letzteWiederoeffnung,
   monatAbgeschlossen, MONAT_ABGESCHLOSSEN, korrekturOffen, hatOffeneKorrektur, hatLaufendeKorrektur,
   LOHNEXPORT_AN, LOHNEXPORT_AKTIONEN, LOHNEXPORT_NICHT_FREIGEGEBEN, KLAERUNG_AKTIONEN, klaerung } from "../lib/monatsabschluss.mjs";
 import { regelHinweise, uhrDauerAbweichend, spurGrund, spurHinweise, pauseZuLang } from "../lib/zeitregeln.mjs";
@@ -159,12 +160,17 @@ import { zugangVon, zugangKennung, zugangPruefen, zugangAltGenug, personHatAlten
 const laden = () => getStore({ name: "centric", consistency: "strong" });
 
 const hash = (s) => createHash("sha256").update(String(s)).digest("hex");
+const jsonKopf = (kopf) => ({ "content-type": "application/json; charset=utf-8",
+  "cache-control": "no-store", "x-content-type-options": "nosniff", ...kopf });
 const antwort = (daten, status = 200, kopf = {}) =>
-  new Response(JSON.stringify(daten), {
-    status,
-    headers: { "content-type": "application/json; charset=utf-8",
-      "cache-control": "no-store", "x-content-type-options": "nosniff", ...kopf },
-  });
+  new Response(JSON.stringify(daten), { status, headers: jsonKopf(kopf) });
+/* W144 (Schalter CENTRIC_BESTAND_STROM, lib/nachgeben.mjs jsonStrom): derselbe Text wie antwort(), aber in Häppchen
+   serialisiert und als Strom. Dieselben Kopfzeilen: Auch antwort() setzt keine Content-Length (server.mjs leitet den
+   Rumpf als Strom weiter, Node sendet ihn „chunked“); eine Länge vorab hieße, den Text vorher ganz zu bauen. Bricht das
+   Erzeugen ab, endet der Strom mit Fehler und server.mjs trennt die Verbindung (headersSent → res.destroy): Der Client
+   bekommt kein Ende des Rumpfs und damit nie ein gültiges JSON (pruefungen/w144-get-strom.test.js). */
+const antwortStrom = (daten, status = 200, kopf = {}) =>
+  new Response(jsonStrom(daten), { status, headers: jsonKopf(kopf) });
 
 /* --------------------------------------------------------------------------
    DER RUMPF EINER ANFRAGE
@@ -238,11 +244,24 @@ function bytesMerken(raum, mit) {
     const alt = raumBytes.get(String(raum));
     /* Stand allein reicht nicht: der Stand „alt“ wechselt nie (Altformat) — deshalb auch die Zeit. */
     if (alt && alt.stand === mit.stand && alt.zeit === mit.zeit) return alt.bytes;
-    const bytes = Buffer.byteLength(JSON.stringify(mit.bestand), "utf8");
-    groesseVermerken(raum, bytes);
-    if (raumBytes.size > 5000) raumBytes.clear();
-    raumBytes.set(String(raum), { stand: mit.stand, zeit: mit.zeit, bytes });
-    return bytes;
+    return bytesVermerken(raum, mit, Buffer.byteLength(JSON.stringify(mit.bestand), "utf8"));
+  } catch { return null; }
+}
+function bytesVermerken(raum, mit, bytes) {
+  groesseVermerken(raum, bytes);
+  if (raumBytes.size > 5000) raumBytes.clear();
+  raumBytes.set(String(raum), { stand: mit.stand, zeit: mit.zeit, bytes });
+  return bytes;
+}
+/* W144 (CENTRIC_BESTAND_STROM): dieselbe Zahl, in Häppchen gezählt, ohne den Text zu bauen (lib/nachgeben.mjs,
+   jsonBytesSchritte = Buffer.byteLength(JSON.stringify(…))). Der zweite Durchlauf über den Bestand bleibt, weil die
+   Antwort die Sicht der Rolle trägt, die Lesebremse aber den ganzen Bestand misst; er läuft nur bei neuem Stand. */
+async function bytesMerkenH(raum, mit) {
+  try {
+    const alt = raumBytes.get(String(raum));
+    if (alt && alt.stand === mit.stand && alt.zeit === mit.zeit) return alt.bytes;
+    if (mit.bestand === undefined) return null;   // wie Buffer.byteLength(undefined) oben: wirft → null
+    return bytesVermerken(raum, mit, await inHaeppchen(jsonBytesSchritte(mit.bestand)));
   } catch { return null; }
 }
 
@@ -1779,7 +1798,9 @@ async function behandeln(req, context, ctx) {
         && await wirkungsbeginnBeobachtenEinmal(store, s.bestand)) bestandGelesen = undefined;   // M-6: frisch lesen
       const mit = await bestandJetzt();
       if (mit) groesseMerken(s.bestand, mit.bestand);
-      const bytesG = mit ? bytesMerken(s.bestand, mit) : null;
+      /* W144: Mit CENTRIC_BESTAND_STROM zählt die Bytes und schreibt die Antwort in Häppchen (unten antwortStrom). */
+      const strom = bestandStromAn();
+      const bytesG = mit ? (strom ? await bytesMerkenH(s.bestand, mit) : bytesMerken(s.bestand, mit)) : null;
       /* Delta-Review e8b9b93d, Punkt 3: Gilt für den Betrieb dieser Sitzung das strenge Regime (lib/erstleitung.mjs)?
          Die Oberfläche (src/app/zugangssitzung.js) richtet sich danach: nicht streng = bisheriger Ablauf. Nur ein
          Wahrheitswert, keine personenbezogene Angabe; am Server ermittelt, nie aus der Anfrage. */
@@ -1801,7 +1822,7 @@ async function behandeln(req, context, ctx) {
         return roh && typeof roh.id === "string"
           ? { format: TEILWEG_FORMAT, epoche: mit.epoche, versionen: await inHaeppchen(teileVersionenSchritte(sichtG, roh.id)) } : undefined;
       })() : undefined;
-      return antwort({ bestand: sichtG, etag: mit.stand, ...(teileG ? { teile: teileG } : {}),
+      return (strom ? antwortStrom : antwort)({ bestand: sichtG, etag: mit.stand, ...(teileG ? { teile: teileG } : {}),
         rolle: s.rolle, person: s.person, betrieb: s.betrieb, name: s.name,
         einheit: s.einheit ?? null, demo: s.demo === true, schreiben: schreibumfang(s.rolle), inhaber: stempelInhaber(s),
         /* WP-48 Frühwarnung: nur Leitung/Planer/Betreiber, nur der eigene Raum, nur Prozent und Ja/Nein. */
@@ -2779,9 +2800,21 @@ async function behandeln(req, context, ctx) {
          einem gescheiterten Schreiben ein Erfolg zurück, und die Oberfläche
          zeigte eine Stempelzeit, die es auf dem Server nicht gab). */
       let zielDatum = null;
+      /* W136 (a2, STEMPELPFAD.md; Schalter CENTRIC_STEMPEL_SEGMENTWEISE, Vorgabe aus): nur Kern + die Monatsscherben des
+         Stempelfensters lesen und Kern + berührte Scherben schreiben (lib/stempel-segmentweise.mjs). Die Sperre und die
+         Fachlogik unten bleiben gleich. Jeder Zweifel (Altbestand, Journal, laufende Korrektur, Änderung außerhalb des
+         Fensters, Segmentschreiber „unbestimmt“/„epoche“) führt einmal auf den vollen Weg zurück; dieser Rückfall zählt
+         nicht als Versuch. */
+      const segMonate = stempelSegmentweiseAn() ? stempelMonate(heuteBerlin(eingang), heuteBerlin(jetzt0)) : null;
+      let segWeg = !!segMonate;
+      let rueckfall = false;
       const ergebnis = await unterRaumsperre(s.bestand, async () => {
-        for (let versuch = 0; versuch <= STEMPEL_WIEDERHOLUNGEN; versuch++) {
-          const mit = await bestandLesenStreng(store, s.bestand);
+        for (let versuch = 0; versuch <= STEMPEL_WIEDERHOLUNGEN || rueckfall; versuch++) {
+          if (rueckfall) { rueckfall = false; versuch -= 1; }
+          let teilSt = segWeg ? await bestandLesenAuswahlStreng(store, s.bestand, stempelAuswahl(s, segMonate)) : null;
+          if (teilSt && teilSt.bestand.mandanten.some(hatLaufendeKorrektur)) teilSt = null;
+          if (!teilSt) segWeg = false;
+          const mit = teilSt || await bestandLesenStreng(store, s.bestand);
           if (!mit) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
           const bestand = mit.bestand;
           groesseMerken(s.bestand, bestand);
@@ -2789,6 +2822,19 @@ async function behandeln(req, context, ctx) {
           const m = (Array.isArray(bestand.mandanten) && bestand.mandanten[i])
             ? bestand.mandanten[i] : (bestand.mandanten || [])[0];
           if (!m) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
+          /* Schreiben: segmentweise (Kern + berührte Scherben) oder der volle Weg wie bisher. */
+          const stempelSchreiben = async (mNeu) => {
+            if (teilSt) {
+              const teile = stempelTeile(bestand, m, mNeu, segMonate);
+              const e = teile ? await teileSchreiben(store, s.bestand, teile,
+                { erwarteterStand: mit.stand, erwarteteEpoche: teilSt.epoche, durch: s.name || "Stempeluhr" }) : null;
+              if (e && (e.ok || e.grund === "konflikt")) return e;
+              segWeg = false; rueckfall = true;
+              return { ok: false, grund: "rueckfall" };
+            }
+            return bestandSchreiben(store, s.bestand, { ...bestand, mandanten: bestand.mandanten.map((x) => (x === m ? mNeu : x)) },
+              { erwarteterStand: mit.stand, durch: s.name || "Stempeluhr" });
+          };
 
           const person = (m.personen || []).find((x) => String(x.id) === String(s.person));
           if (!person) return antwort({ fehler: "Person nicht gefunden." }, 404);
@@ -2856,9 +2902,7 @@ async function behandeln(req, context, ctx) {
             const vermerkt = abgewiesenVermerken(m, sperreM.monat, { personId: person.id, datum: String(datum), art, zeit: uhrzeitBerlin(jetzt),
               zeitAm: jetzt.toISOString(), offline: !!stEreignis.offline, ereignis: stEreignis.id || null, am: eingang.toISOString() });
             if (vermerkt !== m) {
-              const ergV = await bestandSchreiben(store, s.bestand,
-                { ...bestand, mandanten: bestand.mandanten.map((x) => (x === m ? vermerkt : x)) },
-                { erwarteterStand: mit.stand, durch: s.name || "Stempeluhr" });
+              const ergV = await stempelSchreiben(vermerkt);
               if (!ergV.ok) continue;                                   // aus dem frischen Stand noch einmal
             }
             await protokoll("schreiben", kSt, "abgewiesen",
@@ -2929,11 +2973,9 @@ async function behandeln(req, context, ctx) {
               ? regelHinweise(m, person.id, String(datum), { start: (erfAlt2 && erfAlt2.start) || alt.start, ende: (erfAlt2 && erfAlt2.ende) || alt.ende,
                 pause: pause2, zweiterAbschnitt: { start: a2.start, ende: zeit } }) : [];
             if (erf2) mandant2 = { ...mandant2, erfassung: { ...(m.erfassung || {}), [k]: erf2 } };
-            const erg2 = await bestandSchreiben(store, s.bestand,
-              { ...bestand, mandanten: bestand.mandanten.map((x) => (x === m ? mandant2 : x)) },
-              { erwarteterStand: mit.stand, durch: s.name || "Stempeluhr" });
+            const erg2 = await stempelSchreiben(mandant2);
             if (erg2.ok) return { ergSt: erg2, urteil, neu: neu2, zeit, erfassung: erf2, hinweise: hinweise2, abschnitt: 2 };
-            if (versuch < STEMPEL_WIEDERHOLUNGEN)
+            if (versuch < STEMPEL_WIEDERHOLUNGEN && !rueckfall)
               await protokoll("schreiben", kSt, "wiederholt",
                 `stempeln ${art} · Versuch ${versuch + 1} von ${STEMPEL_WIEDERHOLUNGEN + 1}`, { ...wer, tag: datum });
             continue;
@@ -3099,19 +3141,15 @@ async function behandeln(req, context, ctx) {
                     grund: "OFFLINE_PRUEFEN: offline gestempelt (spät eingegangen, Uhr des Geräts abweichend oder älter als 48 Stunden) — bitte prüfen" }
                   : { start: neu.start, ende: zeit, bestaetigt: true, grund: "" }) } };
           }
-          const neuerBestand = { ...bestand,
-            mandanten: bestand.mandanten.map((x) => x === m ? neuerMandant : x) };
-
-          /* Unter der gehaltenen Sperre kommt bestandSchreiben ohne Warten
+          /* Unter der gehaltenen Sperre kommt bestandSchreiben bzw. teileSchreiben ohne Warten
              durch (Wiedereintritt, lib/raumsperre.mjs). */
-          const ergSt = await bestandSchreiben(store, s.bestand, neuerBestand, {
-            erwarteterStand: mit.stand, durch: s.name || "Stempeluhr" });
+          const ergSt = await stempelSchreiben(neuerMandant);
           if (ergSt.ok) {
             return { ergSt, urteil, neu, zeit, erfassung: mitErfassung && !korrigiert ? neuerMandant.erfassung[k] : null, hinweise };
           }
           /* Jeder gescheiterte Versuch steht im Protokoll — „wiederholt",
-             solange noch einer folgt; erst der letzte ist ein Konflikt. */
-          if (versuch < STEMPEL_WIEDERHOLUNGEN)
+             solange noch einer folgt; erst der letzte ist ein Konflikt. Ein Rückfall auf den vollen Weg ist kein Versuch. */
+          if (versuch < STEMPEL_WIEDERHOLUNGEN && !rueckfall)
             await protokoll("schreiben", kSt, "wiederholt",
               `stempeln ${art} · Versuch ${versuch + 1} von ${STEMPEL_WIEDERHOLUNGEN + 1}`, { ...wer, tag: datum });
         }
@@ -3649,11 +3687,13 @@ async function behandeln(req, context, ctx) {
       const idM = `ma-${randomBytes(6).toString("hex")}`;
       /* W9-Lohn 3/4: Ohne CENTRIC_LOHN_MEHRARBEIT_WAHL rechnet jede Abschlussaktion die Mehrarbeit als Kontostand
          (mehrarbeitFormDunkel), ohne CENTRIC_LOHN_ZUSCHLAGSBASIS die Zuschläge nach Anwesenheit (zuschlagsbasisDunkel).
-         Der gespeicherte Betrieb behält seine Lohnarten und seine Zuschlagsbasis (dieselben Referenzen). */
-      const rechnenM = (m0) => {
+         Der gespeicherte Betrieb behält seine Lohnarten und seine Zuschlagsbasis (dieselben Referenzen).
+         W139: Das Abschließen rechnet in Häppchen (abschliessenSchritte über inHaeppchen, dasselbe Ergebnis) — die
+         Raumsperre bzw. der Schnappschuss der Stufe b gilt über die ganze Rechnung; deshalb ist rechnenM async. */
+      const rechnenM = async (m0) => {
         const m1 = mehrarbeitWahlAn() ? m0 : mehrarbeitFormDunkel(m0);
         const m = zuschlagsbasisAn() ? m1 : zuschlagsbasisDunkel(m1);
-        const r = rechnenRoh(m);
+        const r = await rechnenRoh(m);
         if (m === m0 || !r || !r.mandant) return r;
         const zurueck = { ...r.mandant, lohnarten: m0.lohnarten };
         if (Object.prototype.hasOwnProperty.call(m0, "zuschlagsbasis")) zurueck.zuschlagsbasis = m0.zuschlagsbasis;
@@ -3668,11 +3708,11 @@ async function behandeln(req, context, ctx) {
         : aktionM === "lohnexport-freigeben" && !zweiteFreigabeFuer(m, monatRohM)
           ? { status: 400, grund: "Eine zweite Freigabe gibt es für diesen Monat im Betrieb nicht (Standard nicht eingeführt)." }
         : aktionM === "abschliessen"
-        ? abschliessen(m, rumpfM, werM, new Date(), idM, heuteBerlin(),
+        ? inHaeppchen(abschliessenSchritte(m, rumpfM, werM, new Date(), idM, heuteBerlin(),
           { ...(zweiteFreigabeFuer(m, monatRohM) ? { freigabeBerechtigte: freigabeBerechtigte(m, heuteBerlin()) } : {}), ...(folgemonateFuer(m, monatRohM) ? { folgemonate: true } : {}),
             /* Nr. 8: Ausnahmeweg nur mit Schalter; gezählt wird heute, am frischen Stand unter der Raumsperre. */
             ...(ausnahmeGesetzlichAn() ? { ausnahmeGesetzlich: { berechtigte: freigabeBerechtigte(m, heuteBerlin()) } } : {}),
-            einzelrechtNoch: einzelrechtNochM(m) })
+            einzelrechtNoch: einzelrechtNochM(m) }))
         : aktionM === "lohnexport" ? lohnexportBestaetigen(m, rumpfM, werM, new Date(), idM, { zweiteFreigabe: zweiteFreigabeFuer(m, monatRohM),
           einzelrechtNoch: einzelrechtNochM(m), ...identitaetM })
           : aktionM === "lohnexport-freigeben" ? lohnexportFreigeben(m, rumpfM, werM, new Date(), idM, { einzelrechtNoch: einzelrechtNochM(m) })
@@ -3718,7 +3758,7 @@ async function behandeln(req, context, ctx) {
           if (!schnapp || schnapp.bestand.mandanten.some(hatLaufendeKorrektur)) break;
           const mS = eigenerMandant(schnapp.bestand, s);
           if (!mS) break;
-          const rS = rechnenM(mS);
+          const rS = await rechnenM(mS);
           const teileS = "status" in rS ? null : abschlussTeile(schnapp.bestand, mS, rS.mandant, monatM);
           if (!("status" in rS) && !teileS) break;
           const aus = await unterRaumsperre(s.bestand, async () => {
@@ -3744,7 +3784,7 @@ async function behandeln(req, context, ctx) {
         if (!mitM) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
         let mM = eigenerMandant(mitM.bestand, s);
         if (!mM) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
-        let r = rechnenM(mM);
+        let r = await rechnenM(mM);
         let teileM = teilM && !("status" in r) ? abschlussTeile(mitM.bestand, mM, r.mandant, monatM) : null;
         if (teilM && !("status" in r) && !teileM) {
           /* Die Rechnung hat außerhalb des Monats etwas verändert (darf nicht sein): Segmentweise ginge das verloren —
@@ -3754,7 +3794,7 @@ async function behandeln(req, context, ctx) {
           if (!mitM) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
           mM = eigenerMandant(mitM.bestand, s);
           if (!mM) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
-          r = rechnenM(mM);
+          r = await rechnenM(mM);
         }
         if ("status" in r) return absageM(r);
         const neuM = r.mandant, altM = mM;

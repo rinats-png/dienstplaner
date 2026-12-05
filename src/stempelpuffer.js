@@ -38,6 +38,11 @@ export const WARTEN_MIN_MS = 2000;
 export const WARTEN_MAX_MS = 5 * 60 * 1000;
 /** Streuung auf Retry-After (wie STEMPEL_429_STREUUNG in speicher.js). */
 export const RETRY_STREUUNG = 0.2;
+/** W136 (c′): Obergrenze des wachsenden Abstands bei Last (429, 503 SPEICHERN_BELEGT), außer Retry-After verlangt mehr. */
+export const LAST_WARTEN_MAX_MS = 60 * 1000;
+
+/** Wartet ein Stempel, weil der Server ausgelastet war — Lastbremse (429) oder Raumsperre voll (503 SPEICHERN_BELEGT)? */
+export const istLast = (status, code) => status === 429 || (status === 503 && code === "SPEICHERN_BELEGT");
 
 /** Eine kryptografisch zufällige UUID v4. Nie Math.random. */
 export function neueKennung(c = globalThis.crypto) {
@@ -206,16 +211,23 @@ export async function abarbeiten(speicher, inhaber, senden, { jetzt = () => Date
       /* Retry-After (Bremse WP-47) mit 0–20 % Streuung wie SP.stempeln (wartezeitMitStreuung): nie kürzer als
          verlangt, und nicht alle Geräte, die dieselbe Sperre traf, kommen im selben Augenblick wieder. */
       const z = Math.min(1, Math.max(0, Number(zufall()) || 0));
-      const warte = typeof r.warteMs === "number" && r.warteMs > 0
-        ? Math.round(Math.min(r.warteMs, 60 * 60 * 1000) * (1 + RETRY_STREUUNG * z)) : wartezeit(versuch.versuche);
+      const code = (r.daten && typeof r.daten.code === "string" && r.daten.code) || null;
+      const verlangt = typeof r.warteMs === "number" && r.warteMs > 0 ? Math.min(r.warteMs, 60 * 60 * 1000) : 0;
+      /* W136 (c′, STEMPELPFAD.md): Bei Last (429, 503 SPEICHERN_BELEGT) wächst der Abstand wie ohne Netz, höchstens bis
+         LAST_WARTEN_MAX_MS — nie kürzer als Retry-After. Vorher kamen alle wartenden Geräte alle 5–6 s wieder und
+         stellten sich erneut an dieselbe Raumsperre. */
+      const warte = istLast(r.status, code)
+        ? Math.round(Math.max(verlangt, Math.min(LAST_WARTEN_MAX_MS, wartezeit(versuch.versuche))) * (1 + RETRY_STREUUNG * z))
+        : verlangt > 0 ? Math.round(verlangt * (1 + RETRY_STREUUNG * z)) : wartezeit(versuch.versuche);
       /* Offline wird ein Ereignis nur durch einen echten Netzausfall (keine
          Antwort). Eine Antwort wie 429/503 (Bremse, WP-47) heißt: Der Server
          ist erreichbar — die Wiederholung bleibt ein gewöhnliches Stempeln
          mit der Serverzeit beim Eintreffen (Review A4). */
       await speicher.setzen({ ...versuch, offline: !!versuch.offline || !r.status, naechsterVersuchAm: jetzt() + warte,
-        fehler: { grund: r.status ? `Server vorübergehend nicht bereit (Status ${r.status}).` : "Kein Netz.", status: r.status || 0 } });
+        fehler: { grund: r.status ? `Server vorübergehend nicht bereit (Status ${r.status}).` : "Kein Netz.", status: r.status || 0,
+          ...(code ? { code } : {}) } });
       angehalten = "voruebergehend";
-      ergebnisse[ev.id] = { art: "wartet" };
+      ergebnisse[ev.id] = { art: "wartet", status: r.status || 0, ...(code ? { code } : {}) };
     }
   }
   return { ergebnisse, angehalten };

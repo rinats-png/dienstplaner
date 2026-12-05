@@ -68,7 +68,8 @@
    ========================================================================== */
 
 import { loeschStichtag } from "./stempelintegritaet.mjs";
-import { IST_EINGEFROREN, istEinfrieren, istAbweichungen, zuschlagAbweichungen, FREEZE_SCHEMA, freezeStatus, datevAusFreeze, datevHinweise,
+import { synchron, TAKT, eigenSetzen, vereinigtSchritte } from "./nachgeben.mjs";
+import { IST_EINGEFROREN, istEinfrieren, istEinfrierenSchritte, istAbweichungen, zuschlagAbweichungen, FREEZE_SCHEMA, freezeStatus, datevAusFreeze, datevHinweise,
   ohneEintrittPrueffaelle, OHNE_EINTRITT_TEXT, abschlussLuecken } from "./isteinfrieren.mjs";
 import { abschlussPersonenRaeumen } from "./aufbewahrung.mjs";
 import { ketteAn } from "./kette.mjs";
@@ -308,16 +309,31 @@ function geordnet(x) {
 }
 /** Die Ist-Daten (Stempel, Erfassung, eingefrorenes Ist) eines Monats, Schlüssel geordnet. */
 export function istDesMonats(m, monat) {
+  return synchron(istDesMonatsSchritte(m, monat));
+}
+/** Dasselbe als Schritte (W139): `yield` alle TAKT Schlüssel; die Einträge des Monats wie bisher über Object.fromEntries. */
+export function* istDesMonatsSchritte(m, monat) {
   const aus = {};
   for (const feld of IST_FELDER) {
     const w = m && objekt(m[feld]) ? m[feld] : {};
-    aus[feld] = geordnet(Object.fromEntries(Object.entries(w).filter(([k]) => imMonat(k, monat))));
+    const paare = [];
+    let n = 0;
+    for (const k of Object.keys(w)) {
+      if (imMonat(k, monat)) paare.push([k, w[k]]);
+      if ((++n & (TAKT - 1)) === 0) yield;
+    }
+    aus[feld] = geordnet(Object.fromEntries(paare));
+    yield;
   }
   return aus;
 }
 /** Prüfsumme der Ist-Daten eines Monats (32 Hex-Zeichen, SHA-256). */
 export function istAbdruck(m, monat) {
-  return sha256Hex(JSON.stringify(istDesMonats(m, monat))).slice(0, 32);
+  return synchron(istAbdruckSchritte(m, monat));
+}
+/** Dasselbe als Schritte (W139). */
+export function* istAbdruckSchritte(m, monat) {
+  return sha256Hex(JSON.stringify(yield* istDesMonatsSchritte(m, monat))).slice(0, 32);
 }
 /**
  * Prüfsumme der Lohnausgabe-Zeilen (WP-16, Nachtrag dritter Review H-2): Personalnummer, Name, Lohnart, Bezeichnung,
@@ -372,10 +388,17 @@ export function lohnexportVergleich(m, mon, zeilen) {
  * Nur Zahlen, keine Personen.
  */
 export function offenePunkte(m, monat) {
+  return synchron(offenePunkteSchritte(m, monat));
+}
+/** Dasselbe als Schritte (W139): `yield` alle TAKT Schlüssel (über die Schlüssel statt Object.entries am Stück). */
+export function* offenePunkteSchritte(m, monat) {
   const st = m && objekt(m.einstempeln) ? m.einstempeln : {};
   const erf = m && objekt(m.erfassung) ? m.erfassung : {};
   let antraege = 0, offeneStempel = 0, zurPruefung = 0, selbstKlaerungen = 0;
-  for (const [k, e] of Object.entries(st)) {
+  let n = 0;
+  for (const k of Object.keys(st)) {
+    if ((++n & (TAKT - 1)) === 0) yield;
+    const e = st[k];
     if (!imMonat(k, monat) || !objekt(e)) continue;
     /* W78 F4: Ein offener Antrag in eigener Sache ohne zweite entscheidende Person („offen – Klärung“) sperrt den
        Abschluss nicht wie ein gewöhnlicher Antrag — es zählt der Originalwert; er ist ein Prüffall mit Hinweis. */
@@ -390,7 +413,9 @@ export function offenePunkte(m, monat) {
     const fall = !e.start || !e.ende || a2offen || marken.includes("KONFLIKT") || marken.includes("START_VERALTET") || marken.includes("START_FEHLT");
     if (fall && !(objekt(ist) && ist.bestaetigt === true && ist.korrigiert === true)) offeneStempel++;
   }
-  for (const [k, e] of Object.entries(erf)) {
+  for (const k of Object.keys(erf)) {
+    if ((++n & (TAKT - 1)) === 0) yield;
+    const e = erf[k];
     if (!imMonat(k, monat) || !objekt(e)) continue;
     /* WP-15: Eine offene Selbstauskunft ist ein Antrag und sperrt den Abschluss wie ein Korrekturantrag. */
     if (objekt(e.selbstauskunft)) {
@@ -417,9 +442,15 @@ export const SELBSTKLAERUNG_HINWEIS = (n) => (n === 1
  * @returns {number}
  */
 export function selbstfreigabenImMonat(m, monat) {
+  return synchron(selbstfreigabenSchritte(m, monat));
+}
+/** Dasselbe als Schritte (W139). */
+export function* selbstfreigabenSchritte(m, monat) {
   const st = m && objekt(m.einstempeln) ? m.einstempeln : {};
-  let n = 0;
-  for (const [k, e] of Object.entries(st)) {
+  let n = 0, i = 0;
+  for (const k of Object.keys(st)) {
+    if ((++i & (TAKT - 1)) === 0) yield;
+    const e = st[k];
     if (!imMonat(k, monat) || !objekt(e) || !Array.isArray(e.korrekturen)) continue;
     for (const x of e.korrekturen) if (objekt(x) && (x.selbstfreigabe === true || x.selbstfreigabeMoeglich === true)) n++;
   }
@@ -476,6 +507,16 @@ const freigabeTraegtNoch = (wer, opt) => !(wer && wer.einzelrecht === true)
  * @returns {{status: number, grund: string, code?: string, offen?: object, differenz?: object} | {mandant: object, eintrag: object, ereignis: object, differenz?: {abdruck: string, n: number, summe: number}, differenzZeilen?: any[], hinweise?: string[]}}
  */
 export function abschliessen(m, r, wer, jetzt, id, heute, opt = {}) {
+  return synchron(abschliessenSchritte(m, r, wer, jetzt, id, heute, opt));
+}
+
+/**
+ * Dasselbe als Schritte (W139, lib/nachgeben.mjs): offene Punkte, Einfrieren samt Konto, Prüfsumme und Selbstfreigaben
+ * geben über `yield` die Ereignisschleife frei (inHaeppchen). Dieselben Schritte in derselben Reihenfolge auf denselben
+ * Daten; `jetzt`, `heute` und `id` kommen fest herein. Der Betrieb gehört der Anfrage (unter der Raumsperre gelesen bzw.
+ * Schnappschuss der Stufe b) — niemand ändert ihn zwischen zwei Häppchen.
+ */
+export function* abschliessenSchritte(m, r, wer, jetzt, id, heute, opt = {}) {
   const monat = r && r.monat;
   { const mf = monatEingangFehler(monat, "anlegen"); if (mf) return mf; }
   if (!(String(monat) < String(heute).slice(0, 7)))
@@ -487,7 +528,7 @@ export function abschliessen(m, r, wer, jetzt, id, heute, opt = {}) {
   const verlauf = alt && Array.isArray(alt.verlauf) ? alt.verlauf : [];
   if (verlauf.length >= ABSCHLUSS_VERLAUF_MAX)
     return { status: 409, grund: "Dieser Monat wurde so oft abgeschlossen und wiedergeöffnet, dass der Server keinen weiteren Schritt annimmt. Bitte mit der Betriebsleitung klären." };
-  const offen = offenePunkte(m, monat);
+  const offen = yield* offenePunkteSchritte(m, monat);
   if (offen.antraege)
     return { status: 409, code: "ABSCHLUSS_ANTRAEGE_OFFEN", offen,
       grund: `Im ${monatText(monat)} ${offen.antraege === 1 ? "ist noch 1 Korrekturantrag" : `sind noch ${offen.antraege} Korrekturanträge`} offen. Bitte zuerst entscheiden.` };
@@ -515,14 +556,16 @@ export function abschliessen(m, r, wer, jetzt, id, heute, opt = {}) {
         + " Trotzdem abschließen?" };
   }
   /* Das Ist je Person und Tag einfrieren (Review H1) — am gespeicherten, vollständigen Stand. Die Prüfsumme deckt es mit. */
-  const mitIst = { ...m, [IST_EINGEFROREN]: { ...ohneMonat(m[IST_EINGEFROREN], monat), ...istEinfrieren(m, monat) } };
-  const abdruck = istAbdruck(mitIst, monat);
+  const ohne = yield* ohneMonatSchritte(m[IST_EINGEFROREN], monat);
+  const eingefroren = yield* istEinfrierenSchritte(m, monat);
+  const mitIst = { ...m, [IST_EINGEFROREN]: yield* vereinigtSchritte(ohne, eingefroren) };
+  const abdruck = yield* istAbdruckSchritte(mitIst, monat);
   /** @type {any} */
   const ereignis = { id, art: "abschluss", am: jetzt.toISOString(), wer: werForm(wer), grund, abdruck,
     ...(offen.offeneStempel || offen.zurPruefung || ohneEintritt || klaerungenOffen ? { offen: { offeneStempel: offen.offeneStempel, zurPruefung: offen.zurPruefung,
       ...(ohneEintritt ? { ohneEintritt } : {}), ...(klaerungenOffen ? { selbstKlaerungen: klaerungenOffen } : {}) } } : {}) };
   /* W67 (F15-2): Selbstfreigaben des Monats im Verlauf vermerken und der abschließenden Person nennen — keine Sperre. */
-  const selbst = selbstfreigabenImMonat(m, monat);
+  const selbst = yield* selbstfreigabenSchritte(m, monat);
   if (selbst > 0) ereignis.selbstfreigaben = selbst;
   const selbstHinweis = [...(selbst > 0 ? [SELBSTFREIGABE_HINWEIS(selbst)] : []), ...(klaerungenOffen ? [SELBSTKLAERUNG_HINWEIS(klaerungenOffen)] : [])];
   /* Schema und Revision (WP-16 Nachtrag): Der Abschluss ist Revision 1 — revisionsfähig für WP-16c. */
@@ -691,7 +734,18 @@ export function veralteteFolgemonate(m) {
 
 /** Eine Sammlung „personId|JJJJ-MM-TT" ohne die Einträge eines Monats. */
 function ohneMonat(w, monat) {
-  return Object.fromEntries(Object.entries(objekt(w) ? w : {}).filter(([k]) => !imMonat(k, monat)));
+  return synchron(ohneMonatSchritte(w, monat));
+}
+/** Dasselbe als Schritte (W139): eigene Felder wie Object.fromEntries (auch „__proto__"). */
+function* ohneMonatSchritte(w, monat) {
+  const q = objekt(w) ? w : {};
+  const aus = {};
+  let n = 0;
+  for (const k of Object.keys(q)) {
+    if (!imMonat(k, monat)) eigenSetzen(aus, k, q[k]);
+    if ((++n & (TAKT - 1)) === 0) yield;
+  }
+  return aus;
 }
 
 /**
