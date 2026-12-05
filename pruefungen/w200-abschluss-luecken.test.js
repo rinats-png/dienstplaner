@@ -107,9 +107,10 @@ describe("Lücke 3: Regel im Nachweis des Löschlaufs", () => {
     expect(JSON.stringify(v)).not.toMatch(/Muster|Anna/);
     expect((await B.bestandLesenStreng(laden(), "w200-r")).bestand.mandanten[0].uebergaben).toHaveLength(1);
   });
-  it("die Zeile im Serverprotokoll nennt die vorläufigen Regeln", async () => {
+  it("eigene Zeile im Serverprotokoll nennt die vorläufigen Regeln; die Zeile davor endet weiter auf „N Fehler“ (W-8)", async () => {
     const q = await readFile(new URL("../server.mjs", import.meta.url), "utf8");
-    expect(q).toMatch(/Regeln vorläufig: \$\{d\.regelnVorlaeufig\.join\(", "\) \|\| "keine"\}/);
+    expect(q).toMatch(/console\.log\(`Datenschutzlauf: Regeln vorläufig: \$\{d\.regelnVorlaeufig\.join\(", "\) \|\| "keine"\}`\)/);
+    expect(q).toMatch(/\$\{d\.feeddatenFaellig\} fällig\), \$\{d\.fehler\.length\} Fehler`\);/);
   });
 });
 
