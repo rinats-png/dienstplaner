@@ -63,8 +63,15 @@ werden (Löschfrist und Standort-Stichtag in `stempelSichern`). C fasst alte Mon
 **Nachtrag W149, Frage 2a: Darf der Löschlauf der Leitung Ortsangaben aus Stempeln entfernen?** Ortsangaben eines Stempels
 sind nach 3 Monaten fällig (Frist der Gründe), die Zeiten erst nach 24.
 
-Heute nimmt nur der nächtliche Löschlauf die Ortsangaben heraus. Der Löschlauf der Leitung kündigt das Entfernen an, wird
-dann aber abgewiesen. Dabei wird nichts gelöscht, auch nicht der übrige fällige Plan.
+Heute nimmt **niemand** die Ortsangaben heraus. Der nächtliche Datenschutzlauf könnte es, aber `CENTRIC_DATENSCHUTZLAUF`
+steht per Vorgabe auf `vorschau`: Er zählt nur und löscht nichts (`schalter.mjs`, BETRIEBSHANDBUCH). Der Löschlauf der
+Leitung kündigte das Entfernen an und wurde dann abgewiesen; seit W149 sagt die Vorschau „Nicht ausführbar“.
+
+**Folge für die Löschpflicht (W151):** Die Standort-Altlast sperrt den **ganzen** Löschlauf der Leitung, nicht nur die
+Ortsangaben. Solange auch nur ein Stempel fällige Ortsangaben trägt, bleibt auch der übrige fällige Plan liegen, also
+alte Einteilungen, Ist-Zeiten, Änderungsvermerke und die Anonymisierung ausgeschiedener Personen. Bei Vorgabe `vorschau`
+gibt es damit keinen Weg, der die Löschpflicht für diese Daten erfüllt. Die Betreiberfrage 2a ist darum nicht nur eine
+Frage zu den Ortsangaben, sondern zur Löschpflicht des ganzen Betriebs.
 
 - **Ursache:** `stempelintegritaet.mjs:306–313`. Fehlt dem Rumpf ein gespeichertes Feld, gilt das als Löschen eines Belegs.
   Die Ausnahme für verfallene Ortsangaben (`:299`, WP-20 A1) deckt nur die Gegenrichtung, also eine alte Kopie, die
@@ -80,8 +87,12 @@ dann aber abgewiesen. Dabei wird nichts gelöscht, auch nicht der übrige fälli
 - **Optionen:**
   - **(a)** Die Ausnahme auf das Entfernen von Ortsangaben durch den Löschlauf erweitern. Nur Ortsfelder, nur vor dem
     Stichtag, Zeiten unberührt. Das ist eine kleine Änderung in `stempelintegritaet.mjs` mit Test.
-  - **(b)** Es bleibt beim nächtlichen Löschlauf. Dazu muss `CENTRIC_DATENSCHUTZLAUF` auf „an“ stehen. Der Löschlauf der
-    Leitung bleibt gesperrt, solange Ortsangaben fällig sind.
+  - **(b)** Es bleibt beim nächtlichen Löschlauf. Dazu muss `CENTRIC_DATENSCHUTZLAUF` auf „an“ stehen (heute `vorschau`).
+    Der Löschlauf der Leitung bleibt gesperrt, solange Ortsangaben fällig sind, und damit auch für den übrigen Plan.
+  - W151 hat einen zweiten Sperrgrund derselben Art gefunden: Die Anonymisierung einer ausgeschiedenen Person ändert den
+    Namen (`nm`) im eingefrorenen Ist eines abgeschlossenen, exportierten Monats. `abschlussWiderspruch` weist das mit
+    403 `MONAT_ABGESCHLOSSEN` ab, auch hier für den ganzen Lauf. Die Vorschau sagt es seit W151, die Ausführung ist
+    unverändert. Auch das gehört zur Entscheidung.
   - Empfehlung: (a), weil die Löschpflicht und die bestätigte Regel dafür sprechen. Die Entscheidung liegt beim Betreiber.
 
 ## 3. Arbeitspakete (Reihenfolge = Nummer; PT geschätzt; Datenformat bei allen **nein**)

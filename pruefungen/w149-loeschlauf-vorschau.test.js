@@ -45,12 +45,23 @@ const FAELLE = {
   stempelAbgelaufen: { tage: -1000, stempel: { start: "06:00", ende: "14:00", quelle: "app", ...ORT }, gesperrt: false },
   /* Standort-Ergebnis noch in der Frist: nicht fällig, nur der alte Plan ist fällig. */
   standortFrisch: { tage: -20, stempel: { start: "06:00", ende: "14:00", quelle: "app", ...ORT }, gesperrt: false },
+  /* W151 (Opus): Eine ausgeschiedene Person wird anonymisiert; ihr eingefrorenes Ist eines abgeschlossenen, exportierten
+     Monats bleibt als Lohnunterlage, aber mit neuem Namen (nm). Das ändert das eingefrorene Ist eines abgeschlossenen
+     Monats: Die Ausführung weist es ab (abschlussWiderspruch, 403 MONAT_ABGESCHLOSSEN) — die Vorschau muss das sagen. */
+  freezeAnonym: { tage: -20, stempel: { start: "06:00", ende: "14:00", quelle: "app", ...ORT }, gesperrt: true,
+    extra: (m) => {
+      const mon = tag(-1000).slice(0, 7);
+      m.personen.push({ ...person("a2", "mitarbeiter", "e1"), austritt: tag(-3000) });
+      m.monatsabschluss = { [mon]: { abgeschlossen: true, am: `${tag(-990)}T08:00:00.000Z`, wer: "l1", lohnexportiert: true,
+        verlauf: [{ id: "v1", art: "abschluss", am: `${tag(-990)}T08:00:00.000Z`, wer: "l1", grund: "" }] } };
+      m.istEingefroren = { [`a2|${tag(-1000)}`]: { d: "F", std: 7.5, e: 1, nm: ["a2", "Na2", "V"] } };
+    } },
 };
 
 function bestand(fall) {
   const plan = { [`a1|${tag(20)}`]: "F", [`a1|${tag(-1000)}`]: "F", [`a1|${tag(-900)}`]: "F" };
   const f = FAELLE[fall];
-  return { version: 9, stand: 1, mandanten: [{ id: "m1", name: "Haus", branche: "pflege", bundesland: "BE", status: "aktiv",
+  const b = { version: 9, stand: 1, mandanten: [{ id: "m1", name: "Haus", branche: "pflege", bundesland: "BE", status: "aktiv",
     einheiten: [{ id: "e1", name: "WB 1", versatzTage: 0 }],
     dienstarten: [{ id: "F", name: "Früh", start: "06:00", ende: "14:00", pause: 30, mindest: { mo_do: 0, fr: 0, sa: 0, so: 0 } }],
     zyklus: ["-"], anker: "2026-01-05", zyklusLaenge: 1, gruppen: [], versatzTageVon: {},
@@ -59,6 +70,8 @@ function bestand(fall) {
     abweichungen: plan, erfassung: {}, einstempeln: { [`a1|${tag(f.tage)}`]: f.stempel },
     wuensche: [], anfragen: [], nachrichten: [], abwesenheiten: [],
     aufbewahrung: {}, aenderungen: [], freigaben: {}, bestaetigungen: [], protokoll: [] }] };
+  if (f.extra) f.extra(b.mandanten[0]);
+  return b;
 }
 
 async function anfrage(pfad, { methode = "GET", rumpf, token } = {}) {
@@ -159,5 +172,32 @@ describe("W149 Eigenschaft: Vorschau „ausführbar\" ⇔ Bestätigung löscht",
       expect(a.bericht).toBe(v.bericht);
       expect(await gespeichert(raum)).not.toBe(vorher);
     }
+  });
+});
+
+/* W151 (Opus): Die Vorschau bildet auch die übrigen Absagen der Schreibkette nach (daten.mjs, PUT-Kette):
+   selbstErfassungWiderspruch (eigene Ist-Zeit, auch „entscheidende Person zu neu") und abschlussWiderspruch. Geprüft
+   wird wie in der Ausführung gegen den gespeicherten Betrieb (roh), nicht gegen die Sicht. */
+describe("W151 Vorschau: dieselben Absagen wie die Ausführung", () => {
+  const roh = () => G.personenAngleichen(G.uebergabenAngleichen(bestand("standortFrisch"))).mandanten[0];
+  it("eigene Ist-Zeit: weicht der gespeicherte Eintrag von der Sicht ab, ändert die Bestätigung ihn — Vorschau „nicht ausführbar“", () => {
+    const m = roh();
+    const k = `l1|${tag(-5)}`;
+    const gespeichertM = { ...m, erfassung: { [k]: { start: "06:00", ende: "14:00", bestaetigt: true, grund: "intern" } } };
+    const sichtM = { ...m, erfassung: { [k]: { start: "06:00", ende: "14:00", bestaetigt: true } } };
+    const o = { roh: gespeichertM, eigen: (pid) => pid === "l1", entscheidend: () => false, entscheidetAlt: true };
+    const v = L.loeschlaufVorbereiten({ mandanten: [sichtM] }, "m1", HEUTE, { vorschau: true }, o);
+    expect(v.bericht, JSON.stringify(v).slice(0, 300)).toMatch(/^Nicht ausführbar: /);
+    expect(v.zahlen.gesperrt).toBe(1);
+    expect(v.warnung).toContain("Ist-Zeit in eigener Sache");
+    /* Ohne Abweichung oder ohne eigene Person: ausführbar wie bisher. */
+    expect(L.loeschlaufVorbereiten({ mandanten: [gespeichertM] }, "m1", HEUTE, { vorschau: true }, { ...o, roh: gespeichertM }).bericht)
+      .not.toMatch(/^Nicht ausführbar/);
+    expect(L.loeschlaufVorbereiten({ mandanten: [sichtM] }, "m1", HEUTE, { vorschau: true }, { ...o, eigen: () => false }).bericht)
+      .not.toMatch(/^Nicht ausführbar/);
+    /* Entscheidende Person, Sitzung zu neu (ENTSCHEIDENDE_NEU): ebenfalls gesperrt. */
+    const n = L.loeschlaufVorbereiten({ mandanten: [sichtM] }, "m1", HEUTE, { vorschau: true },
+      { ...o, eigen: () => false, entscheidend: (pid) => pid === "l1", entscheidetAlt: false });
+    expect(n.bericht).toMatch(/^Nicht ausführbar: /);
   });
 });
