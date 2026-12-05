@@ -453,3 +453,48 @@ describe("W163 Nachtrag seit W154 (§13.8)", () => {
     expect(lies("package.json")).toContain("\"pruefung:vergleich\": \"node pruefungen/vergleich.mjs\"");
   });
 });
+
+describe("W172 Schalteraktivierung F20 nach E-8 (§14)", () => {
+  const PUNKTE = Object.freeze(["P1", "P2", "P3", "P4", "P5", "P6"]);
+  const s = () => abschnitt(blatt, "## 14. Schalteraktivierung F20 nach E-8");
+  const zeilen = () => tabelle(s().split(/\n\s*\n/).find((b) => /^\| Nr \| Prüfpunkt/.test(b.trim())).trim());
+  const entscheidung = lies("docs", "acc45", "ENTSCHEIDUNG-BETREIBER-2026-12-05-0700.md");
+
+  it("eigener Abschnitt, getrennt vom Deploy; Bündel = Tag e8-buendel-2026-12-05 mit dem Commit der Entscheidung", () => {
+    expect(s()).toMatch(/Deployment und\s+Schalteraktivierung werden nie im selben Schritt/);
+    expect(s()).toMatch(/\*\*nicht\*\* zu E-8/);
+    const commit = entscheidung.match(/Tag `e8-buendel-2026-12-05` = `([0-9a-f]{8})`/)[1];
+    expect(s()).toContain(`Tag \`e8-buendel-2026-12-05\` (Commit \`${commit}\`)`);
+    expect(blatt.slice(0, blatt.indexOf("**Quellen:**"))).toMatch(/Bündel ist der Tag `e8-buendel-2026-12-05`/);
+    expect(s()).toMatch(/`CENTRIC_STEMPEL_SEGMENTWEISE` \*\*aus\*\*/);
+  });
+  it("live nur synthetischer Prüfbetrieb, keine Last gegen Kundenbetriebe", () => {
+    expect(s()).toMatch(/nur im synthetischen Prüfbetrieb/);
+    expect(s()).toMatch(/\*\*keine Last gegen Kundenbetriebe\*\*/);
+  });
+  it("Prüfliste: genau die sechs Punkte aus F20, je mit vorhandenem lokalem Beleg, der den Schalter an hat", () => {
+    const z = zeilen();
+    expect(z.map((r) => r[0])).toEqual([...PUNKTE]);
+    expect(z.map((r) => r[1])).toEqual(["gleichzeitige Stempel", "gleichzeitige Abschlüsse", "keine verlorenen bzw. doppelten Ereignisse",
+      "Abbruchintegrität", "Wiederholbarkeit", "Rückweg bei Schalter aus"]);
+    for (const r of z) {
+      const belege = [...r[2].matchAll(/`(pruefungen\/[\w.-]+\.test\.js)`/g)].map((m) => m[1]);
+      expect(belege.length, r[0]).toBeGreaterThan(0);
+      for (const b of belege) {
+        const text = lies(b);
+        expect(text.includes("CENTRIC_STEMPEL_SEGMENTWEISE") || text.includes("CENTRIC_ABSCHLUSS_SEGMENTWEISE"), `${r[0]} ${b}`).toBe(true);
+      }
+      expect(["keine", "geschlossen mit W172"], r[0]).toContain(r[3]);
+    }
+  });
+  it("die mit W172 geschlossenen Lücken stehen als Test in w172-f20-schalteraktivierung", () => {
+    const t = lies("pruefungen", "w172-f20-schalteraktivierung.test.js");
+    for (const r of zeilen().filter((x) => x[3] === "geschlossen mit W172")) {
+      expect(r[2], r[0]).toContain("pruefungen/w172-f20-schalteraktivierung.test.js");
+      expect(t, r[0]).toMatch(new RegExp(`describe\\("[^"]*${r[0]}\\b`));
+    }
+  });
+  it("Rückweg ohne Zurückspielen von Daten, belegt durch P6", () => {
+    expect(s()).toMatch(/\*\*Rückweg:\*\*[^]*keine Daten zurückgespielt[^]*P6/);
+  });
+});
