@@ -57,7 +57,9 @@ describe("Mutterschutz und Schwerbehinderung bei fremden Personen", () => {
     expect(nach(sicht("mitarbeiter", "p1"), "p2")).not.toHaveProperty("schwerbehindert");
   });
   it("der Betriebsrat sieht sie bei niemandem", () => {
-    const m = sicht("betriebsrat", null);
+    /* W186 (F32): ohne Person nur mit ausdrücklich betriebsweiter Einräumung („ALLE“) der ganze Betrieb — sonst stünden p1/p2
+       gar nicht in der Antwort, und der Test prüfte nichts mehr. */
+    const m = bestandFuerRolle(bestand(), { rolle: "betriebsrat", person: null, betrieb: 0, einheit: "ALLE" }).mandanten[0];
     expect(nach(m, "p1")).not.toHaveProperty("mutterschutz");
     expect(nach(m, "p2")).not.toHaveProperty("schwerbehindert");
   });
