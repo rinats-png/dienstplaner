@@ -126,7 +126,7 @@ und das ist ALT für den Rückweg.
 | 4e Rückwegsatz | `.vor-<ST>/` als Kopie von `data`, `zustand`, `.env` und `compose.override.yml` bei gestopptem Dienst bzw. aus der Sicherung 4d, unter den Schutzbedingungen aus Abschnitt 12 (F14d: Verzeichnis 700, Dateien 600, nicht öffentlich, zeitlich begrenzt); ALT in `~/letzte-umstellung.txt` (Muster `CENTRIC-STAND.md`). Die verschlüsselte Fassung (`rueckweg-sichern.sh`, SI 2.10 Punkt 7) folgt erst in Schritt 6 (→ W-8). | Der Satz ist vollständig; Größe und Dateizahl stimmen mit dem Original überein | eine Kopie scheitert oder der Platz reicht nicht | Satz neu anlegen; noch nichts gewechselt |
 | 4f Wechsel | Bildverweis in der `.env` bzw. `compose.override.yml` auf das neue Bild setzen; `haertung-pruefen.sh config` (F14e) — nur bei `HAERTUNG OK` weiter, sonst **keine Umschaltung** und Bildverweis zurück; dann `docker compose -f compose.yml -f compose.override.yml up -d --pull never --force-recreate centric-dp-web` ausführen (BS Schritt 3, → W-2, W-3); nach „healthy“ `haertung-pruefen.sh container` | healthy; `haertung-pruefen.sh container` meldet `HAERTUNG OK`; die laufende Bild-ID ist das neue Bild; Prüfungen aus BS Schritt 3 („Danach prüfen“): `/gesund` `{"status":"ok"}`, Startseite 200, Log ohne Fehler, Caddy-Log ohne Fehler | nicht healthy innerhalb der Wartezeit (DA Schritt 7: mindestens 90 s), `haertung-pruefen.sh container` weicht ab, ein 5xx, Fehler im Log | **R0** `./abschalten.sh` (BH §4), dann Rückweg: `.env`/`compose.override.yml` aus `.vor-<ST>` und ALT `5a1dca7b` starten; `data/` und `zustand/` bleiben (AL §4: ALT verträgt beide) |
 | 4g Sicherung danach | wie 4d; `CENTRIC_PROD_IMAGE` auf das neue Bild setzen (DD §8). Unmittelbar danach die Wiederherstellungsprobe (`wiederherstellung-probe.sh`, SI) auf diesen Snapshot: das ist die verschlüsselte Ersatzsicherung für `data` (F14d, Abschnitt 12) | Exit 0, `bild` = neue Bild-ID; die Probe endet mit Exit 0 | Exit ≠ 0 | Ursache klären; das Bild läuft weiter; `.vor-<ST>` bleibt |
-| 4h Schalter | `.env` gegen `docs/acc45/RELEASE-SCHALTER.json` lesen; AL §3 und §13.1 dieses Blatts (W113) | kein `schalter-aus` an; `CENTRIC_KONTOWIEDERHERSTELLUNG` aus; die sieben seit live neuen Namen aus §13.1 fehlen in der `.env` ganz (die Härtungs-Sollliste kennt sie, `haertung-pruefen.sh config` würde einen gesetzten Namen also **nicht** melden) | ein neuer Name steht in der `.env`, gleich mit welchem Wert | Zeile entfernen, Container neu erzeugen |
+| 4h Schalter | `.env` gegen `docs/acc45/RELEASE-SCHALTER.json` lesen; AL §3 und §13.1 dieses Blatts (W113) | kein `schalter-aus` an; `CENTRIC_KONTOWIEDERHERSTELLUNG` aus; die sieben seit live neuen Namen aus §13.1 und die zwei aus §13.7 (`CENTRIC_STEMPEL_SEGMENTWEISE`, `CENTRIC_BESTAND_STROM`) fehlen in der `.env` ganz (die Härtungs-Sollliste kennt sie, `haertung-pruefen.sh config` würde einen gesetzten Namen also **nicht** melden) | ein neuer Name steht in der `.env`, gleich mit welchem Wert | Zeile entfernen, Container neu erzeugen |
 
 Für den Rückweg gelten die Einschränkungen aus AL §4 („Nicht sicher oder mit Einschränkung“). Ein Rückweg setzt `zustand/` nie
 zurück.
@@ -318,7 +318,8 @@ von W68 (`32ae85e8`). Dieser Abschnitt ergänzt alles, was danach bis zum Kopf k
 Abschnitt vorher nachgezogen. `pruefungen/w113-auslieferung.test.js` prüft Namen, Klassen, Proben, Rückweg und Liste.
 W110 (Kopfband als Glas beim Scrollen) ist seit `2c43cb3f` auf `acc45/steuerung-archiv` (Nachtrag W114); die Probe W110
 in §13.2 gilt damit. **Nicht** im Stand: W111 (Anordnung 12 und 28) liegt im Opus-Review. Was seit W113 ohne Schalter
-dazukam (W118/W119, W125/W126, W129 und bedingt W128/W131), steht in §13.5. Was KO nach E-8 abliest, steht in §13.6.
+dazukam (W118/W119, W125/W126, W129 und bedingt W128/W131), steht in §13.5. Was KO nach E-8 abliest, steht in §13.6. Was seit
+W132 dazukam (zwei neue Schalter, Häppchen ohne Vorbehalt, Stempel- und Abschlussmeldungen, Löschlauf-Vorschau), steht in §13.7.
 
 ### 13.1 Neue Schalter seit live — alle bleiben aus
 
@@ -498,3 +499,41 @@ innerhalb der eigenen Maschine (`?detail=1`):
   Wert deshalb 0 sein; KO liest ihn erst nach den ersten Anmeldungen ab.
 - Ins Deploy-Protokoll kommen nur Zahl und Prozent. Nichts wird verändert. Ab „warnung“ informiert KO den Betreiber (WP-48,
   Frühwarnung).
+
+### 13.7 Nachtrag W154: seit W132
+
+Stand 05.12.2026, Zweig `w154/ablauf-nachtrag2` (Basis `w152/abschluss-503` mit `w153/axe-loeschlauf`; enthält W133 bis W153).
+Es gelten dieselben Regeln wie in §13.2: nur der Prüfbetrieb W113 mit erfundenen Namen, keine echten Kundendaten, Beleg wie
+LP §7. **Keine Stempel-Last-Probe live:** keine Welle paralleler Stempel, kein künstlich voller Raum. Last, 503 und Häppchen
+unter Last sind nur lokal belegt (`wp48-messung.mjs --stempel`, TEILPUT-STUFE2 §8 und §11).
+
+**Neue Schalter seit W132, beide bleiben aus.** Das Register `RELEASE-SCHALTER.json` hat jetzt 115 Einträge. Beide Namen
+dürfen nicht in der `.env` stehen, auch nicht mit `false` (Schritt 4h). Die Härtungs-Sollliste kennt sie;
+`haertung-pruefen.sh config` meldet einen gesetzten Namen also **nicht**.
+
+| Name | Klasse | Live | Wirkung, wenn an (Quelle) | Ohne Eintrag |
+|---|---|---|---|---|
+| `CENTRIC_STEMPEL_SEGMENTWEISE` | `schalter-aus` | **aus** | Stempeln liest und schreibt nur Kern und Monatsscherben (W136 a2, Vorlage W140, Soll W142); unter Last alle Stempel 200 (TEILPUT-STUFE2 §11) | Stempeln über den vollen Bestand wie live |
+| `CENTRIC_BESTAND_STROM` | `schalter-aus` | **aus** | `GET /api/bestand` als Strom in Häppchen (W144, TEILPUT-STUFE2 §9) | Antwort am Stück wie live |
+
+**Ohne Schalter wirksam.** Die Häppchen im Teil-PUT (W128/W131) sind inzwischen Opus-geprüft, ebenso die im Abschluss und
+Lesecache (W139/W142). Damit gilt die Zeile W131 in §13.5 ohne Vorbehalt. Rückweg je Zeile auf `5a1dca7b`, Annahme wie §13.3.
+
+| Nr | Änderung | Rolle | Schritt | Erwartung | Rückweg auf `5a1dca7b` |
+|---|---|---|---|---|---|
+| W139 | Abschluss und Lesecache in Häppchen (W139, W142), nicht mehr bedingt | OL, PL, MA | Prüfbetrieb W113: OL schließt den Prüfmonat ab (mit dem persönlichen Code wie F1). Gleichzeitig stempelt MA einmal, und PL lädt den Plan. | Abschluss 200 mit Namen im Verlauf; der Stempel ist gespeichert; PL sieht den Plan; kein 5xx. Die Blockade ist nur lokal gemessen (`w139-abschluss-haeppchen`, TEILPUT-STUFE2 §7.5). | Kein Datenformat, nur die Reihenfolge der Arbeit im Prozess; der Neustart genügt. Lücke: Andere Betriebe warten wieder auf die ganze Abschlussrechnung am Stück (W137). Keine Daten. |
+| c′ | Stempel bei Last ehrlich melden, Wiederholung mit wachsendem Abstand (W136 c′, Oberfläche) | MA | Prüfbetrieb W113: MA stempelt einmal Beginn und einmal Ende, je einzeln. | Beide 200 mit der gewohnten Meldung, kein „ausgelastet“. Die Meldung bei 429 bzw. 503 `SPEICHERN_BELEGT` und der wachsende Abstand sind nur lokal belegt (`w136-stempel-last-client`); live **nicht** provozieren. | Nur Oberfläche und Gerätepuffer (zusätzlich `code` bzw. `vorlaeufigLast` am wartenden Eintrag; die alte Oberfläche wertet sie nicht aus). Lücke: Bei Last kommen wartende Geräte wieder alle 5–6 s und melden „kein Netz“ statt „ausgelastet“. Keine Daten. |
+| W152 | Abschluss nach 503 `SPEICHERN_BELEGT` ehrlich melden (W152, Oberfläche) | OL | Prüfbetrieb W113: nur die Gegenprobe. OL schließt einen weiteren Prüfmonat ohne Last ab. | 200 mit der bisherigen Erfolgsmeldung. Die Meldung „Der Monat ist nicht abgeschlossen … Es wurde nichts geändert …“ und „bei 503 nichts geschrieben“ sind nur lokal belegt (`w152-abschluss-503`). | Nur Oberfläche. Lücke: Die alte Oberfläche zeigt bei 503 wieder den allgemeinen Text „Es wurde nichts gespeichert …“; geschrieben wird in beiden Ständen nichts. Keine Daten. |
+| W149 | Löschlauf-Vorschau ehrlich: „Nicht ausführbar“, wenn die Ausführung abweisen würde (W149, W151, Oberfläche W153) | OL | Prüfbetrieb W113: Datenschutz › Aufbewahrung, Löschlauf-Vorschau öffnen; eine Rückfrage, falls sie erscheint, mit „Abbrechen“ beenden. | Die Vorschau zeigt Fristen und Zahlen; im frischen Prüfbetrieb ist nichts gesperrt, also kein „Nicht ausführbar“; nichts gelöscht. „Nicht ausführbar“ braucht Stempel älter als die Frist und ist nur lokal belegt (`w149-loeschlauf-vorschau`, `wp48-5-loeschlauf-knopf`, e2e `w153-loeschlauf-axe`). | Kein Datenformat; die Ausführung war schon vorher gleich. Lücke: Die alte Vorschau zeigt einen gesperrten Löschlauf wieder als ausführbar; die Bestätigung weist ihn dann mit 403 ab, gelöscht wird nichts. |
+| W142 | Zählung `unlesbar` auch beim milden Lesen, Dauerwarnung (Runbook §8) | KO | Nur lesend, wie §13.6: `/gesund?detail=1` ablesen. | Zähler `unlesbar` 0, Stufe nicht wegen `unlesbar` auf `warnung`. Keine Scherbe beschädigen; die Dauerwarnung ist nur lokal belegt (`lesefehler`, `w142-lesefehler-schalter-an`). | Nur Prozessspeicher (Zähler); der Neustart genügt. Lücke: In der alten Version bleibt eine beschädigte Scherbe in `/gesund` unbemerkt, solange nur mild gelesen wird. Keine Daten. |
+
+**Kalendertagsprüfung T4 (W148):** Nur ein neuer Test für den Teilweg, der live aus ist (`CENTRIC_TEILSPEICHERUNG`). Der Code ist
+unverändert. Sie ist nicht live-relevant: keine Probe und kein Rückweg.
+
+**Zusätzliche Kandidaten für `funktionen.json`** (Schritt 9, wie §13.4; die Datei wird jetzt nicht geändert):
+
+| Nr | Funktion | Ziel | Probe |
+|---|---|---|---|
+| B1 | Datenschutz: Aufbewahrungsfristen, Löschlauf-Vorschau | `geprueft` ja für die Vorschau, `live` bleibt teilweise | §13.7 W149 und LP §3 B1 |
+| R7 | Zeiterfassung: Stempeln, Puffer, Offline, Standortprüfung | `geprueft` bleibt teilweise, Beleg ergänzen | §13.7 c′ (Last nur lokal) |
+| S4 | Monatsabschluss und Wiederöffnen | `geprueft` bleibt ja, Beleg ergänzen | §13.7 W139 und W152 |

@@ -8,7 +8,10 @@
    Dazu: Schritt 4h prüft alle neuen Namen, AL und LP verweisen auf den Abschnitt, keine Geheimnisse.
    W132: §13.5 trägt nach, was seit W113 ohne Schalter wirkt (Bremse W118, Mindestsperre W125, bedingt Häppchen W128/W131;
    Uhr-Wache W129 nur erwähnt), je mit Probe im Prüfbetrieb W113 und Rückweg; Bremsproben nur eigene Herkunft, kleine Zahlen.
-   §13.6: Bestandsgröße des größten Betriebs aus /gesund, nur lesend. */
+   §13.6: Bestandsgröße des größten Betriebs aus /gesund, nur lesend.
+   W154: §13.7 trägt nach, was seit W132 kam: zwei neue Schalter (aus, nicht in der .env, Schritt 4h), ohne Schalter
+   Häppchen (nicht mehr bedingt), Stempelmeldung c′, Abschluss-503-Meldung, Löschlauf-Vorschau, Zählung „unlesbar“; je Probe
+   im Prüfbetrieb W113 und Rückweg; keine Stempel-Last-Probe live; T4 nur Test; weitere Kandidaten für funktionen.json. */
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
@@ -272,5 +275,105 @@ describe("W113 Verweise und keine Geheimnisse", () => {
     expect(s).not.toMatch(/CENTRIC_[A-Z_]+=\S/);
     expect(s).not.toMatch(/docker compose[^\n]*up -d/);
     expect(s).not.toMatch(/https?:\/\/\S*(token|secret|schluessel)=/i);
+  });
+});
+
+describe("W154 Nachtrag seit W132 (§13.7)", () => {
+  const NEU_SEIT_W132 = Object.freeze(["CENTRIC_STEMPEL_SEGMENTWEISE", "CENTRIC_BESTAND_STROM"]);
+  const OHNE_SCHALTER_W154 = Object.freeze(["W139", "c′", "W152", "W149", "W142"]);
+  const s = () => abschnitt(blatt, "### 13.7");
+  /** Die Tabellen des Abschnitts getrennt (Leerzeile trennt). */
+  const tabellen = () => s().split(/\n\s*\n/).filter((b) => /^\|/.test(b.trim())).map((b) => tabelle(b.trim()));
+  const schalterTabelle = () => tabellen().find((t) => t.some((c) => c[0] === `\`${NEU_SEIT_W132[0]}\``));
+  const probenTabelle = () => tabellen().find((t) => t.some((c) => c[0] === "W139"));
+
+  it("die neuen Schalter: im Code, schalter-aus im Register, im Blatt mit Klasse und „aus“, wirken nur bei genau „true“", async () => {
+    const z = schalterTabelle();
+    expect(z).toBeTruthy();
+    expect(z.length).toBe(NEU_SEIT_W132.length);
+    for (const n of NEU_SEIT_W132) {
+      expect(NAMEN_IM_CODE.has(n), n).toBe(true);
+      expect(REGISTER[n] && REGISTER[n].klasse, n).toBe("schalter-aus");
+      const c = z.find((x) => x[0] === `\`${n}\``);
+      expect(c, n).toBeTruthy();
+      expect(c.join(" | "), n).toContain("`schalter-aus`");
+      expect(c.join(" | "), n).toMatch(/\*\*aus\*\*/);
+      expect(NEU_SEIT_LIVE).not.toContain(n);
+    }
+    expect(s()).toMatch(new RegExp(`${Object.keys(REGISTER).length} Einträge`));
+    const S = await import("../server/lib/schalter.mjs");
+    for (const [n, an] of [["CENTRIC_STEMPEL_SEGMENTWEISE", S.stempelSegmentweiseAn], ["CENTRIC_BESTAND_STROM", S.bestandStromAn]]) {
+      delete process.env[n];
+      expect(an(), n).toBe(false);
+      for (const w of ["", "1", "TRUE", " true", "true ", "ja", "an", "on", "false"]) {
+        process.env[n] = w;
+        expect(an(), `${n}=${JSON.stringify(w)}`).toBe(false);
+      }
+      process.env[n] = "true";
+      expect(an(), n).toBe(true);
+    }
+  });
+
+  it("Schritt 4h verlangt, dass beide Namen in der .env fehlen; die Härtungs-Sollliste kennt sie", () => {
+    const h = abschnitt(blatt, "## 4. Gebündeltes Deploy (KO)").split("\n").find((z) => z.startsWith("| 4h "));
+    for (const n of NEU_SEIT_W132) expect(h, n).toContain(n);
+    expect(h).toMatch(/§13\.7/);
+    expect(s()).toMatch(/nicht in der `\.env` stehen, auch nicht mit `false`/);
+    const soll = lies("deploy", "haertung-soll.json");
+    for (const n of NEU_SEIT_W132) expect(soll, n).toContain(n);
+  });
+
+  it("jede ohne Schalter wirksame Änderung hat Probe (Rolle, Prüfbetrieb W113 bzw. nur lesend) und Rückweg mit Lücke", () => {
+    const z = probenTabelle();
+    expect(z).toBeTruthy();
+    for (const nr of OHNE_SCHALTER_W154) expect(z.some((c) => c[0] === nr), nr).toBe(true);
+    for (const c of z) {
+      expect(c.length, c[0]).toBe(6);
+      const [nr, aenderung, rolle, schritt, erwartung, rueckweg] = c;
+      for (const x of [aenderung, schritt, erwartung, rueckweg]) expect(x, nr).not.toBe("");
+      for (const r of rolle.split(/,\s*|\s*\+\s*/)) expect(ROLLEN.has(r), `${nr}: Rolle ${r}`).toBe(true);
+      if (/\b(OL|PL|MA)\b/.test(rolle)) expect(schritt, nr).toMatch(/Prüfbetrieb W113/);
+      else expect(schritt, nr).toMatch(/nur lesend/i);
+      expect(rueckweg, nr).toMatch(/Lücke/);
+      /* Was live nicht geprüft werden darf, nennt die Zeile mit seinem lokalen Beleg. */
+      expect(erwartung, nr).toMatch(/nur lokal/);
+    }
+    expect(s()).toMatch(/Rückweg je Zeile auf `5a1dca7b`/);
+    expect(s()).toMatch(/keine echten Kundendaten/);
+  });
+
+  it("keine Stempel-Last-Probe live; Häppchen nicht mehr bedingt; T4 nur Test", () => {
+    const t = s();
+    expect(t).toMatch(/\*\*Keine Stempel-Last-Probe live:\*\*/);
+    for (const c of probenTabelle()) expect(c[3], c[0]).not.toMatch(/\b(\d{2,}) (parallele|gleichzeitige) Stempel/);
+    expect(probenTabelle().find((c) => c[0] === "c′")[4]).toMatch(/live \*\*nicht\*\* provozieren/);
+    expect(probenTabelle().find((c) => c[0] === "W139")[1]).toMatch(/nicht mehr bedingt/);
+    expect(t).toMatch(/Zeile W131 in §13\.5 ohne Vorbehalt/);
+    expect(t).toMatch(/\*\*Kalendertagsprüfung T4 \(W148\):\*\* Nur ein neuer Test/);
+    expect(probenTabelle().some((c) => /T4/.test(c[0]))).toBe(false);
+  });
+
+  it("die Belege der Zeilen gibt es, und die gemeldeten Texte stehen im Code", () => {
+    for (const d of ["w139-abschluss-haeppchen", "w136-stempel-last-client", "w152-abschluss-503", "w149-loeschlauf-vorschau",
+      "wp48-5-loeschlauf-knopf", "lesefehler", "w142-lesefehler-schalter-an"]) {
+      expect(s(), d).toContain(`\`${d}\``);
+      expect(readdirSync(path.join(WURZEL, "pruefungen")), d).toContain(`${d}.test.js`);
+    }
+    expect(readdirSync(path.join(WURZEL, "e2e"))).toContain("w153-loeschlauf-axe.spec.mjs");
+    expect(lies("src", "app", "aktionen", "plan.js")).toContain("Der Monat ist nicht abgeschlossen");
+    expect(lies("server", "lib", "bestand.mjs")).toMatch(/ereignis\("unlesbar"\)/);
+    expect(lies("docs", "INCIDENT-RUNBOOK.md")).toMatch(/\*\*Dauerwarnung:\*\*/);
+  });
+
+  it("weitere Kandidaten für funktionen.json: bekannte Nr, Zielspalte, Probe; die Datei wird jetzt nicht geändert", () => {
+    const t = tabellen().find((x) => x.some((c) => c[0] === "B1"));
+    expect(t).toBeTruthy();
+    expect(s()).toMatch(/jetzt nicht geändert/);
+    const nrs = new Set(FUNKTIONEN.map((f) => f.nr));
+    for (const c of t) {
+      expect(nrs.has(c[0]), c[0]).toBe(true);
+      expect(c[2], c[0]).toMatch(/^(`live`|`geprueft`)/);
+      expect(c[3], c[0]).toMatch(/§13\.7/);
+    }
   });
 });
