@@ -154,7 +154,7 @@ Alle `CENTRIC_LOHN_*`-Schalter und `CENTRIC_LOHNARTEN_EDITOR` stehen aus (`serve
 | Datensparsame Lesesicht der Planungsvorgaben | teilweise | `server/lib/vorgaben.mjs:77` (`VORGABEN_BETRIEBSRAT_LESEN = false`), `:240` | Freischalten |
 | Protokollierung ohne Ergebniswerte | teilweise | `daten.mjs:2554` (nur Schreiben der KI-Steuerung) | Betreiberfrage: ob BR-Lesezugriffe protokolliert werden und wer sie liest. A-6 verlangt nur „verhältnismäßige Protokollierung ohne Ergebniswerte“. |
 | `CENTRIC_KI_BR_PAUSE` aus; Weg „Pausierung bei der Leitung verlangen“ | umgesetzt | `schalter.mjs:57-63`; `server/lib/ki-steuerung.mjs:39`, `:66-67` | Mail/Push an die Leitung |
-| BR, Personalrat und MAV unterscheiden | **teilweise (neu)** | `server/lib/entwurfsmodell-aktivierung.mjs:36` (`VERTRETUNGEN`), `:70`, `:143`; `src/ansichten/ki-steuerung.jsx:38`; `src/komponenten/ki-grundlagen.jsx:31` | Vertretungsart je Betrieb für Rolle, Ansichten und Normen. Die Rolle heißt fest „Betriebsrat“ (`src/lib/rollen.js:16`, `:51`). |
+| BR, Personalrat und MAV unterscheiden | **teilweise (W203: Rollenname folgt der Vertretung)** | `server/lib/entwurfsmodell-aktivierung.mjs:36` (`VERTRETUNGEN`); `src/lib/rollen.js` `rollenName`/`vertretungsBezeichnung` (W203); Abgleich `docs/acc45/A6-VERTRETUNG-ABGLEICH.md` | Feste Texte „Betriebsrat“ in gepinnten Dateien, Handbuch/Tour (Textentscheidung), Normzitate je Art |
 
 ## A-7 Arbeitszeitrecht
 
