@@ -74,8 +74,14 @@ Ein Weg, der nur über eine Buchung freischaltet, wurde nicht gebraucht.
 Den zweiten Faktor des frisch angelegten Prüf-Betreiberzugangs richtet `werkzeug/betreiber-faktor-vorlauf.mjs` beim ersten
 Anmelden ein; das Werkzeug importiert ihn selbst. Das Geheimnis bleibt im Speicher des Laufs. **Am Ende des Laufs sperrt das
 Werkzeug diesen Betreiberzugang und alle Zugänge in seinem Raum** (`POST /api/zugang-sperren`, ein Aufruf). Die Sitzungen enden
-damit. So bleiben keine dauerhaft gültigen privilegierten Zugangsdaten zurück (F34). Gelingt das Sperren nicht, meldet der Lauf
-`FEHLGESCHLAGEN` mit der Raumkennung und endet mit Exit 1; dann den Zugang in der Betreiberkonsole sperren.
+damit. So bleiben keine dauerhaft gültigen privilegierten Zugangsdaten zurück (F34).
+
+Dasselbe gilt für jeden anderen Ausgang, sobald der Zugang angelegt ist: Abbruch, unerwarteter Fehler, Netzfehler, Strg-C
+(Exit 130) und SIGTERM. Das Werkzeug versucht die Sperre genau einmal, ohne Schleife. Gelingt sie nicht, oder gibt es noch keine
+Sitzung (die Anmeldung scheiterte), meldet es `FEHLGESCHLAGEN: Zugang offen — Raum <Kennung> in der Betreiberkonsole sperren`
+und endet nicht mit 0. Dann den Zugang in der Betreiberkonsole sperren oder den Raum mit `--aufraeumen` löschen. Nur ein harter
+Abbruch (`kill -9`, Stromausfall) lässt keinen Ausgang mehr zu; dann gilt dieselbe Meldung sinngemäß, der Raum steht in der
+Zustandsdatei.
 
 Codes, Token und Schlüssel erscheinen weder in der Ausgabe noch in der Zustandsdatei; sie werden geschwärzt. In der
 Zustandsdatei stehen nur Basis, Zeitpunkt und Raumkennungen.
@@ -151,9 +157,16 @@ Sitzung).
 
   Damit sind auch der gesperrte Prüf-Betreiberzugang und sein Faktor gelöscht. Alternativ geht das in der Betreiberkonsole
   („Raum löschen“ mit der Raumkennung aus der Zustandsdatei), ohne Kommandozeile.
-- Bricht ein Lauf ab, stehen alle schon angelegten Räume in der Zustandsdatei; `--aufraeumen` löscht sie. Ein abgebrochener Lauf
-  hat seinen Betreiberzugang möglicherweise noch nicht gesperrt. Dann bitte `--aufraeumen` noch am selben Tag ausführen, oder
-  den Raum in der Betreiberkonsole löschen. Code und Faktorgeheimnis dieses Zugangs kannte nur der beendete Prozess.
+- `--aufraeumen` löscht nur Prüfräume: Vor jedem Löschen fragt es die Zugangsübersicht des Raums beim Server ab
+  (`GET /api/zugaenge-uebersicht`). Gelöscht wird nur, wenn **alle** Zugänge des Raums die Marke `ZZ-MODULPRUEFUNG` tragen.
+  Ein Raum mit anderen Zugängen bleibt stehen und wird als `OFFEN … kein Prüfraum` gemeldet (Exit 1). Eine vertippte oder
+  vertauschte Kennung in der Zustandsdatei löscht also keinen Kundenraum. Die Übersicht zählt wie das Löschen in die Bremse
+  für Zugänge (10 je 10 Minuten je Betreiber); bei mehr als fünf Räumen in der Zustandsdatei in zwei Durchgängen aufräumen.
+- Mit `--zugang-stdin` ist der TOTP-Code Pflicht. Eine leere zweite Zeile bricht mit Exit 2 ab, ohne Anmeldung. So entsteht beim
+  Aufräumen nie ein neuer Faktor.
+- Bricht ein Lauf ab, stehen alle schon angelegten Räume in der Zustandsdatei; `--aufraeumen` löscht sie. Den Betreiberzugang hat
+  der Lauf dann bereits gesperrt (§3), sonst steht die Meldung „Zugang offen“ in der Ausgabe. Code und Faktorgeheimnis dieses
+  Zugangs kannte nur der beendete Prozess.
 - Mit `--behalten` bleiben alle fünf Räume für eine Sichtprüfung im Browser stehen; danach `--aufraeumen`. Der Betreiberzugang
   der Prüfung und die Zugänge seines Raums sind trotzdem gesperrt. Die Zugänge der vier Paketräume bleiben bis zum Löschen der
   Räume bestehen. Es sind keine Betreiberzugänge, und ihre Codes kannte nur der Lauf.
