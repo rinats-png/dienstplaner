@@ -27,7 +27,7 @@ const blatt = lies("docs", "acc45", "ABLAUF-E8-DEPLOY.md");
 const e8 = lies("docs", "acc45", "E8-ZUGANGSERNEUERUNG-ABLAUF.md");
 const s6 = lies("docs", "acc45", "S6-WIDERRUFBUCH-BETREIBERSCHRITTE.md");
 const lp = lies("docs", "acc45", "LIVE-PRUEFLISTE-NACH-E8.md");
-const inv = lies("docs", "acc45", "INVENTUR-KONSOLE.md");
+// INVENTUR-KONSOLE.md wird aus dem Bündel-Commit gelesen (siehe Prüfsummen-Test).
 const ent = lies("docs", "acc45", "ENTSCHEIDUNG-BETREIBER-2026-12-05-0700.md");
 
 /** Git-Ausgabe oder null, wenn das Objekt fehlt (flacher Checkout). */
@@ -69,17 +69,26 @@ describe("W175 Prüfsummen, aus dem Repo neu berechnet", () => {
     expect(anl).toMatch(new RegExp(`beginnt mit \`${ist.slice(0, 8)}\``));
   });
   it("Inventur-Konsole: Tor, Zeilen und Bytes wie `printf %s \"$s\"` = Anleitung = INVENTUR-KONSOLE §3", () => {
-    const s = lies("deploy", "inventur-konsole.sh").replace(/\n+$/, "");
-    const tor = sha(Buffer.from(s, "utf8")).slice(0, 32);
-    expect(wert("Inventur-Konsole, Tor (32 Hex)")).toEqual([tor]);
-    const zeilen = (s.match(/\n/g) || []).length, bytes = Buffer.byteLength(s, "utf8");
-    expect(wert("Inventur-Konsole, Zeilen und Bytes")).toEqual([String(zeilen), String(bytes)]);
-    expect(inv).toContain(`| 32-Hex im Tor (Befehl 2, Kontrolle K1) | \`${tor}\` |`);
-    expect(inv).toContain(`| Zeilen: \`${zeilen}\` |`);
-    expect(inv).toContain(`| Bytes: \`${bytes}\` |`);
+    // Die Anleitung lädt die Konsole aus dem Bündel-Commit (Befehl 1). Maßgeblich ist darum die Fassung im Bündel,
+    // nicht der Arbeitsstand: Spätere Änderungen (z. B. W179, neuer Schalter nach E-8) gehören nicht zu E-8.
+    const [, commit] = wert("Bündel");
+    const imBuendel = git("show", `${commit}:deploy/inventur-konsole.sh`);
+    const invBuendel = git("show", `${commit}:docs/acc45/INVENTUR-KONSOLE.md`);
     const befehle = codezeilen().filter((z) => z.includes("sha256sum | grep"));
     expect(befehle.length).toBe(2);
-    for (const b of befehle) expect(b).toContain(`'^${tor}'`);
+    const [torAnl] = wert("Inventur-Konsole, Tor (32 Hex)");
+    expect(torAnl).toMatch(/^[0-9a-f]{32}$/);
+    for (const b of befehle) expect(b).toContain(`'^${torAnl}'`);
+    if (!imBuendel || !invBuendel) return; // flacher Checkout ohne Bündel-Objekte: nur die innere Stimmigkeit oben
+    const s = imBuendel.toString("utf8").replace(/\n+$/, "");
+    const tor = sha(Buffer.from(s, "utf8")).slice(0, 32);
+    expect(torAnl).toBe(tor);
+    const zeilen = (s.match(/\n/g) || []).length, bytes = Buffer.byteLength(s, "utf8");
+    expect(wert("Inventur-Konsole, Zeilen und Bytes")).toEqual([String(zeilen), String(bytes)]);
+    const ib = invBuendel.toString("utf8");
+    expect(ib).toContain(`| 32-Hex im Tor (Befehl 2, Kontrolle K1) | \`${tor}\` |`);
+    expect(ib).toContain(`| Zeilen: \`${zeilen}\` |`);
+    expect(ib).toContain(`| Bytes: \`${bytes}\` |`);
     const zwei = befehle.find((b) => b.includes("bash -c"));
     expect(zwei.length).toBe(88);
   });
