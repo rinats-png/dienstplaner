@@ -47,3 +47,7 @@ Eine Abweisung der ganzen Anfrage wurde verworfen. Jede Kopie, die vor einem Lö
 
 - Ein neu angelegter Betrieb in einem bestehenden Raum hat keinen gespeicherten Stand und wird nicht geprüft.
 - Ein bisher nicht gespeicherter Monatsfeld-Eintrag wird nur verworfen, wenn der **ganze** Monat vor dem Stichtag liegt (wie beim Löschlauf).
+
+## Nebenpunkt aus der Opus-Prüfung
+
+Das gezielte Aufräumen alter `brist`-Rahmen (`br-auswertung.mjs`, `aufraeumen`) läuft unter der Raumsperre, mit 1 s Wartezeit. Ist die Sperre belegt, rechnet die Auswertung ohne Aufräumen fertig, und der nächste Lauf holt es nach.
