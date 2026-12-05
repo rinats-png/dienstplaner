@@ -244,7 +244,7 @@ export function betriebsratAuswertung(m, heute) {
    so eine Änderung unterscheiden, ergäben deren Wirkung als Differenz — auch
    über einen Neustart hinweg. Darum steht das Ist eines Monats DAUERHAFT in
    EINEM Schlüssel der Ablage (brist:<raum>:<betrieb>:<monat>):
-     { am, zeilen: { <einheit> | "*": { istStunden, istErfasst } } }
+     { am, zeilen: { <einheit> | "*": { istStunden, istErfasst } } }   (am: JJJJ-MM seit F38/W187; Altbestand: voller Zeitstempel)
    - Eingefroren wird der Monat als Ganzes, sobald irgendeine seiner Zeilen
      ein Ist hat: alle Zeilen, die in diesem Augenblick ein Ist haben, in
      einem atomaren Schreibvorgang (setJSONWennNeu). Danach wird der
@@ -313,7 +313,9 @@ async function rahmenHolen(ablage, raum, betrieb, monat, frisch) {
     /* Unter der Raumsperre, die auch raumLoeschen hält, und nur, solange der Raum besteht (B2). */
     await unterRaumsperre(raum, async () => {
       if (!(await ablage.get(kernSchluessel(raum), { type: "json" }))) throw new RaumWeg("Raum gelöscht");
-      await ablage.setJSONWennNeu(k, { am: new Date().toISOString(), zeilen: frisch });
+      /* F38 (W187): `am` nur auf den Monat genau — der Tag des ersten Abrufs wäre bei einem einköpfigen Betriebsrat mittelbar
+         einer Person zuzuordnen. Gelesen wird `am` nirgends; ältere Rahmen mit vollem Zeitstempel gelten unverändert. */
+      await ablage.setJSONWennNeu(k, { am: new Date().toISOString().slice(0, 7), zeilen: frisch });
     });
     alt = await ablage.get(k, { type: "json" });                            // ausgegeben wird, was gespeichert ist (B3)
   }
