@@ -207,4 +207,47 @@ Grundsätze:
 
 ## 8. Lokaler Trockenlauf 150 × 36 (lokal, nicht produktionsnah)
 
-ERGEBNIS_TROCKENLAUF
+**Lokal, nicht produktionsnah.**
+
+Umgebung:
+- Laptop mit WSL2, 14 logische Kerne, 47 GiB RAM, Node v24.23.0.
+- Keine Containergrenzen, kein Caddy.
+- Anfragen in-process an den echten Handler (kein Netz).
+- Schalter alle aus, wie die Vorgabe.
+- Ein Lauf je Befehl, Stand `acc45/steuerung-archiv` (d2954c14).
+
+Diese Werte begründen keine Freigabe. Sie prüfen nur, ob die Werkzeuge bei 150 × 36 laufen, und vergleichen mit
+den früheren lokalen Messungen.
+
+```
+node werkzeug/wp48-messung.mjs --stempel --personen 150 --monate 36 --json        # L1-Vorlauf, 50 × 2 Stempel + Abschluss
+node werkzeug/wp48-messung.mjs --abnahme --personen 150 --monate 36 --wiederholungen 5   # L3/L4-Vorlauf
+```
+
+| Messgröße | Wert (lokal) | Schwelle §3 | Früher (lokal) |
+|---|---|---|---|
+| Bestand (Generator) | 40,08 MB; Ablage 40,25 MB in 49 Dateien, Kern 245 KB, größte Scherbe 1,3 MB | – | 40,1 MB [N122] |
+| Stempel, 50 parallel × 2 Runden | **18 × 200, 82 × 503 `SPEICHERN_BELEGT`** (18 % Erfolg) | 0 Verluste ohne Wiederholung | 18 % [N136] |
+| Stempel p50 / p95 / max | 15 247 / 15 288 / 16 356 ms | p95 < 500 ms | – |
+| Abschluss neben den Stempeln | 200 in 18 329 ms | Sperre < 2 s | – |
+| Abschluss allein | 200 in 2 943 ms (1 Lauf) | Sperre < 2 s | Halt voll 2 245 ms [N122] |
+| Teil-PUT p50 / p95 (5 Läufe) | 2 148 / 2 717 ms | p95 < 1 s | 2 250 [T6] |
+| GET Leitung p50 / p95 (3 Läufe) | 1 255 / 1 406 ms, Antwort 41 MB | p95 < 2 s | – |
+| Voll-PUT des ganzen Bestands | **413** (Rumpf > `RUMPF_MAX` 6 MB) | nie 413 | 413 [N122] |
+| Event-Loop-Blockade am Stück | max. 188 ms (GET), 110 ms (Stempel) | < 200 ms | – |
+| Nebenbetrieb B | Median 240 / max. 703 ms (Stempel); max. 969 ms (GET) | p95 < 1 s | – |
+| `/gesund` während der Last | 463 × ok, max. 217 ms | – | – |
+| RSS des Messprozesses (Server und Client zusammen) | max. 1,44 GB (Stempel), 1,24 GB (Abnahme) | < 80 % von 2048 MiB im Container | – |
+| CPU | 117 % bzw. 113 % eines Kerns im Mittel | – | – |
+| Integrität | nicht geprüft (Werkzeug fehlt, §3) | keine Abweichung | – |
+
+Lesart:
+- Die lokalen Werte bestätigen die früheren Messungen. Mit dem heutigen Schalterstand verfehlt 150 × 36 lokal die
+  Schwellen für Stempel, Abschluss und Teil-PUT.
+- Der Voll-PUT des ganzen Bestands bekommt 413; das ist seit WP-48 bekannt.
+- Die RSS-Spitze von 1,44 GB ist nicht die des Servers allein, denn Client und Generator laufen im selben Prozess. Im
+  Container mit 2048 MiB wäre das ein knappes Polster. Ob es reicht, zeigt erst `docker stats` auf der Instanz.
+- 400 × 36 ist lokal nicht erneut gelaufen. Die früheren lokalen Werte stehen in `LASTGRENZEN-UEBERSICHT.md`.
+- Erwartung für den produktionsnahen Lauf mit heutigem Schalterstand: L1, L2 und L3 werden für beide Zielgrößen die
+  Schwellen verfehlen. Das ist eine Erwartung, kein Ergebnis.
+- Die Rohwerte sind nicht versioniert. Die beiden Befehle oben erzeugen sie erneut.
