@@ -1,6 +1,6 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { C } from "../farben.js";
-import { Leer, Card, CardHead, Lab, Btn, H1, Pill } from "../ui/bausteine.jsx";
+import { Leer, Card, CardHead, Btn, H1 } from "../ui/bausteine.jsx";
 import { NUM } from "../ui/thema.js";
 import { n1, zahl } from "../lib/format.js";
 import { Leitraster, Seitenkarte, Balkenzeile } from "../gestalt/ansichten.jsx";
@@ -57,18 +57,21 @@ export function Notrufe({ sitz, akt }) {
         <Card><Leer titel="Keine Notrufe"
           text="Beschäftigte im Alleindienst können über die Telefonansicht Hilfe anfordern. Die Meldung geht zuerst an die Schichtverantwortung, dann an die Planung." /></Card>
       ) : (
-        <Leitraster seiteBreite={480}
+        /* W157 (Design 15): Kartenköpfe mit Symbolfeld und Unterzeile wie die Referenz, Zählung als Unterzeile statt Pille;
+           die Hauptspalte reicht bis zum unteren Rand der Seitenspalte. Nur vorhandene Bausteine (kartenkopf, symbolfeld). */
+        <Leitraster seiteBreite={480} style={{ alignItems: "stretch" }}
           haupt={<>
             {offen.length > 0 && (
               <Card className="karte-alarm" style={{ marginBottom: 16 }}>
-                <CardHead right={<Pill tone="danger">{zahl(offen.length)} offen</Pill>}>
-                  Nicht bestätigt</CardHead>
+                <CardHead><span className="kartenkopf"><span className="symbolfeld klein danger" aria-hidden="true">
+                  <Icon n="notruf" size={17} /></span><span>Nicht bestätigt<small>{zahl(offen.length)} offen</small></span></span></CardHead>
                 <div className="zeilenkacheln">{offen.map((n) => <Zeile key={n.id} n={n} offen />)}</div>
               </Card>)}
 
             {erledigt.length > 0 && (
-              <Card>
-                <CardHead right={<Lab>letzte {zahl(erledigt.length)}</Lab>}>Bestätigt</CardHead>
+              <Card style={{ flex: 1 }}>
+                <CardHead><span className="kartenkopf"><span className="symbolfeld klein a1" aria-hidden="true">
+                  <Icon n="haken" size={17} /></span><span>Bestätigt<small>letzte {zahl(erledigt.length)}</small></span></span></CardHead>
                 <div className="zeilenkacheln">{erledigt.map((n) => <Zeile key={n.id} n={n} offen={false} />)}</div>
               </Card>)}
           </>}
@@ -97,7 +100,8 @@ export function Notrufe({ sitz, akt }) {
                   </div>
                   <div className="uv-zahl gross" style={NUM}>{text(mittel)}</div>
                 </div>)}
-              <Seitenkarte titel="Sieben Tage im Rückblick" sub={`${zahl(woche.length)} ${woche.length === 1 ? "Meldung" : "Meldungen"}`}>
+              <Seitenkarte titel={<span className="kartenkopf"><span className="symbolfeld klein a2" aria-hidden="true">
+                <Icon n="saeulen" size={17} /></span><span>Sieben Tage im Rückblick<small>{zahl(woche.length)} {woche.length === 1 ? "Meldung" : "Meldungen"}</small></span></span>} style={{ flex: 1 }}>
                 {nachArt.map((x) => (
                   <Balkenzeile key={x.id} label={x.a.label} wert={x.n} anteil={(x.n / hoechst) * 100}
                     ton={x.a.dringend ? "danger" : "warn"} punkt />))}
