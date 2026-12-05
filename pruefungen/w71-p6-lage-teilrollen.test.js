@@ -60,7 +60,9 @@ describe("W71 P6 (7): Lage-Art je Tag für Teilrollen (P2-30 B)", () => {
     expect(a.personen.klaerung[i]).toEqual({ l: "u" });
     expect(a.personen.modell[i]).toBe("N");
     /* W201 (P2-29 B): auch die Person mit Betriebsfolge steht darin — mit ihrem Dienst, nie null und nie als Lage-Art. */
-    expect(a.personen.folge.every((v) => v !== null && (typeof v === "string" || Array.isArray(v)))).toBe(true);
+    /* Betriebsfolge des Hauses ist zyklus ["-"]: an jedem Tag des Fensters genau dieser Dienst (Review Opus W201). */
+    expect(a.personen.folge).toEqual(Array(a.personen.modell.length).fill("-"));
+    expect(a.personen.folge.length).toBe(tagIndex(a, a.bis) + 1);
     /* Vor dem Ende der Zuordnung: Dienst wie bisher. */
     expect(a.personen.luecke[tagIndex(a, "2026-12-05")]).toBe("N");
     /* Nur diese beiden Formen, nur der eine Schlüssel. */
