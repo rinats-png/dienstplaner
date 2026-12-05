@@ -358,6 +358,76 @@ T-d3 in `w179-loeschbuch-sperrmenge.test.js` bleibt rot. Das ist richtig so: Ohn
    - Über die Kette kann ein solcher Lauf die zurückgehaltenen Kategorien nicht löschen, wohl aber, was die Kette sonst löscht. Das fehlt nach einem Restore.
    - Mögliche Lösung: das Speichern bucht einen solchen Lauf als Serverweg mit der Sperrmenge des gebuchten Laufs. Entscheidung beim Koordinator.
 
+## 8d. Nachtrag Stufe 2, Teil (a) Ortsangaben (W183, dunkel)
+
+Umgesetzt hinter `CENTRIC_LOESCHWEG_KONTROLLIERT=true`. (b) ist nicht begonnen; sie hängt an R-3 und R-5.
+
+**Kern** (`aufbewahrung.mjs`):
+- `raeumen(m, heute, { standortKontrolliert: true })` rechnet erst den bisherigen Lauf mit zurückgehaltenem Standort und dann `standortLoeschen`. Dieselbe Rechnung läuft auf allen drei Wegen.
+- `standortLoeschen` entfernt nur `STANDORT_FELDER`, oben und in `abschnitt2`, an Stempeln vor dem Standort-Stichtag.
+  - Zeiten, `markierungen`, Korrekturen, Anträge, `erfassung` und `istEingefroren` bleiben. Der Test vergleicht tief.
+  - Gesperrte Kategorien `grund` oder `standort` (S-8, `ohne`) halten weiter zurück.
+- **Prüfvermerk am Stempel:** `standortGeloescht: "JJJJ-MM-TT"`, nur der Tag. Er ist Server-Kennzeichen in `stempelintegritaet.mjs`; über das Speichern lässt er sich weder setzen noch ändern (403).
+- **Abgeschlossener Monat:** Die Prüfsumme bleibt über alle Ist-Felder gerechnet. Den Ausschluss der Ortsfelder aus dem Abdruck haben wir verworfen: Er hätte jeden bestehenden Abdruck verändert, und alle abgeschlossenen Monate stünden auf `ABDRUCK_ABWEICHEND`, oder es hätte eine neue Abdruckfassung gebraucht. Stattdessen gilt ein Prüfvermerk:
+  - Der Eintrag `abdruck` wird auf die neue Prüfsumme gesetzt, ebenso `exportFreigabe.abdruck`, wenn sie zur alten passte.
+  - Dazu kommt das Verlaufsereignis `{ id, art: "loeschung", am, wer: System, regelId: "AUFB-GRUND-01", kategorie: "standort", anzahl, abdruck, ergebnis, grund }`.
+  - `ergebnis` ist ein Hash über die Ist-Daten des Monats ohne Standortfelder und ohne Prüfvermerk. Er muss vorher und nachher gleich sein, sonst wird in diesem Monat nichts gelöscht.
+  - Das Ereignis enthält keinen Ort, keine Entfernung, kein Urteil und keinen Hash davon. Der alte Abdruck bleibt im früheren Abschlussereignis (R-5 offen).
+  - Ein bestätigter Lohnexport (`lohnexport`) bleibt unverändert als Nachweis dessen, was ausgegeben wurde.
+- **Fail-closed je Monat:** In diesen Fällen bleibt der Standort und wird als `standortZurueckgehalten` gezählt:
+  - laufende Korrektur (die Korrekturfreigabe ist an den Fingerabdruck gebunden);
+  - Prüfsumme schon vorher abweichend (eine frühere Abweichung wird nicht überdeckt);
+  - Verlauf voll;
+  - Ergebnisprüfwert verschieden.
+- **Deterministisch:** `am` ist der Lauftag und `id` ergibt sich aus Tag und Verlaufslänge. Das Nachspielen erzeugt deshalb dasselbe Ereignis, und ein zweiter Lauf am selben Tag ändert nichts.
+
+**Wege:**
+- **Löschlauf der Leitung:**
+  - Die Kette hält Standort weiter zurück; der Stempel ist für sie ein Beleg.
+  - Danach führt `daten.mjs` den Schritt `standortLoeschen` am eigenen Betrieb aus, vor der Prüfung „ohne Wirkung“.
+  - Standort erscheint nicht mehr unter `gesperrt` und nicht in der Sperrmenge. Das Löschbuch bucht den Lauf also ohne `standort` in `ohne`, und das Nachspielen löscht ebenso.
+  - Die Vorschau-Kennung rechnet mit der Sperrmenge ohne Standort.
+  - Bleibt ein Monat fail-closed, nennen Antwort und Protokoll die Zahl.
+- **Datenschutzlauf** (Modus `an`, live `vorschau`): `raeumen` mit `standortKontrolliert`. Das schließt T-a4, aber nur mit Schalter. Ohne Schalter bleibt der Wächter `it.fails`.
+- **Nachspielen** (`loeschbuch.mjs`): Mit Schalter dieselbe Rechnung mit dem Tag des Eintrags. Ohne Schalter bytegleich wie bisher.
+
+**Ohne Schalter:** `raeumen` ohne Option ist bytegleich, ebenso Löschlauf (W149/W151: nicht ausführbar), Datenschutzlauf und Nachspielen. Das Kennzeichen kommt nicht vor. Einzige Folge ohne Schalter: der Text der Absage, falls ein Client das Feld erfindet („Kennzeichen eines Stempels setzt nur der Server“ statt „gestempelter Wert“). Beides ist 403.
+
+**Test:** `pruefungen/w183-standort-loeschweg.test.js`, 14 Fälle.
+- Abgedeckt sind T-a1, T-a2, T-a4 und T-a5 (Ereignis und Bericht ohne Ortswert) sowie T-a6 (403).
+- Lohnexport: Freigabe vor der Löschung, Bestätigung durch die zweite Person danach; Korrektur beginnbar, auch nach bestätigtem Export.
+- Fail-closed rein und über HTTP; deterministisch und idempotent.
+- HTTP mit und ohne Schalter; danach unverändert speicherbar (Stempelprüfung, `abschlussWiderspruch`).
+- Datenschutzlauf `an` auf einer Wegwerfablage; Nachspielen identisch zum Lauf, mit `ohne=["standort"]` unverändert, ohne Schalter bytegleich.
+- Vor der Umsetzung schlugen 6 von 11 fehl. Die zwei Fälle zu Datenschutzlauf und Nachspielen schlugen ohne ihre Verdrahtung fehl, der Fall „Prüfsumme schon abweichend“ über HTTP ohne die Zahl in der Antwort.
+
+**Angepasste W179-Tests** (Begründung im Commit; keine Assertion abgeschwächt): Mit (a) ist Standort keine zurückgehaltene Kategorie des Löschlaufs mehr.
+- `w179-teilausfuehrung`: Fälle `standort` und `beide` erwarten jetzt die Löschung mit Prüfvermerk. Die veraltete Kennung prüft der Fall `stamm`.
+- `w179-loeschbuch-ohne`, `w179-ohne-einschleusung` und `w179-restore-zweimal` prüfen `ohne`, Nachspielen und „Restore zweimal“ mit der zurückgehaltenen Kategorie `stamm` (ausgeschiedene Person im abgeschlossenen Monat).
+- Der Helfer `nachspielen` übergibt `standortKontrolliert` wie `loeschbuch.mjs`.
+
+**ALT-Verträglichkeit (Rückweg auf `5a1dca7b`):** Abgeleitet aus dem Code von ALT. Relevant ist das nur, wenn der Schalter vor dem Rückweg je an war und Daten geschrieben hat; live ist er aus, §13.3 setzt „Schalter wie live“ voraus.
+1. **Stempel mit `standortGeloescht`:** ALT kennt das Feld nicht als Kennzeichen (`KENNZEICHEN` = `markierungen`, `konfliktGrund`) und behandelt es wie ein Originalfeld.
+   - Eine Kopie mit unverändertem Wert wird gespeichert.
+   - Ändern, Erfinden oder Weglassen im unveränderten Monat ergibt 403, wie bei jedem Originalfeld.
+   - Die Standortfelder kommen nicht zurück.
+   - Erwartet: nichts Neues; der Stempel bleibt ein gültiger Beleg.
+2. **Abgeschlossene Monate:** ALT rechnet `istAbdruck` gleich (gleiche `IST_FELDER`, gleiche Serialisierung). Die neu gebundene Prüfsumme passt also auch in ALT.
+   - Lohnexport-Freigabe, Bestätigung und Korrektur gehen in ALT ohne `ABDRUCK_ABWEICHEND`.
+   - ALT erwartet nur `abdruck == istAbdruck`, und das ist erfüllt.
+3. **Verlaufsereignis `loeschung`:** Keine Logik in ALT wertet es aus; ausgewertet werden nur `abschluss`, `wiederoeffnung` und `korrektur-beginn`.
+   - **Anzeige:** Die Oberfläche zeigt unbekannte Ereignisse als „abgeschlossen <Zeit> — <grund>“, in ALT und in NEU (`src/ansichten/monatsabschluss.jsx:141`). Der `grund` nennt die Löschung.
+   - Das ist eine Anzeigelücke und offen. Die Datei ist durch `v4-3b-zeit` gepinnt und wurde nicht geändert.
+4. **Löschbuch:** Das Format der Einträge ist unverändert, es gibt kein neues Feld.
+   - Mit `CENTRIC_LOESCHBUCH=true` (live aus) würde ALT nach einem Restore mit `raeumen(m, tag)` nachspielen: Standort weg, aber ohne Prüfvermerk und ohne neue Prüfsumme.
+   - Folge: In abgeschlossenen Monaten stünde dann `ABDRUCK_ABWEICHEND`, wie heute (Befund T-a4).
+5. **Löschlauf und Datenschutzlauf in ALT:** Unverändert. An gelöschten Stempeln gibt es nichts mehr zu entfernen, also auch keine Sperre dafür.
+
+**Offen:**
+- Die Anzeige des Ereignisses (siehe 3).
+- Der Bericht der Vorschau zählt fail-closed gehaltene Standorte mit. Antwort und Protokoll nennen die Zahl gesondert.
+- R-1, R-2, R-5 und R-9 bleiben bei der rechtlichen Prüfung.
+
 ## 9. Abgrenzung
 
 - `CENTRIC_DATENSCHUTZLAUF` bleibt `vorschau`. Eine Umstellung auf `an` braucht eine eigene ausdrückliche Freigabe (Beschluss F23).
