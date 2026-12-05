@@ -3,6 +3,8 @@
 Grundlage sind die Betreibervorgabe „Verbindliche Nutzung des vollständigen externen Werkzeugkatalogs“ vom 03.12.2026 und Auftrag §9.
 Alles ist lokal im Projekt unter `.werkzeuge/` installiert (über `.git/info/exclude` von Git ausgenommen). Globale Einstellungen sind unverändert. Es gibt keine zusätzlichen Modellaufrufe und keine Telemetrie.
 
+**Verbindliche Werkzeug-Roadmap (Betreiberbeschluss 05.12.2026):** [`WERKZEUG-ROADMAP.md`](WERKZEUG-ROADMAP.md). Heute gilt nur Phase 1: Die Kette bleibt unverändert, es gibt keine zusätzlichen Installationen. Neue Prüfungen späterer Phasen bekommen hier je eine Zeile.
+
 ## Arbeitsweise für alle Worker (Ponytail-, ECC- und Elephant-Goldfish-Prinzipien)
 
 1. **Erst suchen, dann schreiben.** Vor jeder neuen Funktion prüfen, ob es sie schon gibt:

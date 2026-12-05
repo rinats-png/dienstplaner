@@ -119,6 +119,17 @@ Eigenes Kapitel: [`intelligence/INTELLIGENCE.md`](intelligence/INTELLIGENCE.md).
   - Phase 2 (A und B mit Stufenkette Haiku 5.5 → Sonnet 5.5 → Opus 5.5, Wechsel selbstständig nach oben), sobald mindestens 2 Piloten wöchentlich nutzen und der Schmerzpunkt bestätigt ist
 - **Gesamtdokument** mit Modellkette und Kostenschutz: [`intelligence/CENTRIC-INTELLIGENCE.md`](intelligence/CENTRIC-INTELLIGENCE.md)
 
+### Werkzeuge
+
+Die Werkzeugstrategie für CENTRIC und die Folgeprojekte steht in [`acc45/WERKZEUG-ROADMAP.md`](acc45/WERKZEUG-ROADMAP.md) (Betreiberbeschluss 05.12.2026). Sie hat sieben Phasen:
+1. laufende Entwicklung mit unveränderter Kette;
+2. Prüfung von Werkzeugen für Browser, Dokumentation und Oberflächentests nach dem Kontingentreset;
+3. Vorbereitung der Markteinführung (SEO, GEO, Marketing);
+4. Vertriebsdashboard und Kundenpflege in der Betreiberumgebung;
+5. Produktvideos;
+6. Shotloom, nur vorgemerkt;
+7. Kordant, nur vorgemerkt.
+
 ## 5. Bewusst nicht
 
 | Was | Warum |
