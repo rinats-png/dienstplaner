@@ -201,9 +201,10 @@ async function loeschlaufPruefen(g, jetzt) {
 
 function fehlerPruefen(g, jetzt) {
   const z = zaehlung(jetzt);
-  const warn = z["5xx"] >= g.fehler5xxWarnung || z.unlesbar > 0 || z["bremse-ausfall"] > 0 || z.journal > 0
-    || z["429-last"] >= g.fehler429Warnung;
-  return { stufe: warn ? "warnung" : "ok", fensterMinuten: FENSTER_MS / 60000, ...z };
+  /* W174 (F24): die Ursachen der Warnung (nur Zählernamen) — der Alarm unterscheidet danach (alarmGeber, kennungen). */
+  const ursachen = [z["5xx"] >= g.fehler5xxWarnung && "5xx", z["429-last"] >= g.fehler429Warnung && "429-last",
+    z["bremse-ausfall"] > 0 && "bremse-ausfall", z.journal > 0 && "journal", z.unlesbar > 0 && "unlesbar"].filter(Boolean).sort();
+  return { stufe: ursachen.length ? "warnung" : "ok", fensterMinuten: FENSTER_MS / 60000, ...z, ursachen };
 }
 
 /** Mail und Push (WP-30). Nur Ja/Nein und Zähler — nie ein Wert, nie ein
@@ -426,16 +427,34 @@ export function alarmGeber({ entprellungMs, wiederholungMs, senden }) {
   let schlimmste = "ok";        // schlimmste Stufe seit Beginn der Störung
   /** @type {Set<string>} */
   let betroffenAlle = new Set();
+  /* W174 (Betreiberentscheidung F24): Identität einer Warnung = Prüfung, Stufe und (wo die Prüfung sie nennt) Ursache.
+     Vorher alarmierte während einer laufenden Störung nur eine SCHLIMMERE Stufe: Eine Dauerwarnung (etwa eine beschädigte
+     Scherbe, fehler/unlesbar) verdeckte jede neue Warnung derselben Stufe bis zur Erinnerung nach wiederholungMs. Jetzt
+     löst jede in dieser Störung neue Identität sofort aus; dieselben Identitäten wiederholen sich nicht (nur die Erinnerung). */
+  /** @type {Set<string>} */
+  let gesehen = new Set();
+  /** @type {Set<string>} */
+  let gemeldeteKennungen = new Set();
+  const kennungen = (/** @type {Record<string, any>} */ pruefungen) => {
+    const aus = [];
+    for (const [n, p] of Object.entries(pruefungen || {})) {
+      if (!p || p.stufe === "ok") continue;
+      const u = Array.isArray(p.ursachen) && p.ursachen.length ? p.ursachen : [""];
+      for (const x of u) aus.push(`${n}:${p.stufe}:${x}`);
+    }
+    return aus;
+  };
 
   return {
     /** @param {{stufe: string, pruefungen: Record<string, {stufe: string}>}} e */
     async beobachten(e, jetzt = Date.now()) {
       const schlecht = e.stufe !== "ok";
       if (schlecht) {
-        if (stoerungSeit === null) { stoerungSeit = jetzt; schlimmste = "ok"; betroffenAlle = new Set(); }
+        if (stoerungSeit === null) { stoerungSeit = jetzt; schlimmste = "ok"; betroffenAlle = new Set(); gesehen = new Set(); gemeldeteKennungen = new Set(); }
         okSeit = null;
         schlimmste = schlimmer(schlimmste, e.stufe);
         for (const [n, p] of Object.entries(e.pruefungen || {})) if (p.stufe !== "ok") betroffenAlle.add(n);
+        for (const k of kennungen(e.pruefungen)) gesehen.add(k);
       } else if (stoerungSeit !== null) {
         if (okSeit === null) okSeit = jetzt;
         if (jetzt - okSeit >= entprellungMs) stoerungSeit = null;   // erholt
@@ -443,8 +462,9 @@ export function alarmGeber({ entprellungMs, wiederholungMs, senden }) {
       const nachricht = (art, stufe) => ({ dienst: "CENTRIC", art, stufe,
         betroffen: art === "entwarnung" ? [] : [...betroffenAlle].sort(), zeit: new Date(jetzt).toISOString() });
       const gestoert = stoerungSeit !== null && jetzt - stoerungSeit >= entprellungMs && schlecht;
-      if (gestoert && rang(schlimmste) > rang(gemeldet)) {
-        gemeldet = schlimmste; gemeldetUm = jetzt;
+      const neueUrsache = [...gesehen].some((k) => !gemeldeteKennungen.has(k));
+      if (gestoert && (rang(schlimmste) > rang(gemeldet) || neueUrsache)) {
+        gemeldet = schlimmer(gemeldet, schlimmste); gemeldetUm = jetzt; gemeldeteKennungen = new Set(gesehen);
         await senden(nachricht("alarm", schlimmste));
         return "alarm";
       }
