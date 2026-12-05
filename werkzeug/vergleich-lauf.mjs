@@ -19,7 +19,7 @@
 
 import { spawn, spawnSync, execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync, existsSync, readdirSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync, existsSync, readdirSync, openSync, closeSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -87,8 +87,10 @@ async function main() {
     /* Das Vergleichsskript beendet sich mit process.exit; an einer Pipe geht dabei das Ende der Ausgabe verloren.
        Die vollständige Ausgabe kommt deshalb aus dem gespeicherten Stand, ohne Browser. */
     if (existsSync(stand)) {
-      const voll = spawnSync(process.execPath, ["pruefungen/vergleich.mjs", `--vergleiche=${stand}`], { cwd: WURZEL, maxBuffer: 1 << 28 });
-      writeFileSync(join(ORDNER, "vergleich-voll.txt"), Buffer.concat([voll.stdout || Buffer.alloc(0), voll.stderr || Buffer.alloc(0)]));
+      /* In eine Datei, nicht in eine Pipe: Schreiben auf eine Datei ist in Node synchron, process.exit schneidet nichts ab (W182). */
+      const fd = openSync(join(ORDNER, "vergleich-voll.txt"), "w");
+      try { spawnSync(process.execPath, ["pruefungen/vergleich.mjs", `--vergleiche=${stand}`], { cwd: WURZEL, stdio: ["ignore", fd, fd] }); }
+      finally { closeSync(fd); }
     }
     const protokoll = { befehl: `node werkzeug/vergleich-lauf.mjs --ordner=<ordner> --port=${PORT} --vite=${VITE}`, vergleich: `node ${befehl[0]} --ergebnis=<ordner>/stand.json`,
       git: kopf, arbeitsbaumSauber: sauber, festzeit: FESTZEIT, node: process.version, exit: code, sekunden: Math.round((Date.now() - t0) / 1000),
