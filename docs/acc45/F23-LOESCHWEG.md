@@ -274,6 +274,34 @@ Die Tests mit dem Kennzeichen „rot heute“ werden zuerst geschrieben und schl
 - `raeumen` entfernt Standort-Ergebnisse in einem abgeschlossenen Monat; danach weicht `istAbdruck` vom Abdruck des Abschlusses ab (`it.fails`).
 - Ein grüner Wächter pinnt die Vorgabe `vorschau`. Es gibt keinen Umbau.
 
+## 8b. Nachtrag Stufe 2, Teil (c) Teilausführung (dunkel)
+
+Teil (c) ist umgesetzt, aber nur für `POST /api/loeschlauf`, und zwar mit `CENTRIC_LOESCHWEG_KONTROLLIERT=true` (und, wie bisher, `CENTRIC_TEILSPEICHERUNG=true`).
+
+**Kern.** `loeschlauf-sperre.mjs` → `loeschlaufTeilplan`, `abschlussKategorie`.
+- **Zuordenbar sind nur zwei Kategorien:**
+  - `standort`: Stempel, an denen sich ausschließlich Standortfelder ändern;
+  - `stamm`: im abgeschlossenen Monat ändert sich nur `nm` des eingefrorenen Ist.
+- **Ablauf:** Die gesperrte Kategorie kommt in die Sperrmenge von `raeumen`, dann wird neu gerechnet.
+- **Alles andere ist nicht zuordenbar:** Dann gilt die bisherige Absage, und es wird nichts gelöscht.
+- **Neu in `aufbewahrung.mjs`:** Die Sperrmenge kennt `standort` allein. Bisher ging das nur zusammen mit `grund`.
+
+**Vorschau und Ausführung** (`loeschlauf.mjs`, `daten.mjs`):
+- Die Antworten tragen `gesperrt: [{ kategorie, code, anzahl, monate, grund }]`; die Warnung beginnt mit „Teilweise ausführbar.“ Ohne Schlüssel „Person|Tag“, ohne Werte.
+- Die Kennung schließt die Sperrmenge ein. Ohne Sperre bleibt sie bitgleich zu bisher.
+- Die Bestätigung bekommt dieselbe Kette wie die Vorschau, aber nur mit Schalter.
+
+**Ohne Schalter** bleibt alles wie W149/W151: nicht ausführbar, 403, nichts gelöscht.
+
+**Nicht umgesetzt:**
+- Das Speichern der Oberfläche (`PUT /api/bestand`) bleibt alles oder nichts.
+- Der Datenschutzlauf bekommt keine Teilausführung; er schreibt ohne die Kette.
+
+**Test:** `pruefungen/w179-teilausfuehrung.test.js`, 12 Fälle. Auf dem Stand vor (c) schlagen 7 davon fehl, die 5 Fälle „wie bisher“ sind grün.
+
+**Wichtig vor einer Aktivierung.** Ein teilweise ausgeführter Lauf wird heute im Löschbuch nur mit seinem Tag vermerkt. Das Nachspielen nach einem Restore (mit `CENTRIC_LOESCHBUCH=true`) würde die zurückgehaltene Kategorie löschen. Das ist Befund T-d3; Teil (d) schließt ihn.
+- Deshalb `CENTRIC_LOESCHWEG_KONTROLLIERT` nicht ohne (d) einschalten.
+
 ## 9. Abgrenzung
 
 - `CENTRIC_DATENSCHUTZLAUF` bleibt `vorschau`. Eine Umstellung auf `an` braucht eine eigene ausdrückliche Freigabe (Beschluss F23).
