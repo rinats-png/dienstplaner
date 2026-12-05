@@ -15,6 +15,9 @@
       gemeinsamen Bibliotheken so, dass sich ALT selbst bewegt, fällt das hier auf, auch wenn ALT und NEU gemeinsam
       wandern. Die Statusfolge je Folge ist zusätzlich als Inline-Schnappschuss lesbar festgehalten.
       Neu schreiben nur mit begründetem Nachtrag: W147_REFERENZ_SCHREIBEN=1 npx vitest run <diese Datei>.
+      Nachtrag W149: Referenz neu geschrieben. Geändert hat sich genau eine Prüfsumme, die Antwort der Löschlauf-Vorschau
+      in „loeschrolle“ (sie sagt jetzt „Nicht ausführbar“, lib/loeschlauf.mjs). Alle Dateien, alle Status und die
+      Bestätigung (403) sind unverändert.
       Handmutanten W147: Löschfrist aus (loeschStichtag null) und Horizont 120 → 20 Tage, beide erkannt.
       Diagnose: W147_ZEIGEN=<Datei> hängt die schreibenden ALT-Antworten an diese Datei an.
 
@@ -27,7 +30,8 @@
    Befund unter ALT (Folge „loeschrolle“, nicht behoben, kein Produktcode in W147): Liegen gespeicherte
    Standort-Ergebnisse jenseits der Gründe-Frist vor, kündigt die Vorschau des Löschlaufs der Leitung „1 Standort-Ergebnis
    entfernt“ an, die Bestätigung endet aber mit 403 STEMPEL_UNVERAENDERLICH. Ohne solche Altlast läuft er durch
-   (Folge „loeschlauf“). Das betrifft Betreiberfrage 2.
+   (Folge „loeschlauf“). Das betrifft Betreiberfrage 2. Seit W149 sagt die Vorschau das ehrlich („Nicht ausführbar“,
+   pruefungen/w149-loeschlauf-vorschau.test.js). Die Ausführung ist unverändert.
    Der Rahmen prüft sich selbst: Eine verfälschte Datei, eine verfälschte Antwort und ein verfälschter Schreibvorgang
    werden erkannt.
 

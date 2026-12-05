@@ -60,6 +60,30 @@ werden (Löschfrist und Standort-Stichtag in `stempelSichern`). C fasst alte Mon
   heute. Das kostet ≈ 20–40 ms je Speichern und hält das heutige Verhalten genau. **Empfehlung**, solange der Löschlauf nicht sicher an ist.
 - **2c, alle Monate wie heute:** Fachlich sicher, aber der Anteil von `stempelSichern` (≈ 19 %) bleibt, und das Ziel ist verfehlt.
 
+**Nachtrag W149, Frage 2a: Darf der Löschlauf der Leitung Ortsangaben aus Stempeln entfernen?** Ortsangaben eines Stempels
+sind nach 3 Monaten fällig (Frist der Gründe), die Zeiten erst nach 24.
+
+Heute nimmt nur der nächtliche Löschlauf die Ortsangaben heraus. Der Löschlauf der Leitung kündigt das Entfernen an, wird
+dann aber abgewiesen. Dabei wird nichts gelöscht, auch nicht der übrige fällige Plan.
+
+- **Ursache:** `stempelintegritaet.mjs:306–313`. Fehlt dem Rumpf ein gespeichertes Feld, gilt das als Löschen eines Belegs.
+  Die Ausnahme für verfallene Ortsangaben (`:299`, WP-20 A1) deckt nur die Gegenrichtung, also eine alte Kopie, die
+  Gelöschtes noch trägt. Am zweiten Stempelpaar (`abschnitt2`, `:301`) ist es ebenso.
+- **Belege für die Löschpflicht:** AUFB-GRUND-01 „Standort-Ergebnisse“ ist bestätigt (`BETRIEB-SICHERUNG-KONZEPT.md:235`).
+  WP-20 sagt: „Vorschau und Löschlauf zählen und entfernen sie“ (`wp20-nachweis.md:55–59`; § 16 ArbZG verlangt die Zeiten,
+  nicht den Ort).
+- **Beleg für die Unveränderlichkeit:** Der Kopf von `stempelintegritaet.mjs:3–10` nennt die Löschpflicht als einzige
+  Ausnahme, allerdings nur für den Datenschutzlauf.
+- **Seit W149** sagt die Vorschau ehrlich „Nicht ausführbar … es wird nichts gelöscht“ und nennt das Gesperrte.
+  Die Ausführung ist unverändert.
+- **In ALT `5a1dca7b` gilt dasselbe** für Ortsangaben am Stempel selbst. Das zweite Stempelpaar kennt ALT noch nicht.
+- **Optionen:**
+  - **(a)** Die Ausnahme auf das Entfernen von Ortsangaben durch den Löschlauf erweitern. Nur Ortsfelder, nur vor dem
+    Stichtag, Zeiten unberührt. Das ist eine kleine Änderung in `stempelintegritaet.mjs` mit Test.
+  - **(b)** Es bleibt beim nächtlichen Löschlauf. Dazu muss `CENTRIC_DATENSCHUTZLAUF` auf „an“ stehen. Der Löschlauf der
+    Leitung bleibt gesperrt, solange Ortsangaben fällig sind.
+  - Empfehlung: (a), weil die Löschpflicht und die bestätigte Regel dafür sprechen. Die Entscheidung liegt beim Betreiber.
+
 ## 3. Arbeitspakete (Reihenfolge = Nummer; PT geschätzt; Datenformat bei allen **nein**)
 Für alle Pakete gilt:
 - **Rückweg:** Schalter aus heißt Stufe 1 wie heute. Ein Image-Wechsel auf ALT (`73cb0ceb`) oder `5a1dca7b` liest den Stand unverändert,

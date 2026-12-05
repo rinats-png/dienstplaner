@@ -586,7 +586,7 @@
      "schritt": "POST /api/loeschlauf LT",
      "status": 200,
      "kopf": "1fbf9744bbb6c9f8b33b3eae70100de2bf95bc04c82b8f4cc85dac9de02a6aa7",
-     "text": "625214f869461c960ffa53cd1109c6f78e98d03447c5c3ce4c0dbd38857be873"
+     "text": "e74dd77580f0c7ee480d5c05b81f9e045d62cfe6f00dd0e1d3c2abb85fefb498"
     },
     {
      "schritt": "POST /api/loeschlauf LT",
