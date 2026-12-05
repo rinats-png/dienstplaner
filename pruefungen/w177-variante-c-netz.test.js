@@ -444,7 +444,7 @@ describe("W177 zu 2b: Grenzmonat und ältere fällige Löschungen", () => {
     for (const d of GRENZE) expect(m.einstempeln[`b1|${tagPlus(ST.standort, d)}`]).toEqual(m0.einstempeln[`b1|${tagPlus(ST.standort, d)}`]);
   });
 
-  it("nach dem Löschlauf: Ist und Stempel jenseits der Frist kommen über keinen Weg zurück; Einteilungen schon (Befund B-W177-1, heute so)", async () => {
+  it("nach dem Löschlauf: Ist, Stempel und Einteilungen jenseits der Frist kommen über keinen Weg zurück (B-W177-1 behoben, F36/W188)", async () => {
     const bestand = ausgangsbestand({ standortAlt: false, zusatz: grenzEintraege });
     const ergebnis = {};
     for (const weg of ["voll", "teil"]) {
@@ -465,10 +465,11 @@ describe("W177 zu 2b: Grenzmonat und ältere fällige Löschungen", () => {
       for (const k of [`a1|${tagPlus(ST.plan, -1)}`, "a1|2024-10-03"]) {
         expect(m.erfassung[k], `${weg} erfassung ${k}`).toBeUndefined();
         expect(m.einstempeln[k], `${weg} einstempeln ${k}`).toBeUndefined();
-        /* Befund B-W177-1 (gemeldet, kein Fix in W177): Eine Einteilung jenseits der Plandatenfrist lässt sich nach dem
-           Löschlauf wieder speichern, auf beiden Wegen gleich — auch aus einer alten Kopie. Der Löschlauf räumt sie beim
-           nächsten Mal wieder ab. Variante C muss dasselbe tun (Orakel); eine fachliche Änderung ist eine eigene Entscheidung. */
-        expect(m.abweichungen[k], `${weg} abweichungen ${k}`).toBeDefined();
+        /* Befund B-W177-1, behoben mit F36 (W188, Betreiberentscheidung 2026-12-05 11:00): Bis dahin ließ sich eine
+           Einteilung jenseits der Plandatenfrist nach dem Löschlauf wieder speichern (dieser Pin stand auf toBeDefined).
+           Jetzt übernimmt bestandSchreiben sie nicht (plandaten-frist.mjs), auf beiden Wegen gleich — 200 mit Hinweis,
+           wie die verworfenen Ist-Zeiten. Variante C muss dasselbe tun (Orakel). */
+        expect(m.abweichungen[k], `${weg} abweichungen ${k}`).toBeUndefined();
       }
     }
     expect(bestandUnterschiede(ergebnis.voll.gespeichert, ergebnis.teil.gespeichert)).toEqual([]);
