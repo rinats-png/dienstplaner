@@ -62,9 +62,9 @@ Hinweis: `server/lib/kontowiederherstellung-zugang.mjs` gilt für `grep` als Bin
 | Restore erhält geschützte Zuordnungen | fehlt | `schichtzuordnung.mjs:505-536`; `server/funktionen/daten.mjs:4084-4089`, `:4129-4130` | Variante B (geschützte Abschnitte aus dem jetzigen Stand übernehmen); heute gibt es nur Bericht und Protokoll |
 | Außergewöhnliche Datenrettung über dokumentierten Weg | fehlt | `daten.mjs:4084-4086` | Eigener Ausnahmeweg (Leitung, Grund, Protokoll) |
 | Selbstauskunft mit Zuordnungen und Modelldefinitionen | umgesetzt | `server/lib/auskunft.mjs:143-168`, `:278-279` | – |
-| Keine Offenlegung unveröffentlichter Entwürfe | fehlt | `server/lib/schichtfolge-teilrollen.mjs:64-82`; `daten.mjs:1628-1632` | Entwurfstage für Beschäftigte weglassen (P2-31 B) |
-| Keine Offenlegung fremder Modellzuordnungen | fehlt | `schichtfolge-teilrollen.mjs:70`, `:75` | Einheitlicher gerechneter Dienst ohne `null`-Markierung, Ruhezeit-Nebenkanal (P2-29 B) |
-| Unklare Zuordnung → neutraler Klärungsfall | teilweise | `server/lib/engine/einsatz.mjs:428-432`; `fachpruefung.mjs:398-407` | Volle Rollen neutral; Teilrollen ohne Lage-Art (P2-30 B) |
+| Keine Offenlegung unveröffentlichter Entwürfe | umgesetzt (W71, P2-31 B; geprüft W201) | `schichtfolge-teilrollen.mjs` `schichtfolgeFuerSicht` (`istEntwurfstag` für `mitarbeiter`); Test `imp6-teilrollen` E1–E3 | – |
+| Keine Offenlegung fremder Modellzuordnungen | umgesetzt (W201, P2-29 B, nur bei Planwirkung) | `schichtfolge-teilrollen.mjs` `schichtfolgeFuerSicht` (alle Personen der Sicht, kein `null` als Zuordnungsmarke), `aenderungAusserhalbFenster` + `daten.mjs` (403 `AUSSERHALB_SICHTFENSTER`); Test `w201-p2-29-teilrollen` | Restkanal: Regeln über mehrere Tage am Fensterrand (Ruhezeit am letzten Fenstertag, Ausgleichszeiträume) rechnen weiter mit dem wahren Plan; vor AN mit dem Datenschutzbeauftragten (ENTSCHEIDUNGSLISTE P2-29) |
+| Unklare Zuordnung → neutraler Klärungsfall | umgesetzt (W71 P6 (7), P2-30 B; geprüft W201) | `einsatz.mjs` (`schichtmodellLageTeilrolle`), `schichtfolgeFuerSicht` (`{ l: "k" }`, `{ l: "u" }`); Test `w71-p6-lage-teilrollen` L1–L4 | – |
 
 | P2 | Status | Beleg | Was fehlt |
 |---|---|---|---|
@@ -74,11 +74,23 @@ Hinweis: `server/lib/kontowiederherstellung-zugang.mjs` gilt für `grep` als Bin
 | P2-26 Wiederherstellen | teilweise | `schichtzuordnung.mjs:519`; `daten.mjs:4087` | Variante B und Ausnahmeweg |
 | P2-27 Stichtag | umgesetzt, aber global | `schalter.mjs:159-172`; `schichtmodell-sperre.mjs` | Je Betrieb (oben) |
 | P2-28 Teilzeit/Urlaubskonto | umgesetzt | `fachpruefung.mjs:319-329`; `src/lib/fachlogik.js:1880` | – |
-| P2-29 „eigene Zuordnung“ an Teilrollen | fehlt (A gebaut) | `schichtfolge-teilrollen.mjs:70`, `:75` | B und Nebenkanal |
-| P2-30 Ersatzvorschlag Teilrollen | fehlt (A gebaut) | `einsatz.mjs:428-432`; `fachpruefung.mjs:402-407` | Lage-Art je Tag, neutrale Bewertung |
-| P2-31 Entwurfstage | fehlt (A gebaut) | `schichtfolge-teilrollen.mjs:64-82` | Entwurfstage weglassen (wie `planOhneEntwurf`) |
+| P2-29 „eigene Zuordnung“ an Teilrollen | umgesetzt (W201, B) | `schichtfolge-teilrollen.mjs`, `daten.mjs`; Test `w201-p2-29-teilrollen` | Restkanal am Fensterrand (oben); DSB vor AN |
+| P2-30 Ersatzvorschlag Teilrollen | umgesetzt (W71 P6 (7), B) | `einsatz.mjs`, `fachpruefung.mjs` `schichtmodellLageTeilrolle`; Test `w71-p6-lage-teilrollen` | – |
+| P2-31 Entwurfstage | umgesetzt (W71, B) | `schichtfolge-teilrollen.mjs` (`istEntwurfstag`); Test `imp6-teilrollen` E1–E3 | – |
 
 P2-29 bis P2-31 wirken nur bei eingeschalteter Planwirkung. Sie müssen aber vor dem Einschalten gebaut sein.
+
+**W201 (05.12.2026):** P2-30 B und P2-31 B waren seit W71 gebaut (Statuszeilen hier nachgezogen). P2-29 B ist jetzt gebaut,
+ohne eigenen Schalter, weil alles nur bei `CENTRIC_SCHICHTMODELL_WIRKUNG` (live aus) wirkt. Bei AUS ist für Beschäftigte
+nichts anders.
+- `schichtfolgeServer` nennt alle Personen der Sicht mit Schichtfolge, an jedem Tag mit ihrem Dienst.
+- `null` steht nur noch beim Entwurfstag (Beschäftigte) und beim Tag außerhalb der BR-Geltung, nie als Zuordnungsmarke.
+- Außerhalb des Sichtfensters (heute −60 … +90 Tage) weist der Server Änderungen der Schichtverantwortung einheitlich ab
+  (403 `AUSSERHALB_SICHTFENSTER`). Das geschieht vor jeder Schutzrechnung und unabhängig von Person und Zuordnung.
+- Folge bei AN: Die Schichtverantwortung plant nur noch im Fenster, und Teilrollen sehen außerhalb des Fensters für niemanden
+  einen Dienst (ENTSCHEIDUNGSLISTE P2-29, B).
+- Restkanal: Regeln über mehrere Tage am Fensterrand prüfen weiter gegen den wahren Plan, weil die Schutzregel nicht
+  abgeschwächt wird. Betroffen sind die Ruhezeit am letzten Fenstertag und die Ausgleichszeiträume über Wochen.
 
 ## A-4 P18 Entwurfsmodell und Planfreigabe
 
