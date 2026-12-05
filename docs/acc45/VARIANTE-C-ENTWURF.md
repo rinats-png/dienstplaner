@@ -130,3 +130,35 @@ Für alle Pakete gilt:
 
 **Kurz:** Vor E-8 sinnvoll sind die beiden Entscheidungen, AP 1 (nur Tests) und das Ablesen der Betriebsgröße.
 Erst danach kommen AP 2–7, das Deploy und das Einschalten.
+
+**Entschieden (F22, 05.12.2026):** Für Frage 1 gilt 1b, für Frage 2 gilt 2b. Variante C wird separat umgesetzt: neuer
+Schalter, Vorgabe aus, erst nach E-8. Das E-8-Bündel wird nicht vergrößert.
+
+## 5. Prüfnetz (W177, F22)
+`pruefungen/w177-variante-c-netz.test.js`; Läufer und Vergleiche in `pruefungen/hilfen/w177-orakel.mjs`.
+- **Verdrahtung:** `pruefung:wp48-teilweg`, neben dem Rahmen W147.
+- **Umfang:** nur Tests und Hilfen. Kein Produktcode, kein Schalter. `CENTRIC_TEILPUT_INKREMENTELL` setzt das Netz nie auf
+  `true`.
+- **Messung:** NEU ist heute der Teilweg Stufe 1. Ab AP 7 setzt NEU den Schalter, und an diesem Netz wird die
+  Umsetzung gemessen.
+- **Lauf:** etwa 70 s, 55 Tests und 9 `it.todo`.
+
+| Teil | Fälle | Was geprüft wird | Stand W177 |
+|---|---|---|---|
+| 1 Orakel | 6 Änderungsarten (Plan bzw. Struktur, Abweichung, Stempel, Ist, Abschluss, Löschlauf) × 5 Rollen (Leitung, Planung, Beschäftigte, Leitung des zweiten Betriebs, Betriebsrat), 42 Schritte | Referenz ist der Vollweg. Für jeden Schritt gilt: gleicher Status, gleicher Fehlercode, gleicher Fehlertext. Danach gleiche Ablage (streng gelesen, feldweise, ohne Maske). Die Statusfolge des Vollwegs ist gepinnt. | grün |
+| 1 heute anders | `HEUTE_ANDERS`, 2 Einträge mit Grund | (a) Beschäftigte ändern eine fremde Zelle: Der Vollweg verwirft still (200), der Teilweg antwortet 403 `TEILE_FREMD`. (b) Stempel: Der Vollweg antwortet 403 `STEMPEL_UNVERAENDERLICH`, der Teilweg 422 `TEILE_UNGUELTIG`. Die Ablage ist in beiden Fällen gleich. Jede weitere Abweichung ist rot. | gepinnt |
+| 2 zu 1b | 11 Altfehlerarten in unveränderten Monaten 2025-02 bis -05, einzeln und zusammen (Ruhezeit, unbekannte Dienstart, Pause 999, falscher Typ, ungültiger Kalendertag, Ist 25:99, Pause als Text, unbekannte Person, Widerspruch zum eingefrorenen Ist, Ist ohne Ende, Stempel Ende vor Beginn) | Gewöhnliche Änderungen (Zelle, Ist, Dienstart) werden auf beiden Wegen angenommen, die Ablage ist gleich, die Altfehler bleiben unverändert. | **heute schon erfüllt**, grün |
+| 2 künftig | `KUENFTIG_1B`, 4 × `it.todo` | Prüflauf meldet Altfehler nur der berechtigten Leitung des eigenen Betriebs, ändert nichts, blockiert nichts; C liest die Altfehler-Monate nicht. | AP 5 |
+| 2 Schutz | 12 Fälle × (ohne und mit allen Altfehlern) × beide Wege: Rechte (Betriebsrat, fremde Zelle, Struktur und Ist durch Beschäftigte), Mandant (zweiter Betrieb schreibt in den ersten), Integrität (Stempel, Ist eines gestempelten Tages, veralteter Stand 409, abgeschlossener Monat `MONAT_ABGESCHLOSSEN`, unbekannte Dienstart), Sicherheit (Ruhezeit, Strukturänderung im 120-Tage-Horizont) | Status und Code je Weg. Die geschützte Angabe ist unverändert, der zweite Betrieb unberührt. | grün, bleibt immer blockierend |
+| 3 zu 2b | Plan-Stichtag 2024-12-03 und Standort-Stichtag 2026-09-03, jeweils Tag davor, Tag selbst, Tag danach; dazu ältere Monate (2024-09 bis -11) | Der Löschlauf entfernt alles vor dem Stichtag, auch alle älteren Monate, und behält den Tag selbst und danach. Ist und Stempel kommen nach dem Löschlauf über keinen Weg zurück. Ortsangaben kommen vor dem Standort-Stichtag nie dazu (Vollweg 200 ohne Wirkung), ab dem Stichtag gilt das als Stempeländerung (403). | grün; 2 × `it.todo` (AP 4: Grenzmonat im Scherbenzähler, Fristwechsel am Monatsanfang) |
+| 4 Parallelität | 6 Fälle: zwei Teiländerungen verschiedener Zellen und derselben Zelle; Teiländerung mit Stempel; Teiländerung mit Abschluss eines anderen Monats; Ist-Änderung mit Abschluss desselben Monats; Vollweg mit Stempel | Jede Anfrage endet mit 200 oder sauberem 409. Wirksam ist genau, was angenommen wurde. Ein abgeschlossener Monat mit neuer Ist-Zeit hat sie eingefroren. Die Ablage ist streng lesbar. | grün; `it.todo` AP 6 (Drei-Wege-Rückfall) |
+| 4 Rückweg | 4 Folgen aus W147 × 5 Werte, die nicht „an“ sind (`false`, `1`, `TRUE`, ` true`, `ja`) | Antworten mit Kopfzeilen und alle Dateien sind byte-gleich zu heute. Ein Selbsttest erkennt eine echte Abweichung. | grün; 2 × `it.todo` AP 7 (Schalter ohne Teilweg, Image-Wechsel) |
+
+**Befund B-W177-1 (gemeldet, kein Fix in W177):** Nach dem Löschlauf lässt sich eine Einteilung (`abweichungen`) jenseits
+der Plandatenfrist wieder speichern. Das gilt für den Vollweg und den Teilweg gleich, auch aus einer alten Kopie. Ist-Zeiten
+und Stempel kommen dagegen nicht zurück (`stempelSichern`, B1). Der nächste Löschlauf räumt die Einteilung wieder ab. Das
+Netz pinnt das heutige Verhalten, damit C nicht davon abweicht. Ob sich das fachlich ändern soll, ist eine eigene Entscheidung.
+
+**Hinweis zu 1b:** In den geprüften Fällen blockieren Altfehler in unveränderten Monaten heute schon nicht. Die Gestalt- und
+Fachprüfungen vergleichen mit dem gespeicherten Stand. Die Annahme aus Frage 1 („kann niemand mehr speichern“) trifft für
+diese Fälle nicht mehr zu. Was 1b noch fehlt, ist der Prüflauf mit Meldung an die Leitung (`KUENFTIG_1B`).
