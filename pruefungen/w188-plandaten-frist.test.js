@@ -11,7 +11,8 @@ import { describe, it, expect, vi, beforeAll, afterAll } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { plandatenFristSichern } from "../server/lib/plandaten-frist.mjs";
+import { plandatenFristSichern, planFristZaehler } from "../server/lib/plandaten-frist.mjs";
+import { readFileSync } from "node:fs";
 import { demobestand, personTag } from "../src/lib/fachlogik.js";
 import { imWirkungsRaum } from "../server/lib/wirkungsraum.mjs";
 
@@ -114,6 +115,25 @@ describe("W188 F36: jeder Schreibweg über bestandSchreiben; Wiederherstellen au
     const raum = await anlegen({ "a1|2024-10-03": "F" });
     expect((await lesen(raum)).abweichungen).toEqual({ "a1|2024-10-03": "F" });
   });
+  /* Opus-Prüfung W188, X2: Jeder Weg außer dem Voll-PUT (Serverwege, Import, Stapel …) schreibt die Protokollzeile
+     `plan-verworfen` — zentral in bestandSchreiben, nur die Anzahl und der Weg, keine Person|Tag-Schlüssel. */
+  it("X2: ein Serverweg (hier „Stapel“) schreibt genau eine Protokollzeile plan-verworfen mit Anzahl und Weg", async () => {
+    const { spurLesen } = await import("../server/lib/schutz.mjs");
+    const raum = await anlegen({ "a1|2025-01-10": "F" });
+    const vorher = (await spurLesen(1)).filter((z) => z.ausgang === "plan-verworfen").length;
+    const alteKopie = { version: 9, mandanten: [betrieb({ abweichungen: { "a1|2024-10-03": "F", "a1|2024-10-04": "S", "a1|2025-01-10": "F" } }), betrieb({ id: "m2", abweichungen: { "a1|2025-01-10": "F" } })] };
+    const r = await B.bestandSchreiben(laden(), raum, alteKopie, { durch: "Stapel" });
+    expect(r.planVerworfen).toBe(2);
+    const zeilen = (await spurLesen(1)).filter((z) => z.ausgang === "plan-verworfen");
+    expect(zeilen.length - vorher).toBe(1);
+    const z = zeilen.find((x) => String(x.zusatz).includes(raum));
+    expect(z).toMatchObject({ art: "schreiben", weg: "Stapel" });
+    expect(z.zusatz).toMatch(/\b2 Plandaten jenseits der Aufbewahrungsfrist nicht übernommen/);
+    expect(z.zusatz).not.toMatch(/a1\|/);
+    /* Nichts verworfen: keine Zeile. */
+    await B.bestandSchreiben(laden(), raum, alteKopie, { durch: "Stapel" });
+    expect((await spurLesen(1)).filter((x) => x.ausgang === "plan-verworfen").length - vorher).toBe(1);
+  });
 });
 
 describe("W188 F36: über HTTP (Voll-PUT der Leitung)", () => {
@@ -165,8 +185,34 @@ describe("W188 F36: über HTTP (Voll-PUT der Leitung)", () => {
     const a = await anfrage("/api/bestand", "PUT", { bestand, etag: g.etag, durch: "Pruefung" });
     expect(a.status, JSON.stringify(a).slice(0, 300)).toBe(200);
     expect(String(a.hinweis)).toMatch(/jenseits der Aufbewahrungsfrist/);
+    expect(a.fristVerworfen).toBe(1);                                  // X1: Zahl für die Oberfläche
+    /* X2: genau eine Protokollzeile (nicht zentral und im PUT doppelt), mit der Rolle der Sitzung. */
+    const { spurLesen } = await import("../server/lib/schutz.mjs");
+    const pv = (await spurLesen(1)).filter((z) => z.ausgang === "plan-verworfen");
+    expect(pv).toHaveLength(1);
+    expect(pv[0]).toMatchObject({ art: "schreiben", rolle: "leitung" });
     const roh = (await lesenGespeichert()).mandanten.find((x) => x.id === M0.id);
     expect(roh.abweichungen).not.toHaveProperty(alt);
     expect(roh.name).toBe(m.name);
+  });
+});
+
+describe("W188 F36 X2: Import meldet, was wegen der Plandatenfrist nicht übernommen wurde", () => {
+  it("planFristZaehler: Anzahl als eigener Zähler; ohne Verworfenes unverändert", () => {
+    expect(planFristZaehler({ modelleNeu: 1 }, { ok: true, planVerworfen: 2 })).toEqual({ modelleNeu: 1, planFristNichtUebernommen: 2 });
+    const z = { neu: 3 };
+    expect(planFristZaehler(z, { ok: true })).toBe(z);
+    expect(planFristZaehler(z, { ok: true, planVerworfen: 0 })).toBe(z);
+  });
+  const quelle = (d) => readFileSync(new URL(`../${d}`, import.meta.url), "utf8");
+  it("beide Übernahmen (Personen, Schichtmodelle) zählen über planFristZaehler; der Endpunkt nennt die Zahl im Protokoll", () => {
+    for (const d of ["server/lib/import/uebernahme.mjs", "server/lib/import/schichtuebernahme.mjs"])
+      expect(quelle(d), d).toMatch(/planFristZaehler\([^)]*, erg\)/);
+    const imp = quelle("server/funktionen/import.mjs");
+    expect(imp.match(/wegen Plandatenfrist nicht übernommen/g) || []).toHaveLength(2);
+  });
+  it("die Oberfläche zeigt die Zahl im Ergebnis beider Importe", () => {
+    for (const d of ["src/ansichten/import-schicht.jsx", "src/ansichten/import-datei.jsx"])
+      expect(quelle(d), d).toMatch(/planFristNichtUebernommen[\s\S]{0,200}wegen der Plandatenfrist nicht übernommen/);
   });
 });
