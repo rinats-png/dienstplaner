@@ -620,7 +620,15 @@ export function bestandSchreiben(store, raum, neuerBestandRoh, opt = {}) {
     /** @type {{alt: any, planVerworfen?: number}} */ const merk = { alt: null };
     const r = await bestandSchreibenGesperrt(store, raum, neuerBestandRoh, opt, merk);
     /* F36 (W188): wie viele Plandaten jenseits der Frist nicht übernommen wurden (plandaten-frist.mjs). */
-    if (r && r.ok && merk.planVerworfen) r.planVerworfen = merk.planVerworfen;
+    if (r && r.ok && merk.planVerworfen) {
+      r.planVerworfen = merk.planVerworfen;
+      /* X2 (Opus-Prüfung W188): die Protokollzeile für JEDEN Weg, hier zentral — nur Anzahl und Weg, keine Person|Tag-Schlüssel.
+         Der Voll-PUT/Teilweg gibt Kennung und Sitzung mit (opt.planProtokoll), sonst Systemzeile mit dem Weg (`durch`). */
+      const pp = opt.planProtokoll && typeof opt.planProtokoll === "object" ? opt.planProtokoll : null;
+      await protokoll("schreiben", pp ? pp.kennung : "system", "plan-verworfen",
+        `${pp ? "" : `${raum}: `}${merk.planVerworfen} Plandaten jenseits der Aufbewahrungsfrist nicht übernommen`,
+        pp ? pp.wer : { weg: String(opt.durch || "unbekannt").slice(0, 60) });
+    }
     /* S-4 (loeschbuch.mjs): Was dieser Schreibvorgang dokumentiert löscht (Person neu anonym, Löschlauf), steht danach
        im Löschbuch — für JEDEN Schreibweg, NACH der Ablage (wirkt sofort; ein gescheitertes Buch wird nachgetragen). */
     if (r && r.ok && merk.alt && erfassungAn()) {

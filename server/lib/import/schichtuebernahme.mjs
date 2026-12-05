@@ -37,6 +37,7 @@
 import { bestandGrenzenFehler, GRENZE_UNGUELTIG_CODE } from "../branchenmodule.mjs";
 import { createHash, randomBytes } from "node:crypto";
 import { bestandLesenStreng, bestandSchreiben, unterRaumsperre } from "../bestand.mjs";
+import { planFristZaehler } from "../plandaten-frist.mjs";
 import { bestandFuerRolle, zusammenfuehren, eigenerMandant, fachpruefungOffen } from "../rechte.mjs";
 import { fachpruefungUebermittlungAsync } from "../schutzdurchsetzung.mjs";
 import { pruefeGestalt, personenAngleichen, uebergabenAngleichen } from "../gestalt.mjs";
@@ -383,7 +384,7 @@ export function schichtUebernehmen({ store, sitzung, vorgang, bestaetigung, mome
       erg = { ok: true, stand: null };
     }
     if (!erg.ok) return nein(409, "KONFLIKT", "Jemand anderes hat inzwischen gespeichert. Bitte die Vorschau neu erstellen. Es wurde nichts geändert.");
-    const zaehler = { ...mo.zaehler };
+    const zaehler = planFristZaehler({ ...mo.zaehler }, erg);   // X2: wegen der Plandatenfrist nicht übernommen
     const zeit = new Date().toISOString();
     await store.setJSON(sErl, { zeit, person: sitzung.person ?? null, zaehler }).catch(() => {});
     return { ok: true, zaehler, stand: erg.stand, zeit, protokollZeilen: schichtzuordnungProtokollZeilen(jetzt.bestand, zuSchreiben) };

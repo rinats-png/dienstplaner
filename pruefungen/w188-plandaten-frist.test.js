@@ -130,8 +130,8 @@ describe("W188 F36: jeder Schreibweg über bestandSchreiben; Wiederherstellen au
     expect(z).toMatchObject({ art: "schreiben", weg: "Stapel" });
     expect(z.zusatz).toMatch(/\b2 Plandaten jenseits der Aufbewahrungsfrist nicht übernommen/);
     expect(z.zusatz).not.toMatch(/a1\|/);
-    /* Nichts verworfen: keine Zeile. */
-    await B.bestandSchreiben(laden(), raum, alteKopie, { durch: "Stapel" });
+    /* Nichts verworfen (der gespeicherte Stand noch einmal): keine weitere Zeile. */
+    await B.bestandSchreiben(laden(), raum, (await B.bestandLesenStreng(laden(), raum)).bestand, { durch: "Stapel" });
     expect((await spurLesen(1)).filter((x) => x.ausgang === "plan-verworfen").length - vorher).toBe(1);
   });
 });

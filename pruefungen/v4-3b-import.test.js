@@ -88,7 +88,14 @@ const LANDEPUNKT_W5 = { datei: "src/ansichten/import.jsx", zeilen: [
 ersetzt: [[
   "    return <ImportDatei schnittstelle={schnittstelle} onClose={onClose} nachUebernahme={nachUebernahme} />;",
   "    return <ImportDatei schnittstelle={schnittstelle} onClose={onClose} nachUebernahme={() => window.location.reload()} />;"]] };
-const ABWEICHUNGEN = [EINHAENGUNG, DATEI_HINWEISE, LANDEPUNKT_W5];
+/** Dokumentierte Abweichung von der Basis (W188 X2, Opus-Prüfung 2026-12-05, Auftrag des Koordinators): das Ergebnis des
+    Personenimports nennt, wie viele Einträge wegen der Plandatenfrist nicht übernommen wurden (Zähler planFristNichtUebernommen,
+    server/lib/plandaten-frist.mjs). Ein angehängter Ausdruck in derselben Zeile — gleiche Zeilenzahl, weder Radius noch Farbe noch
+    Inline-Stil; die Rückrechnung setzt die Zeile wörtlich zurück (genau einmal) und prüft danach byte-gleich zur Basis. */
+const FRIST_W188 = { datei: "src/ansichten/import-datei.jsx", zeilen: [], ersetzt: [[
+  "{e.uebersprungen || 0} übersprungen.{e.planFristNichtUebernommen ? ` ${e.planFristNichtUebernommen} Einträge vor dem Beginn der Aufbewahrungsfrist wurden wegen der Plandatenfrist nicht übernommen.` : \"\"}</div>",
+  "{e.uebersprungen || 0} übersprungen.</div>"]] };
+const ABWEICHUNGEN = [EINHAENGUNG, DATEI_HINWEISE, LANDEPUNKT_W5, FRIST_W188];
 
 /** Begründete Ausnahmen (V4-3d): rote Tönungen ohne Token, das Kontrast UND Fehlertönung hält. */
 const AUSNAHMEN = [

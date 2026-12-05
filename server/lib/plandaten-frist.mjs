@@ -119,3 +119,15 @@ export async function plandatenFristSichern(scherbeLesen, raum, altKern, neu, he
   }
   return verworfen ? { bestand: { ...neu, mandanten }, verworfen } : { bestand: neu, verworfen: 0 };
 }
+
+/**
+ * X2 (Opus-Prüfung W188): Zähler eines Import-Ergebnisses um die Anzahl ergänzen, die bestandSchreiben wegen der
+ * Plandatenfrist nicht übernommen hat (`erg.planVerworfen`). Ohne Verworfenes derselbe Zähler.
+ * @template {Record<string, any>} Z
+ * @param {Z} zaehler @param {{ planVerworfen?: number } | null | undefined} erg
+ * @returns {Z | (Z & { planFristNichtUebernommen: number })}
+ */
+export function planFristZaehler(zaehler, erg) {
+  const n = erg && typeof erg.planVerworfen === "number" && erg.planVerworfen > 0 ? erg.planVerworfen : 0;
+  return n ? { ...zaehler, planFristNichtUebernommen: n } : zaehler;
+}
