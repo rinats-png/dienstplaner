@@ -43,7 +43,7 @@ Das E-8-Bündel (Z9, Z11, Alarm-Webhook, Zugangserneuerung) ist nicht Gegenstand
 | A-6 Schutz vor kombinierten Rückschlüssen | Differenzschutz über Mehrfachabfragen in `br-auswertung.mjs` (Schwelle aus der Mindestgruppe) | Einschalten mit der aggregierten Sicht | M | m |
 | A-6 Protokollierung ohne Ergebniswerte | Protokollzeile für BR-Lesezugriffe (wer, was, wann, ohne Werte), dunkel | Betreiberfrage: ob und wer liest | S–M | m |
 | A-7 Ausgleich je Person, Verstöße melden | Liste offener Ausgleichspflichten je Person, aktive Meldung (heute nur Rechenweg `fachlogik.js:713-733`) | Obergrenze `ausgleichWochen` (R-8), E-A4 | M | h |
-| A-7 Tarifbindung (R-6) | Merkmal `tarifbindung` am Betrieb als Datenfeld mit Beleg, ohne Wirkung | Sperre und Übernahme nach § 7 Abs. 3 (R-6) | S–M | m |
+| A-7 Tarifbindung (R-6) | Merkmal `tarifbindung` am Betrieb als Datenfeld mit Beleg, ohne Wirkung. **Erledigt (W206 Teil 2):** `einstellungen.tarifbindung`, Prüfung am Schreibweg (422 `TARIFBINDUNG_UNGUELTIG`, nur neu oder geändert), keine Oberfläche, kein Leser | Sperre und Übernahme nach § 7 Abs. 3 (R-6) | S–M | m |
 | A-7 lange Einsätze (24 h) | ungeplante lange Einsätze erfassbar machen (`zeiterfassung.mjs:48-50`) | Grundlage für Dienste über 10 h | M | m |
 | A-7 JArbSchG § 13 (Befund W203) | Prüfung 12 h Freizeit für Jugendliche als Befund „hinweis“, dunkel | ob hart oder Hinweis (Betreiber, nach fachlicher Prüfung) | S–M | h |
 | A-8 Nachweise je Eintragsart | Datenmodell Frist je Eintragsart, Anker „Ende der Nutzung“ (`branchenmodule.mjs:813`) | Bestätigung der Fristen | M | m |

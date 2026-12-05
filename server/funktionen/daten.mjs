@@ -119,6 +119,7 @@ import { bestaetigtAm, bestaetigungEntfernen } from "../lib/mailbestaetigung.mjs
 import { zustellen, pushSchluessel, geraetAbmelden, geraetAusRumpf, personBereinigen, zustellStatusEigene } from "../lib/versand.mjs";
 import { auskunftBauen, auskunftQuelleLeitung, protokollZurPerson, kontoFuerAuskunft, AUSKUNFT_FUER_ANDERE } from "../lib/auskunft.mjs";
 import { modulProtokollZeilen, bestandOhneModuleinstellungen, BRANCHENMODULE, bestandGrenzenFehler, GRENZE_UNGUELTIG_CODE } from "../lib/branchenmodule.mjs";
+import { bestandTarifbindungFehler, TARIFBINDUNG_UNGUELTIG_CODE } from "../lib/tarifbindung.mjs";
 import { wachbuchAnhaengen, wachbuchEintragRolle, WACHBUCH_RUMPF_MAX, WB } from "../lib/modul-wachbuchweg.mjs";
 import { zweitesPaar, zweitesPaarGrenze, erfassungZweiterAbschnitt, paarUeberLuecke, GETEILT_PRUEFEN } from "../lib/modul-stempelabschnitt.mjs";
 import { bereichsprotokollArchivieren, bereichsprotokollArchivierbar, ARCHIV_ENTFERNEN_FREIGEGEBEN, ARCHIV_ENTFERNEN_GESPERRT,
@@ -2695,6 +2696,14 @@ async function behandeln(req, context, ctx) {
           await protokoll("schreiben", ks, "abgewiesen", "Betriebliche Grenze ohne Grundlage oder über dem Gesetz", wer);
           return antwort({ fehler: "Die betriebliche Grenze ist ungültig.", code: GRENZE_UNGUELTIG_CODE,
             text: `${grenzFehler.grund} Es wurde nichts geändert.`, feld: grenzFehler.feld }, 422);
+        }
+        /* W206 (A-7 R-6): Tarifbindung des Betriebs nur mit Beleg — eine NEUE oder GEÄNDERTE ungültige Angabe wird
+           abgewiesen; unverändert blockiert nie. Das Feld hat keine Wirkung auf Prüfungen (lib/tarifbindung.mjs). */
+        const tarifFehler = bestandTarifbindungFehler(jetzt ? jetzt.bestand : null, zuSchreiben);
+        if (tarifFehler) {
+          await protokoll("schreiben", ks, "abgewiesen", "Tarifbindung ohne Beleg oder ungültig", wer);
+          return antwort({ fehler: "Die Angabe zur Tarifbindung ist ungültig.", code: TARIFBINDUNG_UNGUELTIG_CODE,
+            text: `${tarifFehler.grund} Es wurde nichts geändert.`, feld: tarifFehler.feld }, 422);
         }
 
         /* Auflage C (Datenreview PR #130): Personalnummer je Betrieb eindeutig — nur NEUE Doppelungen
