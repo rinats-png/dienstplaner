@@ -335,5 +335,15 @@ export async function raumLoeschen(store, sitzungen, raum, opt = undefined) {
         dass der Raum nicht neu ist. */
   if (fehler.length === 0) await weg(marke);
 
+  /* W203 (A-8, Art. 17): die vollständige Löschung ins Löschbuch (nur HMAC-Kennung des Raums, außerhalb der Ablage) —
+     sonst brächte ein zurückgespieltes Bild den Raum zurück. Ein Fehler beim Vermerken hält loeschungenVermerken selbst
+     als Nachtrag fest (Lage „nachtrag“); die Löschung bleibt gültig. */
+  if (fehler.length === 0) {
+    try {
+      const { erfassungAn, loeschungenVermerken } = await import("./loeschbuch.mjs");
+      if (erfassungAn()) await loeschungenVermerken(store, [{ art: "raum", raum }]);
+    } catch { /* loeschungenVermerken wirft nicht; Import-Fehler: Lage bleibt sichtbar über /gesund */ }
+  }
+
   return { raum, geloescht, vollstaendig: fehler.length === 0, fehler };
 }

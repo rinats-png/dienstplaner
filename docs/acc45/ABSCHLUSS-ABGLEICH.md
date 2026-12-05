@@ -154,7 +154,7 @@ Alle `CENTRIC_LOHN_*`-Schalter und `CENTRIC_LOHNARTEN_EDITOR` stehen aus (`serve
 | Datensparsame Lesesicht der Planungsvorgaben | teilweise | `server/lib/vorgaben.mjs:77` (`VORGABEN_BETRIEBSRAT_LESEN = false`), `:240` | Freischalten |
 | Protokollierung ohne Ergebniswerte | teilweise | `daten.mjs:2554` (nur Schreiben der KI-Steuerung) | Betreiberfrage: ob BR-Lesezugriffe protokolliert werden und wer sie liest. A-6 verlangt nur „verhältnismäßige Protokollierung ohne Ergebniswerte“. |
 | `CENTRIC_KI_BR_PAUSE` aus; Weg „Pausierung bei der Leitung verlangen“ | umgesetzt | `schalter.mjs:57-63`; `server/lib/ki-steuerung.mjs:39`, `:66-67` | Mail/Push an die Leitung |
-| BR, Personalrat und MAV unterscheiden | **teilweise (neu)** | `server/lib/entwurfsmodell-aktivierung.mjs:36` (`VERTRETUNGEN`), `:70`, `:143`; `src/ansichten/ki-steuerung.jsx:38`; `src/komponenten/ki-grundlagen.jsx:31` | Vertretungsart je Betrieb für Rolle, Ansichten und Normen. Die Rolle heißt fest „Betriebsrat“ (`src/lib/rollen.js:16`, `:51`). |
+| BR, Personalrat und MAV unterscheiden | **teilweise (W203: Rollenname folgt der Vertretung)** | `server/lib/entwurfsmodell-aktivierung.mjs:36` (`VERTRETUNGEN`); `src/lib/rollen.js` `rollenName`/`vertretungsBezeichnung` (W203); Abgleich `docs/acc45/A6-VERTRETUNG-ABGLEICH.md` | Feste Texte „Betriebsrat“ in gepinnten Dateien, Handbuch/Tour (Textentscheidung), Normzitate je Art |
 
 ## A-7 Arbeitszeitrecht
 
@@ -164,13 +164,13 @@ Seit dem 03.12. unverändert. Die Belege sind nachgeprüft.
 |---|---|---|---|
 | Konfigurierbare Regelarchitektur | teilweise | `server/lib/vorgaben.mjs`; `src/tarifwerke.js`; `server/lib/regelwerk.mjs:283` („noch kein Datenmodell“) | Datenmodell für gesetzliche Ausnahmen |
 | 11 h Standard; Ausnahmen nur mit prüfbarer Grundlage | teilweise | `server/lib/bestaetigungen.mjs:72` (über 10 h nur Hinweis); `rechte.mjs:1426-1434` | Grundlage für Dienste über 10 h; Nachweis für `jugendschutz.mehrschichtig` |
-| Ausgleich je Person nachvollziehen, Verstöße melden | teilweise | `src/lib/fachlogik.js:713`, `:719`, `:733` | Offene Ausgleichspflichten je Person (E-A4), Obergrenze für `ausgleichWochen`, aktive Meldung |
+| Ausgleich je Person nachvollziehen, Verstöße melden | teilweise | `src/lib/fachlogik.js:713`, `:719`, `:733` | W203: `ausgleichListe` zeigt je Person „überschritten“, „nicht bewertbar“ (mit Grund, nie „eingehalten“) und „eingehalten“. Die Prüfung zeigt alle Überschreitungen statt der ersten zwölf (`pruefungen/w203-ausgleich-liste.test.js`). Offen bleiben: der Ausgleich verkürzter Ruhezeiten mit Frist (R-2 bis R-4, Rechtsfrage), eine Obergrenze für `ausgleichWochen` und eine aktive Meldung. |
 | Bereitschaft, Rufbereitschaft, Inanspruchnahme getrennt | umgesetzt | `server/lib/modul-bereitschaftsdienst.mjs` | Wirkung der Rufbereitschaft auf die Ruhezeit offen (R-7) |
 | Arbeitszeitbewertung und Vergütung getrennt | umgesetzt (Modul) | `modul-bereitschaftsdienst.mjs` | Allgemeine Trennung in `lohnrechnung.mjs` nicht eigens geprüft |
 | Keine Übertragung auf Nicht-Tarifgebundene | fehlt | kein Treffer für `tarifgebunden`/`tarifbindung`. `CENTRIC_TARIFWECHSEL_ZUSTIMMUNG` betrifft den Preistarif, nicht die Tarifbindung. | Merkmal der Tarifbindung und Sperre (R-6). Teilaspekt: Die Zuschlagsbasis „tarif“ verlangt einen Beleg (`zuschlagsbasis.mjs:10-13`). |
 | Jugend- und Mutterschutz nicht per Einstellung umgehbar | teilweise | `rechte.mjs:1426-1450` (auch die Planung darf `mehrschichtig` setzen) | Nachweis; Recht nur für die Leitung |
 | Lange Einsätze (24 h) dokumentierbar | teilweise | `server/lib/zeiterfassung.mjs:48-50` | Ungeplante lange Einsätze erfassen |
-| R-1 bis R-10 an Fällen vorbereiten | fehlt | keine Prüffälle in `pruefungen/` | Je R-Frage ein Prüffall (ohne Aktivierung) |
+| R-1 bis R-10 an Fällen vorbereiten | **umgesetzt (W203)** | `pruefungen/w203-arbeitszeit-r-faelle.test.js`; `docs/acc45/A7-R-FAELLE.md` | Antworten der Rechtsprüfung (je Frage `it.todo`); Befund JArbSchG § 13 |
 
 ## A-8 Aufbewahrung und Datenschutz (FN-32)
 
@@ -190,7 +190,7 @@ Seit dem 03.12. unverändert. Die Belege sind nachgeprüft.
 | Missbrauchsschutz Testbetriebe minimiert 12 Monate | teilweise | `server/lib/provisionierung.mjs:383`, `:421` | Löschung von `testanspruch:` nach 12 Monaten |
 | Export und Löschung nach Vertragsende | teilweise | `server/lib/raumloeschung.mjs`; `server/lib/sicherungen.mjs` | Status Vertragsende, Frist, geplante Löschung |
 | Sicherungen mit nachvollziehbaren Zyklen | umgesetzt | `deploy/sicherung/` | – |
-| Restore macht Löschungen und Widerrufe nicht unkontrolliert wieder wirksam | **teilweise (deutlich besser) (neu)** | `loeschbuch.mjs:1-45`, `:71` (Arten person/loeschlauf/konto, außerhalb der Ablage, Hashkette); `server/lib/widerrufbuch.mjs` | Raumlöschungen (Art. 17) fehlen im Löschbuch. Im Modus „vorschau“ kommen fristabgelaufene Daten zurück. |
+| Restore macht Löschungen und Widerrufe nicht unkontrolliert wieder wirksam | **teilweise (deutlich besser) (neu)** | `loeschbuch.mjs:1-45`, `:71` (Arten person/loeschlauf/konto, außerhalb der Ablage, Hashkette); `server/lib/widerrufbuch.mjs` | Raumlöschungen (Art. 17) stehen seit W203 im Löschbuch (Art `raum`, nur HMAC). Ein zurückgespielter gelöschter Raum wird nicht freigegeben (`raum-geloescht`, dunkel mit `CENTRIC_LOESCHBUCH`); `pruefungen/w203-loeschbuch-raum.test.js`. Im Modus „vorschau“ kommen fristabgelaufene Daten zurück. |
 
 ## A-9 Kontaktformular
 
