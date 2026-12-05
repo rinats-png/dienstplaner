@@ -51,3 +51,39 @@ Projektinformationen. Aufträge kommen im Gespräch; der laufende Betreiberauftr
 - Sicherung außer Haus täglich 02:30 UTC, Wiederherstellungsprobe monatlich (`docs/BETRIEB-SICHERUNG.md`, `docs/RESTORE-ANLEITUNG.md`).
 - Weitere Unterlagen: `BEREITSTELLUNG.md`, `docs/BETRIEBSHANDBUCH.md`, `docs/INCIDENT-RUNBOOK.md`, `docs/DEPLOY-AUTOMATISIERUNG.md`.
 - GitHub-Repository `rinats-png/dienstplaner`; `main` und `integration/release-v4` sind per Ruleset geschützt (PR-Pflicht, Pflicht-Checks, kein Force-Push).
+
+## Kontingenterschöpfung und Wiederanlauf („CENTRIC WAKE UP“)
+- **Laufend:** Der Abschnitt „Wiederanlaufstand“ in `docs/CENTRIC-STAND.md` wird bei jeder Integration und jedem Bericht aktuell gehalten, nicht erst kurz vor dem Limit. Er nennt:
+  - geprüften Stand und Produktionsstand;
+  - Worker mit Worktree und Zweig;
+  - Offenes und ausstehende Prüfungen;
+  - Betreiberentscheidungen;
+  - nächste Schritte;
+  - API-Status;
+  - Berichtsaufträge.
+
+  Worker committen und pushen ihren Zweig nach jedem Teilschritt, damit ein abrupter Abbruch nichts verliert.
+- **Bei nahender Erschöpfung** (`centric-kontingent status`/Statuszeile):
+  - keine neuen großen Pakete beginnen;
+  - Worker an einen konsistenten Zwischenstand bringen, also committen, pushen und als „unvollständig“ markieren;
+  - den Wiederanlaufstand aktualisieren;
+  - nichts ungeprüft integrieren oder ausliefern.
+- **Bei Erschöpfung:** kontrollierte Pause.
+  - Keine Aufladung, keine Budgetüberschreitung, kein Modell- oder Anbieterwechsel, keine Wiederholungsschleifen.
+  - Die API-Überbrückung gilt nur nach den bestehenden Freigaberegeln (`docs/acc45/RESSOURCENSTEUERUNG.md`).
+  - Produktion und Betriebsinfrastruktur bleiben unverändert.
+- **Startsignal „CENTRIC WAKE UP“** (in laufender oder neuer Sitzung):
+  1. Diese Datei und den Wiederanlaufstand lesen, dazu `docs/CENTRIC-AUFTRAG.md` und die neueste `docs/acc45/ENTSCHEIDUNG-BETREIBER-*.md`.
+  2. Den tatsächlichen Stand prüfen: `git fetch`, `git status`, `git worktree list`, `git log origin/acc45/steuerung-archiv -1`.
+  3. Unterbrochenes erkennen:
+     - Worktrees der aktiven Worker auf uncommittete Änderungen prüfen (`git -C <wt> status --short`);
+     - hängende Prozesse suchen (`pgrep -af "vitest|node server"`);
+     - `.git/index.lock` prüfen.
+  4. Unfertiges sichern: in einem eigenen WIP-Commit auf dem Worker-Zweig, nie auf `acc45`. Dann prüfen, nichts verwerfen.
+  5. Die API-Überbrückung beenden, falls aktiv (`centric-kontingent status`, Modus zurück auf `abo`).
+  6. Höchstens 2 Worker. Einen Zweig nimmt erst wieder jemand auf, wenn sicher ist, dass kein alter Agent mehr schreibt (`ListAgents`).
+  7. Offene Reviews und Tests gezielt fortsetzen, also nur die Betroffenen, und vor jeder Integration einen Volllauf machen.
+  8. Arbeit nach den Prioritäten der neuesten Betreiberentscheidung aufnehmen.
+  9. Berichtserinnerungen mit `CronList` prüfen; nur Fehlende anlegen, nie doppelt.
+  10. Einen kurzen Wiederanlaufbericht nach `docs/berichte/<Datum>/HHMM-WIEDERANLAUF.md` schreiben, separat committen.
+- **Lokale Erinnerung:** `centric-kontingent` speichert die Rücksetzzeiten (`resets_at`) aus der Statuszeile. Eine Erinnerung ohne Claude-Sitzung ist per Benutzer-crontab möglich, aber nicht eingerichtet; dafür braucht es eine Freigabe. Sie ruft kein Modell auf.
