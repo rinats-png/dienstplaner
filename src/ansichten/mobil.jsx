@@ -281,7 +281,7 @@ export function MPlan({ sitz, akt, oeffnen }) {
     .filter((x) => {
       const da = x.t.dienstId && map[x.t.dienstId];
       if (schnell === "dienst") return !!x.t.dienstId;
-      if (schnell === "frei") return !x.t.dienstId && (x.t.quelle !== "entwurf" || x.t.abwesenheit);
+      if (schnell === "frei") return !x.t.dienstId && x.t.quelle !== "extern" && (x.t.quelle !== "entwurf" || x.t.abwesenheit);
       if (schnell === "nacht") return da && nachtAnteil(da, m.einstellungen) >= nachtschwelle(m.einstellungen);
       if (schnell === "we") return dow(x.d) >= 5;
       return x.t.dienstId || x.t.abwesenheit;
@@ -328,7 +328,7 @@ export function MPlan({ sitz, akt, oeffnen }) {
       ) : ansicht === "liste" ? (
         tage.length === 0
           ? <MKarte style={{ textAlign: "center", padding: 30 }}>
-              <div style={{ fontSize: 15.5, fontWeight: 600 }}>Keine Dienste in den nächsten sechs Wochen</div>
+              <div style={{ fontSize: 15.5, fontWeight: 600 }}>{Array.from({ length: 42 }, (_, i) => addDays(heute(), i)).some((d) => personTag(m, ich, d).quelle === "entwurf") ? "Plan für diesen Zeitraum noch nicht veröffentlicht" : "Keine Dienste in den nächsten sechs Wochen"}</div>
             </MKarte>
           : tage.map(({ d, t }) => {
             const da = t.dienstId && map[t.dienstId];
@@ -349,7 +349,7 @@ export function MPlan({ sitz, akt, oeffnen }) {
                   background: da ? lesbar(da.farbe, 3) : t.abwesenheit ? lesbar(abwArt(t.abwesenheit.art).farbe, 3) : "transparent" }} />
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontSize: 16.5, fontWeight: 600, letterSpacing: "-.015em" }}>
-                    {da ? da.name : t.abwesenheit ? abwArt(t.abwesenheit.art).label : t.quelle === "entwurf" ? "noch nicht veröffentlicht" : "frei"}</div>
+                    {da ? da.name : t.abwesenheit ? abwArt(t.abwesenheit.art).label : t.quelle === "extern" ? "nicht beschäftigt" : t.quelle === "entwurf" ? "noch nicht veröffentlicht" : "frei"}</div>
                   <div style={{ fontSize: 14, color: C.dim, marginTop: 3, ...NUM }}>
                     {da ? `${da.start} – ${da.ende} · ${n1(dauer(da))} h` : t.abwesenheit ? `bis ${fDatum(t.abwesenheit.bis)}` : ""}
                   </div>
@@ -377,7 +377,7 @@ export function MPlan({ sitz, akt, oeffnen }) {
               const da = t.dienstId && map[t.dienstId];
               return (
                 <div key={d} {...klickbar(() => setGewaehlt({ datum: d, t }),
-                  `${fKurz(d)}: ${da ? da.name : t.abwesenheit ? abwArt(t.abwesenheit.art).label : t.quelle === "entwurf" ? "noch nicht veröffentlicht" : "frei"}${da && festEingeplant(m, ich.id, d) ? `, ${FEST_EINGEPLANT_TEXT}` : ""}`)}
+                  `${fKurz(d)}: ${da ? da.name : t.abwesenheit ? abwArt(t.abwesenheit.art).label : t.quelle === "extern" ? "nicht beschäftigt" : t.quelle === "entwurf" ? "noch nicht veröffentlicht" : "frei"}${da && festEingeplant(m, ich.id, d) ? `, ${FEST_EINGEPLANT_TEXT}` : ""}`)}
                   style={{ aspectRatio: "1", borderRadius: "var(--v4-r-mittel)", display: "flex", flexDirection: "column",
                     alignItems: "center", justifyContent: "center", cursor: "pointer", gap: 2,
                     background: da ? `${da.farbe}1C` : t.abwesenheit ? `${abwArt(t.abwesenheit.art).farbe}1C` : C.bg,
