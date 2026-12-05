@@ -425,9 +425,42 @@ Umgesetzt hinter `CENTRIC_LOESCHWEG_KONTROLLIERT=true`. (b) ist nicht begonnen; 
 5. **Löschlauf und Datenschutzlauf in ALT:** Unverändert. An gelöschten Stempeln gibt es nichts mehr zu entfernen, also auch keine Sperre dafür.
 
 **Offen:**
-- Die Anzeige des Ereignisses (siehe 3).
+- ~~Die Anzeige des Ereignisses (siehe 3).~~ Behoben in W185 (§8e). In ALT bleibt die alte Anzeige.
 - Der Bericht der Vorschau zählt fail-closed gehaltene Standorte mit. Antwort und Protokoll nennen die Zahl gesondert.
 - R-1, R-2, R-5 und R-9 bleiben bei der rechtlichen Prüfung.
+
+## 8e. Anzeige und Einschaltreihenfolge (W185, nur Vorbereitung)
+
+**Anzeige** (`src/ansichten/monatsabschluss.jsx`): Das Ereignis `loeschung` erscheint als „Ortsangaben nach Aufbewahrungsfrist gelöscht (TT.MM.JJJJ)“.
+- Nur der Tag aus `am`. Kein Freitext, kein Name, keine Prüfsumme, kein Ortswert, auch wenn das Ereignis fremden Text trüge.
+- Die übrigen Ereignisse sind unverändert.
+- Die Datei ist gepinnt; die Abweichung steht im Nachtrag `pruefungen/w185-nachtrag.mjs` (eine Stelle, die Rückrechnung ergibt die Basis `d724ee05` byte-gleich).
+- Test: `pruefungen/w185-loeschung-anzeige.test.js`.
+
+**Einschaltreihenfolge.** Es wird nichts eingeschaltet; das ist die Vorlage für eine Betreiberentscheidung. Jede Stufe erst nach Sicherung mit Wiederherstellungsprobe (`docs/BETRIEB-SICHERUNG.md`). Die Schalter gelten nur bei genau `true` bzw. `an` und brauchen eine Neuerzeugung des Containers.
+
+| Stufe | Schalter | Voraussetzungen | Wirkung | Rückweg |
+|---|---|---|---|---|
+| 0 | keiner | W179, W183 und W185 sind zusammen live, nicht Teile davon, nicht im E-8-Bündel. `CENTRIC_TEILSPEICHERUNG=true` (der Weg `POST /api/loeschlauf` braucht ihn). Rechtliche Antworten zu R-1, R-2, R-5 und R-9. | keine | – |
+| 1 | `CENTRIC_LOESCHWEG_KONTROLLIERT=true` | Stufe 0 | Teilausführung (c); Ortsangaben über den Löschweg (a) mit Prüfvermerk und neu gebundener Prüfsumme; Sperrmenge am Betrieb und als `ohne` im Löschbuch (d), das immer bucht. Der Datenschutzlauf bleibt `vorschau`. | Schalter auf `false`: wieder alles oder nichts (W149/W151). Geschriebenes bleibt gültig (Kennzeichen, Prüfsumme, Ereignis). Zum Rückweg auf ALT siehe unten. |
+| 2 | `CENTRIC_LOESCHBUCH=true` | Stufe 1 aktiv. Ohne sie spielt das Nachspielen gesperrte Kategorien mit nach (T-d3) und entfernt Ortsangaben ohne Prüfvermerk (T-a4). Das Buch ist prüfbar; Ausnahmeweg und Betreibercode sind bereit. R-6. | Nach einem Restore werden Löschungen vor der Freigabe des Raums angewandt; ein nicht prüfbares Buch ergibt 503 bis zur Klärung. | Schalter auf `false`: Räume werden ohne Nachspielen freigegeben; schon Angewandtes bleibt. Nie mit diesem Schalter auf ALT zurück (siehe unten). |
+| 3 | `CENTRIC_DATENSCHUTZLAUF=an` | Ausdrückliche Freigabe (Vorgabe `vorschau`). Stufe 1 aktiv; sonst bricht der Lauf still die Prüfsumme abgeschlossener Monate (T-a4). Stufe 2 empfohlen. R-10, R-7. | Täglicher Lauf löscht selbst; S-8-Sperren stehen im Vermerk und in `ohne`. | Schalter auf `vorschau`. |
+
+**ALT-Grenzen beim Rückweg auf `5a1dca7b`** (§8c, §8d), nur wenn Stufe 1 je aktiv war:
+- **Löschbuch:** ALT rechnet den MAC ohne `ohne` (`eintragKanonisch`). Ein Buch mit `ohne`-Einträgen ist für ALT nicht prüfbar.
+  - Mit `CENTRIC_LOESCHBUCH=true` ergibt das 503 für alle Räume. Deshalb vor einem Rückweg Stufe 2 aus.
+  - Auch mit `false` kann ALT keine neuen Löschungen ins Buch schreiben. Sie bleiben im Nachtrag der Ablage und gehen erst nach der Rückkehr auf NEU ins Buch.
+- **Stempel:** ALT behandelt `standortGeloescht` wie ein Originalfeld (speicherbar, nicht änderbar). Die Ortsangaben kommen nicht zurück.
+- **Abgeschlossene Monate:** ALT rechnet `istAbdruck` gleich; die neu gebundene Prüfsumme passt. Lohnexport und Korrektur gehen weiter.
+- **Anzeige:** ALT zeigt `loeschung` als „abgeschlossen <Zeit> — <grund>“ (Text ohne Ortswerte).
+- **Nachspielen in ALT** (nur mit `CENTRIC_LOESCHBUCH=true`, siehe oben): ohne Sperrmenge und ohne Prüfvermerk.
+
+**Vor einer Aktivierung offen:**
+- Rechtliche Prüfung: R-1, R-2, R-5, R-9 für (a); R-6 für Stufe 2; R-7 und R-10 für Stufe 3; R-3 und R-5 für (b).
+- (b) ist nicht gebaut. Im abgeschlossenen Monat hält die Teilausführung `stamm` zurück.
+- `it.fails` Y.3: Ein Löschlauf über das Speichern am selben Tag nach einer Teilausführung bleibt ungebucht.
+- `it.fails` (d): Das Nachspielen entfernt eingefrorenes Ist, das die Kette behielt.
+- Der Bericht der Vorschau zählt fail-closed gehaltene Ortsangaben mit.
 
 ## 9. Abgrenzung
 
