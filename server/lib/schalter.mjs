@@ -110,6 +110,21 @@ export const abschlussOhneSperreAn = () => abschlussSegmentweiseAn() && process.
 export const stempelSegmentweiseAn = () => process.env.CENTRIC_STEMPEL_SEGMENTWEISE === "true";
 
 /* --------------------------------------------------------------------------
+   GET /api/bestand ALS STROM (W144, docs/acc45/TEILPUT-STUFE2.md Abschnitt 9) — Vorgabe AUS
+
+   CENTRIC_BESTAND_STROM  Die Antwort von GET /api/bestand wird in Häppchen
+                 serialisiert und als Strom ausgeliefert (lib/nachgeben.mjs,
+                 jsonStrom); die Bytezahl für die Lesebremse zählt dieselben
+                 Häppchen, ohne den Text zu bauen. Text, Status und Kopfzeilen
+                 byte-gleich zum bisherigen Weg (pruefungen/w144-get-strom.test.js).
+                 Aus: JSON.stringify in einem Stück wie bisher. Kein neuer Weg,
+                 kein neues Recht; eingeschaltet wird erst nach Messung und
+                 Betreiberfreigabe.
+   Nur genau `true` schaltet ein.
+   -------------------------------------------------------------------------- */
+export const bestandStromAn = () => process.env.CENTRIC_BESTAND_STROM === "true";
+
+/* --------------------------------------------------------------------------
    PERSONALIMPORT (IMP-1…IMP-4) — Vorgabe AUS
 
    CENTRIC_IMPORT_AKTIV  alle Wege /api/import/* (upload, analyse, vorschau,

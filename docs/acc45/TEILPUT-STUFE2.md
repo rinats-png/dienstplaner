@@ -409,3 +409,47 @@ Mit Segmentschalter waren 100 % der Stempel 200. Das Maximum aus einem einzelnen
    sich (Vorlage W140), der Aufwand ist schon geleistet.
 3. **Erst danach, wenn nötig:** `JSON.parse` großer Scherben und die Lesecache-Kopie in einen Worker auslagern. Das ist mittlerer
    Aufwand (≈ 2 PT) und verlangt ein neues Muster.
+
+## 9. W144: GET als Strom (Schritt 3 aus 7.4)
+Zweig `w144/get-strom` von `w141/rest-blockade`. Neuer Schalter `CENTRIC_BESTAND_STROM`, Vorgabe aus, voll registriert (RELEASE-SCHALTER
+`schalter-aus`, `haertung-soll.json`, Inventur-Konsole, Handbuchzeile, `.env.example`). Aus: Code wie vorher.
+
+**Code:**
+- `server/lib/nachgeben.mjs`:
+  - `jsonSchritte(wert, schreibe)`: derselbe Text wie `JSON.stringify`, als Schritte, nach SerializeJSONProperty (toJSON einmal mit
+    Schlüssel, umhüllte Werte ausgepackt, undefined/Funktion/Symbol ausgelassen bzw. „null“, Zyklus und BigInt werfen TypeError).
+    Kleine schlichte Sammlungen (≤ 64 einfache Werte) setzt `JSON.stringify` selbst. Bekannte Grenze: Ein Getter in so einer
+    Sammlung würde zweimal gelesen; Bestandsdaten kommen aus JSON und tragen keine.
+  - `jsonBytesSchritte`: Bytezahl wie `Buffer.byteLength(JSON.stringify(…))`, ohne den Text zu bauen.
+  - `jsonStrom`: `ReadableStream` mit Stücken von ≈ 64 K Zeichen. Die Uhr für die Freigabe läuft über die Stücke hinweg, weil ein
+    sofort weiterlesender Leser `pull` als Mikrotask ruft (ohne das: Lücken um 30 ms). Abbruch des Lesers beendet den Erzeuger.
+- `server/funktionen/daten.mjs`, `GET /api/bestand`: mit Schalter `bytesMerkenH` (in Häppchen, nur bei neuem Stand) und
+  `antwortStrom` statt `antwort`. Der zweite Durchlauf für die Bytezahl bleibt: Die Lesebremse misst den ganzen Bestand, die
+  Antwort trägt die Sicht der Rolle. Der Weg ohne Bestand (`bestand: null`) bleibt `antwort`.
+- **Kopfzeilen:** dieselben wie bisher. Auch `antwort()` setzt keine Content-Length; `server.mjs` leitet jeden Rumpf als Strom
+  weiter, Node sendet „chunked“. Eine Länge vorab hieße, den Text vorher ganz zu bauen. Kein HTTP-ETag (der Stand steht im Rumpf).
+- **Abbruch mitten im Strom:** Der Strom endet mit Fehler, `server.mjs` trennt die Verbindung (`headersSent` → `res.destroy`), es
+  fehlt das Ende des Rumpfs. Im Browser verwirft der Dienstarbeiter die Antwort (`blob()` wirft) und liefert, wenn vorhanden, den
+  gemerkten Stand mit `x-centric-offline: ja`. Ohne Dienstarbeiter liefert `ruf` `daten: null`; `lies()` wirft jetzt dafür
+  „Laden fehlgeschlagen.“ statt eines TypeError (`src/speicher.js`, eine Zeile). Die übrigen GET-Aufrufer prüfen `!daten` schon.
+
+**Prüfungen:** `pruefungen/w144-get-strom.test.js`, 33 Tests, in `pruefung:wp48-teilweg` verdrahtet.
+- Text gegen `JSON.stringify` an 22 Fallgruppen, oberster Ebene undefined, Zyklus/BigInt und an einem ganzen Bestand; Bytezahl
+  ebenso.
+- Schleife: größte Lücke < 30 ms beim Lesen von 13 MB.
+- Abbruch: Fehler beim Leser, das Empfangene ist kein gültiges JSON; `cancel` hält den Erzeuger an; Client übernimmt nichts.
+- Handler alt gegen neu ohne Maske: Status, alle Kopfzeilen, jedes Byte des Rumpfs und die vermerkte Bytezahl gleich (Leitung mit
+  Teilweg, Beschäftigte, leerer Raum). Schalter nur bei genau `true`, mit Gegenprobe.
+- Drei Mutanten von Hand (Bytezahl +1, „null“ in Listen weggelassen, keine Freigabe im Strom): alle rot.
+
+**Messung** (lokal, `wp48-messung.mjs --teilput --personen 400 --monate 36`, je ein Lauf, Antwort 107 MB):
+
+| GET, 400 × 36 | Schalter aus | Schalter an |
+|---|---:|---:|
+| Schleifenblockade max | 532 ms | 82 ms |
+| B max | 2860 ms | 1208 ms |
+| B Median | 574 ms | 408 ms |
+| Dauer des GET (Mittel / max) | 3672 / 3998 ms | 6258 / 9333 ms |
+
+Der GET selbst dauert länger, weil er die Schleife teilt; das Ziel ist die Schleife, nicht die eigene Dauer. Die verbleibenden
+82 ms sind nicht zugeordnet (Kandidaten: `personenAngleichen` und `bestandFuerAntwort`, beide synchron).

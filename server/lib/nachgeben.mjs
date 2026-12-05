@@ -171,3 +171,156 @@ export function* vereinigtSchritte(...quellen) {
   }
   return aus;
 }
+
+/* --------------------------------------------------------------------------
+   W144: JSON-Text in Häppchen und als Strom (GET /api/bestand, Schalter CENTRIC_BESTAND_STROM;
+   docs/acc45/TEILPUT-STUFE2.md Abschnitt 9)
+
+   `jsonSchritte(wert, schreibe)` gibt denselben Text wie `JSON.stringify(wert)` in Stücken an `schreibe` — nach den
+   Schritten der Spezifikation (SerializeJSONProperty): toJSON einmal mit dem Schlüssel, umhüllte Zahl/Zeichenkette/
+   Wahrheitswert/BigInt ausgepackt, undefined/Funktion/Symbol im Objekt ausgelassen und in der Liste „null“, Schlüssel
+   in der Folge von Object.keys, Zyklus und BigInt werfen TypeError. Blätter und kleine schlichte Sammlungen (höchstens
+   64 Einträge, nur einfache Werte, ohne toJSON) setzt JSON.stringify selbst. Einzige bekannte Abweichung: Ein Getter in
+   so einer kleinen Sammlung wird zweimal gelesen (Bestandsdaten kommen aus JSON und tragen keine Getter).
+   -------------------------------------------------------------------------- */
+
+const AUSGELASSEN = Symbol("ausgelassen");
+const KLEIN = 64;
+
+/** @param {Function} f @param {any} v */
+function hatSlot(f, v) { try { f.call(v); return true; } catch { return false; } }
+
+/** Wert nach toJSON und Auspacken; AUSGELASSEN, wenn JSON.stringify ihn übergeht. @param {string} schluessel @param {any} v */
+function vorbereitet(schluessel, v) {
+  if ((typeof v === "object" && v !== null) || typeof v === "bigint") {
+    const f = v.toJSON;
+    if (typeof f === "function") v = f.call(v, schluessel);
+  }
+  if (typeof v === "object" && v !== null) {
+    const p = Object.getPrototypeOf(v);
+    if (p !== Object.prototype && p !== Array.prototype && p !== null) {
+      if (hatSlot(Number.prototype.valueOf, v)) v = Number(v);
+      else if (hatSlot(String.prototype.valueOf, v)) v = String(v);
+      else if (hatSlot(Boolean.prototype.valueOf, v)) v = Boolean.prototype.valueOf.call(v);
+      else if (hatSlot(BigInt.prototype.valueOf, v)) v = BigInt.prototype.valueOf.call(v);
+    }
+  }
+  if (v === undefined || typeof v === "function" || typeof v === "symbol") return AUSGELASSEN;
+  return v;
+}
+
+/** @param {any} x */
+const einfach = (x) => x === null || typeof x === "string" || typeof x === "number" || typeof x === "boolean";
+
+/** Darf JSON.stringify die Sammlung in einem Zug setzen (ohne Unterschied im Text)? @param {any} v @param {string[]|null} ks */
+function kleinSchlicht(v, ks) {
+  if (typeof v.toJSON === "function") return false;
+  const p = Object.getPrototypeOf(v);
+  if (p !== Object.prototype && p !== Array.prototype && p !== null) return false;
+  if (ks === null) {
+    if (v.length > KLEIN) return false;
+    for (let i = 0; i < v.length; i++) if (!einfach(v[i])) return false;
+    return true;
+  }
+  if (ks.length > KLEIN) return false;
+  for (const k of ks) if (!einfach(v[k])) return false;
+  return true;
+}
+
+/**
+ * @param {any} v  vorbereiteter Wert (nicht AUSGELASSEN) @param {(s: string) => void} schreibe
+ * @param {Set<any>} stapel @param {{ n: number }} z @returns {Generator<void, void, void>}
+ */
+function* jsonWertSchritte(v, schreibe, stapel, z) {
+  if (typeof v !== "object" || v === null) { schreibe(/** @type {string} */ (JSON.stringify(v))); return; }
+  if (stapel.has(v)) throw new TypeError("Converting circular structure to JSON");
+  const liste = Array.isArray(v);
+  const ks = liste ? null : Object.keys(v);
+  if (kleinSchlicht(v, ks)) {
+    schreibe(/** @type {string} */ (JSON.stringify(v)));
+    if ((++z.n & (TAKT - 1)) === 0) yield;
+    return;
+  }
+  stapel.add(v);
+  if (liste) {
+    schreibe("[");
+    const n = v.length;
+    for (let i = 0; i < n; i++) {
+      if (i) schreibe(",");
+      const w = vorbereitet(String(i), v[i]);
+      if (w === AUSGELASSEN) schreibe("null");
+      else if (typeof w !== "object" || w === null) schreibe(/** @type {string} */ (JSON.stringify(w)));
+      else yield* jsonWertSchritte(w, schreibe, stapel, z);
+      if ((++z.n & (TAKT - 1)) === 0) yield;
+    }
+    schreibe("]");
+  } else {
+    schreibe("{");
+    let erst = true;
+    for (const k of /** @type {string[]} */ (ks)) {
+      const w = vorbereitet(k, v[k]);
+      if (w === AUSGELASSEN) continue;
+      schreibe(erst ? `${JSON.stringify(k)}:` : `,${JSON.stringify(k)}:`);
+      erst = false;
+      if (typeof w !== "object" || w === null) schreibe(/** @type {string} */ (JSON.stringify(w)));
+      else yield* jsonWertSchritte(w, schreibe, stapel, z);
+      if ((++z.n & (TAKT - 1)) === 0) yield;
+    }
+    schreibe("}");
+  }
+  stapel.delete(v);
+}
+
+/**
+ * Derselbe Text wie JSON.stringify(wert), in Stücken an `schreibe`, als Schritte. Ergibt JSON.stringify undefined
+ * (oberste Ebene undefined, Funktion, Symbol), wird nichts geschrieben.
+ * @param {any} wert @param {(s: string) => void} schreibe @returns {Generator<void, void, void>}
+ */
+export function* jsonSchritte(wert, schreibe) {
+  const w = vorbereitet("", wert);
+  if (w === AUSGELASSEN) return;
+  if (typeof w !== "object" || w === null) { schreibe(/** @type {string} */ (JSON.stringify(w))); return; }
+  yield* jsonWertSchritte(w, schreibe, new Set(), { n: 0 });
+}
+
+/**
+ * Bytezahl (UTF-8) von JSON.stringify(wert), ohne den Text zu bauen, als Schritte.
+ * @param {any} wert @returns {Generator<void, number, void>}
+ */
+export function* jsonBytesSchritte(wert) {
+  let n = 0;
+  yield* jsonSchritte(wert, (s) => { n += Buffer.byteLength(s, "utf8"); });
+  return n;
+}
+
+/**
+ * JSON.stringify(wert) als Strom (UTF-8). Jedes Lesen erzeugt ein Stück von etwa `stueckZeichen` Zeichen und gibt die
+ * Ereignisschleife frei, sobald `budgetMs` am Stück erreicht ist. Wirft das Erzeugen, endet der Strom mit diesem
+ * Fehler (der Leser sieht nie einen vollständigen Text); bricht der Leser ab, läuft das Erzeugen nicht weiter.
+ * @param {any} wert @param {{ budgetMs?: number, stueckZeichen?: number }} [o] @returns {ReadableStream<Uint8Array>}
+ */
+export function jsonStrom(wert, { budgetMs = HAEPPCHEN_MS, stueckZeichen = 65536 } = {}) {
+  /** @type {string[]} */
+  let teile = [];
+  let laenge = 0, fertig = false, abgebrochen = false;
+  const it = jsonSchritte(wert, (s) => { teile.push(s); laenge += s.length; });
+  const kodierer = new TextEncoder();
+  /* Die Uhr läuft über die Stücke hinweg: Ein Leser, der sofort weiterliest, ruft pull als Mikrotask auf — ohne
+     gemeinsame Uhr gäbe dann kein Stück je die Schleife frei (gemessen: Lücken um 30 ms bei 13 MB). */
+  let beginn = performance.now();
+  return new ReadableStream({
+    async pull(c) {
+      while (!fertig && laenge < stueckZeichen) {
+        if (performance.now() - beginn >= budgetMs) {
+          await nachgeben();
+          if (abgebrochen) return;
+          beginn = performance.now();
+        }
+        fertig = !!it.next().done;
+      }
+      if (laenge) { c.enqueue(kodierer.encode(teile.join(""))); teile = []; laenge = 0; }
+      if (fertig) c.close();
+    },
+    cancel() { abgebrochen = true; it.return(undefined); },
+  }, { highWaterMark: 0 });
+}
