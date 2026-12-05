@@ -31,3 +31,15 @@ Keine unnötigen Funktionserweiterungen.
 - **Tag `e8-buendel-2026-12-05` = `90c04c40`.** Der Produktcode (`src/`, `server/`, `server.mjs`, `Dockerfile`, `deploy/`) ist identisch mit `ab031dbf`, dem letzten Volllauf 20 985 · 0 · 19 + 1 erwartet. Gegenüber `ab031dbf` sind nur Doku, Tests und die Testliste in `package.json` dazugekommen.
 - Das Ablaufblatt §13 beschreibt genau dieses Bündel.
 - Alles, was danach auf `acc45/steuerung-archiv` integriert wird (F24, F26, F27, F23-Vorbereitung, Variante C usw.), gehört **nicht** zu E-8. Es folgt in einer späteren, eigenen Auslieferung.
+
+## Planung bis E-8 (Betreibernachricht 05.12., vormittags)
+
+E-8 findet voraussichtlich **am Montag, 07.12.2026**, statt, über Termius auf dem Smartphone. Die Uhrzeit bestätigt der Betreiber gesondert. Bis dahin gilt:
+- Alle von E-8 unabhängigen Entwicklungs-, Sicherheits- und Abnahmearbeiten laufen weiter.
+- Betreiberentscheidungen und fachliche Abnahmen werden vorbereitet.
+- Das Prüfnetz für Variante C wird vorbereitet.
+- **Der Auslieferungskandidat bleibt stabil:** Tag `e8-buendel-2026-12-05`. Neue Änderungen bleiben getrennt für eine nachgelagerte Auslieferung.
+- Das Ablaufblatt wird mit Prüfsummen, Voraussetzungen und Rückwegen aktuell gehalten.
+- Für Montag entsteht eine smartphonegerechte Anleitung, die nur die persönlichen Betreiberhandlungen enthält: `docs/acc45/E8-SMARTPHONE-ANLEITUNG.md` (W175).
+- Keine eigenmächtige Durchführung von E-8, keine Umgehung von Sicherheitsvorgaben. Dringende Produktions- und Sicherheitsprobleme werden sofort gemeldet.
+- Keine künstliche Beschäftigung; Kontingentsteuerung und Berichtsrhythmus bleiben unverändert.
