@@ -108,10 +108,15 @@ describe("F14b Werkzeug und Ablauf", () => {
   const werkzeug = readFileSync(path.join(WURZEL, "werkzeug", "modulpruefung.mjs"), "utf8");
   const mp = readFileSync(path.join(WURZEL, "docs", "acc45", "MODULPRUEFUNG-ABLAUF.md"), "utf8");
 
+  /* W191 (F34): Die verdeckte Eingabe steht seitdem in werkzeug/verdeckte-eingabe.mjs (auch für den Faktorcode und das
+     Aufräumen); modulpruefung.mjs bindet sie ein. Das Verhalten am Terminal (kein Echo, Rohmodus an/aus, Aufforderung nur
+     auf der Ausgabe) prüft pruefungen/w191-f34-nachweis.test.js an einem Schein-Terminal. */
   it("TTY: Eingabe ohne Echo (Rohmodus), Aufforderung auf stderr", () => {
-    expect(werkzeug).toMatch(/setRawMode\(true\)/);
-    expect(werkzeug).toMatch(/setRawMode\(false\)/);
-    expect(werkzeug).toMatch(/process\.stderr\.write\(/);
+    const verdeckt = readFileSync(path.join(WURZEL, "werkzeug", "verdeckte-eingabe.mjs"), "utf8");
+    expect(werkzeug).toMatch(/import \{ verdecktLesen, ueberschreiben \} from "\.\/verdeckte-eingabe\.mjs";/);
+    expect(verdeckt).toMatch(/setRawMode\(true\)/);
+    expect(verdeckt).toMatch(/setRawMode\(false\)/);
+    expect(verdeckt).toMatch(/aus = process\.stderr/);
   });
 
   it("die synthetischen Sperren bleiben (Marke, Bestätigung des Hosts)", () => {
