@@ -424,12 +424,13 @@ export function schichtfolgeAm(m, p, d, alt) {
    Zuordnung (Q4) und rechnen deshalb nie selbst nach den Modellen. Bei AN liefert
    GET /api/bestand ihnen `schichtfolgeServer` (server/lib/schichtfolge-teilrollen.mjs):
      { von, bis, personen: { [personId]: Wert je Tag von … bis } }
-   Wert: null = Betriebsmodell an diesem Tag (bisheriger Ausdruck), "F"/"-" = Dienst
+   Wert: null = keine Angabe für diesen Tag (bisheriger Ausdruck; seit W201 P2-29 B nur noch Entwurfstag für
+   Beschäftigte bzw. Tag außerhalb des Geltungsbereichs des Betriebsrats, nie eine Zuordnungsmarke), "F"/"-" = Dienst
    (roh = Plan), ["F", "-"] = [roh, Plan mit Teilzeit]; W71 P6 (7), P2-30 B: { l: "k" } =
    kein Modell an diesem Tag (Q5), { l: "u" } = Klärung (überschneidend oder ungültig) —
-   beides kein Dienst, nur die Lage-Art für den Ersatzvorschlag. Nur Personen mit eigener
-   Zuordnung stehen darin; außerhalb des Fensters ist ihr Dienst „offen“: kein Dienst,
-   nie still das Betriebsmodell (Q5).
+   beides kein Dienst, nur die Lage-Art für den Ersatzvorschlag. W201 (P2-29 B): Alle Personen
+   der Sicht mit Schichtfolge stehen darin, auch die mit Betriebsmodell; außerhalb des Fensters
+   ist der Dienst aller dieser Personen „offen“: kein Dienst, nie still das Betriebsmodell (Q5).
    Gesetzt wird die Angabe allein von src/speicher.js aus der Antwort des Servers
    (Wächter imp6-teilrollen S1). Ohne Angabe — immer bei AUS — rechnen planDienst
    und schichtfolgeAm wörtlich wie bisher. Bei eingeschalteter eigener Rechnung
@@ -525,11 +526,19 @@ export function abweichendVomBetriebsmodell(m, eid, tage) {
   if (!m || !Array.isArray(tage)) return 0;
   if (!schichtmodellWirkungAktiv()) {
     if (serverFolge === null) return 0;                                       // AUS: ohne jede Rechnung
-    /* Teilrollen: nach dem Dienst des Servers (eine Angabe oder „offen“ = nicht das Betriebsmodell). */
+    /* Teilrollen (W201 P2-29 B): Die Angabe nennt alle Personen einheitlich; gezählt wird nach dem Dienst — eine Lage-Art
+       (kein Modell, Klärung) oder ein roher Dienst ungleich der Folge der Einheit. „offen“ (außerhalb des Fensters) gilt für
+       alle gleich und zählt nicht; ebenso Tage ohne Angabe (null). Nur eine Zahl, keine Namen. */
     let t = 0;
     for (const p of liste(m.personen)) {
       if (!serverFolge.personen.has(String(p.id))) continue;
-      if (tage.some((d) => imDienst(p, d) && einheitAm(p, d) === eid && serverFolgeAm(p, d))) t++;
+      if (tage.some((d) => {
+        if (!imDienst(p, d) || einheitAm(p, d) !== eid) return false;
+        const s = serverFolgeAm(p, d);
+        if (!s || s.offen) return false;
+        if (/** @type {any} */ (s).lage) return true;
+        return (s.roh || null) !== (einheitDienst(m, eid, d) || null);
+      })) t++;
     }
     return t;
   }

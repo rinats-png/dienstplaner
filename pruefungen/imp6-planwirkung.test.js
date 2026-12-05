@@ -688,12 +688,12 @@ describe("S. Schalter CENTRIC_SCHICHTMODELL_WIRKUNG (Vorgabe AUS; PR 2: verbunde
        bewusst das Betriebsmodell und nennen bei AN die Zahl der Personen mit eigenem Modell. Eine neue Fundstelle oder eine
        geänderte Anzahl macht diese Prüfung rot — dann bewusst einordnen. Grenze: erkennt nur den Aufruf im Quelltext. */
     const POSITIV = {
-      "server/lib/fachpruefung.mjs": 3,                 // Definition, planDienst AUS-Zweig, schichtmodellLageAm (Betriebsmodell)
+      "server/lib/fachpruefung.mjs": 4,                 // Definition, planDienst AUS-Zweig, schichtmodellLageAm (Betriebsmodell); W201 P2-29 B: abweichendVomBetriebsmodell der Teilrollen vergleicht den Dienst des Servers mit der Folge der Einheit (nur eine Zahl je Einheit)
       "server/lib/engine/einsatz.mjs": 1,               // Ersatzvorschlag: alter Ausdruck in schichtfolgeAm
       "server/lib/isteinfrieren.mjs": 1,                // AUS-Zweig Postenbesetzung
       "server/lib/schutzdurchsetzung.mjs": 1,           // AUS-Zweig folgeAm (Zwischenspeicher je Einheit)
       "server/lib/schichtzuordnung.mjs": 2,             // modellDienstAm (Betriebsmodell), wirkungsVorpruefung (bisherige Folge)
-      "server/lib/schichtfolge-teilrollen.mjs": 1,      // Schreibweg der Teilrollen: Plan, den ein Client ohne Server-Dienst sah (nur bei AN, nur Tage mit eigenem Modell)
+      "server/lib/schichtfolge-teilrollen.mjs": 2,      // Schreibweg der Teilrollen: Plan, den ein Client ohne Server-Dienst sah (nur bei AN, nur Tage mit eigenem Modell); W201 P2-29 B: GET-Angabe an Tagen mit Betriebsmodell bzw. vor dem Stichtag (derselbe Ausdruck wie die Oberfläche, nur bei AN)
       "src/lib/fachlogik.js": 2,                        // urlaubskonto, planVergleich: alter Ausdruck in schichtfolgeAm
       "src/lib/aushang.js": 1,                          // Folge der Einheit (Betriebsmodell), Hinweis bei AN
       "src/ansichten/monatsplan.jsx": 1,                // Zeile je Einheit (Betriebsmodell), Hinweis bei AN
@@ -749,16 +749,24 @@ describe("ST. Stichtag der Planwirkung (P2-27 Variante B, Betreiberentscheidung 
     expect(FP.abweichendVomBetriebsmodell(m, "e1", tageVon("2027-01-01", "2027-01-09"))).toBe(0);
     expect(FP.abweichendVomBetriebsmodell(m, "e1", tageVon("2027-01-01", "2027-01-10"))).toBe(1);
   });
-  it("Teilrollen: der Serverdienst nennt vor dem Stichtag nichts (Betriebsfolge), ab ihm den Modelldienst", async () => {
+  /* W201 (P2-29 B, Betreiberentscheidung 03.12. A-3): vorher stand vor dem Stichtag null (Marke „Betriebsfolge“). Diese Marke
+     verriet mit der Schlüsselmenge, wer eine eigene Zuordnung hat; jetzt steht dort einheitlich der Dienst der Betriebsfolge
+     (derselbe Wert, den die Oberfläche selbst rechnete). Geprüft bleibt der Kern: vor dem Stichtag die Betriebsfolge, ab ihm
+     das Modell. */
+  it("Teilrollen: der Serverdienst nennt vor dem Stichtag die Betriebsfolge, ab ihm den Modelldienst", async () => {
     const T = await import("../server/lib/schichtfolge-teilrollen.mjs");
     const { p, m } = mitModell();
     an(); FP.schichtmodellStichtagSetzen(AB);
     const f = T.schichtfolgeFuerSicht(m, m, "2027-01-08");
     const reihe = f.personen[p.id];
     const am = (d) => reihe[tageVon(f.von, d).length - 1];
-    expect(am("2027-01-05")).toBeNull();
-    expect(am("2027-01-09")).toBeNull();
+    const folge = (d) => FP.einheitDienst(m, FP.einheitAm(p, d), d) || "-";
+    for (const d of ["2027-01-05", "2027-01-09"]) {
+      expect(am(d), d).not.toBeNull();
+      expect(am(d), d).toEqual(folge(d));
+    }
     expect(am("2027-01-10")).not.toBeNull();
+    expect(am("2027-01-10")).toEqual(FP.planDienst(m, p, "2027-01-10") || "-");
   });
   it("Schutzrechnung des Servers (planerSchutz… via schutzdurchsetzung) und Einfrieren: vor dem Stichtag byte-gleich zu AUS", () => {
     const { p, m } = mitModell();
