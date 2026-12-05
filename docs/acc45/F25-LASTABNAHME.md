@@ -160,14 +160,17 @@ dem Produktions-VPS: Er teilte CPU, RAM und Platte mit dem Kundenbetrieb.
 
     CENTRIC_PFEFFER=<Pfeffer der Instanz> node werkzeug/last/einspielen.mjs --daten=<leer> --codes=<außerhalb des Repos> --personen=150 --monate=36
 
-- Es schreibt mit dem echten Schreibweg die Räume `wegwerf-gross` (Zielgröße) und `wegwerf-b` (25 × 12).
+- Es schreibt mit dem echten Schreibweg die Räume `wegwerf-gross` (Zielgröße), `wegwerf-b` (25 × 12) und
+  `wegwerf-plan-1` bis `-3` (25 × 12, für L3; `--planraeume`).
+- Codes je Raum: `--planer` Planende (Standard 10). Im großen Raum gibt es dazu eine zweite Leitung p2 und
+  Zuschläge, wie in `wp16c-messung.mjs`. Beides braucht L2 für die Vier-Augen-Freigabe und die Lohnzeilen.
 - Es legt personengebundene Zugangscodes an: in der Ablage nur gepfeffert; die Codedatei bekommt Rechte 0600.
 - Der Ordner wird auf der VM zu `data/` (Eigentümer 1000:1000), bevor der Container startet.
 - Test: `pruefungen/w182-einspielen.test.js`, mit einer Probe über Loopback gegen `server.mjs`.
 
 *Netzclient* (`werkzeug/last/ziel.mjs` und `netz-lauf.mjs`):
 
-    node werkzeug/last/netz-lauf.mjs --ziel=https://wegwerf-<name>.<domain> --bestaetigung=wegwerf-<name>.<domain> --codes=<datei> [--szenario=L1|lesen|alle]
+    node werkzeug/last/netz-lauf.mjs --ziel=https://wegwerf-<name>.<domain> --bestaetigung=wegwerf-<name>.<domain> --codes=<datei> [--szenario=L1|L2|L3|L5|L6|lesen|alle]
 
 - **Sperrliste:** `centric-dienstplanung.de` mit jeder Unterdomain wird immer abgelehnt.
 - **Gefordert sind:**
@@ -187,9 +190,33 @@ dem Produktions-VPS: Er teilte CPU, RAM und Platte mit dem Kundenbetrieb.
 - **Loopback** ist standardmäßig aus, weil ein Tunnel oder der VPS selbst über Loopback die Produktion erreicht. Für
   lokale Proben gilt es nur mit `--loopback-port=<port>`, einem ausdrücklichen Port und `--bestaetigung=<host>:<port>`.
 - Test: `pruefungen/w182-lastziel.test.js`, vier Mutanten rot.
-- **Umfang heute:** L1 (Stempelspitze mit Verlustzählung) und Lesen.
-- **Noch offen:** L2, L3, L5 und L6 über das Netz, auf derselben Grundlage. Dafür wird kein Werkzeug gebraucht, das
-  ein anderes Ziel annimmt.
+- **Netzfehler** wie `ENETUNREACH`, `ECONNREFUSED` oder `ECONNRESET` werden mit Code gezählt.
+  - Ist das Ziel schon vor dem Lauf nicht erreichbar, endet der Lauf mit Exit 1 und einer Meldung, ohne Absturz.
+  - Testhaken gibt es nur unter Vitest (W184).
+- **Umfang (W184):** L1, Lesen, L2, L3, L5 und L6 (`werkzeug/last/netz-szenarien.mjs`). Lokal sind sie nur per
+  Loopback-Probe gegen `server.mjs` im kleinen Maßstab geprüft (`pruefungen/w184-szenarien.test.js`).
+  - **L2:**
+    - Abschluss des vorletzten Monats während L1, danach der Vormonat allein.
+    - Danach die Korrekturrevision: Lohnexport, Korrektur beginnen, ein Nachtdienst entfällt im Plan, Abschluss
+      ohne Freigabe (409), Freigabe durch die zweite Leitung, Revision 2.
+    - Die Planänderung geht über den Teilweg, sonst über PUT. Bei 150 × 36 ohne Teilweg ist ein PUT erwartbar 413;
+      dann misst L2 die Freigabe nicht und sagt das im Ergebnis.
+  - **L3:** Alle Betriebe der Codes-Datei planen parallel, je `--planer`, alle `--takt` s, `--minuten` lang. Dazu
+    kommt Lesen je Rolle. Der Nebenbetrieb B wird getrennt ausgewiesen; Teilweg und PUT werden getrennt gezählt.
+  - **L5:** Löschlauf der Leitung je Betrieb, als Vorschau.
+    - Bestätigt läuft er nur mit `--loeschen-bestaetigt`.
+    - Kündigt die Vorschau eine Sperre an (Stempel-Unveränderlichkeit), wird nicht bestätigt, sondern berichtet.
+    - Ohne `CENTRIC_TEILSPEICHERUNG` lautet das Ergebnis „Weg aus“.
+    - Der tägliche Datenschutzlauf ist über das Netz nicht auslösbar; er wird auf der VM beobachtet.
+  - **L6:** Stempelbündel ab Beschäftigtem `--ab` und L3 laufen gleichzeitig. Die Sicherung läuft daneben auf der VM.
+- **Befund aus der Loopback-Probe (W184), kein Produktfehler:**
+  - Auf Generatordaten meldet die Vorschau des Löschlaufs: „Nicht ausführbar: Das Löschen würde N Stempel
+    verändern“. Grund sind Standort-Ergebnisse an Stempeln jenseits der Standortfrist.
+  - Die Bestätigung weist der Server mit 403 `STEMPEL_UNVERAENDERLICH` ab, wie in der Vorschau angekündigt.
+  - Folge für die Abnahme: Ein bestätigter Löschlauf der Leitung ist mit Generatordaten nicht messbar. Bei echten
+    Betrieben mit Standortdaten sperrt dieselbe Regel den Lauf nach Ablauf der Frist. Die Vorschau bittet dann, den
+    Betreiber zu verständigen.
+  - Ob das so bleiben soll, entscheidet der Betreiber.
 
 ## 5. Vorhandene Werkzeuge und Messungen
 
@@ -249,7 +276,7 @@ Grundsätze:
 
 1. Werkzeuge (lokal, mit Tests):
    - erledigt in W182: Netzclient mit Sperrliste, Einspielweg, `integritaet-abdruck.mjs`;
-   - offen: L2, L3, L5 und L6 im Netzclient.
+   - erledigt in W184: L2, L3, L5 und L6 im Netzclient; Netzfehler ohne Absturz.
 2. Lokaler Probelauf mit allen Szenarien (nicht produktionsnah, nur Funktionsprobe der Werkzeuge).
 3. Betreiber: VM, Digest, Schalterstand, Geheimnisse der Instanz (§4).
 4. Drei Läufe je Zielgröße, zuerst 150 × 36, dann 400 × 36.

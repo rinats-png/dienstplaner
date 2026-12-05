@@ -43,7 +43,7 @@ describe("W182 einspielen: Abweisungen vor jedem Schreiben", () => {
 
 describe("W182 einspielen + Netzclient über Loopback gegen server.mjs", () => {
   beforeAll(async () => {
-    bericht = await einspielen({ daten, codes: codesDatei, personen: 20, monate: 2, zugaenge: 12, env: { CENTRIC_PFEFFER: PFEFFER } });
+    bericht = await einspielen({ daten, codes: codesDatei, personen: 20, monate: 2, zugaenge: 12, planraeume: 0, planer: 0, env: { CENTRIC_PFEFFER: PFEFFER } });
     mkdirSync(zustand);
     server = spawn(process.execPath, ["server.mjs"], { cwd: WURZEL, stdio: ["ignore", "ignore", "pipe"],
       env: { ...process.env, PORT: String(PORT), CENTRIC_DATEN: daten, CENTRIC_ZUSTAND: zustand, CENTRIC_ABLAGE: "dateien",
