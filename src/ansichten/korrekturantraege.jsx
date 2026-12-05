@@ -17,6 +17,16 @@ export function KorrekturAntraege({ sitz, akt }) {
   const m = sitz.mandant;
   const [ablehnen, setAblehnen] = useState(null);
   const [text, setText] = useState("");
+  /* W193 (F12 C): nachträglicher Klärungsweg nach Ende der Klärungsfrist — { id, entscheidung, begruendung } */
+  const [nach, setNach] = useState(null);
+  const [nachText, setNachText] = useState("");
+  /** Entscheiden; meldet der Server KLAERUNGSFRIST_ABGELAUFEN, öffnet sich das Begründungsfeld. true nur bei Erfolg. */
+  const entscheiden = async (pid, datum, a, entscheidung, begruendung, nachklaerung) => {
+    const r = await akt.korrekturEntscheiden(pid, datum, a.id, entscheidung, begruendung, nachklaerung);
+    if (r && r.nachklaerung) { setNach({ id: a.id, entscheidung, begruendung }); setNachText(""); return false; }
+    if (r === true) setNach(null);
+    return r === true;
+  };
   const darfEntscheiden = darf(sitz, "staff.edit");
   const name = (pid) => { const x = m.personen.find((q) => String(q.id) === String(pid)); return x ? `${x.vorname} ${x.nachname}` : pid; };
   const liste = [];
@@ -45,16 +55,29 @@ export function KorrekturAntraege({ sitz, akt }) {
             <b style={{ ...NUM }}>beantragt {a.vorschlag.start}–{a.vorschlag.ende}{a.vorschlag.pause !== undefined ? ` · Pause ${a.vorschlag.pause} min` : ""}</b>
             {darfEntscheiden && akt && <>
               <Btn size="sm" kind="ok" disabled={ueberholt} title={ueberholt ? "Überholt: bitte ablehnen und einen neuen Antrag stellen lassen" : undefined}
-                onClick={() => akt.korrekturEntscheiden(pid, datum, a.id, "genehmigt")}>Genehmigen</Btn>
+                onClick={() => entscheiden(pid, datum, a, "genehmigt")}>Genehmigen</Btn>
               <Btn size="sm" kind="danger" onClick={() => { setAblehnen(a.id); setText(""); }}>Ablehnen</Btn></>}
           </div>
           <div style={{ fontSize: 12.5, color: C.dim, marginTop: 3 }}>Grund: {a.grund}</div>
+          {a.klaerungBis && <div style={{ fontSize: 12.5, color: C.dim, marginTop: 3 }}>Klärungsfall: Es zählt der Originalwert. Klärungsfrist bis zum
+            Monatsabschluss {a.klaerungBis}, danach nur nachträgliche Klärung mit Begründung.</div>}
+          {a.datenrettung && <div style={{ fontSize: 12.5, color: C.dim, marginTop: 3 }}>Datenrettung durch den Betreiber vermerkt (keine Entscheidung).</div>}
           {ablehnen === a.id && darfEntscheiden && akt && (
             <div style={{ display: "flex", gap: 10, alignItems: "center", marginTop: 6, flexWrap: "wrap" }}>
               <Inp value={text} onChange={(e) => setText(e.target.value)} aria-label="Begründung der Ablehnung" placeholder="Begründung (mindestens 10 Zeichen)" style={{ flex: 1, minWidth: 240 }} />
               <Btn size="sm" kind="danger" disabled={text.trim().length < 10}
-                onClick={async () => { if (await akt.korrekturEntscheiden(pid, datum, a.id, "abgelehnt", text)) setAblehnen(null); }}>Ablehnung speichern</Btn>
+                onClick={async () => { if (await entscheiden(pid, datum, a, "abgelehnt", text)) setAblehnen(null); }}>Ablehnung speichern</Btn>
               <Btn size="sm" onClick={() => setAblehnen(null)}>Abbrechen</Btn>
+            </div>)}
+          {nach && nach.id === a.id && darfEntscheiden && akt && (
+            <div style={{ display: "flex", gap: 10, alignItems: "center", marginTop: 6, flexWrap: "wrap" }} data-befund="nachklaerung">
+              <span style={{ color: C.warn, fontWeight: 600 }}>Klärungsfrist abgelaufen — {nach.entscheidung === "genehmigt" ? "Genehmigen" : "Ablehnen"} nur
+                noch als nachträgliche Klärung mit Begründung.</span>
+              <Inp value={nachText} onChange={(e) => setNachText(e.target.value)} aria-label="Begründung der nachträglichen Klärung"
+                placeholder="Begründung (mindestens 20 Zeichen)" style={{ flex: 1, minWidth: 240 }} />
+              <Btn size="sm" kind={nach.entscheidung === "genehmigt" ? "ok" : "danger"} disabled={nachText.trim().length < 20}
+                onClick={async () => { if (await entscheiden(pid, datum, a, nach.entscheidung, nach.begruendung, nachText.trim())) setAblehnen(null); }}>Nachträglich klären</Btn>
+              <Btn size="sm" onClick={() => setNach(null)}>Abbrechen</Btn>
             </div>)}
         </div>);
       })}
