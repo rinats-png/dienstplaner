@@ -4,6 +4,7 @@ import { platzhalterZugang, platzhalterPersonen } from "../lib/zugangsinventur.m
 import { abschlussPersonFehlt, ABSCHLUSS_PERSON_FEHLT, ABSCHLUSS_PERSON_TEXT } from "../lib/platzhalter.mjs";
 import { aktivePerson as aktivePersonF1 } from "../lib/personengueltig.mjs";
 import { gemeinsameZugaenge } from "../lib/b3-assistent.mjs";
+import { brZugangsInventur, brEinheitWert, brZielFinden, brKontoEinheit, brEinheitSetzen, BR_EINHEIT_UNGUELTIG } from "../lib/br-einheit.mjs";
 import { aufgabenOhnePlatzhalter } from "../lib/plan-vorlaeufig.mjs";
 /** Prüfmenge „jede Person“: findet heraus, ob eine Übermittlung überhaupt neue Bestätigungsaufgaben angelegt hat. */
 const ALLE_AUFGABEN = { size: 1, has: () => true };
@@ -51,8 +52,9 @@ import { kontoLesen, kontoLesenStreng, kontoSchreiben, kontoAendern, alleKonten,
 import { demoAn, teilwegAn, abschlussSegmentweiseAn, abschlussOhneSperreAn, stempelSegmentweiseAn, bestandStromAn, schichtmodellPflegeAn, schichtmodellWirkungWirksam,
   lohnartenEditorAn, lohnSchalterFuer, mehrarbeitWahlAn, zuschlagsbasisAn, klaerungAn,
   zweiteFreigabeAn, zweiteFreigabeFuer, stornoFuer, folgemonateFuer, lohnStichtagRoh, ausnahmeGesetzlichAn, lohnfreigabePersonAn,
-  modulBerichtigungAn, tarifwechselAn, loeschwegKontrolliertAn, planNachtragAn, klaerungsfristAn } from "../lib/schalter.mjs";
+  modulBerichtigungAn, tarifwechselAn, loeschwegKontrolliertAn, planNachtragAn, klaerungsfristAn, brGeltungServerAn } from "../lib/schalter.mjs";
 import { planNachtragPruefen, nachtragFormFehler, nachtragsfeldSetzen, NACHTRAG_FELD } from "../lib/plan-nachtrag.mjs";
+import { nachtraegeKuerzen, anonymeKennungen } from "../lib/plan-nachtrag-daten.mjs";
 import { archivGeaendert, archivAngleichen, archivFehler, DIENSTART_ARCHIV_RECHT } from "../lib/dienstart-archiv.mjs";
 /* W81 F9: Berichtigung nach Art. 16 DSGVO als Nachtrag (dunkel hinter CENTRIC_BERICHTIGUNG_NACHTRAG). */
 import { berichtigungAnwenden, berichtigungenWirken, berichtigungenZurPerson, berichtigungFormFehler, BERICHTIGUNG_ANGABEN }
@@ -761,7 +763,66 @@ async function behandeln(req, context, ctx) {
       const gelesenG = await bestandLesen(store, sB.bestand);
       const ortG = gelesenG && gelesenG.bestand ? eigenerBetrieb(gelesenG.bestand, sB) : null;
       if (!ortG) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
-      return antwort({ ok: true, ...gemeinsameZugaenge(await alleKonten(store), sB.bestand, ortG, Date.now()) });
+      const kontenG = await alleKonten(store);
+      /* W198 (F32, Inventur-Hilfe): nur mit CENTRIC_BR_GELTUNG_SERVER die Betriebsratscodes ohne Person mit ihrer Einräumung. */
+      return antwort({ ok: true, ...gemeinsameZugaenge(kontenG, sB.bestand, ortG, Date.now()),
+        ...(brGeltungServerAn() ? { brGeltung: brZugangsInventur(kontenG, sB.bestand, ortG, Date.now()) } : {}) });
+    }
+
+    /* ------ W198 (F32): Die Leitung legt den Geltungsbereich eines Betriebsratszugangs ohne Person fest ------
+       Nur mit CENTRIC_BR_GELTUNG_SERVER (sonst 404, wie bisher: Einheit oder „ALLE“ nur über den Verwalter). Nur die Leitung
+       persönlich (org.edit; kein Demo-, Platzhalter- oder personenloser Zugang), frisch angemeldet, nur der eigene Betrieb,
+       nur ein wirksamer BR-Code ohne Person (lib/br-einheit.mjs). Wert: eine Einheit des Betriebs oder „ALLE“. Bei aktiver
+       Pause der Intelligence-Funktionen gesperrt wie Anlegen und Sperren von BR-Zugängen. Merge-sicher (kontoAendern);
+       laufende Sitzungen des Codes enden, die neue Einräumung gilt ab der nächsten Anmeldung. Protokoll: alt → neu. */
+    if (pfad === "zugang-br-einheit" && req.method === "POST") {
+      if (!brGeltungServerAn()) return antwort({ fehler: "Nicht gefunden." }, 404);
+      const lE = await arbeitssitzungLesen(req, { store });
+      const aE = await ungueltigesMerkmal(req, lE);
+      if (aE) return aE;
+      const sE = lE.sitzung;
+      if (!sE) return antwort({ fehler: "Nicht angemeldet." }, 401);
+      if (sE.rolle !== "leitung" || !darf(sE.rolle, "org.edit") || sE.demo === true || sE.platzhalter === true || sE.nurSicherung
+        || sE.person === null || sE.person === undefined || sE.person === "") {
+        await protokoll("zugaenge", kennung(req, sE), "abgewiesen", `Geltungsbereich Betriebsrat-Zugang ohne Recht (${sE.rolle})`);
+        return antwort({ fehler: "Den Geltungsbereich eines Betriebsratszugangs legt nur die Leitung persönlich fest." }, 403);
+      }
+      if (!frisch(sE)) return neuAnmelden();
+      const kE = kennung(req, sE);
+      const bE = await bremse("zugang-sperren", kennungBetrieb(sE));
+      if (!bE.frei) { await protokoll("zugaenge", kE, "gebremst", bE.grund); return zuVielAntwort(bE.wartet); }
+      const { kennung: kurzE, einheit: wertE } = rumpf && typeof rumpf === "object" && !Array.isArray(rumpf) ? rumpf : {};
+      if (typeof kurzE !== "string" || !/^[0-9a-f]{8}$/i.test(kurzE)) return antwort({ fehler: "Keine gültige Kennung (acht Zeichen)." }, 400);
+      /* Kein .catch: Ein unlesbarer Bestand ist ein Fehler (→ 503), kein leerer Betrieb. */
+      const gelesenE = await bestandLesen(store, sE.bestand);
+      const ortE = gelesenE && gelesenE.bestand ? eigenerBetrieb(gelesenE.bestand, sE) : null;
+      if (!ortE) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
+      const neuE = brEinheitWert(wertE, ortE.betrieb);
+      if (neuE === null) return antwort({ fehler: "Bitte eine Einheit des Betriebs oder „Alle Einheiten“ wählen.", code: BR_EINHEIT_UNGUELTIG }, 400);
+      const einstE = ortE.betrieb && typeof ortE.betrieb.einstellungen === "object" ? ortE.betrieb.einstellungen : null;
+      if (kiBrPauseAktiv(einstE)) {
+        await protokoll("zugaenge", kE, "abgewiesen", "Geltungsbereich Betriebsrat-Zugang bei aktiver Pause");
+        return antwort({ fehler: "Solange die Intelligence-Funktionen pausiert sind, lassen sich Betriebsrat-Zugänge nicht umstellen." }, 403);
+      }
+      const zielE = brZielFinden(await alleKonten(store), sE.bestand, ortE, kurzE, Date.now());
+      if (!zielE) return antwort({ fehler: "Kein Betriebsratszugang ohne Person mit dieser Kennung im eigenen Betrieb." }, 404);
+      /** @type {any} */ let vorherE = brKontoEinheit(zielE.konto);
+      let gueltigE = false;
+      await kontoAendern(store, zielE.schluessel, (f) => {
+        const basis = f || zielE.konto;
+        if (!basis || basis.gesperrt || basis.rolle !== "betriebsrat" || !(basis.person === null || basis.person === undefined || basis.person === ""))
+          return f || basis;
+        gueltigE = true;
+        vorherE = brKontoEinheit(basis);
+        return brEinheitSetzen(basis, neuE, { am: new Date().toISOString(), durch: sE.name });
+      });
+      if (!gueltigE) return antwort({ fehler: "Kein Betriebsratszugang ohne Person mit dieser Kennung im eigenen Betrieb." }, 404);
+      let beendetE = 0;
+      try { beendetE = (await sitzungenBeendenWenn((sit) => sit.bestand === sE.bestand && sit.konto === zielE.schluessel)).beendet; }
+      catch { /* Sitzungen laufen ohnehin nach spätestens zwölf Stunden ab */ }
+      const vorherText = vorherE === null || vorherE === undefined || vorherE === "" ? null : String(vorherE);
+      await protokoll("zugaenge", kE, "erfolg", `Geltungsbereich Betriebsrat-Zugang …${kurzE.toLowerCase()}: ${vorherText ?? "keine"} → ${neuE}`);
+      return antwort({ ok: true, kennung: kurzE.toLowerCase(), einheit: neuE, vorher: vorherText, beendet: beendetE });
     }
 
     /* ------------------------ Einen Zugang sperren -------------------- */
@@ -2333,6 +2394,11 @@ async function behandeln(req, context, ctx) {
             }
             if (eintraege.length || Object.prototype.hasOwnProperty.call(x, NACHTRAG_FELD) || (a && Object.prototype.hasOwnProperty.call(a, NACHTRAG_FELD))) {
               const g = nachtragsfeldSetzen(a, x, eintraege);
+              /* W198 (F31 b): Einzelanonymisierung über das Speichern — Gründe anonymisierter Personen gehen. NUR anonymisieren
+                 (Opus-Punkt 6): Das Fristkürzen bleibt allein dem Löschlauf (aufbewahrung.mjs) mit derselben Sperrmenge wie die
+                 Plandaten (gesperrt, vorläufige Regel, Teilausführung, Löschbuch `ohne`) und mit Löschbuch-Eintrag. */
+              if (Array.isArray(g[NACHTRAG_FELD]))
+                g[NACHTRAG_FELD] = nachtraegeKuerzen(g[NACHTRAG_FELD], { anonym: anonymeKennungen(x.personen) }).liste;
               if (Object.prototype.hasOwnProperty.call(g, NACHTRAG_FELD)) x[NACHTRAG_FELD] = g[NACHTRAG_FELD]; else delete x[NACHTRAG_FELD];
             }
           }

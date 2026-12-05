@@ -2355,6 +2355,14 @@ export async function gemeinsameZugaenge() {
   return d;
 }
 
+/* W198 (F32): Geltungsbereich eines Betriebsratszugangs ohne Person festlegen (nur mit CENTRIC_BR_GELTUNG_SERVER; der Server prüft). */
+export async function brEinheitSetzen({ kennung, einheit }) {
+  const a = await fetch("/api/zugang-br-einheit", { method: "POST", headers: kopf(), body: JSON.stringify({ kennung, einheit }) });
+  const d = await a.json().catch(() => ({}));
+  if (!a.ok) { const f = new Error(d.fehler || "Der Geltungsbereich konnte nicht festgelegt werden."); f.status = a.status; throw f; }
+  return d;
+}
+
 /* WP-18 (B2): Liste der Einladungen des eigenen Betriebs — nur Metadaten, nie das Token. */
 export async function einladungenListe() {
   const a = await fetch("/api/einladung/liste", { method: "POST", headers: kopf(), body: "{}" });
