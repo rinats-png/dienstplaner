@@ -70,10 +70,43 @@ function sauber(s) {
 
 /* ------------------------------ Aufruf ---------------------------------- */
 
-function abbruch(code, text) {
-  console.error(`${NAME}: ABBRUCH — ${sauber(text)}`);
-  return new Promise(() => setTimeout(() => process.exit(code), 100));
+/* F34 (W191, Korrektur nach Review): Ist der Betreiberzugang der Prüfung einmal angelegt, sperrt ihn JEDER Ausgang —
+   regulär am Ende, bei einem Abbruch, einer Ausnahme, einem Netzfehler und bei Strg-C/SIGTERM. Genau ein Versuch, ohne
+   Schleife; misslingt er (oder gibt es noch keine Sitzung), sagt das Werkzeug ehrlich, dass der Zugang offen ist und
+   welcher Raum in der Betreiberkonsole zu sperren ist, und endet nicht mit 0. */
+const NOTSPERRE = { code: null, token: null, raum: null, /** @type {Promise<boolean>|null} */ ergebnis: null };
+/** @returns {Promise<boolean|null>} null: nichts angelegt; sonst ob die Sperre griff (einmalig, Ergebnis gemerkt) */
+function eigenenZugangSperren() {
+  if (!NOTSPERRE.code) return Promise.resolve(null);
+  if (!NOTSPERRE.ergebnis) NOTSPERRE.ergebnis = (async () => {
+    if (!NOTSPERRE.token) return false;
+    try {
+      const a = await fetch(new URL("/api/zugang-sperren", BASIS), { method: "POST", redirect: "manual",
+        headers: { authorization: `Bearer ${NOTSPERRE.token}`, "content-type": "application/json" },
+        body: JSON.stringify({ code: NOTSPERRE.code, alleDesBetriebs: true }), signal: AbortSignal.timeout(30000) });
+      await a.text().catch(() => "");
+      return a.status === 200;
+    } catch { return false; }
+  })();
+  return NOTSPERRE.ergebnis;
 }
+const sperrMeldung = (ok) => (ok
+  ? "Betreiberzugang der Prüfung gesperrt (samt den Zugängen seines Raums)."
+  : `FEHLGESCHLAGEN: Zugang offen — Raum ${NOTSPERRE.raum} in der Betreiberkonsole sperren (oder --aufraeumen).`);
+let ausgang = false;
+/** Einziger Ausgang außer dem regulären Ende: Sperre versuchen, melden, mit `code` (≠ 0) enden. */
+async function notausgang(code, text) {
+  if (ausgang) return new Promise(() => {});
+  ausgang = true;
+  if (text) console.error(`${NAME}: ABBRUCH — ${sauber(text)}`);
+  const ok = await eigenenZugangSperren();
+  if (ok !== null) console.error(`  ${sperrMeldung(ok)}`);
+  return new Promise(() => setTimeout(() => process.exit(code || 1), 100));
+}
+function abbruch(code, text) { return notausgang(code, text); }
+process.on("SIGINT", () => { void notausgang(130, "abgebrochen (Strg-C)"); });
+process.on("SIGTERM", () => { void notausgang(143, "beendet (SIGTERM)"); });
+process.on("uncaughtException", (f) => { void notausgang(1, `unerwarteter Fehler: ${(f && /** @type {any} */ (f).message) || f}`); });
 const argv = process.argv.slice(2);
 const arg = (n) => { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] : undefined; };
 const bekannt = new Set(["--basis", "--zustand", "--aufraeumen", "--behalten", "--schluessel-stdin", "--zugang-stdin"]);
@@ -110,6 +143,7 @@ async function http(pfad, { methode = "GET", token = null, rumpf } = {}) {
   const url = new URL(pfad, BASIS);
   if (url.origin !== BASIS) await abbruch(2, "interner Fehler: fremdes Ziel");
   for (let versuch = 0; ; versuch++) {
+    if (ausgang) await new Promise(() => {});   // Notausgang läuft: der Hauptlauf schickt nichts mehr
     const a = await fetch(url, { method: methode, redirect: "manual",
       headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(rumpf !== undefined ? { "content-type": "application/json" } : {}) },
       body: rumpf === undefined ? undefined : JSON.stringify(rumpf) });
@@ -148,6 +182,8 @@ if (arg("--aufraeumen")) {
     code = cb.toString("utf8").trim(); zf = tb.toString("utf8").replace(/\s/g, "");
     ueberschreiben(cb, tb);
     merken(code); if (zf) geheim.add(zf);
+    /* Ohne Code würde die Anmeldung einen NEUEN Faktor einrichten (Vorlauf) — das ist hier nie gewollt. */
+    if (!zf) await abbruch(2, "TOTP-Code fehlt (zweite Abfrage bzw. zweite Zeile). Ohne ihn keine Anmeldung zum Aufräumen.");
   }
   if (!code) await abbruch(2, "Betreibercode fehlt (Betreiberzugang zum Aufräumen): verdeckt mit --zugang-stdin.");
   const a = await http("/api/anmelden", { methode: "POST", rumpf: { zugangscode: code, ...(zf ? { zweifaktor: zf } : {}) } });
@@ -156,6 +192,16 @@ if (arg("--aufraeumen")) {
   if (a.status !== 200 || !token || a.d.rolle !== "betreiber") await abbruch(1, `Anmeldung des Betreibers: Status ${a.status}`);
   let offen = 0;
   for (const r of z.raeume) {
+    /* Nur Prüfräume (Review W191): Der Server muss bestätigen, dass ALLE Zugänge des Raums die Marke ZZ-MODULPRUEFUNG
+       tragen. Eine Kennung in der Zustandsdatei allein reicht nicht — sie könnte vertippt oder vertauscht sein. */
+    const u = await http(`/api/zugaenge-uebersicht?bestand=${encodeURIComponent(String(r.bestand))}`, { token });
+    const zg = u.status === 200 && Array.isArray(u.d.zugaenge) ? u.d.zugaenge : null;
+    if (zg && zg.length === 0) { console.log(`  gelöscht    ${r.bestand} (${r.paket}) — war schon weg (keine Zugänge)`); continue; }
+    if (!zg || !zg.every((x) => typeof x.name === "string" && x.name.startsWith(`${MARKE} `))) {
+      offen++;
+      console.log(`  OFFEN       ${r.bestand} (${r.paket}) — ${zg ? "kein Prüfraum (Zugänge ohne Marke " + MARKE + "), nicht gelöscht" : `Übersicht: Status ${u.status}`}`);
+      continue;
+    }
     const s = await raumLoeschen(token, r.bestand);
     const ok = s === 200 || s === 404;
     if (!ok) offen++;
@@ -281,6 +327,8 @@ const e = await http("/einrichten", { methode: "POST", rumpf: { verwaltung: VERW
 /* F34: Schlüssel und Code werden nicht mehr gebraucht (nur die Schwärzungsliste behält sie bis zum Prozessende). */
 VERWALTUNG = null; FAKTOR = "";
 const EIGENER_CODE = merken(e.d.zugangscode);
+/* Ab hier existiert ein gültiger Betreiberzugang: jeder Ausgang sperrt ihn (Notsperre oben). */
+if (e.status === 200 && EIGENER_CODE) Object.assign(NOTSPERRE, { code: EIGENER_CODE, raum: e.d.bestand || "(unbekannt)" });
 if (e.status === 401 && e.d && e.d.zweifaktor)
   await abbruch(1, "Der Code des Verwalterfaktors wurde nicht angenommen (falsch, abgelaufen oder schon verwendet). Mit dem nächsten Code neu starten.");
 if (!vorab("Betreiberzugang der Prüfung angelegt (/einrichten, eigener neuer Raum)", e.status === 200 && !!e.d.zugangscode && !!e.d.bestand,
@@ -290,6 +338,7 @@ zustand.raeume.push({ paket: "ohne", bestand: e.d.bestand });
 sichern();
 const an = await http("/api/anmelden", { methode: "POST", rumpf: { zugangscode: e.d.zugangscode } });
 const BT = merken(an.d.token);
+if (BT) NOTSPERRE.token = BT;
 if (!vorab("Betreiber angemeldet (zweiter Faktor wie im Betrieb)", an.status === 200 && !!BT && an.d.rolle === "betreiber", `Status ${an.status}`))
   await abbruch(1, "Anmeldung des Betreibers gescheitert.");
 
@@ -484,11 +533,9 @@ if (!argv.includes("--behalten")) {
 /* F34 (W191): keine dauerhaft gültigen privilegierten Zugangsdaten. Der Lauf sperrt seinen eigenen Betreiberzugang und alle
    Zugänge in dessen Raum (Prüfbetrieb „ohne“) in EINEM Aufruf; die Sitzungen enden damit. Der Raum selbst bleibt bis zum
    Aufräumen (Betreiberkonsole oder --aufraeumen), ohne einen gültigen Zugang. */
-const sperre = await http("/api/zugang-sperren", { methode: "POST", token: BT, rumpf: { code: EIGENER_CODE, alleDesBetriebs: true } });
-const gesperrt = sperre.status === 200;
-console.log(gesperrt ? "\n  Betreiberzugang der Prüfung gesperrt (samt den Zugängen seines Raums)."
-  : `\n  FEHLGESCHLAGEN: Betreiberzugang der Prüfung nicht gesperrt — Status ${sperre.status}. In der Betreiberkonsole sperren (Raum ${zustand.eigenerRaum}).`);
-if (!gesperrt) await http("/api/abmelden", { methode: "POST", token: BT, rumpf: {} });
+const gesperrt = (await eigenenZugangSperren()) === true;
+console.log(`\n  ${sperrMeldung(gesperrt)}`);
+if (!gesperrt) await http("/api/abmelden", { methode: "POST", token: BT, rumpf: {} }).catch(() => null);
 
 /* ------------------------------- Ausgabe -------------------------------- */
 
