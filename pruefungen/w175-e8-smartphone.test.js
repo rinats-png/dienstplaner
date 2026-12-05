@@ -41,6 +41,8 @@ function wert(was) {
   return [...z.split("|")[2].matchAll(/`([^`]+)`/g)].map((m) => m[1]);
 }
 const codezeilen = (text = anl) => [...text.matchAll(/```\n([^]*?)```/g)].flatMap((m) => m[1].split("\n").filter((z) => z.length));
+/** Befehle mit aufgelösten Fortsetzungszeilen („\“ am Zeilenende). */
+const befehle = (text = anl) => [...text.matchAll(/```\n([^]*?)```/g)].flatMap((m) => m[1].replace(/\\\n\s*/g, "").split("\n").filter((z) => z.length));
 const zellen = (z) => z.replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
 
 describe("W175 Prüfsummen, aus dem Repo neu berechnet", () => {
@@ -110,16 +112,16 @@ describe("W175 jede Betreiberhandlung des Blatts", () => {
     for (const l of links) expect(tabelle, l).toContain(l);
     for (const c of ["tmux new -A -s e8", "python3 ~/zugaenge-erneuern.py", "tmux kill-session -t e8", "tmux attach -t e8"])
       expect(codezeilen(), c).toContain(c);
-    expect(anl).toMatch(/Sitzungsprotokoll ausschalten/);
-    expect(anl).toMatch(/Erst jetzt in der Authenticator-App die \*\*alten\*\*/);
+    expect(anl).toMatch(/Sitzungsprotokoll \(Logging[^)]*\) ausschalten/);
+    expect(anl).toMatch(/In der Authenticator-App \*\*noch nichts löschen\*\*/);
   });
   it("S6 §B: B1 bis B7 kommen vor; die Befehle B2 bis B5 wörtlich, B1 je Anweisung; die Kontrollzeilen von B5 genau", () => {
     const b = s6.slice(s6.indexOf("## B."), s6.indexOf("## C."));
     for (const n of ["B1", "B2", "B3", "B4", "B5", "B6", "B7"]) expect(anl, n).toMatch(new RegExp(`\\*\\*\\d+\\. ${n}\\b`));
-    const befehle = b.split("\n").filter((z) => /^ {5}\S/.test(z)).map((z) => z.slice(4));
-    expect(befehle.length).toBe(8);
-    const code = codezeilen();
-    const [b1, ...rest] = befehle;
+    const befehle_s6 = b.split("\n").filter((z) => /^ {5}\S/.test(z)).map((z) => z.slice(4));
+    expect(befehle_s6.length).toBe(8);
+    const code = befehle();
+    const [b1, ...rest] = befehle_s6;
     for (const t of b1.trim().split(/; | && /)) expect(code.some((z) => z.includes(t)), t).toBe(true);
     for (const z of rest.flatMap((x) => (x.includes("geheimnis-anlegen.sh pruefen;") ? x.split("; ").map((y, i) => (i ? ` ${y}` : y)) : [x])))
       expect(code, z).toContain(z);
@@ -143,6 +145,16 @@ describe("W175 jede Betreiberhandlung des Blatts", () => {
     expect(code).toContain("--aufraeumen ~/modulpruefung-");
     expect(anl).toMatch(/\*\*0\*\* `FEHLGESCHLAGEN`/);
     expect(anl).toMatch(/W-5/);
+    expect(anl).toMatch(/\*\*18\. Überspringen, solange kein festgelegter verdeckter Nachweisweg existiert\.\*\*/);
+    expect(code).not.toMatch(/curl[^\n]*-H/);
+    /* W178: TOTP und Code je in EINEM Block, mit sichtbarer Aufforderung, dann export, dann direkt node. */
+    const bloecke = [...anl.matchAll(/```\n([^]*?)```/g)].map((m) => m[1]);
+    for (const was of ["--schluessel-stdin", "--aufraeumen"]) {
+      const bl = bloecke.filter((x) => x.includes(was));
+      expect(bl.length, was).toBe(1);
+      expect(bl[0], was).toMatch(/^read -rsp '>>> [^]*export [^]*node werkzeug\/modulpruefung\.mjs/);
+      expect(bl[0].trimEnd().split("\n").slice(0, -1).every((z) => z.endsWith("\\")), was).toBe(true);
+    }
   });
 });
 
@@ -155,14 +167,38 @@ describe("W175 smartphonegerecht und ohne Geheimnisse", () => {
     for (const z of lang) expect(LANG.some((r) => r.test(z)), z).toBe(true);
     expect(lang.length).toBe(5);   // B4, Gegenprobe S, Inventur 1, K1 und 2
   });
-  it("nummerierte Schritte mit Erwartung und Abbruch", () => {
+  it("W178: absolute Pfade, kein Verzeichniswechsel; „keine Liste oder ein Fehler ⇒ STOPP“", () => {
+    const code = befehle();
+    expect(code.filter((z) => !/^\d+ /.test(z) && /(^|[\s'(])widerrufbuch\.env(?!')/.test(z))).toEqual([]);   // Ausgabezeile „600 …“ ist kein Befehl
+    expect(code.filter((z) => /(^|[\s;])cd\b/.test(z))).toEqual([]);
+    expect(code.filter((z) => z.includes("~/.config/centric-sicherung/widerrufbuch.env")).length).toBeGreaterThanOrEqual(4);
+    expect(anl).toMatch(/Erscheint keine Liste oder ein Fehler: STOPP/);
+  });
+  it("W178: Z9 ohne TOTP abgewiesen; „CENTRIC Verwalter alt“ erst optional am Ende; Inventur 1–4 mit grep -c und exit", () => {
+    expect(anl).toMatch(/\*\*Z9:\*\*[^]*\*\*ohne\*\* TOTP[^]*Ohne TOTP wird die Anmeldung abgewiesen/);
+    /* Schritt 6 löscht nichts (nicht mehr als das Blatt); das Löschen steht nur optional ganz am Ende, nach dem letzten „weiter“. */
+    const s6 = anl.slice(anl.indexOf("**6.**"), anl.indexOf("**7.**"));
+    expect(s6).toMatch(/\*\*noch nichts löschen\*\*/);
+    expect(s6).not.toMatch(/löschen Sie/);
+    const n = [...anl.matchAll(/^\*\*(\d+)\./gm)].map((m) => Number(m[1]));
+    const letzt = anl.slice(anl.indexOf(`**${Math.max(...n)}.`));
+    expect(letzt).toMatch(/^\*\*\d+\. Optional, erst nach allen Kontrollzeilen und dem „weiter“/);
+    expect(letzt.slice(0, letzt.indexOf("\n\n"))).toMatch(/„CENTRIC Verwalter alt“[^]*erst, wenn der Koordinator bestätigt hat, dass alle neuen\s+Zugänge funktionieren\. Sonst behalten Sie sie\./);
+    expect(anl.indexOf("Damit ist E-8 für")).toBeLessThan(anl.indexOf(letzt));
+    const inv2 = anl.slice(anl.indexOf("## Nur auf Bitte"));
+    for (const n of [1, 2, 3, 4]) expect(inv2).toMatch(new RegExp(`\\*\\*Inventur ${n} – `));
+    expect(inv2).toMatch(/\*\*Inventur 2 – Kontrolle K1 \(`grep -c`/);
+    expect(codezeilen(inv2.slice(0, inv2.indexOf("## Rückmeldung")))).toContain("exit");
+  });
+  it("nummerierte Schritte mit Erwartung und Abbruch, gekürzt auf höchstens 25", () => {
     const n = [...anl.matchAll(/^\*\*(\d+)\./gm)].map((m) => Number(m[1]));
     expect(n).toEqual(Array.from({ length: n.length }, (_, i) => i + 1));
+    expect(n.length).toBeLessThanOrEqual(25);
     expect((anl.match(/Sie sehen/g) || []).length).toBeGreaterThan(20);
     expect((anl.match(/STOPP/g) || []).length).toBeGreaterThan(15);
   });
   it("jede Zeile des Koordinators endet mit „Warten auf ‚weiter‘“", () => {
-    const ko = anl.split(/\n\s*\n/).filter((a) => /Jetzt \S+ der Koordinator/.test(a));
+    const ko = anl.split(/\n\s*\n/).filter((a) => /Jetzt\s+\S+\s+der\s+Koordinator/.test(a));
     expect(ko.length).toBeGreaterThanOrEqual(4);
     for (const a of ko) expect(a, a).toMatch(/Warten auf\s+„weiter“/);
   });
@@ -170,10 +206,13 @@ describe("W175 smartphonegerecht und ohne Geheimnisse", () => {
     const code = codezeilen();
     expect(anl).not.toMatch(/\b[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}\b/);
     expect(code.join("\n")).not.toMatch(/CENTRIC_ADMIN/);
-    const exporte = code.filter((z) => /^export \w+=/.test(z));
-    expect(exporte).toEqual(["export MODULPRUEFUNG_BESTAETIGT=app.centric-dienstplanung.de"]);
+    const alle = befehle().join("\n");
     for (const v of ["CENTRIC_ZWEIFAKTOR_NACHWEIS", "MODULPRUEFUNG_BETREIBERCODE", "MODULPRUEFUNG_ZWEIFAKTOR"])
-      expect(code, v).toContain(`read -rs ${v}`);
+      for (const m of alle.matchAll(new RegExp(`${v}=(\\S+)`, "g"))) expect(m[1], v).toMatch(/^"\$[A-Z]"$/);
+    /* W178: jede Abfrage verdeckt und mit sichtbarer Aufforderung (-p '>>> …'). */
+    const reads = befehle().flatMap((z) => [...z.matchAll(/\bread\b[^;]*/g)].map((m) => m[0]));
+    expect(reads.length).toBeGreaterThanOrEqual(5);
+    for (const x of reads) expect(x, x).toMatch(/^read -rs(p| -p) '>>> JETZT /);
     expect(anl).toMatch(/\*\*Nie in den Chat tippen\*\*/);
     expect(anl).toMatch(/`\[sudo\] password for admin:`[^]*STOPP/);
     expect((anl.match(/\*\*verdeckt\*\*/gi) || []).length).toBeGreaterThanOrEqual(8);
@@ -185,7 +224,7 @@ describe("W175 smartphonegerecht und ohne Geheimnisse", () => {
       expect(s6).toContain(z);
       expect(r).toContain(z);
     }
-    for (const z of ["E8 JA Verwalter: 1 aktiv, mit Faktor", "E8 OFFEN Ursprungsschlüssel gesetzt", "S12 Quellcommit beginnt mit"])
+    for (const z of ["E8 JA Verwalter: 1 aktiv, mit Faktor", "E8 OFFEN Ursprungsschlüssel gesetzt", "S8 Quellcommit beginnt mit"])
       expect(r).toContain(z);
     expect(r).toMatch(/nie einen Screenshot/);
   });

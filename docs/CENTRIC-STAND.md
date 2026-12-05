@@ -1,38 +1,60 @@
 # CENTRIC – Arbeitsstand
 
-Stand: 2026-12-03 16:45 Europe/Berlin · Koordinator: lokale Claude-Code-Sitzung auf dem Lenovo (`DESKTOP-TO0I59E`)
+Koordinator: lokale Claude-Code-Sitzung auf dem Lenovo (`DESKTOP-TO0I59E`)
 
-## Übergabestand (04.12.2026 abends, W101)
-Dieser Abschnitt ist maßgeblich für eine Übernahme ohne Gesprächsverlauf. Die älteren Abschnitte darunter sind Vorgeschichte.
+## Wiederanlaufstand (maßgeblich, laufend gepflegt)
+Stand: 05.12.2026 08:00 MEZ. Dieser Abschnitt ist maßgeblich für eine Übernahme ohne Gesprächsverlauf und für „CENTRIC WAKE UP“ (Ablauf in `CLAUDE.md`).
+Der Koordinator pflegt ihn bei jedem Integrationsschritt und jedem Bericht. Die Abschnitte darunter sind Vorgeschichte.
 
 **Geprüfter Stand**
-- Letzter geprüfter Commit auf `acc45/steuerung-archiv`: `8a7f987c`. Volllauf: bestanden 20455 · fehlgeschlagen 0 · übersprungen 19.
-- Produktion: `centric-dp:5a1dca7b`, unverändert. Es gibt keine Produktionsänderung ohne Sicherung und Rückweg; Produktionsänderungen macht nur der Koordinator.
-- Betriebsmodus: **abo**. Der API-Überbrückungsbetrieb ist nicht aktiviert (`docs/acc45/API-UEBERBRUECKUNG-ISOLATION.md`).
-- Kontingent und API-Budget werden hier nicht eingetragen. Maßgeblich ist `centric-kontingent status` (`docs/acc45/RESSOURCENSTEUERUNG.md`).
-- Alle neuen Schalter sind aus; die Live-Schalter sind unverändert (siehe „Schalter live“).
+- `acc45/steuerung-archiv`: zuletzt gepusht `f4830a76`. Letzter Volllauf auf `aaddbeb5`: bestanden 21042 · fehlgeschlagen 0 · übersprungen 19. Danach nur W177 (nur Tests), gezielt geprüft mit 107 bestanden und 9 todo.
+- E-8-Bündel eingefroren: Tag `e8-buendel-2026-12-05` = `90c04c40`. E-8 ist für Montag, 07.12., vorgesehen, die Uhrzeit bestätigt der Betreiber. Nie ohne den Betreiber.
+- Produktion: `centric-dp:5a1dca7b`, unverändert. Änderungen macht nur der Koordinator, mit Sicherung und Rückweg.
+- Betriebsmodus: **abo**. API-Überbrückung nicht aktiv; Zyklusverbrauch 0,0033 USD, das waren die Minimaltests vom 04.12. Maßgeblich ist `centric-kontingent status`.
 
-**Noch nicht integriert**
-| Zweig | Inhalt | Stand |
-|---|---|---|
-| `w95/sammel` mit w97, w98, w99 | Sammelzweig: w85, w88, w89, w91, w92–w94, w96 | Volllauf und Opus-Prüfung laufen |
-| `w100/parallelitaet` | Bewertung 2 gegen 3 Agenten (nur Doku) | fertig, Empfehlung: vorerst 2 |
-| `w101/uebergabe` | dieser Abschnitt, `docs/acc45/API-UEBERGABE.md` | fertig |
+**Aktive Worker (höchstens 2)**
+| Worker | Worktree | Zweig | Auftrag | Stand |
+|---|---|---|---|---|
+| W48 | `.claude/worktrees/agent-a2874eec2ebfc82b0` | `w179/f23-loeschweg` | F23-Löschweg dunkel: S0, (c), (d) fertig (`4c2fc3f8`); (a)/(b) nicht begonnen | wartet auf Opus-Review (c)+(d), dann Volllauf |
+| W46 | `.claude/worktrees/agent-a13d196916eba6427` | `w180/f28-vorarbeit` | F28-Vorarbeit: 18 Blöcke einordnen, reproduzierbarer Vergleichslauf; die Basis wird **nicht** erneuert | läuft |
 
-**Offene Arbeitspakete (Priorität, Abhängigkeit)**
-1. **P1:** `w95/sammel` mit w97–w99 nach acc45 integrieren. Voraussetzung: grüner Volllauf und Opus „integrieren: ja“.
-2. **P1:** w100 und w101 integrieren (nur Doku). Voraussetzung: Schritt 1, damit es keinen Doppelmerge gibt.
-3. **P2:** Prüflisten aus `package.json` in eigene Dateien auslagern, mit einer Verdrahtungsprüfung für neue Tests (Empfehlung W100). Voraussetzung: Schritt 1, weil sonst Konflikte in `package.json` entstehen.
-4. **P2:** Härtung der zeitabhängigen Tests (`passwort-zuruecksetzen`, `intelligence-*`). Hat keine Abhängigkeit.
-5. **P3:** Kennzahlen-Restbelege nachziehen (`docs/kennzahlen/funktionen.json`); `kennzahlen.test.js` pinnt umsetzung = 34. Voraussetzung: Schritt 1.
-6. **P3:** Widerrufbuch-Sicherung auf dem VPS einrichten (Voraussetzung für Z10). Braucht ein eigenes restic-Repository und den Koordinator.
+Alle anderen Worktrees unter `.claude/worktrees/` sind abgeschlossene Altaufträge. Nicht löschen, ohne vorher auf ungesicherte Änderungen zu prüfen.
 
-**Bekannte Fehler und Blocker**
-- E-8 (Zugangserneuerung des Betreibers): verschoben. Die Dateien liegen bereit; die Durchführung braucht den Betreiber.
-- Offene Betreiberfragen F5, F8, F12. Nr. 15 (Erweiterung von `FADEN_FELDER`) wird nicht gebaut, bis der Betreiber fachlich entscheidet.
-- Statuszeile: Der Eintrag `statusLine` braucht die Freigabe des Betreibers. Ohne ihn gibt es keine Messwerte.
-- Console-Werte (Guthaben, Workspace-Limit, Verfall) sind unbestätigt, deshalb gibt es keine kostenpflichtigen Aufträge.
-- `release-pruefung` scheitert im lokalen Volllauf aus bekannter Umgebungsursache, nicht fachlich.
+**Fertig, noch nicht integriert**
+- keine (W178 integriert).
+
+**Ausstehende Prüfungen**
+- W179 nach Teil (d): Opus-Review für Sicherheit und Datenschutz, danach Volllauf.
+- W180: Ergebnis prüfen; eine Regression nie legitimieren.
+
+**Offene Betreiberentscheidungen** (gebündelt im nächsten Bericht)
+- E-8-Uhrzeit.
+- W-5: Nachweisweg für den zweiten Faktor bei der Modulprüfung, verdeckt.
+- Inventur über die IONOS-Remotekonsole.
+- F27: Archivierung von Dienstarten? Sollen vergangene Abweichungen löschbar bleiben?
+- F26: Soll der Server dem Betriebsrat ohne Personenbindung nur die Daten seines Geltungsbereichs liefern?
+- B-W177-1: Einteilung jenseits der Plandatenfrist wieder speicherbar.
+- Repository öffentlich oder privat.
+- F18: `brist` vergröbern.
+- F5 und F8: kompakt erneut vorlegen.
+- F23: rechtliche Prüfung R-1 bis R-10.
+
+**Externe Abhängigkeiten**
+- E-8 braucht den Betreiber.
+- Die Website-Auslieferung braucht den Betreiber.
+- sudo auf dem VPS braucht das Passwort.
+- Console-Guthaben unbestätigt, daher keine kostenpflichtigen Aufträge.
+
+**Berichte**
+- Einmal-Erinnerung 10:48 MEZ für den Bericht `docs/berichte/2026-12-05/1100-FORTSCHRITT.md`, danach genau eine Einmal-Erinnerung für 15:00.
+- Die Erinnerungen leben nur in der laufenden Sitzung. Nach einem Neustart prüft `CronList` vor dem Anlegen, ob es sie schon gibt.
+
+**Nächste Schritte**
+1. (erledigt) W178 integriert.
+2. W179 (d) abwarten, dann Opus-Review und Volllauf.
+3. W180 auswerten.
+4. 11:00-Bericht.
+5. Danach F25-Lastabnahmeplan und F5/F8 kompakt vorlegen.
 
 ## Versionen
 - Entwicklung: `acc45/steuerung-archiv` lokal integriert (Push nach grünem Volllauf): W12-Rotfix 28f08abe (B-5), W4 fb9ff448 + S-7 8c1d9652, W3 a8090e44, W8 00fc15f8 (Rechtsprüfungsbündel) + 9d90c6fb (A-4-Routen), W6b 679f8410 (Intelligence Stufe 2), W11 28f2ef38 (E7-1, Schalter aus), W5 804d62d0 (S-1/S-2/S-6). Offen vor Integration: W9 w9/lohn (M-15, L-37), W7 w7/module (M-16, L-38), W12 dbb93097 (M-1, App-Rechner-Zusagen), W3 Pins (inventur-konsole, schutzkonflikte, oberflaeche-selbstservice).
