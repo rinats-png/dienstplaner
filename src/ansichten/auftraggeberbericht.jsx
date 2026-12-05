@@ -77,26 +77,23 @@ export function Auftraggeberbericht({ sitz, akt }) {
      Symbol), Vorschau als Blatt mit Titelzeile. Der Text ist derselbe wie beim Kopieren und Herunterladen (alsText). */
   return (
     <div>
+      {/* W155/W156 (Design 35): Zeitraum und Einheit stehen wie in der Referenz im Seitenkopf vor Kopieren und
+          Herunterladen — dieselben Felder mit sichtbarer Beschriftung (Pillen mit Auswahl gäbe es nur mit neuem Zustand). */}
       <H1 rubrik="Auswertung"
-        right={b && <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-          <Btn onClick={kopieren}>Kopieren</Btn>
-          <Btn kind="primary" onClick={herunterladen}><Icon n="export" size={16} />Herunterladen</Btn></div>}
-        sub="Ein Blatt zum Weitergeben an den Auftraggeber: Wie zuverlässig war die Besetzung im Zeitraum, und was ist vorgefallen? Ohne Namen, ohne interne Aufgaben, ohne Krankmeldungen — ein Auftraggeber bekommt Nachweis, keine Personalakte.">
-        Leistungsnachweis</H1>
-
-      <Card style={{ marginBottom: 16 }}>
-        <div style={{ padding: "20px var(--pad-x)", display: "grid",
-          gridTemplateColumns: "repeat(auto-fit,minmax(180px,1fr))", gap: 16 }}>
-          <Field label="Von"><Inp type="date" value={von}
+        right={<div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-end" }}>
+          <Field label="Von" style={{ width: 150 }}><Inp type="date" value={von}
             onChange={(ev) => setVon(ev.target.value)} /></Field>
-          <Field label="Bis"><Inp type="date" value={bis}
+          <Field label="Bis" style={{ width: 150 }}><Inp type="date" value={bis}
             onChange={(ev) => setBis(ev.target.value)} /></Field>
-          <Field label={m.einheitLabel || "Einheit"}>
+          <Field label={m.einheitLabel || "Einheit"} style={{ width: 170 }}>
             <Sel value={einheit} onChange={(ev) => setEinheit(ev.target.value)}>
               {m.einheiten.map((x) => (
                 <option key={x.id} value={x.id}>{x.name}</option>))}</Sel></Field>
-        </div>
-      </Card>
+          {b && <>
+            <Btn onClick={kopieren}>Kopieren</Btn>
+            <Btn kind="primary" onClick={herunterladen}><Icon n="export" size={16} />Herunterladen</Btn></>}</div>}
+        sub="Ein Blatt zum Weitergeben an den Auftraggeber: Wie zuverlässig war die Besetzung im Zeitraum, und was ist vorgefallen? Ohne Namen, ohne interne Aufgaben, ohne Krankmeldungen — ein Auftraggeber bekommt Nachweis, keine Personalakte.">
+        Leistungsnachweis</H1>
 
       {b && (<>
         <Kennzahlen min={180} kacheln={[
@@ -112,9 +109,10 @@ export function Auftraggeberbericht({ sitz, akt }) {
           { label: "Vorkommnisse", wert: zahl(b.eintraege.length), ton: b.eintraege.length ? "warn" : "ok",
             sub: "aus den Übergaben" }]} />
 
-        <Leitraster seiteBreite={370}
+        {/* W156: Vorschau so hoch wie die Seitenspalte (Referenz: Blatt bis zum unteren Rand). */}
+        <Leitraster seiteBreite={370} style={{ alignItems: "stretch" }}
           haupt={<>
-        <Card>
+        <Card style={{ flex: 1, display: "grid", gridTemplateRows: "auto 1fr" }}>
           <CardHead right={<span className="zuschlag-pille">Textblatt</span>}>Vorschau</CardHead>
           <div className="nachweis-blatt">
             <h3>{blatt[0]}</h3>
