@@ -50,6 +50,10 @@
       "klasse": "schalter-aus",
       "quelle": "server/lib/schalter.mjs (F23, W179: kontrollierter Löschweg, docs/acc45/F23-LOESCHWEG.md)"
     },
+    "CENTRIC_KORREKTUR_KLAERUNGSFRIST": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs (F12 C, W193: Klärungsfrist für Korrekturanträge in eigener Sache, docs/acc45/F12-KLAERUNGSFRIST.md)"
+    },
     "CENTRIC_BESTAND_STROM": {
       "klasse": "schalter-aus",
       "quelle": "server/lib/schalter.mjs"
