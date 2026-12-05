@@ -22,7 +22,7 @@ import path from "node:path";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { demobestand } from "../src/lib/fachlogik.js";
-import { bestandFuerAntwort } from "../server/lib/rechte.mjs";
+import { bestandFuerAntwort, zusammenfuehren } from "../server/lib/rechte.mjs";
 import { brGeltung } from "../server/lib/sicht.mjs";
 import { Einsatzplan, GELTUNG_UNKLAR_TEXT } from "../src/ansichten/einsatzplan.jsx";
 import { imWirkungsRaum } from "../server/lib/wirkungsraum.mjs";
@@ -123,6 +123,20 @@ describe("W171 F26: Personaleinsatz des Betriebsrats ohne Personenbindung (Oberf
       for (const p of [...nurIn(E1), ...nurIn(M0.einheiten[0].id)]) expect(html).not.toContain(name(p));
     }
   });
+  /* W176 (Opus-Testlücke 2): im unklaren Fall bietet die Auswahl KEINE Einheit an (einsatzplan.jsx, Seg-Optionen) —
+     auch nicht über plan.view.all oder einen Bereich „ALLE“ der Sitzungsperson. */
+  it("nicht eindeutig: die Einheitenauswahl bietet keine Einheit an (keine Erweiterung im unklaren Fall)", () => {
+    const kurz = (e) => e.name.replace(M0.einheitLabel, "").trim() || e.name;
+    for (const einheit of [undefined, "ALLE", FREMD_E]) {
+      const m = sicht({ rolle: "betriebsrat", person: null, einheit }).mandanten[0];
+      expect(m.sichtGeltung, String(einheit)).toEqual({ einheit: null });
+      const person = { ...m.personen.find((p) => p.id === BR.id), bereich: "ALLE" };
+      for (const rolle of ["betriebsrat", "leitung"]) {           // auch mit einer Rolle, die plan.view.all hat
+        const html = renderToStaticMarkup(h(Einsatzplan, { sitz: { rolle, mandant: m, person }, ym: "2026-09", setYm() {}, akt, oeffnePerson() {} }));
+        for (const e of M0.einheiten) expect(html, `${einheit}/${rolle}: ${e.id}`).not.toContain(`>${kurz(e)}<`);
+      }
+    }
+  });
   it("Hinweistext: nennt den Grund und den Weg", () => {
     expect(GELTUNG_UNKLAR_TEXT).toMatch(/keine Einheit/);
     expect(GELTUNG_UNKLAR_TEXT).toMatch(/Person oder einer Einheit zuordnen/);
@@ -136,11 +150,50 @@ describe("W171 F26: Personaleinsatz des Betriebsrats ohne Personenbindung (Oberf
   });
 });
 
+/* W176 (Opus-Testlücke 1, Rechtekette): rechte.mjs abgeleiteteEntfernen verwirft `sichtGeltung` auf BEIDEN Seiten —
+   mitgeschickt und als Altinhalt. Ohne das Verwerfen hielte die Einheitsprüfung einen gespeicherten Altinhalt, den die
+   Schichtverantwortung unverändert zurückschickt, für eine Änderung (WP-48.3). */
+describe("W176: sichtGeltung wird beim Speichern verworfen (Rechtekette)", () => {
+  const rollen = () => {
+    const p = (r) => M0.personen.find((x) => x.rolle === r && x.status === "aktiv");
+    return { leitung: { rolle: "leitung", person: p("leitung").id }, kunde: { rolle: "kunde", person: null },
+      subplaner: { rolle: "subplaner", person: p("subplaner").id }, mitarbeiter: { rolle: "mitarbeiter", person: p("mitarbeiter").id } };
+  };
+  const einBetrieb = () => ({ ...kopie(ROH), mandanten: [kopie(M0)] });        // ein Raum, ein Betrieb (wie ein Kundenraum)
+  it("mitgeschickt: jede schreibende Rolle speichert ohne das Feld", () => {
+    for (const [k, s] of Object.entries(rollen())) {
+      const alt = einBetrieb(), neu = einBetrieb();
+      neu.mandanten[0].sichtGeltung = { einheit: E1 };
+      const e = zusammenfuehren(alt, neu, { betrieb: 0, mandantId: M0.id, ...s });
+      expect(e && !e.verweigert, `${k}: ${e && e.verweigert}`).toBe(true);
+      for (const m of e.mandanten) expect(m, k).not.toHaveProperty("sichtGeltung");
+    }
+  });
+  it("Altinhalt: unverändert zurückgeschickt ist keine Änderung (auch Schichtverantwortung) und verschwindet", () => {
+    for (const [k, s] of Object.entries(rollen())) {
+      const alt = einBetrieb();
+      alt.mandanten[0].sichtGeltung = { einheit: E1 };
+      const e = zusammenfuehren(alt, kopie(alt), { betrieb: 0, mandantId: M0.id, ...s });
+      expect(e && !e.verweigert, `${k}: ${e && e.verweigert}`).toBe(true);
+      for (const m of e.mandanten) expect(m, k).not.toHaveProperty("sichtGeltung");
+    }
+  });
+});
+
 /* Über HTTP: dieselbe Antwort aus einer echten Sitzung (Temp-Ordner, synthetischer Raum). */
 describe("W171 F26: über GET /api/bestand", () => {
   const WIRT = "127.0.0.1:3000";
-  let wurzel, daten, token = {};
+  let wurzel, daten, token = {}, lesenGespeichert;
   let nr = 0;
+  async function anfrage(pfad, t, methode = "GET", rumpf) {
+    nr += 1;
+    const kopf = { host: WIRT, origin: `http://${WIRT}`, "x-forwarded-for": `10.71.1.${nr % 250}`, authorization: `Bearer ${t}`,
+      ...(methode === "GET" ? {} : { "content-type": "application/json" }) };
+    const a = await imWirkungsRaum(null, () => daten(new Request(`http://${WIRT}${pfad}`, { method: methode, headers: kopf,
+      ...(methode === "GET" ? {} : { body: JSON.stringify(rumpf) }) }), {}));
+    let d = {}; try { d = await a.json(); } catch { /* leer */ }
+    return { status: a.status, ...d };
+  }
   async function lese(t) {
     nr += 1;
     const kopf = { host: WIRT, origin: `http://${WIRT}`, "x-forwarded-for": `10.71.0.${nr % 250}`, authorization: `Bearer ${t}` };
@@ -152,6 +205,7 @@ describe("W171 F26: über GET /api/bestand", () => {
     process.env.CENTRIC_DATEN = wurzel;
     process.env.CENTRIC_ABLAGE = "dateien";
     process.env.CENTRIC_PFEFFER = "pfeffer-nur-zum-pruefen-0123456789";
+    process.env.CENTRIC_TEILSPEICHERUNG = "true";                     // W176: Teilweg mitprüfen (nur in dieser Datei)
     const schutz = await import("../server/lib/schutz.mjs");
     for (const art of Object.keys(schutz.GRENZEN)) schutz.GRENZEN[art] = { ...schutz.GRENZEN[art], versuche: 100000 };
     const { getStore } = await import("../server/lib/ablage.mjs");
@@ -160,6 +214,7 @@ describe("W171 F26: über GET /api/bestand", () => {
     const { sitzungAnlegen } = await import("../server/lib/sitzungen.mjs");
     daten = (await import("../server/funktionen/daten.mjs")).default;
     const raum = "w171-br-geltung";
+    lesenGespeichert = async () => (await B.bestandLesenStreng(getStore({ name: "centric", consistency: "strong" }), raum)).bestand;
     await B.bestandSchreiben(getStore({ name: "centric", consistency: "strong" }), raum, G.personenAngleichen(kopie(ROH)), { durch: "Pruefung" });
     const leitung = M0.personen.find((p) => p.rolle === "leitung" && p.status === "aktiv").id;
     const S = { BR_E: { rolle: "betriebsrat", person: null, einheit: E1 }, BR_OHNE: { rolle: "betriebsrat", person: null, einheit: null },
@@ -168,7 +223,7 @@ describe("W171 F26: über GET /api/bestand", () => {
     for (const [k, s] of Object.entries(S))
       token[k] = (await sitzungAnlegen({ bestand: raum, name: k, betrieb: 0, mandantId: M0.id, ...s }, 2 * 3600 * 1000)).token;
   });
-  afterAll(async () => { if (wurzel) await rm(wurzel, { recursive: true, force: true }); });
+  afterAll(async () => { delete process.env.CENTRIC_TEILSPEICHERUNG; if (wurzel) await rm(wurzel, { recursive: true, force: true }); });
 
   it("Betriebsrat ohne Person: Geltung aus der Sitzungseinheit; ohne oder fremd: nicht eindeutig", async () => {
     const e = await lese(token.BR_E);
@@ -184,5 +239,38 @@ describe("W171 F26: über GET /api/bestand", () => {
       expect(a.status, k).toBe(200);
       for (const m of a.bestand.mandanten) expect(m, k).not.toHaveProperty("sichtGeltung");
     }
+  });
+  /* W176 (Opus-Testlücke 1): `sichtGeltung` entsteht nur in der Antwort. Mitgeschickt wird es beim Speichern verworfen
+     (rechte.mjs ohneVermerk) bzw. vom Teilweg nicht angenommen (teilweg.mjs NUR_SERVER) — es landet nie in der Ablage. */
+  it("Voll-PUT mit sichtGeltung: gespeichert wird die Änderung, das Feld nicht", async () => {
+    const g = await lese(token.LT);
+    expect(g.status).toBe(200);
+    const bestand = kopie(g.bestand);
+    const m = bestand.mandanten.find((x) => x.id === M0.id);
+    m.sichtGeltung = { einheit: E1 };
+    m.name = `${m.name} (W176)`;                                       // eine echte Änderung, damit wirklich geschrieben wird
+    const a = await anfrage("/api/bestand", token.LT, "PUT", { bestand, etag: g.etag, durch: "Pruefung" });
+    expect(a.status, JSON.stringify(a).slice(0, 300)).toBe(200);
+    const roh = await lesenGespeichert();
+    const r = roh.mandanten.find((x) => x.id === M0.id);
+    expect(r.name).toBe(m.name);
+    for (const x of roh.mandanten) expect(x, x.id).not.toHaveProperty("sichtGeltung");
+    expect(JSON.stringify(roh)).not.toContain("sichtGeltung");
+  });
+  it("Teilweg mit kern:sichtGeltung: abgewiesen, nichts gespeichert; das Feld ist Serverfeld, kein Kernfeld", async () => {
+    const { NUR_SERVER, KERNFELDER } = await import("../server/lib/teilweg.mjs");
+    expect(NUR_SERVER).toContain("sichtGeltung");
+    expect(KERNFELDER).not.toContain("sichtGeltung");
+    const vorher = await lesenGespeichert();
+    const g = await lese(token.LT);
+    expect(g.teile && typeof g.teile.epoche).toBe("string");
+    const t = await anfrage("/api/bestand/teile", token.LT, "POST", { format: 1, epoche: g.teile.epoche, durch: "Pruefung",
+      kern: { sichtGeltung: { basis: g.teile.versionen["kern:name"], wert: { einheit: E1 } } } });
+    expect(t.status, JSON.stringify(t).slice(0, 300)).toBe(422);
+    expect(t.code).toBe("TEILE_UNGUELTIG");
+    expect(String(t.text)).toMatch(/Das Feld sichtGeltung ändert sich nicht über die Teilspeicherung/);
+    const nachher = await lesenGespeichert();
+    expect(nachher).toEqual(vorher);
+    expect(JSON.stringify(nachher)).not.toContain("sichtGeltung");
   });
 });
