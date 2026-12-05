@@ -5,10 +5,12 @@
      node werkzeug/last/netz-lauf.mjs --ziel=https://wegwerf-last-150.example.org \
           --bestaetigung=wegwerf-last-150.example.org --codes=<codes.json aus einspielen.mjs> \
           [--szenario=L1|lesen|alle] [--parallel=50] [--runden=2] [--lesen=20] [--aus=ergebnis.json]
+     Nur für lokale Proben: --ziel=http://127.0.0.1:<port> --bestaetigung=127.0.0.1:<port> --loopback-port=<port>
 
    Genau EINE Instanz, nur eine Wegwerfinstanz (werkzeug/last/ziel.mjs): Sperrliste der Produktion, Wegwerf-Marke,
-   Bestätigung, DNS-Vergleich mit der Produktion, keine Umleitungen. Ohne gültiges Ziel wird keine einzige Anfrage
-   gestellt. Es gibt keinen Vorgabewert für das Ziel.
+   Bestätigung, DNS-Vergleich mit der Produktion, Verbindung an die geprüften Adressen gebunden, keine Proxy-Umgebung,
+   keine Umleitungen. Loopback nur mit --loopback-port. Ohne gültiges Ziel wird keine einzige Anfrage gestellt. Es gibt
+   keinen Vorgabewert für das Ziel.
 
    Szenarien (Teilmenge des Plans, über das Netz):
      L1     Schichtwechsel: `parallel` Beschäftigte stempeln gleichzeitig, `runden` Mal (start, dann ende).
@@ -77,17 +79,29 @@ export async function lesen(c, raum, codes, { anzahl = 20 } = {}) {
     mbMax: Math.round(Math.max(...rs.map((x) => x.bytes)) / 10485.76) / 100 };
 }
 
+/** Codes-Datei lesen. Fehlermeldungen nennen nie einen Ausschnitt des Inhalts (er enthält Zugangscodes). */
+export function codesLesen(datei) {
+  let text;
+  try { text = readFileSync(datei, "utf8"); } catch (e) { throw new Error(`Codes-Datei nicht lesbar (${/** @type {any} */ (e).code || "Fehler"})`); }
+  let d;
+  try { d = JSON.parse(text); } catch { throw new Error("Codes-Datei ist kein gültiges JSON (Inhalt wird nicht ausgegeben)"); }
+  if (!d || typeof d !== "object" || !d.raeume || typeof d.raeume !== "object") throw new Error("Codes-Datei hat nicht die Form aus einspielen.mjs");
+  return d;
+}
+
+const abbruch = (grund) => { console.error(`Abgebrochen, keine Anfrage gestellt: ${grund}`); process.exit(2); };
+
 async function main() {
-  const ziel = zielPruefen(arg("ziel", ""), { bestaetigung: arg("bestaetigung", "") });
-  if (!ziel.ok) { console.error(`Abgebrochen, keine Anfrage gestellt: ${ziel.grund}`); process.exit(2); }
-  if (!ziel.loopback) {
-    const dns = await zielAufloesen(ziel.host);
-    if (!dns.ok) { console.error(`Abgebrochen, keine Anfrage gestellt: ${dns.grund}`); process.exit(2); }
-  }
+  const lp = arg("loopback-port", "");
+  const ziel = zielPruefen(arg("ziel", ""), { bestaetigung: arg("bestaetigung", ""), loopbackPorts: lp ? [Number(lp)] : [] });
+  if (!ziel.ok) abbruch(ziel.grund);
+  const token = await zielAufloesen(ziel);
+  if (!token.ok) abbruch(token.grund);
   const datei = arg("codes", "");
-  if (!datei) { console.error("--codes=<datei> fehlt"); process.exit(2); }
-  const codes = JSON.parse(readFileSync(datei, "utf8"));
-  const c = netzClient(ziel);
+  if (!datei) abbruch("--codes=<datei> fehlt");
+  let codes;
+  try { codes = codesLesen(datei); } catch (e) { abbruch(/** @type {any} */ (e).message); }
+  const c = netzClient(token);
   const szen = arg("szenario", "alle");
   const raeume = Object.keys(codes.raeume || {});
   const gross = codes.gross || raeume[0];
@@ -103,6 +117,7 @@ async function main() {
   const text = `${JSON.stringify(aus, null, 1)}\n`;
   if (arg("aus", "")) writeFileSync(arg("aus", ""), text);
   process.stdout.write(text);
+  c.schliessen();
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) main().catch((e) => { console.error(String(e && e.stack || e)); process.exit(2); });
+if (import.meta.url === pathToFileURL(process.argv[1]).href) main().catch((e) => { console.error(String(e && e.message || e).slice(0, 200)); process.exit(2); });

@@ -1,10 +1,26 @@
 /* W182 (F25, Voraussetzung a): Der Netzclient für die Lastabnahme spricht genau EINE Instanz an, und nur eine
-   Wegwerfinstanz. Produktion (centric-dienstplanung.de, app.…, jede Unterdomain), fremde Adressen, rohe IP-Adressen
-   außer Loopback, Umleitungen und Abweichungen vom Ziel werden hart abgelehnt — vor der ersten Anfrage. */
-import { describe, it, expect } from "vitest";
-import { zielPruefen, zielAufloesen, netzClient, SPERR_DOMAINS } from "../werkzeug/last/ziel.mjs";
+   Wegwerfinstanz. Produktion (centric-dienstplanung.de, app.…, jede Unterdomain), fremde Adressen, rohe IP-Adressen,
+   Umleitungen und Abweichungen vom Ziel werden hart abgelehnt — vor der ersten Anfrage.
+   Nachbesserung nach Review (W182-Korrektur):
+   - Die Verbindung ist an die vorab geprüften Adressen gebunden (kein DNS-Rebinding/TOCTOU); Proxy-Umgebung bricht ab.
+   - Loopback nur mit ausdrücklicher Option, Port-Allowlist und Bestätigung „host:port“.
+   - Der Client nimmt nur ein nicht fälschbares Ergebnis von zielAufloesen an.
+   Keine Anfrage an echte Hosts: Resolver gefälscht, Anfragen nur an einen eigenen Server auf 127.0.0.1. */
+import { describe, it, expect, afterAll } from "vitest";
+import http from "node:http";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { zielPruefen, zielAufloesen, netzClient, proxyGrund, gebundenerLookup, SPERR_DOMAINS } from "../werkzeug/last/ziel.mjs";
+import { codesLesen } from "../werkzeug/last/netz-lauf.mjs";
 
-const ok = (url, bestaetigung) => zielPruefen(url, { bestaetigung });
+const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const ok = (url, bestaetigung, weiter = {}) => zielPruefen(url, { bestaetigung, ...weiter });
+const OHNE_PROXY = { env: {}, execArgv: [] };
+const tabelle = (t) => async (host) => (t[host] || []).map((address) => ({ address }));
+const PROD = { "centric-dienstplanung.de": ["198.51.100.10"], "app.centric-dienstplanung.de": ["198.51.100.10"] };
 
 describe("W182 zielPruefen: Sperrliste", () => {
   it("Produktion und jede Unterdomain: immer abgelehnt, auch mit Bestätigung", () => {
@@ -41,62 +57,184 @@ describe("W182 zielPruefen: Sperrliste", () => {
     expect(ok("https://wegwerf-last-150.example.org", undefined).ok).toBe(false);
     expect(ok("https://last.wegwerf-x.example.org", "last.wegwerf-x.example.org").ok).toBe(false);
   });
+});
 
-  it("Loopback für lokale Proben: http erlaubt, ohne Bestätigung", () => {
-    expect(ok("http://127.0.0.1:3571").ok).toBe(true);
-    expect(ok("http://localhost:3571").ok).toBe(true);
-    expect(ok("http://[::1]:3571").ok).toBe(true);
+describe("W182 zielPruefen: Loopback nur ausdrücklich (Review MITTEL)", () => {
+  it("Standard aus: Loopback ohne Option abgelehnt, auch mit Bestätigung", () => {
+    for (const u of ["http://127.0.0.1:3571", "http://localhost:3571", "http://[::1]:3571", "https://127.0.0.1:443"]) {
+      const r = ok(u, `${new URL(u).hostname}:${new URL(u).port || 443}`);
+      expect(r.ok, u).toBe(false);
+      expect(r.grund, u).toMatch(/Loopback/);
+    }
+  });
+  it("mit Option: nur Ports der Allowlist, nur mit ausdrücklichem Port und Bestätigung host:port", () => {
+    const lo = { loopbackPorts: [3571] };
+    expect(ok("http://127.0.0.1:3571", "127.0.0.1:3571", lo).ok).toBe(true);
+    expect(ok("http://localhost:3571", "localhost:3571", lo).ok).toBe(true);
+    expect(ok("http://[::1]:3571", "[::1]:3571", lo).ok).toBe(true);
+    expect(ok("http://127.0.0.1:3572", "127.0.0.1:3572", lo).ok).toBe(false);   // Port nicht freigegeben (SSH-Tunnel)
+    expect(ok("http://127.0.0.1:80", "127.0.0.1:80", { loopbackPorts: [80] }).ok).toBe(false);   // Port nicht ausdrücklich in der URL
+    expect(ok("http://127.0.0.1:3571", undefined, lo).ok).toBe(false);
+    expect(ok("http://127.0.0.1:3571", "127.0.0.1", lo).ok).toBe(false);
+    expect(ok("http://127.0.0.1:3571", "127.0.0.1:3571", { loopbackPorts: [] }).ok).toBe(false);
+  });
+});
+
+describe("W182 Proxy-Umgebung bricht ab (Review HOCH)", () => {
+  it("jede Schreibweise von HTTP(S)_PROXY/ALL_PROXY, NODE_USE_ENV_PROXY und --use-env-proxy", () => {
+    expect(proxyGrund({}, [])).toBe(null);
+    for (const k of ["HTTP_PROXY", "http_proxy", "Https_Proxy", "ALL_PROXY", "all_proxy", "NODE_USE_ENV_PROXY"])
+      expect(proxyGrund({ [k]: "1" }, []), k).toMatch(new RegExp(k, "i"));
+    expect(proxyGrund({}, ["--use-env-proxy"])).toMatch(/use-env-proxy/);
+    expect(proxyGrund({ NODE_OPTIONS: "--max-old-space-size=99 --use-env-proxy" }, [])).toMatch(/use-env-proxy/);
+  });
+  it("zielAufloesen und netzClient verweigern mit Proxy, bevor irgendetwas aufgelöst oder verbunden wird", async () => {
+    let rufe = 0;
+    const lookup = async (h) => { rufe++; return tabelle({ ...PROD, "wegwerf-last.example.org": ["192.0.2.44"] })(h); };
+    const z = ok("https://wegwerf-last.example.org", "wegwerf-last.example.org");
+    const r = await zielAufloesen(z, { lookup, env: { HTTPS_PROXY: "http://proxy:3128" }, execArgv: [] });
+    expect(r.ok).toBe(false);
+    expect(r.grund).toMatch(/Proxy/);
+    expect(rufe).toBe(0);
+    const t = await zielAufloesen(z, { lookup, ...OHNE_PROXY });
+    expect(t.ok).toBe(true);
+    expect(() => netzClient(t, { env: { all_proxy: "socks5://x" }, execArgv: [] })).toThrow(/Proxy/);
+    expect(() => netzClient(t, { env: {}, execArgv: ["--use-env-proxy"] })).toThrow(/Proxy/);
   });
 });
 
 describe("W182 zielAufloesen: kein Umweg über DNS", () => {
-  const lookup = (tabelle) => async (host) => (tabelle[host] || []).map((address) => ({ address }));
+  const z = () => ok("https://wegwerf-last.example.org", "wegwerf-last.example.org");
 
   it("Ziel, das auf eine Adresse der Produktion zeigt, wird abgelehnt", async () => {
-    const r = await zielAufloesen("wegwerf-last.example.org", { lookup: lookup({
-      "wegwerf-last.example.org": ["198.51.100.10"], "centric-dienstplanung.de": ["198.51.100.10"], "app.centric-dienstplanung.de": ["198.51.100.10"] }) });
+    const r = await zielAufloesen(z(), { lookup: tabelle({ ...PROD, "wegwerf-last.example.org": ["198.51.100.10"] }), ...OHNE_PROXY });
     expect(r.ok).toBe(false);
     expect(r.grund).toMatch(/Produktion/);
   });
 
   it("eigene Adresse: erlaubt; nicht auflösbar: abgelehnt", async () => {
-    const t = { "wegwerf-last.example.org": ["192.0.2.44"], "centric-dienstplanung.de": ["198.51.100.10"], "app.centric-dienstplanung.de": ["198.51.100.10"] };
-    expect((await zielAufloesen("wegwerf-last.example.org", { lookup: lookup(t) })).ok).toBe(true);
-    expect((await zielAufloesen("wegwerf-fehlt.example.org", { lookup: lookup(t) })).ok).toBe(false);
+    const t = { ...PROD, "wegwerf-last.example.org": ["192.0.2.44"] };
+    const r = await zielAufloesen(z(), { lookup: tabelle(t), ...OHNE_PROXY });
+    expect(r.ok).toBe(true);
+    expect(r.adressen).toEqual(["192.0.2.44"]);
+    const f = ok("https://wegwerf-fehlt.example.org", "wegwerf-fehlt.example.org");
+    expect((await zielAufloesen(f, { lookup: tabelle(t), ...OHNE_PROXY })).ok).toBe(false);
   });
 
   it("Ist die Produktion nicht auflösbar, gibt es keinen Vergleich — abgelehnt (fail-closed)", async () => {
-    const r = await zielAufloesen("wegwerf-last.example.org", { lookup: lookup({ "wegwerf-last.example.org": ["192.0.2.44"] }) });
+    const r = await zielAufloesen(z(), { lookup: tabelle({ "wegwerf-last.example.org": ["192.0.2.44"] }), ...OHNE_PROXY });
     expect(r.ok).toBe(false);
+  });
+
+  it("nimmt nur ein Ergebnis von zielPruefen an, kein nachgebautes Objekt", async () => {
+    const falsch = { ok: true, basis: "http://127.0.0.1:22", host: "127.0.0.1", loopback: true };
+    expect((await zielAufloesen(falsch, { lookup: tabelle(PROD), ...OHNE_PROXY })).ok).toBe(false);
   });
 });
 
-describe("W182 netzClient: jede Anfrage bleibt beim Ziel", () => {
-  const holer = (antworten) => {
-    const rufe = [];
-    const f = async (url, init) => { rufe.push({ url: String(url), init }); return antworten.shift() || new Response("{}", { status: 200 }); };
-    return { f, rufe };
-  };
-
-  it("ohne geprüftes Ziel kein Client", () => {
-    expect(() => netzClient({ ok: false, grund: "x" })).toThrow();
-    expect(() => netzClient(ok("https://app.centric-dienstplanung.de", "app.centric-dienstplanung.de"))).toThrow();
+describe("W182 DNS-Rebinding: die Verbindung bleibt an die geprüfte Adresse gebunden (Review HOCH)", () => {
+  it("Resolver liefert beim zweiten Aufruf die Produktion — verbunden wird trotzdem nur mit der ersten, geprüften Adresse", async () => {
+    let zielRufe = 0;
+    const lookup = async (h) => {
+      if (h === "wegwerf-last.example.org") { zielRufe++; return [{ address: zielRufe === 1 ? "192.0.2.44" : "198.51.100.10" }]; }
+      return tabelle(PROD)(h);
+    };
+    const t = await zielAufloesen(ok("https://wegwerf-last.example.org", "wegwerf-last.example.org"), { lookup, ...OHNE_PROXY });
+    expect(t.ok).toBe(true);
+    const optionen = [];
+    const c = netzClient(t, { ...OHNE_PROXY, anfrage: async (o) => { optionen.push(o); return { status: 200, text: "{}" }; } });
+    await c.ruf("/gesund");
+    await c.ruf("/api/bestand");
+    expect(optionen.length).toBe(2);
+    for (const o of optionen) {
+      expect(o.hostname).toBe("wegwerf-last.example.org");
+      expect(o.lookup).toBeTypeOf("function");
+      const alle = await new Promise((res, rej) => o.lookup("wegwerf-last.example.org", { all: true }, (e, a) => (e ? rej(e) : res(a))));
+      expect(alle).toEqual([{ address: "192.0.2.44", family: 4 }]);
+      const eine = await new Promise((res, rej) => o.lookup("wegwerf-last.example.org", {}, (e, a, f) => (e ? rej(e) : res([a, f]))));
+      expect(eine).toEqual(["192.0.2.44", 4]);
+    }
+    expect(zielRufe).toBe(1);   // nie erneut aufgelöst
   });
 
-  it("nur Pfade unter /api/ oder /gesund, keine absoluten URLs, keine Umleitungen", async () => {
-    const { f, rufe } = holer([new Response("{}", { status: 200 }), new Response("", { status: 302, headers: { location: "https://app.centric-dienstplanung.de/" } })]);
-    const c = netzClient(ok("http://127.0.0.1:3571"), { fetch: f });
+  it("der gebundene Lookup verweigert fremde Namen und jede Adresse der Produktion", async () => {
+    const t = await zielAufloesen(ok("https://wegwerf-last.example.org", "wegwerf-last.example.org"),
+      { lookup: tabelle({ ...PROD, "wegwerf-last.example.org": ["192.0.2.44"] }), ...OHNE_PROXY });
+    const l = gebundenerLookup(t);
+    await expect(new Promise((res, rej) => l("app.centric-dienstplanung.de", {}, (e, a) => (e ? rej(e) : res(a))))).rejects.toThrow(/nicht erlaubt/);
+    const kaputt = gebundenerLookup({ ...t, adressen: ["198.51.100.10"] });
+    await expect(new Promise((res, rej) => kaputt("wegwerf-last.example.org", {}, (e, a) => (e ? rej(e) : res(a))))).rejects.toThrow(/Produktion/);
+  });
+
+  it("netzClient nimmt kein selbst gebautes oder verändertes Ziel an (Review MITTEL, Selbstbestätigung)", async () => {
+    expect(() => netzClient({ ok: false, grund: "x" }, OHNE_PROXY)).toThrow();
+    expect(() => netzClient(ok("https://wegwerf-last.example.org", "wegwerf-last.example.org"), OHNE_PROXY)).toThrow(/zielAufloesen/);
+    expect(() => netzClient({ ok: true, basis: "https://wegwerf-x.example.org", host: "wegwerf-x.example.org", adressen: ["198.51.100.10"], produktion: [] }, OHNE_PROXY)).toThrow(/zielAufloesen/);
+    const t = await zielAufloesen(ok("https://wegwerf-last.example.org", "wegwerf-last.example.org"),
+      { lookup: tabelle({ ...PROD, "wegwerf-last.example.org": ["192.0.2.44"] }), ...OHNE_PROXY });
+    expect(Object.isFrozen(t) && Object.isFrozen(t.adressen)).toBe(true);
+    expect(() => { /** @type {any} */ (t.adressen).push("198.51.100.10"); }).toThrow();
+    expect(() => netzClient({ ...t }, OHNE_PROXY)).toThrow(/zielAufloesen/);
+  });
+});
+
+describe("W182 netzClient gegen einen eigenen Server auf 127.0.0.1", () => {
+  const gesehen = [];
+  const server = http.createServer((req, res) => {
+    gesehen.push({ url: req.url, von: req.socket.remoteAddress, host: req.headers.host });
+    if (req.url === "/api/umleitung") { res.writeHead(302, { location: "https://app.centric-dienstplanung.de/" }); res.end(); return; }
+    res.writeHead(200, { "content-type": "application/json" }); res.end('{"ok":true}');
+  });
+  const bereit = new Promise((r) => server.listen(0, "127.0.0.1", r));
+  afterAll(() => new Promise((r) => server.close(r)));
+
+  it("localhost wird über den gebundenen Lookup auf 127.0.0.1 verbunden; Pfade nur /api/… und /gesund; keine Umleitung", async () => {
+    await bereit;
+    const port = /** @type {any} */ (server.address()).port;
+    const t = await zielAufloesen(ok(`http://localhost:${port}`, `localhost:${port}`, { loopbackPorts: [port] }), OHNE_PROXY);
+    expect(t.ok).toBe(true);
+    expect(t.adressen).toEqual(["127.0.0.1"]);
+    const c = netzClient(t, OHNE_PROXY);
     const a = await c.ruf("/gesund");
     expect(a.status).toBe(200);
-    expect(rufe[0].url).toBe("http://127.0.0.1:3571/gesund");
-    expect(rufe[0].init.redirect).toBe("manual");
-    const b = await c.ruf("/api/bestand");
+    expect(a.d).toEqual({ ok: true });
+    const b = await c.ruf("/api/umleitung");
     expect(b.status).toBe(0);
     expect(b.fehler).toMatch(/Umleitung/);
     await expect(c.ruf("https://app.centric-dienstplanung.de/api/bestand")).rejects.toThrow();
     await expect(c.ruf("//app.centric-dienstplanung.de/api")).rejects.toThrow();
     await expect(c.ruf("/../x")).rejects.toThrow();
     await expect(c.ruf("/index.html")).rejects.toThrow();
-    expect(rufe.length).toBe(2);
+    expect(gesehen.map((g) => g.url)).toEqual(["/gesund", "/api/umleitung"]);
+    expect(gesehen.every((g) => g.von === "127.0.0.1" && g.host === `localhost:${port}`)).toBe(true);
+  });
+});
+
+describe("W182 netz-lauf: CLI und Codes-Datei", () => {
+  const tmp = mkdtempSync(path.join(tmpdir(), "w182-lastziel-"));
+  afterAll(() => rmSync(tmp, { recursive: true, force: true }));
+  const cli = (args, env = {}) => {
+    const sauber = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(https?|all)_proxy$|^node_use_env_proxy$|^node_options$/i.test(k)));
+    return spawnSync(process.execPath, ["werkzeug/last/netz-lauf.mjs", ...args], { cwd: WURZEL, encoding: "utf8", env: { ...sauber, ...env }, timeout: 30000 });
+  };
+
+  it("Produktion, Loopback ohne Option und Proxy-Umgebung: Exit 2, keine Anfrage", () => {
+    const p = cli(["--ziel=https://app.centric-dienstplanung.de", "--bestaetigung=app.centric-dienstplanung.de", "--codes=/dev/null"]);
+    expect(p.status).toBe(2);
+    expect(p.stderr).toMatch(/keine Anfrage gestellt.*Produktion/);
+    const l = cli(["--ziel=http://127.0.0.1:3571", "--bestaetigung=127.0.0.1:3571", "--codes=/dev/null"]);
+    expect(l.status).toBe(2);
+    expect(l.stderr).toMatch(/keine Anfrage gestellt.*Loopback/);
+    const x = cli(["--ziel=http://127.0.0.1:3571", "--bestaetigung=127.0.0.1:3571", "--loopback-port=3571", "--codes=/dev/null"], { HTTPS_PROXY: "http://proxy.invalid:3128" });
+    expect(x.status).toBe(2);
+    expect(x.stderr).toMatch(/keine Anfrage gestellt.*Proxy/);
+  });
+
+  it("eine kaputte Codes-Datei wird nicht als Ausschnitt ausgegeben (Review NIEDRIG)", () => {
+    const d = path.join(tmp, "kaputt.json");
+    writeFileSync(d, '{"raeume":{"wegwerf-gross":{"leitung":["LAST-GEHE-IMNI-SAUS"');
+    expect(() => codesLesen(d)).toThrow(/kein gültiges JSON/);
+    try { codesLesen(d); } catch (e) { expect(String(/** @type {any} */ (e).message)).not.toMatch(/LAST-|GEHE/); }
+    expect(() => codesLesen(path.join(tmp, "fehlt.json"))).toThrow(/nicht lesbar/);
   });
 });

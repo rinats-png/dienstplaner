@@ -8,7 +8,7 @@ import { spawn } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { einspielen, imRepo, zufallsCode, RAUM_GROSS, RAUM_B } from "../werkzeug/last/einspielen.mjs";
-import { zielPruefen, netzClient } from "../werkzeug/last/ziel.mjs";
+import { zielPruefen, zielAufloesen, netzClient } from "../werkzeug/last/ziel.mjs";
 import { l1, lesen } from "../werkzeug/last/netz-lauf.mjs";
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -70,7 +70,7 @@ describe("W182 einspielen + Netzclient über Loopback gegen server.mjs", () => {
   });
 
   it("der Netzclient meldet sich mit den Codes an, stempelt gleichzeitig ohne Verlust und liest den Bestand", async () => {
-    const c = netzClient(zielPruefen(`http://127.0.0.1:${PORT}`));
+    const c = netzClient(await zielAufloesen(zielPruefen(`http://127.0.0.1:${PORT}`, { bestaetigung: `127.0.0.1:${PORT}`, loopbackPorts: [PORT] })));
     const codes = JSON.parse(readFileSync(codesDatei, "utf8"));
     const r = await l1(c, RAUM_GROSS, codes.raeume[RAUM_GROSS], { parallel: 10, runden: 2 });
     expect(r.anmeldungOhneToken).toBe(0);
