@@ -13,6 +13,7 @@
      erst nach dem Wiederöffnen bzw. über die Korrekturrevision). Der Antrag bleibt offen — der Zeitablauf entscheidet nie.
    - Der Betreiberweg (/api/korrektur-betreiberfreigabe) ist für gewöhnliche Fälle gesperrt; es bleibt der Notweg
      „datenrettung“ mit längerer Begründung, einmal je Antrag, protokolliert, nur der eine Antrag (kein pauschaler Zugriff).
+     Er genehmigt nicht — nur Vermerk mit objektivem Kriterium (siehe unten, Nacharbeit Lücke 1).
 
    Rein; liest nur den Stand des Monatsabschlusses (Blattmodul, kein Schalter — den liest daten.mjs).
    ========================================================================== */
