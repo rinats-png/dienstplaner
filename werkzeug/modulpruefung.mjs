@@ -24,18 +24,23 @@
    Aufruf (Einzelheiten im Ablaufdokument):
      node werkzeug/modulpruefung.mjs --basis http://127.0.0.1:8888 [--zustand datei.json] [--behalten]
      node werkzeug/modulpruefung.mjs --basis URL --aufraeumen datei.json
-   Verwalterschlüssel (für den Betreiberzugang über /einrichten), W88 F14b (Entscheidung 04.12.2026 19:00):
-     --schluessel-stdin  liest ihn von stdin — am Terminal verdeckt (Rohmodus ohne Echo), sonst die erste Zeile
-                         einer Pipe bzw. eines Dateideskriptors. Er bleibt nur im Speicher dieses Prozesses:
-                         nie Argument, nie Umgebungsvariable, nie Ausgabe oder Zustandsdatei.
-     Gegen eine fremde Basis ist das der EINZIGE Weg; CENTRIC_ADMIN aus der Umgebung gilt nur lokal (127.0.0.1).
-   Umgebung: CENTRIC_ADMIN (nur lokal, s. o.); in production zusätzlich
-   CENTRIC_ZWEIFAKTOR_NACHWEIS (Nachweis des Verwalterfaktors, 15 Minuten). Fremde Basis (nicht 127.0.0.1/localhost):
-   MODULPRUEFUNG_BESTAETIGT=<Host der Basis-URL>. Aufräumen: MODULPRUEFUNG_BETREIBERCODE (ein Betreiberzugang des
-   Betreibers) und, falls dessen zweiter Faktor gilt, MODULPRUEFUNG_ZWEIFAKTOR (aktueller Code).
+   Verwalterschlüssel (für den Betreiberzugang über /einrichten), W88 F14b (Entscheidung 04.12.2026 19:00) und W191 F34
+   (Entscheidung 05.12.2026 11:00):
+     --schluessel-stdin  fragt verdeckt (werkzeug/verdeckte-eingabe.mjs) erst den Verwalterschlüssel, dann den aktuellen
+                         Code seines zweiten Faktors ab — am Terminal im Rohmodus ohne Echo, sonst die ersten zwei Zeilen
+                         einer Pipe bzw. eines Dateideskriptors. Der Code geht mit dem EINEN Aufruf von /einrichten hinaus
+                         (kein Nachweis, kein zweiter Aufruf). Beide bleiben nur im Speicher dieses Prozesses (Puffer
+                         überschrieben): nie Argument, URL, Umgebungsvariable, Ausgabe oder Zustandsdatei.
+     Gegen eine fremde Basis ist das der EINZIGE Weg; CENTRIC_ADMIN aus der Umgebung gilt nur lokal (127.0.0.1), ebenso
+     CENTRIC_ZWEIFAKTOR_NACHWEIS. Fremde Basis (nicht 127.0.0.1/localhost): MODULPRUEFUNG_BESTAETIGT=<Host der Basis-URL>.
+   Aufräumen: --zugang-stdin fragt Betreibercode und TOTP-Code verdeckt ab; MODULPRUEFUNG_BETREIBERCODE und
+   MODULPRUEFUNG_ZWEIFAKTOR aus der Umgebung nur lokal.
+   Am Ende sperrt der Lauf seinen eigenen Betreiberzugang und alle Zugänge in dessen Raum (F34: keine dauerhaft gültigen
+   privilegierten Zugangsdaten).
    Keine Codes, Token oder Schlüssel in Ausgabe oder Zustandsdatei — dort stehen nur Raumkennungen.
    ========================================================================== */
 import "./betreiber-faktor-vorlauf.mjs";
+import { verdecktLesen, ueberschreiben } from "./verdeckte-eingabe.mjs";
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
@@ -65,14 +70,47 @@ function sauber(s) {
 
 /* ------------------------------ Aufruf ---------------------------------- */
 
-function abbruch(code, text) {
-  console.error(`${NAME}: ABBRUCH — ${sauber(text)}`);
-  return new Promise(() => setTimeout(() => process.exit(code), 100));
+/* F34 (W191, Korrektur nach Review): Ist der Betreiberzugang der Prüfung einmal angelegt, sperrt ihn JEDER Ausgang —
+   regulär am Ende, bei einem Abbruch, einer Ausnahme, einem Netzfehler und bei Strg-C/SIGTERM. Genau ein Versuch, ohne
+   Schleife; misslingt er (oder gibt es noch keine Sitzung), sagt das Werkzeug ehrlich, dass der Zugang offen ist und
+   welcher Raum in der Betreiberkonsole zu sperren ist, und endet nicht mit 0. */
+const NOTSPERRE = { code: null, token: null, raum: null, /** @type {Promise<boolean>|null} */ ergebnis: null };
+/** @returns {Promise<boolean|null>} null: nichts angelegt; sonst ob die Sperre griff (einmalig, Ergebnis gemerkt) */
+function eigenenZugangSperren() {
+  if (!NOTSPERRE.code) return Promise.resolve(null);
+  if (!NOTSPERRE.ergebnis) NOTSPERRE.ergebnis = (async () => {
+    if (!NOTSPERRE.token) return false;
+    try {
+      const a = await fetch(new URL("/api/zugang-sperren", BASIS), { method: "POST", redirect: "manual",
+        headers: { authorization: `Bearer ${NOTSPERRE.token}`, "content-type": "application/json" },
+        body: JSON.stringify({ code: NOTSPERRE.code, alleDesBetriebs: true }), signal: AbortSignal.timeout(30000) });
+      await a.text().catch(() => "");
+      return a.status === 200;
+    } catch { return false; }
+  })();
+  return NOTSPERRE.ergebnis;
 }
+const sperrMeldung = (ok) => (ok
+  ? "Betreiberzugang der Prüfung gesperrt (samt den Zugängen seines Raums)."
+  : `FEHLGESCHLAGEN: Zugang offen — Raum ${NOTSPERRE.raum} in der Betreiberkonsole sperren (oder --aufraeumen).`);
+let ausgang = false;
+/** Einziger Ausgang außer dem regulären Ende: Sperre versuchen, melden, mit `code` (≠ 0) enden. */
+async function notausgang(code, text) {
+  if (ausgang) return new Promise(() => {});
+  ausgang = true;
+  if (text) console.error(`${NAME}: ABBRUCH — ${sauber(text)}`);
+  const ok = await eigenenZugangSperren();
+  if (ok !== null) console.error(`  ${sperrMeldung(ok)}`);
+  return new Promise(() => setTimeout(() => process.exit(code || 1), 100));
+}
+function abbruch(code, text) { return notausgang(code, text); }
+process.on("SIGINT", () => { void notausgang(130, "abgebrochen (Strg-C)"); });
+process.on("SIGTERM", () => { void notausgang(143, "beendet (SIGTERM)"); });
+process.on("uncaughtException", (f) => { void notausgang(1, `unerwarteter Fehler: ${(f && /** @type {any} */ (f).message) || f}`); });
 const argv = process.argv.slice(2);
 const arg = (n) => { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] : undefined; };
-const bekannt = new Set(["--basis", "--zustand", "--aufraeumen", "--behalten", "--schluessel-stdin"]);
-const OHNE_WERT = new Set(["--behalten", "--schluessel-stdin"]);
+const bekannt = new Set(["--basis", "--zustand", "--aufraeumen", "--behalten", "--schluessel-stdin", "--zugang-stdin"]);
+const OHNE_WERT = new Set(["--behalten", "--schluessel-stdin", "--zugang-stdin"]);
 for (let i = 0; i < argv.length; i++) {
   /* Den Wert eines unbekannten Arguments nie wiederholen: es könnte ein versehentlich übergebener Schlüssel sein (F14b). */
   if (!bekannt.has(argv[i])) await abbruch(2, `Unbekanntes Argument ${/^--[a-z-]{1,30}$/.test(argv[i]) ? argv[i] : "(Wert ausgeblendet)"}`);
@@ -84,6 +122,19 @@ const HOST = new URL(BASIS).hostname;
 const LOKAL = ["127.0.0.1", "localhost", "::1", "[::1]"].includes(HOST);
 if (!LOKAL && process.env.MODULPRUEFUNG_BESTAETIGT !== HOST)
   await abbruch(2, `Fremde Basis ${HOST}: nur mit MODULPRUEFUNG_BESTAETIGT=${HOST} (Betreiber, nach E-8).`);
+/* F34 (W191): Gegen eine fremde Basis kommen Nachweis, Betreibercode und TOTP-Code nie aus der Umgebung — nur verdeckt. */
+if (!LOKAL && process.env.CENTRIC_ZWEIFAKTOR_NACHWEIS)
+  await abbruch(2, "Gegen eine fremde Basis gilt kein Nachweis aus der Umgebung (F34). Erst unset CENTRIC_ZWEIFAKTOR_NACHWEIS; "
+    + "der Code des Verwalterfaktors wird mit --schluessel-stdin verdeckt abgefragt.");
+if (!LOKAL && (process.env.MODULPRUEFUNG_BETREIBERCODE || process.env.MODULPRUEFUNG_ZWEIFAKTOR))
+  await abbruch(2, "Gegen eine fremde Basis kommen Betreibercode und TOTP-Code nur verdeckt über --zugang-stdin (F34). "
+    + "Erst unset MODULPRUEFUNG_BETREIBERCODE MODULPRUEFUNG_ZWEIFAKTOR.");
+
+/** Verdeckt abfragen (F34); Strg-C bricht mit 130 ab. @param {string[]} fragen @returns {Promise<Buffer[]>} */
+async function verdeckt(fragen) {
+  try { return await verdecktLesen(fragen); }
+  catch (e) { if (e && e.code === 130) process.exit(130); throw e; }
+}
 
 /* -------------------------------- HTTP ---------------------------------- */
 
@@ -92,6 +143,7 @@ async function http(pfad, { methode = "GET", token = null, rumpf } = {}) {
   const url = new URL(pfad, BASIS);
   if (url.origin !== BASIS) await abbruch(2, "interner Fehler: fremdes Ziel");
   for (let versuch = 0; ; versuch++) {
+    if (ausgang) await new Promise(() => {});   // Notausgang läuft: der Hauptlauf schickt nichts mehr
     const a = await fetch(url, { method: methode, redirect: "manual",
       headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(rumpf !== undefined ? { "content-type": "application/json" } : {}) },
       body: rumpf === undefined ? undefined : JSON.stringify(rumpf) });
@@ -121,14 +173,35 @@ if (arg("--aufraeumen")) {
   if (!existsSync(datei)) await abbruch(2, "Zustandsdatei nicht gefunden.");
   const z = JSON.parse(readFileSync(datei, "utf8"));
   if (z.basis !== BASIS) await abbruch(2, `Die Zustandsdatei gehört zu ${z.basis}, nicht zu ${BASIS}.`);
-  const code = process.env.MODULPRUEFUNG_BETREIBERCODE;
-  if (!code) await abbruch(2, "MODULPRUEFUNG_BETREIBERCODE fehlt (Betreiberzugang zum Aufräumen).");
-  const a = await http("/api/anmelden", { methode: "POST", rumpf: { zugangscode: code,
-    ...(process.env.MODULPRUEFUNG_ZWEIFAKTOR ? { zweifaktor: process.env.MODULPRUEFUNG_ZWEIFAKTOR } : {}) } });
+  let code = process.env.MODULPRUEFUNG_BETREIBERCODE;
+  let zf = process.env.MODULPRUEFUNG_ZWEIFAKTOR;
+  if (argv.includes("--zugang-stdin")) {
+    /* F34: verdeckt — am Terminal ohne Echo, sonst zwei Zeilen von stdin. */
+    if (code || zf) await abbruch(2, "MODULPRUEFUNG_BETREIBERCODE/ZWEIFAKTOR gesetzt und --zugang-stdin angegeben: genau ein Weg.");
+    const [cb, tb] = await verdeckt(["Betreibercode (verdeckt, Enter beendet)", "TOTP-Code des Betreiberzugangs (verdeckt)"]);
+    code = cb.toString("utf8").trim(); zf = tb.toString("utf8").replace(/\s/g, "");
+    ueberschreiben(cb, tb);
+    merken(code); if (zf) geheim.add(zf);
+    /* Ohne Code würde die Anmeldung einen NEUEN Faktor einrichten (Vorlauf) — das ist hier nie gewollt. */
+    if (!zf) await abbruch(2, "TOTP-Code fehlt (zweite Abfrage bzw. zweite Zeile). Ohne ihn keine Anmeldung zum Aufräumen.");
+  }
+  if (!code) await abbruch(2, "Betreibercode fehlt (Betreiberzugang zum Aufräumen): verdeckt mit --zugang-stdin.");
+  const a = await http("/api/anmelden", { methode: "POST", rumpf: { zugangscode: code, ...(zf ? { zweifaktor: zf } : {}) } });
+  code = null; zf = null;
   const token = merken(a.d.token);
   if (a.status !== 200 || !token || a.d.rolle !== "betreiber") await abbruch(1, `Anmeldung des Betreibers: Status ${a.status}`);
   let offen = 0;
   for (const r of z.raeume) {
+    /* Nur Prüfräume (Review W191): Der Server muss bestätigen, dass ALLE Zugänge des Raums die Marke ZZ-MODULPRUEFUNG
+       tragen. Eine Kennung in der Zustandsdatei allein reicht nicht — sie könnte vertippt oder vertauscht sein. */
+    const u = await http(`/api/zugaenge-uebersicht?bestand=${encodeURIComponent(String(r.bestand))}`, { token });
+    const zg = u.status === 200 && Array.isArray(u.d.zugaenge) ? u.d.zugaenge : null;
+    if (zg && zg.length === 0) { console.log(`  gelöscht    ${r.bestand} (${r.paket}) — war schon weg (keine Zugänge)`); continue; }
+    if (!zg || !zg.every((x) => typeof x.name === "string" && x.name.startsWith(`${MARKE} `))) {
+      offen++;
+      console.log(`  OFFEN       ${r.bestand} (${r.paket}) — ${zg ? "kein Prüfraum (Zugänge ohne Marke " + MARKE + "), nicht gelöscht" : `Übersicht: Status ${u.status}`}`);
+      continue;
+    }
     const s = await raumLoeschen(token, r.bestand);
     const ok = s === 200 || s === 404;
     if (!ok) offen++;
@@ -140,39 +213,22 @@ if (arg("--aufraeumen")) {
   process.exit(offen ? 1 : 0);
 }
 
-/* Verwalterschlüssel (W88, F14b): verdeckt über stdin; CENTRIC_ADMIN aus der Umgebung nur gegen eine lokale Basis. */
-function schluesselLesen() {
-  const ein = process.stdin;
-  if (ein.isTTY) {
-    return new Promise((fertig) => {
-      let s = "";
-      process.stderr.write("Verwalterschlüssel (verdeckt, Eingabe endet mit Enter): ");
-      ein.setRawMode(true);
-      ein.resume();
-      const ende = (wert) => { ein.setRawMode(false); ein.pause(); ein.removeListener("data", zeichen); process.stderr.write("\n"); fertig(wert); };
-      const zeichen = (puffer) => {
-        for (const z of puffer.toString("utf8")) {
-          if (z === "\r" || z === "\n") return ende(s);
-          if (z === "\u0003" || z === "\u0004") { ende(""); return process.exit(130); }
-          if (z === "\u007f" || z === "\b") s = s.slice(0, -1); else if (z >= " ") s += z;
-        }
-      };
-      ein.on("data", zeichen);
-    });
-  }
-  return new Promise((fertig) => {
-    let s = "";
-    ein.setEncoding("utf8");
-    ein.on("data", (d) => { s += d; });
-    ein.on("end", () => fertig(s.split(/\r?\n/)[0]));
-  });
-}
+/* Verwalterschlüssel (W88, F14b) und Code seines zweiten Faktors (W191, F34): verdeckt (werkzeug/verdeckte-eingabe.mjs);
+   CENTRIC_ADMIN aus der Umgebung nur gegen eine lokale Basis. */
 let VERWALTUNG;
+/** Code des Verwalterfaktors (F34): geht mit dem einen Aufruf von /einrichten hinaus, danach verworfen. */
+let FAKTOR = "";
 if (argv.includes("--schluessel-stdin")) {
   if (process.env.CENTRIC_ADMIN) await abbruch(2, "CENTRIC_ADMIN ist gesetzt und --schluessel-stdin angegeben: genau ein Weg. Erst unset CENTRIC_ADMIN.");
-  VERWALTUNG = (await schluesselLesen()).trim();
+  const [kb, fb] = await verdeckt(["Verwalterschlüssel (verdeckt, Eingabe endet mit Enter)",
+    "Code des Verwalterfaktors (6 Ziffern, verdeckt; leer nur ohne eingerichteten Faktor)"]);
+  VERWALTUNG = kb.toString("utf8").trim();
+  FAKTOR = fb.toString("utf8").replace(/\s/g, "");
+  ueberschreiben(kb, fb);
   if (!VERWALTUNG) await abbruch(2, "Verwalterschlüssel leer (stdin).");
   geheim.add(VERWALTUNG);
+  if (FAKTOR) geheim.add(FAKTOR);
+  if (!LOKAL && !FAKTOR) await abbruch(2, "Code des Verwalterfaktors fehlt: gegen eine fremde Basis gehört er in die verdeckte Eingabe (zweite Abfrage bzw. zweite Zeile).");
 } else {
   VERWALTUNG = process.env.CENTRIC_ADMIN;
   if (VERWALTUNG && !LOKAL) await abbruch(2, `Gegen die fremde Basis ${HOST} kommt der Verwalterschlüssel nur verdeckt über --schluessel-stdin, nie als Umgebungsvariable (F14b). Erst unset CENTRIC_ADMIN.`);
@@ -267,8 +323,14 @@ const zustand = { basis: BASIS, angelegt: new Date().toISOString(), raeume: [], 
 const sichern = () => writeFileSync(ZUSTAND, JSON.stringify(zustand, null, 2));
 
 const e = await http("/einrichten", { methode: "POST", rumpf: { verwaltung: VERWALTUNG, name: `${MARKE} Betreiber`, bestand: "neu",
-  rolle: "betreiber", person: null, betrieb: 0 } });
-merken(e.d.zugangscode);
+  rolle: "betreiber", person: null, betrieb: 0, ...(FAKTOR ? { zweifaktor: FAKTOR } : {}) } });
+/* F34: Schlüssel und Code werden nicht mehr gebraucht (nur die Schwärzungsliste behält sie bis zum Prozessende). */
+VERWALTUNG = null; FAKTOR = "";
+const EIGENER_CODE = merken(e.d.zugangscode);
+/* Ab hier existiert ein gültiger Betreiberzugang: jeder Ausgang sperrt ihn (Notsperre oben). */
+if (e.status === 200 && EIGENER_CODE) Object.assign(NOTSPERRE, { code: EIGENER_CODE, raum: e.d.bestand || "(unbekannt)" });
+if (e.status === 401 && e.d && e.d.zweifaktor)
+  await abbruch(1, "Der Code des Verwalterfaktors wurde nicht angenommen (falsch, abgelaufen oder schon verwendet). Mit dem nächsten Code neu starten.");
 if (!vorab("Betreiberzugang der Prüfung angelegt (/einrichten, eigener neuer Raum)", e.status === 200 && !!e.d.zugangscode && !!e.d.bestand,
   `Status ${e.status} ${e.text}`)) await abbruch(1, "Ohne Betreiberzugang keine Prüfung.");
 zustand.eigenerRaum = e.d.bestand;
@@ -276,6 +338,7 @@ zustand.raeume.push({ paket: "ohne", bestand: e.d.bestand });
 sichern();
 const an = await http("/api/anmelden", { methode: "POST", rumpf: { zugangscode: e.d.zugangscode } });
 const BT = merken(an.d.token);
+if (BT) NOTSPERRE.token = BT;
 if (!vorab("Betreiber angemeldet (zweiter Faktor wie im Betrieb)", an.status === 200 && !!BT && an.d.rolle === "betreiber", `Status ${an.status}`))
   await abbruch(1, "Anmeldung des Betreibers gescheitert.");
 
@@ -467,7 +530,12 @@ if (!argv.includes("--behalten")) {
   console.log(`  Offen: ${rest.map((r) => `${r.bestand} (${r.paket})`).join(", ") || "nichts"} — der eigene Raum des Prüfbetreibers`
     + " samt Zugang wird mit --aufraeumen (Betreiberzugang) oder in der Betreiberkonsole gelöscht.");
 }
-await http("/api/abmelden", { methode: "POST", token: BT, rumpf: {} });
+/* F34 (W191): keine dauerhaft gültigen privilegierten Zugangsdaten. Der Lauf sperrt seinen eigenen Betreiberzugang und alle
+   Zugänge in dessen Raum (Prüfbetrieb „ohne“) in EINEM Aufruf; die Sitzungen enden damit. Der Raum selbst bleibt bis zum
+   Aufräumen (Betreiberkonsole oder --aufraeumen), ohne einen gültigen Zugang. */
+const gesperrt = (await eigenenZugangSperren()) === true;
+console.log(`\n  ${sperrMeldung(gesperrt)}`);
+if (!gesperrt) await http("/api/abmelden", { methode: "POST", token: BT, rumpf: {} }).catch(() => null);
 
 /* ------------------------------- Ausgabe -------------------------------- */
 
@@ -492,4 +560,4 @@ console.log(`Tabelle: bestanden ${zahl.bestanden} · fehlgeschlagen ${zahl.fehlg
 for (const id of MODULE) for (const p of PRUEFUNGEN) if (tabelle[id][p].ok === null) console.log(`  übersprungen: ${id} · ${p} — ${tabelle[id][p].gruende[0] || ""}`);
 for (const f of fehler) console.log(`  FEHLGESCHLAGEN: ${sauber(f)}`);
 console.log(`ERGEBNIS ${JSON.stringify({ bestanden: zahl.bestanden, fehlgeschlagen: zahl.fehlgeschlagen, uebersprungen: zahl.uebersprungen, vorbereitungFehlgeschlagen: vorFehl })}`);
-process.exit(zahl.fehlgeschlagen || vorFehl ? 1 : 0);
+process.exit(zahl.fehlgeschlagen || vorFehl || !gesperrt ? 1 : 0);

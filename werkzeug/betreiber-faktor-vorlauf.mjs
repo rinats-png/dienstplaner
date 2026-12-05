@@ -91,6 +91,9 @@ if (echtes && !globalThis.__betreiberFaktorVorlauf) {
         if (/^Bearer\s+/i.test(auth)) schluessel = auth.replace(/^Bearer\s+/i, "");
       }
       if (!schluessel) return echtes(url, opts);
+      /* W191 (F34): Bringt der Aufruf von /einrichten selbst einen Code des Verwalterfaktors mit (verdeckt vom Betreiber
+         eingegeben), greift der Vorlauf nicht ein — kein Einrichtungsversuch, kein Nachweis, nur dieser eine Aufruf. */
+      if (pfadTeil === "/einrichten" && typeof opts.body === "string" && /"zweifaktor":"/.test(opts.body)) return echtes(url, opts);
       const mit = (st) => ({ ...opts, headers: kopfMit(opts, { "x-centric-zweifaktor-nachweis": st.nachweis }) });
       /* Gleich zu Beginn einrichten (kein Probeaufruf): /einrichten ist insgesamt auf 20 Aufrufe je 10 Minuten
          begrenzt, und die Prüfläufe brauchen davon fast alle. */
