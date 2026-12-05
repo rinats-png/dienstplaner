@@ -183,10 +183,9 @@ const loeschbar = (v) => v.status === "entwurf" && !v.aktiviertAm;
 function VorgabenInnen({ sitz, akt, lesend }) {
   const m = sitz.mandant;
   const liste = Array.isArray(m.vorgaben) ? m.vorgaben : [];
-  const tarif = vorgabenTarifHeute(m); /* W89: Tarif des laufenden Monats, gleiche Quelle wie der Server */
-  const grenze = vorgabenGrenze(tarif);
+  const grenze = vorgabenGrenze(vorgabenTarifHeute(m)); /* W89: Tarif des laufenden Monats, gleiche Quelle wie der Server */
   /* W192 (Nachbesserung): Enterprise zählt wie der Server gleichzeitig wirksame Vorgaben; Basis und Business alle aktiven. */
-  const nachWirkung = vorgabenZaehltWirksam(tarif);
+  const nachWirkung = vorgabenZaehltWirksam(vorgabenTarifHeute(m));
   const aktiv = nachWirkung ? vorgabenWirksamAnzahl(liste) : aktiveVorgaben(liste).length;
   const [bearbeite, setBearbeite] = useState(null);
   const [test, setTest] = useState({});
