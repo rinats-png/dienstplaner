@@ -1520,7 +1520,7 @@ function AppInnen() {
       }
       upd(spiegeln);
     };
-    modulstandBeobachten(serverstandNachladen);
+    modulstandBeobachten(serverstandNachladen, undefined, melde);
     const stempelUebernehmen = async (pid, eintraege) => {
       if (!eintraege.length) return;
       /* Gab es danach nichts Ungespeichertes, ist der lokale Stand der

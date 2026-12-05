@@ -71,6 +71,17 @@ let gespeichertBeobachter = null;
 /** @param {null | ((bestand: any) => void)} fn */
 export function beiGespeichert(fn) { gespeichertBeobachter = typeof fn === "function" ? fn : null; }
 const gespeichertMelden = (b) => { if (gespeichertBeobachter) { try { gespeichertBeobachter(b); } catch { /* egal */ } } };
+/* W188 X1: Der Server hat beim Speichern Plandaten jenseits der Plandatenfrist nicht übernommen (200 mit `fristVerworfen` und
+   `hinweis`). Genau ein Beobachter (src/app/modulstand.js): Meldung zeigen und den gespeicherten Stand nachladen. */
+let speicherhinweisBeobachter = null;
+/** @param {null | ((h: { fristVerworfen: number, hinweis: string }) => void)} fn */
+export function beiSpeicherhinweis(fn) { speicherhinweisBeobachter = typeof fn === "function" ? fn : null; }
+/** @param {any} daten Antwortrumpf eines gelungenen Speicherns */
+const speicherhinweisMelden = (daten) => {
+  const n = daten && typeof daten.fristVerworfen === "number" && daten.fristVerworfen > 0 ? daten.fristVerworfen : 0;
+  if (!n || !speicherhinweisBeobachter) return;
+  try { speicherhinweisBeobachter({ fristVerworfen: n, hinweis: typeof daten.hinweis === "string" ? daten.hinweis : "" }); } catch { /* Anzeige */ }
+};
 let name = null;
 let zugang = null;         // Rolle, Person und Betrieb aus dem Zugangscode
 
@@ -1297,6 +1308,7 @@ async function teilwegSchreiben(auftrag, beimSchliessen, vollGewuenscht, abbruch
       if (vorSitzungsende && fuerTeil && token === fuerTeil && vorSitzungsende.fuer === fuerTeil) vorSitzungsende = null;
       if (auftrag.onGespeichert) { try { auftrag.onGespeichert(r.gesendet || auftrag.bestand); } catch { /* egal */ } }
       gespeichertMelden(r.gesendet || auftrag.bestand);
+      speicherhinweisMelden(r.antwort && r.antwort.daten);
       return { weiter: false, status: 200 };
     case "nichts":
       if (typeof r.grund === "string" && r.grund.endsWith("-beim-schliessen")) { if (!offen) offen = auftrag; }
@@ -1554,6 +1566,7 @@ async function schreibenAusfuehren(beimSchliessen) {
     if (auftrag.onServerstand && daten.vertragsstand) { try { auftrag.onServerstand(daten.vertragsstand); } catch { /* egal */ } }
     if (auftrag.onGespeichert) { try { auftrag.onGespeichert(auftrag.bestand); } catch { /* egal */ } }
     gespeichertMelden(auftrag.bestand);
+    speicherhinweisMelden(daten);
   } catch (e) {
     const art = fehlerart(e, status);
     /* Der Auftrag bleibt liegen, damit er sich wiederholen lässt. */

@@ -245,7 +245,7 @@ export async function teilSpeichern(teil, o) {
       if (z.konflikte.length) return mit({ teil: z, ergebnis: "konflikt" });
       continue;
     }
-    if (e.ergebnis === "gespeichert") return mit({ teil: z, ergebnis: "gespeichert", gesendet: bestand });
+    if (e.ergebnis === "gespeichert") return mit({ teil: z, ergebnis: "gespeichert", gesendet: bestand, antwort: a });   // W188 X1: fristVerworfen
     if (e.ergebnis === "konflikt" || e.ergebnis === "neuLaden") return mit({ teil: z, ergebnis: e.ergebnis });
     if (e.ergebnis === "voll") return vorbereiten("zu-gross", e.meldung);
     if (e.ergebnis === "neuAufsetzen") {
