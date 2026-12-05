@@ -257,12 +257,33 @@ describe("W183 (a) HTTP: Löschlauf der Leitung", { timeout: 180000 }, () => {
     expect(m.monatsabschluss[OKT]).toEqual(vorher.monatsabschluss[OKT]);
   });
 
-  it("ohne Schalter: wie bisher nicht ausführbar, nichts geändert", async () => {
+  /* W184 (Hinweis des Koordinators): Ohne Schalter scheitert die Bestätigung an 403 STEMPEL_UNVERAENDERLICH, wie die
+     Vorschau ankündigt — unverändert wie heute. Mit Schalter löst sich das auf (Fall oben und der nächste). */
+  it("ohne Schalter: Vorschau gesperrt, Bestätigung 403 STEMPEL_UNVERAENDERLICH, nichts geändert", async () => {
     const { raum, token, vorher } = await raumMit();
     const v = await anfrage("/api/loeschlauf", { methode: "POST", token, rumpf: { vorschau: true } });
     expect(v.status).toBe(200);
     expect(String(v.warnung)).toContain("Gesperrt");
+    const a = await anfrage("/api/loeschlauf", { methode: "POST", token, rumpf: { bestaetigt: v.kennung } });
+    expect(a.status, JSON.stringify(a).slice(0, 300)).toBe(403);
+    expect(a.code).toBe("STEMPEL_UNVERAENDERLICH");
     expect(await gespeichert(raum)).toEqual(vorher);
+  });
+
+  it("W184 mit Schalter: dieselbe Bestätigung gelingt, Standortfelder weg, Stempelzeiten und Ist-Zeiten unverändert", async () => {
+    process.env[SCHALTER] = "true";
+    const { raum, token, vorher } = await raumMit();
+    const v = await anfrage("/api/loeschlauf", { methode: "POST", token, rumpf: { vorschau: true } });
+    const a = await anfrage("/api/loeschlauf", { methode: "POST", token, rumpf: { bestaetigt: v.kennung } });
+    expect(a.status, JSON.stringify(a).slice(0, 300)).toBe(200);
+    expect(a.code).toBeUndefined();
+    const m = await gespeichert(raum);
+    const alt = vorher.einstempeln[K], neu = m.einstempeln[K];
+    for (const f of ["start", "startAm", "ende", "endeAm", "quelle", "markierungen"]) expect(neu[f], f).toEqual(alt[f]);
+    expect({ start: neu.abschnitt2.start, ende: neu.abschnitt2.ende }).toEqual({ start: alt.abschnitt2.start, ende: alt.abschnitt2.ende });
+    for (const f of AUF.STANDORT_FELDER) { expect(neu).not.toHaveProperty(f); expect(neu.abschnitt2).not.toHaveProperty(f); }
+    expect(m.erfassung).toEqual(vorher.erfassung);
+    expect(m.istEingefroren).toEqual(vorher.istEingefroren);
   });
 
   it("T-a6: über das Speichern lassen sich Standortfelder nicht löschen und der Prüfvermerk nicht setzen (403)", async () => {
