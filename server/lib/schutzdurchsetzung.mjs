@@ -324,7 +324,7 @@ export function fachpruefungUebermittlung(altM, neuM, heute = heuteBerlin(), opt
  * @param {any} altM
  * @param {any} neuM
  * @param {string} [heute]
- * @param {{ imBereich?: (personId: any, tag: string) => boolean, budgetMs?: number, bericht?: boolean }} [opt]
+ * @param {{ imBereich?: (personId: any, tag: string) => boolean, budgetMs?: number, bericht?: boolean, nachtraege?: any[] }} [opt]
  * @returns {Promise<null | Fachergebnis>}
  */
 export async function fachpruefungUebermittlungAsync(altM, neuM, heute = heuteBerlin(), opt = {}) {
@@ -468,7 +468,7 @@ function sammelDeckt(b, p, d, regel) {
  * @param {any} neuM
  * @param {string} heute
  * @param {{ mittelbar: boolean, personen: number, geprueft: number, blockMs: number }} zaehler
- * @param {{ imBereich?: (personId: any, tag: string) => boolean, bericht?: boolean }} opt
+ * @param {{ imBereich?: (personId: any, tag: string) => boolean, bericht?: boolean, nachtraege?: any[] }} opt
  * @returns {Generator<void, null | Fachergebnis, void>}
  */
 function* pruefen(altM, neuM, heute, zaehler, opt, ausgabe = { konflikte: [] }) {
@@ -534,6 +534,23 @@ function* pruefen(altM, neuM, heute, zaehler, opt, ausgabe = { konflikte: [] }) 
         const [pid, tag] = String(k).split("|");
         if (!TAG.test(tag || "") || tag >= heute) continue;
         einteilungen.push({ pid, tag, wert: altAbw[k] });
+      }
+      /* W189 (Opus-Korrektur, Umgehung in zwei Schritten): erst die vergangene Abweichung umschreiben, dann die Dienstart
+         löschen. Ein gespeicherter Stand trägt den alten Wert nur im Nachtragsprotokoll (`planNachtraege`, nur vom Server
+         geschrieben, lib/plan-nachtrag.mjs; entsteht nur mit CENTRIC_PLAN_NACHTRAG). Seine Einträge zu vergangenen Tagen
+         zählen als Bezug (alt und neu). Der Aufrufer reicht es aus dem GESPEICHERTEN Betrieb herein (opt.nachtraege; die
+         Sicht der Rolle trägt es nicht). Ohne Schalter gibt es keinen manipulationsfesten früheren Stand im Bestand —
+         dokumentiert in docs/acc45/F31-DIENSTART-ARCHIV.md. */
+      const gesehen = new Set(einteilungen.map((e) => `${e.pid}|${e.tag}`));
+      for (const e of liste(opt.nachtraege)) {
+        if (zeitUm()) { yield; weiter(); }
+        if (!istObjekt(e) || typeof e.k !== "string") continue;
+        const [pid, tag] = e.k.split("|");
+        if (!TAG.test(tag || "") || tag >= heute || gesehen.has(`${pid}|${tag}`)) continue;
+        const wert = [e.alt, e.neu].find((w) => typeof w === "string" && weg.has(w));
+        if (wert === undefined) continue;
+        gesehen.add(`${pid}|${tag}`);
+        einteilungen.push({ pid, tag, wert });
       }
       einteilungen.sort((a, b) => ((a.tag >= heute) !== (b.tag >= heute) ? (a.tag >= heute ? -1 : 1)
         : a.tag >= heute ? a.tag.localeCompare(b.tag) || a.pid.localeCompare(b.pid) : b.tag.localeCompare(a.tag) || a.pid.localeCompare(b.pid)));

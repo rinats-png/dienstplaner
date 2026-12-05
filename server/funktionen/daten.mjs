@@ -2471,7 +2471,11 @@ async function behandeln(req, context, ctx) {
             const sb = strukturBremse(`${s.bestand}|${offen.mandantId}`);
             if (!sb.frei) return zuVielAntwort(sb.wartet);
           }
-          const fach = await fachpruefungUebermittlungAsync(offen.alt, offen.neu, undefined, { imBereich: offen.imBereich });
+          /* W189 (Opus-Korrektur): das gespeicherte Nachtragsprotokoll zählt beim Löschen einer Dienstart als vergangener Bezug. */
+          const gespeichertN = jetzt && jetzt.bestand && Array.isArray(jetzt.bestand.mandanten)
+            ? jetzt.bestand.mandanten.find((y) => y && String(y.id) === String(offen.mandantId)) : null;
+          const fach = await fachpruefungUebermittlungAsync(offen.alt, offen.neu, undefined, { imBereich: offen.imBereich,
+            ...(gespeichertN && Array.isArray(gespeichertN[NACHTRAG_FELD]) ? { nachtraege: gespeichertN[NACHTRAG_FELD] } : {}) });
           if (letzteLaufzeit && (letzteLaufzeit.mittelbar || letzteLaufzeit.ms >= 300))
             console.log(`[schutzdurchsetzung] ${letzteLaufzeit.ms} ms (längster Block ${letzteLaufzeit.blockMs} ms), ${letzteLaufzeit.personen} Personen, ${letzteLaufzeit.geprueft} Einteilungen geprüft`);
           if (fach && fach.zeitbudget) {

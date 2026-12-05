@@ -42,7 +42,10 @@ import { fachpruefungUebermittlungAsync } from "../schutzdurchsetzung.mjs";
 import { pruefeGestalt, personenAngleichen, uebergabenAngleichen } from "../gestalt.mjs";
 import { bestandStandorteFehler, bestandDienstartOrtFehler } from "../geo.mjs";
 import { BETRIEB_MODELL, ZUORDNUNG_FELD, MODELLE_FELD, SCHICHTMODELL_GRENZEN, pruefeZuordnungen, pruefeModelle, geaenderteZeitraeume,
-  historischeSperre, modellVerzeichnis, plusTage, gueltigesDatum, modellKuerzungFehlerBestand, schichtzuordnungProtokollZeilen } from "../schichtzuordnung.mjs";
+  historischeSperre, modellVerzeichnis, plusTage, gueltigesDatum, modellKuerzungFehlerBestand, schichtzuordnungProtokollZeilen,
+  modelleMitDienstartBetrieb } from "../schichtzuordnung.mjs";
+import { archivFehler } from "../dienstart-archiv.mjs";
+import { heuteBerlin } from "../zeiterfassung.mjs";
 import { erledigtSchluessel, ERLEDIGT_FRIST_MS } from "./uebernahme.mjs";
 
 export const AKTIONEN = Object.freeze(["uebernehmen", "ueberspringen", "klaeren"]);
@@ -363,6 +366,14 @@ export function schichtUebernehmen({ store, sitzung, vorgang, bestaetigung, mome
       return nein(500, "INTERNE_PRUEFUNG", "Die Übernahme wurde aus Sicherheitsgründen nicht ausgeführt. Es wurde nichts geändert.");
     }
     if (modellKuerzungFehlerBestand(zuSchreiben, jetzt.bestand)) return nein(422, "MODELL_UNGUELTIG", "Ein Schichtmodell ist ungültig. Es wurde nichts geändert.");
+    /* W189 (F31, Opus-Korrektur): dieselbe Archivprüfung wie PUT /api/bestand — ein importiertes Modell nimmt keine archivierte
+       Dienstart auf. Die Absage nennt keine Modellnamen (Datenschutz des Imports): nur Code und allgemeiner Text. */
+    const heuteA = heuteBerlin();
+    const archiv = archivFehler(zuSchreiben, jetzt.bestand, heuteA, { modelleMit: (/** @type {any} */ x, /** @type {any} */ id) => modelleMitDienstartBetrieb(x, id, heuteA) });
+    if (archiv) {
+      await protokolliere("abgewiesen", "Archivierte Dienstart");
+      return nein(409, archiv.code, "Ein Schichtmodell nennt eine archivierte Dienstart. Es wurde nichts geändert.");
+    }
     if (bestandStandorteFehler(jetzt.bestand, zuSchreiben) || bestandDienstartOrtFehler(jetzt.bestand, zuSchreiben))
       return nein(422, "STANDORT_UNGUELTIG", "Eine Standortangabe ist ungültig. Es wurde nichts geändert.");
     /* E-3: betriebliche Arbeitszeitgrenzen (unverändert blockiert nie; die Übernahme ändert sie nicht). */

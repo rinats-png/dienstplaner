@@ -20,6 +20,13 @@ Jetzt zählen für vergangene Tage auch die Bezüge des **alten** Stands. Künft
 
 Tests: `pruefungen/w167-dienstart-loeschen.test.js` (Voll-PUT und Teilweg).
 
+**Umgehung in zwei Schritten (Opus-Prüfung):** erst die vergangene Abweichung umschreiben (Speichervorgang 1), dann die Dienstart löschen (Speichervorgang 2). Geprüft, ob sich das aus gespeicherten vergangenen Abweichungen früherer Stände sauber verhindern lässt:
+
+- **Ohne Schalter: nicht sauber.** Der Bestand trägt keinen manipulationsfesten früheren Stand offener Monate. `planstaende` (Abbild zur Freigabe) darf dieselbe Rolle (plan.publish) ändern und fehlt für nicht freigegebene Monate; `aenderungen` entstehen nur für Änderungen mit Vorlauf und werden gekürzt; frühere Versionen liegen nur in Sicherungen. Abgeschlossene Monate sind nicht betroffen: Dort bleibt die Zelle ohnehin stehen (Korrekturrevision). Die Lücke bleibt ohne Schalter bestehen.
+- **Mit `CENTRIC_PLAN_NACHTRAG`: geschlossen.** Schritt 1 braucht einen Plan-Nachtrag; der alte Wert steht im Nachtragsprotokoll (`planNachtraege`, nur vom Server geschrieben). `schutzdurchsetzung.mjs` (Abschnitt 0) zählt Einträge zu vergangenen Tagen (alt und neu) als Bezug; `daten.mjs` reicht das Protokoll aus dem **gespeicherten** Betrieb herein (`opt.nachtraege`). Das Löschen antwortet 403 `DIENSTART_VERWENDET` mit `archivierbar: true`. Gestern und heute sind keine Nachtragstage; dort hilft die Prüfung des alten Stands nur im selben Speichervorgang.
+
+Test: `pruefungen/w189-plan-nachtrag.test.js`, „Umgehung in zwei Schritten“.
+
 ### Plan-Nachtrag (dunkel hinter `CENTRIC_PLAN_NACHTRAG`, Vorgabe aus)
 
 Bibliothek: `server/lib/plan-nachtrag.mjs`. Durchsetzung in `server/funktionen/daten.mjs`, nach der Rechtezusammenführung (gegen das, was wirklich gespeichert würde; eine gekürzte Sicht erscheint so nicht als Löschung).
@@ -50,6 +57,8 @@ Tests: `pruefungen/w189-plan-nachtrag.test.js`.
 
 **Offen:** Die Oberfläche für (b) fehlt noch. Gemeint ist ein Grundfeld, wenn der Server mit `ABWEICHUNG_VERGANGEN` antwortet; es ist nicht an einen Oberflächenschalter gekoppelt.
 
+**Offen vor der Aktivierung von `CENTRIC_PLAN_NACHTRAG` (Datenschutz):** Das Nachtragsprotokoll `planNachtraege` trägt Personenbezug (Schlüssel „Person|Tag“, `von` als Kennung der handelnden Person, alter und neuer Dienst, Freitext `grund`). Es ist noch **nicht** im Löschlauf und in der Aufbewahrung (`server/lib/aufbewahrung.mjs`: Frist der Plandaten wie `aenderungen`, mit Zählung im Bericht), nicht in der Auskunft (`server/lib/auskunft.mjs`: Einträge zur Person; `von` einer anderen Person nur als Rolle) und nicht im kontrollierten Löschweg bzw. bei der Löschung einer Person (`raumloeschung.mjs`, F23-Kategorien). Diese drei Wege sind vor dem Einschalten nachzuziehen; bis dahin entsteht das Feld nicht (Schalter aus). Die Kappung auf 2000 Einträge ist keine Löschfrist.
+
 ## (a) Archivierung (ohne Schalter, rein additiv; Betreiber bestätigt)
 
 Server: `server/lib/dienstart-archiv.mjs`. Durchsetzung in `server/funktionen/daten.mjs` (nach der Rechtezusammenführung, Voll-PUT und Teilweg) und in `server/lib/schutzdurchsetzung.mjs` (jede neue Einteilung, auf allen Wegen, die dort prüfen).
@@ -62,6 +71,7 @@ Server: `server/lib/dienstart-archiv.mjs`. Durchsetzung in `server/funktionen/da
 - **Verlauf:** `archivVerlauf` (`aktion` archiviert/reaktiviert, `am`, `von`) setzt nur der Server.
   - Der übermittelte Verlauf zählt nicht.
   - Jede Änderung von `archiviert` hängt einen Eintrag an, auch die Reaktivierung.
+  - Ausgeliefert nur an Rollen mit `org.edit` oder `pattern.edit` (Leitung, Planung, Kundenrolle; `rechte.mjs` `bestandFuerRolle` → `archivVerlaufOhne`). Beschäftigte, Betriebsrat und Schichtverantwortung sehen `archiviert`, aber nicht wer wann (`von` ist eine Personenkennung).
 - **Sperren** (409 `DIENSTART_ARCHIVIERT`):
   - Archivieren, solange die Dienstart in der Schichtfolge steht oder ab heute eingeteilt ist („Erst umplanen, dann archivieren“).
   - Eine neue oder geänderte Einteilung mit einer archivierten Dienstart.
@@ -74,6 +84,7 @@ Server: `server/lib/dienstart-archiv.mjs`. Durchsetzung in `server/funktionen/da
   - Pinsel im Einsatzplan, Mehrfacheintrag und Selbstplanung bieten archivierte Dienstarten nicht an (`src/lib/dienstart-archiv.js`).
   - Historische Anzeigen (Einsatzplan-Zelle, Meine Schichten, Wochenliste) nennen den Namen mit dem Zusatz „(archiviert)“.
   - Die Löschmeldung verweist auf das Archivieren.
+- **Import (Schichtzyklus):** Die Übernahme (`server/lib/import/schichtuebernahme.mjs`) prüft seit der Opus-Prüfung ebenfalls `archivFehler`; ein importiertes Modell mit einer archivierten Dienstart wird mit 409 `DIENSTART_ARCHIVIERT` abgewiesen, ohne Modellnamen in der Antwort. Test: `pruefungen/import-schichtzyklus-uebernahme.test.js` („W189“).
 - **Noch offen:**
   - Vorschläge des Planers mit einer archivierten Dienstart scheitern erst bei der Übernahme (Schutzdurchsetzung).
 

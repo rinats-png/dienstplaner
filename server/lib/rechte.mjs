@@ -14,6 +14,7 @@
    erlaubt, niemals mehr.
    ========================================================================== */
 
+import { archivVerlaufOhne } from "./dienstart-archiv.mjs";
 import { GEO_MODUS_TEXT } from "./geo.mjs";
 import { erfassungZusammen, heuteBerlin } from "./zeiterfassung.mjs";
 import { abschlussAusGespeichert } from "./monatsabschluss.mjs";
@@ -754,7 +755,11 @@ export function bestandFuerRolle(bestand, sitzung) {
   const berichtigt = modulBerichtigungAn();
   const quelle = berichtigt ? bestandMitBerichtigungen(bestand) : bestand;
   const kern = ohneBetriebsSession(bestandFuerRolleKern(ohneBetriebsSession(quelle), sitzung));
-  const aus = berichtigt ? berichtigungenAnhaengen(kern, bestand, sitzung) : kern;
+  const mitB = berichtigt ? berichtigungenAnhaengen(kern, bestand, sitzung) : kern;
+  /* W189 (Opus-Korrektur): der Archivverlauf der Dienstarten (Personenkennung `von`) nur für org.edit/pattern.edit. */
+  /* Unbekannte Rolle: mitB ist null (fail-closed) — darf() wird dann nicht gefragt. */
+  const aus = !mitB || typeof mitB !== "object" || (sitzung && sitzungsRolleBekannt(sitzung.rolle)
+    && (darf(sitzung.rolle, "org.edit") || darf(sitzung.rolle, "pattern.edit"))) ? mitB : archivVerlaufOhne(mitB);
   return aus && typeof aus === "object" && !Array.isArray(aus) ? { ...aus, session: null } : aus;
 }
 

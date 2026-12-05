@@ -113,3 +113,25 @@ export function archivFehler(bestand, vorher, heute, o = {}) {
   }
   return null;
 }
+
+/**
+ * W189 (Opus-Korrektur): `archivVerlauf` trägt Personenkennungen (`von`) — nur Rollen mit org.edit oder pattern.edit lesen ihn
+ * (rechte.mjs bestandFuerRolle). Für alle anderen: dieselbe Sicht ohne das Feld (Kopien, die Eingabe bleibt unberührt);
+ * `archiviert` bleibt (Anzeige „archiviert“). Gespeichert wird nichts anders: archivAngleichen nimmt den Verlauf immer aus dem
+ * gespeicherten Stand.
+ * @param {any} sicht Bestand in der Sicht einer Rolle
+ */
+export function archivVerlaufOhne(sicht) {
+  if (!objekt(sicht) || !Array.isArray(sicht.mandanten)) return sicht;
+  let geaendert = false;
+  const mandanten = sicht.mandanten.map((/** @type {any} */ m) => {
+    if (!objekt(m) || !Array.isArray(m.dienstarten) || !m.dienstarten.some((/** @type {any} */ d) => objekt(d) && "archivVerlauf" in d)) return m;
+    geaendert = true;
+    return { ...m, dienstarten: m.dienstarten.map((/** @type {any} */ d) => {
+      if (!objekt(d) || !("archivVerlauf" in d)) return d;
+      const { archivVerlauf: _v, ...rest } = d; // eslint-disable-line no-unused-vars
+      return rest;
+    }) };
+  });
+  return geaendert ? { ...sicht, mandanten } : sicht;
+}

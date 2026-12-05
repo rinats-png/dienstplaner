@@ -208,6 +208,24 @@ describe("W189: Schreibwege mit Schalter an", () => {
     expect(ma.status).toBe(200);
     expect(ma.bestand.mandanten[0][NACHTRAG_FELD]).toBeUndefined();
   });
+  /* Opus-Korrektur (Umgehung in zwei Schritten): erst die vergangene Abweichung umschreiben, dann die Dienstart löschen. Mit
+     Schalter steht der alte Wert im Nachtragsprotokoll (nur vom Server geschrieben) — er zählt als vergangener Bezug. */
+  it("Umgehung in zwei Schritten: Bezug im Nachtragsprotokoll sperrt das Löschen der Dienstart (archivierbar)", async () => {
+    const { raum, token } = await neuerRaum();
+    const VOR5 = plusTage(HEUTE, -5);                                          // ohne Nachbarn (Ruhezeit), vor gestern
+    expect((await put(token.LT, (m) => { m.abweichungen[`m0|${VOR5}`] = "N"; }, { nachtrag: { [`m0|${VOR5}`]: "Nacht nachgetragen" } })).status).toBe(200);
+    expect((await put(token.LT, (m) => { m.abweichungen[`m0|${VOR5}`] = "-"; }, { nachtrag: { [`m0|${VOR5}`]: "doch frei" } })).status).toBe(200);
+    expect(Object.values((await gespeichert(raum)).mandanten[0].abweichungen)).not.toContain("N");
+    expect((await gespeichert(raum)).mandanten[0][NACHTRAG_FELD]).toHaveLength(2);
+    const vorher = await gespeichert(raum);
+    const a = await put(token.LT, (m) => { m.dienstarten = m.dienstarten.filter((d) => d.id !== "N"); });
+    expect(a.status, JSON.stringify(a).slice(0, 300)).toBe(403);
+    expect(a.code).toBe("DIENSTART_VERWENDET");
+    expect(a.archivierbar).toBe(true);
+    expect(a.bezuege).toContainEqual({ art: "einteilung", personId: "m0", tag: VOR5 });
+    expect(await gespeichert(raum)).toEqual(vorher);
+    expect((await put(token.LT, (m) => { m.dienstarten.find((d) => d.id === "N").archiviert = true; })).status).toBe(200);
+  });
   it("das Nachtragsprotokoll kann kein Client schreiben, ändern oder leeren", async () => {
     const { raum, token } = await neuerRaum();
     await put(token.LT, (m) => { m.abweichungen[`m0|${VORGESTERN}`] = "-"; }, { nachtrag: { [`m0|${VORGESTERN}`]: "echt" } });
@@ -341,6 +359,35 @@ describe("W189 (a): Dienstart archivieren und reaktivieren", () => {
     /* Beschäftigte schreiben Dienstarten nicht: die Zusammenführung verwirft die Änderung (200 ohne Wirkung) oder weist ab. */
     expect([200, 403]).toContain(ma.status);
     expect(da((await gespeichert(raum)).mandanten[0], "F")).toEqual(da(vorher.mandanten[0], "F"));
+  });
+  /* Opus-Korrektur: archivVerlauf trägt Personenkennungen (`von`) — nur Rollen mit org.edit/pattern.edit lesen ihn; die übrigen
+     sehen weiter `archiviert` (Anzeige „archiviert“), aber nicht wer wann. Gespeichert bleibt der Verlauf unverändert. */
+  it("archivVerlauf nur für org.edit/pattern.edit: Leitung und Planung ja; Beschäftigte, Betriebsrat, Schichtverantwortung nein", async () => {
+    const { raum, token } = await neuerRaum();
+    await put(token.LT, (m) => { da(m, "F").archiviert = true; });
+    const br = (await sitzungAnlegen({ bestand: raum, name: "BR", rolle: "betriebsrat", person: null, betrieb: 0, mandantId: "m1", einheit: "ALLE" },
+      2 * 3600 * 1000)).token;
+    for (const [k, t] of [["LT", token.LT], ["PL", token.PL]]) {
+      const g = await anfrage("/api/bestand", { token: t });
+      expect(da(g.bestand.mandanten[0], "F").archivVerlauf, k).toHaveLength(1);
+    }
+    for (const [k, t] of [["MA", token.MA], ["BR", br]]) {
+      const g = await anfrage("/api/bestand", { token: t });
+      expect(g.status, k).toBe(200);
+      const f = da(g.bestand.mandanten[0], "F");
+      expect(f.archiviert, k).toBe(true);
+      expect(f, k).not.toHaveProperty("archivVerlauf");
+      expect(JSON.stringify(g.bestand.mandanten[0].dienstarten), k).not.toContain("archivVerlauf");
+    }
+    const { bestandFuerAntwort } = await import("../server/lib/rechte.mjs");
+    const roh = await gespeichert(raum);
+    roh.mandanten[0].personen.push(person("s1", "subplaner", "e1"));
+    const sv = bestandFuerAntwort(kopie(roh), { rolle: "subplaner", person: "s1", betrieb: 0, mandantId: "m1", einheit: "e1" });
+    expect(JSON.stringify(sv.mandanten[0].dienstarten)).not.toContain("archivVerlauf");
+    expect(da(roh.mandanten[0], "F").archivVerlauf).toHaveLength(1);              // gespeichert unverändert
+    /* Planung speichert ohne Verlauf in der Antwort nichts kaputt: der Server nimmt ihn aus dem gespeicherten Stand. */
+    expect((await put(token.PL, (m) => { delete da(m, "F").archivVerlauf; m.abweichungen[`m0|${MORGEN}`] = "N"; })).status).toBe(200);
+    expect(da((await gespeichert(raum)).mandanten[0], "F").archivVerlauf).toHaveLength(1);
   });
   it("Löschen mit nur vergangenen Bezügen: DIENSTART_VERWENDET verweist auf die Archivierung", async () => {
     const { token } = await neuerRaum();
