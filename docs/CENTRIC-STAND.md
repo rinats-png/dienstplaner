@@ -36,8 +36,10 @@ Weiter integriert (je Opus „ja“, Volllauf vor Push):
 - W200 Abschlussabgleich nachgeführt, Lücken A-8/A-6 (vorläufig, nichts löscht)
 - W195 F39 Doku privates Repo
 - W202 Oberfläche Schichtmodell-Fassungen (hinter `CENTRIC_SCHICHTMODELL_PFLEGE`, Server unverändert)
+- **W204 R9-Sicherheitsbefunde behoben** (Opus-Nachprüfung, 3 Runden): Zweitidentität durch Umnummerieren oder Leeren (HOCH), eigene Ist-Zeit durch Weglassen im Voll-PUT löschbar (MITTEL), Verdrängung der Nummernliste (MITTEL), Umgehung über `anonym` (HOCH). Wahrscheinlich auch in Produktion `5a1dca7b` vorhanden (Innentäter mit zwei Zugängen nötig, nur synthetische Daten); dem Betreiber am 05.12. sofort gemeldet. Auslieferung erst nach E-8, Termin entscheidet der Betreiber.
+- W203: A-7 R-1 bis R-10 als Prüffälle (11 todo = offene Rechtsfragen), A-6 Rollenname BR/PR/MAV, Bestandsanalyse `BESTAND-UNABHAENGIG-2026-12-05.md`, Raumlöschungen im Löschbuch (Rückweg-Vermerk im BETRIEBSHANDBUCH §4), `ausgleichListe`
 
-Letzter Volllauf (f8200619): 21484 bestanden · 0 fehlgeschlagen · 19 übersprungen, dazu 7 erwartete Fehlschläge und 16 offene Tests.
+Letzter Volllauf (1bf26e72): 21512 bestanden · 0 fehlgeschlagen · 19 übersprungen, dazu 7 erwartete Fehlschläge und 16 offene Tests.
 
 **Aktive Worker (höchstens 2)**
 | Worker | Worktree | Paket |
@@ -58,6 +60,12 @@ Letzter Volllauf (f8200619): 21484 bestanden · 0 fehlgeschlagen · 19 überspru
 - A-3 P2-29 B: Schreibsperre der Schichtverantwortung außerhalb des Sichtfensters bestätigen; DSB vor AN.
 - A-8: Freigabeweg der Aufbewahrungsregeln zur Laufzeit; Frist Übergaben bestätigen; Raumlöschungen im Löschbuch.
 - A-3 P2-24: Selbstauskunft mit Fassungen der eigenen Modelle vor dem Einschalten der Planwirkung (Empfehlung W202, `IMP-6-MEHRFACHMODELLE.md`).
+- A-7: Jugendliche Ruhezeit 12 h (JArbSchG § 13) fehlt, Code prüft 11 h für alle.
+- A-7: `jugendschutz.mehrschichtig` auch für Planung (Entscheidung 03.11., STATUS.md:483) oder nur Leitung?
+- A-6: Texte in Handbuch und Tour, Normzitate je Vertretungsart.
+- R9: Einzelanonymisierung über die Oberfläche behält frühere Personalnummern bis zum Server-Löschlauf.
+- R9-Fix ausliefern: Zeitpunkt nach E-8.
+- WP-48.9-Messung (1–1,5 Tage, braucht Staging): beauftragen?
 - F33: Die neue Basis deckt Schichtverantwortung, Planung und BR mit Person bzw. Einheit nicht ab.
 - F39: Actions-Last von etwa 3 500–19 000 min/Tag, GitHub-Plan prüfen, GHCR-Bild öffentlich.
 
