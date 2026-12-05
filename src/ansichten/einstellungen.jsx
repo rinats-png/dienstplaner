@@ -12,7 +12,11 @@ import { darf } from "../lib/berechtigung.js";
 import { ROLLEN } from "../lib/rollen.js";
 import { ZUSTELLARTEN, zustellwege } from "../lib/zustellung.js";
 import { kommendeWeckzeiten } from "../lib/verfuegbarkeit.js";
-import { tourKapitel, tourStand } from "../lib/tour.js";
+import { tourKapitel, tourStand, ohnePersonenbezug } from "../lib/tour.js";
+
+/* W197 (B4): Zugang ohne Personenbezug — nichts, was sich der Schalter merken könnte. */
+export const TOUR_OHNE_PERSON_TEXT = "Dein Zugang ist keiner Person zugeordnet. Die Tour startet deshalb nicht von selbst; "
+  + "mit „Starten“ läuft sie jederzeit für diese Sitzung.";
 import { NAV_KUNDE, ansichtErlaubt } from "../app/navigation.js";
 import { useTour } from "./tourleiste.jsx";
 import { InterneVorgaben } from "./vorgaben.jsx";
@@ -164,12 +168,13 @@ export function Einstellungen({ sitz, akt, gehZu }) {
               {st.gesehen.length ? "Von vorn" : "Starten"}</Btn>
           </div>
         </Zeile>
+        {ohnePersonenbezug(sitz) ? <Zeile titel="Beim Anmelden anzeigen" text={TOUR_OHNE_PERSON_TEXT} /> : (
         <Zeile titel="Beim Anmelden anzeigen"
           text="Solange die Tour nicht abgeschlossen ist, startet sie beim Öffnen von selbst.">
           <Schalter an={!st.unterdrueckt} label="Tour beim Anmelden"
             onChange={(v) => { akt.setzeTourAnzeige(v);
               melde(v ? "Tour wird wieder angezeigt." : "Tour wird nicht mehr angezeigt."); }} />
-        </Zeile>
+        </Zeile>)}
         {st.fertig && (
           <Zeile titel="Abgeschlossen"
             text="Du hast die Tour vollständig durchlaufen. Sie lässt sich jederzeit erneut starten.">

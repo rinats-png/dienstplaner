@@ -26,7 +26,9 @@ export function Jahresansicht({ sitz, ym, oeffnePerson }) {
      vom Server bestimmte Geltungsbereich (sichtGeltung, wie einsatzplan.jsx, F26/W171). Nicht eindeutig: keine Einheit,
      ein Hinweis statt einer stummen Liste. Keine Erweiterung auf den Betrieb, keine zusätzlichen Daten. */
   const geltung = m.sichtGeltung && typeof m.sichtGeltung === "object" ? m.sichtGeltung : null;
-  const [eid, setEid] = useState(geltung ? geltung.einheit : sitz.person.bereich !== "ALLE" ? sitz.person.bereich : m.einheiten[0].id);
+  /* W197: „ALLE“ (ausdrücklich betriebsweit eingeräumt): alle Einheiten wählbar, Start bei der ersten. */
+  const [eid, setEid] = useState(geltung && geltung.einheit !== "ALLE" ? geltung.einheit
+    : !geltung && sitz.person.bereich !== "ALLE" ? sitz.person.bereich : m.einheiten[0].id);
   const map = Object.fromEntries(m.dienstarten.map((d) => [d.id, d]));
   /* Wer an irgendeinem Tag des Jahres beschäftigt ist und dabei der Einheit angehört (W1-Livelauf 2026-12-03: vorher
      Stichtag 15.06., ein Eintritt danach fehlte im ganzen laufenden Jahr). */
@@ -41,7 +43,7 @@ export function Jahresansicht({ sitz, ym, oeffnePerson }) {
       <H1 sub="Zwölf Monate auf einen Blick — für Urlaubsgespräche, Belastungsvergleiche und die Jahresplanung."
         right={<div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
           <Seg value={eid} onChange={setEid}
-            options={m.einheiten.filter((e) => !geltung || e.id === geltung.einheit).map((e) => ({ id: e.id, label: e.name.replace(m.einheitLabel, "").trim() || e.name }))} />
+            options={m.einheiten.filter((e) => !geltung || geltung.einheit === "ALLE" || e.id === geltung.einheit).map((e) => ({ id: e.id, label: e.name.replace(m.einheitLabel, "").trim() || e.name }))} />
           <Seg value={form} onChange={setForm}
             options={[{ id: "saeulen", label: "Säulen" }, { id: "abweichung", label: "Abweichung" }]} />
           <Zeitwahl mitte={String(jahr)} onZurueck={() => setJahr(jahr - 1)} onWeiter={() => setJahr(jahr + 1)} />

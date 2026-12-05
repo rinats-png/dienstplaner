@@ -13619,6 +13619,7 @@
       "Darstellung": 1,
       "Daten, die diese Funktion nutzen darf (mit Personenbezug (nur als Alias, ohne Namen))": 7,
       "Daten, die diese Funktion nutzen darf (ohne Personenbezug)": 11,
+      "Dein Zugang ist keiner Person zugeordnet. Die Tour startet deshalb nicht von selbst; mit „Starten“ läuft sie jederzeit für diese Sitzung.": 1,
       "Deine Daten": 1,
       "Der Plan für einen Monat ist verbindlich.": 1,
       "Dichte": 1,
@@ -13716,7 +13717,6 @@
       "Satz der Leitung → Eintrag im Regelbaukasten; Gesundheitsbegriffe werden abgelehnt": 1,
       "Schaltet Übergänge und Animationen ab.": 1,
       "Schichtfolge und Dienstarten bewerten, ohne Personen": 1,
-      "Solange die Tour nicht abgeschlossen ist, startet sie beim Öffnen von selbst.": 1,
       "Spaltenköpfe und maskierte Beispiele → Dienstarten; Klarnamen bleiben lokal": 1,
       "Start": 1,
       "Startansicht": 1,
@@ -13774,7 +13774,6 @@
       "Nächste 14 Tage": 1,
       "Pausierung bei der Leitung verlangen": 1,
       "Starten": 4,
-      "Tour beim Anmelden": 1,
       "Weckruf": 1,
       "Wie das Gerät": 1,
       "Übernehmen": 1
@@ -13855,38 +13854,6 @@
     }
    },
    "blaetter": {
-    "suche›Krankmeldung": {
-     "titel": "Geführte Tour",
-     "text": {
-      "ANKOMMEN": 1,
-      "Ankommen": 1,
-      "Dein Zugang ist rein lesend. Du kannst nichts ändern — und niemand kann behaupten, du hättest.": 1,
-      "Der Betriebsratszugang ist kostenfrei. Das ist Absicht: Mitbestimmung darf nicht am Preis scheitern.": 1,
-      "Die Zahlen": 1,
-      "Einklappen": 1,
-      "Nächstes Mal nicht mehr anzeigen": 1,
-      "Schritt 1 von 2": 1,
-      "Später fortsetzen": 1,
-      "Weiter": 1,
-      "Willkommen": 1,
-      "Zum Schluss": 1,
-      "Zurück": 1,
-      "· Kapitel 1 von 3": 1
-     },
-     "knoepfe": {
-      "Ankommen": 1,
-      "Die Zahlen": 1,
-      "Einklappen": 1,
-      "Später fortsetzen": 1,
-      "Weiter": 1,
-      "Zum Schluss": 1,
-      "Zurück": 1
-     },
-     "felder": {
-      "input:checkbox | Nächstes Mal nicht mehr anzeigen | ": 1
-     },
-     "kopf": {}
-    },
     "suche›Verfügbarkeit": {
      "titel": "Verfügbarkeit · Sven Krämer",
      "text": {
@@ -13941,38 +13908,6 @@
       "Vormittag": 1
      },
      "felder": {},
-     "kopf": {}
-    },
-    "suche›Schichtplanung einrichten": {
-     "titel": "Geführte Tour",
-     "text": {
-      "ANKOMMEN": 1,
-      "Ankommen": 1,
-      "Dein Zugang ist rein lesend. Du kannst nichts ändern — und niemand kann behaupten, du hättest.": 1,
-      "Der Betriebsratszugang ist kostenfrei. Das ist Absicht: Mitbestimmung darf nicht am Preis scheitern.": 1,
-      "Die Zahlen": 1,
-      "Einklappen": 1,
-      "Nächstes Mal nicht mehr anzeigen": 1,
-      "Schritt 1 von 2": 1,
-      "Später fortsetzen": 1,
-      "Weiter": 1,
-      "Willkommen": 1,
-      "Zum Schluss": 1,
-      "Zurück": 1,
-      "· Kapitel 1 von 3": 1
-     },
-     "knoepfe": {
-      "Ankommen": 1,
-      "Die Zahlen": 1,
-      "Einklappen": 1,
-      "Später fortsetzen": 1,
-      "Weiter": 1,
-      "Zum Schluss": 1,
-      "Zurück": 1
-     },
-     "felder": {
-      "input:checkbox | Nächstes Mal nicht mehr anzeigen | ": 1
-     },
      "kopf": {}
     },
     "suche›heute": {
@@ -14101,102 +14036,6 @@
       "input:date | Voraussichtlich bis | ": 1,
       "input:text | Anmerkung | ": 1,
       "select | Person | ": 1
-     },
-     "kopf": {}
-    },
-    "start›Wunschdienste Gern oder lieber nicht": {
-     "titel": "Geführte Tour",
-     "text": {
-      "ANKOMMEN": 1,
-      "Ankommen": 1,
-      "Dein Zugang ist rein lesend. Du kannst nichts ändern — und niemand kann behaupten, du hättest.": 1,
-      "Der Betriebsratszugang ist kostenfrei. Das ist Absicht: Mitbestimmung darf nicht am Preis scheitern.": 1,
-      "Die Zahlen": 1,
-      "Einklappen": 1,
-      "Nächstes Mal nicht mehr anzeigen": 1,
-      "Schritt 1 von 2": 1,
-      "Später fortsetzen": 1,
-      "Weiter": 1,
-      "Willkommen": 1,
-      "Zum Schluss": 1,
-      "Zurück": 1,
-      "· Kapitel 1 von 3": 1
-     },
-     "knoepfe": {
-      "Ankommen": 1,
-      "Die Zahlen": 1,
-      "Einklappen": 1,
-      "Später fortsetzen": 1,
-      "Weiter": 1,
-      "Zum Schluss": 1,
-      "Zurück": 1
-     },
-     "felder": {
-      "input:checkbox | Nächstes Mal nicht mehr anzeigen | ": 1
-     },
-     "kopf": {}
-    },
-    "hilfe›Handbuch Jede Ansicht, jeder Begriff, jede Regel": {
-     "titel": "Geführte Tour",
-     "text": {
-      "ANKOMMEN": 1,
-      "Ankommen": 1,
-      "Dein Zugang ist rein lesend. Du kannst nichts ändern — und niemand kann behaupten, du hättest.": 1,
-      "Der Betriebsratszugang ist kostenfrei. Das ist Absicht: Mitbestimmung darf nicht am Preis scheitern.": 1,
-      "Die Zahlen": 1,
-      "Einklappen": 1,
-      "Nächstes Mal nicht mehr anzeigen": 1,
-      "Schritt 1 von 2": 1,
-      "Später fortsetzen": 1,
-      "Weiter": 1,
-      "Willkommen": 1,
-      "Zum Schluss": 1,
-      "Zurück": 1,
-      "· Kapitel 1 von 3": 1
-     },
-     "knoepfe": {
-      "Ankommen": 1,
-      "Die Zahlen": 1,
-      "Einklappen": 1,
-      "Später fortsetzen": 1,
-      "Weiter": 1,
-      "Zum Schluss": 1,
-      "Zurück": 1
-     },
-     "felder": {
-      "input:checkbox | Nächstes Mal nicht mehr anzeigen | ": 1
-     },
-     "kopf": {}
-    },
-    "hilfe›Wie melde ich mich krank? Meine Schichten → Krank melden": {
-     "titel": "Geführte Tour",
-     "text": {
-      "ANKOMMEN": 1,
-      "Ankommen": 1,
-      "Dein Zugang ist rein lesend. Du kannst nichts ändern — und niemand kann behaupten, du hättest.": 1,
-      "Der Betriebsratszugang ist kostenfrei. Das ist Absicht: Mitbestimmung darf nicht am Preis scheitern.": 1,
-      "Die Zahlen": 1,
-      "Einklappen": 1,
-      "Nächstes Mal nicht mehr anzeigen": 1,
-      "Schritt 1 von 2": 1,
-      "Später fortsetzen": 1,
-      "Weiter": 1,
-      "Willkommen": 1,
-      "Zum Schluss": 1,
-      "Zurück": 1,
-      "· Kapitel 1 von 3": 1
-     },
-     "knoepfe": {
-      "Ankommen": 1,
-      "Die Zahlen": 1,
-      "Einklappen": 1,
-      "Später fortsetzen": 1,
-      "Weiter": 1,
-      "Zum Schluss": 1,
-      "Zurück": 1
-     },
-     "felder": {
-      "input:checkbox | Nächstes Mal nicht mehr anzeigen | ": 1
      },
      "kopf": {}
     },
@@ -14437,38 +14276,6 @@
       "S 14/7": 1
      },
      "felder": {},
-     "kopf": {}
-    },
-    "pruef›Abwesenheit": {
-     "titel": "Geführte Tour",
-     "text": {
-      "ANKOMMEN": 1,
-      "Ankommen": 1,
-      "Dein Zugang ist rein lesend. Du kannst nichts ändern — und niemand kann behaupten, du hättest.": 1,
-      "Der Betriebsratszugang ist kostenfrei. Das ist Absicht: Mitbestimmung darf nicht am Preis scheitern.": 1,
-      "Die Zahlen": 1,
-      "Einklappen": 1,
-      "Nächstes Mal nicht mehr anzeigen": 1,
-      "Schritt 1 von 2": 1,
-      "Später fortsetzen": 1,
-      "Weiter": 1,
-      "Willkommen": 1,
-      "Zum Schluss": 1,
-      "Zurück": 1,
-      "· Kapitel 1 von 3": 1
-     },
-     "knoepfe": {
-      "Ankommen": 1,
-      "Die Zahlen": 1,
-      "Einklappen": 1,
-      "Später fortsetzen": 1,
-      "Weiter": 1,
-      "Zum Schluss": 1,
-      "Zurück": 1
-     },
-     "felder": {
-      "input:checkbox | Nächstes Mal nicht mehr anzeigen | ": 1
-     },
      "kopf": {}
     }
    },

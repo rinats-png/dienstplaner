@@ -16,9 +16,11 @@ const sha = (b) => createHash("sha256").update(b).digest("hex");
 const ALT = "./basis/vergleich.json";
 const NEU = "./basis/vergleich-2026-12-05.json";
 /* SHA-256 der alten Basis wie in VERGLEICH-2026-12-05.md (W180, Eingaben); der neuen wie stand.json der zwei Läufe W197
-   nach B3/H1 (0bd4be6b). Der erste Kandidat (757b5246…, a5cf5365) enthielt B3 und ist vor dem Umschalten ersetzt. */
+   nach B4/„ALLE“ (7772dbf2, Läufe 5 und 6). Der erste Kandidat (757b5246…, a5cf5365) enthielt B3, der zweite (fe2d1f12…,
+   0bd4be6b) noch die von selbst startende Tour des BR-Codes ohne Person (B4); beide sind vor dem Umschalten ersetzt. */
 const ALT_SHA = "f349d4dd40302ae6df38fb5f3459aa887d4b53c9709d255a5583a74bb72316d8";
-const NEU_SHA = "fe2d1f1284e9e134fd24d37effed15e6cd9ac391d7c25bad894c92b77ea0ac34";
+const NEU_SHA = "74286624a02965a2372700eef44755c781e586ee541aeca5d06f44729d8043c4";
+const ZWEITER_KANDIDAT_SHA = "fe2d1f1284e9e134fd24d37effed15e6cd9ac391d7c25bad894c92b77ea0ac34";
 const ERSTER_KANDIDAT_SHA = "757b5246d3b40f5572cf69454f02cf1860ac01d5035feb8090b854e825cb813b";
 
 const neu = JSON.parse(lesen(NEU).toString("utf8"));
@@ -34,6 +36,7 @@ describe("W197 F33: alte Basis bleibt, neue Basis liegt daneben", () => {
     expect(sha(lesen(NEU))).toBe(NEU_SHA);
     expect(NEU_SHA).not.toBe(ALT_SHA);
     expect(NEU_SHA).not.toBe(ERSTER_KANDIDAT_SHA);
+    expect(NEU_SHA).not.toBe(ZWEITER_KANDIDAT_SHA);
   });
 
   it("die neue Basis hat das Format, das vergleich.mjs schreibt (JSON mit Einrückung 1 und Zeilenende)", () => {
@@ -70,6 +73,15 @@ describe("W197 F33: alte Basis bleibt, neue Basis liegt daneben", () => {
     const tag = eintrag("betriebsrat", "lage›Regel prüfen: Sachkunde §34a 29.09.");
     expect(hat(tag, "text", "Nur zur Ansicht. Einteilungen ändert die Planung.")).toBe(true);
     expect(hat(tag, "text", "zwischen den Spalten")).toBe(false);
+    // B4 (W197): der BR-Code ohne Person bekommt die Tour nicht von selbst; kein Blatt des Laufs ist die Tour, und die
+    // Einstellungen erklären das statt eines wirkungslosen Schalters „Tour beim Anmelden“.
+    const blaetter = neu.rollen.betriebsrat.blaetter || {};
+    expect(Object.keys(blaetter).filter((k) => blaetter[k].titel === "Geführte Tour")).toEqual([]);
+    const einst = eintrag("betriebsrat", "einstellungen");
+    expect(hat(einst, "text", "Die Tour startet deshalb nicht von selbst")).toBe(true);
+    expect(hat(einst, "knoepfe", "Tour beim Anmelden")).toBe(false);
+    // Gegenprobe: die Leitung (mit Person) behält den Schalter.
+    expect(hat(eintrag("leitung", "einstellungen"), "knoepfe", "Tour beim Anmelden")).toBe(true);
   });
 
   it("die Rechte-Einschränkungen seit der alten Basis bleiben in der neuen Basis stehen", () => {

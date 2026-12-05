@@ -583,7 +583,7 @@ export const SELBSTKORREKTUR_OHNE_PERSON = "Dieser Zugang ist keiner Person zuge
  * @param {{personId: string|null, name: string|null, rolle: string}} wer
  * @param {Date} jetzt
  * @param {string} id
- * @param {{antrag?: {id: string, vonPersonId: (string|number|null)}, nachWiederoeffnung?: (string|null), gleicheIdentitaet?: boolean, betreiberFreigabe?: {grund: string}}} [opt]  gleicheIdentitaet: handelnde und betroffene Person sind dieselbe (Personalnummer, vom Aufrufer geprüft; W67); antrag: die Korrektur geht auf diesen Antrag zurück (WP-14); nachWiederoeffnung: Kennung der Wiederöffnung des Monats (WP-16); betreiberFreigabe: W78 F4 — Genehmigung eines Antrags im Ein-Personen-Betrieb durch den Betreiber (frischer zweiter Faktor, Grund; nur vom Server gesetzt)
+ * @param {{antrag?: {id: string, vonPersonId: (string|number|null)}, nachWiederoeffnung?: (string|null), gleicheIdentitaet?: boolean, betreiberFreigabe?: {grund: string, notweg?: string}}} [opt]  gleicheIdentitaet: handelnde und betroffene Person sind dieselbe (Personalnummer, vom Aufrufer geprüft; W67); antrag: die Korrektur geht auf diesen Antrag zurück (WP-14); nachWiederoeffnung: Kennung der Wiederöffnung des Monats (WP-16); betreiberFreigabe: W78 F4 — Genehmigung eines Antrags im Ein-Personen-Betrieb durch den Betreiber (frischer zweiter Faktor, Grund; nur vom Server gesetzt)
  * @returns {{status: number, grund: string, code?: string} | {mandant: object, eintrag: object, erfassung: object, ereignis: object, hinweis: (string|null), hinweise: Array<{code: string, text: string}>}}
  */
 export function korrekturAnhaengen(m, k, wer, jetzt, id, opt = {}) {
@@ -679,7 +679,8 @@ export function korrekturAnhaengen(m, k, wer, jetzt, id, opt = {}) {
        (W78 F4: gesperrt, oben). Die Identität (Personalnummer) prüft weiter der Aufrufer (opt.gleicheIdentitaet): Diese
        Datei liegt im Importbaum des Planers, der Personalnummern nie liest (intelligence-planer-projektion.test.js). */
     /* W78 F4: Genehmigung durch den Betreiber (Ein-Personen-Betrieb) — wer (Betreiber) und wann stehen am Ereignis. */
-    ...(betreiberFreigabe ? { betreiberFreigabe: { grund: String(betreiberFreigabe.grund) } } : {}),
+    ...(betreiberFreigabe ? { betreiberFreigabe: { grund: String(betreiberFreigabe.grund),
+      ...(typeof betreiberFreigabe.notweg === "string" ? { notweg: betreiberFreigabe.notweg } : {}) } } : {}),
     ...(umstellungAusnahme ? { zeitumstellungAusnahme: true, zeitumstellungGrund: String(k.zeitumstellungGrund).trim() } : {}),
   };
   /* Die gültige Pause: die genannte, sonst die zuletzt erfasste, sonst die der geplanten Dienstart. */

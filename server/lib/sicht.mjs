@@ -921,6 +921,9 @@ export function bestandSicht(bestand, sitzung, eigener) {
  */
 export function brGeltung(m, sitzung) {
   const e = sitzung ? sitzung.einheit : null;
+  /* W197 (F32-Wortlaut, Betreiber): ausdrücklich betriebsweit eingeräumt („ALLE“) ist nicht „unklar“. Die Daten sind dieselben
+     wie bisher (ungefiltert, siehe oben); das Feld sagt der Oberfläche nur, dass alle Einheiten gezeigt werden dürfen. */
+  if (e === BR_BETRIEBSWEIT) return { einheit: BR_BETRIEBSWEIT };
   if ((typeof e !== "string" && typeof e !== "number") || String(e) === "") return { einheit: null };
   const treffer = liste(m && m.einheiten).filter((x) => x && typeof x === "object" && x.id !== undefined && x.id !== null && String(x.id) === String(e));
   return { einheit: treffer.length === 1 ? String(e) : null };

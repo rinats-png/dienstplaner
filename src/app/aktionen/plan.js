@@ -11,6 +11,7 @@ import { sofortOderKlassisch } from "../../lib/sofortweg.js";
 import { einsatzBeantworten, zelleSetzen } from "../../lib/entwurfsweg.js";
 import { korrekturMeldung } from "../../ansichten/korrekturen.jsx";
 import { monatText } from "../../../server/lib/monatsabschluss.mjs";
+import { klaerungenImMonat, KLAERUNGSFRIST_HINWEIS_LOHN } from "../../../server/lib/korrektur-klaerungsfrist.mjs";
 
 import { nurKorrekturGrund, bestaetigungsGrund } from "../../istdaten.js";
 import { rolle } from "../../lib/rollen.js";
@@ -256,7 +257,10 @@ export function aktionenPlan(k) {
            (Kategorie und Begründung aus dem Monatsabschluss) bestätigt der Server nicht. */
         const rf = lohnexportRueckfrage(sitz.mandant, monat);
         if (rf.vormonate && !trotzVormonat) { melde(`${rf.text} Bestätigen nur mit Kategorie und Begründung.`); return false; }
+        /* W193 (F12 C): ungeklärte Anträge in eigener Sache — nur solche mit Frist (der Server setzt sie nur mit Schalter). */
+        const klaerungK = klaerungenImMonat(sitz.mandant, monat, { nurMitFrist: true });
         if (!window.confirm(`Lohnexport für ${monatText(monat)} bestätigen (Revision ${exportStand.revision}, Prüfsumme ${String(exportStand.abdruck).slice(0, 12)})?`
+          + (klaerungK.offen ? `\n\n${KLAERUNGSFRIST_HINWEIS_LOHN(klaerungK)}` : "")
           + (rf.vormonate ? `\n\n${rf.text}\nBegründung: ${trotzVormonat.grund}` : "")
           + (ohneZweiteFreigabe ? `\n\nOhne zweite Freigabe (einzige freigabeberechtigte Person). Begründung: ${ohneZweiteFreigabe.grund}` : "")
           + "\n\nDanach lässt sich der Monat nicht mehr einfach wiederöffnen — Änderungen brauchen den Korrekturprozess.")) return false;
@@ -278,7 +282,9 @@ export function aktionenPlan(k) {
       lohnexportFreigeben: async (monat) => {
         const exportStand = EXPORT_STAND.get(`${sitz.mandant.id}|${monat}`);
         if (!exportStand) { melde(`Bitte zuerst die Lohnausgabe für ${monatText(monat)} erzeugen — freigegeben wird genau die ausgegebene Datei.`); return false; }
-        if (!window.confirm(`Lohnexport für ${monatText(monat)} freigeben (Prüfsumme ${String(exportStand.abdruck).slice(0, 12)})?\n\nBestätigen muss danach eine andere Person.`)) return false;
+        const klaerungF = klaerungenImMonat(sitz.mandant, monat, { nurMitFrist: true });   // W193 (F12 C), wie beim Bestätigen
+        if (!window.confirm(`Lohnexport für ${monatText(monat)} freigeben (Prüfsumme ${String(exportStand.abdruck).slice(0, 12)})?\n\nBestätigen muss danach eine andere Person.`
+          + (klaerungF.offen ? `\n\n${KLAERUNGSFRIST_HINWEIS_LOHN(klaerungF)}` : ""))) return false;
         try {
           const erg = await SP.monatsabschluss("lohnexport-freigeben", monat, { exportStand });
           await serverstandNachladen((s2) => ({ ...s2, mandanten: s2.mandanten.map((m) => m.id !== (s2.session || {}).mandantId ? m
@@ -316,7 +322,8 @@ export function aktionenPlan(k) {
           const k = `${sitz.person.id}|${datum}`;
           upd((s2) => ({ ...s2, mandanten: s2.mandanten.map((m) => m.id !== (s2.session || {}).mandantId ? m
             : { ...m, einstempeln: { ...(m.einstempeln || {}), [k]: erg.eintrag } }) }));
-          melde("Antrag gestellt — die Leitung entscheidet. Dein Stempel bleibt unverändert.");
+          /* W193 Nacharbeit (Lücke 3): den Hinweis des Servers zeigen (Klärungsfall, Frist), sonst den festen Text. */
+          melde(erg && typeof erg.hinweis === "string" && erg.hinweis ? erg.hinweis : "Antrag gestellt — die Leitung entscheidet. Dein Stempel bleibt unverändert.");
           return true;
         } catch (e) {
           /* W9-B6: die Begründung auch zurück ins Formular (am Feld), nicht nur in die Statuszeile. */
@@ -325,9 +332,9 @@ export function aktionenPlan(k) {
           return { fehler };
         }
       },
-      korrekturEntscheiden: async (pid, datum, antragId, entscheidung, begruendung) => {
+      korrekturEntscheiden: async (pid, datum, antragId, entscheidung, begruendung, nachklaerung) => {
         try {
-          const erg = await SP.korrekturEntscheiden(pid, datum, antragId, entscheidung, begruendung);
+          const erg = await SP.korrekturEntscheiden(pid, datum, antragId, entscheidung, begruendung, nachklaerung);
           const k = `${pid}|${datum}`;
           upd((s2) => ({ ...s2, mandanten: s2.mandanten.map((m) => m.id !== (s2.session || {}).mandantId ? m
             : { ...m, einstempeln: { ...(m.einstempeln || {}), [k]: erg.eintrag },
@@ -337,7 +344,8 @@ export function aktionenPlan(k) {
           return true;
         } catch (e) {
           melde(e.message || "Die Entscheidung ließ sich nicht speichern.");
-          return false;
+          /* W193 (F12 C): Klärungsfrist abgelaufen — die Ansicht bietet den nachträglichen Klärungsweg mit Begründung an. */
+          return e && e.code === "KLAERUNGSFRIST_ABGELAUFEN" ? { nachklaerung: true } : false;
         }
       },
       /* Lange Dienste zur Prüfung (WP-17, W1): Die Leitung bestätigt die
@@ -361,7 +369,8 @@ export function aktionenPlan(k) {
           const erg = await SP.zeitBestaetigen(d, start, ende, grund);
           upd((s2) => ({ ...s2, mandanten: s2.mandanten.map((m) => m.id !== (s2.session || {}).mandantId ? m
             : { ...m, erfassung: { ...(m.erfassung || {}), [`${pid}|${d}`]: erg.eintrag } }) }));
-          melde("Zeit beantragt — sie zählt nach der Freigabe durch die Leitung (WP-15).");
+          /* W193 Nacharbeit: den Hinweis des Servers zeigen (Klärungsfall, Frist), sonst den festen Text. */
+          melde(erg && typeof erg.hinweis === "string" && erg.hinweis ? erg.hinweis : "Zeit beantragt — sie zählt nach der Freigabe durch die Leitung (WP-15).");
         } catch (e) {
           melde(e.message || "Die Zeit ließ sich nicht bestätigen.");
         }
