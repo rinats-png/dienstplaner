@@ -7,15 +7,18 @@
    - Aus der Referenz weggelassen, weil es das nicht gibt: Rückblick als Säulen je Wochentag. Der Bestand wird nach Art
      gezählt; Säulen je Tag bräuchten eine neue Auswertung.
    ========================================================================== */
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, beforeAll, afterAll } from "vitest";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
 import { Notrufe } from "../src/ansichten/notrufe.jsx";
 
 const quelle = readFileSync(new URL("../src/ansichten/notrufe.jsx", import.meta.url), "utf8");
-const jetzt = Date.now();
-const vor = (min) => new Date(jetzt - min * 60000).toISOString();
+/* Feste Uhr (QS-2/QS-4): Die Ansicht rechnet „vor … Min“ und den Rückblick über sieben Tage gegen die Uhr. */
+const JETZT = Date.parse("2026-12-05T10:00:00Z");
+const vor = (min) => new Date(JETZT - min * 60000).toISOString();
+beforeAll(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(JETZT); });
+afterAll(() => { vi.useRealTimers(); });
 const mandant = {
   personen: [{ id: "p1", vorname: "Anna", nachname: "Beispiel" }, { id: "p2", vorname: "Ben", nachname: "Muster" }],
   notrufe: [

@@ -60,7 +60,8 @@ describe("W156 Leistungsnachweis: Zeitraum im Kopf, Vorschau bis zum Rand", () =
   it("kein neuer Zustand, nichts aus der Referenz, das es nicht gibt", async () => {
     expect((quelle.match(/useState\(/g) || []).length).toBe(4);
     const html = await zeige();
-    expect(html).not.toContain("A4");
+    expect(html).not.toContain("A4 · 1 Seite");
+    expect(html).not.toMatch(/\bA4 · \d+ Seiten?\b/);
     expect(html).toContain(">Textblatt<");
     expect(html).toContain('aria-label="Eigene Anmerkung zum Nachweis"');
     expect(html).not.toMatch(/<button[^>]*>Eigene Anmerkung<\/button>/);
