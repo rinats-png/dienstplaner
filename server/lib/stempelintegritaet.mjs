@@ -50,7 +50,9 @@
    ========================================================================== */
 
 /** Kennzeichen, die nur der Server setzt; eine Kopie darf weniger tragen. */
-const KENNZEICHEN = new Set(["markierungen", "konfliktGrund"]);
+/* F23 (a), W183: `standortGeloescht` (Tag der Löschung der Standort-Ergebnisse) setzt nur der Löschweg des Servers
+   (aufbewahrung.mjs, standortLoeschen; CENTRIC_LOESCHWEG_KONTROLLIERT). Ohne Schalter kommt er nicht vor. */
+const KENNZEICHEN = new Set(["markierungen", "konfliktGrund", "standortGeloescht"]);
 const KORREKTUREN = "korrekturen";
 /** Korrekturanträge (WP-14) liegen am Stempel; geschrieben werden sie nur von den Antrags-Wegen des Servers. */
 const ANTRAEGE = "antraege";

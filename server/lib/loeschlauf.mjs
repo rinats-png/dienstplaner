@@ -203,21 +203,29 @@ export function gesperrtText(liste) {
 /** F23 (c): Vorschau und Rumpf der Teilausführung — wie loeschlaufVorbereiten, mit der Sperrmenge des Teilplans.
     Zusätzlich `gesperrt` (Liste) und bei der Ausführung `sperrmenge`. @returns {any} */
 function teilweiseVorbereiten(sicht, mandanten, i, m, mandantId, heute, auftrag, tp) {
-  const plan = vorschau(m, heute, { gesperrt: tp.gesperrt });
-  const liste = tp.liste.map((g) => ({ kategorie: g.kategorie, code: g.code, anzahl: g.anzahl, monate: g.monate, grund: g.grund }));
+  /* F23 (a), W183: Standort-Ergebnisse hält die Kette zurück (Stempel-Unveränderlichkeit); sie löscht danach der eigene
+     Schritt des Servers (standortLoeschen, daten.mjs) — gemeldet als gelöscht, nicht als zurückgehalten, und nicht in der
+     Sperrmenge (das Nachspielen löscht sie dann ebenso). Die Kette rechnet weiter mit tp.gesperrt. */
+  const standortSchritt = tp.gesperrt.has("standort");
+  const gesperrtRest = new Set([...tp.gesperrt].filter((c) => c !== "standort"));
+  const plan = vorschau(m, heute, { gesperrt: gesperrtRest });
+  const liste = tp.liste.filter((g) => g.kategorie !== "standort")
+    .map((g) => ({ kategorie: g.kategorie, code: g.code, anzahl: g.anzahl, monate: g.monate, grund: g.grund }));
   const bericht = berichtstext(plan);
-  const zahlen = { ...planZahlen(plan), zurueckgehalten: liste.length };
-  const kennung = vorschauKennung(heute, mandantId, plan, [...tp.gesperrt]);
-  const warnung = `Teilweise ausführbar. ${gesperrtText(liste)} Das Übrige wird gelöscht.`;
-  if (plan.gesamt === 0) return { nichts: true, bericht, zahlen, kennung, gesperrt: liste, warnung };
+  const zahlen = { ...planZahlen(plan), ...(liste.length ? { zurueckgehalten: liste.length } : {}) };
+  const kennung = vorschauKennung(heute, mandantId, plan, [...gesperrtRest]);
+  /* Nur Standort: keine Meldung „zurückgehalten“ (Antwort und Protokoll wie ohne Sperre). */
+  const gl = liste.length ? { gesperrt: liste } : {};
+  const warnung = liste.length ? `Teilweise ausführbar. ${gesperrtText(liste)} Das Übrige wird gelöscht.` : null;
+  if (plan.gesamt === 0) return { nichts: true, bericht, zahlen, kennung, ...gl, ...(warnung ? { warnung } : {}) };
   if (auftrag.vorschau === true)
-    return { vorschau: true, bericht, zahlen, kennung, gesperrt: liste, warnung: [warnung, plan.warnung].filter(Boolean).join("\n\n") };
+    return { vorschau: true, bericht, zahlen, kennung, ...gl, warnung: [warnung, plan.warnung].filter(Boolean).join("\n\n") || null };
   if (auftrag.bestaetigt !== kennung) return { veraltet: true, bericht, zahlen, kennung };
   /* F23 (d): Sperrmenge vermerken, damit das Löschbuch sie übernimmt (Nachspielen nach Wiederherstellung). */
   const { mandant } = raeumen(m, heute, { gesperrt: tp.gesperrt, sperrVermerk: true });
-  const text = `Löschlauf: ${bericht} ${gesperrtText(liste)}`;
+  const text = `Löschlauf: ${bericht}${liste.length ? ` ${gesperrtText(liste)}` : ""}`;
   const eintrag = { id: `l${randomBytes(6).toString("hex")}`, zeit: new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" }), text };
   const neu = { ...mandant, protokoll: [eintrag, ...(Array.isArray(mandant.protokoll) ? mandant.protokoll : [])].slice(0, 200) };
   const virtuell = { ...sicht, mandanten: mandanten.map((x, j) => (j === i ? neu : x)) };
-  return { virtuell, bericht, zahlen, kennung, gesperrt: liste, sperrmenge: [...tp.gesperrt].sort() };
+  return { virtuell, bericht, zahlen, kennung, ...gl, sperrmenge: [...gesperrtRest].sort(), ...(standortSchritt ? { standortSchritt: true } : {}) };
 }

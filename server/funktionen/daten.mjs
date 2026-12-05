@@ -63,6 +63,7 @@ import { vollsichtSchichtmodelle, schichtfolgeFuerSicht, abweichungenTeilrollen 
 import { ABSCHLUSS_SEGMENT_AKTIONEN, ABSCHLUSS_VERSUCHE, abschlussAuswahl, abschlussTeile } from "../lib/abschluss-segmentweise.mjs";
 import { stempelMonate, stempelAuswahl, stempelTeile } from "../lib/stempel-segmentweise.mjs";
 import { loeschlaufRecht, loeschlaufFormFehler, loeschlaufVorbereiten, ohneWirkung } from "../lib/loeschlauf.mjs";
+import { standortLoeschen, stichtage } from "../lib/aufbewahrung.mjs";
 import { nachgeben, inHaeppchen, jsonStrom, jsonBytesSchritte } from "../lib/nachgeben.mjs";
 import { TEILWEG_FORMAT, teileFormFehler, teileAnwenden, teileVersionenSchritte, sichtBetrieb, beruehrteVersionenSchritte, rumpfAbdruck, anfragePruefen, anfrageMerken, anfragenAufraeumen } from "../lib/teilweg.mjs";
 import { bestandLesen, bestandLesenStreng, bestandKernLesenStreng, bestandLesenAuswahlStreng, bestandSchreiben, teileSchreiben, raumBelegt, unterRaumsperre, unveraenderteScherben,
@@ -1920,7 +1921,7 @@ async function behandeln(req, context, ctx) {
       let { bestand, etag } = teilweg || loeschweg ? { bestand: null, etag: null } : rumpf;
       const { durch } = loeschweg ? {} : rumpf;
       /* Löschweg: Bericht der Vorschau, die die Leitung bestätigt hat (für Protokoll und Antwort). */
-      let loeschBericht = null, loeschMandant = null, loeschGesperrt = null, loeschSperrmenge = null;
+      let loeschBericht = null, loeschMandant = null, loeschGesperrt = null, loeschSperrmenge = null, loeschStandortTag = null, loeschStandortZurueck = 0;
       /* Teilweg: was der virtuelle Rumpf berührt (Kernfelder, Monate), der eigene Betrieb und die Epoche. */
       let teilBeruehrt = null, teilMandant = null, teilEpoche = null;
       /* Wiederholschutz je Sitzung (teilweg.mjs): Kennung der Sitzung und Abdruck des Rumpfs. */
@@ -2094,6 +2095,8 @@ async function behandeln(req, context, ctx) {
           loeschMandant = rohL.id;
           loeschGesperrt = gesperrtL.gesperrt || null;
           loeschSperrmenge = l && Array.isArray(l.sperrmenge) && l.sperrmenge.length ? l.sperrmenge : null;
+          /* F23 (a), W183: Standort-Ergebnisse löscht nach der Kette der eigene Schritt des Servers (nur mit Teilausführung). */
+          loeschStandortTag = l && l.standortSchritt === true ? heuteL : null;
           const vorab = await gestaltVorab(bestand);
           if (vorab) return vorab;
         }
@@ -2441,12 +2444,23 @@ async function behandeln(req, context, ctx) {
         /* WP-48.4 (Review PR #346, M1): Ändert der Löschlauf nach der Kette am eigenen Betrieb nichts außer seinem
            Protokolleintrag (etwa nur eingefrorenes Ist jenseits der Frist, das das Speichern nie löscht), wird nichts
            geschrieben und nichts ins Betriebsprotokoll eingetragen — kein „… gelöscht" ohne Löschung. */
+        /* F23 (a), W183 (CENTRIC_LOESCHWEG_KONTROLLIERT): Standort-Ergebnisse jenseits der Frist entfernt der Server selbst —
+           nach der Kette, die sie als Beleg schützt, und nur am eigenen Betrieb: Prüfvermerk am Stempel, in abgeschlossenen
+           Monaten Prüfsumme neu gebunden mit Verlaufsereignis (aufbewahrung.mjs, standortLoeschen; dieselbe Rechnung wie raeumen). */
+        if (loeschweg && loeschStandortTag && zuSchreiben && Array.isArray(zuSchreiben.mandanten))
+          zuSchreiben = { ...zuSchreiben, mandanten: zuSchreiben.mandanten.map((x) => {
+            if (!x || x.id !== loeschMandant) return x;
+            const r = standortLoeschen(x, loeschStandortTag, stichtage(x, loeschStandortTag).standort);
+            loeschStandortZurueck = r.zurueck;          // fail-closed je Monat (laufende Korrektur, Prüfsumme schon abweichend)
+            return r.mandant;
+          }) };
         if (loeschweg) {
           const finde = (b) => (b && Array.isArray(b.mandanten) ? b.mandanten.find((x) => x && x.id === loeschMandant) : null);
           const vorherL = finde(personenAngleichen(uebergabenAngleichen(jetzt.bestand)));
           if (ohneWirkung(vorherL, finde(zuSchreiben))) {
             await protokoll("loeschlauf", ks, "ohne-wirkung", "nichts löschbar über diesen Weg", wer);
             return antwort({ ok: true, ausgefuehrt: false, faellig: true, ohneWirkung: true, bericht: loeschBericht,
+              ...(loeschStandortZurueck ? { standortZurueckgehalten: loeschStandortZurueck } : {}),
               text: "Über diesen Weg ist nichts mehr zu löschen. Eingefrorenes Ist jenseits der Frist entfernt nur der tägliche Datenschutzlauf im Modus „an“. Es wurde nichts geändert." });
           }
         }
@@ -2655,7 +2669,8 @@ async function behandeln(req, context, ctx) {
         /* WP-48.4: Pflichtprotokoll des Löschlaufs der Leitung (zusätzlich zu den Zeilen der Kette, die der heutige
            Weg auch schreibt) — nur Zahlen, keine Person, kein Tag. */
         if (loeschweg) await protokoll("loeschlauf", ks, "erfolg", `Leitung: ${loeschBericht}${loeschGesperrt
-          ? ` Zurückgehalten: ${loeschGesperrt.map((g) => `${g.kategorie} (${g.code}, ${g.anzahl})`).join(", ")}.` : ""}`.slice(0, 400), wer);
+          ? ` Zurückgehalten: ${loeschGesperrt.map((g) => `${g.kategorie} (${g.code}, ${g.anzahl})`).join(", ")}.` : ""}${loeschStandortZurueck
+          ? ` Standort-Ergebnisse an ${loeschStandortZurueck} Stempeln nicht gelöscht (Prüfsumme oder Korrektur des Monats).` : ""}`.slice(0, 400), wer);
         /* Teilweg, 2.3 Schritt 7: Stand, Epoche und die Versionen nur der berührten Segmente — über die Sicht des eben
            Geschriebenen, wie das nächste GET sie liefert; nie der ganze Bestand. Noch unter der Sperre als Vermerk
            abgelegt (Wiederholschutz), damit keine Wiederholung dazwischenkommt. */
@@ -2740,6 +2755,7 @@ async function behandeln(req, context, ctx) {
       if (loeschweg) ctx.loeschlaufAusgefuehrt = true;
       if (loeschweg) return antwort({ ok: true, ausgefuehrt: true, etag: erg.stand, bericht: loeschBericht,
         ...(loeschGesperrt ? { gesperrt: loeschGesperrt } : {}),
+        ...(loeschStandortZurueck ? { standortZurueckgehalten: loeschStandortZurueck } : {}),
         ...(stempelVerworfen ? { hinweis: `${stempelVerworfen} Einträge jenseits der Aufbewahrungsfrist waren schon gelöscht.` } : {}) });
       return antwort({ ok: true, etag: erg.stand,
         /* Review N-A: der Betreiber bekommt den gespeicherten Vertragsstand der Pakete zurück. */

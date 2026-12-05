@@ -23,8 +23,8 @@ let nr = 0;
 
 const person = (id, rolle, einheit) => ({ id, vorname: "V", nachname: `N${id}`, rolle, bereich: einheit, status: "aktiv",
   geburtstag: "1980-01-01", qualifikationen: [], zugehoerigkeit: [{ ab: "2020-01-01", einheitId: einheit }], telefon: "0", email: `${id}@example.org` });
-function bestand({ standort = false } = {}) {
-  return { version: 9, stand: 1, mandanten: [{ id: "m1", name: "Haus", branche: "pflege", bundesland: "BE", status: "aktiv",
+function bestand({ standort = false, stamm = false } = {}) {
+  const b = { version: 9, stand: 1, mandanten: [{ id: "m1", name: "Haus", branche: "pflege", bundesland: "BE", status: "aktiv",
     einheiten: [{ id: "e1", name: "WB 1", versatzTage: 0 }],
     dienstarten: [{ id: "F", name: "Früh", start: "06:00", ende: "14:00", pause: 30, mindest: { mo_do: 0, fr: 0, sa: 0, so: 0 } }],
     zyklus: ["-"], anker: "2026-01-05", zyklusLaenge: 1, gruppen: [], versatzTageVon: {},
@@ -34,6 +34,19 @@ function bestand({ standort = false } = {}) {
     einstempeln: standort ? { [`a1|${tag(-120)}`]: { start: "06:00", ende: "14:00", quelle: "app", ortStart: "Probeort-X", geprueftStart: true } } : {},
     wuensche: [], anfragen: [], nachrichten: [], abwesenheiten: [],
     aufbewahrung: {}, aenderungen: [], freigaben: {}, bestaetigungen: [], protokoll: [] }] };
+  return stamm ? mitStamm(b) : b;
+}
+
+/* W183, F23 (a): zurückgehaltene Kategorie „stamm“ — ausgeschiedene Person im abgeschlossenen Monat (wie W179 (c)). Standort
+   hält die Teilausführung mit (a) nicht mehr zurück. */
+function mitStamm(b) {
+  const m = b.mandanten[0];
+  const mon = tag(-1000).slice(0, 7);
+  m.personen.push({ ...person("a2", "mitarbeiter", "e1"), austritt: tag(-3000) });
+  m.monatsabschluss = { [mon]: { abgeschlossen: true, am: `${tag(-990)}T08:00:00.000Z`, wer: "l1", lohnexportiert: true,
+    verlauf: [{ id: "v1", art: "abschluss", am: `${tag(-990)}T08:00:00.000Z`, wer: "l1", grund: "" }] } };
+  m.istEingefroren = { [`a2|${tag(-1000)}`]: { d: "F", std: 7.5, e: 1, nm: ["a2", "Na2", "V"] } };
+  return b;
 }
 
 async function anfrage(pfad, { methode = "GET", rumpf, token } = {}) {
@@ -130,17 +143,17 @@ describe("W179 X.1: Einschleusung von `ohne` über Clientwege", () => {
     expect(Object.keys(e[0]).sort()).toEqual(ALTFORM);
   });
 
-  it("Serverweg Teilausführung mit Schalter: Sperrmenge vermerkt und gebucht", async () => {
+  it("Serverweg Teilausführung mit Schalter: Sperrmenge vermerkt und gebucht (W183: Kategorie stamm)", async () => {
     process.env[SCHALTER] = "true";
-    const { raum, token } = await raumMit({ standort: true });
+    const { raum, token } = await raumMit({ standort: true, stamm: true });
     const v = await anfrage("/api/loeschlauf", { methode: "POST", token, rumpf: { vorschau: true } });
-    expect(v.gesperrt.map((x) => x.kategorie)).toEqual(["standort"]);
+    expect(v.gesperrt.map((x) => x.kategorie)).toEqual(["stamm"]);
     const a = await anfrage("/api/loeschlauf", { methode: "POST", token, rumpf: { bestaetigt: v.kennung } });
     expect(a.status, JSON.stringify(a).slice(0, 300)).toBe(200);
-    expect((await gespeichert(raum)).aufbewahrung.zuletztGesperrt).toEqual(["standort"]);
+    expect((await gespeichert(raum)).aufbewahrung.zuletztGesperrt).toEqual(["stamm"]);
     const e = (await eintraege(raum)).filter((x) => x.art === "loeschlauf");
     expect(e).toHaveLength(1);
-    expect(e[0].ohne).toEqual(["standort"]);
+    expect(e[0].ohne).toEqual(["stamm"]);
   });
 
   it("loeschungenAusSchreiben übernimmt `ohne` nur auf ausdrücklichen Serverweg", () => {

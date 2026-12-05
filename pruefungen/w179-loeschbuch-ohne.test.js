@@ -66,7 +66,9 @@ function nachspielen(alt, neu, raum) {
   const buch = LB.loeschbuchNeu();
   for (const e of LB.loeschungenAusSchreiben(alt, neu, { ohne: true })) LB.eintragAnhaengen(buch, { ...e, raum }, HEUTE, P);
   LB.loeschbuchPruefen({ ...buch, siegel: LB.loeschbuchSiegel(buch, P) }, P);
-  return { buch, m: LB.bestandBereinigen(buch, alt, raum, { raeumen: A.raeumen, anonymisiere: A.anonymisiere, pfeffer: P }).bestand.mandanten[0] };
+  /* W183, F23 (a): wie loeschbuch.mjs — mit Schalter dieselbe Standortlöschung wie der Lauf (Prüfvermerk). */
+  return { buch, m: LB.bestandBereinigen(buch, alt, raum, { raeumen: A.raeumen, anonymisiere: A.anonymisiere, pfeffer: P,
+    standortKontrolliert: process.env[SCHALTER] === "true" }).bestand.mandanten[0] };
 }
 
 beforeAll(async () => {
@@ -149,22 +151,37 @@ describe("W179 (d) Nachspielen mit der Sperrmenge des Originals", () => {
     expect(m).toEqual(original);
   });
 
-  it("Teilausführung der Leitung über HTTP: Vermerk am Betrieb, Eintrag mit `ohne`, Nachspielen behält die Standort-Ergebnisse", async () => {
+  /* W183, F23 (a): Standort-Ergebnisse hält die Teilausführung nicht mehr zurück (der Löschweg löscht sie mit Prüfvermerk).
+     Zurückgehaltene Kategorie hier deshalb „stamm“: ausgeschiedene Person im abgeschlossenen Monat (wie W179 (c)). */
+  it("Teilausführung der Leitung über HTTP: Vermerk am Betrieb, Eintrag mit `ohne`, Nachspielen behält das Zurückgehaltene", async () => {
     process.env[SCHALTER] = "true";
-    const { raum, token } = await raumMit();
+    const raum = `w179d-${++raumNr}`;
+    const b0 = angeglichen();
+    const m0 = b0.mandanten[0];
+    const mon = tag(-1000).slice(0, 7);
+    m0.personen.push({ ...person("a2", "mitarbeiter", "e1"), austritt: tag(-3000) });
+    m0.monatsabschluss = { [mon]: { abgeschlossen: true, am: `${tag(-990)}T08:00:00.000Z`, wer: "l1", lohnexportiert: true,
+      verlauf: [{ id: "v1", art: "abschluss", am: `${tag(-990)}T08:00:00.000Z`, wer: "l1", grund: "" }] } };
+    m0.istEingefroren = { [`a2|${tag(-1000)}`]: { d: "F", std: 7.5, e: 1, nm: ["a2", "Na2", "V"] } };
+    await B.bestandSchreiben(laden(), raum, G.personenAngleichen(G.uebergabenAngleichen(b0)), { durch: "Pruefung" });
+    const token = (await sitzungAnlegen({ bestand: raum, name: "V Nl1", rolle: "leitung", person: "l1", betrieb: 0,
+      mandantId: "m1", einheit: null }, 2 * 3600 * 1000)).token;
     const alt = await lesen(raum);
     const v = await anfrage("/api/loeschlauf", { methode: "POST", token, rumpf: { vorschau: true } });
-    expect(v.gesperrt.map((g) => g.kategorie)).toEqual(["standort"]);
+    expect(v.gesperrt.map((g) => g.kategorie)).toEqual(["stamm"]);
     const a = await anfrage("/api/loeschlauf", { methode: "POST", token, rumpf: { bestaetigt: v.kennung } });
     expect(a.status, JSON.stringify(a).slice(0, 300)).toBe(200);
     const neu = await lesen(raum);
     const nm = neu.mandanten[0];
-    expect(nm.aufbewahrung.zuletztGesperrt).toEqual(["standort"]);
-    expect(nm.einstempeln[`a1|${tag(-120)}`].ortStart).toBe(ORTWERT);
+    expect(nm.aufbewahrung.zuletztGesperrt).toEqual(["stamm"]);
+    expect(nm.einstempeln[`a1|${tag(-120)}`].standortGeloescht).toBe(HEUTE);
+    expect(nm.istEingefroren).toEqual(alt.mandanten[0].istEingefroren);
     const { buch, m } = nachspielen(alt, neu, raum);
-    expect(buch.eintraege.find((e) => e.art === "loeschlauf").ohne).toEqual(["standort"]);
+    expect(buch.eintraege.find((e) => e.art === "loeschlauf").ohne).toEqual(["stamm"]);
     expect(m.einstempeln).toEqual(nm.einstempeln);
     expect(m.abweichungen).toEqual(nm.abweichungen);
+    expect(m.istEingefroren).toEqual(nm.istEingefroren);
+    expect(m.personen.find((x) => x.id === "a2").anonym).not.toBe(true);
     expect(JSON.stringify(buch)).not.toContain(ORTWERT);
   });
 

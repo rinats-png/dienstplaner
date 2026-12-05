@@ -59,6 +59,7 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypt
 import { mkdir, open, readFile, rename, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { ENTWICKLUNGSUMGEBUNGEN } from "./umgebung.mjs";
+import { loeschwegKontrolliertAn } from "./schalter.mjs";
 
 export const LOESCHBUCH_DATEI = "loeschungen.json";
 export const AUSNAHME_DATEI = "loeschbuch-ausnahmen.json";
@@ -305,10 +306,10 @@ export function loeschungenAusSchreiben(alt, neu, o = {}) {
  * Alle Einträge eines Raums auf einen vollständigen Bestand anwenden — rein, idempotent. Nur Betriebe und Personen,
  * deren Kennung zum Eintrag passt (Raum, Betrieb und Ziel sind in jeder Kennung gebunden: kein Übergriff).
  * @param {any} b Buch @param {any} bestand @param {string} raum
- * @param {{raeumen: (m: any, tag: string, o?: { gesperrt?: Set<string>, sperrVermerk?: boolean }) => {mandant: any}, anonymisiere: (p: any) => any, pfeffer?: string}} werkzeug
+ * @param {{raeumen: (m: any, tag: string, o?: { gesperrt?: Set<string>, sperrVermerk?: boolean, standortKontrolliert?: boolean }) => {mandant: any}, anonymisiere: (p: any) => any, pfeffer?: string, standortKontrolliert?: boolean}} werkzeug  standortKontrolliert: F23 (a), W183
  * @returns {{bestand: any, geaendert: number}}
  */
-export function bestandBereinigen(b, bestand, raum, { raeumen, anonymisiere, pfeffer }) {
+export function bestandBereinigen(b, bestand, raum, { raeumen, anonymisiere, pfeffer, standortKontrolliert = false }) {
   if (!bestand || !Array.isArray(bestand.mandanten)) return { bestand, geaendert: 0 };
   const eigene = eintraegeDesRaums(b, raum, pfeffer);
   if (!eigene.length) return { bestand, geaendert: 0 };
@@ -334,7 +335,11 @@ export function bestandBereinigen(b, bestand, raum, { raeumen, anonymisiere, pfe
     for (const tag of [...jeTag.keys()].sort()) {
       if (String(m.aufbewahrung?.zuletztGeraeumt || "") >= tag) continue;
       const sperre = jeTag.get(tag);
-      m = { ...(sperre.size ? raeumen(m, tag, { gesperrt: sperre, sperrVermerk: true }) : raeumen(m, tag)).mandant };
+      /* F23 (a), W183: mit CENTRIC_LOESCHWEG_KONTROLLIERT dieselbe Standortlöschung wie der ursprüngliche Lauf (Prüfvermerk am
+         Tag des Eintrags, Prüfsumme neu gebunden). Ohne Schalter bytegleich wie bisher. */
+      const sk = standortKontrolliert === true ? { standortKontrolliert: true } : {};
+      m = { ...(sperre.size ? raeumen(m, tag, { gesperrt: sperre, sperrVermerk: true, ...sk })
+        : standortKontrolliert === true ? raeumen(m, tag, sk) : raeumen(m, tag)).mandant };
       geaendert++;
     }
     /* Ziel → Tag des Eintrags (anonymSeit wie beim ursprünglichen Anonymisieren). */
@@ -628,7 +633,7 @@ export async function bestandVorFreigabe(store, raum, bestand, { ms = Date.now()
     return { ok: false };
   }
   const { raeumen, anonymisiere } = await import("./aufbewahrung.mjs");
-  const r = bestandBereinigen(b, bestand, raum, { raeumen, anonymisiere });
+  const r = bestandBereinigen(b, bestand, raum, { raeumen, anonymisiere, standortKontrolliert: loeschwegKontrolliertAn() });
   return { ok: true, bestand: r.bestand, angewandt: r.geaendert };
 }
 
@@ -640,7 +645,7 @@ async function anwenden(store, b, raum) {
   return unterRaumsperre(raum, async () => {
     const g = await bestandLesenStreng(store, raum);
     if (!g) return 0;
-    const r = bestandBereinigen(b, g.bestand, raum, { raeumen, anonymisiere });
+    const r = bestandBereinigen(b, g.bestand, raum, { raeumen, anonymisiere, standortKontrolliert: loeschwegKontrolliertAn() });
     if (!r.geaendert) return 0;
     const w = await bestandSchreiben(store, raum, r.bestand, { erwarteterStand: g.stand, durch: "Löschbuch (nach Wiederherstellung)" });
     if (!w || !w.ok) throw new LoeschbuchFehler("Bestand ließ sich nach dem Anwenden nicht schreiben.");
