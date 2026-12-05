@@ -47,7 +47,7 @@ import { kontoLesen, kontoLesenStreng, kontoSchreiben, kontoAendern, alleKonten,
 import { demoAn, teilwegAn, abschlussSegmentweiseAn, abschlussOhneSperreAn, stempelSegmentweiseAn, bestandStromAn, schichtmodellPflegeAn, schichtmodellWirkungWirksam,
   lohnartenEditorAn, lohnSchalterFuer, mehrarbeitWahlAn, zuschlagsbasisAn, klaerungAn,
   zweiteFreigabeAn, zweiteFreigabeFuer, stornoFuer, folgemonateFuer, lohnStichtagRoh, ausnahmeGesetzlichAn, lohnfreigabePersonAn,
-  modulBerichtigungAn, tarifwechselAn, loeschwegKontrolliertAn } from "../lib/schalter.mjs";
+  modulBerichtigungAn, tarifwechselAn, loeschwegKontrolliertAn, klaerungsfristAn } from "../lib/schalter.mjs";
 /* W81 F9: Berichtigung nach Art. 16 DSGVO als Nachtrag (dunkel hinter CENTRIC_BERICHTIGUNG_NACHTRAG). */
 import { berichtigungAnwenden, berichtigungenWirken, berichtigungenZurPerson, berichtigungFormFehler, BERICHTIGUNG_ANGABEN }
   from "../lib/modul-berichtigung.mjs";
@@ -93,13 +93,15 @@ import { bestandKleingruppeFehler, KLEINGRUPPE_UNGUELTIG_CODE } from "../lib/kle
 import { korrekturAnhaengen, SELBSTKORREKTUR,
   stempelWiderspruchSchritte, stempelSichernSchritte, selbstErfassungWiderspruchSchritte } from "../lib/stempelintegritaet.mjs";
 import { antragStellen, antragEntscheiden, KORREKTUR_BETREIBER_GRUND } from "../lib/korrekturworkflow.mjs";
+import { klaerungsfristStand, klaerungFristMonat, klaerungenImMonat, KLAERUNGSFRIST_ABGELAUFEN, BETREIBERWEG_GESPERRT, NOTWEG_DATENRETTUNG, NOTWEG_GRUND,
+  NACHKLAERUNG_GRUND, KLAERUNGSFRIST_HINWEIS_ANTRAG, KLAERUNGSFRIST_HINWEIS_ABSCHLUSS, KLAERUNGSFRIST_HINWEIS_LOHN } from "../lib/korrektur-klaerungsfrist.mjs";
 import { KRANK_SCHRITTE, krankSchrittErlaubt, krankmeldungMelden, krankmeldungSchritt, krankProtokollZeilen,
   krankmeldungMitteilungen, krankBenachrichtigungZeilen } from "../lib/krankmeldung.mjs";
 import { selbstauskunftStellen, selbstauskunftEntscheiden } from "../lib/selbstauskunft.mjs";
 import { schreibKontext } from "../lib/schreibkontext.mjs";
 import { abschlussSperre, abschlussWiderspruch, abschliessenSchritte, wiederoeffnen, lohnexportBestaetigen, lohnexportFreigeben, korrekturBeginnen, korrekturFreigeben, korrekturVerwerfen, abgewiesenVermerken, letzteWiederoeffnung,
   monatAbgeschlossen, MONAT_ABGESCHLOSSEN, korrekturOffen, hatOffeneKorrektur, hatLaufendeKorrektur,
-  LOHNEXPORT_AN, LOHNEXPORT_AKTIONEN, LOHNEXPORT_NICHT_FREIGEGEBEN, KLAERUNG_AKTIONEN, klaerung } from "../lib/monatsabschluss.mjs";
+  LOHNEXPORT_AN, LOHNEXPORT_AKTIONEN, LOHNEXPORT_NICHT_FREIGEGEBEN, KLAERUNG_AKTIONEN, klaerung, SELBSTKLAERUNG_HINWEIS } from "../lib/monatsabschluss.mjs";
 import { regelHinweise, uhrDauerAbweichend, spurGrund, spurHinweise, pauseZuLang } from "../lib/zeitregeln.mjs";
 import { neueServermitteilungen } from "../lib/mitteilungen.mjs";
 import { bestaetigtAm, bestaetigungEntfernen } from "../lib/mailbestaetigung.mjs";
@@ -3334,8 +3336,11 @@ async function behandeln(req, context, ctx) {
         /* W78 F4: Darf keine andere Person den Antrag entscheiden, bleibt er „offen – Klärung“ (kein Automatismus, keine
            Freigabe durch Zeitablauf); es zählt die bisherige Ist-Zeit, genehmigen kann nur der Betreiber. */
         const klaerungA = await klaerungNoetig(store, mA, pA.id, heuteBerlin(), s.bestand);
+        /* W193 (F12 C, nur mit Schalter): Frist der Klärung am Antrag (Monat, dessen Abschluss sie beendet). */
+        const fristA = klaerungA && klaerungsfristAn() && /^\d{4}-\d{2}-\d{2}$/.test(String((rumpf && rumpf.datum) || ""))
+          ? klaerungFristMonat(String(rumpf.datum)) : null;
         const r = antragStellen(mA, { personId: pA.id, name: s.name || null, rolle: s.rolle }, rumpf || {}, new Date(),
-          `ka-${randomBytes(6).toString("hex")}`, heuteBerlin(), { selbstKlaerung: klaerungA });
+          `ka-${randomBytes(6).toString("hex")}`, heuteBerlin(), { selbstKlaerung: klaerungA, ...(fristA ? { klaerungBis: fristA } : {}) });
         if ("status" in r) {
           await protokoll("schreiben", kA, "abgewiesen", `Korrekturantrag: ${spurGrund(r.grund)}`, wer);
           return antwort({ fehler: r.grund, ...(r.art ? { code: r.art } : {}) }, r.status);
@@ -3350,7 +3355,8 @@ async function behandeln(req, context, ctx) {
         /* WP-14b (M1): ohne Tag und Zeiten — sie stehen am Antrag (Stempel). */
         await protokoll("schreiben", kA, "erfolg", `Korrekturantrag ${r.antrag.id}: gestellt${klaerungA ? " · Klärung" : ""}`, wer);
         return antwort({ ok: true, antrag: r.antrag, eintrag: r.eintrag, etag: ergA.stand || null,
-          ...(klaerungA ? { hinweis: "Im Betrieb kann niemand außer dir diesen Antrag entscheiden. Er bleibt offen (Klärung); bis dahin zählt die bisherige Zeit. "
+          ...(klaerungA ? { hinweis: fristA ? KLAERUNGSFRIST_HINWEIS_ANTRAG(fristA)
+            : "Im Betrieb kann niemand außer dir diesen Antrag entscheiden. Er bleibt offen (Klärung); bis dahin zählt die bisherige Zeit. "
             + "Genehmigen kann nur der Betreiber." } : {}) });
       });
     }
@@ -3388,6 +3394,27 @@ async function behandeln(req, context, ctx) {
           await protokoll("schreiben", kE, "abgewiesen", `Korrekturantrag entscheiden: Monat abgeschlossen ${sperreE.monat}`, wer);
           return antwort({ fehler: sperreE.grund, code: MONAT_ABGESCHLOSSEN, monat: sperreE.monat }, 409);
         }
+        /* W193 (F12 C, nur mit Schalter): Nach Ende der Klärungsfrist endet der gewöhnliche Weg — Genehmigen und Ablehnen nur
+           noch als nachträgliche Klärung mit Begründung (dieselben Personenregeln). Zurückziehen bleibt. Kein Zeitablauf entscheidet. */
+        let nachklaerungE = null;
+        if (klaerungsfristAn() && entscheidungE !== "zurueckgezogen") {
+          const stE = (mE.einstempeln || {})[`${rumpf && rumpf.personId}|${rumpf && rumpf.datum}`];
+          const aE = stE && Array.isArray(stE.antraege) ? stE.antraege.find((x) => x && x.id === (rumpf && rumpf.antragId)) : null;
+          const fE = aE ? klaerungsfristStand(mE, aE, String(rumpf.datum)) : null;
+          if (fE && fE.abgelaufen) {
+            const nk = rumpf && typeof rumpf.nachklaerung === "string" ? rumpf.nachklaerung.trim() : "";
+            if (!nk) {
+              await protokoll("schreiben", kE, "abgewiesen", `Korrekturantrag entscheiden: ${KLAERUNGSFRIST_ABGELAUFEN}`, wer);
+              return antwort({ fehler: `Die Klärungsfrist dieses Antrags ist abgelaufen (Abschluss von ${fE.bis}). Entscheiden lässt er sich nur noch `
+                + "über den nachträglichen Klärungsweg mit Begründung.", code: KLAERUNGSFRIST_ABGELAUFEN }, 409);
+            }
+            if (nk.length < NACHKLAERUNG_GRUND.min || nk.length > NACHKLAERUNG_GRUND.max) {
+              await protokoll("schreiben", kE, "abgewiesen", "Korrekturantrag entscheiden: Nachklärung ohne Begründung", wer);
+              return antwort({ fehler: `Die nachträgliche Klärung braucht eine Begründung (${NACHKLAERUNG_GRUND.min}–${NACHKLAERUNG_GRUND.max} Zeichen).` }, 422);
+            }
+            nachklaerungE = { grund: nk };
+          }
+        }
         /* W78 F4 Nacharbeit (Opus 1): genehmigt wird die Zeit von Leitung/Planung nur von einer Person, die alt genug ist. */
         const neuE = entscheidungE !== "genehmigt" || gleicheIdentitaet(mE, s.person ?? null, rumpf && rumpf.personId) ? null
           : await entscheidendeNeu(store, mE, s, s0, rumpf && rumpf.personId, heuteBerlin());
@@ -3398,7 +3425,7 @@ async function behandeln(req, context, ctx) {
         const r = antragEntscheiden(mE, rumpf || {}, { personId: s.person, name: s.name || null, rolle: s.rolle }, new Date(),
           `k-${randomBytes(6).toString("hex")}`, { nachWiederoeffnung: letzteWiederoeffnung(mE, String((rumpf && rumpf.datum) || "")),
             /* W67 (zweite Opus-Nachprüfung R9): Zweitidentität auch beim Genehmigen eines Antrags (Personalnummer). */
-            gleicheIdentitaet: gleicheIdentitaet(mE, s.person ?? null, rumpf && rumpf.personId) });
+            gleicheIdentitaet: gleicheIdentitaet(mE, s.person ?? null, rumpf && rumpf.personId), ...(nachklaerungE ? { nachklaerung: nachklaerungE } : {}) });
         if ("status" in r) {
           await protokoll("schreiben", kE, "abgewiesen", `Korrekturantrag entscheiden: ${r.code === SELBSTKORREKTUR ? SELBSTKORREKTUR : spurGrund(r.grund)}`, wer);
           return antwort({ fehler: r.grund, ...(r.code ? { code: r.code } : {}) }, r.status);
@@ -3413,7 +3440,7 @@ async function behandeln(req, context, ctx) {
         /* WP-14b (M1): keine Person, kein Tag, keine Zeiten, keine Hinweiskennungen (MUTTERSCHUTZ/JUGENDSCHUTZ sind
            Art.-9-Angaben) — nur Antrag, Ausgang, Kennung des Korrekturereignisses und die Zahl der Hinweise. */
         await protokoll("schreiben", kE, "erfolg",
-          `Korrekturantrag ${r.antrag.id}: ${r.antrag.status}`
+          `Korrekturantrag ${r.antrag.id}: ${r.antrag.status}${nachklaerungE ? " · nachträgliche Klärung" : ""}`
           + (r.ereignis ? ` · Korrektur ${r.ereignis.id}${r.ereignis.selbstfreigabe ? " · Selbstfreigabe" : ""}` : "")
           + spurHinweise(r.hinweise), wer);
         return antwort({ ok: true, antrag: r.antrag, eintrag: r.eintrag, erfassung: r.erfassung || null, ereignis: r.ereignis || null,
@@ -3751,12 +3778,30 @@ async function behandeln(req, context, ctx) {
       const rechnenM = async (m0) => {
         const m1 = mehrarbeitWahlAn() ? m0 : mehrarbeitFormDunkel(m0);
         const m = zuschlagsbasisAn() ? m1 : zuschlagsbasisDunkel(m1);
-        const r = await rechnenRoh(m);
+        const r = klaerungZusatzM(m0, await rechnenRoh(m));
         if (m === m0 || !r || !r.mandant) return r;
         const zurueck = { ...r.mandant, lohnarten: m0.lohnarten };
         if (Object.prototype.hasOwnProperty.call(m0, "zuschlagsbasis")) zurueck.zuschlagsbasis = m0.zuschlagsbasis;
         if (!Object.prototype.hasOwnProperty.call(m0, "lohnarten")) delete zurueck.lohnarten;
         return { ...r, mandant: zurueck };
+      };
+      /* W193 (F12 C, nur mit Schalter): Klärungsfrist-Hinweis statt „genehmigen kann nur der Betreiber“ im Monatsabschluss (Prüffall
+         vor dem Abschließen und Hinweis danach); bei Lohnexport und Lohnfreigabe ein Hinweis auf ungeklärte Anträge in eigener Sache
+         (abgerechnet wird der Originalwert, die beantragten Werte sind nicht bestätigt). Nur Zahlen, keine Personen. */
+      const klaerungZusatzM = (m, r) => {
+        if (!r || typeof r !== "object") return r;
+        if (klaerungsfristAn() && aktionM === "abschliessen") {
+          const n = Number((r.offen && r.offen.selbstKlaerungen) || (r.ereignis && r.ereignis.offen && r.ereignis.offen.selbstKlaerungen)) || 0;
+          if (!n) return r;
+          const alt = SELBSTKLAERUNG_HINWEIS(n), neu = KLAERUNGSFRIST_HINWEIS_ABSCHLUSS(n);
+          return { ...r, ...(typeof r.grund === "string" ? { grund: r.grund.split(alt).join(neu) } : {}),
+            ...(Array.isArray(r.hinweise) ? { hinweise: r.hinweise.map((x) => (x === alt ? neu : x)) } : {}) };
+        }
+        if (klaerungsfristAn() && (aktionM === "lohnexport" || aktionM === "lohnexport-freigeben") && !("status" in r) && typeof rumpfM.monat === "string") {
+          const k = klaerungenImMonat(m, rumpfM.monat);
+          if (k.offen) return { ...r, hinweise: [...(Array.isArray(r.hinweise) ? r.hinweise : []), KLAERUNGSFRIST_HINWEIS_LOHN(k)] };
+        }
+        return r;
       };
       const rechnenRoh = (m) => (!aktivePersonF1(m, s.person, heuteBerlin())
         /* W79 F1: die Person der Sitzung muss im Betrieb gelten (eindeutig, nicht anonymisiert, nicht ausgetreten). */
@@ -4240,15 +4285,24 @@ async function behandeln(req, context, ctx) {
       if (!bB.frei) return zuVielAntwort(bB.wartet);
       const { mandantId: zielB, zweifaktor: codeB, ...rumpfB } = rumpf && typeof rumpf === "object" && !Array.isArray(rumpf) ? rumpf : {};
       const grundB = typeof rumpfB.grund === "string" ? rumpfB.grund.trim() : "";
-      if (typeof zielB !== "string" || !zielB || Object.keys(rumpfB).some((x) => !["personId", "datum", "antragId", "grund"].includes(x))
+      /* W193 (F12 C, nur mit Schalter): gewöhnliche Fälle gesperrt; nur der Notweg „datenrettung“ (Feld notweg) — ohne Schalter
+         ist das Feld unbekannt (400 wie bisher). */
+      const klaerungB = klaerungsfristAn();
+      if (typeof zielB !== "string" || !zielB || Object.keys(rumpfB).some((x) => !["personId", "datum", "antragId", "grund", ...(klaerungB ? ["notweg"] : [])].includes(x))
           || typeof rumpfB.personId !== "string" || !rumpfB.personId || typeof rumpfB.datum !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(rumpfB.datum)
           || typeof rumpfB.antragId !== "string" || !rumpfB.antragId) {
         await protokoll("schreiben", kB, "abgewiesen", "Korrektur-Betreiberfreigabe: Rumpf", wer);
         return antwort({ fehler: "Rumpf: mandantId, personId, datum (JJJJ-MM-TT), antragId, grund, zweifaktor." }, 400);
       }
-      if (grundB.length < KORREKTUR_BETREIBER_GRUND.min || grundB.length > KORREKTUR_BETREIBER_GRUND.max) {
+      if (klaerungB && rumpfB.notweg !== NOTWEG_DATENRETTUNG) {
+        await protokoll("schreiben", kB, "abgewiesen", `Korrektur-Betreiberfreigabe: ${BETREIBERWEG_GESPERRT}`, wer);
+        return antwort({ fehler: "Der Betreiber gibt Korrekturanträge nicht frei. Ungeklärte Anträge klärt der Betrieb (Klärungsfrist, danach "
+          + "nachträglicher Klärungsweg). Nur für eine echte Datenrettung gibt es den dokumentierten Notweg.", code: BETREIBERWEG_GESPERRT }, 409);
+      }
+      const grenzeB = klaerungB ? NOTWEG_GRUND : KORREKTUR_BETREIBER_GRUND;
+      if (grundB.length < grenzeB.min || grundB.length > grenzeB.max) {
         await protokoll("schreiben", kB, "abgewiesen", "Korrektur-Betreiberfreigabe: Grund", wer);
-        return antwort({ fehler: `Die Freigabe braucht einen Grund (${KORREKTUR_BETREIBER_GRUND.min}–${KORREKTUR_BETREIBER_GRUND.max} Zeichen).`,
+        return antwort({ fehler: `Die Freigabe braucht einen Grund (${grenzeB.min}–${grenzeB.max} Zeichen).`,
           code: "BETREIBERFREIGABE_GRUND" }, 422);
       }
       const faktorB = await betreiberFaktorFrisch({ store, k: kB, sitzung: s0, code: codeB });
@@ -4278,7 +4332,7 @@ async function behandeln(req, context, ctx) {
         const saB = eintragB && typeof eintragB === "object" ? eintragB.selbstauskunft : null;
         if (saB && typeof saB === "object" && saB.id === rumpfB.antragId) {
           const rS = selbstauskunftEntscheiden(mB, { personId: rumpfB.personId, datum: rumpfB.datum, antragId: rumpfB.antragId, entscheidung: "genehmigt" },
-            { personId: null, name: "Betreiber", rolle: "betreiber" }, new Date(), { betreiberFreigabe: { grund: grundB } });
+            { personId: null, name: "Betreiber", rolle: "betreiber" }, new Date(), { betreiberFreigabe: { grund: grundB, ...(klaerungB ? { notweg: NOTWEG_DATENRETTUNG } : {}) } });
           if ("status" in rS) return absageB(rS.status, rS.grund, rS.art);
           const ergS = await bestandSchreiben(store, s.bestand, { ...mitB.bestand, mandanten: listeB.map((x) => (x === mB ? rS.mandant : x)) },
             { erwarteterStand: mitB.stand, durch: "Betreiberfreigabe Selbstauskunft" });
@@ -4286,12 +4340,12 @@ async function behandeln(req, context, ctx) {
             await protokoll("schreiben", kB, "konflikt", "Betreiberfreigabe Selbstauskunft", wer);
             return antwort({ fehler: "Gerade wurde gleichzeitig gespeichert. Nichts geändert — bitte neu laden." }, 409);
           }
-          await protokoll("schreiben", kB, "erfolg", `Betreiberfreigabe Selbstauskunft ${rS.antrag.id} · Betrieb ${mB.id}${spurHinweise(rS.hinweise)}`, wer);
+          await protokoll("schreiben", kB, "erfolg", `Betreiberfreigabe Selbstauskunft ${rS.antrag.id} · Betrieb ${mB.id}${klaerungB ? " · Notweg Datenrettung" : ""}${spurHinweise(rS.hinweise)}`, wer);
           return antwort({ ok: true, antrag: rS.antrag, eintrag: rS.eintrag, etag: ergS.stand || null });
         }
         const r = antragEntscheiden(mB, { personId: rumpfB.personId, datum: rumpfB.datum, antragId: rumpfB.antragId, entscheidung: "genehmigt" },
           { personId: null, name: "Betreiber", rolle: "betreiber" }, new Date(), `k-${randomBytes(6).toString("hex")}`,
-          { nachWiederoeffnung: letzteWiederoeffnung(mB, rumpfB.datum), betreiberFreigabe: { grund: grundB } });
+          { nachWiederoeffnung: letzteWiederoeffnung(mB, rumpfB.datum), betreiberFreigabe: { grund: grundB, ...(klaerungB ? { notweg: NOTWEG_DATENRETTUNG } : {}) } });
         if ("status" in r) return absageB(r.status, r.grund, r.code);
         const ergB = await bestandSchreiben(store, s.bestand, { ...mitB.bestand, mandanten: listeB.map((x) => (x === mB ? r.mandant : x)) },
           { erwarteterStand: mitB.stand, durch: "Betreiberfreigabe Korrekturantrag" });
@@ -4300,6 +4354,7 @@ async function behandeln(req, context, ctx) {
           return antwort({ fehler: "Gerade wurde gleichzeitig gespeichert. Nichts geändert — bitte neu laden." }, 409);
         }
         await protokoll("schreiben", kB, "erfolg", `Korrektur-Betreiberfreigabe ${r.antrag.id} · Betrieb ${mB.id} · Korrektur ${r.ereignis ? r.ereignis.id : "-"}`
+          + (klaerungB ? " · Notweg Datenrettung" : "")
           + spurHinweise(r.hinweise), wer);
         return antwort({ ok: true, antrag: r.antrag, ereignis: r.ereignis || null, etag: ergB.stand || null });
       });

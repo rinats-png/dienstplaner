@@ -123,6 +123,22 @@ export const stempelSegmentweiseAn = () => process.env.CENTRIC_STEMPEL_SEGMENTWE
 export const loeschwegKontrolliertAn = () => process.env.CENTRIC_LOESCHWEG_KONTROLLIERT === "true";
 
 /* --------------------------------------------------------------------------
+   KLÄRUNGSFRIST FÜR KORREKTURANTRÄGE IN EIGENER SACHE (W193 = F12 Variante C) — Vorgabe AUS
+
+   CENTRIC_KORREKTUR_KLAERUNGSFRIST  Ein Antrag „offen – Klärung“ (W78 F4) trägt eine
+                 Frist bis zum dritten Monatsabschluss ab dem betroffenen Monat; danach
+                 nur der nachträgliche Klärungsweg mit Begründung. Kein Zeitablauf
+                 genehmigt. Der Betreiberweg (/api/korrektur-betreiberfreigabe) ist für
+                 gewöhnliche Fälle gesperrt (409 BETREIBERWEG_GESPERRT); es bleibt der
+                 Notweg „datenrettung“. Hinweise im Antrag, im Monatsabschluss und bei
+                 Lohnexport/Lohnfreigabe (lib/korrektur-klaerungsfrist.mjs).
+                 Aus: alles wie W78 F4. Eingeschaltet erst nach fachlicher und
+                 rechtlicher Prüfung (docs/acc45/F12-KLAERUNGSFRIST.md).
+   Nur genau `true` schaltet ein.
+   -------------------------------------------------------------------------- */
+export const klaerungsfristAn = () => process.env.CENTRIC_KORREKTUR_KLAERUNGSFRIST === "true";
+
+/* --------------------------------------------------------------------------
    GET /api/bestand ALS STROM (W144, docs/acc45/TEILPUT-STUFE2.md Abschnitt 9) — Vorgabe AUS
 
    CENTRIC_BESTAND_STROM  Die Antwort von GET /api/bestand wird in Häppchen

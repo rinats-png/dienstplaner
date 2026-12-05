@@ -11,6 +11,7 @@ import { sofortOderKlassisch } from "../../lib/sofortweg.js";
 import { einsatzBeantworten, zelleSetzen } from "../../lib/entwurfsweg.js";
 import { korrekturMeldung } from "../../ansichten/korrekturen.jsx";
 import { monatText } from "../../../server/lib/monatsabschluss.mjs";
+import { klaerungenImMonat, KLAERUNGSFRIST_HINWEIS_LOHN } from "../../../server/lib/korrektur-klaerungsfrist.mjs";
 
 import { nurKorrekturGrund, bestaetigungsGrund } from "../../istdaten.js";
 import { rolle } from "../../lib/rollen.js";
@@ -255,7 +256,10 @@ export function aktionenPlan(k) {
            (Kategorie und Begründung aus dem Monatsabschluss) bestätigt der Server nicht. */
         const rf = lohnexportRueckfrage(sitz.mandant, monat);
         if (rf.vormonate && !trotzVormonat) { melde(`${rf.text} Bestätigen nur mit Kategorie und Begründung.`); return false; }
+        /* W193 (F12 C): ungeklärte Anträge in eigener Sache — nur solche mit Frist (der Server setzt sie nur mit Schalter). */
+        const klaerungK = klaerungenImMonat(sitz.mandant, monat, { nurMitFrist: true });
         if (!window.confirm(`Lohnexport für ${monatText(monat)} bestätigen (Revision ${exportStand.revision}, Prüfsumme ${String(exportStand.abdruck).slice(0, 12)})?`
+          + (klaerungK.offen ? `\n\n${KLAERUNGSFRIST_HINWEIS_LOHN(klaerungK)}` : "")
           + (rf.vormonate ? `\n\n${rf.text}\nBegründung: ${trotzVormonat.grund}` : "")
           + (ohneZweiteFreigabe ? `\n\nOhne zweite Freigabe (einzige freigabeberechtigte Person). Begründung: ${ohneZweiteFreigabe.grund}` : "")
           + "\n\nDanach lässt sich der Monat nicht mehr einfach wiederöffnen — Änderungen brauchen den Korrekturprozess.")) return false;
@@ -277,7 +281,9 @@ export function aktionenPlan(k) {
       lohnexportFreigeben: async (monat) => {
         const exportStand = EXPORT_STAND.get(`${sitz.mandant.id}|${monat}`);
         if (!exportStand) { melde(`Bitte zuerst die Lohnausgabe für ${monatText(monat)} erzeugen — freigegeben wird genau die ausgegebene Datei.`); return false; }
-        if (!window.confirm(`Lohnexport für ${monatText(monat)} freigeben (Prüfsumme ${String(exportStand.abdruck).slice(0, 12)})?\n\nBestätigen muss danach eine andere Person.`)) return false;
+        const klaerungF = klaerungenImMonat(sitz.mandant, monat, { nurMitFrist: true });   // W193 (F12 C), wie beim Bestätigen
+        if (!window.confirm(`Lohnexport für ${monatText(monat)} freigeben (Prüfsumme ${String(exportStand.abdruck).slice(0, 12)})?\n\nBestätigen muss danach eine andere Person.`
+          + (klaerungF.offen ? `\n\n${KLAERUNGSFRIST_HINWEIS_LOHN(klaerungF)}` : ""))) return false;
         try {
           const erg = await SP.monatsabschluss("lohnexport-freigeben", monat, { exportStand });
           await serverstandNachladen((s2) => ({ ...s2, mandanten: s2.mandanten.map((m) => m.id !== (s2.session || {}).mandantId ? m
