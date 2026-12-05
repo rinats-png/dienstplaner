@@ -328,7 +328,7 @@ export function MPlan({ sitz, akt, oeffnen }) {
       ) : ansicht === "liste" ? (
         tage.length === 0
           ? <MKarte style={{ textAlign: "center", padding: 30 }}>
-              <div style={{ fontSize: 15.5, fontWeight: 600 }}>{Array.from({ length: 42 }, (_, i) => addDays(heute(), i)).some((d) => personTag(m, ich, d).quelle === "entwurf") ? "Plan für diesen Zeitraum noch nicht veröffentlicht" : "Keine Dienste in den nächsten sechs Wochen"}</div>
+              <div style={{ fontSize: 15.5, fontWeight: 600 }}>{(() => { const ts = Array.from({ length: 42 }, (_, i) => personTag(m, ich, addDays(heute(), i))).filter((t) => t.quelle !== "extern"); const e = ts.filter((t) => t.quelle === "entwurf").length; return !e ? "Keine Dienste in den nächsten sechs Wochen" : e === ts.length ? "Plan für diesen Zeitraum noch nicht veröffentlicht" : "Teile des Zeitraums sind noch nicht veröffentlicht"; })()}</div>
             </MKarte>
           : tage.map(({ d, t }) => {
             const da = t.dienstId && map[t.dienstId];

@@ -37,7 +37,8 @@ beforeAll(async () => {
 afterAll(() => { vi.useRealTimers(); });
 afterEach(() => { for (const k of Object.keys(anfang)) delete anfang[k]; });
 
-const LEER_ENTWURF = "Plan für diesen Zeitraum noch nicht veröffentlicht";
+/* W168: im Zeitraum dieses Falls ist September freigegeben, ab Oktober Entwurf, also nur teilweise unveröffentlicht. */
+const LEER_ENTWURF = "Teile des Zeitraums sind noch nicht veröffentlicht";
 const LEER_ALT = "Keine Dienste in den nächsten sechs Wochen";
 
 /** Demo-Bestand; die Person hat 29. und 30.09. Dienst und keine Abwesenheit; optional Austritt. */
@@ -61,7 +62,7 @@ const monatsLabel = (html, tag) => {
 };
 
 describe("W164 (1): leere Liste bei nur Entwurf", () => {
-  it("Beschäftigte, „Nur frei“, im Zeitraum frei nur Entwurfstage: ehrlicher Text statt „Keine Dienste …“", () => {
+  it("Beschäftigte, „Nur frei“, im Zeitraum frei nur Entwurfstage: ehrlicher Text statt „Keine Dienste …“ (W168: teilweise)", () => {
     setze("liste", "frei");
     const { ma, ansichten } = lage();
     const [, m] = ansichten[0];
