@@ -453,3 +453,65 @@ Zweig `w144/get-strom` von `w141/rest-blockade`. Neuer Schalter `CENTRIC_BESTAND
 
 Der GET selbst dauert länger, weil er die Schleife teilt; das Ziel ist die Schleife, nicht die eigene Dauer. Die verbleibenden
 82 ms sind nicht zugeordnet (Kandidaten: `personenAngleichen` und `bestandFuerAntwort`, beide synchron).
+
+## 11. W152: Monatsabschluss bekommt unter Stempellast 503
+Zweig `w152/abschluss-503` von `acc45/steuerung-archiv`. (Abschnitt 10, W150 „Scherben gleichzeitig lesen“, liegt auf dem
+geparkten Zweig `w150/scherben-parallel`: nicht übernommen, weil B max stieg.) Lokal, WSL2, Node 24, synthetisch. Schalter nur im
+Messprozess gesetzt.
+
+**1. Wann:** `wp48-messung.mjs --stempel` (50 parallele Stempel, 2 Runden, der Abschluss des Vormonats zugleich mit Runde 1),
+je Zelle 2 Läufe. Angegeben sind Abschluss-Status (Dauer in s) und Stempel 200 von 100.
+
+| Zelle | Stempel voll, Abschluss voll | Stufe a | Stufe b | Stempel segmentweise, voll | Stufe a | Stufe b |
+|---|---|---|---|---|---|---|
+| 150 × 36, Lauf 1 | 200 (18,8) · 13 | **503** (16,3) · 14 | 200 (18,6) · 13 | 200 (7,7) · 100 | 200 (5,8) · 100 | 200 (5,8) · 100 |
+| 150 × 36, Lauf 2 | **503** (16,1) · 18 | 200 (16,6) · 16 | 200 (16,6) · 15 | 200 (7,9) · 100 | 200 (6,1) · 100 | 200 (5,9) · 100 |
+| 400 × 36, Lauf 1 | 200 (22,9) · 6 | **503** (18,0) · 6 | 200 (20,5) · 6 | 200 (15,5) · 100 | 200 (10,6) · 100 | 200 (10,9) · 100 |
+| 400 × 36, Lauf 2 | 200 (24,0) · 6 | **503** (18,3) · 6 | 200 (22,5) · 5 | 200 (16,9) · 100 | 200 (11,8) · 100 | 200 (12,1) · 100 |
+
+- **Stempel auf dem vollen Weg** (`CENTRIC_STEMPEL_SEGMENTWEISE` aus, wie in Produktion): Der Abschluss bekam in 4 von 12
+  Läufen 503 `SPEICHERN_BELEGT`, in W150 zusätzlich in 4 von 6 (voller Abschluss). Die Stempel selbst bekamen zu 82–95 % ebenfalls 503 (bekannt seit
+  W133).
+- In Stufe b trat bisher kein 503 auf. Ausgeschlossen ist es nicht, denn auch Stufe b schreibt unter der Sperre und steht dafür in
+  derselben Reihe.
+- **Stempel segmentweise:** 0 von 12, alle Stempel 200, Abschluss 6–17 s.
+
+**2. Was die Leitung sieht und was geschrieben ist:**
+- Server, `server/funktionen/daten.mjs:5502–5506`: Die Zeitgrenze der Raumsperre ergibt 503 `SPEICHERN_BELEGT` mit
+  `retry-after: 5` und dem Text „Es wurde nichts gespeichert. Bitte in einigen Sekunden noch einmal versuchen.“
+- `server/lib/raumsperre.mjs:62,187–196`: Nach 15 s Warten in der Reihe gibt die Anfrage auf. Ihre Arbeit läuft dann nie (`if
+  (aufgegeben) return`), und die Zeitgrenze gilt nur fürs Warten, nicht für laufende Arbeit.
+  - Der gesperrte Weg (`daten.mjs:3776`, voll und Stufe a) liest, rechnet und schreibt erst unter der Sperre.
+  - Stufe b (`daten.mjs:3754–3772`) rechnet vorher ohne Sperre und schreibt erst unter der Sperre (`:3764`).
+  - Bei 503 ist also **gar nichts** geschrieben, weder halb noch inkonsistent.
+  - Das bestätigt der Test `pruefungen/w152-abschluss-503.test.js` für voll, Stufe a und Stufe b: alle Dateien des Raums wörtlich
+    gleich, Monat offen, danach Wiederholung mit 200, Revision 1 und genau einem Abschlussereignis.
+  - Mutant „aufgegebene Arbeit läuft doch“: rot.
+- Client, `src/speicher.js:2064` und `src/app/aktionen/plan.js:204`: Es gibt keine automatische Wiederholung. Bisher erschien der
+  allgemeine Server-Text. Dass der Monat offen ist, stand nicht da, und „in einigen Sekunden“ war bei einer Stempelwelle von
+  30–40 s zu kurz. Eine Wiederholung durch die Leitung ist sicher.
+
+**3. Ursache:** Die Raumsperre wartet länger als 15 s hinter Stempeln. Auf dem vollen Weg hält jeder Stempel die Sperre etwa
+2 s (150 × 36) bzw. 5 s (400 × 36), Median des Abstands erfolgreicher Stempel. In 15 s kommen deshalb nur 3 bis 7 Arbeiten
+durch. Steht der Abschluss in der Reihe dahinter, läuft er in die Zeitgrenze.
+- Ob er durchkommt, hängt von seiner Stelle in der Reihe ab. Das ist ein Los, keine Eigenschaft des Abschlusswegs.
+- Andere Ursachen sind nicht beteiligt: kein Lesefehler, kein Schreib-Halt, kein Journal.
+- Mit segmentweisen Stempeln (≈ 0,1 s Halt) verschwindet das Problem ganz.
+
+**4. Varianten:**
+
+| Variante | Aufwand | Risiko | Wirkung |
+|---|---|---|---|
+| a) Stempel segmentweise (`CENTRIC_STEMPEL_SEGMENTWEISE`, Vorlage W140/W142) | 0 PT Code, Betreiberentscheidung | fachlich geprüft (W140/W142); Schalterwechsel in Produktion | beseitigt die Ursache: 0/12 und alle Stempel 200 |
+| b) Abschluss mit Vorrang in der Raumsperre | ≈ 1 PT (Reihe mit Klassen, Tests der Fairness) | mittel, zentrale Stelle; die Stempel hinter dem Abschluss (Halt bis 9 s voll) laufen häufiger in 503 | verschiebt das Los auf die Stempel |
+| c) Stufe b als Standard (`CENTRIC_ABSCHLUSS_SEGMENTWEISE` + `_OHNE_SPERRE`) | 0 PT Code, Betreiberentscheidung | geprüft (WP-48.7), Halt kurz | 0/4 gemessen, aber strukturell möglich: das Schreiben steht in derselben Reihe |
+| d) Ehrliche Meldung im Client | ≈ 0,2 PT | keines (Server schreibt bei 503 nachweislich nichts) | sagt „nicht abgeschlossen, nichts geändert, in 1–2 Minuten erneut“ |
+| e) Automatische Wiederholung im Client (Retry-After, begrenzt) | ≈ 0,3–0,5 PT, in `speicher.js` | gering, aber die Schaltfläche wartet bis zu Minuten; `speicher.js` ist eingefroren | nimmt der Leitung den zweiten Klick ab |
+
+**5. Umgesetzt: d)**, test-first (`pruefungen/w152-abschluss-503.test.js`, Teil Oberfläche zuerst rot).
+- In `plan.js` `monatAbschliessen` lautet die Meldung bei `SPEICHERN_BELEGT` jetzt: „Der Monat ist nicht abgeschlossen: Gerade
+  wird sehr viel gespeichert (etwa viele Stempel zum Schichtwechsel). Es wurde nichts geändert. Bitte in ein bis zwei Minuten
+  noch einmal abschließen.“
+- Das gilt auch nach der Rückfrage „trotz Prüffällen“. Andere Fehler bleiben unverändert.
+- Kein Server- und kein Schaltercode geändert.
+- Empfehlung: a) entscheiden (beseitigt die Ursache für Stempel und Abschluss). b) und e) nicht ohne Not.
