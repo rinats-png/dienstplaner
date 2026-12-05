@@ -379,7 +379,7 @@ describe("W154 Nachtrag seit W132 (§13.7)", () => {
 });
 
 describe("W163 Nachtrag seit W154 (§13.8)", () => {
-  const ZEILEN_W163 = Object.freeze(["D24", "D35", "D15", "B2", "W162", "V"]);
+  const ZEILEN_W163 = Object.freeze(["D24", "D35", "D15", "B2", "W162", "W164", "V"]);   // W164 nachgetragen (W165)
   const s = () => abschnitt(blatt, "### 13.8");
   const proben = () => tabelle(s().split(/\n\s*\n/).find((b) => /^\| Nr \| Änderung/.test(b.trim())).trim());
 
@@ -413,7 +413,7 @@ describe("W163 Nachtrag seit W154 (§13.8)", () => {
   it("die Belege der Zeilen gibt es als Testdateien", () => {
     const vorhanden = readdirSync(path.join(WURZEL, "pruefungen"));
     for (const d of ["w155-design-nachweise", "w156-design-leistungsnachweis", "w157-design-notrufe", "w160-befund-telefon-entwurf",
-      "w161-befund-telefon-monat", "w162-nur-frei", "w158-vergleich-quelltext", "w160-vergleich-aufbau"]) {
+      "w161-befund-telefon-monat", "w162-nur-frei", "w164-mobil-texte", "w158-vergleich-quelltext", "w160-vergleich-aufbau"]) {
       expect(s(), d).toContain(`\`${d}\``);
       expect(vorhanden, d).toContain(`${d}.test.js`);
     }
@@ -431,6 +431,17 @@ describe("W163 Nachtrag seit W154 (§13.8)", () => {
     expect(w[4]).toMatch(/nur der Urlaub, mit seinem Label/);
     expect(mobil).toContain(": t.abwesenheit ? `bis ${fDatum(t.abwesenheit.bis)}` : \"\"}");
     expect(s()).toMatch(/\*\*Einschätzung ALT `5a1dca7b` \(ohne Zugriff auf die Produktion\)\.\*\*/);
+  });
+
+  it("W164 (W165): Probe mit Austritt, Texte im Code, leere Liste nur lokal", () => {
+    const w = proben().find((c) => c[0] === "W164");
+    expect(w[3]).toMatch(/Austritt am 15\. des nächsten Monats/);
+    expect(w[4]).toMatch(/„nicht beschäftigt“/);
+    expect(w[4]).toMatch(/leeren Liste[^|]*nur lokal belegt/);
+    const mobil = lies("src", "ansichten", "mobil.jsx");
+    expect(mobil).toContain("x.t.quelle !== \"extern\" && (x.t.quelle !== \"entwurf\" || x.t.abwesenheit);");
+    expect(mobil.split("t.quelle === \"extern\" ? \"nicht beschäftigt\"").length).toBe(3);
+    expect(mobil).toContain("\"Plan für diesen Zeitraum noch nicht veröffentlicht\"");
   });
 
   it("Vergleichsskript: nur Werkzeug, nicht im Bild, live nicht ausführen", () => {
