@@ -43,7 +43,10 @@ export function zuordnen(alt, neu) {
   const paare = Object.fromEntries(STUFEN.map(([n]) => [n, 0]));
   const ohne = { fehlt: [], neu: [] };
   let zeilen = 0;
-  if (!alt || !neu || alt.nicht_erreichbar || neu.nicht_erreichbar) return { paare, ohne: { fehlt: alt ? ["<ganzer Eintrag>"] : [], neu: neu ? ["<ganzer Eintrag>"] : [] }, zeilen: 1 };
+  if (!alt || !neu || alt.nicht_erreichbar || neu.nicht_erreichbar) {
+    const o = { fehlt: alt ? ["<ganzer Eintrag>"] : [], neu: neu ? ["<ganzer Eintrag>"] : [] };
+    return { paare, ohne: o, zeilen: 1, woerter: wortbilanz(o) };
+  }
   for (const f of FELDER) {
     let { fehlt, neuer } = differenz(alt[f], neu[f]);
     zeilen += fehlt.length + neuer.length;
@@ -61,7 +64,16 @@ export function zuordnen(alt, neu) {
     ohne.fehlt.push(...fehlt.map((x) => `${f}: ${x}`));
     ohne.neu.push(...neuer.map((x) => `${f}: ${x}`));
   }
-  return { paare, ohne, zeilen };
+  return { paare, ohne, zeilen, woerter: wortbilanz(ohne) };
+}
+
+/** Wortbilanz der Zeilen ohne Gegenstück: Wörter (ab 3 Buchstaben, klein), die NUR auf einer Seite vorkommen.
+    Zusammengesetzte Texte, die die Oberfläche heute auf mehrere Zeilen verteilt (Initialen, Name, Funktion), lassen sich
+    zeilenweise nicht paaren; ihre Wörter stehen aber auf beiden Seiten. Was nur „fehlt“, ist ein Kandidat für Verlust. */
+export function wortbilanz(ohne) {
+  const woerter = (l) => new Set(l.flatMap((x) => (x.replace(/^\w+: /, "").toLowerCase().match(/[a-zäöüß]{3,}/g) || [])));
+  const a = woerter(ohne.fehlt), n = woerter(ohne.neu);
+  return { nurFehlt: [...a].filter((w) => !n.has(w)).sort(), nurNeu: [...n].filter((w) => !a.has(w)).sort() };
 }
 
 function eintrag(stand, schluessel) {
@@ -80,6 +92,8 @@ function main() {
   if (process.argv.includes("--json")) { console.log(JSON.stringify(aus, null, 1)); return; }
   for (const [b, z] of Object.entries(aus)) {
     console.log(`\n== ${b}: ${z.zeilen} Zeilen, Paare ${JSON.stringify(z.paare)}, ohne Gegenstück −${z.ohne.fehlt.length} / +${z.ohne.neu.length}`);
+    console.log(`  Wörter nur alt: ${z.woerter.nurFehlt.join(" ") || "—"}`);
+    console.log(`  Wörter nur neu: ${z.woerter.nurNeu.join(" ") || "—"}`);
     for (const x of z.ohne.fehlt) console.log(`  - ${x.slice(0, 200)}`);
     for (const x of z.ohne.neu) console.log(`  + ${x.slice(0, 200)}`);
   }
