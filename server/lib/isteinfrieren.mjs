@@ -31,6 +31,7 @@
    Sicht wie die Erfassung: Beschäftigte die eigenen, Betriebsrat keine,
    Schichtverantwortung eigene und Bereich (sicht.mjs).
    ========================================================================== */
+import { synchron, vereinigtSchritte } from "./nachgeben.mjs";
 import { einheitAm, imDienst, einheitDienst, teilzeitDienst, landFuerEinheit, nachtAnteil, nachtschwelle, eintrittFehlt,
   planDienst, schichtmodellWirkungAm } from "./fachpruefung.mjs";
 import { between, dow, addDays, toMin, fenster, uhrversatz, dim_, pad, dauerAm } from "./regelwerk.mjs";
@@ -426,6 +427,15 @@ const r2 = (x) => Math.round(x * 100) / 100;
  * @returns {Record<string, object>}
  */
 export function istEinfrieren(m, monat) {
+  return synchron(istEinfrierenSchritte(m, monat));
+}
+
+/**
+ * Dasselbe als Schritte (W139, lib/nachgeben.mjs): `yield` nach jeder Person in beiden Gängen und nach jedem Monat
+ * des Kontos — für inHaeppchen. Dieselben Schritte in derselben Reihenfolge (Verzeichnis der Dienste, Gedächtnis).
+ * @returns {Generator<void, Record<string, object>, void>}
+ */
+export function* istEinfrierenSchritte(m, monat) {
   /* P2-12 (Variante B): nur ein echter Monat „JJJJ-MM" (01–12) — „2026-13" würde sonst still in den Folgemonat rollen. */
   if (typeof monat !== "string" || !MONAT_RE.test(monat)) throw new RangeError(`Ungültiger Monat: ${String(monat)}`);
   const merk = new Map();
@@ -449,6 +459,7 @@ export function istEinfrieren(m, monat) {
     if (!pm) continue;
     Object.assign(aus, pm.tage);
     aus[`${p.id}|${monat}`] = pm.monat;
+    yield;
   }
   const b = { v: FREEZE_SCHEMA, da: verzeichnis,
     /* Die wirksamen Lohnarten (WP-16, Nachtrag dritter Review M-1/N-d): ohne eigene die Standardnummern — nie null,
@@ -460,7 +471,7 @@ export function istEinfrieren(m, monat) {
   aus[betriebsSchluessel(monat)] = b;
   /* Zweiter Gang: Summen aus genau den eingefrorenen Tagen (dieselbe Rechnung wie die Oberfläche im abgeschlossenen
      Monat) und das Konto zum Monatsende. */
-  const w = { ...(objekt(m[IST_EINGEFROREN]) ? m[IST_EINGEFROREN] : {}), ...aus };
+  const w = yield* vereinigtSchritte(objekt(m[IST_EINGEFROREN]) ? m[IST_EINGEFROREN] : {}, aus);
   /* W9-Lohn 3: Mehrarbeit als Monatszuwachs (nur mit der Wahl in den eingefrorenen Lohnarten). */
   const zuwachs = objekt(b.la) && objekt(b.la.mehrarbeit) && b.la.mehrarbeit.form === "zuwachs";
   for (const p of liste(m.personen)) {
@@ -468,10 +479,11 @@ export function istEinfrieren(m, monat) {
     if (!aus[k]) continue;
     const t = summeAusTagen(w, monat, p.id);
     const ue = p.stundenuebertrag || 0;
-    const konto = kontoBis(m, p, monat, { ig: t.ig, s: aus[k].s }, merk, ctx, ue);
+    const konto = yield* kontoBisSchritte(m, p, monat, { ig: t.ig, s: aus[k].s }, merk, ctx, ue);
     aus[k] = { ...aus[k], g: t.g, gg: t.gg, ig: t.ig, br: t.br, ue, k: konto,
       ...(zuwachs ? { kz: kontoZuwachs(t.ig, aus[k].s) } : {}),
       nm: [p.personalnummer || p.id, p.nachname ?? null, p.vorname ?? null] };
+    yield;
   }
   return aus;
 }
@@ -578,12 +590,13 @@ function monatFuerKonto(m, p, mon, merk, ctx) {
 }
 
 /** Stundenkonto zum Ende des Monats wie stundenkonto() der Oberfläche: Übertrag + Σ (Ist − Soll) ab Januar. */
-function kontoBis(m, p, monat, dieser, merk, ctx, ue) {
+function* kontoBisSchritte(m, p, monat, dieser, merk, ctx, ue) {
   let d = ue;
   for (const mon of [...vormonate(monat), monat]) {
     const x = mon === monat ? dieser : monatFuerKonto(m, p, mon, merk, ctx);
     if (!x || x.ig === null || x.ig === undefined) return null;
     d += x.ig - x.s;
+    yield;   // W139: ein offener Vormonat rechnet die Tage der Person neu (bei 400 × 36 ≈ 0,27 ms je Monat)
   }
   return Number.isFinite(d) ? Math.round(d * 10) / 10 : null;
 }

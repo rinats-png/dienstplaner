@@ -33,10 +33,10 @@
    ========================================================================== */
 
 import { erfassungAn, loeschungenAusSchreiben, loeschungenVermerken } from "./loeschbuch.mjs";
-import { zerlegen, zusammensetzen, abdruck, kernAbdruck, abdruckNormal, monatVon, MONATSFELDER,
+import { zerlegen, abdruck, kernAbdruck, abdruckNormal, monatVon, MONATSFELDER,
   kernSchluessel, scherbenSchluessel, gleicheEintraege,
   zerlegenSchritte, zusammensetzenSchritte, abdruckSchritte, scherbenKennungenSchritte } from "./scherben.mjs";
-import { inHaeppchen, haeppchenUhr } from "./nachgeben.mjs";
+import { inHaeppchen, haeppchenUhr, tiefKopieSchritte } from "./nachgeben.mjs";
 import { ketteAn } from "./kette.mjs";
 import { ereignis } from "./gesund-zaehler.mjs";
 import { protokoll } from "./schutz.mjs";
@@ -108,8 +108,9 @@ const epocheGueltig = (e) => typeof e === "string" && /^[0-9a-f]{8,64}$/.test(e)
    - für dieselbe Ablage (WeakMap je Ablageobjekt),
    - solange kein Journal liegt und Kern-Stand, Kern-Zeit, Epoche und das
      Verzeichnis der Scherben unverändert sind (geprüft bei jedem Treffer),
-   - als Kopie (structuredClone) — ein Aufrufer, der das Gelesene verändert,
-     verändert nicht, was der nächste liest.
+   - als Kopie (seit W139 tiefKopieSchritte in Häppchen, dasselbe Ergebnis wie
+     structuredClone) — ein Aufrufer, der das Gelesene verändert, verändert
+     nicht, was der nächste liest.
    Jeder Schreibvorgang dieser Datei leert das Gedächtnis des Raums.
    --------------------------------------------------------------------------- */
 
@@ -470,13 +471,24 @@ async function mitLesecache(store, raum, einmal) {
      den gewöhnlichen Weg und meldet einen Fehler dort, wie bisher. */
   const markeJetzt = () => lesemarke(store, raum).catch(() => null);
   const marke = await markeJetzt();
-  if (vorher && marke !== null && vorher.marke === marke) return structuredClone(vorher.wert);
+  /* W139: Die Kopien laufen in Häppchen (tiefKopieSchritte, dasselbe Ergebnis wie structuredClone) — bei 107 MB
+     blockierte structuredClone die Ereignisschleife 1,5–2,2 s am Stück. Zwischen zwei Häppchen kann im selben
+     Sperrkontext ein anderer Leser oder ein Schreiber laufen. Deshalb gilt eine Kopie erst, wenn danach noch alles
+     stimmt: derselbe Eintrag im Gedächtnis (kein Schreiben hat es geleert) und dieselbe Marke der Platte. Sonst wird
+     frisch gelesen bzw. nichts gemerkt. Gemerkt wird erst die fertige Kopie; einen Halbzustand sieht niemand. */
+  const gilt = (eintrag) => LESECACHE.get(kontext) === jeAblage && jeAblage.get(store) === eintrag;
+  if (vorher && marke !== null && vorher.marke === marke) {
+    const wert = await inHaeppchen(tiefKopieSchritte(vorher.wert));
+    if (gilt(vorher) && marke === await markeJetzt()) return wert;
+  }
   jeAblage.delete(store);
   const erg = await einmal();
   /* Gemerkt wird nur ein zerlegter Bestand, ohne liegendes Journal, und nur,
-     wenn sich die Platte während des Lesens nicht bewegt hat. */
-  if (erg && !erg.unzerlegt && marke !== null && marke === await markeJetzt())
-    jeAblage.set(store, { marke, wert: structuredClone(erg) });
+     wenn sich die Platte während des Lesens und der Kopie nicht bewegt hat. */
+  if (erg && !erg.unzerlegt && marke !== null) {
+    const wert = await inHaeppchen(tiefKopieSchritte(erg));
+    if (gilt(undefined) && marke === await markeJetzt()) jeAblage.set(store, { marke, wert });
+  }
   return erg;
 }
 
@@ -1220,7 +1232,8 @@ async function auswahlLesen(store, raum, waehle) {
     if (s === undefined || s === null) throw unlesbar(raum, `Scherbe ${b.key}`, "verschwunden oder leer");
     liste.push(s);
   }
-  return { bestand: zusammensetzen(kernRoh.data, liste), stand: String(stand), epoche,
+  /* W139: in Häppchen (dasselbe Ergebnis wie zusammensetzen). */
+  return { bestand: await inHaeppchen(zusammensetzenSchritte(kernRoh.data, liste)), stand: String(stand), epoche,
     zeit: kernRoh.metadata?.zeit || null, durch: kernRoh.metadata?.durch || null };
 }
 

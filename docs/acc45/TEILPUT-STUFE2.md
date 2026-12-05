@@ -145,3 +145,190 @@ Sperre nicht.
     der geschriebenen Scherben; beim Teil-PUT ist es eine.
   - Außerhalb des Teil-PUT, ein eigener nächster Schritt: GET bzw. Voll-PUT stringifizieren den ganzen Bestand (107 MB, ≈ 0,5 s
     je Durchgang, `bytesMerken`, Antwort). Das erste Schreiben eines ganzen Bestands bildet Journal-Prüfsumme und Umschlag am Stück.
+
+## 7. W137: Blockade durch Monatsabschluss, GET und Voll-PUT (nur Analyse)
+Stand 05.12.2026, Zweig `w137/abschluss-blockade` von `w136/stempelpfad-a2` (bac6e5f7). Es wurde nichts gebaut, es gibt keinen Code in
+`daten.mjs`, und kein Schalter wurde geändert. Gemessen wurde lokal mit Node 24 unter WSL2 und synthetischen Daten (`bestandErzeugen`)
+bei 400 × 36 (107 MB). Der Abschluss gilt dem Vormonat 2026-11, das sind 10 offene Vormonate im Jahr. Der Abschluss lief über den echten
+Handler in einem eigenen Prozess je Weg. Ein `setImmediate`-Ticker zeichnete die Lücken der Ereignisschleife auf, `--cpu-prof` ordnete
+sie Funktionen zu. Die Treiber liegen nur im Scratchpad. Die Zahlen sind ohne Profiler gemessen; die Anteile stammen aus dem Profil.
+
+### 7.1 Wo der Abschluss blockiert (Frage 1)
+**Gesamt ohne Last:** Der volle Weg braucht 8,1 s und blockiert die Schleife 4,2–4,3 s am Stück. Stufe a braucht 3,2–3,4 s und
+blockiert 1,7–1,9 s am Stück. Unter Stempellast (W136) waren es 3,6 bzw. 1,6 s.
+
+Je Weg gibt es **eine** große Lücke. Alles darin läuft synchron ohne ein einziges `await`:
+
+| Stück | Datei:Zeile | voll | Stufe a |
+|---|---|---|---|
+| Vorratskopie des Lesecaches: `structuredClone` des ganzen Bestands nach dem ersten strengen Lesen unter der Sperre | `server/lib/bestand.mjs:479` (Aufruf `daten.mjs:3761`) | **1,5–2,2 s** | – (Auswahllesen ohne Cache) |
+| Rechnung `rechnenM` → `abschliessen` | `daten.mjs:3765` → `monatsabschluss.mjs:478` | **2,1 s** | **1,2 s** |
+| darin: Einfrieren des Ists und Stundenkonto | `isteinfrieren.mjs:428`, Personenschleifen `:447` und `:466`, `kontoBis :581` → `monatFuerKonto :564` → `personMonat :501` (je Person die 10 offenen Vormonate neu) | 1,07 s | 0,85 s |
+| darin: `offenePunkte` (`Object.entries` über `einstempeln`/`erfassung`) | `monatsabschluss.mjs:374`, Aufruf `:490` | 0,43 s | 0,08 s |
+| darin: `istAbdruck` → `istDesMonats` (filtern aller Schlüssel, `geordnet`, stringify, SHA-256) | `monatsabschluss.mjs:310/319`, Aufruf `:519` | 0,46 s | 0,12 s |
+| darin: `selbstfreigabenImMonat` | `monatsabschluss.mjs:419`, Aufruf `:525` | 0,22 s | 0,04 s |
+| Teile bilden: `zerlegen` synchron | `abschluss-segmentweise.mjs:113` (Aufruf `daten.mjs:3766`) | – | 0,1 s |
+| Auswahl zusammensetzen: `zusammensetzen` synchron | `bestand.mjs:1193` `auswahlLesen` | – | 0,08 s |
+
+Die Werte unter „darin“ wurden einzeln am Mandanten gemessen. „voll“ heißt dort alle 36 Monate, „Stufe a“ nur das Jahr (82 307 statt
+279 191 Schlüssel in `erfassung`). Dazu kommen GC-Pausen von 0,1–0,35 s. Das Schreiben ist seit W131 in Häppchen; seine Lücken
+liegen bei 40–60 ms.
+
+**Befund über den Abschluss hinaus:** Die Vorratskopie in `bestand.mjs:479` trifft **jeden** Schreibweg, der unter der Sperre
+`bestandLesenStreng` ohne `merken: false` aufruft. Das sind der Voll-PUT (`daten.mjs:1962`), alle Monatsabschluss-Aktionen,
+Korrektur, Krankmeldung, Wachbuch und Lohnarten (`daten.mjs:3188–5341`) sowie der Stempel ohne Stufe a2. Bei 107 MB kostet sie
+jedes Mal 1,5–2,2 s am Stück. Gebraucht wird die Kopie nur, wenn derselbe Vorgang ein zweites Mal liest. Das tun nur Wiederanlauf,
+Drei-Wege-Abgleich und Mitwirkende einer laufenden Korrektur (`bestand.mjs:716`, `761`, `792`).
+
+### 7.2 Abschluss in Häppchen (Frage 2)
+**Ja, ohne Fachrisiko.** Die Rechnung ist eine reine Funktion über einem Mandanten. Der Mandant wurde unter der Sperre (voller Weg,
+Stufe a) bzw. als Schnappschuss mit Stand und Epoche gelesen (Stufe b). Eine Pause zwischen zwei Personen ändert deshalb keine
+Eingabe. Bei Stufe b sichert das compare-and-set beim Schreiben ab. `jetzt`, `heute` und `id` werden vor der Rechnung festgelegt.
+Die Reihenfolge der Personen bleibt gleich und damit auch die des Dienstverzeichnisses (`ref`) und des Gedächtnisses `merk`.
+
+- **Muster wie in W131:** `abschliessenSchritte` als Generator. Das synchrone `abschliessen = synchron(abschliessenSchritte(…))`
+  bleibt für alle anderen Aufrufer, etwa die Vorschau in `monatsabschluss.mjs:1225`, die Lohnexporte und die Tests. Darin:
+  - `istEinfrierenSchritte`: `yield` je Person in beiden Schleifen und je Monat in `kontoBis`. Eine Person mit 10 Vormonaten kostet
+    etwa 2,7 ms, also ist ein `yield` je Monat nötig, um auf etwa 1 ms zu kommen.
+  - `offenePunkteSchritte`, `selbstfreigabenSchritte` und `istDesMonatsSchritte`: `yield` alle `TAKT` Einträge. Iteriert wird über
+    `for…in` bzw. die Schlüsselliste statt `Object.entries`, denn `Object.entries` erzeugt 287 000 Paare am Stück.
+  - In `abschluss-segmentweise.mjs` `zerlegenSchritte` (gibt es schon) über `inHaeppchen`.
+  - In `bestand.mjs` `auswahlLesen` `zusammensetzenSchritte` über `inHaeppchen`.
+  - Nach Opus nur noch in `daten.mjs`: `rechnenM` wird `async` (`await inHaeppchen(…)`), drei Aufrufe (`:3739`, `:3765`, `:3775`) und
+    `abschlussTeile` mit `await`.
+- **Vorratskopie (`bestand.mjs:479`, `:473`):** `structuredClone` wird zu einer Kopie in Häppchen, gleiche Semantik, nur in `bestand.mjs`.
+  - Der Prototyp im Scratchpad braucht bei 107 MB 1,0–1,1 s gesamt. Das ist weniger als `structuredClone` mit 1,5–2,2 s. Die
+    größte Lücke liegt bei 66 ms (GC). Das Ergebnis ist `isDeepStrictEqual` gleich.
+  - Zu beachten: Das Lesen mit `segmente` legt in `info` eine `Map` ab. Die Kopie muss `Map` ebenso abbilden wie `structuredClone`.
+  - `wp48-speicherkern` („Lesecache unter der Raumsperre“, 5 Tests: Treffer ohne Plattenzugriff, Kopie unabhängig) bleibt dabei
+    unverändert gültig.
+  - Die Alternative „Treffer liest neu“ widerspräche Test 1 und wird nicht empfohlen.
+- **Kein neuer Schalter.** Ergebnis, Abdruck und Scherben sind byte-gleich, wie bei W131. Rückweg ist der Code davor.
+- **Aufwand:** Abschluss 1–1,5 PT, Vorratskopie 0,5 PT, jeweils mit Prüfungen.
+- **Erwartung:** Die größte Lücke sinkt beim vollen Weg von 4,2 s und bei Stufe a von 1,8 s auf je etwa 70–120 ms. Was bleibt:
+  - `Object.keys`/`for…in`-Start über die großen Sammlungen, bis zu 66 ms;
+  - `JSON.parse` einer Scherbe, 17 ms;
+  - GC.
+
+  Die Dauer des Abschlusses steigt geschätzt um 5–15 %. Die Raumsperre bleibt gleich lang: Stempel **desselben** Raums warten
+  weiter (503 `SPEICHERN_BELEGT`, seit c′ mit Wiederholung). Für sie hilft nur Stufe b, die die Rechnung vor die Sperre zieht.
+  Stempel und Anfragen **anderer** Räume im Prozess warten nicht mehr.
+- **Prüfweg alt gegen neu:**
+  1. Referenz: `abschliessen`, `istEinfrieren` und `offenePunkte` vor W137 werden in der Prüfung abgeschrieben, wie
+     `w131-haeppchen-schleifen`. Verglichen wird mit `synchron(…)` und mit `inHaeppchen(…)` bei Budget 0 und ∞, über Ergebnis
+     (`isDeepStrictEqual` und `JSON.stringify`-Gleichheit, also samt Schlüsselreihenfolge) und `abdruck`. Die Fälle:
+     - Prüffälle mit und ohne `trotzPrueffaellen`;
+     - Korrekturrevision mit Differenz, Folgemonate, Mehrarbeit als Zuwachs, Zuschlagsbasis;
+     - ohne Eintritt, Selbstfreigaben;
+     - abgeschlossene und offene Vormonate, Januar ohne Vormonat.
+  2. Ende zu Ende über den Handler bei 120 × 24, voller Weg und Stufe a: Die Scherben auf der Platte sind byte-gleich zur Referenz
+     (feste `id`/Zeit über die Testhilfe). Die größte Lücke ist < 150 ms; mit dem heutigen Stand wäre das rot.
+  3. Bestehende Suiten bleiben grün: `monatsabschluss*`, `wp16c-abschlusspfad`, `wp48-7-abschluss-segmentweise`, `wp48-speicherkern`, `w128`/`w131`, `w136`, Mutanten.
+  4. Messung mit `wp48-messung --abschluss` und `--stempel` bei 150 × 36 und 400 × 36: Schleife max, Halt, Dauer.
+
+### 7.3 GET und Voll-PUT (Frage 3)
+**GET** (400 × 36, 3 Läufe): 3,97 s, Antwort 107 MB, Schleife max 558 ms. Es gibt zwei getrennte Blöcke von je 0,5–0,85 s (Profil):
+- `bytesMerken` mit `Buffer.byteLength(JSON.stringify(mit.bestand))` in `daten.mjs:242`. Das Ergebnis wird je Stand gemerkt, aber
+  nach jedem Speichern ist der Stand neu.
+- `antwort` mit `JSON.stringify(daten)` in `daten.mjs:163`, Aufruf `:1805`.
+
+**Voll-PUT:** Bei 400 × 36 antwortet er schon beim Rumpf mit 413 (`RUMPF_MAX` 6 MB, `daten.mjs:182`, `rumpfLesen`) und stringifiziert
+nichts. Unter 6 MB Sicht kostet ein Durchgang höchstens etwa 30 ms. Groß wird es nur, wenn der gespeicherte Bestand viel größer ist
+als die Sicht:
+- Vorratskopie (7.1, `daten.mjs:1962`): Sie wird mit 7.2 behoben.
+- Die 409-Antwort mit dem ganzen Bestand (`daten.mjs:2585`): Für sie gilt dasselbe wie für das GET.
+
+**Serialisierung als Strom je Teilbaum:**
+- **Strom:** Ein Generator `jsonStuecke(x)` liefert Textstücke, deren Verkettung genau `JSON.stringify(x)` ist. Er teilt bis Tiefe 4
+  (Bestand → `mandanten[]` → Feld → Schlüssel) und stringifiziert darunter am Stück. Die Regeln von `JSON.stringify` sind
+  nachgebildet: `undefined`, Funktion und Symbol werden im Objekt ausgelassen und im Array zu `null`; `toJSON` wird beachtet.
+  Prototyp bei 107 MB: 0,84 s gesamt (sonst 0,48–0,53 s), größte Lücke 57 ms, Text gleich.
+  - Bei Tiefe 3 (86 Stücke) blieb eine Lücke von 328 ms. Ein Feld eines Mandanten, etwa `erfassung`, ist dafür zu groß.
+  - Eine Teilung je Scherbe passt nicht: Die Antwort ist der zusammengesetzte Bestand, nicht die Scherben.
+- **Antwort:** Neu ist `antwortStrom(daten)` als `Response` mit `ReadableStream`, gespeist über `inHaeppchen`. `server.mjs:289–296` reicht
+  Web-Ströme schon heute über `Readable.fromWeb` weiter. Die Änderungen:
+  - Statt `Content-Length` kommt chunked.
+  - Ein Fehler mitten im Strom bricht die Verbindung ab. Der Client sieht dann einen Netzfehler und nie gültiges JSON.
+  - Die Daten sind die frisch gebaute Sicht über gelesenen Objekten; eine Änderung während des Stroms ist nicht möglich.
+- **Größe:** `bytesMerken` summiert `Buffer.byteLength` der Stücke, ohne den 107-MB-Text zu bauen. Die Größe muss vor der Antwort
+  feststehen, weil `bestandGroesse` in der Antwort vor dem Bestand steht.
+- **Aufwand:** 1–1,5 PT mit Prüfungen. `daten.mjs` ist an zwei Stellen betroffen (`:242`, `:1805`, dazu `:2585`), also erst nach Opus.
+- **Erwartung:** GET Schleife max von 558 ms auf < 100 ms. Die Dauer bleibt gleich oder steigt um bis zu 0,4 s.
+- **Prüfweg alt gegen neu:**
+  - Eigenschaftsprüfung: Die Verkettung der Stücke ist gleich `JSON.stringify`, die Bytesumme gleich `Buffer.byteLength`. Geprüft
+    an synthetischen Beständen (25 × 12, 120 × 24) und an Rändern:
+    - `undefined` in Objekt und Array, `toJSON`/`Date`, `NaN`/`-0`/`Infinity`;
+    - Umlaute, Ersatzpaare und einzelne Surrogate, `__proto__` als Schlüssel;
+    - leere Sammlungen, Tiefe größer als 4.
+  - Über den Handler: Der SHA-256 des Antwortrumpfs eines GET ist vor und nach der Änderung gleich, ebenso bei der 409 des Voll-PUT.
+  - Die Lesebremse (`lesenGrenze`) bekommt dieselbe Zahl.
+  - Playwright `e2e` und ein Durchgang hinter Caddy (chunked, `encode`) lokal.
+- **Schalter:** Für die Kopie und den Abschluss empfohlen ohne Schalter (byte-gleich). Für den Strom **mit** Schalter (Vorgabe aus),
+  weil sich der Transport ändert (kein `Content-Length`, Abbruch statt 500). Die Entscheidung trifft der Koordinator.
+
+### 7.4 Empfehlung und Reihenfolge (Frage 4)
+1. **Vorratskopie in Häppchen** (`bestand.mjs:473/479`, 0,5 PT, kein `daten.mjs`, sofort möglich). Das ist der größte einzelne Block
+   (1,5–2,2 s) und trifft jeden vollen Schreibweg unter der Sperre, nicht nur den Abschluss. Der Abschluss auf dem vollen Weg
+   blockiert danach noch 2,1 s statt 4,2 s.
+2. **Abschluss in Häppchen** (1–1,5 PT). Die Bibliotheken `monatsabschluss.mjs`, `isteinfrieren.mjs`, `abschluss-segmentweise.mjs` und
+   `bestand.mjs` (`auswahlLesen`) gehen sofort. Das Einhängen in `daten.mjs` (`rechnenM` async, drei Aufrufe) kommt nach Opus.
+   Danach liegen voller Weg und Stufe a bei etwa 0,1 s statt 4,2 bzw. 1,8 s.
+3. **GET als Strom und Größe in Häppchen** (1–1,5 PT, `daten.mjs`, nach Opus, mit Schalter). Die Schleife sinkt von 558 ms auf < 100 ms.
+   Die 409 des Voll-PUT läuft über denselben Weg.
+4. Danach erneut `wp48-messung --stempel` bei 400 × 36 mit Abschluss. Erwartet wird, dass die Blockade mit Abschluss gleich der ohne
+   Abschluss ist (etwa 125 ms). Für Stempel im **selben** Raum bleibt die Haltezeit des Abschlusses (Stufe a ≈ 3 s). Diese Wartezeit
+   nimmt erst Stufe b (`CENTRIC_ABSCHLUSS_OHNE_SPERRE`) weg; ihre Freigabe ist eine eigene Entscheidung.
+
+### 7.5 W139: Schritte 1 und 2 umgesetzt
+Zweig `w139/abschluss-haeppchen` von `w137/abschluss-blockade`. Kein neuer Schalter. Ergebnis, Abdruck und Platte sind dieselben.
+Rückweg ist der Code davor. Schritt 3 (GET als Strom) ist noch nicht gebaut.
+
+**Code:**
+- `server/lib/nachgeben.mjs`:
+  - `tiefKopieSchritte`: tiefe Kopie mit demselben Ergebnis wie `structuredClone`. Eigenes `__proto__`, Lücken, geteilte
+    Verweise, Zyklen, Map/Set und Eingefrorenes verhalten sich gleich. Funktionen werfen.
+  - `vereinigtSchritte` (wie `{ ...a, ...b }`) und `eigenSetzen`.
+- `server/lib/bestand.mjs` `mitLesecache`:
+  - Die Vorratskopie und die Kopie beim Treffer laufen über `inHaeppchen(tiefKopieSchritte(…))`.
+  - Gemerkt bzw. herausgegeben wird erst die fertige Kopie. Vorher wird geprüft, dass derselbe Eintrag noch gilt (kein Schreiben hat
+    geleert) und die Marke der Platte gleich ist; sonst wird frisch gelesen bzw. nichts gemerkt.
+  - `auswahlLesen` setzt den Bestand mit `zusammensetzenSchritte` in Häppchen zusammen.
+- `server/lib/isteinfrieren.mjs`: `istEinfrierenSchritte`. Ein `yield` je Person in beiden Gängen und je Monat des Kontos
+  (`kontoBisSchritte`); die Vereinigung mit dem schon Eingefrorenen läuft in Häppchen.
+- `server/lib/monatsabschluss.mjs`:
+  - `abschliessenSchritte` mit `offenePunkteSchritte`, `istDesMonatsSchritte`/`istAbdruckSchritte`, `selbstfreigabenSchritte`
+    und `ohneMonatSchritte`.
+  - Die synchronen Fassungen (`abschliessen`, `istEinfrieren`, `offenePunkte`, …) bleiben für alle anderen Aufrufer.
+    Sie laufen dieselben Schritte ohne Pause.
+- `server/funktionen/daten.mjs`: `rechnenM` ist async. Das Abschließen rechnet über `inHaeppchen(abschliessenSchritte(…))`,
+  und zwar auf allen drei Wegen (voll, Stufe a, Stufe b). Die Raumsperre bzw. der Schnappschuss der Stufe b gilt wie bisher über die
+  ganze Strecke.
+- Nicht in Häppchen: `abschlussTeile` (Stufe a, `zerlegen` ≈ 0,1 s bei 400 × 36). Die Prüfung `wp48-7` umhüllt die Funktion
+  synchron, deshalb bleibt sie es.
+
+**Prüfungen:** `pruefungen/w139-abschluss-haeppchen.test.js` hat 16 Tests und ist in `pruefung:wp48-abschluss` verdrahtet.
+- **Kopie:** tief gleich und textgleich zu `structuredClone`, an den Rändern und an einem ganzen Bestand.
+- **Lesecache unter der Sperre:**
+  - Ein Treffer liest ohne Plattenzugriff und gibt die Schleife frei.
+  - Gleichzeitige Leser derselben Sperre bekommen vollständige, voneinander unabhängige Bestände.
+  - Ein Schreiben im selben Sperrkontext neben dem Lesen: Gelesen wird ganz alt oder ganz neu, danach gilt der neue Stand.
+  - Bewegt sich die Platte, wird nichts gemerkt.
+- **Alt gegen neu:** Die Referenz ist eingefroren unter `pruefungen/hilfen/w139-alt/` (`monatsabschluss.mjs`, `isteinfrieren.mjs`
+  aus 8784eee5). Verglichen wird ohne Maske, alt gegen neu synchron gegen neu in Häppchen (Budget 0), tief und als Text. Die Fälle:
+  - 2026 Monat für Monat;
+  - November mit zehn offenen Vormonaten;
+  - offene und abgeschlossene Vormonate gemischt;
+  - Jahresgrenze Dezember/Januar;
+  - Prüffälle, offene Anträge, Selbstklärung, schon abgeschlossen, laufender und ungültiger Monat;
+  - Personen ohne Ist, ohne Eintritt, ausgetreten, neu im Jahr;
+  - Selbstfreigaben;
+  - Korrekturrevision: Freigabe fehlt, Vorschau, freigegeben mit Folgemonaten.
+
+  Dazu kommen die Teile einzeln: Einfrieren, offene Punkte, Abdruck, Selbstfreigaben.
+- **Über den Handler** (120 × 24, voll und Stufe a):
+  - Gespeichert ist genau die alte Rechnung mit Kennung und Zeit der Antwort.
+  - Ein Leser ohne Sperre sieht nie „abgeschlossen“ ohne Eingefrorenes oder umgekehrt.
+  - Die größte Lücke ist < 150 ms; vorher war sie 652 bzw. 348 ms, rot.
+- **Mutant K9** (`wp48-mutanten`) sucht die neuen Kopierstellen; alle 93 sind anwendbar.
+
+**Messung** (lokal, 400 × 36, alt = 8784eee5 gegen neu, je ein Lauf, Zielwerte unverändert) steht in `wp48-nachweis.md`, Nachtrag W139.

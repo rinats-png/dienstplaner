@@ -94,7 +94,7 @@ import { KRANK_SCHRITTE, krankSchrittErlaubt, krankmeldungMelden, krankmeldungSc
   krankmeldungMitteilungen, krankBenachrichtigungZeilen } from "../lib/krankmeldung.mjs";
 import { selbstauskunftStellen, selbstauskunftEntscheiden } from "../lib/selbstauskunft.mjs";
 import { schreibKontext } from "../lib/schreibkontext.mjs";
-import { abschlussSperre, abschlussWiderspruch, abschliessen, wiederoeffnen, lohnexportBestaetigen, lohnexportFreigeben, korrekturBeginnen, korrekturFreigeben, korrekturVerwerfen, abgewiesenVermerken, letzteWiederoeffnung,
+import { abschlussSperre, abschlussWiderspruch, abschliessenSchritte, wiederoeffnen, lohnexportBestaetigen, lohnexportFreigeben, korrekturBeginnen, korrekturFreigeben, korrekturVerwerfen, abgewiesenVermerken, letzteWiederoeffnung,
   monatAbgeschlossen, MONAT_ABGESCHLOSSEN, korrekturOffen, hatOffeneKorrektur, hatLaufendeKorrektur,
   LOHNEXPORT_AN, LOHNEXPORT_AKTIONEN, LOHNEXPORT_NICHT_FREIGEGEBEN, KLAERUNG_AKTIONEN, klaerung } from "../lib/monatsabschluss.mjs";
 import { regelHinweise, uhrDauerAbweichend, spurGrund, spurHinweise, pauseZuLang } from "../lib/zeitregeln.mjs";
@@ -3667,11 +3667,13 @@ async function behandeln(req, context, ctx) {
       const idM = `ma-${randomBytes(6).toString("hex")}`;
       /* W9-Lohn 3/4: Ohne CENTRIC_LOHN_MEHRARBEIT_WAHL rechnet jede Abschlussaktion die Mehrarbeit als Kontostand
          (mehrarbeitFormDunkel), ohne CENTRIC_LOHN_ZUSCHLAGSBASIS die Zuschläge nach Anwesenheit (zuschlagsbasisDunkel).
-         Der gespeicherte Betrieb behält seine Lohnarten und seine Zuschlagsbasis (dieselben Referenzen). */
-      const rechnenM = (m0) => {
+         Der gespeicherte Betrieb behält seine Lohnarten und seine Zuschlagsbasis (dieselben Referenzen).
+         W139: Das Abschließen rechnet in Häppchen (abschliessenSchritte über inHaeppchen, dasselbe Ergebnis) — die
+         Raumsperre bzw. der Schnappschuss der Stufe b gilt über die ganze Rechnung; deshalb ist rechnenM async. */
+      const rechnenM = async (m0) => {
         const m1 = mehrarbeitWahlAn() ? m0 : mehrarbeitFormDunkel(m0);
         const m = zuschlagsbasisAn() ? m1 : zuschlagsbasisDunkel(m1);
-        const r = rechnenRoh(m);
+        const r = await rechnenRoh(m);
         if (m === m0 || !r || !r.mandant) return r;
         const zurueck = { ...r.mandant, lohnarten: m0.lohnarten };
         if (Object.prototype.hasOwnProperty.call(m0, "zuschlagsbasis")) zurueck.zuschlagsbasis = m0.zuschlagsbasis;
@@ -3686,11 +3688,11 @@ async function behandeln(req, context, ctx) {
         : aktionM === "lohnexport-freigeben" && !zweiteFreigabeFuer(m, monatRohM)
           ? { status: 400, grund: "Eine zweite Freigabe gibt es für diesen Monat im Betrieb nicht (Standard nicht eingeführt)." }
         : aktionM === "abschliessen"
-        ? abschliessen(m, rumpfM, werM, new Date(), idM, heuteBerlin(),
+        ? inHaeppchen(abschliessenSchritte(m, rumpfM, werM, new Date(), idM, heuteBerlin(),
           { ...(zweiteFreigabeFuer(m, monatRohM) ? { freigabeBerechtigte: freigabeBerechtigte(m, heuteBerlin()) } : {}), ...(folgemonateFuer(m, monatRohM) ? { folgemonate: true } : {}),
             /* Nr. 8: Ausnahmeweg nur mit Schalter; gezählt wird heute, am frischen Stand unter der Raumsperre. */
             ...(ausnahmeGesetzlichAn() ? { ausnahmeGesetzlich: { berechtigte: freigabeBerechtigte(m, heuteBerlin()) } } : {}),
-            einzelrechtNoch: einzelrechtNochM(m) })
+            einzelrechtNoch: einzelrechtNochM(m) }))
         : aktionM === "lohnexport" ? lohnexportBestaetigen(m, rumpfM, werM, new Date(), idM, { zweiteFreigabe: zweiteFreigabeFuer(m, monatRohM),
           einzelrechtNoch: einzelrechtNochM(m), ...identitaetM })
           : aktionM === "lohnexport-freigeben" ? lohnexportFreigeben(m, rumpfM, werM, new Date(), idM, { einzelrechtNoch: einzelrechtNochM(m) })
@@ -3736,7 +3738,7 @@ async function behandeln(req, context, ctx) {
           if (!schnapp || schnapp.bestand.mandanten.some(hatLaufendeKorrektur)) break;
           const mS = eigenerMandant(schnapp.bestand, s);
           if (!mS) break;
-          const rS = rechnenM(mS);
+          const rS = await rechnenM(mS);
           const teileS = "status" in rS ? null : abschlussTeile(schnapp.bestand, mS, rS.mandant, monatM);
           if (!("status" in rS) && !teileS) break;
           const aus = await unterRaumsperre(s.bestand, async () => {
@@ -3762,7 +3764,7 @@ async function behandeln(req, context, ctx) {
         if (!mitM) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
         let mM = eigenerMandant(mitM.bestand, s);
         if (!mM) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
-        let r = rechnenM(mM);
+        let r = await rechnenM(mM);
         let teileM = teilM && !("status" in r) ? abschlussTeile(mitM.bestand, mM, r.mandant, monatM) : null;
         if (teilM && !("status" in r) && !teileM) {
           /* Die Rechnung hat außerhalb des Monats etwas verändert (darf nicht sein): Segmentweise ginge das verloren —
@@ -3772,7 +3774,7 @@ async function behandeln(req, context, ctx) {
           if (!mitM) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
           mM = eigenerMandant(mitM.bestand, s);
           if (!mM) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
-          r = rechnenM(mM);
+          r = await rechnenM(mM);
         }
         if ("status" in r) return absageM(r);
         const neuM = r.mandant, altM = mM;

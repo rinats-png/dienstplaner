@@ -87,3 +87,87 @@ export function haeppchenUhr({ budgetMs = HAEPPCHEN_MS } = {}) {
     beginn = performance.now();
   };
 }
+
+/* --------------------------------------------------------------------------
+   W139: Kopien und Vereinigungen in Häppchen (docs/acc45/TEILPUT-STUFE2.md Abschnitt 7)
+   -------------------------------------------------------------------------- */
+
+/** Ein Feld als eigenes Datenfeld setzen — auch „__proto__" (wie Spread, Object.fromEntries und structuredClone). */
+export function eigenSetzen(o, k, v) {
+  if (k === "__proto__") Object.defineProperty(o, k, { value: v, writable: true, enumerable: true, configurable: true });
+  else o[k] = v;
+}
+
+const schlicht = (v) => Object.prototype.toString.call(v) === "[object Object]";
+
+/**
+ * Tiefe Kopie mit demselben Ergebnis wie structuredClone, als Schritte (W139: Vorratskopie des Lesecaches, 107 MB am
+ * Stück 1,5–2,2 s). Schlichte Objekte (auch Klasseninstanzen und Objekte ohne Prototyp) werden zu schlichten Objekten
+ * mit ihren eigenen aufzählbaren Feldern (Getter gelesen, Symbole weggelassen); Arrays mit ihren Indizes (Lücken bleiben
+ * Lücken); Map und Set mit ihren Einträgen. Geteilte Verweise und Zyklen bleiben erhalten. Alles andere (Date, RegExp,
+ * Puffer, Fehler, Hüllobjekte) kopiert structuredClone selbst; Funktionen und Symbole werfen denselben Fehler.
+ * Eingefrorenes wird wie bei structuredClone nicht eingefroren kopiert.
+ * @param {any} wert @returns {Generator<void, any, void>}
+ */
+export function* tiefKopieSchritte(wert) {
+  const gesehen = new Map();
+  let n = 0;
+  function* kopie(v) {
+    if (typeof v === "function" || typeof v === "symbol") return structuredClone(v);
+    if (v === null || typeof v !== "object") return v;
+    const schon = gesehen.get(v);
+    if (schon !== undefined) return schon;
+    if (Array.isArray(v)) {
+      const a = new Array(v.length);
+      gesehen.set(v, a);
+      for (let i = 0; i < v.length; i++) {
+        if (i in v) a[i] = yield* kopie(v[i]);
+        if ((++n & (TAKT - 1)) === 0) yield;
+      }
+      return a;
+    }
+    if (v instanceof Map) {
+      const x = new Map();
+      gesehen.set(v, x);
+      for (const [k, w] of v) {
+        const kk = yield* kopie(k);
+        x.set(kk, yield* kopie(w));
+        if ((++n & (TAKT - 1)) === 0) yield;
+      }
+      return x;
+    }
+    if (v instanceof Set) {
+      const x = new Set();
+      gesehen.set(v, x);
+      for (const w of v) { x.add(yield* kopie(w)); if ((++n & (TAKT - 1)) === 0) yield; }
+      return x;
+    }
+    if (!schlicht(v)) { const x = structuredClone(v); gesehen.set(v, x); return x; }
+    const o = {};
+    gesehen.set(v, o);
+    for (const k of Object.keys(v)) {
+      eigenSetzen(o, k, yield* kopie(v[k]));
+      if ((++n & (TAKT - 1)) === 0) yield;
+    }
+    return o;
+  }
+  return yield* kopie(wert);
+}
+
+/**
+ * Dasselbe wie `{ ...a, ...b, … }` für schlichte Sammlungen, als Schritte (W139: eingefrorenes Ist aller Monate).
+ * Schlüsselfolge und eigenes „__proto__" wie beim Spread; null/undefined werden übergangen.
+ * @param {...any} quellen @returns {Generator<void, object, void>}
+ */
+export function* vereinigtSchritte(...quellen) {
+  const aus = {};
+  let n = 0;
+  for (const q of quellen) {
+    if (q === null || q === undefined) continue;
+    for (const k of Object.keys(q)) {
+      eigenSetzen(aus, k, q[k]);
+      if ((++n & (TAKT - 1)) === 0) yield;
+    }
+  }
+  return aus;
+}
