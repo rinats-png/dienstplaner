@@ -113,7 +113,7 @@ describe("W175 jede Betreiberhandlung des Blatts", () => {
     for (const c of ["tmux new -A -s e8", "python3 ~/zugaenge-erneuern.py", "tmux kill-session -t e8", "tmux attach -t e8"])
       expect(codezeilen(), c).toContain(c);
     expect(anl).toMatch(/Sitzungsprotokoll \(Logging[^)]*\) ausschalten/);
-    expect(anl).toMatch(/Erst jetzt löschen Sie in der Authenticator-App die \*\*alten\*\*/);
+    expect(anl).toMatch(/In der Authenticator-App \*\*noch nichts löschen\*\*/);
   });
   it("S6 §B: B1 bis B7 kommen vor; die Befehle B2 bis B5 wörtlich, B1 je Anweisung; die Kontrollzeilen von B5 genau", () => {
     const b = s6.slice(s6.indexOf("## B."), s6.indexOf("## C."));
@@ -174,9 +174,17 @@ describe("W175 smartphonegerecht und ohne Geheimnisse", () => {
     expect(code.filter((z) => z.includes("~/.config/centric-sicherung/widerrufbuch.env")).length).toBeGreaterThanOrEqual(4);
     expect(anl).toMatch(/Erscheint keine Liste oder ein Fehler: STOPP/);
   });
-  it("W178: Z9 ohne TOTP abgewiesen; „CENTRIC Verwalter alt“ genannt; Inventur 1–4 mit grep -c und exit", () => {
+  it("W178: Z9 ohne TOTP abgewiesen; „CENTRIC Verwalter alt“ erst optional am Ende; Inventur 1–4 mit grep -c und exit", () => {
     expect(anl).toMatch(/\*\*Z9:\*\*[^]*\*\*ohne\*\* TOTP[^]*Ohne TOTP wird die Anmeldung abgewiesen/);
-    expect(anl.slice(anl.indexOf("**6.**"), anl.indexOf("**7.**"))).toContain("„CENTRIC Verwalter alt“");
+    /* Schritt 6 löscht nichts (nicht mehr als das Blatt); das Löschen steht nur optional ganz am Ende, nach dem letzten „weiter“. */
+    const s6 = anl.slice(anl.indexOf("**6.**"), anl.indexOf("**7.**"));
+    expect(s6).toMatch(/\*\*noch nichts löschen\*\*/);
+    expect(s6).not.toMatch(/löschen Sie/);
+    const n = [...anl.matchAll(/^\*\*(\d+)\./gm)].map((m) => Number(m[1]));
+    const letzt = anl.slice(anl.indexOf(`**${Math.max(...n)}.`));
+    expect(letzt).toMatch(/^\*\*\d+\. Optional, erst nach allen Kontrollzeilen und dem „weiter“/);
+    expect(letzt.slice(0, letzt.indexOf("\n\n"))).toMatch(/„CENTRIC Verwalter alt“[^]*erst, wenn der Koordinator bestätigt hat, dass alle neuen\s+Zugänge funktionieren\. Sonst behalten Sie sie\./);
+    expect(anl.indexOf("Damit ist E-8 für")).toBeLessThan(anl.indexOf(letzt));
     const inv2 = anl.slice(anl.indexOf("## Nur auf Bitte"));
     for (const n of [1, 2, 3, 4]) expect(inv2).toMatch(new RegExp(`\\*\\*Inventur ${n} – `));
     expect(inv2).toMatch(/\*\*Inventur 2 – Kontrolle K1 \(`grep -c`/);
