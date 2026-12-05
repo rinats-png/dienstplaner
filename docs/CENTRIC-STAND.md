@@ -33,16 +33,17 @@ Weiter integriert (je Opus „ja“, Volllauf vor Push):
 - W198 Einschaltvoraussetzungen F31b/F32
 - W199 Prüfvorlage dunkle Schalter
 - W201 A-3 P2-29 B
+- W200 Abschlussabgleich nachgeführt, Lücken A-8/A-6 (vorläufig, nichts löscht)
+- W195 F39 Doku privates Repo
 
-Letzter Volllauf (e17225fd): 21453 bestanden · 0 fehlgeschlagen · 19 übersprungen, dazu 7 erwartete Fehlschläge und 16 offene Tests.
+Letzter Volllauf (d60b868f): 21465 bestanden · 0 fehlgeschlagen · 19 übersprungen, dazu 7 erwartete Fehlschläge und 16 offene Tests.
 
 **Aktive Worker (höchstens 2)**
 | Worker | Worktree | Paket |
 |---|---|---|
-| W46 | `.claude/worktrees/agent-a13d196916eba6427` | W200 Abschlussabgleich 03.12. nachführen und Lücken schließen (`w200/abschluss-luecken`) |
+| W46 | `.claude/worktrees/agent-a13d196916eba6427` | pausiert (kontrolliert) |
 | W48 | `.claude/worktrees/agent-a2874eec2ebfc82b0` | pausiert (kontrolliert) |
 
-- **Fertig, nicht integriert:** W195 F39 (nur Doku, `w195/f39-privat`).
 
 **Für den Bericht nach der Pause gesammelt:**
 - F31b Variante 2 bestätigen.
@@ -54,6 +55,7 @@ Letzter Volllauf (e17225fd): 21453 bestanden · 0 fehlgeschlagen · 19 überspru
 - F32: Festlegung der Einheit vorab ohne Schalter (Opus: serverseitig sicher, 4 Risiken), `F32-BR-GELTUNG.md`.
 - F12: Ein-Personen-Betrieb (Datenrettungsauftrag nie für den eigenen Fall).
 - A-3 P2-29 B: Schreibsperre der Schichtverantwortung außerhalb des Sichtfensters bestätigen; DSB vor AN.
+- A-8: Freigabeweg der Aufbewahrungsregeln zur Laufzeit; Frist Übergaben bestätigen; Raumlöschungen im Löschbuch.
 - F33: Die neue Basis deckt Schichtverantwortung, Planung und BR mit Person bzw. Einheit nicht ab.
 - F39: Actions-Last von etwa 3 500–19 000 min/Tag, GitHub-Plan prüfen, GHCR-Bild öffentlich.
 
