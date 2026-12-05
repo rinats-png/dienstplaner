@@ -256,6 +256,24 @@ Die Tests mit dem Kennzeichen „rot heute“ werden zuerst geschrieben und schl
 
 ---
 
+## 8a. Nachtrag Stufe 2, Schritt A (Befunde, test-first)
+
+**T-d3 (`pruefungen/w179-loeschbuch-sperrmenge.test.js`): bestätigt, kein Fix.**
+- Ein Datenschutzlauf mit Sperrmenge (S-8, heute `planerRueckgaengig` vorläufig) hält den Datensatz zurück. Das Nachspielen nach einem Restore löscht ihn trotzdem (`it.fails`).
+- Der Löschlauf der Leitung rechnet ohne Sperrmenge und wird genau wiedergegeben (grüne Kontrolle).
+- **Wirkung live, in ALT `5a1dca7b` und auf dem Rückweg (§13.3): keine.**
+  - Das Nachspielen läuft nur mit `CENTRIC_LOESCHBUCH=true` (`loeschbuch.mjs:552`, `:583`, `:621`; `daten.mjs:1776`). Live ist das aus, und §13.3 setzt „Schalter wie live“ voraus.
+  - Ein Datenschutzlauf mit Sperrmenge schreibt nur im Modus `an`; live steht `vorschau`, also gibt es keinen Eintrag.
+  - ALT und das E-8-Bündel haben denselben Code (`raeumen(m, tag)` in Zeile 299).
+- **Warum kein Fix jetzt:** Der Eintrag weiß nicht, ob ein Lauf der Leitung (ohne Sperrmenge) oder ein Datenschutzlauf (mit) ihn schrieb.
+  - Pauschal mit `gesperrteArten` nachzuspielen, brächte nach einem Restore Daten zurück, die die Leitung gelöscht hat.
+  - Die eindeutige Lösung ist das Feld `ohne` im Eintrag (5.2 Nr. 2). Das bedeutet eine neue Buchfassung und ist Teil von (d).
+- **Bedingung:** `CENTRIC_LOESCHBUCH` erst nach (d) einschalten, solange `CENTRIC_DATENSCHUTZLAUF=an` möglich ist.
+
+**T-a4 (`pruefungen/w179-abdruck-datenschutzlauf.test.js`): bestätigt, nur Wächter.**
+- `raeumen` entfernt Standort-Ergebnisse in einem abgeschlossenen Monat; danach weicht `istAbdruck` vom Abdruck des Abschlusses ab (`it.fails`).
+- Ein grüner Wächter pinnt die Vorgabe `vorschau`. Es gibt keinen Umbau.
+
 ## 9. Abgrenzung
 
 - `CENTRIC_DATENSCHUTZLAUF` bleibt `vorschau`. Eine Umstellung auf `an` braucht eine eigene ausdrückliche Freigabe (Beschluss F23).
