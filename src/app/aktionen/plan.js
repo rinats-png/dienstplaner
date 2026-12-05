@@ -202,6 +202,13 @@ export function aktionenPlan(k) {
          laufen über den Server; übernommen wird der Eintrag, den er gespeichert hat. Offene Prüffälle:
          einmal nachfragen, dann ausdrücklich „trotzdem“. */
       monatAbschliessen: async (monat) => {
+        /* W152 (TEILPUT-STUFE2.md Abschnitt 11): 503 SPEICHERN_BELEGT heißt, der Abschluss stand länger als 15 s hinter
+           anderen Schreibvorgängen (meist Stempel zum Schichtwechsel). Der Server hat nichts geschrieben, der Monat ist
+           offen. Das soll die Meldung so sagen, mit einer Wartezeit, nach der sich ein neuer Versuch lohnt. */
+        const fehlerText = (e) => (e && e.code === "SPEICHERN_BELEGT"
+          ? "Der Monat ist nicht abgeschlossen: Gerade wird sehr viel gespeichert (etwa viele Stempel zum Schichtwechsel). "
+            + "Es wurde nichts geändert. Bitte in ein bis zwei Minuten noch einmal abschließen."
+          : (e && e.message) || "Der Monat ließ sich nicht abschließen.");
         const uebernehmen = (erg) => serverstandNachladen((s2) => ({ ...s2, mandanten: s2.mandanten.map((m) => m.id !== (s2.session || {}).mandantId ? m
           : { ...m, monatsabschluss: { ...(m.monatsabschluss || {}), [monat]: erg.eintrag } }) }));
         try {
@@ -217,9 +224,9 @@ export function aktionenPlan(k) {
               melde("Monat abgeschlossen — die offenen Prüffälle stehen im Verlauf."
                 + (erg && Array.isArray(erg.hinweise) && erg.hinweise.length ? ` Hinweis: ${erg.hinweise.join(" · ")}` : ""));
               return true;
-            } catch (e2) { melde(e2.message || "Der Monat ließ sich nicht abschließen."); return false; }
+            } catch (e2) { melde(fehlerText(e2)); return false; }
           }
-          melde((e && e.message) || "Der Monat ließ sich nicht abschließen.");
+          melde(fehlerText(e));
           return false;
         }
       },
