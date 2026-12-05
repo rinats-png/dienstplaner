@@ -23,7 +23,7 @@
    ========================================================================== */
 import { MODULDATEN_AUFBEWAHRUNG, MODULPROTOKOLL_FRIST } from "./branchenmodule.mjs";
 import { regelGeprueft } from "./regelstatus.mjs";
-import { LOHNUNTERLAGEN_AUFBEWAHRUNG } from "./aufbewahrung.mjs";
+import { LOHNUNTERLAGEN_AUFBEWAHRUNG, UEBERGABEN_AUFBEWAHRUNG } from "./aufbewahrung.mjs";
 
 export const LOESCHREGEL_STATUS = Object.freeze(["bestaetigt", "vorlaeufig"]);
 
@@ -69,6 +69,13 @@ export const LOESCHREGELN = Object.freeze({
     gesetzlich: "Rechtsprüfung offen (HGB/AO zu prüfen); kein Wert als Vorgabe",
     beleg: "Regelstatus (regelstatus.mjs), aufbewahrung.mjs LOHNUNTERLAGEN_AUFBEWAHRUNG",
     wiederherstellung: "erneut angewandt, soweit geprüft; Exportnachweis und Prüfsummen bleiben immer" }),
+  /* W200 (A-8 „Übergaben eigene Aufbewahrungsregel“): vorläufig — aufbewahrung.mjs zählt und hält zurück. */
+  uebergaben: regel({ regelId: UEBERGABEN_AUFBEWAHRUNG.regelId, status: "regelstatus", quelle: UEBERGABEN_AUFBEWAHRUNG,
+    arten: ["Schichtübergaben", "Dienstbuch"],
+    frist: "Vorschlag: Frist der Plandaten nach dem Tag des Eintrags",
+    gesetzlich: null,
+    beleg: "Regelstatus (regelstatus.mjs), aufbewahrung.mjs UEBERGABEN_AUFBEWAHRUNG",
+    wiederherstellung: "erneut angewandt, soweit geprüft" }),
   modulprotokoll: regel({ regelId: MODULPROTOKOLL_FRIST.regelId, status: "regelstatus", quelle: MODULPROTOKOLL_FRIST,
     arten: ["Modulprotokoll", "Bereichsprotokoll (Zuordnungen)"],
     frist: `${MODULPROTOKOLL_FRIST.monate} Monate`,

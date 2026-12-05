@@ -23,7 +23,7 @@ Status:
 | A-5 Lohnexport | 12 (8) | 0 | 0 | Alles gebaut. Offen sind nur das Einschalten und die Rechtsprüfung AUFB-LOHN-01 | 1/7/4 |
 | A-6 Arbeitnehmervertretungen | 2 | 5 | 0 | Eingabefeld Mindestgruppe; BR/PR/MAV in Rolle und Texten | 1/5/1 |
 | A-7 Arbeitszeitrecht | 2 | 5 | 2 | Tarifbindung (R-6); R-1 bis R-10 als Fälle | 2/5/2 |
-| A-8 Aufbewahrung | 5 | 8 | 2 | Übergaben und Dienstbuch ohne eigene Regel; Laufzeitregister der Regelfreigaben | 4/8/3 |
+| A-8 Aufbewahrung | 6 | 8 | 1 | Laufzeitregister der Regelfreigaben; Frist der Übergaben bestätigen | 4/8/3 |
 | A-9 Kontaktformular | 3 | 0 | 0 | – | 2/1/0 |
 
 ### Sofort wirksame Widersprüche vom 03.12.: alle erledigt
@@ -164,7 +164,7 @@ Seit dem 03.12. unverändert. Die Belege sind nachgeprüft.
 | Automatische endgültige Löschung erst nach Bestätigung | **teilweise (besser) (neu)** | `server/lib/loeschregeln.mjs:1-22` (S-8: Was vorläufig ist, löscht nichts, auch im Modus „an“), `:51-90`; `server/lib/datenschutzlauf.mjs:159-183`; `CENTRIC_LOESCHWEG_KONTROLLIERT` | Der Status der Regeln ist eine Code-Konstante. Es fehlt ein Laufzeitregister der Freigaben je Regel. |
 | Jeder Löschlauf mit Nachweis ohne Personendaten | teilweise (leicht besser) | `datenschutzlauf.mjs:165-167` (`fehler`, `regelnVorlaeufig`, `zurueckgehalten`); `server/lib/loeschbuch.mjs:31-34`; `server/lib/loeschlauf.mjs:193` (Betriebsprotokoll auf 200 gekappt) | Regel-ID und Fristwerte je gelöschter Art im Nachweis |
 | Manuelle Archiventfernung gesperrt (E-2) | umgesetzt | `branchenmodule.mjs`; `server/lib/modul-bereichsplan.mjs` | – |
-| Übergaben eigene Aufbewahrungsregel | fehlt | kein Treffer `uebergab`/`dienstbuch` in `aufbewahrung.mjs`, `loeschregeln.mjs`, `datenschutzlauf.mjs` | Frist und Löschung für `uebergaben` (ebenso `dienstbuch`) |
+| Übergaben eigene Aufbewahrungsregel | **umgesetzt, vorläufig (W200)** | `aufbewahrung.mjs` `UEBERGABEN_AUFBEWAHRUNG` (AUFB-UEBERGABE-01), `uebergabenFaellig`, Vorschau `uebergabenZurueckgehalten`; `loeschregeln.mjs` Regel `uebergaben`; `pruefungen/w200-abschluss-luecken.test.js` | Bestätigung der Frist (Vorschlag: Frist der Plandaten nach dem Tag des Eintrags). Bis dahin wird gezählt und berichtet, aber nichts gelöscht. |
 | Lohnunterlagen getrennt | **umgesetzt (neu)**, Frist offen | siehe A-5. W200: Die Aufzählung `plandaten` in `loeschregeln.mjs` nennt keine Lohnzeilen mehr. | Rechtsprüfung `AUFB-LOHN-01`. Grenzen: Der Freeze abgeschlossener Monate **ohne** Export geht mit der Plandatenfrist. Der Name (`nm`) im Freeze wird auch in Lohnmonaten anonymisiert (`aufbewahrung.mjs:733-743`). |
 | Gesundheitsdaten nur mit Grundlage | teilweise | `server/lib/krankmeldung.mjs` | Nachweis der Rechtsgrundlage; Schutz gegen Diagnosen in `notiz` |
 | GPS aus, keine Dauerortung, nur Prüfergebnis | umgesetzt | `aufbewahrung.mjs:160-166` | Rest: gerundete Entfernung (nach 3 Monaten gelöscht) |
@@ -186,8 +186,8 @@ Seit dem 03.12. unverändert. Die Belege sind nachgeprüft.
 
 Nur, was die Entscheidung vom 03.12. ausdrücklich verlangt. A-3 P2-29 bearbeitet W48.
 
-1. **A-8 Lohnunterlagen, Aufzählung:** `loeschregeln.mjs` nennt unter `plandaten` noch „eingefrorenes Ist und Lohnzeilen“, obwohl sie eine eigene Klasse sind. Wortlaut: „Lohnunterlagen getrennt“.
-2. **A-8 Übergaben:** eigene Aufbewahrungsregel. Wortlaut: „Übergaben eigene Aufbewahrungsregel“. Vorgesehen ist eine vorläufige Regel, die nichts löscht, bis sie bestätigt ist.
+1. **A-8 Lohnunterlagen, Aufzählung: erledigt (W200).** `loeschregeln.mjs` nannte unter `plandaten` noch „eingefrorenes Ist und Lohnzeilen“. Jetzt gibt es eine eigene Regel `lohnunterlagen`. Wortlaut: „Lohnunterlagen getrennt“.
+2. **A-8 Übergaben: erledigt (W200).** Eigene vorläufige Regel AUFB-UEBERGABE-01 für `uebergaben` und `dienstbuch`. Wortlaut: „Übergaben eigene Aufbewahrungsregel“. Sie löscht nichts, bis sie bestätigt ist.
 3. **A-6 Mindestgruppe:** Eingabefeld für `kleingruppeK` (nur erhöhbar). Wortlaut: „Mindestgruppe 5, technisch, je Betrieb erhöhbar“.
 4. Weitere (größer bzw. mit Betreiberfrage): A-8 Laufzeitregister der Regelfreigaben, Regel-ID im Nachweis, Raumlöschungen im Löschbuch; A-7 Tarifbindung und R-Fälle; A-6 BR/PR/MAV; A-1 Liste der Benennungen.
 

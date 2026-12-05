@@ -104,6 +104,19 @@ export const LOHNUNTERLAGEN_AUFBEWAHRUNG = Object.freeze({ regelId: "AUFB-LOHN-0
   umfang: "Lohnzeilen abgelegter Revisionen, exportierte Revisionen, Korrekturfassungen, eingefrorenes Ist exportierter Monate",
   quelle: null, fundstelle: null, fassung: null,
   stand: `${LOHNUNTERLAGEN_RECHTSSTATUS} — Frist je Betrieb, keine Vorgabe; bis zur Bestätigung löscht kein Lauf` });
+/* Übergaben und Dienstbuch (W200; Entscheidung 03.12.2026 A-8 „Übergaben eigene Aufbewahrungsregel“): eigene Regel.
+   Vorschlag: Frist der Plandaten nach dem Tag des Eintrags (`datum`). Vorläufig — gerechnet, gezählt, berichtet, aber
+   nichts gelöscht („Vorläufige Fristen löschen nichts“, S-8), auch im direkten Aufruf. Wirksam erst mit geprüfter Regel
+   (regelstatus.mjs); eine Sperre der Plandaten hält auch sie zurück. Einträge ohne lesbaren Tag bleiben. */
+export const UEBERGABEN_AUFBEWAHRUNG = Object.freeze({ regelId: "AUFB-UEBERGABE-01", pruefstatus: "vorlaeufig",
+  umfang: "Schichtübergaben (uebergaben) und Dienstbuch (dienstbuch)", quelle: null, fundstelle: null, fassung: null,
+  stand: "Frist zu bestätigen — Vorschlag: Frist der Plandaten nach dem Tag des Eintrags; bis zur Bestätigung löscht kein Lauf" });
+const UEBERGABE_FELDER = Object.freeze(["uebergaben", "dienstbuch"]);
+const UEBERGABE_TAG = /^\d{4}-\d{2}-\d{2}/;
+/** Fällige Einträge je Feld (Tag vor dem Stichtag), ohne zu ändern. */
+const uebergabenFaellig = (m, stichtag) => Object.fromEntries(UEBERGABE_FELDER.map((f) => [f, (Array.isArray(m[f]) ? m[f] : [])
+  .filter((e) => e && typeof e === "object" && typeof e.datum === "string" && UEBERGABE_TAG.test(e.datum) && e.datum.slice(0, 10) < stichtag)]));
+
 /** Hinweis, wenn Lohnunterlagen jenseits der Plandatenfrist liegen und deshalb zurückgehalten werden. */
 /* Kurz gehalten: der Bericht steht gekürzt (400 Zeichen) im Serverprotokoll. W14 I-1: nennt die Mindestfrist. */
 const LOHN_HINWEIS = `${LOHNUNTERLAGEN_RECHTSSTATUS}: Lohnunterlagen (Lohnzeilen, exportierte Revisionen, Korrekturfassungen, `
@@ -495,9 +508,9 @@ function gesperrteStichtage(st, gesperrt) {
  *
  * @param {any} m
  * @param {string} heuteIso
- * @param {{ module?: readonly any[], regeln?: { moduldaten?: any, modulprotokoll?: any, lohnunterlagen?: any }, gesperrt?: Set<string> }} [o]
+ * @param {{ module?: readonly any[], regeln?: { moduldaten?: any, modulprotokoll?: any, lohnunterlagen?: any, uebergaben?: any }, gesperrt?: Set<string> }} [o]
  * @returns {{stichtage: object, personen: Array<object>, plandaten: object, lohnunterlagenZurueckgehalten: number, lohnStichtag: (string|null),
- *   planSumme: number, aenderungen: number, gruende: number, standort: number, abgewiesen: number, krankmeldungen: number, planerRueckgaengig: number,
+ *   planSumme: number, aenderungen: number, gruende: number, standort: number, abgewiesen: number, krankmeldungen: number, planerRueckgaengig: number, uebergaben?: number, uebergabenZurueckgehalten?: number,
  *   moduldaten: number, modulprotokoll: number, moduldatenZurueckgehalten: number,
  *   modulprotokollZurueckgehalten: number, bereichsprotokoll: number, bewachvZurueckgehalten: number, pruefhinweis: (string|null), gesamt: number,
  *   warnung: (string|null)}}
@@ -576,6 +589,11 @@ export function vorschau(m, heuteIso, { module = BRANCHENMODULE, regeln = {}, ge
   lohnZurueck += lohn.revisionenZurueck(m.monatsabschluss);
   /* Rückgängig-Daten der Planvorschlag-Übernahme (WP-I7 Stufe 2): fällig nach Datum (Monatsende + Nachfrist, planer-rueckgaengig.mjs). */
   const planerRueckgaengig = gesperrt.has("planerRueckgaengig") ? 0 : rueckgaengigFaellig(m, heuteIso).faellig;
+  /* W200 (A-8): Übergaben und Dienstbuch — gezählt nach dem (gesperrten) Stichtag der Plandaten; gelöscht nur mit geprüfter
+     Regel, sonst zurückgehalten. Ohne fällige Einträge keine Angabe (Bericht bytegleich). */
+  const ueFaellig = Object.values(uebergabenFaellig(m, st.plan)).reduce((a, l) => a + l.length, 0);
+  const ueGeprueft = regelGeprueft(regeln.uebergaben || UEBERGABEN_AUFBEWAHRUNG, { heute: String(heuteIso).slice(0, 10) });
+  const uebergaben = ueGeprueft ? ueFaellig : 0;
 
   const warnung = st.fristen.plandatenMonate < PLANDATEN_MINDEST
     ? `Die Frist für Plandaten steht auf ${st.fristen.plandatenMonate} Monaten. `
@@ -610,9 +628,11 @@ export function vorschau(m, heuteIso, { module = BRANCHENMODULE, regeln = {}, ge
     bewachvZurueckgehalten: md.bewachvZurueckgehalten,
     lohnunterlagenZurueckgehalten: lohnZurueck,
     lohnStichtag: lohn.stichtag,
+    ...(ueFaellig ? (ueGeprueft ? { uebergaben } : { uebergaben: 0, uebergabenZurueckgehalten: ueFaellig }) : {}),
     pruefhinweis: [(md.zurueckgehalten > md.bewachvZurueckgehalten) || mp.zurueckgehalten ? PRUEFHINWEIS : null,
       md.bewachvZurueckgehalten ? BEWACHV_HINWEIS : null, lohnZurueck ? LOHN_HINWEIS : null].filter(Boolean).join(" ") || null,
-    gesamt: personen.length + planSumme + aenderungen + gruende + standort + abgewiesen + krankmeldungen + md.anzahl + modulprotokoll + planerRueckgaengig,
+    gesamt: personen.length + planSumme + aenderungen + gruende + standort + abgewiesen + krankmeldungen + md.anzahl + modulprotokoll + planerRueckgaengig
+      + uebergaben,
     warnung,
   };
 }
@@ -657,7 +677,7 @@ export function anonymisiere(p) {
  *
  * @param {any} m
  * @param {string} heuteIso
- * @param {{ module?: readonly any[], regeln?: { moduldaten?: any, modulprotokoll?: any, lohnunterlagen?: any }, gesperrt?: Set<string>,
+ * @param {{ module?: readonly any[], regeln?: { moduldaten?: any, modulprotokoll?: any, lohnunterlagen?: any, uebergaben?: any }, gesperrt?: Set<string>,
  *   sperrVermerk?: boolean, standortKontrolliert?: boolean, vermerkAus?: Set<string> }} [o]
  * @returns {{mandant: object, bericht: any}}
  */
@@ -668,7 +688,7 @@ export function raeumen(m, heuteIso, o = {}) {
 
 /** Der Löschlauf ohne kontrollierten Standort-Schritt (siehe raeumen).
  * @param {any} m @param {string} heuteIso
- * @param {{ module?: readonly any[], regeln?: { moduldaten?: any, modulprotokoll?: any, lohnunterlagen?: any }, gesperrt?: Set<string>,
+ * @param {{ module?: readonly any[], regeln?: { moduldaten?: any, modulprotokoll?: any, lohnunterlagen?: any, uebergaben?: any }, gesperrt?: Set<string>,
  *   sperrVermerk?: boolean, standortKontrolliert?: boolean, vermerkAus?: Set<string> }} [o]
  * @returns {{mandant: object, bericht: any}}
  */
@@ -730,6 +750,11 @@ function raeumenKern(m, heuteIso, { module = BRANCHENMODULE, regeln = {}, gesper
     gekuerzt.angeheftet = Object.fromEntries(Object.entries(m.angeheftet).filter(([k]) => { const tag = tagVon(k); return !(tag && tag < st.plan); }));
   const personenNeu = (m.personen || []).map((p) => (faellig.has(p.id)
     ? { ...anonymisiere(p), anonymSeit: heuteIso } : p));
+  /* W200 (A-8): Übergaben und Dienstbuch nur mit geprüfter Regel (vorschau zählt sie dann in `uebergaben`). */
+  if (plan.uebergaben) {
+    const raus = uebergabenFaellig(m, st.plan);
+    for (const f of UEBERGABE_FELDER) if (raus[f].length) gekuerzt[f] = m[f].filter((e) => !raus[f].includes(e));
+  }
   /* Personalangaben im Freeze (WP-16, Nachtrag dritter Review H-1: `nm` je Person und Monat für die Lohnausgabe)
      gehen mit der Anonymisierung — wie im Personalstamm. */
   if (istObjekt(gekuerzt.istEingefroren) && faellig.size) {
@@ -797,6 +822,8 @@ export function berichtstext(b) {
     teile.push(`${zahlwort(b.abgewiesen, "abgewiesener Stempel", "abgewiesene Stempel")} am Monatsabschluss entfernt`);
   if (b.moduldaten)
     teile.push(`${zahlwort(b.moduldaten, "Modulzuordnung", "Modulzuordnungen")} entfernt`);
+  if (b.uebergaben)
+    teile.push(`${zahlwort(b.uebergaben, "Übergabe- oder Dienstbucheintrag", "Übergabe- und Dienstbucheinträge")} gelöscht`);
   if (b.planerRueckgaengig)
     teile.push(`${zahlwort(b.planerRueckgaengig, "Rückgängig-Datensatz", "Rückgängig-Datensätze")} der Planvorschlag- und Verbessern-Übernahme entfernt`);
   if (b.modulprotokoll)
