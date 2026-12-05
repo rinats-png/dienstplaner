@@ -8,7 +8,8 @@
    - Beschäftigte (Server-Sicht mitarbeiter): unfreigegebene Tage ohne Dienst, quelle "entwurf" (WP-23).
    - Betriebsrat mit personengebundenem Code (Server-Sicht betriebsrat): Plan wie gespeichert.
    - Leitung bzw. Altrolle „kunde“ über den Rollenwähler: voller Bestand.
-   Entwurfstage gelten bei „Nur frei“ nicht als frei (wie W161 „noch nicht veröffentlicht“).
+   Entwurfstage gelten bei „Nur frei“ nicht als frei (wie W161 „noch nicht veröffentlicht“), außer mit Abwesenheit:
+   die bleibt mit ihrem Label in der Liste wie vor W162 (Opus-Befund).
 
    Die Liste liegt hinter Umschaltern (useState "woche", "alle"). Ohne DOM werden die Anfangswerte hier über einen
    Wrapper um React.useState gesetzt; sonst unverändert. Uhr fest 2026-09-29, synthetische Daten (Demo-Bestand).
@@ -75,6 +76,23 @@ describe("W162: „Nur frei“ am Telefon", () => {
     const html = zeige(m, ma);
     expect(html).not.toContain(">Okt</div>");   // Monatskürzel einer Listenkarte (MON.slice(0, 3))
     expect(html).toContain(">Sep</div>");
+    expect(html).not.toContain("noch nicht veröffentlicht");
+  });
+  it("Opus-Befund zu W162: ein Entwurfstag mit Urlaub erscheint bei „Nur frei“ mit dem Urlaubs-Label (wie vor W162)", () => {
+    const roh = F.demobestand();
+    const m0 = roh.mandanten[0];
+    const ma = m0.personen.find((p) => p.rolle === "mitarbeiter" && p.status === "aktiv" && p.imSchichtdienst !== false);
+    m0.abwesenheiten = m0.abwesenheiten.filter((a) => a.personId !== ma.id);
+    m0.abwesenheiten.push({ id: "w162-urlaub", personId: ma.id, art: "urlaub", von: "2026-10-12", bis: "2026-10-14", notiz: "" });
+    const m = R.bestandFuerAntwort(roh, { rolle: "mitarbeiter", person: ma.id, betrieb: 0 }).mandanten[0];
+    const ich = m.personen.find((p) => p.id === ma.id);
+    const t = F.personTag(m, ich, "2026-10-13");
+    expect([t.quelle, t.dienstId, t.abwesenheit && t.abwesenheit.art]).toEqual(["entwurf", null, "urlaub"]);
+    const html = zeige(m, ma);
+    const urlaub = F.abwArt("urlaub").label;
+    expect(html).toContain(`>${urlaub}</div>`);
+    expect(html).toContain(">Okt</div>");
+    /* Entwurfstage ohne Abwesenheit bleiben draußen. */
     expect(html).not.toContain("noch nicht veröffentlicht");
   });
   it("„Wochenende“ mit freien Tagen stürzt ebenfalls nicht ab; Entwurfstage heißen dort „noch nicht veröffentlicht“", () => {

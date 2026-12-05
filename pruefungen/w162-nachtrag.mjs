@@ -5,7 +5,8 @@
    in ALT 5a1dca7b). Jetzt:
    - Name: „frei“, an Entwurfstagen (quelle "entwurf", WP-23) „noch nicht veröffentlicht“ wie W161.
    - Unterzeile: leer.
-   - „Nur frei“: Entwurfstage zählen nicht als frei.
+   - „Nur frei“: Entwurfstage zählen nicht als frei, außer mit Abwesenheit (Opus-Befund: genehmigter Urlaub in einem
+     unfreigegebenen Monat bleibt mit seinem Label in der Liste, wie vor W162).
    Tage mit Dienst oder Abwesenheit sind unverändert. Drei Textstellen, Zeilenzahl gleich; kein Radius, keine Farbe,
    kein Inline-Stil, keine neue Komponente.
    Die Rückrechnung nimmt genau diese Stellen wörtlich zurück (je genau einmal, sonst Fehler) und prüft danach weiter
@@ -14,7 +15,7 @@
 export const W162_DATEI = "src/ansichten/mobil.jsx";
 
 export const NACHTRAG_W162_NUR_FREI = Object.freeze([
-  ["if (schnell === \"frei\") return !x.t.dienstId && x.t.quelle !== \"entwurf\";",
+  ["if (schnell === \"frei\") return !x.t.dienstId && (x.t.quelle !== \"entwurf\" || x.t.abwesenheit);",
     "if (schnell === \"frei\") return !x.t.dienstId;"],
   ["{da ? da.name : t.abwesenheit ? abwArt(t.abwesenheit.art).label : t.quelle === \"entwurf\" ? \"noch nicht veröffentlicht\" : \"frei\"}</div>",
     "{da ? da.name : abwArt(t.abwesenheit.art).label}</div>"],
