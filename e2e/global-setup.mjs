@@ -21,6 +21,7 @@ import { teilwegTestumgebungStarten } from "./teilweg-testumgebung.mjs";
 import { moduleTestumgebungStarten } from "./module-testumgebung.mjs";
 import { entwurfTestumgebungStarten } from "./entwurf-testumgebung.mjs";
 import { dunkelTestumgebungStarten } from "./dunkel-testumgebung.mjs";
+import { loeschlaufTestumgebungStarten } from "./loeschlauf-testumgebung.mjs";
 import { zugaengeLesen, vorabpruefung, BETRIEB_PRAEFIX, appZugangLesen, mitAppZugang } from "./echtserver.mjs";
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -51,6 +52,7 @@ export default async function globalSetup(config) {
   let moduleZu = null;
   let entwurfZu = null;
   let dunkelZu = null;
+  let loeschlaufZu = null;
   const aufraeumen = async () => {
     try { if (srv) srv.kill(); } catch { /* schon weg */ }
     try { if (planerZu) planerZu(); } catch { /* schon weg */ }
@@ -58,6 +60,7 @@ export default async function globalSetup(config) {
     try { if (moduleZu) moduleZu(); } catch { /* schon weg */ }
     try { if (entwurfZu) entwurfZu(); } catch { /* schon weg */ }
     try { if (dunkelZu) dunkelZu(); } catch { /* schon weg */ }
+    try { if (loeschlaufZu) loeschlaufZu(); } catch { /* schon weg */ }
     for (const d of weg) await rm(d, { recursive: true, force: true }).catch(() => {});
   };
   try {
@@ -218,6 +221,10 @@ export default async function globalSetup(config) {
        CENTRIC_LOHN_FREIGABE_PERSON=true NUR in diesem Kindprozess; die übrigen Flächen legt der synthetische Seed an. Gegen einen
        fremden Container nicht: dort gilt allein das Bild, und e2e/dunkel-flaechen.spec.mjs entfällt. */
     if (!extern) dunkelZu = (await dunkelTestumgebungStarten({ versatz, weg, dist: /** @type {string} */ (dist) })).aufraeumen;
+    /* W153: siebter und achter, isolierter Testserver der Löschlauf-Oberfläche (e2e/loeschlauf-testumgebung.mjs): einer mit
+       CENTRIC_TEILSPEICHERUNG=true NUR in diesem Kindprozess, einer ohne Schalter; synthetischer Seed. Gegen einen fremden Container
+       nicht: e2e/w153-loeschlauf-axe.spec.mjs entfällt dort. */
+    if (!extern) loeschlaufZu = (await loeschlaufTestumgebungStarten({ versatz, weg, dist: /** @type {string} */ (dist) })).aufraeumen;
     console.log(`E2E: Server ${BASIS}, Abnahmetag ${abnahmeHeute()}${extern ? " (echte Uhr, fremder Container)" : ""}, ${raeume} Raum/Räume (je Arbeiter einer) mit Demo-Bestand aus je ${personenZahl} erfundenen Personen, Zugänge für ${ROLLEN.join(", ")}`);
   } catch (x) {
     await aufraeumen();

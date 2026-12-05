@@ -34,7 +34,7 @@ async function loeschlaufUeberServer(o) {
 }
 /** W151: Eine Vorschau „Nicht ausführbar“ zeigt nur den Grund — keine Rückfrage, kein Bestätigen-Knopf. */
 function nichtAusfuehrbar(zeige, melde, bericht, warnung) {
-  if (typeof zeige === "function") zeige({ titel: "Löschlauf nicht ausführbar", inhalt: [bericht, warnung].filter(Boolean).join("\n\n") });
+  if (typeof zeige === "function") zeige({ titel: "Löschlauf nicht ausführbar", hinweis: true, inhalt: [bericht, warnung].filter(Boolean).join("\n\n") });
   melde("Löschlauf nicht ausführbar — es wurde nichts gelöscht. Den Grund zeigt das Fenster.");
   return { ergebnis: "gesperrt" };
 }
