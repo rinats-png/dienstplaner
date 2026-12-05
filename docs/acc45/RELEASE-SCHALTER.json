@@ -50,6 +50,10 @@
       "klasse": "schalter-aus",
       "quelle": "server/lib/schalter.mjs (F23, W179: kontrollierter Löschweg, docs/acc45/F23-LOESCHWEG.md)"
     },
+    "CENTRIC_JARBSCHG13_HINWEIS": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/jarbschg13.mjs (W205, A-7: Hinweis „Freizeit unter 12 h“ für Jugendliche, § 13 JArbSchG; hart oder Hinweis nicht entschieden)"
+    },
     "CENTRIC_KORREKTUR_KLAERUNGSFRIST": {
       "klasse": "schalter-aus",
       "quelle": "server/lib/schalter.mjs (F12 C, W193: Klärungsfrist für Korrekturanträge in eigener Sache, docs/acc45/F12-KLAERUNGSFRIST.md)"
