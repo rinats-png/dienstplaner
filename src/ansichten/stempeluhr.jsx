@@ -4,7 +4,7 @@ import { Icon } from "../gestalt/icons.jsx";
 import { GEO_DATENSCHUTZ_TEXT } from "../../server/lib/geo.mjs";
 import { C } from "../farben.js";
 import { Inp, Btn, Pill } from "../ui/bausteine.jsx";
-import { stempelVorgang, geoPruefungAn, positionHolen, koordMitGrund, MARKIERUNG_TEXT } from "../stempelvorgang.js";
+import { stempelVorgang, geoPruefungAn, positionHolen, koordMitGrund, MARKIERUNG_TEXT, vorlaeufigText } from "../stempelvorgang.js";
 import { heute } from "../lib/datum.js";
 import { useState } from "react";
 import { NUM } from "../ui/thema.js";
@@ -92,7 +92,7 @@ export function Stempeluhr({ sitz, akt, vorgang }) {
   if (!st.ende) return (
     <div style={{ textAlign: "right" }}>
       <div style={{ fontSize: 13, color: C.dim, marginBottom: 8, ...NUM }}>
-        Eingestempelt {vortag ? "gestern " : ""}{st.start}{st.ortStart ? ` · ${st.ortStart}` : ""}{st.vorlaeufig ? " · vorläufig (offline gespeichert)" : ""}</div>
+        Eingestempelt {vortag ? "gestern " : ""}{st.start}{st.ortStart ? ` · ${st.ortStart}` : ""}{st.vorlaeufig ? ` · ${vorlaeufigText(st)}` : ""}</div>
       <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", alignItems: "center", flexWrap: "wrap" }}>
         <PauseFeld wert={pause} setWert={setPause} />
         <Btn kind="ok" disabled={laeuft} onClick={() => stempeln("ende")}>
@@ -101,7 +101,7 @@ export function Stempeluhr({ sitz, akt, vorgang }) {
     </div>);
   return (
     <div style={{ textAlign: "right" }}>
-      {st.vorlaeufig ? <Pill tone="warn">vorläufig (offline gespeichert)</Pill> : <Pill tone="ok">Dienst erfasst</Pill>}
+      {st.vorlaeufig ? <Pill tone="warn">{vorlaeufigText(st)}</Pill> : <Pill tone="ok">Dienst erfasst</Pill>}
       <div style={{ fontSize: 12.5, color: C.dim, marginTop: 7, ...NUM }}>
         {st.start || "–"} – {st.ende}{st.ortStart ? ` · ${st.ortStart}` : ""}</div>
     </div>);
