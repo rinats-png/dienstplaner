@@ -9,6 +9,10 @@
    Die Annahme aus W166 („der Server prüft nur Schichtmodelle“) war falsch. Eine Löschung per API ist nicht möglich,
    außer wenn die Dienstart NUR in vergangenen Abweichungen steht (Server: tag < heute zählt nicht). Das ist der eine
    Unterschied zur Oberfläche; fachlich offen (historische Pläne), deshalb nur benannt und hier gepinnt, kein Codefix.
+   W173 (Betreiberentscheidung F27, 2026-12-05 07:00): Der Server lehnt auch dann ab — wie die Oberfläche zählt JEDE
+   Abweichung, auch vergangene. Eigener Code DIENSTART_VERWENDET und die Liste der Bezüge (Schichtfolge, Einteilungen mit
+   Person und Tag) in der Antwort, auf beiden Wegen (Voll-PUT und Teilweg). Eine Archivierung oder Deaktivierung von
+   Dienstarten gibt es nicht (gemeldet, nicht gebaut); die Absage sagt, dass die Dienstart bleibt.
    Dieser Test belegt den Stand über HTTP (Rollen, Mandant, Teilweg); die Bibliothek prüft nachpruefung-wp11 (N1).
    Harness wie pruefungen/imp6-mehrfachmodelle.test.js (Raum in einem Temp-Ordner, nur synthetische Daten).
    ========================================================================== */
@@ -172,13 +176,41 @@ describe("W167: verwendete Dienstart per API löschen (Stand belegt)", () => {
     expect(String(a.text)).toMatch(ABGEWIESEN("Spät", `V Nm0, ${M2}\\)`));
     expect((await gespeichert(raum)).bestand).toEqual(vorher.bestand);
   });
-  it("Befund (fachlich offen, kein Fix): nur in einer vergangenen Abweichung (V) löscht der Server, die Oberfläche nicht", async () => {
+  it("W173 (F27): nur in einer vergangenen Abweichung (V): 403 DIENSTART_VERWENDET wie die Oberfläche, mit Bezug; nichts gespeichert", async () => {
     const { raum, token } = await neuerRaum({ rollen: ["LT"] });
+    const vorher = await gespeichert(raum);
     const a = await schreibeAls(token, "LT", ohne("V"));
-    expect(a.status, JSON.stringify(a).slice(0, 300)).toBe(200);
+    expect(a.status, JSON.stringify(a).slice(0, 300)).toBe(403);
+    expect(a.code).toBe("DIENSTART_VERWENDET");
+    expect(String(a.text)).toMatch(ABGEWIESEN("Vormals", "V Nm0, 2026-01-07, vergangen\\)"));
+    expect(String(a.text)).toMatch(/bleibt bestehen/);
+    expect(a.bezuege).toEqual([{ art: "einteilung", personId: "m0", tag: "2026-01-07" }]);
     const g = await gespeichert(raum);
-    expect(g.m1.dienstarten.map((d) => d.id)).toEqual(["F", "N", "S", "X"]);
-    expect(g.m1.abweichungen["m0|2026-01-07"]).toBe("V");   // keine Kaskade: der vergangene Eintrag bleibt
+    expect(g.bestand).toEqual(vorher.bestand);
+    /* Keine Folge als „frei“: der vergangene Dienst bleibt samt seiner Dienstart. */
+    expect(g.m1.abweichungen["m0|2026-01-07"]).toBe("V");
+    expect(g.m1.dienstarten.some((d) => d.id === "V")).toBe(true);
+  });
+  it("W173 (F27): Teilweg, nur vergangene Abweichung (V): dieselbe Absage mit Code und Bezügen", async () => {
+    const { raum, token } = await neuerRaum({ rollen: ["LT"] });
+    const vorher = await gespeichert(raum);
+    const g = await anfrage("/api/bestand", { token: token.LT });
+    const m = kopie(g.bestand.mandanten[0]); ohne("V")(m);
+    const t = await anfrage("/api/bestand/teile", { methode: "POST", token: token.LT, rumpf: { format: 1, epoche: g.teile.epoche, durch: "Pruefung",
+      kern: { dienstarten: { basis: g.teile.versionen["kern:dienstarten"], wert: m.dienstarten } } } });
+    expect(t.status, JSON.stringify(t).slice(0, 300)).toBe(403);
+    expect(t.code).toBe("DIENSTART_VERWENDET");
+    expect(t.bezuege).toEqual([{ art: "einteilung", personId: "m0", tag: "2026-01-07" }]);
+    expect((await gespeichert(raum)).bestand).toEqual(vorher.bestand);
+  });
+  it("W173 (F27): Schichtfolge und künftige Einteilung: Code und Bezüge auch dort (Schichtfolge zuerst)", async () => {
+    const { token } = await neuerRaum({ rollen: ["LT"] });
+    const a = await schreibeAls(token, "LT", ohne("F"));
+    expect(a.code).toBe("DIENSTART_VERWENDET");
+    expect(a.bezuege[0]).toEqual({ art: "schichtfolge" });
+    const b = await schreibeAls(token, "LT", ohne("S"));
+    expect(b.code).toBe("DIENSTART_VERWENDET");
+    expect(b.bezuege).toEqual([{ art: "einteilung", personId: "m0", tag: M2 }]);
   });
   it("unbenutzte Dienstart (X) lässt sich löschen; Bezug und Löschung im selben Schritt ebenfalls", async () => {
     const { raum, token } = await neuerRaum({ rollen: ["LT"] });

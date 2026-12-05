@@ -423,12 +423,16 @@ describe("N1: eine verwendete Dienstart löschen", () => {
       expect(e.verweigert).not.toMatch(/nicht bekannt|Schutz|Mutter/);
     }
   });
-  it("in der Schichtfolge: abgewiesen; nur in der Vergangenheit oder gar nicht verwendet: gelöscht", () => {
+  /* W173 (Betreiberentscheidung F27, 2026-12-05): „nur in der Vergangenheit“ wird jetzt wie in der Oberfläche abgewiesen
+     (vorher gelöscht; die alte Erwartung galt der Regel bis W167). Code DIENSTART_VERWENDET mit dem Bezug. */
+  it("in der Schichtfolge: abgewiesen; nur in der Vergangenheit: abgewiesen (F27); gar nicht verwendet: gelöscht", () => {
     expect(schreiben(g(), "LT", (m) => { m.dienstarten = m.dienstarten.filter((d) => d.id !== "F"); }).verweigert).toMatch(/Schichtfolge/);
     const alt = g();
     alt.mandanten[0].abweichungen[`a1|${tag(-3)}`] = "X";
     const e = schreiben(alt, "LT", (m) => { m.dienstarten = m.dienstarten.filter((d) => d.id !== "X"); });
-    expect(e && !e.verweigert, e && e.verweigert).toBe(true);
+    expect(e && e.verweigert).toMatch(/wird noch verwendet \(.*, vergangen\)/);
+    expect(e.code).toBe("DIENSTART_VERWENDET");
+    expect(e.bezuege).toEqual([{ art: "einteilung", personId: "a1", tag: tag(-3) }]);
     const frei = schreiben(g(), "LT", (m) => { m.dienstarten = m.dienstarten.filter((d) => d.id !== "X"); });
     expect(frei && !frei.verweigert, frei && frei.verweigert).toBe(true);
   });
