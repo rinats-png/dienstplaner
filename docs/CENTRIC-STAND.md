@@ -15,13 +15,13 @@ Der Koordinator pflegt ihn bei jedem Integrationsschritt und jedem Bericht. Die 
 **Aktive Worker (höchstens 2)**
 | Worker | Worktree | Zweig | Auftrag | Stand |
 |---|---|---|---|---|
-| W48 | `.claude/worktrees/agent-a2874eec2ebfc82b0` | `w179/f23-loeschweg` | F23-Löschweg dunkel hinter `CENTRIC_LOESCHWEG_KONTROLLIERT`: S0 und (c) fertig, (d) Wiederherstellungsschutz in Arbeit, dann (a) und (b) | nach (d) gebündeltes Opus-Review, dann Volllauf |
+| W48 | `.claude/worktrees/agent-a2874eec2ebfc82b0` | `w179/f23-loeschweg` | F23-Löschweg dunkel: S0, (c), (d) fertig (`4c2fc3f8`); (a)/(b) nicht begonnen | wartet auf Opus-Review (c)+(d), dann Volllauf |
 | W46 | `.claude/worktrees/agent-a13d196916eba6427` | `w180/f28-vorarbeit` | F28-Vorarbeit: 18 Blöcke einordnen, reproduzierbarer Vergleichslauf; die Basis wird **nicht** erneuert | läuft |
 
 Alle anderen Worktrees unter `.claude/worktrees/` sind abgeschlossene Altaufträge. Nicht löschen, ohne vorher auf ungesicherte Änderungen zu prüfen.
 
 **Fertig, noch nicht integriert**
-- `w178/e8-smartphone-korr` (`b9759e65`): Smartphone-Anleitung mit 23 Schritten, Opus-Korrekturen umgesetzt. Nur Doku und Test; integrieren nach gezieltem Lauf (w175, s6, w113, verdrahtung).
+- keine (W178 integriert).
 
 **Ausstehende Prüfungen**
 - W179 nach Teil (d): Opus-Review für Sicherheit und Datenschutz, danach Volllauf.
@@ -50,7 +50,7 @@ Alle anderen Worktrees unter `.claude/worktrees/` sind abgeschlossene Altaufträ
 - Die Erinnerungen leben nur in der laufenden Sitzung. Nach einem Neustart prüft `CronList` vor dem Anlegen, ob es sie schon gibt.
 
 **Nächste Schritte**
-1. W178 integrieren.
+1. (erledigt) W178 integriert.
 2. W179 (d) abwarten, dann Opus-Review und Volllauf.
 3. W180 auswerten.
 4. 11:00-Bericht.

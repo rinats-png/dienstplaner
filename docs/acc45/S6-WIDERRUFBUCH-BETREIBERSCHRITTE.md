@@ -67,9 +67,11 @@ wird nie überschrieben (`ABBRUCH: … besteht schon` heißt: schon vorhanden, d
 
 **B1 Vorbereitung** (eine Zeile; keine Historie, neue Dateien nur 600, nichts überschreiben):
 
-     unset HISTFILE; HISTCONTROL=ignorespace; umask 077; set -o noclobber; cd ~/.config/centric-sicherung && ls -l
+     unset HISTFILE; HISTCONTROL=ignorespace; umask 077; set -o noclobber; ls -l ~/.config/centric-sicherung
 
-Kontrolle: `kopien.schluessel` und `widerrufbuch-restic-passwort` stehen **nicht** in der Liste (sonst R2).
+Kontrolle: `kopien.schluessel` und `widerrufbuch-restic-passwort` stehen **nicht** in der Liste (sonst R2). Erscheint keine
+Liste oder ein Fehler: Abbruch, melden (R5). W178: Alle Zeilen in B nennen `widerrufbuch.env` mit absolutem Pfad. Ohne
+Wechsel des Verzeichnisses schreibt `>>` auch nach einem Verbindungsabbruch nie an eine falsche Datei.
 
 **B2 Kopienschlüssel K** (Eintrag „CENTRIC K …“):
 
@@ -88,11 +90,11 @@ Kontrollzeile: `KONTROLLE W: GESCHRIEBEN 600 40 widerrufbuch-restic-passwort`. M
 nacheinander, je erst nach dem Prompt kopieren). Die Zeile ist wiederholungsfest: Steht S schon in der Datei, schreibt sie
 nichts.
 
-     if grep -q '^AWS_' widerrufbuch.env; then echo "S SCHON VORHANDEN, nichts geschrieben"; else IFS= read -rs -p '>>> JETZT Schlüssel-ID einfügen, Enter: ' I; echo; IFS= read -rs -p '>>> JETZT Geheimnis einfügen, Enter: ' G; echo; if [[ $I =~ ^[A-Za-z0-9]{16,64}$ && $G =~ ^[A-Za-z0-9/+=]{30,128}$ ]]; then printf 'AWS_ACCESS_KEY_ID=%s\nAWS_SECRET_ACCESS_KEY=%s\n' "$I" "$G" >> widerrufbuch.env && echo GESCHRIEBEN; else echo "ABBRUCH: Format unerwartet, nichts geschrieben"; fi; fi; unset I G
+     if grep -q '^AWS_' ~/.config/centric-sicherung/widerrufbuch.env; then echo "S SCHON VORHANDEN, nichts geschrieben"; else IFS= read -rs -p '>>> JETZT Schlüssel-ID einfügen, Enter: ' I; echo; IFS= read -rs -p '>>> JETZT Geheimnis einfügen, Enter: ' G; echo; if [[ $I =~ ^[A-Za-z0-9]{16,64}$ && $G =~ ^[A-Za-z0-9/+=]{30,128}$ ]]; then printf 'AWS_ACCESS_KEY_ID=%s\nAWS_SECRET_ACCESS_KEY=%s\n' "$I" "$G" >> ~/.config/centric-sicherung/widerrufbuch.env && echo GESCHRIEBEN; else echo "ABBRUCH: Format unerwartet, nichts geschrieben"; fi; fi; unset I G
 
 **B5 Prüfen ohne Anzeige.** Rechte, Länge und Trennung (zeigt nur Modus, Bytes, Namen) und dass S genau einmal steht:
 
-     ~/centric-sicherung/geheimnis-anlegen.sh pruefen; stat -c '%a %n' widerrufbuch.env; grep -c '^AWS_SECRET_ACCESS_KEY=' widerrufbuch.env
+     ~/centric-sicherung/geheimnis-anlegen.sh pruefen; stat -c '%a widerrufbuch.env' ~/.config/centric-sicherung/widerrufbuch.env; grep -c '^AWS_SECRET_ACCESS_KEY=' ~/.config/centric-sicherung/widerrufbuch.env
 
 Erwartet, genau so:
 
@@ -108,7 +110,7 @@ einmal kopieren und einfügen:
 
      ~/centric-sicherung/geheimnis-anlegen.sh gegenprobe K
      ~/centric-sicherung/geheimnis-anlegen.sh gegenprobe W
-     IFS= read -rs -p '>>> JETZT S-Geheimnis noch einmal einfügen: ' S; echo; [ "$S" = "$(sed -n 's/^AWS_SECRET_ACCESS_KEY=//p' widerrufbuch.env)" ] && echo GLEICH || echo VERSCHIEDEN; unset S
+     IFS= read -rs -p '>>> JETZT S-Geheimnis noch einmal einfügen: ' S; echo; [ "$S" = "$(sed -n 's/^AWS_SECRET_ACCESS_KEY=//p' ~/.config/centric-sicherung/widerrufbuch.env)" ] && echo GLEICH || echo VERSCHIEDEN; unset S
 
 Kontrollzeilen: `KONTROLLE K: GLEICH`, `KONTROLLE W: GLEICH` (und bei S3 `GLEICH`). Bei `VERSCHIEDEN`: Regel R3.
 
