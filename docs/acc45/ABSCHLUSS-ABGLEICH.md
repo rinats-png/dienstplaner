@@ -63,7 +63,7 @@ Hinweis: `server/lib/kontowiederherstellung-zugang.mjs` gilt für `grep` als Bin
 | Außergewöhnliche Datenrettung über dokumentierten Weg | fehlt | `daten.mjs:4084-4086` | Eigener Ausnahmeweg (Leitung, Grund, Protokoll) |
 | Selbstauskunft mit Zuordnungen und Modelldefinitionen | umgesetzt | `server/lib/auskunft.mjs:143-168`, `:278-279` | – |
 | Keine Offenlegung unveröffentlichter Entwürfe | umgesetzt (W71, P2-31 B; geprüft W201) | `schichtfolge-teilrollen.mjs` `schichtfolgeFuerSicht` (`istEntwurfstag` für `mitarbeiter`); Test `imp6-teilrollen` E1–E3 | – |
-| Keine Offenlegung fremder Modellzuordnungen | umgesetzt (W201, P2-29 B, nur bei Planwirkung) | `schichtfolge-teilrollen.mjs` `schichtfolgeFuerSicht` (alle Personen der Sicht, kein `null` als Zuordnungsmarke), `aenderungAusserhalbFenster` + `daten.mjs` (403 `AUSSERHALB_SICHTFENSTER`); Test `w201-p2-29-teilrollen` | Restkanal: Regeln über mehrere Tage am Fensterrand (Ruhezeit am letzten Fenstertag, Ausgleichszeiträume) rechnen weiter mit dem wahren Plan; vor AN mit dem Datenschutzbeauftragten (ENTSCHEIDUNGSLISTE P2-29) |
+| Keine Offenlegung fremder Modellzuordnungen | umgesetzt (W201, P2-29 B, nur bei Planwirkung) | `schichtfolge-teilrollen.mjs` `schichtfolgeFuerSicht` (alle Personen der Sicht, kein `null` als Zuordnungsmarke), `aenderungAusserhalbFenster` + `daten.mjs` (403 `AUSSERHALB_SICHTFENSTER`); Test `w201-p2-29-teilrollen` | Restkanal: Regeln über mehrere Tage am Fensterrand rechnen weiter mit dem wahren Plan (Ruhezeit am ersten Fenstertag −60 gegen −61 und am letzten +90 gegen +91, Ausgleichszeiträume über den Rand); vor AN mit dem Datenschutzbeauftragten (offen). Schreibsperre außerhalb des Fensters ist Folgerung, nicht Wortlaut von B: Betreiberbestätigung offen (ENTSCHEIDUNGSLISTE P2-29) |
 | Unklare Zuordnung → neutraler Klärungsfall | umgesetzt (W71 P6 (7), P2-30 B; geprüft W201) | `einsatz.mjs` (`schichtmodellLageTeilrolle`), `schichtfolgeFuerSicht` (`{ l: "k" }`, `{ l: "u" }`); Test `w71-p6-lage-teilrollen` L1–L4 | – |
 
 | P2 | Status | Beleg | Was fehlt |
@@ -74,7 +74,7 @@ Hinweis: `server/lib/kontowiederherstellung-zugang.mjs` gilt für `grep` als Bin
 | P2-26 Wiederherstellen | teilweise | `schichtzuordnung.mjs:519`; `daten.mjs:4087` | Variante B und Ausnahmeweg |
 | P2-27 Stichtag | umgesetzt, aber global | `schalter.mjs:159-172`; `schichtmodell-sperre.mjs` | Je Betrieb (oben) |
 | P2-28 Teilzeit/Urlaubskonto | umgesetzt | `fachpruefung.mjs:319-329`; `src/lib/fachlogik.js:1880` | – |
-| P2-29 „eigene Zuordnung“ an Teilrollen | umgesetzt (W201, B) | `schichtfolge-teilrollen.mjs`, `daten.mjs`; Test `w201-p2-29-teilrollen` | Restkanal am Fensterrand (oben); DSB vor AN |
+| P2-29 „eigene Zuordnung“ an Teilrollen | umgesetzt (W201, B) | `schichtfolge-teilrollen.mjs`, `daten.mjs`; Test `w201-p2-29-teilrollen` | Restkanal am Fensterrand (oben); DSB vor AN; Betreiberbestätigung der Schreibsperre |
 | P2-30 Ersatzvorschlag Teilrollen | umgesetzt (W71 P6 (7), B) | `einsatz.mjs`, `fachpruefung.mjs` `schichtmodellLageTeilrolle`; Test `w71-p6-lage-teilrollen` | – |
 | P2-31 Entwurfstage | umgesetzt (W71, B) | `schichtfolge-teilrollen.mjs` (`istEntwurfstag`); Test `imp6-teilrollen` E1–E3 | – |
 
@@ -89,8 +89,14 @@ nichts anders.
   (403 `AUSSERHALB_SICHTFENSTER`). Das geschieht vor jeder Schutzrechnung und unabhängig von Person und Zuordnung.
 - Folge bei AN: Die Schichtverantwortung plant nur noch im Fenster, und Teilrollen sehen außerhalb des Fensters für niemanden
   einen Dienst (ENTSCHEIDUNGSLISTE P2-29, B).
-- Restkanal: Regeln über mehrere Tage am Fensterrand prüfen weiter gegen den wahren Plan, weil die Schutzregel nicht
-  abgeschwächt wird. Betroffen sind die Ruhezeit am letzten Fenstertag und die Ausgleichszeiträume über Wochen.
+- Restkanal: Regeln über mehrere Tage am Fensterrand rechnen weiter mit dem wahren Plan außerhalb des Fensters, weil die
+  Schutzregel nicht abgeschwächt wird. Betroffen sind:
+  - die Ruhezeit am ersten Fenstertag (heute −60 gegen den Dienst an −61);
+  - die Ruhezeit am letzten Fenstertag (+90 gegen +91);
+  - Ausgleichszeiträume über Wochen, die über den Fensterrand reichen.
+  Die Antwort (200 oder 403 der Schutzregel) verrät dann, ob am Tag außerhalb ein kollidierender Dienst liegt. Das gilt nur
+  für Personen und Bereiche, die die Rolle schreiben darf. Vor AN mit dem Datenschutzbeauftragten klären (offen).
+- Vermerk: Die Schreibsperre der Schichtverantwortung außerhalb des Fensters bei AN ist eine Folgerung aus B, nicht der Wortlaut von B; sie braucht die **Betreiberbestätigung**. Der DSB-Punkt vor AN (Restkanal) bleibt offen.
 
 ## A-4 P18 Entwurfsmodell und Planfreigabe
 
