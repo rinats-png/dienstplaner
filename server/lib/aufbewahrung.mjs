@@ -628,6 +628,8 @@ export function anonymisiere(p) {
     email: "",
     telefon: "",
     personalnummer: "",
+    /* W204-Nachprüfung: auch die früheren Nummern (personalnummer.mjs) — ohne Rest. */
+    frueherePersonalnummern: undefined,
     geburtstag: null,
     anschrift: "",
     notiz: "",

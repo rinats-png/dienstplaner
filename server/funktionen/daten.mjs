@@ -68,7 +68,7 @@ import { TEILWEG_FORMAT, teileFormFehler, teileAnwenden, teileVersionenSchritte,
 import { bestandLesen, bestandLesenStreng, bestandKernLesenStreng, bestandLesenAuswahlStreng, bestandSchreiben, teileSchreiben, raumBelegt, unterRaumsperre, unveraenderteScherben,
   bestandSchnappschussAuswahl, standUnveraendert, SPERRE_ZEITGRENZE, SPERRE_GESTOPPT, BESTAND_UNLESBAR, wirkungsbeginnBeobachten } from "../lib/bestand.mjs";
 import { geoUrteil, bestandStandorteFehler, bestandDienstartOrtFehler } from "../lib/geo.mjs";
-import { personalnummerKonflikt, personalnummerText, personalnummerFristNeu } from "../lib/personalnummer.mjs";
+import { personalnummerKonflikt, personalnummerText, personalnummerFristNeu, personalnummerVerlaufVoll, VERLAUF_VOLL_CODE } from "../lib/personalnummer.mjs";
 import { bestandRuhezeitFehler, RUHEZEIT_UNGUELTIG_CODE, bestandRufmerkerFehler, RUFMERKER_UNGUELTIG_CODE, REGEL_SPERRE_CODE, REGEL_SPERRE_FEHLER, eintragFestFehler, MODUL_WIRKT_NICHT_CODE, MODUL_WIRKT_NICHT_FEHLER } from "../lib/regelwerk.mjs";
 import { raumLoeschen } from "../lib/raumloeschung.mjs";
 import { stempelZiel, geplanterDienst, heuteBerlin, uhrzeitBerlin, startZuordenbar, tagePlus,
@@ -2571,6 +2571,12 @@ async function behandeln(req, context, ctx) {
            eine ältere, noch zwischengespeicherte Oberfläche) beim nächsten Speichern eine zwischenzeitliche fremde
            Änderung ohne Konflikt überschreiben. */
         /* W78 F4 (Opus 1, Zusatz): geänderte Personalnummer → Mindestalter der Person beginnt neu (personalnummer.mjs). */
+        if (personalnummerVerlaufVoll(jetzt ? jetzt.bestand : null, zuSchreiben)) {
+          await protokoll("schreiben", ks, "abgewiesen", "Personalnummer: Verlauf früherer Nummern voll", wer);
+          return antwort({ fehler: "Personalnummer nicht änderbar.", code: VERLAUF_VOLL_CODE,
+            text: "Diese Person hatte schon sehr viele Personalnummern. Eine weitere Änderung ist gesperrt — bitte mit dem Betreiber klären. Es wurde nichts geändert.",
+            etag: etag ?? null }, 409);
+        }
         zuSchreiben = personalnummerFristNeu(jetzt ? jetzt.bestand : null, zuSchreiben, new Date().toISOString());
         const pnr = personalnummerKonflikt(jetzt ? jetzt.bestand : null, zuSchreiben);
         if (pnr) {
