@@ -28,7 +28,7 @@ const B1 = zeile(/unset HISTFILE/);
 const B2 = zeile(/geheimnis-anlegen\.sh anlegen K$/);
 const B3 = zeile(/geheimnis-anlegen\.sh anlegen W$/);
 const SKRIPT = readFileSync(path.join(WURZEL, "deploy", "sicherung", "geheimnis-anlegen.sh"), "utf8");
-const B4 = zeile(/>> widerrufbuch\.env/);
+const B4 = zeile(/>> ~\/\.config\/centric-sicherung\/widerrufbuch\.env/);   // W178: absoluter Pfad (Opus)
 
 const tmp = mkdtempSync(path.join(tmpdir(), "s6-blatt-"));
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));
@@ -85,7 +85,10 @@ describe("S6-Betreiberblatt Teil B", () => {
     const f = lauf(B4, `kurz\n${GEH}\n`);
     expect(f.aus).toMatch(/ABBRUCH/);
     expect(existsSync(path.join(f.ort, "widerrufbuch.env"))).toBe(false);
-    expect(TEIL_B).toMatch(/grep -c '\^AWS_SECRET_ACCESS_KEY=' widerrufbuch\.env/);
+    expect(TEIL_B).toMatch(/grep -c '\^AWS_SECRET_ACCESS_KEY=' ~\/\.config\/centric-sicherung\/widerrufbuch\.env/);
+    /* W178: keine Zeile in B nennt widerrufbuch.env relativ, B1 wechselt nicht das Verzeichnis. */
+    expect(zeilen.filter((z) => /(^|[\s'(])widerrufbuch\.env(?!')/.test(z))).toEqual([]);
+    expect(B1).not.toMatch(/\bcd\b/);
   });
 
   it("S4: B7 Zwischenablage automatisch leeren, Tastaturverlauf", () => {
