@@ -18,7 +18,6 @@
    ========================================================================== */
 import { monatAbgeschlossen } from "./monatsabschluss-stand.mjs";
 import { korrekturOffen } from "./monatsabschluss.mjs";
-import { plusTage } from "./schichtmodell-kern.mjs";
 import { loeschStichtag } from "./stempelintegritaet.mjs";
 
 export const ABWEICHUNG_VERGANGEN = "ABWEICHUNG_VERGANGEN";
@@ -28,6 +27,8 @@ export const NACHTRAG_ZELLEN_MAX = 500;
 export const NACHTRAG_PROTOKOLL_MAX = 2000;
 
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
+/** Kalendertag um n Tage verschoben (UTC-Mittag, ohne Sommerzeitfehler). */
+const plusTage = (s, n) => new Date(Date.parse(`${s}T12:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
 const objekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const hat = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 /** Nur Dienstart bzw. Code — nie ein Freitext oder ein Objekt aus der Zelle. */

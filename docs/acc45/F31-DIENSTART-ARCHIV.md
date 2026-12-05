@@ -48,8 +48,33 @@ Bibliothek: `server/lib/plan-nachtrag.mjs`. Durchsetzung in `server/funktionen/d
 
 Tests: `pruefungen/w189-plan-nachtrag.test.js`.
 
-**Offen:** Die Oberfläche (Grundfeld beim Bearbeiten eines vergangenen Tages, nur bei Schalter an) folgt.
+**Offen:** Die Oberfläche für (b) fehlt noch. Gemeint ist ein Grundfeld, wenn der Server mit `ABWEICHUNG_VERGANGEN` antwortet; es ist nicht an einen Oberflächenschalter gekoppelt.
 
-## (a) Archivierung
+## (a) Archivierung (ohne Schalter, rein additiv; Betreiber bestätigt)
 
-Folgt in W189 (a).
+Server: `server/lib/dienstart-archiv.mjs`. Durchsetzung in `server/funktionen/daten.mjs` (nach der Rechtezusammenführung, Voll-PUT und Teilweg) und in `server/lib/schutzdurchsetzung.mjs` (jede neue Einteilung, auf allen Wegen, die dort prüfen).
+
+- **Feld:** `archiviert: true` an der Dienstart. Andere Werte werden entfernt.
+- **Weg und Recht:** Gesetzt wird das Feld über den gewöhnlichen Schreibweg der Dienstarten (Voll-PUT oder Teilweg `kern:dienstarten`).
+  - Ändert ein Vorgang `archiviert`, prüft der Server dort ausdrücklich `org.edit` oder `pattern.edit`. Ohne das Recht antwortet er mit 403 `DIENSTART_ARCHIV_RECHT`.
+  - Fremde Betriebe sind ausgeschlossen, weil die Zusammenführung nur den eigenen Betrieb schreibt.
+  - Beschäftigte schreiben Dienstarten nie; ihre Änderung verwirft die Zusammenführung.
+- **Verlauf:** `archivVerlauf` (`aktion` archiviert/reaktiviert, `am`, `von`) setzt nur der Server.
+  - Der übermittelte Verlauf zählt nicht.
+  - Jede Änderung von `archiviert` hängt einen Eintrag an, auch die Reaktivierung.
+- **Sperren** (409 `DIENSTART_ARCHIVIERT`):
+  - Archivieren, solange die Dienstart in der Schichtfolge steht oder ab heute eingeteilt ist („Erst umplanen, dann archivieren“).
+  - Eine neue oder geänderte Einteilung mit einer archivierten Dienstart.
+  - Eine Schichtfolge mit einer archivierten Dienstart.
+- **Unverändert:** bestehende Einteilungen, Auswertungen, Abrechnung und Export. Die Dienstart bleibt mit allen Angaben gespeichert.
+- **`DIENSTART_VERWENDET`:** Sind nur noch vergangene Bezüge da, verweist die Absage auf das Archivieren (Text, `archivierbar: true`).
+- **Oberfläche:**
+  - Knopf „Archivieren“ bzw. „Reaktivieren“ und Kennzeichen „archiviert“ (`dienstarten.jsx`).
+  - Pinsel im Einsatzplan, Mehrfacheintrag und Selbstplanung bieten archivierte Dienstarten nicht an (`src/lib/dienstart-archiv.js`).
+  - Historische Anzeigen (Einsatzplan-Zelle, Meine Schichten, Wochenliste) nennen den Namen mit dem Zusatz „(archiviert)“.
+  - Die Löschmeldung verweist auf das Archivieren.
+- **Noch offen:**
+  - Schichtmodelle (IMP-6), die eine archivierte Dienstart nennen, sperren das Archivieren noch nicht.
+  - Vorschläge des Planers mit einer archivierten Dienstart scheitern erst bei der Übernahme (Schutzdurchsetzung).
+
+Tests: `pruefungen/w189-plan-nachtrag.test.js` (Abschnitte „W189 (a)“).

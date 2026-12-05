@@ -9,6 +9,7 @@ import { NUM } from "../ui/thema.js";
 import { feiertag } from "../../server/lib/feiertage.mjs";
 import { Zelle } from "../ui/leisten.jsx";
 import { sollAnzeige, BEDARF_OFFEN_TEXT } from "../lib/fachlogik.js";
+import { dienstartAnzeige } from "../lib/dienstart-archiv.js";
 
 /* --------------------------------------------------------------------------
    WOCHENLISTE — der Monatsplan auf dem Telefon
@@ -90,7 +91,7 @@ export function Wochenliste({ sitz, ym, oeffneTag, bes, lage }) {
                       padding: "9px 14px", borderTop: `1px solid ${C.lineSoft}`, minHeight: 44 }}>
                       <Zelle da={da} size={26} />
                       <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ fontSize: 13.5 }}>{da.name}</div>
+                        <div style={{ fontSize: 13.5 }}>{dienstartAnzeige(da)}</div>
                         <div style={{ fontSize: 11.5, color: C.dimmer, ...NUM }}>{da.start}–{da.ende}</div>
                       </div>
                       <div style={{ textAlign: "right", flexShrink: 0, minWidth: 62 }}>

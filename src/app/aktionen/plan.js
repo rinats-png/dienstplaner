@@ -18,6 +18,7 @@ import { krankSchrittErlaubt } from "../../../server/lib/krankmeldung.mjs";
 import { krankRolle } from "../../lib/berechtigung.js";
 import { mitModellen, mitZuordnungen, modelleMitDienstart, darfSchichtmodelle } from "../../lib/schichtmodelle-pflege.js";
 import { schichtmodellPflegeAn } from "../../lib/schichtmodell-schalter.js";
+import { nurVergangenVerwendet } from "../../lib/dienstart-archiv.js";
 
 /** Datenreview PR #130 (5): Zugehörigkeit null-sicher sortieren — ab null/leer („von Anfang an“) vor jedem
  *  Datum, gleiche Werte in der bisherigen Reihenfolge (stabile Sortierung, deterministisch). Nicht exportiert:
@@ -407,13 +408,26 @@ export function aktionenPlan(k) {
         const id = f.kurz && !m.dienstarten.some((d) => d.id === f.kurz) ? f.kurz : uid("d").toUpperCase().slice(-4);
         return { ...m, dienstarten: [...m.dienstarten, { ...f, id }] };
       }, `Dienstart „${f.name}" angelegt`),
-      aendereDienstart: (id, f) => mUpd((m) => ({ ...m, dienstarten: m.dienstarten.map((d) => d.id === id ? { ...f, id } : d) }), `Dienstart „${f.name}" geändert`),
+      /* W189 (F31 a): Archivstand und Verlauf bleiben beim Bearbeiten erhalten (das Formular kennt sie nicht). */
+      aendereDienstart: (id, f) => mUpd((m) => ({ ...m, dienstarten: m.dienstarten.map((d) => d.id === id ? { ...f, id,
+        ...(d.archiviert === true ? { archiviert: true } : {}), ...(Array.isArray(d.archivVerlauf) ? { archivVerlauf: d.archivVerlauf } : {}) } : d) }), `Dienstart „${f.name}" geändert`),
+      /* W189 (F31 a): archivieren bzw. reaktivieren — nur Leitung und Planung (der Server prüft org.edit/pattern.edit und
+         setzt den Verlauf). Archiviert: für neue Einteilungen nicht mehr angeboten, die Historie bleibt. */
+      archiviereDienstart: (id, an) => mUpd((m) => ({ ...m, dienstarten: m.dienstarten.map((d) => {
+        if (d.id !== id) return d;
+        if (an) return { ...d, archiviert: true };
+        const { archiviert: _weg, ...rest } = d;
+        return rest;
+      }) }), an ? "Dienstart archiviert" : "Dienstart reaktiviert"),
       /* E-15: Bedarf je Einheit ({} = kein Bedarf hinterlegt; der Server prüft Form und Recht, einheitsbedarf.mjs). */
       setzeEinheitBedarf: (eid, bedarf) => mUpd((m) => ({ ...m, einheiten: (m.einheiten || []).map((e) => (e && e.id === eid ? { ...e, bedarf } : e)) }),
         "Bedarf je Einheit geändert"),
       loescheDienstart: (id) => mUpd((m) => {
         const n = m.zyklus.tage.filter((t) => t === id).length + Object.values(m.abweichungen).filter((v) => v === id).length;
-        if (n > 0) { melde(`Dienstart wird noch ${n}× verwendet.`); return m; }
+        if (n > 0) {
+          /* W189 (F31 a): Nur noch vergangene Dienste? Dann ist Archivieren der Weg (Server: DIENSTART_VERWENDET, archivierbar). */
+          melde(nurVergangenVerwendet(m, id, heute()) ? `Dienstart wird noch ${n}× in vergangenen Diensten verwendet. Stattdessen archivieren: Dann wird sie für neue Einteilungen nicht mehr angeboten.`
+            : `Dienstart wird noch ${n}× verwendet.`); return m; }
         /* IMP-6: Ein Schichtmodell, das die Dienstart nennt, sperrt das Löschen (Server: 403 DIENSTART_VERWENDET). */
         const sm = modelleMitDienstart(m, id);
         /* Review #423 H3: Den Weg nur nennen, wenn diese Sitzung ihn hat (Schalter an und Pflegerecht wie der Server). */

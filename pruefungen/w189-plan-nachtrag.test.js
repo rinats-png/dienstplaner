@@ -282,3 +282,91 @@ describe("W189: Schalter aus — unverändert", () => {
     expect(String(t.text || t.fehler)).toMatch(/Unbekanntes Feld nachtrag/);
   });
 });
+
+/* ------------------- W189 (F31 a): Archivierung, ohne Schalter ------------------- */
+describe("W189 (a): Dienstart archivieren und reaktivieren", () => {
+  const da = (m, id) => m.dienstarten.find((d) => d.id === id);
+  it("Leitung archiviert eine nur vergangen verwendete Dienstart: Verlauf vom Server, Historie unverändert, Planung sieht das Feld", async () => {
+    const { raum, token } = await neuerRaum();
+    const vorher = (await gespeichert(raum)).mandanten[0];
+    const a = await put(token.LT, (m) => { da(m, "F").archiviert = true; da(m, "F").archivVerlauf = [{ aktion: "gefälscht" }]; });
+    expect(a.status, JSON.stringify(a).slice(0, 300)).toBe(200);
+    const m = (await gespeichert(raum)).mandanten[0];
+    expect(da(m, "F")).toMatchObject({ id: "F", name: "Früh", start: "06:00", archiviert: true });
+    expect(da(m, "F").archivVerlauf).toHaveLength(1);
+    expect(da(m, "F").archivVerlauf[0]).toMatchObject({ aktion: "archiviert", von: "l1" });
+    expect(m.abweichungen).toEqual(vorher.abweichungen);
+    const pl = await anfrage("/api/bestand", { token: token.PL });
+    expect(da(pl.bestand.mandanten[0], "F").archiviert).toBe(true);
+  });
+  it("archiviert: keine neue Einteilung (Voll-PUT, Teilweg), keine Schichtfolge; bestehende bleiben", async () => {
+    const { raum, token } = await neuerRaum();
+    await put(token.LT, (m) => { da(m, "F").archiviert = true; });
+    const vorher = await gespeichert(raum);
+    const a = await put(token.PL, (m) => { m.abweichungen[`m0|${MORGEN}`] = "F"; });
+    expect(a.status).toBe(409);
+    expect(a.code).toBe("DIENSTART_ARCHIVIERT");
+    const t = await teile(token.PL, [{ feld: "abweichungen", k: `m0|${MORGEN}`, alt: null, neu: "F" }]);
+    expect([403, 409]).toContain(t.status);
+    expect(t.code).toBe("DIENSTART_ARCHIVIERT");
+    const z = await put(token.LT, (m) => { m.zyklus.tage = ["F", "-", "-", "-", "-", "-", "-"]; });
+    expect(z.status).toBe(409);
+    expect(z.code).toBe("DIENSTART_ARCHIVIERT");
+    expect(await gespeichert(raum)).toEqual(vorher);
+    const n = await put(token.PL, (m) => { m.abweichungen[`m0|${MORGEN}`] = "N"; });
+    expect(n.status, JSON.stringify(n).slice(0, 300)).toBe(200);
+  });
+  it("Archivieren gesperrt bei Einteilung ab heute oder in der Schichtfolge", async () => {
+    const { raum, token } = await neuerRaum();
+    expect((await put(token.PL, (m) => { m.abweichungen[`m0|${MORGEN}`] = "N"; })).status).toBe(200);
+    const vorher = await gespeichert(raum);
+    const a = await put(token.LT, (m) => { da(m, "N").archiviert = true; });
+    expect(a.status).toBe(409);
+    expect(a.text).toMatch(/Erst umplanen, dann archivieren/);
+    const b = await put(token.LT, (m) => { m.zyklus.tage = ["F", "-", "-", "-", "-", "-", "-"]; da(m, "F").archiviert = true; });
+    expect(b.status).toBe(409);
+    expect(b.text).toMatch(/Schichtfolge/);
+    expect(await gespeichert(raum)).toEqual(vorher);
+  });
+  it("Reaktivieren mit zweitem Verlaufseintrag; ohne org.edit/pattern.edit kein Archivieren", async () => {
+    const { raum, token } = await neuerRaum();
+    await put(token.LT, (m) => { da(m, "F").archiviert = true; });
+    const r = await put(token.PL, (m) => { delete da(m, "F").archiviert; });
+    expect(r.status, JSON.stringify(r).slice(0, 300)).toBe(200);
+    const f = da((await gespeichert(raum)).mandanten[0], "F");
+    expect(f.archiviert).toBeUndefined();
+    expect(f.archivVerlauf.map((e) => [e.aktion, e.von])).toEqual([["archiviert", "l1"], ["reaktiviert", "p1"]]);
+    const vorher = await gespeichert(raum);
+    const ma = await put(token.MA, (m) => { if (Array.isArray(m.dienstarten) && da(m, "F")) da(m, "F").archiviert = true; else m.dienstarten = [{ id: "F", archiviert: true }]; });
+    /* Beschäftigte schreiben Dienstarten nicht: die Zusammenführung verwirft die Änderung (200 ohne Wirkung) oder weist ab. */
+    expect([200, 403]).toContain(ma.status);
+    expect(da((await gespeichert(raum)).mandanten[0], "F")).toEqual(da(vorher.mandanten[0], "F"));
+  });
+  it("Löschen mit nur vergangenen Bezügen: DIENSTART_VERWENDET verweist auf die Archivierung", async () => {
+    const { token } = await neuerRaum();
+    const a = await put(token.LT, (m) => { m.dienstarten = m.dienstarten.filter((d) => d.id !== "F"); });
+    expect(a.status).toBe(403);
+    expect(a.code).toBe("DIENSTART_VERWENDET");
+    expect(a.archivierbar).toBe(true);
+    expect(a.text).toMatch(/archivieren/);
+  });
+});
+
+describe("W189 (a): Oberfläche — Auswahl und Anzeige", () => {
+  it("archivierte Dienstarten werden für neue Einteilungen nicht angeboten; Anzeige mit Zusatz", async () => {
+    const A = await import("../src/lib/dienstart-archiv.js");
+    const liste = [{ id: "F", name: "Früh" }, { id: "X", name: "Alt", archiviert: true }];
+    expect(A.waehlbareDienstarten(liste).map((d) => d.id)).toEqual(["F"]);
+    expect(A.dienstartAnzeige(liste[1])).toBe("Alt (archiviert)");
+    expect(A.dienstartAnzeige(liste[0])).toBe("Früh");
+    const m = { zyklus: { tage: ["F"] }, abweichungen: { [`a|${VORGESTERN}`]: "X", [`a|${MORGEN}`]: "F" } };
+    expect(A.nurVergangenVerwendet(m, "X", HEUTE)).toBe(true);
+    expect(A.nurVergangenVerwendet(m, "F", HEUTE)).toBe(false);
+    expect(A.nurVergangenVerwendet({ abweichungen: { [`a|${MORGEN}`]: "X" } }, "X", HEUTE)).toBe(false);
+  });
+  it("Selbstplanung: archivierte Dienstart nicht eintragbar", async () => {
+    const { darfSelbstEintragen } = await import("../src/lib/selbstplanung.js");
+    const m = { personen: [{ id: "a" }], dienstarten: [{ id: "X", archiviert: true }] };
+    expect(darfSelbstEintragen(m, { status: "offen", monat: MORGEN.slice(0, 7) }, "a", MORGEN, "X")).toEqual({ darf: false, grund: "die Dienstart ist archiviert" });
+  });
+});

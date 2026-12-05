@@ -17,6 +17,7 @@ import { WARNSTUFEN, befundText } from "../warnstufen.js";
 import { ISTDATEN_TEXT } from "../istdaten.js";
 import { n1, sgn } from "../lib/format.js";
 import { regelSperre, regelSperreBeobachten } from "../speicher.js";
+import { waehlbareDienstarten, dienstartAnzeige } from "../lib/dienstart-archiv.js";
 
 /* WP-40 (WCAG 2.5.3 Label in Name): das Kürzel, das Zelle (ui/leisten.jsx) sichtbar zeigt — Abwesenheit vor Dienst —,
    als Anfang des zugänglichen Namens der Tageszelle; leer, wenn die Zelle nur „·“ zeigt. */
@@ -42,7 +43,8 @@ export function Einsatzplan({ sitz, ym, setYm, akt, oeffnePerson }) {
   const bereich = geltung ? geltung.einheit : sitz.person.bereich;
   const eigene = geltung ? geltung.einheit : bereich !== "ALLE" ? bereich : m.einheiten[0].id;
   const [eid, setEid] = useState(eigene);
-  const [pinsel, setPinsel] = useState(m.dienstarten[0].id);
+  /* W189 (F31 a): archivierte Dienstarten stehen nicht im Pinsel (keine neue Einteilung). */
+  const [pinsel, setPinsel] = useState((waehlbareDienstarten(m.dienstarten)[0] || m.dienstarten[0]).id);
   const [y, mo] = ym.split("-").map(Number);
   const n = dim_(y, mo - 1);
   const tage = Array.from({ length: n }, (_, i) => `${ym}-${pad(i + 1)}`);
@@ -95,7 +97,7 @@ export function Einsatzplan({ sitz, ym, setYm, akt, oeffnePerson }) {
       {editierbar && (
         <div style={{ display: "flex", alignItems: "center", gap: 9, marginBottom: 16, flexWrap: "wrap" }} className="noprint">
           <Lab>Abweichung eintragen als</Lab>
-          {m.dienstarten.map((d) => (
+          {waehlbareDienstarten(m.dienstarten).map((d) => (
             <button key={d.id} type="button" onClick={() => setPinsel(d.id)} className="chip" aria-pressed={pinsel === d.id}
               style={{ background: pinsel === d.id ? `${d.farbe}22` : C.flaeche, color: pinsel === d.id ? d.farbe : C.dim,
                 borderColor: pinsel === d.id ? d.farbe : undefined, fontWeight: 600 }}>
@@ -147,7 +149,7 @@ export function Einsatzplan({ sitz, ym, setYm, akt, oeffnePerson }) {
                 return (<td key={d}
                   {...(aussen ? { "aria-label": `${p.nachname}, ${p.vorname} am ${fKurz(d)}: nicht beschäftigt` }
                     : klickbar(editierbar ? () => klick(p, d) : null,
-                      `${zelleKurz(map[t.dienstId], t.abwesenheit)}${p.nachname}, ${p.vorname} am ${fKurz(d)}: ${map[t.dienstId] ? map[t.dienstId].name : "frei"}${gesperrt ? " — nicht gespeichert, Regel verletzt" : ""}`))}
+                      `${zelleKurz(map[t.dienstId], t.abwesenheit)}${p.nachname}, ${p.vorname} am ${fKurz(d)}: ${map[t.dienstId] ? dienstartAnzeige(map[t.dienstId]) : "frei"}${gesperrt ? " — nicht gespeichert, Regel verletzt" : ""}`))}
                   {...(gesperrt ? { "aria-describedby": SPERRE_HINWEIS, title: sperre.text } : {})}
                   style={{ padding: "4px 1px", textAlign: "center",
                   borderBottom: `1px solid ${C.lineSoft}`, cursor: editierbar && !aussen ? "pointer" : "default",

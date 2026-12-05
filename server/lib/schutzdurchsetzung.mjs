@@ -292,14 +292,14 @@ export function strukturAenderung(altM, neuM) {
  * Antwortrumpf (403) zu einer Sperre der Fachprüfung: Mit REGEL_SPERRE nennt `fehler` die Regel, sonst (etwa die
  * Bereichsgrenze der Schichtverantwortung) bleibt es eine Berechtigungsfrage wie bisher. Der Grund steht in `text`.
  * W9-B7: mit REGEL_SPERRE auch `ziel` (Person und Tag des betroffenen Eintrags), sonst nie.
- * @param {{sperre: string, code?: string, ziel?: {personId: any, datum: string}, bezuege?: Array<object>}} fach
+ * @param {{sperre: string, code?: string, ziel?: {personId: any, datum: string}, bezuege?: Array<object>, archivierbar?: boolean}} fach
  */
 export function sperreAntwort(fach) {
   return fach.code === REGEL_SPERRE_CODE
     ? { fehler: REGEL_SPERRE_FEHLER, code: REGEL_SPERRE_CODE, text: fach.sperre, ...(fach.ziel ? { ziel: fach.ziel } : {}) }
     : { fehler: "Keine Schreibberechtigung.", text: fach.sperre,
       /* W173 (F27): Code und Bezüge der Absage „Dienstart wird noch verwendet“. */
-      ...(fach.code === DIENSTART_VERWENDET_CODE ? { code: fach.code, bezuege: fach.bezuege } : {}) };
+      ...(fach.code === DIENSTART_VERWENDET_CODE ? { code: fach.code, bezuege: fach.bezuege, ...(fach.archivierbar === true ? { archivierbar: true } : {}) } : {}) };
 }
 
 export function fachpruefungUebermittlung(altM, neuM, heute = heuteBerlin(), opt = {}) {
@@ -359,7 +359,7 @@ export async function fachpruefungUebermittlungAsync(altM, neuM, heute = heuteBe
  *   warnungen?: { personId: any, datum: string, dienstId: any, befunde: { regel: string, stufe: string, text: string }[] }[],
  *   sammelVorschlag?: { regel: string, stufe: string, text: string, einheitId: any, von: string, bis: string, anzahl: number }[],
  *   sammel?: Record<string, { anzahl: number, von: string, bis: string }>, konflikte?: { personId: any, datum: string, dienstId: any }[],
- *   sperrendeOrte?: { person: string, tag: string }[] }} Fachergebnis
+ *   sperrendeOrte?: { person: string, tag: string }[], archivierbar?: boolean }} Fachergebnis
  */
 
 /** P2-21 (Review #419, Auflage 1): eigenes Zeitbudget der Wiederherstellung. Sie ist selten (Bremse 5 je Stunde, nur
@@ -513,7 +513,8 @@ function* pruefen(altM, neuM, heute, zaehler, opt, ausgabe = { konflikte: [] }) 
       /* W173 (Betreiberentscheidung F27): wie die Oberfläche (src/app/aktionen/plan.js loescheDienstart) zählt JEDE
          Einteilung, auch eine vergangene — sonst stünde ein historischer Dienst ohne Dienstart da und erschiene als „frei“.
          Eigener Code und die Liste der Bezüge (Schichtfolge zuerst, dann künftige Einteilungen aufsteigend, dann vergangene
-         absteigend; höchstens DIENSTART_BEZUEGE_MAX). Eine Archivierung von Dienstarten gibt es nicht: Die Dienstart bleibt. */
+         absteigend; höchstens DIENSTART_BEZUEGE_MAX). W189 (F31 a): Sind nur noch vergangene Bezüge da, verweist die Absage
+         auf die Archivierung (lib/dienstart-archiv.mjs, `archivierbar`). */
       const einteilungen = [];
       for (const k in neuAbw) {
         if (zeitUm()) { yield; weiter(); }
@@ -545,7 +546,7 @@ function* pruefen(altM, neuM, heute, zaehler, opt, ausgabe = { konflikte: [] }) 
       if (erster && erster.tag >= heute)
         return { sperre: `Die Dienstart „${name(erster.wert)}" wird noch verwendet (${nameVon(neuNach.get(String(erster.pid)) || altNach.get(String(erster.pid)))}, ${erster.tag}). Erst umplanen, dann löschen.`, ...verwendet };
       if (erster)
-        return { sperre: `Die Dienstart „${name(erster.wert)}" wird noch verwendet (${nameVon(neuNach.get(String(erster.pid)) || altNach.get(String(erster.pid)))}, ${erster.tag}, vergangen). Vergangene Dienste bleiben als Nachweis stehen; die Dienstart bleibt bestehen.`, ...verwendet };
+        return { sperre: `Die Dienstart „${name(erster.wert)}" wird noch verwendet (${nameVon(neuNach.get(String(erster.pid)) || altNach.get(String(erster.pid)))}, ${erster.tag}, vergangen). Vergangene Dienste bleiben als Nachweis stehen; die Dienstart bleibt bestehen. Stattdessen archivieren: Dann wird sie für neue Einteilungen nicht mehr angeboten.`, ...verwendet, archivierbar: true };
     }
   }
 
@@ -565,6 +566,10 @@ function* pruefen(altM, neuM, heute, zaehler, opt, ausgabe = { konflikte: [] }) 
     if (!TAG.test(tag || "") || !neuNach.has(String(pid))) continue;       // darüber urteilen die Rollenprüfungen
     if (!bericht && !frei(wert) && !daNeu.has(String(wert)))
       return { sperre: `Einteilung am ${tag} nicht möglich: Die Dienstart ist nicht bekannt.` };   // fail-closed
+    /* W189 (F31 a): keine neue Einteilung mit einer archivierten Dienstart — auf jedem Weg, der hier prüft (Sofortweg,
+       Entwurf, Veröffentlichen, Planer-Übernahme, Voll-PUT, Teilweg). */
+    if (!bericht && !frei(wert) && daNeu.get(String(wert)) && daNeu.get(String(wert)).archiviert === true)
+      return { sperre: `Einteilung am ${tag} nicht möglich: Die Dienstart „${daNeu.get(String(wert)).name || wert}" ist archiviert.`, code: "DIENSTART_ARCHIVIERT" };
     zellen.set(`${pid}|${tag}`, wert);
   }
   /* B-H5 (Stufe 1): Eine GELÖSCHTE Abweichung ist ebenfalls eine geänderte

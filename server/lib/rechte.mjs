@@ -2212,7 +2212,7 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       if (letzteLaufzeit && (letzteLaufzeit.mittelbar || letzteLaufzeit.ms >= 300))
         console.log(`[schutzdurchsetzung] ${letzteLaufzeit.ms} ms, ${letzteLaufzeit.personen} Personen, ${letzteLaufzeit.geprueft} Einteilungen geprüft`);
       /* W173 (F27): Code und Bezüge der Absage „Dienstart wird noch verwendet“ reichen bis in die Antwort (daten.mjs). */
-      if (fach && fach.sperre) return { verweigert: fach.sperre, ...(fach.code === DIENSTART_VERWENDET_CODE ? { code: fach.code, bezuege: fach.bezuege } : {}) };
+      if (fach && fach.sperre) return { verweigert: fach.sperre, ...(fach.code === DIENSTART_VERWENDET_CODE ? { code: fach.code, bezuege: fach.bezuege, ...(fach.archivierbar === true ? { archivierbar: true } : {}) } : {}) };
       /* Warnende Befunde (WP-22): nur mit Bestätigung im selben Speichervorgang —
          sonst 409 mit der Befundliste (neutrale Texte aus dem Katalog). */
       if (fach && fach.warnungen) return { verweigert: "Diese Änderung braucht eine Bestätigung.", status: 409, fachbefunde: fach.warnungen,

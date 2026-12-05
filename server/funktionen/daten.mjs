@@ -49,6 +49,7 @@ import { demoAn, teilwegAn, abschlussSegmentweiseAn, abschlussOhneSperreAn, stem
   zweiteFreigabeAn, zweiteFreigabeFuer, stornoFuer, folgemonateFuer, lohnStichtagRoh, ausnahmeGesetzlichAn, lohnfreigabePersonAn,
   modulBerichtigungAn, tarifwechselAn, loeschwegKontrolliertAn, planNachtragAn } from "../lib/schalter.mjs";
 import { planNachtragPruefen, nachtragFormFehler, nachtragsfeldSetzen, NACHTRAG_FELD } from "../lib/plan-nachtrag.mjs";
+import { archivGeaendert, archivAngleichen, archivFehler, DIENSTART_ARCHIV_RECHT } from "../lib/dienstart-archiv.mjs";
 /* W81 F9: Berichtigung nach Art. 16 DSGVO als Nachtrag (dunkel hinter CENTRIC_BERICHTIGUNG_NACHTRAG). */
 import { berichtigungAnwenden, berichtigungenWirken, berichtigungenZurPerson, berichtigungFormFehler, BERICHTIGUNG_ANGABEN }
   from "../lib/modul-berichtigung.mjs";
@@ -2256,7 +2257,8 @@ async function behandeln(req, context, ctx) {
             : zuSchreiben.code === MODUL_WIRKT_NICHT_CODE ? MODUL_WIRKT_NICHT_FEHLER
             : eintragFestFehler(zuSchreiben.code) || "Keine Schreibberechtigung.",
             text: zuSchreiben.verweigert, ...(typeof zuSchreiben.code === "string" ? { code: zuSchreiben.code } : {}),
-            ...(Array.isArray(zuSchreiben.bezuege) ? { bezuege: zuSchreiben.bezuege } : {}) }, 403);
+            ...(Array.isArray(zuSchreiben.bezuege) ? { bezuege: zuSchreiben.bezuege } : {}),
+            ...(zuSchreiben.archivierbar === true ? { archivierbar: true } : {}) }, 403);
         }
         /* MODINERT-L4 (Audit Modul-inert 2026-11-24, G9): `rechnungen` übernimmt die Rechtezusammenführung für den
            Betreiber aus der Übermittlung. Hier prüft der Server: gespeicherte Rechnungen unveränderlich (nicht ändern,
@@ -2338,6 +2340,21 @@ async function behandeln(req, context, ctx) {
           await protokoll("schreiben", ks, "abgewiesen", `Gestalt: ${daS.grund}`, wer);
           return antwort({ fehler: "Die Dienstart ist unvollständig.",
             text: `${daS.grund} Es wurde nichts geändert.`, feld: daS.feld }, 422);
+        }
+        /* W189 (F31 a, ohne Schalter — rein additiv, lib/dienstart-archiv.mjs): `archiviert` an einer Dienstart ändern nur
+           mit org.edit oder pattern.edit (ausdrücklich geprüft, nicht nur über die Rechtekette); den Verlauf setzt der
+           Server. Archivieren nicht bei Schichtfolge oder Einteilung ab heute; keine neue Einteilung mit einer
+           archivierten Dienstart. Gilt für Voll-PUT und Teilweg (nach der Zusammenführung, an Ort und Stelle). */
+        if (archivGeaendert(zuSchreiben, jetzt ? jetzt.bestand : null) && !(darf(s.rolle, "org.edit") || darf(s.rolle, "pattern.edit"))) {
+          await protokoll("schreiben", ks, "abgewiesen", "Dienstart archivieren: Recht", wer);
+          return antwort({ fehler: "Keine Schreibberechtigung.", code: DIENSTART_ARCHIV_RECHT,
+            text: "Dienstarten archivieren oder reaktivieren dürfen nur Leitung und Planung." }, 403);
+        }
+        archivAngleichen(zuSchreiben, jetzt ? jetzt.bestand : null, { am: new Date().toISOString(), von: s.person ?? null });
+        const arS = archivFehler(zuSchreiben, jetzt ? jetzt.bestand : null, heuteBerlin());
+        if (arS) {
+          await protokoll("schreiben", ks, "abgewiesen", `Dienstart archiviert: ${arS.code}`, wer);
+          return antwort({ fehler: "Die Dienstart ist archiviert.", code: arS.code, text: arS.grund }, 409);
         }
         /* Bedarf je Einheit (E-15): fehlt er an einer gespeicherten Einheit (oder null), bleibt der gespeicherte Stand;
            neu oder geändert muss er gültig sein (einheitsbedarf.mjs). Voll- und Teilweg, nach der Rechteprüfung. */
