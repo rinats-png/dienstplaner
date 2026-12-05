@@ -25,7 +25,7 @@ const REGISTER = JSON.parse(lies("docs", "acc45", "RELEASE-SCHALTER.json")).vari
 /* W179: Schalter, die nach dem E-8-Bündel (Tag `e8-buendel-2026-12-05`) auf acc45/steuerung-archiv dazukamen. Sie gehören
    nicht zu E-8 (ENTSCHEIDUNG-BETREIBER-2026-12-05-0700.md, Zeile 33); §13.7 und §13.8 beschreiben den Stand des Bündels und
    zählen sie deshalb nicht. Jeder Name hier muss im Register stehen (geprüft unten), die Zahl bleibt genau. */
-const NACH_E8 = Object.freeze(["CENTRIC_LOESCHWEG_KONTROLLIERT", "CENTRIC_BR_GELTUNG_SERVER", "CENTRIC_PLAN_NACHTRAG"]);
+const NACH_E8 = Object.freeze(["CENTRIC_LOESCHWEG_KONTROLLIERT", "CENTRIC_BR_GELTUNG_SERVER", "CENTRIC_PLAN_NACHTRAG", "CENTRIC_KORREKTUR_KLAERUNGSFRIST"]);
 const E8_REGISTERZAHL = Object.keys(REGISTER).filter((n) => !NACH_E8.includes(n)).length;
 const FUNKTIONEN = JSON.parse(lies("docs", "kennzahlen", "funktionen.json")).funktionen;
 

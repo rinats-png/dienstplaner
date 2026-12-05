@@ -14,7 +14,7 @@
    zeigt die Meldung.
    ========================================================================== */
 import { useState } from "react";
-import { Card, CardHead, Pill, Btn } from "../ui/bausteine.jsx";
+import { Card, CardHead, Pill, Btn, Inp } from "../ui/bausteine.jsx";
 import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
 import { fDatum } from "../lib/datum.js";
@@ -47,9 +47,9 @@ function Abweichung({ a }) {
     {" "}(Beginn {min(ab.beginnMin)}, Ende {min(ab.endeMin)}, Dauer {min(ab.dauerMin)}{ab.pauseMin ? `, Pause ${min(ab.pauseMin)}` : ""})</span>);
 }
 
-async function entscheide(p, entscheidung, begruendung, onErgebnis, melde) {
+async function entscheide(p, entscheidung, begruendung, onErgebnis, melde, nachklaerung) {
   try {
-    const erg = await selbstauskunftEntscheiden(p.personId, p.datum, p.antrag.id, entscheidung, begruendung);
+    const erg = await selbstauskunftEntscheiden(p.personId, p.datum, p.antrag.id, entscheidung, begruendung, nachklaerung);
     if (onErgebnis) onErgebnis(p.personId, p.datum, erg);
     const hinweise = Array.isArray(erg.hinweise) ? erg.hinweise.map((h) => h.text).join(" ") : "";
     if (melde) melde(entscheidung === "genehmigt" ? `Zeit freigegeben.${hinweise ? ` Hinweise: ${hinweise}` : ""}`
@@ -57,7 +57,8 @@ async function entscheide(p, entscheidung, begruendung, onErgebnis, melde) {
     return true;
   } catch (e) {
     if (melde) melde(e.message || "Die Entscheidung ließ sich nicht speichern.");
-    return false;
+    /* W193 (F12 C): Klärungsfrist abgelaufen — die Freigabeliste bietet den nachträglichen Klärungsweg an. */
+    return e && e.code === "KLAERUNGSFRIST_ABGELAUFEN" ? { nachklaerung: true } : false;
   }
 }
 
@@ -91,7 +92,14 @@ export function SelbstauskunftStatus({ m, ich, onErgebnis, melde }) {
 /** Offene Selbstauskünfte zur Freigabe (Leitung, Planung). `ichId`: die eigene Person — ihr Antrag bleibt unfreigebbar. */
 export function SelbstauskunftFreigabe({ m, ichId, onErgebnis, melde }) {
   const [grund, setGrund] = useState({});
+  /* W193 (F12 C): nachträgliche Klärung je Antrag — { k, entscheidung, begruendung, text } */
+  const [nach, setNach] = useState(null);
   const offen = selbstauskuenfteVon(m).filter((x) => x.antrag.status === "offen").reverse();
+  const klaeren = async (p, k, entscheidung, begruendung, nachklaerung) => {
+    const r = await entscheide(p, entscheidung, begruendung, onErgebnis, melde, nachklaerung);
+    if (r && r.nachklaerung) setNach({ k, entscheidung, begruendung, text: "" });
+    else if (r === true) setNach(null);
+  };
   if (!offen.length) return null;
   const name = (pid) => {
     const p = (m.personen || []).find((x) => String(x.id) === String(pid));
@@ -113,11 +121,20 @@ export function SelbstauskunftFreigabe({ m, ichId, onErgebnis, melde }) {
                 Stempelabgleich beim Stellen: kein Stempel für diesen Tag. Bei der Freigabe prüft der Server erneut.</div>
               {eigene ? <div style={{ marginTop: 6, color: C.dim }}>Die eigene Selbstauskunft gibt eine andere Person frei.</div> : (
                 <div style={{ marginTop: 8, display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-                  <Btn kind="primary" onClick={() => entscheide(p, "genehmigt", "", onErgebnis, melde)}>Freigeben</Btn>
+                  <Btn kind="primary" onClick={() => klaeren(p, k, "genehmigt", "")}>Freigeben</Btn>
                   <input aria-label={`Begründung für ${name(p.personId)}`} placeholder="Begründung der Ablehnung (mind. 10 Zeichen)"
                     value={grund[k] || ""} onChange={(e) => setGrund({ ...grund, [k]: e.target.value })}
                     style={{ minWidth: 240, padding: "7px 9px", border: `1px solid ${C.line}`, borderRadius: "var(--v4-r-klein)" }} />
-                  <Btn onClick={() => entscheide(p, "abgelehnt", grund[k] || "", onErgebnis, melde)}>Ablehnen</Btn>
+                  <Btn onClick={() => klaeren(p, k, "abgelehnt", grund[k] || "")}>Ablehnen</Btn>
+                </div>)}
+              {!eigene && nach && nach.k === k && (
+                <div style={{ marginTop: 8, display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }} data-befund="nachklaerung">
+                  <span style={{ color: C.warn, fontWeight: 600 }}>Klärungsfrist abgelaufen — nur noch als nachträgliche Klärung mit Begründung.</span>
+                  <Inp value={nach.text} onChange={(e) => setNach({ ...nach, text: e.target.value })} aria-label="Begründung der nachträglichen Klärung"
+                    placeholder="Begründung (mindestens 20 Zeichen)" style={{ flex: 1, minWidth: 240 }} />
+                  <Btn kind="primary" disabled={nach.text.trim().length < 20}
+                    onClick={() => klaeren(p, k, nach.entscheidung, nach.begruendung, nach.text.trim())}>Nachträglich klären</Btn>
+                  <Btn onClick={() => setNach(null)}>Abbrechen</Btn>
                 </div>)}
             </div>);
         })}

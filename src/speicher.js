@@ -2115,13 +2115,15 @@ export async function zuschlagsbasisSetzen(zuschlagsbasis) {
 /**
  * Einen Korrekturantrag entscheiden (WP-14): "genehmigt" und "abgelehnt" (Leitung, Planung;
  * Ablehnung mit Begründung) oder "zurueckgezogen" (die antragstellende Person).
+ * W193 (F12 C): `nachklaerung` — Begründung des nachträglichen Klärungswegs nach Ende der Klärungsfrist (nur dann
+ * gesendet); der Fehler trägt `code` (z. B. KLAERUNGSFRIST_ABGELAUFEN), damit die Oberfläche den Weg anbietet.
  */
-export async function korrekturEntscheiden(personId, datum, antragId, entscheidung, begruendung) {
+export async function korrekturEntscheiden(personId, datum, antragId, entscheidung, begruendung, nachklaerung) {
   const a = await fetch("/api/korrektur-entscheiden", { method: "POST", headers: kopf(),
-    body: JSON.stringify({ personId, datum, antragId, entscheidung, begruendung: begruendung || "" }) });
+    body: JSON.stringify({ personId, datum, antragId, entscheidung, begruendung: begruendung || "", ...(nachklaerung ? { nachklaerung } : {}) }) });
   let d = {};
   try { d = await a.json(); } catch { /* keine Antwort */ }
-  if (!a.ok) throw new Error(d.text || d.fehler || "Die Entscheidung ließ sich nicht speichern.");
+  if (!a.ok) throw Object.assign(new Error(d.text || d.fehler || "Die Entscheidung ließ sich nicht speichern."), d.code ? { code: d.code } : {});
   return d;
 }
 
@@ -2130,12 +2132,12 @@ export async function korrekturEntscheiden(personId, datum, antragId, entscheidu
  * mit Begründung) oder "zurueckgezogen" (die Person selbst). Antwort: antrag, eintrag (neuer Stand von
  * erfassung[Person|Tag]) und bei der Freigabe die Regelhinweise.
  */
-export async function selbstauskunftEntscheiden(personId, datum, antragId, entscheidung, begruendung) {
+export async function selbstauskunftEntscheiden(personId, datum, antragId, entscheidung, begruendung, nachklaerung) {
   const a = await fetch("/api/selbstauskunft-entscheiden", { method: "POST", headers: kopf(),
-    body: JSON.stringify({ personId, datum, antragId, entscheidung, begruendung: begruendung || "" }) });
+    body: JSON.stringify({ personId, datum, antragId, entscheidung, begruendung: begruendung || "", ...(nachklaerung ? { nachklaerung } : {}) }) });
   let d = {};
   try { d = await a.json(); } catch { /* keine Antwort */ }
-  if (!a.ok) throw new Error(d.text || d.fehler || "Die Entscheidung ließ sich nicht speichern.");
+  if (!a.ok) throw Object.assign(new Error(d.text || d.fehler || "Die Entscheidung ließ sich nicht speichern."), d.code ? { code: d.code } : {});
   return d;
 }
 

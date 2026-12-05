@@ -417,9 +417,11 @@ export function* offenePunkteSchritte(m, monat) {
     if ((++n & (TAKT - 1)) === 0) yield;
     const e = erf[k];
     if (!imMonat(k, monat) || !objekt(e)) continue;
-    /* WP-15: Eine offene Selbstauskunft ist ein Antrag und sperrt den Abschluss wie ein Korrekturantrag. */
+    /* WP-15: Eine offene Selbstauskunft ist ein Antrag und sperrt den Abschluss wie ein Korrekturantrag. W193 (F12 C): eine
+       Selbstauskunft in eigener Sache ohne zweite entscheidende Person (selbstKlaerung — setzt der Server nur mit
+       CENTRIC_KORREKTUR_KLAERUNGSFRIST) ist wie ein Antrag „offen – Klärung“ ein Prüffall mit Frist, keine Sperre. */
     if (objekt(e.selbstauskunft)) {
-      if (e.selbstauskunft.status === "offen") antraege++;
+      if (e.selbstauskunft.status === "offen") { if (e.selbstauskunft.selbstKlaerung === true) selbstKlaerungen++; else antraege++; }
       if (e.bestaetigt !== true) continue;        // offen: Antrag; abgelehnt/zurückgezogen: kein Prüffall
     }
     if (e.bestaetigt !== true) zurPruefung++;
