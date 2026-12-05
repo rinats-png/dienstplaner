@@ -49,6 +49,7 @@ import { demoAn, teilwegAn, abschlussSegmentweiseAn, abschlussOhneSperreAn, stem
   zweiteFreigabeAn, zweiteFreigabeFuer, stornoFuer, folgemonateFuer, lohnStichtagRoh, ausnahmeGesetzlichAn, lohnfreigabePersonAn,
   modulBerichtigungAn, tarifwechselAn, loeschwegKontrolliertAn, planNachtragAn } from "../lib/schalter.mjs";
 import { planNachtragPruefen, nachtragFormFehler, nachtragsfeldSetzen, NACHTRAG_FELD } from "../lib/plan-nachtrag.mjs";
+import { nachtraegeKuerzen, anonymeKennungen } from "../lib/plan-nachtrag-daten.mjs";
 import { archivGeaendert, archivAngleichen, archivFehler, DIENSTART_ARCHIV_RECHT } from "../lib/dienstart-archiv.mjs";
 /* W81 F9: Berichtigung nach Art. 16 DSGVO als Nachtrag (dunkel hinter CENTRIC_BERICHTIGUNG_NACHTRAG). */
 import { berichtigungAnwenden, berichtigungenWirken, berichtigungenZurPerson, berichtigungFormFehler, BERICHTIGUNG_ANGABEN }
@@ -94,7 +95,7 @@ import { vertragsstandVon, paketAenderungen } from "../lib/paketstand.mjs";
 import { auswertungHolen } from "../lib/br-auswertung.mjs";
 import { bestandKleingruppeFehler, KLEINGRUPPE_UNGUELTIG_CODE } from "../lib/kleingruppe.mjs";
 import { korrekturAnhaengen, SELBSTKORREKTUR,
-  stempelWiderspruchSchritte, stempelSichernSchritte, selbstErfassungWiderspruchSchritte } from "../lib/stempelintegritaet.mjs";
+  stempelWiderspruchSchritte, stempelSichernSchritte, selbstErfassungWiderspruchSchritte, loeschStichtag } from "../lib/stempelintegritaet.mjs";
 import { antragStellen, antragEntscheiden, KORREKTUR_BETREIBER_GRUND } from "../lib/korrekturworkflow.mjs";
 import { KRANK_SCHRITTE, krankSchrittErlaubt, krankmeldungMelden, krankmeldungSchritt, krankProtokollZeilen,
   krankmeldungMitteilungen, krankBenachrichtigungZeilen } from "../lib/krankmeldung.mjs";
@@ -2315,6 +2316,10 @@ async function behandeln(req, context, ctx) {
             }
             if (eintraege.length || Object.prototype.hasOwnProperty.call(x, NACHTRAG_FELD) || (a && Object.prototype.hasOwnProperty.call(a, NACHTRAG_FELD))) {
               const g = nachtragsfeldSetzen(a, x, eintraege);
+              /* W198 (F31 b): Einzelanonymisierung und Löschlauf über das Speichern — Gründe anonymisierter Personen gehen,
+                 Einträge jenseits der Plandatenfrist (Tag der Zelle) ebenso (wie aufbewahrung.mjs). */
+              if (Array.isArray(g[NACHTRAG_FELD]))
+                g[NACHTRAG_FELD] = nachtraegeKuerzen(g[NACHTRAG_FELD], { stichtag: loeschStichtag(a, heuteBerlin()), anonym: anonymeKennungen(x.personen) }).liste;
               if (Object.prototype.hasOwnProperty.call(g, NACHTRAG_FELD)) x[NACHTRAG_FELD] = g[NACHTRAG_FELD]; else delete x[NACHTRAG_FELD];
             }
           }
