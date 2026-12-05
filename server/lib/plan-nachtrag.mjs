@@ -21,7 +21,9 @@ import { korrekturOffen } from "./monatsabschluss.mjs";
 import { loeschStichtag } from "./stempelintegritaet.mjs";
 
 export const ABWEICHUNG_VERGANGEN = "ABWEICHUNG_VERGANGEN";
-export const NACHTRAG_FELD = "planNachtraege";
+/* W198: Feldname im Blattmodul der Datenschutzwege (Aufbewahrung, Anonymisierung, Auskunft — ohne Importzyklus). */
+import { NACHTRAG_FELD } from "./plan-nachtrag-daten.mjs";
+export { NACHTRAG_FELD };
 export const NACHTRAG_GRUND_MAX = 200;
 export const NACHTRAG_ZELLEN_MAX = 500;
 export const NACHTRAG_PROTOKOLL_MAX = 2000;

@@ -72,6 +72,7 @@
 
 /* Branchenmodule (WP-19.0, Nachtrag G3): Personenfelder der Module („personId|Tag")
    und das Modulprotokoll hängen am selben Lauf — siehe moduldatenFaellig unten. */
+import { NACHTRAG_FELD, nachtraegeKuerzen, anonymeKennungen } from "./plan-nachtrag-daten.mjs";
 import { BRANCHENMODULE, modulprotokollFaellig, MODULPROTOKOLL_FRIST, MODULDATEN_AUFBEWAHRUNG,
   BEWACHV_FRISTTYPEN_BERECHENBAR } from "./branchenmodule.mjs";
 import { regelGeprueft } from "./regelstatus.mjs";
@@ -589,6 +590,12 @@ export function vorschau(m, heuteIso, { module = BRANCHENMODULE, regeln = {}, ge
   lohnZurueck += lohn.revisionenZurueck(m.monatsabschluss);
   /* Rückgängig-Daten der Planvorschlag-Übernahme (WP-I7 Stufe 2): fällig nach Datum (Monatsende + Nachfrist, planer-rueckgaengig.mjs). */
   const planerRueckgaengig = gesperrt.has("planerRueckgaengig") ? 0 : rueckgaengigFaellig(m, heuteIso).faellig;
+  /* W198 (F31 b): Nachtragsprotokoll — Frist der Plandaten nach dem Tag der Zelle; Gründe ausgeschiedener (auch jetzt fälliger)
+     Personen gehen. Nur, wenn der Betrieb das Feld trägt (sonst bytegleich: kein Zähler). */
+  const nachtraege = Array.isArray(m[NACHTRAG_FELD])
+    ? nachtraegeKuerzen(m[NACHTRAG_FELD], { stichtag: st.plan, anonym: new Set([...anonymeKennungen(m.personen), ...personen.map((p) => String(p.id))]) })
+    : null;
+  const planNachtraege = nachtraege ? nachtraege.entfernt + nachtraege.geleert : 0;
   /* W200 (A-8): Übergaben und Dienstbuch — gezählt nach dem (gesperrten) Stichtag der Plandaten; gelöscht nur mit geprüfter
      Regel, sonst zurückgehalten. Ohne fällige Einträge keine Angabe (Bericht bytegleich). */
   const ueFaellig = Object.values(uebergabenFaellig(m, st.plan)).reduce((a, l) => a + l.length, 0);
@@ -619,6 +626,7 @@ export function vorschau(m, heuteIso, { module = BRANCHENMODULE, regeln = {}, ge
     abgewiesen,
     krankmeldungen,
     planerRueckgaengig,
+    ...(nachtraege ? { planNachtraege } : {}),
     moduldaten: md.anzahl,
     modulprotokoll,
     moduldatenZurueckgehalten: md.zurueckgehalten,
@@ -632,7 +640,7 @@ export function vorschau(m, heuteIso, { module = BRANCHENMODULE, regeln = {}, ge
     pruefhinweis: [(md.zurueckgehalten > md.bewachvZurueckgehalten) || mp.zurueckgehalten ? PRUEFHINWEIS : null,
       md.bewachvZurueckgehalten ? BEWACHV_HINWEIS : null, lohnZurueck ? LOHN_HINWEIS : null].filter(Boolean).join(" ") || null,
     gesamt: personen.length + planSumme + aenderungen + gruende + standort + abgewiesen + krankmeldungen + md.anzahl + modulprotokoll + planerRueckgaengig
-      + uebergaben,
+      + planNachtraege + uebergaben,
     warnung,
   };
 }
@@ -750,6 +758,9 @@ function raeumenKern(m, heuteIso, { module = BRANCHENMODULE, regeln = {}, gesper
     gekuerzt.angeheftet = Object.fromEntries(Object.entries(m.angeheftet).filter(([k]) => { const tag = tagVon(k); return !(tag && tag < st.plan); }));
   const personenNeu = (m.personen || []).map((p) => (faellig.has(p.id)
     ? { ...anonymisiere(p), anonymSeit: heuteIso } : p));
+  /* W198 (F31 b): Nachtragsprotokoll mit der Plandatenfrist und der Anonymisierung (siehe vorschau). */
+  if (Array.isArray(m[NACHTRAG_FELD]))
+    gekuerzt[NACHTRAG_FELD] = nachtraegeKuerzen(m[NACHTRAG_FELD], { stichtag: st.plan, anonym: anonymeKennungen(personenNeu) }).liste;
   /* W200 (A-8): Übergaben und Dienstbuch nur mit geprüfter Regel (vorschau zählt sie dann in `uebergaben`). */
   if (plan.uebergaben) {
     const raus = uebergabenFaellig(m, st.plan);
@@ -812,6 +823,8 @@ export function berichtstext(b) {
     teile.push(`${zahlwort(b.planSumme, "Plan- oder Zeiteintrag", "Plan- und Zeiteinträge")} gelöscht`);
   if (b.aenderungen)
     teile.push(`${zahlwort(b.aenderungen, "Änderungsvermerk", "Änderungsvermerke")} gelöscht`);
+  if (b.planNachtraege)
+    teile.push(`${zahlwort(b.planNachtraege, "Eintrag", "Einträge")} im Nachtragsprotokoll gelöscht oder geleert`);
   if (b.standort)
     teile.push(`${zahlwort(b.standort, "Standort-Ergebnis", "Standort-Ergebnisse")} entfernt`);
   if (b.gruende)

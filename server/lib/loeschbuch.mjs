@@ -55,6 +55,7 @@
    verlorener Datensatz ist keine dokumentierte Löschung.
    ========================================================================== */
 
+import { NACHTRAG_FELD, nachtraegeKuerzen, anonymeKennungen } from "./plan-nachtrag-daten.mjs";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { mkdir, open, readFile, rename, rm, stat } from "node:fs/promises";
 import path from "node:path";
@@ -365,6 +366,8 @@ export function bestandBereinigen(b, bestand, raum, { raeumen, anonymisiere, pfe
           }
           m.istEingefroren = ist;
         }
+        /* W198 (F31 b): Gründe im Nachtragsprotokoll gehen mit (wie raeumen). */
+        if (Array.isArray(m[NACHTRAG_FELD])) m[NACHTRAG_FELD] = nachtraegeKuerzen(m[NACHTRAG_FELD], { anonym: anonymeKennungen(liste) }).liste;
         geaendert += neu;
       }
     }
