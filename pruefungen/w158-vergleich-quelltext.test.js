@@ -15,7 +15,8 @@ import { BEREICHE, NAV_BETREIBER } from "../src/app/navigation.js";
 const wurzel = new URL("..", import.meta.url).pathname;
 const navigation = readFileSync(new URL("../src/app/navigation.js", import.meta.url), "utf8");
 const mobil = readFileSync(new URL("../src/ansichten/mobil.jsx", import.meta.url), "utf8");
-const basis = JSON.parse(readFileSync(new URL("./basis/vergleich.json", import.meta.url), "utf8"));
+/* W197 (F33): geprüft wird die aktive Basis; die alte bleibt als Datei erhalten (w197-basis-neu.test.js). */
+const basis = JSON.parse(readFileSync(new URL("./basis/vergleich-2026-12-05.json", import.meta.url), "utf8"));
 const einmal = (q, alt, neu) => { expect(q.split(alt).length - 1, alt).toBe(1); return q.replace(alt, neu); };
 /* Den Bereich „Team“ samt Ansichten herausnehmen (wie ein verlorener Bereich). */
 const ohneTeam = () => {

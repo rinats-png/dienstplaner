@@ -120,7 +120,9 @@ const WURZEL = join(HIER, "..");
 const BASIS_URL = process.env.CENTRIC_BASIS || "http://localhost:5173";
 const GEHEIM = process.env.CENTRIC_ADMIN || "vergleich-geheim";
 const HERKUNFT = process.env.CENTRIC_HERKUNFT || "10.9.7.7";
-const BASISDATEI = join(HIER, "basis", "vergleich.json");
+/* W197 (F33): aktive Basis seit der Freigabe ist vergleich-2026-12-05.json; die alte Basis vom 2026-09-30
+   (basis/vergleich.json) bleibt unverändert und dauerhaft daneben (docs/acc45/F33-NEUE-BASIS.md). */
+const BASISDATEI = join(HIER, "basis", "vergleich-2026-12-05.json");
 
 /* ------------------------------ Aufruf ---------------------------------- */
 const arg = (n) => { const a = process.argv.find((x) => x === `--${n}` || x.startsWith(`--${n}=`));

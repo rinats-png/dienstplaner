@@ -83,7 +83,7 @@ describe("W186 F32: Daten des Betriebsrats ohne Person im Geltungsbereich (Serve
     expect(m.personen.map((p) => p.id)).toEqual(M0.personen.map((p) => p.id));
     expect(m.abweichungen).toEqual(M0.abweichungen);
     expect(m.abwesenheiten.length).toBe(M0.abwesenheiten.length);
-    expect(m.sichtGeltung).toEqual({ einheit: null });                // F26 unverändert: Anzeige wie bisher
+    expect(m.sichtGeltung).toEqual({ einheit: "ALLE" });             // W197: betriebsweit eingeräumt, Anzeige aller Einheiten; Daten wie oben
   });
   it("nicht eindeutig (keine, leer, unbekannt, fremde Einheit, doppelt): keine Einzelpersonendaten, nur das Gremium", () => {
     const doppelt = kopie(ROH);
