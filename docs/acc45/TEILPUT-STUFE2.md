@@ -332,3 +332,80 @@ Rückweg ist der Code davor. Schritt 3 (GET als Strom) ist noch nicht gebaut.
 - **Mutant K9** (`wp48-mutanten`) sucht die neuen Kopierstellen; alle 93 sind anwendbar.
 
 **Messung** (lokal, 400 × 36, alt = 8784eee5 gegen neu, je ein Lauf, Zielwerte unverändert) steht in `wp48-nachweis.md`, Nachtrag W139.
+
+## 8. W141: Woher B max ≈ 1,2 s bei 276 ms Schleifenblockade kommt (nur Messung)
+Zweig `w141/rest-blockade` von `w139/abschluss-haeppchen`. Kein Produktcode, kein Schalter geändert (der Lauf mit
+Segmentschalter setzt die Variable nur im lokalen Messprozess). Lokal (WSL2, Node 24) mit synthetischen Daten, je ein Lauf.
+
+**Werkzeuge:**
+- Die Messskripte liegen außerhalb des Repos. Sie bauen `wp48-messung.mjs --stempel` nach: 400 × 36, 50 Stempel, voller Abschluss
+  und Mandant B (eigener Raum, 25 × 12) im Wechsel GET und Teil-PUT.
+- Dazu kommen:
+  - `PerformanceObserver("gc")`;
+  - `eventLoopUtilization`;
+  - eine `setImmediate`-Kette, die jede Runde der Ereignisschleife über 2 ms mit Zeitstempel festhält;
+  - Hüllen um `fs/promises` und `FileHandle` (open, readFile, sync, rename, …). Sie ordnen jede Plattenoperation über
+    `AsyncLocalStorage` der Anfrage von B zu, mit Ziel (Bestand B, Bremse, Sitzung).
+- Ein `--cpu-prof` über das unveränderte Messwerkzeug.
+- Die Hüllen verfälschen kaum. Ohne sie ist B max 1153 bzw. 1221 ms, mit ihnen 1166 ms.
+
+**Zerlegung der langsamsten B-Anfrage** (Teil-PUT, 1166 ms, ELU 100 % während des Laufs):
+
+| Anteil | ms | % |
+|---|---:|---:|
+| Warten auf Runden der Schleife, in denen andere Arbeit läuft (74 Runden, längste 50 ms) | 995 | 85 |
+| davon GC (innerhalb dieser Runden) | 114 | 10 |
+| eigene Plattenwartezeit ohne Überlappung mit diesen Runden (82 Operationen, davon 26 readFile; fsync, Bremse, Sitzung zusammen < 50) | 70 | 6 |
+| Rest (eigene Rechnung von B) | ≈ 100 | 9 |
+| Raumsperre | 0 | 0 |
+
+**Ausgeschlossen bzw. klein:**
+- **Raumsperre:** B schreibt einen eigenen Raum, und zwar nacheinander. Ein Schreib-Halt war nicht aktiv.
+- **fsync bzw. Thread-Pool:** Mit `UV_THREADPOOL_SIZE=16` ist B max 1127 ms statt 1166 ms. Der fsync von B liegt bei p50 3 ms.
+- **Bremse:** 4 bis 7 Plattenoperationen je Anfrage, zusammen ≤ 40 ms.
+- **Eine einzelne Blockade:** Die längste Runde während der langsamsten B-Anfrage dauerte 50 ms. Die größte Blockade des ganzen
+  Laufs (≈ 400 ms) fiel nicht in diese Anfrage.
+
+**Kontrollen** (B max / B Median):
+
+| Lauf | B max | B Median |
+|---|---:|---:|
+| B allein | 157 ms | 57 ms |
+| Stempel ohne Abschluss | 824 ms | 330 ms |
+| Stempel mit Abschluss | 1166 ms | 333 ms |
+| Mit `CENTRIC_STEMPEL_SEGMENTWEISE=true`, nur lokal, mit Hüllen | 800 ms | 160 ms |
+| Mit `CENTRIC_STEMPEL_SEGMENTWEISE=true`, nur lokal, ohne Hüllen | 1397 ms | 162 ms |
+
+Mit Segmentschalter waren 100 % der Stempel 200. Das Maximum aus einem einzelnen Lauf streut stark, der Median ist belastbar.
+
+**Ursache: Fairness unter voller CPU-Last, keine Blockade.**
+- Die Schleife ist zu 100 % ausgelastet. Jedes `await` von B kostet deshalb eine ganze Runde.
+- In einer Runde läuft von jeder wartenden Arbeit ein Häppchen (Budget 1 ms). Dazu kommen Stücke, die nicht unterteilt werden.
+  Im Mittel dauert eine Runde ≈ 15 ms.
+- Ein Teil-PUT von B braucht ≈ 60 bis 74 Runden, weil `lesen()` in `bestand.mjs` die Scherben **nacheinander** liest (eine Runde je
+  Scherbe, auch beim Prüflesen).
+- Was die Runden füllt (`--cpu-prof`, Selbstzeit):
+
+  | Posten | Anteil |
+  |---|---:|
+  | Kopie des Lesecaches (`tiefKopieSchritte`) | 15 % |
+  | `JSON.parse` der Scherben in `ablage.umschlagLesen`, je Aufruf ungeteilt, bis 3,5 MB | 13 % |
+  | `abdruckStuecke` | 9 % |
+  | GC | 8 % |
+  | `zusammensetzenSchritte` und `zerlegenSchritte` | 12 % |
+
+- Der Grund ist der volle Stempelweg: Jeder Stempel liest und kopiert den ganzen Bestand von 107 MB. Der Abschluss legt ≈ 340 ms
+  auf B max.
+
+**Kleinste ehrliche Abhilfe:**
+1. **Scherben eines Lesens gleichzeitig lesen** (`bestand.mjs` `lesen()`: `Promise.all`, begrenzt auf etwa 8). Dann braucht jeder
+   Leser statt einer Runde je Scherbe nur wenige Runden. Bei B (12 Scherben, zweimal gelesen) sind das ≈ 20 Runden weniger, also
+   etwa −300 ms.
+   - Die Reihenfolge im Ergebnis bleibt gleich (Map in der Reihenfolge der Liste). Die Klammer Stand/Journal/Stand bleibt
+     unverändert.
+   - Aufwand ≈ 0,5 PT mit Test und Messung. Die Gesamtlast sinkt dadurch nicht, sie wird nur gerechter verteilt.
+   - Umsetzbar erst nach dem Opus-Urteil zu W139, weil die Änderung in `bestand.mjs` liegt.
+2. **Die Last selbst senken:** Mit `CENTRIC_STEMPEL_SEGMENTWEISE` liest ein Stempel nur Kern und Fenster. Der Median von B halbiert
+   sich (Vorlage W140), der Aufwand ist schon geleistet.
+3. **Erst danach, wenn nötig:** `JSON.parse` großer Scherben und die Lesecache-Kopie in einen Worker auslagern. Das ist mittlerer
+   Aufwand (≈ 2 PT) und verlangt ein neues Muster.
