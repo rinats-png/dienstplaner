@@ -43,8 +43,22 @@ Der Vergleich selbst und die Basis sind unverändert. Nur die Vorbereitung ist a
    ab, bricht die Vorbereitung ab.
    - Der Planwechsel der Basis an Kevin Schäfer (N am 31.08., F am 01.09., Ruhezeit −1,3 h) ist heute nicht mehr
      speicherbar. Der Befund „Ruhezeit unterschritten — Schäfer“ fehlt deshalb zu Recht (WP-11 B2).
-   - Die Zahlen der Ersatzwechsel bei Schäfer, Stein und Gruber (Belastung, Abrechnung, Dienste) folgen aus derselben
-     Regel.
+   - Die Ersatzwechsel sind selbst eine Folge des Aufbaus. Ursache ist WP-11 B2. Das Auslassen verschiebt beide
+     Ausschnitte der sortierten Liste (`testdaten.mjs:100-101`, `belegt.slice(0, 3)` und `slice(3, 5)`). Nachgerechnet
+     mit derselben Vorprüfung auf dem Demobestand (Uhr 29.09.2026) gibt es zwei Sperren (Schäfer 01.09. und 03.09.).
+     Ausgelassen werden 3 Schlüssel, nämlich Schäfer am 01., 02. und 03.09.
+     - Geändert: Stein 01.–03.09. (S→N), statt Schäfer 01.–03.09. (N→F).
+     - Gestrichen: Stein 04.09. und Gruber 03.09., statt Schäfer 03.09. und Stein 02.09.
+     - Hinzugefügt: wie in der Basis (Frank und Hoffmann am 30.09.).
+
+     Gegenüber der Basis stehen damit 7 Schlüssel anders:
+     - Schäfer 01.–03.09. bleiben wie geplant.
+     - Stein 02.09. ist N statt gestrichen.
+     - Stein 03.09. und 04.09. sowie Gruber 03.09. sind neu.
+     - Stein 01.09. ist unverändert.
+
+     Diese Schlüssel erklären die abweichenden Zahlen bei Schäfer, Stein und Gruber, siehe „Durch den Aufbau
+     verursacht“.
 4. **Paket „pflege“ über den erlaubten Weg (W160).** Das Paket steht in Zustand 3 und ist seit G9 (097f9778,
    WP-19.0b) nur im Pilotbetrieb zubuchbar; ohne Pilot verwirft der Server es stillschweigend. `paketeSaeen(m)` setzt
    als Betreiber Pilot und Paket. Damit ist „Übergabe“ wieder erreichbar. Die Pilottexte in „Pakete“ und in den
@@ -54,9 +68,19 @@ Der Vergleich selbst und die Basis sind unverändert. Nur die Vorbereitung ist a
    je Lauf. Sie werden wie Zeitstempel maskiert (`<RAUM>`, `Kennung <KENNUNG>`), die Wörter darum bleiben im
    Vergleich. Die Masken stehen in `pruefungen/vergleich-quelltext.mjs` und werden ohne Browser geprüft.
 
-**Durch den Aufbau verursacht: 0.** W159 meldete noch drei Folgen. Jetzt:
-- „Ines Sommer“ war keine Folge (Punkt 2).
-- „Ruhezeit — Schäfer“ ist WP-11 B2 (Punkt 3).
+**Durch den Aufbau verursacht (W161 präzisiert, Ursache WP-11 B2).** Kein Block ist allein durch den Aufbau
+verschieden. Ein Teil der Unterschiede in 6 Blöcken entsteht aber durch den Aufbau. Grund sind die Ersatzwechsel aus
+Punkt 3. Ihre Einordnung bleibt, weil in jedem dieser Blöcke weitere, belegte Unterschiede stehen. Die Blöcke:
+- Leitung „belastung“ und Betriebsrat „belastung“ (je 1 Block): Die Zahlen bei Schäfer, Stein und Gruber stammen aus
+  den Ersatzwechseln.
+- Leitung „pruef“ und Betriebsrat „pruef“ (je 1 Block): Der Ruhezeitbefund an Schäfer fehlt, weil der Wechsel der
+  Basis nicht gespeichert werden kann.
+- Leitung „abrechnung“ und Leitung „dienste“ (je 1 Block): Die Monatswerte von Schäfer, Stein und Gruber stammen aus den
+  Ersatzwechseln.
+
+Die Zählung „durch Aufbau 0“ aus W160 war damit zu knapp. Richtig ist: 0 Blöcke allein durch den Aufbau und 6 Blöcke
+mit einem Anteil durch den Aufbau. Die übrigen W159-Folgen bleiben, wie sie geklärt wurden:
+- „Ines Sommer“ war keine Folge des Aufbaus (Punkt 2).
 - „Übergabe“ ist erreichbar und gewollt (Punkt 4).
 
 Belegt durch `pruefungen/w160-vergleich-aufbau.test.js` (6 Tests, mit Mutante „ohne Pilot“).
