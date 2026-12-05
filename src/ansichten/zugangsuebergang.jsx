@@ -35,34 +35,33 @@ function BrGeltung({ br, api, nachher }) {
     catch (e) { setFehler(String((e && e.message) || e)); }
     finally { setLaeuft(false); }
   };
+  /* Ohne neue Inline-Stile (W109: Zuwachs ist rot): vorhandene Bausteine und die Tabellenklasse `raster`. */
   return (
-    <Card style={{ marginTop: 16 }} data-br-geltung>
+    <Card data-br-geltung>
       <CardHead right={<Lab>{br.offen ? `${br.offen} offen` : "alle festgelegt"}</Lab>}>Betriebsratszugänge ohne Person</CardHead>
-      <div style={{ padding: "12px var(--pad-x) 18px" }}>
-        <div style={{ fontSize: 13, color: C.dim, lineHeight: 1.55, marginBottom: 10, maxWidth: "70ch" }}>
-          Ein Betriebsratszugang ohne Person sieht Einzelpersonendaten nur für den eingeräumten Geltungsbereich: eine Einheit
-          oder alle Einheiten. Ohne Festlegung sieht er keine. Die Änderung gilt ab der nächsten Anmeldung.</div>
-        <table style={{ width: "100%", fontSize: 13, borderCollapse: "collapse" }}>
-          <thead><tr style={{ textAlign: "left", color: C.dim }}><th>Kennung</th><th>Geltungsbereich</th><th>Seit</th><th /></tr></thead>
-          <tbody>
-            {br.codes.map((c, i) => (
-              <tr key={c.kennung || `aelter-${i}`} data-kennung={c.kennung || undefined} style={{ borderTop: `1px solid ${C.line}` }}>
-                <td style={NUM}>{c.kennung ? `…${c.kennung}` : "älterer Code"}</td>
-                <td><Pill size="sm" tone={c.art === "keine" || c.art === "unbekannt" ? "warn" : "neutral"}>{BR_ART[c.art] || c.art}</Pill>
-                  {c.art === "einheit" ? ` ${(br.einheiten.find((e) => e.id === c.einheit) || {}).name || c.einheit}` : ""}</td>
-                <td>{c.seit ? fDatum(c.seit) : "—"}</td>
-                <td style={{ textAlign: "right" }}>
-                  {c.kennung ? <Sel aria-label={`Geltungsbereich …${c.kennung}`} disabled={laeuft} value=""
-                    onChange={(e) => setzen(c, e.target.value)}>
-                    <option value="">Festlegen …</option>
-                    {br.einheiten.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
-                    <option value="ALLE">Alle Einheiten</option>
-                  </Sel> : <span style={{ color: C.dim }}>über den Betreiber</span>}</td>
-              </tr>))}
-          </tbody>
-        </table>
-        {fehler && <div role="alert" style={{ marginTop: 8, fontSize: 13, color: C.danger }}>{fehler}</div>}
-      </div>
+      <p className="leise">
+        Ein Betriebsratszugang ohne Person sieht Einzelpersonendaten nur für den eingeräumten Geltungsbereich: eine Einheit
+        oder alle Einheiten. Ohne Festlegung sieht er keine. Die Änderung gilt ab der nächsten Anmeldung.</p>
+      <table className="raster">
+        <thead><tr><th>Kennung</th><th>Geltungsbereich</th><th>Seit</th><th /></tr></thead>
+        <tbody>
+          {br.codes.map((c, i) => (
+            <tr key={c.kennung || `aelter-${i}`} data-kennung={c.kennung || undefined}>
+              <td>{c.kennung ? `…${c.kennung}` : "älterer Code"}</td>
+              <td><Pill size="sm" tone={c.art === "keine" || c.art === "unbekannt" ? "warn" : "neutral"}>{BR_ART[c.art] || c.art}</Pill>
+                {c.art === "einheit" ? ` ${(br.einheiten.find((e) => e.id === c.einheit) || {}).name || c.einheit}` : ""}</td>
+              <td>{c.seit ? fDatum(c.seit) : "—"}</td>
+              <td>
+                {c.kennung ? <Sel aria-label={`Geltungsbereich …${c.kennung}`} disabled={laeuft} value=""
+                  onChange={(e) => setzen(c, e.target.value)}>
+                  <option value="">Festlegen …</option>
+                  {br.einheiten.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
+                  <option value="ALLE">Alle Einheiten</option>
+                </Sel> : "über den Betreiber"}</td>
+            </tr>))}
+        </tbody>
+      </table>
+      {fehler && <p role="alert" className="leise">{fehler}</p>}
     </Card>);
 }
 
