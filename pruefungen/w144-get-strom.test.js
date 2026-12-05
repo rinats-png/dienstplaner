@@ -96,20 +96,33 @@ describe("jsonSchritte: byte-gleich JSON.stringify", () => {
 
 /* ------------------------------------------------------------- Schleife */
 describe("jsonStrom gibt die Ereignisschleife frei", () => {
-  it("großer Bestand: während des Lesens kommt ein Zeitgeber spätestens nach 30 ms dran", async () => {
+  /* W149: Vorher maß der Test die Lücke mit der Wanduhr und einem setTimeout-Zeitgeber. Unter Parallellast
+     (--maxWorkers=2 neben dem W147-Rahmen) riss er gelegentlich, weil der Rechner und nicht der Strom die Lücke
+     machte. Jetzt läuft eine virtuelle Uhr: performance.now() rückt bei jedem Ablesen um SCHRITT_MS vor, und jsonStrom
+     liest sie einmal je Erzeugungsschritt. Die Lücke zählt also Arbeit zwischen zwei Runden der Ereignisschleife,
+     nicht Rechnerzeit. Gemessen wird sie mit einem setImmediate-Taktgeber, der jede Runde einmal drankommt. Die Grenze
+     bleibt 30 ms. Zusätzlich gilt die engere Grenze Budget plus zwei Ablesungen: Beim alten Fehler (getrennte Uhr je
+     Stück) wäre sie verletzt. */
+  it("großer Bestand: während des Lesens kommt die Ereignisschleife spätestens nach 30 ms dran (virtuelle Uhr)", async () => {
     const b = bestandErzeugen(150, monateBis("2026-11", 12));
-    const strom = jsonStrom({ bestand: b });
-    let letzte = performance.now(), luecke = 0, laeuft = true, ticks = 0;
-    const uhr = (async () => { while (laeuft) { await new Promise((r) => setTimeout(r, 1)); const t = performance.now();
-      luecke = Math.max(luecke, t - letzte); letzte = t; ticks += 1; } })();
-    const leser = strom.getReader();
-    let stuecke = 0, bytes = 0;
-    for (;;) { const r = await leser.read(); if (r.done) break; stuecke += 1; bytes += r.value.byteLength; }
-    laeuft = false; await uhr;
+    const SCHRITT_MS = 0.05;
+    let virtuell = 0;
+    const jetzt = vi.spyOn(performance, "now").mockImplementation(() => (virtuell += SCHRITT_MS));
+    let luecke = 0, ticks = 0, stuecke = 0, bytes = 0;
+    try {
+      const strom = jsonStrom({ bestand: b });
+      let letzte = performance.now(), laeuft = true;
+      const takt = () => { if (!laeuft) return; const t = performance.now(); luecke = Math.max(luecke, t - letzte); letzte = t; ticks += 1; setImmediate(takt); };
+      setImmediate(takt);
+      const leser = strom.getReader();
+      for (;;) { const r = await leser.read(); if (r.done) break; stuecke += 1; bytes += r.value.byteLength; }
+      laeuft = false;
+    } finally { jetzt.mockRestore(); }
     expect(bytes).toBe(Buffer.byteLength(JSON.stringify({ bestand: b }), "utf8"));
     expect(stuecke).toBeGreaterThan(10);
     expect(ticks).toBeGreaterThan(5);
-    expect(luecke, `größte Lücke ${Math.round(luecke)} ms`).toBeLessThan(30);
+    expect(luecke, `größte Lücke ${luecke.toFixed(2)} ms (virtuell)`).toBeLessThan(30);
+    expect(luecke, `größte Lücke ${luecke.toFixed(2)} ms (virtuell)`).toBeLessThanOrEqual(1 + 3 * SCHRITT_MS + 1e-9);
   }, 120000);
 });
 
