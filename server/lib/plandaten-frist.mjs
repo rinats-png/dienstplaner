@@ -45,6 +45,15 @@ const monatsEnde = (/** @type {string} */ k) => {
  * @param {string} [heute] Berliner Tag (Vorgabe: jetzt)
  * @returns {Promise<{ bestand: any, verworfen: number }>}
  */
+/** Schlüsselgeordnete Darstellung (Objekte rekursiv nach Schlüsseln sortiert, Arrays in ihrer Reihenfolge). @param {any} v @returns {string} */
+const geordnet = (v) => {
+  if (Array.isArray(v)) return `[${v.map(geordnet).join(",")}]`;
+  if (v && typeof v === "object") return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${geordnet(v[k])}`).join(",")}}`;
+  return JSON.stringify(v) ?? "null";
+};
+/** Kennung eines Eintrags im Änderungsverlauf: `id`, sonst der schlüsselgeordnete Inhalt. @param {any} x */
+const verlaufKennung = (x) => (typeof x.id === "string" && x.id ? `id:${x.id}` : `inhalt:${geordnet(x)}`);
+
 export async function plandatenFristSichern(scherbeLesen, raum, altKern, neu, heute = betriebstag()) {
   if (!neu || !Array.isArray(neu.mandanten) || !altKern || !Array.isArray(altKern.mandanten)) return { bestand: neu, verworfen: 0 };
   const alt = new Map(altKern.mandanten.filter((m) => objekt(m) && m.id !== undefined).map((m) => [String(m.id), m]));
@@ -105,13 +114,14 @@ export async function plandatenFristSichern(scherbeLesen, raum, altKern, neu, he
       }
       if (neuW) setze(feld, neuW);
     }
-    /* Änderungsverlauf: Einträge mit `datum` vor dem Stichtag nur, wenn gespeichert (gleicher Inhalt). */
+    /* Änderungsverlauf: Einträge mit `datum` vor dem Stichtag nur, wenn gespeichert — erkannt an der Kennung (`id`, dann auch mit
+       geändertem Inhalt), ohne Kennung am schlüsselgeordneten Inhalt (X3: nicht über JSON.stringify, dessen Reihenfolge schwankt). */
     if (Array.isArray(m.aenderungen)) {
       const vorStich = (/** @type {any} */ x) => !!x && typeof x === "object" && typeof x.datum === "string" && x.datum.slice(0, 10) < stich;
       const kandidaten = m.aenderungen.filter(vorStich);
       if (kandidaten.length) {
-        const gespeichert = new Set((Array.isArray(a.aenderungen) ? a.aenderungen : []).filter(vorStich).map((x) => JSON.stringify(x)));
-        const liste = m.aenderungen.filter((x) => !vorStich(x) || gespeichert.has(JSON.stringify(x)));
+        const gespeichert = new Set((Array.isArray(a.aenderungen) ? a.aenderungen : []).filter(vorStich).map(verlaufKennung));
+        const liste = m.aenderungen.filter((x) => !vorStich(x) || gespeichert.has(verlaufKennung(x)));
         if (liste.length !== m.aenderungen.length) { verworfen += m.aenderungen.length - liste.length; setze("aenderungen", liste); }
       }
     }
