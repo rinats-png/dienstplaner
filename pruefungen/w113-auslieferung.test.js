@@ -424,7 +424,8 @@ describe("W163 Nachtrag seit W154 (§13.8)", () => {
     expect(w[1]).toMatch(/in ALT `5a1dca7b` nachgewiesen; die Behebung kommt mit E-8/);
     expect(w[3]).toMatch(/„Nur frei“, danach „Wochenende“/);
     const mobil = lies("src", "ansichten", "mobil.jsx");
-    expect(mobil).toContain("if (schnell === \"frei\") return !x.t.dienstId && x.t.quelle !== \"entwurf\";");
+    expect(mobil).toContain("if (schnell === \"frei\") return !x.t.dienstId && (x.t.quelle !== \"entwurf\" || x.t.abwesenheit);");
+    expect(w[4]).toMatch(/nur der Urlaub, mit seinem Label/);
     expect(mobil).toContain(": t.abwesenheit ? `bis ${fDatum(t.abwesenheit.bis)}` : \"\"}");
     expect(s()).toMatch(/\*\*Einschätzung ALT `5a1dca7b` \(ohne Zugriff auf die Produktion\)\.\*\*/);
   });
