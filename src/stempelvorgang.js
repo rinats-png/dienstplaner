@@ -10,7 +10,7 @@ import { addDays } from "./regelwerk.js";
 import { entfernungText, geoAktiv, grundText, koordinateGueltig, genauigkeitGueltig, GENAUIGKEIT_WARNUNG, INNERHALB, AUSSERHALB } from "../server/lib/geo.mjs";
 import { startZuordenbar, nachtdienstOffen, heuteBerlin, uhrzeitBerlin } from "../server/lib/zeiterfassung.mjs";
 import { betriebstag } from "../server/lib/betriebszeit.mjs";
-import { vorlaeufige } from "./stempelpuffer.js";
+import { vorlaeufige, istLast } from "./stempelpuffer.js";
 import { offenerBeginn, zweitesPaar } from "../server/lib/modul-stempelabschnitt.mjs";
 
 /**
@@ -27,19 +27,21 @@ export function mitVorlaeufigen(tab, pid, ereignisse) {
   const t = { ...(tab || {}) };
   for (const ev of wartend) {
     const am = new Date(ev.erfasstAm);
+    /* W136 (c′): Wartet der Stempel wegen Last (429/503 SPEICHERN_BELEGT), trägt der vorläufige Eintrag das mit. */
+    const last = wartetWegenLast(ev) ? { vorlaeufigLast: true } : {};
     if (!Number.isFinite(am.getTime())) continue;
     const zeit = uhrzeitBerlin(am);
     if (ev.art === "start") {
       const k = `${pid}|${heuteBerlin(am)}`;
-      if (!t[k]) t[k] = { start: zeit, startAm: ev.erfasstAm, vorlaeufig: true };
+      if (!t[k]) t[k] = { start: zeit, startAm: ev.erfasstAm, vorlaeufig: true, ...last };
       /* Zweites Paar am geteilten Dienst (W56 D-2): angeboten wird es nur, wenn der Server es annimmt. */
-      else if (t[k].start && t[k].ende && !t[k].abschnitt2) t[k] = { ...t[k], abschnitt2: { start: zeit, startAm: ev.erfasstAm }, vorlaeufig: true };
+      else if (t[k].start && t[k].ende && !t[k].abschnitt2) t[k] = { ...t[k], abschnitt2: { start: zeit, startAm: ev.erfasstAm }, vorlaeufig: true, ...last };
     } else {
       const k = `${pid}|${typeof ev.datum === "string" && ev.datum ? ev.datum : heuteBerlin(am)}`;
       const e = t[k];
-      if (e && e.start && !e.ende) t[k] = { ...e, ende: zeit, endeAm: ev.erfasstAm, vorlaeufig: true };
-      else if (e && offenerBeginn(e)) t[k] = { ...e, abschnitt2: { ...e.abschnitt2, ende: zeit, endeAm: ev.erfasstAm }, vorlaeufig: true };
-      else if (!e) t[k] = { ende: zeit, endeAm: ev.erfasstAm, vorlaeufig: true };
+      if (e && e.start && !e.ende) t[k] = { ...e, ende: zeit, endeAm: ev.erfasstAm, vorlaeufig: true, ...last };
+      else if (e && offenerBeginn(e)) t[k] = { ...e, abschnitt2: { ...e.abschnitt2, ende: zeit, endeAm: ev.erfasstAm }, vorlaeufig: true, ...last };
+      else if (!e) t[k] = { ende: zeit, endeAm: ev.erfasstAm, vorlaeufig: true, ...last };
     }
   }
   return t;
@@ -194,10 +196,27 @@ export const MARKIERUNG_TEXT = Object.freeze({
   PAUSE_UNGUELTIG: "Pausenangabe ungültig — ohne Pause gespeichert",
 });
 
+/** W136 (c′): Wartet ein Ereignis, weil der Server ausgelastet war (429, 503 SPEICHERN_BELEGT) — nicht wegen des Netzes? */
+export const wartetWegenLast = (ev) => !!ev && ev.zustand === "wartet" && !!ev.fehler && istLast(ev.fehler.status, ev.fehler.code);
+
+export const VORLAEUFIG_OFFLINE = "vorläufig (offline gespeichert)";
+export const VORLAEUFIG_LAST = "vorläufig (Server ausgelastet, wird automatisch erneut gesendet)";
+
+/** Text an einem vorläufigen Eintrag der Stempeluhr (mitVorlaeufigen); "" für einen gespeicherten. */
+export const vorlaeufigText = (st) => (!st || !st.vorlaeufig ? "" : st.vorlaeufigLast ? VORLAEUFIG_LAST : VORLAEUFIG_OFFLINE);
+
+/** Meldung nach dem Tippen, wenn der Stempel noch wartet (Ergebnis aus abarbeiten). */
+export function stempelWarteMeldung(art, r) {
+  const was = art === "start" ? "Einstempeln" : "Ausstempeln";
+  if (r && istLast(r.status, r.code))
+    return `${was} vorläufig — der Server ist gerade ausgelastet. Der Stempel ist auf dem Gerät gespeichert und wird automatisch erneut gesendet.`;
+  return `${was} vorläufig (offline gespeichert) — wird gesendet, sobald Netz da ist.`;
+}
+
 /** Anzeigetext eines Stempelereignisses im Puffer (WP-07). */
 export function pufferZustandText(ev) {
   if (!ev) return "";
-  if (ev.zustand === "wartet") return "vorläufig (offline gespeichert)";
+  if (ev.zustand === "wartet") return wartetWegenLast(ev) ? VORLAEUFIG_LAST : VORLAEUFIG_OFFLINE;
   if (ev.zustand === "bestaetigt") return "bestätigt";
   if (ev.zustand === "abgelehnt") return `abgelehnt: ${(ev.fehler && ev.fehler.grund) || "ohne Angabe"}`;
   return "";

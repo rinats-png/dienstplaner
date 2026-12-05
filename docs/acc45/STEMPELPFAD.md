@@ -71,3 +71,14 @@ Kern plus die Scherben des laufenden Monats und des Vormonats genügen. Bei 400 
   - Variante b (neues Speicherformat, Rückweg eingeschränkt);
   - jede Änderung an `SPERRE_ZEITGRENZE_MS` oder an den Zielen 4.4;
   - ob Betriebe ab etwa 150 Personen mit 36 Monaten Historie bis dahin in Betrieb gehen. Gemessen ist das bei 150 × 36 und 400 × 36: Dort scheitert heute schon ein Schichtwechsel mit 50 Personen an der Sperrzeitgrenze. Daten gehen nicht verloren, aber Stempel kommen verspätet an oder werden markiert.
+
+## 5. Umsetzung W136 (Stand 05.12.2026)
+- **c′:**
+  - Bei 429 bzw. 503 `SPEICHERN_BELEGT` steht „vorläufig (Server ausgelastet, wird automatisch erneut gesendet)“.
+  - Abstand: max(Retry-After, min(60 s, 2 s · 2^(n−1))) + 0–20 % Streuung (`stempelpuffer.js`, `stempelvorgang.js`).
+  - Kennung und Zeitregel bleiben unverändert.
+- **a2:**
+  - Hinter `CENTRIC_STEMPEL_SEGMENTWEISE` (Vorgabe aus) in `lib/stempel-segmentweise.mjs` und `daten.mjs` (Stempelendpunkt).
+  - Fenster: Eingang − 16 Tage bzw. Ereignistag − 3 Tage bis + 1 Tag.
+  - Gleichwertigkeit, Zugriff, Rückfall und Rennen in `pruefungen/w136-stempel-segmentweise.test.js`.
+  - Messung: `wp48-nachweis.md`, Nachtrag W136.

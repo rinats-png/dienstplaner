@@ -1,6 +1,7 @@
 /* WP-39: Aktionen aus dem Aktionsobjekt `akt` in src/App.jsx (AppInnen), Text unveraendert.
    Der Kontext k kommt aus AppInnen (useMemo von akt) und traegt dieselben Werte wie vorher der Abschluss. */
 import * as SP from "../../speicher.js";
+import { stempelWarteMeldung } from "../../stempelvorgang.js";
 
 export function aktionenZeiterfassung(k) {
   const { mUpd, melde, ref, setNwDlg, setVerfDlg, sitz, stempelUebernehmen } = k;
@@ -15,7 +16,7 @@ export function aktionenZeiterfassung(k) {
          (SP.stempelErfassen) und dann hinaus. Kommt es durch, übernimmt
          stempelQuittung die Antwort — dieselbe Stelle für sofort und später
          (Netz zurück, Neustart) gesendete Stempel. Kommt es nicht durch,
-         bleibt es vorläufig (offline gespeichert) und wird wiederholt; eine
+         bleibt es vorläufig (offline oder bei Last) und wird wiederholt; eine
          Absage des Servers wird mit Grund gemeldet und bleibt sichtbar
          (OfflineStempel). */
       stempeln: async (pid, datum, art, koord, pause = null) => {
@@ -48,7 +49,8 @@ export function aktionenZeiterfassung(k) {
             melde("Die Anmeldung ist abgelaufen — der Stempel ist auf dem Gerät gespeichert und wird nach der Anmeldung gesendet.");
             return;
           }
-          melde(`${art === "start" ? "Einstempeln" : "Ausstempeln"} vorläufig (offline gespeichert) — wird gesendet, sobald Netz da ist.`);
+          /* W136 (c′): bei Last (429/503 SPEICHERN_BELEGT) ehrlich „ausgelastet“, ohne Netz wie bisher. */
+          melde(stempelWarteMeldung(art, r));
         } catch (e) {
           melde(e.message || "Das Stempeln hat nicht geklappt.");
         }

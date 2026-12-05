@@ -94,6 +94,22 @@ export const abschlussSegmentweiseAn = () => process.env.CENTRIC_ABSCHLUSS_SEGME
 export const abschlussOhneSperreAn = () => abschlussSegmentweiseAn() && process.env.CENTRIC_ABSCHLUSS_OHNE_SPERRE === "true";
 
 /* --------------------------------------------------------------------------
+   STEMPELN SEGMENTWEISE (W136, Variante a2 aus docs/acc45/STEMPELPFAD.md) — Vorgabe AUS
+
+   CENTRIC_STEMPEL_SEGMENTWEISE  POST /api/stempeln liest unter der Raumsperre
+                 nur den Kern und die Monatsscherben des Stempelfensters
+                 (laufender Monat und Vormonat, lib/stempel-segmentweise.mjs)
+                 und schreibt Kern + berührte Scherben über den Segmentschreiber.
+                 Ergebnis auf der Platte gleich dem vollen Weg
+                 (pruefungen/w136-stempel-segmentweise.test.js). Die Raumsperre
+                 bleibt. Aus: der bisherige volle Weg, unverändert. Kein neuer
+                 Weg und kein neues Recht; eingeschaltet wird erst nach Messung
+                 und Betreiberfreigabe.
+   Nur genau `true` schaltet ein.
+   -------------------------------------------------------------------------- */
+export const stempelSegmentweiseAn = () => process.env.CENTRIC_STEMPEL_SEGMENTWEISE === "true";
+
+/* --------------------------------------------------------------------------
    PERSONALIMPORT (IMP-1…IMP-4) — Vorgabe AUS
 
    CENTRIC_IMPORT_AKTIV  alle Wege /api/import/* (upload, analyse, vorschau,

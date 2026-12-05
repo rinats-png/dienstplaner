@@ -2,7 +2,7 @@
 import { useState, useEffect, useMemo, useRef } from "react";
 import * as SP from "../speicher.js";
 import { istUngeplant } from "../istdaten.js";
-import { positionHolen, stempelVorgang, geoPruefungAn, MARKIERUNG_TEXT, koordMitGrund } from "../stempelvorgang.js";
+import { positionHolen, stempelVorgang, geoPruefungAn, MARKIERUNG_TEXT, koordMitGrund, vorlaeufigText } from "../stempelvorgang.js";
 import { nachtschwelle, nachtAnteil, einheitAm } from "../../server/lib/fachpruefung.mjs";
 import { verknuepfungAnwenden, reiterHoeren } from "../verknuepfung.js";
 import { pad, addDays, dow, between, dim_, dauer } from "../regelwerk.js";
@@ -254,12 +254,12 @@ export function MStempel({ sitz, akt, vorgang }) {
     <Flaeche kind="quiet" onClick={() => stempeln("ende")}>Ende trotzdem erfassen</Flaeche></>);
   if (!st.ende) return (<>
     <div style={{ fontSize: 14, color: C.dim, marginBottom: 11, ...NUM }}>
-      Eingestempelt {vortag ? "gestern " : ""}{st.start}{st.ortStart ? ` · ${st.ortStart}` : ""}{st.vorlaeufig ? " · vorläufig (offline gespeichert)" : ""}</div>
+      Eingestempelt {vortag ? "gestern " : ""}{st.start}{st.ortStart ? ` · ${st.ortStart}` : ""}{st.vorlaeufig ? ` · ${vorlaeufigText(st)}` : ""}</div>
     <div style={{ marginBottom: 10 }}><PauseFeld wert={pause} setWert={setPause} gross /></div>
     <Flaeche kind="ok" onClick={() => stempeln("ende")}>Ausstempeln</Flaeche></>);
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 11 }}>
-      {st.vorlaeufig ? <Pill tone="warn">vorläufig (offline gespeichert)</Pill> : <Pill tone="ok">Dienst erfasst</Pill>}
+      {st.vorlaeufig ? <Pill tone="warn">{vorlaeufigText(st)}</Pill> : <Pill tone="ok">Dienst erfasst</Pill>}
       <span style={{ fontSize: 14, color: C.dim, ...NUM }}>{st.start || "–"} – {st.ende}</span>
     </div>);
 }

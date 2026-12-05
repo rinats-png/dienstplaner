@@ -118,3 +118,28 @@ Zur Einordnung: Mandant B belegt 2,1 MB (Kern 32 KB, größte Scherbe 200 KB).
 - Wie viele davon die Wiederholung nach 5 s noch rettet, misst dieser Lauf nicht.
 
 **Rauchtest:** `pruefungen/w133-stempel-messung-rauch.test.js` (20 × 12, 10 parallel), eingebunden in `pruefung:wp48-teilweg`.
+
+## Nachtrag W136: Stempeln segmentweise (`CENTRIC_STEMPEL_SEGMENTWEISE`), Schalter aus gegen an (05.12.2026)
+Zweig `w136/stempelpfad-a2`. Variante a2 aus `STEMPELPFAD.md`. Umgebung wie W133: Laptop, WSL2, Node 24, in-process, Lauf 00:16 bis 00:18 UTC. Zielwerte unverändert.
+
+50 parallele Stempel × 2 Runden, echte Bremse:
+
+| Zelle | Schalter | Abschluss dabei | Stempel 200 | Stempel p50 / p95 / max | Abstand zweier Stempel (Median) | Schleife max | B max | Abschluss |
+|---|---|---|---|---|---|---|---|---|
+| 150 × 36 | aus | ja (voll) | 18 % (82 × 503) | 15448 / 15827 / 16558 | 1770 | 1229 | 1426 | 200, 18,5 s |
+| 150 × 36 | **an** | ja (voll) | **100 %** | 2406 / 4058 / 4360 | 73 | 1378 | 1724 | 200, 7,4 s |
+| 150 × 36 | **an** | nein | **100 %** | 1986 / 3439 / 3614 | 71 | **40** | 328 | – |
+| 400 × 36 | aus | ja (voll) | 6 % (94 × 503) | 15534 / 15630 / 16800 | 4989 | 4320 | 5021 | 200, 24,3 s |
+| 400 × 36 | **an** | ja (voll) | **100 %** | 3822 / 7271 / 7722 | 95 | 3571 | 4102 | 200, 15,6 s |
+| 400 × 36 | **an** | nein | **100 %** | 2759 / 4746 / 4913 | 92 | **125** | 660 | – |
+| 400 × 36 | an, dazu `CENTRIC_ABSCHLUSS_SEGMENTWEISE` | ja (Stufe a) | 100 % | 4236 / 7000 / 7442 | 97 | 1640 | 2074 | 200, 10,8 s |
+
+`/gesund` war in allen Läufen „ok“. Die Platte ist mit beiden Wegen gleich groß.
+
+**Bewertung gegen 4.4:**
+- **Nr. 4, mit Schalter an erfüllt:**
+  - Haltezeit je Stempel rund 0,1 s (Ziel unter 1 s).
+  - Kein Stempel erreicht die Sperrzeitgrenze, auch nicht neben dem Abschluss.
+  - Die Stempel p95 von 3,4 bis 7,3 s ist Wartezeit in der Reihe der 50, keine Haltezeit.
+- **Nr. 5, Blockade:** Ohne Abschluss bleibt sie mit Schalter an unter 200 ms (40 bzw. 125 ms). Mit Abschluss blockiert der Abschluss selbst, auch mit `CENTRIC_ABSCHLUSS_SEGMENTWEISE`: 1,4 s bzw. 1,6 bis 3,6 s. Das ist eine eigene Baustelle (WP-48.7), keine des Stempels.
+- **Gleichwertigkeit:** `pruefungen/w136-stempel-segmentweise.test.js` vergleicht voll gegen segmentweise. Gleich sind Status, Antwort, Bestand und jede Datei (Kern, Scherben), über Monats- und Jahresgrenze, für die Nacht am Monatsersten, Ruhezeit, Doppelstempel, Wiederholung, Offline spät und den abgeschlossenen Monat. Rennen Stempel gegen PUT: kein stiller Verlust.

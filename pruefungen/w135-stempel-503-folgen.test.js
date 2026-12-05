@@ -4,7 +4,8 @@
    Pinnt das heutige Verhalten, auf das sich die Analyse stützt, ohne Produktcode zu ändern:
    - Der Puffer behandelt 503 SPEICHERN_BELEGT als vorübergehend: Das Ereignis bleibt „wartet“ (dieselbe Kennung),
      der nächste Versuch kommt nach Retry-After (5 s) plus 0–20 % Streuung.
-   - Die Anzeige nennt den wartenden Stempel „vorläufig (offline gespeichert)“, obwohl Netz da war.
+   - Die Anzeige nannte den wartenden Stempel „vorläufig (offline gespeichert)“, obwohl Netz da war (seit W136:
+     „Server ausgelastet“, siehe w136-stempel-last-client.test.js).
    - Welche Uhrzeit gespeichert wird: innerhalb von 60 s nach dem Drücken die Serverzeit des erfolgreichen Versuchs,
      danach die Gerätezeit des Drückens mit OFFLINE_ERFASST. Bricht der Client nach 20 s ab (keine Antwort), wird das
      Ereignis als offline markiert.
@@ -35,8 +36,10 @@ describe("Puffer bei 503 SPEICHERN_BELEGT", () => {
     expect(nach.zustand).toBe("wartet");
     expect(nach.offline).toBe(false);
     expect(nach.naechsterVersuchAm - (t0 + 15500)).toBe(6000);   // 5 s × 1,2
-    expect(nach.fehler).toEqual({ grund: "Server vorübergehend nicht bereit (Status 503).", status: 503 });
-    expect(pufferZustandText(nach)).toBe("vorläufig (offline gespeichert)");
+    /* W136 (c′): Der Code wird mitgeführt, und die Anzeige sagt „Server ausgelastet“ statt „offline gespeichert“
+       (Entscheidung STEMPELPFAD.md). Kennung, Retry-After und Zeitregel bleiben wie hier gepinnt. */
+    expect(nach.fehler).toEqual({ grund: "Server vorübergehend nicht bereit (Status 503).", status: 503, code: "SPEICHERN_BELEGT" });
+    expect(pufferZustandText(nach)).toBe("vorläufig (Server ausgelastet, wird automatisch erneut gesendet)");
     /* Zweiter Versuch: dieselbe Kennung, jetzt angenommen. */
     const ok = await PUF.abarbeiten(sp, "i1", async (v) => { gesendet.push(v.id); return { status: 200, daten: { ok: true } }; },
       { jetzt: () => t0 + 22000 });

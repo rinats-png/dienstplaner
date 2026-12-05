@@ -43,7 +43,7 @@ import { raumLage, ersteinrichtungVermerken, neueZugaengeErlaubt, KUNDENRAUM_TEX
 import { herkunftsloseFeedsWiderrufen } from "../lib/feedwiderruf.mjs";
 import { kontoLesen, kontoLesenStreng, kontoSchreiben, kontoAendern, alleKonten, kontoVereinzeln, raumUebersicht }
   from "../lib/konten.mjs";
-import { demoAn, teilwegAn, abschlussSegmentweiseAn, abschlussOhneSperreAn, schichtmodellPflegeAn, schichtmodellWirkungWirksam,
+import { demoAn, teilwegAn, abschlussSegmentweiseAn, abschlussOhneSperreAn, stempelSegmentweiseAn, schichtmodellPflegeAn, schichtmodellWirkungWirksam,
   lohnartenEditorAn, lohnSchalterFuer, mehrarbeitWahlAn, zuschlagsbasisAn, klaerungAn,
   zweiteFreigabeAn, zweiteFreigabeFuer, stornoFuer, folgemonateFuer, lohnStichtagRoh, ausnahmeGesetzlichAn, lohnfreigabePersonAn,
   modulBerichtigungAn, tarifwechselAn } from "../lib/schalter.mjs";
@@ -60,6 +60,7 @@ import { wirkungsbeginnServer, wirkungsRaumMerken } from "../lib/schichtmodell-s
 import "../lib/schichtmodell-wirkung.mjs";
 import { vollsichtSchichtmodelle, schichtfolgeFuerSicht, abweichungenTeilrollen } from "../lib/schichtfolge-teilrollen.mjs";
 import { ABSCHLUSS_SEGMENT_AKTIONEN, ABSCHLUSS_VERSUCHE, abschlussAuswahl, abschlussTeile } from "../lib/abschluss-segmentweise.mjs";
+import { stempelMonate, stempelAuswahl, stempelTeile } from "../lib/stempel-segmentweise.mjs";
 import { loeschlaufRecht, loeschlaufFormFehler, loeschlaufVorbereiten, ohneWirkung } from "../lib/loeschlauf.mjs";
 import { nachgeben, inHaeppchen } from "../lib/nachgeben.mjs";
 import { TEILWEG_FORMAT, teileFormFehler, teileAnwenden, teileVersionenSchritte, sichtBetrieb, beruehrteVersionenSchritte, rumpfAbdruck, anfragePruefen, anfrageMerken, anfragenAufraeumen } from "../lib/teilweg.mjs";
@@ -2779,9 +2780,21 @@ async function behandeln(req, context, ctx) {
          einem gescheiterten Schreiben ein Erfolg zurück, und die Oberfläche
          zeigte eine Stempelzeit, die es auf dem Server nicht gab). */
       let zielDatum = null;
+      /* W136 (a2, STEMPELPFAD.md; Schalter CENTRIC_STEMPEL_SEGMENTWEISE, Vorgabe aus): nur Kern + die Monatsscherben des
+         Stempelfensters lesen und Kern + berührte Scherben schreiben (lib/stempel-segmentweise.mjs). Die Sperre und die
+         Fachlogik unten bleiben gleich. Jeder Zweifel (Altbestand, Journal, laufende Korrektur, Änderung außerhalb des
+         Fensters, Segmentschreiber „unbestimmt“/„epoche“) führt einmal auf den vollen Weg zurück; dieser Rückfall zählt
+         nicht als Versuch. */
+      const segMonate = stempelSegmentweiseAn() ? stempelMonate(heuteBerlin(eingang), heuteBerlin(jetzt0)) : null;
+      let segWeg = !!segMonate;
+      let rueckfall = false;
       const ergebnis = await unterRaumsperre(s.bestand, async () => {
-        for (let versuch = 0; versuch <= STEMPEL_WIEDERHOLUNGEN; versuch++) {
-          const mit = await bestandLesenStreng(store, s.bestand);
+        for (let versuch = 0; versuch <= STEMPEL_WIEDERHOLUNGEN || rueckfall; versuch++) {
+          if (rueckfall) { rueckfall = false; versuch -= 1; }
+          let teilSt = segWeg ? await bestandLesenAuswahlStreng(store, s.bestand, stempelAuswahl(s, segMonate)) : null;
+          if (teilSt && teilSt.bestand.mandanten.some(hatLaufendeKorrektur)) teilSt = null;
+          if (!teilSt) segWeg = false;
+          const mit = teilSt || await bestandLesenStreng(store, s.bestand);
           if (!mit) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
           const bestand = mit.bestand;
           groesseMerken(s.bestand, bestand);
@@ -2789,6 +2802,19 @@ async function behandeln(req, context, ctx) {
           const m = (Array.isArray(bestand.mandanten) && bestand.mandanten[i])
             ? bestand.mandanten[i] : (bestand.mandanten || [])[0];
           if (!m) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
+          /* Schreiben: segmentweise (Kern + berührte Scherben) oder der volle Weg wie bisher. */
+          const stempelSchreiben = async (mNeu) => {
+            if (teilSt) {
+              const teile = stempelTeile(bestand, m, mNeu, segMonate);
+              const e = teile ? await teileSchreiben(store, s.bestand, teile,
+                { erwarteterStand: mit.stand, erwarteteEpoche: teilSt.epoche, durch: s.name || "Stempeluhr" }) : null;
+              if (e && (e.ok || e.grund === "konflikt")) return e;
+              segWeg = false; rueckfall = true;
+              return { ok: false, grund: "rueckfall" };
+            }
+            return bestandSchreiben(store, s.bestand, { ...bestand, mandanten: bestand.mandanten.map((x) => (x === m ? mNeu : x)) },
+              { erwarteterStand: mit.stand, durch: s.name || "Stempeluhr" });
+          };
 
           const person = (m.personen || []).find((x) => String(x.id) === String(s.person));
           if (!person) return antwort({ fehler: "Person nicht gefunden." }, 404);
@@ -2856,9 +2882,7 @@ async function behandeln(req, context, ctx) {
             const vermerkt = abgewiesenVermerken(m, sperreM.monat, { personId: person.id, datum: String(datum), art, zeit: uhrzeitBerlin(jetzt),
               zeitAm: jetzt.toISOString(), offline: !!stEreignis.offline, ereignis: stEreignis.id || null, am: eingang.toISOString() });
             if (vermerkt !== m) {
-              const ergV = await bestandSchreiben(store, s.bestand,
-                { ...bestand, mandanten: bestand.mandanten.map((x) => (x === m ? vermerkt : x)) },
-                { erwarteterStand: mit.stand, durch: s.name || "Stempeluhr" });
+              const ergV = await stempelSchreiben(vermerkt);
               if (!ergV.ok) continue;                                   // aus dem frischen Stand noch einmal
             }
             await protokoll("schreiben", kSt, "abgewiesen",
@@ -2929,11 +2953,9 @@ async function behandeln(req, context, ctx) {
               ? regelHinweise(m, person.id, String(datum), { start: (erfAlt2 && erfAlt2.start) || alt.start, ende: (erfAlt2 && erfAlt2.ende) || alt.ende,
                 pause: pause2, zweiterAbschnitt: { start: a2.start, ende: zeit } }) : [];
             if (erf2) mandant2 = { ...mandant2, erfassung: { ...(m.erfassung || {}), [k]: erf2 } };
-            const erg2 = await bestandSchreiben(store, s.bestand,
-              { ...bestand, mandanten: bestand.mandanten.map((x) => (x === m ? mandant2 : x)) },
-              { erwarteterStand: mit.stand, durch: s.name || "Stempeluhr" });
+            const erg2 = await stempelSchreiben(mandant2);
             if (erg2.ok) return { ergSt: erg2, urteil, neu: neu2, zeit, erfassung: erf2, hinweise: hinweise2, abschnitt: 2 };
-            if (versuch < STEMPEL_WIEDERHOLUNGEN)
+            if (versuch < STEMPEL_WIEDERHOLUNGEN && !rueckfall)
               await protokoll("schreiben", kSt, "wiederholt",
                 `stempeln ${art} · Versuch ${versuch + 1} von ${STEMPEL_WIEDERHOLUNGEN + 1}`, { ...wer, tag: datum });
             continue;
@@ -3099,19 +3121,15 @@ async function behandeln(req, context, ctx) {
                     grund: "OFFLINE_PRUEFEN: offline gestempelt (spät eingegangen, Uhr des Geräts abweichend oder älter als 48 Stunden) — bitte prüfen" }
                   : { start: neu.start, ende: zeit, bestaetigt: true, grund: "" }) } };
           }
-          const neuerBestand = { ...bestand,
-            mandanten: bestand.mandanten.map((x) => x === m ? neuerMandant : x) };
-
-          /* Unter der gehaltenen Sperre kommt bestandSchreiben ohne Warten
+          /* Unter der gehaltenen Sperre kommt bestandSchreiben bzw. teileSchreiben ohne Warten
              durch (Wiedereintritt, lib/raumsperre.mjs). */
-          const ergSt = await bestandSchreiben(store, s.bestand, neuerBestand, {
-            erwarteterStand: mit.stand, durch: s.name || "Stempeluhr" });
+          const ergSt = await stempelSchreiben(neuerMandant);
           if (ergSt.ok) {
             return { ergSt, urteil, neu, zeit, erfassung: mitErfassung && !korrigiert ? neuerMandant.erfassung[k] : null, hinweise };
           }
           /* Jeder gescheiterte Versuch steht im Protokoll — „wiederholt",
-             solange noch einer folgt; erst der letzte ist ein Konflikt. */
-          if (versuch < STEMPEL_WIEDERHOLUNGEN)
+             solange noch einer folgt; erst der letzte ist ein Konflikt. Ein Rückfall auf den vollen Weg ist kein Versuch. */
+          if (versuch < STEMPEL_WIEDERHOLUNGEN && !rueckfall)
             await protokoll("schreiben", kSt, "wiederholt",
               `stempeln ${art} · Versuch ${versuch + 1} von ${STEMPEL_WIEDERHOLUNGEN + 1}`, { ...wer, tag: datum });
         }
