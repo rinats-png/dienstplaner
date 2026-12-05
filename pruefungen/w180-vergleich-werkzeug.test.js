@@ -37,7 +37,7 @@ describe("W180 vergleich-bloecke: Zuordnung", () => {
 
 describe("W180 vergleich-lauf: Prüfsummen der Eingaben", () => {
   it("nennt Basis, Vergleichsskript, Masken, Seed, Navigation, Uhr und Lockfile, alle vorhanden", () => {
-    for (const p of ["pruefungen/basis/vergleich.json", "pruefungen/vergleich.mjs", "pruefungen/vergleich-quelltext.mjs",
+    for (const p of ["pruefungen/basis/vergleich-2026-12-05.json", "pruefungen/vergleich.mjs", "pruefungen/vergleich-quelltext.mjs",
       "pruefungen/testdaten.mjs", "src/app/navigation.js", "e2e/uhr-vorlauf.mjs", "package-lock.json"]) expect(EINGABEN).toContain(p);
     for (const p of EINGABEN) expect(existsSync(join(WURZEL, p))).toBe(true);
   });

@@ -7,7 +7,7 @@
    - Uhr auf FESTZEIT des Vergleichs (e2e/uhr-vorlauf.mjs);
    - Vite mit CENTRIC_ENTWICKLUNG_SERVER auf diesen Server;
    - danach `node pruefungen/vergleich.mjs --ergebnis=<ordner>/stand.json`.
-   Kein Schalter an, kein Zugriff auf Staging oder Produktion. Die Basis (pruefungen/basis/vergleich.json) wird nur
+   Kein Schalter an, kein Zugriff auf Staging oder Produktion. Die Basis (pruefungen/basis/vergleich-2026-12-05.json, W197/F33) wird nur
    gelesen; `--basis` gibt es hier absichtlich nicht.
 
    Ausgabe: Exitcode des Vergleichs, Laufzeit, und ein Protokoll <ordner>/lauf.json mit Befehl, Git-Stand und
@@ -31,7 +31,7 @@ const FESTZEIT = "2026-09-29T09:00:00+02:00";                 // wie pruefungen/
 const GEHEIM = "vergleich-geheim";
 
 /** Eingaben, deren Prüfsumme den Lauf bestimmt (relativ zur Wurzel). */
-export const EINGABEN = Object.freeze(["pruefungen/basis/vergleich.json", "pruefungen/vergleich.mjs", "pruefungen/vergleich-quelltext.mjs",
+export const EINGABEN = Object.freeze(["pruefungen/basis/vergleich-2026-12-05.json", "pruefungen/vergleich.mjs", "pruefungen/vergleich-quelltext.mjs",
   "pruefungen/testdaten.mjs", "src/app/navigation.js", "e2e/uhr-vorlauf.mjs", "e2e/zeitbasis.mjs", "package-lock.json"]);
 
 export const sha256 = (b) => createHash("sha256").update(b).digest("hex");

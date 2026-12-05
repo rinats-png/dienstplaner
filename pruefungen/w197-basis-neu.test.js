@@ -2,8 +2,8 @@
    W197 (F33): neue Vergleichsbasis vorbereitet, alte Basis dauerhaft erhalten.
    Beschluss ENTSCHEIDUNG-BETREIBER-2026-12-05-1100.md, F33 (und F28 in …-0700.md): Die alte Basis vom 2026-09-30
    bleibt unverändert und dauerhaft im Repository. Die neue Basis liegt als eigene Datei daneben. Der Vergleich nutzt sie
-   erst nach gesonderter Freigabe; bis dahin zeigt `pruefungen/vergleich.mjs` auf die alte. Der Umschalt-Commit liegt
-   getrennt (Zweig w197/f33-umschalten). Nachweis: docs/acc45/F33-NEUE-BASIS.md.
+   erst nach gesonderter Freigabe; bis dahin zeigt `pruefungen/vergleich.mjs` auf die alte. Der Umschalt-Commit
+   (Zweig w197/f33-umschalten) stellt Vergleich und Werkzeuge auf die neue Basis um. Nachweis: docs/acc45/F33-NEUE-BASIS.md.
    Gegenproben: Jede Änderung an der alten oder der neuen Basis, ein vorzeitiges Umschalten oder eine neue Basis, die
    die beschlossenen Änderungen (F26-Hinweis, B2-Fix, F31 a, F8) nicht enthält, wird rot.
    ========================================================================== */
@@ -38,13 +38,18 @@ describe("W197 F33: alte Basis bleibt, neue Basis liegt daneben", () => {
     expect(Object.keys(neu.rollen).sort()).toEqual(["betreiber", "betriebsrat", "leitung", "mitarbeiter"]);
   });
 
-  it("der Vergleich nutzt bis zur Freigabe weiter die alte Basis", () => {
+  /* Umschalt-Commit (nach Freigabe F33): Vergleich, Laufwerkzeug und Blockwerkzeug nutzen die neue Basis; keiner
+     liest mehr die alte. Die alte Datei bleibt (erster Test). */
+  it("der Vergleich nutzt nach der Freigabe die neue Basis", () => {
     const skript = lesen("./vergleich.mjs").toString("utf8");
-    expect(skript).toContain('const BASISDATEI = join(HIER, "basis", "vergleich.json");');
-    expect(skript).not.toContain("vergleich-2026-12-05.json");
+    expect(skript).toContain('const BASISDATEI = join(HIER, "basis", "vergleich-2026-12-05.json");');
+    expect(skript).not.toContain('"basis", "vergleich.json"');
     const werkzeug = lesen("../werkzeug/vergleich-lauf.mjs").toString("utf8");
-    expect(werkzeug).toContain('"pruefungen/basis/vergleich.json"');
-    expect(werkzeug).not.toContain("vergleich-2026-12-05.json");
+    expect(werkzeug).toContain('"pruefungen/basis/vergleich-2026-12-05.json"');
+    expect(werkzeug).not.toContain('"pruefungen/basis/vergleich.json"');
+    const bloecke = lesen("../werkzeug/vergleich-bloecke.mjs").toString("utf8");
+    expect(bloecke).toContain('"basis", "vergleich-2026-12-05.json"');
+    expect(bloecke).not.toContain('"basis", "vergleich.json"');
   });
 
   it("die neue Basis enthält die beschlossenen Änderungen", () => {

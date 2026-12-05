@@ -2,7 +2,7 @@
 /* ==========================================================================
    W180 (F28-Vorarbeit): einzelne Blöcke eines Vergleichslaufs Zeile für Zeile zuordnen.
 
-   Liest die Basis (pruefungen/basis/vergleich.json, nur lesend) und einen abgelegten Stand (--stand=…, aus
+   Liest die Basis (pruefungen/basis/vergleich-2026-12-05.json seit W197/F33, nur lesend) und einen abgelegten Stand (--stand=…, aus
    werkzeug/vergleich-lauf.mjs). Für jeden genannten Block (--bloecke=rolle:ansicht,rolle:blatt›…) werden die
    fehlenden und neuen Einträge (Text, Knopf, Feld, Tabellenkopf) gepaart, wenn sie nach einer Normalisierung gleich
    sind. Die Normalisierung deckt genau die Darstellungsfälle ab, die W160 als „zusammengesetzte Texte“ benannt hat:
@@ -85,7 +85,7 @@ function eintrag(stand, schluessel) {
 
 function main() {
   const arg = (n) => { const a = process.argv.find((x) => x.startsWith(`--${n}=`)); return a ? a.slice(n.length + 3) : null; };
-  const basis = JSON.parse(readFileSync(join(WURZEL, "pruefungen", "basis", "vergleich.json"), "utf8"));
+  const basis = JSON.parse(readFileSync(join(WURZEL, "pruefungen", "basis", "vergleich-2026-12-05.json"), "utf8"));
   const stand = JSON.parse(readFileSync(arg("stand"), "utf8"));
   const aus = {};
   for (const b of (arg("bloecke") || "").split(",").filter(Boolean)) aus[b] = zuordnen(eintrag(basis, b), eintrag(stand, b));
