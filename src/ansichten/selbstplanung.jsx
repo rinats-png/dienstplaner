@@ -12,6 +12,7 @@ import { Sheet } from "../ui/leisten.jsx";
 import { darf } from "../lib/berechtigung.js";
 import { SelbstplanRunde } from "../komponenten/uebersichten.jsx";
 import { SELBSTPLAN_STATUS, laufendeRunde, selbstplanFortschritt, selbstplanLage, rundeSperre } from "../lib/selbstplanung.js";
+import { istArchiviert } from "../lib/dienstart-archiv.js";
 
 
 /* ==========================================================================
@@ -131,7 +132,7 @@ export function Selbstplanung({ sitz, akt, gehZu }) {
                 <table style={{ borderCollapse: "collapse", width: "100%", minWidth: 520 }}>
                   <thead><tr>
                     <th style={{ textAlign: "left", padding: "10px var(--pad-x)" }}><Lab>Tag</Lab></th>
-                    {m.dienstarten.filter((d) => !d.posten).map((d) => (
+                    {m.dienstarten.filter((d) => !d.posten && !istArchiviert(d)).map((d) => (
                       <th key={d.id} style={{ padding: "10px 12px", textAlign: "center" }}>
                         <Lab>{d.kurz}</Lab></th>))}
                   </tr></thead>

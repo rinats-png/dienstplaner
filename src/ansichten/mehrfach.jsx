@@ -13,6 +13,7 @@ import { imDienst } from "../../server/lib/fachpruefung.mjs";
 import { darf } from "../lib/berechtigung.js";
 import { darfEinheit } from "../lib/fachlogik.js";
 import { between } from "../regelwerk.js";
+import { waehlbareDienstarten } from "../lib/dienstart-archiv.js";
 
 /* ========================== MEHRFACHBEARBEITUNG ======================== */
 export function Mehrfach({ sitz, akt, onClose }) {
@@ -44,7 +45,7 @@ export function Mehrfach({ sitz, akt, onClose }) {
           ? <Field label="Dienstart" hint={`„frei" nimmt die betroffenen Personen aus dem Plan.`}>
               <Sel value={f.dienstId} onChange={(e) => setF({ ...f, dienstId: e.target.value })}>
                 <option value="-">frei</option>
-                {m.dienstarten.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</Sel></Field>
+                {waehlbareDienstarten(m.dienstarten).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</Sel></Field>
           : <Field label="Art der Abwesenheit" hint={entgeltHinweis(abwArt(abwArtId)) || undefined}>
               <Sel value={abwArtId} onChange={(e) => setAbwArtId(e.target.value)}>
                 {ABW.filter((a) => a.id !== "krank").map((a) => (
