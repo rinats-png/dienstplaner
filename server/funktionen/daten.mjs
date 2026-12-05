@@ -125,7 +125,7 @@ import { migrationAktion, migrationRueckwegAktion } from "../lib/entwurfsmodell-
 import { verbessernAktion, VERBESSERN_WEGE } from "../lib/planer-verbessern-aktion.mjs";
 import { auftragAbrufen, auftragAbbrechen } from "../lib/planer-auftrag.mjs";
 import { schichtzuordnungProtokollZeilen, modellKuerzungFehlerBestand, wiederherstellungZuordnungen, wiederherstellungGeschuetztBehalten,
-  wiederherstellungBetriebsfolge }
+  wiederherstellungBetriebsfolge, modelleMitDienstartBetrieb }
   from "../lib/schichtzuordnung.mjs";
 import { kiSteuerungProtokollZeilen, kiSteuerungVerwerfen, betriebsratKontenZeilen, kiBrPauseAktiv } from "../lib/ki-steuerung.mjs";
 import { VORLAGEN, vorlageBestand, demoGestaltPruefen, demoOhneVertrag, codeBindung, betriebFuerNeuenCode }
@@ -2351,10 +2351,11 @@ async function behandeln(req, context, ctx) {
             text: "Dienstarten archivieren oder reaktivieren dürfen nur Leitung und Planung." }, 403);
         }
         archivAngleichen(zuSchreiben, jetzt ? jetzt.bestand : null, { am: new Date().toISOString(), von: s.person ?? null });
-        const arS = archivFehler(zuSchreiben, jetzt ? jetzt.bestand : null, heuteBerlin());
+        const arS = archivFehler(zuSchreiben, jetzt ? jetzt.bestand : null, heuteBerlin(), { modelleMit: modelleMitDienstartBetrieb });
         if (arS) {
           await protokoll("schreiben", ks, "abgewiesen", `Dienstart archiviert: ${arS.code}`, wer);
-          return antwort({ fehler: "Die Dienstart ist archiviert.", code: arS.code, text: arS.grund }, 409);
+          return antwort({ fehler: "Die Dienstart ist archiviert.", code: arS.code, text: arS.grund,
+            ...(Array.isArray(arS.modelle) ? { modelle: arS.modelle } : {}) }, 409);
         }
         /* Bedarf je Einheit (E-15): fehlt er an einer gespeicherten Einheit (oder null), bleibt der gespeicherte Stand;
            neu oder geändert muss er gültig sein (einheitsbedarf.mjs). Voll- und Teilweg, nach der Rechteprüfung. */

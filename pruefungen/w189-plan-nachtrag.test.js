@@ -370,3 +370,27 @@ describe("W189 (a): Oberfläche — Auswahl und Anzeige", () => {
     expect(darfSelbstEintragen(m, { status: "offen", monat: MORGEN.slice(0, 7) }, "a", MORGEN, "X")).toEqual({ darf: false, grund: "die Dienstart ist archiviert" });
   });
 });
+
+describe("W189 (a): Archivieren gesperrt, solange ein Schichtmodell die Dienstart nennt", () => {
+  it("Bibliothek: Modell und Fassung werden mit Namen genannt; ohne Bezug frei", async () => {
+    const { archivFehler: roh } = await import("../server/lib/dienstart-archiv.mjs");
+    const { modelleMitDienstartBetrieb } = await import("../server/lib/schichtzuordnung.mjs");
+    const archivFehler = (b, v, h) => roh(b, v, h, { modelleMit: modelleMitDienstartBetrieb });
+    const alt = { id: "m1", dienstarten: [{ id: "F", name: "Früh" }, { id: "N", name: "Nacht" }], zyklus: { tage: ["-"] }, abweichungen: {},
+      schichtmodelle: [{ id: "tag", name: "Tagmodell", tage: ["F", "-"] }, { id: "nacht", name: "Nachtmodell", tage: ["N", "N", "-"] }],
+      schichtmodellFassungen: { tag: [{ ab: "2026-01-01", tage: ["N", "-"] }] } };
+    const mit = (id) => ({ ...kopie(alt), dienstarten: alt.dienstarten.map((d) => (d.id === id ? { ...d, archiviert: true } : d)) });
+    const f = archivFehler({ mandanten: [mit("F")] }, { mandanten: [alt] }, HEUTE);
+    expect(f).toMatchObject({ code: "DIENSTART_ARCHIVIERT" });
+    expect(f.grund).toMatch(/Schichtmodell.*„Tagmodell“/);
+    expect(f.modelle).toEqual([{ id: "tag", name: "Tagmodell" }]);
+    const n = archivFehler({ mandanten: [mit("N")] }, { mandanten: [alt] }, HEUTE);
+    expect(n.modelle.map((x) => x.id).sort()).toEqual(["nacht", "tag"]);
+    const ohne = { ...kopie(alt), schichtmodelle: [], schichtmodellFassungen: {} };
+    expect(archivFehler({ mandanten: [{ ...ohne, dienstarten: mit("F").dienstarten }] }, { mandanten: [ohne] }, HEUTE)).toBeNull();
+    /* Ein neues Modell mit einer schon archivierten Dienstart ist ebenso abgewiesen. */
+    const a2 = { ...ohne, dienstarten: mit("F").dienstarten };
+    expect(archivFehler({ mandanten: [{ ...kopie(a2), schichtmodelle: [{ id: "x", name: "Neu", tage: ["F"] }] }] }, { mandanten: [a2] }, HEUTE))
+      .toMatchObject({ code: "DIENSTART_ARCHIVIERT" });
+  });
+});

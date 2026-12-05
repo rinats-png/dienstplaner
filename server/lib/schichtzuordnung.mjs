@@ -898,3 +898,16 @@ export function schichtzuordnungProtokollZeilen(altB, neuB) {
   const G = SCHICHTMODELL_GRENZEN.protokollZeilen;
   return zeilen.length > G ? [...zeilen.slice(0, G), `Schichtmodelle: ${zeilen.length - G} weitere Änderungen`] : zeilen;
 }
+
+/**
+ * W189 (F31 a): die Schichtmodelle eines Betriebs, deren Folge oder eine Fassung die Dienstart nennt (für die Sperre des
+ * Archivierens, lib/dienstart-archiv.mjs). Nur Kennung und Name.
+ * @param {any} m Betrieb @param {string} dienstId @returns {{ id: string, name: string }[]}
+ */
+export function modelleMitDienstartBetrieb(m, dienstId) {
+  const fassungen = istObjekt(m && m[FASSUNGEN_FELD]) ? m[FASSUNGEN_FELD] : {};
+  const id = String(dienstId);
+  return [...modellVerzeichnis(m).values()].filter((x) => x.tage.map(String).includes(id)
+    || (Array.isArray(fassungen[x.id]) ? fassungen[x.id] : []).some((f) => istObjekt(f) && Array.isArray(f.tage) && f.tage.map(String).includes(id)))
+    .map((x) => ({ id: x.id, name: typeof x.name === "string" && x.name ? x.name : x.id }));
+}

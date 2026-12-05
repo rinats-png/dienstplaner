@@ -63,15 +63,32 @@ export function archivAngleichen(bestand, vorher, o) {
  * Archivieren nur ohne Schichtfolge und ohne Einteilung ab heute; keine neue Einteilung und keine neue Schichtfolge mit
  * einer archivierten Dienstart. null = in Ordnung.
  * @param {any} bestand @param {any} vorher @param {string} heute
- * @returns {null | { code: string, grund: string }}
+ * @param {{ modelleMit?: (betrieb: any, dienstId: string) => { id: string, name: string }[] }} [o]
+ * @returns {null | { code: string, grund: string, modelle?: { id: string, name: string }[] }}
  */
-export function archivFehler(bestand, vorher, heute) {
+export function archivFehler(bestand, vorher, heute, o = {}) {
   for (const { m, a } of betriebe(bestand, vorher)) {
     const da = new Map(liste(m.dienstarten).filter(objekt).map((d) => [String(d.id), d]));
     const daAlt = new Map(liste(a && a.dienstarten).filter(objekt).map((d) => [String(d.id), d]));
     const arch = new Set([...da].filter(([, d]) => archiviert(d)).map(([id]) => id));
     if (!arch.size) continue;
     const neuArch = new Set([...arch].filter((id) => !archiviert(daAlt.get(id))));
+    /* Schichtmodelle (IMP-6) und ihre Fassungen: Ein Modell, das eine archivierte Dienstart nennt, erzeugte später
+       Einteilungen, die die Schutzdurchsetzung abweist — Archivieren wird abgelehnt (die Absage nennt die Modelle), ebenso
+       ein Modell bzw. eine Fassung, die eine archivierte Dienstart neu aufnimmt. Wer die Modelle liest, entscheidet der
+       Aufrufer (o.modelleMit, aus der Modellbibliothek; Wächter imp6-zyklen-grenzfaelle D2: dieses Modul liest sie nicht). */
+    const nennt = (b, id) => (b && typeof o.modelleMit === "function" ? liste(o.modelleMit(b, id)) : []);
+    for (const id of arch) {
+      const jetzt = nennt(m, id);
+      if (!jetzt.length) continue;
+      const vorher = new Set(nennt(a, id).map((x) => x.id));
+      if (!neuArch.has(id) && jetzt.every((x) => vorher.has(x.id))) continue;
+      const liste_ = jetzt.map((x) => ({ id: x.id, name: typeof x.name === "string" && x.name ? x.name : x.id }));
+      return { code: DIENSTART_ARCHIVIERT, modelle: liste_,
+        grund: neuArch.has(id)
+          ? `Die Dienstart „${name(da.get(id), id)}" wird noch im Schichtmodell ${liste_.map((x) => `„${x.name}“`).join(", ")} verwendet. Erst das Schichtmodell ändern, dann archivieren.`
+          : `Die Dienstart „${name(da.get(id), id)}" ist archiviert und kann nicht in ein Schichtmodell.` };
+    }
     const tage = objekt(m.zyklus) ? liste(m.zyklus.tage).map(String) : [];
     const tageAlt = a && objekt(a.zyklus) ? liste(a.zyklus.tage).map(String) : [];
     for (const id of arch) {
