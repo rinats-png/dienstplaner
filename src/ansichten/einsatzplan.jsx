@@ -40,8 +40,9 @@ export function Einsatzplan({ sitz, ym, setYm, akt, oeffnePerson }) {
   /* F26 (W171): Ohne Personenbindung trägt die Sitzungsperson keinen Bereich; dann gilt allein der vom Server bestimmte
      Geltungsbereich (sichtGeltung, nur beim Betriebsrat ohne Person). Ist er nicht eindeutig: keine Einheit. */
   const geltung = m.sichtGeltung && typeof m.sichtGeltung === "object" ? m.sichtGeltung : null;
+  /* W197: „ALLE“ (ausdrücklich betriebsweit eingeräumt) wie ein Bereich „ALLE“: alle Einheiten wählbar, Start bei der ersten. */
   const bereich = geltung ? geltung.einheit : sitz.person.bereich;
-  const eigene = geltung ? geltung.einheit : bereich !== "ALLE" ? bereich : m.einheiten[0].id;
+  const eigene = geltung && geltung.einheit !== "ALLE" ? geltung.einheit : bereich !== "ALLE" ? bereich : m.einheiten[0].id;
   const [eid, setEid] = useState(eigene);
   /* W189 (F31 a): archivierte Dienstarten stehen nicht im Pinsel (keine neue Einteilung). */
   const [pinsel, setPinsel] = useState((waehlbareDienstarten(m.dienstarten)[0] || m.dienstarten[0]).id);
@@ -87,7 +88,7 @@ export function Einsatzplan({ sitz, ym, setYm, akt, oeffnePerson }) {
     <div>
       <H1 sub="Klick auf ein Feld: Abweichung setzen, dann frei, dann zurück auf den Sollplan."
         right={<div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }} className="noprint">
-          <Seg value={eid} onChange={setEid} options={m.einheiten.filter((e) => geltung ? e.id === geltung.einheit : darf(sitz, "plan.view.all") || e.id === bereich || bereich === "ALLE")
+          <Seg value={eid} onChange={setEid} options={m.einheiten.filter((e) => geltung ? geltung.einheit === "ALLE" || e.id === geltung.einheit : darf(sitz, "plan.view.all") || e.id === bereich || bereich === "ALLE")
             .map((e) => ({ id: e.id, label: e.name.replace(m.einheitLabel, "").trim() || e.name }))} />
           <Zeitwahl mitte={`${MON[mo - 1]} ${y}`}
             onZurueck={() => { const d = new Date(y, mo - 2, 1); setYm(`${d.getFullYear()}-${pad(d.getMonth() + 1)}`); }}

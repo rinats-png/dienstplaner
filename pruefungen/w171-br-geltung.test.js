@@ -60,11 +60,19 @@ describe("W171 F26: Geltungsbereich aus der eingeräumten Einheit (Server)", () 
   it("Einheit des eigenen Betriebs im Zugang: eindeutig", () => {
     expect(sicht({ rolle: "betriebsrat", person: null, einheit: E1 }).mandanten[0].sichtGeltung).toEqual({ einheit: E1 });
   });
-  it("ohne eingeräumte Einheit, mit „ALLE“, unbekannt, leer oder aus einem fremden Betrieb: nicht eindeutig, keine Erweiterung", () => {
-    for (const einheit of [undefined, null, "", "ALLE", "e_gibt_es_nicht", FREMD_E, ["x"], { id: E1 }]) {
+  /* W197 (F32-Wortlaut, Betreiber): „ALLE“ ist eine ausdrückliche betriebsweite Einräumung, nicht „unklar“ — eigener Fall unten. */
+  it("ohne eingeräumte Einheit, unbekannt, leer oder aus einem fremden Betrieb: nicht eindeutig, keine Erweiterung", () => {
+    for (const einheit of [undefined, null, "", "alle", ["ALLE"], "e_gibt_es_nicht", FREMD_E, ["x"], { id: E1 }]) {
       const g = sicht({ rolle: "betriebsrat", person: null, einheit }).mandanten[0].sichtGeltung;
       expect(g, JSON.stringify(einheit)).toEqual({ einheit: null });
     }
+  });
+  it("W197: „ALLE“ (betriebsweit eingeräumt): Geltung ALLE, Daten wie ohne Einheit", () => {
+    const alle = sicht({ rolle: "betriebsrat", person: null, einheit: "ALLE" }).mandanten[0];
+    expect(alle.sichtGeltung).toEqual({ einheit: "ALLE" });
+    const ohne = sicht({ rolle: "betriebsrat", person: null }).mandanten[0];
+    delete alle.sichtGeltung; delete ohne.sichtGeltung;
+    expect(alle).toEqual(ohne);
   });
   it("brGeltung: doppelt vergebene Kennung ist nicht eindeutig", () => {
     const m = { einheiten: [{ id: "eA" }, { id: "eA" }, { id: "eB" }] };
@@ -122,8 +130,9 @@ describe("W171 F26: Personaleinsatz des Betriebsrats ohne Personenbindung (Oberf
     expect(html).toContain(`>${kurz(M0.einheiten[1])}<`);
     for (const e of M0.einheiten.filter((x) => x.id !== E1)) expect(html).not.toContain(`>${kurz(e)}<`);
   });
+  /* W197: „ALLE“ ist nicht mehr „nicht eindeutig“ (Betreiber, F32-Wortlaut); dafür "" als dritter unklarer Fall. ALLE: w197-b4-alle.test.js. */
   it("nicht eindeutig: verständlicher Hinweis statt einer leeren Tabelle", () => {
-    for (const einheit of [undefined, "ALLE", FREMD_E]) {
+    for (const einheit of [undefined, "", FREMD_E]) {
       const html = zeige({ einheit });
       expect(html, String(einheit)).toContain(GELTUNG_UNKLAR_TEXT);
       expect(html).not.toContain("<table");
@@ -134,7 +143,7 @@ describe("W171 F26: Personaleinsatz des Betriebsrats ohne Personenbindung (Oberf
      auch nicht über plan.view.all oder einen Bereich „ALLE“ der Sitzungsperson. */
   it("nicht eindeutig: die Einheitenauswahl bietet keine Einheit an (keine Erweiterung im unklaren Fall)", () => {
     const kurz = (e) => e.name.replace(M0.einheitLabel, "").trim() || e.name;
-    for (const einheit of [undefined, "ALLE", FREMD_E]) {
+    for (const einheit of [undefined, "", FREMD_E]) {   // W197: „ALLE“ eigener Fall (alle Einheiten), w197-b4-alle.test.js
       const m = sicht({ rolle: "betriebsrat", person: null, einheit }).mandanten[0];
       expect(m.sichtGeltung, String(einheit)).toEqual({ einheit: null });
       const person = { ...m.personen.find((p) => p.id === BR.id), bereich: "ALLE" };

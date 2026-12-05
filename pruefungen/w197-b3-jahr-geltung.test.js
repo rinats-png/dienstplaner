@@ -72,10 +72,13 @@ describe("W197 B3: Jahresansicht des Betriebsrats nach dem Geltungsbereich (F26)
     for (const e of m.einheiten) { const p = nameIn(m, e.id); if (p) expect(html, e.id).not.toContain(`${p.vorname} ${p.nachname}`); }
   });
 
-  it("„ALLE“ ist wie in F26 keine Einräumung einer Einheit: Hinweis", () => {
+  /* W197 (Opus „ja nach X“, Betreiber F32-Wortlaut): „ALLE“ ist eine betriebsweite Einräumung — alle Einheiten, kein Hinweis. */
+  it("„ALLE“: betriebsweit eingeräumt — alle Einheiten wählbar, kein Hinweis", () => {
     const { m, sitz } = sichtBR(false, "ALLE");
-    expect(m.sichtGeltung).toEqual({ einheit: null });
-    expect(jahr(sitz)).toContain(GELTUNG_UNKLAR_JAHR_TEXT);
+    expect(m.sichtGeltung).toEqual({ einheit: "ALLE" });
+    const html = jahr(sitz);
+    expect(html).not.toContain(GELTUNG_UNKLAR_JAHR_TEXT);
+    for (const e of m.einheiten) expect(knoepfe(html).has(label(m, e)), e.id).toBe(true);
   });
 
   it("derselbe Hinweis wie im Personaleinsatz, nur mit dem Namen der Ansicht", () => {
