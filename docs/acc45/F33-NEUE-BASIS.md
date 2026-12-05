@@ -315,7 +315,7 @@ W180 bzw. W197 ersetzt. Die sechs Tour-Blätter (B4) stehen ab Lauf 5 nicht mehr
 | betriebsrat | Blatt | meine›Krank melden | −1 / +1 / ~0 | bewusst | 33abc8f3 2026-11-11 RB-2: Krankmeldung in zwei Stufen (vorläufig Schichtverantwortung, end |
 | betriebsrat | Blatt | meine›Wunschdienste | −33 / +37 / ~0 | bewusst (W180) | W103 f402c35d, W4 85c23284 |
 | betriebsrat | Blatt | start›Krank melden Krankmeldung erfassen | −0 / +1 / ~0 | neues Blatt (Text) | Dialog, Schlüssel aus dem heutigen Knopfnamen (umbenannt bzw. neu erreichbar); Inhalt Text des Dialogs, keine Personendaten über die Rechte hinaus (Schritt 4b) |
-| betriebsrat | Blatt | suche›heute | −3 / +1 / ~0 | Text (bewusst) + H1 | Satz mit „Notizen“ entfällt bewusst (33e1cc1d 2026-10-18 Mitarbeiter-Self-Service); „Nur zur Ansicht. Einteilungen ändert die Planung.“ statt des Ziehen-Satzes (H1, W197 0bd4be6b) |
+| betriebsrat | Blatt | suche›heute | −3 / +1 / ~0 | Text (bewusst) + H1 | Satz mit „Notizen“ entfällt bewusst (Knopf an `plan.edit.unit` gebunden, 33e1cc1d); „Nur zur Ansicht. Einteilungen ändert die Planung.“ statt des Ziehen-Satzes (H1, W197 0bd4be6b) |
 | betriebsrat | Blatt | wuensche›Oktober | −1 / +0 / ~0 | Blatt weg (umbenannt) | siehe Schritt 4a |
 | betriebsrat | Navigation | — | −1 / +0 / ~0 | bewusst | Zähler zählt kritische Befunde; alle 654 waren „Ruhepause zu kurz“ aus Ist-Zeiten. Ist-Zeiten nur für die eigene Person, nie Plan als Ersatz: ec769737 |
 | mitarbeiter | Ansicht | anliegen | −2 / +2 / ~0 | bewusst | Oktober nicht freigegeben: Entwürfe gehen nicht an Beschäftigte (WP-23 4af22765, 6baeeca5); personTag meldet quelle „entwurf“ ohne Dienst |
@@ -365,7 +365,7 @@ Was übrig blieb, wurde einzeln gelesen.
 | Telefon: Tagesknöpfe Oktober/November | Mitarbeiter | Wochenansicht mit „nächste/vorige Woche“ | W8 acfe7e40 |
 | Blatt `kopf›Mitteilungen` | Mitarbeiter | Unter „Mehr“: „Mitteilungen keine neuen“ | W8 4abbb774 (46 Telefon Mehr) |
 | Blatt `einstellungen›Tour beim Anmelden` | Betriebsrat (Code ohne Person) | Bewusst (B4): Ohne Personenbezug startet die Tour nicht von selbst; statt des wirkungslosen Schalters steht ein Erklärsatz, „Starten“ bleibt. Mit Person ist der Schalter unverändert da | W197 7772dbf2 |
-| Satz mit „Notizen“ im Tagesblatt `suche›heute` | Betriebsrat | Bewusst entfallen: Notizen gehören zum Self-Service der Person; der rein lesende BR-Code hat keine | 33e1cc1d 2026-10-18 „Mitarbeiter-Self-Service im Frontend korrekt anbinden“ |
+| Satz mit „Notizen“ im Tagesblatt `suche›heute` | Betriebsrat | Bewusst entfallen: Der Notizen-Knopf ist an `plan.edit.unit` gebunden („Tagesnotizen sind Planungswissen“, `src/ansichten/tagesdetail.jsx:75-76`); der rein lesende BR-Code hat dieses Recht nicht | 33e1cc1d 2026-10-18 „Mitarbeiter-Self-Service im Frontend korrekt anbinden“ |
 | Personen in der Jahresansicht | Betriebsrat (Code ohne Person) | Regel F26: eingeräumte Einheit oder Hinweis (B3 behoben) | 0bd4be6b |
 
 Ergebnis: Keine Funktion fehlt. Alles andere ist umbenannt, verlegt oder eine beschlossene
