@@ -12,6 +12,11 @@
    9  Sicherung anlegen: Die Momentaufnahme fiel mitten in einen
       Schreibvorgang und bildete einen Stand ab, den es nie gab.
 
+   W142 (docs/acc45/STEMPEL-SCHALTER-VORLAGE.md (b)): Mit CENTRIC_STEMPEL_SEGMENTWEISE=true liest der Stempel nur Kern
+   und die Monate seines Fensters; die beschädigte Scherbe eines fremden Monats sieht er nicht. Soll dann: 200, die
+   Datei bleibt unverändert, und das milde Lesen (Öffnen des Raums) zählt die Lücke als „unlesbar" (/gesund). Dieselbe
+   Datei läuft mit Schalter an über pruefungen/w142-lesefehler-schalter-an.test.js.
+
    Der Eingriff sitzt in der Ablage (vi.mock unten): Ein Verzeichnis kann
    einen Lesefehler melden, ein Schreibvorgang kann vorher warten oder
    scheitern.
@@ -50,6 +55,7 @@ const GESTERN = berlin(new Date(Date.now() - 24 * 3600 * 1000));
 /* Ein Monat, der weder heute noch gestern ist — dort liegt die Scherbe,
    die beschädigt wird. */
 const FREMD = "2025-03";
+const SEGMENTWEISE = process.env.CENTRIC_STEMPEL_SEGMENTWEISE === "true";
 let wurzel, laden, daten, sitzungAnlegen, B;
 
 let nr = 0;
@@ -114,8 +120,30 @@ describe("1 — beschädigte Scherbe: kein Schreibweg löscht sie", () => {
     const t = await sitzungFuer(RAUM, "a2");
     const datei = await beschaedigen(RAUM);
     const a = await anfrage("/api/stempeln", { token: t, rumpf: { datum: HEUTE, art: "start" } });
-    expect(a.status, JSON.stringify(a)).toBe(503);
-    expect(a.ok).not.toBe(true);
+    if (SEGMENTWEISE) {
+      /* Begründetes Soll (Vorlage (b)): nichts geht verloren, nichts Falsches wird geschrieben — der Segmentweg
+         schreibt nur Kern und berührte Scherben. */
+      expect(a.status, JSON.stringify(a)).toBe(200);
+      expect(a.ok).toBe(true);
+    } else {
+      expect(a.status, JSON.stringify(a)).toBe(503);
+      expect(a.ok).not.toBe(true);
+    }
+    expect(await readFile(datei, "utf8")).toBe("{kaputt");
+  });
+
+  it("W142: das milde Lesen zählt die beschädigte Scherbe als „unlesbar“ (/gesund), Ergebnis wie bisher", async () => {
+    const RAUM = "lese-mild";
+    await raumAnlegen(RAUM);
+    const datei = await beschaedigen(RAUM);
+    const Z = await import("../server/lib/gesund-zaehler.mjs");
+    Z.zaehlungLeeren();
+    /* Mildes Lesen (Sitzung, Kalender, Zustellung …): Lücke statt Abbruch wie bisher — jetzt aber gezählt. */
+    const g = await B.bestandLesen(laden(), RAUM);
+    const m = g.bestand.mandanten[0];
+    expect(m.abweichungen[`a1|${FREMD}-10`]).toBeUndefined();                // die Lücke
+    expect(m.abweichungen[`a1|${GESTERN}`]).toBe("F");                       // der Rest ist da
+    expect(Z.zaehlung().unlesbar, JSON.stringify(Z.zaehlung())).toBe(1);
     expect(await readFile(datei, "utf8")).toBe("{kaputt");
   });
 

@@ -100,6 +100,8 @@ Die Detailansicht von /gesund ist nur per `docker exec` erreichbar; nach außen 
 ## 8. Ein Raum antwortet mit 503 „nicht vollständig lesbar“ (`BESTAND_UNLESBAR`)
 
 - **Erkennen:** Betroffene melden 503 beim Öffnen/Speichern; andere Räume arbeiten; Zähler `unlesbar`.
+  Mit `CENTRIC_STEMPEL_SEGMENTWEISE` stempelt der Raum weiter. Erkennen über Zähler `unlesbar`, nicht über 503
+  (auch das milde Lesen zählt eine übergangene Scherbe).
 - **Sofort:** Nichts im Raum erzwingen. Das 503 ist Absicht (ein Bestand mit Lücke würde beim Speichern Daten löschen).
 - **Diagnose und Behebung:** [BETRIEB-SICHERUNG.md](BETRIEB-SICHERUNG.md) §4a — `ablage-pruefen.mjs` im Bild des
   Dienstes, nie als root; Entscheidung nach [RESTORE-ANLEITUNG.md](RESTORE-ANLEITUNG.md).

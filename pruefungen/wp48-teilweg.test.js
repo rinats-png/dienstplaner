@@ -663,6 +663,44 @@ describe("Epoche, Idempotenz, Schalter, Rollen, Form", { timeout: 300000 }, () =
     expect(nach.stand).toBe(vorher.stand);
     expect(vergleichbar(nach.bestand)).toEqual(vergleichbar(vorher.bestand));
   });
+
+  /* W148 (Mutant T4): Die Kalendertagsprüfung im Zellschlüssel ist für Beschäftigte die einzige Prüfung — ohne sie
+     nahm der Teilweg eine eigene Ist-Zeit am 30.02. oder im Monat 13 an (200, geschrieben). Für Leitung fängt eine
+     spätere Schicht dasselbe mit UNGUELTIGER_KALENDERTAG; hier gilt die frühe Formprüfung (TEILE_UNGUELTIG). */
+  it("W148: ungültiger Kalendertag im Zellschlüssel → 422 TEILE_UNGUELTIG, auch für die eigene Ist-Zeit Beschäftigter, nichts geschrieben", async () => {
+    const { raum, token } = await neuerRaum({ rollen: ["LT", "MA"] });
+    const vorher = await gespeichert(raum);
+    for (const [rolle, person] of [["MA", "m0"], ["LT", "a1"]]) {
+      const g = await anfrage("/api/bestand", { token: token[rolle] });
+      for (const tagK of ["2026-02-30", "2026-13-05", "2026-00-10", "2026-04-31"]) {
+        const t = await teile(token[rolle], { format: 1, epoche: g.teile.epoche,
+          zellen: [{ feld: "erfassung", k: `${person}|${tagK}`, alt: null, neu: { start: "06:00", ende: "14:00" } }] });
+        expect([t.status, t.code], `${rolle} ${tagK}: ${JSON.stringify(t).slice(0, 200)}`).toEqual([422, "TEILE_UNGUELTIG"]);
+      }
+    }
+    const nach = await gespeichert(raum);
+    expect(nach.stand).toBe(vorher.stand);
+    expect(vergleichbar(nach.bestand)).toEqual(vergleichbar(vorher.bestand));
+  });
+
+  /* W148 (Mutant T15): Über den Handler ist der Tiefendeckel in teileFormFehler deckungsgleich mit dem des Eingangs
+     (rumpftiefe.mjs, ebenfalls 64, 400 vor jeder Prüfung) — dort unbeobachtbar. Die exportierte Formprüfung verspricht
+     ihn aber selbst („vor jeder Rekursion“): direkt aufgerufen, Grenze genau wie am Eingang. */
+  it("W148: teileFormFehler begrenzt die Tiefe selbst — 64 Ebenen gehen, 65 nicht, wie der Eingang", async () => {
+    const TW = await import("../server/lib/teilweg.mjs");
+    const RT = await import("../server/lib/rumpftiefe.mjs");
+    const sitzung = { rolle: "leitung", person: "l1" };
+    /* Rumpf mit insgesamt n Ebenen: { zellen: [ { neu: [[…]] } ] } — Rumpf, Liste und Zelle sind drei. */
+    const rumpf = (n) => { let x = []; for (let i = 0; i < n - 4; i++) x = [x];
+      return { format: 1, epoche: "0123abcd", zellen: [{ feld: "abweichungen", k: "a1|2026-11-02", alt: null, neu: x }] }; };
+    const tief = (r) => (TW.teileFormFehler(r, sitzung) || {}).grund === "Die Änderung ist zu tief verschachtelt.";
+    expect(RT.zuTief(rumpf(64))).toBe(false);
+    expect(RT.zuTief(rumpf(65))).toBe(true);
+    expect(tief(rumpf(64))).toBe(false);
+    expect(TW.teileFormFehler(rumpf(65), sitzung)).toEqual({ status: 422, code: "TEILE_UNGUELTIG", grund: "Die Änderung ist zu tief verschachtelt." });
+    expect(() => TW.teileFormFehler(rumpf(200000), sitzung)).not.toThrow();      // kein Stapelüberlauf
+    expect(tief(rumpf(200000))).toBe(true);
+  });
 });
 
 describe("Befund §7: gespeicherte abgeleitete Personenfelder (Altinhalt)", { timeout: 300000 }, () => {

@@ -400,7 +400,13 @@ async function lesen(store, raum, streng, opt = {}) {
      aber nur bei einer einzelnen Scherbe oder ihrem Verzeichnis. */
   const versuch = async (was, arbeit, ersatz) => {
     try { return await arbeit(); }
-    catch (e) { if (streng) throw unlesbar(raum, was, e); return ersatz; }
+    catch (e) {
+      if (streng) throw unlesbar(raum, was, e);
+      /* W142 (STEMPEL-SCHALTER-VORLAGE (b)): Auch die übergangene Lücke zählt für /gesund (ohne Raumnamen) — sonst
+         bliebe eine beschädigte Scherbe unbemerkt, solange nur der Segmentweg (Stempel) schreibt. */
+      ereignis("unlesbar");
+      return ersatz;
+    }
   };
   /* Journal, Kern und Altbestand sind in beiden Arten kritisch: Ein Fehler
      beim Lesen heißt „unbekannt", nie „nicht da". Bis November 2026 machte
