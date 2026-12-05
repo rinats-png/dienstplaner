@@ -111,9 +111,11 @@ export function abweichungVomPlan(m, person, datum, eintrag) {
  * @param {Date} jetzt
  * @param {string} id  Kennung des Antrags
  * @param {string} [heute]
+ * @param {{selbstKlaerung?: boolean, klaerungBis?: string}} [opt]  W193 (F12 C, nur mit Schalter vom Server gesetzt): keine andere
+ *   Person darf die Selbstauskunft entscheiden — Klärungsfall mit Frist (wie ein Korrekturantrag in eigener Sache)
  * @returns {{status: number, grund: string, art?: string} | {mandant: object, eintrag: object, antrag: object}}
  */
-export function selbstauskunftStellen(m, person, von, datum, wert, jetzt, id, heute = heuteBerlin(jetzt)) {
+export function selbstauskunftStellen(m, person, von, datum, wert, jetzt, id, heute = heuteBerlin(jetzt), opt = {}) {
   const u = selbstauskunftPruefen(m, person, String(datum), { ...(objekt(wert) ? wert : {}), bestaetigt: true }, heute);
   if (u.grund) return { status: 422, grund: u.grund };
   const k = `${person.id}|${datum}`;
@@ -140,6 +142,8 @@ export function selbstauskunftStellen(m, person, von, datum, wert, jetzt, id, he
     stempel: "keiner",
     entschieden: null,
     ...(verlauf.length ? { verlauf } : {}),
+    ...(opt && opt.selbstKlaerung === true ? { selbstKlaerung: true } : {}),
+    ...(opt && opt.selbstKlaerung === true && typeof opt.klaerungBis === "string" ? { klaerungBis: opt.klaerungBis } : {}),
   };
   const eintrag = { start: null, ende: null, bestaetigt: false, selbstauskunft: antrag };
   return { antrag, eintrag, mandant: { ...m, erfassung: { ...(m.erfassung || {}), [k]: eintrag } } };
@@ -152,7 +156,7 @@ export function selbstauskunftStellen(m, person, von, datum, wert, jetzt, id, he
  * @param {{personId: (string|number), datum: string, antragId: string, entscheidung: string, begruendung?: string}} r
  * @param {{personId: (string|number|null), name?: (string|null), rolle?: (string|null)}} durch
  * @param {Date} jetzt
- * @param {{gleicheIdentitaet?: boolean, betreiberFreigabe?: {grund: string, notweg?: string}}} [opt]  W67: entscheidende und antragstellende Person sind dieselbe (Personalnummer,
+ * @param {{gleicheIdentitaet?: boolean, betreiberFreigabe?: {grund: string, notweg?: string}, nachklaerung?: {grund: string}}} [opt]  W67: entscheidende und antragstellende Person sind dieselbe (Personalnummer,
  *   vom Aufrufer geprüft) — Vier-Augen-Sperre wie bei gleicher Kennung; Zurückziehen bleibt an die Kennung gebunden.
  * @returns {{status: number, grund: string, art?: string} | {mandant: object, eintrag: object, antrag: object,
  *   hinweise: Array<{code: string, text: string}>}}
@@ -186,7 +190,9 @@ export function selbstauskunftEntscheiden(m, r, durch, jetzt, opt = {}) {
     ? { betreiberFreigabe: { grund: opt.betreiberFreigabe.grund,
       /* W193: Notweg Datenrettung (nur mit Schalter vom Server gesetzt) */
       ...(typeof opt.betreiberFreigabe.notweg === "string" ? { notweg: opt.betreiberFreigabe.notweg } : {}) } } : {};
-  const entschieden = { durch: wer(durch), wann: jetzt.toISOString(), ...(begruendung ? { begruendung } : {}), ...betreiber };
+  const entschieden = { durch: wer(durch), wann: jetzt.toISOString(), ...(begruendung ? { begruendung } : {}), ...betreiber,
+    /* W193: nachträglicher Klärungsweg nach Fristende (nur mit Schalter vom Server gesetzt) */
+    ...(objekt(opt.nachklaerung) && entscheidung !== "zurueckgezogen" ? { nachklaerung: { grund: String(opt.nachklaerung.grund) } } : {}) };
   const neuSa = { ...sa, status: entscheidung, entschieden };
   if (entscheidung !== "genehmigt") {
     const eintrag = { start: null, ende: null, bestaetigt: false, selbstauskunft: neuSa };

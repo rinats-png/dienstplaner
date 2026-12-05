@@ -3962,9 +3962,13 @@ async function behandeln(req, context, ctx) {
         }
         /* WP-15: Die Selbstauskunft ist ein ANTRAG (lib/selbstauskunft.mjs): Abweichung und Stempelabgleich
            rechnet der Server; Ist wird sie erst durch die Freigabe (POST /api/selbstauskunft-entscheiden). */
+        /* W193 Nacharbeit (Lücke 4, nur mit Schalter): Selbstauskunft in eigener Sache ohne andere entscheidende Person —
+           Klärungsfall mit Frist wie ein Korrekturantrag (Prüffall statt Sackgasse); zur Bestätigung durch den Betreiber. */
+        const fristZ = klaerungsfristAn() && /^\d{4}-\d{2}-\d{2}$/.test(String(datum ?? ""))
+          && (await klaerungNoetig(store, mZ, personZ.id, heuteBerlin(), s.bestand)) ? klaerungFristMonat(String(datum)) : null;
         const rZ = selbstauskunftStellen(mZ, personZ, { personId: personZ.id, name: s.name || null, rolle: s.rolle }, String(datum),
           { start, ende, grund, ...(pause === undefined || pause === null || pause === "" ? {} : { pause }) },
-          new Date(), `sa-${randomBytes(6).toString("hex")}`);
+          new Date(), `sa-${randomBytes(6).toString("hex")}`, heuteBerlin(), fristZ ? { selbstKlaerung: true, klaerungBis: fristZ } : {});
         if ("status" in rZ) {
           await protokoll("schreiben", kZ, "abgewiesen", `Zeit bestätigen: ${rZ.art ? rZ.art : rZ.status === 409 ? "schon erfasst" : spurGrund(rZ.grund)}`, { ...wer, tag: datum });
           return antwort({ fehler: rZ.grund, ...(rZ.art ? { code: rZ.art } : {}) }, rZ.status);
@@ -3978,7 +3982,8 @@ async function behandeln(req, context, ctx) {
         }
         /* Spur ohne Zeiten und ohne Abweichungsangaben (Betreiber liest sie, WP-14b M1). */
         await protokoll("schreiben", kZ, "erfolg", `Selbstauskunft Zeiten`, { ...wer, tag: datum });
-        return antwort({ ok: true, datum, antrag: rZ.antrag, eintrag: rZ.eintrag, etag: ergZ.stand || null });
+        return antwort({ ok: true, datum, antrag: rZ.antrag, eintrag: rZ.eintrag, etag: ergZ.stand || null,
+          ...(fristZ ? { hinweis: KLAERUNGSFRIST_HINWEIS_ANTRAG(fristZ) } : {}) });
       });
     }
 
@@ -4024,9 +4029,30 @@ async function behandeln(req, context, ctx) {
           await protokoll("schreiben", kS, "abgewiesen", `Selbstauskunft entscheiden: ${ENTSCHEIDENDE_NEU}`, wer);
           return antwort({ fehler: neuS.grund, code: neuS.code }, neuS.status);
         }
+        /* W193 Nacharbeit (Lücke 4, nur mit Schalter): nach Ende der Klärungsfrist wie beim Korrekturantrag nur der
+           nachträgliche Klärungsweg mit Begründung; Zurückziehen bleibt; kein Zeitablauf entscheidet. */
+        let nachklaerungS = null;
+        if (klaerungsfristAn() && entscheidungS !== "zurueckgezogen") {
+          const eS = (mS.erfassung || {})[`${rumpf && rumpf.personId}|${rumpf && rumpf.datum}`];
+          const saS = eS && typeof eS === "object" && eS.selbstauskunft && eS.selbstauskunft.id === (rumpf && rumpf.antragId) ? eS.selbstauskunft : null;
+          const fS = saS ? klaerungsfristStand(mS, saS, String(rumpf.datum)) : null;
+          if (fS && fS.abgelaufen) {
+            const nk = rumpf && typeof rumpf.nachklaerung === "string" ? rumpf.nachklaerung.trim() : "";
+            if (!nk) {
+              await protokoll("schreiben", kS, "abgewiesen", `Selbstauskunft entscheiden: ${KLAERUNGSFRIST_ABGELAUFEN}`, wer);
+              return antwort({ fehler: `Die Klärungsfrist dieser Selbstauskunft ist abgelaufen (Abschluss von ${fS.bis}). Entscheiden lässt sie sich nur noch `
+                + "über den nachträglichen Klärungsweg mit Begründung.", code: KLAERUNGSFRIST_ABGELAUFEN }, 409);
+            }
+            if (nk.length < NACHKLAERUNG_GRUND.min || nk.length > NACHKLAERUNG_GRUND.max) {
+              await protokoll("schreiben", kS, "abgewiesen", "Selbstauskunft entscheiden: Nachklärung ohne Begründung", wer);
+              return antwort({ fehler: `Die nachträgliche Klärung braucht eine Begründung (${NACHKLAERUNG_GRUND.min}–${NACHKLAERUNG_GRUND.max} Zeichen).` }, 422);
+            }
+            nachklaerungS = { grund: nk };
+          }
+        }
         /* W67 (zweite Opus-Nachprüfung R9): Vier-Augen auch gegen eine Zweitidentität (gleiche Personalnummer). */
         const r = selbstauskunftEntscheiden(mS, rumpf || {}, { personId: s.person, name: s.name || null, rolle: s.rolle }, new Date(),
-          { gleicheIdentitaet: gleicheIdentitaet(mS, s.person ?? null, rumpf && rumpf.personId) });
+          { gleicheIdentitaet: gleicheIdentitaet(mS, s.person ?? null, rumpf && rumpf.personId), ...(nachklaerungS ? { nachklaerung: nachklaerungS } : {}) });
         if ("status" in r) {
           await protokoll("schreiben", kS, "abgewiesen", `Selbstauskunft entscheiden: ${spurGrund(r.grund)}`, wer);
           return antwort({ fehler: r.grund, ...(r.art ? { code: r.art } : {}) }, r.status);
@@ -4039,7 +4065,7 @@ async function behandeln(req, context, ctx) {
           return antwort({ fehler: "Gerade wurde gleichzeitig gespeichert. Bitte noch einmal versuchen." }, 409);
         }
         /* Wie beim Korrekturantrag (WP-14b M1): keine Person, kein Tag, keine Zeiten, keine Hinweiskennungen. */
-        await protokoll("schreiben", kS, "erfolg", `Selbstauskunft ${r.antrag.id}: ${r.antrag.status}${spurHinweise(r.hinweise)}`, wer);
+        await protokoll("schreiben", kS, "erfolg", `Selbstauskunft ${r.antrag.id}: ${r.antrag.status}${nachklaerungS ? " · nachträgliche Klärung" : ""}${spurHinweise(r.hinweise)}`, wer);
         return antwort({ ok: true, antrag: r.antrag, eintrag: r.eintrag, hinweise: r.hinweise || [], etag: ergS.stand || null });
       });
     }

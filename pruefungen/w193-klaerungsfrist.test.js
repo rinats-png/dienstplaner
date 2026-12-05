@@ -15,6 +15,9 @@
    K6  keine Genehmigung durch Zeitablauf: nach drei Monatsabschlüssen bleibt der Antrag offen, Ist = Original;
        gewöhnlicher Weg 409 KLAERUNGSFRIST_ABGELAUFEN; nachträglicher Klärungsweg mit Begründung (andere, alte Person) geht.
    K7  rein: Fristrechnung, Zählung je Monat, Lohnhinweis; daten.mjs hängt den Hinweis an Lohnexport und Lohnfreigabe.
+   S   Selbstauskunft in eigener Sache (Nacharbeit Lücke 4, zur Bestätigung durch den Betreiber): ohne Schalter sperrt sie den
+       Abschluss wie bisher (O4); mit Schalter wie C — Prüffall mit Frist statt Sackgasse, Notweg nur Vermerk, nach Fristende
+       nur der nachträgliche Klärungsweg (S1–S3).
    Nur erfundene Daten, Wegwerfablage im Temp-Verzeichnis.
    ========================================================================== */
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
@@ -25,7 +28,7 @@ import { klaerungsfristStand, klaerungenImMonat, klaerungFristMonat, abschluesse
   NOTWEG_GRUND } from "../server/lib/korrektur-klaerungsfrist.mjs";
 
 const WIRT = "127.0.0.1:3000";
-const RO = "w193-ohne", RK = "w193-mit", RZ = "w193-zweit", RD = "w193-defekt";
+const RO = "w193-ohne", RK = "w193-mit", RZ = "w193-zweit", RD = "w193-defekt", RS = "w193-auskunft";
 const T0 = Date.UTC(2026, 11, 4, 9, 0, 0);
 let wurzel, zustand, laden, daten, B, S, K, ZF, BZ, sitzungAnlegen;
 let nr = 0, jetzt = T0;
@@ -127,6 +130,10 @@ beforeAll(async () => {
   /* RZ: l8 ist eine zweite Identität von l9 (gleiche Personalnummer), alt und mit Zugang. */
   await B.bestandSchreiben(laden(), RZ, { version: 9, mandanten: [betrieb(["l9", "l8", "a9"])] }, { durch: "Pruefung" });
   await zugangAnlegen(RZ, "l8");
+  /* RS: geplante Dienste ohne Stempel für die Selbstauskunft von l9 (24.11. ohne, 25.11. mit Schalter). */
+  const bs = betrieb(["l9", "a9"]);
+  bs.abweichungen = { "l9|2026-11-24": "F", "l9|2026-11-25": "F" };
+  await B.bestandSchreiben(laden(), RS, { version: 9, mandanten: [bs] }, { durch: "Pruefung" });
 }, 60000);
 afterAll(async () => {
   delete process.env[SCHALTER];
@@ -160,6 +167,20 @@ describe("O ohne Schalter: wie vorher (W78 F4)", { timeout: 120000 }, () => {
     expect([r.status, r.code], r.roh).toEqual([409, "ABSCHLUSS_PRUEFFAELLE"]);
     expect(r.fehler).toMatch(/genehmigen kann nur der Betreiber/);
     expect(r.fehler).not.toMatch(/Klärungsfrist/);
+  });
+});
+
+describe("O4 Selbstauskunft ohne Schalter", { timeout: 120000 }, () => {
+  it("O4 Selbstauskunft in eigener Sache: kein Klärungsfall, sperrt den Abschluss wie bisher", async () => {
+    const t = await token(RS, "l9");
+    const r = await anfrage("zeit-bestaetigen", { token: t, rumpf: { datum: "2026-11-24", start: null, ende: null, grund: "" } });
+    expect(r.status, r.roh).toBe(200);
+    expect(r.antrag).not.toHaveProperty("selbstKlaerung");
+    expect(r).not.toHaveProperty("hinweis");
+    const ab = await anfrage("monatsabschluss", { token: t, rumpf: { aktion: "abschliessen", monat: "2026-11", trotzPrueffaellen: true } });
+    expect([ab.status, ab.code, ab.offen && ab.offen.antraege], ab.roh).toEqual([409, "ABSCHLUSS_ANTRAEGE_OFFEN", 1]);
+    const z = await anfrage("selbstauskunft-entscheiden", { token: t, rumpf: { personId: "l9", datum: "2026-11-24", antragId: r.antrag.id, entscheidung: "zurueckgezogen" } });
+    expect(z.status, z.roh).toBe(200);
   });
 });
 
@@ -337,6 +358,77 @@ describe("K mit Schalter: Variante C", { timeout: 180000 }, () => {
   });
 });
 
+describe("S Selbstauskunft in eigener Sache mit Schalter (wie C)", { timeout: 180000 }, () => {
+  let sa;
+  it("S1 Selbstauskunft: Klärungsfall mit Frist und Hinweis; Abschluss mit Prüffall statt Sperre", async () => {
+    await mitSchalter(async () => {
+      const t = await token(RS, "l9");
+      const r = await anfrage("zeit-bestaetigen", { token: t, rumpf: { datum: "2026-11-25", start: null, ende: null, grund: "" } });
+      expect(r.status, r.roh).toBe(200);
+      expect(r.antrag).toMatchObject({ status: "offen", selbstKlaerung: true, klaerungBis: "2027-01" });
+      expect(r.hinweis).toMatch(/Originalwert/);
+      expect(r.hinweis).toMatch(/Januar 2027/);
+      sa = r.antrag.id;
+      expect((await mandant(RS)).erfassung["l9|2026-11-25"]).toMatchObject({ start: null, ende: null, bestaetigt: false });
+    });
+  });
+  it("S2 Notweg: ohne Kriterium 409; mit Auftrag der Leitung nur Vermerk — die Selbstauskunft bleibt offen und wird nicht Ist", async () => {
+    await mitSchalter(async () => {
+      const { t, code } = await betreiberMitFaktor(RS);
+      const rumpf = { mandantId: "m1", personId: "l9", datum: "2026-11-25", antragId: sa, notweg: "datenrettung", grund: GRUND_NOT };
+      const ohne = await anfrage("/api/korrektur-betreiberfreigabe", { token: t, rumpf: { ...rumpf, zweifaktor: code() } });
+      expect([ohne.status, ohne.code], ohne.roh).toEqual([409, "NOTWEG_OHNE_KRITERIUM"]);
+      const au = await anfrage("/api/korrektur-datenrettungsauftrag", { token: await token(RS, "l9"),
+        rumpf: { art: "selbstauskunft", personId: "l9", datum: "2026-11-25", antragId: sa, grund: GRUND_AUFTRAG } });
+      expect(au.status, au.roh).toBe(200);
+      const not = await anfrage("/api/korrektur-betreiberfreigabe", { token: t, rumpf: { ...rumpf, zweifaktor: code() } });
+      expect(not.status, not.roh).toBe(200);
+      expect(not.antrag).toMatchObject({ status: "offen", entschieden: null, datenrettung: { kriterium: "auftrag" } });
+      expect((await mandant(RS)).erfassung["l9|2026-11-25"]).toMatchObject({ start: null, ende: null, bestaetigt: false });
+      /* Abschluss: Prüffall (kein ABSCHLUSS_ANTRAEGE_OFFEN), mit trotzPrueffaellen möglich */
+      const tl = await token(RS, "l9");
+      const ab = await anfrage("monatsabschluss", { token: tl, rumpf: { aktion: "abschliessen", monat: "2026-11" } });
+      expect([ab.status, ab.code], ab.roh).toEqual([409, "ABSCHLUSS_PRUEFFAELLE"]);
+      expect([ab.offen.antraege, ab.offen.selbstKlaerungen]).toEqual([0, 1]);
+      expect(ab.fehler).toMatch(/Klärungsfrist/);
+      const ok = await anfrage("monatsabschluss", { token: tl, rumpf: { aktion: "abschliessen", monat: "2026-11", trotzPrueffaellen: true } });
+      expect(ok.status, ok.roh).toBe(200);
+    });
+  });
+  it("S3 nach drei Abschlüssen: offen, nicht Ist; gewöhnlicher Weg 409, nachträgliche Klärung durch eine andere Person geht", async () => {
+    await mitSchalter(async () => {
+      setzeZeit(Date.UTC(2027, 1, 10, 9, 0, 0));
+      for (const monat of ["2026-12", "2027-01"]) {
+        const r = await anfrage("monatsabschluss", { token: await token(RS, "l9"), rumpf: { aktion: "abschliessen", monat, trotzPrueffaellen: true } });
+        expect(r.status, `${monat} ${r.roh}`).toBe(200);
+      }
+      let m = await mandant(RS);
+      expect(m.erfassung["l9|2026-11-25"]).toMatchObject({ bestaetigt: false, selbstauskunft: { status: "offen" } });
+      expect(klaerungsfristStand(m, m.erfassung["l9|2026-11-25"].selbstauskunft, "2026-11-25")).toMatchObject({ abgelaufen: true });
+      const w = await anfrage("monatsabschluss", { token: await token(RS, "l9"), rumpf: { aktion: "wiederoeffnen", monat: "2026-11", grund: "Nachträgliche Klärung der Selbstauskunft" } });
+      expect(w.status, w.roh).toBe(200);
+      const roh = await B.bestandLesen(laden(), RS);
+      roh.bestand.mandanten[0].personen.push(person("p30"));
+      await B.bestandSchreiben(laden(), RS, roh.bestand, { durch: "Pruefung" });
+      await zugangAnlegen(RS, "p30");
+      const p = await token(RS, "p30");
+      const rumpf = { personId: "l9", datum: "2026-11-25", antragId: sa, entscheidung: "genehmigt" };
+      const gew = await anfrage("selbstauskunft-entscheiden", { token: p, rumpf });
+      expect([gew.status, gew.code], gew.roh).toEqual([409, "KLAERUNGSFRIST_ABGELAUFEN"]);
+      const kurz = await anfrage("selbstauskunft-entscheiden", { token: p, rumpf: { ...rumpf, nachklaerung: "zu kurz" } });
+      expect(kurz.status, kurz.roh).toBe(422);
+      const selbst = await anfrage("selbstauskunft-entscheiden", { token: await token(RS, "l9"), rumpf: { ...rumpf, nachklaerung: GRUND_NACH } });
+      expect(selbst.status, selbst.roh).toBe(403);
+      const ok = await anfrage("selbstauskunft-entscheiden", { token: p, rumpf: { ...rumpf, nachklaerung: GRUND_NACH } });
+      expect(ok.status, ok.roh).toBe(200);
+      expect(ok.antrag).toMatchObject({ status: "genehmigt", entschieden: { nachklaerung: { grund: GRUND_NACH } } });
+      m = await mandant(RS);
+      expect(m.erfassung["l9|2026-11-25"]).toMatchObject({ bestaetigt: true, selbstauskunft: { status: "genehmigt" } });
+      setzeZeit(T0 + 7200_000);
+    });
+  });
+});
+
 describe("K7 rein: Frist, Zählung, Lohnhinweis", () => {
   const A = (extra = {}) => ({ id: "x", status: "offen", selbstKlaerung: true, ...extra });
   const zu = (monate) => ({ monatsabschluss: Object.fromEntries(monate.map(([k, offen]) => [k, offen
@@ -361,6 +453,10 @@ describe("K7 rein: Frist, Zählung, Lohnhinweis", () => {
       "l9|2026-11-20": { antraege: [A(), A({ status: "abgelehnt" })] }, "l9|2026-11-21": { antraege: [A({ selbstKlaerung: false })] },
       "l9|2026-12-01": { antraege: [A()] } } };
     expect(klaerungenImMonat(m, "2026-11")).toEqual({ offen: 1, abgelaufen: 1 });
+    const mSa = { ...m, erfassung: { "l9|2026-11-25": { start: null, ende: null, bestaetigt: false, selbstauskunft: A({ klaerungBis: "2027-01" }) },
+      "l9|2026-11-26": { start: null, ende: null, bestaetigt: false, selbstauskunft: A({ selbstKlaerung: undefined }) } } };
+    expect(klaerungenImMonat(mSa, "2026-11")).toEqual({ offen: 2, abgelaufen: 2 });
+    expect(klaerungenImMonat(mSa, "2026-11", { nurMitFrist: true })).toEqual({ offen: 1, abgelaufen: 1 });
     expect(klaerungenImMonat(m, "2026-12")).toEqual({ offen: 1, abgelaufen: 0 });
     expect(KLAERUNGSFRIST_HINWEIS_LOHN({ offen: 2, abgelaufen: 1 })).toMatch(/2 ungeklärte .*abgelaufener Klärungsfrist.*Originalwert.*nicht bestätigt/);
   });

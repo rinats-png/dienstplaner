@@ -62,7 +62,8 @@ export function klaerungsfristStand(m, antrag, datum) {
 }
 
 /**
- * Offene Anträge „offen – Klärung“ an Tagen des Monats (nur Zahlen, keine Personen): offen gesamt und davon mit abgelaufener Frist.
+ * Offene Anträge „offen – Klärung“ an Tagen des Monats (Korrekturanträge und Selbstauskünfte; nur Zahlen, keine Personen):
+ * offen gesamt und davon mit abgelaufener Frist.
  * `opt.nurMitFrist`: nur Anträge mit Frist (klaerungBis; setzt der Server nur mit Schalter) — so bleibt die Oberfläche ohne Schalter unverändert.
  * @param {any} m @param {string} monat JJJJ-MM @param {{ nurMitFrist?: boolean }} [opt]
  */
@@ -78,6 +79,16 @@ export function klaerungenImMonat(m, monat, opt = {}) {
       offen++;
       if (f.abgelaufen) abgelaufen++;
     }
+  }
+  const erf = m && objekt(m.erfassung) ? m.erfassung : {};
+  for (const k of Object.keys(erf)) {
+    const datum = k.split("|")[1] || "";
+    const sa = objekt(erf[k]) ? erf[k].selbstauskunft : null;
+    if (datum.slice(0, 7) !== monat || !objekt(sa)) continue;
+    const f = klaerungsfristStand(m, sa, datum);
+    if (!f || (opt.nurMitFrist === true && typeof sa.klaerungBis !== "string")) continue;
+    offen++;
+    if (f.abgelaufen) abgelaufen++;
   }
   return { offen, abgelaufen };
 }
@@ -95,12 +106,12 @@ export const KLAERUNGSFRIST_HINWEIS_ANTRAG = (/** @type {string} */ bis) =>
   + "Durch Zeitablauf wird nichts genehmigt.";
 /** Hinweis im Monatsabschluss (Prüffall vor dem Abschließen und im Verlauf). */
 export const KLAERUNGSFRIST_HINWEIS_ABSCHLUSS = (/** @type {number} */ n) => (n === 1
-  ? "1 Korrekturantrag in eigener Sache ist ungeklärt: Im Betrieb entscheidet ihn keine zweite Person. "
-  : `${n} Korrekturanträge in eigener Sache sind ungeklärt: Im Betrieb entscheidet sie keine zweite Person. `)
+  ? "1 Antrag in eigener Sache (Korrektur oder Selbstauskunft) ist ungeklärt: Im Betrieb entscheidet ihn keine zweite Person. "
+  : `${n} Anträge in eigener Sache (Korrektur oder Selbstauskunft) sind ungeklärt: Im Betrieb entscheidet sie keine zweite Person. `)
   + "Es zählt der Originalwert; der beantragte Wert ist nicht bestätigt und geht nicht in die Abrechnung. "
   + `Die Klärungsfrist endet mit dem ${KLAERUNGSFRIST_ABSCHLUESSE}. Monatsabschluss ab dem betroffenen Monat; danach bleibt nur der nachträgliche Klärungsweg.`;
 /** Hinweis bei Lohnexport und Lohnfreigabe. @param {{offen: number, abgelaufen: number}} k */
-export const KLAERUNGSFRIST_HINWEIS_LOHN = (k) => `Achtung: ${k.offen === 1 ? "1 ungeklärter Korrekturantrag" : `${k.offen} ungeklärte Korrekturanträge`} in eigener Sache`
+export const KLAERUNGSFRIST_HINWEIS_LOHN = (k) => `Achtung: ${k.offen === 1 ? "1 ungeklärter Antrag" : `${k.offen} ungeklärte Anträge`} in eigener Sache (Korrektur oder Selbstauskunft)`
   + `${k.abgelaufen ? ` (davon ${k.abgelaufen} mit abgelaufener Klärungsfrist)` : ""}. Abgerechnet wird der Originalwert; `
   + "die beantragten Werte sind nicht bestätigt und nicht enthalten.";
 
