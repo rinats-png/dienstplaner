@@ -347,6 +347,46 @@ async function schritteAusfuehren(store, schritte) {
   }
 }
 
+/* ---------------------------------------------------------------------------
+   W150: Scherben eines Lesens gleichzeitig lesen (docs/acc45/TEILPUT-STUFE2.md Abschnitt 8, Abhilfe 1)
+
+   Nacheinander kostete jede Scherbe eine eigene Runde der Ereignisschleife. Unter Last wartete ein anderer Betrieb
+   bei jedem Lesen Dutzende Runden, beim Teil-PUT eines kleinen Betriebs 60 bis 74. Jetzt laufen höchstens
+   SCHERBEN_LESEN.gleichzeitig Lesungen zugleich. Die Grenze hält Dateideskriptoren und den Speicher der gerade
+   geparsten Scherben klein.
+   - Das Ergebnis steht in der Reihenfolge der Liste, wie vorher.
+   - Wirft eine Lesung, beginnt keine weitere. Die laufenden werden abgewartet, es bleibt also keine offene Lesung
+     und keine unbehandelte Ablehnung. Geworfen wird der Fehler mit dem kleinsten Index, derselbe wie beim Lesen
+     nacheinander.
+   Vergleich alt (Grenze 1) gegen neu: pruefungen/w150-scherben-parallel.test.js.
+   --------------------------------------------------------------------------- */
+
+/** Höchstzahl gleichzeitiger Scherbenlesungen je Lesen. Nur für Prüfungen verstellbar (1 = nacheinander wie vor W150). */
+export const SCHERBEN_LESEN = { gleichzeitig: 6 };
+
+/**
+ * `arbeit` für jedes Element der Liste, höchstens SCHERBEN_LESEN.gleichzeitig zugleich; Ergebnisse in Listenfolge.
+ * @template T, R @param {T[]} liste @param {(x: T) => Promise<R>} arbeit @returns {Promise<R[]>}
+ */
+async function begrenztGleichzeitig(liste, arbeit) {
+  const grenze = Math.max(1, Math.floor(Number(SCHERBEN_LESEN.gleichzeitig)) || 1);
+  /** @type {any[]} */
+  const ergebnisse = new Array(liste.length);
+  let naechster = 0, fehlerIndex = -1;
+  /** @type {any} */
+  let fehler = null;
+  const arbeiter = async () => {
+    while (fehlerIndex < 0 && naechster < liste.length) {
+      const i = naechster++;
+      try { ergebnisse[i] = await arbeit(liste[i]); }
+      catch (e) { if (fehlerIndex < 0 || i < fehlerIndex) { fehlerIndex = i; fehler = e; } }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(grenze, liste.length) }, arbeiter));
+  if (fehlerIndex >= 0) throw fehler;
+  return ergebnisse;
+}
+
 /** Kern, Altbestand und Scherben so lesen, wie sie gerade auf der Platte liegen.
     mitEtag (WP-48.6): je Scherbe zusätzlich der ETag der Ablage (derselbe Inhalt wie get). */
 async function rohLesen(store, raum, versuch, kritisch, mitEtag = false, nurKern = false) {
@@ -361,16 +401,21 @@ async function rohLesen(store, raum, versuch, kritisch, mitEtag = false, nurKern
   if (kern && !nurKern) {
     const { blobs } = await versuch("Verzeichnis der Scherben",
       () => store.list({ prefix: `scherbe:${raum}:` }), { blobs: [] });
-    for (const b of blobs) {
-      let s;
+    /* W150: gleichzeitig, begrenzt; eingetragen in der Reihenfolge des Verzeichnisses wie vorher. */
+    const gelesen = await begrenztGleichzeitig(blobs, async (b) => {
       if (mitEtag) {
         const r = await versuch(`Scherbe ${b.key}`, () => store.getWithMetadata(b.key, { type: "json" }), null);
-        s = r ? r.data : null;
-        if (s && r && typeof r.etag === "string" && r.etag) etags.set(s, r.etag);
-      } else s = await versuch(`Scherbe ${b.key}`, () => store.get(b.key, { type: "json" }), null);
+        const s = r ? r.data : null;
+        return { s, etag: s && r && typeof r.etag === "string" && r.etag ? r.etag : null };
+      }
+      return { s: await versuch(`Scherbe ${b.key}`, () => store.get(b.key, { type: "json" }), null), etag: null };
+    });
+    blobs.forEach((b, i) => {
+      const { s, etag } = gelesen[i];
+      if (s && etag) etags.set(s, etag);
       if (s) scherben.set(b.key, s);
       else scherben.set(b.key, undefined);           // gelistet, aber nicht (mehr) da
-    }
+    });
   }
   return { kern, alt, scherben, etags };
 }
@@ -1229,15 +1274,13 @@ async function auswahlLesen(store, raum, waehle) {
   const gewaehlt = waehle(kernRoh.data);
   if (!Array.isArray(gewaehlt)) return null;
   const wahl = new Set(gewaehlt);
-  const liste = [];
   /* In der Reihenfolge des Verzeichnisses — wie bestandLesenStreng, damit der zusammengesetzte Betrieb dieselbe
-     Schlüsselfolge trägt wie im vollen Weg. */
-  for (const b of blobs) {
-    if (!wahl.has(scherbenKennung(raum, b.key))) continue;
+     Schlüsselfolge trägt wie im vollen Weg. W150: gleichzeitig, begrenzt; Ergebnis und erster Fehler wie nacheinander. */
+  const liste = await begrenztGleichzeitig(blobs.filter((b) => wahl.has(scherbenKennung(raum, b.key))), async (b) => {
     const s = await streng(`Scherbe ${b.key}`, () => store.get(b.key, { type: "json" }));
     if (s === undefined || s === null) throw unlesbar(raum, `Scherbe ${b.key}`, "verschwunden oder leer");
-    liste.push(s);
-  }
+    return s;
+  });
   /* W139: in Häppchen (dasselbe Ergebnis wie zusammensetzen). */
   return { bestand: await inHaeppchen(zusammensetzenSchritte(kernRoh.data, liste)), stand: String(stand), epoche,
     zeit: kernRoh.metadata?.zeit || null, durch: kernRoh.metadata?.durch || null };
