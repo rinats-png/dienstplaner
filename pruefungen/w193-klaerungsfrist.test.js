@@ -7,7 +7,9 @@
    K1  Antrag in eigener Sache: offen – Klärung mit Frist (klaerungBis), Hinweis vor dem ersten Monatsabschluss; Originalwert gilt.
    K2  keine Selbstgenehmigung, keine Zweitidentität (gleiche Personalnummer) — auch nicht nach Fristende.
    K3  Betreiberweg für gewöhnliche Fälle gesperrt (409 BETREIBERWEG_GESPERRT); Notweg „datenrettung“ nur mit Begründung
-       (≥ 40 Zeichen), zweitem Faktor, einmalig, vermerkt am Antrag und in der Spur (ohne Grund).
+       (≥ 40 Zeichen), zweitem Faktor und objektivem Kriterium (sonst 409 NOTWEG_OHNE_KRITERIUM): Auftrag der Leitung am Fall
+       (K3b, nur die Leitung setzt ihn) oder Integritätsbefund (K3c). Der Notweg genehmigt NIE: Fall bleibt offen, Ist bleibt,
+       beantragter Wert nicht übernommen; einmalig, vermerkt am Fall und in der Spur (ohne Grund).
    K4  Sichtbarkeit: Leitung sieht Original, beantragten Wert, Status offen und Frist.
    K5  Monatsabschluss: Prüffall mit Klärungsfrist-Hinweis (nicht „genehmigen kann nur der Betreiber“).
    K6  keine Genehmigung durch Zeitablauf: nach drei Monatsabschlüssen bleibt der Antrag offen, Ist = Original;
@@ -23,7 +25,7 @@ import { klaerungsfristStand, klaerungenImMonat, klaerungFristMonat, abschluesse
   NOTWEG_GRUND } from "../server/lib/korrektur-klaerungsfrist.mjs";
 
 const WIRT = "127.0.0.1:3000";
-const RO = "w193-ohne", RK = "w193-mit", RZ = "w193-zweit";
+const RO = "w193-ohne", RK = "w193-mit", RZ = "w193-zweit", RD = "w193-defekt";
 const T0 = Date.UTC(2026, 11, 4, 9, 0, 0);
 let wurzel, zustand, laden, daten, B, S, K, ZF, BZ, sitzungAnlegen;
 let nr = 0, jetzt = T0;
@@ -51,6 +53,7 @@ const IST = { start: "06:02", ende: "14:01", bestaetigt: true, grund: "" };
 const GRUND_B = "Rückfrage beim Betrieb am 04.12.: Übergabe dauerte länger (erfunden)";
 const GRUND_NOT = "Datenrettung: Stempel nach Gerätedefekt nachweislich verloren, Beleg liegt vor (erfunden)";
 const GRUND_NACH = "Nachträgliche Klärung nach Rücksprache, Dienstbuch belegt (erfunden)";
+const GRUND_AUFTRAG = "Auftrag der Leitung: Stempeldaten nach Tabletausfall prüfen und sichern (erfunden)";
 const TAGE = ["2026-11-18", "2026-11-19", "2026-11-20", "2026-11-21"];
 function betrieb(personen) {
   const ein = {}, erf = {};
@@ -120,7 +123,7 @@ beforeAll(async () => {
   ZF = await import("../server/lib/zweifaktor.mjs");
   BZ = await import("../server/lib/betreiber-zweifaktor.mjs");
   ({ sitzungAnlegen } = await import("../server/lib/sitzungen.mjs"));
-  for (const raum of [RO, RK]) await B.bestandSchreiben(laden(), raum, { version: 9, mandanten: [betrieb(["l9", "a9"])] }, { durch: "Pruefung" });
+  for (const raum of [RO, RK, RD]) await B.bestandSchreiben(laden(), raum, { version: 9, mandanten: [betrieb(["l9", "a9"])] }, { durch: "Pruefung" });
   /* RZ: l8 ist eine zweite Identität von l9 (gleiche Personalnummer), alt und mit Zugang. */
   await B.bestandSchreiben(laden(), RZ, { version: 9, mandanten: [betrieb(["l9", "l8", "a9"])] }, { durch: "Pruefung" });
   await zugangAnlegen(RZ, "l8");
@@ -186,7 +189,7 @@ describe("K mit Schalter: Variante C", { timeout: 180000 }, () => {
       expect((await mandant(RZ)).erfassung["l9|2026-11-21"]).toEqual(IST);
     });
   });
-  it("K3 Betreiberweg gesperrt; Notweg „datenrettung“ nur mit langer Begründung, einmalig, vermerkt; Spur ohne Grund", async () => {
+  it("K3 Betreiberweg gesperrt; Notweg ohne objektives Kriterium 409; mit Auftrag der Leitung nur Vermerk, keine Genehmigung", async () => {
     await mitSchalter(async () => {
       const { t, code } = await betreiberMitFaktor(RK);
       const rumpf = { mandantId: "m1", personId: "l9", datum: "2026-11-21", antragId: a21 };
@@ -197,19 +200,73 @@ describe("K mit Schalter: Variante C", { timeout: 180000 }, () => {
       expect(GRUND_B.length).toBeLessThan(NOTWEG_GRUND.min + 30);
       const kurz = await anfrage("/api/korrektur-betreiberfreigabe", { token: t, rumpf: { ...rumpf, notweg: "datenrettung", grund: "Datenrettung bitte", zweifaktor: code() } });
       expect([kurz.status, kurz.code], kurz.roh).toEqual([422, "BETREIBERFREIGABE_GRUND"]);
-      expect((await mandant(RK)).erfassung["l9|2026-11-21"]).toEqual(IST);
-      const not = await anfrage("/api/korrektur-betreiberfreigabe", { token: t, rumpf: { ...rumpf, notweg: "datenrettung", grund: GRUND_NOT, zweifaktor: code() } });
-      expect(not.status, not.roh).toBe(200);
-      expect(not.antrag.entschieden.betreiberFreigabe).toEqual({ grund: GRUND_NOT, notweg: "datenrettung" });
-      const noch = await anfrage("/api/korrektur-betreiberfreigabe", { token: t, rumpf: { ...rumpf, notweg: "datenrettung", grund: GRUND_NOT, zweifaktor: code() } });
-      expect(noch.status, noch.roh).toBe(409);
-      /* kein pauschaler Zugriff: die Antwort trägt nur den einen Antrag */
-      expect(Object.keys(not).filter((k) => !["status", "roh"].includes(k)).sort()).toEqual(["antrag", "ereignis", "etag", "ok"]);
-      const spur = (await S.spurLesen(1)).filter((z) => String(z.zusatz).includes("Korrektur-Betreiberfreigabe"));
-      expect(spur.some((z) => z.ausgang === "erfolg" && String(z.zusatz).includes("Notweg Datenrettung") && String(z.zusatz).includes(a21))).toBe(true);
-      expect(spur.some((z) => z.ausgang === "abgewiesen" && String(z.zusatz).includes("BETREIBERWEG_GESPERRT"))).toBe(true);
-      for (const z of spur) expect(String(z.zusatz)).not.toContain("Gerätedefekt");
+      /* Ohne objektives Kriterium (Fall heil, kein Auftrag der Leitung): 409 — der Betreiber entscheidet keinen Antrag. */
+      const ohne = await anfrage("/api/korrektur-betreiberfreigabe", { token: t, rumpf: { ...rumpf, notweg: "datenrettung", grund: GRUND_NOT, zweifaktor: code() } });
+      expect([ohne.status, ohne.code], ohne.roh).toEqual([409, "NOTWEG_OHNE_KRITERIUM"]);
+      let m = await mandant(RK);
+      expect(m.erfassung["l9|2026-11-21"]).toEqual(IST);
+      expect(m.einstempeln["l9|2026-11-21"].antraege.find((x) => x.id === a21)).toMatchObject({ status: "offen", entschieden: null });
+      expect(m.einstempeln["l9|2026-11-21"].antraege.find((x) => x.id === a21)).not.toHaveProperty("datenrettung");
     });
+  });
+  it("K3b Auftrag zur Datenrettung setzt nur die Leitung (Begründung, einmalig); danach vermerkt der Notweg nur — keine Genehmigung", async () => {
+    await mitSchalter(async () => {
+      const auftrag = (t, extra = {}) => anfrage("/api/korrektur-datenrettungsauftrag", { token: t,
+        rumpf: { personId: "l9", datum: "2026-11-21", antragId: a21, grund: GRUND_AUFTRAG, ...extra } });
+      const ma = await auftrag(await token(RK, "a9"));
+      expect(ma.status, ma.roh).toBe(403);
+      const kurz = await auftrag(await token(RK, "l9"), { grund: "zu kurz" });
+      expect(kurz.status, kurz.roh).toBe(422);
+      const ok = await auftrag(await token(RK, "l9"));
+      expect(ok.status, ok.roh).toBe(200);
+      expect(ok.antrag).toMatchObject({ status: "offen", datenrettungAuftrag: { grund: GRUND_AUFTRAG, durch: { rolle: "leitung", personId: "l9" } } });
+      const zwei = await auftrag(await token(RK, "l9"));
+      expect([zwei.status, zwei.code], zwei.roh).toEqual([409, "DATENRETTUNG_AUFTRAG_SCHON"]);
+      const { t, code } = await betreiberMitFaktor(RK);
+      const rumpf = { mandantId: "m1", personId: "l9", datum: "2026-11-21", antragId: a21, notweg: "datenrettung", grund: GRUND_NOT };
+      const not = await anfrage("/api/korrektur-betreiberfreigabe", { token: t, rumpf: { ...rumpf, zweifaktor: code() } });
+      expect(not.status, not.roh).toBe(200);
+      /* keine arbeitsrechtliche Entscheidung: offen, ohne Entscheidung, ohne Korrekturereignis; Ist = Original; Vorschlag unverändert */
+      expect(not.antrag).toMatchObject({ status: "offen", entschieden: null, vorschlag: { start: "05:55", ende: "14:30" },
+        datenrettung: { grund: GRUND_NOT, kriterium: "auftrag", durch: { rolle: "betreiber" } } });
+      expect(Object.keys(not).filter((k) => !["status", "roh"].includes(k)).sort()).toEqual(["antrag", "datenrettung", "eintrag", "etag", "ok"]);
+      expect(not.datenrettung).toBe(true);
+      const m = await mandant(RK);
+      expect(m.erfassung["l9|2026-11-21"]).toEqual(IST);
+      expect(m.einstempeln["l9|2026-11-21"].korrekturen).toBeUndefined();
+      const noch = await anfrage("/api/korrektur-betreiberfreigabe", { token: t, rumpf: { ...rumpf, zweifaktor: code() } });
+      expect([noch.status, noch.code], noch.roh).toEqual([409, "NOTWEG_SCHON_VERMERKT"]);
+      const spur = (await S.spurLesen(1)).filter((z) => String(z.zusatz).includes("Korrektur-Betreiberfreigabe") || String(z.zusatz).includes("Datenrettung"));
+      expect(spur.some((z) => z.ausgang === "erfolg" && String(z.zusatz).includes("Notweg Datenrettung") && String(z.zusatz).includes(a21)
+        && String(z.zusatz).includes("auftrag"))).toBe(true);
+      expect(spur.some((z) => z.ausgang === "abgewiesen" && String(z.zusatz).includes("BETREIBERWEG_GESPERRT"))).toBe(true);
+      expect(spur.some((z) => z.ausgang === "abgewiesen" && String(z.zusatz).includes("NOTWEG_OHNE_KRITERIUM"))).toBe(true);
+      for (const z of spur) { expect(String(z.zusatz)).not.toContain("Gerätedefekt"); expect(String(z.zusatz)).not.toContain("Tabletausfall"); }
+    });
+  });
+  it("K3c Integritätsbefund am Fall trägt den Notweg ohne Auftrag — auch dann nur Vermerk, Ist bleibt", async () => {
+    await mitSchalter(async () => {
+      const a = await antrag(RD, "l9", "2026-11-21");
+      /* technischer Schaden (erfunden): Erfassung des Tages verloren, Vorschlag beschädigt */
+      const roh = await B.bestandLesen(laden(), RD);
+      const mm = roh.bestand.mandanten[0];
+      delete mm.erfassung["l9|2026-11-21"];
+      mm.einstempeln["l9|2026-11-21"].antraege = mm.einstempeln["l9|2026-11-21"].antraege.map((x) => (x.id === a.antrag.id ? { ...x, vorschlag: { start: "5:5" } } : x));
+      await B.bestandSchreiben(laden(), RD, roh.bestand, { durch: "Pruefung" });
+      const { t, code } = await betreiberMitFaktor(RD);
+      const not = await anfrage("/api/korrektur-betreiberfreigabe", { token: t, rumpf: { mandantId: "m1", personId: "l9", datum: "2026-11-21",
+        antragId: a.antrag.id, notweg: "datenrettung", grund: GRUND_NOT, zweifaktor: code() } });
+      expect(not.status, not.roh).toBe(200);
+      expect(not.antrag).toMatchObject({ status: "offen", entschieden: null, datenrettung: { kriterium: "integritaet",
+        befunde: ["vorschlag-beschaedigt", "ist-verloren"] } });
+      const m = await mandant(RD);
+      expect(m.erfassung["l9|2026-11-21"]).toBeUndefined();
+      expect(m.einstempeln["l9|2026-11-21"].korrekturen).toBeUndefined();
+    });
+  });
+  it("K3d ohne Schalter gibt es den Auftragsweg nicht (404)", async () => {
+    const r = await anfrage("/api/korrektur-datenrettungsauftrag", { token: await token(RO, "l9"), rumpf: { personId: "l9", datum: "2026-11-20", antragId: "x", grund: GRUND_AUFTRAG } });
+    expect(r.status, r.roh).toBe(404);
   });
   it("K4 Sichtbarkeit: Leitung sieht Original, beantragten Wert, Status offen und Frist", async () => {
     await mitSchalter(async () => {
@@ -225,7 +282,7 @@ describe("K mit Schalter: Variante C", { timeout: 180000 }, () => {
       const t = await token(RK, "l9");
       const r = await anfrage("monatsabschluss", { token: t, rumpf: { aktion: "abschliessen", monat: "2026-11" } });
       expect([r.status, r.code], r.roh).toEqual([409, "ABSCHLUSS_PRUEFFAELLE"]);
-      expect(r.offen.selbstKlaerungen).toBe(2);
+      expect(r.offen.selbstKlaerungen).toBe(3);   // a21 bleibt nach dem Notweg offen
       expect(r.fehler).toMatch(/Klärungsfrist/);
       expect(r.fehler).toMatch(/Originalwert/);
       expect(r.fehler).not.toMatch(/genehmigen kann nur der Betreiber/);

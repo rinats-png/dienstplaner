@@ -94,7 +94,8 @@ import { korrekturAnhaengen, SELBSTKORREKTUR,
   stempelWiderspruchSchritte, stempelSichernSchritte, selbstErfassungWiderspruchSchritte } from "../lib/stempelintegritaet.mjs";
 import { antragStellen, antragEntscheiden, KORREKTUR_BETREIBER_GRUND } from "../lib/korrekturworkflow.mjs";
 import { klaerungsfristStand, klaerungFristMonat, klaerungenImMonat, KLAERUNGSFRIST_ABGELAUFEN, BETREIBERWEG_GESPERRT, NOTWEG_DATENRETTUNG, NOTWEG_GRUND,
-  NACHKLAERUNG_GRUND, KLAERUNGSFRIST_HINWEIS_ANTRAG, KLAERUNGSFRIST_HINWEIS_ABSCHLUSS, KLAERUNGSFRIST_HINWEIS_LOHN } from "../lib/korrektur-klaerungsfrist.mjs";
+  NACHKLAERUNG_GRUND, KLAERUNGSFRIST_HINWEIS_ANTRAG, KLAERUNGSFRIST_HINWEIS_ABSCHLUSS, KLAERUNGSFRIST_HINWEIS_LOHN,
+  datenrettungVermerken, datenrettungAuftragSetzen } from "../lib/korrektur-klaerungsfrist.mjs";
 import { KRANK_SCHRITTE, krankSchrittErlaubt, krankmeldungMelden, krankmeldungSchritt, krankProtokollZeilen,
   krankmeldungMitteilungen, krankBenachrichtigungZeilen } from "../lib/krankmeldung.mjs";
 import { selbstauskunftStellen, selbstauskunftEntscheiden } from "../lib/selbstauskunft.mjs";
@@ -4267,6 +4268,47 @@ async function behandeln(req, context, ctx) {
         kontakte: kontakteA, ...(kontakteA.length ? {} : { meldung: EIGENKONTAKT_MELDUNG }) });
     }
 
+    /* ------ W193 Nacharbeit (Opus, Lücke 1): Auftrag des Betriebs zur Datenrettung (nur mit CENTRIC_KORREKTUR_KLAERUNGSFRIST) ------
+       Nur die Leitung (personengebunden, kein Platzhalter) setzt am offenen Klärungsfall (Antrag oder Selbstauskunft) ein
+       dokumentiertes Kennzeichen mit Begründung (40–300), einmal je Fall. Es ist kein Entscheid: Es erlaubt dem Betreiber nur den
+       Notweg (Vermerk), nie eine Genehmigung. Ohne Schalter: 404. Spur ohne Grund, ohne Person und Tag. */
+    if (pfad === "korrektur-datenrettungsauftrag" && req.method === "POST") {
+      if (!klaerungsfristAn()) return antwort({ fehler: "Nicht gefunden." }, 404);
+      const kD = kennung(req, s);
+      if (s.rolle !== "leitung" || schreibumfang(s.rolle) === SCHREIBEN_NEIN || s.platzhalter === true || s.person === null || s.person === undefined) {
+        await protokoll("schreiben", kD, "abgewiesen", `Datenrettungsauftrag · Rolle ${s.rolle}`, wer);
+        return antwort({ fehler: "Keine Schreibberechtigung.", text: "Den Auftrag zur Datenrettung gibt nur die Leitung." }, 403);
+      }
+      const bD = await bremse("schreiben", kD);
+      if (!bD.frei) return zuVielAntwort(bD.wartet);
+      const rumpfD = rumpf && typeof rumpf === "object" && !Array.isArray(rumpf) ? rumpf : {};
+      if (Object.keys(rumpfD).some((x) => !["art", "personId", "datum", "antragId", "grund"].includes(x))
+          || typeof rumpfD.personId !== "string" || !rumpfD.personId || typeof rumpfD.datum !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(rumpfD.datum)
+          || typeof rumpfD.antragId !== "string" || !rumpfD.antragId)
+        return antwort({ fehler: "Rumpf: art (antrag|selbstauskunft), personId, datum (JJJJ-MM-TT), antragId, grund." }, 400);
+      return await unterRaumsperre(s.bestand, async () => {
+        const mitD = await bestandLesenStreng(store, s.bestand);
+        if (!mitD) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
+        const mD = eigenerMandant(mitD.bestand, s);
+        if (!mD) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
+        const sperreD = abschlussSperre(mD, rumpfD.datum);
+        if (sperreD) return antwort({ fehler: sperreD.grund, code: MONAT_ABGESCHLOSSEN, monat: sperreD.monat }, 409);
+        const rD = datenrettungAuftragSetzen(mD, rumpfD, { personId: s.person, name: s.name || null, rolle: s.rolle }, new Date());
+        if ("status" in rD) {
+          await protokoll("schreiben", kD, "abgewiesen", `Datenrettungsauftrag: ${rD.code || rD.status}`, wer);
+          return antwort({ fehler: rD.grund, ...(rD.code ? { code: rD.code } : {}) }, rD.status);
+        }
+        const ergD = await bestandSchreiben(store, s.bestand, { ...mitD.bestand, mandanten: mitD.bestand.mandanten.map((x) => (x === mD ? rD.mandant : x)) },
+          { erwarteterStand: mitD.stand, durch: s.name || "Datenrettungsauftrag" });
+        if (!ergD.ok) {
+          await protokoll("schreiben", kD, "konflikt", "Datenrettungsauftrag", wer);
+          return antwort({ fehler: "Gerade wurde gleichzeitig gespeichert. Bitte noch einmal versuchen." }, 409);
+        }
+        await protokoll("schreiben", kD, "erfolg", `Datenrettungsauftrag ${rD.antrag.id}`, wer);
+        return antwort({ ok: true, antrag: rD.antrag, eintrag: rD.eintrag, etag: ergD.stand || null });
+      });
+    }
+
     /* ------ W78 F4: Betreiberfreigabe eines Korrekturantrags in eigener Sache (Ein-Personen-Betrieb) ------
        ENTSCHEIDUNG-BETREIBER-2026-12-04-1500.md F4 mit den Präzisierungen des Koordinators: nur der Betreiber, frisch
        angemeldet, keine Demo, mit eingerichtetem zweitem Faktor und frischem Code in derselben Anfrage (wie 11:00 Nr. 1);
@@ -4286,7 +4328,9 @@ async function behandeln(req, context, ctx) {
       const { mandantId: zielB, zweifaktor: codeB, ...rumpfB } = rumpf && typeof rumpf === "object" && !Array.isArray(rumpf) ? rumpf : {};
       const grundB = typeof rumpfB.grund === "string" ? rumpfB.grund.trim() : "";
       /* W193 (F12 C, nur mit Schalter): gewöhnliche Fälle gesperrt; nur der Notweg „datenrettung“ (Feld notweg) — ohne Schalter
-         ist das Feld unbekannt (400 wie bisher). */
+         ist das Feld unbekannt (400 wie bisher). Nacharbeit (Opus, Lücke 1): Der Notweg GENEHMIGT NICHT — er vermerkt nur einen
+         technisch beschädigten bzw. verlorenen Stand am Fall, gebunden an ein objektives Kriterium (Integritätsbefund oder Auftrag
+         der Leitung am Fall), sonst 409 NOTWEG_OHNE_KRITERIUM. Fall bleibt offen, Ist und beantragter Wert bleiben unberührt. */
       const klaerungB = klaerungsfristAn();
       if (typeof zielB !== "string" || !zielB || Object.keys(rumpfB).some((x) => !["personId", "datum", "antragId", "grund", ...(klaerungB ? ["notweg"] : [])].includes(x))
           || typeof rumpfB.personId !== "string" || !rumpfB.personId || typeof rumpfB.datum !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(rumpfB.datum)
@@ -4330,9 +4374,22 @@ async function behandeln(req, context, ctx) {
            am Tag: erfassung[Person|Tag].selbstauskunft) — Faktor, Grund, einmalig (danach 409), sichtbar am Antrag. */
         const eintragB = mB.erfassung && typeof mB.erfassung === "object" ? mB.erfassung[`${rumpfB.personId}|${rumpfB.datum}`] : null;
         const saB = eintragB && typeof eintragB === "object" ? eintragB.selbstauskunft : null;
+        if (klaerungB) {
+          const artB = saB && typeof saB === "object" && saB.id === rumpfB.antragId ? "selbstauskunft" : "antrag";
+          const rN = datenrettungVermerken(mB, { art: artB, personId: rumpfB.personId, datum: rumpfB.datum, antragId: rumpfB.antragId }, grundB, new Date());
+          if ("status" in rN) return absageB(rN.status, rN.grund, rN.code);
+          const ergN = await bestandSchreiben(store, s.bestand, { ...mitB.bestand, mandanten: listeB.map((x) => (x === mB ? rN.mandant : x)) },
+            { erwarteterStand: mitB.stand, durch: "Notweg Datenrettung" });
+          if (!ergN.ok) {
+            await protokoll("schreiben", kB, "konflikt", "Korrektur-Betreiberfreigabe Notweg", wer);
+            return antwort({ fehler: "Gerade wurde gleichzeitig gespeichert. Nichts geändert — bitte neu laden." }, 409);
+          }
+          await protokoll("schreiben", kB, "erfolg", `Korrektur-Betreiberfreigabe ${rN.antrag.id} · Betrieb ${mB.id} · Notweg Datenrettung · ${rN.kriterium} · keine Genehmigung`, wer);
+          return antwort({ ok: true, datenrettung: true, antrag: rN.antrag, eintrag: rN.eintrag, etag: ergN.stand || null });
+        }
         if (saB && typeof saB === "object" && saB.id === rumpfB.antragId) {
           const rS = selbstauskunftEntscheiden(mB, { personId: rumpfB.personId, datum: rumpfB.datum, antragId: rumpfB.antragId, entscheidung: "genehmigt" },
-            { personId: null, name: "Betreiber", rolle: "betreiber" }, new Date(), { betreiberFreigabe: { grund: grundB, ...(klaerungB ? { notweg: NOTWEG_DATENRETTUNG } : {}) } });
+            { personId: null, name: "Betreiber", rolle: "betreiber" }, new Date(), { betreiberFreigabe: { grund: grundB } });
           if ("status" in rS) return absageB(rS.status, rS.grund, rS.art);
           const ergS = await bestandSchreiben(store, s.bestand, { ...mitB.bestand, mandanten: listeB.map((x) => (x === mB ? rS.mandant : x)) },
             { erwarteterStand: mitB.stand, durch: "Betreiberfreigabe Selbstauskunft" });
@@ -4340,12 +4397,12 @@ async function behandeln(req, context, ctx) {
             await protokoll("schreiben", kB, "konflikt", "Betreiberfreigabe Selbstauskunft", wer);
             return antwort({ fehler: "Gerade wurde gleichzeitig gespeichert. Nichts geändert — bitte neu laden." }, 409);
           }
-          await protokoll("schreiben", kB, "erfolg", `Betreiberfreigabe Selbstauskunft ${rS.antrag.id} · Betrieb ${mB.id}${klaerungB ? " · Notweg Datenrettung" : ""}${spurHinweise(rS.hinweise)}`, wer);
+          await protokoll("schreiben", kB, "erfolg", `Betreiberfreigabe Selbstauskunft ${rS.antrag.id} · Betrieb ${mB.id}${spurHinweise(rS.hinweise)}`, wer);
           return antwort({ ok: true, antrag: rS.antrag, eintrag: rS.eintrag, etag: ergS.stand || null });
         }
         const r = antragEntscheiden(mB, { personId: rumpfB.personId, datum: rumpfB.datum, antragId: rumpfB.antragId, entscheidung: "genehmigt" },
           { personId: null, name: "Betreiber", rolle: "betreiber" }, new Date(), `k-${randomBytes(6).toString("hex")}`,
-          { nachWiederoeffnung: letzteWiederoeffnung(mB, rumpfB.datum), betreiberFreigabe: { grund: grundB, ...(klaerungB ? { notweg: NOTWEG_DATENRETTUNG } : {}) } });
+          { nachWiederoeffnung: letzteWiederoeffnung(mB, rumpfB.datum), betreiberFreigabe: { grund: grundB } });
         if ("status" in r) return absageB(r.status, r.grund, r.code);
         const ergB = await bestandSchreiben(store, s.bestand, { ...mitB.bestand, mandanten: listeB.map((x) => (x === mB ? r.mandant : x)) },
           { erwarteterStand: mitB.stand, durch: "Betreiberfreigabe Korrekturantrag" });
@@ -4354,7 +4411,6 @@ async function behandeln(req, context, ctx) {
           return antwort({ fehler: "Gerade wurde gleichzeitig gespeichert. Nichts geändert — bitte neu laden." }, 409);
         }
         await protokoll("schreiben", kB, "erfolg", `Korrektur-Betreiberfreigabe ${r.antrag.id} · Betrieb ${mB.id} · Korrektur ${r.ereignis ? r.ereignis.id : "-"}`
-          + (klaerungB ? " · Notweg Datenrettung" : "")
           + spurHinweise(r.hinweise), wer);
         return antwort({ ok: true, antrag: r.antrag, ereignis: r.ereignis || null, etag: ergB.stand || null });
       });

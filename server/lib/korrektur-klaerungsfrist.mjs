@@ -103,3 +103,133 @@ export const KLAERUNGSFRIST_HINWEIS_ABSCHLUSS = (/** @type {number} */ n) => (n 
 export const KLAERUNGSFRIST_HINWEIS_LOHN = (k) => `Achtung: ${k.offen === 1 ? "1 ungeklärter Korrekturantrag" : `${k.offen} ungeklärte Korrekturanträge`} in eigener Sache`
   + `${k.abgelaufen ? ` (davon ${k.abgelaufen} mit abgelaufener Klärungsfrist)` : ""}. Abgerechnet wird der Originalwert; `
   + "die beantragten Werte sind nicht bestätigt und nicht enthalten.";
+
+/* --------------------------------------------------------------------------
+   W193 Nacharbeit (Opus, Lücke 1): Der Notweg genehmigt nicht. Datenrettung ist von der Genehmigung getrennt: Der Notweg
+   vermerkt einen technisch beschädigten bzw. verlorenen Stand am Fall (Antrag oder Selbstauskunft) — er trifft keine
+   arbeitsrechtliche Entscheidung, der Fall bleibt offen, der beantragte Wert wird nicht übernommen, die Ist-Zeit bleibt.
+   Er ist an ein objektives Kriterium gebunden: einen Integritätsbefund am Fall (vom Server gerechnet) oder einen
+   dokumentierten Auftrag des Betriebs (Kennzeichen am Fall, das nur die Leitung setzt). Sonst 409.
+   -------------------------------------------------------------------------- */
+export const NOTWEG_OHNE_KRITERIUM = "NOTWEG_OHNE_KRITERIUM";
+export const NOTWEG_SCHON_VERMERKT = "NOTWEG_SCHON_VERMERKT";
+export const KEIN_KLAERUNGSFALL = "KEIN_KLAERUNGSFALL";
+export const DATENRETTUNG_AUFTRAG_SCHON = "DATENRETTUNG_AUFTRAG_SCHON";
+/** Begründung des Auftrags der Leitung (wie der Notweg). */
+export const DATENRETTUNG_AUFTRAG_GRUND = NOTWEG_GRUND;
+/** Fallarten: Korrekturantrag am Stempel oder Selbstauskunft in der Erfassung. */
+export const FALL_ARTEN = Object.freeze(["antrag", "selbstauskunft"]);
+
+const UHR = /^([01]\d|2[0-3]):[0-5]\d$/;
+const zeitpunkt = (x) => typeof x === "string" && Number.isFinite(Date.parse(x));
+const uhrOderLeer = (x) => x === null || x === undefined || UHR.test(String(x));
+
+/**
+ * Den Fall finden (nur lesen).
+ * @param {any} m @param {string} art "antrag" | "selbstauskunft" @param {string} personId @param {string} datum @param {string} id
+ * @returns {{ fall: any, schluessel: string } | null}
+ */
+export function fallFinden(m, art, personId, datum, id) {
+  const schluessel = `${personId}|${datum}`;
+  if (art === "selbstauskunft") {
+    const e = m && objekt(m.erfassung) ? m.erfassung[schluessel] : null;
+    const sa = objekt(e) ? e.selbstauskunft : null;
+    return objekt(sa) && sa.id === id ? { fall: sa, schluessel } : null;
+  }
+  const st = m && objekt(m.einstempeln) ? m.einstempeln[schluessel] : null;
+  const a = objekt(st) && Array.isArray(st.antraege) ? st.antraege.find((x) => objekt(x) && x.id === id) : null;
+  return a ? { fall: a, schluessel } : null;
+}
+
+/**
+ * Objektive Integritätsbefunde am Fall (Kennungen, keine Inhalte). Leer: kein technischer Schaden erkennbar.
+ * @param {any} m @param {string} art @param {string} personId @param {string} datum @param {any} fall
+ * @returns {string[]}
+ */
+export function notwegIntegritaet(m, art, personId, datum, fall) {
+  if (!objekt(fall)) return ["fall-fehlt"];
+  const b = [];
+  const v = fall.vorschlag;
+  const vorschlagHeil = objekt(v) && (art === "antrag" ? UHR.test(String(v.start)) && UHR.test(String(v.ende)) : uhrOderLeer(v.start) && uhrOderLeer(v.ende));
+  if (!vorschlagHeil) b.push("vorschlag-beschaedigt");
+  if (!objekt(fall.von) || String(fall.von.personId) !== String(personId)) b.push("zuordnung-beschaedigt");
+  if (!zeitpunkt(fall.gestellt)) b.push("zeitpunkt-beschaedigt");
+  const ist = m && objekt(m.erfassung) ? m.erfassung[`${personId}|${datum}`] : undefined;
+  if (art === "antrag") {
+    if (!objekt(fall.original)) b.push("original-fehlt");
+    /* Der Antrag nennt eine Ist-Zeit, die Erfassung hat keine mehr: verlorener Stand. */
+    if (objekt(fall.ist) && !objekt(ist)) b.push("ist-verloren");
+  } else if (objekt(ist) && fall.status === "offen" && (ist.bestaetigt === true || !!ist.start || !!ist.ende)) {
+    /* Eine offene Selbstauskunft ist nie Ist — steht dort eine Zeit, ist der Stand widersprüchlich. */
+    b.push("ist-widerspruch");
+  }
+  return b;
+}
+
+/**
+ * Welches objektive Kriterium trägt den Notweg? "integritaet" (Befund am Fall) vor "auftrag" (Kennzeichen der Leitung), sonst null.
+ * @param {any} m @param {string} art @param {string} personId @param {string} datum @param {any} fall
+ * @returns {{ kriterium: "integritaet" | "auftrag", befunde: string[] } | null}
+ */
+export function notwegKriterium(m, art, personId, datum, fall) {
+  const befunde = notwegIntegritaet(m, art, personId, datum, fall);
+  if (befunde.length) return { kriterium: "integritaet", befunde };
+  const au = objekt(fall) ? fall.datenrettungAuftrag : null;
+  if (objekt(au) && objekt(au.durch) && au.durch.rolle === "leitung" && typeof au.grund === "string" && au.grund.length >= DATENRETTUNG_AUFTRAG_GRUND.min)
+    return { kriterium: "auftrag", befunde: [] };
+  return null;
+}
+
+/** Den Fall um ein Feld ergänzen (Status, Entscheidung, Vorschlag und Ist bleiben). */
+function fallErgaenzen(m, art, schluessel, id, feld, wert) {
+  if (art === "selbstauskunft") {
+    const e = m.erfassung[schluessel];
+    const fall = { ...e.selbstauskunft, [feld]: wert };
+    const eintrag = { ...e, selbstauskunft: fall };
+    return { antrag: fall, eintrag, mandant: { ...m, erfassung: { ...m.erfassung, [schluessel]: eintrag } } };
+  }
+  const st = m.einstempeln[schluessel];
+  /** @type {any} */
+  let fall = null;
+  const antraege = st.antraege.map((x) => (objekt(x) && x.id === id ? (fall = { ...x, [feld]: wert }) : x));
+  const eintrag = { ...st, antraege };
+  return { antrag: fall, eintrag, mandant: { ...m, einstempeln: { ...m.einstempeln, [schluessel]: eintrag } } };
+}
+
+/**
+ * Auftrag des Betriebs zur Datenrettung setzen (nur die Leitung; Rolle und Person prüft der Aufrufer). Einmal je Fall.
+ * @param {any} m @param {any} r {art?, personId, datum, antragId, grund}
+ * @param {{personId: any, name?: any, rolle: string}} durch @param {Date} jetzt
+ * @returns {{status: number, grund: string, code?: string} | {antrag: any, eintrag: any, mandant: any}}
+ */
+export function datenrettungAuftragSetzen(m, r, durch, jetzt) {
+  const art = r && r.art !== undefined ? r.art : "antrag";
+  if (!FALL_ARTEN.includes(art)) return { status: 400, grund: "Art: antrag oder selbstauskunft." };
+  const grund = typeof (r && r.grund) === "string" ? r.grund.trim() : "";
+  if (grund.length < DATENRETTUNG_AUFTRAG_GRUND.min || grund.length > DATENRETTUNG_AUFTRAG_GRUND.max)
+    return { status: 422, grund: `Der Auftrag braucht eine Begründung (${DATENRETTUNG_AUFTRAG_GRUND.min}–${DATENRETTUNG_AUFTRAG_GRUND.max} Zeichen).` };
+  const f = fallFinden(m, art, String(r.personId), String(r.datum), String(r.antragId));
+  if (!f) return { status: 404, grund: "Diesen Antrag gibt es nicht." };
+  if (f.fall.status !== "offen" || f.fall.selbstKlaerung !== true)
+    return { status: 409, grund: "Ein Auftrag zur Datenrettung gilt nur für einen offenen Klärungsfall.", code: KEIN_KLAERUNGSFALL };
+  if (objekt(f.fall.datenrettungAuftrag)) return { status: 409, grund: "Für diesen Fall liegt schon ein Auftrag vor.", code: DATENRETTUNG_AUFTRAG_SCHON };
+  return fallErgaenzen(m, art, f.schluessel, f.fall.id, "datenrettungAuftrag",
+    { durch: { personId: durch.personId ?? null, name: durch.name || null, rolle: durch.rolle }, wann: jetzt.toISOString(), grund });
+}
+
+/**
+ * Notweg Datenrettung: vermerkt den Rettungsfall am Fall — keine Genehmigung; der Fall bleibt offen, Ist und Vorschlag bleiben.
+ * @param {any} m @param {{art: string, personId: string, datum: string, antragId: string}} r @param {string} grund @param {Date} jetzt
+ * @returns {{status: number, grund: string, code?: string} | {antrag: any, eintrag: any, mandant: any, kriterium: string}}
+ */
+export function datenrettungVermerken(m, r, grund, jetzt) {
+  const f = fallFinden(m, r.art, String(r.personId), String(r.datum), String(r.antragId));
+  if (!f) return { status: 404, grund: "Diesen Antrag gibt es nicht." };
+  if (f.fall.status !== "offen") return { status: 409, grund: "Dieser Antrag ist schon entschieden." };
+  if (objekt(f.fall.datenrettung)) return { status: 409, grund: "Der Notweg ist für diesen Fall schon vermerkt.", code: NOTWEG_SCHON_VERMERKT };
+  const k = notwegKriterium(m, r.art, String(r.personId), String(r.datum), f.fall);
+  if (!k) return { status: 409, code: NOTWEG_OHNE_KRITERIUM, grund: "Der Notweg braucht ein objektives Kriterium: einen technischen Schaden am Fall "
+    + "oder einen dokumentierten Auftrag der Leitung. Über den Antrag entscheidet der Betrieb, nicht der Betreiber." };
+  return { ...fallErgaenzen(m, r.art, f.schluessel, f.fall.id, "datenrettung", { durch: { personId: null, name: "Betreiber", rolle: "betreiber" },
+    wann: jetzt.toISOString(), grund, kriterium: k.kriterium, ...(k.befunde.length ? { befunde: k.befunde } : {}) }), kriterium: k.kriterium };
+}
