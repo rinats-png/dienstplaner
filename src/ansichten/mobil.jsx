@@ -281,7 +281,7 @@ export function MPlan({ sitz, akt, oeffnen }) {
     .filter((x) => {
       const da = x.t.dienstId && map[x.t.dienstId];
       if (schnell === "dienst") return !!x.t.dienstId;
-      if (schnell === "frei") return !x.t.dienstId && x.t.quelle !== "entwurf";
+      if (schnell === "frei") return !x.t.dienstId && (x.t.quelle !== "entwurf" || x.t.abwesenheit);
       if (schnell === "nacht") return da && nachtAnteil(da, m.einstellungen) >= nachtschwelle(m.einstellungen);
       if (schnell === "we") return dow(x.d) >= 5;
       return x.t.dienstId || x.t.abwesenheit;
