@@ -17,16 +17,17 @@ Oberflächen, Texte und Doku. Bestehendes ist nicht neu entwickelt; geschlossen 
 
 ## Offen
 
-Das Folgende ist bewusst nicht geändert: Es sind Texte in Dateien mit UI-Pins, oder es braucht eine Textentscheidung.
+Punkt 1 ist erledigt. Für die Punkte 2 bis 4 braucht es eine gesammelte Textentscheidung.
 
-1. Feste Texte „Betriebsrat“ in der Oberfläche:
-   - Navigation „Auswertung (Betriebsrat)“ (`src/app/navigation.js:73`);
-   - Labels der Rollenvergabe (`src/main.jsx:36`, `:466`, `:607`);
-   - „Pause des Betriebsrats“ in `ki-grundlagen.jsx` (`:46-48`, `:65-67`, `:89-93`);
-   - Platzhalter des Feldes für eigene Rollennamen (`src/App.jsx:833`, zeigt die Vorgabe).
+1. **Erledigt (W203, Koordinator 05.12.: keine Textentscheidung nötig).** Wo „Betriebsrat“ nur der Rollenname ist, folgt der
+   Text `rollenName` (`vertretungText` in `src/lib/rollen.js`). Das betrifft:
+   - die Navigation „Auswertung (…)“ in `App.jsx` (Nachtrag `pruefungen/w203-nachtrag.mjs`);
+   - in `ki-grundlagen.jsx` die Pause, ihren Hinweis und das Protokoll;
+   - in `ki-steuerung.jsx` die Pausenhinweise und „geändert … (Rolle)“.
 
-   Ein Umbau auf `rollenName(m, "betriebsrat")` ist möglich, berührt aber gepinnte Dateien (Nachtrag nötig).
-   Aufwand: klein bis mittel.
+   Sätze über alle drei Arten bleiben unverändert. Die Rollenauswahl in `main.jsx` (Anmeldung, Selbststart) bleibt bei der
+   Vorgabe „Betriebsrat“: Dort gibt es noch keinen Betrieb und keinen Nachweis. Das Feld für eigene Rollennamen zeigt als
+   Platzhalter weiter die Vorgabe.
 2. Handbuch, Tour und Website sprechen vom Betriebsrat (`src/handbuch-inhalt.js`, `src/tour-inhalt.js`). Hier ist eine
    redaktionelle Entscheidung nötig: neutral „Arbeitnehmervertretung“ oder je Betrieb.
 3. Normzitate je Art (BetrVG / BPersVG bzw. LPersVG / MVG bzw. MAVO) gibt es nirgends im Code. Das ist kein Mangel, denn
