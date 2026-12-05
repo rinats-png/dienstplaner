@@ -67,24 +67,38 @@ Ein Weg, der nur über eine Buchung freischaltet, wurde nicht gebraucht.
 | Variable | Wofür |
 |---|---|
 | Verwalterschlüssel | Legt den Betreiberzugang der Prüfung über `/einrichten` an (eigener neuer Raum `r-…`). Gegen Staging oder Produktion **nur** verdeckt über `--schluessel-stdin` (F14b, unten). `CENTRIC_ADMIN` aus der Umgebung nimmt das Werkzeug nur gegen 127.0.0.1/localhost an. |
-| `CENTRIC_ZWEIFAKTOR_NACHWEIS` | Nur in production: Nachweis des Verwalterfaktors, 15 Minuten gültig. Holen mit `POST /einrichten/zweifaktor {aktion:"nachweis", zweifaktor:"<Code>"}`. |
-| `MODULPRUEFUNG_BESTAETIGT` | Muss genau den Host der Basis-URL nennen (z. B. `app.centric-dienstplanung.de`). Ohne diese Bestätigung läuft das Werkzeug nur gegen 127.0.0.1/localhost. |
-| `MODULPRUEFUNG_BETREIBERCODE` | Nur zum Aufräumen: ein Betreiberzugang des Betreibers. Dazu `MODULPRUEFUNG_ZWEIFAKTOR`, der aktuelle Code seines zweiten Faktors. |
+| Code des Verwalterfaktors | Der aktuelle Code aus der Authenticator-App des Verwalterschlüssels. Die zweite verdeckte Abfrage von `--schluessel-stdin` (F34, unten). Er geht mit dem einen Aufruf von `/einrichten` hinaus. Ein Nachweis (`CENTRIC_ZWEIFAKTOR_NACHWEIS`) wird nicht mehr gebraucht; gegen eine fremde Basis lehnt das Werkzeug ihn aus der Umgebung ab. |
+| `MODULPRUEFUNG_BESTAETIGT` | Muss genau den Host der Basis-URL nennen (z. B. `app.centric-dienstplanung.de`). Ohne diese Bestätigung läuft das Werkzeug nur gegen 127.0.0.1/localhost. Kein Geheimnis. |
+| Betreibercode und TOTP-Code | Nur zum Aufräumen (§5): ein Betreiberzugang des Betreibers und der aktuelle Code seines zweiten Faktors, verdeckt über `--zugang-stdin`. `MODULPRUEFUNG_BETREIBERCODE` und `MODULPRUEFUNG_ZWEIFAKTOR` aus der Umgebung gelten nur lokal. |
 
 Den zweiten Faktor des frisch angelegten Prüf-Betreiberzugangs richtet `werkzeug/betreiber-faktor-vorlauf.mjs` beim ersten
-Anmelden ein; das Werkzeug importiert ihn selbst. Das Geheimnis bleibt im Speicher des Laufs. Nach dem Aufräumen gibt es den
-Zugang nicht mehr.
+Anmelden ein; das Werkzeug importiert ihn selbst. Das Geheimnis bleibt im Speicher des Laufs. **Am Ende des Laufs sperrt das
+Werkzeug diesen Betreiberzugang und alle Zugänge in seinem Raum** (`POST /api/zugang-sperren`, ein Aufruf). Die Sitzungen enden
+damit. So bleiben keine dauerhaft gültigen privilegierten Zugangsdaten zurück (F34). Gelingt das Sperren nicht, meldet der Lauf
+`FEHLGESCHLAGEN` mit der Raumkennung und endet mit Exit 1; dann den Zugang in der Betreiberkonsole sperren.
 
 Codes, Token und Schlüssel erscheinen weder in der Ausgabe noch in der Zustandsdatei; sie werden geschwärzt. In der
 Zustandsdatei stehen nur Basis, Zeitpunkt und Raumkennungen.
 
-**Eingabeweg des Verwalterschlüssels (F14b, [ENTSCHEIDUNG-BETREIBER-2026-12-04-1900.md](ENTSCHEIDUNG-BETREIBER-2026-12-04-1900.md)):**
-`--schluessel-stdin` liest den Schlüssel am Terminal verdeckt (Rohmodus, kein Echo; Aufforderung auf stderr). Ohne Terminal
-gilt die erste Zeile von stdin, etwa aus dem Passwortmanager per Pipe oder über einen Dateideskriptor (`0<&3`). Der Schlüssel
-bleibt nur im Speicher des Prozesses. Er steht nie in einem Argument, nie in einer Umgebungsvariable der Shell, nie in der
-Shell-Historie, nie in Ausgabe, Zustandsdatei, Protokoll, Chat oder Projektdatei. Gegen eine fremde Basis bricht das Werkzeug
-mit `CENTRIC_ADMIN` in der Umgebung ab (Exit 2). Es bleibt bei synthetischen Prüfbetrieben (`ZZ-MODULPRUEFUNG`) und der
-Bestätigung des Hosts. Fehlendes Staging wird nicht durch unkontrollierte Produktionsprüfungen ersetzt.
+**Eingabeweg von Verwalterschlüssel und Faktorcode (F14b, [ENTSCHEIDUNG-BETREIBER-2026-12-04-1900.md](ENTSCHEIDUNG-BETREIBER-2026-12-04-1900.md);
+F34, [ENTSCHEIDUNG-BETREIBER-2026-12-05-1100.md](ENTSCHEIDUNG-BETREIBER-2026-12-05-1100.md)):**
+
+- `--schluessel-stdin` fragt zuerst den Verwalterschlüssel, dann den aktuellen Code seines zweiten Faktors ab
+  (`werkzeug/verdeckte-eingabe.mjs`). Am Terminal läuft das im Rohmodus ohne Echo, die Aufforderungen gehen auf stderr. Ohne
+  Terminal gelten die ersten zwei Zeilen von stdin, etwa aus dem Passwortmanager per Pipe oder über einen Dateideskriptor
+  (`0<&3`).
+- Der Code geht mit dem **einen** Aufruf von `/einrichten` hinaus, der den Prüf-Betreiberzugang anlegt. Es gibt keinen
+  Nachweis und keinen zweiten Aufruf.
+- Beide Werte stehen nie in einem Argument, einer URL, einer Umgebungsvariable, der Shell-Historie, in Ausgabe, Zustandsdatei,
+  Protokoll, Chat oder Projektdatei.
+- **Grenze:** Die Eingabe liegt als Puffer vor und wird nach dem Umwandeln mit Nullen überschrieben. Eine JavaScript-Zeichenkette
+  lässt sich nicht gezielt überschreiben. Das Werkzeug gibt seine Referenz deshalb direkt nach dem Aufruf von `/einrichten` auf.
+  Nur die Schwärzungsliste der Ausgabe hält die Werte noch, bis der Prozess endet.
+- Gegen eine fremde Basis bricht das Werkzeug ab (Exit 2), wenn `CENTRIC_ADMIN`, `CENTRIC_ZWEIFAKTOR_NACHWEIS`,
+  `MODULPRUEFUNG_BETREIBERCODE` oder `MODULPRUEFUNG_ZWEIFAKTOR` in der Umgebung stehen. Es bricht auch ab, wenn der Faktorcode in
+  der verdeckten Eingabe fehlt. Die Werte wiederholt es dabei nie.
+- Es bleibt bei synthetischen Prüfbetrieben (`ZZ-MODULPRUEFUNG`) und der Bestätigung des Hosts. Fehlendes Staging wird nicht
+  durch unkontrollierte Produktionsprüfungen ersetzt.
 
 ## 4. Ablauf (Betreiber, nach E-8)
 
@@ -94,17 +108,29 @@ Bestätigung des Hosts. Fehlendes Staging wird nicht durch unkontrollierte Produ
 3. Staging zuerst, dann die Produktion; je Ziel ein eigener Lauf:
 
    ```sh
-   export CENTRIC_ZWEIFAKTOR_NACHWEIS=…        # frisch, 15 Minuten
-   export MODULPRUEFUNG_BESTAETIGT=app.centric-dienstplanung.de
-   node werkzeug/modulpruefung.mjs --basis https://app.centric-dienstplanung.de --schluessel-stdin \
-     --zustand ~/modulpruefung-$(date +%F).json
+   MODULPRUEFUNG_BESTAETIGT=app.centric-dienstplanung.de node werkzeug/modulpruefung.mjs \
+     --basis https://app.centric-dienstplanung.de --schluessel-stdin --zustand ~/modulpruefung-$(date +%F).json
    # fragt: „Verwalterschlüssel (verdeckt …)“ — aus dem Passwortmanager einfügen, Enter; danach Zwischenablage leeren
+   # fragt: „Code des Verwalterfaktors (6 Ziffern, verdeckt …)“ — aktuellen Code aus der App eintippen, Enter
    ```
 
-4. Die Tabelle ablegen; es sind keine Werte enthalten. Erwartet werden 0 `FEHLGESCHLAGEN`; `übersprungen` nur wie in
-   Abschnitt 1.
-5. Die Variablen wieder entfernen: `unset CENTRIC_ZWEIFAKTOR_NACHWEIS MODULPRUEFUNG_BESTAETIGT`. Der Verwalterschlüssel
-   war nie eine Variable.
+   `MODULPRUEFUNG_BESTAETIGT` steht nur vor diesem einen Befehl. Es ist kein Geheimnis und bleibt nicht in der Shell.
+4. Die Tabelle ablegen; es sind keine Werte enthalten. Erwartet werden 0 `FEHLGESCHLAGEN`, `übersprungen` nur wie in
+   Abschnitt 1, und die Zeile „Betreiberzugang der Prüfung gesperrt“.
+5. Nichts zu entfernen: Verwalterschlüssel und Faktorcode waren nie Variablen. Wird der Faktorcode abgelehnt (abgelaufen oder
+   schon verwendet), bricht das Werkzeug vor jeder Anlage ab. Dann mit dem nächsten Code neu starten.
+
+**Mitwirkung des Betreibers (F34), was bleibt:**
+
+1. Die Tagessicherung bestätigen (Schritt 1).
+2. Den einen Befehl aus Schritt 3 starten, im Arbeitsstand desselben Commits wie das Bild.
+3. Den Verwalterschlüssel verdeckt einfügen und die Zwischenablage leeren.
+4. Den aktuellen Code des Verwalterfaktors verdeckt eintippen.
+5. Die Tabelle ablegen.
+
+Optional und später: den verbliebenen, zugangslosen Raum des Prüfbetreibers löschen (§5). Ein Nachweis, ein `curl`, ein `export`
+oder ein zweites Fenster werden nicht gebraucht. Ohne Verwalterschlüssel und Faktor geht es nicht: Nur sie berechtigen zum
+Anlegen eines Prüfbetreibers, und neue dauerhafte Zugangsdaten sollen nicht entstehen.
 
 Das Werkzeug geht mit den Bremsen des Servers um. Bei 429 wartet es die angesagte Zeit ab, höchstens dreimal je 120 s, statt
 sie zu umgehen. Ein Lauf braucht 20 Minuten oder weniger; sonst muss sich der Betreiber zum Löschen neu anmelden (Frische der
@@ -113,23 +139,32 @@ Sitzung).
 ## 5. Aufräumen
 
 - Am Ende eines Laufs löscht das Werkzeug die vier Paket-Prüfbetriebe (`POST /api/raum-loeschen`). Dabei fallen auch deren
-  Zugänge und Sitzungen weg. Danach steht in der Zustandsdatei nur noch der eigene Raum des Prüfbetreibers (Paket „ohne“). Den
-  kann ein Betreiber nicht selbst löschen.
-- Löschen mit einem Betreiberzugang des Betreibers:
+  Zugänge und Sitzungen weg. Danach sperrt es seinen eigenen Betreiberzugang und alle Zugänge in dessen Raum (§3). In der
+  Zustandsdatei steht danach nur noch dieser Raum des Prüfbetreibers (Paket „ohne“), ohne einen gültigen Zugang. Ein Betreiber
+  kann seinen eigenen Raum nicht selbst löschen.
+- Löschen mit einem Betreiberzugang des Betreibers. Betreibercode und TOTP-Code werden verdeckt abgefragt (F34):
 
   ```sh
-  export MODULPRUEFUNG_BETREIBERCODE=… MODULPRUEFUNG_ZWEIFAKTOR=…
-  node werkzeug/modulpruefung.mjs --basis https://app.centric-dienstplanung.de --aufraeumen ~/modulpruefung-<Tag>.json
-  unset MODULPRUEFUNG_BETREIBERCODE MODULPRUEFUNG_ZWEIFAKTOR
+  MODULPRUEFUNG_BESTAETIGT=app.centric-dienstplanung.de node werkzeug/modulpruefung.mjs \
+    --basis https://app.centric-dienstplanung.de --aufraeumen ~/modulpruefung-<Tag>.json --zugang-stdin
   ```
 
-  Damit sind auch der Prüf-Betreiberzugang und sein Faktor gelöscht. Alternativ geht das in der Betreiberkonsole
-  („Raum löschen“ mit der Raumkennung aus der Zustandsdatei).
-- Bricht ein Lauf ab, stehen alle schon angelegten Räume in der Zustandsdatei; `--aufraeumen` löscht sie. Mit `--behalten`
-  bleiben alle fünf Räume für eine Sichtprüfung im Browser stehen; danach `--aufraeumen`.
+  Damit sind auch der gesperrte Prüf-Betreiberzugang und sein Faktor gelöscht. Alternativ geht das in der Betreiberkonsole
+  („Raum löschen“ mit der Raumkennung aus der Zustandsdatei), ohne Kommandozeile.
+- Bricht ein Lauf ab, stehen alle schon angelegten Räume in der Zustandsdatei; `--aufraeumen` löscht sie. Ein abgebrochener Lauf
+  hat seinen Betreiberzugang möglicherweise noch nicht gesperrt. Dann bitte `--aufraeumen` noch am selben Tag ausführen, oder
+  den Raum in der Betreiberkonsole löschen. Code und Faktorgeheimnis dieses Zugangs kannte nur der beendete Prozess.
+- Mit `--behalten` bleiben alle fünf Räume für eine Sichtprüfung im Browser stehen; danach `--aufraeumen`. Der Betreiberzugang
+  der Prüfung und die Zugänge seines Raums sind trotzdem gesperrt. Die Zugänge der vier Paketräume bleiben bis zum Löschen der
+  Räume bestehen. Es sind keine Betreiberzugänge, und ihre Codes kannte nur der Lauf.
 - Kontrolle: Die Betreiberkonsole zeigt keinen Raum mit `ZZ-MODULPRUEFUNG` mehr.
 
 ## 6. Grenzen
+
+- Die Ablaufschritte im eingefrorenen E-8-Bündel (`ABLAUF-E8-DEPLOY.md` Schritt 7, `E8-SMARTPHONE-ANLEITUNG.md` Teil 5) sind
+  unverändert. Sie nennen noch den Nachweis und Codes als Umgebungsvariablen und sagen deshalb „überspringen“. Maßgeblich für
+  den Nachweisweg ist dieser Abschnitt (F34). Ein Lauf nach der alten Fassung bricht gegen eine fremde Basis mit Exit 2 ab,
+  ohne etwas anzulegen.
 
 - Nur synthetische Namen (`ZZ-MODULPRUEFUNG …`, Personen `ZZ Pruefung-…`). Keine echten Personen, keine E-Mail-Adressen, keine
   E-Mail an Kunden.
