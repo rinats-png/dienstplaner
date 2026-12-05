@@ -40,9 +40,10 @@ Weiter integriert (je Opus „ja“, Volllauf vor Push):
 - W203: A-7 R-1 bis R-10 als Prüffälle (11 todo = offene Rechtsfragen), A-6 Rollenname BR/PR/MAV, Bestandsanalyse `BESTAND-UNABHAENGIG-2026-12-05.md`, Raumlöschungen im Löschbuch (Rückweg-Vermerk im BETRIEBSHANDBUCH §4), `ausgleichListe`
 - W205: `testanspruch` 12 Monate (vorläufig), Regelregister nur lesend, Übersicht veralteter Folgemonate, HI-1, Diagnosehinweis Krankmeldung, § 13 JArbSchG dunkel (`CENTRIC_JARBSCHG13_HINWEIS`); E7-W-Rückruf war bereits im Hauptstand
 - W206: `tarifbindung` als Datenfeld ohne Wirkung (R-6), `eintragsfristen.mjs` vorläufig (FN-32)
+- W207: A-6 aggregierte BR-Sicht nach Teil 1 gestoppt (nur Doku, Teilplanung im Bestandsdokument)
 - S1 Voll-PUT: Opus bestätigt Befund S0-B1 behoben (05.12., fd592485); offen nur P2-9/P2-20/P2-32
 
-Letzter Volllauf (7fc20d27): 21541 bestanden · 0 fehlgeschlagen · 19 übersprungen, dazu 7 erwartete Fehlschläge und 16 offene Tests.
+Letzter Volllauf (80461ee7): 21541 bestanden · 0 fehlgeschlagen · 19 übersprungen, dazu 7 erwartete Fehlschläge und 16 offene Tests.
 
 **Aktive Worker (höchstens 2)**
 | Worker | Worktree | Paket |
@@ -74,6 +75,8 @@ Letzter Volllauf (7fc20d27): 21541 bestanden · 0 fehlgeschlagen · 19 überspru
 - A-6: BR-Lesezugriffe protokollieren widerspricht F18 – F18 ändern oder Zeile ohne Person?
 - A-8: Ablageort und Pflege des Vertragsstatus (Vertragsende), Frist S-9.
 - A-7: ungeplante 24-h-Einsätze – Bestätigung der Leitung nötig?
+- A-6 „Standard aggregiert“: nur Auswertungen oder auch Bestand (F32, § 80 BetrVG)?
+- A-6 E-B3: Maßnahmen und Budgets gegen Differenzbildung; Bestätigungszähler des BR zählen live (Differenzlücke).
 - F33: Die neue Basis deckt Schichtverantwortung, Planung und BR mit Person bzw. Einheit nicht ab.
 - F39: Actions-Last von etwa 3 500–19 000 min/Tag, GitHub-Plan prüfen, GHCR-Bild öffentlich.
 
