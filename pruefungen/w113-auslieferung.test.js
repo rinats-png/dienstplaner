@@ -377,3 +377,64 @@ describe("W154 Nachtrag seit W132 (§13.7)", () => {
     }
   });
 });
+
+describe("W163 Nachtrag seit W154 (§13.8)", () => {
+  const ZEILEN_W163 = Object.freeze(["D24", "D35", "D15", "B2", "W162", "V"]);
+  const s = () => abschnitt(blatt, "### 13.8");
+  const proben = () => tabelle(s().split(/\n\s*\n/).find((b) => /^\| Nr \| Änderung/.test(b.trim())).trim());
+
+  it("Abschnitt 13 verweist auf §13.8; kein neuer Schalter, Registerzahl stimmt", () => {
+    expect(abschnitt(blatt, "## 13. Nachtrag W113")).toMatch(/steht in §13\.8/);
+    expect(s()).toMatch(new RegExp(`bleibt bei ${Object.keys(REGISTER).length} Einträgen`));
+    expect(s()).not.toMatch(/`CENTRIC_[A-Z0-9_]+`/);
+  });
+
+  it("je Punkt eine Probe (Rolle, Prüfbetrieb W113 bzw. nur lesend), lokaler Beleg und Rückweg mit Lücke", () => {
+    const z = proben();
+    expect(z.map((c) => c[0])).toEqual([...ZEILEN_W163]);
+    for (const c of z) {
+      expect(c.length, c[0]).toBe(6);
+      const [nr, aenderung, rolle, schritt, erwartung, rueckweg] = c;
+      for (const x of [aenderung, schritt, erwartung, rueckweg]) expect(x, nr).not.toBe("");
+      for (const r of rolle.split(/,\s*|\s*\+\s*/)) expect(ROLLEN.has(r), `${nr}: Rolle ${r}`).toBe(true);
+      if (/\b(OL|PL|MA)\b/.test(rolle)) expect(schritt, nr).toMatch(/Prüfbetrieb W113/);
+      else expect(schritt, nr).toMatch(/nur lesend/i);
+      expect(erwartung, nr).toMatch(/nur lokal/);
+      expect(rueckweg, nr).toMatch(/Lücke/);
+      expect(rueckweg, nr).toMatch(/Keine Daten\./);
+      /* Jede Zeile nennt ihre Commits; es gibt sie. */
+      const commits = [...aenderung.matchAll(/`([0-9a-f]{8})`/g)].map((m) => m[1]);
+      expect(commits.length, nr).toBeGreaterThan(0);
+    }
+    expect(s()).toMatch(/Rückweg je Zeile auf `5a1dca7b`/);
+    expect(s()).toMatch(/keine echten Kundendaten/);
+  });
+
+  it("die Belege der Zeilen gibt es als Testdateien", () => {
+    const vorhanden = readdirSync(path.join(WURZEL, "pruefungen"));
+    for (const d of ["w155-design-nachweise", "w156-design-leistungsnachweis", "w157-design-notrufe", "w160-befund-telefon-entwurf",
+      "w161-befund-telefon-monat", "w162-nur-frei", "w158-vergleich-quelltext", "w160-vergleich-aufbau"]) {
+      expect(s(), d).toContain(`\`${d}\``);
+      expect(vorhanden, d).toContain(`${d}.test.js`);
+    }
+  });
+
+  it("W162: in ALT nachgewiesen, Behebung mit E-8; der Fix steht im Code", () => {
+    const w = proben().find((c) => c[0] === "W162");
+    expect(w[1]).toMatch(/in ALT `5a1dca7b` nachgewiesen; die Behebung kommt mit E-8/);
+    expect(w[3]).toMatch(/„Nur frei“, danach „Wochenende“/);
+    const mobil = lies("src", "ansichten", "mobil.jsx");
+    expect(mobil).toContain("if (schnell === \"frei\") return !x.t.dienstId && x.t.quelle !== \"entwurf\";");
+    expect(mobil).toContain(": t.abwesenheit ? `bis ${fDatum(t.abwesenheit.bis)}` : \"\"}");
+    expect(s()).toMatch(/\*\*Einschätzung ALT `5a1dca7b` \(ohne Zugriff auf die Produktion\)\.\*\*/);
+  });
+
+  it("Vergleichsskript: nur Werkzeug, nicht im Bild, live nicht ausführen", () => {
+    const v = proben().find((c) => c[0] === "V");
+    expect(v[1]).toMatch(/nur Werkzeug/);
+    expect(v[4]).toMatch(/live \*\*nicht\*\* ausführen/);
+    const docker = lies("Dockerfile");
+    expect(docker).not.toMatch(/^COPY\s+(\S+\s+)*pruefungen\b/m);
+    expect(lies("package.json")).toContain("\"pruefung:vergleich\": \"node pruefungen/vergleich.mjs\"");
+  });
+});
