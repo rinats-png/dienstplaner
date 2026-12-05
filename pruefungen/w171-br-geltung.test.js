@@ -76,11 +76,18 @@ describe("W171 F26: Geltungsbereich aus der eingeräumten Einheit (Server)", () 
     expect(a.mandanten[0]).not.toHaveProperty("sichtGeltung");
     expect(a).toEqual(sicht({ rolle: "betriebsrat", person: BR.id }));
   });
+  /* W186 (F32, Betreiberentscheidung 2026-12-05 11:00): Seit der Server den Geltungsbereich auch in den Daten begrenzt, ist die
+     Antwort mit Einheit nicht mehr gleich der ohne. Geblieben ist die Aussage dieses Tests: Die eingeräumte Einheit öffnet
+     keine Daten über die bisherige Betriebsratssicht hinaus (Teilmenge der betriebsweiten Sicht „ALLE“, Feld für Feld). */
   it("Sichtregeln unverändert: die eingeräumte Einheit öffnet keine Daten (Betriebsrat ohne Person)", () => {
-    const mit = sicht({ rolle: "betriebsrat", person: null, einheit: E1 });
-    const ohne = sicht({ rolle: "betriebsrat", person: null });
-    delete mit.mandanten[0].sichtGeltung; delete ohne.mandanten[0].sichtGeltung;
-    expect(mit).toEqual(ohne);
+    const mit = sicht({ rolle: "betriebsrat", person: null, einheit: E1 }).mandanten[0];
+    const alle = sicht({ rolle: "betriebsrat", person: null, einheit: "ALLE" }).mandanten[0];
+    delete mit.sichtGeltung; delete alle.sichtGeltung;
+    expect(Object.keys(mit).sort()).toEqual(Object.keys(alle).sort());
+    const ids = new Set(alle.personen.map((p) => p.id));
+    for (const p of mit.personen) { expect(ids.has(p.id)).toBe(true); expect(p).toEqual(alle.personen.find((x) => x.id === p.id)); }
+    for (const [k, v] of Object.entries(mit.abweichungen)) expect(alle.abweichungen[k]).toEqual(v);
+    for (const a of mit.abwesenheiten) expect(alle.abwesenheiten).toContainEqual(a);
   });
   it("andere Rollen: kein sichtGeltung, Antwort mit und ohne Sitzungseinheit gleich", () => {
     const mit = (p) => M0.personen.find((x) => x.rolle === p && x.status === "aktiv").id;
