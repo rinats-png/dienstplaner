@@ -223,6 +223,9 @@ Stand nach Rückmeldung des Koordinators: W-1 angenommen, W-2 und W-6 bereinigt,
 - **W-5 Wer führt die Modulprüfung aus, und gibt es Staging?** **offen, Entscheidung Koordinator bzw. Betreiber.** F14b legt
   fest: nur synthetische Prüfbetriebe, Mitwirkung minimal, fehlendes Staging nicht durch unkontrollierte Produktionsprüfungen
   ersetzen. Die Rolle bleibt offen.
+  - **W178:** Solange es keinen festgelegten verdeckten Weg zum Faktornachweis (`CENTRIC_ZWEIFAKTOR_NACHWEIS`) gibt, wird
+    Schritt 7 übersprungen. Ein improvisiertes `curl` mit dem Schlüssel im Kopf ist nicht erlaubt. W-5 bleibt eine
+    Betreiberfrage (E8-SMARTPHONE-ANLEITUNG Teil 5).
   - MP: „nur der Betreiber, … erst nach E-8“ und „Staging zuerst, dann die Produktion“.
   - Ein laufendes Staging nennt `CENTRIC-STAND.md` nicht. BS §5.5 beschreibt es nur als Möglichkeit.
   - Der Auftrag nennt die Modulprüfung als Schritt in der Kette, ohne die Rolle festzulegen.
