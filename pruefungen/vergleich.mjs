@@ -81,7 +81,7 @@
    (dabei entsteht der Beispielbetrieb, 86 Personen), danach werden über die
    Schnittstelle vorbereitet: Leitung fährt Schicht (sonst fehlen „Meine
    Schichten" und „Wunschdienste"), Paket „pflege" gebucht (sonst fehlt
-   „Übergabe"), Geführte Tour aus (sie läge über jeder Ansicht). Die Codes
+   „Übergabe"; W160: im Pilotbetrieb, paketeSaeen), Geführte Tour aus (sie läge über jeder Ansicht). Die Codes
    für Betriebsrat, Beschäftigte (erste Person im Schichtdienst) und Betreiber
    entstehen über POST /einrichten. Personenkennungen, die in der Oberfläche
    stehen könnten, sind durch die gesäte Zufallsfolge stabil.
@@ -110,8 +110,10 @@ import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
-import { beispieleSaeen } from "./testdaten.mjs";
-import { ansichtenLesen, fehltGegenBasis } from "./vergleich-quelltext.mjs";
+import { beispieleSaeen, paketeSaeen } from "./testdaten.mjs";
+import { fachpruefungUebermittlung } from "../server/lib/schutzdurchsetzung.mjs";
+import { REGEL_SPERRE_CODE } from "../server/lib/regelwerk.mjs";
+import { ansichtenLesen, fehltGegenBasis, maskieren as textMaskieren } from "./vergleich-quelltext.mjs";
 
 const HIER = dirname(fileURLToPath(import.meta.url));
 const WURZEL = join(HIER, "..");
@@ -167,11 +169,8 @@ const ZUSTAENDE = [
   { ansicht: "wuensche", name: "Oktober", knopf: 'button[aria-label="Weiter"]', mal: 1 },
 ];
 
-/* Serverseitige Zeitstempel und ähnliches, das sich nicht fixieren lässt. Wird
-   im Auszug durch <Maske> ersetzt und im Lauf gezählt. */
-const MASKEN = [
-  [/\b20\d\d-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z\b/g, "<ZEITSTEMPEL>"],
-];
+/* Serverseitige Zeitstempel und ähnliches, das sich nicht fixieren lässt: MASKEN in vergleich-quelltext.mjs (W160),
+   dort ohne Browser geprüft. */
 
 /* ------------------------ Ansichten aus dem Quelltext -------------------- */
 /* W158: gelesen in pruefungen/vergleich-quelltext.mjs (navigation.js, mobil.jsx), dort ohne Browser geprüft. */
@@ -254,7 +253,7 @@ function maskieren(a) {
     const o = {};
     for (const [z, n] of Object.entries(a[k])) {
       let t = z;
-      for (const [re, ers] of MASKEN) { if (re.test(t)) { maskiert[ers] = (maskiert[ers] || 0) + n; } re.lastIndex = 0; t = t.replace(re, ers); }
+      t = textMaskieren(t, maskiert, n);
       o[t] = (o[t] || 0) + n;
     }
     neu[k] = Object.fromEntries(Object.entries(o).sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0)));
@@ -677,32 +676,43 @@ async function erzeugen() {
        drei Ansichten (uebergabe, meine, wuensche) wären für sie unsichtbar.
        Beides wird gesetzt, damit alle 43 Ansichten erreichbar sind. */
     {
-      /* W159: Seit WP-11 B2 (23e2bc7f, 2026-11-02) sperrt der Server Änderungen, die einen neuen Regelbefund erzeugen.
-         Die Planwechsel aus beispieleSaeen (Planstand-Abweichungen im September) tun das (Ruhezeit). Dann wird ohne die
-         Planwechsel gespeichert (Planstand-Abbild bleibt) und das gemeldet — die Unterschiede in plan/planstand
-         gehen darauf zurück. */
+      /* W160: Seit WP-11 B2 (23e2bc7f, 2026-11-02) sperrt der Server Änderungen, die einen neuen sperrenden Regelbefund
+         erzeugen (REGEL_SPERRE), und nennt den betroffenen Eintrag (ziel: Person, Tag). Dieselbe Fachprüfung des Servers
+         (schutzdurchsetzung.mjs) läuft hier vorab: Ein Planwechsel des Seeds, den sie sperrt, bleibt, wie er ist, und
+         beispieleSaeen wechselt an seiner Stelle den nächsten Schlüssel. Anzahl und Art der Wechsel (3 geändert,
+         2 gestrichen, 2 hinzugefügt) bleiben wie in der Basis. Gesendet wird nur, was die Prüfung annimmt — ohne
+         abgewiesene Versuche, die sonst als „mehrfach abgewiesene Herkunft“ beim Betreiber stünden. Weist der Server
+         trotzdem ab, bricht die Vorbereitung ab; nichts wird umgangen. */
+      const FESTTAG = FESTZEIT.slice(0, 10);
+      const tagNr = (d) => Date.parse(`${d}T12:00:00Z`) / 864e5;
       const schreiben = async (token, aendern) => {
-        const senden = async (ohnePlanwechsel) => {
-          const b = await bestandLesen(token);
-          const m = b.bestand.mandanten[0];
-          const vorher = { ...(m.abweichungen || {}) };
-          aendern(m);
-          if (ohnePlanwechsel) m.abweichungen = vorher;
-          return fetch(`${BASIS_URL}/api/bestand`, { method: "PUT",
-            headers: { ...kopf, authorization: `Bearer ${token}` },
-            body: JSON.stringify({ bestand: b.bestand, etag: b.etag, durch: "Vergleich" }) });
-        };
-        let a = await senden(false);
-        if (a.status === 403) {
-          const t = await a.text();
-          if (!t.includes('"REGEL_SPERRE"')) throw new Error(`Vorbereitung nicht gespeichert: 403 ${t}`);
-          console.log(`  ! Planwechsel des Vergleichs-Seeds vom Server gesperrt (REGEL_SPERRE): ${JSON.parse(t).text}`
-            + " — ohne Planwechsel gespeichert.");
-          a = await senden(true);
+        const b = await bestandLesen(token);
+        const alt = JSON.parse(JSON.stringify(b.bestand.mandanten[0]));
+        const auslassen = [];
+        let m = null;
+        for (let versuch = 0; ; versuch++) {
+          if (versuch >= 30) throw new Error("Vorbereitung: zu viele gesperrte Planwechsel.");
+          m = JSON.parse(JSON.stringify(alt));
+          aendern(m, { auslassen });
+          const f = fachpruefungUebermittlung(alt, m, FESTTAG);
+          if (!f || !f.sperre) break;
+          if (f.code !== REGEL_SPERRE_CODE || !f.ziel) throw new Error(`Vorbereitung gesperrt: ${f.sperre}`);
+          /* Der gesperrte Wechsel: derselbe Schlüssel oder ein Wechsel derselben Person am Vor- oder Folgetag. */
+          const gewechselt = Object.keys({ ...(alt.abweichungen || {}), ...(m.abweichungen || {}) })
+            .filter((k) => (alt.abweichungen || {})[k] !== (m.abweichungen || {})[k]);
+          const treffer = gewechselt.filter((k) => { const [pid, d] = k.split("|");
+            return pid === String(f.ziel.personId) && Math.abs(tagNr(d) - tagNr(f.ziel.datum)) <= 1; });
+          if (!treffer.length) throw new Error(`Gesperrt, aber kein Planwechsel des Seeds betroffen: ${f.sperre}`);
+          console.log(`  · Planwechsel ${treffer.join(", ")} gesperrt (${f.sperre}) — ersetzt durch den nächsten.`);
+          auslassen.push(...treffer);
         }
+        b.bestand.mandanten[0] = m;
+        const a = await fetch(`${BASIS_URL}/api/bestand`, { method: "PUT",
+          headers: { ...kopf, authorization: `Bearer ${token}` },
+          body: JSON.stringify({ bestand: b.bestand, etag: b.etag, durch: "Vergleich" }) });
         if (!a.ok) throw new Error(`Vorbereitung nicht gespeichert: ${a.status} ${await a.text()}`);
       };
-      await schreiben(tokenL, (m) => {
+      await schreiben(tokenL, (m, opt) => {
         m.personen.find((p) => p.id === leitungP.id).imSchichtdienst = true;
         /* Die Geführte Tour startet von selbst und läge als Karte über jeder
            Ansicht. Sie wird ausgeschaltet; ihr Inhalt wird als Blatt erfasst
@@ -711,16 +721,14 @@ async function erzeugen() {
           p.tour = { ...(p.tour || {}), nichtMehr: true, zurueckgestellt: true, offen: false };
           if (p.einfuehrung) p.einfuehrung = { ...p.einfuehrung, erledigt: true };
         }
-        beispieleSaeen(m);
+        beispieleSaeen(m, opt);
       });
-      /* Buchungen gehören dem Betreiber (netlify/lib/rechte.mjs: KAUFMAENNISCHE_FELDER). */
-      await schreiben(tokenB, (m) => { m.pakete = [...new Set([...(m.pakete || []), "pflege"])]; });
+      /* Buchungen gehören dem Betreiber (server/lib/rechte.mjs: KAUFMAENNISCHE_FELDER). W160: „pflege“ steht in
+         Zustand 3 und ist nur im Pilotbetrieb zubuchbar (G9, 097f9778); paketeSaeen setzt beides. */
+      await schreiben(tokenB, (m) => { paketeSaeen(m); });
       const chk = (await bestandLesen(tokenL)).bestand.mandanten[0];
-      /* W159: Ein Paket bucht der Server seit G9 (097f9778, WP-19.0b, 2026-11-03) nur mit nutzbarem Merkmal und
-         Abrechnungsgrund; ohne das bleibt es ohne Fehler ungebucht. Dann ist „Übergabe“ für die Leitung nicht erreichbar —
-         das zeigt der Vergleich als Unterschied, hier nur der Hinweis. Der Schichtdienst der Leitung bleibt Pflicht. */
       if (!chk.pakete.includes("pflege"))
-        console.log(`  ! Paket „pflege“ nicht gebucht (pakete ${JSON.stringify(chk.pakete)}) — Übergabe voraussichtlich nicht erreichbar.`);
+        throw new Error(`Vorbereitung wirkt nicht: Paket „pflege“ nicht gebucht (pakete ${JSON.stringify(chk.pakete)}).`);
       if (!chk.personen.find((p) => p.id === leitungP.id).imSchichtdienst)
         throw new Error("Vorbereitung wirkt nicht (Schichtdienst der Leitung).");
     }

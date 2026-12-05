@@ -69,3 +69,26 @@ export function fehltGegenBasis(ans, basis) {
   }
   return fehlt;
 }
+
+/* --------------------------------------------------------------------------
+   Masken: Was sich je Lauf ändert und nicht fixieren lässt, wird im Auszug durch <Maske> ersetzt und gezählt.
+   W160: dazu der Raumname (vergleich-<Zeit>) und die gekürzte Kontokennung in „Demozugänge“ (Hash eines
+   zufälligen Codes). Beides ist Laufaufbau, nicht Oberfläche; die Wörter darum bleiben im Vergleich.
+   -------------------------------------------------------------------------- */
+export const MASKEN = [
+  [/\b20\d\d-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z\b/g, "<ZEITSTEMPEL>"],
+  [/\bvergleich-[a-z0-9]{6,}\b/g, "<RAUM>"],
+  [/\bKennung [0-9a-f]{8}\b/g, "Kennung <KENNUNG>"],
+];
+
+/** Ein Text mit allen Masken; `zaehler[<Maske>]` zählt Treffer (gewichtet mit `n`). */
+export function maskieren(text, zaehler = {}, n = 1) {
+  let t = text;
+  for (const [re, ers] of MASKEN) {
+    re.lastIndex = 0;
+    if (re.test(t)) { const name = ers.match(/<[A-Z]+>/)[0]; zaehler[name] = (zaehler[name] || 0) + n; }
+    re.lastIndex = 0;
+    t = t.replace(re, ers);
+  }
+  return t;
+}
