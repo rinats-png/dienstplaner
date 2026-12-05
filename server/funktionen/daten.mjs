@@ -63,7 +63,8 @@ import { vollsichtSchichtmodelle, schichtfolgeFuerSicht, abweichungenTeilrollen 
 import { ABSCHLUSS_SEGMENT_AKTIONEN, ABSCHLUSS_VERSUCHE, abschlussAuswahl, abschlussTeile } from "../lib/abschluss-segmentweise.mjs";
 import { stempelMonate, stempelAuswahl, stempelTeile } from "../lib/stempel-segmentweise.mjs";
 import { loeschlaufRecht, loeschlaufFormFehler, loeschlaufVorbereiten, ohneWirkung } from "../lib/loeschlauf.mjs";
-import { standortLoeschen, stichtage } from "../lib/aufbewahrung.mjs";
+import { stichtage } from "../lib/aufbewahrung.mjs";
+import { standortLoeschen } from "../lib/standortloeschung.mjs";
 import { nachgeben, inHaeppchen, jsonStrom, jsonBytesSchritte } from "../lib/nachgeben.mjs";
 import { TEILWEG_FORMAT, teileFormFehler, teileAnwenden, teileVersionenSchritte, sichtBetrieb, beruehrteVersionenSchritte, rumpfAbdruck, anfragePruefen, anfrageMerken, anfragenAufraeumen } from "../lib/teilweg.mjs";
 import { bestandLesen, bestandLesenStreng, bestandKernLesenStreng, bestandLesenAuswahlStreng, bestandSchreiben, teileSchreiben, raumBelegt, unterRaumsperre, unveraenderteScherben,
@@ -2446,7 +2447,7 @@ async function behandeln(req, context, ctx) {
            geschrieben und nichts ins Betriebsprotokoll eingetragen — kein „… gelöscht" ohne Löschung. */
         /* F23 (a), W183 (CENTRIC_LOESCHWEG_KONTROLLIERT): Standort-Ergebnisse jenseits der Frist entfernt der Server selbst —
            nach der Kette, die sie als Beleg schützt, und nur am eigenen Betrieb: Prüfvermerk am Stempel, in abgeschlossenen
-           Monaten Prüfsumme neu gebunden mit Verlaufsereignis (aufbewahrung.mjs, standortLoeschen; dieselbe Rechnung wie raeumen). */
+           Monaten Prüfsumme neu gebunden mit Verlaufsereignis (standortloeschung.mjs, standortLoeschen; dieselbe Rechnung wie raeumen). */
         if (loeschweg && loeschStandortTag && zuSchreiben && Array.isArray(zuSchreiben.mandanten))
           zuSchreiben = { ...zuSchreiben, mandanten: zuSchreiben.mandanten.map((x) => {
             if (!x || x.id !== loeschMandant) return x;

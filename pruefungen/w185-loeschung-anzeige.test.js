@@ -1,5 +1,5 @@
 /* ==========================================================================
-   W185 (Koordinator, vor einer Aktivierung von F23 (a)): Das Verlaufsereignis `loeschung` (aufbewahrung.mjs,
+   W185 (Koordinator, vor einer Aktivierung von F23 (a)): Das Verlaufsereignis `loeschung` (standortloeschung.mjs,
    standortLoeschen) erscheint in der Monatsabschluss-Oberfläche nicht als „abgeschlossen … — grund“, sondern als
    datensparsamer Text „Ortsangaben nach Aufbewahrungsfrist gelöscht (TT.MM.JJJJ)“. Kein Ortswert, kein Freitext des
    Ereignisses, kein Systemname, keine Prüfsumme. Die übrigen Ereignisse unverändert.
@@ -14,7 +14,7 @@ import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { renderToStaticMarkup } from "react-dom/server";
 import { abschliessen } from "../server/lib/monatsabschluss.mjs";
-import { raeumen } from "../server/lib/aufbewahrung.mjs";
+import { raeumen } from "../server/lib/standortloeschung.mjs";
 import { Monatsabschluss } from "../src/ansichten/monatsabschluss.jsx";
 import { W185_DATEI, W185_BASIS, ohneW185Loeschung } from "./w185-nachtrag.mjs";
 

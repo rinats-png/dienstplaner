@@ -24,7 +24,7 @@ const WIRT = "127.0.0.1:3000";
 const WER_L1 = { personId: "l1", name: "L1", rolle: "leitung" };
 const WER_L2 = { personId: "l2", name: "L2", rolle: "leitung" };
 const TROTZ = { trotzVormonat: true, vormonatKategorie: "vor_inbetriebnahme", vormonatGrund: "Vormonate ohne Zeitdaten vor dem Start" };
-let AUF, MA, App, FL, G, B, daten, laden, sitzungAnlegen, wurzel;
+let AUF, SL, MA, App, FL, G, B, daten, laden, sitzungAnlegen, wurzel;
 let nr = 0;
 
 const STEMPEL = () => ({ start: "06:00", startAm: `${OKT}-05T05:00:00.000Z`, ende: "14:00", endeAm: `${OKT}-05T13:00:00.000Z`,
@@ -45,6 +45,7 @@ beforeAll(async () => {
   const { getStore } = await import("../server/lib/ablage.mjs");
   laden = () => getStore({ name: "centric", consistency: "strong" });
   AUF = await import("../server/lib/aufbewahrung.mjs");
+  SL = await import("../server/lib/standortloeschung.mjs");
   MA = await import("../server/lib/monatsabschluss.mjs");
   App = await import("../src/App.jsx");
   FL = await import("../src/lib/fachlogik.js");
@@ -98,7 +99,9 @@ const ergebnisUnabhaengig = (m) => {
 describe("W183 (a) rein: raeumen mit standortKontrolliert", () => {
   it("Schalter aus: ohne Option bytegleich wie bisher (Standort weg, kein Vermerk, Prüfsumme bricht wie T-a4)", () => {
     const m = zu(betrieb());
-    const a = AUF.raeumen(m, HEUTE), b = AUF.raeumen(m, HEUTE, { standortKontrolliert: false });
+    const a = AUF.raeumen(m, HEUTE), b = SL.raeumen(m, HEUTE, { standortKontrolliert: false });
+    expect(JSON.stringify(SL.raeumen(m, HEUTE))).toBe(JSON.stringify(a));
+    expect(() => AUF.raeumen(m, HEUTE, { standortKontrolliert: true })).toThrow(/standortloeschung/);
     expect(JSON.stringify(b)).toBe(JSON.stringify(a));
     expect(a.mandant.einstempeln[K]).not.toHaveProperty(KENN);
     expect(a.mandant.monatsabschluss[OKT].verlauf.some((x) => x.art === "loeschung")).toBe(false);
@@ -106,7 +109,7 @@ describe("W183 (a) rein: raeumen mit standortKontrolliert", () => {
 
   it("T-a1: nur die Standortfelder gehen (oben und abschnitt2), alles andere gleich, Prüfvermerk am Stempel", () => {
     const m = betrieb();
-    const neu = AUF.raeumen(m, HEUTE, { standortKontrolliert: true }).mandant.einstempeln[K];
+    const neu = SL.raeumen(m, HEUTE, { standortKontrolliert: true }).mandant.einstempeln[K];
     expect(neu[KENN]).toBe(HEUTE);
     expect(ohneKenn(neu)).toEqual(AUF.ohneStandort(m.einstempeln[K]));
     expect(neu).toMatchObject({ start: "06:00", ende: "14:00", markierungen: ["spaet"], abschnitt2: { start: "15:00", ende: "16:00" } });
@@ -116,10 +119,10 @@ describe("W183 (a) rein: raeumen mit standortKontrolliert", () => {
   it("T-a2: Stempel nach dem Stichtag und gesperrte Gründe-Regel: unverändert, kein Vermerk", () => {
     const m = betrieb();
     m.einstempeln[`a1|${HEUTE.slice(0, 7)}-01`] = { ...STEMPEL(), startAm: `${HEUTE.slice(0, 7)}-01T05:00:00.000Z` };
-    const r = AUF.raeumen(m, HEUTE, { standortKontrolliert: true }).mandant;
+    const r = SL.raeumen(m, HEUTE, { standortKontrolliert: true }).mandant;
     expect(r.einstempeln[`a1|${HEUTE.slice(0, 7)}-01`]).toEqual(m.einstempeln[`a1|${HEUTE.slice(0, 7)}-01`]);
     for (const g of ["grund", "standort"]) {
-      const x = AUF.raeumen(m, HEUTE, { standortKontrolliert: true, gesperrt: new Set([g]) }).mandant;
+      const x = SL.raeumen(m, HEUTE, { standortKontrolliert: true, gesperrt: new Set([g]) }).mandant;
       expect(x.einstempeln[K], g).toEqual(m.einstempeln[K]);
     }
   });
@@ -127,7 +130,7 @@ describe("W183 (a) rein: raeumen mit standortKontrolliert", () => {
   it("T-a4: abgeschlossener Monat — Prüfsumme neu gebunden, Ergebnisprüfwert gleich, Verlaufsereignis ohne Werte", () => {
     const m = zu(betrieb());
     const alt = m.monatsabschluss[OKT];
-    const r = AUF.raeumen(m, HEUTE, { standortKontrolliert: true });
+    const r = SL.raeumen(m, HEUTE, { standortKontrolliert: true });
     const e = r.mandant.monatsabschluss[OKT];
     expect(MA.istAbdruck(r.mandant, OKT)).toBe(e.abdruck);
     expect(e.abdruck).not.toBe(alt.abdruck);
@@ -153,7 +156,7 @@ describe("W183 (a) rein: raeumen mit standortKontrolliert", () => {
     const m = zu(betrieb());
     const f = MA.lohnexportFreigeben(m, { monat: OKT, ...FL.lohnexportStand(m, OKT) }, WER_L1, new Date(JETZT), "lf-1");
     expect("status" in f ? `${f.code} ${f.grund}` : "ok").toBe("ok");
-    const nach = AUF.raeumen(f.mandant, HEUTE, { standortKontrolliert: true }).mandant;
+    const nach = SL.raeumen(f.mandant, HEUTE, { standortKontrolliert: true }).mandant;
     expect(nach.monatsabschluss[OKT].exportFreigabe.abdruck).toBe(nach.monatsabschluss[OKT].abdruck);
     const b = MA.lohnexportBestaetigen(nach, { monat: OKT, ...FL.lohnexportStand(nach, OKT), ...TROTZ }, WER_L2, new Date(JETZT), "le-1",
       { zweiteFreigabe: true });
@@ -166,7 +169,7 @@ describe("W183 (a) rein: raeumen mit standortKontrolliert", () => {
     const m = zu(betrieb());
     const b = MA.lohnexportBestaetigen(m, { monat: OKT, ...FL.lohnexportStand(m, OKT), ...TROTZ }, WER_L1, new Date(JETZT), "le-1");
     expect("status" in b ? `${b.code} ${b.grund}` : "ok").toBe("ok");
-    const nach = AUF.raeumen(b.mandant, HEUTE, { standortKontrolliert: true }).mandant;
+    const nach = SL.raeumen(b.mandant, HEUTE, { standortKontrolliert: true }).mandant;
     expect(nach.monatsabschluss[OKT].lohnexport).toEqual(b.mandant.monatsabschluss[OKT].lohnexport);
     expect(nach.einstempeln[K][KENN]).toBe(HEUTE);
     const k = MA.korrekturBeginnen(nach, { monat: OKT, anlass: "fehler", grund: "Nachtrag zum Probebetrieb des Löschwegs" }, WER_L1, new Date(JETZT), "kb-1");
@@ -176,21 +179,21 @@ describe("W183 (a) rein: raeumen mit standortKontrolliert", () => {
   it("fail-closed: Prüfsumme schon vorher abweichend oder laufende Korrektur — Standort bleibt, kein Ereignis", () => {
     const m = zu(betrieb());
     const abw = { ...m, monatsabschluss: { ...m.monatsabschluss, [OKT]: { ...m.monatsabschluss[OKT], abdruck: "0".repeat(32) } } };
-    const r = AUF.raeumen(abw, HEUTE, { standortKontrolliert: true });
+    const r = SL.raeumen(abw, HEUTE, { standortKontrolliert: true });
     expect(r.mandant.einstempeln[K]).toEqual(m.einstempeln[K]);
     expect(r.mandant.monatsabschluss[OKT]).toEqual(abw.monatsabschluss[OKT]);
     expect(r.bericht.standortZurueckgehalten).toBe(1);
     const b = MA.lohnexportBestaetigen(m, { monat: OKT, ...FL.lohnexportStand(m, OKT), ...TROTZ }, WER_L1, new Date(JETZT), "le-1");
     const k = MA.korrekturBeginnen(b.mandant, { monat: OKT, anlass: "fehler", grund: "Nachtrag zum Probebetrieb des Löschwegs" }, WER_L1, new Date(JETZT), "kb-1");
-    const kr = AUF.raeumen(k.mandant, HEUTE, { standortKontrolliert: true });
+    const kr = SL.raeumen(k.mandant, HEUTE, { standortKontrolliert: true });
     expect(kr.mandant.einstempeln[K]).toEqual(m.einstempeln[K]);
   });
 
   it("deterministisch und idempotent: gleiche Eingabe, gleiches Ergebnis; zweiter Lauf am selben Tag ändert nichts", () => {
     const m = zu(betrieb());
-    const a = AUF.raeumen(m, HEUTE, { standortKontrolliert: true }).mandant;
-    expect(AUF.raeumen(m, HEUTE, { standortKontrolliert: true }).mandant).toEqual(a);
-    const zweit = AUF.raeumen(a, HEUTE, { standortKontrolliert: true }).mandant;
+    const a = SL.raeumen(m, HEUTE, { standortKontrolliert: true }).mandant;
+    expect(SL.raeumen(m, HEUTE, { standortKontrolliert: true }).mandant).toEqual(a);
+    const zweit = SL.raeumen(a, HEUTE, { standortKontrolliert: true }).mandant;
     expect(zweit.einstempeln).toEqual(a.einstempeln);
     expect(zweit.monatsabschluss).toEqual(a.monatsabschluss);
   });
@@ -320,18 +323,18 @@ describe("W183 (a): Datenschutzlauf und Nachspielen nach Wiederherstellung", { t
     const LB = await import("../server/lib/loeschbuch.mjs");
     const P = "pfeffer-nur-zum-pruefen-w183-0123456789";
     const m = zu(betrieb());
-    const original = AUF.raeumen(m, HEUTE, { standortKontrolliert: true }).mandant;
+    const original = SL.raeumen(m, HEUTE, { standortKontrolliert: true }).mandant;
     const nachspielen = (ohne, sk) => {
       const b = LB.loeschbuchNeu();
       LB.eintragAnhaengen(b, { art: "loeschlauf", raum: "r-w183", mandantId: "m1", tag: HEUTE, ...(ohne ? { ohne, serverweg: true } : {}) }, HEUTE, P);
       return LB.bestandBereinigen(b, { version: 9, mandanten: [m] }, "r-w183",
-        { raeumen: AUF.raeumen, anonymisiere: AUF.anonymisiere, pfeffer: P, standortKontrolliert: sk }).bestand.mandanten[0];
+        { raeumen: SL.raeumen, anonymisiere: AUF.anonymisiere, pfeffer: P, standortKontrolliert: sk }).bestand.mandanten[0];
     };
     const r = nachspielen(null, true);
     expect(r.einstempeln).toEqual(original.einstempeln);
     expect(r.monatsabschluss).toEqual(original.monatsabschluss);
     /* Zurückgehaltener Standort (`ohne`) bleibt auch beim Nachspielen; ohne Schalter wie bisher (raeumen ohne Option). */
     expect(nachspielen(["standort"], true).einstempeln[K]).toEqual(m.einstempeln[K]);
-    expect(JSON.stringify(nachspielen(null, false))).toBe(JSON.stringify(AUF.raeumen(m, HEUTE).mandant));
+    expect(JSON.stringify(nachspielen(null, false))).toBe(JSON.stringify(SL.raeumen(m, HEUTE).mandant));
   });
 });
