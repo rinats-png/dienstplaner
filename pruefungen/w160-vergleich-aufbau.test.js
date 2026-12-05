@@ -84,6 +84,6 @@ describe("W160 Laufaufbau: laufabhängige Kennungen", () => {
   });
   it("nur diese Formen: Wörter und andere Kennungen bleiben", () => {
     expect(maskieren("Vergleichsbetrieb · Kennung fehlt · Raum Nord", {})).toBe("Vergleichsbetrieb · Kennung fehlt · Raum Nord");
-    expect(MASKEN.length).toBe(3);
+    expect(MASKEN.length).toBe(4);   // W182: dazu <BERECHNET> (pruefungen/w182-vergleich-maske.test.js)
   });
 });

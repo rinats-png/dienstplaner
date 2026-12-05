@@ -79,6 +79,8 @@ export const MASKEN = [
   [/\b20\d\d-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z\b/g, "<ZEITSTEMPEL>"],
   [/\bvergleich-[a-z0-9]{6,}\b/g, "<RAUM>"],
   [/\bKennung [0-9a-f]{8}\b/g, "Kennung <KENNUNG>"],
+  /* W182 (F28): Berechnungszeitpunkt der BR-Auswertung — echte Laufzeit, nicht die Festzeit. Nur hinter „Berechnet am“. */
+  [/\bBerechnet am \d{1,2}\.\d{1,2}\.\d{4}, \d\d:\d\d:\d\d/g, "Berechnet am <BERECHNET>"],
 ];
 
 /** Ein Text mit allen Masken; `zaehler[<Maske>]` zählt Treffer (gewichtet mit `n`). */
