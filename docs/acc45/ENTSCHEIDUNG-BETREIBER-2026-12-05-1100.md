@@ -32,3 +32,23 @@ Eingegangen am 05.12.2026 nach dem 11:00-Bericht und hier sinngemäß festgehalt
 Variante C der Speicherarchitektur folgt erst nach E-8; das Prüfnetz bleibt. Keine neuen Produktbereiche, keine Werkzeuginstallationen, strikte Projekttrennung.
 
 **Hinweis zu F35:** Die Inventur steht in der Smartphone-Anleitung bereits nur als optionaler Schritt „auf Bitte des Koordinators“. Für E-8 wird diese Bitte nicht gestellt. Die Anleitung bleibt deshalb unverändert, und das Bündel wird nicht berührt.
+
+## Verbindliche Fassung (Betreibernachricht 05.12.2026, nachmittags)
+
+Der Betreiber hat F30–F40, F5, F8 und F12 als verbindlich bestätigt. Die Tabelle oben gilt weiter. Neu bzw. präzisiert:
+
+- **F30:** Die geprüfte Smartphone-Anleitung bleibt mit Prüfsummen, Voraussetzungen und Rückwegen einsatzbereit.
+- **F31 (a):** Bestehendes Design und vorhandene Komponenten verwenden. **(b):** Nur der vorgesehene nachvollziehbare Korrekturweg.
+  - Die gewählte Umsetzung (Plan-Nachtrag mit Grund je Zelle, dunkel hinter `CENTRIC_PLAN_NACHTRAG`; abgeschlossene Monate nur über die Korrekturrevision) wird im ersten Bericht nach der Pause zur Bestätigung vorgelegt.
+- **F32:** Rechtlich noch ungeklärte Einschränkungen werden nicht produktiv aktiviert.
+  - Die Server-Begrenzung kommt deshalb dunkel hinter einen Schalter.
+  - Einschaltvoraussetzungen: Inventur der BR-Codes ohne Einheit, ein Weg zum Setzen der Einheit bzw. „ALLE“, Betreiberbestätigung.
+- **F39:** Eine spätere Privatisierung macht bereits öffentlich kopierten Code nicht rückwirkend vertraulich. Das fließt in die Historienprüfung und die Planung ein.
+  - Keine Unterbrechung der Entwicklung, keine Gefährdung von E-8.
+- **F8:** Eine Erhöhung auf 200 erst bei tatsächlichem Kundenbedarf und nach belastbarer Lastmessung erneut prüfen.
+- **F12:**
+  - Ungeklärte Abweichungen werden nicht als fachlich bestätigte Abrechnungswerte dargestellt.
+  - Keine regelmäßige Genehmigung durch den Betreiber, keine arbeitsrechtlichen Entscheidungen anstelle des Kundenbetriebs, kein pauschaler Zugriff des Betreibers auf Arbeitszeitdaten.
+  - Variante A nur bei konkretem Bedarf und belastbarem Nachweis unabhängiger Identitäten erneut prüfen.
+- **API:** Die vereinbarten Budget-, Isolations- und Sicherheitsanforderungen bleiben verbindlich.
+- **Bericht:** Kein zusätzlicher Bericht wegen dieser Entscheidungen. Ergebnisse und offene Fragen gehen vollständig in den ersten Bericht nach der Pause (Di 08.12. 13:00). Danach gelten 07:00 und 19:00.
