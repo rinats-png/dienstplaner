@@ -511,6 +511,32 @@ describe("Nachtrag WP-27b B1/B3: das Ist eines Monats atomar eingefroren", () =>
     expect(zeileVon(w, null)).toMatchObject({ istStunden: 24, istErfasst: 3 });
     expect(ablage.daten.get(k).zeilen.A.istStunden).toBe(24);             // nicht überschrieben
   });
+  /* W187 = F38 (Betreiberentscheidung 2026-12-05 11:00): `am` des Rahmens nur noch auf den Monat genau (JJJJ-MM) — bei einem
+     einköpfigen Betriebsrat sonst mittelbar einer Person zuzuordnen (wann der erste Abruf war). Funktion unverändert. */
+  it("F38: ein neuer Rahmen trägt `am` nur als Monat (JJJJ-MM), keine Uhrzeit, keinen Tag", async () => {
+    const ablage = testAblage(["f38-neu"]);
+    const vor = new Date().toISOString().slice(0, 7);
+    await neuRechnen({ raum: "f38-neu", heute: B_SPAET, mandant: zweiEinheiten(), ablage });
+    const nach = new Date().toISOString().slice(0, 7);
+    const r = ablage.daten.get(istSchluessel("f38-neu", "m1", "2026-05"));
+    expect(Object.keys(r).sort()).toEqual(["am", "zeilen"]);
+    expect(r.am).toMatch(/^\d{4}-(0[1-9]|1[0-2])$/);
+    expect([vor, nach]).toContain(r.am);
+    expect(r.zeilen.A).toEqual({ istStunden: 42.5, istErfasst: 5 });
+  });
+  it("F38 Altbestand: Rahmen mit vollem Zeitstempel, unlesbarem oder fehlendem `am` gelten wie bisher und bleiben unverändert", async () => {
+    for (const [i, am] of ["2026-06-15T08:12:33.123Z", "x", undefined].entries()) {
+      auswertungenVergessen();
+      const raum = `f38-alt-${i}`;
+      const ablage = testAblage([raum]);
+      const k = istSchluessel(raum, "m1", "2026-05");
+      const rahmen = { ...(am === undefined ? {} : { am }), zeilen: { A: { istStunden: 24, istErfasst: 3 }, "*": { istStunden: 24, istErfasst: 3 } } };
+      ablage.daten.set(k, JSON.parse(JSON.stringify(rahmen)));
+      const w = await neuRechnen({ raum, heute: B_SPAET, mandant: nurA(), ablage });
+      expect(zeileVon(w, "A"), String(am)).toMatchObject({ istStunden: 24, istErfasst: 3, istKorrigiert: true });   // WP-27b-Schutz
+      expect(ablage.daten.get(k), String(am)).toEqual(rahmen);                                                      // keine Umschreibung
+    }
+  });
   it("ein unlesbarer Rahmen (kein Objekt mit zeilen) gibt kein Ist aus", async () => {
     const ablage = testAblage(["schrott"]);
     ablage.daten.set(istSchluessel("schrott", "m1", "2026-05"), { istStunden: 25.5, istErfasst: 3 });   // Form der Vorgängerfassung
