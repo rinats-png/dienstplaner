@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { getStore } from "../lib/ablage.mjs";
 import { platzhalterZugang, platzhalterPersonen } from "../lib/zugangsinventur.mjs";
 import { abschlussPersonFehlt, ABSCHLUSS_PERSON_FEHLT, ABSCHLUSS_PERSON_TEXT } from "../lib/platzhalter.mjs";
@@ -2808,7 +2809,17 @@ async function behandeln(req, context, ctx) {
               const teile = stempelTeile(bestand, m, mNeu, segMonate);
               const e = teile ? await teileSchreiben(store, s.bestand, teile,
                 { erwarteterStand: mit.stand, erwarteteEpoche: teilSt.epoche, durch: s.name || "Stempeluhr" }) : null;
-              if (e && (e.ok || e.grund === "konflikt")) return e;
+              if (e && e.ok) return e;
+              /* W142 (STEMPEL-SCHALTER-VORLAGE (a)): teileSchreiben vergleicht den Stand des ganzen Raums. Ein Konflikt
+                 heißt also nur „irgendwo geändert“. Haben sich Kern und Monate des Stempelfensters nicht geändert (ein
+                 fremder Monat), ist es kein Konflikt: Rückfall auf den vollen Weg, kein Versuch, keine Zeile
+                 „wiederholt“ — der volle Weg gleicht ab wie ohne Schalter. Sonst ein echter Konflikt: er zählt wie auf
+                 dem vollen Weg, und die weiteren Versuche nehmen den vollen Weg. */
+              if (e && e.grund === "konflikt") {
+                const frisch = await bestandLesenAuswahlStreng(store, s.bestand, stempelAuswahl(s, segMonate)).catch(() => null);
+                segWeg = false;
+                if (!frisch || !isDeepStrictEqual(frisch.bestand.mandanten, bestand.mandanten)) return e;
+              }
               segWeg = false; rueckfall = true;
               return { ok: false, grund: "rueckfall" };
             }

@@ -132,16 +132,18 @@ describe("1 — beschädigte Scherbe: kein Schreibweg löscht sie", () => {
     expect(await readFile(datei, "utf8")).toBe("{kaputt");
   });
 
-  it("W142: das milde Lesen (Raum öffnen) zählt die beschädigte Scherbe als „unlesbar“ (/gesund), Antwort wie bisher", async () => {
+  it("W142: das milde Lesen zählt die beschädigte Scherbe als „unlesbar“ (/gesund), Ergebnis wie bisher", async () => {
     const RAUM = "lese-mild";
     await raumAnlegen(RAUM);
-    const t = await sitzungFuer(RAUM, "l1", "leitung");
     const datei = await beschaedigen(RAUM);
     const Z = await import("../server/lib/gesund-zaehler.mjs");
     Z.zaehlungLeeren();
-    const g = await anfrage("/api/bestand", { methode: "GET", token: t });
-    expect(g.status, JSON.stringify(g).slice(0, 200)).toBe(200);
-    expect(Z.zaehlung().unlesbar, JSON.stringify(Z.zaehlung())).toBeGreaterThan(0);
+    /* Mildes Lesen (Sitzung, Kalender, Zustellung …): Lücke statt Abbruch wie bisher — jetzt aber gezählt. */
+    const g = await B.bestandLesen(laden(), RAUM);
+    const m = g.bestand.mandanten[0];
+    expect(m.abweichungen[`a1|${FREMD}-10`]).toBeUndefined();                // die Lücke
+    expect(m.abweichungen[`a1|${GESTERN}`]).toBe("F");                       // der Rest ist da
+    expect(Z.zaehlung().unlesbar, JSON.stringify(Z.zaehlung())).toBe(1);
     expect(await readFile(datei, "utf8")).toBe("{kaputt");
   });
 

@@ -74,6 +74,11 @@ export const MUTANTEN = [
   { id: "K10m", was: "W142: Segmentschreiber ohne compare-and-set, gemessen am Teil-PUT mitten im Abschluss (Stufe b)", datei: "server/lib/bestand.mjs",
     ersetzungen: [["  if (String(erwarteterStand) !== String(stand)) return { ok: false, grund: \"konflikt\"", "  if (false) return { ok: false, grund: \"konflikt\""]],
     pruefungen: ["pruefungen/w139-abschluss-haeppchen.test.js", "-t", "W142"] },
+  { id: "ST1", was: "W142: Konflikt auf dem Segmentweg des Stempels immer als echter Konflikt (fremder Monat zählt als Versuch)", datei: "server/funktionen/daten.mjs",
+    ersetzungen: [["if (!frisch || !isDeepStrictEqual(frisch.bestand.mandanten, bestand.mandanten)) return e;", "return e;"]],
+    pruefungen: ["pruefungen/w142-stempeln-schalter-an.test.js"] },
+  { id: "ST2", was: "W142: mildes Lesen übergeht eine unlesbare Scherbe ohne Zählung (/gesund bleibt still)", datei: "server/lib/bestand.mjs",
+    ersetzungen: [["      ereignis(\"unlesbar\");\n      return ersatz;", "      return ersatz;"]], pruefungen: ["pruefungen/lesefehler.test.js"] },
   /* --- Segmentschreiber (48.2) --- */
   { id: "K10", was: "Segmentschreiber ohne compare-and-set", datei: "server/lib/bestand.mjs",
     ersetzungen: [["  if (String(erwarteterStand) !== String(stand)) return { ok: false, grund: \"konflikt\"", "  if (false) return { ok: false, grund: \"konflikt\""]], pruefungen: KERN },
