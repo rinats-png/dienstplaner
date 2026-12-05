@@ -94,6 +94,8 @@ Schritt 2 und 3 übernimmt `werkzeug/integritaet-abdruck.mjs` (W182, Test `pruef
     CENTRIC_PFEFFER=<Pfeffer der Instanz> node werkzeug/integritaet-abdruck.mjs sammeln --daten=<data> --zustand=<zustand> --aus=nachher.json
     node werkzeug/integritaet-abdruck.mjs vergleichen vorher.json nachher.json
 
+- **Fail-closed:** Keine Räume oder ungeprüfte Bücher (ohne `CENTRIC_PFEFFER`) sind ein Befund. `sammeln` endet dann
+  mit Exit 1.
 - **Was gesammelt wird:** Das Werkzeug liest nur. Es speichert Abdrücke, MACs, Anzahlen und SHA-256 der Schlüssel,
   keine Inhalte.
 - **Befund** (Exit 1), jeder der folgenden Fälle:
@@ -174,10 +176,16 @@ dem Produktions-VPS: Er teilte CPU, RAM und Platte mit dem Kundenbetrieb.
   - keine rohe IP-Adresse;
   - kein Pfad und keine Zugangsdaten in der URL;
   - ein zweites Mal getippter Hostname.
-- **Vor der ersten Anfrage** werden Ziel und Produktion aufgelöst. Teilen sie eine Adresse, oder ist eins davon nicht
-  auflösbar, gibt es keinen Lauf.
+- **Vor der ersten Anfrage** werden Ziel und Produktion **einmal** aufgelöst. Teilen sie eine Adresse, oder ist eins
+  davon nicht auflösbar, gibt es keinen Lauf.
+- **Bindung:** Danach löst der Client nie neu auf. Jede Verbindung geht nur an die geprüften Adressen. Das schützt
+  gegen DNS-Rebinding.
+- **Proxy:** Ist eine Proxy-Umgebung gesetzt, bricht der Client ab. Gemeint sind `HTTP(S)_PROXY`, `ALL_PROXY` in
+  jeder Schreibweise, `NODE_USE_ENV_PROXY` und `--use-env-proxy`.
+- **Selbstbestätigung:** Der Client nimmt nur das Ergebnis von `zielAufloesen` an. Dieses lässt sich nicht nachbauen.
 - **Während des Laufs** gehen Anfragen nur an `/api/…` und `/gesund`. Der Client folgt keiner Umleitung.
-- Ausnahme ist Loopback, nur für lokale Proben.
+- **Loopback** ist standardmäßig aus, weil ein Tunnel oder der VPS selbst über Loopback die Produktion erreicht. Für
+  lokale Proben gilt es nur mit `--loopback-port=<port>`, einem ausdrücklichen Port und `--bestaetigung=<host>:<port>`.
 - Test: `pruefungen/w182-lastziel.test.js`, vier Mutanten rot.
 - **Umfang heute:** L1 (Stempelspitze mit Verlustzählung) und Lesen.
 - **Noch offen:** L2, L3, L5 und L6 über das Netz, auf derselben Grundlage. Dafür wird kein Werkzeug gebraucht, das

@@ -14,10 +14,11 @@
      Ist-Abdruck (istAbdruck) — sie müssen gleich sein;
    - Bücher im Zustand: Löschbuch (Kette `vor`/`mac` je Eintrag, Siegel; loeschbuchPruefen), Widerrufbuch und
      Kontowiderrufbuch (Siegel). Gespeichert werden nur MACs, Anzahlen und SHA-256 der Schlüssel, keine Kennungen.
-     Ohne CENTRIC_PFEFFER werden die Bücher nicht geprüft („nicht geprüft“), nie mit einem geratenen Pfeffer.
+     Ohne CENTRIC_PFEFFER werden die Bücher nicht geprüft, nie mit einem geratenen Pfeffer — das ist ein Befund.
+   Fail-closed: 0 Räume oder ungeprüfte Bücher sind Befunde; „sammeln“ endet dann mit Exit 1.
 
    Vergleich vorher → nachher:
-     Befund (Exit 1): Raum verschwunden; Raum oder Buch unlesbar bzw. Siegel/Kette falsch; Abschluss-Abdruck stimmt
+     Befund (Exit 1): keine Räume (vorher oder nachher); Bücher nicht geprüft; Raum verschwunden; Raum oder Buch unlesbar bzw. Siegel/Kette falsch; Abschluss-Abdruck stimmt
        nicht mit dem Ist überein; Löschbuch-Kette nicht fortgesetzt (ein früherer MAC fehlt oder ist anders); ein
        Widerruf ist verschwunden; ein abgeschlossener Monat ist nicht mehr abgeschlossen.
      Änderung (nur berichtet): neue Räume, geänderte Kerne und Scherben (eine Last schreibt), neue Bucheinträge.
@@ -93,6 +94,8 @@ export async function sammeln(o) {
 /** @returns {{befunde: string[], aenderungen: string[]}} */
 export function vergleichen(vorher, nachher) {
   const befunde = [], aenderungen = [];
+  if (!Object.keys(vorher.raeume || {}).length) befunde.push("keine Räume gesammelt (vorher) — falscher --daten-Ordner?");
+  if (!Object.keys(nachher.raeume || {}).length) befunde.push("keine Räume gesammelt (nachher) — falscher --daten-Ordner?");
   for (const [raum, v] of Object.entries(vorher.raeume || {})) {
     const n = (nachher.raeume || {})[raum];
     if (!n) { befunde.push(`Raum ${raum} fehlt nachher`); continue; }
@@ -114,7 +117,7 @@ export function vergleichen(vorher, nachher) {
       if (!a.gleich) befunde.push(`Raum ${raum}: Abschluss ${k} — gespeicherter Abdruck ≠ Ist`);
   }
   const bv = vorher.buecher || {}, bn = nachher.buecher || {};
-  if (bn.nichtGeprueft || bv.nichtGeprueft) aenderungen.push(`Bücher nicht geprüft (${bn.nichtGeprueft || bv.nichtGeprueft})`);
+  if (bn.nichtGeprueft || bv.nichtGeprueft) befunde.push(`Bücher nicht geprüft (${bn.nichtGeprueft || bv.nichtGeprueft})`);
   else {
     for (const name of ["loeschbuch", "widerrufbuch", "kontobuch"]) {
       const a = bv[name] || {}, b = bn[name] || {};
@@ -147,9 +150,12 @@ async function main() {
     const erg = await sammeln({ daten, zustand: arg("zustand", ""), pfeffer: process.env.CENTRIC_PFEFFER || "" });
     const text = `${JSON.stringify(erg, null, 1)}\n`;
     if (arg("aus", "")) writeFileSync(arg("aus", ""), text, { flag: "wx" }); else process.stdout.write(text);
+    const zahl = Object.keys(erg.raeume).length;
     const kaputt = Object.entries(erg.raeume).filter(([, r]) => r.fehler).length;
-    console.error(`${Object.keys(erg.raeume).length} Räume gesammelt, ${kaputt} nicht lesbar.`);
-    process.exit(kaputt ? 1 : 0);
+    console.error(`${zahl} Räume gesammelt, ${kaputt} nicht lesbar.`);
+    if (!zahl) console.error("BEFUND  keine Räume gesammelt — falscher --daten-Ordner?");
+    if (erg.buecher.nichtGeprueft) console.error(`BEFUND  Bücher nicht geprüft (${erg.buecher.nichtGeprueft})`);
+    process.exit(kaputt || !zahl || erg.buecher.nichtGeprueft ? 1 : 0);
   } else if (befehl === "vergleichen") {
     const [a, b] = process.argv.slice(3).filter((x) => !x.startsWith("--"));
     const erg = vergleichen(JSON.parse(readFileSync(a, "utf8")), JSON.parse(readFileSync(b, "utf8")));

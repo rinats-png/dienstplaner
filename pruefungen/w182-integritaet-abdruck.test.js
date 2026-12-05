@@ -5,8 +5,11 @@ import { describe, it, expect, afterAll } from "vitest";
 import { mkdtempSync, mkdirSync, rmSync, readdirSync, statSync, readFileSync, writeFileSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { sammeln, vergleichen } from "../werkzeug/integritaet-abdruck.mjs";
 
+const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const PFEFFER = "w182-integritaet-pfeffer-nur-test-0123456789abcdef";
 const tmp = mkdtempSync(path.join(tmpdir(), "w182-integritaet-"));
 const daten = path.join(tmp, "daten"), zustand = path.join(tmp, "zustand");
@@ -116,8 +119,27 @@ describe("W182 integritaet-abdruck", () => {
     expect(r.befunde).toContain("Raum pruef-b: Scherbe m-lindenhof::2026-10 fehlt nachher");
   });
 
-  it("ohne Pfeffer: Bücher ausdrücklich nicht geprüft", async () => {
+  it("ohne Pfeffer: Bücher nicht geprüft, und das ist ein Befund (fail-closed, Review NIEDRIG)", async () => {
     const r = await sammeln({ daten, zustand, pfeffer: "" });
     expect(r.buecher).toEqual({ nichtGeprueft: "kein CENTRIC_PFEFFER" });
+    const mit = await s();
+    expect(vergleichen(mit, r).befunde).toContain("Bücher nicht geprüft (kein CENTRIC_PFEFFER)");
+    expect(vergleichen(r, mit).befunde).toContain("Bücher nicht geprüft (kein CENTRIC_PFEFFER)");
   });
+
+  it("keine Räume: Befund im Vergleich, und sammeln endet mit Exit ≠ 0 (fail-closed, Review NIEDRIG)", async () => {
+    const leer = path.join(tmp, "leer"); mkdirSync(leer);
+    const mit = await s();
+    const ohne = { ...mit, raeume: {} };
+    expect(vergleichen(ohne, ohne).befunde).toContain("keine Räume gesammelt (vorher) — falscher --daten-Ordner?");
+    expect(vergleichen(mit, ohne).befunde).toContain("keine Räume gesammelt (nachher) — falscher --daten-Ordner?");
+    const env = { ...process.env, CENTRIC_PFEFFER: PFEFFER };
+    const cli = (args, e = env) => spawnSync(process.execPath, ["werkzeug/integritaet-abdruck.mjs", ...args], { cwd: WURZEL, encoding: "utf8", env: e });
+    const a = cli(["sammeln", `--daten=${leer}`, `--zustand=${zustand}`]);
+    expect(a.status).not.toBe(0);
+    expect(a.stderr).toMatch(/keine Räume/);
+    const b = cli(["sammeln", `--daten=${daten}`, `--zustand=${zustand}`], { ...process.env, CENTRIC_PFEFFER: "" });
+    expect(b.status).not.toBe(0);
+    expect(b.stderr).toMatch(/Bücher nicht geprüft/);
+  }, 60000);
 });
