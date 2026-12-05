@@ -13,8 +13,10 @@ Umgesetzt in `server/lib/plandaten-frist.mjs` (`plandatenFristSichern`). Aufgeru
   - Einteilungen (`abweichungen`) und Entwurfszellen (`entwurfAbweichungen`), Prüfung gegen die gespeicherte Monatsscherbe.
   - Tageszuordnung zum Einsatzbereich (`einsatzbereiche`) und Anheftungen (`angeheftet`) im Kern.
   - Monatsfelder des Entwurfsmodells (`veroeffentlichung`, `entwuerfe`), nur wenn der ganze Monat vor dem Stichtag liegt.
-  - Änderungsverlauf (`aenderungen`, über `datum`).
-- **Antwort:** Der Status bleibt 200. Die Antwort trägt einen Hinweis wie bei den verworfenen Ist-Zeiten („… jenseits der Aufbewahrungsfrist … Bitte neu laden“), und im Protokoll steht eine Zeile `plan-verworfen`, nur mit der Anzahl.
+  - Änderungsverlauf (`aenderungen`, über `datum`). Ob ein Eintrag gespeichert ist, entscheidet seine Kennung (`id`, dann auch bei geändertem Inhalt), ohne Kennung der schlüsselgeordnete Inhalt. Eine andere Schlüsselreihenfolge verwirft also nichts Gespeichertes (X3).
+- **Antwort (Voll-PUT, Teilweg):** Der Status bleibt 200. Die Antwort trägt `fristVerworfen` (Anzahl) und einen Hinweis wie bei den verworfenen Ist-Zeiten. Die Oberfläche zeigt eine verständliche Meldung und lädt danach den gespeicherten Stand nach (`src/app/modulstand.js`, `serverstandNachladen`). So bleibt die verworfene Zeile nicht lokal als gespeichert stehen. Steht lokal noch etwas aus, bleibt der lokale Stand, und der nächste Abgleich versucht es erneut (X1).
+- **Protokoll:** `bestandSchreiben` schreibt für jeden Weg genau eine Zeile `plan-verworfen`, nur mit Anzahl und Weg, ohne Person-Tag-Schlüssel. Beim Voll-PUT und Teilweg trägt sie Kennung und Rolle der Sitzung, sonst ist es eine Systemzeile mit dem Weg (X2).
+- **Import:** Personen- und Schichtimport zählen Verworfenes als `planFristNichtUebernommen` und nennen die Zahl im Erfolgsprotokoll und im Ergebnis der Oberfläche (X2). Im heutigen Ablauf bauen beide auf dem gespeicherten Stand auf, die Zahl ist dort also regelmäßig 0.
 
 ## Warum ohne Schalter
 
