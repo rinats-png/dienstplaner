@@ -33,6 +33,7 @@
    ========================================================================== */
 
 import { erfassungAn, loeschungenAusSchreiben, loeschungenVermerken } from "./loeschbuch.mjs";
+import { loeschwegKontrolliertAn } from "./schalter.mjs";
 import { zerlegen, abdruck, kernAbdruck, abdruckNormal, monatVon, MONATSFELDER,
   kernSchluessel, scherbenSchluessel, gleicheEintraege,
   zerlegenSchritte, zusammensetzenSchritte, abdruckSchritte, scherbenKennungenSchritte } from "./scherben.mjs";
@@ -619,7 +620,10 @@ export function bestandSchreiben(store, raum, neuerBestandRoh, opt = {}) {
     /* S-4 (loeschbuch.mjs): Was dieser Schreibvorgang dokumentiert löscht (Person neu anonym, Löschlauf), steht danach
        im Löschbuch — für JEDEN Schreibweg, NACH der Ablage (wirkt sofort; ein gescheitertes Buch wird nachgetragen). */
     if (r && r.ok && merk.alt && erfassungAn()) {
-      const liste = loeschungenAusSchreiben(merk.alt, neuerBestandRoh).map((e) => ({ ...e, raum }));
+      /* F23 (d), Korrektur X: Sperrmenge (`ohne`) nur vom Serverweg (opt.sperrVermerk: Löschlauf der Leitung,
+         Datenschutzlauf) und nur mit CENTRIC_LOESCHWEG_KONTROLLIERT — sonst jeder Eintrag in der bisherigen Form. */
+      const liste = loeschungenAusSchreiben(merk.alt, neuerBestandRoh, { ohne: opt.sperrVermerk === true && loeschwegKontrolliertAn() })
+        .map((e) => ({ ...e, raum }));
       if (liste.length) await loeschungenVermerken(store, liste);
     }
     return r;

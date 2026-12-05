@@ -259,7 +259,7 @@ async function lauf(store, { jetzt, spur, modus, vermerk, regeln }) {
               throw Object.assign(new Error(`Sicherung fehlgeschlagen, Änderung nicht durchgeführt (${code})`), { sicherung: true });
             }
             const erg = await bestandSchreiben(store, raum, { ...g.bestand, mandanten },
-              { erwarteterStand: g.stand, durch: "Löschlauf (Aufbewahrungsfristen)" });
+              { erwarteterStand: g.stand, durch: "Löschlauf (Aufbewahrungsfristen)", sperrVermerk: true });
             if (!erg.ok) throw new Error("Konflikt beim Schreiben");
             for (const { m, mandant, bericht } of berichte) {
               const text = berichtstext(bericht);

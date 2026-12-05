@@ -1920,7 +1920,7 @@ async function behandeln(req, context, ctx) {
       let { bestand, etag } = teilweg || loeschweg ? { bestand: null, etag: null } : rumpf;
       const { durch } = loeschweg ? {} : rumpf;
       /* Löschweg: Bericht der Vorschau, die die Leitung bestätigt hat (für Protokoll und Antwort). */
-      let loeschBericht = null, loeschMandant = null, loeschGesperrt = null;
+      let loeschBericht = null, loeschMandant = null, loeschGesperrt = null, loeschSperrmenge = null;
       /* Teilweg: was der virtuelle Rumpf berührt (Kernfelder, Monate), der eigene Betrieb und die Epoche. */
       let teilBeruehrt = null, teilMandant = null, teilEpoche = null;
       /* Wiederholschutz je Sitzung (teilweg.mjs): Kennung der Sitzung und Abdruck des Rumpfs. */
@@ -2093,6 +2093,7 @@ async function behandeln(req, context, ctx) {
           loeschBericht = l.bericht;
           loeschMandant = rohL.id;
           loeschGesperrt = gesperrtL.gesperrt || null;
+          loeschSperrmenge = l && Array.isArray(l.sperrmenge) && l.sperrmenge.length ? l.sperrmenge : null;
           const vorab = await gestaltVorab(bestand);
           if (vorab) return vorab;
         }
@@ -2449,6 +2450,11 @@ async function behandeln(req, context, ctx) {
               text: "Über diesen Weg ist nichts mehr zu löschen. Eingefrorenes Ist jenseits der Frist entfernt nur der tägliche Datenschutzlauf im Modus „an“. Es wurde nichts geändert." });
           }
         }
+        /* F23 (d), Korrektur X: Das Zusammenführen verwirft jeden mitgeschickten Vermerk der Sperrmenge (rechte.mjs). Nur
+           die Teilausführung der Leitung setzt ihn hier aus ihrer eigenen Rechnung wieder (loeschlauf.mjs, sperrmenge). */
+        if (loeschweg && loeschSperrmenge && zuSchreiben && Array.isArray(zuSchreiben.mandanten))
+          zuSchreiben = { ...zuSchreiben, mandanten: zuSchreiben.mandanten.map((x) => (x && x.id === loeschMandant
+            ? { ...x, aufbewahrung: { ...(x.aufbewahrung || {}), zuletztGesperrt: [...loeschSperrmenge] } } : x)) };
         groesseMerken(s.bestand, zuSchreiben);
 
         /* Einwilligungen nach dem Mutterschutzgesetz (Review N1): dass sie sich
@@ -2614,6 +2620,8 @@ async function behandeln(req, context, ctx) {
         const erg = await bestandSchreiben(store, s.bestand, zuSchreiben, {
           erwarteterStand: etag ?? null,
           durch: durch || s.name || "unbekannt",
+          /* F23 (d), Korrektur X: nur der Löschlauf der Leitung ist ein Serverweg für die Sperrmenge im Löschbuch. */
+          ...(loeschweg ? { sperrVermerk: true } : {}),
           /* Opus-Review W71: der Nachweis des Wirkungsbeginns nennt die Sitzung, nie `durch` aus dem Rumpf. */
           nachweisDurch: `${s.name || "unbekannt"} (${s.rolle || "unbekannt"})`,
           gelesen: jetzt,

@@ -60,10 +60,11 @@ async function raumMit() {
 }
 const lesen = async (raum) => (await B.bestandLesenStreng(laden(), raum)).bestand;
 
-/** Nachspielen wie nach einem Restore: Einträge aus (alt → neu), angewandt auf den alten Stand. */
+/** Nachspielen wie nach einem Restore: Einträge aus (alt → neu), angewandt auf den alten Stand. Gebucht wie auf dem
+    Serverweg (Korrektur X: `ohne` nur mit { ohne: true }, das setzt bestand.mjs für Löschlauf und Datenschutzlauf mit Schalter). */
 function nachspielen(alt, neu, raum) {
   const buch = LB.loeschbuchNeu();
-  for (const e of LB.loeschungenAusSchreiben(alt, neu)) LB.eintragAnhaengen(buch, { ...e, raum }, HEUTE, P);
+  for (const e of LB.loeschungenAusSchreiben(alt, neu, { ohne: true })) LB.eintragAnhaengen(buch, { ...e, raum }, HEUTE, P);
   LB.loeschbuchPruefen({ ...buch, siegel: LB.loeschbuchSiegel(buch, P) }, P);
   return { buch, m: LB.bestandBereinigen(buch, alt, raum, { raeumen: A.raeumen, anonymisiere: A.anonymisiere, pfeffer: P }).bestand.mandanten[0] };
 }

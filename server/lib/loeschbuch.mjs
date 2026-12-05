@@ -81,6 +81,11 @@ const TAG = /^\d{4}-\d{2}-\d{2}$/;
    bitgleich wie bisher (Kanon und MAC ohne das Feld). ALT kennt `ohne` nicht: Ein Buch mit `ohne` prüft dort nicht
    (falscher MAC, fail-closed 503 mit CENTRIC_LOESCHBUCH=true) — Rückweg-Hinweis in docs/acc45/F23-LOESCHWEG.md. */
 export const OHNE_CODES = Object.freeze(["plan", "stamm", "grund", "standort", "planerRueckgaengig"]);
+/** Ziel eines Laufs mit Sperrmenge: eigene Kennung je Sperrmenge (zweiter Lauf am selben Tag); ohne: wie bisher. */
+const ohneKennung = (/** @type {any} */ o) => {
+  const c = Array.isArray(o) ? [...new Set(o.map(String))].filter((x) => OHNE_CODES.includes(x)).sort() : [];
+  return c.length ? `|ohne=${c.join(",")}` : "";
+};
 const ohneGueltig = (/** @type {any} */ o) => Array.isArray(o) && o.length > 0 && o.every((c, i) => OHNE_CODES.includes(c) && (i === 0 || o[i - 1] < c));
 const NULL64 = "0".repeat(64);
 const zufall = () => randomBytes(16).toString("hex");
@@ -117,7 +122,7 @@ const hmac = (/** @type {Buffer} */ k, /** @type {string} */ t) => createHmac("s
 /**
  * Die Kennungen eines Eintrags aus Klartext (nur hier; ins Buch gehen nur die HMACs).
  * @param {any} b Buch (Epoche) @param {{art: string, raum?: string, mandantId?: string, personId?: string, tag?: string,
- *   accountId?: string}} e @param {string} [pfeffer]
+ *   accountId?: string, ohne?: string[]}} e @param {string} [pfeffer]
  */
 export function kennungen(b, e, pfeffer) {
   const k = schluessel("kennung", b.epoche, pfeffer);
@@ -125,7 +130,7 @@ export function kennungen(b, e, pfeffer) {
   const r = hmac(k, `raum|${raum}`);
   const m = e.art === "konto" ? hmac(k, "mandant|-") : hmac(k, `mandant|${raum}|${String(e.mandantId)}`);
   const ziel = e.art === "person" ? hmac(k, `person|${raum}|${String(e.mandantId)}|${String(e.personId)}`)
-    : e.art === "loeschlauf" ? hmac(k, `loeschlauf|${raum}|${String(e.mandantId)}|${String(e.tag)}`)
+    : e.art === "loeschlauf" ? hmac(k, `loeschlauf|${raum}|${String(e.mandantId)}|${String(e.tag)}${ohneKennung(e.ohne)}`)
       : hmac(k, `konto|${String(e.accountId)}`);
   return { raum: r, mandant: m, ziel };
 }
@@ -263,7 +268,11 @@ export function loeschbuchFehlend(aktuell, vorher) {
  * @param {any} alt  gespeicherter Stand (Kern genügt) @param {any} neu  geschriebener Stand
  * @returns {Array<{art: "person"|"loeschlauf", mandantId: string, personId?: string, tag?: string, ohne?: string[]}>}
  */
-export function loeschungenAusSchreiben(alt, neu) {
+export function loeschungenAusSchreiben(alt, neu, o = {}) {
+  /* F23 (d), W179 Korrektur X: Eine Sperrmenge (`ohne`) nur auf ausdrücklichen Serverweg (o.ohne: Teilausführung oder
+     Datenschutzlauf mit CENTRIC_LOESCHWEG_KONTROLLIERT, bestand.mjs) — nie aus einem Clientweg. Dort auch ein zweiter
+     Lauf am selben Tag, wenn sich die Sperrmenge geändert hat (sonst fehlte nach einem Restore, was er löschte). */
+  const serverweg = o && o.ohne === true;
   const aus = [];
   const altM = new Map((alt && Array.isArray(alt.mandanten) ? alt.mandanten : []).filter((m) => m && m.id).map((m) => [String(m.id), m]));
   for (const m of neu && Array.isArray(neu.mandanten) ? neu.mandanten : []) {
@@ -276,12 +285,12 @@ export function loeschungenAusSchreiben(alt, neu) {
     }
     const tagNeu = String(m.aufbewahrung?.zuletztGeraeumt || "");
     const tagAlt = String(a.aufbewahrung?.zuletztGeraeumt || "");
-    if (TAG.test(tagNeu) && tagNeu > tagAlt) {
-      /* F23 (d): Sperrmenge des Laufs, wenn er sie vermerkt hat (raeumen mit sperrVermerk) — nur gültige Codes. */
-      const g = m.aufbewahrung?.zuletztGesperrt;
-      const ohne = Array.isArray(g) ? [...new Set(g.map(String))].filter((c) => OHNE_CODES.includes(c)).sort() : [];
+    const codes = (/** @type {any} */ x) => (serverweg && Array.isArray(x) ? [...new Set(x.map(String))].filter((c) => OHNE_CODES.includes(c)).sort() : []);
+    const ohne = codes(m.aufbewahrung?.zuletztGesperrt);
+    const zweiterLauf = serverweg && TAG.test(tagNeu) && tagNeu === tagAlt
+      && JSON.stringify(ohne) !== JSON.stringify(codes(a.aufbewahrung?.zuletztGesperrt));
+    if (TAG.test(tagNeu) && (tagNeu > tagAlt || zweiterLauf))
       aus.push({ art: "loeschlauf", mandantId: String(m.id), tag: tagNeu, ...(ohne.length ? { ohne } : {}) });
-    }
   }
   return /** @type {any} */ (aus);
 }
@@ -307,12 +316,19 @@ export function bestandBereinigen(b, bestand, raum, { raeumen, anonymisiere, pfe
     let m = m0;
     /* Löschläufe in Tagesfolge, nur die, die der Stand noch nicht hinter sich hat — mit SEINEN Regeln (Fristen,
        Zurückgehaltenes, gesetzliche Aufbewahrung bleiben, wie raeumen sie kennt). */
-    const laeufe = hier.filter((e) => e.art === "loeschlauf" && e.tag).sort((x, y) => (String(x.tag) < String(y.tag) ? -1 : 1));
-    for (const e of laeufe) {
-      const tag = String(e.tag);
+    /* F23 (d): je Tag mit der Sperrmenge der Läufe dieses Tages (`ohne`) — nie mehr löschen als sie. Mehrere Läufe am
+       selben Tag (Korrektur X): Schnittmenge, also was am Ende des Tages gelöscht war. Ohne `ohne` wie bisher. */
+    const jeTag = new Map();
+    for (const e of hier) {
+      if (e.art !== "loeschlauf" || !e.tag) continue;
+      const s = new Set(Array.isArray(e.ohne) ? e.ohne : []);
+      const vor = jeTag.get(String(e.tag));
+      jeTag.set(String(e.tag), vor ? new Set([...vor].filter((c) => s.has(c))) : s);
+    }
+    for (const tag of [...jeTag.keys()].sort()) {
       if (String(m.aufbewahrung?.zuletztGeraeumt || "") >= tag) continue;
-      /* F23 (d): mit der Sperrmenge des ursprünglichen Laufs (`ohne`) — nie mehr löschen als er. Ohne `ohne` wie bisher. */
-      m = { ...(Array.isArray(e.ohne) && e.ohne.length ? raeumen(m, tag, { gesperrt: new Set(e.ohne), sperrVermerk: true }) : raeumen(m, tag)).mandant };
+      const sperre = jeTag.get(tag);
+      m = { ...(sperre.size ? raeumen(m, tag, { gesperrt: sperre, sperrVermerk: true }) : raeumen(m, tag)).mandant };
       geaendert++;
     }
     /* Ziel → Tag des Eintrags (anonymSeit wie beim ursprünglichen Anonymisieren). */
