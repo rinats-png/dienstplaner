@@ -585,7 +585,13 @@ describe("Re-Review: zentrale Mitwirkenden-Erfassung, offene Korrektur sperrt st
   it("Personalnummer: wessen Lohnzeilen sich ändern, der gibt nicht frei", async () => {
     const raum = "wp16c-rr4";
     const t = await aufbau(raum);
-    expect((await putAendern(raum, t.l1, (m) => { delete m.abweichungen["l3|2026-10-31"]; delete m.erfassung["l3|2026-10-31"]; })).status).toBe(200);
+    /* W204 (Weglassen ist Löschen): Die Ist-Zeit einer Leitung (l3) löscht über das Speichern nur, wer selbst lange genug
+       eingerichtet ist (W78 F4 Opus 1, 403 ENTSCHEIDENDE_NEU) — l1 ist es in diesem Aufbau nicht. Geprüft wird hier die
+       Freigabe, nicht der Speicherweg: die Änderung steht direkt im gespeicherten Stand (wie nach einem entschiedenen Antrag). */
+    const g = await B.bestandLesen(laden(), raum);
+    const b = structuredClone(g.bestand);
+    delete b.mandanten[0].abweichungen["l3|2026-10-31"]; delete b.mandanten[0].erfassung["l3|2026-10-31"];
+    expect((await B.bestandSchreiben(laden(), raum, b, { durch: "Pruefung (entschiedener Korrekturantrag)" })).ok).toBe(true);
     const eigene = await frei(t.l3);
     expect([eigene.status, eigene.code, /eigene Lohnzeilen/.test(eigene.roh)]).toEqual([403, "KORREKTUR_ZWEITE_PERSON", true]);
     const v = await frei(t.l2);

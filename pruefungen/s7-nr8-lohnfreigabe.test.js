@@ -114,6 +114,18 @@ const istAendern = async (t, tag = "a1|2027-02-06") => {
   const put = await anfrage("bestand", { methode: "PUT", token: t, rumpf: { bestand: b, etag: g.etag } });
   expect(put.status, put.roh).toBe(200);
 };
+/** W204 (Weglassen ist Löschen): Die eigene Ist-Zeit ändert die Leitung nicht über das Speichern (W78 F4, 403
+ *  SELBSTKORREKTUR) — in der Praxis kommt sie über einen Korrekturantrag, den eine andere Person entscheidet. Für
+ *  Befund 2 zählt nur, dass die Korrektur eigene Lohnzeilen ändert; die Änderung steht deshalb direkt im gespeicherten
+ *  Stand (wie nach einem entschiedenen Antrag), nicht über den gesperrten Speicherweg. */
+const istAendernGespeichert = async (raum, tag) => {
+  const g = await B.bestandLesen(laden(), raum);
+  const b = structuredClone(g.bestand);
+  delete b.mandanten[0].abweichungen[tag];
+  delete b.mandanten[0].erfassung[tag];
+  const w = await B.bestandSchreiben(laden(), raum, b, { durch: "Pruefung (entschiedener Korrekturantrag)" });
+  expect(w && w.ok).toBe(true);
+};
 /** Nach dem ersten Export wird l2 Planung — danach gibt es genau eine freigabeberechtigte Person (l1). */
 const nurNochEineLeitung = async (raum) => {
   const m = await mandant(raum);
@@ -247,7 +259,7 @@ describe("Nr. 8: Ausnahmeweg nur für gesetzliche Berichtigungen bei genau einer
     if (eineLeitung) await nurNochEineLeitung(raum);
     const b = await post(tL1, M1, { aktion: "korrektur-beginnen", anlass, grund: "Berichtigung des Samstagsdienstes" });
     expect(b.status, b.roh).toBe(200);
-    await istAendern(tL1, tag);
+    if (tag.startsWith("l1|")) await istAendernGespeichert(raum, tag); else await istAendern(tL1, tag);
     return { tL1, tL2, vorher: structuredClone((await mandant(raum)).monatsabschluss[M1].revisionen) };
   };
   const ohne = (grund = GRUND) => ({ aktion: "abschliessen", trotzPrueffaellen: true, ohneZweiteFreigabe: true, ohneZweiteFreigabeGrund: grund });
