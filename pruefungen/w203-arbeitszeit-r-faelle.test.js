@@ -62,7 +62,7 @@ describe("R-5 § 7 Abs. 1 Nr. 3 ArbZG: tarifliche Abweichung der Ruhezeit", () =
 });
 
 describe("R-6 Übernahme tariflicher Regelungen durch nicht tarifgebundene Arbeitgeber", () => {
-  it("heute: kein Merkmal der Tarifbindung; einzig die Zuschlagsbasis „tarif“ verlangt einen Beleg (zuschlagsbasis.mjs)", () => {
+  it("heute: die Zuschlagsbasis „tarif“ verlangt einen Beleg (zuschlagsbasis.mjs); das Merkmal der Tarifbindung (W206) ist ein Datenfeld ohne Wirkung (w206-tarifbindung.test.js)", () => {
     expect(zuschlagsbasisFehler({ nacht: { basis: "tarif" } })).toMatch(/Quelle/);
     expect(zuschlagsbasisFehler({ nacht: { basis: "tarif", quelle: "TV Probe", fundstelle: "§ 1", rechnet: "anwesenheit" } })).toBe(null);
   });
