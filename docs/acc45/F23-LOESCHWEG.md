@@ -306,7 +306,7 @@ Teil (c) ist umgesetzt, aber nur für `POST /api/loeschlauf`, und zwar mit `CENT
 
 **Umgesetzt** (Abschnitt 5.2 Nr. 2):
 - **Vermerk am Betrieb:** `raeumen` bekommt die Option `sperrVermerk`. Damit steht die Sperrmenge als Codes in `aufbewahrung.zuletztGesperrt`; der nächste Lauf ohne Sperre trägt sie nicht weiter.
-  - Gesetzt wird sie nur mit `CENTRIC_LOESCHWEG_KONTROLLIERT=true`, und zwar von der Teilausführung (c) und vom Datenschutzlauf (S-8-Sperre).
+  - Gesetzt wird sie von der Teilausführung (c) und vom Datenschutzlauf (S-8-Sperre), beim Datenschutzlauf nur mit `CENTRIC_LOESCHWEG_KONTROLLIERT=true`. Ins Löschbuch gelangt sie nur mit diesem Schalter und nur von diesen Serverwegen. Mitgeschickte Werte verwirft der Server (Korrektur X).
 - **Löschbuch:** Der Eintrag `loeschlauf` übernimmt die Sperrmenge als Feld `ohne`. Das sind nur Codes aus `OHNE_CODES` (= `SPERR_CODES`), sortiert und eindeutig; das Feld steht im MAC.
 - **Altbestand:** Ein Eintrag ohne `ohne` ist bitgleich wie bisher (gleicher Kanon, gleicher MAC). Die `fassung` bleibt.
 - **Nachspielen** nach einem Restore rechnet mit `ohne` als Sperrmenge. Ohne `ohne` gilt das bisherige Verhalten.
@@ -323,8 +323,19 @@ T-d3 in `w179-loeschbuch-sperrmenge.test.js` bleibt rot. Das ist richtig so: Ohn
 
 **Rückweg-Hinweis.** ALT `5a1dca7b` kennt `ohne` nicht.
 - Ein Buch, das einen Eintrag mit `ohne` trägt, prüft dort nicht (anderer MAC). Mit `CENTRIC_LOESCHBUCH=true` antwortet ALT dann fail-closed mit 503.
-- Solche Einträge entstehen nur mit `CENTRIC_LOESCHWEG_KONTROLLIERT=true`.
+- Solche Einträge entstehen nur mit `CENTRIC_LOESCHWEG_KONTROLLIERT=true` und nur auf den Serverwegen. In der ersten Fassung von (d) galt das nicht: Ein Client konnte `ohne` einschleusen. Korrigiert mit Korrektur X, siehe unten.
 - Deshalb nach dessen Aktivierung nur zurück auf einen Stand, der `ohne` kennt, oder mit der Ausnahme des Betreibers (`werkzeug/loeschbuch-ausnahme.mjs`).
+
+**Korrektur X (Opus zu (c) und (d)).**
+1. **Einschleusung (MITTEL).** In der ersten Fassung übernahm `loeschungenAusSchreiben` den Vermerk `aufbewahrung.zuletztGesperrt` aus jedem Schreibweg, auch ohne Schalter. Ein voller PUT oder ein Teilweg mit allen Codes und neuem `zuletztGeraeumt` erzeugte damit ein server-signiertes `ohne`; nach einem Restore wäre Gelöschtes zurückgekommen. Jetzt gilt:
+   - `rechte.mjs` (`abgeleiteteEntfernen`) verwirft den Vermerk auf beiden Seiten des Zusammenführens, also für PUT, Teilweg und Löschlauf.
+   - Die Teilausführung setzt ihn nach dem Zusammenführen aus ihrer eigenen Rechnung wieder (`daten.mjs`).
+   - `loeschungenAusSchreiben` übernimmt `ohne` nur mit `{ ohne: true }`. Das setzt `bestand.mjs` nur, wenn der Schreibvorgang `sperrVermerk` trägt (Löschlauf der Leitung, Datenschutzlauf) und `CENTRIC_LOESCHWEG_KONTROLLIERT=true` ist.
+   - Ohne Schalter hat jeder Eintrag die bisherige Form, also bytegleich.
+   - Folge auch ohne Schalter: Ein mitgeschicktes `zuletztGesperrt` wird nicht mehr gespeichert. Vorher wirkte es nicht, wurde aber abgelegt.
+2. **Zweiter Lauf am selben Tag (NIEDRIG).** Ein Serverlauf am selben Tag mit geänderter Sperrmenge wird jetzt gebucht. Das Ziel trägt dafür die Sperrmenge mit; Einträge ohne `ohne` haben das bisherige Ziel. Das Nachspielen rechnet je Tag mit der Schnittmenge der Sperrmengen, also mit dem, was am Ende des Tages gelöscht war. Dieselbe Sperrmenge erzeugt keinen zweiten Eintrag.
+3. **Test:** `pruefungen/w179-ohne-einschleusung.test.js` mit 8 Fällen: PUT und Teilweg, jeweils mit und ohne Schalter, mit echtem Löschbuch in einem Wegwerf-Zustand; dazu der Serverweg und der zweite Lauf. Vor der Korrektur schlugen 6 davon fehl.
+   - Der Helfer `nachspielen` in `w179-loeschbuch-ohne.test.js` bucht jetzt wie der Serverweg (`{ ohne: true }`). Das ist eine API-Änderung, keine abgeschwächte Erwartung.
 
 **Neuer Befund aus (d), rot** (`it.fails` in `w179-loeschbuch-ohne.test.js`):
 - Der Löschlauf der Leitung läuft durch die Schreibkette, und die löscht eingefrorenes Ist jenseits der Frist nie (`daten.mjs`, „entfernt nur der tägliche Datenschutzlauf“). Das Nachspielen rechnet `raeumen` direkt und entfernt es.
