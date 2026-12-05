@@ -23,6 +23,8 @@ import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import { inHaeppchen, synchron, tiefKopieSchritte } from "../server/lib/nachgeben.mjs";
 import * as NeuMA from "../server/lib/monatsabschluss.mjs";
@@ -388,21 +390,50 @@ describe("Lesecache in Häppchen unter der Raumsperre", { timeout: 300000 }, () 
     }
   });
 
-  it("bewegt sich die Platte während der Vorratskopie, wird nichts gemerkt", async () => {
+  /* W142: Die Fälschung hängt an der Aufrufstelle nach der Kopie (die Nachprüfung in mitLesecache), nicht an einer
+     Aufrufnummer. Die Stelle wird im Quelltext gesucht und im (asynchronen) Aufrufstapel von getMetadata erkannt. */
+  const nachpruefZeilen = () => {
+    const zeilen = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "server/lib/bestand.mjs"), "utf8").split("\n");
+    const treffer = zeilen.findIndex((z) => z.includes("if (gilt(vorher) && marke === await markeJetzt()) return wert;")) + 1;
+    const merken = zeilen.findIndex((z) => z.includes("if (gilt(undefined) && marke === await markeJetzt()) jeAblage.set(")) + 1;
+    return { treffer, merken };
+  };
+  const faelschungAn = (zeile) => {
     const store = laden();
-    let aufruf = 0;
-    /* lesemarke fragt die Kern-Metadaten: vor dem Lesen, dann nach der Kopie. Beim zweiten Mal ein anderer Stand. */
+    const f = { zeile, gefaelscht: 0 };
     const s = { ...store, getMetadata: async (k) => {
       const m = await store.getMetadata(k);
-      aufruf += 1;
-      return aufruf === 2 && m ? { ...m, metadata: { ...m.metadata, stand: "bewegt" } } : m;
+      if (!f.zeile || !m || !new RegExp(`bestand\\.mjs:${f.zeile}:`).test(String(new Error().stack))) return m;
+      f.gefaelscht += 1;
+      return { ...m, metadata: { ...m.metadata, stand: "bewegt" } };
     } };
-    const { s: gezaehlt, z } = zaehlAblage(s);
+    return { f, ...zaehlAblage(s) };
+  };
+
+  it("bewegt sich die Platte während der Vorratskopie, wird nichts gemerkt", async () => {
+    const { merken } = nachpruefZeilen();
+    const { f, s: gezaehlt, z } = faelschungAn(merken);
     await RS.unterRaumsperre(RAUM, async () => {
       await B.bestandLesenStreng(gezaehlt, RAUM);
+      expect(f.gefaelscht, "die Nachprüfung nach der Vorratskopie lief").toBe(1);
+      f.zeile = 0;
       const nachErstem = z.scherbeGelesen;
       const b2 = await B.bestandLesenStreng(gezaehlt, RAUM);
       expect(z.scherbeGelesen).toBeGreaterThan(nachErstem);   // kein Treffer: frisch gelesen
+      expect(b2).toStrictEqual(referenz);
+    });
+  });
+
+  it("bewegt sich die Platte während der Kopie eines Treffers, wird frisch gelesen", async () => {
+    const { treffer } = nachpruefZeilen();
+    const { f, s: gezaehlt, z } = faelschungAn(0);
+    await RS.unterRaumsperre(RAUM, async () => {
+      await B.bestandLesenStreng(gezaehlt, RAUM);                  // gemerkt
+      const nachErstem = z.scherbeGelesen;
+      f.zeile = treffer;
+      const b2 = await B.bestandLesenStreng(gezaehlt, RAUM);
+      expect(f.gefaelscht, "die Nachprüfung nach der Trefferkopie lief").toBe(1);
+      expect(z.scherbeGelesen).toBeGreaterThan(nachErstem);   // Treffer verworfen: frisch gelesen
       expect(b2).toStrictEqual(referenz);
     });
   });
@@ -446,6 +477,79 @@ describe("Monatsabschluss über den Handler in Häppchen (voller Weg und Stufe a
       expect(nachher.mandanten[0]).toStrictEqual(kopie(alt.mandant));
       expect(a.eintrag).toStrictEqual(kopie(alt.eintrag));
       expect(nachher.mandanten.slice(1)).toStrictEqual(vorher.mandanten.slice(1));
+    });
+  }
+});
+
+/* W142 (Opus zu W139, Testlücke): Ein Stempel und ein Teil-PUT desselben Raums kommen mitten im Abschluss an.
+   Voller Weg und Stufe a: beide warten an der Raumsperre und laufen erst nach dem Abschluss — nichts davon gerät in den
+   Abschluss (Freeze = alte Rechnung auf dem Stand vorher); Stempel und Zelle sind danach gespeichert. Stufe b (ohne Sperre gerechnet): beide schreiben vor dem
+   Abschluss; compare-and-set lässt den Abschluss neu lesen (Wiederholung), sein Freeze enthält die Zelle — kein stiller
+   Verlust. */
+describe("W142: Stempel und Teil-PUT mitten im Abschluss", { timeout: 600000 }, () => {
+  const SCHALTER = ["CENTRIC_ABSCHLUSS_SEGMENTWEISE", "CENTRIC_ABSCHLUSS_OHNE_SPERRE", "CENTRIC_TEILSPEICHERUNG"];
+  afterAll(() => { for (const k of SCHALTER) delete process.env[k]; });
+  const ticks = (n) => (async () => { for (let i = 0; i < n; i++) await new Promise((w) => setImmediate(w)); })();
+  for (const [weg, an] of [["voll", []], ["stufe a", ["CENTRIC_ABSCHLUSS_SEGMENTWEISE"]],
+    ["stufe b", ["CENTRIC_ABSCHLUSS_SEGMENTWEISE", "CENTRIC_ABSCHLUSS_OHNE_SPERRE"]]]) {
+    it(`${weg}: ${weg === "stufe b" ? "compare-and-set → Wiederholung, nichts verloren" : "beide warten und kommen nie in den Abschluss"}`, async () => {
+      for (const k of SCHALTER) delete process.env[k];
+      for (const k of [...an, "CENTRIC_TEILSPEICHERUNG"]) process.env[k] = "true";
+      const raum = `w142-mitten-${weg.replace(/\s/g, "")}`;
+      const { personenAngleichen } = await import("../server/lib/gestalt.mjs");
+      const b = personenAngleichen(W.bestandErzeugen(60, W.monateBis("2026-11", 12)));
+      await B.bestandSchreiben(laden(), raum, b, { durch: "Pruefung" });
+      const vorher = (await B.bestandLesenStreng(laden(), raum)).bestand;
+      const mid = b.mandanten[0].id;
+      const tokL = (await sitzungAnlegen({ bestand: raum, name: "V L", rolle: "leitung", person: "p1", betrieb: 0,
+        mandantId: mid, einheit: null }, 24 * 3600 * 1000)).token;
+      const tokM = (await sitzungAnlegen({ bestand: raum, name: "V M", rolle: "mitarbeiter", person: "p2", betrieb: 0,
+        mandantId: mid, einheit: null }, 24 * 3600 * 1000)).token;
+      const g = await anfrage("bestand", { methode: "GET", token: tokL });
+      expect(g.status).toBe(200);
+      expect(g.teile && g.teile.epoche, "Teilweg an").toBeTruthy();
+      const ZELLE = "p3|2026-11-20";
+      const altWert = vorher.mandanten[0].abweichungen[ZELLE] ?? null;
+      const neuWert = altWert === "-" ? b.mandanten[0].dienstarten[0].id : "-";
+
+      const folge = [];
+      let fertig = false;
+      const abschluss = anfrage("monatsabschluss", { rumpf: { aktion: "abschliessen", monat: "2026-11", trotzPrueffaellen: true }, token: tokL })
+        .then((r) => { fertig = true; folge.push("abschluss"); return r; });
+      if (weg === "stufe b") await ticks(40);                   // rechnet ohne Sperre
+      else { while (!RS.offeneReihen()) await ticks(1); await ticks(40); }   // hält die Sperre und rechnet
+      expect(fertig, "Stempel und Teil-PUT kommen mitten im Abschluss an").toBe(false);
+      const stempel = anfrage("stempeln", { token: tokM, rumpf: { art: "start", clientEventId: "00000000-0000-4000-8000-000000000142" } })
+        .then((r) => { folge.push("stempel"); return r; });
+      const teil = anfrage("bestand/teile", { token: tokL, rumpf: { format: 1, epoche: g.teile.epoche, durch: "Pruefung",
+        zellen: [{ feld: "abweichungen", k: ZELLE, alt: altWert, neu: neuWert }] } }).then((r) => { folge.push("teil"); return r; });
+      const [a, st, t] = await Promise.all([abschluss, stempel, teil]);
+
+      expect(a.status, JSON.stringify(a).slice(0, 300)).toBe(200);
+      expect(st.status, JSON.stringify(st).slice(0, 300)).toBe(200);
+      const nachher = (await B.bestandLesenStreng(laden(), raum)).bestand.mandanten[0];
+      expect(nachher.einstempeln[`p2|${HEUTE}`]).toEqual(st.eintrag);          // der Stempel ist gespeichert
+      const freeze = (m) => Object.fromEntries(Object.entries(m.istEingefroren || {}).filter(([k]) => k.endsWith("|2026-11")));
+      const rechne = (m) => AltMA.abschliessen(m, { aktion: "abschliessen", monat: "2026-11", trotzPrueffaellen: true }, a.ereignis.wer,
+        new Date(a.ereignis.am), a.ereignis.id, HEUTE, { einzelrechtNoch: () => false }).mandant;
+      expect(nachher.monatsabschluss["2026-11"].abgeschlossen).toBe(true);
+      const mitZelle = kopie(vorher.mandanten[0]);
+      mitZelle.abweichungen[ZELLE] = neuWert;
+      const [ohne, mit] = [freeze(kopie(rechne(kopie(vorher.mandanten[0])))), freeze(kopie(rechne(mitZelle)))];
+      expect(mit, "die Zelle wirkt auf den Freeze").not.toStrictEqual(ohne);
+      /* Die Zelle (Plan) darf auch im abgeschlossenen Monat noch geändert werden — geschützt sind nur die Ist-Felder
+         (IST_FELDER, abschlussWiderspruch). Entscheidend ist, ob sie in den Abschluss hineinkam. */
+      expect(t.status, JSON.stringify(t).slice(0, 300)).toBe(200);
+      expect(nachher.abweichungen[ZELLE] ?? null).toBe(neuWert);
+      if (weg === "stufe b") {
+        /* Beide schrieben, während der Abschluss rechnete; geschrieben hat er erst auf dem neuen Schnappschuss. */
+        expect(folge.indexOf("abschluss"), folge.join(",")).toBe(2);
+        expect(freeze(nachher)).toStrictEqual(mit);
+      } else {
+        /* Beide warteten an der Sperre: erst der Abschluss, dann sie. */
+        expect(folge[0], folge.join(",")).toBe("abschluss");
+        expect(freeze(nachher)).toStrictEqual(ohne);
+      }
     });
   }
 });
