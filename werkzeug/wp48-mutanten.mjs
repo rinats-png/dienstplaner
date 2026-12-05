@@ -39,6 +39,7 @@ const KONFLIKT_ECHT = ["pruefungen/wp48-konflikt-differenziert-echt.test.js"];
 const ANZEIGE = ["pruefungen/anzeige-einstellungen-sicht.test.js"];
 const MATRIX_ZEILEN = ["pruefungen/rechtematrix-zeilen.test.js"];
 const WIRKUNG = ["pruefungen/persoenliche-wirkung.test.js"];
+const LESECACHE_W139 = ["pruefungen/w139-abschluss-haeppchen.test.js", "-t", "Lesecache in Häppchen"];
 
 /** @type {Array<{id: string, was: string, datei: string, ersetzungen: Array<[string, string]>, pruefungen: string[]}>} */
 export const MUTANTEN = [
@@ -65,6 +66,19 @@ export const MUTANTEN = [
     /* W139: Die Kopien laufen in Häppchen (tiefKopieSchritte); der Mutant gibt das Objekt selbst weiter bzw. merkt es. */
     ersetzungen: [["const wert = await inHaeppchen(tiefKopieSchritte(erg));", "const wert = erg;"],
       ["const wert = await inHaeppchen(tiefKopieSchritte(vorher.wert));", "const wert = vorher.wert;"]], pruefungen: KERN },
+  /* W142 (Opus zu W139): die Nachprüfungen nach der Kopie in Häppchen. */
+  { id: "K9a", was: "Treffer ohne Nachprüfung nach der Kopie (gilt(vorher) und Marke entfernt)", datei: "server/lib/bestand.mjs",
+    ersetzungen: [["if (gilt(vorher) && marke === await markeJetzt()) return wert;", "return wert;"]], pruefungen: LESECACHE_W139 },
+  { id: "K9b", was: "Vorratskopie ohne Nachprüfung vor jeAblage.set gemerkt", datei: "server/lib/bestand.mjs",
+    ersetzungen: [["if (gilt(undefined) && marke === await markeJetzt()) jeAblage.set(store, { marke, wert });", "jeAblage.set(store, { marke, wert });"]], pruefungen: LESECACHE_W139 },
+  { id: "K10m", was: "W142: Segmentschreiber ohne compare-and-set, gemessen am Teil-PUT mitten im Abschluss (Stufe b)", datei: "server/lib/bestand.mjs",
+    ersetzungen: [["  if (String(erwarteterStand) !== String(stand)) return { ok: false, grund: \"konflikt\"", "  if (false) return { ok: false, grund: \"konflikt\""]],
+    pruefungen: ["pruefungen/w139-abschluss-haeppchen.test.js", "-t", "W142"] },
+  { id: "ST1", was: "W142: Konflikt auf dem Segmentweg des Stempels immer als echter Konflikt (fremder Monat zählt als Versuch)", datei: "server/funktionen/daten.mjs",
+    ersetzungen: [["if (!frisch || !isDeepStrictEqual(frisch.bestand.mandanten, bestand.mandanten)) return e;", "return e;"]],
+    pruefungen: ["pruefungen/w142-stempeln-schalter-an.test.js"] },
+  { id: "ST2", was: "W142: mildes Lesen übergeht eine unlesbare Scherbe ohne Zählung (/gesund bleibt still)", datei: "server/lib/bestand.mjs",
+    ersetzungen: [["      ereignis(\"unlesbar\");\n      return ersatz;", "      return ersatz;"]], pruefungen: ["pruefungen/lesefehler.test.js"] },
   /* --- Segmentschreiber (48.2) --- */
   { id: "K10", was: "Segmentschreiber ohne compare-and-set", datei: "server/lib/bestand.mjs",
     ersetzungen: [["  if (String(erwarteterStand) !== String(stand)) return { ok: false, grund: \"konflikt\"", "  if (false) return { ok: false, grund: \"konflikt\""]], pruefungen: KERN },
