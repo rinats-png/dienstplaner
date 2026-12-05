@@ -2312,7 +2312,9 @@ async function behandeln(req, context, ctx) {
               if ("absage" in r) {
                 await protokoll("schreiben", ks, "abgewiesen", `Vergangener Plan: ${r.absage.code}`, { ...wer, tag: r.absage.tag });
                 return antwort({ fehler: "Vergangener Dienstplan.", code: r.absage.code, text: r.absage.grund, tag: r.absage.tag,
-                  ...(r.absage.monat ? { monat: r.absage.monat } : {}) }, r.absage.status);
+                  ...(r.absage.monat ? { monat: r.absage.monat } : {}),
+                  /* W196: die Zellen ohne Grund (nur eigene, eben gesendete Schlüssel) für das Grundfeld der Oberfläche. */
+                  ...(Array.isArray(r.absage.zellen) ? { zellen: r.absage.zellen } : {}) }, r.absage.status);
               }
               eintraege = r.eintraege;
             }

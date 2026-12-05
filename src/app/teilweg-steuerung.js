@@ -137,6 +137,7 @@ export const ruhig = (z) => !!z && z.phase === "bereit" && !z.unklar.length && !
  *   `holen()`: GET /api/bestand → `{ status, daten, ausSpeicher }`, ohne Antwort `{ netz: true }`.
  *   `vollGewuenscht`: der Auftrag braucht den Voll-PUT (Ausnahmeweg) — auch dann erst nach Klärung des Unklaren.
  *   `uebernehmen(bestand, etag)`: sofort nach neuAufsetzen, vor jedem weiteren Senden (die Oberfläche übernimmt).
+ *   `nachtrag`: W196 — Gründe des Plan-Nachtrags je Zelle (nach 409 ABWEICHUNG_VERGANGEN erfragt), sonst null.
  * @returns {Promise<{ teil: any, ergebnis: "gespeichert"|"nichts"|"konflikt"|"neuLaden"|"voll"|"aus"|"gesperrt"|"fehler",
  *   bestand?: any, etag?: any, gesendet?: any, antwort?: any, meldung?: string, grund?: string }>}
  *   `bestand`: neuer lokaler Stand (nach neuAufsetzen) — der Aufrufer übernimmt ihn.
@@ -220,7 +221,7 @@ export async function teilSpeichern(teil, o) {
       if (a.fertig) return a.fertig;
       continue;
     }
-    const r = T.rumpfBauen(z, d.delta, { durch: o.durch, neueKennung: o.neueKennung, sitzung: o.sitzung });
+    const r = T.rumpfBauen(z, d.delta, { durch: o.durch, neueKennung: o.neueKennung, sitzung: o.sitzung, nachtrag: o.nachtrag || null });   // W196
     if (!r.rumpf) {
       if ("neuAufsetzen" in r && r.neuAufsetzen) {
         const a = await aufsetzen();
