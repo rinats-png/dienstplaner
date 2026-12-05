@@ -522,6 +522,18 @@ function* pruefen(altM, neuM, heute, zaehler, opt, ausgabe = { konflikte: [] }) 
         if (!TAG.test(tag || "")) continue;
         einteilungen.push({ pid, tag, wert: neuAbw[k] });
       }
+      /* W189 (F31 b, ohne Schalter — reine Verschärfung): Auch der ALTE Stand zählt für vergangene Tage. Wer die vergangene
+         Abweichung und die Dienstart im selben Speichervorgang löscht (oder die Abweichung dabei umschreibt), hat den Bezug
+         nicht beseitigt, sondern den historischen Dienst. Künftige Einteilungen dagegen dürfen im selben Schritt umgeplant
+         werden (W167: „Bezug und Löschung im selben Schritt“) — dort zählt nur der neue Stand. */
+      if (altAbw !== neuAbw) for (const k in altAbw) {
+        if (zeitUm()) { yield; weiter(); }
+        if (!hat(altAbw, k) || !weg.has(String(altAbw[k]))) continue;
+        if (hat(neuAbw, k) && weg.has(String(neuAbw[k]))) continue;          // schon oben gezählt
+        const [pid, tag] = String(k).split("|");
+        if (!TAG.test(tag || "") || tag >= heute) continue;
+        einteilungen.push({ pid, tag, wert: altAbw[k] });
+      }
       einteilungen.sort((a, b) => ((a.tag >= heute) !== (b.tag >= heute) ? (a.tag >= heute ? -1 : 1)
         : a.tag >= heute ? a.tag.localeCompare(b.tag) || a.pid.localeCompare(b.pid) : b.tag.localeCompare(a.tag) || a.pid.localeCompare(b.pid)));
       const bezuege = [...(inFolge !== undefined ? [{ art: "schichtfolge" }] : []),

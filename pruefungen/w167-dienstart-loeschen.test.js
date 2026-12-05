@@ -191,6 +191,29 @@ describe("W167: verwendete Dienstart per API löschen (Stand belegt)", () => {
     expect(g.m1.abweichungen["m0|2026-01-07"]).toBe("V");
     expect(g.m1.dienstarten.some((d) => d.id === "V")).toBe(true);
   });
+  it("W189 (F31 b): vergangene Abweichung und Dienstart im selben PUT löschen: dieselbe Absage, nichts gespeichert", async () => {
+    const { raum, token } = await neuerRaum({ rollen: ["LT"] });
+    const vorher = await gespeichert(raum);
+    const a = await schreibeAls(token, "LT", (m) => { ohne("V")(m); delete m.abweichungen["m0|2026-01-07"]; });
+    expect(a.status, JSON.stringify(a).slice(0, 300)).toBe(403);
+    expect(a.code).toBe("DIENSTART_VERWENDET");
+    expect(a.bezuege).toEqual([{ art: "einteilung", personId: "m0", tag: "2026-01-07" }]);
+    const g = await gespeichert(raum);
+    expect(g.bestand).toEqual(vorher.bestand);
+    expect(g.m1.abweichungen["m0|2026-01-07"]).toBe("V");
+  });
+  it("W189 (F31 b): dasselbe auf dem Teilweg (Zelle löschen und kern:dienstarten in einer Übermittlung)", async () => {
+    const { raum, token } = await neuerRaum({ rollen: ["LT"] });
+    const vorher = await gespeichert(raum);
+    const g = await anfrage("/api/bestand", { token: token.LT });
+    const m = kopie(g.bestand.mandanten[0]); ohne("V")(m);
+    const t = await anfrage("/api/bestand/teile", { methode: "POST", token: token.LT, rumpf: { format: 1, epoche: g.teile.epoche, durch: "Pruefung",
+      kern: { dienstarten: { basis: g.teile.versionen["kern:dienstarten"], wert: m.dienstarten } },
+      zellen: [{ feld: "abweichungen", k: "m0|2026-01-07", alt: "V", neu: null }] } });
+    expect(t.status, JSON.stringify(t).slice(0, 300)).toBe(403);
+    expect(t.code).toBe("DIENSTART_VERWENDET");
+    expect((await gespeichert(raum)).bestand).toEqual(vorher.bestand);
+  });
   it("W173 (F27): Teilweg, nur vergangene Abweichung (V): dieselbe Absage mit Code und Bezügen", async () => {
     const { raum, token } = await neuerRaum({ rollen: ["LT"] });
     const vorher = await gespeichert(raum);
