@@ -320,6 +320,7 @@ W110 (Kopfband als Glas beim Scrollen) ist seit `2c43cb3f` auf `acc45/steuerung-
 in §13.2 gilt damit. **Nicht** im Stand: W111 (Anordnung 12 und 28) liegt im Opus-Review. Was seit W113 ohne Schalter
 dazukam (W118/W119, W125/W126, W129 und bedingt W128/W131), steht in §13.5. Was KO nach E-8 abliest, steht in §13.6. Was seit
 W132 dazukam (zwei neue Schalter, Häppchen ohne Vorbehalt, Stempel- und Abschlussmeldungen, Löschlauf-Vorschau), steht in §13.7.
+Was seit W154 dazukam (Design 24/35/15, B2 Woche und Monat, Absturz „Nur frei“, Vergleichsskript), steht in §13.8.
 
 ### 13.1 Neue Schalter seit live — alle bleiben aus
 
@@ -537,3 +538,26 @@ unverändert. Sie ist nicht live-relevant: keine Probe und kein Rückweg.
 | B1 | Datenschutz: Aufbewahrungsfristen, Löschlauf-Vorschau | `geprueft` ja für die Vorschau, `live` bleibt teilweise | §13.7 W149 und LP §3 B1 |
 | R7 | Zeiterfassung: Stempeln, Puffer, Offline, Standortprüfung | `geprueft` bleibt teilweise, Beleg ergänzen | §13.7 c′ (Last nur lokal) |
 | S4 | Monatsabschluss und Wiederöffnen | `geprueft` bleibt ja, Beleg ergänzen | §13.7 W139 und W152 |
+
+### 13.8 Nachtrag W163: seit W154
+
+Stand 05.12.2026, Zweig `w163/ablauf-nachtrag3` (Basis `w162/nur-frei`; enthält W155 bis W162). Es gibt keinen neuen
+Schalter; das Register bleibt bei 115 Einträgen. Es gelten dieselben Regeln wie in §13.2: nur der Prüfbetrieb W113 mit
+erfundenen Namen, keine echten Kundendaten, Beleg wie LP §7. Rückweg je Zeile auf `5a1dca7b`, Annahme wie §13.3.
+
+| Nr | Änderung | Rolle | Schritt | Erwartung | Rückweg auf `5a1dca7b` |
+|---|---|---|---|---|---|
+| D24 | Design 24: Nachweise als Tabelle Person/Nachweis/Stand, Filter in der Listenkarte (W155, `78da33d2`) | OL | Prüfbetrieb W113: Team › Nachweise öffnen und den Filter einmal umschalten. | Tabelle mit den Spalten Person, Nachweis und Stand; dieselben Zeilen und Knöpfe wie vorher; der Filter wirkt; kein 5xx. axe hell und dunkel ist nur lokal belegt (`w155-design-nachweise`). | Nur Oberfläche. Lücke: Die alte Liste ohne Tabelle kommt zurück. Keine Daten. |
+| D35 | Design 35: Leistungsnachweis mit Zeitraum und Einheit im Seitenkopf, Vorschau so hoch wie die Seitenspalte (W156, `534b24cd`) | OL | Prüfbetrieb W113: Leistungsnachweis öffnen, Zeitraum und Einheit wählen. | Zeitraum und Einheit stehen rechts im Seitenkopf; die Vorschau zeigt denselben Inhalt wie vorher; kein 5xx. Die Anordnung ist nur lokal belegt (`w156-design-leistungsnachweis`). | Nur Oberfläche. Lücke: Zeitraum und Einheit stehen wieder in der Seitenspalte. Keine Daten. |
+| D15 | Design 15: Notrufe mit Kartenköpfen aus Symbolfeld und Unterzeile (W157, `96e5ef4f`) | OL | Prüfbetrieb W113: Entscheiden › Notrufe öffnen. | Kartenköpfe mit Symbolfeld und Unterzeile; dieselben Texte und Knöpfe; kein 5xx. Die Anordnung ist nur lokal belegt (`w157-design-notrufe`). | Nur Oberfläche. Lücke: Die alten Kartenköpfe kommen zurück. Keine Daten. |
+| B2 | Telefon „Mein Plan“, Woche und Monat: Entwurfstage heißen „noch nicht veröffentlicht“ statt „frei“ (W160 `65e867f8`, W161 `5b7cb5a6`) | OL, MA | Prüfbetrieb W113: OL gibt den laufenden Monat frei, den nächsten nicht. MA öffnet am Telefon Mein Plan › Woche (eine Woche mit Tagen des nächsten Monats) und › Monat (nächster Monat). | Tage des nicht freigegebenen Monats heißen „noch nicht veröffentlicht“; freigegebene Tage zeigen alles wie bisher. Die Rollentrennung ist nur lokal belegt (`w160-befund-telefon-entwurf`, `w161-befund-telefon-monat`): Beschäftigte sehen keinen Entwurf, Leitung und Betriebsrat sehen den Plan. | Nur Oberfläche. Lücke: Entwurfstage heißen am Telefon wieder „frei“. Dienste des Entwurfs bleiben auch in der alten Version verborgen (Server, WP-23). Keine Daten. |
+| W162 | Telefon „Mein Plan“, Liste: kein Absturz bei „Nur frei“ und „Wochenende“; Entwurfstage gelten nicht als frei (W162, `5b5497b2`). Der Absturz ist in ALT `5a1dca7b` nachgewiesen; die Behebung kommt mit E-8. | MA | Prüfbetrieb W113, Monate wie in Zeile B2: MA öffnet Mein Plan › Liste und wählt „Nur frei“, danach „Wochenende“. | Die Liste erscheint, freie Tage heißen „frei“. Unter „Nur frei“ steht kein Tag des nicht freigegebenen Monats; unter „Wochenende“ heißen solche Tage „noch nicht veröffentlicht“. Es erscheint keine Fehlerseite. Der Absturz in ALT ist nur lokal belegt (`w162-nur-frei`, gegen einen Auszug von `5a1dca7b`): `TypeError` an `'art'`, in allen Sichten. | Nur Oberfläche. Lücke: Bei „Nur frei“ oder „Wochenende“ zeigt die alte Version wieder die Fehlerseite („Neu laden“). Der Filter wird nicht gespeichert; nach dem Neuladen steht wieder „Woche“. Keine Daten. |
+| V | Vergleichsskript `pruefung:vergleich` (W158 `edd5eae4`, W159 `72239442`, W160 `57d11c92`), nur Werkzeug | KO | Nur lesend am gebauten Bild: `docker run --rm --entrypoint ls centric-dp:<tag> /app` | Im Bild gibt es keinen Ordner `pruefungen`; das Skript wird also nicht ausgeliefert. Sein Lauf ist nur lokal belegt, gegen einen synthetischen Server (`w158-vergleich-quelltext`, `w160-vergleich-aufbau`); live **nicht** ausführen. | Nichts davon ist im Bild, ein Rückweg entfällt. Lücke: keine im Betrieb. Keine Daten. |
+
+**Einschätzung ALT `5a1dca7b` (ohne Zugriff auf die Produktion).** Ja. Der Absturz hängt an Daten, die in Produktion praktisch
+immer vorkommen: Es reicht ein Tag in den nächsten sechs Wochen ohne Dienst und ohne Abwesenheit, also jeder freie Tag einer
+Person im Schichtdienst. Bei aktiver Planfreigabe kommen alle Tage nicht freigegebener Monate dazu; WP-23 gibt es schon in
+ALT. Ausgelöst wird er aber nur, wenn Beschäftigte am Telefon auf „Liste“ wechseln und „Nur frei“ oder „Wochenende“ wählen.
+Voreingestellt sind „Woche“ und „Alle“. Die Folge ist die Fehlerseite der Anwendung mit „Neu laden“; danach steht wieder
+„Woche“. Es geht nichts verloren, und es wird nichts geschrieben. Wie oft das live vorkam, lässt sich ohne Zugriff nicht
+sagen.
