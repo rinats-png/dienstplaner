@@ -406,6 +406,41 @@ function ueberlangGueltig(v) {
  * `ueberlang`: aktive Plan-Vorgaben (Muster, Block, Zählregel), die gültig beschrieben sind, im Plan aber nicht gerechnet werden (Zeitraum über
  * der Grenze): nie still „bestanden“.
  */
+const sortiert = (/** @type {any[]} */ l) => l.sort((a, b) => (a.prioritaet - b.prioritaet) || (String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0));
+/** Die wirkenden Vorgaben (aktiv, kein Wunsch, Regelart rechnet im Plan) in der stabilen Reihenfolge der Wirkung: Priorität, dann Kennung.
+ *  Eine Quelle für die Prüfung (vorbereiten) und die Liste der nicht bewerteten Vorgaben (vorgabenUeberGrenze, W192). */
+function wirkendSortiert(vorgaben, wo) {
+  return sortiert(aktiveVorgaben(vorgaben).filter((v) => v.staerke !== "wunsch" && vorgabePlanwirkung(v, wo).wirkt));
+}
+
+/**
+ * W192 = F8: Über der Wirkgrenze (VORGABEN_WIRKUNG_GRENZE.aktive) bleiben die Vorgaben ab Platz grenze+1 je Prüfung ungeprüft. Diese Liste
+ * nennt sie eindeutig — dieselbe Auswahl und Reihenfolge wie vorgabenBefunde, im Modus des Planungsassistenten (Aggregate wie
+ * PLANER_AGGREGATE_AN, Pause aus den Einstellungen). Gelöscht oder geändert wird nichts. Rein.
+ * @param {any} m Betrieb @param {{ aggregate?: boolean, pause?: boolean }} [wo]
+ * @returns {{ grenze: number, wirkend: number, nichtBewertet: { id: any, name: string, staerke: string, prioritaet: number }[] }}
+ */
+export function vorgabenUeberGrenze(m, wo) {
+  return ueberGrenze(m, wo);
+}
+/** W192 (Nachbesserung): „gleichzeitig wirksam“ für die Annahmegrenze — aktiv, kein Wunsch, Regelart rechnet im Plan. Gezählt wird im
+ *  weitesten Modus (Aggregate wie PLANER_AGGREGATE_AN, ohne Pause), damit eine Pause die Grenze nicht umgehen lässt. Rein. */
+export function vorgabeWirksamFuerGrenze(/** @type {any} */ v) {
+  return aktiveVorgaben([v]).length === 1 && v.staerke !== "wunsch" && vorgabePlanwirkung(v, { aggregate: PLANER_AGGREGATE_AN, pause: false }).wirkt;
+}
+/** Anzahl der gleichzeitig wirksamen Vorgaben einer Liste (Annahmegrenze, Verwaltung). */
+export function vorgabenWirksamAnzahl(/** @type {any} */ vorgaben) {
+  return aktiveVorgaben(vorgaben).filter(vorgabeWirksamFuerGrenze).length;
+}
+function ueberGrenze(/** @type {any} */ m, /** @type {any} */ wo) {
+  const pause = wo && typeof wo.pause === "boolean" ? wo.pause : kiPauseAktiv(m && m.einstellungen);
+  const aggregate = (wo && typeof wo.aggregate === "boolean" ? wo.aggregate : PLANER_AGGREGATE_AN) && !pause;
+  const grenze = VORGABEN_WIRKUNG_GRENZE.aktive;
+  const l = wirkendSortiert(m && m.vorgaben, { aggregate, pause });
+  return { grenze, wirkend: l.length,
+    nichtBewertet: l.slice(grenze).map((v) => ({ id: v.id, name: typeof v.name === "string" && v.name ? v.name : String(v.id), staerke: v.staerke, prioritaet: v.prioritaet })) };
+}
+
 function vorbereiten(m, budget) {
   const gefunden = budget.vorbereitet.get(m.vorgaben);
   if (gefunden && gefunden.dienstarten === m.dienstarten && gefunden.qualifikationen === m.qualifikationen && gefunden.einstellungen === m.einstellungen) return gefunden;
@@ -413,8 +448,7 @@ function vorbereiten(m, budget) {
   const pause = !!budget.aggregat && kiPauseAktiv(m.einstellungen);
   const wo = { aggregate: !!budget.aggregat && !pause, pause };
   const aktiv = aktiveVorgaben(m.vorgaben).filter((v) => v.staerke !== "wunsch");
-  const sortiert = (l) => l.sort((a, b) => (a.prioritaet - b.prioritaet) || (String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0));
-  const wirkend = sortiert(aktiv.filter((v) => vorgabePlanwirkung(v, wo).wirkt));
+  const wirkend = wirkendSortiert(m.vorgaben, wo);
   const ueberlang = sortiert(aktiv.filter((v) => VORGABEN_PLANARTEN.includes(v.regelart) && !vorgabePlanwirkung(v, wo).wirkt && ueberlangGueltig(v)));
   /* Ungültig beschriebene Plan-Vorgaben (Muster ohne brauchbare Länge, Zählregel ohne gültigen Zeitraum; WP-I7 Teil 5, Review #587 C1):
      sie rechnen nirgends, dürfen aber nicht still wegfallen — wie über der Grenze: nicht vollständig geprüft. */

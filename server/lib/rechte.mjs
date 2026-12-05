@@ -47,6 +47,7 @@ import { preisfelderNeu, preisfelderAusGespeichert, buchungPreisversionPruefen, 
   from "./preise.mjs";
 import { modulSchreibwegeAnwenden, bereichsprotokollPseudonymisieren, anonymeKennungen } from "./modulschreibwege.mjs";
 import { vorgabenZusammen, vorgabenTarifHeute } from "./vorgaben.mjs";
+import { vorgabeWirksamFuerGrenze } from "./vorgabenwirkung.mjs";
 import { anheftenZusammen } from "./anheften.mjs";
 import { anheftungenLesen } from "./engine/anheften.mjs";
 import { schichtzuordnungZusammen, schichtmodellAbsageCode } from "./schichtzuordnung.mjs";
@@ -2099,7 +2100,9 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       const vorgaben = vorgabenZusammen(ort.betrieb, geschickt, { darfOrgEdit: darf(rolle, "org.edit"), person: sitzung.person,
         /* W85 F2: die Stufe des laufenden Monats aus dem Tarifverlauf (vor dem Wirkungsbeginn eines Wechsels der alte Tarif);
            ohne Verlauf der vereinbarte Tarif wie bisher. */
-        tarif: vorgabenTarifHeute(ort.betrieb), jetzt: new Date().toISOString() });
+        tarif: vorgabenTarifHeute(ort.betrieb), jetzt: new Date().toISOString(),
+        /* W192 (F8, Nachbesserung): Enterprise zählt gleichzeitig wirksame Vorgaben, wie die Wirkgrenze. */
+        wirksam: vorgabeWirksamFuerGrenze });
       if (vorgaben.grund) return { verweigert: vorgaben.grund };
       geschickt = vorgaben.mandant;
       /* Anheften (WP-I7 Teil 6): anheften und lösen nur Leitung und Planung (sonst wirkungslos); eine geänderte angeheftete Einteilung

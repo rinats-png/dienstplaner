@@ -20,7 +20,7 @@ import { feiertagFuer } from "../isteinfrieren.mjs";
 import { feiertage } from "../feiertage.mjs";
 import { ersatzruheBefunde, sonntagsfreiBefund, sonntagsArbeit, istNachtdienst } from "./befunde.mjs";
 import { istVerfuegbar, zeitraumJahr } from "../istdaten.mjs";
-import { vorgabenBefunde, neuesVorgabenBudget } from "../vorgabenwirkung.mjs";
+import { vorgabenBefunde, neuesVorgabenBudget, vorgabenUeberGrenze } from "../vorgabenwirkung.mjs";
 import { sperrtBefund as sperrtArt } from "../bestaetigungen.mjs";
 import { memo, besetzung, personTag, abwesenheitAm, abwArt, stundenkonto, istStunden, nachweisStand, qualGueltig } from "./plan.mjs";
 import { heute } from "./zeit.mjs";
@@ -454,4 +454,40 @@ export function ersatzVorschlaege(m, d, dienstId, ctx, opt) {
   }
   out.sort((a, b2) => (a.moeglich !== b2.moeglich) ? (a.moeglich ? -1 : 1) : (b2.punkte - a.punkte) || (eingabe.get(a.person) - eingabe.get(b2.person)));
   return out;
+}
+
+/**
+ * W192 (F8, Nachbesserung): Prüfstand der internen Vorgaben über die eingeteilten Dienste eines Zeitraums (Monatskachel „Prüfung“).
+ * Rechnet jede Einteilung mit EINEM Vorgaben-Budget (VORGABEN_WIRKUNG_GRENZE.aufwand, wie je Anfrage) und meldet, ob die Bewertung
+ * vollständig war: nicht vollständig über der Wirkgrenze (nichtBewertet > 0) oder wenn das Rechenbudget vorher aufgebraucht ist —
+ * auch unter 50 Vorgaben. Die Befunde selbst zeigt die Einteilung; hier zählt nur die Vollständigkeit. Rein, Aufwand durch das Budget begrenzt.
+ * `opt.aufwand`: kleineres Budget (Prüfungen); `opt.dienstAm`: Dienstkennung je Person und Tag (sonst der Plan).
+ * @param {any} m Betrieb @param {string[]} tage
+ * @param {{ aufwand?: number, dienstAm?: (p: any, d: string) => any }} [opt]
+ * @returns {{ nichtBewertet: number, budgetAus: boolean, vollstaendig: boolean }}
+ */
+export function vorgabenPruefstandMonat(m, tage, opt = {}) {
+  const rechne = () => {
+    const ueber = vorgabenUeberGrenze(m);
+    const aufwand = Number.isInteger(opt.aufwand) && /** @type {number} */ (opt.aufwand) >= 0 ? opt.aufwand : undefined;
+    const budget = neuesVorgabenBudget(aufwand);
+    const dienstAm = typeof opt.dienstAm === "function" ? opt.dienstAm : (/** @type {any} */ x, /** @type {string} */ t) => personTag(m, x, t).dienstId || null;
+    const abwesendAm = (/** @type {any} */ x, /** @type {string} */ t) => { const ab = abwesenheitAm(m, x.id, t); return ab ? ab.art : null; };
+    const da = new Map((Array.isArray(m && m.dienstarten) ? m.dienstarten : []).map((x) => [x.id, x]));
+    if (ueber.wirkend > 0) {
+      aus: for (const p of Array.isArray(m.personen) ? m.personen : []) {
+        if (!p || typeof p !== "object") continue;
+        for (const d of tage) {
+          const dx = da.get(dienstAm(p, d));
+          if (!dx) continue;
+          vorgabenBefunde(m, p, d, dx, { dienstAm, einheitAm, abwesendAm, budget });
+          if (budget.ausgeschoepft) break aus;
+        }
+      }
+    }
+    const nichtBewertet = ueber.nichtBewertet.length;
+    return { nichtBewertet, budgetAus: budget.ausgeschoepft === true, vollstaendig: nichtBewertet === 0 && budget.ausgeschoepft !== true };
+  };
+  if (opt.aufwand !== undefined || opt.dienstAm || !m || typeof m !== "object" || !tage.length) return rechne();
+  return memo(m, `vps|${tage[0]}|${tage[tage.length - 1]}|${tage.length}`, rechne);
 }

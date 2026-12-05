@@ -29,8 +29,10 @@ describe("Oberfläche", () => {
     expect(t).toContain("Neue Vorgabe");
     expect(t).toContain("0 von 5 aktiv");
   });
-  it("Enterprise zeigt keine Obergrenze, Business 25", () => {
-    expect(render(sitz([], "enterprise"))).not.toContain(" von ");
+  /* Nachtrag W192 (F8, 05.12.2026): Enterprise zeigt jetzt die Grenze 50 (gleich der Wirkgrenze im Plan), statt keine Obergrenze;
+     gezählt werden dort gleichzeitig wirksame Vorgaben (Nachbesserung nach Opus-Freigabe). */
+  it("Enterprise zeigt die Grenze 50 (F8), Business 25", () => {
+    expect(render(sitz([], "enterprise"))).toContain("0 von 50 wirksam");
     expect(render(sitz([V("a", "aktiv")], "pro"))).toContain("1 von 25 aktiv");
   });
   it("Liste: Name, Status, Stärke, Priorität, Grundlage; Aktivieren ist ohne Test gesperrt", () => {
@@ -69,7 +71,7 @@ describe("Oberfläche", () => {
     expect(m).not.toContain("Wirkt im Plan noch nicht");
   });
   it("Stufengrenzen aus stufen.js entsprechen dem Server", () => {
-    expect(VORGABEN_STUFENGRENZE).toEqual({ basis: 5, pro: 25, enterprise: Infinity });
+    expect(VORGABEN_STUFENGRENZE).toEqual({ basis: 5, pro: 25, enterprise: 50 });   // Nachtrag W192 (F8): vorher Infinity
     expect(vorgabenGrenze("pro")).toBe(25);
   });
 });
