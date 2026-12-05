@@ -150,7 +150,7 @@ const FREMD_BETRIEBSRAT = { ...FREMD_MITARBEITER, kompetenzNachweise: VOLL };
 export const PERSONENFELDER = [...new Set([...EIGENE_PERSON, "mutterschutz",
   "schwerbehindert", "notiz", "notizen", "emailVorher", "emailGeaendert",
   "nachtvorsorge", "rolleSeit", "rolleVerlauf", "urlaubshinweis", "geburtstag",
-  "geburtsdatum", "personalnummer", "iban", "steuerId", "sozialversicherung",
+  "geburtsdatum", "personalnummer", "frueherePersonalnummern", "iban", "steuerId", "sozialversicherung",
   "notfall", "lohn", "gehalt", "zuschlaege", "einarbeitung", "nachweise",
   "neuerZugang", "anonymSeit", "schutz", "sichtbereich",
   /* Mehrere Schichtmodelle je Person (IMP-6 Teil 2, schichtzuordnung.mjs): vollständig nur Planung, Leitung und

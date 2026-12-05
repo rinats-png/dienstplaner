@@ -95,7 +95,7 @@ const B1 = () => person("b1", "mitarbeiter", "e2", {
   kompetenzNachweise: [{ id: M("KOMPETENZ-B1") }], verfuegbarkeit: { aktiv: M("VERFUEGBARKEIT-B1") },
   wunschfrei: [M("WUNSCHFREI-B1")], stundenuebertrag: M("STUNDEN-B1"), urlaubsanspruch: M("URLAUB-B1"),
   urlaubsuebertrag: M("URLAUBSUEBERTRAG-B1"), einarbeitung: { bis: M("EINARBEITUNG-B1") },
-  notizen: [{ text: M("NOTIZEN-AN-B1") }], urlaubshinweis: M("URLAUBSHINWEIS-B1"), personalnummer: M("PERSONALNUMMER-B1"),
+  notizen: [{ text: M("NOTIZEN-AN-B1") }], urlaubshinweis: M("URLAUBSHINWEIS-B1"), personalnummer: M("PERSONALNUMMER-B1"), frueherePersonalnummern: [M("FRUEHERE-NR-B1")],
   zuschlaege: [{ art: M("ZUSCHLAG-B1") }], nachweise: [M("NACHWEISE-B1")], neuerZugang: M("NEUERZUGANG-B1"),
   anonymSeit: M("ANONYMSEIT-B1"),
   beschaeftigungsmodell: M("MODELL-B1"), stundenGrenzeMonat: M("MONATSGRENZE-B1"),
@@ -382,7 +382,7 @@ const ZEILEN = {
     sonden: [mk("STUNDEN-B1"), mk("URLAUB-B1"), mk("URLAUBSUEBERTRAG-B1"), mk("WUNSCHFREI-B1"), mk("EINARBEITUNG-B1")] },
   "Beschäftigungsmodell und Monatsstundengrenze (`beschaeftigungsmodell`, `stundenGrenzeMonat`)": {
     sonden: [mk("MODELL-B1"), mk("MONATSGRENZE-B1")] },
-  "Personalnummer (`personalnummer`, Lohnexport)": { sonden: [mk("PERSONALNUMMER-B1")] },
+  "Personalnummer (`personalnummer`, Lohnexport)": { sonden: [mk("PERSONALNUMMER-B1"), mk("FRUEHERE-NR-B1")] },
   "Zuschläge an der Person (`personen[].zuschlaege`) — fachliche Entscheidung offen (Lohnbestandteil?); nicht die Zuschlagsregeln des Betriebs (`zuschlaege` am Betrieb; schreiben nur mit `org.edit`, sonst 403 — `pruefungen/client-sperren-server.test.js`)": { sonden: [mk("ZUSCHLAG-B1")] },
   "Verwaltungsangaben zur Person (`nachweise`, `urlaubshinweis`, `neuerZugang`, `anonymSeit`)": {
     sonden: [mk("NACHWEISE-B1"), mk("URLAUBSHINWEIS-B1"), mk("NEUERZUGANG-B1"), mk("ANONYMSEIT-B1")] },
@@ -712,7 +712,7 @@ const FELD_ZEILE = {
     ["stundenuebertrag", "urlaubsanspruch", "urlaubsuebertrag", "wunschfrei", "einarbeitung"],
   "Beschäftigungsmodell und Monatsstundengrenze (`beschaeftigungsmodell`, `stundenGrenzeMonat`)":
     ["beschaeftigungsmodell", "stundenGrenzeMonat"],
-  "Personalnummer (`personalnummer`, Lohnexport)": ["personalnummer"],
+  "Personalnummer (`personalnummer`, Lohnexport)": ["personalnummer", "frueherePersonalnummern"],   // W204: frühere Nummern (Serverfeld) wie die Nummer
   "Zuschläge an der Person (`personen[].zuschlaege`) — fachliche Entscheidung offen (Lohnbestandteil?); nicht die Zuschlagsregeln des Betriebs (`zuschlaege` am Betrieb; schreiben nur mit `org.edit`, sonst 403 — `pruefungen/client-sperren-server.test.js`)": ["zuschlaege"],
   "Verwaltungsangaben zur Person (`nachweise`, `urlaubshinweis`, `neuerZugang`, `anonymSeit`)":
     ["nachweise", "urlaubshinweis", "neuerZugang", "anonymSeit"],

@@ -233,6 +233,11 @@ describe("S Umgehungswege (Raum A)", { timeout: 120000 }, () => {
     expect([zweit.status, zweit.code], zweit.roh).toEqual([403, "SELBSTKORREKTUR"]);
     const rolle = await speichern(await token(RA, "l1", { rolle: "planer" }), (e) => ende(e, "l1|2026-11-27"));
     expect([rolle.status, rolle.code], rolle.roh).toEqual([403, "SELBSTKORREKTUR"]);
+    /* W204 (Opus R9 MITTEL): Weglassen des eigenen Schlüssels im Voll-PUT ist Löschen — 403, auch als zweite Identität. */
+    for (const id of ["l1", "l2"]) {
+      const weg = await speichern(await token(RA, id), (e) => { delete e["l1|2026-11-27"]; });
+      expect([weg.status, weg.code], `${id} ${weg.roh}`).toEqual([403, "SELBSTKORREKTUR"]);
+    }
     expect((await mandant(RA)).erfassung).toEqual(vorher);
     const fremd = await speichern(await token(RA, "l1"), (e) => ende(e, "a1|2026-11-27"));
     expect(fremd.status, fremd.roh).toBe(200);
@@ -245,6 +250,10 @@ describe("S Umgehungswege (Raum A)", { timeout: 120000 }, () => {
       const r = await speichern(ohne, (e) => ende(e, k, "15:30"));
       expect([r.status, r.code], `${k} ${r.roh}`).toEqual([403, "SELBSTKORREKTUR"]);
     }
+    /* W204 (Opus R9 MITTEL): Weglassen aus dem Zugang ohne Person — 403, der Eintrag bleibt. */
+    const weg = await speichern(ohne, (e) => { delete e["l1|2026-11-27"]; });
+    expect([weg.status, weg.code], weg.roh).toEqual([403, "SELBSTKORREKTUR"]);
+    expect((await mandant(RA)).erfassung["l1|2026-11-27"]).toBeTruthy();
     const ok = await speichern(ohne, (e) => ende(e, "a1|2026-11-27", "15:30"));
     expect(ok.status, ok.roh).toBe(200);
   });
@@ -449,5 +458,120 @@ describe("N Nacharbeit (Opus „ja nach Korrektur“): neue Zweitidentität, Sel
     /* Gleich: die entscheidenden Rollen sind genau die vergebbaren mit staff.edit. */
     const R = await import("../server/lib/rechte.mjs");
     expect([...LP.ENTSCHEIDENDE_ROLLEN].sort()).toEqual(R.ROLLEN_VERGEBBAR.filter((r) => R.darf(r, "staff.edit")).sort());
+  });
+});
+describe("R Opus-Nachprüfung R9 (W204): Zweitidentität bleibt nach Umnummerieren oder Leeren der Nummer erkannt", { timeout: 120000 }, () => {
+  /* l1 und l2 sind dieselbe Person (gleiche Nummer), beide mit persönlichem Zugang samt zweitem Faktor (alt). l1 ändert die eigene
+     Nummer bzw. leert sie; danach darf l2 weder korrigieren noch speichern noch genehmigen (403 SELBSTKORREKTUR). */
+  async function nummerSetzen(nummer) {
+    const t = await token(RA, "l1");
+    const g = await anfrage("bestand", { methode: "GET", token: t });
+    const b = JSON.parse(JSON.stringify(g.bestand));
+    b.mandanten[0].personen = b.mandanten[0].personen.map((x) => (x.id === "l1" ? { ...x, personalnummer: nummer } : x));
+    const put = await anfrage("bestand", { methode: "PUT", token: t, rumpf: { bestand: b, etag: g.etag, durch: "Pruefung" } });
+    expect(put.status, put.roh).toBe(200);
+    expect((await mandant(RA)).personen.find((x) => x.id === "l1").personalnummer).toBe(nummer);
+  }
+  let antragR = null;   // ein offener Antrag von l1 (01.12.), in R1 gestellt, in R2 erneut versucht
+  async function l2Gesperrt(datum) {
+    const vorher = await mandant(RA);
+    const t2 = await token(RA, "l2");
+    const k = await korrektur(t2, "l1", "2026-12-01");
+    expect([k.status, k.code], k.roh).toEqual([403, "SELBSTKORREKTUR"]);
+    const p = await speichern(t2, (e) => ende(e, "l1|2026-11-27", "17:00"));
+    expect([p.status, p.code], p.roh).toEqual([403, "SELBSTKORREKTUR"]);
+    antragR = antragR || (await antrag(RA, "l1", datum)).antrag.id;
+    const g = await entscheiden(t2, "l1", datum, antragR);
+    expect([g.status, g.code], g.roh).toEqual([403, "SELBSTKORREKTUR"]);
+    const m = await mandant(RA);
+    expect(m.erfassung["l1|2026-11-27"]).toEqual(vorher.erfassung["l1|2026-11-27"]);
+    expect(m.erfassung["l1|2026-12-01"]).toEqual(vorher.erfassung["l1|2026-12-01"]);
+    expect(m.erfassung[`l1|${datum}`]).toEqual(vorher.erfassung[`l1|${datum}`]);
+  }
+  it("R1 l1 nummeriert sich um → l2 bleibt Zweitidentität (Korrektur, PUT, Genehmigen: 403)", async () => {
+    await zugangAnlegen(RA, "l1");
+    await zugangAnlegen(RA, "l2");
+    await nummerSetzen("1001");
+    await l2Gesperrt("2026-12-01");
+  });
+  it("R2 l1 leert die Nummer → l2 bleibt Zweitidentität (403); die frühere Nummer kommt nur vom Server", async () => {
+    await nummerSetzen("");
+    await l2Gesperrt("2026-12-01");
+    const { gleicheIdentitaet } = await import("../server/lib/lohnfreigabe-vergabe.mjs");
+    const { personalnummerFristNeu, FRUEHERE_NUMMERN } = await import("../server/lib/personalnummer.mjs");
+    const alt = { mandanten: [{ id: "m1", personen: [{ id: "x", personalnummer: "AB-1" }, { id: "y", personalnummer: "AB-1" }] }] };
+    const neu = { mandanten: [{ id: "m1", personen: [{ id: "x", personalnummer: "AB-2", [FRUEHERE_NUMMERN]: [] },
+      { id: "y", personalnummer: "AB-1" }, { id: "z", personalnummer: "AB-9", [FRUEHERE_NUMMERN]: ["ab-1"] }] }] };
+    const aus = personalnummerFristNeu(alt, neu, new Date(jetzt).toISOString()).mandanten[0];
+    expect(aus.personen.map((p) => p[FRUEHERE_NUMMERN])).toEqual([["ab-1"], undefined, undefined]);   // Client zählt nie
+    expect([gleicheIdentitaet(aus, "x", "y"), gleicheIdentitaet(aus, "z", "y")]).toEqual([true, false]);
+    /* Gegenprobe: Rundweg ohne Änderung behält die Liste aus dem gespeicherten Stand. */
+    const zweit = personalnummerFristNeu({ mandanten: [aus] }, { mandanten: [{ ...aus, personen: aus.personen.map(({ [FRUEHERE_NUMMERN]: _w, ...p }) => p) }] },
+      new Date(jetzt).toISOString()).mandanten[0];
+    expect(zweit.personen[0][FRUEHERE_NUMMERN]).toEqual(["ab-1"]);
+  });
+  it("R3 Liste voll (Opus W204 MITTEL 1): Umnummerieren → 409 statt Verdrängung; l2 bleibt gesperrt", async () => {
+    const { FRUEHERE_NUMMERN, FRUEHERE_MAX } = await import("../server/lib/personalnummer.mjs");
+    const gesp = (await B.bestandLesen(laden(), RA)).bestand;
+    const voll = Array.from({ length: FRUEHERE_MAX }, (_, i) => (i === 0 ? "1000" : `x-${i}`));
+    gesp.mandanten[0].personen = gesp.mandanten[0].personen.map((x) => (x.id === "l1" ? { ...x, personalnummer: "1002", [FRUEHERE_NUMMERN]: voll } : x));
+    await B.bestandSchreiben(laden(), RA, gesp, { durch: "Pruefung" });
+    const t = await token(RA, "l1");
+    const g = await anfrage("bestand", { methode: "GET", token: t });
+    const b = JSON.parse(JSON.stringify(g.bestand));
+    b.mandanten[0].personen = b.mandanten[0].personen.map((x) => (x.id === "l1" ? { ...x, personalnummer: "1003" } : x));
+    const put = await anfrage("bestand", { methode: "PUT", token: t, rumpf: { bestand: b, etag: g.etag, durch: "Pruefung" } });
+    expect([put.status, put.code], put.roh).toEqual([409, "PERSONALNUMMER_VERLAUF_VOLL"]);
+    const l1 = (await mandant(RA)).personen.find((x) => x.id === "l1");
+    expect([l1.personalnummer, l1[FRUEHERE_NUMMERN].length, l1[FRUEHERE_NUMMERN][0]]).toEqual(["1002", FRUEHERE_MAX, "1000"]);
+    const k = await korrektur(await token(RA, "l2"), "l1", "2026-12-01");
+    expect([k.status, k.code], k.roh).toEqual([403, "SELBSTKORREKTUR"]);
+  });
+  it("R4 Löschlauf (Opus W204 MITTEL 2, Nachprüfung 3c546cf2 HOCH): nur der Server-Löschlauf leert die Liste; das Speichern nie", async () => {
+    const { FRUEHERE_NUMMERN, personalnummerFristNeu } = await import("../server/lib/personalnummer.mjs");
+    const { anonymisiere } = await import("../server/lib/aufbewahrung.mjs");
+    const { auskunftBauen } = await import("../server/lib/auskunft.mjs");
+    const p = { id: "x", vorname: "A", nachname: "B", personalnummer: "AB-2", [FRUEHERE_NUMMERN]: ["ab-1"] };
+    const an = JSON.parse(JSON.stringify(anonymisiere(p)));
+    expect([an.personalnummer, FRUEHERE_NUMMERN in an]).toEqual(["", false]);
+    const alt = { mandanten: [{ id: "m1", personen: [p] }] };
+    /* Über das Speichern gesendetes `anonym: true` leert die Liste nicht (der gesendete Stand zählt nicht) — die bisherige
+       Nummer kommt sogar dazu; fail-closed. */
+    const aus = personalnummerFristNeu(alt, { mandanten: [{ id: "m1", personen: [an] }] }, new Date(jetzt).toISOString()).mandanten[0].personen[0];
+    expect([aus.personalnummer, aus[FRUEHERE_NUMMERN]]).toEqual(["", ["ab-1", "ab-2"]]);
+    /* Gespeichert anonym (Server-Löschlauf, ohne Liste): wird nicht nachgeführt, ein Client-Wert zählt nicht. */
+    const altAn = { mandanten: [{ id: "m1", personen: [an] }] };
+    const aus2 = personalnummerFristNeu(altAn, { mandanten: [{ id: "m1", personen: [{ ...an, personalnummer: "AB-7", [FRUEHERE_NUMMERN]: ["ab-1"] }] }] },
+      new Date(jetzt).toISOString()).mandanten[0].personen[0];
+    expect(FRUEHERE_NUMMERN in aus2).toBe(false);
+    const m = { id: "m1", personen: [p], einheiten: [], dienstarten: [], abweichungen: {}, abwesenheiten: [], erfassung: {}, anfragen: [], nachrichten: [] };
+    const a = auskunftBauen(m, p, { raum: "r", erstellt: new Date(jetzt).toISOString(), umfang: "selbst" });
+    expect(JSON.stringify(a)).toContain('"ab-1"');
+  });
+  it("R5 Nachprüfung 3c546cf2 (HOCH): `anonym: true` per Speichern — auch in zwei Schritten — lässt die Liste stehen; l2 bleibt gesperrt", async () => {
+    const { FRUEHERE_NUMMERN } = await import("../server/lib/personalnummer.mjs");
+    const setze = async (aend, wer = "l1") => {
+      const t = await token(RA, wer);
+      const g = await anfrage("bestand", { methode: "GET", token: t });
+      const b = JSON.parse(JSON.stringify(g.bestand));
+      b.mandanten[0].personen = b.mandanten[0].personen.map((x) => (x.id === "l1" ? { ...x, ...aend } : x));
+      return anfrage("bestand", { methode: "PUT", token: t, rumpf: { bestand: b, etag: g.etag, durch: "Pruefung" } });
+    };
+    const eins = await setze({ anonym: true });
+    expect(eins.status, eins.roh).toBe(200);
+    let l1 = (await mandant(RA)).personen.find((x) => x.id === "l1");
+    expect([l1.anonym, l1[FRUEHERE_NUMMERN].includes("1000")]).toEqual([true, true]);
+    const k1 = await korrektur(await token(RA, "l2"), "l1", "2026-12-01");
+    expect([k1.status, k1.code], k1.roh).toEqual([403, "SELBSTKORREKTUR"]);
+    /* Schritt zwei: gespeichert anonym, jetzt Nummer leeren — die Liste bleibt, l2 bleibt gesperrt (Korrektur und PUT). */
+    /* l1 ist jetzt anonym und liest den Bestand nicht mehr; den zweiten Schritt macht die Zweitidentität l2. */
+    const zwei = await setze({ personalnummer: "" }, "l2");
+    expect([200, 409]).toContain(zwei.status);
+    l1 = (await mandant(RA)).personen.find((x) => x.id === "l1");
+    expect(l1[FRUEHERE_NUMMERN].includes("1000")).toBe(true);
+    const k2 = await korrektur(await token(RA, "l2"), "l1", "2026-12-01");
+    expect([k2.status, k2.code], k2.roh).toEqual([403, "SELBSTKORREKTUR"]);
+    const p2 = await speichern(await token(RA, "l2"), (e) => ende(e, "l1|2026-11-27", "17:30"));
+    expect([p2.status, p2.code], p2.roh).toEqual([403, "SELBSTKORREKTUR"]);
   });
 });

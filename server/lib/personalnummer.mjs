@@ -67,18 +67,34 @@ export const personalnummerText = (k) => `Die Personalnummer „${k.personalnumm
  * @param {any} alt  gespeicherter Bestand  @param {any} neu  zu schreibender Bestand  @param {string} am  ISO-Zeit
  */
 export function personalnummerFristNeu(alt, neu, am) {
-  if (!objekt(alt) || !objekt(neu) || !Array.isArray(alt.mandanten) || !Array.isArray(neu.mandanten)) return neu;
+  if (!objekt(neu) || !Array.isArray(neu.mandanten)) return neu;
+  const altM = objekt(alt) && Array.isArray(alt.mandanten) ? alt.mandanten : [];
   let geaendert = false;
   const mandanten = neu.mandanten.map((m) => {
     if (!objekt(m) || !Array.isArray(m.personen)) return m;
-    const a = alt.mandanten.find((x) => objekt(x) && x.id === m.id);
-    if (!a || !Array.isArray(a.personen)) return m;
-    const vorher = new Map(a.personen.filter(objekt).map((x) => [String(x.id), personalnummerNorm(x.personalnummer)]));
+    const a = altM.find((x) => objekt(x) && x.id === m.id);
+    const vorher = new Map((a && Array.isArray(a.personen) ? a.personen : []).filter(objekt).map((x) => [String(x.id), x]));
     let hier = false;
     const personen = m.personen.map((x) => {
-      if (!objekt(x) || !vorher.has(String(x.id)) || vorher.get(String(x.id)) === personalnummerNorm(x.personalnummer)) return x;
+      if (!objekt(x)) return x;
+      const v = vorher.get(String(x.id));
+      const nAlt = v ? personalnummerNorm(v.personalnummer) : "";
+      const nNeu = personalnummerNorm(x.personalnummer);
+      /* W204: frühere Nummern nur aus dem gespeicherten Stand, dazu die bisherige, wenn sie sich ändert oder geleert wird.
+         Nachprüfung 3c546cf2 (Opus HOCH): `anonym` zählt nur aus dem GESPEICHERTEN Stand, und das Speichern leert die Liste nie
+         — die Leitung darf `anonym` setzen, ohne dass Nummer, Name und Status mitgehen; eine Ausnahme nach dem gesendeten Stand
+         (auch in zwei Schritten) machte die Zweitidentität wieder frei. Entfernt wird die Liste allein vom Server-Löschlauf
+         (aufbewahrung.mjs anonymisiere). Eine gespeichert anonyme Person wird nicht weiter nachgeführt (keine neuen Nummern),
+         ihre vorhandene Liste bleibt. Eine volle Liste verdrängt nie (personalnummerVerlaufVoll weist vorher ab). */
+      const warAnonym = !!v && v.anonym === true;
+      const liste = [...(v ? fruehereNummern(v) : [])];
+      if (!warAnonym && v && nAlt && nAlt !== nNeu && !liste.includes(nAlt)) liste.push(nAlt);
+      const { [FRUEHERE_NUMMERN]: _client, ...ohne } = x;   // eslint-disable-line no-unused-vars
+      const mit = liste.length ? { ...ohne, [FRUEHERE_NUMMERN]: liste } : ohne;
+      const neuP = v && nAlt !== nNeu ? { ...mit, angelegtAm: am } : mit;
+      if (gleichFlach(x, neuP)) return x;
       hier = true;
-      return { ...x, angelegtAm: am };
+      return neuP;
     });
     if (!hier) return m;
     geaendert = true;
@@ -86,4 +102,45 @@ export function personalnummerFristNeu(alt, neu, am) {
   });
   return geaendert ? { ...neu, mandanten } : neu;
 }
+
+/* W204 (Opus-Nachprüfung R9, HOCH): Die Prüfung auf Zweitidentität verglich nur die aktuelle Personalnummer. Wer die eigene
+   Nummer änderte oder leerte, war danach für die zweite Identität eine „andere“ Person. Deshalb hält der Server je Person die
+   früheren Nummern (normalisiert) fest — ein Serverfeld: Ein Wert vom Client zählt nie, der gespeicherte Stand bestimmt ihn
+   (personalnummerFristNeu). Verglichen wird in lohnfreigabe-vergabe.mjs (selbeIdentitaet): gemeinsame aktuelle oder frühere
+   Nummer = dieselbe Person. */
+export const FRUEHERE_NUMMERN = "frueherePersonalnummern";
+export const FRUEHERE_MAX = 200;
+export const VERLAUF_VOLL_CODE = "PERSONALNUMMER_VERLAUF_VOLL";
+/**
+ * W204-Nachprüfung (Opus MITTEL 1): Ist die Liste früherer Nummern einer Person voll, wird eine weitere Änderung (auch das
+ * Leeren) abgewiesen statt die älteste Nummer zu verdrängen — sonst wäre die Zweitidentität nach genug Umnummerierungen frei.
+ * Ausgenommen sind nur gespeichert anonymisierte Personen (sie werden nicht nachgeführt). @param {any} alt @param {any} neu
+ * @returns {null | {mandantId: any, personId: any}}
+ */
+export function personalnummerVerlaufVoll(alt, neu) {
+  if (!objekt(alt) || !objekt(neu) || !Array.isArray(alt.mandanten) || !Array.isArray(neu.mandanten)) return null;
+  for (const m of neu.mandanten) {
+    if (!objekt(m) || !Array.isArray(m.personen)) continue;
+    const a = alt.mandanten.find((x) => objekt(x) && x.id === m.id);
+    if (!a || !Array.isArray(a.personen)) continue;
+    for (const x of m.personen) {
+      if (!objekt(x)) continue;
+      const v = a.personen.find((y) => objekt(y) && String(y.id) === String(x.id));
+      if (!v || v.anonym === true) continue;   // gespeichert anonym: wird nicht nachgeführt (Nachprüfung 3c546cf2)
+      const nAlt = personalnummerNorm(v.personalnummer);
+      if (nAlt && nAlt !== personalnummerNorm(x.personalnummer) && !fruehereNummern(v).includes(nAlt)
+        && fruehereNummern(v).length >= FRUEHERE_MAX) return { mandantId: m.id, personId: x.id };
+    }
+  }
+  return null;
+}
+/** Die früheren Nummern einer gespeicherten Person (normalisiert, ohne leere). @param {any} p @returns {string[]} */
+export function fruehereNummern(p) {
+  const l = objekt(p) && Array.isArray(p[FRUEHERE_NUMMERN]) ? p[FRUEHERE_NUMMERN] : [];
+  return [...new Set(l.map(personalnummerNorm).filter(Boolean))];
+}
+const gleichFlach = (a, b) => {
+  const ka = Object.keys(a), kb = Object.keys(b);
+  return ka.length === kb.length && ka.every((k) => Object.hasOwn(b, k) && JSON.stringify(a[k]) === JSON.stringify(b[k]));
+};
 

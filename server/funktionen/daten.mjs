@@ -79,7 +79,7 @@ import { TEILWEG_FORMAT, teileFormFehler, teileAnwenden, teileVersionenSchritte,
 import { bestandLesen, bestandLesenStreng, bestandKernLesenStreng, bestandLesenAuswahlStreng, bestandSchreiben, teileSchreiben, raumBelegt, unterRaumsperre, unveraenderteScherben,
   bestandSchnappschussAuswahl, standUnveraendert, SPERRE_ZEITGRENZE, SPERRE_GESTOPPT, BESTAND_UNLESBAR, wirkungsbeginnBeobachten } from "../lib/bestand.mjs";
 import { geoUrteil, bestandStandorteFehler, bestandDienstartOrtFehler } from "../lib/geo.mjs";
-import { personalnummerKonflikt, personalnummerText, personalnummerFristNeu } from "../lib/personalnummer.mjs";
+import { personalnummerKonflikt, personalnummerText, personalnummerFristNeu, personalnummerVerlaufVoll, VERLAUF_VOLL_CODE } from "../lib/personalnummer.mjs";
 import { bestandRuhezeitFehler, RUHEZEIT_UNGUELTIG_CODE, bestandRufmerkerFehler, RUFMERKER_UNGUELTIG_CODE, REGEL_SPERRE_CODE, REGEL_SPERRE_FEHLER, eintragFestFehler, MODUL_WIRKT_NICHT_CODE, MODUL_WIRKT_NICHT_FEHLER } from "../lib/regelwerk.mjs";
 import { raumLoeschen } from "../lib/raumloeschung.mjs";
 import { stempelZiel, geplanterDienst, heuteBerlin, uhrzeitBerlin, startZuordenbar, tagePlus,
@@ -2242,7 +2242,7 @@ async function behandeln(req, context, ctx) {
             const personenSE = new Map(((altSE && Array.isArray(altSE.personen)) ? altSE.personen : []).filter((p) => p && typeof p === "object").map((p) => [String(p.id), p]));
             const eigenSE = (pid) => (ichSE !== null ? gleicheIdentitaet(altSE || gesendet, ichSE, pid)
               : entscheidetKorrekturen(personenSE.get(String(pid)), stempelO.heute));
-            const ws = await inHaeppchen(selbstErfassungWiderspruchSchritte(altSE, gesendet, eigenSE, { heute: stempelO.heute }));
+            const ws = await inHaeppchen(selbstErfassungWiderspruchSchritte(altSE, gesendet, eigenSE, { heute: stempelO.heute, unveraendert: stempelO.unveraendert }));
             if (ws) {
               const tagSE = typeof ws.schluessel === "string" ? (ws.schluessel.split("|")[1] || "") : "";
               await protokoll("schreiben", ks, "abgewiesen", `Ist-Zeit in eigener Sache: ${SELBSTKORREKTUR}`, { ...wer, tag: tagSE });
@@ -2253,7 +2253,7 @@ async function behandeln(req, context, ctx) {
             /* W78 F4 Nacharbeit (Opus 1): die Ist-Zeit von Leitung/Planung ändert über das Speichern nur, wer selbst alt genug ist. */
             if (ichSE !== null) {
               const wn = await inHaeppchen(selbstErfassungWiderspruchSchritte(altSE, gesendet,
-                (pid) => entscheidetKorrekturen(personenSE.get(String(pid)), stempelO.heute), { heute: stempelO.heute }));
+                (pid) => entscheidetKorrekturen(personenSE.get(String(pid)), stempelO.heute), { heute: stempelO.heute, unveraendert: stempelO.unveraendert }));
               if (wn && !(await sitzungEntscheidetAlt(store, altSE || gesendet, s, s0))) {
                 const tagN = typeof wn.schluessel === "string" ? (wn.schluessel.split("|")[1] || "") : "";
                 await protokoll("schreiben", ks, "abgewiesen", `Ist-Zeit: ${ENTSCHEIDENDE_NEU}`, { ...wer, tag: tagN });
@@ -2703,6 +2703,12 @@ async function behandeln(req, context, ctx) {
            eine ältere, noch zwischengespeicherte Oberfläche) beim nächsten Speichern eine zwischenzeitliche fremde
            Änderung ohne Konflikt überschreiben. */
         /* W78 F4 (Opus 1, Zusatz): geänderte Personalnummer → Mindestalter der Person beginnt neu (personalnummer.mjs). */
+        if (personalnummerVerlaufVoll(jetzt ? jetzt.bestand : null, zuSchreiben)) {
+          await protokoll("schreiben", ks, "abgewiesen", "Personalnummer: Verlauf früherer Nummern voll", wer);
+          return antwort({ fehler: "Personalnummer nicht änderbar.", code: VERLAUF_VOLL_CODE,
+            text: "Diese Person hatte schon sehr viele Personalnummern. Eine weitere Änderung ist gesperrt — bitte mit dem Betreiber klären. Es wurde nichts geändert.",
+            etag: etag ?? null }, 409);
+        }
         zuSchreiben = personalnummerFristNeu(jetzt ? jetzt.bestand : null, zuSchreiben, new Date().toISOString());
         const pnr = personalnummerKonflikt(jetzt ? jetzt.bestand : null, zuSchreiben);
         if (pnr) {

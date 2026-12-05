@@ -71,6 +71,40 @@ Tests: `pruefungen/w67-selbstfreigabe-nachbesserung.test.js` (12 Tests, vor dem 
 - Eine Leitung im Einpersonenbetrieb sieht den Hinweis nur selbst.
 - Ob die Planung die eigene Zeit überhaupt korrigieren darf: offene Betreiberentscheidung (heute erlaubt und gekennzeichnet).
 
+### W204: Opus-Nachprüfung auf 8367946b
+
+Beide Befunde sind behoben, die Tests stehen in `pruefungen/w78-f4-selbstkorrektur.test.js` (S7, S8, R1–R4).
+
+1. **HOCH, Zweitidentität durch Umnummerieren oder Leeren der Nummer.**
+   - Der Server hält je Person die früheren Nummern fest, normalisiert (`frueherePersonalnummern`, `server/lib/personalnummer.mjs`).
+   - Das Feld kommt nur aus dem gespeicherten Stand; ein Client-Wert zählt nie.
+   - `selbeIdentitaet` gilt auch bei einer gemeinsamen früheren Nummer.
+   - Das Feld ist so sichtbar wie die Personalnummer und steht in der Auskunft nach Art. 15 (eigene Daten).
+2. **MITTEL, Weglassen ist Löschen.** Fehlt im Voll-PUT ein eigener Eintrag der Ist-Zeit, obwohl sich der Monat seit dem Stand
+   der Übermittlung nicht geändert hat, gibt es 403 `SELBSTKORREKTUR` (`stempelintegritaet.mjs`).
+3. **Nachprüfung W204, „ja nach 2 Punkten“.**
+   - Eine volle Liste (200) verdrängt keine Nummer mehr. Eine weitere Änderung der Nummer wird mit 409
+     `PERSONALNUMMER_VERLAUF_VOLL` abgewiesen.
+   - Der Löschlauf (`anonymisiere`) leert Nummer und Liste. Anonymisierte Personen werden nicht nachgeführt.
+4. **Nachprüfung 3c546cf2, HOCH: „Integrieren: nein“.** Die Ausnahme für anonyme Personen las den gesendeten Stand. Ein
+   `anonym: true` per PUT löschte so die Liste.
+   - Jetzt zählt `anonym` nur aus dem gespeicherten Stand, und das Speichern leert die Liste nie, auch nicht in zwei Schritten.
+   - Allein der Server-Löschlauf (`anonymisiere`) entfernt sie.
+   - Test R5: anonym und Leeren der Nummer über zwei PUTs; danach bekommt l2 403 bei Korrektur und PUT.
+   - Eine andere Stelle, die `anonym` aus dem gesendeten Stand für die Identität auswertet, gibt es nicht: `selbeIdentitaet`
+     liest den gespeicherten Betrieb, `personAktiv` und `entscheidetKorrekturen` zählen nur Entscheidende.
+
+**Restrisiko:**
+- Wird eine frühere Nummer neu an eine andere Person vergeben, gilt diese als dieselbe Person. Das ist fail-closed, kann aber
+  eine Klärung auslösen (Ein-Personen-Erkennung, 403 bei gegenseitigen Korrekturen).
+- Nach 200 Umnummerierungen derselben Person ist die Nummer gesperrt; die Klärung läuft über den Betreiber.
+- Nach dem Server-Löschlauf hat eine anonymisierte Person keine Liste mehr. Ihre Zweitidentität wird danach nicht mehr erkannt;
+  der Löschlauf geht vor (er erfasst nur fällige Personen, nicht per Speichern Anonymisierte).
+- Datenschutz: Wer über das Speichern anonymisiert wird (Einzelanonymisierung der Oberfläche), behält die Liste früherer
+  Nummern, bis der Server-Löschlauf die Person erfasst. Das ist bewusst fail-closed und zur Entscheidung gesammelt.
+- Eine Wiederherstellung übernimmt den Stand des Feldes aus der Sicherung.
+- Umnummerierungen vor W204 sind nicht nachträglich erkennbar.
+
 ## R10 (WP-I4) – Beispielfälle
 
 **Befund:**
