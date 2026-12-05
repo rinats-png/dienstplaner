@@ -3,29 +3,31 @@
 Koordinator: lokale Claude-Code-Sitzung auf dem Lenovo (`DESKTOP-TO0I59E`)
 
 ## Wiederanlaufstand (maßgeblich, laufend gepflegt)
-Stand: 05.12.2026 08:00 MEZ. Dieser Abschnitt ist maßgeblich für eine Übernahme ohne Gesprächsverlauf und für „CENTRIC WAKE UP“ (Ablauf in `CLAUDE.md`).
+Stand: 05.12.2026 08:40 MEZ. Dieser Abschnitt ist maßgeblich für eine Übernahme ohne Gesprächsverlauf und für „CENTRIC WAKE UP“ (Ablauf in `CLAUDE.md`).
 Der Koordinator pflegt ihn bei jedem Integrationsschritt und jedem Bericht. Die Abschnitte darunter sind Vorgeschichte.
 
 **Geprüfter Stand**
-- `acc45/steuerung-archiv`: zuletzt gepusht `f4830a76`. Letzter Volllauf auf `aaddbeb5`: bestanden 21042 · fehlgeschlagen 0 · übersprungen 19. Danach nur W177 (nur Tests), gezielt geprüft mit 107 bestanden und 9 todo.
+- `acc45/steuerung-archiv`: zuletzt gepusht `58724939`. Letzter Volllauf (nach W179) ergab 21140 bestanden · 1 fehlgeschlagen · 19 übersprungen · 4 erwartet fehlgeschlagen.
+  - Der eine Fehlschlag war `w175`: Der Test verglich mit dem Arbeitsstand statt mit dem Bündel. Er ist korrigiert und grün.
+  - Danach kam nur W182 dazu (Werkzeuge und Tests). Gezielt geprüft: 86 bestanden.
 - E-8-Bündel eingefroren: Tag `e8-buendel-2026-12-05` = `90c04c40`. E-8 ist für Montag, 07.12., vorgesehen, die Uhrzeit bestätigt der Betreiber. Nie ohne den Betreiber.
 - Produktion: `centric-dp:5a1dca7b`, unverändert. Änderungen macht nur der Koordinator, mit Sicherung und Rückweg.
-- Betriebsmodus: **abo**. API-Überbrückung nicht aktiv; Zyklusverbrauch 0,0033 USD, das waren die Minimaltests vom 04.12. Maßgeblich ist `centric-kontingent status`.
+- Betriebsmodus: **abo**. API-Überbrückung nicht aktiv; Zyklusverbrauch 0,0033 USD. Maßgeblich ist `centric-kontingent status`. Die Statuszeile liefert noch keine Messwerte.
 
 **Aktive Worker (höchstens 2)**
 | Worker | Worktree | Zweig | Auftrag | Stand |
 |---|---|---|---|---|
-| W48 | `.claude/worktrees/agent-a2874eec2ebfc82b0` | `w179/f23-loeschweg` | F23-Löschweg dunkel: S0, (c), (d) fertig (`4c2fc3f8`); (a)/(b) nicht begonnen | wartet auf Opus-Review (c)+(d), dann Volllauf |
-| W46 | `.claude/worktrees/agent-a13d196916eba6427` | `w180/f28-vorarbeit` | F28-Vorarbeit: 18 Blöcke einordnen, reproduzierbarer Vergleichslauf; die Basis wird **nicht** erneuert | läuft |
+| W48 | `.claude/worktrees/agent-a2874eec2ebfc82b0` | `w183/f23-a-orte` | F23 (a): Löschweg für abgelaufene Ortsangaben, dunkel; (b) erst nach der rechtlichen Prüfung R-3/R-5 | läuft, danach Opus |
+| W46 | `.claude/worktrees/agent-a13d196916eba6427` | `w184/f25-szenarien` | F25: Restpunkte aus dem Review, Szenarien L2/L3/L5/L6, nur lokal | läuft |
 
 Alle anderen Worktrees unter `.claude/worktrees/` sind abgeschlossene Altaufträge. Nicht löschen, ohne vorher auf ungesicherte Änderungen zu prüfen.
 
-**Fertig, noch nicht integriert**
-- keine (W178 integriert).
+**Fertig, noch nicht integriert:** keine.
 
 **Ausstehende Prüfungen**
-- W179 nach Teil (d): Opus-Review für Sicherheit und Datenschutz, danach Volllauf.
-- W180: Ergebnis prüfen; eine Regression nie legitimieren.
+- W183: Opus-Review, dann Volllauf.
+- W184: Ergebnis prüfen.
+- Nächster Volllauf vor der nächsten Integration von Produktcode.
 
 **Offene Betreiberentscheidungen** (gebündelt im nächsten Bericht)
 - E-8-Uhrzeit.
@@ -50,11 +52,8 @@ Alle anderen Worktrees unter `.claude/worktrees/` sind abgeschlossene Altaufträ
 - Die Erinnerungen leben nur in der laufenden Sitzung. Nach einem Neustart prüft `CronList` vor dem Anlegen, ob es sie schon gibt.
 
 **Nächste Schritte**
-1. (erledigt) W178 integriert.
-2. W179 (d) abwarten, dann Opus-Review und Volllauf.
-3. W180 auswerten.
-4. 11:00-Bericht.
-5. Danach F25-Lastabnahmeplan und F5/F8 kompakt vorlegen.
+1. W183 und W184 abwarten, dann Review bzw. Integration.
+2. 11:00-Bericht mit allen offenen Fragen, F5/F8 kompakt und F28-Basisfreigabe als Frage.
 
 ## Versionen
 - Entwicklung: `acc45/steuerung-archiv` lokal integriert (Push nach grünem Volllauf): W12-Rotfix 28f08abe (B-5), W4 fb9ff448 + S-7 8c1d9652, W3 a8090e44, W8 00fc15f8 (Rechtsprüfungsbündel) + 9d90c6fb (A-4-Routen), W6b 679f8410 (Intelligence Stufe 2), W11 28f2ef38 (E7-1, Schalter aus), W5 804d62d0 (S-1/S-2/S-6). Offen vor Integration: W9 w9/lohn (M-15, L-37), W7 w7/module (M-16, L-38), W12 dbb93097 (M-1, App-Rechner-Zusagen), W3 Pins (inventur-konsole, schutzkonflikte, oberflaeche-selbstservice).
