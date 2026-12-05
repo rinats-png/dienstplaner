@@ -30,12 +30,13 @@ describe("L1 — Tafel der Löschregeln", () => {
     }
     const st = (n) => regelStatus(LOESCHREGELN[n], HEUTE);
     for (const n of ["plandaten", "stammdaten", "gruende", "vorlauf", "feeddaten"]) expect(st(n), n).toBe("bestaetigt");
-    for (const n of ["planerRueckgaengig", "inAppSicherungen", "spur", "moduldaten", "modulprotokoll"]) expect(st(n), n).toBe("vorlaeufig");
+    for (const n of ["planerRueckgaengig", "inAppSicherungen", "spur", "moduldaten", "modulprotokoll", "lohnunterlagen"]) expect(st(n), n).toBe("vorlaeufig");
     expect(regelStatus(undefined)).toBe("vorlaeufig");
     expect(regelStatus({ status: "geprueft" })).toBe("vorlaeufig");
     expect(loeschtRegel(LOESCHREGELN, "gibtsnicht", HEUTE)).toBe(false);
     expect([...gesperrteArten(LOESCHREGELN, HEUTE)]).toEqual(["planerRueckgaengig"]);
-    expect(vorlaeufigeRegeln(LOESCHREGELN, HEUTE)).toEqual(["inAppSicherungen", "moduldaten", "modulprotokoll", "planerRueckgaengig", "spur"]);
+    /* W200: + lohnunterlagen (AUFB-LOHN-01, Regelstatus vorläufig; löscht nichts). */
+    expect(vorlaeufigeRegeln(LOESCHREGELN, HEUTE)).toEqual(["inAppSicherungen", "lohnunterlagen", "moduldaten", "modulprotokoll", "planerRueckgaengig", "spur"]);
     expect(gesperrteArten(alleBestaetigt(), HEUTE).size).toBe(0);
     expect(LOESCHREGELN.plandaten.gesetzlich).toMatch(/§ 16 Abs\. 2 ArbZG/);
   });
@@ -110,7 +111,7 @@ describe("L3/L4 — Datenschutzlauf und Zurückspielen mit der Tafel", () => {
     for (let i = 0; i < 25; i++) expect(nachher, `alt-${i}`).toContain(`sicherung:${R}:alt-${i}`); // In-App: vorläufig
     expect(v.sicherungenGeloescht).toBe(1);
     expect(v.sicherungenZurueckgehalten).toBe(5);
-    expect(v.regelnVorlaeufig).toEqual(["inAppSicherungen", "moduldaten", "modulprotokoll", "planerRueckgaengig", "spur"]);
+    expect(v.regelnVorlaeufig).toEqual(["inAppSicherungen", "lohnunterlagen", "moduldaten", "modulprotokoll", "planerRueckgaengig", "spur"]);
     expect(v.zurueckgehalten).toEqual(expect.arrayContaining([expect.objectContaining({ raum: R, betrieb: "m1", planerRueckgaengig: 1 })]));
   });
 

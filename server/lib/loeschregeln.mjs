@@ -23,6 +23,7 @@
    ========================================================================== */
 import { MODULDATEN_AUFBEWAHRUNG, MODULPROTOKOLL_FRIST } from "./branchenmodule.mjs";
 import { regelGeprueft } from "./regelstatus.mjs";
+import { LOHNUNTERLAGEN_AUFBEWAHRUNG } from "./aufbewahrung.mjs";
 
 export const LOESCHREGEL_STATUS = Object.freeze(["bestaetigt", "vorlaeufig"]);
 
@@ -35,7 +36,9 @@ const regel = (/** @type {any} */ r) => Object.freeze(r);
  */
 export const LOESCHREGELN = Object.freeze({
   plandaten: regel({ regelId: "AUFB-PLAN-01", status: "bestaetigt",
-    arten: ["Plan-, Zeit- und Stempeldaten", "Änderungsvermerke", "eingefrorenes Ist und Lohnzeilen", "Abbilder veröffentlichter Planversionen"],
+    /* W200 (A-5/A-8 „Lohnunterlagen getrennt“): Lohnzeilen und das eingefrorene Ist exportierter Monate hängen an
+       AUFB-LOHN-01 (unten), nicht an der Plandatenfrist. */
+    arten: ["Plan-, Zeit- und Stempeldaten", "Änderungsvermerke", "eingefrorenes Ist nicht exportierter Monate", "Abbilder veröffentlichter Planversionen"],
     frist: "Frist des Betriebs (plandatenMonate), nie unter 24 Monaten",
     gesetzlich: "§ 16 Abs. 2 ArbZG (Mehrarbeitsnachweise, 2 Jahre); § 17 Abs. 1 MiLoG in den Branchen des § 2a SchwarzArbG (2 Jahre)",
     beleg: "Frist vom Betrieb eingestellt; Untergrenze PLANDATEN_MINDEST (aufbewahrung.mjs)",
@@ -58,6 +61,14 @@ export const LOESCHREGELN = Object.freeze({
     gesetzlich: "§ 16 Abs. 2 ArbZG, § 17 Abs. 1 MiLoG entsprechend; § 21 BewachV fachlich offen",
     beleg: "Regelstatus (regelstatus.mjs), FN-32",
     wiederherstellung: "erneut angewandt, soweit geprüft" }),
+  /* W200: eigene Klasse der Lohnunterlagen (aufbewahrung.mjs lohnSchutz/lohnStichtag hält sie zurück, solange die Regel
+     nicht geprüft ist). Hier nur, damit die Tafel vollständig ist und der Lauf sie als vorläufig berichtet. */
+  lohnunterlagen: regel({ regelId: LOHNUNTERLAGEN_AUFBEWAHRUNG.regelId, status: "regelstatus", quelle: LOHNUNTERLAGEN_AUFBEWAHRUNG,
+    arten: ["Lohnzeilen abgelegter Revisionen", "exportierte Revisionen und Korrekturfassungen", "eingefrorenes Ist exportierter Monate"],
+    frist: "Frist des Betriebs (lohnunterlagenMonate), nie unter der Plandatenfrist; ohne geprüfte Regel keine",
+    gesetzlich: "Rechtsprüfung offen (HGB/AO zu prüfen); kein Wert als Vorgabe",
+    beleg: "Regelstatus (regelstatus.mjs), aufbewahrung.mjs LOHNUNTERLAGEN_AUFBEWAHRUNG",
+    wiederherstellung: "erneut angewandt, soweit geprüft; Exportnachweis und Prüfsummen bleiben immer" }),
   modulprotokoll: regel({ regelId: MODULPROTOKOLL_FRIST.regelId, status: "regelstatus", quelle: MODULPROTOKOLL_FRIST,
     arten: ["Modulprotokoll", "Bereichsprotokoll (Zuordnungen)"],
     frist: `${MODULPROTOKOLL_FRIST.monate} Monate`,
