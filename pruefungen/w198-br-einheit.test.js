@@ -99,7 +99,7 @@ describe("Bibliothek", () => {
     expect(BE.brEinheitWert("ALLE", x)).toBeNull();
     expect(BE.brEinheitWert("e1", x)).toBe("e1");
     expect(BE.brEinheitArt(x, { gruppe: "ALLE" })).toBe("mehrdeutig");
-    const inv = BE.brZugangsInventur({}, "r", { betrieb: x, index: 0 }, Date.now());
+    const inv = BE.brZugangsInventur({}, "r", { betrieb: x, index: 0 }, Date.now()); // zeit-ok: leere Kontenliste, die Zeit wirkt nur auf Ablaufprüfung der Konten
     expect(inv.einheiten.map((e) => e.id)).toEqual(["e1", "e2"]);
   });
   it("Art einer gespeicherten Einräumung (wie die Anmeldung: einheit vor gruppe)", () => {
