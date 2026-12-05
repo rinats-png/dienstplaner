@@ -62,8 +62,9 @@ export const MUTANTEN = [
     ersetzungen: [["if (vorher && marke !== null && vorher.marke === marke)", "if (vorher)"],
       ["function lesecacheLeeren(raum) {\n  const k = sperrKontext(raum);", "function lesecacheLeeren(raum) {\n  const k = null && sperrKontext(raum);"]], pruefungen: KERN },
   { id: "K9", was: "Lesecache gibt das gemerkte Objekt selbst heraus (keine Kopie)", datei: "server/lib/bestand.mjs",
-    ersetzungen: [["jeAblage.set(store, { marke, wert: structuredClone(erg) });", "jeAblage.set(store, { marke, wert: erg });"],
-      ["return structuredClone(vorher.wert);", "return vorher.wert;"]], pruefungen: KERN },
+    /* W139: Die Kopien laufen in Häppchen (tiefKopieSchritte); der Mutant gibt das Objekt selbst weiter bzw. merkt es. */
+    ersetzungen: [["const wert = await inHaeppchen(tiefKopieSchritte(erg));", "const wert = erg;"],
+      ["const wert = await inHaeppchen(tiefKopieSchritte(vorher.wert));", "const wert = vorher.wert;"]], pruefungen: KERN },
   /* --- Segmentschreiber (48.2) --- */
   { id: "K10", was: "Segmentschreiber ohne compare-and-set", datei: "server/lib/bestand.mjs",
     ersetzungen: [["  if (String(erwarteterStand) !== String(stand)) return { ok: false, grund: \"konflikt\"", "  if (false) return { ok: false, grund: \"konflikt\""]], pruefungen: KERN },
