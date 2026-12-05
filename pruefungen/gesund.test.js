@@ -343,6 +343,44 @@ describe("Alarm", () => {
     expect(gesendet[0].zeit <= new Date(1_000_000 + 5 * 60000).toISOString()).toBe(true);
   });
 
+  /* W174 (Betreiberentscheidung F24): Warnungen nach Ursache und Identität. Eine bekannte Dauerwarnung (beschädigte
+     Scherbe: fehler mit Ursache „unlesbar“) verdeckt keine neue gleichrangige Warnung; neue Ursachen lösen sofort aus,
+     Wiederholungen derselben Warnung nicht (nur die Erinnerung nach wiederholungMs). */
+  const mitUrsache = (stufe, betroffen, ursachen = {}) => {
+    const e = ergebnis(stufe, betroffen);
+    for (const [n, u] of Object.entries(ursachen)) e.pruefungen[n] = { ...e.pruefungen[n], ursachen: u };
+    return e;
+  };
+  it("F24: Dauerwarnung „unlesbar“ verdeckt keine neue Warnung derselben Stufe (sicherung, dann 5xx) — sofort Alarm, Wiederholung nicht", async () => {
+    const gesendet = [];
+    const g = G.alarmGeber({ entprellungMs: 120000, wiederholungMs: 6 * 3600000, senden: async (n) => { gesendet.push(n); } });
+    let t = 1_000_000;
+    const schritt = (e) => { t += 60000; return g.beobachten(e, t); };
+    const scherbe = () => mitUrsache("warnung", ["fehler"], { fehler: ["unlesbar"] });
+    await schritt(scherbe()); await schritt(scherbe());
+    expect(await schritt(scherbe())).toBe("alarm");
+    for (let i = 0; i < 10; i++) expect(await schritt(scherbe())).toBeNull();          // dieselbe Warnung: begrenzt
+    /* Neue Ursache derselben Stufe in einer anderen Prüfung: sofort, ohne neue Entprellung. */
+    const mitSicherung = () => mitUrsache("warnung", ["fehler", "sicherung"], { fehler: ["unlesbar"] });
+    expect(await schritt(mitSicherung())).toBe("alarm");
+    expect(gesendet.at(-1)).toMatchObject({ art: "alarm", stufe: "warnung", betroffen: ["fehler", "sicherung"] });
+    for (let i = 0; i < 5; i++) expect(await schritt(mitSicherung())).toBeNull();
+    /* Neue Ursache in derselben Prüfung (5xx neben unlesbar): ebenfalls sofort. */
+    expect(await schritt(mitUrsache("warnung", ["fehler", "sicherung"], { fehler: ["5xx", "unlesbar"] }))).toBe("alarm");
+    expect(await schritt(mitUrsache("warnung", ["fehler", "sicherung"], { fehler: ["5xx", "unlesbar"] }))).toBeNull();
+    /* Eine bekannte Ursache, die kurz verschwand und wiederkommt, ist keine neue (in derselben Störung). */
+    expect(await schritt(scherbe())).toBeNull();
+    expect(await schritt(mitSicherung())).toBeNull();
+    /* Schwerer: wie bisher sofort. */
+    expect(await schritt(mitUrsache("kritisch", ["ablage", "fehler"], { fehler: ["unlesbar"] }))).toBe("alarm");
+    expect(gesendet.map((n) => n.art)).toEqual(["alarm", "alarm", "alarm", "alarm"]);
+    for (const n of gesendet) expect(Object.keys(n).sort()).toEqual(["art", "betroffen", "dienst", "stufe", "zeit"]);
+  });
+  it("F24: fehlerPruefen nennt die Ursachen (nur Zählernamen, keine Werte darüber hinaus)", async () => {
+    const t0 = Date.UTC(2026, 10, 3, 9, 0, 0);
+    expect((await G.zustand({ frisch: true, jetzt: t0 })).pruefungen.fehler.ursachen).toEqual([]);
+  });
+
   it("R1: Pendeln ok ↔ kritisch jede Minute alarmiert (Hysterese), binnen 5 min", async () => {
     const gesendet = [];
     const g = G.alarmGeber({ entprellungMs: 120000, wiederholungMs: 6 * 3600000, senden: async (n) => { gesendet.push(n); } });

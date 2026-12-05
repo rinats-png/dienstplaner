@@ -12,6 +12,9 @@ ausgesetzt mit Protokollvorlage (F14a, Abschnitt 11), Sicherungen und Klartext-R
 (alle aus), ohne Schalter wirksame Änderungen je mit Live-Probe, Rückweg auf `5a1dca7b` je Änderung mit Lücken, Kandidaten
 für `funktionen.json`. Schritt 4h prüft jetzt alle sieben seit live neuen Namen; Schritte 8 und 9 verweisen auf §13.2 und §13.4.
 
+**Nachtrag W172 (05.12.2026):** Das Bündel ist der Tag `e8-buendel-2026-12-05`. Die Schalteraktivierung F20 nach E-8 steht
+getrennt vom Deploy in Abschnitt 14.
+
 **Quellen:**
 - [E8-ZUGANGSERNEUERUNG-ABLAUF.md](E8-ZUGANGSERNEUERUNG-ABLAUF.md) (kurz **E8**), dazu [BETREIBER-ZUGAENGE-ERNEUERN.md](../BETREIBER-ZUGAENGE-ERNEUERN.md)
 - [BETRIEBSHANDBUCH.md](../BETRIEBSHANDBUCH.md) §4 (**BH**)
@@ -562,3 +565,45 @@ ALT. Ausgelöst wird er aber nur, wenn Beschäftigte am Telefon auf „Liste“ 
 Voreingestellt sind „Woche“ und „Alle“. Die Folge ist die Fehlerseite der Anwendung mit „Neu laden“; danach steht wieder
 „Woche“. Es geht nichts verloren, und es wird nichts geschrieben. Wie oft das live vorkam, lässt sich ohne Zugriff nicht
 sagen.
+
+---
+
+## 14. Schalteraktivierung F20 nach E-8 (getrennt vom Deploy)
+
+Stand 05.12.2026, Zweig `w172/f20-schalter`. Grundlage ist die Betreiberentscheidung
+[ENTSCHEIDUNG-BETREIBER-2026-12-05-0700.md](ENTSCHEIDUNG-BETREIBER-2026-12-05-0700.md), F20. Die Vorlage ist
+[STEMPEL-SCHALTER-VORLAGE.md](STEMPEL-SCHALTER-VORLAGE.md).
+
+**Bündel:** Das ausgelieferte Bündel ist der Tag `e8-buendel-2026-12-05` (Commit `90c04c40`). Dieser Abschnitt gehört
+**nicht** zu E-8 und ändert das Bündel nicht. Bis zur Aktivierung bleibt `CENTRIC_STEMPEL_SEGMENTWEISE` **aus**, so wie es
+die Schaltertabelle in §13 festlegt.
+
+**Reihenfolge:** Erst E-8, dann ein erfolgreiches Deployment des Bündels mit Abschnitt 1 bis 9 und der Live-Prüfliste. Erst
+danach folgt, als **eigener Schritt** und an einem eigenen Termin, die Schalteraktivierung. Deployment und
+Schalteraktivierung werden nie im selben Schritt erledigt.
+
+**Live** läuft nur im synthetischen Prüfbetrieb (W113, erfundene Namen). Es gibt **keine Last gegen Kundenbetriebe**. Die
+Lastmessung (`werkzeug/wp48-messung.mjs --stempel`, [TEILPUT-STUFE2.md](TEILPUT-STUFE2.md)) läuft nur lokal oder am
+gebauten Bild außerhalb der Produktion.
+
+Prüfliste vor der Aktivierung. Jeder Punkt hat einen lokalen Beleg, der mit dem Schalter an läuft:
+
+| Nr | Prüfpunkt | Lokaler Beleg (Testdatei) | Lücke |
+|---|---|---|---|
+| P1 | gleichzeitige Stempel | `pruefungen/w138-datenintegritaet-schalter-an.test.js` (R1: 50 Personen gleichzeitig, R3: Stempel parallel zum Leitungs-PUT); `pruefungen/w136-stempel-segmentweise.test.js` (Rennen Stempel gegen PUT); `pruefungen/w172-f20-schalteraktivierung.test.js` (P3: zwei Personen gleichzeitig) | keine |
+| P2 | gleichzeitige Abschlüsse | `pruefungen/w172-f20-schalteraktivierung.test.js` (P2: derselbe Monat zweimal → genau einmal 200, einmal 409; zwei Monate parallel; Abschluss gegen Ausstempeln des Nachtdiensts in 4 Rennen, die Prüfsumme stimmt immer); `pruefungen/wp48-7-abschluss-segmentweise.test.js` (Rennen mit dem Abschlussschalter) | geschlossen mit W172 |
+| P3 | keine verlorenen bzw. doppelten Ereignisse | `pruefungen/w136-stempel-segmentweise.test.js` (Doppelstempel, Wiederholung derselben Kennung, die Platte ist gleich dem vollen Weg); `pruefungen/w142-stempeln-schalter-an.test.js` (E: kein Überschreiben, Protokoll nur bei gespeichertem Stempel); `pruefungen/w172-f20-schalteraktivierung.test.js` (P3: dasselbe Ereignis zweimal gleichzeitig → genau ein Stempel, Kennung höchstens einmal im Bestand) | geschlossen mit W172 |
+| P4 | Abbruchintegrität | `pruefungen/w142-lesefehler-schalter-an.test.js` (4: Abbruch zwischen Kern und Standzeiger, nichts verloren; beschädigte Scherbe bleibt unverändert; Sicherung während des Schreibens konsistent); `pruefungen/w138-datenintegritaet-schalter-an.test.js` (R4: dauerhafter Konflikt → 409, nie ok); `pruefungen/w142-stempeln-schalter-an.test.js` (C, D: 409, nichts gespeichert) | keine |
+| P5 | Wiederholbarkeit | `pruefungen/w138-datenintegritaet-schalter-an.test.js` (R5: Konflikt, Wiederholung, 200, genau ein Stempel); `pruefungen/w142-stempeln-schalter-an.test.js` (H); `pruefungen/w172-f20-schalteraktivierung.test.js` (P5: dieselbe Folge in zwei frischen Räumen ergibt dieselbe Platte) | geschlossen mit W172 |
+| P6 | Rückweg bei Schalter aus | `pruefungen/w172-f20-schalteraktivierung.test.js` (P6: mit Schalter ein-, ohne Schalter ausgestempelt und im Wechsel ergibt dieselbe Platte wie ganz ohne Schalter; danach liest der volle Weg alles, wieder ein → 200); `pruefungen/w136-stempel-segmentweise.test.js` (nur genau „true“ schaltet ein) | geschlossen mit W172 |
+
+**Ablauf der Aktivierung.** Es gilt STEMPEL-SCHALTER-VORLAGE „Voraussetzungen“ 1 bis 6, in dieser Reihenfolge:
+1. Der Volllauf durch KO ist grün, einschließlich `w136-*`, `w138-*`, `w142-*` und `w172-*`.
+2. KO legt eine frische Sicherung außer Haus an (SI).
+3. BE setzt `CENTRIC_STEMPEL_SEGMENTWEISE` in der `.env` auf genau `true` und erzeugt den Container neu.
+4. Live-Probe nur im Prüfbetrieb W113: BE stempelt ein und aus. Erwartet werden 200, die richtigen Protokollzeilen und
+   `/gesund` ohne Warnung.
+5. KO beobachtet 24 h lang `/gesund`, `/lage` und `429-last`.
+
+**Rückweg:** BE setzt die Zeile auf einen anderen Wert als `true` oder entfernt sie und erzeugt den Container neu. Es müssen
+keine Daten zurückgespielt werden. Den Beleg liefert P6.

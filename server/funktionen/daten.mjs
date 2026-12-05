@@ -2249,7 +2249,8 @@ async function behandeln(req, context, ctx) {
           return antwort({ fehler: zuSchreiben.code === REGEL_SPERRE_CODE ? REGEL_SPERRE_FEHLER
             : zuSchreiben.code === MODUL_WIRKT_NICHT_CODE ? MODUL_WIRKT_NICHT_FEHLER
             : eintragFestFehler(zuSchreiben.code) || "Keine Schreibberechtigung.",
-            text: zuSchreiben.verweigert, ...(typeof zuSchreiben.code === "string" ? { code: zuSchreiben.code } : {}) }, 403);
+            text: zuSchreiben.verweigert, ...(typeof zuSchreiben.code === "string" ? { code: zuSchreiben.code } : {}),
+            ...(Array.isArray(zuSchreiben.bezuege) ? { bezuege: zuSchreiben.bezuege } : {}) }, 403);
         }
         /* MODINERT-L4 (Audit Modul-inert 2026-11-24, G9): `rechnungen` übernimmt die Rechtezusammenführung für den
            Betreiber aus der Übermittlung. Hier prüft der Server: gespeicherte Rechnungen unveränderlich (nicht ändern,

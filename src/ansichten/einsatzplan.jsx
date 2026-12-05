@@ -28,10 +28,19 @@ const zelleKurz = (da, abw) => {
 /* W9-B7: Kennung des Hinweises zur Regelsperre (aria-describedby der betroffenen Zelle). */
 const SPERRE_HINWEIS = "einsatz-regelsperre";
 
+/* F26 (W171): Betriebsratszugang ohne Personenbindung, dessen Geltungsbereich der Server nicht eindeutig bestimmen konnte
+   (server/lib/sicht.mjs brGeltung) — ein Hinweis statt einer leeren Tabelle. Keine Erweiterung auf den ganzen Betrieb. */
+export const GELTUNG_UNKLAR_TEXT = "Für Ihren Zugang ist keine Einheit festgelegt, deshalb zeigt der Personaleinsatz niemanden. "
+  + "Bitten Sie die Verwaltung Ihres Betriebs oder den Betreiber, den Zugangscode einer Person oder einer Einheit zuordnen zu lassen.";
+
 /* ============================== EINSATZPLAN ============================== */
 export function Einsatzplan({ sitz, ym, setYm, akt, oeffnePerson }) {
   const m = sitz.mandant;
-  const eigene = sitz.person.bereich !== "ALLE" ? sitz.person.bereich : m.einheiten[0].id;
+  /* F26 (W171): Ohne Personenbindung trägt die Sitzungsperson keinen Bereich; dann gilt allein der vom Server bestimmte
+     Geltungsbereich (sichtGeltung, nur beim Betriebsrat ohne Person). Ist er nicht eindeutig: keine Einheit. */
+  const geltung = m.sichtGeltung && typeof m.sichtGeltung === "object" ? m.sichtGeltung : null;
+  const bereich = geltung ? geltung.einheit : sitz.person.bereich;
+  const eigene = geltung ? geltung.einheit : bereich !== "ALLE" ? bereich : m.einheiten[0].id;
   const [eid, setEid] = useState(eigene);
   const [pinsel, setPinsel] = useState(m.dienstarten[0].id);
   const [y, mo] = ym.split("-").map(Number);
@@ -76,7 +85,7 @@ export function Einsatzplan({ sitz, ym, setYm, akt, oeffnePerson }) {
     <div>
       <H1 sub="Klick auf ein Feld: Abweichung setzen, dann frei, dann zurück auf den Sollplan."
         right={<div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }} className="noprint">
-          <Seg value={eid} onChange={setEid} options={m.einheiten.filter((e) => darf(sitz, "plan.view.all") || e.id === sitz.person.bereich || sitz.person.bereich === "ALLE")
+          <Seg value={eid} onChange={setEid} options={m.einheiten.filter((e) => geltung ? e.id === geltung.einheit : darf(sitz, "plan.view.all") || e.id === bereich || bereich === "ALLE")
             .map((e) => ({ id: e.id, label: e.name.replace(m.einheitLabel, "").trim() || e.name }))} />
           <Zeitwahl mitte={`${MON[mo - 1]} ${y}`}
             onZurueck={() => { const d = new Date(y, mo - 2, 1); setYm(`${d.getFullYear()}-${pad(d.getMonth() + 1)}`); }}
@@ -104,7 +113,9 @@ export function Einsatzplan({ sitz, ym, setYm, akt, oeffnePerson }) {
               Zu {MON[Number(sperrMonat.slice(5, 7)) - 1]} {sperrMonat.slice(0, 4)}</button>)}
         </div>)}
 
-      <Card>
+      {geltung && !geltung.einheit ? (
+        <p role="status" style={{ margin: 0, fontSize: 13.5, lineHeight: 1.55, color: C.dim, maxWidth: "80ch" }}>{GELTUNG_UNKLAR_TEXT}</p>
+      ) : <Card>
         <Scrollbereich label="Personaleinsatz, Tabelle mit allen Tagen des Monats">
         <table style={{ borderCollapse: "collapse", width: "100%", minWidth: 1060 }}>
           <thead><tr>
@@ -167,7 +178,7 @@ export function Einsatzplan({ sitz, ym, setYm, akt, oeffnePerson }) {
             </tr>); })}</tbody>
         </table>
         </Scrollbereich>
-      </Card>
+      </Card>}
       <div style={{ fontSize: 12.5, color: C.dimmer, marginTop: 14 }}>Bernsteinfarben hinterlegte Felder weichen vom Sollplan ab.</div>
     </div>);
 }
