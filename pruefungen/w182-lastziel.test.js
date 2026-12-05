@@ -18,7 +18,10 @@ import { codesLesen } from "../werkzeug/last/netz-lauf.mjs";
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const ok = (url, bestaetigung, weiter = {}) => zielPruefen(url, { bestaetigung, ...weiter });
-const OHNE_PROXY = { env: {}, execArgv: [] };
+/* Testhaken (lookup, env, execArgv, anfrage) gibt es nur unter Vitest, nur über dieses Symbol (W184). */
+const HAKEN = Symbol.for("centric.last.testhaken");
+const T = (h) => ({ [HAKEN]: h });
+const OHNE_PROXY = T({ env: {}, execArgv: [] });
 const tabelle = (t) => async (host) => (t[host] || []).map((address) => ({ address }));
 const PROD = { "centric-dienstplanung.de": ["198.51.100.10"], "app.centric-dienstplanung.de": ["198.51.100.10"] };
 
@@ -92,14 +95,14 @@ describe("W182 Proxy-Umgebung bricht ab (Review HOCH)", () => {
     let rufe = 0;
     const lookup = async (h) => { rufe++; return tabelle({ ...PROD, "wegwerf-last.example.org": ["192.0.2.44"] })(h); };
     const z = ok("https://wegwerf-last.example.org", "wegwerf-last.example.org");
-    const r = await zielAufloesen(z, { lookup, env: { HTTPS_PROXY: "http://proxy:3128" }, execArgv: [] });
+    const r = await zielAufloesen(z, T({ lookup, env: { HTTPS_PROXY: "http://proxy:3128" }, execArgv: [] }));
     expect(r.ok).toBe(false);
     expect(r.grund).toMatch(/Proxy/);
     expect(rufe).toBe(0);
-    const t = await zielAufloesen(z, { lookup, ...OHNE_PROXY });
+    const t = await zielAufloesen(z, T({ lookup, env: {}, execArgv: [] }));
     expect(t.ok).toBe(true);
-    expect(() => netzClient(t, { env: { all_proxy: "socks5://x" }, execArgv: [] })).toThrow(/Proxy/);
-    expect(() => netzClient(t, { env: {}, execArgv: ["--use-env-proxy"] })).toThrow(/Proxy/);
+    expect(() => netzClient(t, T({ env: { all_proxy: "socks5://x" }, execArgv: [] }))).toThrow(/Proxy/);
+    expect(() => netzClient(t, T({ env: {}, execArgv: ["--use-env-proxy"] }))).toThrow(/Proxy/);
   });
 });
 
@@ -107,28 +110,28 @@ describe("W182 zielAufloesen: kein Umweg über DNS", () => {
   const z = () => ok("https://wegwerf-last.example.org", "wegwerf-last.example.org");
 
   it("Ziel, das auf eine Adresse der Produktion zeigt, wird abgelehnt", async () => {
-    const r = await zielAufloesen(z(), { lookup: tabelle({ ...PROD, "wegwerf-last.example.org": ["198.51.100.10"] }), ...OHNE_PROXY });
+    const r = await zielAufloesen(z(), T({ lookup: tabelle({ ...PROD, "wegwerf-last.example.org": ["198.51.100.10"] }), env: {}, execArgv: [] }));
     expect(r.ok).toBe(false);
     expect(r.grund).toMatch(/Produktion/);
   });
 
   it("eigene Adresse: erlaubt; nicht auflösbar: abgelehnt", async () => {
     const t = { ...PROD, "wegwerf-last.example.org": ["192.0.2.44"] };
-    const r = await zielAufloesen(z(), { lookup: tabelle(t), ...OHNE_PROXY });
+    const r = await zielAufloesen(z(), T({ lookup: tabelle(t), env: {}, execArgv: [] }));
     expect(r.ok).toBe(true);
     expect(r.adressen).toEqual(["192.0.2.44"]);
     const f = ok("https://wegwerf-fehlt.example.org", "wegwerf-fehlt.example.org");
-    expect((await zielAufloesen(f, { lookup: tabelle(t), ...OHNE_PROXY })).ok).toBe(false);
+    expect((await zielAufloesen(f, T({ lookup: tabelle(t), env: {}, execArgv: [] }))).ok).toBe(false);
   });
 
   it("Ist die Produktion nicht auflösbar, gibt es keinen Vergleich — abgelehnt (fail-closed)", async () => {
-    const r = await zielAufloesen(z(), { lookup: tabelle({ "wegwerf-last.example.org": ["192.0.2.44"] }), ...OHNE_PROXY });
+    const r = await zielAufloesen(z(), T({ lookup: tabelle({ "wegwerf-last.example.org": ["192.0.2.44"] }), env: {}, execArgv: [] }));
     expect(r.ok).toBe(false);
   });
 
   it("nimmt nur ein Ergebnis von zielPruefen an, kein nachgebautes Objekt", async () => {
     const falsch = { ok: true, basis: "http://127.0.0.1:22", host: "127.0.0.1", loopback: true };
-    expect((await zielAufloesen(falsch, { lookup: tabelle(PROD), ...OHNE_PROXY })).ok).toBe(false);
+    expect((await zielAufloesen(falsch, T({ lookup: tabelle(PROD), env: {}, execArgv: [] }))).ok).toBe(false);
   });
 });
 
@@ -139,10 +142,10 @@ describe("W182 DNS-Rebinding: die Verbindung bleibt an die geprüfte Adresse geb
       if (h === "wegwerf-last.example.org") { zielRufe++; return [{ address: zielRufe === 1 ? "192.0.2.44" : "198.51.100.10" }]; }
       return tabelle(PROD)(h);
     };
-    const t = await zielAufloesen(ok("https://wegwerf-last.example.org", "wegwerf-last.example.org"), { lookup, ...OHNE_PROXY });
+    const t = await zielAufloesen(ok("https://wegwerf-last.example.org", "wegwerf-last.example.org"), T({ lookup, env: {}, execArgv: [] }));
     expect(t.ok).toBe(true);
     const optionen = [];
-    const c = netzClient(t, { ...OHNE_PROXY, anfrage: async (o) => { optionen.push(o); return { status: 200, text: "{}" }; } });
+    const c = netzClient(t, T({ env: {}, execArgv: [], anfrage: async (o) => { optionen.push(o); return { status: 200, text: "{}" }; } }));
     await c.ruf("/gesund");
     await c.ruf("/api/bestand");
     expect(optionen.length).toBe(2);
@@ -159,7 +162,7 @@ describe("W182 DNS-Rebinding: die Verbindung bleibt an die geprüfte Adresse geb
 
   it("der gebundene Lookup verweigert fremde Namen und jede Adresse der Produktion", async () => {
     const t = await zielAufloesen(ok("https://wegwerf-last.example.org", "wegwerf-last.example.org"),
-      { lookup: tabelle({ ...PROD, "wegwerf-last.example.org": ["192.0.2.44"] }), ...OHNE_PROXY });
+      T({ lookup: tabelle({ ...PROD, "wegwerf-last.example.org": ["192.0.2.44"] }), env: {}, execArgv: [] }));
     const l = gebundenerLookup(t);
     await expect(new Promise((res, rej) => l("app.centric-dienstplanung.de", {}, (e, a) => (e ? rej(e) : res(a))))).rejects.toThrow(/nicht erlaubt/);
     const kaputt = gebundenerLookup({ ...t, adressen: ["198.51.100.10"] });
@@ -171,7 +174,7 @@ describe("W182 DNS-Rebinding: die Verbindung bleibt an die geprüfte Adresse geb
     expect(() => netzClient(ok("https://wegwerf-last.example.org", "wegwerf-last.example.org"), OHNE_PROXY)).toThrow(/zielAufloesen/);
     expect(() => netzClient({ ok: true, basis: "https://wegwerf-x.example.org", host: "wegwerf-x.example.org", adressen: ["198.51.100.10"], produktion: [] }, OHNE_PROXY)).toThrow(/zielAufloesen/);
     const t = await zielAufloesen(ok("https://wegwerf-last.example.org", "wegwerf-last.example.org"),
-      { lookup: tabelle({ ...PROD, "wegwerf-last.example.org": ["192.0.2.44"] }), ...OHNE_PROXY });
+      T({ lookup: tabelle({ ...PROD, "wegwerf-last.example.org": ["192.0.2.44"] }), env: {}, execArgv: [] }));
     expect(Object.isFrozen(t) && Object.isFrozen(t.adressen)).toBe(true);
     expect(() => { /** @type {any} */ (t.adressen).push("198.51.100.10"); }).toThrow();
     expect(() => netzClient({ ...t }, OHNE_PROXY)).toThrow(/zielAufloesen/);
@@ -210,6 +213,53 @@ describe("W182 netzClient gegen einen eigenen Server auf 127.0.0.1", () => {
   });
 });
 
+describe("W184 Testhaken nur in Tests (Review NIEDRIG)", () => {
+  it("lookup, env, execArgv und anfrage als gewöhnliche Optionen werden abgewiesen", async () => {
+    const z = ok("https://wegwerf-last.example.org", "wegwerf-last.example.org");
+    await expect(zielAufloesen(z, /** @type {any} */ ({ lookup: tabelle(PROD) }))).rejects.toThrow(/Testhaken/);
+    await expect(zielAufloesen(z, /** @type {any} */ ({ env: {} }))).rejects.toThrow(/Testhaken/);
+    const t = await zielAufloesen(z, T({ lookup: tabelle({ ...PROD, "wegwerf-last.example.org": ["192.0.2.44"] }), env: {}, execArgv: [] }));
+    expect(() => netzClient(t, /** @type {any} */ ({ anfrage: async () => ({ status: 200, text: "" }) }))).toThrow(/Testhaken/);
+  });
+  it("außerhalb von Vitest gilt auch das Symbol nicht", async () => {
+    const alt = process.env.VITEST;
+    delete process.env.VITEST;
+    try {
+      const z = ok("https://wegwerf-last.example.org", "wegwerf-last.example.org");
+      await expect(zielAufloesen(z, T({ lookup: tabelle(PROD) }))).rejects.toThrow(/nur in Tests/);
+    } finally { process.env.VITEST = alt; }
+  });
+});
+
+describe("W184 Netzfehler: sauber behandelt, kein Absturz (Review NIEDRIG)", () => {
+  it("ENETUNREACH und andere Fehler der Anfrage werden Status 0 mit Code, nicht ein Wurf", async () => {
+    const t = await zielAufloesen(ok("https://wegwerf-last.example.org", "wegwerf-last.example.org"),
+      T({ lookup: tabelle({ ...PROD, "wegwerf-last.example.org": ["192.0.2.44"] }), env: {}, execArgv: [] }));
+    const c = netzClient(t, T({ env: {}, execArgv: [], anfrage: async () => { throw Object.assign(new Error("connect ENETUNREACH 192.0.2.44:443"), { code: "ENETUNREACH" }); } }));
+    const r = await c.ruf("/gesund");
+    expect(r.status).toBe(0);
+    expect(r.fehler).toMatch(/ENETUNREACH/);
+  });
+
+  it("echter Socket: Verbindung abgewiesen und Verbindung mitten in der Antwort abgerissen", async () => {
+    const s = http.createServer((req, res) => { res.writeHead(200, { "content-length": "100" }); res.write("{"); setTimeout(() => req.socket.destroy(), 20); });
+    await new Promise((r) => s.listen(0, "127.0.0.1", r));
+    const port = /** @type {any} */ (s.address()).port;
+    try {
+      const t = await zielAufloesen(ok(`http://127.0.0.1:${port}`, `127.0.0.1:${port}`, { loopbackPorts: [port] }), OHNE_PROXY);
+      const c = netzClient(t, OHNE_PROXY);
+      const r = await c.ruf("/gesund");
+      expect(r.status).toBe(0);
+      expect(r.fehler).toMatch(/ECONNRESET|aborted|socket hang up/i);
+      c.schliessen();
+    } finally { await new Promise((r) => s.close(r)); }
+    const zu = await zielAufloesen(ok(`http://127.0.0.1:${port}`, `127.0.0.1:${port}`, { loopbackPorts: [port] }), OHNE_PROXY);
+    const r2 = await netzClient(zu, OHNE_PROXY).ruf("/gesund");
+    expect(r2.status).toBe(0);
+    expect(r2.fehler).toMatch(/ECONNREFUSED/);
+  });
+});
+
 describe("W182 netz-lauf: CLI und Codes-Datei", () => {
   const tmp = mkdtempSync(path.join(tmpdir(), "w182-lastziel-"));
   afterAll(() => rmSync(tmp, { recursive: true, force: true }));
@@ -228,6 +278,17 @@ describe("W182 netz-lauf: CLI und Codes-Datei", () => {
     const x = cli(["--ziel=http://127.0.0.1:3571", "--bestaetigung=127.0.0.1:3571", "--loopback-port=3571", "--codes=/dev/null"], { HTTPS_PROXY: "http://proxy.invalid:3128" });
     expect(x.status).toBe(2);
     expect(x.stderr).toMatch(/keine Anfrage gestellt.*Proxy/);
+  });
+
+  it("Ziel nicht erreichbar: Exit ungleich 0, Meldung mit Code, kein Stacktrace (W184)", async () => {
+    const s = http.createServer(); await new Promise((r) => s.listen(0, "127.0.0.1", r));
+    const port = /** @type {any} */ (s.address()).port; await new Promise((r) => s.close(r));
+    const d = path.join(tmp, "codes-leer.json"); writeFileSync(d, '{"gross":"x","raeume":{"x":{"leitung":["A"],"mitarbeiter":[]}}}');
+    const p = cli([`--ziel=http://127.0.0.1:${port}`, `--bestaetigung=127.0.0.1:${port}`, `--loopback-port=${port}`, `--codes=${d}`]);
+    expect(p.status).not.toBe(0);
+    expect(p.status).not.toBe(null);
+    expect(p.stderr).toMatch(/nicht erreichbar.*ECONNREFUSED/);
+    expect(p.stderr).not.toMatch(/\n\s+at /);
   });
 
   it("eine kaputte Codes-Datei wird nicht als Ausschnitt ausgegeben (Review NIEDRIG)", () => {

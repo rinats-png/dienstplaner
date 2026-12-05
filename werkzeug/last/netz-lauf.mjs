@@ -89,7 +89,10 @@ export function codesLesen(datei) {
   return d;
 }
 
-const abbruch = (grund) => { console.error(`Abgebrochen, keine Anfrage gestellt: ${grund}`); process.exit(2); };
+const abbruch = (grund, code = 2) => {
+  console.error(code === 2 ? `Abgebrochen, keine Anfrage gestellt: ${grund}` : `Abgebrochen: ${grund}`);
+  process.exit(code);
+};
 
 async function main() {
   const lp = arg("loopback-port", "");
@@ -106,6 +109,7 @@ async function main() {
   const raeume = Object.keys(codes.raeume || {});
   const gross = codes.gross || raeume[0];
   const g0 = await c.ruf("/gesund");
+  if (g0.status === 0) { c.schliessen(); abbruch(`Ziel nicht erreichbar (${g0.fehler})`, 1); }
   const aus = { ziel: ziel.basis, beginn: new Date().toISOString(), gesundVorher: g0.status, ergebnisse: {} };
   if (szen === "L1" || szen === "alle")
     aus.ergebnisse.L1 = await l1(c, gross, codes.raeume[gross], { parallel: Number(arg("parallel", 50)), runden: Number(arg("runden", 2)) });
@@ -120,4 +124,10 @@ async function main() {
   c.schliessen();
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) main().catch((e) => { console.error(String(e && e.message || e).slice(0, 200)); process.exit(2); });
+if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+  /* Kein Absturz mit Stacktrace: ein Netzfehler, der doch durchschlägt, endet mit Meldung und Exit 2. */
+  const ende = (e) => { console.error(`Abgebrochen: ${String(e && (e.code ? `${e.code} ` : "") + (e.message || e)).slice(0, 200)}`); process.exit(2); };
+  process.on("uncaughtException", ende);
+  process.on("unhandledRejection", ende);
+  main().catch(ende);
+}
