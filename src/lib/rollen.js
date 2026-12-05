@@ -92,8 +92,9 @@ export function vertretungText(text, m) {
   if (typeof text !== "string" || name === "Betriebsrat") return text;
   const f = Object.hasOwn(FORMEN, name) ? FORMEN[name] : { gen: `der Vertretung „${name}“`, nom: `die Vertretung „${name}“` };
   const gross = (s) => s.charAt(0).toUpperCase() + s.slice(1);
-  return text.replaceAll("(Betriebsrat)", `(${name})`).replaceAll("des Betriebsrats", f.gen)
-    .replaceAll("Der Betriebsrat", gross(f.nom)).replaceAll("der Betriebsrat", f.nom);
+  /* Ersetzungsfunktionen, keine Ersetzungstexte: ein eigener Name mit $&, $' oder $$ bleibt wörtlich (Opus W203). */
+  return text.replaceAll("(Betriebsrat)", () => `(${name})`).replaceAll("des Betriebsrats", () => f.gen)
+    .replaceAll("Der Betriebsrat", () => gross(f.nom)).replaceAll("der Betriebsrat", () => f.nom);
 }
 /** Bezeichnung der erfassten Vertretung des Betriebs, sonst null (kein Nachweis, „keine“, unbekannt). */
 export function vertretungsBezeichnung(m) {

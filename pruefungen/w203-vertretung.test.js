@@ -56,4 +56,17 @@ describe("A-6 Rollenname in festen Texten (Koordinator 05.12.: keine Textentsche
     const ks = readFileSync(new URL("../src/ansichten/ki-steuerung.jsx", import.meta.url), "utf8");
     expect(ks).toMatch(/vertretungText\(/);
   });
+  it("V6 Opus W203: eigene Rollennamen mit $&, $' oder $$ werden wörtlich eingesetzt (Ersetzungsfunktion, kein Ersetzungsmuster)", () => {
+    for (const name of ["Rat $& Nord", "Rat $' Süd", "Rat $$ West", "Rat $1 Ost"]) {
+      const m = mit("keine", { rollennamen: { betriebsrat: name } });
+      expect(vertretungText("Auswertung (Betriebsrat)", m)).toBe(`Auswertung (${name})`);
+      expect(vertretungText("Pause des Betriebsrats", m)).toBe(`Pause der Vertretung „${name}“`);
+      expect(vertretungText("Der Betriebsrat liest.", m)).toBe(`Die Vertretung „${name}“ liest.`);
+    }
+  });
+  it("V7 Opus W203: das Protokoll der Steuerung bleibt im Wortlaut (keine Umschreibung historischer Einträge)", () => {
+    const kg = readFileSync(new URL("../src/komponenten/ki-grundlagen.jsx", import.meta.url), "utf8");
+    expect(kg).toContain("{z.protokoll.map((x, i) => <li key={i}>{x.datum}: {x.text} ({x.rolle})</li>)}");
+    expect(kg).not.toMatch(/vt\(x\.text\)|vt\(`\(\$\{x\.rolle\}\)`\)/);
+  });
 });

@@ -245,7 +245,7 @@ export function KiGrundlagenAnsicht({ z, m = null, steuern = false, sperreAufheb
           <p>{T.protokollHinweis}</p>
           {z.protokoll.length === 0 ? <p>{T.protokollLeer}</p> : (
             <ol aria-label={T.protokoll}>
-              {z.protokoll.map((x, i) => <li key={i}>{x.datum}: {vt(x.text)} {vt(`(${x.rolle})`)}</li>)}
+              {z.protokoll.map((x, i) => <li key={i}>{x.datum}: {x.text} ({x.rolle})</li>)}
             </ol>)}
         </div>}
       </section>

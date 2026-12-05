@@ -610,22 +610,22 @@ export async function raumFreigabe(store, raum, { ms = Date.now() } = {}) {
     if (await ausnahmeGilt(raum, ms)) return { frei: true, angewandt: 0, ausnahme: true };
     return { frei: false, grund: "buch" };
   }
-  /* W203: ein gelöschter Raum (Art „raum“) kommt mit einem alten Bild nicht zurück — nur die Ausnahme des Betreibers. */
-  if (eintraegeDesRaums(b, raum).some((e) => e.art === "raum")) {
-    if (await ausnahmeGilt(raum, ms)) return { frei: true, angewandt: 0, ausnahme: true };
-    return { frei: false, grund: "raum-geloescht" };
-  }
+  /* W203: ein gelöschter Raum (Art „raum“) kommt mit einem alten Bild nicht zurück — nur die Ausnahme des Betreibers.
+     Auch dann laufen die übrigen Einträge (Personen, Löschläufe seit der Sicherung) wie sonst (Opus W203). */
+  const ausnahme = eintraegeDesRaums(b, raum).some((e) => e.art === "raum");
+  if (ausnahme && !(await ausnahmeGilt(raum, ms))) return { frei: false, grund: "raum-geloescht" };
+  const mit = ausnahme ? { ausnahme: true } : {};
   try {
     const soll = eintraegeDesRaums(b, raum).length;
     const s = await standLesen(store, raum);
-    if (s && s.id === b.id && s.n === soll) return { frei: true, angewandt: 0 };
+    if (s && s.id === b.id && s.n === soll) return { frei: true, angewandt: 0, ...mit };
     /* Die Ablage kennt MEHR Einträge dieses Raums als das Buch (oder ein anderes Buch): das Buch wurde gekürzt oder
        ersetzt — nicht freigeben. Ein fehlender Stand heißt: noch nie angewandt (Einführung, ältestes Bild). */
     if (s && s.id === b.id && s.n > soll) return { frei: false, grund: "buch-kuerzer" };
     if (s && !b.ids.includes(s.id)) return { frei: false, grund: "buch-fremd" };
     const angewandt = await anwenden(store, b, raum);
     await store.setJSON(LOESCHBUCH_STAND(raum), { id: b.id, n: soll });
-    return { frei: true, angewandt };
+    return { frei: true, angewandt, ...mit };
   } catch {
     return { frei: false, grund: "anwenden" };
   }

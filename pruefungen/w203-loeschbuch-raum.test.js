@@ -80,4 +80,38 @@ describe("W203 Raumlöschung im Löschbuch", () => {
       expect((await L.raumFreigabe(laden(), "raum-bleibt")).frei).toBe(true);
     } finally { delete process.env.CENTRIC_LOESCHBUCH; }
   });
+
+  it("LR4 Ausnahme des Betreibers (Opus W203): der gelöschte Raum wird freigegeben UND Löschungen seit der Sicherung werden angewandt", async () => {
+    const { createHash, createHmac } = await import("node:crypto");
+    const { writeFile, mkdir } = await import("node:fs/promises");
+    const st = laden();
+    /* Seit der Sicherung: p1 im gelöschten Raum anonymisiert (Eintrag im Buch); die Ablage (altes Bild) kennt nur den Raumeintrag. */
+    expect((await L.loeschungenVermerken(st, [{ art: "person", raum: "raum-weg", mandantId: "haus-weg", personId: "p1" }])).geschrieben).toBe(true);
+    const b = await L.loeschbuchGeprueft(st);
+    await st.setJSON(L.LOESCHBUCH_STAND("raum-weg"), { id: b.id, n: 1 });
+    await B.bestandSchreiben(st, "raum-weg", betrieb("haus-weg"), { durch: "Wiederherstellung (Probe)" });
+    /* Ausnahme gesiegelt wie ausnahmeFreigeben (der Weg mit Betreibercode und TOTP ist in s4-loeschbuch.test.js geprüft). */
+    const k = createHash("sha256").update(`centric-loeschbuch-ausnahme-v1:${P}`).digest();
+    const h = (t) => createHmac("sha256", k).update(t).digest("hex");
+    const ms = Date.now();
+    const raeume = { [h("raum|raum-weg")]: { bisMs: ms + 3600_000, am: new Date(ms).toISOString() } };
+    await mkdir(zustand, { recursive: true });
+    await writeFile(path.join(zustand, L.AUSNAHME_DATEI), JSON.stringify({ raeume, siegel: h(JSON.stringify(raeume)) }));
+    process.env.CENTRIC_LOESCHBUCH = "true";
+    try {
+      const f = await L.raumFreigabe(st, "raum-weg", { ms: ms + 1000 });
+      expect(f).toMatchObject({ frei: true, ausnahme: true });
+      expect(f.angewandt).toBeGreaterThan(0);
+      const g = await B.bestandLesenStreng(st, "raum-weg");
+      const p1 = g.bestand.mandanten[0].personen.find((x) => x.id === "p1");
+      expect(p1.anonym).toBe(true);
+      expect(JSON.stringify(g.bestand)).not.toContain("Annegret");
+      /* In-App: dieselbe Ausnahme bereinigt den zurückgespielten Bestand, statt ihn unverändert durchzulassen. */
+      const v = await L.bestandVorFreigabe(st, "raum-weg", betrieb("haus-weg"), { ms: ms + 2000 });
+      expect(v.ok).toBe(true);
+      expect(JSON.stringify(v.bestand)).not.toContain("Annegret");
+      /* abgelaufen: wieder gesperrt */
+      expect(await L.raumFreigabe(st, "raum-weg", { ms: ms + 3600_000 + 1 })).toEqual({ frei: false, grund: "raum-geloescht" });
+    } finally { delete process.env.CENTRIC_LOESCHBUCH; }
+  });
 });

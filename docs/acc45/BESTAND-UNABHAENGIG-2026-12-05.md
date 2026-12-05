@@ -95,8 +95,8 @@ Nur (d) und (b), Nutzen vor Aufwand:
 1. A-6 Rollenname in festen Texten (erledigt, W203).
 2. ~~A-7 `mehrschichtig` nur Leitung~~: nach Quellenprüfung keine (d), sondern eine Betreiberfrage (siehe (a)).
 3. S2/S5 Messung WP-48.9.
-4. A-8 Raumlöschungen im Löschbuch.
-5. A-7 Ausgleichsliste je Person mit Meldung.
+4. A-8 Raumlöschungen im Löschbuch (erledigt, W203). **Rückweg-Vermerk:** Nach der ersten Raumlöschung mit einem Stand ab W203 (Löschbuch-Art `raum`) liest der Rückweg-Stand `5a1dca7b` das Löschbuch (`CENTRIC_ZUSTAND/loeschungen.json`) als beschädigt, weil er die Art `raum` nicht kennt. Ohne Schalter `CENTRIC_LOESCHBUCH` sperrt er dadurch keinen Raum. Alle weiteren Löscheinträge (Personen, Löschläufe, Konten) laufen dann aber nur als Nachtrag (`/gesund`: „Nachtrag offen“), bis wieder vorwärts ausgeliefert wird. **Empfehlung:** keine Raumlöschung, solange kein sicherer Vorwärtsstand feststeht. Steht auch im Betriebshandbuch, Abschnitt 4.
+5. A-7 Ausgleichsliste je Person (erledigt, W203; aktive Meldung offen).
 6. A-8 `testanspruch` nach 12 Monaten.
 
 Danach die übrigen (b), jeweils nur die benannte Teilaufgabe und dunkel.
