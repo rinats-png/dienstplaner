@@ -3,7 +3,7 @@
 Koordinator: lokale Claude-Code-Sitzung auf dem Lenovo (`DESKTOP-TO0I59E`)
 
 ## Wiederanlaufstand (maßgeblich, laufend gepflegt)
-Stand: 05.12.2026 09:25 MEZ. Dieser Abschnitt ist maßgeblich für eine Übernahme ohne Gesprächsverlauf und für „CENTRIC WAKE UP“ (Ablauf in `CLAUDE.md`).
+Stand: 05.12.2026 11:15 MEZ. Dieser Abschnitt ist maßgeblich für eine Übernahme ohne Gesprächsverlauf und für „CENTRIC WAKE UP“ (Ablauf in `CLAUDE.md`).
 Der Koordinator pflegt ihn bei jedem Integrationsschritt und jedem Bericht. Die Abschnitte darunter sind Vorgeschichte.
 
 **Geprüfter Stand**
@@ -12,11 +12,17 @@ Der Koordinator pflegt ihn bei jedem Integrationsschritt und jedem Bericht. Die 
 - Produktion: `centric-dp:5a1dca7b`, unverändert. Änderungen macht nur der Koordinator, mit Sicherung und Rückweg.
 - Betriebsmodus: **abo**. API-Überbrückung nicht aktiv; Zyklusverbrauch 0,0033 USD. Maßgeblich ist `centric-kontingent status`. Die Statuszeile liefert noch keine Messwerte.
 
-**Aktive Worker:** keine mit offenem Auftrag. W48 (`agent-a2874eec2ebfc82b0`) und W46 (`agent-a13d196916eba6427`) warten. Alle Zweige bis W185 sind integriert.
-Bewusst zurückgestellt:
-- F23 (b) Anonymisierung, bis zur rechtlichen Prüfung R-3/R-5;
-- die Umsetzung von Variante C, erst nach E-8;
-- die F28-Basis, bis zur Freigabe.
+**Aktive Worker (höchstens 2)**, Aufträge aus `ENTSCHEIDUNG-BETREIBER-2026-12-05-1100.md`
+| Worker | Worktree | Zweige der Reihe nach |
+|---|---|---|
+| W48 | `.claude/worktrees/agent-a2874eec2ebfc82b0` | `w186/f32-br-server` → `w187/f38-brist` → `w188/f36-plandaten-frist` |
+| W46 | `.claude/worktrees/agent-a13d196916eba6427` | `w189/f31-dienstart-archiv` (b vor a) → `w190/f5-einladung` |
+
+Danach: F34 (Werkzeug für den Nachweis), F8 (a+c), F12 (Variante C, dunkel), F37 (Konzept und Tests), F39 (privates Repo vorbereiten), F33 (neue Basis nach der Opus-Abschlussprüfung).
+- **Achtung F39:** `deploy/inventur-konsole.sh`, die Website-Konsole und mehrere Anleitungen laden über `raw.githubusercontent.com`.
+- Die Sichtbarkeit nicht vor E-8 und nicht ohne Bestätigung ändern.
+
+Zurückgestellt: F23 (b), F37-Entscheidung (rechtliche Prüfung), Umsetzung Variante C (nach E-8).
 
 Alle anderen Worktrees unter `.claude/worktrees/` sind abgeschlossene Altaufträge. Nicht löschen, ohne vorher auf ungesicherte Änderungen zu prüfen.
 
