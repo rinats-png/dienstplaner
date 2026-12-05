@@ -86,7 +86,7 @@ Hinweis: `server/lib/kontowiederherstellung-zugang.mjs` gilt für `grep` als Bin
 | P2 | Status | Beleg | Was fehlt |
 |---|---|---|---|
 | P2-24 (a) Pflege hinter Schalter | umgesetzt | `schalter.mjs:201-213`; `src/lib/schichtmodell-schalter.js` | – |
-| P2-24 (b) Versionierung | **teilweise (neu)** | `schichtmodell-kern.mjs:147-160`; `schichtzuordnung.mjs:289-320` | Oberfläche (siehe oben) |
+| P2-24 (b) Versionierung | **umgesetzt, dunkel (W202)** | `schichtmodell-kern.mjs:147-160`; `schichtzuordnung.mjs:289-320`; Oberfläche `src/ansichten/schichtmodelle.jsx` `FassungenPflege` hinter `CENTRIC_SCHICHTMODELL_PFLEGE`; `pruefungen/w202-fassungen-ui.test.js` | Selbstauskunft mit Fassungen: Entscheidung vor der Planwirkung (`IMP-6-MEHRFACHMODELLE.md`, „Auskunft und Fassungen“) |
 | P2-25 Selbstauskunft | umgesetzt | `auskunft.mjs:143-168` | – |
 | P2-26 Wiederherstellen | **umgesetzt (dunkel) (neu)** | `schichtzuordnung.mjs:655-700`; `daten.mjs:5535-5558`; `einrichten.mjs:530-555` | – |
 | P2-27 Stichtag | **umgesetzt, je Betrieb (neu)** | `schalter.mjs:240-308`; `schichtmodell-sperre.mjs:83-130` | – |

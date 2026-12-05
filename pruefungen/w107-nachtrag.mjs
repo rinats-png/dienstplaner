@@ -64,6 +64,16 @@ export const VERSCHOBEN_W107 = Object.freeze({
   nach: "Plan/Dienstplan",
 });
 
+/** W202 (Nachtrag, Koordinator 05.12.2026: „v4-3b-Pins per Nachtrag“): schichtmodelle.jsx bekommt die Pflege der
+ *  Fassungen (A-3 P2-24 (b)) und ist danach nicht mehr byte-gleich zur Basis. Der Fixture-Eintrag der Basis bleibt
+ *  unverändert (basis); der neue Stand ist mit seiner Prüfsumme festgehalten (heute) — jede weitere Änderung braucht einen
+ *  neuen Nachtrag. Literale bleiben 0, Stufen [] und Inline-Stile 36 (oben, je für sich geprüft). */
+export const NACHTRAG_W202 = Object.freeze({
+  datei: "src/ansichten/schichtmodelle.jsx",
+  basis: "7a5b2baeefc6f9ca954227bb1a112cb6673fce528fce25761d113e56ccabdcbe",
+  heute: "e0549b216aa5fb9a54361451aa6364e3a592f4f301eb503d33c8fc427df4509d",
+});
+
 /** Alle elf Dateien (für Querschnitt: keine bleibt dort). */
 export const DATEIEN_W107 = Object.freeze(Object.values(NEU_SEIT_BASIS_W107).flatMap((z) => Object.keys(z)).sort());
 
@@ -92,7 +102,10 @@ export function befundeNeuW107(zeile, inv, fx, lies, schnitt = zeile) {
     const ist = stufenIn(lies(d));
     if (JSON.stringify(ist) !== JSON.stringify(stufen)) befunde.push(`${d}: Stufen ${JSON.stringify(ist)}`);
     if (d === VERSCHOBEN_W107.datei) {
-      if (!(d in eintraege) || eintraege[d].sha256 !== sha256(lies(d)) || eintraege[d].literale.length !== 0)
+      /* W202: byte-gleich zur Basis ODER genau der festgehaltene Nachtragsstand über dem unveränderten Basiseintrag. */
+      const ist = sha256(lies(d));
+      const nachtrag = d === NACHTRAG_W202.datei && d in eintraege && eintraege[d].sha256 === NACHTRAG_W202.basis && ist === NACHTRAG_W202.heute;
+      if (!(d in eintraege) || (eintraege[d].sha256 !== ist && !nachtrag) || eintraege[d].literale.length !== 0)
         befunde.push(`${d}: Fixture-Eintrag nicht byte-gleich zur Basis`);
     } else if (d in eintraege) befunde.push(`${d}: steht in der Fixture`);
   }
