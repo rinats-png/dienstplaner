@@ -49,6 +49,23 @@ describe("W188 F36: Regel (rein)", () => {
     expect(m.aenderungen.map((c) => c.id)).toEqual(["c1", "c3"]);
     expect(r.verworfen).toBe(3);
   });
+  /* Opus-Prüfung W188, X3: Der Änderungsverlauf wurde über JSON.stringify verglichen — ein gespeicherter Eintrag mit anderer
+     Schlüsselreihenfolge oder mit geändertem Inhalt galt als „nicht gespeichert“ und wurde verworfen. Jetzt: über die Kennung
+     (`id`), ohne Kennung schlüsselgeordnet. */
+  it("X3: Änderungsverlauf — gespeicherter Eintrag bleibt bei anderer Schlüsselreihenfolge und bei geändertem Inhalt (gleiche id)", async () => {
+    const gespeichert = { mandanten: [betrieb({ aenderungen: [
+      { id: "c1", personId: "a1", datum: "2024-10-01", von: "-", nach: "F" },
+      { personId: "a1", datum: "2024-10-02", von: "F", nach: "S", wer: { rolle: "planung", person: "p1" } }] })] };
+    const neu = { mandanten: [betrieb({ aenderungen: [
+      { nach: "F", von: "-", datum: "2024-10-01", personId: "a1", id: "c1" },                                  // Reihenfolge anders
+      { wer: { person: "p1", rolle: "planung" }, nach: "S", von: "F", datum: "2024-10-02", personId: "a1" },   // ohne id, Reihenfolge anders
+      { id: "c1", personId: "a1", datum: "2024-10-01", von: "-", nach: "N" },                                  // gleiche id, Inhalt geändert
+      { id: "c9", personId: "a1", datum: "2024-10-05", von: "-", nach: "F" },                                  // nicht gespeichert
+      { personId: "a1", datum: "2024-10-06", von: "-", nach: "F" }] })] };                                     // nicht gespeichert, ohne id
+    const r = await plandatenFristSichern(ohneScherben, "r", gespeichert, kopie(neu), HEUTE);
+    expect(r.verworfen).toBe(2);
+    expect(r.bestand.mandanten[0].aenderungen).toEqual(neu.mandanten[0].aenderungen.slice(0, 3));
+  });
   it("ungültige Fristangabe, neuer Betrieb, nichts vor dem Stichtag: unverändert (dasselbe Objekt)", async () => {
     const zuAlt = { abweichungen: { "a1|2020-01-01": "F" } };
     const ungueltig = { mandanten: [betrieb({ aufbewahrung: { plandatenMonate: "x" } })] };
