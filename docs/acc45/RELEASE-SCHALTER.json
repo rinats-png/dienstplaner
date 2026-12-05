@@ -46,6 +46,10 @@
       "klasse": "schalter-aus",
       "quelle": "server/lib/schalter.mjs"
     },
+    "CENTRIC_BESTAND_STROM": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs"
+    },
     "CENTRIC_IMPORT_AKTIV": {
       "klasse": "schalter-aus",
       "quelle": "server/lib/schalter.mjs"

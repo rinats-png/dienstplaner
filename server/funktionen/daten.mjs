@@ -44,7 +44,7 @@ import { raumLage, ersteinrichtungVermerken, neueZugaengeErlaubt, KUNDENRAUM_TEX
 import { herkunftsloseFeedsWiderrufen } from "../lib/feedwiderruf.mjs";
 import { kontoLesen, kontoLesenStreng, kontoSchreiben, kontoAendern, alleKonten, kontoVereinzeln, raumUebersicht }
   from "../lib/konten.mjs";
-import { demoAn, teilwegAn, abschlussSegmentweiseAn, abschlussOhneSperreAn, stempelSegmentweiseAn, schichtmodellPflegeAn, schichtmodellWirkungWirksam,
+import { demoAn, teilwegAn, abschlussSegmentweiseAn, abschlussOhneSperreAn, stempelSegmentweiseAn, bestandStromAn, schichtmodellPflegeAn, schichtmodellWirkungWirksam,
   lohnartenEditorAn, lohnSchalterFuer, mehrarbeitWahlAn, zuschlagsbasisAn, klaerungAn,
   zweiteFreigabeAn, zweiteFreigabeFuer, stornoFuer, folgemonateFuer, lohnStichtagRoh, ausnahmeGesetzlichAn, lohnfreigabePersonAn,
   modulBerichtigungAn, tarifwechselAn } from "../lib/schalter.mjs";
@@ -63,7 +63,7 @@ import { vollsichtSchichtmodelle, schichtfolgeFuerSicht, abweichungenTeilrollen 
 import { ABSCHLUSS_SEGMENT_AKTIONEN, ABSCHLUSS_VERSUCHE, abschlussAuswahl, abschlussTeile } from "../lib/abschluss-segmentweise.mjs";
 import { stempelMonate, stempelAuswahl, stempelTeile } from "../lib/stempel-segmentweise.mjs";
 import { loeschlaufRecht, loeschlaufFormFehler, loeschlaufVorbereiten, ohneWirkung } from "../lib/loeschlauf.mjs";
-import { nachgeben, inHaeppchen } from "../lib/nachgeben.mjs";
+import { nachgeben, inHaeppchen, jsonStrom, jsonBytesSchritte } from "../lib/nachgeben.mjs";
 import { TEILWEG_FORMAT, teileFormFehler, teileAnwenden, teileVersionenSchritte, sichtBetrieb, beruehrteVersionenSchritte, rumpfAbdruck, anfragePruefen, anfrageMerken, anfragenAufraeumen } from "../lib/teilweg.mjs";
 import { bestandLesen, bestandLesenStreng, bestandKernLesenStreng, bestandLesenAuswahlStreng, bestandSchreiben, teileSchreiben, raumBelegt, unterRaumsperre, unveraenderteScherben,
   bestandSchnappschussAuswahl, standUnveraendert, SPERRE_ZEITGRENZE, SPERRE_GESTOPPT, BESTAND_UNLESBAR, wirkungsbeginnBeobachten } from "../lib/bestand.mjs";
@@ -161,12 +161,17 @@ import { zugangVon, zugangKennung, zugangPruefen, zugangAltGenug, personHatAlten
 const laden = () => getStore({ name: "centric", consistency: "strong" });
 
 const hash = (s) => createHash("sha256").update(String(s)).digest("hex");
+const jsonKopf = (kopf) => ({ "content-type": "application/json; charset=utf-8",
+  "cache-control": "no-store", "x-content-type-options": "nosniff", ...kopf });
 const antwort = (daten, status = 200, kopf = {}) =>
-  new Response(JSON.stringify(daten), {
-    status,
-    headers: { "content-type": "application/json; charset=utf-8",
-      "cache-control": "no-store", "x-content-type-options": "nosniff", ...kopf },
-  });
+  new Response(JSON.stringify(daten), { status, headers: jsonKopf(kopf) });
+/* W144 (Schalter CENTRIC_BESTAND_STROM, lib/nachgeben.mjs jsonStrom): derselbe Text wie antwort(), aber in Häppchen
+   serialisiert und als Strom. Dieselben Kopfzeilen: Auch antwort() setzt keine Content-Length (server.mjs leitet den
+   Rumpf als Strom weiter, Node sendet ihn „chunked“); eine Länge vorab hieße, den Text vorher ganz zu bauen. Bricht das
+   Erzeugen ab, endet der Strom mit Fehler und server.mjs trennt die Verbindung (headersSent → res.destroy): Der Client
+   bekommt kein Ende des Rumpfs und damit nie ein gültiges JSON (pruefungen/w144-get-strom.test.js). */
+const antwortStrom = (daten, status = 200, kopf = {}) =>
+  new Response(jsonStrom(daten), { status, headers: jsonKopf(kopf) });
 
 /* --------------------------------------------------------------------------
    DER RUMPF EINER ANFRAGE
@@ -240,11 +245,24 @@ function bytesMerken(raum, mit) {
     const alt = raumBytes.get(String(raum));
     /* Stand allein reicht nicht: der Stand „alt“ wechselt nie (Altformat) — deshalb auch die Zeit. */
     if (alt && alt.stand === mit.stand && alt.zeit === mit.zeit) return alt.bytes;
-    const bytes = Buffer.byteLength(JSON.stringify(mit.bestand), "utf8");
-    groesseVermerken(raum, bytes);
-    if (raumBytes.size > 5000) raumBytes.clear();
-    raumBytes.set(String(raum), { stand: mit.stand, zeit: mit.zeit, bytes });
-    return bytes;
+    return bytesVermerken(raum, mit, Buffer.byteLength(JSON.stringify(mit.bestand), "utf8"));
+  } catch { return null; }
+}
+function bytesVermerken(raum, mit, bytes) {
+  groesseVermerken(raum, bytes);
+  if (raumBytes.size > 5000) raumBytes.clear();
+  raumBytes.set(String(raum), { stand: mit.stand, zeit: mit.zeit, bytes });
+  return bytes;
+}
+/* W144 (CENTRIC_BESTAND_STROM): dieselbe Zahl, in Häppchen gezählt, ohne den Text zu bauen (lib/nachgeben.mjs,
+   jsonBytesSchritte = Buffer.byteLength(JSON.stringify(…))). Der zweite Durchlauf über den Bestand bleibt, weil die
+   Antwort die Sicht der Rolle trägt, die Lesebremse aber den ganzen Bestand misst; er läuft nur bei neuem Stand. */
+async function bytesMerkenH(raum, mit) {
+  try {
+    const alt = raumBytes.get(String(raum));
+    if (alt && alt.stand === mit.stand && alt.zeit === mit.zeit) return alt.bytes;
+    if (mit.bestand === undefined) return null;   // wie Buffer.byteLength(undefined) oben: wirft → null
+    return bytesVermerken(raum, mit, await inHaeppchen(jsonBytesSchritte(mit.bestand)));
   } catch { return null; }
 }
 
@@ -1781,7 +1799,9 @@ async function behandeln(req, context, ctx) {
         && await wirkungsbeginnBeobachtenEinmal(store, s.bestand)) bestandGelesen = undefined;   // M-6: frisch lesen
       const mit = await bestandJetzt();
       if (mit) groesseMerken(s.bestand, mit.bestand);
-      const bytesG = mit ? bytesMerken(s.bestand, mit) : null;
+      /* W144: Mit CENTRIC_BESTAND_STROM zählt die Bytes und schreibt die Antwort in Häppchen (unten antwortStrom). */
+      const strom = bestandStromAn();
+      const bytesG = mit ? (strom ? await bytesMerkenH(s.bestand, mit) : bytesMerken(s.bestand, mit)) : null;
       /* Delta-Review e8b9b93d, Punkt 3: Gilt für den Betrieb dieser Sitzung das strenge Regime (lib/erstleitung.mjs)?
          Die Oberfläche (src/app/zugangssitzung.js) richtet sich danach: nicht streng = bisheriger Ablauf. Nur ein
          Wahrheitswert, keine personenbezogene Angabe; am Server ermittelt, nie aus der Anfrage. */
@@ -1803,7 +1823,7 @@ async function behandeln(req, context, ctx) {
         return roh && typeof roh.id === "string"
           ? { format: TEILWEG_FORMAT, epoche: mit.epoche, versionen: await inHaeppchen(teileVersionenSchritte(sichtG, roh.id)) } : undefined;
       })() : undefined;
-      return antwort({ bestand: sichtG, etag: mit.stand, ...(teileG ? { teile: teileG } : {}),
+      return (strom ? antwortStrom : antwort)({ bestand: sichtG, etag: mit.stand, ...(teileG ? { teile: teileG } : {}),
         rolle: s.rolle, person: s.person, betrieb: s.betrieb, name: s.name,
         einheit: s.einheit ?? null, demo: s.demo === true, schreiben: schreibumfang(s.rolle), inhaber: stempelInhaber(s),
         /* WP-48 Frühwarnung: nur Leitung/Planer/Betreiber, nur der eigene Raum, nur Prozent und Ja/Nein. */
