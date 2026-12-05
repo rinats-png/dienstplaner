@@ -18,25 +18,27 @@ Vorgeschichte: `VERGLEICH-2026-12-05.md` mit W159/W160 (Einordnung der 137 Blöc
 ## Ergebnis in Kürze
 
 - **B1 und B2 sind behoben**, mit Commit und Test belegt (siehe unten).
-- **Reproduzierbar:** Zwei Läufe auf a5cf5365 ergeben ein byte-gleiches `stand.json` (SHA-256 `757b5246…`).
+- **Reproduzierbar:** Zwei Läufe auf 0bd4be6b (mit B3/H1) ergeben ein byte-gleiches `stand.json` (SHA-256
+  `fe2d1f12…`). Die ersten zwei Läufe auf a5cf5365 (vor B3/H1) waren ebenfalls byte-gleich (`757b5246…`).
 - **Gegen die alte Basis:** 177 geprüft, 137 mit Unterschieden. Das sind dieselben 137 Blöcke wie in W160, W180 und W182.
   Seit W182 haben sich genau zwei Blöcke geändert, beide bewusst (W189 F31 a, W192 F8).
 - **Einordnung:** Alle 137 Blöcke sind eingeordnet.
   - 135 sind bewusst oder reine Daten-/Zahlenfolgen bewusster Regeln.
   - 1 ist eine Basislücke (Betreiber „Demozugänge“).
-  - **1 ist ein neuer Befund B3** (`betriebsrat jahr`, unbewusst, siehe unten). W160 hatte ihn als „gewollt“ geführt.
-- **Funktionen:** Keine Funktion ist weggefallen. Was fehlt, ist umbenannt, verlegt oder eine beschlossene
+  - **1 war ein neuer Befund B3** (`betriebsrat jahr`, unbewusst, siehe unten). W160 hatte ihn als „gewollt“ geführt.
+    B3 ist behoben (0bd4be6b, Regel F26); der Block ist jetzt bewusst.
+- **Funktionen:** Keine Funktion ist weggefallen (nach B3). Was fehlt, ist umbenannt, verlegt oder eine beschlossene
   Rechte-Einschränkung.
 - **Rechte:** Keine Abweichung gibt einer Rolle mehr Daten. Keine Rolle sieht eine Person, die sie in der alten Basis
   nicht sah. Neue Inhalte sind Aggregate, eigene Daten oder Texte.
 - **Dateien:**
-  - Neue Basis: `pruefungen/basis/vergleich-2026-12-05.json`, byte-gleich mit dem Stand der beiden Läufe.
+  - Neue Basis: `pruefungen/basis/vergleich-2026-12-05.json`, byte-gleich mit dem Stand der beiden Läufe auf
+    0bd4be6b. Sie ersetzt vor dem Umschalten den ersten Kandidaten (757b5246…, enthielt B3).
   - Alte Basis: `pruefungen/basis/vergleich.json`, unverändert (SHA-256 `f349d4dd…`, vom Test gepinnt).
   - Der Vergleich nutzt weiter die alte Basis.
-  - Der Umschalt-Commit liegt getrennt auf `w197/f33-umschalten` (11dba3e1) und ist nicht integriert.
+  - Der Umschalt-Commit liegt getrennt auf `w197/f33-umschalten` (11dba3e1, Kopf da9f6683 mit dem neuen Kandidaten)
+    und ist nicht integriert.
 - **Vor dem Umschalten offen:**
-  - B3 entscheiden. Wird er behoben, braucht es einen neuen Lauf, und die Kandidatendatei wird ersetzt, bevor sie aktiv
-    ist.
   - Die unabhängige abschließende Prüfung.
   - Die Freigabe.
 
@@ -64,10 +66,19 @@ Befehl, je Lauf in einem leeren Ordner:
 
 | Lauf | Commit | Arbeitsbaum | Node | Dauer | SHA-256 von stand.json |
 |---|---|---|---|---|---|
-| 1 | a5cf5365 (acc45 3a03734a + W196) | sauber | v24.23.0 | 361 s | 757b5246d3b40f5572cf69454f02cf1860ac01d5035feb8090b854e825cb813b |
-| 2 | a5cf5365 | sauber | v24.23.0 | 359 s | 757b5246d3b40f5572cf69454f02cf1860ac01d5035feb8090b854e825cb813b |
+| 1 | a5cf5365 (acc45 3a03734a + W196), vor B3/H1 | sauber | v24.23.0 | 361 s | 757b5246d3b40f5572cf69454f02cf1860ac01d5035feb8090b854e825cb813b |
+| 2 | a5cf5365, vor B3/H1 | sauber | v24.23.0 | 359 s | 757b5246d3b40f5572cf69454f02cf1860ac01d5035feb8090b854e825cb813b |
+| 3 | 0bd4be6b (mit B3/H1) | sauber | v24.23.0 | 356 s | fe2d1f1284e9e134fd24d37effed15e6cd9ac391d7c25bad894c92b77ea0ac34 |
+| 4 | 0bd4be6b | sauber | v24.23.0 | 358 s | fe2d1f1284e9e134fd24d37effed15e6cd9ac391d7c25bad894c92b77ea0ac34 |
 
-Die Eingaben (SHA-256) sind in beiden Läufen gleich:
+Lauf 3 und 4 sind die Grundlage der neuen Basis. Gegenüber Lauf 1/2 unterscheiden sie sich in genau drei Blöcken:
+- `betriebsrat jahr`: Hinweis statt stummer Liste (B3);
+- die Tagesblätter `lage›Regel prüfen: Sachkunde §34a 29.09.` und `suche›heute` des Betriebsrats:
+  „Nur zur Ansicht. Einteilungen ändert die Planung.“ statt des Ziehen-Satzes (H1).
+
+Gegen die alte Basis bleibt es bei 177 geprüft, 137 mit Unterschieden.
+
+Die Eingaben (SHA-256) sind in allen vier Läufen gleich:
 
 | Datei | SHA-256 |
 |---|---|
@@ -110,9 +121,9 @@ Alle übrigen Pakete seit W182 laufen hinter Schaltern, die im Lauf aus sind, od
 | bewusst (F26) | 1 | `betriebsrat einsatz`: Hinweis statt stummer Tabelle (B1 behoben) |
 | bewusst + B2 behoben | 1 | `mitarbeiter plan`: Wochenansicht W8 acfe7e40, Entwurfstage „noch nicht veröffentlicht“ |
 | Basislücke | 1 | Betreiber `demos`: Ansicht seit 2026-09-14 (de557a3f, 736e4e42), fehlte in jeder Basisfassung |
-| **Befund B3 (unbewusst)** | 1 | `betriebsrat jahr`, siehe unten |
+| bewusst (B3 behoben) | 1 | `betriebsrat jahr`, siehe unten |
 
-### Befund B3: Jahresansicht des Betriebsrats ohne Personen (unbewusst)
+### Befund B3: Jahresansicht des Betriebsrats ohne Personen (unbewusst, behoben)
 
 - **Beobachtung:** Beim Betriebsratscode ohne Person zeigt die Jahresansicht keine Person. Sie zeigt nur die
   Einheitenwahl und „Springerpool“, mit −63/+5 gegenüber der Basis. In der Basis standen dort 16 Personen mit
@@ -128,10 +139,14 @@ Alle übrigen Pakete seit W182 laufen hinter Schaltern, die im Lauf aus sind, od
 - **Rechte:** Keine Verschlechterung. Der Block zeigt weniger, nicht mehr. Wählt der Betriebsrat eine Einheit, sieht er
   deren Personen; diese Daten sah er schon in der Basis. Ob der Betriebsrat ohne Person nach F26 dort niemanden sehen
   soll (wie im Personaleinsatz, dann mit Hinweis) oder die gewählte Einheit, ist dieselbe Frage wie bei F26.
-- **Empfehlung:** Die Jahresansicht der F26-Regel angleichen: `sichtGeltung` nutzen und ohne eindeutige Einheit
-  denselben Hinweis zeigen statt einer stummen Liste. Mit Test, in einem eigenen kleinen Paket. Danach einen neuen
-  Lauf machen und die Kandidatendatei ersetzen, solange sie nicht aktiv ist. Die neue Basis legitimiert B3 nicht. Bis
-  zur Entscheidung ist der Block in der Kandidatendatei als Befund markiert (dieses Dokument), nicht als Sollzustand.
+- **Behoben (0bd4be6b), Regel F26** (Koordinator: von der F26-Entscheidung gedeckt, keine neue Betreiberentscheidung):
+  - Die Jahresansicht nutzt beim Betriebsrat ohne Person allein `sichtGeltung`, wie `einsatzplan.jsx`.
+  - Eindeutig eingeräumte Einheit: deren Personen; wählbar ist nur diese Einheit.
+  - Nicht eindeutig (auch „ALLE“, wie `brGeltung` in F26): Hinweis `GELTUNG_UNKLAR_JAHR_TEXT` („… deshalb zeigt die
+    Jahresansicht niemanden …“, sonst wortgleich mit dem Personaleinsatz) mit `role="status"`.
+  - Mit Personenbindung und für die Leitung unverändert. Keine Sichtregel geändert, keine zusätzlichen Daten.
+  - Regressionstest wie bei B1: `pruefungen/w197-b3-jahr-geltung.test.js` (test-first, 6 Fälle B3, 2 Fälle H1).
+  - Die neue Basis enthält den Hinweis (Test `w197-basis-neu`).
 
 ### Tabelle je Rolle und Ansicht/Blatt (137 Blöcke)
 
@@ -219,7 +234,7 @@ W180 bzw. W197 ersetzt.
 | betriebsrat | Ansicht | einstellungen | −4 / +78 / ~0 | bewusst | 5bc35063 2026-12-03 R15/A-6: Pausierung der Intelligence bei der Leitung verlangen (WP-I16; 616fe28d 2026-11-04 V4 Phase 2: Palette der Anwendung aus  |
 | betriebsrat | Ansicht | handbuch | −55 / +47 / ~0 | bewusst | Kacheln/Liste W8 acfe7e40; Kapitel Import IMP-10 d77b48dc, Branchenmodule; Abschnittsliste des offenen Kapitels entfällt in der Kachelansicht |
 | betriebsrat | Ansicht | hilfe | −8 / +21 / ~0 | bewusst | acfe7e40 2026-12-03 Designumsetzung 02 Handbuch, 03 Hilfe, 07 Zeitachse (Woche waagerecht) |
-| betriebsrat | Ansicht | jahr | −63 / +5 / ~0 | **Befund B3 (unbewusst)** | Personen fehlen beim BR-Code ohne Person: jahresansicht.jsx:21 wählt die Einheit über sitz.person.bereich (wie B1); W160 hatte „gewollt 4abbb774“ |
+| betriebsrat | Ansicht | jahr | −75 / +5 / ~0 | bewusst (B3 behoben) | BR-Code ohne Einheit: Hinweis statt stummer Liste (W197 0bd4be6b, Regel F26); Säulen W8 4abbb774; zuvor Befund B3 |
 | betriebsrat | Ansicht | kompetenzen | −1 / +0 / ~0 | Daten/Zahlen | nur Zahlen, Daten oder Kürzel; Folge geänderter Regeln/Rechenwege, nicht einzeln belegt |
 | betriebsrat | Ansicht | lage | −68 / +28 / ~1 | bewusst (W180) | Sicht: ec769737, E1 07fd6b35, Positivliste 01734869 |
 | betriebsrat | Ansicht | lenkzeiten | −1 / +0 / ~0 | bewusst | OHNE_BR — WP-27 914e9f0b |
@@ -246,7 +261,7 @@ W180 bzw. W197 ersetzt.
 | betriebsrat | Blatt | einstellungen›Tour beim Anmelden | −1 / +0 / ~0 | Daten/Zahlen | nur Zahlen, Daten oder Kürzel; Folge geänderter Regeln/Rechenwege, nicht einzeln belegt |
 | betriebsrat | Blatt | hilfe›Handbuch Jede Ansicht, jeder Begriff, jede Regel | −0 / +1 / ~0 | Daten/Zahlen | nur Zahlen, Daten oder Kürzel; Folge geänderter Regeln/Rechenwege, nicht einzeln belegt |
 | betriebsrat | Blatt | hilfe›Wie melde ich mich krank? Meine Schichten → Krank melden | −0 / +1 / ~0 | Daten/Zahlen | nur Zahlen, Daten oder Kürzel; Folge geänderter Regeln/Rechenwege, nicht einzeln belegt |
-| betriebsrat | Blatt | lage›Regel prüfen: Sachkunde §34a 29.09. | −0 / +1 / ~0 | Daten/Zahlen | nur Zahlen, Daten oder Kürzel; Folge geänderter Regeln/Rechenwege, nicht einzeln belegt |
+| betriebsrat | Blatt | lage›Regel prüfen: Sachkunde §34a 29.09. | −0 / +1 / ~0 | Daten/Zahlen + H1 | neues Tagesblatt (Regelhinweis Sachkunde, E-19); ohne Ziehen-Satz für den rein lesenden Betriebsrat (H1, W197 0bd4be6b); Rechte siehe Schritt 4b |
 | betriebsrat | Blatt | meine›Krank melden | −1 / +1 / ~0 | bewusst | 33abc8f3 2026-11-11 RB-2: Krankmeldung in zwei Stufen (vorläufig Schichtverantwortung, end |
 | betriebsrat | Blatt | meine›Wunschdienste | −33 / +37 / ~0 | bewusst (W180) | W103 f402c35d, W4 85c23284 |
 | betriebsrat | Blatt | pruef›Abwesenheit | −0 / +1 / ~0 | Daten/Zahlen | nur Zahlen, Daten oder Kürzel; Folge geänderter Regeln/Rechenwege, nicht einzeln belegt |
@@ -254,7 +269,7 @@ W180 bzw. W197 ersetzt.
 | betriebsrat | Blatt | start›Wunschdienste Gern oder lieber nicht | −0 / +1 / ~0 | Daten/Zahlen | nur Zahlen, Daten oder Kürzel; Folge geänderter Regeln/Rechenwege, nicht einzeln belegt |
 | betriebsrat | Blatt | suche›Krankmeldung | −0 / +1 / ~0 | Daten/Zahlen | nur Zahlen, Daten oder Kürzel; Folge geänderter Regeln/Rechenwege, nicht einzeln belegt |
 | betriebsrat | Blatt | suche›Schichtplanung einrichten | −0 / +1 / ~0 | Daten/Zahlen | nur Zahlen, Daten oder Kürzel; Folge geänderter Regeln/Rechenwege, nicht einzeln belegt |
-| betriebsrat | Blatt | suche›heute | −2 / +0 / ~0 | Daten/Zahlen | nur Zahlen, Daten oder Kürzel; Folge geänderter Regeln/Rechenwege, nicht einzeln belegt |
+| betriebsrat | Blatt | suche›heute | −3 / +1 / ~0 | Daten/Zahlen + H1 | Zahlen wie W160; dazu „Nur zur Ansicht. Einteilungen ändert die Planung.“ statt des Ziehen-Satzes (H1, W197 0bd4be6b) |
 | betriebsrat | Blatt | wuensche›Oktober | −1 / +0 / ~0 | Daten/Zahlen | nur Zahlen, Daten oder Kürzel; Folge geänderter Regeln/Rechenwege, nicht einzeln belegt |
 | betriebsrat | Navigation | — | −1 / +0 / ~0 | bewusst | Zähler zählt kritische Befunde; alle 654 waren „Ruhepause zu kurz“ aus Ist-Zeiten. Ist-Zeiten nur für die eigene Person, nie Plan als Ersatz: ec769737 |
 | mitarbeiter | Ansicht | anliegen | −2 / +2 / ~0 | bewusst | Oktober nicht freigegeben: Entwürfe gehen nicht an Beschäftigte (WP-23 4af22765, 6baeeca5); personTag meldet quelle „entwurf“ ohne Dienst |
@@ -304,9 +319,9 @@ Was übrig blieb, wurde einzeln gelesen.
 | Telefon: Tagesknöpfe Oktober/November | Mitarbeiter | Wochenansicht mit „nächste/vorige Woche“ | W8 acfe7e40 |
 | Blatt `kopf›Mitteilungen` | Mitarbeiter | Unter „Mehr“: „Mitteilungen keine neuen“ | W8 4abbb774 (46 Telefon Mehr) |
 | Blatt `einstellungen›Tour beim Anmelden` | Betriebsrat | Knopf „Tour beim Anmelden“ ist da; die Tour wird im Lauf unter dem Blattschlüssel `pruef›Abwesenheit` erfasst, mit gleichem Inhalt | Erfassung, keine Oberflächenänderung |
-| Personen in der Jahresansicht | Betriebsrat (Code ohne Person) | **Befund B3**, siehe oben | — |
+| Personen in der Jahresansicht | Betriebsrat (Code ohne Person) | Regel F26: eingeräumte Einheit oder Hinweis (B3 behoben) | 0bd4be6b |
 
-Ergebnis: Außer B3 fehlt keine Funktion. Alles andere ist umbenannt, verlegt oder eine beschlossene
+Ergebnis: Keine Funktion fehlt. Alles andere ist umbenannt, verlegt oder eine beschlossene
 Rechte-Einschränkung.
 
 ## Schritt 4b: Keine verschlechterte Berechtigungsprüfung
@@ -350,9 +365,9 @@ und Betreiber. Die Leitung hat Vollzugriff auf ihren Betrieb.
      - Der Server liefert ihm seit 01734869 weniger Felder als zur Zeit der Basis.
    - **Betriebsrat, neues Blatt `lage›Regel prüfen: Sachkunde §34a`:** Tagesbesetzung mit Namen und Abwesenden eines
      Tages. Beides sah er schon in der Basis (Monatsplan und Zeitachse, Abwesenheitskacheln auf der Startseite).
-   - **Hinweis H1, kein Rechtebefund:** Das Blatt nennt auch dem rein lesenden Betriebsrat den Satz „Personen lassen
-     sich zwischen den Spalten … ziehen“. Schreiben verhindert der Server (Rechte serverseitig). Der Satz ist für
-     diese Rolle irreführend; das ist ein Kandidat für eine Textkorrektur.
+   - **Hinweis H1, kein Rechtebefund, behoben (0bd4be6b):** Das Tagesblatt nannte auch dem rein lesenden Betriebsrat
+     den Satz „Personen lassen sich zwischen den Spalten … ziehen“. Schreiben verhindert der Server. Jetzt steht der
+     Satz nur mit `plan.edit.unit`; ohne steht „Nur zur Ansicht. Einteilungen ändert die Planung.“
 4. **Serverseitige Sicht seit der Basis:** Die in `VERGLEICH-2026-12-05.md` belegten Änderungen an
    `server/lib/sicht.mjs` und `rechte.mjs` seit 2026-09-30 **verengen** die Sicht. Die Oberflächenprüfung in den
    Punkten 1 bis 3 zeigt keine Erweiterung. Die Änderungen:
@@ -364,27 +379,30 @@ und Betreiber. Die Leitung hat Vollzugriff auf ihren Betrieb.
 
    Im Lauf ist kein Schalter an.
 
-Ergebnis: Keine Abweichung gibt einer Rolle mehr Daten. Kein Rechtebefund. Ein Texthinweis (H1).
+Ergebnis: Keine Abweichung gibt einer Rolle mehr Daten. Kein Rechtebefund. Der Texthinweis H1 ist behoben. B3 zeigt
+dem Betriebsrat ohne Einheit weniger als vorher (keine Einheitenwahl), nie mehr.
 
 ## Schritt 5: Dateien und Umschalten
 
 - **Neue Basis:** `pruefungen/basis/vergleich-2026-12-05.json`, byte-gleich mit `stand.json` beider Läufe (SHA-256
-  `757b5246…`), 171 Ansichten und Blätter.
+  `fe2d1f12…`, Läufe 3 und 4), 171 Ansichten und Blätter. Der erste Kandidat (`757b5246…`) ist vor dem Umschalten
+  ersetzt.
 - **Alte Basis:** `pruefungen/basis/vergleich.json` (SHA-256 `f349d4dd…`) bleibt unverändert und dauerhaft erhalten.
 - **Test:** `pruefungen/w197-basis-neu.test.js` (in `pruefung:querschnitt`) pinnt:
   - beide Prüfsummen;
   - das Format;
   - dass Vergleich und Laufwerkzeug noch die alte Basis lesen;
-  - dass die neue Basis die beschlossenen Änderungen enthält (F26-Hinweis, B2, F31 a, F8);
+  - dass die neue Basis die beschlossenen Änderungen enthält (F26-Hinweis, B2, F31 a, F8, B3, H1);
   - die Rechte-Einschränkungen (acht BR-Ansichten nicht erreichbar, keine fremden Notrufe).
-- **Umschalt-Commit:** getrennt auf `w197/f33-umschalten` (11dba3e1), **nicht integrieren vor Freigabe**. Er stellt um:
+- **Umschalt-Commit:** getrennt auf `w197/f33-umschalten` (11dba3e1, Kopf da9f6683 mit dem neuen Kandidaten),
+  **nicht integrieren vor Freigabe**. Er stellt um:
   - `BASISDATEI` in `pruefungen/vergleich.mjs`;
   - `EINGABEN` in `werkzeug/vergleich-lauf.mjs`;
   - den Basispfad in `werkzeug/vergleich-bloecke.mjs`;
   - die Tests w158 (aktive Basis gegen den Quelltext), w180 (Eingabenliste) und w197 (Erwartung umgekehrt). Keine
     Assertion entfällt.
 
-  Gegenprobe dort: 171 geprüft, 0 mit Unterschieden. Die Gegenprobe läuft mit `--vergleiche` aus dem gespeicherten
+  Gegenprobe dort (Lauf 4): 171 geprüft, 0 mit Unterschieden. Die Gegenprobe läuft mit `--vergleiche` aus dem gespeicherten
   Stand, ohne Browser. 171 statt 177, weil die sechs Blätter wegfallen, die nur die alte Basis hatte:
   - `dienste›Bearbeiten`;
   - zweimal `wuensche›Oktober`;
@@ -395,8 +413,7 @@ Ergebnis: Keine Abweichung gibt einer Rolle mehr Daten. Kein Rechtebefund. Ein T
 
 ## Offen vor dem Umschalten
 
-1. **B3 entscheiden:** Jahresansicht wie F26 mit Hinweis, oder eine andere Regel. Nach einer Behebung: neuer Lauf und
-   neue Kandidatendatei. Der SHA-256 im Test wird dabei nachgezogen, die alte Basis bleibt.
-2. **H1 (Text)** nach Wunsch.
-3. **Unabhängige abschließende Prüfung (Opus).**
-4. **Freigabe**, dann `w197/f33-umschalten` integrieren.
+B3 und H1 sind behoben (0bd4be6b), der Kandidat ist ersetzt (38a72063).
+
+1. **Unabhängige abschließende Prüfung (Opus).**
+2. **Freigabe**, dann `w197/f33-umschalten` integrieren.
