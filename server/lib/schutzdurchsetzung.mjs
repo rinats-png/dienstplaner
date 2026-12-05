@@ -243,6 +243,9 @@ function* planrechner(m, personen, zeitUm = () => false, weiter = () => {}) {
 export let letzteLaufzeit = null;
 
 /** Name einer Person für eine Meldung — ohne jedes Merkmal. */
+/** W173 (F27): Code der Absage „Dienstart wird noch verwendet“ und Höchstzahl der genannten Bezüge. */
+export const DIENSTART_VERWENDET_CODE = "DIENSTART_VERWENDET";
+export const DIENSTART_BEZUEGE_MAX = 20;
 const nameVon = (p) => (p ? [p.vorname, p.nachname].filter(Boolean).join(" ") || String(p.id) : "unbekannt");
 
 /** Längster Rechenabschnitt ohne Nachgeben an die Event-Loop (Review B2). */
@@ -289,12 +292,14 @@ export function strukturAenderung(altM, neuM) {
  * Antwortrumpf (403) zu einer Sperre der Fachprüfung: Mit REGEL_SPERRE nennt `fehler` die Regel, sonst (etwa die
  * Bereichsgrenze der Schichtverantwortung) bleibt es eine Berechtigungsfrage wie bisher. Der Grund steht in `text`.
  * W9-B7: mit REGEL_SPERRE auch `ziel` (Person und Tag des betroffenen Eintrags), sonst nie.
- * @param {{sperre: string, code?: string, ziel?: {personId: any, datum: string}}} fach
+ * @param {{sperre: string, code?: string, ziel?: {personId: any, datum: string}, bezuege?: Array<object>}} fach
  */
 export function sperreAntwort(fach) {
   return fach.code === REGEL_SPERRE_CODE
     ? { fehler: REGEL_SPERRE_FEHLER, code: REGEL_SPERRE_CODE, text: fach.sperre, ...(fach.ziel ? { ziel: fach.ziel } : {}) }
-    : { fehler: "Keine Schreibberechtigung.", text: fach.sperre };
+    : { fehler: "Keine Schreibberechtigung.", text: fach.sperre,
+      /* W173 (F27): Code und Bezüge der Absage „Dienstart wird noch verwendet“. */
+      ...(fach.code === DIENSTART_VERWENDET_CODE ? { code: fach.code, bezuege: fach.bezuege } : {}) };
 }
 
 export function fachpruefungUebermittlung(altM, neuM, heute = heuteBerlin(), opt = {}) {
@@ -505,18 +510,30 @@ function* pruefen(altM, neuM, heute, zaehler, opt, ausgabe = { konflikte: [] }) 
       const name = (id) => { const d = daAlt.get(String(id)); return (d && d.name) || String(id); };
       const zyklus = mNeu.zyklus;
       const inFolge = zyklus && Array.isArray(zyklus.tage) ? zyklus.tage.find((t) => weg.has(String(t))) : undefined;
-      if (inFolge !== undefined)
-        return { sperre: `Die Dienstart „${name(inFolge)}" wird noch verwendet (Schichtfolge). Erst die Schichtfolge ändern, dann löschen.` };
-      let erster = null;
+      /* W173 (Betreiberentscheidung F27): wie die Oberfläche (src/app/aktionen/plan.js loescheDienstart) zählt JEDE
+         Einteilung, auch eine vergangene — sonst stünde ein historischer Dienst ohne Dienstart da und erschiene als „frei“.
+         Eigener Code und die Liste der Bezüge (Schichtfolge zuerst, dann künftige Einteilungen aufsteigend, dann vergangene
+         absteigend; höchstens DIENSTART_BEZUEGE_MAX). Eine Archivierung von Dienstarten gibt es nicht: Die Dienstart bleibt. */
+      const einteilungen = [];
       for (const k in neuAbw) {
         if (zeitUm()) { yield; weiter(); }
         if (!hat(neuAbw, k) || !weg.has(String(neuAbw[k]))) continue;
         const [pid, tag] = String(k).split("|");
-        if (!TAG.test(tag || "") || tag < heute) continue;
-        if (!erster || tag < erster.tag) erster = { pid, tag, wert: neuAbw[k] };
+        if (!TAG.test(tag || "")) continue;
+        einteilungen.push({ pid, tag, wert: neuAbw[k] });
       }
+      einteilungen.sort((a, b) => ((a.tag >= heute) !== (b.tag >= heute) ? (a.tag >= heute ? -1 : 1)
+        : a.tag >= heute ? a.tag.localeCompare(b.tag) || a.pid.localeCompare(b.pid) : b.tag.localeCompare(a.tag) || a.pid.localeCompare(b.pid)));
+      const bezuege = [...(inFolge !== undefined ? [{ art: "schichtfolge" }] : []),
+        ...einteilungen.map((e) => ({ art: "einteilung", personId: e.pid, tag: e.tag }))].slice(0, DIENSTART_BEZUEGE_MAX);
+      const verwendet = { code: DIENSTART_VERWENDET_CODE, bezuege };
+      if (inFolge !== undefined)
+        return { sperre: `Die Dienstart „${name(inFolge)}" wird noch verwendet (Schichtfolge). Erst die Schichtfolge ändern, dann löschen.`, ...verwendet };
+      const erster = einteilungen[0];
+      if (erster && erster.tag >= heute)
+        return { sperre: `Die Dienstart „${name(erster.wert)}" wird noch verwendet (${nameVon(neuNach.get(String(erster.pid)) || altNach.get(String(erster.pid)))}, ${erster.tag}). Erst umplanen, dann löschen.`, ...verwendet };
       if (erster)
-        return { sperre: `Die Dienstart „${name(erster.wert)}" wird noch verwendet (${nameVon(neuNach.get(String(erster.pid)) || altNach.get(String(erster.pid)))}, ${erster.tag}). Erst umplanen, dann löschen.` };
+        return { sperre: `Die Dienstart „${name(erster.wert)}" wird noch verwendet (${nameVon(neuNach.get(String(erster.pid)) || altNach.get(String(erster.pid)))}, ${erster.tag}, vergangen). Vergangene Dienste bleiben als Nachweis stehen; die Dienstart bleibt bestehen.`, ...verwendet };
     }
   }
 
