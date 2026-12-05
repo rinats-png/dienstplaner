@@ -92,6 +92,8 @@ const ROLLEN = {
   LT: { rolle: "leitung", person: "l1" }, KU: { rolle: "kunde", person: null }, PL: { rolle: "planer", person: "p1" },
   SV: { rolle: "subplaner", person: "s1", einheit: "e1" }, MA: { rolle: "mitarbeiter", person: "m0" },
   MA_EIGEN: { rolle: "mitarbeiter", person: "a1" }, BR: { rolle: "betriebsrat", person: "r1" },
+  /* W186 (b): Betriebsrat ohne Person mit eingeräumter Einheit e2 */
+  BR_E2: { rolle: "betriebsrat", person: null, einheit: "e2" },
 };
 const VOLLE = ["LT", "KU", "PL"], TEIL = ["SV", "MA", "MA_EIGEN", "BR"];
 
@@ -197,6 +199,22 @@ describe("G. Sicht: GET /api/bestand liefert den Teilrollen den gerechneten Dien
     }
   });
 
+  it("G-W186 (b): Betriebsrat ohne Person mit Einheit e2 — mit CENTRIC_BR_GELTUNG_SERVER nur Personen der Einheit; ohne wie bisher", async () => {
+    const { token } = await neuerRaum(["BR_E2"]);
+    umgebung("true");
+    try {
+      const aus = await anfrage("/api/bestand", { token: token.BR_E2 });
+      expect(aus.status).toBe(200);
+      expect(Object.keys(aus.schichtfolgeServer.personen).sort()).toEqual(["a1", "b2", "t1"]);
+      process.env.CENTRIC_BR_GELTUNG_SERVER = "true";
+      const an = await anfrage("/api/bestand", { token: token.BR_E2 });
+      expect(an.status).toBe(200);
+      expect(Object.keys(an.schichtfolgeServer.personen)).toEqual(["b2"]);
+      expect(an.schichtfolgeServer.personen.b2).toHaveLength(FENSTER);
+      expect(an.schichtfolgeServer.personen.b2.every((v) => v !== null)).toBe(true);
+    } finally { delete process.env.CENTRIC_BR_GELTUNG_SERVER; }
+  });
+
   it("G2 Datenschutz: Teilrollen erhalten weder Modelle noch Zuordnungen anderer (Q4), der Betriebsrat auch die eigene nicht", async () => {
     const { token } = await neuerRaum(TEIL);
     umgebung("true");
@@ -295,7 +313,8 @@ describe("E. P2-31 B: keine Entwurfstage für Beschäftigte im Dienst des Server
     expect(ab((await anfrage("/api/bestand", { token: b.token.MA })).schichtfolgeServer.personen.a1, NAECHSTER).slice(0, 3)).toEqual(["N", "N", "-"]);
   });
   it("E3 Aufruf: GET /api/bestand gibt die Rolle der Sitzung mit (ohne sie filtert die Bibliothek nicht)", () => {
-    expect(quelle("../server/funktionen/daten.mjs")).toMatch(/schichtfolgeFuerSicht\(roh, sichtBetrieb\(sichtG, roh\.id\), heuteBerlin\(\), undefined, \{ rolle: s\.rolle \}\)/);
+    /* W186 (F32 b): dazu ggf. das Tages-Prädikat des Geltungsbereichs (tagSichtbar) — die Rolle bleibt Pflicht. */
+    expect(quelle("../server/funktionen/daten.mjs")).toMatch(/schichtfolgeFuerSicht\(roh, sichtBetrieb\(sichtG, roh\.id\), heuteBerlin\(\), undefined,\s*\{ rolle: s\.rolle(?: \}\)|, \.\.\.\(tagSichtbar \? \{ tagSichtbar \} : \{\}\) \}\))/);
   });
 });
 
