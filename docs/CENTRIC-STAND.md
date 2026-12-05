@@ -39,8 +39,10 @@ Weiter integriert (je Opus „ja“, Volllauf vor Push):
 - **W204 R9-Sicherheitsbefunde behoben** (Opus-Nachprüfung, 3 Runden): Zweitidentität durch Umnummerieren oder Leeren (HOCH), eigene Ist-Zeit durch Weglassen im Voll-PUT löschbar (MITTEL), Verdrängung der Nummernliste (MITTEL), Umgehung über `anonym` (HOCH). Wahrscheinlich auch in Produktion `5a1dca7b` vorhanden (Innentäter mit zwei Zugängen nötig, nur synthetische Daten); dem Betreiber am 05.12. sofort gemeldet. Auslieferung erst nach E-8, Termin entscheidet der Betreiber.
 - W203: A-7 R-1 bis R-10 als Prüffälle (11 todo = offene Rechtsfragen), A-6 Rollenname BR/PR/MAV, Bestandsanalyse `BESTAND-UNABHAENGIG-2026-12-05.md`, Raumlöschungen im Löschbuch (Rückweg-Vermerk im BETRIEBSHANDBUCH §4), `ausgleichListe`
 - W205: `testanspruch` 12 Monate (vorläufig), Regelregister nur lesend, Übersicht veralteter Folgemonate, HI-1, Diagnosehinweis Krankmeldung, § 13 JArbSchG dunkel (`CENTRIC_JARBSCHG13_HINWEIS`); E7-W-Rückruf war bereits im Hauptstand
+- W206: `tarifbindung` als Datenfeld ohne Wirkung (R-6), `eintragsfristen.mjs` vorläufig (FN-32)
+- S1 Voll-PUT: Opus bestätigt Befund S0-B1 behoben (05.12., fd592485); offen nur P2-9/P2-20/P2-32
 
-Letzter Volllauf (8972c2a1): 21533 bestanden · 0 fehlgeschlagen · 19 übersprungen, dazu 7 erwartete Fehlschläge und 16 offene Tests.
+Letzter Volllauf (7fc20d27): 21541 bestanden · 0 fehlgeschlagen · 19 übersprungen, dazu 7 erwartete Fehlschläge und 16 offene Tests.
 
 **Aktive Worker (höchstens 2)**
 | Worker | Worktree | Paket |
@@ -69,6 +71,9 @@ Letzter Volllauf (8972c2a1): 21533 bestanden · 0 fehlgeschlagen · 19 überspru
 - WP-48.9-Messung (1–1,5 Tage, braucht Staging): beauftragen?
 - A-8: Schreibweg des Regelregisters mit Betreiber-Zweitfaktor (heute nur Lesemodell).
 - A-7 § 13: Alter am Tag des zweiten Dienstes (Auslegung); hart oder Hinweis.
+- A-6: BR-Lesezugriffe protokollieren widerspricht F18 – F18 ändern oder Zeile ohne Person?
+- A-8: Ablageort und Pflege des Vertragsstatus (Vertragsende), Frist S-9.
+- A-7: ungeplante 24-h-Einsätze – Bestätigung der Leitung nötig?
 - F33: Die neue Basis deckt Schichtverantwortung, Planung und BR mit Person bzw. Einheit nicht ab.
 - F39: Actions-Last von etwa 3 500–19 000 min/Tag, GitHub-Plan prüfen, GHCR-Bild öffentlich.
 
