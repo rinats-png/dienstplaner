@@ -453,3 +453,40 @@ Zweig `w144/get-strom` von `w141/rest-blockade`. Neuer Schalter `CENTRIC_BESTAND
 
 Der GET selbst dauert länger, weil er die Schleife teilt; das Ziel ist die Schleife, nicht die eigene Dauer. Die verbleibenden
 82 ms sind nicht zugeordnet (Kandidaten: `personenAngleichen` und `bestandFuerAntwort`, beide synchron).
+
+## 10. W150: Scherben gleichzeitig lesen (Abhilfe 1 aus Abschnitt 8)
+Zweig `w150/scherben-parallel` (auf W149 und W142). `bestand.mjs` liest die Scherben in `rohLesen` (strenges und mildes Lesen)
+und in `auswahlLesen` (Segmentweg) jetzt begrenzt gleichzeitig: `SCHERBEN_LESEN.gleichzeitig = 6`. Kein Schalter.
+- Das Ergebnis steht in Listenfolge. Bei einem Fehler beginnt keine weitere Lesung, die laufenden werden abgewartet, und
+  geworfen wird der Fehler mit dem kleinsten Index, wie beim Lesen nacheinander.
+- Test `pruefungen/w150-scherben-parallel.test.js` (12 Tests):
+  - Gleichzeitigkeit liegt über 1 und höchstens an der Grenze.
+  - Alt (Grenze 1) gegen neu mit vertauschter Fertigstellung: tief gleich, als Text gleich, gleiche Schlüsselfolge.
+  - Zwei beschädigte Scherben: derselbe Fehler, streng, unter der Sperre und in der Auswahl.
+  - Mild: gleiches Ergebnis, „unlesbar“ gleich oft gezählt.
+  - Fehlende Scherbe: gleich behandelt. Keine unbehandelte Ablehnung, keine Lesung läuft nach.
+  - Der W147-Rahmen (Referenz unverändert) ist grün.
+  - Mutanten „unbegrenzt“ und „letzter Fehler gewinnt“: rot.
+
+**Messung** (lokal, WSL2, Node 24, 400 × 36, je Lauf eine Zeile, vorher/nachher abwechselnd):
+
+| | vorher | nachher (6) | nachher (4, nur gemessen) |
+|---|---:|---:|---:|
+| `--stempel`: B Median | 348 / 345 ms | 289 / 298 ms | 312 / 314 ms |
+| `--stempel`: B max | 1196 / 1304 ms | 1779 / 1605 ms | 1930 / 2120 ms |
+| `--stempel`: Schleife max | 475 / 546 ms | 496 / 558 ms | 602 / 577 ms |
+| `--stempel`: Abschluss-Status | 200 / 503 | 503 / 503 | 503 / 200 |
+| `--teilput`: GET B max / B Median | 2704 / 491 ms | 2321 / 806 ms | – |
+| `--teilput`: Teil-PUT p95, B max | 8012, 741 ms | 8941, 1380 ms | – |
+| `--teilput`: Abschluss, B max | 8959, 868 ms | 8840, 1192 ms | – |
+
+**Bewertung:**
+- Der Median von B sinkt unter Stempellast um etwa 15 %.
+- B max steigt dagegen in jedem Lauf, bei Grenze 4 ebenso. Wahrscheinliche Ursache: Auch die schweren Leser (Stempel, Abschluss über
+  107 MB) lesen jetzt mehrere Scherben bis 3,5 MB in einer Runde. Das `JSON.parse` dieser Scherben füllt eine Runde länger
+  als vorher eine einzelne.
+- Die Gesamtlast bleibt gleich und wird nur anders verteilt. Für die schweren Leser wirkt die Abhilfe also gegen das Ziel.
+- Der 503 im Abschluss unter Stempellast trat schon vorher auf (vorher 1 von 2 Läufen) und ist nicht durch W150 entstanden.
+- Zielwerte (ABNAHME_ZIELE) unverändert. B max ist dort kein Ziel.
+- Empfehlung: nicht ohne Entscheidung in die Freigabe. Sinnvoller wäre Gleichzeitigkeit nur für kleine Scherben (z. B. nach der
+  Größe im Verzeichnis) oder erst zusammen mit Abhilfe 2 (Segmentweg, weniger schwere Leser).
