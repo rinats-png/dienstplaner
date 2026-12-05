@@ -27,7 +27,6 @@ Das E-8-Bündel (Z9, Z11, Alarm-Webhook, Zugangserneuerung) ist nicht Gegenstand
 | Paket | Grundlage (Entscheidung) | Teilaufgabe | Aufwand | Nutzen |
 |---|---|---|---|---|
 | A-6 Rollenname in festen Texten (Navigation, Rollenvergabe `main.jsx`, KI-Pause) | A-6 „BR/PR/MAV unterscheiden“; Koordinator 05.12.: keine Textentscheidung nötig | `rollenName(m, "betriebsrat")` statt „Betriebsrat“, Pins per Nachtrag. **Beauftragt (nach Teil 3).** | S–M | m |
-| A-7 `jugendschutz.mehrschichtig` nur durch die Leitung | A-7 „Jugend- und Mutterschutz nicht per Einstellung umgehbar“ | Recht in `rechte.mjs:1426-1450` von Planung auf Leitung einengen, test-first (Planung → 403) | S | h (Schutzrecht) |
 | A-8 Raumlöschungen (Art. 17) im Löschbuch | A-8 „Restore macht Löschungen nicht unkontrolliert wieder wirksam“ | Art `raum` in `loeschbuch.mjs`, Prüfung bei der Wiederherstellung | M | h (Datenschutz) |
 | A-8 `testanspruch:` nach 12 Monaten minimieren | A-8 „Missbrauchsschutz Testbetriebe minimiert 12 Monate“ | Löschlaufregel für `provisionierung.mjs:383/421`, dunkel wie der übrige Löschlauf | S | m |
 | A-8 Laufzeitregister der Regelfreigaben | A-8 „Löschung erst nach Bestätigung“; heute ist der Status eine Code-Konstante | Register (Regel-ID, Status, wer, wann) als Serverfeld; Konstante bleibt Vorgabe | M | m |
@@ -85,6 +84,7 @@ Das E-8-Bündel (Z9, Z11, Alarm-Webhook, Zugangserneuerung) ist nicht Gegenstand
 | Löschen „an“ (A-8) | Bestätigung der Fristen (FN-32, AUFB-LOHN-01) |
 | Sicherungen Nachlauf S2/S5, Host-Sicherung live | Betreiber (E-20), VPS |
 | A-4 Mitteilung bei nur freien Tagen | Auslegung „alle Betroffenen“ (Betreiber) |
+| A-7 `jugendschutz.mehrschichtig` nur durch die Leitung | **Korrektur nach Quellenprüfung (W203):** Die Betreiberentscheidung vom 03.11.2026 lautet ausdrücklich „Jugendschutz-Schalter ‚mehrschichtig‘ auch für die Planung“ (`STATUS.md:483`; `rechte.mjs:1426-1433` „Nutzerentscheidung“; Pin `abnahme-a-b.test.js:292`). A-7 vom 03.12. („nicht per Einstellung umgehbar“) hebt sie nicht ausdrücklich auf. Der Schalter ist eine gesetzliche Option (§ 14 Abs. 2 Nr. 2 JArbSchG), keine Umgehung. Ob nur die Leitung ihn setzen darf, entscheidet der Betreiber. Nicht gebaut. |
 | E-8-Bündel | E-8 (nicht anfassen) |
 | Handbuch, Tour und Normzitate je Vertretungsart | gesammelte Textentscheidung |
 
@@ -92,8 +92,8 @@ Das E-8-Bündel (Z9, Z11, Alarm-Webhook, Zugangserneuerung) ist nicht Gegenstand
 
 Nur (d) und (b), Nutzen vor Aufwand:
 
-1. A-6 Rollenname in festen Texten (beauftragt).
-2. A-7 `mehrschichtig` nur Leitung.
+1. A-6 Rollenname in festen Texten (erledigt, W203).
+2. ~~A-7 `mehrschichtig` nur Leitung~~: nach Quellenprüfung keine (d), sondern eine Betreiberfrage (siehe (a)).
 3. S2/S5 Messung WP-48.9.
 4. A-8 Raumlöschungen im Löschbuch.
 5. A-7 Ausgleichsliste je Person mit Meldung.
