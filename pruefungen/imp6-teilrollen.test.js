@@ -185,8 +185,13 @@ describe("G. Sicht: GET /api/bestand liefert den Teilrollen den gerechneten Dien
       const f = g.schichtfolgeServer;
       expect(f, k).toBeTruthy();
       expect([f.von, f.bis], k).toEqual([VON, BIS]);
-      /* nur Personen mit eigener Zuordnung (nicht m0 ohne Feld, nicht c1 mit unbefristetem Betriebsmodell) */
-      expect(Object.keys(f.personen).sort(), k).toEqual(["a1", "b2", "t1"]);
+      /* W201 (P2-29 B, Betreiberentscheidung 03.12. A-3): vorher nur Personen mit eigener Zuordnung — die Schlüsselmenge
+         verriet die Zuordnung. Jetzt alle Personen der Sicht mit Schichtfolge (auch m0 ohne Feld und c1 mit Betriebsmodell),
+         an Tagen mit Betriebsmodell deren Dienst statt null (w201-p2-29-teilrollen.test.js). */
+      const sichtIds = g.bestand.mandanten[0].personen.map((p) => String(p.id)).sort();
+      expect(Object.keys(f.personen).sort(), k).toEqual(sichtIds);
+      for (const pid of ["m0", "c1"]) if (sichtIds.includes(pid))
+        for (let i = 0; i < FENSTER; i++) expect(f.personen[pid][i], `${k} ${pid} ${plus(VON, i)}`).toBe(betriebsfolge(plus(VON, i)));
       expect(f.personen.a1, k).toHaveLength(FENSTER);
       /* Jeder Tag im Fenster liegt nach dem 01.07.2026: Modell F F - (gleich roh und Plan, ohne Teilzeit) */
       for (let i = 0; i < FENSTER; i++) expect(f.personen.a1[i], `${k} ${plus(VON, i)}`).toBe(modellFolge(plus(VON, i)));
@@ -205,7 +210,8 @@ describe("G. Sicht: GET /api/bestand liefert den Teilrollen den gerechneten Dien
     try {
       const aus = await anfrage("/api/bestand", { token: token.BR_E2 });
       expect(aus.status).toBe(200);
-      expect(Object.keys(aus.schichtfolgeServer.personen).sort()).toEqual(["a1", "b2", "t1"]);
+      /* W201 (P2-29 B): ohne Schalter alle Personen der Sicht (vorher nur die mit eigener Zuordnung) */
+      expect(Object.keys(aus.schichtfolgeServer.personen).sort()).toEqual(aus.bestand.mandanten[0].personen.map((p) => String(p.id)).sort());
       process.env.CENTRIC_BR_GELTUNG_SERVER = "true";
       const an = await anfrage("/api/bestand", { token: token.BR_E2 });
       expect(an.status).toBe(200);
@@ -415,13 +421,19 @@ describe("W. Schreibweg: der Server vergleicht mit dem Modelldienst, nicht mit d
       expect(status, tag).toEqual({ undefined: 403, true: 403 });
     }
   });
-  it("W9 B1: eigener Bereich außerhalb des Fensters → wie AUS (ausdrücklich gespeichert, nicht entschieden)", async () => {
+  /* W201 (P2-29 B, Ruhezeit-Nebenkanal, ENTSCHEIDUNGSLISTE P2-29 Nachtrag): vorher speicherte AN hier wie AUS (200); die
+     Schutzprüfung mit dem wahren Plan verriet dabei über 403/200 den Modelldienst am Nachbartag. Jetzt weist AN jede Änderung
+     außerhalb des Fensters einheitlich ab (403 AUSSERHALB_SICHTFENSTER, für jede Person gleich); AUS unverändert. Kein Orakel:
+     die Absage hängt nur am Tag (w201-p2-29-teilrollen.test.js N1). */
+  it("W9 B1: eigener Bereich außerhalb des Fensters → AUS gespeichert; AN einheitlich abgewiesen (W201), nichts gespeichert", async () => {
     const key = `a1|${TAG_SPAET}`;
-    for (const w of [undefined, "true"]) {
+    for (const [w, status] of [[undefined, 200], ["true", 403]]) {
       const { raum, token } = await neuerRaum(["SV"]);
       umgebung(w);
-      expect((await putAls(token, "SV", setze(key, "F"))).status, String(w)).toBe(200);
-      expect((await gespeichertAb(raum))[key], String(w)).toBe("F");
+      const a = await putAls(token, "SV", setze(key, "F"));
+      expect(a.status, String(w)).toBe(status);
+      expect((await gespeichertAb(raum))[key], String(w)).toBe(status === 200 ? "F" : undefined);
+      if (status === 403) expect(a.code).toBe("AUSSERHALB_SICHTFENSTER");
     }
   });
   it("W10 B6 (H3): nur genau „server“ ist das Kennzeichen; jeder andere Wert gilt als fehlend", async () => {
@@ -669,9 +681,11 @@ describe("L. Bibliothek schichtfolge-teilrollen.mjs: Rollenfilter, Schalter, Umf
     FPL.schichtmodellWirkungSetzen(false);
     expect(T.schichtfolgeFuerSicht(r, r, HEUTE)).toBe(null);
     FPL.schichtmodellWirkungSetzen(true);
-    expect(Object.keys(T.schichtfolgeFuerSicht(r, r, HEUTE).personen).sort()).toEqual(["a1", "b2", "t1"]);
+    /* W201 (P2-29 B): alle Personen der Sicht mit Schichtfolge, nicht nur die mit eigener Zuordnung */
+    const alle = r.personen.map((p) => String(p.id)).sort();
+    expect(Object.keys(T.schichtfolgeFuerSicht(r, r, HEUTE).personen).sort()).toEqual(alle);
     const ohneA1 = { ...r, personen: r.personen.filter((p) => p.id !== "a1") };
-    expect(Object.keys(T.schichtfolgeFuerSicht(r, ohneA1, HEUTE).personen).sort()).toEqual(["b2", "t1"]);
+    expect(Object.keys(T.schichtfolgeFuerSicht(r, ohneA1, HEUTE).personen).sort()).toEqual(alle.filter((x) => x !== "a1"));
     expect(T.schichtfolgeFuerSicht(r, { ...r, personen: [] }, HEUTE).personen).toEqual({});
   });
 });

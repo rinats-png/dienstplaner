@@ -9,6 +9,10 @@ import { aufgabenOhnePlatzhalter } from "../lib/plan-vorlaeufig.mjs";
 const ALLE_AUFGABEN = { size: 1, has: () => true };
 /** B-3 Nachtrag: Absage der Vier-Augen-Wege aus einer Platzhaltersitzung. */
 const PLATZHALTER_CODE = "platzhalter-zugang";
+/* W201 (P2-29 B): Absage der Schichtverantwortung außerhalb des Sichtfensters bei Planwirkung — neutral, ohne Bezug auf Person,
+   Dienst oder Regel. */
+const AUSSERHALB_SICHTFENSTER_TEXT = "Bei eingeschalteter Planwirkung ändert die Schichtverantwortung Einteilungen nur von 60 Tagen vor bis 90 Tagen nach heute. "
+  + "Weiter entfernte Tage plant die Planung.";
 const PLATZHALTER_TEXT = "Dieser Zugang ist ein gemeinsamer Code und nicht an eine Person gebunden. Entscheiden können nur "
   + "personengebundene Zugänge — bitte mit einem persönlichen Zugang anmelden (Einladung durch die Leitung).";
 import { neueRaumKennung, expliziteKennungFehler } from "../lib/raumkennung.mjs";
@@ -61,7 +65,7 @@ import { zuschlagsregelnSetzen, ohneZuschlagsverlauf } from "../lib/zuschlagsreg
 import { wirkungsbeginnServer, wirkungsRaumMerken } from "../lib/schichtmodell-sperre.mjs";
 /* IMP-6 Planwirkung: Quelle der Planrechnung = CENTRIC_SCHICHTMODELL_WIRKUNG (Vorgabe aus; auch ohne server.mjs). */
 import "../lib/schichtmodell-wirkung.mjs";
-import { vollsichtSchichtmodelle, schichtfolgeFuerSicht, abweichungenTeilrollen } from "../lib/schichtfolge-teilrollen.mjs";
+import { vollsichtSchichtmodelle, schichtfolgeFuerSicht, abweichungenTeilrollen, aenderungAusserhalbFenster } from "../lib/schichtfolge-teilrollen.mjs";
 import { brGeltungTagFuer } from "../lib/sicht.mjs";
 import { ABSCHLUSS_SEGMENT_AKTIONEN, ABSCHLUSS_VERSUCHE, abschlussAuswahl, abschlussTeile } from "../lib/abschluss-segmentweise.mjs";
 import { stempelMonate, stempelAuswahl, stempelTeile } from "../lib/stempel-segmentweise.mjs";
@@ -2226,9 +2230,18 @@ async function behandeln(req, context, ctx) {
         if (jetzt && jetzt.bestand && schichtmodellWirkungWirksam() && !vollsichtSchichtmodelle(s.rolle) && s.rolle !== "betreiber") {
           const angeglichenA = personenAngleichen(jetzt.bestand);
           const rohA = eigenerMandant(angeglichenA, s);
-          if (rohA && typeof rohA.id === "string")
-            bestand = abweichungenTeilrollen(bestand, { roh: rohA, sicht: sichtBetrieb(bestandFuerAntwort(angeglichenA, s), rohA.id),
+          if (rohA && typeof rohA.id === "string") {
+            const sichtA = sichtBetrieb(bestandFuerAntwort(angeglichenA, s), rohA.id);
+            /* W201 (P2-29 B, Ruhezeit-Nebenkanal): außerhalb des Sichtfensters einheitlich abweisen — vor jeder Schutzrechnung,
+               unabhängig von Person und Zuordnung (lib/schichtfolge-teilrollen.mjs aenderungAusserhalbFenster). */
+            if (aenderungAusserhalbFenster(bestand, { roh: rohA, sicht: sichtA, rolle: s.rolle, heute: heuteBerlin() })) {
+              await protokoll("schreiben", ks, "abgewiesen", "Teilrolle: außerhalb des Sichtfensters", wer);
+              return antwort({ fehler: "Außerhalb des Planungsfensters.", code: "AUSSERHALB_SICHTFENSTER",
+                text: AUSSERHALB_SICHTFENSTER_TEXT }, 403);
+            }
+            bestand = abweichungenTeilrollen(bestand, { roh: rohA, sicht: sichtA,
               rolle: s.rolle, person: s.person ?? null, heute: heuteBerlin(), basisServer: req.headers.get("x-centric-schichtfolge") === "server" });
+          }
         }
         /* loeschlauf: Fristablauf ist keine Zuordnungsänderung — kein Eintrag im Änderungsprotokoll des Bereichsplans (E1, rechte.mjs). */
         let zuSchreiben = zusammenfuehren(jetzt ? personenAngleichen(jetzt.bestand) : null, bestand, s, { fachpruefung: "aussen", ...(loeschweg ? { loeschlauf: true } : {}) });

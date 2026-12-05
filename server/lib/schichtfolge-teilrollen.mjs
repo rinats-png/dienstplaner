@@ -10,8 +10,12 @@
       gerechneten Dienst der Personen ihrer Sicht im Sichtfenster (SICHTFENSTER,
       wie die Schichtverantwortung) — nur Dienstkennungen je Tag (W71 P6 (7), P2-30 B: an
       Tagen ohne Modell { l: "k" }, bei Klärung { l: "u" }), nie Modelle,
-      Modellnamen, Zuordnungen, Versatz oder Gültigkeit. Nur Personen mit eigener
-      Zuordnung stehen darin (alle anderen rechnet die Oberfläche selbst richtig).
+      Modellnamen, Zuordnungen, Versatz oder Gültigkeit. W201 (P2-29 Variante B,
+      Betreiberentscheidung 03.12. A-3): einheitlich für ALLE Personen der Sicht mit
+      Schichtfolge und jeden Tag, ohne null-Marke für das Betriebsmodell — die Angabe
+      verrät nicht, wer eine eigene Zuordnung hat; sie trägt nur den Dienst, den der
+      Plan ohnehin zeigt. null nur, wo es nicht an der Zuordnung hängt (Entwurfstag für
+      Beschäftigte, P2-31 B; Tag außerhalb des Geltungsbereichs des Betriebsrats, W186).
    2. Schreibweg (abweichungenTeilrollen): Änderungen an Abweichungen werden mit
       dem Modelldienst verglichen, nicht mit der Annahme des Clients:
       - Abweichung gleich dem Modelldienst → entfällt (sie ist der Plan).
@@ -38,7 +42,7 @@
    (Planung, Leitung, Kundenrolle) rechnen selbst und bleiben unberührt.
    docs/acc45/IMP-6-MEHRFACHMODELLE.md, „Teilrollen: vom Server gerechneter Dienst“.
    ========================================================================== */
-import { schichtmodellWirkungAktiv, schichtmodellWirkungAm, schichtmodellLageAm, planDienst, einheitAm, einheitDienst, folgtNurBetriebsmodell } from "./fachpruefung.mjs";
+import { schichtmodellWirkungAktiv, schichtmodellWirkungAm, schichtmodellLageAm, planDienst, einheitAm, einheitDienst, teilzeitDienst } from "./fachpruefung.mjs";
 import { schreibumfang, darf, SCHREIBEN_VOLL, eigeneEinheit, einheitAm as einheitAmRechte } from "./rechte.mjs";
 import { SICHTFENSTER } from "./sicht.mjs";
 import { addDays } from "./regelwerk.mjs";
@@ -80,7 +84,8 @@ export function schichtfolgeFuerSicht(roh, sicht, heute, fenster = SICHTFENSTER,
   /** @type {Record<string, any[]>} */
   const personen = {};
   for (const p of liste(roh.personen)) {
-    if (!sichtbar.has(String(p.id)) || folgtNurBetriebsmodell(p) || p.springer || p.imSchichtdienst === false) continue;
+    /* W201 P2-29 B: auch Personen, die nur dem Betriebsmodell folgen — sonst verriete die Schlüsselmenge die Zuordnung. */
+    if (!sichtbar.has(String(p.id)) || p.springer || p.imSchichtdienst === false) continue;
     const reihe = [];
     let sichtbareTage = 0;
     for (let d = von; d <= bis; d = addDays(d, 1)) {
@@ -88,7 +93,17 @@ export function schichtfolgeFuerSicht(roh, sicht, heute, fenster = SICHTFENSTER,
       sichtbareTage += 1;
       if (entwurfVerbergen && istEntwurfstag(roh, d, heute)) { reihe.push(null); continue; }   // P2-31 B: Entwurfstag
       const l = schichtmodellLageAm(roh, p, d);
-      if (!schichtmodellWirkungAm(d, roh) || betriebsLage(l)) { reihe.push(null); continue; }   // vor dem Stichtag (P2-27): Betriebsmodell
+      if (!schichtmodellWirkungAm(d, roh) || betriebsLage(l)) {                 // vor dem Stichtag (P2-27) bzw. Betriebsmodell
+        /* W201 P2-29 B: kein null — derselbe Ausdruck, den die Oberfläche selbst rechnete (Folge der Einheit am Tag, Plan mit
+           Teilzeit), also derselbe Wert wie bei einer Person mit gleichem Dienst aus einem eigenen Modell. */
+        const eid = einheitAm(p, d);
+        const folge = eid ? einheitDienst(roh, eid, d) : null;
+        const rb = folge || "-";
+        /* wie planDienst im Zweig AUS/Betriebsmodell, aber ohne die Angabe des Clients (serverFolge) zu lesen */
+        const pb = (eid ? teilzeitDienst(roh, p, d, folge) : null) || "-";
+        reihe.push(rb === pb ? rb : [rb, pb]);
+        continue;
+      }
       /* W71 P6 (7), P2-30 B: Lage-Art statt „frei“ — nur „kein Modell“ oder „Klärung“, nie Modell, Zuordnung oder Grund. */
       if (l.art === "keine") { reihe.push({ l: "k" }); continue; }
       if (l.art === "uneindeutig" || l.art === "ungueltig") { reihe.push({ l: "u" }); continue; }
@@ -101,6 +116,34 @@ export function schichtfolgeFuerSicht(roh, sicht, heute, fenster = SICHTFENSTER,
     personen[String(p.id)] = reihe;
   }
   return { von, bis, personen };
+}
+
+/**
+ * W201 (P2-29 B, Ruhezeit-Nebenkanal aus Review #436): Ändert die Schichtverantwortung bei Planwirkung eine Abweichung
+ * außerhalb des Sichtfensters? Dort kennt sie den Dienst nicht (schichtfolgeServer endet am Fenster); die Schutzprüfung
+ * rechnet aber mit dem wahren Plan, und ihre Antwort (etwa 403 Ruhezeit statt 200) verriete den Modelldienst am Nachbartag.
+ * Der Aufrufer weist eine solche Änderung deshalb einheitlich ab — vor jeder Schutzrechnung und unabhängig von Person,
+ * Bereich und Zuordnung (nur der Tag zählt). Die Schutzregel selbst bleibt unverändert.
+ * AUS, volle Rollen und andere Teilrollen (sie schreiben keine Abweichungen; rechte.mjs weist sie ab): null.
+ * Verglichen wird wie in abweichungenTeilrollen mit der Sicht der Rolle; unveränderte Einträge zählen nicht.
+ * @param {any} bestand übermittelter Rumpf ({ mandanten })
+ * @param {{ roh: any, sicht: any, rolle: string, heute: string }} o
+ * @returns {null | string} der erste geänderte Schlüssel außerhalb des Fensters
+ */
+export function aenderungAusserhalbFenster(bestand, { roh, sicht, rolle, heute }, fenster = SICHTFENSTER) {
+  if (!schichtmodellWirkungAktiv() || vollsichtSchichtmodelle(rolle) || rolle !== "subplaner") return null;
+  if (typeof heute !== "string" || !TAG.test(heute) || !bestand || !Array.isArray(bestand.mandanten) || !roh || typeof roh.id !== "string") return null;
+  const neuM = bestand.mandanten.find((x) => x && typeof x === "object" && x.id === roh.id);
+  const neuAb = neuM && neuM.abweichungen;
+  if (!neuAb || typeof neuAb !== "object" || Array.isArray(neuAb)) return null;            // Form prüft rechte.mjs
+  const altAb = sicht && sicht.abweichungen && typeof sicht.abweichungen === "object" ? sicht.abweichungen : {};
+  const von = addDays(heute, -fenster.vorTage), bis = addDays(heute, fenster.nachTage);
+  for (const k of new Set([...Object.keys(altAb), ...Object.keys(neuAb)])) {
+    if (altAb[k] === neuAb[k]) continue;
+    const tag = String(k).split("|")[1] || "";
+    if (TAG.test(tag) && (tag < von || tag > bis)) return k;
+  }
+  return null;
 }
 
 /**
