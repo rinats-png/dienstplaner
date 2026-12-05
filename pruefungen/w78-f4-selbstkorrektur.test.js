@@ -510,4 +510,39 @@ describe("R Opus-Nachprüfung R9 (W204): Zweitidentität bleibt nach Umnummerier
       new Date(jetzt).toISOString()).mandanten[0];
     expect(zweit.personen[0][FRUEHERE_NUMMERN]).toEqual(["ab-1"]);
   });
+  it("R3 Liste voll (Opus W204 MITTEL 1): Umnummerieren → 409 statt Verdrängung; l2 bleibt gesperrt", async () => {
+    const { FRUEHERE_NUMMERN, FRUEHERE_MAX } = await import("../server/lib/personalnummer.mjs");
+    const gesp = (await B.bestandLesen(laden(), RA)).bestand;
+    const voll = Array.from({ length: FRUEHERE_MAX }, (_, i) => (i === 0 ? "1000" : `x-${i}`));
+    gesp.mandanten[0].personen = gesp.mandanten[0].personen.map((x) => (x.id === "l1" ? { ...x, personalnummer: "1002", [FRUEHERE_NUMMERN]: voll } : x));
+    await B.bestandSchreiben(laden(), RA, gesp, { durch: "Pruefung" });
+    const t = await token(RA, "l1");
+    const g = await anfrage("bestand", { methode: "GET", token: t });
+    const b = JSON.parse(JSON.stringify(g.bestand));
+    b.mandanten[0].personen = b.mandanten[0].personen.map((x) => (x.id === "l1" ? { ...x, personalnummer: "1003" } : x));
+    const put = await anfrage("bestand", { methode: "PUT", token: t, rumpf: { bestand: b, etag: g.etag, durch: "Pruefung" } });
+    expect([put.status, put.code], put.roh).toEqual([409, "PERSONALNUMMER_VERLAUF_VOLL"]);
+    const l1 = (await mandant(RA)).personen.find((x) => x.id === "l1");
+    expect([l1.personalnummer, l1[FRUEHERE_NUMMERN].length, l1[FRUEHERE_NUMMERN][0]]).toEqual(["1002", FRUEHERE_MAX, "1000"]);
+    const k = await korrektur(await token(RA, "l2"), "l1", "2026-12-01");
+    expect([k.status, k.code], k.roh).toEqual([403, "SELBSTKORREKTUR"]);
+  });
+  it("R4 Löschlauf (Opus W204 MITTEL 2): Anonymisieren leert Nummer und Liste, anonyme Personen werden nicht nachgeführt; Art. 15 enthält die Liste", async () => {
+    const { FRUEHERE_NUMMERN, personalnummerFristNeu } = await import("../server/lib/personalnummer.mjs");
+    const { anonymisiere } = await import("../server/lib/aufbewahrung.mjs");
+    const { auskunftBauen } = await import("../server/lib/auskunft.mjs");
+    const p = { id: "x", vorname: "A", nachname: "B", personalnummer: "AB-2", [FRUEHERE_NUMMERN]: ["ab-1"] };
+    const an = JSON.parse(JSON.stringify(anonymisiere(p)));
+    expect([an.personalnummer, FRUEHERE_NUMMERN in an]).toEqual(["", false]);
+    const alt = { mandanten: [{ id: "m1", personen: [p] }] };
+    const aus = personalnummerFristNeu(alt, { mandanten: [{ id: "m1", personen: [an] }] }, new Date(jetzt).toISOString()).mandanten[0].personen[0];
+    expect([aus.personalnummer, FRUEHERE_NUMMERN in aus]).toEqual(["", false]);
+    /* Auch ein Client-Wert an der anonymen Person zählt nicht. */
+    const aus2 = personalnummerFristNeu(alt, { mandanten: [{ id: "m1", personen: [{ ...an, [FRUEHERE_NUMMERN]: ["ab-1"] }] }] },
+      new Date(jetzt).toISOString()).mandanten[0].personen[0];
+    expect(FRUEHERE_NUMMERN in aus2).toBe(false);
+    const m = { id: "m1", personen: [p], einheiten: [], dienstarten: [], abweichungen: {}, abwesenheiten: [], erfassung: {}, anfragen: [], nachrichten: [] };
+    const a = auskunftBauen(m, p, { raum: "r", erstellt: new Date(jetzt).toISOString(), umfang: "selbst" });
+    expect(JSON.stringify(a)).toContain('"ab-1"');
+  });
 });

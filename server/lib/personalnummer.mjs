@@ -80,11 +80,14 @@ export function personalnummerFristNeu(alt, neu, am) {
       const v = vorher.get(String(x.id));
       const nAlt = v ? personalnummerNorm(v.personalnummer) : "";
       const nNeu = personalnummerNorm(x.personalnummer);
-      /* W204: frühere Nummern nur aus dem gespeicherten Stand, dazu die bisherige, wenn sie sich ändert oder geleert wird. */
-      const liste = [...(v ? fruehereNummern(v) : [])];
-      if (v && nAlt && nAlt !== nNeu && !liste.includes(nAlt)) liste.push(nAlt);
+      /* W204: frühere Nummern nur aus dem gespeicherten Stand, dazu die bisherige, wenn sie sich ändert oder geleert wird.
+         Nachprüfung: Eine anonymisierte Person (Löschlauf, unumkehrbar: rechte.mjs) wird nicht nachgeführt — keine Nummer,
+         keine Liste. Eine volle Liste verdrängt nie (personalnummerVerlaufVoll weist das Umnummerieren vorher ab). */
+      const anonym = x.anonym === true;
+      const liste = anonym ? [] : [...(v ? fruehereNummern(v) : [])];
+      if (!anonym && v && nAlt && nAlt !== nNeu && !liste.includes(nAlt)) liste.push(nAlt);
       const { [FRUEHERE_NUMMERN]: _client, ...ohne } = x;   // eslint-disable-line no-unused-vars
-      const mit = liste.length ? { ...ohne, [FRUEHERE_NUMMERN]: liste.slice(-FRUEHERE_MAX) } : ohne;
+      const mit = liste.length ? { ...ohne, [FRUEHERE_NUMMERN]: liste } : ohne;
       const neuP = v && nAlt !== nNeu ? { ...mit, angelegtAm: am } : mit;
       if (gleichFlach(x, neuP)) return x;
       hier = true;
@@ -104,6 +107,30 @@ export function personalnummerFristNeu(alt, neu, am) {
    Nummer = dieselbe Person. */
 export const FRUEHERE_NUMMERN = "frueherePersonalnummern";
 export const FRUEHERE_MAX = 200;
+export const VERLAUF_VOLL_CODE = "PERSONALNUMMER_VERLAUF_VOLL";
+/**
+ * W204-Nachprüfung (Opus MITTEL 1): Ist die Liste früherer Nummern einer Person voll, wird eine weitere Änderung (auch das
+ * Leeren) abgewiesen statt die älteste Nummer zu verdrängen — sonst wäre die Zweitidentität nach genug Umnummerierungen frei.
+ * Anonymisierte Personen sind ausgenommen (sie werden nicht nachgeführt). @param {any} alt @param {any} neu
+ * @returns {null | {mandantId: any, personId: any}}
+ */
+export function personalnummerVerlaufVoll(alt, neu) {
+  if (!objekt(alt) || !objekt(neu) || !Array.isArray(alt.mandanten) || !Array.isArray(neu.mandanten)) return null;
+  for (const m of neu.mandanten) {
+    if (!objekt(m) || !Array.isArray(m.personen)) continue;
+    const a = alt.mandanten.find((x) => objekt(x) && x.id === m.id);
+    if (!a || !Array.isArray(a.personen)) continue;
+    for (const x of m.personen) {
+      if (!objekt(x) || x.anonym === true) continue;
+      const v = a.personen.find((y) => objekt(y) && String(y.id) === String(x.id));
+      if (!v) continue;
+      const nAlt = personalnummerNorm(v.personalnummer);
+      if (nAlt && nAlt !== personalnummerNorm(x.personalnummer) && !fruehereNummern(v).includes(nAlt)
+        && fruehereNummern(v).length >= FRUEHERE_MAX) return { mandantId: m.id, personId: x.id };
+    }
+  }
+  return null;
+}
 /** Die früheren Nummern einer gespeicherten Person (normalisiert, ohne leere). @param {any} p @returns {string[]} */
 export function fruehereNummern(p) {
   const l = objekt(p) && Array.isArray(p[FRUEHERE_NUMMERN]) ? p[FRUEHERE_NUMMERN] : [];
