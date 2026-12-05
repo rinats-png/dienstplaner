@@ -208,14 +208,15 @@ async function anfrage(pfad, { methode = "GET", rumpf, token } = {}) {
   return { status: a.status, ...d };
 }
 let raumNr = 0;
-async function raumMit() {
+async function raumMit({ abweichend = false } = {}) {
   const raum = `w183-${++raumNr}`;
-  const m = zu(G.personenAngleichen(G.uebergabenAngleichen({ version: 9, mandanten: [betrieb()] })).mandanten[0]);
+  let m = zu(G.personenAngleichen(G.uebergabenAngleichen({ version: 9, mandanten: [betrieb()] })).mandanten[0]);
+  if (abweichend) m = { ...m, monatsabschluss: { ...m.monatsabschluss, [OKT]: { ...m.monatsabschluss[OKT], abdruck: "0".repeat(32) } } };
   await B.bestandSchreiben(laden(), raum, { version: 9, mandanten: [m] }, { durch: "Pruefung" });
   const token = (await sitzungAnlegen({ bestand: raum, name: "V L1", rolle: "leitung", person: "l1", betrieb: 0,
     mandantId: "m1", einheit: null }, 4 * 3600 * 1000)).token;
   const g = await gespeichert(raum);
-  expect(MA.istAbdruck(g, OKT)).toBe(g.monatsabschluss[OKT].abdruck);          // Vorbedingung
+  expect(MA.istAbdruck(g, OKT) === g.monatsabschluss[OKT].abdruck).toBe(!abweichend);          // Vorbedingung
   return { raum, token, vorher: g };
 }
 const gespeichert = async (raum) => (await B.bestandLesenStreng(laden(), raum)).bestand.mandanten[0];
@@ -241,6 +242,19 @@ describe("W183 (a) HTTP: Löschlauf der Leitung", { timeout: 180000 }, () => {
     const g = await anfrage("/api/bestand", { token });
     const w = await anfrage("/api/bestand", { methode: "PUT", token, rumpf: { bestand: g.bestand, etag: g.etag, durch: "Pruefung" } });
     expect(w.status, JSON.stringify(w).slice(0, 300)).toBe(200);
+  });
+
+  it("mit Schalter, Prüfsumme schon abweichend: Standort bleibt, Antwort meldet die Zahl, Abschluss unverändert", async () => {
+    process.env[SCHALTER] = "true";
+    const { raum, token, vorher } = await raumMit({ abweichend: true });
+    const v = await anfrage("/api/loeschlauf", { methode: "POST", token, rumpf: { vorschau: true } });
+    const a = await anfrage("/api/loeschlauf", { methode: "POST", token, rumpf: { bestaetigt: v.kennung } });
+    expect(a.status, JSON.stringify(a).slice(0, 300)).toBe(200);
+    expect(a.ausgefuehrt).toBe(false);                     // sonst ist nichts fällig: ohne Wirkung, nichts geschrieben
+    expect(a.standortZurueckgehalten).toBe(1);
+    const m = await gespeichert(raum);
+    expect(m.einstempeln[K]).toEqual(vorher.einstempeln[K]);
+    expect(m.monatsabschluss[OKT]).toEqual(vorher.monatsabschluss[OKT]);
   });
 
   it("ohne Schalter: wie bisher nicht ausführbar, nichts geändert", async () => {
