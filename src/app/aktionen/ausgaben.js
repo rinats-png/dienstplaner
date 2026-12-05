@@ -12,6 +12,7 @@ import { csvText } from "../../csvfeld.js";
 import { imDienst, einheitAm } from "../../../server/lib/fachpruefung.mjs";
 import { n1, n1Ist } from "../../lib/format.js";
 import * as SP from "../../speicher.js";
+import { loeschlaufSperre } from "../../../server/lib/loeschlauf-sperre.mjs";
 import { dim_, pad } from "../../regelwerk.js";
 
 /** Die Zuschlags-CSV ist eine Auswertung; die Zuschlagsbasis ist vorläufig (Betreiberanweisung 2026-11-29, WP16C-Q10 extern offen). */
@@ -31,7 +32,13 @@ async function loeschlaufUeberServer(o) {
   loeschlaufLaeuft = true;
   try { return await loeschlaufSchritte(o); } finally { loeschlaufLaeuft = false; }
 }
-async function loeschlaufSchritte({ melde, serverstandNachladen, bestaetigen = (t) => window.confirm(t) }) {
+/** W151: Eine Vorschau „Nicht ausführbar“ zeigt nur den Grund — keine Rückfrage, kein Bestätigen-Knopf. */
+function nichtAusfuehrbar(zeige, melde, bericht, warnung) {
+  if (typeof zeige === "function") zeige({ titel: "Löschlauf nicht ausführbar", hinweis: true, inhalt: [bericht, warnung].filter(Boolean).join("\n\n") });
+  melde("Löschlauf nicht ausführbar — es wurde nichts gelöscht. Den Grund zeigt das Fenster.");
+  return { ergebnis: "gesperrt" };
+}
+async function loeschlaufSchritte({ melde, serverstandNachladen, zeige, bestaetigen = (t) => window.confirm(t) }) {
   /* Erst alles Ausstehende speichern: Der Server rechnet auf dem gespeicherten Stand. */
   await SP.schreibenAbschliessen();
   if (SP.schreibenAusstehend()) {
@@ -49,6 +56,7 @@ async function loeschlaufSchritte({ melde, serverstandNachladen, bestaetigen = (
   catch (e) { melde(String((e && e.message) || "Keine Verbindung.")); return { ergebnis: "fehler" }; }
   if (v.status !== 200) { melde(String(v.daten.text || v.daten.fehler || "Der Löschlauf ist gerade nicht möglich.")); return { ergebnis: "fehler", status: v.status }; }
   if (!v.daten.faellig) { melde("Nichts fällig — alle Fristen eingehalten."); return { ergebnis: "nichts" }; }
+  if (v.daten.zahlen && v.daten.zahlen.gesperrt > 0) return nichtAusfuehrbar(zeige, melde, v.daten.bericht, v.daten.warnung);
   if (!bestaetigen(`${v.daten.bericht}\n\n${v.daten.warnung ? `${v.daten.warnung}\n\n` : ""}Das lässt sich nicht rückgängig machen. `
     + "Bei Zweifel vorher eine Sicherung anlegen.")) return { ergebnis: "abgebrochen" };
   /* Review #350: Ab hier ist die Bestätigung hinausgegangen. Hat der Server gelöscht — oder ist das unklar (Netz,
@@ -97,11 +105,18 @@ export function aktionenAusgaben(k) {
         /* WP-48.5 (3): Mit aktivem Teilweg löst die Leitung den Löschlauf über den eigenen Weg aus. Ohne Teilweg
            (Schalter aus) und für alle anderen Rollen (Kundenrolle) bleibt es beim heutigen Weg unten. */
         if (SP.teilwegAktiv() && (SP.zugangsdaten() || {}).rolle === "leitung")
-          return loeschlaufUeberServer({ melde, serverstandNachladen: k.serverstandNachladen });
+          return loeschlaufUeberServer({ melde, serverstandNachladen: k.serverstandNachladen, zeige: setAusgabe });
         const s2 = ref.current;
         const m0 = s2.mandanten.find((x) => x.id === s2.session.mandantId);
         const vor = loeschVorschau(m0, heute());
         if (vor.gesamt === 0) { melde("Nichts fällig — alle Fristen eingehalten."); return; }
+        /* W151: Derselbe Grund wie auf dem Server (lib/loeschlauf-sperre.mjs) — die Schreibkette würde das Speichern
+           abweisen; dann keine Rückfrage, nichts gelöscht. Prüft Stempel, abgeschlossene Monate und die eigene Ist-Zeit
+           (eigene Person; Zweitidentität und „Sitzung zu neu“ prüft nur der Server, er weist dann ab). */
+        const ich = s2.session && s2.session.personId;
+        const sp = loeschlaufSperre(m0, loeschlaufAusfuehren(m0, heute()).mandant, heute(), vor, loeschBericht(vor),
+          { roh: m0, eigen: (pid) => ich !== null && ich !== undefined && String(pid) === String(ich) });
+        if (sp) { nichtAusfuehrbar(setAusgabe, melde, sp.bericht, sp.warnung); return; }
         if (!window.confirm(
           `${loeschBericht(vor)}\n\nDas lässt sich nicht rückgängig machen. `
           + "Bei Zweifel vorher eine Sicherung anlegen.")) return;

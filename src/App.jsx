@@ -2080,7 +2080,9 @@ function AppInnen() {
       {warnung && !istBetreiber && <Warndialog sitz={sitz} vorgang={warnung} onClose={() => setWarnung(null)} />}
 
       <Sheet open={!!ausgabe} onClose={() => setAusgabe(null)} titel={ausgabe ? ausgabe.titel : ""} width={740}>
-        {ausgabe && (<>
+        {/* W153: Ein Hinweis (z. B. Löschlauf „Nicht ausführbar“) ist Lesetext, keine Datei zum Kopieren — ohne Feld, ohne Knopf. */}
+        {ausgabe && ausgabe.hinweis && String(ausgabe.inhalt).split("\n\n").map((absatz, i) => <p key={i}>{absatz}</p>)}
+        {ausgabe && !ausgabe.hinweis && (<>
           <div style={{ fontSize: 13.5, color: C.dim, marginBottom: 14, lineHeight: 1.5 }}>
             In dieser Umgebung lässt sich keine Datei speichern. Inhalt markieren und kopieren.</div>
           <textarea readOnly value={ausgabe.inhalt} onFocus={(e) => e.target.select()} className="inp"

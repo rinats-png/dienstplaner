@@ -1471,7 +1471,7 @@ export function abschlussWiderspruch(altM, gesendetM, o = {}) {
     const f = erster.get(monat);
     if (!f) continue;
     return { schluessel: f.k, monat,
-      grund: `Der Monat ${monatText(monat)} ist abgeschlossen — ${f.feld === "erfassung" ? "Ist-Zeiten" : f.feld === IST_EINGEFROREN ? "das eingefrorene Ist" : "Stempel"} dieses Monats ändern sich erst nach dem Wiederöffnen durch die Leitung. Es wurde nichts gespeichert.` };
+      grund: `Der Monat ${monatText(monat)} ist abgeschlossen — ${f.feld === "erfassung" ? "Ist-Zeiten dieses Monats ändern" : f.feld === IST_EINGEFROREN ? "Das eingefrorene Ist dieses Monats ändert" : "Stempel dieses Monats ändern"} sich erst nach dem Wiederöffnen durch die Leitung. Es wurde nichts gespeichert.` };
   }
   return null;
 }

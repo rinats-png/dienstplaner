@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { getStore } from "../lib/ablage.mjs";
 import { platzhalterZugang, platzhalterPersonen } from "../lib/zugangsinventur.mjs";
 import { abschlussPersonFehlt, ABSCHLUSS_PERSON_FEHLT, ABSCHLUSS_PERSON_TEXT } from "../lib/platzhalter.mjs";
@@ -2047,7 +2048,20 @@ async function behandeln(req, context, ctx) {
           const angeglichenL = jetzt && jetzt.bestand ? personenAngleichen(jetzt.bestand) : null;
           const rohL = angeglichenL ? eigenerMandant(angeglichenL, s) : null;
           const sichtL = rohL && typeof rohL.id === "string" ? bestandFuerAntwort(angeglichenL, s) : null;
-          const l = sichtL ? loeschlaufVorbereiten(sichtL, rohL.id, heuteL, rumpf) : { fehlt: true };
+          /* W151: Für die Vorschau dieselben Eingaben wie die Kette unten (gespeicherter Betrieb, eigene Person, entscheidende
+             Person), damit „ausführbar“ genau dann gilt, wenn die Bestätigung löscht. */
+          let ketteL = {};
+          if (rohL && rumpf && rumpf.vorschau === true && schreibumfang(s.rolle) === SCHREIBEN_VOLL) {
+            const altL = ((jetzt && jetzt.bestand && jetzt.bestand.mandanten) || []).find((x) => x && x.id === rohL.id) || null;
+            const ichL = s.person !== null && s.person !== undefined && String(s.person) !== "" ? s.person : null;
+            const personenL = new Map(((altL && Array.isArray(altL.personen)) ? altL.personen : []).filter((p) => p && typeof p === "object").map((p) => [String(p.id), p]));
+            const entscheidetL = (pid) => entscheidetKorrekturen(personenL.get(String(pid)), heuteL);
+            ketteL = { roh: altL,
+              eigen: (pid) => (ichL !== null ? gleicheIdentitaet(altL, ichL, pid) : entscheidetL(pid)),
+              entscheidend: ichL !== null ? entscheidetL : null,
+              entscheidetAlt: ichL !== null ? await sitzungEntscheidetAlt(store, altL, s, s0) : true };
+          }
+          const l = sichtL ? loeschlaufVorbereiten(sichtL, rohL.id, heuteL, rumpf, ketteL) : { fehlt: true };
           if ("fehlt" in l) return antwort({ fehler: "Keine Daten." }, 404);
           if ("ungueltig" in l) {
             await protokoll("loeschlauf", ks, "abgewiesen", `Fristen ungültig: ${l.ungueltig}`.slice(0, 300), wer);
@@ -2828,7 +2842,17 @@ async function behandeln(req, context, ctx) {
               const teile = stempelTeile(bestand, m, mNeu, segMonate);
               const e = teile ? await teileSchreiben(store, s.bestand, teile,
                 { erwarteterStand: mit.stand, erwarteteEpoche: teilSt.epoche, durch: s.name || "Stempeluhr" }) : null;
-              if (e && (e.ok || e.grund === "konflikt")) return e;
+              if (e && e.ok) return e;
+              /* W142 (STEMPEL-SCHALTER-VORLAGE (a)): teileSchreiben vergleicht den Stand des ganzen Raums. Ein Konflikt
+                 heißt also nur „irgendwo geändert“. Haben sich Kern und Monate des Stempelfensters nicht geändert (ein
+                 fremder Monat), ist es kein Konflikt: Rückfall auf den vollen Weg, kein Versuch, keine Zeile
+                 „wiederholt“ — der volle Weg gleicht ab wie ohne Schalter. Sonst ein echter Konflikt: er zählt wie auf
+                 dem vollen Weg, und die weiteren Versuche nehmen den vollen Weg. */
+              if (e && e.grund === "konflikt") {
+                const frisch = await bestandLesenAuswahlStreng(store, s.bestand, stempelAuswahl(s, segMonate)).catch(() => null);
+                segWeg = false;
+                if (!frisch || !isDeepStrictEqual(frisch.bestand.mandanten, bestand.mandanten)) return e;
+              }
               segWeg = false; rueckfall = true;
               return { ok: false, grund: "rueckfall" };
             }

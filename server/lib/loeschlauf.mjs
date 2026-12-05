@@ -43,9 +43,10 @@
    ========================================================================== */
 
 import { createHash, randomBytes } from "node:crypto";
-import { vorschau, raeumen, berichtstext, aufbewahrungFehler, STANDORT_FELDER } from "./aufbewahrung.mjs";
+import { vorschau, raeumen, berichtstext, aufbewahrungFehler } from "./aufbewahrung.mjs";
 import { darf, rolleBekannt, schreibumfang, SCHREIBEN_VOLL } from "./rechte.mjs";
-import { stempelWiderspruch } from "./stempelintegritaet.mjs";
+import { loeschlaufSperre } from "./loeschlauf-sperre.mjs";
+export { loeschlaufGesperrt, loeschlaufKettenSperre, loeschlaufSperre } from "./loeschlauf-sperre.mjs";
 
 /** Zulässige Felder des Rumpfs. */
 const FELDER = new Set(["vorschau", "bestaetigt"]);
@@ -131,56 +132,6 @@ export function vorschauKennung(heute, mandantId, plan) {
   return createHash("sha256").update(stabil(inhalt)).digest("hex").slice(0, 32);
 }
 
-const objekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
-const datumDe = (iso) => (/^\d{4}-\d{2}-\d{2}$/.test(String(iso)) ? `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}` : String(iso));
-
-/**
- * W149: Welche Stempel des geräumten Betriebs würde die Schreibkette abweisen? Dieselbe Stempelprüfung wie die
- * Ausführung (daten.mjs: stempelWiderspruch mit loeschlauf und vollSicht, der Rumpf aus dem eben gelesenen Stand,
- * also jeder Monat unverändert), je Stempel einzeln, damit alle gesperrten gezählt werden und nicht nur der erste.
- * Nur Stempel, die das Räumen verändert. Nur gezählt, nichts geändert.
- * @param {any} m eigener Betrieb (Sicht der Leitung) @param {any} geraeumt derselbe Betrieb nach raeumen @param {string} heute
- * @returns {{ schluessel: string, grund: string, nurStandort: boolean }[]}
- */
-export function loeschlaufGesperrt(m, geraeumt, heute) {
-  const altS = objekt(m && m.einstempeln) ? m.einstempeln : {};
-  const neuS = objekt(geraeumt && geraeumt.einstempeln) ? geraeumt.einstempeln : {};
-  const aus = [];
-  for (const k of Object.keys(altS)) {
-    const neu = Object.prototype.hasOwnProperty.call(neuS, k) ? neuS[k] : undefined;
-    if (neu === altS[k] || stabil(neu) === stabil(altS[k])) continue;
-    const monat = String(k).split("|")[1]?.slice(0, 7) || "";
-    const w = stempelWiderspruch({ id: m.id, aufbewahrung: m.aufbewahrung, einstempeln: { [k]: altS[k] } },
-      { einstempeln: neu === undefined ? {} : { [k]: neu } },
-      { loeschlauf: true, vollSicht: true, heute, unveraendert: new Set([`${m.id}::${monat}`]) });
-    if (w) aus.push({ schluessel: k, grund: w.grund, nurStandort: objekt(neu) && stabil(ohneStandortFelder(altS[k])) === stabil(ohneStandortFelder(neu)) });
-  }
-  return aus;
-}
-/** Ein Stempel ohne Standort-Ergebnisse (oben und am zweiten Stempelpaar), nur zum Vergleich. */
-function ohneStandortFelder(e) {
-  if (!objekt(e)) return e;
-  const rest = { ...e };
-  for (const f of STANDORT_FELDER) delete rest[f];
-  if (objekt(rest.abschnitt2)) { rest.abschnitt2 = { ...rest.abschnitt2 }; for (const f of STANDORT_FELDER) delete rest.abschnitt2[f]; }
-  return rest;
-}
-
-/** W149: Bericht und Warnung einer Vorschau, deren Bestätigung abgewiesen würde. */
-function gesperrtText(gesperrt, bericht, plan) {
-  const n = gesperrt.length;
-  const standort = gesperrt.filter((g) => g.nurStandort).length;
-  const stempel = (x) => `${x} Stempel`;                              // Nominativ und Akkusativ
-  const anStempeln = (x) => `${x} Stempel${x === 1 ? "" : "n"}`;      // Dativ
-  const teile = [];
-  if (standort) teile.push(`Standort-Ergebnisse an ${anStempeln(standort)} vor dem ${datumDe(plan.stichtage.standort)}`);
-  if (n - standort) teile.push(`${stempel(n - standort)}: ${gesperrt.find((g) => !g.nurStandort).grund}`);
-  return {
-    bericht: `Nicht ausführbar: Das Löschen würde ${stempel(n)} verändern, und Stempel sind Belege. Eine Bestätigung wird `
-      + `abgewiesen, es wird nichts gelöscht. Nach den Fristen fällig: ${bericht}`,
-    warnung: `Gesperrt (Stempel-Unveränderlichkeit): ${teile.join("; ")}. Bitte den Betreiber verständigen; bis dahin bleibt alles unverändert.`,
-  };
-}
 
 /**
  * Der Löschlauf auf der Sicht der Rolle — dieselbe Rechnung und derselbe Rumpf wie die Oberfläche
@@ -190,6 +141,9 @@ function gesperrtText(gesperrt, bericht, plan) {
  * @param {string} mandantId  Kennung des eigenen Betriebs (aus der Sitzung)
  * @param {string} heute  JJJJ-MM-TT (Berlin)
  * @param {{ vorschau?: true, bestaetigt?: string }} auftrag
+ * @param {{ roh?: any, eigen?: (pid: string) => boolean, entscheidend?: ((pid: string) => boolean) | null,
+ *   entscheidetAlt?: boolean }} [kette]  W151: gespeicherter Betrieb und Sitzungsangaben für die übrigen Absagen
+ *   der Schreibkette (loeschlaufKettenSperre); ohne roh nur die Stempelprüfung (W149).
  * @returns {{ fehlt: true }
  *   | { ungueltig: string }
  *   | { nichts: true, bericht: string, zahlen: object, kennung: string }
@@ -197,7 +151,7 @@ function gesperrtText(gesperrt, bericht, plan) {
  *   | { veraltet: true, kennung: string, bericht: string, zahlen: object }
  *   | { virtuell: any, bericht: string, zahlen: object, kennung: string }}
  */
-export function loeschlaufVorbereiten(sicht, mandantId, heute, auftrag) {
+export function loeschlaufVorbereiten(sicht, mandantId, heute, auftrag, kette = {}) {
   const mandanten = sicht && Array.isArray(sicht.mandanten) ? sicht.mandanten : [];
   const i = mandanten.findIndex((x) => x && typeof x === "object" && x.id === mandantId);
   if (i < 0 || !Array.isArray(mandanten[i].personen)) return { fehlt: true };
@@ -213,12 +167,10 @@ export function loeschlaufVorbereiten(sicht, mandantId, heute, auftrag) {
   if (auftrag.vorschau === true) {
     /* W149: Die Vorschau zeigt, was die Bestätigung tatsächlich tut. Würde die Schreibkette den Rumpf abweisen
        (Stempelprüfung), sagt sie das und nennt das Gesperrte. Kennung und Bestätigung bleiben unverändert. */
-    const gesperrt = loeschlaufGesperrt(m, raeumen(m, heute).mandant, heute);
-    if (gesperrt.length) {
-      const t = gesperrtText(gesperrt, bericht, plan);
-      return { vorschau: true, bericht: t.bericht, zahlen: { ...zahlen, gesperrt: gesperrt.length }, kennung,
-        warnung: [t.warnung, plan.warnung].filter(Boolean).join("\n\n") };
-    }
+    /* W151: wie in der Ausführung — Stempelprüfung, dann eigene Ist-Zeit, entscheidende Person, abgeschlossener Monat. */
+    const sp = loeschlaufSperre(m, raeumen(m, heute).mandant, heute, plan, bericht, kette);
+    if (sp) return { vorschau: true, bericht: sp.bericht, zahlen: { ...zahlen, gesperrt: sp.gesperrt }, kennung,
+      warnung: [sp.warnung, plan.warnung].filter(Boolean).join("\n\n") };
     return { vorschau: true, bericht, zahlen, kennung, warnung: plan.warnung || null };
   }
   if (auftrag.bestaetigt !== kennung) return { veraltet: true, bericht, zahlen, kennung };
