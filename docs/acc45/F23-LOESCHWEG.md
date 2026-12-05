@@ -362,7 +362,7 @@ T-d3 in `w179-loeschbuch-sperrmenge.test.js` bleibt rot. Das ist richtig so: Ohn
 
 Umgesetzt hinter `CENTRIC_LOESCHWEG_KONTROLLIERT=true`. (b) ist nicht begonnen; sie hängt an R-3 und R-5.
 
-**Kern** (`aufbewahrung.mjs`):
+**Kern** (`standortloeschung.mjs`; nach dem Importzyklus-Befund des Volllaufs aus `aufbewahrung.mjs` herausgelöst, damit `aufbewahrung.mjs` nicht von `monatsabschluss.mjs` abhängt. `aufbewahrung.raeumen` ist der bisherige Lauf und lehnt `standortKontrolliert` mit einem Fehler ab):
 - `raeumen(m, heute, { standortKontrolliert: true })` rechnet erst den bisherigen Lauf mit zurückgehaltenem Standort und dann `standortLoeschen`. Dieselbe Rechnung läuft auf allen drei Wegen.
 - `standortLoeschen` entfernt nur `STANDORT_FELDER`, oben und in `abschnitt2`, an Stempeln vor dem Standort-Stichtag.
   - Zeiten, `markierungen`, Korrekturen, Anträge, `erfassung` und `istEingefroren` bleiben. Der Test vergleicht tief.
