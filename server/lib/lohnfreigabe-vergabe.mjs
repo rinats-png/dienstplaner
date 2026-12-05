@@ -7,7 +7,7 @@
    monatsabschluss.mjs bekommt selbeIdentitaet hineingereicht (opt.selbeIdentitaet).
    ========================================================================== */
 import { randomBytes } from "node:crypto";
-import { personalnummerNorm } from "./personalnummer.mjs";
+import { personalnummerNorm, fruehereNummern } from "./personalnummer.mjs";
 import { personVon, personAktiv, imBuch, rechtPruefwert, FELD, VERLAUF, TAG_MS, EINZELRECHT_ROLLEN, EINZELRECHT_VERLAUF_MAX,
   MINDESTALTER_TAGE, personAngelegtMs, buchGeneration, BETREIBER_FELD, betreiberFreigabeNoetig, einzelrechtStand, WARTEN_TAGE } from "./lohnfreigabe-person.mjs";
 import { EIGENKONTAKT_MELDUNG, KONTAKT_FORM, bezugFehler, BEZUG_MIN, BEZUG_MAX } from "./lohnfreigabe-eigenkontakt.mjs";
@@ -27,7 +27,19 @@ export function identitaet(m, id) {
 export function selbeIdentitaet(m, a, b) {
   if (a === null || a === undefined || b === null || b === undefined) return true;
   if (String(a) === String(b)) return true;
-  return identitaet(m, a) === identitaet(m, b);
+  if (identitaet(m, a) === identitaet(m, b)) return true;
+  /* W204 (Opus R9, HOCH): auch über frühere Nummern (Umnummerieren, Leeren) — gemeinsame Nummer = dieselbe Person. */
+  const na = nummernVon(m, a), nb = nummernVon(m, b);
+  for (const n of na) if (nb.has(n)) return true;
+  return false;
+}
+/** Aktuelle und frühere Nummern einer Person (normalisiert). @param {any} m @param {any} id @returns {Set<string>} */
+function nummernVon(m, id) {
+  const p = personVon(m, id);
+  const s = new Set(p ? fruehereNummern(p) : []);
+  const n = p ? personalnummerNorm(p.personalnummer) : "";
+  if (n) s.add(n);
+  return s;
 }
 
 /** W67 (Opus-Review R9): Korrigiert die handelnde Person (Kennung) die Zeit derselben Person — gleiche Kennung oder gleiche

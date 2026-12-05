@@ -233,6 +233,11 @@ describe("S Umgehungswege (Raum A)", { timeout: 120000 }, () => {
     expect([zweit.status, zweit.code], zweit.roh).toEqual([403, "SELBSTKORREKTUR"]);
     const rolle = await speichern(await token(RA, "l1", { rolle: "planer" }), (e) => ende(e, "l1|2026-11-27"));
     expect([rolle.status, rolle.code], rolle.roh).toEqual([403, "SELBSTKORREKTUR"]);
+    /* W204 (Opus R9 MITTEL): Weglassen des eigenen Schlüssels im Voll-PUT ist Löschen — 403, auch als zweite Identität. */
+    for (const id of ["l1", "l2"]) {
+      const weg = await speichern(await token(RA, id), (e) => { delete e["l1|2026-11-27"]; });
+      expect([weg.status, weg.code], `${id} ${weg.roh}`).toEqual([403, "SELBSTKORREKTUR"]);
+    }
     expect((await mandant(RA)).erfassung).toEqual(vorher);
     const fremd = await speichern(await token(RA, "l1"), (e) => ende(e, "a1|2026-11-27"));
     expect(fremd.status, fremd.roh).toBe(200);
@@ -245,6 +250,10 @@ describe("S Umgehungswege (Raum A)", { timeout: 120000 }, () => {
       const r = await speichern(ohne, (e) => ende(e, k, "15:30"));
       expect([r.status, r.code], `${k} ${r.roh}`).toEqual([403, "SELBSTKORREKTUR"]);
     }
+    /* W204 (Opus R9 MITTEL): Weglassen aus dem Zugang ohne Person — 403, der Eintrag bleibt. */
+    const weg = await speichern(ohne, (e) => { delete e["l1|2026-11-27"]; });
+    expect([weg.status, weg.code], weg.roh).toEqual([403, "SELBSTKORREKTUR"]);
+    expect((await mandant(RA)).erfassung["l1|2026-11-27"]).toBeTruthy();
     const ok = await speichern(ohne, (e) => ende(e, "a1|2026-11-27", "15:30"));
     expect(ok.status, ok.roh).toBe(200);
   });
@@ -449,5 +458,56 @@ describe("N Nacharbeit (Opus „ja nach Korrektur“): neue Zweitidentität, Sel
     /* Gleich: die entscheidenden Rollen sind genau die vergebbaren mit staff.edit. */
     const R = await import("../server/lib/rechte.mjs");
     expect([...LP.ENTSCHEIDENDE_ROLLEN].sort()).toEqual(R.ROLLEN_VERGEBBAR.filter((r) => R.darf(r, "staff.edit")).sort());
+  });
+});
+describe("R Opus-Nachprüfung R9 (W204): Zweitidentität bleibt nach Umnummerieren oder Leeren der Nummer erkannt", { timeout: 120000 }, () => {
+  /* l1 und l2 sind dieselbe Person (gleiche Nummer), beide mit persönlichem Zugang samt zweitem Faktor (alt). l1 ändert die eigene
+     Nummer bzw. leert sie; danach darf l2 weder korrigieren noch speichern noch genehmigen (403 SELBSTKORREKTUR). */
+  async function nummerSetzen(nummer) {
+    const t = await token(RA, "l1");
+    const g = await anfrage("bestand", { methode: "GET", token: t });
+    const b = JSON.parse(JSON.stringify(g.bestand));
+    b.mandanten[0].personen = b.mandanten[0].personen.map((x) => (x.id === "l1" ? { ...x, personalnummer: nummer } : x));
+    const put = await anfrage("bestand", { methode: "PUT", token: t, rumpf: { bestand: b, etag: g.etag, durch: "Pruefung" } });
+    expect(put.status, put.roh).toBe(200);
+    expect((await mandant(RA)).personen.find((x) => x.id === "l1").personalnummer).toBe(nummer);
+  }
+  let antragR = null;   // ein offener Antrag von l1 (01.12.), in R1 gestellt, in R2 erneut versucht
+  async function l2Gesperrt(datum) {
+    const vorher = await mandant(RA);
+    const t2 = await token(RA, "l2");
+    const k = await korrektur(t2, "l1", "2026-12-01");
+    expect([k.status, k.code], k.roh).toEqual([403, "SELBSTKORREKTUR"]);
+    const p = await speichern(t2, (e) => ende(e, "l1|2026-11-27", "17:00"));
+    expect([p.status, p.code], p.roh).toEqual([403, "SELBSTKORREKTUR"]);
+    antragR = antragR || (await antrag(RA, "l1", datum)).antrag.id;
+    const g = await entscheiden(t2, "l1", datum, antragR);
+    expect([g.status, g.code], g.roh).toEqual([403, "SELBSTKORREKTUR"]);
+    const m = await mandant(RA);
+    expect(m.erfassung["l1|2026-11-27"]).toEqual(vorher.erfassung["l1|2026-11-27"]);
+    expect(m.erfassung["l1|2026-12-01"]).toEqual(vorher.erfassung["l1|2026-12-01"]);
+    expect(m.erfassung[`l1|${datum}`]).toEqual(vorher.erfassung[`l1|${datum}`]);
+  }
+  it("R1 l1 nummeriert sich um → l2 bleibt Zweitidentität (Korrektur, PUT, Genehmigen: 403)", async () => {
+    await zugangAnlegen(RA, "l1");
+    await zugangAnlegen(RA, "l2");
+    await nummerSetzen("1001");
+    await l2Gesperrt("2026-12-01");
+  });
+  it("R2 l1 leert die Nummer → l2 bleibt Zweitidentität (403); die frühere Nummer kommt nur vom Server", async () => {
+    await nummerSetzen("");
+    await l2Gesperrt("2026-12-01");
+    const { gleicheIdentitaet } = await import("../server/lib/lohnfreigabe-vergabe.mjs");
+    const { personalnummerFristNeu, FRUEHERE_NUMMERN } = await import("../server/lib/personalnummer.mjs");
+    const alt = { mandanten: [{ id: "m1", personen: [{ id: "x", personalnummer: "AB-1" }, { id: "y", personalnummer: "AB-1" }] }] };
+    const neu = { mandanten: [{ id: "m1", personen: [{ id: "x", personalnummer: "AB-2", [FRUEHERE_NUMMERN]: [] },
+      { id: "y", personalnummer: "AB-1" }, { id: "z", personalnummer: "AB-9", [FRUEHERE_NUMMERN]: ["ab-1"] }] }] };
+    const aus = personalnummerFristNeu(alt, neu, new Date(jetzt).toISOString()).mandanten[0];
+    expect(aus.personen.map((p) => p[FRUEHERE_NUMMERN])).toEqual([["ab-1"], undefined, undefined]);   // Client zählt nie
+    expect([gleicheIdentitaet(aus, "x", "y"), gleicheIdentitaet(aus, "z", "y")]).toEqual([true, false]);
+    /* Gegenprobe: Rundweg ohne Änderung behält die Liste aus dem gespeicherten Stand. */
+    const zweit = personalnummerFristNeu({ mandanten: [aus] }, { mandanten: [{ ...aus, personen: aus.personen.map(({ [FRUEHERE_NUMMERN]: _w, ...p }) => p) }] },
+      new Date(jetzt).toISOString()).mandanten[0];
+    expect(zweit.personen[0][FRUEHERE_NUMMERN]).toEqual(["ab-1"]);
   });
 });

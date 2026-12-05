@@ -79,7 +79,7 @@ const vollePerson = (id, einheit) => person(id, "mitarbeiter", einheit, {
     { id: `${id}-z2`, modellId: "wechsel", gueltigAb: "2026-01-01", gueltigBis: null, versatz: 0,
       geaendertAm: "2026-01-01T00:00:00.000Z", geaendertVon: "l1", version: 1 }], mutterschutz: true, schwerbehindert: true,
   notiz: "vertraulich", notizen: "vertraulich", emailVorher: null, emailGeaendert: null, nachtvorsorge: null,
-  rolleSeit: "2020-01-01", rolleVerlauf: [], urlaubshinweis: "", geburtsdatum: "1990-01-01", personalnummer: "4711",
+  rolleSeit: "2020-01-01", rolleVerlauf: [], urlaubshinweis: "", geburtsdatum: "1990-01-01", personalnummer: "4711", frueherePersonalnummern: ["4710"],
   iban: "DE00", steuerId: "1", sozialversicherung: "1", notfall: "n", lohn: 1, gehalt: 1, zuschlaege: [],
   einarbeitung: [], nachweise: [], neuerZugang: null, anonymSeit: null, schutz: null,
 });
