@@ -469,7 +469,9 @@ function gesperrteStichtage(st, gesperrt) {
   return { ...st,
     ...(gesperrt.has("plan") ? { plan: NIE } : {}),
     ...(gesperrt.has("stamm") ? { stamm: NIE } : {}),
-    ...(gesperrt.has("grund") ? { grund: NIE, standort: NIE } : {}) };
+    ...(gesperrt.has("grund") ? { grund: NIE, standort: NIE } : {}),
+    /* F23 (c), W179: Standort-Ergebnisse allein sperrbar (Teilausführung, loeschlauf-sperre.mjs loeschlaufTeilplan). */
+    ...(gesperrt.has("standort") ? { standort: NIE } : {}) };
 }
 
 /**

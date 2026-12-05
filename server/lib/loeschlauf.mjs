@@ -45,8 +45,8 @@
 import { createHash, randomBytes } from "node:crypto";
 import { vorschau, raeumen, berichtstext, aufbewahrungFehler } from "./aufbewahrung.mjs";
 import { darf, rolleBekannt, schreibumfang, SCHREIBEN_VOLL } from "./rechte.mjs";
-import { loeschlaufSperre } from "./loeschlauf-sperre.mjs";
-export { loeschlaufGesperrt, loeschlaufKettenSperre, loeschlaufSperre } from "./loeschlauf-sperre.mjs";
+import { loeschlaufSperre, loeschlaufTeilplan } from "./loeschlauf-sperre.mjs";
+export { loeschlaufGesperrt, loeschlaufKettenSperre, loeschlaufSperre, loeschlaufTeilplan } from "./loeschlauf-sperre.mjs";
 
 /** Zulässige Felder des Rumpfs. */
 const FELDER = new Set(["vorschau", "bestaetigt"]);
@@ -127,8 +127,11 @@ export function planZahlen(plan) {
 
 /** Kennung einer Vorschau: Tag, Betrieb, betroffene Personen und alle Zahlen. Ohne Stand — ein Stempel von heute
     macht eine Vorschau nicht ungültig, ein neu fällig gewordener Eintrag schon. */
-export function vorschauKennung(heute, mandantId, plan) {
-  const inhalt = { heute, mandantId, personen: plan.personen.map((p) => String(p && p.id)).sort(), zahlen: planZahlen(plan) };
+export function vorschauKennung(heute, mandantId, plan, gesperrt = []) {
+  /* F23 (c): Die Sperrmenge einer Teilausführung gehört zur Kennung — ändert sie sich, ist die Vorschau veraltet. Ohne
+     Sperre unverändert (bitgleiche Kennung wie bisher). */
+  const inhalt = { heute, mandantId, personen: plan.personen.map((p) => String(p && p.id)).sort(), zahlen: planZahlen(plan),
+    ...(gesperrt.length ? { gesperrt: [...gesperrt].sort() } : {}) };
   return createHash("sha256").update(stabil(inhalt)).digest("hex").slice(0, 32);
 }
 
@@ -144,6 +147,9 @@ export function vorschauKennung(heute, mandantId, plan) {
  * @param {{ roh?: any, eigen?: (pid: string) => boolean, entscheidend?: ((pid: string) => boolean) | null,
  *   entscheidetAlt?: boolean }} [kette]  W151: gespeicherter Betrieb und Sitzungsangaben für die übrigen Absagen
  *   der Schreibkette (loeschlaufKettenSperre); ohne roh nur die Stempelprüfung (W149).
+ * @param {{ teilweise?: boolean }} [o]  F23 (c), W179: Teilausführung (CENTRIC_LOESCHWEG_KONTROLLIERT, vom Aufrufer
+ *   gelesen). Gesperrte Kategorien werden zurückgehalten und gemeldet (`gesperrt`), das Übrige gelöscht. Vorschau und
+ *   Ausführung brauchen dieselbe `kette`. Nicht zuordenbare Absagen: wie ohne Teilausführung.
  * @returns {{ fehlt: true }
  *   | { ungueltig: string }
  *   | { nichts: true, bericht: string, zahlen: object, kennung: string }
@@ -151,7 +157,7 @@ export function vorschauKennung(heute, mandantId, plan) {
  *   | { veraltet: true, kennung: string, bericht: string, zahlen: object }
  *   | { virtuell: any, bericht: string, zahlen: object, kennung: string }}
  */
-export function loeschlaufVorbereiten(sicht, mandantId, heute, auftrag, kette = {}) {
+export function loeschlaufVorbereiten(sicht, mandantId, heute, auftrag, kette = {}, o = {}) {
   const mandanten = sicht && Array.isArray(sicht.mandanten) ? sicht.mandanten : [];
   const i = mandanten.findIndex((x) => x && typeof x === "object" && x.id === mandantId);
   if (i < 0 || !Array.isArray(mandanten[i].personen)) return { fehlt: true };
@@ -159,7 +165,12 @@ export function loeschlaufVorbereiten(sicht, mandantId, heute, auftrag, kette = 
   /* Ungültige Fristen: nichts löschen, nie mit einem Ersatzwert (wie der Datenschutzlauf, Review WP-26 H1). */
   const ungueltig = aufbewahrungFehler(m.aufbewahrung);
   if (ungueltig) return { ungueltig };
-  const plan = vorschau(m, heute);
+  const plan0 = vorschau(m, heute);
+  if (o.teilweise === true && plan0.gesamt > 0) {
+    const tp = loeschlaufTeilplan(m, heute, kette);
+    if (!("nichtZuordenbar" in tp) && tp.liste.length) return teilweiseVorbereiten(sicht, mandanten, i, m, mandantId, heute, auftrag, tp);
+  }
+  const plan = plan0;
   const bericht = berichtstext(plan);
   const zahlen = planZahlen(plan);
   const kennung = vorschauKennung(heute, mandantId, plan);
@@ -181,4 +192,30 @@ export function loeschlaufVorbereiten(sicht, mandantId, heute, auftrag, kette = 
   const neu = { ...mandant, protokoll: [eintrag, ...(Array.isArray(mandant.protokoll) ? mandant.protokoll : [])].slice(0, 200) };
   const virtuell = { ...sicht, mandanten: mandanten.map((x, j) => (j === i ? neu : x)) };
   return { virtuell, bericht, zahlen, kennung };
+}
+
+/** F23 (c): Text der zurückgehaltenen Kategorien für Bericht und Protokoll (ohne Schlüssel, ohne Werte). */
+export function gesperrtText(liste) {
+  return liste.map((g) => `${g.grund} Zurückgehalten (${g.code}).`).join(" ");
+}
+
+/** F23 (c): Vorschau und Rumpf der Teilausführung — wie loeschlaufVorbereiten, mit der Sperrmenge des Teilplans.
+    Zusätzlich `gesperrt` (Liste) und bei der Ausführung `sperrmenge`. @returns {any} */
+function teilweiseVorbereiten(sicht, mandanten, i, m, mandantId, heute, auftrag, tp) {
+  const plan = vorschau(m, heute, { gesperrt: tp.gesperrt });
+  const liste = tp.liste.map((g) => ({ kategorie: g.kategorie, code: g.code, anzahl: g.anzahl, monate: g.monate, grund: g.grund }));
+  const bericht = berichtstext(plan);
+  const zahlen = { ...planZahlen(plan), zurueckgehalten: liste.length };
+  const kennung = vorschauKennung(heute, mandantId, plan, [...tp.gesperrt]);
+  const warnung = `Teilweise ausführbar. ${gesperrtText(liste)} Das Übrige wird gelöscht.`;
+  if (plan.gesamt === 0) return { nichts: true, bericht, zahlen, kennung, gesperrt: liste, warnung };
+  if (auftrag.vorschau === true)
+    return { vorschau: true, bericht, zahlen, kennung, gesperrt: liste, warnung: [warnung, plan.warnung].filter(Boolean).join("\n\n") };
+  if (auftrag.bestaetigt !== kennung) return { veraltet: true, bericht, zahlen, kennung };
+  const { mandant } = raeumen(m, heute, { gesperrt: tp.gesperrt });
+  const text = `Löschlauf: ${bericht} ${gesperrtText(liste)}`;
+  const eintrag = { id: `l${randomBytes(6).toString("hex")}`, zeit: new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" }), text };
+  const neu = { ...mandant, protokoll: [eintrag, ...(Array.isArray(mandant.protokoll) ? mandant.protokoll : [])].slice(0, 200) };
+  const virtuell = { ...sicht, mandanten: mandanten.map((x, j) => (j === i ? neu : x)) };
+  return { virtuell, bericht, zahlen, kennung, gesperrt: liste, sperrmenge: [...tp.gesperrt].sort() };
 }
