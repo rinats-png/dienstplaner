@@ -136,7 +136,8 @@ export function Monatsabschluss({ sitz, ym, akt }) {
         </div>)}
       {verlauf.length > 0 && (
         <div style={{ marginTop: 8 }}>
-          {verlauf.map((x) => (
+          {verlauf.map((x) => x.art === "loeschung" ? (
+            <div key={x.id} style={{ fontSize: 12.5, color: C.dim, ...NUM }}>Ortsangaben nach Aufbewahrungsfrist gelöscht ({String(x.am || "").slice(8, 10)}.{String(x.am || "").slice(5, 7)}.{String(x.am || "").slice(0, 4)})</div>) : (
             <div key={x.id} style={{ fontSize: 12.5, color: C.dim, ...NUM }}>
               {x.art === "wiederoeffnung" ? "wiedergeöffnet" : x.art === "lohnexport" ? "Lohnexport bestätigt" : "abgeschlossen"} {zeitpunktText(x.am)}{x.wer && x.wer.name ? ` · ${x.wer.name}` : ""}{x.grund ? ` — ${x.grund}` : ""}{x.art === "abschluss" && Number(x.selbstfreigaben) > 0 ? SELBSTFREIGABE_VERMERK(Number(x.selbstfreigaben)) : ""}{x.art === "wiederoeffnung" && Number(x.istNeu) > 0 ? ` · Ist an ${x.istNeu} Personentagen seit dem Abschluss geändert (Plan, Dienstart oder Abwesenheit)` : ""}</div>))}
         </div>)}
