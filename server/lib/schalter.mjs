@@ -482,3 +482,9 @@ export const kontowiederherstellungVertretungSchalter = (env = process.env) =>
                  ist das der vereinbarte Tarif wie bisher. Nur genau `true` schaltet ein.
    -------------------------------------------------------------------------- */
 export const tarifwechselAn = () => process.env.CENTRIC_TARIFWECHSEL_ZUSTIMMUNG === "true";
+
+/** W186 (F32, Opus-Korrektur c): Der Server begrenzt die Daten eines Betriebsrats OHNE Personenbindung auf seinen
+    Geltungsbereich (sicht.mjs brGeltungFiltern, brGeltungTagFuer). Vorgabe aus, nur genau „true“: Codes aus der Oberfläche
+    tragen `gruppe: null`, „ALLE“ setzt nur der Verwalter (/einrichten) — ohne Inventur verlören bestehende Betriebsratscodes
+    sonst sofort alle Einzelpersonendaten (§ 80 BetrVG). Einschaltvoraussetzung: docs/acc45/F32-BR-GELTUNG.md. */
+export const brGeltungServerAn = () => process.env.CENTRIC_BR_GELTUNG_SERVER === "true";

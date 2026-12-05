@@ -60,6 +60,7 @@ import { wirkungsbeginnServer, wirkungsRaumMerken } from "../lib/schichtmodell-s
 /* IMP-6 Planwirkung: Quelle der Planrechnung = CENTRIC_SCHICHTMODELL_WIRKUNG (Vorgabe aus; auch ohne server.mjs). */
 import "../lib/schichtmodell-wirkung.mjs";
 import { vollsichtSchichtmodelle, schichtfolgeFuerSicht, abweichungenTeilrollen } from "../lib/schichtfolge-teilrollen.mjs";
+import { brGeltungTagFuer } from "../lib/sicht.mjs";
 import { ABSCHLUSS_SEGMENT_AKTIONEN, ABSCHLUSS_VERSUCHE, abschlussAuswahl, abschlussTeile } from "../lib/abschluss-segmentweise.mjs";
 import { stempelMonate, stempelAuswahl, stempelTeile } from "../lib/stempel-segmentweise.mjs";
 import { loeschlaufRecht, loeschlaufFormFehler, loeschlaufVorbereiten, ohneWirkung } from "../lib/loeschlauf.mjs";
@@ -1851,7 +1852,10 @@ async function behandeln(req, context, ctx) {
           if (!schichtmodellWirkungWirksam() || vollsichtSchichtmodelle(s.rolle) || s.rolle === "betreiber" || s.nurSicherung) return {};
           const roh = eigenerMandant(angeglichenG, s);
           /* P2-31 B: mit der Rolle — Beschäftigte ohne Entwurfstage. */
-          const f = roh ? schichtfolgeFuerSicht(roh, sichtBetrieb(sichtG, roh.id), heuteBerlin(), undefined, { rolle: s.rolle }) : null;
+          /* W186 (F32 b): Betriebsrat ohne Person mit Schalter — nur Personen und Tage im Geltungsbereich. */
+          const tagSichtbar = roh ? brGeltungTagFuer(roh, s) : null;
+          const f = roh ? schichtfolgeFuerSicht(roh, sichtBetrieb(sichtG, roh.id), heuteBerlin(), undefined,
+            { rolle: s.rolle, ...(tagSichtbar ? { tagSichtbar } : {}) }) : null;
           return f ? { schichtfolgeServer: f } : {};
         })(),
         geaendert: mit.zeit, durch: mit.durch });

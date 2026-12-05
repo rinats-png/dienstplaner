@@ -50,6 +50,10 @@
       "klasse": "schalter-aus",
       "quelle": "server/lib/schalter.mjs (F23, W179: kontrollierter Löschweg, docs/acc45/F23-LOESCHWEG.md)"
     },
+    "CENTRIC_BR_GELTUNG_SERVER": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs (F32, W186: Geltungsbereich des Betriebsrats ohne Person serverseitig, docs/acc45/F32-BR-GELTUNG.md)"
+    },
     "CENTRIC_BESTAND_STROM": {
       "klasse": "schalter-aus",
       "quelle": "server/lib/schalter.mjs"

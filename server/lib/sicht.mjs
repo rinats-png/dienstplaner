@@ -31,7 +31,7 @@ import { moduleinstellungenSicht } from "./branchenmodule.mjs";
 import { vorgabenBetriebsratSicht, VORGABEN_BETRIEBSRAT_LESEN } from "./vorgaben.mjs";
 import { kiSteuerungSicht, kiSteuerungSichtVoll } from "./ki-steuerung.mjs";
 /* A-6, Koordinator 03.12.: nur der Wahrheitswert „wirkt die Pause des Betriebsrats“ geht in dessen Sicht (kiSteuerungSicht). */
-import { kiBetriebsratPauseAn, tarifwechselAn } from "./schalter.mjs";
+import { kiBetriebsratPauseAn, tarifwechselAn, brGeltungServerAn } from "./schalter.mjs";
 import { abschlussStatus } from "./monatsabschluss.mjs";
 import { istBetriebsSchluessel, istMonatsSchluessel } from "./isteinfrieren.mjs";
 import { anheftungenLesen } from "./engine/anheften.mjs";
@@ -894,8 +894,9 @@ export function bestandSicht(bestand, sitzung, eigener) {
     /* F26 (W171): Geltungsbereich eines Betriebsratszugangs ohne Personenbindung (brGeltung unten). Nur in der Antwort. */
     if (sitzung && sitzung.rolle === "betriebsrat" && (sitzung.person === null || sitzung.person === undefined || sitzung.person === "")) {
       const geltung = brGeltung(eigener, sitzung);
-      /* F32 (W186): serverseitig auf den Geltungsbereich begrenzt (brGeltungFiltern); betriebsweit („ALLE“) wie bisher. */
-      if (sitzung.einheit !== BR_BETRIEBSWEIT) aus.mandanten[0] = brGeltungFiltern(aus.mandanten[0], eigener, geltung.einheit);
+      /* F32 (W186): serverseitig auf den Geltungsbereich begrenzt (brGeltungFiltern); betriebsweit („ALLE“) wie bisher.
+         Nur mit CENTRIC_BR_GELTUNG_SERVER (Vorgabe aus) — ohne Schalter wie vor W186 (Einschaltvoraussetzung F32-BR-GELTUNG.md). */
+      if (brGeltungServerAn() && sitzung.einheit !== BR_BETRIEBSWEIT) aus.mandanten[0] = brGeltungFiltern(aus.mandanten[0], eigener, geltung.einheit);
       aus.mandanten[0].sichtGeltung = geltung;
     }
     /* Anheften (WP-I7 Teil 7, Betreiberentscheidung 27.11.): Beschäftigte sehen an ihren EIGENEN Einteilungen den Hinweis „Fest
@@ -927,67 +928,132 @@ export function brGeltung(m, sitzung) {
 
 /** F32 (W186): ausdrücklich betriebsweit eingeräumter Zugang (Sitzungseinheit genau „ALLE“) — Daten wie bisher. */
 export const BR_BETRIEBSWEIT = "ALLE";
-/* Felder ohne Einzelpersonen-Bezug oder mit eigenem Schutz, die der Geltungsfilter nicht durchläuft: Personen (eigene Regel
-   unten), die aggregierte Bestätigungsauswertung (Kleingruppenschutz, bestaetigungenBetriebsrat — Informationsrecht des
-   Betriebsrats, bleibt), Einstellungen, Vorgaben, Rechte-Matrix. */
-const GELTUNG_UNGEFILTERT = new Set(["personen", "bestaetigungen", "einstellungen", "vorgaben", "matrix"]);
 const GANZE_ZEIT = ["0000-01-01", "9999-12-31"];
+const ohnePerson = (/** @type {any} */ s) => s.person === null || s.person === undefined || s.person === "";
 
 /**
- * F32 (W186, Betreiberentscheidung 2026-12-05 11:00): Der Server begrenzt die Daten eines Betriebsrats OHNE Personenbindung
- * auf seinen Geltungsbereich — nur in der Antwort, gespeichert wird nichts.
- * - Eindeutige Einheit E (brGeltung): Personen, die je der Einheit E angehörten (Zugehörigkeit, sonst `bereich`); Einträge
- *   einer Person des Betriebs (Schlüssel „Person|Tag…“, Einträge mit `personId`, Listen von Personenkennungen) nur für Tage,
- *   an denen sie E angehörte (tagesgenau wie die Schichtverantwortung, WP-43); ohne lesbaren Tag: wenn sie je E angehörte.
- * - Nicht eindeutig (keine, unbekannte, fremde, doppelte Einheit): keine Erweiterung — keine Einzelpersonendaten (minimal).
- * - Betriebsweit („ALLE“, BR_BETRIEBSWEIT): ungefiltert, wie bisher (der Aufrufer filtert dann nicht).
- * Unberührt: alles ohne Personenbezug (Dienstarten, Einheiten samt Bedarf, Regelwerk) und die Aggregate (bestaetigungen;
- * die BR-Auswertung hat einen eigenen Weg, /api/br-auswertung). Rein.
- * @param {any} sicht Betrieb in der Sicht des Betriebsrats @param {any} roh gespeicherter Betrieb @param {string | null} einheit
+ * Prüfer des Geltungsbereichs (F32): Gehört die Person `pid` im Zeitraum `von`…`bis` der Einheit an? Ohne lesbaren Tag: je.
+ * Keine Person des Betriebs: kein Personenbezug (true). Nicht eindeutige Einheit: keine Person (false). Gemeinsam für die Antwort
+ * (brGeltungFiltern) und den vom Server gerechneten Dienst (brGeltungTagFuer).
+ * @param {any} roh gespeicherter Betrieb @param {string | null} einheit
  */
-export function brGeltungFiltern(sicht, roh, einheit) {
-  if (!istObj(sicht)) return sicht;
+function geltungPruefer(roh, einheit) {
   const nurE = new Set(einheit === null || einheit === undefined ? [] : [String(einheit)]);
   const personen = new Map(liste(roh && roh.personen).filter((p) => p && typeof p === "object" && p.id !== undefined && p.id !== null)
     .map((p) => [String(p.id), p]));
+  const istPerson = (/** @type {any} */ pid) => (typeof pid === "string" || typeof pid === "number") && personen.has(String(pid));
   const drin = (/** @type {any} */ pid, /** @type {any} */ von, /** @type {any} */ bis) => {
     const p = personen.get(String(pid));
-    if (!p) return true;                                     // keine Person des Betriebs: kein Personenbezug, bleibt
+    if (!p) return true;
     if (!nurE.size) return false;
     const [a, b] = gueltigerTag(von) ? [von, gueltigerTag(bis) && bis >= von ? bis : von] : GANZE_ZEIT;
     return imFenster(p, nurE, a, b);
   };
-  const schluesselDrin = (/** @type {string} */ k) => {
+  return { personen, istPerson, drin };
+}
+
+/**
+ * F32 (W186, Korrektur b): Tages-Prädikat für schichtfolgeServer — `(pid, tag) => boolean` nur für einen Betriebsrat ohne Person,
+ * nicht betriebsweit, mit CENTRIC_BR_GELTUNG_SERVER; sonst null (keine Begrenzung, wie bisher).
+ * @param {any} roh gespeicherter eigener Betrieb @param {any} sitzung
+ * @returns {((pid: any, tag: string) => boolean) | null}
+ */
+export function brGeltungTagFuer(roh, sitzung) {
+  if (!brGeltungServerAn() || !sitzung || sitzung.rolle !== "betriebsrat" || !ohnePerson(sitzung) || sitzung.einheit === BR_BETRIEBSWEIT) return null;
+  const { drin } = geltungPruefer(roh, brGeltung(roh, sitzung).einheit);
+  return (pid, tag) => drin(pid, tag, tag);
+}
+
+/* ---- Positivliste (W186, Korrektur a): jedes Feld, das der Katalog BETRIEB dem Betriebsrat gibt, hat hier eine ausdrückliche
+   Regel. Ein Feld ohne Regel geht nicht hinaus (leer) — ein neues Feld mit Personenkennungen geht also nicht von selbst durch.
+   Der Wachhund in pruefungen/w186-br-geltung-korrektur.test.js vergleicht die Liste mit dem Katalog. ---- */
+/** @typedef {{ drin: (pid: any, von?: any, bis?: any) => boolean, istPerson: (pid: any) => boolean }} GeltungPruefer */
+/** @type {(w: any) => any} Ohne Personenkennung (Stammdaten, Regelwerk, Konfiguration) oder Aggregat: unverändert. */
+const G_UNVERAENDERT = (w) => w;
+/** Sammlung „Person|Tag…“ → Wert: nur Schlüssel der Person an Tagen im Geltungsbereich; Schlüssel ohne Person bleiben. */
+const gSchluessel = (/** @type {any} */ w, /** @type {GeltungPruefer} */ g) => {
+  if (!istObj(w)) return w;
+  return Object.fromEntries(Object.entries(w).filter(([k]) => {
     const i = k.indexOf("|");
-    if (i < 0) return !personen.has(k) || drin(k);
+    if (i < 0) return !g.istPerson(k) || g.drin(k);
     const tag = k.slice(i + 1, i + 11);
-    return drin(k.slice(0, i), tag, tag);
-  };
-  const lauf = (/** @type {any} */ w, tiefe) => {
-    if (tiefe > 8) return w;
-    if (Array.isArray(w)) {
-      return w.filter((x) => {
-        if (typeof x === "string" || typeof x === "number") return !personen.has(String(x)) || drin(x);
-        if (istObj(x) && x.personId !== undefined && x.personId !== null) {
-          const von = x.von ?? x.datum, bis = x.bis ?? x.datum;
-          return drin(x.personId, von, bis);
-        }
-        return true;
-      }).map((x) => lauf(x, tiefe + 1));
-    }
-    if (istObj(w)) {
-      return Object.fromEntries(Object.entries(w).filter(([k]) => schluesselDrin(k)).map(([k, v]) => [k, lauf(v, tiefe + 1)]));
-    }
-    return w;
-  };
+    return g.drin(k.slice(0, i), tag, tag);
+  }));
+};
+/** Liste von Einträgen mit `personId` und Zeitraum (`von`/`bis` oder `datum`): nur Einträge im Geltungsbereich. */
+const gPersonListe = (/** @type {any} */ w, /** @type {GeltungPruefer} */ g) => liste(w).filter((x) => {
+  if (!istObj(x) || x.personId === undefined || x.personId === null) return true;
+  return g.drin(x.personId, x.von ?? x.datum, x.bis ?? x.datum);
+});
+/** Kennung einer Person außerhalb: neutralisiert (null). @param {any} pid @param {GeltungPruefer} g @param {any} [von] @param {any} [bis] */
+const gNeutral = (pid, g, von, bis) => (pid === undefined || pid === null || !g.istPerson(pid) || g.drin(pid, von, bis) ? pid : null);
+/** @type {Record<string, (w: any, g: GeltungPruefer) => any>} */
+export const BR_GELTUNG_REGELN = {
+  /* Stammdaten, Regelwerk, Konfiguration — ohne Personenkennung. */
+  id: G_UNVERAENDERT, name: G_UNVERAENDERT, branche: G_UNVERAENDERT, bundesland: G_UNVERAENDERT, einheitLabel: G_UNVERAENDERT,
+  einheiten: G_UNVERAENDERT, dienstarten: G_UNVERAENDERT, zyklus: G_UNVERAENDERT, anker: G_UNVERAENDERT, zyklusLaenge: G_UNVERAENDERT,
+  gruppen: G_UNVERAENDERT, versatzTageVon: G_UNVERAENDERT, zuschlaege: G_UNVERAENDERT, rollennamen: G_UNVERAENDERT,
+  einstellungen: G_UNVERAENDERT, matrix: G_UNVERAENDERT, briefing: G_UNVERAENDERT, aufgaben: G_UNVERAENDERT,
+  qualifikationen: G_UNVERAENDERT, genehmigungsstufen: G_UNVERAENDERT, tarifwerk: G_UNVERAENDERT, version: G_UNVERAENDERT,
+  stand: G_UNVERAENDERT, pakete: G_UNVERAENDERT, status: G_UNVERAENDERT, stichtag: G_UNVERAENDERT, laeuftAb: G_UNVERAENDERT,
+  standorte: G_UNVERAENDERT, vorgaben: G_UNVERAENDERT,
+  /* Je Einheit/Tag/Schicht bzw. Einheit/Woche (Belegung, Therapieminuten), Monatsstatus — keine Person. */
+  belegung: G_UNVERAENDERT, therapie: G_UNVERAENDERT, monatsabschluss: G_UNVERAENDERT,
+  /* Handeln der Planung/Leitung je Monat bzw. Tag und Dienst und das Schwarze Brett für alle: `durch`/`von` ist der Name der
+     handelnden Person als Text, keine Kennung einer Person im Plan (F32-BR-GELTUNG.md, Positivliste). */
+  freigaben: G_UNVERAENDERT, unterschreitungen: G_UNVERAENDERT, aushang: G_UNVERAENDERT,
+  /* Aggregat mit Kleingruppenschutz (bestaetigungenBetriebsrat) — Informationsrecht des Betriebsrats, bleibt. */
+  bestaetigungen: G_UNVERAENDERT,
+  /* Personenbezogen. */
+  personen: G_UNVERAENDERT,                                  // eigene Regel in brGeltungFiltern
+  abweichungen: gSchluessel, einsatzbereiche: gSchluessel,
+  planstaende: (w, g) => (istObj(w) ? Object.fromEntries(Object.entries(w).map(([mon, abbild]) => [mon, gSchluessel(abbild, g)])) : w),
+  abwesenheiten: gPersonListe, aenderungen: gPersonListe,
+  kompetenzen: (w, g) => gPersonListe(w, g).map((x) => (istObj(x) && Array.isArray(x.personIds)
+    ? { ...x, personIds: x.personIds.filter((/** @type {any} */ pid) => !g.istPerson(pid) || g.drin(pid)) } : x)),
+  einarbeitung: (w, g) => gPersonListe(w, g).map((x) => (istObj(x) && Object.prototype.hasOwnProperty.call(x, "mentorId")
+    ? { ...x, mentorId: gNeutral(x.mentorId, g, x.von, x.bis) } : x)),
+  ausschreibungen: (w, g) => liste(w).map((x) => {
+    if (!istObj(x)) return x;
+    const aus = { ...x, bewerbungen: gPersonListe(x.bewerbungen, g).filter((b) => !istObj(b) || b.personId === undefined || b.personId === null
+      || g.drin(b.personId, x.datum, x.datum)) };
+    const an = gNeutral(x.vergebenAn, g, x.datum, x.datum);
+    if (an !== x.vergebenAn) { aus.vergebenAn = null; aus.vergebenZeit = null; }
+    return aus;
+  }),
+  /* Eigene Sammlungen des Zugangs (NUR_EIGENE): Ein Zugang ohne Person hat keine. */
+  nachrichten: () => [], notrufe: () => [], einstempeln: () => ({}), ansichten: () => [],
+  /* Nur in der Antwort (bestandSicht): ohne Personenbezug. */
+  sichtIstDaten: G_UNVERAENDERT,
+};
+
+/**
+ * F32 (W186, Betreiberentscheidung 2026-12-05 11:00; Korrekturen nach Opus-Prüfung): Der Server begrenzt die Daten eines
+ * Betriebsrats OHNE Personenbindung auf seinen Geltungsbereich — nur in der Antwort, gespeichert wird nichts, nur mit
+ * CENTRIC_BR_GELTUNG_SERVER (der Aufrufer prüft den Schalter).
+ * - Eindeutige Einheit E (brGeltung): Personen, die je der Einheit E angehörten (Zugehörigkeit, sonst `bereich`), dazu die
+ *   Mitglieder des Betriebsrats (nur ihr Personeneintrag); Einträge einer Person nur für Tage in E (tagesgenau, WP-43).
+ * - Nicht eindeutig: keine Einzelpersonendaten (minimal). Betriebsweit („ALLE“): der Aufrufer filtert nicht.
+ * - Positivliste BR_GELTUNG_REGELN: jedes Feld mit ausdrücklicher Regel; ohne Regel geht ein Feld nicht hinaus.
+ * Rein.
+ * @param {any} sicht Betrieb in der Sicht des Betriebsrats @param {any} roh gespeicherter Betrieb @param {string | null} einheit
+ */
+export function brGeltungFiltern(sicht, roh, einheit) {
+  if (!istObj(sicht)) return sicht;
+  const g = geltungPruefer(roh, einheit);
+  /** @type {Record<string, any>} */
   const aus = {};
   for (const [feld, wert] of Object.entries(sicht)) {
-    /* Mitglieder des Betriebsrats bleiben in `personen` (nur ihr Personeneintrag in der Betriebsratssicht, nicht ihre Tage
-       außerhalb des Geltungsbereichs): Die Oberfläche führt die Sitzung ohne Person als erste aktive Person der Rolle
-       (src/app/zugangssitzung.js); ohne sie stünde statt des Hinweises die Meldung „keiner Person zugeordnet“. */
-    if (feld === "personen") aus[feld] = liste(wert).filter((p) => !p || typeof p !== "object" || drin(p.id)
-      || (personen.get(String(p.id)) || {}).rolle === "betriebsrat");
-    else aus[feld] = GELTUNG_UNGEFILTERT.has(feld) ? wert : lauf(wert, 0);
+    /* Mitglieder des Betriebsrats bleiben in `personen` (nur ihr Personeneintrag, nicht ihre Tage außerhalb): Die Oberfläche
+       führt die Sitzung ohne Person als erste aktive Person der Rolle (src/app/zugangssitzung.js). */
+    if (feld === "personen") {
+      aus[feld] = liste(wert).filter((p) => !p || typeof p !== "object" || g.drin(p.id) || (g.personen.get(String(p.id)) || {}).rolle === "betriebsrat");
+      continue;
+    }
+    const regel = Object.prototype.hasOwnProperty.call(BR_GELTUNG_REGELN, feld) ? BR_GELTUNG_REGELN[feld] : null;
+    if (regel) aus[feld] = regel(wert, g);
+    else if (Array.isArray(wert)) aus[feld] = [];          // ohne Regel: geht nicht hinaus (fail-closed)
+    else if (istObj(wert)) aus[feld] = {};
   }
   return aus;
 }

@@ -19,8 +19,10 @@ import { bestandFuerAntwort } from "../server/lib/rechte.mjs";
 import { zugehoerigkeitsAbschnitte, brGeltungFiltern, BR_BETRIEBSWEIT } from "../server/lib/sicht.mjs";
 import { imWirkungsRaum } from "../server/lib/wirkungsraum.mjs";
 
-beforeAll(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2026-09-29T07:00:00Z")); });
-afterAll(() => { vi.useRealTimers(); });
+/* Korrektur (c): Die Begrenzung steht hinter CENTRIC_BR_GELTUNG_SERVER (Vorgabe aus); diese Datei prüft sie eingeschaltet,
+   das Verhalten ohne Schalter prüft w186-br-geltung-korrektur.test.js. */
+beforeAll(() => { process.env.CENTRIC_BR_GELTUNG_SERVER = "true"; vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2026-09-29T07:00:00Z")); });
+afterAll(() => { delete process.env.CENTRIC_BR_GELTUNG_SERVER; vi.useRealTimers(); });
 
 const kopie = (x) => JSON.parse(JSON.stringify(x));
 const ROH = demobestand();
