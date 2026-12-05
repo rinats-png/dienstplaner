@@ -197,7 +197,8 @@ test.describe("Live-Block 2 (anlegen und zurücknehmen) im Prüfbetrieb A", () =
     let bald = "";
     try {
       await ansicht(page, "Team", "Nachweise");
-      const zeile = page.locator("main").locator("div").filter({ hasText: vor.nachname }).filter({ hasText: q.name }).filter({ has: page.getByRole("button", { name: /^(Ansehen|Erneuern)$/ }) }).last();
+      /* W155: Nachweise als Tabelle — die Zeile ist ein tr. */
+      const zeile = page.locator("main tbody tr").filter({ hasText: vor.nachname }).filter({ hasText: q.name }).filter({ has: page.getByRole("button", { name: /^(Ansehen|Erneuern)$/ }) }).last();
       await zeile.getByRole("button", { name: /^(Ansehen|Erneuern)$/ }).click();
       const blatt = page.getByRole("dialog").last();
       await blatt.getByRole("button", { name: "In 30 Tagen" }).click();
