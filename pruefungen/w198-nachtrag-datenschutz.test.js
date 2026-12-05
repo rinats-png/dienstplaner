@@ -159,4 +159,37 @@ describe("Einzelanonymisierung über das Speichern", { timeout: 120000 }, () => 
       expect(m[NACHTRAG_FELD][0]).toMatchObject({ k: `m0|${VORGESTERN}`, alt: "F", neu: "-", grund: "", grundGeloescht: true });
     } finally { delete process.env[N]; }
   });
+
+  /* Opus-Punkt 6: Das Speichern kürzt NICHT nach Frist (es kennt weder die Sperrmenge — gesperrt, vorläufige Regel,
+     Teilausführung, Löschbuch `ohne` — noch schreibt es ins Löschbuch). Fristkürzen nur im Löschlauf, mit derselben
+     Sperrmenge wie die Plandaten. */
+  it("Speichern: ein längst fälliger Nachtrag bleibt stehen (nur anonymisieren); der Löschlauf entfernt ihn mit den Plandaten, gesperrt nicht", async () => {
+    process.env[N] = "true";
+    try {
+      const alt = { am: "2020-01-07T10:00:00.000Z", von: "l1", k: "m0|2020-01-06", alt: "F", neu: "-", grund: "alter Nachtrag" };
+      const roh = bestand();
+      roh.mandanten[0][NACHTRAG_FELD] = [alt];
+      roh.mandanten[0].abweichungen["m0|2020-01-06"] = "-";
+      await B.bestandSchreiben(laden(), "w198-b", G.personenAngleichen(G.uebergabenAngleichen(roh)), { durch: "Pruefung" });
+      const t = (await sitzungAnlegen({ bestand: "w198-b", name: "V Nl1", rolle: "leitung", person: "l1", betrieb: 0, mandantId: "m1", einheit: null }, 3600_000)).token;
+      const a = await put(t, (m) => { m.notizen = { ...(m.notizen || {}), x: "y" }; });
+      expect(a.status, JSON.stringify(a).slice(0, 300)).toBe(200);
+      const m = (await B.bestandLesenStreng(laden(), "w198-b")).bestand.mandanten[0];
+      expect(m[NACHTRAG_FELD]).toEqual([alt]);
+      const heute = heuteBerlin();
+      const gesperrt = raeumen(m, heute, { gesperrt: new Set(["plan"]) }).mandant;
+      expect(gesperrt[NACHTRAG_FELD]).toEqual([alt]);
+      expect(gesperrt.abweichungen["m0|2020-01-06"]).toBe("-");
+      const frei = raeumen(m, heute).mandant;
+      expect(frei[NACHTRAG_FELD]).toEqual([]);
+      expect(frei.abweichungen["m0|2020-01-06"]).toBeUndefined();
+    } finally { delete process.env[N]; }
+  });
+
+  it("Quelltext: der Speicherweg übergibt keinen Stichtag", async () => {
+    const { readFile } = await import("node:fs/promises");
+    const q = await readFile(new URL("../server/funktionen/daten.mjs", import.meta.url), "utf8");
+    expect(q).toMatch(/nachtraegeKuerzen\(g\[NACHTRAG_FELD\], \{ anonym: anonymeKennungen\(x\.personen\) \}\)/);
+    expect(q).not.toMatch(/nachtraegeKuerzen\([^)]*stichtag: loeschStichtag/);
+  });
 });

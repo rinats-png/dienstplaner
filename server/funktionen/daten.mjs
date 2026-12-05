@@ -96,7 +96,7 @@ import { vertragsstandVon, paketAenderungen } from "../lib/paketstand.mjs";
 import { auswertungHolen } from "../lib/br-auswertung.mjs";
 import { bestandKleingruppeFehler, KLEINGRUPPE_UNGUELTIG_CODE } from "../lib/kleingruppe.mjs";
 import { korrekturAnhaengen, SELBSTKORREKTUR,
-  stempelWiderspruchSchritte, stempelSichernSchritte, selbstErfassungWiderspruchSchritte, loeschStichtag } from "../lib/stempelintegritaet.mjs";
+  stempelWiderspruchSchritte, stempelSichernSchritte, selbstErfassungWiderspruchSchritte } from "../lib/stempelintegritaet.mjs";
 import { antragStellen, antragEntscheiden, KORREKTUR_BETREIBER_GRUND } from "../lib/korrekturworkflow.mjs";
 import { klaerungsfristStand, klaerungFristMonat, klaerungenImMonat, KLAERUNGSFRIST_ABGELAUFEN, BETREIBERWEG_GESPERRT, NOTWEG_DATENRETTUNG, NOTWEG_GRUND,
   NACHKLAERUNG_GRUND, KLAERUNGSFRIST_HINWEIS_ANTRAG, KLAERUNGSFRIST_HINWEIS_ABSCHLUSS, KLAERUNGSFRIST_HINWEIS_LOHN,
@@ -2381,10 +2381,11 @@ async function behandeln(req, context, ctx) {
             }
             if (eintraege.length || Object.prototype.hasOwnProperty.call(x, NACHTRAG_FELD) || (a && Object.prototype.hasOwnProperty.call(a, NACHTRAG_FELD))) {
               const g = nachtragsfeldSetzen(a, x, eintraege);
-              /* W198 (F31 b): Einzelanonymisierung und Löschlauf über das Speichern — Gründe anonymisierter Personen gehen,
-                 Einträge jenseits der Plandatenfrist (Tag der Zelle) ebenso (wie aufbewahrung.mjs). */
+              /* W198 (F31 b): Einzelanonymisierung über das Speichern — Gründe anonymisierter Personen gehen. NUR anonymisieren
+                 (Opus-Punkt 6): Das Fristkürzen bleibt allein dem Löschlauf (aufbewahrung.mjs) mit derselben Sperrmenge wie die
+                 Plandaten (gesperrt, vorläufige Regel, Teilausführung, Löschbuch `ohne`) und mit Löschbuch-Eintrag. */
               if (Array.isArray(g[NACHTRAG_FELD]))
-                g[NACHTRAG_FELD] = nachtraegeKuerzen(g[NACHTRAG_FELD], { stichtag: loeschStichtag(a, heuteBerlin()), anonym: anonymeKennungen(x.personen) }).liste;
+                g[NACHTRAG_FELD] = nachtraegeKuerzen(g[NACHTRAG_FELD], { anonym: anonymeKennungen(x.personen) }).liste;
               if (Object.prototype.hasOwnProperty.call(g, NACHTRAG_FELD)) x[NACHTRAG_FELD] = g[NACHTRAG_FELD]; else delete x[NACHTRAG_FELD];
             }
           }

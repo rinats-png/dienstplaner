@@ -94,6 +94,14 @@ describe("Bibliothek", () => {
     expect(BE.brEinheitWert("ALLE", m)).toBe("ALLE");
     for (const w of [null, "", "e9", "alle", 1, {}, " e1"]) expect(BE.brEinheitWert(w, m)).toBeNull();
   });
+  it("Opus-Punkt 2: hat der Betrieb eine Einheit mit der Kennung „ALLE“, ist der Wert mehrdeutig — abgewiesen, nicht als Option", () => {
+    const x = { ...m, einheiten: [...m.einheiten, { id: "ALLE", name: "Alle (Einheit)" }] };
+    expect(BE.brEinheitWert("ALLE", x)).toBeNull();
+    expect(BE.brEinheitWert("e1", x)).toBe("e1");
+    expect(BE.brEinheitArt(x, { gruppe: "ALLE" })).toBe("mehrdeutig");
+    const inv = BE.brZugangsInventur({}, "r", { betrieb: x, index: 0 }, Date.now());
+    expect(inv.einheiten.map((e) => e.id)).toEqual(["e1", "e2"]);
+  });
   it("Art einer gespeicherten Einräumung (wie die Anmeldung: einheit vor gruppe)", () => {
     expect(BE.brEinheitArt(m, { gruppe: "e1" })).toBe("einheit");
     expect(BE.brEinheitArt(m, { gruppe: "ALLE" })).toBe("alle");

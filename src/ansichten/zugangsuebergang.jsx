@@ -19,7 +19,7 @@ import { fDatum } from "../lib/datum.js";
 import { ROLLENBEZEICHNUNG } from "../lib/rollen.js";
 
 const ART = { ohnePerson: "ohne Person", platzhalter: "Platzhalterperson" };
-const BR_ART = { einheit: "Einheit", alle: "Alle Einheiten", keine: "nicht festgelegt", unbekannt: "unbekannte Einheit" };
+const BR_ART = { einheit: "Einheit", alle: "Alle Einheiten", keine: "nicht festgelegt", unbekannt: "unbekannte Einheit", mehrdeutig: "mehrdeutig (Einheit „ALLE“)" };
 
 /* W198 (F32): Geltungsbereich der Betriebsratscodes ohne Person — nur, wenn der Server `brGeltung` liefert
    (CENTRIC_BR_GELTUNG_SERVER). Die Leitung wählt je Code eine Einheit oder „Alle Einheiten“; der Server prüft und protokolliert. */
@@ -48,7 +48,7 @@ function BrGeltung({ br, api, nachher }) {
           {br.codes.map((c, i) => (
             <tr key={c.kennung || `aelter-${i}`} data-kennung={c.kennung || undefined}>
               <td>{c.kennung ? `…${c.kennung}` : "älterer Code"}</td>
-              <td><Pill size="sm" tone={c.art === "keine" || c.art === "unbekannt" ? "warn" : "neutral"}>{BR_ART[c.art] || c.art}</Pill>
+              <td><Pill size="sm" tone={c.art === "einheit" || c.art === "alle" ? "neutral" : "warn"}>{BR_ART[c.art] || c.art}</Pill>
                 {c.art === "einheit" ? ` ${(br.einheiten.find((e) => e.id === c.einheit) || {}).name || c.einheit}` : ""}</td>
               <td>{c.seit ? fDatum(c.seit) : "—"}</td>
               <td>

@@ -15,20 +15,27 @@ const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const ohnePerson = (p) => p === null || p === undefined || p === "";
 const TAG = /^\d{4}-\d{2}-\d{2}/;
 
+/** Hat der Betrieb eine Einheit mit der Kennung „ALLE“? @param {any} betrieb */
+const alleAlsEinheit = (betrieb) => (Array.isArray(betrieb && betrieb.einheiten) ? betrieb.einheiten : [])
+  .some((x) => istObjekt(x) && String(x.id) === BR_BETRIEBSWEIT);
+
 /** Gespeicherte Einräumung eines Zugangs — wie die Anmeldung (`einheit` vor `gruppe`). @param {any} k */
 export const brKontoEinheit = (k) => (istObjekt(k) ? (k.einheit ?? k.gruppe ?? null) : null);
 
 /** Ein zulässiger neuer Wert: genau eine Einheit des eigenen Betriebs oder „ALLE“; sonst null. @param {any} wert @param {any} betrieb */
 export function brEinheitWert(wert, betrieb) {
+  /* Opus-Punkt 2: Trägt eine Einheit die Kennung „ALLE“, wäre der Wert mehrdeutig (die Sicht liest „ALLE“ betriebsweit). */
+  if (alleAlsEinheit(betrieb)) return wert === BR_BETRIEBSWEIT ? null : (typeof wert === "string" && wert ? brGeltung(betrieb, { einheit: wert }).einheit : null);
   if (wert === BR_BETRIEBSWEIT) return BR_BETRIEBSWEIT;
   if (typeof wert !== "string" || !wert) return null;
   return brGeltung(betrieb, { einheit: wert }).einheit;
 }
 
-/** Art der gespeicherten Einräumung: einheit | alle | keine | unbekannt (auch fremde oder doppelte Einheit). @param {any} betrieb @param {any} k */
+/** Art der gespeicherten Einräumung: einheit | alle | mehrdeutig („ALLE“ und eine Einheit dieser Kennung) | keine | unbekannt
+ *  (auch fremde oder doppelte Einheit). @param {any} betrieb @param {any} k */
 export function brEinheitArt(betrieb, k) {
   const e = brKontoEinheit(k);
-  if (e === BR_BETRIEBSWEIT) return "alle";
+  if (e === BR_BETRIEBSWEIT) return alleAlsEinheit(betrieb) ? "mehrdeutig" : "alle";
   if (e === null || e === undefined || e === "") return "keine";
   return brGeltung(betrieb, { einheit: e }).einheit ? "einheit" : "unbekannt";
 }
@@ -55,7 +62,8 @@ export function brZugangsInventur(konten, raum, ort, jetztMs) {
     .sort((a, b) => String(a.kennung || "").localeCompare(String(b.kennung || "")));
   const einheiten = (Array.isArray(ort.betrieb && ort.betrieb.einheiten) ? ort.betrieb.einheiten : [])
     .filter((x) => istObjekt(x) && x.id !== undefined && x.id !== null).map((x) => ({ id: String(x.id), name: typeof x.name === "string" ? x.name : String(x.id) }));
-  return { codes, offen: codes.filter((c) => c.art === "keine" || c.art === "unbekannt").length, einheiten };
+  return { codes, offen: codes.filter((c) => c.art === "keine" || c.art === "unbekannt" || c.art === "mehrdeutig").length,
+    einheiten: einheiten.filter((x) => x.id !== BR_BETRIEBSWEIT) };
 }
 
 /**
