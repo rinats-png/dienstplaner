@@ -54,7 +54,9 @@
    datenschutzlauf:letzter.
    ========================================================================== */
 
-import { raeumen, vorschau, berichtstext, aufbewahrungFehler, stichtage } from "./aufbewahrung.mjs";
+import { vorschau, berichtstext, aufbewahrungFehler, stichtage } from "./aufbewahrung.mjs";
+/* F23 (a), W183: raeumen mit kontrolliertem Standort-Schritt (ohne Schalter dasselbe wie aufbewahrung.mjs). */
+import { raeumen } from "./standortloeschung.mjs";
 import { bereichsprotokollAnonymePseudonymisieren } from "./modulschreibwege.mjs";
 import { bestandLesenStreng, bestandSchreiben, unterRaumsperre } from "./bestand.mjs";
 import { kontingent, sicherungAnlegen, betriebsSicherung, VORLAUF_DURCH, VORLAUF_TAGE } from "./sicherungen.mjs";

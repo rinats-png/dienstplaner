@@ -632,7 +632,9 @@ export async function bestandVorFreigabe(store, raum, bestand, { ms = Date.now()
     if (await ausnahmeGilt(raum, ms)) return { ok: true, bestand, angewandt: 0 };
     return { ok: false };
   }
-  const { raeumen, anonymisiere } = await import("./aufbewahrung.mjs");
+  const { anonymisiere } = await import("./aufbewahrung.mjs");
+  /* F23 (a), W183: raeumen mit kontrolliertem Standort-Schritt (ohne Schalter dasselbe wie aufbewahrung.mjs). */
+  const { raeumen } = await import("./standortloeschung.mjs");
   const r = bestandBereinigen(b, bestand, raum, { raeumen, anonymisiere, standortKontrolliert: loeschwegKontrolliertAn() });
   return { ok: true, bestand: r.bestand, angewandt: r.geaendert };
 }
@@ -641,7 +643,9 @@ async function anwenden(store, b, raum) {
   if (raum === OHNE_RAUM) return kontenAnwenden(store, b);
   const { unterRaumsperre } = await import("./raumsperre.mjs");
   const { bestandLesenStreng, bestandSchreiben } = await import("./bestand.mjs");
-  const { raeumen, anonymisiere } = await import("./aufbewahrung.mjs");
+  const { anonymisiere } = await import("./aufbewahrung.mjs");
+  /* F23 (a), W183: raeumen mit kontrolliertem Standort-Schritt (ohne Schalter dasselbe wie aufbewahrung.mjs). */
+  const { raeumen } = await import("./standortloeschung.mjs");
   return unterRaumsperre(raum, async () => {
     const g = await bestandLesenStreng(store, raum);
     if (!g) return 0;

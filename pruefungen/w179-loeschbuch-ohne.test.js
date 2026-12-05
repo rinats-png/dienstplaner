@@ -18,7 +18,7 @@ const WIRT = "127.0.0.1:3000";
 const SCHALTER = "CENTRIC_LOESCHWEG_KONTROLLIERT";
 const P = "pfeffer-nur-zum-pruefen-w179d-0123456789";
 const ORTWERT = "Probeort-Sued-W179";
-let wurzel, laden, daten, B, G, A, LB, R, DL, sitzungAnlegen, tag, HEUTE;
+let wurzel, laden, daten, B, G, A, SL, LB, R, DL, sitzungAnlegen, tag, HEUTE;
 let nr = 0;
 
 const person = (id, rolle, einheit) => ({ id, vorname: "V", nachname: `N${id}`, rolle, bereich: einheit, status: "aktiv",
@@ -67,7 +67,7 @@ function nachspielen(alt, neu, raum) {
   for (const e of LB.loeschungenAusSchreiben(alt, neu, { ohne: true })) LB.eintragAnhaengen(buch, { ...e, raum }, HEUTE, P);
   LB.loeschbuchPruefen({ ...buch, siegel: LB.loeschbuchSiegel(buch, P) }, P);
   /* W183, F23 (a): wie loeschbuch.mjs — mit Schalter dieselbe Standortlöschung wie der Lauf (Prüfvermerk). */
-  return { buch, m: LB.bestandBereinigen(buch, alt, raum, { raeumen: A.raeumen, anonymisiere: A.anonymisiere, pfeffer: P,
+  return { buch, m: LB.bestandBereinigen(buch, alt, raum, { raeumen: SL.raeumen, anonymisiere: A.anonymisiere, pfeffer: P,
     standortKontrolliert: process.env[SCHALTER] === "true" }).bestand.mandanten[0] };
 }
 
@@ -87,6 +87,7 @@ beforeAll(async () => {
   B = await import("../server/lib/bestand.mjs");
   G = await import("../server/lib/gestalt.mjs");
   A = await import("../server/lib/aufbewahrung.mjs");
+  SL = await import("../server/lib/standortloeschung.mjs");
   LB = await import("../server/lib/loeschbuch.mjs");
   R = await import("../server/lib/loeschregeln.mjs");
   DL = await import("../server/lib/datenschutzlauf.mjs");
