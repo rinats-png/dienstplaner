@@ -42,6 +42,10 @@
       "klasse": "schalter-aus",
       "quelle": "server/lib/schalter.mjs"
     },
+    "CENTRIC_STEMPEL_SEGMENTWEISE": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs"
+    },
     "CENTRIC_IMPORT_AKTIV": {
       "klasse": "schalter-aus",
       "quelle": "server/lib/schalter.mjs"
