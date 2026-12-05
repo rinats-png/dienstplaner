@@ -1,7 +1,7 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { pad, dim_, AUSGLEICH_WOCHEN, addDays, uhrsprung, DURCHSCHNITT_TAG, dow, REGELSTAND, ruhezeitWirksam } from "../regelwerk.js";
 import { useState, useMemo } from "react";
-import { befundeFuer, pruefen, ausgleichVerstoesse, rechtsquelle } from "../lib/fachlogik.js";
+import { befundeFuer, pruefen, ausgleichListe, rechtsquelle } from "../lib/fachlogik.js";
 import { H1, Btn, Card, Pill, CardHead, klickbar, Leer } from "../ui/bausteine.jsx";
 import { Icon } from "../gestalt/icons.jsx";
 import { heute, MON, fDatum, fKurz, DOW } from "../lib/datum.js";
@@ -44,7 +44,11 @@ export function Pruefung({ sitz, ym, setYm, oeffneTag }) {
   /* § 3 ArbZG wird über den Monat hinaus geprüft — der Ausgleichszeitraum
      ist gleitend und reicht weit zurück. Deshalb steht er über den
      Monatsbefunden, nicht zwischen ihnen. */
-  const ausgleich = useMemo(() => ausgleichVerstoesse(m, bis), [m, ym]);
+  /* W203 (A-7): je Person — auch wer nicht bewertbar ist; nie stillschweigend „eingehalten“. */
+  const ausgleichAlle = useMemo(() => ausgleichListe(m, bis), [m, ym]);
+  const ausgleich = ausgleichAlle.ueberschritten;
+  const nichtBewertbar = ausgleichAlle.nichtBewertbar;
+  const nbText = nichtBewertbar.map((v) => `${v.person.nachname}, ${v.person.vorname} (${v.grund})`).join("; ");
   /* WP-27: Ohne Ist-Daten (Betriebsrat) ist der Ausgleichszeitraum nicht bewertbar — nie „eingehalten". */
   const ohneIstAusgleich = !!(m.sichtIstDaten && m.sichtIstDaten.umfang === "keine");
   const ausgleichWochen = (m.einstellungen || {}).ausgleichWochen || AUSGLEICH_WOCHEN;
@@ -122,10 +126,12 @@ export function Pruefung({ sitz, ym, setYm, oeffneTag }) {
             ? <div style={{ fontSize: 13.5, color: C.dim }}>{ISTDATEN_TEXT} Der Durchschnitt braucht die tatsächlichen Arbeitszeiten.</div>
             : ausgleich.length === 0
             ? <div style={{ fontSize: 13.5, color: C.dim }}>
-                Alle Beschäftigten liegen im Durchschnitt bei höchstens {DURCHSCHNITT_TAG} Stunden
-                je Werktag.</div>
+                {nichtBewertbar.length === 0
+                  ? <>Alle Beschäftigten liegen im Durchschnitt bei höchstens {DURCHSCHNITT_TAG} Stunden je Werktag.</>
+                  : <>{ausgleichAlle.eingehalten.length} Beschäftigte liegen im Durchschnitt bei höchstens {DURCHSCHNITT_TAG} Stunden
+                    je Werktag; nicht bewertbar: {nbText}.</>}</div>
             : <div style={{ display: "flex", flexDirection: "column", gap: 9 }}>
-                {ausgleich.slice(0, 12).map((v) => (
+                {ausgleich.map((v) => (
                   <div key={v.person.id} style={{ display: "flex", alignItems: "center", gap: 14,
                     flexWrap: "wrap", padding: "9px 0", borderTop: `1px solid ${C.lineSoft}` }}>
                     <div style={{ minWidth: 170, fontSize: 14 }}>
@@ -138,9 +144,9 @@ export function Pruefung({ sitz, ym, setYm, oeffneTag }) {
                     <span style={{ flex: 1 }} />
                     <Pill tone="danger" size="sm">{n1(v.ueberhang)} h abzubauen</Pill>
                   </div>))}
-                {ausgleich.length > 12 && (
+                {nichtBewertbar.length > 0 && (
                   <div style={{ fontSize: 13, color: C.dim, paddingTop: 8 }}>
-                    und {ausgleich.length - 12} weitere.</div>)}
+                    nicht bewertbar: {nbText}.</div>)}
               </div>}
         </div>
       </Card>

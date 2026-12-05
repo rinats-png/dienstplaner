@@ -737,6 +737,22 @@ export function ausgleichVon(m, bis) {
  *  ausgetreten ist — seine Stunden im Zeitraum sind zu bewerten). */
 export const aktiveImAusgleich = (m, bis) => aktiveImZeitraum(m, ausgleichVon(m, bis), bis);
 
+/** W203 (A-7, KONZEPT-ARBEITSZEIT-AUSNAHMEN E-A4): der Ausgleich nach § 3 ArbZG je Person — überschritten (größter
+ *  Überhang zuerst), nicht bewertbar (mit Grund; nie „eingehalten“) und eingehalten. Keine eigene Rechnung: ausgleichPruefen. */
+export function ausgleichListe(m, bis) {
+  const ueberschritten = [], nichtBewertbar = [], eingehalten = [];
+  for (const p of aktiveImAusgleich(m, bis)) {
+    const e = ausgleichPruefen(m, p, bis);
+    if (e.nichtVerfuegbar) nichtBewertbar.push({ person: p, ...e,
+      grund: e.abschlussLuecke ? "Monat ohne Abschluss im Zeitraum" : "keine Ist-Daten in deiner Sicht" });
+    else if (!e.eingehalten) ueberschritten.push({ person: p, ...e });
+    else eingehalten.push({ person: p, ...e });
+  }
+  const name = (a, b) => `${a.person.nachname}|${a.person.vorname}`.localeCompare(`${b.person.nachname}|${b.person.vorname}`, "de");
+  return { ueberschritten: ueberschritten.sort((a, b) => b.ueberhang - a.ueberhang), nichtBewertbar: nichtBewertbar.sort(name),
+    eingehalten: eingehalten.sort(name) };
+}
+
 /** Alle Personen, deren Ausgleichszeitraum gerissen ist. */
 export function ausgleichVerstoesse(m, bis) {
   const aus = [];
