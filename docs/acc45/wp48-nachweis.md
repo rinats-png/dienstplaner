@@ -172,3 +172,60 @@ Zweig `w139/abschluss-haeppchen`. Umgebung wie W136: Laptop, WSL2, Node 24, in-p
   Sammlungen und GC; ein Profil steht aus.
 - Der Abschluss wird 0,6–0,8 s langsamer. Er hält die Raumsperre so lange wie vorher: Stempel desselben Raums warten weiter, Stempel
   und Anfragen anderer Räume nicht mehr.
+
+## Nachtrag W208: volle Matrix 4.4 auf dem heutigen Stand (05.12.2026, lokal)
+Zweig `w208/wp48-messung` von `acc45/steuerung-archiv` @ `648ce1b4`. Der Stand enthält die Häppchen aus W128/W131/W139. Gegenüber W122 ist
+kein Produktcode geändert. **Alle Werte sind lokal**, keine Staging-Bestätigung.
+
+**Umgebung:**
+- Laptop mit Intel i7-11850H (14 logische Kerne), 47 GB RAM, WSL2 (Kernel 6.18.58.1-microsoft-standard-WSL2), Node v24.23.0.
+- Produktion läuft mit Node 22 im Container auf dem VPS. Ein lokales Node 22 gab es nicht; die Werte stammen aus Node 24.
+- In-process gegen den echten Handler, Dateiablage auf einer Wegwerfablage in `/tmp`. Synthetische Daten (`bestandErzeugen`), keine Schalter der Produktion.
+- Last: Lastmittel 1,96 beim Start und 1,25 am Ende. Kein Vitest und kein Server in diesem Arbeitsbereich parallel; andere Sitzungen auf dem Rechner liefen.
+- Lauf: 21:04 bis 21:15 UTC (11 min 09 s). Höchster Speicherbedarf 2,2 GB RSS.
+- Aufruf (einmal): `node --max-old-space-size=6144 werkzeug/wp48-messung.mjs --abnahme --wiederholungen 20`.
+- Teil-PUT: 20 Läufe je Zelle, p95 nach Rang. Mandant B (25 × 12) liest und speichert daneben ständig.
+
+| Personen × Monate | Bestand MB | Teil-PUT Median / p95 | Schleife max (Teil-PUT) | B max | Voll-PUT | Abschluss HTTP | Halt voll / Stufe a / Stufe b | Schleife max Abschluss voll / a / b |
+|---|---|---|---|---|---|---|---|---|
+| 60 × 12 | 5,1 | 304 / 333 | 19 | 249 | 200, 489 | 566 | 289 / 222 / 36 | 18 / 21 / 15 |
+| 60 × 24 | 10,5 | 508 / 565 | 21 | 378 | 413 | 855 | 450 / 195 / 35 | 25 / 16 / 15 |
+| 60 × 36 | 16,0 | 775 / 870 | 21 | 335 | 413 | 1089 | 637 / 199 / 42 | 24 / 21 / 15 |
+| 150 × 12 | 12,8 | 650 / 724 | 22 | 418 | 413 | 1099 | 773 / 590 / 82 | 43 / 45 / 37 |
+| 150 × 24 | 26,4 | 1268 / 1442 | 29 | 467 | 413 | 1930 | 1242 / 618 / 67 | 62 / 58 / 39 |
+| 150 × 36 | 40,1 | 2176 / 2317 | 40 | 484 | 413 | 2906 | 1717 / 500 / 65 | 61 / 55 / 38 |
+| 400 × 12 | 34,1 | 2058 / 2241 | 35 | 575 | 413 | 3477 | 2167 / 1488 / 154 | 124 / 111 / 103 |
+| 400 × 24 | 70,6 | 4395 / 4831 | 62 | 630 | 413 | 5224 | 3785 / 1575 / 156 | 132 / 120 / 124 |
+| 400 × 36 | 107,1 | 7271 / 7710 | 208 | 677 | 413 | 7532 | 4758 / 1488 / 168 | 162 / 120 / 124 |
+
+Alle Werte in ms. Teil-PUT und Abschluss gaben in allen Zellen 200. Den Voll-PUT gibt es nur bis 6 MB (60 × 12), darüber ist 413 erwartet.
+
+**Bewertung gegen 4.4 (Zielwerte unverändert, `ABNAHME_ZIELE`):**
+
+| Nr. | Kriterium | W122 (400 × 36) | W208 (400 × 36) | Ergebnis |
+|---|---|---|---|---|
+| 1 | Rumpf einer Einteilung ≤ 2 KB | unter 0,5 KB | unter 0,5 KB | **erfüllt**, alle Zellen |
+| 2 | nie 413 für Teil-PUT und Abschluss | erfüllt | erfüllt | **erfüllt**, alle Zellen |
+| 3 | Teil-PUT p95 < 1 s | 8836 | 7710 | **nicht erfüllt** ab 150 × 24; erfüllt bis 60 × 36 und bei 150 × 12 |
+| 4 | Halt beim Abschluss < 2 s (Stufe a / b) | 1927 / 200 | 1488 / 168 | **erfüllt** (Stufe a mit mehr Abstand); der volle Weg hält 4,8 s |
+| 5 | Schleife am Stück < 200 ms | 6073 (Teil-PUT) | 208 (Teil-PUT) | **knapp nicht erfüllt**, nur bei 400 × 36 (8 ms darüber); alle anderen Zellen und alle Abschlusswege darunter |
+
+**Was sich seit W122 geändert hat:**
+- Die Blockade der Ereignisschleife ist fast verschwunden: beim Teil-PUT von 6,1 s auf 0,2 s, beim Abschluss von bis zu 4 s auf höchstens 0,16 s. Das ist der Effekt der Häppchen.
+- Der andere Betrieb (B) wartet höchstens 0,7 s statt 8,3 s.
+- Die Laufzeit des Teil-PUT bleibt dagegen O(Bestand): 7,7 s p95 bei 400 × 36. Der Server arbeitet weiter, er blockiert nur nicht mehr am Stück.
+- Nr. 3 verlangt Stufe 2 (`TEILPUT-STUFE2.md`). Ohne sie bleibt S2 für Betriebe ab etwa 150 × 24 über dem Ziel.
+
+**Beobachtung, nicht geklärt:**
+- Mandant B bekam in 2 von 9 Zellen Fehlerantworten: 60 × 36 mit 42 im Teil-PUT und 6 im Abschluss, 150 × 24 mit 18 und 9, jeweils über alle Läufe summiert. Den Status hält `--abnahme` nicht fest.
+- Ein gezielter Wiederholungslauf von 60 × 36 (`--teilput --wiederholungen 20 --fehler`) war ohne B-Fehler; der Fall ist also nicht reproduziert.
+- Wahrscheinlich, aber **nicht belegt**: die Lesebremse des Produkts (`bestandlesen` bzw. `lesen-raum`, je 300 Anfragen in 60 s). B fragt in der Messung ununterbrochen, weit über einer echten Oberfläche; W122 vermerkt dasselbe 429 für GET.
+- A hatte keine Fehlerantwort; kein Datenverlust erkennbar.
+- Zur Klärung müsste `--abnahme` die Fehler mit Status festhalten (Werkzeug, nicht Produkt). Das ist nicht gemacht, weil kein Produktfehler belegt ist.
+
+**Folgen:**
+- S2 und S5 bleiben blockiert, jetzt mit aktuellen Zahlen.
+- S5 (Abschluss segmentweise): erfüllt lokal Nr. 4 und Nr. 5. Offen bleibt nur die **Staging-Bestätigung (extern)**.
+- S2 (Teilspeicherung): erfüllt lokal Nr. 1, 2 und 4. Nr. 5 verfehlt sie nur knapp bei 400 × 36, Nr. 3 ab 150 × 24 klar (Stufe 2, intern). Dazu fehlt die **Staging-Bestätigung (extern)**.
+- `funktionen.json` bleibt unverändert, weil WP-48.9 ausdrücklich Staging verlangt.
+- Rauchtest: unverändert `pruefungen/w122-wp48-messung-rauch.test.js` (in `pruefung:wp48-teilweg`), siehe `INTERN-BLOCKIERT.md` Nr. 1.
