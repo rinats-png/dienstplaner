@@ -12,13 +12,58 @@
    ========================================================================== */
 import { useEffect, useState } from "react";
 import * as SP from "../speicher.js";
-import { Btn, Card, CardHead, Lab, Pill } from "../ui/bausteine.jsx";
+import { Btn, Card, CardHead, Lab, Pill, Sel } from "../ui/bausteine.jsx";
 import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
 import { fDatum } from "../lib/datum.js";
 import { ROLLENBEZEICHNUNG } from "../lib/rollen.js";
 
 const ART = { ohnePerson: "ohne Person", platzhalter: "Platzhalterperson" };
+const BR_ART = { einheit: "Einheit", alle: "Alle Einheiten", keine: "nicht festgelegt", unbekannt: "unbekannte Einheit", mehrdeutig: "mehrdeutig (Einheit „ALLE“)" };
+
+/* W198 (F32): Geltungsbereich der Betriebsratscodes ohne Person — nur, wenn der Server `brGeltung` liefert
+   (CENTRIC_BR_GELTUNG_SERVER). Die Leitung wählt je Code eine Einheit oder „Alle Einheiten“; der Server prüft und protokolliert. */
+function BrGeltung({ br, api, nachher }) {
+  const [laeuft, setLaeuft] = useState(false);
+  const [fehler, setFehler] = useState(null);
+  const setzen = async (c, wert) => {
+    if (laeuft || !wert || !c.kennung) return;
+    if (typeof window !== "undefined" && window.confirm
+      && !window.confirm(`Geltungsbereich des Betriebsratszugangs …${c.kennung} festlegen? Wer ihn gerade nutzt, wird abgemeldet.`)) return;
+    setLaeuft(true); setFehler(null);
+    try { await api.brEinheitSetzen({ kennung: c.kennung, einheit: wert }); if (nachher) await nachher(); }
+    catch (e) { setFehler(String((e && e.message) || e)); }
+    finally { setLaeuft(false); }
+  };
+  /* Ohne neue Inline-Stile (W109: Zuwachs ist rot): vorhandene Bausteine und die Tabellenklasse `raster`. */
+  return (
+    <Card data-br-geltung>
+      <CardHead right={<Lab>{br.offen ? `${br.offen} offen` : "alle festgelegt"}</Lab>}>Betriebsratszugänge ohne Person</CardHead>
+      <p className="leise">
+        Ein Betriebsratszugang ohne Person sieht Einzelpersonendaten nur für den eingeräumten Geltungsbereich: eine Einheit
+        oder alle Einheiten. Ohne Festlegung sieht er keine. Die Änderung gilt ab der nächsten Anmeldung.</p>
+      <table className="raster">
+        <thead><tr><th>Kennung</th><th>Geltungsbereich</th><th>Seit</th><th /></tr></thead>
+        <tbody>
+          {br.codes.map((c, i) => (
+            <tr key={c.kennung || `aelter-${i}`} data-kennung={c.kennung || undefined}>
+              <td>{c.kennung ? `…${c.kennung}` : "älterer Code"}</td>
+              <td><Pill size="sm" tone={c.art === "einheit" || c.art === "alle" ? "neutral" : "warn"}>{BR_ART[c.art] || c.art}</Pill>
+                {c.art === "einheit" ? ` ${(br.einheiten.find((e) => e.id === c.einheit) || {}).name || c.einheit}` : ""}</td>
+              <td>{c.seit ? fDatum(c.seit) : "—"}</td>
+              <td>
+                {c.kennung ? <Sel aria-label={`Geltungsbereich …${c.kennung}`} disabled={laeuft} value=""
+                  onChange={(e) => setzen(c, e.target.value)}>
+                  <option value="">Festlegen …</option>
+                  {br.einheiten.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
+                  <option value="ALLE">Alle Einheiten</option>
+                </Sel> : "über den Betreiber"}</td>
+            </tr>))}
+        </tbody>
+      </table>
+      {fehler && <p role="alert" className="leise">{fehler}</p>}
+    </Card>);
+}
 
 /** Bestehende Einladungsmaske ansteuern (Karte „Zugang einladen“ derselben Seite). */
 const zurEinladung = (doc = typeof document !== "undefined" ? document : null) => {
@@ -48,7 +93,9 @@ export function ZugangsUebergang({ sitz, api = SP, oeffnePerson, vorgabe = null 
   useEffect(() => { laden(); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
 
   if (fehler && !stand) return null;
-  if (!stand || !stand.uebergang || !Array.isArray(stand.codes) || !stand.codes.length) return null;
+  const br = stand && stand.brGeltung && Array.isArray(stand.brGeltung.codes) && stand.brGeltung.codes.length
+    && Array.isArray(stand.brGeltung.einheiten) ? <BrGeltung br={stand.brGeltung} api={api} nachher={laden} /> : null;
+  if (!stand || !stand.uebergang || !Array.isArray(stand.codes) || !stand.codes.length) return br;
   const u = stand.uebergang;
   const personen = (sitz && sitz.mandant && Array.isArray(sitz.mandant.personen)) ? sitz.mandant.personen : [];
   const personVon = (id) => personen.find((x) => x && String(x.id) === String(id)) || null;
@@ -65,7 +112,7 @@ export function ZugangsUebergang({ sitz, api = SP, oeffnePerson, vorgabe = null 
     finally { setLaeuft(false); }
   };
 
-  return (
+  return (<>
     <Card style={{ marginTop: 16 }} data-zugangsuebergang>
       <CardHead right={<Lab>Tag {u.tag} von {u.frist}</Lab>}>Gemeinsame Zugangscodes</CardHead>
       <div style={{ padding: "18px var(--pad-x)", display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(150px,1fr))", gap: 18 }}>
@@ -108,5 +155,6 @@ export function ZugangsUebergang({ sitz, api = SP, oeffnePerson, vorgabe = null 
             </li>))}
         </ol>
       </div>
-    </Card>);
+    </Card>
+    {br}</>);
 }

@@ -203,7 +203,8 @@ describe("B3-2 Oberfläche — Render", () => {
 
   it("Quelltext: nur vorhandene Bausteine, keine Farb- oder Formliterale; Sperren nur nach Rückfrage über zugangSperren", async () => {
     const t = await readFile(new URL("../src/ansichten/zugangsuebergang.jsx", import.meta.url), "utf8");
-    expect(t).toMatch(/import \{ Btn, Card, CardHead, Lab, Pill \} from "\.\.\/ui\/bausteine\.jsx";/);
+    /* W198 (F32): + Sel für die Auswahl des Geltungsbereichs der BR-Codes (vorhandener Baustein). */
+    expect(t).toMatch(/import \{ Btn, Card, CardHead, Lab, Pill, Sel \} from "\.\.\/ui\/bausteine\.jsx";/);
     expect(t).not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgba?\(|borderRadius/);
     expect(t).toMatch(/window\.confirm[\s\S]{0,300}api\.zugangSperren\(\{ kennung: c\.kennung \}\)/);
     expect(t).not.toMatch(/useEffect\([^)]*zugangSperren/);

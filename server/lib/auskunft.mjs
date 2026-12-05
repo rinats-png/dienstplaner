@@ -42,6 +42,7 @@ import { BESTAETIGUNG_FELDER, wachbuchEigene, MODELL_FELDER_EIGEN, entwurfLesesi
 import { modulprotokollPositiv } from "./branchenmodule.mjs";
 /* Eingefrorenes Ist mit aufgelöster Dienstart (Schema 2 verweist auf das Verzeichnis des Monats, WP-16 Nachtrag). */
 import { eingefrorenFuerPerson } from "./isteinfrieren.mjs";
+import { NACHTRAG_FELD, nachtraegeFuerAuskunft, NACHTRAG_AUSKUNFT_HINWEIS } from "./plan-nachtrag-daten.mjs";
 
 export const AUSKUNFT_FORMAT = "centric-auskunft";
 export const AUSKUNFT_FASSUNG = 2;
@@ -325,6 +326,10 @@ export function auskunftBauen(m, person, { raum, erstellt, umfang, protokoll = [
     istEingefrorenLegende: IST_EINGEFROREN_LEGENDE,
     abgewieseneStempel: abgewieseneStempel(m.monatsabschluss, pid),
     planabweichungen: abweichungen,
+    /* W198 (F31 b): Nachtragsprotokoll — nur mit Feld (Schalter CENTRIC_PLAN_NACHTRAG), nur die eigenen Zellen; fremde Gründe nicht. */
+    ...(Array.isArray(m[NACHTRAG_FELD]) ? { plannachtraege: nachtraegeFuerAuskunft(m[NACHTRAG_FELD], pid,
+      new Map((m.personen || []).filter((p) => p && typeof p === "object").map((p) => [String(p.id), typeof p.rolle === "string" && p.rolle ? p.rolle : null]))),
+    plannachtraegeHinweis: NACHTRAG_AUSKUNFT_HINWEIS } : {}),
     ...(entwurfszellen.length ? { entwurfszellen, entwurfHinweis: "Unveröffentlicht (Entwurf, nicht veröffentlicht): Diese Einteilungen hat die Planung "
       + "vorbereitet; sie gelten erst, wenn der Plan veröffentlicht wird. „veroeffentlicht“ ist der Stand beim Anlegen des Entwurfs; "
       + "entwurf null heißt: die Schichtfolge gilt." } : {}),
