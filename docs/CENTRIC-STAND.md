@@ -26,14 +26,23 @@ Danach integriert:
 - W194 F37 (nur Konzept und Tests)
 - Volllauf: 21347 bestanden · 1 fehlgeschlagen · 19 übersprungen, dazu 7 erwartete Fehlschläge und 16 offene Tests. Der rote Test ist `selbsttest-datumsstabil` unter Last, parallel zu zwei Worker-Läufen; die Integration berührt `src/pruefung.jsx` nicht. Einzeln 3× grün.
 
+Weiter integriert (je Opus „ja“, Volllauf vor Push):
+- W193 F12 C (dunkel, `CENTRIC_KORREKTUR_KLAERUNGSFRIST`)
+- W196 F31b Oberfläche
+- **W197 F33: neue Vergleichsbasis** `pruefungen/basis/vergleich-2026-12-05.json` ist aktiv; die alte bleibt; B3/B4/„ALLE“ behoben
+- W198 Einschaltvoraussetzungen F31b/F32
+- W199 Prüfvorlage dunkle Schalter
+- W201 A-3 P2-29 B
+
+Letzter Volllauf (e17225fd): 21453 bestanden · 0 fehlgeschlagen · 19 übersprungen, dazu 7 erwartete Fehlschläge und 16 offene Tests.
+
 **Aktive Worker (höchstens 2)**
 | Worker | Worktree | Paket |
 |---|---|---|
-| W46 | `.claude/worktrees/agent-a13d196916eba6427` | W193 F12 C dunkel (`w193/f12-klaerung`), Opus-Lücken schließen |
-| W48 | `.claude/worktrees/agent-a2874eec2ebfc82b0` | W196 F31b Oberfläche (`w196/f31b-oberflaeche`) |
+| W46 | `.claude/worktrees/agent-a13d196916eba6427` | W200 Abschlussabgleich 03.12. nachführen und Lücken schließen (`w200/abschluss-luecken`) |
+| W48 | `.claude/worktrees/agent-a2874eec2ebfc82b0` | pausiert (kontrolliert) |
 
 - **Fertig, nicht integriert:** W195 F39 (nur Doku, `w195/f39-privat`).
-- **Offen:** F33 (neue Basis nach der Opus-Abschlussprüfung).
 
 **Für den Bericht nach der Pause gesammelt:**
 - F31b Variante 2 bestätigen.
@@ -42,6 +51,10 @@ Danach integriert:
 - F12: Selbstauskunft als Prüffall bestätigen; Notweg.
 - F34: E-8-Anleitung Teil 5 nach E-8 nachziehen.
 - F37: Varianten A–D.
+- F32: Festlegung der Einheit vorab ohne Schalter (Opus: serverseitig sicher, 4 Risiken), `F32-BR-GELTUNG.md`.
+- F12: Ein-Personen-Betrieb (Datenrettungsauftrag nie für den eigenen Fall).
+- A-3 P2-29 B: Schreibsperre der Schichtverantwortung außerhalb des Sichtfensters bestätigen; DSB vor AN.
+- F33: Die neue Basis deckt Schichtverantwortung, Planung und BR mit Person bzw. Einheit nicht ab.
 - F39: Actions-Last von etwa 3 500–19 000 min/Tag, GitHub-Plan prüfen, GHCR-Bild öffentlich.
 
 Zurückgestellt: F23 (b), F37-Entscheidung (rechtliche Prüfung), Umsetzung Variante C (nach E-8).
