@@ -71,7 +71,18 @@ export const ROLLEN_VORGABE = Object.fromEntries(ROLLEN.filter((r) => !r.extern)
 export function rollenName(m, id) {
   const eigen = ((m && m.rollennamen) || {})[id];
   const s = String(eigen || "").trim();
-  return s || ROLLEN_VORGABE[id] || rolle(id).label;
+  return s || (id === "betriebsrat" && vertretungsBezeichnung(m)) || ROLLEN_VORGABE[id] || rolle(id).label;
+}
+
+/* W203 (Entscheidung 03.12.2026 A-6: „Betriebsrat, Personalrat und MAV unterscheiden“): Die Art der Vertretung steht im
+   Mitbestimmungsnachweis des Betriebs (server/lib/entwurfsmodell-aktivierung.mjs, VERTRETUNGEN). Ohne eigenen Namen heißt
+   die lesende Vertretungsrolle danach — nur die Anzeige; Kennung „betriebsrat“, Rechte und Preis bleiben. */
+const VERTRETUNG_BEZEICHNUNG = Object.freeze({ betriebsrat: "Betriebsrat", personalrat: "Personalrat", mav: "Mitarbeitervertretung" });
+/** Bezeichnung der erfassten Vertretung des Betriebs, sonst null (kein Nachweis, „keine“, unbekannt). */
+export function vertretungsBezeichnung(m) {
+  const e = m && m.einstellungen && typeof m.einstellungen === "object" ? m.einstellungen.mitbestimmungsnachweis : null;
+  const v = e && typeof e === "object" ? e.vertretung : null;
+  return typeof v === "string" && Object.hasOwn(VERTRETUNG_BEZEICHNUNG, v) ? VERTRETUNG_BEZEICHNUNG[v] : null;
 }
 
 export const RECHTE_GRUPPEN = [
