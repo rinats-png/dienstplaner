@@ -317,7 +317,8 @@ von W68 (`32ae85e8`). Dieser Abschnitt ergänzt alles, was danach bis zum Kopf k
 `teilweg.mjs` hat nur zwei weitere Serverfelder in `NUR_SERVER`). Steht beim Bau (4a) ein späterer Kopf an, wird dieser
 Abschnitt vorher nachgezogen. `pruefungen/w113-auslieferung.test.js` prüft Namen, Klassen, Proben, Rückweg und Liste.
 W110 (Kopfband als Glas beim Scrollen) ist seit `2c43cb3f` auf `acc45/steuerung-archiv` (Nachtrag W114); die Probe W110
-in §13.2 gilt damit. **Nicht** im Stand: W111 (Anordnung 12 und 28) liegt im Opus-Review.
+in §13.2 gilt damit. **Nicht** im Stand: W111 (Anordnung 12 und 28) liegt im Opus-Review. Was seit W113 ohne Schalter
+dazukam (W118/W119, W125/W126, W129 und bedingt W128/W131), steht in §13.5. Was KO nach E-8 abliest, steht in §13.6.
 
 ### 13.1 Neue Schalter seit live — alle bleiben aus
 
@@ -463,3 +464,37 @@ auf das neue Bild nach.
 
 Zusätzlich die Branchenmodule M1–M12 und Pakete K1–K4: `geprueft` je Modul erst nach Schritt 7 (MP), `live` bleibt
 „teilweise“ (E-6). R1, R8, S4 und B5 sind schon „ja“; die Proben F7, F4, F1 und F13/F15 ergänzen dort nur den Beleg.
+
+### 13.5 Nachtrag W132: seit W113 ohne Schalter wirksam
+
+Stand 05.12.2026, Kopf von `acc45/steuerung-archiv` @ `af805a27`. Seit W113 ist kein neuer Schalter dazugekommen; §13.1 gilt
+unverändert. Die Änderungen unten wirken ohne Schalter. Es gelten dieselben Regeln wie in §13.2: nur der Prüfbetrieb W113 mit
+erfundenen Namen, keine echten Kundendaten, Beleg wie LP §7.
+
+**Bremsproben:**
+- Nur von der eigenen Herkunft: dem Anschluss von KO, nicht über ein Netz, das Kunden mitbenutzen (Firmen-WLAN, NAT).
+- Nur mit kleinen Zahlen: höchstens 9 Fehlversuche, nur ein Durchgang, weil die Sperre bei Wiederholung steigt.
+- Die Gesamtgrenze (400 je 5 min) und der Dienst-Deckel (1200 je 5 min) werden **nicht** gefüllt. Damit sperrt die Probe
+  niemanden außer der eigenen Herkunft aus, und auch diese höchstens 300 s.
+
+| Nr | Änderung | Rolle | Schritt | Erwartung | Rückweg auf `5a1dca7b` |
+|---|---|---|---|---|---|
+| W118 | Bremse zählt im genauen gleitenden Fenster (W118, Kappung W119) | KO, OL | Eigene Herkunft: an der Anmeldung 8 erfundene, falsche Zugangscodes innerhalb von 5 min, dann ein neunter. Danach meldet sich OL über dieselbe Herkunft mit dem eigenen gültigen Code im Prüfbetrieb W113 an. | Der neunte Versuch wird mit Wartezeit abgewiesen (429, höchstens 300 s). Der gültige Code geht trotzdem durch (200). Das genaue Fenster an der Grenze ist nur lokal belegt (`w118-bremse-fenstergrenze`). | Die Ablage-Vermerke haben dasselbe Format, ALT zählt sie wieder gewichtet. Der Prozessspeicher fällt beim Neustart weg; der Neustart genügt. Lücke: An der Fenstergrenze geht wieder ein Versuch mehr durch (wie vor W118), keine Daten. |
+| W125 | Mindestsperre bei Abweisung über Deckel bzw. Gesamtgrenze (W125, NAT-Fall W126) | KO, OL | Gegenprobe ohne Füllen der Gesamtgrenze: Während der Sperre aus Zeile W118 meldet sich OL über eine fremde Herkunft (Mobilfunk) mit dem eigenen Code im Prüfbetrieb W113 an. | 200: Die Sperre trifft nur die eigene Herkunft. Die Mindestsperre selbst ist nur lokal belegt (`w124-deckel-herkunft`); live wird sie nicht ausgelöst. | Nur Prozessspeicher (`sperrStand`, `hartBis`), kein Ablageschlüssel; der Neustart genügt. Lücke: ALT zählt bei Abweisung über Deckel bzw. Gesamtgrenze wieder nur die gemeldete Wartezeit; eine Herkunft bekommt dann mehr ausgewertete Sperrversuche (W124). Keine Daten. |
+| W131 | **Bedingt, vorbehaltlich Opus:** Teil-PUT- und Speicher-Häppchen (W128/W131). Die Zeile gilt nur, wenn W128/W131 im Bild-Commit sind; sonst entfällt sie. | OL, PL, MA | Prüfbetrieb W113: OL speichert eine geänderte Einteilung. Gleichzeitig stempelt MA, und PL lädt den Plan im Prüfbetrieb W113. Danach lädt OL neu. | Die Änderung und der Stempel sind gespeichert (oder sauberer 409 mit „Bitte neu laden“), nichts geht still verloren. Die Antwortzeiten sind wie gewohnt, ohne 5xx. Die kurze Blockade ist nur lokal gemessen (`w128-teilput-haeppchen`, `w131-haeppchen-schleifen`, TEILPUT-STUFE2 §6). | Kein Datenformat, nur die Reihenfolge der Arbeit im Prozess; der Neustart genügt. Lücke: Andere Betriebe warten wieder auf die ganzen Blöcke eines großen Speicherns (bis etwa 6 s bei 400 × 36, W127). Keine Daten. |
+
+**Uhr-Wache (W129):** Sie wirkt nur in Tests; `modul-arbeitsplatz` hat eine feste Uhr, weil der Test an Wochenenden rot war. Sie
+ist nicht live-relevant: keine Probe und kein Rückweg.
+
+### 13.6 Nach E-8 ablesen: Bestandsgröße (nur lesend)
+
+KO liest nach Schritt 4f und danach zur Kennzahl in Schritt 9 nur lesend ab. Die Einzelheiten von `/gesund` gibt es nur
+innerhalb der eigenen Maschine (`?detail=1`):
+`docker compose -f compose.yml -f compose.override.yml exec centric-dp-web node -e "fetch('http://127.0.0.1:3000/gesund?detail=1').then(r=>r.json()).then(j=>console.log(JSON.stringify(j.pruefungen.bestandgroesse)))"`
+
+- Felder von `bestandgroesse`: `maxProzent` ist der **größte Betrieb** in Prozent der Speichergrenze (6 MB). `raeume` ist die
+  Zahl der Räume ab 4,5 MB. Stufe „warnung“ ab einem solchen Raum.
+- Die Ausgabe enthält keine Raumnamen. Gezählt werden nur Betriebe, die seit dem Neustart gelesen wurden. Direkt nach 4f kann der
+  Wert deshalb 0 sein; KO liest ihn erst nach den ersten Anmeldungen ab.
+- Ins Deploy-Protokoll kommen nur Zahl und Prozent. Nichts wird verändert. Ab „warnung“ informiert KO den Betreiber (WP-48,
+  Frühwarnung).

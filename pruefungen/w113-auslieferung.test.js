@@ -5,7 +5,10 @@
    2. die ohne Schalter wirksamen Änderungen je mit einer Live-Probe (Rolle, Schritt, Erwartung) nennen, nur synthetisch;
    3. den Rückweg auf 5a1dca7b je Änderung mit Lücke bewerten;
    4. die Kandidaten für „live“ bzw. „live geprüft“ in funktionen.json als Liste führen (die Datei ändert sich jetzt nicht).
-   Dazu: Schritt 4h prüft alle neuen Namen, AL und LP verweisen auf den Abschnitt, keine Geheimnisse. */
+   Dazu: Schritt 4h prüft alle neuen Namen, AL und LP verweisen auf den Abschnitt, keine Geheimnisse.
+   W132: §13.5 trägt nach, was seit W113 ohne Schalter wirkt (Bremse W118, Mindestsperre W125, bedingt Häppchen W128/W131;
+   Uhr-Wache W129 nur erwähnt), je mit Probe im Prüfbetrieb W113 und Rückweg; Bremsproben nur eigene Herkunft, kleine Zahlen.
+   §13.6: Bestandsgröße des größten Betriebs aus /gesund, nur lesend. */
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
@@ -182,6 +185,74 @@ describe("W113 (4) Kandidaten für funktionen.json", () => {
       expect(c[2], c[0]).toMatch(/^(`live`|`geprueft`)/);
       expect(c[3], `${c[0]}: Probe`).not.toBe("");
     }
+  });
+});
+
+describe("W132 Nachtrag seit W113 (§13.5, §13.6)", () => {
+  const s = () => abschnitt(blatt, "### 13.5");
+  const zeilen = () => tabelle(s());
+  const zeile = (nr) => zeilen().find((c) => c[0] === nr);
+
+  it("Bremse (W118), Mindestsperre (W125) und Häppchen (W131) je mit Probe und Rückweg auf 5a1dca7b", () => {
+    expect(s()).toMatch(/Rückweg auf `5a1dca7b`/);
+    for (const nr of ["W118", "W125", "W131"]) {
+      const c = zeile(nr);
+      expect(c, nr).toBeTruthy();
+      expect(c.length, nr).toBe(6);
+      const [, aenderung, rolle, schritt, erwartung, rueckweg] = c;
+      for (const x of [aenderung, schritt, erwartung, rueckweg]) expect(x, nr).not.toBe("");
+      for (const r of rolle.split(/,\s*|\s*\+\s*/)) expect(ROLLEN.has(r), `${nr}: Rolle ${r}`).toBe(true);
+      if (/\b(OL|PL|MA)\b/.test(rolle)) expect(schritt, nr).toMatch(/Prüfbetrieb W113/);
+      expect(rueckweg, nr).toMatch(/Neustart genügt/);
+      expect(rueckweg, nr).toMatch(/Lücke/);
+    }
+  });
+
+  it("Bremsproben sperren keine Kunden aus: eigene Herkunft, kleine Zahlen, Gesamtgrenze nicht gefüllt", () => {
+    const t = s();
+    expect(t).toMatch(/eigenen Herkunft/);
+    expect(t).toMatch(/Gesamtgrenze[^.]*\*\*nicht\*\* gefüllt/);
+    expect(t).toMatch(/höchstens 9 Fehlversuche/);
+    for (const nr of ["W118", "W125"]) {
+      const schritt = zeile(nr)[3];
+      /* Höchstens 8 Fehlversuche frei plus einer: nie genug, um eine Sperre zu verlängern oder die Gesamtgrenze zu berühren. */
+      for (const m of schritt.matchAll(/(\d+) erfundene/g)) expect(Number(m[1]), nr).toBeLessThanOrEqual(8);
+    }
+    expect(zeile("W125")[3]).toMatch(/ohne Füllen der Gesamtgrenze/);
+  });
+
+  it("die Grundlagen stehen im Code: genaues Fenster, Mindestsperre, Grenzen wie im Blatt", async () => {
+    const schutz = lies("server", "lib", "schutz.mjs");
+    expect(schutz).toMatch(/function imFenster\(/);
+    expect(schutz).toMatch(/ohneEigeneSperre/);
+    expect(lies("server", "funktionen", "daten.mjs")).toMatch(/ohneEigeneSperre/);
+    const S = await import("../server/lib/schutz.mjs");
+    expect(S.GRENZEN.anmelden.versuche).toBe(8);
+    expect(S.GRENZEN.anmelden.sperre).toBe(300);
+    expect(S.WEITERE.anmelden.gesamt.versuche).toBe(400);
+  });
+
+  it("Häppchen ist als bedingter Eintrag vorbehaltlich Opus gekennzeichnet; Uhr-Wache nur erwähnt", () => {
+    expect(zeile("W131")[1]).toMatch(/\*\*Bedingt, vorbehaltlich Opus:\*\*/);
+    expect(zeile("W131")[1]).toMatch(/sonst entfällt sie/);
+    expect(s()).toMatch(/Uhr-Wache \(W129\):\*\* Sie wirkt nur in Tests/);
+    expect(zeilen().some((c) => /W129/.test(c[0]))).toBe(false);
+  });
+
+  it("§13.6: /gesund bestandgroesse des größten Betriebs, nur lesend, ohne Raumnamen", async () => {
+    const t = abschnitt(blatt, "### 13.6");
+    expect(t).toMatch(/nur lesend/);
+    expect(t).toMatch(/gesund\?detail=1/);
+    expect(t).toMatch(/pruefungen\.bestandgroesse/);
+    expect(t).toMatch(/`maxProzent` ist der \*\*größte Betrieb\*\*/);
+    expect(t).not.toMatch(/docker compose[^\n]*(up|down|restart|rm)\b/);
+    const G = await import("../server/lib/bestandgroesse.mjs");
+    G.groesseLeeren();
+    G.groesseVermerken("raum-x", G.BESTAND_GRENZE_BYTES / 2);
+    G.groesseVermerken("raum-y", G.FRUEHWARNUNG_BYTES);
+    expect(G.raeumeUeberSchwelle()).toEqual({ raeume: 1, maxProzent: Math.round((G.FRUEHWARNUNG_BYTES / G.BESTAND_GRENZE_BYTES) * 100) });
+    G.groesseLeeren();
+    expect(lies("server", "lib", "gesund.mjs")).toMatch(/bestandgroesse: bestandGroessePruefen\(\)/);
   });
 });
 
