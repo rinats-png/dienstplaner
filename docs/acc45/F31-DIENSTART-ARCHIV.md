@@ -55,7 +55,23 @@ Bibliothek: `server/lib/plan-nachtrag.mjs`. Durchsetzung in `server/funktionen/d
 
 Tests: `pruefungen/w189-plan-nachtrag.test.js`.
 
-**Offen:** Die Oberfläche für (b) fehlt noch. Gemeint ist ein Grundfeld, wenn der Server mit `ABWEICHUNG_VERGANGEN` antwortet; es ist nicht an einen Oberflächenschalter gekoppelt.
+**Oberfläche (W196):** Es gibt ein Grundfeld, wenn der Server mit `ABWEICHUNG_VERGANGEN` antwortet. Es ist nicht an einen Oberflächenschalter gekoppelt; ohne `CENTRIC_PLAN_NACHTRAG` tritt der Fall nicht auf.
+
+- **Server:** Die Absage nennt im offenen Monat alle Zellen ohne Grund (`zellen`: `"<person>|<tag>"`, höchstens 500); `tag` ist die erste. Ein abgeschlossener Monat geht vor. Dann gibt es kein `zellen`, weil kein Grund hilft.
+- **Client** (`src/speicher.js`, `src/lib/plan-nachtrag.js`):
+  - `ABWEICHUNG_VERGANGEN` ist kein Versionskonflikt. Es gibt kein Konfliktfenster, keine Konfliktsperre und keinen ETag aus der Absage.
+  - Der Auftrag bleibt ausstehend. `onNachtrag(lage)` bekommt Text, Tag, Monat und Zellen.
+  - `nachtragSenden(gruende)` sendet ihn erneut, mit `nachtrag` im Rumpf. Das gilt für den Voll-PUT und für den Teilweg (`teilkonflikt.rumpfBauen`).
+  - Fehlt ein Grund, geht nichts hinaus. Die Gründe gelten bis zur Annahme (200) und werden beim Verwerfen mit verworfen.
+  - Ohne erfragte Gründe bleibt jeder Rumpf unverändert.
+- **App.jsx:**
+  - Je Zelle gibt es ein Pflicht-Textfeld mit Person und Datum, höchstens 200 Zeichen. Es nutzt die bestehenden Bausteine `Fenster`, `Field`, `Btn` und `inp`.
+  - „Mit Grund speichern“ ist erst aktiv, wenn jede Zelle einen Grund hat.
+  - „Abbrechen“ lässt den Auftrag ausstehend und zeigt die Leiste „nicht gespeichert“ mit dem Grund des Servers.
+  - Im abgeschlossenen Monat gibt es nur die Meldung, also den Verweis auf die Korrekturrevision.
+- **Pins:** `pruefungen/w196-nachtrag.mjs` (Nachtrag-Muster).
+
+Tests: `pruefungen/w196-plan-nachtrag-oberflaeche.test.js`. Der Client läuft dort gegen den echten Server im selben Prozess, mit Voll-PUT und Teilweg, mit Schalter an und aus.
 
 **Offen vor der Aktivierung von `CENTRIC_PLAN_NACHTRAG` (Datenschutz):** Das Nachtragsprotokoll `planNachtraege` trägt Personenbezug (Schlüssel „Person|Tag“, `von` als Kennung der handelnden Person, alter und neuer Dienst, Freitext `grund`). Es ist noch **nicht** im Löschlauf und in der Aufbewahrung (`server/lib/aufbewahrung.mjs`: Frist der Plandaten wie `aenderungen`, mit Zählung im Bericht), nicht in der Auskunft (`server/lib/auskunft.mjs`: Einträge zur Person; `von` einer anderen Person nur als Rolle) und nicht im kontrollierten Löschweg bzw. bei der Löschung einer Person (`raumloeschung.mjs`, F23-Kategorien). Diese drei Wege sind vor dem Einschalten nachzuziehen; bis dahin entsteht das Feld nicht (Schalter aus). Die Kappung auf 2000 Einträge ist keine Löschfrist.
 
@@ -85,7 +101,10 @@ Server: `server/lib/dienstart-archiv.mjs`. Durchsetzung in `server/funktionen/da
   - Historische Anzeigen (Einsatzplan-Zelle, Meine Schichten, Wochenliste) nennen den Namen mit dem Zusatz „(archiviert)“.
   - Die Löschmeldung verweist auf das Archivieren.
 - **Import (Schichtzyklus):** Die Übernahme (`server/lib/import/schichtuebernahme.mjs`) prüft seit der Opus-Prüfung ebenfalls `archivFehler`; ein importiertes Modell mit einer archivierten Dienstart wird mit 409 `DIENSTART_ARCHIVIERT` abgewiesen, ohne Modellnamen in der Antwort. Test: `pruefungen/import-schichtzyklus-uebernahme.test.js` („W189“).
-- **Noch offen:**
-  - Vorschläge des Planers mit einer archivierten Dienstart scheitern erst bei der Übernahme (Schutzdurchsetzung).
+- **Planer (W196):** Vorher füllte der Planer auch archivierte Dienstarten. Seine Vorschläge scheiterten dann erst bei der Übernahme (Schutzdurchsetzung, 409 `DIENSTART_ARCHIVIERT`).
+  - Jetzt bieten `planeVorschlag` (`server/lib/engine/planer.mjs`) und `planeMonat` (`src/lib/fachlogik.js`, Assistent) archivierte Dienstarten nicht an. Sie füllen sie nicht und führen sie nicht als offene Stelle.
+  - Bestehende Einteilungen werden weiter über `m.dienstarten` nachgeschlagen.
+  - `planVerbessern` („ersetzen“) behält die Dienstart einer bestehenden Einteilung. Eine künftige Einteilung mit archivierter Dienstart gibt es nicht, weil das Archivieren sie sperrt.
+  - Test: `pruefungen/w196-plan-nachtrag-oberflaeche.test.js`, Abschnitt „Planer“, mit Gegenprobe ohne Archiv.
 
 Tests: `pruefungen/w189-plan-nachtrag.test.js` (Abschnitte „W189 (a)“).

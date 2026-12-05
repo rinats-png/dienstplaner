@@ -253,6 +253,8 @@ import { AntraegeGeteilt } from "./ansichten/antraegegeteilt.jsx";
 import { Monatsplan } from "./ansichten/monatsplan.jsx"; import { EntwurfAnsicht } from "./komponenten/entwurfsansicht.jsx";
 import { Dienstarten } from "./ansichten/dienstarten.jsx";
 import { Konfliktfenster, NichtGespeichert, Offlineleiste, verwerfenMitRueckfrage } from "./ansichten/speicherlage.jsx";
+import { Fenster } from "./ansichten/fenster.jsx";
+import { NACHTRAG_GRUND_MAX } from "./lib/plan-nachtrag.js";
 import { Teilkonfliktfenster, TeilwegLeiste, teilSichern } from "./ansichten/teilkonflikt.jsx";
 import { sitzungAusZugang } from "./app/zugangssitzung.js";
 import { Ladefehlerseite } from "./ansichten/ladefehler.jsx";
@@ -1043,6 +1045,8 @@ function AppInnen() {
   const [teilFenster, setTeilFenster] = useState(false);
   /* WP-22: warnende Befunde, die der Server bestätigt haben will (409). */
   const [fachFrage, setFachFrage] = useState(null);
+  /* W196 (F31 b): Plan-Nachtrag verlangt (409 ABWEICHUNG_VERGANGEN, nur mit CENTRIC_PLAN_NACHTRAG) — Lage samt eingegebener Gründe. */
+  const [nachtragFrage, setNachtragFrage] = useState(null);
   /* Was beim Speichern schiefging. Kein Hinweis, der nach drei Sekunden
      verschwindet — bei ungespeicherter Arbeit ist das die falsche Form. */
   const [nichtGespeichert, setNichtGespeichert] = useState(null);
@@ -1315,6 +1319,7 @@ function AppInnen() {
           selbstAbgleich: SP.teilwegAktiv() } : {}) });
       },
       onFachbefunde: (d) => setFachFrage(d),
+      onNachtrag: (lage) => setNachtragFrage(lage),
       onFehler: (lage) => setNichtGespeichert(lage),
       onGespeichert: (b) => { zustellungAnstossen(b); setNichtGespeichert((l) => (l && l.art === "regel" ? null : l)); },   // W9-B7: Regelsperre korrigiert und gespeichert
       onServerstand: (st) => setDb((s) => vertragsstandUebernehmen(s, st)),
@@ -2150,6 +2155,30 @@ function AppInnen() {
               ? bestaetigungVermerken(mm, best, wer, "speichern") : mm)) }));
             setFachFrage(null);
           }} />)}
+
+      {/* W196 (F31 b): je vergangener Zelle ein Pflicht-Grund (bestehende Bausteine); kein Konfliktfenster. Abgeschlossener Monat: nur die Meldung. */}
+      {nachtragFrage && (
+        <Fenster titel="Plan-Nachtrag" onClose={() => { setNachtragFrage(null); setNichtGespeichert(SP.ausstehend()); }}>
+          <div style={{ padding: "12px 24px 24px" }}>
+            <p style={{ fontSize: 13.5, lineHeight: 1.6, margin: "0 0 12px" }}>{nachtragFrage.text}</p>
+            {nachtragFrage.zellen.map((z) => {
+              const [pid, tag] = z.split("|");
+              const pp = sitz && sitz.mandant ? sitz.mandant.personen.find((x) => x.id === pid) : null;
+              return (<Field key={z} label={`Grund: ${pp ? `${pp.vorname} ${pp.nachname}` : "Person"}, ${tag.split("-").reverse().join(".")}`}>
+                <textarea className="inp" rows={2} required maxLength={NACHTRAG_GRUND_MAX} value={(nachtragFrage.gruende || {})[z] || ""}
+                  onChange={(e) => { const v = e.target.value; setNachtragFrage((f) => (f ? { ...f, gruende: { ...(f.gruende || {}), [z]: v } } : f)); }} />
+              </Field>);
+            })}
+            <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+              <Btn onClick={() => { setNachtragFrage(null); setNichtGespeichert(SP.ausstehend()); }}>{nachtragFrage.zellen.length ? "Abbrechen" : "Schließen"}</Btn>
+              {nachtragFrage.zellen.length > 0 && (
+                <Btn kind="primary" disabled={nachtragFrage.zellen.some((z) => !String((nachtragFrage.gruende || {})[z] || "").trim())}
+                  onClick={() => { const g = nachtragFrage.gruende || {}; setNachtragFrage(null);
+                    SP.nachtragSenden(g).then((r) => { if (r && r.ok) melde("Gespeichert — mit Plan-Nachtrag."); }); }}>Mit Grund speichern</Btn>)}
+            </div>
+          </div>
+        </Fenster>)}
+      {/* W196 Ende */}
 
       {hinweis && (
         <div className="toast" role="status" aria-live="polite">
