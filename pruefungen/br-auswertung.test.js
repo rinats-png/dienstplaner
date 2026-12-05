@@ -20,6 +20,7 @@ import path from "node:path";
 import { bestandFuerRolle, zusammenfuehren, MATRIX } from "../server/lib/rechte.mjs";
 import { betriebsratAuswertung, auswertungHolen, auswertungenVergessen, auswertungStatistik, istSchluessel, BR_MINDESTGRUPPE, BR_HAEPPCHEN_MS, BR_NEUBERECHNUNG_MS, BR_MAX_GLEICHZEITIG } from "../server/lib/br-auswertung.mjs";
 import { median, urteil } from "./laufzeitmessung.mjs";
+import { unterRaumsperre } from "../server/lib/raumsperre.mjs";
 import { aufbauen } from "./hilfen/szenario.mjs";
 import { heuteBerlin, tagePlus } from "../server/lib/zeiterfassung.mjs";
 import { istZeitFuer } from "../src/istdaten.js";
@@ -560,6 +561,33 @@ describe("Nachtrag WP-27b B2/B4: keine Waisen nach der Raumlöschung, Aufräumen
     expect(ablage.daten.has(alt)).toBe(false);
     expect(ablage.daten.has(fremd)).toBe(true);
     expect(ablage.zaehler.list).toBe(0);
+  });
+});
+
+describe("W188 (Opus-Prüfung, optional): Aufräumen unter der Raumsperre", () => {
+  beforeEach(() => auswertungenVergessen());
+  it("Sperre belegt: die Auswertung rechnet fertig, gelöscht wird nichts; danach holt der nächste Lauf das Aufräumen nach", async () => {
+    const ablage = testAblage(["sperre-auf"]);
+    const alt = istSchluessel("sperre-auf", "m1", "2025-11");
+    /* Erst ohne Sperre: die Rahmen entstehen (das Anlegen braucht die Sperre selbst, B2). */
+    await neuRechnen({ raum: "sperre-auf", heute: B_SPAET, mandant: nurA(), ablage });
+    ablage.daten.set(alt, { zeilen: {} });
+    const geloescht = ablage.zaehler.delete;
+    let loesen = () => {};
+    const gehalten = unterRaumsperre("sperre-auf", () => new Promise((r) => { loesen = r; }));
+    try {
+      const w = await neuRechnen({ raum: "sperre-auf", heute: "2026-07-20", mandant: nurA(), ablage });   // Monatswechsel: aufräumen fällig
+      expect(zeileVon(w, "A")).toMatchObject({ istStunden: 42.5 });
+      expect(ablage.daten.has(alt)).toBe(true);
+      expect(ablage.zaehler.delete).toBe(geloescht);
+    } finally { loesen(); await gehalten; }
+    await neuRechnen({ raum: "sperre-auf", heute: "2026-07-20", mandant: nurA(), ablage });   // derselbe Monat: wird nachgeholt
+    expect(ablage.daten.has(alt)).toBe(false);
+  });
+  it("die Quelle: aufraeumen löscht unter unterRaumsperre", () => {
+    const q = readFileSync(path.resolve(path.dirname(new URL(import.meta.url).pathname), "../server/lib/br-auswertung.mjs"), "utf8");
+    const f = q.slice(q.indexOf("async function aufraeumen("), q.indexOf("async function aufraeumen(") + 1500);
+    expect(f).toMatch(/unterRaumsperre\(raum,/);
   });
 });
 
