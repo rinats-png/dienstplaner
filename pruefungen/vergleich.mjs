@@ -22,6 +22,12 @@
    Mein Plan, Anliegen, Mehr) und die Betreiberkonsole. Dazu Blätter, die
    sich ohne Datenänderung öffnen lassen (siehe BLATT_*).
 
+   W159 (2026-12-05), Lauf gegen den heutigen Server: `node server.mjs` mit eigener Ablage (CENTRIC_DATEN,
+   CENTRIC_ZUSTAND in einem Wegwerfordner) und der Uhr auf FESTZEIT (`node --import ./e2e/uhr-vorlauf.mjs` mit
+   CENTRIC_E2E_UHR_VERSATZ = FESTZEIT − jetzt), sonst lehnt der Server die Dienstbuch-Einträge des Seeds ab; Vite mit
+   CENTRIC_ENTWICKLUNG_SERVER auf diesen Server. Den Raum legt der Betreiber mit dem Demo-Bestand an (siehe erzeugen).
+   Bericht: docs/acc45/VERGLEICH-2026-12-05.md.
+
    AUFRUF (Dev-Server läuft, wie bei pruefungen/rechte.mjs):
      CENTRIC_ADMIN=vergleich-geheim npx vite --port 5173 &
      export NODE_PATH=<Ordner mit node_modules/playwright-core>
@@ -641,33 +647,63 @@ async function erzeugen() {
   const browser = await chromium.launch({ args: ["--force-color-profile=srgb", "--font-render-hinting=none"] });
   const alle = {};
   try {
-    /* 1. Die Leitung öffnet den leeren Raum; dabei entsteht der Beispielbetrieb. */
-    const codeL = await zugangAnlegen(raum, "leitung", null);
-    const tokenL = await tokenHolen(codeL);
+    /* 1. W159: Einen leeren Raum befüllt kein Kundenclient mehr (ad04aed2, 2026-10-18); der Betreiber legt ihn mit dem
+       Demo-Bestand an (Ladefehlerseite „Demo-Bestand anlegen“, SP.bestandAnlegen) — unter fester Uhr und gesäten
+       Zufallszahlen wie zuvor. Danach alle Kundencodes, bevor sich ein Kunde anmeldet: Mit der ersten Kundensitzung
+       sperrt der Kundenraumschutz neue Zugänge (server/lib/kundenraumschutz.mjs). */
+    const tokenB = await tokenHolen(await zugangAnlegen(raum, "betreiber", null));
     {
-      const { ctx, page } = await neueSeite(browser, tokenL, DESKTOP);
-      await laden(page);
+      const { ctx, page } = await neueSeite(browser, tokenB, DESKTOP);
+      await page.goto(BASIS_URL + "/", { waitUntil: "domcontentloaded" });
+      await page.getByRole("button", { name: /Demo-Bestand anlegen/ }).click({ timeout: 60000 });
       let b = null;
-      for (let i = 0; i < 60 && !(b && b.bestand); i++) { await warte(500); b = await bestandLesen(tokenL); }
+      for (let i = 0; i < 60 && !(b && b.bestand); i++) { await warte(500); b = await bestandLesen(tokenB); }
       await ctx.close();
       if (!b || !b.bestand) throw new Error("Der Beispielbetrieb wurde nicht gespeichert.");
       var personen = b.bestand.mandanten[0].personen;
     }
+    const ma = personen.find((p) => p.rolle === "mitarbeiter" && p.status === "aktiv" && p.imSchichtdienst !== false);
+    if (!ma) throw new Error("Im Beispielbetrieb gibt es keine Beschäftigte im Schichtdienst.");
+    /* Ein Leitungscode ohne Person öffnet seit E-D1 / Befund F-0 (227f633e, 2026-11) keinen Zugang mehr; gebunden an die
+       erste Leitung des Beispielbetriebs (dieselbe Person, die unten in den Schichtdienst kommt). */
+    const leitungP = personen.find((p) => p.rolle === "leitung" && p.status !== "inaktiv");
+    if (!leitungP) throw new Error("Im Beispielbetrieb gibt es keine Leitung.");
+    const codeL = await zugangAnlegen(raum, "leitung", leitungP.id);
+    const codeR = await zugangAnlegen(raum, "betriebsrat", null);
+    const codeM = await zugangAnlegen(raum, "mitarbeiter", ma.id);
+    const tokenL = await tokenHolen(codeL);
     /* Vorbereitung über die Schnittstelle: Die Leitung des Beispielbetriebs
        fährt keine Schicht und das Paket mit der Übergabe ist nicht gebucht —
        drei Ansichten (uebergabe, meine, wuensche) wären für sie unsichtbar.
        Beides wird gesetzt, damit alle 43 Ansichten erreichbar sind. */
     {
+      /* W159: Seit WP-11 B2 (23e2bc7f, 2026-11-02) sperrt der Server Änderungen, die einen neuen Regelbefund erzeugen.
+         Die Planwechsel aus beispieleSaeen (Planstand-Abweichungen im September) tun das (Ruhezeit). Dann wird ohne die
+         Planwechsel gespeichert (Planstand-Abbild bleibt) und das gemeldet — die Unterschiede in plan/planstand
+         gehen darauf zurück. */
       const schreiben = async (token, aendern) => {
-        const b = await bestandLesen(token);
-        aendern(b.bestand.mandanten[0]);
-        const a = await fetch(`${BASIS_URL}/api/bestand`, { method: "PUT",
-          headers: { ...kopf, authorization: `Bearer ${token}` },
-          body: JSON.stringify({ bestand: b.bestand, etag: b.etag, durch: "Vergleich" }) });
+        const senden = async (ohnePlanwechsel) => {
+          const b = await bestandLesen(token);
+          const m = b.bestand.mandanten[0];
+          const vorher = { ...(m.abweichungen || {}) };
+          aendern(m);
+          if (ohnePlanwechsel) m.abweichungen = vorher;
+          return fetch(`${BASIS_URL}/api/bestand`, { method: "PUT",
+            headers: { ...kopf, authorization: `Bearer ${token}` },
+            body: JSON.stringify({ bestand: b.bestand, etag: b.etag, durch: "Vergleich" }) });
+        };
+        let a = await senden(false);
+        if (a.status === 403) {
+          const t = await a.text();
+          if (!t.includes('"REGEL_SPERRE"')) throw new Error(`Vorbereitung nicht gespeichert: 403 ${t}`);
+          console.log(`  ! Planwechsel des Vergleichs-Seeds vom Server gesperrt (REGEL_SPERRE): ${JSON.parse(t).text}`
+            + " — ohne Planwechsel gespeichert.");
+          a = await senden(true);
+        }
         if (!a.ok) throw new Error(`Vorbereitung nicht gespeichert: ${a.status} ${await a.text()}`);
       };
       await schreiben(tokenL, (m) => {
-        m.personen.find((p) => p.rolle === "leitung").imSchichtdienst = true;
+        m.personen.find((p) => p.id === leitungP.id).imSchichtdienst = true;
         /* Die Geführte Tour startet von selbst und läge als Karte über jeder
            Ansicht. Sie wird ausgeschaltet; ihr Inhalt wird als Blatt erfasst
            (Suchpalette → „Schichtplanung einrichten"). */
@@ -678,21 +714,23 @@ async function erzeugen() {
         beispieleSaeen(m);
       });
       /* Buchungen gehören dem Betreiber (netlify/lib/rechte.mjs: KAUFMAENNISCHE_FELDER). */
-      const tokenB = await tokenHolen(await zugangAnlegen(raum, "betreiber", null));
       await schreiben(tokenB, (m) => { m.pakete = [...new Set([...(m.pakete || []), "pflege"])]; });
       const chk = (await bestandLesen(tokenL)).bestand.mandanten[0];
-      if (!chk.pakete.includes("pflege") || !chk.personen.find((p) => p.rolle === "leitung").imSchichtdienst)
-        throw new Error("Vorbereitung wirkt nicht (Paket/Schichtdienst).");
+      /* W159: Ein Paket bucht der Server seit G9 (097f9778, WP-19.0b, 2026-11-03) nur mit nutzbarem Merkmal und
+         Abrechnungsgrund; ohne das bleibt es ohne Fehler ungebucht. Dann ist „Übergabe“ für die Leitung nicht erreichbar —
+         das zeigt der Vergleich als Unterschied, hier nur der Hinweis. Der Schichtdienst der Leitung bleibt Pflicht. */
+      if (!chk.pakete.includes("pflege"))
+        console.log(`  ! Paket „pflege“ nicht gebucht (pakete ${JSON.stringify(chk.pakete)}) — Übergabe voraussichtlich nicht erreichbar.`);
+      if (!chk.personen.find((p) => p.id === leitungP.id).imSchichtdienst)
+        throw new Error("Vorbereitung wirkt nicht (Schichtdienst der Leitung).");
     }
-    const ma = personen.find((p) => p.rolle === "mitarbeiter" && p.status === "aktiv" && p.imSchichtdienst !== false);
-    if (!ma) throw new Error("Im Beispielbetrieb gibt es keine Beschäftigte im Schichtdienst.");
     console.log(`Raum ${raum}: ${personen.length} Personen`);
 
     const rollen = {
       leitung: { token: tokenL, vp: DESKTOP, ziele: ans.kunde, opt: { palette: true } },
-      betriebsrat: { code: () => zugangAnlegen(raum, "betriebsrat", null), vp: DESKTOP, ziele: ans.kunde, opt: { palette: true } },
-      mitarbeiter: { code: () => zugangAnlegen(raum, "mitarbeiter", ma.id), vp: TELEFON, ziele: ans.tabs, opt: { telefon: true } },
-      betreiber: { code: () => zugangAnlegen(raum, "betreiber", null), vp: DESKTOP, ziele: ans.betreiber, opt: { detail: true } },
+      betriebsrat: { code: async () => codeR, vp: DESKTOP, ziele: ans.kunde, opt: { palette: true } },
+      mitarbeiter: { code: async () => codeM, vp: TELEFON, ziele: ans.tabs, opt: { telefon: true } },
+      betreiber: { token: tokenB, vp: DESKTOP, ziele: ans.betreiber, opt: { detail: true } },
     };
     for (const [name, r] of Object.entries(rollen)) {
       if (NUR_ROLLEN && !NUR_ROLLEN.includes(name)) continue;
