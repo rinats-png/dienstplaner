@@ -139,6 +139,19 @@ describe("W191 Werkzeug: verdeckter Schlüssel und Faktorcode (Stub)", () => {
     await rm(dir, { recursive: true, force: true });
   }, 30000);
 
+  it("Aufräumen mit --zugang-stdin: leere TOTP-Zeile → Abbruch 2, keine Anmeldung (kein neuer Faktor)", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "centric-w191t-"));
+    const z = path.join(dir, "z.json");
+    await writeFile(z, JSON.stringify({ basis: stubBasis, raeume: [] }));
+    const vorher = empfangen.length;
+    const r = await lauf(["--basis", stubBasis, "--aufraeumen", z, "--zugang-stdin"], { stdin: "W191-LEER-ZEIL\n\n" });
+    expect(r.code).toBe(2);
+    expect(r.aus).toMatch(/TOTP-Code fehlt/);
+    expect(empfangen.slice(vorher).filter((e) => e.pfad === "/api/anmelden")).toHaveLength(0);
+    expect(r.aus).not.toContain("W191-LEER-ZEIL");
+    await rm(dir, { recursive: true, force: true });
+  }, 30000);
+
   it("fremde Basis: Nachweis, Betreibercode oder TOTP als Umgebungsvariable → Abbruch 2, Werte nie wiederholt", async () => {
     const fremd = { MODULPRUEFUNG_BESTAETIGT: "staging.example.invalid" };
     const n = await lauf(["--basis", "https://staging.example.invalid", "--schluessel-stdin"],
@@ -233,6 +246,164 @@ describe("W191 ganzer Lauf wie beim Betreiber: Verwalterfaktor aktiv, Werte nur 
     for (const k of imRaum) expect(k.gesperrt, `${k.rolle}`).toBeTruthy();
     expect(ergebnis.aus).toMatch(/Betreiberzugang der Prüfung gesperrt/);
   });
+
+  it("Aufräumen löscht nur Räume, deren Zugänge alle die Marke ZZ-MODULPRUEFUNG tragen (Server-Übersicht, nicht die Zustandsdatei)", async () => {
+    process.env.CENTRIC_DATEN = daten; process.env.CENTRIC_ABLAGE = "dateien"; process.env.CENTRIC_PFEFFER = PFEFFER;
+    const { getStore } = await import("../server/lib/ablage.mjs");
+    const { kontoSchreiben, alleKonten } = await import("../server/lib/konten.mjs");
+    const { ablageSchluessel } = await import("../server/lib/codes.mjs");
+    const store = getStore({ name: "centric", consistency: "strong" });
+    const jetzt = new Date().toISOString();
+    /* ein fremder Raum (Kunde, synthetisch) und ein Betreiberzugang des Betreibers zum Aufräumen */
+    await kontoSchreiben(store, ablageSchluessel("W191-KUND-EECH"),
+      { name: "Kunde Muster Leitung", bestand: "w191-kunde", rolle: "leitung", person: null, betrieb: 0, mandantId: null, angelegt: jetzt });
+    const BC = "W191-AUFR-AEUM";
+    await kontoSchreiben(store, ablageSchluessel(BC),
+      { name: "Aufraeumen", bestand: "w191-betreiber", rolle: "betreiber", person: null, betrieb: 0, mandantId: null, angelegt: jetzt });
+    const z = JSON.parse(await readFile(zustandsdatei, "utf8"));
+    await writeFile(zustandsdatei, JSON.stringify({ ...z, raeume: [...z.raeume, { paket: "vertauscht", bestand: "w191-kunde" }] }));
+    const r = await lauf(["--basis", basis, "--aufraeumen", zustandsdatei],
+      { env: { MODULPRUEFUNG_BETREIBERCODE: BC, CENTRIC_DATEN: daten, CENTRIC_ABLAGE: "dateien", CENTRIC_PFEFFER: PFEFFER } });
+    expect(r.aus).toMatch(/w191-kunde \(vertauscht\) — kein Prüfraum/);
+    expect(r.code, r.aus).toBe(1);
+    const konten = Object.values(await alleKonten(store)).filter(Boolean);
+    expect(konten.filter((k) => k.bestand === "w191-kunde")).toHaveLength(1);           // Kundenraum unberührt
+    expect(konten.filter((k) => k.bestand === z.eigenerRaum)).toHaveLength(0);          // Prüfraum gelöscht
+    expect(r.aus).not.toContain(BC);
+  }, 120000);
+});
+
+/* ------- Abbruchwege nach /einrichten: Sperre im Abbruch-, Fehler- und Signalpfad (Review W191) ------- */
+
+const ADMIN_B = "w191b-verwaltung-nur-pruefung-0123456789";
+const PFEFFER_B = "w191b-pfeffer-nur-pruefung-0123456789";
+
+/** Frischer Server (production, Wegwerf-Ablage) hinter einem Vermittler, der einzelne Anfragen kappen, halten oder
+    beantworten kann. `regel(pfad, n)` → "weiter" | "kappen" | "halten" | { status } (n: wievielte Anfrage auf diesem Pfad). */
+async function szenario(regel) {
+  const daten = await mkdtemp(path.join(tmpdir(), "centric-w191b-daten-"));
+  const statik = await mkdtemp(path.join(tmpdir(), "centric-w191b-statik-"));
+  await writeFile(path.join(statik, "index.html"), "<!doctype html><title>CENTRIC Prüfung</title>");
+  const port = await new Promise((ok) => { const x = createServer(); x.listen(0, "127.0.0.1", () => { const p = x.address().port; x.close(() => ok(p)); }); });
+  const ziel = `http://127.0.0.1:${port}`;
+  let log = "";
+  const server = spawn(process.execPath, ["server.mjs"], { cwd: WURZEL, stdio: ["ignore", "pipe", "pipe"],
+    env: { PATH: process.env.PATH, HOME: process.env.HOME, PORT: String(port), CENTRIC_STATIK: statik, CENTRIC_DATEN: daten,
+      CENTRIC_ABLAGE: "dateien", CENTRIC_ADMIN: ADMIN_B, CENTRIC_PFEFFER: PFEFFER_B, NODE_ENV: "production" } });
+  server.stdout.on("data", (d) => { log += d; });
+  server.stderr.on("data", (d) => { log += d; });
+  for (let i = 0; i < 100; i++) {
+    try { if ((await fetch(`${ziel}/gesund`)).status === 200) break; } catch { /* startet */ }
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  const zaehler = new Map(), gehalten = [], pfade = [];
+  const vermittler = httpServer((req, res) => {
+    const pfad = new URL(req.url, "http://x").pathname;
+    const n = (zaehler.get(pfad) || 0) + 1; zaehler.set(pfad, n); pfade.push(pfad);
+    const was = regel(pfad, n);
+    if (was === "kappen") { req.socket.destroy(); return; }
+    if (was === "halten") { gehalten.push(res); szenario.gehalten?.(pfad); return; }
+    if (was && typeof was === "object") { res.writeHead(was.status, { "content-type": "application/json" }); res.end("{}"); return; }
+    const teile = [];
+    req.on("data", (d) => teile.push(d));
+    req.on("end", async () => {
+      try {
+        const a = await fetch(`${ziel}${req.url}`, { method: req.method, redirect: "manual",
+          headers: Object.fromEntries(Object.entries(req.headers).filter(([k]) => !["host", "connection", "content-length"].includes(k))),
+          body: ["GET", "HEAD"].includes(req.method) ? undefined : Buffer.concat(teile) });
+        const text = await a.text();
+        res.writeHead(a.status, Object.fromEntries([...a.headers].filter(([k]) => !["content-length", "content-encoding", "transfer-encoding", "connection"].includes(k))));
+        res.end(text);
+      } catch { res.destroy(); }
+    });
+  });
+  await new Promise((ok) => vermittler.listen(0, "127.0.0.1", ok));
+  const basis = `http://127.0.0.1:${vermittler.address().port}`;
+  const zustand = path.join(daten, "..", `w191b-zustand-${path.basename(daten)}.json`);
+  /** Lauf; `nachHalten(kind)` wird gerufen, sobald eine Anfrage gehalten wird. */
+  const lauf2 = (nachHalten) => new Promise((ok) => {
+    const k = spawn(process.execPath, ["werkzeug/modulpruefung.mjs", "--basis", basis, "--zustand", zustand], { cwd: WURZEL,
+      env: { PATH: process.env.PATH, HOME: tmpdir(), CENTRIC_ADMIN: ADMIN_B, CENTRIC_DATEN: daten, CENTRIC_ABLAGE: "dateien", CENTRIC_PFEFFER: PFEFFER_B } });
+    szenario.gehalten = () => { if (nachHalten) setTimeout(() => nachHalten(k), 200); };
+    let aus = "";
+    k.stdout.on("data", (d) => { aus += d; });
+    k.stderr.on("data", (d) => { aus += d; });
+    k.stdin.end();
+    k.on("exit", (code, signal) => ok({ code, signal, aus }));
+  });
+  /** Konten des eigenen Raums der Prüfung, in einem eigenen Prozess gelesen (eigene Ablage je Szenario). */
+  const kontenDesRaums = async () => {
+    const z = JSON.parse(await readFile(zustand, "utf8"));
+    const skript = `const { getStore } = await import(${JSON.stringify(path.join(WURZEL, "server/lib/ablage.mjs"))});`
+      + `const { alleKonten } = await import(${JSON.stringify(path.join(WURZEL, "server/lib/konten.mjs"))});`
+      + `const k = Object.values(await alleKonten(getStore({ name: "centric", consistency: "strong" }))).filter(Boolean);`
+      + `process.stdout.write("\\nERG " + JSON.stringify(k.filter((x) => x.bestand === ${JSON.stringify(z.eigenerRaum)}).map((x) => ({ rolle: x.rolle, gesperrt: !!x.gesperrt }))));`;
+    const aus = await new Promise((ok) => {
+      const k = spawn(process.execPath, ["--input-type=module", "-e", skript], { cwd: WURZEL,
+        env: { PATH: process.env.PATH, CENTRIC_DATEN: daten, CENTRIC_ABLAGE: "dateien", CENTRIC_PFEFFER: PFEFFER_B } });
+      let t = ""; k.stdout.on("data", (d) => { t += d; }); k.on("exit", () => ok(t));
+    });
+    return { raum: z.eigenerRaum, konten: JSON.parse(aus.split("\nERG ").pop()) };
+  };
+  const ende = async () => {
+    for (const r of gehalten) r.destroy();
+    await new Promise((ok) => vermittler.close(ok));
+    vermittler.closeAllConnections?.();
+    if (server.exitCode === null) { server.kill("SIGTERM"); await new Promise((r) => setTimeout(r, 300)); }
+    for (const d of [daten, `${daten}-zustand`, statik, zustand]) await rm(d, { recursive: true, force: true });
+  };
+  return { lauf2, kontenDesRaums, ende, pfade, log: () => log };
+}
+
+describe("W191 Korrektur: jeder Ausgang nach /einrichten sperrt den Betreiberzugang der Prüfung", () => {
+  it("Netzfehler mitten im Lauf: Zugang gesperrt, Exit ≠ 0", async () => {
+    const s = await szenario((pfad, n) => (pfad === "/api/bestand-anlegen" && n === 1 ? "kappen" : "weiter"));
+    try {
+      const r = await s.lauf2();
+      expect(r.code, r.aus).not.toBe(0);
+      expect(r.aus).toMatch(/ABBRUCH — unerwarteter Fehler/);
+      expect(r.aus).toMatch(/Betreiberzugang der Prüfung gesperrt/);
+      expect(s.pfade.filter((p) => p === "/api/zugang-sperren")).toHaveLength(1);
+      const { konten } = await s.kontenDesRaums();
+      expect(konten.filter((k) => k.rolle === "betreiber")).toHaveLength(1);
+      for (const k of konten) expect(k.gesperrt, k.rolle).toBe(true);
+    } finally { await s.ende(); }
+  }, 120000);
+
+  it("Strg-C (SIGINT) während einer Anfrage: Zugang gesperrt, Exit 130", async () => {
+    const s = await szenario((pfad, n) => (pfad === "/api/bestand-anlegen" && n === 1 ? "halten" : "weiter"));
+    try {
+      const r = await s.lauf2((kind) => kind.kill("SIGINT"));
+      expect(r.code, r.aus).toBe(130);
+      expect(r.aus).toMatch(/Betreiberzugang der Prüfung gesperrt/);
+      expect(s.pfade.filter((p) => p === "/api/zugang-sperren")).toHaveLength(1);
+      const { konten } = await s.kontenDesRaums();
+      for (const k of konten) expect(k.gesperrt, k.rolle).toBe(true);
+    } finally { await s.ende(); }
+  }, 120000);
+
+  it("Abbruch nach /einrichten ohne Sitzung (Anmeldung scheitert): ehrliche Meldung „Zugang offen, Raum …“, Exit ≠ 0", async () => {
+    const s = await szenario((pfad) => (pfad === "/api/anmelden" ? { status: 503 } : "weiter"));
+    try {
+      const r = await s.lauf2();
+      const { raum } = await s.kontenDesRaums();
+      expect(r.code, r.aus).not.toBe(0);
+      expect(r.aus).toMatch(/ABBRUCH — Anmeldung des Betreibers gescheitert/);
+      expect(r.aus).toContain(`Zugang offen — Raum ${raum} in der Betreiberkonsole sperren`);
+    } finally { await s.ende(); }
+  }, 120000);
+
+  it("Netzfehler und auch die Sperre scheitert: genau ein Versuch, keine Schleife, ehrliche Meldung, Exit ≠ 0", async () => {
+    const s = await szenario((pfad, n) => ((pfad === "/api/bestand-anlegen" && n === 1) || pfad === "/api/zugang-sperren" ? "kappen" : "weiter"));
+    try {
+      const r = await s.lauf2();
+      const { raum, konten } = await s.kontenDesRaums();
+      expect(r.code, r.aus).not.toBe(0);
+      expect(r.aus).toContain(`Zugang offen — Raum ${raum} in der Betreiberkonsole sperren`);
+      expect(s.pfade.filter((p) => p === "/api/zugang-sperren")).toHaveLength(1);
+      expect(konten.find((k) => k.rolle === "betreiber").gesperrt).toBe(false);
+    } finally { await s.ende(); }
+  }, 120000);
 });
 
 /* --------------------------- Ablaufdokument (MP) ---------------------------- */
