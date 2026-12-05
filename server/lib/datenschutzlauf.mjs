@@ -61,7 +61,7 @@ import { bereichsprotokollAnonymePseudonymisieren } from "./modulschreibwege.mjs
 import { bestandLesenStreng, bestandSchreiben, unterRaumsperre } from "./bestand.mjs";
 import { kontingent, sicherungAnlegen, betriebsSicherung, VORLAUF_DURCH, VORLAUF_TAGE } from "./sicherungen.mjs";
 import { protokoll, spurAufraeumen } from "./schutz.mjs";
-import { LOESCHREGELN, loeschtRegel, gesperrteArten, vorlaeufigeRegeln, regelStatus } from "./loeschregeln.mjs";
+import { LOESCHREGELN, loeschtRegel, gesperrteArten, vorlaeufigeRegeln, regelStatus, regelRegister } from "./loeschregeln.mjs";
 import { heuteBerlin } from "./zeiterfassung.mjs";
 import { altlinksBereinigen } from "./kalender-altlinks.mjs";
 import { testansprueche } from "./provisionierung.mjs";
@@ -169,6 +169,8 @@ export async function datenschutzLauf(store, { jetzt = new Date(), spur = true, 
     /* W200 (A-8 „Nachweis … Regel“): je Regel der Tafel Name, Kennung und Status an diesem Tag — keine Personendaten. */
     regelnStand: Object.entries(regeln || {}).map(([name, r]) => ({ name, regelId: r && r.regelId ? String(r.regelId) : null,
       status: regelStatus(r, heuteBerlin(jetzt)) })),
+    /* W205 (A-8): Laufzeitregister der Regelfreigaben (Lesemodell, loeschregeln.mjs regelRegister). */
+    regelRegister: regelRegister(regeln, heuteBerlin(jetzt)),
     feeddatenZurueckgehalten: 0, abbilderZurueckgehalten: 0,
     /* W87 F16: gesperrte Kalender-Altlinks 90 Tage nach dem Stichtag (kalender-altlinks.mjs). */
     kalenderAltlinksBereinigt: 0, kalenderAltlinksFaellig: 0, kalenderAltlinksZurueckgehalten: 0,
