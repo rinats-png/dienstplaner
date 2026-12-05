@@ -6,7 +6,8 @@
    Geschlossen: rollenName nimmt dann die Bezeichnung der Vertretung. Kennung, Rechte und Preis bleiben „betriebsrat“.
    ========================================================================== */
 import { describe, it, expect } from "vitest";
-import { rollenName, vertretungsBezeichnung, MATRIX_STD } from "../src/lib/rollen.js";
+import { rollenName, vertretungsBezeichnung, vertretungText, MATRIX_STD } from "../src/lib/rollen.js";
+import { readFileSync } from "node:fs";
 import { VERTRETUNGEN } from "../server/lib/entwurfsmodell-aktivierung.mjs";
 
 const mit = (vertretung, extra = {}) => ({ id: "m1", ...extra,
@@ -31,5 +32,28 @@ describe("A-6 Vertretungsart in der Anzeige der Rolle", () => {
   it("V3 nur die Anzeige: andere Rollen unberührt, Rechte der Rolle unverändert", () => {
     expect(rollenName(mit("personalrat"), "planer")).toBe("Planer");
     expect(MATRIX_STD.betriebsrat).toEqual(["plan.view.own", "plan.view.unit", "plan.view.all", "staff.view", "audit.view", "export.data"]);
+  });
+});
+
+describe("A-6 Rollenname in festen Texten (Koordinator 05.12.: keine Textentscheidung nötig)", () => {
+  it("V4 vertretungText ersetzt nur die Rollenformen; Sätze über alle drei Arten bleiben", () => {
+    const T = ["Auswertung (Betriebsrat)", "Pause des Betriebsrats aktiv", "Der Betriebsrat kann pausieren.", "Pausiert der Betriebsrat, bleibt es aus.",
+      "Gibt es einen Betriebsrat, Personalrat oder eine Mitarbeitervertretung?"];
+    expect(T.map((t) => vertretungText(t, mit("personalrat")))).toEqual(["Auswertung (Personalrat)", "Pause des Personalrats aktiv",
+      "Der Personalrat kann pausieren.", "Pausiert der Personalrat, bleibt es aus.", T[4]]);
+    expect(T.map((t) => vertretungText(t, mit("mav")))).toEqual(["Auswertung (Mitarbeitervertretung)", "Pause der Mitarbeitervertretung aktiv",
+      "Die Mitarbeitervertretung kann pausieren.", "Pausiert die Mitarbeitervertretung, bleibt es aus.", T[4]]);
+    expect(T.map((t) => vertretungText(t, mit("keine")))).toEqual(T);
+    expect(T.map((t) => vertretungText(t, { id: "m" }))).toEqual(T);
+    expect(vertretungText("Pause des Betriebsrats aktiv", mit("mav", { rollennamen: { betriebsrat: "MAV Nord" } })))
+      .toBe("Pause der Vertretung „MAV Nord“ aktiv");
+  });
+  it("V5 eingebunden: Navigation (App.jsx), KI-Grundlagen und KI-Steuerung nutzen vertretungText bzw. rollenName", () => {
+    const app = readFileSync(new URL("../src/App.jsx", import.meta.url), "utf8");
+    expect(app).toMatch(/vertretungText\(label, sitz\.mandant\)/);
+    const kg = readFileSync(new URL("../src/komponenten/ki-grundlagen.jsx", import.meta.url), "utf8");
+    expect(kg).toMatch(/vertretungText\(/);
+    const ks = readFileSync(new URL("../src/ansichten/ki-steuerung.jsx", import.meta.url), "utf8");
+    expect(ks).toMatch(/vertretungText\(/);
   });
 });

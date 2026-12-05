@@ -22,6 +22,7 @@
 import { useState } from "react";
 import { Card, CardHead, Pill, Btn, Schalter, Feldfehler } from "../ui/bausteine.jsx";
 import { fDatum } from "../lib/datum.js";
+import { vertretungText } from "../lib/rollen.js";
 import { planerRechte, sitzRolle } from "../lib/planer-oberflaeche.js";
 import { kiSteuerungLesen, kiSteuerungUnlesbar, KI_RECHTE } from "../../server/lib/ki-steuerung.mjs";
 
@@ -166,10 +167,11 @@ export function kiGrundlagenSperreAufheben(sitz, o = {}) {
  * Nur die Darstellung (Eigenschaften statt Zustand, ohne Browser prüfbar).
  * `bestaetigen`: null | "nein" | "aufheben" | "system-aufheben" (zweiter Schritt offen). `sperreAufheben`: Recht, die Sperre durch das System aufzuheben.
  */
-export function KiGrundlagenAnsicht({ z, steuern = false, sperreAufheben = false, demo = false, status = null, beschaeftigt = false, bestaetigen = null, protokollOffen = false,
+export function KiGrundlagenAnsicht({ z, m = null, steuern = false, sperreAufheben = false, demo = false, status = null, beschaeftigt = false, bestaetigen = null, protokollOffen = false,
   onProtokoll = () => {}, onFrage = () => {}, onHaupt = () => {}, onPauseSetzen = () => {}, onPauseAufheben = () => {}, onSystemSperreAufheben = () => {}, onBestaetigen = () => {}, onAbbrechen = () => {} }) {
   const bedienen = steuern && !z.unlesbar;
   const pausiert = z.brPauseAktiv || z.leitungPauseAktiv || z.systemSperreAktiv;
+  const vt = (t) => vertretungText(t, m);   // W203 (A-6): Rollenname der erfassten Vertretung
   const sperreBedienen = bedienen && sperreAufheben && z.systemSperreAktiv;
   const kopf = z.unlesbar ? "nicht lesbar" : pausiert ? "pausiert" : z.betriebAn && z.frage ? "eingerichtet" : "nicht eingerichtet";
   return (
@@ -209,7 +211,7 @@ export function KiGrundlagenAnsicht({ z, steuern = false, sperreAufheben = false
         <p><strong>{T.pause}: {pausiert ? "pausiert" : T.keinePause}</strong></p>
         <ul>
           <li>{z.leitungPauseUnlesbar ? T.pauseLeitungUnlesbar : z.leitungPauseAktiv ? `${T.pauseLeitung} · ${stempelText(z.leitungPauseZeit)}` : `Pause der Leitung: keine`}</li>
-          <li>{z.brPauseUnlesbar ? T.pauseBetriebsratUnlesbar : z.brPauseAktiv ? T.pauseBetriebsrat : "Pause des Betriebsrats: keine"}</li>
+          <li>{vt(z.brPauseUnlesbar ? T.pauseBetriebsratUnlesbar : z.brPauseAktiv ? T.pauseBetriebsrat : "Pause des Betriebsrats: keine")}</li>
           {z.systemSperreAktiv && <li>{T.systemSperre}</li>}
         </ul>
         {z.systemSperreAktiv && <p>{T.systemSperreHinweis}</p>}
@@ -223,7 +225,7 @@ export function KiGrundlagenAnsicht({ z, steuern = false, sperreAufheben = false
             </p>
           </div>)}
         <p>{T.pauseHinweis}</p>
-        {z.brPauseAktiv && <p>{T.pauseBetriebsratHinweis}</p>}
+        {z.brPauseAktiv && <p>{vt(T.pauseBetriebsratHinweis)}</p>}
         {bedienen && !z.leitungPauseAktiv && <p><Btn disabled={beschaeftigt} onClick={onPauseSetzen}>{T.pauseSetzen}</Btn></p>}
         {bedienen && z.leitungPauseAktiv && bestaetigen !== "aufheben" && <p><Btn disabled={beschaeftigt} onClick={onPauseAufheben}>{T.pauseAufheben}</Btn></p>}
         {bedienen && z.leitungPauseAktiv && bestaetigen === "aufheben" && (
@@ -243,7 +245,7 @@ export function KiGrundlagenAnsicht({ z, steuern = false, sperreAufheben = false
           <p>{T.protokollHinweis}</p>
           {z.protokoll.length === 0 ? <p>{T.protokollLeer}</p> : (
             <ol aria-label={T.protokoll}>
-              {z.protokoll.map((x, i) => <li key={i}>{x.datum}: {x.text} ({x.rolle})</li>)}
+              {z.protokoll.map((x, i) => <li key={i}>{x.datum}: {vt(x.text)} {vt(`(${x.rolle})`)}</li>)}
             </ol>)}
         </div>}
       </section>
@@ -300,7 +302,7 @@ export function KiGrundlagen({ sitz, akt, demo = false }) {
     setBeschaeftigt(true);
     try { setStatus(await akt.setzeKiGrundsteuerung(senden)); } catch { setStatus({ ok: false, text: "Die Änderung konnte nicht gespeichert werden." }); } finally { setBeschaeftigt(false); }
   };
-  return <KiGrundlagenAnsicht z={z} steuern={steuern} sperreAufheben={steuern && kiGrundlagenSperreAufheben(sitz, { demo })} demo={demo || sitz.demo === true} status={status} beschaeftigt={beschaeftigt} bestaetigen={bestaetigen}
+  return <KiGrundlagenAnsicht z={z} m={sitz.mandant || null} steuern={steuern} sperreAufheben={steuern && kiGrundlagenSperreAufheben(sitz, { demo })} demo={demo || sitz.demo === true} status={status} beschaeftigt={beschaeftigt} bestaetigen={bestaetigen}
     protokollOffen={protokollOffen} onProtokoll={() => setProtokollOffen((o) => !o)}
     onFrage={(a) => schritt(a === "nein" ? "frage-nein" : "frage-ja")}
     onHaupt={(an) => schritt(an ? "haupt-an" : "haupt-aus")}

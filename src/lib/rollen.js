@@ -78,6 +78,23 @@ export function rollenName(m, id) {
    Mitbestimmungsnachweis des Betriebs (server/lib/entwurfsmodell-aktivierung.mjs, VERTRETUNGEN). Ohne eigenen Namen heißt
    die lesende Vertretungsrolle danach — nur die Anzeige; Kennung „betriebsrat“, Rechte und Preis bleiben. */
 const VERTRETUNG_BEZEICHNUNG = Object.freeze({ betriebsrat: "Betriebsrat", personalrat: "Personalrat", mav: "Mitarbeitervertretung" });
+/* W203 (Koordinator 05.12.): Feste Texte, in denen „Betriebsrat“ nur der Rollenname ist, folgen rollenName — ersetzt werden
+   allein die Rollenformen (Klammer, Genitiv, mit Artikel); Sätze über alle drei Arten („einen Betriebsrat, Personalrat …“)
+   bleiben unberührt. Ein eigener Name des Betriebs steht als „Vertretung „Name““, weil sein Geschlecht unbekannt ist. */
+const FORMEN = Object.freeze({
+  Betriebsrat: { gen: "des Betriebsrats", nom: "der Betriebsrat" },
+  Personalrat: { gen: "des Personalrats", nom: "der Personalrat" },
+  Mitarbeitervertretung: { gen: "der Mitarbeitervertretung", nom: "die Mitarbeitervertretung" },
+});
+/** Text mit dem Rollennamen der Vertretung dieses Betriebs. @param {string} text @param {any} m @returns {string} */
+export function vertretungText(text, m) {
+  const name = rollenName(m, "betriebsrat");
+  if (typeof text !== "string" || name === "Betriebsrat") return text;
+  const f = Object.hasOwn(FORMEN, name) ? FORMEN[name] : { gen: `der Vertretung „${name}“`, nom: `die Vertretung „${name}“` };
+  const gross = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+  return text.replaceAll("(Betriebsrat)", `(${name})`).replaceAll("des Betriebsrats", f.gen)
+    .replaceAll("Der Betriebsrat", gross(f.nom)).replaceAll("der Betriebsrat", f.nom);
+}
 /** Bezeichnung der erfassten Vertretung des Betriebs, sonst null (kein Nachweis, „keine“, unbekannt). */
 export function vertretungsBezeichnung(m) {
   const e = m && m.einstellungen && typeof m.einstellungen === "object" ? m.einstellungen.mitbestimmungsnachweis : null;

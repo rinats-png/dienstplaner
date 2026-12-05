@@ -226,7 +226,7 @@ import { Adressaenderungen } from "./ansichten/adressaenderungen.jsx";
 import { JugendschutzSchalter } from "./ansichten/jugendschutz-schalter.jsx";
 import { GeoSchalter } from "./ansichten/geo-schalter.jsx";
 import { darf } from "./lib/berechtigung.js";
-import { ROLLEN, rolle, mehrzahl, ROLLEN_VORGABE, rollenName, RECHTE_GRUPPEN, ALLE_RECHTE, FESTE_RECHTE, rechteDerRolle } from "./lib/rollen.js";
+import { ROLLEN, rolle, mehrzahl, ROLLEN_VORGABE, rollenName, vertretungText, RECHTE_GRUPPEN, ALLE_RECHTE, FESTE_RECHTE, rechteDerRolle } from "./lib/rollen.js";
 import { urlaubshinweiseFaellig, urlaubshinweisAblauf, zustellungAusstehend } from "./lib/zustellung.js";
 import { ResturlaubBand, ResturlaubSchalter } from "./ansichten/resturlaub-hinweise.jsx";
 import { abbildVon, schreibAbbild, urlaubshinweiseAnwenden, automatikKonfliktLoesen, migrationZurueckschreiben,
@@ -1746,9 +1746,11 @@ function AppInnen() {
 
   const istBetreiber = sitz.rolle === "betreiber";
   const erlaubt = ([, , recht]) => ansichtErlaubt(sitz, recht);
-  const nav = istBetreiber ? NAV_BETREIBER : NAV_KUNDE.filter(erlaubt);
+  /* W203 (A-6): „Auswertung (Betriebsrat)“ heißt nach der erfassten Vertretung (rollenName). */
+  const navName = ([id, label, recht]) => [id, vertretungText(label, sitz.mandant), recht];
+  const nav = istBetreiber ? NAV_BETREIBER : NAV_KUNDE.filter(erlaubt).map(navName);
   const bereiche = istBetreiber ? [] : BEREICHE
-    .map((b) => ({ ...b, views: b.views.filter(erlaubt) })).filter((b) => b.views.length);
+    .map((b) => ({ ...b, views: b.views.filter(erlaubt).map(navName) })).filter((b) => b.views.length);
   const aktiveView = nav.some(([id]) => id === view) ? view : nav[0][0];
   const aktBereich = bereiche.find((b) => b.views.some(([id]) => id === aktiveView)) || bereiche[0];
   const r = istBetreiber ? ROLLEN[0] : rolle(sitz.person.rolle);
