@@ -66,7 +66,7 @@ Server: `server/lib/dienstart-archiv.mjs`. Durchsetzung in `server/funktionen/da
   - Archivieren, solange die Dienstart in der Schichtfolge steht oder ab heute eingeteilt ist („Erst umplanen, dann archivieren“).
   - Eine neue oder geänderte Einteilung mit einer archivierten Dienstart.
   - Eine Schichtfolge mit einer archivierten Dienstart.
-  - Archivieren, solange ein Schichtmodell (IMP-6) oder eine seiner Fassungen die Dienstart nennt; die Absage nennt die Modelle (`modelle`: Kennung und Name). Ebenso kann ein Modell bzw. eine Fassung keine archivierte Dienstart neu aufnehmen. Die Modelle liest `schichtzuordnung.mjs` (`modelleMitDienstartBetrieb`).
+  - Archivieren, solange ein Schichtmodell (IMP-6) die Dienstart mit Wirkung heute oder künftig nennt (die heute geltende Folge, also die letzte Fassung mit `gueltigAb` ≤ heute oder sonst die Grundfassung, und jede künftige Fassung). Abgelöste Fassungen und eine abgelöste Grundfassung sperren nicht; sie behalten den Bezug; die Absage nennt die Modelle (`modelle`: Kennung und Name). Ebenso kann ein Modell bzw. eine Fassung keine archivierte Dienstart neu aufnehmen. Die Modelle liest `schichtzuordnung.mjs` (`modelleMitDienstartBetrieb`).
 - **Unverändert:** bestehende Einteilungen, Auswertungen, Abrechnung und Export. Die Dienstart bleibt mit allen Angaben gespeichert.
 - **`DIENSTART_VERWENDET`:** Sind nur noch vergangene Bezüge da, verweist die Absage auf das Archivieren (Text, `archivierbar: true`).
 - **Oberfläche:**

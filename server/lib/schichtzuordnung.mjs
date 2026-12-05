@@ -32,7 +32,7 @@
 import { einheitAm, einheitDienst, imDienst, schichtmodellLageAm, schichtmodellStichtag, geschuetzteMonate, wirkungsbeginnBetrieb } from "./fachpruefung.mjs";
 import { abgeschlosseneMonate, monatText } from "./monatsabschluss.mjs";
 import { BETRIEB_MODELL, ZUORDNUNG_FELD, MODELLE_FELD, gueltigesDatum, plusTage, modellVerzeichnis, IMPLIZIT, zuordnungenVon,
-  anzuwendendesModell, modellLage, zwischen, FASSUNGEN_FELD, MONATSERSTER } from "./schichtmodell-kern.mjs";
+  anzuwendendesModell, modellLage, zwischen, FASSUNGEN_FELD, MONATSERSTER, fassungenVon } from "./schichtmodell-kern.mjs";
 
 /** Stabile Codes der inhaltlichen Absagen (403) des Schreibwegs: SCHICHTMODELL_<Code der Prüfung>, etwa
     SCHICHTMODELL_UEBERSCHNEIDUNG, SCHICHTMODELL_RUECKWIRKEND, SCHICHTMODELL_DIENSTART_VERWENDET. Die Oberfläche
@@ -900,14 +900,23 @@ export function schichtzuordnungProtokollZeilen(altB, neuB) {
 }
 
 /**
- * W189 (F31 a): die Schichtmodelle eines Betriebs, deren Folge oder eine Fassung die Dienstart nennt (für die Sperre des
- * Archivierens, lib/dienstart-archiv.mjs). Nur Kennung und Name.
- * @param {any} m Betrieb @param {string} dienstId @returns {{ id: string, name: string }[]}
+ * W189 (F31 a): die Schichtmodelle eines Betriebs, deren Folge mit Wirkung HEUTE ODER KÜNFTIG die Dienstart nennt (für die
+ * Sperre des Archivierens, lib/dienstart-archiv.mjs). Gezählt werden die heute geltende Folge (letzte Fassung mit
+ * gueltigAb ≤ heute, sonst die Grundfassung) und jede Fassung mit gueltigAb > heute. Abgelöste Fassungen und eine
+ * abgelöste Grundfassung sperren nicht — sie behalten den Bezug für die Historie. Nur Kennung und Name.
+ * Ohne `heute` zählt jede Folge (fail-closed).
+ * @param {any} m Betrieb @param {string} dienstId @param {string} [heute] @returns {{ id: string, name: string }[]}
  */
-export function modelleMitDienstartBetrieb(m, dienstId) {
-  const fassungen = istObjekt(m && m[FASSUNGEN_FELD]) ? m[FASSUNGEN_FELD] : {};
+export function modelleMitDienstartBetrieb(m, dienstId, heute) {
   const id = String(dienstId);
-  return [...modellVerzeichnis(m).values()].filter((x) => x.tage.map(String).includes(id)
-    || (Array.isArray(fassungen[x.id]) ? fassungen[x.id] : []).some((f) => istObjekt(f) && Array.isArray(f.tage) && f.tage.map(String).includes(id)))
-    .map((x) => ({ id: x.id, name: typeof x.name === "string" && x.name ? x.name : x.id }));
+  const nennt = (tage) => Array.isArray(tage) && tage.map(String).includes(id);
+  const roh = istObjekt(m && m[FASSUNGEN_FELD]) ? m[FASSUNGEN_FELD] : {};
+  return [...modellVerzeichnis(m).values()].filter((x) => {
+    if (typeof heute !== "string" || !gueltigesDatum(heute))
+      return nennt(x.tage) || (Array.isArray(roh[x.id]) ? roh[x.id] : []).some((f) => istObjekt(f) && nennt(f.tage));
+    const liste = fassungenVon(m, x.id);
+    const bisHeute = liste.filter((f) => f.gueltigAb <= heute);
+    const geltend = bisHeute.length ? bisHeute[bisHeute.length - 1].tage : x.tage;
+    return nennt(geltend) || liste.some((f) => f.gueltigAb > heute && nennt(f.tage));
+  }).map((x) => ({ id: x.id, name: typeof x.name === "string" && x.name ? x.name : x.id }));
 }

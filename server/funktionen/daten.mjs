@@ -2351,7 +2351,7 @@ async function behandeln(req, context, ctx) {
             text: "Dienstarten archivieren oder reaktivieren dürfen nur Leitung und Planung." }, 403);
         }
         archivAngleichen(zuSchreiben, jetzt ? jetzt.bestand : null, { am: new Date().toISOString(), von: s.person ?? null });
-        const arS = archivFehler(zuSchreiben, jetzt ? jetzt.bestand : null, heuteBerlin(), { modelleMit: modelleMitDienstartBetrieb });
+        const arS = archivFehler(zuSchreiben, jetzt ? jetzt.bestand : null, heuteBerlin(), { modelleMit: (x, id) => modelleMitDienstartBetrieb(x, id, heuteBerlin()) });
         if (arS) {
           await protokoll("schreiben", ks, "abgewiesen", `Dienstart archiviert: ${arS.code}`, wer);
           return antwort({ fehler: "Die Dienstart ist archiviert.", code: arS.code, text: arS.grund,

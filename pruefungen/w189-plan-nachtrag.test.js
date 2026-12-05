@@ -394,3 +394,25 @@ describe("W189 (a): Archivieren gesperrt, solange ein Schichtmodell die Dienstar
       .toMatchObject({ code: "DIENSTART_ARCHIVIERT" });
   });
 });
+
+describe("W189 (a): nur Modelle bzw. Fassungen mit Wirkung heute oder künftig sperren das Archivieren", () => {
+  it("abgelöste Grundfassung und abgelöste Fassung sperren nicht; geltende und künftige Fassung sperren", async () => {
+    const { archivFehler: roh } = await import("../server/lib/dienstart-archiv.mjs");
+    const { modelleMitDienstartBetrieb } = await import("../server/lib/schichtzuordnung.mjs");
+    const archivFehler = (b, v) => roh(b, v, HEUTE, { modelleMit: (x, id) => modelleMitDienstartBetrieb(x, id, HEUTE) });
+    const ersterDiesMonat = `${HEUTE.slice(0, 7)}-01`;
+    const naechster = (() => { const d = new Date(`${ersterDiesMonat}T12:00:00Z`); d.setUTCMonth(d.getUTCMonth() + 1); return d.toISOString().slice(0, 10); })();
+    const basis = (fassungen) => ({ id: "m1", dienstarten: [{ id: "F", name: "Früh" }, { id: "A", name: "Alt" }, { id: "N", name: "Nacht" }],
+      zyklus: { tage: ["-"] }, abweichungen: {},
+      schichtmodelle: [{ id: "tag", name: "Tagmodell", tage: ["A", "-"], version: 1 }], schichtmodellFassungen: { tag: fassungen } });
+    const arch = (m, id) => ({ ...kopie(m), dienstarten: m.dienstarten.map((d) => (d.id === id ? { ...d, archiviert: true } : d)) });
+    /* Grundfassung „A“ abgelöst durch eine Fassung ab 2026-01-01 mit „F“; die ist abgelöst durch eine ab diesem Monat mit „N“. */
+    const m = basis([{ gueltigAb: "2026-01-01", tage: ["F", "-"] }, { gueltigAb: ersterDiesMonat, tage: ["N", "-"] }]);
+    expect(archivFehler({ mandanten: [arch(m, "A")] }, { mandanten: [m] }), "abgelöste Grundfassung").toBeNull();
+    expect(archivFehler({ mandanten: [arch(m, "F")] }, { mandanten: [m] }), "abgelöste Fassung").toBeNull();
+    expect(archivFehler({ mandanten: [arch(m, "N")] }, { mandanten: [m] }), "geltende Fassung").toMatchObject({ code: "DIENSTART_ARCHIVIERT" });
+    const k = basis([{ gueltigAb: naechster, tage: ["F", "-"] }]);
+    expect(archivFehler({ mandanten: [arch(k, "F")] }, { mandanten: [k] }), "künftige Fassung").toMatchObject({ code: "DIENSTART_ARCHIVIERT" });
+    expect(archivFehler({ mandanten: [arch(k, "A")] }, { mandanten: [k] }), "Grundfassung gilt heute noch").toMatchObject({ code: "DIENSTART_ARCHIVIERT" });
+  });
+});
