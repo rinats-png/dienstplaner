@@ -31,6 +31,7 @@ import { regelStufe, stufenIn, ladeBasisFixture, abgleichMitFixture, gitGegenpro
 import { ohneW110Kopfband } from "./w110-nachtrag.mjs";   // W110 Kopfband (Koordinator 04.12.): gestalt/stil.js +12 Zeilen, Kommentar dort
 import { ohneW136Lasttext } from "./w136-nachtrag.mjs";   // W136 c′ (Koordinator 05.12.): mobil.jsx Lasttext, 3 Stellen, Kommentar dort
 import { ohneW161Entwurf } from "./w161-nachtrag.mjs";   // W161 (Koordinator 05.12., zu W160 B2): mobil.jsx Monatskachel „noch nicht veröffentlicht“, 1 Stelle, Kommentar dort
+import { ohneW162NurFrei } from "./w162-nachtrag.mjs";   // W162 (Koordinator 05.12., Folge aus W161): mobil.jsx Liste „Nur frei“ ohne Absturz, 3 Stellen, Kommentar dort
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const lies = (d) => readFileSync(path.join(WURZEL, d), "utf8").replace(/\r\n/g, "\n");
@@ -328,7 +329,7 @@ const NACHTRAG_W38_PLAN = [
 function rueckgerechnetMobil() {
   const stellen = TELEFON_ZUORDNUNG[MOBIL];
   let i = 0;
-  let roh = ohneW136Lasttext(MOBIL, ohneW161Entwurf(MOBIL, lies(MOBIL)));   // W161 zuerst, dann W136 c′ (jüngste Änderungen zuerst zurückgenommen)
+  let roh = ohneW136Lasttext(MOBIL, ohneW161Entwurf(MOBIL, ohneW162NurFrei(MOBIL, lies(MOBIL))));   // W162, dann W161, dann W136 c′ (jüngste Änderungen zuerst zurückgenommen)
   for (const [neu, alt] of [...NACHTRAG_W38_HEUTE, ...NACHTRAG_W38_PLAN]) {
     if (roh.split(neu).length !== 2) throw new Error("Nachtrag W38 nicht genau einmal: " + neu.slice(0, 60));
     roh = roh.replace(neu, () => alt);

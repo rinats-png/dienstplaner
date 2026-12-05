@@ -281,7 +281,7 @@ export function MPlan({ sitz, akt, oeffnen }) {
     .filter((x) => {
       const da = x.t.dienstId && map[x.t.dienstId];
       if (schnell === "dienst") return !!x.t.dienstId;
-      if (schnell === "frei") return !x.t.dienstId;
+      if (schnell === "frei") return !x.t.dienstId && x.t.quelle !== "entwurf";
       if (schnell === "nacht") return da && nachtAnteil(da, m.einstellungen) >= nachtschwelle(m.einstellungen);
       if (schnell === "we") return dow(x.d) >= 5;
       return x.t.dienstId || x.t.abwesenheit;
@@ -349,9 +349,9 @@ export function MPlan({ sitz, akt, oeffnen }) {
                   background: da ? lesbar(da.farbe, 3) : t.abwesenheit ? lesbar(abwArt(t.abwesenheit.art).farbe, 3) : "transparent" }} />
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontSize: 16.5, fontWeight: 600, letterSpacing: "-.015em" }}>
-                    {da ? da.name : abwArt(t.abwesenheit.art).label}</div>
+                    {da ? da.name : t.abwesenheit ? abwArt(t.abwesenheit.art).label : t.quelle === "entwurf" ? "noch nicht veröffentlicht" : "frei"}</div>
                   <div style={{ fontSize: 14, color: C.dim, marginTop: 3, ...NUM }}>
-                    {da ? `${da.start} – ${da.ende} · ${n1(dauer(da))} h` : `bis ${fDatum(t.abwesenheit.bis)}`}
+                    {da ? `${da.start} – ${da.ende} · ${n1(dauer(da))} h` : t.abwesenheit ? `bis ${fDatum(t.abwesenheit.bis)}` : ""}
                   </div>
                   {da && da.ort && <div style={{ fontSize: 12.5, color: C.dimmer, marginTop: 2 }}>{da.ort}</div>}
                   {da && festEingeplant(m, ich.id, d) && <MFest />}
