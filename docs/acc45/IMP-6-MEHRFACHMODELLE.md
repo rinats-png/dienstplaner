@@ -115,6 +115,24 @@ gibt die Definition der Modelle der eigenen Zuordnungen mit (`schichtmodelle`: K
 aus dem Personendatensatz; unbekannt: weggelassen). Die Auskunft durch die Leitung bleibt beim gespeicherten Datensatz.
 Prüfung: `pruefungen/imp6-planwirkung.test.js` Q7.
 
+**Auskunft und Fassungen (W202, 05.12.2026, nur geprüft, nicht gebaut):** Seit P2-24 (b) kann ein Modell Fassungen mit
+Gültigkeitsbeginn tragen (`schichtmodellFassungen` auf Betriebsebene, Pflege in `src/ansichten/schichtmodelle.jsx`). Die
+Selbstauskunft (`auskunft.mjs`, `schichtmodelleDerPerson`) gibt heute nur die Grundfassung der eigenen Modelle aus
+(`MODELL_FELDER_EIGEN`: Kennung, Name, Zyklustage), keine Fassung. Befund:
+- Mit Planwirkung (`CENTRIC_SCHICHTMODELL_WIRKUNG` samt Stichtag) bestimmt ab `gueltigAb` die Fassung den Dienst der Person
+  (`fachpruefung.mjs` über `modellTageAm`). Die Auskunft zeigte dann eine Folge, die nicht mehr gilt. Nach dem Maßstab von
+  Variante C („ohne sie ist die Zuordnung nicht verständlich“) gehören die Fassungen der eigenen Modelle dazu.
+- Ohne Planwirkung (heute, Vorgabe aus) wirken Fassungen nicht auf den Plan der Person; die Lücke ist dann nur eine der
+  Vollständigkeit der Modelldefinition, keine falsche Angabe über ihre Dienste.
+- Personenbezug: Fassungen sind Betriebskonfiguration; personenbezogen sind nur die Stempel (`geaendertVon` = handelnde
+  Person der Leitung/Planung). Sie gehörten nicht in die Auskunft der Beschäftigten (wie `geaendertVonRolle` bei P2-25).
+- Spannung zur Sicht: `sicht.mjs` gibt Beschäftigten die Fassungen nicht (vorläufig, `[WEG, WEG]`). Eine Auskunft mit
+  Fassungen ginge weiter als die Lesesicht; das ist bei Art. 15 zulässig, sollte aber bewusst entschieden werden.
+Empfehlung (Betreiberentscheidung nötig, Kategorie C): vor dem Einschalten der Planwirkung die Fassungen der Modelle der
+eigenen Zuordnungen in die Selbstauskunft aufnehmen (nur `gueltigAb` und `tage`, ohne Stempel), gleich für die Auskunft
+durch die Leitung. Aufwand klein (eine Funktion in `auskunft.mjs`, eine Prüfung in `imp6-planwirkung` Q7). Ohne Entscheidung
+bleibt die Auskunft wie heute; solange die Planwirkung aus ist, entsteht keine falsche Angabe.
+
 **Stichtag (P2-27, Betreiberentscheidung 2026-11-25: Variante B, gebaut 2026-12-03, `w2/server`):** `CENTRIC_SCHICHTMODELL_WIRKUNG_AB`
 (JJJJ-MM-TT, `server/lib/schalter.mjs`). Ohne gültigen Stichtag wirkt `CENTRIC_SCHICHTMODELL_WIRKUNG=true` nicht
 (`schichtmodellWirkungWirksam`, fail-closed; Warnung in `/einrichten/umgebung`). Die Planrechnung fragt je Tag
