@@ -2,7 +2,10 @@
    W200: Lücken aus dem Abschlussabgleich (Entscheidung 03.12.2026, docs/acc45/ABSCHLUSS-ABGLEICH.md, Abschnitt
    „Offene Lücken nach Wirkung“). Je Lücke ein Block.
    ========================================================================== */
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { mkdtemp, rm, readFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { LOESCHREGELN, regelStatus, vorlaeufigeRegeln, gesperrteArten } from "../server/lib/loeschregeln.mjs";
 import { LOHNUNTERLAGEN_AUFBEWAHRUNG, UEBERGABEN_AUFBEWAHRUNG, vorschau, raeumen } from "../server/lib/aufbewahrung.mjs";
 
@@ -64,5 +67,43 @@ describe("Lücke 2: Übergaben und Dienstbuch mit eigener Regel", () => {
     const g = raeumen(betrieb(), HEUTE, { regeln: { uebergaben: GEPRUEFT }, gesperrt: new Set(["plan"]) });
     expect(g.mandant.uebergaben).toHaveLength(3);
     expect(g.mandant.dienstbuch).toHaveLength(2);
+  });
+});
+
+/* A-8 „Jeder Löschlauf mit Nachweis (Zeit, Regel, Anzahl, Ergebnis, Fehler) ohne Personendaten“ (Entscheidung Z. 43):
+   Der Nachweis nennt je Regel Kennung und Status; Zurückgehaltenes aus Übergaben/Dienstbuch steht je Betrieb darin. */
+describe("Lücke 3: Regel im Nachweis des Löschlaufs", () => {
+  let wurzel, laden, B, D;
+  const umgebung = {};
+  beforeAll(async () => {
+    for (const k of ["CENTRIC_DATEN", "CENTRIC_ABLAGE", "CENTRIC_PFEFFER"]) umgebung[k] = process.env[k];
+    wurzel = await mkdtemp(path.join(tmpdir(), "centric-w200-"));
+    process.env.CENTRIC_DATEN = wurzel;
+    process.env.CENTRIC_ABLAGE = "dateien";
+    process.env.CENTRIC_PFEFFER = "pfeffer-w200-nur-zum-pruefen-0123456789";
+    const { getStore } = await import("../server/lib/ablage.mjs");
+    laden = () => getStore({ name: "centric", consistency: "strong" });
+    B = await import("../server/lib/bestand.mjs");
+    D = await import("../server/lib/datenschutzlauf.mjs");
+  }, 60000);
+  afterAll(async () => {
+    for (const [k, v] of Object.entries(umgebung)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+    if (wurzel) await rm(wurzel, { recursive: true, force: true });
+  });
+  it("Vermerk: je Regel Name, Kennung, Status — ohne Personendaten; Übergaben zurückgehalten je Betrieb", async () => {
+    const m = { id: "m1", name: "Haus", personen: [{ id: "p1", vorname: "Anna", nachname: "Muster" }], abweichungen: {}, aenderungen: [],
+      abwesenheiten: [], uebergaben: [{ id: "u1", datum: "2020-01-02", lage: "Anna Muster krank (erfunden)" }], dienstbuch: [] };
+    await B.bestandSchreiben(laden(), "w200-r", { version: 9, mandanten: [m] }, { durch: "Pruefung" });
+    const v = await D.datenschutzLauf(laden(), { jetzt: new Date("2026-12-05T03:00:00Z"), spur: false, modus: "an" });
+    expect(v.regelnStand).toEqual(Object.keys(LOESCHREGELN).map((name) => ({ name, regelId: LOESCHREGELN[name].regelId,
+      status: regelStatus(LOESCHREGELN[name], "2026-12-05") })));
+    expect(v.regelnStand.find((r) => r.name === "uebergaben")).toEqual({ name: "uebergaben", regelId: "AUFB-UEBERGABE-01", status: "vorlaeufig" });
+    expect(v.zurueckgehalten).toEqual(expect.arrayContaining([{ raum: "w200-r", betrieb: "m1", uebergaben: 1 }]));
+    expect(JSON.stringify(v)).not.toMatch(/Muster|Anna/);
+    expect((await B.bestandLesenStreng(laden(), "w200-r")).bestand.mandanten[0].uebergaben).toHaveLength(1);
+  });
+  it("die Zeile im Serverprotokoll nennt die vorläufigen Regeln", async () => {
+    const q = await readFile(new URL("../server.mjs", import.meta.url), "utf8");
+    expect(q).toMatch(/Regeln vorläufig: \$\{d\.regelnVorlaeufig\.join\(", "\) \|\| "keine"\}/);
   });
 });
