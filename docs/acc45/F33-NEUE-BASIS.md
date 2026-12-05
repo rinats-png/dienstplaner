@@ -18,26 +18,34 @@ Vorgeschichte: `VERGLEICH-2026-12-05.md` mit W159/W160 (Einordnung der 137 Blöc
 ## Ergebnis in Kürze
 
 - **B1 und B2 sind behoben**, mit Commit und Test belegt (siehe unten).
-- **Reproduzierbar:** Zwei Läufe auf 0bd4be6b (mit B3/H1) ergeben ein byte-gleiches `stand.json` (SHA-256
-  `fe2d1f12…`). Die ersten zwei Läufe auf a5cf5365 (vor B3/H1) waren ebenfalls byte-gleich (`757b5246…`).
-- **Gegen die alte Basis:** 177 geprüft, 137 mit Unterschieden. Das sind dieselben 137 Blöcke wie in W160, W180 und W182.
-  Seit W182 haben sich genau zwei Blöcke geändert, beide bewusst (W189 F31 a, W192 F8).
-- **Einordnung:** Alle 137 Blöcke sind eingeordnet.
-  - 135 sind bewusst oder reine Daten-/Zahlenfolgen bewusster Regeln.
+- **Reproduzierbar:** Zwei Läufe auf 7772dbf2 (mit B3/H1 und B4/„ALLE“) ergeben ein byte-gleiches `stand.json`
+  (SHA-256 `74286624…`, Läufe 5 und 6). Die Läufe 1/2 (a5cf5365, `757b5246…`) und 3/4 (0bd4be6b, `fe2d1f12…`) waren
+  ebenfalls je byte-gleich.
+- **Gegen die alte Basis:** 171 geprüft, 131 mit Unterschieden. Bis Lauf 4 waren es 177/137, dieselben Blöcke wie in
+  W160, W180 und W182. Mit B4 entfallen sechs Betriebsratsblätter, die nur die von selbst gestartete Tour waren
+  (siehe „Befund B4“). Seit W182 haben sich sonst genau zwei Blöcke geändert, beide bewusst (W189 F31 a, W192 F8).
+- **Einordnung:** Alle 131 Blöcke sind eingeordnet.
+  - 129 sind bewusst; darunter 31 Blöcke ohne neue Fachaussage (neue oder umbenannte Blattschlüssel, Gruppenzeile,
+    Zahlen, Schritt 3). Nur einer davon ist ein reiner Zahlenblock.
   - 1 ist eine Basislücke (Betreiber „Demozugänge“).
   - **1 war ein neuer Befund B3** (`betriebsrat jahr`, unbewusst, siehe unten). W160 hatte ihn als „gewollt“ geführt.
     B3 ist behoben (0bd4be6b, Regel F26); der Block ist jetzt bewusst.
+  - **Befund B4** (Tour beim BR-Code ohne Person, unbewusst) und **„ALLE“** (betriebsweite Einräumung) sind behoben
+    (7772dbf2), siehe unten.
 - **Funktionen:** Keine Funktion ist weggefallen (nach B3). Was fehlt, ist umbenannt, verlegt oder eine beschlossene
   Rechte-Einschränkung.
 - **Rechte:** Keine Abweichung gibt einer Rolle mehr Daten. Keine Rolle sieht eine Person, die sie in der alten Basis
   nicht sah. Neue Inhalte sind Aggregate, eigene Daten oder Texte.
 - **Dateien:**
-  - Neue Basis: `pruefungen/basis/vergleich-2026-12-05.json`, byte-gleich mit dem Stand der beiden Läufe auf
-    0bd4be6b. Sie ersetzt vor dem Umschalten den ersten Kandidaten (757b5246…, enthielt B3).
+  - Neue Basis: `pruefungen/basis/vergleich-2026-12-05.json`, byte-gleich mit dem Stand der Läufe 5 und 6 auf
+    7772dbf2. Sie ersetzt vor dem Umschalten die Kandidaten `757b5246…` (enthielt B3) und `fe2d1f12…` (enthielt B4).
   - Alte Basis: `pruefungen/basis/vergleich.json`, unverändert (SHA-256 `f349d4dd…`, vom Test gepinnt).
   - Der Vergleich nutzt weiter die alte Basis.
-  - Der Umschalt-Commit liegt getrennt auf `w197/f33-umschalten` (11dba3e1, Kopf da9f6683 mit dem neuen Kandidaten)
-    und ist nicht integriert.
+  - Der Umschalt-Commit liegt getrennt auf `w197/f33-umschalten` (11dba3e1; der Zweig ist auf den neuen Kandidaten
+    nachgezogen) und ist nicht integriert.
+- **Grenze:** Die Basis erfasst die Rollen Leitung, Betriebsrat (Code ohne Person, ohne Einheit), Mitarbeiter und
+  Betreiber. Sie deckt **nicht** ab: Schichtverantwortung, Planung und den Betriebsrat mit Person oder mit eingeräumter
+  Einheit bzw. „ALLE“. Diese Fälle prüfen nur die Einzeltests (w171, w186, w197-b3, w197-b4-alle).
 - **Vor dem Umschalten offen:**
   - Die unabhängige abschließende Prüfung.
   - Die Freigabe.
@@ -70,15 +78,28 @@ Befehl, je Lauf in einem leeren Ordner:
 | 2 | a5cf5365, vor B3/H1 | sauber | v24.23.0 | 359 s | 757b5246d3b40f5572cf69454f02cf1860ac01d5035feb8090b854e825cb813b |
 | 3 | 0bd4be6b (mit B3/H1) | sauber | v24.23.0 | 356 s | fe2d1f1284e9e134fd24d37effed15e6cd9ac391d7c25bad894c92b77ea0ac34 |
 | 4 | 0bd4be6b | sauber | v24.23.0 | 358 s | fe2d1f1284e9e134fd24d37effed15e6cd9ac391d7c25bad894c92b77ea0ac34 |
+| 5 | 7772dbf2 (mit B4/„ALLE“) | sauber | v24.23.0 | 327 s | 74286624a02965a2372700eef44755c781e586ee541aeca5d06f44729d8043c4 |
+| 6 | 7772dbf2 | sauber | v24.23.0 | 319 s | 74286624a02965a2372700eef44755c781e586ee541aeca5d06f44729d8043c4 |
 
-Lauf 3 und 4 sind die Grundlage der neuen Basis. Gegenüber Lauf 1/2 unterscheiden sie sich in genau drei Blöcken:
+Lauf 5 und 6 sind die Grundlage der neuen Basis. Gegenüber Lauf 3/4 unterscheiden sie sich nur beim Betriebsrat:
+- `einstellungen`: statt des Schalters „Tour beim Anmelden“ und des Satzes „Solange die Tour nicht abgeschlossen ist,
+  startet sie beim Öffnen von selbst.“ steht `TOUR_OHNE_PERSON_TEXT` („Dein Zugang ist keiner Person zugeordnet. Die
+  Tour startet deshalb nicht von selbst; mit „Starten“ läuft sie jederzeit für diese Sitzung.“) (B4);
+- sechs Blätter mit dem Titel „Geführte Tour“ entfallen: `hilfe›Handbuch …`, `hilfe›Wie melde ich mich krank? …`,
+  `pruef›Abwesenheit`, `start›Wunschdienste …`, `suche›Krankmeldung`, `suche›Schichtplanung einrichten`. Das waren keine
+  Dialoge, sondern die von selbst gestartete Tour, die der Lauf unter dem Schlüssel des jeweils geklickten Knopfs
+  erfasste (B4).
+
+„ALLE“ ändert keinen Block, weil der Lauf den Betriebsrat nur ohne Einheit erfasst (siehe „Grenze“).
+
+Lauf 3 und 4 unterschieden sich von Lauf 1/2 in genau drei Blöcken:
 - `betriebsrat jahr`: Hinweis statt stummer Liste (B3);
 - die Tagesblätter `lage›Regel prüfen: Sachkunde §34a 29.09.` und `suche›heute` des Betriebsrats:
   „Nur zur Ansicht. Einteilungen ändert die Planung.“ statt des Ziehen-Satzes (H1).
 
-Gegen die alte Basis bleibt es bei 177 geprüft, 137 mit Unterschieden.
+Gegen die alte Basis: Lauf 1–4 177 geprüft, 137 mit Unterschieden; Lauf 5/6 171 geprüft, 131 mit Unterschieden.
 
-Die Eingaben (SHA-256) sind in allen vier Läufen gleich:
+Die Eingaben (SHA-256) sind in allen sechs Läufen gleich:
 
 | Datei | SHA-256 |
 |---|---|
@@ -91,7 +112,7 @@ Die Eingaben (SHA-256) sind in allen vier Läufen gleich:
 | e2e/zeitbasis.mjs | b80c0495e376516a35934d78e81292a8698539789e3649ff04505adc61e67b31 |
 | package-lock.json | a467dcaf7ba4c7ff462f34ba48661e796c6cd9c47482e20534359fdc05b0b49a |
 
-Beide Läufe: 177 Ansichten und Blätter geprüft, 137 mit Unterschieden (Exit 1, wie erwartet gegen die alte Basis).
+Exit 1 in allen Läufen, wie erwartet gegen die alte Basis.
 
 Der Seed nimmt dieselben Planwechsel mit „ersetzt durch den nächsten“ wie in W180 (Ruhezeitsperre, WP-11 B2), also
 keine neue Datenabweichung.
@@ -107,9 +128,8 @@ Alle übrigen Pakete seit W182 laufen hinter Schaltern, die im Lauf aus sind, od
 - W196 (Oberfläche des Plan-Nachtrags) ist dunkel.
 
 **Gegenprobe der neuen Basis:** Auf `w197/f33-umschalten` vergleicht
-`node pruefungen/vergleich.mjs --vergleiche=<Lauf 2>/stand.json` den Stand mit der neuen Basis. Ergebnis: 171 geprüft,
-0 mit Unterschieden, Exit 0. 171 statt 177, weil die sechs Blätter wegfallen, die nur die alte Basis hatte
-(Schritt 5).
+`node pruefungen/vergleich.mjs --vergleiche=<Lauf 6>/stand.json` den Stand mit der neuen Basis. Ergebnis und Zählung
+siehe Schritt 5.
 
 ## Schritt 3: Einordnung jeder Abweichung
 
@@ -117,11 +137,19 @@ Alle übrigen Pakete seit W182 laufen hinter Schaltern, die im Lauf aus sind, od
 |---|---|---|
 | bewusst | 78 | Markante Texte gehen auf einen Commit seit der Basis zurück (`git log -S`, Tabelle W160), oder Zugriff bzw. Ansicht ist mit WP/W belegt. Darin `leitung dienste` (W189 F31 a) und `leitung einstellungen` (W192 F8) |
 | bewusst (W180) | 18 | Die 18 in W160 „nicht einzeln belegten“ Blöcke, Zeile für Zeile mit `werkzeug/vergleich-bloecke.mjs` gepaart; Wörter ohne Gegenstück auf Commits zurückgeführt (`VERGLEICH-2026-12-05.md`, „Die 18 nicht einzeln belegten Blöcke“). Im W197-Lauf unverändert gegenüber W180/W182 |
-| Daten/Zahlen | 37 | Nur Zahlen, Daten oder Kürzel. Folgen bewusster Regeln: JArbSchG d8fcf352, „Warnen statt sperren“ E-19 e913e979, Regelregister 47beb292, Fachprüfungen auf dem Server a77b14b3, Ersatzplanwechsel des Seeds WP-11 B2 23e2bc7f / W160 57d11c92. Kein falscher Rechenweg |
+| neues Blatt (Text) | 16 | Neuer oder umbenannter Blattschlüssel mit Text, kein reiner Zahlenblock: der Lauf benennt Blätter nach dem geklickten Knopf. Leitung: fünf Dienstarten „… bearbeiten“ (A11y 866eec67), drei „Kompetenz der Art … anlegen“, „Ersten Einsatz anlegen“, „Daten importieren“, „Krank melden“; Betriebsrat: „Krank melden“, Tagesdetail `lage›Regel prüfen …` (mit H1); Mitarbeiter: drei Tagesblätter der Telefonwoche (W8 acfe7e40). Inhalt sind die bekannten Dialoge; keine Person über die Rechte hinaus (Schritt 4b) |
+| Blatt weg | 6 | Blattschlüssel der alten Basis ohne Gegenstück: umbenannt oder verlegt (`dienste›Bearbeiten`, zweimal `wuensche›Oktober`, `kopf›Mitteilungen`, altes Telefon-Tagesblatt) bzw. B4 (`einstellungen›Tour beim Anmelden`), Schritt 4a |
+| Text | 8 | Wortänderung ohne neue Fachaussage: fünfmal entfällt nur die Gruppenzeile über dem Titel („PERSONAL“, „PLANUNG“, „BETREIBER“), zweimal (`nachweise`) entfällt sie und es kommen Spaltenköpfe hinzu („Nachweis“, „Person“, „Stand“); dazu `betriebsrat suche›heute` (Satz mit „Notizen“ bewusst entfallen, 33e1cc1d; H1) |
+| nur Zahlen/Daten | 1 | `betreiber mandanten`: nur Zähler. Folgen bewusster Regeln: JArbSchG d8fcf352, „Warnen statt sperren“ E-19 e913e979, Regelregister 47beb292, Fachprüfungen auf dem Server a77b14b3, Ersatzplanwechsel des Seeds WP-11 B2 23e2bc7f / W160 57d11c92. Kein falscher Rechenweg |
 | bewusst (F26) | 1 | `betriebsrat einsatz`: Hinweis statt stummer Tabelle (B1 behoben) |
 | bewusst + B2 behoben | 1 | `mitarbeiter plan`: Wochenansicht W8 acfe7e40, Entwurfstage „noch nicht veröffentlicht“ |
 | Basislücke | 1 | Betreiber `demos`: Ansicht seit 2026-09-14 (de557a3f, 736e4e42), fehlte in jeder Basisfassung |
 | bewusst (B3 behoben) | 1 | `betriebsrat jahr`, siehe unten |
+
+Korrektur (W197, Opus-Delta): Bis Lauf 4 standen hier 37 Blöcke als „Daten/Zahlen“. Das war zu grob. Neu eingeordnet mit
+`werkzeug/vergleich-bloecke.mjs` (`zuordnen`): 22 waren neue oder umbenannte Blattschlüssel mit Text, 6 weggefallene
+Blattschlüssel, 8 Wortänderungen, 1 reiner Zahlenblock. Sechs der 22 neuen Blätter waren die Tour (B4) und entfallen ab
+Lauf 5; es bleiben 31.
 
 ### Befund B3: Jahresansicht des Betriebsrats ohne Personen (unbewusst, behoben)
 
@@ -148,12 +176,36 @@ Alle übrigen Pakete seit W182 laufen hinter Schaltern, die im Lauf aus sind, od
   - Regressionstest wie bei B1: `pruefungen/w197-b3-jahr-geltung.test.js` (test-first, 6 Fälle B3, 2 Fälle H1).
   - Die neue Basis enthält den Hinweis (Test `w197-basis-neu`).
 
-### Tabelle je Rolle und Ansicht/Blatt (137 Blöcke)
+### Befund B4 und „ALLE“ (behoben, 7772dbf2)
+
+- **B4 (unbewusst):** Der Betriebsratscode ohne Person bekam die geführte Tour bei jedem Start von selbst. Grund: Die
+  Sitzungsperson ist dort eine Stellvertreterperson ohne eigenen Tourzustand (`sicht.mjs`, `src/lib/tour.js`
+  `tourStartet`). Im Lauf erschien die Tour deshalb als sechs „neue Blätter“ (siehe Schritt 2).
+  - Behoben: `ohnePersonenbezug(sitz)` (Antwortfeld `sichtGeltung`) in `src/lib/tour.js`. `tourleiste.jsx` zeigt die
+    Tour dann nur, wenn sie in der Sitzung ausdrücklich gestartet ist („gesehen“ gilt damit sitzungsbezogen).
+  - Einstellungen: Der Schalter „Tour beim Anmelden“ wäre dort wirkungslos. Statt seiner steht ein Erklärsatz,
+    „Starten“ bleibt. Mit Person und für alle anderen Rollen ist alles unverändert.
+  - Der Pin `tourleiste.jsx` (V4-3b) wird mit dem Nachtrag `pruefungen/w197-nachtrag.mjs` (+2 Zeilen) begründet
+    fortgeschrieben.
+- **„ALLE“ (F32-Wortlaut, Betreiber):** Der Server lieferte bei „ALLE“ schon ungefiltert, aber `brGeltung` meldete
+  `{einheit: null}`. Personaleinsatz und Jahresansicht zeigten deshalb den Hinweis „keine Einheit festgelegt“.
+  - Jetzt meldet `brGeltung` `{einheit: "ALLE"}`. Personaleinsatz und Jahresansicht bieten dann alle Einheiten an.
+  - „Unklar“ (leer, unbekannt, „alle“, Liste) behält den Hinweis; eine Einheit E bleibt E.
+  - Serverdaten und Sichtregeln sind unverändert: Die Antwort bei „ALLE“ gleicht der ohne Einheit bis auf das
+    Anzeigefeld, und der F32-Filter greift bei „ALLE“ wie bisher nicht.
+- **Tests:** `pruefungen/w197-b4-alle.test.js` (10 Fälle, test-first). Angepasst mit Begründung im Commit:
+  - w171: „ALLE“ ist nicht mehr unklar;
+  - w186-br-geltung-server: Anzeigefeld;
+  - w197-b3: „ALLE“ zeigt alle Einheiten.
+- **In der Basis:** `w197-basis-neu` prüft, dass kein BR-Blatt die Tour ist und der Erklärsatz steht. Die Gegenprobe ist,
+  dass die Leitung den Schalter behält.
+
+### Tabelle je Rolle und Ansicht/Blatt (131 Blöcke)
 
 Die Zählung „−/+/~“ ist neu aus der Vollausgabe dieses Laufs gebildet: eine Zeile je verschiedenem Eintrag, wie
 `vergleich-voll.txt` sie ausgibt. In wenigen Blöcken weicht sie deshalb von der W160-Spalte ab, weil W160 andere
 Mehrfacheinträge zusammenfasste. Die Belege stammen aus W160. Für die 18 Blöcke und für die Sonderfälle sind sie durch
-W180 bzw. W197 ersetzt.
+W180 bzw. W197 ersetzt. Die sechs Tour-Blätter (B4) stehen ab Lauf 5 nicht mehr in der Tabelle.
 
 | Rolle | Art | Ansicht/Blatt | −/+/~ | Einordnung | Beleg |
 |---|---|---|---|---|---|
@@ -171,7 +223,7 @@ W180 bzw. W197 ersetzt.
 | leitung | Ansicht | buch | −4 / +13 / ~2 | bewusst | 074cb32a 2026-12-04 W105: 19 einzeiliger Untertitel und Kartenhöhe, axe-Befunde in 19 und |
 | leitung | Ansicht | datenschutz | −14 / +28 / ~0 | bewusst | 18a73041 2026-12-04 W70 Designabnahme 41 Datenschutz und 42 Rechtliches: Abweichung -> ger; 49fb8776 2026-12-03 W9-Lohn 1: Lohnunterlagen als eigene A |
 | leitung | Ansicht | dienste | −3 / +29 / ~3 | bewusst | seit W182 neu: Knöpfe „… archivieren“ (W189 F31 a b265748a); 4a208ab4 2026-12-03 E-15 Schritt 4: Bereichsumschalter auf der Startseite, Kacheln je Einh; 1049a914 2026-12-03 Kopfknopf als dunkle Pille, Verwaltung |
-| leitung | Ansicht | einarbeitung | −1 / +0 / ~0 | Daten/Zahlen | nur Zahlen, Daten oder Kürzel; Folge geänderter Regeln/Rechenwege, nicht einzeln belegt |
+| leitung | Ansicht | einarbeitung | −1 / +0 / ~0 | Text | nur die Gruppenzeile („PERSONAL“) über dem Titel entfällt; Inhalt sonst Zahlen/Daten |
 | leitung | Ansicht | einsatz | −318 / +318 / ~0 | bewusst | dieselben 16 Personen; Knopfnamen „Name Funktion · Rolle“ statt „Name öffnen“ WP-40 P2-11 a98e7d98 |
 | leitung | Ansicht | einstellungen | −5 / +158 / ~0 | bewusst | seit W182 neu: Satz zur Vorgabengrenze (W192 F8 a8a24e39, 865eb497); f38ce415 2026-11-10 WP-I4: Interne Vorgaben - Verwaltung (Block K); fafb0bdb 2026-12-01 KI-Steuerung: Bedienweg fuer die Voraussetzungen des Planers i |
 | leitung | Ansicht | folge | −4 / +7 / ~0 | bewusst | 8800968d 2026-11-09 WP-I2: Live-Prüfung im Schichtfolge-Editor; 3d5435f8 2026-12-03 Abgleich Block 3: 14 Schichtfolge, 03 Hilfe, 06 Lagebild; 02 und 0 |
@@ -185,7 +237,7 @@ W180 bzw. W197 ersetzt.
 | leitung | Ansicht | mittel | −4 / +11 / ~0 | bewusst | d25f35da 2026-12-03 Team, Tausch, Belastung: Kartenaufbau nach Referenz 18, 22, 25, 27, 28 |
 | leitung | Ansicht | module | −0 / +1 / ~0 | bewusst | neue Ansicht W3 b1746c92 |
 | leitung | Ansicht | nachweis | −3 / +6 / ~0 | bewusst | b5d9afd9 2026-12-03 Designabnahme 24–46 (lokal, Live-Codestand e10d5804): Verteilung, Bela |
-| leitung | Ansicht | nachweise | −1 / +50 / ~0 | Daten/Zahlen | nur Zahlen, Daten oder Kürzel; Folge geänderter Regeln/Rechenwege, nicht einzeln belegt |
+| leitung | Ansicht | nachweise | −1 / +50 / ~0 | Text | Gruppenzeile („PERSONAL“) entfällt; neu die Wörter „nachweis person stand“ (Spaltenköpfe) |
 | leitung | Ansicht | notrufe | −7 / +3 / ~0 | bewusst (W180) | W4 85c23284 |
 | leitung | Ansicht | offene | −12 / +10 / ~1 | bewusst | Darstellung W4 85c23284; „0 kämen infrage“: jede freie Person trägt den Hinweis „Geburtsdatum fehlt“ (JArbSchG d8fcf352), Hinweise zählen seit E-19 e9 |
 | leitung | Ansicht | personal | −87 / +282 / ~8 | bewusst | be8aeda4 2026-11-09 WP-18: Einladungen — Leitung lädt Person ein, persönlicher Zugangscode; dbc39e5a 2026-12-03 E-16 Oberfläche: Faktorcode in der Ein |
@@ -194,7 +246,7 @@ W180 bzw. W197 ersetzt.
 | leitung | Ansicht | pruef | −1183 / +1393 / ~7 | bewusst | d8fcf352 2026-10-22 Fehlendes Geburtsdatum in der Jugendschutzprüfung ist nicht bewertbar,; 47beb292 2026-10-22 Regelregister, Regelbaukasten, Beschäf |
 | leitung | Ansicht | quals | −5 / +3 / ~0 | bewusst | „Bedarf je Dienst“, „gedeckt“ W3 30158607; Rubrik weg W3 79c30358 |
 | leitung | Ansicht | rechtliches | −33 / +40 / ~0 | bewusst | 8a4686b7 2026-11-07 Rechtstexte: Entwurfshinweis auch bei [ZU_KLAEREN] und Status ENTWURF |
-| leitung | Ansicht | selbstplan | −1 / +0 / ~0 | Daten/Zahlen | nur Zahlen, Daten oder Kürzel; Folge geänderter Regeln/Rechenwege, nicht einzeln belegt |
+| leitung | Ansicht | selbstplan | −1 / +0 / ~0 | Text | nur die Gruppenzeile („PLANUNG“) über dem Titel entfällt; Inhalt sonst Zahlen/Daten |
 | leitung | Ansicht | sonder | −4 / +23 / ~1 | bewusst | 2b877b98 2026-12-03 Funktionen ohne Schalter: D15 Befund 2 (Korrekturformular), D14 Ansich; 408e5ce9 2026-12-03 W2: Folgepunkte zu 3/4 (Team-Auslastun |
 | leitung | Ansicht | start | −38 / +108 / ~10 | bewusst | 79c30358 2026-12-03 Rahmen nach Referenz: Seitenkopf ohne Rubrik, Rückgängig/Ansicht im Ko |
 | leitung | Ansicht | uebergabe | −16 / +42 / ~17 | bewusst | jetzt erreichbar (Paket „pflege“ im Pilot, W160); Rückblick 7 statt 3 Tage W3 30158607; Einheit und Beschriftung D14 35f776b9 (W8) |
@@ -202,25 +254,25 @@ W180 bzw. W197 ersetzt.
 | leitung | Ansicht | verteilung | −177 / +41 / ~0 | bewusst | d25f35da 2026-12-03 Team, Tausch, Belastung: Kartenaufbau nach Referenz 18, 22, 25, 27, 28; 5f9cfb70 2026-11-29 Zeitumstellung im Messfixture, feste U |
 | leitung | Ansicht | wuensche | −38 / +46 / ~0 | bewusst | 074cb32a 2026-12-04 W105: 19 einzeiliger Untertitel und Kartenhöhe, axe-Befunde in 19 und ; f402c35d 2026-12-04 W103: Datum und Monat als Pille im Sei |
 | leitung | Ansicht | zeitachse | −94 / +71 / ~0 | bewusst | acfe7e40 2026-12-03 Designumsetzung 02 Handbuch, 03 Hilfe, 07 Zeitachse (Woche waagerecht) |
-| leitung | Blatt | dienste›Bearbeiten | −1 / +0 / ~0 | Daten/Zahlen | nur Zahlen, Daten oder Kürzel; Folge geänderter Regeln/Rechenwege, nicht einzeln belegt |
+| leitung | Blatt | dienste›Bearbeiten | −1 / +0 / ~0 | Blatt weg (umbenannt) | siehe Schritt 4a |
 | leitung | Blatt | dienste›Dienstart anlegen | −1 / +7 / ~0 | bewusst | 4fde0f35 2026-11-13 Abnahme V4 A-4: fehlende Mindestbesetzung ist bei neuen Dienstarten 42; eb8ff323 2026-11-03 WP-20: Einsatzorte je Dienst, Geo-Modi |
-| leitung | Blatt | dienste›Frühdienst bearbeiten | −0 / +1 / ~0 | Daten/Zahlen | nur Zahlen, Daten oder Kürzel; Folge geänderter Regeln/Rechenwege, nicht einzeln belegt |
-| leitung | Blatt | dienste›Nachtdienst bearbeiten | −0 / +1 / ~0 | Daten/Zahlen | nur Zahlen, Daten oder Kürzel; Folge geänderter Regeln/Rechenwege, nicht einzeln belegt |
-| leitung | Blatt | dienste›Objektwache Tag bearbeiten | −0 / +1 / ~0 | Daten/Zahlen | nur Zahlen, Daten oder Kürzel; Folge geänderter Regeln/Rechenwege, nicht einzeln belegt |
-| leitung | Blatt | dienste›Rufbereitschaft bearbeiten | −0 / +1 / ~0 | Daten/Zahlen | nur Zahlen, Daten oder Kürzel; Folge geänderter Regeln/Rechenwege, nicht einzeln belegt |
-| leitung | Blatt | dienste›Spätdienst bearbeiten | −0 / +1 / ~0 | Daten/Zahlen | nur Zahlen, Daten oder Kürzel; Folge geänderter Regeln/Rechenwege, nicht einzeln belegt |
-| leitung | Blatt | kompetenzen›Kompetenz der Art Anlage anlegen | −0 / +1 / ~0 | Daten/Zahlen | nur Zahlen, Daten oder Kürzel; Folge geänderter Regeln/Rechenwege, nicht einzeln belegt |
-| leitung | Blatt | kompetenzen›Kompetenz der Art Gerät anlegen | −0 / +1 / ~0 | Daten/Zahlen | nur Zahlen, Daten oder Kürzel; Folge geänderter Regeln/Rechenwege, nicht einzeln belegt |
-| leitung | Blatt | kompetenzen›Kompetenz der Art Tätigkeit anlegen | −0 / +1 / ~0 | Daten/Zahlen | nur Zahlen, Daten oder Kürzel; Folge geänderter Regeln/Rechenwege, nicht einzeln belegt |
+| leitung | Blatt | dienste›Frühdienst bearbeiten | −0 / +1 / ~0 | neues Blatt (Text) | Je Dienstart ein eigener Bearbeiten-Dialog, Schlüssel aus dem Knopfnamen (A11y 866eec67); Inhalt Text des Dialogs |
+| leitung | Blatt | dienste›Nachtdienst bearbeiten | −0 / +1 / ~0 | neues Blatt (Text) | Je Dienstart ein eigener Bearbeiten-Dialog, Schlüssel aus dem Knopfnamen (A11y 866eec67); Inhalt Text des Dialogs |
+| leitung | Blatt | dienste›Objektwache Tag bearbeiten | −0 / +1 / ~0 | neues Blatt (Text) | Je Dienstart ein eigener Bearbeiten-Dialog, Schlüssel aus dem Knopfnamen (A11y 866eec67); Inhalt Text des Dialogs |
+| leitung | Blatt | dienste›Rufbereitschaft bearbeiten | −0 / +1 / ~0 | neues Blatt (Text) | Je Dienstart ein eigener Bearbeiten-Dialog, Schlüssel aus dem Knopfnamen (A11y 866eec67); Inhalt Text des Dialogs |
+| leitung | Blatt | dienste›Spätdienst bearbeiten | −0 / +1 / ~0 | neues Blatt (Text) | Je Dienstart ein eigener Bearbeiten-Dialog, Schlüssel aus dem Knopfnamen (A11y 866eec67); Inhalt Text des Dialogs |
+| leitung | Blatt | kompetenzen›Kompetenz der Art Anlage anlegen | −0 / +1 / ~0 | neues Blatt (Text) | Dialog, Schlüssel aus dem heutigen Knopfnamen (umbenannt bzw. neu erreichbar); Inhalt Text des Dialogs, keine Personendaten über die Rechte hinaus (Schritt 4b) |
+| leitung | Blatt | kompetenzen›Kompetenz der Art Gerät anlegen | −0 / +1 / ~0 | neues Blatt (Text) | Dialog, Schlüssel aus dem heutigen Knopfnamen (umbenannt bzw. neu erreichbar); Inhalt Text des Dialogs, keine Personendaten über die Rechte hinaus (Schritt 4b) |
+| leitung | Blatt | kompetenzen›Kompetenz der Art Tätigkeit anlegen | −0 / +1 / ~0 | neues Blatt (Text) | Dialog, Schlüssel aus dem heutigen Knopfnamen (umbenannt bzw. neu erreichbar); Inhalt Text des Dialogs, keine Personendaten über die Rechte hinaus (Schritt 4b) |
 | leitung | Blatt | meine›Wunschdienste | −35 / +40 / ~0 | bewusst | Tag für Tag dieselben Dienste; Namen der Tage „, im Plan …“ W4 85c23284; Monat blättern W103 f402c35d |
 | leitung | Blatt | personal›Importieren | −0 / +4 / ~0 | bewusst | e0ffa6fa 2026-11-30 A2 Import-Schichtzyklus: Prüfung mit Zeitraum im Faden, Plan und Übern; 5d020d7e 2026-11-09 IMP-4: Personalimport Vorschau und Dub |
 | leitung | Blatt | personal›Person hinzufügen | −0 / +4 / ~0 | bewusst | 8a4db410 2026-11-09 IMP-1: Auflagen aus dem Datenreview PR #130 |
-| leitung | Blatt | sonder›Ersten Einsatz anlegen | −0 / +1 / ~0 | Daten/Zahlen | nur Zahlen, Daten oder Kürzel; Folge geänderter Regeln/Rechenwege, nicht einzeln belegt |
-| leitung | Blatt | start›Daten importieren Personal aus einer Datei | −0 / +1 / ~0 | Daten/Zahlen | nur Zahlen, Daten oder Kürzel; Folge geänderter Regeln/Rechenwege, nicht einzeln belegt |
-| leitung | Blatt | start›Krank melden Krankmeldung erfassen | −0 / +1 / ~0 | Daten/Zahlen | nur Zahlen, Daten oder Kürzel; Folge geänderter Regeln/Rechenwege, nicht einzeln belegt |
+| leitung | Blatt | sonder›Ersten Einsatz anlegen | −0 / +1 / ~0 | neues Blatt (Text) | Dialog, Schlüssel aus dem heutigen Knopfnamen (umbenannt bzw. neu erreichbar); Inhalt Text des Dialogs, keine Personendaten über die Rechte hinaus (Schritt 4b) |
+| leitung | Blatt | start›Daten importieren Personal aus einer Datei | −0 / +1 / ~0 | neues Blatt (Text) | Dialog, Schlüssel aus dem heutigen Knopfnamen (umbenannt bzw. neu erreichbar); Inhalt Text des Dialogs, keine Personendaten über die Rechte hinaus (Schritt 4b) |
+| leitung | Blatt | start›Krank melden Krankmeldung erfassen | −0 / +1 / ~0 | neues Blatt (Text) | Dialog, Schlüssel aus dem heutigen Knopfnamen (umbenannt bzw. neu erreichbar); Inhalt Text des Dialogs, keine Personendaten über die Rechte hinaus (Schritt 4b) |
 | leitung | Blatt | suche›Person | −0 / +32 / ~0 | bewusst | 47beb292 2026-10-22 Regelregister, Regelbaukasten, Beschäftigungsmodelle, weitere Abwesenh |
 | leitung | Blatt | suche›Planungsassistent | −0 / +3 / ~0 | bewusst (W180) | WP-I6 a2ee6377, 1180a854 |
-| leitung | Blatt | wuensche›Oktober | −1 / +0 / ~0 | Daten/Zahlen | nur Zahlen, Daten oder Kürzel; Folge geänderter Regeln/Rechenwege, nicht einzeln belegt |
+| leitung | Blatt | wuensche›Oktober | −1 / +0 / ~0 | Blatt weg (umbenannt) | siehe Schritt 4a |
 | betriebsrat | Ansicht | ablauf | −14 / +19 / ~4 | bewusst (W180) | W8 4abbb774 |
 | betriebsrat | Ansicht | aushang | −3 / +3 / ~0 | bewusst | „aushängen bis“ → „bis“ W4 85c23284; Rubrik weg W3 79c30358; Ines Sommer stand schon in der Basis |
 | betriebsrat | Ansicht | belastbarkeit | −1 / +0 / ~0 | bewusst | plan.edit.unit, Betriebsrat ohne vollständigen Betrieb (navigation.js); WP-27 914e9f0b |
@@ -229,20 +281,20 @@ W180 bzw. W197 ersetzt.
 | betriebsrat | Ansicht | brauswertung | −0 / +1 / ~0 | bewusst | neue Ansicht WP-27 914e9f0b |
 | betriebsrat | Ansicht | brmodule | −0 / +1 / ~0 | bewusst | neue Ansicht W7 4973f9de |
 | betriebsrat | Ansicht | buch | −1 / +0 / ~0 | bewusst | plan.edit.unit (33e1cc1d, 2026-10-18); Betriebsrat ohne vollständigen Betrieb |
-| betriebsrat | Ansicht | einarbeitung | −1 / +0 / ~0 | Daten/Zahlen | nur Zahlen, Daten oder Kürzel; Folge geänderter Regeln/Rechenwege, nicht einzeln belegt |
+| betriebsrat | Ansicht | einarbeitung | −1 / +0 / ~0 | Text | nur die Gruppenzeile („PERSONAL“) über dem Titel entfällt; Inhalt sonst Zahlen/Daten |
 | betriebsrat | Ansicht | einsatz | −141 / +1 / ~0 | bewusst (F26) | B1 behoben: F26/W171 505a1d88, Hinweis statt stummer Tabelle |
-| betriebsrat | Ansicht | einstellungen | −4 / +78 / ~0 | bewusst | 5bc35063 2026-12-03 R15/A-6: Pausierung der Intelligence bei der Leitung verlangen (WP-I16; 616fe28d 2026-11-04 V4 Phase 2: Palette der Anwendung aus  |
+| betriebsrat | Ansicht | einstellungen | −4 / +78 / ~0 | bewusst (+ B4) | B4 W197 7772dbf2: Erklärsatz statt Schalter „Tour beim Anmelden“ beim Code ohne Person; 5bc35063 2026-12-03 R15/A-6: Pausierung der Intelligence bei der Leitung verlangen (WP-I16; 616fe28d 2026-11-04 V4 Phase 2: Palette der Anwendung aus  |
 | betriebsrat | Ansicht | handbuch | −55 / +47 / ~0 | bewusst | Kacheln/Liste W8 acfe7e40; Kapitel Import IMP-10 d77b48dc, Branchenmodule; Abschnittsliste des offenen Kapitels entfällt in der Kachelansicht |
 | betriebsrat | Ansicht | hilfe | −8 / +21 / ~0 | bewusst | acfe7e40 2026-12-03 Designumsetzung 02 Handbuch, 03 Hilfe, 07 Zeitachse (Woche waagerecht) |
 | betriebsrat | Ansicht | jahr | −75 / +5 / ~0 | bewusst (B3 behoben) | BR-Code ohne Einheit: Hinweis statt stummer Liste (W197 0bd4be6b, Regel F26); Säulen W8 4abbb774; zuvor Befund B3 |
-| betriebsrat | Ansicht | kompetenzen | −1 / +0 / ~0 | Daten/Zahlen | nur Zahlen, Daten oder Kürzel; Folge geänderter Regeln/Rechenwege, nicht einzeln belegt |
+| betriebsrat | Ansicht | kompetenzen | −1 / +0 / ~0 | Text | nur die Gruppenzeile („PERSONAL“) über dem Titel entfällt; Inhalt sonst Zahlen/Daten |
 | betriebsrat | Ansicht | lage | −68 / +28 / ~1 | bewusst (W180) | Sicht: ec769737, E1 07fd6b35, Positivliste 01734869 |
 | betriebsrat | Ansicht | lenkzeiten | −1 / +0 / ~0 | bewusst | OHNE_BR — WP-27 914e9f0b |
 | betriebsrat | Ansicht | meine | −20 / +4 / ~0 | bewusst | 07fd6b35 2026-10-30 security: Stempel und Ist-Zeiten nur für die eigene Person, keine Plan |
 | betriebsrat | Ansicht | mittel | −1 / +0 / ~0 | bewusst | OHNE_BR — WP-27 914e9f0b |
 | betriebsrat | Ansicht | module | −0 / +1 / ~0 | bewusst | neue Ansicht W3 b1746c92 |
 | betriebsrat | Ansicht | nachweis | −1 / +0 / ~0 | bewusst | OHNE_BR — WP-27 914e9f0b (ohne Übergaben wäre der Nachweis falsch) |
-| betriebsrat | Ansicht | nachweise | −1 / +50 / ~0 | Daten/Zahlen | nur Zahlen, Daten oder Kürzel; Folge geänderter Regeln/Rechenwege, nicht einzeln belegt |
+| betriebsrat | Ansicht | nachweise | −1 / +50 / ~0 | Text | Gruppenzeile („PERSONAL“) entfällt; neu die Wörter „nachweis person stand“ (Spaltenköpfe) |
 | betriebsrat | Ansicht | notrufe | −30 / +2 / ~0 | bewusst (W180) | Sicht: notrufe NUR_EIGENE (01734869) |
 | betriebsrat | Ansicht | offene | −22 / +7 / ~0 | bewusst (W180) | Sicht: 01734869, E1 07fd6b35; W4 85c23284 |
 | betriebsrat | Ansicht | personal | −87 / +181 / ~0 | bewusst (W180) | W3/W4 d25f35da |
@@ -258,35 +310,29 @@ W180 bzw. W197 ersetzt.
 | betriebsrat | Ansicht | verteilung | −1 / +0 / ~0 | bewusst | OHNE_BR_KUNDE — P1 Kleingruppenschutz 348096c3 |
 | betriebsrat | Ansicht | wuensche | −36 / +45 / ~0 | bewusst | 074cb32a 2026-12-04 W105: 19 einzeiliger Untertitel und Kartenhöhe, axe-Befunde in 19 und ; f402c35d 2026-12-04 W103: Datum und Monat als Pille im Sei |
 | betriebsrat | Ansicht | zeitachse | −94 / +71 / ~0 | bewusst | acfe7e40 2026-12-03 Designumsetzung 02 Handbuch, 03 Hilfe, 07 Zeitachse (Woche waagerecht) |
-| betriebsrat | Blatt | einstellungen›Tour beim Anmelden | −1 / +0 / ~0 | Daten/Zahlen | nur Zahlen, Daten oder Kürzel; Folge geänderter Regeln/Rechenwege, nicht einzeln belegt |
-| betriebsrat | Blatt | hilfe›Handbuch Jede Ansicht, jeder Begriff, jede Regel | −0 / +1 / ~0 | Daten/Zahlen | nur Zahlen, Daten oder Kürzel; Folge geänderter Regeln/Rechenwege, nicht einzeln belegt |
-| betriebsrat | Blatt | hilfe›Wie melde ich mich krank? Meine Schichten → Krank melden | −0 / +1 / ~0 | Daten/Zahlen | nur Zahlen, Daten oder Kürzel; Folge geänderter Regeln/Rechenwege, nicht einzeln belegt |
-| betriebsrat | Blatt | lage›Regel prüfen: Sachkunde §34a 29.09. | −0 / +1 / ~0 | Daten/Zahlen + H1 | neues Tagesblatt (Regelhinweis Sachkunde, E-19); ohne Ziehen-Satz für den rein lesenden Betriebsrat (H1, W197 0bd4be6b); Rechte siehe Schritt 4b |
+| betriebsrat | Blatt | einstellungen›Tour beim Anmelden | −1 / +0 / ~0 | Blatt weg (bewusst, B4) | BR-Code ohne Person: statt des wirkungslosen Schalters ein Erklärsatz, „Starten“ bleibt (W197 7772dbf2) |
+| betriebsrat | Blatt | lage›Regel prüfen: Sachkunde §34a 29.09. | −0 / +1 / ~0 | neues Blatt (Text) | Tagesdetail aus der Lage, Schlüssel aus dem Knopfnamen; Text mit H1 (W197 0bd4be6b) |
 | betriebsrat | Blatt | meine›Krank melden | −1 / +1 / ~0 | bewusst | 33abc8f3 2026-11-11 RB-2: Krankmeldung in zwei Stufen (vorläufig Schichtverantwortung, end |
 | betriebsrat | Blatt | meine›Wunschdienste | −33 / +37 / ~0 | bewusst (W180) | W103 f402c35d, W4 85c23284 |
-| betriebsrat | Blatt | pruef›Abwesenheit | −0 / +1 / ~0 | Daten/Zahlen | nur Zahlen, Daten oder Kürzel; Folge geänderter Regeln/Rechenwege, nicht einzeln belegt |
-| betriebsrat | Blatt | start›Krank melden Krankmeldung erfassen | −0 / +1 / ~0 | Daten/Zahlen | nur Zahlen, Daten oder Kürzel; Folge geänderter Regeln/Rechenwege, nicht einzeln belegt |
-| betriebsrat | Blatt | start›Wunschdienste Gern oder lieber nicht | −0 / +1 / ~0 | Daten/Zahlen | nur Zahlen, Daten oder Kürzel; Folge geänderter Regeln/Rechenwege, nicht einzeln belegt |
-| betriebsrat | Blatt | suche›Krankmeldung | −0 / +1 / ~0 | Daten/Zahlen | nur Zahlen, Daten oder Kürzel; Folge geänderter Regeln/Rechenwege, nicht einzeln belegt |
-| betriebsrat | Blatt | suche›Schichtplanung einrichten | −0 / +1 / ~0 | Daten/Zahlen | nur Zahlen, Daten oder Kürzel; Folge geänderter Regeln/Rechenwege, nicht einzeln belegt |
-| betriebsrat | Blatt | suche›heute | −3 / +1 / ~0 | Daten/Zahlen + H1 | Zahlen wie W160; dazu „Nur zur Ansicht. Einteilungen ändert die Planung.“ statt des Ziehen-Satzes (H1, W197 0bd4be6b) |
-| betriebsrat | Blatt | wuensche›Oktober | −1 / +0 / ~0 | Daten/Zahlen | nur Zahlen, Daten oder Kürzel; Folge geänderter Regeln/Rechenwege, nicht einzeln belegt |
+| betriebsrat | Blatt | start›Krank melden Krankmeldung erfassen | −0 / +1 / ~0 | neues Blatt (Text) | Dialog, Schlüssel aus dem heutigen Knopfnamen (umbenannt bzw. neu erreichbar); Inhalt Text des Dialogs, keine Personendaten über die Rechte hinaus (Schritt 4b) |
+| betriebsrat | Blatt | suche›heute | −3 / +1 / ~0 | Text (bewusst) + H1 | Satz mit „Notizen“ entfällt bewusst (33e1cc1d 2026-10-18 Mitarbeiter-Self-Service); „Nur zur Ansicht. Einteilungen ändert die Planung.“ statt des Ziehen-Satzes (H1, W197 0bd4be6b) |
+| betriebsrat | Blatt | wuensche›Oktober | −1 / +0 / ~0 | Blatt weg (umbenannt) | siehe Schritt 4a |
 | betriebsrat | Navigation | — | −1 / +0 / ~0 | bewusst | Zähler zählt kritische Befunde; alle 654 waren „Ruhepause zu kurz“ aus Ist-Zeiten. Ist-Zeiten nur für die eigene Person, nie Plan als Ersatz: ec769737 |
 | mitarbeiter | Ansicht | anliegen | −2 / +2 / ~0 | bewusst | Oktober nicht freigegeben: Entwürfe gehen nicht an Beschäftigte (WP-23 4af22765, 6baeeca5); personTag meldet quelle „entwurf“ ohne Dienst |
 | mitarbeiter | Ansicht | heute | −9 / +35 / ~0 | bewusst | 37acc8f0 2026-10-30 feat: Geo V1 — Standortprüfung beim Stempeln mit Schalter, Genauigkeit |
 | mitarbeiter | Ansicht | mehr | −2 / +11 / ~0 | bewusst | 458e4291 2026-11-05 V4: Erscheinungsbild einheitlich wählbar (Betreiber, Beschäftigte), ke; bb0b41ab 2026-12-03 W9-B2: „Kalender abonnieren“ am Telefo |
 | mitarbeiter | Ansicht | plan | −62 / +22 / ~2 | bewusst + B2 behoben | W8 acfe7e40; B2 65e867f8 (Woche), 5b5497b2/52732e78/65bde669/ab031dbf (Monat) |
 | mitarbeiter | Blatt | anliegen›Krank melden | −1 / +1 / ~0 | bewusst | 33abc8f3 2026-11-11 RB-2: Krankmeldung in zwei Stufen (vorläufig Schichtverantwortung, end |
-| mitarbeiter | Blatt | kopf›Mitteilungen | −1 / +0 / ~0 | Daten/Zahlen | nur Zahlen, Daten oder Kürzel; Folge geänderter Regeln/Rechenwege, nicht einzeln belegt |
+| mitarbeiter | Blatt | kopf›Mitteilungen | −1 / +0 / ~0 | Blatt weg (umbenannt) | siehe Schritt 4a |
 | mitarbeiter | Blatt | mehr›Benachrichtigungen E-Mail und Gerät einstellen | −1 / +15 / ~0 | bewusst | 5bc35063 2026-12-03 R15/A-6: Pausierung der Intelligence bei der Leitung verlangen (WP-I16; 85c617cc 2026-12-03 E-13: Review W10 M-4 und Bestätigungsa |
 | mitarbeiter | Blatt | mehr›Hilfe anfordern Notruf an die Schichtverantwortung | −1 / +1 / ~0 | bewusst | 33e1cc1d 2026-10-18 fix: Mitarbeiter-Self-Service im Frontend korrekt anbinden |
-| mitarbeiter | Blatt | plan›DI 29 Sep Objektwache Tag 06:00 – 16:00 · 10,0 h Objekt Nord | −1 / +0 / ~0 | Daten/Zahlen | nur Zahlen, Daten oder Kürzel; Folge geänderter Regeln/Rechenwege, nicht einzeln belegt |
-| mitarbeiter | Blatt | plan›Di 29 Objektwache Tag 06:00–16:00 | −0 / +1 / ~0 | Daten/Zahlen | nur Zahlen, Daten oder Kürzel; Folge geänderter Regeln/Rechenwege, nicht einzeln belegt |
-| mitarbeiter | Blatt | plan›Mi 30 Objektwache Tag 06:00–16:00 | −0 / +1 / ~0 | Daten/Zahlen | nur Zahlen, Daten oder Kürzel; Folge geänderter Regeln/Rechenwege, nicht einzeln belegt |
-| mitarbeiter | Blatt | plan›Mo 28 Objektwache Tag 06:00–16:00 | −0 / +1 / ~0 | Daten/Zahlen | nur Zahlen, Daten oder Kürzel; Folge geänderter Regeln/Rechenwege, nicht einzeln belegt |
-| betreiber | Ansicht | adressen | −1 / +0 / ~0 | Daten/Zahlen | nur Zahlen, Daten oder Kürzel; Folge geänderter Regeln/Rechenwege, nicht einzeln belegt |
+| mitarbeiter | Blatt | plan›DI 29 Sep Objektwache Tag 06:00 – 16:00 · 10,0 h Objekt Nord | −1 / +0 / ~0 | Blatt weg (umbenannt) | siehe Schritt 4a |
+| mitarbeiter | Blatt | plan›Di 29 Objektwache Tag 06:00–16:00 | −0 / +1 / ~0 | neues Blatt (Text) | Tagesblatt der Telefonwoche (W8 acfe7e40), Schlüssel aus Tag und Dienst; Inhalt Text |
+| mitarbeiter | Blatt | plan›Mi 30 Objektwache Tag 06:00–16:00 | −0 / +1 / ~0 | neues Blatt (Text) | Tagesblatt der Telefonwoche (W8 acfe7e40), Schlüssel aus Tag und Dienst; Inhalt Text |
+| mitarbeiter | Blatt | plan›Mo 28 Objektwache Tag 06:00–16:00 | −0 / +1 / ~0 | neues Blatt (Text) | Tagesblatt der Telefonwoche (W8 acfe7e40), Schlüssel aus Tag und Dienst; Inhalt Text |
+| betreiber | Ansicht | adressen | −1 / +0 / ~0 | Text | nur die Gruppenzeile („BETREIBER“) über dem Titel entfällt; Inhalt sonst Zahlen/Daten |
 | betreiber | Ansicht | demos | −0 / +1 / ~0 | Basislücke | Ansicht seit de557a3f/736e4e42 (2026-09-14), fehlte in jeder Basisfassung |
-| betreiber | Ansicht | mandanten | −0 / +0 / ~6 | Daten/Zahlen | nur Zahlen, Daten oder Kürzel; Folge geänderter Regeln/Rechenwege, nicht einzeln belegt |
+| betreiber | Ansicht | mandanten | −0 / +0 / ~6 | nur Zahlen/Daten | nur Zahlen, Daten oder Kürzel (Zähler der Mandantenliste); Folge geänderter Regeln/Rechenwege |
 | betreiber | Ansicht | mandanten›Details | −5 / +5 / ~3 | bewusst (W180) | Sicht D1 2c5ed240; 8d4e5565, 0e5aa0bf, 47af5619 |
 | betreiber | Ansicht | neu | −1 / +3 / ~0 | bewusst | ce687f1e 2026-11-07 SI-P6: Betreiber-Leitungscodes nur mit frischer Anmeldung und frischem |
 | betreiber | Ansicht | pakete | −34 / +38 / ~1 | bewusst | Paketzustände und Pilot G9 097f9778 (WP-19.0b); „Pilot – freigeschaltet, nicht berechnet“, weil „pflege“ (Zustand 3) nur im Pilot zubuchbar ist (W160) |
@@ -318,7 +364,8 @@ Was übrig blieb, wurde einzeln gelesen.
 | Zeitachse „X von Y besetzt · Namen“ | Leitung, Betriebsrat | Zeilen je Person statt Sammelknopf | Designumsetzung acfe7e40 |
 | Telefon: Tagesknöpfe Oktober/November | Mitarbeiter | Wochenansicht mit „nächste/vorige Woche“ | W8 acfe7e40 |
 | Blatt `kopf›Mitteilungen` | Mitarbeiter | Unter „Mehr“: „Mitteilungen keine neuen“ | W8 4abbb774 (46 Telefon Mehr) |
-| Blatt `einstellungen›Tour beim Anmelden` | Betriebsrat | Knopf „Tour beim Anmelden“ ist da; die Tour wird im Lauf unter dem Blattschlüssel `pruef›Abwesenheit` erfasst, mit gleichem Inhalt | Erfassung, keine Oberflächenänderung |
+| Blatt `einstellungen›Tour beim Anmelden` | Betriebsrat (Code ohne Person) | Bewusst (B4): Ohne Personenbezug startet die Tour nicht von selbst; statt des wirkungslosen Schalters steht ein Erklärsatz, „Starten“ bleibt. Mit Person ist der Schalter unverändert da | W197 7772dbf2 |
+| Satz mit „Notizen“ im Tagesblatt `suche›heute` | Betriebsrat | Bewusst entfallen: Notizen gehören zum Self-Service der Person; der rein lesende BR-Code hat keine | 33e1cc1d 2026-10-18 „Mitarbeiter-Self-Service im Frontend korrekt anbinden“ |
 | Personen in der Jahresansicht | Betriebsrat (Code ohne Person) | Regel F26: eingeräumte Einheit oder Hinweis (B3 behoben) | 0bd4be6b |
 
 Ergebnis: Keine Funktion fehlt. Alles andere ist umbenannt, verlegt oder eine beschlossene
@@ -385,16 +432,15 @@ dem Betriebsrat ohne Einheit weniger als vorher (keine Einheitenwahl), nie mehr.
 ## Schritt 5: Dateien und Umschalten
 
 - **Neue Basis:** `pruefungen/basis/vergleich-2026-12-05.json`, byte-gleich mit `stand.json` beider Läufe (SHA-256
-  `fe2d1f12…`, Läufe 3 und 4), 171 Ansichten und Blätter. Der erste Kandidat (`757b5246…`) ist vor dem Umschalten
-  ersetzt.
+  `74286624…`, Läufe 5 und 6). Die Kandidaten `757b5246…` (B3) und `fe2d1f12…` (B4) sind vor dem Umschalten ersetzt.
 - **Alte Basis:** `pruefungen/basis/vergleich.json` (SHA-256 `f349d4dd…`) bleibt unverändert und dauerhaft erhalten.
 - **Test:** `pruefungen/w197-basis-neu.test.js` (in `pruefung:querschnitt`) pinnt:
   - beide Prüfsummen;
   - das Format;
   - dass Vergleich und Laufwerkzeug noch die alte Basis lesen;
-  - dass die neue Basis die beschlossenen Änderungen enthält (F26-Hinweis, B2, F31 a, F8, B3, H1);
+  - dass die neue Basis die beschlossenen Änderungen enthält (F26-Hinweis, B2, F31 a, F8, B3, H1, B4);
   - die Rechte-Einschränkungen (acht BR-Ansichten nicht erreichbar, keine fremden Notrufe).
-- **Umschalt-Commit:** getrennt auf `w197/f33-umschalten` (11dba3e1, Kopf da9f6683 mit dem neuen Kandidaten),
+- **Umschalt-Commit:** getrennt auf `w197/f33-umschalten` (11dba3e1, nachgezogen auf den Kandidaten `74286624…`),
   **nicht integrieren vor Freigabe**. Er stellt um:
   - `BASISDATEI` in `pruefungen/vergleich.mjs`;
   - `EINGABEN` in `werkzeug/vergleich-lauf.mjs`;
@@ -402,8 +448,9 @@ dem Betriebsrat ohne Einheit weniger als vorher (keine Einheitenwahl), nie mehr.
   - die Tests w158 (aktive Basis gegen den Quelltext), w180 (Eingabenliste) und w197 (Erwartung umgekehrt). Keine
     Assertion entfällt.
 
-  Gegenprobe dort (Lauf 4): 171 geprüft, 0 mit Unterschieden. Die Gegenprobe läuft mit `--vergleiche` aus dem gespeicherten
-  Stand, ohne Browser. 171 statt 177, weil die sechs Blätter wegfallen, die nur die alte Basis hatte:
+  Gegenprobe dort (Lauf 6): 165 geprüft, 0 mit Unterschieden, Exit 0. Die Gegenprobe läuft mit `--vergleiche` aus dem gespeicherten Stand, ohne
+  Browser. Gezählt wird die Vereinigung beider Seiten: alte Basis 147 Einträge, neue 165, zusammen 171. Gegen die neue
+  Basis sind es 165, weil die sechs Blätter wegfallen, die nur die alte Basis hatte:
   - `dienste›Bearbeiten`;
   - zweimal `wuensche›Oktober`;
   - `einstellungen›Tour beim Anmelden`;
@@ -413,7 +460,8 @@ dem Betriebsrat ohne Einheit weniger als vorher (keine Einheitenwahl), nie mehr.
 
 ## Offen vor dem Umschalten
 
-B3 und H1 sind behoben (0bd4be6b), der Kandidat ist ersetzt (38a72063).
+B3 und H1 sind behoben (0bd4be6b), B4 und „ALLE“ ebenfalls (7772dbf2). Der Kandidat ist ersetzt (7ab55a58).
+Die Grenze der Basis (Schichtverantwortung, Planung, BR mit Person bzw. Einheit nicht erfasst) bleibt bestehen.
 
 1. **Unabhängige abschließende Prüfung (Opus).**
 2. **Freigabe**, dann `w197/f33-umschalten` integrieren.
