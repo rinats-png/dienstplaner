@@ -36,7 +36,9 @@ function lage() {
   const roh = F.demobestand();
   const m0 = roh.mandanten[0];
   const ma = m0.personen.find((p) => p.rolle === "mitarbeiter" && p.status === "aktiv" && p.imSchichtdienst !== false);
-  const sicht = (rolle, person) => R.bestandFuerAntwort(JSON.parse(JSON.stringify(roh)), { rolle, person, betrieb: 0 }).mandanten[0];
+  /* W186 (F32): Betriebsrat ohne Person mit ausdrücklich betriebsweiter Einräumung („ALLE“) — wie bisher der ganze Betrieb. */
+  const sicht = (rolle, person) => R.bestandFuerAntwort(JSON.parse(JSON.stringify(roh)), { rolle, person, betrieb: 0,
+    ...(rolle === "betriebsrat" && person === null ? { einheit: "ALLE" } : {}) }).mandanten[0];
   return { m0, ma, sicht };
 }
 const label = (html, tag) => {

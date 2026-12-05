@@ -230,6 +230,21 @@ describe("A2 Übernahme: Ablauf", { timeout: 120000 }, () => {
 });
 
 describe("A2 Übernahme: fail closed", { timeout: 120000 }, () => {
+  /* W189 (F31, Opus-Korrektur): Die Übernahme lief an archivFehler vorbei — ein importiertes Modell konnte eine archivierte
+     Dienstart aufnehmen. Jetzt dieselbe Prüfung wie PUT /api/bestand: 409 DIENSTART_ARCHIVIERT, nichts geschrieben. */
+  it("W189: Modell mit archivierter Dienstart — Übernahme 409 DIENSTART_ARCHIVIERT, nichts geschrieben", async () => {
+    const { raum, t } = await neuerRaum({ dienstarten: [{ ...dienstart("F", "F", "06:00", "14:00"), archiviert: true },
+      dienstart("S", "S", "14:00", "22:00"), dienstart("N", "N", "22:00", "06:00")] });
+    const vorher = await roh(raum);
+    const beginn = juni(0);
+    const { up, vs } = await bisVorschau(t.LT, beginn);
+    expect(vs.status, JSON.stringify(vs).slice(0, 300)).toBe(200);
+    const ue = await schritt(t.LT, "uebernahme", { vorgang: up.vorgang, bestaetigung: vs.bestaetigung });
+    expect(ue, JSON.stringify(ue)).toMatchObject({ status: 409, code: "DIENSTART_ARCHIVIERT" });
+    ohneGeheimes(ue, "Übernahme archiviert");
+    expect(await roh(raum)).toEqual(vorher);
+  });
+
   it("Rückwirkung (Beginn heute): Vorgabe klären; ausdrücklich übernehmen 422; nichts geschrieben", async () => {
     const { raum, t } = await neuerRaum();
     const vorher = await roh(raum);

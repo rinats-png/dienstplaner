@@ -32,7 +32,7 @@
 import { einheitAm, einheitDienst, imDienst, schichtmodellLageAm, schichtmodellStichtag, geschuetzteMonate, wirkungsbeginnBetrieb } from "./fachpruefung.mjs";
 import { abgeschlosseneMonate, monatText } from "./monatsabschluss.mjs";
 import { BETRIEB_MODELL, ZUORDNUNG_FELD, MODELLE_FELD, gueltigesDatum, plusTage, modellVerzeichnis, IMPLIZIT, zuordnungenVon,
-  anzuwendendesModell, modellLage, zwischen, FASSUNGEN_FELD, MONATSERSTER } from "./schichtmodell-kern.mjs";
+  anzuwendendesModell, modellLage, zwischen, FASSUNGEN_FELD, MONATSERSTER, fassungenVon } from "./schichtmodell-kern.mjs";
 
 /** Stabile Codes der inhaltlichen Absagen (403) des Schreibwegs: SCHICHTMODELL_<Code der Prüfung>, etwa
     SCHICHTMODELL_UEBERSCHNEIDUNG, SCHICHTMODELL_RUECKWIRKEND, SCHICHTMODELL_DIENSTART_VERWENDET. Die Oberfläche
@@ -897,4 +897,26 @@ export function schichtzuordnungProtokollZeilen(altB, neuB) {
   }
   const G = SCHICHTMODELL_GRENZEN.protokollZeilen;
   return zeilen.length > G ? [...zeilen.slice(0, G), `Schichtmodelle: ${zeilen.length - G} weitere Änderungen`] : zeilen;
+}
+
+/**
+ * W189 (F31 a): die Schichtmodelle eines Betriebs, deren Folge mit Wirkung HEUTE ODER KÜNFTIG die Dienstart nennt (für die
+ * Sperre des Archivierens, lib/dienstart-archiv.mjs). Gezählt werden die heute geltende Folge (letzte Fassung mit
+ * gueltigAb ≤ heute, sonst die Grundfassung) und jede Fassung mit gueltigAb > heute. Abgelöste Fassungen und eine
+ * abgelöste Grundfassung sperren nicht — sie behalten den Bezug für die Historie. Nur Kennung und Name.
+ * Ohne `heute` zählt jede Folge (fail-closed).
+ * @param {any} m Betrieb @param {string} dienstId @param {string} [heute] @returns {{ id: string, name: string }[]}
+ */
+export function modelleMitDienstartBetrieb(m, dienstId, heute) {
+  const id = String(dienstId);
+  const nennt = (tage) => Array.isArray(tage) && tage.map(String).includes(id);
+  const roh = istObjekt(m && m[FASSUNGEN_FELD]) ? m[FASSUNGEN_FELD] : {};
+  return [...modellVerzeichnis(m).values()].filter((x) => {
+    if (typeof heute !== "string" || !gueltigesDatum(heute))
+      return nennt(x.tage) || (Array.isArray(roh[x.id]) ? roh[x.id] : []).some((f) => istObjekt(f) && nennt(f.tage));
+    const liste = fassungenVon(m, x.id);
+    const bisHeute = liste.filter((f) => f.gueltigAb <= heute);
+    const geltend = bisHeute.length ? bisHeute[bisHeute.length - 1].tage : x.tage;
+    return nennt(geltend) || liste.some((f) => f.gueltigAb > heute && nennt(f.tage));
+  }).map((x) => ({ id: x.id, name: typeof x.name === "string" && x.name ? x.name : x.id }));
 }

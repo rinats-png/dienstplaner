@@ -44,3 +44,26 @@ Ein Risiko besteht trotzdem:
 **Empfehlung:** (a) und (c) zusammen, jetzt. Die Grenze wird ehrlich genannt, und die Verwaltung zeigt, welche Vorgaben nicht wirken. Variante (b) nur bei konkretem Kundenbedarf und nach eigener Lastmessung. Bis dahin darf „unbegrenzt“ in keinem Angebot und keiner Leistungsbeschreibung erscheinen.
 
 **Betreiberfrage:** Soll E-21 für Enterprise auf „bis 50 wirksame Vorgaben, mehr auf Anfrage“ geändert werden (a + c)? Oder soll Enterprise wirklich unbegrenzt bleiben? Dann wird (b) mit Lastmessung beauftragt, und bis zur Lieferung gilt (c).
+
+## 5. Umsetzung (W192, 05.12.2026)
+Betreiberentscheidung 2026-12-05 11:00: Option (a)+(c). Keine Erhöhung auf 200; erst bei tatsächlichem Kundenbedarf und nach belastbarer Lastmessung erneut prüfen.
+
+**Verbindlicher Text** (`VORGABEN_GRENZE_TEXT`, `server/lib/vorgaben.mjs`): „Bis zu 50 gleichzeitig wirksame interne Vorgaben; erweiterter Umfang auf Anfrage.“
+Er steht in der Verwaltung (Interne Vorgaben), in E-21 (`docs/intelligence/CENTRIC-INTELLIGENCE.md`) und hier. Website und Rechtstexte nennen keine Vorgabengrenze; dort wurde nichts geändert und nichts ausgeliefert.
+
+| Punkt | Umsetzung |
+|---|---|
+| Grenze | `VORGABEN_STUFENGRENZE.enterprise = VORGABEN_WIRKUNG_GRENZE.aktive` (50). Die 51. aktive Vorgabe wird abgewiesen („höchstens 50“). Basis 5 und Business 25 unverändert; Wirk- und Lastgrenzen (`aktive: 50`, `aufwand: 200000`) unverändert. |
+| Bestand | Gespeicherte Vorgaben werden nicht gelöscht oder deaktiviert. Ein Stand über 50 bleibt speicherbar, solange keine weitere aktive Vorgabe hinzukommt (vorhandene Regel in `vorgabenZusammen`). |
+| Liste | `vorgabenUeberGrenze(m)` (`server/lib/vorgabenwirkung.mjs`): dieselbe Auswahl und Reihenfolge wie die Prüfung (wirkend, kein Wunsch, Priorität, dann Kennung); ab Platz 51 „nicht bewertet“. |
+| Verwaltung | Text, „N von 50 aktiv“ auch für Enterprise; über 50 eine Warnkarte (`data-befund="vorgaben-ueber-grenze"`) mit der Liste und dem Satz, dass Einteilungen nicht vollständig geprüft sind; mit Muss-Vorgabe darunter zusätzlich „teilt nicht automatisch ein“. |
+| Monatskennzahl | Kachel „Prüfung“: über der Grenze nie nur „keine Verstöße“, sondern mit Zusatz „interne Vorgaben nicht vollständig geprüft“ und Ton Warnung. |
+| Automatik | Unverändert serverseitig: Eine ungeprüfte Muss-Vorgabe ergibt im Planungsassistenten (`vorgabenAutomatisch`) eine Achtung, also keine automatische Einteilung. Gepinnt mit einem Planerlauf (`pruefungen/w192-vorgabengrenze.test.js`): Muss allein teilt ein, Muss auf Platz 51 setzt nichts. |
+| Unter 50 | Reicht das Rechenbudget nicht, bleibt das als Hinweis „nicht vollständig geprüft“ an der Einteilung, als Grund „Rechenbudget der Vorgaben erreicht“ im Assistenten und im Bericht sichtbar (bestehend); die Verwaltung nennt das jetzt ausdrücklich. |
+
+**Angepasster Pin:** `pruefungen/intelligence-vorgaben.test.js` „Stufengrenzen (E-21)“ erwartete Enterprise ∞ und 60 erlaubte aktive Vorgaben. Er prüft jetzt Enterprise 50 (= Wirkgrenze), die Abweisung der 51., das Behalten eines Bestands über 50 und weiter die Speichergrenze 200. Begründung: Betreiberentscheidung F8; die Prüfung wird nicht schwächer, sondern strenger.
+
+### Nachbesserung nach der Freigabe (05.12.2026)
+- **Zählung:** In Enterprise zählt die Annahmegrenze dasselbe wie die Wirkgrenze, also gleichzeitig wirksame Vorgaben: aktiv, kein Wunsch, Regelart rechnet im Plan. Gezählt wird im weitesten Modus (Aggregate an, ohne Pause), damit eine Pause die Grenze nicht umgeht. Wünsche und Vorgaben, die nur im Testlauf rechnen, zählen dort nicht. Code: `vorgabeWirksamFuerGrenze`, `vorgabenWirksamAnzahl` (`vorgabenwirkung.mjs`), `VORGABEN_ZAEHLT_WIRKSAM` (`vorgaben.mjs`). Der Schreibweg (`rechte.mjs`) übergibt den Prüfer an `vorgabenZusammen`; ohne Prüfer zählen alle aktiven (fail closed). Die Verwaltung zeigt in Enterprise „N von 50 wirksam“.
+- **Basis und Business** zählen unverändert alle aktiven Vorgaben (E-21 „aktive Vorgaben“). Eine Umstellung dort würde die Grenze lockern (Wünsche wären dann unbegrenzt); das bleibt eine Betreiberfrage.
+- **Monatskachel „Prüfung“:** `pruefen` bewertet interne Vorgaben nicht. Darum rechnet `vorgabenPruefstandMonat` (`engine/einsatz.mjs`) jede Einteilung des Monats mit einem Vorgaben-Budget (200 000 wie je Anfrage, je Stand zwischengespeichert). Die Kachel warnt, wenn die Bewertung nicht vollständig ist: über der Grenze („N über der Grenze von 50“) oder bei aufgebrauchtem Rechenbudget, auch unter 50.

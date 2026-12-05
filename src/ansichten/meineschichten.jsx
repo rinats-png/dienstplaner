@@ -21,6 +21,7 @@ import { feiertag } from "../../server/lib/feiertage.mjs";
 import { nachtschwelle } from "../../server/lib/fachpruefung.mjs";
 import { KrankmeldungenOffen } from "./krankmeldungen-offen.jsx";
 import { festEingeplant, FEST_EINGEPLANT_TEXT } from "./anheftungen.jsx"; import { standHinweis } from "../lib/entwurfsansicht.js";
+import { dienstartAnzeige } from "../lib/dienstart-archiv.js";
 
 /* ==========================================================================
    MEINE SCHICHTEN — die Sicht der Mitarbeiterrolle
@@ -95,7 +96,7 @@ export function MeineSchichten({ sitz, akt, ym }) {
                 <div style={{ flex: 1, minWidth: 150 }}>
                   <div style={{ fontSize: 14, fontWeight: 500 }}>{fLang(a.von)}</div>
                   <div style={{ fontSize: 12.5, color: C.dimmer, ...NUM }}>
-                    {da ? `${da.name} · ${da.start}–${da.ende} · ${n1(dauer(da))} h` : a.dienstId}</div>
+                    {da ? `${dienstartAnzeige(da)} · ${da.start}–${da.ende} · ${n1(dauer(da))} h` : a.dienstId}</div>
                 </div>
                 <Btn size="sm" kind="ok" onClick={() => akt.beantworteEinsatz(a.id, true)}>Zusagen</Btn>
                 <Btn size="sm" kind="quiet" onClick={() => akt.beantworteEinsatz(a.id, false)}>Absagen</Btn>
@@ -137,7 +138,7 @@ export function MeineSchichten({ sitz, akt, ym }) {
                 padding: "12px 22px", borderBottom: `1px solid ${C.lineSoft}`, flexWrap: "wrap" }}>
                 <Zelle da={da} size={30} />
                 <div style={{ flex: 1, minWidth: 130 }}>
-                  <div style={{ fontSize: 13.5, fontWeight: 500, ...NUM }}>{fKurz(d)} · {da.name}</div>
+                  <div style={{ fontSize: 13.5, fontWeight: 500, ...NUM }}>{fKurz(d)} · {dienstartAnzeige(da)}</div>
                   <div style={{ fontSize: 12, color: C.dimmer, ...NUM }}>geplant {da.start}–{da.ende} · {n1(dauer(da))} h</div>
                 </div>
                 <Btn size="sm" kind="ok" onClick={() => akt.bestaetigeZeit(ich.id, d, null, null, "")}>Wie geplant</Btn>
@@ -186,7 +187,7 @@ export function MeineSchichten({ sitz, akt, ym }) {
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontSize: 15, fontWeight: 500, color: t.quelle === "entwurf" && !t.abwesenheit ? C.dimmer : undefined }}>
                   {t.abwesenheit ? abwArt(t.abwesenheit.art).label
-                    : t.quelle === "entwurf" ? "noch nicht veröffentlicht" : da ? da.name : "frei"}</div>
+                    : t.quelle === "entwurf" ? "noch nicht veröffentlicht" : da ? dienstartAnzeige(da) : "frei"}</div>
                 {da && <div style={{ fontSize: 12.5, color: C.dimmer, ...NUM }}>{da.start}–{da.ende} · {n1(dauer(da))} h · {da.ort}</div>}
               </div>
               {da && nachtAnteil(da, m.einstellungen) >= nachtschwelle(m.einstellungen)

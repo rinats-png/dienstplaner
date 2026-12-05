@@ -32,6 +32,7 @@
 import { bestandGrenzenFehler, GRENZE_UNGUELTIG_CODE } from "../branchenmodule.mjs";
 import { createHash, randomBytes } from "node:crypto";
 import { bestandLesenStreng, bestandSchreiben, unterRaumsperre } from "../bestand.mjs";
+import { planFristZaehler } from "../plandaten-frist.mjs";
 import { bestandFuerRolle, zusammenfuehren, eigenerMandant, fachpruefungOffen } from "../rechte.mjs";
 import { fachpruefungUebermittlungAsync } from "../schutzdurchsetzung.mjs";
 import { pruefeGestalt, personenAngleichen, uebergabenAngleichen } from "../gestalt.mjs";
@@ -192,9 +193,10 @@ export function uebernehmen({ store: storeRoh, sitzung, vorgang, bestaetigung, m
     const zaehler = { neu: p.zaehler.neu, aktualisiert: p.zaehler.aktualisiert, uebersprungen: p.zaehler.uebersprungen,
       neueEinheiten: p.zaehler.neueEinheiten, neueStandorte: p.zaehler.neueStandorte,
       neueQualifikationen: p.zaehler.neueQualifikationen };
+    const zaehlerMitFrist = planFristZaehler(zaehler, erg);   // X2: wegen der Plandatenfrist nicht übernommen
     const zeit = new Date().toISOString();
-    await storeRoh.setJSON(sErl, { zeit, person: sitzung.person ?? null, zaehler }).catch(() => {});
-    return { ok: true, zaehler, stand: erg.stand, zeit };
+    await storeRoh.setJSON(sErl, { zeit, person: sitzung.person ?? null, zaehler: zaehlerMitFrist }).catch(() => {});
+    return { ok: true, zaehler: zaehlerMitFrist, stand: erg.stand, zeit };
   });
 }
 

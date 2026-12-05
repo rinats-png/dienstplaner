@@ -46,7 +46,7 @@ import { paketZeilen, tarifLeistungen, leistungsZeile } from "../server/lib/leis
 export { TESTTAGE } from "../server/lib/testbetrieb.mjs";
 export { PAKETE, paketVon, inVorbereitungModule };
 
-/* Interne Vorgaben (WP-I4, E-21): aktive Vorgaben je Stufe — Basis 5, Business 25, Enterprise unbegrenzt (server/lib/vorgaben.mjs). */
+/* Interne Vorgaben (WP-I4, E-21): aktive Vorgaben je Stufe — Basis 5, Business 25, Enterprise 50 (F8, 05.12.2026: gleich der Wirkgrenze; server/lib/vorgaben.mjs, VORGABEN_GRENZE_TEXT). */
 export { VORGABEN_STUFENGRENZE, vorgabenGrenze } from "../server/lib/vorgaben.mjs";
 
 export { paketNutzbar, merkmalNutzbar, merkmaleInVorbereitung, paketZustand, paketBuchbar,

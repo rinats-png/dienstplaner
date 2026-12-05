@@ -244,7 +244,7 @@ export function betriebsratAuswertung(m, heute) {
    so eine Änderung unterscheiden, ergäben deren Wirkung als Differenz — auch
    über einen Neustart hinweg. Darum steht das Ist eines Monats DAUERHAFT in
    EINEM Schlüssel der Ablage (brist:<raum>:<betrieb>:<monat>):
-     { am, zeilen: { <einheit> | "*": { istStunden, istErfasst } } }
+     { am, zeilen: { <einheit> | "*": { istStunden, istErfasst } } }   (am: JJJJ-MM seit F38/W187; Altbestand: voller Zeitstempel)
    - Eingefroren wird der Monat als Ganzes, sobald irgendeine seiner Zeilen
      ein Ist hat: alle Zeilen, die in diesem Augenblick ein Ist haben, in
      einem atomaren Schreibvorgang (setJSONWennNeu). Danach wird der
@@ -295,7 +295,7 @@ class RaumWeg extends Error {}
 /**
  * Den Rahmen eines Monats holen: gespeichert, sonst (wenn es ein Ist gibt) jetzt atomar anlegen und
  * erneut lesen. null: kein Rahmen und nichts einzufrieren. Wirft, wenn nichts Gesichertes vorliegt.
- * @param {{ get: Function, setJSONWennNeu?: Function } | null} ablage
+ * @param {{ get: Function, setJSON?: Function, setJSONWennNeu?: Function } | null} ablage
  * @param {Record<string, { istStunden: number, istErfasst: number }>} frisch
  */
 async function rahmenHolen(ablage, raum, betrieb, monat, frisch) {
@@ -313,17 +313,45 @@ async function rahmenHolen(ablage, raum, betrieb, monat, frisch) {
     /* Unter der Raumsperre, die auch raumLoeschen hält, und nur, solange der Raum besteht (B2). */
     await unterRaumsperre(raum, async () => {
       if (!(await ablage.get(kernSchluessel(raum), { type: "json" }))) throw new RaumWeg("Raum gelöscht");
-      await ablage.setJSONWennNeu(k, { am: new Date().toISOString(), zeilen: frisch });
+      /* F38 (W187): `am` nur auf den Monat genau — der Tag des ersten Abrufs wäre bei einem einköpfigen Betriebsrat mittelbar
+         einer Person zuzuordnen. Gelesen wird `am` nirgends; ältere Rahmen mit vollem Zeitstempel vergröbert amVergroebern. */
+      await ablage.setJSONWennNeu(k, { am: new Date().toISOString().slice(0, 7), zeilen: frisch });
     });
     alt = await ablage.get(k, { type: "json" });                            // ausgegeben wird, was gespeichert ist (B3)
   }
   if (!rahmenGueltig(alt)) throw new Error("Rahmen unlesbar");
+  if (typeof alt.am === "string" && AM_ZEITSTEMPEL.test(alt.am)) await amVergroebern(ablage, raum, k);
   return alt;
+}
+
+/** Ein `am` mit vollem Zeitstempel (Rahmen von vor F38). Alles andere — Monat, unlesbar, fehlend — bleibt, wie es ist. */
+const AM_ZEITSTEMPEL = /^\d{4}-\d{2}-\d{2}T/;
+/** Wie lange das Zurückschreiben auf die Raumsperre wartet; danach beim nächsten Lesen erneut. */
+const AM_SPERRE_MS = 1000;
+
+/**
+ * F38-Nachtrag (W187, Weg 1): einen älteren Rahmen beim Lesen einmalig auf `am` = JJJJ-MM vergröbern — unter der Raumsperre,
+ * nur solange der Raum besteht, die Zeilen bytegleich (gelesen und unverändert zurückgeschrieben). Scheitert es (Sperre belegt,
+ * Ablage wirft, Raum weg), bleibt die Auswertung unberührt: kein Fehler, erneuter Versuch beim nächsten Lesen. Die Ausgabe
+ * hängt nicht davon ab — ausgegeben wird der gelesene Rahmen, `am` liest niemand.
+ */
+async function amVergroebern(ablage, raum, k) {
+  if (typeof ablage.setJSON !== "function") return;
+  try {
+    await unterRaumsperre(raum, async () => {
+      if (!(await ablage.get(kernSchluessel(raum), { type: "json" }))) return;
+      const jetzt = await ablage.get(k, { type: "json" });
+      if (!rahmenGueltig(jetzt) || typeof jetzt.am !== "string" || !AM_ZEITSTEMPEL.test(jetzt.am)) return;
+      await ablage.setJSON(k, { ...jetzt, am: jetzt.am.slice(0, 7) });
+    }, { zeitgrenzeMs: AM_SPERRE_MS });
+  } catch {
+    /* bewusst still: das nächste Lesen versucht es erneut */
+  }
 }
 
 /**
  * Das Ist der Auswertung je Monat einfrieren und nur das Eingefrorene ausgeben.
- * @param {{ get: Function, setJSONWennNeu?: Function, delete?: Function } | null} ablage
+ * @param {{ get: Function, setJSON?: Function, setJSONWennNeu?: Function, delete?: Function } | null} ablage
  */
 async function einfrieren(ablage, raum, betrieb, wert) {
   const monate = new Map();
@@ -363,12 +391,21 @@ async function aufraeumen(ablage, raum, betrieb, vonMonat) {
   const k = laufVon(raum, betrieb);
   if (AUFGERAEUMT.get(k) === vonMonat) return;
   if (AUFGERAEUMT.size >= 10000) AUFGERAEUMT.clear();
-  AUFGERAEUMT.set(k, vonMonat);
-  for (let i = 1; i <= BR_AUFRAEUMEN_MONATE; i++) {
-    try { await ablage.delete(istSchluessel(raum, betrieb, monatPlus(vonMonat, -i))); }
-    catch { /* Aufräumen darf nie die Ausgabe verhindern */ }
-  }
+  /* W188 (Opus-Prüfung, optional): unter der Raumsperre wie das Anlegen und raumLoeschen — kein Löschen zwischen Lesen und
+     Zurückschreiben eines anderen Ablaufs. Ist die Sperre länger als AUFRAEUMEN_SPERRE_MS belegt, rechnet die Auswertung ohne
+     Aufräumen fertig; der Monat gilt dann nicht als aufgeräumt, der nächste Lauf versucht es erneut. */
+  try {
+    await unterRaumsperre(raum, async () => {
+      for (let i = 1; i <= BR_AUFRAEUMEN_MONATE; i++) {
+        try { await ablage.delete(istSchluessel(raum, betrieb, monatPlus(vonMonat, -i))); }
+        catch { /* Aufräumen darf nie die Ausgabe verhindern */ }
+      }
+    }, { zeitgrenzeMs: AUFRAEUMEN_SPERRE_MS });
+    AUFGERAEUMT.set(k, vonMonat);
+  } catch { /* Sperre belegt: beim nächsten Lauf */ }
 }
+/** Wie lange das Aufräumen auf die Raumsperre wartet. */
+const AUFRAEUMEN_SPERRE_MS = 1000;
 
 /**
  * @param {{ raum: string, heute: string, mandant: any, jetzt?: number, ablage?: any }} a

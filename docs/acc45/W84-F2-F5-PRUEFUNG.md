@@ -76,3 +76,16 @@ Der Tarif im Betreiber-PUT wäre dann ein Serverfeld.
 1. Gelungene Einlösungen nehmen ihre Vermerke in Herkunft und Gesamt zurück, wie bei der Anmeldung. Dann zählen nur Fehlversuche. Das behebt den Fall „Firmen-WLAN“, ohne die Ratefläche zu vergrößern.
 2. Die Gesamtgrenze bleibt bei 200; sie betrifft legitime Aktionen erst ab etwa 600 Einlösungen je Viertelstunde.
 3. Für angekündigte Großaktionen bekommt der Betrieb im Betriebshandbuch den Hinweis „in Gruppen einlösen oder mobile Daten nutzen“, solange 1. nicht umgesetzt ist.
+
+**Umsetzung (W190, Betreiberentscheidung F5 Option 1, 05.12.2026):** Eine gelungene Einlösung nimmt jetzt nur ihre eigenen Vermerke zurück (`server/lib/schutz.mjs` `eigeneVermerkeZuruecknehmen`, aufgerufen in `server/funktionen/einladung.mjs`):
+- **Herkunft:** der eigene Versuchsvermerk in der Ablage und genau ein Zeitstempel im Prozessspeicher.
+- **Gesamt:** der eigene Gesamtvermerk.
+
+Unverändert bleiben:
+- Fehlversuche, auch die eigenen früheren derselben Herkunft;
+- bestehende Sperren und Sperrstufen (anders als `entlasten` bei der Anmeldung);
+- die Gesamtgrenze 200/300 s.
+
+Ein atomarer Zähler (`REDIS_REST_*`) wird nicht verringert; dort zählt die Einlösung im Zweifel weiter.
+
+Tests in `pruefungen/abn-a2-s2-sicherheit.test.js` („W190“): Firmen-WLAN mit 30 Einlösungen von einer IPv4, eigene Fehlversuche bleiben gezählt, verbrauchte bzw. widerrufene Einladung erneut, parallele Einlösungen, Angreifer mit eigenem gültigem Token gegen eine fremde Sperre.

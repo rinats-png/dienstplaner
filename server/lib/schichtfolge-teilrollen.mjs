@@ -66,11 +66,13 @@ const betriebsLage = (l) => l.art === "ohne" || (l.art === "dienst" && l.quelle 
  * @param {any} roh gespeicherter eigener Betrieb (mit Zuordnungen und Modellen)
  * @param {any} sicht derselbe Betrieb in der Sicht der Rolle (bestimmt, welche Personen vorkommen dürfen)
  * @param {string} heute JJJJ-MM-TT (Europe/Berlin)
- * @param {{ rolle?: string }} [o] Rolle der Sitzung
+ * @param {{ rolle?: string, tagSichtbar?: (pid: any, tag: string) => boolean }} [o] Rolle der Sitzung; tagSichtbar: W186 Geltungsbereich
  * @returns {null | { von: string, bis: string, personen: Record<string, any[]> }}
  */
 export function schichtfolgeFuerSicht(roh, sicht, heute, fenster = SICHTFENSTER, o = {}) {
   const rolle = o && typeof o === "object" ? o.rolle : undefined;
+  /* W186 (F32 b): Betriebsrat ohne Person — nur Tage im Geltungsbereich (sicht.mjs brGeltungTagFuer); sonst kein Prädikat. */
+  const tagSichtbar = o && typeof o === "object" && typeof o.tagSichtbar === "function" ? o.tagSichtbar : null;
   if (!schichtmodellWirkungAktiv() || !roh || !sicht || typeof heute !== "string" || !TAG.test(heute)) return null;
   const entwurfVerbergen = rolle === "mitarbeiter" && planFreigabeAktiv(roh);
   const von = addDays(heute, -fenster.vorTage), bis = addDays(heute, fenster.nachTage);
@@ -80,7 +82,10 @@ export function schichtfolgeFuerSicht(roh, sicht, heute, fenster = SICHTFENSTER,
   for (const p of liste(roh.personen)) {
     if (!sichtbar.has(String(p.id)) || folgtNurBetriebsmodell(p) || p.springer || p.imSchichtdienst === false) continue;
     const reihe = [];
+    let sichtbareTage = 0;
     for (let d = von; d <= bis; d = addDays(d, 1)) {
+      if (tagSichtbar && !tagSichtbar(p.id, d)) { reihe.push(null); continue; }
+      sichtbareTage += 1;
       if (entwurfVerbergen && istEntwurfstag(roh, d, heute)) { reihe.push(null); continue; }   // P2-31 B: Entwurfstag
       const l = schichtmodellLageAm(roh, p, d);
       if (!schichtmodellWirkungAm(d, roh) || betriebsLage(l)) { reihe.push(null); continue; }   // vor dem Stichtag (P2-27): Betriebsmodell
@@ -92,6 +97,7 @@ export function schichtfolgeFuerSicht(roh, sicht, heute, fenster = SICHTFENSTER,
       const pl = plan ? String(plan) : "-";
       reihe.push(r === pl ? r : [r, pl]);
     }
+    if (tagSichtbar && !sichtbareTage) continue;                                // keinen Tag im Geltungsbereich: nicht nennen
     personen[String(p.id)] = reihe;
   }
   return { von, bis, personen };

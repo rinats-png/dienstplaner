@@ -157,7 +157,7 @@ Schalter, Vorgabe aus, erst nach E-8. Das E-8-Bündel wird nicht vergrößert.
 **Befund B-W177-1 (gemeldet, kein Fix in W177):** Nach dem Löschlauf lässt sich eine Einteilung (`abweichungen`) jenseits
 der Plandatenfrist wieder speichern. Das gilt für den Vollweg und den Teilweg gleich, auch aus einer alten Kopie. Ist-Zeiten
 und Stempel kommen dagegen nicht zurück (`stempelSichern`, B1). Der nächste Löschlauf räumt die Einteilung wieder ab. Das
-Netz pinnt das heutige Verhalten, damit C nicht davon abweicht. Ob sich das fachlich ändern soll, ist eine eigene Entscheidung.
+Netz pinnt das heutige Verhalten, damit C nicht davon abweicht. Ob sich das fachlich ändern soll, ist eine eigene Entscheidung. **Behoben mit F36 (W188):** Der Server übernimmt solche Einteilungen nicht mehr (`plandaten-frist.mjs`, `F36-PLANDATEN-FRIST.md`); der Pin steht jetzt auf „kommt nicht zurück“.
 
 **Hinweis zu 1b:** In den geprüften Fällen blockieren Altfehler in unveränderten Monaten heute schon nicht. Die Gestalt- und
 Fachprüfungen vergleichen mit dem gespeicherten Stand. Die Annahme aus Frage 1 („kann niemand mehr speichern“) trifft für

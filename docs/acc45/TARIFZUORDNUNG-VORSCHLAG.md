@@ -15,7 +15,7 @@ Maschinenlesbar: `docs/acc45/TARIFZUORDNUNG-VORSCHLAG.json` mit den Tarif-ids de
 
 ## Wichtige Befunde
 
-- **Heute ist keine Funktion technisch nach Tarif gesperrt.** Tarifabhängig sind nur die Kontingente (Planer, Standorte, Pakete), die Paketfreigaben (`kann()` bzw. `paketNutzbar`) und die Grenze für aktive Vorgaben (E-21: Basis 5, Business 25, Enterprise unbegrenzt, `server/lib/vorgaben.mjs`). Eine Zuordnung nach Basis/Business/Enterprise ist deshalb zunächst eine Aussage über Angebot und Werbung. Soll sie technisch wirken, braucht es eine serverseitige Merkmalsprüfung je Tarif. Das ist ein eigenes Paket mit Rechtefolgen und braucht eine eigene Entscheidung. Dabei gilt: „Keine bestehenden Funktionen unnötig entfernen.“ Bestehende Betriebe sollten Funktionen nicht stillschweigend verlieren.
+- **Heute ist keine Funktion technisch nach Tarif gesperrt.** Tarifabhängig sind nur die Kontingente (Planer, Standorte, Pakete), die Paketfreigaben (`kann()` bzw. `paketNutzbar`) und die Grenze für aktive Vorgaben (E-21: Basis 5, Business 25, Enterprise 50 seit F8 am 05.12.2026, `server/lib/vorgaben.mjs`). Eine Zuordnung nach Basis/Business/Enterprise ist deshalb zunächst eine Aussage über Angebot und Werbung. Soll sie technisch wirken, braucht es eine serverseitige Merkmalsprüfung je Tarif. Das ist ein eigenes Paket mit Rechtefolgen und braucht eine eigene Entscheidung. Dabei gilt: „Keine bestehenden Funktionen unnötig entfernen.“ Bestehende Betriebe sollten Funktionen nicht stillschweigend verlieren.
 - **Alte Leistungstexte in `src/stufen.js` widersprechen dem Vorschlag:**
   - Business führt „Arbeitszeitprüfung“. Nach P-3 und Basis-Wortlaut gehört die Grundprüfung (R1) in jeden Tarif.
   - Enterprise führt „Auftragsverarbeitung nach Artikel 28“. Den AVV gibt es nach P-3 in jedem Tarif.
@@ -121,7 +121,7 @@ Basis: 39, alle (P-3): 26, ohne Tarif: 22, Business: 20, Pakete: 16, Enterprise:
 | R7 | Zeiterfassung: Stempeln, Puffer, Offline, Standortprüfung | Business | P-2 Business: erweiterte Arbeitszeitmodelle (Zeiterfassung); Auslegung, der Wortlaut nennt Zeiterfassung nicht (Koordinator 03.12., dem Betreiber vorgelegt) | nein (Blocker: externe Abnahmen E-4 (Geo/GPS am Einsatzort) und E-6 (Offline- und Wie…) |
 | R8 | Stempelkorrektur, Korrekturanträge, Zeit bestätigen | Business | P-2 Business: erweiterte Arbeitszeitmodelle (Korrekturen der Zeiterfassung, folgt R7); Auslegung (Koordinator 03.12., dem Betreiber vorgelegt) | nein (Blocker: WP-14c, WP-07b REVIEW) |
 | R9 | Selbstauskunft mit Freigabe | alle (P-3) | P-3: Datenschutz (Selbstauskunft) | nein (Blocker: WP-15 REVIEW) |
-| R10 | Regelwerk, interne Vorgaben, Tarifwerk | Basis | P-2 Basis: regelbasierte Kernfunktionen; Grenze aktiver Vorgaben je Stufe bleibt E-21 (5/25/unbegrenzt) | nein (entwickelt teilweise; Blocker: WP-I4) |
+| R10 | Regelwerk, interne Vorgaben, Tarifwerk | Basis | P-2 Basis: regelbasierte Kernfunktionen; Grenze aktiver Vorgaben je Stufe bleibt E-21 (5/25/50, F8) | nein (entwickelt teilweise; Blocker: WP-I4) |
 | R11 | Planungsassistent (regelbasiert) | Basis | P-2 Basis: regelbasierte Kernfunktionen (Assistent ohne Sprachmodell) | ja |
 | R12 | Planer: Planvorschlag, Übernahme, Rücknahme | Business | P-2 Business: erweiterte regelbasierte Planungsassistenz | nein (Blocker: RECHENPOOL_FREIGABE vorläufig; WP-I7) |
 | R13 | Planer: Verbessern | Business | P-2 Business: erweiterte regelbasierte Planungsassistenz | nein (entwickelt teilweise; Blocker: WP-I9) |

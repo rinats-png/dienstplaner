@@ -139,6 +139,18 @@ export const loeschwegKontrolliertAn = () => process.env.CENTRIC_LOESCHWEG_KONTR
 export const klaerungsfristAn = () => process.env.CENTRIC_KORREKTUR_KLAERUNGSFRIST === "true";
 
 /* --------------------------------------------------------------------------
+   PLAN-NACHTRAG (F31 b, W189, lib/plan-nachtrag.mjs) — Vorgabe AUS
+
+   CENTRIC_PLAN_NACHTRAG  Vergangene Abweichungen (vor gestern) ändern sich über
+                 das Speichern nur mit ausdrücklichem Plan-Nachtrag (Grund je
+                 Zelle, Eintrag im Nachtragsprotokoll), in abgeschlossenen Monaten
+                 nur über die Korrekturrevision; sonst 409 ABWEICHUNG_VERGANGEN.
+                 Aus: alles wie bisher.
+   Nur genau `true` schaltet ein.
+   -------------------------------------------------------------------------- */
+export const planNachtragAn = () => process.env.CENTRIC_PLAN_NACHTRAG === "true";
+
+/* --------------------------------------------------------------------------
    GET /api/bestand ALS STROM (W144, docs/acc45/TEILPUT-STUFE2.md Abschnitt 9) — Vorgabe AUS
 
    CENTRIC_BESTAND_STROM  Die Antwort von GET /api/bestand wird in Häppchen
@@ -498,3 +510,9 @@ export const kontowiederherstellungVertretungSchalter = (env = process.env) =>
                  ist das der vereinbarte Tarif wie bisher. Nur genau `true` schaltet ein.
    -------------------------------------------------------------------------- */
 export const tarifwechselAn = () => process.env.CENTRIC_TARIFWECHSEL_ZUSTIMMUNG === "true";
+
+/** W186 (F32, Opus-Korrektur c): Der Server begrenzt die Daten eines Betriebsrats OHNE Personenbindung auf seinen
+    Geltungsbereich (sicht.mjs brGeltungFiltern, brGeltungTagFuer). Vorgabe aus, nur genau „true“: Codes aus der Oberfläche
+    tragen `gruppe: null`, „ALLE“ setzt nur der Verwalter (/einrichten) — ohne Inventur verlören bestehende Betriebsratscodes
+    sonst sofort alle Einzelpersonendaten (§ 80 BetrVG). Einschaltvoraussetzung: docs/acc45/F32-BR-GELTUNG.md. */
+export const brGeltungServerAn = () => process.env.CENTRIC_BR_GELTUNG_SERVER === "true";

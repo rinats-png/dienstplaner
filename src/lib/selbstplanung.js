@@ -5,6 +5,7 @@ import { heute, MON } from "./datum.js";
 import { sperrtArt, ruhezeitStufe } from "../warnstufen.js";
 import { mindestFuer } from "../../server/lib/isteinfrieren.mjs";
 import { sollStunden, hindernisBefunde } from "./fachlogik.js";
+import { istArchiviert } from "./dienstart-archiv.js";
 
 
 /* ==========================================================================
@@ -108,6 +109,8 @@ export function selbstplanStand(m, runde, personId) {
 export function darfSelbstEintragen(m, runde, personId, datum, dienstId) {
   const p = m.personen.find((x) => x.id === personId);
   if (!p) return { darf: false, grund: "Person unbekannt" };
+  /* W189 (F31 a): keine neue Einteilung mit einer archivierten Dienstart. */
+  if (istArchiviert((m.dienstarten || []).find((d) => d && d.id === dienstId))) return { darf: false, grund: "die Dienstart ist archiviert" };
   if (!runde || runde.status !== "offen")
     return { darf: false, grund: "die Runde läuft nicht" };
   if (datum.slice(0, 7) !== runde.monat)
@@ -188,7 +191,7 @@ export function selbstplanLage(m, runde) {
   const out = [];
   for (let t = 1; t <= tage; t++) {
     const d = `${runde.monat}-${pad(t)}`;
-    const dienste = m.dienstarten.filter((da) => !da.posten).map((da) => {
+    const dienste = m.dienstarten.filter((da) => !da.posten && !istArchiviert(da)).map((da) => {
       const drin = (runde.eintraege || []).filter((e) =>
         e.datum === d && e.dienstId === da.id).length;
       const soll = mindestFuer(m, da, d);

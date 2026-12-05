@@ -14,6 +14,7 @@
    erlaubt, niemals mehr.
    ========================================================================== */
 
+import { archivVerlaufOhne } from "./dienstart-archiv.mjs";
 import { GEO_MODUS_TEXT } from "./geo.mjs";
 import { erfassungZusammen, heuteBerlin } from "./zeiterfassung.mjs";
 import { abschlussAusGespeichert } from "./monatsabschluss.mjs";
@@ -34,7 +35,7 @@ import { EINWILLIGUNG_ARTEN } from "./schutzpruefung.mjs";
 import { branchenmoduleZusammen, moduleinstellungenVerwerfen } from "./branchenmodule.mjs";
 import { kiSteuerungZusammen, kiSteuerungVerwerfen, kiPauseDurchBetriebsrat, betriebsratKontenSperre } from "./ki-steuerung.mjs";
 import { kiBetriebsratPauseAn, zweiteFreigabeAn, lohnStandardJetzt, ausnahmeGesetzlichAn, lohnfreigabePersonAn, lohnartenEditorAn,
-  modulBerichtigungAn, tarifwechselAn } from "./schalter.mjs";
+  modulBerichtigungAn, tarifwechselAn, planNachtragAn } from "./schalter.mjs";
 /* W81 F9: Berichtigung nach Art. 16 als Nachtrag (dunkel, modul-berichtigung.mjs). */
 import { bestandMitBerichtigungen, berichtigungenSicht, berichtigungAusGespeichert, berichtigungenBereinigen, BERICHTIGUNG_FELD,
   berichtigungenUeberholtDurch, berichtigungenUeberholtSetzen }
@@ -46,6 +47,7 @@ import { preisfelderNeu, preisfelderAusGespeichert, buchungPreisversionPruefen, 
   from "./preise.mjs";
 import { modulSchreibwegeAnwenden, bereichsprotokollPseudonymisieren, anonymeKennungen } from "./modulschreibwege.mjs";
 import { vorgabenZusammen, vorgabenTarifHeute } from "./vorgaben.mjs";
+import { vorgabeWirksamFuerGrenze } from "./vorgabenwirkung.mjs";
 import { anheftenZusammen } from "./anheften.mjs";
 import { anheftungenLesen } from "./engine/anheften.mjs";
 import { schichtzuordnungZusammen, schichtmodellAbsageCode } from "./schichtzuordnung.mjs";
@@ -754,7 +756,11 @@ export function bestandFuerRolle(bestand, sitzung) {
   const berichtigt = modulBerichtigungAn();
   const quelle = berichtigt ? bestandMitBerichtigungen(bestand) : bestand;
   const kern = ohneBetriebsSession(bestandFuerRolleKern(ohneBetriebsSession(quelle), sitzung));
-  const aus = berichtigt ? berichtigungenAnhaengen(kern, bestand, sitzung) : kern;
+  const mitB = berichtigt ? berichtigungenAnhaengen(kern, bestand, sitzung) : kern;
+  /* W189 (Opus-Korrektur): der Archivverlauf der Dienstarten (Personenkennung `von`) nur für org.edit/pattern.edit. */
+  /* Unbekannte Rolle: mitB ist null (fail-closed) — darf() wird dann nicht gefragt. */
+  const aus = !mitB || typeof mitB !== "object" || (sitzung && sitzungsRolleBekannt(sitzung.rolle)
+    && (darf(sitzung.rolle, "org.edit") || darf(sitzung.rolle, "pattern.edit"))) ? mitB : archivVerlaufOhne(mitB);
   return aus && typeof aus === "object" && !Array.isArray(aus) ? { ...aus, session: null } : aus;
 }
 
@@ -843,6 +849,11 @@ function bestandFuerRolleKern(bestand, sitzung) {
       /* W14 I-1: die Tarifkopie (bestand.tarife) geht nicht mehr mit — der Preis kommt seit der Preisquelle
          (server/lib/preise.mjs, Version des Vertrags) nicht mehr aus ihr; der Leseweg war tot. */
     }
+    /* W189 (F31 b, dunkel hinter CENTRIC_PLAN_NACHTRAG): das Nachtragsprotokoll (lib/plan-nachtrag.mjs NACHTRAG_FELD) nur
+       lesend und nur für Rollen, die planen (org.edit oder pattern.edit); geschrieben wird es nur vom Server. */
+    if (eigenerV && aus.mandanten && planNachtragAn() && hat(eigenerV, "planNachtraege")
+      && (darf(rolle, "org.edit") || darf(rolle, "pattern.edit")))
+      aus.mandanten[0].planNachtraege = eigenerV.planNachtraege;
     return aus;
   }
 
@@ -2089,7 +2100,9 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       const vorgaben = vorgabenZusammen(ort.betrieb, geschickt, { darfOrgEdit: darf(rolle, "org.edit"), person: sitzung.person,
         /* W85 F2: die Stufe des laufenden Monats aus dem Tarifverlauf (vor dem Wirkungsbeginn eines Wechsels der alte Tarif);
            ohne Verlauf der vereinbarte Tarif wie bisher. */
-        tarif: vorgabenTarifHeute(ort.betrieb), jetzt: new Date().toISOString() });
+        tarif: vorgabenTarifHeute(ort.betrieb), jetzt: new Date().toISOString(),
+        /* W192 (F8, Nachbesserung): Enterprise zählt gleichzeitig wirksame Vorgaben, wie die Wirkgrenze. */
+        wirksam: vorgabeWirksamFuerGrenze });
       if (vorgaben.grund) return { verweigert: vorgaben.grund };
       geschickt = vorgaben.mandant;
       /* Anheften (WP-I7 Teil 6): anheften und lösen nur Leitung und Planung (sonst wirkungslos); eine geänderte angeheftete Einteilung
@@ -2207,7 +2220,7 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       if (letzteLaufzeit && (letzteLaufzeit.mittelbar || letzteLaufzeit.ms >= 300))
         console.log(`[schutzdurchsetzung] ${letzteLaufzeit.ms} ms, ${letzteLaufzeit.personen} Personen, ${letzteLaufzeit.geprueft} Einteilungen geprüft`);
       /* W173 (F27): Code und Bezüge der Absage „Dienstart wird noch verwendet“ reichen bis in die Antwort (daten.mjs). */
-      if (fach && fach.sperre) return { verweigert: fach.sperre, ...(fach.code === DIENSTART_VERWENDET_CODE ? { code: fach.code, bezuege: fach.bezuege } : {}) };
+      if (fach && fach.sperre) return { verweigert: fach.sperre, ...(fach.code === DIENSTART_VERWENDET_CODE ? { code: fach.code, bezuege: fach.bezuege, ...(fach.archivierbar === true ? { archivierbar: true } : {}) } : {}) };
       /* Warnende Befunde (WP-22): nur mit Bestätigung im selben Speichervorgang —
          sonst 409 mit der Befundliste (neutrale Texte aus dem Katalog). */
       if (fach && fach.warnungen) return { verweigert: "Diese Änderung braucht eine Bestätigung.", status: 409, fachbefunde: fach.warnungen,

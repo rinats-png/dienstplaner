@@ -52,8 +52,13 @@ export const VORGABEN_ZEITBUDGET_MS = 2000;
  *  (Tagesabfragen) je Anfrage; ist es aufgebraucht, steht ein Hinweis statt einer stillen Auslassung. Deterministisch, ohne Uhr. */
 export const VORGABEN_WIRKUNG_GRENZE = Object.freeze({ aktive: 50, fensterTage: 62, aufwand: 200000 });
 
-/** Aktive Vorgaben je Preisstufe (E-21, Plan 10.2). Unbekannte Stufe: die kleinste (fail closed). */
-export const VORGABEN_STUFENGRENZE = Object.freeze({ basis: 5, pro: 25, enterprise: Infinity });
+/** Aktive Vorgaben je Preisstufe (E-21, Plan 10.2). Unbekannte Stufe: die kleinste (fail closed).
+ *  W192 = F8 (Betreiberentscheidung 2026-12-05 11:00, Option a+c): Enterprise nicht mehr „unbegrenzt“, sondern die Wirkgrenze im Plan
+ *  (VORGABEN_WIRKUNG_GRENZE.aktive = 50) — mehr wirkt je Prüfung nicht. Keine Erhöhung auf 200 (erst bei Kundenbedarf und nach Lastmessung).
+ *  Gespeicherte Vorgaben über der Grenze bleiben (vorgabenZusammen: unverändert und Verringerung erlaubt, keine weitere aktive). */
+export const VORGABEN_STUFENGRENZE = Object.freeze({ basis: 5, pro: 25, enterprise: VORGABEN_WIRKUNG_GRENZE.aktive });
+/** W192 = F8: der verbindliche Text der Grenze (Verwaltung, E-21, Doku). */
+export const VORGABEN_GRENZE_TEXT = `Bis zu ${VORGABEN_WIRKUNG_GRENZE.aktive} gleichzeitig wirksame interne Vorgaben; erweiterter Umfang auf Anfrage.`;
 /** W85/W89: der Tarif des laufenden Monats (Betriebstag Europe/Berlin) aus dem Tarifverlauf; ohne Verlauf der vereinbarte.
     Eine Quelle für die Serverprüfung (rechte.mjs) und die Anzeige (src/ansichten/vorgaben.jsx). @param {any} m @param {Date} [jetzt] */
 export const vorgabenTarifHeute = (m, jetzt = new Date()) => tarifImMonat(m, betriebstag(jetzt).slice(0, 7));
@@ -61,6 +66,10 @@ export const vorgabenTarifHeute = (m, jetzt = new Date()) => tarifImMonat(m, bet
 export function vorgabenGrenze(tarifId) {
   return Object.prototype.hasOwnProperty.call(VORGABEN_STUFENGRENZE, tarifId) ? VORGABEN_STUFENGRENZE[tarifId] : VORGABEN_STUFENGRENZE.basis;
 }
+/** W192 (Nachbesserung): Stufen, deren Grenze die Wirkgrenze ist, zählen gleichzeitig wirksame Vorgaben (wie VORGABEN_GRENZE_TEXT);
+ *  Basis und Business zählen weiter alle aktiven (E-21, unverändert). Unbekannte Stufe: wie Basis. */
+export const VORGABEN_ZAEHLT_WIRKSAM = Object.freeze(["enterprise"]);
+export const vorgabenZaehltWirksam = (/** @type {any} */ tarifId) => typeof tarifId === "string" && VORGABEN_ZAEHLT_WIRKSAM.includes(tarifId);
 
 /** Betriebsrat (Betreiberentscheidung 2026-11-25, 1.2): vorläufig keine Sicht (Variante A). Die Lesesicht ohne Personenbezug (Ziel B)
  *  ist gebaut und getestet, aber AUS, bis die rechtliche Rückmeldung vorliegt; sie ist NICHT rechtlich freigegeben. Einschalten ist
@@ -254,10 +263,12 @@ export const aktiveVorgaben = (liste) => (Array.isArray(liste) ? liste : []).fil
  *
  * @param {any} altM gespeicherter Betrieb
  * @param {any} neuM übermittelter Betrieb
- * @param {{ darfOrgEdit: boolean, person: any, tarif?: any, jetzt: string, zeitBudgetMs?: number }} ktx
+ * `ktx.wirksam` (W192): Prüfer „gleichzeitig wirksam“ (vorgabenwirkung.mjs, vorgabeWirksamFuerGrenze), für Stufen aus VORGABEN_ZAEHLT_WIRKSAM.
+ *   Fehlt er, zählen alle aktiven (fail closed, nie mehr als bisher erlaubt). Ohne Import hier: vorgabenwirkung.mjs importiert diese Datei.
+ * @param {{ darfOrgEdit: boolean, person: any, tarif?: any, jetzt: string, zeitBudgetMs?: number, wirksam?: (v: any) => boolean }} ktx
  * @returns {{ grund?: string, mandant?: any }}
  */
-export function vorgabenZusammen(altM, neuM, { darfOrgEdit, person, tarif, jetzt, zeitBudgetMs = VORGABEN_ZEITBUDGET_MS }) {
+export function vorgabenZusammen(altM, neuM, { darfOrgEdit, person, tarif, jetzt, zeitBudgetMs = VORGABEN_ZEITBUDGET_MS, wirksam }) {
   if (!istObjekt(neuM)) return { mandant: neuM };
   const hatAlt = !!altM && Object.prototype.hasOwnProperty.call(altM, "vorgaben");
   const alt = Array.isArray(altM && altM.vorgaben) ? altM.vorgaben : [];
@@ -331,9 +342,13 @@ export function vorgabenZusammen(altM, neuM, { darfOrgEdit, person, tarif, jetzt
     return { grund: `Vorgabe ${String(vorher.name || id).slice(0, 30)}: Eine Vorgabe, die aktiv ist oder war, wird deaktiviert und nicht gelöscht (Nachweis der Änderungen).` };
   }
   const grenze = vorgabenGrenze(tarif);
-  const aktivNeu = aktiveVorgaben(aus).length;
-  if (aktivNeu > grenze && aktivNeu > aktiveVorgaben(alt).length)
-    return { grund: `In dieser Preisstufe sind höchstens ${grenze} aktive Vorgaben möglich (derzeit ${aktivNeu}).` };
+  const nachWirkung = vorgabenZaehltWirksam(tarif) && typeof wirksam === "function";
+  const zaehle = (/** @type {any[]} */ l) => (nachWirkung ? aktiveVorgaben(l).filter((v) => wirksam(v) === true).length : aktiveVorgaben(l).length);
+  const aktivNeu = zaehle(aus);
+  if (aktivNeu > grenze && aktivNeu > zaehle(alt))
+    return { grund: nachWirkung
+      ? `In dieser Preisstufe sind höchstens ${grenze} gleichzeitig wirksame Vorgaben möglich (derzeit ${aktivNeu}; Wünsche und Vorgaben, die nur im Testlauf rechnen, zählen nicht).`
+      : `In dieser Preisstufe sind höchstens ${grenze} aktive Vorgaben möglich (derzeit ${aktivNeu}).` };
 
   /* Änderungsprotokoll: im Modulprotokoll des Betriebs (Aufbewahrung, Obergrenze und Löschweg wie dort); nur Art, Kennung, Zeit, Person,
      Version und die Namen der geänderten Felder — keine Werte. Die Person ist die Kennung, die der Server schon an der Vorgabe führt. */

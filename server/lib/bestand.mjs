@@ -45,6 +45,8 @@ import { unterRaumsperre, sperreGehalten, sperrKontext, SPERRE_ZEITGRENZE, SPERR
 import { createHash, randomBytes } from "node:crypto";
 import { schreibKontext } from "./schreibkontext.mjs";
 import { wirkungsbeginnFestschreiben } from "./schichtmodell-sperre.mjs";
+/* F36 (W188): Plandaten jenseits der Frist kommen auf keinem Schreibweg zurück. */
+import { plandatenFristSichern } from "./plandaten-frist.mjs";
 import { berichtigungenAbgleichen } from "./modul-berichtigung.mjs";
 import { korrekturFingerabdruck, korrekturMitwirkendeEintragen, hatLaufendeKorrektur, laufendeKorrekturMonate } from "./monatsabschluss.mjs";
 
@@ -615,8 +617,18 @@ export function bestandSchreiben(store, raum, neuerBestandRoh, opt = {}) {
      aufrufen (Promise.all), sondern nur nacheinander: Der Wiedereintritt
      lässt beide sofort durch, und sie liefen gegeneinander. */
   return unterRaumsperre(raum, async () => {
-    /** @type {{alt: any}} */ const merk = { alt: null };
+    /** @type {{alt: any, planVerworfen?: number}} */ const merk = { alt: null };
     const r = await bestandSchreibenGesperrt(store, raum, neuerBestandRoh, opt, merk);
+    /* F36 (W188): wie viele Plandaten jenseits der Frist nicht übernommen wurden (plandaten-frist.mjs). */
+    if (r && r.ok && merk.planVerworfen) {
+      r.planVerworfen = merk.planVerworfen;
+      /* X2 (Opus-Prüfung W188): die Protokollzeile für JEDEN Weg, hier zentral — nur Anzahl und Weg, keine Person|Tag-Schlüssel.
+         Der Voll-PUT/Teilweg gibt Kennung und Sitzung mit (opt.planProtokoll), sonst Systemzeile mit dem Weg (`durch`). */
+      const pp = opt.planProtokoll && typeof opt.planProtokoll === "object" ? opt.planProtokoll : null;
+      await protokoll("schreiben", pp ? pp.kennung : "system", "plan-verworfen",
+        `${pp ? "" : `${raum}: `}${merk.planVerworfen} Plandaten jenseits der Aufbewahrungsfrist nicht übernommen`,
+        pp ? pp.wer : { weg: String(opt.durch || "unbekannt").slice(0, 60) });
+    }
     /* S-4 (loeschbuch.mjs): Was dieser Schreibvorgang dokumentiert löscht (Person neu anonym, Löschlauf), steht danach
        im Löschbuch — für JEDEN Schreibweg, NACH der Ablage (wirkt sofort; ein gescheitertes Buch wird nachgetragen). */
     if (r && r.ok && merk.alt && erfassungAn()) {
@@ -633,7 +645,7 @@ export function bestandSchreiben(store, raum, neuerBestandRoh, opt = {}) {
 /** Der eigentliche Schreibvorgang — nur unter der Sperre des Raums aufrufen. */
 async function bestandSchreibenGesperrt(store, raum, neuerBestandRoh, {
   erwarteterStand = null, durch = "unbekannt", neueEpoche: epocheWechseln = false, gelesen = null, nachweisDurch = undefined,
-} = {}, merk = { alt: null }) {
+} = {}, merk = /** @type {{alt: any, planVerworfen?: number}} */ ({ alt: null })) {
   /* Opus-Review W71 (P6 (3)): Der Nachweis des Wirkungsbeginns nennt, wer am Server schreibt. `durch` kann aus der Anfrage
      stammen (PUT: Rumpf); der Aufrufer gibt dann `nachweisDurch` aus der Sitzung mit. Sonst ist `durch` serverseitig gesetzt. */
   const nachweisWer = typeof nachweisDurch === "string" && nachweisDurch ? nachweisDurch : durch;
@@ -684,6 +696,14 @@ async function bestandSchreibenGesperrt(store, raum, neuerBestandRoh, {
     const kernAlt = await streng("Kern", () => store.get(kernSchluessel(raum), { type: "json" }));
     merk.alt = kernAlt;
     neuerBestand = wirkungsbeginnFestschreiben(kernAlt, neuerBestand, { durch: nachweisWer, raum });
+    /* F36 (W188): Plandaten vor dem Stichtag der Plandatenfrist, die gespeichert nicht (mehr) da sind, werden nicht
+       übernommen — für jeden Schreibweg außer dem Wiederherstellen (neue Epoche: Datenrettung; das Nachspielen des
+       Löschbuchs räumt danach ab). Gespeichertes bleibt, wie die Übermittlung es bringt (plandaten-frist.mjs). */
+    if (!epocheWechseln) {
+      const f = await plandatenFristSichern((k) => streng("Scherbe", () => store.get(k, { type: "json" })), raum, kernAlt, neuerBestand);
+      neuerBestand = f.bestand;
+      merk.planVerworfen = f.verworfen;
+    }
   } else {
     /* L-16 (W10): Ohne Kern kann ein unzerlegter Altbestand (bestand:<raum>) liegen — er ist dann der gespeicherte Stand.
        Nur ein wirklich leerer Raum (Rücksicherung, erstes Anlegen) behält einen gültigen mitgebrachten Wert. */

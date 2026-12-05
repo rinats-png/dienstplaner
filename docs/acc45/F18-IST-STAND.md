@@ -50,7 +50,13 @@ Ein Zugriffsprotokoll je Anfrage gibt es nicht. `server.mjs` zählt nur Fehler m
   mit `am`, dem Zeitpunkt dieses ersten Rechnens, je Raum, Betrieb und Monat und ohne Person. Daraus lässt sich nur
   ablesen, dass die Auswertung des Monats irgendwann zum ersten Mal abgerufen wurde. Die Leitung erreicht den Wert nicht.
   Er dient dem Schutz vor Differenzbildung (WP-27b) und wird mit dem Raum gelöscht. Hat ein Betriebsrat nur ein
-  Mitglied, ist `am` mittelbar einer Person zuzuordnen. Der Wert lässt sich ohne Funktionsverlust auf den Monat
-  vergröbern. Wenn der Betreiber das will, ist es eine kleine eigene Änderung (nicht dunkel nötig, da ohne Leser).
+  Mitglied, ist `am` mittelbar einer Person zuzuordnen. **Umgesetzt (F38, W187):** Neue Rahmen tragen `am` nur noch als
+  Monat (`JJJJ-MM`), ohne Schalter, da es keinen Leser gibt. Ältere Rahmen mit vollem Zeitstempel werden beim nächsten
+  Lesen einmalig vergröbert (F38-Nachtrag, Weg 1): unter der Raumsperre, nur solange der Raum besteht, die Zeilen bytegleich,
+  nur `am` wird zu `JJJJ-MM`. Ein unlesbares oder fehlendes `am` bleibt unberührt. Scheitert das Zurückschreiben (Sperre
+  länger als 1 s belegt, Ablagefehler), rechnet die Auswertung unverändert weiter, ohne Fehler für den Nutzer; das nächste
+  Lesen versucht es erneut. Nie gelesene Altrahmen verschwinden mit dem gezielten Aufräumen (`BR_AUFRAEUMEN_MONATE`) oder
+  mit dem Raum.
+  Sicherheitsprotokolle sind davon nicht berührt.
 - **Fehlgeschlagene Zugriffe** (`lesen · abgewiesen`, `auskunft · abgewiesen`): Sie tragen Rolle und Person der
   abgewiesenen Sitzung. F18 lässt sie ausdrücklich zu. Die Leitung kann sie nicht lesen.

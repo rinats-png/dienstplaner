@@ -47,7 +47,9 @@ import { kontoLesen, kontoLesenStreng, kontoSchreiben, kontoAendern, alleKonten,
 import { demoAn, teilwegAn, abschlussSegmentweiseAn, abschlussOhneSperreAn, stempelSegmentweiseAn, bestandStromAn, schichtmodellPflegeAn, schichtmodellWirkungWirksam,
   lohnartenEditorAn, lohnSchalterFuer, mehrarbeitWahlAn, zuschlagsbasisAn, klaerungAn,
   zweiteFreigabeAn, zweiteFreigabeFuer, stornoFuer, folgemonateFuer, lohnStichtagRoh, ausnahmeGesetzlichAn, lohnfreigabePersonAn,
-  modulBerichtigungAn, tarifwechselAn, loeschwegKontrolliertAn, klaerungsfristAn } from "../lib/schalter.mjs";
+  modulBerichtigungAn, tarifwechselAn, loeschwegKontrolliertAn, planNachtragAn, klaerungsfristAn } from "../lib/schalter.mjs";
+import { planNachtragPruefen, nachtragFormFehler, nachtragsfeldSetzen, NACHTRAG_FELD } from "../lib/plan-nachtrag.mjs";
+import { archivGeaendert, archivAngleichen, archivFehler, DIENSTART_ARCHIV_RECHT } from "../lib/dienstart-archiv.mjs";
 /* W81 F9: Berichtigung nach Art. 16 DSGVO als Nachtrag (dunkel hinter CENTRIC_BERICHTIGUNG_NACHTRAG). */
 import { berichtigungAnwenden, berichtigungenWirken, berichtigungenZurPerson, berichtigungFormFehler, BERICHTIGUNG_ANGABEN }
   from "../lib/modul-berichtigung.mjs";
@@ -60,6 +62,7 @@ import { wirkungsbeginnServer, wirkungsRaumMerken } from "../lib/schichtmodell-s
 /* IMP-6 Planwirkung: Quelle der Planrechnung = CENTRIC_SCHICHTMODELL_WIRKUNG (Vorgabe aus; auch ohne server.mjs). */
 import "../lib/schichtmodell-wirkung.mjs";
 import { vollsichtSchichtmodelle, schichtfolgeFuerSicht, abweichungenTeilrollen } from "../lib/schichtfolge-teilrollen.mjs";
+import { brGeltungTagFuer } from "../lib/sicht.mjs";
 import { ABSCHLUSS_SEGMENT_AKTIONEN, ABSCHLUSS_VERSUCHE, abschlussAuswahl, abschlussTeile } from "../lib/abschluss-segmentweise.mjs";
 import { stempelMonate, stempelAuswahl, stempelTeile } from "../lib/stempel-segmentweise.mjs";
 import { loeschlaufRecht, loeschlaufFormFehler, loeschlaufVorbereiten, ohneWirkung } from "../lib/loeschlauf.mjs";
@@ -126,7 +129,7 @@ import { migrationAktion, migrationRueckwegAktion } from "../lib/entwurfsmodell-
 import { verbessernAktion, VERBESSERN_WEGE } from "../lib/planer-verbessern-aktion.mjs";
 import { auftragAbrufen, auftragAbbrechen } from "../lib/planer-auftrag.mjs";
 import { schichtzuordnungProtokollZeilen, modellKuerzungFehlerBestand, wiederherstellungZuordnungen, wiederherstellungGeschuetztBehalten,
-  wiederherstellungBetriebsfolge }
+  wiederherstellungBetriebsfolge, modelleMitDienstartBetrieb }
   from "../lib/schichtzuordnung.mjs";
 import { kiSteuerungProtokollZeilen, kiSteuerungVerwerfen, betriebsratKontenZeilen, kiBrPauseAktiv } from "../lib/ki-steuerung.mjs";
 import { VORLAGEN, vorlageBestand, demoGestaltPruefen, demoOhneVertrag, codeBindung, betriebFuerNeuenCode }
@@ -1854,7 +1857,10 @@ async function behandeln(req, context, ctx) {
           if (!schichtmodellWirkungWirksam() || vollsichtSchichtmodelle(s.rolle) || s.rolle === "betreiber" || s.nurSicherung) return {};
           const roh = eigenerMandant(angeglichenG, s);
           /* P2-31 B: mit der Rolle — Beschäftigte ohne Entwurfstage. */
-          const f = roh ? schichtfolgeFuerSicht(roh, sichtBetrieb(sichtG, roh.id), heuteBerlin(), undefined, { rolle: s.rolle }) : null;
+          /* W186 (F32 b): Betriebsrat ohne Person mit Schalter — nur Personen und Tage im Geltungsbereich. */
+          const tagSichtbar = roh ? brGeltungTagFuer(roh, s) : null;
+          const f = roh ? schichtfolgeFuerSicht(roh, sichtBetrieb(sichtG, roh.id), heuteBerlin(), undefined,
+            { rolle: s.rolle, ...(tagSichtbar ? { tagSichtbar } : {}) }) : null;
           return f ? { schichtfolgeServer: f } : {};
         })(),
         geaendert: mit.zeit, durch: mit.durch });
@@ -2258,7 +2264,8 @@ async function behandeln(req, context, ctx) {
             : zuSchreiben.code === MODUL_WIRKT_NICHT_CODE ? MODUL_WIRKT_NICHT_FEHLER
             : eintragFestFehler(zuSchreiben.code) || "Keine Schreibberechtigung.",
             text: zuSchreiben.verweigert, ...(typeof zuSchreiben.code === "string" ? { code: zuSchreiben.code } : {}),
-            ...(Array.isArray(zuSchreiben.bezuege) ? { bezuege: zuSchreiben.bezuege } : {}) }, 403);
+            ...(Array.isArray(zuSchreiben.bezuege) ? { bezuege: zuSchreiben.bezuege } : {}),
+            ...(zuSchreiben.archivierbar === true ? { archivierbar: true } : {}) }, 403);
         }
         /* MODINERT-L4 (Audit Modul-inert 2026-11-24, G9): `rechnungen` übernimmt die Rechtezusammenführung für den
            Betreiber aus der Übermittlung. Hier prüft der Server: gespeicherte Rechnungen unveränderlich (nicht ändern,
@@ -2277,6 +2284,41 @@ async function behandeln(req, context, ctx) {
             for (const x of mitNeuen) {
               const liste = aufgabenOhnePlatzhalter(altZu(x), x, ohneP);
               if (liste) x.nachrichten = liste;
+            }
+          }
+        }
+        /* W189 (F31 b, dunkel hinter CENTRIC_PLAN_NACHTRAG, lib/plan-nachtrag.mjs): vergangene Abweichungen (vor gestern)
+           nur mit Plan-Nachtrag (Grund je Zelle), im abgeschlossenen Monat nur über die Korrekturrevision. Geprüft gegen
+           das, was wirklich gespeichert würde (nach der Rechtezusammenführung, gleich für Voll- und Teilweg; eine
+           gekürzte Sicht erscheint so nicht als Löschung). Ausgenommen: der Löschweg und der Löschlauf nach Fristablauf.
+           `planNachtraege` ist ein Serverfeld: immer aus dem gespeicherten Stand (an Ort und Stelle — zuSchreiben bleibt
+           dasselbe Objekt). Schalter aus: keine Prüfung; ohne gespeichertes Feld bleibt der Betrieb unverändert. */
+        if (Array.isArray(zuSchreiben.mandanten)) {
+          const nachtragPruefen = planNachtragAn() && !loeschweg;
+          const nachtragRoh = rumpf && typeof rumpf === "object" ? rumpf.nachtrag : undefined;
+          const nf = nachtragPruefen ? nachtragFormFehler(nachtragRoh) : null;
+          if (nf) {
+            await protokoll("schreiben", ks, "abgewiesen", "Plan-Nachtrag: Form", wer);
+            return antwort({ fehler: "Der Plan-Nachtrag ist unvollständig.", code: "NACHTRAG_UNGUELTIG", text: nf }, 422);
+          }
+          const altListeN = jetzt && jetzt.bestand && Array.isArray(jetzt.bestand.mandanten) ? jetzt.bestand.mandanten : [];
+          const amN = new Date().toISOString();
+          for (const x of zuSchreiben.mandanten) {
+            if (!x || typeof x !== "object") continue;
+            const a = altListeN.find((y) => y && y.id === x.id) || null;
+            let eintraege = [];
+            if (nachtragPruefen) {
+              const r = planNachtragPruefen(a, x, { heute: heuteBerlin(), nachtrag: nachtragRoh, am: amN, von: s.person ?? null, loeschlauf: voll });
+              if ("absage" in r) {
+                await protokoll("schreiben", ks, "abgewiesen", `Vergangener Plan: ${r.absage.code}`, { ...wer, tag: r.absage.tag });
+                return antwort({ fehler: "Vergangener Dienstplan.", code: r.absage.code, text: r.absage.grund, tag: r.absage.tag,
+                  ...(r.absage.monat ? { monat: r.absage.monat } : {}) }, r.absage.status);
+              }
+              eintraege = r.eintraege;
+            }
+            if (eintraege.length || Object.prototype.hasOwnProperty.call(x, NACHTRAG_FELD) || (a && Object.prototype.hasOwnProperty.call(a, NACHTRAG_FELD))) {
+              const g = nachtragsfeldSetzen(a, x, eintraege);
+              if (Object.prototype.hasOwnProperty.call(g, NACHTRAG_FELD)) x[NACHTRAG_FELD] = g[NACHTRAG_FELD]; else delete x[NACHTRAG_FELD];
             }
           }
         }
@@ -2305,6 +2347,22 @@ async function behandeln(req, context, ctx) {
           await protokoll("schreiben", ks, "abgewiesen", `Gestalt: ${daS.grund}`, wer);
           return antwort({ fehler: "Die Dienstart ist unvollständig.",
             text: `${daS.grund} Es wurde nichts geändert.`, feld: daS.feld }, 422);
+        }
+        /* W189 (F31 a, ohne Schalter — rein additiv, lib/dienstart-archiv.mjs): `archiviert` an einer Dienstart ändern nur
+           mit org.edit oder pattern.edit (ausdrücklich geprüft, nicht nur über die Rechtekette); den Verlauf setzt der
+           Server. Archivieren nicht bei Schichtfolge oder Einteilung ab heute; keine neue Einteilung mit einer
+           archivierten Dienstart. Gilt für Voll-PUT und Teilweg (nach der Zusammenführung, an Ort und Stelle). */
+        if (archivGeaendert(zuSchreiben, jetzt ? jetzt.bestand : null) && !(darf(s.rolle, "org.edit") || darf(s.rolle, "pattern.edit"))) {
+          await protokoll("schreiben", ks, "abgewiesen", "Dienstart archivieren: Recht", wer);
+          return antwort({ fehler: "Keine Schreibberechtigung.", code: DIENSTART_ARCHIV_RECHT,
+            text: "Dienstarten archivieren oder reaktivieren dürfen nur Leitung und Planung." }, 403);
+        }
+        archivAngleichen(zuSchreiben, jetzt ? jetzt.bestand : null, { am: new Date().toISOString(), von: s.person ?? null });
+        const arS = archivFehler(zuSchreiben, jetzt ? jetzt.bestand : null, heuteBerlin(), { modelleMit: (x, id) => modelleMitDienstartBetrieb(x, id, heuteBerlin()) });
+        if (arS) {
+          await protokoll("schreiben", ks, "abgewiesen", `Dienstart archiviert: ${arS.code}`, wer);
+          return antwort({ fehler: "Die Dienstart ist archiviert.", code: arS.code, text: arS.grund,
+            ...(Array.isArray(arS.modelle) ? { modelle: arS.modelle } : {}) }, 409);
         }
         /* Bedarf je Einheit (E-15): fehlt er an einer gespeicherten Einheit (oder null), bleibt der gespeicherte Stand;
            neu oder geändert muss er gültig sein (einheitsbedarf.mjs). Voll- und Teilweg, nach der Rechteprüfung. */
@@ -2420,7 +2478,11 @@ async function behandeln(req, context, ctx) {
             const sb = strukturBremse(`${s.bestand}|${offen.mandantId}`);
             if (!sb.frei) return zuVielAntwort(sb.wartet);
           }
-          const fach = await fachpruefungUebermittlungAsync(offen.alt, offen.neu, undefined, { imBereich: offen.imBereich });
+          /* W189 (Opus-Korrektur): das gespeicherte Nachtragsprotokoll zählt beim Löschen einer Dienstart als vergangener Bezug. */
+          const gespeichertN = jetzt && jetzt.bestand && Array.isArray(jetzt.bestand.mandanten)
+            ? jetzt.bestand.mandanten.find((y) => y && String(y.id) === String(offen.mandantId)) : null;
+          const fach = await fachpruefungUebermittlungAsync(offen.alt, offen.neu, undefined, { imBereich: offen.imBereich,
+            ...(gespeichertN && Array.isArray(gespeichertN[NACHTRAG_FELD]) ? { nachtraege: gespeichertN[NACHTRAG_FELD] } : {}) });
           if (letzteLaufzeit && (letzteLaufzeit.mittelbar || letzteLaufzeit.ms >= 300))
             console.log(`[schutzdurchsetzung] ${letzteLaufzeit.ms} ms (längster Block ${letzteLaufzeit.blockMs} ms), ${letzteLaufzeit.personen} Personen, ${letzteLaufzeit.geprueft} Einteilungen geprüft`);
           if (fach && fach.zeitbudget) {
@@ -2643,6 +2705,8 @@ async function behandeln(req, context, ctx) {
           /* Opus-Review W71: der Nachweis des Wirkungsbeginns nennt die Sitzung, nie `durch` aus dem Rumpf. */
           nachweisDurch: `${s.name || "unbekannt"} (${s.rolle || "unbekannt"})`,
           gelesen: jetzt,
+          /* X2: die Zeile plan-verworfen schreibt bestandSchreiben (eine je Vorgang), hier mit Kennung und Sitzung. */
+          planProtokoll: { kennung: ks, wer },
         });
 
         if (!erg.ok) {
@@ -2660,6 +2724,9 @@ async function behandeln(req, context, ctx) {
             durch: erg.durch, zeit: erg.zeit }, 409);
         }
 
+        /* F36 (W188): Plandaten jenseits der Plandatenfrist, die gespeichert nicht (mehr) da sind, hat bestandSchreiben nicht
+           übernommen (plandaten-frist.mjs) — gezählt wie die verworfenen Ist-Zeiten (Hinweis „Bitte neu laden“). */
+        if (erg.planVerworfen) stempelVerworfen += erg.planVerworfen;   // Protokollzeile: bestandSchreiben (X2)
         /* Erst nach dem erfolgreichen Schreiben (Nachtrag N2): eine abgewiesene oder verlorene Übermittlung
            nimmt nichts zurück und steht deshalb nicht als Rücknahme im Protokoll. */
         if (frei) await protokoll("schreiben", ks, "freigabe-zurueckgenommen", `${frei} Monat(e)`, wer);
@@ -2683,7 +2750,7 @@ async function behandeln(req, context, ctx) {
           const sichtN = bestandFuerAntwort(personenAngleichen(zuSchreiben), s);
           teilAntwort = { ok: true, etag: erg.stand, epoche: erg.epoche || teilEpoche,
             versionen: await inHaeppchen(beruehrteVersionenSchritte(sichtN, teilMandant, teilBeruehrt)), zusammengefuehrt: false,
-            ...(stempelVerworfen ? { hinweis: `${stempelVerworfen} Einträge jenseits der Aufbewahrungsfrist waren schon gelöscht und wurden aus der älteren Kopie nicht übernommen. Bitte neu laden.` } : {}) };
+            ...(stempelVerworfen ? { fristVerworfen: stempelVerworfen, hinweis: `${stempelVerworfen} Einträge jenseits der Aufbewahrungsfrist waren schon gelöscht und wurden aus der älteren Kopie nicht übernommen. Bitte neu laden.` } : {}) };
           await anfrageMerken(store, s.bestand, teilSitzung, rumpf.anfrage, teilAbdruck, teilAntwort).catch(async (e) => {
             await protokoll("fehler", ks, "teilanfrage-vermerk", String(e && e.message || e).slice(0, 200)).catch(() => {});
           });
@@ -2760,12 +2827,12 @@ async function behandeln(req, context, ctx) {
       if (loeschweg) return antwort({ ok: true, ausgefuehrt: true, etag: erg.stand, bericht: loeschBericht,
         ...(loeschGesperrt ? { gesperrt: loeschGesperrt } : {}),
         ...(loeschStandortZurueck ? { standortZurueckgehalten: loeschStandortZurueck } : {}),
-        ...(stempelVerworfen ? { hinweis: `${stempelVerworfen} Einträge jenseits der Aufbewahrungsfrist waren schon gelöscht.` } : {}) });
+        ...(stempelVerworfen ? { fristVerworfen: stempelVerworfen, hinweis: `${stempelVerworfen} Einträge jenseits der Aufbewahrungsfrist waren schon gelöscht.` } : {}) });
       return antwort({ ok: true, etag: erg.stand,
         /* Review N-A: der Betreiber bekommt den gespeicherten Vertragsstand der Pakete zurück. */
         vertragsstand: s.rolle === "betreiber" ? vertragsstandVon(zuSchreiben) : undefined,
         zusammengefuehrt: erg.zusammengefuehrt || null,
-        ...(stempelVerworfen ? { hinweis: `${stempelVerworfen} Einträge jenseits der Aufbewahrungsfrist waren schon gelöscht und wurden aus der älteren Kopie nicht übernommen. Bitte neu laden.` } : {}) });
+        ...(stempelVerworfen ? { fristVerworfen: stempelVerworfen, hinweis: `${stempelVerworfen} Einträge jenseits der Aufbewahrungsfrist waren schon gelöscht und wurden aus der älteren Kopie nicht übernommen. Bitte neu laden.` } : {}) });
     }
 
     /* ------------------------------ Stempeln ------------------------- */

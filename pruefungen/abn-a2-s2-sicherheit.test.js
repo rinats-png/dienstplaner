@@ -777,3 +777,88 @@ describe("ABN-S2-b behoben: Einlösen und Anmelden teilen keinen Zähler mehr", 
     expect(e.status, `Einlösen derselben Herkunft frei: ${e.roh}`).toBe(200);
   });
 });
+
+/* W190 (Betreiberentscheidung F5, Option 1, docs/acc45/W84-F2-F5-PRUEFUNG.md): Eine gelungene Einlösung nimmt nur ihre
+   eigenen Vermerke (Herkunft, Gesamt) zurück. Fehlversuche, Sperren und Sperrstufen anderer bleiben; die Gesamtgrenze
+   200/300 s bleibt. */
+describe("W190: gelungene Einlösungen zählen nicht, Fehlversuche weiter", () => {
+  const einloesen = (token, ip) => anfrage(einladung, "/api/einladung/annehmen", { rumpf: { einladung: token }, ip });
+  let nr = 0;
+  const falsch = () => { nr += 1; return `W190-FALSCH-${String(nr).padStart(6, "0")}-${"y".repeat(40)}`; };
+  async function einladungen(raum, n, praefix) {
+    let leitung = await sitzung(raum, "leitung", "l1");
+    const aus = [];
+    for (let i = 0; i < n; i++) {
+      /* Einladen: 10 je 600 s; nach dem Zeitsprung frische Anmeldung (Bestätigung der eigenen Anmeldung). */
+      if (i && i % 9 === 0) { neuesFenster(); leitung = await sitzung(raum, "leitung", "l1"); }
+      const e = await einladen(leitung.token, { personId: `z${i + 1}` });   // Personen z1..z30 (raumAnlegen)
+      expect(e.status, e.roh).toBe(200);
+      aus.push(e.einladung);
+    }
+    return { leitung, tokens: aus };
+  }
+  it("Firmen-WLAN: 30 Einlösungen von einer IPv4 gelingen alle", async () => {
+    neuesFenster();
+    const raum = "w190-wlan";
+    await raumAnlegen(raum);
+    const { tokens } = await einladungen(raum, 30, "w");
+    const st = [];
+    for (const t of tokens) st.push((await einloesen(t, "10.190.0.1")).status);
+    expect(st).toEqual(Array(30).fill(200));
+  });
+  it("eigene Fehlversuche bleiben gezählt: 7 falsch, 1 gültig, dann [410, 429]", async () => {
+    neuesFenster();
+    const raum = "w190-eigen";
+    await raumAnlegen(raum);
+    const { tokens } = await einladungen(raum, 1, "e");
+    const ip = "10.190.1.1";
+    for (let i = 0; i < 7; i++) expect((await einloesen(falsch(), ip)).status).toBe(410);
+    expect((await einloesen(tokens[0], ip)).status).toBe(200);
+    expect([(await einloesen(falsch(), ip)).status, (await einloesen(falsch(), ip)).status]).toEqual([410, 429]);
+  });
+  it("verbrauchte und widerrufene Einladung erneut: zählt als Fehlversuch", async () => {
+    neuesFenster();
+    const raum = "w190-wieder";
+    await raumAnlegen(raum);
+    const { leitung, tokens } = await einladungen(raum, 2, "v");
+    const ip = "10.190.2.1";
+    expect((await einloesen(tokens[0], ip)).status).toBe(200);
+    const liste = await anfrage(einladung, "/api/einladung/liste", { token: leitung.token, methode: "GET" });
+    const zweite = (liste.einladungen || []).find((x) => x.person && x.person.id === "z2" && x.status === "offen");
+    expect(zweite, liste.roh).toBeTruthy();
+    const w = await anfrage(einladung, "/api/einladung/widerrufen", { token: leitung.token, rumpf: { id: zweite.id } });
+    expect(w.status, w.roh).toBe(200);
+    const st = [];
+    for (let i = 0; i < 4; i++) { st.push((await einloesen(tokens[0], ip)).status); st.push((await einloesen(tokens[1], ip)).status); }
+    st.push((await einloesen(falsch(), ip)).status);
+    expect(st).toEqual([...Array(8).fill(410), 429]);
+  });
+  it("parallele Einlösungen derselben Einladung: genau eine gelingt, die übrigen bleiben gezählt", async () => {
+    neuesFenster();
+    const raum = "w190-parallel";
+    await raumAnlegen(raum);
+    const { tokens } = await einladungen(raum, 1, "p");
+    const ip = "10.190.3.1";
+    const st = (await Promise.all(Array.from({ length: 5 }, () => einloesen(tokens[0], ip)))).map((x) => x.status);
+    expect(st.filter((x) => x === 200)).toHaveLength(1);
+    expect(st.filter((x) => x === 410)).toHaveLength(4);
+    const danach = [];
+    for (let i = 0; i < 5; i++) danach.push((await einloesen(falsch(), ip)).status);
+    expect(danach).toEqual([410, 410, 410, 410, 429]);
+  });
+  it("Angreifer mit eigenem gültigem Token: fremde Sperre und Fehlversuche anderer Herkünfte bleiben", async () => {
+    neuesFenster();
+    const raum = "w190-angriff";
+    await raumAnlegen(raum);
+    const { tokens } = await einladungen(raum, 2, "a");
+    const opfer = "10.190.4.1", angreifer = "10.190.4.2";
+    const st = [];
+    for (let i = 0; i < 9; i++) st.push((await einloesen(falsch(), opfer)).status);
+    expect(st).toEqual([...Array(8).fill(410), 429]);
+    expect((await einloesen(tokens[0], angreifer)).status).toBe(200);
+    expect((await einloesen(falsch(), opfer)).status, "Sperre der anderen Herkunft bleibt").toBe(429);
+    expect((await einloesen(tokens[1], opfer)).status, "auch gültig wartet die gesperrte Herkunft").toBe(429);
+    /* Unterschiedliche Herkünfte: die Gesamtgrenze bleibt dieselbe Zahl. */
+    expect(SCH.EINLADUNG_ANNEHMEN_GESAMT).toMatchObject({ versuche: 200, fenster: 300 });
+  });
+});

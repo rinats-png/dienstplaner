@@ -132,7 +132,7 @@ function Fertig({ z, nachUebernahme, onClose }) {
   return (
     <section aria-label="Ergebnis">
       <p role="status">Übernommen: {e.modelleNeu || 0} Schichtmodelle neu, {e.zuordnungenNeu || 0} Zuordnungen für {e.personen || 0} Personen;
-        {" "}{e.zuordnungenKlaeren || 0} Zeilen noch zu klären, {e.zuordnungenUebersprungen || 0} übersprungen.</p>
+        {" "}{e.zuordnungenKlaeren || 0} Zeilen noch zu klären, {e.zuordnungenUebersprungen || 0} übersprungen.{e.planFristNichtUebernommen ? ` ${e.planFristNichtUebernommen} Einträge vor dem Beginn der Aufbewahrungsfrist wurden wegen der Plandatenfrist nicht übernommen.` : ""}</p>
       <p><Btn kind="primary" onClick={() => { if (nachUebernahme) nachUebernahme(e); onClose(); }}>Fertig</Btn></p>
     </section>);
 }

@@ -13,6 +13,7 @@ import { PALETTE, AUFENTHALT, aufenthaltVon, bereitschaftHinweise, mindestWerte,
 import { darf } from "../lib/berechtigung.js";
 import { Farbwahl } from "../ui/farbwahl.jsx";
 import { Icon } from "../gestalt/icons.jsx";
+import { istArchiviert } from "../lib/dienstart-archiv.js";
 
 
 /* ========================= DIENSTARTEN — frei gestaltbar ================== */
@@ -229,6 +230,8 @@ export function Dienstarten({ sitz, akt }) {
                     {n1(nachtAnteil(d, m.einstellungen))} h Nachtanteil · {d.ort || "ohne Ort"}</div>
                 </div>
                 {d.posten && <Pill size="sm" tone="ok">Posten</Pill>}
+                {/* W189 (F31 a): archiviert — für neue Einteilungen nicht mehr angeboten, die Historie bleibt. */}
+                {istArchiviert(d) && <span data-befund="dienstart-archiviert"><Pill size="sm" tone="warn">archiviert</Pill></span>}
                 {/* Designreferenz 38: Stift statt „Bearbeiten“; derselbe Dialog. */}
                 {editierbar && <button type="button" className="stiftknopf" aria-label={`${d.name} bearbeiten`}
                   title="Bearbeiten" onClick={() => oeffnen(d)}><Icon n="stift" size={15} strokeWidth={2} /></button>}
@@ -254,7 +257,9 @@ export function Dienstarten({ sitz, akt }) {
                   {verwendet > 0 ? `${verwendet}× verwendet` : "nicht verwendet"}</span>
                 {/* Löschen bleibt (in der Referenz nicht gezeigt, Abweichung in design.json), aber leise: Text in der
                     Gefahrfarbe ohne Fläche (loeschen-leise), damit die Karte wie in der Referenz ruhig bleibt. */}
-                {editierbar && <Btn size="sm" kind="danger" className="loeschen-leise" style={{ marginLeft: "auto" }}
+                {editierbar && <Btn size="sm" style={{ marginLeft: "auto" }} aria-label={`${d.name} ${istArchiviert(d) ? "reaktivieren" : "archivieren"}`}
+                  onClick={() => akt.archiviereDienstart(d.id, !istArchiviert(d))}>{istArchiviert(d) ? "Reaktivieren" : "Archivieren"}</Btn>}
+                {editierbar && <Btn size="sm" kind="danger" className="loeschen-leise"
                   aria-label={`${d.name} löschen`} onClick={() => akt.loescheDienstart(d.id)}>Löschen</Btn>}
               </div>
             </Card>);

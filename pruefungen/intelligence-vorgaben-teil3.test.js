@@ -199,8 +199,10 @@ describe("1.2 Betriebsrat: Lesesicht hinter einem Schalter (Vorgabe AUS)", () =>
 });
 
 describe("1.4 Stufengrenzen zentral", () => {
-  it("5/25/unbegrenzt stehen in genau einer Tabelle; die Oberfläche und stufen.js lesen sie von dort", () => {
-    expect(VORGABEN_STUFENGRENZE).toEqual({ basis: 5, pro: 25, enterprise: Infinity });
+  /* Nachtrag W192 (F8, 05.12.2026): Enterprise 50 statt unbegrenzt (gleich der Wirkgrenze im Plan); die Tabelle bleibt die einzige Quelle. */
+  it("5/25/50 stehen in genau einer Tabelle; die Oberfläche und stufen.js lesen sie von dort", () => {
+    expect(VORGABEN_STUFENGRENZE).toEqual({ basis: 5, pro: 25, enterprise: 50 });
+    expect(readFileSync(new URL("../src/ansichten/vorgaben.jsx", import.meta.url), "utf8")).not.toMatch(/:\s*50\b|=\s*50\b/);
     expect(vorgabenGrenze("pro")).toBe(25);
     const lies = (p) => readFileSync(new URL(p, import.meta.url), "utf8");
     expect(lies("../src/stufen.js")).toContain('export { VORGABEN_STUFENGRENZE, vorgabenGrenze } from "../server/lib/vorgaben.mjs";');

@@ -378,7 +378,8 @@ export default async (req) => {
       alsUebernommen(v, { zaehler: r.zaehler, zeit: r.zeit });
       const z = r.zaehler;
       await protokoll("import", k, "erfolg", `neu ${z.neu} · aktualisiert ${z.aktualisiert} · übersprungen ${z.uebersprungen}`
-        + ` · Einheiten neu ${z.neueEinheiten} · Standorte neu ${z.neueStandorte}`, wer);
+        + ` · Einheiten neu ${z.neueEinheiten} · Standorte neu ${z.neueStandorte}`
+        + (z.planFristNichtUebernommen ? ` · wegen Plandatenfrist nicht übernommen ${z.planFristNichtUebernommen}` : ""), wer);
       return antwort({ ok: true, zaehler: z, etag: r.stand });
     }
 
@@ -414,7 +415,8 @@ export default async (req) => {
       for (const z of r.protokollZeilen || []) await protokoll("schreiben", k, "schichtmodell", z, wer);
       const z = r.zaehler;
       await protokoll("import", k, "erfolg", `Schichtmodelle neu ${z.modelleNeu} · vorhanden ${z.modelleVorhanden} · Zuordnungen neu ${z.zuordnungenNeu}`
-        + ` · Personen ${z.personen} · übersprungen ${z.zuordnungenUebersprungen} · zu klären ${z.zuordnungenKlaeren}`, wer);
+        + ` · Personen ${z.personen} · übersprungen ${z.zuordnungenUebersprungen} · zu klären ${z.zuordnungenKlaeren}`
+        + (z.planFristNichtUebernommen ? ` · wegen Plandatenfrist nicht übernommen ${z.planFristNichtUebernommen}` : ""), wer);
       return antwort({ ok: true, zaehler: z, etag: r.stand });
     }
   } catch (e) {
