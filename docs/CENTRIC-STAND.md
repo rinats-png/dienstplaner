@@ -3,7 +3,7 @@
 Koordinator: lokale Claude-Code-Sitzung auf dem Lenovo (`DESKTOP-TO0I59E`)
 
 ## Wiederanlaufstand (maßgeblich, laufend gepflegt)
-Stand: 05.12.2026 11:15 MEZ. Dieser Abschnitt ist maßgeblich für eine Übernahme ohne Gesprächsverlauf und für „CENTRIC WAKE UP“ (Ablauf in `CLAUDE.md`).
+Stand: 05.12.2026 nachmittags. Dieser Abschnitt ist maßgeblich für eine Übernahme ohne Gesprächsverlauf und für „CENTRIC WAKE UP“ (Ablauf in `CLAUDE.md`).
 Der Koordinator pflegt ihn bei jedem Integrationsschritt und jedem Bericht. Die Abschnitte darunter sind Vorgeschichte.
 
 **Geprüfter Stand**
@@ -12,17 +12,37 @@ Der Koordinator pflegt ihn bei jedem Integrationsschritt und jedem Bericht. Die 
 - Produktion: `centric-dp:5a1dca7b`, unverändert. Änderungen macht nur der Koordinator, mit Sicherung und Rückweg.
 - Betriebsmodus: **abo**. API-Überbrückung nicht aktiv; Zyklusverbrauch 0,0033 USD. Maßgeblich ist `centric-kontingent status`. Die Statuszeile liefert noch keine Messwerte.
 
-**Aktive Worker (höchstens 2)**, Aufträge aus `ENTSCHEIDUNG-BETREIBER-2026-12-05-1100.md`
-| Worker | Worktree | Zweige der Reihe nach |
+**Integriert 05.12. nachmittags** (Opus je „ja“, Volllauf vor Push):
+- W186 F32 (dunkel, `CENTRIC_BR_GELTUNG_SERVER`)
+- W187 F38 inkl. Nachtrag
+- W188 F36
+- W189 F31 (a ohne Schalter; b dunkel, `CENTRIC_PLAN_NACHTRAG`)
+- W190 F5
+- Volllauf: 21302 · 0 · 19, dazu 4 erwartete Fehlschläge
+
+Danach integriert:
+- W191 F34 (Werkzeug, nicht ausgeführt)
+- W192 F8
+- W194 F37 (nur Konzept und Tests)
+- Volllauf: 21347 bestanden · 1 fehlgeschlagen · 19 übersprungen, dazu 7 erwartete Fehlschläge und 16 offene Tests. Der rote Test ist `selbsttest-datumsstabil` unter Last, parallel zu zwei Worker-Läufen; die Integration berührt `src/pruefung.jsx` nicht. Einzeln 3× grün.
+
+**Aktive Worker (höchstens 2)**
+| Worker | Worktree | Paket |
 |---|---|---|
-| W48 | `.claude/worktrees/agent-a2874eec2ebfc82b0` | `w186/f32-br-server` → `w187/f38-brist` → `w188/f36-plandaten-frist` |
-| W46 | `.claude/worktrees/agent-a13d196916eba6427` | `w189/f31-dienstart-archiv` (b vor a) → `w190/f5-einladung` |
+| W46 | `.claude/worktrees/agent-a13d196916eba6427` | W193 F12 C dunkel (`w193/f12-klaerung`), Opus-Lücken schließen |
+| W48 | `.claude/worktrees/agent-a2874eec2ebfc82b0` | W196 F31b Oberfläche (`w196/f31b-oberflaeche`) |
 
-Danach: F34 (Werkzeug für den Nachweis), F8 (a+c), F12 (Variante C, dunkel), F37 (Konzept und Tests), F39 (privates Repo vorbereiten), F33 (neue Basis nach der Opus-Abschlussprüfung).
-- **Achtung F39:** `deploy/inventur-konsole.sh`, die Website-Konsole und mehrere Anleitungen laden über `raw.githubusercontent.com`.
-- Die Sichtbarkeit nicht vor E-8 und nicht ohne Bestätigung ändern.
+- **Fertig, nicht integriert:** W195 F39 (nur Doku, `w195/f39-privat`).
+- **Offen:** F33 (neue Basis nach der Opus-Abschlussprüfung).
 
-Zurückgestellt: F23 (b), F37-Entscheidung (rechtliche Prüfung), Umsetzung Variante C (nach E-8).
+**Für den Bericht nach der Pause gesammelt:**
+- F31b Variante 2 bestätigen.
+- F32 Einschaltvoraussetzungen; Namen der Planenden in Freigaben, Unterschreitungen und Aushang; die Leitung kann die BR-Einheit nicht selbst setzen.
+- F8: „Erweitert auf Anfrage“ hat keinen Mechanismus; Basis/Business zählen alle aktiven Vorgaben.
+- F12: Selbstauskunft als Prüffall bestätigen; Notweg.
+- F34: E-8-Anleitung Teil 5 nach E-8 nachziehen.
+- F37: Varianten A–D.
+- F39: Actions-Last von etwa 3 500–19 000 min/Tag, GitHub-Plan prüfen, GHCR-Bild öffentlich.
 
 Alle anderen Worktrees unter `.claude/worktrees/` sind abgeschlossene Altaufträge. Nicht löschen, ohne vorher auf ungesicherte Änderungen zu prüfen.
 
