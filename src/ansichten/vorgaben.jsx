@@ -15,9 +15,9 @@ import { darf } from "../lib/berechtigung.js";
 import { Pill, Btn, Card, CardHead, Field, Inp, Sel, Leer } from "../ui/bausteine.jsx";
 import {
   VORGABEN_REGELARTEN, VORGABEN_STAERKEN, VORGABEN_GRUNDLAGEN, VORGABEN_BEZUEGE, VORGABEN_GELTUNG, VORGABEN_GRENZEN_FELD, PARAMETER_FELDER,
-  pruefeVorgabe, vorgabeTestlauf, vorgabenGrenze, vorgabenTarifHeute, aktiveVorgaben, felderAusParametern, parameterAusFeldern,
+  pruefeVorgabe, vorgabeTestlauf, vorgabenGrenze, vorgabenTarifHeute, aktiveVorgaben, felderAusParametern, parameterAusFeldern, VORGABEN_GRENZE_TEXT,
 } from "../../server/lib/vorgaben.mjs";
-import { vorgabePlanwirkung } from "../../server/lib/vorgabenwirkung.mjs";
+import { vorgabePlanwirkung, vorgabenUeberGrenze } from "../../server/lib/vorgabenwirkung.mjs";
 
 export const REGELART_TEXT = {
   zaehlregel: "Zählregel (Ereignisse im Zeitraum zählen)", grenzregel: "Grenzregel (Wert gegen Ober-/Untergrenze)",
@@ -189,6 +189,9 @@ function VorgabenInnen({ sitz, akt, lesend }) {
   const [test, setTest] = useState({});
   const voll = aktiv >= grenze;
   const grenzeText = Number.isFinite(grenze) ? `${aktiv} von ${grenze} aktiv` : `${aktiv} aktiv`;
+  /* W192 = F8: über der Wirkgrenze die Vorgaben, die je Prüfung nicht bewertet werden (dieselbe Auswahl wie die Wirkung). */
+  const ueber = vorgabenUeberGrenze(m);
+  const nb = ueber.nichtBewertet;
 
   const testen = (v) => setTest((t) => ({ ...t, [v.id]: vorgabeTestlauf(v) }));
   const speichern = (v) => {
@@ -211,6 +214,21 @@ function VorgabenInnen({ sitz, akt, lesend }) {
           Der Test rechnet Beispielfälle durch, nicht den echten Plan.
           {Number.isFinite(grenze) && ` In dieser Preisstufe sind bis zu ${grenze} aktive Vorgaben möglich.`}
         </div>
+        <div style={{ fontSize: 13.5, color: C.dim, lineHeight: 1.55, maxWidth: 760 }}>
+          {VORGABEN_GRENZE_TEXT} Auch mit weniger Vorgaben kann eine Prüfung unvollständig bleiben, wenn das Rechenbudget nicht reicht; das steht dann als Hinweis „nicht vollständig geprüft“ an der Einteilung und im Bericht des Planungsassistenten.
+        </div>
+        {nb.length > 0 && (
+          <div role="alert" data-befund="vorgaben-ueber-grenze" className="karte-still" style={{ borderRadius: "var(--r)", padding: 16, display: "grid", gap: 8 }}>
+            <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+              <Pill tone="accent">{`Nicht bewertet: ${nb.length} ${nb.length === 1 ? "Vorgabe" : "Vorgaben"}`}</Pill>
+            </div>
+            <div style={{ fontSize: 13.5, lineHeight: 1.55 }}>
+              {`Es sind ${ueber.wirkend} Vorgaben wirksam; je Prüfung werden höchstens ${ueber.grenze} bewertet (nach Priorität, dann Kennung). Die folgenden werden nicht geprüft, Einteilungen gelten deshalb als nicht vollständig geprüft.${nb.some((v) => v.staerke === "muss") ? " Weil eine Muss-Vorgabe darunter ist, teilt der Planungsassistent dort nicht automatisch ein." : ""} Gespeichert bleibt alles: Deaktivieren Sie Vorgaben oder fragen Sie nach erweitertem Umfang.`}
+            </div>
+            <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13.5 }}>
+              {nb.map((v) => <li key={String(v.id)}>{`${v.name} · ${STAERKE_TEXT[v.staerke] || v.staerke} · Priorität ${v.prioritaet}`}</li>)}
+            </ul>
+          </div>)}
         {liste.length === 0 && !bearbeite && <Leer titel="Noch keine Vorgaben" text={lesend ? "Die Leitung hat noch keine interne Vorgabe angelegt." : "Legen Sie die erste interne Vorgabe an."} />}
         {liste.map((v) => {
           const t = test[v.id];

@@ -511,6 +511,6 @@ Gemeint sind die **Preisstufen** von CENTRIC (Basis 89 €, Business 159 €, En
 
 **Entscheidung (Vorschlag übernommen am 16.10.2026):**
 - **Interne Vorgaben in allen Stufen.** Sie sind die Grundlage für Planvorschlag und Gutachten. Ohne sie wären beide in der Basis-Stufe nur halb so gut.
-- **Unterscheiden** lassen sich die Stufen über den Umfang: Basis bis 5 aktive Vorgaben, Business bis 25, Enterprise unbegrenzt.
+- **Unterscheiden** lassen sich die Stufen über den Umfang: Basis bis 5 aktive Vorgaben, Business bis 25, Enterprise bis 50 (F8, 05.12.2026: „Bis zu 50 gleichzeitig wirksame interne Vorgaben; erweiterter Umfang auf Anfrage.“).
 - Planvorschlag und Gutachten in allen Stufen, wie Intelligence insgesamt (E-5: vorerst kein gesonderter Preis).
 - Das Paket Sicherheitsdienst bekommt statt der Sperre die branchentypischen Vorlagen für interne Vorgaben (z. B. Objektbindung, Doppelstreife).

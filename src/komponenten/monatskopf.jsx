@@ -12,6 +12,7 @@
    ========================================================================== */
 import { pruefen, planungssicherheit } from "../lib/fachlogik.js";
 import { ansichtErlaubt } from "../app/navigation.js";
+import { vorgabenUeberGrenze } from "../../server/lib/vorgabenwirkung.mjs";
 
 const Kachel = ({ label, ton, wert, klein, unten }) => (
   <div className="mk-k" role="group" aria-label={label}>
@@ -43,6 +44,9 @@ export function Monatskennzahlen({ sitz, ym, tage, bes, ta }) {
   const befunde = mitPruefung ? pruefen(m, tage[0], tage[tage.length - 1]) : [];
   const verstoesse = befunde.filter((x) => x.schwere === "danger").length;
   const hinweise = befunde.filter((x) => x.schwere === "warn").length;
+  /* W192 = F8: über der Wirkgrenze der internen Vorgaben nie „keine Verstöße“ ohne Zusatz — der Monat ist nicht vollständig geprüft. */
+  const vorgabenOffen = mitPruefung && vorgabenUeberGrenze(m).nichtBewertet.length > 0;
+  const zusatz = vorgabenOffen ? " · interne Vorgaben nicht vollständig geprüft" : "";
   const kacheln = [
     mb.mitBedarf > 0
       ? <Kachel key="voll" label="Tage voll besetzt" ton={mb.voll === mb.mitBedarf ? "ok" : "warn"} wert={mb.voll} klein={`/ ${mb.mitBedarf}`}
@@ -54,9 +58,9 @@ export function Monatskennzahlen({ sitz, ym, tage, bes, ta }) {
         unten={[ta.ueber && `${ta.ueber} überplant`, ta.unter && `${ta.unter} unterausgelastet`].filter(Boolean).join(" · ") || `${ta.personen} Personen im Schichtdienst`} />),
     <Kachel key="aend" label="Änderungen im Monat" wert={sicher.gesamt}
       unten={sicher.gesamt ? `${sicher.kurzfristig} kurzfristig (unter ${sicher.grenze} Tagen Vorlauf)` : "keine"} />,
-    mitPruefung && <Kachel key="pruef" label="Prüfung" ton={verstoesse ? "krit" : hinweise ? "warn" : "ok"} wert={verstoesse || hinweise}
+    mitPruefung && <Kachel key="pruef" label="Prüfung" ton={verstoesse ? "krit" : hinweise || vorgabenOffen ? "warn" : "ok"} wert={verstoesse || hinweise}
       klein={verstoesse ? (verstoesse === 1 ? "Verstoß" : "Verstöße") : (hinweise === 1 ? "Hinweis" : "Hinweise")}
-      unten={verstoesse ? `dazu ${hinweise} ${hinweise === 1 ? "Hinweis" : "Hinweise"}` : "keine Verstöße"} />,
+      unten={(verstoesse ? `dazu ${hinweise} ${hinweise === 1 ? "Hinweis" : "Hinweise"}` : "keine Verstöße") + zusatz} />,
   ].filter(Boolean);
   return <section className="mk-kacheln noprint" aria-label="Kennzahlen des Monats">{kacheln}</section>;
 }

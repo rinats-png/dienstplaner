@@ -52,8 +52,13 @@ export const VORGABEN_ZEITBUDGET_MS = 2000;
  *  (Tagesabfragen) je Anfrage; ist es aufgebraucht, steht ein Hinweis statt einer stillen Auslassung. Deterministisch, ohne Uhr. */
 export const VORGABEN_WIRKUNG_GRENZE = Object.freeze({ aktive: 50, fensterTage: 62, aufwand: 200000 });
 
-/** Aktive Vorgaben je Preisstufe (E-21, Plan 10.2). Unbekannte Stufe: die kleinste (fail closed). */
-export const VORGABEN_STUFENGRENZE = Object.freeze({ basis: 5, pro: 25, enterprise: Infinity });
+/** Aktive Vorgaben je Preisstufe (E-21, Plan 10.2). Unbekannte Stufe: die kleinste (fail closed).
+ *  W192 = F8 (Betreiberentscheidung 2026-12-05 11:00, Option a+c): Enterprise nicht mehr „unbegrenzt“, sondern die Wirkgrenze im Plan
+ *  (VORGABEN_WIRKUNG_GRENZE.aktive = 50) — mehr wirkt je Prüfung nicht. Keine Erhöhung auf 200 (erst bei Kundenbedarf und nach Lastmessung).
+ *  Gespeicherte Vorgaben über der Grenze bleiben (vorgabenZusammen: unverändert und Verringerung erlaubt, keine weitere aktive). */
+export const VORGABEN_STUFENGRENZE = Object.freeze({ basis: 5, pro: 25, enterprise: VORGABEN_WIRKUNG_GRENZE.aktive });
+/** W192 = F8: der verbindliche Text der Grenze (Verwaltung, E-21, Doku). */
+export const VORGABEN_GRENZE_TEXT = `Bis zu ${VORGABEN_WIRKUNG_GRENZE.aktive} gleichzeitig wirksame interne Vorgaben; erweiterter Umfang auf Anfrage.`;
 /** W85/W89: der Tarif des laufenden Monats (Betriebstag Europe/Berlin) aus dem Tarifverlauf; ohne Verlauf der vereinbarte.
     Eine Quelle für die Serverprüfung (rechte.mjs) und die Anzeige (src/ansichten/vorgaben.jsx). @param {any} m @param {Date} [jetzt] */
 export const vorgabenTarifHeute = (m, jetzt = new Date()) => tarifImMonat(m, betriebstag(jetzt).slice(0, 7));
