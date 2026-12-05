@@ -64,7 +64,7 @@
    (aria-label "Ansicht <id>"). Nach dem Umbau (Kopfnavigation mit Bereichs-
    Pillen und Unterleiste) genügt es meist, NAV_KNOEPFE anzupassen oder in
    geheZu einen Schritt zu ergänzen (z. B. URL/Zustand). Die Ansichts-IDs
-   liest das Skript aus `const BEREICHE` in src/App.jsx; bleibt das Feld
+   liest das Skript aus `BEREICHE` in src/app/navigation.js (W158, vergleich-quelltext.mjs); bleibt das Feld
    bestehen, ändert sich an der Liste nichts. Ebenfalls anpassbar:
    NAV_ZAEHLER (wo die Zähler stehen), INHALT (Wurzel des Auszugs), BLATT
    (Erkennung geöffneter Dialoge) und `anmelden` (Token wird direkt
@@ -105,6 +105,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { beispieleSaeen } from "./testdaten.mjs";
+import { ansichtenLesen, fehltGegenBasis } from "./vergleich-quelltext.mjs";
 
 const HIER = dirname(fileURLToPath(import.meta.url));
 const WURZEL = join(HIER, "..");
@@ -167,24 +168,7 @@ const MASKEN = [
 ];
 
 /* ------------------------ Ansichten aus dem Quelltext -------------------- */
-function ansichtenLesen() {
-  const q = readFileSync(join(WURZEL, "src", "App.jsx"), "utf8");
-  const teil = (von, bis) => { const a = q.indexOf(von); const b = q.indexOf(bis, a);
-    if (a < 0 || b < 0) throw new Error(`Im Quelltext fehlt ${von}`); return q.slice(a, b); };
-  const paare = (t) => [...t.matchAll(/\["([a-z0-9]+)",\s*"([^"]+)"/g)].map((m) => [m[1], m[2]]);
-  const kunde = paare(teil("const BEREICHE = [", "const NAV_KUNDE"));
-  const betreiber = paare(teil("const NAV_BETREIBER = [", "const BEREICHE"));
-  const tabs = [...teil("const M_TABS = [", "];").matchAll(/id:\s*"(\w+)",\s*label:\s*"([^"]+)"/g)]
-    .map((m) => [m[1], m[2]]);
-  if (kunde.length < 10 || !betreiber.length || !tabs.length)
-    throw new Error("Ansichtenliste im Quelltext nicht lesbar");
-  /* Zu jeder Ansicht der Bereich, in dem sie in der Kopfzeile steht. */
-  const bereichVon = {};
-  for (const m of teil("const BEREICHE = [", "const NAV_KUNDE").matchAll(/\{ id: "\w+", label: "([^"]+)", views: \[([\s\S]*?)\n {2}\]\}/g))
-    for (const v of m[2].matchAll(/\["([a-z0-9]+)",/g)) bereichVon[v[1]] = m[1];
-  for (const [id] of betreiber) bereichVon[id] = "Betreiberkonsole";
-  return { kunde, betreiber, tabs, bereichVon };
-}
+/* W158: gelesen in pruefungen/vergleich-quelltext.mjs (navigation.js, mobil.jsx), dort ohne Browser geprüft. */
 
 let BEREICH_VON = {};
 
@@ -643,8 +627,16 @@ async function rolleErfassen(browser, name, token, viewport, ziele, optionen) {
    nicht zu den sieben Ansichten) und aenderungen (Änderungsprotokoll).
    ========================================================================== */
 async function erzeugen() {
-  const ans = ansichtenLesen();
+  const ans = ansichtenLesen(WURZEL);
   BEREICH_VON = ans.bereichVon;
+  /* W158: Steht eine Ansicht der Basis nicht mehr im Quelltext (etwa ein ganzer Bereich fehlt), ist das ein
+     Unterschied — gemeldet, bevor ein Browser startet. Beim Schreiben der Basis gilt der Quelltext. */
+  if (!MODUS_BASIS && existsSync(BASISDATEI)) {
+    const fehlt = fehltGegenBasis(ans, JSON.parse(readFileSync(BASISDATEI, "utf8")))
+      .filter((x) => (!NUR_ROLLEN || NUR_ROLLEN.includes(x.split(":")[0]))
+        && (!NUR_ANSICHTEN || NUR_ANSICHTEN.includes(x.split(": ")[1])));
+    if (fehlt.length) throw new Error(`In der Basis, im Quelltext nicht mehr vorhanden: ${fehlt.join(", ")}`);
+  }
   const raum = `vergleich-${Date.now().toString(36)}`;
   const browser = await chromium.launch({ args: ["--force-color-profile=srgb", "--font-render-hinting=none"] });
   const alle = {};

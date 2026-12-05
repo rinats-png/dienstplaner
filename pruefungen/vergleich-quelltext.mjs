@@ -1,0 +1,71 @@
+/* ==========================================================================
+   Ansichtenliste für den Oberflächenvergleich (pruefungen/vergleich.mjs), aus dem Quelltext gelesen.
+
+   W158: Seit WP-39 (f6ef7f2c, 2026-11-09) stehen BEREICHE und NAV_BETREIBER in src/app/navigation.js und M_TABS in
+   src/ansichten/mobil.jsx. Das Skript suchte sie weiter in src/App.jsx und brach ab, bevor es einen Browser startete.
+   Es hängt bewusst nicht in `npm run pruefung`, weil es einen Browser braucht, deshalb fiel das nicht auf. Das Lesen
+   steht jetzt hier, ohne Browser, und wird von pruefungen/w158-vergleich-quelltext.test.js in der Sammelprüfung
+   gehalten.
+
+   Rot wird es weiterhin (Fehler mit Ausnahme), wenn
+     - ein Block (BEREICHE, NAV_BETREIBER, M_TABS) nicht zu finden ist;
+     - die Liste offensichtlich unvollständig ist (weniger als zehn Ansichten);
+     - ein Bereich nicht gelesen werden konnte (Zahl der Bereichsköpfe ≠ Zahl der gelesenen Bereiche);
+     - eine Ansicht keinem Bereich zugeordnet ist.
+   Dazu meldet `fehltGegenBasis`, welche Ansichten der Basis im Quelltext nicht mehr stehen. Fehlt ein ganzer
+   Bereich, wird das Skript damit rot, bevor ein Browser startet.
+   ========================================================================== */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+const teil = (q, datei, von, bis) => {
+  const a = q.indexOf(von); const b = a < 0 ? -1 : q.indexOf(bis, a);
+  if (a < 0 || b < 0) throw new Error(`Im Quelltext fehlt ${von} (${datei})`);
+  return q.slice(a, b);
+};
+const paare = (t) => [...t.matchAll(/\["([a-z0-9]+)",\s*"([^"]+)"/g)].map((m) => [m[1], m[2]]);
+
+/** Aus dem Text von navigation.js und mobil.jsx; ohne Dateizugriff, damit es sich prüfen lässt. */
+export function ansichtenAusQuelltext({ navigation, mobil }) {
+  const NAV = "src/app/navigation.js", MOBIL = "src/ansichten/mobil.jsx";
+  const bereicheText = teil(navigation, NAV, "export const BEREICHE = [", "export const NAV_KUNDE");
+  const kunde = paare(bereicheText);
+  const betreiber = paare(teil(navigation, NAV, "export const NAV_BETREIBER = [", "];"));
+  const tabs = [...teil(mobil, MOBIL, "export const M_TABS = [", "];").matchAll(/id:\s*"(\w+)",\s*label:\s*"([^"]+)"/g)]
+    .map((m) => [m[1], m[2]]);
+  if (kunde.length < 10 || !betreiber.length || !tabs.length)
+    throw new Error("Ansichtenliste im Quelltext nicht lesbar");
+  /* Zu jeder Ansicht der Bereich, in dem sie in der Kopfzeile steht. */
+  const bereichVon = {};
+  const koepfe = (bereicheText.match(/\{ id: "\w+", label: "[^"]+", views: \[/g) || []).length;
+  let gelesen = 0;
+  for (const m of bereicheText.matchAll(/\{ id: "\w+", label: "([^"]+)", views: \[([\s\S]*?)\n {2}\]\}/g)) {
+    gelesen++;
+    for (const v of m[2].matchAll(/\["([a-z0-9]+)",/g)) bereichVon[v[1]] = m[1];
+  }
+  if (!koepfe || gelesen !== koepfe)
+    throw new Error(`Bereiche im Quelltext nicht vollständig lesbar (${gelesen} von ${koepfe})`);
+  const ohne = kunde.filter(([id]) => !bereichVon[id]).map(([id]) => id);
+  if (ohne.length) throw new Error(`Ansicht ohne Bereich: ${ohne.join(", ")}`);
+  for (const [id] of betreiber) bereichVon[id] = "Betreiberkonsole";
+  return { kunde, betreiber, tabs, bereichVon, bereiche: [...new Set(Object.values(bereichVon))] };
+}
+
+export function ansichtenLesen(wurzel) {
+  return ansichtenAusQuelltext({
+    navigation: readFileSync(join(wurzel, "src", "app", "navigation.js"), "utf8"),
+    mobil: readFileSync(join(wurzel, "src", "ansichten", "mobil.jsx"), "utf8"),
+  });
+}
+
+/** Ansichten, die in der Basis erfasst sind, im Quelltext aber fehlen (je Rolle). Detailblätter („a›b“) zählen nicht. */
+export function fehltGegenBasis(ans, basis) {
+  const ziele = { leitung: ans.kunde, betriebsrat: ans.kunde, mitarbeiter: ans.tabs, betreiber: ans.betreiber };
+  const fehlt = [];
+  for (const [rolle, r] of Object.entries((basis && basis.rollen) || {})) {
+    const da = new Set((ziele[rolle] || []).map(([id]) => id));
+    for (const id of Object.keys(r.ansichten || {}))
+      if (!id.includes("›") && !da.has(id)) fehlt.push(`${rolle}: ${id}`);
+  }
+  return fehlt;
+}
