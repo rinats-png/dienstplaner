@@ -17,7 +17,7 @@ import { nurKorrekturGrund, bestaetigungsGrund } from "../../istdaten.js";
 import { rolle } from "../../lib/rollen.js";
 import { krankSchrittErlaubt } from "../../../server/lib/krankmeldung.mjs";
 import { krankRolle } from "../../lib/berechtigung.js";
-import { mitModellen, mitZuordnungen, modelleMitDienstart, darfSchichtmodelle } from "../../lib/schichtmodelle-pflege.js";
+import { mitModellen, mitZuordnungen, mitFassungen, modelleMitDienstart, darfSchichtmodelle } from "../../lib/schichtmodelle-pflege.js";
 import { schichtmodellPflegeAn } from "../../lib/schichtmodell-schalter.js";
 import { nurVergangenVerwendet } from "../../lib/dienstart-archiv.js";
 
@@ -411,6 +411,8 @@ export function aktionenPlan(k) {
          Bibliothek wie der Server geprüft; Wann/Wer/Version setzt der Server. Keine Wirkung auf die Planrechnung. */
       setzeSchichtmodelle: (liste, text) => mUpd((m) => mitModellen(m, liste), text || "Schichtmodelle geändert"),
       setzeSchichtmodellZuordnungen: (pid, liste, text) => mUpd((m) => mitZuordnungen(m, pid, liste), text || "Schichtmodell-Zuordnung geändert"),
+      /* W202 (P2-24 (b)): Fassungen eines Modells mit Gültigkeitsbeginn; geprüft wie oben, Wann/Wer/Version vom Server. */
+      setzeSchichtmodellFassungen: (modellId, liste, text) => mUpd((m) => mitFassungen(m, modellId, liste), text || "Fassungen des Schichtmodells geändert"),
 
       /* --- Dienstarten --- */
       neueDienstart: (f) => mUpd((m) => {

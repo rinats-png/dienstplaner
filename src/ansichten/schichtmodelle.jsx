@@ -19,12 +19,13 @@ import { Hinweisband, Fehlerband } from "../gestalt/ansichten.jsx";
 import { Zelle } from "../ui/leisten.jsx";
 import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
-import { heute as heuteBetrieb } from "../lib/datum.js";
+import { heute as heuteBetrieb, MON } from "../lib/datum.js";
 import { schichtmodellPflegeAn } from "../lib/schichtmodell-schalter.js";
 import {
   BETRIEB_MODELL, SCHICHTMODELL_GRENZEN, FREI, folgeLesen, folgeText, unbekannteKennungen, zykluslaengeText,
   neueKennung, alleZuordnungsKennungen, nutzerDesModells, entwurfPruefen, mitModellen, mitZuordnungen, modelleVon,
   zuordnungenDerPerson, personName, lageAm, zeitraumText, zuordnungBegonnen, plusTage, darfSchichtmodelle, wirksamePerson,
+  fassungsMonate, fassungenDesModells, fassungStand, mitFassungen, fassungAbsage, FASSUNGEN_JE_MODELL,
 } from "../lib/schichtmodelle-pflege.js";
 
 /* Rechte wie der Server (feste Matrix, Review zu PR 423 A1): src/lib/schichtmodelle-pflege.js. */
@@ -43,6 +44,85 @@ function FolgeVorschau({ tage, map }) {
       {zu.map((t, i) => <Zelle key={i} da={map[t]} size={18} blass />)}
       {tage.length > VORSCHAU_TAGE && <span style={{ fontSize: 12, color: C.dim, alignSelf: "center", marginLeft: 4 }}>
         … +{tage.length - VORSCHAU_TAGE}</span>}
+    </div>);
+}
+
+/* ------------------------------ Fassungen (W202) ------------------------------ */
+/* A-3 P2-24 (b), Entscheidung 03.12.2026: versionierte Fassungen eines Modells mit Gültigkeitsbeginn. Der Server ist
+   fertig (Kern der Schichtmodelle und Prüfung der Fassungen auf dem Server); hier nur die Pflege. Neu nur zu einem
+   Monatsersten nach heute; begonnene Fassungen bleiben sichtbar und unverändert (Historie). Vorprüfung wie der Server
+   (entwurfPruefen); was der Server dennoch abweist, zeigt „Nicht gespeichert“ (Lage „schichtmodell“). Nur bestehende
+   Bausteine und Klassen (raster, stitel, ssub, filterleiste) — keine eigenen Inline-Stile (W109). */
+const monatName = (d) => `${MON[Number(String(d).slice(5, 7)) - 1]} ${String(d).slice(0, 4)}`;
+const STAND_TEXT = { abgeloest: () => "abgelöst", gilt: (d) => `gilt seit ${monatName(d)}`, geplant: (d) => `geplant ab ${monatName(d)}` };
+
+export function FassungenPflege({ m, modellId, heute, akt, onSchliessen }) {
+  const modell = modelleVon(m).find((x) => x.id === modellId) || null;
+  const liste = fassungenDesModells(m, modellId);
+  const belegt = new Set(liste.map((f) => f.gueltigAb));
+  const monate = fassungsMonate(heute).filter((d) => !belegt.has(d));
+  const map = Object.fromEntries(m.dienstarten.map((d) => [d.id, d]));
+  /** Die Tage, die an einem Tag gälten: letzte Fassung bis dahin, sonst die Grundfassung. */
+  const tageAm = (d) => { let t = modell ? modell.tage : []; for (const f of liste) if (f.gueltigAb <= d && Array.isArray(f.tage)) t = f.tage; return t; };
+  const [ab, setAbRoh] = useState(monate[0] || "");
+  const [folge, setFolge] = useState(folgeText(tageAm(monate[0] || "")));
+  const [fehler, setFehler] = useState(/** @type {{ titel: string, text: string } | null} */ (null));
+  if (!modell) return null;
+  const tage = folgeLesen(folge);
+  const unbekannt = unbekannteKennungen(tage, m.dienstarten);
+  const text = (t) => (Array.isArray(t) ? t.map((x) => (x === FREI ? "frei" : map[x] ? map[x].kurz : x)).join(" ") : "");
+  const setAb = (d) => { setAbRoh(d); setFolge(folgeText(tageAm(d))); setFehler(null); };
+  const schreiben = (neu, meldung) => {
+    const f = entwurfPruefen(m, mitFassungen(m, modellId, neu), heute);
+    if (f) { setFehler(fassungAbsage(f)); return; }
+    setFehler(null);
+    akt.setzeSchichtmodellFassungen(modellId, neu, meldung);
+  };
+  const begonnen = liste.some((f) => f.gueltigAb <= heute);
+  return (
+    <div data-testid="fassungen-pflege">
+      <h3 className="stitel">Fassungen: {modell.name}</h3>
+      <p className="ssub">Eine Fassung ändert die Dienste je Zyklustag ab einem Monatsersten, nicht die Zykluslänge
+        ({zykluslaengeText(modell.tage.length)}). Neue Fassungen gelten frühestens ab dem nächsten Monatsersten; begonnene
+        bleiben, wie sie sind.</p>
+      <table className="raster">
+        <thead><tr><th>Gültig</th><th>Folge</th><th>Stand</th><th>Aktion</th></tr></thead>
+        <tbody>
+          <tr><td>Grundfassung</td><td>{text(modell.tage)}</td><td>{begonnen ? "abgelöst" : "gilt"}</td><td /></tr>
+          {liste.map((f) => {
+            const stand = fassungStand(f, liste, heute);
+            return (
+              <tr key={f.gueltigAb}>
+                <td>ab {monatName(f.gueltigAb)}</td>
+                <td>{text(f.tage)}</td>
+                <td>{STAND_TEXT[stand](f.gueltigAb)}</td>
+                <td>{stand === "geplant" && <Btn size="sm" kind="quiet" aria-label={`Fassung ab ${monatName(f.gueltigAb)} entfernen`}
+                  onClick={() => schreiben(liste.filter((x) => x !== f), `Fassung ab ${monatName(f.gueltigAb)} von „${modell.name}“ entfernt`)}>
+                  Entfernen</Btn>}</td>
+              </tr>);
+          })}
+        </tbody>
+      </table>
+      {monate.length > 0 && liste.length < FASSUNGEN_JE_MODELL && <div>
+        <Field label="Gültig ab (Monatserster)">
+          <Sel value={ab} aria-label="Gültig ab (Monatserster)" onChange={(e) => setAb(e.target.value)}>
+            {monate.map((d) => <option key={d} value={d}>{monatName(d)}</option>)}
+          </Sel>
+        </Field>
+        <Field label="Folge der Zyklustage dieser Fassung"
+          hint={`${zykluslaengeText(modell.tage.length)} wie das Modell; Kürzel der Dienstarten getrennt durch Leerzeichen, „-“ oder „frei“ für einen freien Tag.`}>
+          <Inp value={folge} spellCheck={false} aria-invalid={unbekannt.length ? "true" : undefined}
+            onChange={(e) => { setFolge(e.target.value); setFehler(null); }} />
+        </Field>
+        <Feldfehler text={unbekannt.length ? `Unbekannte Kürzel: ${unbekannt.join(", ")}. Erlaubt sind die Dienstarten des Betriebs und „-“.` : null} />
+      </div>}
+      {fehler && <Fehlerband><b>{fehler.titel}.</b> {fehler.text}</Fehlerband>}
+      <div className="filterleiste">
+        {monate.length > 0 && liste.length < FASSUNGEN_JE_MODELL && <Btn kind="primary" size="sm" disabled={!ab || !tage.length || unbekannt.length > 0}
+          onClick={() => schreiben([...liste, { gueltigAb: ab, tage }], `Fassung ab ${monatName(ab)} für „${modell.name}“ angelegt`)}>
+          Fassung anlegen</Btn>}
+        <Btn kind="quiet" size="sm" onClick={onSchliessen}>Schließen</Btn>
+      </div>
     </div>);
 }
 
@@ -104,6 +184,7 @@ function ModellEditor({ m, start, heute, onUebernehmen, onAbbrechen }) {
 function ModellListe({ m, heute, akt }) {
   const [bearbeitet, setBearbeitet] = useState(/** @type {any} */ (null));
   const [fehler, setFehler] = useState(null);
+  const [fassungenFuer, setFassungenFuer] = useState(/** @type {string | null} */ (null));
   const modelle = modelleVon(m);
   const map = Object.fromEntries(m.dienstarten.map((d) => [d.id, d]));
   const neu = () => setBearbeitet({ id: neueKennung("sm", modelle.map((x) => x.id)), name: "", tage: [] });
@@ -126,23 +207,29 @@ function ModellListe({ m, heute, akt }) {
           Noch kein eigenes Schichtmodell. Ohne Zuordnung gilt für jede Person die Schichtfolge des Betriebs.</p>}
         {modelle.map((x) => {
           const nutzer = nutzerDesModells(m, x.id);
+          const geplant = fassungenDesModells(m, x.id).filter((f) => f.gueltigAb > heute).length;
           return (
             <div key={x.id} className="karte" style={{ padding: 16, marginBottom: 13 }} data-testid="schichtmodell-eintrag">
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap" }}>
                 <div style={{ minWidth: 0 }}>
                   <div style={{ fontSize: 14.5, fontWeight: 600, overflowWrap: "anywhere" }}>{x.name}</div>
                   <div style={{ fontSize: 12.5, color: C.dim, marginTop: 4, ...NUM }}>
-                    {zykluslaengeText(x.tage.length)} · {nutzer.length === 1 ? "1 Person zugeordnet" : `${nutzer.length} Personen zugeordnet`}</div>
+                    {zykluslaengeText(x.tage.length)} · {nutzer.length === 1 ? "1 Person zugeordnet" : `${nutzer.length} Personen zugeordnet`}
+                    {geplant > 0 && ` · ${geplant === 1 ? "1 Fassung geplant" : `${geplant} Fassungen geplant`}`}</div>
                 </div>
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                   <Btn size="sm" disabled={!!bearbeitet} onClick={() => { setFehler(null); setBearbeitet(kopie(x)); }}
                     aria-label={`Schichtmodell ${x.name} bearbeiten`}>Bearbeiten</Btn>
+                  <Btn size="sm" disabled={!!bearbeitet} aria-expanded={fassungenFuer === x.id}
+                    onClick={() => setFassungenFuer(fassungenFuer === x.id ? null : x.id)}
+                    aria-label={`Fassungen des Schichtmodells ${x.name}`}>Fassungen</Btn>
                   <Btn size="sm" kind="quiet" disabled={!!bearbeitet || nutzer.length > 0} onClick={() => entfernen(x)}
                     aria-label={`Schichtmodell ${x.name} entfernen`}
                     title={nutzer.length ? "Noch zugeordnet — zuerst die Zuordnungen ändern." : undefined}>Entfernen</Btn>
                 </div>
               </div>
               <FolgeVorschau tage={x.tage} map={map} />
+              {fassungenFuer === x.id && <FassungenPflege m={m} modellId={x.id} heute={heute} akt={akt} onSchliessen={() => setFassungenFuer(null)} />}
             </div>);
         })}
       </div>
