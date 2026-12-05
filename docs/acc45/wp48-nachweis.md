@@ -143,3 +143,32 @@ Zweig `w136/stempelpfad-a2`. Variante a2 aus `STEMPELPFAD.md`. Umgebung wie W133
   - Die Stempel p95 von 3,4 bis 7,3 s ist Wartezeit in der Reihe der 50, keine Haltezeit.
 - **Nr. 5, Blockade:** Ohne Abschluss bleibt sie mit Schalter an unter 200 ms (40 bzw. 125 ms). Mit Abschluss blockiert der Abschluss selbst, auch mit `CENTRIC_ABSCHLUSS_SEGMENTWEISE`: 1,4 s bzw. 1,6 bis 3,6 s. Das ist eine eigene Baustelle (WP-48.7), keine des Stempels.
 - **Gleichwertigkeit:** `pruefungen/w136-stempel-segmentweise.test.js` vergleicht voll gegen segmentweise. Gleich sind Status, Antwort, Bestand und jede Datei (Kern, Scherben), über Monats- und Jahresgrenze, für die Nacht am Monatsersten, Ruhezeit, Doppelstempel, Wiederholung, Offline spät und den abgeschlossenen Monat. Rennen Stempel gegen PUT: kein stiller Verlust.
+
+## Nachtrag W139: Monatsabschluss und Lesecache in Häppchen (05.12.2026)
+Zweig `w139/abschluss-haeppchen`. Umgebung wie W136: Laptop, WSL2, Node 24, in-process, synthetische Daten, 400 × 36 (107 MB).
+„alt“ ist der Stand 8784eee5 (vor W139). Je ein Lauf. Zielwerte unverändert.
+
+`wp48-messung --abschluss` (Abschluss allein):
+
+| Weg | Schleife max alt → neu | Gesamt alt → neu | Halt alt → neu |
+|---|---|---|---|
+| voll | 4012 → **196** ms | 7566 → 6950 ms | 6733 → 6032 ms |
+| Stufe a | 1602 → **136** ms | 3003 → 3118 ms | 2028 → 2007 ms |
+| Stufe b | 1537 → **147** ms | 3134 → 3015 ms | 183 → 186 ms |
+
+`wp48-messung --stempel` (50 parallele Stempel × 2 Runden, `CENTRIC_STEMPEL_SEGMENTWEISE=true`, Runde 1 mit Abschluss):
+
+| Abschluss | Stempel 200 alt → neu | Stempel p95 alt → neu | Schleife max alt → neu | B max alt → neu | Abschluss alt → neu |
+|---|---|---|---|---|---|
+| voll | 100 % → 100 % | 7772 → 7617 ms | 4278 → **276** ms | 4618 → **1227** ms | 17,2 → 18,0 s |
+| Stufe a (`CENTRIC_ABSCHLUSS_SEGMENTWEISE`) | 100 % → 100 % | 6951 → 7434 ms | 1684 → **149** ms | 2182 → **801** ms | 10,9 → 11,7 s |
+
+`/gesund` war in allen Läufen „ok“. Die Platte ist alt und neu gleich groß.
+
+**Bewertung gegen 4.4 Nr. 5 (Blockade < 200 ms):**
+- Stufe a mit Stempeln: erfüllt (149 ms).
+- Abschluss allein: erfüllt auf allen drei Wegen (136–196 ms).
+- Voller Weg mit Stempeln: knapp verfehlt (276 ms). Der Rest ist noch nicht zugeordnet. Kandidaten sind `Object.keys` über die großen
+  Sammlungen und GC; ein Profil steht aus.
+- Der Abschluss wird 0,6–0,8 s langsamer. Er hält die Raumsperre so lange wie vorher: Stempel desselben Raums warten weiter, Stempel
+  und Anfragen anderer Räume nicht mehr.

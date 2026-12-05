@@ -278,3 +278,57 @@ als die Sicht:
 4. Danach erneut `wp48-messung --stempel` bei 400 × 36 mit Abschluss. Erwartet wird, dass die Blockade mit Abschluss gleich der ohne
    Abschluss ist (etwa 125 ms). Für Stempel im **selben** Raum bleibt die Haltezeit des Abschlusses (Stufe a ≈ 3 s). Diese Wartezeit
    nimmt erst Stufe b (`CENTRIC_ABSCHLUSS_OHNE_SPERRE`) weg; ihre Freigabe ist eine eigene Entscheidung.
+
+### 7.5 W139: Schritte 1 und 2 umgesetzt
+Zweig `w139/abschluss-haeppchen` von `w137/abschluss-blockade`. Kein neuer Schalter. Ergebnis, Abdruck und Platte sind dieselben.
+Rückweg ist der Code davor. Schritt 3 (GET als Strom) ist noch nicht gebaut.
+
+**Code:**
+- `server/lib/nachgeben.mjs`:
+  - `tiefKopieSchritte`: tiefe Kopie mit demselben Ergebnis wie `structuredClone`. Eigenes `__proto__`, Lücken, geteilte
+    Verweise, Zyklen, Map/Set und Eingefrorenes verhalten sich gleich. Funktionen werfen.
+  - `vereinigtSchritte` (wie `{ ...a, ...b }`) und `eigenSetzen`.
+- `server/lib/bestand.mjs` `mitLesecache`:
+  - Die Vorratskopie und die Kopie beim Treffer laufen über `inHaeppchen(tiefKopieSchritte(…))`.
+  - Gemerkt bzw. herausgegeben wird erst die fertige Kopie. Vorher wird geprüft, dass derselbe Eintrag noch gilt (kein Schreiben hat
+    geleert) und die Marke der Platte gleich ist; sonst wird frisch gelesen bzw. nichts gemerkt.
+  - `auswahlLesen` setzt den Bestand mit `zusammensetzenSchritte` in Häppchen zusammen.
+- `server/lib/isteinfrieren.mjs`: `istEinfrierenSchritte`. Ein `yield` je Person in beiden Gängen und je Monat des Kontos
+  (`kontoBisSchritte`); die Vereinigung mit dem schon Eingefrorenen läuft in Häppchen.
+- `server/lib/monatsabschluss.mjs`:
+  - `abschliessenSchritte` mit `offenePunkteSchritte`, `istDesMonatsSchritte`/`istAbdruckSchritte`, `selbstfreigabenSchritte`
+    und `ohneMonatSchritte`.
+  - Die synchronen Fassungen (`abschliessen`, `istEinfrieren`, `offenePunkte`, …) bleiben für alle anderen Aufrufer.
+    Sie laufen dieselben Schritte ohne Pause.
+- `server/funktionen/daten.mjs`: `rechnenM` ist async. Das Abschließen rechnet über `inHaeppchen(abschliessenSchritte(…))`,
+  und zwar auf allen drei Wegen (voll, Stufe a, Stufe b). Die Raumsperre bzw. der Schnappschuss der Stufe b gilt wie bisher über die
+  ganze Strecke.
+- Nicht in Häppchen: `abschlussTeile` (Stufe a, `zerlegen` ≈ 0,1 s bei 400 × 36). Die Prüfung `wp48-7` umhüllt die Funktion
+  synchron, deshalb bleibt sie es.
+
+**Prüfungen:** `pruefungen/w139-abschluss-haeppchen.test.js` hat 16 Tests und ist in `pruefung:wp48-abschluss` verdrahtet.
+- **Kopie:** tief gleich und textgleich zu `structuredClone`, an den Rändern und an einem ganzen Bestand.
+- **Lesecache unter der Sperre:**
+  - Ein Treffer liest ohne Plattenzugriff und gibt die Schleife frei.
+  - Gleichzeitige Leser derselben Sperre bekommen vollständige, voneinander unabhängige Bestände.
+  - Ein Schreiben im selben Sperrkontext neben dem Lesen: Gelesen wird ganz alt oder ganz neu, danach gilt der neue Stand.
+  - Bewegt sich die Platte, wird nichts gemerkt.
+- **Alt gegen neu:** Die Referenz ist eingefroren unter `pruefungen/hilfen/w139-alt/` (`monatsabschluss.mjs`, `isteinfrieren.mjs`
+  aus 8784eee5). Verglichen wird ohne Maske, alt gegen neu synchron gegen neu in Häppchen (Budget 0), tief und als Text. Die Fälle:
+  - 2026 Monat für Monat;
+  - November mit zehn offenen Vormonaten;
+  - offene und abgeschlossene Vormonate gemischt;
+  - Jahresgrenze Dezember/Januar;
+  - Prüffälle, offene Anträge, Selbstklärung, schon abgeschlossen, laufender und ungültiger Monat;
+  - Personen ohne Ist, ohne Eintritt, ausgetreten, neu im Jahr;
+  - Selbstfreigaben;
+  - Korrekturrevision: Freigabe fehlt, Vorschau, freigegeben mit Folgemonaten.
+
+  Dazu kommen die Teile einzeln: Einfrieren, offene Punkte, Abdruck, Selbstfreigaben.
+- **Über den Handler** (120 × 24, voll und Stufe a):
+  - Gespeichert ist genau die alte Rechnung mit Kennung und Zeit der Antwort.
+  - Ein Leser ohne Sperre sieht nie „abgeschlossen“ ohne Eingefrorenes oder umgekehrt.
+  - Die größte Lücke ist < 150 ms; vorher war sie 652 bzw. 348 ms, rot.
+- **Mutant K9** (`wp48-mutanten`) sucht die neuen Kopierstellen; alle 93 sind anwendbar.
+
+**Messung** (lokal, 400 × 36, alt = 8784eee5 gegen neu, je ein Lauf, Zielwerte unverändert) steht in `wp48-nachweis.md`, Nachtrag W139.
