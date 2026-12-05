@@ -6,6 +6,11 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { mkdtemp, rm, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { readFileSync } from "node:fs";
+import { createElement as h } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { kleingruppeEingabe, bestandKleingruppeFehler, KLEINGRUPPE_K, KLEINGRUPPE_K_MAX } from "../server/lib/kleingruppe.mjs";
+import { MindestgruppeFeld } from "../src/ansichten/regelwerk.jsx";
 import { LOESCHREGELN, regelStatus, vorlaeufigeRegeln, gesperrteArten } from "../server/lib/loeschregeln.mjs";
 import { LOHNUNTERLAGEN_AUFBEWAHRUNG, UEBERGABEN_AUFBEWAHRUNG, vorschau, raeumen } from "../server/lib/aufbewahrung.mjs";
 
@@ -105,5 +110,42 @@ describe("Lücke 3: Regel im Nachweis des Löschlaufs", () => {
   it("die Zeile im Serverprotokoll nennt die vorläufigen Regeln", async () => {
     const q = await readFile(new URL("../server.mjs", import.meta.url), "utf8");
     expect(q).toMatch(/Regeln vorläufig: \$\{d\.regelnVorlaeufig\.join\(", "\) \|\| "keine"\}/);
+  });
+});
+
+/* A-6 „Mindestgruppe 5 als technischer Schutzwert (nicht als gesetzliche Grenze bezeichnen), je Betrieb erhöhbar“
+   (Entscheidung Z. 35). Die Schreibprüfung gibt es seit W75; es fehlte das Eingabefeld. */
+describe("Lücke 4: Eingabefeld Mindestgruppe (A-6)", () => {
+  it("Eingabe: dieselbe Regel wie die Schreibprüfung des Servers; leer heißt Vorgabe 5", () => {
+    expect(kleingruppeEingabe("")).toEqual({ wert: undefined, fehler: null });
+    expect(kleingruppeEingabe(" 7 ")).toEqual({ wert: 7, fehler: null });
+    for (const roh of ["4", "0", "-5", "5,5", "x", "1001"]) {
+      const e = kleingruppeEingabe(roh);
+      expect(e.fehler, roh).toMatch(/technischer Schutzwert/);
+      expect(e.wert, roh).toBeUndefined();
+    }
+    for (const roh of ["5", "6", "1000"]) {
+      const { wert } = kleingruppeEingabe(roh);
+      expect(bestandKleingruppeFehler(null, { mandanten: [{ id: "m1", einstellungen: { kleingruppeK: wert } }] }), roh).toBe(null);
+    }
+  });
+  it("Feld: beschriftet, 5 bis 1000, technischer Schutzwert, nie „gesetzlich“; wirksamer Wert sichtbar", () => {
+    const html = renderToStaticMarkup(h(MindestgruppeFeld, { wert: undefined, setze: () => {} }));
+    expect(html).toContain(`min="${KLEINGRUPPE_K}"`);
+    expect(html).toContain(`max="${KLEINGRUPPE_K_MAX}"`);
+    expect(html).toMatch(/technischer Schutzwert/i);
+    expect(html).toMatch(/nur erhöhen/);
+    expect(html).not.toMatch(/gesetzlich/i);
+    expect(html).toContain("Wirksam: 5");
+    const id = /<label[^>]*for="([^"]+)"/.exec(html)[1];
+    expect(html).toContain(`id="${id}"`);
+    expect(renderToStaticMarkup(h(MindestgruppeFeld, { wert: 8, setze: () => {} }))).toContain("Wirksam: 8");
+    /* gespeicherter Altwert unter 5: wirksam bleibt 5 (fail-closed, kleingruppeK) */
+    expect(renderToStaticMarkup(h(MindestgruppeFeld, { wert: 3, setze: () => {} }))).toContain("Wirksam: 5");
+  });
+  it("Regelwerk zeigt das Feld; Schreiben über setzeEinstellung; keine neuen Inline-Stile (W109)", () => {
+    const q = readFileSync(new URL("../src/ansichten/regelwerk.jsx", import.meta.url), "utf8");
+    expect(q).toMatch(/<MindestgruppeFeld wert=\{m\.einstellungen\.kleingruppeK\} setze=\{\(v\) => akt\.setzeEinstellung\("kleingruppeK", v\)\} \/>/);
+    expect(q.match(/style=\{\{/g)).toHaveLength(6);
   });
 });

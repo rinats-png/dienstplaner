@@ -35,6 +35,21 @@ export function kleingruppeK(m) {
    (wirksam KLEINGRUPPE_K). Das Lesen bleibt fail-closed (kleingruppeK oben).
    -------------------------------------------------------------------------- */
 export const KLEINGRUPPE_UNGUELTIG_CODE = "KLEINGRUPPE_UNGUELTIG";
+const KLEINGRUPPE_GRUND = `Die Mindestgruppe ist ein technischer Schutzwert: erlaubt ist eine ganze Zahl von ${KLEINGRUPPE_K} bis ${KLEINGRUPPE_K_MAX}; sie lässt sich je Betrieb nur erhöhen.`;
+
+/**
+ * Eingabe des Feldes (W200, A-6): dieselbe Regel wie die Schreibprüfung. Leer: kein eigener Wert (Vorgabe KLEINGRUPPE_K).
+ * Ungültig: Fehlertext, nichts wird übernommen.
+ * @param {string} roh
+ * @returns {{ wert: (number|undefined), fehler: (string|null) }}
+ */
+export function kleingruppeEingabe(roh) {
+  const t = String(roh ?? "").trim();
+  if (t === "") return { wert: undefined, fehler: null };
+  const w = /^\d+$/.test(t) ? Number(t) : NaN;
+  if (Number.isInteger(w) && w >= KLEINGRUPPE_K && w <= KLEINGRUPPE_K_MAX) return { wert: w, fehler: null };
+  return { wert: undefined, fehler: KLEINGRUPPE_GRUND };
+}
 
 /**
  * @param {any} altBestand gespeicherter Bestand oder null (Neuanlage: jeder Wert zählt als neu)
@@ -54,7 +69,7 @@ export function bestandKleingruppeFehler(altBestand, neuBestand) {
     const vorherWert = vorher && objekt(vorher.einstellungen) ? vorher.einstellungen.kleingruppeK : undefined;
     if (vorher && Object.is(vorherWert, wert)) continue;   // unverändert: nie blockieren
     if (typeof wert === "number" && Number.isInteger(wert) && wert >= KLEINGRUPPE_K && wert <= KLEINGRUPPE_K_MAX) continue;
-    return { grund: `Die Mindestgruppe ist ein technischer Schutzwert: erlaubt ist eine ganze Zahl von ${KLEINGRUPPE_K} bis ${KLEINGRUPPE_K_MAX}; sie lässt sich je Betrieb nur erhöhen.`,
+    return { grund: KLEINGRUPPE_GRUND,
       feld: `mandanten[${i}].einstellungen.kleingruppeK` };
   }
   return null;

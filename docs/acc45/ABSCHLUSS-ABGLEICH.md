@@ -21,7 +21,7 @@ Status:
 | A-3 Schichtmodelle (ohne P2-Tabelle) | 11 (6) | 2 | 1 | P2-29 B (fremde Modellzuordnungen, Nebenkanal) – W48 | 4/4/6 |
 | A-4 P18 | 3 (1) | 2 | 0 | Mitteilung an Personen nur mit freien Tagen; Freigabe des Mitwirkungshinweises | 2/2/1 |
 | A-5 Lohnexport | 12 (8) | 0 | 0 | Alles gebaut. Offen sind nur das Einschalten und die Rechtsprüfung AUFB-LOHN-01 | 1/7/4 |
-| A-6 Arbeitnehmervertretungen | 2 | 5 | 0 | Eingabefeld Mindestgruppe; BR/PR/MAV in Rolle und Texten | 1/5/1 |
+| A-6 Arbeitnehmervertretungen | 2 | 5 | 0 | BR/PR/MAV in Rolle und Texten (Eingabefeld Mindestgruppe: W200) | 1/5/1 |
 | A-7 Arbeitszeitrecht | 2 | 5 | 2 | Tarifbindung (R-6); R-1 bis R-10 als Fälle | 2/5/2 |
 | A-8 Aufbewahrung | 6 | 8 | 1 | Laufzeitregister der Regelfreigaben; Frist der Übergaben bestätigen | 4/8/3 |
 | A-9 Kontaktformular | 3 | 0 | 0 | – | 2/1/0 |
@@ -131,7 +131,7 @@ Alle `CENTRIC_LOHN_*`-Schalter und `CENTRIC_LOHNARTEN_EDITOR` stehen aus (`serve
 | Punkt | Status | Beleg | Was fehlt |
 |---|---|---|---|
 | Leserechte bleiben | umgesetzt | `server/lib/rechte.mjs:85`; `src/lib/rollen.js:105`; `RECHTEMATRIX.md` | – |
-| Standard aggregiert; Mindestgruppe 5, technisch, je Betrieb erhöhbar | teilweise | `server/lib/kleingruppe.mjs:15`, `:25`, `:44` (Schreibprüfung W75) | Eingabefeld fehlt (kein Treffer in `src`). Der BR sieht weiter Einzelpersonen. `CENTRIC_BR_GELTUNG_SERVER` (aus) begrenzt nur den Bereich, aggregiert aber nicht. |
+| Standard aggregiert; Mindestgruppe 5, technisch, je Betrieb erhöhbar | teilweise (Eingabefeld W200) | `server/lib/kleingruppe.mjs:15`, `:25`, Schreibprüfung W75, `kleingruppeEingabe` (W200); Feld `MindestgruppeFeld` im Regelwerk (`src/ansichten/regelwerk.jsx`) | Der BR sieht weiter Einzelpersonen. `CENTRIC_BR_GELTUNG_SERVER` (aus) begrenzt nur den Bereich, aggregiert aber nicht. |
 | Schutz vor kombinierten Rückschlüssen | teilweise | `server/lib/br-auswertung.mjs` | Allgemeiner Schutz gegen Mehrfachabfragen |
 | Datensparsame Lesesicht der Planungsvorgaben | teilweise | `server/lib/vorgaben.mjs:77` (`VORGABEN_BETRIEBSRAT_LESEN = false`), `:240` | Freischalten |
 | Protokollierung ohne Ergebniswerte | teilweise | `daten.mjs:2554` (nur Schreiben der KI-Steuerung) | Betreiberfrage: ob BR-Lesezugriffe protokolliert werden und wer sie liest. A-6 verlangt nur „verhältnismäßige Protokollierung ohne Ergebniswerte“. |
@@ -188,7 +188,7 @@ Nur, was die Entscheidung vom 03.12. ausdrücklich verlangt. A-3 P2-29 bearbeite
 
 1. **A-8 Lohnunterlagen, Aufzählung: erledigt (W200).** `loeschregeln.mjs` nannte unter `plandaten` noch „eingefrorenes Ist und Lohnzeilen“. Jetzt gibt es eine eigene Regel `lohnunterlagen`. Wortlaut: „Lohnunterlagen getrennt“.
 2. **A-8 Übergaben: erledigt (W200).** Eigene vorläufige Regel AUFB-UEBERGABE-01 für `uebergaben` und `dienstbuch`. Wortlaut: „Übergaben eigene Aufbewahrungsregel“. Sie löscht nichts, bis sie bestätigt ist.
-3. **A-6 Mindestgruppe:** Eingabefeld für `kleingruppeK` (nur erhöhbar). Wortlaut: „Mindestgruppe 5, technisch, je Betrieb erhöhbar“.
+3. **A-6 Mindestgruppe: erledigt (W200).** Eingabefeld für `kleingruppeK` im Regelwerk (nur erhöhbar, gleiche Regel wie die Schreibprüfung). Wortlaut: „Mindestgruppe 5, technisch, je Betrieb erhöhbar“.
 4. Weitere (größer bzw. mit Betreiberfrage): A-8 Laufzeitregister der Regelfreigaben, Fristwerte im Nachweis (Regel-ID erledigt, W200), Raumlöschungen im Löschbuch; A-7 Tarifbindung und R-Fälle; A-6 BR/PR/MAV; A-1 Liste der Benennungen.
 
 ## Folgen für funktionen.json
