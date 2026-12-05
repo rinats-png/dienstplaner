@@ -343,6 +343,21 @@ T-d3 in `w179-loeschbuch-sperrmenge.test.js` bleibt rot. Das ist richtig so: Ohn
 - Wirkung nur mit `CENTRIC_LOESCHBUCH=true`, also live keine.
 - Mögliche Lösung: einen Code `istEingefroren` in `ohne` für Läufe über die Kette. Das ist offen, Entscheidung beim Koordinator.
 
+**Korrektur Y (Opus zum Delta X).**
+1. **Restore zweimal (MITTEL, Regression aus X).** Das Ziel trägt seit X die Sperrmenge. Das Nachspielen schreibt den Bestand ohne `sperrVermerk`, und dabei wurde derselbe Lauf ein zweites Mal gebucht, ohne `ohne` und mit anderem Ziel. Beim nächsten Restore war die Schnittmenge des Tages leer, und das Zurückgehaltene wurde gelöscht (aus `ohne=["standort"]` wurde `raeumen` ohne Sperre).
+2. **Behebung:**
+   - `loeschungenAusSchreiben` markiert Buchungen vom Serverweg (`serverweg: true`, wird nicht gespeichert).
+   - `eintragAnhaengen` bucht einen Löschlauf ohne diese Marke nicht, wenn der Betrieb für denselben Tag schon einen Lauf im Buch hat. Eine Buchung ohne Serverweg an einem schon gebuchten Tag ändert die Sperrmenge also nicht.
+   - Ohne Schalter trägt kein Eintrag `ohne`. Dann haben alle Läufe eines Tages dasselbe Ziel, und die bisherige Zielgleichheit greift schon: bytegleich.
+3. **Test:** `pruefungen/w179-restore-zweimal.test.js`.
+   - Server-Restore zweimal hintereinander (ältere Ablage, `loeschbuchStart`), mit Schalter (Teilausführung, `ohne=["standort"]`) und ohne Schalter (Buch bytegleich, ein Eintrag in alter Form).
+   - Dazu ein reiner Fall zu `eintragAnhaengen`.
+   - Vor der Behebung schlugen der Fall mit Schalter und der reine Fall fehl.
+   - In `w179-ohne-einschleusung.test.js` ist die erwartete Ausgabe des Serverwegs um `serverweg: true` erweitert. Das ist eine API-Erweiterung, keine abgeschwächte Erwartung.
+4. **Offen (NIEDRIG, `it.fails`):** Ein Löschlauf über das Speichern (PUT) am selben Tag nach einer Teilausführung bleibt ungebucht. `loeschungenAusSchreiben` schlägt für den Clientweg nur einen späteren Tag vor. Das folgt nicht aus Y.
+   - Über die Kette kann ein solcher Lauf die zurückgehaltenen Kategorien nicht löschen, wohl aber, was die Kette sonst löscht. Das fehlt nach einem Restore.
+   - Mögliche Lösung: das Speichern bucht einen solchen Lauf als Serverweg mit der Sperrmenge des gebuchten Laufs. Entscheidung beim Koordinator.
+
 ## 9. Abgrenzung
 
 - `CENTRIC_DATENSCHUTZLAUF` bleibt `vorschau`. Eine Umstellung auf `an` braucht eine eigene ausdrückliche Freigabe (Beschluss F23).
