@@ -170,10 +170,11 @@ function lokalZaehlen(schluessel, bis) {
     if (lokal.size > 500) {
       for (const [k, v] of lokal) if (v.bis < jetzt) lokal.delete(k);
     }
-    return;
+    return jetzt;
   }
   eintrag.zeiten.push(jetzt);
   if (eintrag.zeiten.length > LOKAL_ZEITEN_MAX) eintrag.zeiten.splice(0, eintrag.zeiten.length - LOKAL_ZEITEN_MAX);
+  return jetzt;
 }
 
 /** Zeitstempel eines Speichereintrags, ohne zu zählen. */
@@ -1073,9 +1074,11 @@ export async function bremse(art, kennung, ziel, optionen = {}) {
   /* Der Speicherzähler zählt genau einmal je Aufruf — im Normalweg wie im
      Ausfall, egal an welcher Stelle die Ablage wirft. */
   let lokalStand = null;
+  /** W190 (Opus): der Zeitstempel, den DIESER Aufruf beim Zählen setzt — für eigeneVermerkeZuruecknehmen. */
+  let eigeneZeit = null;
   const lokalGezaehlt = () => {
     if (lokalStand === null) {
-      lokalZaehlen(schluessel, lage.ende + g.fenster * 1000);
+      eigeneZeit = lokalZaehlen(schluessel, lage.ende + g.fenster * 1000);
       lokalStand = imFenster([...lokalZeiten(vorigSchluessel), ...lokalZeiten(schluessel)], jetztMs, g.fenster, g.versuche).n;
     }
     return lokalStand;
@@ -1166,7 +1169,7 @@ export async function bremse(art, kennung, ziel, optionen = {}) {
     /* Zuerst im Speicher zählen: Wirft die Ablage gleich danach, ist dieser
        Versuch trotzdem gezählt. */
     const lokalN = lokalGezaehlt();
-    await versuchVermerken(s, schluessel);
+    const eigenerVermerk = await versuchVermerken(s, schluessel);
     /* Drei Quellen, absteigend nach Verlässlichkeit. Genommen wird der
        höchste Wert: Wer auf irgendeinem Weg über der Grenze liegt, ist
        über der Grenze. Alle drei gleitend gelesen. */
@@ -1212,7 +1215,10 @@ export async function bremse(art, kennung, ziel, optionen = {}) {
     }
     /* Gelegentlich aufräumen, damit die Vermerke nicht mitwachsen. */
     if (Math.random() < 0.02) alteFensterRaeumen(s, art, fenster).catch(() => {});
-    return { frei: true, uebrig: Math.max(0, Math.floor(g.versuche - stand.n)), zurueck };
+    /* W190 (F5): `eigen` — genau die Vermerke DIESES Aufrufs je Herkunft (Ablage und Prozessspeicher), für
+       eigeneVermerkeZuruecknehmen. Nie die anderer Aufrufe. */
+    return { frei: true, uebrig: Math.max(0, Math.floor(g.versuche - stand.n)), zurueck,
+      eigen: { herkunft: eigenerVermerk, lokal: schluessel, zeit: eigeneZeit } };
   } catch (e) {
     /* Fällt die Ablage aus, wird NICHT durchgelassen, sondern im
        Prozessspeicher weitergezählt. Vorher hieß es hier „Verfügbarkeit vor
@@ -1244,6 +1250,29 @@ export async function vermerkeZuruecknehmen(b) {
   if (!b || !Array.isArray(b.zurueck)) return;
   const s = takt();
   for (const k of b.zurueck) await s.delete(k).catch(() => {});
+}
+
+/**
+ * W190 (Betreiberentscheidung F5, Option 1): Eine GELUNGENE Einlösung nimmt nur ihre eigenen Vermerke zurück — in der
+ * Herkunft (der eigene Versuchsvermerk der Ablage und genau ein Zeitstempel im Prozessspeicher) und im Gesamtzähler.
+ * Anders als entlasten() bleiben fremde und frühere Fehlversuche derselben Herkunft gezählt, eine bestehende Sperre und
+ * die Sperrstufe bleiben stehen; die Gesamtgrenze selbst bleibt unverändert. Ein atomarer Zähler (REDIS_REST_*) wird
+ * nicht verringert (dort zählt die gelungene Einlösung weiter, im Zweifel streng).
+ * @param {any} b Ergebnis von bremse() mit frei === true
+ */
+export async function eigeneVermerkeZuruecknehmen(b) {
+  if (!b || b.frei !== true) return;
+  await vermerkeZuruecknehmen(b);
+  const e = b.eigen;
+  if (!e || typeof e !== "object") return;
+  if (typeof e.herkunft === "string") await takt().delete(e.herkunft).catch(() => {});
+  if (typeof e.lokal === "string" && e.zeit !== null && e.zeit !== undefined) {
+    const eintrag = lokal.get(e.lokal);
+    if (eintrag && Array.isArray(eintrag.zeiten)) {
+      const i = eintrag.zeiten.lastIndexOf(e.zeit);
+      if (i >= 0) eintrag.zeiten.splice(i, 1);
+    }
+  }
 }
 
 /** Nach einer erfolgreichen Anmeldung den Zähler zurücksetzen. */

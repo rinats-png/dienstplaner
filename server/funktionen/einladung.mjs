@@ -1,5 +1,5 @@
 import { getStore } from "../lib/ablage.mjs";
-import { bremse, vermerkeZuruecknehmen, kennung, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
+import { bremse, vermerkeZuruecknehmen, eigeneVermerkeZuruecknehmen, kennung, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
 import { bestandLesenStreng } from "../lib/bestand.mjs";
 import { wirksameRolle } from "../lib/rechte.mjs";
@@ -241,6 +241,9 @@ export default async (req) => {
       }
       /* B5: Die Leitung sieht die Einlösung in ihrer Liste (Status, Zeitpunkt, Hinweis „neu eingelöst").
          Ins Protokoll gehen nur Rolle und Kennung der Einladung — keine Person, kein Name, kein Code. */
+      /* W190 (F5, Option 1): die gelungene Einlösung zählt nicht als Versuch — nur ihre eigenen Vermerke (Herkunft,
+         Gesamt) zurück; Fehlversuche, Sperre und Stufe bleiben (schutz.mjs eigeneVermerkeZuruecknehmen). */
+      await eigeneVermerkeZuruecknehmen(b);
       await protokoll("einladung", k, "erfolg", `angenommen (${e.rolle}) · ${e.id}`, { rolle: e.rolle });
       return antwort({ ok: true, zugangscode: e.zugangscode, rolle: e.rolle, name: e.name });
     }
