@@ -1,0 +1,99 @@
+#!/usr/bin/env node
+/* ==========================================================================
+   W180 (F28-Vorarbeit): reproduzierbarer Lauf von `pruefung:vergleich` gegen die UNVERÄNDERTE Basis.
+
+   Nur lokal und synthetisch:
+   - `node server.mjs` auf einem eigenen Port mit Wegwerfablage (CENTRIC_DATEN, CENTRIC_ZUSTAND unter --ordner);
+   - Uhr auf FESTZEIT des Vergleichs (e2e/uhr-vorlauf.mjs);
+   - Vite mit CENTRIC_ENTWICKLUNG_SERVER auf diesen Server;
+   - danach `node pruefungen/vergleich.mjs --ergebnis=<ordner>/stand.json`.
+   Kein Schalter an, kein Zugriff auf Staging oder Produktion. Die Basis (pruefungen/basis/vergleich.json) wird nur
+   gelesen; `--basis` gibt es hier absichtlich nicht.
+
+   Ausgabe: Exitcode des Vergleichs, Laufzeit, und ein Protokoll <ordner>/lauf.json mit Befehl, Git-Stand und
+   SHA-256 der Eingaben (Basis, Vergleichsskript, Masken, Testdaten, Navigation) und des Ergebnisses.
+
+   Aufruf:  node werkzeug/vergleich-lauf.mjs --ordner=<leerer Ordner> [--port=3571] [--vite=5571]
+   Danach:  node pruefungen/vergleich.mjs --vergleiche=<ordner>/stand.json   (ohne Browser, gleiche Ausgabe)
+   ========================================================================== */
+
+import { spawn, execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdirSync, readFileSync, writeFileSync, existsSync, readdirSync } from "node:fs";
+import { join, dirname } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const WURZEL = join(dirname(fileURLToPath(import.meta.url)), "..");
+const arg = (n, v) => { const a = process.argv.find((x) => x.startsWith(`--${n}=`)); return a ? a.slice(n.length + 3) : v; };
+const ORDNER = arg("ordner", null);
+const PORT = Number(arg("port", "3571")), VITE = Number(arg("vite", "5571"));
+const FESTZEIT = "2026-09-29T09:00:00+02:00";                 // wie pruefungen/vergleich.mjs
+const GEHEIM = "vergleich-geheim";
+
+/** Eingaben, deren Prüfsumme den Lauf bestimmt (relativ zur Wurzel). */
+export const EINGABEN = Object.freeze(["pruefungen/basis/vergleich.json", "pruefungen/vergleich.mjs", "pruefungen/vergleich-quelltext.mjs",
+  "pruefungen/testdaten.mjs", "src/app/navigation.js", "e2e/uhr-vorlauf.mjs", "e2e/zeitbasis.mjs", "package-lock.json"]);
+
+export const sha256 = (b) => createHash("sha256").update(b).digest("hex");
+export const pruefsummen = (wurzel = WURZEL) => Object.fromEntries(EINGABEN.map((p) => [p, sha256(readFileSync(join(wurzel, p)))]));
+
+async function warten(url, ms = 120_000) {
+  const ende = Date.now() + ms;
+  for (;;) {
+    try { const r = await fetch(url); if (r.status < 500) return; } catch { /* noch nicht da */ }
+    if (Date.now() > ende) throw new Error(`nicht erreichbar: ${url}`);
+    await new Promise((r) => setTimeout(r, 500));
+  }
+}
+
+async function main() {
+  if (!ORDNER) { console.error("--ordner=<leerer Ordner> fehlt"); process.exit(2); }
+  mkdirSync(ORDNER, { recursive: true });
+  if (readdirSync(ORDNER).length) { console.error(`Ordner nicht leer: ${ORDNER}`); process.exit(2); }
+  const daten = join(ORDNER, "daten"), zustand = join(ORDNER, "zustand");
+  mkdirSync(daten); mkdirSync(zustand);
+  const versatz = Date.parse(FESTZEIT) - Date.now();
+  const kinder = [];
+  const starte = (name, befehl, args, env) => {
+    const k = spawn(befehl, args, { cwd: WURZEL, env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "pipe"] });
+    const log = join(ORDNER, `${name}.log`);
+    k.stdout.on("data", (d) => writeFileSync(log, d, { flag: "a" }));
+    k.stderr.on("data", (d) => writeFileSync(log, d, { flag: "a" }));
+    kinder.push(k);
+    return k;
+  };
+  const aufraeumen = () => { for (const k of kinder) try { k.kill("SIGTERM"); } catch { /* weg */ } };
+  process.on("exit", aufraeumen);
+  try {
+    starte("server", process.execPath, ["--import", pathToFileURL(join(WURZEL, "e2e", "uhr-vorlauf.mjs")).href, "server.mjs"], {
+      PORT: String(PORT), CENTRIC_DATEN: daten, CENTRIC_ZUSTAND: zustand, CENTRIC_ABLAGE: "dateien", CENTRIC_ADMIN: GEHEIM,
+      CENTRIC_PFEFFER: "vergleich-pfeffer-nur-lokal-0123456789", CENTRIC_VERTRAUTE_PROXYS: "127.0.0.1,::1", NODE_ENV: "development",
+      CENTRIC_E2E_UHR_VERSATZ: String(versatz) });
+    await warten(`http://127.0.0.1:${PORT}/gesund`);
+    starte("vite", process.execPath, [join(WURZEL, "node_modules", "vite", "bin", "vite.js"), "--port", String(VITE), "--strictPort"], {
+      CENTRIC_ENTWICKLUNG_SERVER: `http://127.0.0.1:${PORT}`, CENTRIC_ADMIN: GEHEIM });
+    await warten(`http://localhost:${VITE}/`);
+    const stand = join(ORDNER, "stand.json");
+    const befehl = ["pruefungen/vergleich.mjs", `--ergebnis=${stand}`];
+    const t0 = Date.now();
+    const code = await new Promise((res) => {
+      const k = starte("vergleich", process.execPath, befehl, { CENTRIC_BASIS: `http://localhost:${VITE}`, CENTRIC_ADMIN: GEHEIM });
+      k.on("exit", (c) => res(c));
+    });
+    const kopf = execFileSync("git", ["rev-parse", "HEAD"], { cwd: WURZEL }).toString().trim();
+    const sauber = execFileSync("git", ["status", "--porcelain"], { cwd: WURZEL }).toString().trim() === "";
+    const protokoll = { befehl: `node werkzeug/vergleich-lauf.mjs --ordner=<ordner> --port=${PORT} --vite=${VITE}`, vergleich: `node ${befehl[0]} --ergebnis=<ordner>/stand.json`,
+      git: kopf, arbeitsbaumSauber: sauber, festzeit: FESTZEIT, node: process.version, exit: code, sekunden: Math.round((Date.now() - t0) / 1000),
+      eingaben: pruefsummen(), ergebnis: existsSync(stand) ? sha256(readFileSync(stand)) : null };
+    writeFileSync(join(ORDNER, "lauf.json"), `${JSON.stringify(protokoll, null, 1)}\n`);
+    console.log(JSON.stringify(protokoll, null, 1));
+    aufraeumen();
+    process.exit(code === 0 || code === 1 ? 0 : 2);
+  } catch (e) {
+    console.error(String(e && e.stack || e));
+    aufraeumen();
+    process.exit(2);
+  }
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1]).href) main();
