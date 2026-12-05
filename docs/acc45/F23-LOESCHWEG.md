@@ -302,6 +302,36 @@ Teil (c) ist umgesetzt, aber nur für `POST /api/loeschlauf`, und zwar mit `CENT
 **Wichtig vor einer Aktivierung.** Ein teilweise ausgeführter Lauf wird heute im Löschbuch nur mit seinem Tag vermerkt. Das Nachspielen nach einem Restore (mit `CENTRIC_LOESCHBUCH=true`) würde die zurückgehaltene Kategorie löschen. Das ist Befund T-d3; Teil (d) schließt ihn.
 - Deshalb `CENTRIC_LOESCHWEG_KONTROLLIERT` nicht ohne (d) einschalten.
 
+## 8c. Nachtrag Stufe 2, Teil (d) Wiederherstellungsschutz (dunkel)
+
+**Umgesetzt** (Abschnitt 5.2 Nr. 2):
+- **Vermerk am Betrieb:** `raeumen` bekommt die Option `sperrVermerk`. Damit steht die Sperrmenge als Codes in `aufbewahrung.zuletztGesperrt`; der nächste Lauf ohne Sperre trägt sie nicht weiter.
+  - Gesetzt wird sie nur mit `CENTRIC_LOESCHWEG_KONTROLLIERT=true`, und zwar von der Teilausführung (c) und vom Datenschutzlauf (S-8-Sperre).
+- **Löschbuch:** Der Eintrag `loeschlauf` übernimmt die Sperrmenge als Feld `ohne`. Das sind nur Codes aus `OHNE_CODES` (= `SPERR_CODES`), sortiert und eindeutig; das Feld steht im MAC.
+- **Altbestand:** Ein Eintrag ohne `ohne` ist bitgleich wie bisher (gleicher Kanon, gleicher MAC). Die `fassung` bleibt.
+- **Nachspielen** nach einem Restore rechnet mit `ohne` als Sperrmenge. Ohne `ohne` gilt das bisherige Verhalten.
+- `ohneWirkung` zählt den Vermerk nicht als Löschung.
+
+**Test:** `pruefungen/w179-loeschbuch-ohne.test.js`. Auf dem Stand vor (d) schlagen 6 von 7 Fällen fehl. Abgedeckt sind:
+- die Bausteine;
+- das Nachspielen gleich dem Original für den Datenschutzlauf mit S-8 (das schließt T-d3 mit Schalter);
+- die Teilausführung über HTTP;
+- „ohne Schalter bitgleich“;
+- der Datenschutzlauf im Modus `an` nur auf einer Wegwerfablage.
+
+T-d3 in `w179-loeschbuch-sperrmenge.test.js` bleibt rot. Das ist richtig so: Ohne Schalter wird keine Sperrmenge vermerkt.
+
+**Rückweg-Hinweis.** ALT `5a1dca7b` kennt `ohne` nicht.
+- Ein Buch, das einen Eintrag mit `ohne` trägt, prüft dort nicht (anderer MAC). Mit `CENTRIC_LOESCHBUCH=true` antwortet ALT dann fail-closed mit 503.
+- Solche Einträge entstehen nur mit `CENTRIC_LOESCHWEG_KONTROLLIERT=true`.
+- Deshalb nach dessen Aktivierung nur zurück auf einen Stand, der `ohne` kennt, oder mit der Ausnahme des Betreibers (`werkzeug/loeschbuch-ausnahme.mjs`).
+
+**Neuer Befund aus (d), rot** (`it.fails` in `w179-loeschbuch-ohne.test.js`):
+- Der Löschlauf der Leitung läuft durch die Schreibkette, und die löscht eingefrorenes Ist jenseits der Frist nie (`daten.mjs`, „entfernt nur der tägliche Datenschutzlauf“). Das Nachspielen rechnet `raeumen` direkt und entfernt es.
+- Nach einem Restore ist damit mehr gelöscht als im Original. Die Daten sind allerdings nach Frist fällig.
+- Wirkung nur mit `CENTRIC_LOESCHBUCH=true`, also live keine.
+- Mögliche Lösung: einen Code `istEingefroren` in `ohne` für Läufe über die Kette. Das ist offen, Entscheidung beim Koordinator.
+
 ## 9. Abgrenzung
 
 - `CENTRIC_DATENSCHUTZLAUF` bleibt `vorschau`. Eine Umstellung auf `an` braucht eine eigene ausdrückliche Freigabe (Beschluss F23).
