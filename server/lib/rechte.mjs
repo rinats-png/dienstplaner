@@ -1773,8 +1773,9 @@ function abgeleiteteEntfernen(uebermittelt) {
     /* Ebenso die Markierung „Besetzung klärungsbedürftig“ (RB-5, klaerung.mjs): mitgeschickt, verändert oder
        gelöscht ohne Wirkung — sie entsteht beim Lesen allein aus den offenen Fällen. */
     /* Ebenso der Hinweis „Fest eingeplant“ der Beschäftigten (WP-I7 Teil 7, sicht.mjs festEingeplantEigene): nie gespeichert. */
-    if (!m || typeof m !== "object" || (!("sichtIstDaten" in m) && !("auswertungBetriebsrat" in m) && !("klaerung" in m) && !("festEingeplant" in m))) return m;
-    const { sichtIstDaten, auswertungBetriebsrat, klaerung, festEingeplant, ...rest } = m; // eslint-disable-line no-unused-vars
+    /* Ebenso der Geltungsbereich des Betriebsrats ohne Personenbindung (F26/W171, sicht.mjs brGeltung). */
+    if (!m || typeof m !== "object" || (!("sichtIstDaten" in m) && !("auswertungBetriebsrat" in m) && !("klaerung" in m) && !("festEingeplant" in m) && !("sichtGeltung" in m))) return m;
+    const { sichtIstDaten, auswertungBetriebsrat, klaerung, festEingeplant, sichtGeltung, ...rest } = m; // eslint-disable-line no-unused-vars
     return rest;
   };
   return { ...uebermittelt, mandanten: uebermittelt.mandanten.map((m0) => {

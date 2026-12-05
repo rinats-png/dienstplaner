@@ -891,6 +891,9 @@ export function bestandSicht(bestand, sitzung, eigener) {
        nur in der Antwort (wie sichtIstDaten), ein gespeichertes zählt nie. */
     if (sitzung && sitzung.rolle === "mitarbeiter" && planFreigabeAktiv(eigener))
       aus.mandanten[0].sichtEntwuerfe = { heute: laufenderTag() };
+    /* F26 (W171): Geltungsbereich eines Betriebsratszugangs ohne Personenbindung (brGeltung unten). Nur in der Antwort. */
+    if (sitzung && sitzung.rolle === "betriebsrat" && (sitzung.person === null || sitzung.person === undefined || sitzung.person === ""))
+      aus.mandanten[0].sichtGeltung = brGeltung(eigener, sitzung);
     /* Anheften (WP-I7 Teil 7, Betreiberentscheidung 27.11.): Beschäftigte sehen an ihren EIGENEN Einteilungen den Hinweis „Fest
        eingeplant“ — nur ein Kennzeichen je eigenem Person|Tag, ohne Wann/Wer, ohne fremde Anheftungen, ohne Protokoll; die Karte
        selbst bleibt WEG. Nie gespeichert (rechte.mjs abgeleiteteEntfernen, teilweg.mjs NUR_SERVER), keine Rechte daraus. */
@@ -900,6 +903,22 @@ export function bestandSicht(bestand, sitzung, eigener) {
     }
   }
   return aus;
+}
+
+/**
+ * F26 (W171, Betreiberentscheidung 2026-12-05): Geltungsbereich eines Betriebsratszugangs OHNE Personenbindung — allein
+ * aus dem, was der Zugang einräumt: die Einheit der Sitzung (Code `gruppe`, einrichten.mjs; Sitzung `einheit`,
+ * daten.mjs Code-Anmeldung, betriebsauswahl.mjs). Eindeutig nur, wenn sie genau eine Einheit DIESES Betriebs nennt.
+ * Sonst `einheit: null` — nie der ganze Betrieb („ALLE“ ist keine Einräumung), nie eine Einheit eines fremden Betriebs.
+ * Öffnet keine Daten: Die Sicht bleibt die des Betriebsrats; das Feld sagt der Oberfläche nur, welche Einheit sie zeigt.
+ * @param {any} m gespeicherter eigener Betrieb @param {any} sitzung
+ * @returns {{ einheit: string | null }}
+ */
+export function brGeltung(m, sitzung) {
+  const e = sitzung ? sitzung.einheit : null;
+  if ((typeof e !== "string" && typeof e !== "number") || String(e) === "") return { einheit: null };
+  const treffer = liste(m && m.einheiten).filter((x) => x && typeof x === "object" && x.id !== undefined && x.id !== null && String(x.id) === String(e));
+  return { einheit: treffer.length === 1 ? String(e) : null };
 }
 
 /**
