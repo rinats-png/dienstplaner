@@ -42,6 +42,9 @@ Projektinformationen. Aufträge kommen im Gespräch; der laufende Betreiberauftr
 - Betreiber-Zugang nur mit zweitem Faktor (TOTP); Verwalterschlüssel für `/einrichten`; Pfeffer `CENTRIC_PFEFFER` nie ändern (alle Codes hängen daran).
 - Datenschutz: Löschlauf, Aufbewahrung, Auskunft (`docs/legal/`, `SICHERHEIT.md`). Testbetrieb nur mit synthetischen Daten. Keine Zugangsdaten in Repo, Logs oder Berichten.
 - Produktive Daten und die Produktion nur nach Sicherung und mit Rückweg ändern.
+- Strikte Projekttrennung: CENTRIC ist technisch und organisatorisch eigenständig. Nichts aus Kordant, Shotloom, Idea-to-App oder eigenen
+  projektübergreifenden Skills und Agentenframeworks übernehmen (keine Komponenten, Prompts, Hooks, MCP-Konfigurationen, Orchestrierungslogik);
+  keine gemeinsamen Abhängigkeiten oder Laufzeitkomponenten. Werkzeugstrategie: `docs/acc45/WERKZEUG-ROADMAP.md`.
 
 ## Betrieb
 - VPS: Benutzer `admin`, Verzeichnis `/opt/apps/centric-dienstplanung` (`compose.yml`, `compose.override.yml`, `.env`, `data/`, `zustand/`), Caddy unter `/opt/proxy`.

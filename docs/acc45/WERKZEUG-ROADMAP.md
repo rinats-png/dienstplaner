@@ -1,6 +1,6 @@
-# Verbindliche Werkzeug-Roadmap – CENTRIC und Folgeprojekte
+# Verbindliche Werkzeug-Roadmap – CENTRIC
 
-**Beschlossen vom Betreiber am 05.12.2026.** Dieses Dokument ist die maßgebliche Werkzeugstrategie. Es ergänzt den Werkzeugkatalog
+**Beschlossen vom Betreiber am 05.12.2026, korrigiert am selben Tag (strikte Projekttrennung, Phasen 6 und 7 entfernt).** Dieses Dokument ist die maßgebliche Werkzeugstrategie. Es ergänzt den Werkzeugkatalog
 [`WERKZEUGE-2026-12-03.md`](WERKZEUGE-2026-12-03.md), der den heutigen Ist-Stand enthält, und die Projekt-Roadmap [`../ROADMAP.md`](../ROADMAP.md).
 Bei jedem Sitzungsstart und jedem Phasenwechsel ist es zu berücksichtigen, siehe [`SITZUNGSSTART-WERKZEUGE.md`](SITZUNGSSTART-WERKZEUGE.md).
 
@@ -18,8 +18,6 @@ Bei jedem Sitzungsstart und jedem Phasenwechsel ist es zu berücksichtigen, sieh
 | 3 Vorbereitung der Markteinführung | Markteinführung steht an | vorgemerkt |
 | 4 Vertriebsdashboard und Kundenpflege | nach Phase 3, Vertriebsarchitektur wie besprochen | vorgemerkt |
 | 5 Produktvideos | Markteinführung | vorgemerkt |
-| 6 Shotloom | **gesonderte Freigabe** | nur vorgemerkt |
-| 7 Kordant | **gesonderte Freigabe** | nur vorgemerkt |
 
 Die Phasen 2 bis 5 werden selbstständig aufgegriffen, sobald ihre Voraussetzung erreicht ist. Wesentliche Ergebnisse und Entscheidungen
 erscheinen im regulären Fortschrittsbericht.
@@ -125,28 +123,23 @@ Aufgebaut wird ein wiederverwendbares, markenkonformes Medienproduktionssystem f
 
 Lokales, deterministisches Rendering hat Vorrang, damit externe Videogenerierungskosten möglichst gering bleiben.
 
-## Phase 6 – Shotloom (nur vorgemerkt, bis zur gesonderten Freigabe)
+## Strikte Projekttrennung (verbindlich)
 
-Werkzeuge:
-- https://github.com/OpenMontageInc/OpenMontage
-- https://github.com/heygen-com/hyperframes
-- https://github.com/remotion-dev/skills
-- https://github.com/lemomo-ai/lemo-opuscar
-- https://github.com/kajisho5/ffmpeg-skill
+CENTRIC bleibt technisch und organisatorisch eigenständig. Die Ausschlussregel für selbst entwickelte Skills, Agenten, Frameworks und
+externe Eigenprojekte gilt uneingeschränkt:
+- kein Kordant;
+- kein Shotloom;
+- kein Idea-to-App;
+- keine selbst entwickelten projektübergreifenden Skills oder Agentenframeworks;
+- keine direkte oder indirekte Übernahme daraus stammender Komponenten, Prompts, Hooks, MCP-Konfigurationen oder Orchestrierungslogik.
 
-Vor einer Integration wird der vorhandene Shotloom-Code auf Überschneidungen geprüft. Geeignete Komponenten werden übernommen, statt
-funktionierende Lösungen neu zu entwickeln.
+Die externen Open-Source-Werkzeuge der Phasen 1–5 werden **unabhängig** von den anderen Eigenprojekten bezogen, bewertet und
+gegebenenfalls integriert. Das heißt:
+- aus der Originalquelle;
+- mit eigener, im Projekt gepinnter Version;
+- nicht über Kopien, Konfigurationen oder Installationen eines anderen Eigenprojekts.
 
-## Phase 7 – Kordant (nur vorgemerkt, bis zur gesonderten Freigabe)
-
-Werkzeuge:
-- https://github.com/msitarzewski/agency-agents
-- https://github.com/wshobson/agents
-- https://github.com/VoltAgent/awesome-claude-code-subagents
-
-Geeignete Fachagenten werden selektiv für Kordants projektübergreifende Entwicklungsinfrastruktur geprüft und aufbereitet.
-
-**Keine vollständigen Agentensammlungen ungeprüft installieren. Keine konkurrierenden Orchestrierungssysteme schaffen.**
+Es entstehen keine projektübergreifenden Abhängigkeiten und keine gemeinsamen Laufzeitkomponenten.
 
 ## Übergreifende Regeln
 

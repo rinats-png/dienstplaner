@@ -2,7 +2,7 @@
 
 Betreibervorgabe 03.12.: Context Mode, Serena und geeignete Ponytail-/ECC-Plugins für den nächsten regulären Sitzungsstart vollständig vorbereiten, ohne vorzeitigen Neustart. Globale Einstellungen bleiben unverändert; alles liegt im Projekt unter `.werkzeuge/` (per `.git/info/exclude` nicht im Repo) und wird nur auf Projekt-/lokaler Ebene eingehängt.
 
-**Bei jedem Sitzungsstart und Phasenwechsel** gilt die verbindliche Werkzeug-Roadmap [`WERKZEUG-ROADMAP.md`](WERKZEUG-ROADMAP.md) (05.12.2026). Zu prüfen ist, ob die Voraussetzung einer Phase erreicht ist; Phase 2 beginnt mit dem nächsten wöchentlichen Kontingentreset. Shotloom und Kordant bleiben bis zur gesonderten Freigabe nur vorgemerkt.
+**Bei jedem Sitzungsstart und Phasenwechsel** gilt die verbindliche Werkzeug-Roadmap [`WERKZEUG-ROADMAP.md`](WERKZEUG-ROADMAP.md) (05.12.2026). Zu prüfen ist, ob die Voraussetzung einer Phase erreicht ist; Phase 2 beginnt mit dem nächsten wöchentlichen Kontingentreset. Strikte Projekttrennung: keine Komponenten, Prompts, Hooks, MCP-Konfigurationen oder Orchestrierungslogik aus anderen Eigenprojekten (Kordant, Shotloom, Idea-to-App, eigene Skills oder Agentenframeworks).
 
 ## Installiert und geprüft (feste Versionen)
 

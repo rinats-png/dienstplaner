@@ -121,14 +121,14 @@ Eigenes Kapitel: [`intelligence/INTELLIGENCE.md`](intelligence/INTELLIGENCE.md).
 
 ### Werkzeuge
 
-Die Werkzeugstrategie für CENTRIC und die Folgeprojekte steht in [`acc45/WERKZEUG-ROADMAP.md`](acc45/WERKZEUG-ROADMAP.md) (Betreiberbeschluss 05.12.2026). Sie hat sieben Phasen:
+Die Werkzeugstrategie für CENTRIC steht in [`acc45/WERKZEUG-ROADMAP.md`](acc45/WERKZEUG-ROADMAP.md) (Betreiberbeschluss 05.12.2026). Sie hat fünf Phasen:
 1. laufende Entwicklung mit unveränderter Kette;
 2. Prüfung von Werkzeugen für Browser, Dokumentation und Oberflächentests nach dem Kontingentreset;
 3. Vorbereitung der Markteinführung (SEO, GEO, Marketing);
 4. Vertriebsdashboard und Kundenpflege in der Betreiberumgebung;
-5. Produktvideos;
-6. Shotloom, nur vorgemerkt;
-7. Kordant, nur vorgemerkt.
+5. Produktvideos.
+
+Strikte Projekttrennung: CENTRIC übernimmt nichts aus anderen Eigenprojekten (kein Kordant, kein Shotloom, kein Idea-to-App, keine eigenen projektübergreifenden Skills oder Agentenframeworks) und teilt mit ihnen keine Abhängigkeiten oder Laufzeitkomponenten.
 
 ## 5. Bewusst nicht
 

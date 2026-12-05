@@ -5,6 +5,8 @@ Alles ist lokal im Projekt unter `.werkzeuge/` installiert (über `.git/info/exc
 
 **Verbindliche Werkzeug-Roadmap (Betreiberbeschluss 05.12.2026):** [`WERKZEUG-ROADMAP.md`](WERKZEUG-ROADMAP.md). Heute gilt nur Phase 1: Die Kette bleibt unverändert, es gibt keine zusätzlichen Installationen. Neue Prüfungen späterer Phasen bekommen hier je eine Zeile.
 
+**Strikte Projekttrennung (verbindlich für alle Worker):** Aus anderen Eigenprojekten (Kordant, Shotloom, Idea-to-App, eigene projektübergreifende Skills oder Agentenframeworks) wird nichts übernommen, weder direkt noch indirekt: keine Komponenten, Prompts, Hooks, MCP-Konfigurationen oder Orchestrierungslogik. Externe Werkzeuge werden unabhängig aus der Originalquelle bezogen. Es gibt keine gemeinsamen Abhängigkeiten oder Laufzeitkomponenten.
+
 ## Arbeitsweise für alle Worker (Ponytail-, ECC- und Elephant-Goldfish-Prinzipien)
 
 1. **Erst suchen, dann schreiben.** Vor jeder neuen Funktion prüfen, ob es sie schon gibt:
