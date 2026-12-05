@@ -2702,6 +2702,8 @@ async function behandeln(req, context, ctx) {
           /* Opus-Review W71: der Nachweis des Wirkungsbeginns nennt die Sitzung, nie `durch` aus dem Rumpf. */
           nachweisDurch: `${s.name || "unbekannt"} (${s.rolle || "unbekannt"})`,
           gelesen: jetzt,
+          /* X2: die Zeile plan-verworfen schreibt bestandSchreiben (eine je Vorgang), hier mit Kennung und Sitzung. */
+          planProtokoll: { kennung: ks, wer },
         });
 
         if (!erg.ok) {
@@ -2719,6 +2721,9 @@ async function behandeln(req, context, ctx) {
             durch: erg.durch, zeit: erg.zeit }, 409);
         }
 
+        /* F36 (W188): Plandaten jenseits der Plandatenfrist, die gespeichert nicht (mehr) da sind, hat bestandSchreiben nicht
+           übernommen (plandaten-frist.mjs) — gezählt wie die verworfenen Ist-Zeiten (Hinweis „Bitte neu laden“). */
+        if (erg.planVerworfen) stempelVerworfen += erg.planVerworfen;   // Protokollzeile: bestandSchreiben (X2)
         /* Erst nach dem erfolgreichen Schreiben (Nachtrag N2): eine abgewiesene oder verlorene Übermittlung
            nimmt nichts zurück und steht deshalb nicht als Rücknahme im Protokoll. */
         if (frei) await protokoll("schreiben", ks, "freigabe-zurueckgenommen", `${frei} Monat(e)`, wer);
@@ -2742,7 +2747,7 @@ async function behandeln(req, context, ctx) {
           const sichtN = bestandFuerAntwort(personenAngleichen(zuSchreiben), s);
           teilAntwort = { ok: true, etag: erg.stand, epoche: erg.epoche || teilEpoche,
             versionen: await inHaeppchen(beruehrteVersionenSchritte(sichtN, teilMandant, teilBeruehrt)), zusammengefuehrt: false,
-            ...(stempelVerworfen ? { hinweis: `${stempelVerworfen} Einträge jenseits der Aufbewahrungsfrist waren schon gelöscht und wurden aus der älteren Kopie nicht übernommen. Bitte neu laden.` } : {}) };
+            ...(stempelVerworfen ? { fristVerworfen: stempelVerworfen, hinweis: `${stempelVerworfen} Einträge jenseits der Aufbewahrungsfrist waren schon gelöscht und wurden aus der älteren Kopie nicht übernommen. Bitte neu laden.` } : {}) };
           await anfrageMerken(store, s.bestand, teilSitzung, rumpf.anfrage, teilAbdruck, teilAntwort).catch(async (e) => {
             await protokoll("fehler", ks, "teilanfrage-vermerk", String(e && e.message || e).slice(0, 200)).catch(() => {});
           });
@@ -2819,12 +2824,12 @@ async function behandeln(req, context, ctx) {
       if (loeschweg) return antwort({ ok: true, ausgefuehrt: true, etag: erg.stand, bericht: loeschBericht,
         ...(loeschGesperrt ? { gesperrt: loeschGesperrt } : {}),
         ...(loeschStandortZurueck ? { standortZurueckgehalten: loeschStandortZurueck } : {}),
-        ...(stempelVerworfen ? { hinweis: `${stempelVerworfen} Einträge jenseits der Aufbewahrungsfrist waren schon gelöscht.` } : {}) });
+        ...(stempelVerworfen ? { fristVerworfen: stempelVerworfen, hinweis: `${stempelVerworfen} Einträge jenseits der Aufbewahrungsfrist waren schon gelöscht.` } : {}) });
       return antwort({ ok: true, etag: erg.stand,
         /* Review N-A: der Betreiber bekommt den gespeicherten Vertragsstand der Pakete zurück. */
         vertragsstand: s.rolle === "betreiber" ? vertragsstandVon(zuSchreiben) : undefined,
         zusammengefuehrt: erg.zusammengefuehrt || null,
-        ...(stempelVerworfen ? { hinweis: `${stempelVerworfen} Einträge jenseits der Aufbewahrungsfrist waren schon gelöscht und wurden aus der älteren Kopie nicht übernommen. Bitte neu laden.` } : {}) });
+        ...(stempelVerworfen ? { fristVerworfen: stempelVerworfen, hinweis: `${stempelVerworfen} Einträge jenseits der Aufbewahrungsfrist waren schon gelöscht und wurden aus der älteren Kopie nicht übernommen. Bitte neu laden.` } : {}) });
     }
 
     /* ------------------------------ Stempeln ------------------------- */

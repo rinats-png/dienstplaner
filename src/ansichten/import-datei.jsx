@@ -215,7 +215,7 @@ function Fertig({ z, nachUebernahme, onClose }) {
   const e = z.ergebnis || {};
   return (
     <div style={{ display: "grid", gap: 16 }}>
-      <div role="status" style={{ fontSize: 15 }}>Der Import ist abgeschlossen: {e.neu || 0} neu angelegt, {e.aktualisiert || 0} aktualisiert, {e.uebersprungen || 0} übersprungen.</div>
+      <div role="status" style={{ fontSize: 15 }}>Der Import ist abgeschlossen: {e.neu || 0} neu angelegt, {e.aktualisiert || 0} aktualisiert, {e.uebersprungen || 0} übersprungen.{e.planFristNichtUebernommen ? ` ${e.planFristNichtUebernommen} Einträge vor dem Beginn der Aufbewahrungsfrist wurden wegen der Plandatenfrist nicht übernommen.` : ""}</div>
       <div style={{ display: "flex", justifyContent: "flex-end" }}>
         <Btn kind="primary" onClick={() => { if (nachUebernahme) nachUebernahme(e); onClose(); }}>Fertig</Btn>
       </div>

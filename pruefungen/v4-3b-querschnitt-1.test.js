@@ -176,7 +176,9 @@ const APP_PIN_ZEILEN = Object.freeze([
   /* W3 (2026-12-03, Befund M-UI-1, App.jsx in Zuständigkeit von Worker 3): Nachladen des Modulstands nach dem Speichern
      (src/app/modulstand.js); kein Radius, keine Farbe, kein Inline-Stil. */
   'import { modulstandBeobachten } from "./app/modulstand.js";',
-  "    modulstandBeobachten(serverstandNachladen);",
+  /* W188 X1 (2026-12-05, Opus-Prüfung, Auftrag des Koordinators): dieselbe Zeile gibt zusätzlich `melde` mit — Hinweis
+     „Plandatenfrist“ nach dem Speichern (src/app/modulstand.js); kein Radius, keine Farbe, kein Inline-Stil. */
+  "    modulstandBeobachten(serverstandNachladen, undefined, melde);",
   /* W3 (2026-12-03, offener Punkt 1, Auftrag des Koordinators): Ansicht „module“ für Beschäftigte und Schichtverantwortung
      (src/module/arbeitsplatz.js) — Import und eine Renderzeile; kein Radius, keine Farbe, kein Inline-Stil. */
   'import { ModulArbeitsplatz } from "./module/arbeitsplatz.js";',

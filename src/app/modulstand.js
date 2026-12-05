@@ -2,7 +2,7 @@
    mitbestimmung.bestaetigtAm). Trägt ein gerade gespeicherter Stand ein eingeschaltetes Modul ohne diese Felder, kennt die
    Oberfläche den gespeicherten Stand noch nicht — App.jsx lädt ihn nach dem Speichern nach (serverstandNachladen), statt bis
    zum Neuladen „ohne Bestätigung der Mitbestimmung — wirkt nicht“ zu zeigen. Rein, ohne Ablage. */
-import { beiGespeichert } from "../speicher.js";
+import { beiGespeichert, beiSpeicherhinweis } from "../speicher.js";
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 
@@ -24,6 +24,20 @@ export function modulstandNachladen(bestand) {
  * @param {(spiegeln: (s: any) => any) => Promise<void>} nachladen
  * @param {(fn: null | ((b: any) => void)) => void} [anmelden]
  */
-export function modulstandBeobachten(nachladen, anmelden = beiGespeichert) {
+export function modulstandBeobachten(nachladen, anmelden = beiGespeichert, melde = null, hinweisAnmelden = beiSpeicherhinweis) {
   anmelden((b) => { if (modulstandNachladen(b)) setTimeout(() => { nachladen((s) => s); }, 0); });
+  /* W188 X1: Plandaten jenseits der Frist hat der Server nicht übernommen — Meldung, dann den gespeicherten Stand nachladen, damit die
+     verworfene Zeile nicht lokal als gespeichert stehen bleibt (nachladen übernimmt nur ohne ausstehende Arbeit; sonst beim nächsten Mal). */
+  if (typeof melde === "function") hinweisAnmelden((h) => {
+    if (!h || !(h.fristVerworfen > 0)) return;
+    try { melde(speicherhinweisText(h)); } catch { /* Anzeige */ }
+    setTimeout(() => { nachladen((s) => s); }, 0);
+  });
+}
+
+/** W188 X1: verständlicher Text zum Hinweis des Servers. @param {{ fristVerworfen: number }} h */
+export function speicherhinweisText(h) {
+  const n = h.fristVerworfen;
+  return `${n} ${n === 1 ? "Eintrag lag" : "Einträge lagen"} vor dem Beginn der Aufbewahrungsfrist und ${n === 1 ? "war" : "waren"} schon gelöscht — `
+    + `${n === 1 ? "er wurde" : "sie wurden"} nicht gespeichert. Der gespeicherte Stand wird geladen.`;
 }

@@ -478,8 +478,11 @@ describe("4. Form, Vorschau, Idempotenz, Konflikte", () => {
     const g = await gespeichert(r.raum);
     const b = kopie(g.bestand);
     b.mandanten[0].abweichungen[`b1|${tag(-900)}`] = "F";
-    await B.bestandSchreiben(laden(), r.raum, b, { erwarteterStand: g.stand, durch: "Pruefung" });
+    /* W188 (F36): Ein gewöhnlicher Schreibweg übernimmt keinen Eintrag jenseits der Plandatenfrist mehr (plandaten-frist.mjs);
+       der einzige Weg, auf dem so einer neu in die Ablage kommt, ist das Wiederherstellen (neue Epoche, Datenrettung). */
+    await B.bestandSchreiben(laden(), r.raum, b, { erwarteterStand: g.stand, durch: "Pruefung", neueEpoche: true });
     const vorher = await gespeichert(r.raum);
+    expect(vorher.bestand.mandanten[0].abweichungen).toHaveProperty(`b1|${tag(-900)}`);
     const e = await loeschlauf(r.token.LT, { bestaetigt: v.kennung });
     expect(e.status).toBe(409);
     expect(e.code).toBe("LOESCHLAUF_VORSCHAU_VERALTET");

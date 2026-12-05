@@ -391,12 +391,21 @@ async function aufraeumen(ablage, raum, betrieb, vonMonat) {
   const k = laufVon(raum, betrieb);
   if (AUFGERAEUMT.get(k) === vonMonat) return;
   if (AUFGERAEUMT.size >= 10000) AUFGERAEUMT.clear();
-  AUFGERAEUMT.set(k, vonMonat);
-  for (let i = 1; i <= BR_AUFRAEUMEN_MONATE; i++) {
-    try { await ablage.delete(istSchluessel(raum, betrieb, monatPlus(vonMonat, -i))); }
-    catch { /* Aufräumen darf nie die Ausgabe verhindern */ }
-  }
+  /* W188 (Opus-Prüfung, optional): unter der Raumsperre wie das Anlegen und raumLoeschen — kein Löschen zwischen Lesen und
+     Zurückschreiben eines anderen Ablaufs. Ist die Sperre länger als AUFRAEUMEN_SPERRE_MS belegt, rechnet die Auswertung ohne
+     Aufräumen fertig; der Monat gilt dann nicht als aufgeräumt, der nächste Lauf versucht es erneut. */
+  try {
+    await unterRaumsperre(raum, async () => {
+      for (let i = 1; i <= BR_AUFRAEUMEN_MONATE; i++) {
+        try { await ablage.delete(istSchluessel(raum, betrieb, monatPlus(vonMonat, -i))); }
+        catch { /* Aufräumen darf nie die Ausgabe verhindern */ }
+      }
+    }, { zeitgrenzeMs: AUFRAEUMEN_SPERRE_MS });
+    AUFGERAEUMT.set(k, vonMonat);
+  } catch { /* Sperre belegt: beim nächsten Lauf */ }
 }
+/** Wie lange das Aufräumen auf die Raumsperre wartet. */
+const AUFRAEUMEN_SPERRE_MS = 1000;
 
 /**
  * @param {{ raum: string, heute: string, mandant: any, jetzt?: number, ablage?: any }} a
