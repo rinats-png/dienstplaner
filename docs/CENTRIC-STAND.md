@@ -44,6 +44,8 @@ Danach integriert:
 - F37: Varianten A–D.
 - F39: Actions-Last von etwa 3 500–19 000 min/Tag, GitHub-Plan prüfen, GHCR-Bild öffentlich.
 
+Zurückgestellt: F23 (b), F37-Entscheidung (rechtliche Prüfung), Umsetzung Variante C (nach E-8).
+
 Alle anderen Worktrees unter `.claude/worktrees/` sind abgeschlossene Altaufträge. Nicht löschen, ohne vorher auf ungesicherte Änderungen zu prüfen.
 
 **Fertig, noch nicht integriert:** keine. **Ausstehende Prüfungen:** keine.
