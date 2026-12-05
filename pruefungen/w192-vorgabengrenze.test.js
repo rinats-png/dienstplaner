@@ -17,6 +17,9 @@ import { VORGABEN_GRENZE_TEXT, VORGABEN_STUFENGRENZE, VORGABEN_WIRKUNG_GRENZE, v
 import { vorgabenUeberGrenze, vorgabenBefunde } from "../server/lib/vorgabenwirkung.mjs";
 import { InterneVorgaben } from "../src/ansichten/vorgaben.jsx";
 import { FEST, zufall, betriebe } from "./engine-golden.fixture.mjs";
+import { vorgabeWirksamFuerGrenze, vorgabenWirksamAnzahl } from "../server/lib/vorgabenwirkung.mjs";
+import { vorgabenPruefstandMonat } from "../server/lib/engine/einsatz.mjs";
+import { branchenbestand, schreibeAls } from "./hilfen/branchenbetrieb.mjs";
 
 const lies = (p) => readFileSync(new URL(p, import.meta.url), "utf8");
 const TEXT = "Bis zu 50 gleichzeitig wirksame interne Vorgaben; erweiterter Umfang auf Anfrage.";
@@ -78,10 +81,10 @@ describe("W192 F8: Verwaltung", () => {
     mandant: { tarif, vorgaben, dienstarten: DA, einheiten: [{ id: "e1", name: "Station 1" }], personen: [] } });
   const AKT = { vorgabeSpeichern() {}, vorgabeStatus() {}, vorgabeLoeschen() {} };
   const render = (s) => renderToStaticMarkup(h(InterneVorgaben, { sitz: s, akt: AKT }));
-  it("nennt den Text und „N von 50 aktiv“ auch für Enterprise", () => {
+  it("nennt den Text und „N von 50 wirksam“ auch für Enterprise (Nachbesserung: Enterprise zählt wirksame)", () => {
     const t = render(sitz(viele(3)));
     expect(t).toContain(TEXT);
-    expect(t).toContain("3 von 50 aktiv");
+    expect(t).toContain("3 von 50 wirksam");
     expect(render(sitz([], "basis"))).toContain(TEXT);
   });
   it("über 50: Warnung mit der Liste der nicht bewerteten Vorgaben, kein „vollständig geprüft“", () => {
@@ -102,7 +105,7 @@ describe("W192 F8: Verwaltung", () => {
 describe("W192 F8: Monatskennzahl „Prüfung“", () => {
   it("über der Grenze steht dort „interne Vorgaben nicht vollständig geprüft“, nie nur „keine Verstöße“", () => {
     const q = lies("../src/komponenten/monatskopf.jsx");
-    expect(q).toContain("vorgabenUeberGrenze");
+    expect(q).toContain("vorgabenPruefstandMonat");   // Nachbesserung: Prüfstand mit Grenze und Rechenbudget (Block unten)
     expect(q).toContain("interne Vorgaben nicht vollständig geprüft");
   });
 });
@@ -137,4 +140,75 @@ describe("W192 F8: keine automatische Einteilung unter einer ungeprüften Muss-V
     const ueber = PL.planeVorschlag(mitLuecken(l), "2026-12");
     expect(ueber.gesetzt).toEqual([]);
   }, 600000);
+});
+
+/* ==========================================================================
+   Nachbesserung nach Opus-Freigabe (05.12.2026):
+   1. Zählung: Die Annahmegrenze in Enterprise zählt dasselbe wie die Wirkgrenze — gleichzeitig wirksame Vorgaben (aktiv, kein Wunsch,
+      Regelart rechnet im Plan). Wünsche und Vorgaben, die nur im Testlauf rechnen, zählen dort nicht. Basis 5 und Business 25 zählen
+      weiter alle aktiven (E-21 „aktive Vorgaben“; unverändert, nicht gelockert). Ohne Zählfunktion zählt der Server alle aktiven (fail closed).
+   2. Monatskachel: Sie warnt auch, wenn unter 50 das Rechenbudget die vollständige Bewertung der Vorgaben im Monat verhindert.
+   ========================================================================== */
+describe("W192 Nachbesserung 1: Annahmegrenze zählt wirksame Vorgaben", () => {
+  const k = (tarif = "enterprise", mit = true) => ({ darfOrgEdit: true, person: "l1", tarif, jetzt: "2026-11-10T08:00:00.000Z", ...(mit ? { wirksam: vorgabeWirksamFuerGrenze } : {}) });
+  const wunsch = (n) => Array.from({ length: n }, (_, i) => V(`w${i}`, { staerke: "wunsch" }));
+  const nurTest = (n) => Array.from({ length: n }, (_, i) => V(`t${i}`, { regelart: "grenzregel", parameter: { groesse: "Überstunden", hoechstens: 10 } }));
+  it("zählt wie die Wirkgrenze: aktiv, kein Wunsch, Planwirkung", () => {
+    expect(vorgabeWirksamFuerGrenze(V("a"))).toBe(true);
+    expect(vorgabeWirksamFuerGrenze(V("a", { staerke: "wunsch" }))).toBe(false);
+    expect(vorgabeWirksamFuerGrenze(V("a", { status: "inaktiv" }))).toBe(false);
+    expect(vorgabeWirksamFuerGrenze(nurTest(1)[0])).toBe(false);
+    expect(vorgabenWirksamAnzahl([...viele(3), ...wunsch(2), ...nurTest(2)])).toBe(3);
+    expect(vorgabenWirksamAnzahl(undefined)).toBe(0);
+  });
+  it("Enterprise: 50 wirksame plus Wünsche und Testlauf-Vorgaben werden angenommen; die 51. wirksame nicht", () => {
+    expect(vorgabenZusammen({}, { vorgaben: [...viele(50), ...wunsch(3), ...nurTest(2)] }, k()).grund).toBeUndefined();
+    expect(vorgabenZusammen({}, { vorgaben: [...viele(51), ...wunsch(1)] }, k()).grund).toMatch(/höchstens 50 gleichzeitig wirksame/);
+  });
+  it("ohne Zählfunktion zählt der Server alle aktiven (fail closed)", () => {
+    expect(vorgabenZusammen({}, { vorgaben: [...viele(50), ...wunsch(1)] }, k("enterprise", false)).grund).toMatch(/höchstens 50/);
+  });
+  it("Basis und Business unverändert: ein aktiver Wunsch bzw. eine Testlauf-Vorgabe zählt weiter mit", () => {
+    expect(vorgabenZusammen({}, { vorgaben: [...viele(5), ...wunsch(1)] }, k("basis")).grund).toMatch(/höchstens 5 aktive/);
+    expect(vorgabenZusammen({}, { vorgaben: [...viele(25), ...nurTest(1)] }, k("pro")).grund).toMatch(/höchstens 25 aktive/);
+  });
+  it("Schreibweg (rechte.mjs) übergibt die Zählfunktion: in Enterprise geht ein Wunsch über 50 durch, eine weitere wirksame nicht", () => {
+    const g = branchenbestand(); g.mandanten[0].tarif = "enterprise";
+    g.mandanten[0].vorgaben = viele(50).map((v) => ({ ...v, version: 1, aktiviertAm: "2026-11-01T08:00:00.000Z", aktiviertVon: "l1" }));
+    const mitWunsch = schreibeAls(g, "LT", (m) => { m.vorgaben = [...m.vorgaben, V("w0", { staerke: "wunsch" })]; });
+    expect(mitWunsch.verweigert).toBeUndefined();
+    expect(aktiveVorgaben(mitWunsch.mandanten[0].vorgaben)).toHaveLength(51);
+    const mehr = schreibeAls(g, "LT", (m) => { m.vorgaben = [...m.vorgaben, V("zz")]; });
+    expect(mehr.verweigert).toMatch(/höchstens 50 gleichzeitig wirksame/);
+  });
+  it("Verwaltung (Enterprise): zählt wirksame — „50 von 50 wirksam“ mit zwei Wünschen, ohne Warnung", () => {
+    const sitzE = (vorgaben) => ({ rolle: "kunde", person: { id: "x1", rolle: "leitung" },
+      mandant: { tarif: "enterprise", vorgaben, dienstarten: DA, einheiten: [{ id: "e1", name: "Station 1" }], personen: [] } });
+    const t = renderToStaticMarkup(h(InterneVorgaben, { sitz: sitzE([...viele(50), ...wunsch(2)]), akt: { vorgabeSpeichern() {}, vorgabeStatus() {}, vorgabeLoeschen() {} } }));
+    expect(t).toContain("50 von 50 wirksam");
+    expect(t).not.toContain('data-befund="vorgaben-ueber-grenze"');
+  });
+});
+
+describe("W192 Nachbesserung 2: Monatskachel warnt auch bei aufgebrauchtem Rechenbudget unter 50", () => {
+  const P1 = { id: "p1", vorname: "A", nachname: "B", status: "aktiv" };
+  const tage = ["2026-11-16", "2026-11-17", "2026-11-18"];
+  const betrieb = (vorgaben) => ({ dienstarten: DA, vorgaben, personen: [P1], einheiten: [], abweichungen: {}, abwesenheiten: [] });
+  const dienstAm = () => "F";
+  it("ohne Vorgaben oder mit reichendem Budget: vollständig", () => {
+    expect(vorgabenPruefstandMonat(betrieb([]), tage, { dienstAm })).toMatchObject({ vollstaendig: true, budgetAus: false, nichtBewertet: 0 });
+    expect(vorgabenPruefstandMonat(betrieb(viele(3)), tage, { dienstAm })).toMatchObject({ vollstaendig: true, budgetAus: false });
+  });
+  it("unter 50, Budget zu klein: nicht vollständig, Grund Rechenbudget", () => {
+    expect(vorgabenPruefstandMonat(betrieb(viele(3)), tage, { dienstAm, aufwand: 1 })).toMatchObject({ vollstaendig: false, budgetAus: true, nichtBewertet: 0 });
+  });
+  it("über 50: nicht vollständig, Zahl der nicht bewerteten", () => {
+    expect(vorgabenPruefstandMonat(betrieb(viele(52)), tage, { dienstAm })).toMatchObject({ vollstaendig: false, nichtBewertet: 2 });
+  });
+  it("die Kachel nutzt den Prüfstand (Grenze und Budget) und nennt den Grund", () => {
+    const q = lies("../src/komponenten/monatskopf.jsx");
+    expect(q).toContain("vorgabenPruefstandMonat(");
+    expect(q).toContain("Rechenbudget");
+    expect(q).toContain("interne Vorgaben nicht vollständig geprüft");
+  });
 });

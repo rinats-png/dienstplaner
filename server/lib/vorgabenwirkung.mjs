@@ -421,6 +421,18 @@ function wirkendSortiert(vorgaben, wo) {
  * @returns {{ grenze: number, wirkend: number, nichtBewertet: { id: any, name: string, staerke: string, prioritaet: number }[] }}
  */
 export function vorgabenUeberGrenze(m, wo) {
+  return ueberGrenze(m, wo);
+}
+/** W192 (Nachbesserung): „gleichzeitig wirksam“ für die Annahmegrenze — aktiv, kein Wunsch, Regelart rechnet im Plan. Gezählt wird im
+ *  weitesten Modus (Aggregate wie PLANER_AGGREGATE_AN, ohne Pause), damit eine Pause die Grenze nicht umgehen lässt. Rein. */
+export function vorgabeWirksamFuerGrenze(/** @type {any} */ v) {
+  return aktiveVorgaben([v]).length === 1 && v.staerke !== "wunsch" && vorgabePlanwirkung(v, { aggregate: PLANER_AGGREGATE_AN, pause: false }).wirkt;
+}
+/** Anzahl der gleichzeitig wirksamen Vorgaben einer Liste (Annahmegrenze, Verwaltung). */
+export function vorgabenWirksamAnzahl(/** @type {any} */ vorgaben) {
+  return aktiveVorgaben(vorgaben).filter(vorgabeWirksamFuerGrenze).length;
+}
+function ueberGrenze(/** @type {any} */ m, /** @type {any} */ wo) {
   const pause = wo && typeof wo.pause === "boolean" ? wo.pause : kiPauseAktiv(m && m.einstellungen);
   const aggregate = (wo && typeof wo.aggregate === "boolean" ? wo.aggregate : PLANER_AGGREGATE_AN) && !pause;
   const grenze = VORGABEN_WIRKUNG_GRENZE.aktive;

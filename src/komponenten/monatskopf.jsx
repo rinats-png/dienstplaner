@@ -12,7 +12,7 @@
    ========================================================================== */
 import { pruefen, planungssicherheit } from "../lib/fachlogik.js";
 import { ansichtErlaubt } from "../app/navigation.js";
-import { vorgabenUeberGrenze } from "../../server/lib/vorgabenwirkung.mjs";
+import { vorgabenPruefstandMonat } from "../../server/lib/engine/einsatz.mjs";
 
 const Kachel = ({ label, ton, wert, klein, unten }) => (
   <div className="mk-k" role="group" aria-label={label}>
@@ -44,9 +44,12 @@ export function Monatskennzahlen({ sitz, ym, tage, bes, ta }) {
   const befunde = mitPruefung ? pruefen(m, tage[0], tage[tage.length - 1]) : [];
   const verstoesse = befunde.filter((x) => x.schwere === "danger").length;
   const hinweise = befunde.filter((x) => x.schwere === "warn").length;
-  /* W192 = F8: über der Wirkgrenze der internen Vorgaben nie „keine Verstöße“ ohne Zusatz — der Monat ist nicht vollständig geprüft. */
-  const vorgabenOffen = mitPruefung && vorgabenUeberGrenze(m).nichtBewertet.length > 0;
-  const zusatz = vorgabenOffen ? " · interne Vorgaben nicht vollständig geprüft" : "";
+  /* W192 = F8: nie „keine Verstöße“ ohne Zusatz, wenn die internen Vorgaben im Monat nicht vollständig bewertet sind — über der
+     Wirkgrenze (mehr als 50 wirksame) oder weil das Rechenbudget vorher aufgebraucht ist (auch unter 50). */
+  const vps = mitPruefung ? vorgabenPruefstandMonat(m, tage) : null;
+  const vorgabenOffen = !!vps && !vps.vollstaendig;
+  const zusatz = !vorgabenOffen ? "" : ` · interne Vorgaben nicht vollständig geprüft (${[vps.nichtBewertet > 0 && `${vps.nichtBewertet} über der Grenze von 50`,
+    vps.budgetAus && "Rechenbudget aufgebraucht"].filter(Boolean).join(", ")})`;
   const kacheln = [
     mb.mitBedarf > 0
       ? <Kachel key="voll" label="Tage voll besetzt" ton={mb.voll === mb.mitBedarf ? "ok" : "warn"} wert={mb.voll} klein={`/ ${mb.mitBedarf}`}
