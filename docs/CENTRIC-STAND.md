@@ -47,8 +47,9 @@ Alle anderen Worktrees unter `.claude/worktrees/` sind abgeschlossene Altaufträ
 - Console-Guthaben unbestätigt, daher keine kostenpflichtigen Aufträge.
 
 **Berichte**
-- Einmal-Erinnerung 10:48 MEZ für den Bericht `docs/berichte/2026-12-05/1100-FORTSCHRITT.md`, danach genau eine Einmal-Erinnerung für 15:00.
-- Die Erinnerungen leben nur in der laufenden Sitzung. Nach einem Neustart prüft `CronList` vor dem Anlegen, ob es sie schon gibt.
+- Berichtspause bis Di 08.12. 13:00 MEZ (Strategie in `CLAUDE.md` „Berichtsstrategie“). Einmal-Erinnerung Di 13:07 für den Zusammenfassungsbericht `docs/berichte/2026-12-08/1300-ZUSAMMENFASSUNG.md`; danach je eine Erinnerung für 07:00 und 19:00.
+- Erinnerungen leben nur in der Sitzung; nach Neustart erst `CronList`, nie doppelt.
+- Gesammelt für den Zusammenfassungsbericht: F31b-Variante (Plan-Nachtrag, Variante 2, dunkel) zur Bestätigung; F32-Einschaltvoraussetzungen (BR-Codes ohne Einheit, § 80 BetrVG).
 
 **Nächste Schritte**
 1. 11:00-Bericht mit allen offenen Fragen, F5/F8 kompakt und F28-Basisfreigabe als Frage.
@@ -126,16 +127,4 @@ Produktionsänderungen: nur der Koordinator.
 - Geteilte Dienste (E-6 D-1 bis D-1d, W12): Offene Vormonate ändern Plan- und Kontostunden bei geteilten Diensten, weil jetzt beide Abschnitte zählen. Das ist eine gewollte Korrektur. Geschlossene Monate bleiben eingefroren (Rechenstand 3 nennt sich in der Lohnausgabe, neue Abschlüsse Rechenstand 4).
 
 ## Berichte
-Letzter Bericht: `docs/berichte/2026-12-04/0900-FORTSCHRITT.md`. Nächster: 11:00 MEZ (einmaliger Job, setzt die Kette zu jeder ungeraden Stunde fort).
-
-## Berichtsvorgaben (Betreiber, 2026-12-03 ~08:20, verbindlich ab dem nächsten Zweistundenbericht)
-
-Jeder Bericht in `docs/berichte/JJJJ-MM-TT/HHmm-FORTSCHRITT.md` enthält zusätzlich:
-1. Gesamtzahl der Funktionen, je Funktion Entwicklungs-, Live- und Prüfstatus (Quelle: `docs/kennzahlen/funktionen.json`, W8).
-2. Prozentualer Gesamtfortschritt mit offengelegter Berechnungsgrundlage (`werkzeug/kennzahlen.mjs`).
-3. Fertigstellungsprognose mit Zeitbereichen und voraussichtlichem Abschlussdatum.
-4. Designfortschritt anhand aller Referenzansichten in `design/referenz/ansichten/` (`docs/kennzahlen/design.json`).
-5. Tatsächlicher Einsatz der externen Repositories (Auftrag §9) und deren Nutzen – ehrlich, auch „nicht eingesetzt“.
-6. Tokenverbrauch, Modellverteilung und Modellquoten, soweit messbar (Agent-Nutzungsangaben).
-7. Veränderung der Prognose gegenüber dem vorherigen Bericht.
-Kapazität alle zwei Stunden prüfen; Parallelität schrittweise erhöhen, wenn der Durchsatz steigt (seit 08:25: acht Worker).
+Maßgeblich ist `CLAUDE.md` „Berichtsstrategie“ (05.12.2026); ältere Vorgaben (Zwei- bzw. Vierstundenrhythmus, Zusatzinhalte vom 03.12.) sind ersetzt.
