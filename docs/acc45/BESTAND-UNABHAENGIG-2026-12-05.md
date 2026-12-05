@@ -39,8 +39,8 @@ Das E-8-Bündel (Z9, Z11, Alarm-Webhook, Zugangserneuerung) ist nicht Gegenstand
 |---|---|---|---|---|
 | S2/S5 Teilspeicherung, Abschluss segmentweise (Messung WP-48.9) | Lokale HTTP-Matrix 60/150/400 × 12/24/36, `wp48-nachweis.md`, Rauchtest (INTERN-BLOCKIERT Nr. 1) | Staging-Bestätigung (extern) | M (1–1,5 T) | h (2 interne Blocker) |
 | S1 Voll-PUT (WP-48-GB) | unabhängiges Review des behobenen Befunds | P2-9, P2-20, P2-32 (Betreiber) | S | m |
-| A-6 Standard aggregiert, Mindestgruppe | aggregierte BR-Sicht als Vorgabe dunkel hinter `CENTRIC_BR_GELTUNG_SERVER` bzw. eigenem Schalter (Entscheidung „Standard aggregiert“ liegt vor) | Einschalten nach E-30 | L | h |
-| A-6 Schutz vor kombinierten Rückschlüssen | Differenzschutz über Mehrfachabfragen in `br-auswertung.mjs` (Schwelle aus der Mindestgruppe) | Einschalten mit der aggregierten Sicht | M | m |
+| A-6 Standard aggregiert, Mindestgruppe | aggregierte BR-Sicht als Vorgabe dunkel hinter `CENTRIC_BR_GELTUNG_SERVER` bzw. eigenem Schalter (Entscheidung „Standard aggregiert“ liegt vor). **W207: nach Teil 1 gestoppt, siehe Abschnitt „W207 Teilplanung“.** | Einschalten nach E-30 | L | h |
+| A-6 Schutz vor kombinierten Rückschlüssen | Differenzschutz über Mehrfachabfragen in `br-auswertung.mjs` (Schwelle aus der Mindestgruppe). **W207: gestoppt, Maßnahmenauswahl offen (E-B3), siehe „W207 Teilplanung“.** | Einschalten mit der aggregierten Sicht | M | m |
 | A-6 Protokollierung ohne Ergebniswerte | Protokollzeile für BR-Lesezugriffe (wer, was, wann, ohne Werte), dunkel. **W206: gestoppt, Entscheidung nötig.** Die Betreiberentscheidung F18 schließt die routinemäßige personenbezogene Protokollierung fachlicher BR-Lesezugriffe aus (`docs/acc45/F18-IST-STAND.md`, gepinnt durch `w170-f18-br-lesen.test.js`); eine Zeile mit „wer“ widerspräche ihr, auch dunkel als Vorbereitung. Frage an den Betreiber: F18 ändern (und wer liest), oder Zeile ohne Person (nur Rolle, Betrieb, Weg, Zeit)? | Betreiberfrage: ob und wer liest | S–M | m |
 | A-7 Ausgleich je Person, Verstöße melden | Liste offener Ausgleichspflichten je Person, aktive Meldung (heute nur Rechenweg `fachlogik.js:713-733`) | Obergrenze `ausgleichWochen` (R-8), E-A4 | M | h |
 | A-7 Tarifbindung (R-6) | Merkmal `tarifbindung` am Betrieb als Datenfeld mit Beleg, ohne Wirkung. **Erledigt (W206 Teil 2):** `einstellungen.tarifbindung`, Prüfung am Schreibweg (422 `TARIFBINDUNG_UNGUELTIG`, nur neu oder geändert), keine Oberfläche, kein Leser | Sperre und Übernahme nach § 7 Abs. 3 (R-6) | S–M | m |
@@ -87,6 +87,52 @@ Das E-8-Bündel (Z9, Z11, Alarm-Webhook, Zugangserneuerung) ist nicht Gegenstand
 | A-7 `jugendschutz.mehrschichtig` nur durch die Leitung | **Korrektur nach Quellenprüfung (W203):** Die Betreiberentscheidung vom 03.11.2026 lautet ausdrücklich „Jugendschutz-Schalter ‚mehrschichtig‘ auch für die Planung“ (`STATUS.md:483`; `rechte.mjs:1426-1433` „Nutzerentscheidung“; Pin `abnahme-a-b.test.js:292`). A-7 vom 03.12. („nicht per Einstellung umgehbar“) hebt sie nicht ausdrücklich auf. Der Schalter ist eine gesetzliche Option (§ 14 Abs. 2 Nr. 2 JArbSchG), keine Umgehung. Ob nur die Leitung ihn setzen darf, entscheidet der Betreiber. Nicht gebaut. |
 | E-8-Bündel | E-8 (nicht anfassen) |
 | Handbuch, Tour und Normzitate je Vertretungsart | gesammelte Textentscheidung |
+
+## W207 Teilplanung: aggregierte BR-Sicht und Differenzschutz (A-6)
+
+**Ergebnis von Teil 1:** Gestoppt. Zwei Entscheidungen fehlen, und der Umfang geht deutlich über L.
+
+**Quellen, wörtlich:**
+- `ENTSCHEIDUNG-ABSCHLUSS-2026-12-03.md` §6: „Leserechte bleiben. Standard aggregiert; Mindestgruppe 5 als technischer Schutzwert (nicht als gesetzliche Grenze bezeichnen), je Betrieb erhöhbar; Schutz vor kombinierten Rückschlüssen; datensparsame Lesesicht der Planungsvorgaben; verhältnismäßige Protokollierung ohne Ergebniswerte.“
+- `KONZEPT-KLEINGRUPPEN.md` (Entscheidungsstand 2026-11-29):
+  - k = 5 ist verbindlich.
+  - Die Berücksichtigungspflicht von E-B3 ist entschieden: Differenzbildung, wiederholte Abfragen, Filterkombinationen, indirekte Identifizierbarkeit. Die **Maßnahmenauswahl, Budgetgrößen und Protokollfrist bleiben FREIGABE OFFEN**.
+  - E-B2 (Abgrenzung operativ/aggregiert) ist offen.
+  - E-B4 (Verteilungsanzeige für den BR) ist ein Prüfauftrag.
+- `F32-BR-GELTUNG.md`: Eine sofortige Einschränkung von Einzelpersonendaten bestehender BR-Zugänge ist „eine eigenmächtige Einschränkung gesetzlicher Informationsrechte (§ 80 BetrVG), die der Betreiber ausschließt“.
+
+**Ist-Stand:**
+- **`br-auswertung.mjs`** (eigener Weg `/api/br-auswertung`, nur BR mit `audit.view`) liefert nur Aggregate je Monat × Einheit plus Gesamtzeile. Die Mindestgruppe kommt aus `kleingruppeK`; unter k steht „<k“. Gegen Differenzbildung ist schon gebaut:
+  - Komplementsperre: Die Gesamtzeile entfällt bei einer kleinen Einheit.
+  - Das Ist gibt es erst nach Monatsabschluss und Nachbestätigungsfrist.
+  - Das Ist wird je Monat atomar eingefroren (`brist:`); eine Zeile, die damals fehlte, bekommt nie mehr ein Ist.
+  - Bei Unlesbarkeit ist der ganze Monat fail-closed.
+- **`kleingruppe.mjs`:**
+  - `KLEINGRUPPE_K = 5` mit `kleingruppeK(m)`, je Betrieb nur erhöhbar.
+  - Schreibprüfung (W75) und Eingabefeld (W200).
+  - Leser sind `sicht.mjs` (Bestätigungszähler), `br-auswertung.mjs` und `engine/erfuellungsbericht.mjs`.
+- **`CENTRIC_BR_GELTUNG_SERVER` (F32, aus):** Begrenzt den BR ohne Person auf seine Einheit, mit tagesgenauem Filter (`sicht.mjs` `brGeltungFiltern`). Er **aggregiert nicht**: Im Geltungsbereich bekommt der BR weiter Einzelpersonen.
+- **`GET /api/bestand` für den BR:** Er bekommt heute den Plan mit Personenbezug (`sicht.mjs`, Katalog `BETRIEB`, Spalte BR, z. B. `abweichungen`, `abwesenheiten`, `personen`). Alle BR-Ansichten der Oberfläche rechnen daraus.
+- **Offene Differenzlücke (E-B3 Hinweis):** Die Bestätigungszähler (`bestaetigungenBetriebsrat`) zählen live. Zwei Abrufe vor und nach einer Bestätigung ergeben deren Differenz.
+
+**Fehlende Entscheidungen:**
+1. **Was heißt „Standard aggregiert“ neben „Leserechte bleiben“?**
+   - (a) Nur Auswertungen sind standardmäßig aggregiert (wie heute `/api/br-auswertung`). Der Plan mit Personenbezug bleibt lesbar; dann ist A-6 weitgehend erfüllt und es bleibt nur der Differenzschutz.
+   - (b) Auch `GET /api/bestand` liefert dem BR standardmäßig nur Aggregate. Einzelpersonen gibt es nur auf ausdrückliche Einräumung (Rechtsgrundlage, Freigabevermerk; WP19 O1 a). Das schränkt bestehende Informationsrechte ein; nach F32 braucht das Inventur, Einräumung und Information des BR. Zu klären ist auch, wer die Einräumung setzt.
+2. **Maßnahmen gegen Differenzbildung (E-B3)** für die noch offenen Ausgaben, vor allem die Bestätigungszähler:
+   - Einfrieren abgeschlossener Monate wie das BR-Ist;
+   - Komplementärunterdrückung;
+   - Abfragebudget je Rolle und Zeitraum (Budgetgröße);
+   - Abfrageprotokoll (Frist, und F18 beachten).
+
+**Teilplanung nach Entscheidung:**
+- **Bei 1 (a):** Differenzschutz der Bestätigungszähler, Umfang M. Vergangene, abgeschlossene Monate werden je Monat eingefroren wie `brist:`, der laufende Monat nur als „<k“ oder gar nicht. Dazu Sonden wie P1/P2 und Tests je Rolle (BR mit/ohne Person, Leitung, Mitarbeiter).
+- **Bei 1 (b):** Umfang deutlich über L. Nötig sind:
+  - Server: neue BR-Sicht „aggregiert“ in `sicht.mjs`. Eine Positivliste wie `BR_GELTUNG_REGELN` setzt Personen und Personenschlüssel auf leer und rechnet Aggregate über die Mindestgruppe. Sie steht hinter einem **eigenen** Schalter, weil F32 den Geltungsbereich begrenzt, nicht aggregiert. Ein gemeinsamer Schalter schaltete beides zugleich ein, eine Vermischung zweier Entscheidungen.
+  - Einräumungsweg für Einzelpersonen.
+  - Eigene BR-Ansichten der Oberfläche (Plan, Personaleinsatz, Abwesenheiten als Zählwerte), betrifft gepinnte Dateien.
+  - Inventur, Information des BR, Einschalten nach E-30.
+- **In beiden Fällen:** zuerst die Entscheidung zu E-B3 (Maßnahmen und Budgets). Ohne sie wäre ein Differenzschutz eine eigenmächtige Maßnahmenwahl.
 
 ## Empfehlung für die Reihenfolge
 
