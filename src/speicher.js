@@ -383,7 +383,9 @@ export async function lies() {
     /** @type {any} */ (f).gewechselt = true;
     throw f;
   }
-  if (status !== 200) throw new Error(daten?.fehler || "Laden fehlgeschlagen.");
+  /* W144: 200 ohne lesbaren Rumpf (Verbindung mitten im Strom getrennt, ruf liefert dann daten null) ist ein Fehler
+     wie jeder andere — nichts wird übernommen, auch kein ETag. */
+  if (status !== 200 || !daten) throw new Error(daten?.fehler || "Laden fehlgeschlagen.");
   etag = daten.etag;
   /* IMP-6/P2-24 B: Pflege der Schichtmodelle nur, wenn der Server den Schalter meldet (fehlt die Angabe: aus). */
   schichtmodellPflegeSetzen(daten.schichtmodellPflege === true);
