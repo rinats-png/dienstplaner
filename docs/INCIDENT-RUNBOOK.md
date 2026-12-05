@@ -105,12 +105,15 @@ Die Detailansicht von /gesund ist nur per `docker exec` erreichbar; nach außen 
 - **Dauerwarnung:** Eine beschädigte Scherbe hält `/gesund` auf `warnung` (`fehler`, Zähler `unlesbar`). Jedes Lesen
   des Raums zählt sie neu (`bestand.mjs`, mildes und strenges Lesen), das Fenster von 15 Minuten läuft also nie leer.
   Das endet erst, wenn die Scherbe mit `ablage-pruefen` beiseitegelegt ist. Neustarts oder Warten helfen nicht.
-- **Nebenwirkung, solange die Störung läuft:** Ein Alarm geht nur hinaus, wenn die Stufe schlimmer wird
-  (`gesund.mjs`, Alarmlogik). Eine neue Warnung derselben Stufe (z. B. `sicherung`, `platz`, `loeschlauf`) löst
-  deshalb keinen eigenen Alarm aus. Sie erscheint erst in der Erinnerung nach 6 h, in der Liste `betroffen`.
-  **Handlung:** Bis zur Behebung `/gesund` mindestens zweimal täglich von Hand ansehen, nicht nur `fehler`, sondern
-  jede Prüfung (`pruefungen`), vor allem `sicherung` nach dem Lauf um 02:30 UTC. Die Scherbe vorrangig beiseitelegen,
-  damit die Alarmierung wieder vollständig arbeitet. `kritisch` alarmiert weiterhin sofort.
+- **Alarmierung während der Dauerwarnung (seit W174, Betreiberentscheidung F24):** Der Alarm unterscheidet Warnungen
+  nach Prüfung, Stufe und Ursache (`gesund.mjs`, `alarmGeber`; bei `fehler` die Liste `ursachen`, z. B. `unlesbar`,
+  `5xx`). Die bekannte Scherbe verdeckt nichts mehr. Eine neue Warnung derselben oder einer schwereren Stufe löst
+  sofort einen eigenen Alarm aus, ebenso eine neue Ursache in `fehler`. Beispiele: `sicherung` nach dem Lauf um 02:30 UTC,
+  `5xx` neben `unlesbar`. Dieselbe Warnung wiederholt sich nicht, es bleibt bei der Erinnerung nach 6 h. Eine Ursache,
+  die in derselben Störung schon gemeldet war, kurz verschwand und wiederkommt, gilt nicht als neu.
+  **Handlung:** Jeden Alarm in der Liste `betroffen` und in `/gesund` (`pruefungen`, bei `fehler` die `ursachen`)
+  ansehen. Die Scherbe trotzdem vorrangig beiseitelegen: Bis dahin bleibt die Störung offen, und eine Entwarnung
+  kommt erst danach.
 - **Sofort:** Nichts im Raum erzwingen. Das 503 ist Absicht (ein Bestand mit Lücke würde beim Speichern Daten löschen).
 - **Diagnose und Behebung:** [BETRIEB-SICHERUNG.md](BETRIEB-SICHERUNG.md) §4a — `ablage-pruefen.mjs` im Bild des
   Dienstes, nie als root; Entscheidung nach [RESTORE-ANLEITUNG.md](RESTORE-ANLEITUNG.md).
