@@ -34,7 +34,7 @@ import { EINWILLIGUNG_ARTEN } from "./schutzpruefung.mjs";
 import { branchenmoduleZusammen, moduleinstellungenVerwerfen } from "./branchenmodule.mjs";
 import { kiSteuerungZusammen, kiSteuerungVerwerfen, kiPauseDurchBetriebsrat, betriebsratKontenSperre } from "./ki-steuerung.mjs";
 import { kiBetriebsratPauseAn, zweiteFreigabeAn, lohnStandardJetzt, ausnahmeGesetzlichAn, lohnfreigabePersonAn, lohnartenEditorAn,
-  modulBerichtigungAn, tarifwechselAn } from "./schalter.mjs";
+  modulBerichtigungAn, tarifwechselAn, planNachtragAn } from "./schalter.mjs";
 /* W81 F9: Berichtigung nach Art. 16 als Nachtrag (dunkel, modul-berichtigung.mjs). */
 import { bestandMitBerichtigungen, berichtigungenSicht, berichtigungAusGespeichert, berichtigungenBereinigen, BERICHTIGUNG_FELD,
   berichtigungenUeberholtDurch, berichtigungenUeberholtSetzen }
@@ -843,6 +843,11 @@ function bestandFuerRolleKern(bestand, sitzung) {
       /* W14 I-1: die Tarifkopie (bestand.tarife) geht nicht mehr mit — der Preis kommt seit der Preisquelle
          (server/lib/preise.mjs, Version des Vertrags) nicht mehr aus ihr; der Leseweg war tot. */
     }
+    /* W189 (F31 b, dunkel hinter CENTRIC_PLAN_NACHTRAG): das Nachtragsprotokoll (lib/plan-nachtrag.mjs NACHTRAG_FELD) nur
+       lesend und nur für Rollen, die planen (org.edit oder pattern.edit); geschrieben wird es nur vom Server. */
+    if (eigenerV && aus.mandanten && planNachtragAn() && hat(eigenerV, "planNachtraege")
+      && (darf(rolle, "org.edit") || darf(rolle, "pattern.edit")))
+      aus.mandanten[0].planNachtraege = eigenerV.planNachtraege;
     return aus;
   }
 

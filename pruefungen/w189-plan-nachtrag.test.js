@@ -1,0 +1,284 @@
+/* ==========================================================================
+   W189 (F31 b, Variante 2, dunkel hinter CENTRIC_PLAN_NACHTRAG): vergangene Abweichungen (vor gestern) nur mit
+   Plan-Nachtrag (Grund je Zelle, Nachtragsprotokoll), im abgeschlossenen Monat nur über die Korrekturrevision.
+   Schreibwege: Voll-PUT, Teilweg, Stapel (mehrere Zellen in einem Speichervorgang). Import und Schichtmodell-Übernahme
+   schreiben keine Abweichungen (lib/import/uebernahme.mjs BETRIEB_GEAENDERT_ERLAUBT; schichtuebernahme.mjs
+   historischeSperre) und sind deshalb nicht betroffen. Schalter aus: unverändert (bytegleich).
+   Harness wie pruefungen/w167-dienstart-loeschen.test.js (Temp-Ordner, nur synthetische Daten).
+   ========================================================================== */
+import { describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
+import { mkdtemp, rm, readFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { plusTage } from "../server/lib/schichtmodell-kern.mjs";
+import { heuteBerlin } from "../server/lib/zeiterfassung.mjs";
+import { imWirkungsRaum } from "../server/lib/wirkungsraum.mjs";
+import { planNachtragAn } from "../server/lib/schalter.mjs";
+import { planNachtragPruefen, nachtragFormFehler, nachtragsfeldSetzen, ABWEICHUNG_VERGANGEN, NACHTRAG_FELD } from "../server/lib/plan-nachtrag.mjs";
+
+const N = "CENTRIC_PLAN_NACHTRAG";
+const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const lies = (...t) => readFile(path.join(WURZEL, ...t), "utf8");
+const HEUTE = heuteBerlin();
+const GESTERN = plusTage(HEUTE, -1), VORGESTERN = plusTage(HEUTE, -2), MORGEN = plusTage(HEUTE, 1);
+const ZU = "2026-01-07";                                                      // im abgeschlossenen Monat 2026-01
+const kopie = (x) => JSON.parse(JSON.stringify(x));
+
+describe("W189: Schalter CENTRIC_PLAN_NACHTRAG", () => {
+  afterEach(() => { delete process.env[N]; });
+  it("aus ohne Angabe und bei jedem Wert außer genau „true“", () => {
+    expect(planNachtragAn()).toBe(false);
+    for (const w of ["", "1", "TRUE", " true", "true ", "ja", "an", "false"]) { process.env[N] = w; expect(planNachtragAn(), w).toBe(false); }
+    process.env[N] = "true";
+    expect(planNachtragAn()).toBe(true);
+  });
+  it("registriert: Register (schalter-aus), Betriebshandbuch (aus), .env.example (auskommentiert), Härtungs-Soll, Inventur-Konsole", async () => {
+    const reg = JSON.parse(await lies("docs", "acc45", "RELEASE-SCHALTER.json")).variablen;
+    expect(reg[N] && reg[N].klasse).toBe("schalter-aus");
+    const zeile = (await lies("docs", "BETRIEBSHANDBUCH.md")).split("\n").find((z) => z.startsWith(`| \`${N}\` |`));
+    expect(zeile).toMatch(/\| aus \| ja \(auskommentiert\) \|$/);
+    const env = (await lies(".env.example")).split("\n");
+    expect(env).toContain(`# ${N}=true`);
+    expect(env.some((z) => z.startsWith(`${N}=`))).toBe(false);
+    expect(await lies("deploy", "haertung-soll.json")).toContain(`"${N}"`);
+    expect((await lies("deploy", "inventur-konsole.sh")).split("\n")).toContain(N);
+  });
+});
+
+describe("W189: planNachtragPruefen (Bibliothek)", () => {
+  const alt = (extra = {}) => ({ id: "m1", abweichungen: { [`m0|${VORGESTERN}`]: "F", [`m0|${GESTERN}`]: "F", [`m0|${ZU}`]: "F" }, ...extra });
+  const o = (x = {}) => ({ heute: HEUTE, am: "2026-12-05T10:00:00.000Z", von: "l1", ...x });
+  it("heute, gestern und künftig: frei, kein Eintrag", () => {
+    const n = alt(); n.abweichungen = { ...n.abweichungen, [`m0|${GESTERN}`]: "N", [`m0|${HEUTE}`]: "F", [`m0|${MORGEN}`]: "-" };
+    expect(planNachtragPruefen(alt(), n, o())).toEqual({ eintraege: [] });
+  });
+  it("vor gestern ohne Grund (ändern oder löschen): Absage ABWEICHUNG_VERGANGEN", () => {
+    for (const aendern of [(m) => { m.abweichungen[`m0|${VORGESTERN}`] = "N"; }, (m) => { delete m.abweichungen[`m0|${VORGESTERN}`]; },
+      (m) => { m.abweichungen[`m1|${VORGESTERN}`] = "F"; }]) {
+      const n = kopie(alt()); aendern(n);
+      const r = planNachtragPruefen(alt(), n, o());
+      expect(r.absage && r.absage.code).toBe(ABWEICHUNG_VERGANGEN);
+      expect(r.absage.status).toBe(409);
+      expect(r.absage.tag).toBe(VORGESTERN);
+    }
+    const n = kopie(alt()); n.abweichungen[`m0|${VORGESTERN}`] = "N";
+    expect(planNachtragPruefen(alt(), n, o({ nachtrag: { [`m0|${VORGESTERN}`]: "   " } })).absage.code).toBe(ABWEICHUNG_VERGANGEN);
+    expect(planNachtragPruefen(alt(), n, o({ nachtrag: { [`m1|${VORGESTERN}`]: "anderer" } })).absage.code).toBe(ABWEICHUNG_VERGANGEN);
+  });
+  it("mit Grund: Eintrag mit wann, wer, Zelle, alt → neu (nur Code), Grund auf 200 Zeichen", () => {
+    const n = kopie(alt()); n.abweichungen[`m0|${VORGESTERN}`] = { art: "frei", notiz: "Freitext eines Dritten" };
+    const r = planNachtragPruefen(alt(), n, o({ nachtrag: { [`m0|${VORGESTERN}`]: `  ${"x".repeat(300)}  ` } }));
+    expect(r.eintraege).toEqual([{ am: "2026-12-05T10:00:00.000Z", von: "l1", k: `m0|${VORGESTERN}`, alt: "F", neu: "(Eintrag)", grund: "x".repeat(200) }]);
+    const d = kopie(alt()); delete d.abweichungen[`m0|${VORGESTERN}`];
+    expect(planNachtragPruefen(alt(), d, o({ nachtrag: { [`m0|${VORGESTERN}`]: "Tausch vergessen" } })).eintraege[0]).toMatchObject({ alt: "F", neu: null });
+  });
+  it("abgeschlossener Monat: auch mit Grund nur über die Korrekturrevision; läuft sie, frei", () => {
+    const zu = { monatsabschluss: { "2026-01": { abgeschlossen: true } } };
+    const n = kopie(alt(zu)); n.abweichungen[`m0|${ZU}`] = "-";
+    const r = planNachtragPruefen(alt(zu), n, o({ nachtrag: { [`m0|${ZU}`]: "Grund" } }));
+    expect(r.absage).toMatchObject({ code: ABWEICHUNG_VERGANGEN, monat: "2026-01", tag: ZU });
+    expect(r.absage.grund).toMatch(/Korrekturrevision/);
+    const kor = { monatsabschluss: { "2026-01": { abgeschlossen: true, korrektur: { offen: true } } } };
+    expect(planNachtragPruefen(alt(kor), { ...kopie(alt(kor)), abweichungen: n.abweichungen }, o())).toEqual({ eintraege: [] });
+  });
+  it("Löschlauf nach Fristablauf (volle Rolle): Löschen ohne Nachtrag; Ändern nicht", () => {
+    const sehrAlt = { id: "m1", abweichungen: { "m0|2020-01-07": "F" } };
+    expect(planNachtragPruefen(sehrAlt, { id: "m1", abweichungen: {} }, o({ loeschlauf: true }))).toEqual({ eintraege: [] });
+    expect(planNachtragPruefen(sehrAlt, { id: "m1", abweichungen: {} }, o()).absage.code).toBe(ABWEICHUNG_VERGANGEN);
+    expect(planNachtragPruefen(sehrAlt, { id: "m1", abweichungen: { "m0|2020-01-07": "N" } }, o({ loeschlauf: true })).absage.code).toBe(ABWEICHUNG_VERGANGEN);
+  });
+  it("ohne mitgeschickte Abweichungen: nichts zu prüfen", () => {
+    expect(planNachtragPruefen(alt(), { id: "m1", personen: [] }, o())).toEqual({ eintraege: [] });
+  });
+  it("Form des Nachtrags; Serverfeld nur aus dem gespeicherten Stand", () => {
+    expect(nachtragFormFehler(undefined)).toBeNull();
+    expect(nachtragFormFehler({ [`m0|${VORGESTERN}`]: "ok" })).toBeNull();
+    for (const f of [[], "x", { "m0|kein-tag": "g" }, { [`m0|${VORGESTERN}`]: 3 }, { [`m0|${VORGESTERN}`]: "" }]) expect(nachtragFormFehler(f), JSON.stringify(f)).toBeTruthy();
+    expect(nachtragsfeldSetzen({ id: "m1" }, { id: "m1", [NACHTRAG_FELD]: [{ gefaelscht: true }] })).toEqual({ id: "m1" });
+    expect(nachtragsfeldSetzen({ id: "m1", [NACHTRAG_FELD]: [1] }, { id: "m1", [NACHTRAG_FELD]: [] }, [2])).toEqual({ id: "m1", [NACHTRAG_FELD]: [1, 2] });
+  });
+});
+
+/* ------------------------------ über HTTP ------------------------------ */
+const WIRT = "127.0.0.1:3000";
+let wurzel, laden, daten, B, G, sitzungAnlegen;
+let nr = 0;
+async function anfrage(pfad, { methode = "GET", rumpf, token } = {}) {
+  nr += 1;
+  const kopf = { host: WIRT, origin: `http://${WIRT}`, "x-forwarded-for": `10.79.${Math.floor(nr / 250) % 250}.${nr % 250}` };
+  if (methode !== "GET") kopf["content-type"] = "application/json";
+  if (token) kopf.authorization = `Bearer ${token}`;
+  const a = await imWirkungsRaum(null, () => daten(new Request(`http://${WIRT}${pfad}`, { method: methode, headers: kopf,
+    ...(methode === "GET" ? {} : { body: JSON.stringify(rumpf || {}) }) }), {}));
+  let d = {}; try { d = await a.json(); } catch { /* leer */ }
+  return { status: a.status, ...d };
+}
+const person = (id, rolle, einheit) => ({ id, vorname: "V", nachname: `N${id}`, rolle, bereich: einheit, status: "aktiv", geburtstag: "1980-01-01",
+  qualifikationen: [], zugehoerigkeit: [{ ab: "2020-01-01", einheitId: einheit }], telefon: "0", email: `${id}@example.org`, personalnummer: `PN-${id}` });
+function bestand() {
+  const betrieb = (id) => ({
+    id, name: "Haus", branche: "pflege", bundesland: "BE", einheitLabel: "Wohnbereich", status: "aktiv", stichtag: null, laeuftAb: null, pakete: [], matrix: null,
+    einheiten: [{ id: "e1", name: "WB 1", versatzTage: 0 }],
+    dienstarten: [{ id: "F", kurz: "F", name: "Früh", start: "06:00", ende: "14:00", pause: 30 }, { id: "N", kurz: "N", name: "Nacht", start: "22:00", ende: "06:00", pause: 30 }],
+    zyklus: { wochen: 1, tage: ["-", "-", "-", "-", "-", "-", "-"], vorlage: null }, anker: "2026-01-05",
+    zuschlaege: [], einstellungen: { ruhezeit: 11, maxFolge: 6 }, rollennamen: {}, briefing: [], aufgaben: [], qualifikationen: [],
+    genehmigungsstufen: [], tarifwerk: null, version: 9, stand: 1,
+    personen: [person("m0", "mitarbeiter", "e1"), person("p1", "planer", "ALLE"), person("l1", "leitung", "ALLE")],
+    abweichungen: { [`m0|${VORGESTERN}`]: "F", [`m0|${GESTERN}`]: "F", [`m0|${ZU}`]: "F", "m0|2026-02-03": "F" },
+    planstaende: {}, freigaben: {}, unterschreitungen: [], belegung: {}, therapie: {}, aushang: [],
+    monatsabschluss: { "2026-01": { abgeschlossen: true, am: "2026-02-01T00:00:00.000Z", wer: "l1", verlauf: [] } },
+    istEingefroren: {}, standorte: [], abwesenheiten: [], krankmeldungen: [], anfragen: [], wuensche: [], einspruenge: [], ausschreibungen: [],
+    selbstplanung: [], nachrichten: [], notrufe: [], erfassung: {}, einstempeln: {}, fahrzeiten: {}, checks: {}, ansichten: {},
+    kompetenzen: [], einarbeitung: [], aenderungen: [], bestaetigungen: [], dienstbuch: [], uebergaben: [], protokoll: [],
+    notizen: {}, tagesnotizen: {}, tarif: "pro", seit: "2026-01-01", preisgestaltung: {}, kontakt: "k@example.org",
+  });
+  return { version: 9, stand: 1, mandanten: [betrieb("m1")] };
+}
+let raumNr = 0;
+async function neuerRaum() {
+  const raum = `w189-${++raumNr}`;
+  await B.bestandSchreiben(laden(), raum, G.personenAngleichen(G.uebergabenAngleichen(bestand())), { durch: "Pruefung" });
+  const token = {};
+  for (const [k, rolle, p] of [["LT", "leitung", "l1"], ["PL", "planer", "p1"], ["MA", "mitarbeiter", "m0"]])
+    token[k] = (await sitzungAnlegen({ bestand: raum, name: `V N${p}`, rolle, person: p, betrieb: 0, mandantId: "m1", einheit: null }, 2 * 3600 * 1000)).token;
+  return { raum, token };
+}
+const gespeichert = async (raum) => (await B.bestandLesenStreng(laden(), raum)).bestand;
+async function put(token, aendern, extra = {}) {
+  const g = await anfrage("/api/bestand", { token });
+  expect(g.status).toBe(200);
+  const rumpf = { bestand: kopie(g.bestand), etag: g.etag, durch: "Pruefung", ...extra };
+  aendern(rumpf.bestand.mandanten[0]);
+  return anfrage("/api/bestand", { methode: "PUT", token, rumpf });
+}
+async function teile(token, zellen, extra = {}) {
+  const g = await anfrage("/api/bestand", { token });
+  return anfrage("/api/bestand/teile", { methode: "POST", token, rumpf: { format: 1, epoche: g.teile.epoche, durch: "Pruefung", zellen, ...extra } });
+}
+
+beforeAll(async () => {
+  wurzel = await mkdtemp(path.join(tmpdir(), "centric-w189-"));
+  process.env.CENTRIC_DATEN = wurzel;
+  process.env.CENTRIC_ABLAGE = "dateien";
+  process.env.CENTRIC_PFEFFER = "pfeffer-nur-zum-pruefen-0123456789";
+  process.env.CENTRIC_TEILSPEICHERUNG = "true";
+  const schutz = await import("../server/lib/schutz.mjs");
+  for (const art of Object.keys(schutz.GRENZEN)) schutz.GRENZEN[art] = { ...schutz.GRENZEN[art], versuche: 100000 };
+  const { getStore } = await import("../server/lib/ablage.mjs");
+  laden = () => getStore({ name: "centric", consistency: "strong" });
+  daten = (await import("../server/funktionen/daten.mjs")).default;
+  B = await import("../server/lib/bestand.mjs");
+  G = await import("../server/lib/gestalt.mjs");
+  ({ sitzungAnlegen } = await import("../server/lib/sitzungen.mjs"));
+});
+afterAll(async () => {
+  delete process.env.CENTRIC_TEILSPEICHERUNG;
+  delete process.env[N];
+  if (wurzel) await rm(wurzel, { recursive: true, force: true });
+});
+
+describe("W189: Schreibwege mit Schalter an", () => {
+  beforeAll(() => { process.env[N] = "true"; });
+  afterAll(() => { delete process.env[N]; });
+
+  it("Voll-PUT: vergangene Zelle löschen ohne Nachtrag → 409 ABWEICHUNG_VERGANGEN, nichts gespeichert", async () => {
+    const { raum, token } = await neuerRaum();
+    const vorher = await gespeichert(raum);
+    for (const k of ["LT", "PL"]) {
+      const a = await put(token[k], (m) => { delete m.abweichungen[`m0|${VORGESTERN}`]; });
+      expect(a.status, JSON.stringify(a).slice(0, 300)).toBe(409);
+      expect(a.code).toBe(ABWEICHUNG_VERGANGEN);
+      expect(a.tag).toBe(VORGESTERN);
+    }
+    expect(await gespeichert(raum)).toEqual(vorher);
+  });
+  it("Voll-PUT mit Nachtrag: gespeichert, Eintrag im Nachtragsprotokoll; nur Leitung/Planung sehen das Protokoll", async () => {
+    const { raum, token } = await neuerRaum();
+    const a = await put(token.LT, (m) => { m.abweichungen[`m0|${VORGESTERN}`] = "-"; }, { nachtrag: { [`m0|${VORGESTERN}`]: "Tausch nachgetragen" } });
+    expect(a.status, JSON.stringify(a).slice(0, 300)).toBe(200);
+    const m = (await gespeichert(raum)).mandanten[0];
+    expect(m.abweichungen[`m0|${VORGESTERN}`]).toBe("-");
+    expect(m[NACHTRAG_FELD]).toHaveLength(1);
+    expect(m[NACHTRAG_FELD][0]).toMatchObject({ von: "l1", k: `m0|${VORGESTERN}`, alt: "F", neu: "-", grund: "Tausch nachgetragen" });
+    expect(Date.parse(m[NACHTRAG_FELD][0].am)).toBeGreaterThan(0);
+    const pl = await anfrage("/api/bestand", { token: token.PL });
+    expect(pl.bestand.mandanten[0][NACHTRAG_FELD]).toHaveLength(1);
+    const ma = await anfrage("/api/bestand", { token: token.MA });
+    expect(ma.status).toBe(200);
+    expect(ma.bestand.mandanten[0][NACHTRAG_FELD]).toBeUndefined();
+  });
+  it("das Nachtragsprotokoll kann kein Client schreiben, ändern oder leeren", async () => {
+    const { raum, token } = await neuerRaum();
+    await put(token.LT, (m) => { m.abweichungen[`m0|${VORGESTERN}`] = "-"; }, { nachtrag: { [`m0|${VORGESTERN}`]: "echt" } });
+    const echt = (await gespeichert(raum)).mandanten[0][NACHTRAG_FELD];
+    for (const f of [[], [{ grund: "gefälscht" }]]) {
+      const a = await put(token.LT, (m) => { m[NACHTRAG_FELD] = f; m.abweichungen[`m0|${MORGEN}`] = "F"; delete m.abweichungen[`m0|${MORGEN}`]; });
+      expect(a.status, JSON.stringify(a).slice(0, 300)).toBe(200);
+      expect((await gespeichert(raum)).mandanten[0][NACHTRAG_FELD]).toEqual(echt);
+    }
+  });
+  it("gestern und heute bleiben ohne Nachtrag änderbar (Nachtdienste)", async () => {
+    const { raum, token } = await neuerRaum();
+    const a = await put(token.PL, (m) => { m.abweichungen[`m0|${GESTERN}`] = "N"; m.abweichungen[`m0|${HEUTE}`] = "-"; });
+    expect(a.status, JSON.stringify(a).slice(0, 300)).toBe(200);
+    const m = (await gespeichert(raum)).mandanten[0];
+    expect(m.abweichungen[`m0|${GESTERN}`]).toBe("N");
+    expect(m[NACHTRAG_FELD]).toBeUndefined();
+  });
+  it("Stapel: mehrere vergangene Zellen, eine ohne Grund → 409 für alle; mit allen Gründen → je Zelle ein Eintrag", async () => {
+    const { raum, token } = await neuerRaum();
+    const vorher = await gespeichert(raum);
+    const aendern = (m) => { m.abweichungen[`m0|${VORGESTERN}`] = "-"; m.abweichungen["m0|2026-02-03"] = "-"; };
+    const a = await put(token.LT, aendern, { nachtrag: { [`m0|${VORGESTERN}`]: "eins" } });
+    expect(a.status).toBe(409);
+    expect(a.tag).toBe("2026-02-03");
+    expect(await gespeichert(raum)).toEqual(vorher);
+    const b = await put(token.LT, aendern, { nachtrag: { [`m0|${VORGESTERN}`]: "eins", "m0|2026-02-03": "zwei" } });
+    expect(b.status, JSON.stringify(b).slice(0, 300)).toBe(200);
+    expect((await gespeichert(raum)).mandanten[0][NACHTRAG_FELD].map((e) => e.grund).sort()).toEqual(["eins", "zwei"]);
+  });
+  it("Grenze am Monatsabschluss: im abgeschlossenen Monat auch mit Nachtrag 409 (Korrekturrevision)", async () => {
+    const { raum, token } = await neuerRaum();
+    const vorher = await gespeichert(raum);
+    const a = await put(token.LT, (m) => { delete m.abweichungen[`m0|${ZU}`]; }, { nachtrag: { [`m0|${ZU}`]: "bitte" } });
+    expect(a.status).toBe(409);
+    expect(a).toMatchObject({ code: ABWEICHUNG_VERGANGEN, monat: "2026-01" });
+    expect(a.text).toMatch(/Korrekturrevision/);
+    expect(await gespeichert(raum)).toEqual(vorher);
+  });
+  it("Teilweg: Zelle ohne Nachtrag 409, mit Nachtrag gespeichert; Form wird geprüft", async () => {
+    const { raum, token } = await neuerRaum();
+    const z = [{ feld: "abweichungen", k: `m0|${VORGESTERN}`, alt: "F", neu: "-" }];
+    const a = await teile(token.LT, z);
+    expect(a.status, JSON.stringify(a).slice(0, 300)).toBe(409);
+    expect(a.code).toBe(ABWEICHUNG_VERGANGEN);
+    const f = await teile(token.LT, z, { nachtrag: { [`m0|${VORGESTERN}`]: 7 } });
+    expect(f.status).toBe(422);
+    expect(f.code).toBe("NACHTRAG_UNGUELTIG");
+    const b = await teile(token.LT, z, { nachtrag: { [`m0|${VORGESTERN}`]: "Teilweg" } });
+    expect(b.status, JSON.stringify(b).slice(0, 300)).toBe(200);
+    const m = (await gespeichert(raum)).mandanten[0];
+    expect(m.abweichungen[`m0|${VORGESTERN}`]).toBe("-");
+    expect(m[NACHTRAG_FELD][0]).toMatchObject({ k: `m0|${VORGESTERN}`, alt: "F", neu: "-", grund: "Teilweg" });
+  });
+});
+
+describe("W189: Schalter aus — unverändert", () => {
+  it("vergangene Zelle löschen geht wie bisher, ohne Feld; Teilweg kennt `nachtrag` nicht", async () => {
+    delete process.env[N];
+    const { raum, token } = await neuerRaum();
+    const vorher = await gespeichert(raum);
+    const a = await put(token.LT, (m) => { delete m.abweichungen[`m0|${VORGESTERN}`]; });
+    expect(a.status, JSON.stringify(a).slice(0, 300)).toBe(200);
+    const nachher = await gespeichert(raum);
+    const erwartet = kopie(vorher.mandanten[0]); delete erwartet.abweichungen[`m0|${VORGESTERN}`];
+    const m = kopie(nachher.mandanten[0]);
+    expect(Object.keys(m)).toEqual(Object.keys(erwartet).filter((k) => k in m));
+    expect(m[NACHTRAG_FELD]).toBeUndefined();
+    expect(m.abweichungen).toEqual(erwartet.abweichungen);
+    const t = await teile(token.LT, [{ feld: "abweichungen", k: `m0|${GESTERN}`, alt: "F", neu: "N" }], { nachtrag: { [`m0|${GESTERN}`]: "x" } });
+    expect(t.status).toBe(422);
+    expect(String(t.text || t.fehler)).toMatch(/Unbekanntes Feld nachtrag/);
+  });
+});

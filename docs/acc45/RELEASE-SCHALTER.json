@@ -50,6 +50,10 @@
       "klasse": "schalter-aus",
       "quelle": "server/lib/schalter.mjs (F23, W179: kontrollierter Löschweg, docs/acc45/F23-LOESCHWEG.md)"
     },
+    "CENTRIC_PLAN_NACHTRAG": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs (F31 b, W189: Plan-Nachtrag für vergangene Abweichungen, server/lib/plan-nachtrag.mjs)"
+    },
     "CENTRIC_BESTAND_STROM": {
       "klasse": "schalter-aus",
       "quelle": "server/lib/schalter.mjs"

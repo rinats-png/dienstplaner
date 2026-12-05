@@ -123,6 +123,18 @@ export const stempelSegmentweiseAn = () => process.env.CENTRIC_STEMPEL_SEGMENTWE
 export const loeschwegKontrolliertAn = () => process.env.CENTRIC_LOESCHWEG_KONTROLLIERT === "true";
 
 /* --------------------------------------------------------------------------
+   PLAN-NACHTRAG (F31 b, W189, lib/plan-nachtrag.mjs) — Vorgabe AUS
+
+   CENTRIC_PLAN_NACHTRAG  Vergangene Abweichungen (vor gestern) ändern sich über
+                 das Speichern nur mit ausdrücklichem Plan-Nachtrag (Grund je
+                 Zelle, Eintrag im Nachtragsprotokoll), in abgeschlossenen Monaten
+                 nur über die Korrekturrevision; sonst 409 ABWEICHUNG_VERGANGEN.
+                 Aus: alles wie bisher.
+   Nur genau `true` schaltet ein.
+   -------------------------------------------------------------------------- */
+export const planNachtragAn = () => process.env.CENTRIC_PLAN_NACHTRAG === "true";
+
+/* --------------------------------------------------------------------------
    GET /api/bestand ALS STROM (W144, docs/acc45/TEILPUT-STUFE2.md Abschnitt 9) — Vorgabe AUS
 
    CENTRIC_BESTAND_STROM  Die Antwort von GET /api/bestand wird in Häppchen

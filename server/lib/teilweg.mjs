@@ -25,6 +25,7 @@ import { createHash } from "node:crypto";
 import { BETRIEB } from "./sicht.mjs";
 import { MONATSFELDER, monatVon } from "./scherben.mjs";
 import { synchron, TAKT } from "./nachgeben.mjs";
+import { planNachtragAn } from "./schalter.mjs";
 
 export const TEILWEG_FORMAT = 1;
 
@@ -124,7 +125,8 @@ export function teileFormFehler(r, sitzung) {
   /* Vor jeder Rekursion (stabil, groesse): Tiefe begrenzt — 200 000 verschachtelte Listen liefen sonst über den Stapel. */
   if (zuTief(r, TEILE_GRENZEN.tiefe)) return f("Die Änderung ist zu tief verschachtelt.");
   if (groesse(r) > TEILE_GRENZEN.rumpfBytes) return f("Zu viele Änderungen auf einmal — bitte in Schritten speichern.", 413, "TEILE_ZU_GROSS");
-  for (const k of Object.keys(r)) if (!OBEN.has(k)) return f(`Unbekanntes Feld ${k.slice(0, 40)}.`);
+  /* W189 (F31 b): `nachtrag` (Grund je vergangener Zelle) nur mit CENTRIC_PLAN_NACHTRAG; die Form prüft daten.mjs. */
+  for (const k of Object.keys(r)) if (!OBEN.has(k) && !(k === "nachtrag" && planNachtragAn())) return f(`Unbekanntes Feld ${k.slice(0, 40)}.`);
   if (r.format !== TEILWEG_FORMAT) return f("Unbekanntes Format.");
   if (typeof r.epoche !== "string" || !/^[0-9a-f]{8,64}$/.test(r.epoche)) return f("Epoche fehlt.");
   if (r.anfrage !== undefined && (typeof r.anfrage !== "string" || !ANFRAGE.test(r.anfrage))) return f("Ungültige Anfragekennung.");
