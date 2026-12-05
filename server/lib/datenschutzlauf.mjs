@@ -223,7 +223,8 @@ async function lauf(store, { jetzt, spur, modus, vermerk, regeln }) {
             }
             /* F23 (d), W179: Mit CENTRIC_LOESCHWEG_KONTROLLIERT steht die Sperrmenge (S-8) am Betrieb und damit im Löschbuch
                (`ohne`): Das Nachspielen nach einer Wiederherstellung löscht dann nicht mehr als dieser Lauf. */
-            const geraeumt = raeumen(m, heute, { gesperrt, sperrVermerk: loeschwegKontrolliertAn() });
+            /* F23 (a), W183: Standort-Ergebnisse mit Prüfvermerk und neu gebundener Prüfsumme abgeschlossener Monate (gleicher Schalter). */
+            const geraeumt = raeumen(m, heute, { gesperrt, sperrVermerk: loeschwegKontrolliertAn(), standortKontrolliert: loeschwegKontrolliertAn() });
             /* Anonymisierte Personen: Personenbezug im Bereichsprotokoll nur noch pseudonym (Art. 17, A4 bleibt). */
             const ps = bereichsprotokollAnonymePseudonymisieren(geraeumt.mandant);
             const mandant = ps.mandant, bericht = geraeumt.bericht;

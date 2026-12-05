@@ -81,6 +81,9 @@ import { faelleFaellig, faelleRaeumen } from "./krankmeldung.mjs";
 import { rueckgaengigRaeumen, rueckgaengigFaellig } from "./planer-rueckgaengig.mjs";
 /* W86 (Opus-Befund 2): Nachträge nach Art. 16 zu entfernten Datensätzen gehen mit (der berichtigte Wert ist selbst ein Datum). */
 import { berichtigungenBereinigen } from "./modul-berichtigung.mjs";
+/* F23 (a), W183: Prüfsumme und Verlauf abgeschlossener Monate (nur zur Laufzeit benutzt; zyklischer Import wie bisher
+   monatsabschluss.mjs → aufbewahrung.mjs). */
+import { istAbdruck, istDesMonats, abgeschlosseneMonate, korrekturOffen, sha256Hex, ABSCHLUSS_VERLAUF_MAX } from "./monatsabschluss.mjs";
 
 /** Voreinstellungen, falls ein Betrieb sie noch nicht hat. */
 export const VORGABE = {
@@ -653,14 +656,108 @@ export function anonymisiere(p) {
  * @param {any} m
  * @param {string} heuteIso
  * @param {{ module?: readonly any[], regeln?: { moduldaten?: any, modulprotokoll?: any, lohnunterlagen?: any }, gesperrt?: Set<string>,
- *   sperrVermerk?: boolean }} [o]
- * @returns {{mandant: object, bericht: object}}
+ *   sperrVermerk?: boolean, standortKontrolliert?: boolean }} [o]  standortKontrolliert: F23 (a), nur mit
+ *   CENTRIC_LOESCHWEG_KONTROLLIERT (vom Aufrufer gelesen) — Standort-Ergebnisse über `standortLoeschen` (Prüfvermerk,
+ *   Prüfsumme abgeschlossener Monate neu gebunden). Ohne: bytegleich wie bisher.
+ * @returns {{mandant: object, bericht: any}}
  */
-export function raeumen(m, heuteIso, { module = BRANCHENMODULE, regeln = {}, gesperrt = KEINE_SPERRE, sperrVermerk = false } = {}) {
+export function raeumen(m, heuteIso, o = {}) {
+  const gesperrt = o.gesperrt || KEINE_SPERRE;
+  if (o.standortKontrolliert !== true || gesperrt.has("standort") || gesperrt.has("grund")) return raeumenKern(m, heuteIso, o);
+  /* F23 (a), W183: erst alles Übrige wie bisher, Standort dabei zurückgehalten; dann der eigene Schritt. Dieselbe Rechnung
+     im Löschlauf der Leitung (Kette mit gesperrtem Standort, danach standortLoeschen in daten.mjs), im Datenschutzlauf und
+     beim Nachspielen nach einer Wiederherstellung (loeschbuch.mjs). */
+  const stichtag = stichtage(m, heuteIso).standort;
+  const kern = raeumenKern(m, heuteIso, { ...o, gesperrt: new Set([...gesperrt, "standort"]), vermerkAus: gesperrt });
+  const s = standortLoeschen(kern.mandant, heuteIso, stichtag);
+  const plan = vorschau(m, heuteIso, { module: o.module, regeln: o.regeln, gesperrt });
+  return { mandant: s.mandant, bericht: { ...plan, standort: s.anzahl, gesamt: plan.gesamt - plan.standort + s.anzahl,
+    ...(s.zurueck ? { standortZurueckgehalten: s.zurueck } : {}), ausgefuehrt: true } };
+}
+
+/** F23 (a): Prüfvermerk am Stempel — nur der Tag der Löschung, kein Wert. Setzt nur der Server (stempelintegritaet.mjs). */
+export const STANDORT_GELOESCHT = "standortGeloescht";
+/** F23 (a): Löschregel der Standort-Ergebnisse (loeschregeln.mjs). */
+export const STANDORT_REGEL = "AUFB-GRUND-01";
+/** Ergebnisprüfwert eines Monats: Ist-Daten ohne Standortfelder und ohne Prüfvermerk (32 Hex-Zeichen). */
+export function standortErgebnis(m, monat) {
+  const ist = istDesMonats(m, monat);
+  const s = Object.fromEntries(Object.entries(ist.einstempeln || {}).map(([k, v]) => {
+    if (!v || typeof v !== "object" || Array.isArray(v)) return [k, v];
+    const { [STANDORT_GELOESCHT]: _weg, ...rest } = ohneStandort(v); void _weg;
+    return [k, rest];
+  }));
+  return sha256Hex(JSON.stringify({ ...ist, einstempeln: s })).slice(0, 32);
+}
+
+/**
+ * F23 (a), W183: Standort-Ergebnisse an Stempeln vor `stichtag` entfernen — rein, deterministisch (Nachspielen).
+ * Zeiten, Kennzeichen, Korrekturen, Ist-Zeiten, eingefrorenes Ist bleiben. Am Stempel steht danach nur
+ * `standortGeloescht: heute`. In einem abgeschlossenen Monat wird die Prüfsumme nachvollziehbar neu gebunden: Eintrag
+ * `abdruck` (und eine passende `exportFreigabe.abdruck`) auf die neue Prüfsumme, dazu ein Verlaufsereignis `loeschung`
+ * mit Regel, Kategorie, Anzahl, neuer Prüfsumme und Ergebnisprüfwert — keine Werte, kein Ort, kein Hash davon.
+ * Fail-closed je Monat (Standort bleibt, gezählt in `zurueck`): laufende Korrektur, Prüfsumme schon vorher abweichend,
+ * Verlauf voll, Ergebnisprüfwert verschieden.
+ * @param {any} m @param {string} heuteIso @param {string} stichtag
+ * @returns {{ mandant: any, anzahl: number, zurueck: number }}
+ */
+export function standortLoeschen(m, heuteIso, stichtag) {
+  const st = m && istObjekt(m.einstempeln) ? m.einstempeln : null;
+  if (!st || !stichtag) return { mandant: m, anzahl: 0, zurueck: 0 };
+  /** @type {Map<string, string[]>} */
+  const jeMonat = new Map();
+  for (const [k, v] of Object.entries(st)) {
+    const tag = tagVon(k);
+    if (!tag || tag >= stichtag || !hatStandort(v)) continue;
+    const mon = tag.slice(0, 7);
+    jeMonat.set(mon, [...(jeMonat.get(mon) || []), k]);
+  }
+  if (!jeMonat.size) return { mandant: m, anzahl: 0, zurueck: 0 };
+  const abg = new Set(abgeschlosseneMonate(m));
+  const ma = istObjekt(m.monatsabschluss) ? m.monatsabschluss : {};
+  let anzahl = 0, zurueck = 0;
+  const einstempeln = { ...st };
+  const abschluss = { ...ma };
+  for (const [mon, ks] of [...jeMonat].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
+    if (korrekturOffen(m, mon)) { zurueck += ks.length; continue; }
+    const neuS = { ...einstempeln };
+    for (const k of ks) neuS[k] = { ...ohneStandort(st[k]), [STANDORT_GELOESCHT]: heuteIso };
+    if (abg.has(mon)) {
+      const e = ma[mon];
+      const verlauf = Array.isArray(e.verlauf) ? e.verlauf : [];
+      const vorher = { ...m, einstempeln };
+      if (istAbdruck(vorher, mon) !== e.abdruck || verlauf.length >= ABSCHLUSS_VERLAUF_MAX - 1) { zurueck += ks.length; continue; }
+      const nachher = { ...m, einstempeln: neuS };
+      const ergebnis = standortErgebnis(vorher, mon);
+      if (standortErgebnis(nachher, mon) !== ergebnis) { zurueck += ks.length; continue; }
+      const abdruck = istAbdruck(nachher, mon);
+      const ereignis = { id: `loeschung-standort-${heuteIso}-${verlauf.length}`, art: "loeschung", am: `${heuteIso}T00:00:00.000Z`,
+        wer: { personId: null, name: "Löschweg (Server)", rolle: "system" }, regelId: STANDORT_REGEL, kategorie: "standort",
+        anzahl: ks.length, abdruck, ergebnis,
+        grund: `${ks.length} ${ks.length === 1 ? "Stempel" : "Stempeln"}: Standort-Ergebnisse gelöscht (${STANDORT_REGEL}); Prüfsumme neu gebunden, Ergebnis unverändert.` };
+      const fg = istObjekt(e.exportFreigabe) && e.exportFreigabe.abdruck === e.abdruck ? { exportFreigabe: { ...e.exportFreigabe, abdruck } } : {};
+      abschluss[mon] = { ...e, abdruck, ...fg, verlauf: [...verlauf, ereignis] };
+    }
+    Object.assign(einstempeln, neuS);
+    anzahl += ks.length;
+  }
+  if (!anzahl) return { mandant: m, anzahl, zurueck };
+  return { mandant: { ...m, einstempeln, ...(istObjekt(m.monatsabschluss) ? { monatsabschluss: abschluss } : {}) }, anzahl, zurueck };
+}
+
+/**
+ * Der bisherige Löschlauf (raeumen ohne standortKontrolliert). `vermerkAus`: Sperrmenge für den Vermerk, wenn sie von der
+ * gerechneten abweicht (F23 (a): Standort intern zurückgehalten, aber nicht als zurückgehalten vermerkt).
+ * @param {any} m @param {string} heuteIso
+ * @param {{ module?: readonly any[], regeln?: { moduldaten?: any, modulprotokoll?: any, lohnunterlagen?: any }, gesperrt?: Set<string>,
+ *   sperrVermerk?: boolean, standortKontrolliert?: boolean, vermerkAus?: Set<string> }} [o]
+ * @returns {{mandant: object, bericht: any}}
+ */
+function raeumenKern(m, heuteIso, { module = BRANCHENMODULE, regeln = {}, gesperrt = KEINE_SPERRE, sperrVermerk = false, vermerkAus = undefined } = {}) {
   /* F23 (d), W179: Mit `sperrVermerk` (nur mit CENTRIC_LOESCHWEG_KONTROLLIERT, vom Aufrufer gesetzt) steht die Sperrmenge
      dieses Laufs als Codes in `aufbewahrung.zuletztGesperrt` — das Löschbuch übernimmt sie (loeschbuch.mjs, `ohne`), damit
      das Nachspielen nach einer Wiederherstellung nicht mehr löscht als dieser Lauf. Ohne: unverändert. */
-  const vermerk = sperrVermerk === true ? [...gesperrt].filter((c) => SPERR_CODES.includes(c)).sort() : [];
+  const vermerk = sperrVermerk === true ? [...(vermerkAus || gesperrt)].filter((c) => SPERR_CODES.includes(c)).sort() : [];
   const aufb = () => ({ ...fristen(m), zuletztGeraeumt: heuteIso, ...(vermerk.length ? { zuletztGesperrt: vermerk } : {}) });
   /* regeln.lohnunterlagen: nur für Prüfungen; die Server-Wege übergeben keine (Rechtsprüfung offen). */
   const plan = vorschau(m, heuteIso, { module, regeln, gesperrt });

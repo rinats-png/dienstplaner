@@ -31,11 +31,13 @@ const freeze = (m) => {
     verlauf: [{ id: "v1", art: "abschluss", am: `${tag(-990)}T08:00:00.000Z`, wer: "l1", grund: "" }] } };
   m.istEingefroren = { [`a2|${tag(-1000)}`]: { d: "F", std: 7.5, e: 1, nm: ["a2", "Na2", "V"] } };
 };
+/* W183, F23 (a): Mit dem Schalter hält die Teilausführung Standort-Ergebnisse nicht mehr zurück — sie löscht der eigene
+   Schritt des Servers (Prüfvermerk am Stempel). `kategorien` sind die zurückgehaltenen, `ort` die mit Schalter gelöschten. */
 const FAELLE = {
-  standort: { tage: -120, extra: null, kategorien: ["standort"] },
-  stamm: { tage: -20, extra: freeze, kategorien: ["stamm"] },
-  beide: { tage: -120, extra: freeze, kategorien: ["standort", "stamm"] },
-  frei: { tage: -1000, extra: null, kategorien: [] },
+  standort: { tage: -120, extra: null, kategorien: [], ort: true },
+  stamm: { tage: -20, extra: freeze, kategorien: ["stamm"], ort: false },
+  beide: { tage: -120, extra: freeze, kategorien: ["stamm"], ort: true },
+  frei: { tage: -1000, extra: null, kategorien: [], ort: false },
 };
 
 function bestand(fall) {
@@ -107,7 +109,7 @@ afterAll(async () => {
 });
 
 describe("W179 (c) Teilausführung mit Schalter", () => {
-  it.each(["standort", "stamm", "beide"])("%s: Vorschau meldet das Gesperrte, Bestätigung löscht das Übrige", async (fall) => {
+  it.each(["standort", "stamm", "beide"])("%s: Vorschau meldet das Gesperrte, Bestätigung löscht das Übrige (Standort: Löschweg, W183)", async (fall) => {
     process.env[SCHALTER] = "true";
     const { raum, token } = await raumMit(fall);
     const vorher = await lesen(raum);
@@ -116,14 +118,16 @@ describe("W179 (c) Teilausführung mit Schalter", () => {
     expect(v.faellig).toBe(true);
     expect(v.bericht).not.toMatch(/^Nicht ausführbar/);
     expect(v.bericht).toMatch(/Plan- und Zeiteinträge gelöscht/);
-    expect(v.gesperrt.map((g) => g.kategorie)).toEqual(FAELLE[fall].kategorien);
-    for (const g of v.gesperrt) {
+    expect((v.gesperrt || []).map((g) => g.kategorie)).toEqual(FAELLE[fall].kategorien);
+    for (const g of v.gesperrt || []) {
       expect(g.anzahl).toBe(1);
       expect(g.grund.length).toBeGreaterThan(10);
       expect(g.code).toMatch(/^(STEMPEL_UNVERAENDERLICH|MONAT_ABGESCHLOSSEN)$/);
     }
-    expect(v.warnung).toMatch(/^Teilweise ausführbar\./);
-    expect(v.zahlen.zurueckgehalten).toBe(FAELLE[fall].kategorien.length);
+    if (FAELLE[fall].kategorien.length) expect(v.warnung).toMatch(/^Teilweise ausführbar\./);
+    else expect(String(v.warnung)).not.toMatch(/Teilweise ausführbar|Gesperrt/);
+    expect(v.zahlen.zurueckgehalten ?? 0).toBe(FAELLE[fall].kategorien.length);
+    if (FAELLE[fall].ort) expect(v.bericht).toMatch(/Standort-Ergebnis/);
 
     const a = await loeschlauf(token, { bestaetigt: v.kennung });
     expect(a.status, JSON.stringify(a).slice(0, 400)).toBe(200);
@@ -135,8 +139,11 @@ describe("W179 (c) Teilausführung mit Schalter", () => {
     expect(nachher.abweichungen[`a1|${tag(-1000)}`]).toBeUndefined();
     expect(nachher.abweichungen[`a1|${tag(-900)}`]).toBeUndefined();
     expect(nachher.abweichungen[`a1|${tag(20)}`]).toBe("F");
-    /* Das Gesperrte ist unverändert. */
-    expect(nachher.einstempeln).toEqual(vorher.einstempeln);
+    /* Das Gesperrte ist unverändert; Standort-Ergebnisse gehen über den Löschweg (W183), sonst bleibt alles am Stempel. */
+    const k = `a1|${tag(FAELLE[fall].tage)}`;
+    if (FAELLE[fall].ort) {
+      expect(nachher.einstempeln[k]).toEqual({ ...A.ohneStandort(vorher.einstempeln[k]), standortGeloescht: HEUTE });
+    } else expect(nachher.einstempeln).toEqual(vorher.einstempeln);
     if (FAELLE[fall].extra) {
       expect(nachher.istEingefroren).toEqual(vorher.istEingefroren);
       const a2 = nachher.personen.find((p) => p.id === "a2");
@@ -167,8 +174,10 @@ describe("W179 (c) Teilausführung mit Schalter", () => {
     expect(w.bericht).toBe(v.bericht);
   });
 
+  /* W183: Fall „stamm“ statt „standort“ — Standort ist mit (a) keine zurückgehaltene Kategorie mehr, die Sperrmenge
+     (und damit die Kennung) entsteht hier nur noch aus „stamm“. */
   it("eine veraltete Bestätigung (Kennung ohne Sperrmenge) wird mit 409 abgewiesen, nichts gelöscht", async () => {
-    const { raum, token } = await raumMit("standort");
+    const { raum, token } = await raumMit("stamm");
     const alt = await loeschlauf(token, { vorschau: true });               // ohne Schalter: Kennung ohne Sperrmenge
     process.env[SCHALTER] = "true";
     const vorher = JSON.stringify(await lesen(raum));

@@ -266,3 +266,37 @@ describe("W183 (a) HTTP: Löschlauf der Leitung", { timeout: 180000 }, () => {
     expect(await gespeichert(raum)).toEqual(vorher);
   });
 });
+
+describe("W183 (a): Datenschutzlauf und Nachspielen nach Wiederherstellung", { timeout: 180000 }, () => {
+  it("Datenschutzlauf `an` mit Schalter: Standort gelöscht, Prüfsumme des abgeschlossenen Monats passt, Ereignis vorhanden", async () => {
+    process.env[SCHALTER] = "true";
+    const { raum } = await raumMit();
+    const { datenschutzLauf } = await import("../server/lib/datenschutzlauf.mjs");
+    const v = await datenschutzLauf(laden(), { jetzt: new Date(JETZT), spur: false, modus: "an" });
+    expect(v.fehler.filter((f) => f.raum === raum)).toEqual([]);
+    const m = await gespeichert(raum);
+    expect(m.einstempeln[K][KENN]).toBe(HEUTE);
+    expect(MA.istAbdruck(m, OKT)).toBe(m.monatsabschluss[OKT].abdruck);
+    expect(m.monatsabschluss[OKT].verlauf.filter((x) => x.art === "loeschung")).toHaveLength(1);
+    expect(JSON.stringify(m.monatsabschluss)).not.toContain(ORTWERT);
+  });
+
+  it("Nachspielen (Löschbuch) mit Schalter: derselbe Stempel, dieselbe Prüfsumme, dasselbe Ereignis wie der Lauf", async () => {
+    const LB = await import("../server/lib/loeschbuch.mjs");
+    const P = "pfeffer-nur-zum-pruefen-w183-0123456789";
+    const m = zu(betrieb());
+    const original = AUF.raeumen(m, HEUTE, { standortKontrolliert: true }).mandant;
+    const nachspielen = (ohne, sk) => {
+      const b = LB.loeschbuchNeu();
+      LB.eintragAnhaengen(b, { art: "loeschlauf", raum: "r-w183", mandantId: "m1", tag: HEUTE, ...(ohne ? { ohne, serverweg: true } : {}) }, HEUTE, P);
+      return LB.bestandBereinigen(b, { version: 9, mandanten: [m] }, "r-w183",
+        { raeumen: AUF.raeumen, anonymisiere: AUF.anonymisiere, pfeffer: P, standortKontrolliert: sk }).bestand.mandanten[0];
+    };
+    const r = nachspielen(null, true);
+    expect(r.einstempeln).toEqual(original.einstempeln);
+    expect(r.monatsabschluss).toEqual(original.monatsabschluss);
+    /* Zurückgehaltener Standort (`ohne`) bleibt auch beim Nachspielen; ohne Schalter wie bisher (raeumen ohne Option). */
+    expect(nachspielen(["standort"], true).einstempeln[K]).toEqual(m.einstempeln[K]);
+    expect(JSON.stringify(nachspielen(null, false))).toBe(JSON.stringify(AUF.raeumen(m, HEUTE).mandant));
+  });
+});
