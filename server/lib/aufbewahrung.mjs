@@ -463,6 +463,8 @@ function lohnSchutz(m, heuteIso, planStichtag, regel) {
    wird so früh gesetzt, dass nichts davor liegt — nichts fällig, nichts gelöscht. Ohne Angabe (Oberfläche, Löschlauf der
    Leitung) wie bisher. Moduldaten und Modulprotokoll sperren sich weiter selbst nach ihrem Regelstatus. */
 const KEINE_SPERRE = new Set();
+/** F23 (d): Codes, die eine Sperrmenge enthalten kann (gesperrteStichtage, raeumen, Löschbuch `ohne`). */
+export const SPERR_CODES = Object.freeze(["plan", "stamm", "grund", "standort", "planerRueckgaengig"]);
 const NIE = "0000-01-01";
 function gesperrteStichtage(st, gesperrt) {
   if (!gesperrt || !gesperrt.size) return st;
@@ -650,10 +652,16 @@ export function anonymisiere(p) {
  *
  * @param {any} m
  * @param {string} heuteIso
- * @param {{ module?: readonly any[], regeln?: { moduldaten?: any, modulprotokoll?: any, lohnunterlagen?: any }, gesperrt?: Set<string> }} [o]
+ * @param {{ module?: readonly any[], regeln?: { moduldaten?: any, modulprotokoll?: any, lohnunterlagen?: any }, gesperrt?: Set<string>,
+ *   sperrVermerk?: boolean }} [o]
  * @returns {{mandant: object, bericht: object}}
  */
-export function raeumen(m, heuteIso, { module = BRANCHENMODULE, regeln = {}, gesperrt = KEINE_SPERRE } = {}) {
+export function raeumen(m, heuteIso, { module = BRANCHENMODULE, regeln = {}, gesperrt = KEINE_SPERRE, sperrVermerk = false } = {}) {
+  /* F23 (d), W179: Mit `sperrVermerk` (nur mit CENTRIC_LOESCHWEG_KONTROLLIERT, vom Aufrufer gesetzt) steht die Sperrmenge
+     dieses Laufs als Codes in `aufbewahrung.zuletztGesperrt` — das Löschbuch übernimmt sie (loeschbuch.mjs, `ohne`), damit
+     das Nachspielen nach einer Wiederherstellung nicht mehr löscht als dieser Lauf. Ohne: unverändert. */
+  const vermerk = sperrVermerk === true ? [...gesperrt].filter((c) => SPERR_CODES.includes(c)).sort() : [];
+  const aufb = () => ({ ...fristen(m), zuletztGeraeumt: heuteIso, ...(vermerk.length ? { zuletztGesperrt: vermerk } : {}) });
   /* regeln.lohnunterlagen: nur für Prüfungen; die Server-Wege übergeben keine (Rechtsprüfung offen). */
   const plan = vorschau(m, heuteIso, { module, regeln, gesperrt });
   /* S-8: Rückgängig-Daten nur, wenn ihre Regel bestätigt ist (loeschregeln.mjs). */
@@ -661,7 +669,7 @@ export function raeumen(m, heuteIso, { module = BRANCHENMODULE, regeln = {}, ges
   /* Eine Frist des Modulprotokolls je Betrieb (modulprotokollMonate) gibt es nicht mehr (M1): Sie fällt hier weg. */
   if (plan.gesamt === 0) {
     return {
-      mandant: berichtigungenBereinigen({ ...rueck(m), aufbewahrung: { ...fristen(m), zuletztGeraeumt: heuteIso } }),
+      mandant: berichtigungenBereinigen({ ...rueck(m), aufbewahrung: aufb() }),
       bericht: { ...plan, ausgefuehrt: true },
     };
   }
@@ -743,7 +751,7 @@ export function raeumen(m, heuteIso, { module = BRANCHENMODULE, regeln = {}, ges
       ...moduldatenGeraeumt,
       ...(plan.modulprotokoll ? { einstellungen: { ...m.einstellungen,
         modulprotokoll: modulprotokollFaellig(m, heuteIso, { regel: regeln.modulprotokoll || MODULPROTOKOLL_FRIST, zweck: "loeschlauf" }).rest } } : {}),
-      aufbewahrung: { ...fristen(m), zuletztGeraeumt: heuteIso },
+      aufbewahrung: aufb(),
     }),
     bericht: { ...plan, ausgefuehrt: true },
   };

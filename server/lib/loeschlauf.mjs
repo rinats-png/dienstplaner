@@ -99,6 +99,7 @@ export function ohneWirkung(vorher, nachher) {
     if (rest.aufbewahrung && typeof rest.aufbewahrung === "object" && !Array.isArray(rest.aufbewahrung)) {
       const a = { ...rest.aufbewahrung };
       delete a.zuletztGeraeumt;
+      delete a.zuletztGesperrt;                                   // F23 (d): Vermerk der Sperrmenge, keine Löschung
       rest.aufbewahrung = a;
     }
     return rest;
@@ -212,7 +213,8 @@ function teilweiseVorbereiten(sicht, mandanten, i, m, mandantId, heute, auftrag,
   if (auftrag.vorschau === true)
     return { vorschau: true, bericht, zahlen, kennung, gesperrt: liste, warnung: [warnung, plan.warnung].filter(Boolean).join("\n\n") };
   if (auftrag.bestaetigt !== kennung) return { veraltet: true, bericht, zahlen, kennung };
-  const { mandant } = raeumen(m, heute, { gesperrt: tp.gesperrt });
+  /* F23 (d): Sperrmenge vermerken, damit das Löschbuch sie übernimmt (Nachspielen nach Wiederherstellung). */
+  const { mandant } = raeumen(m, heute, { gesperrt: tp.gesperrt, sperrVermerk: true });
   const text = `Löschlauf: ${bericht} ${gesperrtText(liste)}`;
   const eintrag = { id: `l${randomBytes(6).toString("hex")}`, zeit: new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" }), text };
   const neu = { ...mandant, protokoll: [eintrag, ...(Array.isArray(mandant.protokoll) ? mandant.protokoll : [])].slice(0, 200) };

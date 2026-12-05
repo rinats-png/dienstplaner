@@ -75,6 +75,13 @@ const FASSUNG = 1;
 const ID_FORM = /^[0-9a-f]{32}$/;
 const HEX64 = /^[0-9a-f]{64}$/;
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
+/* F23 (d), W179: Sperrmenge eines Löschlaufs (`ohne`) — nur Codes, keine Daten. Gleich aufbewahrung.mjs SPERR_CODES
+   (gepinnt in pruefungen/w179-loeschbuch-ohne.test.js). Ein Eintrag trägt `ohne` nur, wenn der Lauf mit
+   CENTRIC_LOESCHWEG_KONTROLLIERT eine Sperrmenge vermerkt hat (aufbewahrung.zuletztGesperrt); sonst bleibt der Eintrag
+   bitgleich wie bisher (Kanon und MAC ohne das Feld). ALT kennt `ohne` nicht: Ein Buch mit `ohne` prüft dort nicht
+   (falscher MAC, fail-closed 503 mit CENTRIC_LOESCHBUCH=true) — Rückweg-Hinweis in docs/acc45/F23-LOESCHWEG.md. */
+export const OHNE_CODES = Object.freeze(["plan", "stamm", "grund", "standort", "planerRueckgaengig"]);
+const ohneGueltig = (/** @type {any} */ o) => Array.isArray(o) && o.length > 0 && o.every((c, i) => OHNE_CODES.includes(c) && (i === 0 || o[i - 1] < c));
 const NULL64 = "0".repeat(64);
 const zufall = () => randomBytes(16).toString("hex");
 const istMap = (x) => !!x && typeof x === "object" && !Array.isArray(x);
@@ -123,7 +130,8 @@ export function kennungen(b, e, pfeffer) {
   return { raum: r, mandant: m, ziel };
 }
 
-const eintragKanonisch = (e) => JSON.stringify([e.n, e.am, e.art, e.raum, e.mandant, e.ziel, e.tag ?? null, e.vor]);
+const eintragKanonisch = (e) => JSON.stringify([e.n, e.am, e.art, e.raum, e.mandant, e.ziel, e.tag ?? null, e.vor,
+  ...(e.ohne !== undefined ? [e.ohne] : [])]);
 const eintragMac = (b, e, pfeffer) => hmac(schluessel("kette", b.epoche, pfeffer), eintragKanonisch(e));
 const buchKanonisch = (b) => JSON.stringify({ fassung: b.fassung, id: b.id, ids: [...b.ids], epoche: b.epoche,
   eintraege: b.eintraege.map((e) => [eintragKanonisch(e), e.mac]) });
@@ -150,7 +158,7 @@ export function loeschbuchPruefen(o, pfeffer) {
     const e = o.eintraege[i];
     if (!istMap(e) || e.n !== i + 1 || !TAG.test(String(e.am)) || !ARTEN.includes(e.art) || !HEX64.test(e.raum)
       || !HEX64.test(e.mandant) || !HEX64.test(e.ziel) || (e.tag !== undefined && !TAG.test(String(e.tag)))
-      || e.vor !== vor || !HEX64.test(e.mac))
+      || e.vor !== vor || !HEX64.test(e.mac) || (e.ohne !== undefined && (e.art !== "loeschlauf" || !ohneGueltig(e.ohne))))
       throw kaputt("ist beschädigt (Kette)");
     if (!gleich(eintragMac(o, e, pfeffer), e.mac)) throw kaputt("trägt einen falschen Eintrag (Kette verändert oder anderer Pfeffer)");
     vor = e.mac;
@@ -169,8 +177,9 @@ export function eintragAnhaengen(b, e, am = new Date().toISOString().slice(0, 10
   const k = kennungen(b, e, pfeffer);
   if (b.eintraege.some((x) => x.art === e.art && x.ziel === k.ziel)) return false;
   const vor = b.eintraege.length ? b.eintraege[b.eintraege.length - 1].mac : NULL64;
+  const ohne = e.art === "loeschlauf" && Array.isArray(e.ohne) ? [...new Set(e.ohne.map(String))].filter((c) => OHNE_CODES.includes(c)).sort() : [];
   const neu = { n: b.eintraege.length + 1, am: String(am).slice(0, 10), art: e.art, ...k,
-    ...(e.art === "loeschlauf" ? { tag: String(e.tag) } : {}), vor };
+    ...(e.art === "loeschlauf" ? { tag: String(e.tag) } : {}), vor, ...(ohne.length ? { ohne } : {}) };
   b.eintraege.push({ ...neu, mac: eintragMac(b, neu, pfeffer) });
   return true;
 }
@@ -252,7 +261,7 @@ export function loeschbuchFehlend(aktuell, vorher) {
  * Die Löschungen, die ein Schreibvorgang dokumentiert: Personen, die neu `anonym` sind, und ein neuer Löschlauf
  * (`aufbewahrung.zuletztGeraeumt` später als vorher). Nur Betriebe, die es vorher gab.
  * @param {any} alt  gespeicherter Stand (Kern genügt) @param {any} neu  geschriebener Stand
- * @returns {Array<{art: "person"|"loeschlauf", mandantId: string, personId?: string, tag?: string}>}
+ * @returns {Array<{art: "person"|"loeschlauf", mandantId: string, personId?: string, tag?: string, ohne?: string[]}>}
  */
 export function loeschungenAusSchreiben(alt, neu) {
   const aus = [];
@@ -267,7 +276,12 @@ export function loeschungenAusSchreiben(alt, neu) {
     }
     const tagNeu = String(m.aufbewahrung?.zuletztGeraeumt || "");
     const tagAlt = String(a.aufbewahrung?.zuletztGeraeumt || "");
-    if (TAG.test(tagNeu) && tagNeu > tagAlt) aus.push({ art: "loeschlauf", mandantId: String(m.id), tag: tagNeu });
+    if (TAG.test(tagNeu) && tagNeu > tagAlt) {
+      /* F23 (d): Sperrmenge des Laufs, wenn er sie vermerkt hat (raeumen mit sperrVermerk) — nur gültige Codes. */
+      const g = m.aufbewahrung?.zuletztGesperrt;
+      const ohne = Array.isArray(g) ? [...new Set(g.map(String))].filter((c) => OHNE_CODES.includes(c)).sort() : [];
+      aus.push({ art: "loeschlauf", mandantId: String(m.id), tag: tagNeu, ...(ohne.length ? { ohne } : {}) });
+    }
   }
   return /** @type {any} */ (aus);
 }
@@ -276,7 +290,7 @@ export function loeschungenAusSchreiben(alt, neu) {
  * Alle Einträge eines Raums auf einen vollständigen Bestand anwenden — rein, idempotent. Nur Betriebe und Personen,
  * deren Kennung zum Eintrag passt (Raum, Betrieb und Ziel sind in jeder Kennung gebunden: kein Übergriff).
  * @param {any} b Buch @param {any} bestand @param {string} raum
- * @param {{raeumen: (m: any, tag: string) => {mandant: any}, anonymisiere: (p: any) => any, pfeffer?: string}} werkzeug
+ * @param {{raeumen: (m: any, tag: string, o?: { gesperrt?: Set<string>, sperrVermerk?: boolean }) => {mandant: any}, anonymisiere: (p: any) => any, pfeffer?: string}} werkzeug
  * @returns {{bestand: any, geaendert: number}}
  */
 export function bestandBereinigen(b, bestand, raum, { raeumen, anonymisiere, pfeffer }) {
@@ -293,10 +307,12 @@ export function bestandBereinigen(b, bestand, raum, { raeumen, anonymisiere, pfe
     let m = m0;
     /* Löschläufe in Tagesfolge, nur die, die der Stand noch nicht hinter sich hat — mit SEINEN Regeln (Fristen,
        Zurückgehaltenes, gesetzliche Aufbewahrung bleiben, wie raeumen sie kennt). */
-    const tage = hier.filter((e) => e.art === "loeschlauf" && e.tag).map((e) => String(e.tag)).sort();
-    for (const tag of tage) {
+    const laeufe = hier.filter((e) => e.art === "loeschlauf" && e.tag).sort((x, y) => (String(x.tag) < String(y.tag) ? -1 : 1));
+    for (const e of laeufe) {
+      const tag = String(e.tag);
       if (String(m.aufbewahrung?.zuletztGeraeumt || "") >= tag) continue;
-      m = { ...raeumen(m, tag).mandant };
+      /* F23 (d): mit der Sperrmenge des ursprünglichen Laufs (`ohne`) — nie mehr löschen als er. Ohne `ohne` wie bisher. */
+      m = { ...(Array.isArray(e.ohne) && e.ohne.length ? raeumen(m, tag, { gesperrt: new Set(e.ohne), sperrVermerk: true }) : raeumen(m, tag)).mandant };
       geaendert++;
     }
     /* Ziel → Tag des Eintrags (anonymSeit wie beim ursprünglichen Anonymisieren). */
