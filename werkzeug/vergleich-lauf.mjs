@@ -17,7 +17,7 @@
    Danach:  node pruefungen/vergleich.mjs --vergleiche=<ordner>/stand.json   (ohne Browser, gleiche Ausgabe)
    ========================================================================== */
 
-import { spawn, execFileSync } from "node:child_process";
+import { spawn, spawnSync, execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync, existsSync, readdirSync } from "node:fs";
 import { join, dirname } from "node:path";
@@ -64,6 +64,10 @@ async function main() {
   };
   const aufraeumen = () => { for (const k of kinder) try { k.kill("SIGTERM"); } catch { /* weg */ } };
   process.on("exit", aufraeumen);
+  /* Stand am Anfang festhalten: ein Commit oder Merge während des Laufs darf das Protokoll nicht verschieben (W180). */
+  const kopf = execFileSync("git", ["rev-parse", "HEAD"], { cwd: WURZEL }).toString().trim();
+  const sauber = execFileSync("git", ["status", "--porcelain"], { cwd: WURZEL }).toString().trim() === "";
+  const eingaben = pruefsummen();
   try {
     starte("server", process.execPath, ["--import", pathToFileURL(join(WURZEL, "e2e", "uhr-vorlauf.mjs")).href, "server.mjs"], {
       PORT: String(PORT), CENTRIC_DATEN: daten, CENTRIC_ZUSTAND: zustand, CENTRIC_ABLAGE: "dateien", CENTRIC_ADMIN: GEHEIM,
@@ -80,11 +84,15 @@ async function main() {
       const k = starte("vergleich", process.execPath, befehl, { CENTRIC_BASIS: `http://localhost:${VITE}`, CENTRIC_ADMIN: GEHEIM });
       k.on("close", (c) => res(c));   // „close“, nicht „exit“: erst wenn die Ausgabe ganz gelesen ist
     });
-    const kopf = execFileSync("git", ["rev-parse", "HEAD"], { cwd: WURZEL }).toString().trim();
-    const sauber = execFileSync("git", ["status", "--porcelain"], { cwd: WURZEL }).toString().trim() === "";
+    /* Das Vergleichsskript beendet sich mit process.exit; an einer Pipe geht dabei das Ende der Ausgabe verloren.
+       Die vollständige Ausgabe kommt deshalb aus dem gespeicherten Stand, ohne Browser. */
+    if (existsSync(stand)) {
+      const voll = spawnSync(process.execPath, ["pruefungen/vergleich.mjs", `--vergleiche=${stand}`], { cwd: WURZEL, maxBuffer: 1 << 28 });
+      writeFileSync(join(ORDNER, "vergleich-voll.txt"), Buffer.concat([voll.stdout || Buffer.alloc(0), voll.stderr || Buffer.alloc(0)]));
+    }
     const protokoll = { befehl: `node werkzeug/vergleich-lauf.mjs --ordner=<ordner> --port=${PORT} --vite=${VITE}`, vergleich: `node ${befehl[0]} --ergebnis=<ordner>/stand.json`,
       git: kopf, arbeitsbaumSauber: sauber, festzeit: FESTZEIT, node: process.version, exit: code, sekunden: Math.round((Date.now() - t0) / 1000),
-      eingaben: pruefsummen(), ergebnis: existsSync(stand) ? sha256(readFileSync(stand)) : null };
+      eingaben, ergebnis: existsSync(stand) ? sha256(readFileSync(stand)) : null };
     writeFileSync(join(ORDNER, "lauf.json"), `${JSON.stringify(protokoll, null, 1)}\n`);
     console.log(JSON.stringify(protokoll, null, 1));
     aufraeumen();

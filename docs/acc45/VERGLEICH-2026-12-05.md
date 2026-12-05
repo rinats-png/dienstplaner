@@ -339,3 +339,154 @@ erzeugen.
 | betreiber | Ansicht | selbststarts | −2 / +19 / ~0 | gewollt | 13a20b6a 2026-12-04 W55 Verwalterschlüssel 90 Tage (Betreiberentscheidung 04.12. Nr. 5): n |
 | betreiber | Ansicht | tarife | −16 / +19 / ~0 | gewollt | eb950872 2026-12-03 Preisquelle Schritt 2: Verdrahtung, W14 L-4, Intelligence-Stufe, Websi |
 | betreiber | Ansicht | zweifaktor | −0 / +1 / ~0 | gewollt | neue Ansicht WP-32 dde2b796 |
+
+## F28-Vorarbeit (W180, 2026-12-05)
+
+Beschluss: `ENTSCHEIDUNG-BETREIBER-2026-12-05-0700.md`, F28. Die Basis vom 2026-09-30 bleibt. Eine neue Basis kommt
+erst nach Nachweis und gesonderter Freigabe. Dieser Abschnitt ist der Nachweis. Er ist keine Freigabe.
+
+### Reproduzierbarer Lauf
+
+Befehl (Zweig `w180/f28-vorarbeit`, enthält F26/W171 und W176):
+
+    node werkzeug/vergleich-lauf.mjs --ordner=<leerer Ordner>
+
+Der Lauf startet den Server mit Uhrvorlauf auf die Festzeit 2026-09-29 09:00 (+02:00) und einem Wegwerf-Datenordner
+mit synthetischem Demobestand. Danach startet er Vite und führt `node pruefungen/vergleich.mjs --ergebnis=<ordner>/stand.json`
+aus. Im Ordner landen `lauf.json` (Befehl, Commit, sauberer Arbeitsbaum, Node, Dauer, SHA-256 der Eingaben und des
+Ergebnisses), `stand.json`, die Logs und `vergleich-voll.txt` (vollständige Ausgabe aus dem Stand). Die
+Paarung der Blöcke kommt aus `werkzeug/vergleich-bloecke.mjs`.
+
+Eingaben (SHA-256), in beiden Läufen gleich:
+
+| Datei | SHA-256 |
+|---|---|
+| pruefungen/basis/vergleich.json | f349d4dd40302ae6df38fb5f3459aa887d4b53c9709d255a5583a74bb72316d8 |
+| pruefungen/vergleich.mjs | 93b03af3d335e5c450b994fa372470bd8e2f0da27e720373efe8080b2769bd3e |
+| pruefungen/vergleich-quelltext.mjs | d5e7098e04d783d52f45d112d7dcb359a1fece719137212d2a5fbb587dabb852 |
+| pruefungen/testdaten.mjs | 5afa2e05d69c4fcab1d929ef396f4b7a18a0bba99f666bf813e50deeb49d982d |
+| src/app/navigation.js | 496f6cad98073ca9f5ef8e91c6fb796a1b534bb82d810beddac21624ea86e5ce |
+| e2e/uhr-vorlauf.mjs | c9da3deb4dce9fabbca02136fb40d7c678d71ca26b42b76ecd0a375c6e095b10 |
+| e2e/zeitbasis.mjs | b80c0495e376516a35934d78e81292a8698539789e3649ff04505adc61e67b31 |
+| package-lock.json | a467dcaf7ba4c7ff462f34ba48661e796c6cd9c47482e20534359fdc05b0b49a |
+
+Es gab zwei Läufe, beide mit Node v24.23.0:
+
+| Lauf | Stand | Dauer | Ergebnis (SHA-256 von stand.json) |
+|---|---|---|---|
+| 1 | 8f1e14e3, ohne F26, Arbeitsbaum nicht sauber (nur Werkzeug) | 371 s | 8be48dc16e978e2f5299d2554b6845b560548c592fbbca4687c79e6ea2eb5baf |
+| 2 | bcfad831, mit F26 (Merge von acc45/steuerung-archiv) | 356 s | 273ef08e8f121bfdba4737c4c68b8e3732af9be35f95ca9cf53148523db173d9 |
+
+Lauf 2 hat in `lauf.json` den Commit 9e45cb80 eingetragen, weil das Werkzeug den Kopf damals erst am Ende las. 9e45cb80
+ist ein Merge während des Laufs und ändert gegenüber bcfad831 nur Doku, Tests und Werkzeug, keinen Produktcode und
+keine Eingabe. Das Werkzeug hält Commit, Sauberkeit und Prüfsummen jetzt vor dem Start fest.
+
+Ergebnis beider Läufe: 177 Ansichten und Blätter geprüft, 137 mit Unterschieden, wie W160.
+- **Reproduzierbarkeit:** Lauf 1 und Lauf 2 sind bis auf zwei Blöcke gleich:
+  - `betriebsrat einsatz` ist die Wirkung von F26, siehe unten.
+  - `betriebsrat brauswertung` unterscheidet sich nur im Zeitstempel „Berechnet am 29.9.2026, 09:03:18“ gegenüber
+    „09:03:27“. Das ist eine Maskenlücke im Vergleich, keine Abweichung. `<ZEITSTEMPEL>` erfasst nur ISO-Zeitstempel,
+    nicht die deutsche Schreibweise. Der Block ist neu und zählt deshalb ohnehin nicht gegen die Basis.
+- **Gegen die W160-Tabelle:** In Lauf 2 sind 136 von 137 Blöcken in der Zahl ihrer −/+/~-Einträge gleich. Gezählt ist,
+  wie in der Tabelle, jeder verschiedene Eintrag einmal. Der einzige andere Block ist `betriebsrat einsatz`.
+- **Planwechsel des Seeds:** Das Log nennt sechs gesperrte Versuche (Ruhezeit unter 11 Stunden) mit „ersetzt“. Das ist
+  die Suche nach einem speicherbaren Ersatz, wie sie W160 beschreibt. Das Ergebnis ist dasselbe: Es werden dieselben
+  3 Schlüssel ausgelassen, und alle Blöcke mit den Zahlen von Schäfer, Stein und Gruber stimmen mit W160 überein. Keine
+  neue Datenabweichung.
+
+**B1 nach F26.** Im Block `betriebsrat einsatz` fehlten in W160 die Personenzeilen (−58). Lauf 2 zeigt beim
+Betriebsratscode ohne Person und ohne Einheit −141/+1. Die Tabelle ist leer, und der neue Eintrag ist der Hinweis
+„Für Ihren Zugang ist keine Einheit festgelegt, deshalb zeigt der Personaleinsatz niemanden. …“. Das ist der
+beschlossene unklare Fall aus F26 (`sichtGeltung`): Wem keine Einheit zugeordnet ist, der sieht niemanden. Vorher war
+die Tabelle stumm leer. Der Unterschied zur Basis bleibt bewusst bestehen. Die Basis zeigte hier 16 Personen, weil der
+Betriebsrat damals alle sah (vor der Positivliste 01734869). Eine neue Basis würde den Hinweis übernehmen, nicht die
+16 Personen. Mit einem personengebundenen Code zeigt der Personaleinsatz die eigene Einheit (W171, W176).
+
+### Die 18 nicht einzeln belegten Blöcke
+
+Verfahren: `node werkzeug/vergleich-bloecke.mjs --stand=<ordner>/stand.json --bloecke=<rolle:id,…>`. Das Werkzeug paart
+fehlende und neue Einträge über Leerraum, Initialen, Namensfolge und Zahlen. Für die Zeilen ohne Gegenstück zieht es eine
+Wortbilanz: Wörter, die nur auf der alten oder nur auf der neuen Seite stehen. Jedes Wort, das nur auf der alten Seite
+steht, wurde auf den Stand zurückgeführt (Quelltext, `git log -S`, Sichtregel in `server/lib/sicht.mjs`). Die Spalte „−/+“
+zählt die Zeilen ohne Gegenstück.
+
+| Block | −/+ ohne Gegenstück | Was fehlt, was neu ist | Einordnung |
+|---|---|---|---|
+| leitung abrechnung | 52 / 27 | Die Zuschlagsregeln (Felder Bezeichnung, Anlass, Prozent, Kästchen; „Entfernen“, „Regel hinzufügen“) stehen hinter „Regeln bearbeiten“. Spaltenköpfe sind nicht mehr in Großbuchstaben; „3 von 4 berücksichtigt“ ist neu | bewusst: W4 1049a914 (Verwaltung 36/38/41/42 nach Referenz) |
+| leitung antraege | 13 / 12 | „Genehmigen“, „Ablehnen“, „Mitzeichnen“ und „Stufe 1 von 2“ sind eigene Knöpfe statt Teil des Zeilenknopfs. Sie sind im Stand vorhanden. Die Kästchen haben jetzt einen Namen („Antrag von … für Sammelentscheidung auswählen“), die Rubrik „ANLIEGEN“ fehlt | bewusst: A11y 866eec67, Seitenkopf W3 79c30358 |
+| leitung aushang | 6 / 9 | Aus „aushängen bis“ wird „bis“, „Abnehmen“ heißt jetzt „Aushang „…“ abnehmen“, „Neuer Aushang“ und „Erscheint bei allen im Betrieb.“ sind neu, die Rubrik fehlt | bewusst: W4 85c23284 (Schwarzes Brett), W3 79c30358 |
+| leitung boerse | 7 / 12 | Die Namen stehen als eigene Zeile statt in „30.09. · offenes Gesuch · Name“. „Offene Gesuche/3 offen“ ist ersetzt durch „neu“ und „eingestellt …“ | bewusst: W3/W4 Kartenaufbau d25f35da (Tausch, Referenz 22) |
+| leitung handbuch | 58 / 62 | Kacheln und Liste statt Abschnittsliste, neue Kapitel (Branchenmodule, Import der Schichtdaten) | bewusst: W8 acfe7e40, W3 547c30a0; wie die BR-Stichprobe W160 |
+| leitung lage | 55 / 67 | Nur Zahlen und Tagesangaben; neu „Alle Bereiche“ und „Kein Bedarf“. Kein Wort fehlt | bewusst: W8 4abbb774 (06 Lagebild); Zahlen laufabhängig, siehe Datenabweichung unten |
+| leitung mitnahme | 26 / 22 | Die Spaltenlisten je Ausgabe (`personId · nachname · …`) und „Einzeln“ sind ersetzt durch Erklärsätze, „Alles auf einmal“ und „CSV mit Semikolon“; „0 gültig“ wird „0 von 5 aktiv“ | bewusst: W8 4abbb774, W4 fd6682fb (40 Datenmitnahme) |
+| leitung notrufe | 7 / 3 | Name, Dienst, Ort und Meldungstext stehen in einer Zeile („… · „Funkgerät fällt aus.““) statt in zwei; die Marke „HEUTE“ fehlt | bewusst: W4 85c23284 (Notrufe, Referenz 15) |
+| leitung suche›Planungsassistent | 0 / 3 | Neu „Planungsreife: nicht bereit“ und zwei Gründe. In der Basis war das Blatt leer | bewusst: WP-I6 a2ee6377, 1180a854 |
+| betriebsrat ablauf | 21 / 28 | Der Betriebsrat sieht den Ablauf jetzt aus Sicht der Beschäftigten („Jetzt dran: Laufender Betrieb“, „Dienst tun, Zeiten bestätigen …“) statt der Planerschritte mit „nicht dein Bereich“ | bewusst: W8 4abbb774 (01 Ablauf) |
+| betriebsrat lage | 138 / 31 | Es fehlen 40 Befunde „Ruhepause zu kurz — Name“ (Text und Knopf), „Offene Anträge“ und „Konten über Grenze“. Neu ist „Pausen, Tageshöchstarbeitszeit und Ausgleichszeitraum nicht bewertbar“. Die Leitung sieht alle 40 weiterhin | bewusst: Ist-Zeiten nur für die eigene Person, ec769737 und E1 07fd6b35; Anträge für den BR `WEG` (Positivliste 01734869); wie W159-Befund 1 |
+| betriebsrat notrufe | 40 / 2 | Der Verlauf der Notrufe anderer Personen fehlt, der BR sieht „Keine Notrufe“ und den Erklärsatz | bewusst: `notrufe: NUR_EIGENE` (Positivliste 01734869) |
+| betriebsrat offene | 29 / 7 | Vorschläge mit Eignung, Stundenkonto und Einsprung-Meldungen fehlen; die Schichten selbst stehen da („02.10. · Frühdienst offen“) | bewusst: `einspruenge: WEG`, `ausschreibungenOhneMeldungen`, Ist-Zeiten E1 (01734869, 07fd6b35); Darstellung W4 85c23284 |
+| betriebsrat personal | 171 / 181 | Nur „öffnen“ fehlt als Wort: Knöpfe „Name öffnen“ sind Karten mit Status und Rolle; alle Namen sind da | bewusst: W3/W4 d25f35da (Team nach Referenz 18) |
+| betriebsrat quals | 5 / 4 | „Bedarf 5 je Dienst“ wird „Bedarf je Dienst 5“, „gedeckt“, Rubrik fehlt | bewusst: W3 30158607; wie die Leitung in W160 |
+| betriebsrat start | 50 / 105 | Dienstbuch, Übergabe, „Guten Morgen“, Besetzungs- und Abwesenheitskacheln fehlen; neu sind „Dein Dienst heute“, Aushänge, Wochenkacheln | bewusst: Startseite W3 4af3b191 (Referenz 00/43); Dienstbuch und Übergaben für den BR `WEG` (01734869) |
+| betriebsrat meine›Wunschdienste | 73 / 81 | „weiter/zurück“ wird „nächster/vorheriger Monat“, Tagesnamen mit Dienst | bewusst: W103 f402c35d, W4 85c23284; wie die Leitung in W160 |
+| betreiber mandanten›Details | 5 / 5 | Das Bundesland an der Standortzeile („· NI“) fehlt, weil die Betreibersicht den Standort nur mit `id` und `name` liefert. Die Leistungszeile „Arbeitszeitprüfung“ fehlt, die Paketzeilen nennen den Pilotstatus, die Preisversion ist neu | bewusst: Betreibersicht als Positivkatalog D1 2c5ed240; Leistungsanzeige 8d4e5565; Pilot 0e5aa0bf; Preisversion 47af5619 |
+
+Ergebnis: Alle 18 sind bewusste Änderungen; die Einordnung „nicht einzeln belegt“ der Tabelle oben ist damit ersetzt. Davon gehen fünf auf Sichtregeln zurück: BR lage, notrufe, offene und start
+sowie Betreiber Details, mit den Commits 01734869, E1 07fd6b35 und D1 2c5ed240. Die übrigen 13 gehen auf die
+Designumsetzung und auf A11y zurück. Keine Folge von B1/F26: B1 betraf nur den Block `betriebsrat einsatz`. Keine
+Regression. Datenabweichungen gibt es nur bei Zahlen (siehe unten).
+
+### Datenabweichungen
+
+Die 37 Blöcke „Daten/Zahlen“ aus W160 sind in Lauf 2 unverändert. Sie gehen auf geänderte Regeln und Rechenwege zurück
+(JArbSchG d8fcf352, E-19 e913e979, Regelregister 47beb292) und auf den Ersatzplanwechsel des Seeds (WP-11 B2,
+23e2bc7f). Unter den 18 Blöcken ist nur `leitung lage` eine reine Zahlenabweichung, ohne fehlendes Wort. Fachlich ist
+jede Zahl die Folge einer dieser Ursachen oder des Demobestands zur Festzeit. Keine Zahl zeigt einen falschen Rechenweg.
+
+### Bewusste Änderungen, die eine neue Basis legitimieren würden
+
+Alle Änderungen zur Basis sind belegt, und keine ist eine Regression. Eine neue Basis aus Lauf 2 würde diese
+Änderungen festschreiben:
+
+1. **Sichtregeln:**
+   - Positivliste für Beschäftigte und Betriebsrat (01734869, 2026-10-18). Für den Betriebsrat fallen damit fremde
+     Notrufe, Anträge, Einsprünge, Dienstbuch, Übergaben und Aushänge weg.
+   - Ist-Zeiten nur für die eigene Person (ec769737, E1 07fd6b35). Für den Betriebsrat bleiben deshalb keine
+     Pausenbefunde, nur „nicht bewertbar“.
+   - Betreibersicht als Positivkatalog (D1 2c5ed240): Der Standort steht ohne Bundesland.
+   - WP-27 (914e9f0b) und P1 (348096c3): Acht BR-Ansichten sind nicht mehr erreichbar.
+2. **F26/W171, `sichtGeltung`:** Betriebsrat ohne Einheit sieht im Personaleinsatz den Hinweis statt einer stummen
+   leeren Tabelle (B1 behoben).
+3. **Prüfregeln:**
+   - JArbSchG nicht bewertbar ohne Geburtsdatum (d8fcf352);
+   - „Warnen statt sperren“ (E-19 e913e979);
+   - Regelregister und Regelkennungen (47beb292);
+   - Fachprüfungen auf dem Server (a77b14b3);
+   - Planungsreife im Planungsassistenten (WP-I6 a2ee6377, 1180a854).
+4. **Seed über den erlaubten Weg (W160, 57d11c92):** Ersatzplanwechsel statt des gesperrten Wechsels an Schäfer
+   (WP-11 B2, 23e2bc7f). Der Ruhezeitbefund an Schäfer fehlt deshalb zu Recht.
+5. **Designumsetzung W3/W4/W8/W103/W155–W157 (2026-12-03 bis 05):**
+   - Seitenkopf ohne Rubrik (79c30358);
+   - Startseiten (4af3b191);
+   - Ablauf, Lagebild, Datenmitnahme (4abbb774, fd6682fb);
+   - Notrufe, Offene Schichten, Wunschdienste, Schwarzes Brett (85c23284);
+   - Team und Tausch als Karten (d25f35da);
+   - Verwaltung und Abrechnungsdaten (1049a914);
+   - Handbuch (acfe7e40, 547c30a0);
+   - Qualifikationen (30158607);
+   - Monat als Pille (f402c35d);
+   - Belastung (b5d9afd9);
+   - Wochenansicht Telefon (acfe7e40) mit B2-Fix.
+6. **A11y:** Namen für Sammelauswahl und Eingabefelder (866eec67). Knöpfe stehen getrennt statt im Zeilenknopf.
+7. **Betreiberkonsole:**
+   - Leistungsanzeige (8d4e5565);
+   - Pilotstatus der Pakete (0e5aa0bf);
+   - Preisversion (47af5619).
+8. **Neue Ansichten:** `brauswertung`, `brmodule`, `module`, Betreiber `zweifaktor` (siehe „Einordnung“).
+
+Vor einer neuen Basis offen:
+- **Maskenlücke:** Die Maske für den deutschen Zeitstempel in `brauswertung` fehlt. Ohne sie ist die neue Basis nicht
+  laufstabil. Das ist eine Änderung an `vergleich-quelltext.mjs` mit eigenem Test.
+- **Freigabe:** Die gesonderte Freigabe nach F28 steht aus.
+
+Die alte Basis ist unverändert.
