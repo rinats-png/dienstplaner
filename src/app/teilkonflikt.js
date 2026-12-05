@@ -426,7 +426,7 @@ export function segmente(delta) {
  * @param {string} sitzung  Kennung der aktuellen Sitzung (z. B. Abdruck des Tokens), Pflicht, nie an den Server
  * @returns {{ zustand: any, rumpf: any } | { zustand: any, rumpf: null, grund: string, neuAufsetzen?: true }}
  */
-export function rumpfBauen(zustand, delta, { durch, neueKennung, sitzung }) {
+export function rumpfBauen(zustand, delta, { durch, neueKennung, sitzung, nachtrag = null }) {
   if (zustand.phase === "neuLaden") return { zustand, rumpf: null, grund: "neu-laden" };
   if (zustand.konflikte.length) return { zustand, rumpf: null, grund: "frage-offen" };
   if (Array.isArray(zustand.mischen) && zustand.mischen.length) return { zustand, rumpf: null, grund: "mischen-offen" };
@@ -439,6 +439,9 @@ export function rumpfBauen(zustand, delta, { durch, neueKennung, sitzung }) {
   const rumpf = { format: TEILWEG_FORMAT, epoche: zustand.epoche, anfrage, ...(durch ? { durch: String(durch).slice(0, 200) } : {}) };
   if (Object.keys(delta.kern).length) rumpf.kern = delta.kern;
   if (delta.zellen.length) rumpf.zellen = delta.zellen;
+  /* W196 (F31 b): Gründe des Plan-Nachtrags — nur, wenn die Oberfläche sie nach 409 ABWEICHUNG_VERGANGEN erfragt hat (das gibt
+     es nur mit CENTRIC_PLAN_NACHTRAG; sonst kennt der Server das Feld nicht). Ohne sie bleibt der Rumpf wie bisher. */
+  if (objekt(nachtrag) && Object.keys(nachtrag).length) rumpf.nachtrag = nachtrag;
   return { zustand: { ...zustand, phase: "unterwegs", unterwegs: { delta, anfrage, sitzung } }, rumpf };
 }
 
@@ -508,6 +511,8 @@ export function antwortVerarbeiten(zustand, antwort) {
     return { ergebnis: "neuAufsetzen", zustand: ohne,
       meldung: "Diese Änderung ließ sich nicht eindeutig zuordnen und wurde nicht gespeichert. Bitte neu laden — "
         + "deine Änderungen bleiben bis dahin erhalten und werden danach mit dem aktuellen Stand abgeglichen." };
+  /* W196: 409 ABWEICHUNG_VERGANGEN (Plan-Nachtrag fehlt) ist eine solche Absage, kein Versionskonflikt — die Frage nach dem
+     Grund stellt speicher.js (onNachtrag), nicht das Konfliktfenster. */
   /* Jede andere Absage (403, 409 Fachbefunde/Abschluss/Personalnummer, 413, 422, 429, 5xx): Der Server hat
      nichts geschrieben. Basis bleibt, die eigenen Änderungen bleiben ausstehend. */
   return { ergebnis: status && status < 500 && status !== 429 ? "absage" : "fehler", zustand: ohne,

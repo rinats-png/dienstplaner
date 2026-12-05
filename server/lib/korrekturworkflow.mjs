@@ -61,8 +61,9 @@ const wer = (w) => ({ personId: w && w.personId !== undefined ? w.personId : nul
  * @param {Date} jetzt
  * @param {string} id  Kennung des Antrags
  * @param {string} heute  Berliner Tag
- * @param {{selbstKlaerung?: boolean}} [opt]  W78 F4: keine andere Person darf den Antrag entscheiden (Ein-Personen-Betrieb,
- *   vom Server geprüft) — der Antrag bleibt „offen – Klärung“, bis der Betreiber ihn freigibt oder er zurückgezogen wird
+ * @param {{selbstKlaerung?: boolean, klaerungBis?: string}} [opt]  W78 F4: keine andere Person darf den Antrag entscheiden (Ein-Personen-Betrieb,
+ *   vom Server geprüft) — der Antrag bleibt „offen – Klärung“, bis der Betreiber ihn freigibt oder er zurückgezogen wird.
+ *   W193 (F12 C, nur mit Schalter vom Server gesetzt): klaerungBis — Monat, dessen Abschluss die Klärungsfrist beendet
  * @returns {{status: number, grund: string, art?: string} | {mandant: object, eintrag: object, antrag: object}}
  */
 export function antragStellen(m, von, rumpf, jetzt, id, heute, opt = {}) {
@@ -120,6 +121,7 @@ export function antragStellen(m, von, rumpf, jetzt, id, heute, opt = {}) {
     status: "offen",
     entschieden: null,
     ...(opt && opt.selbstKlaerung === true ? { selbstKlaerung: true } : {}),
+    ...(opt && opt.selbstKlaerung === true && typeof opt.klaerungBis === "string" ? { klaerungBis: opt.klaerungBis } : {}),
   };
   const eintrag = { ...stempel, antraege: [...bisher, antrag] };
   return { antrag, eintrag, mandant: { ...m, einstempeln: { ...(m.einstempeln || {}), [schluessel]: eintrag } } };
@@ -133,7 +135,7 @@ export function antragStellen(m, von, rumpf, jetzt, id, heute, opt = {}) {
  * @param {{personId: (string|number|null), name?: (string|null), rolle?: (string|null)}} durch  wer entscheidet
  * @param {Date} jetzt
  * @param {string} korrekturId  Kennung des Korrekturereignisses (nur bei „genehmigt")
- * @param {{nachWiederoeffnung?: (string|null), gleicheIdentitaet?: boolean, betreiberFreigabe?: {grund: string}}} [zusatz]  WP-16: Kennung der Wiederöffnung des Monats für das
+ * @param {{nachWiederoeffnung?: (string|null), gleicheIdentitaet?: boolean, betreiberFreigabe?: {grund: string, notweg?: string}, nachklaerung?: {grund: string}}} [zusatz]  WP-16: Kennung der Wiederöffnung des Monats für das
  *   Korrekturereignis; W67: gleicheIdentitaet — entscheidende und betroffene Person sind dieselbe (Personalnummer, vom Aufrufer geprüft);
  *   W78 F4: betreiberFreigabe — Genehmigung im Ein-Personen-Betrieb durch den Betreiber (nur vom Server gesetzt)
  * @returns {{status: number, grund: string, code?: string} | {mandant: object, eintrag: object, antrag: object, erfassung?: object, ereignis?: object, hinweise?: Array<{code: string, text: string}>}}
@@ -157,7 +159,11 @@ export function antragEntscheiden(m, r, durch, jetzt, korrekturId, zusatz = {}) 
 
   /** @type {any} */
   const entschieden = { durch: wer(durch), wann: jetzt.toISOString(), ...(begruendung ? { begruendung } : {}),
-    ...(zusatz && zusatz.betreiberFreigabe && entscheidung === "genehmigt" ? { betreiberFreigabe: { grund: String(zusatz.betreiberFreigabe.grund) } } : {}) };
+    ...(zusatz && zusatz.betreiberFreigabe && entscheidung === "genehmigt" ? { betreiberFreigabe: { grund: String(zusatz.betreiberFreigabe.grund),
+      /* W193: Notweg Datenrettung (nur mit Schalter vom Server gesetzt) */
+      ...(typeof zusatz.betreiberFreigabe.notweg === "string" ? { notweg: zusatz.betreiberFreigabe.notweg } : {}) } } : {}),
+    /* W193: nachträglicher Klärungsweg nach Fristende (nur mit Schalter vom Server gesetzt) */
+    ...(zusatz && zusatz.nachklaerung && entscheidung !== "zurueckgezogen" ? { nachklaerung: { grund: String(zusatz.nachklaerung.grund) } } : {}) };
   let basis = m;
   let erg = {};
   if (entscheidung === "genehmigt") {
@@ -167,9 +173,12 @@ export function antragEntscheiden(m, r, durch, jetzt, korrekturId, zusatz = {}) 
     if (istStand(antrag.ist) !== istStand((m.erfassung || {})[schluessel]))
       return { status: 409, grund: "Der Antrag ist überholt: Die Ist-Zeit wurde nach dem Antrag geändert. "
         + "Bitte ablehnen (mit Hinweis auf die Änderung) oder einen neuen Antrag stellen lassen." };
+    /* W193: die Nachklärung gehört an die Entscheidung, nicht an das Korrekturereignis. */
+    const zusatzK = { ...(zusatz || {}) };
+    delete zusatzK.nachklaerung;
     const k = korrekturAnhaengen(m, { personId: String(personId), datum, start: antrag.vorschlag.start, ende: antrag.vorschlag.ende,
       pause: antrag.vorschlag.pause, grund: `Antrag ${antrag.id}: ${antrag.grund}`.slice(0, KORREKTUR_GRUND_MAX) },
-    wer(durch), jetzt, korrekturId, { ...zusatz, antrag: { id: antrag.id, vonPersonId: antrag.von ? antrag.von.personId : null } });
+    wer(durch), jetzt, korrekturId, { ...zusatzK, antrag: { id: antrag.id, vonPersonId: antrag.von ? antrag.von.personId : null } });
     if ("status" in k) return k;
     basis = k.mandant;
     erg = { erfassung: k.erfassung, ereignis: k.ereignis, hinweise: k.hinweise, hinweis: k.hinweis };

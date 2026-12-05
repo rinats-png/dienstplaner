@@ -1713,6 +1713,7 @@ export function planeMonat(m, ym, grenzen = {}) {
   for (let i = 1; i <= n; i++) {
     const d = `${ym}-${pad(i)}`;
     for (const da of m.dienstarten) {
+      if (da && da.archiviert === true) continue;   // W196 (F31 a): archivierte Dienstarten nicht anbieten (wie planer.mjs)
       let schutz = 0;
       while (schutz++ < 12) {
         const b = besetzung(arbeit, d)[da.id];

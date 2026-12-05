@@ -26,6 +26,7 @@ import { lohnSchalterSetzen } from "./lib/lohn-schalter.js";
 import { RUHEZEIT_UNGUELTIG_CODE, REGEL_SPERRE_CODE, eintragFestFehler, MODUL_WIRKT_NICHT_CODE } from "./regelwerk.js";
 import { schichtmodellWirkungSetzen, schichtmodellStichtagSetzen, stichtagGueltig, schichtfolgeServerSetzen, schichtfolgeServerAktiv } from "../server/lib/fachpruefung.mjs";
 import { teilSpeichern, teilEntscheiden, sicherungInhalt, sitzungsAbdruck, ruhig as teilRuhig } from "./app/teilweg-steuerung.js";
+import { istNachtragAbsage, nachtragLage, nachtragGruende, NACHTRAG_ZELLEN_MAX } from "./lib/plan-nachtrag.js";
 
 const SCHLUESSEL = "centric:token";
 const GEMERKT = "centric:gemerkt";
@@ -917,7 +918,9 @@ export function stempelSyncEinrichten(beiQuittung) {
  * wäre die schlechteste aller Möglichkeiten.
  */
 export function schreib(bestand, { durch, onKonflikt, onFehler, onGespeichert, onFachbefunde, onServerstand, sofort,
-  onTeilLage, onTeilLokal } = {}) {
+  onTeilLage, onTeilLokal, onNachtrag } = {}) {
+  /* onNachtrag(lage): W196 — der Server verlangt für vergangene Zellen einen Plan-Nachtrag (409 ABWEICHUNG_VERGANGEN, nur mit
+     CENTRIC_PLAN_NACHTRAG); die Oberfläche fragt je Zelle nach dem Grund und ruft nachtragSenden. Kein Konflikt. */
   /* onTeilLage(zustand): Konfliktfrage oder „neu laden" auf dem Teilweg (WP-48.5); onTeilLokal(bestand): der Teilweg
      hat den lokalen Stand neu aufgesetzt, die Oberfläche übernimmt ihn. Ohne Teilweg werden beide nie gerufen. */
   if (neuLadenSperre) return Promise.resolve();   // WP-48.5: nach Sicherung als Datei, vor dem Neuladen
@@ -929,14 +932,14 @@ export function schreib(bestand, { durch, onKonflikt, onFehler, onGespeichert, o
   }
   /* Review #350: nach einem Löschlauf nichts mehr senden (ohne Teilweg nie gesetzt). */
   if (neuLadenPflicht) {
-    pflichtAufnehmen({ bestand, durch, onKonflikt, onFehler, onGespeichert, onFachbefunde, onServerstand, onTeilLage, onTeilLokal });
+    pflichtAufnehmen({ bestand, durch, onKonflikt, onFehler, onGespeichert, onFachbefunde, onServerstand, onTeilLage, onTeilLokal, onNachtrag });
     return Promise.resolve({ ok: false, gesperrt: true });
   }
   /* Review #350 M2: die Vorgabe „voll“ hängt am Auftrag; ein neuerer Auftrag, der einen wartenden ersetzt, übernimmt sie. */
   const vorgaben = vorgabenAus(offen, gescheitert && gescheitert.auftrag,
     { vollGewuenscht: vollEinmal, loeschlaufSpeichern: loeschlaufEinmal });
   vollEinmal = false; loeschlaufEinmal = false;
-  offen = { bestand, durch, onKonflikt, onFehler, onGespeichert, onFachbefunde, onServerstand, onTeilLage, onTeilLokal,
+  offen = { bestand, durch, onKonflikt, onFehler, onGespeichert, onFachbefunde, onServerstand, onTeilLage, onTeilLokal, onNachtrag,
     ...vorgaben };
   letzterBestand = bestand;
   if (uhr) clearTimeout(uhr);
@@ -991,6 +994,33 @@ export async function nochmalSchreiben() {
   return { ok: !gescheitert };
 }
 
+/* W196 (F31 b, Oberfläche): Gründe des Plan-Nachtrags je Zelle („<person>|<tag>“ → Grund). Gesetzt nur über nachtragSenden,
+   nach einer Absage 409 ABWEICHUNG_VERGANGEN (die es nur mit CENTRIC_PLAN_NACHTRAG gibt) — sonst null, und kein Rumpf trägt
+   `nachtrag` (Voll-PUT und Teilweg wie bisher). Geht mit jedem Schreibvorgang hinaus, bis der Server annimmt (200), und
+   wird beim Verwerfen mit verworfen. Im Arbeitsspeicher, nie im Bestand. */
+let planNachtrag = null;
+
+/** W196: Absage ABWEICHUNG_VERGANGEN (Voll-PUT und Teilweg): Auftrag ausstehend halten, Lage melden (onNachtrag, sonst onFehler). */
+function nachtragAbgewiesen(auftrag, daten) {
+  gescheitert = { auftrag, lage: nachtragLage(daten) };
+  const lage = { ...gescheitert.lage };
+  try { if (auftrag.onNachtrag) auftrag.onNachtrag(lage); else if (auftrag.onFehler) auftrag.onFehler(lage); } catch { /* Anzeige */ }
+}
+
+/**
+ * W196: Den abgewiesenen Auftrag mit Plan-Nachtrag erneut senden. `eingabe`: Grund je Zelle der Absage (Pflicht für jede
+ * Zelle; getrimmt, auf 200 Zeichen gekürzt). Fehlt einer, geht nichts hinaus ({ ok: false, unvollstaendig: true }).
+ * @param {Record<string, unknown>} eingabe
+ */
+export async function nachtragSenden(eingabe) {
+  if (!gescheitert || !gescheitert.lage || gescheitert.lage.art !== "nachtrag") return { ok: false, nichts: true };
+  const g = nachtragGruende(gescheitert.lage.zellen, eingabe);
+  if (!g) return { ok: false, unvollstaendig: true };
+  const zusammen = { ...(planNachtrag || {}), ...g };
+  planNachtrag = Object.fromEntries(Object.entries(zusammen).slice(-NACHTRAG_ZELLEN_MAX));
+  return nochmalSchreiben();
+}
+
 /** Der ausstehende Bestand, um ihn notfalls als Datei zu sichern. */
 export const ausstehenderBestand = () => {
   if (!gescheitert) return null;
@@ -1002,12 +1032,13 @@ export const ausstehenderBestand = () => {
 };
 
 /** Verwirft ihn — nur auf ausdrückliche Ansage. */
-export const ausstehendVerwerfen = () => { gescheitert = null; regelMelden(); };
+export const ausstehendVerwerfen = () => { gescheitert = null; planNachtrag = null; regelMelden(); };
 /** Review #354 (Auflage 3): Verwerfen vor dem Neuladen — den gescheiterten UND den wartenden Auftrag. Sonst schickte
     beforeunload eine Eingabe aus der Wartezeit noch per keepalive hinaus und der Browser fragte „Seite verlassen?",
     obwohl verworfen wurde. Ein schon laufender Vorgang bleibt unberührt. Nur auf ausdrückliche Ansage. */
 export function allesAusstehendeVerwerfen() {
   gescheitert = null;
+  planNachtrag = null;
   offen = null;
   if (uhr) { clearTimeout(uhr); uhr = null; }
   regelMelden();
@@ -1243,7 +1274,7 @@ async function teilwegSchreiben(auftrag, beimSchliessen, vollGewuenscht, abbruch
   try {
     r = await teilSpeichern(teil, {
       bestand: auftrag.bestand, neuester: () => letzterBestand, durch: auftrag.durch, sitzung: sitzungsAbdruck(token),
-      neueKennung: anfrageKennung, beimSchliessen: !!beimSchliessen, vollGewuenscht,
+      neueKennung: anfrageKennung, beimSchliessen: !!beimSchliessen, vollGewuenscht, nachtrag: planNachtrag,   // W196
       senden: async (rumpf) => {
         /* Review #350: nach einem Löschlauf geht auch aus einem laufenden Auftrag nichts mehr hinaus (wie ohne Netz). */
         if (neuLadenPflicht) return { status: null, netz: true };
@@ -1304,6 +1335,7 @@ async function teilwegSchreiben(auftrag, beimSchliessen, vollGewuenscht, abbruch
   switch (r.ergebnis) {
     case "gespeichert":
       gescheitert = null;
+      planNachtrag = null;   // W196: angenommen — der Nachtrag ist verbraucht
       /* Delta-Review #381 (9): gespeichert mit dem geprüften Merkmal — Merker erledigt. */
       if (vorSitzungsende && fuerTeil && token === fuerTeil && vorSitzungsende.fuer === fuerTeil) vorSitzungsende = null;
       if (auftrag.onGespeichert) { try { auftrag.onGespeichert(r.gesendet || auftrag.bestand); } catch { /* egal */ } }
@@ -1342,6 +1374,8 @@ async function teilwegSchreiben(auftrag, beimSchliessen, vollGewuenscht, abbruch
     else if (auftrag.onFehler) auftrag.onFehler(gescheitert.lage);
     return { weiter: false, status: 409 };
   }
+  /* W196: Plan-Nachtrag fehlt (409 ABWEICHUNG_VERGANGEN) — wie beim Voll-PUT: kein Konflikt, Auftrag bleibt ausstehend. */
+  if (istNachtragAbsage(a.status, d)) { nachtragAbgewiesen(auftrag, d); return { weiter: false, status: 409 }; }
   const f = new Error(String((d.code === "PERSONALNUMMER_DOPPELT" ? d.text : null) || d.fehler || r.meldung
     || "Speichern fehlgeschlagen."));
   if (typeof d.code === "string") /** @type {any} */ (f).code = d.code;
@@ -1385,6 +1419,7 @@ async function sitzungsendeKlaeren() {
 function vorgaengerVerwerfen() {
   etag = null;
   gescheitert = null;
+  planNachtrag = null;
   offen = null;
   if (uhr) { clearTimeout(uhr); uhr = null; }
   konfliktSperre = null;
@@ -1494,7 +1529,9 @@ async function schreibenAusfuehren(beimSchliessen) {
     const antwort = await ruf("bestand", { method: "PUT",
       ...(beimSchliessen ? { keepalive: true } : {}),
       ...(abbruch ? { signal: abbruch.signal } : {}), headers: schichtfolgeKopf(),
-      body: JSON.stringify({ bestand: hinaus, etag, durch: auftrag.durch }) });
+      /* W196: `nachtrag` nur nach einer Absage ABWEICHUNG_VERGANGEN mit erfragten Gründen; sonst der Rumpf unverändert. */
+      ...(planNachtrag ? { body: JSON.stringify({ bestand: hinaus, etag, durch: auftrag.durch, nachtrag: planNachtrag }) }
+        : { body: JSON.stringify({ bestand: hinaus, etag, durch: auftrag.durch }) }) });
     status = antwort.status;
     /* Delta-Review #381 (7): Die Antwort gehört zur Anmeldung, mit der der PUT hinausging. Gilt inzwischen eine andere,
        wird nichts daraus übernommen (kein ETag, Merker bleibt); der Auftrag bleibt ausstehend wie nach einer 401, und
@@ -1515,6 +1552,9 @@ async function schreibenAusfuehren(beimSchliessen) {
       else if (auftrag.onFehler) auftrag.onFehler(gescheitert.lage);
       return;
     }
+    /* W196 (F31 b): Plan-Nachtrag fehlt (409 ABWEICHUNG_VERGANGEN, nur mit CENTRIC_PLAN_NACHTRAG) — kein Versionskonflikt: kein
+       Konfliktfenster, keine Konfliktsperre, kein ETag aus der Absage (sie bringt keinen Bestand). */
+    if (istNachtragAbsage(status, daten)) { nachtragAbgewiesen(auftrag, daten); return; }
     /* Auflage C (Datenreview PR #130): Personalnummer schon vergeben — kein Versionskonflikt (kein Konfliktfenster),
        sondern eine Absage mit dem Text des Servers. Der ETag wird NICHT aus der Antwort übernommen
        (Review d6c92e0, Befund 1): Die Absage bringt keinen Bestand mit. Bliebe ein neuerer Stand hängen, schriebe
@@ -1556,6 +1596,7 @@ async function schreibenAusfuehren(beimSchliessen) {
     }
     etag = daten.etag;
     gescheitert = null;
+    planNachtrag = null;   // W196: angenommen — der Nachtrag ist verbraucht
     /* WP-48.5: Rückfall vom Teilweg auf den Voll-PUT gelungen — dessen Basis und Versionen sind damit veraltet. Für den
        Rest der Sitzung bleibt es beim Voll-PUT, bis die Oberfläche wieder einen gelesenen Stand übernimmt. */
     if (auftrag.teilRueckfall) { teil = null; teilRoh = null; }
@@ -2115,13 +2156,15 @@ export async function zuschlagsbasisSetzen(zuschlagsbasis) {
 /**
  * Einen Korrekturantrag entscheiden (WP-14): "genehmigt" und "abgelehnt" (Leitung, Planung;
  * Ablehnung mit Begründung) oder "zurueckgezogen" (die antragstellende Person).
+ * W193 (F12 C): `nachklaerung` — Begründung des nachträglichen Klärungswegs nach Ende der Klärungsfrist (nur dann
+ * gesendet); der Fehler trägt `code` (z. B. KLAERUNGSFRIST_ABGELAUFEN), damit die Oberfläche den Weg anbietet.
  */
-export async function korrekturEntscheiden(personId, datum, antragId, entscheidung, begruendung) {
+export async function korrekturEntscheiden(personId, datum, antragId, entscheidung, begruendung, nachklaerung) {
   const a = await fetch("/api/korrektur-entscheiden", { method: "POST", headers: kopf(),
-    body: JSON.stringify({ personId, datum, antragId, entscheidung, begruendung: begruendung || "" }) });
+    body: JSON.stringify({ personId, datum, antragId, entscheidung, begruendung: begruendung || "", ...(nachklaerung ? { nachklaerung } : {}) }) });
   let d = {};
   try { d = await a.json(); } catch { /* keine Antwort */ }
-  if (!a.ok) throw new Error(d.text || d.fehler || "Die Entscheidung ließ sich nicht speichern.");
+  if (!a.ok) throw Object.assign(new Error(d.text || d.fehler || "Die Entscheidung ließ sich nicht speichern."), d.code ? { code: d.code } : {});
   return d;
 }
 
@@ -2130,12 +2173,12 @@ export async function korrekturEntscheiden(personId, datum, antragId, entscheidu
  * mit Begründung) oder "zurueckgezogen" (die Person selbst). Antwort: antrag, eintrag (neuer Stand von
  * erfassung[Person|Tag]) und bei der Freigabe die Regelhinweise.
  */
-export async function selbstauskunftEntscheiden(personId, datum, antragId, entscheidung, begruendung) {
+export async function selbstauskunftEntscheiden(personId, datum, antragId, entscheidung, begruendung, nachklaerung) {
   const a = await fetch("/api/selbstauskunft-entscheiden", { method: "POST", headers: kopf(),
-    body: JSON.stringify({ personId, datum, antragId, entscheidung, begruendung: begruendung || "" }) });
+    body: JSON.stringify({ personId, datum, antragId, entscheidung, begruendung: begruendung || "", ...(nachklaerung ? { nachklaerung } : {}) }) });
   let d = {};
   try { d = await a.json(); } catch { /* keine Antwort */ }
-  if (!a.ok) throw new Error(d.text || d.fehler || "Die Entscheidung ließ sich nicht speichern.");
+  if (!a.ok) throw Object.assign(new Error(d.text || d.fehler || "Die Entscheidung ließ sich nicht speichern."), d.code ? { code: d.code } : {});
   return d;
 }
 

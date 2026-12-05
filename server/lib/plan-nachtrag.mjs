@@ -59,7 +59,7 @@ export function nachtragFormFehler(n) {
  * @param {any} altM gespeicherter Betrieb @param {any} neuM übermittelter Betrieb
  * @param {{ heute: string, nachtrag?: any, am?: string, von?: any, loeschlauf?: boolean }} o  loeschlauf: volle Rolle —
  *   das Löschen eines Tages jenseits der Aufbewahrungsfrist (loeschStichtag) ist Fristablauf, kein Nachtrag.
- * @returns {{ absage: { status: number, code: string, monat?: string, tag: string, grund: string } } | { eintraege: any[] }}
+ * @returns {{ absage: { status: number, code: string, monat?: string, tag: string, grund: string, zellen?: string[] } } | { eintraege: any[] }}
  */
 export function planNachtragPruefen(altM, neuM, o) {
   const leer = { eintraege: [] };
@@ -70,6 +70,10 @@ export function planNachtragPruefen(altM, neuM, o) {
   const nachtrag = objekt(o.nachtrag) ? o.nachtrag : {};
   const stich = o.loeschlauf ? loeschStichtag(altM, o.heute) : null;
   const eintraege = [];
+  /* W196 (Oberfläche): alle Zellen ohne Grund sammeln (`zellen`), damit die Oberfläche je Zelle ein Grundfeld anbietet.
+     Ein abgeschlossener Monat geht vor — dort hilft kein Grund (ohne `zellen`). */
+  const ohneGrund = [];
+  let ersterOhne = null;
   const schluessel = [...new Set([...Object.keys(a), ...Object.keys(n)])].sort();
   for (const k of schluessel) {
     const tag = k.split("|")[1] || "";
@@ -82,11 +86,18 @@ export function planNachtragPruefen(altM, neuM, o) {
       return { absage: { status: 409, code: ABWEICHUNG_VERGANGEN, monat: tag.slice(0, 7), tag,
         grund: `Der Dienstplan vom ${tag} gehört zu einem abgeschlossenen Monat. Er ändert sich nur über die Korrekturrevision der Leitung.` } };
     const g = hat(nachtrag, k) && typeof nachtrag[k] === "string" ? nachtrag[k].trim().slice(0, NACHTRAG_GRUND_MAX) : "";
-    if (!g)
-      return { absage: { status: 409, code: ABWEICHUNG_VERGANGEN, tag,
-        grund: `Der Dienstplan vom ${tag} liegt in der Vergangenheit. Eine Änderung braucht einen Plan-Nachtrag mit Grund.` } };
+    if (!g) {
+      if (ersterOhne === null) ersterOhne = tag;
+      if (k.length <= 120 && ohneGrund.length < NACHTRAG_ZELLEN_MAX) ohneGrund.push(k);   // längere Schlüssel nimmt der Nachtrag nicht an
+      continue;
+    }
     eintraege.push({ am: o.am || new Date().toISOString(), von: o.von === undefined || o.von === null ? null : String(o.von).slice(0, 40),
       k: k.slice(0, 120), alt: kurz(alt), neu: kurz(neu), grund: g });
+  }
+  if (ersterOhne !== null) {
+    const tag = ersterOhne;
+    return { absage: { status: 409, code: ABWEICHUNG_VERGANGEN, tag, zellen: ohneGrund,
+      grund: `Der Dienstplan vom ${tag} liegt in der Vergangenheit. Eine Änderung braucht einen Plan-Nachtrag mit Grund.` } };
   }
   return { eintraege };
 }
