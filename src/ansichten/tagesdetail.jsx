@@ -18,6 +18,10 @@ import { KLAERUNG_HINWEIS } from "../../server/lib/klaerung.mjs";
 
 
 /* ============================== TAGESDETAIL ============================== */
+/* W197 (H1): Der Ziehen-Satz gilt nur mit Planungsrecht; rein lesende Rollen (Betriebsrat) lesen, wer Einteilungen ändert. */
+export const ZIEHEN_TEXT = "Personen lassen sich zwischen den Spalten und auf die Reiter oben ziehen — oder wie bisher antippen.";
+export const NUR_ANSICHT_TEXT = "Nur zur Ansicht. Einteilungen ändert die Planung.";
+
 export function Tagesdetail({ sitz, datum, onClose, akt }) {
   const m = sitz.mandant;
   const [tab, setTab] = useState(m.dienstarten[0].id);
@@ -84,7 +88,7 @@ export function Tagesdetail({ sitz, datum, onClose, akt }) {
         </div>)}
 
       <div style={{ fontSize: 12.5, color: C.dimmer, marginBottom: 12, lineHeight: 1.5 }}>
-        Personen lassen sich zwischen den Spalten und auf die Reiter oben ziehen — oder wie bisher antippen.
+        {darf(sitz, "plan.edit.unit") ? ZIEHEN_TEXT : NUR_ANSICHT_TEXT}
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 22 }}>
         {[["Eingeteilt", e.personen, true], ["Verfügbar", frei, false]].map(([titel, liste, drin]) => (
