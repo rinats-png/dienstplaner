@@ -245,6 +245,10 @@ export function planeVorschlag(m, ym, opt = {}) {
   const nTage = dim_(y, mo - 1);
   const tage = []; for (let i = 1; i <= nTage; i++) tage.push(`${ym}-${pad(i)}`);
   const P = Math.max(1, m.personen.length);
+  /* W196 (F31 a): Archivierte Dienstarten bietet der Planer nicht an — er füllt sie nicht und führt sie nicht als offene
+     Stelle (sonst scheiterte der Vorschlag erst bei der Übernahme an der Schutzdurchsetzung, 409 DIENSTART_ARCHIVIERT).
+     Nachschlagen (bestehende Einteilungen) bleibt über m.dienstarten. */
+  const angeboten = m.dienstarten.filter((x) => !(x && x.archiviert === true));
 
   /* Aufwand: anmelden VOR der Arbeit. `reserve(n)`: die Nachprüfung eines Stands mit n eigenen Einteilungen (je Einteilung eine
      Einsatzprüfung mit der Besetzung des Tags) und die Besetzung aller Tage. */
@@ -366,7 +370,7 @@ export function planeVorschlag(m, ym, opt = {}) {
     if (bloecke) {
       const lueckeAm = (d, da) => { if (!leisten(P, eigene.size)) return false; const b = besetzung(stand, d)[da.id]; return b.diff < 0 || b.qualFehlt; };
       /* Nachtblöcke: zusammenhängende Tage mit Lücke im selben Nachtdienst, höchstens blockTage lang. */
-      for (const da of m.dienstarten.filter((x) => nachtAnteil(x, m.einstellungen) >= nachtschwelle(m.einstellungen))) {
+      for (const da of angeboten.filter((x) => nachtAnteil(x, m.einstellungen) >= nachtschwelle(m.einstellungen))) {
         let lauf = [];
         const schliessen = () => { while (lauf.length > 1) { const teil = lauf.splice(0, PLANER_GRENZE.blockTage); if (teil.length > 1) fuellen(teil[0], da, teil.slice(1), "nachtblock"); } lauf = []; };
         for (const d of tage) { if (lueckeAm(d, da)) lauf.push(d); else schliessen(); }
@@ -377,11 +381,11 @@ export function planeVorschlag(m, ym, opt = {}) {
         if (dow(d) !== 5) continue;
         const so = addDays(d, 1);
         if (so.slice(0, 7) !== ym) continue;
-        for (const da of m.dienstarten) if (lueckeAm(d, da) && lueckeAm(so, da)) fuellen(d, da, [so], "wochenendblock");
+        for (const da of angeboten) if (lueckeAm(d, da) && lueckeAm(so, da)) fuellen(d, da, [so], "wochenendblock");
       }
     }
     /* Einzeltage: Tag für Tag, Dienst für Dienst (ohne Blöcke genau planeMonat). */
-    for (const d of tage) for (const da of m.dienstarten) fuellen(d, da, null, "einzel");
+    for (const d of tage) for (const da of angeboten) fuellen(d, da, null, "einzel");
     return { stand, eigene, jeP, gekappt };
   };
 
@@ -398,7 +402,7 @@ export function planeVorschlag(m, ym, opt = {}) {
     for (const d of tage) {
       const bes = besetzung(r.stand, d);
       luecke += tagesLuecke(bes);
-      for (const da of m.dienstarten) {
+      for (const da of angeboten) {
         const b = bes[da.id];
         if (b.diff < 0 || b.qualFehlt) {
           const g = r.gekappt.get(`${d}|${da.id}`);
@@ -423,7 +427,7 @@ export function planeVorschlag(m, ym, opt = {}) {
     const offeneStellen = () => {
       /* aus den Besetzungen des Aufbaus (gleicher Stand: Speicher, keine neue Arbeit) bzw. nach jedem Zug der zwei geänderten Tage */
       const l = [];
-      for (const d of tage) { const bes = besetzung(stand, d); for (const da of m.dienstarten) { const b = bes[da.id]; if (b.diff < 0 || b.qualFehlt) l.push({ d, da }); } }
+      for (const d of tage) { const bes = besetzung(stand, d); for (const da of angeboten) { const b = bes[da.id]; if (b.diff < 0 || b.qualFehlt) l.push({ d, da }); } }
       return l;
     };
     if (!leisten(nTage * P, eigene.size)) return { stand, eigene, jeP, gekappt: r0.gekappt, behalten };
@@ -470,7 +474,7 @@ export function planeVorschlag(m, ym, opt = {}) {
         if (q) eigene.set(`${q.id}|${E.datum}`, { personId: q.id, datum: E.datum, dienstId: daE.id, art: "verbessert" });
         behalten++;
         offenL = offenL.filter((x) => x.d !== S.d && x.d !== E.datum);
-        for (const d of [S.d, E.datum]) { const bes = besetzung(stand, d); for (const da of m.dienstarten) { const b = bes[da.id]; if (b.diff < 0 || b.qualFehlt) offenL.push({ d, da }); } }
+        for (const d of [S.d, E.datum]) { const bes = besetzung(stand, d); for (const da of angeboten) { const b = bes[da.id]; if (b.diff < 0 || b.qualFehlt) offenL.push({ d, da }); } }
         offenL.sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : m.dienstarten.indexOf(a.da) - m.dienstarten.indexOf(b.da)));
       } else zurueck(s1);
     }
