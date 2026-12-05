@@ -13,6 +13,8 @@
    - Zugriff: eine unlesbare Scherbe außerhalb des Fensters stört den Segmentweg nicht; der volle Weg bricht ab (503).
    - Fail-closed: Schalter nur bei genau „true“; stempelTeile null → voller Weg, trotzdem 200.
    - Rennen: Stempel und PUT gleichzeitig — kein stiller Verlust.
+   - W138: geteilter Dienst (zwei Stempelpaare, Modul geteilterdienst) in beiden Wegen gleich; laufende Korrektur →
+     voller Weg (stempelTeile nicht aufgerufen), Ergebnis gleich; Betriebshandbuch-Zeile mit allen Spalten.
 
    Feste Zeitbasis: nur Date gefälscht.
    ========================================================================== */
@@ -71,7 +73,45 @@ function betrieb(id, pre) {
     personen: [person(`${pre}l1`, "leitung"), person(`${pre}a1`), person(`${pre}a2`)],
     abweichungen, abwesenheiten: [], erfassung, einstempeln, anfragen: [], nachrichten: [], monatsabschluss: {} };
 }
+/** W138: Betrieb mit wirkendem Modul geteilterdienst und geplantem geteiltem Dienst (06–10 und 15–19 Uhr). */
+function geteiltBetrieb(id, pre) {
+  const b = betrieb(id, pre);
+  b.pakete = ["klinik"];
+  b.einstellungen = { ...b.einstellungen, branchenmodule: { geteilterdienst: { an: true } } };
+  b.dienstarten = [...b.dienstarten, { id: "G", name: "Geteilt", start: "06:00", ende: "10:00", zweiterAbschnitt: { start: "15:00", ende: "19:00" } }];
+  for (const t of ["2026-11-12", "2026-11-30", "2026-12-01"]) b.abweichungen[`${pre}a1|${t}`] = "G";
+  return b;
+}
 const raumAnlegen = (raum) => B.bestandSchreiben(laden(), raum, { version: 9, mandanten: [betrieb("m1", ""), betrieb("m2", "b")] }, { durch: "Pruefung" });
+const raumGeteilt = (raum) => B.bestandSchreiben(laden(), raum, { version: 9, mandanten: [geteiltBetrieb("m1", ""), betrieb("m2", "b")] }, { durch: "Pruefung" });
+/** W138: Betrieb mit laufender Korrektur eines Vormonats (hatLaufendeKorrektur) → der Segmentweg fällt auf den vollen Weg zurück. */
+const raumKorrektur = (raum) => {
+  const m = betrieb("m1", "");
+  m.monatsabschluss = { "2026-09": { korrektur: { offen: true, anlass: "fehler", grund: "Prüfung des Rückfalls (W138)" } } };
+  return B.bestandSchreiben(laden(), raum, { version: 9, mandanten: [m, betrieb("m2", "b")] }, { durch: "Pruefung" });
+};
+/** W138: dieselben Schritte im vollen Weg und segmentweise; Status, Antwort, Kern, Scherben, Bestand gleich; Vermerk passt. */
+async function gleicheFolge(voll, teil, schritte, { segmentweg = true } = {}) {
+  for (const [i, [iso, wer, bau, erwartet]] of schritte.entries()) {
+    zeit(iso);
+    const r0 = bau();
+    schalter(undefined);
+    const av = await anfrage("stempeln", { token: await token(voll, wer), rumpf: r0 });
+    schalter("true");
+    const vorher = globalThis.__w136teile || 0;
+    const at = await anfrage("stempeln", { token: await token(teil, wer), rumpf: r0 });
+    schalter(undefined);
+    if (!segmentweg) expect(globalThis.__w136teile || 0, `Schritt ${i}: Rückfall, kein Segmentweg`).toBe(vorher);
+    expect(av.status, `Schritt ${i}: ${av.roh}`).toBe(erwartet);
+    expect(at.status, `Schritt ${i}: ${at.roh}`).toBe(av.status);
+    expect(ohneInhaber(at.roh), `Schritt ${i}`).toBe(ohneInhaber(av.roh));
+    const [pv, pt] = [await platte(voll), await platte(teil)];
+    expect(pt.kern, `Schritt ${i}: Kern`).toBe(pv.kern);
+    expect(pt.scherben, `Schritt ${i}: Scherben`).toBe(pv.scherben);
+    expect(norm((await B.bestandLesen(laden(), teil)).bestand), `Schritt ${i}: Bestand`).toBe(norm((await B.bestandLesen(laden(), voll)).bestand));
+    await vermerkPasst(teil);
+  }
+}
 const token = async (raum, person, rolle = "mitarbeiter") =>
   (await sitzungAnlegen({ bestand: raum, name: `V ${person}`, rolle, person, betrieb: 0, mandantId: "m1", einheit: rolle === "leitung" ? null : "e1" },
     24 * 3600 * 1000)).token;
@@ -218,6 +258,57 @@ describe("Gleichwertigkeit: voller Weg und segmentweise ergeben dieselbe Platte"
     const e = await stempelnAls(r, "a2", "2026-12-01T21:00:00Z", () => rumpf("ende", 34, "2026-12-01T21:00:00Z"));
     expect(e.status).toBe(200);
     expect(e.hinweise.map((h) => h.code)).toContain("RUHEZEIT");
+  });
+});
+
+describe("W138: geteilter Dienst in beiden Wegen gleich", { timeout: 240000 }, () => {
+  it("zwei Stempelpaare (auch über die Monatsgrenze 30.11./01.12.), drittes Paar abgewiesen: Platte gleich", async () => {
+    const voll = "w138gvoll", teil = "w138gteil";
+    await raumGeteilt(voll); await raumGeteilt(teil);
+    globalThis.__w136teile = 0;
+    const S2 = [];
+    let n = 200;
+    for (const tag of ["2026-11-12", "2026-11-30", "2026-12-01"]) {
+      for (const [art, uhr] of [["start", "05:00"], ["ende", "09:00"], ["start", "14:00"], ["ende", "18:00"]]) {
+        const iso = `${tag}T${uhr}:00Z`;
+        const id = ++n;
+        S2.push([iso, "a1", () => rumpf(art, id, iso), 200]);
+      }
+      const iso = `${tag}T18:30:00Z`, id = ++n;
+      S2.push([iso, "a1", () => rumpf("start", id, iso), 409]);          // drittes Paar: schon ausgestempelt
+    }
+    await gleicheFolge(voll, teil, S2);
+    expect(globalThis.__w136teile, "der Segmentweg wurde genommen").toBeGreaterThanOrEqual(12);
+    const m = (await B.bestandLesen(laden(), teil)).bestand.mandanten[0];
+    for (const tag of ["2026-11-12", "2026-11-30", "2026-12-01"]) {
+      expect(m.einstempeln[`a1|${tag}`], tag).toMatchObject({ start: "06:00", ende: "10:00", abschnitt2: { start: "15:00", ende: "19:00" } });
+      expect(m.erfassung[`a1|${tag}`], tag).toMatchObject({ zweiterAbschnitt: { start: "15:00", ende: "19:00" } });
+    }
+  });
+});
+
+describe("W138: Rückfall bei laufender Korrektur", { timeout: 120000 }, () => {
+  it("laufende Korrektur: voller Weg (stempelTeile nicht aufgerufen), Ergebnis gleich dem vollen Weg", async () => {
+    const voll = "w138kvoll", teil = "w138kteil";
+    await raumKorrektur(voll); await raumKorrektur(teil);
+    globalThis.__w136teile = 0;
+    await gleicheFolge(voll, teil, [
+      ["2026-11-12T05:00:00Z", "a1", () => rumpf("start", 301, "2026-11-12T05:00:00Z"), 200],
+      ["2026-11-12T13:00:00Z", "a1", () => rumpf("ende", 302, "2026-11-12T13:00:00Z"), 200],
+    ], { segmentweg: false });
+    expect(globalThis.__w136teile).toBe(0);
+    expect((await B.bestandLesen(laden(), teil)).bestand.mandanten[0].einstempeln["a1|2026-11-12"]).toMatchObject({ start: "06:00", ende: "14:00" });
+  });
+});
+
+describe("W138: Betriebshandbuch", () => {
+  it("Zeile CENTRIC_STEMPEL_SEGMENTWEISE trägt Vorgabe „aus“ und „ja (auskommentiert)“ wie die Nachbarzeilen", async () => {
+    const { readFileSync } = await import("node:fs");
+    const zeile = readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), "..", "docs/BETRIEBSHANDBUCH.md"), "utf8")
+      .split("\n").find((z) => z.startsWith("| `CENTRIC_STEMPEL_SEGMENTWEISE` |"));
+    expect(zeile).toBeTruthy();
+    expect(zeile.trimEnd()).toMatch(/\| aus \| ja \(auskommentiert\) \|$/);
+    expect(zeile.split("|").length).toBe("| a | b | c | d |".split("|").length);
   });
 });
 

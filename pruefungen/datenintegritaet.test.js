@@ -39,15 +39,25 @@ import path from "node:path";
 
 const haken = { vorher: null, treffen: null, aufrufe: 0 };
 
+/* W138: derselbe Eingriff auch vor dem Segmentschreiber (teileSchreiben), den /api/stempeln mit
+   CENTRIC_STEMPEL_SEGMENTWEISE=true nimmt; die Datei läuft so ein zweites Mal mit Schalter an
+   (pruefungen/w138-datenintegritaet-schalter-an.test.js). */
 vi.mock("../server/lib/bestand.mjs", async (original) => {
   const echt = await original();
+  const eingriff = async (store, raum) => {
+    haken.aufrufe += 1;
+    const f = haken.vorher;
+    if (f) await f(echt, store, raum);
+    if (haken.treffen) await haken.treffen();
+  };
   return { ...echt,
     bestandSchreiben: async (store, raum, bestand, opt) => {
-      haken.aufrufe += 1;
-      const f = haken.vorher;
-      if (f) await f(echt, store, raum);
-      if (haken.treffen) await haken.treffen();
+      await eingriff(store, raum);
       return echt.bestandSchreiben(store, raum, bestand, opt);
+    },
+    teileSchreiben: async (store, raum, teile, opt) => {
+      await eingriff(store, raum);
+      return echt.teileSchreiben(store, raum, teile, opt);
     } };
 });
 
