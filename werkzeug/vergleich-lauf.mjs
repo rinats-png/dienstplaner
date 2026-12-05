@@ -78,7 +78,7 @@ async function main() {
     const t0 = Date.now();
     const code = await new Promise((res) => {
       const k = starte("vergleich", process.execPath, befehl, { CENTRIC_BASIS: `http://localhost:${VITE}`, CENTRIC_ADMIN: GEHEIM });
-      k.on("exit", (c) => res(c));
+      k.on("close", (c) => res(c));   // „close“, nicht „exit“: erst wenn die Ausgabe ganz gelesen ist
     });
     const kopf = execFileSync("git", ["rev-parse", "HEAD"], { cwd: WURZEL }).toString().trim();
     const sauber = execFileSync("git", ["status", "--porcelain"], { cwd: WURZEL }).toString().trim() === "";
