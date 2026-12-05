@@ -2242,7 +2242,7 @@ async function behandeln(req, context, ctx) {
             const personenSE = new Map(((altSE && Array.isArray(altSE.personen)) ? altSE.personen : []).filter((p) => p && typeof p === "object").map((p) => [String(p.id), p]));
             const eigenSE = (pid) => (ichSE !== null ? gleicheIdentitaet(altSE || gesendet, ichSE, pid)
               : entscheidetKorrekturen(personenSE.get(String(pid)), stempelO.heute));
-            const ws = await inHaeppchen(selbstErfassungWiderspruchSchritte(altSE, gesendet, eigenSE, { heute: stempelO.heute }));
+            const ws = await inHaeppchen(selbstErfassungWiderspruchSchritte(altSE, gesendet, eigenSE, { heute: stempelO.heute, unveraendert: stempelO.unveraendert }));
             if (ws) {
               const tagSE = typeof ws.schluessel === "string" ? (ws.schluessel.split("|")[1] || "") : "";
               await protokoll("schreiben", ks, "abgewiesen", `Ist-Zeit in eigener Sache: ${SELBSTKORREKTUR}`, { ...wer, tag: tagSE });
@@ -2253,7 +2253,7 @@ async function behandeln(req, context, ctx) {
             /* W78 F4 Nacharbeit (Opus 1): die Ist-Zeit von Leitung/Planung ändert über das Speichern nur, wer selbst alt genug ist. */
             if (ichSE !== null) {
               const wn = await inHaeppchen(selbstErfassungWiderspruchSchritte(altSE, gesendet,
-                (pid) => entscheidetKorrekturen(personenSE.get(String(pid)), stempelO.heute), { heute: stempelO.heute }));
+                (pid) => entscheidetKorrekturen(personenSE.get(String(pid)), stempelO.heute), { heute: stempelO.heute, unveraendert: stempelO.unveraendert }));
               if (wn && !(await sitzungEntscheidetAlt(store, altSE || gesendet, s, s0))) {
                 const tagN = typeof wn.schluessel === "string" ? (wn.schluessel.split("|")[1] || "") : "";
                 await protokoll("schreiben", ks, "abgewiesen", `Ist-Zeit: ${ENTSCHEIDENDE_NEU}`, { ...wer, tag: tagN });

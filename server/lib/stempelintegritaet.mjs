@@ -161,7 +161,7 @@ function bekannteIstStaende(gespeichertE, stempel) {
  * eigene Person ist, entscheidet der Aufrufer (`eigen`, mit Zweitidentität über die Personalnummer). Unverändert
  * mitgeschickte Einträge und vom Datenschutzlauf gelöschte (Frist abgelaufen) sind kein Widerspruch.
  * @param {object|null} altM gespeicherter Betrieb @param {object} neuM übermittelter Betrieb
- * @param {(personId: string) => boolean} eigen @param {{heute?: string, loeschlauf?: boolean}} [o]
+ * @param {(personId: string) => boolean} eigen @param {{heute?: string, loeschlauf?: boolean, unveraendert?: Set<string>}} [o]
  * @returns {null | {grund: string, schluessel: string}}
  */
 export function selbstErfassungWiderspruch(altM, neuM, eigen, o = {}) {
@@ -187,6 +187,21 @@ export function* selbstErfassungWiderspruchSchritte(altM, neuM, eigen, o = {}) {
       if (stich && tagVon(k) && tagVon(k) < stich) continue;
     }
     return { grund: SELBSTKORREKTUR_TEXT, schluessel: k };
+  }
+  /* W204 (Opus R9, MITTEL): Weglassen ist Löschen — gespeicherte Einträge der eigenen Person, die im Voll-PUT fehlen, obwohl
+     der Monat seit dem Stand der Übermittlung unverändert ist (wie stempelWiderspruch, weggelassenErkennbar). Abgelaufene
+     (Datenschutzlauf) bleiben ausgenommen. */
+  if (o.unveraendert && altM) {
+    const ksA = Object.keys(altE);
+    for (let i = 0; i < ksA.length; i++) {
+      if ((i & MASKE) === MASKE) yield;
+      const k = ksA[i];
+      if (k in nE || altE[k] === null || altE[k] === undefined) continue;
+      const tag = tagVon(k);
+      if (!tag || (stich && tag < stich) || !o.unveraendert.has(`${altM.id}::${tag.slice(0, 7)}`)) continue;
+      if (!eigen(String(k).split("|")[0])) continue;
+      return { grund: SELBSTKORREKTUR_TEXT, schluessel: k };
+    }
   }
   return null;
 }
