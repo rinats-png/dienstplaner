@@ -32,6 +32,7 @@ import { MODUL_OBERFLAECHEN } from "../src/module/index.js";
 import { BRANCHENMODULE } from "../server/lib/branchenmodule.mjs";
 import { V4_RADIEN } from "../src/v4/tokens.js";
 import { ohneW2E3Nachtrag, W2_E3_KERN_STUECKE, W2_E3_KERN_ZEILEN } from "./w2-e3-nachtrag.mjs";
+import { ohneW205 } from "./w205-nachtrag.mjs";
 import { ROLLEN, PRUEF_LISTE, betriebMitDaten, sitzungFuerOberflaeche, darfRolle } from "./hilfen/modulabnahme.mjs";
 import { regelStufe, stufenIn, ladeBasisFixture, abgleichMitFixture, gitGegenprobe, fixtureBefunde, sha256, SCHNITTE }
   from "./v4-radiusstufen.mjs";
@@ -39,7 +40,8 @@ import { regelStufe, stufenIn, ladeBasisFixture, abgleichMitFixture, gitGegenpro
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 /* E-3 (Betreiberentscheidung 2026-12-03, w2-e3-nachtrag.mjs): Die Einstellungsmaske der betrieblichen Grenzen in kern.jsx
    wird vor jedem Vergleich mit der Basis exakt zurückgerechnet — nur sie; fehlt sie oder steht sie anders da, wirft der Nachtrag. */
-const lies = (d) => ohneW2E3Nachtrag(d, readFileSync(path.join(WURZEL, d), "utf8").replace(/\r\n/g, "\n"));
+/* W205 (P2-34 HI-1, w205-nachtrag.mjs): eindeutiger Key in pflegequal.jsx, vor dem Vergleich zurückgerechnet. */
+const lies = (d) => ohneW2E3Nachtrag(d, ohneW205(d, readFileSync(path.join(WURZEL, d), "utf8").replace(/\r\n/g, "\n")));
 /** Inline-Stile der E-3-Maske (für den Zähler des Inventars, das die Dateien selbst liest). */
 const E3_INLINE = W2_E3_KERN_STUECKE.reduce((n, [neu, alt]) => n + (neu.match(/style=\{\{/g) || []).length - (alt.match(/style=\{\{/g) || []).length, 0);
 

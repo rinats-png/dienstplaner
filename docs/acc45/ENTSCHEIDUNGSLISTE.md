@@ -166,7 +166,7 @@ Betreiberhinweise zu WP-48 (Nachtrag b, 2026-11-18):
 | P2-31 | C | Empfehlung B (Entwurfstage für Beschäftigte weglassen); gebaut A, nur bei Planwirkung AN. |
 | P2-32 | C (Produkt, Konfliktverhalten im Pilot) | Vorschlag (keine Entscheidung): A (Tourzustand aus dem Kern lösen) als Ziel; B (Teilweg einschalten) nur nach dessen Freigabe. Bis dahin Verhalten wie gebaut. |
 | P2-33 | C (Fachfrage, Vorschlag) | Vorschlag (keine Entscheidung): Liste belassen, fachlich bestätigen lassen; ausdrückliche Einordnung je Qualifikation in der Oberfläche vor dem Statuswechsel aus „geplant“ (Folgepaket). |
-| P2-34 | B (technisch) | Folgeaufträge A-1, A-2, H-1 vor dem Statuswechsel; nicht release-blockierend; keine Betreiberentscheidung außer P2-33. Nachtrag 2026-11-23: AU-3 erledigt; HI-1 offen (Datei gepinnt); AU-1/AU-2 analysiert, Vorschlag C (nur dokumentieren). |
+| P2-34 | B (technisch) | Folgeaufträge A-1, A-2, H-1 vor dem Statuswechsel; nicht release-blockierend; keine Betreiberentscheidung außer P2-33. Nachtrag 2026-11-23: AU-3 erledigt; HI-1 erledigt in W205 (Nachtrag `pruefungen/w205-nachtrag.mjs`); AU-1/AU-2 analysiert, Vorschlag C (nur dokumentieren). |
 | P2-35 | C (Design) | Vorschlag (keine Entscheidung): `hyphens: auto` streichen; `overflow-wrap: break-word` genügt für WCAG 1.4.10. |
 | P2-36 | C (Design) | Vorschlag (keine Entscheidung): Zielgröße 40 px für die Schublade prüfen; WCAG 2.5.8 (24 px) ist bestanden. |
 | P2-37 | C (Betrieb, `deploy/*`) | Vorschlag (keine Entscheidung): Server-Zeittexte mit ausdrücklicher Zone (PR #487); `TZ=Europe/Berlin` nur mit Betreiberfreigabe. Prozesszone nicht live geprüft. |

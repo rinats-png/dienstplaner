@@ -17,6 +17,7 @@ import { abschliessen } from "../server/lib/monatsabschluss.mjs";
 import { raeumen } from "../server/lib/standortloeschung.mjs";
 import { Monatsabschluss } from "../src/ansichten/monatsabschluss.jsx";
 import { W185_DATEI, W185_BASIS, ohneW185Loeschung } from "./w185-nachtrag.mjs";
+import { ohneW205 } from "./w205-nachtrag.mjs";
 
 const JETZT = new Date("2026-11-05T09:00:00.000Z");
 const HEUTE = "2027-02-15";
@@ -70,7 +71,7 @@ describe("W185: Anzeige des Verlaufsereignisses `loeschung`", () => {
   it("Nachtrag: die Rückrechnung ergibt die gepinnte Datei vor W185 byte-gleich", () => {
     const jetzt = readFileSync(new URL(`../${W185_DATEI}`, import.meta.url), "utf8");
     const basis = execFileSync("git", ["show", `${W185_BASIS}:${W185_DATEI}`], { encoding: "utf8" });
-    expect(ohneW185Loeschung(W185_DATEI, jetzt)).toBe(basis);
+    expect(ohneW185Loeschung(W185_DATEI, ohneW205(W185_DATEI, jetzt))).toBe(basis);   // W205 davor zurückgerechnet
     expect(ohneW185Loeschung("src/anders.jsx", "x")).toBe("x");
   });
 });

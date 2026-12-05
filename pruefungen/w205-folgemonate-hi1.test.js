@@ -1,0 +1,59 @@
+/* ==========================================================================
+   W205 Punkt 3:
+   (a) A-5 „veraltete Folgemonate kennzeichnen“: Bisher sah die Leitung „Kontostand veraltet“ nur im jeweiligen Monat.
+       Jetzt steht in jedem Monat eine Übersicht ALLER gekennzeichneten Folgemonate (server/lib/monatsabschluss.mjs
+       veralteteFolgemonate, vom Server gesetzt). Eigene Komponente, kein neuer Inline-Stil in der gepinnten Datei.
+   (b) P2-34 HI-1 (Review #491): doppelter React-Key in src/module/pflegequal.jsx (ein Niveau mit beiden Hinweisarten).
+   Beide gepinnten Dateien ändern sich nur über den Nachtrag pruefungen/w205-nachtrag.mjs (Rückrechnung byte-gleich).
+   ========================================================================== */
+import { describe, it, expect } from "vitest";
+import { createElement as h } from "react";
+import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { renderToStaticMarkup } from "react-dom/server";
+import { VeralteteFolgemonate } from "../src/komponenten/veraltete-folgemonate.jsx";
+import { W205_BASIS, W205_DATEIEN, ohneW205 } from "./w205-nachtrag.mjs";
+
+const mit = (ma) => ({ id: "m1", monatsabschluss: ma });
+
+describe("W205 (a) Übersicht veralteter Folgemonate", () => {
+  it("F1 alle gekennzeichneten Monate aufsteigend, mit dem korrigierten Monat; ohne Kennzeichnung nichts", () => {
+    const m = mit({
+      "2026-11": { abgeschlossen: true, kontoVeraltet: [{ durch: "2026-09", revision: 2 }] },
+      "2026-10": { abgeschlossen: true, kontoVeraltet: [{ durch: "2026-09", revision: 2 }] },
+      "2026-12": { abgeschlossen: true },
+    });
+    const x = renderToStaticMarkup(h(VeralteteFolgemonate, { m }));
+    expect(x).toContain('data-vermerk="veraltete-folgemonate"');
+    expect(x.indexOf("Oktober 2026")).toBeGreaterThan(-1);
+    expect(x.indexOf("Oktober 2026")).toBeLessThan(x.indexOf("November 2026"));
+    expect(x).toContain("September 2026");
+    expect(x).not.toContain("Dezember 2026");
+    expect(renderToStaticMarkup(h(VeralteteFolgemonate, { m: mit({ "2026-12": { abgeschlossen: true } }) }))).toBe("");
+    expect(renderToStaticMarkup(h(VeralteteFolgemonate, { m: {} }))).toBe("");
+  });
+  it("F2 eingebunden in der Monatsansicht; Datei hat keinen neuen Inline-Stil", () => {
+    const q = readFileSync(new URL("../src/ansichten/monatsabschluss.jsx", import.meta.url), "utf8");
+    expect(q.split("<VeralteteFolgemonate m={m} />").length).toBe(2);
+    const k = readFileSync(new URL("../src/komponenten/veraltete-folgemonate.jsx", import.meta.url), "utf8");
+    expect(k).not.toMatch(/style=\{\{/);
+  });
+});
+
+describe("W205 (b) HI-1: eindeutige Keys der Hinweise", () => {
+  it("H1 pflegequal.jsx: Key aus Niveau und Art", () => {
+    const q = readFileSync(new URL("../src/module/pflegequal.jsx", import.meta.url), "utf8");
+    expect(q).toContain('key={`${x.niveau}-${x.art || "fehl"}`}');
+  });
+});
+
+describe("W205 Nachtrag: Rückrechnung ergibt die Basis byte-gleich", () => {
+  it("N1 je Datei", () => {
+    for (const d of W205_DATEIEN) {
+      const jetzt = readFileSync(new URL(`../${d}`, import.meta.url), "utf8");
+      const basis = execFileSync("git", ["show", `${W205_BASIS}:${d}`], { encoding: "utf8" });
+      expect(ohneW205(d, jetzt), d).toBe(basis);
+    }
+    expect(ohneW205("src/anders.jsx", "x")).toBe("x");
+  });
+});
