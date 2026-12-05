@@ -689,6 +689,9 @@ if ((process.env.CENTRIC_AUFRAEUMEN || "an").trim().toLowerCase() !== "aus") {
         + `${d.sicherungenFaellig} Sicherungen fällig (Vorschau), ${d.sicherungenAelterHoechstalter} Sicherungen älter als 90 Tage `
         + `(${d.sicherungenAelterHoechstalterBehalten} davon behalten), `
         + `${d.feeddatenGeloescht} alte Kalender-Termine entfernt (${d.feeddatenFaellig} fällig), ${d.fehler.length} Fehler`);
+      /* W200 (A-8): der Nachweis nennt die Regel — welche heute vorläufig sind (Kennungen im Vermerk `regelnStand`). Eigene
+         Zeile: die Zeile davor endet auf „N Fehler“ (Migrationsprobe W-8, deploy/sicherung/ci/migrationsprobe-staging.mjs). */
+      if (!d.uebersprungen) console.log(`Datenschutzlauf: Regeln vorläufig: ${d.regelnVorlaeufig.join(", ") || "keine"}`);
     } catch (e) {
       console.error("Datenschutzlauf fehlgeschlagen:", e && e.message ? e.message : e);
     }

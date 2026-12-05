@@ -8,6 +8,7 @@ import { MON, heute } from "../lib/datum.js";
 import { zahl } from "../lib/format.js";
 import { Sprung } from "../ui/leisten.jsx";
 import { pruefen } from "../lib/fachlogik.js";
+import { kleingruppeK, kleingruppeEingabe, KLEINGRUPPE_K, KLEINGRUPPE_K_MAX } from "../../server/lib/kleingruppe.mjs";
 
 
 export const REGELFELDER = [
@@ -57,6 +58,31 @@ export function RuhezeitFeld({ label, wert, setze }) {
     </div>);
 }
 
+/* W200 (Entscheidung 03.12.2026 A-6): „Mindestgruppe 5 als technischer Schutzwert (nicht als gesetzliche Grenze
+   bezeichnen), je Betrieb erhöhbar“. Dieselbe Regel wie die Schreibprüfung (kleingruppe.mjs); eine ungültige Eingabe wird
+   nicht übernommen, sondern am Feld erklärt. Leer: Vorgabe 5. Wirksam zeigt den Wert, mit dem gerechnet wird. */
+export function MindestgruppeFeld({ wert, setze }) {
+  const [roh, setRoh] = useState(wert === undefined || wert === null ? "" : String(wert));
+  const fehlerId = useId();
+  const fehler = kleingruppeEingabe(roh).fehler;
+  const wirksam = kleingruppeK({ einstellungen: { kleingruppeK: wert } });
+  return (
+    <div>
+      <Field label="Mindestgruppe für Auswertungen (Personen)"
+        hint={`Technischer Schutzwert: Gruppen unter dieser Größe werden in Auswertungen nicht einzeln gezeigt. Vorgabe ${KLEINGRUPPE_K}; je Betrieb nur erhöhen (bis ${KLEINGRUPPE_K_MAX}). Wirksam: ${wirksam}.`}>
+        <Inp type="number" step="1" min={KLEINGRUPPE_K} max={KLEINGRUPPE_K_MAX} value={roh} placeholder={String(KLEINGRUPPE_K)}
+          aria-invalid={fehler ? "true" : undefined} aria-describedby={fehler ? fehlerId : undefined}
+          onChange={(e) => {
+            const r = e.target.value;
+            setRoh(r);
+            const ein = kleingruppeEingabe(r);
+            if (!ein.fehler) setze(ein.wert);
+          }} />
+      </Field>
+      {fehler && <div id={fehlerId}><Feldfehler text={`${fehler} Nicht übernommen.`} /></div>}
+    </div>);
+}
+
 export function Regelwerk({ m, akt }) {
   const ym = heute().slice(0, 7);
   const [y, mo] = ym.split("-").map(Number);
@@ -98,6 +124,7 @@ export function Regelwerk({ m, akt }) {
           : <Field key={k} label={l || `Gleichzeitige Urlaube je ${m.einheitLabel}`}>
             <Inp type="number" step="0.5" value={m.einstellungen[k]}
               onChange={(e) => akt.setzeEinstellung(k, Number(e.target.value))} /></Field>))}
+        <MindestgruppeFeld wert={m.einstellungen.kleingruppeK} setze={(v) => akt.setzeEinstellung("kleingruppeK", v)} />
 
         <div style={{ borderTop: `1px solid ${C.lineSoft}`, paddingTop: 16, marginTop: 2 }}>
           <Lab style={{ marginBottom: 9 }}>Was das für {MON[mo - 1]} bedeutet</Lab>

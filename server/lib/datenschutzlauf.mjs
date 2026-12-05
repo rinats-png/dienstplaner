@@ -61,7 +61,7 @@ import { bereichsprotokollAnonymePseudonymisieren } from "./modulschreibwege.mjs
 import { bestandLesenStreng, bestandSchreiben, unterRaumsperre } from "./bestand.mjs";
 import { kontingent, sicherungAnlegen, betriebsSicherung, VORLAUF_DURCH, VORLAUF_TAGE } from "./sicherungen.mjs";
 import { protokoll, spurAufraeumen } from "./schutz.mjs";
-import { LOESCHREGELN, loeschtRegel, gesperrteArten, vorlaeufigeRegeln } from "./loeschregeln.mjs";
+import { LOESCHREGELN, loeschtRegel, gesperrteArten, vorlaeufigeRegeln, regelStatus } from "./loeschregeln.mjs";
 import { heuteBerlin } from "./zeiterfassung.mjs";
 import { altlinksBereinigen } from "./kalender-altlinks.mjs";
 import { bestaetigungEntfernen } from "./mailbestaetigung.mjs";
@@ -165,6 +165,9 @@ export async function datenschutzLauf(store, { jetzt = new Date(), spur = true, 
     feeddatenGeloescht: 0, feeddatenFaellig: 0, abbilderGeloescht: 0, abbilderFaellig: 0, fehler: [],
     /* S-8: Regeln, die heute vorläufig sind; je Betrieb, was an ihnen hängt und deshalb bleibt. */
     regelnVorlaeufig: vorlaeufigeRegeln(regeln, heuteBerlin(jetzt)), zurueckgehalten: [], sicherungenZurueckgehalten: 0,
+    /* W200 (A-8 „Nachweis … Regel“): je Regel der Tafel Name, Kennung und Status an diesem Tag — keine Personendaten. */
+    regelnStand: Object.entries(regeln || {}).map(([name, r]) => ({ name, regelId: r && r.regelId ? String(r.regelId) : null,
+      status: regelStatus(r, heuteBerlin(jetzt)) })),
     feeddatenZurueckgehalten: 0, abbilderZurueckgehalten: 0,
     /* W87 F16: gesperrte Kalender-Altlinks 90 Tage nach dem Stichtag (kalender-altlinks.mjs). */
     kalenderAltlinksBereinigt: 0, kalenderAltlinksFaellig: 0, kalenderAltlinksZurueckgehalten: 0 };
@@ -215,6 +218,8 @@ async function lauf(store, { jetzt, spur, modus, vermerk, regeln }) {
             }
             if (plan.moduldatenZurueckgehalten || plan.modulprotokollZurueckgehalten)
               vermerk.zurueckgehalten.push({ raum, betrieb: m.id, moduldaten: plan.moduldatenZurueckgehalten, modulprotokoll: plan.modulprotokollZurueckgehalten });
+            /* W200 (A-8): Übergaben und Dienstbuch an der vorläufigen Regel AUFB-UEBERGABE-01 — nur die Zahl. */
+            if (plan.uebergabenZurueckgehalten) vermerk.zurueckgehalten.push({ raum, betrieb: m.id, uebergaben: plan.uebergabenZurueckgehalten });
             if (plan.gesamt === 0) { mandanten.push(m); continue; }
             if (!loeschen) {
               const text = berichtstext(plan);

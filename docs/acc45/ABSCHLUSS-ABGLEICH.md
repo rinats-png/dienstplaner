@@ -1,84 +1,101 @@
 # Abgleich der Abschlussentscheidung vom 03.12.2026 mit dem Code (Lückenliste)
 
-Grundlage: `docs/acc45/ENTSCHEIDUNG-ABSCHLUSS-2026-12-03.md`, Abschnitte 1 bis 9 (A-1 bis A-9), Code-Stand acc45 `c5803e6d`.
-Bearbeiter: W8, nur Dokumentation, kein Produktcode. Jede Zeile wurde am Code nachgelesen (Datei:Zeile). Stichproben
-habe ich zusätzlich selbst geprüft. Status: **umgesetzt**, **teilweise** oder **fehlt**. „Was fehlt“ nennt nur, was zur
-Entscheidung noch fehlt. Schwerpunkt: A-5 bis A-8 und A-3 (P2-24 bis P2-31).
+Grundlage ist `docs/acc45/ENTSCHEIDUNG-ABSCHLUSS-2026-12-03.md`, Abschnitte 1 bis 9 (A-1 bis A-9).
+
+**Nachgeführt am 05.12.2026 (W200)** gegen den Code-Stand acc45 `c2f6508e`. Die erste Fassung stammt von W8 und bezog sich auf Stand `c5803e6d` (03.12.2026). Jede Zeile wurde am heutigen Code nachgelesen; Belege stehen als Datei:Zeile. Zeilen, deren Status sich seit dem 03.12. geändert hat, tragen den Zusatz **(neu)**.
+
+Status:
+- **umgesetzt**
+- **umgesetzt (dunkel)**: gebaut, aber Schalter aus bzw. globaler Notaus
+- **teilweise**
+- **fehlt**
+
+„Was fehlt“ nennt nur, was zur Entscheidung noch fehlt. „Einschalten“ ist kein Fehlen im Code. Es bleibt eine Betreiberentscheidung bzw. Abnahme.
 
 ## Überblick
 
-| Abschnitt | umgesetzt | teilweise | fehlt | Wichtigste Lücke |
-|---|---|---|---|---|
-| A-1 Kontowiederherstellung | 5 | 1 | 0 | Verfahren für Betriebe mit nur einer freigabeberechtigten Leitung |
-| A-2 Wachbuch-Nachträge | 2 | 1 | 1 | Weg der Leitung mit Pflichtbegründung für ältere Nachträge; Schalter steht aus (heute 1 Tag) |
-| A-3 Schichtmodelle (ohne P2-Tabelle) | 4 | 4 | 6 | Wirkung je Betrieb (Schalter global), Versionierung, Restore mit Schutz, P2-29/30/31 |
-| A-4 P18 | 2 | 2 | 1 | Aktivierung je Betrieb mit dokumentierter Mitbestimmung |
-| A-5 Lohnexport | 1 | 7 | 4 | Lohnart 1200 wählbar, Zuschlagsbasis, Storno/Neubuchung, eigene Aufbewahrung, Website-Texte |
-| A-6 Arbeitnehmervertretungen | 1 | 5 | 1 | „Pausierung bei der Leitung verlangen“, BR/PR/MAV unterscheiden |
-| A-7 Arbeitszeitrecht | 2 | 5 | 2 | Tarifbindung, R-1 bis R-10 als Fälle, Ausnahmemodell |
-| A-8 Aufbewahrung | 4 | 8 | 3 | Frist je Eintragsart, Übergaben, Lohnunterlagen, Freigabeweg der Regeln |
-| A-9 Kontaktformular | 2 | 1 | 0 | Pflichtfelder je Anliegen weichen vom Wortlaut ab |
+| Abschnitt | umgesetzt (davon dunkel) | teilweise | fehlt | Wichtigste Lücke | Stand 03.12. (u/t/f) |
+|---|---|---|---|---|---|
+| A-1 Kontowiederherstellung | 6 (1) | 0 | 0 | Liste der Benennungen für die Leitung (E7-W); Nachweisdokument E7-1 | 5/1/0 |
+| A-2 Wachbuch-Nachträge | 4 | 0 | 0 | – | 2/1/1 |
+| A-3 Schichtmodelle (ohne P2-Tabelle) | 11 (6) | 2 | 1 | P2-29 B (fremde Modellzuordnungen, Nebenkanal) – W48 | 4/4/6 |
+| A-4 P18 | 3 (1) | 2 | 0 | Mitteilung an Personen nur mit freien Tagen; Freigabe des Mitwirkungshinweises | 2/2/1 |
+| A-5 Lohnexport | 12 (8) | 0 | 0 | Alles gebaut. Offen sind nur das Einschalten und die Rechtsprüfung AUFB-LOHN-01 | 1/7/4 |
+| A-6 Arbeitnehmervertretungen | 2 | 5 | 0 | BR/PR/MAV in Rolle und Texten (Eingabefeld Mindestgruppe: W200) | 1/5/1 |
+| A-7 Arbeitszeitrecht | 2 | 5 | 2 | Tarifbindung (R-6); R-1 bis R-10 als Fälle | 2/5/2 |
+| A-8 Aufbewahrung | 6 | 8 | 1 | Laufzeitregister der Regelfreigaben; Frist der Übergaben bestätigen | 4/8/3 |
+| A-9 Kontaktformular | 3 | 0 | 0 | – | 2/1/0 |
 
-**Sofort wirksame Widersprüche** (heute live oder bei jedem Einschalten wirksam):
-1. **A-5, Website.** Sie bewirbt Lohnprogramm-Kompatibilität ohne echten Import (`website/build.py:920-921`, `:1527-1529`, `:138`). Der Lohnexport ist an (`server/lib/monatsabschluss.mjs:86`, `LOHNEXPORT_AN = true`).
-2. **A-5/A-8, Aufbewahrung.** Lohnunterlagen laufen mit der Plandatenfrist ab (`server/lib/aufbewahrung.mjs:117`, `:310-322`). Eine eigene Regel fehlt.
-3. **A-3, Planwirkung.** Der Schalter ist global (`server/lib/schalter.mjs:140`, `:159-172`). 01.02.2027 nur für Prüfbetrieb A ist nicht einstellbar: Wer die Wirkung einschaltet, schaltet sie für alle Betriebe ein.
-4. **A-4, P18.** Einschalten nur global (`server/lib/entwurfsmodell.mjs:29`). Eine Aktivierung je Betrieb mit Mitbestimmungsnachweis fehlt.
+### Sofort wirksame Widersprüche vom 03.12.: alle erledigt
+
+1. **A-5, Website: erledigt.** Die Aussagen „Lohnprogramm“, „ein Klick zur Lohnbuchhaltung“ und „Schnittstellen“ stehen nicht mehr in der Quelle. Heute steht dort:
+   - `website/build.py:1094-1098`: „CSV im DATEV-nahen Format … Den Import in Ihre Lohnsoftware prüfen wir mit dem Pilotbetrieb“;
+   - `:1768-1773` (FAQ): „kein amtliches DATEV-Importformat“.
+
+   Die Auslieferung der Website ist Sache des Betreibers.
+2. **A-5/A-8, Aufbewahrung: erledigt.** Lohnunterlagen sind eine eigene Klasse und laufen nicht mehr mit der Plandatenfrist ab (`server/lib/aufbewahrung.mjs:46-55`, `:99-135`, `:436-456`).
+   - Die Regel `AUFB-LOHN-01` (`:103`) ist `vorlaeufig`. Bis zur Bestätigung liefert `lohnStichtag` den Wert `null` (`:130-135`). Freeze-Schlüssel und Revisionszeilen von Lohnmonaten bleiben also erhalten, gelöscht wird nichts.
+   - Exportnachweis und Prüfsummen werden nie gelöscht (`:54-55`).
+   - Rest: Die Aufzählung der Regel `plandaten` in `server/lib/loeschregeln.mjs:38` nannte noch „eingefrorenes Ist und Lohnzeilen“. Das ist in W200 berichtigt (siehe A-8).
+3. **A-3, Planwirkung: erledigt.** Es gibt eine Erlaubnisliste je Betrieb, `CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE` (`server/lib/schalter.mjs:274-308`), fail-closed: Ohne Eintrag wirkt in keinem Betrieb etwas. „01.02.2027 nur Prüfbetrieb A“ ist damit einstellbar.
+4. **A-4, P18: erledigt (dunkel).** Die Aktivierung je Betrieb mit strukturiertem Mitbestimmungsnachweis ist gebaut (`server/lib/entwurfsmodell-aktivierung.mjs:1-24`). Der globale Notaus `ENTWURFSMODELL_AN = false` (`server/lib/entwurfsmodell.mjs:29`) bleibt.
+
+Ebenfalls erledigt ist `src/ansichten/lohnausgabe.jsx`. Der Satz „sie lassen sich je Betrieb anpassen“ erscheint nur noch mit dem Lohnarten-Editor (`:114`, `lohnSchalter("lohnartenEditor")`). Die DATEV-Aussage „zwei Formate … Kopfsatz“ ist aus der Oberfläche entfernt (`:111`). Ein entsprechender Code-Kommentar steht noch in `src/lib/fachlogik.js:3575-3576`; er ist nicht sichtbar.
 
 ## A-1 Kontowiederherstellung (E-7)
 
 | Punkt | Status | Beleg | Was fehlt |
 |---|---|---|---|
-| G-1 3 Eröffnungen je Zugang/Stunde, steigend bis 24 h, auch erfolgreiche, fail-closed | umgesetzt | `server/lib/schutz.mjs:476-481`; `server/lib/kontowiederherstellung-zugang.mjs:168`, `:256-260` | – |
-| G-2 3 je Herkunft/Stunde | umgesetzt | `schutz.mjs:477`; `kontowiederherstellung-zugang.mjs:34-36` | Gezielte Pilot-Anpassung nicht vorbereitet (nur bei nachgewiesenen Fehlsperren gefordert) |
-| G-3 ohne bestätigten Weg nur persönliche Prüfung/Rückruf, serverseitig | umgesetzt | `server/lib/kontowiederherstellung.mjs:339-344` | – |
-| E7-1 Restore macht widerrufene Faktoren/Codes nie wieder gültig | umgesetzt (technisch) | `server/lib/kontowiderrufbuch.mjs:1-30`, `:74-86`; `server/lib/verlustbuch.mjs:15` | Nachweis „6 Schritte auf isolierter Kopie“ ist ein Ablauf, im Code nicht prüfbar; Nachweisdokument fehlt |
-| E7-W 24 h, 15 min, zwei Freigebende mit frischem Faktor, keine Selbstfreigabe | teilweise | `kontowiederherstellung.mjs:70-83`, `:182-190`, `:312-338` | Gesondertes Verfahren für Betriebe mit nur einer freigabeberechtigten Leitung |
-| E7-A Schalter `CENTRIC_KONTOWIEDERHERSTELLUNG` | umgesetzt | `kontowiederherstellung-zugang.mjs:59`, `:188`; `server/funktionen/einrichten.mjs:394-398` | – |
+| G-1 3 Eröffnungen je Zugang/Stunde, steigend bis 24 h, auch erfolgreiche, fail-closed | umgesetzt | `server/lib/schutz.mjs:519-524`; `server/lib/kontowiederherstellung-zugang.mjs:277`, `:334` | – |
+| G-2 3 je Herkunft/Stunde | umgesetzt | `schutz.mjs:524`; `kontowiederherstellung-zugang.mjs:334`, `:414`, `:471` | Pilot-Anpassung nicht vorbereitet. Gefordert ist sie nur bei nachgewiesenen Fehlsperren. |
+| G-3 ohne bestätigten Weg nur persönliche Prüfung oder Rückruf, serverseitig | umgesetzt | `server/lib/kontowiederherstellung.mjs:375-389`, `:460-465` | – |
+| E7-1 Restore macht widerrufene Faktoren/Codes nie wieder gültig | umgesetzt (technisch) | `server/lib/kontowiderrufbuch.mjs:1-34`; `server/lib/verlustbuch.mjs:11-18` | Nachweisdokument „6 Schritte auf isolierter Kopie“. Bisher gibt es nur die Betreiberaufgabe (`docs/acc45/BETREIBERAUFGABEN.md:278`). |
+| E7-W Verfahren bei nur einer freigabeberechtigten Leitung | **umgesetzt (dunkel) (neu)** | `server/lib/kontowiederherstellung-vertretung.mjs:1-60`: Benennung, verifizierter Rückruf, Gegenzeichnung, 72 h, Widerspruch. `server/funktionen/vertretung.mjs`; Schalter `CENTRIC_KONTOWIEDERHERSTELLUNG_VERTRETUNG` (`schalter.mjs:487-499`, aus) | Liste der Benennungen für die Leitung (`docs/acc45/E7-W-EINE-LEITUNG-ENTWURF.md:136`) |
+| E7-A Schalter `CENTRIC_KONTOWIEDERHERSTELLUNG` | umgesetzt | `kontowiederherstellung-zugang.mjs:58-66`; `server/funktionen/einrichten.mjs:409` | – |
 
-Hinweis: `server/lib/kontowiederherstellung-zugang.mjs` gilt für `grep` als Binärdatei; Suchen dort mit `grep -a`.
+Hinweis: `server/lib/kontowiederherstellung-zugang.mjs` gilt für `grep` als Binärdatei; dort mit `grep -a` suchen.
 
 ## A-2 Wachbuch-Nachträge
 
 | Punkt | Status | Beleg | Was fehlt |
 |---|---|---|---|
-| Beschäftigte bis 7 Kalendertage | teilweise | `server/lib/schalter.mjs:174-190` (`CENTRIC_WACHBUCH_NACHTRAG_ALT`, aus; Tage 2–31, Vorgabe 7); `server/lib/modul-wachbuchweg.mjs:132-138` | Schalter aus, heute gilt 1 Tag. 7 ist nur die Vorgabe, nicht fest. Die Frist gilt für alle Rollen gleich. |
-| Ältere Nachträge nur Leitung mit Pflichtbegründung | fehlt | `modul-wachbuchweg.mjs:59`, `:115-138` | Leitungsweg nach Fristablauf und Begründungsfeld |
-| Keine Nachträge zu Nachträgen | umgesetzt | `server/lib/modul-wachbuch.mjs:80` | – |
-| Keine Rückdatierung, Ursprung unverändert, Zeit und Autor vom Server | umgesetzt | `modul-wachbuch.mjs:81`; `modul-wachbuchweg.mjs:124`, `:159` | – |
+| Beschäftigte bis 7 Kalendertage | **umgesetzt (neu)** | `server/lib/modul-wachbuch.mjs:119-130` (`WACHBUCH_NACHTRAG_FRIST_TAGE = 7`, fest, ohne Schalter), `:140-153`; `server/lib/modul-wachbuchweg.mjs:30-33`, `:131` | – (der frühere Schalter `CENTRIC_WACHBUCH_NACHTRAG_ALT` ist entfallen) |
+| Ältere Nachträge nur Leitung mit Pflichtbegründung | **umgesetzt (neu)** | `modul-wachbuch.mjs:124-126` (Begründung 20–500 Zeichen, nur `leitung`), `:154-159`; `modul-wachbuchweg.mjs:62`, `:131`, `:136`, `:163` | – |
+| Keine Nachträge zu Nachträgen | umgesetzt | `modul-wachbuch.mjs:83` | – |
+| Keine Rückdatierung, Ursprung unverändert, Zeit und Autor vom Server | umgesetzt | `modul-wachbuch.mjs:84`, `:146`; `modul-wachbuchweg.mjs:121-123`, `:159` | – |
 
 ## A-3 Schichtmodelle und Wirkungsstichtage (präzisiert E-9)
 
 | Punkt | Status | Beleg | Was fehlt |
 |---|---|---|---|
-| Stichtag je Betrieb | teilweise | `server/lib/schalter.mjs:140`, `:159-172`; `server/lib/schichtmodell-sperre.mjs:5-19`, `:50-57`, `:70-90` | `CENTRIC_SCHICHTMODELL_WIRKUNG` und `…_AB` sind global. Je Betrieb wird nur der Beginn abgeleitet und festgeschrieben (`schichtmodellWirkungAb`). Es fehlt ein Stichtag oder eine Freigabe, die der Betreiber je Betrieb setzt. |
-| frühestens 01.01.2027 | umgesetzt | `schalter.mjs:157`, `:161` | – |
-| nur Monatserster eines nicht abgeschlossenen, nicht freigegebenen Monats | umgesetzt | `schalter.mjs:161`; `server/lib/fachpruefung.mjs:264-291` | – |
-| nichts rückwirkend | umgesetzt | `server/lib/schichtzuordnung.mjs:209-222`; `fachpruefung.mjs:244-249` | – |
-| Vorprüfung je Betrieb | teilweise | `werkzeug/schichtmodell-wirkungsbeginn.mjs:1-24`, `:133` | Nur als Werkzeug auf einer Datenkopie für den ganzen Bestand, kein Vorprüfweg je Betrieb |
-| Stichtag dokumentiert | teilweise | `server/funktionen/einrichten.mjs:449-457`; `schichtmodell-sperre.mjs:98-107` | In `/einrichten` sichtbar; es fehlt ein Nachweis des Festschreibens (wer, wann, Grundlage) |
-| 01.02.2027 nur Prüfbetrieb A | fehlt | `schalter.mjs:140`, `:165`; `schichtmodell-sperre.mjs:70-90` | Erlaubnisliste je Betrieb, fail-closed. **Vorbedingung für das Einschalten.** |
-| Versionierte Fassungen mit Gültigkeitsbeginn, Historie bleibt | fehlt | `schichtzuordnung.mjs:12`, `:209-213`, `:241` | Fassungsliste mit `gueltigAb`. Heute überschreibt eine Änderung die Definition, bei einem laufenden Modell gibt es 403 `RUECKWIRKEND`. |
-| Restore erhält geschützte Zuordnungen | fehlt | `schichtzuordnung.mjs:505-536`; `server/funktionen/daten.mjs:4084-4089`, `:4129-4130` | Variante B (geschützte Abschnitte aus dem jetzigen Stand übernehmen); heute gibt es nur Bericht und Protokoll |
-| Außergewöhnliche Datenrettung über dokumentierten Weg | fehlt | `daten.mjs:4084-4086` | Eigener Ausnahmeweg (Leitung, Grund, Protokoll) |
-| Selbstauskunft mit Zuordnungen und Modelldefinitionen | umgesetzt | `server/lib/auskunft.mjs:143-168`, `:278-279` | – |
-| Keine Offenlegung unveröffentlichter Entwürfe | umgesetzt (W71, P2-31 B; geprüft W201) | `schichtfolge-teilrollen.mjs` `schichtfolgeFuerSicht` (`istEntwurfstag` für `mitarbeiter`); Test `imp6-teilrollen` E1–E3 | – |
+| Stichtag je Betrieb | **umgesetzt (dunkel) (neu)** | `server/lib/schalter.mjs:274-308` (`CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE`, `<raum>/<betrieb>=JJJJ-MM-01`, fail-closed); `server/lib/schichtmodell-sperre.mjs:36-40`, `:83-94`, `:107-130` | – |
+| frühestens 01.01.2027 | umgesetzt | `schalter.mjs:257-261`, `:297` | – |
+| nur Monatserster eines nicht abgeschlossenen, nicht freigegebenen Monats | umgesetzt | `schalter.mjs:261`, `:297`; `server/lib/fachpruefung.mjs:274-306` | – |
+| nichts rückwirkend | umgesetzt | `server/lib/schichtzuordnung.mjs:203-219` | – |
+| Vorprüfung je Betrieb | **umgesetzt (neu)** | `schichtmodell-sperre.mjs:42-43`, `:157`, `:202`; `server/funktionen/einrichten.mjs:511-524` (`/einrichten/wirkungsvorpruefung`) | – |
+| Stichtag dokumentiert (wer, wann, Grundlage) | **umgesetzt (neu)** | `schichtmodell-sperre.mjs:29-34`, `:54-67` (`schichtmodellWirkungNachweis`), `:130`, `:197`; `einrichten.mjs:507` | – |
+| 01.02.2027 nur Prüfbetrieb A | **umgesetzt (dunkel) (neu)** | `schalter.mjs:278-285` (Erlaubnisliste, ohne Eintrag kein Betrieb); `schichtmodell-sperre.mjs:36-40` | Nur der Betreiber-Eintrag für Betrieb A beim Einschalten |
+| Versionierte Fassungen mit Gültigkeitsbeginn, Historie bleibt | **teilweise (neu)** | Server: `server/lib/schichtmodell-kern.mjs:147-160` (`schichtmodellFassungen`); `schichtzuordnung.mjs:289-320`, `:377-380` | Keine Oberfläche zum Pflegen der Fassungen. Zu klären, ob A-3 sie verlangt. |
+| Restore erhält geschützte Zuordnungen | **umgesetzt (dunkel) (neu)** | `schichtzuordnung.mjs:655-700`, `:793`; `server/funktionen/daten.mjs:5535-5558` (409 statt stiller Änderung) | – |
+| Außergewöhnliche Datenrettung über dokumentierten Weg | **teilweise (neu)** | `einrichten.mjs:530-555` (`/einrichten/datenrettung`: frischer zweiter Faktor, Grund 20–300 Zeichen, Protokoll); `server/lib/sicherungen.mjs:77-109` (eine Stunde, einmalig); Antrag aus dem Betrieb `daten.mjs:4370-4400` | Freigegeben wird durch Betreiber bzw. Verwalter, nicht durch die Leitung (Wortlaut „Leitung, Grund, Protokoll“). Zu bestätigen. |
+| Selbstauskunft mit Zuordnungen und Modelldefinitionen | umgesetzt | `server/lib/auskunft.mjs:143-168`, `:318` | Fassungen sind nicht in der Auskunft. Zu klären, ob A-3 das verlangt. |
+| Keine Offenlegung unveröffentlichter Entwürfe | **umgesetzt (dunkel) (neu)** | `server/lib/schichtfolge-teilrollen.mjs:61-65`, `:77`, `:89` (`istEntwurfstag`; Commit `3806dac5`) | – |
 | Keine Offenlegung fremder Modellzuordnungen | umgesetzt (W201, P2-29 B, nur bei Planwirkung) | `schichtfolge-teilrollen.mjs` `schichtfolgeFuerSicht` (alle Personen der Sicht, kein `null` als Zuordnungsmarke), `aenderungAusserhalbFenster` + `daten.mjs` (403 `AUSSERHALB_SICHTFENSTER`); Test `w201-p2-29-teilrollen` | Restkanal: Regeln über mehrere Tage am Fensterrand rechnen weiter mit dem wahren Plan (Ruhezeit am ersten Fenstertag −60 gegen −61 und am letzten +90 gegen +91, Ausgleichszeiträume über den Rand); vor AN mit dem Datenschutzbeauftragten (offen). Schreibsperre außerhalb des Fensters ist Folgerung, nicht Wortlaut von B: Betreiberbestätigung offen (ENTSCHEIDUNGSLISTE P2-29) |
-| Unklare Zuordnung → neutraler Klärungsfall | umgesetzt (W71 P6 (7), P2-30 B; geprüft W201) | `einsatz.mjs` (`schichtmodellLageTeilrolle`), `schichtfolgeFuerSicht` (`{ l: "k" }`, `{ l: "u" }`); Test `w71-p6-lage-teilrollen` L1–L4 | – |
+| Unklare Zuordnung → neutraler Klärungsfall | **umgesetzt (dunkel) (neu)** | `server/lib/engine/einsatz.mjs:432-438`; `schichtfolge-teilrollen.mjs:92-94` (Lage-Art `k`/`u`; Commit `c21af0e8`) | – |
 
 | P2 | Status | Beleg | Was fehlt |
 |---|---|---|---|
-| P2-24 (a) Pflege hinter Schalter | umgesetzt | `schalter.mjs:101`; `src/lib/schichtmodell-schalter.js:2` | – |
-| P2-24 (b) Versionierung | fehlt | `schichtzuordnung.mjs:12`, `:209-213` | Fassungen mit Gültigkeitsbeginn (oben) |
+| P2-24 (a) Pflege hinter Schalter | umgesetzt | `schalter.mjs:201-213`; `src/lib/schichtmodell-schalter.js` | – |
+| P2-24 (b) Versionierung | **teilweise (neu)** | `schichtmodell-kern.mjs:147-160`; `schichtzuordnung.mjs:289-320` | Oberfläche (siehe oben) |
 | P2-25 Selbstauskunft | umgesetzt | `auskunft.mjs:143-168` | – |
-| P2-26 Wiederherstellen | teilweise | `schichtzuordnung.mjs:519`; `daten.mjs:4087` | Variante B und Ausnahmeweg |
-| P2-27 Stichtag | umgesetzt, aber global | `schalter.mjs:159-172`; `schichtmodell-sperre.mjs` | Je Betrieb (oben) |
-| P2-28 Teilzeit/Urlaubskonto | umgesetzt | `fachpruefung.mjs:319-329`; `src/lib/fachlogik.js:1880` | – |
+| P2-26 Wiederherstellen | **umgesetzt (dunkel) (neu)** | `schichtzuordnung.mjs:655-700`; `daten.mjs:5535-5558`; `einrichten.mjs:530-555` | – |
+| P2-27 Stichtag | **umgesetzt, je Betrieb (neu)** | `schalter.mjs:240-308`; `schichtmodell-sperre.mjs:83-130` | – |
+| P2-28 Teilzeit/Urlaubskonto | umgesetzt | `fachpruefung.mjs:342-394`; `src/lib/fachlogik.js:1903` | – |
 | P2-29 „eigene Zuordnung“ an Teilrollen | umgesetzt (W201, B) | `schichtfolge-teilrollen.mjs`, `daten.mjs`; Test `w201-p2-29-teilrollen` | Restkanal am Fensterrand (oben); DSB vor AN; Betreiberbestätigung der Schreibsperre |
-| P2-30 Ersatzvorschlag Teilrollen | umgesetzt (W71 P6 (7), B) | `einsatz.mjs`, `fachpruefung.mjs` `schichtmodellLageTeilrolle`; Test `w71-p6-lage-teilrollen` | – |
-| P2-31 Entwurfstage | umgesetzt (W71, B) | `schichtfolge-teilrollen.mjs` (`istEntwurfstag`); Test `imp6-teilrollen` E1–E3 | – |
+| P2-30 Ersatzvorschlag Teilrollen | **umgesetzt (dunkel) (neu)** | `schichtfolge-teilrollen.mjs:92-94`; `einsatz.mjs:432-438` | – |
+| P2-31 Entwurfstage | **umgesetzt (dunkel) (neu)** | `schichtfolge-teilrollen.mjs:61-65`, `:89` | – |
 
-P2-29 bis P2-31 wirken nur bei eingeschalteter Planwirkung. Sie müssen aber vor dem Einschalten gebaut sein.
+P2-29 bis P2-31 wirken nur bei eingeschalteter Planwirkung, müssen aber vor dem Einschalten gebaut sein. Hinweis: `docs/acc45/W71-TEILWEISE.md:20` führt P6 (4) noch als offen; es ist mit W83 (`63904618`) gebaut.
 
 **W201 (05.12.2026):** P2-30 B und P2-31 B waren seit W71 gebaut (Statuszeilen hier nachgezogen). P2-29 B ist jetzt gebaut,
 ohne eigenen Schalter, weil alles nur bei `CENTRIC_SCHICHTMODELL_WIRKUNG` (live aus) wirkt. Bei AUS ist für Beschäftigte
@@ -102,105 +119,108 @@ nichts anders.
 
 | Punkt | Status | Beleg | Was fehlt |
 |---|---|---|---|
-| Erste Veröffentlichung benachrichtigt alle Betroffenen | teilweise | `server/lib/plan-mitteilungen.mjs:7-9`, `:80`, `:90-92` | Benachrichtigt werden nur Personen mit mindestens einem künftigen Dienst im Monat. Wer nur freie Tage hat, bekommt nichts. Zu klären, ob „alle Betroffenen“ diese einschließt. |
-| Keine Benachrichtigung bei unverändertem Plan, kein Mehrfachversand | umgesetzt | `plan-mitteilungen.mjs:16-19`, `:88`; `server/lib/plan-veroeffentlichen.mjs:139-141` | – |
-| Bereichssicht, nur mit Freigaberecht veröffentlichen | umgesetzt | `plan-veroeffentlichen.mjs:28-33`, `:73` | – |
-| KI-/Algorithmus-Kennzeichnung nur bei Mitwirkung | teilweise | `plan-mitteilungen.mjs:24-26` (`HINWEIS_MITWIRKUNG` vorbereitet, nie ausgegeben) | Vermerk, ob Planer/KI mitgewirkt hat, und die Ausgabe daran gebunden |
-| Aktivierung je Betrieb mit dokumentierter Mitbestimmung (keine bloße Checkbox) | fehlt | `server/lib/entwurfsmodell.mjs:29` (`ENTWURFSMODELL_AN = false`, global); `daten.mjs:2041` | Aktivierung je Betrieb, strukturierter Nachweis (Vertretungsart, Vereinbarung, Datum) |
-
-Die übrigen P18-Teile (Sofortweg, Einsatzzusagen, Runden) sind in Arbeit bei W7 und werden von W10 geprüft; sie sind hier nicht einzeln abgeglichen.
+| Erste Veröffentlichung benachrichtigt alle Betroffenen | teilweise | `server/lib/plan-mitteilungen.mjs:7-8`, `:85` („erste Version: nur Eingeplante“) | Wer nur freie Tage hat, bekommt nichts. Zu klären, ob „alle Betroffenen“ diese Personen einschließt. |
+| Keine Benachrichtigung bei unverändertem Plan, kein Mehrfachversand | umgesetzt | `plan-mitteilungen.mjs:15-16`, `:74`, `:91-92`; `server/lib/plan-veroeffentlichen.mjs:176-180` | – |
+| Bereichssicht, nur mit Freigaberecht veröffentlichen | umgesetzt | `plan-veroeffentlichen.mjs:28`, `:73-77`, `:213-217` | – |
+| KI-/Algorithmus-Kennzeichnung nur bei Mitwirkung | teilweise (Lücke kleiner) | Vermerk gebaut: `plan-veroeffentlichen.mjs:57`, `:150-153`, `:182`. An den Vermerk gebunden: `plan-mitteilungen.mjs:105-106`. `MITWIRKUNG_HINWEIS_AUSGEBEN = false` (`:26-28`) | Freigabe der Ausgabe nach der Rechtsprüfung (`docs/acc45/P18-KI-KENNZEICHNUNG-RECHTSPRUEFUNG.md`) |
+| Aktivierung je Betrieb mit dokumentierter Mitbestimmung (keine bloße Checkbox) | **umgesetzt (dunkel) (neu)** | `server/lib/entwurfsmodell-aktivierung.mjs:1-24`: Vertretungsart BR/PR/MAV/keine, Vereinbarungen mit Datum, Rechtsgrundlage, Verlauf, Rückweg 14 Tage. Außerdem `:131`, `:156-162`; `entwurfsmodell.mjs:71-79`; Wege `daten.mjs:4905`, `:4914` | Globaler Notaus `ENTWURFSMODELL_AN = false` (`entwurfsmodell.mjs:29`) |
 
 ## A-5 Lohnexport
 
+Alle `CENTRIC_LOHN_*`-Schalter und `CENTRIC_LOHNARTEN_EDITOR` stehen aus (`server/lib/schalter.mjs:386-454`). „Dunkel“ heißt hier: Es ist gebaut, das Einschalten ist eine Abnahmefrage.
+
 | Punkt | Status | Beleg | Was fehlt |
 |---|---|---|---|
-| Lohnarten und Zuschlagsgrundlagen je Betrieb konfigurierbar | teilweise | `server/lib/rechte.mjs:635-641` („lohnarten hat noch gar keinen Editor“); `server/lib/isteinfrieren.mjs:442`; `src/app/aktionen/assistenz.js:166-169` | Editor für Lohnarten fehlt. `src/ansichten/lohnausgabe.jsx:108` behauptet „sie lassen sich je Betrieb anpassen“. Ein Feld für die Zuschlagsgrundlage fehlt. |
-| Lohnart 1200 als Kontostand oder Monatszuwachs | fehlt | `isteinfrieren.mjs:825`; `src/lib/fachlogik.js:3501`, `:3716` | Fest auf Kontostand. Es fehlen die Wahl je Betrieb, ein Rechenweg für den Zuwachs und das Einfrieren der Wahl. |
-| Zuschläge nach Anwesenheit, Arbeitszeit oder belegter Tarifgrundlage | fehlt | `server/lib/monatsabschluss.mjs:90-93` (nur `ZUSCHLAGSBASIS_HINWEIS`); `lohnausgabe.jsx:74`; P2-23 | Basis-Feld je Regel, Rechenweg, neuer Rechenstand. Heute fest Anwesenheit ohne Pausenabzug. |
-| Quellen, Gültigkeit, Änderungen nachvollziehbar | teilweise | `src/tarifwerke.js:278-281`; `isteinfrieren.mjs:440-442` | Quelle/Gültigkeit je Lohnart und Regel, Änderungsverlauf von `setzeZuschlag`/`loescheZuschlag` |
-| Keine erfundenen DATEV- oder Gesetzesvorgaben | umgesetzt (Rest) | `server/lib/lohnrechnung.mjs:90-95`; `lohnausgabe.jsx:103-108`; `src/handbuch-inhalt.js:327` | Die eigene DATEV-Aussage in `lohnausgabe.jsx:104-105` („zwei Formate … mit vorgeschriebenem Kopfsatz“) belegen oder streichen |
-| Differenz ±, Storno/Neubuchung, bestätigte Fassung bleibt, Korrekturfassungen | teilweise | `monatsabschluss.mjs:647-678`, `:686-693`, `:527-530`, `:748-759` | Storno und Neubuchung samt Wahl gegenüber der Differenz. Differenz und Revisionen sind gebaut. |
-| Veraltete Folgemonate kennzeichnen | teilweise | `isteinfrieren.mjs:875-878`; `fachlogik.js:3653-3654`; `monatsabschluss.mjs:601-608` | Nur eine Warnung beim Ansehen oder Bestätigen, nur Lohnart 1200. Es fehlen ein gespeicherter Status an exportierten Folgemonaten und eine Übersicht. |
-| Zweite Freigabe als Standard; Ausnahmeweg für gesetzliche Berichtigung | teilweise | `rechte.mjs:265-269`; `monatsabschluss.mjs:484-496`, `:773-823`, `:192-198` | Der erste Lohnexport geht mit einer Person. Der Anlass „gesetzlich“ ist nur eine Kennzeichnung, kein eigener Weg. |
-| Nicht reproduzierbare Zeilen → dokumentierte Klärung | teilweise | `monatsabschluss.mjs:570-573`, `:733-745`; `isteinfrieren.mjs:796-797` | Nur Sperre und Text. Es fehlt ein Klärungsvorgang mit Status, Ergebnis und Verlauf. |
-| Kompatibilität erst nach echtem Import bewerben | fehlt (Verstoß) | `website/build.py:920-921`, `:1527-1529`, `:138` | Website-Texte entschärfen, bis ein Probeimport dokumentiert ist |
-| Lohnunterlagen getrennt aufbewahren | fehlt | `server/lib/aufbewahrung.mjs:117`, `:310-311`, `:42-43` | Eigene Regel für Freeze, exportierte Revisionen und Exportnachweise |
-| CENTRIC bleibt Lohnvorbereitung | weitgehend | `lohnausgabe.jsx:16-19`, `:117-120`; `website/build.py:1495-1498` | „Ein Klick zur Lohnbuchhaltung“ zurücknehmen (siehe oben) |
-
-Stark ist der Korrekturkern (WP-16/16c: Freeze, Prüfsummen, Differenzexport, Zweitperson bei Korrekturen). Es fehlt vor allem die Konfiguration (Lohnarten, 1200, Zuschlagsbasis, Quellen).
-
-Nachtrag S7 (W21, 03.12.2026; A-5 ersetzt E-29): Storno/Neubuchung (W9-Lohn 6, `CENTRIC_LOHN_STORNO`), gespeicherter Vermerk an exportierten Folgemonaten mit Übersicht `veralteteFolgemonate` (W9-Lohn 7, `CENTRIC_LOHN_FOLGEMONATE`) und zweite Freigabe beim ersten Export (W9-Lohn 5, `CENTRIC_LOHN_ZWEITE_FREIGABE`) sind gebaut, alle drei Schalter stehen aus. Bei Korrekturen ist die zweite Freigabe (andere Person als Beginn und Mitwirkende) ohne Schalter Standard. S7 ergänzt: Folgemonate werden auch gekennzeichnet, wenn eine Korrektur nur Kontostände ändert, ohne eine Lohnzeile zu ändern; Eigenschaftstests der Korrekturrechnung (`pruefungen/korrektur-eigenschaften-s7.test.js`). Offen bleiben Entscheidungen: die drei Schalter als Standard und der Ausnahmeweg für gesetzliche Berichtigungen bei Korrekturen.
+| Lohnarten und Zuschlagsgrundlagen je Betrieb konfigurierbar | **umgesetzt (dunkel) (neu)** | `server/lib/lohnarten.mjs:1-27`, `:47`, `:97`; `POST /api/lohnarten` (`daten.mjs:3644-3659`, 404 ohne Schalter); `src/komponenten/lohnvorbereitung.jsx:23`, `:84`, `:139` | Einschalten (`CENTRIC_LOHNARTEN_EDITOR`, `CENTRIC_LOHN_ZUSCHLAGSBASIS`) |
+| Lohnart 1200 als Kontostand oder Monatszuwachs | **umgesetzt (dunkel) (neu)** | `lohnarten.mjs:41`, `:142`; `server/lib/isteinfrieren.mjs:475-484`, `:871-872`, `:908`, `:924` (Wahl eingefroren); `daten.mjs:3849`; `src/lib/fachlogik.js:3540` | Einschalten (`CENTRIC_LOHN_MEHRARBEIT_WAHL`). Ohne Schalter gilt der Kontostand. |
+| Zuschläge nach Anwesenheit, Arbeitszeit oder belegter Tarifgrundlage | **umgesetzt (dunkel) (neu)** | `server/lib/zuschlagsbasis.mjs:1-23`, `:30`, `:82`, `:92`, `:124`; `isteinfrieren.mjs:321-346` | Einschalten. Die Pausenlage ist eine Annahme (`PAUSE_ANNAHME`). `ZUSCHLAGSBASIS_HINWEIS` „vorläufig“ (`monatsabschluss.mjs:103`). |
+| Quellen, Gültigkeit, Änderungen nachvollziehbar | **umgesetzt (dunkel) (neu)** | `lohnarten.mjs:8-17` (Quelle Pflicht, gültig ab/bis, Verlauf vom Server); `server/lib/zuschlagsregeln.mjs:1-14`, `:67`, `:97` (W71 S6) | Einschalten. Ohne Schalter ändert der allgemeine Schreibweg die Zuschlagsregeln weiter, aber ohne Verlauf. |
+| Keine erfundenen DATEV- oder Gesetzesvorgaben | **umgesetzt (neu)** | `src/ansichten/lohnausgabe.jsx:111-114`; `lohnarten.mjs:32`; `server/lib/lohnrechnung.mjs:91` | Rest: Code-Kommentar `src/lib/fachlogik.js:3575-3576`, nicht sichtbar |
+| Differenz ±, Storno/Neubuchung, bestätigte Fassung bleibt, Korrekturfassungen | **umgesetzt (dunkel) (neu)** | `monatsabschluss.mjs:207-209`, `:1039-1069`, `:1086-1087`, `:1114-1118` | Einschalten (`CENTRIC_LOHN_STORNO`) bzw. Standard je Betrieb (`CENTRIC_LOHN_FREIGABE_STANDARD_AB`) |
+| Veraltete Folgemonate kennzeichnen | **umgesetzt (dunkel) (neu)** | `monatsabschluss.mjs:665-735` (`folgemonateKennzeichnen`, `veralteteFolgemonate`), `:1517-1518`; `src/ansichten/monatsabschluss.jsx:72-73` | Einschalten. Eine Übersicht über `veralteteFolgemonate` hat keinen eigenen Weg in der Oberfläche (der Vermerk steht je Monat). |
+| Zweite Freigabe als Standard; Ausnahmeweg für gesetzliche Berichtigung | **umgesetzt (dunkel) (neu)** | `monatsabschluss.mjs:594-621` (Ausnahmeweg nur bei Anlass „gesetzlich“, mit Begründungspflicht), `:802-812`, `:901-921`; `server/lib/lohnfreigabe-person.mjs` | Einschalten (`CENTRIC_LOHN_ZWEITE_FREIGABE`, `CENTRIC_LOHN_AUSNAHME_GESETZLICH`, `CENTRIC_LOHN_FREIGABE_PERSON`) |
+| Nicht reproduzierbare Zeilen → dokumentierte Klärung | **umgesetzt (dunkel) (neu)** | `monatsabschluss.mjs:1521-1580` (öffnen, vermerken, schließen; Status, Ergebnis, Verlauf); `daten.mjs:3767` | Einschalten (`CENTRIC_LOHN_KLAERUNG`) |
+| Kompatibilität erst nach echtem Import bewerben | **umgesetzt (neu)** | `website/build.py:1094-1098`, `:1768-1773` | – (es bleibt nur „DATEV-nah“; Auslieferung durch den Betreiber) |
+| Lohnunterlagen getrennt aufbewahren | **umgesetzt (neu)**, Frist rechtlich offen | `aufbewahrung.mjs:46-55`, `:99-135`, `:390-405`, `:436-456`; Feld der Frist `src/ansichten/datenschutz.jsx:53` | Rechtsprüfung und Bestätigung von `AUFB-LOHN-01`. Bis dahin wird nichts gelöscht. Grenzen: siehe A-8. |
+| CENTRIC bleibt Lohnvorbereitung | **umgesetzt (neu)** | `lohnausgabe.jsx:19-22`; `build.py:1094`, `:1769` | – |
 
 ## A-6 Arbeitnehmervertretungen
 
 | Punkt | Status | Beleg | Was fehlt |
 |---|---|---|---|
-| Leserechte bleiben | umgesetzt | `server/lib/rechte.mjs:85`; `server/lib/sicht.mjs:1372`; `RECHTEMATRIX.md:652` | – |
-| Standard aggregiert; Mindestgruppe 5, technisch, je Betrieb erhöhbar | teilweise | `server/lib/kleingruppe.mjs:15`, `:25-29`; `server/lib/br-auswertung.mjs:104`; `sicht.mjs:582` | k = 5 und `einstellungen.kleingruppeK` (nur erhöhbar) gebaut. Schreibprüfung seit W75 (`kleingruppe.mjs` `bestandKleingruppeFehler`: neu/geändert nur ganze Zahl 5–1000, sonst 422 `KLEINGRUPPE_UNGUELTIG`; `pruefungen/w75-kleingruppe-schreibweg.test.js`). Es fehlt das Eingabefeld. Der BR sieht den ganzen Plan je Person (`sicht.mjs:622`), der Standard ist also nicht rein aggregiert. Die Wortwahl stimmt (nirgends „gesetzliche Grenze“). |
-| Schutz vor kombinierten Rückschlüssen | teilweise | `br-auswertung.mjs:33-45`, `:188-196`, `:240-258`, `:346-348` | Bestätigungszähler live, Differenz über zwei Abrufe (`sicht.mjs:575-577`, E-B3 offen). Kein allgemeiner Mehrfachabfrage-Schutz. |
-| Datensparsame Lesesicht der Planungsvorgaben | teilweise | `server/lib/vorgaben.mjs:221-230`, `:62` (`VORGABEN_BETRIEBSRAT_LESEN = false`); `sicht.mjs:778` | Gebaut, aber aus. Der BR bekommt `[]`. |
-| Protokollierung ohne Ergebniswerte | teilweise | `server/funktionen/daten.mjs:1643-1658`; `server/lib/ki-steuerung.mjs:36-37` | Erfolgreiche BR-Lesezugriffe werden nicht protokolliert (Zeile wer/wann/welche Ansicht, ohne Zahlen). W75: bewusst nicht gebaut — Betreiberfrage. A-6 verlangt nur „verhältnismäßige Protokollierung ohne Ergebniswerte“ (ENTSCHEIDUNG-ABSCHLUSS-2026-12-03 Z. 35), nicht ausdrücklich das Protokollieren von BR-Lesezugriffen. Protokollzeilen einer Person erreicht heute auch die Leitung (Auskunft Art. 15, `auskunft.mjs` `protokollZurPerson`); eine Aufzeichnung der BR-Tätigkeit, die der Arbeitgeber lesen kann, ist mitbestimmungs- und datenschutzrechtlich heikel. Zu entscheiden: ob, und wer liest (nur Betreiber bzw. BR selbst) |
-| `CENTRIC_KI_BR_PAUSE` aus; Weg „Pausierung bei der Leitung verlangen“ | umgesetzt (W19, Zweig `w19/r15-pause`) | `server/lib/ki-steuerung.mjs` (`pauseVerlangen`, `mitVerlangenMitteilungen`); `src/ansichten/ki-steuerung.jsx`; `pruefungen/intelligence-steuerung-pause-verlangen*.test.js` | Schalter bleibt aus. Offen: Mail/Push der Mitteilung an die Leitung (heute an wie `krankmeldungEingegangen`), BR/PR/MAV-Bezeichnung (Zeile unten) |
-| BR, Personalrat und MAV unterscheiden | fehlt | `src/lib/rollen.js:16`, `:51`; `src/main.jsx:35`, `:443`, `:575`; `server/lib/abwesenheitsarten.mjs:57` | Vertretungsart je Betrieb, Bezeichnung und Norm (BetrVG/BPersVG bzw. LPVG/MVG bzw. MAVO) in Rolle, Ansichten und Texten |
+| Leserechte bleiben | umgesetzt | `server/lib/rechte.mjs:85`; `src/lib/rollen.js:105`; `RECHTEMATRIX.md` | – |
+| Standard aggregiert; Mindestgruppe 5, technisch, je Betrieb erhöhbar | teilweise (Eingabefeld W200) | `server/lib/kleingruppe.mjs:15`, `:25`, Schreibprüfung W75, `kleingruppeEingabe` (W200); Feld `MindestgruppeFeld` im Regelwerk (`src/ansichten/regelwerk.jsx`) | Der BR sieht weiter Einzelpersonen. `CENTRIC_BR_GELTUNG_SERVER` (aus) begrenzt nur den Bereich, aggregiert aber nicht. |
+| Schutz vor kombinierten Rückschlüssen | teilweise | `server/lib/br-auswertung.mjs` | Allgemeiner Schutz gegen Mehrfachabfragen |
+| Datensparsame Lesesicht der Planungsvorgaben | teilweise | `server/lib/vorgaben.mjs:77` (`VORGABEN_BETRIEBSRAT_LESEN = false`), `:240` | Freischalten |
+| Protokollierung ohne Ergebniswerte | teilweise | `daten.mjs:2554` (nur Schreiben der KI-Steuerung) | Betreiberfrage: ob BR-Lesezugriffe protokolliert werden und wer sie liest. A-6 verlangt nur „verhältnismäßige Protokollierung ohne Ergebniswerte“. |
+| `CENTRIC_KI_BR_PAUSE` aus; Weg „Pausierung bei der Leitung verlangen“ | umgesetzt | `schalter.mjs:57-63`; `server/lib/ki-steuerung.mjs:39`, `:66-67` | Mail/Push an die Leitung |
+| BR, Personalrat und MAV unterscheiden | **teilweise (neu)** | `server/lib/entwurfsmodell-aktivierung.mjs:36` (`VERTRETUNGEN`), `:70`, `:143`; `src/ansichten/ki-steuerung.jsx:38`; `src/komponenten/ki-grundlagen.jsx:31` | Vertretungsart je Betrieb für Rolle, Ansichten und Normen. Die Rolle heißt fest „Betriebsrat“ (`src/lib/rollen.js:16`, `:51`). |
 
 ## A-7 Arbeitszeitrecht
 
+Seit dem 03.12. unverändert. Die Belege sind nachgeprüft.
+
 | Punkt | Status | Beleg | Was fehlt |
 |---|---|---|---|
-| Konfigurierbare Regelarchitektur | teilweise | `server/lib/vorgaben.mjs:1-33`; `src/tarifwerke.js:1-38`, `:236`; `server/lib/bestaetigungen.mjs:45-81` | Datenmodell für gesetzliche Ausnahmen (`server/lib/regelwerk.mjs:283-285`: „noch kein Datenmodell“) |
-| 11 h Standard; Ausnahmen nur mit prüfbarer Grundlage | teilweise | `regelwerk.mjs:292`, `:305-316`, `:322-333`; `bestaetigungen.mjs:60` | Ruhezeit erfüllt. Dienste über 10 h werden nur mit Hinweis zugelassen, ohne Grundlage (`bestaetigungen.mjs:72`). `jugendschutz.mehrschichtig` ist nur ein Merker (`rechte.mjs:1345`). |
-| Ausgleich je Person nachvollziehen, Verstöße melden | teilweise | `regelwerk.mjs:497`, `:520-546`, `:603-621`; `src/lib/fachlogik.js:707-723` | Offene Ausgleichspflichten je Person (E-A4), Obergrenze für `ausgleichWochen` (`fachlogik.js:708`), aktive Meldung |
-| Bereitschaft, Rufbereitschaft, Inanspruchnahme getrennt | umgesetzt | `server/lib/modul-bereitschaftsdienst.mjs:4-14`, `:47`, `:144-151` | Wirkung der Rufbereitschaft auf die Ruhezeit offen (R-7) |
-| Arbeitszeitbewertung und Vergütung getrennt | umgesetzt (Modul) | `modul-bereitschaftsdienst.mjs:7-9`, `:144-151`; `src/tarifwerke.js:21-25` | Allgemeine Trennung in `lohnrechnung.mjs` nicht eigens geprüft |
-| Keine Übertragung auf Nicht-Tarifgebundene | fehlt | kein Treffer für `tarifgebunden`/`tarifbindung`; `src/tarifwerke.js:255-281` (Tarifwerk je Betrieb) | Tarifbindungsmerkmal je Person oder Betrieb und Sperre tariflicher Abweichungen ohne Bindung (R-6) |
-| Jugend- und Mutterschutz nicht per Einstellung umgehbar | teilweise | `server/lib/schutzpruefung.mjs:183-237`, `:293-307`; `bestaetigungen.mjs:46`; `server/lib/schutzdurchsetzung.mjs:1-30` | `jugendschutz.mehrschichtig` lockert ab 16 auf einen Hinweis (`rechte.mjs:1316-1347`). Gesetzlich gedeckt (§ 14 Abs. 2 JArbSchG), aber ohne Nachweis, und auch die Planung darf ihn setzen. |
-| Lange Einsätze (24 h) dokumentierbar; Doku ≠ Prüfung ≠ Planung ≠ Ausnahme | teilweise | `server/lib/zeiterfassung.mjs:48-50`, `:181-185`, `:190`; `server/lib/zeitregeln.mjs:1-12` | 24 h Ist nur bei geplantem 24-h-Dienst. Die Dokumentation hängt an der Planung, ungeplante lange Einsätze sind nicht erfassbar. |
-| R-1 bis R-10 an Fällen vorbereiten | fehlt | `docs/acc45/KONZEPT-ARBEITSZEIT-AUSNAHMEN.md:366-378` (nur Fragen; Freigabe offen, `:12`, `:33`) | Je R-Frage ein Fallbeispiel bzw. Prüffall in `pruefungen/` (ohne Aktivierung) |
+| Konfigurierbare Regelarchitektur | teilweise | `server/lib/vorgaben.mjs`; `src/tarifwerke.js`; `server/lib/regelwerk.mjs:283` („noch kein Datenmodell“) | Datenmodell für gesetzliche Ausnahmen |
+| 11 h Standard; Ausnahmen nur mit prüfbarer Grundlage | teilweise | `server/lib/bestaetigungen.mjs:72` (über 10 h nur Hinweis); `rechte.mjs:1426-1434` | Grundlage für Dienste über 10 h; Nachweis für `jugendschutz.mehrschichtig` |
+| Ausgleich je Person nachvollziehen, Verstöße melden | teilweise | `src/lib/fachlogik.js:713`, `:719`, `:733` | Offene Ausgleichspflichten je Person (E-A4), Obergrenze für `ausgleichWochen`, aktive Meldung |
+| Bereitschaft, Rufbereitschaft, Inanspruchnahme getrennt | umgesetzt | `server/lib/modul-bereitschaftsdienst.mjs` | Wirkung der Rufbereitschaft auf die Ruhezeit offen (R-7) |
+| Arbeitszeitbewertung und Vergütung getrennt | umgesetzt (Modul) | `modul-bereitschaftsdienst.mjs` | Allgemeine Trennung in `lohnrechnung.mjs` nicht eigens geprüft |
+| Keine Übertragung auf Nicht-Tarifgebundene | fehlt | kein Treffer für `tarifgebunden`/`tarifbindung`. `CENTRIC_TARIFWECHSEL_ZUSTIMMUNG` betrifft den Preistarif, nicht die Tarifbindung. | Merkmal der Tarifbindung und Sperre (R-6). Teilaspekt: Die Zuschlagsbasis „tarif“ verlangt einen Beleg (`zuschlagsbasis.mjs:10-13`). |
+| Jugend- und Mutterschutz nicht per Einstellung umgehbar | teilweise | `rechte.mjs:1426-1450` (auch die Planung darf `mehrschichtig` setzen) | Nachweis; Recht nur für die Leitung |
+| Lange Einsätze (24 h) dokumentierbar | teilweise | `server/lib/zeiterfassung.mjs:48-50` | Ungeplante lange Einsätze erfassen |
+| R-1 bis R-10 an Fällen vorbereiten | fehlt | keine Prüffälle in `pruefungen/` | Je R-Frage ein Prüffall (ohne Aktivierung) |
 
 ## A-8 Aufbewahrung und Datenschutz (FN-32)
 
 | Punkt | Status | Beleg | Was fehlt |
 |---|---|---|---|
-| FN-32 Modulprotokolle 24 Monate ab Erfassung | teilweise | `server/lib/branchenmodule.mjs:623` (`MODULPROTOKOLL_FRIST` 24, „vorlaeufig“), `:627`, `:695-714` | Fester Entwurfswert. Wachbuch und Objektbericht löscht der Lauf nicht (`branchenmodule.mjs:646`, `BEWACHV_FRISTTYPEN_BERECHENBAR = []`). |
-| Nicht personenbezogene Nachweise: Nutzungsdauer + 24 Monate, je Eintragsart | fehlt | `branchenmodule.mjs:656-667`, `:867-869` | Frist je Eintragsart, Anker „Ende der Nutzung“, Trennung nach Personenbezug (Einträge tragen `von`) |
-| Gesetzliche Pflichten geschützt | teilweise | `server/lib/aufbewahrung.mjs:84`, `:146`, `:231`, `:260-266` | Untergrenze nur für Plan-, Zeit- und Stempeldaten. Es fehlt ein Schutz für Lohn- und steuerrelevante Unterlagen. |
-| Automatische endgültige Löschung erst nach Bestätigung | teilweise | `aufbewahrung.mjs:193-199` (`CENTRIC_DATENSCHUTZLAUF`, Vorgabe „vorschau“); `server/lib/regelstatus.mjs:97` | Modulregeln sind nur per Codeänderung freizugeben. Mit „an“ löschen Plan-, Stamm- und Gründedaten ohne eigene Freigabe je Regel. Ein Laufzeitregister der Regelfreigaben fehlt. |
-| Jeder Löschlauf mit Nachweis (Zeit, Regel, Anzahl, Ergebnis, Fehler) ohne Personendaten | teilweise | `server/lib/datenschutzlauf.mjs:144-149`, `:181`, `:190`, `:232`; `aufbewahrung.mjs:617` | Regel-ID bzw. Fristwerte im Nachweis. Der manuelle Lauf (`server/lib/loeschlauf.mjs:166`) schreibt nur Text ins auf 200 gekappte Betriebsprotokoll. |
-| Manuelle Archiventfernung gesperrt (E-2) | umgesetzt | `branchenmodule.mjs:593`; `server/lib/modul-bereichsplan.mjs:511`, `:539`, `:570` | – |
-| Übergaben eigene Aufbewahrungsregel | fehlt | kein Treffer `uebergab` in `aufbewahrung.mjs`; `rechte.mjs:2377` | Frist und Löschung für `uebergaben` (ebenso `dienstbuch`) |
-| Lohnunterlagen getrennt | fehlt | `aufbewahrung.mjs:310-322`; `isteinfrieren.mjs:705` | Eigene Frist (vgl. A-5) |
-| Gesundheitsdaten nur mit Grundlage | teilweise | `server/lib/krankmeldung.mjs:47`, `:142`, `:160`, `:283-291`; `aufbewahrung.mjs:36-40` | Minimiert, nach 3 Monaten gelöscht. Es fehlen ein Nachweis der Rechtsgrundlage und ein Schutz gegen Diagnosen im Freitext `notiz`. |
-| GPS aus, keine Dauerortung, nur Prüfergebnis | umgesetzt | `server/lib/geo.mjs:125`, `:316`; `src/stempelvorgang.js:62-68` | Rest: gerundete Entfernung gespeichert (nach 3 Monaten gelöscht, `aufbewahrung.mjs:109`, `:235`) |
-| Unbestätigte Registrierungen 7 Tage | umgesetzt | `server/lib/accounts.mjs:442`, `:470`; `server/lib/aufraeumen.mjs:270` | Höherer Wert per Umgebung möglich (nur die Bereitschaftsprüfung meldet ihn, `registrierung-bereit.mjs:61-64`) |
-| Missbrauchsschutz Testbetriebe minimiert 12 Monate | teilweise | `server/lib/provisionierung.mjs:369-373`, `:393`, `:431-454` | Minimiert (Hash). Es fehlt die Löschung nach 12 Monaten (`testanspruch:`), Befristung von `selbststarts` nicht belegt. |
-| Export und Löschung nach Vertragsende | teilweise | `server/lib/sicherungen.mjs:410-440`; `daten.mjs:545-571`; `server/lib/raumloeschung.mjs:53` | Export und manuelle Löschung gebaut. Es fehlen ein Status Vertragsende, eine Frist und eine geplante Löschung. |
-| Sicherungen mit nachvollziehbaren Zyklen | umgesetzt | `deploy/sicherung/sicherung-ausser-haus.sh:171-172`; `deploy/sicherung/README.md:5-7`; `datenschutzlauf.mjs:16-21` | In-App-Ausdünnen nur bei „an“ |
-| Restore macht Löschungen und Widerrufe nicht unkontrolliert wieder wirksam | teilweise | `server/lib/widerrufbuch.mjs:1-35`; `sicherungen.mjs:203-235`, `:387-402`; `branchenmodule.mjs:730` | Widerrufe und Moduldaten-Löschvermerke sind abgesichert. Im Modus „vorschau“ kommen fristabgelaufene Daten zurück. Für einen restic-Komplett-Restore fehlt ein Löschverzeichnis (Raumlöschungen, Art. 17). |
-
-Hauptsächlich zu ändern: `CENTRIC_DATENSCHUTZLAUF` steht auf „vorschau“, die Regelkonstanten stehen auf „vorlaeufig“. Gebraucht wird ein Laufzeitweg zur dokumentierten Freigabe je Regel (Register, Übergabe als `regeln` an Vorschau und Räumen).
+| FN-32 Modulprotokolle 24 Monate ab Erfassung | teilweise | `server/lib/branchenmodule.mjs:792` („vorlaeufig“), `:808`, `:815` (`BEWACHV_FRISTTYPEN_BERECHENBAR = []`) | Regel bestätigen; Wachbuch/BewachV |
+| Nicht personenbezogene Nachweise: Nutzungsdauer + 24 Monate, je Eintragsart | fehlt | `branchenmodule.mjs:813` | Frist je Eintragsart, Anker „Ende der Nutzung“ |
+| Gesetzliche Pflichten geschützt | **teilweise (weitgehend) (neu)** | `aufbewahrung.mjs:97` (Untergrenze 24 Monate), `:99-135` (Lohnunterlagen zurückgehalten) | Bestätigte Lohnfrist; steuerrelevante Unterlagen außer Lohn liegen beim Betreiber (Rechnungen) |
+| Automatische endgültige Löschung erst nach Bestätigung | **teilweise (besser) (neu)** | `server/lib/loeschregeln.mjs:1-22` (S-8: Was vorläufig ist, löscht nichts, auch im Modus „an“), `:51-90`; `server/lib/datenschutzlauf.mjs:159-183`; `CENTRIC_LOESCHWEG_KONTROLLIERT` | Der Status der Regeln ist eine Code-Konstante. Es fehlt ein Laufzeitregister der Freigaben je Regel. |
+| Jeder Löschlauf mit Nachweis ohne Personendaten | teilweise (besser, W200) | `datenschutzlauf.mjs` Vermerk `regelnStand` (je Regel Name, Regel-ID, Status am Lauftag), `regelnVorlaeufig`, `zurueckgehalten` (auch Übergaben); Protokollzeile in `server.mjs` nennt die vorläufigen Regeln; `server/lib/loeschbuch.mjs:31-34`; `server/lib/loeschlauf.mjs:193` (Betriebsprotokoll auf 200 gekappt) | Fristwerte je gelöschter Art im Nachweis |
+| Manuelle Archiventfernung gesperrt (E-2) | umgesetzt | `branchenmodule.mjs`; `server/lib/modul-bereichsplan.mjs` | – |
+| Übergaben eigene Aufbewahrungsregel | **umgesetzt, vorläufig (W200)** | `aufbewahrung.mjs` `UEBERGABEN_AUFBEWAHRUNG` (AUFB-UEBERGABE-01), `uebergabenFaellig`, Vorschau `uebergabenZurueckgehalten`; `loeschregeln.mjs` Regel `uebergaben`; `pruefungen/w200-abschluss-luecken.test.js` | Bestätigung der Frist (Vorschlag: Frist der Plandaten nach dem Tag des Eintrags). Bis dahin wird gezählt und berichtet, aber nichts gelöscht. |
+| Lohnunterlagen getrennt | **umgesetzt (neu)**, Frist offen | siehe A-5. W200: Die Aufzählung `plandaten` in `loeschregeln.mjs` nennt keine Lohnzeilen mehr. | Rechtsprüfung `AUFB-LOHN-01`. Grenzen: Der Freeze abgeschlossener Monate **ohne** Export geht mit der Plandatenfrist. Der Name (`nm`) im Freeze wird auch in Lohnmonaten anonymisiert (`aufbewahrung.mjs:733-743`). |
+| Gesundheitsdaten nur mit Grundlage | teilweise | `server/lib/krankmeldung.mjs` | Nachweis der Rechtsgrundlage; Schutz gegen Diagnosen in `notiz` |
+| GPS aus, keine Dauerortung, nur Prüfergebnis | umgesetzt | `aufbewahrung.mjs:160-166` | Rest: gerundete Entfernung (nach 3 Monaten gelöscht) |
+| Unbestätigte Registrierungen 7 Tage | umgesetzt | `server/lib/accounts.mjs`; `loeschbuch.mjs:35` | – |
+| Missbrauchsschutz Testbetriebe minimiert 12 Monate | teilweise | `server/lib/provisionierung.mjs:383`, `:421` | Löschung von `testanspruch:` nach 12 Monaten |
+| Export und Löschung nach Vertragsende | teilweise | `server/lib/raumloeschung.mjs`; `server/lib/sicherungen.mjs` | Status Vertragsende, Frist, geplante Löschung |
+| Sicherungen mit nachvollziehbaren Zyklen | umgesetzt | `deploy/sicherung/` | – |
+| Restore macht Löschungen und Widerrufe nicht unkontrolliert wieder wirksam | **teilweise (deutlich besser) (neu)** | `loeschbuch.mjs:1-45`, `:71` (Arten person/loeschlauf/konto, außerhalb der Ablage, Hashkette); `server/lib/widerrufbuch.mjs` | Raumlöschungen (Art. 17) fehlen im Löschbuch. Im Modus „vorschau“ kommen fristabgelaufene Daten zurück. |
 
 ## A-9 Kontaktformular
 
 | Punkt | Status | Beleg | Was fehlt |
 |---|---|---|---|
-| Pflicht Name, E-Mail, Anliegen | umgesetzt | `server/lib/kontakt.mjs:58-72` | – |
-| Weiteres freiwillig | teilweise | `kontakt.mjs:26`, `:67`, `:99` | Betrieb (bei Vorführung) und Nachricht (mindestens 10 Zeichen, sonst) sind Pflicht. Das weicht ab, wenn „Anliegen“ nur die Auswahl meint. |
-| Lokaler Spam- und Missbrauchsschutz | umgesetzt | `server/funktionen/kontakt.mjs:107`, `:118-121`; `server/lib/schutz.mjs:430` | – |
+| Pflicht Name, E-Mail, Anliegen | umgesetzt | `server/lib/kontakt.mjs:58-75` | – |
+| Weiteres freiwillig | **umgesetzt (neu)** | `kontakt.mjs:67-71` (Betrieb freiwillig, `92b63bf9`), `:96-103` (Nachricht ≥ 10 Zeichen als Beschreibung des Anliegens) | Rest: Die Bestätigung der Datenschutzhinweise ist Pflicht (`:106`). |
+| Lokaler Spam- und Missbrauchsschutz | umgesetzt | `server/funktionen/kontakt.mjs:22-29`, `:107` | – |
+
+## Offene Lücken nach Wirkung (W200, Reihenfolge der Bearbeitung)
+
+Nur, was die Entscheidung vom 03.12. ausdrücklich verlangt. A-3 P2-29 bearbeitet W48.
+
+1. **A-8 Lohnunterlagen, Aufzählung: erledigt (W200).** `loeschregeln.mjs` nannte unter `plandaten` noch „eingefrorenes Ist und Lohnzeilen“. Jetzt gibt es eine eigene Regel `lohnunterlagen`. Wortlaut: „Lohnunterlagen getrennt“.
+2. **A-8 Übergaben: erledigt (W200).** Eigene vorläufige Regel AUFB-UEBERGABE-01 für `uebergaben` und `dienstbuch`. Wortlaut: „Übergaben eigene Aufbewahrungsregel“. Sie löscht nichts, bis sie bestätigt ist.
+3. **A-6 Mindestgruppe: erledigt (W200).** Eingabefeld für `kleingruppeK` im Regelwerk (nur erhöhbar, gleiche Regel wie die Schreibprüfung). Wortlaut: „Mindestgruppe 5, technisch, je Betrieb erhöhbar“.
+4. Weitere (größer bzw. mit Betreiberfrage): A-8 Laufzeitregister der Regelfreigaben, Fristwerte im Nachweis (Regel-ID erledigt, W200), Raumlöschungen im Löschbuch; A-7 Tarifbindung und R-Fälle; A-6 BR/PR/MAV; A-1 Liste der Benennungen.
 
 ## Folgen für funktionen.json
 
-Umgestellt auf `entschieden A-n (Betreiber 03.12.2026)` mit `blockerArt` = `umsetzung` werden nur Blocker, die bisher extern bzw. beim Betreiber offen waren und die diese Entscheidung auflöst:
+Am 03.12. wurden umgestellt auf `entschieden A-n (Betreiber 03.12.2026)` mit `blockerArt` = `umsetzung` (unverändert gültig):
 
 | Nr. | bisher | jetzt |
 |---|---|---|
-| Z10 | extern: Grenzwerte der Kontowiederherstellung offen | A-1: G-1 bis G-3 entschieden; offen nur noch Einzelleitungsverfahren (E7-W) und Aktivierung (E7-A) |
-| R15 | extern: `CENTRIC_KI_BR_PAUSE` rechtlich nicht freigegeben | A-6: Schalter bleibt aus; Weg „Pausierung bei der Leitung verlangen“ bauen |
-| S6 | extern: kein amtliches DATEV-Format | A-5: Lohnvorbereitung mit konfigurierbaren Lohnarten, keine erfundenen DATEV-Vorgaben; Kompatibilität erst nach echtem Import bewerben |
-| S7 | extern: E-29 externe Prüfung der Korrekturrevisionen | A-5: Korrekturverfahren entschieden (Differenz ±, Storno/Neubuchung, Korrekturfassungen, zweite Freigabe) |
+| Z10 | extern: Grenzwerte der Kontowiederherstellung offen | A-1: G-1 bis G-3 entschieden; E7-W ist inzwischen gebaut (dunkel), offen bleibt die Aktivierung (E7-A) |
+| R15 | extern: `CENTRIC_KI_BR_PAUSE` rechtlich nicht freigegeben | A-6: Schalter bleibt aus; der Weg „Pausierung bei der Leitung verlangen“ ist gebaut |
+| S6 | extern: kein amtliches DATEV-Format | A-5: Lohnvorbereitung mit konfigurierbaren Lohnarten, gebaut (dunkel); Kompatibilität wird nicht beworben |
+| S7 | extern: E-29 externe Prüfung der Korrekturrevisionen | A-5: Korrekturverfahren gebaut (dunkel) |
 
-Ein Blocker bleibt extern, nur sein Text verweist jetzt auf die Entscheidung: B1 (automatisches Löschen erst nach fachlicher und rechtlicher Bestätigung, A-8). Ebenfalls unverändert extern bleiben:
-- R6: Die Rechtsprüfung E-30 bleibt.
-- M2: Die Mitbestimmung beim Wachbuch bleibt offen; A-2 entscheidet nur die Nachträge.
-- D13, D15, R16, R17: nicht berührt.
-
-P6 (bereits `umsetzung`, E-9) bekommt den Verweis auf A-3.
+Weiter gilt:
+- B1 bleibt extern. Automatisch gelöscht wird erst nach fachlicher und rechtlicher Bestätigung (A-8).
+- Unverändert extern: R6 (Rechtsprüfung E-30), M2 (Mitbestimmung Wachbuch), D13, D15, R16, R17.
+- P6 (`umsetzung`, E-9) verweist auf A-3. Offen ist (6), also P2-29 B (W48).
