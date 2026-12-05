@@ -190,7 +190,7 @@ Seit dem 03.12. unverändert. Die Belege sind nachgeprüft.
 | Missbrauchsschutz Testbetriebe minimiert 12 Monate | teilweise | `server/lib/provisionierung.mjs:383`, `:421` | Löschung von `testanspruch:` nach 12 Monaten |
 | Export und Löschung nach Vertragsende | teilweise | `server/lib/raumloeschung.mjs`; `server/lib/sicherungen.mjs` | Status Vertragsende, Frist, geplante Löschung |
 | Sicherungen mit nachvollziehbaren Zyklen | umgesetzt | `deploy/sicherung/` | – |
-| Restore macht Löschungen und Widerrufe nicht unkontrolliert wieder wirksam | **teilweise (deutlich besser) (neu)** | `loeschbuch.mjs:1-45`, `:71` (Arten person/loeschlauf/konto, außerhalb der Ablage, Hashkette); `server/lib/widerrufbuch.mjs` | Raumlöschungen (Art. 17) fehlen im Löschbuch. Im Modus „vorschau“ kommen fristabgelaufene Daten zurück. |
+| Restore macht Löschungen und Widerrufe nicht unkontrolliert wieder wirksam | **teilweise (deutlich besser) (neu)** | `loeschbuch.mjs:1-45`, `:71` (Arten person/loeschlauf/konto, außerhalb der Ablage, Hashkette); `server/lib/widerrufbuch.mjs` | Raumlöschungen (Art. 17) stehen seit W203 im Löschbuch (Art `raum`, nur HMAC). Ein zurückgespielter gelöschter Raum wird nicht freigegeben (`raum-geloescht`, dunkel mit `CENTRIC_LOESCHBUCH`); `pruefungen/w203-loeschbuch-raum.test.js`. Im Modus „vorschau“ kommen fristabgelaufene Daten zurück. |
 
 ## A-9 Kontaktformular
 

@@ -34,6 +34,10 @@
                  Aufbewahrungsregeln des Bestands (aufbewahrung.mjs, `raeumen`:
                  gesetzliche Fristen, Zurückgehaltenes und Ausnahmen bleiben).
      konto       gelöschtes Konto (unbestätigte Selbstregistrierung).
+     raum        W203 (A-8, Art. 17): vollständig gelöschter Datenraum (raumloeschung.mjs). Nur die HMAC-Kennung des
+                 Raums, keine Inhalte. Ein Raum mit diesem Eintrag wird bei eingeschaltetem Buch nicht freigegeben
+                 (raumFreigabe/bestandVorFreigabe: „raum-geloescht“, fail-closed); er wird nicht automatisch erneut
+                 gelöscht — das entscheidet der Betreiber (Konsole) oder die Ausnahme mit zweitem Faktor.
    Mitgliedschaften, Zugangscodes und widerrufene Faktoren stehen schon in
    ihren Büchern (kontowiderrufbuch.mjs mit Abschnitt `abgeloest`,
    widerrufbuch.mjs) und werden dort beim Start nachgezogen bzw. bei jeder
@@ -69,7 +73,7 @@ export const LOESCHBUCH_STAND = (/** @type {string} */ raum) => `loeschbuch:stan
 export const LOESCHBUCH_NACHTRAG = "loeschbuch:nachtrag";
 /** Der „Raum“ raumloser Einträge (Konten). */
 export const OHNE_RAUM = "-";
-export const ARTEN = Object.freeze(["person", "loeschlauf", "konto"]);
+export const ARTEN = Object.freeze(["person", "loeschlauf", "konto", "raum"]);
 /** Höchstdauer einer Ausnahme des Betreibers. */
 export const AUSNAHME_MAX_STUNDEN = 24;
 
@@ -130,8 +134,10 @@ export function kennungen(b, e, pfeffer) {
   const k = schluessel("kennung", b.epoche, pfeffer);
   const raum = e.art === "konto" ? OHNE_RAUM : String(e.raum);
   const r = hmac(k, `raum|${raum}`);
-  const m = e.art === "konto" ? hmac(k, "mandant|-") : hmac(k, `mandant|${raum}|${String(e.mandantId)}`);
-  const ziel = e.art === "person" ? hmac(k, `person|${raum}|${String(e.mandantId)}|${String(e.personId)}`)
+  const m = e.art === "konto" ? hmac(k, "mandant|-") : e.art === "raum" ? hmac(k, `mandant|${raum}|-`)
+    : hmac(k, `mandant|${raum}|${String(e.mandantId)}`);
+  const ziel = e.art === "raum" ? hmac(k, `raumloeschung|${raum}`)
+    : e.art === "person" ? hmac(k, `person|${raum}|${String(e.mandantId)}|${String(e.personId)}`)
     : e.art === "loeschlauf" ? hmac(k, `loeschlauf|${raum}|${String(e.mandantId)}|${String(e.tag)}${ohneKennung(e.ohne)}`)
       : hmac(k, `konto|${String(e.accountId)}`);
   return { raum: r, mandant: m, ziel };
@@ -604,6 +610,11 @@ export async function raumFreigabe(store, raum, { ms = Date.now() } = {}) {
     if (await ausnahmeGilt(raum, ms)) return { frei: true, angewandt: 0, ausnahme: true };
     return { frei: false, grund: "buch" };
   }
+  /* W203: ein gelöschter Raum (Art „raum“) kommt mit einem alten Bild nicht zurück — nur die Ausnahme des Betreibers. */
+  if (eintraegeDesRaums(b, raum).some((e) => e.art === "raum")) {
+    if (await ausnahmeGilt(raum, ms)) return { frei: true, angewandt: 0, ausnahme: true };
+    return { frei: false, grund: "raum-geloescht" };
+  }
   try {
     const soll = eintraegeDesRaums(b, raum).length;
     const s = await standLesen(store, raum);
@@ -623,7 +634,7 @@ export async function raumFreigabe(store, raum, { ms = Date.now() } = {}) {
 /**
  * In-App-Wiederherstellung (daten.mjs): den zurückzuspielenden Bestand VOR dem Schreiben bereinigen. Aus: unverändert.
  * An und Buch oder Widerrufbücher nicht prüfbar (ohne Ausnahme des Betreibers): ok false — nichts zurückspielen.
- * @returns {Promise<{ok: true, bestand: any, angewandt: number}|{ok: false}>}
+ * @returns {Promise<{ok: true, bestand: any, angewandt: number}|{ok: false, grund?: string}>}
  */
 export async function bestandVorFreigabe(store, raum, bestand, { ms = Date.now() } = {}) {
   if (!loeschbuchAn()) return { ok: true, bestand, angewandt: 0 };
@@ -635,6 +646,7 @@ export async function bestandVorFreigabe(store, raum, bestand, { ms = Date.now()
     if (await ausnahmeGilt(raum, ms)) return { ok: true, bestand, angewandt: 0 };
     return { ok: false };
   }
+  if (eintraegeDesRaums(b, raum).some((e) => e.art === "raum") && !(await ausnahmeGilt(raum, ms))) return { ok: false, grund: "raum-geloescht" };
   const { anonymisiere } = await import("./aufbewahrung.mjs");
   /* F23 (a), W183: raeumen mit kontrolliertem Standort-Schritt (ohne Schalter dasselbe wie aufbewahrung.mjs). */
   const { raeumen } = await import("./standortloeschung.mjs");
