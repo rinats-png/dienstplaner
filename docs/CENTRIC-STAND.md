@@ -3,31 +3,24 @@
 Koordinator: lokale Claude-Code-Sitzung auf dem Lenovo (`DESKTOP-TO0I59E`)
 
 ## Wiederanlaufstand (maßgeblich, laufend gepflegt)
-Stand: 05.12.2026 08:40 MEZ. Dieser Abschnitt ist maßgeblich für eine Übernahme ohne Gesprächsverlauf und für „CENTRIC WAKE UP“ (Ablauf in `CLAUDE.md`).
+Stand: 05.12.2026 09:25 MEZ. Dieser Abschnitt ist maßgeblich für eine Übernahme ohne Gesprächsverlauf und für „CENTRIC WAKE UP“ (Ablauf in `CLAUDE.md`).
 Der Koordinator pflegt ihn bei jedem Integrationsschritt und jedem Bericht. Die Abschnitte darunter sind Vorgeschichte.
 
 **Geprüfter Stand**
-- `acc45/steuerung-archiv`: zuletzt gepusht `58724939`. Letzter Volllauf (nach W179) ergab 21140 bestanden · 1 fehlgeschlagen · 19 übersprungen · 4 erwartet fehlgeschlagen.
-  - Der eine Fehlschlag war `w175`: Der Test verglich mit dem Arbeitsstand statt mit dem Bündel. Er ist korrigiert und grün.
-  - Danach kam nur W182 dazu (Werkzeuge und Tests). Gezielt geprüft: 86 bestanden.
+- `acc45/steuerung-archiv`: Volllauf auf `f1c2dfd8` (mit F23 (a), (c), (d), Anzeige `loeschung`, Lastwerkzeuge): bestanden 21211 · fehlgeschlagen 0 · übersprungen 19 · erwartet fehlgeschlagen 4 · todo 9.
 - E-8-Bündel eingefroren: Tag `e8-buendel-2026-12-05` = `90c04c40`. E-8 ist für Montag, 07.12., vorgesehen, die Uhrzeit bestätigt der Betreiber. Nie ohne den Betreiber.
 - Produktion: `centric-dp:5a1dca7b`, unverändert. Änderungen macht nur der Koordinator, mit Sicherung und Rückweg.
 - Betriebsmodus: **abo**. API-Überbrückung nicht aktiv; Zyklusverbrauch 0,0033 USD. Maßgeblich ist `centric-kontingent status`. Die Statuszeile liefert noch keine Messwerte.
 
-**Aktive Worker (höchstens 2)**
-| Worker | Worktree | Zweig | Auftrag | Stand |
-|---|---|---|---|---|
-| W48 | `.claude/worktrees/agent-a2874eec2ebfc82b0` | `w183/f23-a-orte` | F23 (a): Löschweg für abgelaufene Ortsangaben, dunkel; (b) erst nach der rechtlichen Prüfung R-3/R-5 | läuft, danach Opus |
-| W46 | `.claude/worktrees/agent-a13d196916eba6427` | `w184/f25-szenarien` | F25: Restpunkte aus dem Review, Szenarien L2/L3/L5/L6, nur lokal | läuft |
+**Aktive Worker:** keine mit offenem Auftrag. W48 (`agent-a2874eec2ebfc82b0`) und W46 (`agent-a13d196916eba6427`) warten. Alle Zweige bis W185 sind integriert.
+Bewusst zurückgestellt:
+- F23 (b) Anonymisierung, bis zur rechtlichen Prüfung R-3/R-5;
+- die Umsetzung von Variante C, erst nach E-8;
+- die F28-Basis, bis zur Freigabe.
 
 Alle anderen Worktrees unter `.claude/worktrees/` sind abgeschlossene Altaufträge. Nicht löschen, ohne vorher auf ungesicherte Änderungen zu prüfen.
 
-**Fertig, noch nicht integriert:** keine.
-
-**Ausstehende Prüfungen**
-- W183: Opus-Review, dann Volllauf.
-- W184: Ergebnis prüfen.
-- Nächster Volllauf vor der nächsten Integration von Produktcode.
+**Fertig, noch nicht integriert:** keine. **Ausstehende Prüfungen:** keine.
 
 **Offene Betreiberentscheidungen** (gebündelt im nächsten Bericht)
 - E-8-Uhrzeit.
@@ -52,8 +45,7 @@ Alle anderen Worktrees unter `.claude/worktrees/` sind abgeschlossene Altaufträ
 - Die Erinnerungen leben nur in der laufenden Sitzung. Nach einem Neustart prüft `CronList` vor dem Anlegen, ob es sie schon gibt.
 
 **Nächste Schritte**
-1. W183 und W184 abwarten, dann Review bzw. Integration.
-2. 11:00-Bericht mit allen offenen Fragen, F5/F8 kompakt und F28-Basisfreigabe als Frage.
+1. 11:00-Bericht mit allen offenen Fragen, F5/F8 kompakt und F28-Basisfreigabe als Frage.
 
 ## Versionen
 - Entwicklung: `acc45/steuerung-archiv` lokal integriert (Push nach grünem Volllauf): W12-Rotfix 28f08abe (B-5), W4 fb9ff448 + S-7 8c1d9652, W3 a8090e44, W8 00fc15f8 (Rechtsprüfungsbündel) + 9d90c6fb (A-4-Routen), W6b 679f8410 (Intelligence Stufe 2), W11 28f2ef38 (E7-1, Schalter aus), W5 804d62d0 (S-1/S-2/S-6). Offen vor Integration: W9 w9/lohn (M-15, L-37), W7 w7/module (M-16, L-38), W12 dbb93097 (M-1, App-Rechner-Zusagen), W3 Pins (inventur-konsole, schutzkonflikte, oberflaeche-selbstservice).
