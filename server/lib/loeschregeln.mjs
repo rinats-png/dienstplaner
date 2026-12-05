@@ -112,6 +112,13 @@ export const LOESCHREGELN = Object.freeze({
     gesetzlich: null,
     beleg: "Betreiberentscheidung 2026-12-04 19:00, F16",
     wiederherstellung: "kein Wiederaufleben: Sperrnachweis unter CENTRIC_ZUSTAND, beim Abruf erneut angewandt" }),
+  /* W205 (A-8): Missbrauchsschutz der Testbetriebe (provisionierung.mjs, W6e) — minimiert nach 12 Monaten. */
+  testanspruch: regel({ regelId: "AUFB-TESTANSPRUCH-01", status: "vorlaeufig",
+    arten: ["Anspruchsvermerke der Testbetriebe (testanspruch:, gepfefferter Prüfwert der Adresse und Kontokennung)"],
+    frist: "12 Monate nach dem Anspruch (TESTANSPRUCH_MONATE)",
+    gesetzlich: null,
+    beleg: "Abschlussentscheidung 03.12.2026 A-8 „Missbrauchsschutz Testbetriebe minimiert 12 Monate“; Bestätigung durch den Betreiber offen",
+    wiederherstellung: "nicht angewandt, solange vorläufig" }),
   spur: regel({ regelId: "AUFB-SPUR-01", status: "vorlaeufig",
     arten: ["Spur (centric-spur, Zugriffsprotokoll)"],
     frist: "30 Tage (SPUR_TAGE); Variante des Konzepts S-1 offen",

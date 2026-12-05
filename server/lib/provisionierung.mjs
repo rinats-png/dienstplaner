@@ -423,6 +423,44 @@ const anspruchSchluessel = (adresse) => `testanspruch:${accountSchluessel(adress
 export const testbetriebeTagSchluessel = (tag) => `testbetriebe-tag:${tag}`;
 const tagSchluessel = (ms) => testbetriebeTagSchluessel(new Date(ms).toISOString().slice(0, 10));
 
+/* W205 (A-8 „Missbrauchsschutz Testbetriebe minimiert 12 Monate“): Der Vermerk hält nur Kontokennung und Zeit. Nach
+   TESTANSPRUCH_MONATE geht er im Datenschutzlauf (datenschutzlauf.mjs) — an der Regel `testanspruch` der Löschtafel
+   (loeschregeln.mjs, S-8), heute VORLÄUFIG: gezählt und zurückgehalten, gelöscht erst nach Bestätigung durch den
+   Betreiber und nur im Modus „an“. Ein Vermerk ohne lesbare Zeit bleibt (fail-closed). Danach kann dieselbe
+   Adresse wieder einen Testbetrieb bekommen — der alte Raum ist dann längst gelöscht (30 + 90 Tage, aufraeumen.mjs). */
+export const TESTANSPRUCH_MONATE = 12;
+
+/**
+ * Abgelaufene Anspruchsvermerke zählen (Vorschau, zurückgehalten) oder löschen. Wirft nie; Fehler stehen im Vermerk.
+ * @param {any} store @param {{jetzt: Date, loeschen: boolean, zurueckhalten?: boolean, vermerk: any}} o
+ */
+export async function testansprueche(store, { jetzt, loeschen, zurueckhalten = false, vermerk }) {
+  const grenze = new Date(jetzt.getTime());
+  grenze.setUTCMonth(grenze.getUTCMonth() - TESTANSPRUCH_MONATE);
+  const fehler = (e) => vermerk.fehler.push({ raum: null, grund: `testanspruch: ${String((e && e.message) || e).slice(0, 160)}` });
+  let schluessel;
+  try { schluessel = (await store.list({ prefix: "testanspruch:" })).blobs.map((/** @type {any} */ b) => b.key); }
+  catch (e) { fehler(e); return; }
+  const abgelaufen = (v) => {
+    const t = v && typeof v.zeit === "string" ? Date.parse(v.zeit) : NaN;
+    return Number.isFinite(t) && t < grenze.getTime();
+  };
+  for (const k of schluessel) {
+    try {
+      if (!abgelaufen(await store.get(k, { type: "json" }))) continue;
+      vermerk.testanspruchFaellig += 1;
+      if (!loeschen) { if (zurueckhalten) vermerk.testanspruchZurueckgehalten += 1; continue; }
+      /* Unter derselben Folge wie die Reservierung: erneut lesen, erst dann löschen. */
+      const weg = await nacheinander(k, async () => {
+        if (!abgelaufen(await store.get(k, { type: "json" }))) return false;
+        await store.delete(k);
+        return true;
+      });
+      if (weg) vermerk.testanspruchGeloescht += 1;
+    } catch (e) { fehler(e); }
+  }
+}
+
 /**
  * Anspruch je Anspruchsadresse prüfen und die Tagesgrenze zählen — beides, bevor irgendetwas angelegt wird.
  * @returns {Promise<{ok: true}|{ok: false, grund: string}>}
