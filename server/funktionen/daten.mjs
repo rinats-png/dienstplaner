@@ -47,7 +47,7 @@ import { kontoLesen, kontoLesenStreng, kontoSchreiben, kontoAendern, alleKonten,
 import { demoAn, teilwegAn, abschlussSegmentweiseAn, abschlussOhneSperreAn, stempelSegmentweiseAn, bestandStromAn, schichtmodellPflegeAn, schichtmodellWirkungWirksam,
   lohnartenEditorAn, lohnSchalterFuer, mehrarbeitWahlAn, zuschlagsbasisAn, klaerungAn,
   zweiteFreigabeAn, zweiteFreigabeFuer, stornoFuer, folgemonateFuer, lohnStichtagRoh, ausnahmeGesetzlichAn, lohnfreigabePersonAn,
-  modulBerichtigungAn, tarifwechselAn } from "../lib/schalter.mjs";
+  modulBerichtigungAn, tarifwechselAn, loeschwegKontrolliertAn } from "../lib/schalter.mjs";
 /* W81 F9: Berichtigung nach Art. 16 DSGVO als Nachtrag (dunkel hinter CENTRIC_BERICHTIGUNG_NACHTRAG). */
 import { berichtigungAnwenden, berichtigungenWirken, berichtigungenZurPerson, berichtigungFormFehler, BERICHTIGUNG_ANGABEN }
   from "../lib/modul-berichtigung.mjs";
@@ -1920,7 +1920,7 @@ async function behandeln(req, context, ctx) {
       let { bestand, etag } = teilweg || loeschweg ? { bestand: null, etag: null } : rumpf;
       const { durch } = loeschweg ? {} : rumpf;
       /* Löschweg: Bericht der Vorschau, die die Leitung bestätigt hat (für Protokoll und Antwort). */
-      let loeschBericht = null, loeschMandant = null;
+      let loeschBericht = null, loeschMandant = null, loeschGesperrt = null, loeschSperrmenge = null;
       /* Teilweg: was der virtuelle Rumpf berührt (Kernfelder, Monate), der eigene Betrieb und die Epoche. */
       let teilBeruehrt = null, teilMandant = null, teilEpoche = null;
       /* Wiederholschutz je Sitzung (teilweg.mjs): Kennung der Sitzung und Abdruck des Rumpfs. */
@@ -2051,7 +2051,9 @@ async function behandeln(req, context, ctx) {
           /* W151: Für die Vorschau dieselben Eingaben wie die Kette unten (gespeicherter Betrieb, eigene Person, entscheidende
              Person), damit „ausführbar“ genau dann gilt, wenn die Bestätigung löscht. */
           let ketteL = {};
-          if (rohL && rumpf && rumpf.vorschau === true && schreibumfang(s.rolle) === SCHREIBEN_VOLL) {
+          /* F23 (c), W179: Mit Teilausführung braucht auch die Bestätigung dieselbe Kette wie die Vorschau (gleiche Sperrmenge). */
+          const teilweiseL = loeschwegKontrolliertAn();
+          if (rohL && rumpf && (rumpf.vorschau === true || teilweiseL) && schreibumfang(s.rolle) === SCHREIBEN_VOLL) {
             const altL = ((jetzt && jetzt.bestand && jetzt.bestand.mandanten) || []).find((x) => x && x.id === rohL.id) || null;
             const ichL = s.person !== null && s.person !== undefined && String(s.person) !== "" ? s.person : null;
             const personenL = new Map(((altL && Array.isArray(altL.personen)) ? altL.personen : []).filter((p) => p && typeof p === "object").map((p) => [String(p.id), p]));
@@ -2061,7 +2063,9 @@ async function behandeln(req, context, ctx) {
               entscheidend: ichL !== null ? entscheidetL : null,
               entscheidetAlt: ichL !== null ? await sitzungEntscheidetAlt(store, altL, s, s0) : true };
           }
-          const l = sichtL ? loeschlaufVorbereiten(sichtL, rohL.id, heuteL, rumpf, ketteL) : { fehlt: true };
+          const l = sichtL ? loeschlaufVorbereiten(sichtL, rohL.id, heuteL, rumpf, ketteL, { teilweise: teilweiseL }) : { fehlt: true };
+          /* F23 (c): zurückgehaltene Kategorien (nur mit Teilausführung): Kategorie, Code, Anzahl, Monate, Grund — keine Schlüssel. */
+          const gesperrtL = l && "gesperrt" in l && Array.isArray(l.gesperrt) ? { gesperrt: l.gesperrt } : {};
           if ("fehlt" in l) return antwort({ fehler: "Keine Daten." }, 404);
           if ("ungueltig" in l) {
             await protokoll("loeschlauf", ks, "abgewiesen", `Fristen ungültig: ${l.ungueltig}`.slice(0, 300), wer);
@@ -2070,12 +2074,13 @@ async function behandeln(req, context, ctx) {
           }
           if ("nichts" in l) {
             await protokoll("loeschlauf", ks, "nichts-faellig", l.bericht.slice(0, 300), wer);
-            return antwort({ ok: true, ausgefuehrt: false, faellig: false, bericht: l.bericht, zahlen: l.zahlen });
+            return antwort({ ok: true, ausgefuehrt: false, faellig: false, bericht: l.bericht, zahlen: l.zahlen, ...gesperrtL,
+              ...(gesperrtL.gesperrt ? { warnung: l.warnung } : {}) });
           }
           if ("vorschau" in l) {
             await protokoll("loeschlauf", ks, "vorschau", l.bericht.slice(0, 300), wer);
             return antwort({ ok: true, ausgefuehrt: false, faellig: true, bericht: l.bericht, zahlen: l.zahlen,
-              kennung: l.kennung, warnung: l.warnung, heute: heuteL });
+              kennung: l.kennung, warnung: l.warnung, heute: heuteL, ...gesperrtL });
           }
           if ("veraltet" in l) {
             await protokoll("loeschlauf", ks, "konflikt", "Vorschau veraltet", wer);
@@ -2087,6 +2092,8 @@ async function behandeln(req, context, ctx) {
           etag = jetzt.stand;
           loeschBericht = l.bericht;
           loeschMandant = rohL.id;
+          loeschGesperrt = gesperrtL.gesperrt || null;
+          loeschSperrmenge = l && Array.isArray(l.sperrmenge) && l.sperrmenge.length ? l.sperrmenge : null;
           const vorab = await gestaltVorab(bestand);
           if (vorab) return vorab;
         }
@@ -2443,6 +2450,11 @@ async function behandeln(req, context, ctx) {
               text: "Über diesen Weg ist nichts mehr zu löschen. Eingefrorenes Ist jenseits der Frist entfernt nur der tägliche Datenschutzlauf im Modus „an“. Es wurde nichts geändert." });
           }
         }
+        /* F23 (d), Korrektur X: Das Zusammenführen verwirft jeden mitgeschickten Vermerk der Sperrmenge (rechte.mjs). Nur
+           die Teilausführung der Leitung setzt ihn hier aus ihrer eigenen Rechnung wieder (loeschlauf.mjs, sperrmenge). */
+        if (loeschweg && loeschSperrmenge && zuSchreiben && Array.isArray(zuSchreiben.mandanten))
+          zuSchreiben = { ...zuSchreiben, mandanten: zuSchreiben.mandanten.map((x) => (x && x.id === loeschMandant
+            ? { ...x, aufbewahrung: { ...(x.aufbewahrung || {}), zuletztGesperrt: [...loeschSperrmenge] } } : x)) };
         groesseMerken(s.bestand, zuSchreiben);
 
         /* Einwilligungen nach dem Mutterschutzgesetz (Review N1): dass sie sich
@@ -2608,6 +2620,8 @@ async function behandeln(req, context, ctx) {
         const erg = await bestandSchreiben(store, s.bestand, zuSchreiben, {
           erwarteterStand: etag ?? null,
           durch: durch || s.name || "unbekannt",
+          /* F23 (d), Korrektur X: nur der Löschlauf der Leitung ist ein Serverweg für die Sperrmenge im Löschbuch. */
+          ...(loeschweg ? { sperrVermerk: true } : {}),
           /* Opus-Review W71: der Nachweis des Wirkungsbeginns nennt die Sitzung, nie `durch` aus dem Rumpf. */
           nachweisDurch: `${s.name || "unbekannt"} (${s.rolle || "unbekannt"})`,
           gelesen: jetzt,
@@ -2640,7 +2654,8 @@ async function behandeln(req, context, ctx) {
           + (erg.zusammengefuehrt ? ` · zusammengeführt: ${erg.zusammengefuehrt.join(", ")}` : ""), wer);
         /* WP-48.4: Pflichtprotokoll des Löschlaufs der Leitung (zusätzlich zu den Zeilen der Kette, die der heutige
            Weg auch schreibt) — nur Zahlen, keine Person, kein Tag. */
-        if (loeschweg) await protokoll("loeschlauf", ks, "erfolg", `Leitung: ${loeschBericht}`.slice(0, 400), wer);
+        if (loeschweg) await protokoll("loeschlauf", ks, "erfolg", `Leitung: ${loeschBericht}${loeschGesperrt
+          ? ` Zurückgehalten: ${loeschGesperrt.map((g) => `${g.kategorie} (${g.code}, ${g.anzahl})`).join(", ")}.` : ""}`.slice(0, 400), wer);
         /* Teilweg, 2.3 Schritt 7: Stand, Epoche und die Versionen nur der berührten Segmente — über die Sicht des eben
            Geschriebenen, wie das nächste GET sie liefert; nie der ganze Bestand. Noch unter der Sperre als Vermerk
            abgelegt (Wiederholschutz), damit keine Wiederholung dazwischenkommt. */
@@ -2724,6 +2739,7 @@ async function behandeln(req, context, ctx) {
       if (teilweg) return antwort(teilAntwort);
       if (loeschweg) ctx.loeschlaufAusgefuehrt = true;
       if (loeschweg) return antwort({ ok: true, ausgefuehrt: true, etag: erg.stand, bericht: loeschBericht,
+        ...(loeschGesperrt ? { gesperrt: loeschGesperrt } : {}),
         ...(stempelVerworfen ? { hinweis: `${stempelVerworfen} Einträge jenseits der Aufbewahrungsfrist waren schon gelöscht.` } : {}) });
       return antwort({ ok: true, etag: erg.stand,
         /* Review N-A: der Betreiber bekommt den gespeicherten Vertragsstand der Pakete zurück. */

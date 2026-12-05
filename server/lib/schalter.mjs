@@ -110,6 +110,19 @@ export const abschlussOhneSperreAn = () => abschlussSegmentweiseAn() && process.
 export const stempelSegmentweiseAn = () => process.env.CENTRIC_STEMPEL_SEGMENTWEISE === "true";
 
 /* --------------------------------------------------------------------------
+   KONTROLLIERTER LÖSCHWEG (F23, W179, docs/acc45/F23-LOESCHWEG.md) — Vorgabe AUS
+
+   CENTRIC_LOESCHWEG_KONTROLLIERT  Löschlauf je Kategorie statt alles oder nichts
+                 (gesperrte Kategorie wird mit Grund gemeldet, das Übrige gelöscht),
+                 Sperrmenge im Löschbuch für das Nachspielen nach einer
+                 Wiederherstellung, später Standort-Löschung und Anonymisierung im
+                 abgeschlossenen Monat mit Prüfvermerk. Aus: alles wie bisher.
+                 CENTRIC_DATENSCHUTZLAUF bleibt davon unberührt (Vorgabe vorschau).
+   Nur genau `true` schaltet ein.
+   -------------------------------------------------------------------------- */
+export const loeschwegKontrolliertAn = () => process.env.CENTRIC_LOESCHWEG_KONTROLLIERT === "true";
+
+/* --------------------------------------------------------------------------
    GET /api/bestand ALS STROM (W144, docs/acc45/TEILPUT-STUFE2.md Abschnitt 9) — Vorgabe AUS
 
    CENTRIC_BESTAND_STROM  Die Antwort von GET /api/bestand wird in Häppchen

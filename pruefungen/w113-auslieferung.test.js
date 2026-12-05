@@ -22,6 +22,11 @@ const blatt = lies("docs", "acc45", "ABLAUF-E8-DEPLOY.md");
 const al = lies("docs", "acc45", "AUSLIEFERUNG-2026-12-04.md");
 const lp = lies("docs", "acc45", "LIVE-PRUEFLISTE-NACH-E8.md");
 const REGISTER = JSON.parse(lies("docs", "acc45", "RELEASE-SCHALTER.json")).variablen;
+/* W179: Schalter, die nach dem E-8-Bündel (Tag `e8-buendel-2026-12-05`) auf acc45/steuerung-archiv dazukamen. Sie gehören
+   nicht zu E-8 (ENTSCHEIDUNG-BETREIBER-2026-12-05-0700.md, Zeile 33); §13.7 und §13.8 beschreiben den Stand des Bündels und
+   zählen sie deshalb nicht. Jeder Name hier muss im Register stehen (geprüft unten), die Zahl bleibt genau. */
+const NACH_E8 = Object.freeze(["CENTRIC_LOESCHWEG_KONTROLLIERT"]);
+const E8_REGISTERZAHL = Object.keys(REGISTER).filter((n) => !NACH_E8.includes(n)).length;
 const FUNKTIONEN = JSON.parse(lies("docs", "kennzahlen", "funktionen.json")).funktionen;
 
 /** Seit live 5a1dca7b neu im Code (git grep CENTRIC_ in server/, server.mjs, src/ beider Stände, 04.12.2026). */
@@ -300,7 +305,8 @@ describe("W154 Nachtrag seit W132 (§13.7)", () => {
       expect(c.join(" | "), n).toMatch(/\*\*aus\*\*/);
       expect(NEU_SEIT_LIVE).not.toContain(n);
     }
-    expect(s()).toMatch(new RegExp(`${Object.keys(REGISTER).length} Einträge`));
+    for (const n of NACH_E8) expect(REGISTER[n] && REGISTER[n].klasse, n).toBe("schalter-aus");
+    expect(s()).toMatch(new RegExp(`${E8_REGISTERZAHL} Einträge`));
     const S = await import("../server/lib/schalter.mjs");
     for (const [n, an] of [["CENTRIC_STEMPEL_SEGMENTWEISE", S.stempelSegmentweiseAn], ["CENTRIC_BESTAND_STROM", S.bestandStromAn]]) {
       delete process.env[n];
@@ -385,7 +391,7 @@ describe("W163 Nachtrag seit W154 (§13.8)", () => {
 
   it("Abschnitt 13 verweist auf §13.8; kein neuer Schalter, Registerzahl stimmt", () => {
     expect(abschnitt(blatt, "## 13. Nachtrag W113")).toMatch(/steht in §13\.8/);
-    expect(s()).toMatch(new RegExp(`bleibt bei ${Object.keys(REGISTER).length} Einträgen`));
+    expect(s()).toMatch(new RegExp(`bleibt bei ${E8_REGISTERZAHL} Einträgen`));
     expect(s()).not.toMatch(/`CENTRIC_[A-Z0-9_]+`/);
   });
 

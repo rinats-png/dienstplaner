@@ -63,6 +63,7 @@ import { LOESCHREGELN, loeschtRegel, gesperrteArten, vorlaeufigeRegeln } from ".
 import { heuteBerlin } from "./zeiterfassung.mjs";
 import { altlinksBereinigen } from "./kalender-altlinks.mjs";
 import { bestaetigungEntfernen } from "./mailbestaetigung.mjs";
+import { loeschwegKontrolliertAn } from "./schalter.mjs";
 
 export const VERMERK = "datenschutzlauf:letzter";
 const TAG_MS = 86400000;
@@ -220,7 +221,9 @@ async function lauf(store, { jetzt, spur, modus, vermerk, regeln }) {
               mandanten.push(m);
               continue;
             }
-            const geraeumt = raeumen(m, heute, { gesperrt });
+            /* F23 (d), W179: Mit CENTRIC_LOESCHWEG_KONTROLLIERT steht die Sperrmenge (S-8) am Betrieb und damit im Löschbuch
+               (`ohne`): Das Nachspielen nach einer Wiederherstellung löscht dann nicht mehr als dieser Lauf. */
+            const geraeumt = raeumen(m, heute, { gesperrt, sperrVermerk: loeschwegKontrolliertAn() });
             /* Anonymisierte Personen: Personenbezug im Bereichsprotokoll nur noch pseudonym (Art. 17, A4 bleibt). */
             const ps = bereichsprotokollAnonymePseudonymisieren(geraeumt.mandant);
             const mandant = ps.mandant, bericht = geraeumt.bericht;
@@ -256,7 +259,7 @@ async function lauf(store, { jetzt, spur, modus, vermerk, regeln }) {
               throw Object.assign(new Error(`Sicherung fehlgeschlagen, Änderung nicht durchgeführt (${code})`), { sicherung: true });
             }
             const erg = await bestandSchreiben(store, raum, { ...g.bestand, mandanten },
-              { erwarteterStand: g.stand, durch: "Löschlauf (Aufbewahrungsfristen)" });
+              { erwarteterStand: g.stand, durch: "Löschlauf (Aufbewahrungsfristen)", sperrVermerk: true });
             if (!erg.ok) throw new Error("Konflikt beim Schreiben");
             for (const { m, mandant, bericht } of berichte) {
               const text = berichtstext(bericht);

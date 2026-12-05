@@ -4,9 +4,9 @@
    Ausgelagert aus lib/loeschlauf.mjs, damit auch die Oberfläche (Weg ohne Teilweg, src/app/aktionen/ausgaben.js)
    dieselbe Prüfung nutzt: ohne node:crypto, browsertauglich. Nur geprüft, nichts geändert.
    ========================================================================== */
-import { STANDORT_FELDER } from "./aufbewahrung.mjs";
+import { STANDORT_FELDER, raeumen, vorschau } from "./aufbewahrung.mjs";
 import { stempelWiderspruch, selbstErfassungWiderspruch } from "./stempelintegritaet.mjs";
-import { abschlussWiderspruch } from "./monatsabschluss.mjs";
+import { abschlussWiderspruch, IST_FELDER } from "./monatsabschluss.mjs";
 
 /** Stabiles JSON (sortierte Schlüssel), nur zum Vergleich. */
 function stabil(x) {
@@ -115,4 +115,88 @@ export function loeschlaufSperre(m, geraeumt, heute, plan, bericht, kette = {}) 
   const sperre = kette && kette.roh ? loeschlaufKettenSperre(kette.roh, geraeumt, heute, kette) : null;
   if (sperre) return { ...kettenText(sperre, bericht), gesperrt: 1 };
   return null;
+}
+
+/* ==========================================================================
+   F23 (c), W179: TEILAUSFÜHRUNG — eine gesperrte Kategorie hält den übrigen Löschlauf nicht auf
+   (docs/acc45/F23-LOESCHWEG.md Abschnitt 4; nur mit CENTRIC_LOESCHWEG_KONTROLLIERT, der Aufrufer entscheidet)
+
+   Statt alles oder nichts: Würde die Schreibkette den Rumpf abweisen, wird die auslösende Kategorie bestimmt, in die
+   Sperrmenge von `raeumen` (aufbewahrung.mjs, `gesperrt`) genommen und neu gerechnet, bis die Kette nichts mehr abweist.
+   Zuordenbar sind genau zwei Fälle:
+     standort  Stempel, deren einzige Änderung das Entfernen von Standort-Ergebnissen ist (Stempel-Unveränderlichkeit).
+     stamm     abgeschlossener Monat, in dem sich nur die Personalangaben `nm` des eingefrorenen Ist ändern (Anonymisierung).
+   Alles andere (andere Stempeländerung, eigene Ist-Zeit, entscheidende Person, anderes Feld im abgeschlossenen Monat)
+   ist nicht zuordenbar: dann bleibt es bei der bisherigen Absage, nichts wird gelöscht (fail-closed).
+   Die Meldung nennt Kategorie, Code, Anzahl und Monat — keinen Schlüssel „Person|Tag“, keinen Wert.
+   Rein, ohne Uhr; nur gerechnet, nichts geändert.
+   ========================================================================== */
+
+/** Kategorien, die die Teilausführung sperren kann, in fester Reihenfolge. */
+export const TEIL_KATEGORIEN = Object.freeze(["standort", "stamm"]);
+
+/** Nur die Personalangaben `nm` unterscheiden zwei Einträge des eingefrorenen Ist? */
+function nurNm(a, n) {
+  if (!objekt(a) || !objekt(n)) return false;
+  const ohne = (x) => { const r = { ...x }; delete r.nm; return r; };
+  return stabil(ohne(a)) === stabil(ohne(n));
+}
+
+/**
+ * Welche Kategorie löst die Absage „abgeschlossener Monat“ an diesem Schlüssel aus? null: nicht zuordenbar.
+ * @param {any} roh gespeicherter Betrieb @param {any} neu Betrieb nach raeumen @param {string} k Schlüssel „Person|Tag“
+ */
+export function abschlussKategorie(roh, neu, k) {
+  const felder = IST_FELDER.filter((f) => {
+    const a = objekt(roh && roh[f]) ? roh[f][k] : undefined;
+    const n = objekt(neu && neu[f]) ? neu[f][k] : undefined;
+    return stabil(a) !== stabil(n);
+  });
+  if (felder.length !== 1) return null;
+  const f = felder[0];
+  const a = roh[f][k], n = objekt(neu[f]) ? neu[f][k] : undefined;
+  if (f === "einstempeln" && objekt(a) && objekt(n) && stabil(ohneStandortFelder(a)) === stabil(ohneStandortFelder(n))) return "standort";
+  if (f !== "einstempeln" && f !== "erfassung" && nurNm(a, n)) return "stamm";
+  return null;
+}
+
+const monatVonSchluessel = (k) => String(k || "").split("|")[1]?.slice(0, 7) || "";
+
+/**
+ * F23 (c): Sperrmenge für eine Teilausführung.
+ * @param {any} m eigener Betrieb (Sicht der Leitung) @param {string} heute
+ * @param {{ roh?: any, eigen?: (pid: string) => boolean, entscheidend?: ((pid: string) => boolean) | null, entscheidetAlt?: boolean }} [kette]
+ * @returns {{ gesperrt: Set<string>, liste: { kategorie: string, code: string, anzahl: number, monate: string[], grund: string }[] }
+ *   | { nichtZuordenbar: true }}
+ */
+export function loeschlaufTeilplan(m, heute, kette = {}) {
+  /** @type {Set<string>} */
+  const gesperrt = new Set();
+  const liste = [];
+  for (let runde = 0; runde <= TEIL_KATEGORIEN.length; runde++) {
+    const geraeumt = raeumen(m, heute, { gesperrt }).mandant;
+    const st = loeschlaufGesperrt(m, geraeumt, heute);
+    let eintrag = null;
+    if (st.length) {
+      if (!st.every((g) => g.nurStandort)) return { nichtZuordenbar: true };
+      const monate = [...new Set(st.map((g) => monatVonSchluessel(g.schluessel)).filter(Boolean))].sort();
+      eintrag = { kategorie: "standort", code: "STEMPEL_UNVERAENDERLICH", anzahl: st.length, monate,
+        grund: `Standort-Ergebnisse an ${st.length} Stempel${st.length === 1 ? "" : "n"}: Stempel sind Belege und lassen sich über diesen Weg nicht verändern.` };
+    } else {
+      const sp = kette && kette.roh ? loeschlaufKettenSperre(kette.roh, geraeumt, heute, kette) : null;
+      if (!sp) return { gesperrt, liste };
+      const kat = sp.code === "MONAT_ABGESCHLOSSEN" && sp.schluessel ? abschlussKategorie(kette.roh, geraeumt, sp.schluessel) : null;
+      if (!kat) return { nichtZuordenbar: true };
+      const anzahl = kat === "stamm" ? vorschau(m, heute, { gesperrt }).personen.length : 1;
+      const monat = monatVonSchluessel(sp.schluessel);
+      eintrag = { kategorie: kat, code: sp.code, anzahl, monate: monat ? [monat] : [],
+        grund: kat === "stamm"
+          ? `Anonymisierung von ${anzahl} Person${anzahl === 1 ? "" : "en"}: Der Monat ${monat} ist abgeschlossen.`
+          : `Standort-Ergebnisse: Der Monat ${monat} ist abgeschlossen.` };
+    }
+    if (gesperrt.has(eintrag.kategorie)) return { nichtZuordenbar: true };
+    gesperrt.add(eintrag.kategorie);
+    liste.push(eintrag);
+  }
+  return { nichtZuordenbar: true };
 }

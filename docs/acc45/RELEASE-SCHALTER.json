@@ -46,6 +46,10 @@
       "klasse": "schalter-aus",
       "quelle": "server/lib/schalter.mjs"
     },
+    "CENTRIC_LOESCHWEG_KONTROLLIERT": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs (F23, W179: kontrollierter Löschweg, docs/acc45/F23-LOESCHWEG.md)"
+    },
     "CENTRIC_BESTAND_STROM": {
       "klasse": "schalter-aus",
       "quelle": "server/lib/schalter.mjs"

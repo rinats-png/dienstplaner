@@ -1778,8 +1778,18 @@ function abgeleiteteEntfernen(uebermittelt) {
     const { sichtIstDaten, auswertungBetriebsrat, klaerung, festEingeplant, sichtGeltung, ...rest } = m; // eslint-disable-line no-unused-vars
     return rest;
   };
+  /* F23 (d), W179 Korrektur X: Der Vermerk der Sperrmenge eines Löschlaufs (aufbewahrung.zuletztGesperrt) setzt nur der
+     Server (aufbewahrung.mjs raeumen mit sperrVermerk). Mitgeschickt — voller PUT, Teilweg — bleibt er ohne Wirkung; auf
+     beiden Seiten entfernt, damit ein gespeicherter Vermerk beim Zurückschreiben nicht als Änderung gilt. Der Löschlauf
+     der Leitung setzt ihn nach dem Zusammenführen selbst wieder (daten.mjs). */
+  const ohneSperrVermerk = (m) => {
+    const a = m && typeof m === "object" ? m.aufbewahrung : null;
+    if (!a || typeof a !== "object" || Array.isArray(a) || !("zuletztGesperrt" in a)) return m;
+    const { zuletztGesperrt, ...rest } = a; // eslint-disable-line no-unused-vars
+    return { ...m, aufbewahrung: rest };
+  };
   return { ...uebermittelt, mandanten: uebermittelt.mandanten.map((m0) => {
-    const m = ohneVermerk(m0);
+    const m = ohneSperrVermerk(ohneVermerk(m0));
     return m && typeof m === "object" && Array.isArray(m.personen) ? { ...m, personen: m.personen.map(ohne) } : m;
   }) };
 }
