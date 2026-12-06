@@ -113,7 +113,7 @@ describe("W212 Klärungsbericht-Endpunkt", () => {
     const r = await lesen("/api/klaerungsbericht?monat=2026-11", t);
     expect(r.status).toBe(200);
     expect(r.bericht.faelle.map((f) => f.person.personalnummer)).toEqual(["X-1"]);
-    expect(r.roh).not.toContain("B-1");
+    expect(r.roh).not.toContain("B-1"); // kollision-ok: fester Testwert, Kennung des fremden Betriebs ist im Rohtext nur dort möglich
   });
   it("E5 Negativtests je Rolle: Planung, Beschäftigte, Betreiber, ohne Anmeldung, Person fehlt im Betrieb — nie 200", async () => {
     an(); await raum("w212-e5");
@@ -122,7 +122,7 @@ describe("W212 Klärungsbericht-Endpunkt", () => {
       const t = await sitzung("w212-e5", rolle, person);
       const r = await lesen("/api/klaerungsbericht?monat=2026-11", t);
       expect([401, 403], `${rolle}/${person}`).toContain(r.status);
-      expect(r.roh).not.toContain("B-1");
+      expect(r.roh).not.toContain("B-1"); // kollision-ok: fester Testwert, Kennung des fremden Betriebs
     }
     expect((await lesen("/api/klaerungsbericht?monat=2026-11")).status).toBe(401);
   });
@@ -145,7 +145,7 @@ describe("W212 Klärungsbericht-Endpunkt", () => {
     for (const [rolle, person] of [["mitarbeiter", "b1"], ["betriebsrat", "br"], ["leitung", "b1"], ["leitung", "br"]]) {
       const r = await lesen("/api/klaerungsbericht?monat=2026-11", await sitzung("w212-e8", rolle, person));
       expect(r.status, `${rolle}/${person}`).toBe(403);
-      expect(r.roh).not.toContain("B-1");
+      expect(r.roh).not.toContain("B-1"); // kollision-ok: fester Testwert, Kennung des fremden Betriebs
     }
     /* Ein an eine Leitungsperson gebundener Code IST in diesem Betrieb die Leitung (rechte.mjs wirksameRolle): derselbe Rahmen wie
        beim Lohnexport bestätigen — kein zusätzliches Recht. */
