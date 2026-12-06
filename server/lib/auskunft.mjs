@@ -40,6 +40,8 @@ import { geplanterDienst, tagePlus } from "./zeiterfassung.mjs";
 import { accountLesenPerId } from "./accounts.mjs";
 import { BESTAETIGUNG_FELDER, wachbuchEigene, MODELL_FELDER_EIGEN, entwurfLesesicht } from "./sicht.mjs";
 import { modulprotokollPositiv } from "./branchenmodule.mjs";
+import { fassungenImZeitraum } from "./schichtmodell-kern.mjs";
+import { schichtmodellPflegeAn, schichtmodellWirkungAn } from "./schalter.mjs";
 /* Eingefrorenes Ist mit aufgelöster Dienstart (Schema 2 verweist auf das Verzeichnis des Monats, WP-16 Nachtrag). */
 import { eingefrorenFuerPerson } from "./isteinfrieren.mjs";
 import { NACHTRAG_FELD, nachtraegeFuerAuskunft, NACHTRAG_AUSKUNFT_HINWEIS } from "./plan-nachtrag-daten.mjs";
@@ -153,6 +155,24 @@ function schichtmodelleDerPerson(m, p) {
   const ids = new Set(liste(p && p[ZUORDNUNGEN]).filter(eintrag).map((z) => z.modellId)
     .filter((id) => (typeof id === "string" || typeof id === "number") && String(id) !== "betrieb").map(String));
   return liste(m.schichtmodelle).filter((x) => eintrag(x) && ids.has(String(x.id))).map((x) => felder(x, MODELL_FELDER_EIGEN));
+}
+/* W209 (N-10, Betreiberentscheidung 06.12.2026): die Fassungen der EIGENEN Modelle, die im Zeitraum einer eigenen Zuordnung
+   galten — { gueltigAb, tage }, sonst nichts (keine Kennung der ändernden Person, keine Zeit). DUNKEL: nur mit einem der
+   bestehenden Schichtmodell-Schalter (CENTRIC_SCHICHTMODELL_PFLEGE, CENTRIC_SCHICHTMODELL_WIRKUNG); sonst fehlt das Feld. */
+function fassungenDerPerson(m, p) {
+  if (!(schichtmodellPflegeAn() || schichtmodellWirkungAn())) return null;
+  const nachModell = new Map();
+  for (const z of liste(p && p[ZUORDNUNGEN]).filter(eintrag)) {
+    if ((typeof z.modellId !== "string" && typeof z.modellId !== "number") || String(z.modellId) === "betrieb") continue;
+    const k = String(z.modellId);
+    nachModell.set(k, [...(nachModell.get(k) || []), { ab: typeof z.gueltigAb === "string" ? z.gueltigAb : null, bis: typeof z.gueltigBis === "string" ? z.gueltigBis : null }]);
+  }
+  const aus = {};
+  for (const [id, zeitraeume] of nachModell) {
+    const f = fassungenImZeitraum(m, id, zeitraeume);
+    if (f.length) aus[id] = f;
+  }
+  return Object.keys(aus).length ? aus : null;
 }
 function zuordnungenOhneKennungDritter(m, p) {
   if (!eintrag(p) || !Array.isArray(p[ZUORDNUNGEN])) return p;
@@ -317,6 +337,7 @@ export function auskunftBauen(m, person, { raum, erstellt, umfang, protokoll = [
     },
     person: selbst ? zuordnungenOhneKennungDritter(m, person) : person,
     ...(schichtmodelleDerPerson(m, person).length ? { schichtmodelle: schichtmodelleDerPerson(m, person) } : {}),
+    ...(fassungenDerPerson(m, person) ? { schichtmodellFassungen: fassungenDerPerson(m, person) } : {}),
     stempel: stempelOhneDritte(nachTag(m.einstempeln, pid), pid),
     istZeiten: nachTag(m.erfassung, pid),
     /* Monatsabschluss (WP-16): das eingefrorene Ist abgeschlossener Monate (Review H1) und die nach dem

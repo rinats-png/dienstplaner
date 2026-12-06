@@ -665,8 +665,10 @@ describe("S. Schalter CENTRIC_SCHICHTMODELL_WIRKUNG (Vorgabe AUS; PR 2: verbunde
     /* W71 (bewusst eingeordnet): planer-auftrag.mjs fragt schichtmodellWirkungWirksam nur, um den Zustand je Betrieb für den
        Planer-Faden als DATEN zu ermitteln (planwirkungFuerFaden) — sie setzt die Quelle nicht. Der Faden rechnet damit über
        mitPlanwirkung (fachpruefung.mjs, nur für die Dauer eines Laufs); diesen Weg ruft im Server-Code allein der Faden. */
+    /* W209 (N-10, bewusst eingeordnet): auskunft.mjs fragt schichtmodellWirkungAn nur, um die Fassungen der EIGENEN Modelle in die
+       Auskunft aufzunehmen (fassungenDerPerson, dunkel mit den Schichtmodell-Schaltern) — sie setzt die Quelle nicht. */
     const treffer = [...dateien("server"), ...dateien("src")].filter((r) => /schichtmodellWirkungSetzen|schichtmodellWirkung(An|Wirksam)\s*\(/.test(readFileSync(path.join(wurzel, r), "utf8")));
-    expect(treffer.sort()).toEqual(["server/funktionen/daten.mjs", "server/funktionen/einrichten.mjs", "server/lib/fachpruefung.mjs",
+    expect(treffer.sort()).toEqual(["server/funktionen/daten.mjs", "server/funktionen/einrichten.mjs", "server/lib/auskunft.mjs", "server/lib/fachpruefung.mjs",
       "server/lib/planer-auftrag.mjs", "server/lib/schalter.mjs", "server/lib/schichtmodell-sperre.mjs", "server/lib/schichtmodell-wirkung.mjs", "src/speicher.js"]);
     expect(readFileSync(path.join(wurzel, "server/lib/planer-auftrag.mjs"), "utf8")).not.toMatch(/schichtmodellWirkungSetzen|schichtmodellStichtagSetzen|mitPlanwirkung/);
     const mitPw = [...dateien("server"), ...dateien("src")].filter((r) => /mitPlanwirkung\s*\(/.test(readFileSync(path.join(wurzel, r), "utf8")));
