@@ -11,6 +11,7 @@ import path from "node:path";
 
 let KB;
 const lies = (p) => readFileSync(path.join(import.meta.dirname, "..", p), "utf8");
+let istAbdruck;
 const abschluss = (extra = {}) => ({ abgeschlossen: true, am: "2026-12-01T08:00:00.000Z", abdruck: "ab".repeat(16), stand: "ev-1", revision: 1, verlauf: [{ art: "abschluss" }], ...extra });
 const betrieb = () => ({
   id: "m1", name: "Haus Erfunden",
@@ -24,7 +25,8 @@ const betrieb = () => ({
   monatsabschluss: { "2026-11": abschluss(), "2026-12": abschluss({ abgeschlossen: false, verlauf: [] }) },
 });
 
-beforeAll(async () => { KB = await import("../server/lib/klaerungsbericht.mjs"); });
+beforeAll(async () => { KB = await import("../server/lib/klaerungsbericht.mjs"); ({ istAbdruck } = await import("../server/lib/monatsabschluss.mjs")); });
+const echt = (m, monat) => { m.monatsabschluss[monat].abdruck = istAbdruck(m, monat); return m; };
 
 describe("W212 Klärungsbericht: Inhalt und Datensparsamkeit", () => {
   it("K1 nur offene Fälle in eigener Sache des Monats; gewöhnliche und entschiedene Anträge fehlen", () => {
@@ -42,9 +44,9 @@ describe("W212 Klärungsbericht: Inhalt und Datensparsamkeit", () => {
   });
   it("K3 dem Exportstand zugeordnet: Monat, Revision, Abdruck, Stand des Abschlusses; ohne Abschluss ausdrücklich „nicht abgeschlossen“", () => {
     const b = KB.klaerungsbericht(betrieb(), "2026-11");
-    expect(b.exportBezug).toEqual({ monat: "2026-11", abgeschlossen: true, revision: 1, abdruck: "ab".repeat(16), stand: "ev-1" });
+    expect(b.exportBezug).toEqual({ monat: "2026-11", abgeschlossen: true, exportstand: "abgeschlossen", revision: 1, abdruck: "ab".repeat(16), abdruckStimmt: false, stand: "ev-1" });
     const offen = KB.klaerungsbericht(betrieb(), "2026-12");
-    expect(offen.exportBezug).toEqual({ monat: "2026-12", abgeschlossen: false, revision: null, abdruck: null, stand: null });
+    expect(offen.exportBezug).toEqual({ monat: "2026-12", abgeschlossen: false, exportstand: "kein", revision: null, abdruck: null, abdruckStimmt: null, stand: null });
     expect(offen.faelle).toHaveLength(1);
     const keiner = KB.klaerungsbericht(betrieb(), "2026-10");
     expect(keiner.faelle).toEqual([]);
@@ -88,5 +90,31 @@ describe("W212 Klärungsbericht: Abgrenzung", () => {
       let t = ""; try { t = lies(p); } catch { continue; }
       expect(t, p).not.toMatch(/klaerungsbericht/);
     }
+  });
+});
+
+describe("W212 Klärungsbericht: Review Opus (Befunde 2 und 3)", () => {
+  it("R2 Vollständigkeit: ohne Klärungsfrist (selbstKlaerung nicht gesetzt) nie ein ungekennzeichnetes „0 offen“", () => {
+    const m = betrieb(); m.einstempeln["p1|2026-11-10"].antraege = [{ id: "a1", status: "offen", grund: "ohne Kennzeichen" }];
+    m.erfassung = { "p2|2026-11-12": { selbstauskunft: { status: "offen", text: "Ein-Personen-Betrieb" } } };
+    const aus = KB.klaerungsbericht(m, "2026-11");
+    expect(aus.summe.offen).toBe(0);
+    expect(aus.vollstaendig).toBe(false);
+    expect(aus.unvollstaendigGrund).toMatch(/Klärungsfrist/);
+    const an = KB.klaerungsbericht(m, "2026-11", { klaerungsfrist: true });
+    expect(an.vollstaendig).toBe(true);
+    expect(an.unvollstaendigGrund).toBeNull();
+  });
+  it("R3 Exportstand echt geprüft: Abdruck stimmt, nach dem Abschluss geänderte Ist-Daten werden gekennzeichnet; exportiert bezieht sich auf die Revision", () => {
+    const m = echt(betrieb(), "2026-11");
+    expect(KB.klaerungsbericht(m, "2026-11").exportBezug).toMatchObject({ exportstand: "abgeschlossen", abdruckStimmt: true, revision: 1 });
+    m.einstempeln["p1|2026-11-10"].start = "07:00";
+    expect(KB.klaerungsbericht(m, "2026-11").exportBezug.abdruckStimmt).toBe(false);
+    const x = echt(betrieb(), "2026-11"); x.monatsabschluss["2026-11"].lohnexport = { am: "2026-12-02T08:00:00.000Z" };
+    expect(KB.klaerungsbericht(x, "2026-11").exportBezug).toMatchObject({ exportstand: "exportiert", abdruckStimmt: true });
+  });
+  it("R4 Der Hash ist eine Inhaltsprüfsumme, kein Herkunftsnachweis (Dokumentation und Kennzeichen)", () => {
+    expect(KB.klaerungsbericht(betrieb(), "2026-11").hashArt).toBe("inhaltspruefsumme");
+    expect(lies("server/lib/klaerungsbericht.mjs")).toMatch(/kein Herkunftsnachweis/);
   });
 });
