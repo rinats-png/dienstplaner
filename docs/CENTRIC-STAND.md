@@ -53,13 +53,12 @@ Letzter Volllauf (80461ee7): 21541 bestanden · 0 fehlgeschlagen · 19 überspru
 | W48 | `.claude/worktrees/agent-a2874eec2ebfc82b0` | pausiert (kontrolliert) |
 
 
-**Für den Bericht nach der Pause gesammelt:** vollständig, mit Optionen, Risiken und Empfehlung in
-`docs/acc45/BETREIBER-ABSTIMMUNG-2026-12-06.md` (Abschnitt 3: neue Detailfragen N-01 bis N-14, weiter Offenes E-8, F37, F23, P2-38, WP-48.9).
-Bereits entschiedene Grundsätze (F5, F8, F18, F22/Variante C, F26, F27, F28, F31, F12/C u. a.) stehen dort in Abschnitt 2 und gelten **nicht** mehr als offen.
-Berichtigung 06.12.: „Stufe 2“ der Teilspeicherung ist Variante C aus F22 (Gestalt der Altmonate 1b und Löschfrist 2b sind entschieden); Beginn erst nach E-8 und Prüfnetz.
-R9-Risikobewertung: Abschnitt 1 desselben Dokuments (Produktion `5a1dca7b` hat den Schutz „eigene Zeit“ gar nicht, das Bündel hat ihn mit zwei Lücken, W204 schließt sie; Empfehlung: Bündel Montag unverändert, W204 danach eigene Lieferung).
-**Betreiberantwort 06.12.** (Abschnitt 5 des Abstimmungsdokuments): E-8 Montag, Uhrzeit folgt; W204 als eigene geprüfte Lieferung direkt nach E-8-Abnahme (N-01 entschieden); „nur synthetische Daten“ ist kein bestätigter Nachweis, bei Hinweisen auf echte Nutzer sofort melden; F18 unverändert, auch aggregierte Zähler dürfen keine mittelbare Rekonstruktion von Leseaktivität erlauben (kein Zähler ohne Rückschlussprüfung); 19 offene Entscheidungen bearbeitet der Betreiber; keine weiteren Entwicklungsaufträge, Pause beider Worker.
-Lastabnahme: `docs/acc45/LASTABNAHME-VORMERKUNG.md` (verfehlte Ziele und zwei Fehlerantworten von B).
+**Entschieden 06.12.2026:** N-01 bis N-14, E-8, F37, F23, P2-38, WP-48.9 und die Arbeitsreihenfolge, verbindlich in
+`docs/acc45/ENTSCHEIDUNG-BETREIBER-2026-12-06.md` (Abstimmungsgrundlage `BETREIBER-ABSTIMMUNG-2026-12-06.md`; Lastvormerkung `LASTABNAHME-VORMERKUNG.md`).
+Diese Punkte gelten als **entschieden**; berichtet wird nur der Umsetzungs- und Abnahmestand. Geändert wurde nur die Entscheidung vom 03.11. zu
+`jugendschutz.mehrschichtig` (künftig nur Leitung). Offene rechtliche Prüfungen, Freigaben und Betreiberhandlungen stehen gesondert am Ende jenes Dokuments.
+Verbindliche Reihenfolge: Pause bis E-8 → E-8 + Abnahme → W204 (eigene Sicherheitslieferung) → Vergleichsorakel (N-14) und produktionsnahe Ausgangsmessung → Variante C (F22) → Last- und Regressionsabnahme → weitere Pakete → Repo-/Registry-Privatisierung vorbereiten → Entwicklungswerkzeuge nach Kontingentreset prüfen. Keine neuen Aufträge vor E-8.
+Neu zu planen (nach E-8, noch nicht begonnen): Vorbereitungsschalter und Kundenleitungs-Verwaltung der BR/MAV-Zuständigkeiten (N-04), Klärungsbericht für die Lohnbuchhaltung (N-05), Schreibweg Regelregister mit Opus-Review und Vertragsdatenmodell (N-07), `mehrschichtig` nur Leitung und 24-h-Einsätze (N-08 b/c), Differenzlücke und aggregierte Sicht (N-09), Fassungen in der Selbstauskunft (N-10), Unterlagenpaket für die externe Rechtsprüfung (F23), GHCR-Dokukorrektur und Actions-Entlastung (N-13).
 
 Zurückgestellt: F23 (b), F37-Entscheidung (rechtliche Prüfung), Umsetzung Variante C (nach E-8).
 
@@ -67,7 +66,7 @@ Alle anderen Worktrees unter `.claude/worktrees/` sind abgeschlossene Altaufträ
 
 **Fertig, noch nicht integriert:** keine. **Ausstehende Prüfungen:** keine.
 
-**Offene Betreiberentscheidungen:** siehe `docs/acc45/BETREIBER-ABSTIMMUNG-2026-12-06.md` (Abschnitt 3). Hoch dringlich ist nur die E-8-Uhrzeit (F30).
+**Offene Betreiberentscheidungen:** keine neuen. Offen sind nur rechtliche Prüfungen, Freigaben und persönliche Handlungen laut `ENTSCHEIDUNG-BETREIBER-2026-12-06.md` (E-8-Uhrzeit, F23-Beauftragung, Repo-/Registry-Umstellung, Variante-C-Aktivierung).
 
 **Externe Abhängigkeiten**
 - E-8 braucht den Betreiber.

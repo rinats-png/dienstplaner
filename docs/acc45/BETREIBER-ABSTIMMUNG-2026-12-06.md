@@ -1,5 +1,7 @@
 # Betreiber-Abstimmung 06.12.2026 (intern, für den nächsten regulären Bericht)
 
+**Alle Punkte sind inzwischen entschieden:** `ENTSCHEIDUNG-BETREIBER-2026-12-06.md` ist maßgeblich; die Empfehlungen unten sind Vorlage, nicht Beschluss.
+
 Auftrag des Betreibers vom 06.12.: R9-Risiko bewerten, getroffene Entscheidungen mit dem Wiederanlaufstand abgleichen, Lastziele
 dokumentieren, offene Entscheidungen mit Optionen, Risiken und Empfehlung bereitstellen. Berichtspause bleibt; dringende
 Sicherheitsmeldungen ausgenommen. Nichts in diesem Dokument ändert Produktion, Bündel oder Schalter.
