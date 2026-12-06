@@ -53,34 +53,12 @@ Letzter Volllauf (80461ee7): 21541 bestanden · 0 fehlgeschlagen · 19 überspru
 | W48 | `.claude/worktrees/agent-a2874eec2ebfc82b0` | pausiert (kontrolliert) |
 
 
-**Für den Bericht nach der Pause gesammelt:**
-- F31b Variante 2 bestätigen.
-- F32 Einschaltvoraussetzungen; Namen der Planenden in Freigaben, Unterschreitungen und Aushang; die Leitung kann die BR-Einheit nicht selbst setzen.
-- F8: „Erweitert auf Anfrage“ hat keinen Mechanismus; Basis/Business zählen alle aktiven Vorgaben.
-- F12: Selbstauskunft als Prüffall bestätigen; Notweg.
-- F34: E-8-Anleitung Teil 5 nach E-8 nachziehen.
-- F37: Varianten A–D.
-- F32: Festlegung der Einheit vorab ohne Schalter (Opus: serverseitig sicher, 4 Risiken), `F32-BR-GELTUNG.md`.
-- F12: Ein-Personen-Betrieb (Datenrettungsauftrag nie für den eigenen Fall).
-- A-3 P2-29 B: Schreibsperre der Schichtverantwortung außerhalb des Sichtfensters bestätigen; DSB vor AN.
-- A-8: Freigabeweg der Aufbewahrungsregeln zur Laufzeit; Frist Übergaben bestätigen; Raumlöschungen im Löschbuch.
-- A-3 P2-24: Selbstauskunft mit Fassungen der eigenen Modelle vor dem Einschalten der Planwirkung (Empfehlung W202, `IMP-6-MEHRFACHMODELLE.md`).
-- A-7: Jugendliche Ruhezeit 12 h (JArbSchG § 13) fehlt, Code prüft 11 h für alle.
-- A-7: `jugendschutz.mehrschichtig` auch für Planung (Entscheidung 03.11., STATUS.md:483) oder nur Leitung?
-- A-6: Texte in Handbuch und Tour, Normzitate je Vertretungsart.
-- R9: Einzelanonymisierung über die Oberfläche behält frühere Personalnummern bis zum Server-Löschlauf.
-- R9-Fix ausliefern: Zeitpunkt nach E-8.
-- WP-48.9-Messung (1–1,5 Tage, braucht Staging): beauftragen?
-- A-8: Schreibweg des Regelregisters mit Betreiber-Zweitfaktor (heute nur Lesemodell).
-- A-7 § 13: Alter am Tag des zweiten Dienstes (Auslegung); hart oder Hinweis.
-- A-6: BR-Lesezugriffe protokollieren widerspricht F18 – F18 ändern oder Zeile ohne Person?
-- A-8: Ablageort und Pflege des Vertragsstatus (Vertragsende), Frist S-9.
-- A-7: ungeplante 24-h-Einsätze – Bestätigung der Leitung nötig?
-- A-6 „Standard aggregiert“: nur Auswertungen oder auch Bestand (F32, § 80 BetrVG)?
-- A-6 E-B3: Maßnahmen und Budgets gegen Differenzbildung; Bestätigungszähler des BR zählen live (Differenzlücke).
-- WP-48.9/S2: Stufe 2 (Variante C) beauftragen? Vorher Gestalt Altmonate und Löschfrist; alternativ `CENTRIC_STEMPEL_SEGMENTWEISE` in Produktion (W152 a).
-- F33: Die neue Basis deckt Schichtverantwortung, Planung und BR mit Person bzw. Einheit nicht ab.
-- F39: Actions-Last von etwa 3 500–19 000 min/Tag, GitHub-Plan prüfen, GHCR-Bild öffentlich.
+**Für den Bericht nach der Pause gesammelt:** vollständig, mit Optionen, Risiken und Empfehlung in
+`docs/acc45/BETREIBER-ABSTIMMUNG-2026-12-06.md` (Abschnitt 3: neue Detailfragen N-01 bis N-14, weiter Offenes E-8, F37, F23, P2-38, WP-48.9).
+Bereits entschiedene Grundsätze (F5, F8, F18, F22/Variante C, F26, F27, F28, F31, F12/C u. a.) stehen dort in Abschnitt 2 und gelten **nicht** mehr als offen.
+Berichtigung 06.12.: „Stufe 2“ der Teilspeicherung ist Variante C aus F22 (Gestalt der Altmonate 1b und Löschfrist 2b sind entschieden); Beginn erst nach E-8 und Prüfnetz.
+R9-Risikobewertung: Abschnitt 1 desselben Dokuments (Produktion `5a1dca7b` hat den Schutz „eigene Zeit“ gar nicht, das Bündel hat ihn mit zwei Lücken, W204 schließt sie; Empfehlung: Bündel Montag unverändert, W204 danach eigene Lieferung).
+Lastabnahme: `docs/acc45/LASTABNAHME-VORMERKUNG.md` (verfehlte Ziele und zwei Fehlerantworten von B).
 
 Zurückgestellt: F23 (b), F37-Entscheidung (rechtliche Prüfung), Umsetzung Variante C (nach E-8).
 
@@ -88,17 +66,7 @@ Alle anderen Worktrees unter `.claude/worktrees/` sind abgeschlossene Altaufträ
 
 **Fertig, noch nicht integriert:** keine. **Ausstehende Prüfungen:** keine.
 
-**Offene Betreiberentscheidungen** (gebündelt im nächsten Bericht)
-- E-8-Uhrzeit.
-- W-5: Nachweisweg für den zweiten Faktor bei der Modulprüfung, verdeckt.
-- Inventur über die IONOS-Remotekonsole.
-- F27: Archivierung von Dienstarten? Sollen vergangene Abweichungen löschbar bleiben?
-- F26: Soll der Server dem Betriebsrat ohne Personenbindung nur die Daten seines Geltungsbereichs liefern?
-- B-W177-1: Einteilung jenseits der Plandatenfrist wieder speicherbar.
-- Repository öffentlich oder privat.
-- F18: `brist` vergröbern.
-- F5 und F8: kompakt erneut vorlegen.
-- F23: rechtliche Prüfung R-1 bis R-10.
+**Offene Betreiberentscheidungen:** siehe `docs/acc45/BETREIBER-ABSTIMMUNG-2026-12-06.md` (Abschnitt 3). Hoch dringlich ist nur die E-8-Uhrzeit (F30).
 
 **Externe Abhängigkeiten**
 - E-8 braucht den Betreiber.
