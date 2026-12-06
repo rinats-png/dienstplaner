@@ -37,6 +37,12 @@ gleichgesetzt**: Betriebsrat (Betriebsverfassungsgesetz), Personalrat (Personalv
 Schalter `CENTRIC_VERTRETUNG_ART` (Vorgabe aus). Die Leitung (`org.edit`) legt `einstellungen.vertretungArt` fest (Betriebsrat, Personalrat, Mitarbeitervertretung); die Texte der
 Anwendung folgen über `rollenName`/`vertretungText` (`src/lib/rollen.js`), ohne Festlegung und ohne Nachweis neutral „Arbeitnehmer-/Mitarbeitervertretung“. Reihenfolge: eigener
 Rollenname, Einstellung, Nachweis (`mitbestimmungsnachweis.vertretung`), neutral. Schalter aus: Antwort, Texte und Rechte byte-gleich, eine gespeicherte Einstellung wird weder
-ausgegeben noch geändert. Nur Anzeige: Kennung `betriebsrat`, Rechte und Preis bleiben. **Die Normzitate der Fachtexte bleiben „fachlich zu prüfen“; es werden keine Rechtsordnungen
+ausgegeben noch durch die Planung oder den Rückschreibweg geändert; ausgenommen die Wiederherstellung einer Sicherung (`/api/wiederherstellen`),
+die den Betrieb als Ganzes zurückspielt und den Wert damit auch bei Schalter aus setzt oder entfernt (genau eine Protokollzeile `vertretung-art`, Test `w214-nachtraege.test.js` G3).
+Die Herkunft (`geaendertAm`, `geaendertVon`) sehen bei Schalter an alle Betriebsrollen (G1, festgeschrieben). Nur Anzeige: Kennung `betriebsrat`, Rechte und Preis bleiben. **Die Normzitate der Fachtexte bleiben „fachlich zu prüfen“; es werden keine Rechtsordnungen
 gleichgesetzt und keine Rechtsentscheidung getroffen.** Karte: `src/app/vertretung-art.jsx` (bewusst außerhalb der inventarisierten Ordner); Mount in `src/App.jsx` über
 `pruefungen/w214-nachtrag.mjs`. Protokoll: Ausgang `vertretung-art` (nur die Art; wer, steht im Kopf). Tests: `w214-vertretung-art*.test.js`.
+
+**Vor dem Einschalten der Art Personalrat oder Mitarbeitervertretung:** Texte mit Normzitat (z. B. `src/module/betriebsrat-sicht.js`, `kern.jsx`, `vorgaben.jsx`,
+`handbuch-inhalt.js`) laufen bewusst nie durch `vertretungText` (Wächter G4 in `w214-nachtraege.test.js`); die Zitate der BetrVG-Bestimmungen müssen vorher fachlich
+geprüft und je Art getrennt werden (Personalrat und Mitarbeitervertretung folgen eigenem Recht). Keine Rechtsordnungen gleichsetzen; keine Rechtsentscheidung hier.
