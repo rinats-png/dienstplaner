@@ -93,7 +93,7 @@ const raumMitUebergaben = async (raum) => {
 };
 const an = () => { process.env.CENTRIC_REGELREGISTER_SCHREIBEN = "true"; };
 const lesen = (t) => anfrage("/api/regelregister", { methode: "GET", token: t });
-const vorschau = (t, antrag = ANTRAG) => anfrage("/api/regelregister-aendern", { token: t, rumpf: { aktion: "vorschau", antrag } });
+const vorschau = (t, antrag = ANTRAG, zweifaktor) => anfrage("/api/regelregister-aendern", { token: t, rumpf: { aktion: "vorschau", antrag, zweifaktor } });
 const aendern = (t, rumpf) => anfrage("/api/regelregister-aendern", { token: t, rumpf: { aktion: "aendern", antrag: ANTRAG, ...rumpf } });
 
 describe("W210 Endpunkte: dunkel und nur für den Betreiber", { timeout: 240000 }, () => {
@@ -134,8 +134,8 @@ describe("W210 Endpunkte: Ansicht, Vorschau, Ändern", { timeout: 240000 }, () =
   it("E4 Vorschau: nur Zahlen und Kennungen, schreibt nichts", async () => {
     an();
     await raumMitUebergaben("w210-vorschau");
-    const { t } = await betreiber("w210-vorschau");
-    const v = await vorschau(t);
+    const { t, code } = await betreiber("w210-vorschau");
+    const v = await vorschau(t, ANTRAG, code());
     expect(v.status, v.roh).toBe(200);
     expect(v.vorschau.zusaetzlich).toBeGreaterThanOrEqual(2);
     expect(v.vorschau.keineWirkung).toBe(true);
@@ -160,7 +160,7 @@ describe("W210 Endpunkte: Ansicht, Vorschau, Ändern", { timeout: 240000 }, () =
     an();
     await raumMitUebergaben("w210-code");
     const { t, code } = await betreiber("w210-code");
-    const vv = await vorschau(t); expect(vv.status, vv.roh).toBe(200); const hash = vv.vorschau.hash;
+    const vv = await vorschau(t, ANTRAG, code()); expect(vv.status, vv.roh).toBe(200); const hash = vv.vorschau.hash;
     expect((await aendern(t, { vorschauHash: hash })).status).toBe(401);
     expect((await aendern(t, { vorschauHash: hash, zweifaktor: "000000" })).status).toBe(401);
     expect((await lesen(t)).regeln.find((x) => x.name === "uebergaben").versionen).toBe(0);
@@ -172,7 +172,7 @@ describe("W210 Endpunkte: Ansicht, Vorschau, Ändern", { timeout: 240000 }, () =
     const raum = "w210-wirkung";
     await raumMitUebergaben(raum);
     const { t, code } = await betreiber(raum);
-    const vv = await vorschau(t); expect(vv.status, vv.roh).toBe(200); const hash = vv.vorschau.hash;
+    const vv = await vorschau(t, ANTRAG, code()); expect(vv.status, vv.roh).toBe(200); const hash = vv.vorschau.hash;
     const r = await aendern(t, { vorschauHash: hash, zweifaktor: code() });
     expect(r.status, r.roh).toBe(200);
     expect(r.version).toMatchObject({ nr: 1, status: "bestaetigt", gueltigAb: AB });
@@ -198,15 +198,15 @@ describe("W210 Endpunkte: Ansicht, Vorschau, Ändern", { timeout: 240000 }, () =
     const raum = "w210-reihe";
     await raumMitUebergaben(raum);
     const { t, code } = await betreiber(raum);
-    const vv = await vorschau(t); expect(vv.status, vv.roh).toBe(200); const hash = vv.vorschau.hash;
+    const vv = await vorschau(t, ANTRAG, code()); expect(vv.status, vv.roh).toBe(200); const hash = vv.vorschau.hash;
     expect((await aendern(t, { vorschauHash: hash, zweifaktor: code() })).status).toBe(200);
     const zurueck = { ...ANTRAG, status: "vorlaeufig", rechtsgrundlage: undefined, gueltigAb: "2027-01-10" };
-    const v2 = await vorschau(t, zurueck);
+    const v2 = await vorschau(t, zurueck, code());
     expect(v2.status).toBe(409);
     expect(v2.code).toBe("REIHENFOLGE");
     /* Daten ändern sich zwischen Vorschau und Ändern: der Hash passt nicht mehr (andere Regel, damit keine Reihenfolgeabsage kommt). */
     const antrag2 = { name: "gruende", status: "vorlaeufig", begruendung: GRUND, gueltigAb: AB };
-    const h2 = (await vorschau(t, antrag2)).vorschau.hash;
+    const h2 = (await vorschau(t, antrag2, code())).vorschau.hash;
     const m = (await B.bestandLesen(laden(), raum)).bestand.mandanten[0];
     m.abwesenheiten = [{ id: "a9", personId: "x", von: "2020-02-01", bis: "2020-02-02", notiz: "erfunden" }];
     await B.bestandSchreiben(laden(), raum, { version: VERSION, mandanten: [m] }, { durch: "Pruefung" });
@@ -219,7 +219,7 @@ describe("W210 Endpunkte: Ansicht, Vorschau, Ändern", { timeout: 240000 }, () =
     const raum = "w210-kaputt";
     await raumMitUebergaben(raum);
     const { t, code } = await betreiber(raum);
-    const vv = await vorschau(t); expect(vv.status, vv.roh).toBe(200); const hash = vv.vorschau.hash;
+    const vv = await vorschau(t, ANTRAG, code()); expect(vv.status, vv.roh).toBe(200); const hash = vv.vorschau.hash;
     await laden().setJSON("regelregister:stand", { format: 1, regeln: { gibtsnicht: { versionen: [] } }, historie: [] });
     expect((await lesen(t)).status).toBe(503);
     expect((await aendern(t, { vorschauHash: hash, zweifaktor: code() })).status).toBe(503);
@@ -229,5 +229,76 @@ describe("W210 Endpunkte: Ansicht, Vorschau, Ändern", { timeout: 240000 }, () =
   it("E10 das Register führt keinen Löschweg: die Module des Löschlaufs und der Sicherung kennen es nicht", () => {
     expect(RR.LOESCHWIRKUNG_FREIGEGEBEN).toBe(false);
     expect(RR.wirksameRegeln(L.LOESCHREGELN, RR.registerLeer(), AB)).toBe(L.LOESCHREGELN);
+  });
+});
+
+describe("W210 Review G3/G5: Vorschau braucht einen frischen Code; negative Fälle", { timeout: 240000 }, () => {
+  it("G3 Vorschau ohne Code 401, mit falschem Code 401, mit wiederverwendetem Code 401", async () => {
+    an();
+    await raumMitUebergaben("w210-g3");
+    const { t, code } = await betreiber("w210-g3");
+    expect((await vorschau(t)).status).toBe(401);
+    expect((await vorschau(t, ANTRAG, "000000")).status).toBe(401);
+    const c = code();
+    expect((await vorschau(t, ANTRAG, c)).status).toBe(200);
+    expect((await vorschau(t, ANTRAG, c)).status).toBe(401);
+  });
+  it("G5 Rollen: Planung, Unterplanung, Kunde, Mitarbeiter, Betriebsrat 403; ungültiger Token (Verwalterschlüssel ist kein Token) 401", async () => {
+    an();
+    for (const rolle of ["planer", "subplaner", "kunde", "mitarbeiter", "betriebsrat"]) {
+      nr += 1;
+      const t = (await sitzungAnlegen({ bestand: "w210-rollen", name: "X", rolle, person: "p1", betrieb: 0, mandantId: "m1", einheit: null,
+        konto: `pruef-${rolle}-${nr}`, zweifaktor: true }, 3600000)).token;
+      expect((await lesen(t)).status, rolle).toBe(403);
+      expect((await vorschau(t)).status, rolle).toBe(403);
+      expect((await aendern(t, {})).status, rolle).toBe(403);
+    }
+    expect((await lesen("verwalter-schluessel-ist-kein-token")).status).toBe(401);
+    expect((await vorschau("verwalter-schluessel-ist-kein-token")).status).toBe(401);
+  });
+  it("G5 Demo-Betreiber 403", async () => {
+    an();
+    nr += 1;
+    const t = (await sitzungAnlegen({ bestand: "demo-w210", name: "Demo", rolle: "betreiber", person: null, betrieb: 0, mandantId: null, einheit: null,
+      konto: `pruef-demo-${nr}`, zweifaktor: true, demo: true }, 3600000)).token;
+    expect((await lesen(t)).status).toBe(403);
+    expect((await vorschau(t)).status).toBe(403);
+  });
+  it("G5 Anmeldung älter als 20 Minuten: 403 „neu anmelden“ (Lesen, Vorschau, Ändern)", async () => {
+    an();
+    const { t } = await betreiber("w210-alt");
+    vi.setSystemTime(new Date(Date.parse(JETZT) + 21 * 60000));
+    for (const r of [await lesen(t), await vorschau(t), await aendern(t, {})]) { expect(r.status).toBe(403); expect(r.neuAnmelden).toBe(true); }
+  });
+  it("G5 Schalterwerte TRUE, 1, ' true', 'true ', yes, leer: 404; nur genau true öffnet", async () => {
+    const { t } = await betreiber("w210-werte");
+    for (const w of ["TRUE", "1", " true", "true ", "yes", ""]) {
+      process.env.CENTRIC_REGELREGISTER_SCHREIBEN = w;
+      expect((await lesen(t)).status, JSON.stringify(w)).toBe(404);
+      expect((await vorschau(t)).status, JSON.stringify(w)).toBe(404);
+    }
+    process.env.CENTRIC_REGELREGISTER_SCHREIBEN = "true";
+    expect((await lesen(t)).status).toBe(200);
+  });
+  it("G5 fremde Herkunft (Konto-Sitzung, deren Konto es nicht gibt): nicht zugelassen", async () => {
+    an();
+    nr += 1;
+    const t = (await sitzungAnlegen({ bestand: "w210-fremd", name: "Betreiber", rolle: "betreiber", person: null, betrieb: 0, mandantId: null, einheit: null,
+      konto: `pruef-fremd-${nr}`, zweifaktor: true, herkunft: { art: "account", accountId: "a_gibtesnicht", epoche: 1, generation: 1 } }, 3600000)).token;
+    expect([401, 403]).toContain((await lesen(t)).status);
+    expect([401, 403]).toContain((await vorschau(t)).status);
+  });
+  it("G5 29 Tage Karenz 422; Vorschau-Hash eines anderen Antrags 409", async () => {
+    an();
+    await raumMitUebergaben("w210-g5k");
+    const { t, code } = await betreiber("w210-g5k");
+    const zuKurz = await aendern(t, { antrag: { ...ANTRAG, gueltigAb: "2027-01-04" }, zweifaktor: code() });
+    expect(zuKurz.status).toBe(422);
+    expect(zuKurz.code).toBe("KARENZ");
+    const fremd = (await vorschau(t, { ...ANTRAG, name: "moduldaten" }, code())).vorschau.hash;
+    const r = await aendern(t, { vorschauHash: fremd, zweifaktor: code() });
+    expect(r.status).toBe(409);
+    expect(r.code).toBe("VORSCHAU_ABWEICHEND");
+    expect((await lesen(t)).regeln.find((x) => x.name === "uebergaben").versionen).toBe(0);
   });
 });

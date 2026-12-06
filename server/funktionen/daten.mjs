@@ -4376,7 +4376,7 @@ async function behandeln(req, context, ctx) {
        Nur mit CENTRIC_REGELREGISTER_SCHREIBEN (sonst 404). Nur der Betreiber (keine Demo) mit zweitem Faktor in der Sitzung, frisch
        angemeldet. GET /api/regelregister: Ansicht (je Regel Tafelstand, wirksame und geplante Fassung, Historie). POST
        /api/regelregister-aendern: aktion „vorschau“ (Auswirkungsvorschau über alle Räume, nur Zahlen, schreibt nichts) und „aendern“
-       (zuerst die Angaben, dann Vorschau-Hash, dann der frische Code derselben Anfrage; Pflichtbegründung, Rechtsgrundlage, Karenz).
+       (beide mit frischem Code derselben Anfrage, zuerst die Angaben, bei aendern der Vorschau-Hash; Pflichtbegründung, Rechtsgrundlage, Karenz).
        Das Register wirkt NICHT auf den Löschlauf (Tafel unverändert; LOESCHWIRKUNG_FREIGEGEBEN aus). Ein beschädigtes Register oder ein
        nicht lesbarer Raum: 503, nichts geschrieben. Das Serverprotokoll nennt Regel und Fassung, nie den Begründungstext. */
     if ((pfad === "regelregister" && req.method === "GET") || (pfad === "regelregister-aendern" && req.method === "POST")) {
@@ -4410,6 +4410,14 @@ async function behandeln(req, context, ctx) {
       }
       if (aktionR === "aendern" && !(typeof hashR === "string" && /^[0-9a-f]{64}$/.test(hashR)))
         return antwort({ fehler: "Zuerst die Auswirkungsvorschau ansehen und ihren Hash mitschicken.", code: "VORSCHAU_FEHLT" }, 409);
+      /* W210 Review G3: Auch die Vorschau liest alle Räume (nur Zahlen) und braucht deshalb den frischen Code derselben Anfrage —
+         erst nach den Angaben, vor dem ersten Lesen eines Raums. */
+      const faktorR = await betreiberFaktorFrisch({ store, k: kR, sitzung: s0, code: codeR });
+      if (faktorR.antwort) return faktorR.antwort;
+      if (faktorR.aktiv !== true) {
+        await protokoll("schreiben", kR, "abgewiesen", `Regelregister ${aktionR}: kein zweiter Faktor eingerichtet`, wer);
+        return antwort({ fehler: "Das Regelregister braucht einen eingerichteten zweiten Faktor und einen frischen Code aus der App.", zweifaktor: "einrichten" }, 403);
+      }
       /* Die Vorschau rechnet über alle Räume, nur lesend; ein nicht lesbarer Raum macht sie unvollständig (fail-closed). */
       const raeumeR = [];
       try {
@@ -4428,12 +4436,6 @@ async function behandeln(req, context, ctx) {
       if (hashR !== vorschauR.hash) {
         await protokoll("schreiben", kR, "abgewiesen", "Regelregister aendern: Vorschau nicht mehr aktuell", wer);
         return antwort({ fehler: "Die Auswirkungen haben sich seit der Vorschau geändert. Bitte neu ansehen.", code: "VORSCHAU_ABWEICHEND" }, 409);
-      }
-      const faktorR = await betreiberFaktorFrisch({ store, k: kR, sitzung: s0, code: codeR });
-      if (faktorR.antwort) return faktorR.antwort;
-      if (faktorR.aktiv !== true) {
-        await protokoll("schreiben", kR, "abgewiesen", "Regelregister aendern: kein zweiter Faktor eingerichtet", wer);
-        return antwort({ fehler: "Das Regelregister ändert nur mit eingerichtetem zweitem Faktor und einem frischen Code aus der App.", zweifaktor: "einrichten" }, 403);
       }
       return await unterRaumsperre("betreiber:regelregister", async () => {
         const nochR = await registerLesen(store);
