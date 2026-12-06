@@ -234,3 +234,7 @@ Produktionsänderungen: nur der Koordinator.
 
 ## Berichte
 Maßgeblich ist `CLAUDE.md` „Berichtsstrategie“ (05.12.2026); ältere Vorgaben (Zwei- bzw. Vierstundenrhythmus, Zusatzinhalte vom 03.12.) sind ersetzt.
+
+- **Fremder Worktree `agent-a992d553cca5eeacf` (nur lesend zugeordnet 06.12.):** Worker W1 vom 03.12.2026 (Zweig `w1/live-ba1ceff`, HEAD `c4361c5a` ist in acc45 enthalten, „Live-Prüfung centric-dp:ba1ceff“). Ungesichert ist genau eine unverfolgte Datei `e2e/live/kurz-fff3cbf8.live.mjs` (109 Zeilen, 03.12. 15:22):
+  Kurze, nur lesende Live-Prüfung des Bildes `fff3cbf8` (Prüfbetrieb A; Anmeldung, Plan, Rechner-Kennzeichnung, I-1, Freigabeleiste, Schnellsuche; kein PUT). Nicht gelöscht, nicht integriert, Arbeitsbaum unverändert; **Schutzkopie** (schreibgeschützt, Prüfsumme gleich `2540d630…`) unter `~/centric-sicherung/a992d553cca5eeacf-w1/`.
+  Nutzen: gering (Bild `fff3cbf8` ist überholt); die Datei bleibt dem Auftrag zuzuordnen. Integration oder Bereinigung erst nach Betreiberentscheidung.
