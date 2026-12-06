@@ -3,8 +3,72 @@
 Koordinator: lokale Claude-Code-Sitzung auf dem Lenovo (`DESKTOP-TO0I59E`)
 
 ## Wiederanlaufstand (maßgeblich, laufend gepflegt)
-Stand: 05.12.2026 nachmittags. Dieser Abschnitt ist maßgeblich für eine Übernahme ohne Gesprächsverlauf und für „CENTRIC WAKE UP“ (Ablauf in `CLAUDE.md`).
-Der Koordinator pflegt ihn bei jedem Integrationsschritt und jedem Bericht. Die Abschnitte darunter sind Vorgeschichte.
+Stand: **06.12.2026 spätnachmittags.** Maßgeblich für eine Übernahme ohne Gesprächsverlauf und für „CENTRIC WAKE UP“ (Ablauf in `CLAUDE.md`). Der Koordinator pflegt
+nur diesen Abschnitt bei jedem Integrationsschritt. Frühere Fassungen stehen unten unter „Historie“ und sind **nicht** mehr maßgeblich.
+
+**1. Betriebsmodus und Grenzen**
+- Modus **abo** (Abonnement; Verbrauch laut Betreiber ≈ 90 %, die Statuszeile liefert keine Messwerte). Wechsel auf die API ist **freigegeben**, aber erst bei tatsächlicher Erschöpfung (`centric-api start`);
+  Rückwechsel nach bestätigtem Reset Di 08.12. 13:00 MEZ (`centric-api zurueck`). Budget: Workspace „CENTRIC-Development“, Ausgabenlimit **40 USD**, Auto-Aufladung aus (bestätigt, `zyklus.json`),
+  lokal 0,0033 USD verbraucht; Zwischenbewertung bei 20 USD, keine neuen großen Aufträge ab 35, 40 nie wissentlich überschreiten. Console-Guthaben **199 USD bestätigt** (06.12.), im Register eingetragen; verfügbares Arbeitsbudget = Minimum aus lokal 190, Console 199, Workspace 40 = **40 USD**. **Bereitschaft:** `centric-kontingent startpruefung` verweigert den Start, solange es **keinen Messwert des Wochenkontingents** gibt („Statuszeile nicht aktiv“). Der Wechsel ist damit technisch gesperrt, bis `statusLine` → `centric-kontingent statuszeile` aktiv ist (Betreiberhandlung, Einstellung der Claude-Oberfläche) oder der Betreiber die Erschöpfung ausdrücklich meldet. Die Sperre wird nicht umgangen.
+- Höchstens 2 Kontexte inklusive Reviewer. Sonnet regulär, Opus für Sicherheit, Rechte, Datenintegrität.
+- Unverändert: E-8-Bündel `e8-buendel-2026-12-05` = `90c04c40` eingefroren; Produktion `centric-dp:5a1dca7b` (04.12.), keine Produktionsänderung, kein Deployment, keine Aktivierung dunkler Schalter,
+  keine produktive Löschwirkung, keine Variante C vor E-8, kein P2-38, keine neuen Werkzeuge vor dem Reset, Berichtspause bis Di 08.12. 13:00 MEZ.
+
+**2. Geprüfter Stand**
+- `acc45/steuerung-archiv`: alle Pakete W186–W213 integriert und gepusht. Letzter Volllauf nach W213-Merge: 21681 bestanden, 1 Wächter rot (`kollision-ok`-Kommentar fehlte in `w213-vertretung-inventur.test.js`),
+  danach behoben und einzeln grün (kein zweiter Volllauf nötig, nur Kommentare). Vorheriger Volllauf (nach W211): 21646 grün.
+
+**3. Fertig (kurz; Einzelheiten in der Historie und in `docs/acc45/`)**
+- 05.12.: W186–W208 (F5, F8, F12 C, F31/F31b, F32, F33 Vergleichsbasis, F34, F36, F37-Konzept, F38, F39-Doku, A-3, A-6/A-7/A-8-Vorbereitung, W204 R9 behoben, W208 Lastmessung).
+- 06.12.: **W209** (N-10 Fassungen in der Selbstauskunft; N-08 b `mehrschichtig` nur Leitung; N-08 c Analyse), **W210** (N-07 Regelregister-Schreibweg `CENTRIC_REGELREGISTER_SCHREIBEN`, Vertragsdatenmodell als Bibliothek),
+  **W211** (N-09 Bestätigungszähler eingefroren, `CENTRIC_VERTRETUNG_AGGREGIERT`), **W212** (N-05 a Klärungsbericht `CENTRIC_KLAERUNGSBERICHT`; F23-Prüfunterlagen), **W213** (N-04 Inventur und Vorbereitungsschalter
+  `CENTRIC_BR_ZUSTAENDIGKEIT_VORBEREITUNG`). Alle mit Opus „ja“ und behobenen Befunden. Alle neuen Funktionen dunkel (aus), außer der Verschärfung W211: Der Betriebsrat sieht keine Zähler für den laufenden Monat mehr.
+- Werkzeug-Roadmap Phase 2 ergänzt um Spec Kit (v1.4.8) und SkillOpt (v0.2.0): nur vorgemerkt, nichts installiert.
+- Prozessbereinigung 06.12.: 45 verwaiste Wartegerüste beendet (siehe Regeln unten).
+
+**4. Es läuft jetzt**
+| Kontext | Paket | Inhalt |
+|---|---|---|
+| W46 (`agent-a13d196916eba6427`) | W214 `w214/n09-n08c` | N-09 Datenmodell „Art der Vertretung“ und UI-Texte (dunkel, Opus Pflicht); N-08 c Architektur- und Risikoprüfung (nur Dokument) |
+| W48 (`agent-a2874eec2ebfc82b0`) | W215 `w215/n07-oberflaeche` | N-07 Betreiberoberfläche Vertragsmodell, Bedienbarkeit des Aufbewahrungsregisters (dunkel, keine Löschwirkung, Opus Pflicht) |
+| Koordinator | – | F23-Unterlagen gegen Code und Entscheidungen abgleichen; N-13 CI-/Actions-Entlastung vorbereiten (kein Eingriff in Pflichtprüfungen); Restarbeiten sichten |
+
+**5. Als Nächstes**
+1. Opus-Reviews zu W214 (N-09) und W215 (N-07), je nach freiem Kontext; Befunde test-first beheben; Integration nur nach grünem Volllauf.
+2. Koordinator: F23-Abgleich, N-13-Vorbereitung, dann Restarbeitensichtung. Danach, falls alles blockiert ist: kontrollierte Pause (keine Beschäftigungsarbeit).
+3. Nach E-8: W204 als eigene Sicherheitslieferung → Vergleichsorakel (N-14) und Ausgangsmessung (WP-48.9) → Variante C → Lastabnahme; Details und Reihenfolge in `ENTSCHEIDUNG-BETREIBER-2026-12-06.md`.
+
+**6. Blockiert und weshalb**
+- **E-8** wartet auf die Uhrzeit des Betreibers (Mo 07.12., Termius am Smartphone); nie ohne den Betreiber.
+- **W204-Auslieferung** nach E-8-Abnahme. **N-14, WP-48.9, Variante C** nach W204. **Löschwirkung** (Register): erst Anker außerhalb der Ablage (M1), externe Fristprüfung, gesonderte Freigabe.
+- **Aktivierungen** (F32/N-04 Begrenzung, F31b, F12, N-05, N-08 a, N-09 Aggregation …): je gesonderte Freigabe; N-04 braucht vorher Inventur, Rechteprüfung, Beteiligung der MAV.
+- **F37, F23, N-07-Fristen, S-9, N-08 a, N-09 d, N-11, N-06 Restkanal:** externe rechtliche Prüfung (Beauftragung durch den Betreiber).
+- **Repo-/Registry-Privatisierung (N-13):** nur Vorbereitung; Umstellung nur mit gesonderter Betreiberbestätigung.
+
+**7. Verbindliche Entscheidungen** stehen in `docs/acc45/ENTSCHEIDUNG-BETREIBER-2026-12-06.md` (N-01 bis N-14, E-8, F37, F23, P2-38, WP-48.9, Reihenfolge) und den früheren
+`ENTSCHEIDUNG-BETREIBER-2026-12-04*.md`, `-05-0700.md`, `-05-1100.md`. Entschiedenes wird nicht erneut als offen geführt. **Offene Betreiberfragen:** (a) E-8-Uhrzeit; (b) Statuszeile aktivieren (Voraussetzung des automatischen API-Wechsels);
+(c) Betreiberweg zu `mehrschichtig` (heute nur Leitung, Planung wird still ignoriert); (d) Beauftragung der externen Rechtsprüfung (F23); (e) Freigaben je Aktivierung (siehe 6).
+**Fehlende Freigaben:** E-8-Durchführung, Auslieferung W204, jede Schalteraktivierung, Löschwirkung, Repo-/Registry-Umstellung, Variante C, Werkzeuginstallationen (Phase 2).
+
+**8. Prozessregeln (dauerhaft verbindlich, Betreiber 06.12.)**
+- Je Lauf höchstens **ein** Überwachungsmechanismus, bevorzugt `run_in_background` (die Abschlussmeldung kommt von selbst). Keine unbegrenzten Wartschleifen, keine Doppelwächter, keine Statusabfragen im Takt.
+- **Nie `pgrep -f "<Muster>"`, wenn das Muster in der eigenen Kommandozeile steht** (so entstanden 45 ewige Wartegerüste).
+- Eine nicht leere Ergebnisdatei ist **kein** Abschlussnachweis. Nachweis = eindeutige Abschlusskennung in der Datei (z. B. `Test Files`-Zeile **oder** `EXIT=<code>`), der Exit-Code des Laufs und die Zuordnung zum Lauf (Dateiname je Lauf/Paket), jeweils mit Zeitgrenze (`timeout`).
+- Vor dem Beenden verwaister Prozesse: Arbeitsstände sichern, einzelne PIDs prüfen (Alter, Elternprozess, Kommandozeile), keine pauschalen Kills, keine Tests, Server, SSH, Worktrees treffen.
+- Bereits gültige Prüfergebnisse nicht ohne Anlass wiederholen; während langer Läufe sinnvolle unabhängige Arbeit.
+
+**9. Berichte:** Berichtspause bis Di 08.12. 13:00 MEZ. Cron `aba8847b` (nur Sitzung) feuert Di 13:07: `docs/berichte/2026-12-08/1300-ZUSAMMENFASSUNG.md` schreiben, separat committen, danach genau zwei wiederkehrende Erinnerungen
+(07:00, 19:00) anlegen (vorher `CronList`, nie doppelt). Sofort melden: Sicherheitsbefunde (auch Hinweise auf echte Nutzer in der Produktion; die Annahme „nur synthetische Daten“ ist unbestätigt), Produktionsstörungen,
+Datenintegrität, zwingende Betreiberhandlungen, Budget-/Kontingentgrenzen, E-8-Bezogenes.
+
+**10. Externe Abhängigkeiten:** E-8 braucht den Betreiber; Website-Auslieferung braucht den Betreiber; sudo auf dem VPS braucht das Passwort; Statuszeile (`statusLine`) nicht aktiv.
+
+**Offene Opus-Notizen:** W210 M1 (Anker für das Register vor Löschwirkung); W213 Übernahme der Vorbereitung in die Einräumung (Aktivierungsfreigabe); W212: Sitzung (mitarbeiter, an Leitung gebunden) = Leitung wie beim Lohnexport.
+
+Alle anderen Worktrees unter `.claude/worktrees/` sind abgeschlossene Altaufträge. Nicht löschen, ohne vorher auf ungesicherte Änderungen zu prüfen.
+
+## Historie des Wiederanlaufstands (bis 06.12.2026, überholt, nur zur Nachvollziehbarkeit)
+Die folgenden Abschnitte sind **nicht** maßgeblich; Widersprüche zu oben gelten zugunsten von oben. Teile (z. B. „neu zu planen“, „Pause bis E-8“, „Console-Werte null“, „W212 unvollständig“) sind erledigt.
 
 **Geprüfter Stand**
 - `acc45/steuerung-archiv`: Volllauf auf `f1c2dfd8` (mit F23 (a), (c), (d), Anzeige `loeschung`, Lastwerkzeuge): bestanden 21211 · fehlgeschlagen 0 · übersprungen 19 · erwartet fehlgeschlagen 4 · todo 9.
