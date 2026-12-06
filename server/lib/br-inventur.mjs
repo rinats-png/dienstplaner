@@ -13,6 +13,7 @@ import { betriebSicht, brGeltung, brGeltungFiltern, BR_BETRIEBSWEIT } from "./si
 import { brKontoEinheit, brEinheitArt } from "./br-einheit.mjs";
 import { imBetrieb, gemeinsamerCode } from "./b3-assistent.mjs";
 import { brGeltungServerAn } from "./schalter.mjs";
+import { betriebstag } from "./betriebszeit.mjs";
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const ohnePerson = (p) => p === null || p === undefined || p === "";
@@ -52,10 +53,26 @@ export const brVorbereiteteEinheit = (k) => (istObjekt(k) && istObjekt(k.zustaen
   && typeof k.zustaendigkeitVorbereitet.einheit === "string" && k.zustaendigkeitVorbereitet.einheit ? k.zustaendigkeitVorbereitet.einheit : null);
 
 /**
+ * Die heute geltende Einheit einer Person (W213, Opus 6): die Zugehörigkeit mit dem jüngsten `ab` bis heute zählt (künftige noch nicht); nennt
+ * der jüngste Beginn mehrere Einheiten, ist die Zuordnung mehrdeutig. Ohne Zugehörigkeit gilt `bereich`.
+ * @param {any} p @param {string} tag @returns {{ einheiten: string[] }}
+ */
+function aktuelleEinheiten(p, tag) {
+  const z = liste(p.zugehoerigkeit).filter((x) => istObjekt(x) && x.einheitId !== undefined && x.einheitId !== null && x.einheitId !== "")
+    .map((x) => ({ ab: typeof x.ab === "string" && x.ab ? x.ab : "0000-01-01", einheitId: String(x.einheitId) }));
+  if (!z.length) return { einheiten: p.bereich === undefined || p.bereich === null || p.bereich === "" ? [] : [String(p.bereich)] };
+  const gueltig = z.filter((x) => x.ab <= tag);
+  if (!gueltig.length) return { einheiten: [] };
+  const neuester = gueltig.reduce((m, x) => (x.ab > m ? x.ab : m), "");
+  return { einheiten: [...new Set(gueltig.filter((x) => x.ab === neuester).map((x) => x.einheitId))] };
+}
+
+/**
  * @param {Record<string, any>} konten @param {string} raum @param {{ betrieb: any, index: number }} ort @param {number} jetztMs
  */
 export function vertretungInventur(konten, raum, ort, jetztMs) {
   const roh = ort.betrieb;
+  const tag = betriebstag(new Date(jetztMs));
   const alle = Object.entries(istObjekt(konten) ? konten : {});
   const kurz = (h) => String(h).slice(-8);
   /* Heute: die Sicht des Betriebsrats ohne Personenbindung, ohne serverseitige Begrenzung (der Katalog sicht.mjs). */
@@ -94,12 +111,12 @@ export function vertretungInventur(konten, raum, ort, jetztMs) {
   const personengebunden = alle.filter(([, k]) => imBetrieb(k, raum, ort) && k.rolle === "betriebsrat" && !ohnePerson(k.person) && !k.gesperrt && k.demo !== true)
     .map(([h, k]) => {
       const p = personen.get(String(k.person));
-      const einheitId = p ? (liste(p.zugehoerigkeit).find((z) => istObjekt(z) && z.einheitId) || {}).einheitId ?? p.bereich ?? null : null;
-      return { kennung: kurz(h), personId: String(k.person), einheit: einheitId === null || einheitId === undefined ? null : String(einheitId),
-        wirkung: "unberuehrt", einheitFehlt: !p || einheitId === null || einheitId === undefined || einheitId === "" };
+      const z = p ? aktuelleEinheiten(p, tag) : { einheiten: [] };
+      return { kennung: kurz(h), personId: String(k.person), einheit: z.einheiten.length === 1 ? z.einheiten[0] : null,
+        wirkung: "unberuehrt", einheitFehlt: z.einheiten.length === 0, mehrdeutig: z.einheiten.length > 1 };
     })
     .sort((a, b) => a.kennung.localeCompare(b.kennung));
 
   return { begrenzungAktiv: brGeltungServerAn(), zugaenge, personengebunden,
-    offen: zugaenge.filter((z) => z.mehrdeutig || z.abweichung).length + personengebunden.filter((p) => p.einheitFehlt).length };
+    offen: zugaenge.filter((z) => z.mehrdeutig || z.abweichung).length + personengebunden.filter((p) => p.einheitFehlt || p.mehrdeutig).length };
 }

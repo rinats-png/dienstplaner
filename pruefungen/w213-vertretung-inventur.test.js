@@ -88,6 +88,15 @@ describe("W213 N-04: Inventur der Geltungsbereiche (lesend)", () => {
     const alleEinheit = lauf(betrieb({ einheiten: [{ id: "e1", name: "E1" }, { id: "ALLE", name: "Alle" }] }), { "p1:55555555": konto({ gruppe: "e1", zustaendigkeitVorbereitet: vb("ALLE") }) });
     expect(zugang(alleEinheit, "55555555").vorbereitetUngueltig).toBe(true);
   });
+  it("I9 (Opus 6) personengebunden: die aktuelle Zugehörigkeit zählt; mehrere aktuelle Einheiten sind mehrdeutig", () => {
+    const br = (zugehoerigkeit, extra = {}) => lauf(betrieb({ personen: [{ ...person("r1", "betriebsrat", null), zugehoerigkeit, ...extra }, person("a1", "mitarbeiter", "e1")] }), konten()).personengebunden[0];
+    expect(br([{ ab: "2020-01-01", einheitId: "e1" }, { ab: "2026-01-01", einheitId: "e2" }])).toMatchObject({ einheit: "e2", einheitFehlt: false, mehrdeutig: false });
+    expect(br([{ ab: "2020-01-01", einheitId: "e1" }, { ab: "2027-01-01", einheitId: "e2" }])).toMatchObject({ einheit: "e1", mehrdeutig: false });   // künftiger Wechsel zählt noch nicht
+    expect(br([{ ab: "2026-01-01", einheitId: "e1" }, { ab: "2026-01-01", einheitId: "e2" }])).toMatchObject({ einheit: null, mehrdeutig: true });
+    expect(br([{ ab: "2027-01-01", einheitId: "e1" }])).toMatchObject({ einheit: null, einheitFehlt: true });   // noch keine aktuelle Zuordnung
+    const r = lauf(betrieb({ personen: [{ ...person("r1", "betriebsrat", null), zugehoerigkeit: [{ ab: "2026-01-01", einheitId: "e1" }, { ab: "2026-01-01", einheitId: "e2" }] }] }), konten());
+    expect(r.offen).toBe(3);                                                              // keine, unbekannt und die mehrdeutige Person
+  });
   it("I2 Mehrdeutiges ist gekennzeichnet", () => {
     const r = lauf();
     expect(zugang(r, "cccccccc").art).toBe("keine");
@@ -106,7 +115,7 @@ describe("W213 N-04: Inventur der Geltungsbereiche (lesend)", () => {
   it("I3 Personengebundene Zugänge stehen getrennt und bleiben unberührt", () => {
     const r = lauf();
     expect(r.zugaenge.map((z) => z.kennung)).not.toContain("eeeeeeee");
-    expect(r.personengebunden).toEqual([{ kennung: "eeeeeeee", personId: "r1", einheit: "e1", wirkung: "unberuehrt", einheitFehlt: false }]);
+    expect(r.personengebunden).toEqual([{ kennung: "eeeeeeee", personId: "r1", einheit: "e1", wirkung: "unberuehrt", einheitFehlt: false, mehrdeutig: false }]);
     const ohneEinheit = lauf(betrieb({ personen: [person("r1", "betriebsrat", null), person("a1", "mitarbeiter", "e1")] }));
     expect(ohneEinheit.personengebunden[0].einheitFehlt).toBe(true);
     expect(ohneEinheit.offen).toBe(3);                                      // zwei Zugänge ohne eindeutige Einräumung plus die fehlende Einheit
