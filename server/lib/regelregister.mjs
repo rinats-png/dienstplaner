@@ -36,6 +36,8 @@ export const REGISTER_FORMAT = 1;
 /** Tage zwischen Beschluss und Gültigkeit: eine Regeländerung löscht nie am selben Tag (N-07 a). */
 export const KARENZ_TAGE = 30;
 /** Gesonderte Freigabe produktiver Löschwirkung (N-07 a, Produktivschaltung von Löschwirkungen: Freigabe des Betreibers). AUS. */
+/* Harte Bedingung vor „true“ (Review W210 M1): Anker der Hashkette außerhalb der Ablage (wie kontowiderrufbuch.mjs) und Test „2 Fassungen
+   schreiben, Stand mit 1 Fassung zurückspielen → 503 oder Anker weicht ab“; siehe docs/acc45/ABSCHLUSS-ABGLEICH.md, Abschnitt N-07. */
 export const LOESCHWIRKUNG_FREIGEGEBEN = false;
 export const REGEL_STATUS = Object.freeze(["bestaetigt", "vorlaeufig"]);
 export const BEGRUENDUNG_GRENZEN = Object.freeze({ min: 20, max: 500 });
