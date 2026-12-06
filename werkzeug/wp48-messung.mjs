@@ -20,6 +20,11 @@
      node werkzeug/wp48-messung.mjs --abnahme [--wiederholungen 20]
                                                           W122 (WP-48.9): je Zelle Teil-PUT mit p95 und Abschluss,
                                                           bewertet nach Abschnitt 4.4 (ABNAHME_ZIELE), JSON je Zeile
+     node werkzeug/wp48-messung.mjs --teilput|--abnahme [--b-modus dauer|oberflaeche] [--b-takt <ms>]
+                                                          [--bremsen an|ohne-lesen|ohne-schreiben|ohne-alle]
+                                                          W217: Nebenbetrieb B ununterbrochen oder auf Oberflächenrate; Lese-/
+                                                          Schreibbremse des Produkts für den Messlauf aus; Fehlerstatus und
+                                                          Antwortkörper von B (bFehlerStatus, bFehlerProben)
      node werkzeug/wp48-messung.mjs --stempel [--parallel 50 --runden 2 --ohne-abschluss --fehler]
                                                           W133: parallele Stempel (Runde 1 samt einem Abschluss) über
                                                           den Handler mit der echten Stempelbremse; Stempel p50/p95/max,
@@ -53,7 +58,9 @@ import { createHash, randomBytes } from "node:crypto";
 
 export const RUMPF_MAX = 6 * 1024 * 1024;   // wie server/funktionen/daten.mjs
 const HEUTE = "2026-11-03";
-const LAUFEND = HEUTE.slice(0, 7);
+export const LAUFEND = HEUTE.slice(0, 7);
+/** Vorgabe-Startwert des Zufallsgenerators von bestandErzeugen (unverändert seit W122). */
+export const SEED_VORGABE = 0x9e3779b9;
 
 /* ---------------------------------------------------------------- Kalender */
 const monatPlus = (monat, n) => {
@@ -99,8 +106,9 @@ function person(i, einheitId) {
  * Synthetischer Bestand: ein Raum, ein Betrieb, n Personen, Monatsdaten für `monate`.
  * @param {number} n
  * @param {string[]} monate
+ * @param {number} [seed]  Startwert des Zufallsgenerators (W217: fest, damit jeder Lauf denselben Bestand erzeugt)
  */
-export function bestandErzeugen(n, monate) {
+export function bestandErzeugen(n, monate, seed = SEED_VORGABE) {
   const einheiten = Array.from({ length: 8 }, (_, i) => ({ id: `e${i + 1}`, name: `Wohnbereich ${i + 1}`, kurz: `W${i + 1}` }));
   const mindest = { mo_do: 3, fr: 3, sa: 2, so: 2 };
   const dienstarten = Object.entries(DIENSTE).map(([id, z]) => ({ id, name: `Dienst ${id}`, kurz: id, ...z, pause: 30,
@@ -123,7 +131,7 @@ export function bestandErzeugen(n, monate) {
   /* Abwesenheiten (Kern, wächst nur mäßig): je Person zwei Urlaubsblöcke im Jahr. */
   for (const p of personen) for (const monat of monate.filter((_, k) => k % 6 === 2))
     m.abwesenheiten.push({ id: `a-${p.id}-${monat}`, personId: p.id, art: "urlaub", von: `${monat}-10`, bis: `${monat}-16`, notiz: "" });
-  let z = 0x9e3779b9;
+  let z = seed >>> 0;
   const zufall = () => { z = (z * 1664525 + 1013904223) >>> 0; return z / 2 ** 32; };
   for (const monat of monate) for (const d of tageDes(monat)) {
     const vergangen = d < HEUTE;
@@ -446,6 +454,15 @@ export async function abschlussMessen(n, anzahlMonate) {
  * derselben Art (über 6 MB: 413 wie in Produktion), Monatsabschluss des Vormonats (voller Weg, Schalter aus).
  * Zeitanteile je Phase: nur, wenn der Produktcode vorübergehend mit globalThis.__wp48Marke?.(name) versehen ist
  * (lokal, nie eingecheckt); dann je Vorgang die Abstände zwischen den Marken. Ohne Marken: nur die Gesamtzeiten.
+ *
+ * W217 (Optionen, alle nur im Werkzeug):
+ *   bModus  "dauer" (Vorgabe: B fragt ununterbrochen, weit über einer Oberfläche) oder "oberflaeche" (B wartet bTaktMs,
+ *           Vorgabe 1000 ms, zwischen zwei Anfragen: 30 Abrufe + 30 Speicherungen je Minute, unter allen Bremsen)
+ *   bremsen "an" (Vorgabe), "ohne-lesen" (die Arten bestandlesen und lesen-raum werden für diesen Messlauf aus GRENZEN
+ *           genommen; bremse() lässt dann jeden Aufruf frei), "ohne-schreiben" (teile, schreiben), "ohne-alle".
+ *           GRENZEN wird am Ende des Laufs wiederhergestellt; Produktcode bleibt unberührt.
+ *   Fehlerantworten von B werden nach Art, Status und Code gezählt (bFehlerStatus) und die ersten bProben samt
+ *   Antwortkörper festgehalten (bFehlerProben).
  */
 export async function teilputMessen(n, anzahlMonate, o = {}) {
   const { monitorEventLoopDelay } = await import("node:perf_hooks");
@@ -460,9 +477,18 @@ export async function teilputMessen(n, anzahlMonate, o = {}) {
   globalThis.__wp48Marke = (name) => { const st = marken.getStore(); if (st) st.push([name, performance.now()]); };
   const logAlt = console.log; const warnAlt = console.warn;
   console.log = () => {}; console.warn = () => {};
-  const aus = { personen: n, monate: anzahlMonate };
+  const aus = { personen: n, monate: anzahlMonate, bModus: o.bModus || "dauer", bremsen: o.bremsen || "an" };
   const wiederholungen = o.wiederholungen || 3;
+  const bTaktMs = o.bModus === "oberflaeche" ? (o.bTaktMs || 1000) : 0;
+  const grenzenAlt = new Map();
+  let grenzen = null;
+  const t00 = performance.now();
   try {
+    grenzen = (await import("../server/lib/schutz.mjs")).GRENZEN;
+    const ohne = { "ohne-lesen": ["bestandlesen", "lesen-raum"], "ohne-schreiben": ["teile", "schreiben"],
+      "ohne-alle": ["bestandlesen", "lesen-raum", "teile", "schreiben"], an: [] }[aus.bremsen];
+    if (!ohne) throw new Error(`bremsen: unbekannter Wert ${aus.bremsen}`);
+    for (const art of ohne) { grenzenAlt.set(art, grenzen[art]); delete grenzen[art]; }
     const { bestandSchreiben } = await import("../server/lib/bestand.mjs");
     const { personenAngleichen } = await import("../server/lib/gestalt.mjs");
     const { sitzungAnlegen } = await import("../server/lib/sitzungen.mjs");
@@ -527,11 +553,21 @@ export async function teilputMessen(n, anzahlMonate, o = {}) {
       if (r.status === 200) wertB = neu;
       return r;
     };
+    const bFehlerStatus = {}, bFehlerProben = [], bAnfragen = { GET: 0, "Teil-PUT": 0 };
     const lastB = (laeuft) => (async () => {
       const zeiten = []; let fehler = 0;
       for (let i = 0; laeuft(); i++) {
         const r = await schrittB(i); zeiten.push(r.ms);
-        if (r.status !== 200) { fehler++; if (o.zeigeFehler) process.stderr.write(`B ${i % 2 ? "Teil-PUT" : "GET"}: ${r.status} ${JSON.stringify(r.daten).slice(0, 200)}\n`); }
+        const art = i % 2 ? "Teil-PUT" : "GET";
+        bAnfragen[art]++;
+        if (r.status !== 200) {
+          fehler++;
+          const schl = `${art} ${r.status}${r.daten && r.daten.code ? ` ${r.daten.code}` : ""}`;
+          bFehlerStatus[schl] = (bFehlerStatus[schl] || 0) + 1;
+          if (bFehlerProben.length < 5) bFehlerProben.push({ art, status: r.status, antwort: JSON.stringify(r.daten).slice(0, 300) });
+          if (o.zeigeFehler) process.stderr.write(`B ${art}: ${r.status} ${JSON.stringify(r.daten).slice(0, 200)}\n`);
+        }
+        if (bTaktMs) await new Promise((res) => setTimeout(res, bTaktMs));
       }
       return { zeiten, fehler };
     })();
@@ -614,7 +650,12 @@ export async function teilputMessen(n, anzahlMonate, o = {}) {
       await vorgang("abschluss", () => anfrage("monatsabschluss", "POST", tokenA,
         { aktion: "abschliessen", monat: monatPlus(LAUFEND, -1), trotzPrueffaellen: true }));
     }
+    aus.bFehlerStatus = bFehlerStatus;
+    aus.bFehlerProben = bFehlerProben;
+    aus.gesamtMs = Math.round(performance.now() - t00);
+    aus.bAnfragen = bAnfragen;   // alle Anfragen von B in diesem Messlauf (Rate: durch die Laufzeit teilen)
   } finally {
+    if (grenzen) for (const [art, g] of grenzenAlt) grenzen[art] = g;
     if (schalterAlt === undefined) delete process.env.CENTRIC_TEILSPEICHERUNG; else process.env.CENTRIC_TEILSPEICHERUNG = schalterAlt;
     delete globalThis.__wp48Marke;
     console.log = logAlt; console.warn = warnAlt;
@@ -823,10 +864,13 @@ async function main() {
   const wert = (n) => { const i = arg.indexOf(n); return i >= 0 ? Number(arg[i + 1]) : null; };
   const personen = wert("--personen") ? [wert("--personen")] : [60, 150, 400];
   const monate = wert("--monate") ? [wert("--monate")] : [12, 24, 36];
+  const text = (n) => { const i = arg.indexOf(n); return i >= 0 ? arg[i + 1] : undefined; };
+  /* W217: Nebenbetrieb B und Bremsen (nur --teilput und --abnahme). */
+  const bOpt = { bModus: text("--b-modus"), bTaktMs: wert("--b-takt") || undefined, bremsen: text("--bremsen") };
   if (arg.includes("--abnahme")) {
     /* W122 (WP-48.9): je Zelle Teil-PUT (HTTP über den Handler) und Abschluss, dann die Bewertung nach 4.4; eine JSON-Zeile je Zelle. */
     for (const p of personen) for (const mo of monate) {
-      const t = await teilputMessen(p, mo, { wiederholungen: wert("--wiederholungen") || 20 });
+      const t = await teilputMessen(p, mo, { wiederholungen: wert("--wiederholungen") || 20, zeigeFehler: arg.includes("--fehler"), ...bOpt });
       const a = await abschlussMessen(p, mo);
       const z = { ...t, ...a };
       console.log(JSON.stringify({ ...z, abnahme: abnahmeBewerten(z) }));
@@ -844,7 +888,7 @@ async function main() {
   }
   if (arg.includes("--teilput")) {
     for (const p of personen) for (const mo of monate) {
-      const z = await teilputMessen(p, mo, { ohneAbschluss: arg.includes("--ohne-abschluss"), zeigeFehler: arg.includes("--fehler"), wiederholungen: wert("--wiederholungen") || 3 });
+      const z = await teilputMessen(p, mo, { ohneAbschluss: arg.includes("--ohne-abschluss"), zeigeFehler: arg.includes("--fehler"), wiederholungen: wert("--wiederholungen") || 3, ...bOpt });
       console.log(JSON.stringify(z));
       process.stderr.write(`gemessen Teil-PUT ${p} × ${mo}\n`);
     }
