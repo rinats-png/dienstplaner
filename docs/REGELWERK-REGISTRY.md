@@ -20,6 +20,7 @@ Code:
 | `server/lib/schutzdurchsetzung.mjs` | Server weist sperrende Einteilungen in `abweichungen` ab (WP-11) |
 | `server/lib/bestaetigungen.mjs` | Befundkatalog (Kennung, Stufe, sperrt) und Mitteilung an die Leitung |
 | `src/warnstufen.js` | Hinweis / Achtung / Rechtsverstoß, Bestätigungsprotokoll (E-19), trägt jetzt die Regelkennungen |
+| `server/lib/regelregister.mjs`, `server/lib/regelregister-ablage.mjs` | Laufzeitregister der **Aufbewahrungsregeln** (N-07, nicht der Planungsregeln): Betreiber-Schreibweg hinter `CENTRIC_REGELREGISTER_SCHREIBEN`, Versionen, Hashkette, Vorschau; wirkt nicht auf Löschläufe (`LOESCHWIRKUNG_FREIGEGEBEN` = aus). Keine zweite Regelmaschine für Planung und Arbeitszeit |
 
 Prüfungen: `npm run pruefung:register`, `pruefung:baukasten`, `pruefung:beschaeftigung` (Teil von `npm run pruefung`).
 
