@@ -11,7 +11,7 @@
    V6 der Schalter öffnet die Begrenzung nicht: /api/zugang-br-einheit bleibt 404
    Synthetische Daten, Temp-Ordner.
    ========================================================================== */
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -79,6 +79,11 @@ beforeAll(async () => {
   T.ohnePerson = await sitz("leitung", { person: null });
   T.platzhalter = await sitz("leitung", { platzhalter: true });
   T.betreiber = await sitz("betreiber", { person: null, mandantId: null });
+  T.altLeitung = await sitz("leitung");                                   // nur für den Test „nicht frisch“
+  T.brPerson = await sitz("betriebsrat", { person: "b1" });
+  T.brOhnePerson = await sitz("betriebsrat", { person: null });
+  T.mitarbeiter = await sitz("mitarbeiter", { person: "m1" });
+  T.sicherung = await sitz("leitung", { nurSicherung: true });
 }, 120000);
 afterAll(async () => {
   for (const [k, v] of Object.entries(umgebung)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
@@ -150,12 +155,20 @@ describe("mit Schalter", () => {
     expect(sichten()).toEqual(aus);
   });
   it("V4 nur die Leitung persönlich im eigenen Betrieb", async () => {
-    for (const t of ["planer", "demo", "ohnePerson", "platzhalter", "betreiber"]) {
+    for (const t of ["planer", "demo", "ohnePerson", "platzhalter", "betreiber", "brPerson", "brOhnePerson", "mitarbeiter", "sicherung"]) {
       const r = await setzen(T[t], { kennung: kurz(CODES.brOhne), einheit: "e1" });
-      expect(r.status, t).toBe(403);
+      expect(r.status, t).toBe(t === "sicherung" ? 401 : 403);       // eine Sicherungssitzung gilt für diesen Weg gar nicht als Sitzung (zentraler Leser)
     }
     expect((await setzen(T.leitung, { kennung: kurz(CODES.brFremd), einheit: "e1" })).status).toBe(404);   // anderer Betrieb
     expect((await setzen(T.leitung, { kennung: kurz(CODES.brMit), einheit: "e1" })).status).toBe(404);     // personengebunden
+    expect((await gespeichert(CODES.brOhne)).zustaendigkeitVorbereitet).toBeUndefined();
+    expect((await setzen(undefined, { kennung: kurz(CODES.brOhne), einheit: "e1" })).status).toBe(401);
+    /* Leitung ohne frische Anmeldung (älter als zwanzig Minuten): neu anmelden, nichts gespeichert (nur Date gefälscht). */
+    vi.useFakeTimers({ now: new Date(Date.now() + 25 * 60 * 1000), toFake: ["Date"] });
+    let alt;
+    try { alt = await setzen(T.altLeitung, { kennung: kurz(CODES.brOhne), einheit: "e1" }); } finally { vi.useRealTimers(); }
+    expect(alt.status).toBe(403);
+    expect(alt.neuAnmelden).toBe(true);
     expect((await gespeichert(CODES.brOhne)).zustaendigkeitVorbereitet).toBeUndefined();
     const g = await anfrage("/api/zugaenge-gemeinsam", { token: T.planer });
     expect(g.status).toBe(403);
