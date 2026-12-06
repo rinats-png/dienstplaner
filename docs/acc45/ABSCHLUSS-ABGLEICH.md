@@ -257,3 +257,13 @@ rechtliche Prüfung. Die Registerkarte legt keine Frist fest (kein Monatsfeld) u
 (`LOESCHWIRKUNG_FREIGEGEBEN` bleibt aus). **Die harte Bedingung M1 (Anker außerhalb der Ablage) bleibt unverändert Voraussetzung vor
 jeder Löschwirkung und ist nicht gebaut.**
 
+**Harte Bedingung vor jeder Wirkung eines Vertragsstatus (W215 Review G4, S-9):** Auch die Hashkette der Vertragsdatensätze
+(`vertragsstatus.mjs`) hat keinen Schlüssel und keinen Anker außerhalb der Ablage. Eine zurückgespielte Sicherung bringt unbemerkt einen
+älteren Stand zurück (etwa ohne eine spätere Kündigung oder ein Vertragsende). Solange das Vertragsende nichts auslöst
+(`LOESCHUNG_DURCH_VERTRAGSENDE = false`), ist das ohne Folge. Vor jeder Wirkung eines Status (Löschung, Sperre, Abwicklung) nötig:
+ein Anker außerhalb der Ablage nach dem Muster von `kontowiderrufbuch.mjs` samt Test „Datensatz mit zwei Übergängen, Stand mit einem
+zurückspielen → 503 oder Anker weicht ab“, und die rechtliche Prüfung der Frist S-9. Nicht gebaut.
+
+Anlegen eines Vertragsdatensatzes (W215 Review G1): Ob Raum und Betrieb bestehen, wird erst nach dem gültigen frischen Code geprüft; ohne
+ihn unterscheidet keine Antwort zwischen vorhandenem und fehlendem Betrieb (Test für Leitung, Demo, Sicherungsschlüssel, Betreiber ohne Code).
+
