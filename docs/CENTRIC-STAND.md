@@ -20,7 +20,7 @@ nur diesen Abschnitt bei jedem Integrationsschritt. Frühere Fassungen stehen un
 
 **3. Fertig (kurz; Einzelheiten in der Historie und in `docs/acc45/`)**
 - 05.12.: W186–W208 (F5, F8, F12 C, F31/F31b, F32, F33 Vergleichsbasis, F34, F36, F37-Konzept, F38, F39-Doku, A-3, A-6/A-7/A-8-Vorbereitung, W204 R9 behoben, W208 Lastmessung).
-- 06.12.: **W209** (N-10 Fassungen in der Selbstauskunft; N-08 b `mehrschichtig` nur Leitung; N-08 c Analyse), **W210** (N-07 Regelregister-Schreibweg `CENTRIC_REGELREGISTER_SCHREIBEN`, Vertragsdatenmodell als Bibliothek),
+- 06.12.: **W214** (N-09 Art der Vertretung, dunkel) und **W215** (N-07 Betreiberoberfläche, dunkel); **W209** (N-10 Fassungen in der Selbstauskunft; N-08 b `mehrschichtig` nur Leitung; N-08 c Analyse), **W210** (N-07 Regelregister-Schreibweg `CENTRIC_REGELREGISTER_SCHREIBEN`, Vertragsdatenmodell als Bibliothek),
   **W211** (N-09 Bestätigungszähler eingefroren, `CENTRIC_VERTRETUNG_AGGREGIERT`), **W212** (N-05 a Klärungsbericht `CENTRIC_KLAERUNGSBERICHT`; F23-Prüfunterlagen), **W213** (N-04 Inventur und Vorbereitungsschalter
   `CENTRIC_BR_ZUSTAENDIGKEIT_VORBEREITUNG`). Alle mit Opus „ja“ und behobenen Befunden. Alle neuen Funktionen dunkel (aus), außer der Verschärfung W211: Der Betriebsrat sieht keine Zähler für den laufenden Monat mehr.
 - Werkzeug-Roadmap Phase 2 ergänzt um Spec Kit (v1.4.8) und SkillOpt (v0.2.0): nur vorgemerkt, nichts installiert.
@@ -29,12 +29,12 @@ nur diesen Abschnitt bei jedem Integrationsschritt. Frühere Fassungen stehen un
 **4. Es läuft jetzt**
 | Kontext | Paket | Inhalt |
 |---|---|---|
-| W46 (`agent-a13d196916eba6427`) | W214 `w214/n09-n08c` | N-09 Datenmodell „Art der Vertretung“ und UI-Texte (dunkel, Opus Pflicht); N-08 c Architektur- und Risikoprüfung (nur Dokument) |
-| W48 (`agent-a2874eec2ebfc82b0`) | W215 `w215/n07-oberflaeche` | N-07 Betreiberoberfläche Vertragsmodell, Bedienbarkeit des Aufbewahrungsregisters (dunkel, keine Löschwirkung, Opus Pflicht) |
-| Koordinator | – | F23-Unterlagen gegen Code und Entscheidungen abgleichen; N-13 CI-/Actions-Entlastung vorbereiten (kein Eingriff in Pflichtprüfungen); Restarbeiten sichten |
+| W46 (`agent-a13d196916eba6427`) | **frei** | W214 integriert (N-09 `CENTRIC_VERTRETUNG_ART`, N-08 c Risikoprüfung Teil B mit 8 Betreiberentscheidungen in Abschnitt 14) |
+| W48 (`agent-a2874eec2ebfc82b0`) | **frei** | W215 integriert (N-07 `CENTRIC_VERTRAGSDATEN`, Masken Vertrag und Register, dunkel) |
+| Koordinator | – | Offen: F23-Unterlagen gegen Code und Entscheidungen abgleichen; N-13 CI-/Actions-Entlastung vorbereiten (kein Eingriff in Pflichtprüfungen); Restarbeiten sichten |
 
 **5. Als Nächstes**
-1. Opus-Reviews zu W214 (N-09) und W215 (N-07), je nach freiem Kontext; Befunde test-first beheben; Integration nur nach grünem Volllauf.
+1. Keine Reviews offen. W214 und W215 integriert (Opus ja, Befunde behoben).
 2. Koordinator: F23-Abgleich, N-13-Vorbereitung, dann Restarbeitensichtung. Danach, falls alles blockiert ist: kontrollierte Pause (keine Beschäftigungsarbeit).
 3. Nach E-8: W204 als eigene Sicherheitslieferung → Vergleichsorakel (N-14) und Ausgangsmessung (WP-48.9) → Variante C → Lastabnahme; Details und Reihenfolge in `ENTSCHEIDUNG-BETREIBER-2026-12-06.md`.
 
