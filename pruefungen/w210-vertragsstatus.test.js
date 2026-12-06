@@ -1,0 +1,198 @@
+/* ==========================================================================
+   W210 Teil 2 (N-07 c): Vertragsdatenmodell je Kundenbetrieb — BIBLIOTHEK (server/lib/vertragsstatus.mjs), dunkel, ohne Oberfläche.
+   Entscheidung 06.12.2026 N-07 c: getrenntes, betreiberseitiges Vertragsdatenmodell, NICHT in Dienstplan- oder Beschäftigtendaten;
+   mindestens Testbetrieb, aktiver Vertrag, Kündigung, Vertragsende, Abwicklung und Datenexport, Aufbewahrungs- und Löschprüfung,
+   abgeschlossener Vorgang. Die Vertragsbeendigung löst KEINE Löschung aus; die Frist S-9 bleibt eine rechtliche Prüfung.
+   Rein und synthetisch; Stichtage fest.
+   ========================================================================== */
+// zeit-ok: Stichtage fest übergeben.
+import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { mkdtemp, rm } from "node:fs/promises";
+import { readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+let V, AB, store, wurzel;
+const T0 = "2026-12-06";
+const lies = (p) => readFileSync(path.join(import.meta.dirname, "..", p), "utf8");
+const BETRIEB = { raum: "raum-erfunden-1", mandantId: "m1" };
+
+beforeAll(async () => {
+  wurzel = await mkdtemp(path.join(tmpdir(), "centric-w210-v-"));
+  process.env.CENTRIC_DATEN = wurzel;
+  process.env.CENTRIC_ZUSTAND = `${wurzel}-zustand`;
+  process.env.CENTRIC_ABLAGE = "dateien";
+  process.env.CENTRIC_PFEFFER = "pfeffer-w210-vertrag-0123456789";
+  V = await import("../server/lib/vertragsstatus.mjs");
+  AB = await import("../server/lib/vertragsstatus-ablage.mjs");
+  const { getStore } = await import("../server/lib/ablage.mjs");
+  store = getStore({ name: "centric", consistency: "strong" });
+});
+afterAll(async () => { for (const d of [wurzel, `${wurzel}-zustand`]) await rm(d, { recursive: true, force: true }); });
+
+const neu = (o = {}) => V.vertragAnlegen({ ...BETRIEB, heute: T0, durch: "betreiber-ab12", ...o });
+const schritt = (v, nach, o = {}) => V.statusWechseln(v, { nach, am: T0, heute: T0, durch: "betreiber-ab12", ...o });
+const ok = (r) => { expect(r.ok, JSON.stringify(r)).toBe(true); return r.vertrag; };
+
+describe("W210 Vertragsmodell: Status und Übergänge", () => {
+  it("S1 die sieben Status der Entscheidung, Anfang ist der Testbetrieb", () => {
+    expect(V.VERTRAG_STATUS).toEqual(["testbetrieb", "aktiv", "gekuendigt", "vertragsende", "abwicklung", "pruefung", "abgeschlossen"]);
+    const v = ok(neu());
+    expect(v.status).toBe("testbetrieb");
+    expect(V.vertragPruefen(v)).toEqual({ ok: true });
+    expect(v.historie).toHaveLength(1);
+    expect(v.historie[0]).toMatchObject({ nr: 1, von: null, nach: "testbetrieb", am: T0 });
+  });
+  it("S2 der reguläre Weg: Testbetrieb, aktiv, gekündigt, Vertragsende, Abwicklung, Prüfung, abgeschlossen", () => {
+    let v = ok(neu());
+    v = ok(schritt(v, "aktiv", { am: "2026-12-10", heute: "2026-12-10", vertragsbeginn: "2027-01-01" }));
+    v = ok(schritt(v, "gekuendigt", { am: "2027-06-01", heute: "2027-06-01", vertragsendeAm: "2027-12-31" }));
+    expect(v.kuendigungAm).toBe("2027-06-01");
+    expect(v.vertragsendeAm).toBe("2027-12-31");
+    v = ok(schritt(v, "vertragsende", { am: "2027-12-31", heute: "2027-12-31" }));
+    v = ok(schritt(v, "abwicklung", { am: "2028-01-05", heute: "2028-01-05" }));
+    v = ok(schritt(v, "pruefung", { am: "2028-02-01", heute: "2028-02-01", vermerk: "Datenexport übergeben" }));
+    expect(v.exportAm).toBe("2028-02-01");
+    v = ok(schritt(v, "abgeschlossen", { am: "2028-03-01", heute: "2028-03-01", vermerk: "Aufbewahrungs- und Löschprüfung dokumentiert" }));
+    expect(v.status).toBe("abgeschlossen");
+    expect(v.historie.map((h) => h.nach)).toEqual(V.VERTRAG_STATUS);
+    expect(V.vertragPruefen(v)).toEqual({ ok: true });
+  });
+  it("S3 unzulässige Übergänge: überspringen, rückwärts, aus dem Abschluss heraus — abgewiesen; nichts verändert", () => {
+    const v = ok(neu());
+    for (const nach of ["gekuendigt", "vertragsende", "pruefung", "abgeschlossen", "testbetrieb", "gibtsnicht", "", null]) {
+      const r = schritt(v, nach);
+      expect(r.ok, String(nach)).toBe(false);
+      expect(["UEBERGANG", "STATUS"]).toContain(r.code);
+    }
+    let a = ok(schritt(v, "aktiv", { vertragsbeginn: "2027-01-01" }));
+    expect(schritt(a, "testbetrieb").code).toBe("UEBERGANG");
+    expect(a.historie).toHaveLength(2);
+  });
+  it("S4 Kündigung zurücknehmen ist der einzige Rückweg: gekündigt, dann wieder aktiv", () => {
+    let v = ok(neu());
+    v = ok(schritt(v, "aktiv", { vertragsbeginn: "2027-01-01" }));
+    v = ok(schritt(v, "gekuendigt", { vertragsendeAm: "2027-12-31" }));
+    v = ok(schritt(v, "aktiv", { vermerk: "Kündigung zurückgenommen" }));
+    expect(v.status).toBe("aktiv");
+    expect(v.kuendigungAm).toBeNull();
+    expect(v.vertragsendeAm).toBeNull();
+    expect(v.historie.map((h) => h.nach)).toEqual(["testbetrieb", "aktiv", "gekuendigt", "aktiv"]);
+  });
+  it("S5 Pflichtangaben je Übergang: Beginn bei aktiv, Vertragsende bei Kündigung (nicht vor der Kündigung), Vertragsende erst, wenn der Tag erreicht ist", () => {
+    const v0 = ok(neu());
+    expect(schritt(v0, "aktiv").code).toBe("ANGABEN");
+    expect(schritt(v0, "aktiv", { vertragsbeginn: "morgen" }).code).toBe("ANGABEN");
+    const a = ok(schritt(v0, "aktiv", { vertragsbeginn: "2027-01-01" }));
+    expect(schritt(a, "gekuendigt").code).toBe("ANGABEN");
+    expect(schritt(a, "gekuendigt", { vertragsendeAm: "2026-12-01" }).code).toBe("ANGABEN");
+    const g = ok(schritt(a, "gekuendigt", { vertragsendeAm: "2027-12-31" }));
+    expect(schritt(g, "vertragsende", { am: "2027-12-30", heute: "2027-12-30" }).code).toBe("VERTRAGSENDE_NICHT_ERREICHT");
+    expect(schritt(g, "vertragsende", { am: "2027-12-31", heute: "2027-12-31" }).ok).toBe(true);
+    /* Review G4: auch ein später erfasster Übergang darf nicht vor dem Vertragsende datiert sein (422). */
+    const frueh = schritt(g, "vertragsende", { am: "2027-12-30", heute: "2028-01-15" });
+    expect(frueh.ok).toBe(false);
+    expect(frueh.code).toBe("VERTRAGSENDE_NICHT_ERREICHT");
+    expect(frueh.status).toBe(422);
+    expect(schritt(g, "vertragsende", { am: "2027-12-31", heute: "2028-01-15" }).ok).toBe(true);
+  });
+  it("S6 der Abschluss verlangt den Vermerk der Aufbewahrungs- und Löschprüfung; Vermerke ohne Personenangaben", () => {
+    let v = ok(neu());
+    v = ok(schritt(v, "aktiv", { vertragsbeginn: "2027-01-01" }));
+    v = ok(schritt(v, "gekuendigt", { vertragsendeAm: "2027-01-02" }));
+    v = ok(schritt(v, "vertragsende", { am: "2027-01-02", heute: "2027-01-02" }));
+    v = ok(schritt(v, "abwicklung", { am: "2027-01-03", heute: "2027-01-03" }));
+    v = ok(schritt(v, "pruefung", { am: "2027-01-04", heute: "2027-01-04" }));
+    expect(schritt(v, "abgeschlossen", { am: "2027-01-05", heute: "2027-01-05" }).code).toBe("VERMERK");
+    expect(schritt(v, "abgeschlossen", { am: "2027-01-05", heute: "2027-01-05", vermerk: "x".repeat(300) }).code).toBe("VERMERK");
+    expect(schritt(v, "abgeschlossen", { am: "2027-01-05", heute: "2027-01-05", vermerk: "geprüft, siehe erfunden@beispiel.test" }).code).toBe("VERMERK");
+    expect(schritt(v, "abgeschlossen", { am: "2027-01-05", heute: "2027-01-05", vermerk: "Prüfung dokumentiert" }).ok).toBe(true);
+  });
+  it("S7 Datumsregeln: kein Datum in der Zukunft, nie vor dem letzten Eintrag; ungültige Kennungen und Betriebe", () => {
+    const v = ok(neu());
+    expect(schritt(v, "aktiv", { am: "2026-12-07", vertragsbeginn: "2027-01-01" }).code).toBe("DATUM");
+    expect(schritt(v, "aktiv", { am: "2026-12-05", vertragsbeginn: "2027-01-01" }).code).toBe("DATUM");
+    expect(neu({ durch: "" }).ok).toBe(false);
+    expect(neu({ raum: "a/b" }).ok).toBe(false);
+    expect(neu({ mandantId: "" }).ok).toBe(false);
+    expect(neu({ raum: "../x" }).ok).toBe(false);
+    expect(neu({ heute: "gestern" }).ok).toBe(false);
+  });
+});
+
+describe("W210 Vertragsmodell: Unversehrtheit und Trennung", () => {
+  it("U1 Hashkette: Änderungen im Nachhinein und fremde Felder fallen auf", () => {
+    let v = ok(neu());
+    v = ok(schritt(v, "aktiv", { vertragsbeginn: "2027-01-01" }));
+    const kopie = () => JSON.parse(JSON.stringify(v));
+    const t1 = kopie(); t1.status = "abgeschlossen";
+    const t2 = kopie(); t2.historie[0].am = "2020-01-01";
+    const t3 = kopie(); t3.historie.pop();
+    const t4 = kopie(); t4.name = "Haus Erfunden";
+    const t5 = kopie(); t5.historie[1].durch = "anderer";
+    const t6 = kopie(); t6.format = 2;
+    for (const t of [t1, t2, t3, t4, t5, t6, null, [], "x"]) expect(V.vertragPruefen(t).ok).toBe(false);
+  });
+  it("U2 das Modell enthält keine Betriebs- oder Personendaten: nur Kennungen, Status, Daten, Vermerke", () => {
+    const v = ok(neu());
+    expect(Object.keys(v).sort()).toEqual(["abgeschlossenAm", "exportAm", "format", "historie", "kaufmaennischeRef", "kuendigungAm", "mandantId", "pruefungAm",
+      "raum", "status", "vertragsbeginn", "vertragsendeAm"].sort());
+    expect(V.VERTRAG_FELDER_OHNE_PERSONEN).toBe(true);
+  });
+  it("U3 die Vertragsbeendigung löst nichts aus: keine Löschwirkung, Frist S-9 bleibt eine rechtliche Prüfung", () => {
+    expect(V.LOESCHUNG_DURCH_VERTRAGSENDE).toBe(false);
+    expect(V.FRIST_S9_HINWEIS).toMatch(/S-9/);
+    expect(V.FRIST_S9_HINWEIS).toMatch(/rechtlich/);
+    let v = ok(neu());
+    v = ok(schritt(v, "aktiv", { vertragsbeginn: "2027-01-01" }));
+    v = ok(schritt(v, "gekuendigt", { vertragsendeAm: "2027-01-02" }));
+    v = ok(schritt(v, "vertragsende", { am: "2027-01-02", heute: "2027-01-02" }));
+    expect(V.folge(v)).toEqual({ loeschung: false, hinweis: V.FRIST_S9_HINWEIS });
+    expect(JSON.stringify(v)).not.toMatch(/loesch|Frist/i);
+  });
+  it("U4 Löschlauf, Aufbewahrung, Löschregeln, Sicherungen, Testbetrieb-Anlage und Registrierung kennen das Modell nicht (Quelltext)", () => {
+    for (const p of ["server/lib/datenschutzlauf.mjs", "server/lib/aufbewahrung.mjs", "server/lib/loeschregeln.mjs", "server/lib/loeschlauf.mjs",
+      "server/lib/sicherungen.mjs", "server/lib/provisionierung.mjs", "server/lib/bestand.mjs", "server/funktionen/daten.mjs", "server/funktionen/registrierung.mjs"])
+      expect(lies(p), p).not.toMatch(/vertragsstatus/);
+  });
+});
+
+describe("W210 Vertragsmodell: Ablage getrennt vom Betriebsbestand", () => {
+  it("A1 Ablageort: Betreiberablage unter „vertrag:“, nicht unter „kern:“ oder im Bestand; Schlüssel nur aus Kennungen", () => {
+    expect(AB.vertragSchluessel("raum-erfunden-1", "m1")).toBe("vertrag:raum-erfunden-1:m1");
+    for (const [r, m] of [["a/b", "m1"], ["a", "b:c"], ["", "m"], ["a", ""], ["../x", "m"], ["a".repeat(121), "m"]]) expect(() => AB.vertragSchluessel(r, m)).toThrow();
+  });
+  it("A2 Schreiben, Lesen, Auflisten; ein beschädigter Eintrag wird gemeldet und nie überschrieben", async () => {
+    const v = ok(neu());
+    await AB.vertragSchreiben(store, v);
+    const r = await AB.vertragLesen(store, BETRIEB.raum, BETRIEB.mandantId);
+    expect(r.ok).toBe(true);
+    expect(r.vertrag).toEqual(v);
+    expect((await AB.vertragLesen(store, "raum-erfunden-1", "gibtsnicht")).vertrag).toBeNull();
+    const weiter = ok(schritt(v, "aktiv", { vertragsbeginn: "2027-01-01" }));
+    await AB.vertragSchreiben(store, weiter);
+    expect((await AB.vertragLesen(store, BETRIEB.raum, BETRIEB.mandantId)).vertrag.status).toBe("aktiv");
+    expect((await AB.vertraegeAuflisten(store)).vertraege.map((x) => `${x.raum}/${x.mandantId}/${x.status}`)).toEqual(["raum-erfunden-1/m1/aktiv"]);
+    await store.setJSON("vertrag:raum-erfunden-1:m1", { format: 1, status: "abgeschlossen" });
+    const kaputt = await AB.vertragLesen(store, BETRIEB.raum, BETRIEB.mandantId);
+    expect(kaputt.ok).toBe(false);
+    await expect(AB.vertragSchreiben(store, { format: 1, status: "abgeschlossen" })).rejects.toThrow();
+    expect((await store.get("vertrag:raum-erfunden-1:m1", { type: "json" })).status).toBe("abgeschlossen");
+    expect((await AB.vertraegeAuflisten(store)).unlesbar).toBe(1);
+    await store.delete("vertrag:raum-erfunden-1:m1");
+  });
+  it("A3 der Datenschutzlauf im Modus „an“ lässt einen abgeschlossenen Vertrag unberührt", async () => {
+    let v = ok(neu());
+    v = ok(schritt(v, "aktiv", { vertragsbeginn: "2027-01-01" }));
+    v = ok(schritt(v, "gekuendigt", { vertragsendeAm: "2027-01-02" }));
+    v = ok(schritt(v, "vertragsende", { am: "2027-01-02", heute: "2027-01-02" }));
+    v = ok(schritt(v, "abwicklung", { am: "2027-01-03", heute: "2027-01-03" }));
+    v = ok(schritt(v, "pruefung", { am: "2027-01-04", heute: "2027-01-04" }));
+    v = ok(schritt(v, "abgeschlossen", { am: "2027-01-05", heute: "2027-01-05", vermerk: "Prüfung dokumentiert" }));
+    await AB.vertragSchreiben(store, v);
+    const D = await import("../server/lib/datenschutzlauf.mjs");
+    await D.datenschutzLauf(store, { jetzt: new Date("2030-01-01T10:00:00Z"), spur: false, modus: "an" });
+    expect((await AB.vertragLesen(store, BETRIEB.raum, BETRIEB.mandantId)).vertrag).toEqual(v);
+    await store.delete("vertrag:raum-erfunden-1:m1");
+  });
+});

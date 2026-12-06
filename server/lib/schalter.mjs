@@ -149,6 +149,22 @@ export const klaerungsfristAn = () => process.env.CENTRIC_KORREKTUR_KLAERUNGSFRI
 export { jugendfreizeitAn } from "./jarbschg13.mjs";
 
 /* --------------------------------------------------------------------------
+   GESCHÜTZTES REGELREGISTER DER AUFBEWAHRUNGSREGELN (W210, N-07 a) — Vorgabe AUS
+
+   CENTRIC_REGELREGISTER_SCHREIBEN  Öffnet die Betreiber-Endpunkte GET /api/regelregister und POST /api/regelregister-aendern
+                 (lib/regelregister.mjs): Ansicht, Auswirkungsvorschau und Änderung der Regelfassungen — nur der Betreiber, frische
+                 Sitzung, eingerichteter zweiter Faktor, frischer Code, Pflichtbegründung, Rechtsgrundlage, Karenz von 30 Tagen.
+                 Das Register WIRKT NICHT auf `darf`, den Löschlauf oder das Zurückspielen: Eine bestätigte Fassung löscht
+                 nichts, solange eine produktive Löschwirkung nicht gesondert freigegeben ist (Konstante in regelregister.mjs, aus).
+                 Aus: beide Wege 404.
+                 HARTE BEDINGUNG vor LOESCHWIRKUNG_FREIGEGEBEN = true (Review W210 M1): Anker der Hashkette außerhalb der Ablage nach dem
+                 Muster kontowiderrufbuch.mjs, samt Test „Register mit 2 Fassungen, Stand mit 1 zurückspielen → 503 oder Anker weicht ab“
+                 (docs/acc45/ABSCHLUSS-ABGLEICH.md, Abschnitt N-07). Ohne Anker bringt eine zurückgespielte Sicherung unbemerkt einen älteren Stand.
+   Nur genau `true` schaltet ein.
+   -------------------------------------------------------------------------- */
+export const regelregisterSchreibenAn = () => process.env.CENTRIC_REGELREGISTER_SCHREIBEN === "true";
+
+/* --------------------------------------------------------------------------
    PLAN-NACHTRAG (F31 b, W189, lib/plan-nachtrag.mjs) — Vorgabe AUS
 
    CENTRIC_PLAN_NACHTRAG  Vergangene Abweichungen (vor gestern) ändern sich über

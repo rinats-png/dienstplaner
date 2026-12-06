@@ -224,3 +224,25 @@ Weiter gilt:
 - B1 bleibt extern. Automatisch gelöscht wird erst nach fachlicher und rechtlicher Bestätigung (A-8).
 - Unverändert extern: R6 (Rechtsprüfung E-30), M2 (Mitbestimmung Wachbuch), D13, D15, R16, R17.
 - P6 (`umsetzung`, E-9) verweist auf A-3. Offen ist (6), also P2-29 B (W48).
+
+## N-07 Regelregister und Vertragsmodell (W210, 06.12.2026)
+
+Gebaut und dunkel (Schalter `CENTRIC_REGELREGISTER_SCHREIBEN`, aus): geschütztes Regelregister (`server/lib/regelregister.mjs`,
+Endpunkte `GET /api/regelregister`, `POST /api/regelregister-aendern`) und Vertragsdatenmodell je Kundenbetrieb
+(`server/lib/vertragsstatus.mjs`, ohne Endpunkt). Das Register wirkt **nicht** auf `darf`, den Löschlauf oder das Zurückspielen;
+das Vertragsende löst keine Löschung aus; die Frist S-9 bleibt eine rechtliche Prüfung.
+
+**Harte Bedingung vor `LOESCHWIRKUNG_FREIGEGEBEN = true` (Review W210 M1):**
+- Die Hashkette des Registers hat keinen Schlüssel und keinen Anker außerhalb der Ablage. Eine zurückgespielte Sicherung bringt
+  unbemerkt einen älteren Stand zurück (z. B. ohne eine spätere Rückstufung). Solange das Register nicht wirkt, ist das ohne Folge.
+- Vorher nötig: ein Anker außerhalb der Ablage nach dem Muster von `kontowiderrufbuch.mjs` (eigene Datei unter `CENTRIC_ZUSTAND`,
+  gesiegelt mit dem Pfeffer, Stand und Kopf-Hash der Kette).
+- Vorher nötig, Test: Register mit zwei Fassungen schreiben, den Stand mit einer Fassung zurückspielen; erwartet 503 oder
+  „Anker weicht ab“, und keine der beiden Lesarten darf die zurückgenommene Rückstufung verschweigen.
+- Außerdem vor der Freigabe: gesonderte Freigabe des Betreibers, Überlagerung der Tafel durch das Register (heute bewusst nicht
+  gebaut, `wirksameRegeln` gibt die Tafel zurück), Sperren aus einer echten Quelle (heute nur als Parameter der Vorschau; ohne
+  Angabe ist „durch Sperre zurückgehalten“ als nicht erhoben gekennzeichnet).
+
+Vermerke im Vertragsmodell: Das Modell sperrt Adressen (`@`), Steuerzeichen und Überlänge, aber keine Namen, weil sich diese ohne
+Fehlalarme nicht erkennen lassen. Es ist Pflicht der Erfassenden, keine Personenangaben einzutragen.
+
