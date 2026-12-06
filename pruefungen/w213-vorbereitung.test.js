@@ -23,7 +23,7 @@ let wurzel, laden, daten, sitzungAnlegen, kontoSchreiben, kontoLesenStreng, abla
 const umgebung = {};
 const T = {};
 let nr = 0;
-const CODES = { leitung: "W213-LEIT-UNG01", brOhne: "W213-BROH-NEEE1", brMit: "W213-BRMI-TTTT1", brFremd: "W213-BRFR-EMDD1", planer: "W213-PLAN-OHNE1" };
+const CODES = { leitung: "W213-LEIT-UNG01", brOhne: "W213-BROH-NEEE1", brMit: "W213-BRMI-TTTT1", brFremd: "W213-BRFR-EMDD1", brE1: "W213-BRE1-LOGIN1", planer: "W213-PLAN-OHNE1" };
 const kurz = (c) => ablageSchluessel(c).slice(-8);
 const konto = (code, felder) => kontoSchreiben(laden(), ablageSchluessel(code), {
   name: `Name ${code}`, bestand: RAUM, rolle: "betriebsrat", person: null, betrieb: 0, mandantId: "m-a", demo: false,
@@ -69,6 +69,7 @@ beforeAll(async () => {
   await konto(CODES.leitung, { rolle: "leitung", person: "l1" });
   await konto(CODES.brOhne, {});
   await konto(CODES.brMit, { person: "b1" });
+  await konto(CODES.brE1, { gruppe: "e1" });
   await konto(CODES.brFremd, { mandantId: "m-b", betrieb: 1 });
   await konto(CODES.planer, { rolle: "planer" });
   const sitz = (rolle, extra = {}) => sitzungAnlegen({ bestand: RAUM, name: "Lea Leitung", rolle, person: rolle === "leitung" ? "l1" : "p1",
@@ -139,7 +140,30 @@ describe("mit Schalter", () => {
     expect(spur).toContain("Zuständigkeit Betriebsrat-Zugang");
     expect(spur).not.toContain(CODES.brOhne);
   });
-  it("V3 effektive Rechte je Rolle vor und nach dem Schalter identisch (auch mit gesetzter Vorbereitung)", async () => {
+  it("V3 echte Anmeldung mit dem Betriebsratscode: Sitzungseinheit und Antwort von /api/bestand vor und nach der Festlegung identisch (Schalter aus und an)", async () => {
+    const einmal = async () => {
+      const a = await anfrage("/api/anmelden", { methode: "POST", rumpf: { zugangscode: CODES.brE1 } });
+      expect(a.status, a.roh).toBe(200);
+      const token = a.token || a.sitzung;
+      expect(token, a.roh).toBeTruthy();
+      const b = await anfrage("/api/bestand", { token });
+      expect(b.status, b.roh).toBe(200);
+      const { etag, ...rest } = b; // eslint-disable-line no-unused-vars
+      return JSON.stringify({ einheit: b.einheit, rolle: b.rolle, person: b.person, bestand: b.bestand, rest: Object.keys(rest).sort() });
+    };
+    for (const geltung of [undefined, "true"]) {
+      if (geltung === undefined) delete process.env.CENTRIC_BR_GELTUNG_SERVER; else process.env.CENTRIC_BR_GELTUNG_SERVER = geltung;
+      const vorher = await einmal();
+      expect(JSON.parse(vorher).einheit).toBe("e1");                                         // die Einräumung der Anmeldung
+      expect((await setzen(T.leitung, { kennung: kurz(CODES.brE1), einheit: "e2" })).status).toBe(200);
+      expect((await gespeichert(CODES.brE1)).gruppe).toBe("e1");
+      expect(await einmal()).toBe(vorher);                                                   // gleiche Einheit, gleiche Antwort (auch bei aktiver Begrenzung)
+      expect((await setzen(T.leitung, { kennung: kurz(CODES.brE1), einheit: null })).status).toBe(200);
+      expect(await einmal()).toBe(vorher);
+    }
+    delete process.env.CENTRIC_BR_GELTUNG_SERVER;
+  });
+  it("V3b Sicht und Rechte je Rolle vor und nach dem Schalter identisch", async () => {
     const g = (await B.bestandLesen(laden(), RAUM)).bestand;
     const rollen = [["betriebsrat", null, "e1"], ["betriebsrat", null, "ALLE"], ["betriebsrat", null, null], ["betriebsrat", "b1", null],
       ["leitung", "l1", null], ["planer", "p1", null], ["mitarbeiter", "m1", null], ["subplaner", "p1", null]];
@@ -148,11 +172,8 @@ describe("mit Schalter", () => {
     delete process.env[N];
     const aus = sichten(), rAus = rechte();
     process.env[N] = "true";
-    expect((await setzen(T.leitung, { kennung: kurz(CODES.brOhne), einheit: "e1" })).status).toBe(200);
     expect(sichten()).toEqual(aus);
     expect(rechte()).toEqual(rAus);
-    expect((await setzen(T.leitung, { kennung: kurz(CODES.brOhne), einheit: null })).status).toBe(200);
-    expect(sichten()).toEqual(aus);
   });
   it("V4 nur die Leitung persönlich im eigenen Betrieb", async () => {
     for (const t of ["planer", "demo", "ohnePerson", "platzhalter", "betreiber", "brPerson", "brOhnePerson", "mitarbeiter", "sicherung"]) {

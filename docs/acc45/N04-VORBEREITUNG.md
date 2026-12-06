@@ -9,10 +9,13 @@ keine wirksamen Rechte.
 `vertretungInventur(konten, raum, ort, jetztMs)` liefert je Betrieb:
 - **Zugänge ohne Person** (Betriebsrat/Personalrat/Mitarbeitervertretung als technische Rolle `betriebsrat`): gekürzte Kennung, Art der Einräumung (`einheit`,
   `alle`, `keine`, `unbekannt`, `mehrdeutig`), vorbereitete Zuständigkeit, Kennzeichen `mehrdeutig`.
-- **Heute**: Umfang betriebsweit (die Sicht ohne Begrenzung, unabhängig vom Schalter) mit Zahl der Einträge je Feld.
-- **Nachher**: Umfang bei Aktivierung (`betriebsweit`, `einheit:<id>`, `minimal`) mit den Zahlen und `aenderung` (Differenz je Feld).
-- **Personengebundene Zugänge**: getrennt; die Begrenzung gilt nur ohne Person (`wirkung: unberuehrt`); `einheitFehlt` kennzeichnet eine Person ohne Einheitszuordnung.
-- `offen`: Zahl der mehrdeutigen Zuordnungen (Zugänge ohne eindeutige Einräumung plus Personen ohne Einheit).
+- **Heute**: ohne aktive Begrenzung betriebsweit, mit aktiver Begrenzung schon die Einräumung; `ohneBegrenzung` ist die feste Grundlage. Zahl der Einträge je Feld.
+- **Nachher eingeräumt** (`nachherEingeraeumt`): was bei Aktivierung wirkt — allein die Einräumung der Anmeldung (`einheit ?? gruppe`): `betriebsweit`, `einheit:<id>` oder `minimal`.
+  `aenderung` nennt je Feld mit anderem **Inhalt** (Prüfsumme, auch Schwärzung innerhalb von Einträgen) Anzahl vorher und nachher.
+- **Nachher vorbereitet** (`nachherVorbereitet`): was die vorbereitete Zuständigkeit ergäbe; wirkt erst nach ausdrücklicher Übernahme. `abweichung` kennzeichnet den Unterschied zur
+  Einräumung; `vorbereitetUngueltig` eine veraltete (gelöschte, doppelte, mehrdeutige) Einheit.
+- **Personengebundene Zugänge**: getrennt; die Begrenzung gilt nur ohne Person (`wirkung: unberuehrt`); `einheitFehlt` kennzeichnet eine Person ohne aktuelle Einheitszuordnung, `mehrdeutig` mehrere Einheiten zum jüngsten Beginn der Zugehörigkeit.
+- `offen`: Zahl der mehrdeutigen Zuordnungen (Zugänge ohne eindeutige Einräumung, Abweichungen und veraltete Vorbereitungen, Personen ohne oder mit mehreren Einheiten).
 Keine Codes, Prüfsummen oder Namen in der Ausgabe. Ohne Wirkung: es wird weder ein Konto noch der Bestand verändert (Test I4).
 
 ## 2. Vorbereitungsschalter (Teil 2) — `CENTRIC_BR_ZUSTAENDIGKEIT_VORBEREITUNG`
