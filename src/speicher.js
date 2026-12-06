@@ -2389,3 +2389,19 @@ export async function einladungAnnehmen(einladung) {
   if (!a.ok) throw new Error(d.fehler || "Die Einladung konnte nicht eingelöst werden.");
   return d;
 }
+
+/* W215: Vertragsdaten und Aufbewahrungsregister in der Betreiberkonsole (beide dunkel; ohne Schalter 404 → null). */
+const dunkelLesen = async (pfad) => {
+  const a = await fetch(pfad, { headers: kopf() });
+  if (a.status === 404) return null;
+  return lohnfreigabeAntwort(a);
+};
+export const vertraegeLesen = () => dunkelLesen("/api/vertraege");
+export const vertragLesenEinzeln = (raum, mandantId) => dunkelLesen(`/api/vertraege?raum=${encodeURIComponent(raum)}&mandantId=${encodeURIComponent(mandantId)}`);
+export async function vertragAendern(rumpf) {
+  return lohnfreigabeAntwort(await fetch("/api/vertrag-aendern", { method: "POST", headers: kopf(), body: JSON.stringify(rumpf) }));
+}
+export const regelregisterLesen = () => dunkelLesen("/api/regelregister");
+export async function regelregisterAendern(rumpf) {
+  return lohnfreigabeAntwort(await fetch("/api/regelregister-aendern", { method: "POST", headers: kopf(), body: JSON.stringify(rumpf) }));
+}

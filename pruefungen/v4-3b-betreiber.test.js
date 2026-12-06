@@ -41,6 +41,7 @@ import { demobestand } from "../src/lib/fachlogik.js";
 import { C } from "../src/farben.js";
 import { regelStufe, stufenIn, ladeBasisFixture, abgleichMitFixture, gitGegenprobe, sha256 } from "./v4-radiusstufen.mjs";
 import { neuW107, ohneNeuW107, befundeNeuW107 } from "./w107-nachtrag.mjs";   // W107: Zuordnung nach dem ersten Navigationsweg
+import { ohneW215 } from "./w215-nachtrag.mjs";   // W215: Karten Vertragsdaten und Aufbewahrungsregister (Betreiber › Selbststarts)
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const lies = (d) => readFileSync(path.join(WURZEL, d), "utf8").replace(/\r\n/g, "\n");
@@ -288,6 +289,7 @@ function rueckgerechnet(datei) {
     for (const [neu, alt] of NACHTRAG_PILOT.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
   for (const n of [NACHTRAG_W89, NACHTRAG_S7, NACHTRAG_ANLEGEN, NACHTRAG_RECHNER, NACHTRAG_DETAIL, NACHTRAG_MANDANTEN, NACHTRAG_W52_LAGE, NACHTRAG_W55, NACHTRAG_W71, NACHTRAG_W72]) if (datei === n.datei)
     for (const [neu, alt] of n.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
+  t = ohneW215(datei, t);   // W215: zuerst zurück, danach greifen die älteren Nachträge wie bisher
   return { text: t, ersetzt: i };
 }
 

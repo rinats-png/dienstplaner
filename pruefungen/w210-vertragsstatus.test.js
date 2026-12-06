@@ -120,6 +120,28 @@ describe("W210 Vertragsmodell: Status und Übergänge", () => {
   });
 });
 
+describe("W215 Review G3: Datumsplausibilität", () => {
+  const aktiv = () => ok(schritt(ok(neu()), "aktiv", { vertragsbeginn: "2026-03-01" }));
+  it("P1 Vertragsbeginn: nicht vor 2000, nicht mehr als ein Jahr in der Zukunft (422)", () => {
+    for (const b of ["1999-12-31", "1970-01-01", "2027-12-07"]) {
+      const r = schritt(ok(neu()), "aktiv", { vertragsbeginn: b });
+      expect(r.ok, b).toBe(false);
+      expect(r.status, b).toBe(422);
+    }
+    expect(schritt(ok(neu()), "aktiv", { vertragsbeginn: "2000-01-01" }).ok).toBe(true);
+    expect(schritt(ok(neu()), "aktiv", { vertragsbeginn: "2027-12-06" }).ok).toBe(true);
+  });
+  it("P2 Vertragsende: nicht vor dem Vertragsbeginn, nicht mehr als zwei Jahre in der Zukunft (422)", () => {
+    for (const e of ["2026-02-28", "2028-12-07"]) {
+      const r = schritt(aktiv(), "gekuendigt", { vertragsendeAm: e });
+      expect(r.ok, e).toBe(false);
+      expect(r.status, e).toBe(422);
+    }
+    expect(schritt(aktiv(), "gekuendigt", { vertragsendeAm: "2026-12-06" }).ok).toBe(true);
+    expect(schritt(aktiv(), "gekuendigt", { vertragsendeAm: "2028-12-06" }).ok).toBe(true);
+  });
+});
+
 describe("W210 Vertragsmodell: Unversehrtheit und Trennung", () => {
   it("U1 Hashkette: Änderungen im Nachhinein und fremde Felder fallen auf", () => {
     let v = ok(neu());
@@ -152,8 +174,21 @@ describe("W210 Vertragsmodell: Unversehrtheit und Trennung", () => {
   });
   it("U4 Löschlauf, Aufbewahrung, Löschregeln, Sicherungen, Testbetrieb-Anlage und Registrierung kennen das Modell nicht (Quelltext)", () => {
     for (const p of ["server/lib/datenschutzlauf.mjs", "server/lib/aufbewahrung.mjs", "server/lib/loeschregeln.mjs", "server/lib/loeschlauf.mjs",
-      "server/lib/sicherungen.mjs", "server/lib/provisionierung.mjs", "server/lib/bestand.mjs", "server/funktionen/daten.mjs", "server/funktionen/registrierung.mjs"])
+      "server/lib/sicherungen.mjs", "server/lib/provisionierung.mjs", "server/lib/bestand.mjs", "server/funktionen/registrierung.mjs"])
       expect(lies(p), p).not.toMatch(/vertragsstatus/);
+  });
+  it("U4b daten.mjs (W215): das Modell kommt nur in den Importzeilen und im Block der Betreiberwege „vertraege“ und „vertrag-aendern“ vor, nie in Löschlauf, Datenschutz, Auskunft oder Vollausgabe (Quelltextschnitt)", () => {
+    const q = lies("server/funktionen/daten.mjs");
+    const a = q.indexOf("/* ------ W215 (N-07 c)");
+    const b = q.indexOf("/* ------ W212 (N-05 a)");
+    expect(a).toBeGreaterThan(0);
+    expect(b).toBeGreaterThan(a);
+    const block = q.slice(a, b);
+    expect(block).toContain('pfad === "vertraege"');
+    expect(block).toContain('pfad === "vertrag-aendern"');
+    expect(block).not.toMatch(/loeschlauf|datenschutz|auskunft|vollausgabe|raeumen\(|bestandSchreiben\(/i);
+    const rest = (q.slice(0, a) + q.slice(b)).split("\n").filter((z) => !(/^import /.test(z) && /vertragsstatus/.test(z))).join("\n");
+    expect(rest).not.toMatch(/vertragsstatus|vertragLesen|vertragSchreiben|vertragAnlegen|statusWechseln|vertragFolge|vertraegeAuflisten/);
   });
 });
 

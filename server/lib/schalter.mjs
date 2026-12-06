@@ -177,6 +177,19 @@ export const regelregisterSchreibenAn = () => process.env.CENTRIC_REGELREGISTER_
 export const klaerungsberichtAn = () => process.env.CENTRIC_KLAERUNGSBERICHT === "true";
 
 /* --------------------------------------------------------------------------
+   VERTRAGSDATEN IN DER BETREIBERKONSOLE (W215, N-07 c) — Vorgabe AUS
+
+   CENTRIC_VERTRAGSDATEN  Öffnet GET /api/vertraege und POST /api/vertrag-aendern (lib/vertragsstatus.mjs, vertragsstatus-ablage.mjs):
+                 Lesen der Vertragsdatensätze je Kundenbetrieb und Setzen eines Übergangs (Testbetrieb, aktiv, gekündigt,
+                 Vertragsende, Abwicklung, Prüfung, abgeschlossen) — nur der Betreiber, frische Sitzung, eingerichteter zweiter
+                 Faktor, frischer Code bei jedem Schreiben, Pflichtvermerk, Hashkette als Historie. Betreiberablage, nicht im
+                 Betriebsbestand. Das Vertragsende löst KEINE Löschung aus; die Frist S-9 bleibt eine rechtliche Prüfung.
+                 Aus: beide Wege 404.
+   Nur genau `true` schaltet ein.
+   -------------------------------------------------------------------------- */
+export const vertragsdatenAn = () => process.env.CENTRIC_VERTRAGSDATEN === "true";
+
+/* --------------------------------------------------------------------------
    PLAN-NACHTRAG (F31 b, W189, lib/plan-nachtrag.mjs) — Vorgabe AUS
 
    CENTRIC_PLAN_NACHTRAG  Vergangene Abweichungen (vor gestern) ändern sich über

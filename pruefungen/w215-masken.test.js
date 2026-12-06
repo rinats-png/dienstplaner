@@ -1,0 +1,85 @@
+/* ==========================================================================
+   W215 Teil 1b/2 (N-07): Masken der Betreiberkonsole — Vertragsdaten und Aufbewahrungsregister (src/ansichten/lohnfreigabe-freigaben.jsx).
+   Dunkel: ohne Antwort des Servers (404 → null) erscheint nichts. Serverseitig gerendert, synthetische Daten.
+   ========================================================================== */
+import { describe, it, expect } from "vitest";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { createElement as h } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { VertragsdatenKarte, RegelregisterKarte } from "../src/ansichten/lohnfreigabe-freigaben.jsx";
+
+const lies = (p) => readFileSync(path.join(import.meta.dirname, "..", p), "utf8");
+const hist = [
+  { nr: 1, von: null, nach: "testbetrieb", am: "2026-12-01", durch: "betreiber-abc", vermerk: null },
+  { nr: 2, von: "testbetrieb", nach: "aktiv", am: "2026-12-06", durch: "betreiber-abc", vermerk: "Vertrag unterzeichnet und eingegangen." },
+];
+const vertrag = { raum: "r1", mandantId: "m1", status: "aktiv", historie: hist };
+const liste = { vertraege: [{ raum: "r1", mandantId: "m1", status: "aktiv" }], unlesbar: 0 };
+const regeln = { regeln: [{ name: "uebergaben", regelId: "AUFB-UEBERGABE-01", tafelStatus: "vorlaeufig", versionen: 1,
+  wirksam: { nr: 1, status: "vorlaeufig", gueltigAb: "2026-12-01" }, geplant: null, wirktAufLoeschlauf: false }],
+historie: [{ nr: 1, regel: "uebergaben", version: 1, am: "2026-12-01", status: "vorlaeufig", gueltigAb: "2026-12-01" }],
+loeschwirkung: { freigegeben: false }, karenzTage: 30 };
+
+describe("W215 Masken: dunkel", () => {
+  it("M1 ohne Antwort (Schalter aus, 404 → null) rendern beide Karten nichts", () => {
+    expect(renderToStaticMarkup(h(VertragsdatenKarte, { vorgabe: null }))).toBe("");
+    expect(renderToStaticMarkup(h(RegelregisterKarte, { vorgabe: null }))).toBe("");
+  });
+});
+
+describe("W215 Masken: Vertragsdaten", () => {
+  it("M2 Liste, Historie, Übergang mit Pflichtvermerk und Codefeld; Hinweis: keine Löschung, S-9 rechtlich offen", () => {
+    const html = renderToStaticMarkup(h(VertragsdatenKarte, { vorgabe: liste, detailVorgabe: vertrag }));
+    expect(html).toContain("data-vertragsdaten");
+    expect(html).toContain("r1 / m1");
+    expect(html).toContain("Vertrag unterzeichnet und eingegangen.");
+    expect(html).toContain("Vermerk (Pflicht)");
+    expect(html).toContain("Code aus der Authenticator-App");
+    expect(html).toMatch(/löst keine Löschung aus/);
+    expect(html).toMatch(/S-9/);
+    expect(html).toContain("Gekündigt");           // einziger Folgestatus von „aktiv“
+    expect(html).not.toContain("Abgeschlossen</option>");
+  });
+  it("M3 abgeschlossener Vertrag: kein weiterer Übergang; Fehler als Hinweis", () => {
+    const html = renderToStaticMarkup(h(VertragsdatenKarte, { vorgabe: liste, detailVorgabe: { ...vertrag, status: "abgeschlossen" }, fehlerVorgabe: "Nicht erreichbar." }));
+    expect(html).toContain("kein weiterer Übergang");
+    expect(html).toContain("Nicht erreichbar.");
+  });
+});
+
+describe("W215 Masken: Aufbewahrungsregister", () => {
+  it("M4 Regeln, Historie, Hinweis ohne Löschwirkung; keine Frist (Monate) wird abgefragt", () => {
+    const html = renderToStaticMarkup(h(RegelregisterKarte, { vorgabe: regeln }));
+    expect(html).toContain("data-regelregister");
+    expect(html).toContain("AUFB-UEBERGABE-01");
+    expect(html).toContain("ohne Löschwirkung");
+    expect(html).toMatch(/wirkt nicht auf den Löschlauf/);
+    expect(html).toContain("Historie");
+    expect(html).not.toMatch(/Monate|Frist in/);
+  });
+  it("M5 Änderung vorschlagen: Status nur vorläufig oder bestätigt, Begründung, Rechtsgrundlage, Vorschau-Zahlen", () => {
+    const vorschau = { tag: "2027-01-15", zusaetzlich: 3, entfaellt: 0, betriebe: 2, raeume: 1, uebersprungen: 0, hash: "a".repeat(64) };
+    const html = renderToStaticMarkup(h(RegelregisterKarte, { vorgabe: regeln, vorschauVorgabe: vorschau, antragVorgabe: "uebergaben" }));
+    expect(html).toContain("Begründung (Pflicht)");
+    expect(html).toContain("Rechtsgrundlage: Fundstelle");
+    expect(html).toContain("vorläufig");
+    expect(html).toContain("bestätigt");
+    expect(html).toContain("3 Einträge zusätzlich fällig");
+    expect(html).toContain("keine Wirkung auf den Löschlauf");
+  });
+  it("M6 Löschwirkung freigegeben wird sichtbar gekennzeichnet (nie verschwiegen)", () => {
+    const html = renderToStaticMarkup(h(RegelregisterKarte, { vorgabe: { ...regeln, loeschwirkung: { freigegeben: true } } }));
+    expect(html).toContain("Löschwirkung freigegeben");
+  });
+});
+
+describe("W215 Masken: Quelltext", () => {
+  it("M7 keine Farbliterale, kein Radius-Literal, keine Frist-Eingabe; Codefeld wird nach jeder Anfrage geleert", () => {
+    const q = lies("src/ansichten/lohnfreigabe-freigaben.jsx");
+    expect(q).not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgba?\(/);
+    expect(q).not.toMatch(/borderRadius: *\d/);
+    expect(q).not.toMatch(/monate/i);
+    expect(q).toMatch(/finally \{ setCode\(""\)/);
+  });
+});

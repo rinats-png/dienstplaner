@@ -58,6 +58,10 @@
       "klasse": "schalter-aus",
       "quelle": "server/lib/klaerungsbericht.mjs, server/lib/schalter.mjs (W212, N-05 a: GET /api/klaerungsbericht, datensparsamer Klärungsbericht für die berechtigte Lohnbuchhaltung, Exportstand zugeordnet, DATEV unverändert; nur genau true)"
     },
+    "CENTRIC_VERTRAGSDATEN": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/vertragsstatus.mjs, server/lib/schalter.mjs (W215, N-07 c: GET /api/vertraege und POST /api/vertrag-aendern, Vertragsdaten in der Betreiberkonsole; Vertragsende löst keine Löschung aus; nur genau true)"
+    },
     "CENTRIC_JARBSCHG13_HINWEIS": {
       "klasse": "schalter-aus",
       "quelle": "server/lib/jarbschg13.mjs (W205, A-7: Hinweis „Freizeit unter 12 h“ für Jugendliche, § 13 JArbSchG; hart oder Hinweis nicht entschieden)"

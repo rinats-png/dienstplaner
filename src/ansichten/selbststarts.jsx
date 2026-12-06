@@ -8,6 +8,7 @@ import { NUM } from "../ui/thema.js";
 import { zahl } from "../lib/format.js";
 import { fKurz } from "../lib/datum.js";
 import { LohnfreigabeFreigaben } from "./lohnfreigabe-freigaben.jsx";
+import { VertragsdatenKarte, RegelregisterKarte } from "./lohnfreigabe-freigaben.jsx";
 
 /* ==========================================================================
    SELBSTSTARTS — die Nachfassliste
@@ -119,6 +120,9 @@ export function Selbststarts({ db, akt }) {
       {stand && <BetreibercodesHinweis lage={stand.betreibercodes} />}
       {/* W72: Betreiberfreigabe des Lohnfreigaberechts (dunkel: ohne Schalter 404, dann keine Karte). */}
       <LohnfreigabeFreigaben />
+      {/* W215: Vertragsdaten und Aufbewahrungsregister (dunkel: ohne Schalter 404, dann keine Karte). */}
+      <VertragsdatenKarte />
+      <RegelregisterKarte />
 
       {laeuft && !stand ? (
         <Card><div style={{ padding: "40px var(--pad-x)", textAlign: "center",

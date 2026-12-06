@@ -10,10 +10,14 @@
        der Server prüft). Ohne bestätigten Eigenkontakt kein Freigeben.
      - Ablehnen: frischer Code; auch bei „verfallen“ (dort keine Ansicht, keine Daten).
    Jeder Code gilt nur einmal: nach jeder Anfrage wird das Feld geleert.
+
+   W215 (N-07): Am Ende der Datei zwei weitere dunkle Karten derselben Betreiberkonsole (Selbststarts): Vertragsdaten je Kundenbetrieb
+   (CENTRIC_VERTRAGSDATEN) und Aufbewahrungsregister (CENTRIC_REGELREGISTER_SCHREIBEN); ohne Schalter 404, dann keine Karte. Das
+   Vertragsende löst keine Löschung aus (S-9 rechtlich offen); das Register wirkt nicht auf den Löschlauf und legt keine Frist fest.
    ========================================================================== */
 import { useState, useEffect } from "react";
 import * as SP from "../speicher.js";
-import { Card, CardHead, Btn, Pill, Field, Inp, Leer } from "../ui/bausteine.jsx";
+import { Card, CardHead, Btn, Pill, Field, Inp, Sel, Leer } from "../ui/bausteine.jsx";
 import { C } from "../farben.js";
 import { CODEFELD } from "../lib/eingabefelder.js";
 
@@ -139,6 +143,209 @@ export function LohnfreigabeFreigaben({ vorgabe, offenVorgabe, fehlerVorgabe } =
               </div>
             </>}
           </section>)}
+      </div>
+    </Card>);
+}
+
+/* ---- W215: Vertragsdaten und Aufbewahrungsregister ---- */
+const FOLGE = { testbetrieb: ["aktiv", "abwicklung"], aktiv: ["gekuendigt"], gekuendigt: ["vertragsende", "aktiv"], vertragsende: ["abwicklung"],
+  abwicklung: ["pruefung"], pruefung: ["abgeschlossen"], abgeschlossen: [] };
+const STATUS_TEXT = { testbetrieb: "Testbetrieb", aktiv: "Aktiv", gekuendigt: "Gekündigt", vertragsende: "Vertragsende", abwicklung: "Abwicklung",
+  pruefung: "Prüfung", abgeschlossen: "Abgeschlossen" };
+const S9 = "Das Vertragsende löst keine Löschung aus. Welche Frist danach gilt (S-9), ist eine rechtliche Prüfung und wird hier nicht festgelegt.";
+const heute = () => new Date().toISOString().slice(0, 10);   // zeit-ok: Vorbelegung eines Datumsfelds, der Server prüft
+
+const Fehler = ({ text }) => (text ? <div role="alert" style={{ padding: "13px 16px", borderRadius: "var(--v4-r-mittel)", background: C.dangerLight,
+  color: C.danger, fontSize: 13.5, lineHeight: 1.5 }}>{text}</div> : null);
+
+/** Code, Fehler, Hinweis und laufende Anfrage für beide Karten. */
+function useMitCode() {
+  const [code, setCode] = useState("");
+  const [fehler, setFehler] = useState(null);
+  const [hinweis, setHinweis] = useState(null);
+  const [laeuft, setLaeuft] = useState(false);
+  const mitCode = async (fn) => {
+    const c = code.trim();
+    setFehler(null); setHinweis(null);
+    if (!c) { setFehler("Bitte zuerst den aktuellen Code aus der Authenticator-App eingeben."); return; }
+    setLaeuft(true);
+    try { await fn(c); } catch (e) { setFehler(e.message); } finally { setCode(""); setLaeuft(false); }
+  };
+  const codeFeld = (
+    <Field label="Code aus der Authenticator-App (zweiter Faktor)" hint="Für jede Änderung ein neuer Code.">
+      <Inp {...CODEFELD} value={code} maxLength={16} onChange={(e) => setCode(e.target.value)} placeholder="6-stelliger Code" style={{ maxWidth: 220 }} /></Field>);
+  return { fehler, setFehler, hinweis, setHinweis, laeuft, mitCode, codeFeld };
+}
+
+/** @param {{ vorgabe?: any, detailVorgabe?: any, fehlerVorgabe?: string }} p Vorgaben nur für die Prüfung (serverseitiges Rendern) */
+export function VertragsdatenKarte({ vorgabe, detailVorgabe, fehlerVorgabe } = {}) {
+  const [daten, setDaten] = useState(vorgabe === undefined ? undefined : vorgabe);
+  const [detail, setDetail] = useState(detailVorgabe || null);
+  const [neu, setNeu] = useState({ raum: "", mandantId: "", ref: "" });
+  const [wechsel, setWechsel] = useState({ nach: "", am: heute(), beginn: "", ende: "", vermerk: "" });
+  const m = useMitCode();
+  const laden = async () => {
+    try { setDaten(await SP.vertraegeLesen()); }
+    catch (e) { m.setFehler(e.message); setDaten({ vertraege: [], unlesbar: 0 }); }
+  };
+  useEffect(() => { if (vorgabe === undefined) laden(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  if (daten === null || daten === undefined) return null;
+  const vertraege = Array.isArray(daten.vertraege) ? daten.vertraege : [];
+  const fehler = m.fehler || fehlerVorgabe || null;
+  const oeffnen = async (v) => {
+    m.setFehler(null);
+    try { const d = await SP.vertragLesenEinzeln(v.raum, v.mandantId); setDetail(d && d.vertrag); setWechsel({ nach: "", am: heute(), beginn: "", ende: "", vermerk: "" }); }
+    catch (e) { m.setFehler(e.message); }
+  };
+  const anlegen = () => m.mitCode(async (c) => {
+    const r = await SP.vertragAendern({ aktion: "anlegen", raum: neu.raum.trim(), mandantId: neu.mandantId.trim(),
+      ...(neu.ref.trim() ? { kaufmaennischeRef: neu.ref.trim() } : {}), zweifaktor: c });
+    setNeu({ raum: "", mandantId: "", ref: "" }); setDetail(r.vertrag); m.setHinweis("Vertragsdatensatz angelegt."); await laden();
+  });
+  const setzen = () => m.mitCode(async (c) => {
+    const r = await SP.vertragAendern({ aktion: "wechseln", raum: detail.raum, mandantId: detail.mandantId, nach: wechsel.nach, am: wechsel.am,
+      vermerk: wechsel.vermerk.trim(), ...(wechsel.nach === "aktiv" && detail.status === "testbetrieb" ? { vertragsbeginn: wechsel.beginn } : {}),
+      ...(wechsel.nach === "gekuendigt" ? { vertragsendeAm: wechsel.ende } : {}), zweifaktor: c });
+    setDetail(r.vertrag); setWechsel({ nach: "", am: heute(), beginn: "", ende: "", vermerk: "" }); m.setHinweis(`Status: ${STATUS_TEXT[r.vertrag.status]}.`); await laden();
+  });
+  const moeglich = detail ? FOLGE[detail.status] || [] : [];
+  return (
+    <Card style={{ marginBottom: 20 }} data-vertragsdaten="">
+      <CardHead right={<Pill size="sm">{vertraege.length} Verträge</Pill>}>Vertragsdaten je Kundenbetrieb</CardHead>
+      <div style={{ padding: "0 var(--pad-x) 18px", display: "grid", gap: 14 }}>
+        <div style={{ fontSize: 13, color: C.dim, lineHeight: 1.55 }}>
+          Kaufmännischer Stand je Betrieb, getrennt von Dienstplan- und Beschäftigtendaten. Jeder Übergang braucht einen Vermerk
+          (5 bis 200 Zeichen, keine Personenangaben) und einen frischen Code. {S9}
+        </div>
+        {m.codeFeld}
+        <Fehler text={fehler} />
+        {m.hinweis && <div role="status" style={{ fontSize: 14 }}>{m.hinweis}</div>}
+        {daten.unlesbar ? <div style={{ fontSize: 13.5, color: C.warn }}>{daten.unlesbar} Datensatz/Datensätze nicht unversehrt; nichts wird überschrieben.</div> : null}
+        {vertraege.length === 0 ? <Leer titel="Noch kein Vertragsdatensatz" text="Unten einen Betrieb anlegen." /> : (
+          <ul aria-label="Verträge" style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: 8 }}>
+            {vertraege.map((v) => (
+              <li key={`${v.raum}/${v.mandantId}`} style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", padding: "10px 0", borderTop: `1px solid ${C.lineSoft}` }}>
+                <span style={{ fontSize: 14, fontWeight: 550 }}>{v.raum} / {v.mandantId}</span>
+                <Pill size="sm">{STATUS_TEXT[v.status] || v.status}</Pill>
+                <Btn size="sm" kind="quiet" style={{ marginLeft: "auto" }} onClick={() => oeffnen(v)} aria-label={`Vertrag ${v.raum} ${v.mandantId} öffnen`}>Öffnen</Btn>
+              </li>))}
+          </ul>)}
+        {detail && (
+          <section aria-label="Vertragsdatensatz" style={{ display: "grid", gap: 12, paddingTop: 12, borderTop: `1px solid ${C.lineSoft}` }}>
+            <div style={{ fontSize: 15, fontWeight: 600 }}>{detail.raum} / {detail.mandantId}: {STATUS_TEXT[detail.status]}</div>
+            <ol aria-label="Historie" style={{ margin: 0, paddingLeft: 20, display: "grid", gap: 4, fontSize: 13.5 }}>
+              {detail.historie.map((e) => (
+                <li key={e.nr}>{e.am}: {e.von ? `${STATUS_TEXT[e.von]} → ` : ""}{STATUS_TEXT[e.nach]} ({e.durch}){e.vermerk ? ` — ${e.vermerk}` : ""}</li>))}
+            </ol>
+            {moeglich.length === 0 ? <div style={{ fontSize: 13.5, color: C.dim }}>Abgeschlossen; kein weiterer Übergang.</div> : (
+              <div style={{ display: "grid", gap: 10 }}>
+                <Field label="Nächster Status"><Sel value={wechsel.nach} onChange={(e) => setWechsel({ ...wechsel, nach: e.target.value })}>
+                  <option value="">bitte wählen</option>
+                  {moeglich.map((k) => <option key={k} value={k}>{STATUS_TEXT[k]}</option>)}</Sel></Field>
+                <Field label="Datum des Übergangs"><Inp type="date" value={wechsel.am} onChange={(e) => setWechsel({ ...wechsel, am: e.target.value })} style={{ maxWidth: 200 }} /></Field>
+                {wechsel.nach === "aktiv" && detail.status === "testbetrieb" && (
+                  <Field label="Vertragsbeginn"><Inp type="date" value={wechsel.beginn} onChange={(e) => setWechsel({ ...wechsel, beginn: e.target.value })} style={{ maxWidth: 200 }} /></Field>)}
+                {wechsel.nach === "gekuendigt" && (
+                  <Field label="Vertragsende"><Inp type="date" value={wechsel.ende} onChange={(e) => setWechsel({ ...wechsel, ende: e.target.value })} style={{ maxWidth: 200 }} /></Field>)}
+                <Field label="Vermerk (Pflicht)" hint="Sachlich, ohne Namen und Adressen (5 bis 200 Zeichen).">
+                  <Inp value={wechsel.vermerk} maxLength={200} onChange={(e) => setWechsel({ ...wechsel, vermerk: e.target.value })} /></Field>
+                <div style={{ display: "flex", justifyContent: "flex-end" }}>
+                  <Btn kind="primary" disabled={m.laeuft || !wechsel.nach || wechsel.vermerk.trim().length < 5} onClick={setzen}>Übergang setzen</Btn></div>
+              </div>)}
+          </section>)}
+        <section aria-label="Vertragsdatensatz anlegen" style={{ display: "grid", gap: 10, paddingTop: 12, borderTop: `1px solid ${C.lineSoft}` }}>
+          <div style={{ fontSize: 14, fontWeight: 600 }}>Betrieb anlegen (Testbetrieb)</div>
+          <Field label="Raum (Kennung)"><Inp value={neu.raum} maxLength={120} onChange={(e) => setNeu({ ...neu, raum: e.target.value })} /></Field>
+          <Field label="Betrieb (Kennung)"><Inp value={neu.mandantId} maxLength={120} onChange={(e) => setNeu({ ...neu, mandantId: e.target.value })} /></Field>
+          <Field label="Kaufmännische Referenz (optional)" hint="Nur eine neutrale Kennung, keine Namen."><Inp value={neu.ref} maxLength={80} onChange={(e) => setNeu({ ...neu, ref: e.target.value })} /></Field>
+          <div style={{ display: "flex", justifyContent: "flex-end" }}>
+            <Btn kind="primary" disabled={m.laeuft || !neu.raum.trim() || !neu.mandantId.trim()} onClick={anlegen}>Anlegen</Btn></div>
+        </section>
+      </div>
+    </Card>);
+}
+
+const LEER_ANTRAG = { name: "", status: "vorlaeufig", gueltigAb: "", begruendung: "", quelle: "", fundstelle: "", fassung: "", geprueftAm: "" };
+
+/** @param {{ vorgabe?: any, vorschauVorgabe?: any, antragVorgabe?: string, fehlerVorgabe?: string }} p Vorgaben nur für die Prüfung (serverseitiges Rendern) */
+export function RegelregisterKarte({ vorgabe, vorschauVorgabe, antragVorgabe, fehlerVorgabe } = {}) {
+  const [daten, setDaten] = useState(vorgabe === undefined ? undefined : vorgabe);
+  const [a, setA] = useState(antragVorgabe ? { ...LEER_ANTRAG, name: antragVorgabe } : LEER_ANTRAG);
+  const [vorschau, setVorschau] = useState(vorschauVorgabe || null);
+  const m = useMitCode();
+  const laden = async () => {
+    try { setDaten(await SP.regelregisterLesen()); }
+    catch (e) { m.setFehler(e.message); setDaten({ regeln: [], historie: [], loeschwirkung: { freigegeben: false } }); }
+  };
+  useEffect(() => { if (vorgabe === undefined) laden(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  if (daten === null || daten === undefined) return null;
+  const regeln = Array.isArray(daten.regeln) ? daten.regeln : [];
+  const historie = Array.isArray(daten.historie) ? daten.historie : [];
+  const fehler = m.fehler || fehlerVorgabe || null;
+  const aendere = (teil) => { setA({ ...a, ...teil }); setVorschau(null); };
+  const antrag = () => ({ name: a.name, status: a.status, gueltigAb: a.gueltigAb, begruendung: a.begruendung.trim(),
+    ...(a.quelle || a.fundstelle || a.fassung || a.geprueftAm ? { rechtsgrundlage: { quelle: a.quelle.trim(), fundstelle: a.fundstelle.trim(), fassung: a.fassung.trim(), geprueftAm: a.geprueftAm } } : {}) });
+  const zeigen = () => m.mitCode(async (c) => {
+    const r = await SP.regelregisterAendern({ aktion: "vorschau", antrag: antrag(), zweifaktor: c });
+    setVorschau(r.vorschau);
+  });
+  const eintragen = () => m.mitCode(async (c) => {
+    const r = await SP.regelregisterAendern({ aktion: "aendern", antrag: antrag(), vorschauHash: vorschau.hash, zweifaktor: c });
+    setVorschau(null); setA(LEER_ANTRAG); m.setHinweis(`Fassung ${r.version.nr} eingetragen, gültig ab ${r.version.gueltigAb}. Sie wirkt nicht auf den Löschlauf.`); await laden();
+  });
+  const bereit = a.name && a.gueltigAb && a.begruendung.trim().length >= 20;
+  return (
+    <Card style={{ marginBottom: 20 }} data-regelregister="">
+      <CardHead right={<Pill size="sm" tone={daten.loeschwirkung && daten.loeschwirkung.freigegeben ? "warn" : undefined}>
+        {daten.loeschwirkung && daten.loeschwirkung.freigegeben ? "Löschwirkung freigegeben" : "ohne Löschwirkung"}</Pill>}>Aufbewahrungsregister</CardHead>
+      <div style={{ padding: "0 var(--pad-x) 18px", display: "grid", gap: 14 }}>
+        <div style={{ fontSize: 13, color: C.dim, lineHeight: 1.55 }}>
+          Das Register wirkt nicht auf den Löschlauf: Eine Fassung löscht nichts. Hier wird keine Frist festgelegt; eine Änderung betrifft
+          Status und Gültigkeit mit Begründung und Rechtsgrundlage und gilt frühestens nach {daten.karenzTage || 30} Tagen.
+        </div>
+        <Fehler text={fehler} />
+        {m.hinweis && <div role="status" style={{ fontSize: 14 }}>{m.hinweis}</div>}
+        {regeln.length === 0 ? <Leer titel="Keine Regeln" text="Das Register liefert keine Regeln." /> : (
+          <ul aria-label="Regeln" style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: 8 }}>
+            {regeln.map((r) => (
+              <li key={r.name} style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", padding: "10px 0", borderTop: `1px solid ${C.lineSoft}` }}>
+                <span style={{ fontSize: 14, fontWeight: 550 }}>{r.name}</span>
+                <span style={{ fontSize: 13, color: C.dim }}>{r.regelId}</span>
+                <Pill size="sm">Tafel: {r.tafelStatus}</Pill>
+                <span style={{ fontSize: 13, color: C.dim }}>{r.versionen} Fassungen{r.wirksam ? `, wirksam: ${r.wirksam.status}` : ""}{r.geplant ? `, geplant ab ${r.geplant.gueltigAb}` : ""}</span>
+                <Btn size="sm" kind="quiet" style={{ marginLeft: "auto" }} onClick={() => aendere({ name: r.name })} aria-label={`Änderung für ${r.name} vorschlagen`}>Änderung vorschlagen</Btn>
+              </li>))}
+          </ul>)}
+        {a.name && (
+          <section aria-label="Änderung vorschlagen" style={{ display: "grid", gap: 10, paddingTop: 12, borderTop: `1px solid ${C.lineSoft}` }}>
+            <div style={{ fontSize: 14, fontWeight: 600 }}>Änderung: {a.name}</div>
+            <Field label="Status" hint="Bestätigen verlangt eine dokumentierte Rechtsgrundlage."><Sel value={a.status} onChange={(e) => aendere({ status: e.target.value })}>
+              <option value="vorlaeufig">vorläufig</option><option value="bestaetigt">bestätigt</option></Sel></Field>
+            <Field label="Gültig ab"><Inp type="date" value={a.gueltigAb} onChange={(e) => aendere({ gueltigAb: e.target.value })} style={{ maxWidth: 200 }} /></Field>
+            <Field label="Begründung (Pflicht)" hint="20 bis 500 Zeichen."><Inp value={a.begruendung} maxLength={500} onChange={(e) => aendere({ begruendung: e.target.value })} /></Field>
+            <Field label="Rechtsgrundlage: Quelle"><Inp value={a.quelle} maxLength={200} onChange={(e) => aendere({ quelle: e.target.value })} /></Field>
+            <Field label="Rechtsgrundlage: Fundstelle"><Inp value={a.fundstelle} maxLength={200} onChange={(e) => aendere({ fundstelle: e.target.value })} /></Field>
+            <Field label="Rechtsgrundlage: Fassung"><Inp value={a.fassung} maxLength={100} onChange={(e) => aendere({ fassung: e.target.value })} /></Field>
+            <Field label="Rechtsgrundlage: geprüft am"><Inp type="date" value={a.geprueftAm} onChange={(e) => aendere({ geprueftAm: e.target.value })} style={{ maxWidth: 200 }} /></Field>
+            {m.codeFeld}
+            <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
+              <Btn kind="quiet" onClick={() => { setA(LEER_ANTRAG); setVorschau(null); }}>Verwerfen</Btn>
+              <Btn disabled={m.laeuft || !bereit} onClick={zeigen}>Auswirkungen ansehen</Btn>
+              <Btn kind="primary" disabled={m.laeuft || !bereit || !vorschau} onClick={eintragen}>Eintragen</Btn>
+            </div>
+            {vorschau && (
+              <div role="status" aria-label="Auswirkungsvorschau" style={{ fontSize: 13.5, lineHeight: 1.55 }}>
+                Am {vorschau.tag}: {vorschau.zusaetzlich} Einträge zusätzlich fällig, {vorschau.entfaellt} entfallen, in {vorschau.betriebe} Betrieben
+                ({vorschau.raeume} Räume{vorschau.uebersprungen ? `, ${vorschau.uebersprungen} übersprungen` : ""}). Nur Zahlen; keine Wirkung auf den Löschlauf.
+              </div>)}
+          </section>)}
+        <section aria-label="Historie" style={{ display: "grid", gap: 6, paddingTop: 12, borderTop: `1px solid ${C.lineSoft}` }}>
+          <div style={{ fontSize: 14, fontWeight: 600 }}>Historie</div>
+          {historie.length === 0 ? <div style={{ fontSize: 13.5, color: C.dim }}>Noch keine Änderung.</div> : (
+            <ol style={{ margin: 0, paddingLeft: 20, display: "grid", gap: 4, fontSize: 13.5 }}>
+              {historie.map((e) => <li key={e.nr}>{e.am}: {e.regel}, Fassung {e.version}, {e.status}, gültig ab {e.gueltigAb}</li>)}
+            </ol>)}
+        </section>
       </div>
     </Card>);
 }

@@ -84,6 +84,8 @@ export const INVENTAR = {
   "/api/modul-berichtigung": ["w81-f9-berichtigung.test.js"],   // W81 F9: Art. 16 als Nachtrag; nur Leitung mit zweitem Faktor und frischem Code, Betreiber 403; nur mit Schalter (sonst 404)
   "/api/regelregister": ["w210-regelregister-endpunkt.test.js"],   // W210 (N-07 a), dunkel (CENTRIC_REGELREGISTER_SCHREIBEN): aus 404; an: nur Betreiber mit zweitem Faktor, nur lesend, no-store
   "/api/regelregister-aendern": ["w210-regelregister-endpunkt.test.js"],   // W210 (N-07 a), dunkel wie regelregister; vorschau (nur Zahlen) und aendern (frischer Code, Vorschau-Hash, Pflichtbegründung, Rechtsgrundlage, Karenz 30 Tage); keine Löschwirkung
+  "/api/vertraege": ["w215-vertraege-endpunkt.test.js"],   // W215 (N-07 c), dunkel (CENTRIC_VERTRAGSDATEN): aus 404; an: nur Betreiber mit zweitem Faktor, lesend
+  "/api/vertrag-aendern": ["w215-vertraege-endpunkt.test.js"],   // W215 (N-07 c), dunkel wie /api/vertraege: Anlegen und Übergang, frischer Code, Pflichtvermerk
   "/api/klaerungsbericht": ["w212-klaerungsbericht-endpunkt.test.js"],   // W212 N-05 a, dunkel (CENTRIC_KLAERUNGSBERICHT): aus 404; an: nur wer den Lohnexport freigeben darf, eigener Betrieb, nur lesend
   "/api/lohnfreigabe-wartend": ["w72-freigabeansicht.test.js"],   // W72: Liste der wartenden Vergaben ohne Namen, nur Betreiber mit zweitem Faktor, nur lesend, no-store; nur mit Schalter (sonst 404)
   "/api/lohnfreigabe-freigabeansicht": ["w62-w59-nacharbeit.test.js"],   // W62 (Nacharbeit W59 Nr. 1): Name und selbst bestätigter Kontakt der Zielperson, nur Betreiber mit frischem Code, nur lesend
