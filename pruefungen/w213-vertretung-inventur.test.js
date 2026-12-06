@@ -1,0 +1,98 @@
+/* ==========================================================================
+   W213 Teil 1 (N-04): Inventur der Geltungsbereiche der Vertretung (lesend, ohne Wirkung; server/lib/br-inventur.mjs).
+   Je Betrieb: die eingeräumten Zuständigkeiten der Betriebsratszugänge ohne Person, die effektiven Zugriffsrechte HEUTE (Umfang der Sicht ohne
+   Begrenzung), mehrdeutige Zuordnungen klar gekennzeichnet, und der Vorher-/Nachher-Vergleich bei Aktivierung der serverseitigen Begrenzung
+   (CENTRIC_BR_GELTUNG_SERVER). Die Aktivierung bleibt ausgeschlossen; die Inventur ändert nichts am Bestand und nicht an den Konten.
+   I1 Vergleich je Zugang: Einheit E1 verliert die Personen/Einträge anderer Einheiten, „ALLE“ bleibt, ohne Einräumung wird minimal
+   I2 Mehrdeutiges ist gekennzeichnet: keine Einräumung, unbekannte Einheit, „ALLE“ als Einheit, mehrdeutige Einheitskennung
+   I3 Personengebundene Betriebsratszugänge stehen getrennt und bleiben unberührt (die Begrenzung gilt nur ohne Person)
+   I4 Ändert nichts: Eingaben unverändert (tief eingefroren), Ergebnis unabhängig vom Schalter außer `begrenzungAktiv`
+   I5 Keine Codes, keine Prüfsummen, keine Namen von Personen in der Ausgabe
+   Synthetische Daten.
+   ========================================================================== */
+import { describe, it, expect, afterEach } from "vitest";
+import { vertretungInventur } from "../server/lib/br-inventur.mjs";
+
+const raum = "w213";
+const person = (id, rolle, einheit, extra = {}) => ({ id, vorname: `V${id}`, nachname: `Nachname${id}`, rolle, bereich: einheit, status: "aktiv",
+  ...(einheit ? { zugehoerigkeit: [{ ab: "2020-01-01", einheitId: einheit }] } : {}), ...extra });
+const betrieb = (extra = {}) => ({ id: "m-a", name: "Betrieb A", einheiten: [{ id: "e1", name: "E1" }, { id: "e2", name: "E2" }],
+  dienstarten: [{ id: "F", name: "Frueh", start: "06:00", ende: "14:00", pause: 30 }],
+  personen: [person("l1", "leitung", "e1"), person("a1", "mitarbeiter", "e1"), person("a2", "mitarbeiter", "e1"), person("b1", "mitarbeiter", "e2"),
+    person("b2", "mitarbeiter", "e2"), person("b3", "mitarbeiter", "e2"), person("r1", "betriebsrat", "e1")],
+  einstellungen: {}, abweichungen: { "a1|2026-12-01": { dienst: "F" }, "b1|2026-12-01": { dienst: "F" }, "b2|2026-12-02": { dienst: "F" } },
+  abwesenheiten: [], ...extra });
+const konto = (felder) => ({ bestand: raum, rolle: "betriebsrat", person: null, betrieb: 0, mandantId: "m-a", demo: false, angelegt: "2026-12-01T10:00:00.000Z", ...felder });
+const konten = (extra = {}) => ({
+  "p1:aaaaaaaa": konto({ gruppe: "e1" }),
+  "p1:bbbbbbbb": konto({ gruppe: "ALLE" }),
+  "p1:cccccccc": konto({}),
+  "p1:dddddddd": konto({ gruppe: "gibtesnicht" }),
+  "p1:eeeeeeee": konto({ person: "r1" }),
+  "p1:ffffffff": konto({ gruppe: "e2", mandantId: "m-fremd" }),
+  ...extra });
+const tief = (x) => { Object.freeze(x); for (const v of Object.values(x)) if (v && typeof v === "object" && !Object.isFrozen(v)) tief(v); return x; };
+const lauf = (b = betrieb(), k = konten()) => vertretungInventur(k, raum, { betrieb: b, index: 0 }, Date.parse("2026-12-06T10:00:00Z"));
+const zugang = (r, kurz) => r.zugaenge.find((z) => z.kennung === kurz);
+const alt = process.env.CENTRIC_BR_GELTUNG_SERVER;
+afterEach(() => { if (alt === undefined) delete process.env.CENTRIC_BR_GELTUNG_SERVER; else process.env.CENTRIC_BR_GELTUNG_SERVER = alt; });
+
+describe("W213 N-04: Inventur der Geltungsbereiche (lesend)", () => {
+  it("I1 Vorher/Nachher je Zugang", () => {
+    const r = lauf();
+    const e1 = zugang(r, "aaaaaaaa"), alle = zugang(r, "bbbbbbbb"), keine = zugang(r, "cccccccc");
+    expect(e1.art).toBe("einheit");
+    expect(e1.heute.umfang).toBe("betriebsweit");
+    expect(e1.nachher.umfang).toBe("einheit:e1");
+    expect(e1.heute.felder.personen).toBeGreaterThan(e1.nachher.felder.personen);
+    expect(e1.aenderung.personen).toBeLessThan(0);
+    expect(e1.aenderung.abweichungen).toBeLessThan(0);                      // die Einträge der Einheit e2 entfallen
+    expect(alle.nachher.umfang).toBe("betriebsweit");
+    expect(alle.aenderung).toEqual({});                                      // „ALLE“ bleibt wie heute
+    expect(keine.nachher.umfang).toBe("minimal");                            // nie automatisch erweitert
+    expect(keine.nachher.felder.abweichungen).toBe(0);
+    expect(keine.nachher.felder.personen).toBeLessThanOrEqual(1);            // höchstens die Mitglieder des Betriebsrats
+  });
+  it("I2 Mehrdeutiges ist gekennzeichnet", () => {
+    const r = lauf();
+    expect(zugang(r, "cccccccc").art).toBe("keine");
+    expect(zugang(r, "dddddddd").art).toBe("unbekannt");
+    expect(zugang(r, "cccccccc").mehrdeutig).toBe(true);
+    expect(zugang(r, "dddddddd").mehrdeutig).toBe(true);
+    expect(zugang(r, "aaaaaaaa").mehrdeutig).toBe(false);
+    expect(r.offen).toBe(2);
+    expect(r.zugaenge.map((z) => z.kennung)).not.toContain("ffffffff");     // fremder Betrieb
+    const mitAlleEinheit = lauf(betrieb({ einheiten: [{ id: "e1", name: "E1" }, { id: "ALLE", name: "Alle" }] }));
+    expect(zugang(mitAlleEinheit, "bbbbbbbb").art).toBe("mehrdeutig");
+    expect(zugang(mitAlleEinheit, "bbbbbbbb").nachher.umfang).toBe("minimal");
+    const doppelt = lauf(betrieb({ einheiten: [{ id: "e1", name: "E1" }, { id: "e1", name: "E1 doppelt" }] }));
+    expect(zugang(doppelt, "aaaaaaaa").mehrdeutig).toBe(true);
+  });
+  it("I3 Personengebundene Zugänge stehen getrennt und bleiben unberührt", () => {
+    const r = lauf();
+    expect(r.zugaenge.map((z) => z.kennung)).not.toContain("eeeeeeee");
+    expect(r.personengebunden).toEqual([{ kennung: "eeeeeeee", personId: "r1", einheit: "e1", wirkung: "unberuehrt", einheitFehlt: false }]);
+    const ohneEinheit = lauf(betrieb({ personen: [person("r1", "betriebsrat", null), person("a1", "mitarbeiter", "e1")] }));
+    expect(ohneEinheit.personengebunden[0].einheitFehlt).toBe(true);
+    expect(ohneEinheit.offen).toBe(3);                                      // zwei Zugänge ohne eindeutige Einräumung plus die fehlende Einheit
+  });
+  it("I4 ändert nichts und hängt nicht vom Schalter ab", () => {
+    const b = tief(betrieb()), k = tief(konten());
+    const davor = JSON.stringify([b, k]);
+    delete process.env.CENTRIC_BR_GELTUNG_SERVER;
+    const aus = lauf(b, k);
+    process.env.CENTRIC_BR_GELTUNG_SERVER = "true";
+    const an = lauf(b, k);
+    expect(JSON.stringify([b, k])).toBe(davor);
+    expect(aus.begrenzungAktiv).toBe(false);
+    expect(an.begrenzungAktiv).toBe(true);
+    const { begrenzungAktiv: x, ...a1 } = aus, { begrenzungAktiv: y, ...a2 } = an; // eslint-disable-line no-unused-vars
+    expect(a2).toEqual(a1);
+  });
+  it("I5 keine Codes, keine Prüfsummen, keine Personennamen", () => {
+    const text = JSON.stringify(lauf());
+    expect(text).not.toContain("p1:");
+    expect(text).not.toContain("Nachname");
+    expect(text).not.toContain("Vl1");
+  });
+});
