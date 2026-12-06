@@ -54,9 +54,11 @@ import { kontoLesen, kontoLesenStreng, kontoSchreiben, kontoAendern, alleKonten,
 import { demoAn, teilwegAn, abschlussSegmentweiseAn, abschlussOhneSperreAn, stempelSegmentweiseAn, bestandStromAn, schichtmodellPflegeAn, schichtmodellWirkungWirksam,
   lohnartenEditorAn, lohnSchalterFuer, mehrarbeitWahlAn, zuschlagsbasisAn, klaerungAn,
   zweiteFreigabeAn, zweiteFreigabeFuer, stornoFuer, folgemonateFuer, lohnStichtagRoh, ausnahmeGesetzlichAn, lohnfreigabePersonAn,
-  modulBerichtigungAn, tarifwechselAn, loeschwegKontrolliertAn, planNachtragAn, klaerungsfristAn, brGeltungServerAn, brZustaendigkeitVorbereitungAn, regelregisterSchreibenAn, klaerungsberichtAn } from "../lib/schalter.mjs";
+  modulBerichtigungAn, tarifwechselAn, loeschwegKontrolliertAn, planNachtragAn, klaerungsfristAn, brGeltungServerAn, brZustaendigkeitVorbereitungAn, regelregisterSchreibenAn, klaerungsberichtAn, vertragsdatenAn } from "../lib/schalter.mjs";
 import { antragPruefen, auswirkungsvorschau, aenderungAnwenden, registerAnsicht, KARENZ_TAGE, LOESCHWIRKUNG_FREIGEGEBEN } from "../lib/regelregister.mjs";
 import { registerLesen, registerSchreiben } from "../lib/regelregister-ablage.mjs";
+import { vertragAnlegen, statusWechseln, folge as vertragFolge } from "../lib/vertragsstatus.mjs";
+import { vertragSchluessel, vertragLesen, vertragSchreiben, vertraegeAuflisten } from "../lib/vertragsstatus-ablage.mjs";
 import { LOESCHREGELN } from "../lib/loeschregeln.mjs";
 import { planNachtragPruefen, nachtragFormFehler, nachtragsfeldSetzen, NACHTRAG_FELD } from "../lib/plan-nachtrag.mjs";
 import { nachtraegeKuerzen, anonymeKennungen } from "../lib/plan-nachtrag-daten.mjs";
@@ -4515,6 +4517,86 @@ async function behandeln(req, context, ctx) {
        lf-…) den Namen der Zielperson und ihre selbst bestätigten Kontakte (lib/lohnfreigabe-eigenkontakt.mjs) — nur hier,
        nicht in Lage oder Spur. Ohne Eigenkontakt: leere Liste und die Meldung, dass die Person zuerst einen eigenen
        bestätigten Kontakt hinterlegen muss (die Freigabe ist dann gesperrt). Nur lesend. */
+    /* ------ W215 (N-07 c): Vertragsdaten je Kundenbetrieb in der Betreiberkonsole (lib/vertragsstatus.mjs) ------
+       Nur mit CENTRIC_VERTRAGSDATEN (sonst 404). Nur der Betreiber mit zweitem Faktor, frisch angemeldet. Betreiberablage, nicht im
+       Betriebsbestand. Lesen ohne Code; jedes Schreiben (anlegen, wechseln) erst nach den Angaben mit einem frischen Code derselben
+       Anfrage, unter der Sperre, Pflichtvermerk beim Übergang, Historie als Hashkette. Das Vertragsende löst keine Löschung aus
+       (folge()); die Frist S-9 bleibt eine rechtliche Prüfung. Die Spur nennt weder Raum noch Betrieb noch Vermerk. */
+    if ((pfad === "vertraege" && req.method === "GET") || (pfad === "vertrag-aendern" && req.method === "POST")) {
+      if (!vertragsdatenAn()) return antwort({ fehler: "Nicht gefunden." }, 404);
+      const kV = kennung(req, s);
+      if (s.rolle !== "betreiber" || s.demo === true || s0.zweifaktor !== true) {
+        await protokoll("schreiben", kV, "abgewiesen", `Vertragsdaten · Rolle ${s.rolle}`, wer);
+        return antwort({ fehler: "Die Vertragsdaten bearbeitet nur der Betreiber mit zweitem Faktor.", text: absageText(s.rolle) }, 403);
+      }
+      if (!frisch(s)) return neuAnmelden();
+      const bV = await bremse(pfad === "vertraege" ? "bestandlesen" : "schreiben", kV);
+      if (!bV.frei) return zuVielAntwort(bV.wartet);
+      const heuteV = heuteBerlin();
+      const kennungV = (x) => { try { vertragSchluessel(x, "m"); return typeof x === "string"; } catch { return false; } };
+      if (pfad === "vertraege") {
+        const pV = new URL(req.url).searchParams;
+        const raumV = pV.get("raum"), mandantV = pV.get("mandantId");
+        if (raumV === null && mandantV === null) {
+          const lV = await vertraegeAuflisten(store);
+          return antwort({ vertraege: lV.vertraege, unlesbar: lV.unlesbar, folge: vertragFolge(null) });
+        }
+        if (!kennungV(raumV) || !kennungV(mandantV)) return antwort({ fehler: "Angaben: raum und mandantId (Kennungen)." }, 400);
+        const eV = await vertragLesen(store, raumV, mandantV);
+        if (!eV.ok) {
+          await protokoll("schreiben", kV, "fehler", `Vertragsdaten: Datensatz nicht unversehrt (${eV.grund})`, wer);
+          return antwort({ fehler: "Der Vertragsdatensatz ist nicht unversehrt.", code: "VERTRAG_UNGUELTIG" }, 503);
+        }
+        if (eV.vertrag === null) return antwort({ fehler: "Kein Vertragsdatensatz.", code: "KEIN_VERTRAG" }, 404);
+        return antwort({ vertrag: eV.vertrag, folge: vertragFolge(eV.vertrag) });
+      }
+      const { aktion: aktionV, raum: raumV, mandantId: mandantV, zweifaktor: codeV, ...restV } = rumpf && typeof rumpf === "object" && !Array.isArray(rumpf) ? rumpf : {};
+      const ERLAUBT_V = ["nach", "am", "vertragsbeginn", "vertragsendeAm", "vermerk", "kaufmaennischeRef"];
+      if ((aktionV !== "anlegen" && aktionV !== "wechseln") || Object.keys(restV).some((k) => !ERLAUBT_V.includes(k))
+        || (aktionV === "anlegen" && Object.keys(restV).some((k) => k !== "kaufmaennischeRef")) || !kennungV(raumV) || !kennungV(mandantV))
+        return antwort({ fehler: "Angaben: aktion (anlegen oder wechseln), raum, mandantId, beim Übergang nach, am, Vermerk und je nach Übergang vertragsbeginn oder vertragsendeAm, dazu ein frischer Code (zweifaktor)." }, 400);
+      /* Erst die Angaben (trocken gerechnet), dann der Code — eine Absage hier kostet keinen Code (wie W62, W210). */
+      const vorabV = await vertragLesen(store, raumV, mandantV);
+      if (!vorabV.ok) return antwort({ fehler: "Der Vertragsdatensatz ist nicht unversehrt. Nichts geändert.", code: "VERTRAG_UNGUELTIG" }, 503);
+      const rechnenV = (alt, durch) => (aktionV === "anlegen"
+        ? (alt ? { ok: false, code: "VERTRAG_VORHANDEN", grund: "Für diesen Betrieb gibt es schon einen Vertragsdatensatz.", status: 409 }
+          : vertragAnlegen({ raum: raumV, mandantId: mandantV, heute: heuteV, durch, kaufmaennischeRef: restV.kaufmaennischeRef }))
+        : (!alt ? { ok: false, code: "KEIN_VERTRAG", grund: "Es gibt noch keinen Vertragsdatensatz; zuerst anlegen.", status: 404 }
+          : !(typeof restV.vermerk === "string" && restV.vermerk.trim()) ? { ok: false, code: "VERMERK", grund: "Der Übergang verlangt einen Vermerk (5 bis 200 Zeichen, keine Personenangaben).", status: 422 }
+          : statusWechseln(alt, { nach: restV.nach, am: restV.am, heute: heuteV, durch, vertragsbeginn: restV.vertragsbeginn, vertragsendeAm: restV.vertragsendeAm, vermerk: restV.vermerk })));
+      const trockenV = rechnenV(vorabV.vertrag, "betreiber-vorab");
+      if (trockenV.ok !== true) {
+        await protokoll("schreiben", kV, "abgewiesen", `Vertragsdaten ${aktionV}: ${trockenV.code}`, wer);
+        return antwort({ fehler: trockenV.grund, code: trockenV.code }, trockenV.status);
+      }
+      if (aktionV === "anlegen") {
+        const gV = await bestandLesenStreng(store, raumV).catch(() => null);
+        if (!gV || !gV.bestand || !Array.isArray(gV.bestand.mandanten) || !gV.bestand.mandanten.some((x) => x && String(x.id) === mandantV))
+          return antwort({ fehler: "Raum oder Betrieb nicht gefunden.", code: "BETRIEB_FEHLT" }, 404);
+      }
+      const faktorV = await betreiberFaktorFrisch({ store, k: kV, sitzung: s0, code: codeV });
+      if (faktorV.antwort) return faktorV.antwort;
+      if (faktorV.aktiv !== true) {
+        await protokoll("schreiben", kV, "abgewiesen", `Vertragsdaten ${aktionV}: kein zweiter Faktor eingerichtet`, wer);
+        return antwort({ fehler: "Die Vertragsdaten brauchen einen eingerichteten zweiten Faktor und einen frischen Code aus der App.", zweifaktor: "einrichten" }, 403);
+      }
+      return await unterRaumsperre("betreiber:vertrag", async () => {
+        const nochV = await vertragLesen(store, raumV, mandantV);
+        if (!nochV.ok) return antwort({ fehler: "Der Vertragsdatensatz ist nicht unversehrt. Nichts geändert.", code: "VERTRAG_UNGUELTIG" }, 503);
+        const ergV = rechnenV(nochV.vertrag, `betreiber-${betreiberZweifaktorId(String(s0.konto || "")).slice(0, 12)}`);
+        if (ergV.ok !== true) {
+          await protokoll("schreiben", kV, "abgewiesen", `Vertragsdaten ${aktionV}: ${ergV.code}`, wer);
+          return antwort({ fehler: ergV.grund, code: ergV.code }, ergV.status);
+        }
+        try { await vertragSchreiben(store, ergV.vertrag); } catch {
+          await protokoll("schreiben", kV, "fehler", `Vertragsdaten ${aktionV}: nicht schreibbar`, wer);
+          return antwort({ fehler: "Der Vertragsdatensatz ließ sich nicht schreiben. Nichts geändert." }, 503);
+        }
+        await protokoll("schreiben", kV, "erfolg", `Vertragsdaten ${aktionV} · Status ${ergV.vertrag.status}`, wer);
+        return antwort({ ok: true, vertrag: ergV.vertrag, folge: vertragFolge(ergV.vertrag) });
+      });
+    }
+
     /* ------ W212 (N-05 a): Klärungsbericht für die berechtigte Lohnbuchhaltung ------
        Nur mit CENTRIC_KLAERUNGSBERICHT (sonst 404). Nur lesend. Berechtigt ist, wer den Lohnexport freigeben darf
        (freigabeBerechtigte: Leitung mit org.edit, mit CENTRIC_LOHN_FREIGABE_PERSON dazu das Einzelrecht Lohnfreigabe) — keine neuen
