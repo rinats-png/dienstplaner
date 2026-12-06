@@ -1462,6 +1462,17 @@ function jugendschutzZusammen(altM, neuM, sitzung, rolle) {
 }
 
 /**
+ * N-08 b (W209, Opus-Review G2): Ein NEUER Betrieb (Konsolen-PUT, bestand-anlegen) bringt keine Jugendschutz-Einstellung mit —
+ * auch nicht mit vom Client gelieferter Herkunft (`geaendertVon`, `geaendertAm`); die Leitung legt sie später fest, der Server
+ * setzt dann Zeit und Person. @param {any} m @returns {any}
+ */
+export function jugendschutzVerwerfen(m) {
+  if (!m || typeof m !== "object" || !m.einstellungen || typeof m.einstellungen !== "object" || !("jugendschutz" in m.einstellungen)) return m;
+  const { jugendschutz: _j, ...rest } = m.einstellungen; // eslint-disable-line no-unused-vars
+  return { ...m, einstellungen: rest };
+}
+
+/**
  * N-08 b (W209): Betriebsprotokoll-Zeilen für eine Änderung von `jugendschutz.mehrschichtig` — nur der Wert und die Richtung,
  * ohne Person (wer, steht im Protokollkopf und am Datensatz). Fehlend zählt als „aus“; eine unveränderte Einstellung ergibt nichts.
  * Gilt für jeden Schreibweg, der den Vergleich alt/neu hat (PUT /api/bestand Voll und Teil, Betreiber, Wiederherstellung).
@@ -2317,7 +2328,7 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
            Modulprotokoll entstehen nur über branchenmoduleZusammen (G2/G6, WP-19.0 Nachtrag). */
         if (!alt) {
           /* Interne Vorgaben (WP-I4) ebenso: nur über vorgabenZusammen (org.edit), nie mit dem neuen Betrieb. */
-          const neuerBetrieb = { ...moduleinstellungenVerwerfen(geschickt) };
+          const neuerBetrieb = { ...jugendschutzVerwerfen(moduleinstellungenVerwerfen(geschickt)) };   // W209 G2
           delete neuerBetrieb.vorgaben;
           /* Anheftungen (WP-I7 Teil 6) ebenso: nur über anheftenZusammen. */
           delete neuerBetrieb.angeheftet;

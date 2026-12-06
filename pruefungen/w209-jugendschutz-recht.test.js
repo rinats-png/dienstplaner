@@ -3,7 +3,7 @@
    Betreiber fest oder ändern es; die Planung sieht den Wert und die Prüfung berücksichtigt ihn, sie ändert ihn nicht.
    Ersetzt die Nutzerentscheidung vom 03.11. (STATUS.md:483; Pins in abnahme-a-b.test.js und nachpruefung-wp11.test.js mit Begründung).
    R1 Voll-PUT: Planung, Schichtverantwortung, Beschäftigte — Änderung wirkungslos, Wert und Herkunft bleiben; Leitung ändert.
-   R2 Teilweg (Einheit): die Schichtverantwortung ändert nichts.
+   R2 Einheitsumfang (Kette des PUT): die Schichtverantwortung ändert nichts (der Teilweg: w209-jugendschutz-schreibweg G3).
    R3 Betreiberweg: hat keinen Weg zu den Einstellungen und bekommt keinen (keine Erweiterung von Zugriffsrechten).
    R4 Die Planung sieht den Wert (Sicht).
    R5 Protokoll: jugendschutzProtokollZeilen — nur bei Änderung, nur Wert und Richtung, ohne Person; fehlend = aus.
@@ -40,10 +40,14 @@ const wert = (erg) => erg && erg.mandanten && erg.mandanten[0].einstellungen.jug
 
 describe("W209 N-08 b: wer jugendschutz.mehrschichtig ändert", () => {
   it("R1 ohne Wert: nur die Leitung setzt ihn; andere Rollen bleiben wirkungslos", () => {
-    for (const r of ["PL", "SV", "MA"]) {
-      const e = schreiben(g(), r, (m) => { m.einstellungen = { ...(m.einstellungen || {}), jugendschutz: { mehrschichtig: true } }; });
-      if (!e.verweigert) expect(wert(e), r).toBeUndefined();
-    }
+    const versuch = (r) => schreiben(g(), r, (m) => { m.einstellungen = { ...(m.einstellungen || {}), jugendschutz: { mehrschichtig: true } }; });
+    /* Planung: Speichern geht durch, der Wert nicht. Schichtverantwortung und Beschäftigte: die Kette weist Änderungen an
+       Einstellungen insgesamt ab (kein Speichern, nichts gesetzt). */
+    const pl = versuch("PL");
+    expect(pl.verweigert).toBeFalsy();
+    expect(wert(pl)).toBeUndefined();
+    expect(versuch("SV").verweigert).toMatch(/einstellungen/);
+    expect(wert(versuch("MA"))).toBeUndefined();   // Beschäftigte schreiben hier nicht (kein Schreibumfang)
     const lt = schreiben(g(), "LT", (m) => { m.einstellungen.jugendschutz = { mehrschichtig: true }; });
     expect(wert(lt)).toMatchObject({ mehrschichtig: true, geaendertVon: "l1" });
   });
@@ -60,12 +64,13 @@ describe("W209 N-08 b: wer jugendschutz.mehrschichtig ändert", () => {
   it("R1c ungültige Form der Planung wird nicht angenommen und nicht gespeichert", () => {
     for (const w of [{ mehrschichtig: "ja" }, ["x"], 5]) {
       const e = schreiben(g(GESETZT), "PL", (m) => { m.einstellungen.jugendschutz = w; });
-      if (!e.verweigert) expect(wert(e), JSON.stringify(w)).toEqual(GESETZT);
+      expect(e.verweigert, JSON.stringify(w)).toBeFalsy();
+      expect(wert(e), JSON.stringify(w)).toEqual(GESETZT);
     }
   });
-  it("R2 Teilweg (Einheit, Schichtverantwortung): Wert bleibt", () => {
+  it("R2 Einheitsumfang (Schichtverantwortung, Kette des PUT): Wert bleibt; der Teilweg steht in w209-jugendschutz-schreibweg G3", () => {
     const e = schreiben(g(GESETZT), "SV", (m) => { if (m.einstellungen) m.einstellungen.jugendschutz = { mehrschichtig: false }; });
-    if (!e.verweigert) expect(wert(e)).toEqual(GESETZT);
+    expect(e.verweigert).toMatch(/einstellungen/);   // abgewiesen: der Wert bleibt gespeichert, nichts wird geschrieben
   });
   it("R3 Betreiberweg: hat heute keinen Weg zu den Einstellungen des Betriebs und bekommt keinen (keine Erweiterung von Zugriffsrechten)", () => {
     /* Der Betreiber-Schreibweg übernimmt nur die kaufmännischen Felder; Einstellungen bleiben, wie sie sind. Die Entscheidung
