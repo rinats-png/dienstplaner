@@ -152,8 +152,21 @@ describe("W210 Vertragsmodell: Unversehrtheit und Trennung", () => {
   });
   it("U4 Löschlauf, Aufbewahrung, Löschregeln, Sicherungen, Testbetrieb-Anlage und Registrierung kennen das Modell nicht (Quelltext)", () => {
     for (const p of ["server/lib/datenschutzlauf.mjs", "server/lib/aufbewahrung.mjs", "server/lib/loeschregeln.mjs", "server/lib/loeschlauf.mjs",
-      "server/lib/sicherungen.mjs", "server/lib/provisionierung.mjs", "server/lib/bestand.mjs", "server/funktionen/daten.mjs", "server/funktionen/registrierung.mjs"])
+      "server/lib/sicherungen.mjs", "server/lib/provisionierung.mjs", "server/lib/bestand.mjs", "server/funktionen/registrierung.mjs"])
       expect(lies(p), p).not.toMatch(/vertragsstatus/);
+  });
+  it("U4b daten.mjs (W215): das Modell kommt nur in den Importzeilen und im Block der Betreiberwege „vertraege“ und „vertrag-aendern“ vor, nie in Löschlauf, Datenschutz, Auskunft oder Vollausgabe (Quelltextschnitt)", () => {
+    const q = lies("server/funktionen/daten.mjs");
+    const a = q.indexOf("/* ------ W215 (N-07 c)");
+    const b = q.indexOf("/* ------ W212 (N-05 a)");
+    expect(a).toBeGreaterThan(0);
+    expect(b).toBeGreaterThan(a);
+    const block = q.slice(a, b);
+    expect(block).toContain('pfad === "vertraege"');
+    expect(block).toContain('pfad === "vertrag-aendern"');
+    expect(block).not.toMatch(/loeschlauf|datenschutz|auskunft|vollausgabe|raeumen\(|bestandSchreiben\(/i);
+    const rest = (q.slice(0, a) + q.slice(b)).split("\n").filter((z) => !(/^import /.test(z) && /vertragsstatus/.test(z))).join("\n");
+    expect(rest).not.toMatch(/vertragsstatus|vertragLesen|vertragSchreiben|vertragAnlegen|statusWechseln|vertragFolge|vertraegeAuflisten/);
   });
 });
 
