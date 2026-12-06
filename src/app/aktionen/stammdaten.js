@@ -80,7 +80,7 @@ export function aktionenStammdaten(k) {
       setzePlanFreigabePflicht: (an) => mUpd((m) => ({ ...m,
         einstellungen: { ...(m.einstellungen || {}), planFreigabePflicht: !!an } }),
         an ? "Planfreigabe aktiviert" : "Planfreigabe ausgeschaltet"),
-      /* Jugendarbeitsschutz „mehrschichtig" (Nachprüfung WP-11): org.edit oder pattern.edit;
+      /* Jugendarbeitsschutz „mehrschichtig" (Nachprüfung WP-11, N-08 b): nur org.edit (Leitung);
          wann und von wem, setzt der Server. */
       setzeJugendMehrschichtig: (an) => mUpd((m) => ({ ...m,
         einstellungen: { ...(m.einstellungen || {}), jugendschutz: { mehrschichtig: !!an } } }),

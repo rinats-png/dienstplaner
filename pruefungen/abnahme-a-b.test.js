@@ -289,13 +289,18 @@ describe("4 Kette A beim Speichern über HTTP", LANG, () => {
     expect(JSON.stringify((await lesen("SV")).bestand)).not.toMatch(/mutterschutzEinwilligungen/);
     expect(JSON.stringify((await lesen("MA")).bestand)).not.toMatch(/mutterschutzEinwilligungen/);
   });
-  it("Jugendschutz: 15-Jährige im Spätdienst bis 22 Uhr 403; Schalter setzt die Planung, nicht die Schichtverantwortung", async () => {
+  it("Jugendschutz: 15-Jährige im Spätdienst bis 22 Uhr 403; den Schalter setzt die Leitung, nicht die Planung und nicht die Schichtverantwortung", async () => {
+    /* N-08 b (Betreiberentscheidung 06.12.2026): ersetzt die Nutzerentscheidung vom 03.11. (STATUS.md:483) — die Planung darf den
+       Schalter nicht mehr setzen; ihr Versuch ist wirkungslos (200, Wert bleibt), die Leitung setzt ihn. */
     await neuerRaum();
     const r = await schreiben("PL", (x) => { x.abweichungen[`j15|${MITTWOCH}`] = "B"; });
     expect(r.status).toBe(403);
-    const s = await schreiben("PL", (x) => { x.einstellungen.jugendschutz = { mehrschichtig: true }; });
+    const plVersuch = await schreiben("PL", (x) => { x.einstellungen.jugendschutz = { mehrschichtig: true }; });
+    expect(plVersuch.status, JSON.stringify(plVersuch).slice(0, 300)).toBe(200);
+    expect((m(await gespeichert()).einstellungen || {}).jugendschutz).toBeUndefined();
+    const s = await schreiben("LT", (x) => { x.einstellungen.jugendschutz = { mehrschichtig: true }; });
     expect(s.status, JSON.stringify(s).slice(0, 300)).toBe(200);
-    expect(m(await gespeichert()).einstellungen.jugendschutz).toMatchObject({ mehrschichtig: true, geaendertVon: "p1" });
+    expect(m(await gespeichert()).einstellungen.jugendschutz).toMatchObject({ mehrschichtig: true, geaendertVon: "l1" });
     const sv = await schreiben("SV", (x) => { if (x.einstellungen) x.einstellungen.jugendschutz = { mehrschichtig: false }; });
     expect([200, 403]).toContain(sv.status);
     expect(m(await gespeichert()).einstellungen.jugendschutz.mehrschichtig).toBe(true);

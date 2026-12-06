@@ -28,7 +28,7 @@ import { groesseVermerken, bestandGroesseFuer, bestandGroesse, UEBER_GRENZE_TEXT
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { bestandFuerRolle, bestandFuerAntwort, zusammenfuehren, schreibumfang, absageText, rolleVergebbar, sitzungsRolleBekannt,
   wirksameRolle, SCHREIBEN_NEIN, SCHREIBEN_VOLL, eigenerMandant, darf, fachpruefungOffen, sammelAnzahlSetzen, einwilligungsAenderungen, freigabeRuecknahmen, abschlussRecht, freigabeBerechtigte,
-  entwurfsmodellVerwerfen, darfPlanFreigeben } from "../lib/rechte.mjs";
+  entwurfsmodellVerwerfen, darfPlanFreigeben, jugendschutzProtokollZeilen } from "../lib/rechte.mjs";
 import { schutzKonfliktMitteilungen, schutzEntferntAnzahl } from "../lib/bestaetigungen.mjs";
 import { fachpruefungUebermittlungAsync, sperreAntwort, strukturAenderung, strukturBremse, letzteLaufzeit,
   wiederherstellungsPruefung, wiederherstellungsBerichtZeile, WIEDERHERSTELLEN_GRENZEN } from "../lib/schutzdurchsetzung.mjs";
@@ -2632,6 +2632,8 @@ async function behandeln(req, context, ctx) {
         /* Schichtmodelle und Zuordnungen (IMP-6 Teil 2): je Änderung nur Kennungen (Modell, Person, Zuordnung) — keine Namen,
            keine Modellnamen, keine Zeiträume. Wer, steht am Datensatz (geaendertVon). */
         for (const z of schichtzuordnungProtokollZeilen(jetzt ? jetzt.bestand : null, zuSchreiben)) await protokoll("schreiben", ks, "schichtmodell", z, wer);
+        /* N-08 b (W209): Änderung von jugendschutz.mehrschichtig — nur Wert und Richtung, wer steht im Kopf. */
+        for (const z of jugendschutzProtokollZeilen(jetzt ? jetzt.bestand : null, zuSchreiben)) await protokoll("schreiben", ks, "jugendschutz", z, wer);
         /* Intelligence-Steuerung (WP-I16): Art, Ziel und Rolle — ohne Person und ohne Inhalt. */
         for (const z of kiSteuerungProtokollZeilen(jetzt ? jetzt.bestand : null, zuSchreiben)) await protokoll("schreiben", ks, "ki-steuerung", z, wer);
         for (const z of betriebsratKontenZeilen(jetzt ? jetzt.bestand : null, zuSchreiben)) await protokoll("schreiben", ks, "ki-steuerung", z, wer);
@@ -5837,6 +5839,9 @@ async function behandeln(req, context, ctx) {
           + ` · ${berichtZeileW}`.slice(0, 400) + spurZusatzW.slice(0, 300), wer);
         for (const z of schichtzuordnungProtokollZeilen(jetztGelesen.bestand, w.bestand))
           await protokoll("schreiben", kW, "schichtmodell", `wiederhergestellt aus ${marke}: ${z}`.slice(0, 400), wer);
+        /* N-08 b (W209): Die Wiederherstellung kann jugendschutz.mehrschichtig zurücksetzen — nachvollziehbar wie jeder Schreibweg. */
+        for (const z of jugendschutzProtokollZeilen(jetztGelesen.bestand, w.bestand))
+          await protokoll("schreiben", kW, "jugendschutz", `wiederhergestellt aus ${marke}: ${z}`.slice(0, 400), wer);
         /* WP-48: Die Notfallwiederherstellung wird nie wegen der Größe abgelehnt; die Leitung bekommt einen Hinweis. */
         const grW = bestandGroesse(Buffer.byteLength(JSON.stringify(w.bestand), "utf8"));
         if (grW) groesseVermerken(s.bestand, Buffer.byteLength(JSON.stringify(w.bestand), "utf8"));

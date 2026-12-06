@@ -1426,9 +1426,14 @@ function ortAngabenZusammen(altM, neuM, sitzung) {
 /* Jugendarbeitsschutz: „mehrschichtiger Betrieb" (§ 14 Abs. 2 Nr. 2
    JArbSchG, Nachprüfung WP-11). Mit der Einstellung dürfen Jugendliche ab 16
    Jahren bis 23 Uhr eingeteilt werden (sonst „Achtung" mit Bestätigung).
-   Sie lockert eine Schutzprüfung — setzen darf sie, wer org.edit oder
-   pattern.edit hat (Leitung, Kundenrolle, Planung; Nutzerentscheidung); für
-   alle anderen bleibt der gespeicherte Wert.
+   Sie lockert eine Schutzprüfung — setzen oder ändern darf sie seit der
+   Betreiberentscheidung vom 06.12.2026 (N-08 b, ersetzt die Nutzerentscheidung
+   vom 03.11.) nur, wer org.edit hat: die Leitung (und die Altrolle Kundenrolle);
+   der Betreiber schreibt über seinen eigenen Weg. Die Planung sieht den Wert
+   und die Prüfung berücksichtigt ihn, sie ändert ihn nicht: ihre Änderung
+   bleibt wirkungslos, der gespeicherte Wert bleibt (wie bei der Planfreigabe;
+   ein veralteter Stand der Planung blockiert so kein übriges Speichern).
+   Jede Änderung steht im Betriebsprotokoll (jugendschutzProtokollZeilen).
    Gespeichert wird nur { mehrschichtig: boolean } und, vom Server, wann und
    von wem zuletzt geändert; alles andere weist der Server ab. */
 const JUGENDSCHUTZ_FELDER = ["mehrschichtig"];
@@ -1444,7 +1449,7 @@ function jugendschutzZusammen(altM, neuM, sitzung, rolle) {
   };
   const wert = (j) => !!(j && typeof j === "object" && j.mehrschichtig === true);
   if (neu === alt || gleich(neu, alt)) return behalten();
-  if (!darf(rolle, "org.edit") && !darf(rolle, "pattern.edit")) return behalten();
+  if (!darf(rolle, "org.edit")) return behalten();
   if (neu === null || neu === undefined) { delete e.jugendschutz; return { mandant: { ...neuM, einstellungen: e } }; }
   if (typeof neu !== "object" || Array.isArray(neu)
     || Object.keys(neu).some((k) => !JUGENDSCHUTZ_FELDER.includes(k) && k !== "geaendertAm" && k !== "geaendertVon")
@@ -1454,6 +1459,26 @@ function jugendschutzZusammen(altM, neuM, sitzung, rolle) {
   e.jugendschutz = { mehrschichtig: neu.mehrschichtig, geaendertAm: new Date().toISOString(),
     geaendertVon: sitzung.person === undefined ? null : sitzung.person };
   return { mandant: { ...neuM, einstellungen: e } };
+}
+
+/**
+ * N-08 b (W209): Betriebsprotokoll-Zeilen für eine Änderung von `jugendschutz.mehrschichtig` — nur der Wert und die Richtung,
+ * ohne Person (wer, steht im Protokollkopf und am Datensatz). Fehlend zählt als „aus“; eine unveränderte Einstellung ergibt nichts.
+ * Gilt für jeden Schreibweg, der den Vergleich alt/neu hat (PUT /api/bestand Voll und Teil, Betreiber, Wiederherstellung).
+ * @param {any} altB gespeicherter Bestand @param {any} neuB zu schreibender Bestand @returns {string[]}
+ */
+export function jugendschutzProtokollZeilen(altB, neuB) {
+  const betriebe = (b) => (b && Array.isArray(b.mandanten) ? b.mandanten : []).filter((x) => x && typeof x === "object");
+  const wertVon = (m) => !!(m && m.einstellungen && typeof m.einstellungen === "object" && m.einstellungen.jugendschutz
+    && typeof m.einstellungen.jugendschutz === "object" && m.einstellungen.jugendschutz.mehrschichtig === true);
+  const alt = new Map(betriebe(altB).map((m) => [m.id, m]));
+  const zeilen = [];
+  for (const m of betriebe(neuB)) {
+    const a = alt.get(m.id);
+    if (!a) continue;
+    if (wertVon(a) !== wertVon(m)) zeilen.push(`Jugendschutz mehrschichtig: ${wertVon(m) ? "an" : "aus"} (Betrieb ${String(m.id).slice(0, 40)})`);
+  }
+  return zeilen;
 }
 
 /* Planfreigabe als Pflicht (WP-23): `einstellungen.planFreigabePflicht`.
@@ -2038,7 +2063,7 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       geschickt = resturlaubEinstellungZusammen(ort.betrieb, geschickt, sitzung, darf(rolle, "org.edit"));
       /* Ortsangaben der Dienstarten und Einsatzorte: Wann/Wer vom Server (WP-20, M1). */
       geschickt = ortAngabenZusammen(ort.betrieb, geschickt, sitzung);
-      /* Jugendarbeitsschutz „mehrschichtig" (Nachprüfung WP-11): nur org.edit. */
+      /* Jugendarbeitsschutz „mehrschichtig" (Nachprüfung WP-11, N-08 b): nur org.edit; die Planung ändert nichts. */
       const jugend = jugendschutzZusammen(ort.betrieb, geschickt, sitzung, rolle);
       if (jugend.grund) return { verweigert: jugend.grund };
       geschickt = jugend.mandant;

@@ -480,7 +480,7 @@ E-21i (Freigabe Intelligence-Block), E-15 (Code-Rotation Z1–Z7), dazu die übr
 - Einwilligung/Genehmigung nach MuSchG an der Person erfassbar.
 - Planung darf die Einrichtung bearbeiten (Dienstarten, Zeiten, Mindestbesetzung, Vorlagen).
 - Lange Dienste (> 10 h) automatisch erlaubt, nur Hinweis.
-- Jugendschutz-Schalter „mehrschichtig“ auch für die Planung.
+- Jugendschutz-Schalter „mehrschichtig“ auch für die Planung. **Geändert 06.12.2026 (Betreiber, N-08 b):** nur noch die Leitung; die Planung sieht und berücksichtigt den Wert, ändert ihn nicht; Änderungen im Betriebsprotokoll (W209).
 - **P0-Blocker WP-16c:** Korrekturrevisionen eines Monatsabschlusses nach bestätigtem Lohnexport (Revision 1 bleibt,
   neue Revision mit Zeitpunkt/Berechtigtem/Grund/Differenz, Korrekturexport, möglichst zweite Freigabe, keine starre Frist).
   Der Schutz in WP-16 ist nur Zwischenlösung; WP-16 ist erst mit WP-16c abnahmefähig. Externe Prüfung: E-29.
