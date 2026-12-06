@@ -85,6 +85,10 @@ export function aktionenStammdaten(k) {
       setzeJugendMehrschichtig: (an) => mUpd((m) => ({ ...m,
         einstellungen: { ...(m.einstellungen || {}), jugendschutz: { mehrschichtig: !!an } } }),
         an ? "Als mehrschichtiger Betrieb hinterlegt" : "Nicht mehr als mehrschichtiger Betrieb hinterlegt"),
+      /* W214 (N-09): Art der Vertretung — nur org.edit (Leitung) und nur mit Schalter; Wann/Wer setzt der Server. null entfernt. */
+      setzeVertretungArt: (art) => mUpd((m) => ({ ...m,
+        einstellungen: { ...(m.einstellungen || {}), vertretungArt: art ? { art } : null } }),
+        art ? "Art der Vertretung festgelegt" : "Art der Vertretung entfernt"),
       loescheStandort: (id) => mUpd((m) => {
         const n = m.einheiten.filter((e) => e.standortId === id).length;
         if (n) { melde(`Dem Standort sind noch ${n} Einheiten zugeordnet.`); return m; }

@@ -32,3 +32,11 @@ gleichgesetzt**: Betriebsrat (Betriebsverfassungsgesetz), Personalrat (Personalv
 ## Nächste Schritte (Betreiber / Rechtsprüfung)
 - Rechtsprüfung je Art (Betriebsrat, Personalrat, Mitarbeitervertretung) mit den passenden Normen; erst danach Wortlaute in der Oberfläche umstellen.
 - Betriebseinstellung „Art der Vertretung“ (Datenmodell) als eigenes Paket; die gepinnten Oberflächendateien ziehen dabei Nachträge nach.
+
+## W214: Betriebseinstellung „Art der Vertretung“ (dunkel)
+Schalter `CENTRIC_VERTRETUNG_ART` (Vorgabe aus). Die Leitung (`org.edit`) legt `einstellungen.vertretungArt` fest (Betriebsrat, Personalrat, Mitarbeitervertretung); die Texte der
+Anwendung folgen über `rollenName`/`vertretungText` (`src/lib/rollen.js`), ohne Festlegung und ohne Nachweis neutral „Arbeitnehmer-/Mitarbeitervertretung“. Reihenfolge: eigener
+Rollenname, Einstellung, Nachweis (`mitbestimmungsnachweis.vertretung`), neutral. Schalter aus: Antwort, Texte und Rechte byte-gleich, eine gespeicherte Einstellung wird weder
+ausgegeben noch geändert. Nur Anzeige: Kennung `betriebsrat`, Rechte und Preis bleiben. **Die Normzitate der Fachtexte bleiben „fachlich zu prüfen“; es werden keine Rechtsordnungen
+gleichgesetzt und keine Rechtsentscheidung getroffen.** Karte: `src/app/vertretung-art.jsx` (bewusst außerhalb der inventarisierten Ordner); Mount in `src/App.jsx` über
+`pruefungen/w214-nachtrag.mjs`. Protokoll: Ausgang `vertretung-art` (nur die Art; wer, steht im Kopf). Tests: `w214-vertretung-art*.test.js`.

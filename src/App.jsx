@@ -224,6 +224,7 @@ import { Hilfe } from "./ansichten/hilfe.jsx";
 import { OfflineSchalter } from "./ansichten/offline-schalter.jsx";
 import { Adressaenderungen } from "./ansichten/adressaenderungen.jsx";
 import { JugendschutzSchalter } from "./ansichten/jugendschutz-schalter.jsx";
+import { VertretungArt } from "./app/vertretung-art.jsx";
 import { GeoSchalter } from "./ansichten/geo-schalter.jsx";
 import { darf } from "./lib/berechtigung.js";
 import { ROLLEN, rolle, mehrzahl, ROLLEN_VORGABE, rollenName, vertretungText, RECHTE_GRUPPEN, ALLE_RECHTE, FESTE_RECHTE, rechteDerRolle } from "./lib/rollen.js";
@@ -738,6 +739,9 @@ function Betrieb({ sitz, akt }) {
       <PlanFreigabeSchalter sitz={sitz} akt={akt} />
 
       <JugendschutzSchalter sitz={sitz} akt={akt} />
+
+      {/* W214 (N-09): Art der Vertretung — nur mit Kennzeichen vom Server, Festlegen nur die Leitung. */}
+      <VertretungArt sitz={sitz} akt={akt} />
 
       {/* WP-19.0: Branchenmodule — Einschalten nur mit org.edit, Wann/Wer und Prüfung beim Server. */}
       <BranchenModule sitz={sitz} akt={akt} darf={(r) => darf(sitz, r)}
