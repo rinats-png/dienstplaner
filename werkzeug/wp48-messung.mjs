@@ -53,7 +53,9 @@ import { createHash, randomBytes } from "node:crypto";
 
 export const RUMPF_MAX = 6 * 1024 * 1024;   // wie server/funktionen/daten.mjs
 const HEUTE = "2026-11-03";
-const LAUFEND = HEUTE.slice(0, 7);
+export const LAUFEND = HEUTE.slice(0, 7);
+/** Vorgabe-Startwert des Zufallsgenerators von bestandErzeugen (unverändert seit W122). */
+export const SEED_VORGABE = 0x9e3779b9;
 
 /* ---------------------------------------------------------------- Kalender */
 const monatPlus = (monat, n) => {
@@ -99,8 +101,9 @@ function person(i, einheitId) {
  * Synthetischer Bestand: ein Raum, ein Betrieb, n Personen, Monatsdaten für `monate`.
  * @param {number} n
  * @param {string[]} monate
+ * @param {number} [seed]  Startwert des Zufallsgenerators (W217: fest, damit jeder Lauf denselben Bestand erzeugt)
  */
-export function bestandErzeugen(n, monate) {
+export function bestandErzeugen(n, monate, seed = SEED_VORGABE) {
   const einheiten = Array.from({ length: 8 }, (_, i) => ({ id: `e${i + 1}`, name: `Wohnbereich ${i + 1}`, kurz: `W${i + 1}` }));
   const mindest = { mo_do: 3, fr: 3, sa: 2, so: 2 };
   const dienstarten = Object.entries(DIENSTE).map(([id, z]) => ({ id, name: `Dienst ${id}`, kurz: id, ...z, pause: 30,
@@ -123,7 +126,7 @@ export function bestandErzeugen(n, monate) {
   /* Abwesenheiten (Kern, wächst nur mäßig): je Person zwei Urlaubsblöcke im Jahr. */
   for (const p of personen) for (const monat of monate.filter((_, k) => k % 6 === 2))
     m.abwesenheiten.push({ id: `a-${p.id}-${monat}`, personId: p.id, art: "urlaub", von: `${monat}-10`, bis: `${monat}-16`, notiz: "" });
-  let z = 0x9e3779b9;
+  let z = seed >>> 0;
   const zufall = () => { z = (z * 1664525 + 1013904223) >>> 0; return z / 2 ** 32; };
   for (const monat of monate) for (const d of tageDes(monat)) {
     const vergangen = d < HEUTE;
