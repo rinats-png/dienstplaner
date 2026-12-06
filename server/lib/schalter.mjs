@@ -165,6 +165,18 @@ export { jugendfreizeitAn } from "./jarbschg13.mjs";
 export const regelregisterSchreibenAn = () => process.env.CENTRIC_REGELREGISTER_SCHREIBEN === "true";
 
 /* --------------------------------------------------------------------------
+   KLÄRUNGSBERICHT FÜR DIE LOHNBUCHHALTUNG (W212, N-05 a) — Vorgabe AUS
+
+   CENTRIC_KLAERUNGSBERICHT  Öffnet GET /api/klaerungsbericht?monat=JJJJ-MM (lib/klaerungsbericht.mjs): ein eigener, datensparsamer
+                 Bericht der ungeklärten Fälle in eigener Sache (F12 Variante C), dem Exportstand des Monats zugeordnet (Revision,
+                 Abdruck, Hash). Nur lesend; nur Personen, die den Lohnexport freigeben dürfen (freigabeBerechtigte, wie die
+                 bestehende Lohnfreigabe — keine neuen Rechte); nur der eigene Betrieb. Das DATEV-Exportformat bleibt unverändert.
+                 Aus: 404.
+   Nur genau `true` schaltet ein.
+   -------------------------------------------------------------------------- */
+export const klaerungsberichtAn = () => process.env.CENTRIC_KLAERUNGSBERICHT === "true";
+
+/* --------------------------------------------------------------------------
    PLAN-NACHTRAG (F31 b, W189, lib/plan-nachtrag.mjs) — Vorgabe AUS
 
    CENTRIC_PLAN_NACHTRAG  Vergangene Abweichungen (vor gestern) ändern sich über
