@@ -118,6 +118,34 @@ externe Modellaufrufe die technischen Grenzen prüfen; (5) synthetische CENTRIC-
 ausreichend freigegebenem Kontingent; (7) objektive Auswertung; (8) bei Mehrwert selektive Integration der zulässigen Komponenten; (9) optimierte Skills zur
 unabhängigen Prüfung und Betreiberfreigabe; (10) Ergebnis im regulären Bericht. Die Fertigstellung von CENTRIC hat Vorrang.
 
+### Ergänzung 06.12.2026: Code Mode und programmatische Werkzeugaufrufe (nur vorgemerkt, nichts installiert)
+
+Quellen (Betreiber 06.12.2026): `blog.cloudflare.com/code-mode-mcp/`, `github.com/cloudflare/mcp`, `github.com/cloudflare/agents` (insbesondere `packages/codemode`).
+Zusätzlich die nativen Anthropic-Verfahren: Tool Search, Programmatic Tool Calling, Prompt Caching, Context Editing. **Jetzt ausschließlich vorgemerkt.** E-8 und W204 haben Vorrang;
+keine Installation, keine Unterbrechung der laufenden Arbeit. Prüfung erst nach dem Kontingentreset (Di 08.12.2026 13:00 MEZ), isoliert, unter dieser Roadmap.
+
+**Ziel:** tatsächlichen Tokenverbrauch bei Werkzeugaufrufen, Repository-Abfragen, GitHub- und Testauswertungen und der Koordination mehrerer Kontexte senken.
+
+**Prüfauftrag (Reihenfolge):**
+1. Welche nativen Verfahren zur Kontextreduzierung unterstützt die installierte Claude-Code-Version bereits, und welche nutzt sie tatsächlich (Befund aus Version, Einstellungen und Messung, nicht aus Dokumentation allein).
+2. Verbrauchsaufteilung ermitteln: Werkzeugdefinitionen, Werkzeugergebnisse, wiederholte Abfragen, eigentliche Entwicklungsarbeit.
+3. Cloudflare Code Mode auf eigenständigen Nutzen und Überschneidung mit Context Mode, RTK, Serena, Graphify und CodeGraph prüfen.
+4. Prüfen, ob geeignete Komponenten vollständig lokal und isoliert auf dem Lenovo (WSL2) laufen können.
+5. Abhängigkeiten von Cloudflare Workers, Dynamic Worker Loader und weiteren externen Diensten ausdrücklich feststellen.
+6. Native Claude-Code-Verfahren und vorhandene CLI-Werkzeuge haben Vorrang vor zusätzlicher Infrastruktur bei vergleichbarem Nutzen. Keine eigene umfangreiche Agentenplattform.
+
+**Vergleichsfälle (identische Aufgaben, bisherige Arbeitsweise gegen das jeweils geeignete Verfahren):** Auswertung mehrerer Pull Requests; umfangreiche CI-Ergebnisse; große Testprotokolle;
+Abgleich von Arbeitspaketen und Betreiberentscheidungen; Kombination mehrerer lesender Werkzeugoperationen; regulärer Fortschrittsbericht.
+Erfasst werden: Tokenverbrauch, Cache-Verbrauch, Modellaufrufe, Dauer, tatsächliche Kosten, Vollständigkeit, Fehlerquote.
+
+**Einordnung der Zahl:** Die von Cloudflare genannte Einsparung von 99,9 % betrifft die Werkzeugdefinitionen der Cloudflare-API und wird **nicht** als Gesamtersparnis für CENTRIC übernommen.
+
+**Sicherheitsgrenzen:** keine Produktionsdaten, Beschäftigtendaten, Zugangsdaten oder Geheimnisse an zusätzliche externe Dienste; keine unkontrollierte Ausführung modellgenerierten Codes (nur isoliert, ohne Netz, ohne Zugriff auf
+Zugangsdaten); keine zusätzlichen Schreibrechte, keine Umgehung von Freigaben, keine Änderung der produktiven Runtime, keine Migration zu Cloudflare; API-Budgetgrenzen bleiben verbindlich;
+strikte Trennung von Kordant, Shotloom, Idea-to-App und anderen Eigenprojekten. Übernahme dauerhaft nur bei nachgewiesenem zusätzlichem Nutzen und mit Betreiberfreigabe.
+
+**Langfristig zu bewerten (nicht jetzt):** Nutzen für das Vertriebsdashboard (Phase 4), die Kundenbetreuung und CENTRIC Intelligence.
+
 ## Phase 3 – Vorbereitung der CENTRIC-Markteinführung
 
 Werkzeuge:
