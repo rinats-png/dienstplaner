@@ -146,6 +146,36 @@ strikte Trennung von Kordant, Shotloom, Idea-to-App und anderen Eigenprojekten. 
 
 **Langfristig zu bewerten (nicht jetzt):** Nutzen für das Vertriebsdashboard (Phase 4), die Kundenbetreuung und CENTRIC Intelligence.
 
+#### Ergebnis der vorgezogenen nativen Prüfung (06.12.2026, begrenzt auf 20 Minuten, ohne Modellaufrufe zu Testzwecken, ohne Installation)
+
+Betreiberauftrag 06.12. abends: native Verfahren und vorhandene lokale Werkzeuge jetzt prüfen und, wo reversibel, kostenfrei und ohne Funktionsverlust, projektlokal nutzen. Cloudflare Code Mode SDK, neue MCP-Server,
+Agenteninfrastruktur, Benchmarks, Spec Kit und SkillOpt bleiben zurückgestellt (nach E-8 bzw. Reset).
+
+**Grundlage (gemessen, Sitzungsprotokoll der Koordinatorsitzung, nur Zähler, keine Inhalte):** 4 013 Modellaufrufe; Eingang je Aufruf im Mittel rund 282 000 Tokens, davon **98,7 % Cache-Lesezugriffe**
+(1,13 Mrd. gelesen, 15,0 Mio. neu geschrieben, 10 114 ungecacht); Ausgabe 2,83 Mio.; 4 589 Werkzeugergebnisse mit zusammen rund 8,0 Mio. Zeichen (grob 2 Mio. Tokens, 21 Ergebnisse über 20 000 Zeichen).
+Werkzeugnutzung: 879 Bash, 156 SendMessage, 33 Read.
+
+| Verfahren | Installierte Version Claude Code 2.1.335 | Stand | Bewertung |
+|---|---|---|---|
+| Prompt Caching | von Claude Code selbst gesteuert (Sitzung mit 1-Stunden-Gültigkeit) | **aktiv, belegt** (98,7 % Lesezugriffe) | nichts zu tun; Im API-Modus (`centric-api`) derselbe Client, Wirkung dort **nicht gemessen** (unbekannt) |
+| Tool Search (bedarfsgerechtes Laden) | die Sitzung führt Werkzeuge verzögert (Namenliste, Schema erst per `ToolSearch`) | **aktiv, belegt** | keine Einstellung nötig. Die Namenliste der verbundenen claude.ai-Dienste (Konten-Ebene) steht trotzdem in jeder Anfrage; ihr Tokenanteil ist **nicht gemessen** (unbekannt, ein Teil des Grundkontexts) |
+| Context Editing (Entfernen alter Werkzeugergebnisse) | Dokumentation: API-Funktion; in Claude Code kein Schalter gefunden | **Verfügbarkeit in Claude Code unbekannt**, nicht aktiviert | nicht erzwingbar; Wirkung wäre klein (siehe unten) |
+| Programmatic Tool Calling | API-Funktion mit Code-Ausführungs-Container | für Claude Code nicht verfügbar; in unserer Architektur (Claude Code, kein eigener API-Agent) **nicht anwendbar** | nicht verfolgen; der Nutzen entsteht bei uns über CLI-Filter (Bash, `jq`, `grep`, Ergebnisdateien) |
+| `/context` | ist ein Benutzerbefehl, in dieser Sitzung vom Agenten nicht aufrufbar | **nicht ausgewertet** | Betreiber kann `/context` im Terminal ausführen und die Aufteilung (Systemanweisung, Werkzeuge, MCP, Skills, Nachrichten) mitteilen |
+
+**Befund (wichtigste Aussage):** Der Verbrauch ist **nicht** von Werkzeugergebnissen getrieben (rund 2 Mio. Tokens über die ganze Sitzung gegenüber 1,13 Mrd. Cache-Lesezugriffen). Er wird von der **Kontextlänge mal Zahl der Aufrufe**
+bestimmt: Jeder Aufruf liest den ganzen Verlauf erneut. Hebel in dieser Reihenfolge: (1) weniger und größere Schritte der Koordinatorsitzung statt vieler kurzer Turns (Zusammenfassen von Abfragen, kein Nachfragen ohne Anlass);
+(2) Arbeit in Worker-Kontexte mit eigenem, kurzem Verlauf auslagern (so schon üblich); (3) frühe, kontrollierte Verdichtung der langen Koordinatorsitzung an einem regulären Übergang. Ob ein Abonnement-Kontingent
+Cache-Lesezugriffe gleich gewichtet wie neue Eingabetokens, ist **unbekannt** (nicht messbar ohne die Statuszeile, siehe STAND).
+
+**Sofort angewandt (keine Konfigurationsänderung):** Verbindliche Arbeitsregel für Koordinator und Worker: umfangreiche GitHub-, CI-, Test- und Protokolldaten **zuerst über vorhandene CLI-Werkzeuge filtern**
+(`gh ... --json ... --jq`, `grep`/`sort -u`, Ergebnisdatei plus gezielter Auszug, wie beim Volllauf), niemals Rohdaten in den Kontext laden. Fehler, Warnungen und Sicherheitsbefunde dürfen dabei nie herausgefiltert werden:
+Filter müssen `FAIL`, `error`, `warning`, nicht bestandene Prüfungen und Abbrüche immer durchlassen und die Zahl der übersprungenen Zeilen nennen. Die vorhandene Kette (RTK, Context Mode, Serena, Graphify, Repomix) bleibt unverändert;
+überschneidende Funktionen werden erst in der Werkzeugprüfung nach E-8 gegeneinander gemessen.
+
+**Nicht geändert, weil Bedingung nicht erfüllt:** keine Einstellung in `.claude/settings.local.json` oder global, weil kein Schalter mit belegtem Nutzen und ohne Funktionsverlust vorlag (Tool Search und Caching sind bereits aktiv).
+Ein Abschalten einzelner claude.ai-Dienste würde die Konten-Ebene betreffen (global) und braucht eine Betreiberentscheidung; Nutzen unbekannt (siehe Tool-Search-Zeile).
+
 ## Phase 3 – Vorbereitung der CENTRIC-Markteinführung
 
 Werkzeuge:
