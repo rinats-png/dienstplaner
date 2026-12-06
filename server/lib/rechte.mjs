@@ -35,7 +35,7 @@ import { EINWILLIGUNG_ARTEN } from "./schutzpruefung.mjs";
 import { branchenmoduleZusammen, moduleinstellungenVerwerfen } from "./branchenmodule.mjs";
 import { kiSteuerungZusammen, kiSteuerungVerwerfen, kiPauseDurchBetriebsrat, betriebsratKontenSperre } from "./ki-steuerung.mjs";
 import { kiBetriebsratPauseAn, zweiteFreigabeAn, lohnStandardJetzt, ausnahmeGesetzlichAn, lohnfreigabePersonAn, lohnartenEditorAn,
-  modulBerichtigungAn, tarifwechselAn, planNachtragAn } from "./schalter.mjs";
+  modulBerichtigungAn, tarifwechselAn, planNachtragAn, vertretungArtAn } from "./schalter.mjs";
 /* W81 F9: Berichtigung nach Art. 16 als Nachtrag (dunkel, modul-berichtigung.mjs). */
 import { bestandMitBerichtigungen, berichtigungenSicht, berichtigungAusGespeichert, berichtigungenBereinigen, BERICHTIGUNG_FELD,
   berichtigungenUeberholtDurch, berichtigungenUeberholtSetzen }
@@ -761,7 +761,24 @@ export function bestandFuerRolle(bestand, sitzung) {
   /* Unbekannte Rolle: mitB ist null (fail-closed) — darf() wird dann nicht gefragt. */
   const aus = !mitB || typeof mitB !== "object" || (sitzung && sitzungsRolleBekannt(sitzung.rolle)
     && (darf(sitzung.rolle, "org.edit") || darf(sitzung.rolle, "pattern.edit"))) ? mitB : archivVerlaufOhne(mitB);
-  return aus && typeof aus === "object" && !Array.isArray(aus) ? { ...aus, session: null } : aus;
+  return aus && typeof aus === "object" && !Array.isArray(aus) ? vertretungArtSicht({ ...aus, session: null }, sitzung) : aus;
+}
+
+/**
+ * W214 (N-09): Art der Vertretung in der Antwort jeder Betriebsrolle. Mit CENTRIC_VERTRETUNG_ART trägt der eigene Betrieb das Kennzeichen
+ * `sichtVertretungArt` (nur Antwort, nie gespeichert); ohne den Schalter geht die gespeicherte Einstellung nicht hinaus — Antwort und Texte
+ * bleiben byte-gleich zu vor W214. Der Betreiber (nur Zahlen) bleibt unberührt.
+ */
+function vertretungArtSicht(aus, sitzung) {
+  if (!sitzung || sitzung.rolle === "betreiber" || !Array.isArray(aus.mandanten)) return aus;
+  const mandanten = aus.mandanten.map((m) => {
+    if (!m || typeof m !== "object") return m;
+    if (vertretungArtAn()) return { ...m, sichtVertretungArt: true };
+    if (!m.einstellungen || typeof m.einstellungen !== "object" || !("vertretungArt" in m.einstellungen)) return m;
+    const { vertretungArt: _v, ...rest } = m.einstellungen; // eslint-disable-line no-unused-vars
+    return { ...m, einstellungen: rest };
+  });
+  return { ...aus, mandanten };
 }
 
 /** W81 F9: Die Liste der Nachträge am eigenen Betrieb — die Leitung (org.edit) mit Original und Berichtigung, die übrigen
@@ -1492,6 +1509,56 @@ export function jugendschutzProtokollZeilen(altB, neuB) {
   return zeilen;
 }
 
+/* W214 (N-09): Art der Vertretung — `einstellungen.vertretungArt` = { art, geaendertAm, geaendertVon }, art: betriebsrat | personalrat | mav.
+   Nur mit CENTRIC_VERTRETUNG_ART und nur durch die Leitung (org.edit); für alle anderen und bei aus bleibt der gespeicherte Wert.
+   null entfernt (dann heißt die Vertretung neutral). Wann und von wem, setzt der Server. Ändert nur die Anzeige, keine Rechte. */
+export const VERTRETUNG_ARTEN = Object.freeze(["betriebsrat", "personalrat", "mav"]);
+function vertretungArtZusammen(altM, neuM, sitzung, rolle) {
+  if (!neuM || typeof neuM !== "object" || !neuM.einstellungen || typeof neuM.einstellungen !== "object") return { mandant: neuM };
+  const altE = altM && altM.einstellungen && typeof altM.einstellungen === "object" ? altM.einstellungen : {};
+  const e = { ...neuM.einstellungen };
+  const alt = altE.vertretungArt && typeof altE.vertretungArt === "object" ? altE.vertretungArt : null;
+  const neu = Object.prototype.hasOwnProperty.call(e, "vertretungArt") ? e.vertretungArt : alt;
+  const behalten = () => {
+    if (alt) e.vertretungArt = alt; else delete e.vertretungArt;
+    return { mandant: { ...neuM, einstellungen: e } };
+  };
+  if (neu === alt || gleich(neu, alt)) return behalten();
+  if (!vertretungArtAn() || !darf(rolle, "org.edit")) return behalten();
+  if (neu === null || neu === undefined) { delete e.vertretungArt; return { mandant: { ...neuM, einstellungen: e } }; }
+  if (typeof neu !== "object" || Array.isArray(neu)
+    || Object.keys(neu).some((k) => k !== "art" && k !== "geaendertAm" && k !== "geaendertVon")
+    || !VERTRETUNG_ARTEN.includes(neu.art))
+    return { grund: "Art der Vertretung: erwartet wird { art: betriebsrat, personalrat oder mav }." };
+  if (alt && alt.art === neu.art) return behalten();
+  e.vertretungArt = { art: neu.art, geaendertAm: new Date().toISOString(), geaendertVon: sitzung.person === undefined ? null : sitzung.person };
+  return { mandant: { ...neuM, einstellungen: e } };
+}
+
+/** W214: Ein NEUER Betrieb bringt keine Art der Vertretung mit (auch nicht mit Herkunft); die Leitung legt sie später fest. @param {any} m */
+export function vertretungArtVerwerfen(m) {
+  if (!m || typeof m !== "object" || !m.einstellungen || typeof m.einstellungen !== "object" || !("vertretungArt" in m.einstellungen)) return m;
+  const { vertretungArt: _v, ...rest } = m.einstellungen; // eslint-disable-line no-unused-vars
+  return { ...m, einstellungen: rest };
+}
+
+/**
+ * W214: Betriebsprotokoll-Zeilen für eine Änderung der Art der Vertretung — nur die Art (ohne Person; wer, steht im Protokollkopf).
+ * @param {any} altB @param {any} neuB @returns {string[]}
+ */
+export function vertretungArtProtokollZeilen(altB, neuB) {
+  const betriebe = (b) => (b && Array.isArray(b.mandanten) ? b.mandanten : []).filter((x) => x && typeof x === "object");
+  const artVon = (m) => (m && m.einstellungen && typeof m.einstellungen === "object" && m.einstellungen.vertretungArt
+    && typeof m.einstellungen.vertretungArt === "object" && VERTRETUNG_ARTEN.includes(m.einstellungen.vertretungArt.art) ? m.einstellungen.vertretungArt.art : "keine");
+  const alt = new Map(betriebe(altB).map((m) => [m.id, m]));
+  const zeilen = [];
+  for (const m of betriebe(neuB)) {
+    const a = alt.get(m.id);
+    if (a && artVon(a) !== artVon(m)) zeilen.push(`Art der Vertretung: ${artVon(m)} (Betrieb ${String(m.id).slice(0, 40)})`);
+  }
+  return zeilen;
+}
+
 /* Planfreigabe als Pflicht (WP-23): `einstellungen.planFreigabePflicht`.
    Eingeschaltet (oder mit mindestens einer Freigabe) sehen Beschäftigte die
    Einteilungen eines nicht freigegebenen Monats nicht (planfreigabe.mjs,
@@ -1821,8 +1888,8 @@ export function abgeleiteteEntfernen(uebermittelt) {
        gelöscht ohne Wirkung — sie entsteht beim Lesen allein aus den offenen Fällen. */
     /* Ebenso der Hinweis „Fest eingeplant“ der Beschäftigten (WP-I7 Teil 7, sicht.mjs festEingeplantEigene): nie gespeichert. */
     /* Ebenso der Geltungsbereich des Betriebsrats ohne Personenbindung (F26/W171, sicht.mjs brGeltung). */
-    if (!m || typeof m !== "object" || (!("sichtIstDaten" in m) && !("auswertungBetriebsrat" in m) && !("klaerung" in m) && !("festEingeplant" in m) && !("sichtGeltung" in m) && !("sichtStandard" in m))) return m;
-    const { sichtIstDaten, auswertungBetriebsrat, klaerung, festEingeplant, sichtGeltung, sichtStandard, ...rest } = m; // eslint-disable-line no-unused-vars
+    if (!m || typeof m !== "object" || (!("sichtIstDaten" in m) && !("auswertungBetriebsrat" in m) && !("klaerung" in m) && !("festEingeplant" in m) && !("sichtGeltung" in m) && !("sichtStandard" in m) && !("sichtVertretungArt" in m))) return m;
+    const { sichtIstDaten, auswertungBetriebsrat, klaerung, festEingeplant, sichtGeltung, sichtStandard, sichtVertretungArt, ...rest } = m; // eslint-disable-line no-unused-vars
     return rest;
   };
   /* F23 (d), W179 Korrektur X: Der Vermerk der Sperrmenge eines Löschlaufs (aufbewahrung.zuletztGesperrt) setzt nur der
@@ -2078,6 +2145,10 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       const jugend = jugendschutzZusammen(ort.betrieb, geschickt, sitzung, rolle);
       if (jugend.grund) return { verweigert: jugend.grund };
       geschickt = jugend.mandant;
+      /* W214 (N-09): Art der Vertretung — nur mit CENTRIC_VERTRETUNG_ART und nur org.edit; sonst bleibt der gespeicherte Wert. */
+      const vArt = vertretungArtZusammen(ort.betrieb, geschickt, sitzung, rolle);
+      if (vArt.grund) return { verweigert: vArt.grund };
+      geschickt = vArt.mandant;
       /* Planfreigabe als Pflicht (WP-23): nur org.edit; Form und Wann/Wer vom Server. */
       const freigabe = planFreigabeZusammen(ort.betrieb, geschickt, sitzung, rolle);
       if (freigabe.grund) return { verweigert: freigabe.grund };
@@ -2328,7 +2399,7 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
            Modulprotokoll entstehen nur über branchenmoduleZusammen (G2/G6, WP-19.0 Nachtrag). */
         if (!alt) {
           /* Interne Vorgaben (WP-I4) ebenso: nur über vorgabenZusammen (org.edit), nie mit dem neuen Betrieb. */
-          const neuerBetrieb = { ...jugendschutzVerwerfen(moduleinstellungenVerwerfen(geschickt)) };   // W209 G2
+          const neuerBetrieb = { ...vertretungArtVerwerfen(jugendschutzVerwerfen(moduleinstellungenVerwerfen(geschickt))) };   // W209 G2
           delete neuerBetrieb.vorgaben;
           /* Anheftungen (WP-I7 Teil 6) ebenso: nur über anheftenZusammen. */
           delete neuerBetrieb.angeheftet;

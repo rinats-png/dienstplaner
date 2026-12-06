@@ -564,4 +564,9 @@ export const vertretungAggregiertAn = () => process.env.CENTRIC_VERTRETUNG_AGGRE
    Erlaubt der Kundenleitung, die Zuständigkeit eines Betriebsratszugangs ohne Person VOR der Aktivierung der serverseitigen Begrenzung
    (CENTRIC_BR_GELTUNG_SERVER) festzulegen (`zustaendigkeitVorbereitet` am Zugang) und zeigt die Inventur. Ändert keine wirksamen Rechte:
    die Anmeldung und die Sicht lesen das Feld nicht; die Begrenzung öffnet er nicht. Einschalten erst nach E-8. */
+/* W214 (N-09, Betreiberentscheidung 06.12.2026): Betriebseinstellung „Art der Vertretung“ (Betriebsrat, Personalrat, Mitarbeitervertretung)
+   und die danach benannten Texte der Anwendung. Nur genau "true"; Vorgabe aus: Texte und Rechte bleiben byte-gleich, eine gespeicherte
+   Einstellung wird weder ausgegeben noch geändert. Nur die Anzeige; Kennung, Rechte und Preis bleiben. Einschalten erst nach E-8. */
+export const vertretungArtAn = () => process.env.CENTRIC_VERTRETUNG_ART === "true";
+
 export const brZustaendigkeitVorbereitungAn = () => process.env.CENTRIC_BR_ZUSTAENDIGKEIT_VORBEREITUNG === "true";

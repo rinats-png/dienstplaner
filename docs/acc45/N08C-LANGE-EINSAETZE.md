@@ -67,3 +67,80 @@ Auskunftsgrenzen).
 2. Wer ist „unabhängige berechtigte Leitung“ im Ein-Personen-Betrieb (bisher nur die Betreiberfreigabe, W78 F4)?
 3. Braucht die Angabe der Person (Selbstauskunft) eine Bestätigung, bevor sie zählt? (offene Fachfrage aus W206)
 4. Gesonderte Risikoprüfung vor jeder Änderung an Ist-Zeit, Abschluss oder Export.
+
+---
+
+# Teil B: Architektur- und Risikoprüfung der drei Schritte (W214, 06.12.2026)
+
+**Weiterhin gilt: keine Migration, kein Produktcode für die Erfassung, keine Zeitarchitektur-Änderung.** Dieser Teil prüft nur; Quellen sind die genannten Dateien
+(gelesen, nicht verändert). Normbezüge sind **fachlich zu prüfen**; es werden keine Normen neu zitiert und keine Rechtsordnungen gleichgesetzt.
+
+## 9. Betroffene Stellen im Gesamtbild
+- **Ist-Zeit `erfassung`** (Uhrzeit-Paar je `personId|Tag`) wird gelesen oder geprüft in: `zeiterfassung.mjs`, `zeitregeln.mjs`, `gestalt.mjs` (Datumsschlüssel `KALENDERTAG_FELDER`,
+  `erfassungPauseFehler`), `selbstauskunft.mjs`, `korrekturworkflow.mjs`, `korrektur-klaerungsfrist.mjs`, `klaerungsbericht.mjs`, `monatsabschluss.mjs` (`IST_FELDER`, Abschluss sperrt
+  Änderungen), `isteinfrieren.mjs` (eingefrorenes Ist je Monat), `auskunft.mjs` (`istZeiten`), `istdaten.mjs`, `br-auswertung.mjs`, `sicherungen.mjs`, `planer-auftrag.mjs`,
+  `modul-stempelabschnitt.mjs`, `rechte.mjs`, `daten.mjs`. Dazu die gepinnten Oberflächendateien (u. a. `src/module/dienstzeit.js`, `src/app/aktionen/zeiterfassung.js`,
+  `src/ansichten/selbstauskunft.jsx`, `korrekturantraege.jsx`, `korrekturen.jsx`, `korrekturoffene.jsx`, `ungeplanthinweis.jsx`, `mobil.jsx`, `dienstkarte.jsx`, `datenmitnahme.jsx`).
+- **Stempelintegrität** (`stempelintegritaet.mjs`): Stempel tragen Serverzeitpunkte, Korrekturen hängen an (append-only, `KORREKTUREN_MAX`), `stempelWiderspruch` und `stempelSichern`
+  schützen die Kette, `SELBSTKORREKTUR` sperrt die Korrektur der eigenen Zeit durch dieselbe Person (W78 F4). Jede neue Ist-Zeit-Form darf diese Kette weder umgehen noch aufweichen.
+
+## 10. Schritt 1: Datenmodell (dunkel, ohne Schreibweg)
+Ein **optionales** Feld am Einsatz neben `start`/`ende`: Beginn und Ende als Zeitpunkte mit Datum und Zeitzone (Instants), Pausen als Abschnitte (Beginn, Ende), getrennt von der
+Arbeitszeit. Kein Wert ohne ausdrücklichen Schreibweg; ein Zeitpunkt-Paar ersetzt nie ein Uhrzeit-Paar.
+- **Betroffene Stellen:** Gestaltprüfung (`gestalt.mjs`), Dauer- und Pausenregeln (`zeiterfassung.mjs`, `zeitregeln.mjs`: `bruttoAm`, `uhrDauerAbweichend`, `pauseZuLang`), Rollensicht (`sicht.mjs`),
+  Teilweg (Segmente), Sicherung/Wiederherstellung/Auskunft/Export (Feld mitführen, nicht rechnen), Löschlauf und Aufbewahrung (neues personenbezogenes Feld).
+- **Migrationsrisiko:** gering, solange das Feld optional ist und nichts umgeschrieben wird. Zu prüfen: Ältere Clients und Server, die ein unbekanntes Feld beim Rückschreiben verlieren
+  (Rundreise je Rolle wie `kette-a-rundreise`), und die Stabilität des Monatsabdrucks (`abdruck`) — gehört das Feld in den Abdruck?
+- **Integritätsschutz:** Das Feld ist nur über den Server setzbar (nie vom Client mitgeschickt wirksam, Muster der abgeleiteten Felder); Form und Obergrenze prüft der Server; bestehende
+  Stempel und Korrekturketten bleiben unberührt.
+- **Mitbestimmung:** reine Datenhaltung ohne Nutzung, aber neues personenbezogenes Arbeitszeitfeld: Verarbeitungsverzeichnis, Aufbewahrung und die Unterrichtung der Vertretung gehören
+  vor jede Aktivierung (Zuständigkeit je Art der Vertretung fachlich zu prüfen, siehe `N09-TEXTE-VERTRETUNG.md`).
+- **Rückweg:** Schalter aus: Feld wird nicht gelesen, nicht gerechnet, nicht angezeigt; ein Entfernen bestehender Werte bräuchte ein eigenes, geprüftes Hilfsskript (nicht gebaut).
+- **Test und Abnahme:** reine Validierer (gültig/ungültig: Ende vor Beginn, über der Obergrenze, 23-h- und 25-h-Tag, Pausen außerhalb oder überlappend, Zeitzone), Rundreise je Rolle und Weg,
+  Sicht je Rolle, Sicherung/Wiederherstellung, die Prüffälle L6a–L6g in `w209-n08c-lange-einsaetze.test.js` von `todo` auf aktiv (soweit ohne Schreibweg entscheidbar); Opus-Review.
+
+## 11. Schritt 2: Schreibwege (dunkel) mit unabhängiger Bestätigung
+Die vier Wege (Selbstauskunft `selbstauskunftPruefen`, Korrektur `korrekturAnhaengen`, Antrag `antragStellen`, Genehmigung) nehmen das Feld an. Die **Erfassung hat keine
+Genehmigungshürde**: ein erfasster Einsatz steht sofort als „erfasst, unbestätigt“; die **Bestätigung** erfolgt durch eine unabhängige berechtigte Leitung (nie die Person selbst,
+`SELBSTKORREKTUR` bleibt), ohne automatische Bestätigung der Rechtmäßigkeit.
+- **Betroffene Stellen:** `zeiterfassung.mjs` (Sperre `BEGINN_GLEICH_ENDE` und „Ende vor Beginn“), `stempelintegritaet.mjs` (`korrekturAnhaengen`, `zeitumstellungSperre`,
+  `geplant24Stunden`), `korrekturworkflow.mjs` (Antragsdatensatz, Genehmigung), `korrektur-klaerungsfrist.mjs`, `rechte.mjs` (Schreibrechte, Schreibumfang), `daten.mjs`
+  (Protokollzeilen nach dem Speichern), `monatsabschluss.mjs` (Sperre abgeschlossener Monate), gepinnte Masken.
+- **Migrationsrisiko:** keines für Altbestand; Risiko liegt im **Umgehungsweg**: Ein Zeitpunkt-Paar über 24 h darf die 24-h-Sperre nie als gewöhnlicher Ausweg dienen (06:00–05:59-Umweg
+  ist heute geschlossen). Antragsdatensätze brauchen eine Versionierung, damit alte Genehmigungen nicht neu gedeutet werden.
+- **Integritätsschutz (Stempelintegrität):** nur anhängen, nie überschreiben; Wer/Wann setzt der Server; unabhängige Bestätigung mit Rolle und Kennung im Protokoll; keine
+  Selbstbestätigung; Obergrenze der Dauer; Monatsabschluss sperrt weiterhin; Betreiberfreigabe nur dort, wo keine unabhängige Leitung existiert (offene Entscheidung 2).
+- **Mitbestimmung:** Erfassung und Prüfung von Arbeitszeiten sind mitbestimmungsrelevant (Bezug „§ 87 Abs. 1 Nr. 6 BetrVG“ steht bereits im Bestand, **fachlich zu prüfen**; für Personalrat
+  und Mitarbeitervertretung gilt eigenes Recht). Vor Aktivierung: Information und Beteiligung der Vertretung, Betriebs- oder Dienstvereinbarung, Rechtsprüfung (keine Rechtsentscheidung hier).
+- **Rückweg:** Schalter aus; bereits erfasste Zeitpunkt-Werte bleiben gespeichert, unberührt und ungelesen; Anträge in Bearbeitung werden mit klarer Meldung abgewiesen (zu entscheiden).
+- **Test und Abnahme:** je Weg Rechte-Matrix (wer darf erfassen, wer bestätigen), Umgehungsfälle (L6f), Selbstbestätigung abgewiesen, Zeitumstellungsnächte, Protokollzeilen nur nach Erfolg,
+  Pin-Nachträge mit Rückrechnung, Rundreise; Opus-Review (Rechtepfad) und Betreiberabnahme.
+
+## 12. Schritt 3: Rechenkette (ArbZG, Zuordnung, Abschluss, Lohn, Auskunft, Export)
+- **Betroffene Stellen:** ArbZG-Befunde (Höchstarbeitszeit, Ruhezeit nach dem Einsatz, Sonn- und Feiertag je Kalendertag), Tageszuordnung, `monatsabschluss.mjs` und `isteinfrieren.mjs`
+  (eingefrorenes Ist, Abdruck), Lohnkette (`lohnrechnung.mjs`, `lohnarten.mjs`, Lohnfreigabe), `auskunft.mjs`, Export, `br-auswertung.mjs` (Aggregate mit Mindestgruppe).
+- **Migrationsrisiko: hoch.** Doppelzählung oder Lücke an Tages- und Monatsgrenze, abweichende Lohnwerte, geänderte eingefrorene Monate. Altbestand muss **byte-gleich** rechnen.
+- **Integritätsschutz:** eingefrorene Monate bleiben unverändert; neue Rechnung nur für Einsätze mit Zeitpunkt-Feld; Befunde werden angezeigt, nie unterdrückt; keine automatische Bestätigung.
+- **Mitbestimmung:** wie Schritt 2, zusätzlich Auswirkungen auf Vergütungs- und Zuschlagsberechnung; die Vertretung sieht Aggregate nur mit Mindestgruppe (`N09-RUECKSCHLUSS.md`).
+- **Rückweg:** Schalter aus stellt die alte Rechnung her; zuvor mit Zeitpunkten berechnete, noch nicht abgeschlossene Monate werden neu gerechnet; abgeschlossene bleiben eingefroren.
+- **Test und Abnahme:** Differenzlauf alt gegen neu auf dem Golden-Bestand (ohne Zeitpunkt-Feld byte-gleich), Monats- und Tagesgrenzen, Zeitumstellung, Lohnexport-Prüfsumme, Auskunft/Export,
+  Lastlauf; Opus-Review und Betreiberabnahme mit Echtfall-Probe auf synthetischen Daten.
+
+## 13. Vorschlag: die konservativste Reihenfolge
+Abweichend von Abschnitt 6 (Datenmodell, Schreibwege, Rechenkette) empfohlen: **Datenmodell → Rechenkette im Schattenmodus → Schreibwege.**
+1. **Datenmodell dunkel** (Schritt 1) mit reinen Validierern und aktivierten Prüffällen.
+2. **Rechenkette im Schattenmodus**: Befunde, Zuordnung und Lohn werden für Prüfdaten gerechnet und verglichen, schreiben aber nichts und fließen nirgends ein.
+3. **Schreibwege dunkel** (Schritt 2) erst, wenn die Rechenkette geprüft ist — sonst erzeugten die Schreibwege Daten, auf die Abschluss und Lohn unvorbereitet träfen.
+4. **Rechenkette scharf** (Schritt 3) als eigener Schalter nach Differenzlauf, Beteiligung der Vertretung und Betreiberfreigabe.
+Jeder Schritt hinter eigenem dunklem Schalter, mit Opus-Review; nichts davon ohne Betreiberentscheidung und ohne die Beteiligung der Vertretung.
+
+## 14. Entscheidungen, die der Betreiber treffen muss
+1. Zuordnung eines Einsatzes über zwei Kalendertage: Beginntag oder geteilt am Tageswechsel (Auswirkung auf Abschluss, Lohn, ArbZG je Tag).
+2. Obergrenze der Dauer (z. B. 24, 48, 72 Stunden oder keine) und Behandlung darüber (Sperre oder Befund).
+3. „Unabhängige berechtigte Leitung“ im Ein-Personen-Betrieb: bisher nur die Betreiberfreigabe (W78 F4); gilt das weiter?
+4. Zählt die Angabe der Person (Selbstauskunft) vor der Bestätigung (Status „erfasst, unbestätigt“) in Anzeige, Auskunft und Lohn, oder erst danach?
+5. Pausenmodell: Abschnitte mit Zeitpunkten oder weiterhin eine Summe; Umgang mit Pausen über Mitternacht.
+6. Reihenfolge nach Abschnitt 13 (Schattenmodus vor den Schreibwegen) und der Umfang der Schattenrechnung.
+7. Voraussetzungen vor jeder Aktivierung: Beteiligung der Vertretung je Art, Betriebs- oder Dienstvereinbarung, Verarbeitungsverzeichnis, Aufbewahrungsfrist des neuen Feldes, Rechtsprüfung.
+8. Wer führt die gesonderte Risikoprüfung vor einer Änderung an Ist-Zeit, Abschluss oder Export (Opus plus Betreiber, Prüfstelle)?
+
