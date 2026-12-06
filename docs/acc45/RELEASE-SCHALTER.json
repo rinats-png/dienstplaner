@@ -66,6 +66,10 @@
       "klasse": "schalter-aus",
       "quelle": "server/lib/schalter.mjs (F32, W186: Geltungsbereich des Betriebsrats ohne Person serverseitig, docs/acc45/F32-BR-GELTUNG.md)"
     },
+    "CENTRIC_VERTRETUNG_AGGREGIERT": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs (N-09 a, W211: aggregierte Standardsicht für Auswertungen der Vertretung, Kennzeichen sichtStandard)"
+    },
     "CENTRIC_PLAN_NACHTRAG": {
       "klasse": "schalter-aus",
       "quelle": "server/lib/schalter.mjs (F31 b, W189: Plan-Nachtrag für vergangene Abweichungen, server/lib/plan-nachtrag.mjs)"

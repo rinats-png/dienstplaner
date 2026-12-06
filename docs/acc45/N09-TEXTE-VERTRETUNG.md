@@ -1,0 +1,34 @@
+# N-09 d: Texte zur Arbeitnehmer- und Mitarbeitervertretung (W211 Teil 3)
+
+Stand 06.12.2026. Grundlage: N-09 d der Betreiberentscheidung vom 06.12.2026. Es werden **keine Normzitate neu erfunden** und **keine Rechtsordnungen
+gleichgesetzt**: Betriebsrat (Betriebsverfassungsgesetz), Personalrat (Personalvertretungsrecht von Bund und Ländern) und Mitarbeitervertretung
+(kirchliches Mitarbeitervertretungsrecht, je Kirche eigenes Recht) sind drei verschiedene Ordnungen. Alle Zitate unten sind **fachlich zu prüfen**
+(Rechtsprüfung je Art der Vertretung steht aus; keine Rechtsentscheidung in diesem Paket).
+
+## Regeln für Texte
+1. **Neutral**, wo der Text für jede Vertretung gilt: „Arbeitnehmer-/Mitarbeitervertretung“ (technische Rolle bleibt `betriebsrat`; Rollenname und Rechte ändern sich nicht).
+2. **In der Anwendung die zutreffende Bezeichnung** je Betrieb (Betriebsrat, Personalrat, Mitarbeitervertretung), sobald der Betrieb die Art hinterlegt hat. Die Hinterlegung
+   (Einstellung je Betrieb) ist eine Datenmodellfrage und nicht Teil dieses Pakets; bis dahin bleibt der Wortlaut „Betriebsrat“ mit dem Hinweis „oder die zuständige Vertretung“.
+3. **Normzitate** nur dort, wo sie schon stehen, und mit Prüfmarke „fachlich zu prüfen“. Ein BetrVG-Zitat gilt **nicht** für Personalrat oder Mitarbeitervertretung; für diese
+   steht das jeweilige Recht noch aus.
+4. Neue Zitate in `src/` und `server/lib/` nur zusammen mit einem Eintrag hier (Wächter: `pruefungen/w211-normzitate-register.test.js`).
+
+## Register der vorhandenen Zitate (alle „fachlich zu prüfen“)
+| Datei | Zitat (Gesetz) | Verwendung | Gilt als Vorlage für Personalrat/Mitarbeitervertretung? |
+|---|---|---|---|
+| `src/module/betriebsrat-sicht.js` | § 87 Abs. 1 Nr. 6 BetrVG | Hinweis „mitbestimmungsrelevant“ am Modul | nein, je Art eigene Norm zu prüfen |
+| `src/module/kern.jsx` | § 87 Abs. 1 Nr. 6 BetrVG | dito | nein |
+| `src/module/rotation-pflege.js` | § 99 BetrVG | Kommentar (Rotation, „nicht neu geprüft“) | nein |
+| `src/handbuch-inhalt.js` | § 87 Abs. 1 Nr. 6 BetrVG | Handbuch Wachbuch/Objektbericht | nein |
+| `src/ansichten/vorgaben.jsx` | § 87 Abs. 1 Nr. 2 BetrVG | Hinweis zu internen Vorgaben | nein |
+| `server/lib/branchenmodule.mjs` | § 87 Abs. 1 Nr. 6 BetrVG | Modulbeschreibungen | nein |
+| `server/lib/eintragsfristen.mjs` | § 87 Abs. 1 Nr. 6 BetrVG | Kommentar | nein |
+| `server/lib/intelligence/hilfe/korpus.mjs` | § 87 Abs. 1 Nr. 6 BetrVG | Hilfetext | nein |
+| `server/lib/sicht.mjs` | § 87 BetrVG | Kommentar zu Vorgaben | nein |
+| `server/lib/schalter.mjs` | § 80 BetrVG | Kommentar zur Geltung (F32) | nein |
+| `server/lib/modul-pflegequal.mjs` | § 43b BetrVG | Kommentar (Zitat auf Richtigkeit zu prüfen) | nein |
+| `server/lib/engine/abwesenheitsarten.mjs` | § 37 BetrVG | Abwesenheitsart Betriebsratstätigkeit | nein |
+
+## Nächste Schritte (Betreiber / Rechtsprüfung)
+- Rechtsprüfung je Art (Betriebsrat, Personalrat, Mitarbeitervertretung) mit den passenden Normen; erst danach Wortlaute in der Oberfläche umstellen.
+- Betriebseinstellung „Art der Vertretung“ (Datenmodell) als eigenes Paket; die gepinnten Oberflächendateien ziehen dabei Nachträge nach.

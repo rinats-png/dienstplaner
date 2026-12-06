@@ -31,8 +31,10 @@ import { moduleinstellungenSicht } from "./branchenmodule.mjs";
 import { vorgabenBetriebsratSicht, VORGABEN_BETRIEBSRAT_LESEN } from "./vorgaben.mjs";
 import { kiSteuerungSicht, kiSteuerungSichtVoll } from "./ki-steuerung.mjs";
 /* A-6, Koordinator 03.12.: nur der Wahrheitswert „wirkt die Pause des Betriebsrats“ geht in dessen Sicht (kiSteuerungSicht). */
-import { kiBetriebsratPauseAn, tarifwechselAn, brGeltungServerAn } from "./schalter.mjs";
+import { kiBetriebsratPauseAn, tarifwechselAn, brGeltungServerAn, vertretungAggregiertAn } from "./schalter.mjs";
 import { abschlussStatus } from "./monatsabschluss.mjs";
+import { abschlussEintrag } from "./monatsabschluss-stand.mjs";
+import { RUECKBLICK_TAGE } from "./zeiterfassung.mjs";
 import { istBetriebsSchluessel, istMonatsSchluessel } from "./isteinfrieren.mjs";
 import { anheftungenLesen } from "./engine/anheften.mjs";
 import { postenIdsVon } from "./modul-posten.mjs";
@@ -583,9 +585,12 @@ export const BR_MINDESTGRUPPE = KLEINGRUPPE_K;
 export function bestaetigungenBetriebsrat(w, ctx) {
   const mindest = kleingruppeK(ctx && ctx.betrieb);
   const zaehler = new Map();
+  const schutz = zaehlerDifferenzschutz(ctx);
+  if (!schutz) return [];   // G1 (Opus W211): ohne Betrieb und Tag fail-closed, nie live zählen
   for (const b of liste(w)) {
     if (!b || typeof b !== "object" || typeof b.datum !== "string") continue;
     const monat = b.datum.slice(0, 7);
+    if (!schutz(monat, b.zeit)) continue;
     for (const regel of new Set(liste(b.befunde).filter((x) => x && typeof x === "object").map(regelFuerBetriebsrat))) {
       const stufe = typeof b.stufe === "string" ? b.stufe : null;
       const k = `${monat}|${regel}|${stufe}`;
@@ -594,9 +599,47 @@ export function bestaetigungenBetriebsrat(w, ctx) {
       zaehler.set(k, { monat, regel, stufe, n: ((zaehler.get(k) || {}).n || 0) + zahl });
     }
   }
-  return [...zaehler.values()]
+  const zeilen = [...zaehler.values()]
     .sort((a, b) => a.monat.localeCompare(b.monat) || a.regel.localeCompare(b.regel) || String(a.stufe).localeCompare(String(b.stufe)))
     .map(({ monat, regel, stufe, n }) => ({ monat, regel, stufe, anzahl: n < mindest ? `<${mindest}` : n }));
+  /* Komplementärunterdrückung (W211, N-09 b): Ist in einer Gruppe (Monat, Regel) genau eine Zelle unter k, wird auch die kleinste
+     Zahl der Gruppe verborgen — sonst ließe sich die kleine Zelle aus einer anderswo bekannten Summe der Gruppe zurückrechnen. */
+  const gruppen = new Map();
+  for (const z of zeilen) gruppen.set(`${z.monat}|${z.regel}`, [...(gruppen.get(`${z.monat}|${z.regel}`) || []), z]);
+  for (const g of gruppen.values()) {
+    if (g.filter((z) => typeof z.anzahl === "string").length !== 1) continue;
+    const zahlen = g.filter((z) => typeof z.anzahl === "number").sort((a, b) => a.anzahl - b.anzahl);
+    if (zahlen.length) zahlen[0].anzahl = BR_ZAEHLER_UNTERDRUECKT;
+  }
+  return zeilen;
+}
+
+/** Wert einer Zelle, die als Komplement einer kleinen Zelle verborgen wird (W211). */
+export const BR_ZAEHLER_UNTERDRUECKT = "unterdrückt";
+
+/**
+ * Differenzschutz der Bestätigungszähler (W211, N-09 b/c; Rückschlussprüfung: docs/acc45/N09-RUECKSCHLUSS.md).
+ * Nur im Sichtkontext mit Betrieb UND laufendem Tag (die Sicht setzt beides); sonst null, und der Zähler gibt fail-closed [] aus (G1).
+ * Ein Monat zählt erst, wenn er abschließend ist: abgeschlossen, die Nachbestätigungsfrist (RUECKBLICK_TAGE) nach dem Monatsende
+ * vorbei, und nie wiedergeöffnet oder per Korrekturrevision geändert. Alles andere ergibt keine Zeile, auch keine neue Zelle —
+ * eine Bestätigung ändert die Ausgabe dann nicht (keine Differenz), ohne Zustand und ohne Abfragebudget.
+ * Einträge mit Serverzeit nach dem Fristende zählen nicht mehr (M1): der einmal ausgegebene Wert eines Monats bleibt stehen.
+ * @returns {null | ((monat: string, zeit?: string) => boolean)}
+ */
+function zaehlerDifferenzschutz(ctx) {
+  const tag = ctx && ctx.laufenderTag;
+  if (!ctx || !ctx.betrieb || typeof tag !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(tag)) return null;
+  return (monat, zeit) => {
+    const e = abschlussEintrag(ctx.betrieb, monat);
+    if (!e || e.abgeschlossen !== true) return false;
+    if (liste(e.verlauf).some((x) => x && x.art === "wiederoeffnung") || liste(e.revisionen).length) return false;
+    const [j, mo] = monat.split("-").map(Number);
+    const ende = new Date(Date.UTC(j, mo, 0) + RUECKBLICK_TAGE * 86400000).toISOString().slice(0, 10);
+    /* M1 (Opus W211): Der Server setzt `zeit` an jedem neuen Eintrag, bestehende sind unveränderlich. Ein Eintrag nach dem Fristende
+       zählt nicht — der veröffentlichte Wert ist damit eingefroren. Altbestand ohne `zeit` zählt weiter. */
+    if (typeof zeit === "string" && /^\d{4}-\d{2}-\d{2}/.test(zeit) && zeit.slice(0, 10) > ende) return false;
+    return tag > ende;
+  };
 }
 
 
@@ -891,6 +934,9 @@ export function bestandSicht(bestand, sitzung, eigener) {
        nur in der Antwort (wie sichtIstDaten), ein gespeichertes zählt nie. */
     if (sitzung && sitzung.rolle === "mitarbeiter" && planFreigabeAktiv(eigener))
       aus.mandanten[0].sichtEntwuerfe = { heute: laufenderTag() };
+    /* W211 (N-09 a): Standardsicht der Vertretung — Auswertungen aggregiert, operative Einzelinformationen nach den eingeräumten
+       Rechten. Nur Kennzeichen in der Antwort, nie gespeichert; hinter CENTRIC_VERTRETUNG_AGGREGIERT (Vorgabe aus). */
+    if (sitzung && sitzung.rolle === "betriebsrat" && vertretungAggregiertAn()) aus.mandanten[0].sichtStandard = { auswertung: "aggregiert", operativ: "nach-rechten" };
     /* F26 (W171): Geltungsbereich eines Betriebsratszugangs ohne Personenbindung (brGeltung unten). Nur in der Antwort. */
     if (sitzung && sitzung.rolle === "betriebsrat" && (sitzung.person === null || sitzung.person === undefined || sitzung.person === "")) {
       const geltung = brGeltung(eigener, sitzung);

@@ -21,7 +21,7 @@
 
    Aufruf: npm run pruefung:schutzdaten
    ========================================================================== */
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, afterEach } from "vitest";
 import { bestandFuerRolle } from "../server/lib/rechte.mjs";
 import { bestaetigungenBetriebsrat, SCHUTZ_NEUTRAL } from "../server/lib/sicht.mjs";
 
@@ -84,6 +84,9 @@ describe("Mutterschutz und Schwerbehinderung bei fremden Personen", () => {
 });
 
 describe("Bestätigtes Protokoll für den Betriebsrat", () => {
+  /* W211 (G1): ohne Betrieb und Tag zählt der Zähler nicht (fail-closed); die Zählformate hier laufen für einen abgeschlossenen Monat mit abgelaufener Frist. */
+  const GESCHLOSSEN = { betrieb: { einstellungen: {}, monatsabschluss: { "2026-11": { abgeschlossen: true, verlauf: [{ art: "abschluss" }] } } }, laufenderTag: "2026-12-20" };
+  afterEach(() => { vi.useRealTimers(); });
   const eintrag = (befunde, extra = {}) => ({
     id: "b1", personId: "p1", datum: "2026-11-12", dienstId: "N", aktion: "einsprung", stufe: "recht",
     befunde, regelIds: [], grundArt: "dringend", grund: "Frau P1 ist schwanger, deshalb", ohneGrund: false,
@@ -98,40 +101,40 @@ describe("Bestätigtes Protokoll für den Betriebsrat", () => {
   const sauber = (x) => { const t = JSON.stringify(x); for (const v of VERRAT) expect(t, v).not.toContain(v); };
 
   it("MuSchG wird neutral: keine Regel, keine Fundstelle, kein Text, kein Freitext, keine Person", () => {
-    const b = bestaetigungenBetriebsrat([eintrag([muschg], { regelIds: ["MUSCHG-05"] })]);
+    const b = bestaetigungenBetriebsrat([eintrag([muschg], { regelIds: ["MUSCHG-05"] })], GESCHLOSSEN);
     expect(b).toEqual([{ monat: "2026-11", regel: SCHUTZ_NEUTRAL, stufe: "recht", anzahl: "<5" }]);   // k = 5 seit 2026-11-29 (Betreiberentscheidung P1), vorher 3
     sauber(b);
   });
   it("SGB IX wird neutral", () => {
-    const b = bestaetigungenBetriebsrat([eintrag([sgb], { regelIds: ["SGBIX-207-01"], stufe: "achtung", grund: "" })]);
+    const b = bestaetigungenBetriebsrat([eintrag([sgb], { regelIds: ["SGBIX-207-01"], stufe: "achtung", grund: "" })], GESCHLOSSEN);
     expect(b).toEqual([{ monat: "2026-11", regel: SCHUTZ_NEUTRAL, stufe: "achtung", anzahl: "<5" }]);   // k = 5 seit 2026-11-29 (Betreiberentscheidung P1), vorher 3
     sauber(b);
   });
   it("erhalten bleiben nur Monat, Regel, Stufe und die Anzahl; Tag, Dienst, Aktion, Zeit und Rolle fehlen", () => {
-    const b = bestaetigungenBetriebsrat([eintrag([muschg], { zeit: "2026-11-12T08:00:00Z" })]);
+    const b = bestaetigungenBetriebsrat([eintrag([muschg], { zeit: "2026-11-12T08:00:00Z" })], GESCHLOSSEN);
     expect(Object.keys(b[0]).sort()).toEqual(["anzahl", "monat", "regel", "stufe"]);
   });
   it("in einem Eintrag mit mehreren Befunden wird nur der sensible neutralisiert", () => {
-    const b = bestaetigungenBetriebsrat([eintrag([ruhe, muschg])]);
+    const b = bestaetigungenBetriebsrat([eintrag([ruhe, muschg])], GESCHLOSSEN);
     expect(b.map((x) => x.regel)).toEqual(["ruhezeitBetrieb", SCHUTZ_NEUTRAL].sort());
     sauber(b);
   });
   it("auch der Jugendarbeitsschutz heißt nur „schutz“ (Kette B: Alter ist ein Schutzmerkmal, Commit S1)", () => {
-    const b = bestaetigungenBetriebsrat([eintrag([ruhe, jug], { regelIds: ["AZ-RUHE-01", "JARBSCHG-14"], grund: "Engpass" })]);
+    const b = bestaetigungenBetriebsrat([eintrag([ruhe, jug], { regelIds: ["AZ-RUHE-01", "JARBSCHG-14"], grund: "Engpass" })], GESCHLOSSEN);
     expect(b.map((x) => x.regel).sort()).toEqual(["ruhezeitBetrieb", SCHUTZ_NEUTRAL].sort());
     expect(JSON.stringify(b)).not.toContain("Engpass");                    // kein Freitext
     sauber(b);
   });
   it("auch ältere Einträge ohne regelIds werden an der Quelle erkannt", () => {
-    const b = bestaetigungenBetriebsrat([{ ...eintrag([muschg]), regelIds: undefined }]);
+    const b = bestaetigungenBetriebsrat([{ ...eintrag([muschg]), regelIds: undefined }], GESCHLOSSEN);
     expect(b[0].regel).toBe(SCHUTZ_NEUTRAL);
   });
   it("zwei sensible Regeln in einem Eintrag zählen einmal als „schutz“", () => {
-    const b = bestaetigungenBetriebsrat([eintrag([muschg, sgb], { regelIds: ["MUSCHG-05", "SGBIX-207-01", "AZ-RUHE-01"] })]);
+    const b = bestaetigungenBetriebsrat([eintrag([muschg, sgb], { regelIds: ["MUSCHG-05", "SGBIX-207-01", "AZ-RUHE-01"] })], GESCHLOSSEN);
     expect(b.filter((x) => x.regel === SCHUTZ_NEUTRAL)).toHaveLength(1);
   });
   /* k = 5 seit 2026-11-29 (Betreiberentscheidung P1), vorher 3. */
-  const n = (k, ctx) => bestaetigungenBetriebsrat(Array.from({ length: k }, (_, i) => eintrag([ruhe], { id: `x${i}`, stufe: "achtung" })), ctx);
+  const n = (k, ctx) => bestaetigungenBetriebsrat(Array.from({ length: k }, (_, i) => eintrag([ruhe], { id: `x${i}`, stufe: "achtung" })), ctx ? { ...GESCHLOSSEN, betrieb: { ...GESCHLOSSEN.betrieb, ...ctx.betrieb, einstellungen: { ...ctx.betrieb.einstellungen } , monatsabschluss: GESCHLOSSEN.betrieb.monatsabschluss } } : GESCHLOSSEN);
   it("ab fünf Bestätigungen steht die Zahl, darunter „<5“", () => {
     expect(n(4)).toEqual([{ monat: "2026-11", regel: "ruhezeitBetrieb", stufe: "achtung", anzahl: "<5" }]);
     expect(n(5)).toEqual([{ monat: "2026-11", regel: "ruhezeitBetrieb", stufe: "achtung", anzahl: 5 }]);
@@ -147,6 +150,12 @@ describe("Bestätigtes Protokoll für den Betriebsrat", () => {
   it("Rollenschnitt über die Antwort des Servers: Betriebsrat Zählwerte, Planung detailliert, Beschäftigte ohne Protokoll", () => {
     const e = eintrag([muschg], { regelIds: ["MUSCHG-05"] });
     const b = bestand({ bestaetigungen: [e] });
+    /* W211 (N-09 b/c, Betreiberentscheidung 06.12.2026): Der Betriebsrat bekommt Zähler nur für abschließende Monate (abgeschlossen,
+       Nachbestätigungsfrist vorbei) — vorher live, mit Differenzlücke. Dieser Test pinnt weiter das Zählformat; der Monat ist dafür
+       abgeschlossen und die Uhr steht nach der Frist. Ohne Abschluss: keine Zeile (pruefungen/w211-bestaetigungszaehler.test.js). */
+    vi.useFakeTimers({ now: new Date("2026-12-20T10:00:00Z"), toFake: ["Date"] });
+    expect(sicht("betriebsrat", null, b).bestaetigungen).toEqual([]);
+    b.mandanten[0].monatsabschluss = { "2026-11": { abgeschlossen: true, am: "2026-12-01T08:00:00.000Z", verlauf: [{ art: "abschluss" }] } };
     const br = sicht("betriebsrat", null, b).bestaetigungen;
     expect(br).toEqual([{ monat: "2026-11", regel: SCHUTZ_NEUTRAL, stufe: "recht", anzahl: "<5" }]);   // k = 5 seit 2026-11-29 (Betreiberentscheidung P1), vorher 3
     for (const rolle of ["leitung", "planer"]) {

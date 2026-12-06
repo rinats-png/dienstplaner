@@ -542,3 +542,8 @@ export const tarifwechselAn = () => process.env.CENTRIC_TARIFWECHSEL_ZUSTIMMUNG 
     tragen `gruppe: null`, „ALLE“ setzt nur der Verwalter (/einrichten) — ohne Inventur verlören bestehende Betriebsratscodes
     sonst sofort alle Einzelpersonendaten (§ 80 BetrVG). Einschaltvoraussetzung: docs/acc45/F32-BR-GELTUNG.md. */
 export const brGeltungServerAn = () => process.env.CENTRIC_BR_GELTUNG_SERVER === "true";
+
+/* W211 (N-09 a, Betreiberentscheidung 06.12.2026): aggregierte Standardsicht für die Auswertungen der Vertretung (Betriebsrat,
+   Personalrat, Mitarbeitervertretung). Nur genau "true"; Vorgabe aus. Setzt nur das Antwortkennzeichen `sichtStandard` (sicht.mjs);
+   keine Erweiterung oder Beschneidung von Rechten, keine pauschale Aggregation des Bestands. Einschalten erst nach E-8. */
+export const vertretungAggregiertAn = () => process.env.CENTRIC_VERTRETUNG_AGGREGIERT === "true";

@@ -18,6 +18,7 @@
 
    Aufruf: npx vitest run pruefungen/kette-a-rundreise.test.js
    ========================================================================== */
+import { monateAbschliessend } from "./hilfen/w211-br-zaehler.mjs";
 import { describe, it, expect } from "vitest";
 import { bestandFuerRolle, zusammenfuehren } from "../server/lib/rechte.mjs";
 import { ABWEICHUNG_GRUENDE as GRUENDE_SERVER, bestaetigungMitteilungen } from "../server/lib/bestaetigungen.mjs";
@@ -102,8 +103,12 @@ describe("d.1 Bestätigungsprotokoll: Lesen je Rolle", () => {
   });
   it("der Betriebsrat sieht nur Zählwerte — keine Person, keinen Namen, keinen Freitext, keine Einträge", () => {
     /* Nachprüfung M1-Rest: je Monat, Regel und Stufe, unter 5 als „<5“ (k = 5 seit 2026-11-29, Betreiberentscheidung P1; vorher 3). */
-    const b = betrieb(bestandFuerRolle(bestand(), SITZ.BR)).bestaetigungen;
-    expect(b).toEqual([{ monat: tag(3).slice(0, 7), regel: "ruhezeitBetrieb", stufe: "achtung", anzahl: "<5" }]);
+    /* W211 (N-09): Zähler nur für abschließende Monate (pruefungen/hilfen/w211-br-zaehler.mjs). */
+    const monat = tag(3).slice(0, 7), g = bestand();
+    expect(betrieb(bestandFuerRolle(g, SITZ.BR)).bestaetigungen).toEqual([]);
+    const z = monateAbschliessend(g, [monat]);
+    let b; try { b = betrieb(bestandFuerRolle(g, SITZ.BR)).bestaetigungen; } finally { z.ende(); }
+    expect(b).toEqual([{ monat, regel: "ruhezeitBetrieb", stufe: "achtung", anzahl: "<5" }]);
     expect(JSON.stringify(b)).not.toContain("Planung P");
     expect(JSON.stringify(b)).not.toContain("Frau N b1");
   });
@@ -389,9 +394,12 @@ describe("d.5 Abwesenheit für einen Tag aufheben", () => {
   });
   it("der Betriebsrat sieht im Protokoll nur „abwesend“, nicht die Art", () => {
     const e = rundreise(bestand(), "PL", (m) => { teilen(m); m.bestaetigungen.unshift(bestaetigung); });
-    const br = betrieb(bestandFuerRolle(e, SITZ.BR)).bestaetigungen.find((b) => b.regel === "abwesend");
-    expect(br).toEqual({ monat: tag(3).slice(0, 7), regel: "abwesend", stufe: "achtung", anzahl: "<5" });
-    expect(JSON.stringify(betrieb(bestandFuerRolle(e, SITZ.BR)).bestaetigungen)).not.toContain("Krank");
+    const monat = tag(3).slice(0, 7);
+    const z = monateAbschliessend(e, [monat]);   // W211 (N-09): Zähler nur für abschließende Monate
+    let brAlle; try { brAlle = betrieb(bestandFuerRolle(e, SITZ.BR)).bestaetigungen; } finally { z.ende(); }
+    const br = brAlle.find((b) => b.regel === "abwesend");
+    expect(br).toEqual({ monat, regel: "abwesend", stufe: "achtung", anzahl: "<5" });
+    expect(JSON.stringify(brAlle)).not.toContain("Krank");
     /* Planung und Leitung sehen den Befund im Wortlaut. */
     expect(betrieb(bestandFuerRolle(e, SITZ.LT)).bestaetigungen[0].befunde[0]).toEqual({ regel: "abwesend", stufe: "achtung" });
   });
