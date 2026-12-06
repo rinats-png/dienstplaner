@@ -36,7 +36,8 @@ export const NEU_SEIT_BASIS_W107 = Object.freeze({
     "src/ansichten/ki-steuerung.jsx": Object.freeze([]),
     "src/ansichten/resturlaub-hinweise.jsx": Object.freeze([]),
   }),
-  Betreiberkonsole: Object.freeze({ "src/ansichten/lohnfreigabe-freigaben.jsx": Object.freeze(["mittel"]) }),
+  /* W215 (06.12.2026): +eine Radiusstelle (Fehlerkasten der Karten Vertragsdaten und Aufbewahrungsregister, wie die der Betreiberfreigabe). */
+  Betreiberkonsole: Object.freeze({ "src/ansichten/lohnfreigabe-freigaben.jsx": Object.freeze(["mittel", "mittel"]) }),
 });
 
 /** W109 (Opus, niedrig): Inline-Stile (style={{…}}, Zählung von werkzeug/v4-inventar.mjs) je W107-Datei, festgehalten zum
@@ -47,7 +48,7 @@ export const INLINE_STIL_W107 = Object.freeze({
   "src/ansichten/anheftungen.jsx": 0,
   "src/ansichten/import-schicht.jsx": 0,
   "src/ansichten/ki-steuerung.jsx": 30,
-  "src/ansichten/lohnfreigabe-freigaben.jsx": 22,
+  "src/ansichten/lohnfreigabe-freigaben.jsx": 65,   // W215: +43 (Karten Vertragsdaten und Aufbewahrungsregister)
   "src/ansichten/monatsplan-personen.jsx": 10,
   "src/ansichten/planer-steuerung.jsx": 0,
   "src/ansichten/planer-vorschlag.jsx": 0,

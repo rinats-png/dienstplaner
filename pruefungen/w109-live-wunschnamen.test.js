@@ -89,8 +89,8 @@ describe("W109 Inline-Stile der W107-Dateien gepinnt", () => {
     const { inventar } = await import("../werkzeug/v4-inventar.mjs");
     expect(Object.keys(W.INLINE_STIL_W107).sort()).toEqual([...W.DATEIEN_W107]);
     const summe = (f) => Object.entries(W.INLINE_STIL_W107).filter(([d]) => f(d)).reduce((a, [, n]) => a + n, 0);
-    expect(summe((d) => d !== "src/konto.jsx")).toBe(120);
-    expect(summe(() => true)).toBe(565 - 388);
+    expect(summe((d) => d !== "src/konto.jsx")).toBe(163); /* W215 (06.12.2026): 120 + 43 Inline-Stile der Karten Vertragsdaten und Aufbewahrungsregister in lohnfreigabe-freigaben.jsx (je Datei in INLINE_STIL_W107 festgehalten: 22 → 65). */
+    expect(summe(() => true)).toBe(565 - 388 + 43);   // W215: +43 in lohnfreigabe-freigaben.jsx (W107-Datei, nicht in der Querschnittssumme)
     const inv = await inventar();
     const fx = { schnitte: {} };
     const echt = (d) => lies(d);

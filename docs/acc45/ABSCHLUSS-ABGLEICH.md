@@ -246,3 +246,14 @@ das Vertragsende löst keine Löschung aus; die Frist S-9 bleibt eine rechtliche
 Vermerke im Vertragsmodell: Das Modell sperrt Adressen (`@`), Steuerzeichen und Überlänge, aber keine Namen, weil sich diese ohne
 Fehlalarme nicht erkennen lassen. Es ist Pflicht der Erfassenden, keine Personenangaben einzutragen.
 
+## N-07 Oberfläche (W215, 06.12.2026)
+
+Gebaut und dunkel: Betreiberwege für das Vertragsdatenmodell (`GET /api/vertraege`, `POST /api/vertrag-aendern`, Schalter
+`CENTRIC_VERTRAGSDATEN`, aus) und eine Betreiberkarte je für Vertragsdaten und Aufbewahrungsregister (`src/ansichten/lohnfreigabe-freigaben.jsx`,
+Betreiber › Selbststarts; ohne den jeweiligen Schalter antwortet der Server 404, dann erscheint die Karte nicht). Schreiben nur mit
+Betreiber-Rolle, zweitem Faktor, frischer Sitzung und frischem Code (erst nach den Angaben); Übergang nur mit Pflichtvermerk, Historie als
+Hashkette. Das Vertragsende löst keine Löschung aus (Test: Betriebsbestand über die ganze Kette byte-gleich); die Frist S-9 bleibt eine
+rechtliche Prüfung. Die Registerkarte legt keine Frist fest (kein Monatsfeld) und wirkt nicht auf den Löschlauf
+(`LOESCHWIRKUNG_FREIGEGEBEN` bleibt aus). **Die harte Bedingung M1 (Anker außerhalb der Ablage) bleibt unverändert Voraussetzung vor
+jeder Löschwirkung und ist nicht gebaut.**
+
