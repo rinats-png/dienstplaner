@@ -43,15 +43,15 @@ describe("W213 N-04: Inventur der Geltungsbereiche (lesend)", () => {
     const e1 = zugang(r, "aaaaaaaa"), alle = zugang(r, "bbbbbbbb"), keine = zugang(r, "cccccccc");
     expect(e1.art).toBe("einheit");
     expect(e1.heute.umfang).toBe("betriebsweit");
-    expect(e1.nachher.umfang).toBe("einheit:e1");
-    expect(e1.heute.felder.personen).toBeGreaterThan(e1.nachher.felder.personen);
+    expect(e1.nachherEingeraeumt.umfang).toBe("einheit:e1");
+    expect(e1.heute.felder.personen).toBeGreaterThan(e1.nachherEingeraeumt.felder.personen);
     expect(e1.aenderung.personen.nachher).toBeLessThan(e1.aenderung.personen.vorher);
     expect(e1.aenderung.abweichungen.nachher).toBeLessThan(e1.aenderung.abweichungen.vorher);   // die Einträge der Einheit e2 entfallen
-    expect(alle.nachher.umfang).toBe("betriebsweit");
+    expect(alle.nachherEingeraeumt.umfang).toBe("betriebsweit");
     expect(alle.aenderung).toEqual({});                                      // „ALLE“ bleibt wie heute
-    expect(keine.nachher.umfang).toBe("minimal");                            // nie automatisch erweitert
-    expect(keine.nachher.felder.abweichungen).toBe(0);
-    expect(keine.nachher.felder.personen).toBeLessThanOrEqual(1);            // höchstens die Mitglieder des Betriebsrats
+    expect(keine.nachherEingeraeumt.umfang).toBe("minimal");                            // nie automatisch erweitert
+    expect(keine.nachherEingeraeumt.felder.abweichungen).toBe(0);
+    expect(keine.nachherEingeraeumt.felder.personen).toBeLessThanOrEqual(1);            // höchstens die Mitglieder des Betriebsrats
   });
   it("I6 (Opus 1) Schwärzung innerhalb von Einträgen wird erkannt, nicht nur die Anzahl", () => {
     const b = betrieb({ unterschreitungen: [{ datum: "2026-12-01", dienst: "F", durch: "Leitung", grund: "Frau Nachname b1 ist krank" }],
@@ -61,6 +61,21 @@ describe("W213 N-04: Inventur der Geltungsbereiche (lesend)", () => {
     expect(e1.aenderung.unterschreitungen).toEqual({ vorher: 1, nachher: 1 });          // gleiche Anzahl, anderer Inhalt
     expect(e1.aenderung.kompetenzen).toEqual({ vorher: 1, nachher: 1 });
     expect(zugang(lauf(b), "bbbbbbbb").aenderung).toEqual({});                         // „ALLE“: nichts
+  });
+  it("I7 (Opus 2) die Vorbereitung ist nicht die Wirkung: gruppe ALLE mit Vorbereitung e1 bleibt bei Aktivierung betriebsweit", () => {
+    const k = konten({ "p1:99999999": konto({ gruppe: "ALLE", zustaendigkeitVorbereitet: { einheit: "e1", am: "2026-12-06T08:00:00.000Z", durch: "Leitung" } }),
+      "p1:88888888": konto({ gruppe: "e1", zustaendigkeitVorbereitet: { einheit: "e1", am: "2026-12-06T08:00:00.000Z", durch: "Leitung" } }) });
+    const r = lauf(betrieb(), k);
+    const z = zugang(r, "99999999");
+    expect(z.nachherEingeraeumt.umfang).toBe("betriebsweit");
+    expect(z.nachherVorbereitet.umfang).toBe("einheit:e1");
+    expect(z.abweichung).toBe(true);
+    expect(z.aenderung).toEqual({});                                                       // die echte Wirkung: nichts ändert sich
+    const gleich = zugang(r, "88888888");
+    expect(gleich.abweichung).toBe(false);
+    expect(gleich.nachherEingeraeumt.umfang).toBe("einheit:e1");
+    expect(r.offen).toBe(3);                                                              // keine, unbekannt und die Abweichung
+    expect(zugang(r, "aaaaaaaa").nachherVorbereitet).toBeNull();
   });
   it("I2 Mehrdeutiges ist gekennzeichnet", () => {
     const r = lauf();
@@ -73,7 +88,7 @@ describe("W213 N-04: Inventur der Geltungsbereiche (lesend)", () => {
     expect(r.zugaenge.map((z) => z.kennung)).not.toContain("ffffffff");     // fremder Betrieb
     const mitAlleEinheit = lauf(betrieb({ einheiten: [{ id: "e1", name: "E1" }, { id: "ALLE", name: "Alle" }] }));
     expect(zugang(mitAlleEinheit, "bbbbbbbb").art).toBe("mehrdeutig");
-    expect(zugang(mitAlleEinheit, "bbbbbbbb").nachher.umfang).toBe("minimal");
+    expect(zugang(mitAlleEinheit, "bbbbbbbb").nachherEingeraeumt.umfang).toBe("minimal");
     const doppelt = lauf(betrieb({ einheiten: [{ id: "e1", name: "E1" }, { id: "e1", name: "E1 doppelt" }] }));
     expect(zugang(doppelt, "aaaaaaaa").mehrdeutig).toBe(true);
   });

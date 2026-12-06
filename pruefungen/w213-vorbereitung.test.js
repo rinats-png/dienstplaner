@@ -120,7 +120,10 @@ describe("mit Schalter", () => {
     const g = await anfrage("/api/zugaenge-gemeinsam", { token: T.leitung });
     const z = g.vertretung.zugaenge.find((x) => x.kennung === kurz(CODES.brOhne));
     expect(z.vorbereitet).toBe("e1");
-    expect(z.nachher.umfang).toBe("einheit:e1");
+    expect(z.nachherVorbereitet.umfang).toBe("einheit:e1");
+    expect(z.nachherEingeraeumt.umfang).toBe("minimal");                                      // wirkt erst nach ausdrücklicher Übernahme, nicht von selbst
+    expect(z.abweichung).toBe(true);
+    expect(g.vertretung.offen).toBeGreaterThanOrEqual(1);
     expect(g.vertretung.begrenzungAktiv).toBe(false);
     expect((await setzen(T.leitung, { kennung: kurz(CODES.brOhne), einheit: "e2" })).vorher).toBe("e1");
     const weg = await setzen(T.leitung, { kennung: kurz(CODES.brOhne), einheit: null });
@@ -162,7 +165,7 @@ describe("mit Schalter", () => {
     expect((await setzen(T.leitung, { kennung: "zz", einheit: "e1" })).status).toBe(400);
     const g = await anfrage("/api/zugaenge-gemeinsam", { token: T.leitung });
     const z = g.vertretung.zugaenge.find((x) => x.kennung === kurz(CODES.brOhne));
-    expect(z.nachher.umfang).toBe("minimal");                                                              // ohne Festlegung nie weiter
+    expect(z.nachherEingeraeumt.umfang).toBe("minimal");                                                              // ohne Festlegung nie weiter
     expect(z.mehrdeutig).toBe(true);
     const mitBr = g.vertretung.personengebunden.find((x) => x.kennung === kurz(CODES.brMit));
     expect(mitBr.wirkung).toBe("unberuehrt");

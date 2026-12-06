@@ -62,21 +62,28 @@ export function vertretungInventur(konten, raum, ort, jetztMs) {
   const heuteSicht = (einheit) => betriebSicht(roh, { rolle: "betriebsrat", person: null, einheit });
   const heuteFelder = felderZaehlen(heuteSicht(null));
 
+  /* Die Wirkung einer Einräumung (genau wie bestandSicht): betriebsweit unverändert, sonst die Begrenzung; nie eine automatische Erweiterung. */
+  const wirkung = (wert) => {
+    const betriebsweit = wert === BR_BETRIEBSWEIT && brEinheitArt(roh, { gruppe: wert }) === "alle";
+    const einheit = betriebsweit || wert === BR_BETRIEBSWEIT ? null : brGeltung(roh, { einheit: wert }).einheit;
+    const felder = betriebsweit ? heuteFelder : felderZaehlen(brGeltungFiltern(heuteSicht(einheit), roh, einheit));
+    return { umfang: betriebsweit ? "betriebsweit" : einheit ? `einheit:${einheit}` : "minimal", felder };
+  };
   const zugaenge = alle.filter(([, k]) => imBetrieb(k, raum, ort) && k.rolle === "betriebsrat" && ohnePerson(k.person) && gemeinsamerCode(k, jetztMs))
     .map(([h, k]) => {
       const art = brEinheitArt(roh, k);
       const vorbereitet = brVorbereiteteEinheit(k);
-      /* Zukünftige Einräumung: eine vorbereitete Zuständigkeit ginge vor, sonst die gespeicherte (wie die Anmeldung, `einheit ?? gruppe`). */
-      const zukunft = vorbereitet !== null ? vorbereitet : brKontoEinheit(k);
-      const betriebsweit = zukunft === BR_BETRIEBSWEIT && brEinheitArt(roh, { gruppe: zukunft }) === "alle";
-      const einheit = betriebsweit || zukunft === BR_BETRIEBSWEIT ? null : brGeltung(roh, { einheit: zukunft }).einheit;
-      /* Nachher: genau wie bestandSicht — betriebsweit unverändert, sonst die Begrenzung; nie eine automatische Erweiterung. */
-      const nachherFelder = betriebsweit ? heuteFelder : felderZaehlen(brGeltungFiltern(heuteSicht(einheit), roh, einheit));
-      return { kennung: kurz(h), ...(String(h).startsWith("p1:") ? {} : { aelter: true }), art, vorbereitet,
+      /* Die Anmeldung liest allein die Einräumung (`einheit ?? gruppe`): sie bestimmt, was bei Aktivierung wirkt. Eine vorbereitete
+         Zuständigkeit wirkt erst nach einer ausdrücklichen Übernahme und steht deshalb getrennt (nachherVorbereitet). */
+      const eingeraeumt = wirkung(brKontoEinheit(k));
+      const vorbereitetWirkung = vorbereitet === null ? null : wirkung(vorbereitet);
+      const abweichung = vorbereitetWirkung !== null && vorbereitetWirkung.umfang !== eingeraeumt.umfang;
+      return { kennung: kurz(h), ...(String(h).startsWith("p1:") ? {} : { aelter: true }), art, vorbereitet, abweichung,
         mehrdeutig: art === "keine" || art === "unbekannt" || art === "mehrdeutig",
         heute: { umfang: "betriebsweit", felder: heuteFelder.zahlen },
-        nachher: { umfang: betriebsweit ? "betriebsweit" : einheit ? `einheit:${einheit}` : "minimal", felder: nachherFelder.zahlen },
-        aenderung: unterschied(heuteFelder, nachherFelder) };
+        nachherEingeraeumt: { umfang: eingeraeumt.umfang, felder: eingeraeumt.felder.zahlen },
+        nachherVorbereitet: vorbereitetWirkung === null ? null : { umfang: vorbereitetWirkung.umfang, felder: vorbereitetWirkung.felder.zahlen },
+        aenderung: unterschied(heuteFelder, eingeraeumt.felder) };
     })
     .sort((a, b) => a.kennung.localeCompare(b.kennung));
 
@@ -92,5 +99,5 @@ export function vertretungInventur(konten, raum, ort, jetztMs) {
     .sort((a, b) => a.kennung.localeCompare(b.kennung));
 
   return { begrenzungAktiv: brGeltungServerAn(), zugaenge, personengebunden,
-    offen: zugaenge.filter((z) => z.mehrdeutig).length + personengebunden.filter((p) => p.einheitFehlt).length };
+    offen: zugaenge.filter((z) => z.mehrdeutig || z.abweichung).length + personengebunden.filter((p) => p.einheitFehlt).length };
 }
