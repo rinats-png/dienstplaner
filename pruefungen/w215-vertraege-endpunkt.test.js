@@ -134,7 +134,6 @@ describe("W215 Vertragsdaten: Lesen und Schreiben", () => {
     const c = b.code();
     expect((await aendern(b, { aktion: "unbekannt" }, c)).status).toBe(400);
     expect((await aendern(b, { aktion: "anlegen", raum: "../x" }, c)).status).toBe(400);
-    expect((await aendern(b, { aktion: "anlegen", mandantId: "gibt-es-nicht" }, c)).status).toBe(404);
     expect((await aendern(b, { aktion: "anlegen" }, false)).status).toBeGreaterThanOrEqual(400);
     expect((await laden().list({ prefix: "vertrag:" })).blobs).toHaveLength(0);
     expect((await aendern(b, { aktion: "anlegen" }, c)).status).toBe(200);      // derselbe Code, nichts verbraucht
@@ -189,5 +188,77 @@ describe("W215 Vertragsdaten: Lesen und Schreiben", () => {
     const e = await liste(b.t, "?raum=w215-r&mandantId=m1");
     expect(e.status).toBe(503);
     expect(e.roh).not.toContain("Lena");
+  });
+});
+
+describe("W215 Review G1/G2: Rollen, Frische, Herkunft, Replay, keine Unterscheidung vorhanden/fehlend", () => {
+  const leer = async () => (await laden().list({ prefix: "vertrag:" })).blobs.length;
+  const sitz = async (raum, extra = {}) => {
+    nr += 1;
+    return (await sitzungAnlegen({ bestand: raum, name: "Betreiber", rolle: "betreiber", person: null, betrieb: 0, mandantId: null, einheit: null,
+      konto: `pruef-g2-${nr}`, zweifaktor: true, ...extra }, 3600000)).token;
+  };
+  const roh = (r) => ({ status: r.status, roh: r.roh });
+  it("G1 Leitung, Demo, Sicherungsschlüssel und Betreiber ohne Code: dieselbe Antwort für vorhandenen und fehlenden Betrieb", async () => {
+    an(); await raumAnlegen("w215-r");
+    const b = await betreiber("w215-r");
+    const sitzungen = { leitung: await leitung("w215-r"), demo: await sitz("w215-r", { demo: true }), sicherung: await sitz("w215-r", { nurSicherung: true }), ohneCode: b.t };
+    for (const [name, t] of Object.entries(sitzungen)) {
+      const da = await anfrage("/api/vertrag-aendern", { token: t, rumpf: { aktion: "anlegen", raum: "w215-r", mandantId: "m1" } });
+      const weg = await anfrage("/api/vertrag-aendern", { token: t, rumpf: { aktion: "anlegen", raum: "w215-r", mandantId: "gibt-es-nicht" } });
+      expect(roh(weg), name).toEqual(roh(da));
+      expect(da.status, name).toBeGreaterThanOrEqual(400);
+    }
+    expect(await leer()).toBe(0);
+    // mit gültigem frischem Code erst danach der Unterschied: fehlender Betrieb 404, nichts geschrieben
+    expect((await aendern(b, { aktion: "anlegen", mandantId: "gibt-es-nicht" })).status).toBe(404);
+    expect(await leer()).toBe(0);
+  });
+  it("G2 Demo-Betreiber und Sicherungsschlüssel: beide Wege abgewiesen, nichts geschrieben", async () => {
+    an(); await raumAnlegen("w215-r");
+    const demo = await sitz("w215-r", { demo: true });
+    const sich = await sitz("w215-r", { nurSicherung: true });
+    for (const t of [demo, sich]) {
+      expect([401, 403]).toContain((await liste(t)).status);
+      expect([401, 403]).toContain((await anfrage("/api/vertrag-aendern", { token: t, rumpf: { aktion: "anlegen", raum: "w215-r", mandantId: "m1", zweifaktor: "123456" } })).status);
+    }
+    expect(await leer()).toBe(0);
+  });
+  it("G2 nicht frische Sitzung (älter als 20 Minuten): neu anmelden, nichts geschrieben", async () => {
+    an(); await raumAnlegen("w215-r");
+    const b = await betreiber("w215-r");
+    const c = b.code();
+    vi.setSystemTime(new Date(Date.parse(JETZT) + 21 * 60000));
+    for (const r of [await liste(b.t), await anfrage("/api/vertrag-aendern", { token: b.t, rumpf: { aktion: "anlegen", raum: "w215-r", mandantId: "m1", zweifaktor: c } })]) {
+      expect(r.status).toBe(403);
+      expect(r.neuAnmelden).toBe(true);
+    }
+    expect(await leer()).toBe(0);
+  });
+  it("G2 fremde Herkunft (Konto-Sitzung ohne Konto): nicht zugelassen, nichts geschrieben", async () => {
+    an(); await raumAnlegen("w215-r");
+    const t = await sitz("w215-r", { herkunft: { art: "account", accountId: "a_gibtesnicht", epoche: 1, generation: 1 } });
+    expect([401, 403]).toContain((await liste(t)).status);
+    expect([401, 403]).toContain((await anfrage("/api/vertrag-aendern", { token: t, rumpf: { aktion: "anlegen", raum: "w215-r", mandantId: "m1", zweifaktor: "123456" } })).status);
+    expect(await leer()).toBe(0);
+  });
+  it("G2 Replay: derselbe Rumpf mit verbrauchtem Code wird abgewiesen, es entsteht kein zweiter Eintrag", async () => {
+    an(); await raumAnlegen("w215-r");
+    const b = await betreiber("w215-r");
+    const c = b.code();
+    const rumpf = { aktion: "anlegen", raum: "w215-r", mandantId: "m1", zweifaktor: c };
+    expect((await anfrage("/api/vertrag-aendern", { token: b.t, rumpf })).status).toBe(200);
+    const wieder = await anfrage("/api/vertrag-aendern", { token: b.t, rumpf });
+    expect(wieder.status).toBe(409);        // Angaben zuerst: der Datensatz besteht schon (kein Code nötig, nichts geändert)
+    const e = await liste(b.t, "?raum=w215-r&mandantId=m1");
+    expect(e.vertrag.historie).toHaveLength(1);
+    const uebergang = { aktion: "wechseln", raum: "w215-r", mandantId: "m1", nach: "aktiv", am: "2026-12-06", vertragsbeginn: "2026-12-06", vermerk: VERMERK, zweifaktor: b.code() };
+    expect((await anfrage("/api/vertrag-aendern", { token: b.t, rumpf: uebergang })).status).toBe(200);
+    const z = await anfrage("/api/vertrag-aendern", { token: b.t, rumpf: uebergang });
+    expect(z.status).toBe(409);             // ganzer Rumpf wieder: der Zustand hat sich geändert (Angaben vor dem Code), nichts geschrieben
+    const altCode = await anfrage("/api/vertrag-aendern", { token: b.t, rumpf: { aktion: "wechseln", raum: "w215-r", mandantId: "m1", nach: "gekuendigt",
+      am: "2026-12-06", vertragsendeAm: "2026-12-31", vermerk: VERMERK, zweifaktor: uebergang.zweifaktor } });
+    expect(altCode.status).toBe(401);       // gültiger neuer Übergang, aber verbrauchter Code
+    expect((await liste(b.t, "?raum=w215-r&mandantId=m1")).vertrag.historie).toHaveLength(2);
   });
 });

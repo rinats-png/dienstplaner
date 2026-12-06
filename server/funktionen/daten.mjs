@@ -4569,16 +4569,18 @@ async function behandeln(req, context, ctx) {
         await protokoll("schreiben", kV, "abgewiesen", `Vertragsdaten ${aktionV}: ${trockenV.code}`, wer);
         return antwort({ fehler: trockenV.grund, code: trockenV.code }, trockenV.status);
       }
-      if (aktionV === "anlegen") {
-        const gV = await bestandLesenStreng(store, raumV).catch(() => null);
-        if (!gV || !gV.bestand || !Array.isArray(gV.bestand.mandanten) || !gV.bestand.mandanten.some((x) => x && String(x.id) === mandantV))
-          return antwort({ fehler: "Raum oder Betrieb nicht gefunden.", code: "BETRIEB_FEHLT" }, 404);
-      }
       const faktorV = await betreiberFaktorFrisch({ store, k: kV, sitzung: s0, code: codeV });
       if (faktorV.antwort) return faktorV.antwort;
       if (faktorV.aktiv !== true) {
         await protokoll("schreiben", kV, "abgewiesen", `Vertragsdaten ${aktionV}: kein zweiter Faktor eingerichtet`, wer);
         return antwort({ fehler: "Die Vertragsdaten brauchen einen eingerichteten zweiten Faktor und einen frischen Code aus der App.", zweifaktor: "einrichten" }, 403);
+      }
+      /* Review W215 (G1): Ob Raum und Betrieb bestehen, wird erst nach dem gültigen frischen Code geprüft — ohne ihn unterscheidet keine
+         Antwort zwischen vorhandenem und fehlendem Betrieb (die Liste GET /api/vertraege zeigt dem Betreiber ohnehin alle Verträge). */
+      if (aktionV === "anlegen") {
+        const gV = await bestandLesenStreng(store, raumV).catch(() => null);
+        if (!gV || !gV.bestand || !Array.isArray(gV.bestand.mandanten) || !gV.bestand.mandanten.some((x) => x && String(x.id) === mandantV))
+          return antwort({ fehler: "Raum oder Betrieb nicht gefunden.", code: "BETRIEB_FEHLT" }, 404);
       }
       return await unterRaumsperre("betreiber:vertrag", async () => {
         const nochV = await vertragLesen(store, raumV, mandantV);
