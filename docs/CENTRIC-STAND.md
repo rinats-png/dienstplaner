@@ -29,9 +29,9 @@ nur diesen Abschnitt bei jedem Integrationsschritt. Frühere Fassungen stehen un
 **4. Es läuft jetzt**
 | Kontext | Paket | Inhalt |
 |---|---|---|
-| W46 (`agent-a13d196916eba6427`) | W216 `w216/n14-orakel` | N-14 Vergleichsorakel erweitern (Schichtverantwortung, Planung, BR/MAV mit Personenbindung, MAV mit Einheitszuordnung); nur Tests und Werkzeuge |
-| W48 (`agent-a2874eec2ebfc82b0`) | W217 `w217/wp489-last` | WP-48.9 Lastinfrastruktur lokal (Seed-Daten, Messverfahren, Auswertung, Fehlerantworten Nebenbetrieb B); nie gegen die Produktion |
-| Koordinator | N-13 | Zweig `n13/actions-entlastung` (3c1bc9b5): concurrency auf Arbeitszweigen, push nur auf `main`/`integration/**`/`acc45/**`, Test `n13-ci-entlastung`; **Opus-Review fehlt, nicht in acc45** |
+| W46 (`agent-a13d196916eba6427`) | **frei** | W216 integriert (N-14 Orakel, 66 Fälle, additive Basis `orakel-2026-12-06.json`; Zeitzonen-/Auswahlfehler im Test behoben). Offen: Browserbasis UI-Text der vier Rollen, weitere Scherbenarten, 409-Wege, Lastgrößen |
+| W48 (`agent-a2874eec2ebfc82b0`) | **frei** | W217 integriert (WP-48.9 Lastinfrastruktur lokal). B-Fehler **belegt**: nur Teil-PUT 429 der Schreibbremse `teile` (120/min) bei Dauerlast des Messwerkzeugs, kein Produktfehler. Voller Matrixlauf (Stunden, nur lokal) nicht gefahren |
+| Koordinator | N-13 | Zweig `n13/actions-entlastung` (05053c0f), Opus-Review „nein, vorerst“, Befunde behoben (Pin `release-kandidat`, Gruppenpräfix bei `workflow_call`); **nicht in acc45, Integration braucht Betreiberfreigabe** (`N13-ACTIONS-ENTLASTUNG.md`) |
 | Koordinator | – | **erledigt 06.12.:** F23-Unterlagen gegen Code und Entscheidungen abgeglichen; N-13 als Vorschlag `N13-ACTIONS-ENTLASTUNG.md` (nichts geändert); GHCR-Aussage korrigiert (Paket öffentlich, belegt). **Keine weitere unabhängige Arbeit offen** |
 
 **5. Als Nächstes**
