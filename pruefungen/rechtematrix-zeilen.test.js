@@ -22,7 +22,7 @@
    (das Personenfeld `notfall` ging hinaus; siehe docs/acc45/wp43-nachweis.md).
    ========================================================================== */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -617,6 +617,15 @@ const ZEILEN = {
            nie wiedergeöffnet); im Probebestand ist kein Monat abgeschlossen, also keine Zeile — und erst recht keine Kennung, Aktion,
            Rolle oder Wortlaut. Das Zählformat und die „<5“-Grenze pinnen datenschutz-schutz.test.js und w211-bestaetigungszaehler.test.js. */
         expect(s.betrieb.bestaetigungen || []).toEqual([]);
+        /* G2 (Opus W211): Mit abgeschlossenem Monat und abgelaufener Frist stehen die Zählwerte wieder, unter 5 als „<5“. */
+        const monat = tag(1).slice(0, 7), g = bestand();
+        g.mandanten[0].monatsabschluss[monat] = { abgeschlossen: true, am: "2026-01-02T00:00:00.000Z", verlauf: [{ art: "abschluss" }] };
+        vi.useFakeTimers({ now: new Date(`${tagePlus(HEUTE, 120)}T10:00:00Z`), toFake: ["Date"] });
+        let z; try { z = bestandFuerRolle(g, SITZ.BR).mandanten[0].bestaetigungen; } finally { vi.useRealTimers(); }
+        expect(z).toEqual([
+          { monat, regel: "schutz", stufe: "recht", anzahl: "<5" },
+          { monat, regel: "sonstiges", stufe: "achtung", anzahl: "<5" },
+          { monat, regel: "sonstiges", stufe: "recht", anzahl: "<5" }]);
         for (const x of ["BEST-DURCH-B1", "BEST-DURCH-A1", "BEST-GRUND-B1", "BEST-BEFUND-B1", "BEST-BEFUND-A1", "BEST-SCHUTZ-B1"])
           expect(mk(x)(s), x).toBe(false);
       },
