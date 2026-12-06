@@ -8,6 +8,7 @@
    Codes, keine Prüfsummen und keine Namen (nur gekürzte Kennung, Personenkennung des personengebundenen Zugangs, Einheit, Zahlen).
    Die Aktivierung bleibt ausgeschlossen (nur nach Inventur, Rechteprüfung, Klärung, Beteiligung der MAV, Sicherheitsprüfung, Freigabe).
    ========================================================================== */
+import { createHash } from "node:crypto";
 import { betriebSicht, brGeltung, brGeltungFiltern, BR_BETRIEBSWEIT } from "./sicht.mjs";
 import { brKontoEinheit, brEinheitArt } from "./br-einheit.mjs";
 import { imBetrieb, gemeinsamerCode } from "./b3-assistent.mjs";
@@ -17,25 +18,32 @@ const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const ohnePerson = (p) => p === null || p === undefined || p === "";
 const liste = (x) => (Array.isArray(x) ? x : []);
 
-/** Zahl der Einträge je Feld (Liste: Länge, Objekt: Schlüssel); andere Werte zählen nicht. @param {any} sicht */
+/** Inhaltsprüfsumme eines Werts (Schlüsselreihenfolge unerheblich). */
+const inhalt = (w) => createHash("sha256").update(JSON.stringify(w, (k, v) => (istObjekt(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b))) : v))).digest("hex");
+
+/**
+ * Je Feld Zahl der Einträge (Liste: Länge, Objekt: Schlüssel) und Inhaltsprüfsumme; andere Werte zählen nicht. Die Prüfsumme erkennt auch die
+ * Schwärzung INNERHALB von Einträgen (Grund einer Unterschreitung, Personenkennungen in Kompetenzen, Mentor, Ausschreibungen), nicht nur Anzahlen.
+ * @param {any} sicht @returns {{ zahlen: Record<string, number>, pruefsummen: Record<string, string> }}
+ */
 function felderZaehlen(sicht) {
-  /** @type {Record<string, number>} */
-  const aus = {};
+  /** @type {Record<string, number>} */ const zahlen = {};
+  /** @type {Record<string, string>} */ const pruefsummen = {};
   for (const [feld, wert] of Object.entries(istObjekt(sicht) ? sicht : {})) {
-    if (Array.isArray(wert)) aus[feld] = wert.length;
-    else if (istObjekt(wert)) aus[feld] = Object.keys(wert).length;
+    if (Array.isArray(wert)) zahlen[feld] = wert.length;
+    else if (istObjekt(wert)) zahlen[feld] = Object.keys(wert).length;
+    else continue;
+    pruefsummen[feld] = inhalt(wert);
   }
-  return aus;
+  return { zahlen, pruefsummen };
 }
 
-/** Unterschiede der Zählungen (nachher minus vorher), nur Felder mit Änderung. */
+/** Felder mit anderem Inhalt: { feld: { vorher, nachher } } (Anzahl der Einträge; gleiche Zahlen bei anderem Inhalt sind möglich). */
 function unterschied(vorher, nachher) {
-  /** @type {Record<string, number>} */
+  /** @type {Record<string, { vorher: number, nachher: number }>} */
   const aus = {};
-  for (const feld of new Set([...Object.keys(vorher), ...Object.keys(nachher)])) {
-    const d = (nachher[feld] || 0) - (vorher[feld] || 0);
-    if (d !== 0) aus[feld] = d;
-  }
+  for (const feld of new Set([...Object.keys(vorher.pruefsummen), ...Object.keys(nachher.pruefsummen)]))
+    if (vorher.pruefsummen[feld] !== nachher.pruefsummen[feld]) aus[feld] = { vorher: vorher.zahlen[feld] || 0, nachher: nachher.zahlen[feld] || 0 };
   return aus;
 }
 
@@ -52,7 +60,7 @@ export function vertretungInventur(konten, raum, ort, jetztMs) {
   const kurz = (h) => String(h).slice(-8);
   /* Heute: die Sicht des Betriebsrats ohne Personenbindung, ohne serverseitige Begrenzung (der Katalog sicht.mjs). */
   const heuteSicht = (einheit) => betriebSicht(roh, { rolle: "betriebsrat", person: null, einheit });
-  const heuteZahlen = felderZaehlen(heuteSicht(null));
+  const heuteFelder = felderZaehlen(heuteSicht(null));
 
   const zugaenge = alle.filter(([, k]) => imBetrieb(k, raum, ort) && k.rolle === "betriebsrat" && ohnePerson(k.person) && gemeinsamerCode(k, jetztMs))
     .map(([h, k]) => {
@@ -63,12 +71,12 @@ export function vertretungInventur(konten, raum, ort, jetztMs) {
       const betriebsweit = zukunft === BR_BETRIEBSWEIT && brEinheitArt(roh, { gruppe: zukunft }) === "alle";
       const einheit = betriebsweit || zukunft === BR_BETRIEBSWEIT ? null : brGeltung(roh, { einheit: zukunft }).einheit;
       /* Nachher: genau wie bestandSicht — betriebsweit unverändert, sonst die Begrenzung; nie eine automatische Erweiterung. */
-      const nachherZahlen = betriebsweit ? heuteZahlen : felderZaehlen(brGeltungFiltern(heuteSicht(einheit), roh, einheit));
+      const nachherFelder = betriebsweit ? heuteFelder : felderZaehlen(brGeltungFiltern(heuteSicht(einheit), roh, einheit));
       return { kennung: kurz(h), ...(String(h).startsWith("p1:") ? {} : { aelter: true }), art, vorbereitet,
         mehrdeutig: art === "keine" || art === "unbekannt" || art === "mehrdeutig",
-        heute: { umfang: "betriebsweit", felder: heuteZahlen },
-        nachher: { umfang: betriebsweit ? "betriebsweit" : einheit ? `einheit:${einheit}` : "minimal", felder: nachherZahlen },
-        aenderung: unterschied(heuteZahlen, nachherZahlen) };
+        heute: { umfang: "betriebsweit", felder: heuteFelder.zahlen },
+        nachher: { umfang: betriebsweit ? "betriebsweit" : einheit ? `einheit:${einheit}` : "minimal", felder: nachherFelder.zahlen },
+        aenderung: unterschied(heuteFelder, nachherFelder) };
     })
     .sort((a, b) => a.kennung.localeCompare(b.kennung));
 

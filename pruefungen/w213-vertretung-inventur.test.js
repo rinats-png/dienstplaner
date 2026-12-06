@@ -45,13 +45,22 @@ describe("W213 N-04: Inventur der Geltungsbereiche (lesend)", () => {
     expect(e1.heute.umfang).toBe("betriebsweit");
     expect(e1.nachher.umfang).toBe("einheit:e1");
     expect(e1.heute.felder.personen).toBeGreaterThan(e1.nachher.felder.personen);
-    expect(e1.aenderung.personen).toBeLessThan(0);
-    expect(e1.aenderung.abweichungen).toBeLessThan(0);                      // die Einträge der Einheit e2 entfallen
+    expect(e1.aenderung.personen.nachher).toBeLessThan(e1.aenderung.personen.vorher);
+    expect(e1.aenderung.abweichungen.nachher).toBeLessThan(e1.aenderung.abweichungen.vorher);   // die Einträge der Einheit e2 entfallen
     expect(alle.nachher.umfang).toBe("betriebsweit");
     expect(alle.aenderung).toEqual({});                                      // „ALLE“ bleibt wie heute
     expect(keine.nachher.umfang).toBe("minimal");                            // nie automatisch erweitert
     expect(keine.nachher.felder.abweichungen).toBe(0);
     expect(keine.nachher.felder.personen).toBeLessThanOrEqual(1);            // höchstens die Mitglieder des Betriebsrats
+  });
+  it("I6 (Opus 1) Schwärzung innerhalb von Einträgen wird erkannt, nicht nur die Anzahl", () => {
+    const b = betrieb({ unterschreitungen: [{ datum: "2026-12-01", dienst: "F", durch: "Leitung", grund: "Frau Nachname b1 ist krank" }],
+      kompetenzen: [{ id: "k1", name: "Kasse", personIds: ["a1", "b1"] }] });
+    const e1 = zugang(lauf(b), "aaaaaaaa");
+    expect(Object.keys(e1.aenderung)).toEqual(expect.arrayContaining(["unterschreitungen", "kompetenzen"]));
+    expect(e1.aenderung.unterschreitungen).toEqual({ vorher: 1, nachher: 1 });          // gleiche Anzahl, anderer Inhalt
+    expect(e1.aenderung.kompetenzen).toEqual({ vorher: 1, nachher: 1 });
+    expect(zugang(lauf(b), "bbbbbbbb").aenderung).toEqual({});                         // „ALLE“: nichts
   });
   it("I2 Mehrdeutiges ist gekennzeichnet", () => {
     const r = lauf();
