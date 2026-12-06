@@ -31,11 +31,11 @@ nur diesen Abschnitt bei jedem Integrationsschritt. Frühere Fassungen stehen un
 |---|---|---|
 | W46 (`agent-a13d196916eba6427`) | **frei** | W214 integriert (N-09 `CENTRIC_VERTRETUNG_ART`, N-08 c Risikoprüfung Teil B mit 8 Betreiberentscheidungen in Abschnitt 14) |
 | W48 (`agent-a2874eec2ebfc82b0`) | **frei** | W215 integriert (N-07 `CENTRIC_VERTRAGSDATEN`, Masken Vertrag und Register, dunkel) |
-| Koordinator | – | Offen: F23-Unterlagen gegen Code und Entscheidungen abgleichen; N-13 CI-/Actions-Entlastung vorbereiten (kein Eingriff in Pflichtprüfungen); Restarbeiten sichten |
+| Koordinator | – | **erledigt 06.12.:** F23-Unterlagen gegen Code und Entscheidungen abgeglichen; N-13 als Vorschlag `N13-ACTIONS-ENTLASTUNG.md` (nichts geändert); GHCR-Aussage korrigiert (Paket öffentlich, belegt). **Keine weitere unabhängige Arbeit offen** |
 
 **5. Als Nächstes**
 1. Keine Reviews offen. W214 und W215 integriert (Opus ja, Befunde behoben).
-2. Koordinator: F23-Abgleich, N-13-Vorbereitung, dann Restarbeitensichtung. Danach, falls alles blockiert ist: kontrollierte Pause (keine Beschäftigungsarbeit).
+2. **Kontrollierte Pause** (alles Weitere ist blockiert, siehe 6): keine Beschäftigungsarbeit; beide Worker frei; Wiederaufnahme mit E-8 (Betreiber nennt die Uhrzeit) oder neuen Betreiberaufträgen. Die Statuszeile ist die Voraussetzung des automatischen API-Wechsels.
 3. Nach E-8: W204 als eigene Sicherheitslieferung → Vergleichsorakel (N-14) und Ausgangsmessung (WP-48.9) → Variante C → Lastabnahme; Details und Reihenfolge in `ENTSCHEIDUNG-BETREIBER-2026-12-06.md`.
 
 **6. Blockiert und weshalb**
