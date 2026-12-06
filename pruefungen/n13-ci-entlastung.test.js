@@ -18,13 +18,15 @@ describe("N-13: Actions-Entlastung", () => {
       expect(q, `${n}.yml braucht concurrency auf oberster Ebene`).toMatch(/^concurrency:\s*$/m);
       const gruppe = feld(q, "group");
       const abbruch = feld(q, "cancel-in-progress");
-      expect(gruppe).toContain("github.workflow");
+      expect(gruppe, `${n}: festes Präfix (github.workflow zeigt bei workflow_call auf den Aufrufer)`).toMatch(new RegExp(`^${n}-\\$\\{\\{`));
+      expect(gruppe).not.toContain("github.workflow");
       expect(gruppe).toContain("github.run_id"); // workflow_call und manuelle Läufe haben eine eigene Gruppe
       for (const geschuetzt of ["refs/heads/main", "refs/heads/integration/", "refs/heads/acc45/"]) {
         expect(abbruch, `${n}: ${geschuetzt} darf nie abgebrochen werden`).toContain(geschuetzt);
       }
       expect(abbruch).toContain("github.event_name == 'push' || github.event_name == 'pull_request'");
-      expect(abbruch).not.toMatch(/^\$\{\{\s*true\s*\}\}$/);
+      // gesamte Bedingung exakt: eine Umkehrung (startsWith ohne !) darf nicht durchrutschen
+      expect(abbruch).toBe("${{ (github.event_name == 'push' || github.event_name == 'pull_request') && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/integration/') && !startsWith(github.ref, 'refs/heads/acc45/') }}");
     });
     it(`${n}: Auslöser push nur auf langlebigen Zweigen, pull_request bleibt`, () => {
       expect(q).toMatch(/^on:\s*\n\s+push:\s*\n\s+branches: \["main", "integration\/\*\*", "acc45\/\*\*"\]/m);
