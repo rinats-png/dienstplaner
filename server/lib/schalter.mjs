@@ -547,3 +547,9 @@ export const brGeltungServerAn = () => process.env.CENTRIC_BR_GELTUNG_SERVER ===
    Personalrat, Mitarbeitervertretung). Nur genau "true"; Vorgabe aus. Setzt nur das Antwortkennzeichen `sichtStandard` (sicht.mjs);
    keine Erweiterung oder Beschneidung von Rechten, keine pauschale Aggregation des Bestands. Einschalten erst nach E-8. */
 export const vertretungAggregiertAn = () => process.env.CENTRIC_VERTRETUNG_AGGREGIERT === "true";
+
+/* W213 (N-04 b, Betreiberentscheidung 06.12.2026): Vorbereitungsschalter für die Zuständigkeiten der Vertretung. Nur genau "true"; Vorgabe aus.
+   Erlaubt der Kundenleitung, die Zuständigkeit eines Betriebsratszugangs ohne Person VOR der Aktivierung der serverseitigen Begrenzung
+   (CENTRIC_BR_GELTUNG_SERVER) festzulegen (`zustaendigkeitVorbereitet` am Zugang) und zeigt die Inventur. Ändert keine wirksamen Rechte:
+   die Anmeldung und die Sicht lesen das Feld nicht; die Begrenzung öffnet er nicht. Einschalten erst nach E-8. */
+export const brZustaendigkeitVorbereitungAn = () => process.env.CENTRIC_BR_ZUSTAENDIGKEIT_VORBEREITUNG === "true";

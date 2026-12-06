@@ -70,6 +70,10 @@
       "klasse": "schalter-aus",
       "quelle": "server/lib/schalter.mjs (N-09 a, W211: aggregierte Standardsicht für Auswertungen der Vertretung, Kennzeichen sichtStandard)"
     },
+    "CENTRIC_BR_ZUSTAENDIGKEIT_VORBEREITUNG": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs (N-04 b, W213: Vorbereitung der Zuständigkeiten der Vertretung vor der Begrenzung, server/lib/br-inventur.mjs)"
+    },
     "CENTRIC_PLAN_NACHTRAG": {
       "klasse": "schalter-aus",
       "quelle": "server/lib/schalter.mjs (F31 b, W189: Plan-Nachtrag für vergangene Abweichungen, server/lib/plan-nachtrag.mjs)"

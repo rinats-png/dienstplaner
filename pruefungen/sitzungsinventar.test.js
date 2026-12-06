@@ -167,9 +167,10 @@ describe("Der gemeinsame Prüfpunkt", () => {
        selbst. Kommt ein Pfad dazu, ändert sich diese Zahl — und wer sie ändert,
        sieht hier, dass der neue Pfad den Prüfpunkt braucht.
        W61 (B3-2): + zugaenge-gemeinsam (Leitung, nur lesend) — liest über den zentralen Leser, Sitzung als sB = lB.sitzung.
-       W198 (F32): + zugang-br-einheit (Leitung, nur mit CENTRIC_BR_GELTUNG_SERVER) — zentraler Leser, Sitzung als sE = lE.sitzung. */
+       W198 (F32): + zugang-br-einheit (Leitung, nur mit CENTRIC_BR_GELTUNG_SERVER) — zentraler Leser, Sitzung als sE = lE.sitzung.
+       W213 (N-04 b): + zugang-br-zustaendigkeit (Leitung, nur mit CENTRIC_BR_ZUSTAENDIGKEIT_VORBEREITUNG) — zentraler Leser, Sitzung als sZ = lZ.sitzung. */
     const aufrufe = t.match(/await arbeitssitzungLesen\(/g) || [];
-    expect(aufrufe.length, "Aufrufe des zentralen Lesers in daten.mjs").toBe(8);
+    expect(aufrufe.length, "Aufrufe des zentralen Lesers in daten.mjs").toBe(9);
     /* Und jede Sitzung der Pfade davor wird aus dem Ergebnis des Lesers
        genommen, nicht anders gewonnen. */
     const sBQuellen = [...t.matchAll(/const sB = ([^;\n]+);/g)].map((m) => m[1]);
