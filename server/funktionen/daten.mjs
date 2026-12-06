@@ -5,7 +5,8 @@ import { platzhalterZugang, platzhalterPersonen } from "../lib/zugangsinventur.m
 import { abschlussPersonFehlt, ABSCHLUSS_PERSON_FEHLT, ABSCHLUSS_PERSON_TEXT } from "../lib/platzhalter.mjs";
 import { aktivePerson as aktivePersonF1 } from "../lib/personengueltig.mjs";
 import { gemeinsameZugaenge } from "../lib/b3-assistent.mjs";
-import { brZugangsInventur, brEinheitWert, brZielFinden, brKontoEinheit, brEinheitSetzen, BR_EINHEIT_UNGUELTIG } from "../lib/br-einheit.mjs";
+import { brZugangsInventur, brEinheitWert, brZielFinden, brKontoEinheit, brEinheitSetzen, brVorbereitungSetzen, BR_EINHEIT_UNGUELTIG } from "../lib/br-einheit.mjs";
+import { vertretungInventur, brVorbereiteteEinheit } from "../lib/br-inventur.mjs";
 import { aufgabenOhnePlatzhalter } from "../lib/plan-vorlaeufig.mjs";
 /** Prüfmenge „jede Person“: findet heraus, ob eine Übermittlung überhaupt neue Bestätigungsaufgaben angelegt hat. */
 const ALLE_AUFGABEN = { size: 1, has: () => true };
@@ -53,7 +54,7 @@ import { kontoLesen, kontoLesenStreng, kontoSchreiben, kontoAendern, alleKonten,
 import { demoAn, teilwegAn, abschlussSegmentweiseAn, abschlussOhneSperreAn, stempelSegmentweiseAn, bestandStromAn, schichtmodellPflegeAn, schichtmodellWirkungWirksam,
   lohnartenEditorAn, lohnSchalterFuer, mehrarbeitWahlAn, zuschlagsbasisAn, klaerungAn,
   zweiteFreigabeAn, zweiteFreigabeFuer, stornoFuer, folgemonateFuer, lohnStichtagRoh, ausnahmeGesetzlichAn, lohnfreigabePersonAn,
-  modulBerichtigungAn, tarifwechselAn, loeschwegKontrolliertAn, planNachtragAn, klaerungsfristAn, brGeltungServerAn, regelregisterSchreibenAn, klaerungsberichtAn } from "../lib/schalter.mjs";
+  modulBerichtigungAn, tarifwechselAn, loeschwegKontrolliertAn, planNachtragAn, klaerungsfristAn, brGeltungServerAn, brZustaendigkeitVorbereitungAn, regelregisterSchreibenAn, klaerungsberichtAn } from "../lib/schalter.mjs";
 import { antragPruefen, auswirkungsvorschau, aenderungAnwenden, registerAnsicht, KARENZ_TAGE, LOESCHWIRKUNG_FREIGEGEBEN } from "../lib/regelregister.mjs";
 import { registerLesen, registerSchreiben } from "../lib/regelregister-ablage.mjs";
 import { LOESCHREGELN } from "../lib/loeschregeln.mjs";
@@ -772,7 +773,54 @@ async function behandeln(req, context, ctx) {
       const kontenG = await alleKonten(store);
       /* W198 (F32, Inventur-Hilfe): nur mit CENTRIC_BR_GELTUNG_SERVER die Betriebsratscodes ohne Person mit ihrer Einräumung. */
       return antwort({ ok: true, ...gemeinsameZugaenge(kontenG, sB.bestand, ortG, Date.now()),
-        ...(brGeltungServerAn() ? { brGeltung: brZugangsInventur(kontenG, sB.bestand, ortG, Date.now()) } : {}) });
+        ...(brGeltungServerAn() ? { brGeltung: brZugangsInventur(kontenG, sB.bestand, ortG, Date.now()) } : {}),
+        /* W213 (N-04): Inventur der Geltungsbereiche mit Vorher-/Nachher-Vergleich, nur mit dem Vorbereitungsschalter; lesend. */
+        ...(brZustaendigkeitVorbereitungAn() ? { vertretung: vertretungInventur(kontenG, sB.bestand, ortG, Date.now()) } : {}) });
+    }
+
+    /* ------ W213 (N-04 b): Die Kundenleitung legt die Zuständigkeit eines Betriebsratszugangs ohne Person VOR der Aktivierung fest ------
+       Nur mit CENTRIC_BR_ZUSTAENDIGKEIT_VORBEREITUNG (sonst 404). Wie der Weg unten nur die Leitung persönlich (org.edit), frisch angemeldet, nur der
+       eigene Betrieb, nur ein wirksamer BR-Code ohne Person. Gespeichert wird allein `zustaendigkeitVorbereitet`: die Einräumung der Anmeldung
+       (gruppe/einheit), die Sicht und alle Rechte bleiben; Sitzungen laufen weiter. Wert: eine Einheit des Betriebs, „ALLE“ oder null (entfernen).
+       Keine Erweiterung durch Personenbindung oder fehlende Einheit; ohne Festlegung bleibt der Zugang „keine“. Protokoll: alt → neu. */
+    if (pfad === "zugang-br-zustaendigkeit" && req.method === "POST") {
+      if (!brZustaendigkeitVorbereitungAn()) return antwort({ fehler: "Nicht gefunden." }, 404);
+      const lZ = await arbeitssitzungLesen(req, { store });
+      const aZ = await ungueltigesMerkmal(req, lZ);
+      if (aZ) return aZ;
+      const sZ = lZ.sitzung;
+      if (!sZ) return antwort({ fehler: "Nicht angemeldet." }, 401);
+      if (sZ.rolle !== "leitung" || !darf(sZ.rolle, "org.edit") || sZ.demo === true || sZ.platzhalter === true || sZ.nurSicherung
+        || sZ.person === null || sZ.person === undefined || sZ.person === "") {
+        await protokoll("zugaenge", kennung(req, sZ), "abgewiesen", `Zuständigkeit Betriebsrat-Zugang ohne Recht (${sZ.rolle})`);
+        return antwort({ fehler: "Die Zuständigkeit eines Betriebsratszugangs legt nur die Leitung persönlich fest." }, 403);
+      }
+      if (!frisch(sZ)) return neuAnmelden();
+      const kZ = kennung(req, sZ);
+      const bZ = await bremse("zugang-sperren", kennungBetrieb(sZ));
+      if (!bZ.frei) { await protokoll("zugaenge", kZ, "gebremst", bZ.grund); return zuVielAntwort(bZ.wartet); }
+      const { kennung: kurzZ, einheit: wertZ } = rumpf && typeof rumpf === "object" && !Array.isArray(rumpf) ? rumpf : {};
+      if (typeof kurzZ !== "string" || !/^[0-9a-f]{8}$/i.test(kurzZ)) return antwort({ fehler: "Keine gültige Kennung (acht Zeichen)." }, 400);
+      const gelesenZ = await bestandLesen(store, sZ.bestand);
+      const ortZ = gelesenZ && gelesenZ.bestand ? eigenerBetrieb(gelesenZ.bestand, sZ) : null;
+      if (!ortZ) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
+      const neuZ = wertZ === null ? null : brEinheitWert(wertZ, ortZ.betrieb);
+      if (wertZ !== null && neuZ === null) return antwort({ fehler: "Bitte eine Einheit des Betriebs oder „Alle Einheiten“ wählen.", code: BR_EINHEIT_UNGUELTIG }, 400);
+      const zielZ = brZielFinden(await alleKonten(store), sZ.bestand, ortZ, kurzZ, Date.now());
+      if (!zielZ) return antwort({ fehler: "Kein Betriebsratszugang ohne Person mit dieser Kennung im eigenen Betrieb." }, 404);
+      /** @type {any} */ let vorherZ = brVorbereiteteEinheit(zielZ.konto);
+      let gueltigZ = false;
+      await kontoAendern(store, zielZ.schluessel, (f) => {
+        const basis = f || zielZ.konto;
+        if (!basis || basis.gesperrt || basis.rolle !== "betriebsrat" || !(basis.person === null || basis.person === undefined || basis.person === ""))
+          return f || basis;
+        gueltigZ = true;
+        vorherZ = brVorbereiteteEinheit(basis);
+        return brVorbereitungSetzen(basis, neuZ, { am: new Date().toISOString(), durch: sZ.name });
+      });
+      if (!gueltigZ) return antwort({ fehler: "Kein Betriebsratszugang ohne Person mit dieser Kennung im eigenen Betrieb." }, 404);
+      await protokoll("zugaenge", kZ, "erfolg", `Zuständigkeit Betriebsrat-Zugang …${kurzZ.toLowerCase()} (vorbereitet): ${vorherZ ?? "keine"} → ${neuZ ?? "entfernt"}`);
+      return antwort({ ok: true, kennung: kurzZ.toLowerCase(), einheit: neuZ, vorher: vorherZ ?? null });
     }
 
     /* ------ W198 (F32): Die Leitung legt den Geltungsbereich eines Betriebsratszugangs ohne Person fest ------

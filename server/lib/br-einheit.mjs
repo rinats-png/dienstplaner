@@ -79,6 +79,16 @@ export function brZielFinden(konten, raum, ort, kurz, jetztMs) {
   return treffer.length === 1 ? { schluessel: treffer[0][0], konto: treffer[0][1] } : null;
 }
 
+/**
+ * W213 (N-04 b): Der Zugang mit vorbereiteter Zuständigkeit (rein). Nur `zustaendigkeitVorbereitet`; `gruppe` und `einheit` (die Einräumung
+ * der Anmeldung) und damit alle wirksamen Rechte bleiben. `wert` null entfernt die Vorbereitung.
+ * @param {any} k @param {string | null} wert @param {{ am: string, durch: string }} von
+ */
+export function brVorbereitungSetzen(k, wert, { am, durch }) {
+  const { zustaendigkeitVorbereitet, ...rest } = k; // eslint-disable-line no-unused-vars
+  return wert === null ? rest : { ...rest, zustaendigkeitVorbereitet: { einheit: wert, am, durch: String(durch || "Leitung").slice(0, 80) } };
+}
+
 /** Der geänderte Zugang (rein): `gruppe` wie /einrichten; eine vorhandene Feldeinheit wird mitgesetzt (sie ginge vor). */
 export function brEinheitSetzen(k, wert, { am, durch }) {
   return { ...k, gruppe: wert, ...(Object.prototype.hasOwnProperty.call(k, "einheit") ? { einheit: wert } : {}),

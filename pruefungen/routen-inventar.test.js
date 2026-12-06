@@ -45,6 +45,7 @@ export const INVENTAR = {
   "/api/raum-loeschen": ["pentest.mjs"],
   "/api/zugaenge-uebersicht": ["rechte.mjs", "server.test.js", "si-p5-sonden.test.js"],
   "/api/zugaenge-gemeinsam": ["w61-b3-2-zugangsuebergang.test.js"],
+  "/api/zugang-br-zustaendigkeit": ["w213-vorbereitung.test.js"],   // W213 (N-04 b): nur mit CENTRIC_BR_ZUSTAENDIGKEIT_VORBEREITUNG (sonst 404); nur Leitung persönlich, eigener Betrieb, BR-Code ohne Person
   "/api/zugang-br-einheit": ["w198-br-einheit.test.js"],   // W198 (F32): nur mit CENTRIC_BR_GELTUNG_SERVER (sonst 404); nur Leitung persönlich, eigener Betrieb, BR-Code ohne Person; protokolliert   // B3-2 (Entscheidung 04.12. 11:00 Nr. 4): nur Leitung als Person, eigener Betrieb, nur lesend; alle anderen 403, ohne Sitzung 401
   "/api/zugang-sperren": ["rechte.mjs", "sitzungsbindung.test.js"],
   "/api/einladung": ["einladungen.test.js"],            // WP-18: Leitung stellt aus; Planung, Beschäftigte, Demo 403
