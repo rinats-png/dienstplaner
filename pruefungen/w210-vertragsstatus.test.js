@@ -120,6 +120,28 @@ describe("W210 Vertragsmodell: Status und Übergänge", () => {
   });
 });
 
+describe("W215 Review G3: Datumsplausibilität", () => {
+  const aktiv = () => ok(schritt(ok(neu()), "aktiv", { vertragsbeginn: "2026-03-01" }));
+  it("P1 Vertragsbeginn: nicht vor 2000, nicht mehr als ein Jahr in der Zukunft (422)", () => {
+    for (const b of ["1999-12-31", "1970-01-01", "2027-12-07"]) {
+      const r = schritt(ok(neu()), "aktiv", { vertragsbeginn: b });
+      expect(r.ok, b).toBe(false);
+      expect(r.status, b).toBe(422);
+    }
+    expect(schritt(ok(neu()), "aktiv", { vertragsbeginn: "2000-01-01" }).ok).toBe(true);
+    expect(schritt(ok(neu()), "aktiv", { vertragsbeginn: "2027-12-06" }).ok).toBe(true);
+  });
+  it("P2 Vertragsende: nicht vor dem Vertragsbeginn, nicht mehr als zwei Jahre in der Zukunft (422)", () => {
+    for (const e of ["2026-02-28", "2028-12-07"]) {
+      const r = schritt(aktiv(), "gekuendigt", { vertragsendeAm: e });
+      expect(r.ok, e).toBe(false);
+      expect(r.status, e).toBe(422);
+    }
+    expect(schritt(aktiv(), "gekuendigt", { vertragsendeAm: "2026-12-06" }).ok).toBe(true);
+    expect(schritt(aktiv(), "gekuendigt", { vertragsendeAm: "2028-12-06" }).ok).toBe(true);
+  });
+});
+
 describe("W210 Vertragsmodell: Unversehrtheit und Trennung", () => {
   it("U1 Hashkette: Änderungen im Nachhinein und fremde Felder fallen auf", () => {
     let v = ok(neu());

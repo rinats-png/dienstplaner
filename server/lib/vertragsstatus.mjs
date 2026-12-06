@@ -40,6 +40,12 @@ const DURCH = /^[A-Za-z0-9._:-]{1,80}$/;
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
 const tagGueltig = (t) => typeof t === "string" && TAG.test(t) && !Number.isNaN(Date.parse(`${t}T00:00:00Z`))
   && new Date(`${t}T00:00:00Z`).toISOString().slice(0, 10) === t;
+/** Plausibilität (W215 Review G3): nicht vor 2000; Vertragsbeginn höchstens ein Jahr, Vertragsende (längere Laufzeiten) höchstens zwei Jahre nach heute. */
+const GRENZE_FRUEH = "2000-01-01";
+const plausibel = (/** @type {string} */ tag, /** @type {string} */ heute, jahre = 1) => {
+  const d = new Date(`${heute}T00:00:00Z`); d.setUTCFullYear(d.getUTCFullYear() + jahre);
+  return tag >= GRENZE_FRUEH && tag <= d.toISOString().slice(0, 10);
+};
 const kennungGueltig = (k) => typeof k === "string" && KENNUNG.test(k) && !/^\.+$/.test(k);
 const objekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const absage = (/** @type {string} */ code, /** @type {string} */ grund, status = 422) => /** @type {{ok: false, code: string, grund: string, status: number}} */ ({ ok: false, code, grund, status });
@@ -103,10 +109,13 @@ export function statusWechseln(v, a) {
   let beginn = null, ende = null;
   if (a.nach === "aktiv" && v.status === "testbetrieb") {
     if (!tagGueltig(a.vertragsbeginn)) return absage("ANGABEN", "Der Vertragsbeginn fehlt.");
+    if (!plausibel(a.vertragsbeginn, a.heute)) return absage("DATUM_UNPLAUSIBEL", "Der Vertragsbeginn liegt vor 2000 oder mehr als ein Jahr in der Zukunft.");
     beginn = a.vertragsbeginn;
   }
   if (a.nach === "gekuendigt") {
     if (!tagGueltig(a.vertragsendeAm) || a.vertragsendeAm < a.am) return absage("ANGABEN", "Das Vertragsende fehlt oder liegt vor der Kündigung.");
+    if (!plausibel(a.vertragsendeAm, a.heute, 2) || (typeof v.vertragsbeginn === "string" && a.vertragsendeAm < v.vertragsbeginn))
+      return absage("DATUM_UNPLAUSIBEL", "Das Vertragsende liegt vor dem Vertragsbeginn, vor 2000 oder mehr als zwei Jahre in der Zukunft.");
     ende = a.vertragsendeAm;
   }
   if (a.nach === "vertragsende" && a.am < v.vertragsendeAm) return absage("VERTRAGSENDE_NICHT_ERREICHT", "Das Vertragsende ist noch nicht erreicht; der Übergang darf nicht davor datiert sein.");
