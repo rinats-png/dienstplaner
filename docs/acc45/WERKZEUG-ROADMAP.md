@@ -56,6 +56,27 @@ Kontextverbrauch bieten.
 **Bestehende funktionierende Testsysteme werden nicht ersetzt.** Dazu gehören Vitest, die Playwright-Specs unter `e2e/`, axe und der
 Bildabgleich unter `design/werkzeug/`.
 
+### Ergänzung 06.12.2026: Spec Kit (nur Kandidat, nicht installiert)
+
+Quelle: https://github.com/github/spec-kit, bislang geprüfte Version **v1.4.8** (Pin bei einem Versuch neu festlegen). Jetzt nur vorgemerkt:
+keine Installation, keine Unterbrechung der laufenden Arbeiten. Untersuchung erst nach dem nächsten Kontingentreset.
+
+**Zu untersuchen:** Spec-Driven Development; Constitution, Specify, Clarify, Plan, Tasks, Analyze, Implement, Converge; Bug-fixing-Workflow; Idea Assessment;
+Unterstützung bestehender Projekte; Claude-Code- und Codex-Integration; Überschneidung mit unserer Arbeitspaketsteuerung und mit RTK, Graphify, CodeGraph, Serena,
+Context Mode, Ponytail und ECC; tatsächlicher Tokenverbrauch und Einsparung durch vermiedene Nacharbeit; Sicherheit von Erweiterungen, Hooks,
+Workflow-Ausführung und Abhängigkeiten. Besonders: Können **Analyze und Converge** unsere Anforderungen, technischen Umsetzungspläne und Abnahmen sinnvoll ergänzen?
+
+**Mögliche Anwendungsbereiche:** (1) Variante C der Speicherarchitektur; (2) Vertriebsdashboard und Kundenpflege; (3) CENTRIC Intelligence;
+(4) komplexe sicherheitskritische Pakete; (5) Vollständigkeitsprüfung bei der Umsetzung von Betreiberentscheidungen.
+
+**Grenzen:** keine rückwirkende Neuspezifikation des Projekts; **keine zweite verbindliche Projektsteuerung**. Betreiberentscheidungen, CLAUDE.md, Arbeitspakete,
+SSOT, Prüfnetze, unabhängige Reviews und Freigabeverfahren bleiben maßgeblich. Strikte Trennung von CENTRIC und allen anderen Eigenprojekten.
+
+**Vergleichstest:** zunächst in einem isolierten Worktree, feste Version, begrenzter Aufgabenbereich. Automatische Hooks, Runtime-Events und dauerhaft
+kontextverbrauchende Skills bleiben deaktiviert; keine eigenständigen Workflow-Aufrufe, die die API-Budgetkontrolle umgehen könnten.
+**Zu erfassen:** Tokenverbrauch, Bearbeitungsdauer, erkannte Anforderungslücken, Qualität und Vollständigkeit der Umsetzung, Zahl der Korrekturschleifen,
+zusätzlicher Dokumentationsaufwand, Sicherheit und vollständige Entfernbarkeit. **Übernahme nur bei nachweisbarem Mehrwert.**
+
 ## Phase 3 – Vorbereitung der CENTRIC-Markteinführung
 
 Werkzeuge:
