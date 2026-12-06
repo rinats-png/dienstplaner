@@ -251,8 +251,10 @@ durchgesetzt waren: Ruhezeit unter 11 Stunden, keine Nacht / kein Alleindienst /
 Besetzung, Nachtfenster des Betriebs) auf dem Server — jetzt `server/lib/fachpruefung.mjs`. Geprüft in `pruefungen/schutzpruefung-eine.test.js`.
 **Nachprüfung WP-11:** Jugendliche ab 16 Jahren sperrt die Prüfung nur noch für 23–6 Uhr (auch Beginn vor 6 Uhr);
 20–23 Uhr ist „Achtung" (bestätigungspflichtig) oder — mit der Betriebseinstellung `einstellungen.jugendschutz`
-`{ mehrschichtig: true }` (§ 14 Abs. 2 Nr. 2 JArbSchG) — ein Hinweis. Die Einstellung schreiben Rollen mit
-`org.edit` oder `pattern.edit` (Leitung, Kundenrolle, Planung — Nutzerentscheidung); für alle anderen bleibt der gespeicherte Wert, eine andere Form als
+`{ mehrschichtig: true }` (§ 14 Abs. 2 Nr. 2 JArbSchG) — ein Hinweis. Die Einstellung legt seit der Betreiberentscheidung vom 06.12.2026 (N-08 b, ersetzt die Nutzerentscheidung vom 03.11.) nur fest oder ändert, wer
+`org.edit` hat (Leitung, Kundenrolle); die Planung sieht und berücksichtigt den Wert, ihre Änderung bleibt wirkungslos, es bleibt der gespeicherte Wert
+(ebenso für alle anderen Rollen). Der Betreiber-Schreibweg übernimmt nur kaufmännische Felder und hat heute keinen Weg zu dieser Einstellung (offen, Meldung W209).
+Jede Änderung steht im Betriebsprotokoll (Art `jugendschutz`: Wert und Richtung, ohne Person), auch die Rücknahme durch eine Wiederherstellung (nur Leitung); der Import schreibt `einstellungen` nicht. Eine andere Form als
 `{ mehrschichtig: boolean }` weist der Server ab, Zeitpunkt und Person (`geaendertAm`, `geaendertVon`) setzt er selbst
 (`jugendschutzZusammen`, `server/lib/rechte.mjs`). Die Schichtverantwortung bekommt dafür die neutrale Einsatzregel
 `nachtAb23NichtZulaessig` (vor dem 16. Geburtstag `nachtNichtZulaessig`). Eine Dienstart, die in der Schichtfolge

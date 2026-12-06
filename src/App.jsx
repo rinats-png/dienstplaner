@@ -704,8 +704,8 @@ function Betrieb({ sitz, akt }) {
         <div>
           <H1 sub="Standorte und Bezeichnungen. Stammdaten und Regelwerk führt die Organisationsleitung.">Betrieb</H1>
           <Standorte sitz={sitz} akt={akt} />
-          {/* Jugendarbeitsschutz „mehrschichtig“: auch die Planung (pattern.edit, Nutzerentscheidung). */}
-          {darf(sitz, "pattern.edit") && <JugendschutzSchalter sitz={sitz} akt={akt} />}
+          {/* Jugendarbeitsschutz „mehrschichtig“: die Planung sieht den Stand, ändert ihn nicht (N-08 b, 06.12.2026). */}
+          {darf(sitz, "pattern.edit") && <JugendschutzSchalter sitz={sitz} akt={akt} nurLesen />}
           {/* WP-19.0: Branchenmodule — die Planung sieht den Stand und nutzt eingeschaltete Module, schaltet nicht. */}
           <BranchenModule sitz={sitz} akt={akt} darf={(r) => darf(sitz, r)}
             kontext={{ personenImDienst: (t, daId) => ((besetzung(m, t) || {})[daId] || { personen: [] }).personen }} />

@@ -173,6 +173,31 @@ export function fassungenVon(m, modellId) {
     .sort((a, b) => (a.gueltigAb < b.gueltigAb ? -1 : a.gueltigAb > b.gueltigAb ? 1 : 0));
 }
 /**
+ * W209 (N-10): Die GÜLTIGEN Fassungen eines Modells, die in einem der Zeiträume galten (für die Auskunft der Person).
+ * Eine Fassung gilt von ihrem `gueltigAb` bis vor dem `gueltigAb` der nächsten (auch einer ungültigen: sie löst sie ab).
+ * Gültig wie in modellTageAm (fail-closed): Länge wie die Grundfassung, nur bekannte Dienstarten, nicht zwei Fassungen mit
+ * demselben Beginn. Ohne Modell: keine. Nur { gueltigAb, tage } — weder Zeit noch Kennung der ändernden Person.
+ * @param {any} m @param {string} modellId @param {Array<{ ab: (string|null), bis: (string|null) }>} zeitraeume null = offen
+ * @returns {Array<{ gueltigAb: string, tage: string[] }>}
+ */
+export function fassungenImZeitraum(m, modellId, zeitraeume) {
+  const liste = fassungenVon(m, modellId);
+  const basis = modellVerzeichnisGemerkt(m).get(modellId);
+  if (!liste.length || !basis) return [];
+  const bekannt = dienstartenSet(m);
+  const aus = [];
+  liste.forEach((f, i) => {
+    const gleicheAb = liste.filter((x) => x.gueltigAb === f.gueltigAb).length;
+    if (gleicheAb > 1 || !Array.isArray(f.tage) || f.tage.length !== basis.tage.length
+        || f.tage.some((t) => typeof t !== "string" || (t !== "-" && !bekannt.has(t)))) return;
+    const bisAb = liste[i + 1] ? liste[i + 1].gueltigAb : null;   // gilt bis vor diesem Tag
+    const beruehrt = (zeitraeume || []).some((z) => (z.bis == null || f.gueltigAb <= z.bis) && (bisAb == null || z.ab == null || bisAb > z.ab));
+    if (beruehrt) aus.push({ gueltigAb: f.gueltigAb, tage: [...f.tage] });
+  });
+  return aus;
+}
+
+/**
  * Die Zyklustage eines eigenen Modells an einem Tag: { tage } der geltenden Fassung (gueltigAb), { ungueltig: true } bei einer
  * unpassenden Fassung, sonst {} (Grundfassung). @param {any} m @param {string} modellId @param {string} datum
  * @returns {{ tage?: string[], gueltigAb?: string, ungueltig?: boolean }}

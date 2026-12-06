@@ -128,18 +128,22 @@ describe("F3 auf dem Server", () => {
     expect(schreiben(g(), "PL", (m) => { m.abweichungen[`j15|${MITTWOCH}`] = "S"; }).verweigert).toMatch(/nicht möglich/);
     expect(schreiben(g(MEHR), "PL", (m) => { m.abweichungen[`j17|${MITTWOCH}`] = "N"; }).verweigert).toMatch(/nicht möglich/);
   });
-  it("die Einstellung setzen Leitung und Planung (org.edit oder pattern.edit); der Server setzt Wann und Wer", () => {
-    /* Nutzerentscheidung: auch die Planung darf den Schalter setzen. */
+  it("die Einstellung setzt nur die Leitung (org.edit); die Planung nicht (N-08 b); der Server setzt Wann und Wer", () => {
+    /* Betreiberentscheidung 06.12.2026 (N-08 b) ersetzt die Nutzerentscheidung vom 03.11.: die Planung darf den Schalter nicht mehr
+       setzen. Ihre Änderung ist wirkungslos, der gespeicherte Stand bleibt (kein Abweisen: ein veralteter Stand blockiert kein Speichern). */
     const pl = schreiben(g(), "PL", (m) => { m.einstellungen.jugendschutz = { mehrschichtig: true }; });
     expect(pl.verweigert).toBeFalsy();
-    expect(pl.mandanten[0].einstellungen.jugendschutz).toMatchObject({ mehrschichtig: true, geaendertVon: "p1" });
+    expect(pl.mandanten[0].einstellungen.jugendschutz).toBeUndefined();
     const lt = schreiben(g(), "LT", (m) => { m.einstellungen.jugendschutz = { mehrschichtig: true, geaendertVon: "x" }; });
     expect(lt.verweigert).toBeFalsy();
     expect(lt.mandanten[0].einstellungen.jugendschutz).toMatchObject({ mehrschichtig: true, geaendertVon: "l1" });
     expect(typeof lt.mandanten[0].einstellungen.jugendschutz.geaendertAm).toBe("string");
-    /* Die Planung kann ihn auch zurücknehmen. */
+    /* Die Planung kann ihn auch nicht zurücknehmen: der Wert und seine Herkunft bleiben. */
     const zurueck = schreiben(lt, "PL", (m) => { m.einstellungen.jugendschutz = { mehrschichtig: false }; });
-    expect(zurueck.mandanten[0].einstellungen.jugendschutz).toMatchObject({ mehrschichtig: false, geaendertVon: "p1" });
+    expect(zurueck.mandanten[0].einstellungen.jugendschutz).toEqual(lt.mandanten[0].einstellungen.jugendschutz);
+    /* Die Leitung kann es. */
+    const leitungZurueck = schreiben(lt, "LT", (m) => { m.einstellungen.jugendschutz = { mehrschichtig: false }; });
+    expect(leitungZurueck.mandanten[0].einstellungen.jugendschutz).toMatchObject({ mehrschichtig: false, geaendertVon: "l1" });
     /* Die Schichtverantwortung nicht: der gespeicherte Wert bleibt. */
     const sv = schreiben(lt, "SV", (m) => { if (m.einstellungen) m.einstellungen.jugendschutz = { mehrschichtig: false }; });
     if (!sv.verweigert) expect(sv.mandanten[0].einstellungen.jugendschutz.mehrschichtig).toBe(true);

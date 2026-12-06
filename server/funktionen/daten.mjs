@@ -28,7 +28,7 @@ import { groesseVermerken, bestandGroesseFuer, bestandGroesse, UEBER_GRENZE_TEXT
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { bestandFuerRolle, bestandFuerAntwort, zusammenfuehren, schreibumfang, absageText, rolleVergebbar, sitzungsRolleBekannt,
   wirksameRolle, SCHREIBEN_NEIN, SCHREIBEN_VOLL, eigenerMandant, darf, fachpruefungOffen, sammelAnzahlSetzen, einwilligungsAenderungen, freigabeRuecknahmen, abschlussRecht, freigabeBerechtigte,
-  entwurfsmodellVerwerfen, darfPlanFreigeben } from "../lib/rechte.mjs";
+  entwurfsmodellVerwerfen, darfPlanFreigeben, jugendschutzProtokollZeilen, jugendschutzVerwerfen } from "../lib/rechte.mjs";
 import { schutzKonfliktMitteilungen, schutzEntferntAnzahl } from "../lib/bestaetigungen.mjs";
 import { fachpruefungUebermittlungAsync, sperreAntwort, strukturAenderung, strukturBremse, letzteLaufzeit,
   wiederherstellungsPruefung, wiederherstellungsBerichtZeile, WIEDERHERSTELLEN_GRENZEN } from "../lib/schutzdurchsetzung.mjs";
@@ -1157,7 +1157,9 @@ async function behandeln(req, context, ctx) {
       if (personA) return antwort({ fehler: "Der Bestand ist ungültig.", text: personA.grund, feld: personA.feld }, 422);
       /* Moduleinstellungen (Schalter, Bestätigungen, Regelwerte, Modulprotokoll) bringt kein
          Inhalt mit — jeder Betrieb beginnt ohne (G1/G2/G6, WP-19.0 Nachtrag). */
+      /* N-08 b (W209, G2): auch jugendschutz (mit Herkunft) bringt ein neuer Betrieb nicht mit. */
       const angeglichen0 = bestandOhneModuleinstellungen(personenAngleichen(roh));
+      if (angeglichen0 && Array.isArray(angeglichen0.mandanten)) angeglichen0.mandanten = angeglichen0.mandanten.map((x) => jugendschutzVerwerfen(x));
       /* Auch die Intelligence-Steuerung (WP-I16) bringt kein Inhalt mit, ebenso wenig das Entwurfsmodell
          (Marke einstellungen.entwurfsmodell und Serverfelder; P18, Review M-1). */
       const angeglichen = angeglichen0 && Array.isArray(angeglichen0.mandanten)
@@ -2832,6 +2834,9 @@ async function behandeln(req, context, ctx) {
         /* Erst nach dem erfolgreichen Schreiben (Nachtrag N2): eine abgewiesene oder verlorene Übermittlung
            nimmt nichts zurück und steht deshalb nicht als Rücknahme im Protokoll. */
         if (frei) await protokoll("schreiben", ks, "freigabe-zurueckgenommen", `${frei} Monat(e)`, wer);
+        /* N-08 b (W209, Opus-Review G1): Änderung von jugendschutz.mehrschichtig — nur Wert und Richtung, wer steht im Kopf.
+           Erst nach dem erfolgreichen Schreiben: eine abgewiesene (422) oder verlorene (409) Übermittlung ändert nichts. */
+        for (const z of jugendschutzProtokollZeilen(jetzt ? jetzt.bestand : null, zuSchreiben)) await protokoll("schreiben", ks, "jugendschutz", z, wer);
         for (const z of krankZeilen) await protokoll("schreiben", ks, "krankmeldung", z, wer);
         /* MODINERT-L4: neue Rechnungen nur mit Anzahl und laufenden Nummern — ohne Betrieb, Anschrift, Betrag. */
         if (rechnungenNeu) await protokoll("schreiben", ks, "rechnung",
@@ -5923,6 +5928,9 @@ async function behandeln(req, context, ctx) {
           + ` · ${berichtZeileW}`.slice(0, 400) + spurZusatzW.slice(0, 300), wer);
         for (const z of schichtzuordnungProtokollZeilen(jetztGelesen.bestand, w.bestand))
           await protokoll("schreiben", kW, "schichtmodell", `wiederhergestellt aus ${marke}: ${z}`.slice(0, 400), wer);
+        /* N-08 b (W209): Die Wiederherstellung kann jugendschutz.mehrschichtig zurücksetzen — nachvollziehbar wie jeder Schreibweg. */
+        for (const z of jugendschutzProtokollZeilen(jetztGelesen.bestand, w.bestand))
+          await protokoll("schreiben", kW, "jugendschutz", `wiederhergestellt aus ${marke}: ${z}`.slice(0, 400), wer);
         /* WP-48: Die Notfallwiederherstellung wird nie wegen der Größe abgelehnt; die Leitung bekommt einen Hinweis. */
         const grW = bestandGroesse(Buffer.byteLength(JSON.stringify(w.bestand), "utf8"));
         if (grW) groesseVermerken(s.bestand, Buffer.byteLength(JSON.stringify(w.bestand), "utf8"));
