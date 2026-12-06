@@ -89,6 +89,12 @@ describe("W210 Vertragsmodell: Status und Übergänge", () => {
     const g = ok(schritt(a, "gekuendigt", { vertragsendeAm: "2027-12-31" }));
     expect(schritt(g, "vertragsende", { am: "2027-12-30", heute: "2027-12-30" }).code).toBe("VERTRAGSENDE_NICHT_ERREICHT");
     expect(schritt(g, "vertragsende", { am: "2027-12-31", heute: "2027-12-31" }).ok).toBe(true);
+    /* Review G4: auch ein später erfasster Übergang darf nicht vor dem Vertragsende datiert sein (422). */
+    const frueh = schritt(g, "vertragsende", { am: "2027-12-30", heute: "2028-01-15" });
+    expect(frueh.ok).toBe(false);
+    expect(frueh.code).toBe("VERTRAGSENDE_NICHT_ERREICHT");
+    expect(frueh.status).toBe(422);
+    expect(schritt(g, "vertragsende", { am: "2027-12-31", heute: "2028-01-15" }).ok).toBe(true);
   });
   it("S6 der Abschluss verlangt den Vermerk der Aufbewahrungs- und Löschprüfung; Vermerke ohne Personenangaben", () => {
     let v = ok(neu());

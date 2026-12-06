@@ -52,7 +52,8 @@ function kanonisch(x) {
 }
 const hashEintrag = (e) => { const { hash: _h, ...rest } = e; void _h; return createHash("sha256").update(kanonisch(rest)).digest("hex"); };
 
-/** Vermerk: optional, 5 bis 200 Zeichen, ohne Steuerzeichen, ohne Adresse (@) — keine Personenangaben. */
+/** Vermerk: optional, 5 bis 200 Zeichen, ohne Steuerzeichen, ohne Adresse (@). Namen lassen sich ohne Fehlalarme nicht erkennen
+    (Review G4): „keine Personenangaben“ ist eine Pflicht der Erfassenden, die das Modell nicht erzwingt; Vermerke stehen nur in der Betreiberablage. */
 const vermerkGueltig = (v) => typeof v === "string" && v.trim().length >= 5 && v.trim().length <= 200 && !v.includes("@")
   && ![...v].some((c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127);
 
@@ -108,7 +109,7 @@ export function statusWechseln(v, a) {
     if (!tagGueltig(a.vertragsendeAm) || a.vertragsendeAm < a.am) return absage("ANGABEN", "Das Vertragsende fehlt oder liegt vor der Kündigung.");
     ende = a.vertragsendeAm;
   }
-  if (a.nach === "vertragsende" && a.heute < v.vertragsendeAm) return absage("VERTRAGSENDE_NICHT_ERREICHT", "Das Vertragsende ist noch nicht erreicht.", 409);
+  if (a.nach === "vertragsende" && a.am < v.vertragsendeAm) return absage("VERTRAGSENDE_NICHT_ERREICHT", "Das Vertragsende ist noch nicht erreicht; der Übergang darf nicht davor datiert sein.");
   const e0 = { nr: v.historie.length + 1, von: v.status, nach: a.nach, am: a.am, durch: a.durch, vermerk: a.vermerk ? a.vermerk.trim() : null, beginn, ende, ref: null, vorher: letzte.hash };
   const historie = [...v.historie, { ...e0, hash: hashEintrag(e0) }];
   return { ok: true, vertrag: mitFeldern(v.raum, v.mandantId, historie) };
