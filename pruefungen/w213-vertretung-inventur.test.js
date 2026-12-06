@@ -151,8 +151,8 @@ describe("W213 N-04: Inventur der Geltungsbereiche (lesend)", () => {
   });
   it("I5 keine Codes, keine Prüfsummen, keine Personennamen", () => {
     const text = JSON.stringify(lauf());
-    expect(text).not.toContain("p1:");
+    expect(text).not.toContain("p1:"); // kollision-ok: feste Testkennung der Person, kommt im Text nur als Personenbezug vor
     expect(text).not.toContain("Nachname");
-    expect(text).not.toContain("Vl1");
+    expect(text).not.toContain("Vl1"); // kollision-ok: feste Testkennung der Person, kommt im Text nur als Personenbezug vor
   });
 });
