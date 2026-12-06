@@ -38,7 +38,7 @@ import { pruefeGestalt, schrumpfung, SICHERUNGSSCHWELLE, mandantenKennungenGepru
 import { einheitenBedarfAngleichen, einheitenBedarfFehler } from "../lib/einheitsbedarf.mjs";
 import { einsatzbereicheAngleichen } from "../lib/einsatzbereiche.mjs";
 import { ablageSchluessel, altHash } from "../lib/codes.mjs";
-import { betreiberZweifaktor, betreiberFaktorFrisch, rollenZweifaktor, zweifaktorRolle, merkenErlaubt,
+import { betreiberZweifaktor, betreiberFaktorFrisch, betreiberZweifaktorId, rollenZweifaktor, zweifaktorRolle, merkenErlaubt,
   rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { ersteinrichtungOffen, ersteinrichtungsZugang } from "../lib/zugangscode-ersteinrichtung.mjs";
 import { vertretungswegAn } from "../lib/kontowiederherstellung-zugang.mjs";
@@ -53,7 +53,10 @@ import { kontoLesen, kontoLesenStreng, kontoSchreiben, kontoAendern, alleKonten,
 import { demoAn, teilwegAn, abschlussSegmentweiseAn, abschlussOhneSperreAn, stempelSegmentweiseAn, bestandStromAn, schichtmodellPflegeAn, schichtmodellWirkungWirksam,
   lohnartenEditorAn, lohnSchalterFuer, mehrarbeitWahlAn, zuschlagsbasisAn, klaerungAn,
   zweiteFreigabeAn, zweiteFreigabeFuer, stornoFuer, folgemonateFuer, lohnStichtagRoh, ausnahmeGesetzlichAn, lohnfreigabePersonAn,
-  modulBerichtigungAn, tarifwechselAn, loeschwegKontrolliertAn, planNachtragAn, klaerungsfristAn, brGeltungServerAn } from "../lib/schalter.mjs";
+  modulBerichtigungAn, tarifwechselAn, loeschwegKontrolliertAn, planNachtragAn, klaerungsfristAn, brGeltungServerAn, regelregisterSchreibenAn } from "../lib/schalter.mjs";
+import { antragPruefen, auswirkungsvorschau, aenderungAnwenden, registerAnsicht, KARENZ_TAGE, LOESCHWIRKUNG_FREIGEGEBEN } from "../lib/regelregister.mjs";
+import { registerLesen, registerSchreiben } from "../lib/regelregister-ablage.mjs";
+import { LOESCHREGELN } from "../lib/loeschregeln.mjs";
 import { planNachtragPruefen, nachtragFormFehler, nachtragsfeldSetzen, NACHTRAG_FELD } from "../lib/plan-nachtrag.mjs";
 import { nachtraegeKuerzen, anonymeKennungen } from "../lib/plan-nachtrag-daten.mjs";
 import { archivGeaendert, archivAngleichen, archivFehler, DIENSTART_ARCHIV_RECHT } from "../lib/dienstart-archiv.mjs";
@@ -4366,6 +4369,87 @@ async function behandeln(req, context, ctx) {
           ? ` · wartet auf Betreiberfreigabe ${r.ereignis.kennung}` : ""}`, wer);
         return antwort({ ok: true, ereignis: r.ereignis, etag: ergR.stand || null,
           ...(r.ereignis.betreiberFreigabe === "ausstehend" ? { hinweis: "Wartet auf Betreiberfreigabe." } : {}) });
+      });
+    }
+
+    /* ------ W210 (N-07 a): geschütztes Regelregister der Aufbewahrungsregeln (lib/regelregister.mjs) ------
+       Nur mit CENTRIC_REGELREGISTER_SCHREIBEN (sonst 404). Nur der Betreiber (keine Demo) mit zweitem Faktor in der Sitzung, frisch
+       angemeldet. GET /api/regelregister: Ansicht (je Regel Tafelstand, wirksame und geplante Fassung, Historie). POST
+       /api/regelregister-aendern: aktion „vorschau“ (Auswirkungsvorschau über alle Räume, nur Zahlen, schreibt nichts) und „aendern“
+       (zuerst die Angaben, dann Vorschau-Hash, dann der frische Code derselben Anfrage; Pflichtbegründung, Rechtsgrundlage, Karenz).
+       Das Register wirkt NICHT auf den Löschlauf (Tafel unverändert; LOESCHWIRKUNG_FREIGEGEBEN aus). Ein beschädigtes Register oder ein
+       nicht lesbarer Raum: 503, nichts geschrieben. Das Serverprotokoll nennt Regel und Fassung, nie den Begründungstext. */
+    if ((pfad === "regelregister" && req.method === "GET") || (pfad === "regelregister-aendern" && req.method === "POST")) {
+      if (!regelregisterSchreibenAn()) return antwort({ fehler: "Nicht gefunden." }, 404);
+      const kR = kennung(req, s);
+      if (s.rolle !== "betreiber" || s.demo === true || s0.zweifaktor !== true) {
+        await protokoll("schreiben", kR, "abgewiesen", `Regelregister · Rolle ${s.rolle}`, wer);
+        return antwort({ fehler: "Das Regelregister bearbeitet nur der Betreiber mit zweitem Faktor.", text: absageText(s.rolle) }, 403);
+      }
+      if (!frisch(s)) return neuAnmelden();
+      const bR = await bremse(pfad === "regelregister" ? "bestandlesen" : "schreiben", kR);
+      if (!bR.frei) return zuVielAntwort(bR.wartet);
+      const heuteR = heuteBerlin();
+      const registerR = await registerLesen(store);
+      if (!registerR.ok) {
+        await protokoll("schreiben", kR, "fehler", `Regelregister: nicht lesbar oder beschädigt (${registerR.grund})`, wer);
+        return antwort({ fehler: "Das Regelregister ist nicht unversehrt. Nichts geändert.", code: "REGISTER_UNGUELTIG" }, 503);
+      }
+      if (pfad === "regelregister") {
+        return antwort({ regeln: registerAnsicht(registerR.register, LOESCHREGELN, heuteR), historie: registerR.register.historie,
+          loeschwirkung: { freigegeben: LOESCHWIRKUNG_FREIGEGEBEN }, karenzTage: KARENZ_TAGE });
+      }
+      const { aktion: aktionR, antrag: antragR, vorschauHash: hashR, zweifaktor: codeR, ...restR } = rumpf && typeof rumpf === "object" && !Array.isArray(rumpf) ? rumpf : {};
+      if (Object.keys(restR).length || (aktionR !== "vorschau" && aktionR !== "aendern"))
+        return antwort({ fehler: "Angaben: aktion (vorschau oder aendern), antrag, bei aendern vorschauHash und ein frischer Code (zweifaktor)." }, 400);
+      /* Erst die Angaben, dann der Code — eine Absage hier kostet keinen Code (wie W62). */
+      const pruefR = antragPruefen(antragR, { register: registerR.register, regeln: LOESCHREGELN, heute: heuteR });
+      if (pruefR.ok !== true) {
+        await protokoll("schreiben", kR, "abgewiesen", `Regelregister ${aktionR}: ${pruefR.code}`, wer);
+        return antwort({ fehler: pruefR.grund, code: pruefR.code }, pruefR.status);
+      }
+      if (aktionR === "aendern" && !(typeof hashR === "string" && /^[0-9a-f]{64}$/.test(hashR)))
+        return antwort({ fehler: "Zuerst die Auswirkungsvorschau ansehen und ihren Hash mitschicken.", code: "VORSCHAU_FEHLT" }, 409);
+      /* Die Vorschau rechnet über alle Räume, nur lesend; ein nicht lesbarer Raum macht sie unvollständig (fail-closed). */
+      const raeumeR = [];
+      try {
+        for (const b of (await store.list({ prefix: "kern:" })).blobs) {
+          const raumR = b.key.slice("kern:".length);
+          const gR = await bestandLesenStreng(store, raumR);
+          if (!gR || !gR.bestand || !Array.isArray(gR.bestand.mandanten)) throw new Error("Raum nicht lesbar");
+          raeumeR.push({ raum: raumR, mandanten: gR.bestand.mandanten });
+        }
+      } catch {
+        await protokoll("schreiben", kR, "fehler", "Regelregister: ein Raum war für die Vorschau nicht lesbar", wer);
+        return antwort({ fehler: "Nicht alle Räume sind lesbar; die Vorschau wäre unvollständig. Nichts geändert.", code: "RAUM_UNLESBAR" }, 503);
+      }
+      const vorschauR = auswirkungsvorschau(raeumeR, pruefR.antrag, { regeln: LOESCHREGELN, heute: heuteR });
+      if (aktionR === "vorschau") return antwort({ ok: true, antrag: pruefR.antrag, vorschau: vorschauR });
+      if (hashR !== vorschauR.hash) {
+        await protokoll("schreiben", kR, "abgewiesen", "Regelregister aendern: Vorschau nicht mehr aktuell", wer);
+        return antwort({ fehler: "Die Auswirkungen haben sich seit der Vorschau geändert. Bitte neu ansehen.", code: "VORSCHAU_ABWEICHEND" }, 409);
+      }
+      const faktorR = await betreiberFaktorFrisch({ store, k: kR, sitzung: s0, code: codeR });
+      if (faktorR.antwort) return faktorR.antwort;
+      if (faktorR.aktiv !== true) {
+        await protokoll("schreiben", kR, "abgewiesen", "Regelregister aendern: kein zweiter Faktor eingerichtet", wer);
+        return antwort({ fehler: "Das Regelregister ändert nur mit eingerichtetem zweitem Faktor und einem frischen Code aus der App.", zweifaktor: "einrichten" }, 403);
+      }
+      return await unterRaumsperre("betreiber:regelregister", async () => {
+        const nochR = await registerLesen(store);
+        if (!nochR.ok) return antwort({ fehler: "Das Regelregister ist nicht unversehrt. Nichts geändert.", code: "REGISTER_UNGUELTIG" }, 503);
+        const ergR = aenderungAnwenden(nochR.register, pruefR.antrag, vorschauR,
+          { regeln: LOESCHREGELN, heute: heuteR, durch: `betreiber-${betreiberZweifaktorId(String(s0.konto || "")).slice(0, 12)}` });
+        if (ergR.ok !== true) {
+          await protokoll("schreiben", kR, "abgewiesen", `Regelregister aendern: ${ergR.code}`, wer);
+          return antwort({ fehler: ergR.grund, code: ergR.code }, ergR.status);
+        }
+        try { await registerSchreiben(store, ergR.register); } catch {
+          await protokoll("schreiben", kR, "fehler", "Regelregister aendern: nicht schreibbar", wer);
+          return antwort({ fehler: "Das Register ließ sich nicht schreiben. Nichts geändert." }, 503);
+        }
+        await protokoll("schreiben", kR, "erfolg", `Regelregister · ${ergR.eintrag.regel} · Fassung ${ergR.version.nr} · gültig ab ${ergR.version.gueltigAb}`, wer);
+        return antwort({ ok: true, version: ergR.version, eintrag: ergR.eintrag, loeschwirkung: { freigegeben: LOESCHWIRKUNG_FREIGEGEBEN } });
       });
     }
 

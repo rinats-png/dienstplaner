@@ -50,6 +50,10 @@
       "klasse": "schalter-aus",
       "quelle": "server/lib/schalter.mjs (F23, W179: kontrollierter Löschweg, docs/acc45/F23-LOESCHWEG.md)"
     },
+    "CENTRIC_REGELREGISTER_SCHREIBEN": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/regelregister.mjs, server/lib/schalter.mjs (W210, N-07 a: geschütztes Regelregister der Aufbewahrungsregeln, GET /api/regelregister und POST /api/regelregister-aendern; wirkt nicht auf den Löschlauf; nur genau true)"
+    },
     "CENTRIC_JARBSCHG13_HINWEIS": {
       "klasse": "schalter-aus",
       "quelle": "server/lib/jarbschg13.mjs (W205, A-7: Hinweis „Freizeit unter 12 h“ für Jugendliche, § 13 JArbSchG; hart oder Hinweis nicht entschieden)"
