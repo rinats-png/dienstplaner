@@ -29,7 +29,7 @@ import { groesseVermerken, bestandGroesseFuer, bestandGroesse, UEBER_GRENZE_TEXT
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { bestandFuerRolle, bestandFuerAntwort, zusammenfuehren, schreibumfang, absageText, rolleVergebbar, sitzungsRolleBekannt,
   wirksameRolle, SCHREIBEN_NEIN, SCHREIBEN_VOLL, eigenerMandant, darf, fachpruefungOffen, sammelAnzahlSetzen, einwilligungsAenderungen, freigabeRuecknahmen, abschlussRecht, freigabeBerechtigte,
-  entwurfsmodellVerwerfen, darfPlanFreigeben, jugendschutzProtokollZeilen, jugendschutzVerwerfen } from "../lib/rechte.mjs";
+  entwurfsmodellVerwerfen, darfPlanFreigeben, jugendschutzProtokollZeilen, jugendschutzVerwerfen, vertretungArtProtokollZeilen, vertretungArtVerwerfen } from "../lib/rechte.mjs";
 import { schutzKonfliktMitteilungen, schutzEntferntAnzahl } from "../lib/bestaetigungen.mjs";
 import { fachpruefungUebermittlungAsync, sperreAntwort, strukturAenderung, strukturBremse, letzteLaufzeit,
   wiederherstellungsPruefung, wiederherstellungsBerichtZeile, WIEDERHERSTELLEN_GRENZEN } from "../lib/schutzdurchsetzung.mjs";
@@ -1208,7 +1208,7 @@ async function behandeln(req, context, ctx) {
          Inhalt mit — jeder Betrieb beginnt ohne (G1/G2/G6, WP-19.0 Nachtrag). */
       /* N-08 b (W209, G2): auch jugendschutz (mit Herkunft) bringt ein neuer Betrieb nicht mit. */
       const angeglichen0 = bestandOhneModuleinstellungen(personenAngleichen(roh));
-      if (angeglichen0 && Array.isArray(angeglichen0.mandanten)) angeglichen0.mandanten = angeglichen0.mandanten.map((x) => jugendschutzVerwerfen(x));
+      if (angeglichen0 && Array.isArray(angeglichen0.mandanten)) angeglichen0.mandanten = angeglichen0.mandanten.map((x) => vertretungArtVerwerfen(jugendschutzVerwerfen(x)));   // W214: ebenso die Art der Vertretung
       /* Auch die Intelligence-Steuerung (WP-I16) bringt kein Inhalt mit, ebenso wenig das Entwurfsmodell
          (Marke einstellungen.entwurfsmodell und Serverfelder; P18, Review M-1). */
       const angeglichen = angeglichen0 && Array.isArray(angeglichen0.mandanten)
@@ -2886,6 +2886,8 @@ async function behandeln(req, context, ctx) {
         /* N-08 b (W209, Opus-Review G1): Änderung von jugendschutz.mehrschichtig — nur Wert und Richtung, wer steht im Kopf.
            Erst nach dem erfolgreichen Schreiben: eine abgewiesene (422) oder verlorene (409) Übermittlung ändert nichts. */
         for (const z of jugendschutzProtokollZeilen(jetzt ? jetzt.bestand : null, zuSchreiben)) await protokoll("schreiben", ks, "jugendschutz", z, wer);
+        /* W214 (N-09): Änderung der Art der Vertretung — nur die Art, wer steht im Kopf; erst nach dem erfolgreichen Schreiben. */
+        for (const z of vertretungArtProtokollZeilen(jetzt ? jetzt.bestand : null, zuSchreiben)) await protokoll("schreiben", ks, "vertretung-art", z, wer);
         for (const z of krankZeilen) await protokoll("schreiben", ks, "krankmeldung", z, wer);
         /* MODINERT-L4: neue Rechnungen nur mit Anzahl und laufenden Nummern — ohne Betrieb, Anschrift, Betrag. */
         if (rechnungenNeu) await protokoll("schreiben", ks, "rechnung",
@@ -6036,6 +6038,9 @@ async function behandeln(req, context, ctx) {
         /* N-08 b (W209): Die Wiederherstellung kann jugendschutz.mehrschichtig zurücksetzen — nachvollziehbar wie jeder Schreibweg. */
         for (const z of jugendschutzProtokollZeilen(jetztGelesen.bestand, w.bestand))
           await protokoll("schreiben", kW, "jugendschutz", `wiederhergestellt aus ${marke}: ${z}`.slice(0, 400), wer);
+        /* W214 (N-09): ebenso die Art der Vertretung. */
+        for (const z of vertretungArtProtokollZeilen(jetztGelesen.bestand, w.bestand))
+          await protokoll("schreiben", kW, "vertretung-art", `wiederhergestellt aus ${marke}: ${z}`.slice(0, 400), wer);
         /* WP-48: Die Notfallwiederherstellung wird nie wegen der Größe abgelehnt; die Leitung bekommt einen Hinweis. */
         const grW = bestandGroesse(Buffer.byteLength(JSON.stringify(w.bestand), "utf8"));
         if (grW) groesseVermerken(s.bestand, Buffer.byteLength(JSON.stringify(w.bestand), "utf8"));

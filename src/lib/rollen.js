@@ -78,6 +78,8 @@ export function rollenName(m, id) {
    Mitbestimmungsnachweis des Betriebs (server/lib/entwurfsmodell-aktivierung.mjs, VERTRETUNGEN). Ohne eigenen Namen heißt
    die lesende Vertretungsrolle danach — nur die Anzeige; Kennung „betriebsrat“, Rechte und Preis bleiben. */
 const VERTRETUNG_BEZEICHNUNG = Object.freeze({ betriebsrat: "Betriebsrat", personalrat: "Personalrat", mav: "Mitarbeitervertretung" });
+/* W214 (N-09): Wo keine Art der Vertretung feststeht (Schalter CENTRIC_VERTRETUNG_ART an, Kennzeichen sichtVertretungArt), heißt sie neutral. */
+export const VERTRETUNG_NEUTRAL = "Arbeitnehmer-/Mitarbeitervertretung";
 /* W203 (Koordinator 05.12.): Feste Texte, in denen „Betriebsrat“ nur der Rollenname ist, folgen rollenName — ersetzt werden
    allein die Rollenformen (Klammer, Genitiv, mit Artikel); Sätze über alle drei Arten („einen Betriebsrat, Personalrat …“)
    bleiben unberührt. Ein eigener Name des Betriebs steht als „Vertretung „Name““, weil sein Geschlecht unbekannt ist. */
@@ -85,6 +87,7 @@ const FORMEN = Object.freeze({
   Betriebsrat: { gen: "des Betriebsrats", nom: "der Betriebsrat" },
   Personalrat: { gen: "des Personalrats", nom: "der Personalrat" },
   Mitarbeitervertretung: { gen: "der Mitarbeitervertretung", nom: "die Mitarbeitervertretung" },
+  [VERTRETUNG_NEUTRAL]: { gen: `der ${VERTRETUNG_NEUTRAL}`, nom: `die ${VERTRETUNG_NEUTRAL}` },
 });
 /** Text mit dem Rollennamen der Vertretung dieses Betriebs. @param {string} text @param {any} m @returns {string} */
 export function vertretungText(text, m) {
@@ -98,6 +101,17 @@ export function vertretungText(text, m) {
 }
 /** Bezeichnung der erfassten Vertretung des Betriebs, sonst null (kein Nachweis, „keine“, unbekannt). */
 export function vertretungsBezeichnung(m) {
+  /* W214: Mit Kennzeichen (Schalter an) geht die Einstellung „Art der Vertretung“ vor, dann der Nachweis, sonst neutral. Ohne Kennzeichen
+     (Schalter aus) bleibt alles wie vor W214 — auch eine gespeicherte Einstellung wirkt dann nicht. */
+  if (m && m.sichtVertretungArt === true) {
+    const art = m.einstellungen && typeof m.einstellungen === "object" && m.einstellungen.vertretungArt && typeof m.einstellungen.vertretungArt === "object"
+      ? m.einstellungen.vertretungArt.art : null;
+    if (typeof art === "string" && Object.hasOwn(VERTRETUNG_BEZEICHNUNG, art)) return VERTRETUNG_BEZEICHNUNG[art];
+    return nachweisBezeichnung(m) || VERTRETUNG_NEUTRAL;
+  }
+  return nachweisBezeichnung(m);
+}
+function nachweisBezeichnung(m) {
   const e = m && m.einstellungen && typeof m.einstellungen === "object" ? m.einstellungen.mitbestimmungsnachweis : null;
   const v = e && typeof e === "object" ? e.vertretung : null;
   return typeof v === "string" && Object.hasOwn(VERTRETUNG_BEZEICHNUNG, v) ? VERTRETUNG_BEZEICHNUNG[v] : null;

@@ -78,6 +78,10 @@
       "klasse": "schalter-aus",
       "quelle": "server/lib/schalter.mjs (N-04 b, W213: Vorbereitung der Zuständigkeiten der Vertretung vor der Begrenzung, server/lib/br-inventur.mjs)"
     },
+    "CENTRIC_VERTRETUNG_ART": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs (N-09, W214: Art der Vertretung als Betriebseinstellung und danach benannte Texte, rechte.mjs vertretungArtZusammen)"
+    },
     "CENTRIC_PLAN_NACHTRAG": {
       "klasse": "schalter-aus",
       "quelle": "server/lib/schalter.mjs (F31 b, W189: Plan-Nachtrag für vergangene Abweichungen, server/lib/plan-nachtrag.mjs)"
