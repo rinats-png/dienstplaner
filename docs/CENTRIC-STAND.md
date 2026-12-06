@@ -29,13 +29,15 @@ nur diesen Abschnitt bei jedem Integrationsschritt. Frühere Fassungen stehen un
 **4. Es läuft jetzt**
 | Kontext | Paket | Inhalt |
 |---|---|---|
-| W46 (`agent-a13d196916eba6427`) | **frei** | W214 integriert (N-09 `CENTRIC_VERTRETUNG_ART`, N-08 c Risikoprüfung Teil B mit 8 Betreiberentscheidungen in Abschnitt 14) |
-| W48 (`agent-a2874eec2ebfc82b0`) | **frei** | W215 integriert (N-07 `CENTRIC_VERTRAGSDATEN`, Masken Vertrag und Register, dunkel) |
+| W46 (`agent-a13d196916eba6427`) | W216 `w216/n14-orakel` | N-14 Vergleichsorakel erweitern (Schichtverantwortung, Planung, BR/MAV mit Personenbindung, MAV mit Einheitszuordnung); nur Tests und Werkzeuge |
+| W48 (`agent-a2874eec2ebfc82b0`) | W217 `w217/wp489-last` | WP-48.9 Lastinfrastruktur lokal (Seed-Daten, Messverfahren, Auswertung, Fehlerantworten Nebenbetrieb B); nie gegen die Produktion |
+| Koordinator | N-13 | Zweig `n13/actions-entlastung` (3c1bc9b5): concurrency auf Arbeitszweigen, push nur auf `main`/`integration/**`/`acc45/**`, Test `n13-ci-entlastung`; **Opus-Review fehlt, nicht in acc45** |
 | Koordinator | – | **erledigt 06.12.:** F23-Unterlagen gegen Code und Entscheidungen abgeglichen; N-13 als Vorschlag `N13-ACTIONS-ENTLASTUNG.md` (nichts geändert); GHCR-Aussage korrigiert (Paket öffentlich, belegt). **Keine weitere unabhängige Arbeit offen** |
 
 **5. Als Nächstes**
 1. Keine Reviews offen. W214 und W215 integriert (Opus ja, Befunde behoben).
-2. **Kontrollierte Pause** (alles Weitere ist blockiert, siehe 6): keine Beschäftigungsarbeit; beide Worker frei; Wiederaufnahme mit E-8 (Betreiber nennt die Uhrzeit) oder neuen Betreiberaufträgen. Die Statuszeile ist die Voraussetzung des automatischen API-Wechsels.
+2. **Wiederaufgenommen (Betreiber 06.12. abends):** unabhängige Vorbereitung freigegeben: N-14 (W216), WP-48.9 lokal (W217), N-13 (Zweig, Opus-Review vor Integration). Weitere unabhängige Backlog-Arbeit nur nach konkreter Abhängigkeitsprüfung. Dann Opus-Reviews je nach freiem Kontext. Variante C, W204, Aktivierungen, Produktion bleiben gesperrt.
+   **Sitzungsneustart:** Die Sitzung läuft als `claude --teleport` (PID 891) unter einer interaktiven `bash` in WSL (kein tmux, kein systemd-Dienst). Ein Neustart aus der Sitzung heraus beendet die Verbindung (auch zum Smartphone) und braucht einen Menschen am Terminal des Lenovo. Er wird deshalb **nicht** eigenständig durchgeführt; Betreiberhandlung siehe Bericht.
 3. Nach E-8: W204 als eigene Sicherheitslieferung → Vergleichsorakel (N-14) und Ausgangsmessung (WP-48.9) → Variante C → Lastabnahme; Details und Reihenfolge in `ENTSCHEIDUNG-BETREIBER-2026-12-06.md`.
 
 **6. Blockiert und weshalb**
