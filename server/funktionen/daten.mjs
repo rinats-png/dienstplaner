@@ -4487,18 +4487,39 @@ async function behandeln(req, context, ctx) {
       if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(monatK) || (abdruckK !== null && !/^[0-9a-f]{8,64}$/.test(abdruckK))) {
         return antwort({ fehler: "Angabe monat (JJJJ-MM) fehlt oder ist ungültig." }, 400);
       }
+      /* Review W212 (2): Ohne die Klärungsfrist kennzeichnet der Server Fälle in eigener Sache nicht — der Bericht wäre unvollständig
+         und könnte „0 offen“ zeigen. Dann kein Bericht. */
+      if (!klaerungsfristAn()) {
+        return antwort({ fehler: "Der Klärungsbericht braucht die Klärungsfrist (Korrektur-Klärungsfrist); sie ist nicht eingeschaltet.", code: "KLAERUNGSFRIST_AUS" }, 409);
+      }
+      /* Review W212 (1): berechtigt ist, wer den Lohnexport mit seiner SITZUNGS-Rolle bestätigen darf (org.edit), oder wer als
+         Planer ein wirksames Einzelrecht Lohnfreigabe hat — wie die Wege des Monatsabschlusses; zusätzlich muss die Person gelten. */
+      const personAnK = lohnfreigabePersonAn();
+      if (personAnK) {
+        await widerrufbuchLaden();
+        if (!buchStand()) return antwort({ fehler: "Das Widerrufbuch ist gerade nicht prüfbar. Bitte später erneut laden.", code: "EINZELRECHT_BUCH" }, 503);
+      }
       const mitK = await bestandLesenStreng(store, s.bestand);
       const mK = mitK ? eigenerMandant(mitK.bestand, s) : null;
       if (!mK) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
-      if (!freigabeBerechtigte(mK, heuteBerlin()).includes(String(s.person))) {
+      const heuteK = heuteBerlin();
+      const berechtigtK = freigabeBerechtigte(mK, heuteK).includes(String(s.person))
+        && (abschlussRecht(s.rolle, "lohnexport")
+          || (personAnK && s0.zweifaktor === true && EINZELRECHT_ROLLEN.includes(s.rolle) && einzelrechtGueltig(mK, s.person, heuteK)));
+      if (!berechtigtK) {
         await protokoll("lohnfreigabe", kK, "abgewiesen", `Klärungsbericht · Rolle ${s.rolle}`, wer);
         return antwort({ fehler: "Den Klärungsbericht sieht nur, wer den Lohnexport freigeben darf.", text: absageText(s.rolle) }, 403);
       }
-      const berichtK = klaerungsbericht(mK, monatK);
+      const berichtK = klaerungsbericht(mK, monatK, { klaerungsfrist: true });
+      /* Review W212 (3): Der Bericht gilt für den Exportstand des Monats. Wurden die Ist-Daten nach dem Abschluss verändert, ist
+         der Bezug falsch (wie exportStandGeprueft); ein angefragter Abdruck muss zum Abschluss passen (offener Monat: keiner). */
+      if (berichtK.exportBezug.abdruckStimmt === false) {
+        return antwort({ fehler: "Die Ist-Daten des Monats weichen von der Prüfsumme des Abschlusses ab; der Bericht ließe sich keinem Exportstand zuordnen.", code: "ABDRUCK_ABWEICHEND" }, 409);
+      }
       if (abdruckK !== null && berichtK.exportBezug.abdruck !== abdruckK) {
         return antwort({ fehler: "Der Exportstand des Monats ist ein anderer als angefragt.", code: "EXPORTSTAND_ANDERS" }, 409);
       }
-      await protokoll("lohnfreigabe", kK, "erfolg", `Klärungsbericht ${monatK}: ${berichtK.summe.offen} offen`, wer);
+      /* Review W212 (5): keine Erfolgsspur (wie lohnfreigabe-wartend) — weder Anzahl noch Leser. */
       return antwort({ bericht: berichtK });
     }
 
