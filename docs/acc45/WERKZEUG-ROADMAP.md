@@ -77,6 +77,47 @@ kontextverbrauchende Skills bleiben deaktiviert; keine eigenständigen Workflow-
 **Zu erfassen:** Tokenverbrauch, Bearbeitungsdauer, erkannte Anforderungslücken, Qualität und Vollständigkeit der Umsetzung, Zahl der Korrekturschleifen,
 zusätzlicher Dokumentationsaufwand, Sicherheit und vollständige Entfernbarkeit. **Übernahme nur bei nachweisbarem Mehrwert.**
 
+### Ergänzung 06.12.2026: Microsoft SkillOpt (nur vorgemerkt, nicht installiert)
+
+Quellen: https://github.com/microsoft/SkillOpt, Doku https://microsoft.github.io/SkillOpt/, SkillOpt-Sleep (`docs/sleep`), Grundlage arXiv 2605.23904.
+Zuletzt geprüfte veröffentlichte Version **v0.2.0**; vor einer Installation den dann aktuellen Stand prüfen und trennen, was in der Version und was nur im Main-Branch steckt.
+Jetzt nur vormerken: keine Installation, keine Unterbrechung der Entwicklung, keine Änderung am E-8-Bündel. Beginn nach dem nächsten Wochenreset.
+
+**Ziel:** nachweisbare Verbesserung der eigenen Arbeitsweise (Erstqualität, wiederkehrende Fehler, Vollständigkeit bei Betreiberentscheidungen, Sicherheits- und
+Architekturprüfung, Umgehungserkennung, Datenintegrität, Erkennung unabhängiger Pakete, Wiederaufnahme nach Kontextverlust, Tokenverbrauch, weniger Korrektur- und
+Reviewschleifen, Wirtschaftlichkeit). **Kein zweites Steuerungssystem.**
+
+**Fehlermuster als Quelle (zunächst nur synthetische, reproduzierbare Prüfaufgaben):** R9 und Umgehungen des Schutzes eigener Arbeitszeit; alternative Schreibwege
+(Voll-/Teil-PUT); Identitätswechsel und historische Personenbezüge; Mandantentrennung; Berechtigungsauswertung; lokale Prüfung mit produktiver Abnahme verwechselt;
+Rückfragen zu Entschiedenem; falsche Einstufung als blockiert; Widersprüche Doku/Code; unvollständige Umsetzung von Entscheidungen; zu große Kontextbeschaffung;
+wiederkehrende Opus-Befunde. **Keine ungefilterten Sitzungstranskripte.**
+
+**Getrennt untersuchen:** SkillOpt (Optimierung bestehender Arbeitsanweisungen) und SkillOpt-Sleep (kontrollierte Auswertung wiederkehrender Probleme).
+**Zusammenspiel:** RTK, Graphify, CodeGraph, Serena, Repomix, Context Mode, Ponytail, ECC, Spec Kit, Playwright, Chrome DevTools, Context7, vorhandene Testinfrastruktur
+und Koordinator-/Worker-/Reviewer-Organisation.
+
+**Vergleichstest:** getrennte Trainings-, Validierungs- und Abschlussaufgaben; kein Auswendiglernen, keine Ausnutzung der Bewertung. Zu erfassen: Input-/Output-Tokens,
+Cache, API-Kosten, Dauer, Erfolgsquote, Vollständigkeit, erkannte und übersehene Sicherheitsprobleme, Korrekturschleifen, unnötige Werkzeugaufrufe, zusätzlicher
+Kontext, Wartungsaufwand. **Eine durchschnittliche Verbesserung gleicht keine Verschlechterung einzelner sicherheitskritischer Anforderungen aus.**
+
+**Grenzen (verbindlich):** keine ungefilterte Auswertung vergangener Sitzungen; keine Zugangsdaten, API-Schlüssel, Produktions- oder Beschäftigtendaten; keine
+projektübergreifende Auswertung, kein Zugriff auf andere Eigenprojekte; keine Änderung von Betreiberentscheidungen oder `CLAUDE.md`; keine Abschwächung von
+Sicherheits-, Datenschutz- oder Qualitätsvorgaben; keine Änderung von Produktionsfreigaben; **keine automatischen nächtlichen Läufe ohne gesonderte Freigabe**;
+keine unkontrollierten API-Aufrufe, keine Umgehung der Budgetüberwachung; keine globalen Hooks; keine Änderung der Produktiv-Runtime. Optimierte Anweisungen sind nur
+überprüfbare Änderungsvorschläge. Die Ausschlussregel für selbst entwickelte Skills und projektübergreifende Agentenframeworks bleibt; eine dauerhafte Übernahme
+projektspezifischer Skills braucht eine gesonderte Betreiberfreigabe.
+
+**Weitere Microsoft-Repositories (nur bei konkretem, nachgewiesenem Nutzen, nicht pauschal):** SkillLens, Resource2Skill, EnvOpt, EvalOpt, FreeHand
+(jeweils `https://github.com/microsoft/<Name>`).
+
+**Wirtschaftlichkeit:** einmalige und wiederkehrende Optimierungskosten gegen Ersparnis je Paket und vermiedene Schleifen; Wirkung auf Wochenkontingent und API-Guthaben;
+Amortisationszeitpunkt. Sicherheit, Korrektheit und Vollständigkeit gehen vor Tokenersparnis.
+
+**Ablauf nach dem Reset:** (1) Quellcode, Lizenz, Abhängigkeiten, Sicherheitsgrenzen prüfen; (2) Version festschreiben; (3) isolierte Umgebung; (4) zunächst ohne
+externe Modellaufrufe die technischen Grenzen prüfen; (5) synthetische CENTRIC-Prüfaufgaben; (6) begrenzter Vergleichstest nur mit gesondertem Testbudget bzw.
+ausreichend freigegebenem Kontingent; (7) objektive Auswertung; (8) bei Mehrwert selektive Integration der zulässigen Komponenten; (9) optimierte Skills zur
+unabhängigen Prüfung und Betreiberfreigabe; (10) Ergebnis im regulären Bericht. Die Fertigstellung von CENTRIC hat Vorrang.
+
 ## Phase 3 – Vorbereitung der CENTRIC-Markteinführung
 
 Werkzeuge:
