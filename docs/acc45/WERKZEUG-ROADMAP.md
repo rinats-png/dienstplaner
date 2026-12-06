@@ -203,9 +203,43 @@ kein Einsatz mit Zugangsdaten oder Produktionsdaten in der Umgebung. Die Hooks v
 Für CENTRIC gilt deshalb vorerst: nicht einführen; erst prüfen, ob die Kernidee (Modell schreibt ein Skript statt vieler Aufrufe) mit Context Mode, Bash, Python und `gh` bereits vollständig lokal erreicht wird. Voraussetzung für jede Einführung: lokale Ausführung ohne Cloudflare-Konto,
 echte Isolation (kein Netz, kein Zugriff auf Zugangsdaten), Betreiberfreigabe.
 
-**Sofort angewandt (ohne Installation, ohne Konfigurationsänderung):** `werkzeug/koordinator-stand.sh`: eine lesende Sammelabfrage (Arbeitsbaum, Stand gegen `origin`, nicht integrierte Arbeitszweige, ungesicherte Worktrees, hängende Prozesse,
+**Sofort angewandt (ohne Installation, ohne Konfigurationsänderung):** `werkzeug/koordinator-stand.sh`: eine Sammelabfrage (Präzisierung 06.12.: `git fetch` greift aufs Netz und schreibt Remote-Zweige im gemeinsamen `.git`; höchstens alle 120 s, 60 s Zeitgrenze, Rückgabecode sichtbar, `--ohne-fetch`) (Arbeitsbaum, Stand gegen `origin`, nicht integrierte Arbeitszweige, ungesicherte Worktrees, hängende Prozesse,
 `index.lock`, Endmarke und FAIL-Zeilen der letzten Volllaufdateien) statt acht einzelner Aufrufe; ändert nur über `git fetch`, gibt Fehler nie gefiltert aus (FAIL-Zeilen und Fetch-Fehler erscheinen). Dazu die schon übliche Praxis:
 Volllauf als **ein** Hintergrundbefehl mit Endmarke und gezieltem Auszug, Fehler nie ausgefiltert. Reichweite: nur lesend, kein modellgenerierter Code.
+
+#### Erweiterte Analyse (Betreiber 06.12.2026, später Abend): Aufrufklassen, Textantworten, Cloudflare-Quellen, Context-Mode-Einbindung
+
+**Aufrufklassen der Koordinatorsitzung (4 034 Aufrufe, Zuordnung per Muster auf Befehlstext, daher Näherung; Aufrufe mit mehreren Werkzeugen zählen mehrfach):** Textantwort ohne Werkzeug 1 010; lesende Bash/Read/Grep 758; Test-, Lint- und Volllaufbefehle 681;
+Nachrichten an Worker 582; Merge/Push 387; Dateien per Bash schreiben 164; Agentenstarts 120; Schreiben/Editieren 84; `gh`/Netz 54; Worktree aufräumen 42; Commit 41; Kontingent/API 31; Konfliktauflösung 8; ToolSearch 24; Cron 17; sonstige Bash-Befehle **276**
+(nicht eindeutig zuordenbar); sonstige Werkzeuge 17. Damit sind die früher nicht klassifizierten Aufrufe bis auf diese 276 + 6 zugeordnet.
+**Häufige Folgen (Aufruf → nächster Aufruf):** lesen→lesen 255; Test/Lauf→Test/Lauf 190; Worker-Nachricht→Worker-Nachricht 161; Test→Worker-Nachricht 100; lesen→Test 96; Test→Merge/Push 86; Merge/Push→Test 82. Dreierketten: 3× lesen 133, 3× Worker-Nachricht 79, 3× Testlauf 69.
+**Bewertung (Obergrenze, nicht gemessene Einsparung):** Folgen unabhängiger Aufrufe (lesen→lesen 255, Worker-Nachricht→Worker-Nachricht 161) lassen sich **ohne neues Werkzeug** durch gleichzeitige Aufrufe in einer Nachricht zu einem Modellaufruf zusammenfassen;
+rechnerisch höchstens rund 10 % der Aufrufe, tatsächlich weniger, weil die Unabhängigkeit je Folge nicht geprüft ist. Die Kette Merge → Volllauf → Push (Test→Merge/Push 86, Merge/Push→Test 82) ist ein festes Muster und käme für eine **geprüfte, deterministische Sammelabfolge**
+in Frage (Bedingung: Abbruch bei Konflikt oder rotem Lauf, Rückgabe nur Ergebnis und FAIL-Zeilen). **Schreibende Operationen werden vorerst nur analysiert, nicht programmatisch freigegeben.**
+
+**Reine Textantworten (1 010):** Auslöser: 780 nach einem Werkzeugergebnis (Abschluss einer Arbeitskette mit Bericht oder Entscheidung), 157 nach Task-Benachrichtigungen, 69 nach Worker-Nachrichten, 4 nach Betreibernachrichten.
+Länge: 190 unter 300 Zeichen, 586 zwischen 300 und 1 500, 234 darüber. Erkennbar redundante Warte- oder „Nichts neues“-Antworten (Formeln in den ersten 160 Zeichen): **84**. Von den 226 benachrichtigungsgetriebenen Antworten sind 139 kurz.
+Einordnung: Der größte Teil sind Berichtsabschlüsse nach Arbeit (notwendig, aber teils zu lang; die Ausgabe von 2,8 Mio. Tokens kommt vor allem von ihnen). Vermeidbar sind höchstens die rund 84 redundanten Antworten und ein Teil der 139 kurzen Reaktionen auf Benachrichtigungen;
+**an der Quelle** helfen: Worker melden nur einmal und gebündelt (Endbericht statt Zwischenmeldung, im Auftrag festgelegt), keine doppelten Abschlussbenachrichtigungen (Handback und Task-Notification liefern dasselbe, sie lösen je einen Durchlauf aus), Hintergrundläufe mit Endmarke statt Zwischenmeldung.
+Eine kürzere Antwort spart den Modellaufruf nicht; nur ein vermiedener Auslöser tut das. Sicherheitsmeldungen, Betreiberinformationen und Qualitätskontrollen werden nicht unterdrückt. Eine Einsparung ist **nicht gemessen**.
+
+**Cloudflare Code Mode (Quellen gelesen: Blog, README und `package.json` von `packages/codemode`; nicht gelesen: `src/*`, `docs/codemode/*`, CHANGELOG, `cloudflare/mcp`):**
+- Prinzip: Das Modell schreibt Code gegen ein typisiertes SDK; Server-Variante mit zwei Werkzeugen `search` und `execute`. Die **99,9 %** beziehen sich auf Eingabetokens der **Werkzeugdefinitionen** des Cloudflare-API-MCP-Servers (rund 1,17 Mio. Tokens gegenüber etwa 1 000; die Meta-Beschreibung nennt 2 Mio.); ob Ergebnisse und erzeugter Code eingerechnet sind, sagt die Quelle nicht.
+- Ausführung: Der Cloudflare-Server führt den Code in einem **Dynamic Worker isolate** aus (V8-Sandbox ohne Dateisystem und Umgebungsvariablen, externes `fetch` standardmäßig gesperrt). Das Paket `@cloudflare/codemode` (0.5.7, MIT, **„Experimental“**, Brüche möglich) definiert ein `Executor`-Interface;
+  mitgeliefert sind `DynamicWorkerExecutor` (**zwingend Cloudflare Workers**) und `IframeSandboxExecutor` (Browser). Ein lokaler, isolierter Executor für Node/WSL2 **wird nicht mitgeliefert**; Node `vm` erscheint nur als Beispiel ohne Sandbox-Zusage (`AsyncFunction` im selben Prozess).
+  Der Kern braucht keine Cloudflare-Infrastruktur, die **Isolation** aber schon: sie wäre selbst zu bauen und nachzuweisen. Das ist eine größere Aufgabe und bei „keine eigene Agentenplattform“ nicht angezeigt.
+- Einordnung für CENTRIC: Das Prinzip (ein Skript statt vieler Modellrunden, nur Ergebnis zurück) ist mit Bash, Python, `gh` und gleichzeitigen Aufrufen **bereits ohne Cloudflare** erreichbar; ein nachweislich zusätzlicher Nutzen von Cloudflare ist **nicht belegt**. Keine Installation, keine externe Infrastruktur.
+
+**Context Mode, Vorprüfung vor dem Sitzungsübergang (nichts eingehängt, globale Einstellungen unverändert):**
+- Registrierte Werkzeuge: `ctx_execute`, `ctx_batch`, `ctx_index`, `ctx_search`, `ctx_resume`, `ctx_stats`, `ctx_doctor`, `ctx_upgrade`, `ctx_purge`. Datenspeicher: SQLite je Projekt in `~/.context-mode/projects/<hash>/context.db` (liegt im Home, nicht im Repo; keine projektübergreifende Indizierung).
+  Netzzugriff laut README nur bei `ctx_index` mit URL, `doctor` (Versionsabfrage) und `upgrade`.
+- **Die am 03.12. vorbereitete Vorlage passte nicht zur Freigabe:** Sie hängt Hooks (PreToolUse/PostToolUse auf Bash, Read, Grep, WebFetch, Write, Edit; SessionStart) ein, die Aufrufe aller Agenten auf `ctx_execute` umleiten, und aktiviert zusätzlich Serena.
+  Neu vorbereitet (`.werkzeuge/sitzungsstart/settings.local.json`, Original als `settings.local.voll-03-12.json`): **keine Hooks**; `allow`: `ctx_search`, `ctx_stats`; `ask` (Rückfrage je Aufruf): `ctx_batch`, `ctx_index`, `ctx_doctor`, `ctx_resume`; **`deny`: `ctx_execute`, `ctx_upgrade`, `ctx_purge`**
+  (technische Sperre durch die Berechtigungsregeln, nicht nur Anweisung; keine automatischen Updates, keine Löschung). `einhaengen.py` kennt jetzt `permissions` und optionale Hooks (Original `einhaengen.voll-03-12.py`); in einer Attrappe erprobt: ein-, aushängen, Ausgangsdatei byte-gleich zurück, echtes Projekt unberührt (Prüfsumme gleich).
+  Serena bleibt wie am 03.12. vorbereitet (nicht Gegenstand dieser Freigabe; vor dem Einhängen von der Betreiberseite zu bestätigen).
+- **`ctx_batch` führt Befehle aus** (README: viele Befehle, danach Suche) und hat damit dieselbe fehlende Isolation wie `ctx_execute`. Die Freigabe „kontrollierte lesende Operationen“ ist deshalb **technisch nicht erzwingbar**; das README nennt nur, dass die Bash-Verbotsregeln des Agenten auch für `ctx_execute`-Code gelten.
+  Bis das für `ctx_batch` mit einem harmlosen gesperrten Befehl **nachgewiesen** ist, bleibt es auf `ask` und wird nur mit geprüften lesenden Befehlen verwendet. Ergebnis der Pflichtprobe wird hier nachgetragen.
+- Nach dem Sitzungsübergang zu prüfen: tatsächlich registrierte Werkzeuge (`/mcp`), keine Hooks aktiv, `ctx_execute` abgelehnt, `ctx_stats`-Selbstmessung nicht als Nutzennachweis werten (Erprobung 03.12.: „97,7 % kept out“ schon nach dem Indexieren).
 
 ## Phase 3 – Vorbereitung der CENTRIC-Markteinführung
 

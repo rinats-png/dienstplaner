@@ -1,7 +1,18 @@
 #!/usr/bin/env bash
-# Lesende Sammelabfrage des Koordinators (Code-Mode-Prinzip): ein Aufruf statt vieler. Verändert nichts außer `git fetch`.
+# Sammelabfrage des Koordinators (Code-Mode-Prinzip): ein Aufruf statt vieler. Liest Arbeitsbaum und Zweige; die einzige Wirkung ist `git fetch`,
+# und das ist KEIN reiner Lesezugriff: Es greift aufs Netz (GitHub), schreibt die Remote-Tracking-Zweige und FETCH_HEAD im gemeinsamen .git
+# (sichtbar für alle Worktrees und Worker; Arbeitsbäume und lokale Zweige bleiben unberührt) und kann kurz Sperrdateien (packed-refs.lock) halten,
+# wodurch ein gleichzeitiger Git-Befehl eines Workers einmal scheitern kann. Deshalb: höchstens ein Fetch je 120 s (sonst übersprungen),
+# 60 s Zeitgrenze, keine automatische Speicherbereinigung, Rückgabecode und Fehlertext immer sichtbar. `--ohne-fetch` überspringt ihn.
 cd "$(git rev-parse --show-toplevel)" || exit 1
-git fetch -q 2>&1 | sed 's/^/FETCH-FEHLER: /'
+if [ "$1" = "--ohne-fetch" ]; then echo "== Fetch: übersprungen (--ohne-fetch); Stand der Remote-Zweige kann veraltet sein"
+else
+  alt=$(( $(date +%s) - $(stat -c %Y "$(git rev-parse --git-dir)/FETCH_HEAD" 2>/dev/null || echo 0) ))
+  if [ "$alt" -lt 120 ]; then echo "== Fetch: übersprungen (letzter vor ${alt} s)"
+  else out=$(timeout 60 git -c gc.auto=0 fetch -q 2>&1); rc=$?
+    if [ "$rc" = 0 ]; then echo "== Fetch: ok"; else echo "== FETCH-FEHLER (Rückgabecode $rc): $out"; fi
+  fi
+fi
 echo "== Zweig/Arbeitsbaum"; git status -sb | head -5; echo "ungesicherte Dateien: $(git status --porcelain | wc -l)"
 echo "== acc45 lokal/remote"; echo "ahead $(git rev-list --count origin/acc45/steuerung-archiv..HEAD) behind $(git rev-list --count HEAD..origin/acc45/steuerung-archiv)  HEAD $(git log --oneline -1 | cut -c1-90)"
 echo "== Arbeitszweige (Vorsprung vor acc45, nicht integriert)"

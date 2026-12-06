@@ -19,6 +19,9 @@ Vorbereitete Dateien:
 - `.werkzeuge/sitzungsstart/mcp.json` (Vorlage, wird ergänzt): MCP-Server `context-mode` und `serena`.
 - `.werkzeuge/sitzungsstart/cm-hook.sh`: Hook-Starter (Node 24, feste Version).
 
+> **Änderung 06.12.2026 (Betreiber):** Context Mode wird beim nächsten regulären Sitzungsübergang **reduziert** eingehängt: keine Hooks, `ctx_execute`/`ctx_upgrade`/`ctx_purge` per `deny` gesperrt, `ctx_search`/`ctx_stats` erlaubt, `ctx_batch`/`ctx_index`/`ctx_doctor`/`ctx_resume` mit Rückfrage. Vorlage und Skript sind angepasst (Originale `*.voll-03-12.*`); Begründung und offene Probe in `WERKZEUG-ROADMAP.md`.
+> Die Ablaufschritte unten zu Hooks und zur Pflichtprobe „vollständige Fehlerausgabe“ gelten nur für die frühere volle Variante.
+
 ## Ablauf beim nächsten Start (vor der ersten Aufgabe, etwa 5 Minuten)
 
 1. Vor dem Start, im Projektordner: `python3 .werkzeuge/sitzungsstart/einhaengen.py an`.
