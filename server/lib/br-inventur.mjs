@@ -93,16 +93,19 @@ export function vertretungInventur(konten, raum, ort, jetztMs) {
       /* Die Anmeldung liest allein die Einräumung (`einheit ?? gruppe`): sie bestimmt, was bei Aktivierung wirkt. Eine vorbereitete
          Zuständigkeit wirkt erst nach einer ausdrücklichen Übernahme und steht deshalb getrennt (nachherVorbereitet). */
       const eingeraeumt = wirkung(brKontoEinheit(k));
+      /* Heute: ohne aktive Begrenzung betriebsweit, mit aktiver Begrenzung schon die Einräumung (dann ändert sich bei Aktivierung nichts mehr). */
+      const heute = brGeltungServerAn() ? eingeraeumt : { umfang: "betriebsweit", felder: heuteFelder };
       const vorbereitetWirkung = vorbereitet === null ? null : wirkung(vorbereitet);
       /* Eine veraltete Vorbereitung (Einheit gelöscht, doppelt oder „ALLE“ als Einheit) ist mehrdeutig und bleibt offen. */
       const vorbereitetUngueltig = vorbereitet !== null && ["unbekannt", "mehrdeutig"].includes(brEinheitArt(roh, { gruppe: vorbereitet }));
       const abweichung = vorbereitetWirkung !== null && vorbereitetWirkung.umfang !== eingeraeumt.umfang;
       return { kennung: kurz(h), ...(String(h).startsWith("p1:") ? {} : { aelter: true }), art, vorbereitet, vorbereitetUngueltig, abweichung,
         mehrdeutig: art === "keine" || art === "unbekannt" || art === "mehrdeutig" || vorbereitetUngueltig,
-        heute: { umfang: "betriebsweit", felder: heuteFelder.zahlen },
+        ohneBegrenzung: { umfang: "betriebsweit", felder: heuteFelder.zahlen },
+        heute: { umfang: heute.umfang, felder: heute.felder.zahlen },
         nachherEingeraeumt: { umfang: eingeraeumt.umfang, felder: eingeraeumt.felder.zahlen },
         nachherVorbereitet: vorbereitetWirkung === null ? null : { umfang: vorbereitetWirkung.umfang, felder: vorbereitetWirkung.felder.zahlen },
-        aenderung: unterschied(heuteFelder, eingeraeumt.felder) };
+        aenderung: unterschied(heute.felder, eingeraeumt.felder) };
     })
     .sort((a, b) => a.kennung.localeCompare(b.kennung));
 

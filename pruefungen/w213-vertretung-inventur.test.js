@@ -120,7 +120,7 @@ describe("W213 N-04: Inventur der Geltungsbereiche (lesend)", () => {
     expect(ohneEinheit.personengebunden[0].einheitFehlt).toBe(true);
     expect(ohneEinheit.offen).toBe(3);                                      // zwei Zugänge ohne eindeutige Einräumung plus die fehlende Einheit
   });
-  it("I4 ändert nichts und hängt nicht vom Schalter ab", () => {
+  it("I4 ändert nichts; die Grundlage ohne Begrenzung hängt nicht vom Schalter ab", () => {
     const b = tief(betrieb()), k = tief(konten());
     const davor = JSON.stringify([b, k]);
     delete process.env.CENTRIC_BR_GELTUNG_SERVER;
@@ -130,8 +130,24 @@ describe("W213 N-04: Inventur der Geltungsbereiche (lesend)", () => {
     expect(JSON.stringify([b, k])).toBe(davor);
     expect(aus.begrenzungAktiv).toBe(false);
     expect(an.begrenzungAktiv).toBe(true);
-    const { begrenzungAktiv: x, ...a1 } = aus, { begrenzungAktiv: y, ...a2 } = an; // eslint-disable-line no-unused-vars
-    expect(a2).toEqual(a1);
+    for (const z of aus.zugaenge) {
+      const y = zugang(an, z.kennung);
+      expect(y.ohneBegrenzung, z.kennung).toEqual(z.ohneBegrenzung);
+      expect(y.nachherEingeraeumt, z.kennung).toEqual(z.nachherEingeraeumt);       // die Wirkung bei Aktivierung bleibt dieselbe
+    }
+  });
+  it("I10 (Opus 7) heute stimmt auch bei schon aktiver Begrenzung: heute gleich nachher, nichts ändert sich mehr", () => {
+    process.env.CENTRIC_BR_GELTUNG_SERVER = "true";
+    const r = lauf();
+    const e1 = zugang(r, "aaaaaaaa"), alle = zugang(r, "bbbbbbbb"), keine = zugang(r, "cccccccc");
+    expect(e1.heute.umfang).toBe("einheit:e1");
+    expect(e1.heute).toEqual(e1.nachherEingeraeumt);
+    expect(e1.ohneBegrenzung.umfang).toBe("betriebsweit");
+    expect(e1.aenderung).toEqual({});
+    expect(alle.heute.umfang).toBe("betriebsweit");
+    expect(keine.heute.umfang).toBe("minimal");
+    delete process.env.CENTRIC_BR_GELTUNG_SERVER;
+    expect(zugang(lauf(), "aaaaaaaa").heute.umfang).toBe("betriebsweit");               // noch nicht aktiv: heute betriebsweit
   });
   it("I5 keine Codes, keine Prüfsummen, keine Personennamen", () => {
     const text = JSON.stringify(lauf());
