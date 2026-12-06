@@ -49,9 +49,13 @@ Letzter Volllauf (80461ee7): 21541 bestanden · 0 fehlgeschlagen · 19 überspru
 **Aktive Worker (höchstens 2)**
 | Worker | Worktree | Paket |
 |---|---|---|
-| W46 | `.claude/worktrees/agent-a13d196916eba6427` | pausiert (kontrolliert) |
-| W48 | `.claude/worktrees/agent-a2874eec2ebfc82b0` | pausiert (kontrolliert) |
+| W46 | `.claude/worktrees/agent-a13d196916eba6427` | W209 (`w209/n10-n08`): N-10 Selbstauskunft-Fassungen, N-08 b `mehrschichtig` nur Leitung (Opus Pflicht), N-08 c Prüffälle/Analyse |
+| W48 | `.claude/worktrees/agent-a2874eec2ebfc82b0` | W210 (`w210/n07-vorbereitung`): Regelregister-Schreibweg (Bibliothek, dunkel, Opus Pflicht), Vertragsdatenmodell |
 
+
+**Wiederaufnahme 06.12. (Betreiber):** Entwicklungspause aufgehoben; API-Wechsel ausdrücklich freigegeben (max. 40 USD heute innerhalb 190 USD; Zwischenbewertung bei 20, keine neuen großen Aufträge bei 35), aber nur bei bestätigter anbieterseitiger Begrenzung. **Stand: Modus `abo`.** `zyklus.json` hat `console_guthaben_usd`, `workspace_limit_rest_usd`, `bestaetigt_am` = `null`; Limit nicht prüfbar (kein Admin-Schlüssel). Betreiberbedarf gemeldet: Console-Werte nennen. Bis dahin Abonnementmodus, höchstens 2 Kontexte inkl. Reviewer, Opus gezielt. Grenzen unverändert (kein Bündel, kein Deployment, keine Aktivierung, keine Löschwirkung, keine Variante C, kein P2-38).
+
+**Betriebsstrategie Kontingent (Betreiber 06.12., Ergänzung):** Wochenkontingent Abo ≈ 10 % verbleibend. (1) Zuerst nur Abonnement, Rest voll für Entwicklung nutzen. (2) Arbeitsstände, Aufgaben, Reviews und Integrationsstände laufend sichern (Worker committen und pushen nach jedem Teil; dieser Abschnitt bleibt aktuell). (3)/(4) Bei tatsächlicher Erschöpfung **automatischer, ausdrücklich genehmigter Wechsel** auf die API-Überbrückung (`centric-api start`), **sofern** die Sicherheits- und Budgetvoraussetzungen erfüllt sind. Dazu fehlt weiter die Bestätigung des anbieterseitigen Limits (`zyklus.json` null); ohne sie kein API-Start, nur kontrollierte Pause. (6) Zusatzbudget 40 USD (Gesamtgrenze 190). (7) Sonnet regulär, Opus für Komplexes und Sicherheit. (8) Nach dem Reset Di 08.12. 13:00 MEZ **und tatsächlicher Bestätigung** zurück in den Abomodus (`centric-api zurueck`, Modus `abo`). Berichtspause, Sicherheits- und Freigabegrenzen unverändert.
 
 **Entschieden 06.12.2026:** N-01 bis N-14, E-8, F37, F23, P2-38, WP-48.9 und die Arbeitsreihenfolge, verbindlich in
 `docs/acc45/ENTSCHEIDUNG-BETREIBER-2026-12-06.md` (Abstimmungsgrundlage `BETREIBER-ABSTIMMUNG-2026-12-06.md`; Lastvormerkung `LASTABNAHME-VORMERKUNG.md`).
