@@ -73,6 +73,19 @@ describe("W211 N-09: Differenzlücke der Bestätigungszähler", () => {
     expect(bestaetigungenBetriebsrat(eintrag(7, "2026-11"), { betrieb: betrieb({ "2026-11": abschluss() }) })).toEqual([]);
     expect(bestaetigungenBetriebsrat(eintrag(7, "2026-11"), { laufenderTag: "2026-12-20" })).toEqual([]);
   });
+  it("D8 (M1) Einträge mit Serverzeit nach der Frist lassen die Ausgabe unverändert; Altbestand ohne zeit zählt", () => {
+    const c = ctx({ "2026-11": abschluss() }, "2026-12-20");                      // Frist endet am 2026-12-14
+    const spaet = (n, b = ruhe, stufe = "achtung") => eintrag(n, "2026-11", b, stufe).map((e, i) => ({ ...e, id: `${e.id}-s${i}`, zeit: "2026-12-16T09:00:00.000Z" }));
+    const fruehe = eintrag(5, "2026-11").map((e) => ({ ...e, zeit: "2026-12-02T09:00:00.000Z" }));
+    const basis = JSON.stringify(bestaetigungenBetriebsrat(fruehe, c));
+    expect(JSON.parse(basis)).toEqual([{ monat: "2026-11", regel: "ruhezeitBetrieb", stufe: "achtung", anzahl: 5 }]);
+    expect(JSON.stringify(bestaetigungenBetriebsrat([...fruehe, ...spaet(1)], c))).toBe(basis);               // Zählplus
+    expect(JSON.stringify(bestaetigungenBetriebsrat([...fruehe, ...spaet(6, ruhe, "hinweis")], c))).toBe(basis); // neue Stufe
+    expect(JSON.stringify(bestaetigungenBetriebsrat([...fruehe, ...spaet(2, nacht, "recht")], c))).toBe(basis);  // neue Regel
+    expect(bestaetigungenBetriebsrat(eintrag(5, "2026-11"), c)[0].anzahl).toBe(5);                              // ohne zeit: zählt
+    const amEnde = eintrag(1, "2026-11").map((e) => ({ ...e, id: "ende", zeit: "2026-12-14T23:59:00.000Z" }));
+    expect(bestaetigungenBetriebsrat([...fruehe, ...amEnde], c)[0].anzahl).toBe(6);                             // letzter Fristtag zählt
+  });
 });
 
 describe("W211 N-09: über die Sicht des Betriebsrats", () => {

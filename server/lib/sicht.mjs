@@ -590,7 +590,7 @@ export function bestaetigungenBetriebsrat(w, ctx) {
   for (const b of liste(w)) {
     if (!b || typeof b !== "object" || typeof b.datum !== "string") continue;
     const monat = b.datum.slice(0, 7);
-    if (!schutz(monat)) continue;
+    if (!schutz(monat, b.zeit)) continue;
     for (const regel of new Set(liste(b.befunde).filter((x) => x && typeof x === "object").map(regelFuerBetriebsrat))) {
       const stufe = typeof b.stufe === "string" ? b.stufe : null;
       const k = `${monat}|${regel}|${stufe}`;
@@ -623,17 +623,21 @@ export const BR_ZAEHLER_UNTERDRUECKT = "unterdrückt";
  * Ein Monat zählt erst, wenn er abschließend ist: abgeschlossen, die Nachbestätigungsfrist (RUECKBLICK_TAGE) nach dem Monatsende
  * vorbei, und nie wiedergeöffnet oder per Korrekturrevision geändert. Alles andere ergibt keine Zeile, auch keine neue Zelle —
  * eine Bestätigung ändert die Ausgabe dann nicht (keine Differenz), ohne Zustand und ohne Abfragebudget.
- * @returns {null | ((monat: string) => boolean)}
+ * Einträge mit Serverzeit nach dem Fristende zählen nicht mehr (M1): der einmal ausgegebene Wert eines Monats bleibt stehen.
+ * @returns {null | ((monat: string, zeit?: string) => boolean)}
  */
 function zaehlerDifferenzschutz(ctx) {
   const tag = ctx && ctx.laufenderTag;
   if (!ctx || !ctx.betrieb || typeof tag !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(tag)) return null;
-  return (monat) => {
+  return (monat, zeit) => {
     const e = abschlussEintrag(ctx.betrieb, monat);
     if (!e || e.abgeschlossen !== true) return false;
     if (liste(e.verlauf).some((x) => x && x.art === "wiederoeffnung") || liste(e.revisionen).length) return false;
     const [j, mo] = monat.split("-").map(Number);
     const ende = new Date(Date.UTC(j, mo, 0) + RUECKBLICK_TAGE * 86400000).toISOString().slice(0, 10);
+    /* M1 (Opus W211): Der Server setzt `zeit` an jedem neuen Eintrag, bestehende sind unveränderlich. Ein Eintrag nach dem Fristende
+       zählt nicht — der veröffentlichte Wert ist damit eingefroren. Altbestand ohne `zeit` zählt weiter. */
+    if (typeof zeit === "string" && /^\d{4}-\d{2}-\d{2}/.test(zeit) && zeit.slice(0, 10) > ende) return false;
     return tag > ende;
   };
 }
