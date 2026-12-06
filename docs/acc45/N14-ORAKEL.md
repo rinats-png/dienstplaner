@@ -42,6 +42,14 @@ Je Weg: HTTP-Status, Hash der Antwortsicht (oder der Fehlertext), Hash des **ges
 - Neue Basis nur bewusst: `W216_BASIS=1 npx vitest run pruefungen/w216-orakel.test.js` (schreibt nur diese Datei). **Eine Abweichung ist ein Befund, keine Basis zum Nachziehen;**
   ein Abweichungsgrund gehört in diese Datei und in die Entscheidung, bevor die Basis neu geschrieben wird. Die Abdeckungsprüfung stellt sicher, dass die Basis genau die Fälle der Datei enthält.
 
+### Nachtrag 06.12. (abends): Ursache des Zeit-/Zeitzonenverhaltens
+- **Zeitzone:** `demobestand()` und der Server schreiben lokale Zeitstrings („29.9.2026, 09:00:00“). Mit `TZ=UTC` oder `Pacific/Auckland` ändern sich diese Strings und damit alle Hashes (56 rot).
+  Behoben im Test: `process.env.TZ = "Europe/Berlin"` vor jeder Zeitformatierung (die Basis ist unter Berlin entstanden).
+- **Fall `plan` (Leitung, Planung):** Kein Uhr-, sondern ein **Testfehler**. Der Test wählte den zu streichenden Eintrag mit `Object.keys(...).sort()`, also nach der **zufälligen Kennung** der Person.
+  Je Prozess wurde ein anderer „erster“ Eintrag gestrichen (z. B. `…|2026-10-05` gestrichen oder erhalten); das erklärt, warum dieselbe Zeile mal grün und mal rot war (scheinbar zeitabhängig). Belegt durch den Vergleich des
+  gespeicherten Betriebs aus zwei Läufen (einziger Unterschied: der Schlüssel `<Person>|2026-10-05`). Die Auswahl richtet sich jetzt nach Tag und Reihenfolge der Person im Betrieb.
+  Nur die Basiswerte `leitung/plan` und `planung/plan` änderten sich (Vergleich alt gegen neu: genau diese zwei von 66). **Kein Produktverhalten,** die Planwirkung hängt nicht an der echten Zeit.
+
 ## 3. Beobachtungen beim Aufbau (keine Befunde, nur festgehalten)
 - Der Betriebsrat hat **keinen** Teilweg (keine Versionen) und kann weder Voll-PUT noch Teil-Schreiben (403 „Keine Schreibberechtigung.“); alle Betriebsratsfälle (auch personengebunden und ALLE) schreiben nichts.
 - Die Schichtverantwortung kann nur lesen und mit der eigenen Sicht zurückschreiben (200); Person, Einstellung, Plan und Teilweg sind 403.

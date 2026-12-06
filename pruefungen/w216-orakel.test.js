@@ -30,6 +30,9 @@ const kopie = (x) => JSON.parse(JSON.stringify(x));
 const norm = (x) => { const m = new Map(); return JSON.stringify(x).replace(/\b(?:[a-z]{1,3}_)+[a-z0-9]{6,8}\b/g, (t) => { if (!m.has(t)) m.set(t, `ID${m.size}`); return m.get(t); }); };
 const hash = (x) => createHash("sha256").update(norm(x)).digest("hex").slice(0, 16);
 
+/* Feste Zeitzone vor jeder Zeitformatierung: demobestand() und der Server schreiben lokale Zeitstrings („6.12.2026, 09:00:00“); ohne feste
+   Zeitzone hingen die Hashes an TZ der Umgebung (TZ=UTC: 56 rot). Die Basis ist unter Europe/Berlin entstanden. */
+process.env.TZ = "Europe/Berlin";
 /* Feste Uhr schon beim Laden: demobestand() stempelt „erstellt“/„zeit“ mit der Uhr. */
 vi.useFakeTimers({ toFake: ["Date"] });
 vi.setSystemTime(new Date("2026-09-29T07:00:00Z"));
@@ -139,7 +142,10 @@ const WEGE = {
     if (g.status !== 200) return { get: g.status };
     const b = kopie(g.bestand); const m = b.mandanten[0];
     const ids = new Set(m.personen.filter((x) => x.rolle === "mitarbeiter").map((x) => String(x.id)));
-    const schluessel = Object.keys(m.abweichungen || {}).sort().find((k) => ids.has(k.split("|")[0]) && k.split("|")[1] > "2026-10-01");
+    /* Auswahl unabhängig von den zufälligen Kennungen: kleinster Tag, dann Reihenfolge der Person im Betrieb (nicht die Kennung). */
+    const rang = new Map(m.personen.map((x, i) => [String(x.id), i]));
+    const schluessel = Object.keys(m.abweichungen || {}).filter((k) => ids.has(k.split("|")[0]) && k.split("|")[1] > "2026-10-01")
+      .sort((x, y) => (x.split("|")[1] < y.split("|")[1] ? -1 : x.split("|")[1] > y.split("|")[1] ? 1 : rang.get(x.split("|")[0]) - rang.get(y.split("|")[0])))[0];
     if (!schluessel) return { ohne: "kein künftiger Planeintrag in der Sicht" };
     const { [schluessel]: _weg, ...rest } = m.abweichungen; void _weg;       // Streichung eines künftigen Eintrags (ein erlaubter Planwechsel)
     m.abweichungen = rest;
