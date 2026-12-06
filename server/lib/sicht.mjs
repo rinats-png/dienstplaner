@@ -31,7 +31,7 @@ import { moduleinstellungenSicht } from "./branchenmodule.mjs";
 import { vorgabenBetriebsratSicht, VORGABEN_BETRIEBSRAT_LESEN } from "./vorgaben.mjs";
 import { kiSteuerungSicht, kiSteuerungSichtVoll } from "./ki-steuerung.mjs";
 /* A-6, Koordinator 03.12.: nur der Wahrheitswert „wirkt die Pause des Betriebsrats“ geht in dessen Sicht (kiSteuerungSicht). */
-import { kiBetriebsratPauseAn, tarifwechselAn, brGeltungServerAn } from "./schalter.mjs";
+import { kiBetriebsratPauseAn, tarifwechselAn, brGeltungServerAn, vertretungAggregiertAn } from "./schalter.mjs";
 import { abschlussStatus } from "./monatsabschluss.mjs";
 import { abschlussEintrag } from "./monatsabschluss-stand.mjs";
 import { RUECKBLICK_TAGE } from "./zeiterfassung.mjs";
@@ -930,6 +930,9 @@ export function bestandSicht(bestand, sitzung, eigener) {
        nur in der Antwort (wie sichtIstDaten), ein gespeichertes zählt nie. */
     if (sitzung && sitzung.rolle === "mitarbeiter" && planFreigabeAktiv(eigener))
       aus.mandanten[0].sichtEntwuerfe = { heute: laufenderTag() };
+    /* W211 (N-09 a): Standardsicht der Vertretung — Auswertungen aggregiert, operative Einzelinformationen nach den eingeräumten
+       Rechten. Nur Kennzeichen in der Antwort, nie gespeichert; hinter CENTRIC_VERTRETUNG_AGGREGIERT (Vorgabe aus). */
+    if (sitzung && sitzung.rolle === "betriebsrat" && vertretungAggregiertAn()) aus.mandanten[0].sichtStandard = { auswertung: "aggregiert", operativ: "nach-rechten" };
     /* F26 (W171): Geltungsbereich eines Betriebsratszugangs ohne Personenbindung (brGeltung unten). Nur in der Antwort. */
     if (sitzung && sitzung.rolle === "betriebsrat" && (sitzung.person === null || sitzung.person === undefined || sitzung.person === "")) {
       const geltung = brGeltung(eigener, sitzung);
