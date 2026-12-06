@@ -77,9 +77,11 @@ export function vertretungInventur(konten, raum, ort, jetztMs) {
          Zuständigkeit wirkt erst nach einer ausdrücklichen Übernahme und steht deshalb getrennt (nachherVorbereitet). */
       const eingeraeumt = wirkung(brKontoEinheit(k));
       const vorbereitetWirkung = vorbereitet === null ? null : wirkung(vorbereitet);
+      /* Eine veraltete Vorbereitung (Einheit gelöscht, doppelt oder „ALLE“ als Einheit) ist mehrdeutig und bleibt offen. */
+      const vorbereitetUngueltig = vorbereitet !== null && ["unbekannt", "mehrdeutig"].includes(brEinheitArt(roh, { gruppe: vorbereitet }));
       const abweichung = vorbereitetWirkung !== null && vorbereitetWirkung.umfang !== eingeraeumt.umfang;
-      return { kennung: kurz(h), ...(String(h).startsWith("p1:") ? {} : { aelter: true }), art, vorbereitet, abweichung,
-        mehrdeutig: art === "keine" || art === "unbekannt" || art === "mehrdeutig",
+      return { kennung: kurz(h), ...(String(h).startsWith("p1:") ? {} : { aelter: true }), art, vorbereitet, vorbereitetUngueltig, abweichung,
+        mehrdeutig: art === "keine" || art === "unbekannt" || art === "mehrdeutig" || vorbereitetUngueltig,
         heute: { umfang: "betriebsweit", felder: heuteFelder.zahlen },
         nachherEingeraeumt: { umfang: eingeraeumt.umfang, felder: eingeraeumt.felder.zahlen },
         nachherVorbereitet: vorbereitetWirkung === null ? null : { umfang: vorbereitetWirkung.umfang, felder: vorbereitetWirkung.felder.zahlen },

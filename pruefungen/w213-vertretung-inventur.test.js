@@ -77,6 +77,17 @@ describe("W213 N-04: Inventur der Geltungsbereiche (lesend)", () => {
     expect(r.offen).toBe(3);                                                              // keine, unbekannt und die Abweichung
     expect(zugang(r, "aaaaaaaa").nachherVorbereitet).toBeNull();
   });
+  it("I8 (Opus 5) veraltete Vorbereitung (gelöschte oder mehrdeutige Einheit) ist mehrdeutig und offen", () => {
+    const vb = (einheit) => ({ einheit, am: "2026-12-06T08:00:00.000Z", durch: "Leitung" });
+    const k = { "p1:77777777": konto({ gruppe: "e1", zustaendigkeitVorbereitet: vb("e9") }), "p1:66666666": konto({ gruppe: "e1", zustaendigkeitVorbereitet: vb("e2") }) };
+    const r = lauf(betrieb(), k);
+    expect(zugang(r, "77777777")).toMatchObject({ vorbereitetUngueltig: true, mehrdeutig: true });
+    expect(zugang(r, "77777777").nachherVorbereitet.umfang).toBe("minimal");
+    expect(zugang(r, "66666666")).toMatchObject({ vorbereitetUngueltig: false, mehrdeutig: false, abweichung: true });
+    expect(r.offen).toBe(2);                                                              // veraltet plus Abweichung
+    const alleEinheit = lauf(betrieb({ einheiten: [{ id: "e1", name: "E1" }, { id: "ALLE", name: "Alle" }] }), { "p1:55555555": konto({ gruppe: "e1", zustaendigkeitVorbereitet: vb("ALLE") }) });
+    expect(zugang(alleEinheit, "55555555").vorbereitetUngueltig).toBe(true);
+  });
   it("I2 Mehrdeutiges ist gekennzeichnet", () => {
     const r = lauf();
     expect(zugang(r, "cccccccc").art).toBe("keine");
