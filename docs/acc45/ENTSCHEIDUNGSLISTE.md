@@ -239,7 +239,7 @@ Betreiberhinweise zu WP-48 (Nachtrag b, 2026-11-18):
 
 **Grenzen der Ermittlung**
 
-- Das GHCR-Paket (Sichtbarkeit, Versionen, Attestierungen) war nicht ermittelbar: Der Token hat nicht den Scope `read:packages`.
+- Das GHCR-Paket (Sichtbarkeit, Versionen, Attestierungen) war nicht ermittelbar: Der Token hat nicht den Scope `read:packages`. **Korrigiert 06.12.2026:** Die Sichtbarkeit ist inzwischen belegt, das Paket ist **öffentlich** (anonymer Abruf der Tag-Liste: 200, Bearer-Token ohne Anmeldung; siehe `F39-PRIVATES-REPO.md` §3 und `N13-ACTIONS-ENTLASTUNG.md`). Versionen und Attestierungen bleiben ohne `read:packages` unermittelt.
 - Was der Token tatsächlich auslösen darf (Workflows starten, Einstellungen ändern), ist aus Scopes und Rolle abgeleitet und **nicht getestet**.
 - Runner-Größe, das Verhalten „Umgebung wird ohne Schutz angelegt“, „Prevent self-review“ und die Flags von `gh attestation verify` stammen aus der GitHub-Dokumentation und sind hier nicht geprüft.
 - VPS-Auslastung ist nicht gemessen. Kosten stammen nur aus den Repository-Dokumenten (Stand 2026-11-17, Folgepreise unbestätigt). Keine Rechtsberatung.
