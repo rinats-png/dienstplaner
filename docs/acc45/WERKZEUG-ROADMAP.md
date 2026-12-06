@@ -176,6 +176,37 @@ Filter müssen `FAIL`, `error`, `warning`, nicht bestandene Prüfungen und Abbr�
 **Nicht geändert, weil Bedingung nicht erfüllt:** keine Einstellung in `.claude/settings.local.json` oder global, weil kein Schalter mit belegtem Nutzen und ohne Funktionsverlust vorlag (Tool Search und Caching sind bereits aktiv).
 Ein Abschalten einzelner claude.ai-Dienste würde die Konten-Ebene betreffen (global) und braucht eine Betreiberentscheidung; Nutzen unbekannt (siehe Tool-Search-Zeile).
 
+#### Vorgezogene Einführung des Code-Mode-Prinzips (Betreiber 06.12.2026, abends): Ergebnis des ersten Durchgangs
+
+**Korrektur der Blickrichtung:** Nicht die Größe einzelner Werkzeugergebnisse, sondern die Zahl der Modellaufrufe mal Kontextlänge bestimmt den Verbrauch. Gemessen am Sitzungsprotokoll (nur Zähler, Nachrichten nach ID zusammengeführt):
+
+| Größe | Wert |
+|---|---|
+| Modellaufrufe | 4 028 |
+| davon reine Textantworten ohne Werkzeug (meist Reaktionen auf Meldungen und Benachrichtigungen) | 1 009 (25 %) |
+| davon rein lesende Werkzeugaufrufe (git/ls/cat/grep/Read/CronList u. a.) | 698 (17 %) |
+| davon unmittelbar auf einen weiteren lesenden Aufruf folgend, also **bündelbar** | **206 (5,1 %) in 113 Ketten** |
+| übrige (schreibend, Merge, Läufe, Nachrichten an Worker) | 2 321 (58 %) |
+
+Die Annahme „viele lesende Einzelaufrufe“ trifft also nur zu einem Teil zu: Bündeln lesender Diagnosen spart höchstens rund 5 % der Aufrufe. Der größere Hebel liegt bei den 25 % Textantworten (jede Benachrichtigung
+löst einen Durchlauf mit dem vollen Verlauf aus) und bei der Länge des Verlaufs selbst. Kennzahlen „nachher“ liegen noch nicht vor (kein Vergleichszeitraum); sie werden aus regulärer Arbeit mit demselben Zähler ermittelt (Verfahren: Aufrufe, Eingang, Cache-Lesezugriffe, Ausgabe je abgeschlossenem Paket).
+
+**Context Mode (installiert, Version 2.2.6, `.werkzeuge/cm`, Elastic-2.0):** Werkzeuge `ctx_execute` (Code in Sprache X ausführen, nur die Ausgabe kommt zurück; das ist das Code-Mode-Prinzip), `ctx_batch` (mehrere Befehle, dann Suche),
+`ctx_index`/`ctx_search` (durchsuchbare lokale SQLite-Ablage großer Ergebnisse, je Projekt in `~/.context-mode`), `ctx_resume`, `ctx_stats`, `ctx_doctor`, `ctx_upgrade`, `ctx_purge`. Seit der Erprobung vom 03.12. liegt es **vorbereitet, aber in der laufenden
+Sitzung nicht geladen** (Plugin, Hooks und MCP-Eintrag wirken erst nach dem Sitzungsstart, `SITZUNGSSTART-WERKZEUGE.md`); in dieser Sitzung stehen keine `ctx_*`-Werkzeuge zur Verfügung. Ohne weitere Installation oder globale Änderung
+ist es also **jetzt nicht nutzbar**; mit dem ohnehin offenen Sitzungsneustart wäre es über die vorbereitete projektlokale Einhängung nutzbar (keine globale Änderung).
+**Isolation (README der installierten Version, wörtlich sinngemäß): Code aus `ctx_execute` läuft auf dem Rechner mit den Rechten des Benutzers, mit dessen Dateien, Netz und Umgebung** (nur Preload-Variablen ausgenommen). „Sandbox“ meint dort, dass die
+Ausgabe aus dem Kontext bleibt, **nicht** Isolation. Das ist **kein Sicherheitsnachweis**; Freigaben und Verbotsregeln des Agenten bleiben die einzige Schranke. Daraus folgt: nur lesende, deterministische Operationen, kein modellgenerierter Code ohne Prüfung,
+kein Einsatz mit Zugangsdaten oder Produktionsdaten in der Umgebung. Die Hooks verändern das Verhalten aller Agenten (frühere Bewertung 03.12.: Konflikt mit Worktree-Schutz und nativen Werkzeugen); das ist bei der Einhängung zu prüfen.
+
+**Cloudflare Code Mode (`packages/codemode`, `cloudflare/mcp`):** Vergleich **nicht abgeschlossen**: Quellen in diesem Durchgang nicht gelesen. Aus der Aufgabenstellung bekannt: Ausführung erzeugten Codes in Workers/Dynamic Worker Loader, also externe Infrastruktur.
+Für CENTRIC gilt deshalb vorerst: nicht einführen; erst prüfen, ob die Kernidee (Modell schreibt ein Skript statt vieler Aufrufe) mit Context Mode, Bash, Python und `gh` bereits vollständig lokal erreicht wird. Voraussetzung für jede Einführung: lokale Ausführung ohne Cloudflare-Konto,
+echte Isolation (kein Netz, kein Zugriff auf Zugangsdaten), Betreiberfreigabe.
+
+**Sofort angewandt (ohne Installation, ohne Konfigurationsänderung):** `werkzeug/koordinator-stand.sh`: eine lesende Sammelabfrage (Arbeitsbaum, Stand gegen `origin`, nicht integrierte Arbeitszweige, ungesicherte Worktrees, hängende Prozesse,
+`index.lock`, Endmarke und FAIL-Zeilen der letzten Volllaufdateien) statt acht einzelner Aufrufe; ändert nur über `git fetch`, gibt Fehler nie gefiltert aus (FAIL-Zeilen und Fetch-Fehler erscheinen). Dazu die schon übliche Praxis:
+Volllauf als **ein** Hintergrundbefehl mit Endmarke und gezieltem Auszug, Fehler nie ausgefiltert. Reichweite: nur lesend, kein modellgenerierter Code.
+
 ## Phase 3 – Vorbereitung der CENTRIC-Markteinführung
 
 Werkzeuge:
