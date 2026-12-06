@@ -241,6 +241,43 @@ Eine kürzere Antwort spart den Modellaufruf nicht; nur ein vermiedener Auslöse
   Bis das für `ctx_batch` mit einem harmlosen gesperrten Befehl **nachgewiesen** ist, bleibt es auf `ask` und wird nur mit geprüften lesenden Befehlen verwendet. Ergebnis der Pflichtprobe wird hier nachgetragen.
 - Nach dem Sitzungsübergang zu prüfen: tatsächlich registrierte Werkzeuge (`/mcp`), keine Hooks aktiv, `ctx_execute` abgelehnt, `ctx_stats`-Selbstmessung nicht als Nutzennachweis werten (Erprobung 03.12.: „97,7 % kept out“ schon nach dem Indexieren).
 
+#### Umsetzung der Freigabe vom 06.12.2026 (abends): was jetzt gilt
+
+**Eingehängt (projektlokal, wirksam ab dem nächsten Sitzungsstart; globale Einstellungen unverändert, Rückweg `python3 .werkzeuge/sitzungsstart/einhaengen.py aus`, Sicherung unter `.werkzeuge/sitzungsstart/sicherung/20261206T210610`):**
+`.claude/settings.local.json` (neben der bestehenden `statusLine`) und `.mcp.json` (in `.git/info/exclude`). **Keine Hooks.** Berechtigungen: erlaubt `ctx_search`, `ctx_stats`; Rückfrage `ctx_index`, `ctx_doctor`, `ctx_resume`;
+**gesperrt** `ctx_execute`, **`ctx_batch`** (auf Betreiberweisung vorerst ebenfalls), `ctx_upgrade`, `ctx_purge`, dazu die Serena-Werkzeuge `serena_repl`, `rename_symbol`, `replace_in_files`, `safe_delete_symbol`.
+
+**Serena 2.1.0 (Vorprüfung, in einem Wegwerfprojekt mit echtem MCP-Gespräch erprobt):**
+- **Fund:** Standardmäßig bietet Serena **nur `serena_repl` an (Python-Codeausführung)**; die frühere Vorlage hätte das aktiviert. Jetzt zwingend `--agent-interface tools`.
+- Registrierte Werkzeuge nach der Einschränkung (eigener Kontext `serena-kontext-lesend.yml` + Modi `planning`, `no-memories`, `no-onboarding`): `find_symbol`, `find_referencing_symbols`, `find_declaration`, `find_implementations`, `get_symbols_overview`, `get_diagnostics_for_file`, `initial_instructions`. **Keine Bearbeitungs-, Shell-, Datei-Schreib- und Speicherwerkzeuge.**
+  Beobachtung: Der Modus `planning` allein ließ `rename_symbol`, `replace_in_files`, `safe_delete_symbol` zu; sie sind im eigenen Kontext ausgeschlossen und zusätzlich per Berechtigung gesperrt (zwei unabhängige Schranken).
+- Den mitgelieferten Kontext `claude-code` nicht verwenden: Sein Prompt verbietet dem Modell Read/Edit und würde das Verhalten aller Agenten umlenken.
+- Netzwerk: Start und Werkzeugliste funktionieren **ohne Netzwerk** (`unshare -rn`); Web-Dashboard und Browserstart aus. Telemetrie: im Start nicht beobachtet; ein Download von Sprachserver-Abhängigkeiten beim ersten echten Symbolzugriff ist möglich und nicht geprüft (nur Abruf, keine Projektdaten).
+- Dateizugriff: Serena legt `.serena/` im Projektordner an (in `.git/info/exclude`). Es liest den Hauptordner des Projekts (`acc45`); **Worker-Worktrees sieht es nicht** (die dortigen Stände weichen ab). Auswirkung auf Worker: keine; für Koordinatorfragen zum Hauptstand geeignet.
+- Überschneidung: mit Graphify (Graph, `affected`/`cycles`) bei „Wer ruft X?“; Serena liefert Symbole und Referenzen direkt, Graphify Architektur. Kontextverbrauch der Werkzeugdefinitionen: sieben Werkzeuge, **nicht gemessen**.
+
+**Context Mode:** ohne Hooks keine Umleitung von Bash/Read/Grep/WebFetch/Write/Edit. `ctx_batch` bleibt gesperrt. **Nachweis der Ausführungsgrenzen** (Voraussetzung für eine eingeschränkte Freigabe, nicht nur ein verbotener Bash-Befehl):
+Prüfplan für einen späteren Durchgang: (1) Wirkung der Verbotsregeln auf indirekte Wege (`sh -c`, Interpreter, Skript aus Datei, Umgebungsvariablen), (2) Lese- und Schreibzugriff außerhalb des Projekts, (3) Netzzugriff (`unshare -rn` gegen Normalbetrieb), (4) Sichtbarkeit von Umgebungsvariablen und Zugangsdaten,
+(5) tatsächliche Durchsetzung der Berechtigungen durch den Client bei MCP-Aufrufen. Erst danach wird eine eingeschränkte Freigabe vorgeschlagen. Bis dahin gilt: gesperrt.
+
+**Weitere Zuordnung der Aufrufe (Rest der 340):** Von den bisher nicht zugeordneten 279 Bash-Aufrufen sind 110 SSH-Abfragen an den VPS (Betriebsprüfungen früherer Abschnitte), rund 25 Läufe mit eigener Umgebung, 14 Läufe mit Ergebnisdatei im Scratchpad, ~25 Schleifen (`for`), 10 Zeitzonenprüfungen;
+der Rest (rund 95) ist **nicht klassifizierbar** (Einzelbefehle ohne wiederkehrendes Muster) und wird so ausgewiesen.
+
+**Deterministische Integration (`werkzeug/integrieren.sh <zweig> <commit-sha> [--push]`, Test `pruefungen/w218-integrieren.test.js`, 12 Fälle in Temp-Repos mit lokalem „origin“, in `pruefung:querschnitt`):**
+Eine überprüfbare Abfolge statt etwa 8 Modellaufrufe je Integration (Merge → Konfliktprüfung → sechs Prüfstufen → Nachprüfung → Push). Verbindliche Voraussetzungen im Skript, jeweils Abbruch **vor** Änderung mit eigenem Rückgabecode: Sperre gegen parallele Läufe (10), sauberer Ausgangsstand gleich `origin` (11), Review-Freigabe für den **exakten Commit** samt Paketkennung
+in `.werkzeuge/integration-freigaben.txt` (`<sha40> <paket> ja|nicht-noetig:<Grund>`; der Zweig muss genau auf diesem Commit stehen) (13), keine Änderung an `deploy/`, `Dockerfile`, `.github/workflows/` und am E-8-Bündel-Tag ohne ausdrückliche Betreiberentscheidung (15). Danach: Merge (Konflikt → `merge --abort`, 12);
+jede Stufe mit Zeitgrenze (Standard 1 500 s) und Rückgabecode; **bei Fehlschlag nur der eigene unveröffentlichte Merge-Commit lokal zurückgenommen** (20); Nachprüfung auf unerwartete Änderungen und parallele Änderung des Zielzweigs (14); Push **nur** mit `--push`, **nie** mit Force, nie bei Fehlern (21 bei Push-Fehler).
+Ausgabe: vollständiges Protokoll und Zusammenfassung unter `.werkzeuge/integration/`, Kennung `int-<Zeit>-<sha8>`, letzte Zeile `INTEGRATION-ENDE rc=<n> <Kennung>`; Fehlerzeilen (FAIL, `error TS`) stehen ungefiltert in der Zusammenfassung. Keine Produktionsauslieferung, keine Umgehung des Branch-Schutzes (der Push geht in den Zielzweig; ein Regelverstoß des Remote führt zum gemeldeten Fehler 21).
+Erprobt nur isoliert (Temp-Repos); noch **nicht** an der echten Integration verwendet. Schreibende Operationen außerhalb dieses Skripts bleiben ohne pauschale Freigabe.
+
+**Worker-Meldungen ab sofort:** Aufträge verlangen genau **eine** Abschlussmeldung je Arbeitsschritt (Ergebnis, Commit, Tests, Offenes), keine Zwischenmeldungen und keine Wiederholung derselben Meldung durch zusätzliche Benachrichtigung; die Koordination wartet auf die Abschlussnachricht und fragt nicht regelmäßig nach.
+Dringende Sicherheits-, Integritäts-, Budget- und Betreiberinformationen werden weiterhin sofort gemeldet. Technisch kommen Abschlussmeldung (Handback) und Task-Benachrichtigung als getrennte Ereignisse an; ein Unterdrücken eines der beiden ist im Werkzeug nicht möglich (nicht belegt), daher beantworte ich die zweite ohne neue Werkzeugaufrufe in einem Satz.
+
+**Alter Worktree W1:** Bereinigt (nur dieser eine): Zweig `w1/live-ba1ceff` vollständig in `acc45`, keine weitere ungesicherte oder verfolgte Änderung (nur ignorierte `dist/`, `e2e/ergebnisse/`, `node_modules/`), kein Prozess mit diesem Arbeitsordner, Schutzkopie byte-gleich wiederherstellbar (Probe). `git worktree remove --force`; Zweig und Schutzkopie bleiben erhalten.
+
+**Verbrauchsmessung:** Basis (gemessen, bis 06.12. 20:06 UTC, vor dem Sitzungsübergang): 4 061 Modellaufrufe, 1 011 reine Textantworten (25 %), mittlere Kontextgröße 284 995 Tokens, Eingang 1,157 Mrd. (davon 98,7 % Cache gelesen), Ausgabe 2,90 Mio.
+Zähler: `werkzeug/sitzung-verbrauch.py <protokoll.jsonl> [--ab …]`. Die Messung **nach** dem Sitzungsübergang beginnt mit dem Protokoll der neuen Sitzung; Vergleichsgrößen je abgeschlossenem Arbeitspaket (Aufrufe, Kontext, Cache, Ausgabe, Dauer, Qualität). Es gibt noch keine „nachher“-Werte; keine Obergrenze wird als Ergebnis ausgewiesen.
+
 ## Phase 3 – Vorbereitung der CENTRIC-Markteinführung
 
 Werkzeuge:
