@@ -53,7 +53,7 @@ import { kontoLesen, kontoLesenStreng, kontoSchreiben, kontoAendern, alleKonten,
 import { demoAn, teilwegAn, abschlussSegmentweiseAn, abschlussOhneSperreAn, stempelSegmentweiseAn, bestandStromAn, schichtmodellPflegeAn, schichtmodellWirkungWirksam,
   lohnartenEditorAn, lohnSchalterFuer, mehrarbeitWahlAn, zuschlagsbasisAn, klaerungAn,
   zweiteFreigabeAn, zweiteFreigabeFuer, stornoFuer, folgemonateFuer, lohnStichtagRoh, ausnahmeGesetzlichAn, lohnfreigabePersonAn,
-  modulBerichtigungAn, tarifwechselAn, loeschwegKontrolliertAn, planNachtragAn, klaerungsfristAn, brGeltungServerAn, regelregisterSchreibenAn } from "../lib/schalter.mjs";
+  modulBerichtigungAn, tarifwechselAn, loeschwegKontrolliertAn, planNachtragAn, klaerungsfristAn, brGeltungServerAn, regelregisterSchreibenAn, klaerungsberichtAn } from "../lib/schalter.mjs";
 import { antragPruefen, auswirkungsvorschau, aenderungAnwenden, registerAnsicht, KARENZ_TAGE, LOESCHWIRKUNG_FREIGEGEBEN } from "../lib/regelregister.mjs";
 import { registerLesen, registerSchreiben } from "../lib/regelregister-ablage.mjs";
 import { LOESCHREGELN } from "../lib/loeschregeln.mjs";
@@ -106,6 +106,7 @@ import { bestandKleingruppeFehler, KLEINGRUPPE_UNGUELTIG_CODE } from "../lib/kle
 import { korrekturAnhaengen, SELBSTKORREKTUR,
   stempelWiderspruchSchritte, stempelSichernSchritte, selbstErfassungWiderspruchSchritte } from "../lib/stempelintegritaet.mjs";
 import { antragStellen, antragEntscheiden, KORREKTUR_BETREIBER_GRUND } from "../lib/korrekturworkflow.mjs";
+import { klaerungsbericht } from "../lib/klaerungsbericht.mjs";
 import { klaerungsfristStand, klaerungFristMonat, klaerungenImMonat, KLAERUNGSFRIST_ABGELAUFEN, BETREIBERWEG_GESPERRT, NOTWEG_DATENRETTUNG, NOTWEG_GRUND,
   NACHKLAERUNG_GRUND, KLAERUNGSFRIST_HINWEIS_ANTRAG, KLAERUNGSFRIST_HINWEIS_ABSCHLUSS, KLAERUNGSFRIST_HINWEIS_LOHN,
   datenrettungVermerken, datenrettungAuftragSetzen } from "../lib/korrektur-klaerungsfrist.mjs";
@@ -4466,6 +4467,41 @@ async function behandeln(req, context, ctx) {
        lf-…) den Namen der Zielperson und ihre selbst bestätigten Kontakte (lib/lohnfreigabe-eigenkontakt.mjs) — nur hier,
        nicht in Lage oder Spur. Ohne Eigenkontakt: leere Liste und die Meldung, dass die Person zuerst einen eigenen
        bestätigten Kontakt hinterlegen muss (die Freigabe ist dann gesperrt). Nur lesend. */
+    /* ------ W212 (N-05 a): Klärungsbericht für die berechtigte Lohnbuchhaltung ------
+       Nur mit CENTRIC_KLAERUNGSBERICHT (sonst 404). Nur lesend. Berechtigt ist, wer den Lohnexport freigeben darf
+       (freigabeBerechtigte: Leitung mit org.edit, mit CENTRIC_LOHN_FREIGABE_PERSON dazu das Einzelrecht Lohnfreigabe) — keine neuen
+       Rechte. Nur der eigene Betrieb. Der Bericht (lib/klaerungsbericht.mjs) nennt Personalnummer statt Name, keine Texte und Werte;
+       `abdruck` bindet die Anfrage an den Exportstand (anderer Abdruck: 409). Das DATEV-Format bleibt unberührt. */
+    if (pfad === "klaerungsbericht" && req.method === "GET") {
+      if (!klaerungsberichtAn()) return antwort({ fehler: "Nicht gefunden." }, 404);
+      const kK = kennung(req, s);
+      if (s.demo === true || s.nurSicherung === true || s.rolle === "betreiber" || s.person === null || s.person === undefined) {
+        await protokoll("lohnfreigabe", kK, "abgewiesen", `Klärungsbericht · Rolle ${s.rolle}`, wer);
+        return antwort({ fehler: "Den Klärungsbericht sieht nur, wer den Lohnexport freigeben darf.", text: absageText(s.rolle) }, 403);
+      }
+      const bK = await bremse("bestandlesen", kK);
+      if (!bK.frei) return zuVielAntwort(bK.wartet);
+      const paramK = new URL(req.url).searchParams;
+      const monatK = paramK.get("monat") || "";
+      const abdruckK = paramK.get("abdruck");
+      if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(monatK) || (abdruckK !== null && !/^[0-9a-f]{8,64}$/.test(abdruckK))) {
+        return antwort({ fehler: "Angabe monat (JJJJ-MM) fehlt oder ist ungültig." }, 400);
+      }
+      const mitK = await bestandLesenStreng(store, s.bestand);
+      const mK = mitK ? eigenerMandant(mitK.bestand, s) : null;
+      if (!mK) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
+      if (!freigabeBerechtigte(mK, heuteBerlin()).includes(String(s.person))) {
+        await protokoll("lohnfreigabe", kK, "abgewiesen", `Klärungsbericht · Rolle ${s.rolle}`, wer);
+        return antwort({ fehler: "Den Klärungsbericht sieht nur, wer den Lohnexport freigeben darf.", text: absageText(s.rolle) }, 403);
+      }
+      const berichtK = klaerungsbericht(mK, monatK);
+      if (abdruckK !== null && berichtK.exportBezug.abdruck !== abdruckK) {
+        return antwort({ fehler: "Der Exportstand des Monats ist ein anderer als angefragt.", code: "EXPORTSTAND_ANDERS" }, 409);
+      }
+      await protokoll("lohnfreigabe", kK, "erfolg", `Klärungsbericht ${monatK}: ${berichtK.summe.offen} offen`, wer);
+      return antwort({ bericht: berichtK });
+    }
+
     /* ------ W72: Liste der Vergaben, die auf die Betreiberfreigabe warten (Betreiberkonsole) ------
        Nur mit CENTRIC_LOHN_FREIGABE_PERSON (sonst 404), nur der Betreiber mit zweitem Faktor. Je Vergabe Betrieb, Kennung, seit
        und Stand („wartet“ oder „verfallen“) — ohne Namen, Personenkennung und Kontakt: die stehen nur in der Freigabeansicht
