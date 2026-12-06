@@ -138,7 +138,9 @@ const regelnFuer = (t) => Object.fromEntries(["moduldaten", "modulprotokoll", "l
  * @param {Array<{raum: string, mandanten: any[]}>} raeume @param {any} antrag normalisiert (antragPruefen)
  * @param {{regeln?: Record<string, any>, sperren?: Set<string>, heute: string}} o  sperren: zulässige Aufbewahrungssperren (Codes wie SPERR_CODES)
  */
-export function auswirkungsvorschau(raeume, antrag, { regeln = LOESCHREGELN, sperren = new Set(), heute } = /** @type {any} */ ({})) {
+export function auswirkungsvorschau(raeume, antrag, { regeln = LOESCHREGELN, sperren, heute } = /** @type {any} */ ({})) {
+  const erhoben = sperren instanceof Set;   // ohne übergebene Sperren ist „zurückgehalten durch Sperren“ NICHT erhoben (G1)
+  if (!erhoben) sperren = new Set();
   const tag = antrag.gueltigAb;
   const hyp = ueberlagert(regeln, antrag);
   const g0 = new Set([...gesperrteArten(regeln, tag), ...sperren]);
@@ -160,12 +162,12 @@ export function auswirkungsvorschau(raeume, antrag, { regeln = LOESCHREGELN, spe
         const d = v1.gesamt - v0.gesamt;
         const z = Math.max(0, d), e = Math.max(0, -d), s = Math.max(0, vOhne.gesamt - v1.gesamt);
         betriebe++; zusaetzlich += z; entfaellt += e; durchSperreZurueck += s;
-        if (z || e || s) je.push({ raum: String(r.raum), betrieb: String(m.id), zusaetzlich: z, entfaellt: e, durchSperreZurueck: s });
+        if (z || e || s) je.push({ raum: String(r.raum), betrieb: String(m.id), zusaetzlich: z, entfaellt: e, durchSperreZurueck: erhoben ? s : null });
       } catch { uebersprungen++; }
     }
   }
   const ergebnis = { stand: heute, tag, regel: antrag.name, status: antrag.status, antragHash: antragHash(antrag), raeume: raumZahl, betriebe, uebersprungen,
-    zusaetzlich, entfaellt, durchSperreZurueck, je: je.slice(0, JE_MAX), jeGekuerzt: je.length > JE_MAX, keineWirkung: true,
+    zusaetzlich, entfaellt, sperrenErhoben: erhoben, durchSperreZurueck: erhoben ? durchSperreZurueck : null, je: je.slice(0, JE_MAX), jeGekuerzt: je.length > JE_MAX, keineWirkung: true,
     hinweis: "Nur Zahlen. Das Register wirkt nicht auf den Löschlauf, solange die produktive Löschwirkung nicht gesondert freigegeben ist." };
   return { ...ergebnis, hash: sha(ergebnis) };
 }
@@ -194,6 +196,8 @@ export function registerPruefen(reg) {
         || !text(v.begruendung, BEGRUENDUNG_GRENZEN.min, BEGRUENDUNG_GRENZEN.max) || !tagGueltig(v.gueltigAb) || !tagGueltig(v.beschlossenAm)
         || v.gueltigAb <= vorTag || !text(v.durch, 1, 80) || !objekt(v.loeschwirkung) || !gleichSchluessel(v.loeschwirkung, ["freigegeben"])
         || v.loeschwirkung.freigegeben !== false || (v.rechtsgrundlage !== null && !rechtNormal(v.rechtsgrundlage))
+        || (v.monate !== null && (!hat(FRIST_FELDER, name) || v.monate < (UNTERGRENZE[name] || 0)))
+        || v.gueltigAb < plusTage(v.beschlossenAm, KARENZ_TAGE) || (v.rechtsgrundlage !== null && v.rechtsgrundlage.geprueftAm > v.beschlossenAm)
         || (v.status === "bestaetigt" && v.rechtsgrundlage === null)) return f(`Fassung ${name} ${i + 1}`);
       vorTag = v.gueltigAb;
       fassungen.set(`${name}#${v.nr}`, v);

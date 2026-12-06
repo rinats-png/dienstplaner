@@ -8,6 +8,7 @@
 // zeit-ok: Stichtag fest übergeben.
 import { describe, it, expect, beforeAll } from "vitest";
 import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import path from "node:path";
 
 let RR, L;
@@ -90,9 +91,9 @@ describe("W210 Auswirkungsvorschau", () => {
     expect(JSON.stringify(rs)).toBe(vorher);
     expect(v.zusaetzlich).toBe(2);
     expect(v.entfaellt).toBe(0);
-    expect(v.durchSperreZurueck).toBe(0);
+    expect(v.durchSperreZurueck).toBeNull();
     expect(v.keineWirkung).toBe(true);
-    expect(v.je).toEqual([{ raum: "r1", betrieb: "b1", zusaetzlich: 2, entfaellt: 0, durchSperreZurueck: 0 }]);
+    expect(v.je).toEqual([{ raum: "r1", betrieb: "b1", zusaetzlich: 2, entfaellt: 0, durchSperreZurueck: null }]);
     expect(JSON.stringify(v)).not.toMatch(/Vera|Erfunden|Uwe|Ausgedacht|erfunden/);   // nur Zahlen und Kennungen
   });
   it("V2 zulässige Sperren werden berücksichtigt: gesperrte Plandaten halten die Übergaben zurück", () => {
@@ -215,5 +216,38 @@ describe("W210 keine Löschwirkung (gesonderte Freigabe fehlt)", () => {
     const lies = (p) => readFileSync(path.join(import.meta.dirname, "..", p), "utf8");
     for (const p of ["server/lib/datenschutzlauf.mjs", "server/lib/aufbewahrung.mjs", "server/lib/loeschregeln.mjs", "server/lib/loeschlauf.mjs", "server/lib/sicherungen.mjs"])
       expect(lies(p), p).not.toMatch(/regelregister/);
+  });
+});
+
+describe("W210 Review G1/G2: Vorschau ehrlich, Register prüft die Regeln der Fassung selbst", () => {
+  const kanon = (x) => (x === null || typeof x !== "object" ? JSON.stringify(x) : Array.isArray(x) ? `[${x.map(kanon).join(",")}]`
+    : `{${Object.keys(x).sort().map((k) => `${JSON.stringify(k)}:${kanon(x[k])}`).join(",")}}`);
+  /* Ein in sich stimmendes Register mit frei wählbaren Werten der einen Fassung (Hash neu gerechnet). */
+  const bauen = (name, f, am = HEUTE) => {
+    const version = { nr: 1, status: "bestaetigt", monate: null, begruendung: GRUND, rechtsgrundlage: RECHT, gueltigAb: AB, beschlossenAm: am, durch: "betreiber-ab12",
+      loeschwirkung: { freigegeben: false }, ...f };
+    const e0 = { nr: 1, art: "regel-geaendert", regel: name, version: 1, am: version.beschlossenAm, durch: version.durch, status: version.status, monate: version.monate,
+      gueltigAb: version.gueltigAb, begruendung: version.begruendung, rechtsgrundlage: version.rechtsgrundlage,
+      vorschau: { tag: AB, hash: "a".repeat(64), betriebe: 0, zusaetzlich: 0, entfaellt: 0, durchSperreZurueck: null }, vorher: "0".repeat(64) };
+    return { format: 1, regeln: { [name]: { versionen: [version] } }, historie: [{ ...e0, hash: createHash("sha256").update(kanon(e0)).digest("hex") }] };
+  };
+  it("G2 die Prüfung kennt Mindestfrist, Fristregeln und Karenz — auch bei in sich stimmender Hashkette", () => {
+    expect(RR.registerPruefen(bauen("uebergaben", {}))).toEqual({ ok: true });
+    expect(RR.registerPruefen(bauen("plandaten", { monate: 24 }))).toEqual({ ok: true });
+    expect(RR.registerPruefen(bauen("plandaten", { monate: 12 })).ok).toBe(false);           // unter PLANDATEN_MINDEST
+    expect(RR.registerPruefen(bauen("uebergaben", { monate: 24 })).ok).toBe(false);          // keine Betriebsfrist
+    expect(RR.registerPruefen(bauen("uebergaben", { gueltigAb: "2026-12-20" })).ok).toBe(false);   // weniger als 30 Tage nach dem Beschluss
+    expect(RR.registerPruefen(bauen("uebergaben", { gueltigAb: "2027-01-05" })).ok).toBe(true);    // genau 30 Tage
+    expect(RR.registerPruefen(bauen("uebergaben", { rechtsgrundlage: { ...RECHT, geprueftAm: "2026-12-07" } })).ok).toBe(false);   // Prüftag nach dem Beschluss
+  });
+  it("G1 ohne übergebene Sperren ist „durch Sperre zurückgehalten“ nicht erhoben (null), nicht 0", () => {
+    const a = ok(antrag()).antrag;
+    const v = RR.auswirkungsvorschau(raeume(), a, { regeln: L.LOESCHREGELN, heute: HEUTE });
+    expect(v.sperrenErhoben).toBe(false);
+    expect(v.durchSperreZurueck).toBeNull();
+    expect(v.je[0].durchSperreZurueck).toBeNull();
+    const w = RR.auswirkungsvorschau(raeume(), a, { regeln: L.LOESCHREGELN, heute: HEUTE, sperren: new Set() });
+    expect(w.sperrenErhoben).toBe(true);
+    expect(w.durchSperreZurueck).toBe(0);
   });
 });
