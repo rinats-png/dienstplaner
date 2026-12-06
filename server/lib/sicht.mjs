@@ -586,10 +586,11 @@ export function bestaetigungenBetriebsrat(w, ctx) {
   const mindest = kleingruppeK(ctx && ctx.betrieb);
   const zaehler = new Map();
   const schutz = zaehlerDifferenzschutz(ctx);
+  if (!schutz) return [];   // G1 (Opus W211): ohne Betrieb und Tag fail-closed, nie live zählen
   for (const b of liste(w)) {
     if (!b || typeof b !== "object" || typeof b.datum !== "string") continue;
     const monat = b.datum.slice(0, 7);
-    if (schutz && !schutz(monat)) continue;
+    if (!schutz(monat)) continue;
     for (const regel of new Set(liste(b.befunde).filter((x) => x && typeof x === "object").map(regelFuerBetriebsrat))) {
       const stufe = typeof b.stufe === "string" ? b.stufe : null;
       const k = `${monat}|${regel}|${stufe}`;
@@ -601,7 +602,6 @@ export function bestaetigungenBetriebsrat(w, ctx) {
   const zeilen = [...zaehler.values()]
     .sort((a, b) => a.monat.localeCompare(b.monat) || a.regel.localeCompare(b.regel) || String(a.stufe).localeCompare(String(b.stufe)))
     .map(({ monat, regel, stufe, n }) => ({ monat, regel, stufe, anzahl: n < mindest ? `<${mindest}` : n }));
-  if (!schutz) return zeilen;
   /* Komplementärunterdrückung (W211, N-09 b): Ist in einer Gruppe (Monat, Regel) genau eine Zelle unter k, wird auch die kleinste
      Zahl der Gruppe verborgen — sonst ließe sich die kleine Zelle aus einer anderswo bekannten Summe der Gruppe zurückrechnen. */
   const gruppen = new Map();
@@ -619,7 +619,7 @@ export const BR_ZAEHLER_UNTERDRUECKT = "unterdrückt";
 
 /**
  * Differenzschutz der Bestätigungszähler (W211, N-09 b/c; Rückschlussprüfung: docs/acc45/N09-RUECKSCHLUSS.md).
- * Nur im Sichtkontext mit Betrieb UND laufendem Tag (die Sicht setzt beides); sonst null = reine Zählung wie bisher.
+ * Nur im Sichtkontext mit Betrieb UND laufendem Tag (die Sicht setzt beides); sonst null, und der Zähler gibt fail-closed [] aus (G1).
  * Ein Monat zählt erst, wenn er abschließend ist: abgeschlossen, die Nachbestätigungsfrist (RUECKBLICK_TAGE) nach dem Monatsende
  * vorbei, und nie wiedergeöffnet oder per Korrekturrevision geändert. Alles andere ergibt keine Zeile, auch keine neue Zelle —
  * eine Bestätigung ändert die Ausgabe dann nicht (keine Differenz), ohne Zustand und ohne Abfragebudget.

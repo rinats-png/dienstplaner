@@ -68,9 +68,10 @@ describe("W211 N-09: Differenzlücke der Bestätigungszähler", () => {
     const erste = JSON.stringify(bestaetigungenBetriebsrat(quelle, c));
     for (let i = 0; i < 50; i++) expect(JSON.stringify(bestaetigungenBetriebsrat(quelle, c))).toBe(erste);
   });
-  it("D6 ohne Sichtkontext mit Betrieb und Tag: altes Verhalten (nur k-Schwelle)", () => {
-    expect(bestaetigungenBetriebsrat(eintrag(7, "2026-11"))).toEqual([{ monat: "2026-11", regel: "ruhezeitBetrieb", stufe: "achtung", anzahl: 7 }]);
-    expect(bestaetigungenBetriebsrat(eintrag(7, "2026-11"), { betrieb: { einstellungen: {} } })[0].anzahl).toBe(7);
+  it("D6 (G1) ohne Betrieb oder ohne Tag: fail-closed, keine Zählung", () => {
+    expect(bestaetigungenBetriebsrat(eintrag(7, "2026-11"))).toEqual([]);
+    expect(bestaetigungenBetriebsrat(eintrag(7, "2026-11"), { betrieb: betrieb({ "2026-11": abschluss() }) })).toEqual([]);
+    expect(bestaetigungenBetriebsrat(eintrag(7, "2026-11"), { laufenderTag: "2026-12-20" })).toEqual([]);
   });
 });
 
