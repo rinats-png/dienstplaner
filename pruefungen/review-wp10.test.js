@@ -7,6 +7,7 @@
 
    Aufruf: npx vitest run pruefungen/review-wp10.test.js
    ========================================================================== */
+import { monateAbschliessend } from "./hilfen/w211-br-zaehler.mjs";
 import { describe, it, expect } from "vitest";
 import { appQuelle } from "./app-quelle.js";
 import { readFileSync } from "node:fs";
@@ -181,12 +182,16 @@ describe("M1/N1: Befunde nur als Katalogkennung, Betriebsrat ohne Tag und Dienst
   it("der Betriebsrat sieht nur Zählwerte je Monat, Regel und Stufe, unter 5 als „<5“ (k = 5 seit 2026-11-29, Betreiberentscheidung P1; vorher 3) (Nachprüfung M1-Rest)", () => {
     const e = speichern(bestand(), "PL", [neu("x4"), neu("x5", { personId: "a1" }), neu("x6", { personId: "m0" }),
       neu("x7", { befunde: [{ regel: "abwesend", stufe: "achtung" }] })]);
-    const br = bestandFuerRolle(e, SITZ.BR).mandanten[0].bestaetigungen;
+    /* W211 (N-09): Zähler nur für abschließende Monate (pruefungen/hilfen/w211-br-zaehler.mjs). */
+    const monat = tag(3).slice(0, 7);
+    expect(bestandFuerRolle(e, SITZ.BR).mandanten[0].bestaetigungen).toEqual([]);
+    const z = monateAbschliessend(e, [monat]);
+    let br; try { br = bestandFuerRolle(e, SITZ.BR).mandanten[0].bestaetigungen; } finally { z.ende(); }
     expect(br).toEqual([
-      { monat: tag(3).slice(0, 7), regel: "abwesend", stufe: "achtung", anzahl: "<5" },
+      { monat, regel: "abwesend", stufe: "achtung", anzahl: "<5" },
       /* k = 5 seit 2026-11-29: drei Bestätigungen liegen unter der Mindestgruppe (vorher stand hier 3); „ab k die Zahl“
          prüft datenschutz-schutz.test.js an der Grenze 4/5. */
-      { monat: tag(3).slice(0, 7), regel: "ruhezeitBetrieb", stufe: "achtung", anzahl: "<5" }]);
+      { monat, regel: "ruhezeitBetrieb", stufe: "achtung", anzahl: "<5" }]);
     for (const x of br) expect(Object.keys(x).sort()).toEqual(["anzahl", "monat", "regel", "stufe"]);
   });
   it("die Stufe bestimmt der Katalog, nicht der Client (Nachprüfung N3)", () => {

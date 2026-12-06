@@ -7,6 +7,7 @@
 
    Aufruf: npx vitest run pruefungen/warnen.test.js
    ========================================================================== */
+import { monateAbschliessend } from "./hilfen/w211-br-zaehler.mjs";
 import { describe, it, expect } from "vitest";
 import { appQuelle } from "./app-quelle.js";
 import { readFileSync } from "node:fs";
@@ -165,7 +166,11 @@ describe("Server: Rechte rund um Abweichungen und Selbstplanung", () => {
   it("der Betriebsrat sieht es ohne Namen", () => {
     const alt = mandant();
     alt.bestaetigungen = [eintrag("p1")];
-    const aus = bestandFuerRolle({ mandanten: [alt] }, { rolle: "betriebsrat", person: null, betrieb: 0 });
+    /* W211 (N-09): Zähler nur für abschließende Monate (pruefungen/hilfen/w211-br-zaehler.mjs). */
+    const gesamt = { mandanten: [alt] };
+    expect(bestandFuerRolle(gesamt, { rolle: "betriebsrat", person: null, betrieb: 0 }).mandanten[0].bestaetigungen).toEqual([]);
+    const z = monateAbschliessend(gesamt, ["2026-11"]);
+    let aus; try { aus = bestandFuerRolle(gesamt, { rolle: "betriebsrat", person: null, betrieb: 0 }); } finally { z.ende(); }
     /* Nachprüfung WP-10 (M1-Rest): nur Zählwerte je Monat, Regel und Stufe —
        keine Person, kein Name, keine Rolle, kein Tag; unter 5 als „<5“ (k = 5 seit 2026-11-29, Betreiberentscheidung P1; vorher 3). */
     expect(aus.mandanten[0].bestaetigungen).toEqual([{ monat: "2026-11", regel: "ruhezeitBetrieb", stufe: "achtung", anzahl: "<5" }]);

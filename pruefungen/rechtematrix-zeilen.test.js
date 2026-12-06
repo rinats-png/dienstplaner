@@ -613,11 +613,10 @@ const ZEILEN = {
       "nur Zählwerte je Monat, Regel und Stufe": (s) => {
         /* Nachprüfung WP-10 (M1-Rest): keine Einträge — nur Zählwerte, unter 5
            als „<5“ (k = 5 seit 2026-11-29, vorher „<3“); keine Kennung, keine Aktion, keine Rolle, kein Wortlaut. */
-        const monat = tag(1).slice(0, 7);
-        expect(s.betrieb.bestaetigungen).toEqual([
-          { monat, regel: "schutz", stufe: "recht", anzahl: "<5" },
-          { monat, regel: "sonstiges", stufe: "achtung", anzahl: "<5" },
-          { monat, regel: "sonstiges", stufe: "recht", anzahl: "<5" }]);
+        /* W211 (N-09 b/c, Betreiberentscheidung 06.12.2026): Zähler gibt es nur für abschließende Monate (abgeschlossen, Frist vorbei,
+           nie wiedergeöffnet); im Probebestand ist kein Monat abgeschlossen, also keine Zeile — und erst recht keine Kennung, Aktion,
+           Rolle oder Wortlaut. Das Zählformat und die „<5“-Grenze pinnen datenschutz-schutz.test.js und w211-bestaetigungszaehler.test.js. */
+        expect(s.betrieb.bestaetigungen || []).toEqual([]);
         for (const x of ["BEST-DURCH-B1", "BEST-DURCH-A1", "BEST-GRUND-B1", "BEST-BEFUND-B1", "BEST-BEFUND-A1", "BEST-SCHUTZ-B1"])
           expect(mk(x)(s), x).toBe(false);
       },

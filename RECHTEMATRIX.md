@@ -197,7 +197,10 @@ Tag ab (`einheitZusammen`). Geprüft in `pruefungen/sicht-tagesgenau.test.js` un
 ¹⁹ WP-43: im eigenen Bereich ✓, im Springer-Pool nicht.
 ²⁰ WP-43: fremde Personen ohne Datei und ohne Status-Nachweise (²); im eigenen Bereich und Pool Qualifikation, Ablauf
 und `vorhanden` (auch für Status-Nachweise, am Einsatz-Gate), nie die Datei.
-²¹ WP-10 (Kette A, Warnen statt sperren): Wer eine Einteilung trotz Befund der Stufe „Achtung" oder „Rechtsverstoß"
+²¹ **Zähler des Betriebsrats (W211, N-09 b/c, Betreiberentscheidung 06.12.2026):** Zählwerte nur für abschließende Monate (abgeschlossen, Nachbestätigungsfrist
+vorbei, nie wiedergeöffnet); sonst keine Zeile — keine Differenz zweier Abrufe, ohne Abfragebudget und ohne Leseprotokoll (F18). Mindestgruppe 5 (je Betrieb erhöhbar),
+Komplementärunterdrückung je Monat und Regel. Prüfung der Rückschlüsse: `docs/acc45/N09-RUECKSCHLUSS.md`.
+WP-10 (Kette A, Warnen statt sperren): Wer eine Einteilung trotz Befund der Stufe „Achtung" oder „Rechtsverstoß"
 vornimmt, hinterlässt einen Eintrag im Bestätigungsprotokoll (Person, Tag, Dienst, Stufe, Befunde, freiwilliger Grund,
 wer bestätigt hat, Regelstand). **Lesen:** Beschäftigte nicht (es nennt fremde Personen und Gründe). Der Betriebsrat je
 Regel und Tag ohne Namen (Muster-BV, Anlage 5): `personId` und `durchId` leer, statt des Namens nur die Rolle, kein

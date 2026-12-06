@@ -21,7 +21,7 @@
 
    Aufruf: npm run pruefung:schutzdaten
    ========================================================================== */
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, afterEach } from "vitest";
 import { bestandFuerRolle } from "../server/lib/rechte.mjs";
 import { bestaetigungenBetriebsrat, SCHUTZ_NEUTRAL } from "../server/lib/sicht.mjs";
 
@@ -84,6 +84,7 @@ describe("Mutterschutz und Schwerbehinderung bei fremden Personen", () => {
 });
 
 describe("Bestätigtes Protokoll für den Betriebsrat", () => {
+  afterEach(() => { vi.useRealTimers(); });
   const eintrag = (befunde, extra = {}) => ({
     id: "b1", personId: "p1", datum: "2026-11-12", dienstId: "N", aktion: "einsprung", stufe: "recht",
     befunde, regelIds: [], grundArt: "dringend", grund: "Frau P1 ist schwanger, deshalb", ohneGrund: false,
@@ -147,6 +148,12 @@ describe("Bestätigtes Protokoll für den Betriebsrat", () => {
   it("Rollenschnitt über die Antwort des Servers: Betriebsrat Zählwerte, Planung detailliert, Beschäftigte ohne Protokoll", () => {
     const e = eintrag([muschg], { regelIds: ["MUSCHG-05"] });
     const b = bestand({ bestaetigungen: [e] });
+    /* W211 (N-09 b/c, Betreiberentscheidung 06.12.2026): Der Betriebsrat bekommt Zähler nur für abschließende Monate (abgeschlossen,
+       Nachbestätigungsfrist vorbei) — vorher live, mit Differenzlücke. Dieser Test pinnt weiter das Zählformat; der Monat ist dafür
+       abgeschlossen und die Uhr steht nach der Frist. Ohne Abschluss: keine Zeile (pruefungen/w211-bestaetigungszaehler.test.js). */
+    vi.useFakeTimers({ now: new Date("2026-12-20T10:00:00Z"), toFake: ["Date"] });
+    expect(sicht("betriebsrat", null, b).bestaetigungen).toEqual([]);
+    b.mandanten[0].monatsabschluss = { "2026-11": { abgeschlossen: true, am: "2026-12-01T08:00:00.000Z", verlauf: [{ art: "abschluss" }] } };
     const br = sicht("betriebsrat", null, b).bestaetigungen;
     expect(br).toEqual([{ monat: "2026-11", regel: SCHUTZ_NEUTRAL, stufe: "recht", anzahl: "<5" }]);   // k = 5 seit 2026-11-29 (Betreiberentscheidung P1), vorher 3
     for (const rolle of ["leitung", "planer"]) {
