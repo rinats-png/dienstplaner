@@ -23,11 +23,17 @@ name: Lieferkette
 
 on:
   push:
-    branches: ["**"]
+    branches: ["main", "integration/**", "acc45/**"]
   pull_request:
   schedule:
     - cron: "17 4 * * 1"
   workflow_dispatch:
+
+# N-13 (06.12.2026): Veraltete Läufe auf Arbeitszweigen werden beim nächsten Push abgebrochen. Nie abgebrochen werden `main`, `integration/**`,
+# `acc45/**` und jeder Aufruf per `workflow_call` oder manuell (eigene Gruppe je Lauf). Die Pflicht-Checks der Rulesets bleiben unverändert.
+concurrency:
+  group: ${{ github.workflow }}-${{ (github.event_name == 'push' || github.event_name == 'pull_request') && github.ref || github.run_id }}
+  cancel-in-progress: ${{ (github.event_name == 'push' || github.event_name == 'pull_request') && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/integration/') && !startsWith(github.ref, 'refs/heads/acc45/') }}
 
 permissions:
   contents: read
