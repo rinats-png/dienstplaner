@@ -1,0 +1,611 @@
+{
+ "format": 1,
+ "festzeit": "2026-09-29T07:00:00Z",
+ "faelle": {
+  "leitung/get": {
+   "status": 200,
+   "antwort": "493d89e746d88a89",
+   "versionen": [
+    "kern:abwesenheiten",
+    "kern:aenderungen",
+    "kern:anfragen",
+    "kern:anker",
+    "kern:ansichten",
+    "kern:aufgaben",
+    "kern:aushang",
+    "kern:belegung",
+    "kern:bestaetigungen",
+    "kern:betriebsmittel",
+    "kern:branche",
+    "kern:briefing",
+    "kern:bundesland",
+    "kern:dienstarten",
+    "kern:dienstbuch",
+    "kern:einarbeitung",
+    "kern:einheitLabel",
+    "kern:einheiten",
+    "kern:einspruenge",
+    "kern:einstellungen",
+    "kern:fahrzeiten",
+    "kern:freigaben",
+    "kern:genehmigungsstufen",
+    "kern:kompetenzen",
+    "kern:lohnarten",
+    "kern:matrix",
+    "kern:nachrichten",
+    "kern:name",
+    "kern:notizen",
+    "kern:personen",
+    "kern:planstaende",
+    "kern:qualifikationen",
+    "kern:standorte",
+    "kern:therapie",
+    "kern:uebergaben",
+    "kern:unterschreitungen",
+    "kern:urlaubsrunde",
+    "kern:wuensche",
+    "kern:zuschlaege",
+    "kern:zyklus",
+    "m-nordwacht::2025-05",
+    "m-nordwacht::2025-06",
+    "m-nordwacht::2025-07",
+    "m-nordwacht::2025-08",
+    "m-nordwacht::2025-09",
+    "m-nordwacht::2025-10",
+    "m-nordwacht::2025-11",
+    "m-nordwacht::2025-12",
+    "m-nordwacht::2026-01",
+    "m-nordwacht::2026-02",
+    "m-nordwacht::2026-03",
+    "m-nordwacht::2026-04",
+    "m-nordwacht::2026-05",
+    "m-nordwacht::2026-06",
+    "m-nordwacht::2026-07",
+    "m-nordwacht::2026-08",
+    "m-nordwacht::2026-09",
+    "m-nordwacht::2026-10",
+    "m-nordwacht::2026-11",
+    "m-nordwacht::2026-12"
+   ],
+   "gespeichert": "5d0231555c3d8244"
+  },
+  "leitung/rueck": {
+   "status": 200,
+   "antwort": "532609de8d8ffb7f",
+   "fehlertext": "\"\"",
+   "gespeichert": "5d0231555c3d8244"
+  },
+  "leitung/person": {
+   "status": 200,
+   "antwort": "532609de8d8ffb7f",
+   "fehlertext": "\"\"",
+   "gespeichert": "b7b8bb8c6c5d0739"
+  },
+  "leitung/einstellung": {
+   "status": 200,
+   "antwort": "532609de8d8ffb7f",
+   "fehlertext": "\"\"",
+   "gespeichert": "5ca6cabd38741029"
+  },
+  "leitung/plan": {
+   "status": 200,
+   "antwort": "532609de8d8ffb7f",
+   "fehlertext": "\"\"",
+   "gespeichert": "3531d1d923e04fed"
+  },
+  "leitung/teil": {
+   "status": 200,
+   "antwort": "9c60967cff103550",
+   "fehlertext": "\"\"",
+   "gespeichert": "5ca6cabd38741029"
+  },
+  "planung/get": {
+   "status": 200,
+   "antwort": "dd4ee8dc76d81a78",
+   "versionen": [
+    "kern:abwesenheiten",
+    "kern:aenderungen",
+    "kern:anfragen",
+    "kern:anker",
+    "kern:ansichten",
+    "kern:aufgaben",
+    "kern:aushang",
+    "kern:belegung",
+    "kern:bestaetigungen",
+    "kern:betriebsmittel",
+    "kern:branche",
+    "kern:briefing",
+    "kern:bundesland",
+    "kern:dienstarten",
+    "kern:dienstbuch",
+    "kern:einarbeitung",
+    "kern:einheitLabel",
+    "kern:einheiten",
+    "kern:einspruenge",
+    "kern:einstellungen",
+    "kern:fahrzeiten",
+    "kern:freigaben",
+    "kern:genehmigungsstufen",
+    "kern:kompetenzen",
+    "kern:lohnarten",
+    "kern:matrix",
+    "kern:nachrichten",
+    "kern:name",
+    "kern:notizen",
+    "kern:personen",
+    "kern:planstaende",
+    "kern:qualifikationen",
+    "kern:standorte",
+    "kern:therapie",
+    "kern:uebergaben",
+    "kern:unterschreitungen",
+    "kern:urlaubsrunde",
+    "kern:wuensche",
+    "kern:zuschlaege",
+    "kern:zyklus",
+    "m-nordwacht::2025-05",
+    "m-nordwacht::2025-06",
+    "m-nordwacht::2025-07",
+    "m-nordwacht::2025-08",
+    "m-nordwacht::2025-09",
+    "m-nordwacht::2025-10",
+    "m-nordwacht::2025-11",
+    "m-nordwacht::2025-12",
+    "m-nordwacht::2026-01",
+    "m-nordwacht::2026-02",
+    "m-nordwacht::2026-03",
+    "m-nordwacht::2026-04",
+    "m-nordwacht::2026-05",
+    "m-nordwacht::2026-06",
+    "m-nordwacht::2026-07",
+    "m-nordwacht::2026-08",
+    "m-nordwacht::2026-09",
+    "m-nordwacht::2026-10",
+    "m-nordwacht::2026-11",
+    "m-nordwacht::2026-12"
+   ],
+   "gespeichert": "5d0231555c3d8244"
+  },
+  "planung/rueck": {
+   "status": 200,
+   "antwort": "532609de8d8ffb7f",
+   "fehlertext": "\"\"",
+   "gespeichert": "5d0231555c3d8244"
+  },
+  "planung/person": {
+   "status": 200,
+   "antwort": "532609de8d8ffb7f",
+   "fehlertext": "\"\"",
+   "gespeichert": "b7b8bb8c6c5d0739"
+  },
+  "planung/einstellung": {
+   "status": 200,
+   "antwort": "532609de8d8ffb7f",
+   "fehlertext": "\"\"",
+   "gespeichert": "5ca6cabd38741029"
+  },
+  "planung/plan": {
+   "status": 200,
+   "antwort": "532609de8d8ffb7f",
+   "fehlertext": "\"\"",
+   "gespeichert": "3531d1d923e04fed"
+  },
+  "planung/teil": {
+   "status": 200,
+   "antwort": "9c60967cff103550",
+   "fehlertext": "\"\"",
+   "gespeichert": "5ca6cabd38741029"
+  },
+  "schichtverantwortung/get": {
+   "status": 200,
+   "antwort": "e17ad802392c84a7",
+   "versionen": [
+    "kern:abwesenheiten",
+    "kern:aenderungen",
+    "kern:anfragen",
+    "kern:anker",
+    "kern:ansichten",
+    "kern:aufgaben",
+    "kern:aushang",
+    "kern:belegung",
+    "kern:bestaetigungen",
+    "kern:betriebsmittel",
+    "kern:branche",
+    "kern:briefing",
+    "kern:bundesland",
+    "kern:dienstarten",
+    "kern:dienstbuch",
+    "kern:einarbeitung",
+    "kern:einheitLabel",
+    "kern:einheiten",
+    "kern:einspruenge",
+    "kern:einstellungen",
+    "kern:fahrzeiten",
+    "kern:freigaben",
+    "kern:genehmigungsstufen",
+    "kern:kompetenzen",
+    "kern:matrix",
+    "kern:nachrichten",
+    "kern:name",
+    "kern:notizen",
+    "kern:personen",
+    "kern:planstaende",
+    "kern:qualifikationen",
+    "kern:standorte",
+    "kern:therapie",
+    "kern:uebergaben",
+    "kern:unterschreitungen",
+    "kern:urlaubsrunde",
+    "kern:wuensche",
+    "kern:zuschlaege",
+    "kern:zyklus",
+    "m-nordwacht::2025-05",
+    "m-nordwacht::2025-06",
+    "m-nordwacht::2025-07",
+    "m-nordwacht::2025-08",
+    "m-nordwacht::2025-09",
+    "m-nordwacht::2025-10",
+    "m-nordwacht::2025-11",
+    "m-nordwacht::2025-12",
+    "m-nordwacht::2026-01",
+    "m-nordwacht::2026-02",
+    "m-nordwacht::2026-03",
+    "m-nordwacht::2026-04",
+    "m-nordwacht::2026-05",
+    "m-nordwacht::2026-06",
+    "m-nordwacht::2026-07",
+    "m-nordwacht::2026-08",
+    "m-nordwacht::2026-09",
+    "m-nordwacht::2026-10",
+    "m-nordwacht::2026-11",
+    "m-nordwacht::2026-12"
+   ],
+   "gespeichert": "5d0231555c3d8244"
+  },
+  "schichtverantwortung/rueck": {
+   "status": 200,
+   "antwort": "532609de8d8ffb7f",
+   "fehlertext": "\"\"",
+   "gespeichert": "5d0231555c3d8244"
+  },
+  "schichtverantwortung/person": {
+   "status": 403,
+   "antwort": "3265ed1380d292e0",
+   "fehlertext": "\"Keine Schreibberechtigung.\"",
+   "gespeichert": "5d0231555c3d8244"
+  },
+  "schichtverantwortung/einstellung": {
+   "status": 403,
+   "antwort": "3265ed1380d292e0",
+   "fehlertext": "\"Keine Schreibberechtigung.\"",
+   "gespeichert": "5d0231555c3d8244"
+  },
+  "schichtverantwortung/plan": {
+   "status": 403,
+   "antwort": "3265ed1380d292e0",
+   "fehlertext": "\"Keine Schreibberechtigung.\"",
+   "gespeichert": "5d0231555c3d8244"
+  },
+  "schichtverantwortung/teil": {
+   "status": 403,
+   "antwort": "3265ed1380d292e0",
+   "fehlertext": "\"Keine Schreibberechtigung.\"",
+   "gespeichert": "5d0231555c3d8244"
+  },
+  "mitarbeiter/get": {
+   "status": 200,
+   "antwort": "cb51c3a56924ddb6",
+   "versionen": [
+    "kern:abwesenheiten",
+    "kern:aenderungen",
+    "kern:anfragen",
+    "kern:anker",
+    "kern:ansichten",
+    "kern:aufgaben",
+    "kern:aushang",
+    "kern:belegung",
+    "kern:bestaetigungen",
+    "kern:betriebsmittel",
+    "kern:branche",
+    "kern:briefing",
+    "kern:bundesland",
+    "kern:dienstarten",
+    "kern:dienstbuch",
+    "kern:einarbeitung",
+    "kern:einheitLabel",
+    "kern:einheiten",
+    "kern:einspruenge",
+    "kern:einstellungen",
+    "kern:fahrzeiten",
+    "kern:freigaben",
+    "kern:genehmigungsstufen",
+    "kern:kompetenzen",
+    "kern:matrix",
+    "kern:nachrichten",
+    "kern:name",
+    "kern:notizen",
+    "kern:personen",
+    "kern:planstaende",
+    "kern:qualifikationen",
+    "kern:standorte",
+    "kern:therapie",
+    "kern:uebergaben",
+    "kern:unterschreitungen",
+    "kern:urlaubsrunde",
+    "kern:wuensche",
+    "kern:zuschlaege",
+    "kern:zyklus",
+    "m-nordwacht::2025-05",
+    "m-nordwacht::2025-06",
+    "m-nordwacht::2025-07",
+    "m-nordwacht::2025-08",
+    "m-nordwacht::2025-09",
+    "m-nordwacht::2025-10",
+    "m-nordwacht::2025-11",
+    "m-nordwacht::2025-12",
+    "m-nordwacht::2026-01",
+    "m-nordwacht::2026-02",
+    "m-nordwacht::2026-03",
+    "m-nordwacht::2026-04",
+    "m-nordwacht::2026-05",
+    "m-nordwacht::2026-06",
+    "m-nordwacht::2026-07",
+    "m-nordwacht::2026-08",
+    "m-nordwacht::2026-09"
+   ],
+   "gespeichert": "5d0231555c3d8244"
+  },
+  "mitarbeiter/rueck": {
+   "status": 200,
+   "antwort": "532609de8d8ffb7f",
+   "fehlertext": "\"\"",
+   "gespeichert": "b653df1b0704b8d4"
+  },
+  "mitarbeiter/person": {
+   "status": 200,
+   "antwort": "532609de8d8ffb7f",
+   "fehlertext": "\"\"",
+   "gespeichert": "b653df1b0704b8d4"
+  },
+  "mitarbeiter/einstellung": {
+   "status": 200,
+   "antwort": "532609de8d8ffb7f",
+   "fehlertext": "\"\"",
+   "gespeichert": "b653df1b0704b8d4"
+  },
+  "mitarbeiter/plan": {
+   "ohne": "kein künftiger Planeintrag in der Sicht"
+  },
+  "mitarbeiter/teil": {
+   "status": 200,
+   "antwort": "9c60967cff103550",
+   "fehlertext": "\"\"",
+   "gespeichert": "b653df1b0704b8d4"
+  },
+  "br-code/get": {
+   "status": 200,
+   "antwort": "68fc5e3c6c012432",
+   "versionen": null,
+   "gespeichert": "5d0231555c3d8244"
+  },
+  "br-code/rueck": {
+   "status": 403,
+   "antwort": "3265ed1380d292e0",
+   "fehlertext": "\"Keine Schreibberechtigung.\"",
+   "gespeichert": "5d0231555c3d8244"
+  },
+  "br-code/person": {
+   "status": 403,
+   "antwort": "3265ed1380d292e0",
+   "fehlertext": "\"Keine Schreibberechtigung.\"",
+   "gespeichert": "5d0231555c3d8244"
+  },
+  "br-code/einstellung": {
+   "status": 403,
+   "antwort": "3265ed1380d292e0",
+   "fehlertext": "\"Keine Schreibberechtigung.\"",
+   "gespeichert": "5d0231555c3d8244"
+  },
+  "br-code/plan": {
+   "status": 403,
+   "antwort": "3265ed1380d292e0",
+   "fehlertext": "\"Keine Schreibberechtigung.\"",
+   "gespeichert": "5d0231555c3d8244"
+  },
+  "br-code/teil": {
+   "teile": "kein Teilweg"
+  },
+  "br-person/get": {
+   "status": 200,
+   "antwort": "3fa9b46c813c2bf2",
+   "versionen": null,
+   "gespeichert": "5d0231555c3d8244"
+  },
+  "br-person/rueck": {
+   "status": 403,
+   "antwort": "3265ed1380d292e0",
+   "fehlertext": "\"Keine Schreibberechtigung.\"",
+   "gespeichert": "5d0231555c3d8244"
+  },
+  "br-person/person": {
+   "status": 403,
+   "antwort": "3265ed1380d292e0",
+   "fehlertext": "\"Keine Schreibberechtigung.\"",
+   "gespeichert": "5d0231555c3d8244"
+  },
+  "br-person/einstellung": {
+   "status": 403,
+   "antwort": "3265ed1380d292e0",
+   "fehlertext": "\"Keine Schreibberechtigung.\"",
+   "gespeichert": "5d0231555c3d8244"
+  },
+  "br-person/plan": {
+   "status": 403,
+   "antwort": "3265ed1380d292e0",
+   "fehlertext": "\"Keine Schreibberechtigung.\"",
+   "gespeichert": "5d0231555c3d8244"
+  },
+  "br-person/teil": {
+   "teile": "kein Teilweg"
+  },
+  "br-einheit/get": {
+   "status": 200,
+   "antwort": "b33dfaf65fe511b8",
+   "versionen": null,
+   "gespeichert": "5d0231555c3d8244"
+  },
+  "br-einheit/rueck": {
+   "status": 403,
+   "antwort": "3265ed1380d292e0",
+   "fehlertext": "\"Keine Schreibberechtigung.\"",
+   "gespeichert": "5d0231555c3d8244"
+  },
+  "br-einheit/person": {
+   "status": 403,
+   "antwort": "3265ed1380d292e0",
+   "fehlertext": "\"Keine Schreibberechtigung.\"",
+   "gespeichert": "5d0231555c3d8244"
+  },
+  "br-einheit/einstellung": {
+   "status": 403,
+   "antwort": "3265ed1380d292e0",
+   "fehlertext": "\"Keine Schreibberechtigung.\"",
+   "gespeichert": "5d0231555c3d8244"
+  },
+  "br-einheit/plan": {
+   "status": 403,
+   "antwort": "3265ed1380d292e0",
+   "fehlertext": "\"Keine Schreibberechtigung.\"",
+   "gespeichert": "5d0231555c3d8244"
+  },
+  "br-einheit/teil": {
+   "teile": "kein Teilweg"
+  },
+  "br-alle/get": {
+   "status": 200,
+   "antwort": "077cdf34b49ce7da",
+   "versionen": null,
+   "gespeichert": "5d0231555c3d8244"
+  },
+  "br-alle/rueck": {
+   "status": 403,
+   "antwort": "3265ed1380d292e0",
+   "fehlertext": "\"Keine Schreibberechtigung.\"",
+   "gespeichert": "5d0231555c3d8244"
+  },
+  "br-alle/person": {
+   "status": 403,
+   "antwort": "3265ed1380d292e0",
+   "fehlertext": "\"Keine Schreibberechtigung.\"",
+   "gespeichert": "5d0231555c3d8244"
+  },
+  "br-alle/einstellung": {
+   "status": 403,
+   "antwort": "3265ed1380d292e0",
+   "fehlertext": "\"Keine Schreibberechtigung.\"",
+   "gespeichert": "5d0231555c3d8244"
+  },
+  "br-alle/plan": {
+   "status": 403,
+   "antwort": "3265ed1380d292e0",
+   "fehlertext": "\"Keine Schreibberechtigung.\"",
+   "gespeichert": "5d0231555c3d8244"
+  },
+  "br-alle/teil": {
+   "teile": "kein Teilweg"
+  },
+  "br-code+f32/get": {
+   "status": 200,
+   "antwort": "df8317a162eaa9b5",
+   "versionen": null,
+   "gespeichert": "5d0231555c3d8244"
+  },
+  "br-code+f32/rueck": {
+   "status": 403,
+   "antwort": "3265ed1380d292e0",
+   "fehlertext": "\"Keine Schreibberechtigung.\"",
+   "gespeichert": "5d0231555c3d8244"
+  },
+  "br-code+f32/person": {
+   "status": 403,
+   "antwort": "3265ed1380d292e0",
+   "fehlertext": "\"Keine Schreibberechtigung.\"",
+   "gespeichert": "5d0231555c3d8244"
+  },
+  "br-code+f32/einstellung": {
+   "status": 403,
+   "antwort": "3265ed1380d292e0",
+   "fehlertext": "\"Keine Schreibberechtigung.\"",
+   "gespeichert": "5d0231555c3d8244"
+  },
+  "br-code+f32/plan": {
+   "ohne": "kein künftiger Planeintrag in der Sicht"
+  },
+  "br-code+f32/teil": {
+   "teile": "kein Teilweg"
+  },
+  "br-einheit+f32/get": {
+   "status": 200,
+   "antwort": "69f2950c280cf259",
+   "versionen": null,
+   "gespeichert": "5d0231555c3d8244"
+  },
+  "br-einheit+f32/rueck": {
+   "status": 403,
+   "antwort": "3265ed1380d292e0",
+   "fehlertext": "\"Keine Schreibberechtigung.\"",
+   "gespeichert": "5d0231555c3d8244"
+  },
+  "br-einheit+f32/person": {
+   "status": 403,
+   "antwort": "3265ed1380d292e0",
+   "fehlertext": "\"Keine Schreibberechtigung.\"",
+   "gespeichert": "5d0231555c3d8244"
+  },
+  "br-einheit+f32/einstellung": {
+   "status": 403,
+   "antwort": "3265ed1380d292e0",
+   "fehlertext": "\"Keine Schreibberechtigung.\"",
+   "gespeichert": "5d0231555c3d8244"
+  },
+  "br-einheit+f32/plan": {
+   "ohne": "kein künftiger Planeintrag in der Sicht"
+  },
+  "br-einheit+f32/teil": {
+   "teile": "kein Teilweg"
+  },
+  "br-alle+f32/get": {
+   "status": 200,
+   "antwort": "077cdf34b49ce7da",
+   "versionen": null,
+   "gespeichert": "5d0231555c3d8244"
+  },
+  "br-alle+f32/rueck": {
+   "status": 403,
+   "antwort": "3265ed1380d292e0",
+   "fehlertext": "\"Keine Schreibberechtigung.\"",
+   "gespeichert": "5d0231555c3d8244"
+  },
+  "br-alle+f32/person": {
+   "status": 403,
+   "antwort": "3265ed1380d292e0",
+   "fehlertext": "\"Keine Schreibberechtigung.\"",
+   "gespeichert": "5d0231555c3d8244"
+  },
+  "br-alle+f32/einstellung": {
+   "status": 403,
+   "antwort": "3265ed1380d292e0",
+   "fehlertext": "\"Keine Schreibberechtigung.\"",
+   "gespeichert": "5d0231555c3d8244"
+  },
+  "br-alle+f32/plan": {
+   "status": 403,
+   "antwort": "3265ed1380d292e0",
+   "fehlertext": "\"Keine Schreibberechtigung.\"",
+   "gespeichert": "5d0231555c3d8244"
+  },
+  "br-alle+f32/teil": {
+   "teile": "kein Teilweg"
+  }
+ }
+}
