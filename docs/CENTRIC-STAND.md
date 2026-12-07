@@ -34,6 +34,7 @@ nur diesen Abschnitt bei jedem Integrationsschritt. Frühere Fassungen stehen un
 | Koordinator | – | **erledigt 06.12.:** F23-Unterlagen gegen Code und Entscheidungen abgeglichen; N-13 als Vorschlag `N13-ACTIONS-ENTLASTUNG.md` (nichts geändert); GHCR-Aussage korrigiert (Paket öffentlich, belegt). **Keine weitere unabhängige Arbeit offen** |
 
 **5. Als Nächstes**
+0. **Betreiber 07.12.:** N-13 zunächst zurückgestellt. E-8 heute über Termius, Zeitpunkt folgt; bis dahin Kontingentreserve schonen. Chrome DevTools, Context7 und Playwright als **CLI** erst nach dem Wochenreset; Cloudflare Code Mode bis zur isolierten Prüfung zurückgestellt.
 1. Keine Reviews offen. W214 und W215 integriert (Opus ja, Befunde behoben).
 2. **Wiederaufgenommen (Betreiber 06.12. abends):** unabhängige Vorbereitung freigegeben: N-14 (W216), WP-48.9 lokal (W217), N-13 (Zweig, Opus-Review vor Integration). Weitere unabhängige Backlog-Arbeit nur nach konkreter Abhängigkeitsprüfung. Dann Opus-Reviews je nach freiem Kontext. Variante C, W204, Aktivierungen, Produktion bleiben gesperrt.
    **Sitzungsneustart erledigt** (07.12.): neue Sitzung, Statuszeile misst, `ctx_execute`/`ctx_batch` gesperrt, Serena nur lesend. Bis zum Reset keine neuen Worker (Kontingent).
@@ -47,7 +48,7 @@ nur diesen Abschnitt bei jedem Integrationsschritt. Frühere Fassungen stehen un
 - **Repo-/Registry-Privatisierung (N-13):** nur Vorbereitung; Umstellung nur mit gesonderter Betreiberbestätigung.
 
 **7. Verbindliche Entscheidungen** stehen in `docs/acc45/ENTSCHEIDUNG-BETREIBER-2026-12-06.md` (N-01 bis N-14, E-8, F37, F23, P2-38, WP-48.9, Reihenfolge) und den früheren
-`ENTSCHEIDUNG-BETREIBER-2026-12-04*.md`, `-05-0700.md`, `-05-1100.md`. Entschiedenes wird nicht erneut als offen geführt. **Offene Betreiberfragen:** (a) E-8-Uhrzeit; (b) Integration von N-13;
+`ENTSCHEIDUNG-BETREIBER-2026-12-04*.md`, `-05-0700.md`, `-05-1100.md`. Entschiedenes wird nicht erneut als offen geführt. **Offene Betreiberfragen:** (a) E-8-Uhrzeit; (b) N-13: zurückgestellt (07.12.);
 (c) Betreiberweg zu `mehrschichtig` (heute nur Leitung, Planung wird still ignoriert); (d) Beauftragung der externen Rechtsprüfung (F23); (e) Freigaben je Aktivierung (siehe 6).
 **Fehlende Freigaben:** E-8-Durchführung, Auslieferung W204, jede Schalteraktivierung, Löschwirkung, Repo-/Registry-Umstellung, Variante C, Werkzeuginstallationen (Phase 2).
 
