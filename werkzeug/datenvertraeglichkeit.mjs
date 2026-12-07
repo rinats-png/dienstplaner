@@ -70,6 +70,8 @@ import { createHash, randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+/* W247: Ältere Stände kennen CENTRIC_LAUSCHADRESSE nicht; der Vorlauf hält auch sie auf loopback. */
+const NUR_LOKAL = new URL("./nur-lokal.mjs", import.meta.url).href;
 
 /* ------------------------------ Vergleich -------------------------------- */
 
@@ -168,14 +170,14 @@ async function hauptlauf() {
     const env = {};
     for (const k of ["PATH", "HOME", "LANG", "TZ", "TMPDIR"]) if (process.env[k] !== undefined) env[k] = process.env[k];
     /* Nur diese Werte: kein Schalter aus dem Aufrufer, nur die des Profils. */
-    return { ...env, ...SCHALTER, PORT: String(PORT), CENTRIC_STATIK: STATIK, CENTRIC_DATEN: DATEN, CENTRIC_ZUSTAND: ZUSTAND,
+    return { ...env, ...SCHALTER, CENTRIC_LAUSCHADRESSE: "127.0.0.1", PORT: String(PORT), CENTRIC_STATIK: STATIK, CENTRIC_DATEN: DATEN, CENTRIC_ZUSTAND: ZUSTAND,
       CENTRIC_ABLAGE: "dateien", CENTRIC_ADMIN: ADMIN, CENTRIC_PFEFFER: PFEFFER, CENTRIC_VERTRAUTE_PROXYS: "127.0.0.1,::1",
       NODE_ENV: MODUS, CENTRIC_AUFRAEUMEN: "aus", CENTRIC_ZUSTELL_TAKT: "aus", CENTRIC_UEBERWACHUNG: "aus",
       CENTRIC_BASIS: BASIS };
   }
   async function starten(baum, name) {
     stand = name; fehlerZeilen = [];
-    srv = spawn(process.execPath, ["server.mjs"], { cwd: baum, env: umgebung(), stdio: ["ignore", "ignore", "pipe"] });
+    srv = spawn(process.execPath, ["--import", NUR_LOKAL, "server.mjs"], { cwd: baum, env: umgebung(), stdio: ["ignore", "ignore", "pipe"] });
     srv.stderr.on("data", (c) => { for (const z of String(c).split("\n")) if (z.trim()) fehlerZeilen.push(sauber(z)); });
     for (let i = 0; i < 150; i++) {
       try { if ((await fetch(BASIS + "/gesund")).ok) return; } catch { /* startet noch */ }

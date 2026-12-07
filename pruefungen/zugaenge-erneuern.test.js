@@ -199,7 +199,7 @@ beforeAll(async () => {
   const f = await Z.zweifaktorBestaetigen(store, id, hotp(base32Dekodieren(b.geheimnis), schrittZu(Date.now()) - 1));
   expect(f.ok).toBe(true);
 
-  const env = { ...process.env, PORT: String(PORT), CENTRIC_DATEN: daten, CENTRIC_ABLAGE: "dateien", CENTRIC_PFEFFER: PFEFFER,
+  const env = { ...process.env, CENTRIC_LAUSCHADRESSE: "127.0.0.1", PORT: String(PORT), CENTRIC_DATEN: daten, CENTRIC_ABLAGE: "dateien", CENTRIC_PFEFFER: PFEFFER,
     CENTRIC_STATIK: statik, NODE_ENV: "production", CENTRIC_BASIS: "https://erneuern.example.invalid" };
   for (const v of ["CENTRIC_ADMIN", "CENTRIC_PROBE_BASIS", "STAGING_PROBE_BASIS", "PROBE_BASIS", "PROBE_URL", "NODE_USE_ENV_PROXY"]) delete env[v];
   server = spawn(process.execPath, ["server.mjs"], { cwd: WURZEL, env, stdio: ["ignore", "pipe", "pipe"] });
