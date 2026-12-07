@@ -59,3 +59,6 @@ Hardwaregestützt mit Haupt- und Ersatzschlüssel grundsätzlich bevorzugt. Erst
 1. W225 nacharbeiten, unabhängig prüfen, priorisiert ausliefern (wartet nicht auf E-DEPLOY-1). 2. Gefährliche Betriebslisten-Änderungen bis dahin technisch und reversibel unterbinden (prüfen). 3. W224 abschließen. 4. Alarmierung über Resend und externe Überwachung. 5. W226-Nacharbeit. 6. E-DEPLOY-1. 7. Autonome Modulprüfung. 8. Eine gemeinsame Betreibersitzung vorbereiten.
 
 Berechtigungstrennung umfasst alle direkten und indirekten Wege: GitHub-Admin, Token, SSH, Docker, sudo, Windows, CI-Workflows. Die gestörte Befehlsprüfung wird nicht umgangen. E-8 bleibt offen. Berichte unterscheiden **autonome Ausführung eines freigegebenen Deployments** von **autonomer Freigabe neuen Programmcodes**.
+
+## Ausnahme geschützte Pfade für W227 (07.12.)
+Die Integration von `w227/alarmierung` (068b1d43 bzw. nachgeprüfter Folgestand) ist ausdrücklich genehmigt. Ausnahme nur für dieses Paket und die dafür nötigen Änderungen unter `deploy/`; keine allgemeine Freigabe. Vorher: verbindliche Validierung von Alarmschwelle und Beobachtungsfenster mit Tests, kurze unabhängige Nachprüfung. Keine produktive Installation, kein Alarmversand, keine Änderung am E-8-Bündel. W225 behält höchste Sicherheitspriorität; W226 nach unabhängigem Review, Volllauf und Erprobung mit echtem Docker.
