@@ -18,3 +18,10 @@ Prüfstand 07.12.: Lokaler Merker `hasExtraUsageEnabled = true`, kein Sperrgrund
 - E-8 heute über Termius, Zeitpunkt folgt; nie ohne den Betreiber. W204, Variante C, Aktivierungen, Produktion, Löschwirkung bleiben gesperrt.
 - N-13 zurückgestellt. Chrome DevTools, Context7, Playwright als CLI erst nach dem Reset; Cloudflare Code Mode bis zur isolierten Prüfung zurückgestellt.
 - Berichtspause bis Di 08.12. 13:00 MEZ.
+
+## Ergänzung: Cloudflare Code Mode (Prüfung vorgezogen)
+- Isolierte Prüfung von `@cloudflare/codemode` jetzt zulässig (`github.com/cloudflare/agents`, `developers.cloudflare.com/agents/tools/codemode/`). Ersetzt „zurückgestellt bis zur isolierten Prüfung“.
+- Prüfpunkte: Claude Code unter WSL2; lokal ohne kostenpflichtige Cloud; Kontextersparnis durch dynamische Werkzeugerkennung; Bündelung mehrstufiger Aufrufe; Zusammenspiel mit Context Mode, Serena, RTK, Graphify, Repomix; Überschneidung mit Claude Code; Sicherheit der Codeausführung und Einhaltung der Werkzeugberechtigungen; tatsächliche Einsparung an Tokens, Aufrufen, Kontingent. Vergleich an repräsentativen Entwicklungsaufgaben.
+- Grenzen: keine Migration, keine IONOS-Änderung, keine Produktionszugänge, keine kostenpflichtigen Dienste, keine globale oder produktive Aktivierung ohne Nachweis. Bei erheblichem Nutzen projektbezogene Integration **vorbereiten**. Die reguläre Entwicklung hat Vorrang.
+- Auflagen der Durchführung (Koordinator): eigenes Verzeichnis außerhalb des Repos, keine Projektabhängigkeit; nur Attrappen oder lesende Werkzeuge, keine echten Zugangsdaten; gesperrte Werkzeuge (u. a. `ctx_execute`, `ctx_batch`, `serena_repl`) werden auch nicht mittelbar über Code Mode erreichbar gemacht.
+- Reihenfolge: als W220 auf den ersten frei werdenden Platz nach dem Review von W218/W219.
