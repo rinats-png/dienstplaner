@@ -138,7 +138,7 @@ ausdrücklich umbinden · Regressionstests `pruefungen/w225-betriebsbindung.test
 - **Auflage 4:** Abgelaufene Codes ohne Kennung blockieren das Anhängen nicht.
 - **Auflage 5:** Mutationstests für die Doppelkennungszeile, `rollenwechselErlaubt` und S5 bei doppelten Kennungen.
 
-## Nachtrag 2: Löschen wieder möglich, aber ohne Stellenverschiebung betroffener Betriebe
+## Nachtrag 2: Löschen wieder möglich, aber ohne Stellenverschiebung betroffener Betriebe (durch Nachtrag 3 abgelöst)
 
 Die Regel „nur Anhängen“ hatte jedes Löschen gesperrt (KIPP-4 in `erstleitung-bestand-differenz` rot). Legitime Wege, die
 Betriebe aus einer Liste entfernen:
@@ -162,3 +162,56 @@ geschrieben. Der KIPP-4-Test war fachlich richtig und bleibt unverändert grün.
 Offen bis zur Bindung allein über die Kennung: In einem Kundenraum mit mehreren Betrieben lässt sich ein Betrieb vor
 einem Betrieb mit aktiven Zugängen nicht löschen. Umweg: den Betrieb ans Ende sortieren ist ebenfalls gesperrt. Also
 Zugänge des verschobenen Betriebs vorher sperren (das ist unumkehrbar) oder die Kennungsbindung abwarten.
+
+## Nachtrag 3: Betreibervorgabe 07.12. — Entfernen, Wiedereinfügen, Umsortieren frei; kein Fremdzugriff, kein Erbe
+
+Vorgabe: Entfernen und Wiedereinfügen von Betrieben muss für berechtigte Abläufe gehen; gefährlich ist nur, dass ein
+Zugang danach auf einen anderen Betrieb zeigt oder ein entfernter/neu eingefügter Betrieb alte Bindungen erbt — auch
+für Demozugänge ohne Kennung und bei gleichzeitigen Schreibvorgängen. Beides ist zugleich erreicht:
+
+1. **Bindung allein über die Kennung.** `codeBindung` (Code-Anmeldung, `/api/demo`) und `betriebWaehlen`
+   (Kontositzung) nehmen die JETZIGE Stelle der im Raum genau einmal vorkommenden Kennung. Die gespeicherte Stelle ist
+   nur noch Hinweis; am Code wird sie beim Anmelden nachgetragen (`stelleNachgetragen`). Rolle, zweiter Faktor und
+   Sitzung rechnen ab dort mit der neuen Stelle. Eine laufende Sitzung mit veralteter Stelle endet bei der nächsten
+   Anfrage (`mandantPruefen`, 401) und entsteht beim Anmelden richtig neu. Einladungen lösen ebenso über die Kennung auf.
+2. **Verlauf der Betriebsliste** (`server/lib/betriebsfolge.mjs`, Feld `betriebsfolge` im Kern): `geaendert` (letzte
+   Änderung der Folge) und `entfernt[Kennung]` (letzte Entfernung). Allein der Server schreibt ihn, in
+   `bestandSchreiben` und `teileSchreiben`, aus dem GESPEICHERTEN Stand unter der Raumsperre. Ein Wert aus der Anfrage
+   oder einer zurückgespielten Sicherung zählt nicht, nichts wird gekürzt. Nicht in der Sicht.
+3. **Kein Erbe.** Eine Bindung mit Kennung, die nicht jünger ist als die Entfernung ihres Betriebs, gilt nicht mehr,
+   auch nach Wiedereinfügen mit derselben Kennung: Code, Demo, laufende Sitzung, Mitgliedschaft (`eingeladenAm`/
+   `aktiviertAm`), Sicherungsschlüssel, Einladung. Eine Bindung ohne Kennung (Demo, Altcode) gilt nach jeder Änderung
+   der Folge nicht mehr, auch wenn danach wieder genau ein Betrieb da ist. Ohne Zeitangabe gilt eine Bindung als älter
+   (fail-closed).
+4. **`betriebslisteAenderung`** weist nur noch fehlende oder doppelte Kennungen ab; die 409-Sperren aus Nachtrag 1/2
+   entfallen. KIPP-4 und KIPP-5 grün. Die Golden-Datei (A-3) blendet das neue Serverfeld vor dem Verdichten aus; es
+   liegt außerhalb der Differenzgarantie und ist in `w225-betriebsbindung.test.js` geprüft.
+5. **Gleichzeitige Schreibvorgänge:** Der Verlauf entsteht unter der Raumsperre je Schreibvorgang aus dem gespeicherten
+   Stand; eine Entfernung geht nie verloren, gleich welcher PUT gewinnt oder zusammengeführt wird (Test).
+
+| Änderung | Code/Sitzung/Mitgliedschaft mit Kennung | ohne Kennung (Demo, Altcode) |
+|---|---|---|
+| Anlegen, Voranstellen, Umsortieren, Löschen davor | erlaubt; Anmeldung öffnet den eigenen Betrieb an der neuen Stelle; alte Sitzung 401, neu anmelden | erlaubt; Zugang gilt nicht mehr (403/401) |
+| eigener Betrieb entfernt | 403/401 | 403/401 |
+| eigener Betrieb mit derselben Kennung wieder eingefügt | **bleibt** 403/401 (kein Erbe) | bleibt 403/401 |
+| Rückspielen außerhalb der Anwendung | wie oben (Verlauf wird beim Schreiben fortgeschrieben) | wie oben |
+
+**Wer dadurch ausgesperrt wird und wie ein Mensch es behebt:** nur Zugänge, deren eigener Betrieb entfernt wurde (auch
+wenn er zurückkam), und Zugänge ohne Kennung nach einer Änderung der Folge. Die Auslieferung selbst sperrt niemanden
+zusätzlich aus: Der Verlauf beginnt leer und entsteht erst mit der nächsten Änderung der Folge (gegenüber Nachtrag 1
+bleiben es die 3 Demozugänge). Die 4 echten Codes ohne Kennung werden bei ihrer nächsten Anmeldung gebunden; ändert der
+Betreiber vorher die Folge ihres Raums, gelten sie nicht mehr. Behebung: neuer Code bzw. neue Einladung/Mitgliedschaft bzw. neuer Sicherungsschlüssel;
+für einen Code ohne Kennung `/einrichten/bindung` (setzt `gebunden` neu). Ein Code mit Kennung, dessen Betrieb entfernt
+und wieder eingefügt wurde, lässt sich dort nicht neu binden („schon gebunden“): neuen Code ausgeben.
+
+**Restrisiken:**
+- Kontowiederherstellung, Verlustbenachrichtigung und Lohnfreigabe-Eigenkontakt vergleichen noch die gespeicherte Stelle
+  des Codes bzw. der Mitgliedschaft: nach einer Verschiebung übergehen sie diese Personen (fail-closed), bis der Code
+  sich neu angemeldet hat (Stelle nachgetragen). Sicherungsschlüssel prüfen Stelle und Kennung streng: nach einer
+  Verschiebung neu anlegen.
+- Intelligence-Kontingent und Audit hängen weiter an `raum|stelle`: nach einem Umsortieren werden Verbrauch und Audit
+  der neuen Stelle zugerechnet (keine Daten). Umstellung auf die Kennung setzt Zähler zurück; offen.
+- Gleichzeitig mit einer Entfernung ausgegebener Code (Bestand vor der Entfernung gelesen, Zeitstempel danach) würde bei
+  späterem Wiedereinfügen gelten. Fenster: Millisekunden, setzt Wiedereinfügen derselben Kennung voraus.
+- Ein Betrieb ohne Kennung, ersetzt durch einen anderen ohne Kennung an derselben Stelle, wird nicht als Änderung
+  erkannt; neue Betriebe bekommen eine Kennung (`betriebslisteAenderung`).
