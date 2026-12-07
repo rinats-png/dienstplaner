@@ -63,7 +63,7 @@ Projektinformationen. Aufträge kommen im Gespräch; der laufende Betreiberauftr
 
 ## Entwicklungsbetrieb und Ressourcen (Betreiber 07.12.2026, ersetzt frühere Drosselungs- und Pausenvorgaben)
 - Regulärer Betrieb ohne feste Verbrauchsdrosselung und ohne Warten auf E-8 oder den Wochenreset. Höchstens 2 Worker bzw. Reviewer, Zahl dynamisch nach Aufgabenlage, Produktivität und Kontingent. Ziel ist sinnvoller Durchsatz, keine künstliche Beschäftigung.
-- Sonnet regulär, Opus für anspruchsvolle und sicherheitskritische Reviews. Kontextsparend arbeiten (`docs/acc45/WERKZEUGE-2026-12-03.md`); Graphify vor Wirkungsanalysen **frisch** bauen (`server/graphify-out` beiseitelegen, dann `update`).
+- Sonnet regulär, Opus für anspruchsvolle und sicherheitskritische Reviews. Kontextsparend arbeiten (`docs/acc45/WERKZEUGE-2026-12-03.md`); Graphify vor Wirkungsanalysen mit `werkzeug/graph-neu.sh` bauen; nur bei „VERWENDBAR“ (Exit 0) als Grundlage nutzen.
 - Ressourcenreihenfolge: 1. Abonnement, 2. vorhandenes Zusatzguthaben (Extra Usage, 100 USD laut Betreiber), 3. API-Guthaben nach den Sicherheits- und Budgetbedingungen. Keine Käufe, keine automatische Aufladung, keine Ausgaben über vorhandene Guthaben hinaus.
 - Die Berichtspause bis Di 08.12.2026 13:00 MEZ und alle Freigabegrenzen bleiben.
 

@@ -33,3 +33,10 @@ Prüfstand 07.12.: Lokaler Merker `hasExtraUsageEnabled = true`, kein Sperrgrund
 
 ## Befund Graphify (07.12.)
 Die Aktualisierung im vorhandenen Ausgabeordner ergab 4 377 Knoten aus nur 147 Dateien (Manifest: 308). Ein frischer Bau desselben Stands ergibt 6 341 Knoten aus 310 Dateien. Zum Vergleich: Stand 03.12. (`717c5f9d`) frisch 5 511 Knoten aus 269 Dateien. Ursache liegt also in der inkrementellen Aktualisierung, nicht im Erfassungsumfang oder in Ausschlussregeln; der genaue Fehler im Werkzeug wurde nicht untersucht. Regel: immer frisch bauen.
+
+## Ergänzung 3: TokenEconomizer, Graphify, Kontingent, Worker, E-8
+- TokenEconomizer = `https://github.com/microsoft/TokenEconomizer`; nach Code Mode prüfen: Kompatibilität, Sicherheit, Einsparung, Wechselwirkung mit Graphify, Code Mode, CLAUDE.md, Skills, Hooks, MCP, Opus-/Sonnet-Teilung. Pflichtwerkzeuge, Sicherheitsprüfungen und unabhängige Reviews dürfen weder entfallen noch umgangen werden.
+- Vor jeder Optimierung Baseline; danach Token, Kosten, Dauer, Erfolgsquote, Ergebnisqualität. Optimierungen einzeln einführen.
+- Graphify: vollständiger Neubau mit Plausibilitätsprüfung (umgesetzt: `werkzeug/graph-neu.sh`).
+- Kontingent: veraltete, stagnierende oder nicht prüfbare Werte lösen keine Drosselung oder Pause aus (umgesetzt in `~/.local/bin/centric-kontingent`, Vorfassung `.vor-20261207`; Fälle „veraltet“ und „stagniert“ geprüft).
+- E-8 vorbereiten (Fenster 05:30–06:30 MEZ); bis dahin unabhängige Arbeit autonom. Grenzen unverändert; reversible technische Entscheidungen trifft der Koordinator.

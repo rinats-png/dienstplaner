@@ -25,6 +25,15 @@ Alles ist lokal im Projekt unter `.werkzeuge/` installiert (über `.git/info/exc
 
 Sicherheitsprüfungen, Mutationstests und Pflichtbefunde werden dadurch nicht verkürzt.
 
+**Graphify (07.12.):** Neubau und Plausibilitätsprüfung nur über `werkzeug/graph-neu.sh` (nie `graphify update` im Bestand). Ohne „VERWENDBAR“ gilt `grep`.
+
+**Worker-Steuerung (07.12.):**
+- Je Worker ein eigener Worktree und Zweig; nur der Koordinator schreibt auf `acc45`. Kein Zweitauftrag für denselben Zweig, solange der erste Agent nicht seinen Abschlussbericht geliefert hat.
+- „completed“ in `ListAgents` oder eine Zwischenmeldung „wartet auf eigenen Hintergrundlauf“ ist **kein** Abschluss. Nachweis = Abschlussbericht, Commit auf dem Zweig, sauberer Worktree.
+- Läufe bis 10 Minuten im Vordergrund mit `timeout`; längere als ein Hintergrundlauf mit Abschlussmeldung.
+- Stillstandsprüfung nur anlassbezogen: Kommt 30 Minuten weder Commit noch Meldung, Prozesse und Worktree ansehen, dann dem **selben** Agenten schreiben; ersetzen erst nach Sicherung seines Standes (WIP-Commit).
+- Unteragenten von Workern nur, wenn der Auftrag es nennt; sie zählen zur Grenze von 2.
+
 ## Werkzeugübersicht
 
 | Werkzeug | Status | Tatsächlicher Einsatz | Gemessener Nutzen | Weiteres Vorgehen |
