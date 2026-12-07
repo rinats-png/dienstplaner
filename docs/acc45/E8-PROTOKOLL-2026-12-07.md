@@ -37,3 +37,37 @@ Teil 4 Schlüsselverwahrung (ausgenommen); Integration `w224/e8-testdatum`; Klar
 - Modulprüfung führt der Betreiber durch; danach Testkorrektur (Bedingung 9) integrieren. Teil 4 bleibt offen.
 - Abschluss E-8 erst nach vollständiger Abnahme **und** Nachweis der künftigen autonomen Deploymentfähigkeit.
 - Bei Hinweis auf mandantenübergreifende Zugriffe auf echte Daten: sofort anhalten, Wege absichern, berichten.
+
+## Alte Zugangsdateien (Prüfung, nur lesend)
+- `zugaenge-2026-09-14.txt(.save)`: keine Verweise in Skripten, cron, Compose, Proxy. Erkannte Codes nur **gesperrt** (je 1 Betreiber; 3 bzw. 2 Demo-Leitungen), kein aktiver Code oder Verwalterschlüssel. Zugangslisten ohne erkennbare Aufbewahrungspflicht (keine Rechtsprüfung). Entfernen: nach der Modulprüfung. Kopien in Sicherungen des Hosters (Acronis) nicht prüfbar.
+- Weitere: keine zweite Klartextliste gefunden (Namenssuche, ohne sudo). 46 `.env`-Kopien, alle 600. 9 Rückwegsätze `.vor-2026120[34]*` mit Verzeichnisrecht 775 statt 700 (Dateien nicht gruppen-/weltlesbar) und 24 `data.vor-*`; sie enthalten `.env`-Stände bzw. Daten, F14d verlangt zeitliche Begrenzung. Vorschlag: Rechte auf 700 nach der Modulprüfung; Löschen nur nach Betreiberentscheidung.
+
+## Verwalterschlüssel: 365 statt 90 Tage
+Ausgestellt 07.12. 05:48 UTC unter `5a1dca7b` (Skript verlangt 365 Tage). Seit `90c04c40` kappt der Server auf 90 Tage (`VERWALTER_GUELTIG_TAGE`). Korrektur ohne Codeänderung, nur durch den Betreiber: `zugaenge-erneuern.py`, Beginn bei 2 (neuer Schlüssel 90 Tage), 3 (Faktor), 4 (sperrt den bisherigen), danach Strg-C und Kontrolle. Bis dahin bleibt der Schlüssel unverändert.
+
+## Laufende Pakete
+W225 Betriebsbindung (Opus, `w225/betriebsbindung`; unabhängiges Review folgt) · W226 autonomes Deploy (Sonnet, `w226/autonomes-deploy`).
+
+## Abnahme, Fortsetzung
+- Betreiberprüfung in der Konsole: abgeschlossen (Betreiber).
+- Modulprüfung, 1. Versuch 06:37 UTC: Abbruch 401 `zweifaktor: erforderlich`. Ursache (Fehler des Koordinators): Werkzeug aus dem Bündel bereitgestellt, das den Faktorcode noch nicht abfragt (W191 liegt danach). Keine Rückstände: keine Zugänge, Räume oder Zustandsdatei; zwei Spurzeilen „abgewiesen, fehlt“.
+- Korrektur: Bündelstand plus Werkzeugdateien aus W191 in eigenem Verzeichnis; Bild und Server unverändert. W64/W88/W191-Tests 34/34. Starter mit Prüfsummenwache. Unabhängige Opus-Prüfung läuft; Bereitstellung erst nach deren Urteil.
+
+## W226 autonomes Deploy: Opus-Review
+Integration möglich mit Auflagen, **Einsatz gegen Produktion: nein**. Hoch: Freigabezeile ist durch den ausführenden Agenten selbst schreibbar und wiederverwendbar; Sperrliste wird nicht geprüft. Mittel: 14 von 30 Mutationen überleben; Rückwegsatz unverschlüsselt und ohne Frist. Niedrig: Signalfenster, Strg-C-Aussage in der Doku.
+- Opus-Prüfung der Korrektur: „Bereitstellen: ja“ unter Auflage B1 (Ausgabeverzeichnis vor der Eingabe prüfen). Probelauf lokal (Pseudoterminal, Verwalterfaktor): 106 bestanden, 0 fehlgeschlagen, 2 übersprungen, Vorbereitung 25/0; wiederverwendeter Code bricht vor jeder Anlage ab. Restrisiken: nach Abbruch bleiben Paketräume mit nicht privilegierten Zugängen (B3); Abbruch genau während `/einrichten` kann einen offenen Prüfzugang ohne Warnung hinterlassen (B4).
+- Bereitgestellt: `~/mp-e8-w191` (709 Programmdateien, Baumprüfsumme `7b12e51f167df22fd699cd1fcc835e0b28e98dbce8de60a82537c4f25c504663`), Starter `~/modulpruefung-e8.sh` sha256 `c73128fbe3ae38d5784ced27b2da0c772ae27c9223499315fe92b2b3a2270dc5`. Wachen auf dem Server geprobt (fehlendes bzw. nicht beschreibbares Verzeichnis, veränderte Datei → Abbruch). Die Wachen wurden nach dem Review ergänzt (nur Koordinator geprüft).
+
+## Abnahme nach der Modulprüfung (07.12.)
+- Modulprüfung (Betreiber, 07:05 UTC): Vorbereitung 25/0; Tabelle 106 bestanden, 0 fehlgeschlagen, 2 übersprungen (`objektbericht`, `kontimodelle`: keine eigenen Moduldaten). Serverseitig bestätigt: Prüfraum `r-uqgjhaa6cdx4p4nq`, 4 Zugänge, alle gesperrt und im Widerrufbuch, keine offene Sitzung. Der leere Raum bleibt bis zur Löschung durch den Betreiber.
+- Betreiberprüfung: Anmeldung mit neuem Zugang erfolgreich, alter Betreibercode abgewiesen (Betreiber).
+- Danach: Kontrolle unverändert, Container healthy ohne Neustart, `/gesund` ok; 3 Logtreffer sind die Zeilen „0 Fehler“.
+- Erledigt: Zugangslisten mit `shred -u` entfernt; 9 alte Rückwegsätze auf 700.
+- Live-Prüfliste, ohne Zugänge geprüft: Z14 `/starten/modus` = `{"personengebunden":false}`; Z12 ohne/falscher Schlüssel 401; B8 Trockenlauf Exit 2, **kein Alarmkanal eingerichtet** (`Überwachung: Alarmkanal aus`).
+
+### Noch offen für den Abschluss
+1. Bedingung 9: Integration W224 mit Volllauf.
+2. Live-Prüfliste (§8): Zeilen mit Rolle Betreiber/Leitung/Planung/Beschäftigte im Prüfbetrieb; B8 braucht den Alarm-Webhook (Betreiber).
+3. Betreiberauflage: Nachweis autonomer Deploymentfähigkeit (W226 nicht produktionstauglich; E-DEPLOY-1).
+4. Nach Abschluss: `.env.vor-20261207T060752Z`, `~/mp-e8-w191`, Starterkopien entfernen.
+Offen außerhalb E-8-Abschluss: Teil 4 Schlüsselverwahrung, Verwalterlaufzeit, W225, 24 alte `data.vor-*`.
