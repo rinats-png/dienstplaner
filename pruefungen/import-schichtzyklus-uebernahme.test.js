@@ -80,6 +80,20 @@ const montag = (d) => { let x = d; while (new Date(`${x}T00:00:00Z`).getUTCDay()
 /** Ein Montag im Juni des Folgejahres (+ n Tage): sicher in der Zukunft, und bis dahin sind genug Sonntage frei (Jahresbilanz
     „freie Sonntage“, § 11 ArbZG: vor Mitte April meldet die Planprüfung sonst immer „knapp“). */
 const juni = (n) => montag(plus(`${Number(heute.slice(0, 4)) + 1}-06-01`, n));
+/** Sonntag, an dem die Jahresbilanz „freie Sonntage“ (§ 11 ArbZG) noch knapp ist: vor dem 15. Sonntag des Jahres (mit einem Sonntag Abstand). */
+const knapperSonntag = (d) => new Date(`${d}T00:00:00Z`).getUTCDay() === 0
+  && Math.floor((Date.parse(`${d}T00:00:00Z`) - Date.parse(`${d.slice(0, 4)}-01-01T00:00:00Z`)) / 86400000 / 7) + 1 < 16;
+/** Ende eines Prüfzeitraums ab `von` ohne Befund für das Wochenmodell, unabhängig vom Datum des Laufs: Die Planprüfung hängt die
+    Jahresbilanz an den letzten Sonntag des Zeitraums; liegt er vor Mitte April, meldet sie „knapp“ (Befund ⇒ Vorgabe „klären“ schon
+    ohne Rückwirkung, die Rückwirkungsprüfung der Zeile entfiele). Also endet der Zeitraum vor dem ersten knappen Sonntag; ist `von`
+    selbst einer, reicht er bis zum ersten nicht mehr knappen Sonntag. */
+const befundfreiBis = (von) => {
+  if (knapperSonntag(von)) { let d = plus(von, 7); while (knapperSonntag(d)) d = plus(d, 7); return d; }
+  for (let d = plus(von, 1); d <= plus(von, 27); d = plus(d, 1)) if (knapperSonntag(d)) return plus(d, -1);
+  return plus(von, 27);
+};
+/** Versatz, mit dem das Wochenmodell (Tag 1 = Montag) an einem beliebigen Wochentag `d` beginnt: Wochenende bleibt frei. */
+const versatzMontag = (d) => (new Date(`${d}T00:00:00Z`).getUTCDay() + 6) % 7;
 
 /* Woche: fünf Frühdienste, Wochenende frei (ohne Befund, Beginn montags). Nacht: sechs Nächte in Folge (Befund Nachtfolge > 4). */
 const MODELLE = () => [["Modell", "Tag", "Dienst"], ...[1, 2, 3, 4, 5].map((d) => ["Woche", d, "F"]), ["Woche", 6, "-"], ["Woche", 7, "-"],
@@ -246,14 +260,25 @@ describe("A2 Übernahme: fail closed", { timeout: 120000 }, () => {
   });
 
   it("Rückwirkung (Beginn heute): Vorgabe klären; ausdrücklich übernehmen 422; nichts geschrieben", async () => {
+    /* Datumsunabhängig (W224): Zeile 1 beginnt heute, Wochenmodell per Versatz auf Montag, Prüfzeitraum ohne knappen Sonntag —
+       ohne Rückwirkung wäre die Zeile befundfrei und „übernehmen“; Klären kommt allein aus der Rückwirkung. Das Modell wird
+       ausdrücklich übernommen: Die Modellprüfung (14 Tage ab `von`) meldet vor Mitte April immer „freie Sonntage knapp“. */
     const { raum, t } = await neuerRaum();
     const vorher = await roh(raum);
-    const { up, vs } = await bisVorschau(t.LT, heute);
+    const bis = befundfreiBis(heute);
+    const up = await hochladen(t.LT, mappe({ Modelle: MODELLE(), Zuordnungen: [["Personalnummer", "Modell", "Beginn", "Versatz"],
+      ["PN-1001-Q", "Woche", heute, versatzMontag(heute)], ["PN-1002-Q", "Nacht", heute, 0], ["PN-9999-Q", "Woche", heute, 0]] }));
+    expect(up.status).toBe(201);
+    expect((await schritt(t.LT, "analyse", { vorgang: up.vorgang })).status).toBe(200);
+    const vs = await schritt(t.LT, "vorschau", { vorgang: up.vorgang, von: heute, bis, modelle: { 1: "uebernehmen" } });
+    expect(vs.status, JSON.stringify(vs).slice(0, 400)).toBe(200);
+    expect(vs.vorschau.pruefung.modelle[0]).toMatchObject({ nr: 1, konflikte: [], wahl: "uebernehmen" });
     const z1 = vs.vorschau.pruefung.zuordnungen.find((x) => x.datensatz === 1);
-    expect(z1.konflikte.map((k) => k.art)).toContain("rueckwirkend");
-    expect(z1.vorgabe).toBe("klaeren");
-    const r = await schritt(t.LT, "vorschau", { vorgang: up.vorgang, von: heute, bis: plus(heute, 27), entscheidungen: { 1: "uebernehmen" } });
-    expect(r.status).toBe(422);
+    expect(z1.befundeGesamt, `Voraussetzung: befundfrei (${heute}…${bis}) ${JSON.stringify(z1.befunde)}`).toBe(0);
+    expect(z1.konflikte.map((k) => k.art)).toEqual(["rueckwirkend"]);
+    expect(z1).toMatchObject({ vorgabe: "klaeren", erlaubt: ["ueberspringen", "klaeren"] });
+    const r = await schritt(t.LT, "vorschau", { vorgang: up.vorgang, von: heute, bis, modelle: { 1: "uebernehmen" }, entscheidungen: { 1: "uebernehmen" } });
+    expect(r).toMatchObject({ status: 422, code: "ZUORDNUNG_UNZULAESSIG", grund: "RUECKWIRKEND", datensaetze: [1] });
     expect(await roh(raum)).toEqual(vorher);
   });
 
