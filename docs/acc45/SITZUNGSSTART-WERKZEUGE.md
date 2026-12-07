@@ -4,14 +4,14 @@ Betreibervorgabe 03.12.: Context Mode, Serena und geeignete Ponytail-/ECC-Plugin
 
 **Bei jedem Sitzungsstart und Phasenwechsel** gilt die verbindliche Werkzeug-Roadmap [`WERKZEUG-ROADMAP.md`](WERKZEUG-ROADMAP.md) (05.12.2026). Zu prüfen ist, ob die Voraussetzung einer Phase erreicht ist; Phase 2 beginnt mit dem nächsten wöchentlichen Kontingentreset. Strikte Projekttrennung: keine Komponenten, Prompts, Hooks, MCP-Konfigurationen oder Orchestrierungslogik aus anderen Eigenprojekten (Kordant, Shotloom, Idea-to-App, eigene Skills oder Agentenframeworks).
 
+> **Änderung 07.12.2026 (W230):** Ponytail und ECC werden nicht installiert; ein Nutzen ist nicht belegt ([`WERKZEUG-PONYTAIL-ECC-2026-12-07.md`](WERKZEUG-PONYTAIL-ECC-2026-12-07.md)). Der Installationsschritt ist gestrichen.
+
 ## Installiert und geprüft (feste Versionen)
 
 | Werkzeug | Version, Lizenz | Ort | Probe |
 |---|---|---|---|
 | Context Mode | 2.2.6, Elastic-2.0 (Nutzung als internes Entwicklungswerkzeug zulässig; kein Angebot als Dienst) | `.werkzeuge/cm` (Node 24.23) | `SessionStart`-Hook über `.werkzeuge/sitzungsstart/cm-hook.sh` antwortet korrekt. Netz nur bei `doctor`/`upgrade` (npm-Versionsabfrage). `context-mode setup` wird **nicht** ausgeführt, weil es Agenten-Einstellungen schreibt. |
 | Serena | 2.1.0, GPL-3.0 (nur Werkzeug, nicht im Produkt) | `.werkzeuge/bin/serena` (uv 0.9.30 in `.werkzeuge/venv`, Tool-Ordner `.werkzeuge/uv-tools`) | `start-mcp-server` mit `--context claude-code`; Web-Dashboard und Browserstart aus. |
-| Ponytail | v5.3.3, MIT | Plugin-Marktplatz `DietrichGebert/ponytail` | Bringt Hooks mit (`claude-codex-hooks.json`, `claude-band.json`); diese vor der Installation lesen. |
-| ECC | v2.2.3, MIT | Plugin-Marktplatz `affaan-m/ECC` | Nur Skills und Befehle. Die Hooks (`hooks.json`, `memory-persistence`) bleiben aus: Vorgabe „keine zweite Memory“. |
 
 Vorbereitete Dateien:
 - `.werkzeuge/sitzungsstart/einhaengen.py`: Einhängen und Aushängen (`an`, `aus`, `zeigen`).
@@ -30,13 +30,10 @@ Vorbereitete Dateien:
    - Hat ein gleichnamiger Server schon anderen Inhalt, bricht das Skript ab, ohne etwas zu ändern.
    - Was ergänzt wurde, steht in `protokoll.json`, mit der Prüfsumme des Ergebnisses. `einhaengen.py zeigen` zeigt den Stand.
 2. Claude Code starten und die Server-Freigabe für `context-mode` und `serena` bestätigen.
-3. Plugins nur projektlokal installieren (Scope `local`), nach Lesen der Hook-Dateien:
-   - `ponytail@ponytail` aus Marktplatz `DietrichGebert/ponytail` (v5.3.3);
-   - `ecc@ecc` aus Marktplatz `affaan-m/ECC` (v2.2.3), Hooks aus.
-4. **Pflichtprobe vollständige Fehlerausgabe:** einen absichtlich roten Einzeltest laufen lassen, zum Beispiel einen vitest-Lauf mit einem falschen Erwartungswert in einer Kopie. Die vollständige Fehlermeldung samt Stack muss abrufbar bleiben, direkt oder über `ctx`-Abruf. Bleibt sie es nicht, wird der PostToolUse-Hook für `Bash` aus dem Matcher genommen.
-5. Messung: Cache-Lesen und Ausgabe je Stunde vor und nach der Aktivierung, Auswertung wie im Bericht (Abschnitt 6).
+3. **Pflichtprobe vollständige Fehlerausgabe:** einen absichtlich roten Einzeltest laufen lassen, zum Beispiel einen vitest-Lauf mit einem falschen Erwartungswert in einer Kopie. Die vollständige Fehlermeldung samt Stack muss abrufbar bleiben, direkt oder über `ctx`-Abruf. Bleibt sie es nicht, wird der PostToolUse-Hook für `Bash` aus dem Matcher genommen.
+4. Messung: Cache-Lesen und Ausgabe je Stunde vor und nach der Aktivierung, Auswertung wie im Bericht (Abschnitt 6).
 
-Rückweg: `python3 .werkzeuge/sitzungsstart/einhaengen.py aus`, danach die Plugins deinstallieren.
+Rückweg: `python3 .werkzeuge/sitzungsstart/einhaengen.py aus`.
 - Ist eine Datei seit dem Einhängen unverändert, wird die Sicherung byte-gleich zurückgelegt. War sie vorher nicht da, wird sie entfernt.
 - Wurde sie inzwischen geändert, werden nur die protokollierten Ergänzungen herausgenommen; spätere eigene Änderungen bleiben.
 - Erprobt in einer Projekt-Attrappe mit vier Fällen: unverändert byte-gleich zurück, geändert nur Ergänzungen entfernt, ohne Ausgangsdateien alles wieder weg, Namenskonflikt ohne Änderung abgebrochen.
