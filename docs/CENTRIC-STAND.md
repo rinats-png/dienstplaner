@@ -21,9 +21,7 @@ Koordinator: lokale Claude-Code-Sitzung auf dem Lenovo (`DESKTOP-TO0I59E`)
 - Vor dem Beenden verwaister Prozesse: Arbeitsstände sichern, einzelne PIDs prüfen (Alter, Elternprozess, Kommandozeile), keine pauschalen Kills, keine Tests, Server, SSH, Worktrees treffen.
 - Bereits gültige Prüfergebnisse nicht ohne Anlass wiederholen; während langer Läufe sinnvolle unabhängige Arbeit.
 
-**9. Berichte:** Berichtspause bis Di 08.12. 13:00 MEZ. Cron `355c18fb` (nur Sitzung, 07.12. neu angelegt) feuert Di 13:07: `docs/berichte/2026-12-08/1300-ZUSAMMENFASSUNG.md` schreiben, separat committen, danach genau zwei wiederkehrende Erinnerungen
-(07:00, 19:00) anlegen (vorher `CronList`, nie doppelt). Sofort melden: Sicherheitsbefunde (auch Hinweise auf echte Nutzer in der Produktion; die Annahme „nur synthetische Daten“ ist unbestätigt), Produktionsstörungen,
-Datenintegrität, zwingende Betreiberhandlungen, Budget-/Kontingentgrenzen, E-8-Bezogenes.
+**9. Berichte:** Maßgeblich ist `CLAUDE.md` „Berichtsstrategie“ (07.12.2026): täglich 07:00, 13:00, 19:00 (Europe/Berlin), erstmals 08.12. 07:00; keine Berichtspause mehr. Erinnerungen leben nur in der Sitzung: nach Neustart `CronList`, Fehlende anlegen, nie doppelt, ausgefallene Berichte nachholen.
 
 
 ## Historie des Wiederanlaufstands (bis 06.12.2026, überholt, nur zur Nachvollziehbarkeit)
@@ -211,8 +209,7 @@ Alle anderen Worktrees unter `.claude/worktrees/` sind abgeschlossene Altaufträ
 - Console-Guthaben unbestätigt, daher keine kostenpflichtigen Aufträge.
 
 **Berichte**
-- Berichtspause bis Di 08.12. 13:00 MEZ (Strategie in `CLAUDE.md` „Berichtsstrategie“). Einmal-Erinnerung Di 13:07 für den Zusammenfassungsbericht `docs/berichte/2026-12-08/1300-ZUSAMMENFASSUNG.md`; danach je eine Erinnerung für 07:00 und 19:00.
-- Erinnerungen leben nur in der Sitzung; nach Neustart erst `CronList`, nie doppelt.
+- Berichtsplan: siehe Punkt 9 oben und `CLAUDE.md` „Berichtsstrategie“ (07.12.2026).
 - Gesammelt für den Zusammenfassungsbericht: F31b-Variante (Plan-Nachtrag, Variante 2, dunkel) zur Bestätigung; F32-Einschaltvoraussetzungen (BR-Codes ohne Einheit, § 80 BetrVG).
 
 **Nächste Schritte**
@@ -295,7 +292,7 @@ Produktionsänderungen: nur der Koordinator.
 - Geteilte Dienste (E-6 D-1 bis D-1d, W12): Offene Vormonate ändern Plan- und Kontostunden bei geteilten Diensten, weil jetzt beide Abschnitte zählen. Das ist eine gewollte Korrektur. Geschlossene Monate bleiben eingefroren (Rechenstand 3 nennt sich in der Lohnausgabe, neue Abschlüsse Rechenstand 4).
 
 ## Berichte
-Maßgeblich ist `CLAUDE.md` „Berichtsstrategie“ (05.12.2026); ältere Vorgaben (Zwei- bzw. Vierstundenrhythmus, Zusatzinhalte vom 03.12.) sind ersetzt.
+Maßgeblich ist `CLAUDE.md` „Berichtsstrategie“ (07.12.2026); ältere Vorgaben (Zwei- bzw. Vierstundenrhythmus, Zusatzinhalte vom 03.12.) sind ersetzt.
 
 - **Sitzungsübergang (Betreiber 06.12. abends, Priorität Smartphone-Zugriff):** Vorbereitet ist alles projektlokal (Context Mode reduziert, Serena lesend, `statusLine`, Rückweg `einhaengen.py aus`); die Einbindung wirkt erst in einer **neu gestarteten** Sitzung. Die laufende Sitzung ist `claude --teleport` (PID 891) in einer interaktiven Shell ohne Multiplexer;
   ein Neustart aus der Sitzung beendet die Verbindung und braucht eine **persönliche Handlung am Lenovo** (Sitzung beenden, in `/home/p15/development/projects/dienstplaner` neu starten, Smartphone-Verbindung wieder herstellen, dann „CENTRIC WAKE UP“). Eine neue Sitzung ist zugleich die Kontextverdichtung (Wiederanlaufstand statt 285 000-Token-Verlauf).
