@@ -115,3 +115,25 @@ ohne Kennung. Alle müssen `betrieb: 0` zeigen und der Raum genau einen Betrieb 
 S1 `codeBindung` fail-closed · S2 laufende Sitzungen ohne Kennung · S3 `eigenerMandant`/`gespeicherterBetrieb`
 (Kennung zuerst, kein Rückfall) · S4 Betreiber-`PUT` verlangt eindeutige Kennungen · S5 `/einrichten/bindung`
 ausdrücklich umbinden · Regressionstests `pruefungen/w225-betriebsbindung.test.js`.
+
+## Nachtrag Opus-Review (Integration mit Auflagen, 07.12.2026)
+
+- **Auflage 1:** Der Betreiber-PUT erlaubt bei geänderter Folge nur noch das **Anhängen am Ende**. Löschen, Umsortieren und
+  Voranstellen werden mit 409 `BETRIEBSLISTE_BINDUNG` abgewiesen. Vorher hätte das Löschen von „a“ (a, b, c gebunden) die
+  gebundenen Zugänge von b und c ausgesperrt. Damit gelten die Zeilen „Umsortieren“ und „Löschen“ der Tabelle oben nur
+  noch für eine Änderung außerhalb der Anwendung (Rückspielen). Auch dort bleibt alles fail-closed (Test).
+  **Für eine Bindung allein über die Kennung bleibt offen:** `mandantPruefen` sowie die Stellenprüfung in
+  `betriebsauswahl` und `sicherungsschluesselPruefen` müssten über die Kennung entscheiden. Einladungen
+  (`betriebFuerNeuenCode(e.betrieb)`), Kontowiederherstellung (`{betrieb: t.betrieb}`), Provisionierung
+  (`mandanten[m.betrieb]`) und die Intelligence-Schlüssel (unten) müssten die Stelle aus der Kennung ableiten. Danach
+  ließen sich Löschen und Umsortieren wieder freigeben.
+- **Auflage 2:** `abweichend: true` prüft `neueZugaengeErlaubt` (Kundenraumschutz) wie das Anlegen, außerdem die Rolle
+  und eine genannte Person (aktiv im Zielbetrieb, gleiche Rolle). Alte und neue Stelle stehen im Protokoll. Eine im Raum
+  doppelte Kennung bindet nie.
+- **Auflage 3:** Stempelweg (`daten.mjs`, `stempelBetrieb`) über `eigenerMandant`, ohne Rückfall.
+  **Intelligence** (`intelligence/gateway/gateway.mjs`, `funktionen/batch-lauf.mjs`): Kontingentschlüssel, Audit-Kennung und
+  Hashes hängen an `raum|stelle`. Sie öffnen keine Daten, würden nach einem Umsortieren aber Verbrauch und Audit dem
+  falschen Betrieb zurechnen. Mit Auflage 1 verschiebt sich keine Stelle, deshalb gibt es keine Änderung im Hotfix.
+  Gehört zur Bindung allein über die Kennung (Umstellung setzt Zähler zurück).
+- **Auflage 4:** Abgelaufene Codes ohne Kennung blockieren das Anhängen nicht.
+- **Auflage 5:** Mutationstests für die Doppelkennungszeile, `rollenwechselErlaubt` und S5 bei doppelten Kennungen.
