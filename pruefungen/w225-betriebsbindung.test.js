@@ -18,7 +18,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { codeBindung, ohneKennungEindeutig, betriebslisteAenderung } from "../server/lib/erstbefuellung.mjs";
-import { eigenerMandant, gespeicherterBetrieb } from "../server/lib/rechte.mjs";
+import { eigenerMandant, gespeicherterBetrieb, rollenwechselErlaubt } from "../server/lib/rechte.mjs";
+import { stempelBetrieb } from "../server/lib/stempel-segmentweise.mjs";
 
 const B3 = () => ({ mandanten: [{ id: "m-nordwacht" }, { id: "m-lindenhof" }, { id: "m-steinbach" }] });
 
@@ -51,6 +52,28 @@ describe("Regeln", () => {
     expect(gespeicherterBetrieb(b, { betrieb: 7 })).toBeNull();
     expect(gespeicherterBetrieb(b, { betrieb: 0, mandantId: "m-steinbach" })).toBeNull();
     expect(gespeicherterBetrieb(b, { betrieb: 2, mandantId: "m-steinbach" }).index).toBe(2);
+  });
+
+  it("Mutationsschutz (Auflage 5): doppelte Kennung ohne Stelle, Rollenwechsel ohne eigenen Betrieb, Stempelweg", () => {
+    const d = { mandanten: [{ id: "x", name: "eins" }, { id: "x", name: "zwei" }, { id: "y" }] };
+    /* Ohne die Doppelprüfung in betriebsStelle fände die Kennung still den zweiten Treffer. */
+    expect(eigenerMandant(d, { mandantId: "x" })).toBeNull();
+    expect(eigenerMandant(d, { betrieb: 1, mandantId: "x" })).toBeNull();
+    expect(eigenerMandant(d, { betrieb: 0, mandantId: "x" })).toBeNull();
+    expect(gespeicherterBetrieb(d, { mandantId: "x" })).toBeNull();
+    /* rollenwechselErlaubt: Findet die Sitzung im gespeicherten Bestand keinen eindeutigen Betrieb, nichts durchlassen
+       (vorher: !alt → ok). */
+    const pers = (rolle) => ({ id: "p", rolle, status: "aktiv", eintritt: "2020-01-01", austritt: null });
+    const gesp = { mandanten: [{ id: "m1", personen: [pers("mitarbeiter")] }, { id: "m2", personen: [pers("mitarbeiter")] }] };
+    const ueb = { mandanten: [{ id: "m1", personen: [pers("leitung")] }] };
+    for (const sitzung of [{ rolle: "leitung", betrieb: 7 }, { rolle: "leitung", betrieb: 0, mandantId: "m2" }, { rolle: "planer", mandantId: "m9" }])
+      expect(rollenwechselErlaubt(gesp, ueb, sitzung), JSON.stringify(sitzung)).toMatchObject({ ok: false });
+    /* Stempelweg (Auflage 3): kein Rückfall auf den ersten Betrieb. */
+    expect(stempelBetrieb(B3(), { betrieb: 7 })).toBeNull();
+    expect(stempelBetrieb(B3(), { betrieb: 0, mandantId: "m-lindenhof" })).toBeNull();
+    expect(stempelBetrieb(B3(), { betrieb: 1, mandantId: "m-lindenhof" }).id).toBe("m-lindenhof");
+    expect(stempelBetrieb({ mandanten: [{ id: "h" }] }, { betrieb: 0 }).id).toBe("h");
+    expect(stempelBetrieb(null, { betrieb: 0 })).toBeNull();
   });
 
   it("betriebslisteAenderung: gleiche Folge frei; nur Anhängen; eindeutige Kennungen; keine nutzbaren ungebundenen Zugänge", () => {

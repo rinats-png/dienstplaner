@@ -3113,9 +3113,9 @@ async function behandeln(req, context, ctx) {
           if (!mit) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
           const bestand = mit.bestand;
           groesseMerken(s.bestand, bestand);
-          const i = Number(s.betrieb);
-          const m = (Array.isArray(bestand.mandanten) && bestand.mandanten[i])
-            ? bestand.mandanten[i] : (bestand.mandanten || [])[0];
+          /* W225: derselbe Betrieb wie überall (eigenerMandant, Kennung zuerst) — vorher fiel eine ungültige Stelle still
+             auf den ersten Betrieb des Raums zurück. */
+          const m = eigenerMandant(bestand, s);
           if (!m) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
           /* Schreiben: segmentweise (Kern + berührte Scherben) oder der volle Weg wie bisher. */
           const stempelSchreiben = async (mNeu) => {

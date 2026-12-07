@@ -26,6 +26,7 @@
    ========================================================================== */
 
 import { zerlegen, monatVon, MONATSFELDER } from "./scherben.mjs";
+import { eigenerMandant } from "./rechte.mjs";
 
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
 const objekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
@@ -58,11 +59,9 @@ export function stempelMonate(eingangTag, ereignisTag) {
   return aus;
 }
 
-/** Derselbe Betrieb, den der Endpunkt wählt: `mandanten[s.betrieb]`, sonst der erste. */
-export const stempelBetrieb = (b, sitzung) => {
-  const liste = b && Array.isArray(b.mandanten) ? b.mandanten : [];
-  return liste[Number(sitzung && sitzung.betrieb)] || liste[0] || null;
-};
+/** Derselbe Betrieb, den der Endpunkt wählt — W225: eigenerMandant (Kennung zuerst; kein Rückfall auf den ersten Betrieb
+    eines Raums mit mehreren Betrieben). Bis W225: `mandanten[s.betrieb]`, sonst der erste. */
+export const stempelBetrieb = (b, sitzung) => eigenerMandant(b, sitzung || {}) || null;
 
 /** Auswahl für bestandLesenAuswahlStreng: die Scherben des eigenen Betriebs im Fenster; null = voller Weg. */
 export function stempelAuswahl(sitzung, monate) {
