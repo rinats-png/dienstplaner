@@ -174,7 +174,8 @@ test.describe("Website-Prüfsatz: Links, Pflichtseiten, Preise", () => {
     };
     for (const seite of SEITEN) {
       const html = readFileSync(path.join(wurzel, seite), "utf8");
-      const ziele = [...html.matchAll(/\b(?:href|src)="([^"]*)"/g)].map((m) => m[1]);
+      /* canonical ist kein Link, sondern die eigene verbindliche Adresse; geprüft in pruefungen/website-seo.test.js. */
+      const ziele = [...html.replace(/<link rel="canonical"[^>]*>/g, "").matchAll(/\b(?:href|src)="([^"]*)"/g)].map((m) => m[1]);
       for (const z of ziele) {
         if (/^mailto:/.test(z)) {
           if (!/^mailto:[^\s@?]+@[^\s@?]+\.[A-Za-z]{2,}(\?[^\s]*)?$/.test(z)) probleme.push(`${seite}: mailto fehlerhaft: ${z}`);

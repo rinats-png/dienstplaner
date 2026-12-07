@@ -19,6 +19,10 @@
    als der heutige Weg bei gleichem Bestand (pruefungen/wp48-loeschlauf.test.js,
    Differenzialprüfung). Keine neue Regel, keine neue Konfliktregel.
 
+   W248: Bei den Personen, die dieser Weg selbst anonymisiert, entfallen auch die früheren Personalnummern. Das
+   Speichern der Leitung und der Kundenrolle (W248b, speicherwegAnonym) entfernt sie nur bei Personen, die schon am
+   gespeicherten Stand nach Frist fällig sind und im neuen Stand anonym und ohne Nummer sind.
+
    Zusätzlich, nur strenger:
    - Schalter: nur mit CENTRIC_TEILSPEICHERUNG=true (sonst 404, wie der
      Teilweg; schalter.mjs). Der heutige Weg bleibt unverändert.
@@ -45,6 +49,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { vorschau, raeumen, berichtstext, aufbewahrungFehler } from "./aufbewahrung.mjs";
 import { darf, rolleBekannt, schreibumfang, SCHREIBEN_VOLL } from "./rechte.mjs";
+import { faelligePersonen } from "./austritt.mjs";
 import { loeschlaufSperre, loeschlaufTeilplan } from "./loeschlauf-sperre.mjs";
 export { loeschlaufGesperrt, loeschlaufKettenSperre, loeschlaufSperre, loeschlaufTeilplan } from "./loeschlauf-sperre.mjs";
 
@@ -60,6 +65,22 @@ export function loeschlaufRecht(s) {
   const rolle = s.rolle;
   if (rolle !== "leitung" || !rolleBekannt(rolle)) return false;
   return schreibumfang(rolle) === SCHREIBEN_VOLL && darf(rolle, "org.edit");
+}
+
+/**
+ * W248b: Dieselbe Entfernung auf dem Speicherweg (Einzelanonymisierung der Leitung, Löschlauf der Kundenrolle). Wer nach
+ * Frist fällig ist, rechnet allein der Server am GESPEICHERTEN Betrieb — die Übermittlung (Austritt, Fristen, `anonym`)
+ * zählt nicht. Den Schnitt mit „im neuen Stand anonym und ohne Nummer“ bildet personalnummer.mjs. Ungültige Fristen oder
+ * eine andere Rolle: null, die Liste bleibt.
+ * @param {any} gespeichert  eigener Betrieb, gespeicherter Stand
+ * @param {any} s  Sitzung  @param {string} heute  JJJJ-MM-TT (Berlin)
+ * @returns {null | { mandantId: any, personen: Set<string> }}
+ */
+export function speicherwegAnonym(gespeichert, s, heute) {
+  if (!s || s.nurSicherung || (s.rolle !== "leitung" && s.rolle !== "kunde")) return null;
+  if (!gespeichert || !Array.isArray(gespeichert.personen) || aufbewahrungFehler(gespeichert.aufbewahrung)) return null;
+  const faellig = vorschau(gespeichert, heute).personen;
+  return faellig.length ? { mandantId: gespeichert.id, personen: new Set(faellig.map((p) => String(p.id))) } : null;
 }
 
 /**
@@ -154,9 +175,9 @@ export function vorschauKennung(heute, mandantId, plan, gesperrt = []) {
  * @returns {{ fehlt: true }
  *   | { ungueltig: string }
  *   | { nichts: true, bericht: string, zahlen: object, kennung: string }
- *   | { vorschau: true, bericht: string, zahlen: object, kennung: string, warnung: string|null }
+ *   | { vorschau: true, bericht: string, zahlen: object, kennung: string, warnung: string|null, personen?: { name: string, austritt: string }[] }
  *   | { veraltet: true, kennung: string, bericht: string, zahlen: object }
- *   | { virtuell: any, bericht: string, zahlen: object, kennung: string }}
+ *   | { virtuell: any, bericht: string, zahlen: object, kennung: string, anonymisiert: string[] }}
  */
 export function loeschlaufVorbereiten(sicht, mandantId, heute, auftrag, kette = {}, o = {}) {
   const mandanten = sicht && Array.isArray(sicht.mandanten) ? sicht.mandanten : [];
@@ -183,7 +204,7 @@ export function loeschlaufVorbereiten(sicht, mandantId, heute, auftrag, kette = 
     const sp = loeschlaufSperre(m, raeumen(m, heute).mandant, heute, plan, bericht, kette);
     if (sp) return { vorschau: true, bericht: sp.bericht, zahlen: { ...zahlen, gesperrt: sp.gesperrt }, kennung,
       warnung: [sp.warnung, plan.warnung].filter(Boolean).join("\n\n") };
-    return { vorschau: true, bericht, zahlen, kennung, warnung: plan.warnung || null };
+    return { vorschau: true, bericht, zahlen, kennung, warnung: plan.warnung || null, personen: faelligePersonen(plan.personen) };
   }
   if (auftrag.bestaetigt !== kennung) return { veraltet: true, bericht, zahlen, kennung };
   /* Wie die Oberfläche: raeumen auf den eigenen Betrieb der Sicht, dann der Eintrag im Betriebsprotokoll (mUpd:
@@ -192,7 +213,8 @@ export function loeschlaufVorbereiten(sicht, mandantId, heute, auftrag, kette = 
   const eintrag = { id: `l${randomBytes(6).toString("hex")}`, zeit: new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" }), text: `Löschlauf: ${bericht}` };
   const neu = { ...mandant, protokoll: [eintrag, ...(Array.isArray(mandant.protokoll) ? mandant.protokoll : [])].slice(0, 200) };
   const virtuell = { ...sicht, mandanten: mandanten.map((x, j) => (j === i ? neu : x)) };
-  return { virtuell, bericht, zahlen, kennung };
+  /* W248: Wen DIESER Lauf anonymisiert — aus der Rechnung des Servers, nie aus dem Auftrag. */
+  return { virtuell, bericht, zahlen, kennung, anonymisiert: plan.personen.map((p) => String(p.id)) };
 }
 
 /** F23 (c): Text der zurückgehaltenen Kategorien für Bericht und Protokoll (ohne Schlüssel, ohne Werte). */
@@ -219,13 +241,14 @@ function teilweiseVorbereiten(sicht, mandanten, i, m, mandantId, heute, auftrag,
   const warnung = liste.length ? `Teilweise ausführbar. ${gesperrtText(liste)} Das Übrige wird gelöscht.` : null;
   if (plan.gesamt === 0) return { nichts: true, bericht, zahlen, kennung, ...gl, ...(warnung ? { warnung } : {}) };
   if (auftrag.vorschau === true)
-    return { vorschau: true, bericht, zahlen, kennung, ...gl, warnung: [warnung, plan.warnung].filter(Boolean).join("\n\n") || null };
+    return { vorschau: true, bericht, zahlen, kennung, ...gl, warnung: [warnung, plan.warnung].filter(Boolean).join("\n\n") || null,
+      personen: faelligePersonen(plan.personen) };
   if (auftrag.bestaetigt !== kennung) return { veraltet: true, bericht, zahlen, kennung };
   /* F23 (d): Sperrmenge vermerken, damit das Löschbuch sie übernimmt (Nachspielen nach Wiederherstellung). */
-  const { mandant } = raeumen(m, heute, { gesperrt: tp.gesperrt, sperrVermerk: true });
+  const { mandant, bericht: ausgefuehrt } = raeumen(m, heute, { gesperrt: tp.gesperrt, sperrVermerk: true });
   const text = `Löschlauf: ${bericht}${liste.length ? ` ${gesperrtText(liste)}` : ""}`;
   const eintrag = { id: `l${randomBytes(6).toString("hex")}`, zeit: new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" }), text };
   const neu = { ...mandant, protokoll: [eintrag, ...(Array.isArray(mandant.protokoll) ? mandant.protokoll : [])].slice(0, 200) };
   const virtuell = { ...sicht, mandanten: mandanten.map((x, j) => (j === i ? neu : x)) };
-  return { virtuell, bericht, zahlen, kennung, ...gl, sperrmenge: [...gesperrtRest].sort(), ...(standortSchritt ? { standortSchritt: true } : {}) };
+  return { virtuell, bericht, zahlen, kennung, ...gl, anonymisiert: ausgefuehrt.personen.map((p) => String(p.id)), sperrmenge: [...gesperrtRest].sort(), ...(standortSchritt ? { standortSchritt: true } : {}) };
 }

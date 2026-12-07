@@ -94,7 +94,7 @@ export function seitenDateien(wurzel) {
 /** Die Seiten aus sitemap.xml (Dateinamen). */
 export function sitemapSeiten(wurzel) {
   const xml = readFileSync(path.join(wurzel, "sitemap.xml"), "utf8");
-  return [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => new URL(m[1]).pathname.replace(/^\//, "")).sort();
+  return [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => new URL(m[1]).pathname.replace(/^\//, "") || "index.html").sort();
 }
 
 /** Sichtbarer Text einer HTML-Datei, grob: ohne Skripte, Stile und Tags, Leerraum gefaltet. */

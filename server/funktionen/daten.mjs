@@ -78,7 +78,8 @@ import { vollsichtSchichtmodelle, schichtfolgeFuerSicht, abweichungenTeilrollen,
 import { brGeltungTagFuer } from "../lib/sicht.mjs";
 import { ABSCHLUSS_SEGMENT_AKTIONEN, ABSCHLUSS_VERSUCHE, abschlussAuswahl, abschlussTeile } from "../lib/abschluss-segmentweise.mjs";
 import { stempelMonate, stempelAuswahl, stempelTeile } from "../lib/stempel-segmentweise.mjs";
-import { loeschlaufRecht, loeschlaufFormFehler, loeschlaufVorbereiten, ohneWirkung } from "../lib/loeschlauf.mjs";
+import { austrittFehler, austrittProtokollZeilen } from "../lib/austritt.mjs";
+import { loeschlaufRecht, loeschlaufFormFehler, loeschlaufVorbereiten, ohneWirkung, speicherwegAnonym } from "../lib/loeschlauf.mjs";
 import { stichtage } from "../lib/aufbewahrung.mjs";
 import { standortLoeschen } from "../lib/standortloeschung.mjs";
 import { nachgeben, inHaeppchen, jsonStrom, jsonBytesSchritte } from "../lib/nachgeben.mjs";
@@ -2088,6 +2089,8 @@ async function behandeln(req, context, ctx) {
       const { durch } = loeschweg ? {} : rumpf;
       /* Löschweg: Bericht der Vorschau, die die Leitung bestätigt hat (für Protokoll und Antwort). */
       let loeschBericht = null, loeschMandant = null, loeschGesperrt = null, loeschSperrmenge = null, loeschStandortTag = null, loeschStandortZurueck = 0;
+      /* W248: nur aus der Rechnung des Servers (Löschlauf; W248b: Speicherweg, unten), nie aus der Übermittlung. */
+      let serverAnonym = null;
       /* Teilweg: was der virtuelle Rumpf berührt (Kernfelder, Monate), der eigene Betrieb und die Epoche. */
       let teilBeruehrt = null, teilMandant = null, teilEpoche = null;
       /* Wiederholschutz je Sitzung (teilweg.mjs): Kennung der Sitzung und Abdruck des Rumpfs. */
@@ -2247,7 +2250,9 @@ async function behandeln(req, context, ctx) {
           if ("vorschau" in l) {
             await protokoll("loeschlauf", ks, "vorschau", l.bericht.slice(0, 300), wer);
             return antwort({ ok: true, ausgefuehrt: false, faellig: true, bericht: l.bericht, zahlen: l.zahlen,
-              kennung: l.kennung, warnung: l.warnung, heute: heuteL, ...gesperrtL });
+              kennung: l.kennung, warnung: l.warnung, heute: heuteL, ...gesperrtL,
+              /* W250: Namen mit Austritt für die Rückfrage — nur in der Antwort (Weg nur für die Leitung), nie im Protokoll. */
+              ...(l.personen && l.personen.length ? { personen: l.personen } : {}) });
           }
           if ("veraltet" in l) {
             await protokoll("loeschlauf", ks, "konflikt", "Vorschau veraltet", wer);
@@ -2263,6 +2268,7 @@ async function behandeln(req, context, ctx) {
           loeschSperrmenge = l && Array.isArray(l.sperrmenge) && l.sperrmenge.length ? l.sperrmenge : null;
           /* F23 (a), W183: Standort-Ergebnisse löscht nach der Kette der eigene Schritt des Servers (nur mit Teilausführung). */
           loeschStandortTag = l && l.standortSchritt === true ? heuteL : null;
+          serverAnonym = { mandantId: rohL.id, personen: new Set(l.anonymisiert) };
           const vorab = await gestaltVorab(bestand);
           if (vorab) return vorab;
         }
@@ -2570,6 +2576,12 @@ async function behandeln(req, context, ctx) {
           return antwort({ fehler: "Diesen Kalendertag gibt es nicht.", code: ktS.code,
             text: `${ktS.grund} Es wurde nichts geändert.`, feld: ktS.feld }, 422);
         }
+        /* W250: nur ein neuer oder geänderter Austritt muss ein gültiger Tag ab dem Eintritt sein (lib/austritt.mjs). */
+        const aus = austrittFehler(jetzt ? jetzt.bestand : null, zuSchreiben);
+        if (aus) {
+          await protokoll("schreiben", ks, "abgewiesen", `Gestalt: ${aus.code}`, wer);
+          return antwort({ fehler: "Dieser Austritt ist nicht möglich.", code: aus.code, text: `${aus.grund} Es wurde nichts geändert.` }, 422);
+        }
         /* WP-14c-Nachbesserung: Eine NEUE oder GEÄNDERTE Ist-Zeit mit ungültiger Pause (negativ, Text, über PAUSE_MAX,
            so lang wie die Anwesenheit) ist 422 — sie zählte sonst still als mehr oder als 0 h Arbeitszeit. Alteinträge
            bleiben unverändert speicherbar (P2-16). Voll- und Teilweg, nach der Rechteprüfung. */
@@ -2814,13 +2826,15 @@ async function behandeln(req, context, ctx) {
            eine ältere, noch zwischengespeicherte Oberfläche) beim nächsten Speichern eine zwischenzeitliche fremde
            Änderung ohne Konflikt überschreiben. */
         /* W78 F4 (Opus 1, Zusatz): geänderte Personalnummer → Mindestalter der Person beginnt neu (personalnummer.mjs). */
-        if (personalnummerVerlaufVoll(jetzt ? jetzt.bestand : null, zuSchreiben)) {
+        /* W248b: Speicherweg — fällig nach dem GESPEICHERTEN eigenen Betrieb (loeschlauf.mjs). */
+        if (!loeschweg) serverAnonym = speicherwegAnonym(jetzt ? eigenerMandant(personenAngleichen(jetzt.bestand), s) : null, s, heuteBerlin());
+        if (personalnummerVerlaufVoll(jetzt ? jetzt.bestand : null, zuSchreiben, serverAnonym)) {
           await protokoll("schreiben", ks, "abgewiesen", "Personalnummer: Verlauf früherer Nummern voll", wer);
           return antwort({ fehler: "Personalnummer nicht änderbar.", code: VERLAUF_VOLL_CODE,
             text: "Diese Person hatte schon sehr viele Personalnummern. Eine weitere Änderung ist gesperrt — bitte mit dem Betreiber klären. Es wurde nichts geändert.",
             etag: etag ?? null }, 409);
         }
-        zuSchreiben = personalnummerFristNeu(jetzt ? jetzt.bestand : null, zuSchreiben, new Date().toISOString());
+        zuSchreiben = personalnummerFristNeu(jetzt ? jetzt.bestand : null, zuSchreiben, new Date().toISOString(), serverAnonym);
         const pnr = personalnummerKonflikt(jetzt ? jetzt.bestand : null, zuSchreiben);
         if (pnr) {
           await protokoll("schreiben", ks, "abgewiesen", "Personalnummer doppelt", wer);
@@ -2933,6 +2947,9 @@ async function behandeln(req, context, ctx) {
         for (const z of jugendschutzProtokollZeilen(jetzt ? jetzt.bestand : null, zuSchreiben)) await protokoll("schreiben", ks, "jugendschutz", z, wer);
         /* W214 (N-09): Änderung der Art der Vertretung — nur die Art, wer steht im Kopf; erst nach dem erfolgreichen Schreiben. */
         for (const z of vertretungArtProtokollZeilen(jetzt ? jetzt.bestand : null, zuSchreiben)) await protokoll("schreiben", ks, "vertretung-art", z, wer);
+        /* W250: je geänderter Person alter und neuer Austritt; der handelnde Zugang steht im Kopf. */
+        for (const z of austrittProtokollZeilen(jetzt ? jetzt.bestand : null, zuSchreiben))
+          await protokoll("schreiben", ks, "austritt", z.zusatz, { ...wer, mandantId: z.mandantId });
         for (const z of krankZeilen) await protokoll("schreiben", ks, "krankmeldung", z, wer);
         /* MODINERT-L4: neue Rechnungen nur mit Anzahl und laufenden Nummern — ohne Betrieb, Anschrift, Betrag. */
         if (rechnungenNeu) await protokoll("schreiben", ks, "rechnung",
@@ -6162,6 +6179,9 @@ async function behandeln(req, context, ctx) {
           + ` · ${berichtZeileW}`.slice(0, 400) + spurZusatzW.slice(0, 300), wer);
         for (const z of schichtzuordnungProtokollZeilen(jetztGelesen.bestand, w.bestand))
           await protokoll("schreiben", kW, "schichtmodell", `wiederhergestellt aus ${marke}: ${z}`.slice(0, 400), wer);
+        /* W250: ebenso der Austritt (ungeprüft: die Sicherung wird nie deswegen abgelehnt). */
+        for (const z of austrittProtokollZeilen(jetztGelesen.bestand, w.bestand))
+          await protokoll("schreiben", kW, "austritt", z.zusatz, { ...wer, mandantId: z.mandantId });
         /* N-08 b (W209): Die Wiederherstellung kann jugendschutz.mehrschichtig zurücksetzen — nachvollziehbar wie jeder Schreibweg. */
         for (const z of jugendschutzProtokollZeilen(jetztGelesen.bestand, w.bestand))
           await protokoll("schreiben", kW, "jugendschutz", `wiederhergestellt aus ${marke}: ${z}`.slice(0, 400), wer);

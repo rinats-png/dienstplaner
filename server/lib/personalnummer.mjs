@@ -65,8 +65,9 @@ export const personalnummerText = (k) => `Die Personalnummer „${k.personalnumm
  * scheinbar anderen Identität, die sofort über die Zeit der früheren entscheidet. Verglichen normalisiert (personalnummerNorm),
  * je Betrieb (gleiche Betriebskennung) und Person (gleiche Kennung); neue Personen stempelt der Server ohnehin.
  * @param {any} alt  gespeicherter Bestand  @param {any} neu  zu schreibender Bestand  @param {string} am  ISO-Zeit
+ * @param {ServerAnonym | null} [serverAnonym]  W248: nur aus der Rechnung des Servers (daten.mjs), nie aus der Übermittlung
  */
-export function personalnummerFristNeu(alt, neu, am) {
+export function personalnummerFristNeu(alt, neu, am, serverAnonym = null) {
   if (!objekt(neu) || !Array.isArray(neu.mandanten)) return neu;
   const altM = objekt(alt) && Array.isArray(alt.mandanten) ? alt.mandanten : [];
   let geaendert = false;
@@ -78,13 +79,22 @@ export function personalnummerFristNeu(alt, neu, am) {
     const personen = m.personen.map((x) => {
       if (!objekt(x)) return x;
       const v = vorher.get(String(x.id));
+      if (v && vomServerAnonymisiert(serverAnonym, m.id, x)) {
+        /* W248: Anonymisierte behalten keine früheren Nummern. `angelegtAm` bleibt wie gespeichert (die Schreibkette setzt es
+           bei geändertem Namen neu); anonym ist endgültig, aus dem alten Stempel folgt kein Recht. */
+        const { [FRUEHERE_NUMMERN]: _weg, ...rest } = x;   // eslint-disable-line no-unused-vars
+        const anonymP = v.angelegtAm === undefined ? rest : { ...rest, angelegtAm: v.angelegtAm };
+        if (gleichFlach(x, anonymP)) return x;
+        hier = true;
+        return anonymP;
+      }
       const nAlt = v ? personalnummerNorm(v.personalnummer) : "";
       const nNeu = personalnummerNorm(x.personalnummer);
       /* W204: frühere Nummern nur aus dem gespeicherten Stand, dazu die bisherige, wenn sie sich ändert oder geleert wird.
          Nachprüfung 3c546cf2 (Opus HOCH): `anonym` zählt nur aus dem GESPEICHERTEN Stand, und das Speichern leert die Liste nie
          — die Leitung darf `anonym` setzen, ohne dass Nummer, Name und Status mitgehen; eine Ausnahme nach dem gesendeten Stand
-         (auch in zwei Schritten) machte die Zweitidentität wieder frei. Entfernt wird die Liste allein vom Server-Löschlauf
-         (aufbewahrung.mjs anonymisiere). Eine gespeichert anonyme Person wird nicht weiter nachgeführt (keine neuen Nummern),
+         (auch in zwei Schritten) machte die Zweitidentität wieder frei. Entfernt wird die Liste allein durch den Datenschutzlauf
+         und über `serverAnonym` (W248/W248b: nach Frist am gespeicherten Stand fällige Personen, siehe oben). Eine gespeichert anonyme Person wird nicht weiter nachgeführt (keine neuen Nummern),
          ihre vorhandene Liste bleibt. Eine volle Liste verdrängt nie (personalnummerVerlaufVoll weist vorher ab). */
       const warAnonym = !!v && v.anonym === true;
       const liste = [...(v ? fruehereNummern(v) : [])];
@@ -112,19 +122,29 @@ export const FRUEHERE_NUMMERN = "frueherePersonalnummern";
 export const FRUEHERE_MAX = 200;
 export const VERLAUF_VOLL_CODE = "PERSONALNUMMER_VERLAUF_VOLL";
 /**
+ * W248: Die Personen, die nach der Rechnung des Servers auf dem gespeicherten Stand nach Fristablauf fällig sind
+ * (POST /loeschlauf; W248b: Speichern der Leitung/Kundenrolle). Ein Feld der Übermittlung (`anonym`, Austritt) reicht nie.
+ * @typedef {{ mandantId: any, personen: Set<string> }} ServerAnonym
+ */
+/** Fail-closed: vom Server benannt UND im zu schreibenden Stand tatsächlich anonym und ohne Nummer. */
+const vomServerAnonymisiert = (/** @type {ServerAnonym | null} */ s, /** @type {any} */ mandantId, /** @type {any} */ x) =>
+  !!s && s.mandantId === mandantId && s.personen.has(String(x.id)) && x.anonym === true && !personalnummerNorm(x.personalnummer);
+/**
  * W204-Nachprüfung (Opus MITTEL 1): Ist die Liste früherer Nummern einer Person voll, wird eine weitere Änderung (auch das
  * Leeren) abgewiesen statt die älteste Nummer zu verdrängen — sonst wäre die Zweitidentität nach genug Umnummerierungen frei.
- * Ausgenommen sind nur gespeichert anonymisierte Personen (sie werden nicht nachgeführt). @param {any} alt @param {any} neu
+ * Ausgenommen sind nur gespeichert anonymisierte Personen (sie werden nicht nachgeführt) und die, die der Server gerade
+ * selbst anonymisiert (W248 — eine volle Liste hält den Löschlauf nicht auf). @param {any} alt @param {any} neu
+ * @param {ServerAnonym | null} [serverAnonym]
  * @returns {null | {mandantId: any, personId: any}}
  */
-export function personalnummerVerlaufVoll(alt, neu) {
+export function personalnummerVerlaufVoll(alt, neu, serverAnonym = null) {
   if (!objekt(alt) || !objekt(neu) || !Array.isArray(alt.mandanten) || !Array.isArray(neu.mandanten)) return null;
   for (const m of neu.mandanten) {
     if (!objekt(m) || !Array.isArray(m.personen)) continue;
     const a = alt.mandanten.find((x) => objekt(x) && x.id === m.id);
     if (!a || !Array.isArray(a.personen)) continue;
     for (const x of m.personen) {
-      if (!objekt(x)) continue;
+      if (!objekt(x) || vomServerAnonymisiert(serverAnonym, m.id, x)) continue;
       const v = a.personen.find((y) => objekt(y) && String(y.id) === String(x.id));
       if (!v || v.anonym === true) continue;   // gespeichert anonym: wird nicht nachgeführt (Nachprüfung 3c546cf2)
       const nAlt = personalnummerNorm(v.personalnummer);

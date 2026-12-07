@@ -28,8 +28,8 @@ OUT = os.environ.get("CENTRIC_OUT", os.path.join(QUELLE, "dist"))
 # Die Umgebungsvariable CENTRIC_APP übersteuert die Vorgabe.
 APP = os.environ.get("CENTRIC_APP", "https://app.centric-dienstplanung.de").rstrip("/")
 
-# Unter welcher Adresse die Website selbst steht. Geht nur in sitemap.xml
-# und robots.txt ein — im Seiteninhalt sind alle Verweise relativ, die
+# Unter welcher Adresse die Website selbst steht. Geht nur in sitemap.xml,
+# robots.txt, canonical, og:url und die Datenauszeichnung ein — im Seiteninhalt sind alle Verweise relativ, die
 # Website läuft also unter jeder Adresse. Die Umgebungsvariable
 # CENTRIC_WEBSITE übersteuert die Vorgabe, ohne den Quelltext anzufassen.
 WEBSITE = os.environ.get("CENTRIC_WEBSITE", "https://centric-dienstplanung.de").rstrip("/")
@@ -661,6 +661,34 @@ def fuss_spalten():
         for name, links in FOOTER)
 
 
+def seiten_adresse(slug):
+    """Die eine verbindliche Adresse einer Seite (canonical und sitemap.xml).
+
+    Die Startseite ist unter "/" und "/index.html" erreichbar; verbindlich ist "/".
+    """
+    return f"{WEBSITE}/" if slug == "index.html" else f"{WEBSITE}/{slug}"
+
+
+def kopf_adressen(slug):
+    """canonical und og:url; die Fehlerseite bekommt stattdessen noindex.
+
+    Auf der Startseite zusätzlich Schema.org "WebSite" mit Name, Adresse und
+    Sprache — nur Angaben, die ohnehin auf der Seite stehen. Der Block ist
+    reine Datenauszeichnung und wird nicht ausgeführt.
+    """
+    if slug == "404.html":
+        return '<meta name="robots" content="noindex">'
+    adresse = seiten_adresse(slug)
+    zeilen = [f'<link rel="canonical" href="{adresse}">',
+              f'<meta property="og:url" content="{adresse}">']
+    if slug == "index.html":
+        daten = {"@context": "https://schema.org", "@type": "WebSite",
+                 "name": "CENTRIC", "url": adresse, "inLanguage": "de"}
+        zeilen.append('<script type="application/ld+json">%s</script>'
+                      % json.dumps(daten, ensure_ascii=False))
+    return "\n".join(zeilen)
+
+
 def layout(slug, title, desc, body, hero_dark=False):
     aktiv = ' aria-current="page"'
     nav = "".join(
@@ -681,6 +709,8 @@ def layout(slug, title, desc, body, hero_dark=False):
 <meta property="og:description" content="{desc}">
 <meta property="og:type" content="website">
 <meta property="og:locale" content="de_DE">
+<meta property="og:site_name" content="CENTRIC">
+{kopf_adressen(slug)}
 <link rel="icon" href="assets/marke/centric-bildmarke.svg" type="image/svg+xml">
 <link rel="stylesheet" href="assets/style.css">
 <script src="assets/thema.js"></script>
@@ -3858,7 +3888,7 @@ def main():
         schreibe(os.path.join(OUT, slug), html)
 
     # Sitemap und robots
-    urls = "".join(f"  <url><loc>{WEBSITE}/{s}</loc></url>\n"
+    urls = "".join(f"  <url><loc>{seiten_adresse(s)}</loc></url>\n"
                    for s in seiten if s != "404.html")
     schreibe(os.path.join(OUT, "sitemap.xml"),
              '<?xml version="1.0" encoding="UTF-8"?>\n'

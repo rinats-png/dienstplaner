@@ -439,7 +439,12 @@ export async function protokollZurPerson(spurStore, { raumKennung, mandantId, pe
       const eigen = gleich(r.person, personId);
       const ueberMich = r.art === "auskunft" && typeof r.zusatz === "string"
         && r.zusatz.endsWith(`Person ${personId}`) && !eigen;
-      if (eigen) aus.push(typeof r.zusatz === "string" ? { ...r, zusatz: ohneDritte(r.zusatz) } : r);
+      /* W250: Austrittszeilen enden auf „Person <Kennung>“ der betroffenen Person; fremde Daten zeigt die eigene Auskunft nicht. */
+      const austritt = r.ausgang === "austritt" && typeof r.zusatz === "string";
+      const betrifft = austritt && r.zusatz.endsWith(`· Person ${personId}`);
+      if (eigen) aus.push(typeof r.zusatz === "string" ? { ...r,
+        zusatz: ohneDritte(austritt && !betrifft ? r.zusatz.replace(/^Austritt .* · /, "Austritt geändert · ") : r.zusatz) } : r);
+      else if (betrifft) aus.push({ zeit: r.zeit, art: r.art, zusatz: r.zusatz, ...(r.rolle ? { rolle: r.rolle } : {}) });
       /* Über sie durch die Leitung (N-2): nur Rolle, Zeit, Art — keine
          Kennung, keine Herkunft der handelnden Person. */
       else if (ueberMich) aus.push({ zeit: r.zeit, art: r.art, ...(r.rolle ? { rolle: r.rolle } : {}) });
