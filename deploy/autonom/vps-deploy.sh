@@ -38,7 +38,7 @@
 #    CENTRIC_FREIGABEN, CENTRIC_KOPIEN_SCHLUESSEL, CENTRIC_RUECKWEG_FRIST_TAGE (14, 1..999)
 # =====================================================================
 # „a && b || abbruch“ ist hier gewollt (abbruch endet immer); Trap-Funktionen gelten shellcheck als unerreichbar.
-# shellcheck disable=SC2015,SC2317
+# shellcheck disable=SC2015,SC2317,SC2329
 set -uo pipefail
 umask 077
 

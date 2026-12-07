@@ -486,6 +486,40 @@ describe.skipIf(!LINUX)("vps-deploy.sh: Rückwegsatz (F14d)", () => {
   });
 });
 
+describe.skipIf(!LINUX)("vps-deploy.sh: Mutationslücken (W234)", () => {
+  it("deploy-verwendet.txt nicht lesbar: Abbruch vor Bau und Probe", () => {
+    mkdirSync(path.join(verz, "deploy-verwendet.txt")); // grep endet mit 2, nicht mit „nicht gefunden“
+    const r = lauf();
+    expect(r.code, r.aus).toBe(4);
+    expect(r.aus).toContain("nicht lesbar");
+    expect(aufrufe()).not.toMatch(/docker (build|run) |compose .* (up|stop) /);
+  });
+
+  it("nach „sichern“ läuft „pruefen“ gegen den Klartext; scheitert der Vergleich: Exit 3", () => {
+    schreibe(path.join(heim, ".config/centric-sicherung/kopien.schluessel"), "k".repeat(48), 0o600);
+    const werkzeug = path.join(t, "kopien.sh");
+    schreibe(werkzeug, `echo "kopien $1" >>"$STUB_DIR/aufrufe.log"\n[ "$1" = vergleichen ] && exit 1\nexec bash "${path.join(WURZEL, "deploy/sicherung/kopien-verschluesseln.sh")}" "$@"\n`);
+    const r = lauf("--ausfuehren", { CENTRIC_KOPIEN_WERKZEUG: werkzeug });
+    expect(r.code, r.aus).toBe(3);
+    expect(r.aus).toContain("nur im Klartext");
+    const a = aufrufe();
+    expect(a).toContain("kopien vergleichen");
+    expect(a.lastIndexOf("kopien verschluesseln")).toBeLessThan(a.indexOf("kopien vergleichen"));
+  }, 60_000);
+
+  it.each(["0", "1000", "01", "-1", "14d"])("CENTRIC_RUECKWEG_FRIST_TAGE=%s: Aufruffehler, nichts angefasst", (wert) => {
+    const r = lauf("--ausfuehren", { CENTRIC_RUECKWEG_FRIST_TAGE: wert });
+    expect(r.code, r.aus).toBe(2);
+    expect(r.aus).toContain("1 bis 999");
+    expect(aufrufe()).toBe("");
+  });
+
+  it.each(["1", "999"])("CENTRIC_RUECKWEG_FRIST_TAGE=%s: Randwert gilt", (wert) => {
+    const r = lauf("--trocken", { CENTRIC_RUECKWEG_FRIST_TAGE: wert });
+    expect(r.code, r.aus).toBe(0);
+  });
+});
+
 describe.skipIf(!LINUX)("koordinator.sh mit ssh-Attrappe", () => {
   let repo, sha, fern, basisSha;
   const tag = (plus = 0) => new Date(Date.now() + plus * 86400_000).toISOString().slice(0, 10);
