@@ -33,6 +33,10 @@ automatisierung, Release-Gates und Rulesets, CODEOWNERS, `deploy.yml`. Das sind 
 `docs/acc45/work-packages.json` bleibt Quelle des historischen Paketstatus. Es ist nicht mehr die alleinige Priorisierungsgrundlage;
 Prioritäten ergeben sich künftig aus dem Produktaudit.
 
+**Nachtrag 07.12.2026 (W229):** Die Paketwahl ist als neues, nur lesendes `werkzeug/naechstes-paket.mjs` wieder aktiv. Sie wertet nur Pakete
+mit gepflegtem Feld `steuerung` aus (Blockade, Schreibbereich, Prüfmodell, Rang). Nach jedem Paketabschluss: Status in `work-packages.json`
+setzen, `node werkzeug/acc45-backlog.mjs status-schreiben`, dann `node werkzeug/naechstes-paket.mjs`. Lease und Dauerlauf bleiben außer Betrieb.
+
 ## Außerhalb dieses Repositorys (nicht von hier änderbar, vom Betreiber zu prüfen)
 
 Auf dem Entwicklungsrechner und in der Cloud-Umgebung können weitere Quellen alte Steuerung laden. Zu prüfen und ggf. zu archivieren:
