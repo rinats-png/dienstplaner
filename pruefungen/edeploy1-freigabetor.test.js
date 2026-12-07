@@ -608,7 +608,7 @@ describe.skipIf(!LINUX)("Befund 1: Rückweg auf den vor der letzten Auslieferung
   });
   it("Mutant (letzte „ausgeliefert“-Zeile statt vorletzter Zeile) führt auf B", () => {
     ablauf();
-    mutiere("tor.sh", '[[ "$b" != "$jetzt" ]] && {', '[[ "$b" != "$jetzt" && "${VERLAUF_ZEILEN[i]}" == ausgeliefert\\ * ]] && {');
+    mutiere("tor.sh", 'if [[ ! "$c" =~ ^0+$ && "$b" != "$jetzt" && -z "${verlassen[$b]+x}" ]]', 'if [[ "$art" == ausgeliefert && ! "$c" =~ ^0+$ && "$b" != "$jetzt" ]]');
     expect(lauf("rueckweg").aus).toContain(`OK zurueck commit=${C2}`);
   });
 });
@@ -1123,5 +1123,50 @@ describe.skipIf(!LINUX)("Scheibe 3, Punkt 5: Installationsentwurf nur trocken; R
     expect(text).toMatch(/rueckbau_jetzt; exit 4/);
     expect(text.indexOf("merke \"$VERZ\"")).toBeLessThan(text.indexOf("chown root:\"$BETREIBER\" \"$VERZ\""));
     expect(text).toContain("visudo -cqf");
+  });
+});
+
+/* Nachprüfung c8f289c5 */
+describe.skipIf(!LINUX)("Restbefund A: ein durch Rückweg verlassenes Bild ist nie Rückwegziel", () => {
+  const ablauf = () => {
+    ausliefern(C1, 1);
+    ausliefern(C2, 2);
+    expect(lauf("rueckweg").aus).toContain(`OK zurueck commit=${C1}`);
+    schreibe(path.join(zustand, "laufend"), "begonnen ausliefern 3 abgebrochen\n", 0o600); // Abbruch
+    expect(lauf("quittieren").aus).toContain("OK quittiert");
+  };
+  it("A, B, Rückweg→A, Abbruch, quittiert A ⇒ Rückweg führt nie auf B", () => {
+    ablauf();
+    const vorher = schalterAufrufe();
+    expect(lauf("rueckweg").aus).toBe("TOR rueckweg ABGELEHNT kein-voriger\n");
+    expect(schalterAufrufe()).toBe(vorher);
+  });
+  it("Mutant ohne Merkliste verlassener Bilder führt auf B", () => {
+    ablauf();
+    mutiere("tor.sh", ' && -z "${verlassen[$b]+x}"', "");
+    expect(lauf("rueckweg").aus).toContain(`OK zurueck commit=${C2}`);
+  });
+});
+
+describe.skipIf(!LINUX)("Restbefund B: Rückbau und Einrichtung handeln im Heim des Betreibers nur als Betreiber", () => {
+  const koerper = (text, name) => text.slice(text.indexOf(`${name}() {`), text.indexOf("\n}\n", text.indexOf(`${name}() {`)));
+  const verstoesse = (text) => ["sicherung_umstellen", "rueckbau_jetzt"].flatMap((f) => koerper(text, f).replace(/\\\n/g, " ").split("\n")
+    .filter((z) => /heim\/|\.config\/centric-sicherung|sicherungskonfig\)|"\$k"/.test(z))
+    .filter((z) => !/als_betreiber|^\s*(local|heim=)|crontab -u/.test(z)));
+  it("jeder Zugriff auf Pfade unter dem Heim läuft über als_betreiber (runuser)", () => {
+    const text = lies(path.join(QUELLE_TOR, "installieren.sh"));
+    expect(text).toMatch(/als_betreiber\(\) \{ runuser -u "\$BETREIBER" --/);
+    expect(verstoesse(text)).toEqual([]);
+    expect(koerper(text, "rueckbau_jetzt")).toContain("als_betreiber sh -c 'cat >\"$1\"' _ \"$(sicherungskonfig)\"");
+    expect(koerper(text, "rueckbau_jetzt")).toContain("als_betreiber rm -f --");
+  });
+  it.each([
+    ["Löschen der Pfeffer-Datei als root", "als_betreiber rm -f --", "rm -f --"],
+    ["Zurückschreiben der Konfiguration als root", `als_betreiber sh -c 'cat >"$1"' _ "$(sicherungskonfig)"`, `cp -- "$JOURNAL/betreiber-konfig" "$(sicherungskonfig)"`],
+    ["Sichern der Konfiguration als root", 'als_betreiber cat -- "$k"', 'cat -- "$k"'],
+  ])("Mutant: %s fällt auf", (_n, alt, neu) => {
+    const text = lies(path.join(QUELLE_TOR, "installieren.sh"));
+    expect(text.includes(alt)).toBe(true);
+    expect(verstoesse(text.replace(alt, neu)).length).toBeGreaterThan(0);
   });
 });

@@ -298,7 +298,11 @@ als_sicherung() { # Befehl als Betriebskonto (Tor-Modus), sonst unverändert
   local heim
   if [[ -z "$SH_BENUTZER_GEPRUEFT" ]]; then "$@"; return; fi
   heim="$(getent passwd "$SICH_BENUTZER" | cut -d: -f6)"
-  runuser -u "$SICH_BENUTZER" -- env -i HOME="$heim" PATH=/usr/local/bin:/usr/bin:/bin LC_ALL=C.UTF-8 "$@"
+  # Eigene Sitzung (setsid -w), keine geerbten Deskriptoren außer 0-2 (7/8 halten die Aufrufausgabe, das Protokoll
+  # öffnet root): stdin leer, Ausgabe nur über eine Pipe, die root weiterschreibt.
+  setsid -w runuser -u "$SICH_BENUTZER" -- env -i HOME="$heim" PATH=/usr/local/bin:/usr/bin:/bin LC_ALL=C.UTF-8 "$@" \
+    </dev/null 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- 2>&1 | cat
+  return "${PIPESTATUS[0]}"
 }
 SH_BENUTZER_GEPRUEFT=""
 if [[ -n "$SICH_BENUTZER" ]]; then

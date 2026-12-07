@@ -162,15 +162,17 @@ verz_umstellen() {
 }
 # Sicherung bleibt beim Betreiber (Cron, eine Konfiguration). Pfeffer aus der jetzt root-eigenen .env in eine eigene
 # 600-Datei des Betreibers (gemeinsam.sh verlangt Eigentum und 600); Rückwegkopien räumt nicht mehr der Cron auf.
+# Im Heim des Betreibers handelt root nie selbst (Verweise!): lesen, sichern, schreiben, löschen nur als Betreiber.
+als_betreiber() { runuser -u "$BETREIBER" -- env -i HOME=/ PATH=/usr/bin:/bin LC_ALL=C "$@"; }
 sicherung_umstellen() {
   local heim k
   heim="$(getent passwd "$BETREIBER" | cut -d: -f6)" k="$(sicherungskonfig)"
-  kopie "$k"
+  als_betreiber cat -- "$k" >"$JOURNAL/betreiber-konfig" || return 1
   crontab -u "$BETREIBER" -l >"$JOURNAL/crontab" 2>/dev/null || : >"$JOURNAL/crontab"
   grep -E '^[[:space:]]*(export[[:space:]]+)?CENTRIC_PFEFFER=' "$VERZ/.env" | tail -n 1 |
-    runuser -u "$BETREIBER" -- sh -c 'umask 077; cat >"$1"' _ "$heim/.config/centric-sicherung/pfeffer.env" || return 1
+    als_betreiber sh -c 'umask 077; set -C; cat >"$1"' _ "$heim/.config/centric-sicherung/pfeffer.env" || return 1
   printf 'neu\n' >"$JOURNAL/pfeffer-neu"
-  runuser -u "$BETREIBER" -- sed -i -E -e "s|^CENTRIC_ENV_DATEI=.*|CENTRIC_ENV_DATEI=$heim/.config/centric-sicherung/pfeffer.env|" \
+  als_betreiber sed -i -E -e "s|^CENTRIC_ENV_DATEI=.*|CENTRIC_ENV_DATEI=$heim/.config/centric-sicherung/pfeffer.env|" \
     -e 's|^(RUECKWEG_(VERZ\|HOECHSTALTER_TAGE\|BEHALTEN)=)|# E-DEPLOY-1: \1|' "$k" || return 1
   sed -e "s|$heim/centric-sicherung/|$TOR/sicherung/|g" "$JOURNAL/crontab" | crontab -u "$BETREIBER" -
 }
@@ -193,7 +195,12 @@ rueckbau_jetzt() {
     [[ -e "$p" ]] || continue
     cp -a -- "$p" "$(basename -- "$p" | tr '%' '/')" || fehler=1
   done
-  if [[ -f "$JOURNAL/pfeffer-neu" ]]; then rm -f -- "$(getent passwd "$BETREIBER" | cut -d: -f6)/.config/centric-sicherung/pfeffer.env" || fehler=1; fi
+  if [[ -f "$JOURNAL/betreiber-konfig" ]]; then
+    als_betreiber sh -c 'cat >"$1"' _ "$(sicherungskonfig)" <"$JOURNAL/betreiber-konfig" || fehler=1
+  fi
+  if [[ -f "$JOURNAL/pfeffer-neu" ]]; then
+    als_betreiber rm -f -- "$(getent passwd "$BETREIBER" | cut -d: -f6)/.config/centric-sicherung/pfeffer.env" || fehler=1
+  fi
   if [[ -f "$JOURNAL/protokoll-neu" ]]; then rm -f -- "$VERZ/betrieb-protokoll.log"; fi
   if [[ -f "$JOURNAL/rechte" ]]; then
     while IFS=: read -r u g m p; do chown "$u:$g" -- "$p" && chmod "$m" -- "$p" || fehler=1; done < <(tac "$JOURNAL/rechte")

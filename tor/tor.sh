@@ -490,11 +490,21 @@ rueckweg)
   # Ziel ist der Stand, der vor dem jetzigen tatsächlich lief: die nächste frühere Zeile mit anderem Bild, gleich
   # ob Auslieferung, Rückweg oder Quittung (A, B, rueckweg→A, C ⇒ A, nie B).
   read -r _ _ _ _ jetzt _ <<<"$letzte"
+  # Ein Bild, das ein Rückweg verlassen hat, ist nie Ziel, solange es nicht danach neu ausgeliefert wurde
+  # (A, B, rueckweg→A, quittiert A ⇒ kein Ziel B). Rückwärts gehend sammelt „verlassen“ die von späteren Rückwegen
+  # verlassenen Bilder; eine spätere Auslieferung desselben Bilds steht davor und wird zuerst geprüft.
   ziel=""
+  declare -A verlassen=()
   for ((i = ${#VERLAUF_ZEILEN[@]} - 2; i >= 0; i--)); do
-    read -r _ _ c _ b _ <<<"${VERLAUF_ZEILEN[i]}"
-    [[ "$c" =~ ^0+$ ]] && continue # quittiertes Fremdbild (ohne Labels des Tors) ist kein Rückwegziel
-    [[ "$b" != "$jetzt" ]] && { ziel="${VERLAUF_ZEILEN[i]}"; break; }
+    read -r art _ c _ b _ <<<"${VERLAUF_ZEILEN[i]}"
+    if [[ ! "$c" =~ ^0+$ && "$b" != "$jetzt" && -z "${verlassen[$b]+x}" ]]; then # Fremdbild (Nullen) nie
+      ziel="${VERLAUF_ZEILEN[i]}"
+      break
+    fi
+    if [[ "$art" == rueckweg ]] && ((i > 0)); then
+      read -r _ _ _ _ v _ <<<"${VERLAUF_ZEILEN[i - 1]}"
+      verlassen[$v]=1
+    fi
   done
   [[ -n "$ziel" ]] || ablehnen kein-voriger
   read -r _ _ C Q B _ <<<"$ziel"

@@ -121,3 +121,8 @@ Vorfahrprüfung, Kontowechsel im Schalter).
 - Opus-Review der Scheibe 3; Installation nur nach Freigabe, Sicherung vorher, in der Betreibersitzung.
 - Rückwegsätze aufräumen als Tor-Aktion (statt Betreiber-sudo); `compose.override.yml`-Rechte nach dem Schreiben durch den Schalter festlegen.
 - `installieren.sh` kopiert `deploy/sicherung/` nach `/opt/centric-tor/sicherung` und biegt die Cron-Pfade darauf um; vor Ausführung mit der realen crontab abgleichen.
+
+### Nachprüfung c8f289c5 (Restbefunde)
+- A: Rückwegziel überspringt Bilder, die ein späterer Rückweg verlassen hat (A, B, Rückweg→A, Abbruch, quittiert A ⇒ `kein-voriger`, nie B).
+- B: `installieren.sh` liest, sichert, schreibt und löscht im Heim des Betreibers nur über `als_betreiber` (runuser), auch im Rückbau.
+- C: `als_sicherung` startet per `setsid -w`, schließt die Deskriptoren 3–9 (Sperre 9, Ausgabe 7/8), stdin `/dev/null`, Ausgabe über eine Pipe.

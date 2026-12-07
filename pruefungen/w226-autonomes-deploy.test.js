@@ -703,6 +703,8 @@ describe.skipIf(!LINUX)("vps-deploy.sh: Tor-Modus (CENTRIC_BILD_ID)", () => {
 describe.skipIf(!LINUX)("vps-deploy.sh: Sicherung als Betriebskonto (CENTRIC_SICHERUNG_BENUTZER)", () => {
   const RUNUSER = `#!/usr/bin/env bash
 printf '%s\\n' "runuser $*" >>"$STUB_DIR/aufrufe.log"
+ls /proc/$$/fd >"$STUB_DIR/fds.tmp"; fds="$(sort -n "$STUB_DIR/fds.tmp" | xargs)" aus="$(readlink /proc/$$/fd/1)" sid="$(cut -d' ' -f6 /proc/$$/stat)"
+printf 'kind fds=%s aus=%s sitzung=%s\\n' "$fds" "\${aus%%:*}" "$([[ "$sid" == "$$" ]] && echo eigen || echo geerbt)" >>"$STUB_DIR/kind.log"
 while (($#)) && [[ "$1" != -- ]]; do shift; done; shift
 [[ "$1" == env && "$2" == -i ]] && shift 2
 while [[ "$1" == *=* ]]; do shift; done
@@ -728,6 +730,26 @@ exec "$@"
     if (uid === "") schreibe(path.join(t, "bin/getent"), "#!/usr/bin/env bash\nexit 2\n", 0o755);
     expect(lauf("--ausfuehren", { CENTRIC_SICHERUNG_BENUTZER: "admin" }).code).toBe(2);
     unveraendert();
+  });
+  const kind = () => lies(path.join(stub, "kind.log"));
+  it("Kind erbt keine Deskriptoren (Sperre 9, Ausgabe 7/8), eigene Sitzung, Ausgabe über eine Pipe", () => {
+    stubs();
+    expect(lauf("--ausfuehren", { CENTRIC_SICHERUNG_BENUTZER: "admin" }).code).toBe(0);
+    const z = kind().trim().split("\n");
+    expect(z.length).toBeGreaterThanOrEqual(4);
+    for (const l of z) expect(l).toMatch(/^kind fds=0 1 2( 255)? aus=pipe sitzung=eigen$/);
+  });
+  it.each([
+    ["Schließen der Deskriptoren", " 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-", "", /fds=0 1 2( 255)? aus/],
+    ["setsid", "setsid -w runuser", "runuser", /sitzung=eigen/],
+  ])("Mutant ohne %s fällt auf", (_n, alt, neu, gut) => {
+    stubs();
+    const kopie = path.join(t, "vps-mutant.sh");
+    const text = lies(VPS).replace(alt, neu);
+    expect(text).not.toBe(lies(VPS));
+    writeFileSync(kopie, text.replaceAll('"$HIER/../', `"${path.dirname(VPS)}/../`).replace('LESEN="$HIER/bestand-lesen.mjs"', `LESEN="${path.dirname(VPS)}/bestand-lesen.mjs"`));
+    spawnSync("setsid", ["-w", "bash", kopie, COMMIT, summe, "--ausfuehren"], { env: { ...env, CENTRIC_SICHERUNG_BENUTZER: "admin" }, encoding: "utf8", timeout: 60_000 });
+    expect(kind().trim().split("\n").some((l) => !gut.test(l))).toBe(true);
   });
   it("Mutant ohne Kontowechsel ruft die Sicherung direkt (als root) auf", () => {
     stubs();
