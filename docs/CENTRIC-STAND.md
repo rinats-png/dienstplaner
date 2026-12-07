@@ -3,13 +3,12 @@
 Koordinator: lokale Claude-Code-Sitzung auf dem Lenovo (`DESKTOP-TO0I59E`)
 
 ## Wiederanlaufstand (maßgeblich, laufend gepflegt)
-Stand: **06.12.2026 spätnachmittags.** Maßgeblich für eine Übernahme ohne Gesprächsverlauf und für „CENTRIC WAKE UP“ (Ablauf in `CLAUDE.md`). Der Koordinator pflegt
+Stand: **07.12.2026 04:30 MEZ (Wiederanlauf in neuer Sitzung).** Maßgeblich für eine Übernahme ohne Gesprächsverlauf und für „CENTRIC WAKE UP“ (Ablauf in `CLAUDE.md`). Der Koordinator pflegt
 nur diesen Abschnitt bei jedem Integrationsschritt. Frühere Fassungen stehen unten unter „Historie“ und sind **nicht** mehr maßgeblich.
 
 **1. Betriebsmodus und Grenzen**
-- Modus **abo** (Abonnement; Verbrauch laut Betreiber ≈ 90 %, die Statuszeile liefert keine Messwerte). Wechsel auf die API ist **freigegeben**, aber erst bei tatsächlicher Erschöpfung (`centric-api start`);
-  Rückwechsel nach bestätigtem Reset Di 08.12. 13:00 MEZ (`centric-api zurueck`). Budget: Workspace „CENTRIC-Development“, Ausgabenlimit **40 USD**, Auto-Aufladung aus (bestätigt, `zyklus.json`),
-  lokal 0,0033 USD verbraucht; Zwischenbewertung bei 20 USD, keine neuen großen Aufträge ab 35, 40 nie wissentlich überschreiten. Console-Guthaben **199 USD bestätigt** (06.12.), im Register eingetragen; verfügbares Arbeitsbudget = Minimum aus lokal 190, Console 199, Workspace 40 = **40 USD**. **statusLine (06.12. geprüft):** Der Eintrag steht seit 05.12. 07:03 in `.claude/settings.local.json` (`centric-kontingent statuszeile`, Datei nicht eingecheckt, global nichts geändert) und der Befehl arbeitet (Probe mit leerer Eingabe: „rate_limits fehlt“, schreibt nichts). Die laufende Sitzung (`claude --teleport`) führt die Statuszeile aber nicht aus: `~/.config/centric-api/kontingent.jsonl` existiert nicht, es gab nie einen Messwert. Keine künstlichen Messwerte erzeugt. Wirksam wird sie erst nach einem Sitzungsneustart, der nur an einem regulären Übergang erfolgt (kein Neustart mitten in Worker-Läufen). Bis dahin gilt unten. **Bereitschaft:** `centric-kontingent startpruefung` verweigert den Start, solange es **keinen Messwert des Wochenkontingents** gibt („Statuszeile nicht aktiv“). Der Wechsel ist damit technisch gesperrt, bis `statusLine` → `centric-kontingent statuszeile` aktiv ist (Betreiberhandlung, Einstellung der Claude-Oberfläche) oder der Betreiber die Erschöpfung ausdrücklich meldet. Die Sperre wird nicht umgangen.
+- Modus **abo**. Gemessen 07.12. 04:27: Abo-Woche **93 %**, Reset Di 08.12. 13:00 MEZ (Prognosesicherheit niedrig, 1 Messwert). Die Statuszeile ist seit dem Sitzungsneustart aktiv. API-Überbrückung nicht aktiv; Wechsel **freigegeben**, aber erst bei tatsächlicher Erschöpfung (`centric-api start`), Rückwechsel nach bestätigtem Reset (`centric-api zurueck`).
+  Budget: Workspace-Limit **40 USD**, Auto-Aufladung aus, Console-Guthaben 199 USD (Betreiber 06.12.), verbraucht 0,0033 USD; Zwischenbewertung bei 20, keine neuen großen Aufträge ab 35, 40 nie wissentlich überschreiten.
 - Höchstens 2 Kontexte inklusive Reviewer. Sonnet regulär, Opus für Sicherheit, Rechte, Datenintegrität.
 - Unverändert: E-8-Bündel `e8-buendel-2026-12-05` = `90c04c40` eingefroren; Produktion `centric-dp:5a1dca7b` (04.12.), keine Produktionsänderung, kein Deployment, keine Aktivierung dunkler Schalter,
   keine produktive Löschwirkung, keine Variante C vor E-8, kein P2-38, keine neuen Werkzeuge vor dem Reset, Berichtspause bis Di 08.12. 13:00 MEZ.
@@ -37,7 +36,7 @@ nur diesen Abschnitt bei jedem Integrationsschritt. Frühere Fassungen stehen un
 **5. Als Nächstes**
 1. Keine Reviews offen. W214 und W215 integriert (Opus ja, Befunde behoben).
 2. **Wiederaufgenommen (Betreiber 06.12. abends):** unabhängige Vorbereitung freigegeben: N-14 (W216), WP-48.9 lokal (W217), N-13 (Zweig, Opus-Review vor Integration). Weitere unabhängige Backlog-Arbeit nur nach konkreter Abhängigkeitsprüfung. Dann Opus-Reviews je nach freiem Kontext. Variante C, W204, Aktivierungen, Produktion bleiben gesperrt.
-   **Sitzungsneustart:** Die Sitzung läuft als `claude --teleport` (PID 891) unter einer interaktiven `bash` in WSL (kein tmux, kein systemd-Dienst). Ein Neustart aus der Sitzung heraus beendet die Verbindung (auch zum Smartphone) und braucht einen Menschen am Terminal des Lenovo. Er wird deshalb **nicht** eigenständig durchgeführt; Betreiberhandlung siehe Bericht.
+   **Sitzungsneustart erledigt** (07.12.): neue Sitzung, Statuszeile misst, `ctx_execute`/`ctx_batch` gesperrt, Serena nur lesend. Bis zum Reset keine neuen Worker (Kontingent).
 3. Nach E-8: W204 als eigene Sicherheitslieferung → Vergleichsorakel (N-14) und Ausgangsmessung (WP-48.9) → Variante C → Lastabnahme; Details und Reihenfolge in `ENTSCHEIDUNG-BETREIBER-2026-12-06.md`.
 
 **6. Blockiert und weshalb**
@@ -48,7 +47,7 @@ nur diesen Abschnitt bei jedem Integrationsschritt. Frühere Fassungen stehen un
 - **Repo-/Registry-Privatisierung (N-13):** nur Vorbereitung; Umstellung nur mit gesonderter Betreiberbestätigung.
 
 **7. Verbindliche Entscheidungen** stehen in `docs/acc45/ENTSCHEIDUNG-BETREIBER-2026-12-06.md` (N-01 bis N-14, E-8, F37, F23, P2-38, WP-48.9, Reihenfolge) und den früheren
-`ENTSCHEIDUNG-BETREIBER-2026-12-04*.md`, `-05-0700.md`, `-05-1100.md`. Entschiedenes wird nicht erneut als offen geführt. **Offene Betreiberfragen:** (a) E-8-Uhrzeit; (b) Statuszeile aktivieren (Voraussetzung des automatischen API-Wechsels);
+`ENTSCHEIDUNG-BETREIBER-2026-12-04*.md`, `-05-0700.md`, `-05-1100.md`. Entschiedenes wird nicht erneut als offen geführt. **Offene Betreiberfragen:** (a) E-8-Uhrzeit; (b) Integration von N-13;
 (c) Betreiberweg zu `mehrschichtig` (heute nur Leitung, Planung wird still ignoriert); (d) Beauftragung der externen Rechtsprüfung (F23); (e) Freigaben je Aktivierung (siehe 6).
 **Fehlende Freigaben:** E-8-Durchführung, Auslieferung W204, jede Schalteraktivierung, Löschwirkung, Repo-/Registry-Umstellung, Variante C, Werkzeuginstallationen (Phase 2).
 
@@ -59,7 +58,7 @@ nur diesen Abschnitt bei jedem Integrationsschritt. Frühere Fassungen stehen un
 - Vor dem Beenden verwaister Prozesse: Arbeitsstände sichern, einzelne PIDs prüfen (Alter, Elternprozess, Kommandozeile), keine pauschalen Kills, keine Tests, Server, SSH, Worktrees treffen.
 - Bereits gültige Prüfergebnisse nicht ohne Anlass wiederholen; während langer Läufe sinnvolle unabhängige Arbeit.
 
-**9. Berichte:** Berichtspause bis Di 08.12. 13:00 MEZ. Cron `aba8847b` (nur Sitzung) feuert Di 13:07: `docs/berichte/2026-12-08/1300-ZUSAMMENFASSUNG.md` schreiben, separat committen, danach genau zwei wiederkehrende Erinnerungen
+**9. Berichte:** Berichtspause bis Di 08.12. 13:00 MEZ. Cron `355c18fb` (nur Sitzung, 07.12. neu angelegt) feuert Di 13:07: `docs/berichte/2026-12-08/1300-ZUSAMMENFASSUNG.md` schreiben, separat committen, danach genau zwei wiederkehrende Erinnerungen
 (07:00, 19:00) anlegen (vorher `CronList`, nie doppelt). Sofort melden: Sicherheitsbefunde (auch Hinweise auf echte Nutzer in der Produktion; die Annahme „nur synthetische Daten“ ist unbestätigt), Produktionsstörungen,
 Datenintegrität, zwingende Betreiberhandlungen, Budget-/Kontingentgrenzen, E-8-Bezogenes.
 
