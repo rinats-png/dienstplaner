@@ -1,0 +1,423 @@
+/* ==========================================================================
+   AUTONOMES DEPLOY (W226) — deploy/autonom/ gegen Attrappen für docker, curl,
+   ssh und die Sicherungsskripte. Kein echter Container, keine Verbindung,
+   keine echten Daten. haertung-pruefen und abschalten.sh laufen echt.
+   ========================================================================== */
+
+import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { spawnSync, execFileSync } from "node:child_process";
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, existsSync, readdirSync, statSync, cpSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const VPS = path.join(WURZEL, "deploy/autonom/vps-deploy.sh");
+const KOORD = path.join(WURZEL, "deploy/autonom/koordinator.sh");
+const LINUX = process.platform === "linux";
+
+const COMMIT = "c".repeat(40);
+const ALT = "centric-dp:aaaaaaaa";
+const NEU = "centric-dp:cccccccc";
+const ID_ALT = "sha256:" + "a1".repeat(32);
+const ID_NEU = "sha256:" + "c1".repeat(32);
+
+const DOCKER = `#!/usr/bin/env bash
+z="$STUB_DIR"; c="$z/web"
+printf '%s\\n' "docker $*" >>"$z/aufrufe.log"
+neu() { [[ "$(cat "$c/image")" == "${ID_NEU}" ]]; }
+f() { [[ -f "$z/$1" ]]; }
+case "$1" in
+  info) ;;
+  ps) [[ "$(cat "$c/status")" == running ]] && echo "Up 5 minutes" || echo "Exited (0)" ;;
+  image)
+    ref="\${@: -1}"; d="$z/bilder/\${ref#*:}"; [[ -d "$d" ]] || { echo "No such image" >&2; exit 1; }
+    if [[ "$*" == *revision* ]]; then cat "$d/label"; else cat "$d/id"; fi ;;
+  build)
+    f build_fehler && exit 1
+    label=""; tag=""; kontext="\${@: -1}"
+    while (($#)); do case "$1" in --label) label="\${2#*=}"; shift ;; -t) tag="$2"; shift ;; esac; shift; done
+    [[ -f "$kontext/Dockerfile" ]] || exit 1
+    [[ "$(stat -c %a "$kontext/Dockerfile")" == *4 ]] || exit 1   # im Bild muss node lesen können
+    f label_falsch && label=falsch
+    d="$z/bilder/\${tag#*:}"; mkdir -p "$d"; echo "${ID_NEU}" >"$d/id"; echo "$label" >"$d/label" ;;
+  run) n=""; while (($#)); do [[ "$1" == --name ]] && n="$2"; shift; done
+    f "run_fehler_\${n##*-}" && exit 1; : ;;
+  logs)
+    if [[ "$2" == centric-dp-web ]]; then
+      neu && f logs_kaputt_neu && exit 1
+      echo "CENTRIC läuft auf Port 3000"
+      neu && f logs_neu && cat "$z/logs_neu"
+      exit 0
+    fi
+    echo "CENTRIC läuft auf Port 3000"; f "probe_log_\${2##*-}" && echo "Error: GEHEIMWERT-aus-dem-Log"; : ;;
+  exec)
+    n="$3"; skript="$(cat)"
+    if [[ "$skript" == *LESBAR* ]]; then echo "Ablage: Dateien unter /data"; f "lesen_\${n##*-}" && echo "LESBAR 4 1" || echo "LESBAR 5 0"; exit 0; fi
+    if [[ "$n" == centric-dp-web ]]; then neu && f smoke_neu && exit 1; else f "smoke_\${n##*-}" && exit 1; fi
+    echo "SMOKE OK" ;;
+  inspect)
+    if [[ "$2" == -f || "$2" == --format ]]; then
+      fmt="$3"; n="$4"
+      if [[ "$n" != centric-dp-web ]]; then
+        case "$fmt" in *Running*) echo true ;; *RestartCount*) echo 0 ;; *ExitCode*) f "exit_\${n##*-}" && echo 1 || echo 0 ;; esac; exit 0
+      fi
+      case "$fmt" in
+        *State.Status*) echo "$(cat "$c/status") 0 $(cat "$c/image")" ;;
+        *Health*) cat "$c/health" ;;
+        *Running*) [[ "$(cat "$c/status")" == running ]] && echo true || echo false ;;
+        *RestartCount*) neu && f restarts_neu && echo 2 || echo 0 ;;
+        *Image*) neu && f id_falsch_neu && echo sha256:falsch || cat "$c/image" ;;
+      esac
+    else
+      ro=true; neu && f haertung_container_neu && ro=false
+      printf '[{"Name":"/centric-dp-web","State":{"Running":true},"Config":{"User":"1000:1000","Env":["NODE_ENV=production"]},"HostConfig":{"ReadonlyRootfs":%s,"CapDrop":["ALL"],"CapAdd":null,"Privileged":false,"SecurityOpt":["no-new-privileges:true"],"Tmpfs":{"/tmp":""},"PortBindings":{}},"Mounts":[{"Type":"bind","Source":"%s/data","Destination":"/data","RW":true},{"Type":"bind","Source":"%s/zustand","Destination":"/zustand","RW":true}]}]' "$ro" "$CENTRIC_VERZ" "$CENTRIC_VERZ"
+    fi ;;
+  stop|rm) ;;
+  compose)
+    shift
+    while (($#)); do case "$1" in --project-directory|-f) shift 2 ;; *) break ;; esac; done
+    tag="$(sed -n 's/.*image: *centric-dp://p' "$CENTRIC_VERZ/compose.override.yml")"
+    case "$1" in
+      config)
+        ro=true; [[ "$tag" == cccccccc ]] && f haertung_config_neu && ro=false
+        printf '{"services":{"centric-dp-web":{"user":"1000:1000","read_only":%s,"tmpfs":["/tmp"],"cap_drop":["ALL"],"security_opt":["no-new-privileges:true"],"environment":{"NODE_ENV":"production"},"volumes":[{"type":"bind","source":"%s/data","target":"/data"},{"type":"bind","source":"%s/zustand","target":"/zustand"}]}}}' "$ro" "$CENTRIC_VERZ" "$CENTRIC_VERZ" ;;
+      stop) f stop_fehler && exit 1; echo exited >"$c/status" ;;
+      start) f start_fehler && exit 1; echo running >"$c/status"; echo healthy >"$c/health" ;;
+      up)
+        cat "$z/bilder/$tag/id" >"$c/image"; echo running >"$c/status"; echo healthy >"$c/health"
+        if neu; then
+          echo neu >"$CENTRIC_VERZ/zustand/vom-neuen-bild"; echo neu >"$CENTRIC_VERZ/data/vom-neuen-bild"
+          f up_fehler_neu && exit 1
+          f unhealthy_neu && echo unhealthy >"$c/health"
+          f signal_neu && kill -TERM "$PPID"
+        else
+          f rueckweg_unhealthy && echo unhealthy >"$c/health"
+        fi ;;
+    esac ;;
+esac
+exit 0
+`;
+
+const CURL = `#!/usr/bin/env bash
+z="$STUB_DIR"; url="\${@: -1}"
+neu() { [[ "$(cat "$z/web/image")" == "${ID_NEU}" ]]; }
+if [[ "$url" == */gesund ]]; then
+  neu && [[ -f "$z/gesund_neu" ]] && { printf '{"status":"warnung"}'; exit 0; }
+  [[ -f "$z/gesund_immer" ]] && exit 7
+  printf '{"status":"ok"}'
+else
+  neu && [[ -f "$z/seite_neu" ]] && { printf 502; exit 0; }
+  printf 200
+fi
+`;
+
+let t, verz, stub, heim, env, archiv, summe, konfig;
+
+const schreibe = (datei, inhalt, mode) => { mkdirSync(path.dirname(datei), { recursive: true }); writeFileSync(datei, inhalt, mode ? { mode } : undefined); };
+const lies = (datei) => readFileSync(datei, "utf8");
+const fehlerfall = (name, inhalt = "") => schreibe(path.join(stub, name), inhalt);
+const aufrufe = () => (existsSync(path.join(stub, "aufrufe.log")) ? lies(path.join(stub, "aufrufe.log")) : "");
+const override = () => lies(path.join(verz, "compose.override.yml"));
+const laeuft = () => ({ bild: lies(path.join(stub, "web/image")).trim(), status: lies(path.join(stub, "web/status")).trim() });
+const protokolldatei = () => readdirSync(verz).find((n) => n.startsWith("deploy-protokoll-"));
+
+/* Alle Dateien unter einem Verzeichnis mit Inhaltssumme und Änderungszeit. */
+function abbild(wurzel, aus = []) {
+  const e = {};
+  const gehe = (d) => {
+    for (const n of readdirSync(d)) {
+      const x = path.join(d, n);
+      if (aus.includes(n)) continue;
+      const s = statSync(x);
+      if (s.isDirectory()) { e[x + "/"] = ""; gehe(x); }
+      else e[x] = `${s.mtimeMs}:${createHash("sha256").update(readFileSync(x)).digest("hex")}`;
+    }
+  };
+  gehe(wurzel);
+  return e;
+}
+
+function lauf(modus = "--ausfuehren", extra = {}) {
+  const r = spawnSync("bash", [VPS, COMMIT, summe, ...(modus ? [modus] : [])], { env: { ...env, ...extra }, encoding: "utf8", timeout: 60_000 });
+  return { code: r.status, aus: r.stdout + r.stderr };
+}
+
+beforeEach(() => {
+  t = mkdtempSync(path.join(tmpdir(), "w226-"));
+  verz = path.join(t, "app"); stub = path.join(t, "stub"); heim = path.join(t, "heim");
+  schreibe(path.join(verz, "compose.yml"), "services: {}\n");
+  schreibe(path.join(verz, "compose.override.yml"), `services:\n  centric-dp-web:\n    image: ${ALT}\n`);
+  schreibe(path.join(verz, ".env"), "CENTRIC_PFEFFER=GEHEIMWERT-pfeffer\nCENTRIC_VERTRAUTE_PROXYS=10.0.0.2\n", 0o600);
+  schreibe(path.join(verz, "data/centric/a.json"), "{}");
+  schreibe(path.join(verz, "zustand/epoche.json"), "1");
+  schreibe(path.join(stub, "web/image"), ID_ALT);
+  schreibe(path.join(stub, "web/status"), "running");
+  schreibe(path.join(stub, "web/health"), "healthy");
+  schreibe(path.join(stub, "bilder/aaaaaaaa/id"), ID_ALT);
+  schreibe(path.join(stub, "bilder/aaaaaaaa/label"), "a".repeat(40));
+  schreibe(path.join(t, "bin/docker"), DOCKER, 0o755);
+  schreibe(path.join(t, "bin/curl"), CURL, 0o755);
+  konfig = path.join(heim, ".config/centric-sicherung/env");
+  schreibe(konfig, `CENTRIC_PROD_IMAGE=${ID_ALT}\n`, 0o600);
+  schreibe(path.join(heim, "centric-sicherung/sicherung-ausser-haus.sh"),
+    `echo "sicherung $(cat "$1")" >>"$STUB_DIR/aufrufe.log"\n[ -f "$STUB_DIR/sicherung_fehler" ] && exit 1\ngrep -q ${ID_NEU} "$1" && [ -f "$STUB_DIR/sicherung_danach_fehler" ] && exit 1\nexit 0\n`);
+  schreibe(path.join(heim, "centric-sicherung/wiederherstellung-probe.sh"),
+    `echo probe >>"$STUB_DIR/aufrufe.log"\n[ -f "$STUB_DIR/wiederherstellung_fehler" ] && exit 1\nexit 0\n`);
+  schreibe(path.join(t, "quelle/Dockerfile"), "FROM node:22-alpine@sha256:abc AS bauen\n");
+  archiv = path.join(t, "quelle.tar");
+  execFileSync("tar", ["-cf", archiv, "-C", path.join(t, "quelle"), "Dockerfile"]);
+  summe = createHash("sha256").update(readFileSync(archiv)).digest("hex");
+  env = {
+    PATH: `${path.join(t, "bin")}:${process.env.PATH}`, HOME: heim, STUB_DIR: stub, CENTRIC_VERZ: verz, CENTRIC_QUELLARCHIV: archiv,
+    CENTRIC_PROBE_RUHE: "0", CENTRIC_TAKT: "0.05", CENTRIC_MINDEST_FREI: "1", CENTRIC_NACHBEOBACHTUNG: "0",
+  };
+});
+afterEach(() => rmSync(t, { recursive: true, force: true }));
+
+/* Produktion unverändert: alter Verweis, altes Bild läuft, nie ein `up`. */
+function unveraendert() {
+  expect(override()).toContain(`image: ${ALT}`);
+  expect(laeuft()).toEqual({ bild: ID_ALT, status: "running" });
+  expect(aufrufe()).not.toMatch(/compose .* up /);
+}
+function ohneReste() {
+  expect(readdirSync(heim).filter((n) => n.startsWith("deploy-arbeit"))).toEqual([]);
+}
+
+describe.skipIf(!LINUX)("vps-deploy.sh: Trockenlauf", () => {
+  it.each([["ohne Schalter", ""], ["--trocken", "--trocken"]])("ändert nichts (%s)", (_n, modus) => {
+    const vorher = abbild(t, ["aufrufe.log"]);
+    const r = lauf(modus);
+    expect(r.aus).toContain("TROCKENLAUF");
+    expect(r.code).toBe(0);
+    expect(abbild(t, ["aufrufe.log"])).toEqual(vorher);
+    expect(aufrufe()).not.toMatch(/docker (build|run|stop|rm|exec)|compose .* (up|stop|start) |^sicherung/m);
+  });
+});
+
+describe.skipIf(!LINUX)("vps-deploy.sh: Erfolg", () => {
+  it("hält die Reihenfolge ein, stellt um und protokolliert ohne Werte", () => {
+    const r = lauf();
+    expect(r.aus).toContain("Ausgeliefert");
+    expect(r.code).toBe(0);
+    const a = aufrufe();
+    const stellen = [/docker build /, /run -d --name centric-probe-neu/, /run -d --name centric-probe-rueck/, /^sicherung /m,
+      /compose .* stop /, /compose .* up -d --pull never --force-recreate/].map((m) => a.search(m));
+    expect(stellen.every((s) => s >= 0)).toBe(true);
+    expect([...stellen].sort((x, y) => x - y)).toEqual(stellen);
+    expect(override()).toContain(`image: ${NEU}`);
+    expect(laeuft().bild).toBe(ID_NEU);
+    expect(lies(konfig)).toContain(`CENTRIC_PROD_IMAGE=${ID_NEU}`);
+    const satz = readdirSync(verz).find((n) => n.startsWith(".vor-"));
+    expect(statSync(path.join(verz, satz)).mode & 0o777).toBe(0o700);
+    expect(lies(path.join(verz, satz, "compose.override.yml"))).toContain(ALT);
+    const p = lies(path.join(verz, protokolldatei()));
+    expect(p).toContain("Registry-Digest: keiner");
+    expect(p + r.aus).not.toContain("GEHEIMWERT");
+    ohneReste();
+  });
+});
+
+describe.skipIf(!LINUX)("vps-deploy.sh: Abbruch vor dem Wechsel", () => {
+  const faelle = [
+    ["falsche Archivsumme", () => { summe = "0".repeat(64); }],
+    ["leerer Pfeffer", () => schreibe(path.join(verz, ".env"), "CENTRIC_VERTRAUTE_PROXYS=x\n")],
+    ["zwei image-Zeilen", () => schreibe(path.join(verz, "compose.override.yml"), `    image: ${ALT}\n    image: ${ALT}\n`)],
+    ["altes Bild fehlt", () => rmSync(path.join(stub, "bilder/aaaaaaaa"), { recursive: true })],
+    ["Dienst nicht healthy", () => schreibe(path.join(stub, "web/health"), "unhealthy")],
+    ["schon vorher nicht erreichbar", () => fehlerfall("gesund_immer")],
+    ["Sicherungskonfig zeigt auf anderes Bild", () => schreibe(konfig, "CENTRIC_PROD_IMAGE=sha256:xx\n")],
+    ["Sicherungsskript fehlt", () => rmSync(path.join(heim, "centric-sicherung/wiederherstellung-probe.sh"))],
+    ["Bau scheitert", () => fehlerfall("build_fehler")],
+    ["Revision-Label falsch", () => fehlerfall("label_falsch")],
+    ["Tag mit fremder Revision vorhanden", () => { schreibe(path.join(stub, "bilder/cccccccc/id"), ID_NEU); schreibe(path.join(stub, "bilder/cccccccc/label"), "x"); }],
+    ["Probe neu: Start", () => fehlerfall("run_fehler_neu")],
+    ["Probe neu: Smoke", () => fehlerfall("smoke_neu")],
+    ["Probe neu: Bestand unlesbar", () => fehlerfall("lesen_neu")],
+    ["Probe neu: Fehler im Log", () => fehlerfall("probe_log_neu")],
+    ["Probe neu: Exitcode", () => fehlerfall("exit_neu")],
+    ["Probe alt (Rückweg) unlesbar", () => fehlerfall("lesen_rueck")],
+    ["Sicherung scheitert", () => fehlerfall("sicherung_fehler")],
+    ["Wiederherstellungsprobe scheitert", () => fehlerfall("wiederherstellung_fehler")],
+  ];
+  it.each(faelle)("%s: Exit 4, Dienst unberührt", (name, stelle) => {
+    stelle();
+    const vorher = override();
+    const r = lauf();
+    expect(r.code, r.aus).toBe(4);
+    expect(override()).toBe(vorher);
+    expect(laeuft().bild).toBe(ID_ALT);
+    expect(aufrufe()).not.toMatch(/compose .* (up|stop) /);
+    expect(r.aus).not.toContain("GEHEIMWERT");
+    ohneReste();
+  });
+
+  it("nur eine Auslieferung zugleich", () => {
+    const r = spawnSync("flock", [path.join(verz, ".deploy.lock"), "bash", VPS, COMMIT, summe, "--ausfuehren"], { env, encoding: "utf8" });
+    expect(r.status).toBe(4);
+    expect(aufrufe()).toBe("");
+  });
+
+  it.each([["compose stop scheitert", "stop_fehler"], ["Härtung der neuen Konfiguration", "haertung_config_neu"]])(
+    "nach dem Anhalten (%s): alter Stand läuft wieder, kein up", (_n, fall) => {
+      fehlerfall(fall);
+      const r = lauf();
+      expect(r.code, r.aus).toBe(4);
+      unveraendert();
+    });
+
+  it("alter Stand startet nicht wieder: Exit 8", () => {
+    fehlerfall("haertung_config_neu"); fehlerfall("start_fehler");
+    expect(lauf().code).toBe(8);
+  });
+});
+
+describe.skipIf(!LINUX)("vps-deploy.sh: automatischer Rückweg", () => {
+  const faelle = [
+    ["compose up scheitert", "up_fehler_neu"],
+    ["nicht healthy", "unhealthy_neu"],
+    ["falsche Bild-ID", "id_falsch_neu"],
+    ["Härtung im Container", "haertung_container_neu"],
+    ["Smoke", "smoke_neu_web"],
+    ["/gesund nicht ok", "gesund_neu"],
+    ["Startseite 502", "seite_neu"],
+    ["Fehler im Log", "logs_neu", "Error: GEHEIMWERT-aus-dem-Log\n"],
+    ["X-Forwarded-For-Warnung", "logs_neu", "WARNUNG: Anfrage mit X-Forwarded-For ohne Liste\n"],
+    ["Log nicht lesbar", "logs_kaputt_neu"],
+    ["Neustarts", "restarts_neu"],
+    ["Abbruchsignal während des Wechsels", "signal_neu"],
+  ];
+  it.each(faelle)("%s: zurück auf das alte Bild, zustand/ und data/ bleiben", (name, fall, inhalt) => {
+    if (fall === "smoke_neu_web") {
+      /* Smoke nur im laufenden Dienst scheitern lassen, nicht schon in der Probe. */
+      schreibe(path.join(t, "bin/docker"), DOCKER.replace("neu && f smoke_neu && exit 1", "neu && f smoke_neu_web && exit 1"), 0o755);
+    }
+    fehlerfall(fall, inhalt);
+    const r = lauf();
+    expect(r.code, r.aus).toBe(1);
+    expect(r.aus).toContain("Rückweg erreicht");
+    expect(override()).toContain(`image: ${ALT}`);
+    expect(laeuft()).toEqual({ bild: ID_ALT, status: "running" });
+    expect(lies(path.join(verz, "zustand/vom-neuen-bild"))).toBe("neu\n");
+    expect(lies(path.join(verz, "data/vom-neuen-bild"))).toBe("neu\n");
+    expect(lies(konfig)).toContain(`CENTRIC_PROD_IMAGE=${ID_ALT}`);
+    expect(lies(path.join(verz, protokolldatei()))).toContain("FEHLGESCHLAGEN");
+    expect(lies(path.join(verz, protokolldatei())) + r.aus).not.toContain("GEHEIMWERT");
+    ohneReste();
+  });
+
+  it("Rückweg selbst nicht healthy: R0 und Exit 8", () => {
+    fehlerfall("unhealthy_neu"); fehlerfall("rueckweg_unhealthy");
+    const r = lauf();
+    expect(r.code, r.aus).toBe(8);
+    expect(r.aus).toContain("R0");
+    expect(laeuft().status).toBe("exited");
+  });
+
+  it("Sicherung nach dem Wechsel scheitert: Bild bleibt, Exit 3", () => {
+    fehlerfall("sicherung_danach_fehler");
+    const r = lauf();
+    expect(r.code, r.aus).toBe(3);
+    expect(laeuft().bild).toBe(ID_NEU);
+  });
+
+  it("kein Skript kopiert je nach zustand/ oder data/ zurück", () => {
+    const quelle = lies(VPS);
+    const schreibend = quelle.split("\n").filter((z) => /^\s*[^#]*\b(cp|mv|rsync|tar -x)/.test(z));
+    expect(schreibend.length).toBeGreaterThan(0);
+    for (const z of schreibend) expect(z).not.toMatch(/\$V\/(zustand|data)|(zustand|data)"?\s*($|\|\||&&)/);
+  });
+});
+
+describe.skipIf(!LINUX)("koordinator.sh mit ssh-Attrappe", () => {
+  let repo, sha, fern;
+  const git = (...a) => execFileSync("git", ["-C", repo, "-c", "user.name=T", "-c", "user.email=t@example.invalid", ...a], { encoding: "utf8" }).trim();
+  const freigeben = (zeilen) => {
+    schreibe(path.join(repo, "docs/acc45/ENTSCHEIDUNG-BETREIBER-2000-01-01.md"), zeilen.join("\n") + "\n");
+    git("add", "-A"); git("commit", "-qm", "freigabe"); git("push", "-q", "origin", "HEAD:zweig"); git("fetch", "-q", "origin");
+  };
+  const k = (modus, commit = sha) => {
+    const r = spawnSync("bash", [KOORD, commit, ...(modus ? [modus] : [])], {
+      env: { ...env, HOME: fern, CENTRIC_REPO: repo, CENTRIC_ZWEIG: "origin/zweig", CENTRIC_DEPLOY_ZIEL: "attrappe" }, encoding: "utf8", timeout: 60_000 });
+    return { code: r.status, aus: r.stdout + r.stderr };
+  };
+
+  beforeEach(() => {
+    repo = path.join(t, "repo"); fern = path.join(t, "fern");
+    mkdirSync(fern, { recursive: true });
+    execFileSync("git", ["init", "-q", "--bare", path.join(t, "origin.git")]);
+    execFileSync("git", ["init", "-q", repo]);
+    git("remote", "add", "origin", path.join(t, "origin.git"));
+    schreibe(path.join(repo, "deploy/autonom/vps-deploy.sh"),
+      `echo "vps $3" >>"$STUB_DIR/aufrufe.log"\n[ "$3" = --ausfuehren ] && [ -f "$STUB_DIR/vps_code" ] && exit "$(cat "$STUB_DIR/vps_code")"\n[ "$3" = --trocken ] && [ -f "$STUB_DIR/vps_trocken_fehler" ] && exit 4\nexit 0\n`);
+    git("add", "-A"); git("commit", "-qm", "stand"); git("push", "-q", "origin", "HEAD:zweig"); git("fetch", "-q", "origin");
+    sha = git("rev-parse", "HEAD");
+    schreibe(path.join(t, "bin/ssh"), `#!/usr/bin/env bash\necho "ssh" >>"$STUB_DIR/aufrufe.log"\n[ -f "$STUB_DIR/ssh_fehler" ] && exit 255\nexec bash -c "\${@: -1}"\n`, 0o755);
+  });
+
+  it("Trockenlauf ist Vorgabe: kein ssh, kein fetch, keine Datei", () => {
+    const vorher = abbild(t);
+    const r = k("");
+    expect(r.code, r.aus).toBe(0);
+    expect(r.aus).toContain("TROCKENLAUF");
+    expect(abbild(t)).toEqual(vorher);
+  });
+
+  it.each([
+    ["ohne Freigabe", () => []],
+    ["abgelaufen", () => [`DEPLOY-FREIGABE: ${sha} bis=2000-01-01`]],
+    ["widerrufen", () => [`DEPLOY-FREIGABE: ${sha} bis=2999-01-01`, `DEPLOY-FREIGABE-WIDERRUF: ${sha}`]],
+    ["für anderen Commit", () => [`DEPLOY-FREIGABE: ${COMMIT} bis=2999-01-01`]],
+    ["Zeile mit Zusatz", () => [`DEPLOY-FREIGABE: ${sha} bis=2999-01-01 vielleicht`]],
+  ])("--ausfuehren %s: abgelehnt, kein ssh", (_n, zeilen) => {
+    if (zeilen().length) freigeben(zeilen());
+    expect(k("--ausfuehren").code).toBe(4);
+    expect(aufrufe()).toBe("");
+  });
+
+  it("Commit nicht auf dem Zweig oder Zweigname statt Commit: abgelehnt", () => {
+    schreibe(path.join(repo, "neu.txt"), "x"); git("add", "-A"); git("commit", "-qm", "nur lokal");
+    expect(k("--ausfuehren", git("rev-parse", "HEAD")).code).toBe(4);
+    expect(k("--ausfuehren", "main").code).toBe(2);
+    expect(aufrufe()).toBe("");
+  });
+
+  it("mit Freigabe: überträgt, Trockenlauf, dann Ausführung", () => {
+    freigeben([`DEPLOY-FREIGABE: ${sha} bis=2999-01-01`]);
+    const r = k("--ausfuehren");
+    expect(r.code, r.aus).toBe(0);
+    expect(aufrufe().split("\n").filter((z) => z.startsWith("vps"))).toEqual(["vps --trocken", "vps --ausfuehren"]);
+    expect(readdirSync(fern).filter((n) => n.startsWith(`build-${sha.slice(0, 8)}.`))).toHaveLength(1);
+  });
+
+  it("--pruefen führt nie aus", () => {
+    expect(k("--pruefen").code).toBe(0);
+    expect(aufrufe()).not.toContain("vps --ausfuehren");
+  });
+
+  it.each([
+    ["ssh nicht erreichbar", "ssh_fehler", "", 4],
+    ["Trockenlauf auf dem VPS scheitert", "vps_trocken_fehler", "", 4],
+    ["Rückweg gemeldet", "vps_code", "1", 1],
+    ["Verbindung während der Ausführung verloren", "vps_code", "255", 8],
+  ])("%s", (_n, fall, inhalt, code) => {
+    freigeben([`DEPLOY-FREIGABE: ${sha} bis=2999-01-01`]);
+    fehlerfall(fall, inhalt);
+    const r = k("--ausfuehren");
+    expect(r.code, r.aus).toBe(code);
+    if (code === 4) expect(aufrufe()).not.toContain("vps --ausfuehren");
+  });
+});
+
+describe.skipIf(!LINUX)("bestand-lesen.mjs gegen die echte Ablage", () => {
+  it("liefert genau eine Ergebniszeile mit Zahlen", () => {
+    const daten = path.join(t, "ablage");
+    const umgebung = { ...process.env, CENTRIC_DATEN: daten, CENTRIC_ABLAGE: "dateien" };
+    execFileSync("node", ["--input-type=module", "-e",
+      `const {getStore}=await import(process.cwd()+"/server/lib/ablage.mjs");await getStore({name:"centric"}).setJSON("raum:a",{x:1});`], { cwd: WURZEL, env: umgebung });
+    const aus = execFileSync("node", ["--input-type=module", "-"], { cwd: WURZEL, env: umgebung, input: lies(path.join(WURZEL, "deploy/autonom/bestand-lesen.mjs")), encoding: "utf8" });
+    expect(aus.split("\n").filter((z) => z.startsWith("LESBAR"))).toEqual(["LESBAR 1 0"]);
+  });
+});

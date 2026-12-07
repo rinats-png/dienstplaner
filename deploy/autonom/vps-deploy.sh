@@ -28,6 +28,8 @@
 #    CENTRIC_OEFFENTLICH, VITE_ANWENDUNG_URL, VITE_KONTAKT_MAIL, CENTRIC_WARTEZEIT (150, >= 90),
 #    CENTRIC_PROBE_WARTEZEIT (120, >= 90), CENTRIC_PROBE_RUHE (20), CENTRIC_TAKT (2)
 # =====================================================================
+# „a && b || abbruch“ ist hier gewollt (abbruch endet immer); Trap-Funktionen gelten shellcheck als unerreichbar.
+# shellcheck disable=SC2015,SC2317
 set -uo pipefail
 umask 077
 
@@ -122,6 +124,9 @@ dienst_pruefen() {
 
 override_zuruecksetzen() { cat "$V/compose.override.yml" >"$CENTRIC_VERZ/compose.override.yml"; }
 
+# Ende aus alt_starten/rueckweg: räumt selbst auf, weil der EXIT-Trap dort schon abgearbeitet sein kann.
+ende() { [[ -z "$ARBEIT" ]] || rm -rf -- "$ARBEIT"; exit "$1"; }
+
 # Nach dem Anhalten, aber vor dem Start des neuen Bilds: alten Container wieder starten.
 alt_starten() {
   PHASE="fertig"
@@ -131,11 +136,11 @@ alt_starten() {
   if compose start "$CENTRIC_DIENST" >>"$LAUFLOG" 2>&1 && warten_healthy && [[ "$(dienst_wert '{{.Image}}')" == "$ALTID" ]]; then
     sag "ABBRUCH: alter Stand läuft wieder"
     protokoll "abgebrochen vor wechsel commit=$COMMIT: $*"
-    exit 4
+    ende 4
   fi
   sag "ALTER STAND STARTET NICHT — sofort von Hand nachsehen"
   protokoll "abgebrochen vor wechsel commit=$COMMIT: $*; alter stand NICHT gesund"
-  exit 8
+  ende 8
 }
 
 rueckweg() {
@@ -148,24 +153,26 @@ rueckweg() {
     if dienst_pruefen "$ALTID"; then
       sag "Rückweg erreicht: $ALT läuft und besteht alle Nachprüfungen"
       protokoll "rueckweg erfolgreich nach=$ALT bild-id=$ALTID"
-      exit 1
+      ende 1
     fi
     sag "Rückweg: Nachprüfung auffällig: $GRUND"
     # Läuft das alte Bild gesund und gehärtet, bleibt es an (etwa Störung außerhalb des Dienstes).
     if warten_healthy && [[ "$(dienst_wert '{{.Image}}')" == "$ALTID" ]] && "$HAERTUNG" container >>"$LAUFLOG" 2>&1; then
       sag "$ALT läuft healthy — SOFORT von Hand nachsehen"
       protokoll "rueckweg unvollstaendig: $GRUND"
-      exit 8
+      ende 8
     fi
   fi
   sag "RÜCKWEG NICHT SICHER — R0 (abschalten.sh)"
   if "$ABSCHALTEN" >>"$LAUFLOG" 2>&1; then protokoll "rueckweg gescheitert, R0 erreicht"; else protokoll "rueckweg gescheitert, R0 NICHT sicher erreicht"; fi
-  exit 8
+  ende 8
 }
 
 am_ende() {
   local code=$? p
   trap - EXIT
+  # Ein Signal kann mitten in einer umgeleiteten Funktion eintreffen: zurück auf die Ausgaben des Aufrufs.
+  exec 1>&7 2>&8
   trap '' INT TERM
   for p in "${PROBEN[@]+"${PROBEN[@]}"}"; do docker rm -f "$p" >/dev/null 2>&1; done
   case "$PHASE" in
@@ -234,6 +241,8 @@ probe_starten() { # $1 Bild, $2 Name
   [[ "$(docker inspect -f '{{.RestartCount}}' "$2" 2>/dev/null)" == 0 ]] || abbruch "Probe $2: Neustart"
   docker exec -i "$2" node --input-type=module - <"$SMOKE" >>"$LAUFLOG" 2>&1 || abbruch "Probe $2: Smoke"
   lesbar="$(docker exec -i "$2" node --input-type=module - <"$LESEN" 2>>"$LAUFLOG")" || abbruch "Probe $2: Bestand nicht prüfbar"
+  # Die Ablage meldet sich selbst auf stdout: nur die Ergebniszeile zählt.
+  lesbar="$(grep -x 'LESBAR [0-9]* [0-9]*' <<<"$lesbar")"
   [[ "$lesbar" =~ ^LESBAR\ ([1-9][0-9]*)\ 0$ ]] || abbruch "Probe $2: Bestand nicht vollständig lesbar"
   n="$(logtreffer "$2")" || abbruch "Probe $2: Log nicht lesbar"
   [[ "$n" == 0 ]] || abbruch "Probe $2: $n auffällige Logzeilen"
@@ -259,6 +268,7 @@ fi
 
 exec 9>"$CENTRIC_VERZ/.deploy.lock" || { fehler "Sperrdatei nicht anlegbar"; exit 4; }
 flock -n 9 || { fehler "Eine andere Auslieferung läuft — nichts verändert."; exit 4; }
+exec 7>&1 8>&2
 trap '' HUP PIPE
 trap 'exit 143' INT TERM
 trap am_ende EXIT
@@ -281,7 +291,8 @@ if [[ -n "$vorhanden" ]]; then
   [[ "$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$NEU" 2>/dev/null)" == "$COMMIT" ]] ||
     abbruch "$NEU gibt es schon mit anderer Revision"
 fi
-mkdir "$ARBEIT/quelle" && tar -xf "$ARCHIV" -C "$ARBEIT/quelle" || abbruch "Quellarchiv nicht entpackbar"
+# umask 022: COPY übernimmt die Dateirechte ins Bild; mit 077 könnte der Benutzer node den Code nicht lesen.
+(umask 022 && mkdir "$ARBEIT/quelle" && tar -xf "$ARCHIV" -C "$ARBEIT/quelle") || abbruch "Quellarchiv nicht entpackbar"
 docker build --label "org.opencontainers.image.revision=$COMMIT" --build-arg "VITE_ANWENDUNG_URL=$URL_ARG" \
   --build-arg "VITE_KONTAKT_MAIL=$MAIL_ARG" -t "$NEU" "$ARBEIT/quelle" >>"$LAUFLOG" 2>&1 || abbruch "Bau scheitert"
 NEUID="$(bild_id "$NEU")"
