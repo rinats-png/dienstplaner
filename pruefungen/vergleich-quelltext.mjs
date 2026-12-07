@@ -58,9 +58,34 @@ export function ansichtenLesen(wurzel) {
   });
 }
 
+/* --------------------------------------------------------------------------
+   W219 (N-14): zweiter Rollensatz für die ADDITIVE Basis basis/vergleich-n14-2026-12-07.json
+   (`pruefungen/vergleich.mjs --satz=n14`). Er ergänzt die Rollen, die die Basis aus F33 nicht erfasst. Die Personen
+   und die Einheit werden wie im serverseitigen Orakel (w216-orakel.test.js) aus dem Beispielbetrieb gewählt: erste
+   aktive Person der Rolle, Einheit = einheiten[1]. Die Mitarbeitervertretung ist technisch die Rolle `betriebsrat`.
+   -------------------------------------------------------------------------- */
+export const ROLLENSATZ_N14 = Object.freeze([
+  Object.freeze({ name: "planung", rolle: "planer", mitPerson: true, mitEinheit: false }),
+  Object.freeze({ name: "schichtverantwortung", rolle: "subplaner", mitPerson: true, mitEinheit: false }),
+  Object.freeze({ name: "betriebsrat-person", rolle: "betriebsrat", mitPerson: true, mitEinheit: true }),
+  Object.freeze({ name: "mav-einheit", rolle: "betriebsrat", mitPerson: false, mitEinheit: true }),
+]);
+
+/** Rumpfangaben für POST /einrichten je Rolle des Satzes; `gruppe` ist die Einheit, die die Anmeldung übernimmt. */
+export function n14Zugaenge(betrieb) {
+  const einheit = ((betrieb && betrieb.einheiten) || [])[1];
+  return ROLLENSATZ_N14.map(({ name, rolle, mitPerson, mitEinheit }) => {
+    const p = mitPerson ? betrieb.personen.find((x) => x.rolle === rolle && x.status === "aktiv") : null;
+    if (mitPerson && !p) throw new Error(`Im Beispielbetrieb gibt es keine aktive Person der Rolle ${rolle}.`);
+    if (mitEinheit && !einheit) throw new Error("Im Beispielbetrieb gibt es keine zweite Einheit.");
+    return { name, rolle, person: p ? p.id : null, gruppe: mitEinheit ? einheit.id : null };
+  });
+}
+
 /** Ansichten, die in der Basis erfasst sind, im Quelltext aber fehlen (je Rolle). Detailblätter („a›b“) zählen nicht. */
 export function fehltGegenBasis(ans, basis) {
-  const ziele = { leitung: ans.kunde, betriebsrat: ans.kunde, mitarbeiter: ans.tabs, betreiber: ans.betreiber };
+  const ziele = { leitung: ans.kunde, betriebsrat: ans.kunde, mitarbeiter: ans.tabs, betreiber: ans.betreiber,
+    ...Object.fromEntries(ROLLENSATZ_N14.map((r) => [r.name, ans.kunde])) };
   const fehlt = [];
   for (const [rolle, r] of Object.entries((basis && basis.rollen) || {})) {
     const da = new Set((ziele[rolle] || []).map(([id]) => id));
