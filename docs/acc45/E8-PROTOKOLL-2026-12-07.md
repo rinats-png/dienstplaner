@@ -28,3 +28,12 @@ Rückweg: in `compose.override.yml` wieder `centric-dp:5a1dca7b`, Container neu 
 
 ## Offen
 Teil 4 Schlüsselverwahrung (ausgenommen); Integration `w224/e8-testdatum`; Klartextdateien `zugaenge-2026-09-14.txt(.save)` im App-Verzeichnis (Inhalt nicht gelesen, Rechte 600); `.env.vor-20261207T060752Z` nach Abschluss entfernen; Verwalterschlüssel hat 365 statt 90 Tage Laufzeit (vor dem Wechsel ausgestellt); Kalendereintrag 16.11.2027.
+
+## Betreiberentscheidung nach dem Wechsel (07.12.)
+- `90c04c40` bleibt produktiv, kein Rückweg. Abweichung von Bedingung 7 gilt **ausschließlich** für den nachweislich vorbestehenden Befund Demozuordnung. E-8 bleibt bis zur vollständigen Abnahme offen.
+- Mandantentrennung: positionsabhängige Betriebsbindung ist ein eigener sicherheitsrelevanter Architekturfehler (hohe Priorität): Bindung an unveränderliche Betriebskennungen, alle Zuordnungswege, die vier echten Zugänge ohne Kennung, Hinzufügen/Löschen/Sortieren/Wiederherstellen, mehrdeutig = fail-closed, Regressionstests, unabhängiges Opus-Review. Reversible Deaktivierung der Demozugänge prüfen; echte Kundenzugänge nicht eigenmächtig ändern.
+- `zugaenge-2026-09-14.txt(.save)`: Entfernen erlaubt nach Prüfung von Funktion, Abhängigkeiten, Aufbewahrungspflichten; weitere Dateien/Kopien/ungeschützte Sicherungen suchen; keine Geheimnisse ausgeben.
+- Verwalterschlüssel 365 statt 90 Tage: dokumentieren, Korrektur vorbereiten, nicht eigenmächtig sperren.
+- Modulprüfung führt der Betreiber durch; danach Testkorrektur (Bedingung 9) integrieren. Teil 4 bleibt offen.
+- Abschluss E-8 erst nach vollständiger Abnahme **und** Nachweis der künftigen autonomen Deploymentfähigkeit.
+- Bei Hinweis auf mandantenübergreifende Zugriffe auf echte Daten: sofort anhalten, Wege absichern, berichten.
