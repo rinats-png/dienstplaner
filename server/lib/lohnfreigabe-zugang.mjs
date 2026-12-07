@@ -39,6 +39,8 @@ import { rollenZweifaktorId } from "./betreiber-zweifaktor.mjs";
 import { zweifaktorStand } from "./zweifaktor.mjs";
 import { widerrufeSetzen, widerrufPruefwert, MINDESTALTER_TAGE } from "./lohnfreigabe-person.mjs";
 import { servermitteilung } from "./mitteilungen.mjs";
+import { codeBindung } from "./erstbefuellung.mjs";
+import { bestandLesenStreng } from "./bestand.mjs";
 
 /** Wie arbeitssitzung.mjs HERKUNFT_KONTO (dort mit schweren Abhängigkeiten; hier nur der Wert). */
 const HERKUNFT_KONTO = "account";
@@ -62,6 +64,22 @@ export function zugangKennung(z) {
 const faktorIdVon = (z) => (z.art === "konto" ? kontoFaktorId(z.roh) : rollenZweifaktorId(z.roh));
 const zeit = (x) => (typeof x === "string" && Number.isFinite(Date.parse(x)) ? Date.parse(x) : null);
 
+const spaetereZeit = (a, b) => { const x = zeit(a), y = zeit(b); return x === null || y === null ? null : Math.max(x, y); };
+
+/* W245: Zu welchem Betrieb ein Code gehört, entscheidet dieselbe Regel wie bei der Anmeldung (erstbefuellung.mjs,
+   codeBindung) — vorher galt ein Code ohne Kennung für jeden Betrieb, und ein entwerteter Code zählte weiter.
+   Betreibercodes gehören keinem Betrieb. Ohne Bestand oder bei Lesefehler (wirft): nein. */
+async function codeGehoertZumBetrieb(store, k, wo) {
+  if (k.rolle === "betreiber") return false;
+  const g = await bestandLesenStreng(store, wo.raum);
+  const liste = g && g.bestand && Array.isArray(g.bestand.mandanten) ? g.bestand.mandanten : [];
+  if (!liste.length) return false;
+  const b = codeBindung(g.bestand, k);
+  if (!b.ok) return false;
+  if (wo.mandantId === undefined || wo.mandantId === null) return liste.length === 1;
+  return b.mandantId !== null && String(b.mandantId) === String(wo.mandantId);
+}
+
 /**
  * Seit wann ist der Zugang an Betrieb und Person gebunden (ms), und seit wann ist sein zweiter Faktor eingerichtet (ms)?
  * Passt der Zugang nicht zu Raum, Betrieb und Person, ist er gesperrt oder unlesbar: null. Kein aktiver Faktor: faktorMs null.
@@ -76,8 +94,10 @@ export async function zugangPruefen(store, z, wo) {
     if (z.art === "code") {
       const k = await kontoLesenStreng(store, z.roh);
       if (k && k.bestand === wo.raum && String(k.person) === String(wo.person) && k.gesperrt !== true
-        && (wo.mandantId === undefined || wo.mandantId === null || k.mandantId === undefined || String(k.mandantId) === String(wo.mandantId)))
-        gebundenMs = zeit(k.angelegt);
+        && await codeGehoertZumBetrieb(store, k, wo))
+        /* Von Hand gebunden (/einrichten/bindung, gebundenDurch): an diesen Betrieb erst seit dann. Die stille Ergänzung
+           der Kennung beim Anmelden (Ein-Betrieb-Raum, ohne gebundenDurch) ändert das Alter nicht. */
+        gebundenMs = k.gebundenDurch ? spaetereZeit(k.angelegt, k.gebunden) : zeit(k.angelegt);
     } else {
       const a = await accountLesenPerId(store, z.roh);
       const mg = a && a.status === "aktiv" ? await mitgliedschaftLesen(store, z.roh, wo.raum) : null;
