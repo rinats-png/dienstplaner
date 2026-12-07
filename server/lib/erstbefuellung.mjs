@@ -100,19 +100,19 @@ export function codeBindung(bestand, eintrag) {
     const grund = mandantPruefen(bestand, betrieb, eintrag.mandantId);
     return grund ? { ok: false, mandantId: null, grund } : { ok: true, mandantId: eintrag.mandantId };
   }
-  const einzig = ohneKennungEindeutig(bestand, betrieb);
-  if (einzig) return { ok: true, mandantId: einzig, migrieren: true };
-  return { ok: false, mandantId: null, grund: "ohne-kennung-mehrdeutig" };
+  if (!ohneKennungEindeutig(bestand, betrieb)) return { ok: false, mandantId: null, grund: "ohne-kennung-mehrdeutig" };
+  const id = liste[0] && liste[0].id;
+  if (typeof id === "string" && id) return { ok: true, mandantId: id, migrieren: true };
+  /* Der einzige Betrieb hat (noch) keine Kennung: eindeutig, aber nichts zu binden — wie bisher. */
+  return { ok: true, mandantId: null };
 }
 
-/** W225: Die Kennung, auf die ein Zugang oder eine Sitzung OHNE Kennung eindeutig zeigt — oder null. Eindeutig heißt:
-    genau ein Betrieb im Raum, die Stelle ist 0 (oder fehlt) und der Betrieb hat eine Kennung. Alles andere wäre geraten. */
+/** W225: Zeigt ein Zugang oder eine Sitzung OHNE Kennung eindeutig auf einen Betrieb? Eindeutig heißt: genau ein
+    Betrieb im Raum und die Stelle ist 0 (oder fehlt). Alles andere wäre geraten. */
 export function ohneKennungEindeutig(bestand, betrieb) {
   const liste = bestand && Array.isArray(bestand.mandanten) ? bestand.mandanten : [];
   const i = betrieb === undefined || betrieb === null ? 0 : Number(betrieb);
-  if (liste.length !== 1 || i !== 0) return null;
-  const id = liste[0] && liste[0].id;
-  return typeof id === "string" && id ? id : null;
+  return liste.length === 1 && i === 0 && !!liste[0] && typeof liste[0] === "object";
 }
 
 /** Den Betrieb für einen neuen Code bestimmen: Position gültig, Kennung
