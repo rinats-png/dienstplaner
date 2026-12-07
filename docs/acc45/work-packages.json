@@ -5,18 +5,18 @@
   "statusZaehlung": {
     "BLOCKED": 129,
     "READY": 28,
-    "IN_PROGRESS": 27,
+    "IN_PROGRESS": 26,
     "REVIEW": 18,
-    "INTEGRATED": 127,
+    "INTEGRATED": 128,
     "DONE": 3
   },
   "jeStrang": {
     "acc45": {
       "pakete": 180,
-      "offen": 88,
+      "offen": 87,
       "restPT": {
-        "min": 105.47499999999998,
-        "max": 192.29999999999995
+        "min": 105.22499999999998,
+        "max": 191.79999999999995
       }
     },
     "wp19": {
@@ -53,8 +53,8 @@
     }
   },
   "offenerAufwandPT": {
-    "min": 373.47500000000014,
-    "max": 651.2000000000003
+    "min": 373.22500000000014,
+    "max": 650.7000000000003
   },
   "kritischerPfad": {
     "summe": 54,
@@ -8458,12 +8458,12 @@
       "aufwandPT": {"min":0.5,"max":1},
       "steuerung": {"stand":"2026-12-07","rang":1,"blockade":null,"schreibbereich":["server/funktionen/daten.mjs","server/funktionen/einrichten.mjs","server/lib/arbeitssitzung.mjs","server/lib/erstbefuellung.mjs","server/lib/rechte.mjs","server/lib/stempel-segmentweise.mjs","package.json","server/lib/accounts.mjs"],"pruefung":"opus"},
       "abhaengigkeiten": [],
-      "status": "IN_PROGRESS",
+      "status": "INTEGRATED",
       "stufen": {
-        "implementiert": {"wert":true,"beleg":"fff798b9 (w225/betriebsbindung); Hotfix-Stand ed4411e2"},
-        "lokalGetestet": {"wert":false,"beleg":null},
-        "reviewt": {"wert":false,"beleg":null},
-        "integriert": {"wert":false,"beleg":null},
+        "implementiert": {"wert":true,"beleg":"12bd713b"},
+        "lokalGetestet": {"wert":true,"beleg":"Volllauf int-20261207T121324-12bd713b"},
+        "reviewt": {"wert":true,"beleg":"Opus-Review 07.12., Integration: ja"},
+        "integriert": {"wert":true,"beleg":"Merge 5b171862 auf acc45/steuerung-archiv"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
@@ -8473,11 +8473,11 @@
       "modell": "opus",
       "konfliktzonen": ["daten.mjs","rechte.mjs","package.json"],
       "pr": [],
-      "nachweis": "docs/acc45/ENTSCHEIDUNG-BETREIBER-2026-12-07.md",
+      "nachweis": "Merge 5b171862 auf acc45/steuerung-archiv",
       "akzeptanz": "Betriebsbindung: Betrieb über Kennung, kein Rückfall auf den ersten Betrieb",
       "tests": "",
       "dateien": "server/funktionen/daten.mjs, server/funktionen/einrichten.mjs, server/lib/arbeitssitzung.mjs, server/lib/erstbefuellung.mjs, server/lib/rechte.mjs, server/lib/stempel-segmentweise.mjs, package.json",
-      "notiz": "Priorität 1. Volllauf auf Hotfix af830647 rot (KIPP-4), Nacharbeit; danach unabhängiges Review und Volllauf auf dem exakten Hotfix-Stand."
+      "notiz": "Läuft produktiv als Hotfix df2b4101 (docs/acc45/W225-AUSLIEFERUNG-2026-12-07.md); Stufe produktiv erst mit DONE, offen ist die Restlücke W243."
     },
     {
       "id": "W225-LIEFERUNG",
