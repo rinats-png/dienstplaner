@@ -177,6 +177,44 @@ describe("Demoraum mit vertauschten Zugängen ohne Kennung", () => {
     expect(r.bestand.mandanten.map((m) => m.id)).toEqual(["m-lindenhof"]);
   });
 
+  it("Umbindung: doppelte Kennung, fremde Person, abweichende Rolle, Kundenraum — nichts gebunden (Auflagen 2 und 5)", async () => {
+    const bind = (raum, zuordnung) => anfrage(einrichten, "/einrichten/bindung", { token: ADMIN, rumpf: { bestand: raum, zuordnung } });
+    /* Doppelte Kennung im Raum: weder passend noch abweichend. */
+    const RD = "demo-w225-doppelt";
+    const w = await bestandSchreiben(laden(), RD, { version: 9, mandanten: [betrieb("x"), betrieb("x"), betrieb("y")] }, { durch: "Pruefung" });
+    expect(w.ok, JSON.stringify(w)).toBe(true);
+    {
+      const hd = await altcode("DEMO-DOPP-0003", RD, "leitung", 0, { demo: true, id: "ddopp" });
+      for (const abweichend of [false, true]) {
+        const r = await bind(RD, [{ kennung: hd.slice(-8), mandantId: "x", abweichend }]);
+        expect(r.ergebnis[0]).toMatchObject({ gebunden: false, grund: "Kennung im Raum nicht eindeutig" });
+      }
+      expect((await kontoLesen(laden(), hd)).mandantId).toBeUndefined();
+    }
+    /* Person und Rolle im Zielbetrieb. */
+    const RP = "demo-w225-person";
+    const pers = (id, rolle) => ({ id, vorname: "P", nachname: id, rolle, bereich: "ALLE", status: "aktiv", eintritt: "2020-01-01",
+      austritt: null, qualifikationen: [], zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }] });
+    await bestandSchreiben(laden(), RP, { version: 9, mandanten: [
+      { ...betrieb("p1"), personen: [pers("a", "planer")] }, { ...betrieb("p2"), personen: [pers("a", "mitarbeiter"), pers("b", "planer")] }] },
+    { durch: "Pruefung" });
+    const ha = await altcode("DEMO-PERS-000A", RP, "planer", 0, { demo: true, id: "dpa", person: "a" });
+    const hc = await altcode("DEMO-PERS-000C", RP, "planer", 0, { demo: true, id: "dpc", person: "c" });
+    const r = await bind(RP, [{ kennung: ha.slice(-8), mandantId: "p2", abweichend: true }, { kennung: hc.slice(-8), mandantId: "p2", abweichend: true }]);
+    expect(r.ergebnis.map((e) => [e.gebunden, e.grund])).toEqual([[false, "Rolle der Person im Zielbetrieb weicht ab"], [false, "Person im Zielbetrieb nicht aktiv"]]);
+    /* Kundenraum (kein Demo, mit Leitung): Umbindung gesperrt wie das Anlegen neuer Zugänge. */
+    const RK = "w225-kunde";
+    await bestandSchreiben(laden(), RK, { version: 9, mandanten: [{ ...betrieb("k1"), personen: [pers("l", "leitung")] },
+      { ...betrieb("k2"), personen: [pers("l", "leitung")] }] }, { durch: "Pruefung" });
+    const hk = await altcode("W225-KUND-0001", RK, "leitung", 0, { person: "l" });
+    const rk = await bind(RK, [{ kennung: hk.slice(-8), mandantId: "k2", abweichend: true }]);
+    expect(rk.ergebnis[0].gebunden).toBe(false);
+    expect((await kontoLesen(laden(), hk)).mandantId).toBeUndefined();
+    /* Ohne Umbindung (Position passt) geht die Bindung im Kundenraum weiter. */
+    const rk2 = await bind(RK, [{ kennung: hk.slice(-8), mandantId: "k1" }]);
+    expect(rk2.ergebnis[0]).toMatchObject({ gebunden: true, mandantId: "k1" });
+  });
+
   it("abgelaufener Demozugang: auch /api/demo weist ab", async () => {
     await kontoSchreiben(laden(), hN, { ...(await kontoLesen(laden(), hN)), laeuftAb: "2026-01-02T00:00:00.000Z" });
     expect((await anfrage(daten, "/api/demo", { rumpf: { id: "dnord" } })).status).toBe(403);
