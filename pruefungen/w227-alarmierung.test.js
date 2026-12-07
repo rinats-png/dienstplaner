@@ -1,6 +1,6 @@
 /* W227: Host-Alarmierung (deploy/alarm/alarm.sh) mit Stubs für curl, docker, df — kein Netz, kein Versand. */
 import { describe, it, expect, afterEach } from "vitest";
-import { spawnSync } from "node:child_process";
+import { spawnSync, spawn } from "node:child_process";
 import { mkdtempSync, writeFileSync, readFileSync, rmSync, chmodSync, existsSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -41,12 +41,14 @@ else cat $W/detail 2>/dev/null || echo ende; fi`);
     ALARM_ZUSTAND_VERZ: join(w, "zustand"), ALARM_SICHERUNG_VERZ: w, ALARM_MEMINFO: join(w, "meminfo"), ALARM_PFADE: "/", ...konfig,
   };
   datei("alarm.env", Object.entries(alle).map(([k, v]) => `${k}=${v}`).join("\n") + "\n");
+  chmodSync(join(w, "alarm.env"), 0o600);
+  const optionen = { env: { PATH: `${bin}:${process.env.PATH}`, HOME: w, ALARM_KONFIG: join(w, "alarm.env") } };
   const lauf = (...args) => spawnSync("bash", [SKRIPT, ...args], {
     encoding: "utf8", timeout: 30000,
-    env: { PATH: `${bin}:${process.env.PATH}`, HOME: w, ALARM_KONFIG: join(w, "alarm.env") },
+    ...optionen,
   });
   const betreffe = () => [...lies("mails").matchAll(/"subject":"\[CENTRIC\] ([^"]+)"/g)].map((m) => m[1]);
-  return { w, lauf, datei, lies, betreffe };
+  return { w, lauf, datei, lies, betreffe, optionen };
 }
 const scharf = { ALARM_SENDEN: "ja", ALARM_LEBENSZEICHEN_URL: PING };
 
@@ -152,7 +154,7 @@ describe("Prüfungen und Entprellung", () => {
 describe("umschliessen", () => {
   const faelle = [
     ["deploy", 0, []], ["deploy", 1, ["deploy-fehlgeschlagen", "rueckweg"]],
-    ["deploy", 8, ["deploy-fehlgeschlagen", "rueckweg-fehlgeschlagen"]], ["deploy", 4, ["deploy-fehlgeschlagen"]],
+    ["deploy", 8, ["deploy-fehlgeschlagen", "rueckweg-fehlgeschlagen"]], ["deploy", 2, []],
     ["sicherung", 1, ["sicherung-fehlgeschlagen"]], ["sicherung", 75, []],
   ];
   it.each(faelle)("%s mit Rückgabe %i", (art, code, erwartet) => {
@@ -161,6 +163,12 @@ describe("umschliessen", () => {
     expect(r.status).toBe(code);
     expect(r.stdout).toBe("ausgabe\n");
     expect(u.betreffe()).toEqual(erwartet.map((k) => `KRITISCH: ${k}`));
+  });
+
+  it.each([3, 4, 5, 7])("N1: Rückgabe %i ist ein Abbruch vor dem Wechsel", (code) => {
+    const u = umgebung(scharf);
+    expect(u.lauf("umschliessen", "deploy", "--", "bash", "-c", `exit ${code}`).status).toBe(code);
+    expect(u.betreffe()).toEqual(["WARNUNG: deploy-abgebrochen"]);
   });
 
   it("meldet beim Trockenlauf der Auslieferung nichts", () => {
@@ -186,4 +194,78 @@ it("die Detailabfrage im Container gibt nur Namen und Stufenursachen aus", () =>
   const vor = `globalThis.fetch=async()=>({json:async()=>(${JSON.stringify(detail)})});`;
   const r = spawnSync("node", ["-e", vor + js], { encoding: "utf8", timeout: 20000 });
   expect(r.stdout).toBe("pruefung platz\npruefung fehler\nursache 5xx\npruefung zustellung\nursache zustellschluessel\nende\n");
+});
+
+describe("Nacharbeit nach Review", () => {
+  it("M1: ohne Sperre bleibt das Ereignis vorgemerkt, die Rückgabe kommt zügig", () => {
+    const u = umgebung({ ...scharf, ALARM_SPERRE_S: "1" });
+    mkdirSync(join(u.w, "zustand"));
+    const beginn = Date.now();
+    const r = spawnSync("bash", ["-c", 'exec 9>"$1/zustand/.sperre"; flock 9; bash "$2" umschliessen deploy -- bash -c "exit 1" 9>&-', "x", u.w, SKRIPT],
+      { encoding: "utf8", timeout: 30000, ...u.optionen });
+    expect(r.status).toBe(1);
+    expect(Date.now() - beginn).toBeLessThan(15000);
+    expect(u.betreffe()).toEqual([]);
+    u.lauf("pruefen");
+    expect(u.betreffe().sort()).toEqual(["KRITISCH: deploy-fehlgeschlagen", "KRITISCH: rueckweg"]);
+  });
+
+  it("M2: der umschlossene Befehl behält umask, LC_ALL und Standardeingabe", () => {
+    const u = umgebung();
+    const befehl = 'umask 022; LC_ALL=de_DE.UTF-8 bash "$0" umschliessen sicherung -- bash -c \'umask; echo "${LC_ALL-leer}"; cat\' 2>/dev/null; '
+      + 'unset LC_ALL; bash "$0" umschliessen sicherung -- bash -c \'echo "${LC_ALL-leer}"\' </dev/null';
+    const r = spawnSync("bash", ["-c", befehl, SKRIPT], { encoding: "utf8", timeout: 30000, input: "eingabe\n", ...u.optionen });
+    expect(r.stdout).toBe("0022\nde_DE.UTF-8\neingabe\nleer\n");
+  });
+
+  it.each([
+    ["SIGTERM", 'trap "echo bekommen; exit 143" TERM', 143, "bekommen\n"],
+    ["SIGINT", 'trap "echo bekommen; exit 130" INT', 130, "bekommen\n"],
+    ["SIGHUP", 'trap "echo bekommen; exit 129" HUP', 129, "bekommen\n"],
+    ["SIGTERM", ":", 143, ""],
+  ])("M3: %s wird weitergereicht und gemeldet (%s)", async (signal, vorbereitung, code, danach) => {
+    const u = umgebung(scharf);
+    const skript = `${vorbereitung}; echo bereit; for i in $(seq 100); do sleep 0.1 >/dev/null 2>&1; done`;
+    const kind = spawn("bash", [SKRIPT, "umschliessen", "sicherung", "--", "bash", "-c", skript], { ...u.optionen, timeout: 20000 });
+    let aus = "";
+    const ende = new Promise((fertig) => kind.on("close", fertig));
+    kind.stdout.on("data", (d) => { if (!aus) setTimeout(() => kind.kill(signal), 100); aus += d; });
+    expect(await ende).toBe(code);
+    expect(aus).toBe(`bereit\n${danach}`);
+    expect(u.betreffe()).toEqual(["KRITISCH: sicherung-fehlgeschlagen"]);
+  }, 30000);
+
+  it("N2: eine für andere lesbare Konfiguration wird verworfen", () => {
+    const u = umgebung(scharf);
+    chmodSync(join(u.w, "alarm.env"), 0o666);
+    const r = u.lauf("ereignis", "rueckweg");
+    expect(r.stderr).toContain("Datei verworfen");
+    expect(r.stderr).toContain("TROCKENLAUF");
+    expect(u.betreffe()).toEqual([]);
+  });
+
+  it("N2: ungültige URL und ungültiger Containername werden nicht verwendet", () => {
+    const u = umgebung({ ...scharf, ALARM_GESUND_URL: "-o/tmp/x", ALARM_CONTAINER: "--help" });
+    const r = u.lauf("pruefen");
+    expect(r.status).not.toBe(0);
+    expect(u.lies("argv")).toContain("https://app.centric-dienstplanung.de/gesund");
+    expect(u.lies("argv")).not.toContain("/tmp/x");
+    expect(r.stderr).toContain("ALARM_CONTAINER ungültig");
+    expect(u.lies("ping")).toBe("");
+  });
+
+  it("N3: ein flatternder Ausfall wird gemeldet, ohne sofortige Entwarnung", () => {
+    const u = umgebung({ ...scharf, ALARM_MINDESTABSTAND_S: "0" });
+    for (const code of ["503", "200", "503", "200", "503", "200"]) { u.datei("http", code); u.lauf("pruefen"); }
+    expect(u.betreffe()).toEqual(["KRITISCH: produktion-ausfall"]);
+    u.lauf("pruefen");
+    expect(u.betreffe()).toEqual(["KRITISCH: produktion-ausfall", "ENTWARNUNG: produktion-ausfall"]);
+  });
+
+  it("N3: status.json mit Warnung wird gemeldet", () => {
+    const u = umgebung(scharf);
+    u.datei("status.json", '{"art":"sicherung","ergebnis":"warnung"}');
+    u.lauf("pruefen");
+    expect(u.betreffe()).toEqual(["WARNUNG: sicherung-warnung"]);
+  });
 });

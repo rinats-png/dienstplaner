@@ -13,15 +13,18 @@ Ergänzt `docs/BETRIEB-UEBERWACHUNG.md` (/gesund, `CENTRIC_ALARM_WEBHOOK`). `dep
 | Container | `docker inspect` | `container-nicht-aktiv`, `-unhealthy`, `-neustart`, `speicher-oom` |
 | Ressourcen | `df` (Platz, Inodes; 85/95 %), `/proc/meminfo` (unter 7 %) | `platte-*`, `speicher-knapp` |
 | Sicherung | `letzte-erfolgreiche.json` (über 30 h), `status.json`, Umschlag | `sicherung-*` |
-| Auslieferung, Rückweg | Rückgabewert von `deploy.sh` (Umschlag) | `deploy-fehlgeschlagen`, `rueckweg`, `rueckweg-fehlgeschlagen` |
+| Auslieferung, Rückweg | Rückgabewert von `deploy.sh` (Umschlag) | `deploy-abgebrochen` (3, 4, 5, 7: nichts verändert, auch „läuft bereits“), `deploy-fehlgeschlagen`, `rueckweg`, `rueckweg-fehlgeschlagen` |
 | Sicherheit | Zähler und Bücher aus der Detailprüfung | `sicherheit-*`, `daten-unlesbar` |
 
 Eine Meldung enthält nur Stufe, Kennung, festen Text und UTC-Zeit: keine Ausgaben, Pfade, Hostnamen, Raum- oder Personendaten.
 Der Anbieter (Resend) erhält zusätzlich Absender- und Empfängeradresse.
 
 **Entprellung:** Zustände melden nach 2 Läufen in Folge (rund 5 bis 10 min), bei Fortbestand erneut nach 6 h, nach Wiederkehr
-frühestens 30 min nach der letzten Meldung; danach einmal Entwarnung. `speicher-oom` und `sicherung-letzter-lauf` melden sofort.
-Ereignisse melden sofort, gleiche Kennung höchstens alle 10 min; ein gescheiterter Versand wird beim nächsten Lauf nachgeholt.
+frühestens 30 min nach der letzten Meldung. Flattern meldet ebenfalls (3 Treffer in den letzten 6 Läufen). Entwarnung einmal,
+nach 2 unauffälligen Läufen in Folge. `speicher-oom`, `sicherung-letzter-lauf` und `sicherung-warnung` melden sofort.
+Ereignisse melden sofort, gleiche Kennung höchstens alle 10 min; scheitert der Versand oder ist die Sperre belegt, holt der
+nächste Lauf die Meldung nach. Der Umschlag wartet höchstens 5 s auf die Sperre und 8 s je Versand, reicht TERM, INT und HUP
+an den Befehl weiter und lässt umask, Sprache, Eingabe und Rückgabewert unverändert.
 Schwellen: Namen `ALARM_*` am Anfang des Skripts, änderbar in `alarm.env`.
 
 ## 2. Einrichtung (Betreiber)
@@ -33,6 +36,8 @@ Schwellen: Namen `ALARM_*` am Anfang des Skripts, änderbar in `alarm.env`.
 4. Schlüssel in `~/centric-alarm/resend.key` ablegen, ohne dass er in der Shell-Historie landet:
    `(umask 077; read -rs K && printf '%s\n' "$K" > ~/centric-alarm/resend.key)`. Das Skript verlangt Rechte 600.
 5. `ALARM_VON`, `ALARM_AN` eintragen. `~/centric-alarm/alarm.sh pruefen` ausführen: Trockenlauf, zeigt nur, was gemeldet würde.
+   Auch der Trockenlauf fragt die öffentliche Adresse `/gesund` ab und liest per `docker inspect`/`docker exec`; er sendet
+   weder Mails noch Lebenszeichen. `alarm.env` muss dem Benutzer gehören und Rechte 600 haben, sonst wird sie verworfen.
 6. `ALARM_SENDEN=ja` setzen, `~/centric-alarm/alarm.sh ereignis probe`: genau eine Probemail muss ankommen.
 7. Zeile aus `deploy/alarm/crontab.beispiel` in `crontab -e` übernehmen.
 8. Sicherung umschließen (in der bestehenden Crontab-Zeile):

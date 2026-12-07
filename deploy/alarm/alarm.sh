@@ -11,6 +11,10 @@
 # =====================================================================
 set +x # nie mitschreiben: Schlüssel und Ping-URL
 set -uo pipefail
+# Eigene Werte merken: der umschlossene Befehl bekommt umask und LC_ALL unverändert (M2).
+URSPRUNG_UMASK="$(umask)"
+URSPRUNG_LC_GESETZT="${LC_ALL+ja}"
+URSPRUNG_LC="${LC_ALL-}"
 umask 077
 export LC_ALL=C
 
@@ -34,14 +38,27 @@ ALARM_SICHERUNG_MAX_H=30
 ALARM_PLATTE_WARNUNG=85
 ALARM_PLATTE_KRITISCH=95
 ALARM_SPEICHER_MIN_PROZENT=7
+ALARM_SPERRE_S=5 # Wartezeit eines Ereignisses auf die Sperre
+ALARM_FLATTER_FENSTER=6
+ALARM_FLATTER_TREFFER=3
+SENDEZEIT=20
+KONFIG_FEHLER=0
 
 KONFIG="${ALARM_KONFIG:-$HOME/centric-alarm/alarm.env}"
 
 meldung_log() { printf '%s alarm: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" >&2; }
 
+konfig_fehler() { meldung_log "Konfiguration: $*"; KONFIG_FEHLER=1; }
+
 konfig_lesen() {
-  [[ -r "$KONFIG" ]] || return 0
+  [[ -e "$KONFIG" || -L "$KONFIG" ]] || return 0
+  # Die Datei bestimmt Ziel und Versand: nur eine eigene, reguläre Datei mit Rechten 600/400, sonst Trockenlauf.
+  if [[ ! -f "$KONFIG" || -L "$KONFIG" || ! -O "$KONFIG" || ! "$(stat -c %a "$KONFIG")" =~ ^[46]00$ ]]; then
+    konfig_fehler "Datei verworfen (eigene Datei, kein Verweis, Rechte 600)"
+    return 0
+  fi
   local zeile name wert
+  local vorgabe_url="$ALARM_GESUND_URL" vorgabe_container="$ALARM_CONTAINER"
   while IFS= read -r zeile || [[ -n "$zeile" ]]; do
     [[ "$zeile" =~ ^(ALARM_[A-Z_]+)=(.*)$ ]] || continue
     name="${BASH_REMATCH[1]}" wert="${BASH_REMATCH[2]}"
@@ -52,12 +69,17 @@ konfig_lesen() {
         ALARM_CONTAINER | ALARM_PFADE | ALARM_SICHERUNG_VERZ | ALARM_ZUSTAND_VERZ | ALARM_MEMINFO)
         printf -v "$name" '%s' "$wert" ;;
       ALARM_SCHWELLE | ALARM_WIEDERHOLUNG_S | ALARM_MINDESTABSTAND_S | ALARM_EREIGNIS_SPERRE_S | ALARM_SICHERUNG_MAX_H | \
-        ALARM_PLATTE_WARNUNG | ALARM_PLATTE_KRITISCH | ALARM_SPEICHER_MIN_PROZENT)
+        ALARM_PLATTE_WARNUNG | ALARM_PLATTE_KRITISCH | ALARM_SPEICHER_MIN_PROZENT | ALARM_SPERRE_S | \
+        ALARM_FLATTER_FENSTER | ALARM_FLATTER_TREFFER)
         if [[ "$wert" =~ ^[0-9]{1,7}$ ]]; then printf -v "$name" '%s' "$((10#$wert))"
         else meldung_log "Konfiguration: $name ist keine Zahl, Vorgabe bleibt"; fi ;;
       *) meldung_log "Konfiguration: unbekannter Name $name" ;;
     esac
   done <"$KONFIG"
+  local url='^https://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._~/?=&%-]*)?$'
+  if [[ ! "$ALARM_GESUND_URL" =~ $url ]]; then ALARM_GESUND_URL="$vorgabe_url"; konfig_fehler "ALARM_GESUND_URL ungültig, Vorgabe bleibt"; fi
+  if [[ ! "$ALARM_CONTAINER" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]]; then ALARM_CONTAINER="$vorgabe_container"; konfig_fehler "ALARM_CONTAINER ungültig, Vorgabe bleibt"; fi
+  ((ALARM_FLATTER_FENSTER >= 1 && ALARM_FLATTER_FENSTER <= 30)) || ALARM_FLATTER_FENSTER=6
 }
 
 scharf() { [[ "$ALARM_SENDEN" == "ja" ]]; }
@@ -79,7 +101,9 @@ text_zu() {
     sicherung-veraltet) echo "KRITISCH|Die letzte erfolgreiche Sicherung ist zu alt." ;;
     sicherung-unbekannt) echo "WARNUNG|Das Alter der letzten Sicherung ist nicht feststellbar." ;;
     sicherung-letzter-lauf) echo "KRITISCH|Der letzte Sicherungslauf endete mit Fehler." ;;
+    sicherung-warnung) echo "WARNUNG|Der letzte Sicherungslauf endete mit Warnung." ;;
     sicherung-fehlgeschlagen) echo "KRITISCH|Ein Sicherungslauf ist fehlgeschlagen." ;;
+    deploy-abgebrochen) echo "WARNUNG|Eine Auslieferung wurde vor dem Wechsel abgebrochen oder abgelehnt (auch: eine andere läuft bereits). Nichts wurde verändert." ;;
     deploy-fehlgeschlagen) echo "KRITISCH|Eine Auslieferung ist fehlgeschlagen." ;;
     rueckweg) echo "KRITISCH|Nach einer fehlgeschlagenen Auslieferung wurde automatisch zurückgesetzt." ;;
     rueckweg-fehlgeschlagen) echo "KRITISCH|Auslieferung fehlgeschlagen und der Rückweg wurde nicht sicher erreicht." ;;
@@ -128,7 +152,7 @@ senden() {
     "$ALARM_VON" "$ALARM_AN" "$betreff" "$text" "$kennung" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$rumpf"
   # Schlüssel nur über die Standardeingabe (printf ist eingebaut): nie in der Prozessliste.
   code="$(printf 'header = "Authorization: Bearer %s"\n' "$SCHLUESSEL" |
-    curl -q --silent --max-time 20 --output /dev/null --write-out '%{http_code}' --config - \
+    curl -q --silent --max-time "$SENDEZEIT" --output /dev/null --write-out '%{http_code}' --config - \
       --header 'Content-Type: application/json' --data-binary "@$rumpf" https://api.resend.com/emails 2>/dev/null)"
   SCHLUESSEL=""
   rm -f -- "$rumpf"
@@ -138,55 +162,73 @@ senden() {
 }
 
 # --- Zustand und Entprellung -------------------------------------------
-vorbereiten() {
+ablage_anlegen() {
   local art="trocken"
   scharf && art="echt" # Trockenlauf sperrt nie eine spätere echte Meldung
   mkdir -p "$ALARM_ZUSTAND_VERZ/$art" || { meldung_log "Zustandsverzeichnis nicht anlegbar"; return 1; }
   ABLAGE="$ALARM_ZUSTAND_VERZ/$art"
+}
+
+sperren() { # <Wartezeit in Sekunden>
   exec 8>"$ALARM_ZUSTAND_VERZ/.sperre"
-  flock -w 120 8 || { meldung_log "Sperre nicht erhalten"; return 1; }
+  flock -w "$1" 8 || { meldung_log "Sperre nicht erhalten"; return 1; }
   VERSANDFEHLER=0
 }
 
-lage_lesen() { # <Kennung> -> ZAEHLER ZULETZT GEMELDET
-  ZAEHLER=0 ZULETZT=0 GEMELDET=0
-  [[ -r "$ABLAGE/$1" ]] && read -r ZAEHLER ZULETZT GEMELDET <"$ABLAGE/$1"
+lage_lesen() { # <Kennung> -> ZAEHLER ZULETZT GEMELDET VERLAUF (Bitfolge der letzten Läufe)
+  ZAEHLER=0 ZULETZT=0 GEMELDET=0 VERLAUF=0
+  [[ -r "$ABLAGE/$1" ]] && read -r ZAEHLER ZULETZT GEMELDET VERLAUF <"$ABLAGE/$1"
   [[ "$ZAEHLER" =~ ^[0-9]+$ ]] || ZAEHLER=0
   [[ "$ZULETZT" =~ ^[0-9]+$ ]] || ZULETZT=0
   [[ "$GEMELDET" =~ ^[01]$ ]] || GEMELDET=0
+  [[ "$VERLAUF" =~ ^[0-9]+$ ]] || VERLAUF=0
 }
-lage_schreiben() { printf '%d %d %d\n' "$ZAEHLER" "$ZULETZT" "$GEMELDET" >"$ABLAGE/$1"; }
+lage_schreiben() { printf '%d %d %d %d\n' "$ZAEHLER" "$ZULETZT" "$GEMELDET" "$VERLAUF" >"$ABLAGE/$1"; }
 
 # zustand_melden <Kennung> <1 liegt vor | 0 liegt nicht vor>
+# Meldet nach ALARM_SCHWELLE Läufen in Folge ODER bei Flattern (TREFFER in den letzten FENSTER Läufen);
+# Entwarnung erst nach ALARM_SCHWELLE unauffälligen Läufen in Folge.
 zustand_melden() {
-  local k="$1" aktiv="$2" jetzt abstand
+  local k="$1" aktiv="$2" jetzt abstand rest treffer=0 ruhig=0
   jetzt="$(date +%s)"
   lage_lesen "$k"
+  ((aktiv)) || [[ -e "$ABLAGE/$k" ]] || return 0
+  VERLAUF=$((((VERLAUF << 1) | (aktiv ? 1 : 0)) & ((1 << ALARM_FLATTER_FENSTER) - 1)))
+  for ((rest = VERLAUF; rest > 0; rest >>= 1)); do treffer=$((treffer + (rest & 1))); done
   if ((aktiv)); then
     ((ZAEHLER < 1000000)) && ZAEHLER=$((ZAEHLER + 1))
     abstand="$ALARM_MINDESTABSTAND_S"
     ((GEMELDET)) && abstand="$ALARM_WIEDERHOLUNG_S"
-    if ((ZAEHLER >= ALARM_SCHWELLE && jetzt - ZULETZT >= abstand)); then
+    if (((ZAEHLER >= ALARM_SCHWELLE || treffer >= ALARM_FLATTER_TREFFER) && jetzt - ZULETZT >= abstand)); then
       if senden "$k" alarm; then ZULETZT="$jetzt" GEMELDET=1; else VERSANDFEHLER=1; fi
     fi
-    lage_schreiben "$k"
-  elif [[ -e "$ABLAGE/$k" ]]; then
-    if ((GEMELDET)); then
-      if senden "$k" entwarnung; then GEMELDET=0; else VERSANDFEHLER=1; fi
-    fi
+  else
     ZAEHLER=0
-    lage_schreiben "$k"
+    for ((rest = 0; rest < ALARM_SCHWELLE && rest < ALARM_FLATTER_FENSTER; rest++)); do
+      (((VERLAUF >> rest) & 1)) || ruhig=$((ruhig + 1))
+    done
+    if ((GEMELDET && ruhig >= ALARM_SCHWELLE)); then
+      if senden "$k" entwarnung; then GEMELDET=0 VERLAUF=0; else VERSANDFEHLER=1; fi
+    fi
   fi
+  lage_schreiben "$k"
 }
 
-# Ereignis: sofort, mit Wiederholsperre; scheitert der Versand, holt "pruefen" ihn nach.
+# Ereignis: sofort, mit Wiederholsperre. Der offen-Merker entsteht VOR Sperre und Versand (M1):
+# scheitert eines davon oder wird der Lauf abgebrochen, holt "pruefen" die Meldung nach.
+ereignis_vormerken() {
+  text_zu "$1" >/dev/null || { meldung_log "unbekannte Kennung"; return 2; }
+  : >"$ABLAGE/offen-$1"
+}
+
 ereignis_melden() {
   local k="$1" jetzt
-  text_zu "$k" >/dev/null || { meldung_log "unbekannte Kennung"; return 2; }
+  ereignis_vormerken "$k" || return
   jetzt="$(date +%s)"
   lage_lesen "ereignis-$k"
   if [[ "$k" != "probe" ]] && ((jetzt - ZULETZT < ALARM_EREIGNIS_SPERRE_S)); then
     meldung_log "Wiederholsperre: $k"
+    rm -f -- "$ABLAGE/offen-$k"
     return 0
   fi
   if senden "$k" alarm; then
@@ -194,10 +236,19 @@ ereignis_melden() {
     lage_schreiben "ereignis-$k"
     rm -f -- "$ABLAGE/offen-$k"
   else
-    : >"$ABLAGE/offen-$k"
     VERSANDFEHLER=1
     return 1
   fi
+}
+
+# Mehrere Ereignisse: erst alle vormerken, dann mit kurzer Wartezeit senden.
+ereignisse() {
+  local k rc=0
+  ablage_anlegen || return 1
+  for k in "$@"; do ereignis_vormerken "$k" || return; done
+  sperren "$ALARM_SPERRE_S" || return 1
+  for k in "$@"; do ereignis_melden "$k" || rc=$?; done
+  return "$rc"
 }
 
 # --- Prüfungen ----------------------------------------------------------
@@ -293,6 +344,8 @@ pruefe_sicherung() {
   inhalt="$(cat "$ALARM_SICHERUNG_VERZ/status.json" 2>/dev/null)"
   if [[ "$inhalt" == *'"ergebnis":"fehler"'* ]]; then ALARM_SCHWELLE=1 zustand_melden sicherung-letzter-lauf 1
   else zustand_melden sicherung-letzter-lauf 0; fi
+  if [[ "$inhalt" == *'"ergebnis":"warnung"'* ]]; then ALARM_SCHWELLE=1 zustand_melden sicherung-warnung 1
+  else zustand_melden sicherung-warnung 0; fi
 }
 
 # Dead-man-Schalter: nur nach vollständigem Lauf ohne Versandfehler.
@@ -306,7 +359,7 @@ lebenszeichen() {
 }
 
 befehl_pruefen() {
-  vorbereiten || return 1
+  ablage_anlegen && sperren 120 || return 1
   local offen
   for offen in "$ABLAGE"/offen-*; do
     [[ -e "$offen" ]] && { ereignis_melden "${offen##*/offen-}" || true; }
@@ -318,25 +371,50 @@ befehl_pruefen() {
   pruefe_speicher
   pruefe_sicherung
   if ((VERSANDFEHLER)); then meldung_log "Versandfehler: kein Lebenszeichen"; return 1; fi
+  if ((KONFIG_FEHLER)); then meldung_log "Konfigurationsfehler: kein Lebenszeichen"; return 1; fi
   lebenszeichen
 }
 
-befehl_ereignis() {
-  vorbereiten || return 1
-  ereignis_melden "$1"
-}
+befehl_ereignis() { ereignisse "$1"; }
 
 # Führt den Befehl unverändert aus, meldet nach dessen Rückgabewert und gibt ihn zurück.
+# TERM/INT/HUP an den Umschlag gehen an das Kind; gewartet wird, bis es beendet ist (M3).
+KIND="" SIGNAL="" SIGNAL_NEU=0
+weiterreichen() {
+  SIGNAL="$1" SIGNAL_NEU=1
+  [[ -n "$KIND" ]] && kill -s "$1" "$KIND" 2>/dev/null
+  return 0
+}
+
 befehl_umschliessen() {
-  local art="$1" rc=0 a trocken=0
+  local art="$1" rc=0 trocken=0
   shift 2
-  "$@" || rc=$?
+  trap 'weiterreichen TERM' TERM
+  trap 'weiterreichen INT' INT
+  trap 'weiterreichen HUP' HUP
+  (
+    trap - INT QUIT # sonst ignoriert ein Hintergrundprozess diese Signale
+    umask "$URSPRUNG_UMASK"
+    if [[ -n "$URSPRUNG_LC_GESETZT" ]]; then export LC_ALL="$URSPRUNG_LC"; else unset LC_ALL; fi
+    exec "$@"
+  ) <&0 &
+  KIND=$!
+  [[ -n "$SIGNAL" ]] && kill -s "$SIGNAL" "$KIND" 2>/dev/null
+  while :; do
+    SIGNAL_NEU=0
+    rc=0
+    wait "$KIND" || rc=$?
+    ((SIGNAL_NEU)) || break
+  done
+  KIND=""
+  trap '' TERM INT HUP PIPE # die Meldung nicht mehr abbrechen (z. B. getrennte Sitzung)
   [[ " $* ${SSH_ORIGINAL_COMMAND:-} " == *" --trocken "* ]] && trocken=1
   local kennungen=()
   case "$art" in
-    deploy) # Rückgaben siehe deploy.sh; 2 = Aufruffehler, 3 = gesperrt
-      case "$rc" in
-        0 | 2 | 3) ;;
+    deploy) # Rückgaben siehe deploy.sh: 2 = Aufruffehler; 3, 4, 5, 7 = vor jedem Wechsel abgebrochen
+      case "$rc" in      # (3 Digest gesperrt; 4 auch "läuft bereits"; 5 Bild; 7 Docker)
+        0 | 2) ;;
+        3 | 4 | 5 | 7) kennungen=(deploy-abgebrochen) ;;
         1) kennungen=(deploy-fehlgeschlagen rueckweg) ;;
         8) kennungen=(deploy-fehlgeschlagen rueckweg-fehlgeschlagen) ;;
         *) kennungen=(deploy-fehlgeschlagen) ;;
@@ -345,7 +423,8 @@ befehl_umschliessen() {
     sicherung) ((rc != 0 && rc != 75)) && kennungen=(sicherung-fehlgeschlagen) ;; # 75 = gesperrt
   esac
   if ((${#kennungen[@]})); then
-    ( vorbereiten && for a in "${kennungen[@]}"; do ereignis_melden "$a" || true; done ) </dev/null >&2
+    SENDEZEIT=8 # den Rückgabewert nicht lange aufhalten
+    (ereignisse "${kennungen[@]}") </dev/null >&2
   fi
   return "$rc"
 }
