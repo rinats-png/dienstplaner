@@ -344,6 +344,8 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
       if (liste.size) rein[FRUEHERE_NUMMERN] = [...liste];
       else delete rein[FRUEHERE_NUMMERN];
     }
+    /* W248c Nacharbeit: Eine in der Sicherung anonyme Person bringt nie frühere Nummern mit — auch wenn es sie nur dort gibt. */
+    if (p.anonym) delete rein[FRUEHERE_NUMMERN];
     return rein;
   });
 

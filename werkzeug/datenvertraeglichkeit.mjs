@@ -68,6 +68,8 @@
      F1, F16, A-6  in ALT keine Rückweg-Risiken, sondern Prüfungen. A-6: für das fail-closed-Lesen wird ein Altwert 3 gelegt.
      W248    NEU führt frühere Personalnummern, der Löschlauf entfernt sie; Rückweg: ALT liefert sie weder Planung noch
              Beschäftigten aus und behält sie. Was ALT nicht kann (nachführen, beim Löschlauf entfernen), ist Rückweg-Risiko.
+             W248b: Eine zweite Restperson (Betrieb basis, in ALT per Speichern anonymisiert) verliert die Reste in NEU allein
+             durch das Speichern der Leitung (Prüfung).
              W248c: Die Rücksicherung in NEU muss die nach der Sicherung benutzten Nummern in der Liste behalten (Prüfung).
      Phase 4b ALT spielt seine eigene Produktsicherung aus Phase 1 auf den von NEU beschriebenen Daten zurück und arbeitet weiter.
      Phase 6  Dateikopie aus Phase 1 zurückgespielt und wieder ALT gestartet (`zustand/` von NEU): lesen und weiterarbeiten.
@@ -879,6 +881,15 @@ async function hauptlauf() {
         k4.status === 422 && k4.d.code === "KLEINGRUPPE_UNGUELTIG" && kgVon(await gespeichert(W114)) === undefined, `Status ${k4.status} ${k4.text}`);
       const k7 = await schreiben(W114, "LT", (mm) => { mm.einstellungen = { ...(mm.einstellungen || {}), kleingruppeK: 7 }; });
       pruefe(`A-6: NEU speichert Mindestgruppe 7`, k7.status === 200 && kgVon(await gespeichert(W114)) === 7, `Status ${k7.status} ${k7.text}`);
+      /* W248b: zweite Restperson in einem eigenen Betrieb (der Löschlauf in `pflege` berührt sie nicht) — hier ausgeschieden mit
+         früherer Nummer; ALT anonymisiert sie in Phase 3, NEU entfernt die Reste in Phase 4 allein durch Speichern. Vor der
+         Sicherung angelegt, damit die Rücksicherung in ALT sie behält. */
+      if (REGELN_IN_ALT) {
+        const r1 = await schreiben(W114, "LT", (mm) => { mm.personen.push({ ...person("a6", "mitarbeiter", "W68-601"), ...AUSGESCHIEDEN }); });
+        const r2 = await schreiben(W114, "LT", (mm) => { personVon(mm, "a6").personalnummer = "W68-602"; });
+        pruefe("W248b: zweite Restperson (ausgeschieden) in NEU angelegt und umnummeriert", r1.status === 200 && r2.status === 200 && fruehere(await gespeichert(W114), "a6").length === 1,
+          `Status ${r1.status}/${r2.status} ${r1.text} ${r2.text}`);
+      }
       /* F13/F15: Betriebsfolge (Anker) setzen, Sicherung über das Produkt, danach Ist-Zeit und Anker ändern. */
       const a1 = await schreiben(W114, "LT", (mm) => { mm.anker = "2026-01-05"; });
       pruefe(`F15: Anker der Betriebsfolge per PUT (NEU)`, a1.status === 200, `Status ${a1.status} ${a1.text}`);
@@ -1075,6 +1086,12 @@ async function hauptlauf() {
         pruefe("W248: Löschlauf in ALT auf den Daten von NEU läuft und anonymisiert", l.status === 200 && personVon(m2, "a5")?.anonym === true && !personVon(m2, "a5").personalnummer, `Status ${l.status} ${l.text}`);
         risiko("W248: Löschlauf in ALT entfernt auch die früheren Nummern", !hatFeld(m2, "a5"), "Liste der anonymisierten Person bleibt in ALT gespeichert, bis NEU wieder läuft");
       } else ueberspringe("W248 Löschlauf in ALT", "ohne CENTRIC_TEILSPEICHERUNG gibt es den Löschlauf der Leitung nicht");
+      {
+        const r = await schreiben(W114, "LT", (mm) => { Object.assign(personVon(mm, "a6") || {}, { anonym: true, personalnummer: "" }); });
+        const p = personVon(await gespeichert(W114), "a6");
+        pruefe("W248b: ALT anonymisiert die zweite Restperson per Speichern; die frühere Nummer bleibt dort liegen",
+          r.status === 200 && p?.anonym === true && !p.personalnummer && fruehere(await gespeichert(W114), "a6").length === 1, `Status ${r.status} ${r.text}`);
+      }
       /* A-6: Altwert unter 5, wie ihn ein Stand vor A-6 speichern konnte — damit Phase 4 das fail-closed-Lesen wirklich prüft. */
       await altbestandLegen(W114, async (mm) => ({ ...mm, einstellungen: { ...(mm.einstellungen || {}), kleingruppeK: 3 } }));
       pruefe("A-6: Altwert 3 in der Wegwerfablage gelegt (synthetisch)", kgVon(await gespeichert(W114)) === 3);
@@ -1146,6 +1163,16 @@ async function hauptlauf() {
     if (F16.eintrag) {
       const f = await feedAbrufen();
       pruefe("F16: NEU sperrt den zurückgesicherten Altlink wieder (404, ohne Schalter) und entfernt den Eintrag", f.status === 404 && !(await feedDateiDa()), `Status ${f.status}`);
+    }
+    if (REGELN_IN_ALT) {
+      /* W248b: harte Prüfung vor jedem anderen Speichern der Leitung in diesem Betrieb — kein Löschlauf, nur ein PUT. */
+      const vorher = hatFeld(await gespeichert(W114), "a6");
+      await frischeLeitung(W114);
+      const r = await schreiben(W114, "LT", (mm) => { mm.abweichungen["a1|2026-12-23"] = "S"; });
+      const m = await gespeichert(W114);
+      pruefe("W248b: allein das Speichern der Leitung in NEU entfernt die in ALT liegengebliebenen früheren Nummern der zweiten Restperson",
+        vorher && r.status === 200 && personVon(m, "a6")?.anonym === true && !personVon(m, "a6").personalnummer && !hatFeld(m, "a6"),
+        `Status ${r.status}, vorher ${vorher} ${r.text}`);
     }
     {
       const m = await gespeichert(W114);

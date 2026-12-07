@@ -157,6 +157,13 @@ describe("frühere Personalnummern bei der Rücksicherung (W248c)", () => {
     expect([p.personalnummer, p.frueherePersonalnummern]).toEqual(["", undefined]);
   });
   const nurSicherung = (extra) => betrieb(chefin(), a1({ personalnummer: "100", frueherePersonalnummern: ["50"], ...extra }));
+  it("in der Sicherung anonym mit Resten: die Liste kommt nie zurück, mit und ohne heutige Person", () => {
+    const rest = () => nurSicherung({ anonym: true, personalnummer: "" });
+    for (const jetzt of [betrieb(chefin()), betrieb(chefin(), a1({ personalnummer: "300", frueherePersonalnummern: ["200"] }))]) {
+      const p = von(zurueck(jetzt, rest(), { datenschutz: "melden" }), "a1");
+      expect([p.anonym, "frueherePersonalnummern" in p]).toEqual([true, false]);
+    }
+  });
   it("nur in der Sicherung und im Löschbuch: der Stand vor der Freigabe bringt keine Nummer zurück", () => {
     const b = loeschbuchNeu(), pfeffer = "pruef-pfeffer-0123456789-0123456789";
     eintragAnhaengen(b, { art: "person", raum: "r", mandantId: "m-a", personId: "a1" }, "2026-12-03", pfeffer);
