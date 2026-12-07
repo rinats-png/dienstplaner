@@ -21,7 +21,7 @@
 #   (11) Integrations-Worktree: nicht vorhanden (wird angelegt) oder von diesem Skript angelegt (Marke), abgekoppelter HEAD, sauber, node_modules kein Link;
 #   (13) Review-Freigabe für den EXAKTEN Commit: Zeile `<sha40> <paketkennung> <review>` in der Freigabendatei (Standard .werkzeuge/integration-freigaben.txt,
 #        `review` = `ja` oder `nicht-noetig:<Grund>`); der Zweig origin/<zweig> muss genau auf diesem Commit stehen;
-#   (15) kein Eingriff in geschützte Pfade (deploy/, Dockerfile, .github/workflows/) und das E-8-Bündel (Tag e8-buendel-2026-12-05) bleibt unverändert,
+#   (15) kein Eingriff in geschützte Pfade (deploy/, Dockerfile, .github/workflows/, tor/, pruefungen/edeploy1-*) und das E-8-Bündel (Tag e8-buendel-2026-12-05) bleibt unverändert,
 #        sonst nur mit CENTRIC_GESCHUETZT_OK=1 (ausdrückliche Betreiberentscheidung).
 # Ablauf: Merge --no-ff (Konflikt -> merge --abort, 12) -> bei geändertem package-lock.json/Node `npm ci` im Worktree -> Prüfstufen nacheinander
 #   (jede mit Zeitgrenze; Fehler -> Rückbau auf den Ausgangsstand, 20) -> Arbeitsbaum muss sauber sein (14) -> Push ohne Force, nur mit --push (21 bei Fehlschlag).
@@ -121,7 +121,7 @@ log "Freigabe: Paket $PAKET, Review $REVIEW"
 # (15) geschützte Pfade (--no-renames: auch das Verschieben aus einem geschützten Pfad heraus zählt)
 GEAENDERT=$(dateien "$AUSGANG"..."$VOLL")
 if [ "${CENTRIC_GESCHUETZT_OK:-0}" != 1 ]; then
-  GESCH=$(echo "$GEAENDERT" | grep -E '^(deploy/|Dockerfile$|\.github/workflows/)' || true)
+  GESCH=$(echo "$GEAENDERT" | grep -E '^(deploy/|Dockerfile$|\.github/workflows/|tor/|pruefungen/edeploy1-)' || true)
   [ -z "$GESCH" ] || ende 15 "ABBRUCH: Zweig ändert geschützte Pfade ohne ausdrückliche Betreiberentscheidung: $(echo "$GESCH" | head -5 | tr '\n' ' ')"
 fi
 log "Dateien im Zweig gegenüber Ausgangsstand: $(echo "$GEAENDERT" | grep -c .)"

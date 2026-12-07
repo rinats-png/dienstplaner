@@ -5,7 +5,8 @@
      node werkzeug/modulpruefung-kandidat.mjs [--commit <sha>] [--ergebnis datei.json]
 
    KANDIDAT ist genau der Commit <sha> (Vorgabe HEAD), nie der Arbeitsbaum: `git archive` in ein Wegwerfverzeichnis,
-   Datei für Datei gegen den Baum des Commits verglichen, ohne .env-Dateien und .npmrc; `npm ci` nur nach dessen package-lock.
+   Datei für Datei gegen den Baum des Commits verglichen, ohne .env-Dateien und .npmrc; ein Kandidat mit symbolischen
+   Links (git-Modus 120000) wird vollständig abgewiesen; `npm ci` nur nach dessen package-lock.
    PRÜFWERKZEUG ist der aufrufende Checkout (werkzeug/, dessen server/lib und src), nicht der Kandidat.
    Oberfläche und server.mjs (NODE_ENV=production) kommen aus dem Kandidaten; leere Ablage, zufälliger Verwalterschlüssel
    und Pfeffer, bereinigte Umgebung. Bau, Server und Prüfung laufen in einem Netzraum nur mit loopback (unshare; oder der
@@ -17,10 +18,14 @@
    Ausnahme wie in W64: Konto und Faktor direkt in der Wegwerf-Ablage).
    Letzte Zeile der Ausgabe: `ABNAHME <JSON>`; dasselbe JSON steht in --ergebnis. --ergebnis ersetzt nur Dateien, die
    dieses Werkzeug selbst geschrieben hat; eine solche alte Datei wird auch bei Exit 2 entfernt.
+
+   PFLICHT BEI ÄNDERUNG an diesem Werkzeug (samt dem, was es aus werkzeug/ aufruft), am Server (server.mjs, server/)
+   oder am Lockfile (package-lock.json): ein echter Lauf `W236_ECHT=1 npx vitest run pruefungen/w236-modulpruefung-kandidat.test.js`.
+   Der Testlauf ohne W236_ECHT=1 belegt den Lauf nicht.
    ========================================================================== */
 import { spawn, execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { networkInterfaces, tmpdir } from "node:os";
 import path from "node:path";
@@ -189,18 +194,21 @@ const git = (repo, ...args) => execFileSync("git", ["-c", "core.attributesFile=/
   { cwd: repo, env: gitUmgebung(), maxBuffer: 1 << 29, stdio: ["ignore", "pipe", "pipe"] });
 
 /** Genau den Commit nach `ziel`: git archive, dann Datei für Datei gegen dessen Baum (auch export-ignore/-subst und
-    Zeilenendenumwandlung fallen so auf). Danach ohne .env-Dateien und .npmrc. Wirft bei jeder Abweichung. */
+    Zeilenendenumwandlung fallen so auf). Danach ohne .env-Dateien und .npmrc. Wirft bei jeder Abweichung und, vor dem
+    Entpacken, bei jedem symbolischen Link im Baum (git-Modus 120000), gleich wohin er zeigt. */
 export function kandidatHolen(repo, sha, ziel) {
-  mkdirSync(ziel, { recursive: true });
-  const tar = `${ziel}.tar`;
-  git(repo, "archive", "--format=tar", `--output=${tar}`, sha);
-  execFileSync("tar", ["-xf", tar, "-C", ziel], { env: { PATH: process.env.PATH } });
-  rmSync(tar, { force: true });
   const soll = new Map(git(repo, "ls-tree", "-r", "-z", "--full-tree", sha).toString("utf8").split("\0").filter(Boolean).map((z) => {
     const [kopf, name] = [z.slice(0, z.indexOf("\t")), z.slice(z.indexOf("\t") + 1)];
     const [modus, art, id] = kopf.split(" ");
     return [name, { modus, art, id }];
   }));
+  const verweis = [...soll].find(([, e]) => e.modus === "120000");
+  if (verweis) throw new Error(`${verweis[0]}: symbolischer Link (git-Modus 120000) im Kandidaten ist nicht zulässig`);
+  mkdirSync(ziel, { recursive: true });
+  const tar = `${ziel}.tar`;
+  git(repo, "archive", "--format=tar", `--output=${tar}`, sha);
+  execFileSync("tar", ["-xf", tar, "-C", ziel], { env: { PATH: process.env.PATH } });
+  rmSync(tar, { force: true });
   const ist = [];
   const gehe = (rel) => {
     for (const e of readdirSync(path.join(ziel, rel), { withFileTypes: true })) {
@@ -210,16 +218,13 @@ export function kandidatHolen(repo, sha, ziel) {
   };
   gehe("");
   const algo = sha.length === 64 ? "sha256" : "sha1";
-  for (const [name, { modus, art, id }] of soll) {
+  for (const [name, { art, id }] of soll) {
     if (art !== "blob") throw new Error(`${name}: ${art} wird nicht unterstützt`);
     const datei = path.join(ziel, name);
     let inhalt;
-    try { inhalt = modus === "120000" ? Buffer.from(readlinkSync(datei)) : readFileSync(datei); }
+    try { inhalt = readFileSync(datei); }
     catch { throw new Error(`${name}: fehlt im Archiv`); }
     if (createHash(algo).update(`blob ${inhalt.length}\0`).update(inhalt).digest("hex") !== id) throw new Error(`${name}: weicht vom Commit ab`);
-    /* Verweise nur innerhalb des Kandidaten. */
-    if (modus === "120000" && !path.resolve(path.dirname(datei), inhalt.toString()).startsWith(`${ziel}${path.sep}`))
-      throw new Error(`${name}: Verweis zeigt aus dem Kandidaten hinaus`);
   }
   if (ist.length !== soll.size) throw new Error("Archiv enthält Dateien, die nicht im Commit stehen");
   for (const r of ist) if (/^(\.env|\.npmrc$)/.test(path.basename(r))) rmSync(path.join(ziel, r), { force: true });
