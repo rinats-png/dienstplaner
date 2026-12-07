@@ -98,3 +98,47 @@ Status, Antwort und Platte im Klartext.
 **Nicht gemessen (Opus-Review 07.12.2026; vor Variante C zu schließen oder bewusst zu entscheiden):** Das Orakel liest nur `kern:` und `scherbe:`.
 Nicht erfasst sind das Protokoll (Prüfspur), die Stand-Vermerke `stand:<raum>:<n>` und der Stand-Zeiger (Grundlage der Drei-Wege-Zusammenführung),
 die Metadaten (Standnummer), Importvorgang, Löschbuch und Sicherungen. Eine entfernte Protokollzeile „abgewiesen“ blieb in einer Mutation unentdeckt.
+*Nachtrag W228: bis auf die Sicherungen in Abschnitt 6 geschlossen.*
+
+## 6. Nebenspuren (W228, 07.12.2026)
+`pruefungen/w218-orakel-schreibwege.test.js` misst je Fall zusätzlich die Nebenspuren (`pruefungen/hilfen/w228-nebenspuren.mjs`) gegen die **additive** Basis
+`pruefungen/basis/orakel-nebenspuren-2026-12-07.json` (dieselben 38 Fälle; die Basen aus W216 und W218 bleiben unverändert). Nur Tests, kein Produktcode.
+Gemessen wird, was die letzte Anfrage hinterlässt; die Basis steht im Klartext, eine Abweichung ist damit als Feld lesbar.
+
+| Spur | Festgehalten |
+|---|---|
+| Protokoll (`centric-spur`) | jede neue, geänderte oder entfernte Zeile im Wortlaut (ohne Zufallsmarke im Schlüssel, Reihenfolge nicht gewertet) |
+| Standvermerke `stand:<raum>:<n>` | neu/geändert/entfernt, vorhandene Nummern, Zeit und Urheber; je Segment, ob der Abdruck zur Datei passt |
+| Stand-Zeiger | Nummer, Zeit, Epoche gleich der des Kerns |
+| Metadaten | Kern: Standnummer, Zeit, Urheber, Epoche unverändert/gewechselt; Scherben: vorhandene Metadaten |
+| Importvorgang | Zustand, `laeuft`, Ergebnis, noch gehaltene Inhalte vorher/nachher, Zahl offener Vorgänge; Wiederholschutz `importerledigt:` |
+| Löschbuch | Datei (Kette und Siegel geprüft): neue Einträge mit Art, Tag, Sperrmenge, passende Kennungen für Raum, Betrieb, Ziel; `loeschbuch:stand:<raum>` |
+| Übrige Ablage | jeder weitere geänderte Schlüssel in `centric`, `centric-sitzungen`, `centric-accountsitzungen` (auch Sicherungen oder ein liegengebliebenes Journal) |
+
+**Messbedingungen:** Das Löschbuch wird wie im Betrieb erfasst (`loeschbuchErfassungSetzen(true)`, unter `NODE_ENV=test` sonst aus), Buch und Anker entstehen vor dem ersten Fall;
+`CENTRIC_ZUSTAND` ist ein eigener Temp-Ordner. Die Herkunftsadresse der Anfragen beginnt je Fall gleich, damit das Protokoll nicht an der Reihenfolge der Fälle hängt.
+Neue Basis nur bewusst: `W228_BASIS=1 npx vitest run pruefungen/w218-orakel-schreibwege.test.js`.
+
+**Reproduzierbarkeit:** getrennte Prozesse mit `TZ=Pacific/Auckland` und `TZ=UTC` (`LANG=C`, gemischte Reihenfolge) grün; der Determinismusfall vergleicht auch die Nebenspuren.
+
+**Gegenprobe (Mutationen am Produktcode, nur lokal, zurückgenommen):** alle sieben wurden erkannt.
+
+| Mutation | Nebenspuren rot | W218-Basis rot |
+|---|---|---|
+| Protokollzeile „abgewiesen“ beim Stempeln im abgeschlossenen Monat entfernt (Lücke aus dem Review) | 1 | 0 |
+| Stand-Zeiger nicht geschrieben | 38 | 0 |
+| Standvermerk ohne Urheber | 38 | 0 |
+| Kern-Metadaten ohne Urheber | 38 | 2 |
+| Importvorgang bleibt offen | 2 | 1 |
+| Wiederholschutz `importerledigt:` fehlt | 1 | 0 |
+| Löschbuch nicht beschrieben | 1 | 0 |
+
+**Festgehaltenes Verhalten (keine Befunde):**
+- Die Absage einer schon übernommenen Datei (`409/import-bereits-uebernommen`) hinterlässt keine Protokollzeile.
+- `409 MONAT_ABGESCHLOSSEN` beim Stempeln erzeugt neben der Protokollzeile `abgewiesen` auch einen neuen Standvermerk und Zeiger.
+
+**Weiterhin nicht gemessen:**
+- Sicherungen: Kein Fall legt eine an; eine neu entstehende fiele unter „Übrige Ablage“, Anlass und Inhalt der Sicherungswege bleiben ungemessen.
+- Löschbuch-Arten `person`, `konto`, `raum`, Nachtrag bei nicht schreibbarem Buch und die Sperrmenge `ohne` (kein Fall dafür; nur `loeschlauf`).
+- `centric-takt` (Zähler der Ratenbremsen), Konsolen- und Mailausgaben, Reihenfolge der Schreibschritte und abgebrochene Schreibvorgänge.
+- Die Nebenspuren gelten für die Fälle aus W218, nicht für die 66 Fälle aus W216.
