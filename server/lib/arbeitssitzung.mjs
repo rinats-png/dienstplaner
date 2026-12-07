@@ -11,7 +11,7 @@ import { BESTAND_UNLESBAR, bestandLesen, voruebergehend } from "./bestand.mjs";
 import { eigenerMandant, wirksameRolle } from "./rechte.mjs";
 import { erstleitungStreng } from "./erstleitung.mjs";
 import { kontoLesenStreng } from "./konten.mjs";
-import { mandantPruefen } from "./erstbefuellung.mjs";
+import { mandantPruefen, ohneKennungEindeutig } from "./erstbefuellung.mjs";
 import { sitzungBeenden, sitzungBeendenPerId, sitzungLesen, merkmalAus, sicherungsSchluessel } from "./sitzungen.mjs";
 import { grundAusPruefung, schluesselWiderrufen, widerrufsVermerk } from "./sicherungsschluessel.mjs";
 import { schluesselEpoche } from "./schluesselepoche.mjs";
@@ -609,9 +609,16 @@ export async function arbeitssitzungPruefen(store, sitzung,
     /* Seit Oktober 2026 trägt ein Zugangscode die Kennung seines Betriebs,
        und die Sitzung mit ihm. Zeigt die Position nicht mehr auf genau
        diesen Betrieb, gilt sie nicht — dieselbe Prüfung wie unten in
-       Schritt 5 für Sitzungen aus einem Konto. Codes ohne Kennung bleiben
-       wie bisher (erstbefuellung.mjs, codeBindung). */
-    if ((typeof sitzung.mandantId === "string" && sitzung.mandantId) || personGebunden) {
+       Schritt 5 für Sitzungen aus einem Konto. Codes ohne Kennung: siehe
+       W225 unten (erstbefuellung.mjs, codeBindung). */
+    const mitKennung = typeof sitzung.mandantId === "string" && sitzung.mandantId !== "";
+    /* W225: Eine Code- oder Demositzung OHNE Kennung gilt nur, solange ihr Betrieb eindeutig ist — genau ein Betrieb im
+       Raum, Stelle 0 (erstbefuellung.mjs, ohneKennungEindeutig; dieselbe Regel wie codeBindung beim Anmelden). Bis W225
+       lebte sie über die Position weiter, ohne den Bestand je zu lesen: Wurden Betriebe angelegt, gelöscht oder
+       umsortiert, öffnete sie einen anderen Betrieb desselben Raums. Betreiber und Sicherungsschlüssel haben keinen
+       Betrieb in diesem Sinn. */
+    const ohneKennung = !sitzung.nurSicherung && sitzung.rolle !== "betreiber" && !mitKennung;
+    if (mitKennung || personGebunden || ohneKennung) {
       let gelesen;
       try {
         gelesen = bestandLader ? await bestandLader() : await bestandLesen(store, sitzung.bestand);
@@ -626,6 +633,10 @@ export async function arbeitssitzungPruefen(store, sitzung,
       if (grund) {
         if (merkmal) await sitzungBeenden(merkmal).catch(() => false);
         return { ok: false, grund };
+      }
+      if (bestand && ohneKennung && !ohneKennungEindeutig(bestand, sitzung.betrieb)) {
+        if (merkmal) await sitzungBeenden(merkmal).catch(() => false);
+        return { ok: false, grund: "ohne-kennung-mehrdeutig" };
       }
       /* Ohne gelesenen Bestand (Raum noch nicht angelegt) gibt es keine Personalliste, die etwas widerriefe. */
       if (bestand && personGebunden && !sitzungPersonGilt(bestand, sitzung, heuteBerlin(new Date(jetzt())))) {
