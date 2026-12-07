@@ -50,6 +50,10 @@ Stand 2026-12-03 (Designreferenz des Betreibers, V4-Tokens Version 2): 26 Dateie
 Bytes; die drei Inter-Dateien sind durch Instrument Sans ersetzt (`assets/fonts/instrument-sans-*.woff2`,
 `assets/fonts/InstrumentSans-OFL.txt`). Inhalte und Funktionen unveraendert.
 
+Stand 2026-12-07 (technische Auffindbarkeit, `docs/acc45/SEO-TECHNIK-2026-12-07.md`): die 15 Seiten und `sitemap.xml`
+mit neuen Bytes (canonical, `og:url`, `og:site_name`, `noindex` auf `404.html`, Schema.org `WebSite` auf der Startseite,
+Startseite in der Sitemap als `/`). Sichtbare Inhalte unveraendert.
+
 Stand W5 (2026-12-01): erzeugt aus dem Bau dieser Quelle in V4-Gestaltung, 26 Dateien
 (15 Seiten, `sitemap.xml`, `robots.txt`, `assets/style.css`, `assets/site.js`,
 `assets/thema.js`, drei Schriftdateien, drei Marken-SVGs). Weggefallen gegenueber W4:
