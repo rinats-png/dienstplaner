@@ -2,22 +2,25 @@
    W236 — MODULPRÜFUNG GEGEN EINEN KANDIDATEN, VOR DER AUSLIEFERUNG, OHNE BETREIBERGEHEIMNISSE
    (E-DEPLOY-1 §5 Schritt 1; Ablauf und Grenzen: docs/acc45/MODULPRUEFUNG-ABLAUF.md §7)
 
-     node werkzeug/modulpruefung-kandidat.mjs [--ergebnis datei.json] [--commit <sha>]
+     node werkzeug/modulpruefung-kandidat.mjs [--commit <sha>] [--ergebnis datei.json]
 
-   Kandidat ist der Quellstand, in dem diese Datei liegt: Oberfläche in ein Wegwerfverzeichnis gebaut, server.mjs mit
-   NODE_ENV=production, leere Ablage, zufälliger Verwalterschlüssel und Pfeffer, bereinigte Umgebung. Alles läuft in
-   einem Netzraum nur mit loopback (unshare; oder der Aufrufer ist schon abgeschottet, etwa `--network none`). Dagegen
-   läuft unverändert werkzeug/modulpruefung.mjs.
+   KANDIDAT ist genau der Commit <sha> (Vorgabe HEAD), nie der Arbeitsbaum: `git archive` in ein Wegwerfverzeichnis,
+   Datei für Datei gegen den Baum des Commits verglichen, ohne .env-Dateien und .npmrc; `npm ci` nur nach dessen package-lock.
+   PRÜFWERKZEUG ist der aufrufende Checkout (werkzeug/, dessen server/lib und src), nicht der Kandidat.
+   Oberfläche und server.mjs (NODE_ENV=production) kommen aus dem Kandidaten; leere Ablage, zufälliger Verwalterschlüssel
+   und Pfeffer, bereinigte Umgebung. Bau, Server und Prüfung laufen in einem Netzraum nur mit loopback (unshare; oder der
+   Aufrufer ist schon abgeschottet). Nur `npm ci` davor lädt Pakete aus der öffentlichen Registry, ohne Paketskripte.
 
    FAIL-CLOSED: grün (Exit 0) nur, wenn JEDE Prüfung aus PFLICHT bestanden hat. Fehlt eine, wurde sie übersprungen oder
    weicht die Tabelle ab, ist das Ergebnis rot (Exit 1). Falscher Aufruf: Exit 2. Es gibt kein Argument für ein Ziel
    und keinen Schalter, der eine Prüfung abschaltet. Der Server wird nur über seine öffentliche API bedient (einzige
-   Ausnahme wie in W64: Konto und Faktor des Verwalters direkt in der Wegwerf-Ablage).
-   Letzte Zeile der Ausgabe: `ABNAHME <JSON>`; dasselbe JSON steht in --ergebnis.
+   Ausnahme wie in W64: Konto und Faktor direkt in der Wegwerf-Ablage).
+   Letzte Zeile der Ausgabe: `ABNAHME <JSON>`; dasselbe JSON steht in --ergebnis. --ergebnis ersetzt nur Dateien, die
+   dieses Werkzeug selbst geschrieben hat; eine solche alte Datei wird auch bei Exit 2 entfernt.
    ========================================================================== */
 import { spawn, execFileSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createHash, randomBytes } from "node:crypto";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { networkInterfaces, tmpdir } from "node:os";
 import path from "node:path";
@@ -26,7 +29,9 @@ import { fileURLToPath } from "node:url";
 const SELBST = fileURLToPath(import.meta.url);
 const WURZEL = path.resolve(path.dirname(SELBST), "..");
 const INNEN = "--innen";
-const FRIST_MS = 20 * 60 * 1000;
+const FRIST_MS = 25 * 60 * 1000;
+export const KENNUNG = "modulpruefung-kandidat";
+const REGISTRY = "https://registry.npmjs.org/";
 
 /* Fest hier hinterlegt, nicht aus dem Kandidaten gelesen: Fällt dort ein Modul oder eine Prüfung weg, ist das rot. */
 export const MODULE = Object.freeze(["posten", "wachbuch", "objektbericht", "bereichsplan", "pflegequal", "bereitschaftsdienst",
@@ -35,7 +40,7 @@ export const SPALTEN = Object.freeze(["Paket", "Aus vorher", "Rollen", "Einschal
 /** Die einzigen zulässigen „übersprungen“: Module ohne eigene Moduldaten. */
 export const OHNE_DATEN = Object.freeze(["objektbericht", "kontimodelle"]);
 export const VORBEREITUNG = 25;
-export const PFLICHT = Object.freeze(["quellstand", "abhaengigkeiten", "netzsperre", "bau", "serverstart", "ohne_anmeldung",
+export const PFLICHT = Object.freeze(["werkzeugstand", "kandidat", "abhaengigkeiten", "netzsperre", "bau", "serverstart", "ohne_anmeldung",
   "verwalter_falsch", "verwalter_ohne_faktor", "betreiber_ohne_faktor", "modulpruefung", "server_beendet", "aufgeraeumt"]);
 
 /** Ausgabe von modulpruefung.mjs auswerten. Alles Unerwartete ist ein Mangel. */
@@ -87,8 +92,8 @@ async function innen(arbeit) {
     return ok === true;
   };
   const kinder = new Set();
-  const starte = (args, env) => {
-    const k = spawn(process.execPath, args, { cwd: WURZEL, env, stdio: ["ignore", "pipe", "pipe"] });
+  const starte = (args, env, cwd) => {
+    const k = spawn(process.execPath, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"] });
     kinder.add(k);
     k.aus = "";
     k.stdout.on("data", (d) => { k.aus += d; });
@@ -102,17 +107,15 @@ async function innen(arbeit) {
   try { execFileSync("ip", ["link", "set", "lo", "up"], { stdio: "ignore" }); } catch { /* schon an bzw. ohne Recht */ }
   if (!merke("netzsperre", abgeschottet(), "Es gibt eine Netzschnittstelle außer loopback")) return;
 
+  const quelle = path.join(arbeit, "quelle");
   const dist = path.join(arbeit, "dist");
   const daten = path.join(arbeit, "daten");
   const zustand = path.join(arbeit, "zustand");
-  for (const d of ["heim", "tmp", "daten", "zustand"]) mkdirSync(path.join(arbeit, d), { mode: 0o700 });
+  for (const d of ["daten", "zustand"]) mkdirSync(path.join(arbeit, d), { mode: 0o700 });
 
-  /* Abhängigkeiten: installierte Fassungen = package-lock (sonst wird ein anderer Stand geprüft als gebaut wird). */
-  const vite = abhaengigkeiten(merke);
-  if (!vite) return;
-
+  const vite = path.join(quelle, "node_modules", "vite", "bin", "vite.js");
   const bau = starte([vite, "build", "--outDir", dist, "--emptyOutDir"], reineUmgebung(arbeit,
-    { NODE_ENV: "production", VITE_ANWENDUNG_URL: "http://127.0.0.1", VITE_KONTAKT_MAIL: "pruefung@example.invalid" }));
+    { NODE_ENV: "production", VITE_ANWENDUNG_URL: "http://127.0.0.1", VITE_KONTAKT_MAIL: "pruefung@example.invalid" }), quelle);
   const bauCode = await bau.ende;
   if (!merke("bau", bauCode === 0 && existsSync(path.join(dist, "index.html")), bau.aus.slice(-1500))) return;
 
@@ -123,7 +126,7 @@ async function innen(arbeit) {
   const basis = `http://127.0.0.1:${port}`;
   const ablage = { CENTRIC_DATEN: daten, CENTRIC_ZUSTAND: zustand, CENTRIC_ABLAGE: "dateien", CENTRIC_PFEFFER: PFEFFER };
   const server = starte(["server.mjs"], reineUmgebung(arbeit,
-    { ...ablage, PORT: String(port), CENTRIC_STATIK: dist, CENTRIC_ADMIN: ADMIN, NODE_ENV: "production" }));
+    { ...ablage, PORT: String(port), CENTRIC_STATIK: dist, CENTRIC_ADMIN: ADMIN, NODE_ENV: "production" }), quelle);
   let oben = false;
   for (let i = 0; i < 300 && server.exitCode === null && !oben; i++) {
     try { oben = (await fetch(`${basis}/gesund`, { signal: AbortSignal.timeout(2000) })).status === 200; } catch { /* startet */ }
@@ -159,8 +162,8 @@ async function innen(arbeit) {
       return rufe("/api/anmelden", { zugangscode: code });
     });
 
-    const lauf = starte(["werkzeug/modulpruefung.mjs", "--basis", basis, "--zustand", path.join(arbeit, "raeume.json")],
-      reineUmgebung(arbeit, { ...ablage, CENTRIC_ADMIN: ADMIN }));
+    const lauf = starte(["werkzeug/modulpruefung.mjs", "--basis", basis, "--zustand", path.join(arbeit, "raeume.json"), "--quelle", quelle],
+      reineUmgebung(arbeit, { ...ablage, CENTRIC_ADMIN: ADMIN }), WURZEL);
     const code = await lauf.ende;
     process.stdout.write(schwaerzen(lauf.aus));
     const b = bewerten(lauf.aus, code);
@@ -177,76 +180,156 @@ async function innen(arbeit) {
   }
 }
 
-/** Laufzeitpakete und Vite in der installierten Fassung des package-lock? Gibt den Pfad von vite zurück. */
-function abhaengigkeiten(merke) {
-  try {
-    const lock = JSON.parse(readFileSync(path.join(WURZEL, "package-lock.json"), "utf8")).packages;
-    let ort = WURZEL;
-    while (!existsSync(path.join(ort, "node_modules", "vite", "package.json"))) {
-      if (path.dirname(ort) === ort) throw new Error("node_modules fehlt (npm ci)");
-      ort = path.dirname(ort);
+/* ------------------------------ Kandidat -------------------------------- */
+
+/** git ohne geerbte GIT_*-Variablen, ohne Benutzer- und Systemkonfiguration, ohne replace-Objekte. */
+const gitUmgebung = () => ({ PATH: process.env.PATH, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null",
+  GIT_NO_REPLACE_OBJECTS: "1", GIT_ATTR_NOSYSTEM: "1", GIT_OPTIONAL_LOCKS: "0" });
+const git = (repo, ...args) => execFileSync("git", ["-c", "core.attributesFile=/dev/null", ...args],
+  { cwd: repo, env: gitUmgebung(), maxBuffer: 1 << 29, stdio: ["ignore", "pipe", "pipe"] });
+
+/** Genau den Commit nach `ziel`: git archive, dann Datei für Datei gegen dessen Baum (auch export-ignore/-subst und
+    Zeilenendenumwandlung fallen so auf). Danach ohne .env-Dateien und .npmrc. Wirft bei jeder Abweichung. */
+export function kandidatHolen(repo, sha, ziel) {
+  mkdirSync(ziel, { recursive: true });
+  const tar = `${ziel}.tar`;
+  git(repo, "archive", "--format=tar", `--output=${tar}`, sha);
+  execFileSync("tar", ["-xf", tar, "-C", ziel], { env: { PATH: process.env.PATH } });
+  rmSync(tar, { force: true });
+  const soll = new Map(git(repo, "ls-tree", "-r", "-z", "--full-tree", sha).toString("utf8").split("\0").filter(Boolean).map((z) => {
+    const [kopf, name] = [z.slice(0, z.indexOf("\t")), z.slice(z.indexOf("\t") + 1)];
+    const [modus, art, id] = kopf.split(" ");
+    return [name, { modus, art, id }];
+  }));
+  const ist = [];
+  const gehe = (rel) => {
+    for (const e of readdirSync(path.join(ziel, rel), { withFileTypes: true })) {
+      const r = rel ? `${rel}/${e.name}` : e.name;
+      if (e.isDirectory()) gehe(r); else ist.push(r);
     }
-    const falsch = [];
-    for (const [name, e] of Object.entries(lock)) {
-      if (!name.startsWith("node_modules/") || e.optional || e.peer || (e.dev && name !== "node_modules/vite")) continue;
-      const datei = path.join(ort, name, "package.json");
-      const ist = existsSync(datei) ? JSON.parse(readFileSync(datei, "utf8")).version : "fehlt";
-      if (ist !== e.version) falsch.push(`${name.slice(13)} ${ist}≠${e.version}`);
-    }
-    if (!merke("abhaengigkeiten", falsch.length === 0, falsch.slice(0, 10).join(", "))) return null;
-    return path.join(ort, "node_modules", "vite", "bin", "vite.js");
-  } catch (f) { merke("abhaengigkeiten", false, f.message); return null; }
+  };
+  gehe("");
+  const algo = sha.length === 64 ? "sha256" : "sha1";
+  for (const [name, { modus, art, id }] of soll) {
+    if (art !== "blob") throw new Error(`${name}: ${art} wird nicht unterstützt`);
+    const datei = path.join(ziel, name);
+    let inhalt;
+    try { inhalt = modus === "120000" ? Buffer.from(readlinkSync(datei)) : readFileSync(datei); }
+    catch { throw new Error(`${name}: fehlt im Archiv`); }
+    if (createHash(algo).update(`blob ${inhalt.length}\0`).update(inhalt).digest("hex") !== id) throw new Error(`${name}: weicht vom Commit ab`);
+    /* Verweise nur innerhalb des Kandidaten. */
+    if (modus === "120000" && !path.resolve(path.dirname(datei), inhalt.toString()).startsWith(`${ziel}${path.sep}`))
+      throw new Error(`${name}: Verweis zeigt aus dem Kandidaten hinaus`);
+  }
+  if (ist.length !== soll.size) throw new Error("Archiv enthält Dateien, die nicht im Commit stehen");
+  for (const r of ist) if (/^(\.env|\.npmrc$)/.test(path.basename(r))) rmSync(path.join(ziel, r), { force: true });
+  return soll.size;
+}
+
+/** Nur Pakete aus der öffentlichen Registry mit Prüfsumme (keine git-, file- oder Fremdquellen). */
+export function lockMaengel(lock) {
+  const pakete = lock && lock.packages;
+  if (!pakete || !pakete[""]) return ["package-lock.json ohne „packages“"];
+  return Object.entries(pakete).filter(([n, e]) => n && !e.inBundle
+    && !(n.startsWith("node_modules/") && String(e.resolved || "").startsWith(REGISTRY) && /^sha(1|256|384|512)-/.test(e.integrity || "")))
+    .map(([n]) => n).slice(0, 10);
 }
 
 /* ------------------------------- Außen ---------------------------------- */
 
-function git(...args) { return execFileSync("git", args, { cwd: WURZEL, encoding: "utf8" }).trim(); }
+/** Eigene Ergebnisdatei? Nur eine gewöhnliche Datei mit unserer Kennung. */
+export function eigeneErgebnisdatei(datei) {
+  try { return lstatSync(datei).isFile() && JSON.parse(readFileSync(datei, "utf8")).werkzeug === KENNUNG; } catch { return false; }
+}
+const vorhanden = (datei) => { try { lstatSync(datei); return true; } catch { return false; } };
 
 async function aussen(argv) {
+  /* Zuerst, vor jeder Prüfung des Aufrufs: Kein altes eigenes Ergebnis darf stehen bleiben (auch nicht bei Exit 2). */
+  argv.forEach((a, i) => {
+    const w = a === "--ergebnis" ? argv[i + 1] : a.startsWith("--ergebnis=") ? a.slice("--ergebnis=".length) : null;
+    if (w && eigeneErgebnisdatei(path.resolve(w))) rmSync(path.resolve(w), { force: true });
+  });
   const wahl = {};
   for (let i = 0; i < argv.length; i += 2) {
     const [n, w] = [argv[i], argv[i + 1]];
-    if (!["--ergebnis", "--commit"].includes(n) || !w || w.startsWith("--") || wahl[n]) {
+    if (!["--ergebnis", "--commit"].includes(n) || !w || w.startsWith("--") || wahl[n] || (n === "--commit" && !/^[0-9a-f]{7,64}$/.test(w))) {
       /* Nie den Wert wiederholen. Ein Ziel (--basis, URL) gibt es hier nicht. */
-      console.error("modulpruefung-kandidat: nur [--ergebnis datei.json] [--commit <sha>]; geprüft wird ausschließlich lokal.");
+      console.error("modulpruefung-kandidat: nur [--commit <sha>] [--ergebnis datei.json]; geprüft wird ausschließlich lokal.");
       return 2;
     }
     wahl[n] = w;
   }
   const ziel = wahl["--ergebnis"] ? path.resolve(wahl["--ergebnis"]) : null;
-  if (ziel) rmSync(ziel, { force: true }); // ein altes grünes Ergebnis darf nicht stehen bleiben
+  if (ziel && vorhanden(ziel)) {
+    console.error("modulpruefung-kandidat: --ergebnis zeigt auf eine fremde Datei; sie wird nicht überschrieben.");
+    return 2;
+  }
 
   const beginn = new Date().toISOString();
   const pruefungen = {};
-  let commit = null;
-  try {
-    commit = git("rev-parse", "HEAD");
-    const schmutz = git("status", "--porcelain");
-    const passt = !wahl["--commit"] || (wahl["--commit"].length >= 7 && commit.startsWith(wahl["--commit"]));
-    pruefungen.quellstand = !passt ? { ok: false, detail: `HEAD ${commit} ist nicht der verlangte Commit` }
-      : schmutz ? { ok: false, detail: `Arbeitsstand nicht sauber: ${schmutz.split("\n").length} Datei(en)` } : { ok: true };
-  } catch { pruefungen.quellstand = { ok: false, detail: "Commit nicht feststellbar (git)" }; }
+  const merke = (name, ok, detail = "") => {
+    pruefungen[name] = { ok: ok === true, ...(ok !== true && detail ? { detail: String(detail).slice(0, 2000) } : {}) };
+    console.log(`  ${ok === true ? "BESTANDEN     " : "FEHLGESCHLAGEN"}  ${name}${ok === true || !detail ? "" : ` — ${String(detail).slice(0, 300)}`}`);
+    return ok === true;
+  };
 
   const arbeit = mkdtempSync(path.join(tmpdir(), "centric-kandidat-"));
-  const knoten = [process.execPath, SELBST, INNEN, arbeit];
-  const befehl = abgeschottet() ? knoten : ["unshare", "--user", "--map-root-user", "--net", "--pid", "--fork", "--kill-child", "--", ...knoten];
+  const quelle = path.join(arbeit, "quelle");
+  for (const d of ["heim", "tmp"]) mkdirSync(path.join(arbeit, d), { mode: 0o700 });
   let kind = null;
   let abbruch = null;
-  const toeten = (grund) => {
-    abbruch = abbruch || grund;
-    /* Eigene Prozessgruppe: trifft unshare samt Nachkommen und sonst niemanden. */
-    if (kind && kind.pid) { try { process.kill(-kind.pid, "SIGKILL"); } catch { /* schon weg */ } }
-  };
-  const signale = ["SIGINT", "SIGTERM", "SIGHUP"].map((s) => { const f = () => toeten(s); process.on(s, f); return [s, f]; });
-  const uhr = setTimeout(() => toeten("Frist überschritten"), FRIST_MS);
-  console.log(`Modulprüfung Kandidat ${commit || "?"} — lokal, ohne Außennetz, Wegwerf-Ablage`);
-  const innenCode = await new Promise((ok) => {
-    kind = spawn(befehl[0], befehl.slice(1), { cwd: WURZEL, env: { PATH: process.env.PATH }, detached: true, stdio: "inherit" });
-    kind.on("close", (c) => ok(c));
+  const toetenGruppe = () => { if (kind && kind.pid) { try { process.kill(-kind.pid, "SIGKILL"); } catch { /* schon weg */ } } };
+  /* Eigene Prozessgruppe je Kind: trifft es samt Nachkommen und sonst niemanden. */
+  const toeten = (grund) => { abbruch = abbruch || grund; toetenGruppe(); };
+  const starte = (befehl, optionen) => new Promise((ok) => {
+    if (abbruch) { ok(-1); return; }
+    kind = spawn(befehl[0], befehl.slice(1), { detached: true, stdio: "inherit", ...optionen });
+    kind.on("close", (c) => { toetenGruppe(); kind = null; ok(c); });
     kind.on("error", () => ok(-1));
   });
-  clearTimeout(uhr);
-  toeten(null);
+  const signale = ["SIGINT", "SIGTERM", "SIGHUP"].map((s) => { const f = () => toeten(s); process.on(s, f); return [s, f]; });
+  const uhr = setTimeout(() => toeten("Frist überschritten"), FRIST_MS);
+
+  let commit = null;
+  let werkzeugCommit = null;
+  let innenCode = null;
+  try {
+    try {
+      werkzeugCommit = git(WURZEL, "rev-parse", "HEAD").toString().trim();
+      const schmutz = git(WURZEL, "status", "--porcelain", "--", "werkzeug", "server", "src").toString().trim();
+      merke("werkzeugstand", !schmutz, `Prüfwerkzeug nicht sauber: ${schmutz.split("\n").length} Datei(en) in werkzeug/, server/, src/`);
+    } catch { merke("werkzeugstand", false, "Stand des Prüfwerkzeugs nicht feststellbar (git)"); }
+    let geholt = false;
+    try {
+      commit = git(WURZEL, "rev-parse", "--verify", "--quiet", "--end-of-options", `${wahl["--commit"] || "HEAD"}^{commit}`).toString().trim();
+      console.log(`Modulprüfung Kandidat ${commit} — lokal, Wegwerf-Ablage; Prüfwerkzeug ${werkzeugCommit}`);
+      kandidatHolen(WURZEL, commit, quelle);
+      geholt = merke("kandidat", true);
+    } catch (f) { merke("kandidat", false, commit ? f.message : "Commit unbekannt"); }
+
+    let installiert = false;
+    if (geholt) {
+      let maengel;
+      try { maengel = lockMaengel(JSON.parse(readFileSync(path.join(quelle, "package-lock.json"), "utf8"))); }
+      catch { maengel = ["package-lock.json fehlt oder ist unlesbar"]; }
+      if (maengel.length) merke("abhaengigkeiten", false, `nicht aus der Registry bzw. ohne Prüfsumme: ${maengel.join(", ")}`);
+      else {
+        const c = await starte(["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund", `--registry=${REGISTRY}`,
+          "--userconfig=/dev/null", `--globalconfig=${path.join(arbeit, "keine-npmrc")}`, `--cache=${path.join(arbeit, "npm-cache")}`],
+        { cwd: quelle, env: reineUmgebung(arbeit) });
+        installiert = merke("abhaengigkeiten", c === 0, `npm ci endete mit ${c}`);
+      }
+    }
+
+    if (installiert) {
+      const knoten = [process.execPath, SELBST, INNEN, arbeit];
+      const befehl = abgeschottet() ? knoten : ["unshare", "--user", "--map-root-user", "--net", "--pid", "--fork", "--kill-child", "--", ...knoten];
+      innenCode = await starte(befehl, { cwd: WURZEL, env: { PATH: process.env.PATH } });
+    }
+  } finally {
+    clearTimeout(uhr);
+    toetenGruppe();
+  }
   const lies = (n) => { try { return JSON.parse(readFileSync(path.join(arbeit, n), "utf8")); } catch { return null; } };
   Object.assign(pruefungen, lies("innen.json") || {});
   const modul = lies("modulpruefung.json");
@@ -256,12 +339,13 @@ async function aussen(argv) {
   for (const n of PFLICHT) if (!pruefungen[n]) pruefungen[n] = { ok: false, detail: "nicht ausgeführt" };
 
   const ok = gruen(pruefungen) && innenCode === 0 && !abbruch;
-  const ergebnis = { format: 1, gruen: ok, commit, node: process.version, beginn, ende: new Date().toISOString(),
-    ...(abbruch ? { abbruch } : {}), ...(innenCode === 0 ? {} : { innenExit: innenCode }), pruefungen, modulpruefung: modul,
+  const ergebnis = { werkzeug: KENNUNG, format: 2, gruen: ok, commit, werkzeugCommit, node: process.version, beginn, ende: new Date().toISOString(),
+    ...(abbruch ? { abbruch } : {}), ...(innenCode === 0 || innenCode === null ? {} : { innenExit: innenCode }), pruefungen, modulpruefung: modul,
     nichtBelegt: ["Container-Image und Node-Fassung des Bildes", "Produktivdaten, Migration, .env-Schalter, Proxy/TLS/Härtung",
-      "Mail, Push und andere Außenwege", "Bedienung im Browser", "Täuschung durch den Kandidaten selbst (Prüfwerkzeug aus demselben Stand)"] };
+      "Mail, Push und andere Außenwege", "Bedienung im Browser", "Schutz vor einem böswilligen Kandidaten (gleicher Benutzer; nur Netz gesperrt)"] };
   const json = JSON.stringify(ergebnis);
-  if (ziel) writeFileSync(ziel, `${json}\n`);
+  /* "wx": Was inzwischen dort liegt, wird nicht überschrieben (der Lauf endet dann mit Fehler). */
+  if (ziel) writeFileSync(ziel, `${json}\n`, { flag: "wx" });
   console.log(`ABNAHME ${json}`);
   return ok ? 0 : 1;
 }

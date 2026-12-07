@@ -188,26 +188,34 @@ Sitzung).
 
 ## 7. Vor der Auslieferung gegen den Kandidaten (W236, ohne Betreibergeheimnisse)
 
-Grundlage: [E-DEPLOY-1-ENTWURF-2026-12-07.md](E-DEPLOY-1-ENTWURF-2026-12-07.md) §5 Schritt 1. Ein Befehl, im Arbeitsstand
-des Kandidaten, nach `npm ci`:
+Grundlage: [E-DEPLOY-1-ENTWURF-2026-12-07.md](E-DEPLOY-1-ENTWURF-2026-12-07.md) §5 Schritt 1. Ein Befehl aus einem
+Checkout, der das Prüfwerkzeug enthält; der Commit muss in diesem Repository vorhanden sein:
 
 ```sh
-node werkzeug/modulpruefung-kandidat.mjs --ergebnis /pfad/abnahme.json --commit <sha>
+node werkzeug/modulpruefung-kandidat.mjs --commit <sha> --ergebnis /pfad/abnahme.json
 ```
 
-**Was passiert:** Oberfläche in ein Wegwerfverzeichnis bauen; `server.mjs` aus diesem Stand mit `NODE_ENV=production`,
-leerer Ablage, zufälligem Verwalterschlüssel und Pfeffer und bereinigter Umgebung starten; alles in einem Netzraum nur mit
-loopback (`unshare`, oder der Aufrufer ist schon so abgeschottet); darin unverändert `werkzeug/modulpruefung.mjs`; Server
-beenden, Wegwerfverzeichnis löschen. Persönliche Zugänge, Codes oder Faktoren werden nicht gebraucht und nicht angenommen.
-Es gibt kein Argument für ein Ziel. Dauer lokal etwa 3 Minuten, Frist 20 Minuten.
+**Kandidat und Werkzeug sind getrennt.** Geprüft wird genau `<sha>` (Vorgabe `HEAD`), nie ein Arbeitsbaum: `git archive` in
+ein Wegwerfverzeichnis, jede Datei gegen den Baum des Commits verglichen, `.env*` und `.npmrc` entfernt, git ohne geerbte
+Umgebung. Danach `npm ci --ignore-scripts` nur nach dem `package-lock.json` des Kandidaten (einziger Netzzugriff:
+öffentliche Registry). Prüfwerkzeug und Erwartungen stammen aus dem aufrufenden Checkout; Masken, Preisquelle und
+Buchbarkeit werden am Kandidaten gelesen. Fehlt dem Kandidaten eine Schnittstelle, die das Werkzeug braucht, ist das rot.
 
-**Ergebnis:** letzte Zeile `ABNAHME <JSON>`, dasselbe in `--ergebnis` (ein altes Ergebnis wird vorher gelöscht). Exit 0 und
+**Was passiert:** Oberfläche des Kandidaten in ein Wegwerfverzeichnis bauen; dessen `server.mjs` mit `NODE_ENV=production`,
+leerer Ablage, zufälligem Verwalterschlüssel und Pfeffer und bereinigter Umgebung starten; alles in einem Netzraum nur mit
+loopback (`unshare`, oder der Aufrufer ist schon so abgeschottet); darin `werkzeug/modulpruefung.mjs --quelle <Kandidat>`; Server
+beenden, Wegwerfverzeichnis löschen. Persönliche Zugänge, Codes oder Faktoren werden nicht gebraucht und nicht angenommen.
+Es gibt kein Argument für ein Ziel. Frist 25 Minuten.
+
+**Ergebnis:** letzte Zeile `ABNAHME <JSON>`, dasselbe in `--ergebnis`. `--ergebnis` ersetzt nur Dateien, die dieses Werkzeug geschrieben hat (Kennung `werkzeug`); eine solche alte
+Datei wird auch bei Exit 2 entfernt, eine fremde Datei bleibt und führt zu Exit 2. Exit 0 und
 `gruen: true` nur, wenn alle Pflichtprüfungen bestanden haben; Exit 1 rot; Exit 2 falscher Aufruf. Eine fehlende Datei ist rot.
 
 | Pflichtprüfung | Rot, wenn |
 |---|---|
-| `quellstand` | Arbeitsstand nicht sauber, Commit nicht feststellbar oder nicht der mit `--commit` verlangte |
-| `abhaengigkeiten` | Laufzeitpakete oder Vite weichen vom `package-lock.json` ab |
+| `werkzeugstand` | `werkzeug/`, `server/` oder `src/` des aufrufenden Checkouts nicht sauber |
+| `kandidat` | Commit unbekannt oder Archiv weicht vom Baum des Commits ab |
+| `abhaengigkeiten` | `package-lock.json` fehlt, nennt Quellen außerhalb der Registry oder ohne Prüfsumme, oder `npm ci` scheitert |
 | `netzsperre` | es gibt eine Netzschnittstelle außer loopback |
 | `bau`, `serverstart` | Bau oder Start scheitert |
 | `ohne_anmeldung`, `verwalter_falsch` | geschützter Weg bzw. falscher Verwalterschlüssel wird nicht abgewiesen |
@@ -223,14 +231,14 @@ abgeschotteten Kindprozesse zurück.
 **Damit nicht belegt:**
 
 - Das **Container-Image**: nicht gebaut, nicht gestartet (kein Docker-Zugriff in der Entwicklung). Node-Fassung des Bildes
-  (22) gegen die lokale, Alpine-Pakete, `.dockerignore`/`COPY`-Liste (eine im Bild fehlende Datei fällt nicht auf), `npm ci`
-  aus dem Netz. Der in §5 verlangte Lauf gegen das Kandidatenimage bleibt offen und gehört zum Tor.
+  (22) gegen die lokale, Alpine-Pakete, `.dockerignore`/`COPY`-Liste (eine im Bild fehlende Datei fällt nicht auf), der
+  Server läuft mit allen Paketen statt `--omit=dev`, Paketskripte laufen nicht. Der in §5 verlangte Lauf gegen das Kandidatenimage bleibt offen und gehört zum Tor.
 - Produktivdaten, Datenformat und Migration, Rückweg; die `.env` der Produktion (alle Schalter laufen hier mit Vorgabe).
 - Caddy, TLS, Kopfzeilen am Proxy, Containerhärtung, Ressourcen.
 - Mail, Push, Webhooks und andere Außenwege (ohne Netz und ohne Zugangsdaten).
 - Bedienung im Browser: „Maske“ prüft Registrierung im Quelltext und eine erreichbare App-Hülle.
 - Persönliche Zugänge und die bestehenden Faktoren der Produktion.
-- **Schutz gegen einen böswilligen Kandidaten:** Prüfwerkzeug, Bauschritt und Server stammen aus demselben Stand und laufen
-  unter demselben Benutzer mit Zugriff auf dessen Dateien. Gesperrt ist nur das Netz. §5 verlangt, dass das Werkzeug dem Tor
-  gehört; das ist hier nicht erfüllt (E-DEPLOY-1 §2 U5, U9, U10).
+- **Schutz gegen einen böswilligen Kandidaten:** Bau und Server des Kandidaten laufen unter demselben Benutzer wie das
+  Prüfwerkzeug, mit Zugriff auf dessen Dateien. Gesperrt ist nur das Netz. Dass das Werkzeug dem Tor gehört (eigene
+  Rechte), ist damit nicht erfüllt (E-DEPLOY-1 §2 U5, U9, U10).
 - Die Live-Prüfung mit echtem Betrieb nach dem Wechsel (§5 Schritt 2, §§3–5 oben) bleibt nötig.
