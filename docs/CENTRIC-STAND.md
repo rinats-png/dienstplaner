@@ -4,6 +4,16 @@ Koordinator: lokale Claude-Code-Sitzung auf dem Lenovo (`DESKTOP-TO0I59E`)
 
 ## Wiederanlaufstand (maßgeblich, laufend gepflegt)
 
+**07.12. 10:30 MEZ — aktueller Kurzstand (geht dem Folgenden vor).**
+- Produktion unverändert (`90c04c40`, Rückweg `5a1dca7b`). `acc45` ohne neue Merges: zwei Läufe scheiterten an Wächtertests und wurden zurückgebaut.
+- **Integrationsfolge:** W231 `b4d99884` (läuft) → W227 über `w233/alarm-nachbesserung` `3c48284c` (Betreiberfreigabe; `deploy/` byte-gleich mit 3e6b7358; `CENTRIC_GESCHUETZT_OK=1`) → W223 68fdcc85 → W218 123bbe08 → W219 ecac296c → W228 095d08b1 → W229 788ac549. Vorher je Zweig die Wächtertests (prozess-wachen, verdrahtung, release-pruefung) im Testmerge laufen lassen.
+- **W225:** d6b130d9 Review „ausliefern: nein“ (5 Sperren ohne Test; Sicherungsschlüssel verschobener Betriebe ungültig; Wettlauf `seit`). Nacharbeit läuft; danach Review und Volllauf auf dem exakten Hotfix-Commit, dann Image-Freigabe durch den Betreiber.
+- **W226** 5224a9f2: mit echtem Docker auf Wegwerf-Runner belegt; Integration braucht Freigabe geschützter Pfade. VPS: `IMAGE_DIGEST` in `.env` vorab prüfen.
+- **E-DEPLOY-1** `edeploy1/freigabetor` 4479990e: Befunde behoben, nicht installiert, nicht produktiv (echter Bau/Abnahme, Trockenlauf Installation und Rückbau auf VPS offen).
+- **W235** `w235/ci-gruen` 4dd96c7f: Review ja unter Vorbehalt grüner CI (stand in der Warteschlange). CI „Prüfung“ rot seit 04.12. (ein offener Fall: 429 in lokale-abnahme-luecken L0). CI „Sicherheit“ rot wegen synthetischem Platzhalter in W226-Historie (e038fa9b): **Betreiberentscheidung Scan-Ausnahme**.
+- **W236** autonome Modulprüfung: Nacharbeit läuft (Kandidat aus `git archive`). W230/W232/W220–W222 Doku noch offen.
+- Kontingent 10:11: Abo 99 %, Prognose Erschöpfung ca. 11:15, Reset 08.12. 13:00; danach genehmigtes Zusatzguthaben (von hier nicht prüfbar).
+
 **07.12. 09:15 MEZ — aktueller Kurzstand (geht dem Folgenden vor).**
 - Produktion unverändert `centric-dp:90c04c40`, Rückweg `5a1dca7b`; nichts installiert. `acc45` = 24581bdb (W224 integriert). E-8 offen.
 - **W225 (Priorität 1) nicht auslieferbar:** Volllauf auf Hotfix af830647 rot, `erstleitung-bestand-differenz` KIPP-4 (5×, 409 statt 200: Betrieb entfernen gesperrt). Nacharbeit läuft (Zweige `w225/betriebsbindung`, `w225/hotfix-90c04c40`).
