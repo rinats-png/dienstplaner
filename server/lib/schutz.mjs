@@ -1435,6 +1435,8 @@ export function spurFuerBetreiber(z) {
   const rest = { ...z };
   delete rest.person;
   delete rest.tag;                                                      // WP-16, Nachtrag N7: kein Tag in der Betreiber-Lage
+  /* W250: Wessen Austritt sich wie geändert hat, geht den Betreiber nichts an. */
+  if (rest.ausgang === "austritt") rest.zusatz = "Austritt geändert";
   if (typeof rest.zusatz === "string") {
     rest.zusatz = rest.zusatz
       .replace(/\s*·\s*Hinweise:\s*[A-Z_,]+/g, " · Hinweise")

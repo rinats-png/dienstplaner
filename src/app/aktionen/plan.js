@@ -10,6 +10,7 @@ import * as SP from "../../speicher.js";
 import { sofortOderKlassisch } from "../../lib/sofortweg.js";
 import { einsatzBeantworten, zelleSetzen } from "../../lib/entwurfsweg.js";
 import { korrekturMeldung } from "../../ansichten/korrekturen.jsx";
+import { austrittWertFehler, austrittWeitZurueck } from "../../../server/lib/austritt.mjs";
 import { monatText } from "../../../server/lib/monatsabschluss.mjs";
 import { klaerungenImMonat, KLAERUNGSFRIST_HINWEIS_LOHN } from "../../../server/lib/korrektur-klaerungsfrist.mjs";
 
@@ -491,8 +492,20 @@ export function aktionenPlan(k) {
       }, "Zugangsart geändert"),
       versetze: (pid, eid, ab) => mUpd((m) => ({ ...m, personen: m.personen.map((p) => p.id === pid
         ? { ...p, zugehoerigkeit: zugehoerigkeitSortiert([...p.zugehoerigkeit.filter((z) => z.ab !== ab), { ab, einheitId: eid }]) } : p) }), "Versetzung eingetragen"),
-      setzeAustritt: (pid, d) => mUpd((m) => ({ ...m, personen: m.personen.map((p) => p.id === pid ? { ...p, austritt: d } : p) }),
-        d ? "Austritt eingetragen" : "Austritt zurückgenommen"),
+      /* W250: erst prüfen und bei weiter Rückdatierung nachfragen — vor dem Speichern, sonst entstünde ein Protokolleintrag ohne Wirkung. */
+      setzeAustritt: (pid, roh) => {
+        const d = roh ? String(roh).trim() || null : null;
+        if (d) {
+          const s = ref.current;
+          const p = s.mandanten.find((x) => x.id === s.session.mandantId)?.personen.find((x) => x.id === pid);
+          const fehler = austrittWertFehler(d, p && p.eintritt);
+          if (fehler) { melde(fehler); return; }
+          if (austrittWeitZurueck(d, heute()) && !window.confirm(`Der Austritt ${d.split("-").reverse().join(".")} liegt mehr als 12 Monate zurück. `
+            + "Der Zugang endet damit sofort; der nächste Löschlauf kann die Person unwiderruflich anonymisieren. Trotzdem eintragen?")) return;
+        }
+        mUpd((m) => ({ ...m, personen: m.personen.map((p) => p.id === pid ? { ...p, austritt: d } : p) }),
+          d ? "Austritt eingetragen" : "Austritt zurückgenommen");
+      },
       toggleQual: (pid, qid) => mUpd((m) => ({ ...m, personen: m.personen.map((p) => p.id === pid
         ? { ...p, qualifikationen: p.qualifikationen.includes(qid) ? p.qualifikationen.filter((x) => x !== qid) : [...p.qualifikationen, qid] } : p) }), null),
       neueAbwesenheit: (pid, art, von, bis) => { mUpd((m) => ({ ...m, abwesenheiten: [...m.abwesenheiten,

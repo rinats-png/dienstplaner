@@ -1,5 +1,6 @@
 /* WP-39: Aktionen aus dem Aktionsobjekt `akt` in src/App.jsx (AppInnen), Text unveraendert.
    Der Kontext k kommt aus AppInnen (useMemo von akt) und traegt dieselben Werte wie vorher der Abschluss. */
+import { faelligePersonen, faelligeText } from "../../../server/lib/austritt.mjs";
 import { anonymisiere as anonymPerson, vorschau as loeschVorschau, berichtstext as loeschBericht, raeumen as loeschlaufAusfuehren } from "../../aufbewahrung.js";
 import { heute, fKurz } from "../../lib/datum.js";
 import { datenauskunft, lohnWarnung, zuschlagWert, aktiveImZeitraum, personTag, abwArt } from "../../lib/fachlogik.js";
@@ -57,7 +58,8 @@ async function loeschlaufSchritte({ melde, serverstandNachladen, zeige, bestaeti
   if (v.status !== 200) { melde(String(v.daten.text || v.daten.fehler || "Der Löschlauf ist gerade nicht möglich.")); return { ergebnis: "fehler", status: v.status }; }
   if (!v.daten.faellig) { melde("Nichts fällig — alle Fristen eingehalten."); return { ergebnis: "nichts" }; }
   if (v.daten.zahlen && v.daten.zahlen.gesperrt > 0) return nichtAusfuehrbar(zeige, melde, v.daten.bericht, v.daten.warnung);
-  if (!bestaetigen(`${v.daten.bericht}\n\n${v.daten.warnung ? `${v.daten.warnung}\n\n` : ""}Das lässt sich nicht rückgängig machen. `
+  const namen = faelligeText(v.daten.personen);
+  if (!bestaetigen(`${v.daten.bericht}\n\n${namen ? `${namen}\n\n` : ""}${v.daten.warnung ? `${v.daten.warnung}\n\n` : ""}Das lässt sich nicht rückgängig machen. `
     + "Bei Zweifel vorher eine Sicherung anlegen.")) return { ergebnis: "abgebrochen" };
   /* Review #350: Ab hier ist die Bestätigung hinausgegangen. Hat der Server gelöscht — oder ist das unklar (Netz,
      Zeitgrenze, 5xx) —, geht aus dieser Seite nichts mehr hinaus, bis sie neu geladen ist (SP.neuLadenPflichtSetzen):
@@ -117,8 +119,9 @@ export function aktionenAusgaben(k) {
         const sp = loeschlaufSperre(m0, loeschlaufAusfuehren(m0, heute()).mandant, heute(), vor, loeschBericht(vor),
           { roh: m0, eigen: (pid) => ich !== null && ich !== undefined && String(pid) === String(ich) });
         if (sp) { nichtAusfuehrbar(setAusgabe, melde, sp.bericht, sp.warnung); return; }
+        const namen = faelligeText(faelligePersonen(vor.personen));
         if (!window.confirm(
-          `${loeschBericht(vor)}\n\nDas lässt sich nicht rückgängig machen. `
+          `${loeschBericht(vor)}\n\n${namen ? `${namen}\n\n` : ""}Das lässt sich nicht rückgängig machen. `
           + "Bei Zweifel vorher eine Sicherung anlegen.")) return;
         let text = "";
         /* WP-48.5 (3): Bei aktivem Teilweg (Kundenrolle) geht dieser Schreibvorgang als Voll-PUT — Stempel stehen nie im
