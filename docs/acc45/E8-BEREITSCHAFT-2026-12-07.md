@@ -25,9 +25,11 @@ Teil 5 (Modulprüfung) wird laut Anleitung übersprungen.
 | Test | Bewertung |
 |---|---|
 | `import-schichtzyklus-uebernahme` „Rückwirkung (Beginn heute)“ | Opus: reiner Testfehler. 03.01.2027 fällt ins Fenster, Befund „sonntagsfrei“ setzt „klären“; ausdrückliche Übernahme bleibt 422, nichts geschrieben |
-| `w99-pool-basis` „ohne Modulfelder: exakt die Basis von vorher“ | Opus-Bewertung ausstehend |
+| `w99-pool-basis` „ohne Modulfelder: exakt die Basis von vorher“ | Opus: reiner Testfehler. Der Leerbetrieb setzt `anker` auf den Montag der laufenden Woche; seit Mo 07.12. anderer Wert als der gepinnte Hash. Produkt verhält sich richtig |
 
 Zwei frühere Fehlläufe lagen am Prüfaufbau (verlinktes bzw. kopiertes `node_modules`).
 Ablaufblatt 4a verlangt „alles grün“: Auslieferung mit roten Tests nur nach ausdrücklicher Betreiberentscheidung. Bündel unverändert.
 
 Nachzuprüfen nach E-8 (Opus, nicht belegt): Import-Übernahme prüft die Rückwirkung beim Schreiben offenbar nicht erneut gegen das aktuelle Datum.
+
+Empfehlung des Koordinators: ausliefern mit dokumentierter Ausnahme für genau diese zwei Tests; Testkorrektur danach auf dem Arbeitszweig, Bündel unverändert. **Entscheidung des Betreibers offen.**
