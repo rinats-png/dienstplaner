@@ -12,10 +12,12 @@ import { kontoLesenStreng, kontoSchreiben, kontoAendern, alleKontenStreng } from
 import { abloesebuchWirksam } from "../lib/zweifaktor.mjs";
 import { gesperrtesKonto } from "../lib/widerrufbuch.mjs";
 import { ablageSchluessel } from "../lib/codes.mjs";
+import { stelleDerKennung } from "../lib/erstbefuellung.mjs";
 import { vertretungswegAn } from "../lib/kontowiederherstellung-zugang.mjs";
 import { VERTRETUNG_ROLLE, FREIGABE_ROLLE } from "../lib/kontowiederherstellung.mjs";
 import { benennungAnlegen, benennungWidersprechen, benennungLesen, benennungRueckrufVormerken, benennungGegenzeichnen,
-  rueckrufwegHinterlegen, rueckrufwegBestaetigen, rueckrufwegLesen } from "../lib/kontowiederherstellung-vertretung.mjs";
+  rueckrufwegHinterlegen, rueckrufwegBestaetigen, rueckrufwegLesen,
+  benennungenListe } from "../lib/kontowiederherstellung-vertretung.mjs";
 
 /* ==========================================================================
    E7-W: HINTERLEGTE VERTRETUNG — WEGE (Schalter CENTRIC_KONTOWIEDERHERSTELLUNG_VERTRETUNG, Vorgabe aus: 404)
@@ -31,6 +33,9 @@ import { benennungAnlegen, benennungWidersprechen, benennungLesen, benennungRuec
                                         Benennung nur nach einem protokollierten, verifizierten Rückruf (Betreiber
                                         vermerkt, Leitung zeichnet gegen — Nr. 1, Wege unten).
      POST /api/vertretung/widersprechen Leitung (roles.assign): { id? } → { ok, widersprochen } — ohne id alle des Betriebs
+     POST /api/vertretung/liste         Leitung (roles.assign), nur lesend: → { ok, benennungen: [{ id, stand, benannt,
+                                        wirksamFruehestens, widersprochen, vonMir }] } — nur der eigene Betrieb nach seiner
+                                        Kennung (nie nach der Stelle); kein Code, keine Personenkennung, kein Rückrufweg.
 
    Betreiberentscheidung 04.12.2026 Nr. 1 (verbindlich, W46):
      POST /api/vertretung/rueckrufweg-hinterlegen  Betreiber, frischer Code aus der App: { bestand, mandantId, bezug,
@@ -76,11 +81,11 @@ async function rumpfLesen(req) {
 }
 
 /** Sitzung der Leitung (wie funktionen/einladung.mjs, leitungSitzung) und die Rechteprüfung roles.assign. */
-async function leitung(req, ablage, art) {
+async function leitung(req, ablage, art, bremsArt = "schreiben") {
   const s = (await arbeitssitzungLesen(req, { store: ablage })).sitzung;
   if (!s) return { antwort: antwort({ fehler: "Nicht angemeldet." }, 401) };
   const k = kennung(req, s);
-  const b = await bremse("schreiben", kennungPerson(s));
+  const b = await bremse(bremsArt, kennungPerson(s));
   if (!b.frei) { await protokoll("vertretung", k, "gebremst", b.grund); return { antwort: zuVielAntwort(b.wartet) }; }
   let gelesen;
   try { gelesen = s.rolle === "betreiber" ? null : await bestandLesenStreng(ablage, s.bestand); }
@@ -303,6 +308,21 @@ export default async (req) => {
       return antwort({ fehler: RUECKRUF_ERFORDERLICH, vertretung: "rueckruf-erforderlich" }, 409);
     }
 
+    if (pfad === "/api/vertretung/liste") {
+      const l = await leitung(req, ablage, "liste", "lesen");
+      if ("antwort" in l) return l.antwort;
+      const { s, k, bestand, m, wer } = l;
+      /* Der Betrieb muss im Raum genau einmal mit seiner Kennung stehen; sonst ist nichts zuzuordnen (fail-closed). */
+      if (stelleDerKennung(bestand, m.id) === null) {
+        await protokoll("vertretung", k, "abgewiesen", "liste: betrieb nicht eindeutig", wer);
+        return antwort({ fehler: "Dieser Zugang ist keinem Betrieb eindeutig zugeordnet." }, 403);
+      }
+      let benennungen;
+      try { benennungen = await benennungenListe(ablage, { raum: s.bestand, bestand, mandantId: m.id, person: s.person }); }
+      catch { await protokoll("vertretung", k, "fehler", "liste: nicht lesbar", wer); return nichtLesbar(); }
+      return antwort({ ok: true, benennungen });
+    }
+
     if (pfad === "/api/vertretung/widersprechen") {
       const l = await leitung(req, ablage, "widersprechen");
       if ("antwort" in l) return l.antwort;
@@ -336,5 +356,5 @@ export default async (req) => {
 
 export const config = { path: ["/api/vertretung/benennen", "/api/vertretung/bestaetigen", "/api/vertretung/widersprechen",
   "/api/vertretung/rueckrufweg-hinterlegen", "/api/vertretung/rueckrufweg-bestaetigen", "/api/vertretung/rueckruf-vermerken",
-  "/api/vertretung/gegenzeichnen"],
+  "/api/vertretung/gegenzeichnen", "/api/vertretung/liste"],
   aktiv: () => vertretungswegAn() };
