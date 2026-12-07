@@ -65,7 +65,7 @@ export const personalnummerText = (k) => `Die Personalnummer „${k.personalnumm
  * scheinbar anderen Identität, die sofort über die Zeit der früheren entscheidet. Verglichen normalisiert (personalnummerNorm),
  * je Betrieb (gleiche Betriebskennung) und Person (gleiche Kennung); neue Personen stempelt der Server ohnehin.
  * @param {any} alt  gespeicherter Bestand  @param {any} neu  zu schreibender Bestand  @param {string} am  ISO-Zeit
- * @param {ServerAnonym | null} [serverAnonym]  W248: nur vom Löschlauf des Servers (daten.mjs), nie aus der Übermittlung
+ * @param {ServerAnonym | null} [serverAnonym]  W248: nur aus der Rechnung des Servers (daten.mjs), nie aus der Übermittlung
  */
 export function personalnummerFristNeu(alt, neu, am, serverAnonym = null) {
   if (!objekt(neu) || !Array.isArray(neu.mandanten)) return neu;
@@ -93,8 +93,8 @@ export function personalnummerFristNeu(alt, neu, am, serverAnonym = null) {
       /* W204: frühere Nummern nur aus dem gespeicherten Stand, dazu die bisherige, wenn sie sich ändert oder geleert wird.
          Nachprüfung 3c546cf2 (Opus HOCH): `anonym` zählt nur aus dem GESPEICHERTEN Stand, und das Speichern leert die Liste nie
          — die Leitung darf `anonym` setzen, ohne dass Nummer, Name und Status mitgehen; eine Ausnahme nach dem gesendeten Stand
-         (auch in zwei Schritten) machte die Zweitidentität wieder frei. Entfernt wird die Liste allein von den Löschläufen des Servers
-         (Datenschutzlauf; POST /loeschlauf über `serverAnonym`, W248). Eine gespeichert anonyme Person wird nicht weiter nachgeführt (keine neuen Nummern),
+         (auch in zwei Schritten) machte die Zweitidentität wieder frei. Entfernt wird die Liste allein durch den Datenschutzlauf
+         und über `serverAnonym` (W248/W248b: nach Frist am gespeicherten Stand fällige Personen, siehe oben). Eine gespeichert anonyme Person wird nicht weiter nachgeführt (keine neuen Nummern),
          ihre vorhandene Liste bleibt. Eine volle Liste verdrängt nie (personalnummerVerlaufVoll weist vorher ab). */
       const warAnonym = !!v && v.anonym === true;
       const liste = [...(v ? fruehereNummern(v) : [])];
@@ -122,8 +122,8 @@ export const FRUEHERE_NUMMERN = "frueherePersonalnummern";
 export const FRUEHERE_MAX = 200;
 export const VERLAUF_VOLL_CODE = "PERSONALNUMMER_VERLAUF_VOLL";
 /**
- * W248: Die Personen, die der Server in DIESEM Schreibvorgang selbst nach Fristablauf anonymisiert (POST /loeschlauf:
- * Kennungen aus der Rechnung auf dem gespeicherten Stand). Ein Feld der Übermittlung (`anonym`) reicht nie.
+ * W248: Die Personen, die nach der Rechnung des Servers auf dem gespeicherten Stand nach Fristablauf fällig sind
+ * (POST /loeschlauf; W248b: Speichern der Leitung/Kundenrolle). Ein Feld der Übermittlung (`anonym`, Austritt) reicht nie.
  * @typedef {{ mandantId: any, personen: Set<string> }} ServerAnonym
  */
 /** Fail-closed: vom Server benannt UND im zu schreibenden Stand tatsächlich anonym und ohne Nummer. */

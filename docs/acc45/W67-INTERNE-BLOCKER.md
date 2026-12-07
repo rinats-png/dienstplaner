@@ -107,8 +107,12 @@ Beide Befunde sind behoben, die Tests stehen in `pruefungen/w78-f4-selbstkorrekt
 5. **W248 (Datenschutz, MITTEL).** `POST /loeschlauf` stellte die Liste samt gelöschter Nummer wieder her.
    - Jetzt entfernt er sie bei den Personen, die der Server selbst anonymisiert; `angelegtAm` bleibt.
    - Gespeichert anonyme Personen mit Liste sind nach Ablauf der Stammdatenfrist erneut fällig (Löschlauf, Datenschutzlauf im Modus „an“).
-   - Offen, bewusst fail-closed: Das Speichern (Einzelanonymisierung, Löschlauf ohne Teilweg, Kundenrolle) behält die Liste bis dahin.
-     Ohne Austrittsdatum oder ohne laufenden Löschlauf bleibt sie bestehen.
+   - W248b: Das Speichern der Leitung und der Kundenrolle (PUT, Teilweg; Einzelanonymisierung, Löschlauf ohne eigenen Weg) entfernt
+     die Liste, wenn die Person schon am gespeicherten Stand fällig ist (`vorschau`, gespeicherter Austritt und gespeicherte Fristen)
+     und im neuen Stand anonym und ohne Nummer ist. Das gilt auch für gespeichert anonyme, fällige Personen beim nächsten Speichern.
+   - Austritt und Anonymisierung in derselben Anfrage entfernen nichts. Ist der Austritt danach gespeichert und fällig, entfernt das
+     nächste Speichern oder der Löschlauf die Liste (nicht mehr als `POST /loeschlauf` bei diesem Stand).
+   - Offen, bewusst fail-closed: nicht fällig, ohne Austrittsdatum, ungültige Fristen oder andere Rolle (Planung) – die Liste bleibt.
 
 ## R10 (WP-I4) – Beispielfälle
 
