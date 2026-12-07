@@ -1386,7 +1386,7 @@ async function behandeln(req, context, ctx) {
       }
       const { token, gueltigBis } = await sitzungAnlegen({
         bestand: eintrag.bestand, name: eintrag.name, rolle: eintrag.rolle,
-        person: eintrag.person ?? null, betrieb: eintrag.betrieb ?? 0,
+        person: eintrag.person ?? null, betrieb: bindungD.betrieb ?? eintrag.betrieb ?? 0,
         mandantId: bindungD.mandantId,
         /* Die Prüfsumme des Zugangs mitführen — wie beim Anmelden mit Code.
            Sie fehlte hier, und damit lief die Sitzung eines zurückgezogenen
@@ -1395,7 +1395,7 @@ async function behandeln(req, context, ctx) {
         demo: true,
       }, 1000 * 60 * 60 * 12);
       return antwort({ token, name: eintrag.name, rolle: eintrag.rolle,
-        person: eintrag.person ?? null, betrieb: eintrag.betrieb ?? 0,
+        person: eintrag.person ?? null, betrieb: bindungD.betrieb ?? eintrag.betrieb ?? 0,
         demo: true, gueltigBis });
     }
 
@@ -1610,6 +1610,13 @@ async function behandeln(req, context, ctx) {
         return antwort({ fehler: "Dieser Zugang passt nicht mehr zu seinem Betrieb.",
           text: "Bitte wende dich an die Organisationsleitung." }, 403);
       }
+      /* W225 (Betreibervorgabe 07.12.): Ein Code mit Kennung folgt seiner Kennung, nicht der gespeicherten Stelle. Wurde
+         davor gelöscht oder umsortiert, gilt ab hier die JETZIGE Stelle — für Rolle, zweiten Faktor und Sitzung; sie wird
+         unten am Code nachgetragen. */
+      const betriebGespeichertC = eintrag.betrieb ?? 0;
+      const stelleNeuC = eintrag.rolle !== "betreiber" && !!eintrag.mandantId && Number.isInteger(bindungC.betrieb)
+        && bindungC.betrieb !== betriebGespeichertC;
+      if (stelleNeuC) eintrag = { ...eintrag, betrieb: bindungC.betrieb };
       /* E-D1 / F-0 auch für einen alten Code OHNE Kennung (vor Oktober 2026): Erst die Bindung nennt den Betrieb, also
          erst hier die Frage nach dem strengen Regime — mit derselben Kennung, die die Sitzung tragen würde. */
       if (!eintrag.mandantId && leitungscodeOhnePerson(eintrag)
@@ -1697,18 +1704,25 @@ async function behandeln(req, context, ctx) {
             text: "Bitte wende dich an die Organisationsleitung." }, 403);
         }
         if (!el.eintrag || el.eintrag.rolle !== eintrag.rolle || el.eintrag.bestand !== eintrag.bestand
-          || el.eintrag.gesperrt || (el.eintrag.betrieb ?? 0) !== (eintrag.betrieb ?? 0)
+          || el.eintrag.gesperrt || (el.eintrag.betrieb ?? 0) !== betriebGespeichertC
           || el.eintrag.mandantId !== eintrag.mandantId) {
           await protokoll("anmelden", k, "fehler", "Erstanmeldung: Zugang verändert");
           return antwort({ fehler: "Die Anmeldung konnte gerade nicht abgeschlossen werden.",
             text: "Bitte gleich noch einmal versuchen." }, 503);
         }
-        eintrag = el.eintrag;
+        eintrag = stelleNeuC ? { ...el.eintrag, betrieb: bindungC.betrieb } : el.eintrag;
         if (el.angelegt) {
           /* Nur Kennungen: Raum, Betrieb, Person — keine Namen, keine Adressen. */
           await protokoll("anmelden", k, "erfolg", `Erstanmeldung: Leitungsperson angelegt · ${eintrag.bestand}`,
             { rolle: "leitung", person: el.personId, mandantId: bindungC.mandantId, verfahren: "code" });
         }
+      }
+      if (stelleNeuC) {
+        try {
+          /* Nur wenn der Code noch dieselbe Kennung trägt (merge-sicher, konten.mjs kontoAendern). */
+          await kontoAendern(store, fund.schluessel, (f) => (f && f.mandantId === bindungC.mandantId
+            ? { ...f, betrieb: bindungC.betrieb, stelleNachgetragen: new Date().toISOString() } : f));
+        } catch { /* darf keine Anmeldung scheitern lassen; die Kennung gilt ohnehin */ }
       }
       if (bindungC.migrieren) {
         try {

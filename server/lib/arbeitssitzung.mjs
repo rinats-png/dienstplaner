@@ -12,6 +12,7 @@ import { eigenerMandant, wirksameRolle } from "./rechte.mjs";
 import { erstleitungStreng } from "./erstleitung.mjs";
 import { kontoLesenStreng } from "./konten.mjs";
 import { mandantPruefen, ohneKennungEindeutig } from "./erstbefuellung.mjs";
+import { bindungEntwertet, spaetester } from "./betriebsfolge.mjs";
 import { sitzungBeenden, sitzungBeendenPerId, sitzungLesen, merkmalAus, sicherungsSchluessel } from "./sitzungen.mjs";
 import { grundAusPruefung, schluesselWiderrufen, widerrufsVermerk } from "./sicherungsschluessel.mjs";
 import { schluesselEpoche } from "./schluesselepoche.mjs";
@@ -427,6 +428,8 @@ export async function sicherungsschluesselPruefen(store, sk, { bestandLader = nu
   if (!bestand) return nein("sk-bestand-fehlt");
   const grundM = mandantPruefen(bestand, sk.betrieb, sk.mandantId);
   if (grundM) return nein(`sk-${grundM}`);
+  const entSk = bindungEntwertet(bestand, sk.mandantId, sk.angelegt);
+  if (entSk) return nein(`sk-${entSk}`);
   if (e.person !== null) {
     /* Dieselbe strenge Regel wie bei der Code-Sitzung (SI-P2, personengueltig.mjs): genau einmal im Betrieb, nicht
        anonymisiert, aktiv, nicht ausgetreten. Ein Schlüssel einer ausgetretenen Leitung macht keine Vollausgabe. */
@@ -638,6 +641,15 @@ export async function arbeitssitzungPruefen(store, sitzung,
         if (merkmal) await sitzungBeenden(merkmal).catch(() => false);
         return { ok: false, grund: "ohne-kennung-mehrdeutig" };
       }
+      /* W225 (Betreibervorgabe 07.12.): Wurde der Betrieb dieser Sitzung nach ihrem Beginn entfernt (auch wenn er wieder
+         eingefügt ist), oder hat sich bei einer Sitzung ohne Kennung die Betriebsliste geändert, gilt sie nicht mehr
+         (betriebsfolge.mjs). */
+      const entwertet = bestand && (mitKennung || ohneKennung)
+        ? bindungEntwertet(bestand, mitKennung ? sitzung.mandantId : null, sitzung.seit) : null;
+      if (entwertet) {
+        if (merkmal) await sitzungBeenden(merkmal).catch(() => false);
+        return { ok: false, grund: entwertet };
+      }
       /* Ohne gelesenen Bestand (Raum noch nicht angelegt) gibt es keine Personalliste, die etwas widerriefe. */
       if (bestand && personGebunden && !sitzungPersonGilt(bestand, sitzung, heuteBerlin(new Date(jetzt())))) {
         if (merkmal) await sitzungBeenden(merkmal).catch(() => false);
@@ -750,6 +762,9 @@ export async function arbeitssitzungPruefen(store, sitzung,
   if (!bestand) return absage("bestand-fehlt");
   const grundM = mandantPruefen(bestand, sitzung.betrieb, m.mandantId);
   if (grundM) return absage(grundM);
+  /* W225: Betrieb nach dem Entstehen der Mitgliedschaft entfernt (auch wieder eingefügt): sie gilt nicht mehr. */
+  const entM = bindungEntwertet(bestand, m.mandantId, spaetester(m.eingeladenAm, m.aktiviertAm));
+  if (entM) return absage(entM);
   /* Trägt die Sitzung eine Betriebskennung (betriebsauswahl.mjs, kennungZulaessig), muss es die der Mitgliedschaft
      sein. Sitzungen ohne Kennung bleiben, wie sie sind. */
   if (Object.prototype.hasOwnProperty.call(sitzung, "mandantId") && sitzung.mandantId !== undefined

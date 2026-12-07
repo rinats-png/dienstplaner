@@ -47,6 +47,7 @@ import { schreibKontext } from "./schreibkontext.mjs";
 import { wirkungsbeginnFestschreiben } from "./schichtmodell-sperre.mjs";
 /* F36 (W188): Plandaten jenseits der Frist kommen auf keinem Schreibweg zurück. */
 import { plandatenFristSichern } from "./plandaten-frist.mjs";
+import { betriebsfolgeFortschreiben } from "./betriebsfolge.mjs";
 import { berichtigungenAbgleichen } from "./modul-berichtigung.mjs";
 import { korrekturFingerabdruck, korrekturMitwirkendeEintragen, hatLaufendeKorrektur, laufendeKorrekturMonate } from "./monatsabschluss.mjs";
 
@@ -704,12 +705,15 @@ async function bestandSchreibenGesperrt(store, raum, neuerBestandRoh, {
       neuerBestand = f.bestand;
       merk.planVerworfen = f.verworfen;
     }
+    /* W225: Verlauf der Betriebsliste (betriebsfolge.mjs) — aus dem gespeicherten Stand, unter der Raumsperre. */
+    neuerBestand = betriebsfolgeFortschreiben(kernAlt, neuerBestand);
   } else {
     /* L-16 (W10): Ohne Kern kann ein unzerlegter Altbestand (bestand:<raum>) liegen — er ist dann der gespeicherte Stand.
        Nur ein wirklich leerer Raum (Rücksicherung, erstes Anlegen) behält einen gültigen mitgebrachten Wert. */
     const altbestand = await streng("Altbestand", () => store.get(ALT(raum), { type: "json" }));
     merk.alt = altbestand;
     neuerBestand = wirkungsbeginnFestschreiben(altbestand || null, neuerBestand, { durch: nachweisWer, raum });
+    neuerBestand = betriebsfolgeFortschreiben(altbestand || null, neuerBestand);
   }
   let zNeu = await zerlegenH(neuerBestand);
   let abdNeu = await abdrueckeVon(zNeu, info);
@@ -1173,7 +1177,8 @@ async function teileSchreibenGesperrt(store, raum, teile, { erwarteterStand, erw
   const neuerStand = stand + 1;
   const zeit = new Date().toISOString();
   /* Wirkungsbeginn je Betrieb (E-9): wie im vollen Weg aus dem gespeicherten Kern übernommen oder festgeschrieben. */
-  const kernNeu = wirkungsbeginnFestschreiben(kernRoh.data, kern || kernRoh.data, { durch, jetzt: zeit, raum });
+  const kernNeu = betriebsfolgeFortschreiben(kernRoh.data,
+    wirkungsbeginnFestschreiben(kernRoh.data, kern || kernRoh.data, { durch, jetzt: zeit, raum }));
   const abdNeu = { ...abd, kern: kernAbdruck(kernNeu) };
   let geschrieben = abdNeu.kern !== abd.kern ? 1 : 0;
   /** @type {Array<{art: "setzen"|"loeschen", schluessel: string, wert?: any, metadata?: object}>} */

@@ -18,6 +18,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { codeBindung, ohneKennungEindeutig, betriebslisteAenderung } from "../server/lib/erstbefuellung.mjs";
+import { betriebsfolgeFortschreiben, bindungEntwertet } from "../server/lib/betriebsfolge.mjs";
 import { eigenerMandant, gespeicherterBetrieb, rollenwechselErlaubt } from "../server/lib/rechte.mjs";
 import { stempelBetrieb } from "../server/lib/stempel-segmentweise.mjs";
 
@@ -27,12 +28,12 @@ describe("Regeln", () => {
   it("codeBindung: ohne Kennung nur eindeutig (ein Betrieb, Stelle 0), sonst abgewiesen", () => {
     expect(codeBindung(B3(), { rolle: "leitung", betrieb: 1 })).toEqual({ ok: false, mandantId: null, grund: "ohne-kennung-mehrdeutig" });
     expect(codeBindung(B3(), { rolle: "mitarbeiter" })).toMatchObject({ ok: false });
-    expect(codeBindung({ mandanten: [{ id: "h" }] }, { rolle: "leitung", betrieb: 0 })).toEqual({ ok: true, mandantId: "h", migrieren: true });
-    expect(codeBindung({ mandanten: [{ id: "h" }] }, { rolle: "leitung" })).toEqual({ ok: true, mandantId: "h", migrieren: true });
+    expect(codeBindung({ mandanten: [{ id: "h" }] }, { rolle: "leitung", betrieb: 0 })).toEqual({ ok: true, mandantId: "h", betrieb: 0, migrieren: true });
+    expect(codeBindung({ mandanten: [{ id: "h" }] }, { rolle: "leitung" })).toEqual({ ok: true, mandantId: "h", betrieb: 0, migrieren: true });
     /* Stelle 1 im Raum mit einem Betrieb: vorher still mandanten[0], jetzt abgewiesen. */
     expect(codeBindung({ mandanten: [{ id: "h" }] }, { rolle: "leitung", betrieb: 1 })).toMatchObject({ ok: false, grund: "ohne-kennung-mehrdeutig" });
     /* Einziger Betrieb ohne Kennung: eindeutig, nichts zu binden. */
-    expect(codeBindung({ mandanten: [{ name: "alt" }] }, { rolle: "leitung", betrieb: 0 })).toEqual({ ok: true, mandantId: null });
+    expect(codeBindung({ mandanten: [{ name: "alt" }] }, { rolle: "leitung", betrieb: 0 })).toEqual({ ok: true, mandantId: null, betrieb: 0 });
     expect(ohneKennungEindeutig(B3(), 0)).toBe(false);
     expect(ohneKennungEindeutig({ mandanten: [{ id: "h" }] }, "0")).toBe(true);
   });
@@ -76,35 +77,52 @@ describe("Regeln", () => {
     expect(stempelBetrieb(null, { betrieb: 0 })).toBeNull();
   });
 
-  it("betriebslisteAenderung: gleiche Folge frei; keine Stellenverschiebung bei Zugängen oder Mitgliedschaften; eindeutige Kennungen", () => {
-    const J = Date.parse("2026-12-07T12:00:00Z");
+  it("betriebslisteAenderung (Betreibervorgabe 07.12.): Anlegen, Löschen, Wiedereinfügen, Umsortieren frei; nur eindeutige Kennungen", () => {
     const alt = { mandanten: [{ id: "a" }, { id: "b" }, { id: "c" }] };
     const L = (...x) => ({ mandanten: x.map((id) => ({ id })) });
-    const gebunden = (mid) => ({ bestand: "r", rolle: "planer", mandantId: mid });
-    const k = { ka: gebunden("a"), kb: gebunden("b"), kc: gebunden("c") };
-    expect(betriebslisteAenderung(alt, L("a", "b", "c"), null, "r", J)).toBeNull();
-    expect(betriebslisteAenderung({ mandanten: [{}] }, { mandanten: [{}] }, null, "r", J)).toBeNull();   // alter Raum bleibt bearbeitbar
-    /* Ohne Stellenverschiebung frei: anhängen, am Ende löschen (KIPP-4), mehrere am Ende löschen. */
-    for (const n of [L("a", "b", "c", "d"), L("a", "b"), L("a"), L()])
-      expect(betriebslisteAenderung(alt, n, k, "r", J), JSON.stringify(n)).toBeNull();
-    /* Opus-Fall: a, b, c gebunden, a löschen → b und c verschoben → abgewiesen; ebenso umsortieren, voranstellen. */
-    for (const n of [L("b", "c"), L("a", "c"), L("c", "b", "a"), L("x", "a", "b", "c")])
-      expect(betriebslisteAenderung(alt, n, k, "r", J), JSON.stringify(n)).toMatch(/verschiebt die Stelle/);
-    /* Mittleres Löschen ist frei, wenn auf die verschobenen Betriebe nichts zeigt (Konsole: Mandant löschen). */
-    expect(betriebslisteAenderung(alt, L("a", "c"), { ka: k.ka, kb: k.kb }, "r", J)).toBeNull();
-    expect(betriebslisteAenderung(alt, L("b", "c"), { c: { bestand: "r", rolle: "betreiber" } }, "r", J)).toBeNull();
-    /* Gesperrte, abgelaufene und raumfremde Zugänge zählen nicht; Mitgliedschaften (aktiv) zählen. */
-    const tot = { x: { ...k.kc, gesperrt: true }, y: { ...k.kc, laeuftAb: "2026-12-01T00:00:00Z" }, z: { ...k.kc, bestand: "s" } };
-    expect(betriebslisteAenderung(alt, L("a", "c"), tot, "r", J)).toBeNull();
-    expect(betriebslisteAenderung(alt, L("a", "c"), {}, "r", J, [{ status: "aktiv", mandantId: "c" }])).toMatch(/verschiebt die Stelle/);
-    expect(betriebslisteAenderung(alt, L("a", "c"), {}, "r", J, [{ status: "entzogen", mandantId: "c" }])).toBeNull();
-    /* Nutzbarer Zugang ohne Kennung: keine Änderung der Folge, auch nicht am Ende; ein abgelaufener blockiert nicht. */
-    const ohne = { bestand: "r", rolle: "leitung", betrieb: 0 };
-    expect(betriebslisteAenderung(alt, L("a", "b", "c", "d"), { o: ohne }, "r", J)).toMatch(/ohne Betriebskennung/);
-    expect(betriebslisteAenderung(alt, L("a", "b"), { o: ohne }, "r", J)).toMatch(/ohne Betriebskennung/);
-    expect(betriebslisteAenderung(alt, L("a", "b", "c", "d"), { o: { ...ohne, laeuftAb: "2026-12-01T00:00:00Z" } }, "r", J)).toBeNull();
-    expect(betriebslisteAenderung(alt, L("a", "b", "a"), {}, "r", J)).toMatch(/doppelt/);
-    expect(betriebslisteAenderung(alt, { mandanten: [{ id: "a" }, {}] }, {}, "r", J)).toMatch(/Kennung/);
+    expect(betriebslisteAenderung(alt, L("a", "b", "c"))).toBeNull();
+    expect(betriebslisteAenderung({ mandanten: [{}] }, { mandanten: [{}] })).toBeNull();   // alter Raum bleibt bearbeitbar
+    for (const n of [L("a", "b", "c", "d"), L("a", "b"), L("a"), L(), L("b", "c"), L("a", "c"), L("c", "b", "a"), L("x", "a", "b", "c")])
+      expect(betriebslisteAenderung(alt, n), JSON.stringify(n)).toBeNull();
+    expect(betriebslisteAenderung(alt, L("a", "b", "a"))).toMatch(/doppelt/);
+    expect(betriebslisteAenderung(alt, { mandanten: [{ id: "a" }, {}] })).toMatch(/Kennung/);
+  });
+
+  it("betriebsfolge: der Server schreibt den Verlauf fort; der Wert der Anfrage zählt nicht; nichts wird gekürzt", () => {
+    const L = (...x) => ({ mandanten: x.map((id) => ({ id })) });
+    const T1 = "2026-12-07T10:00:00.000Z", T2 = "2026-12-07T11:00:00.000Z";
+    /* Gleiche Folge: kein Feld (auch keins aus der Anfrage). */
+    expect(betriebsfolgeFortschreiben(L("a", "b"), { ...L("a", "b"), betriebsfolge: { geaendert: T1 } }, T2)).not.toHaveProperty("betriebsfolge");
+    expect(betriebsfolgeFortschreiben({ mandanten: [{}] }, { mandanten: [{}] }, T2)).not.toHaveProperty("betriebsfolge");
+    /* Löschen in der Mitte: Änderung und Entfernung vermerkt. */
+    const n1 = betriebsfolgeFortschreiben(L("a", "b", "c"), L("a", "c"), T1);
+    expect(n1.betriebsfolge).toEqual({ geaendert: T1, entfernt: { b: T1 } });
+    /* Wiedereinfügen: die Entfernung bleibt; ein Versuch, sie über die Anfrage zu löschen, zählt nicht. */
+    const n2 = betriebsfolgeFortschreiben(n1, { ...L("a", "c", "b"), betriebsfolge: { entfernt: {} } }, T2);
+    expect(n2.betriebsfolge).toEqual({ geaendert: T2, entfernt: { b: T1 } });
+    /* Gleiche Folge danach: Verlauf bleibt, auch wenn die Anfrage ihn weglässt. */
+    expect(betriebsfolgeFortschreiben(n2, L("a", "c", "b"), "2026-12-07T12:00:00.000Z").betriebsfolge).toEqual(n2.betriebsfolge);
+    /* Wirkung: Kennungsbindung vor der Entfernung entwertet, danach gültig; andere Kennungen unberührt. */
+    expect(bindungEntwertet(n2, "b", "2026-12-07T09:00:00.000Z")).toBe("betrieb-entfernt");
+    expect(bindungEntwertet(n2, "b", T1)).toBe("betrieb-entfernt");             // gleichzeitig: fail-closed
+    expect(bindungEntwertet(n2, "b", null)).toBe("betrieb-entfernt");           // ohne Zeit: fail-closed
+    expect(bindungEntwertet(n2, "b", "2026-12-07T10:30:00.000Z")).toBeNull();
+    expect(bindungEntwertet(n2, "c", "2026-01-01T00:00:00.000Z")).toBeNull();
+    /* Ohne Kennung: jede Änderung der Folge entwertet ältere Bindungen. */
+    expect(bindungEntwertet(n2, null, T1)).toBe("betriebsfolge-geaendert");
+    expect(bindungEntwertet(n2, null, "2026-12-07T11:30:00.000Z")).toBeNull();
+    expect(bindungEntwertet(L("a"), null, null)).toBeNull();
+    /* codeBindung: entfernt und wieder da → kein Zugang; neu gebunden danach → Zugang an der jetzigen Stelle. */
+    expect(codeBindung(n2, { rolle: "planer", betrieb: 1, mandantId: "b", angelegt: "2026-12-01T00:00:00.000Z" }))
+      .toMatchObject({ ok: false, grund: "betrieb-entfernt" });
+    expect(codeBindung(n2, { rolle: "planer", betrieb: 1, mandantId: "b", angelegt: "2026-12-01T00:00:00.000Z", gebunden: "2026-12-07T11:30:00.000Z" }))
+      .toEqual({ ok: true, mandantId: "b", betrieb: 2 });
+    expect(codeBindung(n2, { rolle: "planer", betrieb: 2, mandantId: "c", angelegt: "2026-12-01T00:00:00.000Z" }))
+      .toEqual({ ok: true, mandantId: "c", betrieb: 1 });
+    /* Ein Raum mit einem Betrieb, ausgetauscht: der alte Code ohne Kennung erbt den neuen Betrieb nicht. */
+    const getauscht = betriebsfolgeFortschreiben(L("alt"), L("neu"), T1);
+    expect(codeBindung(getauscht, { rolle: "planer", betrieb: 0, angelegt: "2026-12-01T00:00:00.000Z" }))
+      .toMatchObject({ ok: false, grund: "betriebsfolge-geaendert" });
   });
 });
 
@@ -287,70 +305,110 @@ describe("Betreiber ändert die Betriebsliste", () => {
     betreiber = s.token;
   });
 
-  it("ungebundener Zugang im Raum: Anlegen, Voranstellen, Umsortieren, Löschen abgewiesen (409), nichts geändert", async () => {
+  /* Betreibervorgabe 07.12.: Entfernen, Wiedereinfügen und Umsortieren bleiben möglich. Gefährlich ist nur, dass ein
+     Zugang danach auf einen anderen Betrieb zeigt oder ein entfernter/wieder eingefügter Betrieb alte Bindungen erbt. */
+  it("Zugang ohne Kennung: die Liste lässt sich ändern; danach gilt er nicht mehr — auch nicht nach dem Zurückändern", async () => {
     const h = await altcode("W225-MEHR-ALT0", RAUM, "planer", 0);
-    for (const folge of [["m1", "m2"], ["m0", "m1"], []]) {
-      const w = await schreiben(folge);
-      expect(w.status, JSON.stringify(w)).toBe(409);
-      expect(w.code).toBe("BETRIEBSLISTE_BINDUNG");
-      expect(await ids(RAUM)).toEqual(["m1"]);
-    }
-    /* Die Folge bleibt: Bearbeiten geht weiter. */
-    expect((await schreiben(["m1"])).status).toBe(200);
-    /* Nach der Bindung (hier: Anmeldung im eindeutigen Raum) ist der Weg frei. */
-    expect((await anmelden("W225-MEHR-ALT0")).token).toBeTruthy();
-    expect((await kontoLesen(laden(), h)).mandantId).toBe("m1");
-  });
-
-  it("gebundene Zugänge: Anhängen und Löschen am Ende frei; Verschieben betroffener Betriebe 409 — niemand ausgesperrt", async () => {
     const w = await schreiben(["m1", "m2"]);
     expect(w.status, JSON.stringify(w)).toBe(200);
-    const doppelt = await schreiben(["m1", "m2", "m1"]);
-    expect([409, 422]).toContain(doppelt.status);   // doppelte Kennung: schon eine frühere Prüfung weist ab (422)
     expect(await ids(RAUM)).toEqual(["m1", "m2"]);
-    await kontoSchreiben(laden(), ablageSchluessel("W225-MEHR-ZWEI"), { name: "Planer m2", bestand: RAUM, rolle: "planer",
-      person: null, betrieb: 1, mandantId: "m2", demo: false, angelegt: "2026-12-07T08:00:00.000Z" });
-    expect((await schreiben(["m1", "m2", "m3"])).status).toBe(200);
-    await kontoSchreiben(laden(), ablageSchluessel("W225-MEHR-DREI"), { name: "Planer m3", bestand: RAUM, rolle: "planer",
-      person: null, betrieb: 2, mandantId: "m3", demo: false, angelegt: "2026-12-07T08:00:00.000Z" });
-    const s = [await anmelden("W225-MEHR-ALT0"), await anmelden("W225-MEHR-ZWEI"), await anmelden("W225-MEHR-DREI")];
-    expect(s.map((x) => x.status)).toEqual([200, 200, 200]);
-    /* Opus-Fall: m1, m2, m3 gebunden, m1 löschen — 409, nichts geändert. Ebenso umsortieren und voranstellen. */
-    for (const folge of [["m2", "m3"], ["m1", "m3", "m2"], ["m0", "m1", "m2", "m3"]]) {
-      const r = await schreiben(folge);
-      expect(r.status, folge.join()).toBe(409);
-      expect(r.code).toBe("BETRIEBSLISTE_BINDUNG");
-      expect(await ids(RAUM)).toEqual(["m1", "m2", "m3"]);
-    }
-    /* Löschen am Ende (wie KIPP-4): frei. Der Zugang des gelöschten Betriebs findet ihn nicht mehr, die anderen bleiben. */
-    expect((await schreiben(["m1", "m2"])).status).toBe(200);
-    expect((await lesen(s[2].token)).status).toBe(401);
-    expect((await anmelden("W225-MEHR-DREI")).status).toBe(403);
-    const sicht = [];
-    for (const x of s.slice(0, 2)) sicht.push((await lesen(x.token)).bestand.mandanten.map((m) => m.id));
-    expect(sicht).toEqual([["m1"], ["m2"]]);
-    /* Mit derselben Kennung wieder angehängt (KIPP-4): Stelle und Kennung passen wieder. */
-    expect((await schreiben(["m1", "m2", "m3"])).status).toBe(200);
-    const d = await anmelden("W225-MEHR-DREI");
-    expect((await lesen(d.token)).bestand.mandanten.map((m) => m.id)).toEqual(["m3"]);
-    /* Mittleres Löschen ohne Zugänge auf die verschobenen Betriebe: erst sperren, dann frei. */
-    const { kontoAendern } = await import("../server/lib/konten.mjs");
-    await kontoAendern(laden(), ablageSchluessel("W225-MEHR-DREI"), (k) => ({ ...k, gesperrt: true }));
-    /* m2 löschen: m3 rückt vor, auf m3 zeigt nichts Nutzbares mehr → frei. Der Zugang von m2 findet nichts mehr. */
-    expect((await schreiben(["m1", "m3"])).status).toBe(200);
-    expect(await ids(RAUM)).toEqual(["m1", "m3"]);
-    expect((await anmelden("W225-MEHR-ZWEI")).status).toBe(403);
-    expect((await lesen((await anmelden("W225-MEHR-ALT0")).token)).bestand.mandanten.map((m) => m.id)).toEqual(["m1"]);
+    expect((await anmelden("W225-MEHR-ALT0")).status).toBe(403);
+    /* Zurück auf einen Betrieb: Der Code erbt die Eindeutigkeit nicht zurück (die Folge hat sich nach ihm geändert). */
+    expect((await schreiben(["m1"])).status).toBe(200);
+    expect((await anmelden("W225-MEHR-ALT0")).status).toBe(403);
+    expect((await kontoLesen(laden(), h)).mandantId).toBeUndefined();
+    /* Wiederherstellung durch einen Menschen: Trockenlauf zeigt m1 an Stelle 0, ausdrücklich binden, dann Zugang. */
+    const b = await anfrage(einrichten, "/einrichten/bindung", { token: ADMIN, rumpf: { bestand: RAUM,
+      zuordnung: [{ kennung: h.slice(-8), mandantId: "m1" }] } });
+    expect(b.status, JSON.stringify(b)).toBe(200);
+    expect(b.ergebnis.map((e) => e.gebunden)).toEqual([true]);
+    const a = await anmelden("W225-MEHR-ALT0");
+    expect(a.status, JSON.stringify(a)).toBe(200);
+    expect((await lesen(a.token)).bestand.mandanten.map((m) => m.id)).toEqual(["m1"]);
   });
 
-  it("wird die Folge außerhalb der Anwendung verschoben (Rückspielen), bleiben Code und Sitzung fail-closed", async () => {
-    const a = await anmelden("W225-MEHR-ALT0");
-    expect((await lesen(a.token)).status).toBe(200);
-    await bestandSchreiben(laden(), RAUM, { version: 9, mandanten: [betrieb("m3"), betrieb("m1")] }, { durch: "Pruefung" });
-    /* m1 steht jetzt an Stelle 1: Sitzung und Code (Stelle 0, Kennung m1) öffnen nicht m3, sondern nichts. */
-    const r = await lesen(a.token);
-    expect(r.status).toBe(401);
-    expect(JSON.stringify(r)).not.toContain("m3");
+  it("gebundene Zugänge: Löschen in der Mitte, Umsortieren, Voranstellen frei — jeder öffnet nur SEINEN Betrieb", async () => {
+    expect((await schreiben(["m1", "m2", "m3"])).status).toBe(200);
+    const doppelt = await schreiben(["m1", "m2", "m1"]);
+    expect([409, 422]).toContain(doppelt.status);   // doppelte Kennung: abgewiesen
+    expect(await ids(RAUM)).toEqual(["m1", "m2", "m3"]);
+    const jetzt = new Date().toISOString();
+    await kontoSchreiben(laden(), ablageSchluessel("W225-MEHR-ZWEI"), { name: "Planer m2", bestand: RAUM, rolle: "planer",
+      person: null, betrieb: 1, mandantId: "m2", demo: false, angelegt: jetzt });
+    await kontoSchreiben(laden(), ablageSchluessel("W225-MEHR-DREI"), { name: "Planer m3", bestand: RAUM, rolle: "planer",
+      person: null, betrieb: 2, mandantId: "m3", demo: false, angelegt: jetzt });
+    const s = [await anmelden("W225-MEHR-ALT0"), await anmelden("W225-MEHR-ZWEI"), await anmelden("W225-MEHR-DREI")];
+    expect(s.map((x) => x.status)).toEqual([200, 200, 200]);
+    const sieht = async (token) => { const r = await lesen(token); return r.status === 200 ? r.bestand.mandanten.map((m) => m.id) : r.status; };
+    /* Opus-Fall: m1 in der Mitte vor m2, m3 löschen — erlaubt. */
+    expect((await schreiben(["m2", "m3"])).status).toBe(200);
+    /* Sitzungen mit veralteter Stelle enden (401) — keine öffnet den Betrieb, der jetzt dort steht. */
+    expect([await sieht(s[0].token), await sieht(s[1].token), await sieht(s[2].token)]).toEqual([401, 401, 401]);
+    /* Neu anmelden: m2 und m3 an ihrer neuen Stelle, der Code von m1 findet nichts. Die Stelle wird am Code nachgetragen. */
+    const n2 = await anmelden("W225-MEHR-ZWEI"), n3 = await anmelden("W225-MEHR-DREI");
+    expect([n2.betrieb, n3.betrieb]).toEqual([0, 1]);
+    expect([await sieht(n2.token), await sieht(n3.token)]).toEqual([["m2"], ["m3"]]);
+    expect((await kontoLesen(laden(), ablageSchluessel("W225-MEHR-ZWEI"))).betrieb).toBe(0);
     expect((await anmelden("W225-MEHR-ALT0")).status).toBe(403);
+    /* Umsortieren und Voranstellen: frei; jeder Zugang bleibt bei seiner Kennung. */
+    for (const folge of [["m3", "m2"], ["m0", "m3", "m2"]]) {
+      expect((await schreiben(folge)).status, folge.join()).toBe(200);
+      const x2 = await anmelden("W225-MEHR-ZWEI"), x3 = await anmelden("W225-MEHR-DREI");
+      expect([x2.status, x3.status], JSON.stringify([x2, x3])).toEqual([200, 200]);
+      expect([await sieht(x2.token), await sieht(x3.token)], folge.join()).toEqual([["m2"], ["m3"]]);
+    }
+    /* m1 mit derselben Kennung wieder eingefügt: kein Erbe — alter Code und alte Sitzung bleiben ohne Zugang. */
+    expect((await schreiben(["m0", "m3", "m2", "m1"])).status).toBe(200);
+    expect(await ids(RAUM)).toEqual(["m0", "m3", "m2", "m1"]);
+    expect((await anmelden("W225-MEHR-ALT0")).status).toBe(403);
+    expect(await sieht(s[0].token)).toBe(401);
+    /* Ein danach ausgegebener Code für m1 gilt (Wiederherstellung durch einen Menschen: neuer Code). */
+    await kontoSchreiben(laden(), ablageSchluessel("W225-MEHR-NEU1"), { name: "Planer m1 neu", bestand: RAUM, rolle: "planer",
+      person: null, betrieb: 3, mandantId: "m1", demo: false, angelegt: new Date(Date.now() + 5).toISOString() });
+    const neu1 = await anmelden("W225-MEHR-NEU1");
+    expect(await sieht(neu1.token)).toEqual(["m1"]);
+    /* Der Verlauf lässt sich über die Anfrage nicht löschen: PUT mit leerem Verlauf, gleiche Folge. */
+    const g = await lesen(betreiber);
+    expect(g.bestand).not.toHaveProperty("betriebsfolge");   // nicht in der Sicht
+    const r = await anfrage(daten, "/api/bestand", { methode: "PUT", token: betreiber,
+      rumpf: { bestand: { ...g.bestand, betriebsfolge: { entfernt: {} } }, etag: g.etag } });
+    expect(r.status, JSON.stringify(r)).toBe(200);
+    const kern = (await bestandLesenStreng(laden(), RAUM)).bestand.betriebsfolge;
+    expect(Object.keys(kern.entfernt).sort()).toEqual(["m1", "m2"]);   // m2: im ersten Fall entfernt
+    expect((await anmelden("W225-MEHR-ALT0")).status).toBe(403);
+  });
+
+  it("gleichzeitige Änderungen: was auch immer gewinnt — jede Entfernung steht im Verlauf, niemand erbt", async () => {
+    const g = await lesen(betreiber);
+    const ohne = (id) => ({ ...g.bestand, mandanten: g.bestand.mandanten.filter((m) => m.id !== id) });
+    const [a, b] = await Promise.all([
+      anfrage(daten, "/api/bestand", { methode: "PUT", token: betreiber, rumpf: { bestand: ohne("m0"), etag: g.etag } }),
+      anfrage(daten, "/api/bestand", { methode: "PUT", token: betreiber, rumpf: { bestand: ohne("m3"), etag: g.etag } })]);
+    /* Beide laufen unter der Raumsperre nacheinander; der zweite wird abgewiesen oder zusammengeführt. Der Verlauf
+       entsteht in bestandSchreiben aus dem jeweils GESPEICHERTEN Stand — keine Entfernung geht verloren. */
+    expect([a.status, b.status].some((x) => x === 200), JSON.stringify([a, b]).slice(0, 400)).toBe(true);
+    const nachher = (await bestandLesenStreng(laden(), RAUM)).bestand;
+    console.log("DBG2", JSON.stringify([a.status, a.zusammengefuehrt, b.status, b.zusammengefuehrt, nachher.mandanten.map((m) => m.id), nachher.betriebsfolge]));
+    const weg = ["m0", "m3"].filter((id) => !nachher.mandanten.some((m) => m.id === id));
+    for (const id of weg) expect(nachher.betriebsfolge.entfernt[id], id).toBeTruthy();
+    /* Wer nicht durchkam, hat nichts geändert; m2 bleibt erreichbar. */
+    const x2 = await anmelden("W225-MEHR-ZWEI");
+    expect((await lesen(x2.token)).bestand.mandanten.map((m) => m.id)).toEqual(["m2"]);
+  });
+
+  it("wird die Folge außerhalb der Anwendung verschoben (Rückspielen), öffnet nichts einen fremden Betrieb", async () => {
+    const a = await anmelden("W225-MEHR-ZWEI");
+    expect((await lesen(a.token)).status).toBe(200);
+    const vorher = (await bestandLesenStreng(laden(), RAUM)).bestand.mandanten.map((m) => m.id);
+    const folge = [...vorher].reverse();
+    await bestandSchreiben(laden(), RAUM, { version: 9, mandanten: folge.map((id) => betrieb(id)) }, { durch: "Pruefung" });
+    /* Die Sitzung mit veralteter Stelle endet, ohne etwas zu zeigen; neu angemeldet öffnet der Code wieder m2. */
+    const r = await lesen(a.token);
+    if (vorher.indexOf("m2") !== folge.indexOf("m2")) {
+      expect(r.status).toBe(401);
+      expect(JSON.stringify(r)).not.toMatch(/"m[013]"/);
+    }
+    const n = await anmelden("W225-MEHR-ZWEI");
+    expect((await lesen(n.token)).bestand.mandanten.map((m) => m.id)).toEqual(["m2"]);
   });
 });
