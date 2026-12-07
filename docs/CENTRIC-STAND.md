@@ -4,6 +4,16 @@ Koordinator: lokale Claude-Code-Sitzung auf dem Lenovo (`DESKTOP-TO0I59E`)
 
 ## Wiederanlaufstand (maßgeblich, laufend gepflegt)
 
+**07.12. 09:15 MEZ — aktueller Kurzstand (geht dem Folgenden vor).**
+- Produktion unverändert `centric-dp:90c04c40`, Rückweg `5a1dca7b`; nichts installiert. `acc45` = 24581bdb (W224 integriert). E-8 offen.
+- **W225 (Priorität 1) nicht auslieferbar:** Volllauf auf Hotfix af830647 rot, `erstleitung-bestand-differenz` KIPP-4 (5×, 409 statt 200: Betrieb entfernen gesperrt). Nacharbeit läuft (Zweige `w225/betriebsbindung`, `w225/hotfix-90c04c40`).
+- **Geprüft, Integration offen:** W223 68fdcc85, W228 095d08b1 (baut auf W219/W218: W218 zuerst), W231 48669dda (Skript integriert sich mit der alten Fassung; neuer Integrations-Worktree noch ohne echten Volllauf), W226 8a8fe674 (geschützte Pfade: Freigabe nötig; Docker-Erprobung läuft, `w226/docker-erprobung`).
+- **W227:** Integration 48685166 abgebrochen (Volllauf über Zeitgrenze unter Last, kein Push). Nachprüfung fand drei echte Fehler; behoben und geprüft in W233 `w233/alarm-nachbesserung` 3e6b7358. Betreiberfrage offen: deckt die W227-Freigabe diesen Folgestand? **Alarmierung nicht ohne W233 installieren.**
+- **E-DEPLOY-1 Scheibe 1** `edeploy1/freigabetor` a29b4322: Review „nicht produktiv einsetzbar“. Pflichtpaket vor jeder Installation: Rückweg-Ziel nach Verlauf mit Rückweg-Zeilen; Signal darf Verlauf nicht lückenhaft lassen; Archiv an Commit binden (Signierwerkzeug rechnet nach); VERZ/override/.env root-eigen; Bau ohne Netz, Lockfile nur registry.npmjs.org, Frontend pinnen; rekursive Eigentumsprüfung, Öffnen ohne Symlinkfolge. `tor/` in die geschützten Pfade von `integrieren.sh` aufnehmen (nach W231). Bis dahin `tor/` wie geschützt behandeln.
+- Noch ohne unabhängige Prüfung bzw. Integration: W229 (SSOT), W218–W222, W230, W232.
+- Kontingent 09:13: Abo-Woche 97 %, Prognose Erschöpfung 07.12. ca. 14:00 (Sicherheit niedrig), Reset 08.12. 13:00; danach genehmigtes Zusatzguthaben. Weniger Parallelität, keine neuen großen Pakete.
+- Arbeitstakt (CronCreate, sitzungsgebunden, :07/:37) nach Neustart neu anlegen.
+
 **07.12. 08:40 MEZ — aktueller Kurzstand (geht dem Folgenden vor).**
 - Produktion `centric-dp:90c04c40`; Rückweg `5a1dca7b`. E-8 **offen** (Live-Prüfliste, Nachweis autonomer Deploymentfähigkeit; Teil 4 offen). `acc45` = fce59e80 + Dokumentation (W224 integriert, Volllauf grün).
 - Betreiber 07.12.: Prioritäten und E-DEPLOY-2/-3 in `acc45/ENTSCHEIDUNG-BETREIBER-2026-12-07.md`. Priorität 1: W225 nacharbeiten, Opus-Review, ausliefern (möglichst allein auf Stand 90c04c40, mit Sicherung und Rückweg; Demozugänge danach neu binden).
