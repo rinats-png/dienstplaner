@@ -1,5 +1,7 @@
 # Backlog-Abgleich 07.12.2026 (W222)
 
+> **Momentaufnahme, keine Arbeitsliste:** Den führenden Paketstand hält `work-packages.json` (W229); dort ist dieses Dokument als Nachweis genannt. Einzelne Punkte unter (a) sind inzwischen bearbeitet.
+
 **Stand:** `acc45/steuerung-archiv` `296920aa`, dazu gelesen `origin/w218/n14-schreibwege` und `origin/w219/n14-ui-basis`. Nur lesende Prüfung (Code, `git log`),
 keine Tests, kein Produktcode. „Beleg“ nennt, was im heutigen Code nachgesehen wurde.
 
