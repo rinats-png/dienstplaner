@@ -155,7 +155,7 @@ export function vorschauKennung(heute, mandantId, plan, gesperrt = []) {
  * @returns {{ fehlt: true }
  *   | { ungueltig: string }
  *   | { nichts: true, bericht: string, zahlen: object, kennung: string }
- *   | { vorschau: true, bericht: string, zahlen: object, kennung: string, warnung: string|null }
+ *   | { vorschau: true, bericht: string, zahlen: object, kennung: string, warnung: string|null, personen?: { name: string, austritt: string }[] }
  *   | { veraltet: true, kennung: string, bericht: string, zahlen: object }
  *   | { virtuell: any, bericht: string, zahlen: object, kennung: string }}
  */
