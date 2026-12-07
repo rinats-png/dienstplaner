@@ -26,8 +26,12 @@ import warnings
 
 APP = "https://app.centric-dienstplanung.de"
 RAUM = "demo-schau"
-# Feste Zuordnung: Wort im Namen des Demozugangs UND des Betriebs -> Betriebskennung (DEMO_KENNUNGEN im Code).
-ZUORDNUNG = (("nordwacht", "m-nordwacht"), ("lindenhof", "m-lindenhof"), ("steinbach", "m-steinbach"))
+# Feste Zuordnung für den Produktionsraum (Betreiberangabe und Bestand, 07.12.2026). Der Raum trägt eigene Kennungen,
+# nicht die der Vorlage. Je Zeile: Wort im Namen des Demozugangs, Betriebskennung, exakter Betriebsname, Zugangskennung.
+# Alle vier müssen zusammenpassen, sonst endet das Skript ohne Änderung.
+ZUORDNUNG = (("nordwacht", "m_f8bqn8d", "Nordwacht Sicherheitsdienste GmbH", "04a545d6"),
+             ("lindenhof", "m_sifilei", "Seniorenzentrum Lindenhof", "26b9d0c8"),
+             ("steinbach", "m_79ns414", "Steinbach Fertigung GmbH", "f58e95b5"))
 ZEITLIMIT = 30
 
 
@@ -157,16 +161,20 @@ def trockenlauf(kopf):
     if len(demos) != len(ZUORDNUNG):
         raise Abbruch(f"erwartet {len(ZUORDNUNG)} aktive Demozugänge, gefunden {len(demos)}")
     plan = []
-    for wort, kennung_m in ZUORDNUNG:
+    if len(betriebe) != len(ZUORDNUNG):
+        raise Abbruch(f"Bestand passt nicht: erwartet {len(ZUORDNUNG)} Betriebe, gefunden {len(betriebe)}")
+    for wort, kennung_m, betriebsname, zugang in ZUORDNUNG:
         # Betrieb aus dem Bestand prüfen, nicht annehmen: Kennung genau einmal, Name passt, Name nur dort.
         mit_id = [m for m in betriebe if m.get("id") == kennung_m]
         mit_name = [m for m in betriebe if wort in str(m.get("name") or "").lower()]
-        if len(mit_id) != 1 or len(mit_name) != 1 or mit_id[0] != mit_name[0]:
+        if len(mit_id) != 1 or len(mit_name) != 1 or mit_id[0] != mit_name[0] or mit_id[0].get("name") != betriebsname:
             raise Abbruch(f"Bestand passt nicht: „{wort}“ ist nicht eindeutig der Betrieb {kennung_m}")
         zg = [z for z in demos if wort in str(z.get("name") or "").lower()]
         if len(zg) != 1:
             raise Abbruch(f"nicht genau ein Demozugang „{wort}“ (gefunden {len(zg)})")
         z = zg[0]
+        if z.get("kennung") != zugang:
+            raise Abbruch(f"Demozugang „{wort}“ hat nicht die erwartete Zugangskennung {zugang}")
         if not z.get("id") or z.get("kennung") not in vorschau or sum(
                 1 for x in alle if x.get("kennung") == z.get("kennung")) != 1:
             raise Abbruch(f"Demozugang „{wort}“ ist nicht eindeutig bestimmbar")
