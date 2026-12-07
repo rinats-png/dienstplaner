@@ -1,0 +1,2730 @@
+{
+ "format": 1,
+ "festzeit": "2026-11-05T09:00:00Z",
+ "faelle": {
+  "monat/teil-zelle": {
+   "protokoll": [
+    {
+     "wo": "2026-11-05/schreiben",
+     "art": "neu",
+     "zeile": {
+      "zeit": "2026-11-05T09:00:00.000Z",
+      "art": "schreiben",
+      "kennung": "s:RAUM",
+      "ausgang": "erfolg",
+      "zusatz": "1 Stücke · leitung",
+      "rolle": "leitung",
+      "person": "l1",
+      "weg": "bestand/teile",
+      "mandantId": "m1",
+      "verfahren": "POST",
+      "herkunft": "17b1fb6a0ebfce9c"
+     }
+    }
+   ],
+   "stand": {
+    "geaendert": [
+     "neu 2",
+     "geaendert aktuell"
+    ],
+    "vorhanden": [
+     "1",
+     "2",
+     "aktuell"
+    ],
+    "zeiger": {
+     "nr": 2,
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "epoche": "wie Kern"
+    },
+    "vermerk": {
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "durch": "Pruefung",
+     "abdruecke": {
+      "kern": "passt",
+      "m1::2023-03": "passt",
+      "m1::2026-09": "passt",
+      "m1::2026-10": "passt",
+      "m1::2026-11": "passt",
+      "m1::2026-12": "passt",
+      "m2::2023-03": "passt",
+      "m2::2026-09": "passt",
+      "m2::2026-10": "passt",
+      "m2::2026-11": "passt",
+      "m2::2026-12": "passt"
+     }
+    }
+   },
+   "metadaten": {
+    "kern": {
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "durch": "Pruefung",
+     "stand": 2,
+     "epoche": "unveraendert"
+    },
+    "scherben": {}
+   },
+   "uebrige": [],
+   "loeschbuch": {
+    "vorherUnveraendert": true,
+    "neu": []
+   },
+   "importvorgang": null,
+   "offeneVorgaenge": 0
+  },
+  "monat/teil-zwei-monate": {
+   "protokoll": [
+    {
+     "wo": "2026-11-05/schreiben",
+     "art": "neu",
+     "zeile": {
+      "zeit": "2026-11-05T09:00:00.000Z",
+      "art": "schreiben",
+      "kennung": "s:RAUM",
+      "ausgang": "erfolg",
+      "zusatz": "2 Stücke · leitung",
+      "rolle": "leitung",
+      "person": "l1",
+      "weg": "bestand/teile",
+      "mandantId": "m1",
+      "verfahren": "POST",
+      "herkunft": "17b1fb6a0ebfce9c"
+     }
+    }
+   ],
+   "stand": {
+    "geaendert": [
+     "neu 2",
+     "geaendert aktuell"
+    ],
+    "vorhanden": [
+     "1",
+     "2",
+     "aktuell"
+    ],
+    "zeiger": {
+     "nr": 2,
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "epoche": "wie Kern"
+    },
+    "vermerk": {
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "durch": "Pruefung",
+     "abdruecke": {
+      "kern": "passt",
+      "m1::2023-03": "passt",
+      "m1::2026-09": "passt",
+      "m1::2026-10": "passt",
+      "m1::2026-11": "passt",
+      "m1::2026-12": "passt",
+      "m2::2023-03": "passt",
+      "m2::2026-09": "passt",
+      "m2::2026-10": "passt",
+      "m2::2026-11": "passt",
+      "m2::2026-12": "passt"
+     }
+    }
+   },
+   "metadaten": {
+    "kern": {
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "durch": "Pruefung",
+     "stand": 2,
+     "epoche": "unveraendert"
+    },
+    "scherben": {}
+   },
+   "uebrige": [],
+   "loeschbuch": {
+    "vorherUnveraendert": true,
+    "neu": []
+   },
+   "importvorgang": null,
+   "offeneVorgaenge": 0
+  },
+  "monat/teil-neuer-monat": {
+   "protokoll": [
+    {
+     "wo": "2026-11-05/schreiben",
+     "art": "neu",
+     "zeile": {
+      "zeit": "2026-11-05T09:00:00.000Z",
+      "art": "schreiben",
+      "kennung": "s:RAUM",
+      "ausgang": "erfolg",
+      "zusatz": "1 Stücke · planer",
+      "rolle": "planer",
+      "person": "p1",
+      "weg": "bestand/teile",
+      "mandantId": "m1",
+      "verfahren": "POST",
+      "herkunft": "17b1fb6a0ebfce9c"
+     }
+    }
+   ],
+   "stand": {
+    "geaendert": [
+     "neu 2",
+     "geaendert aktuell"
+    ],
+    "vorhanden": [
+     "1",
+     "2",
+     "aktuell"
+    ],
+    "zeiger": {
+     "nr": 2,
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "epoche": "wie Kern"
+    },
+    "vermerk": {
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "durch": "Pruefung",
+     "abdruecke": {
+      "kern": "passt",
+      "m1::2023-03": "passt",
+      "m1::2026-09": "passt",
+      "m1::2026-10": "passt",
+      "m1::2026-11": "passt",
+      "m1::2026-12": "passt",
+      "m1::2027-02": "passt",
+      "m2::2023-03": "passt",
+      "m2::2026-09": "passt",
+      "m2::2026-10": "passt",
+      "m2::2026-11": "passt",
+      "m2::2026-12": "passt"
+     }
+    }
+   },
+   "metadaten": {
+    "kern": {
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "durch": "Pruefung",
+     "stand": 2,
+     "epoche": "unveraendert"
+    },
+    "scherben": {}
+   },
+   "uebrige": [],
+   "loeschbuch": {
+    "vorherUnveraendert": true,
+    "neu": []
+   },
+   "importvorgang": null,
+   "offeneVorgaenge": 0
+  },
+  "monat/teil-zelle-loeschen": {
+   "protokoll": [
+    {
+     "wo": "2026-11-05/schreiben",
+     "art": "neu",
+     "zeile": {
+      "zeit": "2026-11-05T09:00:00.000Z",
+      "art": "schreiben",
+      "kennung": "s:RAUM",
+      "ausgang": "erfolg",
+      "zusatz": "0 Stücke · leitung",
+      "rolle": "leitung",
+      "person": "l1",
+      "weg": "bestand/teile",
+      "mandantId": "m1",
+      "verfahren": "POST",
+      "herkunft": "17b1fb6a0ebfce9c"
+     }
+    }
+   ],
+   "stand": {
+    "geaendert": [
+     "neu 2",
+     "geaendert aktuell"
+    ],
+    "vorhanden": [
+     "1",
+     "2",
+     "aktuell"
+    ],
+    "zeiger": {
+     "nr": 2,
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "epoche": "wie Kern"
+    },
+    "vermerk": {
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "durch": "Pruefung",
+     "abdruecke": {
+      "kern": "passt",
+      "m1::2023-03": "passt",
+      "m1::2026-09": "passt",
+      "m1::2026-10": "passt",
+      "m1::2026-11": "passt",
+      "m2::2023-03": "passt",
+      "m2::2026-09": "passt",
+      "m2::2026-10": "passt",
+      "m2::2026-11": "passt",
+      "m2::2026-12": "passt"
+     }
+    }
+   },
+   "metadaten": {
+    "kern": {
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "durch": "Pruefung",
+     "stand": 2,
+     "epoche": "unveraendert"
+    },
+    "scherben": {}
+   },
+   "uebrige": [],
+   "loeschbuch": {
+    "vorherUnveraendert": true,
+    "neu": []
+   },
+   "importvorgang": null,
+   "offeneVorgaenge": 0
+  },
+  "monat/teil-kern-und-zelle": {
+   "protokoll": [
+    {
+     "wo": "2026-11-05/schreiben",
+     "art": "neu",
+     "zeile": {
+      "zeit": "2026-11-05T09:00:00.000Z",
+      "art": "schreiben",
+      "kennung": "s:RAUM",
+      "ausgang": "erfolg",
+      "zusatz": "2 Stücke · leitung",
+      "rolle": "leitung",
+      "person": "l1",
+      "weg": "bestand/teile",
+      "mandantId": "m1",
+      "verfahren": "POST",
+      "herkunft": "17b1fb6a0ebfce9c"
+     }
+    }
+   ],
+   "stand": {
+    "geaendert": [
+     "neu 2",
+     "geaendert aktuell"
+    ],
+    "vorhanden": [
+     "1",
+     "2",
+     "aktuell"
+    ],
+    "zeiger": {
+     "nr": 2,
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "epoche": "wie Kern"
+    },
+    "vermerk": {
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "durch": "Pruefung",
+     "abdruecke": {
+      "kern": "passt",
+      "m1::2023-03": "passt",
+      "m1::2026-09": "passt",
+      "m1::2026-10": "passt",
+      "m1::2026-11": "passt",
+      "m1::2026-12": "passt",
+      "m2::2023-03": "passt",
+      "m2::2026-09": "passt",
+      "m2::2026-10": "passt",
+      "m2::2026-11": "passt",
+      "m2::2026-12": "passt"
+     }
+    }
+   },
+   "metadaten": {
+    "kern": {
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "durch": "Pruefung",
+     "stand": 2,
+     "epoche": "unveraendert"
+    },
+    "scherben": {}
+   },
+   "uebrige": [],
+   "loeschbuch": {
+    "vorherUnveraendert": true,
+    "neu": []
+   },
+   "importvorgang": null,
+   "offeneVorgaenge": 0
+  },
+  "monat/voll-zelle": {
+   "protokoll": [
+    {
+     "wo": "2026-11-05/schreiben",
+     "art": "neu",
+     "zeile": {
+      "zeit": "2026-11-05T09:00:00.000Z",
+      "art": "schreiben",
+      "kennung": "s:RAUM",
+      "ausgang": "erfolg",
+      "zusatz": "1 Stücke · leitung",
+      "rolle": "leitung",
+      "person": "l1",
+      "weg": "bestand",
+      "mandantId": "m1",
+      "verfahren": "PUT",
+      "herkunft": "17b1fb6a0ebfce9c"
+     }
+    }
+   ],
+   "stand": {
+    "geaendert": [
+     "neu 2",
+     "geaendert aktuell"
+    ],
+    "vorhanden": [
+     "1",
+     "2",
+     "aktuell"
+    ],
+    "zeiger": {
+     "nr": 2,
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "epoche": "wie Kern"
+    },
+    "vermerk": {
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "durch": "V l1",
+     "abdruecke": {
+      "kern": "passt",
+      "m1::2023-03": "passt",
+      "m1::2026-09": "passt",
+      "m1::2026-10": "passt",
+      "m1::2026-11": "passt",
+      "m1::2026-12": "passt",
+      "m2::2023-03": "passt",
+      "m2::2026-09": "passt",
+      "m2::2026-10": "passt",
+      "m2::2026-11": "passt",
+      "m2::2026-12": "passt"
+     }
+    }
+   },
+   "metadaten": {
+    "kern": {
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "durch": "V l1",
+     "stand": 2,
+     "epoche": "unveraendert"
+    },
+    "scherben": {}
+   },
+   "uebrige": [],
+   "loeschbuch": {
+    "vorherUnveraendert": true,
+    "neu": []
+   },
+   "importvorgang": null,
+   "offeneVorgaenge": 0
+  },
+  "monat/zeit-bestaetigen": {
+   "protokoll": [
+    {
+     "wo": "2026-11-05/schreiben",
+     "art": "neu",
+     "zeile": {
+      "zeit": "2026-11-05T09:00:00.000Z",
+      "art": "schreiben",
+      "kennung": "s:RAUM",
+      "ausgang": "erfolg",
+      "zusatz": "Selbstauskunft Zeiten",
+      "rolle": "mitarbeiter",
+      "person": "a1",
+      "weg": "zeit-bestaetigen",
+      "tag": "2026-11-04",
+      "mandantId": "m1",
+      "verfahren": "POST",
+      "herkunft": "89e849f35fbb4a91"
+     }
+    }
+   ],
+   "stand": {
+    "geaendert": [
+     "neu 2",
+     "geaendert aktuell"
+    ],
+    "vorhanden": [
+     "1",
+     "2",
+     "aktuell"
+    ],
+    "zeiger": {
+     "nr": 2,
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "epoche": "wie Kern"
+    },
+    "vermerk": {
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "durch": "V a1",
+     "abdruecke": {
+      "kern": "passt",
+      "m1::2023-03": "passt",
+      "m1::2026-09": "passt",
+      "m1::2026-10": "passt",
+      "m1::2026-11": "passt",
+      "m1::2026-12": "passt",
+      "m2::2023-03": "passt",
+      "m2::2026-09": "passt",
+      "m2::2026-10": "passt",
+      "m2::2026-11": "passt",
+      "m2::2026-12": "passt"
+     }
+    }
+   },
+   "metadaten": {
+    "kern": {
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "durch": "V a1",
+     "stand": 2,
+     "epoche": "unveraendert"
+    },
+    "scherben": {}
+   },
+   "uebrige": [],
+   "loeschbuch": {
+    "vorherUnveraendert": true,
+    "neu": []
+   },
+   "importvorgang": null,
+   "offeneVorgaenge": 0
+  },
+  "stempel/start": {
+   "protokoll": [
+    {
+     "wo": "2026-11-05/schreiben",
+     "art": "neu",
+     "zeile": {
+      "zeit": "2026-11-05T09:00:00.000Z",
+      "art": "schreiben",
+      "kennung": "s:RAUM",
+      "ausgang": "erfolg",
+      "zusatz": "stempeln start",
+      "rolle": "mitarbeiter",
+      "person": "a1",
+      "weg": "stempeln",
+      "mandantId": "m1",
+      "verfahren": "POST",
+      "herkunft": "89e849f35fbb4a91"
+     }
+    }
+   ],
+   "stand": {
+    "geaendert": [
+     "neu 2",
+     "geaendert aktuell"
+    ],
+    "vorhanden": [
+     "1",
+     "2",
+     "aktuell"
+    ],
+    "zeiger": {
+     "nr": 2,
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "epoche": "wie Kern"
+    },
+    "vermerk": {
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "durch": "V a1",
+     "abdruecke": {
+      "kern": "passt",
+      "m1::2023-03": "passt",
+      "m1::2026-09": "passt",
+      "m1::2026-10": "passt",
+      "m1::2026-11": "passt",
+      "m1::2026-12": "passt",
+      "m2::2023-03": "passt",
+      "m2::2026-09": "passt",
+      "m2::2026-10": "passt",
+      "m2::2026-11": "passt",
+      "m2::2026-12": "passt"
+     }
+    }
+   },
+   "metadaten": {
+    "kern": {
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "durch": "V a1",
+     "stand": 2,
+     "epoche": "unveraendert"
+    },
+    "scherben": {}
+   },
+   "uebrige": [],
+   "loeschbuch": {
+    "vorherUnveraendert": true,
+    "neu": []
+   },
+   "importvorgang": null,
+   "offeneVorgaenge": 0
+  },
+  "stempel/ende": {
+   "protokoll": [
+    {
+     "wo": "2026-11-05/schreiben",
+     "art": "neu",
+     "zeile": {
+      "zeit": "2026-11-05T13:00:00.000Z",
+      "art": "schreiben",
+      "kennung": "s:RAUM",
+      "ausgang": "erfolg",
+      "zusatz": "stempeln ende",
+      "rolle": "mitarbeiter",
+      "person": "a1",
+      "weg": "stempeln",
+      "mandantId": "m1",
+      "verfahren": "POST",
+      "herkunft": "17b1fb6a0ebfce9c"
+     }
+    }
+   ],
+   "stand": {
+    "geaendert": [
+     "neu 3",
+     "geaendert aktuell"
+    ],
+    "vorhanden": [
+     "1",
+     "2",
+     "3",
+     "aktuell"
+    ],
+    "zeiger": {
+     "nr": 3,
+     "zeit": "2026-11-05T13:00:00.000Z",
+     "epoche": "wie Kern"
+    },
+    "vermerk": {
+     "zeit": "2026-11-05T13:00:00.000Z",
+     "durch": "V a1",
+     "abdruecke": {
+      "kern": "passt",
+      "m1::2023-03": "passt",
+      "m1::2026-09": "passt",
+      "m1::2026-10": "passt",
+      "m1::2026-11": "passt",
+      "m1::2026-12": "passt",
+      "m2::2023-03": "passt",
+      "m2::2026-09": "passt",
+      "m2::2026-10": "passt",
+      "m2::2026-11": "passt",
+      "m2::2026-12": "passt"
+     }
+    }
+   },
+   "metadaten": {
+    "kern": {
+     "zeit": "2026-11-05T13:00:00.000Z",
+     "durch": "V a1",
+     "stand": 3,
+     "epoche": "unveraendert"
+    },
+    "scherben": {}
+   },
+   "uebrige": [],
+   "loeschbuch": {
+    "vorherUnveraendert": true,
+    "neu": []
+   },
+   "importvorgang": null,
+   "offeneVorgaenge": 0
+  },
+  "stempel/ende-ueber-monatsgrenze": {
+   "protokoll": [
+    {
+     "wo": "2026-11-01/schreiben",
+     "art": "neu",
+     "zeile": {
+      "zeit": "2026-11-01T05:00:00.000Z",
+      "art": "schreiben",
+      "kennung": "s:RAUM",
+      "ausgang": "erfolg",
+      "zusatz": "stempeln ende",
+      "rolle": "mitarbeiter",
+      "person": "a2",
+      "weg": "stempeln",
+      "mandantId": "m1",
+      "verfahren": "POST",
+      "herkunft": "17b1fb6a0ebfce9c"
+     }
+    }
+   ],
+   "stand": {
+    "geaendert": [
+     "neu 3",
+     "geaendert aktuell"
+    ],
+    "vorhanden": [
+     "1",
+     "2",
+     "3",
+     "aktuell"
+    ],
+    "zeiger": {
+     "nr": 3,
+     "zeit": "2026-11-01T05:00:00.000Z",
+     "epoche": "wie Kern"
+    },
+    "vermerk": {
+     "zeit": "2026-11-01T05:00:00.000Z",
+     "durch": "V a2",
+     "abdruecke": {
+      "kern": "passt",
+      "m1::2023-03": "passt",
+      "m1::2026-09": "passt",
+      "m1::2026-10": "passt",
+      "m1::2026-11": "passt",
+      "m1::2026-12": "passt",
+      "m2::2023-03": "passt",
+      "m2::2026-09": "passt",
+      "m2::2026-10": "passt",
+      "m2::2026-11": "passt",
+      "m2::2026-12": "passt"
+     }
+    }
+   },
+   "metadaten": {
+    "kern": {
+     "zeit": "2026-11-01T05:00:00.000Z",
+     "durch": "V a2",
+     "stand": 3,
+     "epoche": "unveraendert"
+    },
+    "scherben": {}
+   },
+   "uebrige": [],
+   "loeschbuch": {
+    "vorherUnveraendert": true,
+    "neu": []
+   },
+   "importvorgang": null,
+   "offeneVorgaenge": 0
+  },
+  "stempel/wiederholt": {
+   "protokoll": [
+    {
+     "wo": "2026-11-05/schreiben",
+     "art": "neu",
+     "zeile": {
+      "zeit": "2026-11-05T09:00:00.000Z",
+      "art": "schreiben",
+      "kennung": "s:RAUM",
+      "ausgang": "wiederholt",
+      "zusatz": "stempeln start: Ereignis schon gespeichert",
+      "rolle": "mitarbeiter",
+      "person": "a1",
+      "weg": "stempeln",
+      "mandantId": "m1",
+      "verfahren": "POST",
+      "herkunft": "17b1fb6a0ebfce9c"
+     }
+    }
+   ],
+   "stand": {
+    "geaendert": [],
+    "vorhanden": [
+     "1",
+     "2",
+     "aktuell"
+    ],
+    "zeiger": {
+     "nr": 2,
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "epoche": "wie Kern"
+    },
+    "vermerk": {
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "durch": "V a1",
+     "abdruecke": {
+      "kern": "passt",
+      "m1::2023-03": "passt",
+      "m1::2026-09": "passt",
+      "m1::2026-10": "passt",
+      "m1::2026-11": "passt",
+      "m1::2026-12": "passt",
+      "m2::2023-03": "passt",
+      "m2::2026-09": "passt",
+      "m2::2026-10": "passt",
+      "m2::2026-11": "passt",
+      "m2::2026-12": "passt"
+     }
+    }
+   },
+   "metadaten": {
+    "kern": {
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "durch": "V a1",
+     "stand": 2,
+     "epoche": "unveraendert"
+    },
+    "scherben": {}
+   },
+   "uebrige": [],
+   "loeschbuch": {
+    "vorherUnveraendert": true,
+    "neu": []
+   },
+   "importvorgang": null,
+   "offeneVorgaenge": 0
+  },
+  "stempel/korrektur": {
+   "protokoll": [
+    {
+     "wo": "2026-11-05/schreiben",
+     "art": "neu",
+     "zeile": {
+      "zeit": "2026-11-05T09:00:00.000Z",
+      "art": "schreiben",
+      "kennung": "s:RAUM",
+      "ausgang": "erfolg",
+      "zusatz": "Stempelkorrektur k-0",
+      "rolle": "leitung",
+      "person": "l1",
+      "weg": "stempel-korrektur",
+      "mandantId": "m1",
+      "verfahren": "POST",
+      "herkunft": "89e849f35fbb4a91"
+     }
+    }
+   ],
+   "stand": {
+    "geaendert": [
+     "neu 2",
+     "geaendert aktuell"
+    ],
+    "vorhanden": [
+     "1",
+     "2",
+     "aktuell"
+    ],
+    "zeiger": {
+     "nr": 2,
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "epoche": "wie Kern"
+    },
+    "vermerk": {
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "durch": "V l1",
+     "abdruecke": {
+      "kern": "passt",
+      "m1::2023-03": "passt",
+      "m1::2026-09": "passt",
+      "m1::2026-10": "passt",
+      "m1::2026-11": "passt",
+      "m1::2026-12": "passt",
+      "m2::2023-03": "passt",
+      "m2::2026-09": "passt",
+      "m2::2026-10": "passt",
+      "m2::2026-11": "passt",
+      "m2::2026-12": "passt"
+     }
+    }
+   },
+   "metadaten": {
+    "kern": {
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "durch": "V l1",
+     "stand": 2,
+     "epoche": "unveraendert"
+    },
+    "scherben": {}
+   },
+   "uebrige": [],
+   "loeschbuch": {
+    "vorherUnveraendert": true,
+    "neu": []
+   },
+   "importvorgang": null,
+   "offeneVorgaenge": 0
+  },
+  "korrektur/antrag": {
+   "protokoll": [
+    {
+     "wo": "2026-11-05/schreiben",
+     "art": "neu",
+     "zeile": {
+      "zeit": "2026-11-05T09:00:00.000Z",
+      "art": "schreiben",
+      "kennung": "s:RAUM",
+      "ausgang": "erfolg",
+      "zusatz": "Korrekturantrag ka-0: gestellt",
+      "rolle": "mitarbeiter",
+      "person": "a1",
+      "weg": "korrektur-antrag",
+      "mandantId": "m1",
+      "verfahren": "POST",
+      "herkunft": "89e849f35fbb4a91"
+     }
+    }
+   ],
+   "stand": {
+    "geaendert": [
+     "neu 2",
+     "geaendert aktuell"
+    ],
+    "vorhanden": [
+     "1",
+     "2",
+     "aktuell"
+    ],
+    "zeiger": {
+     "nr": 2,
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "epoche": "wie Kern"
+    },
+    "vermerk": {
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "durch": "V a1",
+     "abdruecke": {
+      "kern": "passt",
+      "m1::2023-03": "passt",
+      "m1::2026-09": "passt",
+      "m1::2026-10": "passt",
+      "m1::2026-11": "passt",
+      "m1::2026-12": "passt",
+      "m2::2023-03": "passt",
+      "m2::2026-09": "passt",
+      "m2::2026-10": "passt",
+      "m2::2026-11": "passt",
+      "m2::2026-12": "passt"
+     }
+    }
+   },
+   "metadaten": {
+    "kern": {
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "durch": "V a1",
+     "stand": 2,
+     "epoche": "unveraendert"
+    },
+    "scherben": {}
+   },
+   "uebrige": [],
+   "loeschbuch": {
+    "vorherUnveraendert": true,
+    "neu": []
+   },
+   "importvorgang": null,
+   "offeneVorgaenge": 0
+  },
+  "korrektur/genehmigt": {
+   "protokoll": [
+    {
+     "wo": "2026-11-05/schreiben",
+     "art": "neu",
+     "zeile": {
+      "zeit": "2026-11-05T09:00:00.000Z",
+      "art": "schreiben",
+      "kennung": "s:RAUM",
+      "ausgang": "erfolg",
+      "zusatz": "Korrekturantrag ka-0: genehmigt · Korrektur k-1",
+      "rolle": "leitung",
+      "person": "l1",
+      "weg": "korrektur-entscheiden",
+      "mandantId": "m1",
+      "verfahren": "POST",
+      "herkunft": "17b1fb6a0ebfce9c"
+     }
+    }
+   ],
+   "stand": {
+    "geaendert": [
+     "neu 3",
+     "geaendert aktuell"
+    ],
+    "vorhanden": [
+     "1",
+     "2",
+     "3",
+     "aktuell"
+    ],
+    "zeiger": {
+     "nr": 3,
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "epoche": "wie Kern"
+    },
+    "vermerk": {
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "durch": "V l1",
+     "abdruecke": {
+      "kern": "passt",
+      "m1::2023-03": "passt",
+      "m1::2026-09": "passt",
+      "m1::2026-10": "passt",
+      "m1::2026-11": "passt",
+      "m1::2026-12": "passt",
+      "m2::2023-03": "passt",
+      "m2::2026-09": "passt",
+      "m2::2026-10": "passt",
+      "m2::2026-11": "passt",
+      "m2::2026-12": "passt"
+     }
+    }
+   },
+   "metadaten": {
+    "kern": {
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "durch": "V l1",
+     "stand": 3,
+     "epoche": "unveraendert"
+    },
+    "scherben": {}
+   },
+   "uebrige": [],
+   "loeschbuch": {
+    "vorherUnveraendert": true,
+    "neu": []
+   },
+   "importvorgang": null,
+   "offeneVorgaenge": 0
+  },
+  "abschluss/abschliessen": {
+   "protokoll": [
+    {
+     "wo": "2026-11-05/schreiben",
+     "art": "neu",
+     "zeile": {
+      "zeit": "2026-11-05T09:00:00.000Z",
+      "art": "schreiben",
+      "kennung": "s:RAUM",
+      "ausgang": "erfolg",
+      "zusatz": "Monatsabschluss 2026-10 abgeschlossen",
+      "rolle": "leitung",
+      "person": "l1",
+      "weg": "monatsabschluss",
+      "mandantId": "m1",
+      "verfahren": "POST",
+      "herkunft": "89e849f35fbb4a91"
+     }
+    }
+   ],
+   "stand": {
+    "geaendert": [
+     "neu 2",
+     "geaendert aktuell"
+    ],
+    "vorhanden": [
+     "1",
+     "2",
+     "aktuell"
+    ],
+    "zeiger": {
+     "nr": 2,
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "epoche": "wie Kern"
+    },
+    "vermerk": {
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "durch": "V l1",
+     "abdruecke": {
+      "kern": "passt",
+      "m1::2023-03": "passt",
+      "m1::2026-09": "passt",
+      "m1::2026-10": "passt",
+      "m1::2026-11": "passt",
+      "m1::2026-12": "passt",
+      "m2::2023-03": "passt",
+      "m2::2026-09": "passt",
+      "m2::2026-10": "passt",
+      "m2::2026-11": "passt",
+      "m2::2026-12": "passt"
+     }
+    }
+   },
+   "metadaten": {
+    "kern": {
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "durch": "V l1",
+     "stand": 2,
+     "epoche": "unveraendert"
+    },
+    "scherben": {}
+   },
+   "uebrige": [],
+   "loeschbuch": {
+    "vorherUnveraendert": true,
+    "neu": []
+   },
+   "importvorgang": null,
+   "offeneVorgaenge": 0
+  },
+  "abschluss/wiederoeffnen": {
+   "protokoll": [
+    {
+     "wo": "2026-11-05/schreiben",
+     "art": "neu",
+     "zeile": {
+      "zeit": "2026-11-05T09:00:00.000Z",
+      "art": "schreiben",
+      "kennung": "s:RAUM",
+      "ausgang": "erfolg",
+      "zusatz": "Monatsabschluss 2026-10 wiedergeöffnet ma-0 · Grund im Verlauf",
+      "rolle": "leitung",
+      "person": "l1",
+      "weg": "monatsabschluss",
+      "mandantId": "m1",
+      "verfahren": "POST",
+      "herkunft": "17b1fb6a0ebfce9c"
+     }
+    }
+   ],
+   "stand": {
+    "geaendert": [
+     "neu 3",
+     "geaendert aktuell"
+    ],
+    "vorhanden": [
+     "1",
+     "2",
+     "3",
+     "aktuell"
+    ],
+    "zeiger": {
+     "nr": 3,
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "epoche": "wie Kern"
+    },
+    "vermerk": {
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "durch": "V l1",
+     "abdruecke": {
+      "kern": "passt",
+      "m1::2023-03": "passt",
+      "m1::2026-09": "passt",
+      "m1::2026-10": "passt",
+      "m1::2026-11": "passt",
+      "m1::2026-12": "passt",
+      "m2::2023-03": "passt",
+      "m2::2026-09": "passt",
+      "m2::2026-10": "passt",
+      "m2::2026-11": "passt",
+      "m2::2026-12": "passt"
+     }
+    }
+   },
+   "metadaten": {
+    "kern": {
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "durch": "V l1",
+     "stand": 3,
+     "epoche": "unveraendert"
+    },
+    "scherben": {}
+   },
+   "uebrige": [],
+   "loeschbuch": {
+    "vorherUnveraendert": true,
+    "neu": []
+   },
+   "importvorgang": null,
+   "offeneVorgaenge": 0
+  },
+  "abschluss/lohnexport": {
+   "protokoll": [
+    {
+     "wo": "2026-11-05/schreiben",
+     "art": "neu",
+     "zeile": {
+      "zeit": "2026-11-05T09:00:00.000Z",
+      "art": "schreiben",
+      "kennung": "s:RAUM",
+      "ausgang": "erfolg",
+      "zusatz": "Monatsabschluss 2026-09 Lohnexport bestätigt ma-0 · Revision 1 · trotz Vormonat (abgestimmt)",
+      "rolle": "leitung",
+      "person": "l1",
+      "weg": "monatsabschluss",
+      "mandantId": "m1",
+      "verfahren": "POST",
+      "herkunft": "17b1fb6a0ebfce9c"
+     }
+    }
+   ],
+   "stand": {
+    "geaendert": [
+     "neu 3",
+     "geaendert aktuell"
+    ],
+    "vorhanden": [
+     "1",
+     "2",
+     "3",
+     "aktuell"
+    ],
+    "zeiger": {
+     "nr": 3,
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "epoche": "wie Kern"
+    },
+    "vermerk": {
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "durch": "V l1",
+     "abdruecke": {
+      "kern": "passt",
+      "m1::2023-03": "passt",
+      "m1::2026-09": "passt",
+      "m1::2026-10": "passt",
+      "m1::2026-11": "passt",
+      "m1::2026-12": "passt",
+      "m2::2023-03": "passt",
+      "m2::2026-09": "passt",
+      "m2::2026-10": "passt",
+      "m2::2026-11": "passt",
+      "m2::2026-12": "passt"
+     }
+    }
+   },
+   "metadaten": {
+    "kern": {
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "durch": "V l1",
+     "stand": 3,
+     "epoche": "unveraendert"
+    },
+    "scherben": {}
+   },
+   "uebrige": [],
+   "loeschbuch": {
+    "vorherUnveraendert": true,
+    "neu": []
+   },
+   "importvorgang": null,
+   "offeneVorgaenge": 0
+  },
+  "409/lohnexport-vormonat-offen": {
+   "protokoll": [
+    {
+     "wo": "2026-11-05/schreiben",
+     "art": "neu",
+     "zeile": {
+      "zeit": "2026-11-05T09:00:00.000Z",
+      "art": "schreiben",
+      "kennung": "s:RAUM",
+      "ausgang": "abgewiesen",
+      "zusatz": "Monatsabschluss lohnexport 2026-09: Vormonat offen (Januar 2026, Februar 2026, März 2026, April 2026, Mai 2026, Juni 2026, Juli 2026, August 2026) — das Konto (Mehrarbeit) von September 2026 ist vorläufig. Bestätigen nur ausdrücklich, mit Kategorie und Begründung.",
+      "rolle": "leitung",
+      "person": "l1",
+      "weg": "monatsabschluss",
+      "mandantId": "m1",
+      "verfahren": "POST",
+      "herkunft": "17b1fb6a0ebfce9c"
+     }
+    }
+   ],
+   "stand": {
+    "geaendert": [],
+    "vorhanden": [
+     "1",
+     "2",
+     "aktuell"
+    ],
+    "zeiger": {
+     "nr": 2,
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "epoche": "wie Kern"
+    },
+    "vermerk": {
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "durch": "V l1",
+     "abdruecke": {
+      "kern": "passt",
+      "m1::2023-03": "passt",
+      "m1::2026-09": "passt",
+      "m1::2026-10": "passt",
+      "m1::2026-11": "passt",
+      "m1::2026-12": "passt",
+      "m2::2023-03": "passt",
+      "m2::2026-09": "passt",
+      "m2::2026-10": "passt",
+      "m2::2026-11": "passt",
+      "m2::2026-12": "passt"
+     }
+    }
+   },
+   "metadaten": {
+    "kern": {
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "durch": "V l1",
+     "stand": 2,
+     "epoche": "unveraendert"
+    },
+    "scherben": {}
+   },
+   "uebrige": [],
+   "loeschbuch": {
+    "vorherUnveraendert": true,
+    "neu": []
+   },
+   "importvorgang": null,
+   "offeneVorgaenge": 0
+  },
+  "import/uebernahme": {
+   "protokoll": [
+    {
+     "wo": "2026-11-05/import",
+     "art": "neu",
+     "zeile": {
+      "zeit": "2026-11-05T09:00:00.000Z",
+      "art": "import",
+      "kennung": "s:RAUM",
+      "ausgang": "erfolg",
+      "zusatz": "neu 2 · aktualisiert 0 · übersprungen 0 · Einheiten neu 0 · Standorte neu 0",
+      "rolle": "leitung",
+      "person": "l1",
+      "weg": "import/uebernahme",
+      "mandantId": "m1",
+      "verfahren": "POST",
+      "herkunft": "e3af2b179799ffa3"
+     }
+    }
+   ],
+   "stand": {
+    "geaendert": [
+     "neu 2",
+     "geaendert aktuell"
+    ],
+    "vorhanden": [
+     "1",
+     "2",
+     "aktuell"
+    ],
+    "zeiger": {
+     "nr": 2,
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "epoche": "wie Kern"
+    },
+    "vermerk": {
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "durch": "Import",
+     "abdruecke": {
+      "kern": "passt",
+      "m1::2023-03": "passt",
+      "m1::2026-09": "passt",
+      "m1::2026-10": "passt",
+      "m1::2026-11": "passt",
+      "m1::2026-12": "passt",
+      "m2::2023-03": "passt",
+      "m2::2026-09": "passt",
+      "m2::2026-10": "passt",
+      "m2::2026-11": "passt",
+      "m2::2026-12": "passt"
+     }
+    }
+   },
+   "metadaten": {
+    "kern": {
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "durch": "Import",
+     "stand": 2,
+     "epoche": "unveraendert"
+    },
+    "scherben": {}
+   },
+   "uebrige": [
+    {
+     "ablage": "centric",
+     "k": "importerledigt:RAUM:01678e8faa3f51bacd917256cdb8f4d8fb564f84c2ebf641",
+     "art": "neu",
+     "wert": {
+      "zeit": "2026-11-05T09:00:00.000Z",
+      "person": "l1",
+      "zaehler": {
+       "neu": 2,
+       "aktualisiert": 0,
+       "uebersprungen": 0,
+       "neueEinheiten": 0,
+       "neueStandorte": 0,
+       "neueQualifikationen": 0
+      }
+     },
+     "meta": {}
+    }
+   ],
+   "loeschbuch": {
+    "vorherUnveraendert": true,
+    "neu": []
+   },
+   "importvorgang": {
+    "vorher": {
+     "zustand": "offen",
+     "laeuft": false,
+     "ergebnis": null,
+     "inhalt": [
+      "analyse",
+      "blaetter",
+      "plan",
+      "zeilen"
+     ]
+    },
+    "nachher": {
+     "zustand": "uebernommen",
+     "laeuft": false,
+     "ergebnis": {
+      "zaehler": {
+       "neu": 2,
+       "aktualisiert": 0,
+       "uebersprungen": 0,
+       "neueEinheiten": 0,
+       "neueStandorte": 0,
+       "neueQualifikationen": 0
+      },
+      "zeit": "2026-11-05T09:00:00.000Z"
+     },
+     "inhalt": []
+    }
+   },
+   "offeneVorgaenge": 0
+  },
+  "409/import-bereits-uebernommen": {
+   "protokoll": [],
+   "stand": {
+    "geaendert": [],
+    "vorhanden": [
+     "1",
+     "2",
+     "aktuell"
+    ],
+    "zeiger": {
+     "nr": 2,
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "epoche": "wie Kern"
+    },
+    "vermerk": {
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "durch": "Import",
+     "abdruecke": {
+      "kern": "passt",
+      "m1::2023-03": "passt",
+      "m1::2026-09": "passt",
+      "m1::2026-10": "passt",
+      "m1::2026-11": "passt",
+      "m1::2026-12": "passt",
+      "m2::2023-03": "passt",
+      "m2::2026-09": "passt",
+      "m2::2026-10": "passt",
+      "m2::2026-11": "passt",
+      "m2::2026-12": "passt"
+     }
+    }
+   },
+   "metadaten": {
+    "kern": {
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "durch": "Import",
+     "stand": 2,
+     "epoche": "unveraendert"
+    },
+    "scherben": {}
+   },
+   "uebrige": [],
+   "loeschbuch": {
+    "vorherUnveraendert": true,
+    "neu": []
+   },
+   "importvorgang": {
+    "vorher": {
+     "zustand": "uebernommen",
+     "laeuft": false,
+     "ergebnis": {
+      "zaehler": {
+       "neu": 2,
+       "aktualisiert": 0,
+       "uebersprungen": 0,
+       "neueEinheiten": 0,
+       "neueStandorte": 0,
+       "neueQualifikationen": 0
+      },
+      "zeit": "2026-11-05T09:00:00.000Z"
+     },
+     "inhalt": []
+    },
+    "nachher": {
+     "zustand": "uebernommen",
+     "laeuft": false,
+     "ergebnis": {
+      "zaehler": {
+       "neu": 2,
+       "aktualisiert": 0,
+       "uebersprungen": 0,
+       "neueEinheiten": 0,
+       "neueStandorte": 0,
+       "neueQualifikationen": 0
+      },
+      "zeit": "2026-11-05T09:00:00.000Z"
+     },
+     "inhalt": []
+    }
+   },
+   "offeneVorgaenge": 0
+  },
+  "loeschlauf/vorschau": {
+   "protokoll": [
+    {
+     "wo": "2026-11-05/loeschlauf",
+     "art": "neu",
+     "zeile": {
+      "zeit": "2026-11-05T09:00:00.000Z",
+      "art": "loeschlauf",
+      "kennung": "s:RAUM",
+      "ausgang": "vorschau",
+      "zusatz": "6 Plan- und Zeiteinträge gelöscht.",
+      "rolle": "leitung",
+      "person": "l1",
+      "weg": "loeschlauf",
+      "mandantId": "m1",
+      "verfahren": "POST",
+      "herkunft": "89e849f35fbb4a91"
+     }
+    }
+   ],
+   "stand": {
+    "geaendert": [],
+    "vorhanden": [
+     "1",
+     "aktuell"
+    ],
+    "zeiger": {
+     "nr": 1,
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "epoche": "wie Kern"
+    },
+    "vermerk": {
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "durch": "Pruefung",
+     "abdruecke": {
+      "kern": "passt",
+      "m1::2023-03": "passt",
+      "m1::2026-09": "passt",
+      "m1::2026-10": "passt",
+      "m1::2026-11": "passt",
+      "m1::2026-12": "passt",
+      "m2::2023-03": "passt",
+      "m2::2026-09": "passt",
+      "m2::2026-10": "passt",
+      "m2::2026-11": "passt",
+      "m2::2026-12": "passt"
+     }
+    }
+   },
+   "metadaten": {
+    "kern": {
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "durch": "Pruefung",
+     "stand": 1,
+     "epoche": "unveraendert"
+    },
+    "scherben": {}
+   },
+   "uebrige": [],
+   "loeschbuch": {
+    "vorherUnveraendert": true,
+    "neu": []
+   },
+   "importvorgang": null,
+   "offeneVorgaenge": 0
+  },
+  "loeschlauf/ausfuehren": {
+   "protokoll": [
+    {
+     "wo": "2026-11-05/loeschlauf",
+     "art": "neu",
+     "zeile": {
+      "zeit": "2026-11-05T09:00:00.000Z",
+      "art": "loeschlauf",
+      "kennung": "s:RAUM",
+      "ausgang": "erfolg",
+      "zusatz": "Leitung: 6 Plan- und Zeiteinträge gelöscht.",
+      "rolle": "leitung",
+      "person": "l1",
+      "weg": "loeschlauf",
+      "mandantId": "m1",
+      "verfahren": "POST",
+      "herkunft": "17b1fb6a0ebfce9c"
+     }
+    },
+    {
+     "wo": "2026-11-05/schreiben",
+     "art": "neu",
+     "zeile": {
+      "zeit": "2026-11-05T09:00:00.000Z",
+      "art": "schreiben",
+      "kennung": "s:RAUM",
+      "ausgang": "erfolg",
+      "zusatz": "1 Stücke · leitung",
+      "rolle": "leitung",
+      "person": "l1",
+      "weg": "loeschlauf",
+      "mandantId": "m1",
+      "verfahren": "POST",
+      "herkunft": "17b1fb6a0ebfce9c"
+     }
+    },
+    {
+     "wo": "2026-11-05/schreiben",
+     "art": "neu",
+     "zeile": {
+      "zeit": "2026-11-05T09:00:00.000Z",
+      "art": "schreiben",
+      "kennung": "s:RAUM",
+      "ausgang": "loeschlauf",
+      "zusatz": "2 Stempel nach Ablauf der Aufbewahrungsfrist gelöscht",
+      "rolle": "leitung",
+      "person": "l1",
+      "weg": "loeschlauf",
+      "mandantId": "m1",
+      "verfahren": "POST",
+      "herkunft": "17b1fb6a0ebfce9c"
+     }
+    }
+   ],
+   "stand": {
+    "geaendert": [
+     "neu 2",
+     "geaendert aktuell"
+    ],
+    "vorhanden": [
+     "1",
+     "2",
+     "aktuell"
+    ],
+    "zeiger": {
+     "nr": 2,
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "epoche": "wie Kern"
+    },
+    "vermerk": {
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "durch": "V l1",
+     "abdruecke": {
+      "kern": "passt",
+      "m1::2026-09": "passt",
+      "m1::2026-10": "passt",
+      "m1::2026-11": "passt",
+      "m1::2026-12": "passt",
+      "m2::2023-03": "passt",
+      "m2::2026-09": "passt",
+      "m2::2026-10": "passt",
+      "m2::2026-11": "passt",
+      "m2::2026-12": "passt"
+     }
+    }
+   },
+   "metadaten": {
+    "kern": {
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "durch": "V l1",
+     "stand": 2,
+     "epoche": "unveraendert"
+    },
+    "scherben": {}
+   },
+   "uebrige": [
+    {
+     "ablage": "centric",
+     "k": "loeschbuch:stand:RAUM",
+     "art": "neu",
+     "wert": {
+      "id": "Buch",
+      "n": 1
+     },
+     "meta": {}
+    }
+   ],
+   "loeschbuch": {
+    "vorherUnveraendert": true,
+    "neu": [
+     {
+      "art": "loeschlauf",
+      "am": "2026-11-05",
+      "tag": "2026-11-05",
+      "ohne": null,
+      "raum": true,
+      "betrieb": true,
+      "ziel": true
+     }
+    ]
+   },
+   "importvorgang": null,
+   "offeneVorgaenge": 0
+  },
+  "409/loeschlauf-vorschau-veraltet": {
+   "protokoll": [
+    {
+     "wo": "2026-11-05/loeschlauf",
+     "art": "neu",
+     "zeile": {
+      "zeit": "2026-11-05T09:00:00.000Z",
+      "art": "loeschlauf",
+      "kennung": "s:RAUM",
+      "ausgang": "konflikt",
+      "zusatz": "Vorschau veraltet",
+      "rolle": "leitung",
+      "person": "l1",
+      "weg": "loeschlauf",
+      "mandantId": "m1",
+      "verfahren": "POST",
+      "herkunft": "89e849f35fbb4a91"
+     }
+    }
+   ],
+   "stand": {
+    "geaendert": [],
+    "vorhanden": [
+     "1",
+     "aktuell"
+    ],
+    "zeiger": {
+     "nr": 1,
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "epoche": "wie Kern"
+    },
+    "vermerk": {
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "durch": "Pruefung",
+     "abdruecke": {
+      "kern": "passt",
+      "m1::2023-03": "passt",
+      "m1::2026-09": "passt",
+      "m1::2026-10": "passt",
+      "m1::2026-11": "passt",
+      "m1::2026-12": "passt",
+      "m2::2023-03": "passt",
+      "m2::2026-09": "passt",
+      "m2::2026-10": "passt",
+      "m2::2026-11": "passt",
+      "m2::2026-12": "passt"
+     }
+    }
+   },
+   "metadaten": {
+    "kern": {
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "durch": "Pruefung",
+     "stand": 1,
+     "epoche": "unveraendert"
+    },
+    "scherben": {}
+   },
+   "uebrige": [],
+   "loeschbuch": {
+    "vorherUnveraendert": true,
+    "neu": []
+   },
+   "importvorgang": null,
+   "offeneVorgaenge": 0
+  },
+  "409/lohnexport-ohne-exportstand": {
+   "protokoll": [
+    {
+     "wo": "2026-11-05/schreiben",
+     "art": "neu",
+     "zeile": {
+      "zeit": "2026-11-05T09:00:00.000Z",
+      "art": "schreiben",
+      "kennung": "s:RAUM",
+      "ausgang": "abgewiesen",
+      "zusatz": "Monatsabschluss lohnexport 2026-09: Bestätigt wird genau die ausgegebene Datei: Bitte zuerst die Lohnausgabe für September 2026 erzeugen und dann bestätigen.",
+      "rolle": "leitung",
+      "person": "l1",
+      "weg": "monatsabschluss",
+      "mandantId": "m1",
+      "verfahren": "POST",
+      "herkunft": "17b1fb6a0ebfce9c"
+     }
+    }
+   ],
+   "stand": {
+    "geaendert": [],
+    "vorhanden": [
+     "1",
+     "2",
+     "aktuell"
+    ],
+    "zeiger": {
+     "nr": 2,
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "epoche": "wie Kern"
+    },
+    "vermerk": {
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "durch": "V l1",
+     "abdruecke": {
+      "kern": "passt",
+      "m1::2023-03": "passt",
+      "m1::2026-09": "passt",
+      "m1::2026-10": "passt",
+      "m1::2026-11": "passt",
+      "m1::2026-12": "passt",
+      "m2::2023-03": "passt",
+      "m2::2026-09": "passt",
+      "m2::2026-10": "passt",
+      "m2::2026-11": "passt",
+      "m2::2026-12": "passt"
+     }
+    }
+   },
+   "metadaten": {
+    "kern": {
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "durch": "V l1",
+     "stand": 2,
+     "epoche": "unveraendert"
+    },
+    "scherben": {}
+   },
+   "uebrige": [],
+   "loeschbuch": {
+    "vorherUnveraendert": true,
+    "neu": []
+   },
+   "importvorgang": null,
+   "offeneVorgaenge": 0
+  },
+  "monat/voll-veraltet-anderer-monat": {
+   "protokoll": [
+    {
+     "wo": "2026-11-05/schreiben",
+     "art": "neu",
+     "zeile": {
+      "zeit": "2026-11-05T09:00:00.000Z",
+      "art": "schreiben",
+      "kennung": "s:RAUM",
+      "ausgang": "erfolg",
+      "zusatz": "1 Stücke · leitung · zusammengeführt: 2026-11",
+      "rolle": "leitung",
+      "person": "l1",
+      "weg": "bestand",
+      "mandantId": "m1",
+      "verfahren": "PUT",
+      "herkunft": "e3af2b179799ffa3"
+     }
+    }
+   ],
+   "stand": {
+    "geaendert": [
+     "neu 3",
+     "geaendert aktuell"
+    ],
+    "vorhanden": [
+     "1",
+     "2",
+     "3",
+     "aktuell"
+    ],
+    "zeiger": {
+     "nr": 3,
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "epoche": "wie Kern"
+    },
+    "vermerk": {
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "durch": "V l1",
+     "abdruecke": {
+      "kern": "passt",
+      "m1::2023-03": "passt",
+      "m1::2026-09": "passt",
+      "m1::2026-10": "passt",
+      "m1::2026-11": "passt",
+      "m1::2026-12": "passt",
+      "m2::2023-03": "passt",
+      "m2::2026-09": "passt",
+      "m2::2026-10": "passt",
+      "m2::2026-11": "passt",
+      "m2::2026-12": "passt"
+     }
+    }
+   },
+   "metadaten": {
+    "kern": {
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "durch": "V l1",
+     "stand": 3,
+     "epoche": "unveraendert"
+    },
+    "scherben": {}
+   },
+   "uebrige": [],
+   "loeschbuch": {
+    "vorherUnveraendert": true,
+    "neu": []
+   },
+   "importvorgang": null,
+   "offeneVorgaenge": 0
+  },
+  "409/voll-etag-veraltet": {
+   "protokoll": [
+    {
+     "wo": "2026-11-05/schreiben",
+     "art": "neu",
+     "zeile": {
+      "zeit": "2026-11-05T09:00:00.000Z",
+      "art": "schreiben",
+      "kennung": "s:RAUM",
+      "ausgang": "konflikt",
+      "zusatz": "2026-11",
+      "rolle": "leitung",
+      "person": "l1",
+      "weg": "bestand",
+      "mandantId": "m1",
+      "verfahren": "PUT",
+      "herkunft": "e3af2b179799ffa3"
+     }
+    }
+   ],
+   "stand": {
+    "geaendert": [],
+    "vorhanden": [
+     "1",
+     "2",
+     "aktuell"
+    ],
+    "zeiger": {
+     "nr": 2,
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "epoche": "wie Kern"
+    },
+    "vermerk": {
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "durch": "Pruefung",
+     "abdruecke": {
+      "kern": "passt",
+      "m1::2023-03": "passt",
+      "m1::2026-09": "passt",
+      "m1::2026-10": "passt",
+      "m1::2026-11": "passt",
+      "m1::2026-12": "passt",
+      "m2::2023-03": "passt",
+      "m2::2026-09": "passt",
+      "m2::2026-10": "passt",
+      "m2::2026-11": "passt",
+      "m2::2026-12": "passt"
+     }
+    }
+   },
+   "metadaten": {
+    "kern": {
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "durch": "Pruefung",
+     "stand": 2,
+     "epoche": "unveraendert"
+    },
+    "scherben": {}
+   },
+   "uebrige": [],
+   "loeschbuch": {
+    "vorherUnveraendert": true,
+    "neu": []
+   },
+   "importvorgang": null,
+   "offeneVorgaenge": 0
+  },
+  "409/voll-ohne-etag": {
+   "protokoll": [
+    {
+     "wo": "2026-11-05/schreiben",
+     "art": "neu",
+     "zeile": {
+      "zeit": "2026-11-05T09:00:00.000Z",
+      "art": "schreiben",
+      "kennung": "s:RAUM",
+      "ausgang": "konflikt",
+      "zusatz": "ohne ETag auf vorhandenem Bestand",
+      "rolle": "leitung",
+      "person": "l1",
+      "weg": "bestand",
+      "mandantId": "m1",
+      "verfahren": "PUT",
+      "herkunft": "17b1fb6a0ebfce9c"
+     }
+    }
+   ],
+   "stand": {
+    "geaendert": [],
+    "vorhanden": [
+     "1",
+     "aktuell"
+    ],
+    "zeiger": {
+     "nr": 1,
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "epoche": "wie Kern"
+    },
+    "vermerk": {
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "durch": "Pruefung",
+     "abdruecke": {
+      "kern": "passt",
+      "m1::2023-03": "passt",
+      "m1::2026-09": "passt",
+      "m1::2026-10": "passt",
+      "m1::2026-11": "passt",
+      "m1::2026-12": "passt",
+      "m2::2023-03": "passt",
+      "m2::2026-09": "passt",
+      "m2::2026-10": "passt",
+      "m2::2026-11": "passt",
+      "m2::2026-12": "passt"
+     }
+    }
+   },
+   "metadaten": {
+    "kern": {
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "durch": "Pruefung",
+     "stand": 1,
+     "epoche": "unveraendert"
+    },
+    "scherben": {}
+   },
+   "uebrige": [],
+   "loeschbuch": {
+    "vorherUnveraendert": true,
+    "neu": []
+   },
+   "importvorgang": null,
+   "offeneVorgaenge": 0
+  },
+  "409/teil-epoche": {
+   "protokoll": [
+    {
+     "wo": "2026-11-05/schreiben",
+     "art": "neu",
+     "zeile": {
+      "zeit": "2026-11-05T09:00:00.000Z",
+      "art": "schreiben",
+      "kennung": "s:RAUM",
+      "ausgang": "konflikt",
+      "zusatz": "Teilweg: Epoche",
+      "rolle": "leitung",
+      "person": "l1",
+      "weg": "bestand/teile",
+      "mandantId": "m1",
+      "verfahren": "POST",
+      "herkunft": "17b1fb6a0ebfce9c"
+     }
+    }
+   ],
+   "stand": {
+    "geaendert": [],
+    "vorhanden": [
+     "1",
+     "aktuell"
+    ],
+    "zeiger": {
+     "nr": 1,
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "epoche": "wie Kern"
+    },
+    "vermerk": {
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "durch": "Pruefung",
+     "abdruecke": {
+      "kern": "passt",
+      "m1::2023-03": "passt",
+      "m1::2026-09": "passt",
+      "m1::2026-10": "passt",
+      "m1::2026-11": "passt",
+      "m1::2026-12": "passt",
+      "m2::2023-03": "passt",
+      "m2::2026-09": "passt",
+      "m2::2026-10": "passt",
+      "m2::2026-11": "passt",
+      "m2::2026-12": "passt"
+     }
+    }
+   },
+   "metadaten": {
+    "kern": {
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "durch": "Pruefung",
+     "stand": 1,
+     "epoche": "unveraendert"
+    },
+    "scherben": {}
+   },
+   "uebrige": [],
+   "loeschbuch": {
+    "vorherUnveraendert": true,
+    "neu": []
+   },
+   "importvorgang": null,
+   "offeneVorgaenge": 0
+  },
+  "409/teil-zelle": {
+   "protokoll": [
+    {
+     "wo": "2026-11-05/schreiben",
+     "art": "neu",
+     "zeile": {
+      "zeit": "2026-11-05T09:00:00.000Z",
+      "art": "schreiben",
+      "kennung": "s:RAUM",
+      "ausgang": "konflikt",
+      "zusatz": "Teilweg: 0 Kernfeld(er), 1 Zelle(n)",
+      "rolle": "leitung",
+      "person": "l1",
+      "weg": "bestand/teile",
+      "mandantId": "m1",
+      "verfahren": "POST",
+      "herkunft": "17b1fb6a0ebfce9c"
+     }
+    }
+   ],
+   "stand": {
+    "geaendert": [],
+    "vorhanden": [
+     "1",
+     "aktuell"
+    ],
+    "zeiger": {
+     "nr": 1,
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "epoche": "wie Kern"
+    },
+    "vermerk": {
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "durch": "Pruefung",
+     "abdruecke": {
+      "kern": "passt",
+      "m1::2023-03": "passt",
+      "m1::2026-09": "passt",
+      "m1::2026-10": "passt",
+      "m1::2026-11": "passt",
+      "m1::2026-12": "passt",
+      "m2::2023-03": "passt",
+      "m2::2026-09": "passt",
+      "m2::2026-10": "passt",
+      "m2::2026-11": "passt",
+      "m2::2026-12": "passt"
+     }
+    }
+   },
+   "metadaten": {
+    "kern": {
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "durch": "Pruefung",
+     "stand": 1,
+     "epoche": "unveraendert"
+    },
+    "scherben": {}
+   },
+   "uebrige": [],
+   "loeschbuch": {
+    "vorherUnveraendert": true,
+    "neu": []
+   },
+   "importvorgang": null,
+   "offeneVorgaenge": 0
+  },
+  "409/teil-kern": {
+   "protokoll": [
+    {
+     "wo": "2026-11-05/schreiben",
+     "art": "neu",
+     "zeile": {
+      "zeit": "2026-11-05T09:00:00.000Z",
+      "art": "schreiben",
+      "kennung": "s:RAUM",
+      "ausgang": "konflikt",
+      "zusatz": "Teilweg: 1 Kernfeld(er), 0 Zelle(n)",
+      "rolle": "leitung",
+      "person": "l1",
+      "weg": "bestand/teile",
+      "mandantId": "m1",
+      "verfahren": "POST",
+      "herkunft": "17b1fb6a0ebfce9c"
+     }
+    }
+   ],
+   "stand": {
+    "geaendert": [],
+    "vorhanden": [
+     "1",
+     "aktuell"
+    ],
+    "zeiger": {
+     "nr": 1,
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "epoche": "wie Kern"
+    },
+    "vermerk": {
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "durch": "Pruefung",
+     "abdruecke": {
+      "kern": "passt",
+      "m1::2023-03": "passt",
+      "m1::2026-09": "passt",
+      "m1::2026-10": "passt",
+      "m1::2026-11": "passt",
+      "m1::2026-12": "passt",
+      "m2::2023-03": "passt",
+      "m2::2026-09": "passt",
+      "m2::2026-10": "passt",
+      "m2::2026-11": "passt",
+      "m2::2026-12": "passt"
+     }
+    }
+   },
+   "metadaten": {
+    "kern": {
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "durch": "Pruefung",
+     "stand": 1,
+     "epoche": "unveraendert"
+    },
+    "scherben": {}
+   },
+   "uebrige": [],
+   "loeschbuch": {
+    "vorherUnveraendert": true,
+    "neu": []
+   },
+   "importvorgang": null,
+   "offeneVorgaenge": 0
+  },
+  "409/stempel-fremde-sitzung": {
+   "protokoll": [
+    {
+     "wo": "2026-11-05/schreiben",
+     "art": "neu",
+     "zeile": {
+      "zeit": "2026-11-05T09:00:00.000Z",
+      "art": "schreiben",
+      "kennung": "s:RAUM",
+      "ausgang": "abgewiesen",
+      "zusatz": "stempeln start: Warteschlange einer anderen Sitzung",
+      "rolle": "mitarbeiter",
+      "person": "a1",
+      "weg": "stempeln",
+      "mandantId": "m1",
+      "verfahren": "POST",
+      "herkunft": "89e849f35fbb4a91"
+     }
+    }
+   ],
+   "stand": {
+    "geaendert": [],
+    "vorhanden": [
+     "1",
+     "aktuell"
+    ],
+    "zeiger": {
+     "nr": 1,
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "epoche": "wie Kern"
+    },
+    "vermerk": {
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "durch": "Pruefung",
+     "abdruecke": {
+      "kern": "passt",
+      "m1::2023-03": "passt",
+      "m1::2026-09": "passt",
+      "m1::2026-10": "passt",
+      "m1::2026-11": "passt",
+      "m1::2026-12": "passt",
+      "m2::2023-03": "passt",
+      "m2::2026-09": "passt",
+      "m2::2026-10": "passt",
+      "m2::2026-11": "passt",
+      "m2::2026-12": "passt"
+     }
+    }
+   },
+   "metadaten": {
+    "kern": {
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "durch": "Pruefung",
+     "stand": 1,
+     "epoche": "unveraendert"
+    },
+    "scherben": {}
+   },
+   "uebrige": [],
+   "loeschbuch": {
+    "vorherUnveraendert": true,
+    "neu": []
+   },
+   "importvorgang": null,
+   "offeneVorgaenge": 0
+  },
+  "409/stempel-schon-eingestempelt": {
+   "protokoll": [
+    {
+     "wo": "2026-11-05/schreiben",
+     "art": "neu",
+     "zeile": {
+      "zeit": "2026-11-05T09:00:00.000Z",
+      "art": "schreiben",
+      "kennung": "s:RAUM",
+      "ausgang": "abgewiesen",
+      "zusatz": "stempeln start: schon gestempelt",
+      "rolle": "mitarbeiter",
+      "person": "a1",
+      "weg": "stempeln",
+      "tag": "2026-11-05",
+      "mandantId": "m1",
+      "verfahren": "POST",
+      "herkunft": "17b1fb6a0ebfce9c"
+     }
+    }
+   ],
+   "stand": {
+    "geaendert": [],
+    "vorhanden": [
+     "1",
+     "2",
+     "aktuell"
+    ],
+    "zeiger": {
+     "nr": 2,
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "epoche": "wie Kern"
+    },
+    "vermerk": {
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "durch": "V a1",
+     "abdruecke": {
+      "kern": "passt",
+      "m1::2023-03": "passt",
+      "m1::2026-09": "passt",
+      "m1::2026-10": "passt",
+      "m1::2026-11": "passt",
+      "m1::2026-12": "passt",
+      "m2::2023-03": "passt",
+      "m2::2026-09": "passt",
+      "m2::2026-10": "passt",
+      "m2::2026-11": "passt",
+      "m2::2026-12": "passt"
+     }
+    }
+   },
+   "metadaten": {
+    "kern": {
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "durch": "V a1",
+     "stand": 2,
+     "epoche": "unveraendert"
+    },
+    "scherben": {}
+   },
+   "uebrige": [],
+   "loeschbuch": {
+    "vorherUnveraendert": true,
+    "neu": []
+   },
+   "importvorgang": null,
+   "offeneVorgaenge": 0
+  },
+  "409/stempel-monat-abgeschlossen": {
+   "protokoll": [
+    {
+     "wo": "2026-11-05/schreiben",
+     "art": "neu",
+     "zeile": {
+      "zeit": "2026-11-05T09:00:00.000Z",
+      "art": "schreiben",
+      "kennung": "s:RAUM",
+      "ausgang": "abgewiesen",
+      "zusatz": "stempeln start: Monat abgeschlossen 2026-10 · offline",
+      "rolle": "mitarbeiter",
+      "person": "a1",
+      "weg": "stempeln",
+      "mandantId": "m1",
+      "verfahren": "POST",
+      "herkunft": "17b1fb6a0ebfce9c"
+     }
+    }
+   ],
+   "stand": {
+    "geaendert": [
+     "neu 3",
+     "geaendert aktuell"
+    ],
+    "vorhanden": [
+     "1",
+     "2",
+     "3",
+     "aktuell"
+    ],
+    "zeiger": {
+     "nr": 3,
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "epoche": "wie Kern"
+    },
+    "vermerk": {
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "durch": "V a1",
+     "abdruecke": {
+      "kern": "passt",
+      "m1::2023-03": "passt",
+      "m1::2026-09": "passt",
+      "m1::2026-10": "passt",
+      "m1::2026-11": "passt",
+      "m1::2026-12": "passt",
+      "m2::2023-03": "passt",
+      "m2::2026-09": "passt",
+      "m2::2026-10": "passt",
+      "m2::2026-11": "passt",
+      "m2::2026-12": "passt"
+     }
+    }
+   },
+   "metadaten": {
+    "kern": {
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "durch": "V a1",
+     "stand": 3,
+     "epoche": "unveraendert"
+    },
+    "scherben": {}
+   },
+   "uebrige": [],
+   "loeschbuch": {
+    "vorherUnveraendert": true,
+    "neu": []
+   },
+   "importvorgang": null,
+   "offeneVorgaenge": 0
+  },
+  "409/korrektur-antrag-offen": {
+   "protokoll": [
+    {
+     "wo": "2026-11-05/schreiben",
+     "art": "neu",
+     "zeile": {
+      "zeit": "2026-11-05T09:00:00.000Z",
+      "art": "schreiben",
+      "kennung": "s:RAUM",
+      "ausgang": "abgewiesen",
+      "zusatz": "Korrekturantrag: Für diesen Tag liegt schon ein offener Antrag vor.",
+      "rolle": "mitarbeiter",
+      "person": "a1",
+      "weg": "korrektur-antrag",
+      "mandantId": "m1",
+      "verfahren": "POST",
+      "herkunft": "17b1fb6a0ebfce9c"
+     }
+    }
+   ],
+   "stand": {
+    "geaendert": [],
+    "vorhanden": [
+     "1",
+     "2",
+     "aktuell"
+    ],
+    "zeiger": {
+     "nr": 2,
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "epoche": "wie Kern"
+    },
+    "vermerk": {
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "durch": "V a1",
+     "abdruecke": {
+      "kern": "passt",
+      "m1::2023-03": "passt",
+      "m1::2026-09": "passt",
+      "m1::2026-10": "passt",
+      "m1::2026-11": "passt",
+      "m1::2026-12": "passt",
+      "m2::2023-03": "passt",
+      "m2::2026-09": "passt",
+      "m2::2026-10": "passt",
+      "m2::2026-11": "passt",
+      "m2::2026-12": "passt"
+     }
+    }
+   },
+   "metadaten": {
+    "kern": {
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "durch": "V a1",
+     "stand": 2,
+     "epoche": "unveraendert"
+    },
+    "scherben": {}
+   },
+   "uebrige": [],
+   "loeschbuch": {
+    "vorherUnveraendert": true,
+    "neu": []
+   },
+   "importvorgang": null,
+   "offeneVorgaenge": 0
+  },
+  "409/korrektur-antrag-monat-abgeschlossen": {
+   "protokoll": [
+    {
+     "wo": "2026-11-05/schreiben",
+     "art": "neu",
+     "zeile": {
+      "zeit": "2026-11-05T09:00:00.000Z",
+      "art": "schreiben",
+      "kennung": "s:RAUM",
+      "ausgang": "abgewiesen",
+      "zusatz": "Korrekturantrag: Monat abgeschlossen 2026-10",
+      "rolle": "mitarbeiter",
+      "person": "a1",
+      "weg": "korrektur-antrag",
+      "mandantId": "m1",
+      "verfahren": "POST",
+      "herkunft": "17b1fb6a0ebfce9c"
+     }
+    }
+   ],
+   "stand": {
+    "geaendert": [],
+    "vorhanden": [
+     "1",
+     "2",
+     "aktuell"
+    ],
+    "zeiger": {
+     "nr": 2,
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "epoche": "wie Kern"
+    },
+    "vermerk": {
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "durch": "V l1",
+     "abdruecke": {
+      "kern": "passt",
+      "m1::2023-03": "passt",
+      "m1::2026-09": "passt",
+      "m1::2026-10": "passt",
+      "m1::2026-11": "passt",
+      "m1::2026-12": "passt",
+      "m2::2023-03": "passt",
+      "m2::2026-09": "passt",
+      "m2::2026-10": "passt",
+      "m2::2026-11": "passt",
+      "m2::2026-12": "passt"
+     }
+    }
+   },
+   "metadaten": {
+    "kern": {
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "durch": "V l1",
+     "stand": 2,
+     "epoche": "unveraendert"
+    },
+    "scherben": {}
+   },
+   "uebrige": [],
+   "loeschbuch": {
+    "vorherUnveraendert": true,
+    "neu": []
+   },
+   "importvorgang": null,
+   "offeneVorgaenge": 0
+  },
+  "409/stempel-korrektur-monat-abgeschlossen": {
+   "protokoll": [
+    {
+     "wo": "2026-11-05/schreiben",
+     "art": "neu",
+     "zeile": {
+      "zeit": "2026-11-05T09:00:00.000Z",
+      "art": "schreiben",
+      "kennung": "s:RAUM",
+      "ausgang": "abgewiesen",
+      "zusatz": "Stempelkorrektur: Monat abgeschlossen 2026-10",
+      "rolle": "leitung",
+      "person": "l1",
+      "weg": "stempel-korrektur",
+      "mandantId": "m1",
+      "verfahren": "POST",
+      "herkunft": "17b1fb6a0ebfce9c"
+     }
+    }
+   ],
+   "stand": {
+    "geaendert": [],
+    "vorhanden": [
+     "1",
+     "2",
+     "aktuell"
+    ],
+    "zeiger": {
+     "nr": 2,
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "epoche": "wie Kern"
+    },
+    "vermerk": {
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "durch": "V l1",
+     "abdruecke": {
+      "kern": "passt",
+      "m1::2023-03": "passt",
+      "m1::2026-09": "passt",
+      "m1::2026-10": "passt",
+      "m1::2026-11": "passt",
+      "m1::2026-12": "passt",
+      "m2::2023-03": "passt",
+      "m2::2026-09": "passt",
+      "m2::2026-10": "passt",
+      "m2::2026-11": "passt",
+      "m2::2026-12": "passt"
+     }
+    }
+   },
+   "metadaten": {
+    "kern": {
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "durch": "V l1",
+     "stand": 2,
+     "epoche": "unveraendert"
+    },
+    "scherben": {}
+   },
+   "uebrige": [],
+   "loeschbuch": {
+    "vorherUnveraendert": true,
+    "neu": []
+   },
+   "importvorgang": null,
+   "offeneVorgaenge": 0
+  },
+  "409/zeit-bestaetigen-monat-abgeschlossen": {
+   "protokoll": [
+    {
+     "wo": "2026-11-05/schreiben",
+     "art": "neu",
+     "zeile": {
+      "zeit": "2026-11-05T09:00:00.000Z",
+      "art": "schreiben",
+      "kennung": "s:RAUM",
+      "ausgang": "abgewiesen",
+      "zusatz": "Zeit bestätigen: Monat abgeschlossen 2026-10",
+      "rolle": "mitarbeiter",
+      "person": "a1",
+      "weg": "zeit-bestaetigen",
+      "mandantId": "m1",
+      "verfahren": "POST",
+      "herkunft": "17b1fb6a0ebfce9c"
+     }
+    }
+   ],
+   "stand": {
+    "geaendert": [],
+    "vorhanden": [
+     "1",
+     "2",
+     "aktuell"
+    ],
+    "zeiger": {
+     "nr": 2,
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "epoche": "wie Kern"
+    },
+    "vermerk": {
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "durch": "V l1",
+     "abdruecke": {
+      "kern": "passt",
+      "m1::2023-03": "passt",
+      "m1::2026-09": "passt",
+      "m1::2026-10": "passt",
+      "m1::2026-11": "passt",
+      "m1::2026-12": "passt",
+      "m2::2023-03": "passt",
+      "m2::2026-09": "passt",
+      "m2::2026-10": "passt",
+      "m2::2026-11": "passt",
+      "m2::2026-12": "passt"
+     }
+    }
+   },
+   "metadaten": {
+    "kern": {
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "durch": "V l1",
+     "stand": 2,
+     "epoche": "unveraendert"
+    },
+    "scherben": {}
+   },
+   "uebrige": [],
+   "loeschbuch": {
+    "vorherUnveraendert": true,
+    "neu": []
+   },
+   "importvorgang": null,
+   "offeneVorgaenge": 0
+  },
+  "409/abschluss-doppelt": {
+   "protokoll": [
+    {
+     "wo": "2026-11-05/schreiben",
+     "art": "neu",
+     "zeile": {
+      "zeit": "2026-11-05T09:00:00.000Z",
+      "art": "schreiben",
+      "kennung": "s:RAUM",
+      "ausgang": "abgewiesen",
+      "zusatz": "Monatsabschluss abschliessen 2026-10: Der Monat Oktober 2026 ist schon abgeschlossen.",
+      "rolle": "leitung",
+      "person": "l1",
+      "weg": "monatsabschluss",
+      "mandantId": "m1",
+      "verfahren": "POST",
+      "herkunft": "17b1fb6a0ebfce9c"
+     }
+    }
+   ],
+   "stand": {
+    "geaendert": [],
+    "vorhanden": [
+     "1",
+     "2",
+     "aktuell"
+    ],
+    "zeiger": {
+     "nr": 2,
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "epoche": "wie Kern"
+    },
+    "vermerk": {
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "durch": "V l1",
+     "abdruecke": {
+      "kern": "passt",
+      "m1::2023-03": "passt",
+      "m1::2026-09": "passt",
+      "m1::2026-10": "passt",
+      "m1::2026-11": "passt",
+      "m1::2026-12": "passt",
+      "m2::2023-03": "passt",
+      "m2::2026-09": "passt",
+      "m2::2026-10": "passt",
+      "m2::2026-11": "passt",
+      "m2::2026-12": "passt"
+     }
+    }
+   },
+   "metadaten": {
+    "kern": {
+     "zeit": "2026-11-05T09:00:00.000Z",
+     "durch": "V l1",
+     "stand": 2,
+     "epoche": "unveraendert"
+    },
+    "scherben": {}
+   },
+   "uebrige": [],
+   "loeschbuch": {
+    "vorherUnveraendert": true,
+    "neu": []
+   },
+   "importvorgang": null,
+   "offeneVorgaenge": 0
+  }
+ }
+}
