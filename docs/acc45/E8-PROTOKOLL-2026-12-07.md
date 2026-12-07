@@ -47,3 +47,11 @@ Ausgestellt 07.12. 05:48 UTC unter `5a1dca7b` (Skript verlangt 365 Tage). Seit `
 
 ## Laufende Pakete
 W225 Betriebsbindung (Opus, `w225/betriebsbindung`; unabhängiges Review folgt) · W226 autonomes Deploy (Sonnet, `w226/autonomes-deploy`).
+
+## Abnahme, Fortsetzung
+- Betreiberprüfung in der Konsole: abgeschlossen (Betreiber).
+- Modulprüfung, 1. Versuch 06:37 UTC: Abbruch 401 `zweifaktor: erforderlich`. Ursache (Fehler des Koordinators): Werkzeug aus dem Bündel bereitgestellt, das den Faktorcode noch nicht abfragt (W191 liegt danach). Keine Rückstände: keine Zugänge, Räume oder Zustandsdatei; zwei Spurzeilen „abgewiesen, fehlt“.
+- Korrektur: Bündelstand plus Werkzeugdateien aus W191 in eigenem Verzeichnis; Bild und Server unverändert. W64/W88/W191-Tests 34/34. Starter mit Prüfsummenwache. Unabhängige Opus-Prüfung läuft; Bereitstellung erst nach deren Urteil.
+
+## W226 autonomes Deploy: Opus-Review
+Integration möglich mit Auflagen, **Einsatz gegen Produktion: nein**. Hoch: Freigabezeile ist durch den ausführenden Agenten selbst schreibbar und wiederverwendbar; Sperrliste wird nicht geprüft. Mittel: 14 von 30 Mutationen überleben; Rückwegsatz unverschlüsselt und ohne Frist. Niedrig: Signalfenster, Strg-C-Aussage in der Doku.
