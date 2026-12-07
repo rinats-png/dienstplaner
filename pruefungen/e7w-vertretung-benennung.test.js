@@ -38,12 +38,15 @@ beforeAll(async () => {
 afterAll(() => { vi.useRealTimers(); rmSync(TMP, { recursive: true, force: true }); });
 
 function speicher() {
-  const m = new Map();
+  /* W246: Die Bibliothek ordnet über den gespeicherten Bestand zu (Betrieb vorhanden, seither nicht entfernt). */
+  const m = new Map([["bestand:r1", JSON.stringify({ version: 9, mandanten: [{ id: "m1" }, { id: "m2" }] })]]);
   return {
     m,
     /** @type {string|null} der Rückrufweg dieses Speichers */
     weg: null,
     async get(k) { return m.has(k) ? JSON.parse(m.get(k)) : null; },
+    async getMetadata(k) { return m.has(k) ? { metadata: {}, etag: "e" } : null; },
+    async getWithMetadata(k) { return m.has(k) ? { data: JSON.parse(m.get(k)), metadata: {}, etag: "e" } : null; },
     async setJSON(k, v) { m.set(k, JSON.stringify(v)); },
     async delete(k) { m.delete(k); },
     async list({ prefix = "" } = {}) { return { blobs: [...m.keys()].filter((k) => k.startsWith(prefix)).map((key) => ({ key })) }; },

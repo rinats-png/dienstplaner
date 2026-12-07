@@ -47,12 +47,14 @@
 import { mitgliedschaftenDesRaums, accountLesenPerId } from "./accounts.mjs";
 import { kontoZugangImBuch } from "./kontowiderrufbuch.mjs";
 import { pushSchluessel } from "./versand.mjs";
+import { betriebsbindungPruefer } from "./betriebsbindung-pruefer.mjs";
 import { sendeMail } from "./post.mjs";
 import { sendePush } from "./webpush.mjs";
 import { imHintergrund } from "./passwortzuruecksetzen.mjs";
 
 /**
- * Die Kanäle des Trägers. Wirft, wenn die Push-Anmeldung nicht lesbar ist.
+ * Die Kanäle des Trägers. Wirft, wenn die Push-Anmeldung oder die Betriebsbindung nicht prüfbar ist.
+ * W246: Zugeordnet wird allein über Raum und Betriebskennung; `betrieb` (Stelle) zählt nicht.
  * Ein einzelnes Konto, dessen Widerrufbuch-Stand nicht prüfbar ist, zählt nicht als Kanal.
  * @param {any} store
  * @param {{raum: string, mandantId: string, betrieb: number, person: string}} t
@@ -60,7 +62,13 @@ import { imHintergrund } from "./passwortzuruecksetzen.mjs";
  */
 export async function kanaeleDesTraegers(store, t) {
   const mail = await bestaetigteAdressen(store, t);
-  const push = await store.get(pushSchluessel(t.raum, t.mandantId, t.person), { type: "json" });
+  let push = await store.get(pushSchluessel(t.raum, t.mandantId, t.person), { type: "json" });
+  /* W246: Eine Anmeldung aus der Zeit vor dem Entfernen des Betriebs erbt ein wieder eingefügter nicht. */
+  if (push) {
+    const meta = await store.getMetadata(pushSchluessel(t.raum, t.mandantId, t.person));
+    const gilt = await betriebsbindungPruefer(store, t.raum, t.mandantId);
+    if (!gilt || !gilt(meta && meta.metadata && meta.metadata.zeit)) push = null;
+  }
   return { mail, push: push && typeof push === "object" && push.endpoint ? push : null };
 }
 
@@ -78,9 +86,11 @@ async function bestaetigteKonten(store, t) {
   /** @type {{ adresse: string, erstellt: string|null, bestaetigt: string|null }[]} */
   const mail = [];
   const mitPerson = t.person !== undefined;
+  const gilt = await betriebsbindungPruefer(store, t.raum, t.mandantId);
+  if (!gilt) return mail;
   for (const m of await mitgliedschaftenDesRaums(store, t.raum, { nurAktive: true })) {
     if ((mitPerson && String(m.person) !== String(t.person)) || m.mandantId !== t.mandantId
-      || Number(m.betrieb ?? 0) !== Number(t.betrieb ?? 0)) continue;
+      || !gilt(m.eingeladenAm)) continue;
     const k = await accountLesenPerId(store, m.accountId);
     if (!k || k.status !== "aktiv" || !k.emailVerifiziertAm || !(k.email || k.emailNorm)) continue;
     /* Gesperrt (Grund) oder nicht prüfbar: kein Kanal. `null` heißt: das Buch sperrt nicht. */

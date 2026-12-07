@@ -42,7 +42,8 @@ import { kontoLesenStreng, alleKontenStreng } from "./konten.mjs";
 import { heuteBerlin } from "./zeiterfassung.mjs";
 import { bestandLesenStreng } from "./bestand.mjs";
 import { codeBindung } from "./erstbefuellung.mjs";
-import { wirksameRolle, eigenerMandant, einheitAm } from "./rechte.mjs";
+import { wirksameRolle, einheitAm } from "./rechte.mjs";
+import { betriebMitKennung, bindungGilt } from "./betriebsfolge.mjs";
 import { bremse, entlasten, protokoll, zuVielAntwort, GRENZEN } from "./schutz.mjs";
 import { zweifaktorStand, zweifaktorPruefen, zweifaktorNachVerlustNeu, abloesebuchWirksam, faktorEpoche } from "./zweifaktor.mjs";
 import { z10Sicherungsnachweis } from "./widerrufbuchsicherung.mjs";
@@ -85,8 +86,8 @@ export function leitungenAusserTraeger(bestand, t) {
 }
 /** Die Personen hinter leitungenAusserTraeger (Menge der Kennungen) oder null. */
 function leitungsPersonen(bestand, t) {
-  const m = eigenerMandant(bestand, { betrieb: t.betrieb ?? 0 });
-  if (!m || String(m.id) !== String(t.mandantId) || !Array.isArray(m.personen)) return null;
+  const m = betriebMitKennung(bestand, t.mandantId);
+  if (!m || !Array.isArray(m.personen)) return null;
   return new Set(m.personen.filter((p) => p && p.rolle === FREIGABE_ROLLE && p.anonym !== true
     && String(p.id) !== String(t.person)).map((p) => String(p.id)));
 }
@@ -105,10 +106,9 @@ function leitungscodePersonen(konten, bestand, t, ms) {
     if (!e || typeof e !== "object" || e.gesperrt || e.rolle === "betreiber" || e.rolle === VERTRETUNG_ROLLE) continue;
     if (e.bestand !== t.raum || leer(e.person) || String(e.person) === String(t.person)) continue;
     if (e.laeuftAb && new Date(e.laeuftAb).getTime() < ms) continue;
-    if (Number(e.betrieb ?? 0) !== Number(t.betrieb ?? 0)) continue;
     const b = codeBindung(bestand, e);
     if (!b.ok || leer(b.mandantId) || String(b.mandantId) !== String(t.mandantId)) continue;
-    const rolle = wirksameRolle({ rolle: e.rolle, person: e.person, betrieb: e.betrieb ?? 0, mandantId: b.mandantId }, bestand);
+    const rolle = wirksameRolle({ rolle: e.rolle, person: e.person, betrieb: b.betrieb, mandantId: b.mandantId }, bestand);
     if (rolle === FREIGABE_ROLLE) aus.add(String(e.person));
   }
   return aus;
@@ -157,14 +157,15 @@ export const PN_MAX = 40;
 /**
  * Die Einheiten eines Zugangs: am Code (`einheit`/`gruppe`) und der Person heute. Betriebsweit („ALLE", leer) fällt
  * weg. Ein unlesbarer Bestand ist kein „keine Einheit" — der Aufrufer bekommt ihn nur gelesen.
- * @param {any} eintrag @param {any} bestand @param {number} ms
+ * W246: Der Betrieb kommt allein aus der Kennung (`mandantId`), nie aus der gespeicherten Stelle.
+ * @param {any} eintrag @param {any} bestand @param {string|null|undefined} mandantId @param {number} ms
  */
-function einheitenVon(eintrag, bestand, ms) {
+function einheitenVon(eintrag, bestand, mandantId, ms) {
   const aus = new Set();
   const c = eintrag ? (eintrag.einheit ?? eintrag.gruppe ?? null) : null;
   if (!leer(c) && c !== "ALLE") aus.add(String(c));
   if (eintrag && !leer(eintrag.person)) {
-    const m = eigenerMandant(bestand, { betrieb: eintrag.betrieb ?? 0 });
+    const m = betriebMitKennung(bestand, mandantId);
     const p = m && Array.isArray(m.personen) ? m.personen.find((x) => x && String(x.id) === String(eintrag.person)) : null;
     const e = p ? einheitAm(p, heute(ms)) : null;
     if (!leer(e) && e !== "ALLE") aus.add(String(e));
@@ -187,7 +188,7 @@ function handelnder(kontext, ms) {
   }
   return { kennung: kontext.codeSchluessel, schluessel: kontext.kontoSchluessel || kontext.codeSchluessel,
     person: leer(e.person) ? null : String(e.person), raum: e.bestand, mandantId: kontext.mandantId || null,
-    betrieb: Number(e.betrieb ?? 0), rolle: kontext.rolleWirksam, einheiten: einheitenVon(e, kontext.bestand, ms) };
+    betrieb: Number(e.betrieb ?? 0), rolle: kontext.rolleWirksam, einheiten: einheitenVon(e, kontext.bestand, kontext.mandantId, ms) };
 }
 
 /**
@@ -201,8 +202,10 @@ async function vertretungNochGueltig(store, faktorIdFuer, ms, fr, e) {
   if (!vertretungswegAn() || typeof e.vertretung !== "string") return false;
   if (String(fr.person) !== vertretungsPerson(e.vertretung) || e.mandantId !== fr.mandantId) return false;
   const b = await benennungLesen(store, e.vertretung);
-  if (!b || b.kennung !== fr.schluessel || b.raum !== fr.raum || b.mandantId !== fr.mandantId
-    || Number(b.betrieb ?? 0) !== Number(fr.betrieb ?? 0)) return false;
+  if (!b || b.kennung !== fr.schluessel || b.raum !== fr.raum || b.mandantId !== fr.mandantId) return false;
+  /* W246: Code und Benennung aus der Zeit vor dem Entfernen des Betriebs gelten nicht (auch wieder eingefügt). */
+  const g = await bestandLesenStreng(store, fr.raum);
+  if (!codeBindung(g && g.bestand, e).ok || !bindungGilt(g && g.bestand, fr.mandantId, b.benanntMs)) return false;
   const ab = await benennungWirksamPruefen(store, b, ms, await faktorEpoche());
   if (ab === null) return false;
   const fid = faktorIdFuer(fr.kennung);
@@ -225,11 +228,10 @@ const nochGueltigFuer = (store, faktorIdFuer, ms) => async (fr) => {
   if (e.rolle === VERTRETUNG_ROLLE || fr.rolle === VERTRETUNG_ROLLE)
     return e.rolle === fr.rolle ? vertretungNochGueltig(store, faktorIdFuer, ms, fr, e) : false;
   if (leer(e.person) || String(e.person) !== String(fr.person)) return false;
-  if (Number(e.betrieb ?? 0) !== Number(fr.betrieb ?? 0)) return false;
   const g = await bestandLesenStreng(store, fr.raum);
   const b = codeBindung(g && g.bestand, e);
   if (!b.ok || leer(b.mandantId) || b.mandantId !== fr.mandantId) return false;
-  const rolle = wirksameRolle({ rolle: e.rolle, person: e.person ?? null, betrieb: e.betrieb ?? 0,
+  const rolle = wirksameRolle({ rolle: e.rolle, person: e.person ?? null, betrieb: b.betrieb,
     mandantId: b.mandantId }, g && g.bestand);
   if (rolle !== FREIGABE_ROLLE) return false;
   const fid = faktorIdFuer(fr.kennung);
@@ -238,7 +240,7 @@ const nochGueltigFuer = (store, faktorIdFuer, ms) => async (fr) => {
   if (await laufenderFall(store, fid, ms)) return false;
   /* L1: die jetzigen Einheiten (Code und Person am Betriebsdatum) für die Unabhängigkeitsprüfung.
      H1 (W6): der Zeitpunkt des JETZIGEN Faktors — neu eingerichtet nach der Eröffnung: die Freigabe verfällt. */
-  return { einheiten: einheitenVon(e, g && g.bestand, ms), faktorAktiviertMs: st.aktiviertMs };
+  return { einheiten: einheitenVon(e, g && g.bestand, b.mandantId, ms), faktorAktiviertMs: st.aktiviertMs };
 };
 
 /**
@@ -251,8 +253,9 @@ const identitaetPruefer = (store, eingabe, merk, ms) => async (f) => {
   const t = f && f.traeger;
   if (!t) return false;
   const g = await bestandLesenStreng(store, t.raum);
-  const m = eigenerMandant(g && g.bestand, { betrieb: t.betrieb ?? 0 });
-  const p = m && String(m.id) === String(t.mandantId) && Array.isArray(m.personen)
+  /* W246: Wurde der Betrieb seit der Eröffnung entfernt, gehört der Fall zu keinem Betrieb mehr. */
+  const m = bindungGilt(g && g.bestand, t.mandantId, f.eroeffnetMs) ? betriebMitKennung(g.bestand, t.mandantId) : null;
+  const p = m && Array.isArray(m.personen)
     ? m.personen.find((x) => x && String(x.id) === String(t.person)) : null;
   const vorhanden = !!p && !leer(p.personalnummer);
   const soll = pnSumme(vorhanden ? p.personalnummer : "\0kein-treffer");
@@ -363,7 +366,7 @@ export async function verlustAktion({ store, k, rumpf, aktion, id, vermerk, stan
       vertretungsfall = vertretungenErlaubt(n) > 0;
       if (vertretungsfall) {
         const g = await bestandLesenStreng(store, t.raum);
-        vertragsAn = vertragsadresse(eigenerMandant(g && g.bestand, { betrieb: t.betrieb }));
+        vertragsAn = vertragsadresse(betriebMitKennung(g && g.bestand, t.mandantId));
       }
     }
     /* M1 (Review #191): erst eröffnen, dann Sitzungen beenden — ein Aufruf, der keinen Fall eröffnet (offen,
@@ -489,11 +492,15 @@ export async function verlustAktion({ store, k, rumpf, aktion, id, vermerk, stan
        Betriebs, vor der Eröffnung hinterlegt und von einer zweiten Person bestätigt, nicht vom Träger oder der
        Freigebenden kontrolliert (angerufene Person, hinterlegt, bestätigt oder geändert). Frisch aus der Ablage. */
     const rueckrufwegPruefen = vertretungswegAn()
-      ? async (/** @type {string} */ wid, /** @type {any} */ f, /** @type {any} */ fr) => rueckrufwegGeeignet(
-        await rueckrufwegLesen(store, wid), { raum: f.traeger.raum, mandantId: f.traeger.mandantId, betrieb: f.traeger.betrieb,
+      ? async (/** @type {string} */ wid, /** @type {any} */ f, /** @type {any} */ fr) => {
+        const weg = await rueckrufwegLesen(store, wid);
+        const g = await bestandLesenStreng(store, f.traeger.raum);
+        if (!weg || !bindungGilt(g && g.bestand, f.traeger.mandantId, weg.hinterlegtMs)) return false;
+        return rueckrufwegGeeignet(weg, { raum: f.traeger.raum, mandantId: f.traeger.mandantId,
           vorMs: f.eroeffnetMs, ausgeschlossen: [String(f.traeger.person), String(fr.person),
             /* Nachprüfung W46 (ii): auch nicht die Person, die die Vertretung benannt hat. */
-            ...(typeof fr.benanntVon === "string" && fr.benanntVon ? [fr.benanntVon] : [])], ep: await faktorEpoche() })
+            ...(typeof fr.benanntVon === "string" && fr.benanntVon ? [fr.benanntVon] : [])], ep: await faktorEpoche() });
+      }
       : null;
     /* H1 (W6): Wann wurde der Faktor der Handelnden aktiviert? Der Kern lässt nur einen zählen, der vor der Eröffnung bestand. */
     /** @type {any} */ (w).faktorAktiviertMs = stand.aktiviertMs;
@@ -554,7 +561,10 @@ export async function verlustAktion({ store, k, rumpf, aktion, id, vermerk, stan
     const kennungenE = [`ve:${id16}`, `veh:${k}`];
     const gebremst = await bremsen("verlust", kennungenE, k); if (gebremst) return gebremst;
     const r = /** @type {any} */ (await fallEinloesen(store, { traegerId: id, token: rumpf && rumpf.freigabe, faktorKennung: stand.faktorKennung,
-      ms, wirkung: async (fall) => {
+      ms, gilt: async (f) => {
+        const g = await bestandLesenStreng(store, f.traeger.raum);
+        return bindungGilt(g && g.bestand, f.traeger.mandantId, f.eroeffnetMs);
+      }, wirkung: async (fall) => {
         const s = await sitzungenBeenden();
         if (s.fehler) return { ok: false, fehler: "sitzungen" };
         return zweifaktorNachVerlustNeu(store, id, name || "Zugang", { erwartet: stand.faktorKennung, fall });

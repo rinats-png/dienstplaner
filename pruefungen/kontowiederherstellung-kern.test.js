@@ -183,7 +183,7 @@ describe("WR-3 Kern: Wer darf freigeben", () => {
     const fall = await eroeffnet(s);
     for (const w of [leitung(1, { rolle: "planer" }), leitung(1, { rolle: "subplaner" }), leitung(1, { rolle: "mitarbeiter" }),
       leitung(1, { rolle: "kunde" }), leitung(1, { rolle: "betreiber" }), leitung(1, { mandantId: "m2" }),
-      leitung(1, { raum: "r2" }), leitung(1, { betrieb: 1 }), leitung(1, { mandantId: null }), leitung(1, { person: null })]) {
+      leitung(1, { raum: "r2" }), leitung(1, { mandantId: "" }), leitung(1, { mandantId: null }), leitung(1, { person: null })]) {
       expect((await versuch(s, fall, w)).ok, JSON.stringify(w)).toBe(false);
     }
     /* Fremder Mandant: dieselbe Auskunft wie ein unbekannter Fall. */

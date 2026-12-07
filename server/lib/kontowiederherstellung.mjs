@@ -245,8 +245,8 @@ const leer = (v) => v === null || v === undefined || v === "";
 export function freigebenderUnzulaessig(f, w, vertretungZulaessig = false) {
   if (!f || !w) return "fehlt";
   const t = f.traeger || {};
-  if (leer(w.raum) || leer(w.mandantId) || w.raum !== t.raum || w.mandantId !== t.mandantId
-    || Number(w.betrieb ?? 0) !== Number(t.betrieb ?? 0)) return "mandant";
+  /* W246: allein Raum und Betriebskennung — die gespeicherte Stelle zählt nach Entfernen/Umsortieren nicht. */
+  if (leer(w.raum) || leer(w.mandantId) || w.raum !== t.raum || w.mandantId !== t.mandantId) return "mandant";
   if (w.rolle !== FREIGABE_ROLLE && !(vertretungZulaessig === true && istVertretung(w))) return "rolle";
   if (leer(w.person) || leer(w.kennung)) return "ohne-person";
   if (w.kennung === t.kennung || (w.schluessel && w.schluessel === t.schluessel)
@@ -604,10 +604,11 @@ export async function fallZurueckziehen(store, { traegerId, ms = Date.now() }) {
  * hinterlässt (Zugangscode-Weg: unverändert).
  * @param {any} store
  * @param {{traegerId: string, token: unknown, faktorKennung: string|null, ms?: number,
- *   wirkung: (fall: string) => Promise<{ok: boolean}>}} a
+ *   wirkung: (fall: string) => Promise<{ok: boolean}>, gilt?: ((f: any) => Promise<boolean>)|null}} a
+ *   `gilt` (W246): Gehört der Fall noch zu seinem Betrieb? Unter der Sperre geprüft; nein: nichts geschieht.
  * @returns {Promise<{ok: true, fall: string, ergebnis: any}|{ok: false, grund: string, ergebnis?: any}>}
  */
-export async function fallEinloesen(store, { traegerId, token, faktorKennung, ms = Date.now(), wirkung }) {
+export async function fallEinloesen(store, { traegerId, token, faktorKennung, ms = Date.now(), wirkung, gilt = null }) {
   const t = typeof token === "string" ? token.trim() : "";
   if (!/^[A-Za-z0-9_-]{43}$/.test(t)) return { ok: false, grund: "form" };
   const ep = await faktorEpoche();
@@ -618,6 +619,7 @@ export async function fallEinloesen(store, { traegerId, token, faktorKennung, ms
     const st = wirksamerStand(f, ms, ep);
     if (st !== "freigegeben") { await ablaufFesthalten(store, f, ms, st); return { ok: false, grund: `stand:${st}` }; }
     if (typeof faktorKennung !== "string" || faktorKennung !== f.faktorKennung) return { ok: false, grund: "faktor" };
+    if (gilt && (await gilt(f)) !== true) return { ok: false, grund: "betrieb" };
     const soll = Buffer.from(String(f.token.hash || ""), "hex");
     const ist = tokenHash(f.fall, traegerId, faktorKennung, t);
     if (soll.length !== ist.length || !timingSafeEqual(soll, ist)) return { ok: false, grund: "token" };

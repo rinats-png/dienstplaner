@@ -219,7 +219,8 @@ export default async (req) => {
       if ("antwort" in l) return l.antwort;
       const { s, k, bestand, m, wer } = l;
       const w = await rueckrufwegLesen(ablage, rumpf.id);
-      if (!w || w.raum !== s.bestand || w.mandantId !== m.id || Number(w.betrieb ?? 0) !== bestand.mandanten.indexOf(m))
+      /* W246: allein Raum und Betriebskennung; ob der Betrieb seither entfernt war, prüft die Bibliothek. */
+      if (!w || w.raum !== s.bestand || !m.id || w.mandantId !== m.id)
         return UNBEKANNT_WEG();
       const b = await rueckrufwegBestaetigen(ablage, { id: w.id, von: String(s.person) });
       if (!b.ok) { await protokoll("vertretung", k, "abgewiesen", `rueckrufweg-bestaetigen: ${b.grund}`, wer); return absage(b.grund); }
@@ -241,7 +242,7 @@ export default async (req) => {
       if ("antwort" in l) return l.antwort;
       const { s, k, bestand, m, wer } = l;
       const b = await benennungLesen(ablage, rumpf.id);
-      if (!b || b.raum !== s.bestand || b.mandantId !== m.id || Number(b.betrieb ?? 0) !== bestand.mandanten.indexOf(m))
+      if (!b || b.raum !== s.bestand || !m.id || b.mandantId !== m.id)
         return UNBEKANNT_BENENNUNG();
       const g = await benennungGegenzeichnen(ablage, { id: b.id, von: String(s.person) });
       if (!g.ok) { await protokoll("vertretung", k, "abgewiesen", `gegenzeichnen: ${g.grund}`, wer); return absage(g.grund); }

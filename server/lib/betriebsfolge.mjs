@@ -103,3 +103,17 @@ export function bindungEntwertet(bestand, mandantId, seit) {
   if (f.geaendert && !(s > ms(f.geaendert))) return "betriebsfolge-geaendert";
   return null;
 }
+
+/** W246: Der Betrieb mit genau dieser Kennung — ohne Kennung, ohne Bestand oder bei doppelter Kennung: null.
+    Nie über die Stelle: Die hat nach Entfernen oder Umsortieren keine verlässliche Bedeutung. */
+export function betriebMitKennung(bestand, mandantId) {
+  if (typeof mandantId !== "string" || !mandantId || !bestand || !Array.isArray(bestand.mandanten)) return null;
+  const treffer = bestand.mandanten.filter((m) => m && m.id === mandantId);
+  return treffer.length === 1 ? treffer[0] : null;
+}
+
+/** W246: Gilt eine seit `seit` bestehende Bindung an diesen Betrieb noch? Er steht genau einmal im Bestand und wurde
+    seither nicht entfernt (auch nicht entfernt und wieder eingefügt). */
+export function bindungGilt(bestand, mandantId, seit) {
+  return !!betriebMitKennung(bestand, mandantId) && !bindungEntwertet(bestand, mandantId, seit);
+}
