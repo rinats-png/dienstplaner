@@ -92,5 +92,9 @@ Status, Antwort und Platte im Klartext.
 
 **Festgehaltenes Verhalten (keine Befunde):**
 - `409 MONAT_ABGESCHLOSSEN` beim Stempeln schreibt trotz Absage den Kern (Vermerk des abgewiesenen Stempels am Abschluss). So gewollt (WP-16); eine Variante C muss das mitführen.
-- Ein Voll-PUT mit veraltetem ETag wird angenommen, wenn nur fremde Monate betroffen sind; die fremde Änderung bleibt erhalten (im Test ausdrücklich geprüft).
+- Ein Voll-PUT mit veraltetem ETag wird angenommen, wenn nur Monate betroffen sind, die der andere Schreiber nicht berührt hat; die fremde Änderung bleibt erhalten (im Test ausdrücklich geprüft).
 - Eine Ist-Zeit eines gestempelten Tages lässt sich über den Teilweg nicht ändern (403 `STEMPEL_UNVERAENDERLICH`); beim Aufbau gesehen, nicht Teil der Basis.
+
+**Nicht gemessen (Opus-Review 07.12.2026; vor Variante C zu schließen oder bewusst zu entscheiden):** Das Orakel liest nur `kern:` und `scherbe:`.
+Nicht erfasst sind das Protokoll (Prüfspur), die Stand-Vermerke `stand:<raum>:<n>` und der Stand-Zeiger (Grundlage der Drei-Wege-Zusammenführung),
+die Metadaten (Standnummer), Importvorgang, Löschbuch und Sicherungen. Eine entfernte Protokollzeile „abgewiesen“ blieb in einer Mutation unentdeckt.
