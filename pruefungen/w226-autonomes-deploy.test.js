@@ -43,6 +43,7 @@ case "$1" in
     f label_falsch && label=falsch
     id="${ID_NEU}"; f build_gleich && id="${ID_ALT}"
     d="$z/bilder/\${tag#*:}"; mkdir -p "$d"; echo "$id" >"$d/id"; echo "$label" >"$d/label" ;;
+  tag) q="$z/bilder/\${2#*:}"; [[ -d "$q" ]] || exit 1; rm -rf "$z/bilder/\${3#*:}"; cp -r "$q" "$z/bilder/\${3#*:}" ;;
   run) n=""; while (($#)); do [[ "$1" == --name ]] && n="$2"; shift; done
     f "run_fehler_\${n##*-}" && exit 1; : ;;
   logs)
@@ -648,5 +649,52 @@ describe.skipIf(!LINUX)("bestand-lesen.mjs gegen die echte Ablage", () => {
       `const {getStore}=await import(process.cwd()+"/server/lib/ablage.mjs");await getStore({name:"centric"}).setJSON("raum:a",{x:1});`], { cwd: WURZEL, env: umgebung });
     const aus = execFileSync("node", ["--input-type=module", "-"], { cwd: WURZEL, env: umgebung, input: lies(path.join(WURZEL, "deploy/autonom/bestand-lesen.mjs")), encoding: "utf8" });
     expect(aus.split("\n").filter((z) => z.startsWith("LESBAR"))).toEqual(["LESBAR 1 0"]);
+  });
+});
+
+/* E-DEPLOY-1: Tor-Modus — das Tor übergibt ein selbst gebautes, abgenommenes Bild; hier wird nicht gebaut. */
+describe.skipIf(!LINUX)("vps-deploy.sh: Tor-Modus (CENTRIC_BILD_ID)", () => {
+  const torBild = () => {
+    schreibe(path.join(stub, "bilder", ID_NEU.slice(7), "id"), ID_NEU);
+    schreibe(path.join(stub, "bilder", ID_NEU.slice(7), "label"), COMMIT);
+  };
+  it("baut nicht, benennt genau das Bild und nutzt die Compose-Datei des Tors", () => {
+    torBild();
+    const tc = path.join(t, "tor-compose.yml");
+    schreibe(tc, "services: {}\n");
+    const r = lauf("--ausfuehren", { CENTRIC_BILD_ID: ID_NEU, CENTRIC_COMPOSE: tc });
+    expect(r.code).toBe(0);
+    const a = aufrufe();
+    expect(a).not.toMatch(/docker build /);
+    expect(a).toContain(`docker tag ${ID_NEU} ${NEU}`);
+    expect(a).toMatch(new RegExp(`compose --project-directory \\S+ -f ${tc} `));
+    expect(a).not.toContain(`-f ${path.join(verz, "compose.yml")}`);
+    expect(override()).toContain(`image: ${NEU}`);
+  });
+  it("Bild fehlt lokal: Abbruch vor jedem Eingriff", () => {
+    const r = lauf("--ausfuehren", { CENTRIC_BILD_ID: ID_NEU });
+    expect(r.code).toBe(4);
+    expect(aufrufe()).not.toMatch(/docker (build|tag) /);
+    unveraendert();
+  });
+  it("Revision des Bilds passt nicht zum Commit: Abbruch", () => {
+    torBild();
+    schreibe(path.join(stub, "bilder", ID_NEU.slice(7), "label"), "d".repeat(40));
+    const r = lauf("--ausfuehren", { CENTRIC_BILD_ID: ID_NEU });
+    expect(r.code).toBe(4);
+    unveraendert();
+  });
+  it.each([["kaputte Bild-ID", { CENTRIC_BILD_ID: "sha256:xyz" }], ["Rückweg ohne Bild", { CENTRIC_TOR_RUECKWEG: "1" }],
+    ["Rückweg mit anderem Wert", { CENTRIC_BILD_ID: ID_NEU, CENTRIC_TOR_RUECKWEG: "ja" }]])("Aufruf: %s ⇒ Exit 2", (_n, x) => {
+    torBild();
+    expect(lauf("--ausfuehren", x).code).toBe(2);
+    expect(aufrufe()).toBe("");
+  });
+  it("Einmal-Sperre gilt im Tor-Modus, im Rückweg-Modus nicht", () => {
+    torBild();
+    schreibe(path.join(verz, "deploy-verwendet.txt"), `${COMMIT} 20261201T000000Z\n`);
+    expect(lauf("--ausfuehren", { CENTRIC_BILD_ID: ID_NEU }).code).toBe(4);
+    unveraendert();
+    expect(lauf("--ausfuehren", { CENTRIC_BILD_ID: ID_NEU, CENTRIC_TOR_RUECKWEG: "1" }).code).toBe(0);
   });
 });

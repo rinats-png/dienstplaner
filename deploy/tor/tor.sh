@@ -1,0 +1,399 @@
+#!/bin/bash
+# =====================================================================
+#  tor.sh — Freigabetor (E-DEPLOY-1, erste Scheibe, lokal und isoliert; nicht installiert)
+#
+#  Läuft nach der Installation als root aus /opt/centric-tor (alles root:root, nicht schreibbar für
+#  andere) über genau eine sudo-Regel je Aktion, ohne weitere Parameter (sudoers.beispiel).
+#  Festes Vokabular, genau ein Argument:
+#    status      nur lesend
+#    kandidat    Stufe A: Quellarchiv aus dem Eingang prüfen und mit dem Dockerfile DES TORS bauen
+#    abnahme     Stufe A: aktuellen Kandidaten isoliert prüfen (ohne Netz, leere Ablage, Wegwerf-Pfeffer)
+#    ausliefern  Stufe C: signierte Sammelfreigabe prüfen, dann den Schalter (W226) mit genau diesem Bild
+#    rueckweg    Stufe A: auf den unmittelbar vorigen ausgelieferten Stand, höchstens einmal
+#  Alle Eingaben kommen als Dateien mit festem Schema aus EINGANG (dem Agenten schreibbar, daher
+#  nicht vertraut): kandidat.anfrage + quelle.tar, freigabe.manifest + freigabe.manifest.sig.
+#
+#  fail-closed: Jede unbekannte, unlesbare, unsichere oder mehrdeutige Lage ⇒ Ablehnung.
+#  Ausgabe (U13): genau eine Zeile „TOR <aktion> <ERGEBNIS> <grund> [schlüssel=wert …]“ aus festen
+#  Wörtern und geprüften Hexwerten; Werkzeugausgaben nur in ZUSTAND/logs (600), nie nach außen.
+#  Rückgabe: 0 erledigt · 2 Aufruf/Eingabe ungültig · 3 abgelehnt · 4 Tor/Umgebung unsicher
+#            · 5 Ausführung gescheitert (alter Stand) · 8 sofort von Hand nachsehen
+# =====================================================================
+# shellcheck disable=SC2317,SC2015,SC1091,SC2174
+
+# --- 0. saubere Umgebung: nichts aus dem Aufrufer gilt ------------------
+if [[ "${TOR_SAUBER:-}" != 1 ]]; then
+  exec /usr/bin/env -i TOR_SAUBER=1 /bin/bash --noprofile --norc "$0" "$@"
+  exit 4
+fi
+for _v in $(compgen -e); do
+  case "$_v" in TOR_SAUBER | PWD | OLDPWD | SHLVL | _) ;; *) printf 'TOR - FEHLER umgebung\n'; exit 4 ;; esac
+done
+unset _v
+set -uo pipefail
+umask 077
+export LC_ALL=C PATH=/usr/sbin:/usr/bin:/sbin:/bin
+WURZEL="$(cd "$(dirname -- "$0")" && pwd -P)" || { printf 'TOR - FEHLER wurzel\n'; exit 4; }
+cd / || exit 4
+
+AKTION="-"
+PROTOKOLL="" LAUFLOG=/dev/null ARBEIT="" NAME=""
+aufraeumen() {
+  [[ -z "$NAME" ]] || "$DOCKER" rm -f "$NAME" >>"$LAUFLOG" 2>&1
+  [[ -z "$ARBEIT" ]] || rm -rf -- "$ARBEIT"
+}
+trap aufraeumen EXIT
+trap 'exit 143' INT TERM HUP
+
+antwort() { # $1 Code, $2 ERGEBNIS, $3 Grund, Rest: schlüssel=wert (nur geprüfte Werte)
+  local code="$1" erg="$2" grund="$3"
+  shift 3
+  printf 'TOR %s %s %s%s\n' "$AKTION" "$erg" "$grund" "${*:+ $*}"
+  [[ -z "$PROTOKOLL" ]] || printf '%s %s %s %s%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$AKTION" "$erg" "$grund" "${*:+ $*}" >>"$PROTOKOLL" 2>/dev/null
+  exit "$code"
+}
+ungueltig() { antwort 2 UNGUELTIG "$1"; }
+ablehnen() { antwort 3 ABGELEHNT "$1" "${@:2}"; }
+unsicher() { antwort 4 FEHLER "$1"; }
+
+(($# == 1)) || { AKTION="-"; ungueltig aufruf; }
+case "$1" in status | kandidat | abnahme | ausliefern | rueckweg) AKTION="$1" ;; *) ungueltig aufruf ;; esac
+
+# Eigentum und Rechte: gehört dem ausführenden Benutzer (im Betrieb root), für andere nicht schreibbar,
+# kein symbolischer Verweis.
+vertraut() { # $1 Pfad, $2 f|d|x
+  local p="$1" a
+  [[ "$p" == /* && ! -L "$p" ]] || return 1
+  case "$2" in f) [[ -f "$p" ]] ;; d) [[ -d "$p" ]] ;; x) [[ -f "$p" && -x "$p" ]] ;; esac || return 1
+  a="$(stat -c '%u %a' -- "$p" 2>/dev/null)" || return 1
+  [[ "${a%% *}" == "$EUID" || ("$2" == x && "${a%% *}" == 0) ]] || return 1
+  (((8#${a##* } & 8#022) == 0))
+}
+vertraut_datei() { vertraut "$1" f; }
+
+for _f in "$WURZEL" "$WURZEL/lib"; do vertraut "$_f" d || unsicher wurzel; done
+for _f in tor.sh tor.conf lib/pruefer-ssh.sh Dockerfile Dockerfile.dockerignore compose.yml pruefung/smoke.mjs; do
+  vertraut "$WURZEL/$_f" f || unsicher wurzel
+done
+unset _f
+
+# --- Konfiguration: feste Schlüssel, je genau einmal, geprüfte Werte -----
+PFAD_RE='^/[A-Za-z0-9._/-]+$'
+declare -A KONF=()
+while IFS= read -r _z || [[ -n "$_z" ]]; do
+  [[ -z "$_z" || "$_z" == \#* ]] && continue
+  [[ "$_z" =~ ^([A-Z_]+)=(.+)$ ]] || unsicher konfiguration
+  _k="${BASH_REMATCH[1]}" _w="${BASH_REMATCH[2]}"
+  case "$_k" in
+    DOCKER | SSH_KEYGEN | SCHALTER | EINGANG | ZUSTAND | VERZ | SICHERUNG_VERZ | SICHERUNG_KONFIG | FREIGABEN)
+      [[ "$_w" =~ $PFAD_RE && "$_w" != *..* ]] || unsicher konfiguration ;;
+    ANWENDUNG_URL) [[ "$_w" =~ ^https://[a-z0-9.-]+$ ]] || unsicher konfiguration ;;
+    KONTAKT_MAIL) [[ "$_w" =~ ^[a-z0-9._-]+@[a-z0-9.-]+$ ]] || unsicher konfiguration ;;
+    PRUEFER) [[ "$_w" == ssh ]] || unsicher konfiguration ;;
+    SCHLUESSELART) [[ "$_w" == sk-ssh-ed25519@openssh.com || "$_w" == ssh-ed25519 ]] || unsicher konfiguration ;;
+    *) unsicher konfiguration ;;
+  esac
+  [[ -z "${KONF[$_k]+x}" ]] || unsicher konfiguration
+  KONF[$_k]="$_w"
+done <"$WURZEL/tor.conf"
+for _k in DOCKER SSH_KEYGEN SCHALTER EINGANG ZUSTAND VERZ SICHERUNG_VERZ SICHERUNG_KONFIG FREIGABEN ANWENDUNG_URL KONTAKT_MAIL PRUEFER SCHLUESSELART; do
+  [[ -n "${KONF[$_k]+x}" ]] || unsicher konfiguration
+done
+unset _z _k _w
+DOCKER="${KONF[DOCKER]}" SSH_KEYGEN="${KONF[SSH_KEYGEN]}" SCHALTER="${KONF[SCHALTER]}"
+EINGANG="${KONF[EINGANG]}" ZUSTAND="${KONF[ZUSTAND]}" SCHLUESSELART="${KONF[SCHLUESSELART]}"
+for _f in "$DOCKER" "$SSH_KEYGEN" "$SCHALTER"; do vertraut "$_f" x || unsicher werkzeug; done
+vertraut "$ZUSTAND" d || unsicher zustand
+unset _f
+# shellcheck source=deploy/tor/lib/pruefer-ssh.sh
+source "$WURZEL/lib/pruefer-${KONF[PRUEFER]}.sh" || unsicher pruefer
+
+# --- Zustand, Sperre, Protokoll -----------------------------------------
+PROTOKOLL="$ZUSTAND/protokoll.log"
+[[ ! -L "$PROTOKOLL" ]] && : >>"$PROTOKOLL" 2>/dev/null || { PROTOKOLL=""; unsicher protokoll; }
+mkdir -p -m 700 "$ZUSTAND/logs" "$ZUSTAND/kandidaten" "$ZUSTAND/quellen" "$ZUSTAND/schalter" 2>/dev/null || unsicher zustand
+for _f in logs kandidaten quellen schalter; do vertraut "$ZUSTAND/$_f" d || unsicher zustand; done
+unset _f
+exec 9>>"$ZUSTAND/.sperre" || unsicher sperre
+flock -n 9 || ablehnen sperre
+ST="$(date -u +%Y%m%dT%H%M%SZ)"
+LAUFLOG="$ZUSTAND/logs/$ST-$AKTION.log"
+: >>"$LAUFLOG" || unsicher zustand
+ARBEIT="$(mktemp -d "$ZUSTAND/arbeit.XXXXXX")" || unsicher zustand
+
+# Nur fest benannte Dateien; Tor-eigener Zustand wird streng gelesen.
+NUMMER_DATEI="$ZUSTAND/letzte-nummer" VERLAUF="$ZUSTAND/verlauf" AKTUELL="$ZUSTAND/kandidat-aktuell"
+
+atomar_schreiben() { # $1 Ziel, stdin Inhalt
+  local t
+  t="$(mktemp "$1.neu.XXXXXX")" && cat >"$t" && mv -f -- "$t" "$1"
+}
+
+# Kopiert EINGANG/<name> nach ARBEIT/<name>, höchstens $2 Bytes. Verweise, Geräte, FIFOs und ein Tausch
+# zwischen Prüfung und Öffnen werden abgelehnt: geöffnet wird genau einmal, geprüft wird der offene Deskriptor.
+einlesen() {
+  local q="$EINGANG/$1" z="$ARBEIT/$1" fd groesse
+  [[ "$1" =~ ^[a-z.]+$ && -f "$q" && ! -L "$q" ]] || return 1
+  exec {fd}<"$q" || return 1
+  if [[ "$(readlink "/proc/self/fd/$fd")" != "$q" || ! -f "/proc/self/fd/$fd" ]]; then exec {fd}<&-; return 1; fi
+  groesse="$(stat -L -c %s "/proc/self/fd/$fd")" || { exec {fd}<&-; return 1; }
+  if ((groesse > $2)); then exec {fd}<&-; return 1; fi
+  head -c "$2" <&"$fd" >"$z" || { exec {fd}<&-; return 1; }
+  exec {fd}<&-
+  [[ "$(stat -c %s "$z")" == "$groesse" ]]
+}
+
+# Sperrliste des Tors: muss existieren; nur Zeilen „commit <40hex>“, „quelle <64hex>“, „bild sha256:<64hex>“.
+SPERREN=()
+sperrliste_laden() {
+  local f="$WURZEL/sperrliste" z
+  vertraut_datei "$f" || return 1
+  while IFS= read -r z || [[ -n "$z" ]]; do
+    [[ -z "$z" || "$z" == \#* ]] && continue
+    [[ "$z" =~ ^(commit\ [0-9a-f]{40}|quelle\ [0-9a-f]{64}|bild\ sha256:[0-9a-f]{64})$ ]] || return 1
+    SPERREN+=("$z")
+  done <"$f"
+}
+gesperrt() { local e; for e in "${SPERREN[@]+"${SPERREN[@]}"}"; do [[ "$e" == "$1 $2" ]] && return 0; done; return 1; }
+sperrliste_laden || unsicher sperrliste
+
+letzte_nummer() {
+  local n
+  vertraut_datei "$NUMMER_DATEI" || return 1
+  n="$(cat -- "$NUMMER_DATEI")" || return 1
+  [[ "$n" =~ ^(0|[1-9][0-9]{0,8})$ ]] || return 1
+  printf '%s' "$n"
+}
+
+# Verlauf: „ausgeliefert <nummer> <commit> <quelle> <bild> <stempel>“ oder „rueckweg 0 …“. Ungültig ⇒ unsicher.
+VERLAUF_ZEILEN=()
+verlauf_laden() {
+  local z
+  VERLAUF_ZEILEN=()
+  [[ -e "$VERLAUF" ]] || return 0
+  vertraut_datei "$VERLAUF" || return 1
+  while IFS= read -r z || [[ -n "$z" ]]; do
+    [[ "$z" =~ ^(ausgeliefert\ [1-9][0-9]{0,8}|rueckweg\ 0)\ [0-9a-f]{40}\ [0-9a-f]{64}\ sha256:[0-9a-f]{64}\ [0-9]{8}T[0-9]{6}Z$ ]] || return 1
+    VERLAUF_ZEILEN+=("$z")
+  done <"$VERLAUF"
+}
+
+# Kandidat: kandidaten/<64hex> mit genau vier Zeilen.
+K_COMMIT="" K_QUELLE="" K_BILD="" K_STATUS=""
+kandidat_lesen() { # $1 64hex
+  local f="$ZUSTAND/kandidaten/$1"
+  local -a z
+  [[ "$1" =~ ^[0-9a-f]{64}$ ]] && vertraut_datei "$f" || return 1
+  mapfile -t z <"$f"
+  ((${#z[@]} == 4)) || return 1
+  [[ "${z[0]}" =~ ^commit=([0-9a-f]{40})$ ]] && K_COMMIT="${BASH_REMATCH[1]}" || return 1
+  [[ "${z[1]}" =~ ^quelle-sha256=([0-9a-f]{64})$ ]] && K_QUELLE="${BASH_REMATCH[1]}" || return 1
+  [[ "${z[2]}" == "bild-id=sha256:$1" ]] && K_BILD="sha256:$1" || return 1
+  [[ "${z[3]}" =~ ^status=(gebaut|abgenommen)$ ]] && K_STATUS="${BASH_REMATCH[1]}" || return 1
+}
+kandidat_schreiben() { # commit quelle bild status
+  printf 'commit=%s\nquelle-sha256=%s\nbild-id=%s\nstatus=%s\n' "$1" "$2" "$3" "$4" | atomar_schreiben "$ZUSTAND/kandidaten/${3#sha256:}"
+}
+
+# Bild lokal genau mit dieser ID und den Labels des Tors?
+bild_passt() { # bild commit quelle
+  local x
+  x="$("$DOCKER" image inspect -f '{{.Id}} {{index .Config.Labels "org.opencontainers.image.revision"}} {{index .Config.Labels "de.centric.tor.quelle"}}' "$1" 2>>"$LAUFLOG")" || return 1
+  [[ "$x" == "$1 $2 $3" ]]
+}
+
+zeit_s() { # ISO-Zeit (UTC, Z) → Sekunden; streng, mit Rückprobe (kein 30. Februar)
+  local s
+  [[ "$1" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] || return 1
+  s="$(date -u -d "${1/T/ } UTC" +%s 2>/dev/null)" || return 1
+  [[ "$(date -u -d "@$s" +%Y-%m-%dT%H:%M:%SZ)" == "$1" ]] || return 1
+  printf '%s' "$s"
+}
+
+# Sammelfreigabe (genau diese Bytes werden signiert):
+#   CENTRIC-SAMMELFREIGABE 1
+#   nummer=<1..999999999, ohne führende Null>
+#   commit=<40 hex>
+#   quelle-sha256=<64 hex>
+#   bild-id=sha256:<64 hex>
+#   ausgestellt=<JJJJ-MM-TTThh:mm:ssZ>
+#   gueltig-bis=<JJJJ-MM-TTThh:mm:ssZ>   (nach ausgestellt, höchstens 72 h danach)
+#   pakete=<Kennung>[,<Kennung>…]         (nur Anzeige/Protokoll; [A-Za-z0-9._-], höchstens 50)
+M_NUMMER="" M_COMMIT="" M_QUELLE="" M_BILD="" M_AUS="" M_BIS="" M_PAKETE=""
+manifest_lesen() {
+  local f="$1"
+  local -a z
+  mapfile -t z <"$f" 2>/dev/null || return 1
+  ((${#z[@]} == 8)) || return 1
+  [[ "${z[0]}" == "CENTRIC-SAMMELFREIGABE 1" ]] || return 1
+  [[ "${z[1]}" =~ ^nummer=([1-9][0-9]{0,8})$ ]] && M_NUMMER="${BASH_REMATCH[1]}" || return 1
+  [[ "${z[2]}" =~ ^commit=([0-9a-f]{40})$ ]] && M_COMMIT="${BASH_REMATCH[1]}" || return 1
+  [[ "${z[3]}" =~ ^quelle-sha256=([0-9a-f]{64})$ ]] && M_QUELLE="${BASH_REMATCH[1]}" || return 1
+  [[ "${z[4]}" =~ ^bild-id=(sha256:[0-9a-f]{64})$ ]] && M_BILD="${BASH_REMATCH[1]}" || return 1
+  [[ "${z[5]}" =~ ^ausgestellt=(.+)$ ]] && M_AUS="${BASH_REMATCH[1]}" || return 1
+  [[ "${z[6]}" =~ ^gueltig-bis=(.+)$ ]] && M_BIS="${BASH_REMATCH[1]}" || return 1
+  [[ "${z[7]}" =~ ^pakete=([A-Za-z0-9._-]{1,32}(,[A-Za-z0-9._-]{1,32}){0,49})$ ]] && M_PAKETE="${BASH_REMATCH[1]}" || return 1
+  # Kanonisch: neu geschrieben muss es Byte für Byte gleich sein (kein CR, keine NUL, Zeilenende am Schluss).
+  printf 'CENTRIC-SAMMELFREIGABE 1\nnummer=%s\ncommit=%s\nquelle-sha256=%s\nbild-id=%s\nausgestellt=%s\ngueltig-bis=%s\npakete=%s\n' \
+    "$M_NUMMER" "$M_COMMIT" "$M_QUELLE" "$M_BILD" "$M_AUS" "$M_BIS" "$M_PAKETE" | cmp -s - "$f"
+}
+
+# Frist: ausgestellt höchstens 5 min in der Zukunft, gültig-bis in der Zukunft, Dauer > 0 und ≤ 72 h.
+frist_gilt() {
+  local jetzt aus bis
+  jetzt="$(date -u +%s)" && aus="$(zeit_s "$M_AUS")" && bis="$(zeit_s "$M_BIS")" || return 1
+  ((aus <= jetzt + 300 && bis > jetzt && bis > aus && bis - aus <= 72 * 3600))
+}
+
+schalter() { # commit quelle bild [rueckweg]
+  local -a umg=(PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C.UTF-8 HOME="$ZUSTAND/schalter"
+    CENTRIC_VERZ="${KONF[VERZ]}" CENTRIC_COMPOSE="$WURZEL/compose.yml" CENTRIC_BILD_ID="$3"
+    CENTRIC_QUELLARCHIV="$ZUSTAND/quellen/$2.tar" CENTRIC_SICHERUNG_VERZ="${KONF[SICHERUNG_VERZ]}"
+    CENTRIC_SICHERUNG_KONFIG="${KONF[SICHERUNG_KONFIG]}" CENTRIC_FREIGABEN="${KONF[FREIGABEN]}"
+    VITE_ANWENDUNG_URL="${KONF[ANWENDUNG_URL]}" VITE_KONTAKT_MAIL="${KONF[KONTAKT_MAIL]}")
+  [[ "${4:-}" != rueckweg ]] || umg+=(CENTRIC_TOR_RUECKWEG=1)
+  vertraut_datei "$ZUSTAND/quellen/$2.tar" || return 9
+  /usr/bin/env -i "${umg[@]}" "$SCHALTER" "$1" "$2" --ausfuehren </dev/null >>"$LAUFLOG" 2>&1
+}
+
+# ======================================================================
+case "$AKTION" in
+status)
+  n="$(letzte_nummer)" || unsicher nummer
+  verlauf_laden || unsicher verlauf
+  k=keiner ks=-
+  if [[ -e "$AKTUELL" ]]; then
+    vertraut_datei "$AKTUELL" && k="$(cat -- "$AKTUELL")" && kandidat_lesen "$k" || unsicher kandidat
+    ks="$K_STATUS"
+  fi
+  a=keiner
+  ((${#VERLAUF_ZEILEN[@]} == 0)) || { a="${VERLAUF_ZEILEN[-1]}"; a="${a#* * }"; a="${a%% *}"; }
+  antwort 0 OK status "nummer=$n" "kandidat=$k" "kandidat-status=$ks" "aktiv=$a" "sperren=${#SPERREN[@]}"
+  ;;
+
+kandidat)
+  einlesen kandidat.anfrage 256 || ungueltig eingang
+  mapfile -t z <"$ARBEIT/kandidat.anfrage"
+  ((${#z[@]} == 2)) || ungueltig format
+  [[ "${z[0]}" =~ ^commit=([0-9a-f]{40})$ ]] && C="${BASH_REMATCH[1]}" || ungueltig format
+  [[ "${z[1]}" =~ ^quelle-sha256=([0-9a-f]{64})$ ]] && Q="${BASH_REMATCH[1]}" || ungueltig format
+  printf 'commit=%s\nquelle-sha256=%s\n' "$C" "$Q" | cmp -s - "$ARBEIT/kandidat.anfrage" || ungueltig format
+  ! gesperrt commit "$C" || ablehnen gesperrt "commit=$C"
+  ! gesperrt quelle "$Q" || ablehnen gesperrt "quelle=$Q"
+  einlesen quelle.tar $((512 * 1024 * 1024)) || ungueltig eingang
+  [[ "$(sha256sum -- "$ARBEIT/quelle.tar" | cut -d' ' -f1)" == "$Q" ]] || ablehnen pruefsumme "commit=$C"
+  # Entpacken ohne Rechte (als root: Benutzer nobody), ohne Eigentümer und Rechte aus dem Archiv.
+  mkdir -m 755 "$ARBEIT/kontext" || unsicher zustand
+  chmod 711 "$ARBEIT" && chmod 644 "$ARBEIT/quelle.tar" || unsicher zustand
+  if ((EUID == 0)); then
+    chown 65534:65534 "$ARBEIT/kontext" || unsicher zustand
+    entp=(setpriv --reuid=65534 --regid=65534 --clear-groups --no-new-privs)
+  else
+    entp=()
+  fi
+  "${entp[@]}" tar --no-same-owner --no-same-permissions -xf "$ARBEIT/quelle.tar" -C "$ARBEIT/kontext" >>"$LAUFLOG" 2>&1 ||
+    ablehnen archiv "commit=$C"
+  chmod 700 "$ARBEIT" || unsicher zustand
+  "$DOCKER" build --no-cache -f "$WURZEL/Dockerfile" --iidfile "$ARBEIT/iid" \
+    --label "org.opencontainers.image.revision=$C" --label "de.centric.tor.quelle=$Q" \
+    --build-arg "VITE_ANWENDUNG_URL=${KONF[ANWENDUNG_URL]}" --build-arg "VITE_KONTAKT_MAIL=${KONF[KONTAKT_MAIL]}" \
+    -t "centric-tor-kandidat:${C:0:12}" "$ARBEIT/kontext" </dev/null >>"$LAUFLOG" 2>&1 || antwort 5 GESCHEITERT bau "commit=$C"
+  B="$(head -c 100 -- "$ARBEIT/iid" 2>/dev/null)"
+  [[ "$B" =~ ^sha256:[0-9a-f]{64}$ ]] || antwort 5 GESCHEITERT bau "commit=$C"
+  ! gesperrt bild "$B" || ablehnen gesperrt "bild=$B"
+  bild_passt "$B" "$C" "$Q" || antwort 5 GESCHEITERT bild "commit=$C"
+  cp -- "$ARBEIT/quelle.tar" "$ZUSTAND/quellen/$Q.tar.neu" && mv -f -- "$ZUSTAND/quellen/$Q.tar.neu" "$ZUSTAND/quellen/$Q.tar" || unsicher zustand
+  kandidat_schreiben "$C" "$Q" "$B" gebaut || unsicher zustand
+  printf '%s\n' "${B#sha256:}" | atomar_schreiben "$AKTUELL" || unsicher zustand
+  antwort 0 OK gebaut "commit=$C" "quelle=$Q" "bild=$B"
+  ;;
+
+abnahme)
+  vertraut_datei "$AKTUELL" || ablehnen kandidat
+  k="$(head -c 65 -- "$AKTUELL")"
+  kandidat_lesen "$k" || unsicher kandidat
+  ! gesperrt commit "$K_COMMIT" && ! gesperrt quelle "$K_QUELLE" && ! gesperrt bild "$K_BILD" || ablehnen gesperrt "bild=$K_BILD"
+  bild_passt "$K_BILD" "$K_COMMIT" "$K_QUELLE" || ablehnen bild "bild=$K_BILD"
+  NAME=centric-tor-abnahme
+  "$DOCKER" rm -f "$NAME" >>"$LAUFLOG" 2>&1
+  mkdir -m 700 "$ARBEIT/data" "$ARBEIT/zustand" || unsicher zustand
+  if ((EUID == 0)); then chown 1000:1000 "$ARBEIT/data" "$ARBEIT/zustand" && chmod 711 "$ARBEIT" || unsicher zustand; fi
+  { printf 'CENTRIC_PFEFFER=%s\n' "$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"; printf 'CENTRIC_VERTRAUTE_PROXYS=127.0.0.1\n'; } >"$ARBEIT/abnahme.env" || unsicher zustand
+  "$DOCKER" run -d --name "$NAME" --network none --read-only --cap-drop ALL --security-opt no-new-privileges:true \
+    --user 1000:1000 --tmpfs /tmp --pids-limit 512 --memory 1024m --env-file "$ARBEIT/abnahme.env" \
+    -e NODE_ENV=production -e PORT=3000 -e CENTRIC_DATEN=/data -e CENTRIC_ABLAGE=dateien -e CENTRIC_ZUSTAND=/zustand \
+    -v "$ARBEIT/data:/data" -v "$ARBEIT/zustand:/zustand" "$K_BILD" </dev/null >>"$LAUFLOG" 2>&1 || antwort 5 GESCHEITERT start "bild=$K_BILD"
+  bereit=0
+  for _ in $(seq 60); do
+    if "$DOCKER" logs "$NAME" 2>&1 | grep -q "CENTRIC läuft auf Port"; then bereit=1; break; fi
+    [[ "$("$DOCKER" inspect -f '{{.State.Running}}' "$NAME" 2>/dev/null)" == true ]] || break
+    sleep 2
+  done
+  ((bereit)) || antwort 5 GESCHEITERT start "bild=$K_BILD"
+  "$DOCKER" exec -i "$NAME" node --input-type=module - <"$WURZEL/pruefung/smoke.mjs" >>"$LAUFLOG" 2>&1 || antwort 5 GESCHEITERT smoke "bild=$K_BILD"
+  [[ "$("$DOCKER" inspect -f '{{.State.Running}} {{.RestartCount}}' "$NAME" 2>/dev/null)" == "true 0" ]] || antwort 5 GESCHEITERT lauf "bild=$K_BILD"
+  kandidat_schreiben "$K_COMMIT" "$K_QUELLE" "$K_BILD" abgenommen || unsicher zustand
+  antwort 0 OK abgenommen "commit=$K_COMMIT" "bild=$K_BILD"
+  ;;
+
+ausliefern)
+  einlesen freigabe.manifest 1024 || ungueltig eingang
+  einlesen freigabe.manifest.sig 4096 || ungueltig eingang
+  manifest_lesen "$ARBEIT/freigabe.manifest" || ungueltig format
+  signatur_pruefen "$ARBEIT/freigabe.manifest" "$ARBEIT/freigabe.manifest.sig" || ablehnen signatur
+  # Ab hier sind die Werte vom Betreiber signiert und dürfen ins Protokoll.
+  frist_gilt || ablehnen frist "nummer=$M_NUMMER"
+  n="$(letzte_nummer)" || unsicher nummer
+  ((M_NUMMER > n)) || ablehnen nummer "nummer=$M_NUMMER" "letzte=$n"
+  ! gesperrt commit "$M_COMMIT" || ablehnen gesperrt "nummer=$M_NUMMER" "commit=$M_COMMIT"
+  ! gesperrt quelle "$M_QUELLE" || ablehnen gesperrt "nummer=$M_NUMMER" "quelle=$M_QUELLE"
+  ! gesperrt bild "$M_BILD" || ablehnen gesperrt "nummer=$M_NUMMER" "bild=$M_BILD"
+  verlauf_laden || unsicher verlauf
+  for z in "${VERLAUF_ZEILEN[@]+"${VERLAUF_ZEILEN[@]}"}"; do
+    [[ "$z" != ausgeliefert\ *\ "$M_COMMIT"\ * && "$z" != *" $M_BILD "* ]] || ablehnen verwendet "nummer=$M_NUMMER"
+  done
+  kandidat_lesen "${M_BILD#sha256:}" || ablehnen kandidat "nummer=$M_NUMMER"
+  [[ "$K_COMMIT" == "$M_COMMIT" && "$K_QUELLE" == "$M_QUELLE" ]] || ablehnen kandidat "nummer=$M_NUMMER"
+  [[ "$K_STATUS" == abgenommen ]] || ablehnen abnahme "nummer=$M_NUMMER"
+  bild_passt "$M_BILD" "$M_COMMIT" "$M_QUELLE" || ablehnen bild "nummer=$M_NUMMER"
+  vertraut_datei "$ZUSTAND/quellen/$M_QUELLE.tar" || ablehnen quelle "nummer=$M_NUMMER"
+  # Einmalig: die Nummer gilt als verbraucht, bevor irgendetwas umgeschaltet wird (auch bei Fehlschlag).
+  printf '%s\n' "$M_NUMMER" | atomar_schreiben "$NUMMER_DATEI" || unsicher nummer
+  printf '%s VERBRAUCHT nummer nummer=%s commit=%s bild=%s pakete=%s\n' "$ST" "$M_NUMMER" "$M_COMMIT" "$M_BILD" "$M_PAKETE" >>"$PROTOKOLL"
+  schalter "$M_COMMIT" "$M_QUELLE" "$M_BILD"
+  rc=$?
+  case "$rc" in
+    0 | 3)
+      printf 'ausgeliefert %s %s %s %s %s\n' "$M_NUMMER" "$M_COMMIT" "$M_QUELLE" "$M_BILD" "$ST" >>"$VERLAUF" || antwort 8 FEHLER verlauf "nummer=$M_NUMMER"
+      if ((rc == 3)); then antwort 0 OK ausgeliefert-nacharbeit "nummer=$M_NUMMER" "bild=$M_BILD"; fi
+      antwort 0 OK ausgeliefert "nummer=$M_NUMMER" "bild=$M_BILD" ;;
+    1 | 4) antwort 5 GESCHEITERT "schalter-$rc" "nummer=$M_NUMMER" ;;
+    *) antwort 8 FEHLER "schalter-$rc" "nummer=$M_NUMMER" ;;
+  esac
+  ;;
+
+rueckweg)
+  verlauf_laden || unsicher verlauf
+  ((${#VERLAUF_ZEILEN[@]} >= 2)) || ablehnen kein-voriger
+  letzte="${VERLAUF_ZEILEN[-1]}"
+  [[ "$letzte" == ausgeliefert\ * ]] || ablehnen schon-zurueck
+  ziel=""
+  for ((i = ${#VERLAUF_ZEILEN[@]} - 2; i >= 0; i--)); do
+    [[ "${VERLAUF_ZEILEN[i]}" == ausgeliefert\ * ]] && { ziel="${VERLAUF_ZEILEN[i]}"; break; }
+  done
+  [[ -n "$ziel" ]] || ablehnen kein-voriger
+  read -r _ _ C Q B _ <<<"$ziel"
+  ! gesperrt commit "$C" && ! gesperrt quelle "$Q" && ! gesperrt bild "$B" || ablehnen gesperrt "bild=$B"
+  bild_passt "$B" "$C" "$Q" || ablehnen bild "bild=$B"
+  schalter "$C" "$Q" "$B" rueckweg
+  rc=$?
+  case "$rc" in
+    0 | 3)
+      printf 'rueckweg 0 %s %s %s %s\n' "$C" "$Q" "$B" "$ST" >>"$VERLAUF" || antwort 8 FEHLER verlauf "bild=$B"
+      antwort 0 OK zurueck "commit=$C" "bild=$B" ;;
+    1 | 4) antwort 5 GESCHEITERT "schalter-$rc" "bild=$B" ;;
+    *) antwort 8 FEHLER "schalter-$rc" "bild=$B" ;;
+  esac
+  ;;
+esac
+antwort 4 FEHLER unerreichbar

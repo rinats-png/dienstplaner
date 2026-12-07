@@ -28,6 +28,12 @@
 #  Protokoll: $CENTRIC_VERZ/deploy-protokoll-<ST>.txt (600) — nur eigene Meldungen, Zahlen, Bild-IDs,
 #  keine Werte der .env, keine Logzeilen. Ausgaben der Unterprogramme stehen in ~/deploy-logs (600).
 #
+#  Tor-Modus (E-DEPLOY-1, nur über deploy/tor/tor.sh): CENTRIC_BILD_ID=sha256:<64 hex> ⇒ kein Bau; das Tor hat
+#  das Bild mit seinem eigenen Dockerfile gebaut und abgenommen, hier wird es nur als centric-dp:<sha8> markiert
+#  und geprüft (Revision-Label = Commit). CENTRIC_TOR_RUECKWEG=1 (nur zusammen mit CENTRIC_BILD_ID) ⇒ Stufe-A-Rückweg
+#  auf den vorigen freigegebenen Stand: die Einmal-Sperre deploy-verwendet.txt gilt dann nicht, alles andere schon.
+#  CENTRIC_COMPOSE (freigabe-lib.sh) ersetzt compose.yml durch die Datei des Tors.
+#
 #  Rückgabe: 0 ausgeliefert / Trockenlauf gut · 1 gescheitert, Rückweg erreicht · 2 Aufruf
 #  · 3 ausgeliefert, aber Sicherung danach offen · 4 abgebrochen, alter Stand unverändert
 #  · 8 SOFORT von Hand nachsehen (Rückweg nicht sicher)
@@ -95,6 +101,9 @@ COMMIT="$1" SUMME="$2" MODUS="${3:---trocken}"
 [[ "$WARTEZEIT" =~ ^[0-9]+$ ]] && ((WARTEZEIT >= 90)) || { fehler "CENTRIC_WARTEZEIT mindestens 90 s"; exit 2; }
 [[ "$PROBE_WARTEZEIT" =~ ^[0-9]+$ ]] && ((PROBE_WARTEZEIT >= 90)) || { fehler "CENTRIC_PROBE_WARTEZEIT mindestens 90 s"; exit 2; }
 [[ "$FRIST_TAGE" =~ ^[1-9][0-9]{0,2}$ ]] || { fehler "CENTRIC_RUECKWEG_FRIST_TAGE 1 bis 999"; exit 2; }
+BILD_ID="${CENTRIC_BILD_ID:-}" TOR_RUECKWEG="${CENTRIC_TOR_RUECKWEG:-}"
+[[ -z "$BILD_ID" || "$BILD_ID" =~ ^sha256:[0-9a-f]{64}$ ]] || { fehler "CENTRIC_BILD_ID muss sha256:<64 hex> sein"; exit 2; }
+[[ -z "$TOR_RUECKWEG" || ( "$TOR_RUECKWEG" == 1 && -n "$BILD_ID" ) ]] || { fehler "CENTRIC_TOR_RUECKWEG nur als 1 und nur mit CENTRIC_BILD_ID"; exit 2; }
 NEU="centric-dp:${COMMIT:0:8}"
 
 # --- Hilfen -----------------------------------------------------------
@@ -205,7 +214,7 @@ vorpruefung() {
   [[ -z "${IMAGE_DIGEST+x}" ]] || abbruch "IMAGE_DIGEST ist in der Shell gesetzt"
   freigaben_pruefen && [[ -n "$(freigaben_lesen)" ]] || abbruch "Sperrliste fehlt, ist leer oder ungültig: $CENTRIC_FREIGABEN"
   if f="$(commit_gesperrt_grund "$COMMIT")"; then abbruch "Commit ist gesperrt: $f"; fi
-  if [[ -e "$VERWENDET" ]]; then
+  if [[ -z "$TOR_RUECKWEG" && -e "$VERWENDET" ]]; then
     n=0
     grep -q "^$COMMIT " "$VERWENDET" || n=$?
     ((n == 1)) || abbruch "auf diesen Commit wurde schon einmal umgeschaltet (oder $VERWENDET ist nicht lesbar)"
@@ -317,20 +326,27 @@ sag "1 Vorprüfung bestanden; alt $ALT $ALTID"
 
 # --- 2. Bau -----------------------------------------------------------
 vorhanden="$(bild_id "$NEU")"
-if [[ -n "$vorhanden" ]]; then
+if [[ -n "$vorhanden" && "$vorhanden" != "$BILD_ID" ]]; then
   [[ "$(revision "$NEU")" == "$COMMIT" ]] || abbruch "$NEU gibt es schon mit anderer Revision"
 fi
-# umask 022: COPY übernimmt die Dateirechte ins Bild; mit 077 könnte der Benutzer node den Code nicht lesen.
-(umask 022 && mkdir "$ARBEIT/quelle" && tar -xf "$ARCHIV" -C "$ARBEIT/quelle") || abbruch "Quellarchiv nicht entpackbar"
-docker build --label "org.opencontainers.image.revision=$COMMIT" --build-arg "VITE_ANWENDUNG_URL=$URL_ARG" \
-  --build-arg "VITE_KONTAKT_MAIL=$MAIL_ARG" -t "$NEU" "$ARBEIT/quelle" >>"$LAUFLOG" 2>&1 || abbruch "Bau scheitert"
+if [[ -n "$BILD_ID" ]]; then
+  # Tor-Modus: kein Bau. Nur das vom Tor gebaute und abgenommene Bild bekommt den Namen.
+  [[ "$(bild_id "$BILD_ID")" == "$BILD_ID" ]] || abbruch "vom Tor freigegebenes Bild fehlt lokal"
+  docker tag "$BILD_ID" "$NEU" >>"$LAUFLOG" 2>&1 || abbruch "Bild nicht benennbar"
+else
+  # umask 022: COPY übernimmt die Dateirechte ins Bild; mit 077 könnte der Benutzer node den Code nicht lesen.
+  (umask 022 && mkdir "$ARBEIT/quelle" && tar -xf "$ARCHIV" -C "$ARBEIT/quelle") || abbruch "Quellarchiv nicht entpackbar"
+  docker build --label "org.opencontainers.image.revision=$COMMIT" --build-arg "VITE_ANWENDUNG_URL=$URL_ARG" \
+    --build-arg "VITE_KONTAKT_MAIL=$MAIL_ARG" -t "$NEU" "$ARBEIT/quelle" >>"$LAUFLOG" 2>&1 || abbruch "Bau scheitert"
+fi
 NEUID="$(bild_id "$NEU")"
+[[ -z "$BILD_ID" || "$NEUID" == "$BILD_ID" ]] || abbruch "Bild-ID weicht von der Freigabe ab"
 [[ "$NEUID" =~ ^sha256:[0-9a-f]{64}$ && "$NEUID" != "$ALTID" ]] || abbruch "neues Bild fehlt oder gleicht dem alten"
 [[ "$(revision "$NEU")" == "$COMMIT" ]] || abbruch "Revision-Label weicht ab"
 if grund="$(gesperrt_grund "$NEUID")"; then abbruch "neues Bild ist gesperrt: $grund"; fi
 rm -rf -- "$ARBEIT/quelle"
 sag "2 Bau: $NEU $NEUID, Quellarchiv sha256 $SUMME, Registry-Digest: keiner (lokal gebaut)"
-sag "Basisbild: $(tar -xOf "$ARCHIV" Dockerfile 2>/dev/null | awk '/^FROM/ { print $2; exit }')"
+[[ -n "$BILD_ID" ]] && sag "Basisbild: Dockerfile des Tors" || sag "Basisbild: $(tar -xOf "$ARCHIV" Dockerfile 2>/dev/null | awk '/^FROM/ { print $2; exit }')"
 
 # --- 3. Probe auf Kopien ------------------------------------------------
 cp -a "$CENTRIC_VERZ/data" "$CENTRIC_VERZ/zustand" "$ARBEIT/" || abbruch "Probekopie scheitert"
