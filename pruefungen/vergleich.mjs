@@ -43,6 +43,10 @@
                      --vergleiche=datei (nichts erfassen; einen abgelegten Stand gegen die Basis halten)
                      --glyphen         (die Textzeichen, die der Umbau durch Icons ersetzt hat, auf
                                         beiden Seiten weglassen — zeigt nur, was darüber hinaus anders ist)
+   W219 (N-14): --satz=n14 erfasst statt der vier Rollen den zweiten Rollensatz (ROLLENSATZ_N14 in
+   vergleich-quelltext.mjs: Planung, Schichtverantwortung, Betriebsrat mit Person und Einheit, MAV ohne Person mit
+   Einheit) und vergleicht gegen die additive Basis basis/vergleich-n14-2026-12-07.json. Ohne --satz ist alles wie zuvor.
+   Bericht: docs/acc45/N14-OBERFLAECHENBASIS.md.
    Mit --nur/--rolle schreibt --basis in die vorhandene Basis hinein, statt sie
    zu ersetzen; Blätter werden dann nicht verglichen.
    Umgebung: CENTRIC_BASIS (http://localhost:5173), CENTRIC_ADMIN,
@@ -113,7 +117,7 @@ import { createRequire } from "node:module";
 import { beispieleSaeen, paketeSaeen } from "./testdaten.mjs";
 import { fachpruefungUebermittlung } from "../server/lib/schutzdurchsetzung.mjs";
 import { REGEL_SPERRE_CODE } from "../server/lib/regelwerk.mjs";
-import { ansichtenLesen, fehltGegenBasis, maskieren as textMaskieren } from "./vergleich-quelltext.mjs";
+import { ansichtenLesen, fehltGegenBasis, maskieren as textMaskieren, n14Zugaenge } from "./vergleich-quelltext.mjs";
 
 const HIER = dirname(fileURLToPath(import.meta.url));
 const WURZEL = join(HIER, "..");
@@ -123,6 +127,8 @@ const HERKUNFT = process.env.CENTRIC_HERKUNFT || "10.9.7.7";
 /* W197 (F33): aktive Basis seit der Freigabe ist vergleich-2026-12-05.json; die alte Basis vom 2026-09-30
    (basis/vergleich.json) bleibt unverändert und dauerhaft daneben (docs/acc45/F33-NEUE-BASIS.md). */
 const BASISDATEI = join(HIER, "basis", "vergleich-2026-12-05.json");
+/* W219 (N-14): eigene Datei für den zweiten Rollensatz; die Basen oben werden in diesem Modus weder gelesen noch geschrieben. */
+const BASISDATEI_N14 = join(HIER, "basis", "vergleich-n14-2026-12-07.json");
 
 /* ------------------------------ Aufruf ---------------------------------- */
 const arg = (n) => { const a = process.argv.find((x) => x === `--${n}` || x.startsWith(`--${n}=`));
@@ -137,6 +143,9 @@ const ERGEBNIS = typeof arg("ergebnis") === "string" ? arg("ergebnis") : null;
 const VERGLEICHE = typeof arg("vergleiche") === "string" ? arg("vergleiche") : null;
 const GLYPHEN = !!arg("glyphen");
 const NAV_KLICK = !!arg("nav-klick");   // Suchpalette überspringen, nur Navigationsknöpfe (Test des Rückfallwegs)
+const SATZ = arg("satz");
+if (SATZ !== null && SATZ !== "n14") { console.error(`Unbekannter Rollensatz: ${SATZ}`); process.exit(2); }
+const ZIEL = SATZ === "n14" ? BASISDATEI_N14 : BASISDATEI;
 
 /* import() beachtet NODE_PATH nicht, require() schon — deshalb über createRequire. */
 const holen = createRequire(import.meta.url);
@@ -181,10 +190,10 @@ let BEREICH_VON = {};
 
 /* ------------------------------ Bestand --------------------------------- */
 const kopf = { "content-type": "application/json", "x-forwarded-for": HERKUNFT };
-async function zugangAnlegen(raum, rolle, person) {
+async function zugangAnlegen(raum, rolle, person, gruppe) {
   const a = await fetch(`${BASIS_URL}/einrichten`, { method: "POST", headers: kopf,
     body: JSON.stringify({ verwaltung: GEHEIM, name: "Vergleichsbetrieb", bestand: raum,
-      rolle, person: person ?? null, betrieb: 0 }) });
+      rolle, person: person ?? null, betrieb: 0, ...(gruppe ? { gruppe } : {}) }) });
   const d = await a.json();
   if (!d.zugangscode) throw new Error(`Zugang ${rolle} nicht angelegt: ${JSON.stringify(d)}`);
   return d.zugangscode;
@@ -638,8 +647,8 @@ async function erzeugen() {
   BEREICH_VON = ans.bereichVon;
   /* W158: Steht eine Ansicht der Basis nicht mehr im Quelltext (etwa ein ganzer Bereich fehlt), ist das ein
      Unterschied — gemeldet, bevor ein Browser startet. Beim Schreiben der Basis gilt der Quelltext. */
-  if (!MODUS_BASIS && existsSync(BASISDATEI)) {
-    const fehlt = fehltGegenBasis(ans, JSON.parse(readFileSync(BASISDATEI, "utf8")))
+  if (!MODUS_BASIS && existsSync(ZIEL)) {
+    const fehlt = fehltGegenBasis(ans, JSON.parse(readFileSync(ZIEL, "utf8")))
       .filter((x) => (!NUR_ROLLEN || NUR_ROLLEN.includes(x.split(":")[0]))
         && (!NUR_ANSICHTEN || NUR_ANSICHTEN.includes(x.split(": ")[1])));
     if (fehlt.length) throw new Error(`In der Basis, im Quelltext nicht mehr vorhanden: ${fehlt.join(", ")}`);
@@ -672,6 +681,13 @@ async function erzeugen() {
     const codeL = await zugangAnlegen(raum, "leitung", leitungP.id);
     const codeR = await zugangAnlegen(raum, "betriebsrat", null);
     const codeM = await zugangAnlegen(raum, "mitarbeiter", ma.id);
+    /* W219 (N-14): auch diese Codes vor der ersten Kundensitzung (Kundenraumschutz, siehe oben). */
+    const zusatz = [];
+    if (SATZ === "n14") {
+      const betrieb = (await bestandLesen(tokenB)).bestand.mandanten[0];
+      for (const z of n14Zugaenge(betrieb))
+        zusatz.push({ ...z, code: await zugangAnlegen(raum, z.rolle, z.person, z.gruppe) });
+    }
     const tokenL = await tokenHolen(codeL);
     /* Vorbereitung über die Schnittstelle: Die Leitung des Beispielbetriebs
        fährt keine Schicht und das Paket mit der Übergabe ist nicht gebucht —
@@ -736,7 +752,8 @@ async function erzeugen() {
     }
     console.log(`Raum ${raum}: ${personen.length} Personen`);
 
-    const rollen = {
+    const rollen = SATZ === "n14" ? Object.fromEntries(zusatz.map((z) =>
+      [z.name, { code: async () => z.code, vp: DESKTOP, ziele: ans.kunde, opt: { palette: true } }])) : {
       leitung: { token: tokenL, vp: DESKTOP, ziele: ans.kunde, opt: { palette: true } },
       betriebsrat: { code: async () => codeR, vp: DESKTOP, ziele: ans.kunde, opt: { palette: true } },
       mitarbeiter: { code: async () => codeM, vp: TELEFON, ziele: ans.tabs, opt: { telefon: true } },
@@ -855,22 +872,22 @@ try {
   if (Object.keys(maskiert).length)
     console.log("Maskiert:", Object.entries(maskiert).map(([k, v]) => `${k} ×${v}`).join(", "));
   if (MODUS_BASIS) {
-    mkdirSync(dirname(BASISDATEI), { recursive: true });
+    mkdirSync(dirname(ZIEL), { recursive: true });
     let ziel = erg;
     if (NUR_ROLLEN || NUR_ANSICHTEN) {
       /* Teilaufnahme: in die vorhandene Basis einmischen. */
-      ziel = existsSync(BASISDATEI) ? JSON.parse(readFileSync(BASISDATEI, "utf8")) : { ...erg, rollen: {} };
+      ziel = existsSync(ZIEL) ? JSON.parse(readFileSync(ZIEL, "utf8")) : { ...erg, rollen: {} };
       for (const [r, v] of Object.entries(erg.rollen))
         ziel.rollen[r] = NUR_ANSICHTEN ? { ...(ziel.rollen[r] || { ansichten: {}, blaetter: {}, navigation: {} }),
           ansichten: { ...(ziel.rollen[r]?.ansichten || {}), ...v.ansichten } } : v;
     }
-    writeFileSync(BASISDATEI, JSON.stringify(ziel, null, 1) + "\n");
+    writeFileSync(ZIEL, JSON.stringify(ziel, null, 1) + "\n");
     const kb = (Buffer.byteLength(json) / 1024).toFixed(0);
-    console.log(`Basis geschrieben: ${BASISDATEI} (${kb} KB) in ${((Date.now() - t0) / 1000).toFixed(0)} s`);
+    console.log(`Basis geschrieben: ${ZIEL} (${kb} KB) in ${((Date.now() - t0) / 1000).toFixed(0)} s`);
     process.exit(0);
   }
-  if (!existsSync(BASISDATEI)) { console.error(`Keine Basis: ${BASISDATEI} — erst mit --basis erzeugen.`); process.exit(2); }
-  let basis = JSON.parse(readFileSync(BASISDATEI, "utf8"));
+  if (!existsSync(ZIEL)) { console.error(`Keine Basis: ${ZIEL} — erst mit --basis erzeugen.`); process.exit(2); }
+  let basis = JSON.parse(readFileSync(ZIEL, "utf8"));
   const v = GLYPHEN ? vergleichen(ohneGlyphen(basis), ohneGlyphen(erg)) : vergleichen(basis, erg);
   console.log(v.ausgabe.join("\n"));
   console.log(`\n${v.geprueft} Ansichten/Blätter geprüft, ${v.anzahl} mit Unterschieden (${((Date.now() - t0) / 1000).toFixed(0)} s).`);
