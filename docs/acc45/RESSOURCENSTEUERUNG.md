@@ -1,7 +1,7 @@
 # Adaptive Entwicklungs-, Kontingent- und Ressourcensteuerung
 
 Grundlage: Betreiberauftrag vom 04.12.2026, abends („Adaptive Entwicklungs-, Kontingent- und Ressourcensteuerung“, Nr. 1–17).
-Bis die neue Steuerung nachweislich funktioniert, gilt die zuletzt vereinbarte Drosselung weiter: etwa 10 % weniger, ein Sonnet-Worker durchgehend, der zweite selektiv.
+**Seit 07.12.2026** gilt keine feste Drosselung mehr; Worker- und Ressourcenregeln stehen in `CLAUDE.md` „Entwicklungsbetrieb und Ressourcen“ und `ENTSCHEIDUNG-BETREIBER-2026-12-07.md`.
 Werkzeuge liegen außerhalb des Repos unter `~/.local/bin/` und `~/.config/centric-api/` (Rechte 600/700). Sie arbeiten deterministisch, ohne Netz und ohne Modellaufrufe.
 
 ## Stand (04.12.2026 abends)

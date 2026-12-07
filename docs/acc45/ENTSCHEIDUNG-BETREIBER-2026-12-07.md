@@ -25,3 +25,11 @@ Prüfstand 07.12.: Lokaler Merker `hasExtraUsageEnabled = true`, kein Sperrgrund
 - Grenzen: keine Migration, keine IONOS-Änderung, keine Produktionszugänge, keine kostenpflichtigen Dienste, keine globale oder produktive Aktivierung ohne Nachweis. Bei erheblichem Nutzen projektbezogene Integration **vorbereiten**. Die reguläre Entwicklung hat Vorrang.
 - Auflagen der Durchführung (Koordinator): eigenes Verzeichnis außerhalb des Repos, keine Projektabhängigkeit; nur Attrappen oder lesende Werkzeuge, keine echten Zugangsdaten; gesperrte Werkzeuge (u. a. `ctx_execute`, `ctx_batch`, `serena_repl`) werden auch nicht mittelbar über Code Mode erreichbar gemacht.
 - Reihenfolge: als W220 auf den ersten frei werdenden Platz nach dem Review von W218/W219.
+
+## Ergänzung 2: Entwicklungsumgebung, Lastmessung, Backlog
+- Bei sinnvoller freier Kapazität vorziehen: Cloudflare Code Mode, TokenEconomizer, Chrome DevTools CLI, Context7 CLI, Playwright CLI (ersetzt „erst nach dem Reset“). Sicherheits- und Integrationsbedingungen unverändert; keine unkontrollierte Aktivierung, keine redundanten Werkzeuge, keine kostenpflichtigen Dienste.
+- WP-48.9 lokal unter kontrollierten Bedingungen durchführen. Backlog bereinigen und unabhängige Pakete suchen. Laufende Worker nicht unterbrechen.
+- Reihenfolge (Koordinator): Opus-Reviews W218/W219 → WP-48.9 bei ruhigem Rechner, daneben nur lesende Arbeit (Backlog-Abgleich) → W220 Code Mode → übrige Werkzeugprüfungen.
+
+## Befund Graphify (07.12.)
+Die Aktualisierung im vorhandenen Ausgabeordner ergab 4 377 Knoten aus nur 147 Dateien (Manifest: 308). Ein frischer Bau desselben Stands ergibt 6 341 Knoten aus 310 Dateien. Zum Vergleich: Stand 03.12. (`717c5f9d`) frisch 5 511 Knoten aus 269 Dateien. Ursache liegt also in der inkrementellen Aktualisierung, nicht im Erfassungsumfang oder in Ausschlussregeln; der genaue Fehler im Werkzeug wurde nicht untersucht. Regel: immer frisch bauen.

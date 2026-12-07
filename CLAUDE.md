@@ -59,7 +59,13 @@ Projektinformationen. Aufträge kommen im Gespräch; der laufende Betreiberauftr
 - **Pflichtinhalt jedes Berichts:** 1. dringende Meldungen und offene Betreiberhandlungen; 2. Gesamt-, Funktions-, Design-, Produktions- und Abnahmestand; 3. alle abgeschlossenen, begonnenen und laufenden Pakete; 4. Architektur- und technische Änderungen; 5. Sicherheitsbefunde, Opus-Reviews, Korrekturen, Restrisiken; 6. Tests (bestanden/fehlgeschlagen/übersprungen/erwartet fehlschlagend/ausstehend); 7. Integrationen, Commits, Deployments, Produktion; 8. Kontingent, Token, API-Kosten, Restkontingent (soweit messbar); 9. Arbeitszeit, Auslastung, Parallelität, Leerlauf mit Ursache; 10. alle neuen und offenen Betreiberentscheidungen; 11. offene persönliche Betreiberhandlungen; 12. Prognoseänderungen; 13. Planung der nächsten 12 Stunden. Eigenständig verständlich.
 - **Offene Entscheidungen** erscheinen in jedem Bericht bis zur Entscheidung: Kennung (unverändert), Erstvorlage, Frage, Hintergrund/Auswirkung, Optionen, begründete Empfehlung, Aufwand, Abhängigkeiten, Folgen des Ausstehens, Dringlichkeit; neu und alt getrennt; Beantwortete mit Umsetzungsstatus separat. Dringende Meldungen stehen zusätzlich im nächsten Bericht, ungeklärte in jedem weiteren.
 - **Prognosen** wöchentlich im Montagmorgenbericht, außerplanmäßig bei wesentlicher Änderung. Delta-Prinzip nur gegen Wiederholung unveränderter Technik, nie zulasten von Ergebnissen, Risiken, Entscheidungen oder Betreiberhandlungen.
-- In der Pause weiter kompakt pflegen: Arbeitsstand, Zweige/Worktrees, Pakete, Tests, Befunde, Entscheidungen, Wiederanlaufstand. Keine Kennzahlenläufe nur für Berichte, keine künstliche Beschäftigung; kontrollierte Pause zulässig, Verbrauchsreduzierung ~10 % bleibt.
+- In der Pause weiter kompakt pflegen: Arbeitsstand, Zweige/Worktrees, Pakete, Tests, Befunde, Entscheidungen, Wiederanlaufstand. Keine Kennzahlenläufe nur für Berichte, keine künstliche Beschäftigung; keine feste Verbrauchsdrosselung (seit 07.12.2026, siehe unten).
+
+## Entwicklungsbetrieb und Ressourcen (Betreiber 07.12.2026, ersetzt frühere Drosselungs- und Pausenvorgaben)
+- Regulärer Betrieb ohne feste Verbrauchsdrosselung und ohne Warten auf E-8 oder den Wochenreset. Höchstens 2 Worker bzw. Reviewer, Zahl dynamisch nach Aufgabenlage, Produktivität und Kontingent. Ziel ist sinnvoller Durchsatz, keine künstliche Beschäftigung.
+- Sonnet regulär, Opus für anspruchsvolle und sicherheitskritische Reviews. Kontextsparend arbeiten (`docs/acc45/WERKZEUGE-2026-12-03.md`); Graphify vor Wirkungsanalysen **frisch** bauen (`server/graphify-out` beiseitelegen, dann `update`).
+- Ressourcenreihenfolge: 1. Abonnement, 2. vorhandenes Zusatzguthaben (Extra Usage, 100 USD laut Betreiber), 3. API-Guthaben nach den Sicherheits- und Budgetbedingungen. Keine Käufe, keine automatische Aufladung, keine Ausgaben über vorhandene Guthaben hinaus.
+- Die Berichtspause bis Di 08.12.2026 13:00 MEZ und alle Freigabegrenzen bleiben.
 
 ## Kontingenterschöpfung und Wiederanlauf („CENTRIC WAKE UP“)
 - **Laufend:** Der Abschnitt „Wiederanlaufstand“ in `docs/CENTRIC-STAND.md` wird bei jeder Integration und jedem Bericht aktuell gehalten, nicht erst kurz vor dem Limit. Er nennt:
@@ -72,12 +78,12 @@ Projektinformationen. Aufträge kommen im Gespräch; der laufende Betreiberauftr
   - Berichtsaufträge.
 
   Worker committen und pushen ihren Zweig nach jedem Teilschritt, damit ein abrupter Abbruch nichts verliert.
-- **Bei nahender Erschöpfung** (`centric-kontingent status`/Statuszeile):
+- **Bei nahender Erschöpfung aller verfügbaren Stufen** (`centric-kontingent status`/Statuszeile):
   - keine neuen großen Pakete beginnen;
   - Worker an einen konsistenten Zwischenstand bringen, also committen, pushen und als „unvollständig“ markieren;
   - den Wiederanlaufstand aktualisieren;
   - nichts ungeprüft integrieren oder ausliefern.
-- **Bei Erschöpfung:** kontrollierte Pause.
+- **Bei Erschöpfung aller verfügbaren Stufen:** kontrollierte Pause.
   - Keine Aufladung, keine Budgetüberschreitung, kein Modell- oder Anbieterwechsel, keine Wiederholungsschleifen.
   - Die API-Überbrückung gilt nur nach den bestehenden Freigaberegeln (`docs/acc45/RESSOURCENSTEUERUNG.md`).
   - Produktion und Betriebsinfrastruktur bleiben unverändert.

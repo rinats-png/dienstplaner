@@ -29,6 +29,7 @@ nur diesen Abschnitt bei jedem Integrationsschritt. Frühere Fassungen stehen un
 **4. Es läuft jetzt**
 | Kontext | Paket | Inhalt |
 |---|---|---|
+| Warteschlange | – | Opus-Reviews W218/W219 → WP-48.9 (ruhiger Rechner) und Backlog-Abgleich → W220 Code Mode → TokenEconomizer, Chrome DevTools, Context7, Playwright CLI |
 | W218 (Sonnet) | `w218/n14-schreibwege` | N-14 §4: Schreibwege je Scherbenart und 409-Wege ins Orakel (nur Tests/Basis); danach Opus-Review |
 | W219 (Sonnet) | `w219/n14-ui-basis` | N-14 §4 Nr. 1: Oberflächenbasis der vier Rollen (nur e2e/Werkzeug/Basis); danach Opus-Review |
 | W46 (`agent-a13d196916eba6427`) | **frei** | W216 integriert (N-14 Orakel, 66 Fälle, additive Basis `orakel-2026-12-06.json`; Zeitzonen-/Auswahlfehler im Test behoben). Offen: Browserbasis UI-Text der vier Rollen, weitere Scherbenarten, 409-Wege, Lastgrößen |
