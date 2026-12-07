@@ -185,3 +185,52 @@ Sitzung).
   Werkzeug setzt ihn nicht.
 - Kein realer Vertrag wird berührt: nur eigens angelegte Räume, keine Buchung, keine Preisversion, keine Rechnung.
 - Ohne `MODULPRUEFUNG_BESTAETIGT` ist eine fremde Basis gesperrt (Exitcode 2).
+
+## 7. Vor der Auslieferung gegen den Kandidaten (W236, ohne Betreibergeheimnisse)
+
+Grundlage: [E-DEPLOY-1-ENTWURF-2026-12-07.md](E-DEPLOY-1-ENTWURF-2026-12-07.md) §5 Schritt 1. Ein Befehl, im Arbeitsstand
+des Kandidaten, nach `npm ci`:
+
+```sh
+node werkzeug/modulpruefung-kandidat.mjs --ergebnis /pfad/abnahme.json --commit <sha>
+```
+
+**Was passiert:** Oberfläche in ein Wegwerfverzeichnis bauen; `server.mjs` aus diesem Stand mit `NODE_ENV=production`,
+leerer Ablage, zufälligem Verwalterschlüssel und Pfeffer und bereinigter Umgebung starten; alles in einem Netzraum nur mit
+loopback (`unshare`, oder der Aufrufer ist schon so abgeschottet); darin unverändert `werkzeug/modulpruefung.mjs`; Server
+beenden, Wegwerfverzeichnis löschen. Persönliche Zugänge, Codes oder Faktoren werden nicht gebraucht und nicht angenommen.
+Es gibt kein Argument für ein Ziel. Dauer lokal etwa 3 Minuten, Frist 20 Minuten.
+
+**Ergebnis:** letzte Zeile `ABNAHME <JSON>`, dasselbe in `--ergebnis` (ein altes Ergebnis wird vorher gelöscht). Exit 0 und
+`gruen: true` nur, wenn alle Pflichtprüfungen bestanden haben; Exit 1 rot; Exit 2 falscher Aufruf. Eine fehlende Datei ist rot.
+
+| Pflichtprüfung | Rot, wenn |
+|---|---|
+| `quellstand` | Arbeitsstand nicht sauber, Commit nicht feststellbar oder nicht der mit `--commit` verlangte |
+| `abhaengigkeiten` | Laufzeitpakete oder Vite weichen vom `package-lock.json` ab |
+| `netzsperre` | es gibt eine Netzschnittstelle außer loopback |
+| `bau`, `serverstart` | Bau oder Start scheitert |
+| `ohne_anmeldung`, `verwalter_falsch` | geschützter Weg bzw. falscher Verwalterschlüssel wird nicht abgewiesen |
+| `verwalter_ohne_faktor`, `betreiber_ohne_faktor` | ohne zweiten Faktor wird nicht mit 403 `einrichten` abgewiesen |
+| `modulpruefung` | nicht genau 12 × 9: 106 bestanden, 2 übersprungen (nur „Daten“ von Objektbericht und Kontimodelle), Vorbereitung 25/0, Prüfzugang gesperrt |
+| `server_beendet`, `aufgeraeumt` | Server endete von selbst bzw. Wegwerfverzeichnis blieb |
+
+Wo unprivilegierte Netzräume gesperrt sind (z. B. Ubuntu mit AppArmor-Beschränkung, GitHub-Runner) und der Aufrufer nicht
+selbst abgeschottet ist, ist das Ergebnis rot (`netzsperre` nicht ausgeführt). Einen Schalter dagegen gibt es nicht.
+Wird der äußere Prozess hart getötet (`kill -9`), bleiben das Wegwerfverzeichnis `centric-kandidat-*` und unter Umständen die
+abgeschotteten Kindprozesse zurück.
+
+**Damit nicht belegt:**
+
+- Das **Container-Image**: nicht gebaut, nicht gestartet (kein Docker-Zugriff in der Entwicklung). Node-Fassung des Bildes
+  (22) gegen die lokale, Alpine-Pakete, `.dockerignore`/`COPY`-Liste (eine im Bild fehlende Datei fällt nicht auf), `npm ci`
+  aus dem Netz. Der in §5 verlangte Lauf gegen das Kandidatenimage bleibt offen und gehört zum Tor.
+- Produktivdaten, Datenformat und Migration, Rückweg; die `.env` der Produktion (alle Schalter laufen hier mit Vorgabe).
+- Caddy, TLS, Kopfzeilen am Proxy, Containerhärtung, Ressourcen.
+- Mail, Push, Webhooks und andere Außenwege (ohne Netz und ohne Zugangsdaten).
+- Bedienung im Browser: „Maske“ prüft Registrierung im Quelltext und eine erreichbare App-Hülle.
+- Persönliche Zugänge und die bestehenden Faktoren der Produktion.
+- **Schutz gegen einen böswilligen Kandidaten:** Prüfwerkzeug, Bauschritt und Server stammen aus demselben Stand und laufen
+  unter demselben Benutzer mit Zugriff auf dessen Dateien. Gesperrt ist nur das Netz. §5 verlangt, dass das Werkzeug dem Tor
+  gehört; das ist hier nicht erfüllt (E-DEPLOY-1 §2 U5, U9, U10).
+- Die Live-Prüfung mit echtem Betrieb nach dem Wechsel (§5 Schritt 2, §§3–5 oben) bleibt nötig.
