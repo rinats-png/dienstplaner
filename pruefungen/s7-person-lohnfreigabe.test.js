@@ -691,6 +691,7 @@ describe("W52 Nacharbeit 2: Zugangsalter bei der Vergabe, Personenstempel, Hostv
     const raum = "s7n-kontoweg";
     const J = Date.parse(JETZT);
     const wo = { raum, person: "p1", mandantId: "m1" };
+    await schreiben(raum, betrieb());   // W245: ohne Bestand zählt keine Mitgliedschaft
     /* Das Konto besteht seit einem Jahr (erstellt), sein Faktor ebenso. */
     vi.setSystemTime(new Date(J - 365 * 86400000));
     const e = await AC.accountAnlegen(laden(), { email: `zweit-${randomBytes(4).toString("hex")}@example.org`, status: "aktiv" });
