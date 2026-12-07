@@ -6,7 +6,7 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { unterschiede, verluste, LIVE_SCHALTER, PROFILE } from "../werkzeug/datenvertraeglichkeit.mjs";
+import { unterschiede, verluste, LIVE_SCHALTER, PROFILE, ALT_STAENDE, PRODUKTIONSSTAND } from "../werkzeug/datenvertraeglichkeit.mjs";
 
 const vorher = { mandanten: [{ id: "m1", personen: [{ id: "a1", angelegtAm: "2026-12-04T10:00:00.000Z", rolle: "mitarbeiter" }],
   einstempeln: { "a1|2026-11-13": { korrekturen: [{ id: "k1", selbstfreigabe: true }] } }, monatsabschluss: { "2026-11": { verlauf: [{ art: "abschluss", selbstfreigaben: 1 }] } } }] };
@@ -59,5 +59,12 @@ describe("W68 Datenverträglichkeit: Vergleich", () => {
   it("Typwechsel Objekt → Wert ist ein Verlust", () => {
     const b = kopie(); b.mandanten[0].einstempeln = null;
     expect(verluste(vorher, b)).toEqual([{ art: "geaendert", pfad: "/mandanten/0/einstempeln" }]);
+  });
+});
+
+describe("W249 ALT-Stände", () => {
+  it("Vorgabe ist der Produktionsstand mit den Regeln in ALT; der frühere Live-Stand bleibt wählbar", () => {
+    expect(PRODUKTIONSSTAND).toBe("5b70b60a");
+    expect(ALT_STAENDE).toEqual({ "5b70b60a": { regelnInAlt: true }, "5a1dca7b": { regelnInAlt: false } });
   });
 });

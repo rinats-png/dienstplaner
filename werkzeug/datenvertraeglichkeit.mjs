@@ -58,13 +58,27 @@
    Je Phasenwechsel: keine Datei verschwindet (Ablage und Zustand), Start ändert keine Raum-/Kontodatei, Lesen ohne
    Verlust, keine Antwort 5xx.
 
+   W249 (ALT-Stände, --alt-stand, Vorgabe = Produktionsstand 5b70b60a): Die Beschreibung oben gilt für `5a1dca7b` und bleibt
+   unter `--alt-stand 5a1dca7b` unverändert. Der Produktionsstand 5b70b60a kennt F1, F4, F15, F16 und A-6 selbst; dort gilt:
+     F4      ALT weist die Selbstkorrektur ab (403, nichts geändert; Phase 1 und 3). Der Altbestand mit Kennzeichen
+             selbstfreigabe (aus der Zeit vor F4) wird nach Phase 1 als zwei Ereignisse in der Form von ALT in die Wegwerfablage
+             gelegt; beide müssen ALT→NEU→ALT→NEU überstehen und gezählt werden.
+     F13/F15 ALT verweigert die Rücksicherung bei anderer Betriebsfolge (409, nichts geändert); nach Rückstellen des Ankers
+             spielt ALT zurück (Merker: eine Planzelle von nach der Sicherung ist weg), Ist-Zeiten bleiben.
+     F1, F16, A-6  in ALT keine Rückweg-Risiken, sondern Prüfungen. A-6: für das fail-closed-Lesen wird ein Altwert 3 gelegt.
+     W248    NEU führt frühere Personalnummern, der Löschlauf entfernt sie; Rückweg: ALT liefert sie weder Planung noch
+             Beschäftigten aus und behält sie. Was ALT nicht kann (nachführen, beim Löschlauf entfernen), ist Rückweg-Risiko.
+     Phase 4b ALT spielt seine eigene Produktsicherung aus Phase 1 auf den von NEU beschriebenen Daten zurück und arbeitet weiter.
+     Phase 6  Dateikopie aus Phase 1 zurückgespielt und wieder ALT gestartet (`zustand/` von NEU): lesen und weiterarbeiten.
+
    Aufruf:
-     node werkzeug/datenvertraeglichkeit.mjs --alt <Quellbaum 5a1dca7b> --neu <Quellbaum> [--profil live|aus|vierAugen|vollNeu]
-          [--modus production|development] [--bericht datei.json] [--port 8931] [--behalten]
-   Den Quellbaum des Live-Stands: `git worktree add --detach <ordner> 5a1dca7b` (node_modules verlinken).
+     node werkzeug/datenvertraeglichkeit.mjs --alt <Quellbaum des ALT-Stands> --neu <Quellbaum> [--profil live|aus|vierAugen|vollNeu]
+          [--alt-stand 5b70b60a|5a1dca7b] [--modus production|development] [--bericht datei.json] [--port 8931] [--behalten]
+   Den Quellbaum des Live-Stands: `git worktree add --detach <ordner> 5b70b60a` (node_modules verlinken).
+   Ist --alt ein git-Baum, muss sein HEAD zu --alt-stand passen (sonst Exit 2).
    Exitcode 0 nur ohne „fehlgeschlagen“. Keine Codes, Token, Schlüssel oder Geheimnisse in Ausgabe oder Bericht.
    ========================================================================== */
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { mkdtemp, rm, readdir, readFile, writeFile, mkdir, stat, cp } from "node:fs/promises";
 import { createHash, randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
@@ -110,6 +124,12 @@ export const PROFILE = Object.freeze({ aus: {}, live: LIVE_SCHALTER, vierAugen: 
      Widerrufbuch lohnfreigabe-widerruf.json in zustand/ an — ALT findet es beim Rückweg vor (ALT kennt den Namen nicht). */
   vollNeu: { ...LIVE_SCHALTER, CENTRIC_LOHN_ZWEITE_FREIGABE: "true", CENTRIC_LOHN_FREIGABE_PERSON: "true" } });
 
+/** W249: Bekannte ALT-Stände. `regelnInAlt`: ALT kennt F1, F4, F15, F16 und A-6 selbst. Ein neuer Produktionsstand wird hier
+    eingetragen; die Wahl ist ausdrücklich (nie aus dem Verhalten von ALT abgeleitet — sonst wählte ein kaputtes ALT sich
+    selbst die schwächere Prüfung). */
+export const ALT_STAENDE = Object.freeze({ "5b70b60a": Object.freeze({ regelnInAlt: true }), "5a1dca7b": Object.freeze({ regelnInAlt: false }) });
+export const PRODUKTIONSSTAND = "5b70b60a";
+
 /** W114: Ergebniszeile. Ein Rückweg-Risiko (ALT kann eine Regel des neuen Stands nicht halten) zählt weder als bestanden
     noch als fehlgeschlagen, steht aber immer mit Namen in der Zeile; übersprungene Prüfungen stehen mit Grund in der Zahl.
     @param {{ profil: string, modus: string, ergebnisse: { phase: string, name: string, ok: boolean }[],
@@ -139,6 +159,13 @@ async function hauptlauf() {
   const MODUS = arg("--modus") || "production";
   if (!["production", "development"].includes(MODUS)) { console.error(`Unbekannter Modus ${MODUS}`); process.exit(2); }
   const SCHALTER = PROFILE[PROFIL];
+  const ALT_STAND = arg("--alt-stand") || PRODUKTIONSSTAND;
+  if (!Object.prototype.hasOwnProperty.call(ALT_STAENDE, ALT_STAND)) { console.error(`Unbekannter ALT-Stand ${ALT_STAND}`); process.exit(2); }
+  const REGELN_IN_ALT = ALT_STAENDE[ALT_STAND].regelnInAlt;
+  if (await stat(path.join(ALT, ".git")).catch(() => null)) {
+    const kopf = spawnSync("git", ["-C", ALT, "rev-parse", "HEAD"], { encoding: "utf8" });
+    if (kopf.status !== 0 || !kopf.stdout.startsWith(ALT_STAND)) { console.error(`--alt ist nicht der Stand ${ALT_STAND}`); process.exit(2); }
+  }
   const VIER_AUGEN = SCHALTER.CENTRIC_LOHN_ZWEITE_FREIGABE === "true";
   const SELBSTSTART = SCHALTER.CENTRIC_SELBSTSTART === "true";
   const TEILWEG = SCHALTER.CENTRIC_TEILSPEICHERUNG === "true";
@@ -475,6 +502,13 @@ async function hauptlauf() {
     }
     return bild;
   }
+  /** F4: 403 SELBSTKORREKTUR, Stempel und Ist-Zeit unverändert. */
+  async function selbstkorrekturAbgewiesen(art, ende, name) {
+    const bild = async () => { const m = (await gespeichert(art)) || {}; return JSON.stringify([m.einstempeln?.["l1|2026-11-13"] ?? null, m.erfassung?.["l1|2026-11-13"] ?? null]); };
+    const vor = await bild();
+    const r = await korrektur(art, "LT", "l1", "2026-11-13", "06:00", ende, "Eigene Zeit nachgetragen (synthetisch)");
+    pruefe(name, r.status === 403 && r.d.code === "SELBSTKORREKTUR" && (await bild()) === vor, `Status ${r.status} ${r.text}`);
+  }
   const selbstfreigabeDa = (m) => !!(m && m.einstempeln && m.einstempeln["l1|2026-11-13"]
     && (m.einstempeln["l1|2026-11-13"].korrekturen || []).some((x) => x && x.selbstfreigabe === true));
   /** F4: Die zweite Leitung l2 wird „alte entscheidende Person“ — Person (angelegtAm), persönlicher Code (angelegt) und sein
@@ -513,6 +547,70 @@ async function hauptlauf() {
       for (const [k, v] of Object.entries(vorher)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
     }
   }
+  /* ------------------------- W249: Altbestand und W248 -------------------- */
+  const selbstAnzahl = (m) => ((m && m.einstempeln && m.einstempeln["l1|2026-11-13"] && m.einstempeln["l1|2026-11-13"].korrekturen) || [])
+    .filter((x) => x && x.selbstfreigabe === true).length;
+  /** Am ALT-Stand 5b70b60a entstehen keine Selbstfreigaben und keine ungültige Mindestgruppe mehr; die Produktion trägt sie
+      als Altbestand. Deshalb: ALT anhalten, mit den Bibliotheken von ALT in die Wegwerfablage schreiben, ALT neu starten. */
+  async function altbestandLegen(art, aendern) {
+    const name = stand;
+    await stoppen();
+    await mitAblage(ALT, {}, async (store, lib) => {
+      const B = await lib("server/lib/bestand.mjs");
+      const g = await B.bestandLesen(store(), R[art].bestand);
+      g.bestand.mandanten[0] = await aendern(g.bestand.mandanten[0], lib);
+      await B.bestandSchreiben(store(), R[art].bestand, g.bestand, { durch: MARKE });
+    });
+    await starten(ALT, name);
+  }
+  /** Zwei Selbstfreigaben von l1 auf der eigenen Zeit: Ereignisform von ALT (korrekturAnhaengen durch l2), dann Person und
+      Kennzeichen wie vor F4. */
+  const selbstfreigabenLegen = (art) => altbestandLegen(art, async (m, lib) => {
+    const { korrekturAnhaengen } = await lib("server/lib/stempelintegritaet.mjs");
+    let aus = m;
+    for (const [i, ende] of [[1, "14:07"], [2, "14:09"]]) {
+      const r = korrekturAnhaengen(aus, { personId: "l1", datum: "2026-11-13", start: "06:00", ende, pause: 30, grund: "Eigene Zeit nachgetragen (synthetisch, Altbestand)" },
+        { personId: "l2", name: MARKE, rolle: "leitung" }, new Date(), `kalt${i}`);
+      if (!r.mandant) throw new Error(`Altbestand nicht anlegbar: ${r.grund}`);
+      const k = r.mandant.einstempeln["l1|2026-11-13"].korrekturen.at(-1);
+      k.wer = { ...k.wer, personId: "l1" }; k.selbstfreigabe = true;
+      aus = r.mandant;
+    }
+    return aus;
+  });
+  const W248 = "pflege", AUSGESCHIEDEN = { status: "ausgeschieden", austritt: "2010-01-31" };
+  const personVon = (m, id) => ((m && m.personen) || []).find((x) => x && x.id === id) || null;
+  const fruehere = (m, id) => (personVon(m, id) || {}).frueherePersonalnummern || [];
+  const hatFeld = (m, id) => Object.prototype.hasOwnProperty.call(personVon(m, id) || {}, "frueherePersonalnummern");
+  const nummerSetzen = (id, nr) => schreiben(W248, "LT", (m) => { personVon(m, id).personalnummer = nr; });
+  /** Sichtbarkeit: Beschäftigte sehen die früheren Nummern nie; Planung höchstens dort, wo sie die Personalnummer selbst sieht. */
+  async function nummernSicht(name) {
+    const [pl, ma] = await Promise.all(["PL", "MA"].map((w) => lesen(W248, w)));
+    const mehr = ((betriebVon(pl) || {}).personen || []).filter((x) => x.frueherePersonalnummern && x.personalnummer === undefined).map((x) => x.id);
+    pruefe(name, pl.status === 200 && ma.status === 200 && !!betriebVon(ma) && !JSON.stringify(ma.d.bestand).includes("frueherePersonalnummern") && mehr.length === 0,
+      JSON.stringify({ status: [pl.status, ma.status], ma: JSON.stringify(ma.d.bestand || {}).includes("frueherePersonalnummern"), mehr }));
+    befund(`${name} — Planung erhält die Liste`, JSON.stringify(pl.d.bestand || {}).includes("frueherePersonalnummern"));
+  }
+  /** Gespeicherte Listen aller Personen (ALT liefert das ihm unbekannte Feld nicht aus — geprüft wird die Ablage). */
+  const listen = async () => JSON.stringify((((await gespeichert(W248)) || {}).personen || []).filter((x) => x.frueherePersonalnummern).map((x) => [x.id, x.frueherePersonalnummern]));
+  let listenNeu = null;
+  const NUR_ABLAGE = REGELN_IN_ALT ? [/^\/mandanten\/0\/personen\/\d+\/frueherePersonalnummern$/] : [];
+  /** Löschlauf über das Produkt (Vorschau, dann Bestätigung); nur mit CENTRIC_TEILSPEICHERUNG. */
+  async function loeschlaufAusfuehren() {
+    await frischeLeitung(W248);
+    const v = await http("/api/loeschlauf", { methode: "POST", token: R[W248].T.LT, rumpf: { vorschau: true } });
+    if (v.status !== 200 || !v.d.kennung) return v;
+    return http("/api/loeschlauf", { methode: "POST", token: R[W248].T.LT, rumpf: { bestaetigt: v.d.kennung } });
+  }
+  /** Person ausgeschieden anlegen und umnummerieren: entsteht eine Liste früherer Nummern. */
+  async function ausgeschiedeneAnlegen(id, alt, neu) {
+    const a = await schreiben(W248, "LT", (m) => { m.personen.push({ ...person(id, "mitarbeiter", alt), ...AUSGESCHIEDEN }); });
+    const b = await nummerSetzen(id, neu);
+    pruefe(`W248: ${id} (ausgeschieden) umnummeriert, NEU führt die frühere Nummer`, a.status === 200 && b.status === 200 && fruehere(await gespeichert(W248), id).length === 1,
+      `Status ${a.status}/${b.status} ${a.text} ${b.text}`);
+  }
+  const PRODUKTSICHERUNG = { marke: null, stempel: null };
+
   /* ------------------------- W114: Rückweglücken ------------------------- */
   /** Bibliotheken eines Stands direkt auf der Wegwerfablage (Server gestoppt), wie zweiteLeitungAltern. */
   async function mitAblage(baum, extra, fn) {
@@ -567,14 +665,14 @@ async function hauptlauf() {
   }
   const istVon = (m, k) => JSON.stringify((m && m.erfassung && m.erfassung[k]) || null);
   const stempelVon = (m, k) => JSON.stringify((m && m.einstempeln && m.einstempeln[k] && { s: m.einstempeln[k].start, e: m.einstempeln[k].ende }) || null);
-  const F13 = { tag: "a1|2026-12-03", ohne: "a2|2026-12-02", marke: null };   // tag: gestempelt; ohne: ungestempelte Ist-Zeit
+  const F13 = { tag: "a1|2026-12-03", ohne: "a2|2026-12-02", merker: "a2|2027-01-15", marke: null };   // tag: gestempelt; ohne: ungestempelte Ist-Zeit
   const OHNE_STEMPEL = { start: "06:00", ende: "12:00", bestaetigt: true, grund: "Ungestempelt nachgetragen (synthetisch, W114)" };
   const kgVon = (m) => (m && m.einstellungen ? m.einstellungen.kleingruppeK : undefined);
 
   const verlaufVon = (m, monat) => ((m && m.monatsabschluss && m.monatsabschluss[monat] && m.monatsabschluss[monat].verlauf) || [])
     .map((x) => `${x.art || x.aktion || "?"}${x.selbstfreigaben ? `:${x.selbstfreigaben}` : ""}`);
 
-  console.log(`W68 Datenverträglichkeit — Profil ${PROFIL}, NODE_ENV=${MODUS}, Schalter: ${Object.keys(SCHALTER).map((k) => `${k}=${SCHALTER[k]}`).join(" ") || "keine"}`);
+  console.log(`W68 Datenverträglichkeit — ALT-Stand ${ALT_STAND}, Profil ${PROFIL}, NODE_ENV=${MODUS}, Schalter: ${Object.keys(SCHALTER).map((k) => `${k}=${SCHALTER[k]}`).join(" ") || "keine"}`);
   try {
     /* ============================ Phase 1: ALT ============================ */
     await starten(ALT, "Phase 1 ALT (Live-Stand)");
@@ -646,10 +744,18 @@ async function hauptlauf() {
       }
       const ae = await antragUndEntscheidung(art, "2026-11-11");
       pruefe(`${art}: Korrekturantrag und Entscheidung`, ae.a.status === 200 && ae.e && ae.e.status === 200, `Antrag ${ae.a.status} ${ae.a.text} Entscheidung ${ae.e && ae.e.status} ${ae.e && ae.e.text}`);
-      /* F4: im alten Stand korrigiert die Leitung ihre eigene Zeit selbst (alte Regel, Kennzeichen selbstfreigabe). */
-      const s1 = await korrektur(art, "LT", "l1", "2026-11-13", "06:00", "14:10", "Eigene Zeit nachgetragen (synthetisch)");
-      pruefe(`${art}: ALT nimmt die Selbstkorrektur der Leitung an (alte Regel)`, s1.status === 200, `Status ${s1.status} ${s1.text}`);
-      pruefe(`${art}: Kennzeichen selbstfreigabe von ALT gespeichert`, selbstfreigabeDa(await gespeichert(art)));
+      if (REGELN_IN_ALT) {
+        await selbstkorrekturAbgewiesen(art, "14:10", `${art}: ALT weist die Selbstkorrektur der Leitung ab (403 SELBSTKORREKTUR), nichts geändert`);
+        await selbstfreigabenLegen(art);
+        const m1 = await gespeichert(art), l1 = betriebVon(await lesen(art));
+        pruefe(`${art}: Altbestand mit zwei Kennzeichen selbstfreigabe in der Ablage von ALT gespeichert und von ALT ausgeliefert`,
+          selbstAnzahl(m1) === 2 && selbstAnzahl(l1) === 2, `Ablage ${selbstAnzahl(m1)}, Lesen ${selbstAnzahl(l1)}`);
+      } else {
+        /* F4: im alten Stand korrigiert die Leitung ihre eigene Zeit selbst (alte Regel, Kennzeichen selbstfreigabe). */
+        const s1 = await korrektur(art, "LT", "l1", "2026-11-13", "06:00", "14:10", "Eigene Zeit nachgetragen (synthetisch)");
+        pruefe(`${art}: ALT nimmt die Selbstkorrektur der Leitung an (alte Regel)`, s1.status === 200, `Status ${s1.status} ${s1.text}`);
+        pruefe(`${art}: Kennzeichen selbstfreigabe von ALT gespeichert`, selbstfreigabeDa(await gespeichert(art)));
+      }
       const ab = await abschluss(art, "abschliessen", "2026-10");
       pruefe(`${art}: Monatsabschluss 2026-10`, ab.status === 200, `Status ${ab.status} ${ab.text}`);
       if (VIER_AUGEN) { await exportFreigeben(art, "2026-10"); await selbeLeitungWirdAbgewiesen(art, "2026-10"); }
@@ -661,6 +767,12 @@ async function hauptlauf() {
       F16.hash = F16.geheim ? createHash("sha256").update(F16.geheim).digest("hex") : null;
       pruefe(`${W114}: Kalender-Feed der Beschäftigten in ALT eingerichtet (F16)`, !!F16.geheim, `Status ${k.status} ${k.text}`);
       if (F16.geheim) { const f = await feedAbrufen(); pruefe(`${W114}: Feed in ALT abrufbar (F16)`, f.status === 200, `Status ${f.status}`); }
+    }
+    if (REGELN_IN_ALT) {
+      const s = await sicherungAnlegen(W248);
+      PRODUKTSICHERUNG.marke = s.status === 200 ? s.d.marke : null;
+      PRODUKTSICHERUNG.stempel = stempelVon(await gespeichert(W248), "a1|2026-11-10");
+      pruefe(`${W248}: Sicherung über das Produkt in ALT (POST /api/sicherung)`, !!PRODUKTSICHERUNG.marke, `Status ${s.status} ${s.text}`);
     }
     await phaseEnde();
     await zweiteLeitungAltern();
@@ -712,7 +824,8 @@ async function hauptlauf() {
       pruefe(`${art}: Korrektur der Leitungszeit durch die zweite, alte Leitung`, k1.status === 200, `Status ${k1.status} ${k1.text}`);
       const kl = (((await gespeichert(art)) || {}).einstempeln?.["l1|2026-11-13"]?.korrekturen) || [];
       pruefe(`${art}: Korrektur von l2 gespeichert (ohne selbstfreigabe), Kennzeichen aus ALT erhalten`,
-        kl.length >= 2 && kl[kl.length - 1].wer?.personId === "l2" && kl[kl.length - 1].selbstfreigabe !== true && kl.some((x) => x.selbstfreigabe === true),
+        kl.length >= 2 && kl[kl.length - 1].wer?.personId === "l2" && kl[kl.length - 1].selbstfreigabe !== true && kl.some((x) => x.selbstfreigabe === true)
+        && (!REGELN_IN_ALT || (kl.length === 3 && kl.filter((x) => x.selbstfreigabe === true).length === 2)),
         JSON.stringify(kl.map((x) => [x.wer?.personId, !!x.selbstfreigabe])));
       const k2 = await korrektur(art, "LT", "a1", "2026-11-17", "06:00", "14:00", "Nachtrag laut Dienstbuch (synthetisch)");
       pruefe(`${art}: Stempelkorrektur a1 2026-11-17`, k2.status === 200, `Status ${k2.status} ${k2.text}`);
@@ -721,7 +834,7 @@ async function hauptlauf() {
       const ab = await abschluss(art, "abschliessen", "2026-11");
       pruefe(`${art}: Monatsabschluss 2026-11`, ab.status === 200, `Status ${ab.status} ${ab.text}`);
       const v2 = ((await gespeichert(art))?.monatsabschluss?.["2026-11"]?.verlauf) || [];
-      pruefe(`${art}: NEU zählt die Selbstfreigabe aus ALT im Abschluss 2026-11`, v2.length > 0 && v2[v2.length - 1].selbstfreigaben >= 1,
+      pruefe(`${art}: NEU zählt die Selbstfreigabe aus ALT im Abschluss 2026-11`, v2.length > 0 && (REGELN_IN_ALT ? v2[v2.length - 1].selbstfreigaben === 2 : v2[v2.length - 1].selbstfreigaben >= 1),
         JSON.stringify(v2.map((x) => x.selbstfreigaben ?? null)));
       const ab9 = await abschluss(art, "abschliessen", "2026-09");
       pruefe(`${art}: Monatsabschluss 2026-09`, ab9.status === 200, `Status ${ab9.status} ${ab9.text}`);
@@ -772,6 +885,11 @@ async function hauptlauf() {
       F13.marke = s.status === 200 ? s.d.marke : null;
       pruefe(`F13/F15: Sicherung über das Produkt in NEU (POST /api/sicherung)`, !!F13.marke, `Status ${s.status} ${s.text}`);
       F13.istSicherung = istVon(await gespeichert(W114), F13.tag);
+      if (REGELN_IN_ALT) {
+        /* Merker: eine Planzelle in der Zukunft von nach der Sicherung — verschwindet sie, wurde wirklich zurückgespielt. */
+        const mk = await schreiben(W114, "PL", (mm) => { mm.abweichungen[F13.merker] = "S"; });
+        pruefe("F13/F15: Merker (Planzelle) nach der Sicherung gespeichert", mk.status === 200 && (await gespeichert(W114)).abweichungen?.[F13.merker] === "S", `Status ${mk.status} ${mk.text}`);
+      }
       const k = await korrektur(W114, "LT", "a1", "2026-12-03", "06:00", "13:33", "Nach der Sicherung korrigiert (synthetisch, W114)");
       const a2 = await schreiben(W114, "LT", (mm) => { mm.anker = "2026-01-06"; });
       /* ungestempelte Ist-Zeit (kein Stempel schützt sie) nach der Sicherung, durch die Planung (wie W92 F7) */
@@ -781,6 +899,22 @@ async function hauptlauf() {
       F13.istJetzt = istVon(m, F13.tag); F13.stempel = stempelVon(m, F13.tag); F13.ohneJetzt = istVon(m, F13.ohne);
       pruefe(`F13/F15: nach der Sicherung Ist-Zeit a1 2026-12-03 und Anker geändert`, k.status === 200 && a2.status === 200 && F13.istJetzt !== F13.istSicherung && m.anker === "2026-01-06",
         `Status ${k.status}/${a2.status} ${k.text} ${a2.text}`);
+    }
+    if (REGELN_IN_ALT) {
+      const a = await nummerSetzen("a2", "W68-104");
+      const m = await gespeichert(W248);
+      pruefe("W248: NEU führt die frühere Personalnummer eines Datensatzes aus ALT", a.status === 200 && fruehere(m, "a2").length === 1 && /68.?004/i.test(fruehere(m, "a2")[0]),
+        `Status ${a.status} ${a.text} ${JSON.stringify(fruehere(m, "a2"))}`);
+      if (TEILWEG) {
+        await ausgeschiedeneAnlegen("a4", "W68-101", "W68-102");
+        const l = await loeschlaufAusfuehren();
+        const m4 = await gespeichert(W248);
+        pruefe("W248: Löschlauf in NEU anonymisiert und entfernt die früheren Nummern; andere Personen behalten ihre", l.status === 200 && personVon(m4, "a4")?.anonym === true
+          && !personVon(m4, "a4").personalnummer && !hatFeld(m4, "a4") && fruehere(m4, "a2").length === 1, `Status ${l.status} ${l.text}`);
+        await ausgeschiedeneAnlegen("a5", "W68-201", "W68-202");   // bleibt fällig: den Löschlauf führt erst ALT aus
+      } else ueberspringe("W248 Löschlauf in NEU", "ohne CENTRIC_TEILSPEICHERUNG gibt es den Löschlauf der Leitung nicht");
+      await nummernSicht("W248: NEU liefert die früheren Nummern nicht an Beschäftigte, an die Planung nur mit der Personalnummer");
+      listenNeu = await listen();
     }
     await phaseEnde();
     const zustandNeu = zustandVorher;
@@ -804,24 +938,43 @@ async function hauptlauf() {
     }
 
     /* ======================= Phase 3: ALT (Rückweg) ====================== */
-    await phaseBeginn(ALT, "Phase 3 ALT (Rückweg) auf der von NEU beschriebenen Ablage und zustand/", bildVorher, ["/mandanten/0/schichtmodellFassungen"]);
+    await phaseBeginn(ALT, "Phase 3 ALT (Rückweg) auf der von NEU beschriebenen Ablage und zustand/", bildVorher, ["/mandanten/0/schichtmodellFassungen", ...NUR_ABLAGE]);
+    if (REGELN_IN_ALT) pruefe("W248: Listen früherer Nummern nach dem Wechsel auf ALT unverändert gespeichert", listenNeu !== "[]" && (await listen()) === listenNeu, await listen());
     befund("zustand/ von NEU, den ALT vorfindet", Object.keys(zustandNeu).map(ohneKennung));
     if (F13.marke) {
-      /* W114 F13/F15: ALT spielt die von NEU angelegte Sicherung über das Produkt zurück (gegen die Regel „während des
-         Rückwegs keine Rücksicherung“ — hier nur, um zu messen, was ALT dann tut). */
-      const w = await wiederherstellen(W114, F13.marke);
-      pruefe("F13/F15: ALT liest die Sicherung von NEU und spielt sie ohne Absturz zurück (kein 5xx)", w.status === 200, `Status ${w.status} ${w.text}`);
-      const m = await gespeichert(W114);
-      risiko("F13: Rücksicherung in ALT lässt die nach der Sicherung geänderte Ist-Zeit stehen", istVon(m, F13.tag) === F13.istJetzt,
-        `Ist-Zeit ${istVon(m, F13.tag) === F13.istSicherung ? "auf den Stand der Sicherung zurückgedreht" : "verändert"}`);
-      risiko("F13: Rücksicherung in ALT lässt die nach der Sicherung erfasste ungestempelte Ist-Zeit stehen", istVon(m, F13.ohne) === F13.ohneJetzt,
-        `ungestempelte Ist-Zeit nach der Rücksicherung ${istVon(m, F13.ohne) === "null" ? "entfernt" : "verändert"}`);
-      risiko("F15: Rücksicherung in ALT verweigert eine andere Betriebsfolge (Anker)", !!m && m.anker === "2026-01-06",
-        `Anker nach der Rücksicherung ${m && m.anker}`);
+      let m;
+      if (REGELN_IN_ALT) {
+        /* F15 in ALT: die Sicherung hat einen anderen Anker → 409, nichts geändert. Danach Anker zurückstellen, damit ALT die
+           Sicherung von NEU wirklich zurückspielt (sonst wären die F13-Prüfungen ohne Rücksicherung leer erfüllt). */
+        const vor = JSON.stringify(await gespeichert(W114));
+        const w0 = await wiederherstellen(W114, F13.marke);
+        pruefe("F15: ALT verweigert die Rücksicherung einer anderen Betriebsfolge (409 WIEDERHERSTELLEN_BETRIEBSFOLGE), nichts zurückgespielt",
+          w0.status === 409 && w0.d.code === "WIEDERHERSTELLEN_BETRIEBSFOLGE" && JSON.stringify(await gespeichert(W114)) === vor, `Status ${w0.status} ${w0.text}`);
+        const az = await schreiben(W114, "LT", (mm) => { mm.anker = "2026-01-05"; });
+        pruefe("F15: Anker der Sicherung in ALT wieder gesetzt", az.status === 200 && (await gespeichert(W114)).anker === "2026-01-05", `Status ${az.status} ${az.text}`);
+        const w = await wiederherstellen(W114, F13.marke);
+        m = await gespeichert(W114);
+        pruefe("F13/F15: ALT liest die Sicherung von NEU und spielt sie ohne Absturz zurück (kein 5xx)", w.status === 200, `Status ${w.status} ${w.text}`);
+        pruefe("F13/F15: ALT hat wirklich zurückgespielt (Merker von nach der Sicherung ist weg)", w.status === 200 && !!m && m.abweichungen?.[F13.merker] === undefined, String(m?.abweichungen?.[F13.merker]));
+        pruefe("F13: Rücksicherung in ALT lässt die nach der Sicherung geänderte Ist-Zeit stehen", w.status === 200 && istVon(m, F13.tag) === F13.istJetzt, istVon(m, F13.tag));
+        pruefe("F13: Rücksicherung in ALT lässt die nach der Sicherung erfasste ungestempelte Ist-Zeit stehen", w.status === 200 && F13.ohneJetzt !== "null" && istVon(m, F13.ohne) === F13.ohneJetzt, istVon(m, F13.ohne));
+      } else {
+        /* W114 F13/F15: ALT spielt die von NEU angelegte Sicherung über das Produkt zurück (gegen die Regel „während des
+           Rückwegs keine Rücksicherung“ — hier nur, um zu messen, was ALT dann tut). */
+        const w = await wiederherstellen(W114, F13.marke);
+        pruefe("F13/F15: ALT liest die Sicherung von NEU und spielt sie ohne Absturz zurück (kein 5xx)", w.status === 200, `Status ${w.status} ${w.text}`);
+        m = await gespeichert(W114);
+        risiko("F13: Rücksicherung in ALT lässt die nach der Sicherung geänderte Ist-Zeit stehen", istVon(m, F13.tag) === F13.istJetzt,
+          `Ist-Zeit ${istVon(m, F13.tag) === F13.istSicherung ? "auf den Stand der Sicherung zurückgedreht" : "verändert"}`);
+        risiko("F13: Rücksicherung in ALT lässt die nach der Sicherung erfasste ungestempelte Ist-Zeit stehen", istVon(m, F13.ohne) === F13.ohneJetzt,
+          `ungestempelte Ist-Zeit nach der Rücksicherung ${istVon(m, F13.ohne) === "null" ? "entfernt" : "verändert"}`);
+        risiko("F15: Rücksicherung in ALT verweigert eine andere Betriebsfolge (Anker)", !!m && m.anker === "2026-01-06",
+          `Anker nach der Rücksicherung ${m && m.anker}`);
+      }
       pruefe("F13: Stempel bleiben bei der Rücksicherung in ALT", stempelVon(m, F13.tag) === F13.stempel, stempelVon(m, F13.tag));
       pruefe("F13/F15: Rücksicherung in ALT behält die Felder des neuen Stands (Fassungen, Mindestgruppe, angelegtAm, Selbstfreigabe)",
         !!m && JSON.stringify(m.schichtmodellFassungen) === JSON.stringify(FASSUNGEN_NEU[W114]) && kgVon(m) === 7
-        && !!(m.personen.find((x) => x.id === "a3") || {}).angelegtAm && selbstfreigabeDa(m),
+        && !!(m.personen.find((x) => x.id === "a3") || {}).angelegtAm && selbstfreigabeDa(m) && (!REGELN_IN_ALT || selbstAnzahl(m) === 2),
         JSON.stringify({ f: !!m?.schichtmodellFassungen, kg: kgVon(m) }));
       pruefe("F13/F15: Abschlüsse und Lohnexport bleiben bei der Rücksicherung in ALT", !!(m && m.monatsabschluss["2026-11"]?.abgeschlossen === true
         && m.monatsabschluss["2026-10"]?.lohnexport && m.monatsabschluss["2026-09"]?.abgeschlossen === true));
@@ -855,8 +1008,11 @@ async function hauptlauf() {
       pruefe(`${art}: Wiederöffnen 2026-11 (von NEU abgeschlossen)`, wo.status === 200, `Status ${wo.status} ${wo.text}`);
       const k = await korrektur(art, "LT", "a1", "2026-11-18", "06:00", "14:00", "Nachtrag nach Wiederöffnen (synthetisch)");
       pruefe(`${art}: Stempelkorrektur nach Wiederöffnen`, k.status === 200, `Status ${k.status} ${k.text}`);
-      const s3 = await korrektur(art, "LT", "l1", "2026-11-13", "06:00", "14:15", "Eigene Zeit nach dem Rückweg (synthetisch)");
-      pruefe(`${art}: nach dem Rückweg gilt die alte Regel — ALT nimmt die Selbstkorrektur wieder an`, s3.status === 200, `Status ${s3.status} ${s3.text}`);
+      if (REGELN_IN_ALT) await selbstkorrekturAbgewiesen(art, "14:25", `${art}: nach dem Rückweg weist ALT die Selbstkorrektur ab (403 SELBSTKORREKTUR), nichts geändert`);
+      else {
+        const s3 = await korrektur(art, "LT", "l1", "2026-11-13", "06:00", "14:15", "Eigene Zeit nach dem Rückweg (synthetisch)");
+        pruefe(`${art}: nach dem Rückweg gilt die alte Regel — ALT nimmt die Selbstkorrektur wieder an`, s3.status === 200, `Status ${s3.status} ${s3.text}`);
+      }
       const ab = await abschluss(art, "abschliessen", "2026-11");
       pruefe(`${art}: erneuter Monatsabschluss 2026-11 im alten Stand`, ab.status === 200, `Status ${ab.status} ${ab.text}`);
       const kd = await korrektur(art, "LT", "a1", "2026-12-01", "06:00", "14:00", "Nachtrag Dezember (synthetisch)");
@@ -864,7 +1020,7 @@ async function hauptlauf() {
       const m = await gespeichert(art);
       const a3 = m && m.personen.find((x) => x.id === "a3");
       pruefe(`${art}: Serverstempel angelegtAm nach dem alten Stand erhalten`, !!(a3 && a3.angelegtAm));
-      pruefe(`${art}: Kennzeichen selbstfreigabe nach dem alten Stand erhalten`, selbstfreigabeDa(m));
+      pruefe(`${art}: Kennzeichen selbstfreigabe nach dem alten Stand erhalten`, selbstfreigabeDa(m) && (!REGELN_IN_ALT || selbstAnzahl(m) === 2), String(selbstAnzahl(m)));
       const k3 = (m && m.einstempeln["l1|2026-11-13"] && m.einstempeln["l1|2026-11-13"].korrekturen) || [];
       pruefe(`${art}: Korrektur der zweiten Leitung (in NEU geschrieben) nach dem alten Stand erhalten`, k3.some((x) => x && x.wer && x.wer.personId === "l2"),
         JSON.stringify(k3.map((x) => [x.wer?.personId, !!x.selbstfreigabe])));
@@ -872,26 +1028,55 @@ async function hauptlauf() {
     }
     /* ---- W114 in ALT: F1, F16, A-6 ---- */
     if (R.selbst && R.selbst.planer) {
+      const vor = await selbstAbschluss();
       const f1 = await platzhalterAbschluss("abschliessen");
       F13.f1Alt = f1.status;
-      risiko("F1: ALT weist den Abschluss über den Platzhaltercode ab", f1.status !== 200, `Status ${f1.status} (alte Regel)`);
+      if (REGELN_IN_ALT) pruefe("F1: ALT weist den Abschluss über den Platzhaltercode ab (403 ABSCHLUSS_PERSON_FEHLT), nichts geändert",
+        f1.status === 403 && f1.d.code === "ABSCHLUSS_PERSON_FEHLT" && (await selbstAbschluss()) === vor, `Status ${f1.status} ${f1.text}`);
+      else risiko("F1: ALT weist den Abschluss über den Platzhaltercode ab", f1.status !== 200, `Status ${f1.status} (alte Regel)`);
     } else ueberspringe("F1 Platzhalter-Abschluss in ALT", SELBSTSTART ? "Selbststart ohne Platzhaltercode der Planung" : "ohne CENTRIC_SELBSTSTART kein Platzhaltercode im Profil");
     if (F1O.code) {
+      const vor = await ohnePersonStand();
       const f1 = await ohnePersonAbschluss("abschliessen");
       F1O.alt = f1.status;
-      risiko("F1 (Leitungszugang ohne Person): ALT weist den Abschluss ab", f1.status !== 200, `Status ${f1.status}${f1.anmeldung ? " bei der Anmeldung (E-D1)" : ""} (alte Regel)`);
+      if (REGELN_IN_ALT) pruefe("F1 (Leitungszugang ohne Person): ALT weist den Abschluss ab (403), nichts geändert",
+        ohnePersonAbgewiesen(f1) && (await ohnePersonStand()) === vor, `Status ${f1.status} ${f1.text}`);
+      else risiko("F1 (Leitungszugang ohne Person): ALT weist den Abschluss ab", f1.status !== 200, `Status ${f1.status}${f1.anmeldung ? " bei der Anmeldung (E-D1)" : ""} (alte Regel)`);
     }
     if (F16.eintrag) {
       const f = await feedAbrufen();
       F16.alt = f.status;
-      risiko("F16: zurückgesicherter, bereinigter Altlink bleibt in ALT gesperrt", f.status === 404, `Status ${f.status}`);
+      (REGELN_IN_ALT ? pruefe : risiko)("F16: zurückgesicherter, bereinigter Altlink bleibt in ALT gesperrt", f.status === 404, `Status ${f.status}`);
     }
     {
       const kg = (await gespeichert(W114)) || {};
       pruefe("A-6: Mindestgruppe 7 aus NEU übersteht Rücksicherung und PUTs des alten Stands", kgVon(kg) === 7, String(kgVon(kg)));
       const k3 = await schreiben(W114, "LT", (mm) => { mm.einstellungen = { ...(mm.einstellungen || {}), kleingruppeK: 3 }; });
       F13.kgAlt = kgVon(await gespeichert(W114));
-      risiko("A-6: ALT weist eine Mindestgruppe unter 5 ab", !(k3.status === 200 && F13.kgAlt === 3), `Status ${k3.status}, gespeichert ${F13.kgAlt}`);
+      if (REGELN_IN_ALT) pruefe("A-6: ALT weist eine Mindestgruppe unter 5 ab (422 KLEINGRUPPE_UNGUELTIG), 7 bleibt",
+        k3.status === 422 && k3.d.code === "KLEINGRUPPE_UNGUELTIG" && F13.kgAlt === 7, `Status ${k3.status}, gespeichert ${F13.kgAlt}`);
+      else risiko("A-6: ALT weist eine Mindestgruppe unter 5 ab", !(k3.status === 200 && F13.kgAlt === 3), `Status ${k3.status}, gespeichert ${F13.kgAlt}`);
+    }
+    if (REGELN_IN_ALT) {
+      /* W248 auf dem Rückweg. */
+      const m = await gespeichert(W248);
+      pruefe("W248: ALT behält die früheren Nummern nach Voll-PUT und Teilweg", fruehere(m, "a2").length === 1, JSON.stringify(fruehere(m, "a2")));
+      await nummernSicht("W248: ALT liefert die früheren Nummern nicht an Beschäftigte, an die Planung nur mit der Personalnummer");
+      const a = await nummerSetzen("a2", "W68-204");
+      const m1 = await gespeichert(W248);
+      pruefe("W248: ALT ändert die Personalnummer; die in NEU geführte Liste bleibt", a.status === 200 && personVon(m1, "a2").personalnummer === "W68-204"
+        && fruehere(m1, "a2").length === 1 && JSON.stringify(fruehere(m1, "a2")) === JSON.stringify(fruehere(m, "a2")), `Status ${a.status} ${a.text}`);
+      risiko("W248: ALT führt bei einer Änderung die bisherige Nummer nach", fruehere(m1, "a2").length === 2, `Liste ${fruehere(m1, "a2").length} Eintrag`);
+      if (TEILWEG) {
+        pruefe("W248: von NEU anonymisierte Person bleibt in ALT anonym und ohne frühere Nummern", personVon(m1, "a4")?.anonym === true && !hatFeld(m1, "a4"));
+        const l = await loeschlaufAusfuehren();
+        const m2 = await gespeichert(W248);
+        pruefe("W248: Löschlauf in ALT auf den Daten von NEU läuft und anonymisiert", l.status === 200 && personVon(m2, "a5")?.anonym === true && !personVon(m2, "a5").personalnummer, `Status ${l.status} ${l.text}`);
+        risiko("W248: Löschlauf in ALT entfernt auch die früheren Nummern", !hatFeld(m2, "a5"), "Liste der anonymisierten Person bleibt in ALT gespeichert, bis NEU wieder läuft");
+      } else ueberspringe("W248 Löschlauf in ALT", "ohne CENTRIC_TEILSPEICHERUNG gibt es den Löschlauf der Leitung nicht");
+      /* A-6: Altwert unter 5, wie ihn ein Stand vor A-6 speichern konnte — damit Phase 4 das fail-closed-Lesen wirklich prüft. */
+      await altbestandLegen(W114, async (mm) => ({ ...mm, einstellungen: { ...(mm.einstellungen || {}), kleingruppeK: 3 } }));
+      pruefe("A-6: Altwert 3 in der Wegwerfablage gelegt (synthetisch)", kgVon(await gespeichert(W114)) === 3);
     }
     await phaseEnde();
     if (F16.buch) pruefe("F16: ALT lässt das Sperrbuch zugang-widerrufe.json unverändert", (await buchStand()) === F16.buch);
@@ -992,7 +1177,47 @@ async function hauptlauf() {
         a.status === 200 && w2.status === 409 && w2.d.code === "WIEDERHERSTELLEN_BETRIEBSFOLGE" && JSON.stringify(await gespeichert(W114)) === vor,
         `Status ${a.status}/${w2.status} ${w2.text}`);
     }
+    if (REGELN_IN_ALT) {
+      const m = await gespeichert(W248);
+      pruefe("W248: wieder in NEU ist die Liste aus Phase 2 da", fruehere(m, "a2").length === 1 && /68.?004/i.test(fruehere(m, "a2")[0]), JSON.stringify(fruehere(m, "a2")));
+      const a = await nummerSetzen("a2", "W68-304");
+      pruefe("W248: NEU führt danach die bisherige (in ALT gesetzte) Nummer nach", a.status === 200 && fruehere(await gespeichert(W248), "a2").some((x) => /68.?204/i.test(x)), `Status ${a.status} ${a.text}`);
+      if (TEILWEG) {
+        const vorher = hatFeld(await gespeichert(W248), "a5");
+        const l = await loeschlaufAusfuehren();
+        pruefe("W248: Löschlauf in NEU entfernt die in ALT liegengebliebenen früheren Nummern", vorher && l.status === 200 && !hatFeld(await gespeichert(W248), "a5"), `Status ${l.status}, vorher ${vorher} ${l.text}`);
+      }
+      /* Befund (kein Urteil): Rücksicherung in NEU auf einen Stand vor einer Umnummerierung. */
+      await frischeLeitung(W248);
+      const s = await sicherungAnlegen(W248);
+      const b = await nummerSetzen("a2", "W68-404");
+      const c = await nummerSetzen("a2", "W68-504");
+      const w = await wiederherstellen(W248, s.d.marke);
+      const nach = await gespeichert(W248);
+      pruefe("W248: Sicherung, zwei Umnummerierungen und Rücksicherung in NEU laufen", s.status === 200 && b.status === 200 && c.status === 200 && w.status === 200, `Status ${s.status}/${b.status}/${c.status}/${w.status} ${w.text}`);
+      risiko("PRODUKTBEFUND Kandidat (kein Rückweg) — W248: Rücksicherung in NEU behält die nach der Sicherung benutzte Personalnummer in der Liste", fruehere(nach, "a2").some((x) => /68.?404/i.test(x)),
+        `nach der Rücksicherung ${JSON.stringify(fruehere(nach, "a2"))}, die dazwischen benutzte Nummer fehlt`);
+    }
+    if (REGELN_IN_ALT) listenNeu = await listen();
     await phaseEnde();
+
+    if (REGELN_IN_ALT) {
+      /* ===== Phase 4b: ALT spielt seine Produktsicherung aus Phase 1 auf den von NEU beschriebenen Daten zurück ===== */
+      await phaseBeginn(ALT, "Phase 4b ALT: eigene Produktsicherung aus Phase 1 auf den Daten von NEU", bildVorher, NUR_ABLAGE);
+      pruefe("W248: Listen früherer Nummern nach dem erneuten Wechsel auf ALT unverändert gespeichert", listenNeu !== "[]" && (await listen()) === listenNeu, await listen());
+      const vor = await gespeichert(W248);
+      const w = await wiederherstellen(W248, PRODUKTSICHERUNG.marke);
+      const m = await gespeichert(W248);
+      pruefe("Rücksicherung der ALT-Produktsicherung in ALT gelingt", w.status === 200, `Status ${w.status} ${w.text}`);
+      pruefe("zurückgespielt: Personalnummer a2 wie in der Sicherung", personVon(m, "a2")?.personalnummer === "W68-004", String(personVon(m, "a2")?.personalnummer));
+      pruefe("Liste früherer Nummern bleibt bei der Rücksicherung in ALT wie zuvor", JSON.stringify(fruehere(m, "a2")) === JSON.stringify(fruehere(vor, "a2")) && fruehere(m, "a2").length > 0, JSON.stringify(fruehere(m, "a2")));
+      pruefe("Stempel und Abschlüsse bleiben bei der Rücksicherung in ALT", stempelVon(m, "a1|2026-11-10") === PRODUKTSICHERUNG.stempel
+        && ["2026-09", "2026-10", "2026-11"].every((x) => m.monatsabschluss?.[x]?.abgeschlossen === true));
+      const p = await schreiben(W248, "PL", (mm) => { mm.abweichungen["a1|2026-12-29"] = "S"; });
+      const k = await korrektur(W248, "LT", "a1", "2026-12-02", "06:00", "14:02", "Nachtrag nach der Rücksicherung (synthetisch)");
+      pruefe("Weiterarbeiten in ALT nach der Rücksicherung (Plan, Stempelkorrektur)", p.status === 200 && k.status === 200 && (await gespeichert(W248)).abweichungen["a1|2026-12-29"] === "S", `Status ${p.status}/${k.status} ${p.text} ${k.text}`);
+      await phaseEnde();
+    }
 
     /* ============ Phase 5: Sicherung von ALT unter NEU zurückgespielt ============ */
     await rm(DATEN, { recursive: true, force: true });
@@ -1048,6 +1273,30 @@ async function hauptlauf() {
     for (const x of kz.d.zugaenge || []) merken(x.code);
     pruefe("Kundenraumschutz gilt nach dem Zurückspielen weiter (409 kundenraum_gesperrt)", kz.status === 409, `Status ${kz.status} ${kz.text}`);
     await phaseEnde();
+
+    if (REGELN_IN_ALT) {
+      /* ============ Phase 6: Rückrollen mit Rücksicherung — Dateikopie aus Phase 1, wieder ALT ============ */
+      await rm(DATEN, { recursive: true, force: true });
+      await cp(SICHERUNG, DATEN, { recursive: true });
+      console.log("\n  (Ablage erneut durch die Sicherung aus Phase 1 ersetzt; zustand/ von NEU bleibt)");
+      await phaseBeginn(ALT, "Phase 6 ALT auf der zurückgespielten Sicherung von ALT (zustand/ von NEU)", bildSicherung);
+      if (F16.eintrag) { const f = await feedAbrufen(); pruefe("F16: ALT sperrt den bereinigten Altlink auch auf der Sicherung (404)", f.status === 404, `Status ${f.status}`); }
+      const a6 = await anmelden(BC);
+      pruefe("Betreiber in ALT nach dem Zurückspielen angemeldet", a6.status === 200, `Status ${a6.status} ${a6.text}`);
+      for (const art of ARTEN) {
+        const p = await schreiben(art, "PL", (mm) => { mm.abweichungen["a1|2026-12-30"] = "S"; });
+        const t = TEILWEG ? await teilSchreiben(art, "PL", "a2|2026-12-23", "S") : { status: 200 };
+        const k = await korrektur(art, "LT", "a1", "2026-11-19", "06:00", "14:00", "Nachtrag in ALT nach dem Zurückspielen (synthetisch)");
+        pruefe(`${art}: ALT arbeitet auf der Sicherung weiter (Plan, Teilweg, Stempelkorrektur)`, p.status === 200 && t.status === 200 && k.status === 200
+          && (await gespeichert(art)).abweichungen["a1|2026-12-30"] === "S", `Status ${p.status}/${t.status}/${k.status} ${p.text} ${k.text}`);
+        if (VIER_AUGEN) await lohnexport(art, "lohnexport-freigeben", "2026-10", "LT");
+        await exportBestaetigen(art, "2026-10", VIER_AUGEN ? "L2" : "LT");
+        const ab = await abschluss(art, "abschliessen", "2026-11");
+        pruefe(`${art}: Monatsabschluss 2026-11 in ALT nach dem Zurückspielen, Selbstfreigaben gezählt`, ab.status === 200
+          && (await gespeichert(art)).monatsabschluss["2026-11"].verlauf.at(-1).selbstfreigaben === 2, `Status ${ab.status} ${ab.text}`);
+      }
+      await phaseEnde();
+    }
 
     stand = "Gesamt";
     console.log("\nGesamt");
