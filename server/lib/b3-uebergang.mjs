@@ -17,6 +17,7 @@
      persönliche Zugänge (Einladung, WP-18) bleibt Sache der Leitung.
    ========================================================================== */
 import { alleKontenStreng } from "./konten.mjs";
+import { codeBindung } from "./erstbefuellung.mjs";
 import { zugangsInventur } from "./zugangsinventur.mjs";
 import { bestandLesenStreng, bestandSchreiben, unterRaumsperre } from "./bestand.mjs";
 import { servermitteilung } from "./mitteilungen.mjs";
@@ -71,7 +72,8 @@ export function uebergangMeldungen(m, heute) {
  * Ändert keine Codes. @param {any} store @param {{ jetzt?: Date }} [o] @returns {Promise<{ gemeldet: number, fehler: number }>}
  */
 export async function uebergangLauf(store, { jetzt = new Date() } = {}) {
-  const inv = zugangsInventur(await alleKontenStreng(store), { jetzt: jetzt.getTime() });
+  const konten = await alleKontenStreng(store);
+  const inv = zugangsInventur(konten, { jetzt: jetzt.getTime() });
   const raeume = [...new Set(inv.betriebe.filter((b) => gemeinsam(b) > 0).map((b) => b.raum))];
   const heute = betriebstag(jetzt);
   let gemeldet = 0, fehler = 0;
@@ -81,9 +83,12 @@ export async function uebergangLauf(store, { jetzt = new Date() } = {}) {
         const mit = await bestandLesenStreng(store, raum);
         const liste = mit && mit.bestand && Array.isArray(mit.bestand.mandanten) ? mit.bestand.mandanten : [];
         let neu = 0, geaendert = 0;
+        /* W243: gemeldet wird nur für Codes, die nach der Regel der Anmeldung noch zu diesem Betrieb gehören. */
+        const gebunden = zugangsInventur(Object.fromEntries(Object.entries(konten)
+          .filter(([, k]) => k && k.bestand === raum && codeBindung(mit && mit.bestand, k).ok)), { jetzt: jetzt.getTime() });
         const mandanten = liste.map((m, i) => {
           if (!istObjekt(m) || !uebergangFaellig(m, jetzt.getTime()) || uebergangGemeldet(m)) return m;
-          if (!inv.betriebe.some((b) => b.raum === raum && passt(b, m, i) && gemeinsam(b) > 0)) return m;
+          if (!gebunden.betriebe.some((b) => passt(b, m, i) && gemeinsam(b) > 0)) return m;
           const n = uebergangMeldungen(m, heute);
           const e = entwurfsmodell(m);
           /* Die Marke auch ohne neue Mitteilung (keine aktive Leitung, schon vorhanden): gemeldet ist gemeldet. */
