@@ -278,6 +278,13 @@ Dringende Sicherheits-, Integritäts-, Budget- und Betreiberinformationen werden
 **Verbrauchsmessung:** Basis (gemessen, bis 06.12. 20:06 UTC, vor dem Sitzungsübergang): 4 061 Modellaufrufe, 1 011 reine Textantworten (25 %), mittlere Kontextgröße 284 995 Tokens, Eingang 1,157 Mrd. (davon 98,7 % Cache gelesen), Ausgabe 2,90 Mio.
 Zähler: `werkzeug/sitzung-verbrauch.py <protokoll.jsonl> [--ab …]`. Die Messung **nach** dem Sitzungsübergang beginnt mit dem Protokoll der neuen Sitzung; Vergleichsgrößen je abgeschlossenem Arbeitspaket (Aufrufe, Kontext, Cache, Ausgabe, Dauer, Qualität). Es gibt noch keine „nachher“-Werte; keine Obergrenze wird als Ergebnis ausgewiesen.
 
+### Ergänzung 07.12.2026: externe Design-Werkzeuge (geprüft, nicht installiert)
+
+Betreiberauftrag Designqualität. `dickwu/apple-design-skill` und `emilkowalski/skills` sind in festen Fassungen statisch geprüft; Ergebnis, Grenzen und Empfehlung je Skill stehen in
+[`DESIGN-WERKZEUGE-2026-12-07.md`](DESIGN-WERKZEUGE-2026-12-07.md). Nur aufgabenbezogenes Lesen, keine Installation, keine Hooks, keine fremden Skripte.
+
+`github.com/wondelai/skills`: nur für spätere Phasen vorgemerkt, ungeprüft, ohne Marketingstrategie.
+
 ## Phase 3 – Vorbereitung der CENTRIC-Markteinführung
 
 Werkzeuge:
