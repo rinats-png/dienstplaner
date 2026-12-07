@@ -40,3 +40,22 @@ Die Aktualisierung im vorhandenen Ausgabeordner ergab 4 377 Knoten aus nur 147 D
 - Graphify: vollständiger Neubau mit Plausibilitätsprüfung (umgesetzt: `werkzeug/graph-neu.sh`).
 - Kontingent: veraltete, stagnierende oder nicht prüfbare Werte lösen keine Drosselung oder Pause aus (umgesetzt in `~/.local/bin/centric-kontingent`, Vorfassung `.vor-20261207`; Fälle „veraltet“ und „stagniert“ geprüft).
 - E-8 vorbereiten (Fenster 05:30–06:30 MEZ); bis dahin unabhängige Arbeit autonom. Grenzen unverändert; reversible technische Entscheidungen trifft der Koordinator.
+
+---
+
+# Betreiberentscheidungen 07.12.2026 (Nachmittag; Niederschrift, wird ins Repository übernommen)
+
+## E-DEPLOY-2
+- Stufe A genehmigt.
+- Stufe B vorerst nicht genehmigt, ausdrücklich als spätere Ausbaustufe vorgesehen.
+- Stufe C mit kryptografisch abgesicherten Sammelfreigaben, möglichst geringe persönliche Abhängigkeit. Eine Sammelfreigabe nennt konkrete, bereits geprüfte Artefakte bzw. unveränderliche Digests; keine Freigabe unbekannter künftiger Änderungen.
+- Autonom: Entwicklung, Reviews, Tests, Integration, Staging, Release-Vorbereitung, Auslieferung freigegebener Artefakte, Produktionsabnahme, Überwachung, Rollback.
+- Langfristig prüfen, ob zusätzliche technische Isolation begrenzte Änderungskategorien automatisch freigabefähig macht. Dateipfade oder KI-Reviewer allein genügen nicht.
+
+## E-DEPLOY-3
+Hardwaregestützt mit Haupt- und Ersatzschlüssel grundsätzlich bevorzugt. Erst konkrete Empfehlung. Nichts kaufen, nichts produktiv umstellen.
+
+## Prioritäten
+1. W225 nacharbeiten, unabhängig prüfen, priorisiert ausliefern (wartet nicht auf E-DEPLOY-1). 2. Gefährliche Betriebslisten-Änderungen bis dahin technisch und reversibel unterbinden (prüfen). 3. W224 abschließen. 4. Alarmierung über Resend und externe Überwachung. 5. W226-Nacharbeit. 6. E-DEPLOY-1. 7. Autonome Modulprüfung. 8. Eine gemeinsame Betreibersitzung vorbereiten.
+
+Berechtigungstrennung umfasst alle direkten und indirekten Wege: GitHub-Admin, Token, SSH, Docker, sudo, Windows, CI-Workflows. Die gestörte Befehlsprüfung wird nicht umgangen. E-8 bleibt offen. Berichte unterscheiden **autonome Ausführung eines freigegebenen Deployments** von **autonomer Freigabe neuen Programmcodes**.

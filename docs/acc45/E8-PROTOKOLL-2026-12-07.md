@@ -71,3 +71,6 @@ Integration möglich mit Auflagen, **Einsatz gegen Produktion: nein**. Hoch: Fre
 3. Betreiberauflage: Nachweis autonomer Deploymentfähigkeit (W226 nicht produktionstauglich; E-DEPLOY-1).
 4. Nach Abschluss: `.env.vor-20261207T060752Z`, `~/mp-e8-w191`, Starterkopien entfernen.
 Offen außerhalb E-8-Abschluss: Teil 4 Schlüsselverwahrung, Verwalterlaufzeit, W225, 24 alte `data.vor-*`.
+
+## Nachtrag 07.12. 08:35 MEZ
+Bedingung 9 erfüllt: W224 integriert (fce59e80), Volllauf 948 Testdateien grün, 1 übersprungen; 21810 Tests bestanden, 7 erwartet fehlschlagend, 19 übersprungen, 34 offen (todo).

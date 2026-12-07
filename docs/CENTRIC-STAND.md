@@ -4,6 +4,14 @@ Koordinator: lokale Claude-Code-Sitzung auf dem Lenovo (`DESKTOP-TO0I59E`)
 
 ## Wiederanlaufstand (maßgeblich, laufend gepflegt)
 
+**07.12. 08:40 MEZ — aktueller Kurzstand (geht dem Folgenden vor).**
+- Produktion `centric-dp:90c04c40`; Rückweg `5a1dca7b`. E-8 **offen** (Live-Prüfliste, Nachweis autonomer Deploymentfähigkeit; Teil 4 offen). `acc45` = fce59e80 + Dokumentation (W224 integriert, Volllauf grün).
+- Betreiber 07.12.: Prioritäten und E-DEPLOY-2/-3 in `acc45/ENTSCHEIDUNG-BETREIBER-2026-12-07.md`. Priorität 1: W225 nacharbeiten, Opus-Review, ausliefern (möglichst allein auf Stand 90c04c40, mit Sicherung und Rückweg; Demozugänge danach neu binden).
+- Zweige, nicht integriert: `w225/betriebsbindung` (Nacharbeit läuft), `w226/autonomes-deploy` 8a8fe674 (Nachschau fehlt), `w227/alarmierung` 6a2eb800 (Opus-Review läuft).
+- Bis W225 ausgeliefert ist: keine Betreiberzugänge für echte Räume anlegen; Betriebsliste im Demoraum nicht ändern (lesend geprüft: Betreiberzugang nur in `demo-schau`).
+- Danach: E-DEPLOY-1 (`acc45/E-DEPLOY-1-ENTWURF-2026-12-07.md`, ungeprüft), autonome Modulprüfung, Betreibersitzung. Offen: Prüfraum `r-uqgjhaa6cdx4p4nq` entfernen (genehmigt), 24 `data.vor-*` nur inventarisiert.
+- Abo-Woche 95 %, Prognose Erschöpfung 07.12. ca. 19:50, Reset 08.12. 13:00.
+
 **07.12. 06:20 UTC — Produktion jetzt `centric-dp:90c04c40`** (E-8 ausgeführt, noch nicht abgeschlossen: Modulprüfung und Betreiberentscheidung zur Demozuordnung offen; `docs/acc45/E8-PROTOKOLL-2026-12-07.md`). Rückweg `5a1dca7b`.
 Stand: **07.12.2026 04:30 MEZ (Wiederanlauf in neuer Sitzung).** Maßgeblich für eine Übernahme ohne Gesprächsverlauf und für „CENTRIC WAKE UP“ (Ablauf in `CLAUDE.md`). Der Koordinator pflegt
 nur diesen Abschnitt bei jedem Integrationsschritt. Frühere Fassungen stehen unten unter „Historie“ und sind **nicht** mehr maßgeblich.
