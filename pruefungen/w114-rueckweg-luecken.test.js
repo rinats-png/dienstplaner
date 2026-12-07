@@ -73,7 +73,9 @@ describe("W117 F1 Leitungszugang ohne Person im Werkzeug", () => {
     expect(werkzeug).toMatch(/async function ohnePersonAbschluss\(/);
     const treffer = (re) => (werkzeug.match(re) || []).length;
     expect(treffer(/pruefe\("F1 \(Leitungszugang ohne Person\): NEU weist den Abschluss ab/g)).toBe(2);
-    expect(treffer(/ohnePersonAbgewiesen\(f1\)/g)).toBe(2);
+    /* W249: dritte Stelle — am Produktionsstand weist auch ALT ab (Prüfung statt Rückweg-Risiko). */
+    expect(treffer(/ohnePersonAbgewiesen\(f1\)/g)).toBe(3);
+    expect(treffer(/pruefe\("F1 \(Leitungszugang ohne Person\): ALT weist den Abschluss ab \(403\), nichts geändert"/g)).toBe(1);
     expect(treffer(/risiko\("F1 \(Leitungszugang ohne Person\): ALT weist den Abschluss ab"/g)).toBe(1);
     const block = werkzeug.slice(werkzeug.indexOf("async function ohnePersonAbschluss("), werkzeug.indexOf("async function ohnePersonAbschluss(") + 600);
     expect(block).not.toMatch(/SELBSTSTART/);
