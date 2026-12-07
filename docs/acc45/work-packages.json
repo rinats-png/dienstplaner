@@ -6,17 +6,17 @@
     "BLOCKED": 129,
     "READY": 28,
     "IN_PROGRESS": 27,
-    "REVIEW": 25,
-    "INTEGRATED": 120,
+    "REVIEW": 18,
+    "INTEGRATED": 127,
     "DONE": 3
   },
   "jeStrang": {
     "acc45": {
       "pakete": 180,
-      "offen": 95,
+      "offen": 88,
       "restPT": {
-        "min": 106.02499999999995,
-        "max": 193.8999999999999
+        "min": 105.47499999999998,
+        "max": 192.29999999999995
       }
     },
     "wp19": {
@@ -53,8 +53,8 @@
     }
   },
   "offenerAufwandPT": {
-    "min": 374.02500000000026,
-    "max": 652.8000000000005
+    "min": 373.47500000000014,
+    "max": 651.2000000000003
   },
   "kritischerPfad": {
     "summe": 54,
@@ -8516,12 +8516,12 @@
       "aufwandPT": {"min":0.5,"max":1},
       "steuerung": {"stand":"2026-12-07","rang":4,"blockade":null,"schreibbereich":["deploy/alarm/","docs/BETRIEB-ALARMIERUNG.md","pruefungen/w227-alarmierung.test.js"],"pruefung":"opus","freigabe":"docs/acc45/ENTSCHEIDUNG-BETREIBER-2026-12-07.md: Ausnahme geschützte Pfade für W227, erweitert auf W233 3e6b7358"},
       "abhaengigkeiten": ["W233"],
-      "status": "REVIEW",
+      "status": "INTEGRATED",
       "stufen": {
         "implementiert": {"wert":true,"beleg":"48685166 (w227/alarmierung)"},
-        "lokalGetestet": {"wert":false,"beleg":null},
-        "reviewt": {"wert":false,"beleg":null},
-        "integriert": {"wert":false,"beleg":null},
+        "lokalGetestet": {"wert":true,"beleg":"Volllauf des Integrationslaufs zu Merge 85108b33"},
+        "reviewt": {"wert":true,"beleg":"unabhängige Prüfung vor Integration, Freigabezeile"},
+        "integriert": {"wert":true,"beleg":"Merge 85108b33 auf acc45/steuerung-archiv"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
@@ -8531,11 +8531,11 @@
       "modell": "sonnet",
       "konfliktzonen": [],
       "pr": [],
-      "nachweis": "docs/acc45/ENTSCHEIDUNG-BETREIBER-2026-12-07.md",
+      "nachweis": "Merge 85108b33 auf acc45/steuerung-archiv",
       "akzeptanz": "Alarmierung über Resend (deploy/alarm), Repository-Anteil",
       "tests": "",
       "dateien": "deploy/alarm/",
-      "notiz": "Integrationslauf abgebrochen, nicht in origin/acc45/steuerung-archiv. Wird zusammen mit W233 integriert. Nicht installiert, kein Alarmversand."
+      "notiz": "Integriert am 07.12.2026. Nicht installiert, kein Alarmversand."
     },
     {
       "id": "W227-BETRIEB",
@@ -8806,12 +8806,12 @@
       "aufwandPT": {"min":0.5,"max":1},
       "steuerung": {"stand":"2026-12-07","rang":null,"blockade":null,"schreibbereich":["pruefungen/w218-orakel-schreibwege.test.js","pruefungen/basis/","docs/acc45/N14-ORAKEL.md"],"pruefung":"opus"},
       "abhaengigkeiten": [],
-      "status": "REVIEW",
+      "status": "INTEGRATED",
       "stufen": {
         "implementiert": {"wert":true,"beleg":"123bbe08"},
-        "lokalGetestet": {"wert":false,"beleg":null},
-        "reviewt": {"wert":false,"beleg":null},
-        "integriert": {"wert":false,"beleg":null},
+        "lokalGetestet": {"wert":true,"beleg":"Volllauf des Integrationslaufs zu Merge 0e49e41f"},
+        "reviewt": {"wert":true,"beleg":"unabhängige Prüfung vor Integration, Freigabezeile"},
+        "integriert": {"wert":true,"beleg":"Merge 0e49e41f auf acc45/steuerung-archiv"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
@@ -8821,11 +8821,11 @@
       "modell": "sonnet",
       "konfliktzonen": [],
       "pr": [],
-      "nachweis": "docs/acc45/BACKLOG-ABGLEICH-2026-12-07.md (Zweig w222/backlog)",
+      "nachweis": "Merge 0e49e41f auf acc45/steuerung-archiv",
       "akzeptanz": "N-14: Vergleichsorakel der weiteren Schreibwege",
       "tests": "",
       "dateien": "pruefungen/w218-orakel-schreibwege.test.js, pruefungen/basis/, docs/acc45/N14-ORAKEL.md",
-      "notiz": "Opus-Review-Lücke dokumentiert; Integration offen. Dieselben Commits liegen auch auf w228."
+      "notiz": "Integriert am 07.12.2026."
     },
     {
       "id": "W219",
@@ -8835,12 +8835,12 @@
       "aufwandPT": {"min":0.5,"max":1},
       "steuerung": {"stand":"2026-12-07","rang":null,"blockade":null,"schreibbereich":["pruefungen/w219-n14-oberflaechenbasis.test.js","pruefungen/vergleich.mjs","werkzeug/vergleich-lauf.mjs","docs/acc45/N14-OBERFLAECHENBASIS.md","docs/acc45/N14-ORAKEL.md","package.json"],"pruefung":"opus"},
       "abhaengigkeiten": [],
-      "status": "REVIEW",
+      "status": "INTEGRATED",
       "stufen": {
         "implementiert": {"wert":true,"beleg":"ecac296c"},
-        "lokalGetestet": {"wert":false,"beleg":null},
-        "reviewt": {"wert":false,"beleg":null},
-        "integriert": {"wert":false,"beleg":null},
+        "lokalGetestet": {"wert":true,"beleg":"Volllauf des Integrationslaufs zu Merge 0e49e41f"},
+        "reviewt": {"wert":true,"beleg":"unabhängige Prüfung vor Integration, Freigabezeile"},
+        "integriert": {"wert":true,"beleg":"Merge 0e49e41f auf acc45/steuerung-archiv"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
@@ -8850,11 +8850,11 @@
       "modell": "sonnet",
       "konfliktzonen": ["package.json"],
       "pr": [],
-      "nachweis": "docs/acc45/BACKLOG-ABGLEICH-2026-12-07.md (Zweig w222/backlog)",
+      "nachweis": "Merge 0e49e41f auf acc45/steuerung-archiv",
       "akzeptanz": "N-14: Oberflächenbasis der vier Rollen",
       "tests": "",
       "dateien": "pruefungen/w219-n14-oberflaechenbasis.test.js, pruefungen/vergleich.mjs, werkzeug/vergleich-lauf.mjs, docs/acc45/N14-OBERFLAECHENBASIS.md, docs/acc45/N14-ORAKEL.md, package.json",
-      "notiz": "Integration offen; Abschluss des Reviews hier nicht belegt."
+      "notiz": "Integriert am 07.12.2026."
     },
     {
       "id": "W228",
@@ -8864,12 +8864,12 @@
       "aufwandPT": {"min":0.5,"max":2},
       "steuerung": {"stand":"2026-12-07","rang":null,"blockade":null,"schreibbereich":["pruefungen/w218-orakel-schreibwege.test.js","pruefungen/basis/","docs/acc45/N14-ORAKEL.md"],"pruefung":"opus"},
       "abhaengigkeiten": ["W218","W219"],
-      "status": "REVIEW",
+      "status": "INTEGRATED",
       "stufen": {
         "implementiert": {"wert":true,"beleg":"095d08b1"},
-        "lokalGetestet": {"wert":false,"beleg":null},
+        "lokalGetestet": {"wert":true,"beleg":"Volllauf des Integrationslaufs zu Merge 0e49e41f"},
         "reviewt": {"wert":true,"beleg":"geprüft laut CENTRIC-STAND 07.12. 09:15"},
-        "integriert": {"wert":false,"beleg":null},
+        "integriert": {"wert":true,"beleg":"Merge 0e49e41f auf acc45/steuerung-archiv"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
@@ -8879,11 +8879,11 @@
       "modell": "sonnet",
       "konfliktzonen": [],
       "pr": [],
-      "nachweis": "docs/acc45/BACKLOG-ABGLEICH-2026-12-07.md (Zweig w222/backlog)",
+      "nachweis": "Merge 0e49e41f auf acc45/steuerung-archiv",
       "akzeptanz": "N-14: Messlücke aus dem W218-Review schließen (Backlog a1)",
       "tests": "",
       "dateien": "pruefungen/w218-orakel-schreibwege.test.js, pruefungen/basis/, docs/acc45/N14-ORAKEL.md",
-      "notiz": "Baut auf W219/W218 auf: W218 zuerst."
+      "notiz": "Integriert am 07.12.2026."
     },
     {
       "id": "W223",
@@ -8893,12 +8893,12 @@
       "aufwandPT": {"min":0.25,"max":1},
       "steuerung": {"stand":"2026-12-07","rang":null,"blockade":null,"schreibbereich":["src/ansichten/lohnausgabe.jsx","src/speicher.js","pruefungen/w223-klaerungsbericht-ui.test.js"],"pruefung":"sonnet"},
       "abhaengigkeiten": [],
-      "status": "REVIEW",
+      "status": "INTEGRATED",
       "stufen": {
         "implementiert": {"wert":true,"beleg":"68fdcc85"},
-        "lokalGetestet": {"wert":false,"beleg":null},
+        "lokalGetestet": {"wert":true,"beleg":"Volllauf des Integrationslaufs zu Merge 0e49e41f"},
         "reviewt": {"wert":true,"beleg":"geprüft laut CENTRIC-STAND 07.12. 09:15"},
-        "integriert": {"wert":false,"beleg":null},
+        "integriert": {"wert":true,"beleg":"Merge 0e49e41f auf acc45/steuerung-archiv"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
@@ -8908,11 +8908,11 @@
       "modell": "sonnet",
       "konfliktzonen": [],
       "pr": [],
-      "nachweis": "docs/acc45/BACKLOG-ABGLEICH-2026-12-07.md (Zweig w222/backlog)",
+      "nachweis": "Merge 0e49e41f auf acc45/steuerung-archiv",
       "akzeptanz": "N-05 a: Klärungsbericht in der Lohnausgabe abrufbar, dunkel (Backlog a4)",
       "tests": "",
       "dateien": "src/ansichten/lohnausgabe.jsx, src/speicher.js, pruefungen/w223-klaerungsbericht-ui.test.js",
-      "notiz": ""
+      "notiz": "Integriert am 07.12.2026."
     },
     {
       "id": "W220",
@@ -9386,12 +9386,12 @@
       "aufwandPT": {"min":0.25,"max":1},
       "steuerung": {"stand":"2026-12-07","rang":4,"blockade":null,"schreibbereich":["deploy/alarm/","docs/BETRIEB-ALARMIERUNG.md","pruefungen/w227-alarmierung.test.js"],"pruefung":"opus","freigabe":"docs/acc45/ENTSCHEIDUNG-BETREIBER-2026-12-07.md: deploy/ ausdrücklich für w233/alarm-nachbesserung 3e6b7358; keine produktive Installation"},
       "abhaengigkeiten": [],
-      "status": "REVIEW",
+      "status": "INTEGRATED",
       "stufen": {
         "implementiert": {"wert":true,"beleg":"3e6b7358"},
-        "lokalGetestet": {"wert":false,"beleg":null},
+        "lokalGetestet": {"wert":true,"beleg":"Volllauf des Integrationslaufs zu Merge 85108b33"},
         "reviewt": {"wert":true,"beleg":"geprüft laut CENTRIC-STAND 07.12. 09:15"},
-        "integriert": {"wert":false,"beleg":null},
+        "integriert": {"wert":true,"beleg":"Merge 85108b33 auf acc45/steuerung-archiv"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
@@ -9401,11 +9401,11 @@
       "modell": "sonnet",
       "konfliktzonen": [],
       "pr": [],
-      "nachweis": "docs/CENTRIC-STAND.md (Kurzstand 07.12. 09:15)",
+      "nachweis": "Merge 85108b33 auf acc45/steuerung-archiv",
       "akzeptanz": "Alarmierung bei voller Platte, Neustart/OOM, falsche Entwarnungen (Nachbesserung W227)",
       "tests": "",
       "dateien": "deploy/alarm/, docs/BETRIEB-ALARMIERUNG.md, pruefungen/w227-alarmierung.test.js",
-      "notiz": "Enthält W227. Integration durch den Koordinator."
+      "notiz": "Integriert am 07.12.2026. Nicht installiert, kein Alarmversand."
     },
     {
       "id": "W234",
@@ -9473,12 +9473,12 @@
       "aufwandPT": {"min":0.25,"max":1},
       "steuerung": {"stand":"2026-12-07","rang":null,"blockade":null,"schreibbereich":["werkzeug/integrieren.sh","pruefungen/w218-integrieren.test.js"],"pruefung":"opus"},
       "abhaengigkeiten": [],
-      "status": "REVIEW",
+      "status": "INTEGRATED",
       "stufen": {
         "implementiert": {"wert":true,"beleg":"48669dda"},
-        "lokalGetestet": {"wert":false,"beleg":null},
+        "lokalGetestet": {"wert":true,"beleg":"Volllauf des Integrationslaufs zu Merge 7797ba8e"},
         "reviewt": {"wert":true,"beleg":"geprüft laut CENTRIC-STAND 07.12. 09:15"},
-        "integriert": {"wert":false,"beleg":null},
+        "integriert": {"wert":true,"beleg":"Merge 7797ba8e auf acc45/steuerung-archiv"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
@@ -9488,11 +9488,11 @@
       "modell": "sonnet",
       "konfliktzonen": [],
       "pr": [],
-      "nachweis": "docs/CENTRIC-STAND.md (Kurzstand 07.12. 09:15)",
+      "nachweis": "Merge 7797ba8e auf acc45/steuerung-archiv",
       "akzeptanz": "Integration in eigenem Integrations-Worktree",
       "tests": "",
       "dateien": "werkzeug/integrieren.sh, pruefungen/w218-integrieren.test.js",
-      "notiz": "Skript integriert sich mit der alten Fassung; neuer Integrations-Worktree noch ohne echten Volllauf. Danach tor/ in die geschützten Pfade aufnehmen."
+      "notiz": "Integriert am 07.12.2026."
     },
     {
       "id": "W232",

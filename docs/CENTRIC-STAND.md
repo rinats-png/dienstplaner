@@ -4,7 +4,15 @@ Koordinator: lokale Claude-Code-Sitzung auf dem Lenovo (`DESKTOP-TO0I59E`)
 
 ## Wiederanlaufstand (maßgeblich, laufend gepflegt)
 
-**07.12. 10:30 MEZ — aktueller Kurzstand (geht dem Folgenden vor).**
+**07.12. 12:50 MEZ — aktueller Kurzstand (geht dem Folgenden vor).**
+- **Produktion: `centric-dp:df2b4101`** (`sha256:ee7bddb4…85e3`, Betreiberfreigabe), seit 12:36 MEZ, healthy; Rückweg `90c04c40` mit `.vor-20261207T103613Z/`; Sicherung und Wiederherstellungsprobe vorher/nachher bestanden.
+- **Offen (Betreiber):** Demozugänge neu binden (`~/demo-bindung.py`); bis dahin 403. Danach Prüfung der drei Demos, aller Zugänge und der Logs.
+- **W225 noch nicht auf `acc45`:** Übernahme auf `w225/acc45-uebernahme` läuft. Bis zur Integration darf nichts von `acc45` ausgeliefert werden.
+- Integriert: W231, W227/W233 (nicht installiert), W218, W219, W223, W228, W229, W236 (`0e49e41f`).
+- Offen: Doku-Bündel `sammel/doku-2026-12-07` e320be2d (Review fehlt) · W235 4dd96c7f + W238 506e74e1 (CI zu W238 wartet; Scan-Ausnahme = Betreiberentscheidung) · W240 API-Wechselautomatik in Arbeit, nichts installiert · W226 und E-DEPLOY-1 brauchen Freigabe geschützter Pfade.
+- Kontingent: Abo-Woche erschöpft laut Betreiber, Zusatzguthaben 100 USD, API-Grenze 100 USD (Modus `abo`), Reset 08.12. 13:00.
+
+**07.12. 10:30 MEZ — früherer Kurzstand (überholt).**
 - Produktion unverändert (`90c04c40`, Rückweg `5a1dca7b`). `acc45` ohne neue Merges: zwei Läufe scheiterten an Wächtertests und wurden zurückgebaut.
 - **Integrationsfolge:** W231 `b4d99884` (läuft) → W227 über `w233/alarm-nachbesserung` `3c48284c` (Betreiberfreigabe; `deploy/` byte-gleich mit 3e6b7358; `CENTRIC_GESCHUETZT_OK=1`) → W223 68fdcc85 → W218 123bbe08 → W219 ecac296c → W228 095d08b1 → W229 788ac549. Vorher je Zweig die Wächtertests (prozess-wachen, verdrahtung, release-pruefung) im Testmerge laufen lassen.
 - **W225:** d6b130d9 Review „ausliefern: nein“ (5 Sperren ohne Test; Sicherungsschlüssel verschobener Betriebe ungültig; Wettlauf `seit`). Nacharbeit läuft; danach Review und Volllauf auf dem exakten Hotfix-Commit, dann Image-Freigabe durch den Betreiber.
