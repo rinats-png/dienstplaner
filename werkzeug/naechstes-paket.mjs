@@ -8,13 +8,13 @@
    (docs/acc45/work-packages.json); alle anderen offenen Pakete sind
    Altbestand und werden nie vorgeschlagen.
 
-   offen      IN_PROGRESS oder REVIEW ohne Blockadegrund: zuerst
-              abschließen; belegt ihren Schreibbereich.
-   bereit     nicht begonnen, alle Abhängigkeiten erledigt, keine Blockade.
-              Der Status BLOCKED muss dafür nicht von Hand umgestellt werden.
+   offen      begonnen (IN_PROGRESS oder REVIEW) und abschließbar.
+   bereit     nicht begonnen und startbar. Der Status BLOCKED muss nach
+              Erledigung der Abhängigkeiten nicht von Hand umgestellt werden.
    konflikt   wie bereit, aber Schreibbereich oder Konfliktzone überschneidet
-              sich mit offener Arbeit oder einem höher gereihten Paket.
-   blockiert  Blockadegrund oder unerledigte Abhängigkeit.
+              sich mit begonnener Arbeit oder einem höher gereihten Paket.
+   blockiert  Blockadegrund, unerledigte Abhängigkeit, BLOCKED ohne beides
+              (Quellfehler) oder geschützte Pfade ohne steuerung.freigabe.
 
    Rang: steuerung.rang (Betreiberreihenfolge), dann Priorität, Restaufwand, ID.
    Exit 0 mit mindestens einem bereiten Paket, 1 ohne, 2 bei Fehler.
@@ -24,7 +24,7 @@
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { paketeAus, pruefeQuelle, restAufwand, ERLEDIGT } from "./acc45-backlog.mjs";
+import { paketeAus, pruefeQuelle, restAufwand, ohneGrund, ERLEDIGT } from "./acc45-backlog.mjs";
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const RANG = { P0: 0, P1: 1, P2: 2, P3: 3 };
@@ -33,6 +33,14 @@ const OFFEN = ["IN_PROGRESS", "REVIEW"];
 
 /* Ein Eintrag mit "/" am Ende meint den ganzen Ordner. */
 const trifft = (a, b) => a === b || (a.endsWith("/") && b.startsWith(a)) || (b.endsWith("/") && a.startsWith(b));
+
+/* Wie werkzeug/integrieren.sh (Stufe 15), zusätzlich tor/ (CENTRIC-STAND 07.12.). */
+export const GESCHUETZT = Object.freeze(["deploy/", "Dockerfile", ".github/workflows/", "tor/"]);
+const ohneStrich = (x) => x.replace(/\/$/, "");
+const unter = (a, b) => a === b || a.startsWith(`${b}/`);
+/** Einträge des Schreibbereichs, die einen geschützten Pfad treffen (auch als Oberordner). */
+export const geschuetzte = (schreibbereich) => schreibbereich.filter((x) => GESCHUETZT.some((g) =>
+  unter(ohneStrich(x), ohneStrich(g)) || unter(ohneStrich(g), ohneStrich(x))));
 
 /** Gemeinsame Dateien/Ordner und Konfliktzonen zweier Pakete. */
 export function ueberschneidung(a, b) {
@@ -52,12 +60,21 @@ export function lage(pakete) {
     gibtFrei: aktuell.filter((q) => q.abhaengigkeiten.includes(p.id)).map((q) => q.id), ...mehr,
   });
   const r = { offen: [], bereit: [], konflikt: [], blockiert: [], altbestand: 0 };
-  /* Mit Blockadegrund ist auch begonnene Arbeit blockiert und belegt keinen Schreibbereich. */
-  const belegt = aktuell.filter((p) => OFFEN.includes(p.status) && !p.steuerung.blockade);
+  /* Begonnene Arbeit mit Zweig belegt ihren Schreibbereich, auch wenn sie gerade nicht abschließbar ist. */
+  const belegt = aktuell.filter((p) => OFFEN.includes(p.status) && (p.branch || !p.steuerung.blockade));
+  const sperren = (p) => {
+    const geschuetzt = p.steuerung.freigabe ? [] : geschuetzte(p.steuerung.schreibbereich);
+    return [
+      p.steuerung.blockade,
+      ohneGrund(p) ? "Quellfehler: BLOCKED ohne Blockadegrund und ohne Abhängigkeit" : null,
+      geschuetzt.length ? `geschützte Pfade ohne eingetragene Betreiberfreigabe (${geschuetzt.join(", ")})` : null,
+      fehlt(p).length ? `wartet auf ${fehlt(p).join(", ")}` : null,
+    ].filter(Boolean);
+  };
   for (const p of aktuell) {
-    const gruende = [p.steuerung.blockade, fehlt(p).length ? `wartet auf ${fehlt(p).join(", ")}` : null].filter(Boolean);
-    if (OFFEN.includes(p.status) && !p.steuerung.blockade) { r.offen.push(eintrag(p, { gruende })); continue; }
+    const gruende = sperren(p);
     if (gruende.length) { r.blockiert.push(eintrag(p, { gruende })); continue; }
+    if (OFFEN.includes(p.status)) { r.offen.push(eintrag(p)); continue; }
     const mit = belegt.map((q) => ({ id: q.id, was: ueberschneidung(p, q) })).filter((x) => x.was.length);
     if (mit.length) r.konflikt.push(eintrag(p, { mit }));
     else { r.bereit.push(eintrag(p)); belegt.push(p); }
@@ -86,15 +103,15 @@ export function main(argv, say = (s) => console.log(s), pakete = null) {
   const frei = (e) => (e.gibtFrei.length ? `; gibt frei: ${e.gibtFrei.join(", ")}` : "");
   say(`Nächstes Paket: ${l.bereit[0]?.id ?? "keines bereit"}`);
   say(`\nOFFEN auf Zweig (zuerst abschließen): ${l.offen.length}`);
-  for (const e of l.offen) say(`${kopf(e)}  ${e.status}  ${e.branch ?? "ohne Zweig"}${e.gruende.length ? `  [${e.gruende.join("; ")}]` : ""}${frei(e)}`);
+  for (const e of l.offen) say(`${kopf(e)}  ${e.status}  ${e.branch ?? "ohne Zweig"}${frei(e)}`);
   say(`\nBEREIT: ${l.bereit.length}`);
   for (const e of l.bereit) say(`${kopf(e)}  ${e.titel}${e.abhaengigkeiten.length ? `; nach ${e.abhaengigkeiten.join(", ")}` : ""}${frei(e)}`);
   say(`\nSCHREIBKONFLIKT: ${l.konflikt.length}`);
   for (const e of l.konflikt) say(`${kopf(e)}  mit ${e.mit.map((x) => `${x.id} (${x.was.join(", ")})`).join("; ")}`);
   say(`\nBLOCKIERT: ${l.blockiert.length}`);
-  for (const e of l.blockiert) say(`  ${e.id}  ${e.prio}  ${e.gruende.join("; ")}`);
+  for (const e of l.blockiert) say(`  ${e.id}  ${e.prio}  ${e.gruende.join("; ")}${e.branch && OFFEN.includes(e.status) ? `  (Zweig ${e.branch})` : ""}`);
   say(`\nAltbestand ohne Steuerangaben (nie vorgeschlagen): ${l.altbestand}`);
-  if (!pakete) for (const id of integrierteZweige(l.offen)) say(`HINWEIS ${id}: Zweig liegt vollständig in HEAD, Status in der SSOT nachführen.`);
+  if (!pakete) for (const id of integrierteZweige([...l.offen, ...l.blockiert.filter((e) => OFFEN.includes(e.status))])) say(`HINWEIS ${id}: Zweig liegt vollständig in HEAD, Status in der SSOT nachführen.`);
   return code;
 }
 

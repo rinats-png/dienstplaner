@@ -64,9 +64,10 @@ const leereStufen = () => Object.fromEntries(STUFEN.map((k) => [k, { wert: false
 const alsSpanne = (x) => (typeof x === "number" ? { min: x, max: x } : { min: x.min, max: x.max });
 
 export const PRUEFMODELLE = Object.freeze(["opus", "sonnet", "keine"]);
+export const ohneGrund = (p) => p.status === "BLOCKED" && !p.steuerung?.blockade && p.abhaengigkeiten.length === 0;
 const steuerungForm = (s) => ({
   stand: s.stand, rang: s.rang ?? null, blockade: s.blockade ?? null, schreibbereich: [...(s.schreibbereich || [])],
-  pruefung: s.pruefung ?? null, ...(s.historisch ? { historisch: s.historisch } : {}),
+  pruefung: s.pruefung ?? null, ...(s.freigabe ? { freigabe: s.freigabe } : {}), ...(s.historisch ? { historisch: s.historisch } : {}),
 });
 
 /** Ein Paket in die kanonische Form bringen (feste Schlüsselreihenfolge). */
@@ -162,7 +163,11 @@ export function pruefeQuelle(pakete) {
       if (!PRUEFMODELLE.includes(st.pruefung)) w(`steuerung.pruefung ${st.pruefung} (zulässig: ${PRUEFMODELLE.join("|")})`);
       if (st.rang !== null && !(Number.isInteger(st.rang) && st.rang > 0)) w("steuerung.rang keine positive Ganzzahl");
       if (st.blockade !== null && !(typeof st.blockade === "string" && st.blockade.trim())) w("steuerung.blockade leer");
-      if (st.schreibbereich.some((x) => typeof x !== "string" || !x.trim())) w("steuerung.schreibbereich ungültig");
+      /* Nur schlichte Pfade ab Repo-Wurzel, sonst griffe die Prüfung geschützter Pfade ins Leere. */
+      if (st.schreibbereich.some((x) => typeof x !== "string" || !/^[\w.][\w./-]*$/.test(x) || x.startsWith("./") || x.split("/").includes("..") || x.includes("//")))
+        w("steuerung.schreibbereich ungültig");
+      if ("freigabe" in st && !(typeof st.freigabe === "string" && st.freigabe.trim())) w("steuerung.freigabe leer");
+      if (!st.historisch && ohneGrund(p)) w("BLOCKED ohne Blockadegrund und ohne Abhängigkeit");
     }
     for (const z of p.konfliktzonen) if (!KONFLIKTZONEN.includes(z)) w(`Konfliktzone ${z} unbekannt`);
     for (const k of STUFEN) {

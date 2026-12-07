@@ -75,7 +75,8 @@ describe("Repo-Stand: Quelle gültig, alle erzeugten Zahlen passen", () => {
   it("Ehrlichkeit: Staging, Freigabe, Produktion nur mit Beleg; integriert nur mit Merge-Beleg (PR)", () => {
     const q = BL.quelleLesen();
     for (const p of q.pakete) {
-      /* W229 (07.12.2026): Auf acc45 wird ohne PR integriert (werkzeug/integrieren.sh); dort ist der Merge-Commit der Beleg. */
+      /* W229 (07.12.2026): Auf acc45 wird ohne PR integriert (werkzeug/integrieren.sh); dort ist der Merge-Commit der Beleg.
+         Dass es ihn gibt, prüft der Test „Merge-Belege“ per git. */
       if (p.stufen.integriert.wert === true) expect(p.stufen.integriert.beleg, p.id).toMatch(/#\d+|Merge [0-9a-f]{8,40} auf acc45\/steuerung-archiv/);
       for (const s of ["stagingGeprueft", "fachlichFreigegeben", "produktiv"])
         if (p.stufen[s].wert !== false) expect(p.stufen[s].beleg, `${p.id}.${s}`).toBeTruthy();
@@ -389,5 +390,51 @@ describe("Prognose: Simulation, Konfliktzonen, Kalender", () => {
       expect(e1.C[s].c1).toBeLessThanOrEqual(e1.C[s].at);
       for (const u of ["A", "B", "C"]) expect(e1[u][s].at).toBeGreaterThanOrEqual(Math.floor(e1[u][s].untergrenzeArbeit));
     }
+  });
+});
+
+/* W229: Ein Beleg „Merge <hash> auf acc45/steuerung-archiv“ gilt nur, wenn der Commit Vorfahr des geprüften Stands ist.
+   Im flachen Klon (CI) ist die Vorgeschichte nicht da: Der Test erscheint dann als übersprungen, nicht als bestanden. */
+function mergeBelegPruefen(beleg, wurzel) {
+  const git = (...a) => spawnSync("git", a, { cwd: wurzel, encoding: "utf8" });
+  const hashes = [...String(beleg).matchAll(/Merge ([0-9a-f]{8,40}) auf acc45\/steuerung-archiv/g)].map((m) => m[1]);
+  const offen = hashes.filter((h) => git("merge-base", "--is-ancestor", h, "HEAD").status !== 0);
+  if (!offen.length) return "ok";
+  return git("rev-parse", "--is-shallow-repository").stdout.trim() === "true" ? "unpruefbar" : "fehlt";
+}
+
+describe("Merge-Belege", () => {
+  const beleg = (h) => `Merge ${h} auf acc45/steuerung-archiv`;
+
+  it("Repository-Stand: jeder genannte Merge-Commit ist Vorfahr von HEAD", (ctx) => {
+    const ergebnisse = BL.quelleLesen().pakete.map((p) => [p.id, mergeBelegPruefen(p.stufen.integriert.beleg, REPO)]);
+    expect(ergebnisse.filter(([, e]) => e === "fehlt")).toEqual([]);
+    const unpruefbar = ergebnisse.filter(([, e]) => e === "unpruefbar").map(([id]) => id);
+    if (unpruefbar.length) ctx.skip(`flacher Klon, Merge-Beleg nicht prüfbar: ${unpruefbar.join(", ")}`);
+  });
+
+  it("Vorfahr gilt; fremder oder erfundener Commit fehlt; im flachen Klon unprüfbar", async () => {
+    const basis = await mkdtemp(path.join(tmpdir(), "w229-"));
+    try {
+      const voll = path.join(basis, "voll"), flach = path.join(basis, "flach");
+      await mkdir(voll);
+      const git = (...a) => {
+        const r = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", ...a], { cwd: voll, encoding: "utf8" });
+        expect(r.status, r.stderr).toBe(0);
+        return r.stdout.trim();
+      };
+      const commit = (t) => { git("commit", "-q", "--allow-empty", "-m", t); return git("rev-parse", "HEAD"); };
+      git("init", "-q");
+      const alt = commit("a");
+      git("checkout", "-q", "-b", "seite");
+      const fremd = commit("seite");
+      git("checkout", "-q", "-");
+      commit("b");
+      git("clone", "-q", "--depth", "1", `file://${voll}`, flach);
+      expect(mergeBelegPruefen(beleg(alt), voll)).toBe("ok");
+      expect(mergeBelegPruefen(beleg(fremd), voll)).toBe("fehlt");
+      expect(mergeBelegPruefen(beleg("0123456789ab"), voll)).toBe("fehlt");
+      expect(mergeBelegPruefen(beleg(alt), flach)).toBe("unpruefbar");
+    } finally { await rm(basis, { recursive: true, force: true }); }
   });
 });

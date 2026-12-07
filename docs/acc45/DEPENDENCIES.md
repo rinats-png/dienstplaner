@@ -4,7 +4,7 @@ Erzeugt von `werkzeug/acc45-backlog.mjs` aus `docs/acc45/work-packages.json` (ni
 
 **Kritischer Pfad gemeinsam** (offener Entwicklungsaufwand, ohne extern): WP-I4 → WP-I7 → WP-I8 → WP-I9 → WP-I34 → WP-I37 = **39–69 PT**
 **Ohne Intelligence:** WP-23 = **21–36 PT**
-**Offener Entwicklungsaufwand:** 374,25–652,9 PT in 168 Paketen (zuzüglich 34 externe Abnahmen/Entscheidungen)
+**Offener Entwicklungsaufwand:** 374,03–652,8 PT in 174 Paketen (zuzüglich 34 externe Abnahmen/Entscheidungen)
 
 WP-09 ist nur Livegang-Reihenfolge und zählt im Pfad nicht als Abhängigkeit. Der Graph zeigt nur offene Pakete.
 
@@ -71,9 +71,10 @@ flowchart LR
     WEBSITE_W8_1["WEBSITE-W8-1<br/>BLOCKED"]
     W225["W225<br/>IN_PROGRESS"]
     W225_LIEFERUNG["W225-LIEFERUNG<br/>BLOCKED"]
+    W227["W227<br/>REVIEW"]
     W227_BETRIEB["W227-BETRIEB<br/>BLOCKED"]
     W226["W226<br/>REVIEW"]
-    E_DEPLOY_1["E-DEPLOY-1<br/>READY"]
+    E_DEPLOY_1["E-DEPLOY-1<br/>IN_PROGRESS"]
     E_DEPLOY_3["E-DEPLOY-3<br/>BLOCKED"]
     MODULPRUEFUNG_AUTO["MODULPRUEFUNG-AUTO<br/>READY"]
     BETREIBERSITZUNG["BETREIBERSITZUNG<br/>BLOCKED"]
@@ -82,7 +83,7 @@ flowchart LR
     VARIANTE_C["VARIANTE-C<br/>BLOCKED"]
     W218["W218<br/>REVIEW"]
     W219["W219<br/>REVIEW"]
-    W228["W228<br/>IN_PROGRESS"]
+    W228["W228<br/>REVIEW"]
     W223["W223<br/>REVIEW"]
     W220["W220<br/>REVIEW"]
     W221["W221<br/>REVIEW"]
@@ -100,6 +101,11 @@ flowchart LR
     MEHRSCHICHTIG_BETREIBER["MEHRSCHICHTIG-BETREIBER<br/>BLOCKED"]
     P2_38["P2-38<br/>BLOCKED"]
     BETREIBER_NACHWEISE["BETREIBER-NACHWEISE<br/>BLOCKED"]
+    W233["W233<br/>REVIEW"]
+    W234["W234<br/>IN_PROGRESS"]
+    W230["W230<br/>REVIEW"]
+    W231["W231<br/>REVIEW"]
+    W232["W232<br/>REVIEW"]
   end
   subgraph wp19[WP-19-Module]
     WP_19_1["WP-19.1<br/>IN_PROGRESS"]
@@ -409,6 +415,9 @@ flowchart LR
   WEBSITE_W4 --> WEBSITE_W7
   V4_4 --> V4_4c
   W225 --> W225_LIEFERUNG
+  W233 --> W227
+  W227 --> W227_BETRIEB
+  W233 --> W227_BETRIEB
   E_DEPLOY_1 --> E_DEPLOY_3
   E_DEPLOY_1 --> BETREIBERSITZUNG
   MODULPRUEFUNG_AUTO --> BETREIBERSITZUNG
@@ -416,6 +425,8 @@ flowchart LR
   W204_LIEFERUNG --> VARIANTE_C
   W228 --> VARIANTE_C
   WP48_9_MATRIX --> VARIANTE_C
+  W218 --> W228
+  W219 --> W228
   W218 --> WP48_9_MATRIX
   W219 --> WP48_9_MATRIX
   W228 --> N14_REST
@@ -720,10 +731,10 @@ flowchart LR
 | WEBSITE-W8-1 | acc45 | P1 | 0,25–0,5 | 0,25–0,5 | – | – | sonnet | BLOCKED |
 | W225 | acc45 | P0 | 0,5–1 | 0,25–0,5 | – | daten.mjs, rechte.mjs, package.json | opus | IN_PROGRESS |
 | W225-LIEFERUNG | acc45 | P0 | 0,25–0,5 | 0,25–0,5 | W225 | – | sonnet | BLOCKED |
-| W227 | acc45 | P1 | 0,5–1 | 0 | – | – | sonnet | INTEGRATED |
-| W227-BETRIEB | acc45 | P1 | 0,25–0,5 | 0,25–0,5 | W227 | – | sonnet | BLOCKED |
+| W227 | acc45 | P1 | 0,5–1 | 0,1–0,2 | W233 | – | sonnet | REVIEW |
+| W227-BETRIEB | acc45 | P1 | 0,25–0,5 | 0,25–0,5 | W227, W233 | – | sonnet | BLOCKED |
 | W226 | acc45 | P1 | 0,5–1 | 0,1–0,2 | – | – | sonnet | REVIEW |
-| E-DEPLOY-1 | acc45 | P1 | 1–2 | 1–2 | – | – | opus | READY |
+| E-DEPLOY-1 | acc45 | P1 | 1–2 | 0,5–1 | – | – | opus | IN_PROGRESS |
 | E-DEPLOY-3 | acc45 | P1 | 1–3 | 1–3 | E-DEPLOY-1 | – | sonnet | BLOCKED |
 | MODULPRUEFUNG-AUTO | acc45 | P1 | 0,5–1,5 | 0,5–1,5 | – | – | sonnet | READY |
 | BETREIBERSITZUNG | acc45 | P1 | 0,25–0,5 | 0,25–0,5 | E-DEPLOY-1, MODULPRUEFUNG-AUTO | – | sonnet | BLOCKED |
@@ -732,7 +743,7 @@ flowchart LR
 | VARIANTE-C | acc45 | P2 | 3–6 | 3–6 | W204-LIEFERUNG, W228, WP48-9-MATRIX | – | sonnet | BLOCKED |
 | W218 | acc45 | P2 | 0,5–1 | 0,1–0,2 | – | – | sonnet | REVIEW |
 | W219 | acc45 | P2 | 0,5–1 | 0,1–0,2 | – | package.json | sonnet | REVIEW |
-| W228 | acc45 | P2 | 0,5–2 | 0,25–1 | – | – | sonnet | IN_PROGRESS |
+| W228 | acc45 | P2 | 0,5–2 | 0,1–0,4 | W218, W219 | – | sonnet | REVIEW |
 | W223 | acc45 | P2 | 0,25–1 | 0,05–0,2 | – | – | sonnet | REVIEW |
 | W220 | acc45 | P3 | 0,25–0,5 | 0,05–0,1 | – | – | sonnet | REVIEW |
 | W221 | acc45 | P3 | 0,25–0,5 | 0,05–0,1 | – | – | sonnet | REVIEW |
@@ -750,3 +761,8 @@ flowchart LR
 | MEHRSCHICHTIG-BETREIBER | acc45 | P3 | 0,25–1 | 0,25–1 | – | – | sonnet | BLOCKED |
 | P2-38 | acc45 | P3 | 0,25–1 | 0,25–1 | – | – | sonnet | BLOCKED |
 | BETREIBER-NACHWEISE | acc45 | P3 | 0,25–1 | 0,25–1 | – | – | sonnet | BLOCKED |
+| W233 | acc45 | P1 | 0,25–1 | 0,05–0,2 | – | – | sonnet | REVIEW |
+| W234 | acc45 | P1 | 0,25–1 | 0,13–0,5 | – | – | sonnet | IN_PROGRESS |
+| W230 | acc45 | P3 | 0,25–1 | 0,05–0,2 | – | – | sonnet | REVIEW |
+| W231 | acc45 | P2 | 0,25–1 | 0,05–0,2 | – | – | sonnet | REVIEW |
+| W232 | acc45 | P3 | 0,25–1 | 0,05–0,2 | – | – | sonnet | REVIEW |

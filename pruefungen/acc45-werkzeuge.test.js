@@ -16,7 +16,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { lage, main as naechstesPaket } from "../werkzeug/naechstes-paket.mjs";
+import { lage, geschuetzte, main as naechstesPaket } from "../werkzeug/naechstes-paket.mjs";
 
 vi.setConfig({ testTimeout: 60000 });
 
@@ -416,11 +416,45 @@ describe("naechstes-paket: Lage bereit / blockiert / Schreibkonflikt", () => {
       paket("WEG", "READY", { historisch: "gebaut" }),
       alt,
     ]));
-    expect(ids(l.offen)).toEqual(["LAEUFT"]);
+    expect(ids(l.offen)).toEqual([]); // LAEUFT schreibt in deploy/ ohne Freigabe
     expect(ids(l.bereit)).toEqual(["ZUERST", "C"]);
-    expect(ids(l.konflikt).sort()).toEqual(["DATEI", "ORDNER", "SPAET", "ZONE"]);
-    expect(ids(l.blockiert)).toEqual(["GESPERRT"]);
+    expect(ids(l.konflikt).sort()).toEqual(["DATEI", "SPAET", "ZONE"]);
+    expect(ids(l.blockiert).sort()).toEqual(["GESPERRT", "LAEUFT", "ORDNER"]);
     expect(l.altbestand).toBe(1);
+  });
+
+  it("geschützte Pfade: ohne eingetragene Freigabe weder startbar noch abschließbar", () => {
+    for (const x of ["deploy/", "deploy", "deploy/a/b.sh", "Dockerfile", ".github/", ".github/workflows/x.yml", "tor/tor.sh"])
+      expect(geschuetzte([x]), x).toEqual([x]);
+    for (const x of ["deployment.md", "docs/Dockerfile.md", ".github/CODEOWNERS", "server/tor.mjs"]) expect(geschuetzte([x]), x).toEqual([]);
+    const bau = (extra) => lage(BL.paketeAus(["READY", "REVIEW", "IN_PROGRESS"].map((st) =>
+      paket(st, st, { schreibbereich: [`deploy/${st}`], ...extra }))));
+    const ohne = bau({});
+    expect([...ohne.bereit, ...ohne.offen, ...ohne.konflikt]).toEqual([]);
+    expect(ohne.blockiert).toHaveLength(3);
+    const mit = bau({ freigabe: "Betreiber 07.12." });
+    expect(ids(mit.bereit)).toEqual(["READY"]);
+    expect(ids(mit.offen).sort()).toEqual(["IN_PROGRESS", "REVIEW"]);
+    expect(BL.pruefeQuelle(BL.paketeAus([paket("X", "READY", { schreibbereich: ["./deploy/x"] })]))).toHaveLength(1);
+  });
+
+  it("BLOCKED ohne Grund und Abhängigkeit: Quellfehler, nie bereit", () => {
+    const p = BL.paketeAus([paket("X", "BLOCKED")]);
+    expect(BL.pruefeQuelle(p)).toEqual(["X: BLOCKED ohne Blockadegrund und ohne Abhängigkeit"]);
+    expect(lage(p).bereit).toEqual([]);
+    expect(ids(lage(p).blockiert)).toEqual(["X"]);
+    expect(naechstesPaket([], () => {}, p)).toBe(2);
+  });
+
+  it("Repository-Stand: nichts Geschütztes ohne Freigabe ist startbar oder abschließbar; W226 wartet auf den Betreiber", () => {
+    const pakete = BL.paketeAus();
+    const l = lage(pakete);
+    for (const e of [...l.bereit, ...l.offen, ...l.konflikt]) {
+      const s = pakete.find((p) => p.id === e.id).steuerung;
+      if (!s.freigabe) expect(geschuetzte(s.schreibbereich), e.id).toEqual([]);
+    }
+    const w226 = pakete.find((p) => p.id === "W226");
+    if (!BL.ERLEDIGT.includes(w226.status)) expect(l.blockiert.find((e) => e.id === "W226").gruende.join()).toMatch(/Betreiberfreigabe/);
   });
 
   it("ungültige Steuerangaben: pruefen meldet sie, die Ausgabe endet mit 2", () => {

@@ -6,8 +6,8 @@
 **Entwicklungsstand (automatisch):**
 <!-- AUTO:BEGIN entwicklung -->
 Stand der Entwicklung aus [`docs/acc45/work-packages.json`](acc45/work-packages.json) (erzeugt, nicht von Hand ändern):
-327 Pakete, davon 121 integriert und 3 produktiv; offener Entwicklungsaufwand 374,25–652,9 PT (ACC45 106,25–194, Folgepakete 39,5–69,4, WP-19 62,5–97,5, Intelligence 166–292). Kritischer Pfad gemeinsam 39–69 PT.
-Prognosen (optimistisch / realistisch / bei Problemen, Arbeitstage ab 2026-11-04): A ACC45-Backlog 2026-11-17 / 2026-12-08 / 2027-01-22; B technische Vollumsetzung 2026-11-24 / 2027-01-18 / 2027-05-03; C Produktionsreife 2027-01-21 / 2027-03-17 / 2027-05-21. Rechnung und Annahmen: [`docs/acc45/GESAMTPLAN.md`](acc45/GESAMTPLAN.md).
+332 Pakete, davon 120 integriert und 3 produktiv; offener Entwicklungsaufwand 374,03–652,8 PT (ACC45 106,02–193,9, Folgepakete 39,5–69,4, WP-19 62,5–97,5, Intelligence 166–292). Kritischer Pfad gemeinsam 39–69 PT.
+Prognosen (optimistisch / realistisch / bei Problemen, Arbeitstage ab 2026-11-04): A ACC45-Backlog 2026-11-17 / 2026-12-09 / 2027-01-26; B technische Vollumsetzung 2026-11-25 / 2027-01-19 / 2027-05-05; C Produktionsreife 2027-01-21 / 2027-03-17 / 2027-05-21. Rechnung und Annahmen: [`docs/acc45/GESAMTPLAN.md`](acc45/GESAMTPLAN.md).
 <!-- AUTO:END entwicklung -->
 
 ---
