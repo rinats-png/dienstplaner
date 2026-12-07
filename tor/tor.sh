@@ -438,10 +438,10 @@ ausliefern)
 
 rueckweg)
   verlauf_laden || unsicher verlauf
+  stand_abgleichen || unsicher stand
   ((${#VERLAUF_ZEILEN[@]} >= 2)) || ablehnen kein-voriger
   letzte="${VERLAUF_ZEILEN[-1]}"
   [[ "$letzte" == ausgeliefert\ * ]] || ablehnen schon-zurueck
-  stand_abgleichen || unsicher stand
   # Ziel ist der Stand, der vor der letzten Auslieferung tatsächlich lief: die vorletzte Zeile, gleich ob sie
   # eine Auslieferung oder ein Rückweg war (A, B, rueckweg→A, C ⇒ A, nie B).
   ziel="${VERLAUF_ZEILEN[-2]}"
