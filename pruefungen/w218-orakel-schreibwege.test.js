@@ -10,6 +10,8 @@
    Kern und jeder Scherbe auf der Platte und die Liste der durch diese Anfrage geänderten Teile.
    Fester Datenstand mit festen Kennungen (nicht demobestand), feste Uhr, feste Zeitzone; zufällige Serverkennungen
    werden normiert. Alle Schalter ausser CENTRIC_TEILSPEICHERUNG und (nur Import) CENTRIC_IMPORT_AKTIV sind aus.
+   W228: Daneben je Fall die Nebenspuren (hilfen/w228-nebenspuren.mjs) gegen die eigene, additive Basis
+   orakel-nebenspuren-2026-12-07.json; neu nur mit W228_BASIS=1 (die W218-Basis bleibt dabei unberührt).
    Neue Basis: W218_BASIS=1 npx vitest run pruefungen/w218-orakel-schreibwege.test.js (schreibt nur diese eine Datei).
    Eine Abweichung ist ein Befund, keine Basis zum Nachziehen. Nur synthetische Daten.
    ========================================================================== */
@@ -19,10 +21,13 @@ import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { nebenspuren } from "./hilfen/w228-nebenspuren.mjs";
 
 const BASIS = new URL("./basis/orakel-schreibwege-2026-12-07.json", import.meta.url).pathname;
 const SCHREIBEN = process.env.W218_BASIS === "1";
 const KLARTEXT = process.env.W218_KLARTEXT || "";                       // Ursachensuche: Ordner für den Klartext je Fall
+const NEBEN = new URL("./basis/orakel-nebenspuren-2026-12-07.json", import.meta.url).pathname;
+const NEBEN_SCHREIBEN = process.env.W228_BASIS === "1";
 const LIMIT = 120000;
 const WIRT = "127.0.0.1:3000";
 const JETZT = "2026-11-05T09:00:00Z";
@@ -33,6 +38,8 @@ for (const k of Object.keys(process.env)) if (k.startsWith("CENTRIC_")) delete p
 
 let wurzel, laden, daten, imp, B, S, MAB, sitzungAnlegen, nr = 0;
 const ergebnis = {};
+const nebenErgebnis = {}, nebenJeRaum = new Map();
+let spuren, zustand, letzterVorgang = null;
 
 /* ---------------------------------------------------------------- Datenstand */
 const person = (id, rolle, extra = {}) => ({ id, vorname: "V", nachname: id.toUpperCase(), rolle, bereich: "e1", status: "aktiv",
@@ -96,6 +103,7 @@ const zeit = (iso) => vi.setSystemTime(new Date(iso));
 /** Ein frischer Raum je Fall. */
 async function frisch(name) {
   zeit(JETZT);
+  nr = 0; letzterVorgang = null;                                        // W228: Herkunft im Protokoll unabhängig von der Reihenfolge
   delete process.env.CENTRIC_IMPORT_AKTIV;
   const raum =`w218-${name}`.replace(/[^a-z0-9-]/g, "-");
   await B.bestandSchreiben(laden(), raum, { version: 9, mandanten: [betrieb("m1", ""), betrieb("m2", "b")] }, { durch: "Pruefung" });
@@ -108,7 +116,9 @@ async function frisch(name) {
 /** Die gemessene Anfrage: Antwort, Platte danach und was sie geändert hat. */
 async function messen(raum, anfrage) {
   const vorher = await platte(raum);
+  const spurVorher = await spuren.aufnahme(raum, letzterVorgang);
   const { status, d } = await anfrage();
+  nebenJeRaum.set(raum, spuren.vergleich(spurVorher, await spuren.aufnahme(raum, letzterVorgang)));
   const nachher = await platte(raum);
   const v = hashes(vorher), n = hashes(nachher);
   const geaendert = [...new Set([...Object.keys(v), ...Object.keys(n)])].filter((k) => v[k] !== n[k]).sort();
@@ -152,7 +162,7 @@ async function bisVorschau(r) {
     "3002;Kranz;Paul;WB 1;01.03.2026;40"].join("\n"), "utf8");
   const up = await ruf(imp, "import/upload", t, "POST", csv, "application/octet-stream", { "x-dateiname": "synthetisch.csv" });
   expect(up.status, JSON.stringify(up.d)).toBe(201);
-  const vorgang = up.d.vorgang;
+  const vorgang = letzterVorgang = up.d.vorgang;
   expect((await importSchritt(t, "analyse", { vorgang })).status).toBe(200);
   const vs = await importSchritt(t, "vorschau", { vorgang });
   expect(vs.d.bereit, JSON.stringify(vs.d).slice(0, 300)).toBe(true);
@@ -276,6 +286,8 @@ beforeAll(async () => {
   process.env.CENTRIC_TEILSPEICHERUNG = "true";
   const schutz = await import("../server/lib/schutz.mjs");
   for (const art of Object.keys(schutz.GRENZEN)) schutz.GRENZEN[art] = { ...schutz.GRENZEN[art], versuche: 1000000 };
+  zustand = await mkdtemp(path.join(tmpdir(), "centric-w228-zustand-"));
+  process.env.CENTRIC_ZUSTAND = zustand;
   const { getStore } = await import("../server/lib/ablage.mjs");
   laden = () => getStore({ name: "centric", consistency: "strong" });
   daten = (await import("../server/funktionen/daten.mjs")).default;
@@ -284,14 +296,22 @@ beforeAll(async () => {
   S = await import("../server/lib/scherben.mjs");
   MAB = await import("../server/lib/monatsabschluss.mjs");
   ({ sitzungAnlegen } = await import("../server/lib/sitzungen.mjs"));
+  const L = await import("../server/lib/loeschbuch.mjs");
+  L.loeschbuchErfassungSetzen(true);                                    // wie im Betrieb; unter NODE_ENV=test sonst aus
+  await L.loeschbuchGeprueft(laden());                                  // Buch und Anker vorab, nicht erst im ersten Löschfall
+  spuren = nebenspuren({ getStore, S, L, V: await import("../server/lib/import/vorgaenge.mjs"), schutz, zustand, norm });
 }, LIMIT);
 afterAll(async () => {
   delete process.env.CENTRIC_TEILSPEICHERUNG; delete process.env.CENTRIC_IMPORT_AKTIV; vi.useRealTimers();
-  if (wurzel) await rm(wurzel, { recursive: true, force: true });
+  (await import("../server/lib/loeschbuch.mjs")).loeschbuchErfassungSetzen(undefined);
+  delete process.env.CENTRIC_ZUSTAND;
+  for (const o of [wurzel, zustand]) if (o) await rm(o, { recursive: true, force: true });
   if (SCHREIBEN) writeFileSync(BASIS, JSON.stringify({ format: 1, festzeit: JETZT, faelle: ergebnis }, null, 1) + "\n");
+  if (NEBEN_SCHREIBEN) writeFileSync(NEBEN, JSON.stringify({ format: 1, festzeit: JETZT, faelle: nebenErgebnis }, null, 1) + "\n");
 });
 
 const basis = !SCHREIBEN && existsSync(BASIS) ? JSON.parse(readFileSync(BASIS, "utf8")) : null;
+const nebenBasis = !NEBEN_SCHREIBEN && existsSync(NEBEN) ? JSON.parse(readFileSync(NEBEN, "utf8")) : null;
 async function lauf(fall, raumname = fall) {
   const r = await frisch(raumname);
   const [status, bauen] = FAELLE[fall];
@@ -308,7 +328,10 @@ describe("W218 N-14: Vergleichsorakel der weiteren Schreibwege", () => {
     it(fall, async () => {
       const e = await lauf(fall);
       ergebnis[fall] = e;
-      if (!SCHREIBEN) expect(e, `${fall} weicht von der Orakelbasis ab`).toEqual(basis.faelle[fall]);
+      const neben = nebenErgebnis[fall] = nebenJeRaum.get(`w218-${fall}`.replace(/[^a-z0-9-]/g, "-"));
+      /* Beide Vergleiche laufen, auch wenn einer abweicht. */
+      if (!SCHREIBEN) expect.soft(e, `${fall} weicht von der Orakelbasis ab`).toEqual(basis.faelle[fall]);
+      if (!NEBEN_SCHREIBEN) expect.soft(neben, `${fall}: Nebenspuren weichen ab (W228)`).toEqual(nebenBasis?.faelle[fall]);
     }, LIMIT);
   }
   it("Determinismus: derselbe Fall in einem zweiten Raum schreibt dieselben Teile (Stempel, Abschluss, Löschlauf)", async () => {
@@ -317,10 +340,12 @@ describe("W218 N-14: Vergleichsorakel der weiteren Schreibwege", () => {
       const { antwort: a1, ...a } = await lauf(fall, `${fall}-x`), { antwort: a2, ...b } = await lauf(fall, `${fall}-y`);
       void a1; void a2;
       expect(b, fall).toEqual(a);
+      const n = (x) => nebenJeRaum.get(`w218-${fall}-${x}`.replace(/[^a-z0-9-]/g, "-"));
+      expect(n("y"), `${fall}: Nebenspuren`).toEqual(n("x"));
     }
   }, LIMIT);
   it("Abdeckung: die Basis enthält genau die Fälle dieser Datei", () => {
-    if (SCHREIBEN) return;
-    expect(Object.keys(basis.faelle).sort()).toEqual(Object.keys(FAELLE).sort());
+    if (!SCHREIBEN) expect(Object.keys(basis.faelle).sort()).toEqual(Object.keys(FAELLE).sort());
+    if (!NEBEN_SCHREIBEN) expect(Object.keys(nebenBasis.faelle).sort()).toEqual(Object.keys(FAELLE).sort());
   });
 });
