@@ -7,6 +7,7 @@ Stand: **07.12.2026 04:30 MEZ (Wiederanlauf in neuer Sitzung).** Maßgeblich fü
 nur diesen Abschnitt bei jedem Integrationsschritt. Frühere Fassungen stehen unten unter „Historie“ und sind **nicht** mehr maßgeblich.
 
 **1. Betriebsmodus und Grenzen**
+- **Regulärer Betrieb seit 07.12.** (`ENTSCHEIDUNG-BETREIBER-2026-12-07.md`): keine feste Drosselung; Reihenfolge Abo → Extra Usage (100 USD laut Betreiber, am Konto aktiviert; Höhe und Aufladung von hier nicht prüfbar) → API.
 - Modus **abo**. Gemessen 07.12. 04:27: Abo-Woche **93 %**, Reset Di 08.12. 13:00 MEZ (Prognosesicherheit niedrig, 1 Messwert). Die Statuszeile ist seit dem Sitzungsneustart aktiv. API-Überbrückung nicht aktiv; Wechsel **freigegeben**, aber erst bei tatsächlicher Erschöpfung (`centric-api start`), Rückwechsel nach bestätigtem Reset (`centric-api zurueck`).
   Budget: Workspace-Limit **40 USD**, Auto-Aufladung aus, Console-Guthaben 199 USD (Betreiber 06.12.), verbraucht 0,0033 USD; Zwischenbewertung bei 20, keine neuen großen Aufträge ab 35, 40 nie wissentlich überschreiten.
 - Höchstens 2 Kontexte inklusive Reviewer. Sonnet regulär, Opus für Sicherheit, Rechte, Datenintegrität.
@@ -28,6 +29,8 @@ nur diesen Abschnitt bei jedem Integrationsschritt. Frühere Fassungen stehen un
 **4. Es läuft jetzt**
 | Kontext | Paket | Inhalt |
 |---|---|---|
+| W218 (Sonnet) | `w218/n14-schreibwege` | N-14 §4: Schreibwege je Scherbenart und 409-Wege ins Orakel (nur Tests/Basis); danach Opus-Review |
+| W219 (Sonnet) | `w219/n14-ui-basis` | N-14 §4 Nr. 1: Oberflächenbasis der vier Rollen (nur e2e/Werkzeug/Basis); danach Opus-Review |
 | W46 (`agent-a13d196916eba6427`) | **frei** | W216 integriert (N-14 Orakel, 66 Fälle, additive Basis `orakel-2026-12-06.json`; Zeitzonen-/Auswahlfehler im Test behoben). Offen: Browserbasis UI-Text der vier Rollen, weitere Scherbenarten, 409-Wege, Lastgrößen |
 | W48 (`agent-a2874eec2ebfc82b0`) | **frei** | W217 integriert (WP-48.9 Lastinfrastruktur lokal). B-Fehler **belegt**: nur Teil-PUT 429 der Schreibbremse `teile` (120/min) bei Dauerlast des Messwerkzeugs, kein Produktfehler. Voller Matrixlauf (Stunden, nur lokal) nicht gefahren |
 | Koordinator | N-13 | Zweig `n13/actions-entlastung` (05053c0f), Opus-Review „nein, vorerst“, Befunde behoben (Pin `release-kandidat`, Gruppenpräfix bei `workflow_call`); **nicht in acc45, Integration braucht Betreiberfreigabe** (`N13-ACTIONS-ENTLASTUNG.md`) |
