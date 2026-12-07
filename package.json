@@ -247,7 +247,7 @@
     "pruefung:rb4-krankmeldung-benachrichtigung": "vitest run pruefungen/rb4-krankmeldung-benachrichtigung.test.js --testTimeout=120000",
     "pruefung:rb5-klaerung": "vitest run pruefungen/rb5-klaerung.test.js --testTimeout=120000",
     "pruefung:betreiber-passwortfelder": "vitest run pruefungen/betreiber-passwortfelder.test.js",
-    "pruefung:smoke-tageswechsel": "vitest run pruefungen/smoke-tageswechsel.test.js pruefungen/website-quelle.test.js pruefungen/w4-lohn-werbung.test.js pruefungen/website-pruefsatz.test.js pruefungen/website-kopfzeilen.test.js pruefungen/website-ausliefern.test.js pruefungen/website-konsole.test.js pruefungen/website-archiv.test.js",
+    "pruefung:smoke-tageswechsel": "vitest run pruefungen/smoke-tageswechsel.test.js pruefungen/website-quelle.test.js pruefungen/w4-lohn-werbung.test.js pruefungen/website-pruefsatz.test.js pruefungen/website-kopfzeilen.test.js pruefungen/website-ausliefern.test.js pruefungen/website-konsole.test.js pruefungen/website-archiv.test.js pruefungen/website-seo.test.js",
     "pruefung:import-schalter": "vitest run pruefungen/import-schalter.test.js --testTimeout=120000",
     "pruefung:modul-altwege-oberflaeche": "vitest run pruefungen/modul-altwege-oberflaeche.test.js --testTimeout=120000",
     "pruefung:modulabnahme": "vitest run pruefungen/modul-abnahme.test.js pruefungen/modul-abnahme-oberflaeche.test.js pruefungen/modul-ausnahmeui-posten-bereichsplan.test.js pruefungen/modul-posten-berichtigung.test.js pruefungen/modul-ui1-status.test.js pruefungen/w81-f9-berichtigung.test.js pruefungen/w86-f9-nacharbeit.test.js pruefungen/w94-nachtraege-engine.test.js pruefungen/w98-planer-berichtigung.test.js pruefungen/w99-pool-basis.test.js --testTimeout=120000",

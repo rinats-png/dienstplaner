@@ -123,6 +123,7 @@ describe("W250 Schreibwege", () => {
   }, LIMIT);
 
   it("A4 Betreiber ohne Inhalt, Auskunft ohne fremde Daten", async () => {
+    // zeit-ok: Die Auskunft listet Protokolltage ab heute; die Zeile braucht den heutigen Tag, keine Erwartung hängt an der Uhrzeit.
     const zeile = { zeit: new Date().toISOString(), art: "schreiben", ausgang: "austritt", kennung: "r1", mandantId: "m1", person: "chef",
       rolle: "leitung", zusatz: "Austritt keiner → 2026-05-31 · Person ziel" };
     expect(spurFuerBetreiber(zeile).zusatz).toBe("Austritt geändert");
