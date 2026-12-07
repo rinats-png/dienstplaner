@@ -183,9 +183,19 @@ try {
   const c = await probe("staging-aufraeumen.mjs");
   pruef("Aufräumen: Exit 0", c.code === 0, `Exit ${c.code}`);
   pruef("Aufräumen: Zusammenfassung „STAGING-AUFRAEUMEN: n/n bestanden“", /STAGING-AUFRAEUMEN: (\d+)\/\1 bestanden/.test(c.aus));
-  const rest = (await ablage()).filter((e) => !NUR_VERMERK(e) && GATE.some((r) => gehoertZuRoh(e, r)));
+  /* W235: Seit W203 vermerkt das Löschbuch jede Raumlöschung (Art. 17, server/lib/loeschbuch.mjs). Sein Zähler
+     centric/loeschbuch:stand:<raum> bleibt gewollt als Nachweis (nur { id, n }, keine Inhalte) — er zählt nicht als Rest,
+     wird aber eigens geprüft: genau diese Form, nichts sonst unter dem Raumnamen. */
+  const LOESCHSTAND = (e) => e.store === "centric" && GATE.some((r) => e.schluessel === `loeschbuch:stand:${r}`);
+  const nachAufraeumen = await ablage();
+  const rest = nachAufraeumen.filter((e) => !NUR_VERMERK(e) && !LOESCHSTAND(e) && GATE.some((r) => gehoertZuRoh(e, r)));
   pruef("Nachweis in der Ablage: keine Einträge von ppg-gate-a/-b/-geo mehr (Räume, Zugänge, Feeds, Sitzungen)",
     rest.length === 0, rest.map((e) => `${e.store}/${e.schluessel}`).slice(0, 10).join(", "));
+  const staende = nachAufraeumen.filter(LOESCHSTAND);
+  const nurZaehler = (e) => { try { const j = JSON.parse(e.roh); const w = j && (j.wert ?? j.daten ?? j);
+    return !!w && typeof w === "object" && Object.keys(w).sort().join(",") === "id,n" && Number.isInteger(w.n) && w.n >= 0; } catch { return false; } };
+  pruef("Löschbuch-Zähler der Gate-Räume: nur { id, n }, keine Inhalte", staende.every(nurZaehler),
+    staende.filter((e) => !nurZaehler(e)).map((e) => `${e.store}/${e.schluessel}`).join(", "));
   const nachher = await abdruck(FREMD);
   pruef("Kontrollräume byte-gleich (auch das namensähnliche ppg-gate-ab)", JSON.stringify(vorher) === JSON.stringify(nachher));
 

@@ -8,6 +8,11 @@
    ========================================================================== */
 /** Stand vor W205 (origin/acc45/steuerung-archiv). */
 export const W205_BASIS = "5373a7be";
+/** Git-Blob-Kennungen der Dateien in W205_BASIS (`git rev-parse 5373a7be:<datei>`); Vergleich ohne Verlauf (flache CI-Kopie). */
+export const W205_BASIS_BLOBS = Object.freeze({
+  "src/ansichten/monatsabschluss.jsx": "f75111f92557b78c9825176e1ef2011985e2b024",
+  "src/module/pflegequal.jsx": "f87912c11aff6a7e717dbff28ec54591da2287a2",
+});
 
 const NACHTRAG = Object.freeze({
   "src/ansichten/monatsabschluss.jsx": [

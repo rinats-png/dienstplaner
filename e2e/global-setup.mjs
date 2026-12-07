@@ -14,7 +14,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { istLoopback } from "../pruefungen/browser/abnahme-kern.mjs";
 import { BASIS, E2E_MODUS, PORT, ROLLEN, ZUSATZ_ZUGAENGE, OEFFNEN_ZUGAENGE, ZONEN_ZUGAENGE, ZUGAENGE_VAR, BETREIBER_VAR, ZUGANG_POOL,
-  RAEUME_VAR, RAEUME_HOECHSTENS, VIEWPORTS } from "./umgebung.mjs";
+  RAEUME_VAR, RAEUME_HOECHSTENS, VIEWPORTS, BETREIBER_ABNAHME_VAR } from "./umgebung.mjs";
 import { ABNAHME_ZEITPUNKT, UHR_VERSATZ_VAR, uhrVersetzen, abnahmeHeute } from "./zeitbasis.mjs";
 import { planerTestumgebungStarten } from "./planer-testumgebung.mjs";
 import { teilwegTestumgebungStarten } from "./teilweg-testumgebung.mjs";
@@ -200,6 +200,12 @@ export default async function globalSetup(config) {
       if (k === 0) { process.env[ZUGAENGE_VAR] = JSON.stringify(r.codes); process.env[BETREIBER_VAR] = r.betreiber; }
     }
     process.env[RAEUME_VAR] = String(raeume);
+    /* W238: eigener Betreiber für die Specs mit zwei neuen Betrieben (umgebung.mjs BETREIBER_ABNAHME_VAR). Ohne Demo-Bestand und
+       ohne /api/zugaenge-Aufruf; eigene Herkunft hinter den Arbeiter-Räumen. */
+    const ab = await j("/einrichten", { verwaltung: admin, name: "Betreiber", bestand: `${RAUM}-abnahme`, rolle: "betreiber", person: null, betrieb: 0 },
+      undefined, RAEUME_HOECHSTENS);
+    if (!ab.d.zugangscode) throw new Error("Einrichtung des Abnahme-Betreibers abgelehnt (Status " + ab.s + ")");
+    process.env[BETREIBER_ABNAHME_VAR] = ab.d.zugangscode;
     /* WP-I7/WP-I8-Abnahme (Betreiberentscheidung 2026-11-28): zweiter, isolierter Testserver des Planers mit eigenem synthetischem Seed
        (e2e/planer-testumgebung.mjs). Seit 30.11.2026 ist PLANER_AN im Code AN: derselbe Produktions-Einstieg und derselbe Bau der
        Oberfläche wie oben, kein Test-Einstieg. Gegen einen fremden Container (Staging-Gate) nicht: dort gilt allein das Bild, und
