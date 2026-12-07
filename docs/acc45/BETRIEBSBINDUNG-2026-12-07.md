@@ -229,3 +229,19 @@ und wieder eingefügt wurde, lässt sich dort nicht neu binden („schon gebunde
   Code-Sitzung, Betriebsauswahl, Konto-Sitzungsweg, Einladung, Sicherungsschlüssel, Teile-Schreibweg; dazu Schlüssel
   nach Verschieben, `bindungSeit`, `eingeladenAm`. Mutation je Sperre (Prüfung entfernt bzw. alte Zeitquelle): alle 9
   Fälle rot.
+
+## Demozugänge neu binden nach der Auslieferung (W237, `werkzeug/demo-bindung.py`)
+
+Vorher (Koordinator): Sicherung von Hand (`~/centric-sicherung/sicherung-ausser-haus.sh`, Exit 0), Skript nach `~/` auf den
+VPS kopieren. Prüfsumme: `a10b95e529ca1ea4570f124d3f0a14f060f15565d6a59d77f061239e1f6cd170`.
+
+Betreiber (Termius, Sitzungsprotokoll aus):
+
+1. `sha256sum ~/demo-bindung.py` mit der Prüfsumme oben vergleichen.
+2. `python3 ~/demo-bindung.py`
+3. Verwalterschlüssel einfügen, dann den Code aus der App (beides bleibt unsichtbar).
+4. Tabelle und Plan prüfen: Nordwacht, Lindenhof, Steinbach je auf ihre Kennung. Dann `binden` eingeben (alles andere ändert nichts).
+5. Dreimal `JA` und „Fertig“ an den Koordinator melden, Zwischenablage leeren.
+
+Bei `ABBRUCH`: die Zeile melden. Neustart ist jederzeit möglich; schon Gebundenes bleibt, geändert wird nur Fehlendes.
+Die Kontrolle braucht `CENTRIC_DEMO=true`. Eine falsche Bindung ändert das Skript nicht (der Server bindet nur Ungebundenes).
