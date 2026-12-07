@@ -4,7 +4,15 @@ Koordinator: lokale Claude-Code-Sitzung auf dem Lenovo (`DESKTOP-TO0I59E`)
 
 ## Wiederanlaufstand (maßgeblich, laufend gepflegt)
 
-**07.12. 12:50 MEZ — aktueller Kurzstand (geht dem Folgenden vor).**
+**07.12. 15:44 MEZ — aktueller Kurzstand (geht allem Folgenden vor, auch allen älteren Produktionsangaben).**
+- **Produktion: `centric-dp:5b70b60a`** (`sha256:dcc884e0…bec4`), W243 abgenommen (`docs/acc45/W243-AUSLIEFERUNG-2026-12-07.md`); Rückweg `df2b4101` mit `.vor-20261207T123853Z/`.
+- **`acc45` = `24d495a7`**, Volllauf 962 Dateien / 22 140 Tests grün. Seit W243 integriert: W235, W238, W240, W241, W242, W244, N04-UI, W245, E7W-LISTE, CI-Reparaturen, W246, N14-REST, Design-Werkzeugprüfung, Designreferenz, Design-Runde 1, Doku-Nachzug, Kontextprüfung. GitHub „Prüfung“ grün bis `e376943c`; „Sicherheit“ rot (Scan-Ausnahme offen).
+- **Nicht produktiv:** W245, W246, Design-Runde 1. Bis W246 produktiv ist: in Kundenräumen keine Betriebe entfernen oder umsortieren (Anfügen am Ende ist erlaubt).
+- **Offen, nächste Schritte:** Monatsplan messen (Tageskopf, Personenspalte, DOM-Last; nicht neben Testläufen), danach Bereiche ohne Referenz; lange Namen, Bedienflächen, Lade-/Fehler-/Leerzustände, Firefox/WebKit; echte Geräte später. Paketstatus in `work-packages.json` nachziehen.
+- **Betreiber offen:** Scan-Ausnahme `e038fa9b`; W226/E-DEPLOY-1; W240-1..4; CLAUDE.md „höchstens 2 Worker“ anpassen (neuere Anordnung: dynamisch); freiwillig ungenutzte Connectoren abschalten; E-8.
+- Kontingent: Abo erschöpft, Zusatzguthaben (Rest von hier nicht messbar), API-Modus `abo`; Reset 08.12. 13:00.
+
+**07.12. 12:50 MEZ — früherer Kurzstand (überholt).**
 - **Produktion: `centric-dp:df2b4101`** (`sha256:ee7bddb4…85e3`, Betreiberfreigabe), seit 12:36 MEZ, healthy; Rückweg `90c04c40` mit `.vor-20261207T103613Z/`; Sicherung und Wiederherstellungsprobe vorher/nachher bestanden.
 - **13:15:** Demozugänge gebunden und abgenommen (`docs/acc45/W225-AUSLIEFERUNG-2026-12-07.md`). Doku-Bündel integriert (`421c4131`). W240 (10ad0520) und W241 (a17b20a6) geprüft, warten auf Integration nach W225; W242 (Demoraum-Kennungen) in Arbeit.
 - **W225 auf `acc45` integriert** (`5b171862`). Sicherheitsrest **W243** (Zugangsliste/Sperren ordnen Alt-Codes über die Stelle; in Produktion derzeit nicht ausnutzbar, nur der Demoraum hat mehrere Betriebe): bis zur Behebung keinen zweiten Betrieb in Kundenräumen anlegen. Als Nächstes: `sammel/2026-12-07-b` 2645b26d (W235, W238, W240, W241, W242, N04-UI).
