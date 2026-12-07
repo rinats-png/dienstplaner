@@ -10,7 +10,7 @@
    ========================================================================== */
 
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, readdir, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { hotp, base32Dekodieren, schrittZu } from "../server/lib/zweifaktor.mjs";
@@ -85,6 +85,17 @@ const melden = async (r) => { const a = await anfrage({ zugangscode: r.z.t.code,
   await ZR.hintergrundAbwarten(); return a; };
 const freigeben = (r, wer, fall) => { weiter(); return anfrage({ zugangscode: r.z[wer].code, zweifaktorAktion: "verlust-freigeben",
   fall, verfahren: "persoenlich", personalnummer: "PN-t", zweifaktor: totp(r.z[wer].geheimnis) }); };
+
+/** Die Protokolldateien des Laufs (der Grund einer Absage steht nur dort). */
+async function spur(ordner = wurzel) {
+  let aus = "";
+  for (const e of await readdir(ordner, { withFileTypes: true })) {
+    const q = path.join(ordner, e.name);
+    if (e.isDirectory()) aus += await spur(q);
+    else if (/centric-spur/.test(q)) aus += await readFile(q, "utf8");
+  }
+  return aus;
+}
 
 beforeAll(async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
@@ -168,6 +179,23 @@ describe("W246 entfernt und wieder eingefügt", () => {
     await K.kontoAendern(laden(), CODES.ablageSchluessel(r.z.l1.code), (alt) => ({ ...alt, angelegt: new Date(jetzt).toISOString() }));
     const eins = await freigeben(r, "l1", f.fall);
     expect(eins, eins.roh).toMatchObject({ status: 403, verlust: "nein" });
+  });
+
+  it("ein schon freigegebener Fall aus der Zeit davor lässt sich nicht einlösen (Grund „betrieb“)", async () => {
+    const r = await raum();
+    const f = await melden(r);
+    expect(await freigeben(r, "l1", f.fall)).toMatchObject({ status: 200, stand: "teilfreigegeben" });
+    const zwei = await freigeben(r, "l2", f.fall);
+    expect(zwei, zwei.roh).toMatchObject({ status: 200, stand: "freigegeben" });
+    await schreiben(r.name, [m2()]);
+    await schreiben(r.name, [m1(), m2()]);
+    weiter();
+    /* Der Träger wird neu gebunden, damit die Anmeldung durchgeht — allein der alte Fall darf nicht mehr wirken. */
+    await K.kontoAendern(laden(), CODES.ablageSchluessel(r.z.t.code), (alt) => ({ ...alt, angelegt: new Date(jetzt).toISOString() }));
+    const e = await anfrage({ zugangscode: r.z.t.code, zweifaktorAktion: "verlust-einloesen", freigabe: zwei.freigabe });
+    expect(e, e.roh).toMatchObject({ status: 401, verlust: "falsch" });
+    expect(e.geheimnis).toBeUndefined();
+    expect(await spur()).toMatch(/Verlust · Einlösen · r:[0-9a-f]+ · betrieb/);
   });
 
   it("ein Rückrufweg aus der Zeit davor trägt keine Benennung", async () => {
