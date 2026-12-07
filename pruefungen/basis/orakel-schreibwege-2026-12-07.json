@@ -1,0 +1,764 @@
+{
+ "format": 1,
+ "festzeit": "2026-11-05T09:00:00Z",
+ "faelle": {
+  "monat/teil-zelle": {
+   "status": 200,
+   "antwort": "ba042efa14739394",
+   "geaendert": [
+    "m1:2026-11"
+   ],
+   "platte": {
+    "kern": "eeb6c3cf85be43af",
+    "m1:2023-03": "2ab65f2ffbee66a6",
+    "m1:2026-09": "849d4b3e76f9d1a6",
+    "m1:2026-10": "89791b0f27f97d8f",
+    "m1:2026-11": "c9fd164051ef5d77",
+    "m1:2026-12": "2ec947ba34b1a7c6",
+    "m2:2023-03": "845c838f83eb5ca9",
+    "m2:2026-09": "a2a737b8d5174bbd",
+    "m2:2026-10": "1036fff9cb27487c",
+    "m2:2026-11": "e463f3eacac89141",
+    "m2:2026-12": "c05829b81436e06a"
+   }
+  },
+  "monat/teil-zwei-monate": {
+   "status": 200,
+   "antwort": "c63b865a106f6f5d",
+   "geaendert": [
+    "m1:2026-09",
+    "m1:2026-12"
+   ],
+   "platte": {
+    "kern": "eeb6c3cf85be43af",
+    "m1:2023-03": "2ab65f2ffbee66a6",
+    "m1:2026-09": "b0e6562601e6e99b",
+    "m1:2026-10": "89791b0f27f97d8f",
+    "m1:2026-11": "7d31b44c3c2d3db5",
+    "m1:2026-12": "489b090e164165a4",
+    "m2:2023-03": "845c838f83eb5ca9",
+    "m2:2026-09": "a2a737b8d5174bbd",
+    "m2:2026-10": "1036fff9cb27487c",
+    "m2:2026-11": "e463f3eacac89141",
+    "m2:2026-12": "c05829b81436e06a"
+   }
+  },
+  "monat/teil-neuer-monat": {
+   "status": 200,
+   "antwort": "64a6f0ad44a9c7f7",
+   "geaendert": [
+    "m1:2027-02"
+   ],
+   "platte": {
+    "kern": "eeb6c3cf85be43af",
+    "m1:2023-03": "2ab65f2ffbee66a6",
+    "m1:2026-09": "849d4b3e76f9d1a6",
+    "m1:2026-10": "89791b0f27f97d8f",
+    "m1:2026-11": "7d31b44c3c2d3db5",
+    "m1:2026-12": "2ec947ba34b1a7c6",
+    "m1:2027-02": "7a73a7dbaf3bc52f",
+    "m2:2023-03": "845c838f83eb5ca9",
+    "m2:2026-09": "a2a737b8d5174bbd",
+    "m2:2026-10": "1036fff9cb27487c",
+    "m2:2026-11": "e463f3eacac89141",
+    "m2:2026-12": "c05829b81436e06a"
+   }
+  },
+  "monat/teil-zelle-loeschen": {
+   "status": 200,
+   "antwort": "f1b75643c0797690",
+   "geaendert": [
+    "m1:2026-12"
+   ],
+   "platte": {
+    "kern": "eeb6c3cf85be43af",
+    "m1:2023-03": "2ab65f2ffbee66a6",
+    "m1:2026-09": "849d4b3e76f9d1a6",
+    "m1:2026-10": "89791b0f27f97d8f",
+    "m1:2026-11": "7d31b44c3c2d3db5",
+    "m2:2023-03": "845c838f83eb5ca9",
+    "m2:2026-09": "a2a737b8d5174bbd",
+    "m2:2026-10": "1036fff9cb27487c",
+    "m2:2026-11": "e463f3eacac89141",
+    "m2:2026-12": "c05829b81436e06a"
+   }
+  },
+  "monat/teil-kern-und-zelle": {
+   "status": 200,
+   "antwort": "7c87b8b1b7c2cbcc",
+   "geaendert": [
+    "kern",
+    "m1:2026-11"
+   ],
+   "platte": {
+    "kern": "2b9629efb5d2498e",
+    "m1:2023-03": "2ab65f2ffbee66a6",
+    "m1:2026-09": "849d4b3e76f9d1a6",
+    "m1:2026-10": "89791b0f27f97d8f",
+    "m1:2026-11": "c9fd164051ef5d77",
+    "m1:2026-12": "2ec947ba34b1a7c6",
+    "m2:2023-03": "845c838f83eb5ca9",
+    "m2:2026-09": "a2a737b8d5174bbd",
+    "m2:2026-10": "1036fff9cb27487c",
+    "m2:2026-11": "e463f3eacac89141",
+    "m2:2026-12": "c05829b81436e06a"
+   }
+  },
+  "monat/voll-zelle": {
+   "status": 200,
+   "antwort": "0e8aec516f82763c",
+   "geaendert": [
+    "m1:2026-11"
+   ],
+   "platte": {
+    "kern": "eeb6c3cf85be43af",
+    "m1:2023-03": "2ab65f2ffbee66a6",
+    "m1:2026-09": "849d4b3e76f9d1a6",
+    "m1:2026-10": "89791b0f27f97d8f",
+    "m1:2026-11": "c9fd164051ef5d77",
+    "m1:2026-12": "2ec947ba34b1a7c6",
+    "m2:2023-03": "845c838f83eb5ca9",
+    "m2:2026-09": "a2a737b8d5174bbd",
+    "m2:2026-10": "1036fff9cb27487c",
+    "m2:2026-11": "e463f3eacac89141",
+    "m2:2026-12": "c05829b81436e06a"
+   }
+  },
+  "monat/zeit-bestaetigen": {
+   "status": 200,
+   "antwort": "832928c9d6fd1b13",
+   "geaendert": [
+    "m1:2026-11"
+   ],
+   "platte": {
+    "kern": "eeb6c3cf85be43af",
+    "m1:2023-03": "2ab65f2ffbee66a6",
+    "m1:2026-09": "849d4b3e76f9d1a6",
+    "m1:2026-10": "89791b0f27f97d8f",
+    "m1:2026-11": "350b42f478f868fa",
+    "m1:2026-12": "2ec947ba34b1a7c6",
+    "m2:2023-03": "845c838f83eb5ca9",
+    "m2:2026-09": "a2a737b8d5174bbd",
+    "m2:2026-10": "1036fff9cb27487c",
+    "m2:2026-11": "e463f3eacac89141",
+    "m2:2026-12": "c05829b81436e06a"
+   }
+  },
+  "stempel/start": {
+   "status": 200,
+   "antwort": "a7898be25231147d",
+   "geaendert": [
+    "m1:2026-11"
+   ],
+   "platte": {
+    "kern": "eeb6c3cf85be43af",
+    "m1:2023-03": "2ab65f2ffbee66a6",
+    "m1:2026-09": "849d4b3e76f9d1a6",
+    "m1:2026-10": "89791b0f27f97d8f",
+    "m1:2026-11": "4f739e79e843853c",
+    "m1:2026-12": "2ec947ba34b1a7c6",
+    "m2:2023-03": "845c838f83eb5ca9",
+    "m2:2026-09": "a2a737b8d5174bbd",
+    "m2:2026-10": "1036fff9cb27487c",
+    "m2:2026-11": "e463f3eacac89141",
+    "m2:2026-12": "c05829b81436e06a"
+   }
+  },
+  "stempel/ende": {
+   "status": 200,
+   "antwort": "22aeb890b101ac32",
+   "geaendert": [
+    "m1:2026-11"
+   ],
+   "platte": {
+    "kern": "eeb6c3cf85be43af",
+    "m1:2023-03": "2ab65f2ffbee66a6",
+    "m1:2026-09": "849d4b3e76f9d1a6",
+    "m1:2026-10": "89791b0f27f97d8f",
+    "m1:2026-11": "33feed91a043a06f",
+    "m1:2026-12": "2ec947ba34b1a7c6",
+    "m2:2023-03": "845c838f83eb5ca9",
+    "m2:2026-09": "a2a737b8d5174bbd",
+    "m2:2026-10": "1036fff9cb27487c",
+    "m2:2026-11": "e463f3eacac89141",
+    "m2:2026-12": "c05829b81436e06a"
+   }
+  },
+  "stempel/ende-ueber-monatsgrenze": {
+   "status": 200,
+   "antwort": "388530db69bf2258",
+   "geaendert": [
+    "m1:2026-10"
+   ],
+   "platte": {
+    "kern": "eeb6c3cf85be43af",
+    "m1:2023-03": "2ab65f2ffbee66a6",
+    "m1:2026-09": "849d4b3e76f9d1a6",
+    "m1:2026-10": "5e562bbb782d991e",
+    "m1:2026-11": "7d31b44c3c2d3db5",
+    "m1:2026-12": "2ec947ba34b1a7c6",
+    "m2:2023-03": "845c838f83eb5ca9",
+    "m2:2026-09": "a2a737b8d5174bbd",
+    "m2:2026-10": "1036fff9cb27487c",
+    "m2:2026-11": "e463f3eacac89141",
+    "m2:2026-12": "c05829b81436e06a"
+   }
+  },
+  "stempel/wiederholt": {
+   "status": 200,
+   "antwort": "3afa25df20794844",
+   "geaendert": [],
+   "platte": {
+    "kern": "eeb6c3cf85be43af",
+    "m1:2023-03": "2ab65f2ffbee66a6",
+    "m1:2026-09": "849d4b3e76f9d1a6",
+    "m1:2026-10": "89791b0f27f97d8f",
+    "m1:2026-11": "4f739e79e843853c",
+    "m1:2026-12": "2ec947ba34b1a7c6",
+    "m2:2023-03": "845c838f83eb5ca9",
+    "m2:2026-09": "a2a737b8d5174bbd",
+    "m2:2026-10": "1036fff9cb27487c",
+    "m2:2026-11": "e463f3eacac89141",
+    "m2:2026-12": "c05829b81436e06a"
+   }
+  },
+  "stempel/korrektur": {
+   "status": 200,
+   "antwort": "b690eaecbaacb1fb",
+   "geaendert": [
+    "m1:2026-11"
+   ],
+   "platte": {
+    "kern": "eeb6c3cf85be43af",
+    "m1:2023-03": "2ab65f2ffbee66a6",
+    "m1:2026-09": "849d4b3e76f9d1a6",
+    "m1:2026-10": "89791b0f27f97d8f",
+    "m1:2026-11": "3e7f9e0947c5b595",
+    "m1:2026-12": "2ec947ba34b1a7c6",
+    "m2:2023-03": "845c838f83eb5ca9",
+    "m2:2026-09": "a2a737b8d5174bbd",
+    "m2:2026-10": "1036fff9cb27487c",
+    "m2:2026-11": "e463f3eacac89141",
+    "m2:2026-12": "c05829b81436e06a"
+   }
+  },
+  "korrektur/antrag": {
+   "status": 200,
+   "antwort": "e7d7bb1dbf9730c1",
+   "geaendert": [
+    "m1:2026-11"
+   ],
+   "platte": {
+    "kern": "eeb6c3cf85be43af",
+    "m1:2023-03": "2ab65f2ffbee66a6",
+    "m1:2026-09": "849d4b3e76f9d1a6",
+    "m1:2026-10": "89791b0f27f97d8f",
+    "m1:2026-11": "a59a75bbb17e86fd",
+    "m1:2026-12": "2ec947ba34b1a7c6",
+    "m2:2023-03": "845c838f83eb5ca9",
+    "m2:2026-09": "a2a737b8d5174bbd",
+    "m2:2026-10": "1036fff9cb27487c",
+    "m2:2026-11": "e463f3eacac89141",
+    "m2:2026-12": "c05829b81436e06a"
+   }
+  },
+  "korrektur/genehmigt": {
+   "status": 200,
+   "antwort": "117211d9812a3cbc",
+   "geaendert": [
+    "m1:2026-11"
+   ],
+   "platte": {
+    "kern": "eeb6c3cf85be43af",
+    "m1:2023-03": "2ab65f2ffbee66a6",
+    "m1:2026-09": "849d4b3e76f9d1a6",
+    "m1:2026-10": "89791b0f27f97d8f",
+    "m1:2026-11": "a60d333fb636ae1e",
+    "m1:2026-12": "2ec947ba34b1a7c6",
+    "m2:2023-03": "845c838f83eb5ca9",
+    "m2:2026-09": "a2a737b8d5174bbd",
+    "m2:2026-10": "1036fff9cb27487c",
+    "m2:2026-11": "e463f3eacac89141",
+    "m2:2026-12": "c05829b81436e06a"
+   }
+  },
+  "abschluss/abschliessen": {
+   "status": 200,
+   "antwort": "889b6516b8792377",
+   "geaendert": [
+    "kern",
+    "m1:2026-10"
+   ],
+   "platte": {
+    "kern": "27621418582f46dc",
+    "m1:2023-03": "2ab65f2ffbee66a6",
+    "m1:2026-09": "849d4b3e76f9d1a6",
+    "m1:2026-10": "b8dec85d8d78d1f7",
+    "m1:2026-11": "7d31b44c3c2d3db5",
+    "m1:2026-12": "2ec947ba34b1a7c6",
+    "m2:2023-03": "845c838f83eb5ca9",
+    "m2:2026-09": "a2a737b8d5174bbd",
+    "m2:2026-10": "1036fff9cb27487c",
+    "m2:2026-11": "e463f3eacac89141",
+    "m2:2026-12": "c05829b81436e06a"
+   }
+  },
+  "abschluss/wiederoeffnen": {
+   "status": 200,
+   "antwort": "e69681be0bfdf5f6",
+   "geaendert": [
+    "kern",
+    "m1:2026-10"
+   ],
+   "platte": {
+    "kern": "60d368e602a304a1",
+    "m1:2023-03": "2ab65f2ffbee66a6",
+    "m1:2026-09": "849d4b3e76f9d1a6",
+    "m1:2026-10": "89791b0f27f97d8f",
+    "m1:2026-11": "7d31b44c3c2d3db5",
+    "m1:2026-12": "2ec947ba34b1a7c6",
+    "m2:2023-03": "845c838f83eb5ca9",
+    "m2:2026-09": "a2a737b8d5174bbd",
+    "m2:2026-10": "1036fff9cb27487c",
+    "m2:2026-11": "e463f3eacac89141",
+    "m2:2026-12": "c05829b81436e06a"
+   }
+  },
+  "abschluss/lohnexport": {
+   "status": 200,
+   "antwort": "2fe40646798df957",
+   "geaendert": [
+    "kern"
+   ],
+   "platte": {
+    "kern": "cf524d5034693713",
+    "m1:2023-03": "2ab65f2ffbee66a6",
+    "m1:2026-09": "5649a688a9b4f480",
+    "m1:2026-10": "89791b0f27f97d8f",
+    "m1:2026-11": "7d31b44c3c2d3db5",
+    "m1:2026-12": "2ec947ba34b1a7c6",
+    "m2:2023-03": "845c838f83eb5ca9",
+    "m2:2026-09": "a2a737b8d5174bbd",
+    "m2:2026-10": "1036fff9cb27487c",
+    "m2:2026-11": "e463f3eacac89141",
+    "m2:2026-12": "c05829b81436e06a"
+   }
+  },
+  "409/lohnexport-vormonat-offen": {
+   "status": 409,
+   "code": "VORMONAT_OFFEN",
+   "fehler": "Vormonat offen (Januar 2026, Februar 2026, März 2026, April 2026, Mai 2026, Juni 2026, Juli 2026, August 2026) — das Konto (Mehrarbeit) von September 2026 ist vorläufig. Bestätigen nur ausdrücklich, m",
+   "antwort": "268f227aac8d2f44",
+   "geaendert": [],
+   "platte": {
+    "kern": "c56c4a2723a27b7b",
+    "m1:2023-03": "2ab65f2ffbee66a6",
+    "m1:2026-09": "5649a688a9b4f480",
+    "m1:2026-10": "89791b0f27f97d8f",
+    "m1:2026-11": "7d31b44c3c2d3db5",
+    "m1:2026-12": "2ec947ba34b1a7c6",
+    "m2:2023-03": "845c838f83eb5ca9",
+    "m2:2026-09": "a2a737b8d5174bbd",
+    "m2:2026-10": "1036fff9cb27487c",
+    "m2:2026-11": "e463f3eacac89141",
+    "m2:2026-12": "c05829b81436e06a"
+   }
+  },
+  "import/uebernahme": {
+   "status": 200,
+   "antwort": "768a13035e1966b5",
+   "geaendert": [
+    "kern"
+   ],
+   "platte": {
+    "kern": "43322be289acce20",
+    "m1:2023-03": "2ab65f2ffbee66a6",
+    "m1:2026-09": "849d4b3e76f9d1a6",
+    "m1:2026-10": "89791b0f27f97d8f",
+    "m1:2026-11": "7d31b44c3c2d3db5",
+    "m1:2026-12": "2ec947ba34b1a7c6",
+    "m2:2023-03": "845c838f83eb5ca9",
+    "m2:2026-09": "a2a737b8d5174bbd",
+    "m2:2026-10": "1036fff9cb27487c",
+    "m2:2026-11": "e463f3eacac89141",
+    "m2:2026-12": "c05829b81436e06a"
+   }
+  },
+  "409/import-bereits-uebernommen": {
+   "status": 409,
+   "code": "BEREITS_UEBERNOMMEN",
+   "fehler": "Dieser Import wurde bereits übernommen.",
+   "antwort": "aa21b39b77526a24",
+   "geaendert": [],
+   "platte": {
+    "kern": "43322be289acce20",
+    "m1:2023-03": "2ab65f2ffbee66a6",
+    "m1:2026-09": "849d4b3e76f9d1a6",
+    "m1:2026-10": "89791b0f27f97d8f",
+    "m1:2026-11": "7d31b44c3c2d3db5",
+    "m1:2026-12": "2ec947ba34b1a7c6",
+    "m2:2023-03": "845c838f83eb5ca9",
+    "m2:2026-09": "a2a737b8d5174bbd",
+    "m2:2026-10": "1036fff9cb27487c",
+    "m2:2026-11": "e463f3eacac89141",
+    "m2:2026-12": "c05829b81436e06a"
+   }
+  },
+  "loeschlauf/vorschau": {
+   "status": 200,
+   "antwort": "613a7f2923328811",
+   "geaendert": [],
+   "platte": {
+    "kern": "eeb6c3cf85be43af",
+    "m1:2023-03": "2ab65f2ffbee66a6",
+    "m1:2026-09": "849d4b3e76f9d1a6",
+    "m1:2026-10": "89791b0f27f97d8f",
+    "m1:2026-11": "7d31b44c3c2d3db5",
+    "m1:2026-12": "2ec947ba34b1a7c6",
+    "m2:2023-03": "845c838f83eb5ca9",
+    "m2:2026-09": "a2a737b8d5174bbd",
+    "m2:2026-10": "1036fff9cb27487c",
+    "m2:2026-11": "e463f3eacac89141",
+    "m2:2026-12": "c05829b81436e06a"
+   }
+  },
+  "loeschlauf/ausfuehren": {
+   "status": 200,
+   "antwort": "266821b27e6d42d6",
+   "geaendert": [
+    "kern",
+    "m1:2023-03"
+   ],
+   "platte": {
+    "kern": "e209e7799b2d7ee6",
+    "m1:2026-09": "849d4b3e76f9d1a6",
+    "m1:2026-10": "89791b0f27f97d8f",
+    "m1:2026-11": "7d31b44c3c2d3db5",
+    "m1:2026-12": "2ec947ba34b1a7c6",
+    "m2:2023-03": "845c838f83eb5ca9",
+    "m2:2026-09": "a2a737b8d5174bbd",
+    "m2:2026-10": "1036fff9cb27487c",
+    "m2:2026-11": "e463f3eacac89141",
+    "m2:2026-12": "c05829b81436e06a"
+   }
+  },
+  "409/loeschlauf-vorschau-veraltet": {
+   "status": 409,
+   "code": "LOESCHLAUF_VORSCHAU_VERALTET",
+   "fehler": "konflikt",
+   "antwort": "7286a780316ba510",
+   "geaendert": [],
+   "platte": {
+    "kern": "eeb6c3cf85be43af",
+    "m1:2023-03": "2ab65f2ffbee66a6",
+    "m1:2026-09": "849d4b3e76f9d1a6",
+    "m1:2026-10": "89791b0f27f97d8f",
+    "m1:2026-11": "7d31b44c3c2d3db5",
+    "m1:2026-12": "2ec947ba34b1a7c6",
+    "m2:2023-03": "845c838f83eb5ca9",
+    "m2:2026-09": "a2a737b8d5174bbd",
+    "m2:2026-10": "1036fff9cb27487c",
+    "m2:2026-11": "e463f3eacac89141",
+    "m2:2026-12": "c05829b81436e06a"
+   }
+  },
+  "409/lohnexport-ohne-exportstand": {
+   "status": 409,
+   "code": "EXPORTSTAND_FEHLT",
+   "fehler": "Bestätigt wird genau die ausgegebene Datei: Bitte zuerst die Lohnausgabe für September 2026 erzeugen und dann bestätigen.",
+   "antwort": "61cbccd4897dfb6f",
+   "geaendert": [],
+   "platte": {
+    "kern": "c56c4a2723a27b7b",
+    "m1:2023-03": "2ab65f2ffbee66a6",
+    "m1:2026-09": "5649a688a9b4f480",
+    "m1:2026-10": "89791b0f27f97d8f",
+    "m1:2026-11": "7d31b44c3c2d3db5",
+    "m1:2026-12": "2ec947ba34b1a7c6",
+    "m2:2023-03": "845c838f83eb5ca9",
+    "m2:2026-09": "a2a737b8d5174bbd",
+    "m2:2026-10": "1036fff9cb27487c",
+    "m2:2026-11": "e463f3eacac89141",
+    "m2:2026-12": "c05829b81436e06a"
+   }
+  },
+  "monat/voll-veraltet-anderer-monat": {
+   "status": 200,
+   "antwort": "e9a2c4b5c1c5bc75",
+   "geaendert": [
+    "m1:2026-11"
+   ],
+   "platte": {
+    "kern": "eeb6c3cf85be43af",
+    "m1:2023-03": "2ab65f2ffbee66a6",
+    "m1:2026-09": "849d4b3e76f9d1a6",
+    "m1:2026-10": "89791b0f27f97d8f",
+    "m1:2026-11": "c9fd164051ef5d77",
+    "m1:2026-12": "489b090e164165a4",
+    "m2:2023-03": "845c838f83eb5ca9",
+    "m2:2026-09": "a2a737b8d5174bbd",
+    "m2:2026-10": "1036fff9cb27487c",
+    "m2:2026-11": "e463f3eacac89141",
+    "m2:2026-12": "c05829b81436e06a"
+   }
+  },
+  "409/voll-etag-veraltet": {
+   "status": 409,
+   "fehler": "konflikt",
+   "antwort": "f8d41c5c9acb8866",
+   "geaendert": [],
+   "platte": {
+    "kern": "eeb6c3cf85be43af",
+    "m1:2023-03": "2ab65f2ffbee66a6",
+    "m1:2026-09": "849d4b3e76f9d1a6",
+    "m1:2026-10": "89791b0f27f97d8f",
+    "m1:2026-11": "2741df7fe3d2f176",
+    "m1:2026-12": "2ec947ba34b1a7c6",
+    "m2:2023-03": "845c838f83eb5ca9",
+    "m2:2026-09": "a2a737b8d5174bbd",
+    "m2:2026-10": "1036fff9cb27487c",
+    "m2:2026-11": "e463f3eacac89141",
+    "m2:2026-12": "c05829b81436e06a"
+   }
+  },
+  "409/voll-ohne-etag": {
+   "status": 409,
+   "fehler": "konflikt",
+   "antwort": "be96213ed3598b67",
+   "geaendert": [],
+   "platte": {
+    "kern": "eeb6c3cf85be43af",
+    "m1:2023-03": "2ab65f2ffbee66a6",
+    "m1:2026-09": "849d4b3e76f9d1a6",
+    "m1:2026-10": "89791b0f27f97d8f",
+    "m1:2026-11": "7d31b44c3c2d3db5",
+    "m1:2026-12": "2ec947ba34b1a7c6",
+    "m2:2023-03": "845c838f83eb5ca9",
+    "m2:2026-09": "a2a737b8d5174bbd",
+    "m2:2026-10": "1036fff9cb27487c",
+    "m2:2026-11": "e463f3eacac89141",
+    "m2:2026-12": "c05829b81436e06a"
+   }
+  },
+  "409/teil-epoche": {
+   "status": 409,
+   "code": "NEU_LADEN",
+   "fehler": "konflikt",
+   "antwort": "bf03f4aa9a38ab0f",
+   "geaendert": [],
+   "platte": {
+    "kern": "eeb6c3cf85be43af",
+    "m1:2023-03": "2ab65f2ffbee66a6",
+    "m1:2026-09": "849d4b3e76f9d1a6",
+    "m1:2026-10": "89791b0f27f97d8f",
+    "m1:2026-11": "7d31b44c3c2d3db5",
+    "m1:2026-12": "2ec947ba34b1a7c6",
+    "m2:2023-03": "845c838f83eb5ca9",
+    "m2:2026-09": "a2a737b8d5174bbd",
+    "m2:2026-10": "1036fff9cb27487c",
+    "m2:2026-11": "e463f3eacac89141",
+    "m2:2026-12": "c05829b81436e06a"
+   }
+  },
+  "409/teil-zelle": {
+   "status": 409,
+   "code": "TEILE_KONFLIKT",
+   "fehler": "konflikt",
+   "antwort": "377bc2a8c414acdd",
+   "geaendert": [],
+   "platte": {
+    "kern": "eeb6c3cf85be43af",
+    "m1:2023-03": "2ab65f2ffbee66a6",
+    "m1:2026-09": "849d4b3e76f9d1a6",
+    "m1:2026-10": "89791b0f27f97d8f",
+    "m1:2026-11": "7d31b44c3c2d3db5",
+    "m1:2026-12": "2ec947ba34b1a7c6",
+    "m2:2023-03": "845c838f83eb5ca9",
+    "m2:2026-09": "a2a737b8d5174bbd",
+    "m2:2026-10": "1036fff9cb27487c",
+    "m2:2026-11": "e463f3eacac89141",
+    "m2:2026-12": "c05829b81436e06a"
+   }
+  },
+  "409/teil-kern": {
+   "status": 409,
+   "code": "TEILE_KONFLIKT",
+   "fehler": "konflikt",
+   "antwort": "ed10adf201ee8902",
+   "geaendert": [],
+   "platte": {
+    "kern": "eeb6c3cf85be43af",
+    "m1:2023-03": "2ab65f2ffbee66a6",
+    "m1:2026-09": "849d4b3e76f9d1a6",
+    "m1:2026-10": "89791b0f27f97d8f",
+    "m1:2026-11": "7d31b44c3c2d3db5",
+    "m1:2026-12": "2ec947ba34b1a7c6",
+    "m2:2023-03": "845c838f83eb5ca9",
+    "m2:2026-09": "a2a737b8d5174bbd",
+    "m2:2026-10": "1036fff9cb27487c",
+    "m2:2026-11": "e463f3eacac89141",
+    "m2:2026-12": "c05829b81436e06a"
+   }
+  },
+  "409/stempel-fremde-sitzung": {
+   "status": 409,
+   "code": "STEMPEL_FREMDE_SITZUNG",
+   "fehler": "Dieser Stempel wurde unter einer anderen Anmeldung erfasst.",
+   "antwort": "fde50fd4b4a82f56",
+   "geaendert": [],
+   "platte": {
+    "kern": "eeb6c3cf85be43af",
+    "m1:2023-03": "2ab65f2ffbee66a6",
+    "m1:2026-09": "849d4b3e76f9d1a6",
+    "m1:2026-10": "89791b0f27f97d8f",
+    "m1:2026-11": "7d31b44c3c2d3db5",
+    "m1:2026-12": "2ec947ba34b1a7c6",
+    "m2:2023-03": "845c838f83eb5ca9",
+    "m2:2026-09": "a2a737b8d5174bbd",
+    "m2:2026-10": "1036fff9cb27487c",
+    "m2:2026-11": "e463f3eacac89141",
+    "m2:2026-12": "c05829b81436e06a"
+   }
+  },
+  "409/stempel-schon-eingestempelt": {
+   "status": 409,
+   "code": "STEMPEL_SCHON_EINGESTEMPELT",
+   "fehler": "Für diesen Tag ist schon eingestempelt.",
+   "antwort": "03f0ff448a29c6fa",
+   "geaendert": [],
+   "platte": {
+    "kern": "eeb6c3cf85be43af",
+    "m1:2023-03": "2ab65f2ffbee66a6",
+    "m1:2026-09": "849d4b3e76f9d1a6",
+    "m1:2026-10": "89791b0f27f97d8f",
+    "m1:2026-11": "4f739e79e843853c",
+    "m1:2026-12": "2ec947ba34b1a7c6",
+    "m2:2023-03": "845c838f83eb5ca9",
+    "m2:2026-09": "a2a737b8d5174bbd",
+    "m2:2026-10": "1036fff9cb27487c",
+    "m2:2026-11": "e463f3eacac89141",
+    "m2:2026-12": "c05829b81436e06a"
+   }
+  },
+  "409/stempel-monat-abgeschlossen": {
+   "status": 409,
+   "code": "MONAT_ABGESCHLOSSEN",
+   "fehler": "Der Monat Oktober 2026 ist abgeschlossen. Ist-Zeiten dieses Monats ändern sich erst, wenn die Leitung ihn wiederöffnet.",
+   "antwort": "84b3185714142d92",
+   "geaendert": [
+    "kern"
+   ],
+   "platte": {
+    "kern": "ac139a7415293610",
+    "m1:2023-03": "2ab65f2ffbee66a6",
+    "m1:2026-09": "849d4b3e76f9d1a6",
+    "m1:2026-10": "b8dec85d8d78d1f7",
+    "m1:2026-11": "7d31b44c3c2d3db5",
+    "m1:2026-12": "2ec947ba34b1a7c6",
+    "m2:2023-03": "845c838f83eb5ca9",
+    "m2:2026-09": "a2a737b8d5174bbd",
+    "m2:2026-10": "1036fff9cb27487c",
+    "m2:2026-11": "e463f3eacac89141",
+    "m2:2026-12": "c05829b81436e06a"
+   }
+  },
+  "409/korrektur-antrag-offen": {
+   "status": 409,
+   "fehler": "Für diesen Tag liegt schon ein offener Antrag vor.",
+   "antwort": "388d298bc5d6e8d7",
+   "geaendert": [],
+   "platte": {
+    "kern": "eeb6c3cf85be43af",
+    "m1:2023-03": "2ab65f2ffbee66a6",
+    "m1:2026-09": "849d4b3e76f9d1a6",
+    "m1:2026-10": "89791b0f27f97d8f",
+    "m1:2026-11": "a59a75bbb17e86fd",
+    "m1:2026-12": "2ec947ba34b1a7c6",
+    "m2:2023-03": "845c838f83eb5ca9",
+    "m2:2026-09": "a2a737b8d5174bbd",
+    "m2:2026-10": "1036fff9cb27487c",
+    "m2:2026-11": "e463f3eacac89141",
+    "m2:2026-12": "c05829b81436e06a"
+   }
+  },
+  "409/korrektur-antrag-monat-abgeschlossen": {
+   "status": 409,
+   "code": "MONAT_ABGESCHLOSSEN",
+   "fehler": "Der Monat Oktober 2026 ist abgeschlossen. Ist-Zeiten dieses Monats ändern sich erst, wenn die Leitung ihn wiederöffnet.",
+   "antwort": "ce18eabda52783d2",
+   "geaendert": [],
+   "platte": {
+    "kern": "27621418582f46dc",
+    "m1:2023-03": "2ab65f2ffbee66a6",
+    "m1:2026-09": "849d4b3e76f9d1a6",
+    "m1:2026-10": "b8dec85d8d78d1f7",
+    "m1:2026-11": "7d31b44c3c2d3db5",
+    "m1:2026-12": "2ec947ba34b1a7c6",
+    "m2:2023-03": "845c838f83eb5ca9",
+    "m2:2026-09": "a2a737b8d5174bbd",
+    "m2:2026-10": "1036fff9cb27487c",
+    "m2:2026-11": "e463f3eacac89141",
+    "m2:2026-12": "c05829b81436e06a"
+   }
+  },
+  "409/stempel-korrektur-monat-abgeschlossen": {
+   "status": 409,
+   "code": "MONAT_ABGESCHLOSSEN",
+   "fehler": "Der Monat Oktober 2026 ist abgeschlossen. Ist-Zeiten dieses Monats ändern sich erst, wenn die Leitung ihn wiederöffnet.",
+   "antwort": "ce18eabda52783d2",
+   "geaendert": [],
+   "platte": {
+    "kern": "27621418582f46dc",
+    "m1:2023-03": "2ab65f2ffbee66a6",
+    "m1:2026-09": "849d4b3e76f9d1a6",
+    "m1:2026-10": "b8dec85d8d78d1f7",
+    "m1:2026-11": "7d31b44c3c2d3db5",
+    "m1:2026-12": "2ec947ba34b1a7c6",
+    "m2:2023-03": "845c838f83eb5ca9",
+    "m2:2026-09": "a2a737b8d5174bbd",
+    "m2:2026-10": "1036fff9cb27487c",
+    "m2:2026-11": "e463f3eacac89141",
+    "m2:2026-12": "c05829b81436e06a"
+   }
+  },
+  "409/zeit-bestaetigen-monat-abgeschlossen": {
+   "status": 409,
+   "code": "MONAT_ABGESCHLOSSEN",
+   "fehler": "Der Monat Oktober 2026 ist abgeschlossen. Ist-Zeiten dieses Monats ändern sich erst, wenn die Leitung ihn wiederöffnet.",
+   "antwort": "ce18eabda52783d2",
+   "geaendert": [],
+   "platte": {
+    "kern": "27621418582f46dc",
+    "m1:2023-03": "2ab65f2ffbee66a6",
+    "m1:2026-09": "849d4b3e76f9d1a6",
+    "m1:2026-10": "b8dec85d8d78d1f7",
+    "m1:2026-11": "7d31b44c3c2d3db5",
+    "m1:2026-12": "2ec947ba34b1a7c6",
+    "m2:2023-03": "845c838f83eb5ca9",
+    "m2:2026-09": "a2a737b8d5174bbd",
+    "m2:2026-10": "1036fff9cb27487c",
+    "m2:2026-11": "e463f3eacac89141",
+    "m2:2026-12": "c05829b81436e06a"
+   }
+  },
+  "409/abschluss-doppelt": {
+   "status": 409,
+   "fehler": "Der Monat Oktober 2026 ist schon abgeschlossen.",
+   "antwort": "05ac1fb157a6330a",
+   "geaendert": [],
+   "platte": {
+    "kern": "27621418582f46dc",
+    "m1:2023-03": "2ab65f2ffbee66a6",
+    "m1:2026-09": "849d4b3e76f9d1a6",
+    "m1:2026-10": "b8dec85d8d78d1f7",
+    "m1:2026-11": "7d31b44c3c2d3db5",
+    "m1:2026-12": "2ec947ba34b1a7c6",
+    "m2:2023-03": "845c838f83eb5ca9",
+    "m2:2026-09": "a2a737b8d5174bbd",
+    "m2:2026-10": "1036fff9cb27487c",
+    "m2:2026-11": "e463f3eacac89141",
+    "m2:2026-12": "c05829b81436e06a"
+   }
+  }
+ }
+}
