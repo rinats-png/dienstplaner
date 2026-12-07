@@ -2,14 +2,15 @@
      A  server.mjs: Lauschadresse per CENTRIC_LAUSCHADRESSE, Vorgabe 0.0.0.0 (Container).
      B  Wächter: jeder Startweg von server.mjs in pruefungen/, e2e/, werkzeug/ setzt 127.0.0.1.
      C  werkzeug/isoliert.sh: kein Netz außer loopback, alle Prozesse enden, ohne Isolation läuft nichts (Exit 97).
+     D  W247b: Negativprobe je Weg nach außen (Windows-Interop, Umgebung, Heimatverzeichnis, Pfad-Sockets, vsock).
    Ohne unprivilegierte Namensräume werden die Fälle mit echtem Namensraum sichtbar übersprungen. */
 // zeit-ok: echte Prozesse, Signale und die Zeitgrenze von isoliert.sh
 import { describe, it, expect } from "vitest";
 import { spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, copyFileSync, existsSync, mkdirSync, openSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { serverStarten } from "./hilfen/port.mjs";
@@ -110,13 +111,13 @@ describe("B. Wächter: jeder Prüfweg setzt loopback", () => {
 const warte = (ms) => new Promise((r) => setTimeout(r, ms));
 /** Prozesse dieses Laufs: erkannt an einer Marke in der Umgebung (alle Nachkommen erben sie), nie am Befehlstext. */
 const markierte = (marke) => readdirSync("/proc").filter((p) => /^\d+$/.test(p)).filter((p) => {
-  try { return readFileSync(`/proc/${p}/environ`, "utf8").split("\0").includes(`W247_MARKE=${marke}`); } catch { return false; }
+  try { return readFileSync(`/proc/${p}/environ`, "utf8").split("\0").includes(`ISOLIERT_MARKE=${marke}`); } catch { return false; }
 }).map(Number);
 
-function lauf(args, { env = {}, skriptEnv } = {}) {
+function lauf(args, { env = {}, skriptEnv, cwd = WURZEL, fds = [] } = {}) {
   const marke = randomUUID();
-  const kind = spawn(SKRIPT, args, { cwd: WURZEL, stdio: ["ignore", "pipe", "pipe"],
-    env: skriptEnv || { ...process.env, ...env, W247_MARKE: marke } });
+  const kind = spawn(SKRIPT, args, { cwd, stdio: ["ignore", "pipe", "pipe", ...fds],
+    env: skriptEnv || { ...process.env, ...env, ISOLIERT_MARKE: marke } });
   let aus = "", fehler = "";
   kind.stdout.on("data", (d) => { aus += d; });
   kind.stderr.on("data", (d) => { fehler += d; });
@@ -194,42 +195,41 @@ describe.skipIf(!RAEUME)("C1. isoliert.sh im echten Namensraum", { timeout: 60_0
     expect(r.geraete.filter((g) => g !== "lo" && !/^(tunl|sit|ip6tnl|gre|gretap|erspan|ip_vti|ip6_vti|ip6gre)\d/.test(g))).toEqual([]);
   });
   it("Befehl läuft als Aufrufer ohne Fähigkeiten: 0500 bleibt gesperrt, das Netz nicht änderbar", async () => {
-    const d = mkdtempSync(path.join(tmpdir(), "w247-rechte-"));
-    writeFileSync(path.join(d, "datei"), "alt", { mode: 0o500 });
-    mkdirSync(path.join(d, "ordner"), { mode: 0o500 });
     const probe = `
       const fs = require("node:fs"), { spawnSync } = require("node:child_process");
       const versuch = (f) => { try { f(); return "OFFEN"; } catch (e) { return e.code; } };
+      const d = fs.mkdtempSync("/tmp/w247-rechte-");
+      fs.writeFileSync(d + "/datei", "alt", { mode: 0o500 });
+      fs.mkdirSync(d + "/ordner", { mode: 0o500 });
       console.log(JSON.stringify({ uid: process.getuid(), gid: process.getgid(),
         caps: fs.readFileSync("/proc/self/status","utf8").match(/^Cap(Prm|Eff|Amb):.*$/gm).map((z) => BigInt("0x" + z.split(/\\s+/)[1]).toString()),
-        datei: versuch(() => fs.writeFileSync(process.argv[1] + "/datei", "neu")),
-        ordner: versuch(() => fs.writeFileSync(process.argv[1] + "/ordner/neu", "x")),
+        datei: versuch(() => fs.writeFileSync(d + "/datei", "neu")),
+        ordner: versuch(() => fs.writeFileSync(d + "/ordner/neu", "x")),
         netz: spawnSync("ip", ["link", "set", "lo", "down"]).status === 0 ? "GEÄNDERT" : "gesperrt" }));`;
-    const e = await lauf(["--", process.execPath, "-e", probe, d]).ende;
-    rmSync(d, { recursive: true, force: true });
+    const e = await lauf(["--", process.execPath, "-e", probe]).ende;
     expect(e.code, e.fehler).toBe(0);
     const r = JSON.parse(e.aus);
     expect([r.uid, r.gid]).toEqual([process.getuid?.(), process.getgid?.()]);
     if (r.uid !== 0) expect(r).toMatchObject({ caps: ["0", "0", "0"], datei: "EACCES", ordner: "EACCES", netz: "gesperrt" });
   });
   it("server.mjs ohne Variable bindet 0.0.0.0 (Vorgabe, nur im eigenen Netzraum geprüft)", async () => {
-    const daten = mkdtempSync(path.join(tmpdir(), "w247-vorgabe-"));
-    const skript = `unset CENTRIC_LAUSCHADRESSE; PORT=3999 "$0" server.mjs >/dev/null 2>&1 &
+    const skript = `unset CENTRIC_LAUSCHADRESSE; export CENTRIC_DATEN=/tmp/daten CENTRIC_ABLAGE=dateien CENTRIC_PFEFFER=w247-nur-test
+      PORT=3999 "$0" server.mjs >/dev/null 2>&1 &
       for i in $(seq 200); do grep -q ':0F9F 00000000:0000 0A' /proc/net/tcp && break; sleep 0.1; done
       grep ':0F9F 00000000:0000 0A' /proc/net/tcp`;
-    const e = await lauf(["--", "sh", "-c", skript, process.execPath],
-      { env: { CENTRIC_DATEN: daten, CENTRIC_ABLAGE: "dateien", CENTRIC_PFEFFER: "w247-nur-test" } }).ende;
-    rmSync(daten, { recursive: true, force: true });
-    rmSync(`${daten}-zustand`, { recursive: true, force: true });
+    const e = await lauf(["--", "sh", "-c", skript, process.execPath]).ende;
     expect(e.aus).toMatch(/00000000:0F9F/);
   });
 });
+
+const WERKZEUGE = ["bash", "setpriv", "ip", "env", "id", "readlink", "grep", "sleep", "touch", "mount", "umount", "mkdir",
+  "rmdir", "stat", "awk", "ls", "python3", "uname", "git", "node"];
 
 describe.skipIf(!LINUX)("C2. isoliert.sh ohne Isolation (fail-closed)", { timeout: 60_000 }, () => {
   /** PATH mit nachgestelltem bzw. fehlendem unshare; der Befehl legt eine Spur an, die es nicht geben darf. */
   async function ohneRaum(unshare) {
     const d = mkdtempSync(path.join(tmpdir(), "w247-pfad-"));
-    for (const w of ["bash", "setpriv", "ip", "env", "id", "readlink", "grep", "sleep", "touch"]) {
+    for (const w of WERKZEUGE) {
       const ziel = spawnSync("sh", ["-c", `command -v ${w}`], { encoding: "utf8" }).stdout.trim();
       symlinkSync(ziel || `/fehlt/${w}`, path.join(d, w));
     }
@@ -251,8 +251,120 @@ describe.skipIf(!LINUX)("C2. isoliert.sh ohne Isolation (fail-closed)", { timeou
       expect(e.gelaufen).toBe(false);
     });
   }
+  /* Echte Namensräume, aber ein Einhängen scheitert bzw. wirkt nicht. Ablage im Repository: /tmp wird verdeckt. */
+  for (const [fall, mount] of [
+    ["jedes Einhängen scheitert", "exit 1"],
+    ["Einhängen meldet Erfolg ohne Wirkung", "exit 0"],
+    ["nur /init nicht überdeckbar", 'case "$*" in *" /init") exit 1;; esac; exec /usr/bin/mount "$@"'],
+    ["nur der Schreibschutz scheitert", 'case "$*" in *remount*) exit 1;; esac; exec /usr/bin/mount "$@"'],
+    ["nur /run nicht überdeckbar", 'case "$*" in *" /run") exit 1;; esac; exec /usr/bin/mount "$@"'],
+  ]) {
+    const entfaellt = !RAEUME || (fall.includes("/init") && !existsSync("/init"))
+      || (fall.includes("Schreibschutz") && !existsSync(path.join(homedir(), ".cache", "ms-playwright")));
+    it.skipIf(entfaellt)(`${fall}: Exit 97, Befehl lief nicht`, async () => {
+      const d = mkdtempSync(path.join(WURZEL, ".w247-mount-"));
+      try {
+        writeFileSync(path.join(d, "mount"), `#!/bin/sh\n${mount}\n`, { mode: 0o755 });
+        const spur = path.join(d, "gelaufen");
+        const e = await lauf(["--", "touch", spur], { env: { PATH: `${d}:${process.env.PATH}` } }).ende;
+        expect(e.code, e.fehler).toBe(97);
+        expect(existsSync(spur)).toBe(false);
+      } finally { rmSync(d, { recursive: true, force: true }); }
+    });
+  }
   it("Aufruffehler: Exit 2", () => {
     for (const a of [[], ["true"], ["--"], ["--zeit", "0", "--", "true"], ["--zeit"]])
       expect(spawnSync(SKRIPT, a, { stdio: "ignore", timeout: 10_000 }).status, a.join(" ")).toBe(2);
+  });
+});
+
+/* ------------------------------ D: Wege nach außen (W247b) ------------------------------ */
+
+const CMD = "/mnt/c/Windows/System32/cmd.exe";
+const INTEROP = existsSync(CMD) && spawnSync(CMD, ["/c", "ver"], { cwd: "/mnt/c", stdio: "ignore", timeout: 20_000 }).status === 0;
+
+describe.skipIf(!RAEUME)("D. isoliert.sh: Negativproben je Weg nach außen", { timeout: 60_000 }, () => {
+  const sh = async (skript, opt) => { const e = await lauf(["--", "sh", "-c", skript], opt).ende; expect(e.code, e.fehler).toBe(0); return e.aus; };
+  const node = async (probe, args = [], opt) => {
+    const e = await lauf(["--", process.execPath, "-e", probe, ...args], opt).ende;
+    expect(e.code, e.fehler).toBe(0);
+    return JSON.parse(e.aus);
+  };
+
+  it.skipIf(!INTEROP)("Windows-Interop: auch ein vorhandenes Windows-Programm (cmd.exe /c ver) startet nicht", async () => {
+    const d = mkdtempSync(path.join(WURZEL, ".w247-pe-"));
+    try {
+      copyFileSync(CMD, path.join(d, "cmd.exe"));
+      chmodSync(path.join(d, "cmd.exe"), 0o755);
+      const aus = await sh(`for f in ${CMD} "${d}/cmd.exe"; do "$f" /c ver 2>&1; echo "code=$?"; done
+        WSL_INTEROP=${process.env.WSL_INTEROP || "/run/WSL/1_interop"} /init "${d}/cmd.exe" /c ver 2>&1; echo "init=$?"
+        ls /proc/sys/fs/binfmt_misc; ls -A /mnt /usr/lib/wsl`);
+      expect(aus).not.toMatch(/Microsoft Windows|code=0|init=0|WSLInterop|drivers/);
+    } finally { rmSync(d, { recursive: true, force: true }); }
+  });
+  it("Umgebung: nur die Positivliste kommt durch; --env nur für erlaubte Namen", async () => {
+    const env = { WSL_INTEROP: "/run/WSL/1_interop", WSLENV: "X", SSH_AUTH_SOCK: "/tmp/x", GH_TOKEN: "w247-attrappe",
+      CENTRIC_PFEFFER: "w247-attrappe", CENTRIC_DEMO: "true", E2E_WORKERS: "1", XDG_RUNTIME_DIR: "/run/user/0" };
+    const probe = "console.log(JSON.stringify(process.env))";
+    const r = await node(probe, [], { env });
+    for (const n of ["WSL_INTEROP", "WSLENV", "SSH_AUTH_SOCK", "GH_TOKEN", "CENTRIC_PFEFFER", "CENTRIC_DEMO", "XDG_RUNTIME_DIR"])
+      expect(r[n], n).toBeUndefined();
+    expect([r.E2E_WORKERS, r.HOME, r.TMPDIR]).toEqual(["1", "/tmp/heim", "/tmp"]);
+    expect(r.PATH).not.toMatch(/\/mnt\/|\/usr\/lib\/wsl/);
+    const mit = await lauf(["--env", "CENTRIC_DEMO", "--", "sh", "-c", 'echo "$CENTRIC_DEMO"'], { env }).ende;
+    expect(mit.aus.trim()).toBe("true");
+    for (const n of ["CENTRIC_PFEFFER", "CENTRIC_ADMIN", "CENTRIC_SMTP_PASSWORT", "GH_TOKEN", "WSL_INTEROP"])
+      expect((await lauf(["--env", n, "--", "true"], { env }).ende).code, n).toBe(2);
+  });
+  it("Heimatverzeichnis: Zugangsdaten unsichtbar, Schreiben bleibt folgenlos, Browser nur lesbar", async () => {
+    const heim = homedir(), marke = `.w247-${randomUUID()}`;
+    const browser = path.join(heim, ".cache", "ms-playwright");
+    const wege = [".ssh", ".config", ".claude", ".claude.json", ".gitconfig", ".git-credentials", ".netrc", ".npmrc", ".npm", ".docker",
+      ".local/share/centric-vertraulich"].map((w) => path.join(heim, w));
+    const r = await node(`
+      const fs = require("node:fs"), [heim, marke, browser, ...wege] = process.argv.slice(1);
+      const versuch = (f) => { try { f(); return "OFFEN"; } catch (e) { return e.code; } };
+      console.log(JSON.stringify({ sichtbar: wege.filter((w) => fs.existsSync(w)),
+        heim: versuch(() => fs.writeFileSync(heim + "/" + marke, "x")),
+        browser: fs.existsSync(browser) ? versuch(() => fs.writeFileSync(browser + "/" + marke, "x")) : "fehlt" }));`,
+    [heim, marke, browser, ...wege]);
+    expect(r.sichtbar).toEqual([]);
+    expect(existsSync(path.join(heim, marke))).toBe(false);
+    expect(["EROFS", "fehlt"]).toContain(r.browser);
+  });
+  it("Pfad-Sockets weg: eigener in /tmp, Docker, Benutzerbus, Interop, ssh-agent", async () => {
+    const d = mkdtempSync(path.join(tmpdir(), "w247-sock-"));
+    const eigen = path.join(d, "s");
+    const s = createServer((c) => c.end());
+    await new Promise((r) => s.listen(eigen, () => r(undefined)));
+    const wege = [eigen, "/run/docker.sock", "/var/run/docker.sock", `/run/user/${process.getuid?.()}/bus`, "/run/WSL/1_interop",
+      "/mnt/wslg/PulseServer", "/tmp/.X11-unix/X0", process.env.SSH_AUTH_SOCK || path.join(homedir(), ".ssh", "centric-agent.sock")];
+    try {
+      const r = await node(`
+        const net = require("node:net");
+        Promise.all(process.argv.slice(1).map((p) => new Promise((r) => { const c = net.connect(p);
+          c.on("connect", () => { c.destroy(); r("OFFEN"); }); c.on("error", (e) => r(e.code)); })))
+          .then((x) => console.log(JSON.stringify(x)));`, wege);
+      expect(r).toEqual(wege.map(() => "ENOENT"));
+    } finally { s.close(); rmSync(d, { recursive: true, force: true }); }
+  });
+  it("vsock gesperrt; Deckel von innen nicht abnehmbar; geerbte Deskriptoren zu", async () => {
+    const fd = openSync(homedir(), "r");
+    try {
+      const aus = await sh(`python3 -c 'import socket; socket.socket(socket.AF_VSOCK, socket.SOCK_STREAM)' 2>&1
+        python3 -c 'import socket; socket.socket(socket.AF_INET).close(); print("inet-geht")'
+        unshare -Urm sh -c 'umount -l /run || umount -l /home' >/dev/null 2>&1; echo "umount=$?"
+        readlink /proc/$$/fd/3 || echo fd-zu`, { fds: [fd] });
+      expect(aus).toMatch(/Operation not permitted/);
+      expect(aus).toContain("inet-geht");
+      expect(aus).not.toContain("umount=0");
+      expect(aus).toContain("fd-zu");
+    } finally { closeSync(fd); }
+  });
+  it("Arbeitsverzeichnis im verdeckten Bereich: Exit 97", async () => {
+    const d = mkdtempSync(path.join(tmpdir(), "w247-cwd-"));
+    const e = await lauf(["--", "true"], { cwd: d }).ende;
+    rmSync(d, { recursive: true, force: true });
+    expect(e.code, e.fehler).toBe(97);
   });
 });

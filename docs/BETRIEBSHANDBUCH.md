@@ -294,10 +294,30 @@ Pflicht für Browser-, e2e- und Leistungsprüfungen mit ausschließlich lokalem 
 werkzeug/isoliert.sh --zeit 1800 -- npx playwright test e2e/<spec> --project=1024x768 --trace off
 ```
 
-Der Befehl läuft mit der eigenen UID ohne Fähigkeiten. Eigener Netz- und PID-Namensraum: darin nur loopback, am Ende (auch bei Fehler, Zeitgrenze oder Abbruch) keine
-Restprozesse. Exitcode des Befehls; 124 Zeitgrenze; 97 Isolation nicht herstellbar — dann läuft nichts, nicht ohne
-Isolation wiederholen. Playwright-Browser vorher installieren (im Namensraum gibt es kein Netz). Nicht für Läufe
-gegen Staging, Produktion oder andere entfernte Ziele.
+Der Befehl läuft mit der eigenen UID ohne Fähigkeiten in eigenem Netz-, PID- und Mount-Namensraum: nur loopback, am Ende
+(auch bei Fehler, Zeitgrenze oder Abbruch) keine Restprozesse. Exitcode des Befehls; 124 Zeitgrenze; 97 Isolation nicht
+herstellbar — dann läuft nichts, nicht ohne Isolation wiederholen. Playwright-Browser vorher installieren (im Namensraum
+gibt es kein Netz). Nicht für Läufe gegen Staging, Produktion oder andere entfernte Ziele.
+
+**Verdeckt (W247b):** `/mnt` (Windows-Laufwerke, WSLg), `/usr/lib/wsl`, 9p-Freigaben, `/run` (Interop-, Docker-, Benutzer-
+und Dienst-Sockets), `/tmp`, `/var/tmp`, `/dev/shm`, `/home`, `/root`; `/init` und binfmt_misc (kein Start von
+Windows-Programmen); AF_VSOCK und io_uring per seccomp; geerbte Dateideskriptoren ab 3. `HOME` ist ein leeres
+Wegwerfverzeichnis (`/tmp/heim`). Aus dem Heimatverzeichnis bleiben nur Repository (samt Hauptbaum eines Worktrees),
+Node-Installation und, nur lesbar, die Playwright-Browser.
+
+**Umgebung:** nur `PATH` (ohne Windows-Einträge), `HOME`, `TMPDIR`, `PLAYWRIGHT_BROWSERS_PATH`, `LANG`, `LC_ALL`, `TERM`,
+`TZ`, `CI`, `E2E_WORKERS`, `CENTRIC_LAUSCHADRESSE`, `ISOLIERT_MARKE`. Weiteres ausdrücklich mit `--env NAME` (nur
+`CENTRIC_*`, `E2E_*`, `PLAYWRIGHT_*`, keine Geheimnisnamen). Dateien in `/tmp` außerhalb sind innen nicht sichtbar, und
+Ergebnisse dort gehen verloren; Arbeitsverzeichnis daher im Repository.
+
+**Nicht geschützt:** Das Werkzeug ist keine Sandbox für fremden oder bösartigen Code.
+- Das Repository samt `.git` (Hooks, Konfiguration), `node_modules`, allen Worktrees, `.claude/` und etwaigen `.env`-Dateien
+  darin ist lesbar und beschreibbar; dort dürfen keine Zugangsdaten liegen. Was dort geschrieben wird, wirkt später außerhalb.
+- Die Node-Installation unter dem Heimatverzeichnis ist beschreibbar.
+- Gleiche UID: Alles außerhalb der verdeckten Pfade (z. B. `/etc`, `/opt`, `/srv`, `/var`, weitere Einhängungen) bleibt mit
+  den Rechten des Aufrufers erreichbar, auch Pfad-Sockets dort. Eigene Ablagen für Geheimnisse außerhalb von `/home` sind
+  nicht verdeckt.
+- Standardein- und -ausgabe (auch ein Terminal) bleiben die des Aufrufers. Kernel-Schwachstellen sind nicht abgedeckt.
 
 ## 3. Routinen
 
