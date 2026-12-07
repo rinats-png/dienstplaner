@@ -162,6 +162,18 @@ export const startStil = () => `
 .btn.m-tinte{background:var(--v4-text); border-color:var(--v4-text); color:var(--v4-flaeche);}
 .btn.m-tinte:hover{background:var(--v4-text); color:var(--v4-flaeche); opacity:.9;}
 .btn.m-neutral{background:var(--v4-flaeche-still); border-color:var(--v4-flaeche-still); color:var(--v4-text); gap:8px;}
+/* Design-Runde 1 (07.12.2026), drei Messbefunde:
+   1. „Mein Plan“: Der Umschalter Liste/Woche/Monat schrumpfte neben der Überschrift und schnitt „Monat“ ab (320 und 390 px).
+   2. Telefonblatt: Wischen auf der Abdeckung oder am Blattende rollte die Seite dahinter mit.
+   3. Zeitwahl (Monat zurück/vor): 34 px hoch, die 44-px-Regel für grobe Zeiger (v4/app-stil.js) erfasste sie nicht. */
+html[data-v4-app] .m-schale div:has(> .seg):has(> div > h1){flex-wrap:wrap;}
+html[data-v4-app] .m-schale div:has(> .seg) > div:has(> h1){flex:1 1 130px;}
+html[data-v4-app] .m-schale div:has(> div > h1) > .seg{flex:0 0 auto;}
+html[data-v4-app]:has(.m-blattrahmen){overflow:hidden;}
+html[data-v4-app] .m-blatt{overscroll-behavior:contain;}
+@media (pointer: coarse){
+  html[data-v4-app] .zeitwahl button{min-height:var(--v4-ziel); min-width:var(--v4-ziel);}
+}
 /* W3-Abgleich 05: Stundenkonto und „Zeiten bestätigen“ nebeneinander (Referenz), schmal untereinander. */
 .ms-paar{display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 1fr); gap:16px; align-items:start;}
 @media (max-width: 900px){ .ms-paar{grid-template-columns:minmax(0, 1fr);} }
