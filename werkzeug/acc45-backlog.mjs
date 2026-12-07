@@ -63,6 +63,12 @@ export function quelleLesen(datei = QUELLE) { return JSON.parse(readFileSync(dat
 const leereStufen = () => Object.fromEntries(STUFEN.map((k) => [k, { wert: false, beleg: null }]));
 const alsSpanne = (x) => (typeof x === "number" ? { min: x, max: x } : { min: x.min, max: x.max });
 
+export const PRUEFMODELLE = Object.freeze(["opus", "sonnet", "keine"]);
+const steuerungForm = (s) => ({
+  stand: s.stand, rang: s.rang ?? null, blockade: s.blockade ?? null, schreibbereich: [...(s.schreibbereich || [])],
+  pruefung: s.pruefung ?? null, ...(s.historisch ? { historisch: s.historisch } : {}),
+});
+
 /** Ein Paket in die kanonische Form bringen (feste Schlüsselreihenfolge). */
 function normalisieren(p) {
   const stufen = leereStufen();
@@ -74,6 +80,8 @@ function normalisieren(p) {
   if (p.restPT) o.restPT = alsSpanne(p.restPT);
   if (p.wartezeitAT) o.wartezeitAT = alsSpanne(p.wartezeitAT);
   if (p.bedingt) o.bedingt = true;
+  /* W229: gepflegte Steuerangaben für werkzeug/naechstes-paket.mjs; Pakete ohne dieses Feld gelten dort als Altbestand. */
+  if (p.steuerung) o.steuerung = steuerungForm(p.steuerung);
   Object.assign(o, {
     abhaengigkeiten: [...(p.abhaengigkeiten || [])], status: p.status, stufen,
     branch: p.branch ?? null, agent: p.agent ?? null, modell: p.modell ?? null,
@@ -148,6 +156,14 @@ export function pruefeQuelle(pakete) {
     if (p.strang === "extern" && !p.wartezeitAT) w("extern ohne wartezeitAT");
     if (p.strang !== "extern" && p.wartezeitAT) w("wartezeitAT nur für extern");
     for (const a of p.abhaengigkeiten) if (!ids.has(a)) w(`Abhängigkeit ${a} unbekannt`);
+    const st = p.steuerung;
+    if (st) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(st.stand ?? "")) w("steuerung.stand ohne Datum JJJJ-MM-TT");
+      if (!PRUEFMODELLE.includes(st.pruefung)) w(`steuerung.pruefung ${st.pruefung} (zulässig: ${PRUEFMODELLE.join("|")})`);
+      if (st.rang !== null && !(Number.isInteger(st.rang) && st.rang > 0)) w("steuerung.rang keine positive Ganzzahl");
+      if (st.blockade !== null && !(typeof st.blockade === "string" && st.blockade.trim())) w("steuerung.blockade leer");
+      if (st.schreibbereich.some((x) => typeof x !== "string" || !x.trim())) w("steuerung.schreibbereich ungültig");
+    }
     for (const z of p.konfliktzonen) if (!KONFLIKTZONEN.includes(z)) w(`Konfliktzone ${z} unbekannt`);
     for (const k of STUFEN) {
       const s = p.stufen[k];

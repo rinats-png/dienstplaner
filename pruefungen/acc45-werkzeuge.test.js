@@ -16,6 +16,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { lage, main as naechstesPaket } from "../werkzeug/naechstes-paket.mjs";
 
 vi.setConfig({ testTimeout: 60000 });
 
@@ -381,5 +382,58 @@ describe("test-kurz: Zusammenfassung, Exit-Code genau, Sperre, keine Befehlsinje
     let lebt = true;
     try { process.kill(kindPid, 0); } catch { lebt = false; }
     expect(lebt).toBe(false);
+  });
+});
+
+/* W229: Paketwahl aus der SSOT (werkzeug/naechstes-paket.mjs). */
+describe("naechstes-paket: Lage bereit / blockiert / Schreibkonflikt", () => {
+  const paket = (id, status, { abh = [], zonen = [], ...s } = {}) => ({
+    id, titel: id, strang: "acc45", prio: "P2", aufwandPT: { min: 1, max: 1 }, abhaengigkeiten: abh, status,
+    konfliktzonen: zonen, pr: [],
+    stufen: status === "INTEGRATED" ? { integriert: { wert: true, beleg: "Merge x" } } : {},
+    steuerung: { stand: "2026-12-07", pruefung: "sonnet", ...s },
+  });
+  const ids = (liste) => liste.map((e) => e.id);
+
+  it("Abschluss einer Abhängigkeit macht ein BLOCKED-Paket ohne Handarbeit bereit", () => {
+    const vorher = [paket("A", "REVIEW"), paket("B", "BLOCKED", { abh: ["A"] })];
+    expect(ids(lage(BL.paketeAus(vorher)).blockiert)).toEqual(["B"]);
+    const nachher = lage(BL.paketeAus([paket("A", "INTEGRATED"), vorher[1]]));
+    expect(ids(nachher.bereit)).toEqual(["B"]);
+  });
+
+  it("Blockadegrund, Schreibkonflikt (Datei, Ordner, Zone), Rang, historisch und Altbestand", () => {
+    const alt = { ...paket("ALT", "READY"), steuerung: undefined };
+    const l = lage(BL.paketeAus([
+      paket("LAEUFT", "IN_PROGRESS", { schreibbereich: ["src/a.js", "deploy/"], zonen: ["daten.mjs"] }),
+      paket("DATEI", "READY", { schreibbereich: ["src/a.js"] }),
+      paket("ORDNER", "READY", { schreibbereich: ["deploy/x.sh"] }),
+      paket("ZONE", "READY", { zonen: ["daten.mjs"] }),
+      paket("SPAET", "READY", { schreibbereich: ["src/b.js"] }),
+      paket("ZUERST", "READY", { schreibbereich: ["src/b.js"], rang: 1 }),
+      paket("GESPERRT", "IN_PROGRESS", { blockade: "Betreiber", schreibbereich: ["src/c.js"] }),
+      paket("C", "READY", { schreibbereich: ["src/c.js"] }),
+      paket("WEG", "READY", { historisch: "gebaut" }),
+      alt,
+    ]));
+    expect(ids(l.offen)).toEqual(["LAEUFT"]);
+    expect(ids(l.bereit)).toEqual(["ZUERST", "C"]);
+    expect(ids(l.konflikt).sort()).toEqual(["DATEI", "ORDNER", "SPAET", "ZONE"]);
+    expect(ids(l.blockiert)).toEqual(["GESPERRT"]);
+    expect(l.altbestand).toBe(1);
+  });
+
+  it("ungültige Steuerangaben: pruefen meldet sie, die Ausgabe endet mit 2", () => {
+    const p = BL.paketeAus([paket("X", "READY", { pruefung: "haiku", blockade: " " })]);
+    expect(BL.pruefeQuelle(p)).toHaveLength(2);
+    expect(naechstesPaket([], () => {}, p)).toBe(2);
+  });
+
+  it("Repository-Stand: Quelle gültig, kein überholtes Paket wird vorgeschlagen", () => {
+    const zeilen = [];
+    expect([0, 1]).toContain(naechstesPaket(["--json"], (s) => zeilen.push(s)));
+    const l = JSON.parse(zeilen.join("\n"));
+    const alle = [...l.offen, ...l.bereit, ...l.konflikt, ...l.blockiert].map((e) => e.id);
+    for (const id of ["RST-3", "WEBSITE-W3b", "ABN-S2-de", "WP-I9"]) expect(alle).not.toContain(id);
   });
 });

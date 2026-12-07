@@ -75,7 +75,8 @@ describe("Repo-Stand: Quelle gültig, alle erzeugten Zahlen passen", () => {
   it("Ehrlichkeit: Staging, Freigabe, Produktion nur mit Beleg; integriert nur mit Merge-Beleg (PR)", () => {
     const q = BL.quelleLesen();
     for (const p of q.pakete) {
-      if (p.stufen.integriert.wert === true) expect(p.stufen.integriert.beleg, p.id).toMatch(/#\d+/);
+      /* W229 (07.12.2026): Auf acc45 wird ohne PR integriert (werkzeug/integrieren.sh); dort ist der Merge-Commit der Beleg. */
+      if (p.stufen.integriert.wert === true) expect(p.stufen.integriert.beleg, p.id).toMatch(/#\d+|Merge [0-9a-f]{8,40} auf acc45\/steuerung-archiv/);
       for (const s of ["stagingGeprueft", "fachlichFreigegeben", "produktiv"])
         if (p.stufen[s].wert !== false) expect(p.stufen[s].beleg, `${p.id}.${s}`).toBeTruthy();
     }
