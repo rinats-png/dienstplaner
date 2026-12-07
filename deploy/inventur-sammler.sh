@@ -63,6 +63,9 @@ trap 'rm -f -- "$tmp"' EXIT
 als=()
 if [[ "$(id -u)" -eq 0 ]]; then
   konto="$(stat -c '%U' "$BETRIEB_VERZ")"
+  # E-DEPLOY-1: Mit dem Freigabetor gehört das Betriebsverzeichnis root (Gruppe = Betriebskonto, 0750).
+  # Dann läuft die Inventur als Gruppenkonto, nie als root.
+  if [[ "$konto" == root ]]; then konto="$(stat -c '%G' "$BETRIEB_VERZ")"; fi
   if [[ -z "$konto" || "$konto" == "root" || "$konto" == "UNKNOWN" ]]; then
     printf 'FEHLER: Besitzer von %s ungeeignet (%s); Inventur nicht als root\n' "$BETRIEB_VERZ" "${konto:-leer}" >&2
     exit 5

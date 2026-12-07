@@ -698,3 +698,45 @@ describe.skipIf(!LINUX)("vps-deploy.sh: Tor-Modus (CENTRIC_BILD_ID)", () => {
     expect(lauf("--ausfuehren", { CENTRIC_BILD_ID: ID_NEU, CENTRIC_TOR_RUECKWEG: "1" }).code).toBe(0);
   });
 });
+
+/* E-DEPLOY-1 Scheibe 3: Sicherung, Probe und Sicherungskonfiguration laufen als Betriebskonto (runuser). */
+describe.skipIf(!LINUX)("vps-deploy.sh: Sicherung als Betriebskonto (CENTRIC_SICHERUNG_BENUTZER)", () => {
+  const RUNUSER = `#!/usr/bin/env bash
+printf '%s\\n' "runuser $*" >>"$STUB_DIR/aufrufe.log"
+while (($#)) && [[ "$1" != -- ]]; do shift; done; shift
+[[ "$1" == env && "$2" == -i ]] && shift 2
+while [[ "$1" == *=* ]]; do shift; done
+exec "$@"
+`;
+  const stubs = (uid = "4243") => {
+    schreibe(path.join(t, "bin/runuser"), RUNUSER, 0o755);
+    schreibe(path.join(t, "bin/getent"), `#!/usr/bin/env bash\n[[ "$1 $2" == "passwd admin" ]] && echo "admin:x:${uid}:${uid}::${heim}:/bin/bash"\n`, 0o755);
+  };
+  it("Sicherung, Probe, Prüfung und Umstellung der Konfiguration nur über runuser", () => {
+    stubs();
+    const r = lauf("--ausfuehren", { CENTRIC_SICHERUNG_BENUTZER: "admin" });
+    expect(r.code).toBe(0);
+    const a = aufrufe();
+    expect(a).toMatch(/runuser -u admin -- env -i HOME=\S+ PATH=\S+ LC_ALL=C.UTF-8 bash \S+sicherung-ausser-haus.sh/);
+    expect(a).toMatch(/runuser -u admin -- env -i .* bash \S+wiederherstellung-probe.sh/);
+    expect(a).toMatch(/runuser -u admin -- env -i .* grep -qx CENTRIC_PROD_IMAGE=/);
+    expect(a).toMatch(/runuser -u admin -- env -i .* bash -c /);
+    expect(lies(konfig)).toContain(`CENTRIC_PROD_IMAGE=${ID_NEU}`);
+  });
+  it.each([["unbekannt", ""], ["root", "0"]])("Betriebskonto %s ⇒ Exit 2, nichts geschieht", (_n, uid) => {
+    stubs(uid);
+    if (uid === "") schreibe(path.join(t, "bin/getent"), "#!/usr/bin/env bash\nexit 2\n", 0o755);
+    expect(lauf("--ausfuehren", { CENTRIC_SICHERUNG_BENUTZER: "admin" }).code).toBe(2);
+    unveraendert();
+  });
+  it("Mutant ohne Kontowechsel ruft die Sicherung direkt (als root) auf", () => {
+    stubs();
+    const kopie = path.join(t, "vps-mutant.sh");
+    const text = lies(VPS).replace('if [[ -z "$SH_BENUTZER_GEPRUEFT" ]]; then "$@"; return; fi', '"$@"; return');
+    expect(text).not.toBe(lies(VPS));
+    writeFileSync(kopie, text.replaceAll('"$HIER/../', `"${path.dirname(VPS)}/../`).replace('LESEN="$HIER/bestand-lesen.mjs"', `LESEN="${path.dirname(VPS)}/bestand-lesen.mjs"`));
+    const r = spawnSync("bash", [kopie, COMMIT, summe, "--ausfuehren"], { env: { ...env, CENTRIC_SICHERUNG_BENUTZER: "admin" }, encoding: "utf8", timeout: 60_000 });
+    expect(r.status).toBe(0);
+    expect(aufrufe()).not.toContain("runuser");
+  });
+});
