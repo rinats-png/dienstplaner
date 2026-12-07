@@ -147,8 +147,8 @@ import { schichtzuordnungProtokollZeilen, modellKuerzungFehlerBestand, wiederher
   wiederherstellungBetriebsfolge, modelleMitDienstartBetrieb }
   from "../lib/schichtzuordnung.mjs";
 import { kiSteuerungProtokollZeilen, kiSteuerungVerwerfen, betriebsratKontenZeilen, kiBrPauseAktiv } from "../lib/ki-steuerung.mjs";
-import { VORLAGEN, vorlageBestand, demoGestaltPruefen, demoOhneVertrag, codeBindung, betriebFuerNeuenCode }
-  from "../lib/erstbefuellung.mjs";
+import { VORLAGEN, vorlageBestand, demoGestaltPruefen, demoOhneVertrag, codeBindung, betriebFuerNeuenCode,
+  betriebslisteAendernPruefen } from "../lib/erstbefuellung.mjs";
 import { datenrettungGueltig, datenrettungVerbrauchen, betriebAusSicherung } from "../lib/sicherungen.mjs";
 import { SICHERUNG_ROLLEN, WIEDERHERSTELLEN_ROLLEN, MARKE, sicherungAnlegen, eigenerBetrieb,
   betriebsSicherung, auszuduennen, listenEintrag, betriebWiederherstellen,
@@ -1357,6 +1357,11 @@ async function behandeln(req, context, ctx) {
         await protokoll("demo", kd, "abgewiesen", "gesperrter Demozugang");
         return antwort({ fehler: "Dieser Zugang steht nicht mehr bereit." }, 403);
       }
+      /* W225: Ein abgelaufener Demozugang gilt hier so wenig wie beim Anmelden mit Code (vorher nur dort geprüft). */
+      if (eintrag.laeuftAb && !(new Date(eintrag.laeuftAb).getTime() >= Date.now())) {
+        await protokoll("demo", kd, "abgewiesen", "abgelaufener Demozugang");
+        return antwort({ fehler: "Dieser Zugang steht nicht mehr bereit." }, 403);
+      }
       /* Ein Demozugang darf nur in einen Demoraum führen. Die Liste ist
          öffentlich und der Zugang braucht keinen Code — zeigte einer davon
          versehentlich auf einen echten Betrieb, wäre dieser öffentlich.
@@ -1373,6 +1378,8 @@ async function behandeln(req, context, ctx) {
       /* Ebenso keine Rolle, die es nicht gibt (Commit D1e). */
       if (!sitzungsRolleBekannt(eintrag.rolle))
         return antwort({ fehler: "Dieser Zugang steht nicht als Demo bereit." }, 403);
+      /* W225: Lesezeitpunkt des Bestands = Beginn der Bindung (betriebsfolge.mjs, bindungSeit). */
+      const gelesenAmD = Date.now();
       const gelesenD = await bestandLesen(store, eintrag.bestand);
       const bindungD = codeBindung(gelesenD && gelesenD.bestand, eintrag);
       if (!bindungD.ok) {
@@ -1381,8 +1388,9 @@ async function behandeln(req, context, ctx) {
       }
       const { token, gueltigBis } = await sitzungAnlegen({
         bestand: eintrag.bestand, name: eintrag.name, rolle: eintrag.rolle,
-        person: eintrag.person ?? null, betrieb: eintrag.betrieb ?? 0,
+        person: eintrag.person ?? null, betrieb: bindungD.betrieb ?? eintrag.betrieb ?? 0,
         mandantId: bindungD.mandantId,
+        bindungSeit: gelesenAmD,
         /* Die Prüfsumme des Zugangs mitführen — wie beim Anmelden mit Code.
            Sie fehlte hier, und damit lief die Sitzung eines zurückgezogenen
            Demozugangs bis zu zwölf Stunden weiter. */
@@ -1390,7 +1398,7 @@ async function behandeln(req, context, ctx) {
         demo: true,
       }, 1000 * 60 * 60 * 12);
       return antwort({ token, name: eintrag.name, rolle: eintrag.rolle,
-        person: eintrag.person ?? null, betrieb: eintrag.betrieb ?? 0,
+        person: eintrag.person ?? null, betrieb: bindungD.betrieb ?? eintrag.betrieb ?? 0,
         demo: true, gueltigBis });
     }
 
@@ -1598,6 +1606,9 @@ async function behandeln(req, context, ctx) {
         const bLast = lastbremse("anmelden-erfolg", kennungRaum(`${eintrag.bestand}|${eintrag.mandantId ?? ""}`));
         if (!bLast.frei) return lastAbweisung(bLast, "Lastgrenze gelungener Anmeldungen");
       }
+      /* W225: Lesezeitpunkt des Bestands = Beginn der Bindung der Sitzung (betriebsfolge.mjs, bindungSeit): Wird der
+         Betrieb zwischen diesem Lesen und dem Anlegen der Sitzung entfernt (auch wieder eingefügt), gilt sie nicht. */
+      const gelesenAmC = Date.now();
       const gelesenC = eintrag.rolle === "betreiber" ? null : await bestandLesen(store, eintrag.bestand);
       const bindungC = codeBindung(gelesenC && gelesenC.bestand, eintrag);
       if (!bindungC.ok) {
@@ -1605,6 +1616,13 @@ async function behandeln(req, context, ctx) {
         return antwort({ fehler: "Dieser Zugang passt nicht mehr zu seinem Betrieb.",
           text: "Bitte wende dich an die Organisationsleitung." }, 403);
       }
+      /* W225 (Betreibervorgabe 07.12.): Ein Code mit Kennung folgt seiner Kennung, nicht der gespeicherten Stelle. Wurde
+         davor gelöscht oder umsortiert, gilt ab hier die JETZIGE Stelle — für Rolle, zweiten Faktor und Sitzung; sie wird
+         unten am Code nachgetragen. */
+      const betriebGespeichertC = eintrag.betrieb ?? 0;
+      const stelleNeuC = eintrag.rolle !== "betreiber" && !!eintrag.mandantId && Number.isInteger(bindungC.betrieb)
+        && bindungC.betrieb !== betriebGespeichertC;
+      if (stelleNeuC) eintrag = { ...eintrag, betrieb: bindungC.betrieb };
       /* E-D1 / F-0 auch für einen alten Code OHNE Kennung (vor Oktober 2026): Erst die Bindung nennt den Betrieb, also
          erst hier die Frage nach dem strengen Regime — mit derselben Kennung, die die Sitzung tragen würde. */
       if (!eintrag.mandantId && leitungscodeOhnePerson(eintrag)
@@ -1692,18 +1710,25 @@ async function behandeln(req, context, ctx) {
             text: "Bitte wende dich an die Organisationsleitung." }, 403);
         }
         if (!el.eintrag || el.eintrag.rolle !== eintrag.rolle || el.eintrag.bestand !== eintrag.bestand
-          || el.eintrag.gesperrt || (el.eintrag.betrieb ?? 0) !== (eintrag.betrieb ?? 0)
+          || el.eintrag.gesperrt || (el.eintrag.betrieb ?? 0) !== betriebGespeichertC
           || el.eintrag.mandantId !== eintrag.mandantId) {
           await protokoll("anmelden", k, "fehler", "Erstanmeldung: Zugang verändert");
           return antwort({ fehler: "Die Anmeldung konnte gerade nicht abgeschlossen werden.",
             text: "Bitte gleich noch einmal versuchen." }, 503);
         }
-        eintrag = el.eintrag;
+        eintrag = stelleNeuC ? { ...el.eintrag, betrieb: bindungC.betrieb } : el.eintrag;
         if (el.angelegt) {
           /* Nur Kennungen: Raum, Betrieb, Person — keine Namen, keine Adressen. */
           await protokoll("anmelden", k, "erfolg", `Erstanmeldung: Leitungsperson angelegt · ${eintrag.bestand}`,
             { rolle: "leitung", person: el.personId, mandantId: bindungC.mandantId, verfahren: "code" });
         }
+      }
+      if (stelleNeuC) {
+        try {
+          /* Nur wenn der Code noch dieselbe Kennung trägt (merge-sicher, konten.mjs kontoAendern). */
+          await kontoAendern(store, fund.schluessel, (f) => (f && f.mandantId === bindungC.mandantId
+            ? { ...f, betrieb: bindungC.betrieb, stelleNachgetragen: new Date().toISOString() } : f));
+        } catch { /* darf keine Anmeldung scheitern lassen; die Kennung gilt ohnehin */ }
       }
       if (bindungC.migrieren) {
         try {
@@ -1716,6 +1741,7 @@ async function behandeln(req, context, ctx) {
         bestand: eintrag.bestand, name: eintrag.name, rolle: eintrag.rolle,
         person: eintrag.person ?? null, betrieb: eintrag.betrieb ?? 0,
         mandantId: bindungC.mandantId,
+        ...(eintrag.rolle === "betreiber" ? {} : { bindungSeit: gelesenAmC }),
         /* Die Prüfsumme des eigenen Zugangs mitführen: Nur so lässt sich
            beim Sperren aller Zugänge der eigene aussparen. */
         konto: fund.schluessel,
@@ -2465,6 +2491,18 @@ async function behandeln(req, context, ctx) {
         }
         let rechnungenNeu = null;
         if (s.rolle === "betreiber") {
+          /* W225: Betriebe anlegen, löschen oder umsortieren nur mit eindeutigen Kennungen und nicht, solange im Raum ein
+             Zugang ohne Kennung seinen Betrieb über die Stelle findet (lib/erstbefuellung.mjs, betriebslisteAenderung).
+             Die Zugänge werden nur gelesen, wenn sich die Folge der Kennungen ändert. */
+          const altB = jetzt && jetzt.bestand ? jetzt.bestand : null;
+          const folgeGleich = !!altB && JSON.stringify((altB.mandanten || []).map((m) => m && m.id))
+            === JSON.stringify((zuSchreiben.mandanten || []).map((m) => m && m.id));
+          const blG = folgeGleich ? null : await betriebslisteAendernPruefen(store, altB, zuSchreiben, s.bestand);
+          if (blG) {
+            await protokoll("schreiben", ks, "abgewiesen", `Betriebsliste: ${blG.slice(0, 80)}`, wer);
+            return antwort({ fehler: "Die Betriebe wurden nicht geändert.", code: "BETRIEBSLISTE_BINDUNG",
+              text: `${blG} Es wurde nichts geändert.` }, 409);
+          }
           const rgS = rechnungenPruefen(zuSchreiben.rechnungen, jetzt && jetzt.bestand ? jetzt.bestand.rechnungen : undefined,
             { mandanten: zuSchreiben.mandanten, heute: heuteBerlin(), jetzt: new Date().toISOString() });
           if ("fehler" in rgS) {
@@ -3096,9 +3134,9 @@ async function behandeln(req, context, ctx) {
           if (!mit) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
           const bestand = mit.bestand;
           groesseMerken(s.bestand, bestand);
-          const i = Number(s.betrieb);
-          const m = (Array.isArray(bestand.mandanten) && bestand.mandanten[i])
-            ? bestand.mandanten[i] : (bestand.mandanten || [])[0];
+          /* W225: derselbe Betrieb wie überall (eigenerMandant, Kennung zuerst) — vorher fiel eine ungültige Stelle still
+             auf den ersten Betrieb des Raums zurück. */
+          const m = eigenerMandant(bestand, s);
           if (!m) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
           /* Schreiben: segmentweise (Kern + berührte Scherben) oder der volle Weg wie bisher. */
           const stempelSchreiben = async (mNeu) => {

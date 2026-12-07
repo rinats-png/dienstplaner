@@ -4,13 +4,15 @@ import {
 } from "./accounts.mjs";
 import { HERKUNFT_KONTO } from "./arbeitssitzung.mjs";
 import { bestandLesen, voruebergehend } from "./bestand.mjs";
-import { wirksameRolle, eigenerMandant, sitzungsRolleBekannt } from "./rechte.mjs";
+import { wirksameRolle, sitzungsRolleBekannt } from "./rechte.mjs";
 import { sitzungAnlegen, sitzungBeenden, sitzungsSchluessel, dauerFuer } from "./sitzungen.mjs";
 import { kontoSitzungFuerArbeit, kennungBrauchbar, markerAnlegen, markerLoeschen }
   from "./accountsitzungen.mjs";
 import { rollenPflicht, zweifaktorRolle } from "./betreiber-zweifaktor.mjs";
 import { kontoFaktorAktiv } from "./kontofaktor.mjs";
 import { kontoZugangImBuch } from "./kontowiderrufbuch.mjs";
+import { stelleDerKennung } from "./erstbefuellung.mjs";
+import { bindungEntwertet } from "./betriebsfolge.mjs";
 
 /* ==========================================================================
    VOM ACCOUNT IN EINEN BETRIEB
@@ -124,8 +126,8 @@ export async function mitgliedschaftenFuerAuswahl(store, accountId) {
     let name = m.raum;
     try {
       const gelesen = await bestandLesen(store, m.raum);
-      const mandant = gelesen && gelesen.bestand
-        ? eigenerMandant(gelesen.bestand, { betrieb: m.betrieb }) : null;
+      const stelle = gelesen && gelesen.bestand ? stelleDerKennung(gelesen.bestand, m.mandantId) : null;
+      const mandant = stelle !== null ? gelesen.bestand.mandanten[stelle] : null;
       if (mandant && mandant.name) name = String(mandant.name);
     } catch { /* Name unbekannt (auch bei vorübergehendem Lesefehler), Raum bleibt anwählbar */ }
     aus.push({ raum: m.raum, name });
@@ -222,6 +224,7 @@ export async function betriebWaehlen(store,
 
   /* „Nicht lesbar" oder „gerade gesperrt" ist nicht „kein Bestand": weiterreichen
      (→ 503), statt den Betrieb als fehlend abzulehnen (bestand.mjs, voruebergehend). */
+  const gelesenAm = jetzt();
   const gelesen = await bestandLesen(store, raum).catch((e) => { if (voruebergehend(e)) throw e; return null; });
   if (!gelesen || !gelesen.bestand) return absage("kein-bestand");
 
@@ -230,9 +233,16 @@ export async function betriebWaehlen(store,
      und wenn es auseinanderläuft — ein Mandant wurde entfernt, die Indizes
      verschoben —, dann öffnet dieser Weg nichts: Ein falscher Index wäre ein
      Zugang zum falschen Betrieb im selben Raum. */
-  const mandant = eigenerMandant(gelesen.bestand, { betrieb: m.betrieb });
-  if (!mandant) return absage("kein-mandant");
-  if (String(mandant.id) !== String(m.mandantId)) return absage("mandant-verschoben");
+  /* W225 (Betreibervorgabe 07.12.): maßgeblich ist allein die Kennung der Mitgliedschaft. Steht sie genau einmal im
+     Raum, gilt ihre JETZIGE Stelle — auch nach Löschen oder Umsortieren davor; doppelt oder fehlend: nichts. Wurde der
+     Betrieb nach dem Entstehen der Mitgliedschaft entfernt (auch wieder eingefügt), gilt sie nicht (betriebsfolge.mjs). */
+  const stelle = stelleDerKennung(gelesen.bestand, m.mandantId);
+  if (stelle === null) return absage("kein-mandant");
+  /* Maßgeblich ist das Entstehen der Mitgliedschaft (eingeladenAm), nicht ihre Aktivierung: Eine vor der Entfernung
+     ausgesprochene Einladung, nach dem Wiedereinfügen angenommen, wäre sonst ein Erbe. */
+  if (bindungEntwertet(gelesen.bestand, m.mandantId, m.eingeladenAm)) return absage("betrieb-entfernt");
+  const mandant = gelesen.bestand.mandanten[stelle];
+  if (!mandant || typeof mandant !== "object" || String(mandant.id) !== String(m.mandantId)) return absage("kein-mandant");
 
   /* Die Person muss es wirklich geben. Ohne sie gibt es keine Rolle, die
      sich ableiten ließe. */
@@ -251,7 +261,9 @@ export async function betriebWaehlen(store,
     name: `${person.vorname || ""} ${person.nachname || ""}`.trim() || String(person.id),
     rolle: m.rolle,
     person: m.person,
-    betrieb: m.betrieb,
+    betrieb: stelle,
+    /* W225: Lesezeitpunkt des Bestands = Beginn der Bindung (betriebsfolge.mjs, bindungSeit). */
+    bindungSeit: gelesenAm,
     einheit: m.einheit ?? null,
     /* Der Anker, an dem diese Sitzung hängt. Vier Werte, alle aus der
        Ablage: die Kennung aus der geprüften Account-Sitzung, Epoche aus dem
@@ -347,5 +359,5 @@ export async function betriebWaehlen(store,
 
   return { ok: true, token: angelegt.token, gueltigBis: angelegt.gueltigBis,
     raum, name: mandant.name ? String(mandant.name) : raum,
-    rolle, person: m.person, betrieb: m.betrieb };
+    rolle, person: m.person, betrieb: stelle };
 }

@@ -105,7 +105,14 @@ async function raum({ n = 12, zweiter = false } = {}) {
   const ohne = async (betriebNr, person) => (await S.sitzungAnlegen({ bestand: name, name: "Ohne", rolle: "leitung", person, betrieb: betriebNr }, 24 * 3600 * 1000)).token;
   r.t.eigenOhne = await ohne(0, "l1");
   r.t.rolleEigen = await ohne(0, null);
-  if (zweiter) { r.t.fremdOhne = await ohne(1, "l1"); r.t.rolleFremd = await ohne(1, null); }
+  if (zweiter) {
+    r.t.fremdOhne = await ohne(1, "l1"); r.t.rolleFremd = await ohne(1, null);
+    /* W225: Im Raum mit zwei Betrieben gilt eine Code-Sitzung ohne Kennung nicht mehr (fail-closed). Die Rollen-Sitzung
+       ohne Person gibt es dort nur mit Kennung. */
+    const rolleK = async (betriebNr, mid) => (await S.sitzungAnlegen({ bestand: name, name: "Rolle", rolle: "leitung", person: null,
+      betrieb: betriebNr, mandantId: mid }, 24 * 3600 * 1000)).token;
+    r.t.rolleEigenK = await rolleK(0, m.id); r.t.rolleFremdK = await rolleK(1, "m2");
+  }
   return r;
 }
 async function anfrage(pfad, { methode = "GET", rumpf, token } = {}) {
@@ -197,32 +204,33 @@ describe("2. Rollen, Freigabe, Besitz, Mandant", { timeout: 300000 }, () => {
     /* Der Fremdbetrieb im selben Raum ist nie eingereiht worden (nur der eigene Betrieb). */
     expect(globalThis.__eingereiht.map((x) => x.besitz)).toEqual([{ raum: r.name, mandantId: "m1", wer: "p:l1" }]);
   });
-  it("Sitzungen OHNE mandantId (Code-/Konto-Sitzung, nur betrieb): Leitung des Fremdbetriebs im Raum mit gleicher Personenkennung 404 bei Abruf und Abbruch; die eigene geht", async () => {
+  it("W225: Code-Sitzungen OHNE mandantId im Raum mit zwei Betrieben gelten nicht — weder im eigenen noch im Fremdbetrieb (401)", async () => {
     const r = await raum({ zweiter: true });
     frei(true);
-    const s = await starten("planer-vorschlag", r.t.eigenOhne);
+    const s = await starten("planer-vorschlag", r.t.l1);
     expect(s.status).toBe(202);
-    const x = await abrufen(s.auftragId, r.t.fremdOhne);
-    expect([x.status, x.code, x.ergebnis]).toEqual([404, "auftrag-unbekannt", undefined]);
-    expect((await abbrechen(s.auftragId, r.t.fremdOhne)).status).toBe(404);
-    const a = await bis(s.auftragId, r.t.eigenOhne, ENDE);
+    for (const t of [r.t.eigenOhne, r.t.fremdOhne, r.t.rolleEigen, r.t.rolleFremd]) {
+      expect((await starten("planer-vorschlag", t)).status).toBe(401);
+      expect((await abrufen(s.auftragId, t)).status).toBe(401);
+      expect((await abbrechen(s.auftragId, t)).status).toBe(401);
+    }
+    const a = await bis(s.auftragId, r.t.l1, ENDE);
     expect(a.zustand).toBe("fertig");
     /* Auch fertig mit Ergebnis: der Fremdbetrieb sieht es nie. */
-    expect((await abrufen(s.auftragId, r.t.fremdOhne)).status).toBe(404);
     expect((await abrufen(s.auftragId, r.t.fremd)).status).toBe(404);
   });
-  it("Sitzung ohne Person (Rolle): teilt den Besitz nur im eigenen Betrieb; die Rolle im Fremdbetrieb desselben Raums 404, kein Abbruch", async () => {
+  it("Sitzung ohne Person (Rolle, mit Kennung): teilt den Besitz nur im eigenen Betrieb; die Rolle im Fremdbetrieb desselben Raums 404, kein Abbruch", async () => {
     const r = await raum({ zweiter: true });
     frei(true);
     globalThis.__fadenDatei = FADEN;   // läuft endlos: der Abbruch des Fremdbetriebs würde sonst gegen ein schon beendetes Ende prallen
-    const s = await starten("planer-vorschlag", r.t.rolleEigen);
+    const s = await starten("planer-vorschlag", r.t.rolleEigenK);
     expect(s.status).toBe(202);
     expect(globalThis.__eingereiht.map((x) => x.besitz)).toEqual([{ raum: r.name, mandantId: "m1", wer: "r:leitung" }]);
-    expect((await bis(s.auftragId, r.t.rolleEigen, ["laeuft"])).zustand).toBe("laeuft");
-    expect((await abrufen(s.auftragId, r.t.rolleFremd)).status).toBe(404);
-    expect((await abbrechen(s.auftragId, r.t.rolleFremd)).status).toBe(404);
-    expect((await abrufen(s.auftragId, r.t.rolleEigen)).zustand).toBe("laeuft");   // nicht abgebrochen
-    expect((await abbrechen(s.auftragId, r.t.rolleEigen)).zustand).toBe("abgebrochen");
+    expect((await bis(s.auftragId, r.t.rolleEigenK, ["laeuft"])).zustand).toBe("laeuft");
+    expect((await abrufen(s.auftragId, r.t.rolleFremdK)).status).toBe(404);
+    expect((await abbrechen(s.auftragId, r.t.rolleFremdK)).status).toBe(404);
+    expect((await abrufen(s.auftragId, r.t.rolleEigenK)).zustand).toBe("laeuft");   // nicht abgebrochen
+    expect((await abbrechen(s.auftragId, r.t.rolleEigenK)).zustand).toBe("abgebrochen");
   });
 });
 
