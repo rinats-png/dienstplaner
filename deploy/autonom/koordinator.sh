@@ -3,8 +3,8 @@
 #  koordinator.sh — Auslieferung vom Arbeitsrechner anstoßen (W226)
 #
 #  Aufruf:  koordinator.sh <commit 40 hex> [--trocken|--pruefen|--ausfuehren]
-#    --trocken (Vorgabe)  nur lokale Prüfungen und Plan: kein fetch, kein ssh, keine Datei
-#    --pruefen            Quellarchiv in ein neues ~/build-<sha>.XXXXXX auf dem VPS, dort Trockenlauf
+#    --trocken (Vorgabe)  nur lokale Prüfungen und Plan: kein fetch, kein ssh, keine bleibende Datei
+#    --pruefen           Quellarchiv in ein neues ~/build-<sha>.XXXXXX auf dem VPS, dort Trockenlauf
 #    --ausfuehren         wie --pruefen und danach die Auslieferung (vps-deploy.sh --ausfuehren)
 #
 #  Fail-closed: Der Commit muss auf $CENTRIC_ZWEIG liegen, und dort muss in einer
