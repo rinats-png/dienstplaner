@@ -1,4 +1,5 @@
 /* W227: Host-Alarmierung (deploy/alarm/alarm.sh) mit Stubs für curl, docker, df — kein Netz, kein Versand. */
+// zeit-ok: alarm.sh läuft als eigener Prozess und liest die Systemuhr; Fake-Timer erreichen ihn nicht. Der Sicherungsstempel muss "jetzt" sein, die Dauerprüfung misst echte Zeit.
 import { describe, it, expect, afterEach } from "vitest";
 import { spawnSync, spawn } from "node:child_process";
 import { mkdtempSync, writeFileSync, readFileSync, rmSync, chmodSync, existsSync, mkdirSync } from "node:fs";
