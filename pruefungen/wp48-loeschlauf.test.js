@@ -566,3 +566,73 @@ describe("4. Form, Vorschau, Idempotenz, Konflikte", () => {
     expect(v2.kennung).toBe(v.kennung);
   });
 });
+
+describe("W248 Frühere Personalnummern beim Löschlauf", () => {
+  const FRUEH = "frueherePersonalnummern";
+  const AM = "2024-01-01T00:00:00.000Z";
+  const personVon = async (raum, id) => (await gespeichert(raum)).bestand.mandanten[0].personen.find((p) => p.id === id);
+  const raumMit = (felder) => neuerRaum({ aendern: (b) => {
+    b.mandanten[0].personen = b.mandanten[0].personen.map((p) => (felder[p.id] ? { ...p, angelegtAm: AM, ...felder[p.id] } : p));
+  } });
+  const ausfuehren = async (token) => {
+    const v = await loeschlauf(token, { vorschau: true });
+    expect(v.status).toBe(200);
+    const a = await loeschlauf(token, { bestaetigt: v.kennung });
+    expect([a.status, a.ausgefuehrt]).toEqual([200, true]);
+  };
+  const speichernMit = async (token, id, aendern) => {
+    const g = await anfrage("/api/bestand", { token });
+    const b = kopie(g.bestand);
+    b.mandanten[0].personen = b.mandanten[0].personen.map((p) => (p.id === id ? aendern(p) : p));
+    const put = await anfrage("/api/bestand", { methode: "PUT", token, rumpf: { bestand: b, etag: g.etag, durch: "Pruefung" } });
+    expect(put.status).toBe(200);
+  };
+
+  it("der Löschlauf entfernt Nummer und Liste, angelegtAm bleibt; eine volle Liste hält ihn nicht auf", async () => {
+    const voll = Array.from({ length: 200 }, (_, i) => `alt-${i}`);
+    for (const liste of [["alt-1"], voll]) {
+      const { raum, token } = await raumMit({ z1: { personalnummer: "Z-9", [FRUEH]: liste } });
+      await ausfuehren(token.LT);
+      const z = await personVon(raum, "z1");
+      expect([z.anonym, z.personalnummer, FRUEH in z, z.angelegtAm]).toEqual([true, "", false, AM]);
+    }
+  });
+
+  it("Umgehung: anonym per Speichern (auch vollständig) leert nichts — auch nicht durch einen Löschlauf danach", async () => {
+    const { raum, token } = await raumMit({ a1: { personalnummer: "A-2", [FRUEH]: ["a-1"] } });
+    await speichernMit(token.LT, "a1", (p) => ({ ...A.anonymisiere(p), [FRUEH]: [] }));
+    let a = await personVon(raum, "a1");
+    expect([a.anonym, a[FRUEH]]).toEqual([true, ["a-1", "a-2"]]);
+    await ausfuehren(token.LT);   // z1 ist fällig, a1 (ohne Austritt) nicht
+    a = await personVon(raum, "a1");
+    expect(a[FRUEH]).toEqual(["a-1", "a-2"]);
+  });
+
+  it("über das Speichern anonymisiert und nach Frist: der nächste Löschlauf entfernt den Rest", async () => {
+    const { raum, token } = await raumMit({ z1: { personalnummer: "Z-9", [FRUEH]: ["alt-1"] } });
+    await speichernMit(token.LT, "z1", (p) => ({ ...A.anonymisiere(p), anonymSeit: tag(-5) }));
+    expect((await personVon(raum, "z1"))[FRUEH]).toEqual(["alt-1", "z-9"]);   // Speichern bleibt fail-closed
+    const am = (await personVon(raum, "z1")).angelegtAm;
+    await ausfuehren(token.LT);
+    const z = await personVon(raum, "z1");
+    expect([FRUEH in z, z.anonymSeit, z.angelegtAm]).toEqual([false, tag(-5), am]);
+    /* Dieselbe Rechnung nutzt der Datenschutzlauf; ohne Rest ist niemand mehr fällig. */
+    const m = (await gespeichert(raum)).bestand.mandanten[0];
+    expect(A.vorschau(m, HEUTE).personen).toEqual([]);
+  });
+
+  it("Teilausführung (CENTRIC_LOESCHWEG_KONTROLLIERT): auch dort entfällt die Liste", async () => {
+    const vorher = process.env.CENTRIC_LOESCHWEG_KONTROLLIERT;
+    process.env.CENTRIC_LOESCHWEG_KONTROLLIERT = "true";
+    try {
+      const { raum, token } = await neuerRaum({ mitStandort: true, aendern: (b) => {
+        b.mandanten[0].personen = b.mandanten[0].personen.map((p) => (p.id === "z1" ? { ...p, personalnummer: "Z-9", [FRUEH]: ["alt-1"] } : p));
+      } });
+      await ausfuehren(token.LT);
+      const z = await personVon(raum, "z1");
+      expect([z.anonym, z.personalnummer, FRUEH in z]).toEqual([true, "", false]);
+    } finally {
+      if (vorher === undefined) delete process.env.CENTRIC_LOESCHWEG_KONTROLLIERT; else process.env.CENTRIC_LOESCHWEG_KONTROLLIERT = vorher;
+    }
+  });
+});
