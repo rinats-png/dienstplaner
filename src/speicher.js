@@ -2366,6 +2366,15 @@ export async function brEinheitSetzen({ kennung, einheit }) {
   return d;
 }
 
+/* N-04 b: Zuständigkeit eines Betriebsratszugangs ohne Person vorbereiten; `einheit` null entfernt (nur mit
+   CENTRIC_BR_ZUSTAENDIGKEIT_VORBEREITUNG; der Server prüft). `text` erklärt etwa die nötige frische Anmeldung. */
+export async function brZustaendigkeitSetzen({ kennung, einheit }) {
+  const a = await fetch("/api/zugang-br-zustaendigkeit", { method: "POST", headers: kopf(), body: JSON.stringify({ kennung, einheit }) });
+  const d = await a.json().catch(() => ({}));
+  if (!a.ok) { const f = new Error(d.text || d.fehler || "Die Zuständigkeit konnte nicht gespeichert werden."); f.status = a.status; throw f; }
+  return d;
+}
+
 /* WP-18 (B2): Liste der Einladungen des eigenen Betriebs — nur Metadaten, nie das Token. */
 export async function einladungenListe() {
   const a = await fetch("/api/einladung/liste", { method: "POST", headers: kopf(), body: "{}" });

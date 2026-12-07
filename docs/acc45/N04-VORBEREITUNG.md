@@ -29,7 +29,8 @@ Test je Rolle: Sicht und Rechte vor und nach dem Schalter, auch mit gesetzter Vo
 `POST /api/zugang-br-zustaendigkeit` (nur mit dem Vorbereitungsschalter): Die **Leitung persönlich** (`org.edit`, frisch angemeldet, kein Demo-, Platzhalter- oder
 personenloser Zugang) legt die Zuständigkeit selbst fest, ändert oder entfernt sie — ohne Betreiber. Nur im eigenen Betrieb, nur wirksame Zugänge ohne Person; Werte
 nur eine Einheit des Betriebs oder `ALLE`. Protokoll alt → neu. Keine Erweiterung von Zugriffsrechten: ohne Festlegung, bei unbekannter oder mehrdeutiger Einheit und für
-personengebundene Zugänge ändert sich nichts, und die Inventur zeigt „minimal“, nie mehr (V5). Eine Oberfläche dazu ist nicht Teil dieses Pakets.
+personengebundene Zugänge ändert sich nichts, und die Inventur zeigt „minimal“, nie mehr (V5). Die Oberfläche dazu (N04-UI) steht in der Zugangsverwaltung der Leitung
+(`src/ansichten/zugangsuebergang.jsx`, Karte „Zuständigkeiten der Vertretung vorbereiten“); sie erscheint nur, wenn der Server `vertretung` liefert.
 
 ## 4. N-04 a: Rolle statt Name (nur Dokumentation)
 Soweit die Identität für die berechtigte Aufgabe nicht erforderlich ist, zeigt die Vertretung die Rolle statt des Namens (heute schon: Bestätigungsprotokoll nur mit Rolle
