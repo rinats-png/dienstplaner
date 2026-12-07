@@ -84,9 +84,10 @@ describe("Raum mit mehreren Betrieben", () => {
     sS = await altcode("ALT3-STEI-CCCC", "alt-demo", "planer", 2);
   });
 
-  it("die Anmeldung rät nicht: der Code bleibt ungebunden und gilt über die Position", async () => {
+  it("die Anmeldung rät nicht: der Code bleibt ungebunden und öffnet nichts (W225, fail-closed)", async () => {
     const a = await anmelden("ALT2-LIND-BBBB");
-    expect(a.token, JSON.stringify(a)).toBeTruthy();
+    expect(a.status, JSON.stringify(a)).toBe(403);
+    expect(a.token).toBeFalsy();
     expect((await kontoLesen(laden(), sL)).mandantId).toBeUndefined();
   });
 
