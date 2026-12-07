@@ -12,7 +12,7 @@ import path from "node:path";
 const ALT = "2026-01-01T00:00:00.000Z";
 const NAMEN = ["CENTRIC_DATEN", "CENTRIC_ZUSTAND", "CENTRIC_PFEFFER", "CENTRIC_ZWEIFAKTOR_SCHLUESSEL"];
 const umgebung = {};
-let wurzel, laden, B, K, BZ, ZF, LB;
+let wurzel, laden, B, K, BZ, ZF, LB, AC, KF;
 let nr = 0;
 
 beforeAll(async () => {
@@ -28,6 +28,8 @@ beforeAll(async () => {
   BZ = await import("../server/lib/betreiber-zweifaktor.mjs");
   ZF = await import("../server/lib/zweifaktor.mjs");
   LB = await import("../server/lib/lohnfreigabe-zugang.mjs");
+  AC = await import("../server/lib/accounts.mjs");
+  KF = await import("../server/lib/kontofaktor.mjs");
   laden = () => ablage.getStore({ name: "centric" });
 });
 afterAll(async () => {
@@ -99,6 +101,30 @@ describe("W245: Zugangscode und Betrieb beim Lohnfreigaberecht", () => {
     const h = await code("w245-hand", { mandantId: "m-a", gebunden: jetzt, gebundenDurch: "Verwaltung" });
     expect(await gebunden(h, "w245-hand", "m-a")).toBe(Date.parse(jetzt));
     expect(await hat("w245-hand", "m-a")).toBe(false);
+  });
+
+  it("Konto: Mitgliedschaft zählt, nach Entfernen und Wiedereinfügen des Betriebs nicht mehr", async () => {
+    const a = betrieb("m-a"), b = betrieb("m-b");
+    await schreiben("w245-konto", [a, b]);
+    const e = await AC.accountAnlegen(laden(), { email: "w245@example.org", status: "aktiv" });
+    expect(e.ok, e.grund).toBe(true);
+    const fid = KF.kontoFaktorId(e.account.id);
+    await laden().setJSON(`zweifaktor:${fid}`, { stand: "aktiv", geheimnis: ZF.verschluesseln(Buffer.from("erfunden"), fid), generation: 1, aktiviert: ALT });
+    const mg = await AC.mitgliedschaftAnlegen(laden(), { accountId: e.account.id, raum: "w245-konto", betrieb: 0, mandantId: "m-a",
+      person: "l1", rolle: "leitung", status: "aktiv" });
+    expect(mg.ok, mg.grund).toBe(true);
+    const spaeter = () => LB.personHatAltenZugang(laden(), wo("w245-konto", "m-a"), Date.now() + 31 * 86400000);
+    expect(await spaeter()).toBe(true);
+    await new Promise((r) => setTimeout(r, 5));
+    await schreiben("w245-konto", [b]);
+    await schreiben("w245-konto", [a, b]);
+    expect(await spaeter()).toBe(false);
+  });
+
+  it("leerer Verwaltername bleibt eine Bindung von Hand", async () => {
+    await schreiben("w245-leername", [betrieb("m-a")]);
+    await code("w245-leername", { mandantId: "m-a", gebunden: new Date().toISOString(), gebundenDurch: "" });
+    expect(await hat("w245-leername", "m-a")).toBe(false);
   });
 
   it("Betreibercode und Raum ohne Bestand zählen nicht", async () => {

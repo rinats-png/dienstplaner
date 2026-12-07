@@ -40,6 +40,7 @@ import { zweifaktorStand } from "./zweifaktor.mjs";
 import { widerrufeSetzen, widerrufPruefwert, MINDESTALTER_TAGE } from "./lohnfreigabe-person.mjs";
 import { servermitteilung } from "./mitteilungen.mjs";
 import { codeBindung } from "./erstbefuellung.mjs";
+import { bindungEntwertet } from "./betriebsfolge.mjs";
 import { bestandLesenStreng } from "./bestand.mjs";
 
 /** Wie arbeitssitzung.mjs HERKUNFT_KONTO (dort mit schweren Abhängigkeiten; hier nur der Wert). */
@@ -80,6 +81,13 @@ async function codeGehoertZumBetrieb(store, k, wo) {
   return b.mandantId !== null && String(b.mandantId) === String(wo.mandantId);
 }
 
+/* Wie arbeitssitzung.mjs und betriebsauswahl.mjs (W225): Betrieb nach dem Entstehen der Mitgliedschaft entfernt, auch
+   wieder eingefügt — sie zählt nicht. Ohne Bestand oder bei Lesefehler (wirft): nein. */
+async function mitgliedschaftGiltNoch(store, mg, raum) {
+  const g = await bestandLesenStreng(store, raum);
+  return !!(g && g.bestand) && !bindungEntwertet(g.bestand, mg.mandantId, mg.eingeladenAm);
+}
+
 /**
  * Seit wann ist der Zugang an Betrieb und Person gebunden (ms), und seit wann ist sein zweiter Faktor eingerichtet (ms)?
  * Passt der Zugang nicht zu Raum, Betrieb und Person, ist er gesperrt oder unlesbar: null. Kein aktiver Faktor: faktorMs null.
@@ -97,12 +105,13 @@ export async function zugangPruefen(store, z, wo) {
         && await codeGehoertZumBetrieb(store, k, wo))
         /* Von Hand gebunden (/einrichten/bindung, gebundenDurch): an diesen Betrieb erst seit dann. Die stille Ergänzung
            der Kennung beim Anmelden (Ein-Betrieb-Raum, ohne gebundenDurch) ändert das Alter nicht. */
-        gebundenMs = k.gebundenDurch ? spaetereZeit(k.angelegt, k.gebunden) : zeit(k.angelegt);
+        gebundenMs = Object.hasOwn(k, "gebundenDurch") ? spaetereZeit(k.angelegt, k.gebunden) : zeit(k.angelegt);
     } else {
       const a = await accountLesenPerId(store, z.roh);
       const mg = a && a.status === "aktiv" ? await mitgliedschaftLesen(store, z.roh, wo.raum) : null;
       if (mg && mg.status === "aktiv" && String(mg.person) === String(wo.person)
-        && (wo.mandantId === undefined || wo.mandantId === null || String(mg.mandantId) === String(wo.mandantId)))
+        && (wo.mandantId === undefined || wo.mandantId === null || String(mg.mandantId) === String(wo.mandantId))
+        && await mitgliedschaftGiltNoch(store, mg, wo.raum))
         gebundenMs = zeit(mg.aktiviertAm) ?? zeit(mg.eingeladenAm);
     }
     const st = await zweifaktorStand(store, faktorIdVon(z));
