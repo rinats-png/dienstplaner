@@ -12,7 +12,7 @@
    Nur ein Viewport (1024x768; Schritt 2/4 auf 390x844 umgestellt): Der Ablauf schreibt Daten, die Rasterprüfung je Viewport
    macht barrierefreiheit.spec.mjs. Nur erfundene Daten; Codes nie ausgegeben. */
 import { test, expect, geheZu, axePruefen, schreibvorgaengeVerfolgen } from "./hilfen.mjs";
-import { BASIS, BETREIBER_VAR } from "./umgebung.mjs";
+import { BASIS, BETREIBER_ABNAHME_VAR } from "./umgebung.mjs";
 import { abnahmeHeute } from "./zeitbasis.mjs";
 
 const PROJEKT = "1024x768";
@@ -72,7 +72,7 @@ const C = {};
 test.describe.serial("Abnahme Strang A: Betrieb → Personal → Plan → Freigabe → Beschäftigte, zwei Betriebe", () => {
   test.beforeAll(async ({}, testInfo) => {
     if (testInfo.project.name !== PROJEKT) return;
-    const bcode = process.env[BETREIBER_VAR];
+    const bcode = process.env[BETREIBER_ABNAHME_VAR];   // eigene „zugaenge“-Zählung (W238)
     if (!bcode) throw new Error("Kein Betreibercode (global-setup.mjs gelaufen?)");
     const bt = await anmeldenApi(bcode);
     const lauf = Date.now().toString(36);

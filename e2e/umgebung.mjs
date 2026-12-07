@@ -44,6 +44,12 @@ export const ZUGAENGE_VAR = "CENTRIC_E2E_ZUGAENGE";
  *  nie ausgegeben). */
 export const BETREIBER_VAR = "CENTRIC_E2E_BETREIBER";
 
+/** W238: zweiter synthetischer Betreiber (eigener Betreiberraum) nur für die Specs, die je Lauf zwei Betriebe anlegen
+ *  (abnahme-a-ablauf, lokale-abnahme-luecken). Die Serverbremse „zugaenge“ zählt je Betreiberraum 10 Aufrufe je 600 s;
+ *  global-setup (2) und die übrigen anlegenden Specs eines Arbeiters schöpfen das beim Arbeiter-Betreiber fast aus. Die
+ *  Bremse selbst bleibt unverändert. */
+export const BETREIBER_ABNAHME_VAR = "CENTRIC_E2E_BETREIBER_ABNAHME";
+
 /** WP-48-GB: Zahl der Räume, die global-setup.mjs angelegt hat (je Arbeiter einer, höchstens RAEUME_HOECHSTENS). */
 export const RAEUME_VAR = "CENTRIC_E2E_RAEUME";
 export const RAEUME_HOECHSTENS = 4;
