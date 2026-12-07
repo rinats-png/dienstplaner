@@ -2390,6 +2390,17 @@ export async function einladungAnnehmen(einladung) {
   return d;
 }
 
+/* W223 (N-05 a): Klärungsbericht der Lohnbuchhaltung (dunkel hinter CENTRIC_KLAERUNGSBERICHT). Die Probe fragt ohne Monat: Es kommt
+   nie ein Bericht zurück; 404 (Schalter aus), 403 oder keine Verbindung → die Oberfläche zeigt nichts. Rechte prüft allein der Server. */
+export async function klaerungsberichtDa() {
+  try { return (await fetch("/api/klaerungsbericht", { headers: kopf() })).status === 400; } catch { return false; }
+}
+/** @param {string} monat JJJJ-MM @param {string|null} [abdruck] Exportstand, den die Oberfläche zeigt (anderer: 409) */
+export async function klaerungsberichtLesen(monat, abdruck) {
+  const q = `monat=${encodeURIComponent(monat)}${abdruck ? `&abdruck=${encodeURIComponent(abdruck)}` : ""}`;
+  return (await lohnfreigabeAntwort(await fetch(`/api/klaerungsbericht?${q}`, { headers: kopf() }))).bericht;
+}
+
 /* W215: Vertragsdaten und Aufbewahrungsregister in der Betreiberkonsole (beide dunkel; ohne Schalter 404 → null). */
 const dunkelLesen = async (pfad) => {
   const a = await fetch(pfad, { headers: kopf() });
