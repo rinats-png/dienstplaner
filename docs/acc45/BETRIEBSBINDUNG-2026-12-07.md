@@ -233,7 +233,10 @@ und wieder eingefügt wurde, lässt sich dort nicht neu binden („schon gebunde
 ## Demozugänge neu binden nach der Auslieferung (W237, `werkzeug/demo-bindung.py`)
 
 Vorher (Koordinator): Sicherung von Hand (`~/centric-sicherung/sicherung-ausser-haus.sh`, Exit 0), Skript nach `~/` auf den
-VPS kopieren. Prüfsumme: `a10b95e529ca1ea4570f124d3f0a14f060f15565d6a59d77f061239e1f6cd170`.
+VPS kopieren. Prüfsumme: `5260a40e0f44a9fb48d67c4d84393284abc3e21f528153d4fe0b0fdb4a8135a9`.
+Erster Lauf 07.12. mit Fassung 8737d570: Abbruch ohne Änderung, weil der Produktionsraum andere Betriebskennungen trägt
+als die Vorlage (`m_f8bqn8d` Nordwacht, `m_sifilei` Lindenhof, `m_79ns414` Steinbach). Die Zuordnung ist seither auf
+Kennung, exakten Betriebsnamen und Zugangskennung festgelegt.
 
 Betreiber (Termius, Sitzungsprotokoll aus):
 
