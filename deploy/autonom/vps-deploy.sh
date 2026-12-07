@@ -17,6 +17,14 @@
 #  Zurückgesetzt wird NUR compose.override.yml — nie data/, nie zustand/, nie .env.
 #  Gelingt der Rückweg nicht: R0 (abschalten.sh).
 #
+#  Sperren (fail-closed): $CENTRIC_VERZ/FREIGEGEBENE-IMAGES.md muss lesbar und gültig sein; weder der
+#  Commit noch das neue Bild noch das Rückwegbild dürfen gesperrt sein. Ein Commit, auf den schon einmal
+#  umgeschaltet wurde (deploy-verwendet.txt), wird nicht erneut ausgeliefert.
+#
+#  Rückwegsatz .vor-<ST> (700/600): Frist CENTRIC_RUECKWEG_FRIST_TAGE; verschlüsselte Fassung über
+#  rueckweg-sichern.sh, wenn der Kopienschlüssel besteht. Gelöscht wird hier NIE (F14d: nur mit
+#  Freigabe des Betreibers).
+#
 #  Protokoll: $CENTRIC_VERZ/deploy-protokoll-<ST>.txt (600) — nur eigene Meldungen, Zahlen, Bild-IDs,
 #  keine Werte der .env, keine Logzeilen. Ausgaben der Unterprogramme stehen in ~/deploy-logs (600).
 #
@@ -26,7 +34,8 @@
 #
 #  Umgebung: CENTRIC_VERZ, CENTRIC_QUELLARCHIV, CENTRIC_SICHERUNG_VERZ, CENTRIC_SICHERUNG_KONFIG,
 #    CENTRIC_OEFFENTLICH, VITE_ANWENDUNG_URL, VITE_KONTAKT_MAIL, CENTRIC_WARTEZEIT (150, >= 90),
-#    CENTRIC_PROBE_WARTEZEIT (120, >= 90), CENTRIC_PROBE_RUHE (20), CENTRIC_TAKT (2)
+#    CENTRIC_PROBE_WARTEZEIT (120, >= 90), CENTRIC_PROBE_RUHE (20), CENTRIC_TAKT (2),
+#    CENTRIC_FREIGABEN, CENTRIC_KOPIEN_SCHLUESSEL, CENTRIC_RUECKWEG_FRIST_TAGE (14, 1..999)
 # =====================================================================
 # „a && b || abbruch“ ist hier gewollt (abbruch endet immer); Trap-Funktionen gelten shellcheck als unerreichbar.
 # shellcheck disable=SC2015,SC2317
@@ -43,6 +52,11 @@ HAERTUNG="$HIER/../haertung-pruefen.sh"
 ABSCHALTEN="$HIER/../abschalten.sh"
 SMOKE="$HIER/../deploy-smoke.mjs"
 LESEN="$HIER/bestand-lesen.mjs"
+RUECKWEG_SICHERN="$HIER/../rueckweg-sichern.sh"
+RUECKWEG_VORSCHAU="$HIER/../sicherung/rueckweg-loeschvorschau.sh"
+KOPIEN_SCHLUESSEL="${CENTRIC_KOPIEN_SCHLUESSEL:-$HOME/.config/centric-sicherung/kopien.schluessel}"
+FRIST_TAGE="${CENTRIC_RUECKWEG_FRIST_TAGE:-14}"
+VERWENDET="$CENTRIC_VERZ/deploy-verwendet.txt"
 ARCHIV="${CENTRIC_QUELLARCHIV:-$HIER/../../../quelle.tar}"
 SICH_VERZ="${CENTRIC_SICHERUNG_VERZ:-$HOME/centric-sicherung}"
 SICH_KONFIG="${CENTRIC_SICHERUNG_KONFIG:-$HOME/.config/centric-sicherung/env}"
@@ -80,10 +94,12 @@ COMMIT="$1" SUMME="$2" MODUS="${3:---trocken}"
 [[ "$MODUS" == --trocken || "$MODUS" == --ausfuehren ]] || { fehler "unbekannter Schalter: $MODUS"; exit 2; }
 [[ "$WARTEZEIT" =~ ^[0-9]+$ ]] && ((WARTEZEIT >= 90)) || { fehler "CENTRIC_WARTEZEIT mindestens 90 s"; exit 2; }
 [[ "$PROBE_WARTEZEIT" =~ ^[0-9]+$ ]] && ((PROBE_WARTEZEIT >= 90)) || { fehler "CENTRIC_PROBE_WARTEZEIT mindestens 90 s"; exit 2; }
+[[ "$FRIST_TAGE" =~ ^[1-9][0-9]{0,2}$ ]] || { fehler "CENTRIC_RUECKWEG_FRIST_TAGE 1 bis 999"; exit 2; }
 NEU="centric-dp:${COMMIT:0:8}"
 
 # --- Hilfen -----------------------------------------------------------
 dienst_wert() { docker inspect -f "$1" "$CENTRIC_DIENST" 2>/dev/null; }
+revision() { docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$1" 2>/dev/null; }
 warten_healthy() {
   local start=$SECONDS z
   while :; do
@@ -129,8 +145,8 @@ ende() { [[ -z "$ARBEIT" ]] || rm -rf -- "$ARBEIT"; exit "$1"; }
 
 # Nach dem Anhalten, aber vor dem Start des neuen Bilds: alten Container wieder starten.
 alt_starten() {
+  trap '' INT TERM   # zuerst: der Rückweg selbst wird nicht unterbrochen, auch nicht vor dem Phasenwechsel
   PHASE="fertig"
-  trap '' INT TERM   # der Rückweg selbst wird nicht unterbrochen
   sag "Vor dem Start gescheitert: $* — alter Stand wird wieder gestartet"
   if [[ -f "$V/compose.override.yml" ]]; then override_zuruecksetzen; fi
   if compose start "$CENTRIC_DIENST" >>"$LAUFLOG" 2>&1 && warten_healthy && [[ "$(dienst_wert '{{.Image}}')" == "$ALTID" ]]; then
@@ -145,8 +161,8 @@ alt_starten() {
 
 rueckweg() {
   local anlass="$*"
-  PHASE="fertig"
   trap '' INT TERM
+  PHASE="fertig"
   sag "FEHLGESCHLAGEN: $anlass — automatischer Rückweg auf $ALT (data/ und zustand/ bleiben)"
   protokoll "fehlgeschlagen commit=$COMMIT: $anlass; rueckweg nach=$ALT"
   if override_zuruecksetzen && compose up -d --pull never --force-recreate "$CENTRIC_DIENST" >>"$LAUFLOG" 2>&1; then
@@ -187,6 +203,13 @@ am_ende() {
 vorpruefung() {
   local f n envdatei="$CENTRIC_VERZ/.env" ov="$CENTRIC_VERZ/compose.override.yml" brauch frei
   [[ -z "${IMAGE_DIGEST+x}" ]] || abbruch "IMAGE_DIGEST ist in der Shell gesetzt"
+  freigaben_pruefen && [[ -n "$(freigaben_lesen)" ]] || abbruch "Sperrliste fehlt, ist leer oder ungültig: $CENTRIC_FREIGABEN"
+  if f="$(commit_gesperrt_grund "$COMMIT")"; then abbruch "Commit ist gesperrt: $f"; fi
+  if [[ -e "$VERWENDET" ]]; then
+    n=0
+    grep -q "^$COMMIT " "$VERWENDET" || n=$?
+    ((n == 1)) || abbruch "auf diesen Commit wurde schon einmal umgeschaltet (oder $VERWENDET ist nicht lesbar)"
+  fi
   for f in "$envdatei" "$ov" "$CENTRIC_VERZ/compose.yml" "$HAERTUNG" "$ABSCHALTEN" "$SMOKE" "$LESEN" "$ARCHIV" \
     "$SICH_VERZ/sicherung-ausser-haus.sh" "$SICH_VERZ/wiederherstellung-probe.sh" "$SICH_KONFIG"; do
     [[ -f "$f" ]] || abbruch "Datei fehlt: $f"
@@ -205,6 +228,12 @@ vorpruefung() {
   [[ "$ALT" != "$NEU" ]] || abbruch "$NEU ist bereits eingetragen"
   ALTID="$(bild_id "$ALT")"
   [[ "$ALTID" =~ ^sha256:[0-9a-f]{64}$ ]] || abbruch "altes Bild $ALT fehlt lokal — kein Rückweg"
+  ALTREV="$(revision "$ALT")"
+  [[ "$ALTREV" =~ ^[0-9a-f]{40}$ ]] || ALTREV="${ALT#centric-dp:}"
+  [[ "$ALTREV" =~ ^[0-9a-f]{7,40}$ ]] || ALTREV=unbekannt
+  if f="$(gesperrt_grund "$ALTID")" || f="$(commit_gesperrt_grund "$ALTREV")"; then
+    abbruch "Rückwegbild $ALT ist gesperrt — kein zulässiger Rückweg: $f"
+  fi
   [[ "$(dienst_wert '{{.State.Health.Status}}')" == healthy ]] || abbruch "laufender Dienst ist nicht healthy"
   [[ "$(dienst_wert '{{.Image}}')" == "$ALTID" ]] || abbruch "laufendes Bild passt nicht zu compose.override.yml"
   oeffentlich_ok || abbruch "schon vor dem Wechsel nicht erreichbar (/gesund oder Startseite)"
@@ -261,6 +290,7 @@ sicherung_und_probe() {
 if [[ "$MODUS" == --trocken ]]; then
   ARBEIT=""
   vorpruefung
+  printf 'LAUFEND %s\n' "$ALTREV"
   sag "TROCKENLAUF — nichts verändert. Vorprüfung bestanden."
   sag "Plan: Bau $NEU (Commit $COMMIT), Probe auf Kopien, Sicherung + Probe, Rückwegsatz, Wechsel $ALT -> $NEU, Nachprüfung; Rückweg auf $ALT"
   exit 0
@@ -288,8 +318,7 @@ sag "1 Vorprüfung bestanden; alt $ALT $ALTID"
 # --- 2. Bau -----------------------------------------------------------
 vorhanden="$(bild_id "$NEU")"
 if [[ -n "$vorhanden" ]]; then
-  [[ "$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$NEU" 2>/dev/null)" == "$COMMIT" ]] ||
-    abbruch "$NEU gibt es schon mit anderer Revision"
+  [[ "$(revision "$NEU")" == "$COMMIT" ]] || abbruch "$NEU gibt es schon mit anderer Revision"
 fi
 # umask 022: COPY übernimmt die Dateirechte ins Bild; mit 077 könnte der Benutzer node den Code nicht lesen.
 (umask 022 && mkdir "$ARBEIT/quelle" && tar -xf "$ARCHIV" -C "$ARBEIT/quelle") || abbruch "Quellarchiv nicht entpackbar"
@@ -297,8 +326,8 @@ docker build --label "org.opencontainers.image.revision=$COMMIT" --build-arg "VI
   --build-arg "VITE_KONTAKT_MAIL=$MAIL_ARG" -t "$NEU" "$ARBEIT/quelle" >>"$LAUFLOG" 2>&1 || abbruch "Bau scheitert"
 NEUID="$(bild_id "$NEU")"
 [[ "$NEUID" =~ ^sha256:[0-9a-f]{64}$ && "$NEUID" != "$ALTID" ]] || abbruch "neues Bild fehlt oder gleicht dem alten"
-[[ "$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$NEU" 2>/dev/null)" == "$COMMIT" ]] ||
-  abbruch "Revision-Label weicht ab"
+[[ "$(revision "$NEU")" == "$COMMIT" ]] || abbruch "Revision-Label weicht ab"
+if grund="$(gesperrt_grund "$NEUID")"; then abbruch "neues Bild ist gesperrt: $grund"; fi
 rm -rf -- "$ARBEIT/quelle"
 sag "2 Bau: $NEU $NEUID, Quellarchiv sha256 $SUMME, Registry-Digest: keiner (lokal gebaut)"
 sag "Basisbild: $(tar -xOf "$ARCHIV" Dockerfile 2>/dev/null | awk '/^FROM/ { print $2; exit }')"
@@ -327,16 +356,18 @@ for t in data zustand; do
   a="$(manifest "$t")" && b="$(manifest "$V/$t")" && [[ "$a" == "$b" ]] || alt_starten "Rückwegsatz: $t weicht ab"
 done
 cmp -s .env "$V/.env" && cmp -s compose.override.yml "$V/compose.override.yml" || alt_starten "Rückwegsatz: .env/override weicht ab"
-find "$V" -type f -exec chmod 600 {} + || alt_starten "Rückwegsatz: Rechte nicht setzbar"
+find "$V" -type d -exec chmod 700 {} + && find "$V" -type f -exec chmod 600 {} + || alt_starten "Rückwegsatz: Rechte nicht setzbar"
 printf '%s ALT=%s (%s) NEU=%s (%s)\n' "$ST" "$ALT" "$ALTID" "$NEU" "$NEUID" >>"$HOME/letzte-umstellung.txt" ||
   alt_starten "letzte-umstellung.txt nicht schreibbar"
-sag "Rückwegsatz $V vollständig"
+sag "Rückwegsatz $V vollständig (Klartext; Frist bis $(date -u -d "+$FRIST_TAGE days" +%F), Löschung nur mit Freigabe)"
 
 # --- 6. Wechsel ---------------------------------------------------------
 sed -E "s|^([[:space:]]*image:[[:space:]]*)${ALT//./\\.}[[:space:]]*\$|\\1$NEU|" "$V/compose.override.yml" >"$ARBEIT/override" &&
   grep -qE "image:[[:space:]]*${NEU}\$" "$ARBEIT/override" && cat "$ARBEIT/override" >compose.override.yml ||
   alt_starten "compose.override.yml nicht umstellbar"
 "$HAERTUNG" config >>"$LAUFLOG" 2>&1 || alt_starten "Härtung der neuen Konfiguration weicht ab"
+# Einmalige Verwendung: vor dem Start festgehalten, gilt auch nach einem Rückweg.
+printf '%s %s\n' "$COMMIT" "$ST" >>"$VERWENDET" || alt_starten "deploy-verwendet.txt nicht schreibbar"
 PHASE="gewechselt"
 sag "6 Wechsel auf $NEU"
 compose up -d --pull never --force-recreate "$CENTRIC_DIENST" >>"$LAUFLOG" 2>&1 || rueckweg "compose up scheitert"
@@ -354,9 +385,36 @@ for f in "$SICH_KONFIG" "$(dirname "$SICH_KONFIG")"/*.env; do
   cp -p "$f" "$f.vor-$ST" && sed -i "s|^CENTRIC_PROD_IMAGE=$ALTID\$|CENTRIC_PROD_IMAGE=$NEUID|" "$f" || offen=1
 done
 ((offen == 0)) && sicherung_und_probe || offen=1
+
+# Verschlüsselte Fassung des Rückwegsatzes (F14d). Der Schlüssel wird nie angelegt: er braucht eine
+# zweite Ablage außerhalb des Servers (Betreiber).
+verschluesselt=ohne
+if [[ -f "$KOPIEN_SCHLUESSEL" ]]; then
+  if bash "$RUECKWEG_SICHERN" sichern --verz "$V" --ziel "$CENTRIC_VERZ" --schluessel "$KOPIEN_SCHLUESSEL" --stempel "$ST" >>"$LAUFLOG" 2>&1 &&
+    bash "$RUECKWEG_SICHERN" pruefen --verz "$CENTRIC_VERZ" --schluessel "$KOPIEN_SCHLUESSEL" --stempel "$ST" --gegen "$V" >>"$LAUFLOG" 2>&1; then
+    verschluesselt=ja
+    sag "Rückwegsatz zusätzlich verschlüsselt und gegen den Klartext geprüft (Stempel $ST)"
+  else
+    verschluesselt=fehler
+    sag "OFFEN: verschlüsselte Fassung des Rückwegsatzes gescheitert"
+  fi
+else
+  sag "OFFEN: keine verschlüsselte Fassung des Rückwegsatzes (Kopienschlüssel fehlt)"
+fi
+# Nur lesend: zeigt fällige Sätze an, löscht nichts.
+faellig="$(bash "$RUECKWEG_VORSCHAU" --verzeichnis "$CENTRIC_VERZ" --hoechstalter-tage "$FRIST_TAGE" 2>>"$LAUFLOG" |
+  sed -n 's/.*"faellig":\([0-9]*\),.*/\1/p')"
+sag "Rückwegsätze über der Frist: ${faellig:-nicht ermittelbar} (Löschvorschau, nichts gelöscht)"
+protokoll "rueckwegsatz=.vor-$ST verschluesselt=$verschluesselt faellig=${faellig:-unbekannt}"
+
 if ((offen)); then
   sag "8 AUSGELIEFERT, aber Sicherung/Probe danach NICHT bestanden — Ursache klären, .vor-$ST bleibt"
   protokoll "nacharbeit offen: sicherung nach dem wechsel"
+  exit 3
+fi
+if [[ "$verschluesselt" == fehler ]]; then
+  sag "8 AUSGELIEFERT und gesichert, aber der Rückwegsatz ist nur im Klartext vorhanden — nacharbeiten"
+  protokoll "nacharbeit offen: rueckwegsatz verschluesseln"
   exit 3
 fi
 sag "8 Sicherung und Probe nach dem Wechsel bestanden. Ausgeliefert. Rückwegsatz bleibt (Löschung nur mit Freigabe)."

@@ -11,8 +11,13 @@
 #  docs/acc45/ENTSCHEIDUNG-BETREIBER-*.md genau diese Zeile stehen (Pflicht für --ausfuehren):
 #      DEPLOY-FREIGABE: <commit 40 hex> bis=JJJJ-MM-TT
 #  Sie bestätigt die Freigabe des Betreibers und den Volllauf auf diesem Commit. Eine Zeile
-#  „DEPLOY-FREIGABE-WIDERRUF: <commit>“ hebt sie auf. Die Zeile ist eine nachvollziehbare
-#  Aufzeichnung, kein kryptografischer Nachweis.
+#  „DEPLOY-FREIGABE-WIDERRUF: <commit>“ hebt sie auf. bis= darf höchstens 72 h voraus liegen
+#  (Ende des genannten Tages, UTC: heute bis übermorgen). Die Zeile ist eine nachvollziehbare
+#  Aufzeichnung, KEINE technische Durchsetzung (AUTONOMES-DEPLOY §3).
+#
+#  Ebenfalls fail-closed: Die Sperrliste (deploy/FREIGEGEBENE-IMAGES.md auf $CENTRIC_ZWEIG und die
+#  eingebaute aus freigabe-lib.sh) muss gültig sein und darf den Commit nicht nennen; ein Vorfahre
+#  des laufenden Commits (oder dieser selbst) wird nicht ausgeliefert.
 #
 #  Umgebung: CENTRIC_DEPLOY_ZIEL (ssh-Ziel, Pflicht außer --trocken), CENTRIC_REPO,
 #    CENTRIC_ZWEIG (origin/acc45/steuerung-archiv)
@@ -31,6 +36,10 @@ case "$modus" in --trocken | --pruefen | --ausfuehren) ;; *) fehler "unbekannter
 repo="${CENTRIC_REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
 zweig="${CENTRIC_ZWEIG:-origin/acc45/steuerung-archiv}"
 g() { git -C "$repo" "$@"; }
+# shellcheck source=deploy/freigabe-lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/../freigabe-lib.sh" || abbruch "freigabe-lib.sh fehlt"
+tmp="$(mktemp -d)" || abbruch "kein Arbeitsverzeichnis"
+trap 'rm -rf -- "$tmp"' EXIT
 
 if [[ "$modus" != --trocken ]]; then
   [[ "${CENTRIC_DEPLOY_ZIEL:-}" =~ ^[A-Za-z0-9._@-]+$ && "$CENTRIC_DEPLOY_ZIEL" != -* ]] || abbruch "CENTRIC_DEPLOY_ZIEL fehlt oder ist ungültig"
@@ -40,14 +49,24 @@ g cat-file -e "$commit^{commit}" 2>/dev/null || abbruch "Commit unbekannt"
 g merge-base --is-ancestor "$commit" "$zweig" 2>/dev/null || abbruch "Commit liegt nicht auf $zweig"
 g cat-file -e "$commit:deploy/autonom/vps-deploy.sh" 2>/dev/null || abbruch "Commit enthält deploy/autonom nicht"
 
+# Sperrliste vom aktuellen Zielzweig, nicht vom auszuliefernden Commit: eine spätere Sperre gilt.
+CENTRIC_FREIGABEN="$tmp/FREIGEGEBENE-IMAGES.md"
+g show "$zweig:deploy/FREIGEGEBENE-IMAGES.md" >"$CENTRIC_FREIGABEN" 2>/dev/null || abbruch "Sperrliste auf $zweig nicht lesbar"
+{ freigaben_pruefen && [[ -n "$(freigaben_lesen)" ]]; } || abbruch "Sperrliste auf $zweig ungültig oder leer"
+if grund="$(commit_gesperrt_grund "$commit")"; then abbruch "Commit ist gesperrt: $grund"; fi
+
 freigabe="nein"
+# Freigaben nur direkt in docs/acc45 (glob: * überschreitet kein „/“); Widerrufe zählen überall darunter.
 dateien='docs/acc45/ENTSCHEIDUNG-BETREIBER-*.md'
 widerruf=0
 g grep -qE "^DEPLOY-FREIGABE-WIDERRUF: $commit" "$zweig" -- "$dateien" || widerruf=$?
 ((widerruf <= 1)) || abbruch "Freigabestand nicht lesbar"
 if ((widerruf == 1)); then # 1 = kein Widerruf gefunden
-  bis="$(g grep -hE "^DEPLOY-FREIGABE: $commit bis=[0-9]{4}-[0-9]{2}-[0-9]{2}$" "$zweig" -- "$dateien" | sed 's/.*bis=//' | sort | tail -n1 || true)"
-  if [[ -n "$bis" && ! "$(date -u +%F)" > "$bis" ]]; then freigabe="bis $bis"; fi
+  heute="$(date -u +%F)"
+  spaetestens="$(date -u -d '+2 days' +%F)"
+  bis="$(g grep -hE "^DEPLOY-FREIGABE: $commit bis=[0-9]{4}-[0-9]{2}-[0-9]{2}$" "$zweig" -- ":(glob)$dateien" |
+    sed 's/.*bis=//' | awk -v h="$heute" -v s="$spaetestens" '$0 >= h && $0 <= s' | sort | tail -n1 || true)"
+  if [[ -n "$bis" ]]; then freigabe="bis $bis"; fi
 fi
 
 printf 'Commit %s auf %s; Freigabe: %s\n' "$commit" "$zweig" "$freigabe"
@@ -58,8 +77,6 @@ if [[ "$modus" == --trocken ]]; then
 fi
 if [[ "$modus" == --ausfuehren && "$freigabe" == nein ]]; then abbruch "keine gültige DEPLOY-FREIGABE für diesen Commit"; fi
 
-tmp="$(mktemp -d)"
-trap 'rm -rf -- "$tmp"' EXIT
 g archive --format=tar -o "$tmp/quelle.tar" "$commit" || abbruch "git archive scheitert"
 summe="$(sha256sum "$tmp/quelle.tar" | cut -d' ' -f1)"
 fern() { ssh -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=15 "$CENTRIC_DEPLOY_ZIEL" "$@"; }
@@ -69,7 +86,17 @@ ort="$(fern "set -e; umask 077; d=\$(mktemp -d \"\$HOME/build-${commit:0:8}.XXXX
 [[ "$ort" =~ ^/[A-Za-z0-9._/-]+/build-${commit:0:8}\.[A-Za-z0-9]+$ ]] || abbruch "unerwartete Antwort der Gegenstelle"
 printf 'Quelle auf dem VPS: %s (sha256 %s)\n' "$ort" "$summe"
 
-fern "bash '$ort/quelle/deploy/autonom/vps-deploy.sh' $commit $summe --trocken" || abbruch "Trockenlauf auf dem VPS nicht bestanden"
+code=0
+aus="$(fern "bash '$ort/quelle/deploy/autonom/vps-deploy.sh' $commit $summe --trocken")" || code=$?
+printf '%s\n' "$aus"
+((code == 0)) || abbruch "Trockenlauf auf dem VPS nicht bestanden"
+laufend="$(sed -nE 's/^LAUFEND ([0-9a-f]{7,40})$/\1/p' <<<"$aus")"
+unbekannt="laufender Commit der Gegenstelle unbekannt — Rückschritt nicht ausschließbar"
+[[ -n "$laufend" ]] || abbruch "$unbekannt"
+laufend="$(g rev-parse --verify --quiet "$laufend^{commit}")" || abbruch "$unbekannt"
+code=0
+g merge-base --is-ancestor "$commit" "$laufend" || code=$?
+((code == 1)) || abbruch "Commit ist der laufende oder ein Vorfahre davon ($laufend)"
 [[ "$modus" == --ausfuehren ]] || exit 0
 
 code=0
