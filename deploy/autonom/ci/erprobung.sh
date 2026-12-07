@@ -89,7 +89,8 @@ for _ in $(seq 1 90); do [[ "$(gesund)" == healthy ]] && break; sleep 2; done
 [[ "$(gesund)" == healthy ]] || { echo "alter Dienst nicht healthy"; docker logs centric-dp-web 2>&1 | grep -v '^Funktionen:' | tail -20; exit 2; }
 
 # Quellarchiv eines Bildes, das die Probe (ohne Netz) besteht, im Dienst (mit Netz) aber ungesund ist.
-cp -R "$Q" "$B/kaputt"
+# Rechte wie im Original: COPY übernimmt sie, mit 077 könnte der Benutzer node den Code nicht lesen.
+(umask 022 && cp -R "$Q" "$B/kaputt")
 cat >>"$B/kaputt/server.mjs" <<'JS'
 
 import { networkInterfaces as w234n } from "node:os";
@@ -102,7 +103,8 @@ if (Object.values(w234n()).flat().some((i) => !i.internal)) {
   };
 }
 JS
-tar -cf "$B/build/kaputt.tar" -C "$B/kaputt" .
+# Einträge ohne führendes „./“, wie bei git archive (das Skript liest „Dockerfile“ aus dem Archiv).
+find "$B/kaputt" -mindepth 1 -maxdepth 1 -printf '%P\n' | tar -cf "$B/build/kaputt.tar" -C "$B/kaputt" -T -
 
 export CENTRIC_VERZ="$V" CENTRIC_OEFFENTLICH="http://127.0.0.1:$PORT" CENTRIC_SICHERUNG_VERZ="$B/heim/centric-sicherung" \
   CENTRIC_SICHERUNG_KONFIG="$K/env" VITE_ANWENDUNG_URL="http://127.0.0.1:$PORT" VITE_KONTAKT_MAIL=test@example.invalid \
@@ -124,8 +126,9 @@ fall_ende() { # $1 Name
   fi
   FEHLER=()
 }
-# Fachdaten und Schlüsselepoche: Prüfsummen je Datei (ohne flüchtige Prozess-/Sperrdateien).
-abbild() { (cd "$V" && find data zustand -type f ! -name '.prozess*' ! -path 'zustand/schreibhalt/*' -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum); }
+# Fachdaten und Schlüsselepoche: Prüfsummen je Datei. Ausgenommen: Prozess-/Sperrdateien und die zwei Laufvermerke,
+# die der Server selbst bei jedem Start schreibt (aufraeumen:letzter, datenschutzlauf:letzter).
+abbild() { (cd "$V" && find data zustand -type f ! -name '.prozess*' ! -path 'zustand/schreibhalt/*' ! -name 'aufraeumen%3Aletzter.json' ! -name 'datenschutzlauf%3Aletzter.json' -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum); }
 # data/: Fachbestand (centric) muss gleich bleiben; zustand/: keine vorhandene Datei geändert oder entfernt.
 daten_unveraendert() { # $1 Abbild vorher
   abbild >"$B/nachher.txt"
@@ -166,7 +169,7 @@ mit_signal() { # $1 Fall, $2 Commit, $3 Marke in der Ausgabe
     sleep 0.05
   done
   if grep -q "$3" "$AUS" && kill -TERM "$pid" 2>/dev/null; then
-    echo "  SIGTERM nach „$3“ gesendet"
+    echo "  SIGTERM nach \"$3\" gesendet"
   else
     FEHLER+=("Signal nicht gesendet")
   fi
