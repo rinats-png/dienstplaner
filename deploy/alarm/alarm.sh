@@ -30,6 +30,8 @@ ALARM_PFADE="/ /opt/apps/centric-dienstplanung/data"
 ALARM_SICHERUNG_VERZ="$HOME/sicherung"
 ALARM_ZUSTAND_VERZ="$HOME/centric-alarm/zustand"
 ALARM_MEMINFO="/proc/meminfo"
+ALARM_ERSATZ_VERZ="/dev/shm/centric-alarm-$UID" # Arbeitsspeicher: Zustand bei voller Platte
+ERSATZ=0
 ALARM_SCHWELLE=2
 ALARM_WIEDERHOLUNG_S=21600
 ALARM_MINDESTABSTAND_S=1800
@@ -95,7 +97,7 @@ konfig_lesen() {
     [[ "$wert" =~ ^\"(.*)\"$ ]] && wert="${BASH_REMATCH[1]}"
     case "$name" in
       ALARM_SENDEN | ALARM_VON | ALARM_AN | ALARM_SCHLUESSEL_DATEI | ALARM_LEBENSZEICHEN_URL | ALARM_GESUND_URL | \
-        ALARM_CONTAINER | ALARM_PFADE | ALARM_SICHERUNG_VERZ | ALARM_ZUSTAND_VERZ | ALARM_MEMINFO)
+        ALARM_CONTAINER | ALARM_PFADE | ALARM_SICHERUNG_VERZ | ALARM_ZUSTAND_VERZ | ALARM_MEMINFO | ALARM_ERSATZ_VERZ)
         printf -v "$name" '%s' "$wert" ;;
       *)
         if bereich_zu "$name" >/dev/null; then zahl_uebernehmen "$name" "$wert"
@@ -175,30 +177,71 @@ senden() {
   [[ "$ALARM_VON" =~ $mail && "$ALARM_AN" =~ $mail ]] || { meldung_log "ALARM_VON/ALARM_AN fehlen oder sind ungültig"; return 1; }
   schluessel_lesen || return 1
   local rumpf code
-  rumpf="$(mktemp "$ALARM_ZUSTAND_VERZ/.rumpf-XXXXXX")" || return 1
-  printf '{"from":"%s","to":["%s"],"subject":"%s","text":"%s\\n\\nKennung: %s\\nZeit (UTC): %s\\nAnleitung: docs/BETRIEB-ALARMIERUNG.md"}' \
-    "$ALARM_VON" "$ALARM_AN" "$betreff" "$text" "$kennung" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$rumpf"
+  # Kein Zwischenspeichern auf der Platte: der Versand muss auch bei voller Platte gelingen.
+  printf -v rumpf '{"from":"%s","to":["%s"],"subject":"%s","text":"%s\\n\\nKennung: %s\\nZeit (UTC): %s\\nAnleitung: docs/BETRIEB-ALARMIERUNG.md"}' \
+    "$ALARM_VON" "$ALARM_AN" "$betreff" "$text" "$kennung" "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   # Schlüssel nur über die Standardeingabe (printf ist eingebaut): nie in der Prozessliste.
   code="$(printf 'header = "Authorization: Bearer %s"\n' "$SCHLUESSEL" |
     curl -q --silent --max-time "$SENDEZEIT" --output /dev/null --write-out '%{http_code}' --config - \
-      --header 'Content-Type: application/json' --data-binary "@$rumpf" https://api.resend.com/emails 2>/dev/null)"
+      --header 'Content-Type: application/json' --data-binary @<(printf %s "$rumpf") https://api.resend.com/emails 2>/dev/null)"
   SCHLUESSEL=""
-  rm -f -- "$rumpf"
   if [[ "$code" =~ ^2[0-9][0-9]$ ]]; then meldung_log "gesendet: $betreff"; return 0; fi
   meldung_log "Versand fehlgeschlagen (HTTP ${code:-000}): $betreff"
   return 1
 }
 
 # --- Zustand und Entprellung -------------------------------------------
+# Neue Datei mit Inhalt: scheitert bei fehlendem Platz und bei fehlenden Inodes.
+schreibbar() {
+  local probe="$1/.probe-$$" rc=0
+  { printf 'probe\n' >"$probe"; } 2>/dev/null || rc=1
+  rm -f -- "$probe" 2>/dev/null
+  return "$rc"
+}
+
+# Auf die volle Platte wird nichts freigeräumt (sonst pendelt die Ablage): dort bleiben die Lagen stehen,
+# nur offene Meldungen wandern, damit sie nicht doppelt hinausgehen.
+ersatz_fuellen() { # <Platte> <Ersatz>
+  local f ziel
+  for f in "$1"/*; do
+    ziel="$2/${f##*/}"
+    [[ -f "$f" && ! -e "$ziel" ]] && cp -- "$f" "$ziel" 2>/dev/null
+    [[ "${f##*/}" == offen-* && -e "$ziel" ]] && rm -f -- "$f"
+  done
+  return 0
+}
+
+zurueckholen() { # <Ersatz> <Platte>: was nicht kopiert werden kann, bleibt
+  local f
+  for f in "$1"/*; do
+    [[ -f "$f" ]] && cp -- "$f" "$2/" 2>/dev/null && rm -f -- "$f"
+  done
+  return 0
+}
+
 ablage_anlegen() {
-  local art="trocken"
+  local art="trocken" platte ersatz
   scharf && art="echt" # Trockenlauf sperrt nie eine spätere echte Meldung
-  mkdir -p "$ALARM_ZUSTAND_VERZ/$art" || { meldung_log "Zustandsverzeichnis nicht anlegbar"; return 1; }
-  ABLAGE="$ALARM_ZUSTAND_VERZ/$art"
+  platte="$ALARM_ZUSTAND_VERZ/$art" ersatz="$ALARM_ERSATZ_VERZ/$art"
+  mkdir -p "$platte" 2>/dev/null
+  if [[ -d "$platte" ]] && schreibbar "$platte"; then
+    ABLAGE="$platte"
+    [[ -d "$ersatz" && -O "$ALARM_ERSATZ_VERZ" && ! -L "$ALARM_ERSATZ_VERZ" ]] && zurueckholen "$ersatz" "$platte"
+    return 0
+  fi
+  # Platte voll oder nicht schreibbar: Entprellung im Arbeitsspeicher weiterführen, kein Lebenszeichen.
+  mkdir -m 700 "$ALARM_ERSATZ_VERZ" 2>/dev/null
+  [[ -d "$ALARM_ERSATZ_VERZ" && ! -L "$ALARM_ERSATZ_VERZ" && -O "$ALARM_ERSATZ_VERZ" ]] &&
+    mkdir -p "$ersatz" 2>/dev/null && schreibbar "$ersatz" || { meldung_log "Zustandsverzeichnis nicht schreibbar"; return 1; }
+  meldung_log "Zustandsverzeichnis nicht schreibbar, Ersatz im Arbeitsspeicher"
+  ABLAGE="$ersatz" ERSATZ=1
+  ersatz_fuellen "$platte" "$ersatz"
 }
 
 sperren() { # <Wartezeit in Sekunden>
-  exec 8>"$ALARM_ZUSTAND_VERZ/.sperre"
+  local datei="$ALARM_ZUSTAND_VERZ/.sperre"
+  ((ERSATZ)) && [[ ! -e "$datei" ]] && datei="$ALARM_ERSATZ_VERZ/.sperre"
+  exec 8>"$datei"
   flock -w "$1" 8 || { meldung_log "Sperre nicht erhalten"; return 1; }
   VERSANDFEHLER=0
 }
@@ -211,7 +254,7 @@ lage_lesen() { # <Kennung> -> ZAEHLER ZULETZT GEMELDET VERLAUF (Bitfolge der let
   [[ "$GEMELDET" =~ ^[01]$ ]] || GEMELDET=0
   [[ "$VERLAUF" =~ ^[0-9]+$ ]] || VERLAUF=0
 }
-lage_schreiben() { printf '%d %d %d %d\n' "$ZAEHLER" "$ZULETZT" "$GEMELDET" "$VERLAUF" >"$ABLAGE/$1"; }
+lage_schreiben() { printf '%d %d %d %d\n' "$ZAEHLER" "$ZULETZT" "$GEMELDET" "$VERLAUF" >"$ABLAGE/$1" || ERSATZ=1; }
 
 # zustand_melden <Kennung> <1 liegt vor | 0 liegt nicht vor>
 # Meldet nach ALARM_SCHWELLE Läufen in Folge ODER bei Flattern (TREFFER in den letzten FENSTER Läufen);
@@ -288,16 +331,27 @@ pruefe_erreichbarkeit() {
 }
 
 pruefe_container() {
-  local roh status gesund neustarts oom id alt_id="" alt_n=0
-  roh="$(timeout 20 docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}ohne{{end}} {{.RestartCount}} {{.State.OOMKilled}} {{.Id}}' "$ALARM_CONTAINER" 2>/dev/null)"
-  read -r status gesund neustarts oom id <<<"$roh"
+  local roh status gesund neustarts oom id start jetzt alt_id="" alt_n=0 alt_start="" alt_zeit=""
+  roh="$(timeout 20 docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}ohne{{end}} {{.RestartCount}} {{.State.OOMKilled}} {{.Id}} {{.State.StartedAt}}' "$ALARM_CONTAINER" 2>/dev/null)"
+  read -r status gesund neustarts oom id start <<<"$roh"
   if [[ ! "${neustarts:-}" =~ ^[0-9]+$ ]]; then zustand_melden container-nicht-aktiv 1; return; fi
   zustand_melden container-nicht-aktiv "$([[ "$status" == running ]] && echo 0 || echo 1)"
-  zustand_melden container-unhealthy "$([[ "$gesund" == unhealthy ]] && echo 1 || echo 0)"
-  [[ -r "$ABLAGE/merker-container" ]] && read -r alt_id alt_n <"$ABLAGE/merker-container"
-  # Neue Kennung (Auslieferung) ist kein Neustart.
-  if [[ "$id" == "$alt_id" ]] && ((neustarts > alt_n)); then ereignis_melden container-neustart || true; fi
-  printf '%s %s\n' "$id" "$neustarts" >"$ABLAGE/merker-container"
+  case "$gesund" in # "starting" ist noch keine Entwarnung
+    unhealthy) zustand_melden container-unhealthy 1 ;;
+    healthy | ohne) zustand_melden container-unhealthy 0 ;;
+  esac
+  [[ -r "$ABLAGE/merker-container" ]] && read -r alt_id alt_n alt_start alt_zeit <"$ABLAGE/merker-container"
+  jetzt="$(date +%s)"
+  # Neue Kennung (Auslieferung) ist kein Neustart. Die Startzeit zählt mit: Docker setzt RestartCount beim Hochfahren zurück.
+  if [[ "$id" == "$alt_id" ]]; then
+    if ((neustarts > alt_n)) || [[ -n "$alt_start" && "$start" != "$alt_start" ]]; then ereignis_melden container-neustart || true; fi
+  fi
+  # Nach dem automatischen Neustart steht OOMKilled wieder auf false: Docker-Ereignisse seit dem letzten Lauf lesen.
+  if [[ "$oom" != true && "$id" == "$alt_id" && "$alt_zeit" =~ ^[0-9]+$ ]] &&
+    [[ -n "$(timeout 20 docker events --since "$alt_zeit" --until "$jetzt" --filter "container=$id" --filter event=oom --format '{{.Action}}' 2>/dev/null)" ]]; then
+    ereignis_melden speicher-oom || true
+  fi
+  printf '%s %s %s %s\n' "$id" "$neustarts" "${start:--}" "$jetzt" >"$ABLAGE/merker-container" || ERSATZ=1
   if [[ "$oom" == true ]]; then ALARM_SCHWELLE=1 zustand_melden speicher-oom 1; else zustand_melden speicher-oom 0; fi
 }
 
@@ -348,8 +402,11 @@ pruefe_platte() {
     done
   done
   zustand_melden platte-nicht-lesbar "$unlesbar"
-  zustand_melden platte-kritisch "$((schlimmste >= ALARM_PLATTE_KRITISCH))"
-  zustand_melden platte-warnung "$((schlimmste >= ALARM_PLATTE_WARNUNG && schlimmste < ALARM_PLATTE_KRITISCH))"
+  # Keine Entwarnung, solange ein Pfad unlesbar ist; "kritisch" entwarnt nie die Warnung.
+  local kritisch=$((schlimmste >= ALARM_PLATTE_KRITISCH))
+  local warnung=$((!kritisch && schlimmste >= ALARM_PLATTE_WARNUNG))
+  if ((kritisch || !unlesbar)); then zustand_melden platte-kritisch "$kritisch"; fi
+  if ((warnung || (!kritisch && !unlesbar))); then zustand_melden platte-warnung "$warnung"; fi
 }
 
 pruefe_speicher() {
@@ -371,10 +428,16 @@ pruefe_sicherung() {
     zustand_melden sicherung-unbekannt 1
   fi
   inhalt="$(cat "$ALARM_SICHERUNG_VERZ/status.json" 2>/dev/null)"
-  if [[ "$inhalt" == *'"ergebnis":"fehler"'* ]]; then ALARM_SCHWELLE=1 zustand_melden sicherung-letzter-lauf 1
-  else zustand_melden sicherung-letzter-lauf 0; fi
-  if [[ "$inhalt" == *'"ergebnis":"warnung"'* ]]; then ALARM_SCHWELLE=1 zustand_melden sicherung-warnung 1
-  else zustand_melden sicherung-warnung 0; fi
+  # Fehlende oder unlesbare Datei entwarnt nichts; "fehler" entwarnt nie die Warnung.
+  case "$inhalt" in
+    *'"ergebnis":"fehler"'*) ALARM_SCHWELLE=1 zustand_melden sicherung-letzter-lauf 1 ;;
+    *'"ergebnis":"warnung"'*)
+      zustand_melden sicherung-letzter-lauf 0
+      ALARM_SCHWELLE=1 zustand_melden sicherung-warnung 1 ;;
+    *'"ergebnis":"ok"'*)
+      zustand_melden sicherung-letzter-lauf 0
+      zustand_melden sicherung-warnung 0 ;;
+  esac
 }
 
 # Dead-man-Schalter: nur nach vollständigem Lauf ohne Versandfehler.
@@ -401,6 +464,7 @@ befehl_pruefen() {
   pruefe_speicher
   pruefe_sicherung
   if ((VERSANDFEHLER)); then meldung_log "Versandfehler: kein Lebenszeichen"; return 1; fi
+  if ((ERSATZ)); then meldung_log "Zustand nicht auf der Platte: kein Lebenszeichen"; return 1; fi
   if ((KONFIG_FEHLER)); then meldung_log "Konfigurationsfehler: kein Lebenszeichen"; return 1; fi
   lebenszeichen
 }

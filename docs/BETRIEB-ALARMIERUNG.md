@@ -90,8 +90,12 @@ sind Entscheidungen des Betreibers.
 
 - Fällt der VPS aus, meldet nur die externe Überwachung. Ohne Schritt 10 bleibt ein Totalausfall unbemerkt.
 - Das Lebenszeichen bleibt bei Versandfehlern aus; ein ungültiger Schlüssel fällt sonst erst beim ersten Alarm auf.
-- Prüftakt 5 min: kürzere Störungen werden nicht gesehen. Neustarts zählt nur Docker (`RestartCount`); ein manueller
-  `docker restart` und die Neuerzeugung des Containers zählen nicht.
+- Prüftakt 5 min: kürzere Störungen werden nicht gesehen. Als Neustart zählen ein höherer
+  `RestartCount` und eine neue Startzeit (auch Hochfahren des Hosts, manueller `docker restart`); die Neuerzeugung des
+  Containers zählt nicht. Ein Speichermangel unmittelbar vor einem Neustart des Hosts oder von Docker geht verloren
+  (Docker-Ereignisse liegen nur im Arbeitsspeicher).
+- Ist das Zustandsverzeichnis nicht schreibbar (Platte voll), läuft der Zustand in `ALARM_ERSATZ_VERZ`
+  (`/dev/shm/centric-alarm-<uid>`) weiter; das Lebenszeichen bleibt dann aus.
 - Auslieferungen am Umschlag vorbei (direkter Aufruf, `ruecksprung.sh` von Hand) melden nichts. `--trocken` meldet nie.
 - Mehr als 100 Mails je Tag nimmt die freie Resend-Stufe nicht an.
 - **Sicherheit, vorhanden:** Ausfall der Anfragebremse, Widerrufbücher einschließlich Rücksprung, unlesbare Bestände,

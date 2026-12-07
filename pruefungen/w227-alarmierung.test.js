@@ -29,7 +29,8 @@ case "$*" in
   *) printf %s "$(cat $W/http 2>/dev/null || echo 200)" ;;
 esac`);
   stub("docker", `W=${w}
-if [[ $1 == inspect ]]; then cat $W/inspect 2>/dev/null || echo "running healthy 0 false abc"
+if [[ $1 == inspect ]]; then cat $W/inspect 2>/dev/null || echo "running healthy 0 false abc T1"
+elif [[ $1 == events ]]; then cat $W/events 2>/dev/null
 else cat $W/detail 2>/dev/null || echo ende; fi`);
   stub("df", `printf 'kopf\\nx 100 1 1 %s%% /\\n' "$(cat ${w}/belegt 2>/dev/null || echo 10)"`);
   datei("meminfo", "MemTotal: 1000 kB\nMemAvailable: 500 kB\n");
@@ -38,7 +39,8 @@ else cat $W/detail 2>/dev/null || echo ende; fi`);
   chmodSync(join(w, "resend.key"), rechte);
   const alle = {
     ALARM_VON: "alarm@beispiel.invalid", ALARM_AN: "betrieb@beispiel.invalid", ALARM_SCHLUESSEL_DATEI: join(w, "resend.key"),
-    ALARM_ZUSTAND_VERZ: join(w, "zustand"), ALARM_SICHERUNG_VERZ: w, ALARM_MEMINFO: join(w, "meminfo"), ALARM_PFADE: "/", ...konfig,
+    ALARM_ZUSTAND_VERZ: join(w, "zustand"), ALARM_SICHERUNG_VERZ: w, ALARM_MEMINFO: join(w, "meminfo"), ALARM_PFADE: "/",
+    ALARM_ERSATZ_VERZ: join(w, "ersatz"), ...konfig,
   };
   datei("alarm.env", Object.entries(alle).map(([k, v]) => `${k}=${v}`).join("\n") + "\n");
   chmodSync(join(w, "alarm.env"), 0o600);
@@ -343,5 +345,79 @@ describe("Zahlenwerte der Konfiguration", () => {
     u.datei("alarm.env", u.lies("alarm.env").replace("ALARM_SCHWELLE=0", "ALARM_SCHWELLE=2"));
     expect(u.lauf("pruefen").status).toBe(0);
     expect(u.betreffe()).toEqual(expect.arrayContaining(["KRITISCH: deploy-fehlgeschlagen", "KRITISCH: rueckweg-fehlgeschlagen"]));
+  });
+});
+
+describe("W233: volle Platte, Neustart, falsche Entwarnungen", () => {
+  const sofort = { ...scharf, ALARM_SCHWELLE: "1" };
+  const laeufe = (u, n, dateien = {}) => {
+    for (const [name, inhalt] of Object.entries(dateien)) u.datei(name, inhalt);
+    let r;
+    for (let i = 0; i < n; i++) r = u.lauf("pruefen");
+    return r;
+  };
+
+  it("nicht schreibbarer Zustand: Alarm kommt einmal, kein Lebenszeichen, Entwarnung nach der Rückkehr", () => {
+    const u = umgebung({ ...scharf, ALARM_MINDESTABSTAND_S: "1" });
+    laeufe(u, 1);
+    u.datei("ping", "");
+    // /dev/null/x ist nie anlegbar: steht für ein Dateisystem ohne Platz oder Inodes
+    const gut = u.lies("alarm.env");
+    u.datei("alarm.env", gut.replace(/ALARM_ZUSTAND_VERZ=.*/, "ALARM_ZUSTAND_VERZ=/dev/null/x"));
+    expect(laeufe(u, 3, { belegt: "99" }).status).toBe(1);
+    expect(u.betreffe()).toEqual(["KRITISCH: platte-kritisch"]);
+    expect(u.lies("ping")).toBe("");
+    u.datei("alarm.env", gut);
+    expect(laeufe(u, 2, { belegt: "10" }).status).toBe(0);
+    expect(u.betreffe()).toEqual(["KRITISCH: platte-kritisch", "ENTWARNUNG: platte-kritisch"]);
+  });
+
+  // Verzeichnis ohne Schreibrecht: neue Dateien scheitern, vorhandene Lagen bleiben lesbar (wie bei voller Platte).
+  it.skipIf(process.getuid?.() === 0)("volle Platte mit vorhandenem Zustand: Alarm kommt trotzdem", () => {
+    const u = umgebung(scharf);
+    laeufe(u, 1);
+    chmodSync(join(u.w, "zustand", "echt"), 0o500);
+    try {
+      expect(laeufe(u, 3, { belegt: "99" }).status).toBe(1);
+      expect(u.betreffe()).toEqual(["KRITISCH: platte-kritisch"]);
+    } finally { chmodSync(join(u.w, "zustand", "echt"), 0o700); }
+  });
+
+  it("der Versand legt nichts im Zustandsverzeichnis ab", () => {
+    const u = umgebung(scharf);
+    expect(readFileSync(SKRIPT, "utf8")).not.toContain("mktemp");
+    expect(u.lauf("ereignis", "probe").status).toBe(0);
+    expect(() => JSON.parse(u.lies("mails"))).not.toThrow();
+  });
+
+  it.each([
+    ["zurückgesetzter Zähler", "running healthy 3 false abc T1", "running healthy 2 false abc T2"],
+    ["nur neue Startzeit", "running healthy 0 false abc T1", "running healthy 0 false abc T2"],
+  ])("Neustart nach dem Hochfahren: %s", (_, vorher, nachher) => {
+    const u = umgebung(scharf);
+    laeufe(u, 1, { inspect: vorher });
+    laeufe(u, 2, { inspect: nachher });
+    expect(u.betreffe()).toEqual(["WARNUNG: container-neustart"]);
+  });
+
+  it("OOM mit automatischem Neustart zwischen zwei Läufen wird gemeldet", () => {
+    const u = umgebung(scharf);
+    laeufe(u, 1);
+    laeufe(u, 1, { inspect: "running healthy 1 false abc T2", events: "oom\n" });
+    expect(u.betreffe()).toEqual(["WARNUNG: container-neustart", "KRITISCH: speicher-oom"]);
+  });
+
+  it.each([
+    ["Platte wird voller", "belegt", "90", "99", ["platte-warnung", "platte-kritisch"]],
+    ["Platte unlesbar", "belegt", "99", "?", ["platte-kritisch", "platte-nicht-lesbar"]],
+    ["Sicherungsstatus unlesbar", "status.json", '{"ergebnis":"fehler"}', "", ["sicherung-letzter-lauf"]],
+    ["Warnung wird Fehler", "status.json", '{"ergebnis":"warnung"}', '{"ergebnis":"fehler"}', ["sicherung-warnung", "sicherung-letzter-lauf"]],
+    ["Container startet noch", "inspect", "running unhealthy 0 false abc T1", "running starting 0 false abc T1", ["container-unhealthy"]],
+  ])("keine Entwarnung: %s", (_, datei, vorher, nachher, kennungen) => {
+    const u = umgebung(sofort);
+    laeufe(u, 1, { [datei]: vorher });
+    laeufe(u, 2, { [datei]: nachher });
+    expect(u.betreffe().map((b) => b.split(": ")[1])).toEqual(kennungen);
+    expect(u.lies("mails")).not.toContain("ENTWARNUNG");
   });
 });
