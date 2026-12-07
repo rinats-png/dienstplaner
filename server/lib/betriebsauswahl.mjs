@@ -12,7 +12,7 @@ import { rollenPflicht, zweifaktorRolle } from "./betreiber-zweifaktor.mjs";
 import { kontoFaktorAktiv } from "./kontofaktor.mjs";
 import { kontoZugangImBuch } from "./kontowiderrufbuch.mjs";
 import { stelleDerKennung } from "./erstbefuellung.mjs";
-import { bindungEntwertet, spaetester } from "./betriebsfolge.mjs";
+import { bindungEntwertet } from "./betriebsfolge.mjs";
 
 /* ==========================================================================
    VOM ACCOUNT IN EINEN BETRIEB
@@ -224,6 +224,7 @@ export async function betriebWaehlen(store,
 
   /* „Nicht lesbar" oder „gerade gesperrt" ist nicht „kein Bestand": weiterreichen
      (→ 503), statt den Betrieb als fehlend abzulehnen (bestand.mjs, voruebergehend). */
+  const gelesenAm = jetzt();
   const gelesen = await bestandLesen(store, raum).catch((e) => { if (voruebergehend(e)) throw e; return null; });
   if (!gelesen || !gelesen.bestand) return absage("kein-bestand");
 
@@ -237,7 +238,9 @@ export async function betriebWaehlen(store,
      Betrieb nach dem Entstehen der Mitgliedschaft entfernt (auch wieder eingefügt), gilt sie nicht (betriebsfolge.mjs). */
   const stelle = stelleDerKennung(gelesen.bestand, m.mandantId);
   if (stelle === null) return absage("kein-mandant");
-  if (bindungEntwertet(gelesen.bestand, m.mandantId, spaetester(m.eingeladenAm, m.aktiviertAm))) return absage("betrieb-entfernt");
+  /* Maßgeblich ist das Entstehen der Mitgliedschaft (eingeladenAm), nicht ihre Aktivierung: Eine vor der Entfernung
+     ausgesprochene Einladung, nach dem Wiedereinfügen angenommen, wäre sonst ein Erbe. */
+  if (bindungEntwertet(gelesen.bestand, m.mandantId, m.eingeladenAm)) return absage("betrieb-entfernt");
   const mandant = gelesen.bestand.mandanten[stelle];
   if (!mandant || typeof mandant !== "object" || String(mandant.id) !== String(m.mandantId)) return absage("kein-mandant");
 
@@ -259,6 +262,8 @@ export async function betriebWaehlen(store,
     rolle: m.rolle,
     person: m.person,
     betrieb: stelle,
+    /* W225: Lesezeitpunkt des Bestands = Beginn der Bindung (betriebsfolge.mjs, bindungSeit). */
+    bindungSeit: gelesenAm,
     einheit: m.einheit ?? null,
     /* Der Anker, an dem diese Sitzung hängt. Vier Werte, alle aus der
        Ablage: die Kennung aus der geprüften Account-Sitzung, Epoche aus dem

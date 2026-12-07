@@ -207,11 +207,25 @@ und wieder eingefügt wurde, lässt sich dort nicht neu binden („schon gebunde
 **Restrisiken:**
 - Kontowiederherstellung, Verlustbenachrichtigung und Lohnfreigabe-Eigenkontakt vergleichen noch die gespeicherte Stelle
   des Codes bzw. der Mitgliedschaft: nach einer Verschiebung übergehen sie diese Personen (fail-closed), bis der Code
-  sich neu angemeldet hat (Stelle nachgetragen). Sicherungsschlüssel prüfen Stelle und Kennung streng: nach einer
-  Verschiebung neu anlegen.
+  sich neu angemeldet hat (Stelle nachgetragen).
 - Intelligence-Kontingent und Audit hängen weiter an `raum|stelle`: nach einem Umsortieren werden Verbrauch und Audit
   der neuen Stelle zugerechnet (keine Daten). Umstellung auf die Kennung setzt Zähler zurück; offen.
 - Gleichzeitig mit einer Entfernung ausgegebener Code (Bestand vor der Entfernung gelesen, Zeitstempel danach) würde bei
   späterem Wiedereinfügen gelten. Fenster: Millisekunden, setzt Wiedereinfügen derselben Kennung voraus.
 - Ein Betrieb ohne Kennung, ersetzt durch einen anderen ohne Kennung an derselben Stelle, wird nicht als Änderung
   erkannt; neue Betriebe bekommen eine Kennung (`betriebslisteAenderung`).
+
+### Nachtrag 3a (Review zu d6b130d9)
+
+- **Sicherungsschlüssel** folgen ihrer Kennung wie Codes: Bei jeder Anfrage gilt die jetzige Stelle der Kennung
+  (`arbeitssitzungPruefen` → `betrieb`, von `anfragePruefen` übernommen). Vorher wurde ein Schlüssel nach jeder
+  Verschiebung endgültig widerrufen. Ohne Erbe nach Entfernen (`sk.angelegt` bzw. `seit`). Schlüssel ohne Kennung waren
+  schon vor W225 ungültig (`sk-ohne-betrieb`); es gibt keine Bestandsschlüssel, die so nicht abgedeckt wären.
+- **Wettlauf beim Anmelden:** Sitzungen tragen `bindungSeit` = Zeitpunkt, zu dem der Bestand gelesen wurde (Code,
+  Demo, Betriebsauswahl). Maßgeblich ist der frühere Wert von `bindungSeit` und `seit`.
+- **Mitgliedschaft:** maßgeblich ist `eingeladenAm` (eine vor der Entfernung ausgesprochene, danach aktivierte
+  Mitgliedschaft erbt nicht).
+- **Einzeltests je Sperre** (`pruefungen/w225-entfernt.test.js`, Entfernen und Wiedereinfügen an derselben Stelle):
+  Code-Sitzung, Betriebsauswahl, Konto-Sitzungsweg, Einladung, Sicherungsschlüssel, Teile-Schreibweg; dazu Schlüssel
+  nach Verschieben, `bindungSeit`, `eingeladenAm`. Mutation je Sperre (Prüfung entfernt bzw. alte Zeitquelle): alle 9
+  Fälle rot.
