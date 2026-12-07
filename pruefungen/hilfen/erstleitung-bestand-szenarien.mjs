@@ -321,9 +321,15 @@ export function maskieren(x, register, tage = tagesangaben(), anker = wochenanke
   };
   if (istObjekt(m) && Array.isArray(m.schritte))
     m.schritte = m.schritte.map((st) => ({ ...st, rumpf: felder(st.rumpf) }));
+  /* W225 (Betreibervorgabe 07.12.): Den Verlauf der Betriebsliste (`betriebsfolge` im Kern) schreibt der Server bei
+     jeder Änderung der Folge (lib/betriebsfolge.mjs). Die Basis der Golden-Aufzeichnung kennt ihn nicht; er liegt
+     außerhalb der Differenzgarantie A-3 und wird vor dem Verdichten entfernt. Geprüft wird er in
+     pruefungen/w225-betriebsbindung.test.js. */
+  const ohneFolge = (w) => (istObjekt(w) && istObjekt(w.daten) && "betriebsfolge" in w.daten
+    ? { ...w, daten: Object.fromEntries(Object.entries(w.daten).filter(([k]) => k !== "betriebsfolge")) } : w);
   if (istObjekt(m) && Array.isArray(m.ablage))
     m.ablage = m.ablage.map((e) => (istObjekt(e) && istObjekt(e.wert)
-      ? { ...e, wert: felder(e.wert) } : e));
+      ? { ...e, wert: felder(ohneFolge(e.wert)) } : e));
   return m;
 }
 
