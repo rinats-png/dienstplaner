@@ -56,6 +56,7 @@ export const INVENTAR = {
   "/api/vertretung/benennen": ["e7w-vertretung-http.test.js"],      // E7-W: Leitung benennt eine Vertretung (Schalter aus: 404)
   "/api/vertretung/bestaetigen": ["e7w-vertretung-http.test.js"],   // E7-W: immer 409 — nur verifizierter Rückruf (Betreiberentscheidung 03.12. abends)
   "/api/vertretung/widersprechen": ["e7w-vertretung-http.test.js"], // E7-W: jede Leitung des Betriebs; Betreiber 403
+  "/api/vertretung/liste": ["e7w-vertretung-liste.test.js"],         // E7W-LISTE: Leitung liest die Benennungen des eigenen Betriebs
   "/api/vertretung/rueckrufweg-hinterlegen": ["e7w-nr1-rueckruf.test.js"], // Nr. 1: nur der einzige Betreiber, frischer Code
   "/api/vertretung/rueckrufweg-bestaetigen": ["e7w-nr1-rueckruf.test.js"],  // Nr. 1: Leitung des Betriebs, frische Bestätigung
   "/api/vertretung/rueckruf-vermerken": ["e7w-nr1-rueckruf.test.js"],       // Nr. 1: Betreiber vermerkt den Rückruf

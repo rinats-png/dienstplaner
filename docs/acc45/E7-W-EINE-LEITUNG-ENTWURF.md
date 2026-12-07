@@ -133,7 +133,10 @@ Gebaut hinter `CENTRIC_KONTOWIEDERHERSTELLUNG_VERTRETUNG`. Er schaltet nur bei g
   sein, und im Vertretungsfall nicht gleich dem Träger.
 - Eine Oberfläche für Benennen, Bestätigen und Widersprechen gibt es noch nicht. Die Wege sind dunkel und nur über die
   Schnittstelle erreichbar.
-- Eine Liste der Benennungen für die Leitung ist nicht gebaut. Ein Widerspruch ohne Kennung trifft alle.
+- Die Liste der Benennungen für die Leitung ist der Weg `POST /api/vertretung/liste` (E7W-LISTE, nur lesend,
+  zugeordnet über die Betriebskennung). Ein Widerspruch ohne Kennung trifft weiterhin alle.
+- Offen: Widersprechen, Gegenzeichnen und die Prüfung im Fall vergleichen zusätzlich die gespeicherte Stelle. Nach dem
+  Umsortieren von Betrieben zeigt die Liste eine Benennung, die der Widerspruch nicht erreicht.
 
 ## Umbau auf den verifizierten Rückruf (W20, 2026-12-03 abends, Branch `w20/e7w-rueckruf`; dunkel, Schalter aus)
 

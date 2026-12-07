@@ -54,6 +54,7 @@
 import { randomBytes } from "node:crypto";
 import { vorgang } from "./schreibhalt.mjs";
 import { faktorEpoche } from "./zweifaktor.mjs";
+import { bindungEntwertet } from "./betriebsfolge.mjs";
 
 /** Wartefrist ab Benennung; innerhalb dieser Zeit muss der Rückruf vermerkt sein, danach erst wirksam. */
 export const BENENNUNG_WARTEFRIST_MS = 72 * 60 * 60 * 1000;
@@ -446,4 +447,44 @@ export async function benennungWidersprechen(store, { raum, mandantId, betrieb, 
     return { ok: true, widersprochen: ziel.length, kennungen: ziel.map((b) => b.kennung),
       gesperrtSoll: auswahl.map((b) => b.kennung) };
   });
+}
+
+/**
+ * Der Stand einer Benennung für die Liste. Ob ein Rückruf zählt, entscheidet dieselbe Prüfung wie im Vertretungsfall
+ * (benennungWirksamPruefen, mit Rückrufweg); für „wartet noch“ wird sie zum frühesten Zeitpunkt gerechnet.
+ */
+async function benennungStand(store, b, ms, ep) {
+  if (b.widerspruch) return "widersprochen";
+  if (!Number.isFinite(b.benanntMs) || epocheFremd(b, ep)) return "ungueltig";
+  const ab = b.benanntMs + BENENNUNG_WARTEFRIST_MS;
+  if (!b.rueckruf) {
+    if (!(ms < ab)) return "verfallen";
+    return b.rueckrufVorgemerkt ? "wartet-auf-gegenzeichnung" : "wartet-auf-rueckruf";
+  }
+  if ((await benennungWirksamPruefen(store, b, Math.max(ms, ab), ep)) === null) return "ungueltig";
+  return ms >= ab ? "wirksam" : "wartet-auf-frist";
+}
+
+/**
+ * Die Liste der Benennungen eines Betriebs für seine Leitung (lesend; Rechte prüft der Weg). Zugeordnet wird allein
+ * über Raum und Betriebskennung, nie über die Stelle (W225). Benennungen, die vor dem Entfernen eines Betriebs dieser
+ * Kennung entstanden sind, erbt ein wieder eingefügter Betrieb nicht (betriebsfolge.mjs).
+ * Datensparsam: kein Code und kein Ablageschlüssel, keine Personenkennung, kein Rückrufweg — nur, ob die lesende
+ * Person selbst benannt hat. Ein Lesefehler wirft.
+ * @param {any} store @param {{raum: string, bestand: any, mandantId: string, person?: any, ms?: number}} a
+ */
+export async function benennungenListe(store, { raum, bestand, mandantId, person = null, ms = Date.now() }) {
+  if (leer(raum) || leer(mandantId)) return [];
+  const ep = await faktorEpoche();
+  const { blobs } = await store.list({ prefix: PREFIX });
+  const aus = [];
+  for (const { key } of blobs) {
+    const b = await benennungLesen(store, key.slice(PREFIX.length));
+    if (!b || b.raum !== raum || b.mandantId !== mandantId || bindungEntwertet(bestand, mandantId, b.benannt)) continue;
+    const zeit = Number.isFinite(b.benanntMs);
+    aus.push({ id: b.id, stand: await benennungStand(store, b, ms, ep), benannt: zeit ? new Date(b.benanntMs).toISOString() : null,
+      wirksamFruehestens: zeit ? new Date(b.benanntMs + BENENNUNG_WARTEFRIST_MS).toISOString() : null,
+      widersprochen: (b.widerspruch && b.widerspruch.am) || null, vonMir: !leer(person) && b.von === String(person) });
+  }
+  return aus.sort((x, y) => String(y.benannt).localeCompare(String(x.benannt)) || x.id.localeCompare(y.id));
 }
