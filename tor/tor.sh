@@ -55,7 +55,7 @@ antwort() { # $1 Code, $2 ERGEBNIS, $3 Grund, Rest: schlüssel=wert (nur geprüf
 }
 ungueltig() { antwort 2 UNGUELTIG "$1"; }
 ablehnen() { antwort 3 ABGELEHNT "$1" "${@:2}"; }
-unsicher() { antwort 4 FEHLER "$1"; }
+unsicher() { antwort 4 FEHLER "$1" "${@:2}"; }
 
 (($# == 1)) || { AKTION="-"; ungueltig aufruf; }
 case "$1" in status | kandidat | abnahme | ausliefern | rueckweg) AKTION="$1" ;; *) ungueltig aufruf ;; esac
@@ -72,8 +72,31 @@ vertraut() { # $1 Pfad, $2 f|d|x
 }
 vertraut_datei() { vertraut "$1" f; }
 
-for _f in "$WURZEL" "$WURZEL/lib"; do vertraut "$_f" d || unsicher wurzel; done
-for _f in tor.sh tor.conf lib/pruefer-ssh.sh Dockerfile Dockerfile.dockerignore compose.yml pruefung/smoke.mjs; do
+# Alle Vorfahren: Eigentümer root oder der ausführende Benutzer, für andere nicht schreibbar (Ausnahme: Sticky-Bit
+# wie /tmp, dort kann niemand fremde Einträge umbenennen). Kein Verweis im Pfad.
+vorfahren_vertraut() { # $1 absoluter Pfad
+  local d="$1" a m
+  [[ "$d" == /* ]] || return 1
+  while [[ "$d" != / ]]; do
+    d="$(dirname -- "$d")"
+    [[ ! -L "$d" && -d "$d" ]] || return 1
+    a="$(stat -c '%u %a' -- "$d" 2>/dev/null)" || return 1
+    [[ "${a%% *}" == 0 || "${a%% *}" == "$EUID" ]] || return 1
+    m=$((8#${a##* }))
+    (((m & 8#022) == 0 || (m & 8#1000) != 0)) || return 1
+  done
+}
+# Ganzer Baum (alles, was als root gelesen oder ausgeführt wird): nur Dateien und Verzeichnisse, keine Verweise,
+# Geräte oder FIFOs, alles dem ausführenden Benutzer, nichts für andere schreibbar.
+baum_vertraut() { # $1 Verzeichnis
+  local x
+  vertraut "$1" d && vorfahren_vertraut "$1" || return 1
+  x="$(find "$1" -xdev \( \( ! -type f ! -type d \) -o ! -uid "$EUID" -o -perm /022 \) -print -quit 2>/dev/null)" || return 1
+  [[ -z "$x" ]]
+}
+
+baum_vertraut "$WURZEL" || unsicher wurzel
+for _f in tor.sh tor.conf lib/pruefer-ssh.sh lib/einlesen.py lib/lockfile.py Dockerfile Dockerfile.dockerignore compose.yml pruefung/smoke.mjs; do
   vertraut "$WURZEL/$_f" f || unsicher wurzel
 done
 unset _f
@@ -103,8 +126,28 @@ done
 unset _z _k _w
 DOCKER="${KONF[DOCKER]}" SSH_KEYGEN="${KONF[SSH_KEYGEN]}" SCHALTER="${KONF[SCHALTER]}"
 EINGANG="${KONF[EINGANG]}" ZUSTAND="${KONF[ZUSTAND]}" SCHLUESSELART="${KONF[SCHLUESSELART]}"
-for _f in "$DOCKER" "$SSH_KEYGEN" "$SCHALTER"; do vertraut "$_f" x || unsicher werkzeug; done
-vertraut "$ZUSTAND" d || unsicher zustand
+# /usr/bin/python3 ist meist ein Verweis in einem root-eigenen Verzeichnis: geprüft wird das Ziel samt Vorfahren.
+PYTHON="$(realpath -e /usr/bin/python3 2>/dev/null)" || unsicher werkzeug
+for _f in "$DOCKER" "$SSH_KEYGEN" "$PYTHON"; do vertraut "$_f" x && vorfahren_vertraut "$_f" || unsicher werkzeug; done
+# Der Schalter samt Hilfsskripten liegt im Baum des Tors (oben rekursiv geprüft).
+[[ "$SCHALTER" == "$WURZEL"/* ]] && vertraut "$SCHALTER" x || unsicher werkzeug
+baum_vertraut "${KONF[SICHERUNG_VERZ]}" || unsicher sicherung
+for _f in "${KONF[SICHERUNG_KONFIG]}" "${KONF[FREIGABEN]}"; do vertraut "$_f" f && vorfahren_vertraut "$_f" || unsicher sicherung; done
+vertraut "$ZUSTAND" d && vorfahren_vertraut "$ZUSTAND" || unsicher zustand
+vorfahren_vertraut "$EINGANG/x" || unsicher eingang
+# Betriebsverzeichnis: Der Schalter arbeitet dort als root (Override schreiben, .env lesen, Rückwegsatz, Protokoll).
+# Deshalb gehört es samt aller Einträge der obersten Ebene dem Tor; nur data/ und zustand/ gehören dem Dienst
+# (uid 1000) und müssen echte Verzeichnisse sein. Kein Pfad, dem root dort folgt, ist für admin beschreibbar.
+verz_vertraut() {
+  local v="${KONF[VERZ]}" e
+  vertraut "$v" d && vorfahren_vertraut "$v" || return 1
+  for e in data zustand; do [[ -d "$v/$e" && ! -L "$v/$e" ]] || return 1; done
+  for e in .env compose.override.yml; do vertraut "$v/$e" f || return 1; done
+  [[ "$(stat -c %a -- "$v/.env")" == 600 ]] || return 1
+  e="$(find "$v" -mindepth 1 -maxdepth 1 ! -name data ! -name zustand \( -type l -o ! -uid "$EUID" -o -perm /022 \) -print -quit 2>/dev/null)" || return 1
+  [[ -z "$e" ]]
+}
+verz_vertraut || unsicher verz
 unset _f
 # shellcheck source=tor/lib/pruefer-ssh.sh
 source "$WURZEL/lib/pruefer-${KONF[PRUEFER]}.sh" || unsicher pruefer
@@ -124,24 +167,18 @@ ARBEIT="$(mktemp -d "$ZUSTAND/arbeit.XXXXXX")" || unsicher zustand
 
 # Nur fest benannte Dateien; Tor-eigener Zustand wird streng gelesen.
 NUMMER_DATEI="$ZUSTAND/letzte-nummer" VERLAUF="$ZUSTAND/verlauf" AKTUELL="$ZUSTAND/kandidat-aktuell"
+LAUFEND="$ZUSTAND/laufend" DIENST=centric-dp-web
 
 atomar_schreiben() { # $1 Ziel, stdin Inhalt
   local t
   t="$(mktemp "$1.neu.XXXXXX")" && cat >"$t" && mv -f -- "$t" "$1"
 }
 
-# Kopiert EINGANG/<name> nach ARBEIT/<name>, höchstens $2 Bytes. Verweise, Geräte, FIFOs und ein Tausch
-# zwischen Prüfung und Öffnen werden abgelehnt: geöffnet wird genau einmal, geprüft wird der offene Deskriptor.
+# Kopiert EINGANG/<name> nach ARBEIT/<name>, höchstens $2 Bytes (lib/einlesen.py: O_NOFOLLOW, O_NONBLOCK, geprüft
+# wird der offene Deskriptor; nur reguläre Dateien mit genau einem Link).
 einlesen() {
-  local q="$EINGANG/$1" z="$ARBEIT/$1" fd groesse
-  [[ "$1" =~ ^[a-z.]+$ && -f "$q" && ! -L "$q" ]] || return 1
-  exec {fd}<"$q" || return 1
-  if [[ "$(readlink "/proc/self/fd/$fd")" != "$q" || ! -f "/proc/self/fd/$fd" ]]; then exec {fd}<&-; return 1; fi
-  groesse="$(stat -L -c %s "/proc/self/fd/$fd")" || { exec {fd}<&-; return 1; }
-  if ((groesse > $2)); then exec {fd}<&-; return 1; fi
-  head -c "$2" <&"$fd" >"$z" || { exec {fd}<&-; return 1; }
-  exec {fd}<&-
-  [[ "$(stat -c %s "$z")" == "$groesse" ]]
+  [[ "$1" =~ ^[a-z.]+$ ]] || return 1
+  "$PYTHON" -I -S "$WURZEL/lib/einlesen.py" "$EINGANG" "$1" "$ARBEIT/$1" "$2" </dev/null >/dev/null 2>&1
 }
 
 # Sperrliste des Tors: muss existieren; nur Zeilen „commit <40hex>“, „quelle <64hex>“, „bild sha256:<64hex>“.
@@ -247,6 +284,23 @@ frist_gilt() {
   ((aus <= jetzt + 300 && bis > jetzt && bis > aus && bis - aus <= 72 * 3600))
 }
 
+# Vor jedem Schalten: kein unterbrochener Lauf (LAUFEND bleibt nach Abbruch oder unklarem Ende stehen und wird nur
+# von Hand nach Prüfung entfernt) und das laufende Bild ist das zuletzt im Verlauf vermerkte. Sonst fail-closed.
+stand_abgleichen() {
+  local l
+  [[ ! -e "$LAUFEND" && ! -L "$LAUFEND" ]] || return 1
+  ((${#VERLAUF_ZEILEN[@]} > 0)) || return 0
+  l="${VERLAUF_ZEILEN[-1]}"
+  read -r _ _ _ _ l _ <<<"$l"
+  [[ "$("$DOCKER" inspect -f '{{.Image}}' "$DIENST" 2>>"$LAUFLOG")" == "$l" ]]
+}
+# Ab hier bis zum Vermerk im Verlauf: keine Unterbrechung durch Signale (sudo leitet TERM/HUP/INT weiter).
+# Der Schalter erbt die Ignorierung und läuft zu Ende; ein harter Abbruch (KILL, Strom) hinterlässt LAUFEND.
+kritisch_beginnen() { # art nummer commit quelle bild
+  trap '' INT TERM HUP QUIT
+  printf 'begonnen %s %s %s %s %s %s\n' "$1" "$2" "$3" "$4" "$5" "$ST" | atomar_schreiben "$LAUFEND"
+}
+
 schalter() { # commit quelle bild [rueckweg]
   local -a umg=(PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C.UTF-8 HOME="$ZUSTAND/schalter"
     CENTRIC_VERZ="${KONF[VERZ]}" CENTRIC_COMPOSE="$WURZEL/compose.yml" CENTRIC_BILD_ID="$3"
@@ -270,7 +324,9 @@ status)
   fi
   a=keiner
   ((${#VERLAUF_ZEILEN[@]} == 0)) || { a="${VERLAUF_ZEILEN[-1]}"; a="${a#* * }"; a="${a%% *}"; }
-  antwort 0 OK status "nummer=$n" "kandidat=$k" "kandidat-status=$ks" "aktiv=$a" "sperren=${#SPERREN[@]}"
+  u=nein
+  [[ ! -e "$LAUFEND" && ! -L "$LAUFEND" ]] || u=ja
+  antwort 0 OK status "nummer=$n" "kandidat=$k" "kandidat-status=$ks" "aktiv=$a" "sperren=${#SPERREN[@]}" "unterbrochen=$u"
   ;;
 
 kandidat)
@@ -295,6 +351,8 @@ kandidat)
   fi
   "${entp[@]}" tar --no-same-owner --no-same-permissions -xf "$ARBEIT/quelle.tar" -C "$ARBEIT/kontext" >>"$LAUFLOG" 2>&1 ||
     ablehnen archiv "commit=$C"
+  # U5: Abhängigkeiten nur aus der Registry, keine git/http/file-Quellen (als nobody geprüft).
+  "${entp[@]}" "$PYTHON" -I -S "$WURZEL/lib/lockfile.py" "$ARBEIT/kontext" </dev/null >>"$LAUFLOG" 2>&1 || ablehnen lockfile "commit=$C"
   chmod 700 "$ARBEIT" || unsicher zustand
   "$DOCKER" build --no-cache -f "$WURZEL/Dockerfile" --iidfile "$ARBEIT/iid" \
     --label "org.opencontainers.image.revision=$C" --label "de.centric.tor.quelle=$Q" \
@@ -351,6 +409,7 @@ ausliefern)
   ! gesperrt quelle "$M_QUELLE" || ablehnen gesperrt "nummer=$M_NUMMER" "quelle=$M_QUELLE"
   ! gesperrt bild "$M_BILD" || ablehnen gesperrt "nummer=$M_NUMMER" "bild=$M_BILD"
   verlauf_laden || unsicher verlauf
+  stand_abgleichen || unsicher stand "nummer=$M_NUMMER"
   for z in "${VERLAUF_ZEILEN[@]+"${VERLAUF_ZEILEN[@]}"}"; do
     [[ "$z" != ausgeliefert\ *\ "$M_COMMIT"\ * && "$z" != *" $M_BILD "* ]] || ablehnen verwendet "nummer=$M_NUMMER"
   done
@@ -359,17 +418,20 @@ ausliefern)
   [[ "$K_STATUS" == abgenommen ]] || ablehnen abnahme "nummer=$M_NUMMER"
   bild_passt "$M_BILD" "$M_COMMIT" "$M_QUELLE" || ablehnen bild "nummer=$M_NUMMER"
   vertraut_datei "$ZUSTAND/quellen/$M_QUELLE.tar" || ablehnen quelle "nummer=$M_NUMMER"
+  kritisch_beginnen ausliefern "$M_NUMMER" "$M_COMMIT" "$M_QUELLE" "$M_BILD" || unsicher laufend
   # Einmalig: die Nummer gilt als verbraucht, bevor irgendetwas umgeschaltet wird (auch bei Fehlschlag).
-  printf '%s\n' "$M_NUMMER" | atomar_schreiben "$NUMMER_DATEI" || unsicher nummer
+  printf '%s\n' "$M_NUMMER" | atomar_schreiben "$NUMMER_DATEI" || antwort 8 FEHLER nummer "nummer=$M_NUMMER"
   printf '%s VERBRAUCHT nummer nummer=%s commit=%s bild=%s pakete=%s\n' "$ST" "$M_NUMMER" "$M_COMMIT" "$M_BILD" "$M_PAKETE" >>"$PROTOKOLL"
   schalter "$M_COMMIT" "$M_QUELLE" "$M_BILD"
   rc=$?
   case "$rc" in
     0 | 3)
       printf 'ausgeliefert %s %s %s %s %s\n' "$M_NUMMER" "$M_COMMIT" "$M_QUELLE" "$M_BILD" "$ST" >>"$VERLAUF" || antwort 8 FEHLER verlauf "nummer=$M_NUMMER"
+      rm -f -- "$LAUFEND" || antwort 8 FEHLER laufend "nummer=$M_NUMMER"
       if ((rc == 3)); then antwort 0 OK ausgeliefert-nacharbeit "nummer=$M_NUMMER" "bild=$M_BILD"; fi
       antwort 0 OK ausgeliefert "nummer=$M_NUMMER" "bild=$M_BILD" ;;
-    1 | 4) antwort 5 GESCHEITERT "schalter-$rc" "nummer=$M_NUMMER" ;;
+    1 | 4) rm -f -- "$LAUFEND" || antwort 8 FEHLER laufend "nummer=$M_NUMMER"
+      antwort 5 GESCHEITERT "schalter-$rc" "nummer=$M_NUMMER" ;;
     *) antwort 8 FEHLER "schalter-$rc" "nummer=$M_NUMMER" ;;
   esac
   ;;
@@ -379,21 +441,23 @@ rueckweg)
   ((${#VERLAUF_ZEILEN[@]} >= 2)) || ablehnen kein-voriger
   letzte="${VERLAUF_ZEILEN[-1]}"
   [[ "$letzte" == ausgeliefert\ * ]] || ablehnen schon-zurueck
-  ziel=""
-  for ((i = ${#VERLAUF_ZEILEN[@]} - 2; i >= 0; i--)); do
-    [[ "${VERLAUF_ZEILEN[i]}" == ausgeliefert\ * ]] && { ziel="${VERLAUF_ZEILEN[i]}"; break; }
-  done
-  [[ -n "$ziel" ]] || ablehnen kein-voriger
+  stand_abgleichen || unsicher stand
+  # Ziel ist der Stand, der vor der letzten Auslieferung tatsächlich lief: die vorletzte Zeile, gleich ob sie
+  # eine Auslieferung oder ein Rückweg war (A, B, rueckweg→A, C ⇒ A, nie B).
+  ziel="${VERLAUF_ZEILEN[-2]}"
   read -r _ _ C Q B _ <<<"$ziel"
   ! gesperrt commit "$C" && ! gesperrt quelle "$Q" && ! gesperrt bild "$B" || ablehnen gesperrt "bild=$B"
   bild_passt "$B" "$C" "$Q" || ablehnen bild "bild=$B"
+  kritisch_beginnen rueckweg 0 "$C" "$Q" "$B" || unsicher laufend
   schalter "$C" "$Q" "$B" rueckweg
   rc=$?
   case "$rc" in
     0 | 3)
       printf 'rueckweg 0 %s %s %s %s\n' "$C" "$Q" "$B" "$ST" >>"$VERLAUF" || antwort 8 FEHLER verlauf "bild=$B"
+      rm -f -- "$LAUFEND" || antwort 8 FEHLER laufend "bild=$B"
       antwort 0 OK zurueck "commit=$C" "bild=$B" ;;
-    1 | 4) antwort 5 GESCHEITERT "schalter-$rc" "bild=$B" ;;
+    1 | 4) rm -f -- "$LAUFEND" || antwort 8 FEHLER laufend "bild=$B"
+      antwort 5 GESCHEITERT "schalter-$rc" "bild=$B" ;;
     *) antwort 8 FEHLER "schalter-$rc" "bild=$B" ;;
   esac
   ;;

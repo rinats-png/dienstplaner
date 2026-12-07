@@ -1,4 +1,3 @@
-# syntax=docker/dockerfile:1
 # =====================================================================
 #  Dockerfile DES TORS (E-DEPLOY-1, U5). Gehört nach der Installation root (/opt/centric-tor).
 #  Das Dockerfile im Quellarchiv wird NIE benutzt; das Quellarchiv ist nur Baukontext.
@@ -9,6 +8,8 @@
 #  Rest (U5): vite liest vite.config.js aus dem Quellcode; Abhängigkeiten kommen aus der Registry
 #  (Änderung an package-lock.json ⇒ Stufe C, also signiert).
 #  Basisbild per Digest wie im Release; Änderung nur mit dem Tor selbst (Stufe C).
+#  Keine „# syntax=“-Zeile: es gilt das in BuildKit eingebaute Frontend, kein nachgeladenes Frontend-Bild.
+#  Vor dem Bau prüft lib/lockfile.py: alle Pakete aus https://registry.npmjs.org/ mit sha512-Integrität.
 # =====================================================================
 FROM node:22-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a AS bauen
 WORKDIR /app
@@ -20,7 +21,8 @@ ARG VITE_ANWENDUNG_URL
 ARG VITE_KONTAKT_MAIL
 ENV VITE_ANWENDUNG_URL=$VITE_ANWENDUNG_URL \
     VITE_KONTAKT_MAIL=$VITE_KONTAKT_MAIL
-RUN node node_modules/vite/bin/vite.js build
+# Übersetzen ohne Netz: Quellcode (vite.config.js) kann nichts nachladen oder hinaussenden.
+RUN --network=none node node_modules/vite/bin/vite.js build
 
 FROM node:22-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a AS laufzeit
 WORKDIR /app
