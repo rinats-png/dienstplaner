@@ -142,3 +142,11 @@ Neue Basis nur bewusst: `W228_BASIS=1 npx vitest run pruefungen/w218-orakel-schr
 - Löschbuch-Arten `person`, `konto`, `raum`, Nachtrag bei nicht schreibbarem Buch und die Sperrmenge `ohne` (kein Fall dafür; nur `loeschlauf`).
 - `centric-takt` (Zähler der Ratenbremsen), Konsolen- und Mailausgaben, Reihenfolge der Schreibschritte und abgebrochene Schreibvorgänge.
 - Die Nebenspuren gelten für die Fälle aus W218, nicht für die 66 Fälle aus W216.
+
+## 7. Rest aus Abschnitt 4 Nr. 4 und 5 (N14-REST, 07.12.2026)
+`pruefungen/w218-orakel-rest.test.js`, ausdrückliche Erwartungen statt Hash-Basis; die Basen aus W216, W218 und W228 bleiben unverändert. Nur Tests.
+- **409 nach verlorenem Schreiben** (eingeschleust): Voll-PUT, Teilweg, Stempeln (`STEMPEL_KONFLIKT` nach vier Versuchen), Stempelkorrektur, Korrekturantrag, Entscheidung, Zeiten bestätigen, Monatsabschluss; Kern und Scherben unverändert.
+- **Größengrenzen:** Voll-PUT über 6 MiB (Angabe und tatsächliche Länge), Teilweg (Zellenzahl, Zellwert, Kernfeld, Rumpf): 413, nichts geschrieben.
+- **Abbrüche:** abgerissener Rumpf auf neun Schreibwegen schreibt nichts; Plattenausfall vor dem Journal lässt den alten Stand; zwischen zwei Monaten sehen Leser den neuen Stand ganz, der nächste Schreiber schließt das Journal ab.
+- **Rollen:** Betreiber, Kundenrolle, Sicherungsschlüssel mit festen Statuswerten.
+- **Weiter offen:** Zugangsart „Konto“ als eigener Fall; 409-Wege der übrigen Serverwege (Module u. a.); Abschnitt 4 Nr. 3 und 6.
