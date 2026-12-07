@@ -25,8 +25,10 @@ const REGISTER = JSON.parse(lies("docs", "acc45", "RELEASE-SCHALTER.json")).vari
 /* W179: Schalter, die nach dem E-8-Bündel (Tag `e8-buendel-2026-12-05`) auf acc45/steuerung-archiv dazukamen. Sie gehören
    nicht zu E-8 (ENTSCHEIDUNG-BETREIBER-2026-12-05-0700.md, Zeile 33); §13.7 und §13.8 beschreiben den Stand des Bündels und
    zählen sie deshalb nicht. Jeder Name hier muss im Register stehen (geprüft unten), die Zahl bleibt genau. */
-const NACH_E8 = Object.freeze(["CENTRIC_LAUSCHADRESSE", "CENTRIC_LOESCHWEG_KONTROLLIERT", "CENTRIC_BR_GELTUNG_SERVER", "CENTRIC_PLAN_NACHTRAG", "CENTRIC_KORREKTUR_KLAERUNGSFRIST", "CENTRIC_JARBSCHG13_HINWEIS", "CENTRIC_REGELREGISTER_SCHREIBEN", "CENTRIC_KLAERUNGSBERICHT", "CENTRIC_VERTRETUNG_AGGREGIERT", "CENTRIC_BR_ZUSTAENDIGKEIT_VORBEREITUNG", "CENTRIC_VERTRETUNG_ART", "CENTRIC_VERTRAGSDATEN"]);
-const E8_REGISTERZAHL = Object.keys(REGISTER).filter((n) => !NACH_E8.includes(n)).length;
+const NACH_E8 = Object.freeze(["CENTRIC_LOESCHWEG_KONTROLLIERT", "CENTRIC_BR_GELTUNG_SERVER", "CENTRIC_PLAN_NACHTRAG", "CENTRIC_KORREKTUR_KLAERUNGSFRIST", "CENTRIC_JARBSCHG13_HINWEIS", "CENTRIC_REGELREGISTER_SCHREIBEN", "CENTRIC_KLAERUNGSBERICHT", "CENTRIC_VERTRETUNG_AGGREGIERT", "CENTRIC_BR_ZUSTAENDIGKEIT_VORBEREITUNG", "CENTRIC_VERTRETUNG_ART", "CENTRIC_VERTRAGSDATEN"]);
+/* W247: Konfigurationsnamen (keine Schalter), die nach dem E-8-Bündel dazukamen. */
+const NACH_E8_KONFIGURATION = Object.freeze(["CENTRIC_LAUSCHADRESSE"]);
+const E8_REGISTERZAHL = Object.keys(REGISTER).filter((n) => !NACH_E8.includes(n) && !NACH_E8_KONFIGURATION.includes(n)).length;
 const FUNKTIONEN = JSON.parse(lies("docs", "kennzahlen", "funktionen.json")).funktionen;
 
 /** Seit live 5a1dca7b neu im Code (git grep CENTRIC_ in server/, server.mjs, src/ beider Stände, 04.12.2026). */
@@ -306,6 +308,7 @@ describe("W154 Nachtrag seit W132 (§13.7)", () => {
       expect(NEU_SEIT_LIVE).not.toContain(n);
     }
     for (const n of NACH_E8) expect(REGISTER[n] && REGISTER[n].klasse, n).toBe("schalter-aus");
+    for (const n of NACH_E8_KONFIGURATION) expect(REGISTER[n] && REGISTER[n].klasse, n).toBe("konfiguration");
     expect(s()).toMatch(new RegExp(`${E8_REGISTERZAHL} Einträge`));
     const S = await import("../server/lib/schalter.mjs");
     for (const [n, an] of [["CENTRIC_STEMPEL_SEGMENTWEISE", S.stempelSegmentweiseAn], ["CENTRIC_BESTAND_STROM", S.bestandStromAn]]) {
