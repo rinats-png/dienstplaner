@@ -30,6 +30,7 @@ const SCHALTER = "CENTRIC_BERICHTIGUNG_NACHTRAG";
 const BASIS_VORHER = Object.freeze({
   klein: "sha256:7d3eaec2e7b2dbb3f1b0fc3337ecda7927bc92ca6664063ad8e9616cbeb288b0",
   einfach: "sha256:0b12ec67506b216558cedc6cf9a86e6af90d00c7a54dd1fc1902e0138f2f530c",
+  anker: "2026-11-30",
 });
 
 let pools = [];
@@ -73,7 +74,8 @@ describe("P2 — ohne Änderung an den Modulfeldern stabil", () => {
     expect(r2).toEqual({ ok: true, auftragId: r1.auftragId, basis: r1.basis, wiederverwendet: "fertig" });
   });
   it("ohne Modulfelder (auch leer): exakt die Basis von vorher", () => {
-    expect(vorschlagBasis(kleinerBetrieb(12), YM)).toBe(BASIS_VORHER.klein);
+    /* Der Anker des Leerbetriebs ist der Montag der laufenden Woche; der Hash wurde mit dem Anker 2026-11-30 festgehalten (W224). */
+    expect(vorschlagBasis({ ...kleinerBetrieb(12), anker: BASIS_VORHER.anker }, YM)).toBe(BASIS_VORHER.klein);
     expect(vorschlagBasis(grund(), YM)).toBe(BASIS_VORHER.einfach);
     expect(vorschlagBasis(grund({ postenPlan: {}, bereichsPlan: {}, objekte: [], funktionsbereiche: [] }), YM)).toBe(BASIS_VORHER.einfach);
   });
