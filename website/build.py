@@ -350,8 +350,7 @@ def mehrzahl(n, eins, viele):
 PAKETE = [
     # Kurztext je Paket für Übersichten; der vollständige Umfang kommt aus der Registry (paket_module).
     dict(id="sicherheit", name="Sicherheitsdienst",
-         kurz="Objektbezogene Posten, Wachbuch und Objektbericht für den Auftraggeber; "
-              "Standortprüfung beim Stempeln."),
+         kurz="Objektbezogene Posten, Wachbuch und Objektbericht für den Auftraggeber."),
     dict(id="pflege", name="Pflege",
          kurz="Bereichsplanung und Pflegequalifikationen; Fachkraftquote je Dienst und Übergabeprotokoll."),
     dict(id="klinik", name="Klinik",

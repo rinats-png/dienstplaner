@@ -33,7 +33,7 @@ export const PAKETE_ROH = [
       + "Gesetzliche und eigene Vorgaben warnen in jeder Stufe, mit Bestätigungsprotokoll.",
     merkmale: PAKET_MERKMALE.kern },
   { id: "sicherheit", name: "Sicherheitsdienst", aufpreis: PREIS.sicherheit,
-    verfuegbar: "Standortprüfung beim Stempeln und branchentypische Vorlagen für interne Vorgaben.",
+    verfuegbar: "",
     merkmale: PAKET_MERKMALE.sicherheit },
   { id: "pflege", name: "Pflege und Rettungsdienst", aufpreis: PREIS.pflege,
     verfuegbar: "Fachkraftquote je Dienst und Übergabeprotokoll.",

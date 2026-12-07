@@ -111,7 +111,7 @@
         "preis": 79,
         "enthaelt": [],
         "umfang": {
-          "verfuegbar": "Standortprüfung beim Stempeln und branchentypische Vorlagen für interne Vorgaben.",
+          "verfuegbar": "",
           "module": [
             {
               "id": "posten",
