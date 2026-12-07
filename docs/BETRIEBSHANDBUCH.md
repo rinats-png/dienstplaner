@@ -294,7 +294,7 @@ Pflicht für Browser-, e2e- und Leistungsprüfungen mit ausschließlich lokalem 
 werkzeug/isoliert.sh --zeit 1800 -- npx playwright test e2e/<spec> --project=1024x768 --trace off
 ```
 
-Eigener Netz- und PID-Namensraum: darin nur loopback, am Ende (auch bei Fehler, Zeitgrenze oder Abbruch) keine
+Der Befehl läuft mit der eigenen UID ohne Fähigkeiten. Eigener Netz- und PID-Namensraum: darin nur loopback, am Ende (auch bei Fehler, Zeitgrenze oder Abbruch) keine
 Restprozesse. Exitcode des Befehls; 124 Zeitgrenze; 97 Isolation nicht herstellbar — dann läuft nichts, nicht ohne
 Isolation wiederholen. Playwright-Browser vorher installieren (im Namensraum gibt es kein Netz). Nicht für Läufe
 gegen Staging, Produktion oder andere entfernte Ziele.

@@ -6,7 +6,9 @@
 #
 # Exitcode: der des Befehls · 124 Zeitgrenze · 97 Isolation nicht herstellbar (der Befehl lief NICHT) ·
 #           2 Aufruffehler · 129/130/143 HUP/INT/TERM an dieses Skript.
-# Es gibt keinen Rückfall ohne Isolation. Im Namensraum ist der Befehl (abgebildeter) Benutzer 0.
+# Es gibt keinen Rückfall ohne Isolation. Der Befehl läuft mit UID/GID des Aufrufers und ohne Fähigkeiten: Nur der
+# Vorlauf (PID 1) ist abgebildeter Benutzer 0, um loopback einzuschalten; der Befehl bekommt darunter einen eigenen
+# Benutzernamensraum, der über Netz und Einhängungen nichts vermag.
 set -u
 OHNE_ISOLATION=97
 RAUM=(unshare --user --map-root-user --net --pid --fork --kill-child --mount-proc)
@@ -16,13 +18,19 @@ aufruf() { echo "Aufruf: werkzeug/isoliert.sh [--zeit SEKUNDEN] -- befehl [argum
 
 # Innen: dieses Skript ist PID 1 des neuen Namensraums. Sein Ende beendet alles darin.
 if [[ ${1:-} == --innen ]]; then
-  zeit=$2; shift 2
+  zeit=$2; uid=$3; gid=$4; shift 4
+  als_aufrufer=(unshare --user "--map-user=$uid" "--map-group=$gid" --)
   [[ $$ == 1 ]] || ohne "kein eigener PID-Namensraum"
   ip link set lo up || ohne "loopback nicht einschaltbar"
   oben=$(ip -o link show up) || ohne "Schnittstellen nicht lesbar"
   [[ $(grep -c . <<<"$oben") == 1 && $oben == *LOOPBACK* ]] || ohne "mehr als loopback aktiv"
+  [[ $("${als_aufrufer[@]}" id -u) == "$uid" ]] || ohne "Rückkehr zur Aufrufer-UID nicht möglich"
+  if [[ $uid != 0 ]]; then
+    faehig=$("${als_aufrufer[@]}" grep -cE '^Cap(Prm|Eff|Amb):[[:space:]]*0+$' /proc/self/status)
+    [[ $faehig == 3 ]] || ohne "Befehl behielte Fähigkeiten"
+  fi
   # Hintergrundbefehle einer Shell ignorieren INT/QUIT; env stellt die Vorgabe wieder her.
-  env --default-signal=INT,QUIT -- "$@" <&0 &
+  "${als_aufrufer[@]}" env --default-signal=INT,QUIT -- "$@" <&0 &
   befehl=$!
   sleep "$zeit" &
   uhr=$!
@@ -40,8 +48,10 @@ if [[ ${1:-} == --zeit ]]; then zeit=${2:-}; shift 2 || aufruf; fi
 [[ $zeit =~ ^[1-9][0-9]*$ && ${1:-} == -- && $# -ge 2 ]] || aufruf
 shift
 
-for w in unshare setpriv ip env; do command -v "$w" >/dev/null 2>&1 || ohne "$w fehlt"; done
-"${RAUM[@]}" -- ip link set lo up >/dev/null 2>&1 || ohne "unprivilegierte Namensräume fehlen"
+for w in unshare setpriv ip env id grep; do command -v "$w" >/dev/null 2>&1 || ohne "$w fehlt"; done
+uid=$(id -u) && gid=$(id -g) || ohne "eigene UID unbekannt"
+"${RAUM[@]}" -- unshare --user "--map-user=$uid" "--map-group=$gid" -- true >/dev/null 2>&1 \
+  || ohne "unprivilegierte (verschachtelte) Namensräume fehlen"
 
 selbst=$(readlink -f -- "${BASH_SOURCE[0]}") || ohne "eigener Pfad unbekannt"
 kind=
@@ -51,7 +61,7 @@ trap 'abbruch 130' INT
 trap 'abbruch 143' TERM
 # unshare ignoriert INT/TERM, solange es wartet: Beenden deshalb mit KILL; --kill-child räumt den Namensraum ab.
 # pdeathsig: Stirbt dieses Skript selbst (auch mit SIGKILL), stirbt unshare mit.
-setpriv --pdeathsig KILL -- "${RAUM[@]}" -- "$BASH" "$selbst" --innen "$zeit" "$@" <&0 &
+setpriv --pdeathsig KILL -- "${RAUM[@]}" -- "$BASH" "$selbst" --innen "$zeit" "$uid" "$gid" "$@" <&0 &
 kind=$!
 wait "$kind"
 exit $?

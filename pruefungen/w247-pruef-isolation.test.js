@@ -7,7 +7,7 @@
 import { describe, it, expect } from "vitest";
 import { spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -193,6 +193,25 @@ describe.skipIf(!RAEUME)("C1. isoliert.sh im echten Namensraum", { timeout: 60_0
     expect(r.rechner).toBe("ECONNREFUSED");
     expect(r.geraete.filter((g) => g !== "lo" && !/^(tunl|sit|ip6tnl|gre|gretap|erspan|ip_vti|ip6_vti|ip6gre)\d/.test(g))).toEqual([]);
   });
+  it("Befehl läuft als Aufrufer ohne Fähigkeiten: 0500 bleibt gesperrt, das Netz nicht änderbar", async () => {
+    const d = mkdtempSync(path.join(tmpdir(), "w247-rechte-"));
+    writeFileSync(path.join(d, "datei"), "alt", { mode: 0o500 });
+    mkdirSync(path.join(d, "ordner"), { mode: 0o500 });
+    const probe = `
+      const fs = require("node:fs"), { spawnSync } = require("node:child_process");
+      const versuch = (f) => { try { f(); return "OFFEN"; } catch (e) { return e.code; } };
+      console.log(JSON.stringify({ uid: process.getuid(), gid: process.getgid(),
+        caps: fs.readFileSync("/proc/self/status","utf8").match(/^Cap(Prm|Eff|Amb):.*$/gm).map((z) => BigInt("0x" + z.split(/\\s+/)[1]).toString()),
+        datei: versuch(() => fs.writeFileSync(process.argv[1] + "/datei", "neu")),
+        ordner: versuch(() => fs.writeFileSync(process.argv[1] + "/ordner/neu", "x")),
+        netz: spawnSync("ip", ["link", "set", "lo", "down"]).status === 0 ? "GEÄNDERT" : "gesperrt" }));`;
+    const e = await lauf(["--", process.execPath, "-e", probe, d]).ende;
+    rmSync(d, { recursive: true, force: true });
+    expect(e.code, e.fehler).toBe(0);
+    const r = JSON.parse(e.aus);
+    expect([r.uid, r.gid]).toEqual([process.getuid?.(), process.getgid?.()]);
+    if (r.uid !== 0) expect(r).toMatchObject({ caps: ["0", "0", "0"], datei: "EACCES", ordner: "EACCES", netz: "gesperrt" });
+  });
   it("server.mjs ohne Variable bindet 0.0.0.0 (Vorgabe, nur im eigenen Netzraum geprüft)", async () => {
     const daten = mkdtempSync(path.join(tmpdir(), "w247-vorgabe-"));
     const skript = `unset CENTRIC_LAUSCHADRESSE; PORT=3999 "$0" server.mjs >/dev/null 2>&1 &
@@ -210,7 +229,7 @@ describe.skipIf(!LINUX)("C2. isoliert.sh ohne Isolation (fail-closed)", { timeou
   /** PATH mit nachgestelltem bzw. fehlendem unshare; der Befehl legt eine Spur an, die es nicht geben darf. */
   async function ohneRaum(unshare) {
     const d = mkdtempSync(path.join(tmpdir(), "w247-pfad-"));
-    for (const w of ["bash", "setpriv", "ip", "env", "readlink", "grep", "sleep", "touch"]) {
+    for (const w of ["bash", "setpriv", "ip", "env", "id", "readlink", "grep", "sleep", "touch"]) {
       const ziel = spawnSync("sh", ["-c", `command -v ${w}`], { encoding: "utf8" }).stdout.trim();
       symlinkSync(ziel || `/fehlt/${w}`, path.join(d, w));
     }
