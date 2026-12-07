@@ -28,9 +28,13 @@ export const DUNKEL_UMGEBUNG_VAR = "CENTRIC_E2E_DUNKEL";
 export const DUNKEL_PROJEKT = "1024x768";
 /** Der einzige geöffnete Schalter. */
 /* W73: dazu der Regeleditor der Zuschläge (S6) und die Planwirkung der Schichtmodelle mit Stichtag (P6 (3), Nachweis des
-   Wirkungsbeginns) — wie W69 nur in diesem Kindprozess. */
+   Wirkungsbeginns) — wie W69 nur in diesem Kindprozess.
+   W235: Seit W71 P6 (1) schreibt der Server nur Betriebe fest, die CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE nennt (fail-closed);
+   die Probe P6 (3) braucht daher genau ihre zwei Betriebe (W73-Raum und Gegenprobe im gelesenen Raum), Stichtag wie global. */
+export const DUNKEL_WIRKUNG_BETRIEBE = "e2e-dunkel-w73/m-w73=2027-01-01 e2e-dunkel/m-a=2027-01-01";
 export const DUNKEL_SCHALTER = Object.freeze({ CENTRIC_LOHN_FREIGABE_PERSON: "true", CENTRIC_LOHNARTEN_EDITOR: "true",
-  CENTRIC_SCHICHTMODELL_WIRKUNG: "true", CENTRIC_SCHICHTMODELL_WIRKUNG_AB: "2027-01-01" });
+  CENTRIC_SCHICHTMODELL_WIRKUNG: "true", CENTRIC_SCHICHTMODELL_WIRKUNG_AB: "2027-01-01",
+  CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE: DUNKEL_WIRKUNG_BETRIEBE });
 
 /** Die Umgebung im Testprozess (null: nicht gestartet, z. B. Staging-Gate mit fremdem Container oder Echtserver-Modus). */
 export function dunkelUmgebung(env = process.env) {

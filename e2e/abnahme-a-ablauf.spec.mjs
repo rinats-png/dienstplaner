@@ -140,18 +140,21 @@ test.describe.serial("Abnahme Strang A: Betrieb → Personal → Plan → Freiga
     await geheZu(page, "Mein Plan");
     const t = await seitenText(page);
     expect(t).toMatch(/entwurf/i);          // Rubrik in Großbuchstaben (CSS), daher ohne Groß-/Kleinschreibung
-    /* W60 (Review Opus): die Woche mit TAG — dort steht der Entwurfsdienst; die Karte zeigt „frei“, nicht den Dienst.
-       Gegenprobe mit demselben Weg nach der Freigabe in Schritt 4 (dieselbe Karte zeigt dann den Dienst). */
+    /* W60 (Review Opus): die Woche mit TAG — dort steht der Entwurfsdienst; die Karte zeigt nicht den Dienst, sondern seit
+       W160 B2 „noch nicht veröffentlicht“ (vorher „frei“). Gegenprobe mit demselben Weg nach der Freigabe in Schritt 4
+       (dieselbe Karte zeigt dann den Dienst). */
     const karte = await wocheVonTag(page);
-    await expect(karte).toContainText("frei");
+    await expect(karte).toContainText("noch nicht veröffentlicht");
     await expect(karte).not.toContainText(DIENST);
     expect(await seitenText(page)).not.toContain(DIENST);
     /* W60: Vorgabe ist seit W3 die Woche (docs/kennzahlen/design.json Nr. 44: „Woche“ ist Vorgabe wie Referenz, „Liste“ und
-       „Monat“ wählbar). Die sechs Wochen ab heute (TAG liegt darin) zeigt die Liste — dort prüfen. */
+       „Monat“ wählbar). Die sechs Wochen ab heute (TAG liegt darin) zeigt die Liste — dort prüfen. Seit W160 nennt die Liste
+       Entwurfstage „noch nicht veröffentlicht“ statt „Keine Dienste in den nächsten sechs Wochen“ (src/ansichten/mobil.jsx). */
     await page.getByRole("tab", { name: "Liste", exact: true }).click();
     await expect(page.getByRole("tab", { name: "Liste", exact: true })).toHaveAttribute("aria-selected", "true");
     const liste = await seitenText(page);
-    expect(liste).toContain("Keine Dienste in den nächsten sechs Wochen");
+    expect(liste).toMatch(/noch nicht veröffentlicht/);
+    expect(liste).not.toContain("Keine Dienste in den nächsten sechs Wochen");
     expect(liste).not.toContain(DIENST);
   });
 
