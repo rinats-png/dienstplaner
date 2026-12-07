@@ -13,6 +13,7 @@
      - Wiederherstellung durch einen Menschen: /einrichten/bindung mit
        `abweichend: true`.
    ========================================================================== */
+// zeit-ok: Der Server stempelt Verlauf, Codes und Sitzungen mit der echten Uhr; geprüft wird die Reihenfolge dieser Zeitpunkte, kein Kalendertag.
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";

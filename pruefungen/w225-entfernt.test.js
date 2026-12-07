@@ -13,6 +13,7 @@
    Dazu: Sicherungsschlüssel folgen ihrer Kennung (keine Entwertung nach Verschieben), Wettlauf beim Anmelden
    (`bindungSeit` = Lesezeitpunkt des Bestands), Mitgliedschaft zählt ab `eingeladenAm`.
    ========================================================================== */
+// zeit-ok: Der Server stempelt Verlauf, Codes und Sitzungen mit der echten Uhr; geprüft wird die Reihenfolge dieser Zeitpunkte, kein Kalendertag.
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
 import { aufbauen, hash } from "./hilfen/szenario.mjs";
 
