@@ -18,6 +18,8 @@ import { MARKE, datenrettungFreigeben, DATENRETTUNG_GRUND, DATENRETTUNG_WIRKUNG 
 import { betriebstag } from "../lib/betriebszeit.mjs";
 import { ROLLEN_VERGEBBAR, rolleVergebbar } from "../lib/rechte.mjs";
 import { betriebFuerNeuenCode, bindungsVorschau } from "../lib/erstbefuellung.mjs";
+import { aktivePerson } from "../lib/personengueltig.mjs";
+import { heuteBerlin } from "../lib/zeiterfassung.mjs";
 import { raumLage, ersteinrichtungVermerken, neueZugaengeErlaubt, KUNDENRAUM_TEXT } from "../lib/kundenraumschutz.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { erstleitungAusstellen, erstleitungVermerk, erstleitungEingerichtet, erstleitungRegimeVermerken }
@@ -597,10 +599,35 @@ export default async (req) => {
       /* W225: Zeigt die Position auf einen anderen Betrieb als den genannten (Demoraum: Zugänge vertauscht), bindet nur
          eine ausdrückliche Bestätigung `abweichend: true` — dann an die genannte Kennung UND ihre Stelle. Die Kennung
          muss im Raum genau einmal vorkommen. Nichts wird geraten: Ohne die Bestätigung bleibt es bei der Absage. */
-      let ziel = m && m.id === z.mandantId ? { index: i, m } : null;
-      if (!ziel && z.abweichend === true && typeof z.mandantId === "string" && z.mandantId) {
-        const stellen = (bestandB.mandanten || []).map((x, j) => (x && x.id === z.mandantId ? j : -1)).filter((j) => j >= 0);
-        if (stellen.length === 1) ziel = { index: stellen[0], m: bestandB.mandanten[stellen[0]] };
+      /* Die genannte Kennung muss im Raum genau einmal vorkommen — auch ohne Umbindung (doppelte Kennung: nichts). */
+      const stellen = typeof z.mandantId === "string" && z.mandantId
+        ? (bestandB.mandanten || []).map((x, j) => (x && x.id === z.mandantId ? j : -1)).filter((j) => j >= 0) : [];
+      if (stellen.length !== 1) {
+        ergebnis.push({ kennung: z.kennung, gebunden: false, grund: "Kennung im Raum nicht eindeutig" });
+        continue;
+      }
+      let ziel = m && stellen[0] === i ? { index: i, m } : null;
+      if (!ziel && z.abweichend === true) {
+        /* W225-Auflage 2: Eine Umbindung ist fachlich ein neuer Zugang zu diesem Betrieb. Dieselben Schranken wie beim
+           Anlegen (Kundenraumschutz, SI-P6) und: Rolle vergebbar, eine genannte Person im Zielbetrieb aktiv und mit
+           derselben Rolle. Nicht prüfbar: nichts. */
+        const zm = bestandB.mandanten[stellen[0]];
+        let lage = null;
+        try { lage = await raumLage(s0, raumB); } catch { lage = null; }
+        let grundU = null;
+        if (!lage) grundU = "Raum nicht prüfbar";
+        else if (!neueZugaengeErlaubt(lage, kk.demo === true)) grundU = "Kundenraum: neue Zugänge gesperrt";
+        else if (!rolleVergebbar(kk.rolle)) grundU = "Rolle nicht vergebbar";
+        else if (kk.person !== null && kk.person !== undefined && kk.person !== "") {
+          const p = aktivePerson(zm, kk.person, heuteBerlin());
+          if (!p) grundU = "Person im Zielbetrieb nicht aktiv";
+          else if ((p.rolle ?? "mitarbeiter") !== kk.rolle) grundU = "Rolle der Person im Zielbetrieb weicht ab";
+        }
+        if (grundU) {
+          ergebnis.push({ kennung: z.kennung, gebunden: false, grund: grundU });
+          continue;
+        }
+        ziel = { index: stellen[0], m: zm };
       }
       if (!ziel) {
         ergebnis.push({ kennung: z.kennung, gebunden: false, grund: "Position zeigt nicht auf diesen Betrieb" });
@@ -612,6 +639,9 @@ export default async (req) => {
         return { ...b, mandantId: zielM.id, betrieb: zielI, gebunden: new Date().toISOString(), gebundenDurch: wer.name,
           ...(umgebunden ? { umgebundenVon: i } : {}) }; });
       ergebnis.push({ kennung: z.kennung, gebunden: true, mandantId: zielM.id, ...(umgebunden ? { betrieb: zielI, umgebundenVon: i } : {}) });
+      /* Alte und neue Stelle ins Protokoll — nur Kennungen, keine Namen. */
+      if (umgebunden) await protokoll("einrichten", k, "erfolg",
+        `Umbindung ${raumB} · Zugang …${String(z.kennung).slice(-8)} · Stelle ${i} → ${zielI} (${zielM.id}) durch ${verwalterKennung(wer)}`);
     }
     await protokoll("einrichten", k, "erfolg",
       `Bindung ${raumB}: ${ergebnis.filter((x) => x.gebunden).length} von ${ergebnis.length} durch ${verwalterKennung(wer)}`);
