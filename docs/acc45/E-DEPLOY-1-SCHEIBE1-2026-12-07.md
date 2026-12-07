@@ -60,3 +60,64 @@ Weiter offen:
 - Installationsskript.
 - Sperrlisten zusammenführen.
 - Die erste Auslieferung hat keinen Verlauf. Deshalb findet dabei kein Abgleich mit dem laufenden Bild statt; ein Startvermerk bei der Installation fehlt noch.
+
+## Scheibe 3 (Nachprüfung 225b5d22, „produktiv nein“): Konten, Betriebsverzeichnis, Quittieren, Eingang, Installation
+
+Weiterhin **nicht installiert, nicht produktiv**. Kein ssh, kein sudo, keine Schlüssel außerhalb der Tests.
+
+### 1. Kontoprüfung (Start des Tors und Installation)
+`tor.conf`: `AGENT_KONTO`, `SICHERUNG_BENUTZER` (Betriebskonto, admin), `DIENST_UID` (1000), `KONTEN_PASSWD`/`KONTEN_GROUP`
+(Vorgabe `/etc/passwd`, `/etc/group`; root-eigen geprüft). Bei jedem Aufruf fail-closed (`FEHLER konten`): Agent existiert genau
+einmal, ist nicht root und nicht das Betriebskonto, uid ≠ 0, ≠ Dienst-uid, ≠ uid des Betriebskontos, eindeutige uid, Primärgruppe ≠ 0,
+in keiner der Gruppen root, sudo, wheel, admin, adm, docker, lxd, disk, shadow, Betriebskonto, und nicht in der Gruppe des
+Betriebsverzeichnisses. `installieren.sh` prüft dasselbe über `getent`/`id`. Hinweis: admin in `docker` ist root-gleich; die
+tragende Grenze ist Agent ≠ admin.
+
+### 2. Betriebsverzeichnis root-eigen, Gruppe admin — je Skript vorher/nachher
+Zielrechte: `VERZ` root:admin 0750; Einträge root:admin ohne Schreibrecht für Gruppe/andere; `.env` 0640; `compose.override.yml`
+0640/0644; einzig `betrieb-protokoll.log` root:admin 0660 (reguläre Datei, ein Link — sonst `FEHLER verz`); `data/`, `zustand/` uid 1000.
+
+| Skript | vorher (VERZ admin-eigen) | nachher (VERZ root:admin 0750) | Lösung |
+|---|---|---|---|
+| Sicherung `sicherung-ausser-haus.sh` (Cron admin 02:30) | liest `.env` (admin 600) für den Pfeffer, liest `data/`, schreibt tar.gpg/restic | `gemeinsam.sh` verlangt Eigentum + 0600 der Pfeffer-Datei ⇒ mit root-eigener `.env` bräche sie | Pfeffer in `~admin/.config/centric-sicherung/pfeffer.env` (admin 0600, nur `CENTRIC_PFEFFER`); `CENTRIC_ENV_DATEI` zeigt darauf; `data/` über Gruppen-Durchgang lesbar. **Eine** Konfiguration bleibt (`~admin/.config/centric-sicherung/env`), Cron bleibt bei admin. |
+| Sicherung im Schalter (vps-deploy.sh, als root) | root rief Sicherung/Probe mit admins Konfiguration auf, `sed -i` darauf | root folgte Pfaden in admins Heim | `CENTRIC_SICHERUNG_BENUTZER=admin`: Sicherung, Probe, Vorprüfung und Umstellung `CENTRIC_PROD_IMAGE` laufen per `runuser -u admin -- env -i …` (Tests + Mutant in `w226-autonomes-deploy.test.js`). Tor liest die Konfiguration nie. |
+| Rückwegsätze `*.vor-*.tar.gpg` / `RUECKWEG_VERZ`-Aufräumen | admin räumte auf | Sätze root-eigen, admin kann nicht löschen | `RUECKWEG_*` in der Sicherungskonfiguration aus; Aufräumen durch den Betreiber per sudo (Folgescheibe: Tor-Aktion). Lesen der tar.gpg für die Probe unverändert (admin-eigene Archive). |
+| Wiederherstellungsprobe (monatlich, admin) | liest Archiv + Konfiguration | unverändert | — |
+| `abschalten.sh` (**Notweg**) | admin: `docker compose stop`, Protokoll | compose liest `compose.yml` (0644), Override/.env über Gruppe (0640) ⇒ geht; Protokoll über `betrieb-protokoll.log` 0660 ⇒ geht; Rückfall `docker stop` bleibt | Gruppenrechte + eine gruppenschreibbare Protokolldatei. Notweg ohne Tor und ohne sudo. |
+| `ruecksprung.sh` | admin schreibt `.env`, `compose up` | `.env` root-eigen ⇒ als admin nicht mehr | nur Betreiber per `sudo` (Notweg); danach `tor.sh quittieren`. Regulär: `tor.sh rueckweg`. |
+| `deploy.sh` | admin schreibt `.env`, `.deploy.lock`, `deploy-sicherungen/` | als admin nicht mehr | nur Betreiber per `sudo` (durch das Tor abgelöst); danach `tor.sh quittieren`. |
+| `inventur.sh`, `inventur-lesen.sh`, `inventur-konsole.sh`, `inventur-install.sh` | lesen Schlüsselnamen aus `.env`, `stat` | Lesen über Gruppe (0640) ⇒ geht | — |
+| `inventur-sammler.sh` (Timer als root) | wechselt auf den Eigentümer von VERZ; root ⇒ Abbruch 5 | bräche (Eigentümer root) | gehört VERZ root, wechselt der Sammler auf die **Gruppe** (admin), nie root; Prüfsumme in `VPS-ZUGANG-EINRICHTUNG.md` nachgezogen. |
+| `auslastung-messen.sh` | `du` auf `data/`, `zustand/` | Durchgang über Gruppe ⇒ geht (optional `sudo -n` wie bisher) | — |
+
+### 3. Quittierverfahren (stehender `laufend`-Vermerk oder Bildabweichung)
+Nur der Betreiber als root; `quittieren` steht **nicht** in der sudo-Regel des Agenten (Test).
+1. `sudo /opt/centric-tor/tor.sh status` → `unterbrochen=ja` oder `FEHLER stand`.
+2. Lage klären: `docker inspect centric-dp-web`, `/var/lib/centric-tor/laufend`, `/var/lib/centric-tor/logs/`. Den Dienst bewusst in
+   den gewollten Zustand bringen (laufen lassen, `abschalten.sh`, oder Notweg `sudo ruecksprung.sh`).
+3. `sudo /opt/centric-tor/tor.sh quittieren` vermerkt den **tatsächlich laufenden** Stand als `quittiert 0 C Q B ZEIT` (Labels des
+   Tors; Fremdbild ⇒ Nullen, `torbild=nein`) und legt den Vermerk nach `logs/<ZEIT>-laufend-quittiert`. Nichts zu quittieren ⇒
+   `ABGELEHNT nichts-zu-quittieren`; kein Dienst ⇒ `ABGELEHNT kein-dienst`.
+4. Danach gelten Abgleich, Auslieferung und Rückweg wieder. **Rückweg nie dauerhaft gesperrt:** nach `quittiert` ist ein Rückweg
+   erlaubt; Ziel ist die nächste frühere Zeile mit anderem Bild (Fremdbilder ausgenommen). `abschalten.sh` bleibt jederzeit ohne Tor nutzbar.
+
+### 4. Eingang und Signierwerkzeug
+Eingang gehört genau dem Agenten (uid aus der Kontodatenbank), 0700, kein Verweis, Vorfahren vertraut — sonst `FEHLER eingang`.
+`freigabe-signieren.sh <repo> <manifest> <schlüssel> <zweig>`: nur `main` oder `integration/release-v4`; der Commit muss Vorfahr von
+`refs/remotes/origin/<zweig>` im eigenen Klon sein (`git merge-base --is-ancestor`, vorher `git fetch`), sonst keine Signatur.
+
+### 5. `tor/installieren.sh` — Entwurf, nicht ausgeführt
+`trocken` (Vorgabe, nur lesen, alle Prüfungen, Plan), `ausfuehren` (nur root; Journal `/var/lib/centric-tor-rueckbau` mit Eigentümer,
+Rechten, Dateiinhalten und crontab **vor** jeder Änderung; Fehler oder gescheiterte Selbstprüfung ⇒ sofortiger Rückbau, Exit 4),
+`rueckbau-trocken`/`rueckbau` (aus dem Journal; Zustand des Tors wird beiseitegelegt, nie gelöscht; unvollständig ⇒ Exit 8).
+sudo-Regel nur nach `visudo -c`. Getestet nur Trockenlauf und Verweigerungen; Ausführung erst nach Opus-Review in der Betreibersitzung.
+
+### Tests
+`edeploy1-freigabetor.test.js` 187, `w226-autonomes-deploy.test.js` 107, Inventur 99 (inkl. Prüfsummen-Pin) — grün, `--maxWorkers=1`.
+Je Punkt Angriffe und Mutationsbelege (Gruppen-/uid-Prüfung, Protokoll-Linkzählung, Quittungsformat und -regel, Eingangsrechte,
+Vorfahrprüfung, Kontowechsel im Schalter).
+
+### Offen
+- Opus-Review der Scheibe 3; Installation nur nach Freigabe, Sicherung vorher, in der Betreibersitzung.
+- Rückwegsätze aufräumen als Tor-Aktion (statt Betreiber-sudo); `compose.override.yml`-Rechte nach dem Schreiben durch den Schalter festlegen.
+- `installieren.sh` kopiert `deploy/sicherung/` nach `/opt/centric-tor/sicherung` und biegt die Cron-Pfade darauf um; vor Ausführung mit der realen crontab abgleichen.

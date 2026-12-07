@@ -8,7 +8,7 @@
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { spawnSync, execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, existsSync, cpSync, chmodSync, symlinkSync, readdirSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, existsSync, cpSync, chmodSync, symlinkSync, readdirSync, statSync, linkSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -73,12 +73,20 @@ exit "$c"
 `);
 
 const schalterPfad = () => path.join(tor, "schalter/vps-deploy.sh");
+/* Kontodatenbank des Tests: Agent = ausführender Prozess (besitzt den Eingang), Betriebskonto admin, Dienst-uid 4242. */
+const UID = process.getuid?.() ?? 0;
+function konten({ agentUid = UID, agentGid = 2001, gruppen = "" } = {}) {
+  schreibe(path.join(t, "konten/passwd"), `root:x:0:0::/root:/bin/bash\nagent:x:${agentUid}:${agentGid}::/home/agent:/bin/sh\nadmin:x:4243:4243::/home/admin:/bin/bash\n`);
+  schreibe(path.join(t, "konten/group"), `root:x:0:\nagent:x:2001:\nadmin:x:4243:\ndocker:x:999:${gruppen.includes("docker") ? "agent" : ""}\nsudo:x:27:${gruppen.includes("sudo") ? "agent" : ""}\ninventur:x:3001:${gruppen.includes("inventur") ? "agent" : ""}\n`);
+}
 function konfig(extra = {}) {
   const k = {
     DOCKER: path.join(stub, "docker"), SSH_KEYGEN, SCHALTER: schalterPfad(),
     EINGANG: eingang, ZUSTAND: zustand, VERZ: path.join(t, "app"), SICHERUNG_VERZ: path.join(t, "sich"),
     SICHERUNG_KONFIG: path.join(t, "sich/env"), FREIGABEN: path.join(t, "app/FREIGEGEBENE-IMAGES.md"),
-    ANWENDUNG_URL: "https://app.example.test", KONTAKT_MAIL: "info@example.test", PRUEFER: "ssh", SCHLUESSELART: "ssh-ed25519", ...extra,
+    ANWENDUNG_URL: "https://app.example.test", KONTAKT_MAIL: "info@example.test", PRUEFER: "ssh", SCHLUESSELART: "ssh-ed25519",
+    AGENT_KONTO: "agent", SICHERUNG_BENUTZER: "admin", DIENST_UID: "4242",
+    KONTEN_PASSWD: path.join(t, "konten/passwd"), KONTEN_GROUP: path.join(t, "konten/group"), ...extra,
   };
   schreibe(path.join(tor, "tor.conf"), Object.entries(k).filter(([, w]) => w !== null).map(([a, w]) => `${a}=${w}\n`).join(""));
 }
@@ -151,7 +159,8 @@ beforeEach(() => {
   for (const d of [tor, path.join(tor, "lib"), path.join(tor, "pruefung")]) chmodSync(d, 0o755);
   chmodSync(path.join(tor, "tor.sh"), 0o755);
   rmSync(path.join(tor, "tor.conf.beispiel")); rmSync(path.join(tor, "sudoers.beispiel"));
-  mkdirSync(eingang, { mode: 0o755 }); mkdirSync(zustand, { mode: 0o700 }); mkdirSync(stub);
+  mkdirSync(eingang, { mode: 0o700 });
+  konten(); mkdirSync(zustand, { mode: 0o700 }); mkdirSync(stub);
   schreibe(path.join(stub, "docker"), DOCKER.replace("@STUB@", stub), 0o755);
   schreibe(schalterPfad(), SCHALTER.replace("@STUB@", stub), 0o755);
   const app = path.join(t, "app");
@@ -599,8 +608,7 @@ describe.skipIf(!LINUX)("Befund 1: Rückweg auf den vor der letzten Auslieferung
   });
   it("Mutant (letzte „ausgeliefert“-Zeile statt vorletzter Zeile) führt auf B", () => {
     ablauf();
-    mutiere("tor.sh", 'ziel="${VERLAUF_ZEILEN[-2]}"',
-      'ziel="$(printf \'%s\\n\' "${VERLAUF_ZEILEN[@]:0:${#VERLAUF_ZEILEN[@]}-1}" | grep \'^ausgeliefert\' | tail -n 1)"');
+    mutiere("tor.sh", '[[ "$b" != "$jetzt" ]] && {', '[[ "$b" != "$jetzt" && "${VERLAUF_ZEILEN[i]}" == ausgeliefert\\ * ]] && {');
     expect(lauf("rueckweg").aus).toContain(`OK zurueck commit=${C2}`);
   });
 });
@@ -684,13 +692,16 @@ describe.skipIf(!LINUX)("Befund 3: Signierwerkzeug rechnet git archive selbst na
     schreibe(path.join(repo, "server.mjs"), "// echt\n");
     g("add", "."); g("commit", "-q", "-m", "x");
     commit = g("rev-parse", "HEAD").trim();
+    g("update-ref", "refs/remotes/origin/main", commit);
     summe = sha(execFileSync("git", ["-C", repo, "archive", "--format=tar", commit]));
+    gitT = g;
   });
-  const signieren = (m) => {
+  let gitT;
+  const signieren = (m, zweig = "main") => {
     const f = path.join(t, "betreiber.manifest");
     writeFileSync(f, m);
     rmSync(f + ".sig", { force: true });
-    const r = spawnSync(WZ(), [repo, f, schluessel("betreiber")], { encoding: "utf8", timeout: 30_000 });
+    const r = spawnSync(WZ(), [repo, f, schluessel("betreiber"), zweig], { encoding: "utf8", timeout: 30_000 });
     return { code: r.status, aus: r.stdout + r.stderr, sig: existsSync(f + ".sig"), f };
   };
   const m = (q) => `CENTRIC-SAMMELFREIGABE 1\nnummer=1\ncommit=${commit}\nquelle-sha256=${q}\nbild-id=sha256:${"b".repeat(64)}\nausgestellt=${iso(0)}\ngueltig-bis=${iso(3600)}\npakete=W1\n`;
@@ -709,6 +720,31 @@ describe.skipIf(!LINUX)("Befund 3: Signierwerkzeug rechnet git archive selbst na
     const r = signieren(text());
     expect(r.code).toBe(code);
     expect(r.sig).toBe(false);
+  });
+  /* Scheibe 3, Befund 4: Commit muss auf einem geschützten Zweig liegen. */
+  const seitenzweig = () => {
+    gitT("checkout", "-q", "-b", "seite");
+    schreibe(path.join(repo, "server.mjs"), "// boese\n");
+    gitT("commit", "-q", "-am", "y");
+    const c = gitT("rev-parse", "HEAD").trim();
+    return [c, sha(execFileSync("git", ["-C", repo, "archive", "--format=tar", c]))];
+  };
+  it("Commit nicht auf dem geschützten Zweig (Seitenzweig) ⇒ keine Signatur", () => {
+    const [c, q] = seitenzweig();
+    const r = signieren(m(q).replace(commit, c));
+    expect(r.code).toBe(3);
+    expect(r.aus).toContain("nicht auf main");
+    expect(r.sig).toBe(false);
+  });
+  it.each([["ungeschützter Zweig", "seite", 2], ["geschützter Zweig ohne Stand im Klon", "integration/release-v4", 3]])("%s ⇒ keine Signatur", (_n, z, code) => {
+    const r = signieren(m(summe), z);
+    expect(r.code).toBe(code);
+    expect(r.sig).toBe(false);
+  });
+  it("Mutant ohne Vorfahrprüfung signiert den Seitenzweig", () => {
+    const [c, q] = seitenzweig();
+    mutiere("werkzeug/freigabe-signieren.sh", 'git -C "$REPO" merge-base --is-ancestor "$COMMIT" "$ZREF" 2>/dev/null ||', "true ||");
+    expect(signieren(m(q).replace(commit, c)).sig).toBe(true);
   });
   it("Mutant ohne Vergleich signiert eine falsche Prüfsumme", () => {
     mutiere("werkzeug/freigabe-signieren.sh", '[[ "$IST" =~ ^[0-9a-f]{64}$ && "$IST" == "$QUELLE" ]] ||', "true ||");
@@ -861,5 +897,231 @@ describe.skipIf(!LINUX)("Befund 6: rekursive Eigentumsprüfung, Eingaben ohne Ve
     expect(lauf("ausliefern").aus).toBe("TOR ausliefern UNGUELTIG eingang\n");
     mutiere("lib/einlesen.py", "f = os.open(name, os.O_RDONLY | os.O_NOFOLLOW |", "f = os.open(name, os.O_RDONLY |");
     expect(lauf("ausliefern").aus).toContain("OK ausgeliefert");
+  });
+});
+
+/* ==========================================================================
+   Scheibe 3 (Nachprüfung 225b5d22): Konten, Betriebsverzeichnis mit Gruppe, Quittieren, Eingang, Installation.
+   ========================================================================== */
+describe.skipIf(!LINUX)("Scheibe 3, Punkt 1: Agentenkonto ist nicht root, nicht Betrieb, nicht Dienst, in keiner Rechtegruppe", () => {
+  it("gültige Konten ⇒ status OK", () => {
+    expect(lauf("status").aus).toMatch(/^TOR status OK /);
+  });
+  it.each([
+    ["Agent = Betriebskonto", () => konfig({ AGENT_KONTO: "admin" })],
+    ["Agent = root", () => konfig({ AGENT_KONTO: "root" })],
+    ["Agent hat die Dienst-uid", () => konfig({ DIENST_UID: String(UID || 1) })],
+    ["Agent hat uid 0", () => konten({ agentUid: 0 })],
+    ["Agent hat die uid des Betriebskontos", () => konten({ agentUid: 4243 })],
+    ["Agent hat Primärgruppe 0", () => konten({ agentGid: 0 })],
+    ["Agent in docker", () => konten({ gruppen: "docker" })],
+    ["Agent in sudo", () => konten({ gruppen: "sudo" })],
+    ["Agent in der Gruppe des Betriebsverzeichnisses", () => {
+      const vg = statSync(path.join(t, "app")).gid;
+      schreibe(path.join(t, "konten/group"), lies(path.join(t, "konten/group")) + `verzgruppe:x:${vg}:agent\n`);
+    }],
+    ["Agent fehlt in der Kontodatenbank", () => konfig({ AGENT_KONTO: "niemand" })],
+    ["zwei Konten mit der uid des Agenten", () => schreibe(path.join(t, "konten/passwd"), lies(path.join(t, "konten/passwd")) + `zwilling:x:${UID}:5::/:/bin/sh\n`)],
+    ["Kontodatenbank für andere schreibbar", () => chmodSync(path.join(t, "konten/group"), 0o666)],
+  ])("%s ⇒ FEHLER konten, nichts geschieht", (_n, angriff) => {
+    abgenommen(C1); signiere(manifest());
+    angriff();
+    const vorher = schalterAufrufe();
+    const r = lauf("ausliefern");
+    expect(r.code).toBe(4);
+    expect(r.aus).toMatch(/^TOR ausliefern FEHLER (konten|konfiguration)\b/);
+    expect(schalterAufrufe()).toBe(vorher);
+    expect(nummer()).toBe("0");
+  });
+  it.each([
+    ["Gruppenprüfung", '    case "$gname" in root | sudo | wheel | admin | adm | docker | lxd | disk | shadow | "$b") return 1 ;; esac\n', "", () => konten({ gruppen: "docker" })],
+    ["uid-Prüfung", "((au != 0 && au != KONF[DIENST_UID] && au != bu && ag != 0)) || return 1", ":", () => konfig({ DIENST_UID: String(UID || 1) })],
+  ])("Mutant ohne %s lässt den Agenten durch", (_n, alt, neu, angriff) => {
+    angriff();
+    expect(lauf("status").code).toBe(4);
+    mutiere("tor.sh", alt, neu);
+    expect(lauf("status").aus).toMatch(/^TOR status OK /);
+  });
+});
+
+describe.skipIf(!LINUX)("Scheibe 3, Punkt 2: Betriebsverzeichnis root-eigen mit Gruppe; Sicherungskonfiguration beim Betriebskonto", () => {
+  const app = () => path.join(t, "app");
+  it("Gruppenleserechte (0750, .env 0640) und Protokoll 0660 sind zulässig", () => {
+    chmodSync(app(), 0o750);
+    chmodSync(path.join(app(), ".env"), 0o640);
+    schreibe(path.join(app(), "betrieb-protokoll.log"), "", 0o660);
+    expect(lauf("status").aus).toMatch(/^TOR status OK /);
+  });
+  it.each([
+    ["Protokoll für alle schreibbar", () => schreibe(path.join(app(), "betrieb-protokoll.log"), "", 0o666)],
+    ["Protokoll als Verweis", () => symlinkSync(path.join(t, "sich/env"), path.join(app(), "betrieb-protokoll.log"))],
+    ["Protokoll als harter Link", () => { schreibe(path.join(t, "fremd.log"), ""); linkSync(path.join(t, "fremd.log"), path.join(app(), "betrieb-protokoll.log")); }],
+    ["andere Datei gruppenschreibbar", () => chmodSync(path.join(app(), "compose.override.yml"), 0o660)],
+    [".env für die Gruppe schreibbar", () => chmodSync(path.join(app(), ".env"), 0o660)],
+  ])("%s ⇒ FEHLER verz", (_n, angriff) => {
+    angriff();
+    expect(lauf("status").aus).toMatch(/^TOR status FEHLER verz\b/);
+  });
+  it("Mutant ohne Linkzählung des Protokolls nimmt den harten Link an", () => {
+    schreibe(path.join(t, "fremd.log"), "");
+    linkSync(path.join(t, "fremd.log"), path.join(app(), "betrieb-protokoll.log"));
+    mutiere("tor.sh", `"$(stat -c '%u %h' -- "$e")" == "$EUID 1"`, `"$(stat -c '%u' -- "$e")" == "$EUID"`);
+    expect(lauf("status").aus).toMatch(/^TOR status OK /);
+  });
+  it("Sicherungskonfiguration darf dem Betriebskonto gehören; der Schalter erhält das Konto", () => {
+    chmodSync(path.join(t, "sich/env"), 0o600);
+    abgenommen(C1); signiere(manifest());
+    expect(lauf("ausliefern").aus).toContain("OK ausgeliefert");
+    expect(schalterAufrufe()).toContain("CENTRIC_SICHERUNG_BENUTZER=admin");
+  });
+});
+
+describe.skipIf(!LINUX)("Scheibe 3, Punkt 3: Quittieren (nur Betreiber), Rückweg nie dauerhaft gesperrt", () => {
+  it("quittieren steht nicht in der sudo-Regel des Agenten", () => {
+    const regel = lies(path.join(QUELLE_TOR, "sudoers.beispiel")).split("\n").filter((z) => !z.startsWith("#")).join("\n");
+    expect(regel).toMatch(/tor\.sh status/);
+    expect(regel).not.toMatch(/quittieren/);
+  });
+  it("stehender Vermerk: quittieren vermerkt den laufenden Stand, danach gehen Auslieferung und Rückweg", () => {
+    ausliefern(C1, 1);
+    const b1 = lies(path.join(stub, "laeuft"));
+    schreibe(path.join(zustand, "laufend"), "begonnen ausliefern 2 x\n", 0o600);
+    expect(lauf("rueckweg").code).toBe(4);
+    const r = lauf("quittieren");
+    expect(r.aus).toBe(`TOR quittieren OK quittiert bild=${b1} torbild=ja laufend=ja\n`);
+    expect(existsSync(path.join(zustand, "laufend"))).toBe(false);
+    expect(verlauf().split("\n").at(-2)).toMatch(new RegExp(`^quittiert 0 ${C1} [0-9a-f]{64} ${b1} \\d{8}T\\d{6}Z$`));
+    ausliefern(C2, 2);
+    expect(lauf("rueckweg").aus).toContain(`OK zurueck commit=${C1}`);
+  });
+  it("Bildabweichung (Notfall von Hand auf C1 zurück): quittieren, danach Rückweg vom quittierten Stand auf den vorigen", () => {
+    const b1 = ausliefern(C1, 1);
+    ausliefern(C2, 2);
+    abgenommen(C3);
+    schreibe(path.join(stub, "laeuft"), b1); // Betreiber hat von Hand auf C1 zurückgesetzt
+    expect(lauf("rueckweg").code).toBe(4);
+    expect(lauf("quittieren").aus).toContain("OK quittiert");
+    signiere(manifest({ nummer: 3, commit: C3 }));
+    expect(lauf("ausliefern").aus).toContain("OK ausgeliefert");
+    expect(lauf("rueckweg").aus).toContain(`OK zurueck commit=${C1}`);
+  });
+  it("nach einem Rückweg und einer Quittung ist ein weiterer Rückweg möglich (nie dauerhaft gesperrt)", () => {
+    ausliefern(C1, 1);
+    const b2 = ausliefern(C2, 2);
+    expect(lauf("rueckweg").aus).toContain("OK zurueck");
+    expect(lauf("rueckweg").aus).toContain("ABGELEHNT schon-zurueck");
+    schreibe(path.join(stub, "laeuft"), b2);
+    expect(lauf("quittieren").aus).toContain("OK quittiert");
+    expect(lauf("rueckweg").aus).toContain(`OK zurueck commit=${C1}`);
+  });
+  it("Fremdbild ohne Labels wird mit Nullen quittiert und ist kein Rückwegziel", () => {
+    ausliefern(C1, 1);
+    ausliefern(C2, 2);
+    const fremd = "f".repeat(64);
+    schreibe(path.join(stub, "bilder", fremd), `sha256:${fremd}  \n`);
+    schreibe(path.join(stub, "laeuft"), "sha256:" + fremd);
+    expect(lauf("quittieren").aus).toContain("torbild=nein");
+    expect(lauf("rueckweg").aus).toContain(`OK zurueck commit=${C2}`);
+  });
+  it("nichts zu quittieren ⇒ ABGELEHNT; kein Dienst ⇒ ABGELEHNT; Verlauf unverändert", () => {
+    ausliefern(C1, 1);
+    const v = verlauf();
+    expect(lauf("quittieren").aus).toBe("TOR quittieren ABGELEHNT nichts-zu-quittieren\n");
+    rmSync(path.join(stub, "laeuft"));
+    expect(lauf("quittieren").aus).toBe("TOR quittieren ABGELEHNT kein-dienst\n");
+    expect(verlauf()).toBe(v);
+  });
+  it("Mutant ohne quittiert im Verlaufsformat: Verlauf unlesbar, Rückweg dauerhaft gesperrt", () => {
+    ausliefern(C1, 1);
+    ausliefern(C2, 2);
+    schreibe(path.join(zustand, "laufend"), "begonnen x\n", 0o600);
+    mutiere("tor.sh", "|quittiert\\ 0)", ")");
+    lauf("quittieren");
+    expect(lauf("rueckweg").aus).toMatch(/FEHLER verlauf/);
+  });
+  it("Mutant ohne Quittungsregel im Rückweg: nach Quittung gesperrt", () => {
+    ausliefern(C1, 1);
+    const b2 = ausliefern(C2, 2);
+    lauf("rueckweg");
+    schreibe(path.join(stub, "laeuft"), b2);
+    lauf("quittieren");
+    mutiere("tor.sh", ' || "$letzte" == quittiert\\ * ]]', " ]]");
+    expect(lauf("rueckweg").aus).toContain("ABGELEHNT schon-zurueck");
+  });
+});
+
+describe.skipIf(!LINUX)("Scheibe 3, Punkt 4: Eingangsverzeichnis gehört dem Agenten, 0700", () => {
+  it.each([
+    ["0755", () => chmodSync(eingang, 0o755)],
+    ["0770", () => chmodSync(eingang, 0o770)],
+    ["Verweis", () => { const echt = path.join(t, "eingang-echt"); mkdirSync(echt, { mode: 0o700 }); rmSync(eingang, { recursive: true }); symlinkSync(echt, eingang); }],
+    ["fremder Eigentümer (Kontodatenbank: Agent hat andere uid)", () => konten({ agentUid: 31337 })],
+  ])("Eingang %s ⇒ FEHLER eingang", (_n, angriff) => {
+    angriff();
+    expect(lauf("status").aus).toMatch(/^TOR status FEHLER eingang\b/);
+  });
+  it("Mutant ohne Rechteprüfung nimmt einen offenen Eingang an", () => {
+    chmodSync(eingang, 0o777);
+    mutiere("tor.sh", `[[ "$(stat -c '%u %a' -- "$EINGANG")" == "$AGENT_UID 700" ]]`, ":");
+    expect(lauf("status").aus).toMatch(/^TOR status OK /);
+  });
+});
+
+describe.skipIf(!LINUX)("Scheibe 3, Punkt 5: Installationsentwurf nur trocken; Rückbau aus dem Journal", () => {
+  const INST = () => path.join(tor, "installieren.sh");
+  const inst = (...a) => {
+    const r = spawnSync("bash", [INST(), ...a], { encoding: "utf8", timeout: 30_000 });
+    return { code: r.status, aus: r.stdout + r.stderr };
+  };
+  const ich = execFileSync("id", ["-un"], { encoding: "utf8" }).trim();
+  const skPub = () => {
+    const s = (b) => { const l = Buffer.alloc(4); l.writeUInt32BE(b.length); return Buffer.concat([l, b]); };
+    const blob = Buffer.concat([s(Buffer.from("sk-ssh-ed25519@openssh.com")), s(Buffer.alloc(32, 7)), s(Buffer.from("ssh:"))]);
+    const f = path.join(t, "sk.pub");
+    schreibe(f, `sk-ssh-ed25519@openssh.com ${blob.toString("base64")} test\n`);
+    return f;
+  };
+  it("ausfuehren und rueckbau verweigern ohne root", () => {
+    if (UID === 0) return;
+    expect(inst("ausfuehren", "--agent", "x").code).toBe(2);
+    expect(inst("rueckbau").code).toBe(2);
+  });
+  it("trocken: Agent = Betreiber ⇒ Abbruch 3, nichts verändert", () => {
+    const r = inst("trocken", "--agent", ich, "--betreiber", ich, "--verz", path.join(t, "app"), "--schluessel", skPub());
+    expect(r.code).toBe(3);
+    expect(r.aus).toContain("Agent ist root oder Betreiber");
+    expect(r.aus).toContain("nichts verändert");
+    expect(r.aus).not.toContain("PLAN:");
+  });
+  it("trocken: Agent in sudo/adm (wie dieses Konto) ⇒ Abbruch 3", () => {
+    const gruppen = execFileSync("id", ["-Gn"], { encoding: "utf8" }).trim().split(/\s+/);
+    if (!gruppen.some((g) => ["sudo", "adm", "docker", "wheel"].includes(g))) return;
+    const r = inst("trocken", "--agent", ich, "--betreiber", "root", "--verz", path.join(t, "app"), "--schluessel", skPub());
+    expect(r.code).toBe(3);
+  });
+  it("trocken: Software-Schlüssel statt Hardware ⇒ Mangel", () => {
+    const r = inst("trocken", "--agent", ich, "--betreiber", ich, "--verz", path.join(t, "app"), "--schluessel", schluessel("betreiber") + ".pub");
+    expect(r.aus).toContain("kein einzelner sk-ssh-ed25519-Schlüssel");
+  });
+  it("trocken mit gültigen Angaben zeigt den vollständigen Plan und ändert nichts (Mutant: Kontoprüfung entfernt)", () => {
+    // Ein Konto ohne Rechtegruppen gibt es in der Testumgebung nicht sicher: die Kontoprüfung wird für diesen
+    // Plan-Test entfernt; dass sie greift, belegen die Tests oben.
+    mutiere("installieren.sh", "  konten_pruefen; schluessel_pruefen;", "  schluessel_pruefen;");
+    const sk = skPub();
+    const vorher = execFileSync("find", [t, "-printf", "%p %m %s\n"], { encoding: "utf8" });
+    const r = inst("trocken", "--agent", ich, "--betreiber", ich, "--verz", path.join(t, "app"), "--schluessel", sk);
+    expect(r.aus).toContain("TROCKENLAUF — nichts verändert.");
+    for (const w of ["Tor-Dateien", "tor.conf", "Zustand", "Betriebsverzeichnis", "Sicherung bleibt Cron", "sudo-Regel", "Selbstprüfung"]) expect(r.aus).toContain(w);
+    expect(execFileSync("find", [t, "-printf", "%p %m %s\n"], { encoding: "utf8" })).toBe(vorher);
+  });
+  it("rueckbau-trocken ohne Journal ⇒ Abbruch 3", () => {
+    if (existsSync("/var/lib/centric-tor-rueckbau")) return;
+    expect(inst("rueckbau-trocken").code).toBe(3);
+  });
+  it("der Entwurf schreibt das Journal vor jeder Änderung und baut bei Fehlern zurück", () => {
+    const text = lies(path.join(QUELLE_TOR, "installieren.sh"));
+    expect(text).toMatch(/rueckbau_jetzt; exit 4/);
+    expect(text.indexOf("merke \"$VERZ\"")).toBeLessThan(text.indexOf("chown root:\"$BETREIBER\" \"$VERZ\""));
+    expect(text).toContain("visudo -cqf");
   });
 });

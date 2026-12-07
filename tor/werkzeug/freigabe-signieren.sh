@@ -3,11 +3,13 @@
 #  freigabe-signieren.sh — Signierverfahren der Sammelfreigabe (E-DEPLOY-1). Läuft beim Betreiber auf dem
 #  Signiergerät, NIE auf dem Entwicklungsrechner und nie im Tor.
 #
-#    freigabe-signieren.sh <git-repo> <freigabe.manifest> <privater-schlüssel>
+#    freigabe-signieren.sh <git-repo> <freigabe.manifest> <privater-schlüssel> <geschützter-zweig>
 #
 #  Verpflichtend vor dem Signieren (fail-closed, sonst keine Signatur):
 #   1. Manifest hat genau das kanonische Format des Tors.
-#   2. Der Commit liegt im eigenen Klon des Betreibers vor.
+#   2. Der Commit liegt im eigenen Klon des Betreibers vor und ist Vorfahr (oder Spitze) des angegebenen
+#      geschützten Zweigs, wie ihn der Klon von origin kennt (refs/remotes/origin/<zweig>; vorher git fetch).
+#      Geschützt sind nur main und integration/release-v4 (Ruleset: PR-Pflicht, Pflicht-Checks).
 #   3. Die Prüfsumme wird SELBST nachgerechnet: git archive --format=tar <commit> | sha256sum,
 #      und muss gleich quelle-sha256 im Manifest sein. Das Quellarchiv des Agenten muss genau so entstehen.
 #  Dann wird das Manifest angezeigt und mit ssh-keygen -Y sign im Namensraum des Tors signiert
@@ -18,8 +20,9 @@
 set -uo pipefail
 export LC_ALL=C
 
-(($# == 3)) || { echo "Aufruf: $0 <git-repo> <freigabe.manifest> <privater-schlüssel>" >&2; exit 2; }
-REPO="$1" M="$2" K="$3"
+(($# == 4)) || { echo "Aufruf: $0 <git-repo> <freigabe.manifest> <privater-schlüssel> <geschützter-zweig>" >&2; exit 2; }
+REPO="$1" M="$2" K="$3" ZWEIG="$4"
+case "$ZWEIG" in main | integration/release-v4) ;; *) echo "ABGELEHNT: $ZWEIG ist kein geschützter Zweig" >&2; exit 2 ;; esac
 [[ -f "$M" && ! -L "$M" && -f "$K" ]] || { echo "ABGELEHNT: Manifest oder Schlüssel fehlt" >&2; exit 2; }
 (($(stat -c %s -- "$M") <= 1024)) || { echo "ABGELEHNT: Manifest zu groß" >&2; exit 2; }
 
@@ -36,11 +39,16 @@ printf '%s\n' "${z[@]}" | cmp -s - "$M" || { echo "ABGELEHNT: nicht kanonisch" >
 
 [[ "$(git -C "$REPO" rev-parse --verify --quiet "$COMMIT^{commit}" 2>/dev/null)" == "$COMMIT" ]] ||
   { echo "ABGELEHNT: Commit $COMMIT fehlt im eigenen Klon" >&2; exit 3; }
+ZREF="refs/remotes/origin/$ZWEIG"
+git -C "$REPO" rev-parse --verify --quiet "$ZREF^{commit}" >/dev/null 2>&1 ||
+  { echo "ABGELEHNT: $ZREF fehlt im eigenen Klon (git fetch origin)" >&2; exit 3; }
+git -C "$REPO" merge-base --is-ancestor "$COMMIT" "$ZREF" 2>/dev/null ||
+  { echo "ABGELEHNT: $COMMIT ist nicht auf $ZWEIG (kein Vorfahr von $ZREF)" >&2; exit 3; }
 IST="$(git -C "$REPO" archive --format=tar "$COMMIT" | sha256sum | cut -c1-64)" || { echo "ABGELEHNT: git archive scheitert" >&2; exit 3; }
 [[ "$IST" =~ ^[0-9a-f]{64}$ && "$IST" == "$QUELLE" ]] ||
   { echo "ABGELEHNT: Quellarchiv weicht ab (nachgerechnet $IST, Manifest $QUELLE)" >&2; exit 3; }
 
-echo "Prüfsumme selbst nachgerechnet und gleich. Signiert wird genau:"
+echo "Commit liegt auf $ZWEIG; Prüfsumme selbst nachgerechnet und gleich. Signiert wird genau:"
 cat -- "$M"
 rm -f -- "$M.sig"
 ssh-keygen -q -Y sign -f "$K" -n centric-tor-freigabe "$M" || { echo "ABGELEHNT: Signieren scheitert" >&2; exit 4; }

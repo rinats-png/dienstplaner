@@ -11,6 +11,7 @@
 #    abnahme     Stufe A: aktuellen Kandidaten isoliert prüfen (ohne Netz, leere Ablage, Wegwerf-Pfeffer)
 #    ausliefern  Stufe C: signierte Sammelfreigabe prüfen, dann den Schalter (W226) mit genau diesem Bild
 #    rueckweg    Stufe A: auf den unmittelbar vorigen ausgelieferten Stand, höchstens einmal
+#    quittieren  NUR Betreiber als root (nicht in der sudo-Regel): stehenden Laufend-Vermerk oder Bildabweichung quittieren
 #  Alle Eingaben kommen als Dateien mit festem Schema aus EINGANG (dem Agenten schreibbar, daher
 #  nicht vertraut): kandidat.anfrage + quelle.tar, freigabe.manifest + freigabe.manifest.sig.
 #
@@ -58,7 +59,7 @@ ablehnen() { antwort 3 ABGELEHNT "$1" "${@:2}"; }
 unsicher() { antwort 4 FEHLER "$1" "${@:2}"; }
 
 (($# == 1)) || { AKTION="-"; ungueltig aufruf; }
-case "$1" in status | kandidat | abnahme | ausliefern | rueckweg) AKTION="$1" ;; *) ungueltig aufruf ;; esac
+case "$1" in status | kandidat | abnahme | ausliefern | rueckweg | quittieren) AKTION="$1" ;; *) ungueltig aufruf ;; esac
 
 # Eigentum und Rechte: gehört dem ausführenden Benutzer (im Betrieb root), für andere nicht schreibbar,
 # kein symbolischer Verweis.
@@ -109,7 +110,9 @@ while IFS= read -r _z || [[ -n "$_z" ]]; do
   [[ "$_z" =~ ^([A-Z_]+)=(.+)$ ]] || unsicher konfiguration
   _k="${BASH_REMATCH[1]}" _w="${BASH_REMATCH[2]}"
   case "$_k" in
-    DOCKER | SSH_KEYGEN | SCHALTER | EINGANG | ZUSTAND | VERZ | SICHERUNG_VERZ | SICHERUNG_KONFIG | FREIGABEN)
+    AGENT_KONTO | SICHERUNG_BENUTZER) [[ "$_w" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || unsicher konfiguration ;;
+    DIENST_UID) [[ "$_w" =~ ^[1-9][0-9]{0,9}$ ]] || unsicher konfiguration ;;
+    DOCKER | SSH_KEYGEN | SCHALTER | EINGANG | ZUSTAND | VERZ | SICHERUNG_VERZ | SICHERUNG_KONFIG | FREIGABEN | KONTEN_PASSWD | KONTEN_GROUP)
       [[ "$_w" =~ $PFAD_RE && "$_w" != *..* ]] || unsicher konfiguration ;;
     ANWENDUNG_URL) [[ "$_w" =~ ^https://[a-z0-9.-]+$ ]] || unsicher konfiguration ;;
     KONTAKT_MAIL) [[ "$_w" =~ ^[a-z0-9._-]+@[a-z0-9.-]+$ ]] || unsicher konfiguration ;;
@@ -120,7 +123,8 @@ while IFS= read -r _z || [[ -n "$_z" ]]; do
   [[ -z "${KONF[$_k]+x}" ]] || unsicher konfiguration
   KONF[$_k]="$_w"
 done <"$WURZEL/tor.conf"
-for _k in DOCKER SSH_KEYGEN SCHALTER EINGANG ZUSTAND VERZ SICHERUNG_VERZ SICHERUNG_KONFIG FREIGABEN ANWENDUNG_URL KONTAKT_MAIL PRUEFER SCHLUESSELART; do
+for _k in DOCKER SSH_KEYGEN SCHALTER EINGANG ZUSTAND VERZ SICHERUNG_VERZ SICHERUNG_KONFIG FREIGABEN ANWENDUNG_URL KONTAKT_MAIL PRUEFER \
+  SCHLUESSELART AGENT_KONTO SICHERUNG_BENUTZER DIENST_UID KONTEN_PASSWD KONTEN_GROUP; do
   [[ -n "${KONF[$_k]+x}" ]] || unsicher konfiguration
 done
 unset _z _k _w
@@ -132,19 +136,58 @@ for _f in "$DOCKER" "$SSH_KEYGEN" "$PYTHON"; do vertraut "$_f" x && vorfahren_ve
 # Der Schalter samt Hilfsskripten liegt im Baum des Tors (oben rekursiv geprüft).
 [[ "$SCHALTER" == "$WURZEL"/* ]] && vertraut "$SCHALTER" x || unsicher werkzeug
 baum_vertraut "${KONF[SICHERUNG_VERZ]}" || unsicher sicherung
-for _f in "${KONF[SICHERUNG_KONFIG]}" "${KONF[FREIGABEN]}"; do vertraut "$_f" f && vorfahren_vertraut "$_f" || unsicher sicherung; done
+# Die eine Sicherungskonfiguration gehört dem Betriebskonto (Cron); das Tor liest sie nie, der Schalter fasst sie
+# nur als dieses Konto an (CENTRIC_SICHERUNG_BENUTZER).
+vertraut "${KONF[FREIGABEN]}" f && vorfahren_vertraut "${KONF[FREIGABEN]}" || unsicher sicherung
 vertraut "$ZUSTAND" d && vorfahren_vertraut "$ZUSTAND" || unsicher zustand
-vorfahren_vertraut "$EINGANG/x" || unsicher eingang
+
+# --- Konten (Befund 1): Der Agent ist weder root noch Betriebskonto noch Dienstkonto, in keiner Gruppe mit Rechten ---
+konto_feld() { # datei name feld → genau ein Eintrag
+  awk -F: -v n="$2" -v f="$3" '$1 == n { print $f; c++ } END { exit (c == 1 ? 0 : 1) }' "$1"
+}
+AGENT_UID=""
+konten_pruefen() {
+  local pw="${KONF[KONTEN_PASSWD]}" gr="${KONF[KONTEN_GROUP]}" a="${KONF[AGENT_KONTO]}" b="${KONF[SICHERUNG_BENUTZER]}"
+  local au ag bu vg gname gid mitglieder
+  vertraut "$pw" f && vertraut "$gr" f || return 1
+  [[ "$a" != "$b" && "$a" != root ]] || return 1
+  au="$(konto_feld "$pw" "$a" 3)" && ag="$(konto_feld "$pw" "$a" 4)" && bu="$(konto_feld "$pw" "$b" 3)" || return 1
+  [[ "$au" =~ ^[0-9]+$ && "$ag" =~ ^[0-9]+$ && "$bu" =~ ^[0-9]+$ ]] || return 1
+  ((au != 0 && au != KONF[DIENST_UID] && au != bu && ag != 0)) || return 1
+  [[ "$(awk -F: -v u="$au" '$3 == u' "$pw" | wc -l)" == 1 ]] || return 1
+  vg="$(stat -c %g -- "${KONF[VERZ]}")" || return 1
+  while IFS=: read -r gname _ gid mitglieder; do
+    [[ "$gid" == "$ag" || ",$mitglieder," == *",$a,"* ]] || continue
+    case "$gname" in root | sudo | wheel | admin | adm | docker | lxd | disk | shadow | "$b") return 1 ;; esac
+    [[ "$gid" != 0 && "$gid" != "$vg" ]] || return 1
+  done <"$gr"
+  AGENT_UID="$au"
+}
+konten_pruefen || unsicher konten
+
+# Eingang (Befund 4): gehört genau dem Agenten, 0700, kein Verweis; Vorfahren vertraut. Gelesen wird nur über
+# lib/einlesen.py (O_NOFOLLOW, O_NONBLOCK, ein Link).
+eingang_pruefen() {
+  [[ -d "$EINGANG" && ! -L "$EINGANG" ]] && vorfahren_vertraut "$EINGANG" || return 1
+  [[ "$(stat -c '%u %a' -- "$EINGANG")" == "$AGENT_UID 700" ]]
+}
+eingang_pruefen || unsicher eingang
+
 # Betriebsverzeichnis: Der Schalter arbeitet dort als root (Override schreiben, .env lesen, Rückwegsatz, Protokoll).
-# Deshalb gehört es samt aller Einträge der obersten Ebene dem Tor; nur data/ und zustand/ gehören dem Dienst
-# (uid 1000) und müssen echte Verzeichnisse sein. Kein Pfad, dem root dort folgt, ist für admin beschreibbar.
+# Es gehört root (Gruppe: Betriebskonto, 0750). Nur data/ und zustand/ gehören dem Dienst (uid 1000) und müssen
+# echte Verzeichnisse sein; .env 0600 oder 0640; einzig betrieb-protokoll.log darf für die Gruppe schreibbar sein
+# (Protokoll von abschalten.sh als admin), aber nur als reguläre Datei mit einem Link.
 verz_vertraut() {
   local v="${KONF[VERZ]}" e
   vertraut "$v" d && vorfahren_vertraut "$v" || return 1
   for e in data zustand; do [[ -d "$v/$e" && ! -L "$v/$e" ]] || return 1; done
   for e in .env compose.override.yml; do vertraut "$v/$e" f || return 1; done
-  [[ "$(stat -c %a -- "$v/.env")" == 600 ]] || return 1
-  e="$(find "$v" -mindepth 1 -maxdepth 1 ! -name data ! -name zustand \( -type l -o ! -uid "$EUID" -o -perm /022 \) -print -quit 2>/dev/null)" || return 1
+  [[ "$(stat -c %a -- "$v/.env")" == 600 || "$(stat -c %a -- "$v/.env")" == 640 ]] || return 1
+  e="$v/betrieb-protokoll.log"
+  if [[ -e "$e" || -L "$e" ]]; then
+    [[ -f "$e" && ! -L "$e" && "$(stat -c '%u %h' -- "$e")" == "$EUID 1" && $((8#$(stat -c %a -- "$e") & 8#002)) == 0 ]] || return 1
+  fi
+  e="$(find "$v" -mindepth 1 -maxdepth 1 ! -name data ! -name zustand ! -name betrieb-protokoll.log \( -type l -o ! -uid "$EUID" -o -perm /022 \) -print -quit 2>/dev/null)" || return 1
   [[ -z "$e" ]]
 }
 verz_vertraut || unsicher verz
@@ -211,7 +254,7 @@ verlauf_laden() {
   [[ -e "$VERLAUF" ]] || return 0
   vertraut_datei "$VERLAUF" || return 1
   while IFS= read -r z || [[ -n "$z" ]]; do
-    [[ "$z" =~ ^(ausgeliefert\ [1-9][0-9]{0,8}|rueckweg\ 0)\ [0-9a-f]{40}\ [0-9a-f]{64}\ sha256:[0-9a-f]{64}\ [0-9]{8}T[0-9]{6}Z$ ]] || return 1
+    [[ "$z" =~ ^(ausgeliefert\ [1-9][0-9]{0,8}|rueckweg\ 0|quittiert\ 0)\ [0-9a-f]{40}\ [0-9a-f]{64}\ sha256:[0-9a-f]{64}\ [0-9]{8}T[0-9]{6}Z$ ]] || return 1
     VERLAUF_ZEILEN+=("$z")
   done <"$VERLAUF"
 }
@@ -306,6 +349,7 @@ schalter() { # commit quelle bild [rueckweg]
     CENTRIC_VERZ="${KONF[VERZ]}" CENTRIC_COMPOSE="$WURZEL/compose.yml" CENTRIC_BILD_ID="$3"
     CENTRIC_QUELLARCHIV="$ZUSTAND/quellen/$2.tar" CENTRIC_SICHERUNG_VERZ="${KONF[SICHERUNG_VERZ]}"
     CENTRIC_SICHERUNG_KONFIG="${KONF[SICHERUNG_KONFIG]}" CENTRIC_FREIGABEN="${KONF[FREIGABEN]}"
+    CENTRIC_SICHERUNG_BENUTZER="${KONF[SICHERUNG_BENUTZER]}"
     VITE_ANWENDUNG_URL="${KONF[ANWENDUNG_URL]}" VITE_KONTAKT_MAIL="${KONF[KONTAKT_MAIL]}")
   [[ "${4:-}" != rueckweg ]] || umg+=(CENTRIC_TOR_RUECKWEG=1)
   vertraut_datei "$ZUSTAND/quellen/$2.tar" || return 9
@@ -441,10 +485,18 @@ rueckweg)
   stand_abgleichen || unsicher stand
   ((${#VERLAUF_ZEILEN[@]} >= 2)) || ablehnen kein-voriger
   letzte="${VERLAUF_ZEILEN[-1]}"
-  [[ "$letzte" == ausgeliefert\ * ]] || ablehnen schon-zurueck
-  # Ziel ist der Stand, der vor der letzten Auslieferung tatsächlich lief: die vorletzte Zeile, gleich ob sie
-  # eine Auslieferung oder ein Rückweg war (A, B, rueckweg→A, C ⇒ A, nie B).
-  ziel="${VERLAUF_ZEILEN[-2]}"
+  # Höchstens ein Rückweg in Folge; nach einer Quittung (Notfall) ist er wieder möglich, nie dauerhaft gesperrt.
+  [[ "$letzte" == ausgeliefert\ * || "$letzte" == quittiert\ * ]] || ablehnen schon-zurueck
+  # Ziel ist der Stand, der vor dem jetzigen tatsächlich lief: die nächste frühere Zeile mit anderem Bild, gleich
+  # ob Auslieferung, Rückweg oder Quittung (A, B, rueckweg→A, C ⇒ A, nie B).
+  read -r _ _ _ _ jetzt _ <<<"$letzte"
+  ziel=""
+  for ((i = ${#VERLAUF_ZEILEN[@]} - 2; i >= 0; i--)); do
+    read -r _ _ c _ b _ <<<"${VERLAUF_ZEILEN[i]}"
+    [[ "$c" =~ ^0+$ ]] && continue # quittiertes Fremdbild (ohne Labels des Tors) ist kein Rückwegziel
+    [[ "$b" != "$jetzt" ]] && { ziel="${VERLAUF_ZEILEN[i]}"; break; }
+  done
+  [[ -n "$ziel" ]] || ablehnen kein-voriger
   read -r _ _ C Q B _ <<<"$ziel"
   ! gesperrt commit "$C" && ! gesperrt quelle "$Q" && ! gesperrt bild "$B" || ablehnen gesperrt "bild=$B"
   bild_passt "$B" "$C" "$Q" || ablehnen bild "bild=$B"
@@ -460,6 +512,31 @@ rueckweg)
       antwort 5 GESCHEITERT "schalter-$rc" "bild=$B" ;;
     *) antwort 8 FEHLER "schalter-$rc" "bild=$B" ;;
   esac
+  ;;
+
+quittieren)
+  # NUR für den Betreiber als root (steht nicht in der sudo-Regel des Agenten). Quittiert einen stehenden
+  # LAUFEND-Vermerk oder eine Abweichung des laufenden Bilds vom Verlauf: vermerkt den tatsächlich laufenden Stand
+  # als „quittiert“. Danach gelten wieder Abgleich, Auslieferung und Rückweg. Ein Bild ohne Labels des Tors wird mit
+  # Nullen vermerkt; der Rückweg führt dann auf den letzten Stand des Tors.
+  verlauf_laden || unsicher verlauf
+  B="$("$DOCKER" inspect -f '{{.Image}}' "$DIENST" 2>>"$LAUFLOG")"
+  [[ "$B" =~ ^sha256:[0-9a-f]{64}$ ]] || ablehnen kein-dienst
+  x="$("$DOCKER" image inspect -f '{{.Id}} {{index .Config.Labels "org.opencontainers.image.revision"}} {{index .Config.Labels "de.centric.tor.quelle"}}' "$B" 2>>"$LAUFLOG")"
+  torbild=ja
+  if [[ "$x" =~ ^sha256:[0-9a-f]{64}\ ([0-9a-f]{40})\ ([0-9a-f]{64})$ && "${x%% *}" == "$B" ]]; then C="${BASH_REMATCH[1]}" Q="${BASH_REMATCH[2]}"
+  else C="$(printf '0%.0s' {1..40})" Q="$(printf '0%.0s' {1..64})" torbild=nein; fi
+  offen=nein
+  [[ ! -e "$LAUFEND" && ! -L "$LAUFEND" ]] || offen=ja
+  l=""
+  ((${#VERLAUF_ZEILEN[@]} == 0)) || read -r _ _ _ _ l _ <<<"${VERLAUF_ZEILEN[-1]}"
+  [[ "$offen" == ja || "$l" != "$B" ]] || ablehnen nichts-zu-quittieren
+  trap '' INT TERM HUP QUIT
+  printf 'quittiert 0 %s %s %s %s\n' "$C" "$Q" "$B" "$ST" >>"$VERLAUF" || antwort 8 FEHLER verlauf "bild=$B"
+  if [[ "$offen" == ja ]]; then
+    [[ -f "$LAUFEND" && ! -L "$LAUFEND" ]] && mv -f -- "$LAUFEND" "$ZUSTAND/logs/$ST-laufend-quittiert" || antwort 8 FEHLER laufend "bild=$B"
+  fi
+  antwort 0 OK quittiert "bild=$B" "torbild=$torbild" "laufend=$offen"
   ;;
 esac
 antwort 4 FEHLER unerreichbar
