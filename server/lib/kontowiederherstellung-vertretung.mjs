@@ -54,7 +54,8 @@
 import { randomBytes } from "node:crypto";
 import { vorgang } from "./schreibhalt.mjs";
 import { faktorEpoche } from "./zweifaktor.mjs";
-import { bindungEntwertet } from "./betriebsfolge.mjs";
+import { bindungEntwertet, bindungGilt } from "./betriebsfolge.mjs";
+import { bestandLesenStreng } from "./bestand.mjs";
 
 /** Wartefrist ab Benennung; innerhalb dieser Zeit muss der Rückruf vermerkt sein, danach erst wirksam. */
 export const BENENNUNG_WARTEFRIST_MS = 72 * 60 * 60 * 1000;
@@ -103,9 +104,14 @@ function unterSperre(id, arbeit) {
     finally { frei(); if (sperren.get(id) === kette) sperren.delete(id); }
   });
 }
-const betriebKennung = (raum, mandantId, betrieb) => `${raum}|${mandantId}|${Number(betrieb ?? 0)}`;
-const gleicherBetrieb = (b, raum, mandantId, betrieb) => !!b && b.raum === raum && b.mandantId === mandantId
-  && Number(b.betrieb ?? 0) === Number(betrieb ?? 0);
+const betriebKennung = (raum, mandantId) => `${raum}|${mandantId}`;
+/* W246: allein Raum und Betriebskennung (die gespeicherte Stelle `betrieb` zählt nicht); ohne Kennung nie. */
+const gleicherBetrieb = (b, raum, mandantId) => !!b && !leer(mandantId) && b.raum === raum && b.mandantId === mandantId;
+/** W246: Bestand des Raums, um Bindungen aus der Zeit vor dem Entfernen eines Betriebs zu verwerfen. Lesefehler wirft. */
+async function bestandVon(store, raum) {
+  const g = await bestandLesenStreng(store, raum);
+  return (g && g.bestand) || null;
+}
 const epocheFremd = (x, ep) => !!(ep && ep.gebunden && (!ep.epoche || x.epoche !== ep.epoche));
 
 /**
@@ -130,12 +136,12 @@ export async function rueckrufwegLesen(store, id) {
   return w && w.id === id ? w : null;
 }
 
-async function rueckrufwegeDesBetriebs(store, raum, mandantId, betrieb) {
+async function rueckrufwegeDesBetriebs(store, raum, mandantId) {
   const { blobs } = await store.list({ prefix: WEG_PREFIX });
   const aus = [];
   for (const { key } of blobs) {
     const w = await rueckrufwegLesen(store, key.slice(WEG_PREFIX.length));
-    if (gleicherBetrieb(w, raum, mandantId, betrieb)) aus.push(w);
+    if (gleicherBetrieb(w, raum, mandantId)) aus.push(w);
   }
   return aus;
 }
@@ -146,11 +152,11 @@ async function rueckrufwegeDesBetriebs(store, raum, mandantId, betrieb) {
  * `vorMs`, die Bestätigung mindestens RUECKRUFWEG_KARENZ_MS davor (Nr. 1) —, und keine
  * der `ausgeschlossen` (die benennende bzw. antragstellende Leitung …) ist die angerufene Person oder hat den Weg
  * hinterlegt, bestätigt oder geändert. Eine Änderung nach der Bestätigung macht ihn ungeeignet.
- * @param {any} w @param {{raum: string, mandantId: string, betrieb: number, vorMs: number, ausgeschlossen: string[],
+ * @param {any} w @param {{raum: string, mandantId: string, betrieb?: number, vorMs: number, ausgeschlossen: string[],
  *   ep?: {gebunden: boolean, epoche?: string|null}}} a
  */
-export function rueckrufwegGeeignet(w, { raum, mandantId, betrieb, vorMs, ausgeschlossen, ep }) {
-  if (!w || typeof w !== "object" || w.widerrufen || !gleicherBetrieb(w, raum, mandantId, betrieb)) return false;
+export function rueckrufwegGeeignet(w, { raum, mandantId, vorMs, ausgeschlossen, ep }) {
+  if (!w || typeof w !== "object" || w.widerrufen || !gleicherBetrieb(w, raum, mandantId)) return false;
   if (!RUECKRUFWEG_ARTEN.includes(w.art) || epocheFremd(w, ep)) return false;
   if (!Number.isFinite(w.hinterlegtMs) || !Number.isFinite(w.bestaetigtMs) || !Number.isFinite(vorMs)) return false;
   if (!(w.hinterlegtMs <= w.bestaetigtMs && w.bestaetigtMs < vorMs)) return false;
@@ -181,7 +187,7 @@ export async function rueckrufwegHinterlegen(store, { raum, mandantId, betrieb, 
     || !BEZUG_MUSTER.test(bezug) || !kennungOk(person) || !kennungOk(von)) return { ok: false, grund: "angaben" };
   const ep = await faktorEpoche();
   if (ep.gebunden && !ep.epoche) return { ok: false, grund: "epoche" };
-  return unterSperre(betriebKennung(raum, mandantId, betrieb), async () => {
+  return unterSperre(betriebKennung(raum, mandantId), async () => {
     const id = `R-${randomBytes(12).toString("base64url")}`;
     await store.setJSON(WEG_SCHLUESSEL(id), { v: 1, id, raum, mandantId, betrieb: Number(betrieb ?? 0), art, bezug, person,
       hinterlegtVon: von, hinterlegtMs: ms, hinterlegt: new Date(ms).toISOString(), ...(ep.gebunden ? { epoche: ep.epoche } : {}),
@@ -199,9 +205,10 @@ export async function rueckrufwegBestaetigen(store, { id, von, ms = Date.now() }
   if (!kennungOk(von)) return { ok: false, grund: "angaben" };
   const vorab = await rueckrufwegLesen(store, id);
   if (!vorab) return { ok: false, grund: "unbekannt" };
-  return unterSperre(betriebKennung(vorab.raum, vorab.mandantId, vorab.betrieb), async () => {
+  return unterSperre(betriebKennung(vorab.raum, vorab.mandantId), async () => {
     const w = await rueckrufwegLesen(store, id);
     if (!w || w.widerrufen || w.bestaetigtMs !== null) return { ok: false, grund: "stand" };
+    if (!bindungGilt(await bestandVon(store, w.raum), w.mandantId, w.hinterlegtMs)) return { ok: false, grund: "stand" };
     if (w.hinterlegtVon === von) return { ok: false, grund: "vier-augen" };
     if (!(ms >= w.hinterlegtMs)) return { ok: false, grund: "zeit" };
     await store.setJSON(WEG_SCHLUESSEL(id), { ...w, bestaetigtVon: von, bestaetigtMs: ms, bestaetigt: new Date(ms).toISOString() });
@@ -217,7 +224,7 @@ export async function rueckrufwegBestaetigen(store, { id, von, ms = Date.now() }
 export async function rueckrufwegWiderrufen(store, { id, von, ms = Date.now() }) {
   const vorab = await rueckrufwegLesen(store, id);
   if (!vorab) return { ok: false, grund: "unbekannt" };
-  return unterSperre(betriebKennung(vorab.raum, vorab.mandantId, vorab.betrieb), async () => {
+  return unterSperre(betriebKennung(vorab.raum, vorab.mandantId), async () => {
     const w = await rueckrufwegLesen(store, id);
     if (!w) return { ok: false, grund: "unbekannt" };
     if (!w.widerrufen) await store.setJSON(WEG_SCHLUESSEL(id), { ...w, widerrufen: { von: String(von), ms, am: new Date(ms).toISOString() } });
@@ -236,12 +243,12 @@ export async function benennungLesen(store, id) {
   return b && b.id === id ? b : null;
 }
 
-async function benennungenDesBetriebs(store, raum, mandantId, betrieb) {
+async function benennungenDesBetriebs(store, raum, mandantId) {
   const { blobs } = await store.list({ prefix: PREFIX });
   const aus = [];
   for (const { key } of blobs) {
     const b = await benennungLesen(store, key.slice(PREFIX.length));
-    if (gleicherBetrieb(b, raum, mandantId, betrieb)) aus.push(b);
+    if (gleicherBetrieb(b, raum, mandantId)) aus.push(b);
   }
   return aus;
 }
@@ -278,9 +285,11 @@ export async function benennungWirksamPruefen(store, b, ms, ep) {
   const ab = benennungWirksamAb(b, ms, ep);
   if (ab === null) return null;
   const w = await rueckrufwegLesen(store, b.rueckruf.rueckrufweg);
-  if (!rueckrufwegGeeignet(w, { raum: b.raum, mandantId: b.mandantId, betrieb: b.betrieb, vorMs: b.benanntMs,
+  if (!rueckrufwegGeeignet(w, { raum: b.raum, mandantId: b.mandantId, vorMs: b.benanntMs,
     ausgeschlossen: [b.von], ep })) return null;
   if (w.person !== b.rueckruf.person) return null;
+  const bestand = await bestandVon(store, b.raum);
+  if (!bindungGilt(bestand, b.mandantId, b.benanntMs) || !bindungGilt(bestand, b.mandantId, w.hinterlegtMs)) return null;
   return ab;
 }
 
@@ -298,9 +307,10 @@ export function benennungBelegtPlatz(b, ms, ep) {
 }
 
 /** Gibt es für diesen Betrieb einen geeigneten Rückrufweg (vor `vorMs`, ohne `ausgeschlossen`)? Ein Lesefehler wirft. */
-async function geeigneterWegDa(store, { raum, mandantId, betrieb, vorMs, ausgeschlossen, ep }) {
-  return (await rueckrufwegeDesBetriebs(store, raum, mandantId, betrieb))
-    .some((w) => rueckrufwegGeeignet(w, { raum, mandantId, betrieb, vorMs, ausgeschlossen, ep }));
+async function geeigneterWegDa(store, { raum, mandantId, bestand, vorMs, ausgeschlossen, ep }) {
+  return (await rueckrufwegeDesBetriebs(store, raum, mandantId))
+    .some((w) => bindungGilt(bestand, mandantId, w.hinterlegtMs)
+      && rueckrufwegGeeignet(w, { raum, mandantId, vorMs, ausgeschlossen, ep }));
 }
 
 /**
@@ -315,10 +325,12 @@ export async function benennungAnlegen(store, { raum, mandantId, betrieb, kennun
   if (leer(raum) || leer(mandantId) || leer(kennung) || leer(von)) return { ok: false, grund: "angaben" };
   const ep = await faktorEpoche();
   if (ep.gebunden && !ep.epoche) return { ok: false, grund: "epoche" };
-  return unterSperre(betriebKennung(raum, mandantId, betrieb), async () => {
-    if (!(await geeigneterWegDa(store, { raum, mandantId, betrieb, vorMs: ms, ausgeschlossen: [String(von)], ep })))
+  return unterSperre(betriebKennung(raum, mandantId), async () => {
+    const bestand = await bestandVon(store, raum);
+    if (!(await geeigneterWegDa(store, { raum, mandantId, bestand, vorMs: ms, ausgeschlossen: [String(von)], ep })))
       return { ok: false, grund: "kein-rueckrufweg" };
-    const da = (await benennungenDesBetriebs(store, raum, mandantId, betrieb)).filter((b) => benennungBelegtPlatz(b, ms, ep));
+    const da = (await benennungenDesBetriebs(store, raum, mandantId))
+      .filter((b) => bindungGilt(bestand, mandantId, b.benanntMs) && benennungBelegtPlatz(b, ms, ep));
     if (da.length >= BENENNUNGEN_HOECHSTENS) return { ok: false, grund: "hoechstzahl" };
     const id = `B-${randomBytes(12).toString("base64url")}`;
     await store.setJSON(SCHLUESSEL(id), { v: 2, id, raum, mandantId, betrieb: Number(betrieb ?? 0), kennung: String(kennung),
@@ -346,7 +358,7 @@ export async function benennungRueckrufVermerken(store, { id, rueckrufweg, verif
   if (ep.gebunden && !ep.epoche) return { ok: false, grund: "epoche" };
   const vorab = await benennungLesen(store, id);
   if (!vorab) return { ok: false, grund: "unbekannt" };
-  return unterSperre(betriebKennung(vorab.raum, vorab.mandantId, vorab.betrieb), async () =>
+  return unterSperre(betriebKennung(vorab.raum, vorab.mandantId), async () =>
     rueckrufVermerkenGesperrt(store, await benennungLesen(store, id), { rueckrufweg, verifiziertVon, zweitesAugeVon, ms, ep }));
 }
 
@@ -366,11 +378,14 @@ async function rueckrufVermerkenGesperrt(store, b, { rueckrufweg, verifiziertVon
   if (!(ms >= b.benanntMs && ms < b.benanntMs + BENENNUNG_WARTEFRIST_MS)) return { ok: false, grund: "frist" };
   if ([verifiziertVon, zweitesAugeVon].includes(b.von)) return { ok: false, grund: "selbst" };
   const w = await rueckrufwegLesen(store, rueckrufweg);
+  const bestand = await bestandVon(store, b.raum);
+  if (!bindungGilt(bestand, b.mandantId, b.benanntMs)) return { ok: false, grund: "stand" };
+  if (w && !bindungGilt(bestand, b.mandantId, w.hinterlegtMs)) return { ok: false, grund: "kein-rueckrufweg" };
   if (w && [verifiziertVon, zweitesAugeVon].includes(w.person)) return { ok: false, grund: "selbst" };
   /* Nr. 1: der Betreiber vermerkt, gegengezeichnet wird von einer Person des Betriebs — nie von einem zweiten Betreiber. */
   if (istBetreiberKennung(zweitesAugeVon)) return { ok: false, grund: "zweiter-betreiber" };
   if (!istBetreiberKennung(verifiziertVon)) return { ok: false, grund: "kein-betreiber" };
-  if (!rueckrufwegGeeignet(w, { raum: b.raum, mandantId: b.mandantId, betrieb: b.betrieb, vorMs: b.benanntMs,
+  if (!rueckrufwegGeeignet(w, { raum: b.raum, mandantId: b.mandantId, vorMs: b.benanntMs,
     ausgeschlossen: [b.von], ep })) return { ok: false, grund: "kein-rueckrufweg" };
   await store.setJSON(SCHLUESSEL(b.id), { ...b, rueckrufVorgemerkt: null, rueckruf: { rueckrufweg: w.id, person: w.person,
     verifiziertVon, zweitesAugeVon, ms, am: new Date(ms).toISOString() } });
@@ -391,12 +406,15 @@ export async function benennungRueckrufVormerken(store, { id, rueckrufweg, von, 
   if (ep.gebunden && !ep.epoche) return { ok: false, grund: "epoche" };
   const vorab = await benennungLesen(store, id);
   if (!vorab) return { ok: false, grund: "unbekannt" };
-  return unterSperre(betriebKennung(vorab.raum, vorab.mandantId, vorab.betrieb), async () => {
+  return unterSperre(betriebKennung(vorab.raum, vorab.mandantId), async () => {
     const b = await benennungLesen(store, id);
     if (!b || b.widerspruch || b.rueckruf || epocheFremd(b, ep)) return { ok: false, grund: "stand" };
     if (!(ms >= b.benanntMs && ms < b.benanntMs + BENENNUNG_WARTEFRIST_MS)) return { ok: false, grund: "frist" };
     const w = await rueckrufwegLesen(store, rueckrufweg);
-    if (!rueckrufwegGeeignet(w, { raum: b.raum, mandantId: b.mandantId, betrieb: b.betrieb, vorMs: b.benanntMs,
+    const bestand = await bestandVon(store, b.raum);
+    if (!bindungGilt(bestand, b.mandantId, b.benanntMs)) return { ok: false, grund: "stand" };
+    if (w && !bindungGilt(bestand, b.mandantId, w.hinterlegtMs)) return { ok: false, grund: "kein-rueckrufweg" };
+    if (!rueckrufwegGeeignet(w, { raum: b.raum, mandantId: b.mandantId, vorMs: b.benanntMs,
       ausgeschlossen: [b.von], ep })) return { ok: false, grund: "kein-rueckrufweg" };
     await store.setJSON(SCHLUESSEL(b.id), { ...b, rueckrufVorgemerkt: { rueckrufweg: w.id, von, ms,
       am: new Date(ms).toISOString() } });
@@ -415,7 +433,7 @@ export async function benennungGegenzeichnen(store, { id, von, ms = Date.now() }
   const vorab = await benennungLesen(store, id);
   if (!vorab) return { ok: false, grund: "unbekannt" };
   /* Review W46 (b): den Betreibervermerk erst unter der Sperre lesen (nicht einen älteren Stand von vorher). */
-  return unterSperre(betriebKennung(vorab.raum, vorab.mandantId, vorab.betrieb), async () => {
+  return unterSperre(betriebKennung(vorab.raum, vorab.mandantId), async () => {
     const b = await benennungLesen(store, id);
     if (!b) return { ok: false, grund: "unbekannt" };
     if (b.rueckruf) return { ok: false, grund: "stand" };
@@ -438,8 +456,8 @@ export async function benennungGegenzeichnen(store, { id, von, ms = Date.now() }
  * @returns {Promise<{ok: true, widersprochen: number, kennungen: string[], gesperrtSoll: string[]}>}
  */
 export async function benennungWidersprechen(store, { raum, mandantId, betrieb, id = null, von, ms = Date.now() }) {
-  return unterSperre(betriebKennung(raum, mandantId, betrieb), async () => {
-    const alle = await benennungenDesBetriebs(store, raum, mandantId, betrieb);
+  return unterSperre(betriebKennung(raum, mandantId), async () => {
+    const alle = await benennungenDesBetriebs(store, raum, mandantId);
     const ziel = alle.filter((b) => !b.widerspruch && (id === null || id === undefined || b.id === id));
     for (const b of ziel)
       await store.setJSON(SCHLUESSEL(b.id), { ...b, widerspruch: { von: String(von), ms, am: new Date(ms).toISOString() } });

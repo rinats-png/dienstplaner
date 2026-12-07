@@ -206,6 +206,8 @@ describe("E7W-LISTE", () => {
     const r = await liste(neu);
     expect(r.status, r.roh).toBe(200);
     expect(r.benennungen).toEqual([]);
+    /* W246: auch der Rückrufweg muss nach dem Wiedereinfügen entstanden sein (benannt() legt ihn 9 Tage zurück an). */
+    uhr(jetzt + 10 * 24 * H);
     const nachher = await benannt(raum, "m2", 1);
     expect(ids(await liste(neu))).toEqual([nachher.id]);
   });

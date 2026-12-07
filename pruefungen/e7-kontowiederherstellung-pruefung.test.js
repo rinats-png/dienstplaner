@@ -184,9 +184,11 @@ describe("E-7 K1: Kanäle des Trägers — Mandantentrennung und bestätigte Adr
     /* dieselbe Personenkennung im anderen Mandanten sieht nur ihr eigenes Konto */
     const k2 = await VB.kanaeleDesTraegers(laden(), { raum: RAUM, mandantId: "m2", betrieb: 1, person: "p1" });
     expect(k2.mail).toEqual(["e7-fremder-mandant@example.org"]);
-    /* Mandant stimmt, Betrieb nicht: kein Kanal */
+    /* W246: Die Stelle zählt nicht (Umsortieren), allein die Kennung — und ohne Kennung kein Kanal. */
     const k3 = await VB.kanaeleDesTraegers(laden(), { raum: RAUM, mandantId: "m1", betrieb: 1, person: "p1" });
-    expect(k3.mail).toEqual([]);
+    expect(k3.mail).toEqual(["e7-gut@example.org"]);
+    const k4 = await VB.kanaeleDesTraegers(laden(), { raum: RAUM, mandantId: "", betrieb: 0, person: "p1" });
+    expect(k4.mail).toEqual([]);
   });
 });
 

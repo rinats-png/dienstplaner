@@ -47,12 +47,15 @@
 import { mitgliedschaftenDesRaums, accountLesenPerId } from "./accounts.mjs";
 import { kontoZugangImBuch } from "./kontowiderrufbuch.mjs";
 import { pushSchluessel } from "./versand.mjs";
+import { bestandLesenStreng } from "./bestand.mjs";
+import { betriebMitKennung, bindungGilt } from "./betriebsfolge.mjs";
 import { sendeMail } from "./post.mjs";
 import { sendePush } from "./webpush.mjs";
 import { imHintergrund } from "./passwortzuruecksetzen.mjs";
 
 /**
- * Die Kanäle des Trägers. Wirft, wenn die Push-Anmeldung nicht lesbar ist.
+ * Die Kanäle des Trägers. Wirft, wenn die Push-Anmeldung oder der Bestand nicht lesbar ist.
+ * W246: Zugeordnet wird allein über Raum und Betriebskennung; `betrieb` (Stelle) zählt nicht.
  * Ein einzelnes Konto, dessen Widerrufbuch-Stand nicht prüfbar ist, zählt nicht als Kanal.
  * @param {any} store
  * @param {{raum: string, mandantId: string, betrieb: number, person: string}} t
@@ -60,8 +63,19 @@ import { imHintergrund } from "./passwortzuruecksetzen.mjs";
  */
 export async function kanaeleDesTraegers(store, t) {
   const mail = await bestaetigteAdressen(store, t);
-  const push = await store.get(pushSchluessel(t.raum, t.mandantId, t.person), { type: "json" });
+  let push = await store.get(pushSchluessel(t.raum, t.mandantId, t.person), { type: "json" });
+  /* W246: Eine Anmeldung aus der Zeit vor dem Entfernen des Betriebs erbt ein wieder eingefügter nicht. */
+  if (push) {
+    const meta = await store.getMetadata(pushSchluessel(t.raum, t.mandantId, t.person));
+    if (!bindungGilt(await bestandVon(store, t.raum), t.mandantId, meta && meta.metadata && meta.metadata.zeit)) push = null;
+  }
   return { mail, push: push && typeof push === "object" && push.endpoint ? push : null };
+}
+
+/** Der gespeicherte Bestand des Raums oder null. Ein Lesefehler wirft. */
+async function bestandVon(store, raum) {
+  const g = await bestandLesenStreng(store, raum);
+  return (g && g.bestand) || null;
 }
 
 /**
@@ -78,9 +92,11 @@ async function bestaetigteKonten(store, t) {
   /** @type {{ adresse: string, erstellt: string|null, bestaetigt: string|null }[]} */
   const mail = [];
   const mitPerson = t.person !== undefined;
+  const bestand = await bestandVon(store, t.raum);
+  if (!betriebMitKennung(bestand, t.mandantId)) return mail;
   for (const m of await mitgliedschaftenDesRaums(store, t.raum, { nurAktive: true })) {
     if ((mitPerson && String(m.person) !== String(t.person)) || m.mandantId !== t.mandantId
-      || Number(m.betrieb ?? 0) !== Number(t.betrieb ?? 0)) continue;
+      || !bindungGilt(bestand, t.mandantId, m.eingeladenAm)) continue;
     const k = await accountLesenPerId(store, m.accountId);
     if (!k || k.status !== "aktiv" || !k.emailVerifiziertAm || !(k.email || k.emailNorm)) continue;
     /* Gesperrt (Grund) oder nicht prüfbar: kein Kanal. `null` heißt: das Buch sperrt nicht. */
