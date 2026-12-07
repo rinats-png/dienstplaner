@@ -60,7 +60,7 @@ Je Weg: HTTP-Status, Hash der Antwortsicht (oder der Fehlertext), Hash des **ges
 - Das Ändern einer Person durch die Planung ist heute 200 (Stand festgeschrieben, nicht bewertet).
 
 ## 4. Was weiterhin fehlt
-1. **Oberflächenbasis (Browser) für die vier Rollen.** `pruefung:vergleich` kennt nur Leitung, Betriebsrat (Code ohne Person), Mitarbeiter, Betreiber; eine additive Browserbasis für Planung, Schichtverantwortung, Betriebsrat/MAV
+1. **Oberflächenbasis (Browser) für die vier Rollen.** *Nachgetragen 07.12. (W219): `N14-OBERFLAECHENBASIS.md`; der folgende Text beschreibt den Stand davor.* `pruefung:vergleich` kennt nur Leitung, Betriebsrat (Code ohne Person), Mitarbeiter, Betreiber; eine additive Browserbasis für Planung, Schichtverantwortung, Betriebsrat/MAV
    mit Person und mit Einheit braucht Rollenziele im Skript und einen Lauf (~6 min je Rolle) mit Vite und Server. Hier ist nur die **serverseitige Sicht** abgedeckt, nicht der Text der Oberfläche.
 2. **Lastgrößen.** Das Orakel läuft auf dem Demobestand (ein Betrieb); die Matrix 60/150/400 mal 12/24/36 und 50 parallele Stempel (Lastabnahme Nr. 3/4) sind weiter getrennt zu messen.
 3. **Weitere Schreibwege.** Nicht erfasst: Segmente außer `kern:einstellungen` (Monats-, Stempel-, Abschlussscherben), Stempelschreiben, Korrekturanträge, Löschlauf, Import. Die Entscheidung für Variante C bräuchte je Scherbenart einen Fall.
