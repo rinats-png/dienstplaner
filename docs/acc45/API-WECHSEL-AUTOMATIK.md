@@ -23,7 +23,7 @@ Nicht genutzt werden inoffizielle Endpunkte, Sitzungstokens und die Admin-API.
 
 ## Was gebaut ist: `werkzeug/kontingent/api-wechsel.mjs`
 Das Werkzeug arbeitet deterministisch, ohne Netz und ohne Modellaufrufe. Ohne `--ausfuehren` macht es nur einen Trockenlauf. Tests: `pruefungen/w240-api-wechsel.test.js`
-(`npm run pruefung:api-wechsel`). Claude, `centric-api` und alle Messdaten sind dort Attrappen.
+(`npx vitest run pruefungen/w240-api-wechsel.test.js; in der CI über `pruefung:querschnitt``). Claude, `centric-api` und alle Messdaten sind dort Attrappen.
 
 - `signal`: Befehl für einen `StopFailure`-Hook. Er klassifiziert die Hook-Eingabe und legt in `wechsel-signale.jsonl` nur Klasse, Fehlertyp und Grund ab, nie die Meldung selbst.
   Als `zusatz_erschoepft` gelten nur die beiden wörtlichen Meldungen oben. Organisations-, Team- und Kanal-Limits sowie „weekly/session limit“ trotz eingeschaltetem Zusatzguthaben gelten als `unklar`.
