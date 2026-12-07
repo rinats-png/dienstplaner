@@ -92,8 +92,9 @@ describe("Anmelden: Bindung prüfen", () => {
     expect(codeBindung({ mandanten: [{ id: "haus" }] }, { rolle: "mitarbeiter", betrieb: 0 }))
       .toEqual({ ok: true, mandantId: "haus", migrieren: true });
   });
-  it("Altcode im Raum mit mehreren Betrieben: nicht raten, gilt weiter über die Position", () => {
-    expect(codeBindung(demo(), { rolle: "leitung", betrieb: 1 })).toEqual({ ok: true, mandantId: null });
+  it("Altcode im Raum mit mehreren Betrieben: nicht raten, kein Zugang (W225, fail-closed)", () => {
+    expect(codeBindung(demo(), { rolle: "leitung", betrieb: 1 }))
+      .toEqual({ ok: false, mandantId: null, grund: "ohne-kennung-mehrdeutig" });
   });
   it("Betreiber und leerer Raum: nichts zu binden", () => {
     expect(codeBindung(demo(), { rolle: "betreiber" })).toEqual({ ok: true, mandantId: null });

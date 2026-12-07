@@ -81,9 +81,13 @@ export function mandantPruefen(bestand, betrieb, mandantId) {
  * - Code mit Kennung: sie muss zur Position passen, sonst kein Zugang.
  * - Code ohne Kennung in einem Raum mit genau einem Betrieb an Position 0:
  *   eindeutig — die Kennung wird ergänzt (migrieren: true).
- * - Code ohne Kennung in einem Raum mit mehreren Betrieben: nicht raten.
- *   Er gilt weiter über die Position; binden lässt er sich nur nach
- *   Prüfung durch einen Menschen (/einrichten/bindung).
+ * - Code ohne Kennung sonst (mehrere Betriebe, eine andere Stelle als 0,
+ *   ein Betrieb ohne Kennung): nicht raten, kein Zugang (W225, fail-closed).
+ *   Bis W225 galt er weiter über die Position — im Demoraum öffneten so
+ *   zwei Zugänge den jeweils anderen Betrieb, und nach dem Löschen oder
+ *   Umsortieren von Betrieben hätte ein solcher Code einen anderen Betrieb
+ *   desselben Raums geöffnet. Binden lässt er sich nur nach Prüfung durch
+ *   einen Menschen (/einrichten/bindung).
  *
  * @returns {{ ok: boolean, mandantId: (string|null), migrieren?: boolean, grund?: string }}
  */
@@ -96,9 +100,19 @@ export function codeBindung(bestand, eintrag) {
     const grund = mandantPruefen(bestand, betrieb, eintrag.mandantId);
     return grund ? { ok: false, mandantId: null, grund } : { ok: true, mandantId: eintrag.mandantId };
   }
-  if (liste.length === 1 && Number(betrieb) === 0 && liste[0] && typeof liste[0].id === "string")
-    return { ok: true, mandantId: liste[0].id, migrieren: true };
-  return { ok: true, mandantId: null };
+  const einzig = ohneKennungEindeutig(bestand, betrieb);
+  if (einzig) return { ok: true, mandantId: einzig, migrieren: true };
+  return { ok: false, mandantId: null, grund: "ohne-kennung-mehrdeutig" };
+}
+
+/** W225: Die Kennung, auf die ein Zugang oder eine Sitzung OHNE Kennung eindeutig zeigt — oder null. Eindeutig heißt:
+    genau ein Betrieb im Raum, die Stelle ist 0 (oder fehlt) und der Betrieb hat eine Kennung. Alles andere wäre geraten. */
+export function ohneKennungEindeutig(bestand, betrieb) {
+  const liste = bestand && Array.isArray(bestand.mandanten) ? bestand.mandanten : [];
+  const i = betrieb === undefined || betrieb === null ? 0 : Number(betrieb);
+  if (liste.length !== 1 || i !== 0) return null;
+  const id = liste[0] && liste[0].id;
+  return typeof id === "string" && id ? id : null;
 }
 
 /** Den Betrieb für einen neuen Code bestimmen: Position gültig, Kennung
