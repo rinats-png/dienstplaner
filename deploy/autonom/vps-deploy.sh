@@ -28,7 +28,7 @@
 #  Protokoll: $CENTRIC_VERZ/deploy-protokoll-<ST>.txt (600) — nur eigene Meldungen, Zahlen, Bild-IDs,
 #  keine Werte der .env, keine Logzeilen. Ausgaben der Unterprogramme stehen in ~/deploy-logs (600).
 #
-#  Tor-Modus (E-DEPLOY-1, nur über deploy/tor/tor.sh): CENTRIC_BILD_ID=sha256:<64 hex> ⇒ kein Bau; das Tor hat
+#  Tor-Modus (E-DEPLOY-1, nur über tor/tor.sh): CENTRIC_BILD_ID=sha256:<64 hex> ⇒ kein Bau; das Tor hat
 #  das Bild mit seinem eigenen Dockerfile gebaut und abgenommen, hier wird es nur als centric-dp:<sha8> markiert
 #  und geprüft (Revision-Label = Commit). CENTRIC_TOR_RUECKWEG=1 (nur zusammen mit CENTRIC_BILD_ID) ⇒ Stufe-A-Rückweg
 #  auf den vorigen freigegebenen Stand: die Einmal-Sperre deploy-verwendet.txt gilt dann nicht, alles andere schon.

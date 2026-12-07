@@ -1,6 +1,7 @@
 #!/bin/bash
 # =====================================================================
 #  tor.sh — Freigabetor (E-DEPLOY-1, erste Scheibe, lokal und isoliert; nicht installiert)
+#  Liegt bewusst außerhalb von deploy/: Das Tor ist nicht Teil des Release und wird nie mit ihm ausgeliefert.
 #
 #  Läuft nach der Installation als root aus /opt/centric-tor (alles root:root, nicht schreibbar für
 #  andere) über genau eine sudo-Regel je Aktion, ohne weitere Parameter (sudoers.beispiel).
@@ -105,7 +106,7 @@ EINGANG="${KONF[EINGANG]}" ZUSTAND="${KONF[ZUSTAND]}" SCHLUESSELART="${KONF[SCHL
 for _f in "$DOCKER" "$SSH_KEYGEN" "$SCHALTER"; do vertraut "$_f" x || unsicher werkzeug; done
 vertraut "$ZUSTAND" d || unsicher zustand
 unset _f
-# shellcheck source=deploy/tor/lib/pruefer-ssh.sh
+# shellcheck source=tor/lib/pruefer-ssh.sh
 source "$WURZEL/lib/pruefer-${KONF[PRUEFER]}.sh" || unsicher pruefer
 
 # --- Zustand, Sperre, Protokoll -----------------------------------------
@@ -205,7 +206,8 @@ bild_passt() { # bild commit quelle
 zeit_s() { # ISO-Zeit (UTC, Z) → Sekunden; streng, mit Rückprobe (kein 30. Februar)
   local s
   [[ "$1" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] || return 1
-  s="$(date -u -d "${1/T/ } UTC" +%s 2>/dev/null)" || return 1
+  local x="${1%Z}"
+  s="$(date -u -d "${x/T/ } UTC" +%s 2>/dev/null)" || return 1
   [[ "$(date -u -d "@$s" +%Y-%m-%dT%H:%M:%SZ)" == "$1" ]] || return 1
   printf '%s' "$s"
 }
