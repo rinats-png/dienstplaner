@@ -10,6 +10,9 @@
 export const W185_DATEI = "src/ansichten/monatsabschluss.jsx";
 /** Stand vor W185 (origin/acc45/steuerung-archiv). */
 export const W185_BASIS = "d724ee05";
+/** Git-Blob-Kennung der Datei in W185_BASIS (`git rev-parse d724ee05:src/ansichten/monatsabschluss.jsx`). Die CI holt nur den
+    letzten Commit (flache Kopie); der Vergleich über die Blob-Kennung braucht keinen Verlauf und ist ebenso byte-genau. */
+export const W185_BASIS_BLOB = "9cd40a4bb540d078b0cd82afab06e27c6898dc1d";
 
 export const NACHTRAG_W185_LOESCHUNG = Object.freeze([
   ["          {verlauf.map((x) => x.art === \"loeschung\" ? (\n"

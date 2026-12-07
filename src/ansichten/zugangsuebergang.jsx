@@ -65,6 +65,77 @@ function BrGeltung({ br, api, nachher }) {
     </Card>);
 }
 
+/* N-04 b: Vorbereitung der Zuständigkeiten — nur, wenn der Server `vertretung` liefert (CENTRIC_BR_ZUSTAENDIGKEIT_VORBEREITUNG,
+   Vorgabe aus). Ohne Wirkung auf Rechte und Sicht. Gespeichert wird erst mit dem Knopf, nie schon mit der Auswahl; wer das
+   darf, welche Werte gelten und ob die Anmeldung frisch genug ist, entscheidet allein der Server. Ohne Inline-Stile (W109). */
+const umfangText = (z, einheitName) => (z.art === "einheit" || z.art === "alle"
+  ? (z.art === "alle" ? BR_ART.alle : einheitName(String(z.nachherEingeraeumt?.umfang || "").replace(/^einheit:/, "")))
+  : BR_ART[z.art] || z.art);
+
+function BrVorbereitung({ v, einheiten, api, nachher }) {
+  const [wahl, setWahl] = useState({});
+  const [laeuft, setLaeuft] = useState(false);
+  const [fehler, setFehler] = useState(null);
+  const [meldung, setMeldung] = useState("");
+  const einheitName = (id) => (id === "ALLE" ? BR_ART.alle : (einheiten.find((e) => e.id === id) || {}).name || "unbekannte Einheit");
+  const speichern = async (z, wert) => {
+    if (laeuft) return;
+    setLaeuft(true); setFehler(null); setMeldung("");
+    try {
+      await api.brZustaendigkeitSetzen({ kennung: z.kennung, einheit: wert === "" ? null : wert });
+      if (nachher) await nachher();
+      setWahl((w) => { const { [z.kennung]: _weg, ...rest } = w; return rest; });
+      setMeldung(wert === "" ? `Vorbereitung für …${z.kennung} entfernt.` : `Vorbereitung für …${z.kennung} gespeichert.`);
+    } catch (e) { setFehler(String((e && e.message) || e)); }
+    finally { setLaeuft(false); }
+  };
+  const unklarePersonen = (v.personengebunden || []).filter((p) => p.einheitFehlt || p.mehrdeutig).length;
+  return (
+    <Card data-br-vorbereitung>
+      <CardHead right={<Lab>{v.offen ? `${v.offen} offen` : "nichts offen"}</Lab>}>Zuständigkeiten der Vertretung vorbereiten</CardHead>
+      <p className="leise">
+        Hier legen Sie vorab fest, für welche Einheit ein Betriebsratszugang ohne Person zuständig sein soll. Die Vorbereitung
+        ändert heute weder Rechte noch Sicht. Wirken kann sie erst, wenn die Begrenzung gesondert freigegeben und die Festlegung
+        ausdrücklich übernommen wird. Zum Speichern muss die Anmeldung frisch sein.</p>
+      <table className="raster raster-stapel" aria-label="Betriebsratszugänge ohne Person">
+        <thead><tr><th scope="col">Kennung</th><th scope="col">Heute eingeräumt</th><th scope="col">Vorbereitet</th><th scope="col">Ändern</th></tr></thead>
+        <tbody>
+          {v.zugaenge.map((z) => {
+            const bisher = z.vorbereitet || "";
+            const neu = wahl[z.kennung] ?? bisher;
+            const fremd = bisher && bisher !== "ALLE" && !einheiten.some((e) => e.id === bisher);
+            return (
+              <tr key={z.kennung} data-kennung={z.kennung}>
+                <td data-label="Kennung">…{z.kennung}</td>
+                <td data-label="Heute eingeräumt">{umfangText(z, einheitName)}</td>
+                <td data-label="Vorbereitet">
+                  <Pill size="sm" tone={bisher && !z.vorbereitetUngueltig && !z.abweichung ? "neutral" : "warn"}>
+                    {bisher ? einheitName(bisher) : "nicht vorbereitet"}</Pill>
+                  {z.vorbereitetUngueltig ? " nicht mehr gültig, bitte neu wählen" : z.abweichung ? " weicht von der Einräumung ab" : ""}</td>
+                <td data-label="Ändern">
+                  {z.aelter ? "älterer Code: erst nach seiner nächsten Anmeldung" : <>
+                    <Sel aria-label={`Vorbereitete Zuständigkeit …${z.kennung}`} disabled={laeuft} value={neu}
+                      onChange={(e) => setWahl((w) => ({ ...w, [z.kennung]: e.target.value }))}>
+                      <option value="">Keine Vorbereitung</option>
+                      {fremd && <option value={bisher} disabled>unbekannte Einheit</option>}
+                      {einheiten.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
+                      <option value="ALLE">Alle Einheiten</option>
+                    </Sel>{" "}
+                    <Btn size="sm" disabled={laeuft || neu === bisher} aria-label={`Speichern: Zuständigkeit …${z.kennung}`}
+                      onClick={() => speichern(z, neu)}>Speichern</Btn></>}
+                </td>
+              </tr>);
+          })}
+        </tbody>
+      </table>
+      {unklarePersonen > 0 && <p className="leise">
+        Personengebundene Betriebsratszugänge ohne eindeutige Einheit der Person: {unklarePersonen}. Für sie wird hier nichts
+        festgelegt; die Einheit steht an der Person.</p>}
+      <p role="status" className="leise">{meldung}</p>
+      {fehler && <p role="alert" className="leise">{fehler}</p>}
+    </Card>);
+}
+
 /** Bestehende Einladungsmaske ansteuern (Karte „Zugang einladen“ derselben Seite). */
 const zurEinladung = (doc = typeof document !== "undefined" ? document : null) => {
   const feld = doc && doc.querySelector('[aria-label="Person für die Einladung"]');
@@ -95,7 +166,14 @@ export function ZugangsUebergang({ sitz, api = SP, oeffnePerson, vorgabe = null 
   if (fehler && !stand) return null;
   const br = stand && stand.brGeltung && Array.isArray(stand.brGeltung.codes) && stand.brGeltung.codes.length
     && Array.isArray(stand.brGeltung.einheiten) ? <BrGeltung br={stand.brGeltung} api={api} nachher={laden} /> : null;
-  if (!stand || !stand.uebergang || !Array.isArray(stand.codes) || !stand.codes.length) return br;
+  /* Einheiten aus dem eigenen Betrieb (der Server prüft den Wert erneut); „ALLE“ steht als eigene Wahl. */
+  const einheiten = ((sitz && sitz.mandant && sitz.mandant.einheiten) || []).filter((e) => e && e.id !== undefined && e.id !== null && String(e.id) !== "ALLE")
+    .map((e) => ({ id: String(e.id), name: e.name || String(e.id) }));
+  const v = stand && stand.vertretung;
+  const vorbereitung = v && Array.isArray(v.zugaenge) && v.zugaenge.length
+    ? <BrVorbereitung v={v} einheiten={einheiten} api={api} nachher={laden} /> : null;
+  const brKarten = br || vorbereitung ? <>{br}{vorbereitung}</> : null;
+  if (!stand || !stand.uebergang || !Array.isArray(stand.codes) || !stand.codes.length) return brKarten;
   const u = stand.uebergang;
   const personen = (sitz && sitz.mandant && Array.isArray(sitz.mandant.personen)) ? sitz.mandant.personen : [];
   const personVon = (id) => personen.find((x) => x && String(x.id) === String(id)) || null;
@@ -156,5 +234,5 @@ export function ZugangsUebergang({ sitz, api = SP, oeffnePerson, vorgabe = null 
         </ol>
       </div>
     </Card>
-    {br}</>);
+    {brKarten}</>);
 }

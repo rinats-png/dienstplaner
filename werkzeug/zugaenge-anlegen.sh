@@ -137,6 +137,69 @@ aktive() {                     # rolle  [jq-Zusatzfilter]
   printf '%s' "$UEBERSICHT" | jq "[.zugaenge[] | select(.gesperrt == false and .rolle == \"$1\" ${2:-})] | length"
 }
 
+# --------------------------------------------------------------------------
+# Welcher Betrieb steht wo? (W244)
+#
+# Die Reihenfolge im Raum ist keine feste Größe. Stelle und Kennung kommen
+# deshalb aus dem Server (GET /einrichten/bindung, reiner Trockenlauf),
+# gesucht wird über den Betriebsnamen. Alles wird geprüft, BEVOR irgendetwas
+# entsteht: Passt etwas nicht, bricht das Skript ohne Änderung ab.
+# --------------------------------------------------------------------------
+DEMO_NAMEN=("Nordwacht Sicherheitsdienste" "Seniorenzentrum Lindenhof" "Steinbach Fertigung")
+declare -A DEMO_LAGE=()       # Name -> Stelle, Kennung, Name im Server (Tabulator)
+
+abbruch() {
+  echo "ABBRUCH: $1" >&2
+  echo "Prüfen mit GET $SITE/einrichten/bindung?bestand=$RAUM (docs/acc45/DEMORAUM-KENNUNGEN-2026-12-07.md)." >&2
+  exit 1
+}
+
+# Setzt BINDUNG_STATUS und BINDUNG.
+bindung_lesen() {
+  local roh
+  roh=$(curl -sS ${ZF_KOPF[@]+"${ZF_KOPF[@]}"} -w '\n%{http_code}' "$SITE/einrichten/bindung?bestand=$RAUM" \
+    -H "authorization: Bearer $CENTRIC_ADMIN")
+  BINDUNG_STATUS=${roh##*$'\n'}
+  BINDUNG=${roh%$'\n'*}
+}
+
+# Genau ein Betrieb dieses Namens (auch mit „ GmbH") mit eindeutiger Kennung, sonst nichts.
+betrieb_zu() {                 # name
+  printf '%s' "$BINDUNG" | jq -er --arg n "$1" '.betriebe as $b
+    | [$b[] | select(.name == $n or .name == ($n + " GmbH"))]
+    | select(length == 1) | .[0] as $t
+    | select(($t.id | type) == "string" and $t.id != "" and ([$b[] | select(.id == $t.id)] | length) == 1)
+    | "\($t.stelle)\t\($t.id)\t\($t.name)"'
+}
+
+# Anzahl aktiver Demozugänge (Leitung), die zum jq-Filter passen.
+demozugaenge() {               # filter  name  kennung  stelle
+  printf '%s' "$UEBERSICHT" | jq --arg n "$2" --arg id "$3" --argjson s "$4" \
+    "[.zugaenge[] | select(.gesperrt == false and .rolle == \"leitung\" and .demo == true) | select($1)] | length"
+}
+
+AUSSTEHEND=0
+bindung_lesen
+case "$BINDUNG_STATUS" in
+  409) AUSSTEHEND=1 ;;
+  200)
+    for n in "${DEMO_NAMEN[@]}"; do
+      lage=$(betrieb_zu "$n") \
+        || abbruch "Im Raum $RAUM gibt es nicht genau einen Betrieb „$n\" mit eindeutiger Kennung. Nichts geändert."
+      DEMO_LAGE[$n]=$lage
+      IFS=$'\t' read -r stelle kennung _ <<< "$lage"
+      [ "$(demozugaenge '.name == $n and .mandantId != $id' "$n" "$kennung" "$stelle")" -eq 0 ] \
+        || abbruch "Ein aktiver Demozugang „$n\" ist nicht an diesen Betrieb ($kennung) gebunden. Nichts geändert."
+      # Fehlt der Zugang, darf die Stelle nicht noch von einem anderen belegt sein (der Server wiese ihn mit 409 ab).
+      if [ "$(demozugaenge '.mandantId == $id' "$n" "$kennung" "$stelle")" -eq 0 ]; then
+        [ "$(demozugaenge '(.betrieb // 0) == $s' "$n" "$kennung" "$stelle")" -eq 0 ] \
+          || abbruch "„$n\" steht an Stelle $stelle, dort ist ein aktiver Demozugang eines anderen Betriebs vermerkt. Nichts geändert."
+      fi
+    done
+    ;;
+  *) abbruch "Betriebe des Raums $RAUM nicht lesbar (HTTP $BINDUNG_STATUS). Nichts geändert." ;;
+esac
+
 ANGELEGT=0
 UEBERSPRUNGEN=0
 angelegt() { ANGELEGT=$((ANGELEGT + 1)); echo "   angelegt: $1"; }
@@ -190,35 +253,39 @@ fi
 # --------------------------------------------------------------------------
 # 2. Die drei Demobetriebe
 #
-# Alle drei liegen im selben Raum und unterscheiden sich durch den Index in
-# `mandanten` — so ist es in startbestand() angelegt:
-#   0 Nordwacht Sicherheitsdienste (Sicherheit, 16 Personen, Rufbereitschaft)
-#   1 Seniorenzentrum Lindenhof    (Pflege, 13 Personen, TVöD-Wochenstunden)
-#   2 Steinbach Fertigung          (Produktion, 11 Personen, Testbetrieb)
+# Alle drei liegen im selben Raum. Welcher Betrieb an welcher Stelle steht,
+# sagt der Server (Vorprüfung oben) — nie eine feste Zahl hier.
 #
-# Vorhanden heißt: ein aktiver Demozugang mit demselben Betriebsindex und
-# derselben Rolle. Der Name spielt keine Rolle — er ist Anzeige, nicht
-# Schlüssel.
+# Vorhanden heißt: ein aktiver Demozugang der Rolle Leitung, gebunden an die
+# Kennung dieses Betriebs.
 # --------------------------------------------------------------------------
-demo() {                       # index  name  gruppe  hinweis
-  echo "→ Demobetrieb: $2"
-  if [ "$(aktive leitung "and .demo == true and .betrieb == $1")" -gt 0 ]; then
-    uebersprungen "Demobetrieb $2"
+demo() {                       # name  gruppe  hinweis
+  echo "→ Demobetrieb: $1"
+  local stelle kennung
+  IFS=$'\t' read -r stelle kennung _ <<< "${DEMO_LAGE[$1]}"
+  if [ "$(demozugaenge '.mandantId == $id' "$1" "$kennung" "$stelle")" -gt 0 ]; then
+    uebersprungen "Demobetrieb $1"
     {
-      echo "DEMO — $2"
+      echo "DEMO — $1"
       echo "  bereits vorhanden — kein neuer Code."
       echo
     } >> "$AUSGABE"
     return
   fi
-  local antwort code
-  antwort=$(einrichten "{\"name\":\"$2\",\"bestand\":\"$RAUM\",\"rolle\":\"leitung\",\"betrieb\":$1,\"demo\":true,\"gruppe\":\"$3\",\"hinweis\":\"$4\"}")
-  code=$(code_aus "$antwort" "Demobetrieb $2")
-  angelegt "Demobetrieb $2"
+  # Unmittelbar vor der Anlage erneut lesen: Stelle, Kennung und Name müssen unverändert sein.
+  local antwort code jetzt
+  bindung_lesen
+  jetzt=""
+  if [ "$BINDUNG_STATUS" = "200" ]; then jetzt=$(betrieb_zu "$1") || jetzt=""; fi
+  [ "$jetzt" = "${DEMO_LAGE[$1]}" ] \
+    || abbruch "Der Betrieb „$1\" hat sich während des Laufs geändert. Nicht angelegt; bereits erzeugte Codes stehen in $AUSGABE."
+  antwort=$(einrichten "{\"name\":\"$1\",\"bestand\":\"$RAUM\",\"rolle\":\"leitung\",\"betrieb\":$stelle,\"demo\":true,\"gruppe\":\"$2\",\"hinweis\":\"$3\"}")
+  code=$(code_aus "$antwort" "Demobetrieb $1")
+  angelegt "Demobetrieb $1"
   {
-    echo "DEMO — $2"
+    echo "DEMO — $1"
     echo "  Code:  $code   (wird auf der Anmeldeseite nicht gebraucht)"
-    echo "  Zeigt: $4"
+    echo "  Zeigt: $3"
     echo
   } >> "$AUSGABE"
 }
@@ -229,11 +296,7 @@ demo() {                       # index  name  gruppe  hinweis
 # Server prüft die drei Kennungen m-nordwacht, m-lindenhof, m-steinbach in
 # dieser Reihenfolge). Vorher entstanden die Codes hier, und der erste
 # Browser, der hineinkam, schrieb den Bestand.
-AUSSTEHEND=0
-RAUMSTATUS=$(curl -sS ${ZF_KOPF[@]+"${ZF_KOPF[@]}"} -o /dev/null -w "%{http_code}" "$SITE/einrichten/bindung?bestand=$RAUM" \
-  -H "authorization: Bearer $CENTRIC_ADMIN")
-if [ "$RAUMSTATUS" = "409" ]; then
-  AUSSTEHEND=1
+if [ "$AUSSTEHEND" -eq 1 ]; then
   echo "→ Demobetriebe: Raum $RAUM ist noch nicht eingerichtet — ausstehend"
   {
     echo "DEMO — ausstehend"
@@ -243,11 +306,11 @@ if [ "$RAUMSTATUS" = "409" ]; then
     echo
   } >> "$AUSGABE"
 else
-  demo 0 "Nordwacht Sicherheitsdienste" "Sicherheitsdienst" \
+  demo "Nordwacht Sicherheitsdienste" "Sicherheitsdienst" \
     "Zwei Standorte, Rufbereitschaft, Sachkunde nach 34a GewO"
-  demo 1 "Seniorenzentrum Lindenhof" "Pflege" \
+  demo "Seniorenzentrum Lindenhof" "Pflege" \
     "Drei Wohnbereiche, Pflegefachkraftquote, Wechselschicht"
-  demo 2 "Steinbach Fertigung" "Produktion" \
+  demo "Steinbach Fertigung" "Produktion" \
     "Vollkonti im Werk, Staplerschein mit Ablaufdatum"
 fi
 

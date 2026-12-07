@@ -8,7 +8,7 @@
    ========================================================================== */
 import { describe, it, expect } from "vitest";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { bewerten, gruen, MODULE, SPALTEN, OHNE_DATEN, VORBEREITUNG, PFLICHT,
@@ -122,6 +122,16 @@ describe("W236 Kandidat ist genau der Commit", () => {
     "%s verändert den Kandidaten → Fehler", (_n, attribute, fehler) => mitVerzeichnis((d) => {
       const { r, sha } = repo(d, { "a.txt": "$Format:%H$\n", ".gitattributes": attribute });
       expect(() => kandidatHolen(r, sha, path.join(d, "ziel"))).toThrow(fehler);
+    }));
+  it.each([["innerhalb", "a.txt"], ["nach außen", "../draussen"], ["absolut", "/etc/hostname"], ["ins Leere", "fehlt"]])(
+    "symbolischer Link (%s) → ganzer Kandidat abgewiesen, nichts entpackt", (_n, wohin) => mitVerzeichnis((d) => {
+      const { r, git } = repo(d, { "a.txt": "a\n" });
+      symlinkSync(wohin, path.join(r, "verweis"));
+      git("add", "-A"); git("commit", "-qm", "link");
+      expect(git("ls-files", "-s", "verweis")).toMatch(/^120000 /);
+      const ziel = path.join(d, "ziel");
+      expect(() => kandidatHolen(r, git("rev-parse", "HEAD"), ziel)).toThrow(/verweis: symbolischer Link/);
+      expect(existsSync(ziel) ? readdirSync(ziel) : []).toEqual([]);
     }));
   it("package-lock: nur Registry-Pakete mit Prüfsumme", () => {
     const gutesPaket = { resolved: "https://registry.npmjs.org/a/-/a-1.tgz", integrity: "sha512-x" };

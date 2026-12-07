@@ -7,9 +7,8 @@
    POST /api/zugang-br-einheit (merge-sicher über kontoAendern, protokolliert).
    ========================================================================== */
 import { brGeltung, BR_BETRIEBSWEIT } from "./sicht.mjs";
-import { imBetrieb, gemeinsamerCode } from "./b3-assistent.mjs";
+import { imBetrieb, gemeinsamerCode, gebundeneKonten } from "./b3-assistent.mjs";
 import { betriebstag } from "./betriebszeit.mjs";
-import { codeBindung } from "./erstbefuellung.mjs";
 
 export const BR_EINHEIT_UNGUELTIG = "BR_EINHEIT_UNGUELTIG";
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
@@ -41,13 +40,9 @@ export function brEinheitArt(betrieb, k) {
   return brGeltung(betrieb, { einheit: e }).einheit ? "einheit" : "unbekannt";
 }
 
-/** W225: Zugänge OHNE Betriebskennung zählen für die BR-Wege nur, solange sie eindeutig auf einen Betrieb zeigen
- *  (codeBindung: genau ein Betrieb, Stelle 0, Folge unverändert). Sonst ordnete allein die Stelle sie zu, und die Leitung
- *  eines anderen Betriebs sähe oder änderte sie. Zugänge mit Kennung bleiben unverändert. @param {Record<string, any>} konten @param {any} bestand */
-export function brKontenGebunden(konten, bestand) {
-  return Object.fromEntries(Object.entries(istObjekt(konten) ? konten : {})
-    .filter(([, k]) => istObjekt(k) && (!!k.mandantId || codeBindung(bestand, k).ok)));
-}
+/** W225/W243: Die BR-Wege zählen nur Zugänge, die nach der Regel der Anmeldung noch binden (gebundeneKonten) — sonst
+ *  ordnete bei Altcodes allein die Stelle sie zu, und entwertete Zugänge mit Kennung blieben änderbar. */
+export const brKontenGebunden = gebundeneKonten;
 
 /** Ein wirksamer Betriebsratszugang ohne Person dieses Betriebs? */
 const brOhnePerson = (k, raum, ort, jetztMs) => imBetrieb(k, raum, ort) && k.rolle === "betriebsrat" && ohnePerson(k.person)

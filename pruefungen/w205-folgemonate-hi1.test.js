@@ -9,10 +9,10 @@
 import { describe, it, expect } from "vitest";
 import { createElement as h } from "react";
 import { readFileSync } from "node:fs";
-import { execFileSync } from "node:child_process";
+import { blobKennung, basisAusVerlauf } from "./hilfen/git-blob.mjs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { VeralteteFolgemonate } from "../src/komponenten/veraltete-folgemonate.jsx";
-import { W205_BASIS, W205_DATEIEN, ohneW205 } from "./w205-nachtrag.mjs";
+import { W205_BASIS, W205_BASIS_BLOBS, W205_DATEIEN, ohneW205 } from "./w205-nachtrag.mjs";
 
 const mit = (ma) => ({ id: "m1", monatsabschluss: ma });
 
@@ -51,9 +51,12 @@ describe("W205 Nachtrag: Rückrechnung ergibt die Basis byte-gleich", () => {
   it("N1 je Datei", () => {
     for (const d of W205_DATEIEN) {
       const jetzt = readFileSync(new URL(`../${d}`, import.meta.url), "utf8");
-      const basis = execFileSync("git", ["show", `${W205_BASIS}:${d}`], { encoding: "utf8" });
-      expect(ohneW205(d, jetzt), d).toBe(basis);
+      const rueck = ohneW205(d, jetzt);
+      expect(blobKennung(rueck), d).toBe(W205_BASIS_BLOBS[d]);                 // byte-gleich, ohne Verlauf prüfbar
+      const basis = basisAusVerlauf(W205_BASIS, d);                              // mit Verlauf zusätzlich: Pin = Basis
+      if (basis !== null) { expect(blobKennung(basis), d).toBe(W205_BASIS_BLOBS[d]); expect(rueck, d).toBe(basis); }
     }
+    expect(Object.keys(W205_BASIS_BLOBS).sort()).toEqual([...W205_DATEIEN].sort());
     expect(ohneW205("src/anders.jsx", "x")).toBe("x");
   });
 });

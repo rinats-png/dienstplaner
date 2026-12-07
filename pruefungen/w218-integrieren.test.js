@@ -111,6 +111,11 @@ describe("W218 integrieren.sh", () => {
     expect(lauf(spitze()).rc).toBe(15);
     expect(lauf(spitze(), { env: { CENTRIC_GESCHUETZT_OK: "1" } }).rc).toBe(0);
   });
+  it.each(["tor/x.sh", "pruefungen/edeploy1-x.test.js"])("geschützter Pfad %s: Abbruch 15; mit CENTRIC_GESCHUETZT_OK=1 erlaubt", (pfad) => {
+    g(repo, "checkout", "-q", "feature"); datei(repo, pfad, "x"); g(repo, "add", "-A"); g(repo, "commit", "-q", "-m", "s"); g(repo, "push", "-q", "origin", "feature"); g(repo, "checkout", "-q", ZIEL);
+    const r = lauf(spitze()); expect(r.rc, r.out).toBe(15); expect(r.zus).toContain(pfad);
+    expect(lauf(spitze(), { env: { CENTRIC_GESCHUETZT_OK: "1" } }).rc).toBe(0);
+  });
   it("zweiter gleichzeitiger Lauf: Abbruch 10 durch die Sperre", () => {
     const sperre = path.join(repo, ".git", "centric-integration.lock");
     expect(lauf(spitze()).rc).toBe(0); // Sperre frei -> Lauf möglich (Gegenprobe)

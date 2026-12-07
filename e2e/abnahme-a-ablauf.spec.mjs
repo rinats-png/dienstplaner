@@ -12,7 +12,7 @@
    Nur ein Viewport (1024x768; Schritt 2/4 auf 390x844 umgestellt): Der Ablauf schreibt Daten, die Rasterprüfung je Viewport
    macht barrierefreiheit.spec.mjs. Nur erfundene Daten; Codes nie ausgegeben. */
 import { test, expect, geheZu, axePruefen, schreibvorgaengeVerfolgen } from "./hilfen.mjs";
-import { BASIS, BETREIBER_VAR } from "./umgebung.mjs";
+import { BASIS, BETREIBER_ABNAHME_VAR } from "./umgebung.mjs";
 import { abnahmeHeute } from "./zeitbasis.mjs";
 
 const PROJEKT = "1024x768";
@@ -72,7 +72,7 @@ const C = {};
 test.describe.serial("Abnahme Strang A: Betrieb → Personal → Plan → Freigabe → Beschäftigte, zwei Betriebe", () => {
   test.beforeAll(async ({}, testInfo) => {
     if (testInfo.project.name !== PROJEKT) return;
-    const bcode = process.env[BETREIBER_VAR];
+    const bcode = process.env[BETREIBER_ABNAHME_VAR];   // eigene „zugaenge“-Zählung (W238)
     if (!bcode) throw new Error("Kein Betreibercode (global-setup.mjs gelaufen?)");
     const bt = await anmeldenApi(bcode);
     const lauf = Date.now().toString(36);
@@ -140,18 +140,21 @@ test.describe.serial("Abnahme Strang A: Betrieb → Personal → Plan → Freiga
     await geheZu(page, "Mein Plan");
     const t = await seitenText(page);
     expect(t).toMatch(/entwurf/i);          // Rubrik in Großbuchstaben (CSS), daher ohne Groß-/Kleinschreibung
-    /* W60 (Review Opus): die Woche mit TAG — dort steht der Entwurfsdienst; die Karte zeigt „frei“, nicht den Dienst.
-       Gegenprobe mit demselben Weg nach der Freigabe in Schritt 4 (dieselbe Karte zeigt dann den Dienst). */
+    /* W60 (Review Opus): die Woche mit TAG — dort steht der Entwurfsdienst; die Karte zeigt nicht den Dienst, sondern seit
+       W160 B2 „noch nicht veröffentlicht“ (vorher „frei“). Gegenprobe mit demselben Weg nach der Freigabe in Schritt 4
+       (dieselbe Karte zeigt dann den Dienst). */
     const karte = await wocheVonTag(page);
-    await expect(karte).toContainText("frei");
+    await expect(karte).toContainText("noch nicht veröffentlicht");
     await expect(karte).not.toContainText(DIENST);
     expect(await seitenText(page)).not.toContain(DIENST);
     /* W60: Vorgabe ist seit W3 die Woche (docs/kennzahlen/design.json Nr. 44: „Woche“ ist Vorgabe wie Referenz, „Liste“ und
-       „Monat“ wählbar). Die sechs Wochen ab heute (TAG liegt darin) zeigt die Liste — dort prüfen. */
+       „Monat“ wählbar). Die sechs Wochen ab heute (TAG liegt darin) zeigt die Liste — dort prüfen. Seit W160 nennt die Liste
+       Entwurfstage „noch nicht veröffentlicht“ statt „Keine Dienste in den nächsten sechs Wochen“ (src/ansichten/mobil.jsx). */
     await page.getByRole("tab", { name: "Liste", exact: true }).click();
     await expect(page.getByRole("tab", { name: "Liste", exact: true })).toHaveAttribute("aria-selected", "true");
     const liste = await seitenText(page);
-    expect(liste).toContain("Keine Dienste in den nächsten sechs Wochen");
+    expect(liste).toMatch(/noch nicht veröffentlicht/);
+    expect(liste).not.toContain("Keine Dienste in den nächsten sechs Wochen");
     expect(liste).not.toContain(DIENST);
   });
 
