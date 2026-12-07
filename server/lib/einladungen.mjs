@@ -82,7 +82,8 @@ import { kiBrPauseAktiv } from "./ki-steuerung.mjs";
 import { darf, eigenerMandant, wirksameRolle, sitzungsRolleBekannt } from "./rechte.mjs";
 import { aktivePerson } from "./personengueltig.mjs";
 import { heuteBerlin } from "./zeiterfassung.mjs";
-import { betriebFuerNeuenCode } from "./erstbefuellung.mjs";
+import { betriebFuerNeuenCode, stelleDerKennung } from "./erstbefuellung.mjs";
+import { bindungEntwertet } from "./betriebsfolge.mjs";
 import { unterRaumsperre } from "./raumsperre.mjs";
 import { rollenPflicht, rollenFaktorFrisch, rollenFaktorEingerichtet } from "./betreiber-zweifaktor.mjs";
 import { accountLesenPerId } from "./accounts.mjs";
@@ -717,8 +718,12 @@ export async function einladungEinloesen(store, { einladung, bestandLesen, jetzt
         return abschluss(nein(410, EINLADUNG_UNGUELTIG, "entwertet"));
 
       const gelesen = await bestandLesen(e.bestand);
-      const bindung = betriebFuerNeuenCode(gelesen && gelesen.bestand, e.betrieb);
-      if (bindung.grund || bindung.mandantId !== e.mandantId)
+      /* W225 (Betreibervorgabe 07.12.): die JETZIGE Stelle der Kennung (Löschen/Umsortieren davor); wurde der Betrieb
+         nach der Einladung entfernt, gilt sie nicht mehr — auch wenn er wieder eingefügt ist (betriebsfolge.mjs). */
+      const stelleE = gelesen && gelesen.bestand ? stelleDerKennung(gelesen.bestand, e.mandantId) : null;
+      const bindung = betriebFuerNeuenCode(gelesen && gelesen.bestand, stelleE ?? e.betrieb);
+      if (bindung.grund || bindung.mandantId !== e.mandantId
+        || bindungEntwertet(gelesen.bestand, e.mandantId, e.angelegt))
         return abschluss(nein(409, "Der Betrieb dieser Einladung hat sich geändert. Bitte neu einladen lassen.", "betrieb verschoben"));
       const m = gelesen.bestand.mandanten[bindung.betrieb];
       const p = aktivePerson(m, e.person, heuteBerlin(new Date(jetzt())));
