@@ -137,3 +137,28 @@ ausdrücklich umbinden · Regressionstests `pruefungen/w225-betriebsbindung.test
   Gehört zur Bindung allein über die Kennung (Umstellung setzt Zähler zurück).
 - **Auflage 4:** Abgelaufene Codes ohne Kennung blockieren das Anhängen nicht.
 - **Auflage 5:** Mutationstests für die Doppelkennungszeile, `rollenwechselErlaubt` und S5 bei doppelten Kennungen.
+
+## Nachtrag 2: Löschen wieder möglich, aber ohne Stellenverschiebung betroffener Betriebe
+
+Die Regel „nur Anhängen“ hatte jedes Löschen gesperrt (KIPP-4 in `erstleitung-bestand-differenz` rot). Legitime Wege, die
+Betriebe aus einer Liste entfernen:
+
+- Betreiberkonsole „Mandant löschen“ (`src/app/aktionen/betreiber.js`): erst `raumLoeschen` des Kundenraums, dann wird
+  der Eintrag aus der Konsolenliste entfernt, auch mitten in der Liste. Unter „nur Anhängen“ war dieser letzte Schritt
+  blockiert.
+- Ein Betrieb in einem Mehrbetriebsraum wird entfernt, auch zum Wiedereinfügen (KIPP-4).
+- Löschlauf und DSGVO-Löschung arbeiten über `raumLoeschen` (ganzer Raum) bzw. innerhalb eines Betriebs, nicht über die
+  Liste. Ein Vertragsende ändert den Status, nicht die Liste. Diese Wege sind nicht betroffen.
+
+Neue Regel (`betriebslisteAenderung`): Eine Änderung der Folge ist frei, solange kein **bleibender** Betrieb seine Stelle
+wechselt. Das gilt für Anhängen und Löschen am Ende. Wechselt ein Betrieb seine Stelle, ist die Änderung nur frei, wenn
+auf ihn kein nutzbarer Zugang (nicht gesperrt, nicht abgelaufen) und keine aktive Mitgliedschaft zeigt. Beispiele:
+mittleres Löschen in der Konsolenliste, ein Raum ohne Kundenzugänge. Sonst 409.
+
+Nutzbare Zugänge ohne Kennung im Raum sperren weiterhin jede Änderung der Folge. Zugänge und Mitgliedschaften werden
+streng gelesen (`alleKontenStreng`, `mitgliedschaftenDesRaumsStreng`): ein Lesefehler ergibt 5xx, nichts wird
+geschrieben. Der KIPP-4-Test war fachlich richtig und bleibt unverändert grün.
+
+Offen bis zur Bindung allein über die Kennung: In einem Kundenraum mit mehreren Betrieben lässt sich ein Betrieb vor
+einem Betrieb mit aktiven Zugängen nicht löschen. Umweg: den Betrieb ans Ende sortieren ist ebenfalls gesperrt. Also
+Zugänge des verschobenen Betriebs vorher sperren (das ist unumkehrbar) oder die Kennungsbindung abwarten.

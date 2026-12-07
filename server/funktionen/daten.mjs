@@ -125,7 +125,7 @@ import { schichtzuordnungProtokollZeilen, modellKuerzungFehlerBestand, wiederher
   from "../lib/schichtzuordnung.mjs";
 import { kiSteuerungProtokollZeilen, kiSteuerungVerwerfen, betriebsratKontenZeilen, kiBrPauseAktiv } from "../lib/ki-steuerung.mjs";
 import { VORLAGEN, vorlageBestand, demoGestaltPruefen, demoOhneVertrag, codeBindung, betriebFuerNeuenCode,
-  betriebslisteAenderung } from "../lib/erstbefuellung.mjs";
+  betriebslisteAendernPruefen } from "../lib/erstbefuellung.mjs";
 import { datenrettungGueltig, datenrettungVerbrauchen, betriebAusSicherung } from "../lib/sicherungen.mjs";
 import { SICHERUNG_ROLLEN, WIEDERHERSTELLEN_ROLLEN, MARKE, sicherungAnlegen, eigenerBetrieb,
   betriebsSicherung, auszuduennen, listenEintrag, betriebWiederherstellen,
@@ -2278,7 +2278,7 @@ async function behandeln(req, context, ctx) {
           const altB = jetzt && jetzt.bestand ? jetzt.bestand : null;
           const folgeGleich = !!altB && JSON.stringify((altB.mandanten || []).map((m) => m && m.id))
             === JSON.stringify((zuSchreiben.mandanten || []).map((m) => m && m.id));
-          const blG = betriebslisteAenderung(altB, zuSchreiben, folgeGleich ? null : await alleKonten(store), s.bestand);
+          const blG = folgeGleich ? null : await betriebslisteAendernPruefen(store, altB, zuSchreiben, s.bestand);
           if (blG) {
             await protokoll("schreiben", ks, "abgewiesen", `Betriebsliste: ${blG.slice(0, 80)}`, wer);
             return antwort({ fehler: "Die Betriebe wurden nicht geändert.", code: "BETRIEBSLISTE_BINDUNG",
