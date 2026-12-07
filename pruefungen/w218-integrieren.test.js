@@ -269,11 +269,13 @@ describe("W231 Nacharbeit: Bindung, Variablen, Signale, abgebrochene Anlage", ()
     const pids = path.join(w, "pids"); const entkommen = path.join(w, "entkommen");
     writeFileSync(liste(), `${spitze()} P-1 ja\n`);
     // Enkelprozess ignoriert TERM/INT/HUP: er muss trotzdem enden
-    stufe("vitest", `bash -c 'trap "" TERM INT HUP; echo $$ >> ${pids}; exec sleep 40' &\nsetsid sleep 40 >/dev/null 2>&1 &\necho $! > ${entkommen}\necho $$ >> ${pids}\nwait`);
+    // Der entkommene Prozess meldet seine PID selbst, also erst NACH setsid: vorher läge er noch in der Gruppe der Stufe und stürbe mit ihr (CI: kill ESRCH)
+    stufe("vitest", `bash -c 'trap "" TERM INT HUP; echo $$ >> ${pids}; exec sleep 40' &\nsetsid bash -c 'echo $$ > ${entkommen}; exec sleep 40' >/dev/null 2>&1 &\necho $$ >> ${pids}\nwait`);
     const p = spawn("bash", [SKRIPT, "feature", spitze(), "--push"], { cwd: repo, env: umgebung(), stdio: "ignore" });
     const ende = new Promise((ok) => p.on("exit", (rc) => ok(rc)));
     const gestartet = () => (existsSync(pids) ? readFileSync(pids, "utf8").trim().split("\n").map(Number) : []);
-    await warte(() => gestartet().length === 2);
+    const entkommenePid = () => (existsSync(entkommen) ? Number(readFileSync(entkommen, "utf8")) : 0);
+    await warte(() => gestartet().length === 2 && entkommenePid() > 0);
     // zeit-ok: echte Dauermessung am fremden Prozess (Signal bis Skriptende); eine feste Uhr würde die Aussage aufheben.
     const vorher = remoteZiel(); const beginn = Date.now();
     p.kill(signal);
@@ -282,7 +284,8 @@ describe("W231 Nacharbeit: Bindung, Variablen, Signale, abgebrochene Anlage", ()
     await warte(() => gestartet().every((x) => !lebt(x)));
     expect(spawnSync("flock", ["-n", path.join(repo, ".git", "centric-integration.lock"), "true"]).status).toBe(0);
     expect(g(wt, "rev-parse", "HEAD")).toBe(vorher); expect(remoteZiel()).toBe(vorher);
-    process.kill(Number(readFileSync(entkommen, "utf8"))); // eigene Sitzung wird nicht erfasst (im Skriptkopf genannt), hält aber die Sperre nicht
+    expect(lebt(entkommenePid())).toBe(true); // eigene Sitzung wird nicht erfasst (im Skriptkopf genannt), hält aber die Sperre nicht
+    process.kill(entkommenePid());
   }, 60000);
 
   const vermerk = () => path.join(repo, ".git", "centric-integrationsworktree.anlage");
