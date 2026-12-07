@@ -82,7 +82,7 @@ import { kiBrPauseAktiv } from "./ki-steuerung.mjs";
 import { darf, eigenerMandant, wirksameRolle, sitzungsRolleBekannt } from "./rechte.mjs";
 import { aktivePerson } from "./personengueltig.mjs";
 import { heuteBerlin } from "./zeiterfassung.mjs";
-import { betriebFuerNeuenCode, stelleDerKennung } from "./erstbefuellung.mjs";
+import { betriebFuerNeuenCode, stelleDerKennung, codeBindung } from "./erstbefuellung.mjs";
 import { bindungEntwertet } from "./betriebsfolge.mjs";
 import { unterRaumsperre } from "./raumsperre.mjs";
 import { rollenPflicht, rollenFaktorFrisch, rollenFaktorEingerichtet } from "./betreiber-zweifaktor.mjs";
@@ -162,17 +162,19 @@ export const _neuerCode = neuerCode;
 const personName = (p) => [p.vorname, p.nachname].filter(Boolean).join(" ").trim() || String(p.id);
 
 /** Gehört dieser Kontoeintrag zu genau dieser Person in genau diesem Betrieb? */
-function kontoDerPerson(k, raum, betrieb, mandantId, person) {
+function kontoDerPerson(k, raum, bestand, mandantId, person) {
   if (!k || k.bestand !== raum || k.rolle === "betreiber" || k.demo === true) return false;
   if (k.person === null || k.person === undefined || String(k.person) !== String(person)) return false;
-  if (k.mandantId) return k.mandantId === mandantId;
-  return Number(k.betrieb ?? 0) === Number(betrieb);
+  /* W243: dieselbe Regel wie die Anmeldung — ein Code, der nicht mehr bindet (Altcode ohne eindeutige Zuordnung,
+     Betrieb entfernt), ist kein nutzbarer Zugang und zählt für keinen Betrieb. */
+  const b = codeBindung(bestand, k);
+  return b.ok && b.mandantId === mandantId;
 }
 
 /** Hat die Person schon einen nutzbaren Zugang? Ein Lesefehler wird weitergereicht (fail-closed, M2). */
-export async function aktiverZugangVorhanden(store, { raum, betrieb, mandantId, person }) {
+export async function aktiverZugangVorhanden(store, { raum, bestand, mandantId, person }) {
   const konten = await alleKontenStreng(store);
-  return Object.values(konten).some((k) => kontoDerPerson(k, raum, betrieb, mandantId, person) && !k.gesperrt);
+  return Object.values(konten).some((k) => kontoDerPerson(k, raum, bestand, mandantId, person) && !k.gesperrt);
 }
 
 /* --------------------------------------------------------------------------
@@ -493,7 +495,7 @@ export async function einladungAusstellen(store, { sitzung: s, bestand, personId
      das Einlösen — zwei gleichzeitige Ausstellungen lesen nicht beide dieselbe Nummer. */
   return unterRaumsperre(`@einladung:${ziel.raum}`, async () => {
     try {
-      if (await aktiverZugangVorhanden(store, ziel))
+      if (await aktiverZugangVorhanden(store, { ...ziel, bestand }))
         return nein(409, "Diese Person hat schon einen Zugang. Ein Code gehört genau einer Person — "
           + "für einen neuen bitte den alten zuerst sperren.", "zugang vorhanden");
     } catch { return nein(503, NICHT_LESBAR, "konten nicht lesbar"); }
@@ -735,7 +737,7 @@ export async function einladungEinloesen(store, { einladung, bestandLesen, jetzt
         return abschluss(nein(403, PAUSE_BETRIEBSRAT, "betriebsrat bei pause"));
 
       const ziel = { raum: e.bestand, betrieb: bindung.betrieb, mandantId: bindung.mandantId, person: e.person };
-      if (await aktiverZugangVorhanden(store, ziel))
+      if (await aktiverZugangVorhanden(store, { ...ziel, bestand: gelesen.bestand }))
         return abschluss(nein(409, "Für diese Person gibt es schon einen Zugang.", "zugang vorhanden"));
 
       /* M2: Die Kollisionsprüfung liest streng — ein Lesefehler ist kein „frei". */
