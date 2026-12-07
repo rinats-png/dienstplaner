@@ -4,14 +4,31 @@ Koordinator: lokale Claude-Code-Sitzung auf dem Lenovo (`DESKTOP-TO0I59E`)
 
 ## Wiederanlaufstand (maßgeblich, laufend gepflegt)
 
-**07.12. 15:44 MEZ — aktueller Kurzstand (geht allem Folgenden vor, auch allen älteren Produktionsangaben).**
-- **Produktion: `centric-dp:5b70b60a`** (`sha256:dcc884e0…bec4`), W243 abgenommen (`docs/acc45/W243-AUSLIEFERUNG-2026-12-07.md`); Rückweg `df2b4101` mit `.vor-20261207T123853Z/`.
-- **`acc45` = `24d495a7`**, Volllauf 962 Dateien / 22 140 Tests grün. Seit W243 integriert: W235, W238, W240, W241, W242, W244, N04-UI, W245, E7W-LISTE, CI-Reparaturen, W246, N14-REST, Design-Werkzeugprüfung, Designreferenz, Design-Runde 1, Doku-Nachzug, Kontextprüfung. GitHub „Prüfung“ grün bis `e376943c`; „Sicherheit“ rot (Scan-Ausnahme offen).
-- **Nicht produktiv:** W245, W246, Design-Runde 1. Bis W246 produktiv ist: in Kundenräumen keine Betriebe entfernen oder umsortieren (Anfügen am Ende ist erlaubt).
-- **Offen, nächste Schritte:** Monatsplan messen (Tageskopf, Personenspalte, DOM-Last; nicht neben Testläufen), danach Bereiche ohne Referenz; lange Namen, Bedienflächen, Lade-/Fehler-/Leerzustände, Firefox/WebKit; echte Geräte später. Paketstatus in `work-packages.json` nachziehen.
-- **Betreiber offen:** Scan-Ausnahme `e038fa9b`; W226/E-DEPLOY-1; W240-1..4; CLAUDE.md „höchstens 2 Worker“ anpassen (neuere Anordnung: dynamisch); freiwillig ungenutzte Connectoren abschalten; E-8.
-- Kontingent: Abo erschöpft, Zusatzguthaben (Rest von hier nicht messbar), API-Modus `abo`; Reset 08.12. 13:00.
+**Aktuell, Stand 07.12. 15:56 MEZ.** Nur dieser Abschnitt bis „Historie“ ist maßgeblich; alle Produktionsangaben weiter unten sind Geschichte.
+- **Produktion: `centric-dp:5b70b60a`** (`sha256:dcc884e0…bec4`), W243 abgenommen (`docs/acc45/W243-AUSLIEFERUNG-2026-12-07.md`); Rückweg `centric-dp:df2b4101` mit `.vor-20261207T123853Z/`.
+- **Entwicklung: `acc45/steuerung-archiv`**, zuletzt `24d495a7` integriert (962 Testdateien / 22 140 Tests grün). Nicht produktiv: u. a. W245, W246, Design-Runde 1.
+- **Betriebsliste in Kundenräumen:** keine Sicherheitsbeschränkung (Wiederherstellung produktiv aus; vor dem Einschalten W246 ausliefern).
+- **Parallelität:** dynamisch, keine feste Zahl (`CLAUDE.md`).
+- **Nächste Schritte:** Monatsplan messen (ruhiger Rechner); dann Auslieferungskandidat vorbereiten, Werkzeuginventur, Designrunde 2; Paketstatus in `work-packages.json` nachziehen. Nach dem Reset: ICM-Vergleiche mit drei Varianten.
+- **Betreiber offen:** Scan-Ausnahme `e038fa9b`; W226/E-DEPLOY-1; W240-1..4; E-8; Werkzeugliste zum Abschalten (folgt).
+- **Entscheidungen:** `docs/acc45/ENTSCHEIDUNG-BETREIBER-2026-12-07.md` und frühere; Auslieferung nur mit Freigabe je Image.
+- **Kontingent:** Abo erschöpft, Zusatzguthaben (von hier nicht messbar), API-Modus `abo`; Reset 08.12. 13:00.
 
+**8. Prozessregeln (dauerhaft verbindlich, Betreiber 06.12.)**
+- Je Lauf höchstens **ein** Überwachungsmechanismus, bevorzugt `run_in_background` (die Abschlussmeldung kommt von selbst). Keine unbegrenzten Wartschleifen, keine Doppelwächter, keine Statusabfragen im Takt.
+- **Nie `pgrep -f "<Muster>"`, wenn das Muster in der eigenen Kommandozeile steht** (so entstanden 45 ewige Wartegerüste).
+- Eine nicht leere Ergebnisdatei ist **kein** Abschlussnachweis. Nachweis = eindeutige Abschlusskennung in der Datei (z. B. `Test Files`-Zeile **oder** `EXIT=<code>`), der Exit-Code des Laufs und die Zuordnung zum Lauf (Dateiname je Lauf/Paket), jeweils mit Zeitgrenze (`timeout`).
+- Vor dem Beenden verwaister Prozesse: Arbeitsstände sichern, einzelne PIDs prüfen (Alter, Elternprozess, Kommandozeile), keine pauschalen Kills, keine Tests, Server, SSH, Worktrees treffen.
+- Bereits gültige Prüfergebnisse nicht ohne Anlass wiederholen; während langer Läufe sinnvolle unabhängige Arbeit.
+
+**9. Berichte:** Berichtspause bis Di 08.12. 13:00 MEZ. Cron `355c18fb` (nur Sitzung, 07.12. neu angelegt) feuert Di 13:07: `docs/berichte/2026-12-08/1300-ZUSAMMENFASSUNG.md` schreiben, separat committen, danach genau zwei wiederkehrende Erinnerungen
+(07:00, 19:00) anlegen (vorher `CronList`, nie doppelt). Sofort melden: Sicherheitsbefunde (auch Hinweise auf echte Nutzer in der Produktion; die Annahme „nur synthetische Daten“ ist unbestätigt), Produktionsstörungen,
+Datenintegrität, zwingende Betreiberhandlungen, Budget-/Kontingentgrenzen, E-8-Bezogenes.
+
+
+## Historie des Wiederanlaufstands (bis 06.12.2026, überholt, nur zur Nachvollziehbarkeit)
+
+### Kurzstände und Abschnitte vom 07.12.2026 (überholt)
 **07.12. 12:50 MEZ — früherer Kurzstand (überholt).**
 - **Produktion: `centric-dp:df2b4101`** (`sha256:ee7bddb4…85e3`, Betreiberfreigabe), seit 12:36 MEZ, healthy; Rückweg `90c04c40` mit `.vor-20261207T103613Z/`; Sicherung und Wiederherstellungsprobe vorher/nachher bestanden.
 - **13:15:** Demozugänge gebunden und abgenommen (`docs/acc45/W225-AUSLIEFERUNG-2026-12-07.md`). Doku-Bündel integriert (`421c4131`). W240 (10ad0520) und W241 (a17b20a6) geprüft, warten auf Integration nach W225; W242 (Demoraum-Kennungen) in Arbeit.
@@ -103,24 +120,14 @@ nur diesen Abschnitt bei jedem Integrationsschritt. Frühere Fassungen stehen un
 (c) Betreiberweg zu `mehrschichtig` (heute nur Leitung, Planung wird still ignoriert); (d) Beauftragung der externen Rechtsprüfung (F23); (e) Freigaben je Aktivierung (siehe 6).
 **Fehlende Freigaben:** E-8-Durchführung, Auslieferung W204, jede Schalteraktivierung, Löschwirkung, Repo-/Registry-Umstellung, Variante C, Werkzeuginstallationen (Phase 2).
 
-**8. Prozessregeln (dauerhaft verbindlich, Betreiber 06.12.)**
-- Je Lauf höchstens **ein** Überwachungsmechanismus, bevorzugt `run_in_background` (die Abschlussmeldung kommt von selbst). Keine unbegrenzten Wartschleifen, keine Doppelwächter, keine Statusabfragen im Takt.
-- **Nie `pgrep -f "<Muster>"`, wenn das Muster in der eigenen Kommandozeile steht** (so entstanden 45 ewige Wartegerüste).
-- Eine nicht leere Ergebnisdatei ist **kein** Abschlussnachweis. Nachweis = eindeutige Abschlusskennung in der Datei (z. B. `Test Files`-Zeile **oder** `EXIT=<code>`), der Exit-Code des Laufs und die Zuordnung zum Lauf (Dateiname je Lauf/Paket), jeweils mit Zeitgrenze (`timeout`).
-- Vor dem Beenden verwaister Prozesse: Arbeitsstände sichern, einzelne PIDs prüfen (Alter, Elternprozess, Kommandozeile), keine pauschalen Kills, keine Tests, Server, SSH, Worktrees treffen.
-- Bereits gültige Prüfergebnisse nicht ohne Anlass wiederholen; während langer Läufe sinnvolle unabhängige Arbeit.
-
-**9. Berichte:** Berichtspause bis Di 08.12. 13:00 MEZ. Cron `355c18fb` (nur Sitzung, 07.12. neu angelegt) feuert Di 13:07: `docs/berichte/2026-12-08/1300-ZUSAMMENFASSUNG.md` schreiben, separat committen, danach genau zwei wiederkehrende Erinnerungen
-(07:00, 19:00) anlegen (vorher `CronList`, nie doppelt). Sofort melden: Sicherheitsbefunde (auch Hinweise auf echte Nutzer in der Produktion; die Annahme „nur synthetische Daten“ ist unbestätigt), Produktionsstörungen,
-Datenintegrität, zwingende Betreiberhandlungen, Budget-/Kontingentgrenzen, E-8-Bezogenes.
-
 **10. Externe Abhängigkeiten:** E-8 braucht den Betreiber; Website-Auslieferung braucht den Betreiber; sudo auf dem VPS braucht das Passwort; Statuszeile (`statusLine`) nicht aktiv.
 
 **Offene Opus-Notizen:** W210 M1 (Anker für das Register vor Löschwirkung); W213 Übernahme der Vorbereitung in die Einräumung (Aktivierungsfreigabe); W212: Sitzung (mitarbeiter, an Leitung gebunden) = Leitung wie beim Lohnexport.
 
 Alle anderen Worktrees unter `.claude/worktrees/` sind abgeschlossene Altaufträge. Nicht löschen, ohne vorher auf ungesicherte Änderungen zu prüfen.
 
-## Historie des Wiederanlaufstands (bis 06.12.2026, überholt, nur zur Nachvollziehbarkeit)
+
+### Ältere Abschnitte
 Die folgenden Abschnitte sind **nicht** maßgeblich; Widersprüche zu oben gelten zugunsten von oben. Teile (z. B. „neu zu planen“, „Pause bis E-8“, „Console-Werte null“, „W212 unvollständig“) sind erledigt.
 
 **Geprüfter Stand**
@@ -212,6 +219,8 @@ Alle anderen Worktrees unter `.claude/worktrees/` sind abgeschlossene Altaufträ
 1. 11:00-Bericht mit allen offenen Fragen, F5/F8 kompakt und F28-Basisfreigabe als Frage.
 
 ## Versionen
+**Aktuell:** App `centric-dp:5b70b60a`, Rückweg `centric-dp:df2b4101` (siehe Wiederanlaufstand). Die folgende Liste ist **Historie** (Stand bis 04.12.).
+
 - Entwicklung: `acc45/steuerung-archiv` lokal integriert (Push nach grünem Volllauf): W12-Rotfix 28f08abe (B-5), W4 fb9ff448 + S-7 8c1d9652, W3 a8090e44, W8 00fc15f8 (Rechtsprüfungsbündel) + 9d90c6fb (A-4-Routen), W6b 679f8410 (Intelligence Stufe 2), W11 28f2ef38 (E7-1, Schalter aus), W5 804d62d0 (S-1/S-2/S-6). Offen vor Integration: W9 w9/lohn (M-15, L-37), W7 w7/module (M-16, L-38), W12 dbb93097 (M-1, App-Rechner-Zusagen), W3 Pins (inventur-konsole, schutzkonflikte, oberflaeche-selbstservice).
 - App live: `centric-dp:5a1dca7b` (acc45 5a1dca7b), healthy seit 2026-12-04 09:23 MEZ (Koordinator; Volllauf 763/763 auf 45ced93a, danach nur Doku; Probestart auf Datenkopie /gesund 200; Sicherung vor/nach ok; Rückweg `.vor-20261204T082246Z`, ALT 73cb0ceb). Neu: Paketbeschreibungen nach Umfang (W44, Nr. 13; Geofence entfernt), E-8-Skripte/Doku (W45). Bewusst ohne S7/E7-W/P18-Stand (noch nicht volllaufgeprüft). Live (lesend): /gesund 200, Start 200, Website 200, Log ohne Fehler; zugaenge-kontrolle: Verwalter aktiv 1 (Faktor 0), Betreibercodes aktiv 1 (Faktor 1), Ursprungsschlüssel GESETZT – Ausgangslage für E-8.
 - Vorher live: `centric-dp:73cb0ceb` (02:11–09:23 MEZ), davor 3e55916f, 4f406624, b6ca961c, 8a365cb3, db2b8295, davor ef98332a, fff3cbf8.
@@ -232,6 +241,8 @@ Zurückgenommen (Befund Worker 2, 2026-12-03 06:05):
 - `CENTRIC_HILFE_ASSISTENT=suche` statt `an` – kein Antwortdienst (Gateway) vorhanden.
 
 ## Zuständigkeiten (Worker)
+**Historie** (Stand 04.12.), nicht maßgeblich; heutige Regel: dynamische Parallelität.
+
 Rahmen seit 03.12. 16:45 (Betreiber): ein dauerhaft arbeitender Sonnet-Worker, bei Bedarf ein zweiter, höchstens zwei gleichzeitig einschließlich Reviewer; Opus nur gezielt für anspruchsvolle Reviews.
 
 | Nr | Modell | Auftrag | Status |

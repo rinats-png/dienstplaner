@@ -62,7 +62,7 @@ Projektinformationen. Aufträge kommen im Gespräch; der laufende Betreiberauftr
 - In der Pause weiter kompakt pflegen: Arbeitsstand, Zweige/Worktrees, Pakete, Tests, Befunde, Entscheidungen, Wiederanlaufstand. Keine Kennzahlenläufe nur für Berichte, keine künstliche Beschäftigung; keine feste Verbrauchsdrosselung (seit 07.12.2026, siehe unten).
 
 ## Entwicklungsbetrieb und Ressourcen (Betreiber 07.12.2026, ersetzt frühere Drosselungs- und Pausenvorgaben)
-- Regulärer Betrieb ohne feste Verbrauchsdrosselung und ohne Warten auf E-8 oder den Wochenreset. Höchstens 2 Worker bzw. Reviewer, Zahl dynamisch nach Aufgabenlage, Produktivität und Kontingent. Ziel ist sinnvoller Durchsatz, keine künstliche Beschäftigung.
+- Regulärer Betrieb ohne feste Verbrauchsdrosselung und ohne Warten auf E-8 oder den Wochenreset. Keine feste Worker- oder Reviewerzahl (Betreiber 07.12.2026): Parallelität dynamisch nach tatsächlichen Ressourcen, Testlast, Aufgabenabhängigkeiten, Produktivität und genehmigten Kontingenten. Ziel ist sinnvoller Durchsatz, keine künstliche Beschäftigung.
 - Sonnet regulär, Opus für anspruchsvolle und sicherheitskritische Reviews. Kontextsparend arbeiten (`docs/acc45/WERKZEUGE-2026-12-03.md`); Graphify vor Wirkungsanalysen mit `werkzeug/graph-neu.sh` bauen; nur bei „VERWENDBAR“ (Exit 0) als Grundlage nutzen.
 - Ressourcenreihenfolge: 1. Abonnement, 2. vorhandenes Zusatzguthaben (Extra Usage, 100 USD laut Betreiber), 3. API-Guthaben nach den Sicherheits- und Budgetbedingungen. Keine Käufe, keine automatische Aufladung, keine Ausgaben über vorhandene Guthaben hinaus.
 - Die Berichtspause bis Di 08.12.2026 13:00 MEZ und alle Freigabegrenzen bleiben.
@@ -96,7 +96,7 @@ Projektinformationen. Aufträge kommen im Gespräch; der laufende Betreiberauftr
      - `.git/index.lock` prüfen.
   4. Unfertiges sichern: in einem eigenen WIP-Commit auf dem Worker-Zweig, nie auf `acc45`. Dann prüfen, nichts verwerfen.
   5. Die API-Überbrückung beenden, falls aktiv (`centric-kontingent status`, Modus zurück auf `abo`).
-  6. Höchstens 2 Worker. Einen Zweig nimmt erst wieder jemand auf, wenn sicher ist, dass kein alter Agent mehr schreibt (`ListAgents`).
+  6. Workerzahl dynamisch (siehe „Entwicklungsbetrieb und Ressourcen“). Einen Zweig nimmt erst wieder jemand auf, wenn sicher ist, dass kein alter Agent mehr schreibt (`ListAgents`).
   7. Offene Reviews und Tests gezielt fortsetzen, also nur die Betroffenen, und vor jeder Integration einen Volllauf machen.
   8. Arbeit nach den Prioritäten der neuesten Betreiberentscheidung aufnehmen.
   9. Berichtserinnerungen mit `CronList` prüfen; nur Fehlende anlegen, nie doppelt.

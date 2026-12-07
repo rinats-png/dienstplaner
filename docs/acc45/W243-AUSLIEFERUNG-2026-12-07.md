@@ -22,8 +22,7 @@ Opus-Review „ausliefern: ja“ (Mutationsproben erkannt); Volllauf 879 Dateien
 ## Nicht geprüft
 Verwaltungsfunktionen mit echtem Leitungs- oder Betreiberzugang in der Produktion (keine Codes beim Agenten). In der Produktion gibt es keine persönliche Leitung in einem Raum mit mehreren Betrieben; die Grenze ist deshalb durch Tests belegt, nicht live.
 
-## Neubewertung „kein zweiter Betrieb in Kundenräumen“
-Systematische Prüfung (Opus, 07.12., aus dem Code gelesen, nicht getestet):
-- **Anfügen eines weiteren Betriebs am Ende: Einschränkung aufgehoben.** Kein Weg in `5b70b60a` macht dabei Fremdes sichtbar oder änderbar. Laut Prüfung sperren Zugänge ohne Betriebskennung die Änderung der Betriebsliste, bis sie gebunden sind (derzeit vier aktive).
-- **Entfernen oder Umsortieren von Betrieben in Kundenräumen: vorerst unterlassen** (bis W246 produktiv ist). Kontowiederherstellung vergleicht noch die gespeicherte Stelle: Warnungen an den Inhaber können ausbleiben, Freigaben scheitern, und in einem Fall (`einheitenVon`) werden Einheiten aus einem anderen Betrieb gelesen.
-- Vor dem Einschalten von `CENTRIC_KONTOWIEDERHERSTELLUNG_VERTRETUNG`: W246. Vor dem Einschalten der Lohnfreigabe: ein Stand mit W245 (`5784ae53`; nicht produktiv, kein `CENTRIC_LOHN_*` gesetzt).
+## Neubewertung „kein zweiter Betrieb in Kundenräumen“ (berichtigt 07.12. abends)
+**Aufgehoben, auch für Entfernen und Umsortieren.** Eine frühere Fassung nahm irrtümlich an, die Kontowiederherstellung sei produktiv an. Tatsächlich steht `CENTRIC_KONTOWIEDERHERSTELLUNG=0` (an nur bei genau `1`). Die von der systematischen Prüfung gefundenen Stellenvergleiche sind damit nicht erreichbar; `CENTRIC_LOHN_*` und Vertretung sind ebenfalls nicht gesetzt. Grundlage ist eine Codeprüfung, kein Test in der Produktion.
+- Laut Prüfung sperren Zugänge ohne Betriebskennung die Änderung der Betriebsliste, bis sie gebunden sind (derzeit vier aktive).
+- **Vor** `CENTRIC_KONTOWIEDERHERSTELLUNG=1` oder `…_VERTRETUNG`: ein Stand mit W246. Vor der Lohnfreigabe: ein Stand mit W245.
