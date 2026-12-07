@@ -3,7 +3,7 @@ import { getStore } from "../lib/ablage.mjs";
 import { platzhalterZugang, platzhalterPersonen } from "../lib/zugangsinventur.mjs";
 import { abschlussPersonFehlt, ABSCHLUSS_PERSON_FEHLT, ABSCHLUSS_PERSON_TEXT } from "../lib/platzhalter.mjs";
 import { aktivePerson as aktivePersonF1 } from "../lib/personengueltig.mjs";
-import { gemeinsameZugaenge } from "../lib/b3-assistent.mjs";
+import { gemeinsameZugaenge, gebundeneKonten, imBetrieb } from "../lib/b3-assistent.mjs";
 import { aufgabenOhnePlatzhalter } from "../lib/plan-vorlaeufig.mjs";
 /** Prüfmenge „jede Person“: findet heraus, ob eine Übermittlung überhaupt neue Bestätigungsaufgaben angelegt hat. */
 const ALLE_AUFGABEN = { size: 1, has: () => true };
@@ -749,7 +749,7 @@ async function behandeln(req, context, ctx) {
       const gelesenG = await bestandLesen(store, sB.bestand);
       const ortG = gelesenG && gelesenG.bestand ? eigenerBetrieb(gelesenG.bestand, sB) : null;
       if (!ortG) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
-      return antwort({ ok: true, ...gemeinsameZugaenge(await alleKonten(store), sB.bestand, ortG, Date.now()) });
+      return antwort({ ok: true, ...gemeinsameZugaenge(gebundeneKonten(await alleKonten(store), gelesenG.bestand), sB.bestand, ortG, Date.now()) });
     }
 
     /* ------------------------ Einen Zugang sperren -------------------- */
@@ -795,21 +795,25 @@ async function behandeln(req, context, ctx) {
          Oktober 2026 genügte derselbe Raum: In einem Raum mit mehreren
          Betrieben sperrte die Leitung von A mit „alle des Betriebs" auch die
          Zugänge von B und beendete deren Sitzungen, einzeln ebenso. Ein Code
-         gehört zum Betrieb über seine Kennung (mandantId, seit 1g), ältere
-         Codes ohne Kennung über ihre Position. Betreibercodes gehören keinem
-         Betrieb. Der Betreiber sperrt weiter raumweit. */
+         gehört zum Betrieb nach der Regel der Anmeldung (W243, codeBindung):
+         über seine Kennung, solange der Betrieb seit der Bindung nicht
+         entfernt wurde; ohne Kennung nur bei genau einem Betrieb an Stelle 0
+         und unveränderter Liste. Nicht Zuordenbares sperrt allein der
+         Betreiber. Betreibercodes gehören keinem Betrieb. Der Betreiber
+         sperrt weiter raumweit. */
       let eigenerOrt = null;
+      let eigenerBestand = null;
       if (sB.rolle !== "betreiber") {
         /* Kein .catch: Ein unlesbarer Bestand ist ein Fehler (→ 503), kein leerer Betrieb. */
         const gelesenS = await bestandLesen(store, sB.bestand);
-        eigenerOrt = gelesenS && gelesenS.bestand ? eigenerBetrieb(gelesenS.bestand, sB) : null;
+        eigenerBestand = gelesenS && gelesenS.bestand ? gelesenS.bestand : null;
+        eigenerOrt = eigenerBestand ? eigenerBetrieb(eigenerBestand, sB) : null;
       }
       const imEigenenBetrieb = (k) => {
         if (!k || k.bestand !== sB.bestand) return false;
         if (sB.rolle === "betreiber") return true;
-        if (!eigenerOrt || k.rolle === "betreiber") return false;
-        if (k.mandantId) return k.mandantId === eigenerOrt.betrieb.id;
-        return Number(k.betrieb ?? 0) === eigenerOrt.index;
+        if (!eigenerOrt || !codeBindung(eigenerBestand, k).ok) return false;
+        return imBetrieb(k, sB.bestand, eigenerOrt);
       };
 
       /* Beide Schlüssel — ein Konto kann noch unter dem alten liegen. */

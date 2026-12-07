@@ -9,18 +9,30 @@
    bestehenden Weg POST /api/zugang-sperren { kennung } bewusst selbst sperrt; derselbe Weg prüft dort erneut den eigenen
    Betrieb. Keine automatische Sperrung oder Veränderung: Diese Datei schreibt nichts.
    Gezählt wird wie in der Inventur (zugangsinventur.mjs): nicht Demo, Sicherung, Betreiber, gesperrt, abgelaufen,
-   offene Erstanmeldecodes; Zugehörigkeit zum Betrieb wie in /api/zugang-sperren (Kennung, ältere Codes über die Position).
+   offene Erstanmeldecodes; Zugehörigkeit zum Betrieb wie in /api/zugang-sperren: nur Zugänge, die nach der Regel der
+   Anmeldung noch binden (gebundeneKonten, W243); dann Kennung bzw. beim eindeutigen Altcode die Stelle 0.
    ========================================================================== */
 import { platzhalterZugang } from "./zugangsinventur.mjs";
 import { erstleitungOffen } from "./erstleitung.mjs";
 import { uebergangTag, UEBERGANG_TAGE } from "./b3-uebergang.mjs";
 import { betriebstag } from "./betriebszeit.mjs";
+import { codeBindung } from "./erstbefuellung.mjs";
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const ohnePerson = (p) => p === null || p === undefined || p === "";
 const TAG = /^\d{4}-\d{2}-\d{2}/;
 
-/** Gehört der Zugang zu diesem Betrieb (wie /api/zugang-sperren)? @param {any} k @param {string} raum @param {{ betrieb: any, index: number }} ort */
+/** W243: Nur Zugänge, die nach der Regel der Anmeldung (codeBindung) noch zu einem Betrieb gehören — ohne Kennung allein
+ *  bei genau einem Betrieb an Stelle 0 und unveränderter Betriebsliste, mit Kennung nur, wenn der Betrieb seit der Bindung
+ *  nicht entfernt wurde und die Kennung eindeutig ist. Jeder Verwaltungsweg der Leitung filtert hiermit VOR dem
+ *  Betriebsvergleich; Betreiber und Verwalter sehen und sperren weiterhin alles.
+ *  @param {Record<string, any>} konten @param {any} bestand @returns {Record<string, any>} */
+export function gebundeneKonten(konten, bestand) {
+  return Object.fromEntries(Object.entries(istObjekt(konten) ? konten : {})
+    .filter(([, k]) => istObjekt(k) && codeBindung(bestand, k).ok));
+}
+
+/** Gehört der Zugang zu diesem Betrieb (wie /api/zugang-sperren; Konten vorher durch gebundeneKonten)? @param {any} k @param {string} raum @param {{ betrieb: any, index: number }} ort */
 export function imBetrieb(k, raum, ort) {
   if (!istObjekt(k) || k.bestand !== raum || k.rolle === "betreiber" || !ort || !istObjekt(ort.betrieb)) return false;
   if (k.mandantId) return k.mandantId === ort.betrieb.id;
