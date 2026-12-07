@@ -52,6 +52,7 @@ steht in [.env.example](../.env.example). Werte mit Geheimnischarakter stehen ni
 | `IMAGE_DIGEST` | Bild per Digest (nur Compose) | keine — ohne bricht Compose ab | ja |
 | `NODE_ENV` | `production` im Betrieb | — | ja |
 | `PORT` | Port im Container | `3000` | ja |
+| `CENTRIC_LAUSCHADRESSE` | Adresse, auf der der Server lauscht (W247); im Container leer lassen. Lokale Prüfwege setzen `127.0.0.1` | alle IPv4-Schnittstellen | ja |
 | `CENTRIC_DATEN` | Wurzel der Ablage | `/data` | ja |
 | `CENTRIC_ABLAGE` | nur `dateien` zulässig | `dateien` | ja |
 | `CENTRIC_ZUSTAND` | Schlüsselepoche der Sicherungsschlüssel (Wiederherstellungsschutz), AUSSERHALB von `CENTRIC_DATEN`, nie sichern oder zurückspielen; nicht nutzbar (nicht schreibbar, fehlt und nicht anlegbar, in der Ablage) → `/gesund` 503 (`zustand`), kein Zugang, keine Registrierung, keine Sicherungsschlüssel (BEREITSTELLUNG 5.4, BETRIEB-UEBERWACHUNG) | `<CENTRIC_DATEN>-zustand` (compose: `/zustand`) | ja |
@@ -284,6 +285,19 @@ Alle Variablen stehen in `.env.example` (die optionalen auskommentiert, Prüf-Va
 | `CENTRIC_DATEN_PFAD` | Datenverzeichnis auf dem Host | `data/` |
 | `CENTRIC_WARTEZEIT` | Warten auf healthy (mindestens 90 s) | 150 |
 | `CENTRIC_TAKT` | Abfragetakt dabei | 2 |
+
+### Lokale Prüfläufe isolieren (W247)
+
+Pflicht für Browser-, e2e- und Leistungsprüfungen mit ausschließlich lokalem Ziel (Linux/WSL2):
+
+```
+werkzeug/isoliert.sh --zeit 1800 -- npx playwright test e2e/<spec> --project=1024x768 --trace off
+```
+
+Eigener Netz- und PID-Namensraum: darin nur loopback, am Ende (auch bei Fehler, Zeitgrenze oder Abbruch) keine
+Restprozesse. Exitcode des Befehls; 124 Zeitgrenze; 97 Isolation nicht herstellbar — dann läuft nichts, nicht ohne
+Isolation wiederholen. Playwright-Browser vorher installieren (im Namensraum gibt es kein Netz). Nicht für Läufe
+gegen Staging, Produktion oder andere entfernte Ziele.
 
 ## 3. Routinen
 
