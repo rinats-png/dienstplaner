@@ -68,6 +68,7 @@
      F1, F16, A-6  in ALT keine Rückweg-Risiken, sondern Prüfungen. A-6: für das fail-closed-Lesen wird ein Altwert 3 gelegt.
      W248    NEU führt frühere Personalnummern, der Löschlauf entfernt sie; Rückweg: ALT liefert sie weder Planung noch
              Beschäftigten aus und behält sie. Was ALT nicht kann (nachführen, beim Löschlauf entfernen), ist Rückweg-Risiko.
+             W248c: Die Rücksicherung in NEU muss die nach der Sicherung benutzten Nummern in der Liste behalten (Prüfung).
      Phase 4b ALT spielt seine eigene Produktsicherung aus Phase 1 auf den von NEU beschriebenen Daten zurück und arbeitet weiter.
      Phase 6  Dateikopie aus Phase 1 zurückgespielt und wieder ALT gestartet (`zustand/` von NEU): lesen und weiterarbeiten.
 
@@ -1180,23 +1181,28 @@ async function hauptlauf() {
     if (REGELN_IN_ALT) {
       const m = await gespeichert(W248);
       pruefe("W248: wieder in NEU ist die Liste aus Phase 2 da", fruehere(m, "a2").length === 1 && /68.?004/i.test(fruehere(m, "a2")[0]), JSON.stringify(fruehere(m, "a2")));
-      const a = await nummerSetzen("a2", "W68-304");
-      pruefe("W248: NEU führt danach die bisherige (in ALT gesetzte) Nummer nach", a.status === 200 && fruehere(await gespeichert(W248), "a2").some((x) => /68.?204/i.test(x)), `Status ${a.status} ${a.text}`);
+      /* W248b: Auch ein Speichern der Leitung entfernt die Reste — der Löschlauf wird deshalb vor dem ersten Speichern geprüft. */
       if (TEILWEG) {
         const vorher = hatFeld(await gespeichert(W248), "a5");
         const l = await loeschlaufAusfuehren();
         pruefe("W248: Löschlauf in NEU entfernt die in ALT liegengebliebenen früheren Nummern", vorher && l.status === 200 && !hatFeld(await gespeichert(W248), "a5"), `Status ${l.status}, vorher ${vorher} ${l.text}`);
       }
-      /* Befund (kein Urteil): Rücksicherung in NEU auf einen Stand vor einer Umnummerierung. */
+      const a = await nummerSetzen("a2", "W68-304");
+      pruefe("W248: NEU führt danach die bisherige (in ALT gesetzte) Nummer nach", a.status === 200 && fruehere(await gespeichert(W248), "a2").some((x) => /68.?204/i.test(x)), `Status ${a.status} ${a.text}`);
+      /* W248c: Rücksicherung in NEU auf einen Stand vor zwei Umnummerierungen — harte Prüfung. */
       await frischeLeitung(W248);
       const s = await sicherungAnlegen(W248);
+      const vorSicherung = await gespeichert(W248);
       const b = await nummerSetzen("a2", "W68-404");
       const c = await nummerSetzen("a2", "W68-504");
       const w = await wiederherstellen(W248, s.d.marke);
       const nach = await gespeichert(W248);
       pruefe("W248: Sicherung, zwei Umnummerierungen und Rücksicherung in NEU laufen", s.status === 200 && b.status === 200 && c.status === 200 && w.status === 200, `Status ${s.status}/${b.status}/${c.status}/${w.status} ${w.text}`);
-      risiko("PRODUKTBEFUND Kandidat (kein Rückweg) — W248: Rücksicherung in NEU behält die nach der Sicherung benutzte Personalnummer in der Liste", fruehere(nach, "a2").some((x) => /68.?404/i.test(x)),
-        `nach der Rücksicherung ${JSON.stringify(fruehere(nach, "a2"))}, die dazwischen benutzte Nummer fehlt`);
+      pruefe("W248: Rücksicherung in NEU behält beide nach der Sicherung benutzten Personalnummern und die bisherige Liste",
+        w.status === 200 && personVon(nach, "a2")?.personalnummer === personVon(vorSicherung, "a2")?.personalnummer
+          && fruehere(vorSicherung, "a2").length > 0 && fruehere(vorSicherung, "a2").every((x) => fruehere(nach, "a2").includes(x))
+          && [/68.?404/i, /68.?504/i].every((r) => fruehere(nach, "a2").some((x) => r.test(x))),
+        `nach der Rücksicherung ${JSON.stringify(fruehere(nach, "a2"))}`);
     }
     if (REGELN_IN_ALT) listenNeu = await listen();
     await phaseEnde();
