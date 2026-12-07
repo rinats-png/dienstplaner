@@ -147,8 +147,8 @@ import { schichtzuordnungProtokollZeilen, modellKuerzungFehlerBestand, wiederher
   wiederherstellungBetriebsfolge, modelleMitDienstartBetrieb }
   from "../lib/schichtzuordnung.mjs";
 import { kiSteuerungProtokollZeilen, kiSteuerungVerwerfen, betriebsratKontenZeilen, kiBrPauseAktiv } from "../lib/ki-steuerung.mjs";
-import { VORLAGEN, vorlageBestand, demoGestaltPruefen, demoOhneVertrag, codeBindung, betriebFuerNeuenCode }
-  from "../lib/erstbefuellung.mjs";
+import { VORLAGEN, vorlageBestand, demoGestaltPruefen, demoOhneVertrag, codeBindung, betriebFuerNeuenCode,
+  betriebslisteAenderung } from "../lib/erstbefuellung.mjs";
 import { datenrettungGueltig, datenrettungVerbrauchen, betriebAusSicherung } from "../lib/sicherungen.mjs";
 import { SICHERUNG_ROLLEN, WIEDERHERSTELLEN_ROLLEN, MARKE, sicherungAnlegen, eigenerBetrieb,
   betriebsSicherung, auszuduennen, listenEintrag, betriebWiederherstellen,
@@ -1357,6 +1357,11 @@ async function behandeln(req, context, ctx) {
         await protokoll("demo", kd, "abgewiesen", "gesperrter Demozugang");
         return antwort({ fehler: "Dieser Zugang steht nicht mehr bereit." }, 403);
       }
+      /* W225: Ein abgelaufener Demozugang gilt hier so wenig wie beim Anmelden mit Code (vorher nur dort geprüft). */
+      if (eintrag.laeuftAb && !(new Date(eintrag.laeuftAb).getTime() >= Date.now())) {
+        await protokoll("demo", kd, "abgewiesen", "abgelaufener Demozugang");
+        return antwort({ fehler: "Dieser Zugang steht nicht mehr bereit." }, 403);
+      }
       /* Ein Demozugang darf nur in einen Demoraum führen. Die Liste ist
          öffentlich und der Zugang braucht keinen Code — zeigte einer davon
          versehentlich auf einen echten Betrieb, wäre dieser öffentlich.
@@ -2465,6 +2470,18 @@ async function behandeln(req, context, ctx) {
         }
         let rechnungenNeu = null;
         if (s.rolle === "betreiber") {
+          /* W225: Betriebe anlegen, löschen oder umsortieren nur mit eindeutigen Kennungen und nicht, solange im Raum ein
+             Zugang ohne Kennung seinen Betrieb über die Stelle findet (lib/erstbefuellung.mjs, betriebslisteAenderung).
+             Die Zugänge werden nur gelesen, wenn sich die Folge der Kennungen ändert. */
+          const altB = jetzt && jetzt.bestand ? jetzt.bestand : null;
+          const folgeGleich = !!altB && JSON.stringify((altB.mandanten || []).map((m) => m && m.id))
+            === JSON.stringify((zuSchreiben.mandanten || []).map((m) => m && m.id));
+          const blG = betriebslisteAenderung(altB, zuSchreiben, folgeGleich ? null : await alleKonten(store), s.bestand);
+          if (blG) {
+            await protokoll("schreiben", ks, "abgewiesen", `Betriebsliste: ${blG.slice(0, 80)}`, wer);
+            return antwort({ fehler: "Die Betriebe wurden nicht geändert.", code: "BETRIEBSLISTE_BINDUNG",
+              text: `${blG} Es wurde nichts geändert.` }, 409);
+          }
           const rgS = rechnungenPruefen(zuSchreiben.rechnungen, jetzt && jetzt.bestand ? jetzt.bestand.rechnungen : undefined,
             { mandanten: zuSchreiben.mandanten, heute: heuteBerlin(), jetzt: new Date().toISOString() });
           if ("fehler" in rgS) {

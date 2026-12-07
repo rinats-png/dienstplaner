@@ -141,3 +141,37 @@ export function bindungsVorschau(bestand, zugaenge) {
       passt: z.mandantId ? !!m && m.id === z.mandantId : null };
   });
 }
+
+/**
+ * W225: Darf der Betreiber die Betriebsliste eines Raums so ändern? Gibt null oder den Grund der Absage zurück.
+ *
+ * Bleibt die Folge der Kennungen gleich, gibt es nichts zu prüfen. Sonst:
+ * 1. Jeder Betrieb braucht eine nicht leere, im Raum eindeutige Kennung. Zugänge, Sitzungen, Einladungen, Feeds und
+ *    Sicherungen finden ihren Betrieb über sie; eine doppelte oder fehlende Kennung macht jede dieser Zuordnungen
+ *    mehrdeutig.
+ * 2. Ändert sich die Folge der Kennungen (anlegen, löschen, umsortieren) und gibt es im Raum noch einen nicht gesperrten
+ *    Zugang OHNE Kennung, wird nichts geändert. Ein solcher Zugang findet seinen Betrieb nur über die Stelle: Nach der
+ *    Änderung zeigte er auf einen anderen Betrieb (beim Löschen bis auf einen sogar eindeutig, also mit Bindung an den
+ *    falschen) oder würde ausgesperrt. Erst binden (/einrichten/bindung), dann ändern.
+ *
+ * @param {any} alt  gespeicherter Bestand (oder null)
+ * @param {any} neu  der zu schreibende Bestand
+ * @param {Record<string, any>|null} konten  alle Zugänge (Schlüssel → Eintrag) oder null, wenn die Folge gleich bleibt
+ * @param {string} raum
+ */
+export function betriebslisteAenderung(alt, neu, konten, raum) {
+  const ids = (b) => (b && Array.isArray(b.mandanten) ? b.mandanten : []).map((m) => (m && typeof m === "object" ? m.id : undefined));
+  const neuIds = ids(neu);
+  /* Bleibt die Folge gleich, ändert sich keine Zuordnung — auch ein alter Raum mit einem Betrieb ohne Kennung bleibt
+     bearbeitbar. */
+  if (alt && JSON.stringify(ids(alt)) === JSON.stringify(neuIds)) return null;
+  if (neuIds.some((id) => typeof id !== "string" || !id))
+    return "Jeder Betrieb braucht eine Kennung.";
+  if (new Set(neuIds).size !== neuIds.length) return "Eine Betriebskennung kommt im Raum doppelt vor.";
+  if (!alt) return null;
+  const offen = Object.values(konten || {}).filter((k) => k && typeof k === "object" && k.bestand === raum
+    && k.rolle !== "betreiber" && !k.gesperrt && !k.mandantId).length;
+  return offen
+    ? `In diesem Raum gibt es ${offen} Zugang/Zugänge ohne Betriebskennung. Erst binden (/einrichten/bindung), dann Betriebe anlegen, löschen oder umsortieren.`
+    : null;
+}
