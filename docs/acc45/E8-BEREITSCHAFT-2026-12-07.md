@@ -10,7 +10,7 @@ Ablauf: `E8-SMARTPHONE-ANLEITUNG.md` (Betreiber), `ABLAUF-E8-DEPLOY.md` (Koordin
 | `tmux`; `CENTRIC_ADMIN` in `.env` | vorhanden; 1 Zeile |
 | Produktion | `centric-dp:5a1dca7b`, healthy; Platte 12 % belegt |
 | Sicherung von Hand | Exit 0, `centric-sicherung-20261207T033717Z`, 1574 Dateien |
-| Volllauf auf `90c04c40` (4a) | läuft; Ergebnis vor Beginn eintragen |
+| Volllauf auf `90c04c40` (4a), 05:32 | alle Stufen gelaufen (nach `npm ci`), **2 Tests rot**: siehe unten |
 | Bau des Bildes (4b) | nach grünem Volllauf; Produktion bleibt unberührt |
 
 ## Teil 4 (Schlüsselverwahrung K/W): heute nicht startklar
@@ -20,3 +20,14 @@ Ablauf: `E8-SMARTPHONE-ANLEITUNG.md` (Betreiber), `ABLAUF-E8-DEPLOY.md` (Koordin
 - Empfehlung: Teil 4 heute auslassen (Teil 1–3 und 6 hängen nicht daran) und als eigenen Termin führen. Alternative: eigenes Verzeichnis auf dem VPS als Ziel (kostenfrei, aber ohne Trennung vom Server); dann V1/V5 vorab durch den Koordinator.
 
 Teil 5 (Modulprüfung) wird laut Anleitung übersprungen.
+
+## Volllauf: die zwei roten Tests (beide seit 07.12. rot, mit Uhr 06.12. grün)
+| Test | Bewertung |
+|---|---|
+| `import-schichtzyklus-uebernahme` „Rückwirkung (Beginn heute)“ | Opus: reiner Testfehler. 03.01.2027 fällt ins Fenster, Befund „sonntagsfrei“ setzt „klären“; ausdrückliche Übernahme bleibt 422, nichts geschrieben |
+| `w99-pool-basis` „ohne Modulfelder: exakt die Basis von vorher“ | Opus-Bewertung ausstehend |
+
+Zwei frühere Fehlläufe lagen am Prüfaufbau (verlinktes bzw. kopiertes `node_modules`).
+Ablaufblatt 4a verlangt „alles grün“: Auslieferung mit roten Tests nur nach ausdrücklicher Betreiberentscheidung. Bündel unverändert.
+
+Nachzuprüfen nach E-8 (Opus, nicht belegt): Import-Übernahme prüft die Rückwirkung beim Schreiben offenbar nicht erneut gegen das aktuelle Datum.
