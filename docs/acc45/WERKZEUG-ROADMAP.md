@@ -352,6 +352,22 @@ Aufgebaut wird ein wiederverwendbares, markenkonformes Medienproduktionssystem f
 
 Lokales, deterministisches Rendering hat Vorrang, damit externe Videogenerierungskosten möglichst gering bleiben.
 
+## Arbeitspaket Digitale Auffindbarkeit (Betreiber 07.12.2026)
+
+SEO, KI-Suche (GEO/AEO) und Auffindbarkeit der öffentlichen Website. **Produktfertigstellung, Sicherheit und Betrieb haben Vorrang**; genutzt werden freie Kapazitäten.
+Werkzeugprüfung: [`SEO-WERKZEUGE-2026-12-07.md`](SEO-WERKZEUGE-2026-12-07.md). Vertrauliche Analysen und Detailplan liegen ausschließlich lokal und zugriffsgeschützt, nicht im Repository.
+
+| Stufe | Inhalt | Voraussetzung |
+|---|---|---|
+| A0 | Technisches Audit der öffentlichen Website mit lokalen Werkzeugen (Lighthouse, lychee), Ausgangswerte; kleine belegte Korrekturen vorbereiten | sofort möglich |
+| A1 | Search Console und Bing Webmaster Tools; lesende Anbindung; IndexNow für tatsächlich geänderte öffentliche Seiten; Prüfungen wiederholbar machen | einmalige Mitwirkung des Betreibers |
+| A2 | Themen- und Seitenstruktur, KI-Sichtbarkeit | Ausgangswerte aus A0/A1; Roadmap-Phase 3 |
+| A3 | Fachinhalte, Rechnerkonzepte, weitere Kanäle | fachliche Prüfung und Betreiberfreigabe |
+| A4 | Erfolgsmessung ausbauen, ggf. Webanalyse oder kostenpflichtige Daten | gesonderte Genehmigung, Datenschutzprüfung |
+
+**Grenzen:** keine Komplett- oder globale Installation, keine ungeprüften Skripte, keine eigenen Skills oder Agentenframeworks; keine Konten, Profile, kostenpflichtigen Aufrufe, Kampagnen oder Trackingdienste ohne Genehmigung;
+keine Nutzung der Google Indexing API für diese Seiten; geschützte Anwendung und interne Inhalte werden nicht indexiert; Auslieferung nach den bestehenden Freigaberegeln.
+
 ## Strikte Projekttrennung (verbindlich)
 
 CENTRIC bleibt technisch und organisatorisch eigenständig. Die Ausschlussregel für selbst entwickelte Skills, Agenten, Frameworks und
