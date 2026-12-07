@@ -1154,6 +1154,22 @@ export async function mitgliedschaftenDesRaums(store, raum, wahl = {}) {
   return aus.sort((a, b) => String(a.accountId).localeCompare(String(b.accountId)));
 }
 
+/**
+ * W225: Wie mitgliedschaftenDesRaums (alle Status), aber streng — ein Lesefehler wird weitergereicht statt als „keine
+ * Mitgliedschaften“ zu gelten. Für Prüfungen, die bei Unklarheit abweisen müssen (Betriebsliste ändern).
+ * @param {object} store @param {string} raum @returns {Promise<object[]>}
+ */
+export async function mitgliedschaftenDesRaumsStreng(store, raum) {
+  if (typeof raum !== "string" || !raum) return [];
+  const aus = [];
+  const { blobs } = await /** @type {any} */ (store).list({ prefix: `${RAUMMITGLIED}${raum}:` });
+  for (const b of blobs) {
+    const m = await mitgliedschaftLesen(store, b.key.slice(`${RAUMMITGLIED}${raum}:`.length), raum);
+    if (m) aus.push(m);
+  }
+  return aus;
+}
+
 /* --------------------------------------------------------------------------
    ZUSTÄNDE EINER MITGLIEDSCHAFT
 

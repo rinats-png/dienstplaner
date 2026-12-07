@@ -20,6 +20,8 @@
 import { baueLeerenBetrieb } from "./leerbetrieb.mjs";
 import { eigenerMandant } from "./rechte.mjs";
 import { betriebeOhneAbrechnungsgrund } from "./paketstand.mjs";
+import { alleKontenStreng } from "./konten.mjs";
+import { mitgliedschaftenDesRaumsStreng } from "./accounts.mjs";
 
 /* Die drei Demobetriebe — Kennungen und Reihenfolge sind fest. Den Inhalt
    erzeugt bis auf Weiteres die Oberfläche (startbestand() in src/App.jsx);
@@ -146,23 +148,25 @@ export function bindungsVorschau(bestand, zugaenge) {
  * W225: Darf der Betreiber die Betriebsliste eines Raums so ändern? Gibt null oder den Grund der Absage zurück.
  *
  * Bleibt die Folge der Kennungen gleich, gibt es nichts zu prüfen. Sonst:
- * 1. Nur ANHÄNGEN am Ende: Die bisherigen Betriebe behalten Kennung und Stelle. Löschen und Umsortieren verschieben
- *    Stellen — Zugänge und Sitzungen mit Kennung prüfen beim Anmelden und je Anfrage, dass Stelle und Kennung
- *    zusammenpassen (mandantPruefen, betriebsauswahl, Einladungen, Kontowiederherstellung). Nach einem Löschen von „a“
- *    wären gebundene Zugänge von „b“ und „c“ ausgesperrt (Opus-Review W225, Auflage 1). Erlaubt wird das erst mit einer
- *    Bindung allein über die Kennung (offener Punkt, docs/acc45/BETRIEBSBINDUNG-2026-12-07.md).
- * 2. Jeder Betrieb braucht eine nicht leere, im Raum eindeutige Kennung.
- * 3. Gibt es im Raum noch einen nutzbaren Zugang OHNE Kennung (nicht gesperrt, nicht abgelaufen, kein Betreiber), wird
- *    auch nicht angehängt: Ein Raum mit einem Betrieb würde mehrdeutig, und der Zugang wäre ausgesperrt. Erst binden
- *    (/einrichten/bindung), dann ändern.
+ * 1. Jeder Betrieb braucht eine nicht leere, im Raum eindeutige Kennung.
+ * 2. Gibt es im Raum einen nutzbaren Zugang OHNE Kennung (nicht gesperrt, nicht abgelaufen, kein Betreiber), wird nichts
+ *    geändert: Er findet seinen Betrieb nur über die Stelle. Erst binden (/einrichten/bindung).
+ * 3. Verschiebt die Änderung die Stelle eines BLEIBENDEN Betriebs (Löschen davor, Umsortieren, Voranstellen), wird nur
+ *    geändert, wenn auf diesen Betrieb kein nutzbarer Zugang und keine aktive Mitgliedschaft zeigt. Beide prüfen bei
+ *    Anmeldung und je Anfrage Stelle UND Kennung (mandantPruefen, betriebsauswahl) — sie wären sonst ausgesperrt
+ *    (Opus-Review W225, Auflage 1: a, b, c gebunden, a gelöscht). Bis zur Bindung allein über die Kennung (offen).
+ *    Frei bleiben: Anhängen am Ende, Löschen am Ende (KIPP-4), Löschen in einem Raum ohne Kundenzugänge
+ *    (Betreiberkonsole: Mandant löschen nach der Raumlöschung).
+ * Ein gelöschter Betrieb nimmt seine Zugänge mit: Sie finden ihn nicht mehr (mandant-fehlt, fail-closed).
  *
  * @param {any} alt  gespeicherter Bestand (oder null)
  * @param {any} neu  der zu schreibende Bestand
- * @param {Record<string, any>|null} konten  alle Zugänge (Schlüssel → Eintrag) oder null, wenn die Folge gleich bleibt
+ * @param {Record<string, any>|null} konten  alle Zugänge (Schlüssel → Eintrag); null nur bei gleicher Folge
  * @param {string} raum
  * @param {number} [jetztMs]
+ * @param {any[]} [mitglieder]  Mitgliedschaften des Raums (alle Status)
  */
-export function betriebslisteAenderung(alt, neu, konten, raum, jetztMs = Date.now()) {
+export function betriebslisteAenderung(alt, neu, konten, raum, jetztMs = Date.now(), mitglieder = []) {
   const ids = (b) => (b && Array.isArray(b.mandanten) ? b.mandanten : []).map((m) => (m && typeof m === "object" ? m.id : undefined));
   const neuIds = ids(neu);
   const altIds = alt ? ids(alt) : [];
@@ -173,12 +177,23 @@ export function betriebslisteAenderung(alt, neu, konten, raum, jetztMs = Date.no
     return "Jeder Betrieb braucht eine Kennung.";
   if (new Set(neuIds).size !== neuIds.length) return "Eine Betriebskennung kommt im Raum doppelt vor.";
   if (!alt) return null;
-  if (neuIds.length < altIds.length || altIds.some((id, i) => neuIds[i] !== id))
-    return "Betriebe lassen sich derzeit nur hinten anhängen; Löschen und Umsortieren verschieben die Zuordnung bestehender Zugänge.";
-  const offen = Object.values(konten || {}).filter((k) => k && typeof k === "object" && k.bestand === raum
-    && k.rolle !== "betreiber" && !k.gesperrt && !k.mandantId
-    && !(k.laeuftAb && !(new Date(k.laeuftAb).getTime() >= jetztMs))).length;
-  return offen
-    ? `In diesem Raum gibt es ${offen} Zugang/Zugänge ohne Betriebskennung. Erst binden (/einrichten/bindung), dann Betriebe anlegen.`
+  const nutzbar = Object.values(konten || {}).filter((k) => k && typeof k === "object" && k.bestand === raum
+    && k.rolle !== "betreiber" && !k.gesperrt && !(k.laeuftAb && !(new Date(k.laeuftAb).getTime() >= jetztMs)));
+  const offen = nutzbar.filter((k) => !k.mandantId).length;
+  if (offen)
+    return `In diesem Raum gibt es ${offen} Zugang/Zugänge ohne Betriebskennung. Erst binden (/einrichten/bindung), dann Betriebe ändern.`;
+  const verschoben = new Set(altIds.filter((id, i) => neuIds.includes(id) && neuIds.indexOf(id) !== i));
+  if (!verschoben.size) return null;
+  const betroffen = nutzbar.filter((k) => verschoben.has(k.mandantId)).length
+    + (Array.isArray(mitglieder) ? mitglieder : []).filter((m) => m && m.status === "aktiv" && verschoben.has(m.mandantId)).length;
+  return betroffen
+    ? `Die Änderung verschiebt die Stelle von ${verschoben.size} Betrieb(en) mit ${betroffen} Zugang/Zugängen bzw. Mitgliedschaften. Löschen nur am Ende oder in Räumen ohne Kundenzugänge; Umsortieren erst mit der Bindung allein über die Kennung.`
     : null;
+}
+
+/** W225: betriebslisteAenderung mit den Zugängen und Mitgliedschaften des Raums aus der Ablage. Ein Lesefehler wird
+    weitergereicht (→ 5xx, nichts geschrieben), nie als „keine Zugänge“ gewertet. */
+export async function betriebslisteAendernPruefen(store, alt, neu, raum) {
+  return betriebslisteAenderung(alt, neu, await alleKontenStreng(store), raum, Date.now(),
+    await mitgliedschaftenDesRaumsStreng(store, raum));
 }
