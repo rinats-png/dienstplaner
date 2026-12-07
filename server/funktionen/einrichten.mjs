@@ -594,14 +594,24 @@ export default async (req) => {
       if (kk.mandantId) { ergebnis.push({ kennung: z.kennung, gebunden: false, grund: "schon gebunden" }); continue; }
       const i = Number(kk.betrieb ?? 0);
       const m = Number.isInteger(i) ? (bestandB.mandanten || [])[i] : null;
-      if (!m || m.id !== z.mandantId) {
+      /* W225: Zeigt die Position auf einen anderen Betrieb als den genannten (Demoraum: Zugänge vertauscht), bindet nur
+         eine ausdrückliche Bestätigung `abweichend: true` — dann an die genannte Kennung UND ihre Stelle. Die Kennung
+         muss im Raum genau einmal vorkommen. Nichts wird geraten: Ohne die Bestätigung bleibt es bei der Absage. */
+      let ziel = m && m.id === z.mandantId ? { index: i, m } : null;
+      if (!ziel && z.abweichend === true && typeof z.mandantId === "string" && z.mandantId) {
+        const stellen = (bestandB.mandanten || []).map((x, j) => (x && x.id === z.mandantId ? j : -1)).filter((j) => j >= 0);
+        if (stellen.length === 1) ziel = { index: stellen[0], m: bestandB.mandanten[stellen[0]] };
+      }
+      if (!ziel) {
         ergebnis.push({ kennung: z.kennung, gebunden: false, grund: "Position zeigt nicht auf diesen Betrieb" });
         continue;
       }
+      const zielM = ziel.m, zielI = ziel.index, umgebunden = zielI !== i;
       /* Merge-sicher am frischen Stand (konten.mjs, kontoAendern): eine gleichzeitige Sperre bleibt. */
       await kontoAendern(s0, h, (f) => { const b = f || kk;
-        return { ...b, mandantId: m.id, gebunden: new Date().toISOString(), gebundenDurch: wer.name }; });
-      ergebnis.push({ kennung: z.kennung, gebunden: true, mandantId: m.id });
+        return { ...b, mandantId: zielM.id, betrieb: zielI, gebunden: new Date().toISOString(), gebundenDurch: wer.name,
+          ...(umgebunden ? { umgebundenVon: i } : {}) }; });
+      ergebnis.push({ kennung: z.kennung, gebunden: true, mandantId: zielM.id, ...(umgebunden ? { betrieb: zielI, umgebundenVon: i } : {}) });
     }
     await protokoll("einrichten", k, "erfolg",
       `Bindung ${raumB}: ${ergebnis.filter((x) => x.gebunden).length} von ${ergebnis.length} durch ${verwalterKennung(wer)}`);
