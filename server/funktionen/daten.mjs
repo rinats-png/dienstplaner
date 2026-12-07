@@ -78,6 +78,7 @@ import { vollsichtSchichtmodelle, schichtfolgeFuerSicht, abweichungenTeilrollen,
 import { brGeltungTagFuer } from "../lib/sicht.mjs";
 import { ABSCHLUSS_SEGMENT_AKTIONEN, ABSCHLUSS_VERSUCHE, abschlussAuswahl, abschlussTeile } from "../lib/abschluss-segmentweise.mjs";
 import { stempelMonate, stempelAuswahl, stempelTeile } from "../lib/stempel-segmentweise.mjs";
+import { austrittFehler, austrittProtokollZeilen } from "../lib/austritt.mjs";
 import { loeschlaufRecht, loeschlaufFormFehler, loeschlaufVorbereiten, ohneWirkung } from "../lib/loeschlauf.mjs";
 import { stichtage } from "../lib/aufbewahrung.mjs";
 import { standortLoeschen } from "../lib/standortloeschung.mjs";
@@ -2247,7 +2248,9 @@ async function behandeln(req, context, ctx) {
           if ("vorschau" in l) {
             await protokoll("loeschlauf", ks, "vorschau", l.bericht.slice(0, 300), wer);
             return antwort({ ok: true, ausgefuehrt: false, faellig: true, bericht: l.bericht, zahlen: l.zahlen,
-              kennung: l.kennung, warnung: l.warnung, heute: heuteL, ...gesperrtL });
+              kennung: l.kennung, warnung: l.warnung, heute: heuteL, ...gesperrtL,
+              /* W250: Namen mit Austritt für die Rückfrage — nur in der Antwort (Weg nur für die Leitung), nie im Protokoll. */
+              ...(l.personen && l.personen.length ? { personen: l.personen } : {}) });
           }
           if ("veraltet" in l) {
             await protokoll("loeschlauf", ks, "konflikt", "Vorschau veraltet", wer);
@@ -2569,6 +2572,12 @@ async function behandeln(req, context, ctx) {
           await protokoll("schreiben", ks, "abgewiesen", `Gestalt: ${ktS.code}`, wer);
           return antwort({ fehler: "Diesen Kalendertag gibt es nicht.", code: ktS.code,
             text: `${ktS.grund} Es wurde nichts geändert.`, feld: ktS.feld }, 422);
+        }
+        /* W250: nur ein neuer oder geänderter Austritt muss ein gültiger Tag ab dem Eintritt sein (lib/austritt.mjs). */
+        const aus = austrittFehler(jetzt ? jetzt.bestand : null, zuSchreiben);
+        if (aus) {
+          await protokoll("schreiben", ks, "abgewiesen", `Gestalt: ${aus.code}`, wer);
+          return antwort({ fehler: "Dieser Austritt ist nicht möglich.", code: aus.code, text: `${aus.grund} Es wurde nichts geändert.` }, 422);
         }
         /* WP-14c-Nachbesserung: Eine NEUE oder GEÄNDERTE Ist-Zeit mit ungültiger Pause (negativ, Text, über PAUSE_MAX,
            so lang wie die Anwesenheit) ist 422 — sie zählte sonst still als mehr oder als 0 h Arbeitszeit. Alteinträge
@@ -2933,6 +2942,9 @@ async function behandeln(req, context, ctx) {
         for (const z of jugendschutzProtokollZeilen(jetzt ? jetzt.bestand : null, zuSchreiben)) await protokoll("schreiben", ks, "jugendschutz", z, wer);
         /* W214 (N-09): Änderung der Art der Vertretung — nur die Art, wer steht im Kopf; erst nach dem erfolgreichen Schreiben. */
         for (const z of vertretungArtProtokollZeilen(jetzt ? jetzt.bestand : null, zuSchreiben)) await protokoll("schreiben", ks, "vertretung-art", z, wer);
+        /* W250: je geänderter Person alter und neuer Austritt; der handelnde Zugang steht im Kopf. */
+        for (const z of austrittProtokollZeilen(jetzt ? jetzt.bestand : null, zuSchreiben))
+          await protokoll("schreiben", ks, "austritt", z.zusatz, { ...wer, mandantId: z.mandantId });
         for (const z of krankZeilen) await protokoll("schreiben", ks, "krankmeldung", z, wer);
         /* MODINERT-L4: neue Rechnungen nur mit Anzahl und laufenden Nummern — ohne Betrieb, Anschrift, Betrag. */
         if (rechnungenNeu) await protokoll("schreiben", ks, "rechnung",
@@ -6162,6 +6174,9 @@ async function behandeln(req, context, ctx) {
           + ` · ${berichtZeileW}`.slice(0, 400) + spurZusatzW.slice(0, 300), wer);
         for (const z of schichtzuordnungProtokollZeilen(jetztGelesen.bestand, w.bestand))
           await protokoll("schreiben", kW, "schichtmodell", `wiederhergestellt aus ${marke}: ${z}`.slice(0, 400), wer);
+        /* W250: ebenso der Austritt (ungeprüft: die Sicherung wird nie deswegen abgelehnt). */
+        for (const z of austrittProtokollZeilen(jetztGelesen.bestand, w.bestand))
+          await protokoll("schreiben", kW, "austritt", z.zusatz, { ...wer, mandantId: z.mandantId });
         /* N-08 b (W209): Die Wiederherstellung kann jugendschutz.mehrschichtig zurücksetzen — nachvollziehbar wie jeder Schreibweg. */
         for (const z of jugendschutzProtokollZeilen(jetztGelesen.bestand, w.bestand))
           await protokoll("schreiben", kW, "jugendschutz", `wiederhergestellt aus ${marke}: ${z}`.slice(0, 400), wer);

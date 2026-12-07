@@ -45,6 +45,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { vorschau, raeumen, berichtstext, aufbewahrungFehler } from "./aufbewahrung.mjs";
 import { darf, rolleBekannt, schreibumfang, SCHREIBEN_VOLL } from "./rechte.mjs";
+import { faelligePersonen } from "./austritt.mjs";
 import { loeschlaufSperre, loeschlaufTeilplan } from "./loeschlauf-sperre.mjs";
 export { loeschlaufGesperrt, loeschlaufKettenSperre, loeschlaufSperre, loeschlaufTeilplan } from "./loeschlauf-sperre.mjs";
 
@@ -183,7 +184,7 @@ export function loeschlaufVorbereiten(sicht, mandantId, heute, auftrag, kette = 
     const sp = loeschlaufSperre(m, raeumen(m, heute).mandant, heute, plan, bericht, kette);
     if (sp) return { vorschau: true, bericht: sp.bericht, zahlen: { ...zahlen, gesperrt: sp.gesperrt }, kennung,
       warnung: [sp.warnung, plan.warnung].filter(Boolean).join("\n\n") };
-    return { vorschau: true, bericht, zahlen, kennung, warnung: plan.warnung || null };
+    return { vorschau: true, bericht, zahlen, kennung, warnung: plan.warnung || null, personen: faelligePersonen(plan.personen) };
   }
   if (auftrag.bestaetigt !== kennung) return { veraltet: true, bericht, zahlen, kennung };
   /* Wie die Oberfläche: raeumen auf den eigenen Betrieb der Sicht, dann der Eintrag im Betriebsprotokoll (mUpd:
@@ -219,7 +220,8 @@ function teilweiseVorbereiten(sicht, mandanten, i, m, mandantId, heute, auftrag,
   const warnung = liste.length ? `Teilweise ausführbar. ${gesperrtText(liste)} Das Übrige wird gelöscht.` : null;
   if (plan.gesamt === 0) return { nichts: true, bericht, zahlen, kennung, ...gl, ...(warnung ? { warnung } : {}) };
   if (auftrag.vorschau === true)
-    return { vorschau: true, bericht, zahlen, kennung, ...gl, warnung: [warnung, plan.warnung].filter(Boolean).join("\n\n") || null };
+    return { vorschau: true, bericht, zahlen, kennung, ...gl, warnung: [warnung, plan.warnung].filter(Boolean).join("\n\n") || null,
+      personen: faelligePersonen(plan.personen) };
   if (auftrag.bestaetigt !== kennung) return { veraltet: true, bericht, zahlen, kennung };
   /* F23 (d): Sperrmenge vermerken, damit das Löschbuch sie übernimmt (Nachspielen nach Wiederherstellung). */
   const { mandant } = raeumen(m, heute, { gesperrt: tp.gesperrt, sperrVermerk: true });

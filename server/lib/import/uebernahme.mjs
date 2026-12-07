@@ -37,6 +37,7 @@ import { bestandFuerRolle, zusammenfuehren, eigenerMandant, fachpruefungOffen } 
 import { fachpruefungUebermittlungAsync } from "../schutzdurchsetzung.mjs";
 import { pruefeGestalt, personenAngleichen, uebergabenAngleichen } from "../gestalt.mjs";
 import { bestandStandorteFehler, bestandDienstartOrtFehler } from "../geo.mjs";
+import { austrittProtokollZeilen } from "../austritt.mjs";
 import { analysieren, planen, anwenden } from "./personen.mjs";
 
 /** Wiederholschutz je Datei und Betrieb: 30 Tage (wie die Betriebsspur, schutz.mjs). */
@@ -189,6 +190,8 @@ export function uebernehmen({ store: storeRoh, sitzung, vorgang, bestaetigung, m
       void e;
     }
     if (!erg.ok) return nein(409, "KONFLIKT", "Jemand anderes hat inzwischen gespeichert. Bitte die Vorschau neu erstellen. Es wurde nichts geändert.");
+    /* W250: Der Personenimport setzt heute keinen Austritt; täte er es, stünde es hier im Protokoll. */
+    for (const z of austrittProtokollZeilen(jetzt.bestand, zuSchreiben)) await protokolliere("austritt", z.zusatz);
 
     const zaehler = { neu: p.zaehler.neu, aktualisiert: p.zaehler.aktualisiert, uebersprungen: p.zaehler.uebersprungen,
       neueEinheiten: p.zaehler.neueEinheiten, neueStandorte: p.zaehler.neueStandorte,
