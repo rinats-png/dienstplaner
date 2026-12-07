@@ -40,6 +40,18 @@ describe("Signalklassifikation (nur dokumentierte Meldungen)", () => {
     expect(klassifiziereStopFailure(sf("API Error: Server is temporarily limiting requests (not your usage limit)")).klasse).toBe("sonstig");
     expect(klassifiziereStopFailure(sf("Credit balance is too low", "billing_error")).klasse).toBe("api_guthaben_leer");
   });
+  it("Limittext nur am Anfang und nur unter rate_limit/billing_error/unknown (Opus-Review)", () => {
+    expect(klassifiziereStopFailure(sf(ERSCHOEPFT, "model_not_found")).klasse).toBe("sonstig");
+    expect(klassifiziereStopFailure(sf(ERSCHOEPFT, "invalid_request")).klasse).toBe("sonstig");
+    expect(klassifiziereStopFailure(sf(ERSCHOEPFT, "unknown")).klasse).toBe("zusatz_erschoepft");
+    expect(klassifiziereStopFailure(sf("API Error: " + ERSCHOEPFT)).klasse).toBe("zusatz_erschoepft");
+    expect(klassifiziereStopFailure(sf("Model x not found. " + ERSCHOEPFT, "model_not_found")).klasse).toBe("sonstig");
+    expect(klassifiziereStopFailure(sf("Fehler: " + ERSCHOEPFT)).klasse).toBe("sonstig");
+    expect(klassifiziereStopFailure(sf("Zitat: Usage credits ran out before the response was finished.", "billing_error")).klasse).toBe("sonstig");
+    expect(klassifiziereStopFailure(sf("You've hit your monthly spend limitless")).klasse).toBe("sonstig");
+    expect(klassifiziereStopFailure(sf("You've hit your org's monthly spend limit · visit https://claude.ai/admin-settings/usage")).klasse).toBe("unklar");
+    expect(klassifiziereStopFailure(sf("You've hit your channel's monthly spend limit · an org owner …")).klasse).toBe("unklar");
+  });
   it("/usage-Bericht: am Limit ⇒ erschöpft, unter Limit ⇒ verfügbar, Lücken ⇒ unklar", () => {
     const b = (ex) => ({ rate_limits: { limits: [], extra_usage: ex } });
     expect(klassifiziereNutzung(b({ is_enabled: true, monthly_limit: 10000, used_credits: 10000, utilization: 100, currency: "USD" })).klasse).toBe("zusatz_erschoepft");
@@ -64,6 +76,13 @@ describe("Verbrauchsbuch", () => {
     expect(verbrauch('{"usd":1}\nkaputt').ok).toBe(false);
     expect(verbrauch('{"usd":-1}').ok).toBe(false);
     expect(verbrauch('{"zeit":"x"}').ok).toBe(false);
+  });
+  it("nur echte, endliche Zahlen ≥ 0 (Opus-Review): Zeichenkette, null, true, [] ⇒ Halt", () => {
+    for (const w of ['"12"', "null", "true", "[]", '""', "{}"]) expect(verbrauch(`{"usd":${w}}`).ok, w).toBe(false);
+    expect(verbrauch("null").ok).toBe(false);
+    expect(verbrauch('{"usd":1e400}').ok).toBe(false);
+    expect(verbrauch('{"usd":0}')).toEqual({ ok: true, usd: 0 });
+    expect(entscheide(basis({ buchText: '{"usd":"95"}' })).aktion).toBe("halt");
   });
 });
 
@@ -209,6 +228,51 @@ describe("Befehlszeile mit Attrappen", () => {
     datei("wechsel.sperre", "");
     expect(lauf(["pruefen", "--ausfuehren", "--jetzt", String(T)]).code).toBe(CODE.halt);
     expect(aufrufe()).toEqual([]);
+  });
+
+  it("quittung entfernt keine Sperre eines laufenden Prozesses (Opus-Review)", () => {
+    datei("wechsel-zustand.json", JSON.stringify({ fehlgeschlagen: { aktion: "wechsel_api" } }));
+    datei("wechsel.sperre", `${process.pid} abc`);
+    expect(lauf(["quittung", "Test", "--jetzt", String(T)]).code).toBe(CODE.halt);
+    expect(existsSync(path.join(d, "wechsel.sperre"))).toBe(true);
+    expect(readFileSync(path.join(d, "wechsel-zustand.json"), "utf8")).toContain("fehlgeschlagen");
+    datei("wechsel.sperre", "kaputt");
+    expect(lauf(["quittung", "Test", "--jetzt", String(T)]).code).toBe(CODE.halt);
+    expect(existsSync(path.join(d, "wechsel.sperre"))).toBe(true);
+  });
+
+  it("quittung entfernt die Sperre eines beendeten Prozesses und meldet den Modus", () => {
+    const tot = spawnSync(process.execPath, ["-e", ""]).pid;
+    datei("wechsel.sperre", `${tot} abc`);
+    datei("modus", "api\n");
+    const r = lauf(["quittung", "Abbruch", "geprüft", "--jetzt", String(T)]);
+    expect(r.code).toBe(0);
+    expect(r.text).toContain("Modus: api");
+    expect(r.text).toContain("API-Überbrückung ist aktiv");
+    expect(existsSync(path.join(d, "wechsel.sperre"))).toBe(false);
+  });
+
+  it("quittung bei unbekanntem Modus ⇒ Halt, nichts geändert", () => {
+    datei("wechsel-zustand.json", JSON.stringify({ fehlgeschlagen: { aktion: "wechsel_api" } }));
+    datei("modus", "kaputt\n");
+    expect(lauf(["quittung", "Test", "--jetzt", String(T)]).code).toBe(CODE.halt);
+    expect(readFileSync(path.join(d, "wechsel-zustand.json"), "utf8")).toContain("fehlgeschlagen");
+  });
+
+  it("finally löscht nur die eigene Sperre: eine während des Laufs ersetzte Sperre bleibt", () => {
+    lauf(["signal", "--jetzt", String(T - 60)], JSON.stringify(sf(ERSCHOEPFT)));
+    // Attrappe ersetzt die Sperre während des Laufs durch eine fremde.
+    attrappe(bin, `#!/bin/sh\necho "$1" >> "${log}"\necho "999999 fremd" > "${d}/wechsel.sperre"\nexit 0\n`);
+    expect(lauf(["pruefen", "--ausfuehren", "--jetzt", String(T)]).code).toBe(CODE.wechsel_api);
+    expect(readFileSync(path.join(d, "wechsel.sperre"), "utf8").trim()).toBe("999999 fremd");
+  });
+
+  it("während des Laufs trägt die Sperre die eigene PID", () => {
+    lauf(["signal", "--jetzt", String(T - 60)], JSON.stringify(sf(ERSCHOEPFT)));
+    attrappe(bin, `#!/bin/sh\ncat "${d}/wechsel.sperre" >> "${log}"\nexit 0\n`);
+    lauf(["pruefen", "--ausfuehren", "--jetzt", String(T)]);
+    expect(aufrufe()[0]).toMatch(new RegExp(`^${process.pid} [0-9a-f]{16}$`));
+    expect(existsSync(path.join(d, "wechsel.sperre"))).toBe(false);
   });
 
   it("Pause im Abo-Modus ruft nichts auf", () => {

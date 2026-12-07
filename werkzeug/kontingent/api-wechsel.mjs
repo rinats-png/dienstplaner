@@ -14,8 +14,9 @@
 //            20 unklar (fail-closed, nichts getan) · 21 Halt (Fehler, Quittung nötig) · 2 Bedienfehler
 // Verzeichnis: CENTRIC_API_DIR (Vorgabe ~/.config/centric-api); Werkzeug: CENTRIC_API_BIN (Vorgabe ~/.local/bin/centric-api).
 // Schlüssel- und Einstellungsdateien werden nie gelesen.
-import { readFileSync, writeFileSync, appendFileSync, openSync, closeSync, unlinkSync, existsSync, mkdirSync } from "node:fs";
+import { readFileSync, writeFileSync, appendFileSync, openSync, closeSync, unlinkSync, mkdirSync } from "node:fs";
 import { spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -30,22 +31,27 @@ export const CODE = { nichts: 0, wechsel_api: 10, rueckkehr_abo: 11, pause: 12, 
 
 const STOPFAILURE_TYPEN = new Set(["rate_limit", "authentication_failed", "oauth_org_not_allowed", "account_on_hold",
   "billing_error", "invalid_request", "model_not_found", "server_error", "max_output_tokens", "cloud_credential_error", "unknown"]);
+const LIMIT_TYPEN = new Set(["rate_limit", "billing_error", "unknown"]);
 
 /** StopFailure-Hook-Eingabe → Signalklasse. Nur wörtlich dokumentierte Meldungen (code.claude.com/docs/en/errors). */
 export function klassifiziereStopFailure(e) {
   if (!e || typeof e !== "object" || e.hook_event_name !== "StopFailure") return { klasse: "unklar", grund: "keine StopFailure-Eingabe" };
   if (!STOPFAILURE_TYPEN.has(e.error)) return { klasse: "unklar", grund: `unbekannter Fehlertyp ${String(e.error)}` };
+  // Nur Kontingent-/Abrechnungstypen tragen Limitmeldungen; ein Limittext unter anderem Typ (z. B. model_not_found
+  // mit eingebettetem Text) zählt nie als Beleg.
+  if (!LIMIT_TYPEN.has(e.error)) return { klasse: "sonstig", grund: `Fehlertyp ${e.error} trägt kein Kontingentsignal` };
   const t = String(e.last_assistant_message ?? "");
-  // Eigenes Konto (Pro/Max/Ultra): Planfenster erschöpft UND Zusatzguthaben am Ausgabenlimit.
-  if (/You've hit your monthly spend limit\b/.test(t)) return { klasse: "zusatz_erschoepft", grund: "monthly spend limit" };
-  if (/Usage credits ran out before the response was finished\./.test(t)) return { klasse: "zusatz_erschoepft", grund: "usage credits ran out" };
-  // Organisations-/Team-/Kanalformen betreffen nicht das Einzelkonto: nicht zuordenbar.
-  if (/You've hit your (individual spend|org's monthly spend|team's shared budget|channel's monthly spend|individual usage) limit|You've hit your team's shared budget/.test(t))
+  // Meldungen werden nur am Anfang erkannt (optional mit dem Präfix „API Error: “), nie eingebettet.
+  const A = "^(?:API Error: )?";
+  // Organisations-/Team-/Kanalformen zuerst ausschließen: betreffen nicht das Einzelkonto.
+  if (new RegExp(A + "You've hit your (individual spend limit|org's monthly spend limit|team's shared budget|channel's monthly spend limit|individual usage limit)").test(t))
     return { klasse: "unklar", grund: "Ausgabenlimit einer Organisation/Gruppe – nicht zuordenbar" };
+  // Eigenes Konto (Pro/Max/Ultra): Planfenster erschöpft UND Zusatzguthaben am Ausgabenlimit.
+  if (new RegExp(A + "You've hit your monthly spend limit(?: ·|$)").test(t)) return { klasse: "zusatz_erschoepft", grund: "monthly spend limit" };
+  if (new RegExp(A + "Usage credits ran out before the response was finished\\.").test(t)) return { klasse: "zusatz_erschoepft", grund: "usage credits ran out" };
   // Planlimit ohne Zusatzguthaben-Übernahme: bei eingeschaltetem Zusatzguthaben widersprüchlich.
-  if (/You've hit your (session|weekly|Opus|Sonnet) limit/.test(t)) return { klasse: "unklar", grund: "Planlimit ohne Zusatzguthaben – Zusatzguthaben aus?" };
-  if (/Credit balance (is )?too low/.test(t)) return { klasse: "api_guthaben_leer", grund: "Console-Guthaben zu niedrig" };
-  if (/Server is temporarily limiting requests/.test(t)) return { klasse: "sonstig", grund: "Serverdrossel, kein Kontingent" };
+  if (new RegExp(A + "You've hit your (session|weekly|Opus|Sonnet) limit").test(t)) return { klasse: "unklar", grund: "Planlimit ohne Zusatzguthaben – Zusatzguthaben aus?" };
+  if (new RegExp(A + "Credit balance (is )?too low").test(t)) return { klasse: "api_guthaben_leer", grund: "Console-Guthaben zu niedrig" };
   return { klasse: "sonstig", grund: `nicht kontingentbezogen (${e.error})` };
 }
 
@@ -83,8 +89,9 @@ export function verbrauch(buchText) {
     const l = zeilen[i].trim();
     if (!l) continue;
     let u;
-    try { u = Number(JSON.parse(l).usd); } catch { u = NaN; }
-    if (!Number.isFinite(u) || u < 0) return { ok: false, grund: `Verbrauchsbuch Zeile ${i + 1} unlesbar` };
+    try { u = JSON.parse(l)?.usd; } catch { u = undefined; }
+    // Nur echte Zahlen: "12", null, true oder [] würden über Number() still zu Beträgen.
+    if (typeof u !== "number" || !Number.isFinite(u) || u < 0) return { ok: false, grund: `Verbrauchsbuch Zeile ${i + 1} unlesbar` };
     s += u;
   }
   return { ok: true, usd: Math.round(s * 1e6) / 1e6 };
@@ -173,6 +180,10 @@ const lies = (p) => { try { return readFileSync(p, "utf8"); } catch (e) { if (e.
 const liesJson = (p) => { const t = lies(p); if (t == null) return null; try { return JSON.parse(t); } catch { return { kaputt: true }; } };
 const jetztS = () => Math.floor(Date.now() / 1000); // zeit-ok: Wanduhr nur als Vorgabe, Tests übergeben --jetzt
 
+function prozessLebt(pid) {
+  try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; }
+}
+
 function protokolliere(P, eintrag) {
   mkdirSync(P.D, { recursive: true, mode: 0o700 });
   appendFileSync(P.protokoll, JSON.stringify(eintrag) + "\n", { mode: 0o600 });
@@ -216,23 +227,35 @@ export function main(argv, { env = process.env, stdin = "", aus = console.log } 
   if (befehl === "quittung") {
     const grund = rest.filter((x) => !x.startsWith("--")).join(" ").trim();
     if (!grund) { aus("api-wechsel: quittung braucht einen Grund"); return CODE.bedienung; }
+    const modusText = lies(P.modus);
+    const modus = modusText == null ? "abo" : modusText.trim();
+    aus(`Modus: ${modus}`);
+    if (modus !== "abo" && modus !== "api") { aus("api-wechsel: Modus unbekannt – nicht quittiert, erst Modus klären"); return CODE.halt; }
+    const sperre = lies(P.sperre);
+    if (sperre != null) {
+      const pid = Number(String(sperre).split(" ")[0]);
+      if (!Number.isInteger(pid) || pid <= 0) { aus("api-wechsel: Sperre unlesbar – nicht quittiert, Sperre nach Prüfung von Hand entfernen"); return CODE.halt; }
+      if (prozessLebt(pid)) { aus(`api-wechsel: Lauf aktiv (PID ${pid}) – nicht quittiert`); return CODE.halt; }
+    }
     const zst = liesJson(P.zustand) || {};
     delete zst.fehlgeschlagen;
     mkdirSync(P.D, { recursive: true, mode: 0o700 });
     writeFileSync(P.zustand, JSON.stringify(zst) + "\n", { mode: 0o600 });
-    if (existsSync(P.sperre)) unlinkSync(P.sperre);
-    protokolliere(P, { t: jetzt, aktion: "quittung", grund });
-    aus("quittiert");
+    if (sperre != null && lies(P.sperre) === sperre) unlinkSync(P.sperre);
+    protokolliere(P, { t: jetzt, aktion: "quittung", grund, modus });
+    aus(`quittiert (Modus ${modus}${modus === "api" ? ": API-Überbrückung ist aktiv" : ""})`);
     return CODE.nichts;
   }
   if (befehl !== "pruefen") { aus("Aufruf: api-wechsel.mjs pruefen [--ausfuehren] [--jetzt s] | signal | nutzung [datei] | quittung <grund>"); return CODE.bedienung; }
 
   const ausfuehren = rest.includes("--ausfuehren");
   let fd = null;
+  const eigeneSperre = `${process.pid} ${randomBytes(8).toString("hex")}`;
   if (ausfuehren) {
     mkdirSync(P.D, { recursive: true, mode: 0o700 });
     // Eine Instanz; eine liegengebliebene Sperre löst nur die Betreiberquittung (keine automatische Übernahme).
     try { fd = openSync(P.sperre, "wx", 0o600); } catch { aus("api-wechsel: Sperre besteht (läuft bereits oder Abbruch) – quittung nötig"); return CODE.halt; }
+    writeFileSync(fd, eigeneSperre);
   }
   try {
     let buchText = null, buchFehler = null;
@@ -267,7 +290,8 @@ export function main(argv, { env = process.env, stdin = "", aus = console.log } 
     protokolliere(P, { t: jetzt, aktion: ent.aktion, code, gruende: ent.gruende, verbraucht: ent.daten.verbraucht });
     return code;
   } finally {
-    if (fd != null) { closeSync(fd); try { unlinkSync(P.sperre); } catch { /* bereits entfernt */ } }
+    // Nur die eigene Sperre entfernen (Kennung aus PID und Zufallswert), nie eine fremde.
+    if (fd != null) { closeSync(fd); try { if (lies(P.sperre) === eigeneSperre) unlinkSync(P.sperre); } catch { /* bereits entfernt */ } }
   }
 }
 

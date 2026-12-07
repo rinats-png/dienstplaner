@@ -48,6 +48,23 @@ Das Werkzeug arbeitet deterministisch, ohne Netz und ohne Modellaufrufe. Ohne `-
 - Das Werkzeug liest nur `kontingent.jsonl`, `verbrauch.jsonl`, `zyklus.json` und `modus`. Es schreibt nur eigene Dateien (`wechsel-*.json[l]`, `wechsel.sperre`)
   im Verzeichnis `CENTRIC_API_DIR` (Vorgabe `~/.config/centric-api`). Schlüssel- und Einstellungsdateien liest es nie. `centric-api` erbt nur `PATH` und `HOME`.
 
+## Vertrauensgrenze (Opus-Review 07.12.2026)
+Signal-, Zustands-, Mess- und Modusdateien liegen unter demselben Unix-Benutzer wie alle anderen Prozesse auf dem Lenovo. **Jeder Prozess dieses Benutzers**
+kann deshalb ein Erschöpfungssignal fälschen, einen Fehlversuch löschen oder Messwerte und Buch verändern. Das betrifft etwa eine kompromittierte Abhängigkeit oder einen
+Agenten mit Shell-Rechten. Die Automatik kann diese Dateien nicht gegen ihren eigenen Benutzer schützen. Was den Schaden begrenzt, liegt außerhalb dieser Dateien:
+die Gesamtgrenze 100 USD und `--max-budget-usd` je Auftrag in `centric-api`, `centric-kontingent startpruefung` mit gemessenem Wochenkontingent und bestätigtem
+Console-Guthaben, `flock` für höchstens einen Worker, die bubblewrap-Zelle ohne Produktions- und ssh-Zugang sowie das Workspace-Limit in der Console.
+Ein gefälschtes Signal kann also höchstens bis zu diesen Grenzen API-Kosten auslösen. **Eine Aktivierung wird deshalb nicht empfohlen, solange W240-1 bis W240-3
+nicht entschieden sind.** Wer diese Grenze schließen will, braucht einen zweiten Unix-Benutzer und damit `sudo`; das wäre eine neue Architektur.
+
+Nacharbeit aus dem Review:
+- Meldungen werden nur noch am Textanfang erkannt (optional mit dem Präfix `API Error: `).
+- Als Beleg zählen nur die Fehlertypen `rate_limit`, `billing_error` und `unknown`.
+- Organisationsformen werden vor der Positivprüfung ausgeschlossen.
+- Im Buch zählen nur echte, endliche Zahlen ≥ 0.
+- `quittung` lässt die Sperre eines laufenden Prozesses stehen und meldet den Modus. Ist der Modus unbekannt, wird nicht quittiert.
+- Ein Lauf entfernt nur seine eigene Sperre (Kennung aus PID und Zufallswert).
+
 ## Grenzen (ehrlich)
 - Ohne aktivierten `StopFailure`-Hook (oder eine `/usage`-Abfrage) gibt es **kein** Signal. Dann wechselt die Automatik nie, wie bei fail-closed vorgesehen.
 - Den Hook-Weg gibt es nur, wenn die Abo-Sitzung tatsächlich an der Meldung scheitert. Er erkennt die Erschöpfung also erst **nach** dem ersten abgelehnten Zug, nicht vorher.
