@@ -19,9 +19,9 @@
    als der heutige Weg bei gleichem Bestand (pruefungen/wp48-loeschlauf.test.js,
    Differenzialprüfung). Keine neue Regel, keine neue Konfliktregel.
 
-   Eine Abweichung (W248): Bei den Personen, die dieser Weg selbst anonymisiert, entfallen auch die früheren
-   Personalnummern. Das Speichern behält sie (personalnummer.mjs: es unterscheidet keine echte Anonymisierung von einem
-   gesetzten Feld); dort entfernt sie erst der Datenschutzlauf bzw. dieser Weg nach Ablauf der Stammdatenfrist.
+   W248: Bei den Personen, die dieser Weg selbst anonymisiert, entfallen auch die früheren Personalnummern. Das
+   Speichern der Leitung und der Kundenrolle (W248b, speicherwegAnonym) entfernt sie nur bei Personen, die schon am
+   gespeicherten Stand nach Frist fällig sind und im neuen Stand anonym und ohne Nummer sind.
 
    Zusätzlich, nur strenger:
    - Schalter: nur mit CENTRIC_TEILSPEICHERUNG=true (sonst 404, wie der
@@ -64,6 +64,22 @@ export function loeschlaufRecht(s) {
   const rolle = s.rolle;
   if (rolle !== "leitung" || !rolleBekannt(rolle)) return false;
   return schreibumfang(rolle) === SCHREIBEN_VOLL && darf(rolle, "org.edit");
+}
+
+/**
+ * W248b: Dieselbe Entfernung auf dem Speicherweg (Einzelanonymisierung der Leitung, Löschlauf der Kundenrolle). Wer nach
+ * Frist fällig ist, rechnet allein der Server am GESPEICHERTEN Betrieb — die Übermittlung (Austritt, Fristen, `anonym`)
+ * zählt nicht. Den Schnitt mit „im neuen Stand anonym und ohne Nummer“ bildet personalnummer.mjs. Ungültige Fristen oder
+ * eine andere Rolle: null, die Liste bleibt.
+ * @param {any} gespeichert  eigener Betrieb, gespeicherter Stand
+ * @param {any} s  Sitzung  @param {string} heute  JJJJ-MM-TT (Berlin)
+ * @returns {null | { mandantId: any, personen: Set<string> }}
+ */
+export function speicherwegAnonym(gespeichert, s, heute) {
+  if (!s || s.nurSicherung || (s.rolle !== "leitung" && s.rolle !== "kunde")) return null;
+  if (!gespeichert || !Array.isArray(gespeichert.personen) || aufbewahrungFehler(gespeichert.aufbewahrung)) return null;
+  const faellig = vorschau(gespeichert, heute).personen;
+  return faellig.length ? { mandantId: gespeichert.id, personen: new Set(faellig.map((p) => String(p.id))) } : null;
 }
 
 /**

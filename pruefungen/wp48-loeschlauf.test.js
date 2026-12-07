@@ -30,7 +30,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 const WIRT = "127.0.0.1:3000";
-let wurzel, laden, spur, daten, B, G, A, schutz, sitzungAnlegen, Z;
+let wurzel, laden, spur, daten, B, G, A, L, schutz, sitzungAnlegen, Z;
 const kopie = (x) => JSON.parse(JSON.stringify(x));
 
 let nr = 0;
@@ -208,6 +208,7 @@ beforeAll(async () => {
   B = await import("../server/lib/bestand.mjs");
   G = await import("../server/lib/gestalt.mjs");
   A = await import("../server/lib/aufbewahrung.mjs");
+  L = await import("../server/lib/loeschlauf.mjs");
   ({ sitzungAnlegen } = await import("../server/lib/sitzungen.mjs"));
   Z = await import("../server/lib/zeiterfassung.mjs");
   HEUTE = Z.heuteBerlin();
@@ -605,10 +606,8 @@ describe("W248 Frühere Personalnummern beim Löschlauf", () => {
     expect(a[FRUEH]).toEqual(["a-1", "a-2"]);
   });
 
-  it("über das Speichern anonymisiert und nach Frist: der nächste Löschlauf entfernt den Rest", async () => {
-    const { raum, token } = await raumMit({ z1: { personalnummer: "Z-9", [FRUEH]: ["alt-1"] } });
-    await speichernMit(token.LT, "z1", (p) => ({ ...A.anonymisiere(p), anonymSeit: tag(-5) }));
-    expect((await personVon(raum, "z1"))[FRUEH]).toEqual(["alt-1", "z-9"]);   // Speichern bleibt fail-closed
+  it("gespeichert anonym mit Rest und nach Frist: der nächste Löschlauf entfernt ihn", async () => {
+    const { raum, token } = await raumMit({ z1: { ...A.anonymisiere({ id: "z1" }), anonymSeit: tag(-5), [FRUEH]: ["alt-1", "z-9"] } });
     const am = (await personVon(raum, "z1")).angelegtAm;
     await ausfuehren(token.LT);
     const z = await personVon(raum, "z1");
@@ -616,5 +615,83 @@ describe("W248 Frühere Personalnummern beim Löschlauf", () => {
     /* Dieselbe Rechnung nutzt der Datenschutzlauf; ohne Rest ist niemand mehr fällig. */
     const m = (await gespeichert(raum)).bestand.mandanten[0];
     expect(A.vorschau(m, HEUTE).personen).toEqual([]);
+  });
+
+  /* W248b: Speicherweg. z1 ist am gespeicherten Stand fällig (Austritt vor 400 Tagen). */
+  const anonymisieren = (p) => A.anonymisiere(p);
+  const teilSpeichern = async (token, id, aendern) => {
+    const g = await anfrage("/api/bestand", { token });
+    const alt = g.bestand.mandanten[0].personen;
+    const personen = alt.map((p) => (p.id === id ? aendern(kopie(p)) : p));
+    const a = await anfrage("/api/bestand/teile", { methode: "POST", token, rumpf: { format: g.teile.format, epoche: g.teile.epoche,
+      kern: { personen: { basis: g.teile.versionen["kern:personen"], wert: personen } } } });
+    expect(a.status).toBe(200);
+  };
+
+  it("W248b: Einzelanonymisierung der Leitung (PUT, Teilweg) und Kundenrolle entfernt die Liste bei Fälligen; angelegtAm bleibt", async () => {
+    const voll = Array.from({ length: 200 }, (_, i) => `alt-${i}`);
+    for (const [wer, weg, liste] of [["LT", speichernMit, ["alt-1"]], ["LT", teilSpeichern, ["alt-1"]], ["KU", speichernMit, ["alt-1"]], ["LT", speichernMit, voll]]) {
+      const { raum, token } = await raumMit({ z1: { personalnummer: "Z-9", [FRUEH]: liste } });
+      await weg(token[wer], "z1", anonymisieren);
+      const z = await personVon(raum, "z1");
+      expect([wer, z.anonym, z.personalnummer, FRUEH in z, z.angelegtAm]).toEqual([wer, true, "", false, AM]);
+    }
+  });
+
+  it("W248b Umgehung: andere Rolle, behaltene Nummer, ohne anonym, ungültige Fristen — die Liste bleibt", async () => {
+    const faelle = [
+      ["LT", (p) => ({ ...anonymisieren(p), personalnummer: "Z-9" }), ["alt-1"]],
+      ["LT", (p) => ({ ...p, personalnummer: "", [FRUEH]: [] }), ["alt-1", "z-9"]],
+    ];
+    for (const [wer, aendern, erwartet] of faelle) {
+      const { raum, token } = await raumMit({ z1: { personalnummer: "Z-9", [FRUEH]: ["alt-1"] } });
+      await speichernMit(token[wer], "z1", aendern);
+      expect([wer, (await personVon(raum, "z1"))[FRUEH]]).toEqual([wer, erwartet]);
+    }
+    expect(L.speicherwegAnonym({ id: "m1", aufbewahrung: { stammdatenMonate: "x" }, personen: [{ id: "z1", austritt: tag(-400) }] },
+      { rolle: "leitung" }, HEUTE)).toBe(null);
+    const m = { id: "m1", personen: [{ id: "z1", austritt: tag(-400) }] };
+    expect([...L.speicherwegAnonym(m, { rolle: "kunde" }, HEUTE).personen]).toEqual(["z1"]);
+    for (const s of [{ rolle: "planer" }, { rolle: "betreiber" }, { rolle: "leitung", nurSicherung: true }])
+      expect(L.speicherwegAnonym(m, s, HEUTE)).toBe(null);
+  });
+
+  it("W248b Umgehung: nicht fällig, selbstgesetztes anonym, mitgeschickter Austritt oder verkürzte Frist bewirken nichts", async () => {
+    for (const [austritt, mit] of [
+      [undefined, {}], [tag(-10), {}],
+      [undefined, { austritt: tag(-900), status: "ausgeschieden" }], [tag(-10), { austritt: tag(-900) }],
+    ]) {
+      const { raum, token } = await raumMit({ a1: { personalnummer: "A-2", [FRUEH]: ["a-1"], ...(austritt ? { austritt } : {}) } });
+      await speichernMit(token.LT, "a1", (p) => ({ ...anonymisieren(p), ...mit, [FRUEH]: ["x"], anonymSeit: tag(-900) }));
+      expect((await personVon(raum, "a1"))[FRUEH]).toEqual(["a-1", "a-2"]);
+    }
+    /* Frist in derselben Anfrage verkürzt: gerechnet wird mit der gespeicherten (6 Monate). */
+    const { raum, token } = await raumMit({ a1: { personalnummer: "A-2", [FRUEH]: ["a-1"], austritt: tag(-100) } });
+    const g = await anfrage("/api/bestand", { token: token.LT });
+    const b = kopie(g.bestand);
+    b.mandanten[0].aufbewahrung = { ...b.mandanten[0].aufbewahrung, stammdatenMonate: 1 };
+    b.mandanten[0].personen = b.mandanten[0].personen.map((p) => (p.id === "a1" ? anonymisieren(p) : p));
+    expect((await anfrage("/api/bestand", { methode: "PUT", token: token.LT, rumpf: { bestand: b, etag: g.etag, durch: "Pruefung" } })).status).toBe(200);
+    expect((await personVon(raum, "a1"))[FRUEH]).toEqual(["a-1", "a-2"]);
+  });
+
+  it("W248b: erst wenn der Austritt gespeichert und fällig ist, entfernt das nächste Speichern die Liste", async () => {
+    const { raum, token } = await raumMit({ a1: { personalnummer: "A-2", [FRUEH]: ["a-1"] } });
+    await speichernMit(token.LT, "a1", (p) => ({ ...anonymisieren(p), austritt: tag(-900), status: "ausgeschieden" }));
+    expect((await personVon(raum, "a1"))[FRUEH]).toEqual(["a-1", "a-2"]);
+    await speichernMit(token.LT, "a1", (p) => p);
+    expect(FRUEH in (await personVon(raum, "a1"))).toBe(false);
+  });
+
+  it("W248b Umgehung: fremder Betrieb — weder dessen Fällige noch dessen Fälligkeit zählt", async () => {
+    const { raum, token } = await neuerRaum({ aendern: (b) => {
+      for (const [i, extra] of [[0, {}], [1, { austritt: tag(-400) }]])
+        b.mandanten[i].personen = b.mandanten[i].personen.map((p) => (p.id === "a1" ? { ...p, personalnummer: "A-2", [FRUEH]: ["a-1"], ...extra } : p));
+    } });
+    /* a1 ist nur im fremden Betrieb m2 fällig. */
+    await speichernMit(token.LT, "a1", anonymisieren);
+    const [m1, m2] = (await gespeichert(raum)).bestand.mandanten;
+    expect(m1.personen.find((p) => p.id === "a1")[FRUEH]).toEqual(["a-1", "a-2"]);
+    expect(m2.personen.find((p) => p.id === "a1")).toMatchObject({ personalnummer: "A-2", [FRUEH]: ["a-1"] });
   });
 });
