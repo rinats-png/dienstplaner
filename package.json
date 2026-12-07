@@ -52,7 +52,7 @@
     "pruefung:abnahme-c": "vitest run pruefungen/abnahme-c-absturz.test.js pruefungen/abnahme-c-module.test.js pruefungen/abnahme-c-schalter.test.js --testTimeout=120000 --hookTimeout=120000",
     "pruefung:preisanzeige": "vitest run pruefungen/preisanzeige.test.js",
     "pruefung:sicherungen-http": "node --import ./werkzeug/betreiber-faktor-vorlauf.mjs pruefungen/sicherungen.mjs",
-    "pruefung:erstbefuellung": "vitest run pruefungen/erstbefuellung.test.js pruefungen/altcodes.test.js pruefungen/w225-betriebsbindung.test.js",
+    "pruefung:erstbefuellung": "vitest run pruefungen/erstbefuellung.test.js pruefungen/altcodes.test.js pruefungen/w225-betriebsbindung.test.js pruefungen/w225-entfernt.test.js",
     "pruefung:erstbefuellung-http": "node --import ./werkzeug/betreiber-faktor-vorlauf.mjs pruefungen/erstbefuellung.mjs",
     "pruefung:schichtverantwortung": "vitest run pruefungen/schichtverantwortung.test.js pruefungen/sv-orakel-schreibweg.test.js",
     "pruefung:schichtverantwortung-http": "node --import ./werkzeug/betreiber-faktor-vorlauf.mjs pruefungen/schichtverantwortung.mjs",

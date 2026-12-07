@@ -544,12 +544,20 @@ describe("Überlebende Mutanten: weitere Ersteller und Verschiebungen", () => {
     }
   }, LIMIT);
 
-  it("der Bestand ist weg oder der Betrieb wurde verschoben: der Schlüssel gilt nicht", async () => {
+  it("der Bestand ist weg oder der Betrieb wurde entfernt: der Schlüssel gilt nicht; verschoben: er folgt seiner Kennung", async () => {
     const b = await kontoMitSchluessel("sk-bestand");
     const sk = await satz(b.sk);
     const ohneBestand = await AS.sicherungsschluesselPruefen(Z.laden(), sk, { bestandLader: async () => ({ bestand: null }) });
     expect(ohneBestand).toMatchObject({ ok: false, grund: "sk-bestand-fehlt" });
+    /* W225 (Betreibervorgabe 07.12.): Ein davor eingefügter Betrieb verschiebt die Stelle. Bis dahin: 401, endgültig
+       widerrufen. Jetzt liefert der Schlüssel weiter SEINEN Betrieb (Kennung m1), nie den an seiner alten Stelle. */
     await bestandAendern(b.raum, (n) => { n.mandanten.unshift({ id: "m0", name: "Neues Haus", einheiten: [], personen: [] }); });
+    const v = await vollausgabe(b.sk);
+    expect(v.status).toBe(200);
+    expect(JSON.stringify(v.daten)).not.toContain("Neues Haus");
+    expect(await satz(b.sk)).toBeTruthy();
+    /* Der eigene Betrieb entfernt: 401, endgültig. */
+    await bestandAendern(b.raum, (n) => { n.mandanten = n.mandanten.filter((m) => m.id !== "m1"); });
     expect((await vollausgabe(b.sk)).status).toBe(401);
     expect(await satz(b.sk), "auch diese Absage ist endgültig").toBeNull();
   }, LIMIT);

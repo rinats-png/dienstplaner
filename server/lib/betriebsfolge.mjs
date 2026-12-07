@@ -66,6 +66,18 @@ export function betriebsfolgeFortschreiben(alt, neu, jetztIso = new Date().toISO
   return f.geaendert || Object.keys(f.entfernt).length ? { ...rest, betriebsfolge: f } : rest;
 }
 
+/** Seit wann gilt die Bindung einer Sitzung? `bindungSeit` (Zeitpunkt, zu dem beim Anmelden bzw. bei der Auswahl der
+    Bestand gelesen wurde) — sonst `seit` (Anlage der Sitzung). Der Lesezeitpunkt schließt den Wettlauf: Wird der Betrieb
+    zwischen Lesen und Anlegen der Sitzung entfernt, ist sie älter als die Entfernung und gilt nicht. */
+export function bindungSeit(sitzung) {
+  if (!sitzung || typeof sitzung !== "object") return null;
+  const b = Number.isFinite(ms(sitzung.bindungSeit)) ? sitzung.bindungSeit : null;
+  const s = Number.isFinite(ms(sitzung.seit)) ? sitzung.seit : null;
+  if (b === null) return s;
+  if (s === null) return b;
+  return ms(b) <= ms(s) ? b : s;
+}
+
 /** Der späteste gültige Zeitpunkt aus mehreren Angaben (Anlage, Bindung, Aktivierung) oder null. */
 export function spaetester(...zeiten) {
   let best = null;

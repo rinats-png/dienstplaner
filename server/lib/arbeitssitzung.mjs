@@ -11,8 +11,8 @@ import { BESTAND_UNLESBAR, bestandLesen, voruebergehend } from "./bestand.mjs";
 import { eigenerMandant, wirksameRolle } from "./rechte.mjs";
 import { erstleitungStreng } from "./erstleitung.mjs";
 import { kontoLesenStreng } from "./konten.mjs";
-import { mandantPruefen, ohneKennungEindeutig } from "./erstbefuellung.mjs";
-import { bindungEntwertet, spaetester } from "./betriebsfolge.mjs";
+import { mandantPruefen, ohneKennungEindeutig, stelleDerKennung } from "./erstbefuellung.mjs";
+import { bindungEntwertet, bindungSeit } from "./betriebsfolge.mjs";
 import { sitzungBeenden, sitzungBeendenPerId, sitzungLesen, merkmalAus, sicherungsSchluessel } from "./sitzungen.mjs";
 import { grundAusPruefung, schluesselWiderrufen, widerrufsVermerk } from "./sicherungsschluessel.mjs";
 import { schluesselEpoche } from "./schluesselepoche.mjs";
@@ -202,7 +202,7 @@ export async function arbeitssitzungLesen(req,
   const keine = () => ({ sitzung: null, abgewiesen: false, grund: null, mitMerkmal: !!merkmal });
   if (!merkmal) return keine();
 
-  const s0 = await sitzungLesen(req);
+  let s0 = await sitzungLesen(req);
   if (!s0) {
     /* SI-P1: Ein widerrufener Sicherungsschlüssel bekommt eine erkennbare Absage statt des stummen „unbekannt",
        damit eine Sicherungsautomatisierung nicht ohne Fehlermeldung ausfällt. Gefunden wird der Vermerk nur über den
@@ -230,6 +230,8 @@ export async function arbeitssitzungLesen(req,
     return { sitzung: null, abgewiesen: true, mitMerkmal: true,
       grund: "grund" in fachlich ? fachlich.grund : "unbekannt", ...(widerruf ? { widerruf } : {}) };
   }
+  /* W225: Sicherungsschlüssel mit verschobener Stelle — ab hier die jetzige Stelle seiner Kennung (oben geprüft). */
+  if (s0.nurSicherung && "betrieb" in fachlich && Number.isInteger(fachlich.betrieb)) s0 = { ...s0, betrieb: fachlich.betrieb };
   /* SI-P1: Ein Sicherungsschlüssel gilt nur, solange sein Ersteller noch die Leitung dieses Betriebs ist. */
   if (s0.nurSicherung) {
     const e = await sicherungsschluesselPruefen(ablage, s0,
@@ -572,7 +574,7 @@ export async function arbeitssitzungenBeenden(accountSitzungsId, { kontoAblage =
  *   hängt nicht daran. `bestandLader` gibt einen schon gelesenen Bestand
  *   weiter (Rückgabe wie `bestandLesen`), damit er nicht zweimal gelesen wird.
  *   `kontoAblage` und `jetzt` nur für Prüfungen.
- * @returns {Promise<{ok: true, art: string}|{ok: false, grund: string}>}
+ * @returns {Promise<{ok: true, art: string, betrieb?: number}|{ok: false, grund: string}>}
  */
 export async function arbeitssitzungPruefen(store, sitzung,
   { merkmal = null, bestandLader = null, kontoAblage = null, jetzt = Date.now } = {}) {
@@ -631,8 +633,15 @@ export async function arbeitssitzungPruefen(store, sitzung,
         return { ok: false, grund: "bestand-fehler" };
       }
       const bestand = gelesen && gelesen.bestand;
-      const grund = bestand && typeof sitzung.mandantId === "string" && sitzung.mandantId
-        ? mandantPruefen(bestand, sitzung.betrieb, sitzung.mandantId) : null;
+      /* W225 (Betreibervorgabe 07.12.): Ein Sicherungsschlüssel ist an die Kennung gebunden wie ein Code — er „meldet
+         sich“ bei jeder Anfrage an und nimmt dabei die JETZIGE Stelle seiner Kennung (Löschen/Umsortieren davor). Vorher
+         wurde er nach jeder Verschiebung endgültig widerrufen. Doppelt oder fehlend: keine Stelle (fail-closed). */
+      const stelleSk = sitzung.nurSicherung && bestand && mitKennung ? stelleDerKennung(bestand, sitzung.mandantId) : null;
+      const grund = bestand && mitKennung
+        ? (sitzung.nurSicherung
+          ? (stelleSk === null ? (bestand.mandanten || []).some((x) => x && x.id === sitzung.mandantId) ? "mandant-doppelt" : "mandant-fehlt" : null)
+          : mandantPruefen(bestand, sitzung.betrieb, sitzung.mandantId))
+        : null;
       if (grund) {
         if (merkmal) await sitzungBeenden(merkmal).catch(() => false);
         return { ok: false, grund };
@@ -645,7 +654,7 @@ export async function arbeitssitzungPruefen(store, sitzung,
          eingefügt ist), oder hat sich bei einer Sitzung ohne Kennung die Betriebsliste geändert, gilt sie nicht mehr
          (betriebsfolge.mjs). */
       const entwertet = bestand && (mitKennung || ohneKennung)
-        ? bindungEntwertet(bestand, mitKennung ? sitzung.mandantId : null, sitzung.seit) : null;
+        ? bindungEntwertet(bestand, mitKennung ? sitzung.mandantId : null, bindungSeit(sitzung)) : null;
       if (entwertet) {
         if (merkmal) await sitzungBeenden(merkmal).catch(() => false);
         return { ok: false, grund: entwertet };
@@ -655,6 +664,7 @@ export async function arbeitssitzungPruefen(store, sitzung,
         if (merkmal) await sitzungBeenden(merkmal).catch(() => false);
         return { ok: false, grund: "person-fort" };
       }
+      if (stelleSk !== null && stelleSk !== sitzung.betrieb) return { ok: true, art: "legacy", betrieb: stelleSk };
     }
     return { ok: true, art: "legacy" };
   }
@@ -763,7 +773,7 @@ export async function arbeitssitzungPruefen(store, sitzung,
   const grundM = mandantPruefen(bestand, sitzung.betrieb, m.mandantId);
   if (grundM) return absage(grundM);
   /* W225: Betrieb nach dem Entstehen der Mitgliedschaft entfernt (auch wieder eingefügt): sie gilt nicht mehr. */
-  const entM = bindungEntwertet(bestand, m.mandantId, spaetester(m.eingeladenAm, m.aktiviertAm));
+  const entM = bindungEntwertet(bestand, m.mandantId, m.eingeladenAm);
   if (entM) return absage(entM);
   /* Trägt die Sitzung eine Betriebskennung (betriebsauswahl.mjs, kennungZulaessig), muss es die der Mitgliedschaft
      sein. Sitzungen ohne Kennung bleiben, wie sie sind. */

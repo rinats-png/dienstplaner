@@ -1247,6 +1247,8 @@ async function behandeln(req, context, ctx) {
       /* Ebenso keine Rolle, die es nicht gibt (Commit D1e). */
       if (!sitzungsRolleBekannt(eintrag.rolle))
         return antwort({ fehler: "Dieser Zugang steht nicht als Demo bereit." }, 403);
+      /* W225: Lesezeitpunkt des Bestands = Beginn der Bindung (betriebsfolge.mjs, bindungSeit). */
+      const gelesenAmD = Date.now();
       const gelesenD = await bestandLesen(store, eintrag.bestand);
       const bindungD = codeBindung(gelesenD && gelesenD.bestand, eintrag);
       if (!bindungD.ok) {
@@ -1257,6 +1259,7 @@ async function behandeln(req, context, ctx) {
         bestand: eintrag.bestand, name: eintrag.name, rolle: eintrag.rolle,
         person: eintrag.person ?? null, betrieb: bindungD.betrieb ?? eintrag.betrieb ?? 0,
         mandantId: bindungD.mandantId,
+        bindungSeit: gelesenAmD,
         /* Die Prüfsumme des Zugangs mitführen — wie beim Anmelden mit Code.
            Sie fehlte hier, und damit lief die Sitzung eines zurückgezogenen
            Demozugangs bis zu zwölf Stunden weiter. */
@@ -1472,6 +1475,9 @@ async function behandeln(req, context, ctx) {
         const bLast = lastbremse("anmelden-erfolg", kennungRaum(`${eintrag.bestand}|${eintrag.mandantId ?? ""}`));
         if (!bLast.frei) return lastAbweisung(bLast, "Lastgrenze gelungener Anmeldungen");
       }
+      /* W225: Lesezeitpunkt des Bestands = Beginn der Bindung der Sitzung (betriebsfolge.mjs, bindungSeit): Wird der
+         Betrieb zwischen diesem Lesen und dem Anlegen der Sitzung entfernt (auch wieder eingefügt), gilt sie nicht. */
+      const gelesenAmC = Date.now();
       const gelesenC = eintrag.rolle === "betreiber" ? null : await bestandLesen(store, eintrag.bestand);
       const bindungC = codeBindung(gelesenC && gelesenC.bestand, eintrag);
       if (!bindungC.ok) {
@@ -1604,6 +1610,7 @@ async function behandeln(req, context, ctx) {
         bestand: eintrag.bestand, name: eintrag.name, rolle: eintrag.rolle,
         person: eintrag.person ?? null, betrieb: eintrag.betrieb ?? 0,
         mandantId: bindungC.mandantId,
+        ...(eintrag.rolle === "betreiber" ? {} : { bindungSeit: gelesenAmC }),
         /* Die Prüfsumme des eigenen Zugangs mitführen: Nur so lässt sich
            beim Sperren aller Zugänge der eigene aussparen. */
         konto: fund.schluessel,
