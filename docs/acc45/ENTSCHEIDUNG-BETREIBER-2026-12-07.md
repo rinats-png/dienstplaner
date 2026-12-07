@@ -62,3 +62,7 @@ Berechtigungstrennung umfasst alle direkten und indirekten Wege: GitHub-Admin, T
 
 ## Ausnahme geschützte Pfade für W227 (07.12.)
 Die Integration von `w227/alarmierung` (068b1d43 bzw. nachgeprüfter Folgestand) ist ausdrücklich genehmigt. Ausnahme nur für dieses Paket und die dafür nötigen Änderungen unter `deploy/`; keine allgemeine Freigabe. Vorher: verbindliche Validierung von Alarmschwelle und Beobachtungsfenster mit Tests, kurze unabhängige Nachprüfung. Keine produktive Installation, kein Alarmversand, keine Änderung am E-8-Bündel. W225 behält höchste Sicherheitspriorität; W226 nach unabhängigem Review, Volllauf und Erprobung mit echtem Docker.
+
+## 07.12. vormittags: Ausnahme geschützter Pfad auf W233 erweitert
+Wortlaut: „Die Ausnahme für den geschützten Pfad deploy/ wird ausdrücklich auf w233/alarm-nachbesserung, Stand 3e6b7358, erweitert.“ „Die Genehmigung gilt ausschließlich für W227 einschließlich dieser geprüften Nachbesserung. Keine allgemeine Freigabe geschützter Pfade und keine produktive Installation.“
+Weitere Vorgaben: W225 höchste Priorität; KIPP-4 beheben ohne Abschwächung der Mandantentrennung und ohne Einschränkung berechtigter Betreiberfunktionen; dann unabhängiges Review und Volllauf auf dem exakten Hotfix-Stand. W223, W228, W231 nach bestehenden Regeln integrieren. W226 mit echtem Docker prüfen (Integration geschützter Pfade gesondert freigabepflichtig). Kontingentfolge Abo → Zusatzguthaben → genehmigte API in den vereinbarten Grenzen; nahende Erschöpfung allein ist kein Grund für Stillstand.
