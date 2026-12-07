@@ -413,7 +413,9 @@ Rechten `600` — jeder erscheint genau einmal. Es ist **wiederholbar**: Vor
 jedem Schritt fragt es über `GET /einrichten/uebersicht?bestand=demo-schau`
 nach, was es schon gibt, überspringt Vorhandenes und meldet am Ende
 „n angelegt, m übersprungen". Ausgabedateien tragen die Uhrzeit und werden
-nie überschrieben. Es braucht `curl` und `jq`; `SITE` zeigt in der Vorgabe
+nie überschrieben. Die Demobetriebe ordnet es über Name und Kennung aus
+`GET /einrichten/bindung` zu, nie über eine feste Stelle; bei einer
+Abweichung bricht es ohne Änderung ab. Es braucht `curl` und `jq`; `SITE` zeigt in der Vorgabe
 auf `https://app.centric-dienstplanung.de`. Die Variable heißt aus
 historischen Gründen `CENTRIC_ADMIN` — ein benannter `V-`-Schlüssel tut es
 genauso.

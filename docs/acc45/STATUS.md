@@ -18,17 +18,17 @@ oder `"teilweise"`, jeweils mit Beleg (PR, Commit, Nachweis). „Geplant“, „
 <!-- AUTO:BEGIN -->
 Erzeugt aus `docs/acc45/work-packages.json` (Schema 2) mit `node werkzeug/acc45-backlog.mjs status-schreiben` — nicht von Hand ändern.
 
-**Pakete gesamt:** 332 · BLOCKED 129 · READY 28 · IN_PROGRESS 27 · REVIEW 18 · INTEGRATED 127 · DONE 3
+**Pakete gesamt:** 332 · BLOCKED 129 · READY 28 · IN_PROGRESS 26 · REVIEW 18 · INTEGRATED 128 · DONE 3
 
 | Strang | Pakete | BLOCKED | READY | IN_PROGRESS | REVIEW | INTEGRATED | DONE | offener Aufwand PT |
 |---|---|---|---|---|---|---|---|---|
-| ACC45 | 180 | 59 | 9 | 11 | 9 | 90 | 2 | 105,47–192,3 |
+| ACC45 | 180 | 59 | 9 | 10 | 9 | 91 | 2 | 105,22–191,8 |
 | WP-19-Module | 15 | 12 | 0 | 2 | 0 | 1 | 0 | 62,5–97,5 |
 | Intelligence | 40 | 17 | 0 | 9 | 0 | 14 | 0 | 166–292 |
 | Folgepakete | 62 | 23 | 3 | 5 | 9 | 22 | 0 | 39,5–69,4 |
 | Extern/Entscheidungen | 35 | 18 | 16 | 0 | 0 | 0 | 1 | 20,35–46,1 |
 
-Offener Entwicklungsaufwand (ohne extern, ohne bedingtes WP-I35): **373,48–651,2 PT**. Integrierte Pakete zählen nicht mehr mit (bis 2026-11-03 zählten sie bis DONE weiter); was ihnen fehlt, steht als Statusstufe und in den externen Paketen.
+Offener Entwicklungsaufwand (ohne extern, ohne bedingtes WP-I35): **373,23–650,7 PT**. Integrierte Pakete zählen nicht mehr mit (bis 2026-11-03 zählten sie bis DONE weiter); was ihnen fehlt, steht als Statusstufe und in den externen Paketen.
 
 **Kritische Pfade** (offener Aufwand, Mitte der Spanne maßgeblich):
 
@@ -90,7 +90,6 @@ Nachtrag 2026-11-27 (Betreiberpraezisierung Versuch ≠ Softwareversion, PR #600
 | K4-P2 K4 P-2: Heuristik-Zähler Z-2 (nur lesend, nur Zahlen je Klasse) | REVIEW | `acc45/release/k4-p2-heuristik-zaehler` | Umfangsklasse: SICHERHEIT-QUALITAET.
 Prioritätsbegründung: P2: Hilfsmittel für die Wahl des K4-Prüfwegs; Pfad 1 (Zählen) geht mit dem vorhandenen Skript bestaende-zaehlen.mjs auch ohne dieses Paket.
 Vorhandenes Skript: deploy/sicherung/hilfen/bestaende-zaehlen.mjs. K4-Grundregel: Der Betreiber beantwortet die Fragen F-1 bis F-6 selbst; es gelten keine Annahmen. Echtdaten nur in einer gesondert abgesicherten lokalen Umgebung, nie an KI-Dienste, öffentliche Runner, Cloud-Dienste oder öffentliche Repo-Bereiche; öffentliche Runner nur mit synthetischen Daten. Reihenfolge laut Entwurf: P-1, P-3, P-2, P-6, P-4, P-5, P-7/P-8. Quelle: Auftrag SSOT-Pakete 2 vom 2026-11-25 (Koordinator). Aufwand SCHÄTZUNG, nicht gemessen. |
-| W225 Betriebsbindung: Betrieb über Kennung, kein Rückfall auf den ersten Betrieb | IN_PROGRESS | `w225/betriebsbindung` | Priorität 1. Volllauf auf Hotfix af830647 rot (KIPP-4), Nacharbeit; danach unabhängiges Review und Volllauf auf dem exakten Hotfix-Stand. |
 | W226 Wiederholbares autonomes Deployment lokal gebauter Bilder | REVIEW | `w226/autonomes-deploy` | Review geprüft, Integration offen. Vor Integration Freigabe, Volllauf, Erprobung mit echtem Docker (W234). |
 | E-DEPLOY-1 Architektur und Bedrohungsmodell der Berechtigungstrennung prüfen und fertigstellen | IN_PROGRESS | `edeploy1/freigabetor` | Scheibe 2 läuft. Pflichtpunkte vor jeder Installation im Kurzstand; tor/ wie geschützt behandeln. |
 | W220 Prüfung Cloudflare Code Mode (Empfehlung: nicht einführen) | REVIEW | `w220/code-mode` | Nur Dokument; Integration offen. |
@@ -103,11 +102,11 @@ Vorhandenes Skript: deploy/sicherung/hilfen/bestaende-zaehlen.mjs. K4-Grundregel
 
 RST-3 (folge, 1–2 PT) · RST-9 (folge, 1–1,5 PT) · FREIGABE-S2 (folge, 0,5–1 PT) · WEBSITE-W3b (acc45, 0,5 PT) · ABN-S2-de (acc45, 0,25–0,5 PT) · ABN-S2-H (acc45, 0,25–0,5 PT) · MODINERT-L3 (acc45, 0,25–0,5 PT) · MODULPRUEFUNG-AUTO (acc45, 0,5–1,5 PT) · N04-UI (acc45, 0,5–2 PT) · E7W-LISTE (acc45, 0,25–1 PT) · WP40-TEXTABSTAND (acc45, 0,25–0,5 PT) · DOKU-NACHZUG (acc45, 0,1–0,25 PT)
 
-### In Arbeit, fortsetzbar (21)
+### In Arbeit, fortsetzbar (20)
 
-WP-23 (acc45, 21–36 PT offen) · WP-40 (acc45, 1,5–2,25 PT offen) · WP-28b (folge, 0,5–1 PT offen) · WP-19.1 (wp19, 2–3 PT offen) · WP-I4 (intelligence, 4–7 PT offen) · WP-I7 (intelligence, 7–13 PT offen) · WP-I16 (intelligence, 4–7 PT offen) · WP-I19 (intelligence, 8–14 PT offen) · WP-I20 (intelligence, 8–14 PT offen) · WP-I24 (intelligence, 2,5–4,5 PT offen) · WP-I29 (intelligence, 9–15 PT offen) · WP-I30 (intelligence, 2–4 PT offen) · WP-I31 (intelligence, 4,5–7,5 PT offen) · IMP-6 (acc45, 1,5–2,5 PT offen) · IMP-8 (acc45, 1–1,5 PT offen) · WP-48-GB (acc45, 0,5–1,5 PT offen) · WP-ZEIT (acc45, 4,5–7,5 PT offen) · V4-1 (folge, 1–1,5 PT offen) · W225 (acc45, 0,25–0,5 PT offen) · E-DEPLOY-1 (acc45, 0,5–1 PT offen) · W234 (acc45, 0,13–0,5 PT offen)
+WP-23 (acc45, 21–36 PT offen) · WP-40 (acc45, 1,5–2,25 PT offen) · WP-28b (folge, 0,5–1 PT offen) · WP-19.1 (wp19, 2–3 PT offen) · WP-I4 (intelligence, 4–7 PT offen) · WP-I7 (intelligence, 7–13 PT offen) · WP-I16 (intelligence, 4–7 PT offen) · WP-I19 (intelligence, 8–14 PT offen) · WP-I20 (intelligence, 8–14 PT offen) · WP-I24 (intelligence, 2,5–4,5 PT offen) · WP-I29 (intelligence, 9–15 PT offen) · WP-I30 (intelligence, 2–4 PT offen) · WP-I31 (intelligence, 4,5–7,5 PT offen) · IMP-6 (acc45, 1,5–2,5 PT offen) · IMP-8 (acc45, 1–1,5 PT offen) · WP-48-GB (acc45, 0,5–1,5 PT offen) · WP-ZEIT (acc45, 4,5–7,5 PT offen) · V4-1 (folge, 1–1,5 PT offen) · E-DEPLOY-1 (acc45, 0,5–1 PT offen) · W234 (acc45, 0,13–0,5 PT offen)
 
-### Integriert in `integration/centric-complete` (127)
+### Integriert in `integration/centric-complete` (128)
 
 | Paket | Beleg (PR, Merge-Commit) | Review |
 |---|---|---|
@@ -231,6 +230,7 @@ WP-23 (acc45, 21–36 PT offen) · WP-40 (acc45, 1,5–2,25 PT offen) · WP-28b 
 | K4-P4 K4 P-4: Vorwärts-Reparatur-Probe (Kandidat A, dann Kandidat B auf demselben Bestand; Datenrücksprung mit neuer Epoche) | PR #556 in integration/release-v4 (Merge-Commit 1b091807) | Opus-Review zu PR #556: FREIGABE mit Auflagen (Rebase, zwei Formulierungen, erledigt), danach Delta-Check FREIGABE auf Kopf c26ed06e |
 | K4-P7 K4 P-7: Checklisten als Vorlagen (A.7 Nachweis der Strategie, B.7 Formblatt Datenübertragung, Ablauf Widerrufbuch-Probe Variante b) | PR #559 in integration/release-v4 (Merge-Commit 02993bca); Betreiber bestätigte Wortlaut und Zuschnitt N-7/N-9 am 2026-11-25 | Opus-Review zu PR #559: FREIGABE auf Kopf e6801af4 (Befunde Mittel 1/2 und Niedrig 1–6 in der Vorlage nachgezogen) |
 | V4-4e V4-4e: Kontrastprüfung auf ANGEMELDETEN Flächen wirksam machen (axe color-contrast bewertet dort praktisch keinen Knoten) | PR #539 in integration/release-v4 (Merge-Commit 64451364) | Sonnet-Review zu PR #539: MIT AUFLAGEN, danach zwei Delta-Checks, FREIGEGEBEN (unabhängig vom Schreiber) |
+| W225 Betriebsbindung: Betrieb über Kennung, kein Rückfall auf den ersten Betrieb | Merge 5b171862 auf acc45/steuerung-archiv | Opus-Review 07.12., Integration: ja |
 | W227 Alarmierung über Resend (deploy/alarm), Repository-Anteil | Merge 85108b33 auf acc45/steuerung-archiv | unabhängige Prüfung vor Integration, Freigabezeile |
 | W218 N-14: Vergleichsorakel der weiteren Schreibwege | Merge 0e49e41f auf acc45/steuerung-archiv | unabhängige Prüfung vor Integration, Freigabezeile |
 | W219 N-14: Oberflächenbasis der vier Rollen | Merge 0e49e41f auf acc45/steuerung-archiv | unabhängige Prüfung vor Integration, Freigabezeile |
@@ -419,7 +419,7 @@ WP-23 (acc45, 21–36 PT offen) · WP-40 (acc45, 1,5–2,25 PT offen) · WP-28b 
 | K4-P4 | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
 | K4-P7 | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
 | V4-4e | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
-| W225 | IN_PROGRESS | ✓ | – | – | – | – | – | – |
+| W225 | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
 | W227 | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
 | W226 | REVIEW | ✓ | – | – | – | – | – | – |
 | E-DEPLOY-1 | IN_PROGRESS | ✓ | – | – | – | – | – | – |
