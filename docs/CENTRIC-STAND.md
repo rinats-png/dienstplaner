@@ -6,7 +6,7 @@ Koordinator: lokale Claude-Code-Sitzung auf dem Lenovo (`DESKTOP-TO0I59E`)
 
 **07.12. 12:50 MEZ — aktueller Kurzstand (geht dem Folgenden vor).**
 - **Produktion: `centric-dp:df2b4101`** (`sha256:ee7bddb4…85e3`, Betreiberfreigabe), seit 12:36 MEZ, healthy; Rückweg `90c04c40` mit `.vor-20261207T103613Z/`; Sicherung und Wiederherstellungsprobe vorher/nachher bestanden.
-- **Offen (Betreiber):** Demozugänge neu binden (`~/demo-bindung.py`); bis dahin 403. Danach Prüfung der drei Demos, aller Zugänge und der Logs.
+- **13:15:** Demozugänge gebunden und abgenommen (`docs/acc45/W225-AUSLIEFERUNG-2026-12-07.md`). Doku-Bündel integriert (`421c4131`). W240 (10ad0520) und W241 (a17b20a6) geprüft, warten auf Integration nach W225; W242 (Demoraum-Kennungen) in Arbeit.
 - **W225 noch nicht auf `acc45`:** Übernahme auf `w225/acc45-uebernahme` läuft. Bis zur Integration darf nichts von `acc45` ausgeliefert werden.
 - Integriert: W231, W227/W233 (nicht installiert), W218, W219, W223, W228, W229, W236 (`0e49e41f`).
 - Offen: Doku-Bündel `sammel/doku-2026-12-07` e320be2d (Review fehlt) · W235 4dd96c7f + W238 506e74e1 (CI zu W238 wartet; Scan-Ausnahme = Betreiberentscheidung) · W240 API-Wechselautomatik in Arbeit, nichts installiert · W226 und E-DEPLOY-1 brauchen Freigabe geschützter Pfade.
