@@ -87,14 +87,14 @@ describe("Trockenlauf und Geheimnisse", () => {
     const r = u.lauf("ereignis", "Fehler bei Frau Muster");
     expect(r.status).toBe(2);
     expect(r.stderr).not.toContain("Muster");
-    expect(r.stderr).toContain("ist keine Zahl");
+    expect(r.stderr).toContain("ALARM_SCHWELLE muss eine ganze Zahl");
     expect(u.lies("mails")).toBe("");
   });
 });
 
 describe("Prüfungen und Entprellung", () => {
   it("meldet einen Ausfall erst beim zweiten Lauf, nur einmal, danach Entwarnung", () => {
-    const u = umgebung({ ...scharf, ALARM_MINDESTABSTAND_S: "0" });
+    const u = umgebung({ ...scharf, ALARM_MINDESTABSTAND_S: "1" });
     u.datei("http", "503");
     u.lauf("pruefen");
     expect(u.betreffe()).toEqual([]);
@@ -255,7 +255,7 @@ describe("Nacharbeit nach Review", () => {
   });
 
   it("N3: ein flatternder Ausfall wird gemeldet, ohne sofortige Entwarnung", () => {
-    const u = umgebung({ ...scharf, ALARM_MINDESTABSTAND_S: "0" });
+    const u = umgebung({ ...scharf, ALARM_MINDESTABSTAND_S: "1" });
     for (const code of ["503", "200", "503", "200", "503", "200"]) { u.datei("http", code); u.lauf("pruefen"); }
     expect(u.betreffe()).toEqual(["KRITISCH: produktion-ausfall"]);
     u.lauf("pruefen");
@@ -267,5 +267,81 @@ describe("Nacharbeit nach Review", () => {
     u.datei("status.json", '{"art":"sicherung","ergebnis":"warnung"}');
     u.lauf("pruefen");
     expect(u.betreffe()).toEqual(["WARNUNG: sicherung-warnung"]);
+  });
+});
+
+describe("Zahlenwerte der Konfiguration", () => {
+  const bereiche = {
+    ALARM_SCHWELLE: [1, 30], ALARM_FLATTER_FENSTER: [1, 30], ALARM_FLATTER_TREFFER: [1, 30],
+    ALARM_WIEDERHOLUNG_S: [1, 604800], ALARM_MINDESTABSTAND_S: [1, 604800], ALARM_EREIGNIS_SPERRE_S: [1, 86400],
+    ALARM_SICHERUNG_MAX_H: [1, 720], ALARM_PLATTE_WARNUNG: [1, 100], ALARM_PLATTE_KRITISCH: [1, 100],
+    ALARM_SPEICHER_MIN_PROZENT: [1, 99], ALARM_SPERRE_S: [1, 60],
+  };
+  // Nachbarwerte, damit am Grenzwert keine Beziehungsregel verletzt ist
+  const passend = (name, wert) => ({
+    ...(name === "ALARM_FLATTER_FENSTER" ? { ALARM_SCHWELLE: 1, ALARM_FLATTER_TREFFER: 1 } : {}),
+    ...(name === "ALARM_SCHWELLE" || name === "ALARM_FLATTER_TREFFER" ? { ALARM_FLATTER_FENSTER: 30 } : {}),
+    ...(name === "ALARM_PLATTE_WARNUNG" ? { ALARM_PLATTE_KRITISCH: 100 } : {}),
+    ...(name === "ALARM_PLATTE_KRITISCH" ? { ALARM_PLATTE_WARNUNG: 1 } : {}),
+    [name]: wert,
+  });
+  const abgewiesen = (konfig, name) => {
+    const u = umgebung({ ...scharf, ...konfig });
+    const r = u.lauf("pruefen");
+    expect(r.status, JSON.stringify(konfig)).toBe(1);
+    expect(r.stderr).toMatch(new RegExp(`Konfiguration abgewiesen: .*${name}`));
+    expect(u.lies("argv")).toBe("");
+    expect(u.lies("ping")).toBe("");
+  };
+
+  it.each(Object.entries(bereiche))("%s: jede ungültige Form wird abgewiesen", (name, [min, max]) => {
+    for (const wert of ["", "abc", "1.5", "2 ", "+2", "-1", String(min - 1), String(max + 1), "99999999999999999999"]) {
+      abgewiesen({ [name]: wert }, name);
+    }
+  });
+
+  it.each(Object.entries(bereiche))("%s: die Grenzwerte gelten", (name, [min, max]) => {
+    // Warnung < Kritisch: der jeweils äußerste mögliche Wert
+    const grenzen = [name === "ALARM_PLATTE_KRITISCH" ? 2 : min, name === "ALARM_PLATTE_WARNUNG" ? 99 : max];
+    for (const wert of grenzen) {
+      const u = umgebung({ ...scharf, ...passend(name, wert) });
+      const r = u.lauf("pruefen");
+      expect(r.stderr, `${name}=${wert}`).not.toContain("abgewiesen");
+      expect(r.status).toBe(0);
+      expect(u.lies("ping")).toContain(PING);
+    }
+  });
+
+  it.each([
+    [{ ALARM_SCHWELLE: 7 }, "ALARM_SCHWELLE darf ALARM_FLATTER_FENSTER"],
+    [{ ALARM_SCHWELLE: 3, ALARM_FLATTER_FENSTER: 2, ALARM_FLATTER_TREFFER: 2 }, "ALARM_SCHWELLE darf ALARM_FLATTER_FENSTER"],
+    [{ ALARM_FLATTER_FENSTER: 2 }, "ALARM_FLATTER_TREFFER darf ALARM_FLATTER_FENSTER"],
+    [{ ALARM_PLATTE_WARNUNG: 95 }, "ALARM_PLATTE_WARNUNG muss kleiner"],
+  ])("ungültige Kombination %o", (konfig, text) => abgewiesen(konfig, text));
+
+  it("Schwelle gleich Fenster ist gültig", () => {
+    const u = umgebung({ ...scharf, ALARM_SCHWELLE: 6 });
+    expect(u.lauf("pruefen").status).toBe(0);
+  });
+
+  it.each(["export ALARM_SCHWELLE=2", "  ALARM_SCHWELLE=2", "ALARM_SCHWELLE =2", "ALARM_SCHWELLE"])("weist die Zeile %j ab", (zeile) => {
+    const u = umgebung(scharf);
+    u.datei("alarm.env", u.lies("alarm.env") + zeile + "\n");
+    const r = u.lauf("pruefen");
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("ALARM_SCHWELLE steht nicht in der Form");
+  });
+
+  it("der umschlossene Befehl läuft trotzdem; die Meldung folgt nach der Korrektur", () => {
+    const u = umgebung({ ...scharf, ALARM_SCHWELLE: "0" });
+    expect(u.lauf("ereignis", "probe").status).toBe(1);
+    const r = u.lauf("umschliessen", "deploy", "--", "bash", "-c", "echo ausgabe; exit 8");
+    expect(r.status).toBe(8);
+    expect(r.stdout).toBe("ausgabe\n");
+    expect(u.lauf("umschliessen", "sicherung", "--", "true").status).toBe(0);
+    expect(u.betreffe()).toEqual([]);
+    u.datei("alarm.env", u.lies("alarm.env").replace("ALARM_SCHWELLE=0", "ALARM_SCHWELLE=2"));
+    expect(u.lauf("pruefen").status).toBe(0);
+    expect(u.betreffe()).toEqual(expect.arrayContaining(["KRITISCH: deploy-fehlgeschlagen", "KRITISCH: rueckweg-fehlgeschlagen"]));
   });
 });

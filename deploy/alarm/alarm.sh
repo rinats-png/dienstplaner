@@ -43,12 +43,36 @@ ALARM_FLATTER_FENSTER=6
 ALARM_FLATTER_TREFFER=3
 SENDEZEIT=20
 KONFIG_FEHLER=0
+KONFIG_UNGUELTIG=0 # ungültiger Zahlenwert: nichts prüfen, nichts senden, Rückgabe ungleich 0
 
 KONFIG="${ALARM_KONFIG:-$HOME/centric-alarm/alarm.env}"
 
 meldung_log() { printf '%s alarm: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" >&2; }
 
 konfig_fehler() { meldung_log "Konfiguration: $*"; KONFIG_FEHLER=1; }
+
+konfig_ungueltig() { meldung_log "Konfiguration abgewiesen: $*"; KONFIG_UNGUELTIG=1; }
+
+# Erlaubter Bereich je Zahlenwert: "<kleinster> <größter>"
+bereich_zu() {
+  case "$1" in
+    ALARM_SCHWELLE | ALARM_FLATTER_FENSTER | ALARM_FLATTER_TREFFER) echo "1 30" ;;
+    ALARM_WIEDERHOLUNG_S | ALARM_MINDESTABSTAND_S) echo "1 604800" ;;
+    ALARM_EREIGNIS_SPERRE_S) echo "1 86400" ;;
+    ALARM_SICHERUNG_MAX_H) echo "1 720" ;;
+    ALARM_PLATTE_WARNUNG | ALARM_PLATTE_KRITISCH) echo "1 100" ;;
+    ALARM_SPEICHER_MIN_PROZENT) echo "1 99" ;;
+    ALARM_SPERRE_S) echo "1 60" ;;
+    *) return 1 ;;
+  esac
+}
+
+zahl_uebernehmen() { # <Name> <Wert>; der Wert erscheint nie in der Meldung
+  local min max
+  read -r min max <<<"$(bereich_zu "$1")"
+  if [[ "$2" =~ ^[0-9]{1,7}$ ]] && ((10#$2 >= min && 10#$2 <= max)); then printf -v "$1" '%s' "$((10#$2))"
+  else konfig_ungueltig "$1 muss eine ganze Zahl von $min bis $max sein"; fi
+}
 
 konfig_lesen() {
   [[ -e "$KONFIG" || -L "$KONFIG" ]] || return 0
@@ -60,7 +84,12 @@ konfig_lesen() {
   local zeile name wert
   local vorgabe_url="$ALARM_GESUND_URL" vorgabe_container="$ALARM_CONTAINER"
   while IFS= read -r zeile || [[ -n "$zeile" ]]; do
-    [[ "$zeile" =~ ^(ALARM_[A-Z_]+)=(.*)$ ]] || continue
+    if [[ ! "$zeile" =~ ^(ALARM_[A-Z_]+)=(.*)$ ]]; then
+      # Fast richtige Zeilen (Einrückung, export, Leerzeichen, fehlendes =) nicht still übergehen.
+      [[ "$zeile" =~ ^[[:space:]]*(export[[:space:]]+)?(ALARM_[A-Z_]+) ]] &&
+        konfig_ungueltig "${BASH_REMATCH[2]} steht nicht in der Form NAME=Wert"
+      continue
+    fi
     name="${BASH_REMATCH[1]}" wert="${BASH_REMATCH[2]}"
     wert="${wert%$'\r'}"
     [[ "$wert" =~ ^\"(.*)\"$ ]] && wert="${BASH_REMATCH[1]}"
@@ -68,18 +97,17 @@ konfig_lesen() {
       ALARM_SENDEN | ALARM_VON | ALARM_AN | ALARM_SCHLUESSEL_DATEI | ALARM_LEBENSZEICHEN_URL | ALARM_GESUND_URL | \
         ALARM_CONTAINER | ALARM_PFADE | ALARM_SICHERUNG_VERZ | ALARM_ZUSTAND_VERZ | ALARM_MEMINFO)
         printf -v "$name" '%s' "$wert" ;;
-      ALARM_SCHWELLE | ALARM_WIEDERHOLUNG_S | ALARM_MINDESTABSTAND_S | ALARM_EREIGNIS_SPERRE_S | ALARM_SICHERUNG_MAX_H | \
-        ALARM_PLATTE_WARNUNG | ALARM_PLATTE_KRITISCH | ALARM_SPEICHER_MIN_PROZENT | ALARM_SPERRE_S | \
-        ALARM_FLATTER_FENSTER | ALARM_FLATTER_TREFFER)
-        if [[ "$wert" =~ ^[0-9]{1,7}$ ]]; then printf -v "$name" '%s' "$((10#$wert))"
-        else meldung_log "Konfiguration: $name ist keine Zahl, Vorgabe bleibt"; fi ;;
-      *) meldung_log "Konfiguration: unbekannter Name $name" ;;
+      *)
+        if bereich_zu "$name" >/dev/null; then zahl_uebernehmen "$name" "$wert"
+        else meldung_log "Konfiguration: unbekannter Name $name"; fi ;;
     esac
   done <"$KONFIG"
   local url='^https://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._~/?=&%-]*)?$'
   if [[ ! "$ALARM_GESUND_URL" =~ $url ]]; then ALARM_GESUND_URL="$vorgabe_url"; konfig_fehler "ALARM_GESUND_URL ungültig, Vorgabe bleibt"; fi
   if [[ ! "$ALARM_CONTAINER" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]]; then ALARM_CONTAINER="$vorgabe_container"; konfig_fehler "ALARM_CONTAINER ungültig, Vorgabe bleibt"; fi
-  ((ALARM_FLATTER_FENSTER >= 1 && ALARM_FLATTER_FENSTER <= 30)) || ALARM_FLATTER_FENSTER=6
+  ((ALARM_SCHWELLE <= ALARM_FLATTER_FENSTER)) || konfig_ungueltig "ALARM_SCHWELLE darf ALARM_FLATTER_FENSTER nicht übersteigen"
+  ((ALARM_FLATTER_TREFFER <= ALARM_FLATTER_FENSTER)) || konfig_ungueltig "ALARM_FLATTER_TREFFER darf ALARM_FLATTER_FENSTER nicht übersteigen"
+  ((ALARM_PLATTE_WARNUNG < ALARM_PLATTE_KRITISCH)) || konfig_ungueltig "ALARM_PLATTE_WARNUNG muss kleiner als ALARM_PLATTE_KRITISCH sein"
 }
 
 scharf() { [[ "$ALARM_SENDEN" == "ja" ]]; }
@@ -246,6 +274,7 @@ ereignisse() {
   local k rc=0
   ablage_anlegen || return 1
   for k in "$@"; do ereignis_vormerken "$k" || return; done
+  if ((KONFIG_UNGUELTIG)); then meldung_log "nur vorgemerkt, nicht gesendet (Konfiguration abgewiesen)"; return 1; fi
   sperren "$ALARM_SPERRE_S" || return 1
   for k in "$@"; do ereignis_melden "$k" || rc=$?; done
   return "$rc"
@@ -359,6 +388,7 @@ lebenszeichen() {
 }
 
 befehl_pruefen() {
+  if ((KONFIG_UNGUELTIG)); then meldung_log "keine Prüfung, kein Lebenszeichen (Konfiguration abgewiesen)"; return 1; fi
   ablage_anlegen && sperren 120 || return 1
   local offen
   for offen in "$ABLAGE"/offen-*; do

@@ -25,7 +25,24 @@ nach 2 unauffälligen Läufen in Folge. `speicher-oom`, `sicherung-letzter-lauf`
 Ereignisse melden sofort, gleiche Kennung höchstens alle 10 min; scheitert der Versand oder ist die Sperre belegt, holt der
 nächste Lauf die Meldung nach. Der Umschlag wartet höchstens 5 s auf die Sperre und 8 s je Versand, reicht TERM, INT und HUP
 an den Befehl weiter und lässt umask, Sprache, Eingabe und Rückgabewert unverändert.
-Schwellen: Namen `ALARM_*` am Anfang des Skripts, änderbar in `alarm.env`.
+Schwellen sind in `alarm.env` änderbar. Erlaubt sind nur ganze Zahlen in diesen Bereichen:
+
+| Name (Vorgabe) | Bereich |
+|---|---|
+| `ALARM_SCHWELLE` (2), `ALARM_FLATTER_FENSTER` (6), `ALARM_FLATTER_TREFFER` (3) | 1 bis 30; Schwelle und Treffer höchstens so groß wie das Fenster |
+| `ALARM_WIEDERHOLUNG_S` (21600), `ALARM_MINDESTABSTAND_S` (1800) | 1 bis 604800 |
+| `ALARM_EREIGNIS_SPERRE_S` (600) | 1 bis 86400 |
+| `ALARM_SICHERUNG_MAX_H` (30) | 1 bis 720 |
+| `ALARM_PLATTE_WARNUNG` (85), `ALARM_PLATTE_KRITISCH` (95) | 1 bis 100; Warnung kleiner als Kritisch |
+| `ALARM_SPEICHER_MIN_PROZENT` (7) | 1 bis 99 |
+| `ALARM_SPERRE_S` (5) | 1 bis 60 |
+
+**Ungültige Werte** (leer, nicht ganzzahlig, 0, negativ, zu groß, unzulässige Kombination, Zeile nicht in der Form
+`NAME=Wert`) werden nicht korrigiert: Die Meldung `Konfiguration abgewiesen: <Name> …` steht im Protokoll, `pruefen` und
+`ereignis` enden ungleich 0, es wird nichts geprüft, gesendet oder als Lebenszeichen gemeldet. Dadurch schlägt die
+Außenüberwachung an (nur wenn eingerichtet). Ein umschlossener Befehl läuft unverändert mit seinem Rückgabewert; seine
+Meldung bleibt vorgemerkt und geht beim ersten Lauf mit gültiger Konfiguration hinaus. Nach jeder Änderung einmal
+`alarm.sh pruefen` ausführen.
 
 ## 2. Einrichtung (Betreiber)
 
