@@ -3,6 +3,8 @@
 Koordinator: lokale Claude-Code-Sitzung auf dem Lenovo (`DESKTOP-TO0I59E`)
 
 ## Wiederanlaufstand (maßgeblich, laufend gepflegt)
+
+**07.12. 06:20 UTC — Produktion jetzt `centric-dp:90c04c40`** (E-8 ausgeführt, noch nicht abgeschlossen: Modulprüfung und Betreiberentscheidung zur Demozuordnung offen; `docs/acc45/E8-PROTOKOLL-2026-12-07.md`). Rückweg `5a1dca7b`.
 Stand: **07.12.2026 04:30 MEZ (Wiederanlauf in neuer Sitzung).** Maßgeblich für eine Übernahme ohne Gesprächsverlauf und für „CENTRIC WAKE UP“ (Ablauf in `CLAUDE.md`). Der Koordinator pflegt
 nur diesen Abschnitt bei jedem Integrationsschritt. Frühere Fassungen stehen unten unter „Historie“ und sind **nicht** mehr maßgeblich.
 

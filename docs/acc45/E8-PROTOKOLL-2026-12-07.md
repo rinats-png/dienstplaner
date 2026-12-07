@@ -1,0 +1,30 @@
+# E-8 Protokoll 07.12.2026 (Zeiten UTC) — Status: NICHT abgeschlossen
+
+## Durchgeführt
+| Schritt | Ergebnis |
+|---|---|
+| Zugangserneuerung (Betreiber) | 1 Verwalter mit Faktor, 1 Betreiber (demo-schau); ein Abbruch in Schritt 7 (neuer statt alter Code eingegeben), nichts gesperrt, ab 7 wiederholt. Verwalterschlüssel gültig bis 2027-12-07 |
+| Alte Zugänge | 2 Verwalter und 3 Betreiberzugänge gesperrt und im Widerrufbuch (Buchlage ok); keine offene Sitzung auf gesperrten Zugängen. Alte Faktorcodes nicht live probiert |
+| Kontrolle, §3 | `CENTRIC_ADMIN` entfernt (Kopie `.env.vor-20261207T060752Z`), alter Ursprungsschlüssel 401; Härtung config/container OK |
+| 4a | Volllauf mit zwei dokumentierten Ausnahmen (E8-BEREITSCHAFT) |
+| 4b | `centric-dp:90c04c40`, `sha256:6d83da623bc792f9f75ab64ee27f902ca43fd2307b5db445a04b1f1c3d0245ea`, Revision = `90c04c405787ad9e60d0b1536e51717af874f43e`, Quellarchiv sha256 `ac0f5abb1ee056cf4d851e3d6c3753e55aac726f65660127b999d3313e9a7f1a` |
+| 4c | Erster Lauf nicht bestanden: Prüfaufbau (Kopie enthielt `.prozess`, Server wartet bis 50 s, geprüft nach 20 s). Zweiter Lauf: neues und altes Bild auf Kopien bestanden (625/625 lesbar, Exit 0) |
+| 4d | Sicherung `20261207T061238Z` Exit 0; Wiederherstellungsprobe bestanden (1597 gleich, 0 abweichend) |
+| 4e | `.vor-20261207T061352Z` bei gestopptem Dienst, identisch (data 1628, zustand 4) |
+| 4f | Wechsel 06:13:59, ca. 7 s Unterbrechung; healthy, Härtung OK, Bild-ID gleich, `/gesund` ok, Startseite 200, keine Logfehler |
+| 4g | Sicherung `20261207T061419Z`, Probe bestanden, `bild` = neue ID; `CENTRIC_PROD_IMAGE` umgestellt (Kopie der Konfig `.vor-…`) |
+| 4h | keiner der neuen Namen in `.env`. Abweichung im Wortlaut: live sind `schalter-aus`-Schalter an (Funktionsaktivierung, Übergabestand §4.2), durch das Deploy unverändert |
+| §5 | Kontrollskript `258295e5` aktiv |
+
+Rückweg: in `compose.override.yml` wieder `centric-dp:5a1dca7b`, Container neu erzeugen; `zustand/` nie zurückspielen; Einschränkungen ABLAUF-E8-DEPLOY §13.3.
+
+## Abnahme (Bedingung 8), Stand
+- Erreichbarkeit: App `/gesund` ok, Website 200, Sicherheitskopfzeilen vorhanden, geschützte Wege ohne Anmeldung 401.
+- Anmeldung/Rechte: drei Demozugänge 200, Betreiberwege 403/401, nach Abmelden 401.
+- Offen: Modulprüfung (`~/modulpruefung-e8.sh`, Betreiber), Betreiberanmeldung nach dem Wechsel, Live-Prüfliste.
+
+## Auffälligkeit: Demozugänge vertauscht (vorbestehend)
+„Seniorenzentrum Lindenhof“ öffnet Nordwacht und umgekehrt (Steinbach richtig). Altes und neues Bild verhalten sich auf dem Datenstand vor dem Wechsel identisch. Ursache: Demozugänge ohne Betriebskennung, Bindung über die Position. Betroffen: nur die 3 Demozugänge (synthetisch, ein Demoraum); echte Zugänge ohne Kennung (4) liegen in Räumen mit genau einem Betrieb. Bedingung 7: dem Betreiber zur Entscheidung vorgelegt.
+
+## Offen
+Teil 4 Schlüsselverwahrung (ausgenommen); Integration `w224/e8-testdatum`; Klartextdateien `zugaenge-2026-09-14.txt(.save)` im App-Verzeichnis (Inhalt nicht gelesen, Rechte 600); `.env.vor-20261207T060752Z` nach Abschluss entfernen; Verwalterschlüssel hat 365 statt 90 Tage Laufzeit (vor dem Wechsel ausgestellt); Kalendereintrag 16.11.2027.
