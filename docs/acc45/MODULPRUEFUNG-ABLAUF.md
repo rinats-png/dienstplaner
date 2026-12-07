@@ -185,3 +185,60 @@ Sitzung).
   Werkzeug setzt ihn nicht.
 - Kein realer Vertrag wird berührt: nur eigens angelegte Räume, keine Buchung, keine Preisversion, keine Rechnung.
 - Ohne `MODULPRUEFUNG_BESTAETIGT` ist eine fremde Basis gesperrt (Exitcode 2).
+
+## 7. Vor der Auslieferung gegen den Kandidaten (W236, ohne Betreibergeheimnisse)
+
+Grundlage: [E-DEPLOY-1-ENTWURF-2026-12-07.md](E-DEPLOY-1-ENTWURF-2026-12-07.md) §5 Schritt 1. Ein Befehl aus einem
+Checkout, der das Prüfwerkzeug enthält; der Commit muss in diesem Repository vorhanden sein:
+
+```sh
+node werkzeug/modulpruefung-kandidat.mjs --commit <sha> --ergebnis /pfad/abnahme.json
+```
+
+**Kandidat und Werkzeug sind getrennt.** Geprüft wird genau `<sha>` (Vorgabe `HEAD`), nie ein Arbeitsbaum: `git archive` in
+ein Wegwerfverzeichnis, jede Datei gegen den Baum des Commits verglichen, `.env*` und `.npmrc` entfernt, git ohne geerbte
+Umgebung. Danach `npm ci --ignore-scripts` nur nach dem `package-lock.json` des Kandidaten (einziger Netzzugriff:
+öffentliche Registry). Prüfwerkzeug und Erwartungen stammen aus dem aufrufenden Checkout; Masken, Preisquelle und
+Buchbarkeit werden am Kandidaten gelesen. Fehlt dem Kandidaten eine Schnittstelle, die das Werkzeug braucht, ist das rot.
+
+**Was passiert:** Oberfläche des Kandidaten in ein Wegwerfverzeichnis bauen; dessen `server.mjs` mit `NODE_ENV=production`,
+leerer Ablage, zufälligem Verwalterschlüssel und Pfeffer und bereinigter Umgebung starten; alles in einem Netzraum nur mit
+loopback (`unshare`, oder der Aufrufer ist schon so abgeschottet); darin `werkzeug/modulpruefung.mjs --quelle <Kandidat>`; Server
+beenden, Wegwerfverzeichnis löschen. Persönliche Zugänge, Codes oder Faktoren werden nicht gebraucht und nicht angenommen.
+Es gibt kein Argument für ein Ziel. Frist 25 Minuten.
+
+**Ergebnis:** letzte Zeile `ABNAHME <JSON>`, dasselbe in `--ergebnis`. `--ergebnis` ersetzt nur Dateien, die dieses Werkzeug geschrieben hat (Kennung `werkzeug`); eine solche alte
+Datei wird auch bei Exit 2 entfernt, eine fremde Datei bleibt und führt zu Exit 2. Exit 0 und
+`gruen: true` nur, wenn alle Pflichtprüfungen bestanden haben; Exit 1 rot; Exit 2 falscher Aufruf. Eine fehlende Datei ist rot.
+
+| Pflichtprüfung | Rot, wenn |
+|---|---|
+| `werkzeugstand` | `werkzeug/`, `server/` oder `src/` des aufrufenden Checkouts nicht sauber |
+| `kandidat` | Commit unbekannt oder Archiv weicht vom Baum des Commits ab |
+| `abhaengigkeiten` | `package-lock.json` fehlt, nennt Quellen außerhalb der Registry oder ohne Prüfsumme, oder `npm ci` scheitert |
+| `netzsperre` | es gibt eine Netzschnittstelle außer loopback |
+| `bau`, `serverstart` | Bau oder Start scheitert |
+| `ohne_anmeldung`, `verwalter_falsch` | geschützter Weg bzw. falscher Verwalterschlüssel wird nicht abgewiesen |
+| `verwalter_ohne_faktor`, `betreiber_ohne_faktor` | ohne zweiten Faktor wird nicht mit 403 `einrichten` abgewiesen |
+| `modulpruefung` | nicht genau 12 × 9: 106 bestanden, 2 übersprungen (nur „Daten“ von Objektbericht und Kontimodelle), Vorbereitung 25/0, Prüfzugang gesperrt |
+| `server_beendet`, `aufgeraeumt` | Server endete von selbst bzw. Wegwerfverzeichnis blieb |
+
+Wo unprivilegierte Netzräume gesperrt sind (z. B. Ubuntu mit AppArmor-Beschränkung, GitHub-Runner) und der Aufrufer nicht
+selbst abgeschottet ist, ist das Ergebnis rot (`netzsperre` nicht ausgeführt). Einen Schalter dagegen gibt es nicht.
+Wird der äußere Prozess hart getötet (`kill -9`), bleiben das Wegwerfverzeichnis `centric-kandidat-*` und unter Umständen die
+abgeschotteten Kindprozesse zurück.
+
+**Damit nicht belegt:**
+
+- Das **Container-Image**: nicht gebaut, nicht gestartet (kein Docker-Zugriff in der Entwicklung). Node-Fassung des Bildes
+  (22) gegen die lokale, Alpine-Pakete, `.dockerignore`/`COPY`-Liste (eine im Bild fehlende Datei fällt nicht auf), der
+  Server läuft mit allen Paketen statt `--omit=dev`, Paketskripte laufen nicht. Der in §5 verlangte Lauf gegen das Kandidatenimage bleibt offen und gehört zum Tor.
+- Produktivdaten, Datenformat und Migration, Rückweg; die `.env` der Produktion (alle Schalter laufen hier mit Vorgabe).
+- Caddy, TLS, Kopfzeilen am Proxy, Containerhärtung, Ressourcen.
+- Mail, Push, Webhooks und andere Außenwege (ohne Netz und ohne Zugangsdaten).
+- Bedienung im Browser: „Maske“ prüft Registrierung im Quelltext und eine erreichbare App-Hülle.
+- Persönliche Zugänge und die bestehenden Faktoren der Produktion.
+- **Schutz gegen einen böswilligen Kandidaten:** Bau und Server des Kandidaten laufen unter demselben Benutzer wie das
+  Prüfwerkzeug, mit Zugriff auf dessen Dateien. Gesperrt ist nur das Netz. Dass das Werkzeug dem Tor gehört (eigene
+  Rechte), ist damit nicht erfüllt (E-DEPLOY-1 §2 U5, U9, U10).
+- Die Live-Prüfung mit echtem Betrieb nach dem Wechsel (§5 Schritt 2, §§3–5 oben) bleibt nötig.

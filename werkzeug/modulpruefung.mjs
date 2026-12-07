@@ -24,6 +24,8 @@
    Aufruf (Einzelheiten im Ablaufdokument):
      node werkzeug/modulpruefung.mjs --basis http://127.0.0.1:8888 [--zustand datei.json] [--behalten]
      node werkzeug/modulpruefung.mjs --basis URL --aufraeumen datei.json
+     --quelle <Verzeichnis> (nur lokale Basis, W236): Masken, Preisquelle und Buchbarkeit werden am Quellstand in diesem
+     Verzeichnis geprüft (Kandidat), die Erwartungen bleiben die dieses Werkzeugs.
    Verwalterschlüssel (für den Betreiberzugang über /einrichten), W88 F14b (Entscheidung 04.12.2026 19:00) und W191 F34
    (Entscheidung 05.12.2026 11:00):
      --schluessel-stdin  fragt verdeckt (werkzeug/verdeckte-eingabe.mjs) erst den Verwalterschlüssel, dann den aktuellen
@@ -42,7 +44,8 @@
 import "./betreiber-faktor-vorlauf.mjs";
 import { verdecktLesen, ueberschreiben } from "./verdeckte-eingabe.mjs";
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { BRANCHENMODULE } from "../server/lib/branchenmodule.mjs";
 import { PAKET_MERKMALE, paketBuchbar } from "../server/lib/paketstand.mjs";
@@ -109,7 +112,7 @@ process.on("SIGTERM", () => { void notausgang(143, "beendet (SIGTERM)"); });
 process.on("uncaughtException", (f) => { void notausgang(1, `unerwarteter Fehler: ${(f && /** @type {any} */ (f).message) || f}`); });
 const argv = process.argv.slice(2);
 const arg = (n) => { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] : undefined; };
-const bekannt = new Set(["--basis", "--zustand", "--aufraeumen", "--behalten", "--schluessel-stdin", "--zugang-stdin"]);
+const bekannt = new Set(["--basis", "--zustand", "--aufraeumen", "--behalten", "--schluessel-stdin", "--zugang-stdin", "--quelle"]);
 const OHNE_WERT = new Set(["--behalten", "--schluessel-stdin", "--zugang-stdin"]);
 for (let i = 0; i < argv.length; i++) {
   /* Den Wert eines unbekannten Arguments nie wiederholen: es könnte ein versehentlich übergebener Schlüssel sein (F14b). */
@@ -122,6 +125,9 @@ const HOST = new URL(BASIS).hostname;
 const LOKAL = ["127.0.0.1", "localhost", "::1", "[::1]"].includes(HOST);
 if (!LOKAL && process.env.MODULPRUEFUNG_BESTAETIGT !== HOST)
   await abbruch(2, `Fremde Basis ${HOST}: nur mit MODULPRUEFUNG_BESTAETIGT=${HOST} (Betreiber, nach E-8).`);
+/* W236: Quellstand des Kandidaten (sonst der eigene). */
+if (argv.includes("--quelle") && (!LOKAL || !arg("--quelle"))) await abbruch(2, "--quelle <Verzeichnis> gilt nur gegen eine lokale Basis.");
+const QUELLE = arg("--quelle") ? path.resolve(arg("--quelle")) : WURZEL;
 /* F34 (W191): Gegen eine fremde Basis kommen Nachweis, Betreibercode und TOTP-Code nie aus der Umgebung — nur verdeckt. */
 if (!LOKAL && process.env.CENTRIC_ZWEIFAKTOR_NACHWEIS)
   await abbruch(2, "Gegen eine fremde Basis gilt kein Nachweis aus der Umgebung (F34). Erst unset CENTRIC_ZWEIFAKTOR_NACHWEIS; "
@@ -409,11 +415,27 @@ for (const p of Object.keys(R)) {
     JSON.stringify({ pakete, z: m && m.paketZustimmungen, g: m && m.paketGrundlage }));
 }
 vorab("Klinik-Betrieb bucht Pflege nicht zusätzlich (pakete ohne „pflege“)", R.klinik && !(betriebVon(await lesen("klinik")).pakete || []).includes("pflege"));
-{
-  const pr = (pakete) => preisRechnen(AKTUELLE_PREISVERSION, { tarif: "pro", planer: 1, standortPersonen: [10], pakete });
-  vorab("Preisquelle: Klinik + Pflege kostet wie Klinik allein (keine Doppelberechnung)", pr(["klinik", "pflege"]).gesamt === pr(["klinik"]).gesamt);
+/** Preisquelle und Buchbarkeit: am eigenen Stand direkt, am Kandidaten (--quelle) in einem eigenen Prozess — dessen
+    Code läuft nie in diesem. Fehlt dort eine Schnittstelle, sind beide Prüfungen rot. */
+function preisUndFreigabe() {
+  const rechne = (rechner, version, buchbar) => {
+    const pr = (pakete) => rechner(version, { tarif: "pro", planer: 1, standortPersonen: [10], pakete }).gesamt;
+    return { gleich: Number.isFinite(pr(["klinik"])) && pr(["klinik", "pflege"]) === pr(["klinik"]), keineBuchbar: PAKETE.every((p) => buchbar(p) === false) };
+  };
+  if (!arg("--quelle")) return rechne(preisRechnen, AKTUELLE_PREISVERSION, paketBuchbar);
+  const url = (n) => JSON.stringify(pathToFileURL(path.join(QUELLE, "server", "lib", n)).href);
+  const programm = `import { preisRechnen, AKTUELLE_PREISVERSION } from ${url("preise.mjs")};
+    import { paketBuchbar } from ${url("paketstand.mjs")};
+    const PAKETE = ${JSON.stringify(PAKETE)};
+    console.log(JSON.stringify((${rechne.toString()})(preisRechnen, AKTUELLE_PREISVERSION, paketBuchbar)));`;
+  try {
+    return JSON.parse(execFileSync(process.execPath, ["--input-type=module", "-e", programm],
+      { cwd: QUELLE, env: { PATH: process.env.PATH }, encoding: "utf8", timeout: 60000 }).trim().split("\n").pop() || "");
+  } catch { return { gleich: false, keineBuchbar: false }; }
 }
-vorab("Keine kommerzielle Freigabe: kein Paket buchbar", PAKETE.every((p) => paketBuchbar(p) === false));
+const quellpruefung = preisUndFreigabe();
+vorab("Preisquelle: Klinik + Pflege kostet wie Klinik allein (keine Doppelberechnung)", quellpruefung.gleich === true);
+vorab("Keine kommerzielle Freigabe: kein Paket buchbar", quellpruefung.keineBuchbar === true);
 
 /* -------------------------- Je Raum und Modul --------------------------- */
 
@@ -507,7 +529,8 @@ for (const p of PAKETE.filter((x) => R[x])) {
 
 /* Maske: Oberfläche des Moduls im Quelltext dieses Stands registriert; App-Hülle unter der Basis erreichbar. */
 const huelle = await http("/");
-const quelle = readFileSync(path.join(WURZEL, "src", "module", "index.js"), "utf8");
+let quelle = "";
+try { quelle = readFileSync(path.join(QUELLE, "src", "module", "index.js"), "utf8"); } catch { /* fehlt: alle Masken rot */ }
 for (const id of MODULE) {
   vermerk(id, "Maske", huelle.status === 200 && new RegExp(`\\{ modul: "${id}", ort: "[a-z]+", titel: "`).test(quelle),
     `App-Hülle ${huelle.status} oder keine Oberfläche für ${id}`);
