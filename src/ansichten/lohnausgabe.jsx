@@ -1,9 +1,12 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
-import { useMemo } from "react";
+import { useState, useEffect, useMemo } from "react";
+import * as SP from "../speicher.js";
+import { Scrollbereich } from "../ui/scrollbereich.jsx";
+import { monatText } from "../../server/lib/monatsabschluss.mjs";
 import { datevSaetze, freezeZeilen, ohneZeilenText, mehrarbeitText } from "../lib/fachlogik.js";
 import { imDienst } from "../../server/lib/fachpruefung.mjs";
 import { KpiRow, Kpi, Card, CardHead, Btn } from "../ui/bausteine.jsx";
-import { MON } from "../lib/datum.js";
+import { MON, fDatum } from "../lib/datum.js";
 import { C } from "../farben.js";
 import { zahl, n2 } from "../lib/format.js";
 
@@ -16,6 +19,75 @@ import { darf } from "../lib/berechtigung.js";
 import { lohnSchalter } from "../lib/lohn-schalter.js";
 
 
+
+const EXPORTSTAND = { kein: "Monat offen, noch kein Exportstand", abgeschlossen: "Monat abgeschlossen, Lohnexport noch nicht bestätigt", exportiert: "Lohnexport bestätigt" };
+const FALLART = { korrektur: "Korrekturantrag", selbstauskunft: "Selbstauskunft" };
+
+/**
+ * W223 (N-05 a): Abruf des Klärungsberichts (dunkel hinter CENTRIC_KLAERUNGSBERICHT; ohne Schalter nichts). Der Bericht wird erst auf
+ * Knopfdruck geholt, nicht gespeichert und nicht in die Lohndatei übernommen; wer ihn sehen darf, entscheidet allein der Server.
+ * @param {{ m: any, ym: string, daVorgabe?: boolean, berichtVorgabe?: any, fehlerVorgabe?: string }} p Vorgaben nur für die Prüfung
+ */
+export function Klaerungsbericht({ m, ym, daVorgabe, berichtVorgabe, fehlerVorgabe }) {
+  const [da, setDa] = useState(daVorgabe === true);
+  const [bericht, setBericht] = useState(berichtVorgabe || null);
+  const [fehler, setFehler] = useState(fehlerVorgabe || null);
+  const [laeuft, setLaeuft] = useState(false);
+  useEffect(() => { if (daVorgabe === undefined) SP.klaerungsberichtDa().then(setDa); }, [daVorgabe]);
+  if (!da) return null;
+  const abschluss = m.monatsabschluss && m.monatsabschluss[ym];
+  const abdruck = abschluss && abschluss.abgeschlossen === true && typeof abschluss.abdruck === "string" ? abschluss.abdruck : null;
+
+  const laden = async () => {
+    setLaeuft(true); setFehler(null); setBericht(null);
+    try { setBericht(await SP.klaerungsberichtLesen(ym, abdruck)); }
+    catch (e) { setFehler(e.message); }
+    finally { setLaeuft(false); }
+  };
+  const b = bericht && bericht.exportBezug;
+
+  return (
+    <Card style={{ marginTop: 18 }} data-klaerungsbericht>
+      <CardHead right={<Btn size="sm" onClick={laden} disabled={laeuft}>{bericht ? "Neu abrufen" : "Bericht abrufen"}</Btn>}>
+        Klärungsbericht {monatText(ym)}</CardHead>
+      <div style={{ padding: "14px 20px", fontSize: 13, lineHeight: 1.6 }}>
+        <div style={{ color: C.dim }}>Ungeklärte Fälle in eigener Sache, getrennt von der Lohndatei. Nur für Personen, die den
+          Lohnexport freigeben dürfen.</div>
+        {fehler && <div role="alert" style={{ color: C.warn, marginTop: 8 }}>{fehler}</div>}
+        <div role="status">
+          {laeuft && "Bericht wird abgerufen …"}
+          {bericht && <>
+            <div style={{ marginTop: 8, fontWeight: 600 }}>{zahl(bericht.summe.offen)} {bericht.summe.offen === 1 ? "offener Fall" : "offene Fälle"},
+              davon {zahl(bericht.summe.abgelaufen)} mit abgelaufener Frist.</div>
+            <div style={{ overflowWrap: "anywhere", ...NUM }}>
+              Zuordnung: {monatText(b.monat)} · {EXPORTSTAND[b.exportstand] || b.exportstand}
+              {b.revision !== null && ` · Revision ${b.revision}`}
+              {b.stand && ` · Abschlussstand ${b.stand}`}
+              {b.abdruck && ` · Abdruck ${b.abdruck}`}
+              <div style={{ color: C.dim }}>Prüfsumme des Berichts: {bericht.hash}</div>
+            </div>
+          </>}
+        </div>
+        {bericht && !bericht.vollstaendig && <div role="alert" style={{ color: C.warn }}>Unvollständig: {bericht.unvollstaendigGrund}</div>}
+        {bericht && <div style={{ marginTop: 8 }}>{bericht.hinweis}</div>}
+      </div>
+      {bericht && bericht.faelle.length > 0 && (
+        <Scrollbereich label="Klärungsbericht, offene Fälle">
+          <table className="raster">
+            <thead><tr>{["Art", "Tag", "Personalnummer", "Stand", "Klärungsfrist"].map((t) => (
+              <th key={t} scope="col" style={{ textAlign: "left" }}>{t}</th>))}</tr></thead>
+            <tbody>{bericht.faelle.map((f, i) => (
+              <tr key={i}>
+                <td>{FALLART[f.art] || f.art}</td>
+                <td style={NUM}>{fDatum(f.tag)}</td>
+                <td style={NUM}>{f.person.personalnummer || `ohne Nummer (Kennung ${f.person.kennung})`}</td>
+                <td>{f.stand}</td>
+                <td style={NUM}>{monatText(f.frist.bis)}{f.frist.abgelaufen ? " · abgelaufen" : ""}</td>
+              </tr>))}</tbody>
+          </table>
+        </Scrollbereich>)}
+    </Card>);
+}
 
 /**
  * Lohnausgabe für die Lohnbuchhaltung. Bewusst als Stunden je Lohnart —
@@ -126,6 +198,7 @@ export function Lohnausgabe({ sitz, ym, akt }) {
           </div>
         </div>
       </Card>
+      <Klaerungsbericht key={`kb-${m.id}-${ym}-${(m.monatsabschluss && m.monatsabschluss[ym] && m.monatsabschluss[ym].abdruck) || ""}`} m={m} ym={ym} />
       {/* W9-Lohn 2: nur mit Schalter und für die Leitung (org.edit), sonst nichts. */}
       <LohnartenEditor key={m.id} m={m} akt={akt} darf={darf(sitz, "org.edit")} />
       <ZuschlagsbasisEditor key={`zb-${m.id}`} m={m} akt={akt} darf={darf(sitz, "org.edit")} />
