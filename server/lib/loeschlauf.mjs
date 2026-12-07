@@ -19,6 +19,10 @@
    als der heutige Weg bei gleichem Bestand (pruefungen/wp48-loeschlauf.test.js,
    Differenzialprüfung). Keine neue Regel, keine neue Konfliktregel.
 
+   Eine Abweichung (W248): Bei den Personen, die dieser Weg selbst anonymisiert, entfallen auch die früheren
+   Personalnummern. Das Speichern behält sie (personalnummer.mjs: es unterscheidet keine echte Anonymisierung von einem
+   gesetzten Feld); dort entfernt sie erst der Datenschutzlauf bzw. dieser Weg nach Ablauf der Stammdatenfrist.
+
    Zusätzlich, nur strenger:
    - Schalter: nur mit CENTRIC_TEILSPEICHERUNG=true (sonst 404, wie der
      Teilweg; schalter.mjs). Der heutige Weg bleibt unverändert.
@@ -149,7 +153,7 @@ export function vorschauKennung(heute, mandantId, plan) {
  *   | { nichts: true, bericht: string, zahlen: object, kennung: string }
  *   | { vorschau: true, bericht: string, zahlen: object, kennung: string, warnung: string|null }
  *   | { veraltet: true, kennung: string, bericht: string, zahlen: object }
- *   | { virtuell: any, bericht: string, zahlen: object, kennung: string }}
+ *   | { virtuell: any, bericht: string, zahlen: object, kennung: string, anonymisiert: string[] }}
  */
 export function loeschlaufVorbereiten(sicht, mandantId, heute, auftrag, kette = {}) {
   const mandanten = sicht && Array.isArray(sicht.mandanten) ? sicht.mandanten : [];
@@ -180,5 +184,6 @@ export function loeschlaufVorbereiten(sicht, mandantId, heute, auftrag, kette = 
   const eintrag = { id: `l${randomBytes(6).toString("hex")}`, zeit: new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" }), text: `Löschlauf: ${bericht}` };
   const neu = { ...mandant, protokoll: [eintrag, ...(Array.isArray(mandant.protokoll) ? mandant.protokoll : [])].slice(0, 200) };
   const virtuell = { ...sicht, mandanten: mandanten.map((x, j) => (j === i ? neu : x)) };
-  return { virtuell, bericht, zahlen, kennung };
+  /* W248: Wen DIESER Lauf anonymisiert — aus der Rechnung des Servers, nie aus dem Auftrag. */
+  return { virtuell, bericht, zahlen, kennung, anonymisiert: plan.personen.map((p) => String(p.id)) };
 }

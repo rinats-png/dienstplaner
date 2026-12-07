@@ -501,7 +501,9 @@ function gesperrteStichtage(st, gesperrt) {
 export function vorschau(m, heuteIso, { module = BRANCHENMODULE, regeln = {}, gesperrt = KEINE_SPERRE } = {}) {
   const st = gesperrteStichtage(stichtage(m, heuteIso), gesperrt);
   const personen = (m.personen || []).filter((p) => {
-    if (!p || p.anonym || !p.austritt) return false;
+    /* W248: Anonym mit Resten früherer Personalnummern (über das Speichern anonymisiert) ist nach Fristablauf noch fällig —
+       der Löschlauf anonymisiert dann vollständig. */
+    if (!p || !p.austritt || (p.anonym && !p.frueherePersonalnummern?.length)) return false;
     return String(p.austritt).slice(0, 10) <= st.stamm;
   });
   const md = moduldatenFaellig(m, heuteIso, module, regeln.moduldaten || MODULDATEN_AUFBEWAHRUNG);
@@ -705,7 +707,7 @@ export function raeumen(m, heuteIso, { module = BRANCHENMODULE, regeln = {}, ges
   if (istObjekt(m.angeheftet))
     gekuerzt.angeheftet = Object.fromEntries(Object.entries(m.angeheftet).filter(([k]) => { const tag = tagVon(k); return !(tag && tag < st.plan); }));
   const personenNeu = (m.personen || []).map((p) => (faellig.has(p.id)
-    ? { ...anonymisiere(p), anonymSeit: heuteIso } : p));
+    ? { ...anonymisiere(p), anonymSeit: (p.anonym && p.anonymSeit) || heuteIso } : p));
   /* Personalangaben im Freeze (WP-16, Nachtrag dritter Review H-1: `nm` je Person und Monat für die Lohnausgabe)
      gehen mit der Anonymisierung — wie im Personalstamm. */
   if (istObjekt(gekuerzt.istEingefroren) && faellig.size) {
