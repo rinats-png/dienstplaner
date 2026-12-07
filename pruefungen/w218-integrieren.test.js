@@ -269,6 +269,7 @@ describe("W231 Nacharbeit: Bindung, Variablen, Signale, abgebrochene Anlage", ()
     const ende = new Promise((ok) => p.on("exit", (rc) => ok(rc)));
     const gestartet = () => (existsSync(pids) ? readFileSync(pids, "utf8").trim().split("\n").map(Number) : []);
     await warte(() => gestartet().length === 2);
+    // zeit-ok: echte Dauermessung am fremden Prozess (Signal bis Skriptende); eine feste Uhr würde die Aussage aufheben.
     const vorher = remoteZiel(); const beginn = Date.now();
     p.kill(signal);
     expect(await ende).toBe(130);
