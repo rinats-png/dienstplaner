@@ -1,0 +1,370 @@
+#!/usr/bin/env bash
+# =====================================================================
+#  CENTRIC Alarmierung (W227) — Host-Skript, unabhängig vom Anwendungscontainer
+#  Aufruf:  alarm.sh pruefen
+#           alarm.sh ereignis <deploy-fehlgeschlagen|rueckweg|rueckweg-fehlgeschlagen|sicherung-fehlgeschlagen|probe>
+#           alarm.sh umschliessen <deploy|sicherung> -- <Befehl> [Argumente]
+#  Vorgabe TROCKENLAUF: gesendet wird nur mit ALARM_SENDEN=ja in der Konfiguration
+#  (ALARM_KONFIG, sonst ~/centric-alarm/alarm.env). Meldungen sind feste Texte zu
+#  festen Kennungen: nie Ausgaben, Pfade, Namen oder Fehlertexte.
+#  Einrichtung, Grenzen, Rückweg: docs/BETRIEB-ALARMIERUNG.md
+# =====================================================================
+set +x # nie mitschreiben: Schlüssel und Ping-URL
+set -uo pipefail
+umask 077
+export LC_ALL=C
+
+# --- Konfiguration (nur gelesen, nie ausgeführt) -----------------------
+ALARM_SENDEN="nein"
+ALARM_VON=""
+ALARM_AN=""
+ALARM_SCHLUESSEL_DATEI="$HOME/centric-alarm/resend.key"
+ALARM_LEBENSZEICHEN_URL=""
+ALARM_GESUND_URL="https://app.centric-dienstplanung.de/gesund"
+ALARM_CONTAINER="centric-dp-web"
+ALARM_PFADE="/ /opt/apps/centric-dienstplanung/data"
+ALARM_SICHERUNG_VERZ="$HOME/sicherung"
+ALARM_ZUSTAND_VERZ="$HOME/centric-alarm/zustand"
+ALARM_MEMINFO="/proc/meminfo"
+ALARM_SCHWELLE=2
+ALARM_WIEDERHOLUNG_S=21600
+ALARM_MINDESTABSTAND_S=1800
+ALARM_EREIGNIS_SPERRE_S=600
+ALARM_SICHERUNG_MAX_H=30
+ALARM_PLATTE_WARNUNG=85
+ALARM_PLATTE_KRITISCH=95
+ALARM_SPEICHER_MIN_PROZENT=7
+
+KONFIG="${ALARM_KONFIG:-$HOME/centric-alarm/alarm.env}"
+
+meldung_log() { printf '%s alarm: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" >&2; }
+
+konfig_lesen() {
+  [[ -r "$KONFIG" ]] || return 0
+  local zeile name wert
+  while IFS= read -r zeile || [[ -n "$zeile" ]]; do
+    [[ "$zeile" =~ ^(ALARM_[A-Z_]+)=(.*)$ ]] || continue
+    name="${BASH_REMATCH[1]}" wert="${BASH_REMATCH[2]}"
+    wert="${wert%$'\r'}"
+    [[ "$wert" =~ ^\"(.*)\"$ ]] && wert="${BASH_REMATCH[1]}"
+    case "$name" in
+      ALARM_SENDEN | ALARM_VON | ALARM_AN | ALARM_SCHLUESSEL_DATEI | ALARM_LEBENSZEICHEN_URL | ALARM_GESUND_URL | \
+        ALARM_CONTAINER | ALARM_PFADE | ALARM_SICHERUNG_VERZ | ALARM_ZUSTAND_VERZ | ALARM_MEMINFO)
+        printf -v "$name" '%s' "$wert" ;;
+      ALARM_SCHWELLE | ALARM_WIEDERHOLUNG_S | ALARM_MINDESTABSTAND_S | ALARM_EREIGNIS_SPERRE_S | ALARM_SICHERUNG_MAX_H | \
+        ALARM_PLATTE_WARNUNG | ALARM_PLATTE_KRITISCH | ALARM_SPEICHER_MIN_PROZENT)
+        if [[ "$wert" =~ ^[0-9]{1,7}$ ]]; then printf -v "$name" '%s' "$((10#$wert))"
+        else meldung_log "Konfiguration: $name ist keine Zahl, Vorgabe bleibt"; fi ;;
+      *) meldung_log "Konfiguration: unbekannter Name $name" ;;
+    esac
+  done <"$KONFIG"
+}
+
+scharf() { [[ "$ALARM_SENDEN" == "ja" ]]; }
+
+# --- Feste Texte --------------------------------------------------------
+# Ausgabe: "<STUFE>|<Text>"; unbekannte Kennung: Rückgabe 1. Texte ohne " und \.
+text_zu() {
+  case "$1" in
+    produktion-ausfall) echo "KRITISCH|Die öffentliche Gesundheitsadresse antwortet nicht mit 200." ;;
+    gesundheit-nicht-lesbar) echo "KRITISCH|Die Detailprüfung im Container ist nicht lesbar." ;;
+    container-nicht-aktiv) echo "KRITISCH|Der Anwendungscontainer läuft nicht." ;;
+    container-unhealthy) echo "KRITISCH|Der Anwendungscontainer ist unhealthy." ;;
+    container-neustart) echo "WARNUNG|Der Anwendungscontainer wurde neu gestartet." ;;
+    speicher-oom) echo "KRITISCH|Der Anwendungscontainer wurde wegen Speichermangel beendet." ;;
+    speicher-knapp) echo "KRITISCH|Der freie Arbeitsspeicher des Hosts ist knapp." ;;
+    platte-warnung) echo "WARNUNG|Ein überwachtes Dateisystem ist fast voll (Platz oder Inodes)." ;;
+    platte-kritisch) echo "KRITISCH|Ein überwachtes Dateisystem ist voll (Platz oder Inodes)." ;;
+    platte-nicht-lesbar) echo "WARNUNG|Ein überwachtes Dateisystem ist nicht prüfbar." ;;
+    sicherung-veraltet) echo "KRITISCH|Die letzte erfolgreiche Sicherung ist zu alt." ;;
+    sicherung-unbekannt) echo "WARNUNG|Das Alter der letzten Sicherung ist nicht feststellbar." ;;
+    sicherung-letzter-lauf) echo "KRITISCH|Der letzte Sicherungslauf endete mit Fehler." ;;
+    sicherung-fehlgeschlagen) echo "KRITISCH|Ein Sicherungslauf ist fehlgeschlagen." ;;
+    deploy-fehlgeschlagen) echo "KRITISCH|Eine Auslieferung ist fehlgeschlagen." ;;
+    rueckweg) echo "KRITISCH|Nach einer fehlgeschlagenen Auslieferung wurde automatisch zurückgesetzt." ;;
+    rueckweg-fehlgeschlagen) echo "KRITISCH|Auslieferung fehlgeschlagen und der Rückweg wurde nicht sicher erreicht." ;;
+    sicherheit-bremse-ausfall) echo "KRITISCH|Die Anfragebremse zählte wegen eines Ablagefehlers nur eingeschränkt." ;;
+    sicherheit-widerrufbuch) echo "KRITISCH|Das Widerrufbuch meldet eine Auffälligkeit." ;;
+    sicherheit-kontowiderrufbuch) echo "KRITISCH|Das Konto-Widerrufbuch meldet eine Auffälligkeit." ;;
+    sicherheit-widerrufbuchsicherung) echo "KRITISCH|Sicherung der Widerrufbücher gestört oder Rücksprung erkannt." ;;
+    sicherheit-zustellschluessel) echo "WARNUNG|Ein Zustellanbieter lehnt Schlüssel oder Absender ab." ;;
+    daten-unlesbar) echo "KRITISCH|Der Dienst zählte unlesbare Datenbestände." ;;
+    daten-journal) echo "WARNUNG|Der Dienst zählte Wiederanläufe aus dem Journal." ;;
+    fehler-5xx) echo "WARNUNG|Gehäufte Serverfehler (5xx)." ;;
+    fehler-429-last) echo "WARNUNG|Die Lastgrenze weist gehäuft Anfragen ab." ;;
+    gesund-sperre | gesund-ablage | gesund-zustand) echo "KRITISCH|Eine Kernprüfung des Dienstes ist nicht in Ordnung." ;;
+    gesund-platz | gesund-loeschlauf | gesund-planer | gesund-zustellung | gesund-bestandgroesse | gesund-schluessel | \
+      gesund-umgebung | gesund-verwalter | gesund-fehler | gesund-sonstige)
+      echo "WARNUNG|Eine Gesundheitsprüfung des Dienstes ist nicht in Ordnung." ;;
+    probe) echo "PROBE|Probemeldung, kein Störfall." ;;
+    *) return 1 ;;
+  esac
+}
+
+# --- Versand ------------------------------------------------------------
+schluessel_lesen() { # setzt SCHLUESSEL; Datei: eigene, regulär, Rechte 600
+  SCHLUESSEL=""
+  local d="$ALARM_SCHLUESSEL_DATEI"
+  [[ -f "$d" && ! -L "$d" && -O "$d" ]] || { meldung_log "Schlüsseldatei fehlt, ist ein Verweis oder gehört nicht diesem Benutzer"; return 1; }
+  [[ "$(stat -c %a "$d")" =~ ^[46]00$ ]] || { meldung_log "Schlüsseldatei braucht Rechte 600"; return 1; }
+  IFS= read -r SCHLUESSEL <"$d" || true
+  [[ "$SCHLUESSEL" =~ ^re_[A-Za-z0-9_-]{8,200}$ ]] || { SCHLUESSEL=""; meldung_log "Schlüsseldatei: Inhalt hat nicht die erwartete Form"; return 1; }
+}
+
+# senden <Kennung> <alarm|entwarnung>; 0 nur bei Annahme (bzw. Trockenlauf)
+senden() {
+  local kennung="$1" art="$2" eintrag stufe text betreff
+  eintrag="$(text_zu "$kennung")" || { meldung_log "unbekannte Kennung, nichts gesendet"; return 1; }
+  stufe="${eintrag%%|*}" text="${eintrag#*|}"
+  if [[ "$art" == "entwarnung" ]]; then stufe="ENTWARNUNG" text="Der zuvor gemeldete Zustand besteht nicht mehr."; fi
+  betreff="[CENTRIC] $stufe: $kennung"
+  if ! scharf; then meldung_log "TROCKENLAUF, nicht gesendet: $betreff - $text"; return 0; fi
+  local mail='^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+$'
+  [[ "$ALARM_VON" =~ $mail && "$ALARM_AN" =~ $mail ]] || { meldung_log "ALARM_VON/ALARM_AN fehlen oder sind ungültig"; return 1; }
+  schluessel_lesen || return 1
+  local rumpf code
+  rumpf="$(mktemp "$ALARM_ZUSTAND_VERZ/.rumpf-XXXXXX")" || return 1
+  printf '{"from":"%s","to":["%s"],"subject":"%s","text":"%s\\n\\nKennung: %s\\nZeit (UTC): %s\\nAnleitung: docs/BETRIEB-ALARMIERUNG.md"}' \
+    "$ALARM_VON" "$ALARM_AN" "$betreff" "$text" "$kennung" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$rumpf"
+  # Schlüssel nur über die Standardeingabe (printf ist eingebaut): nie in der Prozessliste.
+  code="$(printf 'header = "Authorization: Bearer %s"\n' "$SCHLUESSEL" |
+    curl -q --silent --max-time 20 --output /dev/null --write-out '%{http_code}' --config - \
+      --header 'Content-Type: application/json' --data-binary "@$rumpf" https://api.resend.com/emails 2>/dev/null)"
+  SCHLUESSEL=""
+  rm -f -- "$rumpf"
+  if [[ "$code" =~ ^2[0-9][0-9]$ ]]; then meldung_log "gesendet: $betreff"; return 0; fi
+  meldung_log "Versand fehlgeschlagen (HTTP ${code:-000}): $betreff"
+  return 1
+}
+
+# --- Zustand und Entprellung -------------------------------------------
+vorbereiten() {
+  local art="trocken"
+  scharf && art="echt" # Trockenlauf sperrt nie eine spätere echte Meldung
+  mkdir -p "$ALARM_ZUSTAND_VERZ/$art" || { meldung_log "Zustandsverzeichnis nicht anlegbar"; return 1; }
+  ABLAGE="$ALARM_ZUSTAND_VERZ/$art"
+  exec 8>"$ALARM_ZUSTAND_VERZ/.sperre"
+  flock -w 120 8 || { meldung_log "Sperre nicht erhalten"; return 1; }
+  VERSANDFEHLER=0
+}
+
+lage_lesen() { # <Kennung> -> ZAEHLER ZULETZT GEMELDET
+  ZAEHLER=0 ZULETZT=0 GEMELDET=0
+  [[ -r "$ABLAGE/$1" ]] && read -r ZAEHLER ZULETZT GEMELDET <"$ABLAGE/$1"
+  [[ "$ZAEHLER" =~ ^[0-9]+$ ]] || ZAEHLER=0
+  [[ "$ZULETZT" =~ ^[0-9]+$ ]] || ZULETZT=0
+  [[ "$GEMELDET" =~ ^[01]$ ]] || GEMELDET=0
+}
+lage_schreiben() { printf '%d %d %d\n' "$ZAEHLER" "$ZULETZT" "$GEMELDET" >"$ABLAGE/$1"; }
+
+# zustand_melden <Kennung> <1 liegt vor | 0 liegt nicht vor>
+zustand_melden() {
+  local k="$1" aktiv="$2" jetzt abstand
+  jetzt="$(date +%s)"
+  lage_lesen "$k"
+  if ((aktiv)); then
+    ((ZAEHLER < 1000000)) && ZAEHLER=$((ZAEHLER + 1))
+    abstand="$ALARM_MINDESTABSTAND_S"
+    ((GEMELDET)) && abstand="$ALARM_WIEDERHOLUNG_S"
+    if ((ZAEHLER >= ALARM_SCHWELLE && jetzt - ZULETZT >= abstand)); then
+      if senden "$k" alarm; then ZULETZT="$jetzt" GEMELDET=1; else VERSANDFEHLER=1; fi
+    fi
+    lage_schreiben "$k"
+  elif [[ -e "$ABLAGE/$k" ]]; then
+    if ((GEMELDET)); then
+      if senden "$k" entwarnung; then GEMELDET=0; else VERSANDFEHLER=1; fi
+    fi
+    ZAEHLER=0
+    lage_schreiben "$k"
+  fi
+}
+
+# Ereignis: sofort, mit Wiederholsperre; scheitert der Versand, holt "pruefen" ihn nach.
+ereignis_melden() {
+  local k="$1" jetzt
+  text_zu "$k" >/dev/null || { meldung_log "unbekannte Kennung"; return 2; }
+  jetzt="$(date +%s)"
+  lage_lesen "ereignis-$k"
+  if [[ "$k" != "probe" ]] && ((jetzt - ZULETZT < ALARM_EREIGNIS_SPERRE_S)); then
+    meldung_log "Wiederholsperre: $k"
+    return 0
+  fi
+  if senden "$k" alarm; then
+    ZULETZT="$jetzt"
+    lage_schreiben "ereignis-$k"
+    rm -f -- "$ABLAGE/offen-$k"
+  else
+    : >"$ABLAGE/offen-$k"
+    VERSANDFEHLER=1
+    return 1
+  fi
+}
+
+# --- Prüfungen ----------------------------------------------------------
+pruefe_erreichbarkeit() {
+  local code
+  code="$(curl -q --silent --max-time 10 --output /dev/null --write-out '%{http_code}' "$ALARM_GESUND_URL" 2>/dev/null)"
+  if [[ "$code" == "200" ]]; then zustand_melden produktion-ausfall 0; else zustand_melden produktion-ausfall 1; fi
+}
+
+pruefe_container() {
+  local roh status gesund neustarts oom id alt_id="" alt_n=0
+  roh="$(timeout 20 docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}ohne{{end}} {{.RestartCount}} {{.State.OOMKilled}} {{.Id}}' "$ALARM_CONTAINER" 2>/dev/null)"
+  read -r status gesund neustarts oom id <<<"$roh"
+  if [[ ! "${neustarts:-}" =~ ^[0-9]+$ ]]; then zustand_melden container-nicht-aktiv 1; return; fi
+  zustand_melden container-nicht-aktiv "$([[ "$status" == running ]] && echo 0 || echo 1)"
+  zustand_melden container-unhealthy "$([[ "$gesund" == unhealthy ]] && echo 1 || echo 0)"
+  [[ -r "$ABLAGE/merker-container" ]] && read -r alt_id alt_n <"$ABLAGE/merker-container"
+  # Neue Kennung (Auslieferung) ist kein Neustart.
+  if [[ "$id" == "$alt_id" ]] && ((neustarts > alt_n)); then ereignis_melden container-neustart || true; fi
+  printf '%s %s\n' "$id" "$neustarts" >"$ABLAGE/merker-container"
+  if [[ "$oom" == true ]]; then ALARM_SCHWELLE=1 zustand_melden speicher-oom 1; else zustand_melden speicher-oom 0; fi
+}
+
+# Läuft im Container (Detail gibt es nur über 127.0.0.1). Gibt NUR Namen und Stufen aus.
+DETAIL_JS='fetch("http://127.0.0.1:3000/gesund?detail=1").then(r=>r.json()).then(e=>{const p=e.pruefungen;if(!p)process.exit(1);for(const [n,w] of Object.entries(p)){if(w.stufe==="ok")continue;console.log("pruefung "+n);if(n==="fehler")for(const u of w.ursachen||[])console.log("ursache "+u);if(n==="zustellung"&&((w.mail||{}).konfiguration>0||(w.push||{}).konfiguration>0))console.log("ursache zustellschluessel")}console.log("ende")}).catch(()=>process.exit(1))'
+DETAIL_KENNUNGEN=(gesund-sperre gesund-ablage gesund-zustand gesund-platz gesund-loeschlauf gesund-planer gesund-zustellung
+  gesund-bestandgroesse gesund-schluessel gesund-umgebung gesund-verwalter gesund-fehler gesund-sonstige
+  sicherheit-widerrufbuch sicherheit-kontowiderrufbuch sicherheit-widerrufbuchsicherung sicherheit-bremse-ausfall
+  sicherheit-zustellschluessel daten-unlesbar daten-journal fehler-5xx fehler-429-last)
+
+pruefe_detail() {
+  local aus art name k
+  local -A aktiv=()
+  aus="$(timeout 30 docker exec "$ALARM_CONTAINER" node -e "$DETAIL_JS" 2>/dev/null)"
+  if [[ "$aus" != *ende ]]; then # unbekannt ist nicht "behoben": die übrigen Lagen bleiben stehen
+    zustand_melden gesundheit-nicht-lesbar 1
+    return
+  fi
+  zustand_melden gesundheit-nicht-lesbar 0
+  while read -r art name; do
+    k=""
+    case "$art $name" in
+      "pruefung widerrufbuch" | "pruefung kontowiderrufbuch" | "pruefung widerrufbuchsicherung") k="sicherheit-$name" ;;
+      "pruefung sicherung" | "pruefung fehler") ;; # Sicherung prüft der Host selbst; Fehler nach Ursache
+      "pruefung "*)
+        k="gesund-$name"
+        text_zu "$k" >/dev/null 2>&1 || k="gesund-sonstige" ;;
+      "ursache bremse-ausfall") k="sicherheit-bremse-ausfall" ;;
+      "ursache zustellschluessel") k="sicherheit-zustellschluessel" ;;
+      "ursache unlesbar") k="daten-unlesbar" ;;
+      "ursache journal") k="daten-journal" ;;
+      "ursache 5xx") k="fehler-5xx" ;;
+      "ursache 429-last") k="fehler-429-last" ;;
+      "ursache "*) k="gesund-fehler" ;;
+    esac
+    [[ -n "$k" ]] && aktiv["$k"]=1
+  done <<<"$aus"
+  for k in "${DETAIL_KENNUNGEN[@]}"; do zustand_melden "$k" "${aktiv[$k]:-0}"; done
+}
+
+pruefe_platte() {
+  local pfad wert schalter schlimmste=0 unlesbar=0
+  for pfad in $ALARM_PFADE; do
+    for schalter in -P -Pi; do
+      wert="$(df "$schalter" -- "$pfad" 2>/dev/null | awk 'NR==2 {sub(/%$/,"",$5); print $5}')"
+      if [[ "$wert" =~ ^[0-9]+$ ]]; then ((wert > schlimmste)) && schlimmste="$wert"
+      elif [[ "$wert" != "-" ]]; then unlesbar=1; fi # "-": Dateisystem ohne Inode-Zählung
+    done
+  done
+  zustand_melden platte-nicht-lesbar "$unlesbar"
+  zustand_melden platte-kritisch "$((schlimmste >= ALARM_PLATTE_KRITISCH))"
+  zustand_melden platte-warnung "$((schlimmste >= ALARM_PLATTE_WARNUNG && schlimmste < ALARM_PLATTE_KRITISCH))"
+}
+
+pruefe_speicher() {
+  local prozent
+  prozent="$(awk '$1=="MemTotal:"{t=$2} $1=="MemAvailable:"{a=$2} END{if(t>0) printf "%d", a*100/t}' "$ALARM_MEMINFO" 2>/dev/null)"
+  [[ "$prozent" =~ ^[0-9]+$ ]] || return 0
+  zustand_melden speicher-knapp "$((prozent < ALARM_SPEICHER_MIN_PROZENT))"
+}
+
+pruefe_sicherung() {
+  local zeit="" epoche="" inhalt
+  inhalt="$(cat "$ALARM_SICHERUNG_VERZ/letzte-erfolgreiche.json" 2>/dev/null)"
+  [[ "$inhalt" =~ \"zeit\":\"([0-9TZ:+.-]+)\" ]] && zeit="${BASH_REMATCH[1]}"
+  [[ -n "$zeit" ]] && epoche="$(date -d "$zeit" +%s 2>/dev/null)"
+  if [[ "$epoche" =~ ^[0-9]+$ ]]; then
+    zustand_melden sicherung-unbekannt 0
+    zustand_melden sicherung-veraltet "$(($(date +%s) - epoche > ALARM_SICHERUNG_MAX_H * 3600))"
+  else
+    zustand_melden sicherung-unbekannt 1
+  fi
+  inhalt="$(cat "$ALARM_SICHERUNG_VERZ/status.json" 2>/dev/null)"
+  if [[ "$inhalt" == *'"ergebnis":"fehler"'* ]]; then ALARM_SCHWELLE=1 zustand_melden sicherung-letzter-lauf 1
+  else zustand_melden sicherung-letzter-lauf 0; fi
+}
+
+# Dead-man-Schalter: nur nach vollständigem Lauf ohne Versandfehler.
+lebenszeichen() {
+  [[ -n "$ALARM_LEBENSZEICHEN_URL" ]] || return 0
+  if ! scharf; then meldung_log "TROCKENLAUF: kein Lebenszeichen"; return 0; fi
+  [[ "$ALARM_LEBENSZEICHEN_URL" =~ ^https://[A-Za-z0-9._~:/?=\&%+-]+$ ]] || { meldung_log "Lebenszeichen-URL ungültig"; return 1; }
+  printf 'url = "%s"\n' "$ALARM_LEBENSZEICHEN_URL" |
+    curl -q --silent --fail --max-time 10 --output /dev/null --config - 2>/dev/null ||
+    meldung_log "Lebenszeichen nicht zugestellt"
+}
+
+befehl_pruefen() {
+  vorbereiten || return 1
+  local offen
+  for offen in "$ABLAGE"/offen-*; do
+    [[ -e "$offen" ]] && { ereignis_melden "${offen##*/offen-}" || true; }
+  done
+  pruefe_erreichbarkeit
+  pruefe_container
+  pruefe_detail
+  pruefe_platte
+  pruefe_speicher
+  pruefe_sicherung
+  if ((VERSANDFEHLER)); then meldung_log "Versandfehler: kein Lebenszeichen"; return 1; fi
+  lebenszeichen
+}
+
+befehl_ereignis() {
+  vorbereiten || return 1
+  ereignis_melden "$1"
+}
+
+# Führt den Befehl unverändert aus, meldet nach dessen Rückgabewert und gibt ihn zurück.
+befehl_umschliessen() {
+  local art="$1" rc=0 a trocken=0
+  shift 2
+  "$@" || rc=$?
+  [[ " $* ${SSH_ORIGINAL_COMMAND:-} " == *" --trocken "* ]] && trocken=1
+  local kennungen=()
+  case "$art" in
+    deploy) # Rückgaben siehe deploy.sh; 2 = Aufruffehler, 3 = gesperrt
+      case "$rc" in
+        0 | 2 | 3) ;;
+        1) kennungen=(deploy-fehlgeschlagen rueckweg) ;;
+        8) kennungen=(deploy-fehlgeschlagen rueckweg-fehlgeschlagen) ;;
+        *) kennungen=(deploy-fehlgeschlagen) ;;
+      esac
+      ((trocken)) && kennungen=() ;;
+    sicherung) ((rc != 0 && rc != 75)) && kennungen=(sicherung-fehlgeschlagen) ;; # 75 = gesperrt
+  esac
+  if ((${#kennungen[@]})); then
+    ( vorbereiten && for a in "${kennungen[@]}"; do ereignis_melden "$a" || true; done ) </dev/null >&2
+  fi
+  return "$rc"
+}
+
+nutzung() {
+  sed -n '3,7s/^#  \{0,1\}//p' "${BASH_SOURCE[0]}" >&2
+  return 2
+}
+
+haupt() {
+  konfig_lesen
+  case "${1:-}" in
+    pruefen) (($# == 1)) || { nutzung; return; }; befehl_pruefen ;;
+    ereignis) (($# == 2)) || { nutzung; return; }; befehl_ereignis "$2" ;;
+    umschliessen)
+      if (($# < 4)) || [[ "$2" != deploy && "$2" != sicherung ]] || [[ "$3" != "--" ]]; then nutzung; return; fi
+      befehl_umschliessen "$2" "$3" "${@:4}" ;;
+    *) nutzung ;;
+  esac
+}
+
+haupt "$@"
