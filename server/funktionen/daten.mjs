@@ -78,7 +78,7 @@ import { vollsichtSchichtmodelle, schichtfolgeFuerSicht, abweichungenTeilrollen,
 import { brGeltungTagFuer } from "../lib/sicht.mjs";
 import { ABSCHLUSS_SEGMENT_AKTIONEN, ABSCHLUSS_VERSUCHE, abschlussAuswahl, abschlussTeile } from "../lib/abschluss-segmentweise.mjs";
 import { stempelMonate, stempelAuswahl, stempelTeile } from "../lib/stempel-segmentweise.mjs";
-import { loeschlaufRecht, loeschlaufFormFehler, loeschlaufVorbereiten, ohneWirkung } from "../lib/loeschlauf.mjs";
+import { loeschlaufRecht, loeschlaufFormFehler, loeschlaufVorbereiten, ohneWirkung, speicherwegAnonym } from "../lib/loeschlauf.mjs";
 import { stichtage } from "../lib/aufbewahrung.mjs";
 import { standortLoeschen } from "../lib/standortloeschung.mjs";
 import { nachgeben, inHaeppchen, jsonStrom, jsonBytesSchritte } from "../lib/nachgeben.mjs";
@@ -2088,6 +2088,8 @@ async function behandeln(req, context, ctx) {
       const { durch } = loeschweg ? {} : rumpf;
       /* Löschweg: Bericht der Vorschau, die die Leitung bestätigt hat (für Protokoll und Antwort). */
       let loeschBericht = null, loeschMandant = null, loeschGesperrt = null, loeschSperrmenge = null, loeschStandortTag = null, loeschStandortZurueck = 0;
+      /* W248: nur aus der Rechnung des Servers (Löschlauf; W248b: Speicherweg, unten), nie aus der Übermittlung. */
+      let serverAnonym = null;
       /* Teilweg: was der virtuelle Rumpf berührt (Kernfelder, Monate), der eigene Betrieb und die Epoche. */
       let teilBeruehrt = null, teilMandant = null, teilEpoche = null;
       /* Wiederholschutz je Sitzung (teilweg.mjs): Kennung der Sitzung und Abdruck des Rumpfs. */
@@ -2263,6 +2265,7 @@ async function behandeln(req, context, ctx) {
           loeschSperrmenge = l && Array.isArray(l.sperrmenge) && l.sperrmenge.length ? l.sperrmenge : null;
           /* F23 (a), W183: Standort-Ergebnisse löscht nach der Kette der eigene Schritt des Servers (nur mit Teilausführung). */
           loeschStandortTag = l && l.standortSchritt === true ? heuteL : null;
+          serverAnonym = { mandantId: rohL.id, personen: new Set(l.anonymisiert) };
           const vorab = await gestaltVorab(bestand);
           if (vorab) return vorab;
         }
@@ -2814,13 +2817,15 @@ async function behandeln(req, context, ctx) {
            eine ältere, noch zwischengespeicherte Oberfläche) beim nächsten Speichern eine zwischenzeitliche fremde
            Änderung ohne Konflikt überschreiben. */
         /* W78 F4 (Opus 1, Zusatz): geänderte Personalnummer → Mindestalter der Person beginnt neu (personalnummer.mjs). */
-        if (personalnummerVerlaufVoll(jetzt ? jetzt.bestand : null, zuSchreiben)) {
+        /* W248b: Speicherweg — fällig nach dem GESPEICHERTEN eigenen Betrieb (loeschlauf.mjs). */
+        if (!loeschweg) serverAnonym = speicherwegAnonym(jetzt ? eigenerMandant(personenAngleichen(jetzt.bestand), s) : null, s, heuteBerlin());
+        if (personalnummerVerlaufVoll(jetzt ? jetzt.bestand : null, zuSchreiben, serverAnonym)) {
           await protokoll("schreiben", ks, "abgewiesen", "Personalnummer: Verlauf früherer Nummern voll", wer);
           return antwort({ fehler: "Personalnummer nicht änderbar.", code: VERLAUF_VOLL_CODE,
             text: "Diese Person hatte schon sehr viele Personalnummern. Eine weitere Änderung ist gesperrt — bitte mit dem Betreiber klären. Es wurde nichts geändert.",
             etag: etag ?? null }, 409);
         }
-        zuSchreiben = personalnummerFristNeu(jetzt ? jetzt.bestand : null, zuSchreiben, new Date().toISOString());
+        zuSchreiben = personalnummerFristNeu(jetzt ? jetzt.bestand : null, zuSchreiben, new Date().toISOString(), serverAnonym);
         const pnr = personalnummerKonflikt(jetzt ? jetzt.bestand : null, zuSchreiben);
         if (pnr) {
           await protokoll("schreiben", ks, "abgewiesen", "Personalnummer doppelt", wer);
