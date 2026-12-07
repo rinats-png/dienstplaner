@@ -456,7 +456,9 @@ describe("Review-Befunde 2–6", () => {
     await Z.laden().delete("konten");
   }, LIMIT);
 
-  it("Befund 5: ein Zugang ohne Betriebskennung bleibt an seinen Betriebsindex gebunden", async () => {
+  it("Befund 5 / W225: eine Sitzung ohne Betriebskennung im Raum mit mehreren Betrieben bekommt keinen Schlüssel", async () => {
+    /* Bis W225 galt eine solche Sitzung über den Index (Haus Zwei) und bekam einen Schlüssel. Seit W225 ist sie nicht
+       eindeutig und gilt gar nicht (arbeitssitzungPruefen, ohne-kennung-mehrdeutig). */
     const raum = Z.raum("skc-index");
     const e = await Z.B.bestandSchreiben(Z.laden(), raum, { version: 5, mandanten: [
       { id: "m1", name: "Haus Eins", einheiten: [{ id: "e1", name: "WB" }], personen: [] },
@@ -466,10 +468,8 @@ describe("Review-Befunde 2–6", () => {
     await zugangAendern(konto, (k) => ({ ...k, betrieb: 1 }));
     const s = await Z.S.sitzungAnlegen({ bestand: raum, rolle: "leitung", person: null, betrieb: 1, konto, name: "Leitung Haus Zwei" });
     const a = await anlegen(s.token);
-    expect(a.status, JSON.stringify(a.daten)).toBe(200);
-    expect((await vollausgabe(a.daten.schluessel)).daten.mandantId).toBe("m2");
-    await zugangAendern(konto, (k) => ({ ...k, betrieb: 0 }));
-    expect((await vollausgabe(a.daten.schluessel)).status).toBe(401);
+    expect(a.status, JSON.stringify(a.daten)).toBe(401);
+    expect(a.daten.schluessel).toBeFalsy();
   }, LIMIT);
 
   it("Befund 6: ein Planungszugang, dessen Person im Betrieb Leitung ist, bekommt gar keinen Schlüssel", async () => {
@@ -544,12 +544,20 @@ describe("Überlebende Mutanten: weitere Ersteller und Verschiebungen", () => {
     }
   }, LIMIT);
 
-  it("der Bestand ist weg oder der Betrieb wurde verschoben: der Schlüssel gilt nicht", async () => {
+  it("der Bestand ist weg oder der Betrieb wurde entfernt: der Schlüssel gilt nicht; verschoben: er folgt seiner Kennung", async () => {
     const b = await kontoMitSchluessel("sk-bestand");
     const sk = await satz(b.sk);
     const ohneBestand = await AS.sicherungsschluesselPruefen(Z.laden(), sk, { bestandLader: async () => ({ bestand: null }) });
     expect(ohneBestand).toMatchObject({ ok: false, grund: "sk-bestand-fehlt" });
+    /* W225 (Betreibervorgabe 07.12.): Ein davor eingefügter Betrieb verschiebt die Stelle. Bis dahin: 401, endgültig
+       widerrufen. Jetzt liefert der Schlüssel weiter SEINEN Betrieb (Kennung m1), nie den an seiner alten Stelle. */
     await bestandAendern(b.raum, (n) => { n.mandanten.unshift({ id: "m0", name: "Neues Haus", einheiten: [], personen: [] }); });
+    const v = await vollausgabe(b.sk);
+    expect(v.status).toBe(200);
+    expect(JSON.stringify(v.daten)).not.toContain("Neues Haus");
+    expect(await satz(b.sk)).toBeTruthy();
+    /* Der eigene Betrieb entfernt: 401, endgültig. */
+    await bestandAendern(b.raum, (n) => { n.mandanten = n.mandanten.filter((m) => m.id !== "m1"); });
     expect((await vollausgabe(b.sk)).status).toBe(401);
     expect(await satz(b.sk), "auch diese Absage ist endgültig").toBeNull();
   }, LIMIT);

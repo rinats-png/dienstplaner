@@ -472,17 +472,19 @@ describe("Review A3/L2–L5: Fenster, Uhr vor, Art, Klemmen, Rohwerte, Inhaber",
     const ohneKennung = await tok({ betrieb: 1 });
     const a = await anfrage("/api/bestand", { methode: "GET", token: mitKennung });
     const b = await anfrage("/api/bestand", { methode: "GET", token: ohneKennung });
-    expect([a.status, b.status]).toEqual([200, 200]);
+    /* W225: Eine Sitzung ohne Kennung im Raum mit zwei Betrieben gilt nicht mehr (fail-closed) — die Kollision kann gar
+       nicht erst entstehen. */
+    expect([a.status, b.status]).toEqual([200, 401]);
     expect(a.inhaber).toMatch(/^[0-9a-f]{32}$/);
-    expect(b.inhaber).toMatch(/^[0-9a-f]{32}$/);
-    expect(b.inhaber).not.toBe(a.inhaber);
-    /* Gegenprobe: Positionen und gewöhnliche Kennungen behalten ihren bisherigen Inhaber (keine hängende Warteschlange). */
-    expect(b.inhaber).toBe(alt("rv-a3", "1", "a1"));
     const c = await anfrage("/api/bestand", { methode: "GET", token: await tok({ betrieb: 1, mandantId: "m2" }) });
     expect(c.inhaber).toBe(alt("rv-a3", "m2", "a1"));
+    expect(c.inhaber).not.toBe(a.inhaber);
     /* Der Stempel aus der Warteschlange der Sitzung mit Kennung „1" geht unter der anderen nicht hinaus. */
     const fremd = await stempeln("rv-a3", "a1", { art: "start", clientEventId: ID(130), inhaber: a.inhaber }, ohneKennung);
-    expect([fremd.status, fremd.code]).toEqual([409, "STEMPEL_FREMDE_SITZUNG"]);
+    expect(fremd.status).toBe(401);
+    const fremdK = await stempeln("rv-a3", "a1", { art: "start", clientEventId: ID(132), inhaber: a.inhaber },
+      await tok({ betrieb: 1, mandantId: "m2" }));
+    expect([fremdK.status, fremdK.code]).toEqual([409, "STEMPEL_FREMDE_SITZUNG"]);
     const eigen = await stempeln("rv-a3", "a1", { art: "start", clientEventId: ID(131), inhaber: a.inhaber }, mitKennung);
     expect(eigen.status).toBe(200);
   });
@@ -510,17 +512,17 @@ describe("Review A3/L2–L5: Fenster, Uhr vor, Art, Klemmen, Rohwerte, Inhaber",
     const mandanten = [...Array.from({ length: 13 }, (_, i) => hausMit(`p${i}`)), ...kennungen.map(hausMit)];
     await B.bestandSchreiben(laden(), raum, { version: 9, mandanten }, { durch: "Pruefung" });
     const gesehen = new Set();
-    /* Position 12 ohne Kennung: Ziffernfolge, vor A3 und jetzt „12". */
-    const p12 = await inhaberVon({ bestand: raum, betrieb: 12 });
-    expect(p12).toBe(await hashAlt(raum, "12", "a1"));
-    gesehen.add(p12);
+    /* Position 12 ohne Kennung: seit W225 im Raum mit mehreren Betrieben keine gültige Sitzung (fail-closed). */
+    const t12 = (await sitzungAnlegen({ bestand: raum, name: "a1", rolle: "mitarbeiter", person: "a1", einheit: null, betrieb: 12 },
+      24 * 60 * 60 * 1000)).token;
+    expect((await anfrage("/api/bestand", { methode: "GET", token: t12 })).status).toBe(401);
     for (const [i, k] of kennungen.entries()) {
       const h = await inhaberVon({ bestand: raum, betrieb: 13 + i, mandantId: k });
       expect(h, `Kennung ${JSON.stringify(k)}`).toBe(await hashAlt(raum, k, "a1"));
       gesehen.add(h);
     }
-    /* Nur Fälle ohne Kollision: vier verschiedene Inhaber. */
-    expect(gesehen.size).toBe(1 + kennungen.length);
+    /* Nur Fälle ohne Kollision: verschiedene Inhaber. */
+    expect(gesehen.size).toBe(kennungen.length);
   });
 
   it("A3 Gegenprobe: rein numerische Raum-ID — Inhaber unverändert, solange die Kennung des Betriebs keine reine Ziffernfolge ist", async () => {

@@ -237,3 +237,21 @@ describe("Oberfläche (bestehende Karte der Zugangsverwaltung)", () => {
     expect(html).toMatch(/aria-label="Geltungsbereich …0a1b2c3d"/);
   });
 });
+
+describe("W225: BR-Zugang ohne Betriebskennung wird nicht über die Stelle zugeordnet", () => {
+  const CODE = "W198-BRLO-SEEE1";
+  it("mehrere Betriebe: weder in der Inventur noch änderbar; ein Betrieb an Stelle 0: wie bisher", async () => {
+    process.env[N] = "true";
+    await konto(CODE, { mandantId: undefined, betrieb: 0 });
+    const vorher = await gespeichert(CODE);
+    const r = await setzen(T.leitung, { kennung: kurz(CODE), einheit: "e1" });
+    expect(r.status, r.roh).toBe(404);
+    expect(await gespeichert(CODE)).toEqual(vorher);
+    const inv = await anfrage("/api/zugaenge-gemeinsam", { token: T.leitung });
+    expect(inv.status, inv.roh).toBe(200);
+    expect(inv.brGeltung.codes.some((z) => z.kennung === kurz(CODE))).toBe(false);
+    const k = { x: { rolle: "betriebsrat", betrieb: 0, angelegt: "2026-12-01T10:00:00.000Z" } };
+    expect(Object.keys(BE.brKontenGebunden(k, { mandanten: [betrieb("m-a")] }))).toEqual(["x"]);
+    expect(Object.keys(BE.brKontenGebunden(k, { mandanten: [betrieb("m-a"), betrieb("m-b")] }))).toEqual([]);
+  });
+});

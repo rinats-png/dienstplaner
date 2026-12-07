@@ -84,9 +84,10 @@ describe("Raum mit mehreren Betrieben", () => {
     sS = await altcode("ALT3-STEI-CCCC", "alt-demo", "planer", 2);
   });
 
-  it("die Anmeldung rät nicht: der Code bleibt ungebunden und gilt über die Position", async () => {
+  it("die Anmeldung rät nicht: der Code bleibt ungebunden und öffnet nichts (W225, fail-closed)", async () => {
     const a = await anmelden("ALT2-LIND-BBBB");
-    expect(a.token, JSON.stringify(a)).toBeTruthy();
+    expect(a.status, JSON.stringify(a)).toBe(403);
+    expect(a.token).toBeFalsy();
     expect((await kontoLesen(laden(), sL)).mandantId).toBeUndefined();
   });
 
@@ -116,12 +117,18 @@ describe("Raum mit mehreren Betrieben", () => {
     expect((await kontoLesen(laden(), sS)).mandantId).toBeUndefined();
   });
 
-  it("nach der Bindung schützt die Kennung: verschobene Reihenfolge, keine Anmeldung", async () => {
+  it("nach der Bindung schützt die Kennung: verschobene Reihenfolge — der Code öffnet SEINEN Betrieb an der neuen Stelle", async () => {
+    /* W225 (Betreibervorgabe 07.12.): Die Kennung entscheidet, nie die Stelle. Bis dahin: 403 (ausgesperrt). Nie der
+       Betrieb, der jetzt an der alten Stelle 1 steht (m-nordwacht). */
     await bestandSchreiben(laden(), "alt-demo", { version: 9,
       mandanten: [betrieb("m-lindenhof"), betrieb("m-nordwacht"), betrieb("m-steinbach")] }, { durch: "Pruefung" });
+    const sL = ablageSchluessel("ALT2-LIND-BBBB");
     const a = await anmelden("ALT2-LIND-BBBB");
-    expect(a.status).toBe(403);
-    expect(a.token).toBeFalsy();
+    expect(a.status).toBe(200);
+    expect(a.betrieb).toBe(0);
+    expect(await kontoLesen(laden(), sL)).toMatchObject({ mandantId: "m-lindenhof", betrieb: 0 });
+    /* Der ungebundene Code ohne Kennung bleibt abgewiesen. */
+    expect((await anmelden("ALT3-STEI-CCCC")).status).toBe(403);
   });
 
   it("leerer Raum: kein Trockenlauf (409)", async () => {

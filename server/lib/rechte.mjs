@@ -1309,9 +1309,11 @@ export function vollRueckfuellen(altM, neuM, sitzung) {
     eigenerMandant, damit Lesen und Schreiben denselben Betrieb meinen. */
 export function gespeicherterBetrieb(gespeichert, sitzung) {
   if (!gespeichert || !Array.isArray(gespeichert.mandanten) || !gespeichert.mandanten.length) return null;
-  const i = Number(sitzung.betrieb);
-  const index = Number.isInteger(i) && i >= 0 && i < gespeichert.mandanten.length ? i : 0;
-  return { index, betrieb: gespeichert.mandanten[index] || {} };
+  /* W225: dieselbe Auflösung wie eigenerMandant (Kennung zuerst, kein Rückfall auf Stelle 0). Findet sich kein Betrieb,
+     gibt es keinen Ort — der Aufrufer weist ab, statt in einen anderen Betrieb zu schreiben. */
+  const ort = betriebsStelle(gespeichert, sitzung);
+  if (!ort) return null;
+  return { index: ort.index, betrieb: gespeichert.mandanten[ort.index] || {} };
 }
 
 /** Genau ein übermittelter Betrieb, und zwar der eigene. Sonst der Grund der Absage. */
@@ -1759,12 +1761,41 @@ export function einwilligungsAenderungen(altB, neuB) {
   return n;
 }
 
-/** Den Betrieb finden, auf den die Sitzung zeigt. */
+/** Den Betrieb finden, auf den die Sitzung zeigt.
+    W225: Trägt die Sitzung eine Betriebskennung (`mandantId`), entscheidet sie — genau ein Betrieb mit dieser Kennung,
+    sonst keiner; nennt sie auch eine Stelle, muss es dieselbe sein. So greift auch ein Bestand, der zwischen Prüfung und
+    Verwendung neu gelesen wurde (Betreiber hat umsortiert), nie über einen verschobenen Index in einen anderen Betrieb.
+    Ohne Kennung gilt die Position; eine Stelle außerhalb einer Liste mit mehreren Betrieben ergibt keinen Betrieb mehr (bis W225: still der erste Betrieb des Raums). Fehlt die Stelle ganz, ist es 0. */
 export function eigenerMandant(bestand, sitzung) {
-  if (!bestand || !Array.isArray(bestand.mandanten) || !bestand.mandanten.length) return null;
-  const i = Number(sitzung.betrieb);
-  if (Number.isInteger(i) && i >= 0 && i < bestand.mandanten.length) return bestand.mandanten[i];
-  return bestand.mandanten[0];
+  const ort = betriebsStelle(bestand, sitzung);
+  return ort ? bestand.mandanten[ort.index] : null;
+}
+
+/** W225: Stelle des Betriebs dieser Sitzung im Bestand ({ index }) — oder null. Siehe eigenerMandant. */
+function betriebsStelle(bestand, sitzung) {
+  if (!bestand || !Array.isArray(bestand.mandanten) || !bestand.mandanten.length || !sitzung) return null;
+  const liste = bestand.mandanten;
+  if (typeof sitzung.mandantId === "string" && sitzung.mandantId) {
+    let treffer = -1;
+    for (let j = 0; j < liste.length; j++) {
+      if (liste[j] && liste[j].id === sitzung.mandantId) {
+        if (treffer !== -1) return null;   // doppelte Kennung: nicht eindeutig
+        treffer = j;
+      }
+    }
+    if (treffer === -1) return null;
+    /* Nennt die Sitzung zusätzlich eine Stelle, muss sie dieselbe sein — sonst ist die Sitzung nicht eindeutig
+       (fail-closed wie mandantPruefen). Ausnahme: eine Liste mit genau einem Betrieb (Sicht, Übermittlung). */
+    const rohK = sitzung.betrieb;
+    if (liste.length > 1 && rohK !== undefined && rohK !== null && Number(rohK) !== treffer) return null;
+    return { index: treffer };
+  }
+  const roh = sitzung.betrieb;
+  const i = roh === undefined || roh === null ? 0 : Number(roh);
+  if (Number.isInteger(i) && i >= 0 && i < liste.length) return { index: i };
+  /* Eine Liste mit genau einem Betrieb (ein Raum mit einem Betrieb, eine Sicht, eine Übermittlung nach
+     einzigerEigenerBetrieb) ist eindeutig — wie bisher. Bei mehreren wird nicht geraten. */
+  return liste.length === 1 ? { index: 0 } : null;
 }
 
 /* --------------------------------------------------------------------------
@@ -1851,6 +1882,10 @@ export function rollenwechselErlaubt(gespeichert, uebermittelt, sitzung) {
   /* Ohne beide Seiten gibt es keinen Wechsel zu erkennen — ein neu
      angelegter Betrieb bringt sein Personal mit und wird anderswo
      geprüft. */
+  /* W225: Hat der gespeicherte Stand Betriebe, findet die Sitzung darin aber keinen eindeutigen, wird nichts
+     durchgelassen (vorher fiel eigenerMandant still auf den ersten Betrieb zurück). */
+  if (!alt && gespeichert && Array.isArray(gespeichert.mandanten) && gespeichert.mandanten.length)
+    return { ok: false, grund: "Dieser Zugang ist keinem Betrieb eindeutig zugeordnet." };
   if (!alt || !neu) return { ok: true, grund: null };
 
   /* Bis 2026-11 galt hier eine Ausnahme: In einem Betrieb OHNE Personen durfte jede schreibende Sitzung Personen mit
