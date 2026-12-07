@@ -20,7 +20,7 @@ Status:
 |---|---|---|---|---|---|
 | A-1 Kontowiederherstellung | 6 (1) | 0 | 0 | Nachweisdokument E7-1; Oberfläche für Benennen, Bestätigen, Widersprechen (E7-W) | 5/1/0 |
 | A-2 Wachbuch-Nachträge | 4 | 0 | 0 | – | 2/1/1 |
-| A-3 Schichtmodelle (ohne P2-Tabelle) | 13 (7) | 1 | 0 | Datenrettung: Freigabe durch Betreiber statt Leitung (zu bestätigen) | 4/4/6 |
+| A-3 Schichtmodelle (ohne P2-Tabelle) | 13 (7) | 1 | 0 | Datenrettung: Freigabe durch Betreiber statt Leitung (zu bestätigen); Restkanal am Fensterrand (Prüfung durch DSB vor AN) | 4/4/6 |
 | A-4 P18 | 3 (1) | 2 | 0 | Mitteilung an Personen nur mit freien Tagen; Freigabe des Mitwirkungshinweises | 2/2/1 |
 | A-5 Lohnexport | 12 (8) | 0 | 0 | Alles gebaut. Offen sind nur das Einschalten und die Rechtsprüfung AUFB-LOHN-01 | 1/7/4 |
 | A-6 Arbeitnehmervertretungen | 2 | 5 | 0 | Aggregierte Standardsicht in der Oberfläche; Lesesicht der Planungsvorgaben | 1/5/1 |
@@ -42,7 +42,7 @@ Status:
 3. **A-3, Planwirkung: erledigt.** Es gibt eine Erlaubnisliste je Betrieb, `CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE` (`server/lib/schalter.mjs:274-308`), fail-closed: Ohne Eintrag wirkt in keinem Betrieb etwas. „01.02.2027 nur Prüfbetrieb A“ ist damit einstellbar.
 4. **A-4, P18: erledigt (dunkel).** Die Aktivierung je Betrieb mit strukturiertem Mitbestimmungsnachweis ist gebaut (`server/lib/entwurfsmodell-aktivierung.mjs:1-24`). Der globale Notaus `ENTWURFSMODELL_AN = false` (`server/lib/entwurfsmodell.mjs:29`) bleibt.
 
-Ebenfalls erledigt ist `src/ansichten/lohnausgabe.jsx`. Der Satz „sie lassen sich je Betrieb anpassen“ erscheint nur noch mit dem Lohnarten-Editor (`:114`, `lohnSchalter("lohnartenEditor")`). Die DATEV-Aussage „zwei Formate … Kopfsatz“ ist aus der Oberfläche entfernt (`:111`). Ein entsprechender Code-Kommentar steht noch in `src/lib/fachlogik.js:3575-3576`; er ist nicht sichtbar.
+Ebenfalls erledigt ist `src/ansichten/lohnausgabe.jsx`. Der Satz „sie lassen sich je Betrieb anpassen“ erscheint nur noch mit dem Lohnarten-Editor (`:114`, `lohnSchalter("lohnartenEditor")`). Die DATEV-Aussage „zwei Formate … Kopfsatz“ ist aus der Oberfläche entfernt (`:111`). Ein entsprechender Code-Kommentar steht noch in `src/lib/fachlogik.js:3591-3592`; er ist nicht sichtbar.
 
 ## A-1 Kontowiederherstellung (E-7)
 
@@ -137,7 +137,7 @@ Alle `CENTRIC_LOHN_*`-Schalter und `CENTRIC_LOHNARTEN_EDITOR` stehen aus (`serve
 | Lohnart 1200 als Kontostand oder Monatszuwachs | **umgesetzt (dunkel) (neu)** | `lohnarten.mjs:41`, `:142`; `server/lib/isteinfrieren.mjs:475-484`, `:871-872`, `:908`, `:924` (Wahl eingefroren); `daten.mjs:3849`; `src/lib/fachlogik.js:3540` | Einschalten (`CENTRIC_LOHN_MEHRARBEIT_WAHL`). Ohne Schalter gilt der Kontostand. |
 | Zuschläge nach Anwesenheit, Arbeitszeit oder belegter Tarifgrundlage | **umgesetzt (dunkel) (neu)** | `server/lib/zuschlagsbasis.mjs:1-23`, `:30`, `:82`, `:92`, `:124`; `isteinfrieren.mjs:321-346` | Einschalten. Die Pausenlage ist eine Annahme (`PAUSE_ANNAHME`). `ZUSCHLAGSBASIS_HINWEIS` „vorläufig“ (`monatsabschluss.mjs:103`). |
 | Quellen, Gültigkeit, Änderungen nachvollziehbar | **umgesetzt (dunkel) (neu)** | `lohnarten.mjs:8-17` (Quelle Pflicht, gültig ab/bis, Verlauf vom Server); `server/lib/zuschlagsregeln.mjs:1-14`, `:67`, `:97` (W71 S6) | Einschalten. Ohne Schalter ändert der allgemeine Schreibweg die Zuschlagsregeln weiter, aber ohne Verlauf. |
-| Keine erfundenen DATEV- oder Gesetzesvorgaben | **umgesetzt (neu)** | `src/ansichten/lohnausgabe.jsx:111-114`; `lohnarten.mjs:32`; `server/lib/lohnrechnung.mjs:91` | Rest: Code-Kommentar `src/lib/fachlogik.js:3575-3576`, nicht sichtbar |
+| Keine erfundenen DATEV- oder Gesetzesvorgaben | **umgesetzt (neu)** | `src/ansichten/lohnausgabe.jsx:111-114`; `lohnarten.mjs:32`; `server/lib/lohnrechnung.mjs:91` | Rest: Code-Kommentar `src/lib/fachlogik.js:3591-3592`, nicht sichtbar |
 | Differenz ±, Storno/Neubuchung, bestätigte Fassung bleibt, Korrekturfassungen | **umgesetzt (dunkel) (neu)** | `monatsabschluss.mjs:207-209`, `:1039-1069`, `:1086-1087`, `:1114-1118` | Einschalten (`CENTRIC_LOHN_STORNO`) bzw. Standard je Betrieb (`CENTRIC_LOHN_FREIGABE_STANDARD_AB`) |
 | Veraltete Folgemonate kennzeichnen | **umgesetzt (dunkel) (neu)** | `monatsabschluss.mjs:665-735` (`folgemonateKennzeichnen`, `veralteteFolgemonate`), `:1517-1518`; `src/ansichten/monatsabschluss.jsx:72-73` | Einschalten. Übersicht seit W205 in jedem Monat (`src/komponenten/veraltete-folgemonate.jsx`, `pruefungen/w205-folgemonate-hi1.test.js`). |
 | Zweite Freigabe als Standard; Ausnahmeweg für gesetzliche Berichtigung | **umgesetzt (dunkel) (neu)** | `monatsabschluss.mjs:594-621` (Ausnahmeweg nur bei Anlass „gesetzlich“, mit Begründungspflicht), `:802-812`, `:901-921`; `server/lib/lohnfreigabe-person.mjs` | Einschalten (`CENTRIC_LOHN_ZWEITE_FREIGABE`, `CENTRIC_LOHN_AUSNAHME_GESETZLICH`, `CENTRIC_LOHN_FREIGABE_PERSON`) |
@@ -184,7 +184,7 @@ Nachgezogen am 07.12.2026 für die Zeilen mit W205, W206 und W209.
 | Automatische endgültige Löschung erst nach Bestätigung | **teilweise (besser) (neu)** | `server/lib/loeschregeln.mjs:1-22` (S-8: Was vorläufig ist, löscht nichts, auch im Modus „an“), `:51-90`; `server/lib/datenschutzlauf.mjs:159-183`; `CENTRIC_LOESCHWEG_KONTROLLIERT` | W205: Lesemodell `regelRegister` (Regel-ID, Status, wer, wann) als Feld `regelRegister` im Vermerk des Datenschutzlaufs. Der Status bleibt die Code-Konstante. (`pruefungen/w205-regelregister.test.js`). W210/W215: geschützter Schreibweg und Betreiberkarte, dunkel und ohne Löschwirkung; vor einer Wirkung fehlt der Anker außerhalb der Ablage (Abschnitte „N-07“ unten). |
 | Jeder Löschlauf mit Nachweis ohne Personendaten | teilweise (besser, W200) | `datenschutzlauf.mjs` Vermerk `regelnStand` (je Regel Name, Regel-ID, Status am Lauftag), `regelnVorlaeufig`, `zurueckgehalten` (auch Übergaben); Protokollzeile in `server.mjs` nennt die vorläufigen Regeln; `server/lib/loeschbuch.mjs:31-34`; `server/lib/loeschlauf.mjs:193` (Betriebsprotokoll auf 200 gekappt) | Fristwerte je gelöschter Art im Nachweis |
 | Manuelle Archiventfernung gesperrt (E-2) | umgesetzt | `branchenmodule.mjs`; `server/lib/modul-bereichsplan.mjs` | – |
-| Übergaben eigene Aufbewahrungsregel | **umgesetzt, vorläufig (W200)** | `aufbewahrung.mjs` `UEBERGABEN_AUFBEWAHRUNG` (AUFB-UEBERGABE-01), `uebergabenFaellig`, Vorschau `uebergabenZurueckgehalten`; `loeschregeln.mjs` Regel `uebergaben`; `pruefungen/w200-abschluss-luecken.test.js` | Bestätigung der Frist (Vorschlag: Frist der Plandaten nach dem Tag des Eintrags). Bis dahin wird gezählt und berichtet, aber nichts gelöscht. |
+| Übergaben eigene Aufbewahrungsregel | **umgesetzt, vorläufig (W200)** | `aufbewahrung.mjs` `UEBERGABEN_AUFBEWAHRUNG` (AUFB-UEBERGABE-01), `uebergabenFaellig`, Vorschau `uebergabenZurueckgehalten`; `loeschregeln.mjs` Regel `uebergaben`; `pruefungen/w200-abschluss-luecken.test.js` | N-07 b hat die Plandatenfrist ab Eintragsdatum als vorläufige Grundlage bestätigt (`ENTSCHEIDUNG-BETREIBER-2026-12-06.md`). Keine Löschwirkung vor fachlicher und rechtlicher Prüfung; bis dahin wird gezählt und berichtet. |
 | Lohnunterlagen getrennt | **umgesetzt (neu)**, Frist offen | siehe A-5. W200: Die Aufzählung `plandaten` in `loeschregeln.mjs` nennt keine Lohnzeilen mehr. | Rechtsprüfung `AUFB-LOHN-01`. Grenzen: Der Freeze abgeschlossener Monate **ohne** Export geht mit der Plandatenfrist. Der Name (`nm`) im Freeze wird auch in Lohnmonaten anonymisiert (`aufbewahrung.mjs:733-743`). |
 | Gesundheitsdaten nur mit Grundlage | teilweise | `server/lib/krankmeldung.mjs` | Nachweis der Rechtsgrundlage (offen). Seit W205 erscheint bei Diagnosebegriffen oder ICD-Codes in `notiz` ein Hinweis, keine Sperre (`krankmeldung.mjs` `diagnoseHinweis`, `pruefungen/w205-diagnosehinweis.test.js`). |
 | GPS aus, keine Dauerortung, nur Prüfergebnis | umgesetzt | `aufbewahrung.mjs:160-166` | Rest: gerundete Entfernung (nach 3 Monaten gelöscht) |
@@ -231,7 +231,7 @@ Weiter gilt:
 
 Gebaut und dunkel (Schalter `CENTRIC_REGELREGISTER_SCHREIBEN`, aus): geschütztes Regelregister (`server/lib/regelregister.mjs`,
 Endpunkte `GET /api/regelregister`, `POST /api/regelregister-aendern`) und Vertragsdatenmodell je Kundenbetrieb
-(`server/lib/vertragsstatus.mjs`, ohne Endpunkt). Das Register wirkt **nicht** auf `darf`, den Löschlauf oder das Zurückspielen;
+(`server/lib/vertragsstatus.mjs`; Endpunkte seit W215, `server/funktionen/daten.mjs:4565-4587`, siehe „N-07 Oberfläche“). Das Register wirkt **nicht** auf `darf`, den Löschlauf oder das Zurückspielen;
 das Vertragsende löst keine Löschung aus; die Frist S-9 bleibt eine rechtliche Prüfung.
 
 **Harte Bedingung vor `LOESCHWIRKUNG_FREIGEGEBEN = true` (Review W210 M1):**
