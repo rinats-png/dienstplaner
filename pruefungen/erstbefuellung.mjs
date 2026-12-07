@@ -138,7 +138,7 @@ const r1 = await rufe(tL1, "bestand");
 pruef("… die Leitung sieht genau Lindenhof", r1.status === 200 && r1.bestand.mandanten.length === 1
   && r1.bestand.mandanten[0].id === "m-lindenhof", (r1.bestand?.mandanten || []).map((m) => m.id).join(","));
 
-/* --- 8. Der Betreiber vertauscht die Reihenfolge: der Code passt nicht mehr --- */
+/* --- 8. Der Betreiber vertauscht die Reihenfolge: der Code bleibt bei seiner Kennung (W225, Betreibervorgabe 07.12.) --- */
 {
   const r = await rufe(tD, "bestand");
   const b = kopie(r.bestand);
@@ -148,8 +148,13 @@ pruef("… die Leitung sieht genau Lindenhof", r1.status === 200 && r1.bestand.m
   const nach = await rufe(tL1, "bestand");
   pruef("… die laufende Sitzung der Leitung endet (401) statt Nordwacht zu zeigen", nach.status === 401,
     `Status ${nach.status} · ${(nach.bestand?.mandanten || []).map((m) => m.id).join(",")}`);
+  const zNeu = ((await uebersicht("erst-demo")).zugaenge || []).find((z) => z.rolle === "leitung");
+  pruef("… der Zugang trägt weiter die Kennung m-lindenhof", zNeu && zNeu.mandantId === "m-lindenhof", JSON.stringify(zNeu));
   const neu = await anmeldung(eL1.zugangscode);
-  pruef("… und eine neue Anmeldung wird abgewiesen (403)", neu.status === 403 && !neu.token, `Status ${neu.status}`);
+  const sicht = neu.token ? await rufe(neu.token, "bestand") : { status: neu.status };
+  pruef("… eine neue Anmeldung sieht genau Lindenhof, nie Nordwacht", neu.status === 200 && !!neu.token && sicht.status === 200
+    && sicht.bestand.mandanten.length === 1 && sicht.bestand.mandanten[0].id === "m-lindenhof",
+    `Status ${neu.status}/${sicht.status} · ${(sicht.bestand?.mandanten || []).map((m) => m.id).join(",")}`);
 }
 
 const bestanden = ergebnisse.filter((r) => r.ok).length;
