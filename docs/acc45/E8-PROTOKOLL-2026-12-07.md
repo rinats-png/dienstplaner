@@ -37,3 +37,13 @@ Teil 4 Schlüsselverwahrung (ausgenommen); Integration `w224/e8-testdatum`; Klar
 - Modulprüfung führt der Betreiber durch; danach Testkorrektur (Bedingung 9) integrieren. Teil 4 bleibt offen.
 - Abschluss E-8 erst nach vollständiger Abnahme **und** Nachweis der künftigen autonomen Deploymentfähigkeit.
 - Bei Hinweis auf mandantenübergreifende Zugriffe auf echte Daten: sofort anhalten, Wege absichern, berichten.
+
+## Alte Zugangsdateien (Prüfung, nur lesend)
+- `zugaenge-2026-09-14.txt(.save)`: keine Verweise in Skripten, cron, Compose, Proxy. Erkannte Codes nur **gesperrt** (je 1 Betreiber; 3 bzw. 2 Demo-Leitungen), kein aktiver Code oder Verwalterschlüssel. Zugangslisten ohne erkennbare Aufbewahrungspflicht (keine Rechtsprüfung). Entfernen: nach der Modulprüfung. Kopien in Sicherungen des Hosters (Acronis) nicht prüfbar.
+- Weitere: keine zweite Klartextliste gefunden (Namenssuche, ohne sudo). 46 `.env`-Kopien, alle 600. 9 Rückwegsätze `.vor-2026120[34]*` mit Verzeichnisrecht 775 statt 700 (Dateien nicht gruppen-/weltlesbar) und 24 `data.vor-*`; sie enthalten `.env`-Stände bzw. Daten, F14d verlangt zeitliche Begrenzung. Vorschlag: Rechte auf 700 nach der Modulprüfung; Löschen nur nach Betreiberentscheidung.
+
+## Verwalterschlüssel: 365 statt 90 Tage
+Ausgestellt 07.12. 05:48 UTC unter `5a1dca7b` (Skript verlangt 365 Tage). Seit `90c04c40` kappt der Server auf 90 Tage (`VERWALTER_GUELTIG_TAGE`). Korrektur ohne Codeänderung, nur durch den Betreiber: `zugaenge-erneuern.py`, Beginn bei 2 (neuer Schlüssel 90 Tage), 3 (Faktor), 4 (sperrt den bisherigen), danach Strg-C und Kontrolle. Bis dahin bleibt der Schlüssel unverändert.
+
+## Laufende Pakete
+W225 Betriebsbindung (Opus, `w225/betriebsbindung`; unabhängiges Review folgt) · W226 autonomes Deploy (Sonnet, `w226/autonomes-deploy`).
