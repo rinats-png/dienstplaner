@@ -63,8 +63,38 @@ Je Weg: HTTP-Status, Hash der Antwortsicht (oder der Fehlertext), Hash des **ges
 1. **Oberflächenbasis (Browser) für die vier Rollen.** `pruefung:vergleich` kennt nur Leitung, Betriebsrat (Code ohne Person), Mitarbeiter, Betreiber; eine additive Browserbasis für Planung, Schichtverantwortung, Betriebsrat/MAV
    mit Person und mit Einheit braucht Rollenziele im Skript und einen Lauf (~6 min je Rolle) mit Vite und Server. Hier ist nur die **serverseitige Sicht** abgedeckt, nicht der Text der Oberfläche.
 2. **Lastgrößen.** Das Orakel läuft auf dem Demobestand (ein Betrieb); die Matrix 60/150/400 mal 12/24/36 und 50 parallele Stempel (Lastabnahme Nr. 3/4) sind weiter getrennt zu messen.
-3. **Weitere Schreibwege.** Nicht erfasst: Segmente außer `kern:einstellungen` (Monats-, Stempel-, Abschlussscherben), Stempelschreiben, Korrekturanträge, Löschlauf, Import. Die Entscheidung für Variante C bräuchte je Scherbenart einen Fall.
-4. **Fehl- und Konfliktwege.** 409 (Etag/Basis veraltet), Teilweg mit mehreren Segmenten gleichzeitig, Größenobergrenzen, abgebrochene Schreibvorgänge.
+3. **Weitere Schreibwege.** Grundfälle seit W218 erfasst (Abschnitt 5). Offen: Selbstauskunft entscheiden, Korrektur nach dem Lohnexport (Revision), Klärungsweg, Schichtmodell-Import, Krankmeldung, Wachbuch, Lohnarten/Zuschläge, übrige Serverwege.
+4. **Fehl- und Konfliktwege.** 409 und Teilweg mit mehreren Teilen seit W218 erfasst (Abschnitt 5). Offen: die 409 nach verlorenem Schreiben (`STEMPEL_KONFLIKT`, „Gerade wurde gleichzeitig gespeichert“; nur mit eingeschleustem Konflikt messbar), Größenobergrenzen, abgebrochene Schreibvorgänge.
 5. **Weitere Rollen.** Betreiber, Kundenrolle, Sicherungssitzung und die Zugangsarten „Konto“ und „Zugangscode“ als getrennte Fälle.
 6. **Schalterkombinationen.** Nur F32 ist als zweite Stufe geführt; weitere Schalter (Verträge, Dienstarten, Entwurfsmodell) sind nicht als Zeilen der Basis geführt.
 7. **Hash statt Klartext.** Ein Unterschied wird als Abweichung eines Fall/Weges gemeldet, nicht als Feldunterschied; zur Ursachensuche muss der Fall mit Klartextausgabe lokal wiederholt werden.
+
+## 5. Weitere Schreibwege (W218, 07.12.2026)
+`pruefungen/w218-orakel-schreibwege.test.js`, Basis `pruefungen/basis/orakel-schreibwege-2026-12-07.json` (38 Fälle, **additiv**; die W216-Basis bleibt unverändert). Nur Tests, kein Produktcode.
+
+**Messverfahren** wie Abschnitt 2, mit zwei Unterschieden: ein fester Datenstand mit festen Kennungen (zwei Betriebe, Monate 2023-03 und 2026-09 bis 2026-12) statt `demobestand`, und je Fall
+wird nur die letzte Anfrage gemessen: Status, Code, Hash der Antwort, Hash von Kern und **jeder Scherbe** sowie die Liste `geaendert` (welche Teile diese Anfrage geschrieben oder entfernt hat).
+Zufällige Serverkennungen (`ma-`, `ka-`, `k-`, Protokolleintrag des Löschlaufs, neue Person beim Import, Epoche) werden normiert. Alle `CENTRIC_`-Variablen der Umgebung werden vor dem Lauf entfernt;
+an sind nur `CENTRIC_TEILSPEICHERUNG` und in den Importfällen `CENTRIC_IMPORT_AKTIV`. Die segmentweisen Wege (Stempel, Abschluss) sind damit **aus** (ihre Gleichheit prüfen `w136` und `wp48-7`).
+
+| Gruppe | Fälle | Geschrieben wird heute |
+|---|---|---|
+| Monatsscherben | Teilweg: eine Zelle, zwei Monate, neuer Monat, Zelle löschen, Kern und Zelle; Voll-PUT eine Zelle und mit veraltetem ETag bei fremdem Monat; Zeiten bestätigen | nur die berührten Monate (bei Kernfeld zusätzlich der Kern) |
+| Stempelscherben | Start, Ende, Ende über die Monatsgrenze, Wiederholung, Stempelkorrektur, Korrekturantrag, Genehmigung | nur der Monat des Stempeltags; Wiederholung nichts |
+| Abschlussscherben | Abschließen, Wiederöffnen, Lohnexport bestätigen | Kern und Monat; Lohnexport nur Kern |
+| 409 | Voll-PUT (ETag veraltet im selben Monat, ohne ETag), Teilweg (Epoche, Zelle, Kern), Stempel (fremde Sitzung, schon eingestempelt, Monat abgeschlossen), Korrekturantrag (offen, abgeschlossen), Stempelkorrektur, Zeiten bestätigen, Abschluss doppelt, Lohnexport (Vormonat offen, ohne Exportstand), Löschlauf (Vorschau veraltet), Import (bereits übernommen) | nichts, mit einer Ausnahme (unten) |
+| Löschlauf | Vorschau, Ausführung (nur Temp-Raum) | Vorschau nichts; Ausführung Kern, Scherbe 2023-03 des eigenen Betriebs entfällt, fremder Betrieb unberührt |
+| Import | Übernahme von zwei Personen | nur Kern |
+
+**Reproduzierbarkeit:** vier Läufe in getrennten Prozessen gegen die gespeicherte Basis grün (ohne Vorgabe zusammen mit W216; `TZ=Pacific/Auckland`; `TZ=UTC LANG=C` mit gemischter Reihenfolge und gesetztem
+`CENTRIC_STEMPEL_SEGMENTWEISE`, das der Test entfernt). Neue Basis nur bewusst: `W218_BASIS=1 npx vitest run pruefungen/w218-orakel-schreibwege.test.js`. Ursachensuche: `W218_KLARTEXT=<Ordner>` schreibt je Fall
+Status, Antwort und Platte im Klartext.
+
+**Festgehaltenes Verhalten (keine Befunde):**
+- `409 MONAT_ABGESCHLOSSEN` beim Stempeln schreibt trotz Absage den Kern (Vermerk des abgewiesenen Stempels am Abschluss). So gewollt (WP-16); eine Variante C muss das mitführen.
+- Ein Voll-PUT mit veraltetem ETag wird angenommen, wenn nur Monate betroffen sind, die der andere Schreiber nicht berührt hat; die fremde Änderung bleibt erhalten (im Test ausdrücklich geprüft).
+- Eine Ist-Zeit eines gestempelten Tages lässt sich über den Teilweg nicht ändern (403 `STEMPEL_UNVERAENDERLICH`); beim Aufbau gesehen, nicht Teil der Basis.
+
+**Nicht gemessen (Opus-Review 07.12.2026; vor Variante C zu schließen oder bewusst zu entscheiden):** Das Orakel liest nur `kern:` und `scherbe:`.
+Nicht erfasst sind das Protokoll (Prüfspur), die Stand-Vermerke `stand:<raum>:<n>` und der Stand-Zeiger (Grundlage der Drei-Wege-Zusammenführung),
+die Metadaten (Standnummer), Importvorgang, Löschbuch und Sicherungen. Eine entfernte Protokollzeile „abgewiesen“ blieb in einer Mutation unentdeckt.
