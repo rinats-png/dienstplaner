@@ -11,12 +11,12 @@
 import { describe, it, expect } from "vitest";
 import { createElement as h } from "react";
 import { readFileSync } from "node:fs";
-import { execFileSync } from "node:child_process";
+import { blobKennung, basisAusVerlauf } from "./hilfen/git-blob.mjs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { abschliessen } from "../server/lib/monatsabschluss.mjs";
 import { raeumen } from "../server/lib/standortloeschung.mjs";
 import { Monatsabschluss } from "../src/ansichten/monatsabschluss.jsx";
-import { W185_DATEI, W185_BASIS, ohneW185Loeschung } from "./w185-nachtrag.mjs";
+import { W185_DATEI, W185_BASIS, W185_BASIS_BLOB, ohneW185Loeschung } from "./w185-nachtrag.mjs";
 import { ohneW205 } from "./w205-nachtrag.mjs";
 
 const JETZT = new Date("2026-11-05T09:00:00.000Z");
@@ -70,8 +70,10 @@ describe("W185: Anzeige des Verlaufsereignisses `loeschung`", () => {
 
   it("Nachtrag: die Rückrechnung ergibt die gepinnte Datei vor W185 byte-gleich", () => {
     const jetzt = readFileSync(new URL(`../${W185_DATEI}`, import.meta.url), "utf8");
-    const basis = execFileSync("git", ["show", `${W185_BASIS}:${W185_DATEI}`], { encoding: "utf8" });
-    expect(ohneW185Loeschung(W185_DATEI, ohneW205(W185_DATEI, jetzt))).toBe(basis);   // W205 davor zurückgerechnet
+    const rueck = ohneW185Loeschung(W185_DATEI, ohneW205(W185_DATEI, jetzt));   // W205 davor zurückgerechnet
+    expect(blobKennung(rueck)).toBe(W185_BASIS_BLOB);                            // byte-gleich, ohne Verlauf prüfbar
+    const basis = basisAusVerlauf(W185_BASIS, W185_DATEI);                        // mit Verlauf zusätzlich: Pin = Basis
+    if (basis !== null) { expect(blobKennung(basis)).toBe(W185_BASIS_BLOB); expect(rueck).toBe(basis); }
     expect(ohneW185Loeschung("src/anders.jsx", "x")).toBe("x");
   });
 });
