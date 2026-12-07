@@ -48,23 +48,25 @@ Legende: **K** = entscheidet über die Kennung; **P+K** = Position, gegen die Ke
 | Kontowiederherstellung (Verlustweg, Vier Augen) | `kontowiederherstellung-zugang.mjs` | `codeBindung` + Kennung Pflicht; sonst P+K | sicher; mit S1 fallen Codes ohne Kennung in Mehrbetriebsräumen ausdrücklich heraus (vorher schon durch `leer(mandantId)`) |
 | Verwalter `/einrichten` (neuer Code) | `betriebFuerNeuenCode` | P+K, Kennung eindeutig Pflicht | sicher |
 | Verwalter `/einrichten/bindung` | `einrichten.mjs` | bindet nur, wenn die Position auf die genannte Kennung zeigt | **S5:** ausdrückliche Umbindung auf eine andere Kennung, nur mit `abweichend: true`. Das ist der Weg zur Wiederherstellung durch einen Menschen |
-| Betreiber-`PUT` (Betriebe anlegen, löschen, sortieren) | `rechte.mjs` `SCHREIBEN_BETREIBER` | Reihenfolge aus der Übermittlung, Kennungen ungeprüft | **S4:** jeder Betrieb braucht eine nicht leere, eindeutige Kennung, sonst Absage |
+| Betreiber-`PUT` (Betriebe anlegen, löschen, sortieren) | `rechte.mjs` `SCHREIBEN_BETREIBER`, `daten.mjs` | Reihenfolge aus der Übermittlung, Kennungen ungeprüft | **S4** (`betriebslisteAenderung`): Ändert sich die Folge der Kennungen, braucht jeder Betrieb eine eindeutige Kennung, und im Raum darf kein nicht gesperrter Zugang ohne Kennung liegen. Sonst 409 `BETRIEBSLISTE_BINDUNG`, nichts geändert |
 | Betreiber-Sitzung | – | kein Betrieb | unverändert |
 | Wiederherstellung eines Betriebs | `sicherungen.mjs` | über die Kennung, an der Stelle des Betriebs | sicher |
 | Erstbefüllung/Provisionierung | `bestand-anlegen`, `provisionierung.mjs` | Code/Mitgliedschaft mit Kennung | sicher |
 
-## Verhalten bei Änderungen der Betriebsliste (nach W225)
+## Verhalten bei Änderungen der Betriebsliste (nach W225, belegt in `pruefungen/w225-betriebsbindung.test.js`)
 
-| Änderung durch den Betreiber | Code/Sitzung mit Kennung | Code/Sitzung ohne Kennung | Kontositzung |
+| Änderung durch den Betreiber | Raum mit ungebundenem Zugang (ohne Kennung) | Code/Sitzung mit Kennung | Kontositzung |
 |---|---|---|---|
-| Betrieb hinten anhängen | unverändert | Raum mit vorher 1 Betrieb: Code wird abgewiesen, die Sitzung endet (fail-closed). Wiederherstellung: `/einrichten/bindung` | unverändert |
-| Betrieb voranstellen / umsortieren | Anmeldung und Sitzung abgewiesen (`mandant-verschoben`), kein fremder Betrieb | abgewiesen (S1/S2) | abgewiesen (`mandant-verschoben`) |
-| Betrieb löschen | eigener gelöscht: `mandant-fehlt`; andere verschoben: abgewiesen | abgewiesen; kein Rückfall auf `mandanten[0]` | wie Code mit Kennung |
-| Betrieb aus Sicherung wiederherstellen | Stelle und Kennung bleiben | Stelle bleibt | unverändert |
+| Betrieb anlegen (hinten oder vorn) | **abgewiesen** (409), nichts geändert, niemand ausgesperrt | unverändert bzw. bei verschobener Stelle abgewiesen | wie Code mit Kennung |
+| Umsortieren | abgewiesen (409) | Anmeldung 403, laufende Sitzung 401 (`mandant-verschoben`), kein fremder Betrieb. Alte Folge zurück: gilt wieder, nichts gesperrt | abgewiesen (`mandant-verschoben`) |
+| Betrieb löschen | abgewiesen (409); vorher hätte ein Code ohne Kennung nach Löschen bis auf einen Betrieb sich eindeutig an den **falschen** gebunden | eigener gelöscht: 403, kein Rückfall auf den verbleibenden Betrieb; eigener verbleibt: weiter der eigene | wie Code mit Kennung |
+| doppelte oder fehlende Kennung | abgewiesen (422 durch bestehende Prüfung bzw. 409) | – | – |
+| Betrieb aus Sicherung wiederherstellen | Stelle und Kennung bleiben (je Kennung) | unverändert | unverändert |
+| Bearbeiten ohne Änderung der Folge | erlaubt (auch Räume mit einem Betrieb ohne Kennung) | – | – |
 
-Codes mit Kennung bleiben nach einem Umsortieren fail-closed gesperrt, bis die alte Reihenfolge zurück ist. Eine
-Bindung allein über die Kennung (Position nur noch Hinweis) wäre der nächste Schritt; dafür müssten alle Stellen
-nachgezogen werden, die `sitzung.betrieb` roh verwenden (Einladung, Kontowiederherstellung, Provisionierung). Das ist als
+Codes mit Kennung bleiben nach einem Umsortieren fail-closed gesperrt, bis die alte Folge zurück ist. Eine Bindung
+allein über die Kennung (Position nur noch Hinweis) wäre der nächste Schritt. Dafür müssten alle Stellen nachgezogen
+werden, die `betrieb` roh verwenden (Einladung, Kontowiederherstellung, Provisionierung, Mitgliedschaft). Das ist als
 Betreiberentscheidung vorgeschlagen und nicht Teil von W225.
 
 ## Umstieg: welche heute funktionierenden Zugänge abgewiesen werden
@@ -72,7 +74,7 @@ Betreiberentscheidung vorgeschlagen und nicht Teil von W225.
 | Art | Zahl (Stand E-8) | Wirkung nach Auslieferung | Wiederherstellung durch einen Menschen |
 |---|---|---|---|
 | Demozugänge im Demoraum (ohne Kennung, 3 Betriebe) | 3 | `/api/demo`, Code-Anmeldung und laufende Demositzungen abgewiesen | `GET /einrichten/bindung?bestand=<demoraum>` (Trockenlauf). Danach `POST` mit `zuordnung: [{kennung, mandantId, abweichend: true}]` für die vertauschten Zugänge (Lindenhof → `m-lindenhof`, Nordwacht → `m-nordwacht`, Steinbach wie gezeigt) |
-| Echte Codes ohne Kennung, 1 Betrieb, Stelle 0 | 4 (Stelle laut E-8 nicht erhoben) | **nicht** abgewiesen; bei der nächsten Anmeldung wird die Kennung ergänzt (wie bisher) | – |
+| Echte Codes ohne Kennung, 1 Betrieb, Stelle 0 | 4 (Stelle laut E-8 nicht erhoben) | **nicht** abgewiesen; bei der nächsten Anmeldung wird die Kennung ergänzt (wie bisher). Bis dahin weist S4 Änderungen der Betriebsliste dieses Raums ab | – |
 | Echte Codes ohne Kennung, 1 Betrieb, Stelle ≠ 0 | unbekannt, vermutlich 0 | abgewiesen (vorher Rückfall auf `mandanten[0]`) | `/einrichten/bindung` mit `abweichend: true` |
 | Echte Codes ohne Kennung in Räumen mit mehreren Betrieben | laut E-8: 0 | abgewiesen | `/einrichten/bindung` |
 
@@ -94,6 +96,19 @@ ohne Kennung. Alle müssen `betrieb: 0` zeigen und der Raum genau einen Betrieb 
   laufenden Sitzungen. Reaktivierung über `/einrichten/bindung` (S5), ohne Widerrufbuch und vollständig reversibel.
 - Hinweis: `laeuftAb` an einem Demozugang wirkte bisher nicht auf `/api/demo` (nur auf `/anmelden`). Mit W225 wirkt es
   auf beiden Wegen, ist aber eine Datenänderung und nicht empfohlen.
+
+## Restrisiken und offene Punkte
+
+- Kontositzungen von Mitarbeitenden und Betriebsrat tragen bewusst keine Kennung (`kennungZulaessig`). Sie werden bei
+  jeder Anfrage gegen die Mitgliedschaft geprüft (Position = Kennung) und sind damit fail-closed. Zwischen dieser
+  Prüfung und einem erneuten Lesen des Bestands innerhalb derselben Anfrage löst `eigenerMandant` für sie weiter über die
+  Position auf. Ein Fenster besteht nur, wenn der Betreiber genau dann umsortiert.
+- Die Umbindung mit `abweichend: true` ist eine starke Verwalterhandlung (Verwalterschlüssel). Sie wird protokolliert
+  (`umgebundenVon` am Zugang). Für echte Kundenzugänge nur nach Rückfrage beim Kunden verwenden.
+- Den Bestand außerhalb der Anwendung zurückzuspielen (restic) ändert die Folge an S4 vorbei. Ungebundene Codes sind
+  dann über S1/S2 trotzdem fail-closed, außer im Fall „ein Betrieb, Stelle 0“.
+- Mehrere Stellen prüfen Position und Kennung noch einzeln, statt `eigenerMandant` zu nutzen (`mandantPruefen`,
+  `betriebsauswahl`, Kontowiederherstellung). Alle sind fail-closed.
 
 ## Teilschritte
 
