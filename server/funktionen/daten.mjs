@@ -5,7 +5,7 @@ import { platzhalterZugang, platzhalterPersonen } from "../lib/zugangsinventur.m
 import { abschlussPersonFehlt, ABSCHLUSS_PERSON_FEHLT, ABSCHLUSS_PERSON_TEXT } from "../lib/platzhalter.mjs";
 import { aktivePerson as aktivePersonF1 } from "../lib/personengueltig.mjs";
 import { gemeinsameZugaenge } from "../lib/b3-assistent.mjs";
-import { brZugangsInventur, brEinheitWert, brZielFinden, brKontoEinheit, brEinheitSetzen, brVorbereitungSetzen, BR_EINHEIT_UNGUELTIG } from "../lib/br-einheit.mjs";
+import { brZugangsInventur, brEinheitWert, brZielFinden, brKontoEinheit, brEinheitSetzen, brVorbereitungSetzen, brKontenGebunden, BR_EINHEIT_UNGUELTIG } from "../lib/br-einheit.mjs";
 import { vertretungInventur, brVorbereiteteEinheit } from "../lib/br-inventur.mjs";
 import { aufgabenOhnePlatzhalter } from "../lib/plan-vorlaeufig.mjs";
 /** Prüfmenge „jede Person“: findet heraus, ob eine Übermittlung überhaupt neue Bestätigungsaufgaben angelegt hat. */
@@ -775,9 +775,9 @@ async function behandeln(req, context, ctx) {
       const kontenG = await alleKonten(store);
       /* W198 (F32, Inventur-Hilfe): nur mit CENTRIC_BR_GELTUNG_SERVER die Betriebsratscodes ohne Person mit ihrer Einräumung. */
       return antwort({ ok: true, ...gemeinsameZugaenge(kontenG, sB.bestand, ortG, Date.now()),
-        ...(brGeltungServerAn() ? { brGeltung: brZugangsInventur(kontenG, sB.bestand, ortG, Date.now()) } : {}),
+        ...(brGeltungServerAn() ? { brGeltung: brZugangsInventur(brKontenGebunden(kontenG, gelesenG.bestand), sB.bestand, ortG, Date.now()) } : {}),
         /* W213 (N-04): Inventur der Geltungsbereiche mit Vorher-/Nachher-Vergleich, nur mit dem Vorbereitungsschalter; lesend. */
-        ...(brZustaendigkeitVorbereitungAn() ? { vertretung: vertretungInventur(kontenG, sB.bestand, ortG, Date.now()) } : {}) });
+        ...(brZustaendigkeitVorbereitungAn() ? { vertretung: vertretungInventur(brKontenGebunden(kontenG, gelesenG.bestand), sB.bestand, ortG, Date.now()) } : {}) });
     }
 
     /* ------ W213 (N-04 b): Die Kundenleitung legt die Zuständigkeit eines Betriebsratszugangs ohne Person VOR der Aktivierung fest ------
@@ -808,7 +808,7 @@ async function behandeln(req, context, ctx) {
       if (!ortZ) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
       const neuZ = wertZ === null ? null : brEinheitWert(wertZ, ortZ.betrieb);
       if (wertZ !== null && neuZ === null) return antwort({ fehler: "Bitte eine Einheit des Betriebs oder „Alle Einheiten“ wählen.", code: BR_EINHEIT_UNGUELTIG }, 400);
-      const zielZ = brZielFinden(await alleKonten(store), sZ.bestand, ortZ, kurzZ, Date.now());
+      const zielZ = brZielFinden(brKontenGebunden(await alleKonten(store), gelesenZ.bestand), sZ.bestand, ortZ, kurzZ, Date.now());
       if (!zielZ) return antwort({ fehler: "Kein Betriebsratszugang ohne Person mit dieser Kennung im eigenen Betrieb." }, 404);
       /** @type {any} */ let vorherZ = brVorbereiteteEinheit(zielZ.konto);
       let gueltigZ = false;
@@ -860,7 +860,7 @@ async function behandeln(req, context, ctx) {
         await protokoll("zugaenge", kE, "abgewiesen", "Geltungsbereich Betriebsrat-Zugang bei aktiver Pause");
         return antwort({ fehler: "Solange die Intelligence-Funktionen pausiert sind, lassen sich Betriebsrat-Zugänge nicht umstellen." }, 403);
       }
-      const zielE = brZielFinden(await alleKonten(store), sE.bestand, ortE, kurzE, Date.now());
+      const zielE = brZielFinden(brKontenGebunden(await alleKonten(store), gelesenE.bestand), sE.bestand, ortE, kurzE, Date.now());
       if (!zielE) return antwort({ fehler: "Kein Betriebsratszugang ohne Person mit dieser Kennung im eigenen Betrieb." }, 404);
       /** @type {any} */ let vorherE = brKontoEinheit(zielE.konto);
       let gueltigE = false;

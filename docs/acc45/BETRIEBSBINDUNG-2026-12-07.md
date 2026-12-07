@@ -245,3 +245,10 @@ Betreiber (Termius, Sitzungsprotokoll aus):
 
 Bei `ABBRUCH`: die Zeile melden. Neustart ist jederzeit möglich; schon Gebundenes bleibt, geändert wird nur Fehlendes.
 Die Kontrolle braucht `CENTRIC_DEMO=true`. Eine falsche Bindung ändert das Skript nicht (der Server bindet nur Ungebundenes).
+
+## Übernahme nach acc45 (neuere Wege)
+
+Die Betriebsrat-Wege aus W198/W213 (`zugang-br-einheit`, `zugang-br-zustaendigkeit`, BR-Inventuren) ordneten Zugänge ohne
+Kennung allein über die Stelle zu. Sie zählen solche Zugänge nur noch, wenn `codeBindung` sie eindeutig zuordnet
+(`brKontenGebunden`). Unverändert wie im Hotfix: `zugaenge-gemeinsam` (Liste `codes`) und `zugang-sperren` vergleichen bei
+Zugängen ohne Kennung weiter die Stelle (nur Ansicht gekürzter Kennungen und Sperren, kein Datenzugang).
