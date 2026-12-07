@@ -32,6 +32,7 @@ import { bereitschaftHoechstBefunde } from "../server/lib/modul-bereitschaftsdie
 import { pruefeRegel } from "../server/lib/regelbaukasten.mjs";
 import { branchenbestand, schreibeAls } from "./hilfen/branchenbetrieb.mjs";
 import { BranchenModule } from "../src/module/kern.jsx";
+import { pruefen } from "../src/lib/fachlogik.js";
 
 const lies = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
 const TV = Object.freeze({ art: "tarifvertrag", bezeichnung: "TV-Ä Testfassung", fundstelle: "§ 7 Abs. 1", gueltigVon: "2026-01-01", gueltigBis: "2027-12-31" });
@@ -285,5 +286,48 @@ describe("6 Oberfläche: Einstellungsmaske je Grenze", () => {
     const t = html(geteilt(12, TV), (r) => r !== "org.edit");
     expect(t).not.toContain("Art der Grundlage");
     expect(t).toMatch(/betriebliche Grenze nach Tarifvertrag/);
+  });
+});
+
+/* W251: Höchstspanne in „Prüfung“ (pruefen); Höchstarbeitszeit Bereitschaft ist nicht angeschlossen und sagt das. */
+describe("W251 Höchstspanne in der Planprüfung", () => {
+  const SO = "2026-11-08";
+  const betrieb = (einstellung, tage = [MO, "2026-11-04"]) => {
+    const m = mitGeteilt(einstellung);
+    const p = { ...m.personen[0], status: "aktiv", qualifikationen: [] };
+    return { ...m, personen: [p], abwesenheiten: [], abweichungen: Object.fromEntries(tage.map((t) => [`${p.id}|${t}`, "G"])) };
+  };
+  const spanne = (m) => pruefen(m, MO, SO).filter((b) => String(b.titel).startsWith("Höchstspanne"));
+
+  it("Überschreitung: je Tag ein Hinweis mit Grundlage, keine Sperre", () => {
+    const b = spanne(betrieb(geteilt(12, TV)));
+    expect(b.map((x) => x.datum).sort()).toEqual([MO, "2026-11-04"]);
+    for (const x of b) {
+      expect(x).toMatchObject({ art: "geteilt", schwere: "info" });
+      expect(x.titel).toContain("überschritten");
+      expect(x.text).toContain("betriebliche Grenze nach Tarifvertrag");
+    }
+  });
+  it("eingehalten oder ohne Grenze: nichts", () => {
+    expect(spanne(betrieb(geteilt(13, TV)))).toEqual([]);
+    expect(spanne(betrieb({ an: true }))).toEqual([]);
+  });
+  it("nicht wirksamer Wert: genau ein „nicht geprüft“ je Person und Zeitraum", () => {
+    const b = spanne(betrieb(geteilt(12)));
+    expect(b).toHaveLength(1);
+    expect(b[0].titel).toContain("nicht geprüft");
+  });
+  it("Modul aus oder Paket nicht gebucht: keine Spannenprüfung", () => {
+    expect(spanne(betrieb({ ...geteilt(12, TV), an: false }))).toEqual([]);
+    expect(spanne({ ...betrieb(geteilt(12, TV)), pakete: [] })).toEqual([]);
+  });
+  it("Bereitschaft: die Maske sagt „noch nicht geprüft“, die Höchstspanne nicht", () => {
+    const html = (id) => {
+      const m = branchenbestand({ pakete: ["klinik"], branchenmodule: { [id]: { an: true } } }).mandanten[0];
+      return renderToStaticMarkup(h(BranchenModule, { sitz: { mandant: m, person: m.personen[0], rolle: "leitung" },
+        akt: new Proxy({}, { get: () => () => undefined }), darf: () => true }));
+    };
+    expect(html("bereitschaftsdienst")).toContain("Wird erfasst, aber noch nicht geprüft");
+    expect(html("geteilterdienst")).not.toContain("Wird erfasst, aber noch nicht geprüft");
   });
 });

@@ -135,6 +135,32 @@ function absFenster(da, tag) {
 const addTage = (tag, n) => new Date(new Date(`${tag}T12:00:00Z`).getTime() + n * 86400000).toISOString().slice(0, 10);
 
 /**
+ * Höchstspanne (T2 b) eines geteilten Dienstes am Tag: nur bei wirkendem Modul und gültigem zweitem Abschnitt, gegen die
+ * wirksame betriebliche Grenze (E-3: Grundlage Pflicht, nie über 13 h, nur im Gültigkeitszeitraum). Ein eingetragener, aber
+ * nicht wirksamer Wert wird nicht geprüft — das sagt ein offener Hinweis. Gemeinsam für Einteilung und Planprüfung (W251).
+ * @param {any} m
+ * @param {any} da
+ * @param {string} d
+ * @param {{ auswerten: (r: any, k: any) => any, module?: readonly any[] }} o
+ * @returns {any} Befund oder null
+ */
+export function geteiltSpanneBefund(m, da, d, { auswerten, module = BRANCHENMODULE }) {
+  if (!da || !modulAktiv(m, "geteilterdienst", module) || !istGeteilt(da) || pruefeGeteiltenDienst(da)) return null;
+  const stand = betrieblicheGrenzeStand(m, "geteilterdienst", "hoechstSpanneStunden", d, module);
+  if (stand.zustand !== "wirksam") {
+    const text = grenzeNichtWirksamText(stand, d);
+    return text ? alsEinteilungsBefund(regelNach("GETEILT-SPANNE-01"), { zustand: "offen", text }) : null;
+  }
+  const grenze = /** @type {number} */ (stand.wert);
+  const r = { ...regelNach("GETEILT-SPANNE-01"), parameter: { groesse: "Spanne in Stunden", hoechstens: grenze } };
+  const z = geteilteZeiten(da);
+  const erg = auswerten(r, { wert: z.spanneH, datum: d });
+  const b = erg.status === "verletzt" ? alsEinteilungsBefund(r, { ...erg,
+    text: `Spanne ${n1(z.spanneH)} h von Beginn des ersten bis Ende des zweiten Abschnitts, ${grenzeText(stand.grundlage)}: ${n1(grenze)} h` }) : null;
+  return b ? { ...b, quelle: grenzeText(stand.grundlage) } : null;
+}
+
+/**
  * Befunde zu einem geteilten Dienst (und zur Ruhezeit zu einem geteilten
  * Nachbardienst). Inaktives Modul → keine Befunde.
  * @param {any} m Betrieb
@@ -170,24 +196,8 @@ export function geteilterdienstBefunde(m, da, d, { person, dienstAm, auswerten, 
     if (b) aus.push(b);
   }
 
-  /* Höchstspanne (T2 b): nur mit wirksamer betrieblicher Grenze (E-3: Grundlage Pflicht, nie über 13 h, nur im
-     Gültigkeitszeitraum). Ein eingetragener, aber nicht wirksamer Wert wird nicht geprüft — das sagt ein offener Hinweis. */
-  if (eigenGeteilt) {
-    const stand = betrieblicheGrenzeStand(m, "geteilterdienst", "hoechstSpanneStunden", d, module);
-    if (stand.zustand === "wirksam") {
-      const grenze = /** @type {number} */ (stand.wert);
-      const r = { ...regelNach("GETEILT-SPANNE-01"), parameter: { groesse: "Spanne in Stunden", hoechstens: grenze } };
-      const z = geteilteZeiten(da);
-      const erg = auswerten(r, { wert: z.spanneH, datum: d });
-      const b = erg.status === "verletzt" ? alsEinteilungsBefund(r, { ...erg,
-        text: `Spanne ${n1(z.spanneH)} h von Beginn des ersten bis Ende des zweiten Abschnitts, ${grenzeText(stand.grundlage)}: ${n1(grenze)} h` }) : null;
-      if (b) aus.push({ ...b, quelle: grenzeText(stand.grundlage) });
-    } else {
-      const text = grenzeNichtWirksamText(stand, d);
-      const b = text ? alsEinteilungsBefund(regelNach("GETEILT-SPANNE-01"), { zustand: "offen", text }) : null;
-      if (b) aus.push(b);
-    }
-  }
+  const spanne = geteiltSpanneBefund(m, da, d, { auswerten, module });
+  if (spanne) aus.push(spanne);
 
   /* Ruhezeit (T1 a): ab Ende des zweiten Abschnitts, die Lücke zählt nicht. */
   if (typeof dienstAm === "function" && !rufbereitschaft(da) && (eigenGeteilt || dienstarten.some(istGeteilt))) {

@@ -205,6 +205,7 @@ export function GrenzeEinstellung({ m, mod, k, schema, e, liste, darfAendern, se
         {stand.zustand === "ausserhalb" && `${zahlText(stand.wert)} h · ${grenzeText(stand.grundlage)}, ${grundlageGueltigText(stand.grundlage)} — gilt heute nicht, nicht geprüft.`}
         {(stand.zustand === "ohneGrundlage" || stand.zustand === "ueberGesetz") && grenzeNichtWirksamText(stand, heuteTag())}
       </p>
+      {gs.nichtGeprueft && <p style={{ margin: 0 }}><strong>Wird erfasst, aber noch nicht geprüft:</strong> CENTRIC meldet eine Überschreitung derzeit nirgends.</p>}
       <p style={{ margin: 0 }}>Ohne Grundlage gilt keine betriebliche Grenze. Das gesetzliche Schutzniveau darf nicht unterschritten werden: {gs.gesetzText}.
         Die gesetzlichen Prüfungen der Arbeitszeit bleiben unverändert.</p>
       {darfAendern && (
