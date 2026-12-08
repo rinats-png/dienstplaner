@@ -1,7 +1,8 @@
 #!/bin/bash
 # =====================================================================
 #  installieren-variante-b.sh — GEPARKT (E8). Früher tor/installieren.sh; die Installation des Ausführer-Modus ist
-#  tor/installieren.sh. „ausfuehren“ verweigert dieses Skript fest (Rückgabe 2); trocken und Rückbau bleiben für die Tests.
+#  tor/installieren.sh. „ausfuehren“ und „rueckbau“ verweigert dieses Skript fest (Rückgabe 2); die Trockenläufe bleiben für
+#  die Tests.
 #  ENTWURF der Installation des Freigabetors (E-DEPLOY-1 Scheibe 3). NICHT ausgeführt.
 #  NICHT AUSFÜHREN: Dieser Entwurf richtet die geparkte Variante B ein (sudo-Regel, root-eigenes Betriebsverzeichnis),
 #  nicht den Ausführer-Modus aus E-DEPLOY-1a. Der Umbau steht aus (docs/acc45/E-DEPLOY-1a-STAND-2026-12-08.md).
@@ -49,8 +50,12 @@ while (($#)); do
   esac
 done
 case "$MODUS" in trocken | ausfuehren | rueckbau-trocken | rueckbau) ;; *) echo "Aufruf: $0 trocken|ausfuehren|rueckbau-trocken|rueckbau …" >&2; exit 2 ;; esac
-if [[ "$MODUS" == ausfuehren || "$MODUS" == rueckbau ]] && ((EUID != 0)); then echo "nur als root" >&2; exit 2; fi
-if [[ "$MODUS" == ausfuehren ]]; then echo "Variante B ist geparkt (E8): nicht ausführen" >&2; exit 2; fi
+# N-5: Auch kein Rückbau. Diese Variante teilt Journal und Zielorte mit tor/installieren.sh und räumte dessen
+# Installation halb ab (die Zugänge des Tors blieben stehen).
+if [[ "$MODUS" == ausfuehren || "$MODUS" == rueckbau ]]; then
+  echo "Variante B ist geparkt (E8): $MODUS wird nicht ausgeführt; Rückbau des Tors: tor/installieren.sh rueckbau" >&2
+  exit 2
+fi
 
 MAENGEL=0
 mangel() { echo "PRUEFUNG NICHT BESTANDEN: $*"; MAENGEL=$((MAENGEL + 1)); }

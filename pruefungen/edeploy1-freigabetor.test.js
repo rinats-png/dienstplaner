@@ -1081,10 +1081,15 @@ describe.skipIf(!LINUX)("Scheibe 3, Punkt 5: Installationsentwurf nur trocken; R
     schreibe(f, `sk-ssh-ed25519@openssh.com ${blob.toString("base64")} test\n`);
     return f;
   };
-  it("ausfuehren und rueckbau verweigern ohne root", () => {
-    if (UID === 0) return;
-    expect(inst("ausfuehren", "--agent", "x").code).toBe(2);
-    expect(inst("rueckbau").code).toBe(2);
+  it("N-5: ausfuehren und rueckbau sind fest verweigert, unabhängig vom Konto", () => {
+    for (const a of [["ausfuehren", "--agent", "x"], ["rueckbau"]]) {
+      const r = inst(...a);
+      expect(r.code).toBe(2);
+      expect(r.aus).toContain("Variante B ist geparkt");
+    }
+    // Die Verweigerung hängt an keiner uid-Prüfung (auch root kommt nicht an rueckbau_jetzt).
+    const text = lies(path.join(QUELLE_TOR, "installieren-variante-b.sh"));
+    expect(text).toMatch(/^if \[\[ "\$MODUS" == ausfuehren \|\| "\$MODUS" == rueckbau \]\]; then\n[^\n]*geparkt[^\n]*\n  exit 2\nfi$/m);
   });
   it("trocken: Agent = Betreiber ⇒ Abbruch 3, nichts verändert", () => {
     const r = inst("trocken", "--agent", ich, "--betreiber", ich, "--verz", path.join(t, "app"), "--schluessel", skPub());

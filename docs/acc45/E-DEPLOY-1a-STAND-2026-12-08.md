@@ -2,7 +2,7 @@
 
 Vorbereitet und lokal mit Attrappen geprüft; **nicht installiert**, Workflows nicht auf `main`.
 `tor/installieren.sh` ist jetzt die Installation des Ausführer-Modus (AP6); die geparkte Variante B liegt als
-`tor/installieren-variante-b.sh` und verweigert `ausfuehren`. Vor jeder Ausführung: Erprobung (AP7) und
+`tor/installieren-variante-b.sh` und verweigert `ausfuehren` und `rueckbau`. Vor jeder Ausführung: Erprobung (AP7) und
 unabhängiges Review (AP8).
 
 ## Bausteine
