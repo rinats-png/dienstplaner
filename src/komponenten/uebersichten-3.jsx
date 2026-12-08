@@ -182,7 +182,7 @@ export function PlanWoche({ m, woche, heuteD, blaettern, waehle, fest }) {
             <span className="datum"><small>{DOW[dow(x.datum)]}</small><b>{Number(x.datum.slice(8))}</b></span>
             {da ? (<>
               <span className="uv-pw-dienst" style={{ "--f": da.farbe, color: lesbar(da.farbe) }}>{da.name}</span>
-              <span className="uv-leise">{da.start}–{da.ende}</span>
+              <span className="uv-leise">{da.start}–{da.ende}{da.ort ? ` · ${da.ort}` : ""}</span>
             </>) : <span className="uv-leise">{x.abwesenheit ? abwArt(x.abwesenheit.art).label
               : x.t && x.t.quelle === "entwurf" ? "noch nicht veröffentlicht" : "frei"}</span>}
             {da && fest(x.datum) && <span className="uv-pill still">{FEST_EINGEPLANT_TEXT}</span>}

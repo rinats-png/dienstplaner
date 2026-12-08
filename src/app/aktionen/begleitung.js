@@ -51,12 +51,13 @@ export function aktionenBegleitung(k) {
       einfuehrungFertig: () => mUpd((m) => ({ ...m, personen: m.personen.map((p) =>
         p.id === sitz.person.id ? { ...p, einfuehrung: { erledigt: true, schritt: 0 } } : p) }), null),
       oeffneAntrag: (d) => setAntragVon({ von: d || heute(), bis: d || heute() }),
-      tauschAusPlan: (d) => mUpd((m) => {
+      tauschAusPlan: (d) => ((sitz.mandant.anfragen || []).some((x) => x.personId === sitz.person.id && x.typ === "tausch"
+        && x.status === "offen" && x.von === d) ? melde("Für diesen Tag liegt dein Tauschgesuch bereits offen vor.") : mUpd((m) => {
         const jetzt = new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" });
         melde("Tauschgesuch eingestellt. Alle im Betrieb sehen es.");
         return { ...m, anfragen: [{ id: uid("r"), personId: sitz.person.id, typ: "tausch", status: "offen",
           partnerId: null, interessenten: [], von: d, bis: d, text: "", erstellt: jetzt }, ...m.anfragen] };
-      }, "Tauschgesuch eingestellt"),
+      }, "Tauschgesuch eingestellt")),
       oeffneKommando: () => setKmd(true),
       oeffneWunsch: (pid) => setWunschDlg(pid || sitz.person.id),
       oeffneNotizen: (k, t2) => setNotizDlg({ k, t: t2 }),
