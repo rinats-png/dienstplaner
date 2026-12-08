@@ -605,7 +605,10 @@ server.requestTimeout = 60_000;
 server.headersTimeout = 20_000;
 server.keepAliveTimeout = 65_000;
 
-server.listen(PORT, "0.0.0.0", () => {
+/* W247: Die Vorgabe bleibt 0.0.0.0 (Containerbetrieb hinter dem Proxy). Alle lokalen Prüfwege setzen 127.0.0.1
+   (pruefungen/w247-pruef-isolation.test.js). */
+const LAUSCHADRESSE = process.env.CENTRIC_LAUSCHADRESSE || "0.0.0.0";
+server.listen(PORT, LAUSCHADRESSE, () => {
   console.log(`CENTRIC läuft auf Port ${PORT}, Daten: ${process.env.CENTRIC_DATEN || "/data"}`);
 });
 

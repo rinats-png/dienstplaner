@@ -21,7 +21,8 @@
 
    W248: Bei den Personen, die dieser Weg selbst anonymisiert, entfallen auch die früheren Personalnummern. Das
    Speichern der Leitung und der Kundenrolle (W248b, speicherwegAnonym) entfernt sie nur bei Personen, die schon am
-   gespeicherten Stand nach Frist fällig sind und im neuen Stand anonym und ohne Nummer sind.
+   gespeicherten Stand nach Frist fällig sind und im neuen Stand anonym und ohne Nummer sind — nicht, solange die
+   Löschsperre F23 im abgeschlossenen Monat ihre Anonymisierung zurückhält (imAbschlussGesperrt).
 
    Zusätzlich, nur strenger:
    - Schalter: nur mit CENTRIC_TEILSPEICHERUNG=true (sonst 404, wie der
@@ -47,7 +48,9 @@
    ========================================================================== */
 
 import { createHash, randomBytes } from "node:crypto";
-import { vorschau, raeumen, berichtstext, aufbewahrungFehler, faelligePersonen as zurAnonymisierungFaellig } from "./aufbewahrung.mjs";
+import { vorschau, raeumen, berichtstext, aufbewahrungFehler, anonymisiere, faelligePersonen as zurAnonymisierungFaellig } from "./aufbewahrung.mjs";
+import { abgeschlosseneMonate } from "./monatsabschluss.mjs";
+import { IST_EINGEFROREN } from "./isteinfrieren.mjs";
 import { darf, rolleBekannt, schreibumfang, SCHREIBEN_VOLL } from "./rechte.mjs";
 import { faelligePersonen } from "./austritt.mjs";
 import { loeschlaufSperre, loeschlaufTeilplan } from "./loeschlauf-sperre.mjs";
@@ -80,8 +83,29 @@ export function speicherwegAnonym(gespeichert, s, heute) {
   if (!s || s.nurSicherung || (s.rolle !== "leitung" && s.rolle !== "kunde")) return null;
   if (!gespeichert || !Array.isArray(gespeichert.personen) || aufbewahrungFehler(gespeichert.aufbewahrung)) return null;
   /* Nur die Personen: Dieser Weg läuft bei jedem Speichern, die volle vorschau() hielte dafür die Ereignisschleife auf. */
-  const faellig = zurAnonymisierungFaellig(gespeichert, heute);
+  const faellig = zurAnonymisierungFaellig(gespeichert, heute).filter((p) => !imAbschlussGesperrt(gespeichert, p));
   return faellig.length ? { mandantId: gespeichert.id, personen: new Set(faellig.map((p) => String(p.id))) } : null;
+}
+
+/**
+ * F23 (b/c): Die Löschsperre im abgeschlossenen Monat. Stehen die Personalangaben `nm` der Person im eingefrorenen Ist
+ * eines abgeschlossenen Monats und änderte die Anonymisierung sie, weist die Schreibkette den Löschlauf ab
+ * (MONAT_ABGESCHLOSSEN, alles oder nichts) bzw. hält die Teilausführung die Kategorie `stamm` zurück
+ * (loeschlauf-sperre.mjs, loeschlaufTeilplan). Dann entfernt auch der Speicherweg nichts unwiderruflich; die Liste bleibt
+ * bis zu einem Lauf, der die Person tatsächlich anonymisiert. Nur Nachschlagen am Monatsschlüssel „Person|JJJJ-MM“
+ * (dort steht `nm`, isteinfrieren.mjs), kein Durchlauf über die Plandaten. Im Zweifel gesperrt (sichere Richtung): Ein
+ * Eintrag jenseits der Plandatenfrist, den der Lauf ganz löschte, sperrt hier mit.
+ * @param {any} m  eigener Betrieb, gespeicherter Stand  @param {any} p  fällige Person
+ */
+function imAbschlussGesperrt(m, p) {
+  const ist = m[IST_EINGEFROREN];
+  if (!ist || typeof ist !== "object" || Array.isArray(ist)) return false;
+  const a = anonymisiere(p);
+  const anonymNm = stabil([a.personalnummer || a.id, a.nachname ?? null, a.vorname ?? null]);
+  return abgeschlosseneMonate(m).some((monat) => {
+    const e = ist[`${p.id}|${monat}`];
+    return !!e && typeof e === "object" && Array.isArray(e.nm) && stabil(e.nm) !== anonymNm;
+  });
 }
 
 /**

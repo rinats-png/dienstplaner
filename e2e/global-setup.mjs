@@ -82,7 +82,7 @@ export default async function globalSetup(config) {
     const admin = extern || "e2e-admin-" + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
     if (!extern) srv = spawn(process.execPath, ["--import", pathToFileURL(path.join(WURZEL, "e2e", "uhr-vorlauf.mjs")).href, "server.mjs"],
       { cwd: WURZEL, stdio: "ignore",
-      env: { ...process.env, [UHR_VERSATZ_VAR]: String(versatz), PORT: String(PORT), CENTRIC_STATIK: dist, CENTRIC_DATEN: daten, CENTRIC_ABLAGE: "dateien", CENTRIC_ADMIN: admin,
+      env: { ...process.env, [UHR_VERSATZ_VAR]: String(versatz), CENTRIC_LAUSCHADRESSE: "127.0.0.1", PORT: String(PORT), CENTRIC_STATIK: dist, CENTRIC_DATEN: daten, CENTRIC_ABLAGE: "dateien", CENTRIC_ADMIN: admin,
         CENTRIC_PFEFFER: "e2e-pfeffer-" + Math.random().toString(36).slice(2), CENTRIC_VERTRAUTE_PROXYS: "127.0.0.1,::1",
         NODE_ENV: "development", CENTRIC_DEMO: "true", CENTRIC_SELBSTSTART: "true",
         /* Dateiimport (e2e/import-datei.spec.mjs): Server-Schalter nur an diesem Wegwerfserver an; in der Produktion setzt ihn allein der Betreiber. */

@@ -46,7 +46,7 @@ export function dunkelUmgebung(env = process.env) {
 export function dunkelServerUmgebung({ daten, dist, admin, pfeffer, versatz, basis = process.env }) {
   const env = {};
   for (const k of ["PATH", "Path", "SystemRoot", "TEMP", "TMP", "TMPDIR", "HOME", "USERPROFILE", "LANG", "TZ"]) if (basis[k] !== undefined) env[k] = basis[k];
-  return { ...env, PORT: String(DUNKEL_PORT), CENTRIC_STATIK: dist, CENTRIC_DATEN: daten, CENTRIC_ZUSTAND: `${daten}-zustand`, CENTRIC_ABLAGE: "dateien",
+  return { ...env, CENTRIC_LAUSCHADRESSE: "127.0.0.1", PORT: String(DUNKEL_PORT), CENTRIC_STATIK: dist, CENTRIC_DATEN: daten, CENTRIC_ZUSTAND: `${daten}-zustand`, CENTRIC_ABLAGE: "dateien",
     CENTRIC_ADMIN: admin, CENTRIC_PFEFFER: pfeffer, CENTRIC_VERTRAUTE_PROXYS: "127.0.0.1,::1", NODE_ENV: "development", CENTRIC_AUFRAEUMEN: "aus",
     CENTRIC_ZUSTELL_TAKT: "aus", CENTRIC_UEBERWACHUNG: "aus", [UHR_VERSATZ_VAR]: String(versatz), ...DUNKEL_SCHALTER };
 }

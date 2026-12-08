@@ -729,12 +729,17 @@ describe("W248 Frühere Personalnummern beim Löschlauf", () => {
     for (const m of [{ id: "m1", personen: [] }, { id: "m1", personen: [{ id: "x" }] }])
       expect(L.speicherwegAnonym(m, { rolle: "leitung" }, HEUTE)).toBe(null);
     for (const m of [null, { id: "m1" }]) expect(L.speicherwegAnonym(m, { rolle: "leitung" }, HEUTE)).toBe(null);
-    /* Gelesen werden nur Kennung, Personen und Fristen — kein Feld, dessen Umfang mit den Plandaten wächst. */
+    /* Gelesen werden nur Kennung, Personen, Fristen und (F23) Abschlussmonate; das eingefrorene Ist nur je Schlüssel
+       „Person|Monat“ nachgeschlagen, nie durchlaufen — kein Durchlauf über ein Feld, das mit den Plandaten wächst. */
     const gelesen = new Set();
-    const spaeher = new Proxy({ id: "m1", personen, abweichungen: {}, erfassung: {}, einstempeln: {} },
-      { get: (z, k) => { gelesen.add(k); return z[k]; }, has: (z, k) => { gelesen.add(k); return k in z; } });
+    const durchlaufen = [];
+    const ist = new Proxy({}, { ownKeys: (z) => { durchlaufen.push("istEingefroren"); return Reflect.ownKeys(z); } });
+    const spaeher = new Proxy({ id: "m1", personen, abweichungen: {}, erfassung: {}, einstempeln: {}, istEingefroren: ist,
+      monatsabschluss: { "2026-04": { abgeschlossen: true } } },
+    { get: (z, k) => { gelesen.add(k); return z[k]; }, has: (z, k) => { gelesen.add(k); return k in z; } });
     expect(L.speicherwegAnonym(spaeher, { rolle: "leitung" }, HEUTE)).not.toBe(null);
-    expect([...gelesen].sort()).toEqual(["aufbewahrung", "id", "personen"]);
+    expect([...gelesen].sort()).toEqual(["aufbewahrung", "id", "istEingefroren", "monatsabschluss", "personen"]);
+    expect(durchlaufen).toEqual([]);
   });
 
   it("W248b: erst wenn der Austritt gespeichert und fällig ist, entfernt das nächste Speichern die Liste", async () => {
@@ -755,5 +760,56 @@ describe("W248 Frühere Personalnummern beim Löschlauf", () => {
     const [m1, m2] = (await gespeichert(raum)).bestand.mandanten;
     expect(m1.personen.find((p) => p.id === "a1")[FRUEH]).toEqual(["a-1", "a-2"]);
     expect(m2.personen.find((p) => p.id === "a1")).toMatchObject({ personalnummer: "A-2", [FRUEH]: ["a-1"] });
+  });
+
+  /* F23 (b/c): Stehen Personalangaben `nm` einer fälligen Person im eingefrorenen Ist eines abgeschlossenen Monats, hält der
+     Löschlauf ihre Anonymisierung zurück (ohne Schalter: alles oder nichts, MONAT_ABGESCHLOSSEN; mit Teilausführung:
+     Kategorie `stamm`). Der Speicherweg darf dann die früheren Nummern ebenso wenig unwiderruflich entfernen. */
+  const mitNmImAbschluss = (b) => {
+    const m = b.mandanten[0];
+    m.personen = m.personen.map((p) => (p.id === "z1" ? { ...p, personalnummer: "Z-9", [FRUEH]: ["alt-1"] } : p));
+    /* Monatseintrag „Person|JJJJ-MM“ wie isteinfrieren.mjs; der Monat vor 40 Tagen ist abgeschlossen. */
+    m.istEingefroren = { ...m.istEingefroren, [`z1|${tag(-40).slice(0, 7)}`]: { s: 160, ig: 7.5, nm: ["Z-9", "Nz1", "V"] } };
+  };
+
+  it("F23: Sperre im abgeschlossenen Monat — die anderen Wege halten die Liste, der Speicherweg auch", async () => {
+    /* Rechnung: Teilplan sperrt `stamm`, der Speicherweg nennt z1 nicht. */
+    const b = { mandanten: [betrieb("m1", "Haus")] };
+    mitNmImAbschluss(b);
+    const m = G.personenAngleichen(b).mandanten[0];
+    const tp = L.loeschlaufTeilplan(m, HEUTE, { roh: m });
+    expect(tp.gesperrt && [...tp.gesperrt]).toEqual(["stamm"]);
+    const aus = L.speicherwegAnonym(m, { rolle: "leitung" }, HEUTE);
+    expect(aus).toBe(null);                                  // z1 ist die einzige Fällige
+    /* Keine Sperre, z1 bleibt fällig: ohne `nm` im abgeschlossenen Monat, `nm` schon anonym, `nm` nur im offenen Monat. */
+    const k = `z1|${tag(-40).slice(0, 7)}`;
+    const anonymNm = ["z1", A.anonymisiere({ id: "z1" }).nachname, ""];
+    for (const [fall, aendern] of [
+      ["ohne nm", (x) => { x.istEingefroren = { ...x.istEingefroren }; delete x.istEingefroren[k]; }],
+      ["nm anonym", (x) => { x.istEingefroren = { ...x.istEingefroren, [k]: { ...x.istEingefroren[k], nm: anonymNm } }; }],
+      ["Monat offen", (x) => { x.monatsabschluss = { ...x.monatsabschluss, [k.slice(3)]: { ...x.monatsabschluss[k.slice(3)], abgeschlossen: false } }; }],
+    ]) {
+      const x = kopie(m);
+      aendern(x);
+      expect([fall, [...(L.speicherwegAnonym(x, { rolle: "leitung" }, HEUTE)?.personen || [])]]).toEqual([fall, ["z1"]]);
+      if (fall !== "Monat offen") expect([fall, "nichtZuordenbar" in L.loeschlaufTeilplan(x, HEUTE, { roh: x }) ? null : [...L.loeschlaufTeilplan(x, HEUTE, { roh: x }).gesperrt]]).toEqual([fall, []]);
+    }
+
+    /* Löschlauf der Leitung ohne Schalter: alles oder nichts — die Liste bleibt. */
+    let r = await neuerRaum({ aendern: mitNmImAbschluss });
+    const v = await loeschlauf(r.token.LT, { vorschau: true });
+    expect(v.zahlen.gesperrt).toBe(1);
+    expect((await personVon(r.raum, "z1"))[FRUEH]).toEqual(["alt-1"]);
+    /* Speicherweg (Einzelanonymisierung der Leitung und der Kundenrolle, PUT): anonym ja, die Liste bleibt mit der bisherigen Nummer. */
+    for (const wer of ["LT", "KU"]) {
+      r = await neuerRaum({ aendern: mitNmImAbschluss });
+      await speichernMit(r.token[wer], "z1", anonymisieren);
+      const z = await personVon(r.raum, "z1");
+      expect([wer, z.anonym, z[FRUEH]]).toEqual([wer, true, ["alt-1", "z-9"]]);
+    }
+    /* Teilweg ebenso. */
+    r = await neuerRaum({ aendern: mitNmImAbschluss });
+    await teilSpeichern(r.token.LT, "z1", anonymisieren);
+    expect((await personVon(r.raum, "z1"))[FRUEH]).toEqual(["alt-1", "z-9"]);
   });
 });
