@@ -17,6 +17,9 @@
 
 import { describe, it, expect } from "vitest";
 import { betriebWiederherstellen } from "../server/lib/sicherungen.mjs";
+import { personalnummerFristNeu, personalnummerNorm, FRUEHERE_MAX } from "../server/lib/personalnummer.mjs";
+import { anonymisiere, raeumen } from "../server/lib/aufbewahrung.mjs";
+import { loeschbuchNeu, eintragAnhaengen, bestandBereinigen } from "../server/lib/loeschbuch.mjs";
 
 const LT = { rolle: "leitung", person: "l1", betrieb: 0, mandantId: "m-a" };
 const person = (id, rolle, extra = {}) => ({ id, vorname: `V${id}`, nachname: `N${id}`, rolle, bereich: "e1", status: "aktiv",
@@ -111,5 +114,58 @@ describe("weiterhin aus der Sicherung", () => {
     expect([m.ustId, m.notiz, m.name]).toEqual(["DE-NEU", "NEU-INTERN", "Haus alt"]);
     expect(m.personen.find((p) => p.id === "a1").iban).toBe("IBAN-A1-NEU");
     expect(w.bestand.mandanten[1].name).toBe("B");
+  });
+});
+
+/* W248c: Nummern, die zwischen Sicherung und Rücksicherung benutzt wurden, bleiben bekannt (W204, Zweitidentität). */
+describe("frühere Personalnummern bei der Rücksicherung (W248c)", () => {
+  const betrieb = (...personen) => ({ id: "m-a", name: "Haus", einheiten: [{ id: "e1" }], personen, protokoll: [] });
+  const chefin = () => person("l1", "leitung");
+  const a1 = (extra) => person("a1", "mitarbeiter", extra);
+  const zurueck = (jetzt, damalsB, opt = {}) => {
+    const w = betriebWiederherstellen(raum(jetzt), { ...sicherung(), mandant: damalsB }, LT, { marke: "2026-10-01-08-00-00", ...opt });
+    expect(w.verweigert, w.verweigert).toBeFalsy();
+    return w.bestand;
+  };
+  const von = (bestand, id) => bestand.mandanten[0].personen.find((p) => p.id === id);
+  const speichern = (alt, nummer) => personalnummerFristNeu(alt, raum({ ...alt.mandanten[0],
+    personen: alt.mandanten[0].personen.map((p) => (p.id === "a1" ? { ...p, personalnummer: nummer } : p)) }), "2026-10-02T08:00:00Z");
+
+  it("Sicherung, zwei Umnummerierungen, Rücksicherung: beide Zwischennummern stehen in der Liste", () => {
+    const damalsB = betrieb(chefin(), a1({ personalnummer: "100", frueherePersonalnummern: ["50"] }));
+    const jetzt = speichern(speichern(raum(damalsB), "200"), "300").mandanten[0];
+    const p = von(zurueck(jetzt, damalsB), "a1");
+    expect(p.personalnummer).toBe("100");
+    expect(p.frueherePersonalnummern).toEqual(["50", "100", "200", "300"].map(personalnummerNorm));
+  });
+  it("Reihenfolge Sicherung, jetzt, jetzige Nummer; normalisiert; über dem Maximum nicht gekürzt", () => {
+    const viele = Array.from({ length: FRUEHERE_MAX }, (_, i) => `n${i}`);
+    const p = von(zurueck(betrieb(chefin(), a1({ personalnummer: " x-9 ", frueherePersonalnummern: viele })),
+      betrieb(chefin(), a1({ personalnummer: "1", frueherePersonalnummern: ["alt-1"] }))), "a1");
+    expect(p.frueherePersonalnummern).toEqual([...new Set(["alt-1", ...viele, " x-9 "].map(personalnummerNorm))]);
+    expect(p.frueherePersonalnummern.length).toBeGreaterThan(FRUEHERE_MAX);
+  });
+  it("gleiche Nummer ohne Verlauf: keine Liste entsteht", () => {
+    const b = () => betrieb(chefin(), a1({ personalnummer: "100" }));
+    expect("frueherePersonalnummern" in von(zurueck(b(), b()), "a1")).toBe(false);
+  });
+  it("jetzt anonymisiert: unverändert, ohne Liste", () => {
+    const anonym = anonymisiere(a1({ personalnummer: "300", frueherePersonalnummern: ["200"] }));
+    const p = von(zurueck(betrieb(chefin(), anonym),
+      betrieb(chefin(), a1({ personalnummer: "100", frueherePersonalnummern: ["50"] }))), "a1");
+    expect(p).toEqual(anonym);
+    expect([p.personalnummer, p.frueherePersonalnummern]).toEqual(["", undefined]);
+  });
+  const nurSicherung = (extra) => betrieb(chefin(), a1({ personalnummer: "100", frueherePersonalnummern: ["50"], ...extra }));
+  it("nur in der Sicherung und im Löschbuch: der Stand vor der Freigabe bringt keine Nummer zurück", () => {
+    const b = loeschbuchNeu(), pfeffer = "pruef-pfeffer-0123456789-0123456789";
+    eintragAnhaengen(b, { art: "person", raum: "r", mandantId: "m-a", personId: "a1" }, "2026-12-03", pfeffer);
+    const r = bestandBereinigen(b, zurueck(betrieb(chefin()), nurSicherung()), "r", { raeumen, anonymisiere, pfeffer });
+    const p = von(r.bestand, "a1");
+    expect([p.anonym, p.personalnummer, p.frueherePersonalnummern]).toEqual([true, "", undefined]);
+  });
+  it("nur in der Sicherung und nach Frist fällig: der Löschlauf der Rücksicherung bringt keine Nummer zurück", () => {
+    const p = von(zurueck(betrieb(chefin()), nurSicherung({ austritt: "2010-01-31" }), { datenschutz: "an" }), "a1");
+    expect([p.anonym, p.personalnummer, p.frueherePersonalnummern]).toEqual([true, "", undefined]);
   });
 });

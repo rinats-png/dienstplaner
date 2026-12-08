@@ -31,6 +31,7 @@ import { moduldatenBeiWiederherstellung } from "./modulschreibwege.mjs";
 import { RUECKGAENGIG_FELD } from "./planer-rueckgaengig.mjs";
 import { lohnfreigabeAusGespeichert } from "./lohnfreigabe-person.mjs";
 import { lohnartenEditorAn } from "./schalter.mjs";
+import { FRUEHERE_NUMMERN, fruehereNummern, personalnummerNorm } from "./personalnummer.mjs";
 /* W86 (Opus-Befund 2): Nachträge nach Art. 16 nur zu Datensätzen, die es nach dem Wiederherstellen gibt. */
 import { berichtigungenBereinigen } from "./modul-berichtigung.mjs";
 
@@ -334,6 +335,14 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
         if (f in heute2) rein[f] = heute2[f];
         else delete rein[f];
       }
+      /* W248c: Seit der Sicherung benutzte Nummern gehen nicht verloren (fail-closed, W204) — Vereinigung aus der Liste der
+         Sicherung, der jetzigen Liste und der jetzigen Nummer, falls sie von der zurückgespielten abweicht. Nie gekürzt
+         (über FRUEHERE_MAX ist ohnehin jede weitere Änderung gesperrt). Anonymisierte kommen oben schon unverändert zurück. */
+      const liste = new Set([...fruehereNummern(p), ...fruehereNummern(heute2)]);
+      const nJetzt = personalnummerNorm(heute2.personalnummer);
+      if (nJetzt && nJetzt !== personalnummerNorm(rein.personalnummer)) liste.add(nJetzt);
+      if (liste.size) rein[FRUEHERE_NUMMERN] = [...liste];
+      else delete rein[FRUEHERE_NUMMERN];
     }
     return rein;
   });
