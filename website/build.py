@@ -340,10 +340,12 @@ def testbetrieb_satz():
     tt, tk = zahl(t.get("tage")), zahl(t.get("kosten"))
     if tt is None or tk is None:
         return "Einen Testzugang fragen Sie über das Kontaktformular an."
+    # Betreiber 08.12.2026 (RECHT-1): Testbetriebe nur mit erfundenen Daten.
     return (f"Der Testbetrieb: {tt:g} Tage, {euro(tk)}"
             + (", ohne Zahlungsdaten" if t.get("zahlungsdaten") is False else "")
             + (", endet ohne automatische Verlängerung" if t.get("automatischeVerlaengerung") is False else "")
-            + (f" ({kennzeichnung(t)})." if kennzeichnung(t) else "."))
+            + (f" ({kennzeichnung(t)})." if kennzeichnung(t) else ".")
+            + " Bitte nur mit erfundenen Daten nutzen.")
 
 
 def mehrzahl(n, eins, viele):
@@ -1693,7 +1695,7 @@ seiten["faq.html"] = dict(
     ("Können wir unsere Personalliste übernehmen?",
      "Personenlisten lassen sich als CSV-Datei mit Vorschau einlesen. Einzelne Personen "
      "werden in der Anwendung angelegt, mit Wochenstunden, Einheit, Qualifikationen und "
-     "Zugangsart."),
+     "Zugangsart. Echte Personallisten bitte erst nach Abschluss der Vereinbarungen einlesen."),
     ("Müssen wir unser Rotationsmodell ändern?",
      "In der Regel nicht. CENTRIC bringt Vorlagen für gängige Drei-, Vier- und "
      "Fünfgruppenmodelle sowie Vollkonti-Vorlagen mit; eigene Zyklen sind bis zu sechs "
