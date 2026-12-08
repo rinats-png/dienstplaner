@@ -1,5 +1,7 @@
 <!-- Wortgetreue Fassung des Betreiberauftrags vom 3. Dezember 2026 (im Gespräch erteilt). Nicht verdichten, nicht zusammenfassen. -->
 
+> Hinweis (08.12.2026): Berichtstakt, feste Agentenzahlen und Rückfrageregeln dieses Auftrags sind durch `CLAUDE.md` („Arbeitsweise und Eigenverantwortung“, „Berichtsstrategie“, „Entwicklungsbetrieb und Ressourcen“) ersetzt.
+
 CENTRIC – Vollständige Veröffentlichung, Live-Prüfung und Fertigstellung
 
 Verbindlicher Betreiberauftrag vom 3. Dezember 2026 für Claude Code auf dem Lenovo.

@@ -16,3 +16,6 @@ Ergänzt die früheren Entscheidungen; Sicherheitsanforderungen, Freigabegrenzen
 11. phasenbezogene Marketingvorbereitung
 
 Sicherheit und Produktion haben Vorrang; keine neuen Großvorhaben, solange wesentliche Produktmeilensteine offen sind.
+
+## Nachtrag: Arbeitsweise und Eigenverantwortung (08.12. nachmittags)
+Verbindlich in `CLAUDE.md`, Abschnitt „Arbeitsweise und Eigenverantwortung“. RECHT-1: sachliche und technische Aufarbeitung aller Befunde genehmigt; keine eigenmächtige juristische Freigabe, Beauftragung oder Veröffentlichung. E-DEPLOY erhält besonders hohe Priorität.

@@ -25,17 +25,17 @@ die sich mit dem Backlog ändern.
 <!-- AUTO:BEGIN kennzahlen -->
 Erzeugt aus `docs/acc45/work-packages.json` (Schema 2) mit `node werkzeug/acc45-backlog.mjs status-schreiben` — nicht von Hand ändern.
 
-**Pakete gesamt:** 334 · BLOCKED 129 · READY 28 · IN_PROGRESS 27 · REVIEW 18 · INTEGRATED 128 · DONE 4
+**Pakete gesamt:** 335 · BLOCKED 130 · READY 28 · IN_PROGRESS 27 · REVIEW 18 · INTEGRATED 128 · DONE 4
 
 | Strang | Pakete | BLOCKED | READY | IN_PROGRESS | REVIEW | INTEGRATED | DONE | offener Aufwand PT |
 |---|---|---|---|---|---|---|---|---|
-| ACC45 | 182 | 59 | 9 | 11 | 9 | 91 | 3 | 105,72–193,3 |
+| ACC45 | 183 | 60 | 9 | 11 | 9 | 91 | 3 | 106,72–196,3 |
 | WP-19-Module | 15 | 12 | 0 | 2 | 0 | 1 | 0 | 62,5–97,5 |
 | Intelligence | 40 | 17 | 0 | 9 | 0 | 14 | 0 | 166–292 |
 | Folgepakete | 62 | 23 | 3 | 5 | 9 | 22 | 0 | 39,5–69,4 |
 | Extern/Entscheidungen | 35 | 18 | 16 | 0 | 0 | 0 | 1 | 20,35–46,1 |
 
-Offener Entwicklungsaufwand (ohne extern, ohne bedingtes WP-I35): **373,73–652,2 PT**. Integrierte Pakete zählen nicht mehr mit (bis 2026-11-03 zählten sie bis DONE weiter); was ihnen fehlt, steht als Statusstufe und in den externen Paketen.
+Offener Entwicklungsaufwand (ohne extern, ohne bedingtes WP-I35): **374,73–655,2 PT**. Integrierte Pakete zählen nicht mehr mit (bis 2026-11-03 zählten sie bis DONE weiter); was ihnen fehlt, steht als Statusstufe und in den externen Paketen.
 
 **Kritische Pfade** (offener Aufwand, Mitte der Spanne maßgeblich):
 
@@ -100,11 +100,11 @@ ACC45 nie), darin die längste Restkette.
 |---|---|---|---|
 | 1 | 2026-11-04 | E8-ABNAHME (sonnet) · WEBSITE-W3b (sonnet) · WP-48-GB (opus; daten.mjs, App.jsx) · V4-1 (opus; package.json) · W204-LIEFERUNG (sonnet) · WP-23 (opus) · OPT-4 (opus; daten.mjs) · WP48-9-MATRIX (sonnet) · WP-28b (sonnet) · WP-16 (opus; App.jsx, daten.mjs, stempelintegritaet.mjs, package.json) · WP-19.1 (sonnet + opus-review; rechte.mjs, sicht.mjs) · WP-16c (opus; App.jsx, daten.mjs, stempelintegritaet.mjs) · WP-19.4 (sonnet + opus-review) · WP-19.7 (opus; daten.mjs, stempelintegritaet.mjs) · WP-19.2 (opus; rechte.mjs) · WP-19.8 (sonnet) · WP-19.6 (opus; daten.mjs) · WP-21 (sonnet; App.jsx) | E-15 · E-17a · E-19 · E-20 · E-21 · E-22 · E-30 · E-31 · E-32 · E-9 · E-12 · E-13 · E-25 · E-26 · E-27 · E-28 · E-7 · E-10 · E-11 · E-16 · E-14 · E-29 |
 | 2 | 2026-11-11 | WP-19.9 (opus; sicht.mjs, rechte.mjs) · WP-19.3 (opus) · WP-19.10 (sonnet) · WP-19.5 (sonnet + opus-review) · WP-19.11 (sonnet) · WP-19.12 (sonnet; App.jsx) · WP-07b (opus; daten.mjs, stempelintegritaet.mjs) · WP-24b (opus) · WP-19.13 (opus (Rechte/Daten) / sonnet) · WP-14c (opus; App.jsx, daten.mjs) · WP-44 (opus) · WP-30 (sonnet) · WP-15 (opus; App.jsx, daten.mjs) · WP-19.R (sonnet + opus-review) · IMP-6 (sonnet) · WP-16b (opus; daten.mjs) · WP-40 (sonnet; App.jsx) · WR-5 (sonnet; daten.mjs) | E-8 |
-| 3 | 2026-11-18 | WP-42a (opus) · WP-48 (opus; daten.mjs, rechte.mjs, App.jsx, stempelintegritaet.mjs) · ABN-A2 (opus) · ABN-S2 (opus) · E-DEPLOY-1 (opus) · GATE-EW3 (sonnet) · K4-P1 (sonnet) · MODULPRUEFUNG-AUTO (sonnet) · REL-2 (opus) · V4-3a (opus; App.jsx) · REL-3 (opus) · RST-2 (opus) · V4-3b (sonnet; src/ansichten) · WP-36 (sonnet) · RST-5 (opus) · SSOT-UK1 (sonnet) · V4-3 (opus; App.jsx) · V4-3c (sonnet) · V4-4 (opus) · WEBSITE-W4 (sonnet) · WP-ZEIT (opus; daten.mjs, rechte.mjs) · IMP-7 (sonnet) · VARIANTE-C (sonnet) · WR-7 (opus; daten.mjs) · DEP-3 (opus) · V4-5 (opus) | E-1 · E-2 · E-3 · E-4 · E-5 · E-6 · E-18 |
-| 4 | 2026-11-25 | WEBSITE-W5 (sonnet) · V4-3d (sonnet; src/ansichten) · WP-ST1 (opus) · A-AUSLEGUNG (sonnet) · ABN-A2-Folge (opus) · ABN-A3 (opus) · ABN-C1 (opus) · ABN-S2-b (opus) · ABN-S2-de (haiku) · ABN-S2-H (haiku) · AKTIVIERUNGEN (sonnet) · BE-3 (sonnet) · BETREIBER-NACHWEISE (sonnet) · BETREIBERSITZUNG (sonnet) · DEP-1 (opus) · DEP-2 (opus) · DEP-4 (opus) · DOKU-NACHZUG (sonnet) · E-DEPLOY-3 (sonnet) · E7W-LISTE (sonnet) · EXTERNE-PRUEFUNG (sonnet) · FREIGABE-S2 (sonnet) · GATE-DEPLOY-DIGEST (opus) · GATE-EW6 (sonnet) · GATE-RUECKHALT-AU6 (opus) · GATE-VPS-SIGNATUR (opus) · IMP-8 (haiku) · K4-P2 (sonnet) | – |
-| 5 | 2026-12-02 | K4-P5 (sonnet) · K4-P6 (haiku) · K4-P8 (opus) · MEHRSCHICHTIG-BETREIBER (sonnet) · MODINERT-L3 (sonnet) · N04-UI (sonnet) · N08C-EINSAETZE (sonnet) · N13-ENTLASTUNG (sonnet) · N14-REST (sonnet) · OPT-2 (opus; daten.mjs) · P2-38 (sonnet) · RB-P217 (sonnet + opus) · RC-WECHSEL (opus) · RECHT-1 (opus) · REL-0c (opus) · REL-4 (sonnet) · RST-1 (sonnet (Text) + opus (Gegenlesen)) · RST-3 (sonnet) · RST-4 (sonnet) · RST-6 (opus) · RST-8 (opus) · RST-9 (sonnet) · SI-P6b (opus; daten.mjs) · SSOT-UK2 (sonnet) · V4-4c (sonnet) · V4-4d (sonnet) · V4-6 (opus) · W220 (sonnet) · W221 (sonnet) · W225-LIEFERUNG (sonnet) | E-17 |
-| 6 | 2026-12-09 | W226 (sonnet) · W227-BETRIEB (sonnet) · W230 (sonnet) · W232 (sonnet) · W234 (sonnet) · WEBSITE-W6 (opus) · WEBSITE-W7 (sonnet) · WEBSITE-W8 (sonnet) · WEBSITE-W8-1 (sonnet) · WP-09 (opus) · WP-19-B6 (sonnet) · WP-34 (sonnet) · WP40-TEXTABSTAND (sonnet) · WR-4 (opus; daten.mjs) · WP-I4 (sonnet + opus-review; App.jsx, rechte.mjs) · WP-I31 (sonnet + opus-review) · WR-8 (sonnet; daten.mjs) · WR-9 (opus; daten.mjs) · WP-I19 (sonnet + opus-review; App.jsx) · WP-I25 (sonnet) · WP-I7 (sonnet) | – |
-| 7 | 2026-12-16 | WP-PILOT (sonnet) · WP-I16 (opus; App.jsx, rechte.mjs) · WP-I23 (haiku + sonnet) · WP-I1 (sonnet + opus-review) · WP-I8 (sonnet; App.jsx) · WP-I26 (sonnet) · WP-I28 (sonnet; App.jsx) · WP-42 (opus) | E-23 |
+| 3 | 2026-11-18 | WP-42a (opus) · WP-48 (opus; daten.mjs, rechte.mjs, App.jsx, stempelintegritaet.mjs) · ABN-A2 (opus) · ABN-S2 (opus) · E-DEPLOY-1 (opus) · GATE-EW3 (sonnet) · K4-P1 (sonnet) · MODULPRUEFUNG-AUTO (sonnet) · RECHT-1 (opus) · V4-3a (opus; App.jsx) · REL-2 (opus) · REL-3 (opus) · V4-3b (sonnet; src/ansichten) · WP-36 (sonnet) · RST-2 (opus) · RST-5 (opus) · SSOT-UK1 (sonnet) · V4-3 (opus; App.jsx) · V4-3c (sonnet) · V4-4 (opus) · WEBSITE-W4 (sonnet) · WP-ZEIT (opus; daten.mjs, rechte.mjs) · IMP-7 (sonnet) · VARIANTE-C (sonnet) · WR-7 (opus; daten.mjs) · DEP-3 (opus) | E-1 · E-2 · E-3 · E-4 · E-5 · E-6 · E-18 |
+| 4 | 2026-11-25 | V4-5 (opus) · WEBSITE-W5 (sonnet) · V4-3d (sonnet; src/ansichten) · WP-ST1 (opus) · A-AUSLEGUNG (sonnet) · ABN-A2-Folge (opus) · ABN-A3 (opus) · ABN-C1 (opus) · ABN-S2-b (opus) · ABN-S2-de (haiku) · ABN-S2-H (haiku) · AKTIVIERUNGEN (sonnet) · BE-3 (sonnet) · BETREIBER-NACHWEISE (sonnet) · BETREIBERSITZUNG (sonnet) · DEP-1 (opus) · DEP-2 (opus) · DEP-4 (opus) · DOKU-NACHZUG (sonnet) · E-DEPLOY-3 (sonnet) · E7W-LISTE (sonnet) · EXTERNE-PRUEFUNG (sonnet) · FREIGABE-S2 (sonnet) · GATE-DEPLOY-DIGEST (opus) · GATE-EW6 (sonnet) · GATE-RUECKHALT-AU6 (opus) · GATE-VPS-SIGNATUR (opus) · IMP-8 (haiku) | – |
+| 5 | 2026-12-02 | K4-P2 (sonnet) · K4-P5 (sonnet) · K4-P6 (haiku) · K4-P8 (opus) · MEHRSCHICHTIG-BETREIBER (sonnet) · MODINERT-L3 (sonnet) · N04-UI (sonnet) · N08C-EINSAETZE (sonnet) · N13-ENTLASTUNG (sonnet) · N14-REST (sonnet) · OPT-2 (opus; daten.mjs) · P2-38 (sonnet) · RB-P217 (sonnet + opus) · RC-WECHSEL (opus) · RECHT-1b (sonnet) · REL-0c (opus) · REL-4 (sonnet) · RST-1 (sonnet (Text) + opus (Gegenlesen)) · RST-3 (sonnet) · RST-4 (sonnet) · RST-6 (opus) · RST-8 (opus) · RST-9 (sonnet) · SI-P6b (opus; daten.mjs) · SSOT-UK2 (sonnet) · V4-4c (sonnet) · V4-4d (sonnet) · V4-6 (opus) · W220 (sonnet) · W221 (sonnet) | E-17 |
+| 6 | 2026-12-09 | W225-LIEFERUNG (sonnet) · W226 (sonnet) · W227-BETRIEB (sonnet) · W230 (sonnet) · W232 (sonnet) · W234 (sonnet) · WEBSITE-W6 (opus) · WEBSITE-W7 (sonnet) · WEBSITE-W8 (sonnet) · WEBSITE-W8-1 (sonnet) · WP-09 (opus) · WP-19-B6 (sonnet) · WP-34 (sonnet) · WP40-TEXTABSTAND (sonnet) · WR-4 (opus; daten.mjs) · WP-I4 (sonnet + opus-review; App.jsx, rechte.mjs) · WP-I31 (sonnet + opus-review) · WR-8 (sonnet; daten.mjs) · WR-9 (opus; daten.mjs) · WP-I19 (sonnet + opus-review; App.jsx) · WP-I7 (sonnet) · WP-I25 (sonnet) | – |
+| 7 | 2026-12-16 | WP-PILOT (sonnet) · WP-I16 (opus; App.jsx, rechte.mjs) · WP-I23 (haiku + sonnet) · WP-I1 (sonnet + opus-review) · WP-I8 (sonnet; App.jsx) · WP-42 (opus) · WP-I26 (sonnet) · WP-I28 (sonnet; App.jsx) | E-23 |
 | 8 | 2026-12-23 | WP-I20 (sonnet + opus-review; App.jsx) · WP-I9 (sonnet + opus-review; App.jsx) · WP-I18 (sonnet) · WP-I27 (opus) · WP-I29 (sonnet; App.jsx) | E-24 |
 | 9 | 2027-01-05 | WP-I34 (sonnet + opus-review) · WP-I22 (sonnet; App.jsx) · WP-I33 (sonnet; App.jsx) · WP-I32 (sonnet; App.jsx) | – |
 | 10 | 2027-01-12 | WP-I36 (sonnet; App.jsx) · WP-I24 (sonnet; App.jsx) · WP-I30 (sonnet; App.jsx) | E-24i |
@@ -192,9 +192,9 @@ Abhängigkeiten oder Konfliktzonen die Agenten nicht auslasten.
 
 | Szenario | Rest-PT (Entwicklung) | Untergrenze Arbeit ÷ Kapazität | Simulierte Dauer | fertig am |
 |---|---|---|---|---|
-| optimistisch | 141,2 | 3,5 AT | **10 AT** | **2026-11-17** |
-| realistisch | 198,7 | 11 AT | **25 AT** | **2026-12-08** |
-| bei Problemen | 320,3 | 30,5 AT | **54 AT** | **2027-01-22** |
+| optimistisch | 142,2 | 3,6 AT | **10 AT** | **2026-11-17** |
+| realistisch | 200,7 | 11,2 AT | **25 AT** | **2026-12-08** |
+| bei Problemen | 324 | 30,9 AT | **54 AT** | **2027-01-22** |
 
 Treiberkette A (realistisch): OPT-4 (wartet auf Zone daten.mjs) → WR-9 (wartet auf Zone daten.mjs)
 
@@ -202,9 +202,9 @@ Treiberkette A (realistisch): OPT-4 (wartet auf Zone daten.mjs) → WR-9 (wartet
 
 | Szenario | Rest-PT (Entwicklung) | Untergrenze Arbeit ÷ Kapazität | Simulierte Dauer | fertig am |
 |---|---|---|---|---|
-| optimistisch | 370,7 | 9,3 AT | **15 AT** | **2026-11-24** |
-| realistisch | 509,2 | 28,3 AT | **50 AT** | **2027-01-18** |
-| bei Problemen | 809,6 | 77,1 AT | **122 AT** | **2027-04-30** |
+| optimistisch | 371,7 | 9,3 AT | **15 AT** | **2026-11-24** |
+| realistisch | 511,2 | 28,4 AT | **50 AT** | **2027-01-18** |
+| bei Problemen | 813,4 | 77,5 AT | **123 AT** | **2027-05-03** |
 
 Treiberkette B (realistisch): WP-I30 (wartet auf Zone App.jsx) → WP-I37
 
@@ -212,9 +212,9 @@ Treiberkette B (realistisch): WP-I30 (wartet auf Zone App.jsx) → WP-I37
 
 | Szenario | Rest-PT (Entwicklung) | Untergrenze Arbeit ÷ Kapazität | Simulierte Dauer | fertig am |
 |---|---|---|---|---|
-| optimistisch | 373,7 | 9,3 AT | **53 AT** | **2027-01-21** |
-| realistisch | 513 | 28,5 AT | **92 AT** | **2027-03-17** |
-| bei Problemen | 815,3 | 77,6 AT | **135 AT** | **2027-05-21** |
+| optimistisch | 374,7 | 9,4 AT | **53 AT** | **2027-01-21** |
+| realistisch | 515 | 28,6 AT | **92 AT** | **2027-03-17** |
+| bei Problemen | 819 | 78 AT | **135 AT** | **2027-05-21** |
 
 | Szenario | Produktiv-Deploy (E-23) | C1: ACC45 + WP-19 produktionsreif (Pilot E-24 bestanden) | C2: Intelligence produktionsreif (WP-I37) |
 |---|---|---|---|

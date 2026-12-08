@@ -1,9 +1,9 @@
 {
   "schema": 2,
   "hinweis": "Einzige maßgebliche Quelle für Pakete, Status, Statusstufen, Aufwand und Abhängigkeiten. Ändern nur hier, danach node werkzeug/acc45-backlog.mjs status-schreiben. Kopfzahlen (anzahl … kritischerPfad) werden erzeugt.",
-  "anzahl": 334,
+  "anzahl": 335,
   "statusZaehlung": {
-    "BLOCKED": 129,
+    "BLOCKED": 130,
     "READY": 28,
     "IN_PROGRESS": 27,
     "REVIEW": 18,
@@ -12,11 +12,11 @@
   },
   "jeStrang": {
     "acc45": {
-      "pakete": 182,
-      "offen": 88,
+      "pakete": 183,
+      "offen": 89,
       "restPT": {
-        "min": 105.72499999999998,
-        "max": 193.29999999999995
+        "min": 106.72499999999998,
+        "max": 196.29999999999995
       }
     },
     "wp19": {
@@ -53,8 +53,8 @@
     }
   },
   "offenerAufwandPT": {
-    "min": 373.72500000000014,
-    "max": 652.2000000000003
+    "min": 374.72500000000014,
+    "max": 655.2000000000003
   },
   "kritischerPfad": {
     "summe": 54,
@@ -9578,6 +9578,34 @@
       "tests": "",
       "dateien": "rechtliches/, docs/legal/, website/",
       "notiz": "Betreiber 08.12.2026: eigenständiges priorisiertes Paket."
+    },
+    {
+      "id": "RECHT-1b",
+      "titel": "Kundeneinrichtung: Abschluss der Auftragsverarbeitungsvereinbarung einbinden",
+      "strang": "acc45",
+      "prio": "P1",
+      "aufwandPT": {"min":1,"max":3},
+      "abhaengigkeiten": ["RECHT-1"],
+      "status": "BLOCKED",
+      "stufen": {
+        "implementiert": {"wert":false,"beleg":null},
+        "lokalGetestet": {"wert":false,"beleg":null},
+        "reviewt": {"wert":false,"beleg":null},
+        "integriert": {"wert":false,"beleg":null},
+        "stagingGeprueft": {"wert":false,"beleg":null},
+        "fachlichFreigegeben": {"wert":false,"beleg":null},
+        "produktiv": {"wert":false,"beleg":null}
+      },
+      "branch": null,
+      "agent": null,
+      "modell": "sonnet",
+      "konfliktzonen": [],
+      "pr": [],
+      "nachweis": "Betreiber 08.12.2026",
+      "akzeptanz": "Geprüfte Vertragsfassung liegt vor; echte Beschäftigtendaten erst nach abgeschlossener Vereinbarung",
+      "tests": "",
+      "dateien": "server/, src/",
+      "notiz": "Vorgemerkt; jetzt keine eigene Vertragsverwaltung entwickeln."
     }
   ]
 }
