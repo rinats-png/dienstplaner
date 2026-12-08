@@ -207,6 +207,8 @@ describe("Workflows des Tors: Form", () => {
     for (const [datei, umgebung] of [["ausliefern.yml", "produktion"], ["website.yml", "website"]]) {
       const job = laden(datei).jobs.ausliefern;
       expect(job.env.FREIGEBER).toMatch(/^[A-Za-z0-9-]+$/);
+      expect(job.env.FREIGEBER_ID).toMatch(/^[1-9][0-9]*$/);
+      expect(job.steps[0].env.GESTARTET_ID).toBe("${{ github.actor_id }}");
       expect(job.steps[0].name).toBe("Unabhängige Freigabe prüfen");
       expect(job.steps[0].run).toContain(`.name == "${umgebung}"`);
       expect(JSON.stringify(job.steps[0])).not.toContain("secrets.");
@@ -377,10 +379,21 @@ case "$b" in kandidat\\ *) echo "TOR kandidat OK gebaut commit=${C} quelle=${S} 
 
   describe("Unabhängige Freigabe", () => {
     const run = (datei = "ausliefern.yml") => schritt(datei, "ausliefern", "Unabhängige Freigabe prüfen").run;
-    const pruefe = (genehmigt, { ausloeser = "centric-dev-bot", gestartet = "centric-dev-bot", versuch = "1", datei } = {}) => {
-      writeFileSync(path.join(t, "gh.antwort"), genehmigt.map((x) => x + "\n").join(""));
-      return ausfuehren(run(datei), { GITHUB_RUN_ATTEMPT: versuch, FREIGEBER: "betreiber", REPO: "o/r", LAUF: "42", AUSLOESER: ausloeser, GESTARTET: gestartet, GH_TOKEN: "x" });
+    /* Je Genehmigung „<id> <login>“, wie der jq-Ausdruck des Schritts sie liefert. */
+    const IDS = { betreiber: "1000", "centric-dev-bot": "2000" };
+    const pruefe = (genehmigt, { ausloeser = "centric-dev-bot", gestartet = "centric-dev-bot", versuch = "1", datei, gestartetId = IDS[gestartet] } = {}) => {
+      writeFileSync(path.join(t, "gh.antwort"), genehmigt.map((x) => (x.includes(" ") ? x : `${IDS[x]} ${x}`) + "\n").join(""));
+      return ausfuehren(run(datei), { GITHUB_RUN_ATTEMPT: versuch, FREIGEBER: "betreiber", FREIGEBER_ID: "1000", REPO: "o/r", LAUF: "42",
+        AUSLOESER: ausloeser, GESTARTET: gestartet, GESTARTET_ID: gestartetId, GH_TOKEN: "x" });
     };
+    it.each(["ausliefern.yml", "website.yml"])("N-1: %s: entscheidend ist die Konto-ID, nicht der Login", (datei) => {
+      // Umbenannter Login mit der ID des Betreibers gilt; ein neu vergebener Login „betreiber“ mit anderer ID nicht.
+      expect(pruefe(["1000 neuer-name"], { datei }).code).toBe(0);
+      expect(pruefe(["3000 betreiber"], { datei }).code).not.toBe(0);
+      expect(pruefe(["betreiber"], { datei, gestartetId: "1000" }).code).not.toBe(0);
+      expect(pruefe(["betreiber"], { datei, gestartetId: "" }).code).not.toBe(0);
+      expect(schritt(datei, "ausliefern", "Unabhängige Freigabe prüfen").run).toContain('"\\(.user.id) \\(.user.login)"');
+    });
     it("genehmigt vom Betreiber, gestartet von der Entwicklung ⇒ weiter; gefragt wird genau dieser Lauf", () => {
       expect(pruefe(["betreiber"]).code).toBe(0);
       expect(lies(path.join(t, "gh.log"))).toContain("api repos/o/r/actions/runs/42/approvals");
