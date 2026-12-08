@@ -120,9 +120,9 @@ afterEach(() => { rmSync(wurzel, { recursive: true, force: true }); });
 dl("website-konsole.sh: echte Dateien im Repo", () => {
   it("DIST-SHA256.txt enthaelt genau eine gueltige Summe; DIST-QUELLE.txt ist (noch) leer; Skript ausfuehrbar", () => {
     const summen = readFileSync(join(QUELLE, "DIST-SHA256.txt"), "utf8").split("\n").filter((z) => z.trim() && !z.startsWith("#"));
-    expect(summen).toEqual(["7ae9fc86af308e1375a052045b825276f70bd50ad3f122b36c3ff2bc1da21a29"]);
+    expect(summen).toEqual(["e1ffb040b041d6d760d8d3acff3c27a361bcd2d5036f1c73a532e78399d3fd9d"]);
     const urls = readFileSync(join(QUELLE, "DIST-QUELLE.txt"), "utf8").split("\n").filter((z) => z.trim() && !z.startsWith("#"));
-    expect(urls).toEqual(["https://raw.githubusercontent.com/rinats-png/dienstplaner/website/dist/centric-website-korrektur-sicherheit-7ae9fc86.tgz"]);
+    expect(urls).toEqual(["https://raw.githubusercontent.com/rinats-png/dienstplaner/website/dist/centric-website-korrektur-gesamt-e1ffb040.tgz"]);
   });
 });
 
