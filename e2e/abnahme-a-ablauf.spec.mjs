@@ -36,6 +36,9 @@ async function wocheVonTag(page) {
   return karte;
 }
 const MONAT = TAG.slice(0, 7);
+/* Ein Tag ohne Einteilung neben TAG, in derselben Woche und im freigegebenen Monat. Beim festen Abnahmetag TAG + 1; fehlt ein
+   solcher Nachbar (nur mit echter Uhr an Wochen- und Monatsgrenze zugleich), entfällt allein diese Gegenprobe. */
+const NACHBAR = [plusTage(TAG, 1), plusTage(TAG, -1)].find((d) => montagVon(d) === montagVon(TAG) && d.startsWith(MONAT));
 
 let xff = 0;
 async function api(pfad, { methode = "GET", rumpf, token } = {}) {
@@ -140,12 +143,15 @@ test.describe.serial("Abnahme Strang A: Betrieb → Personal → Plan → Freiga
     await geheZu(page, "Mein Plan");
     const t = await seitenText(page);
     expect(t).toMatch(/entwurf/i);          // Rubrik in Großbuchstaben (CSS), daher ohne Groß-/Kleinschreibung
-    /* W60 (Review Opus): die Woche mit TAG — dort steht der Entwurfsdienst; die Karte zeigt nicht den Dienst, sondern seit
-       W160 B2 „noch nicht veröffentlicht“ (vorher „frei“). Gegenprobe mit demselben Weg nach der Freigabe in Schritt 4
-       (dieselbe Karte zeigt dann den Dienst). */
+    /* W60 (Review Opus): die Woche mit TAG — dort steht der Entwurfsdienst. Seit W160–W168 heißt ein Entwurfstag „noch nicht
+       veröffentlicht“, nicht „frei“; alle sieben Tage dieser künftigen Woche, ob eingeteilt oder nicht, sehen gleich aus.
+       Gegenprobe mit demselben Weg nach der Freigabe in Schritt 4 (Dienst am TAG, „frei“ am Nachbartag). */
     const karte = await wocheVonTag(page);
     await expect(karte).toContainText("noch nicht veröffentlicht");
+    await expect(karte).not.toContainText("frei");
     await expect(karte).not.toContainText(DIENST);
+    await expect(page.locator(".uv-pw-tag")).toHaveCount(7);
+    await expect(page.locator(".uv-pw-tag").filter({ hasText: "noch nicht veröffentlicht" })).toHaveCount(7);
     expect(await seitenText(page)).not.toContain(DIENST);
     /* W60: Vorgabe ist seit W3 die Woche (docs/kennzahlen/design.json Nr. 44: „Woche“ ist Vorgabe wie Referenz, „Liste“ und
        „Monat“ wählbar). Die sechs Wochen ab heute (TAG liegt darin) zeigt die Liste — dort prüfen. Seit W160 nennt die Liste
@@ -153,7 +159,8 @@ test.describe.serial("Abnahme Strang A: Betrieb → Personal → Plan → Freiga
     await page.getByRole("tab", { name: "Liste", exact: true }).click();
     await expect(page.getByRole("tab", { name: "Liste", exact: true })).toHaveAttribute("aria-selected", "true");
     const liste = await seitenText(page);
-    expect(liste).toMatch(/noch nicht veröffentlicht/);
+    /* W168: Heute zählt nicht als Entwurf, alle späteren Tage schon — der Zeitraum ist also teils unveröffentlicht. */
+    expect(liste).toContain("Teile des Zeitraums sind noch nicht veröffentlicht");
     expect(liste).not.toContain("Keine Dienste in den nächsten sechs Wochen");
     expect(liste).not.toContain(DIENST);
   });
@@ -181,6 +188,12 @@ test.describe.serial("Abnahme Strang A: Betrieb → Personal → Plan → Freiga
        auf demselben Weg: dieselbe Tageskarte zeigt jetzt den freigegebenen Dienst; danach wie dort die Liste. */
     const karte = await wocheVonTag(page);
     await expect(karte).toContainText(DIENST, { timeout: 15000 });
+    await expect(karte).not.toContainText("noch nicht veröffentlicht");
+    if (NACHBAR) {
+      const daneben = page.locator(".uv-pw-tag").filter({ has: page.locator(".datum b", { hasText: new RegExp(`^${Number(NACHBAR.slice(8))}$`) }) });
+      await expect(daneben).toContainText("frei");
+      await expect(daneben).not.toContainText("noch nicht veröffentlicht");
+    }
     await page.getByRole("tab", { name: "Liste", exact: true }).click();
     await expect(page.getByText(DIENST).first()).toBeVisible({ timeout: 15000 });
     expect(await seitenText(page)).toMatch(/freigegeben · stand 1/i);

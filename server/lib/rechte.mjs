@@ -127,6 +127,30 @@ export function anonymWechselFehler(altM, neuM, rolle) {
   return null;
 }
 
+export const ANONYM_UNGUELTIG_CODE = "ANONYM_UNGUELTIG";
+/** `anonym` ist wahr, falsch oder fehlt (null zählt als fehlend). @param {unknown} w */
+export const anonymWertGueltig = (w) => w === undefined || w === null || typeof w === "boolean";
+
+/**
+ * Wertform von `anonym`: Ein neu gesetzter oder geänderter Wert muss anonymWertGueltig erfüllen, für jede Rolle. Ein
+ * unverändert zurückgeschriebener Altwert bleibt zulässig, damit er das Speichern anderer Daten nicht blockiert. Rein.
+ * @param {any} alt gespeicherter Bestand (null: alles ist neu) @param {any} neu zu schreibender Bestand
+ * @returns {string | null}
+ */
+export function anonymWertFehler(alt, neu) {
+  const liste = (/** @type {any} */ x) => (x && Array.isArray(x.mandanten) ? x.mandanten : []).filter((m) => m && typeof m === "object");
+  for (const m of liste(neu)) {
+    for (const p of Array.isArray(m.personen) ? m.personen : []) {
+      if (!p || typeof p !== "object" || anonymWertGueltig(p.anonym)) continue;
+      const wert = JSON.stringify(p.anonym);
+      const unveraendert = liste(alt).some((a) => a.id === m.id && Array.isArray(a.personen)
+        && a.personen.some((v) => v && String(v.id) === String(p.id) && JSON.stringify(v.anonym) === wert));
+      if (!unveraendert) return "Das Feld „anonym“ einer Person kann nur wahr oder falsch sein.";
+    }
+  }
+  return null;
+}
+
 export function darf(rolle, recht) {
   const rechte = MATRIX[rolle] || [];
   if (!rechte.includes(recht)) return false;
@@ -1958,7 +1982,10 @@ export function zusammenfuehren(gespeichert, uebermitteltRoh, sitzung, optionen 
   const aus = zusammenfuehrenKern(ohneBetriebsSession(abgeleiteteEntfernen(gespeichert)), ohneBetriebsSession(uebermitteltRoh), sitzung, optionen);
   const ergebnis0 = aus && typeof aus === "object" && !Array.isArray(aus) && !aus.verweigert
     ? { ...ohneBetriebsSession(aus), session: null } : aus;
-  const ergebnis = angeboteNachziehen(gespeichert, ergebnis0, sitzung);
+  let ergebnis = angeboteNachziehen(gespeichert, ergebnis0, sitzung);
+  /* Wertform von `anonym` an der einen Stelle für alle Rollen und Speicherwege (voll, Teile, Löschlauf). */
+  const wertform = ergebnis && !ergebnis.verweigert ? anonymWertFehler(gespeichert, ergebnis) : null;
+  if (wertform) ergebnis = { verweigert: wertform, code: ANONYM_UNGUELTIG_CODE, status: 422 };
   if (offenePruefung && ergebnis && typeof ergebnis === "object" && !ergebnis.verweigert) OFFENE_PRUEFUNG.set(ergebnis, offenePruefung);
   offenePruefung = null;
   return ergebnis;

@@ -81,7 +81,7 @@
     "pruefung:vollausgabe-http": "node --import ./werkzeug/betreiber-faktor-vorlauf.mjs pruefungen/vollausgabe.mjs",
     "pruefung:verwaltungswege": "vitest run pruefungen/verwaltungswege.test.js pruefungen/w243-zugaenge-bindung.test.js",
     "pruefung:verwaltungswege-http": "node --import ./werkzeug/betreiber-faktor-vorlauf.mjs pruefungen/verwaltungswege.mjs",
-    "pruefung:rechtematrix": "vitest run pruefungen/rechtematrix.test.js pruefungen/rechtematrix-zeilen.test.js pruefungen/client-sperren-server.test.js pruefungen/anonym-kundenrolle-pin.test.js pruefungen/sicht-tagesgenau.test.js pruefungen/anzeige-einstellungen-sicht.test.js",
+    "pruefung:rechtematrix": "vitest run pruefungen/rechtematrix.test.js pruefungen/rechtematrix-zeilen.test.js pruefungen/client-sperren-server.test.js pruefungen/anonym-kundenrolle-pin.test.js pruefungen/anonym-wertform.test.js pruefungen/sicht-tagesgenau.test.js pruefungen/anzeige-einstellungen-sicht.test.js",
     "pruefung:kalender-rechte": "vitest run pruefungen/kalender-rechte.test.js",
     "pruefung:kalender-rechte-http": "node --import ./werkzeug/betreiber-faktor-vorlauf.mjs pruefungen/kalender-rechte.mjs",
     "pruefung:zustellung-rechte": "vitest run pruefungen/zustellung-rechte.test.js",
