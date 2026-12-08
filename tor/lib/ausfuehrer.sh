@@ -173,7 +173,7 @@ quellen_aufraeumen() {
 # oder ein Schlüssel ohne Optionen, dessen Fingerabdruck in der Betreiberliste des Tors steht.
 SCHLUESSELTYP='(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com)'
 zugang_pruefen() {
-  local liste="$WURZEL/betreiber-schluessel" z f rest fp
+  local liste="$WURZEL/betreiber-schluessel" z f g v rest fp
   local praefix="command=\"$WURZEL/tor-ssh "
   local -a dateien
   local -A betreiber=() tor_schluessel=()
@@ -184,7 +184,16 @@ zugang_pruefen() {
     betreiber[$z]=1
   done <"$liste"
   IFS=: read -r -a dateien <<<"${KONF[ZUGANG_DATEIEN]}"
+  # M-2a: Neben jeder Datei liest OpenSSH in der Vorgabe auch „…2“ (authorized_keys2): Sie wird mitgeprüft.
+  for g in "${dateien[@]}"; do dateien+=("${g}2"); done
   for f in "${dateien[@]}"; do
+    # Nur die Zweitdatei darf fehlen, und nur, wenn das Fehlen sicher feststellbar ist: Verzeichnis lesbar,
+    # durchsuchbar und für andere nicht schreibbar.
+    if [[ "$f" == *2 && ! -e "$f" && ! -L "$f" && " ${KONF[ZUGANG_DATEIEN]//:/ } " != *" $f "* ]]; then
+      v="$(dirname -- "$f")"
+      [[ -d "$v" && ! -L "$v" && -r "$v" && -x "$v" ]] && (((8#$(stat -c %a -- "$v") & 8#022) == 0)) || return 1
+      continue
+    fi
     # Fehlt eine Datei oder ist sie nicht lesbar, ist der Zugang nicht beurteilbar.
     [[ -f "$f" && ! -L "$f" && -r "$f" ]] || return 1
     (($(stat -c %s -- "$f") <= 65536)) || return 1

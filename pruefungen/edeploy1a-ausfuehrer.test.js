@@ -199,6 +199,7 @@ beforeEach(() => {
   START_REV = commit({ "package.json": '{"dependencies":{"a":"^1.0.0"}}', "package-lock.json": LOCK(), "Dockerfile": "FROM boese\n", "src/app.js": "1\n" });
   schreibe(zugangAdmin(), `# Zugänge\n\n${schluessel.betreiber.pub} betreiber\n${torZeile("k1", "k1")}\n${torZeile("k2", "k2")}\n`, 0o600);
   schreibe(zugangRoot(), `${schluessel.betreiber.pub}\n`, 0o600);
+  chmodSync(path.join(t, "zugang"), 0o755);
   startvermerk();
   konfig();
 });
@@ -719,9 +720,24 @@ describe.skipIf(!LINUX)("H1: Zugänge — nur tor-ssh mit restrict oder ein Schl
     ["Datei ist ein Verweis", () => { rmSync(zugangRoot()); symlinkSync(zugangAdmin(), zugangRoot()); }],
     ["Betreiberliste fehlt", () => rmSync(path.join(tor, "betreiber-schluessel"))],
     ["Betreiberliste mit fremder Zeile", () => schreibe(path.join(tor, "betreiber-schluessel"), `${schluessel.betreiber.fp}\n*\n`)],
+    ["fremder Schlüssel in der Zweitdatei des Betriebskontos", () => schreibe(zugangAdmin() + "2", `${schluessel.fremd.pub}\n`, 0o600)],
+    ["fremder Schlüssel in der Zweitdatei von root", () => schreibe(zugangRoot() + "2", `${schluessel.fremd.pub}\n`, 0o600)],
+    ["Zweitdatei nicht lesbar", () => schreibe(zugangAdmin() + "2", "# leer\n", 0o000)],
+    ["Zweitdatei ist ein Verweis ins Leere", () => symlinkSync(path.join(t, "fehlt"), zugangAdmin() + "2")],
+    ["Fehlen der Zweitdatei nicht feststellbar (Verzeichnis für andere schreibbar)", () => chmodSync(path.join(t, "zugang"), 0o777)],
+    ["ausdrücklich konfigurierte Datei auf 2 fehlt", () => konfig({ ZUGANG_DATEIEN: `${zugangAdmin()}:${zugangRoot()}:${zugangAdmin()}2` })],
   ])("%s ⇒ zugang=abweichung", (_n, angriff) => {
     angriff();
     expect(zugang()).toBe("abweichung");
+  });
+  it("Zweitdatei mit dem Betreiberschlüssel ist in Ordnung", () => {
+    schreibe(zugangAdmin() + "2", `${schluessel.betreiber.pub}\n`, 0o600);
+    expect(zugang()).toBe("ok");
+  });
+  it("Mutant ohne Zweitdatei übersieht den fremden Schlüssel", () => {
+    schreibe(zugangAdmin() + "2", `${schluessel.fremd.pub}\n`, 0o600);
+    mutiere("lib/ausfuehrer.sh", 'dateien+=("${g}2")', ":");
+    expect(zugang()).toBe("ok");
   });
 });
 

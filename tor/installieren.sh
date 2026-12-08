@@ -1,6 +1,8 @@
 #!/bin/bash
 # =====================================================================
 #  installieren.sh — ENTWURF der Installation des Freigabetors (E-DEPLOY-1 Scheibe 3). NICHT ausgeführt.
+#  NICHT AUSFÜHREN: Dieser Entwurf richtet die geparkte Variante B ein (sudo-Regel, root-eigenes Betriebsverzeichnis),
+#  nicht den Ausführer-Modus aus E-DEPLOY-1a. Der Umbau steht aus (docs/acc45/E-DEPLOY-1a-STAND-2026-12-08.md).
 #  Nur in der gemeinsamen Betreibersitzung, nach Opus-Review, als root, mit Sicherung vorher.
 #
 #    installieren.sh trocken          --agent A --betreiber B --verz V --schluessel PUB [--schluessel PUB2]

@@ -14,5 +14,7 @@ ANWENDUNG_URL=https://app.centric-dienstplanung.de
 KONTAKT_MAIL=info@centric-dienstplanung.de
 QUELLE_URL=https://github.com/rinats-png/dienstplaner.git
 HEIM=/home/<betriebskonto>
-# authorized_keys aller überwachten Konten; jede Datei muss für das Betriebskonto lesbar sein.
+# authorized_keys aller überwachten Konten; jede Datei muss für das Betriebskonto lesbar sein. Die Zweitdatei
+# <datei>2 wird, wenn vorhanden, mitgeprüft. Ob und wie das Konto die Schlüssel von root lesen kann, ist vor der
+# Installation zu entscheiden (sonst meldet status dauerhaft zugang=abweichung und ausliefern lehnt ab).
 ZUGANG_DATEIEN=/home/<betriebskonto>/.ssh/authorized_keys:/root/.ssh/authorized_keys
