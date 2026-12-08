@@ -564,6 +564,15 @@ describe.skipIf(!LINUX)("installieren.sh ausfuehren und rueckbau", () => {
 
 describe("Anleitung", () => {
   const d = () => lies(path.join(REPO, "docs/acc45/E-DEPLOY-1a-STAND-2026-12-08.md"));
+  it("D-2: Restrisiko und Neuaufsetzen vor H4; Prüfliste nach H6 vor der Rotation", () => {
+    const s = d();
+    const risiko = s.split("## Restrisiko (vor H4 entscheiden)")[1]?.split("\n## ")[0] ?? "";
+    for (const w of ["beweist nicht", "Neu aufsetzen", "einzige vollständige Lösung", "Systemwerkzeuge"]) expect(risiko, w).toContain(w);
+    expect(s.indexOf("## Restrisiko")).toBeLessThan(s.indexOf("## Reihenfolge der Betreiberschritte"));
+    const liste = s.split("## Prüfliste nach H6, vor der Rotation")[1]?.split("\n## ")[0] ?? "";
+    for (const w of ["dpkg --verify", "docker ps -a", "crontab -l", "systemctl list-unit-files", "/etc/ld.so.preload", "/etc/sudoers.d", "sshd_config.d",
+      "authorized_keys", "-perm /6000", "cat /opt/centric-tor/tor-schluessel"]) expect(liste, w).toContain(w);
+  });
   it("D-3: SSH-Härtung als eigener Schritt vor H6, mit zweiter Sitzung und sshd -t vor dem Neuladen", () => {
     const a = d().split("## SSH-Härtung (eigener Schritt vor H6)")[1]?.split("\n## ")[0] ?? "";
     for (const w of ["zweite Sitzung", "sshd -t", "systemctl reload ssh", "passwordauthentication no", "kbdinteractiveauthentication no"]) expect(a, w).toContain(w);
