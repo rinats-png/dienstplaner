@@ -550,7 +550,7 @@ sshd_pruefen() { # konto
 # Datei an anderem Ort bliebe unsichtbar: Beides ist ein Mangel. Einzige Ausnahme ist die übliche Zeile der
 # Distribution, genau „Include /etc/ssh/sshd_config.d/*.conf“ in sshd_config selbst; dieses Verzeichnis wird mitgelesen.
 sshd_dateien_pruefen() {
-  local haupt="$SSHD_ETC/sshd_config" dir="$SSHD_ETC/sshd_config.d" f z n wort wert
+  local haupt="$SSHD_ETC/sshd_config" dir="$SSHD_ETC/sshd_config.d" f z n wort wert ist_haupt
   local -a dateien=("$haupt")
   if [[ -e "$dir" || -L "$dir" ]]; then
     root_eigen "$dir" d && vorfahren_ok "$dir" && [[ -r "$dir" && -x "$dir" ]] || { mangel "sshd: $dir ist unsicher oder nicht lesbar"; return; }
@@ -559,7 +559,8 @@ sshd_dateien_pruefen() {
   for f in "${dateien[@]}"; do
     root_eigen "$f" f && vorfahren_ok "$f" && [[ -r "$f" ]] || { mangel "sshd: $f fehlt, ist unsicher oder nicht lesbar"; continue; }
     [[ "$(tr -d '\0' <"$f" | wc -c)" == "$(wc -c <"$f")" ]] || { mangel "sshd: $f enthält Nullzeichen"; continue; }
-    n=0
+    n=0 ist_haupt=0
+    [[ "$f" != "$haupt" ]] || ist_haupt=1
     while IFS= read -r z || [[ -n "$z" ]]; do
       n=$((n + 1))
       [[ "$z" =~ ^[[:space:]]*(#.*)?$ ]] && continue
@@ -569,7 +570,7 @@ sshd_dateien_pruefen() {
       case "$wort" in
         match) mangel "sshd: Match in $f Zeile $n (wirkt je Verbindung, nicht prüfbar)" ;;
         include)
-          [[ "$wert" =~ ^[[:space:]]+([^[:space:]]+)[[:space:]]*$ && "$f" == "$haupt" && "${BASH_REMATCH[1]}" == "$dir/*.conf" ]] ||
+          [[ "$wert" =~ ^[[:space:]]+([^[:space:]]+)[[:space:]]*$ && "$ist_haupt" == 1 && "${BASH_REMATCH[1]}" == "$dir/*.conf" ]] ||
             mangel "sshd: fremdes Include in $f Zeile $n" ;;
       esac
     done <"$f"
