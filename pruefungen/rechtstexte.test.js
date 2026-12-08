@@ -68,12 +68,17 @@ describe("T-03: Push-Dienste und Mailweg", () => {
     expect(zeile).toContain("bis dahin nicht genehmigt");
   });
 
-  it("der Mailweg: Resend ist der einzige implementierte Weg, SMTP ist nicht behauptet", () => {
-    expect(texte["datenschutz.md"]).toMatch(/Resend ist der einzige im Quelltext implementierte Versandweg/);
-    expect(anlage2).toMatch(/SMTP-Dienst des Hosters ist nicht implementiert/);
+  /* RECHT-1a (R-02, R-20): Der frühere Satz „Resend ist der einzige implementierte Versandweg“ war seit dem SMTP-Weg
+     (post-smtp.mjs) falsch. Geprüft wird jetzt beides: Der Quelltext hat beide Wege, und die Texte nennen beide. */
+  it("der Mailweg: beide implementierten Wege (SMTP und Resend) sind genannt, keiner als einziger behauptet", () => {
     const post = lies("server/lib/post.mjs");
     expect(post).toContain("api.resend.com");
-    expect(post).not.toMatch(/nodemailer|createTransport|smtp:\/\//i);
+    expect(post).toMatch(/smtp\.zustand === "smtp"\) return sendeSmtp\(/);
+    for (const name of ["datenschutz.md", "auftragsverarbeitung.md"]) {
+      expect(texte[name], name).not.toMatch(/einzige im Quelltext implementierte Versandweg|SMTP[^.|]*nicht implementiert/);
+      expect(texte[name], name).toMatch(/smtp\.ionos\.de/);
+    }
+    expect(anlage2).toMatch(/\| IONOS SE \(E-Mail-Dienst/);
   });
 });
 

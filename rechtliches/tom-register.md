@@ -29,7 +29,7 @@ Statusstufen:
 | T-16 | Geheimnisse und Lieferkette | Pfeffer und Schlüssel nur in `.env` (Rechte 600); `.gitleaksignore`, CI-Prüfungen laut `docs/CI-LIEFERKETTE.md` | letzte CI-Ergebnisse, Ausnahmebegründungen; Repository ist öffentlich, daher keine echten Daten, Hostnamen oder Schlüssel ablegen | OFFEN |
 | T-17 | Störungs- und Vorfallmanagement | `docs/INCIDENT-RUNBOOK.md`, Überwachung und Alarm (`docs/BETRIEB-UEBERWACHUNG.md`) | Meldeweg, Zuständige, Übung; 24-h-Meldeziel nur zusagen, wenn erreichbar | OFFEN |
 | T-18 | Release-Kontrolle | Auslieferung nur per Image-Digest, Gate-Dokumente (`deploy/`, `docs/PRE-PRODUCTION-GATE.md`) | Nachweis des Produktivdigests | DOKUMENTIERT |
-| T-19 | Externe Empfänger | IONOS (Hosting); Resend nur mit Schlüssel; Push über Browserdienste; KI nicht live | Inventar aller Empfänger mit Verträgen; Schalterstand der Produktion | OFFEN |
+| T-19 | Externe Empfänger | IONOS (Hosting; E-Mail über SMTP der IONOS SE, Stand 08.12.2026); Resend nicht genutzt; Push über Browserdienste (eingerichtet, keine Anmeldung nachgewiesen); KI nicht live | Inventar aller Empfänger mit Verträgen; Schalterstand der Produktion | OFFEN |
 | T-20 | Unabhängige Prüfung | interne Sicherheitsprüfung und Tests (`docs/acc45/SICHERHEIT-INTERN-2026-11.md`) | unabhängiger Penetrationstest je Release; Nachweis der Behebung | NICHT VORHANDEN |
 | T-21 | Reverse-Proxy und Herkunft | `CENTRIC_VERTRAUTE_PROXYS` Pflicht, sonst keine Auslieferung (`docs/CADDY-UND-XFF.md`) | Produktivkonfiguration prüfen | DOKUMENTIERT |
 | T-22 | Datenportabilität | Auskunft je Person (JSON), Vollausgabe (JSON), CSV-Mitnahme | siehe `data-act-wechsel-export.md` | QUELLTEXT |

@@ -27,7 +27,7 @@ Beim Aufruf verarbeitet der Server Daten, die Ihr Gerät übermittelt: IP-Adress
 
 Zweck: Auslieferung, Stabilität, Fehlererkennung, Abwehr von Angriffen. Rechtsgrundlage: Art. 6 Abs. 1 lit. f DSGVO (berechtigtes Interesse an einem sicheren Betrieb; Interessenabwägung ist zu dokumentieren).
 
-Die Anwendung selbst rechnet mit der Herkunftsadresse nur über ein pseudonymisiertes Kürzel, um Anmeldeversuche zu bremsen. Ein solches Kürzel einer IP-Adresse ist eine Pseudonymisierung und bleibt personenbezogen; es ist nicht anonym. [ZU_KLAEREN: Berechnungsverfahren (geschlüsselter Hash) im Produktionsbild bestätigen.]
+Die Anwendung selbst rechnet mit der Herkunftsadresse nur über ein pseudonymisiertes Kürzel, um Anmeldeversuche zu bremsen. Ein solches Kürzel einer IP-Adresse ist eine Pseudonymisierung und bleibt personenbezogen; es ist nicht anonym. Das Kürzel ist ein geschlüsselter Hash (HMAC-SHA-256, Schlüssel aus dem Servergeheimnis; `server/lib/schutz.mjs`, `adressKuerzel`); ohne gesetztes Geheimnis fiele der Quelltext auf einen ungeschlüsselten Hash zurück. Produktionsstand 08.12.2026: das Geheimnis ist gesetzt.
 
 Ob der Reverse-Proxy (Caddy), der Container oder der Hoster daneben Zugriffsprotokolle mit der Roh-IP führen, ist aus dem Quelltext nicht belegt: [ZU_KLAEREN: tatsächlich protokollierte Felder je Ebene (Caddy, Container, Hoster) und Aufbewahrungsdauer je Protokoll]. Die Aussage „IP nur als pseudonymisiertes Kürzel“ gilt ausdrücklich nur für das Anwendungsprotokoll, nicht für Zugriffsprotokolle von Caddy, Container oder Hoster, die die Roh-IP enthalten können. [ZU_KLAEREN]
 
@@ -55,7 +55,7 @@ Ob diese Zugriffe nach § 25 Abs. 2 TDDDG unbedingt erforderlich sind oder eine 
 
 ## 6. Testzugang, Demo, Selbststart
 
-Selbststart, öffentliche Selbstregistrierung und öffentlicher Demozugang sind im Quelltext per Voreinstellung ausgeschaltet. [ZU_KLAEREN: welche dieser Funktionen in der Produktion tatsächlich eingeschaltet sind; nicht benötigte Abschnitte streichen.]
+Selbststart, öffentliche Selbstregistrierung und öffentlicher Demozugang sind im Quelltext per Voreinstellung ausgeschaltet. Produktionsstand 08.12.2026 (Schalter gelesen): Selbststart und Demozugang sind eingeschaltet, die öffentliche Selbstregistrierung ist aus.
 
 Falls ein Testbetrieb angelegt wird, verarbeiten wir Betriebsname, Branche, Bundesland, optional E-Mail-Adresse, Zeitpunkte und Status. Zweck: Bereitstellung des Zugangs und Beantwortung vorvertraglicher Anfragen; Rechtsgrundlage Art. 6 Abs. 1 lit. b DSGVO bei natürlichen Personen, bei Ansprechpersonen eines Unternehmens regelmäßig lit. f (nach dokumentierter Abwägung).
 
@@ -79,9 +79,9 @@ Der Betrieb muss Erforderlichkeit, Mitbestimmung (§ 87 Abs. 1 Nr. 6 BetrVG) und
 
 Hosting: Der Quelltext und die Betreiberunterlagen gehen von einem virtuellen Server bei der IONOS SE aus; als Rechenzentrumsstandort ist Spanien dokumentiert, als Plattformbetreiber (Unterauftrag) Arsys Internet S.L.U. [ZU_KLAEREN: Standort, Vertragsstand und Unterauftragnehmer anhand des IONOS-Kontos und der aktuellen Vertragsanlagen belegen.] Die Daten liegen als Dateien auf diesem Server; die Anwendung verschlüsselt ruhende Daten nicht zusätzlich, eine Datenträgerverschlüsselung durch den Hoster ist nicht belegt.
 
-E-Mail: Der Versandcode spricht die API des Dienstes Resend an, wenn ein Schlüssel konfiguriert ist; ohne Schlüssel läuft ein Trockenlauf ohne Versand. [ZU_KLAEREN: ob in der Produktion ein Schlüssel gesetzt ist; falls ja Vertrag, Region, Drittlandgrundlage; geplanter Wechsel auf anderen Anbieter.] Resend ist der einzige im Quelltext implementierte Versandweg; ein Versand über den SMTP-Dienst des Hosters ist nicht implementiert. Mails enthalten nur einen Hinweis mit Link; der Betriebsname steht in Betreff und Fußzeile und geht damit an den Anbieter.
+E-Mail: Der Quelltext kennt zwei Versandwege: SMTP (`server/lib/post-smtp.mjs`, nur bei `CENTRIC_MAIL_WEG=smtp`) und die API des Dienstes Resend (nur mit gesetztem Schlüssel, sonst Trockenlauf ohne Versand; `server/lib/post.mjs`). Produktionsstand 08.12.2026 (Konfiguration gelesen): Weg `smtp` über den Mailserver der IONOS SE (`smtp.ionos.de`); Resend wird damit nicht genutzt. Ein tatsächlicher Versand aus der Anwendung ist damit konfiguriert, aber nicht nachgewiesen. Versendet werden Kontomails (Passwort zurücksetzen, Adressbestätigung, Hinweise zum zweiten Faktor und zum Geräteverlust) und Hinweismails zu Mitteilungen; Hinweismails enthalten nur einen Hinweis mit Link, der Betriebsname steht in Betreff und Fußzeile und geht damit an den Mailanbieter. [ZU_KLAEREN: ob der IONOS-Maildienst vom bestehenden IONOS-Vertrag zur Auftragsverarbeitung erfasst ist; Standort des Mailservers.]
 
-Push: Bei Einschalten durch die Person entsteht eine Anmeldung beim Push-Dienst des Browserherstellers (je nach Browser Google/FCM, Mozilla, Apple oder Microsoft; die im Quelltext vorgesehenen Hosts stehen in Anlage 2 des Auftragsverarbeitungsvertrags, bei Aktivierung); die Inhalte sind auf eine Verweismitteilung ohne Namen und Zeiten begrenzt. [ZU_KLAEREN: ob Push in der Produktion aktiv ist (VAPID-Schlüssel gesetzt) und Drittlandbewertung.]
+Push: Bei Einschalten durch die Person entsteht eine Anmeldung beim Push-Dienst des Browserherstellers (je nach Browser Google/FCM, Mozilla, Apple oder Microsoft; die im Quelltext vorgesehenen Hosts stehen in Anlage 2 des Auftragsverarbeitungsvertrags, bei Aktivierung); die Inhalte sind auf eine Verweismitteilung ohne Namen und Zeiten begrenzt. Produktionsstand 08.12.2026: Die Push-Schlüssel (VAPID) sind gesetzt, Push ist also eingerichtet; in der Ablage bestand keine Push-Anmeldung, eine Übermittlung an Push-Dienste ist nicht nachgewiesen. [ZU_KLAEREN: Drittlandbewertung je Dienst.]
 
 Künstliche Intelligenz: Der Quelltext enthält Vorbereitungen (Gateway, Attrappe, Live-Stumpf), aber keine freigegebene Live-Anbindung. Es werden derzeit keine personenbezogenen Daten an einen KI-Anbieter übermittelt. [ZU_KLAEREN: Betreiberbestätigung; vor Aktivierung Anbieter, Region, Vertrag, Drittlandgrundlage und diese Erklärung ergänzen.]
 
@@ -89,7 +89,7 @@ Weitere Empfänger (Sicherung außer Haus, Überwachung und Alarm, Support): [ZU
 
 ## 11. Speicherdauer
 
-Konkrete Fristen und ihre Grundlagen stehen im Entwurf `loeschkonzept.md` und sind noch nicht freigegeben. Zur Ehrlichkeit des Ist-Stands: Der automatische Datenschutzlauf steht im Quelltext standardmäßig auf „vorschau“ (rechnet, berichtet, löscht nicht). Eine automatische produktive Löschung nach Fristen wird erst zugesagt, wenn der Betreiber den Modus „an“ belegt. [ZU_KLAEREN: Betriebsmodus.] Das 30-Tage-Anwendungsprotokoll wird im Quelltext regulär nur im Modus „an“ bereinigt.
+Konkrete Fristen und ihre Grundlagen stehen im Entwurf `loeschkonzept.md` und sind noch nicht freigegeben. Zur Ehrlichkeit des Ist-Stands: Der automatische Datenschutzlauf steht im Quelltext standardmäßig auf „vorschau“ (rechnet, berichtet, löscht nicht). Eine automatische produktive Löschung nach Fristen wird erst zugesagt, wenn der Betreiber den Modus „an“ belegt. Produktionsstand 08.12.2026: `CENTRIC_DATENSCHUTZLAUF` ist nicht gesetzt, es gilt „vorschau“ (letzter Lauf ohne Löschung). Das 30-Tage-Anwendungsprotokoll wird im Quelltext regulär nur im Modus „an“ bereinigt, daneben gelegentlich beim Ansehen der Betreiberlage; eine feste Frist ist damit nicht durchgesetzt.
 
 Orientierung (Quelltext-Voreinstellungen, keine geprüften Rechtsfristen): Plan-, Zeit- und Stempeldaten mindestens 24 Monate Untergrenze; Stammdaten ausgeschiedener Personen 6 Monate, danach Anonymisierung; Abwesenheitsgründe 3 Monate; Anwendungsprotokoll 30 Tage; In-App-Sicherungen höchstens 90 Tage.
 

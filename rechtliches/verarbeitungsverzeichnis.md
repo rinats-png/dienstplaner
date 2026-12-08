@@ -65,7 +65,7 @@ Jeder Eintrag erhält einen Verantwortlichen im Haus, ein Prüfdatum und einen B
 | **Daten** | Betriebsname, Branche, Bundesland, optional E-Mail, Zeitpunkte, Status |
 | **Rechtsgrundlage** | Art. 6 Abs. 1 lit. b bei natürlichen Personen, sonst lit. f |
 | **Empfänger** | IONOS SE; Mailanbieter nur wenn Versand aktiv |
-| **Löschfrist** | Quelltext: 30 Tage Test plus 90 Tage, danach Löschung; Erforderlichkeit der 90 Tage zu begründen [ZU_KLAEREN]. Selbststart, Registrierung und Demo sind im Quelltext standardmäßig aus [ZU_KLAEREN: Produktivstand] |
+| **Löschfrist** | Quelltext: 30 Tage Test plus 90 Tage, danach Löschung; Erforderlichkeit der 90 Tage zu begründen [ZU_KLAEREN]. Selbststart, Registrierung und Demo sind im Quelltext standardmäßig aus; Produktionsstand 08.12.2026: Selbststart und Demo an, Registrierung aus |
 
 ## A5 Vertrags- und Kundenverwaltung
 
@@ -137,7 +137,7 @@ Verantwortliche: die jeweiligen Kunden. [ZU_KLAEREN: Kundenliste, getrennt gefü
 | | |
 |---|---|
 | **Kategorien der Verarbeitung** | Zustellung von Hinweisen mit Link; Zustellprotokoll (30 Tage) |
-| **Unterauftrag, Drittland** | Resend, Inc. (USA) und Browser-Push-Dienste — nur falls aktiv [ZU_KLAEREN: Produktivstand und Transfergrundlage] |
+| **Unterauftrag, Drittland** | Browser-Push-Dienste (eingerichtet; Stand 08.12.2026 keine Push-Anmeldung, Übermittlung nicht nachgewiesen); Resend wird nicht genutzt (Mailweg SMTP über IONOS SE) [ZU_KLAEREN: Transfergrundlage Push] |
 
 ## B5 KI-gestützte Funktionen
 

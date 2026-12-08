@@ -161,9 +161,10 @@ describe("42 Rechtliches", () => {
   it("in der Anwendung Karten mit Symbol und Pfeil; im Rechtsfenster die bisherige Liste", async () => {
     const { Rechtliches } = await import("../src/rechtstexte.jsx");
     const app = renderToStaticMarkup(h(Rechtliches, { flaeche: true }));
-    expect((app.match(/class="rechtskarte( an)?"/g) || []).length).toBe(5);
+    /* RECHT-1a (R-05): vier Einträge — das Verzeichnis der Verarbeitungstätigkeiten wird nicht mehr gezeigt. */
+    expect((app.match(/class="rechtskarte( an)?"/g) || []).length).toBe(4);
     expect(app).toContain('class="rechtskarte an"');
-    expect((app.match(/class="symbolfeld klein"/g) || []).length).toBe(5);
+    expect((app.match(/class="symbolfeld klein"/g) || []).length).toBe(4);
     const fenster = renderToStaticMarkup(h(Rechtliches, {}));
     expect(fenster).not.toContain("rechtskarte");
     /* Kein „Als PDF“ und kein „Bearbeiten“: Beides gibt es für die Rechtstexte nicht (Abweichung in design.json). */

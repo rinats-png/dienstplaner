@@ -8,9 +8,9 @@
    DDG nicht: Es muss „leicht erkennbar, unmittelbar erreichbar und ständig
    verfügbar" sein.
 
-   Diese Datei holt die Texte zur Bauzeit in das Bündel (`?raw`) und stellt
-   sie dar. Damit gibt es genau eine Quelle: Wer `rechtliches/impressum.md`
-   ändert, ändert die Seite.
+   Bis RECHT-1a holte diese Datei die Entwürfe zur Bauzeit in das Bündel
+   (`?raw`). Seitdem verweist sie auf die veröffentlichte Fassung der
+   Website (siehe RECHTSTEXTE unten) — eine Quelle für beide Flächen.
 
    Warum kein Markdown-Paket? Weil hier fünf Textsorten vorkommen —
    Überschrift, Absatz, Liste, Tabelle, Trennlinie — und ein Paket dafür
@@ -23,24 +23,39 @@ import React, { useState, useEffect, useRef } from "react";
 import { C } from "./farben.js";
 import { Icon } from "./gestalt/icons.jsx";
 
-import impressumMd from "../rechtliches/impressum.md?raw";
-import datenschutzMd from "../rechtliches/datenschutz.md?raw";
-import agbMd from "../rechtliches/agb.md?raw";
-import avvMd from "../rechtliches/auftragsverarbeitung.md?raw";
-import vvzMd from "../rechtliches/verarbeitungsverzeichnis.md?raw";
+import { WEBSITE_URL } from "./kontakt.js";
 
-/** Die Texte in der Reihenfolge, in der sie jemand vermutlich sucht. */
+/* RECHT-1a (R-05, 2026-12-08): Die Anwendung zeigte die Arbeitsentwürfe aus rechtliches/ ohne Anmeldung — mit
+   Platzhaltern statt Anbieter und in Teilen im Widerspruch zur veröffentlichten Fassung der Website. Seitdem verweist
+   sie auf die eine veröffentlichte Fassung (Website), unmittelbar per Verweis. Die Entwürfe in rechtliches/ bleiben
+   Arbeitsunterlagen und werden nicht mehr in das Bündel geholt. Das Verzeichnis der Verarbeitungstätigkeiten steht
+   nicht mehr in der Liste: Die Website veröffentlicht es nicht, und wie es zu erhalten ist, ist nicht belegt (offene
+   Frage im Prüfpaket RECHT-1a). */
+
+/** Die Texte in der Reihenfolge, in der sie jemand vermutlich sucht. `adresse` ist die veröffentlichte Fassung. */
 export const RECHTSTEXTE = [
   { id: "impressum", titel: "Impressum",
-    kurz: "Anbieterkennzeichnung nach § 5 DDG", text: impressumMd },
+    kurz: "Anbieterkennzeichnung nach § 5 DDG", adresse: `${WEBSITE_URL}/impressum.html`,
+    verweis: "Impressum öffnen",
+    text: "# Impressum\n\nDie Anbieterkennzeichnung nach § 5 DDG gilt auch für diese Anwendung. "
+      + "Sie steht auf unserer Website." },
   { id: "datenschutz", titel: "Datenschutzerklärung",
-    kurz: "Information nach Artikel 13 DSGVO", text: datenschutzMd },
+    kurz: "Information nach Artikel 13 DSGVO", adresse: `${WEBSITE_URL}/datenschutz.html`,
+    verweis: "Datenschutzerklärung öffnen",
+    text: "# Datenschutzerklärung\n\nDie Datenschutzerklärung für die Website und die Anwendung CENTRIC "
+      + "steht auf unserer Website." },
   { id: "agb", titel: "Allgemeine Geschäftsbedingungen",
-    kurz: "Vertragsbedingungen für die Nutzung", text: agbMd },
+    kurz: "Vertragsbedingungen für die Nutzung", adresse: `${WEBSITE_URL}/agb.html`,
+    verweis: "Geschäftsbedingungen öffnen",
+    text: "# Allgemeine Geschäftsbedingungen\n\nDie Allgemeinen Geschäftsbedingungen stehen auf unserer "
+      + "Website." },
   { id: "avv", titel: "Auftragsverarbeitung",
-    kurz: "Vertrag nach Artikel 28 DSGVO mit Anlagen", text: avvMd },
-  { id: "vvz", titel: "Verarbeitungsverzeichnis",
-    kurz: "Verzeichnis nach Artikel 30 DSGVO", text: vvzMd },
+    kurz: "Vertrag nach Artikel 28 DSGVO mit Anlagen", adresse: `${WEBSITE_URL}/kontakt.html#av`,
+    verweis: "AV-Unterlagen anfordern",
+    text: "# Auftragsverarbeitung\n\nDen Vertrag zur Auftragsverarbeitung nach Artikel 28 DSGVO, das "
+      + "Verzeichnis der technischen und organisatorischen Maßnahmen und die Liste der "
+      + "Unterauftragsverarbeiter (derzeit Entwürfe) erhalten Betriebe vorab — vor dem ersten Datensatz. "
+      + "Anfordern lassen sie sich über die Kontaktseite unserer Website." },
 ];
 
 /** Enthält ein Text noch Beispieldaten? Dann muss das oben stehen. */
@@ -231,6 +246,8 @@ export function Rechtstext({ id }) {
           und rechtlich zu prüfen. Er ist keine Rechtsberatung.
         </div>)}
       {markdown(eintrag.text)}
+      {eintrag.adresse && (
+        <p><a href={eintrag.adresse} target="_blank" rel="noopener noreferrer">{eintrag.verweis}</a></p>)}
     </div>);
 }
 

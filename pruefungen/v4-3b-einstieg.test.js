@@ -197,9 +197,13 @@ const ATTRIBUTE_BASIS = {
    Pin-Neubasierung 2026-12-04 (W74 [S], Z14/B3-3, Selbststart personengebunden): main.jsx fragt in SelbstStarten
    GET /starten/modus, blendet die Rollenauswahl aus, wenn nur die Leitung entsteht, sendet dann keine Rollen und zeigt
    den Einladehinweis des Servers. Zwei neue Hinweisfelder mit Inline-Stil (290 → 292), nur Token-Farben (C.dim), keine
-   Form-/Farbliterale. Prüfung: pruefungen/w74-selbststart-modus.test.js. */
+   Form-/Farbliterale. Prüfung: pruefungen/w74-selbststart-modus.test.js.
+   Pin-Neubasierung 2026-12-08 (RECHT-1a, R-05): rechtstexte.jsx holt die Entwürfe aus rechtliches/ nicht mehr ins Bündel,
+   sondern verweist je Text auf die veröffentlichte Fassung der Website (ein <a> ohne Inline-Stil); das Verzeichnis der
+   Verarbeitungstätigkeiten entfällt aus der Liste (5 → 4 Einträge). Keine Form-/Farbwerte, keine neuen Inline-Stile,
+   Radiusstufen unverändert. Prüfung des Inhalts: pruefungen/recht1a-verweise.test.js. */
 const NEUBASIS_SHA256 = {
-  "src/rechtstexte.jsx": "2cd7505ee231774d6cdeb592db7bbce929b224b68c20bda0fdffd57cafb82a09",
+  "src/rechtstexte.jsx": "3f34a5fa67afcb0ed2954addb548d140e86bee5b7f269e7bc47e8531df417f28",
   "src/verlustweg.jsx": "ecd2a9f16d57deca5e25b86e0106a98b16a20e29dc2677d4a2b4bc4732017998",
   "src/main.jsx": "d3c9b5feeb6f1cadb6728685c78f0daef120974e56196ecc7ff0f235c013edf5",
   "src/betreiber-2fa.jsx": "63cceaf7965766dc3d13c87c586f0ebc9d9364efddd24e39b8d260b7b023b75c",

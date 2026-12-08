@@ -54,6 +54,15 @@ export const ANWENDUNG_URL = (ausUmgebung("VITE_ANWENDUNG_URL")
   || "https://app.centric-dienstplanung.de").replace(/\/+$/, "");
 
 /**
+ * Wo die Website wohnt — die vordere Tür (siehe oben). Von hier verweist die
+ * Anwendung auf die veröffentlichten Rechtstexte (Impressum, Datenschutz,
+ * AGB, AV-Unterlagen; RECHT-1a, R-05), statt eigene Entwürfe zu zeigen.
+ * VITE_WEBSITE_URL übersteuert beim Bauen.
+ */
+export const WEBSITE_URL = (ausUmgebung("VITE_WEBSITE_URL")
+  || "https://centric-dienstplanung.de").replace(/\/+$/, "");
+
+/**
  * Baut einen mailto-Verweis mit vorbereitetem Betreff und Rumpf.
  * Angehängt wird, was für eine Antwort gebraucht wird — Betrieb, Rolle,
  * Ansicht, Fassung. Ohne diese Angaben besteht die erste Rückfrage immer
