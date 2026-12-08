@@ -63,6 +63,7 @@ ROOT_UID=0
 ROOT_GID=0
 DOCKER_GRUPPE=docker
 ROOT_SCHLUESSEL=/root/.ssh/authorized_keys
+SSHD_ETC=/etc/ssh
 PLUGIN_VERZ="/usr/local/lib/docker/cli-plugins /usr/local/libexec/docker/cli-plugins /usr/lib/docker/cli-plugins /usr/libexec/docker/cli-plugins"
 # --- Ende der festen Orte ---------------------------------------------------------------------------------------------
 NULL40=0000000000000000000000000000000000000000
@@ -545,6 +546,36 @@ sshd_pruefen() { # konto
   done
 }
 
+# N-4: „sshd -T“ beurteilt nur eine gedachte Verbindung. Ein Match-Block (etwa nach Adresse) oder eine eingebundene
+# Datei an anderem Ort bliebe unsichtbar: Beides ist ein Mangel. Einzige Ausnahme ist die übliche Zeile der
+# Distribution, genau „Include /etc/ssh/sshd_config.d/*.conf“ in sshd_config selbst; dieses Verzeichnis wird mitgelesen.
+sshd_dateien_pruefen() {
+  local haupt="$SSHD_ETC/sshd_config" dir="$SSHD_ETC/sshd_config.d" f z n wort wert
+  local -a dateien=("$haupt")
+  if [[ -e "$dir" || -L "$dir" ]]; then
+    root_eigen "$dir" d && vorfahren_ok "$dir" && [[ -r "$dir" && -x "$dir" ]] || { mangel "sshd: $dir ist unsicher oder nicht lesbar"; return; }
+    for f in "$dir"/* "$dir"/.[!.]* "$dir"/..?*; do [[ ! -e "$f" && ! -L "$f" ]] || dateien+=("$f"); done
+  fi
+  for f in "${dateien[@]}"; do
+    root_eigen "$f" f && vorfahren_ok "$f" && [[ -r "$f" ]] || { mangel "sshd: $f fehlt, ist unsicher oder nicht lesbar"; continue; }
+    [[ "$(tr -d '\0' <"$f" | wc -c)" == "$(wc -c <"$f")" ]] || { mangel "sshd: $f enthält Nullzeichen"; continue; }
+    n=0
+    while IFS= read -r z || [[ -n "$z" ]]; do
+      n=$((n + 1))
+      [[ "$z" =~ ^[[:space:]]*(#.*)?$ ]] && continue
+      # Nur schlichte Schlüsselwörter sind beurteilbar (sshd nähme auch Anführungszeichen an).
+      [[ "$z" =~ ^[[:space:]]*([A-Za-z0-9]+)(([[:space:]]|=).*)?$ ]] || { mangel "sshd: $f Zeile $n ist nicht beurteilbar"; continue; }
+      wort="${BASH_REMATCH[1],,}" wert="${BASH_REMATCH[2]}"
+      case "$wort" in
+        match) mangel "sshd: Match in $f Zeile $n (wirkt je Verbindung, nicht prüfbar)" ;;
+        include)
+          [[ "$wert" =~ ^[[:space:]]+([^[:space:]]+)[[:space:]]*$ && "$f" == "$haupt" && "${BASH_REMATCH[1]}" == "$dir/*.conf" ]] ||
+            mangel "sshd: fremdes Include in $f Zeile $n" ;;
+      esac
+    done <"$f"
+  done
+}
+
 # ======================================================================================================================
 case "$MODUS" in
 trocken | ausfuehren)
@@ -683,6 +714,7 @@ alte-zugaenge-entziehen)
   fi
   sshd_pruefen "$KONTO"
   sshd_pruefen root
+  sshd_dateien_pruefen
   [[ ! -f "$TOR/lib/inventur.sh" ]] || inventur "$TOR/lib/inventur.sh"
   ((MAENGEL == 0)) || { echo "ABBRUCH: $MAENGEL Prüfung(en) nicht bestanden — nichts verändert"; exit 3; }
   if ((AUSFUEHREN == 0)); then echo "TROCKENLAUF — nichts verändert."; exit 0; fi

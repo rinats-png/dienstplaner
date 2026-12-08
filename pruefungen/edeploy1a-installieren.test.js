@@ -46,7 +46,7 @@ function klonAnlegen({ inventurCode = 0 } = {}) {
   let s = lies(path.join(klon, "tor/installieren.sh"));
   const ersetzen = (alt, neu) => { expect(s.includes(alt), alt).toBe(true); s = s.replace(alt, neu); };
   for (const [k, v] of Object.entries({ TOR: P.tor, ZUSTAND: P.zustand, JOURNAL: P.journal, ABLAGE: P.ablage, VERZ: P.verz,
-    WEB_DIR: P.web, ROOT_UID: String(UID), ROOT_GID: String(GID), DOCKER_GRUPPE: GRUPPE, ROOT_SCHLUESSEL: P.rootak })) {
+    WEB_DIR: P.web, ROOT_UID: String(UID), ROOT_GID: String(GID), DOCKER_GRUPPE: GRUPPE, ROOT_SCHLUESSEL: P.rootak, SSHD_ETC: P.sshd })) {
     const m = s.match(new RegExp(`^${k}=.*$`, "m"));
     ersetzen(m[0], `${k}=${v}`);
   }
@@ -68,7 +68,7 @@ beforeEach(() => {
   Object.assign(P, {
     tor: path.join(t, "opt/centric-tor"), zustand: path.join(t, "var/centric-tor"), journal: path.join(t, "var/centric-tor-rueckbau"),
     ablage: path.join(t, "root/ablage"), verz: path.join(t, "app"), web: path.join(t, "web"), heim: path.join(t, "heim"),
-    rootak: path.join(t, "root/.ssh/authorized_keys"),
+    rootak: path.join(t, "root/.ssh/authorized_keys"), sshd: path.join(t, "etc/ssh"),
   });
   for (const d of ["opt", "var", "root"]) mkdirSync(path.join(t, d), { mode: 0o755 });
   stub = path.join(t, "stub");
@@ -97,6 +97,9 @@ esac
   // sshd -T: wirksame Konfiguration aus der Datei „sshd“ (Vorgabewerte).
   schreibe(path.join(stub, "sshd"), `#!/bin/bash\n[[ "$1 $2" == "-T -C" ]] || exit 1\ncat "${t}/sshd.wirksam"\n`, 0o755);
   writeFileSync(path.join(t, "sshd.wirksam"), SSHD_VORGABE);
+  // sshd-Dateien wie bei Debian/Ubuntu: Include des Verzeichnisses, Match nur als Kommentar.
+  schreibe(path.join(P.sshd, "sshd_config"), `# Vorgabe\nInclude ${P.sshd}/sshd_config.d/*.conf\nUsePAM yes\n#Match User x\n`);
+  schreibe(path.join(P.sshd, "sshd_config.d/50-anbieter.conf"), "PasswordAuthentication no\n");
   // Schlüssel (nur öffentliche Teile werden dem Installer gegeben)
   mkdirSync(path.join(t, "schluessel"));
   for (const n of ["betreiber", "betreiber2", "alt", "entwicklung"]) {
@@ -449,6 +452,40 @@ describe.skipIf(!LINUX)("installieren.sh ausfuehren und rueckbau", () => {
       expect(r.aus).toContain(name);
       expect(ak()).toContain("alter-deploy");
     });
+    it.each([
+      ["Match in sshd_config", "sshd_config", "Match Address 203.0.113.7\n", "Match in"],
+      ["Match eingerückt, klein, in sshd_config.d", "sshd_config.d/50-anbieter.conf", "  match user x\n", "Match in"],
+      ["Match mit =", "sshd_config.d/99-x.conf", "Match=User x\n", "Match in"],
+      ["Match in Datei ohne .conf", "sshd_config.d/.versteckt", "Match all\n", "Match in"],
+      ["Match in Anführungszeichen", "sshd_config", '"Match" all\n', "nicht beurteilbar"],
+      ["fremdes Include", "sshd_config", "Include /var/tmp/x.conf\n", "fremdes Include"],
+      ["relatives Include", "sshd_config", "Include sshd_config.d/*\n", "fremdes Include"],
+      ["übliches Include mit Zusatz", "sshd_config", "Include @DIR@/*.conf /var/tmp/x\n", "fremdes Include"],
+      ["übliche Zeile in einer eingebundenen Datei", "sshd_config.d/99-x.conf", "Include @DIR@/*.conf\n", "fremdes Include"],
+    ])("N-4: %s ⇒ Mangel, nichts verändert", (_n, datei, zeile, text) => {
+      installieren();
+      abnahmeVermerken();
+      const f = path.join(P.sshd, datei);
+      schreibe(f, (existsSync(f) ? lies(f) : "") + zeile.replace("@DIR@", `${P.sshd}/sshd_config.d`));
+      const r = inst("alte-zugaenge-entziehen", "--ausfuehren", "--zweite-sitzung-offen");
+      expect(r.code, r.aus).toBe(3);
+      expect(r.aus).toContain(text);
+      expect(ak()).toContain("alter-deploy");
+    });
+    it("N-4: sshd_config fehlt oder Verweis im Verzeichnis ⇒ Mangel; ohne sshd_config.d kein Mangel", () => {
+      installieren();
+      abnahmeVermerken();
+      rmSync(path.join(P.sshd, "sshd_config.d"), { recursive: true });
+      expect(inst("alte-zugaenge-entziehen").code).toBe(0);
+      mkdirSync(path.join(P.sshd, "sshd_config.d"), { mode: 0o755 });
+      symlinkSync("/etc/hostname", path.join(P.sshd, "sshd_config.d/x.conf"));
+      expect(inst("alte-zugaenge-entziehen").code).toBe(3);
+      rmSync(path.join(P.sshd, "sshd_config.d/x.conf"));
+      rmSync(path.join(P.sshd, "sshd_config"));
+      const r = inst("alte-zugaenge-entziehen");
+      expect(r.code).toBe(3);
+      expect(r.aus).toContain("sshd_config fehlt");
+    });
     it("N-4: sshd -T ohne Antwort ⇒ Mangel", () => {
       installieren();
       abnahmeVermerken();
@@ -510,7 +547,9 @@ describe("installieren.sh: Text", () => {
   it("schreibt private Schlüssel nie auf die Ausgabe und verändert Betriebsverzeichnis, sshd und Cron nicht", () => {
     expect(text).not.toMatch(/cat[^\n]*\.b64/);
     expect(text).not.toMatch(/echo[^\n]*\$\(cat/);
-    expect(text).not.toMatch(/crontab|sshd_config|visudo|sudoers/);
+    expect(text).not.toMatch(/crontab|visudo|sudoers/);
+    // Die sshd-Dateien werden nur gelesen (N-4): kein Befehl und keine Umleitung schreibt dorthin.
+    expect(text).not.toMatch(/(>|\btee\b|sed -i|\b(mv|cp|rm|install|chmod|chown|ln) )[^\n]*(SSHD_ETC|sshd_config|\$haupt|\$dir\b)/);
     expect(text).not.toMatch(/chown[^\n]*\$VERZ|chmod[^\n]*\$VERZ/);
   });
   it("feste Orte stehen nur im Block oben; kein Ort kommt aus einem Argument", () => {
