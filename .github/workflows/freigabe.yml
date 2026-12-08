@@ -1,0 +1,107 @@
+# E-DEPLOY-1a, Stufe A: Kandidat auf dem Server bauen lassen und abnehmen (Tor-Aktionen „kandidat“, „abnahme“, K1).
+# Liefert NICHTS aus. Das Tor baut selbst aus seinem Spiegel des öffentlichen Repositorys, nur Commits der ersten
+# Elternlinie von main, mit seinem eigenen Dockerfile. Ausliefern: ausliefern.yml (Umgebung produktion, Freigabe).
+#
+# Job pruefen (ohne Geheimnisse): Eingabe, Linie von main (tor/lib/auf-main.sh), CI-Status (tor/werkzeug/ci-status.sh).
+# Job tor (Umgebung kandidat, Geheimnis TOR_K1): kein Checkout, keine Fremd-Actions; Eingaben nur über env:.
+# Weitere Geheimnisse der Umgebung: TOR_ZIEL (<konto>@<server>), TOR_KNOWN_HOSTS (Zeilen im known_hosts-Format). Als
+# Geheimnisse, nicht als Variablen: Das Protokoll ist öffentlich und zeigt sonst die Adresse schon im Kopf des Schritts.
+name: "Tor: Kandidat und Abnahme"
+run-name: "kandidat ${{ inputs.commit }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: "Commit (40 Hex, erste Elternlinie von main)"
+        type: string
+        required: true
+
+permissions: {}
+
+concurrency:
+  group: tor-freigabe
+  cancel-in-progress: false
+
+jobs:
+  pruefen:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      checks: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Eingabe, Linie von main, CI-Status
+        env:
+          COMMIT: ${{ inputs.commit }}
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Eingabe commit ist keine volle Commit-Kennung"; exit 1; }
+          rc=0
+          bash tor/lib/auf-main.sh . "$COMMIT" refs/remotes/origin/main || rc=$?
+          ((rc == 0)) || { echo "::error::Commit liegt nicht auf der ersten Elternlinie von main"; exit 1; }
+          ci="$(bash tor/werkzeug/ci-status.sh "$REPO" "$COMMIT")" || { echo "::error::$ci"; exit 1; }
+          echo "$ci"
+          printf '### Prüfung\n\ncommit=%s\n\n%s\n' "$COMMIT" "$ci" >>"$GITHUB_STEP_SUMMARY"
+
+  tor:
+    needs: pruefen
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    environment: kandidat
+    permissions: {}
+    steps:
+      - name: Kandidat bauen und abnehmen (K1)
+        env:
+          COMMIT: ${{ inputs.commit }}
+          TOR_SCHLUESSEL: ${{ secrets.TOR_K1 }}
+          TOR_ZIEL: ${{ secrets.TOR_ZIEL }}
+          TOR_KNOWN_HOSTS: ${{ secrets.TOR_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Eingabe commit ungültig"; exit 1; }
+          # --- Verbindung (gleich in freigabe.yml, ausliefern.yml, website.yml) ---
+          [[ "$TOR_ZIEL" =~ ^[a-z_][a-z0-9_-]{0,31}@[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$ ]] ||
+            { echo "::error::Geheimnis TOR_ZIEL fehlt oder ist ungültig"; exit 1; }
+          # Öffentliches Protokoll: die Adresse auch ohne Konto maskieren; ssh-Meldungen werden unten verworfen.
+          echo "::add-mask::${TOR_ZIEL#*@}"
+          d="$(mktemp -d)"
+          trap 'rm -rf -- "$d"' EXIT
+          printf '%s\n' "$TOR_KNOWN_HOSTS" | { grep -v '^[[:space:]]*$' || true; } >"$d/known_hosts"
+          [[ -s "$d/known_hosts" ]] &&
+            ! grep -qvE '^[^@#[:space:]][^[:space:]]* (ssh-ed25519|ecdsa-sha2-nistp(256|384|521)|ssh-rsa) [A-Za-z0-9+/]+={0,2}$' "$d/known_hosts" ||
+            { echo "::error::Geheimnis TOR_KNOWN_HOSTS fehlt oder ist ungültig"; exit 1; }
+          { printf '%s' "$TOR_SCHLUESSEL" | base64 -d >"$d/schluessel"; } 2>/dev/null && [[ -s "$d/schluessel" ]] ||
+            { echo "::error::Geheimnis fehlt oder ist kein base64"; exit 1; }
+          tor() {
+            ssh -F /dev/null -i "$d/schluessel" -o IdentitiesOnly=yes -o IdentityAgent=none -o BatchMode=yes \
+              -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$d/known_hosts" -o GlobalKnownHostsFile=/dev/null \
+              -o UpdateHostKeys=no -o RequestTTY=no -o ForwardAgent=no -o ForwardX11=no -o ClearAllForwardings=yes \
+              -o ConnectTimeout=30 -o ServerAliveInterval=30 -o ServerAliveCountMax=10 -o LogLevel=ERROR -- "$TOR_ZIEL" "$1" 2>/dev/null
+          }
+          # Nur Zeilen in der festen Form des Tors gelangen ins Protokoll.
+          melden() {
+            if [[ "$1" =~ ^TOR\ [a-z-]+\ [A-Z]+\ [a-z0-9-]+(\ [a-z-]+=[a-z0-9:-]+)*$ ]]; then echo "$1"; else echo "keine gültige Antwort des Tors"; fi
+          }
+          # --- Ablauf ---
+          aus="$(tor "kandidat $COMMIT" </dev/null | head -c 512)" || true
+          melden "$aus"
+          [[ "$aus" =~ ^TOR\ kandidat\ OK\ gebaut\ commit=$COMMIT\ quelle=[0-9a-f]{64}\ bild=(sha256:[0-9a-f]{64})$ ]] ||
+            { echo "::error::kandidat nicht erfolgreich"; exit 1; }
+          bild="${BASH_REMATCH[1]}"
+          aus="$(tor abnahme </dev/null | head -c 512)" || true
+          melden "$aus"
+          [[ "$aus" == "TOR abnahme OK abgenommen commit=$COMMIT bild=$bild" ]] ||
+            { echo "::error::abnahme nicht erfolgreich oder anderer Kandidat"; exit 1; }
+          printf '### Kandidat abgenommen\n\ncommit=%s\n\nbild=%s\n\nAusliefern: ausliefern.yml mit genau diesen Werten.\n' \
+            "$COMMIT" "$bild" >>"$GITHUB_STEP_SUMMARY"
