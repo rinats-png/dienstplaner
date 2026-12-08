@@ -186,7 +186,7 @@
             {
               "id": "bereitschaftsdienst",
               "name": "Bereitschaftsdienst und Rufbereitschaft mit Anrechnung",
-              "beschreibung": "Bereitschaftsstufen mit Anrechnungsfaktor und Inanspruchnahme. Eine wöchentliche Höchstarbeitszeit einschließlich Bereitschaft stellt die Leitung als betriebliche Grenze mit Grundlage (Tarifvertrag oder Betriebsvereinbarung) ein. Die Anrechnung wird berechnet, fließt aber noch nicht ins Stundenkonto.",
+              "beschreibung": "Bereitschaftsstufen mit Anrechnungsfaktor und Inanspruchnahme. Eine wöchentliche Höchstarbeitszeit einschließlich Bereitschaft stellt die Leitung als betriebliche Grenze mit Grundlage (Tarifvertrag oder Betriebsvereinbarung) ein; sie wird erfasst, aber noch nicht geprüft. Die Anrechnung wird berechnet, fließt aber noch nicht ins Stundenkonto.",
               "status": "vorlaeufig"
             },
             {
