@@ -242,13 +242,16 @@ def paket_status(p):
 
 
 # E6-4 (Q-D): Umfang und Status eines Pakets aus der Registry (preise.json, je Paket `umfang`). Ein Modul mit Status
-# „vorlaeufig“ ist technisch fertig und im Testbetrieb freischaltbar, die fachliche Abnahme ist offen; „freigegeben“
+# „vorlaeufig“ ist nur im Pilotbetrieb freischaltbar (ein selbst angelegter Testbetrieb kann das nicht), die fachliche Abnahme ist offen; „freigegeben“
 # ist freigegeben; „geplant“ ist in Vorbereitung. Fail-closed: ein unbekannter Modulstatus bricht den Bau ab; ein Paket
 # ohne Umfang, ohne Module, mit einem geplanten Modul oder mit Stufe „geplant“ bleibt „In Vorbereitung“.
 MODUL_STATUS = ("geplant", "vorlaeufig", "freigegeben")
-PAKET_TESTBETRIEB = "Technisch fertig, im Testbetrieb freischaltbar – noch nicht buchbar, fachliche Abnahme offen"
+PAKET_TESTBETRIEB = ("Nur im Pilotbetrieb nach Freischaltung durch den Betreiber – noch nicht buchbar, "
+                     "fachliche Abnahme offen")
 # Hinweis je Modul, wo der Umfang hinter dem Namen zurückbleibt (WP-22): keine Kontowirkung bewerben.
 MODUL_ZUSATZ = {
+    "bereichsplan": "„Wachabteilung“ ist die Bezeichnung der Einheit im Rettungsdienst; eine eigene "
+                    "Wachabteilungsfunktion gibt es nicht.",
     "bereitschaftsdienst": "Die Anrechnung wird berechnet, fließt aber noch nicht ins Stundenkonto.",
 }
 for _p in PAKET_DATEN.values():
@@ -352,7 +355,7 @@ PAKETE = [
     dict(id="sicherheit", name="Sicherheitsdienst",
          kurz="Objektbezogene Posten, Wachbuch und Objektbericht für den Auftraggeber."),
     dict(id="pflege", name="Pflege",
-         kurz="Bereichsplanung und Pflegequalifikationen; Fachkraftquote je Dienst und Übergabeprotokoll."),
+         kurz="Bereichsplanung und Pflegequalifikationen; Übergabeprotokoll."),
     dict(id="klinik", name="Klinik",
          kurz="Bereitschaftsdienst und Rufbereitschaft, geteilte Dienste, Funktionsdienste, Rotationen."),
     dict(id="industrie", name="Industrie und Anlagen",
@@ -859,7 +862,7 @@ seiten["index.html"] = dict(
           <li><i class="m f"></i> Früh</li><li><i class="m s"></i> Spät</li>
           <li><i class="m n"></i> Nacht</li><li><i class="m o"></i> frei</li>
         </ul>
-        <p class="i-regel">Zyklus 24 Tage, sechs Gruppen, Versatz vier Tage.</p>
+        <p class="i-regel">Rechenbeispiel: Zyklus 24 Tage, sechs Gruppen, Versatz vier Tage.</p>
         <button class="i-pause" type="button" data-loop-toggle aria-pressed="false">Anhalten</button>
       </div>
     </div>
@@ -875,7 +878,7 @@ seiten["index.html"] = dict(
                t="Ausgerollte Pläne haben eine Jahresgrenze. Wer über sie hinaus plant, "
                  "pflegt zwei Wahrheiten — die im System und die an der Wand."),
           dict(icon="uhr", h="Die Prüfung kommt zu spät",
-               t="Ruhezeit, Höchstarbeitszeit, Nachtdienstfolgen: Fällt das erst in der "
+               t="Ruhezeit, lange Dienste, Nachtdienstfolgen: Fällt das erst in der "
                  "Lohnabrechnung auf, ist der Monat gelaufen und der Verstoß dokumentiert."),
           dict(icon="personen", h="Der Ersatz wird gesucht, nicht gefunden",
                t="Wer darf diese Schicht überhaupt übernehmen? Wer hat den Nachweis, wer "
@@ -885,13 +888,13 @@ seiten["index.html"] = dict(
 {sect(f'''<div class="split">
   <div>
     <h2>Ein Zyklus, sechs Gruppen, ein Versatz</h2>
-    <p class="lead">Andere Systeme rollen Dienstpläne aus und stoßen am Jahresende an eine Grenze.
+    <p class="lead">Ausgerollte Dienstpläne stoßen am Jahresende an eine Grenze.
       CENTRIC speichert je Gruppe genau zwei Dinge: den Zyklus und den Tag,
       an dem sie ihn begonnen hat. Alles andere ist Arithmetik. Deshalb gibt es keinen
       Rollout, keine Jahresgrenze und keinen Zustand, der nachgepflegt werden muss.</p>
     <ul class="tick gross">
       <li>Jeder Tag der Vergangenheit und der Zukunft ist sofort berechenbar</li>
-      <li>Eine Änderung am Modell wirkt rückwirkend und vorausschauend zugleich</li>
+      <li>Eine Änderung am Zyklus wirkt rückwärts wie vorwärts; abgeschlossene Monate behalten ihre Ist-Stunden</li>
       <li>Abweichungen werden einzeln gespeichert — der Plan bleibt die Regel</li>
       <li>Der gerechnete Plan wird trotzdem ausgeschrieben, wo andere Systeme ihn brauchen</li>
     </ul>
@@ -907,26 +910,25 @@ seiten["index.html"] = dict(
       karten([
           dict(icon="rotation", h="Rotationsmodelle",
                t="Drei-, Vier- und Fünfgruppenmodelle sowie Vollkonti-Vorlagen — oder ein "
-                 "eigener Zyklus über beliebig viele Wochen."),
+                 "eigener Zyklus bis zu sechs Wochen."),
           dict(icon="schild", h="Arbeitszeitprüfung",
-               t="Ruhezeit, Höchstarbeitszeit, Dienste und Nachtdienste in Folge werden beim "
-                 "Eintragen geprüft, nicht am Monatsende."),
+               t="Ruhezeit, Dienste über zehn Stunden sowie Dienste und Nachtdienste in Folge "
+                 "werden laufend am Plan geprüft, nicht erst am Monatsende."),
           dict(icon="haken", h="Qualifikationen mit Ablauf",
                t="Nachweise laufen ab. CENTRIC warnt vor und nach Ablauf, mit "
-                 "Bestätigungsprotokoll. Branchenspezifische Prüfungen gehören zu den "
-                 "Branchenpaketen (noch nicht buchbar)."),
+                 "Bestätigungsprotokoll."),
           dict(icon="tausch", h="Anträge und Tauschbörse",
                t="Urlaub, Freiwünsche und Tausch laufen über einen Weg. Vor der Entscheidung "
-                 "zeigt CENTRIC, welche Lücke entsteht."),
+                 "zeigt CENTRIC eine Kapazitätsvorschau der nächsten acht Wochen mit den offenen Anträgen."),
           dict(icon="konto", h="Stundenkonten und Zuschläge",
                t="Zeiten werden erfasst, bestätigt und fortgeschrieben. Zuschläge rechnet "
                  "CENTRIC in Stunden — Beträge bleiben in der Lohnbuchhaltung."),
           dict(icon="diagramm", h="Belastbarkeitsanalyse",
                t="Wer trägt wie viele Nächte, wie viele Wochenenden, wie viele Einsprünge? "
                  "Sichtbar, bevor jemand ausfällt."),
-          dict(icon="handy", h="Mobil ohne App-Zwang",
-               t="Der eigene Plan, Kalender-Feed, Weckzeiten und Stempeln im Browser — "
-                 "auf jedem Gerät, ohne Installationszwang."),
+          dict(icon="handy", h="Im Browser, ohne App-Zwang",
+               t="Der eigene Plan, Anträge und Stempeln im Browser, ohne Installationszwang. "
+                 "Die mobile Ansicht ist noch in Vorbereitung."),
           dict(icon="export", h="Datenmitnahme",
                t="Die Anwendung exportiert in offenen Formaten; Umfang und Bedingungen werden individuell vereinbart."),
           dict(icon="auge", h="Gestaffelte Zugriffstiefe",
@@ -943,13 +945,13 @@ seiten["index.html"] = dict(
          Feiertage — deshalb wird jeder Standort einzeln geführt.</p></li>
   <li><span class="nr">02</span><h3>Personal anlegen</h3>
       <p>Personen mit Wochenstunden, Teilzeit, Qualifikationen und Zugangsart anlegen.
-         Das Einlesen einer bestehenden Liste per Datei ist in Vorbereitung.</p></li>
+         Eine Personenliste lässt sich auch als CSV-Datei einlesen.</p></li>
   <li><span class="nr">03</span><h3>Modell und Startpunkt</h3>
       <p>Ein Rotationsmodell wählen, den Gruppen ihren Startpunkt geben — ab hier steht
          der Plan für jeden Tag, rückwärts wie vorwärts.</p></li>
   <li><span class="nr">04</span><h3>Prüfen und freigeben</h3>
       <p>Die Prüfung lesen, Lücken schließen, freigeben. Ab der Freigabe hält CENTRIC den
-         damaligen Stand fest — jede spätere Änderung bleibt nachvollziehbar.</p></li>
+         damaligen Stand fest — Abweichungen davon bleiben sichtbar.</p></li>
 </ol>''', "sect-hell")}
 
 {sect(kopfzeile("Branchen", "Ein Rechenkern, vier Fachpakete",
@@ -994,14 +996,15 @@ seiten["index.html"] = dict(
 {sect(kopfzeile("Häufige Fragen", "Was Betriebe vor der Einführung fragen") +
       faq_liste([
           ("Müssen wir unseren bestehenden Plan neu aufbauen?",
-           "Nein. Sie tragen das Modell ein, das Sie ohnehin fahren — Zyklus und Startpunkt "
-           "je Gruppe. Ein Dateiimport für bestehende Listen ist in Vorbereitung."),
+           "In der Regel nicht: Sie tragen Zyklus und Startpunkt je Gruppe ein, als Vorlage oder "
+           "als eigenen Zyklus bis zu sechs Wochen. Eine Personenliste lässt sich als CSV-Datei einlesen."),
           ("Was passiert am Jahresende?",
            "Nichts. Es gibt keine Jahresgrenze, weil nichts ausgerollt wird. Der 14. März "
            "in vier Jahren wird genauso gerechnet wie der morgige Tag."),
           ("Sehen wir Verstöße vor oder nach der Planung?",
-           "Vorher. Vor dem Eintragen zeigt CENTRIC die Folgen: Ruhezeit, Wochenstunden, "
-           "nächste Dienste. Wer nicht darf, steht mit Begründung unten in der Liste."),
+           "Beim Planen. Befunde stehen laufend im Plan; beim Einteilen warnt CENTRIC etwa bei zu "
+           "kurzer Ruhezeit, fehlender Qualifikation oder Abwesenheit. Wer nur mit Abweichung "
+           "einspringen kann, steht in der Ersatzliste mit Begründung unten."),
           ("Kommen wir wieder heraus?",
            "Die Anwendung exportiert in offenen Formaten; Umfang und Bedingungen werden individuell vereinbart."),
       ]) +
@@ -1024,9 +1027,9 @@ seiten["funktionen.html"] = dict(
       karten([
           dict(icon="rotation", h="Zyklus und Versatz",
                t="Das Herzstück. Je Gruppe werden Zyklus und Startpunkt gespeichert.",
-               punkte=["Zyklen über beliebig viele Wochen", "Vorlagen für 3-, 4- und "
+               punkte=["Eigene Zyklen bis zu sechs Wochen", "Vorlagen für 3-, 4- und "
                        "5-Gruppenmodelle sowie Vollkonti", "Rückwärts wie vorwärts ohne Grenze",
-                       "Modelländerung wirkt in beide Richtungen"]),
+                       "Abgeschlossene Monate behalten ihre Ist-Stunden"]),
           dict(icon="kalender", h="Dienstarten",
                t="Früh, Spät, Nacht, Zwischendienste, Bereitschaft.",
                punkte=["Ende vor Start bedeutet Folgetag", "Pausen, Faktor und Anrechnung",
@@ -1034,20 +1037,20 @@ seiten["funktionen.html"] = dict(
           dict(icon="personen", h="Abweichungen",
                t="Einzelne Änderungen überschreiben die Regel — und nur diese.",
                punkte=["Tagesgenau je Person", "Der Zyklus bleibt unangetastet",
-                       "Jede Abweichung im Protokoll", "Rücknahme ohne Nebenwirkung"]),
+                       "Änderungen mit Zeitpunkt festgehalten", "Rücknahme ohne Nebenwirkung"]),
       ]))}
 
-{sect(kopfzeile("Prüfung", "Bevor etwas geschieht, nicht danach",
+{sect(kopfzeile("Prüfung", "Laufend, nicht erst in der Abrechnung",
                 "CENTRIC prüft laufend gegen Arbeitszeitgesetz, Mindestbesetzung und "
                 "Qualifikationen. Die Befunde stehen im Plan, nicht in einem Bericht.") +
       '''<div class="pruef">
   <div class="pruef-liste">
     <div><strong>Ruhezeit unterschritten</strong><span>Elf Stunden zwischen zwei Diensten,
-      mit den Ausnahmen der Branche</span></div>
+      ein strengerer Wert ist einstellbar</span></div>
     <div><strong>Dienste in Folge</strong><span>Serie und Grenzwert je Betrieb einstellbar</span></div>
     <div><strong>Nachtdienste in Folge</strong><span>Eigener Grenzwert, eigene Warnung</span></div>
-    <div><strong>Höchstarbeitszeit</strong><span>Zwölfstündige Dienste nur unter den
-      Bedingungen des Arbeitszeitgesetzes</span></div>
+    <div><strong>Lange Dienste</strong><span>Hinweis ab mehr als zehn Stunden; den
+      Ausgleichszeitraum zeigt die Ansicht „Prüfung“</span></div>
     <div><strong>Unterbesetzung</strong><span>Je Dienstart und Wochentag, mit Dokumentation
       der bewussten Ausnahme</span></div>
     <div><strong>Fehlende Qualifikation</strong><span>Zahl der erforderlichen Nachweise je
@@ -1069,17 +1072,17 @@ seiten["funktionen.html"] = dict(
                t="Vor dem Ausschreiben zeigt CENTRIC, wie viele Personen die Schicht "
                  "überhaupt übernehmen dürfen. Steht dort null, hilft nur die gezielte Suche."),
           dict(icon="brief", h="Anträge entscheiden",
-               t="Urlaub, Freiwunsch, Tausch. Vor der Entscheidung sind die Folgen sichtbar: "
-                 "Lücken, Ruhezeit, Wochenstunden, Resturlaub."),
+               t="Urlaub, Freiwunsch, Tausch. Eine Kapazitätsvorschau der nächsten acht Wochen "
+                 "bezieht die offenen Anträge ein."),
           dict(icon="haken", h="Checklisten an Schichten",
                t="Was zu Beginn und zum Ende einer Schicht zu tun ist, hängt an der "
                  "Dienstart — nicht an einem Zettel im Wachraum."),
           dict(icon="uhr", h="Zeiten und Zuschläge",
                t="Stempeln, bestätigen, fortschreiben. CENTRIC rechnet Stunden, keine Beträge — "
                  "Stundensätze gehören in die Lohnabrechnung."),
-          dict(icon="handy", h="Schneller tippen als klicken",
-               t="Die tägliche Arbeit läuft über Tastatur und Kürzel. Für Planer, die den "
-                 "Plan im Kopf haben und ihn nur eintragen wollen."),
+          dict(icon="handy", h="Schnellsuche per Tastatur",
+               t="Mit Strg+K öffnet sich eine Schnellsuche, die zu Ansichten, Personen und "
+                 "Tagen führt."),
       ]))}
 
 {sect(kopfzeile("Auswertung", "Zahlen, die eine Entscheidung tragen") +
@@ -1088,7 +1091,7 @@ seiten["funktionen.html"] = dict(
                t="Nächte, Wochenenden, Einsprünge und Serien je Person über die Zeit. "
                  "Sichtbar, solange man noch gegensteuern kann."),
           dict(icon="konto", h="Stundenkonten",
-               t="Soll und Ist je Person, mit Ausgleichsgrenze und Ausgleichsfrist. Offene "
+               t="Soll und Ist je Person, mit Ausgleichsgrenze. Offene "
                  "Zeiten bleiben als Hochrechnung erkennbar."),
           dict(icon="export", h="Lohnvorbereitung",
                t="Export für die Lohnvorbereitung als CSV im DATEV-nahen Format: Stunden, "
@@ -1101,8 +1104,8 @@ seiten["funktionen.html"] = dict(
       ], "grid-4"), "sect-hell")}
 
 {sect(f'''{kopfzeile("Zugriff", "Sechs Rollen, gestaffelte Tiefe",
-      "Jeder sieht genau so viel, wie er zu verantworten hat. Der Betreiber der Software "
-      "sieht ausschließlich Zahlen — niemals Namen, niemals Dienstpläne.")}
+      "Jeder sieht genau so viel, wie er zu verantworten hat. Die Betreibersicht der Anwendung "
+      "zeigt keine Namen, Dienstpläne, Zeiten oder Abwesenheiten der Beschäftigten.")}
 <div class="tabelle-w" tabindex="0" role="region" aria-label="Tabelle, seitlich verschiebbar"><table class="tab">
 <thead><tr><th>Rolle</th><th>Kürzel</th><th>Was diese Rolle darf</th></tr></thead>
 <tbody>{"".join(f"<tr><td><strong>{n}</strong></td><td><span class='kurz'>{k}</span></td>"
@@ -1338,9 +1341,8 @@ Einrichtung — eine Patientenadresse, eine kleine Außenstelle, ein Notfallquar
       faq_liste([
           ("Warum zahlt nur, wer plant?",
            "Weil Kopfpauschalen genau die Betriebe bestrafen, die viele Menschen "
-           "beschäftigen — und das sind in der Schichtarbeit alle. Ein Pflegedienst mit "
-           "fünf Touren oder ein Wachdienst mit acht Objekten zahlt bei Kopfpreisen "
-           "schnell das Drei- bis Vierfache. Im vorläufigen Preismodell richtet sich der "
+           "beschäftigen — und das sind in der Schichtarbeit alle. Im vorläufigen "
+           "Preismodell richtet sich der "
            "Preis deshalb nach Planer-Zugängen und Standorten. Die Konditionen werden "
            "individuell vereinbart."),
           ("Was passiert, wenn ein Standort wächst?",
@@ -1392,24 +1394,25 @@ seiten["sicherheit.html"] = dict(
 
 {sect(karten([
     dict(icon="schloss", h="Server in der EU",
-         t="Betrieb auf einem virtuellen Server der IONOS SE in Spanien (EU); Sicherungen "
-           "liegen auf demselben Server. Übertragung ausschließlich über TLS."),
+         t="Betrieb auf einem virtuellen Server der IONOS SE in Spanien (EU). Übertragung "
+           "ausschließlich über TLS."),
     dict(icon="auge", h="Gestaffelte Zugriffstiefe",
-         t="Sechs Rollen mit getrennten Rechten. Ein Sub-Planer sieht die eigene Einheit, "
-           "nicht den Betrieb. Rechte sind je Betrieb anpassbar."),
-    dict(icon="haken", h="Der Betreiber sieht keine Namen",
-         t="Die Betreibersicht enthält ausschließlich Kennzahlen — keine Namen, keine "
-           "Dienstpläne, keine Personendaten. Das ist im Rechenkern verankert, nicht "
-           "im Handbuch."),
-    dict(icon="konto", h="Vollständiges Protokoll",
-         t="Wer hat wann was geändert. Ab der Freigabe eines Monats hält CENTRIC den "
-           "damaligen Stand fest — jede spätere Änderung bleibt sichtbar."),
+         t="Sechs Rollen mit getrennten Rechten. Ein Sub-Planer ändert Einsätze nur in der "
+           "eigenen Einheit. Rechte sind je Betrieb anpassbar."),
+    dict(icon="haken", h="Betreibersicht ohne Beschäftigtennamen",
+         t="Die Betreibersicht der Anwendung zeigt keine Namen, Dienstpläne, Zeiten oder "
+           "Abwesenheiten der Beschäftigten. Sie zeigt Vertrags- und Abrechnungsangaben des "
+           "Betriebs mit Ansprechperson und geänderte Anmeldeadressen, um Kontoübernahmen zu erkennen."),
+    dict(icon="konto", h="Änderungen nachvollziehen",
+         t="Planänderungen werden mit Zeitpunkt festgehalten. Ab der Freigabe eines Monats "
+           "hält CENTRIC den damaligen Stand fest — Abweichungen davon bleiben sichtbar."),
     dict(icon="brief", h="Auskunft nach Artikel 15",
-         t="Für eine einzelne Person auf Knopfdruck erzeugbar: alle zu ihr gespeicherten "
-           "Daten in lesbarer Form."),
-    dict(icon="export", h="Löschfristen automatisch",
-         t="Die Aufbewahrungsfrist nach Austritt ist einstellbar, voreingestellt sind "
-           "24 Monate. Nach Ablauf werden alte Daten anonymisiert."),
+         t="Für eine einzelne Person auf Knopfdruck als Datei: die Daten, die der Betrieb in "
+           "der Anwendung zu ihr führt."),
+    dict(icon="export", h="Aufbewahrungsfristen",
+         t="Je Betrieb einstellbar; voreingestellt sind 6 Monate für Stammdaten nach Austritt "
+           "und 24 Monate für Plan- und Zeitdaten. Den Löschlauf mit Anonymisierung löst die "
+           "Leitung aus."),
 ], tag="h2"))}
 
 {sect(f'''<div class="split split-eng">
@@ -1419,27 +1422,25 @@ seiten["sicherheit.html"] = dict(
       Auftragsverarbeitung samt technischen und organisatorischen Maßnahmen bekommen Sie
       vor der Einrichtung — nicht auf Nachfrage.</p>
     <ul class="tick gross">
-      <li>AV-Vertrag nach Artikel 28 DSGVO, unterschriftsreif</li>
+      <li>AV-Vertrag nach Artikel 28 DSGVO (derzeit im Entwurf)</li>
       <li>Verzeichnis der technischen und organisatorischen Maßnahmen</li>
       <li>Liste der Unterauftragsverarbeiter mit Sitz und Zweck</li>
       <li>Meldewege und Fristen bei Vorfällen</li>
-      <li>Löschkonzept und Nachweis der Löschung</li>
+      <li>Löschkonzept (derzeit im Entwurf)</li>
     </ul>
     <a class="btn btn-primary" href="kontakt.html#av">AV-Unterlagen anfordern</a>
   </div>
   <div class="karte karte-still">
     <h3>Mitbestimmung</h3>
-    <p>Die Einführung eines Dienstplansystems ist mitbestimmungspflichtig. Wir liefern
-      dafür, was der Betriebsrat braucht:</p>
+    <p>Die Einführung eines Dienstplansystems ist mitbestimmungspflichtig. Dafür ist
+      vorgesehen:</p>
     <ul class="tick">
       <li>Rein lesender Zugang für Betriebsratsmitglieder</li>
       <li>Einsicht in Pläne, Personalliste und Nachweise</li>
       <li>Je Modul Aktivierungsstand, Mitbestimmungsbestätigung und Modulprotokoll
         (ohne Grund und Aktenzeichen)</li>
       <li>Bestätigungen „Warnen statt sperren“ als Zählwerte, ohne Namen</li>
-      <li>Beschreibung aller ausgewerteten Kennzahlen</li>
       <li>Keine verdeckte Leistungs- oder Verhaltenskontrolle</li>
-      <li>Muster für eine Betriebsvereinbarung auf Anfrage</li>
     </ul>
   </div>
 </div>''', "sect-dunkel", "av")}
@@ -1452,8 +1453,7 @@ seiten["sicherheit.html"] = dict(
       <div class="karte"><h3>Wartung</h3><p>Wartungsarbeiten werden so geplant, dass
         Beeinträchtigungen des laufenden Betriebs möglichst gering bleiben.</p></div>
       <div class="karte"><h3>Ausfall</h3><p>Exportierte Pläne liegen als Datei vor und
-        bleiben ohne die Anwendung lesbar. Der Kalender-Feed wird von der Anwendung
-        bereitgestellt.</p></div>
+        bleiben ohne die Anwendung lesbar.</p></div>
       </div>''', "sect-hell")}
 
 {sect(kopfzeile("Häufige Fragen", "Datenschutz in der Praxis") +
@@ -1463,9 +1463,10 @@ seiten["sicherheit.html"] = dict(
            "Ein Verzeichnis der eingesetzten Dienstleister mit Sitz und Zweck ist Teil der "
            "AV-Unterlagen."),
           ("Nutzen Sie Tracker oder Werbe-Cookies?",
-           "Nein — weder auf dieser Website noch in der Anwendung. Auch die Anwendung setzt "
-           "keine Cookies; die Anmeldung nutzt ein Sitzungsmerkmal, das der Browser nur auf "
-           "Wunsch über das Schließen hinaus behält."),
+           "Nein — weder auf dieser Website noch in der Anwendung. Die Anmeldung mit Zugangscode "
+           "setzt kein Cookie; ihr Sitzungsmerkmal behält der Browser nur auf Wunsch über das "
+           "Schließen hinaus. Die Anmeldung mit E-Mail-Konto nutzt ein technisch notwendiges "
+           "Sitzungs-Cookie."),
           ("Kann der Betriebsrat mitlesen?",
            "Ja, das ist vorgesehen. Der Zugang ist rein lesend und umfasst Pläne, Personalliste "
            "und Nachweise, je Modul den Aktivierungsstand, die Mitbestimmungsbestätigung und das "
@@ -1477,12 +1478,11 @@ seiten["sicherheit.html"] = dict(
            "Vertragsende werden individuell vereinbart."),
           ("Werden Beschäftigte überwacht?",
            "Nein. CENTRIC wertet aus, was für die Planung nötig ist — Belastung, Stunden, "
-           "Qualifikationen. Es gibt keine verdeckte Auswertung; welche Kennzahlen die Anwendung "
-           "bildet, ist beschrieben und Teil der Unterlagen für die Mitbestimmung."),
+           "Qualifikationen. Es gibt keine verdeckte Auswertung."),
       ]))}
 
 {cta("Prüfen Sie uns vor der Unterschrift",
-     "Wir schicken AV-Vertrag, TOM-Verzeichnis und Unterauftragsverarbeiter vorab — "
+     "Wir schicken die Entwürfe von AV-Vertrag und TOM-Verzeichnis sowie die Unterauftragsverarbeiter vorab — "
      "damit Ihr Datenschutzbeauftragter entscheiden kann, bevor Daten eingestellt werden.")}
 """)
 
@@ -1495,7 +1495,7 @@ seiten["ueber-uns.html"] = dict(
 {sect(kopfzeile("Über uns", "Wir bauen für die Schicht, nicht für das Büro",
                 "CENTRIC ist aus der Beobachtung entstanden, dass Dienstplanung in "
                 "durchgehenden Betrieben etwas anderes ist als Terminplanung — und dass "
-                "fast jede Software so tut, als wäre sie dasselbe.", tag="h1"), "sect-titel")}
+                "viele Programme so tun, als wäre es dasselbe.", tag="h1"), "sect-titel")}
 
 {sect(f'''<div class="split">
   <div>
@@ -1505,7 +1505,7 @@ seiten["ueber-uns.html"] = dict(
       Systeme, die im November hektisch werden.</p>
     <p>Unsere Antwort lautet: ein Zyklus und ein Startpunkt. Aus dieser Antwort folgt alles
       andere — dass jeder Tag der Vergangenheit und Zukunft berechenbar ist, dass eine
-      Modelländerung in beide Richtungen wirkt, dass es keinen Zustand gibt, den jemand
+      Änderung am Zyklus rückwärts wie vorwärts wirkt, dass es keinen Zustand gibt, den jemand
       nachpflegen muss.</p>
     <p>Diese Entscheidung ist unbequem, weil sie mehr Arithmetik verlangt. Sie ist der
       Grund, warum CENTRIC an der Stelle einfach ist, an der es darauf ankommt.</p>
@@ -1517,28 +1517,27 @@ seiten["ueber-uns.html"] = dict(
       karten([
           dict(h="Prüfen statt melden",
                t="Ein Verstoß, der erst in der Abrechnung auffällt, ist kein Hinweis mehr, "
-                 "sondern ein Vorgang. CENTRIC prüft, bevor etwas geschieht."),
+                 "sondern ein Vorgang. CENTRIC prüft laufend am Plan."),
           dict(h="Keine stillschweigende Annahme",
-               t="Wer abwesend ist, kann nicht eingeteilt werden — CENTRIC lehnt das ab, "
-                 "statt es kommentarlos zu übernehmen. Nichts wird überschrieben, ohne "
-                 "es zu zeigen."),
+               t="Wer abwesend ist, wird nicht stillschweigend eingeteilt: CENTRIC meldet den "
+                 "Konflikt und trägt den Dienst nur mit ausdrücklicher Bestätigung ein."),
           dict(h="Ihre Daten gehören Ihnen",
                t="Die Anwendung exportiert in offenen Formaten; Umfang und Bedingungen werden individuell vereinbart."),
           dict(h="Preis ohne Strafe fürs Wachsen",
                t="Bezahlt wird, wer plant — im vorläufigen Preismodell zählen Planer-Zugänge und Standorte. "
                  "Kopfpauschalen bestrafen genau die Betriebe, die viele Menschen "
                  "beschäftigen."),
-          dict(h="Der Betreiber sieht keine Namen",
-               t="Wir verkaufen Software, wir führen Ihren Betrieb nicht. Die Betreibersicht "
-                 "enthält Kennzahlen — sonst nichts."),
-          dict(h="Barrierefrei, weil Schicht keine Ausnahme kennt",
-               t="Kontraste, Tastaturbedienung und Vorlesbarkeit sind Anforderungen, "
-                 "keine späteren Verbesserungen."),
+          dict(h="Wir führen Ihren Betrieb nicht",
+               t="Wir verkaufen Software. Die Betreibersicht der Anwendung zeigt keine Namen, "
+                 "Dienstpläne, Zeiten oder Abwesenheiten der Beschäftigten."),
+          dict(h="Barrierefreiheit als Anspruch",
+               t="Kontraste, Tastaturbedienung und Vorlesbarkeit sind unser Anspruch. Für die "
+                 "Anwendung liegt noch keine Erklärung zur Barrierefreiheit vor."),
       ]), "sect-hell")}
 
 {sect(f'''{kopfzeile("Zahlen", "CENTRIC in Zahlen")}
 <div class="zahlen">
-  <div><strong>24</strong><span>Tage im Beispielzyklus — beliebig viele sind möglich</span></div>
+  <div><strong>24</strong><span>Tage im gezeigten Rechenbeispiel</span></div>
   <div><strong>6</strong><span>Rollen vom Betreiber bis zum Betriebsrat</span></div>
   <div><strong>{len(PAKETE)}</strong><span>Branchenpakete auf einem gemeinsamen Rechenkern, noch nicht buchbar</span></div>
 </div>''')}
@@ -1568,45 +1567,24 @@ ARTIKEL = [
      "Rollouts erzeugen Jahresgrenzen, doppelte Wahrheiten und Nachpflege. Was sich ändert, "
      "wenn man statt der Tage die Regel speichert — und was das für die Praxis bedeutet.",
      "9 Minuten"),
-    ("faq.html", "Arbeitsrecht",
-     "Ruhezeit, Höchstarbeitszeit, Nachtdienstfolgen",
-     "Was das Arbeitszeitgesetz für rotierende Betriebe tatsächlich verlangt, wo die "
-     "Ausnahmen liegen und warum die Prüfung vor der Eintragung gehört.", "7 Minuten"),
-    ("branchen.html#pflege", "Pflege",
-     "Fachkraftquote je Dienst statt je Schicht",
-     "Der Unterschied klingt nach einer Feinheit und entscheidet über das Ergebnis der "
-     "Heimaufsicht. Wie die Quote richtig geprüft wird (Branchenpaket, noch nicht buchbar).", "6 Minuten"),
-    ("branchen.html#sicherheit", "Sicherheitsdienst",
-     "§ 34a: Nachweise vor und nach Ablauf im Blick",
-     "CENTRIC warnt vor und nach Ablauf eines Sachkundenachweises und hält die "
-     "Bestätigung im Protokoll fest. Wie das in der Planung aussieht (Branchenpaket, noch nicht buchbar).", "5 Minuten"),
-    ("preise.html", "Betriebswirtschaft",
-     "Kopfpauschale oder Planer-Preis?",
-     "Warum Betriebe mit vielen Beschäftigten bei Kopfpreisen strukturell verlieren — "
-     "mit einer Rechnung an drei typischen Betrieben.", "8 Minuten"),
-    ("sicherheit.html", "Mitbestimmung",
-     "Was der Betriebsrat sehen können muss",
-     "Eine Einführung ist mitbestimmungspflichtig. Welche Unterlagen und Zugänge die "
-     "Diskussion tatsächlich abkürzen.", "6 Minuten"),
 ]
 seiten["wissen.html"] = dict(
     title="Wissen — CENTRIC",
-    desc="Leitfäden zu Schichtplanung, Arbeitszeitrecht, Fachkraftquote und Mitbestimmung — "
-         "aus der Planungspraxis für die Planungspraxis.",
+    desc="Warum ein Dienstplan keine Liste sein sollte: ein Beitrag zur Schichtplanung im "
+         "durchgehenden Betrieb.",
     body=f"""
-{sect(kopfzeile("Wissen", "Leitfäden aus der Planungspraxis",
-                "Kein Blog über uns, sondern Material, das eine Planungsentscheidung "
-                "tatsächlich leichter macht.", tag="h1"), "sect-titel")}
+{sect(kopfzeile("Wissen", "Aus der Planungspraxis",
+                "Kein Blog über uns, sondern Material zur Planungsentscheidung.", tag="h1"), "sect-titel")}
 {sect('<div class="artikel-liste">' + "".join(
     f'<article class="artikel-eintrag"><h2>'
     f'<a href="{h}">{t}</a></h2><p>{txt}</p><p class="klein">{k}, {dauer} Lesezeit</p></article>'
     for h, k, t, txt, dauer in ARTIKEL) + "</div>")}
 {sect('''<div class="cta">
   <div class="cta-text"><h2>Handbuch statt Hotline</h2>
-    <p>Zu jedem Betrieb gehört ein Handbuch, das aus den eigenen Einstellungen erzeugt wird —
-       mit den Dienstarten, Modellen und Regeln, die tatsächlich bei Ihnen gelten.</p></div>
+    <p>Die Anwendung enthält ein Handbuch für den Weg von der Einrichtung bis zum laufenden
+       Betrieb.</p></div>
   <div class="cta-akt"><a class="btn btn-primary btn-gross" href="kontakt.html#demo">
-    Handbuch ansehen</a></div>
+    Vorführung anfragen</a></div>
 </div>''', "sect-cta")}
 """)
 
@@ -1617,7 +1595,7 @@ seiten["wissen-rotation.html"] = dict(
          "der einzelnen Tage die Regel speichert: Zyklus und Startpunkt je Gruppe.",
     body=f"""
 {sect('''<h1>Warum ein Dienstplan keine Liste sein sollte</h1>
-<p class="lead">Fast jede Dienstplansoftware speichert Tage. Das ist bequem, solange man
+<p class="lead">Viele Dienstplanprogramme speichern Tage. Das ist bequem, solange man
 nach vorne schaut, und es ist der Grund für die meisten Probleme, die im November
 auftauchen.</p>
 <p class="klein">Grundlagen, 9 Minuten Lesezeit.</p>''', "sect-titel")}
@@ -1653,7 +1631,7 @@ ihr folgt unmittelbar:</p>
 <ul class="tick gross">
 <li>Jeder Tag ist berechenbar — auch der 14. März in vierzig Jahren, auch rückwärts</li>
 <li>Es gibt keine Jahresgrenze, weil es keinen Horizont gibt</li>
-<li>Eine Modelländerung wirkt sofort in beide Richtungen</li>
+<li>Eine Änderung am Zyklus wirkt sofort rückwärts wie vorwärts; abgeschlossene Monate behalten ihre Ist-Stunden</li>
 <li>Es existiert kein Zustand, der nachgepflegt werden müsste</li>
 </ul>
 
@@ -1671,7 +1649,7 @@ tatsächlich geschah — und die Antwort ist nicht rekonstruiert, sondern gespei
 
 <h2>Warum der Plan trotzdem ausgeschrieben wird</h2>
 <p>Ein gerechneter Plan nützt nichts, wenn er das System nicht verlässt. Für den Aushang,
-die Lohnbuchhaltung, den Kalender auf dem Telefon und den Nachweis gegenüber einem
+die Lohnbuchhaltung und den Nachweis gegenüber einem
 Auftraggeber wird der Plan als Liste erzeugt — vollständig, für jeden gewünschten Zeitraum.</p>
 <p>Der Unterschied ist, dass diese Liste ein Ausdruck ist und keine Wahrheit. Sie wird bei
 Bedarf neu erzeugt und niemals nachgepflegt.</p>
@@ -1707,32 +1685,32 @@ seiten["faq.html"] = dict(
      "Was Zeit kostet, ist meist nicht die Software, sondern die Klärung der eigenen Regeln — Mindestbesetzung, Qualifikationen, "
      "Grenzwerte. Diese Klärung nehmen wir Ihnen nicht ab, aber wir führen durch sie hindurch."),
     ("Können wir unsere Personalliste übernehmen?",
-     "Der Dateiimport für Personallisten ist in Vorbereitung und noch nicht freigeschaltet. "
-     "Bis dahin werden Personen in der Anwendung angelegt, mit Wochenstunden, Einheit, "
-     "Qualifikationen und Zugangsart."),
+     "Personenlisten lassen sich als CSV-Datei mit Vorschau einlesen. Einzelne Personen "
+     "werden in der Anwendung angelegt, mit Wochenstunden, Einheit, Qualifikationen und "
+     "Zugangsart."),
     ("Müssen wir unser Rotationsmodell ändern?",
-     "Nein. Sie tragen das Modell ein, das Sie fahren. CENTRIC bringt Vorlagen für gängige "
-     "Drei-, Vier- und Fünfgruppenmodelle sowie Vollkonti-Vorlagen mit, aber jeder eigene Zyklus über "
-     "beliebig viele Wochen ist möglich."),
+     "In der Regel nicht. CENTRIC bringt Vorlagen für gängige Drei-, Vier- und "
+     "Fünfgruppenmodelle sowie Vollkonti-Vorlagen mit; eigene Zyklen sind bis zu sechs "
+     "Wochen möglich."),
     ("Laufen wir eine Zeit lang parallel?",
      "Das empfehlen wir für einen Monat. Ab der ersten Freigabe hält CENTRIC den Stand fest, "
      "und Sie sehen im Vergleich, ob Ihr Modell korrekt abgebildet ist."),
 ]) + '<h2>Planung und Recht</h2>' + faq_liste([
     ("Was prüft CENTRIC automatisch?",
-     "Ruhezeit, Höchstarbeitszeit, Dienste und Nachtdienste in Folge, Mindestbesetzung, "
-     "Qualifikationen — laufend, beim Eintragen, nicht am Monatsende."),
+     "Ruhezeit, Ruhepausen, Dienste über zehn Stunden, Dienste und Nachtdienste in Folge, "
+     "Mindestbesetzung und Qualifikationen — laufend am Plan. Den Ausgleichszeitraum nach "
+     "§ 3 Arbeitszeitgesetz zeigt die Ansicht „Prüfung“. Eine wöchentliche Höchstarbeitszeit "
+     "prüft CENTRIC nicht vollständig."),
     ("Sind zwölfstündige Dienste zulässig?",
      "Nach dem Arbeitszeitgesetz nur, wenn im Schnitt über sechs Monate acht Stunden je "
      "Werktag nicht überschritten werden oder erhebliche Bereitschaftsanteile vorliegen. "
      "CENTRIC weist auf diese Bedingung hin und rechnet den Ausgleich mit."),
     ("Was passiert bei einem abgelaufenen Nachweis?",
-     "Vor und nach Ablauf wird gewarnt; die Bestätigung steht im Protokoll. Branchenspezifische "
-     "Prüfungen, etwa beim Sachkundenachweis im Sicherheitsdienst, gehören zu den "
-     "Branchenpaketen. Diese sind noch nicht buchbar."),
+     "Vor und nach Ablauf wird gewarnt; die Bestätigung steht im Protokoll."),
     ("Wie findet CENTRIC Ersatz?",
      "Es schlägt Personen vor, geordnet nach Eignung. Wer nicht kann, steht unten mit "
-     "Begründung. Vor dem Eintragen werden die Folgen gezeigt: Ruhezeit, Wochenstunden, "
-     "nächste Dienste."),
+     "Begründung. Die Schnellbesetzung aus dem Lagebild zeigt vor dem Eintragen die "
+     "Folgen: Ruhezeit, Wochenstunden, benachbarte Dienste."),
     ("Rechnet CENTRIC Zuschläge?",
      "Es rechnet Stunden, keine Beträge. Zuschlagsarten und Zeitanteile gehen an die "
      "Lohnbuchhaltung — Stundensätze und Steuerfreibeträge gehören dorthin, nicht in die "
@@ -1756,11 +1734,11 @@ seiten["faq.html"] = dict(
      "Die Anwendung exportiert in offenen Formaten."),
 ]) + '<h2>Betrieb und Technik</h2>' + faq_liste([
     ("Brauchen unsere Mitarbeiter eine App?",
-     "Nein. Der eigene Plan, Anträge, Kalender-Feed und Stempeln laufen im Browser auf "
-     "jedem Gerät."),
+     "Nein. Der eigene Plan, Anträge und Stempeln laufen im Browser. Die mobile Ansicht "
+     "ist noch in Vorbereitung."),
     ("Funktioniert der Plan ohne Netz?",
-     "Exportierte Pläne liegen als Datei vor und bleiben ohne Verbindung lesbar. Der "
-     "Kalender-Feed und alle Änderungen brauchen die Anwendung."),
+     "Exportierte Pläne liegen als Datei vor und bleiben ohne Verbindung lesbar. "
+     "Änderungen brauchen die Anwendung."),
     ("Wo liegen die Daten?",
      "Auf einem virtuellen Server der IONOS SE in Spanien, einem Mitgliedstaat der EU. "
      "Details stehen in den AV-Unterlagen."),
@@ -1772,8 +1750,7 @@ seiten["faq.html"] = dict(
      "Lohnbuchhaltung ab."),
 ]))}
 
-{cta("Frage nicht dabei?", "Schreiben Sie uns eine Zeile. Sie bekommen eine Antwort von "
-     "jemandem, der die Anwendung kennt — nicht aus einem Formular.")}
+{cta("Frage nicht dabei?", "Schreiben Sie uns eine Zeile.")}
 """)
 
 # ── Kontakt ─────────────────────────────────────────────────────────────────
@@ -1823,7 +1800,7 @@ seiten["kontakt.html"] = dict(
     <div class="karte" id="anmelden">
       <h3>Anmelden</h3>
       <p>Die Anmeldung in der Anwendung läuft über den Zugangscode, den Ihr Betrieb
-         ausgegeben hat. Ist er verloren, stellt die Planung ihn neu aus.</p>
+         ausgegeben hat. Ist er verloren, stellt Ihr Betrieb ihn neu aus.</p>
       <p><a class="btn" href="{APP_EINSTIEG}">Zur Anmeldung</a></p>
       <p><a href="mailto:info@centric-dienstplanung.de">info@centric-dienstplanung.de</a></p>
     </div>
@@ -1835,8 +1812,8 @@ seiten["kontakt.html"] = dict(
     </div>
     <div class="karte" id="av">
       <h3>Datenschutz und AV</h3>
-      <p>AV-Vertrag, TOM-Verzeichnis und die Liste der Unterauftragsverarbeiter schicken wir
-         vorab — vor dem ersten Datensatz.</p>
+      <p>AV-Vertrag und TOM-Verzeichnis (derzeit Entwürfe) und die Liste der
+         Unterauftragsverarbeiter schicken wir vorab — vor dem ersten Datensatz.</p>
       <p><a href="mailto:info@centric-dienstplanung.de">info@centric-dienstplanung.de</a></p>
     </div>
     <div class="karte karte-still">

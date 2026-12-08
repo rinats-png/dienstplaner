@@ -72,11 +72,11 @@ describe("Registry-Beschreibungen", () => {
     expect(beschreibung("geteilterdienst")).not.toMatch(/Besetzung/);
     expect(beschreibung("geteilterdienst")).toMatch(/Ruhezeit ab Ende des zweiten Abschnitts/);
   });
-  it("Bereitschaft und geteilte Dienste: Grenzwerte sind in der Oberfläche nicht einstellbar — die Texte sagen das", () => {
+  it("Bereitschaft und geteilte Dienste: die Texte versprechen keine Grenzprüfung", () => {
     const kern = lies("src/module/kern.jsx");
     expect(kern).not.toMatch(/hoechstArbeitszeitStunden|hoechstSpanneStunden/);
-    expect(beschreibung("bereitschaftsdienst")).toMatch(/noch nicht einstellbar/);
-    expect(beschreibung("geteilterdienst")).toMatch(/noch nicht einstellbar/);
+    expect(beschreibung("bereitschaftsdienst")).toMatch(/Höchstarbeitszeit wird nicht geprüft/);
+    expect(beschreibung("geteilterdienst")).not.toMatch(/Höchstspanne|Grenze|einstell/);
   });
 });
 

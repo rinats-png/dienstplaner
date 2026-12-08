@@ -386,7 +386,7 @@ describe("website-quelle W4: Preise nur aus der Preisquelle, mit Stufenkennzeich
    offen“. Die Preis-Stufenkennzeichnung bleibt; fail-closed: unbekannter Modulstatus bricht den Bau ab, ein Paket ohne
    Umfang oder mit Stufe „geplant“ bleibt „In Vorbereitung“. Keine Werbeaussage über Abnahme oder Kompatibilität.
    --------------------------------------------------------------------------------------------------------------------- */
-const TESTBETRIEB = "Technisch fertig, im Testbetrieb freischaltbar – noch nicht buchbar, fachliche Abnahme offen";
+const TESTBETRIEB = "Nur im Pilotbetrieb nach Freischaltung durch den Betreiber – noch nicht buchbar, fachliche Abnahme offen";
 /** Klartext des Paketabschnitts `id` einer Seite. */
 function abschnitt(html, id) {
   const m = new RegExp(`<section[^>]*\\bid="${id}"[^>]*>([\\s\\S]*?)</section>`).exec(html);
