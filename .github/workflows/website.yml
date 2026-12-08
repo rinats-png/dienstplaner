@@ -1,0 +1,178 @@
+# E-DEPLOY-1a: Website ausliefern (Tor-Aktion „website“, K3; nur Inhalt, keine Änderung am Webserver).
+# Job bauen (ohne Geheimnisse): Commit der ersten Elternlinie von main, website/archiv-bauen.sh aus genau diesem Commit
+#   (Bindung an website/DIST-SHA256), Prüfsumme = Eingabe, Link- und Mobilprüfung (e2e/website-pruefsatz.spec.mjs),
+#   Archiv als Artefakt.
+# Job ausliefern (Umgebung website, Geheimnis TOR_K3): kein Checkout, keine Fremd-Actions; lädt das Artefakt mit gh,
+#   prüft die Prüfsumme erneut und die Genehmigung des Betreibers, dann K3 mit dem Archiv über stdin.
+# Weitere Geheimnisse der Umgebung: TOR_ZIEL, TOR_KNOWN_HOSTS (wie freigabe.yml).
+name: "Tor: Website"
+run-name: "website ${{ inputs.commit }} ${{ inputs.sha256 }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: "Commit (40 Hex, erste Elternlinie von main)"
+        type: string
+        required: true
+      sha256:
+        description: "ARCHIV_SHA256 aus website/archiv-bauen.sh (64 Hex)"
+        type: string
+        required: true
+
+permissions: {}
+
+concurrency:
+  group: tor-website
+  cancel-in-progress: false
+
+jobs:
+  bauen:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          path: steuerung
+      - name: Eingaben, Linie von main, Archiv bauen
+        env:
+          COMMIT: ${{ inputs.commit }}
+          SUMME: ${{ inputs.sha256 }}
+        run: |
+          set -euo pipefail
+          [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Eingabe commit ist keine volle Commit-Kennung"; exit 1; }
+          [[ "$SUMME" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::Eingabe sha256 ungültig"; exit 1; }
+          rc=0
+          bash steuerung/tor/lib/auf-main.sh steuerung "$COMMIT" refs/remotes/origin/main || rc=$?
+          ((rc == 0)) || { echo "::error::Commit liegt nicht auf der ersten Elternlinie von main"; exit 1; }
+          git -C steuerung worktree add -q --detach "$RUNNER_TEMP/quelle" "$COMMIT"
+          bash "$RUNNER_TEMP/quelle/website/archiv-bauen.sh" "$RUNNER_TEMP/abgabe" >"$RUNNER_TEMP/bau.txt"
+          grep -qxF "QUELL_COMMIT=$COMMIT" "$RUNNER_TEMP/bau.txt" || { echo "::error::Archiv nicht aus diesem Commit"; exit 1; }
+          grep -qxF "ARCHIV_SHA256=$SUMME" "$RUNNER_TEMP/bau.txt" || { echo "::error::Prüfsumme des Archivs weicht von der Eingabe ab"; exit 1; }
+          [[ "$(sha256sum "$RUNNER_TEMP/abgabe/centric-website-dist.tgz" | cut -d' ' -f1)" == "$SUMME" ]] ||
+            { echo "::error::Prüfsumme des Archivs weicht ab"; exit 1; }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+      - name: Link- und Mobilprüfung der Website (320 bis 1280 px)
+        working-directory: ${{ runner.temp }}/quelle
+        run: |
+          set -euo pipefail
+          npm ci
+          npx --no-install playwright install --with-deps chromium
+          npx --no-install playwright test --project=website
+      - name: Archiv nach den Prüfungen unverändert
+        env:
+          SUMME: ${{ inputs.sha256 }}
+        run: |
+          set -euo pipefail
+          [[ "$(sha256sum "$RUNNER_TEMP/abgabe/centric-website-dist.tgz" | cut -d' ' -f1)" == "$SUMME" ]] ||
+            { echo "::error::Archiv verändert"; exit 1; }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: website-archiv
+          path: ${{ runner.temp }}/abgabe/centric-website-dist.tgz
+          retention-days: 1
+          if-no-files-found: error
+
+  ausliefern:
+    needs: bauen
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: website
+    permissions:
+      actions: read
+    env:
+      # Numerische Konto-ID des Betreibers: Logins lassen sich umbenennen und neu vergeben. FREIGEBER nur zur Anzeige.
+      FREIGEBER: rinats-png
+      FREIGEBER_ID: "256062868"
+    steps:
+      - name: Unabhängige Freigabe prüfen
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          LAUF: ${{ github.run_id }}
+          AUSLOESER: ${{ github.triggering_actor }}
+          GESTARTET: ${{ github.actor }}
+          GESTARTET_ID: ${{ github.actor_id }}
+        run: |
+          set -euo pipefail
+          # Genehmigungen gelten je Lauf, nicht je Versuch: Ein Wiederholungslauf könnte mit der alten Genehmigung
+          # durchgehen. Deshalb nur der erste Versuch; nach einer Störung einen neuen Lauf starten.
+          [[ "${GITHUB_RUN_ATTEMPT:-}" == 1 ]] || { echo "::error::Wiederholungslauf: bitte einen neuen Lauf starten"; exit 1; }
+          # Zusätzlich zur Umgebungsregel (Prüfer, prevent_self_review): Diesen Lauf hat für die Umgebung website
+          # genau der Betreiber genehmigt, und er hat ihn weder gestartet noch erneut angestoßen. Fehlt die Genehmigung
+          # (Umgebung ohne Prüfer, falsch eingestellt), endet der Lauf hier, bevor der Schlüssel geladen wird.
+          [[ "$FREIGEBER_ID" =~ ^[1-9][0-9]*$ && "$GESTARTET_ID" =~ ^[1-9][0-9]*$ ]] ||
+            { echo "::error::Konto-IDs nicht ermittelbar"; exit 1; }
+          [[ "$AUSLOESER" != "$FREIGEBER" && "$GESTARTET" != "$FREIGEBER" && "$GESTARTET_ID" != "$FREIGEBER_ID" ]] ||
+            { echo "::error::Der Lauf wurde vom Freigeber selbst gestartet; so gibt es keine unabhängige Freigabe"; exit 1; }
+          genehmigt="$(gh api "repos/$REPO/actions/runs/$LAUF/approvals" \
+            --jq '.[] | select(.state == "approved") | select(any(.environments[]; .name == "website")) | "\(.user.id) \(.user.login)"')" ||
+            { echo "::error::Genehmigungen nicht lesbar"; exit 1; }
+          # Verglichen wird die ID (erstes Feld); der Auslöser zusätzlich über seinen Login (zweites Feld).
+          ids="$(cut -d' ' -f1 <<<"$genehmigt")" logins="$(cut -d' ' -f2 <<<"$genehmigt")"
+          grep -qxF -- "$FREIGEBER_ID" <<<"$ids" || { echo "::error::keine Genehmigung des Betreibers für website"; exit 1; }
+          ! grep -qxF -e "$AUSLOESER" -e "$GESTARTET" <<<"$logins" && ! grep -qxF -- "$GESTARTET_ID" <<<"$ids" || { echo "::error::Selbstgenehmigung"; exit 1; }
+          echo "Genehmigung des Betreibers für website liegt vor."
+      - name: Archiv laden und prüfen
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          LAUF: ${{ github.run_id }}
+          SUMME: ${{ inputs.sha256 }}
+        run: |
+          set -euo pipefail
+          [[ "$SUMME" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::Eingabe sha256 ungültig"; exit 1; }
+          mkdir -m 700 "$RUNNER_TEMP/archiv"
+          gh run download "$LAUF" -R "$REPO" -n website-archiv -D "$RUNNER_TEMP/archiv"
+          [[ "$(ls -A "$RUNNER_TEMP/archiv")" == centric-website-dist.tgz ]] || { echo "::error::Artefakt unerwartet"; exit 1; }
+          [[ "$(sha256sum "$RUNNER_TEMP/archiv/centric-website-dist.tgz" | cut -d' ' -f1)" == "$SUMME" ]] ||
+            { echo "::error::Prüfsumme des Artefakts weicht ab"; exit 1; }
+      - name: Website ausliefern (K3)
+        env:
+          SUMME: ${{ inputs.sha256 }}
+          COMMIT: ${{ inputs.commit }}
+          TOR_SCHLUESSEL: ${{ secrets.TOR_K3 }}
+          TOR_ZIEL: ${{ secrets.TOR_ZIEL }}
+          TOR_KNOWN_HOSTS: ${{ secrets.TOR_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ "$SUMME" =~ ^[0-9a-f]{64}$ && "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Eingaben ungültig"; exit 1; }
+          # --- Verbindung (gleich in freigabe.yml, ausliefern.yml, website.yml) ---
+          [[ "$TOR_ZIEL" =~ ^[a-z_][a-z0-9_-]{0,31}@[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$ ]] ||
+            { echo "::error::Geheimnis TOR_ZIEL fehlt oder ist ungültig"; exit 1; }
+          # Öffentliches Protokoll: die Adresse auch ohne Konto maskieren; ssh-Meldungen werden unten verworfen.
+          echo "::add-mask::${TOR_ZIEL#*@}"
+          d="$(mktemp -d)"
+          trap 'rm -rf -- "$d"' EXIT
+          printf '%s\n' "$TOR_KNOWN_HOSTS" | { grep -v '^[[:space:]]*$' || true; } >"$d/known_hosts"
+          [[ -s "$d/known_hosts" ]] &&
+            ! grep -qvE '^[^@#[:space:]][^[:space:]]* (ssh-ed25519|ecdsa-sha2-nistp(256|384|521)|ssh-rsa) [A-Za-z0-9+/]+={0,2}$' "$d/known_hosts" ||
+            { echo "::error::Geheimnis TOR_KNOWN_HOSTS fehlt oder ist ungültig"; exit 1; }
+          { printf '%s' "$TOR_SCHLUESSEL" | base64 -d >"$d/schluessel"; } 2>/dev/null && [[ -s "$d/schluessel" ]] ||
+            { echo "::error::Geheimnis fehlt oder ist kein base64"; exit 1; }
+          tor() {
+            ssh -F /dev/null -i "$d/schluessel" -o IdentitiesOnly=yes -o IdentityAgent=none -o BatchMode=yes \
+              -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$d/known_hosts" -o GlobalKnownHostsFile=/dev/null \
+              -o UpdateHostKeys=no -o RequestTTY=no -o ForwardAgent=no -o ForwardX11=no -o ClearAllForwardings=yes \
+              -o ConnectTimeout=30 -o ServerAliveInterval=30 -o ServerAliveCountMax=10 -o LogLevel=ERROR -- "$TOR_ZIEL" "$1" 2>/dev/null
+          }
+          # Nur Zeilen in der festen Form des Tors gelangen ins Protokoll.
+          melden() {
+            if [[ "$1" =~ ^TOR\ [a-z-]+\ [A-Z]+\ [a-z0-9-]+(\ [a-z-]+=[a-z0-9:-]+)*$ ]]; then echo "$1"; else echo "keine gültige Antwort des Tors"; fi
+          }
+          # --- Ablauf ---
+          aus="$(tor "website $SUMME" <"$RUNNER_TEMP/archiv/centric-website-dist.tgz" | head -c 512)" || true
+          melden "$aus"
+          [[ "$aus" =~ ^TOR\ website\ OK\ (website|unveraendert)\ website=$SUMME$ ]] ||
+            { echo "::error::website nicht erfolgreich"; exit 1; }
+          printf '### Website ausgeliefert\n\ncommit=%s\n\nsha256=%s\n\nergebnis=%s\n' "$COMMIT" "$SUMME" "${BASH_REMATCH[1]}" \
+            >>"$GITHUB_STEP_SUMMARY"
