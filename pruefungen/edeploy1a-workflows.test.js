@@ -244,6 +244,30 @@ describe("Workflows des Tors: Form", () => {
   });
 });
 
+describe("M-3: die Prüfungen des Tors laufen in CI", () => {
+  const w = () => laden("betrieb-deploy.yml");
+  const tor = () => w().jobs.skripte.steps.find((s) => s.name === "Tor gegen Attrappen (E-DEPLOY-1a)").run;
+  it("Pflicht-Check „skripte“ nennt jede Prüfdatei des Tors, verweigert root; shellcheck deckt tor/ ab", () => {
+    const dateien = readdirSync(path.join(REPO, "pruefungen")).filter((f) => /^edeploy1.*\.test\.js$/.test(f));
+    expect(dateien.length).toBeGreaterThanOrEqual(5);
+    for (const f of dateien) expect(tor()).toContain(`pruefungen/${f}`);
+    expect(tor()).toContain('[[ "$(id -u)" != 0 ]]');
+    const sc = w().jobs.shellcheck.steps.at(-1).run;
+    for (const g of ["tor/*.sh", "tor/lib/*.sh", "tor/werkzeug/*.sh", "tor/tor-ssh"]) expect(sc).toContain(g);
+  });
+  it("übersprungene oder fehlende Tests machen den Schritt rot", () => {
+    const programm = tor().match(/node -e '([^']*)'/)[1];
+    const pruefe = (r) => {
+      writeFileSync(path.join(t, "r.json"), JSON.stringify(r));
+      return lauf(process.execPath, ["-e", programm, path.join(t, "r.json")]).code;
+    };
+    expect(pruefe({ numTotalTests: 5, numPendingTests: 0, numTodoTests: 0 })).toBe(0);
+    for (const r of [{ numTotalTests: 5, numPendingTests: 1, numTodoTests: 0 }, { numTotalTests: 0, numPendingTests: 0, numTodoTests: 0 }, {}]) {
+      expect(pruefe(r)).toBe(1);
+    }
+  });
+});
+
 describe.skipIf(!LINUX)("Workflows des Tors: Skripte mit Attrappen", () => {
   const C = "0123456789abcdef0123456789abcdef01234567";
   const B = "sha256:" + "ab".repeat(32);

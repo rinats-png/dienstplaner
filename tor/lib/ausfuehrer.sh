@@ -64,10 +64,10 @@ platz_ok() { # $1 Pfad: mindestens MIN_FREI_BYTES und MIN_FREI_PROZENT frei; nic
   ((frei >= MIN_FREI_BYTES && frei * 100 >= gesamt * MIN_FREI_PROZENT))
 }
 platz_pruefen() {
-  local wurzel
-  wurzel="$("$DOCKER" info -f '{{.DockerRootDir}}' 2>>"$LAUFLOG")" || return 1
-  [[ "$wurzel" =~ $PFAD_RE ]] || return 1
-  platz_ok "$wurzel" && platz_ok "$ZUSTAND"
+  local dockerdaten
+  dockerdaten="$("$DOCKER" info -f '{{.DockerRootDir}}' 2>>"$LAUFLOG")" || return 1
+  [[ "$dockerdaten" =~ $PFAD_RE ]] || return 1
+  platz_ok "$dockerdaten" && platz_ok "$ZUSTAND"
 }
 
 # Begonnene Bauten bzw. Neustarts der letzten 24 Stunden (auch gescheiterte). Unlesbare Datei = unsicher.
