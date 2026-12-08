@@ -25,7 +25,8 @@ const STARTBILD = "sha256:" + "a1".repeat(32);
 const REV = "b2".repeat(20);
 
 const SSHD_VORGABE = ["port 22", "authorizedkeysfile .ssh/authorized_keys .ssh/authorized_keys2", "authorizedkeyscommand none", "trustedusercakeys none",
-  "authorizedprincipalsfile none", "authorizedprincipalscommand none", "passwordauthentication no", "kbdinteractiveauthentication no", ""].join("\n");
+  "authorizedprincipalsfile none", "authorizedprincipalscommand none", "passwordauthentication no", "kbdinteractiveauthentication no",
+  "acceptenv LANG", "acceptenv LC_*", "permittunnel no", "permituserenvironment no", ""].join("\n");
 
 const schreibe = (p, inhalt, modus = 0o644) => { mkdirSync(path.dirname(p), { recursive: true }); writeFileSync(p, inhalt); chmodSync(p, modus); };
 const lies = (p) => readFileSync(p, "utf8");
@@ -451,6 +452,32 @@ describe.skipIf(!LINUX)("installieren.sh ausfuehren und rueckbau", () => {
       expect(r.code, r.aus).toBe(3);
       expect(r.aus).toContain(name);
       expect(ak()).toContain("alter-deploy");
+    });
+    // AP7: Umgebung erreicht die Anmelde-Shell vor tor-ssh (env -i greift erst dort).
+    it.each([
+      ["permituserenvironment ändern", (s) => s.replace("permituserenvironment no", "permituserenvironment yes"), "permituserenvironment"],
+      ["permituserenvironment mit Liste", (s) => s.replace("permituserenvironment no", "permituserenvironment LD_PRELOAD,BASH_ENV"), "permituserenvironment"],
+      ["permituserenvironment fehlt", (s) => s.replace("permituserenvironment no\n", ""), "permituserenvironment"],
+      ["permittunnel yes", (s) => s.replace("permittunnel no", "permittunnel yes"), "permittunnel"],
+      ["AcceptEnv *", (s) => s + "acceptenv *\n", "AcceptEnv *"],
+      ["AcceptEnv BASH_ENV", (s) => s + "acceptenv BASH_ENV\n", "AcceptEnv BASH_ENV"],
+      ["AcceptEnv LC_X (nicht genau LC_*)", (s) => s + "acceptenv LC_X\n", "AcceptEnv LC_X"],
+      ["SetEnv", (s) => s + "setenv BASH_ENV=/tmp/x\n", "SetEnv"],
+    ])("AP7: sshd mit %s ⇒ Mangel, nichts verändert", (_n, aendern, text) => {
+      installieren();
+      abnahmeVermerken();
+      writeFileSync(path.join(t, "sshd.wirksam"), aendern(SSHD_VORGABE));
+      const r = inst("alte-zugaenge-entziehen", "--ausfuehren", "--zweite-sitzung-offen");
+      expect(r.code, r.aus).toBe(3);
+      expect(r.aus).toContain(text);
+      expect(ak()).toContain("alter-deploy");
+    });
+    it("AP7: übliche Vorgabe der Distribution (AcceptEnv LANG LC_* COLORTERM NO_COLOR) ⇒ kein Mangel", () => {
+      installieren();
+      abnahmeVermerken();
+      writeFileSync(path.join(t, "sshd.wirksam"), SSHD_VORGABE + "acceptenv COLORTERM\nacceptenv NO_COLOR\n");
+      const r = inst("alte-zugaenge-entziehen");
+      expect(r.code, r.aus).toBe(0);
     });
     it.each([
       ["Match in sshd_config", "sshd_config", "Match Address 203.0.113.7\n", "Match in"],

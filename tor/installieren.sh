@@ -544,6 +544,18 @@ sshd_pruefen() { # konto
     k="${w% *}"
     [[ "$(grep -E "^$k " <<<"$cfg")" == "$w" ]] || mangel "sshd ($1): $k ist nicht ${w#* } (anderer Zugangsweg)"
   done
+  # AP7: Die Umgebung der Sitzung erreicht die Anmelde-Shell, BEVOR tor-ssh sie mit env -i leert. Annahme des Plans
+  # (Abschnitt 4): keine Umgebung aus Nutzerdateien, keine vom Server gesetzte, vom Client nur die übliche Vorgabe der
+  # Distribution. Alles andere (etwa AcceptEnv * mit BASH_ENV oder LD_PRELOAD) wäre ein Weg an der Grammatik vorbei.
+  for w in "permituserenvironment no" "permittunnel no"; do
+    k="${w% *}"
+    [[ "$(grep -E "^$k " <<<"$cfg")" == "$w" ]] || mangel "sshd ($1): $k ist nicht ${w#* } (Umgebung oder Tunnel an tor-ssh vorbei)"
+  done
+  ! grep -qE '^setenv ' <<<"$cfg" || mangel "sshd ($1): SetEnv gesetzt (Umgebung an tor-ssh vorbei)"
+  while read -r k w; do
+    [[ "$k" == acceptenv ]] || continue
+    case "$w" in LANG | "LC_*" | COLORTERM | NO_COLOR) ;; *) mangel "sshd ($1): AcceptEnv $w geht über LANG, LC_*, COLORTERM, NO_COLOR hinaus" ;; esac
+  done <<<"$cfg"
 }
 
 # N-4: „sshd -T“ beurteilt nur eine gedachte Verbindung. Ein Match-Block (etwa nach Adresse) oder eine eingebundene
