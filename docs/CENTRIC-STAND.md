@@ -4,10 +4,12 @@ Koordinator: lokale Claude-Code-Sitzung auf dem Lenovo (`DESKTOP-TO0I59E`)
 
 ## Wiederanlaufstand (maßgeblich, laufend gepflegt)
 
-**Aktuell, Stand 08.12. 15:05 MEZ.** Nur dieser Abschnitt bis „Historie“ ist maßgeblich; alle Produktionsangaben weiter unten sind Geschichte.
+**Aktuell, Stand 08.12. 16:45 MEZ.** Nur dieser Abschnitt bis „Historie“ ist maßgeblich; alle Produktionsangaben weiter unten sind Geschichte.
 - **Produktion: `centric-dp:5b70b60a`** (`sha256:dcc884e0…bec4`), W243 abgenommen; Rückweg `centric-dp:df2b4101` mit `.vor-20261207T123853Z/`. Seitdem keine Produktionsänderung.
 - **Entwicklung: `acc45/steuerung-archiv`**, Sammel f integriert (`f11e25a1`: W248, W248b, W250, SEO-Werkzeuge, SEO-Technik). Nicht produktiv.
-- **Lieferlinie W204/W245/W248** (Basis 5b70b60a): Kandidatenzweig `w248/b1`. In Arbeit: Leistungsmangel beim Speichern und veraltete Testerwartungen. Danach Review, vollständige Endprüfung, Image, Startprobe, Sicherung/Wiederherstellung, Freigabebericht. Keine Vorlage vorher.
+- **Lieferlinie W204/W245/W248** (Basis 5b70b60a): Kandidat `w248/b1` `99163582`, vollständig geprüft (ein Browsertest-Fehlschlag aus dem Testaufbau, einzeln grün). Läuft: Image, Startprobe, Rückweg- und Wiederherstellungsprobe auf dem Server ohne Betriebsänderung; danach eine Freigabevorlage.
+- **WEB-3** (Rechtstexte Website): vorgelegt, `website/recht1a` `91a36328`, nicht ausgeliefert. RECHT-1-Unterlagen vertraulich lokal; Zweige `recht1a/app-rechtstexte` und `recht1a/spur-frist` nur lokal.
+- **E-DEPLOY-1a:** AP0–AP4 samt Nachbesserungen lokal auf `edeploy1a/ausfuehrer` `38178da2`, nicht installiert; offen AP5–AP9 (`docs/acc45/E-DEPLOY-1a-STAND-2026-12-08.md` auf dem Zweig).
 - **Website: WEB-2 produktiv ausgeliefert und abgenommen** (08.12. 14:56, `69705b07`, Fassung `releases/20261208T135644235515205Z-657071`; `docs/acc45/WEB-2-AUSLIEFERUNG-2026-12-08.md`). Offen: Zweig `website/korrektur-gesamt` integrieren; RECHT-1.
 - **Offen zu integrieren:** `w248c/acc45` samt Linienstand, `website/korrektur-gesamt`, W251, W247 (Freigabe W247-1 erteilt, Zeile eingetragen `78529134`), Anhebung `cross-spawn`.
 - **Betreiberentscheidungen und Handlungen:** lokal gesammelt (`~/.local/share/centric-vertraulich/ENTSCHEIDUNGEN-OFFEN-2026-12-08.md`); Repository bleibt vorerst öffentlich (REPO-1 A).
