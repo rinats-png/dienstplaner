@@ -3,6 +3,10 @@
 Stand 07.12.2026, Zweig `w226/autonomes-deploy`. **Noch nie gegen den VPS gelaufen.** Die Betreiberauflage zu E-8
 („Nachweis der künftigen autonomen Deploymentfähigkeit“) ist damit **vorbereitet, aber nicht erfüllt**.
 
+> **Überholt seit E-DEPLOY-1a (08.12.2026):** `koordinator.sh --pruefen` und `--ausfuehren` sind stillgelegt,
+> `vps-deploy.sh` baut nicht mehr und verlangt das Bild des Tors (`CENTRIC_BILD_ID`). Die Abschnitte unten beschreiben
+> den früheren Stand; die Schaltlogik ab „Probe auf Kopien“ gilt unverändert.
+
 ## 1. Was es schon gab und weiter gilt
 
 | Vorhanden | Verwendung hier |

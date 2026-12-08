@@ -106,9 +106,21 @@ JS
 # Einträge ohne führendes „./“, wie bei git archive (das Skript liest „Dockerfile“ aus dem Archiv).
 find "$B/kaputt" -mindepth 1 -maxdepth 1 -printf '%P\n' | tar -cf "$B/build/kaputt.tar" -C "$B/kaputt" -T -
 
+# H2: vps-deploy.sh baut nicht mehr. Die Erprobung baut wie das Tor selbst und übergibt die Bild-ID.
+declare -A BILDER=()
+baue() { # $1 Commit, $2 Archiv → BILD (je Commit einmal)
+  local k="$Q"
+  [[ "$2" != */kaputt.tar ]] || k="$B/kaputt"
+  if [[ -z "${BILDER[$1]+x}" ]]; then
+    docker build -q --label "org.opencontainers.image.revision=$1" --build-arg "VITE_ANWENDUNG_URL=http://127.0.0.1:$PORT" \
+      --build-arg VITE_KONTAKT_MAIL=test@example.invalid -t "centric-erprobung:${1:0:12}" "$k" >"$P/bau-${1:0:8}.log" 2>&1 ||
+      { tail -30 "$P/bau-${1:0:8}.log"; exit 2; }
+    BILDER[$1]="$(docker image inspect -f '{{.Id}}' "centric-erprobung:${1:0:12}")"
+  fi
+  BILD="${BILDER[$1]}"
+}
 export CENTRIC_VERZ="$V" CENTRIC_OEFFENTLICH="http://127.0.0.1:$PORT" CENTRIC_SICHERUNG_VERZ="$B/heim/centric-sicherung" \
-  CENTRIC_SICHERUNG_KONFIG="$K/env" VITE_ANWENDUNG_URL="http://127.0.0.1:$PORT" VITE_KONTAKT_MAIL=test@example.invalid \
-  CENTRIC_PROBE_RUHE=5
+  CENTRIC_SICHERUNG_KONFIG="$K/env" CENTRIC_PROBE_RUHE=5
 SKRIPT="$Q/deploy/autonom/vps-deploy.sh"
 
 printf '| Fall | Ergebnis | Exit | Hinweis |\n|---|---|---|---|\n' >"$P/ergebnis.md"
@@ -153,7 +165,8 @@ alter_stand() {
 starte() { # $1 Fall, $2 Commit, $3 Archiv, $4 Schalter
   AUS="$P/fall-$1.txt"
   echo "== Fall $1"
-  CENTRIC_QUELLARCHIV="$3" bash "$SKRIPT" "$2" "$(sha256sum "$3" | cut -d' ' -f1)" "$4" >"$AUS" 2>&1
+  baue "$2" "$3"
+  CENTRIC_BILD_ID="$BILD" CENTRIC_QUELLARCHIV="$3" bash "$SKRIPT" "$2" "$(sha256sum "$3" | cut -d' ' -f1)" "$4" >"$AUS" 2>&1
   CODE=$?
 }
 mit_signal() { # $1 Fall, $2 Commit, $3 Marke in der Ausgabe
@@ -161,7 +174,8 @@ mit_signal() { # $1 Fall, $2 Commit, $3 Marke in der Ausgabe
   AUS="$P/fall-$1.txt"
   echo "== Fall $1"
   : >"$AUS"
-  CENTRIC_QUELLARCHIV="$B/build/quelle.tar" bash "$SKRIPT" "$2" "$(sha256sum "$B/build/quelle.tar" | cut -d' ' -f1)" --ausfuehren >"$AUS" 2>&1 &
+  baue "$2" "$B/build/quelle.tar"
+  CENTRIC_BILD_ID="$BILD" CENTRIC_QUELLARCHIV="$B/build/quelle.tar" bash "$SKRIPT" "$2" "$(sha256sum "$B/build/quelle.tar" | cut -d' ' -f1)" --ausfuehren >"$AUS" 2>&1 &
   pid=$!
   for ((i = 0; i < 12000; i++)); do
     grep -q "$3" "$AUS" && break
@@ -207,7 +221,7 @@ for art in commit rueckwegbild; do
   pruefe "Exit 4" test "$CODE" = 4
   pruefe "Meldung" grep -q "$meldung" "$AUS"
   pruefe "Container unberührt" test "$(kennung)" = "$vorher"
-  pruefe "kein Bau" test -z "$(docker images -q "centric-dp:${C:0:8}")"
+  pruefe "nicht benannt" test -z "$(docker images -q "centric-dp:${C:0:8}")"
   pruefe "kein Rückwegsatz" test "$(saetze)" = 0
   daten_pruefen
   alter_stand

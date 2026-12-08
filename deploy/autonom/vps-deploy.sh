@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 # =====================================================================
-#  vps-deploy.sh — ein auf dem VPS gebautes Bild aus genau einem Commit ausliefern (W226)
+#  vps-deploy.sh — ein vom Tor gebautes Bild aus genau einem Commit ausliefern (W226, Schalter des Tors)
 #  Weg bei ausgesetzter Digest-Vorgabe (F14a): compose.override.yml mit Bild-Tag centric-dp:<sha8>.
 #  deploy.sh/ruecksprung.sh (Digest, Freigabeliste) bleiben der Weg für Registry-Bilder.
 #
-#  Aufruf (auf dem VPS als admin, ohne sudo; im Regelfall über koordinator.sh):
+#  Aufruf NUR durch tor/tor.sh (E-DEPLOY-1a, H2): ohne CENTRIC_BILD_ID bricht das Skript ab. Es baut nicht.
 #    vps-deploy.sh <commit 40 hex> <sha256 des Quellarchivs> [--trocken|--ausfuehren]
 #  Ohne --ausfuehren ist es IMMER ein Trockenlauf: nur lesend, keine Datei, kein Protokoll, kein Bau.
 #
 #  Ablauf mit --ausfuehren (bricht beim ersten Fehler ab):
-#    1 Vorprüfung  2 Bau aus dem geprüften Archiv  3 Probe auf Kopien (neu, dann alt auf demselben Stand)
+#    1 Vorprüfung  2 Bild des Tors benennen und prüfen  3 Probe auf Kopien (neu, dann alt auf demselben Stand)
 #    4 Sicherung und Wiederherstellungsprobe  5 Dienst anhalten, Rückwegsatz .vor-<ST>  6 Wechsel
 #    7 Nachprüfung  8 Sicherungskonfig umstellen, Sicherung und Probe danach
 #  Scheitert etwas zwischen 5 und 6 vor dem Start: alter Stand wird wieder gestartet.
@@ -28,9 +28,9 @@
 #  Protokoll: $CENTRIC_VERZ/deploy-protokoll-<ST>.txt (600) — nur eigene Meldungen, Zahlen, Bild-IDs,
 #  keine Werte der .env, keine Logzeilen. Ausgaben der Unterprogramme stehen in ~/deploy-logs (600).
 #
-#  Tor-Modus (E-DEPLOY-1, nur über tor/tor.sh): CENTRIC_BILD_ID=sha256:<64 hex> ⇒ kein Bau; das Tor hat
+#  CENTRIC_BILD_ID=sha256:<64 hex> (Pflicht): Das Tor hat
 #  das Bild mit seinem eigenen Dockerfile gebaut und abgenommen, hier wird es nur als centric-dp:<sha8> markiert
-#  und geprüft (Revision-Label = Commit). CENTRIC_TOR_RUECKWEG=1 (nur zusammen mit CENTRIC_BILD_ID) ⇒ Stufe-A-Rückweg
+#  und geprüft (Revision-Label = Commit). CENTRIC_TOR_RUECKWEG=1 ⇒ Stufe-A-Rückweg
 #  auf den vorigen freigegebenen Stand: die Einmal-Sperre deploy-verwendet.txt gilt dann nicht, alles andere schon.
 #  CENTRIC_COMPOSE (freigabe-lib.sh) ersetzt compose.yml durch die Datei des Tors.
 #
@@ -38,8 +38,8 @@
 #  · 3 ausgeliefert, aber Sicherung danach offen · 4 abgebrochen, alter Stand unverändert
 #  · 8 SOFORT von Hand nachsehen (Rückweg nicht sicher)
 #
-#  Umgebung: CENTRIC_VERZ, CENTRIC_QUELLARCHIV, CENTRIC_SICHERUNG_VERZ, CENTRIC_SICHERUNG_KONFIG,
-#    CENTRIC_OEFFENTLICH, VITE_ANWENDUNG_URL, VITE_KONTAKT_MAIL, CENTRIC_WARTEZEIT (150, >= 90),
+#  Umgebung: CENTRIC_BILD_ID (Pflicht), CENTRIC_VERZ, CENTRIC_QUELLARCHIV, CENTRIC_SICHERUNG_VERZ, CENTRIC_SICHERUNG_KONFIG,
+#    CENTRIC_OEFFENTLICH, CENTRIC_WARTEZEIT (150, >= 90),
 #    CENTRIC_PROBE_WARTEZEIT (120, >= 90), CENTRIC_PROBE_RUHE (20), CENTRIC_TAKT (2),
 #    CENTRIC_FREIGABEN, CENTRIC_KOPIEN_SCHLUESSEL, CENTRIC_RUECKWEG_FRIST_TAGE (14, 1..999)
 # =====================================================================
@@ -70,8 +70,6 @@ SICH_KONFIG="${CENTRIC_SICHERUNG_KONFIG:-$HOME/.config/centric-sicherung/env}"
 # (Cron als admin). root führt sie nur als dieses Konto aus und folgt keinem Pfad in dessen Verzeichnissen.
 SICH_BENUTZER="${CENTRIC_SICHERUNG_BENUTZER:-}"
 OEFFENTLICH="${CENTRIC_OEFFENTLICH:-https://app.centric-dienstplanung.de}"
-URL_ARG="${VITE_ANWENDUNG_URL:-https://app.centric-dienstplanung.de}"
-MAIL_ARG="${VITE_KONTAKT_MAIL:-info@centric-dienstplanung.de}"
 WARTEZEIT="${CENTRIC_WARTEZEIT:-150}"
 PROBE_WARTEZEIT="${CENTRIC_PROBE_WARTEZEIT:-120}"
 PROBE_RUHE="${CENTRIC_PROBE_RUHE:-20}"
@@ -106,8 +104,10 @@ COMMIT="$1" SUMME="$2" MODUS="${3:---trocken}"
 [[ -z "$SICH_BENUTZER" || "$SICH_BENUTZER" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || { fehler "CENTRIC_SICHERUNG_BENUTZER ungültig"; exit 2; }
 [[ "$FRIST_TAGE" =~ ^[1-9][0-9]{0,2}$ ]] || { fehler "CENTRIC_RUECKWEG_FRIST_TAGE 1 bis 999"; exit 2; }
 BILD_ID="${CENTRIC_BILD_ID:-}" TOR_RUECKWEG="${CENTRIC_TOR_RUECKWEG:-}"
-[[ -z "$BILD_ID" || "$BILD_ID" =~ ^sha256:[0-9a-f]{64}$ ]] || { fehler "CENTRIC_BILD_ID muss sha256:<64 hex> sein"; exit 2; }
-[[ -z "$TOR_RUECKWEG" || ( "$TOR_RUECKWEG" == 1 && -n "$BILD_ID" ) ]] || { fehler "CENTRIC_TOR_RUECKWEG nur als 1 und nur mit CENTRIC_BILD_ID"; exit 2; }
+# H2: Es gibt keinen Weg, hier selbst zu bauen. Ohne das vom Tor freigegebene Bild geschieht nichts (auch kein Trockenlauf).
+[[ -n "$BILD_ID" ]] || { fehler "CENTRIC_BILD_ID fehlt: Auslieferung nur über das Tor (tor/tor.sh), eigenes Bauen ist stillgelegt"; exit 2; }
+[[ "$BILD_ID" =~ ^sha256:[0-9a-f]{64}$ ]] || { fehler "CENTRIC_BILD_ID muss sha256:<64 hex> sein"; exit 2; }
+[[ -z "$TOR_RUECKWEG" || "$TOR_RUECKWEG" == 1 ]] || { fehler "CENTRIC_TOR_RUECKWEG nur als 1"; exit 2; }
 NEU="centric-dp:${COMMIT:0:8}"
 
 # --- Hilfen -----------------------------------------------------------
@@ -330,7 +330,7 @@ if [[ "$MODUS" == --trocken ]]; then
   vorpruefung
   printf 'LAUFEND %s\n' "$ALTREV"
   sag "TROCKENLAUF — nichts verändert. Vorprüfung bestanden."
-  sag "Plan: Bau $NEU (Commit $COMMIT), Probe auf Kopien, Sicherung + Probe, Rückwegsatz, Wechsel $ALT -> $NEU, Nachprüfung; Rückweg auf $ALT"
+  sag "Plan: Bild $BILD_ID als $NEU (Commit $COMMIT), Probe auf Kopien, Sicherung + Probe, Rückwegsatz, Wechsel $ALT -> $NEU, Nachprüfung; Rückweg auf $ALT"
   exit 0
 fi
 
@@ -353,29 +353,20 @@ vorpruefung
 protokoll "start commit=$COMMIT von=$ALT nach=$NEU"
 sag "1 Vorprüfung bestanden; alt $ALT $ALTID"
 
-# --- 2. Bau -----------------------------------------------------------
+# --- 2. Bild des Tors ---------------------------------------------------
 vorhanden="$(bild_id "$NEU")"
 if [[ -n "$vorhanden" && "$vorhanden" != "$BILD_ID" ]]; then
   [[ "$(revision "$NEU")" == "$COMMIT" ]] || abbruch "$NEU gibt es schon mit anderer Revision"
 fi
-if [[ -n "$BILD_ID" ]]; then
-  # Tor-Modus: kein Bau. Nur das vom Tor gebaute und abgenommene Bild bekommt den Namen.
-  [[ "$(bild_id "$BILD_ID")" == "$BILD_ID" ]] || abbruch "vom Tor freigegebenes Bild fehlt lokal"
-  docker tag "$BILD_ID" "$NEU" >>"$LAUFLOG" 2>&1 || abbruch "Bild nicht benennbar"
-else
-  # umask 022: COPY übernimmt die Dateirechte ins Bild; mit 077 könnte der Benutzer node den Code nicht lesen.
-  (umask 022 && mkdir "$ARBEIT/quelle" && tar -xf "$ARCHIV" -C "$ARBEIT/quelle") || abbruch "Quellarchiv nicht entpackbar"
-  docker build --label "org.opencontainers.image.revision=$COMMIT" --build-arg "VITE_ANWENDUNG_URL=$URL_ARG" \
-    --build-arg "VITE_KONTAKT_MAIL=$MAIL_ARG" -t "$NEU" "$ARBEIT/quelle" >>"$LAUFLOG" 2>&1 || abbruch "Bau scheitert"
-fi
+# Kein Bau: Nur das vom Tor gebaute und abgenommene Bild bekommt den Namen.
+[[ "$(bild_id "$BILD_ID")" == "$BILD_ID" ]] || abbruch "vom Tor freigegebenes Bild fehlt lokal"
+docker tag "$BILD_ID" "$NEU" >>"$LAUFLOG" 2>&1 || abbruch "Bild nicht benennbar"
 NEUID="$(bild_id "$NEU")"
-[[ -z "$BILD_ID" || "$NEUID" == "$BILD_ID" ]] || abbruch "Bild-ID weicht von der Freigabe ab"
-[[ "$NEUID" =~ ^sha256:[0-9a-f]{64}$ && "$NEUID" != "$ALTID" ]] || abbruch "neues Bild fehlt oder gleicht dem alten"
+[[ "$NEUID" == "$BILD_ID" ]] || abbruch "Bild-ID weicht von der Freigabe ab"
+[[ "$NEUID" != "$ALTID" ]] || abbruch "neues Bild fehlt oder gleicht dem alten"
 [[ "$(revision "$NEU")" == "$COMMIT" ]] || abbruch "Revision-Label weicht ab"
 if grund="$(gesperrt_grund "$NEUID")"; then abbruch "neues Bild ist gesperrt: $grund"; fi
-rm -rf -- "$ARBEIT/quelle"
-sag "2 Bau: $NEU $NEUID, Quellarchiv sha256 $SUMME, Registry-Digest: keiner (lokal gebaut)"
-[[ -n "$BILD_ID" ]] && sag "Basisbild: Dockerfile des Tors" || sag "Basisbild: $(tar -xOf "$ARCHIV" Dockerfile 2>/dev/null | awk '/^FROM/ { print $2; exit }')"
+sag "2 Bild: $NEU $NEUID, Quellarchiv sha256 $SUMME, Registry-Digest: keiner (lokal gebaut, Dockerfile des Tors)"
 
 # --- 3. Probe auf Kopien ------------------------------------------------
 cp -a "$CENTRIC_VERZ/data" "$CENTRIC_VERZ/zustand" "$ARBEIT/" || abbruch "Probekopie scheitert"
