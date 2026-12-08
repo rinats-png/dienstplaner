@@ -72,6 +72,9 @@ export function wochenKapazitaet(m, wochen, probeAnfragen) {
    -------------------------------------------------------------------------- */
 export function monatsLage(m, tage, bes) {
   const treffer = [];
+  /* ANW-T04-2: Ohne festgelegten Bedarf (nur 0 oder offen) gibt es nichts zu erfüllen — das Fazit darf dann nicht
+     „besetzt“ sagen. */
+  let mitBedarf = false, ohneBedarf = false;
   for (const d of tage) {
     const je = bes[d] || {};
     let stufe = 0;
@@ -79,6 +82,8 @@ export function monatsLage(m, tage, bes) {
     for (const [dienstId, b] of Object.entries(je)) {
       const da = m.dienstarten.find((x) => x.id === dienstId);
       const name = da ? da.kurz || da.name : dienstId;
+      if (b.bedarfOffen) ohneBedarf = true;
+      else if (b.soll > 0 || (b.qual || []).length > 0) mitBedarf = true;
       if (b.status === "danger") {
         stufe = 2;
         gruende.push(`${name} ${b.anzahl - b.soll}`);
@@ -94,6 +99,7 @@ export function monatsLage(m, tage, bes) {
   }
   return {
     tage: treffer,
+    mitBedarf, ohneBedarf,
     dringend: treffer.filter((x) => x.stufe === 2).length,
     knapp: treffer.filter((x) => x.stufe === 1).length,
   };

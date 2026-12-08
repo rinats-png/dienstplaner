@@ -157,14 +157,19 @@ export function aktionenAusgaben(k) {
         const kopf = ["Nachname", "Vorname", "Personalnummer", "Gearbeitet", "Nacht", "Sonntag", "Feiertag", "Samstag",
           ...regeln.map((z) => `${z.name} (${z.prozent}%)`), "Zuschlagswert gesamt"];
         const z = [kopf.map(csvText).join(";")];   // Freitext gegen Formel-Injection (SI-02)
+        /* ANW-T03-10: Die Spalte trägt die Personalnummer des Betriebs, nie die interne Kennung; ohne Nummer bleibt sie
+           leer (die Rückmeldung nennt die Anzahl). */
+        let ohneNummer = 0;
         for (const p of m.personen.filter((x) => imDienst(x, `${ym2}-28`))) {
+          if (!p.personalnummer) ohneNummer += 1;
           const w = zuschlagWert(m, p, ym2);
-          z.push([csvText(p.nachname), csvText(p.vorname), csvText(p.id), n1(w.std.gesamt), n1(w.std.nacht), n1(w.std.sonntag),
+          z.push([csvText(p.nachname), csvText(p.vorname), csvText(p.personalnummer || ""), n1(w.std.gesamt), n1(w.std.nacht), n1(w.std.sonntag),
             n1(w.std.feiertag), n1(w.std.samstag), ...w.zeilen.map((l) => n1(l.wert)), n1Ist(w.summe)].join(";"));
         }
         const inhalt = "\uFEFF" + z.join("\n");
-        if (lade(`zuschlaege_${ym2}.csv`, inhalt, "text/csv;charset=utf-8")) melde(`${ZUSCHLAG_HINWEIS}. Datei erstellt.`);
-        else setAusgabe({ titel: `Zuschläge – ${ZUSCHLAG_HINWEIS}`, inhalt });
+        const fehlt = ohneNummer ? ` Ohne Personalnummer: ${ohneNummer} (Spalte bleibt leer).` : "";
+        if (lade(`zuschlaege_${ym2}.csv`, inhalt, "text/csv;charset=utf-8")) melde(`${ZUSCHLAG_HINWEIS}. Datei erstellt.${fehlt}`);
+        else setAusgabe({ titel: `Zuschläge – ${ZUSCHLAG_HINWEIS}${fehlt}`, inhalt });
       },
 
       /* --- Ausgaben --- */

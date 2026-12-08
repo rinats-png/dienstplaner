@@ -44,7 +44,7 @@ import { eigenerMandant, wirksameRolle, darf } from "../lib/rechte.mjs";
 import { importRolleErlaubt, schichtImportRolleErlaubt } from "../lib/import-recht.mjs";
 import { heuteBerlin } from "../lib/zeiterfassung.mjs";
 import { parseDatei, STANDARD_GRENZEN } from "../lib/import/parser.mjs";
-import { analysieren, planen, datumAnzeige } from "../lib/import/personen.mjs";
+import { analysieren, planen, datumAnzeige, FUNKTION_VORGABE, vorgabeWochenstunden } from "../lib/import/personen.mjs";
 import { besitzAus, vorgangAnlegen, vorgangFuellen, vorgangHolen, vorgangEntfernen, alsUebernommen, FRISTEN,
   parserPlatzBelegen, _pruefhaken as _importPruefhaken } from "../lib/import/vorgaenge.mjs";
 import { uebernehmen, erledigteAufraeumen } from "../lib/import/uebernahme.mjs";
@@ -96,13 +96,16 @@ function auswahlBereinigt(roh, erlaubt) {
   return aus;
 }
 
-function vorschauAus(plan, analyse) {
+function vorschauAus(plan, analyse, mandant) {
   const nach = new Map(analyse.datensaetze.map((d) => [d.datensatz, d]));
   return {
     neu: plan.neu.map((n) => ({ datensatz: n.datensatz, nachname: n.werte.nachname, vorname: n.werte.vorname,
       personalnummer: n.werte.personalnummer || null, einheit: n.werte.einheit, eintritt: n.werte.eintritt,
       /* Freigabe Betreiber: die Vorschau zeigt genau das Datum, das gespeichert wird (bereits umgerechnet); leer → „nicht angegeben". */
       eintrittAnzeige: datumAnzeige(n.werte.eintritt),
+      /* ANW-T03-3: Funktion und Stunden, wie sie gespeichert werden; „Vorgabe“ = in der Datei nicht angegeben. */
+      funktion: n.werte.funktion || FUNKTION_VORGABE, funktionVorgabe: !n.werte.funktion,
+      wochenstunden: n.werte.wochenstunden ?? vorgabeWochenstunden(mandant), wochenstundenVorgabe: n.werte.wochenstunden === null || n.werte.wochenstunden === undefined,
       neueEinheit: !n.einheitId, qualifikationen: (nach.get(n.datensatz) || {}).qualifikationenAnzeige || [], hinweise: (nach.get(n.datensatz) || {}).hinweise || [] })),
     aktualisieren: plan.aktualisieren.map((a) => ({ datensatz: a.datensatz, personId: a.personId, aenderungen: a.aenderungen })),
     uebersprungen: plan.uebersprungen, offen: plan.offen,
@@ -343,7 +346,7 @@ export default async (req) => {
       }
       v.entscheidungen = entscheidungen; v.bestaetigungen = bestaetigungen; v.einheitenAnlegen = einheitenAnlegen;
       v.plan = { hash: p.hash, zaehler: p.zaehler };
-      return antwort({ art: v.art, vorschau: vorschauAus(p.plan, a), zaehler: p.zaehler,
+      return antwort({ art: v.art, vorschau: vorschauAus(p.plan, a, eigener), zaehler: p.zaehler,
         bereit: p.zaehler.neu + p.zaehler.aktualisiert > 0, bestaetigung: p.hash, ...datumHinweis(v) });
     }
 

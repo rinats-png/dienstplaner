@@ -136,6 +136,11 @@ export function datumAusZelle(z) {
   return { ungueltig: true };
 }
 
+/** Vorgaben für neue Personen ohne Angabe in der Datei — Übernahme und Vorschau rechnen dieselben Werte. */
+export const FUNKTION_VORGABE = "Fachkraft";
+export const vorgabeWochenstunden = (m) => (m && m.einstellungen && Number.isFinite(m.einstellungen.sollWochenstunden)
+  ? m.einstellungen.sollWochenstunden : 40);
+
 /** Datum für die Vorschau: genau der Wert, der gespeichert würde, als TT.MM.JJJJ; leer → „nicht angegeben". */
 export const datumAnzeige = (iso) => (typeof iso === "string" && /^\d{4}-\d{2}-\d{2}$/.test(iso)
   ? `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}` : "nicht angegeben");
@@ -422,7 +427,7 @@ export function anwenden(mandant, plan, { neueId, heute, haken = null, orgEdit =
     ...(Array.isArray(m.qualifikationen) ? m.qualifikationen : [])].filter(Boolean).map((x) => String(x.id)));
   const id = (praefix) => { let x; do x = neueId(praefix); while (vergeben.has(x)); vergeben.add(x); return x; };
   const { einheitNachName, qualifikationNachName } = orgAnlegen(m, plan, { id, orgEdit });
-  const soll = m.einstellungen && Number.isFinite(m.einstellungen.sollWochenstunden) ? m.einstellungen.sollWochenstunden : 40;
+  const soll = vorgabeWochenstunden(m);
   const neueIds = [];
   let i = 0;
   for (const n of plan.neu) {
@@ -435,7 +440,7 @@ export function anwenden(mandant, plan, { neueId, heute, haken = null, orgEdit =
        braucht ein Datum und ist kein Eintritt: dafür gilt der Tag der Übernahme. */
     const eintritt = w.eintritt ?? null;
     const anker = eintritt || heute;
-    const p = { id: id("p"), vorname: w.vorname, nachname: w.nachname, funktion: w.funktion || "Fachkraft",
+    const p = { id: id("p"), vorname: w.vorname, nachname: w.nachname, funktion: w.funktion || FUNKTION_VORGABE,
       email: w.email || "", personalnummer: w.personalnummer || "",
       zugehoerigkeit: [{ ab: anker, einheitId: eid }], eintritt, austritt: null,
       wochenstunden: w.wochenstunden ?? soll, urlaubsanspruch: w.urlaubsanspruch ?? 30, urlaubsuebertrag: 0, stundenuebertrag: 0,

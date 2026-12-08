@@ -525,8 +525,8 @@ function SelbstStarten({ onZurueck, onFertig }) {
       </div>
 
       <div style={{ fontSize: 13, color: C.dim, lineHeight: 1.6, marginBottom: 22 }}>
-        Der Testzeitraum läuft {fertig.testtage} Tage. Danach melden wir uns —
-        oder du meldest dich, wenn es passt.
+        Der Testzeitraum läuft {fertig.testtage} Tage. {email.trim() ? "Danach melden wir uns — oder du meldest dich, wenn es passt."
+          : "Du hast keine E-Mail-Adresse angegeben: Melde dich, wenn es passt."}
       </div>
 
       <button onClick={() => onFertig(fertig.zugaenge[0].code)}

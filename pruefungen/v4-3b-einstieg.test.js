@@ -208,6 +208,18 @@ const NEUBASIS_SHA256 = {
 /** Basis b9ab081a: Anzahl „transition“ je Datei (ohne Kommentare). */
 const UEBERGAENGE = { [MAIN]: 2, [ANMELDUNG]: 1 };
 
+/** Anwenderabnahme T04 (09.12.2026): Der Satz nach dem Selbststart hängt an der angegebenen E-Mail. Reiner Text; die
+ *  Rückrechnung setzt ihn genau einmal zurück. Prüfung: pruefungen/anw-desktop-befunde.test.js. */
+const ANW_MAILSATZ = [`Der Testzeitraum läuft {fertig.testtage} Tage. {email.trim() ? "Danach melden wir uns — oder du meldest dich, wenn es passt."
+          : "Du hast keine E-Mail-Adresse angegeben: Melde dich, wenn es passt."}`, `Der Testzeitraum läuft {fertig.testtage} Tage. Danach melden wir uns —
+        oder du meldest dich, wenn es passt.`];
+const ohneAnwNachtrag = (datei, t) => {
+  if (datei !== "src/main.jsx") return t;
+  const teile = t.split(ANW_MAILSATZ[0]);
+  if (teile.length !== 2) throw new Error("ANW-Nachtrag in main.jsx nicht genau einmal");
+  return teile.join(ANW_MAILSATZ[1]);
+};
+
 /** Heutiger Quelltext einer Datei mit den alten Werten der Tabellen zurückgesetzt. Der Hinweis der Rollenwahl
  *  (anmeldung.jsx, vorher "0 8px 8px 0") trägt die Stufe in den zwei Langformen der rechten Ecken: Die Kurzform
  *  "0 var(…) var(…) 0" begänne nicht mit var( und zählte im Inventar weiter als Literal (RE_FORM_LITERAL). */
@@ -215,7 +227,7 @@ const RE_STUFE = /borderTopRightRadius: "var\(--v4-r-([a-z]+)\)", borderBottomRi
 function rueckgerechnet(datei, tabelle = EINSTIEG_ZUORDNUNG, farben = FARB_ZUORDNUNG) {
   const stellen = tabelle[datei] || [];
   let i = 0;
-  let text = ohneSchriftNachtrag(ohneImeNachtrag(datei, lies(datei))).replace(RE_STUFE, (m, oben, unten, inhalt) => {
+  let text = ohneSchriftNachtrag(ohneImeNachtrag(datei, ohneAnwNachtrag(datei, lies(datei)))).replace(RE_STUFE, (m, oben, unten, inhalt) => {
     if (oben) {
       const a = stellen[i++], b = stellen[i++];
       return a && b && a.stufe === oben && b.stufe === unten ? `borderRadius: "0 ${a.alt}px ${b.alt}px 0"` : m;
