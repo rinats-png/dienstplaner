@@ -754,3 +754,4 @@ flowchart LR
 | WEB-2 | acc45 | P1 | 0,5–1 | 0 | – | – | sonnet | DONE |
 | RECHT-1 | acc45 | P1 | 1–3 | 0,5–1,5 | – | – | opus | IN_PROGRESS |
 | RECHT-1b | acc45 | P1 | 1–3 | 1–3 | RECHT-1 | – | sonnet | BLOCKED |
+| WEB-3 | acc45 | P1 | 0,5–1 | 0 | – | – | opus | DONE |

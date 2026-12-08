@@ -9,8 +9,8 @@ Aktuelle Zahlen (erzeugt; die Tabelle vom 2026-11-02 mit 162,5 PT und 44 Paketen
 <!-- AUTO:BEGIN rechnung -->
 | Größe | Wert (erzeugt aus `work-packages.json`) |
 |---|---|
-| Pakete | 335 (ACC45 183, Folge 62, WP-19 15, Intelligence 40, extern 35) |
-| integriert / produktiv | 128 / 4 |
+| Pakete | 336 (ACC45 184, Folge 62, WP-19 15, Intelligence 40, extern 35) |
+| integriert / produktiv | 128 / 5 |
 | offener Entwicklungsaufwand | 374,73–655,2 PT |
 | kritischer Pfad ohne Intelligence | WP-23 = **21–36 PT** |
 | kritischer Pfad gemeinsam | WP-I4 → WP-I7 → WP-I8 → WP-I9 → WP-I34 → WP-I37 = **39–69 PT** |
