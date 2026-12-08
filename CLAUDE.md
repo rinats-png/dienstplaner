@@ -42,6 +42,8 @@ Dienstplanungs-SaaS (Schichtplanung, Personaleinsatz, Abwesenheiten, Arbeitszeit
 - Betreiber-Zugang nur mit zweitem Faktor (TOTP); Verwalterschlüssel für `/einrichten`; Pfeffer `CENTRIC_PFEFFER` nie ändern (alle Codes hängen daran).
 - Datenschutz: Löschlauf, Aufbewahrung, Auskunft (`docs/legal/`, `SICHERHEIT.md`). Testbetrieb nur mit synthetischen Daten. Keine Zugangsdaten in Repo, Logs oder Berichten.
 - Produktive Daten und die Produktion nur nach Sicherung und mit Rückweg ändern.
+- **Prüfisolation:** Browser-, e2e- und Leistungsprüfungen nur isoliert (`werkzeug/isoliert.sh`: Loopback, kein externes Netz, garantierte Prozessbereinigung); Zweige ohne das Werkzeug mit gleichwertiger Isolation. Unteragenten erhalten diese Vorgabe im Auftrag.
+- **Öffentliches Repository:** noch nicht produktiv behobene Schwachstellen und vertrauliche Sicherheitsanalysen nur lokal und zugriffsgeschützt, nicht im Repository, in Commit-Nachrichten oder Pull Requests.
 - Strikte Projekttrennung: CENTRIC ist technisch und organisatorisch eigenständig. Nichts aus Kordant, Shotloom, Idea-to-App oder eigenen
   projektübergreifenden Skills und Agentenframeworks übernehmen (keine Komponenten, Prompts, Hooks, MCP-Konfigurationen, Orchestrierungslogik);
   keine gemeinsamen Abhängigkeiten oder Laufzeitkomponenten. Werkzeugstrategie: `docs/acc45/WERKZEUG-ROADMAP.md`.

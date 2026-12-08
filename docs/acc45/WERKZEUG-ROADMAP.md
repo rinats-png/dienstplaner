@@ -4,17 +4,14 @@
 [`WERKZEUGE-2026-12-03.md`](WERKZEUGE-2026-12-03.md), der den heutigen Ist-Stand enthält, und die Projekt-Roadmap [`../ROADMAP.md`](../ROADMAP.md).
 Bei jedem Sitzungsstart und jedem Phasenwechsel ist es zu berücksichtigen, siehe [`SITZUNGSSTART-WERKZEUGE.md`](SITZUNGSSTART-WERKZEUGE.md).
 
-**Heute gilt nur Phase 1.** Die späteren Phasen werden nur dokumentiert:
-- Die CENTRIC-Fertigstellung wird nicht unterbrochen.
-- Es werden keine zusätzlichen Werkzeuge installiert.
-- Spätere Phasen beginnen nicht vorzeitig.
+**Seit dem Kontingentreset am 08.12.2026 gilt Phase 2** (neben der laufenden Fertigstellung). Die Voraussetzung ist erreicht; die Werkzeuge der Phase werden einzeln und nur bei konkretem Bedarf geprüft, nicht alle sind schon geprüft. Es gilt der Werkzeugstopp vom 08.12. (unten). Spätere Phasen beginnen nicht vorzeitig.
 
 ## Übersicht
 
-| Phase | Voraussetzung | Status 05.12.2026 |
+| Phase | Voraussetzung | Status 08.12.2026 |
 |---|---|---|
-| 1 Aktuelle CENTRIC-Entwicklung | – | **aktiv** |
-| 2 Werkzeugprüfung Browser, Dokumentation, Oberflächentests | nächster wöchentlicher Kontingentreset | vorgemerkt |
+| 1 Aktuelle CENTRIC-Entwicklung | – | läuft weiter |
+| 2 Werkzeugprüfung Browser, Dokumentation, Oberflächentests | nächster wöchentlicher Kontingentreset | **aktiv** seit 08.12. |
 | 3 Vorbereitung der Markteinführung | Markteinführung steht an | vorgemerkt |
 | 4 Vertriebsdashboard und Kundenpflege | nach Phase 3, Vertriebsarchitektur wie besprochen | vorgemerkt |
 | 5 Produktvideos | Markteinführung | vorgemerkt |
