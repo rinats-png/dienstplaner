@@ -722,6 +722,26 @@ describe.skipIf(!LINUX)("vps-deploy.sh: Tor-Modus (CENTRIC_BILD_ID)", () => {
     expect(lauf("--ausfuehren", x).code).toBe(2);
     expect(aufrufe()).toBe("");
   });
+  it("Quellarchiv: im Wechsel Pflicht, im Rückweg weder verlangt noch gelesen", () => {
+    torBild();
+    rmSync(archiv);
+    expect(lauf("--ausfuehren").code).toBe(4);
+    unveraendert();
+    const r = lauf("--ausfuehren", { CENTRIC_TOR_RUECKWEG: "1" });
+    expect(r.code, r.aus).toBe(0);
+    expect(laeuft().bild).toBe(ID_NEU);
+  });
+  it("Stand vor dem Tor ohne Revision (Nullen): nur im Rückweg", () => {
+    torBild();
+    schreibe(path.join(stub, "bilder", ID_NEU.slice(7), "label"), "");
+    const nullen = "0".repeat(40);
+    const starte = (extra) => spawnSync("bash", [VPS, nullen, summe, "--ausfuehren"], { env: { ...env, ...extra }, encoding: "utf8", timeout: 60_000 });
+    expect(starte({}).status).toBe(4);
+    unveraendert();
+    const r = starte({ CENTRIC_TOR_RUECKWEG: "1" });
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    expect(override()).toContain("image: centric-dp:00000000");
+  });
   it("Einmal-Sperre gilt im Tor-Modus, im Rückweg-Modus nicht", () => {
     torBild();
     schreibe(path.join(verz, "deploy-verwendet.txt"), `${COMMIT} 20261201T000000Z\n`);

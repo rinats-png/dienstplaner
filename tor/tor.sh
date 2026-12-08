@@ -1,19 +1,23 @@
-#!/bin/bash
+#!/bin/bash -p
 # =====================================================================
-#  tor.sh — Freigabetor (E-DEPLOY-1, erste Scheibe, lokal und isoliert; nicht installiert)
+#  tor.sh — Freigabetor (E-DEPLOY-1 / 1a; lokal und isoliert; nicht installiert)
 #  Liegt bewusst außerhalb von deploy/: Das Tor ist nicht Teil des Release und wird nie mit ihm ausgeliefert.
 #
-#  Läuft nach der Installation als root aus /opt/centric-tor (alles root:root, nicht schreibbar für
-#  andere) über genau eine sudo-Regel je Aktion, ohne weitere Parameter (sudoers.beispiel).
-#  Festes Vokabular, genau ein Argument:
-#    status      nur lesend
-#    kandidat    Stufe A: Quellarchiv aus dem Eingang prüfen und mit dem Dockerfile DES TORS bauen
-#    abnahme     Stufe A: aktuellen Kandidaten isoliert prüfen (ohne Netz, leere Ablage, Wegwerf-Pfeffer)
-#    ausliefern  Stufe C: signierte Sammelfreigabe prüfen, dann den Schalter (W226) mit genau diesem Bild
-#    rueckweg    Stufe A: auf den unmittelbar vorigen ausgelieferten Stand, höchstens einmal
-#    quittieren  NUR Betreiber als root (nicht in der sudo-Regel): stehenden Laufend-Vermerk oder Bildabweichung quittieren
-#  Alle Eingaben kommen als Dateien mit festem Schema aus EINGANG (dem Agenten schreibbar, daher
-#  nicht vertraut): kandidat.anfrage + quelle.tar, freigabe.manifest + freigabe.manifest.sig.
+#  Zwei Modi, fest in der root-eigenen tor.conf (nie durch den Aufrufer wählbar):
+#
+#  MODUS=ausfuehrer (E-DEPLOY-1a, Zielbild): Code root:root unter /opt/centric-tor, ausgeführt als Betriebskonto
+#  (nie root), Aufruf über den SSH-Zwangsbefehl tor-ssh. Die Freigabe geschieht in GitHub (Umgebungen); hier kommen
+#  nur geprüfte Argumente an, und gebaut wird nur ein Commit, der Vorfahr von main im öffentlichen Repository ist.
+#    status                                         nur lesend
+#    kandidat <commit>                              Stufe A: eigenen Spiegel holen, git archive, Bau mit dem Dockerfile DES TORS
+#    abnahme                                        Stufe A: aktuellen Kandidaten isoliert prüfen
+#    ausliefern <commit> sha256:<bild> rueckweg=erlaubt|gesperrt   Stufe C
+#    rueckweg                                       Stufe A: auf den vorigen Stand, höchstens einmal, nie weg von „gesperrt“
+#    neustart                                       Stufe A: laufenden Dienst neu starten (gleicher Container)
+#    quittieren                                     NUR Betreiber direkt (steht nicht in der Grammatik von tor-ssh)
+#
+#  ohne MODUS (Variante B, geparkt, wird nicht installiert): als root über sudo (sudoers.beispiel), genau ein
+#  Argument, Eingaben als Dateien aus EINGANG, Auslieferung nur mit signierter Sammelfreigabe.
 #
 #  fail-closed: Jede unbekannte, unlesbare, unsichere oder mehrdeutige Lage ⇒ Ablehnung.
 #  Ausgabe (U13): genau eine Zeile „TOR <aktion> <ERGEBNIS> <grund> [schlüssel=wert …]“ aus festen
@@ -25,7 +29,7 @@
 
 # --- 0. saubere Umgebung: nichts aus dem Aufrufer gilt ------------------
 if [[ "${TOR_SAUBER:-}" != 1 ]]; then
-  exec /usr/bin/env -i TOR_SAUBER=1 /bin/bash --noprofile --norc "$0" "$@"
+  exec /usr/bin/env -i TOR_SAUBER=1 /bin/bash --noprofile --norc -p "$0" "$@"
   exit 4
 fi
 for _v in $(compgen -e); do
@@ -58,61 +62,75 @@ ungueltig() { antwort 2 UNGUELTIG "$1"; }
 ablehnen() { antwort 3 ABGELEHNT "$1" "${@:2}"; }
 unsicher() { antwort 4 FEHLER "$1" "${@:2}"; }
 
-(($# == 1)) || { AKTION="-"; ungueltig aufruf; }
-case "$1" in status | kandidat | abnahme | ausliefern | rueckweg | quittieren) AKTION="$1" ;; *) ungueltig aufruf ;; esac
+(($# >= 1 && $# <= 4)) || ungueltig aufruf
+case "$1" in status | kandidat | abnahme | ausliefern | rueckweg | neustart | quittieren) AKTION="$1" ;; *) ungueltig aufruf ;; esac
+ARGS=("${@:2}")
 
-# Eigentum und Rechte: gehört dem ausführenden Benutzer (im Betrieb root), für andere nicht schreibbar,
-# kein symbolischer Verweis.
-vertraut() { # $1 Pfad, $2 f|d|x
-  local p="$1" a
+# Eigentum und Rechte, nie ein symbolischer Verweis, für andere nie schreibbar. Zwei Arten:
+#   Code (Baum des Tors, Sicherungsskripte, Werkzeuge): gehört EIGNER, dem Eigentümer des Tors. Im Ausführer-Modus
+#     muss das CODE_UID (root) sein, obwohl ein anderes Konto ausführt; geparkt gilt EIGNER = ausführender Benutzer.
+#   Zustand und Betriebsdaten: gehören dem ausführenden Benutzer (vertraut).
+CODE_UID=0
+EIGNER="$(stat -c %u -- "$WURZEL" 2>/dev/null)" || unsicher wurzel
+[[ "$EIGNER" == "$EUID" || "$EIGNER" == "$CODE_UID" ]] || unsicher wurzel
+code_vertraut() { # $1 Pfad, $2 f|d|x, $3 Eigentümer (Vorgabe EIGNER)
+  local p="$1" u="${3:-$EIGNER}" a
   [[ "$p" == /* && ! -L "$p" ]] || return 1
   case "$2" in f) [[ -f "$p" ]] ;; d) [[ -d "$p" ]] ;; x) [[ -f "$p" && -x "$p" ]] ;; esac || return 1
   a="$(stat -c '%u %a' -- "$p" 2>/dev/null)" || return 1
-  [[ "${a%% *}" == "$EUID" || ("$2" == x && "${a%% *}" == 0) ]] || return 1
+  [[ "${a%% *}" == "$u" || ("$2" == x && "${a%% *}" == 0) ]] || return 1
   (((8#${a##* } & 8#022) == 0))
 }
+vertraut() { code_vertraut "$1" "$2" "$EUID"; }
+# Zustand im Ausführer-Modus: zusätzlich keinerlei Rechte für Gruppe und andere (0700/0600).
+zustand_vertraut() { vertraut "$1" "$2" && (((8#$(stat -c %a -- "$1") & 8#077) == 0)); }
 vertraut_datei() { vertraut "$1" f; }
 
-# Alle Vorfahren: Eigentümer root oder der ausführende Benutzer, für andere nicht schreibbar (Ausnahme: Sticky-Bit
+# Alle Vorfahren: Eigentümer root oder $2 (Vorgabe: der ausführende Benutzer), für andere nicht schreibbar (Ausnahme: Sticky-Bit
 # wie /tmp, dort kann niemand fremde Einträge umbenennen). Kein Verweis im Pfad.
-vorfahren_vertraut() { # $1 absoluter Pfad
-  local d="$1" a m
+vorfahren_vertraut() { # $1 absoluter Pfad, $2 zulässiger Eigentümer neben root
+  local d="$1" u="${2:-$EUID}" a m
   [[ "$d" == /* ]] || return 1
   while [[ "$d" != / ]]; do
     d="$(dirname -- "$d")"
     [[ ! -L "$d" && -d "$d" ]] || return 1
     a="$(stat -c '%u %a' -- "$d" 2>/dev/null)" || return 1
-    [[ "${a%% *}" == 0 || "${a%% *}" == "$EUID" ]] || return 1
+    [[ "${a%% *}" == 0 || "${a%% *}" == "$u" ]] || return 1
     m=$((8#${a##* }))
     (((m & 8#022) == 0 || (m & 8#1000) != 0)) || return 1
   done
 }
-# Ganzer Baum (alles, was als root gelesen oder ausgeführt wird): nur Dateien und Verzeichnisse, keine Verweise,
-# Geräte oder FIFOs, alles dem ausführenden Benutzer, nichts für andere schreibbar.
+# Ganzer Baum (Code): nur Dateien und Verzeichnisse, keine Verweise, Geräte oder FIFOs, alles EIGNER, nichts für
+# andere schreibbar; die Vorfahren gehören root oder EIGNER.
 baum_vertraut() { # $1 Verzeichnis
   local x
-  vertraut "$1" d && vorfahren_vertraut "$1" || return 1
-  x="$(find "$1" -xdev \( \( ! -type f ! -type d \) -o ! -uid "$EUID" -o -perm /022 \) -print -quit 2>/dev/null)" || return 1
+  code_vertraut "$1" d && vorfahren_vertraut "$1" "$EIGNER" || return 1
+  x="$(find "$1" -xdev \( \( ! -type f ! -type d \) -o ! -uid "$EIGNER" -o -perm /022 \) -print -quit 2>/dev/null)" || return 1
   [[ -z "$x" ]]
 }
 
 baum_vertraut "$WURZEL" || unsicher wurzel
-for _f in tor.sh tor.conf lib/pruefer-ssh.sh lib/einlesen.py lib/lockfile.py Dockerfile Dockerfile.dockerignore compose.yml pruefung/smoke.mjs; do
-  vertraut "$WURZEL/$_f" f || unsicher wurzel
+for _f in tor.sh tor.conf lib/lockfile.py Dockerfile Dockerfile.dockerignore compose.yml pruefung/smoke.mjs; do
+  code_vertraut "$WURZEL/$_f" f || unsicher wurzel
 done
 unset _f
 
 # --- Konfiguration: feste Schlüssel, je genau einmal, geprüfte Werte -----
 PFAD_RE='^/[A-Za-z0-9._/-]+$'
+# Quelle im Ausführer-Modus: nur das öffentliche Repository über https.
+QUELLE_RE='^https://github\.com/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+\.git$'
 declare -A KONF=()
 while IFS= read -r _z || [[ -n "$_z" ]]; do
   [[ -z "$_z" || "$_z" == \#* ]] && continue
   [[ "$_z" =~ ^([A-Z_]+)=(.+)$ ]] || unsicher konfiguration
   _k="${BASH_REMATCH[1]}" _w="${BASH_REMATCH[2]}"
   case "$_k" in
+    MODUS) [[ "$_w" == ausfuehrer ]] || unsicher konfiguration ;;
+    QUELLE_URL) [[ "$_w" =~ $QUELLE_RE && "$_w" != *..* ]] || unsicher konfiguration ;;
+    ZUGANG_DATEIEN) [[ "$_w" =~ ^/[A-Za-z0-9._/-]+(:/[A-Za-z0-9._/-]+){1,3}$ && "$_w" != *..* ]] || unsicher konfiguration ;;
     AGENT_KONTO | SICHERUNG_BENUTZER) [[ "$_w" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || unsicher konfiguration ;;
     DIENST_UID) [[ "$_w" =~ ^[1-9][0-9]{0,9}$ ]] || unsicher konfiguration ;;
-    DOCKER | SSH_KEYGEN | SCHALTER | EINGANG | ZUSTAND | VERZ | SICHERUNG_VERZ | SICHERUNG_KONFIG | FREIGABEN | KONTEN_PASSWD | KONTEN_GROUP)
+    GIT | HEIM | DOCKER | SSH_KEYGEN | SCHALTER | EINGANG | ZUSTAND | VERZ | SICHERUNG_VERZ | SICHERUNG_KONFIG | FREIGABEN | KONTEN_PASSWD | KONTEN_GROUP)
       [[ "$_w" =~ $PFAD_RE && "$_w" != *..* ]] || unsicher konfiguration ;;
     ANWENDUNG_URL) [[ "$_w" =~ ^https://[a-z0-9.-]+$ ]] || unsicher konfiguration ;;
     KONTAKT_MAIL) [[ "$_w" =~ ^[a-z0-9._-]+@[a-z0-9.-]+$ ]] || unsicher konfiguration ;;
@@ -123,23 +141,55 @@ while IFS= read -r _z || [[ -n "$_z" ]]; do
   [[ -z "${KONF[$_k]+x}" ]] || unsicher konfiguration
   KONF[$_k]="$_w"
 done <"$WURZEL/tor.conf"
-for _k in DOCKER SSH_KEYGEN SCHALTER EINGANG ZUSTAND VERZ SICHERUNG_VERZ SICHERUNG_KONFIG FREIGABEN ANWENDUNG_URL KONTAKT_MAIL PRUEFER \
-  SCHLUESSELART AGENT_KONTO SICHERUNG_BENUTZER DIENST_UID KONTEN_PASSWD KONTEN_GROUP; do
-  [[ -n "${KONF[$_k]+x}" ]] || unsicher konfiguration
-done
-unset _z _k _w
-DOCKER="${KONF[DOCKER]}" SSH_KEYGEN="${KONF[SSH_KEYGEN]}" SCHALTER="${KONF[SCHALTER]}"
-EINGANG="${KONF[EINGANG]}" ZUSTAND="${KONF[ZUSTAND]}" SCHLUESSELART="${KONF[SCHLUESSELART]}"
+MODUS="${KONF[MODUS]:-signatur}"
+GEMEINSAM="DOCKER SSH_KEYGEN SCHALTER ZUSTAND VERZ SICHERUNG_VERZ SICHERUNG_KONFIG FREIGABEN ANWENDUNG_URL KONTAKT_MAIL"
+if [[ "$MODUS" == ausfuehrer ]]; then
+  PFLICHT="$GEMEINSAM MODUS GIT QUELLE_URL HEIM ZUGANG_DATEIEN"
+else
+  PFLICHT="$GEMEINSAM EINGANG PRUEFER SCHLUESSELART AGENT_KONTO SICHERUNG_BENUTZER DIENST_UID KONTEN_PASSWD KONTEN_GROUP"
+fi
+# Genau die Schlüssel des Modus: keiner fehlt, keiner des anderen Modus steht darin.
+for _k in $PFLICHT; do [[ -n "${KONF[$_k]+x}" ]] || unsicher konfiguration; done
+for _k in "${!KONF[@]}"; do [[ " $PFLICHT " == *" $_k "* ]] || unsicher konfiguration; done
+unset _z _k _w PFLICHT GEMEINSAM
+
+# Aufruf je Modus. tor-ssh prüft dieselbe Grammatik; hier wird jedes Argument noch einmal selbst geprüft.
+aufruf_ungueltig() { AKTION="-"; ungueltig aufruf; }
+if [[ "$MODUS" == ausfuehrer ]]; then
+  case "$AKTION" in
+    kandidat) ((${#ARGS[@]} == 1)) && [[ "${ARGS[0]}" =~ ^[0-9a-f]{40}$ ]] || aufruf_ungueltig ;;
+    ausliefern) ((${#ARGS[@]} == 3)) && [[ "${ARGS[0]}" =~ ^[0-9a-f]{40}$ && "${ARGS[1]}" =~ ^sha256:[0-9a-f]{64}$ &&
+      "${ARGS[2]}" =~ ^rueckweg=(erlaubt|gesperrt)$ ]] || aufruf_ungueltig ;;
+    *) ((${#ARGS[@]} == 0)) || aufruf_ungueltig ;;
+  esac
+  # Code gehört root (CODE_UID); ausgeführt wird nie als root.
+  [[ "$EIGNER" == "$CODE_UID" ]] || unsicher wurzel
+  ((EUID != 0)) || unsicher konto
+  for _f in tor-ssh lib/ausfuehrer.sh lib/baum-hash.sh; do code_vertraut "$WURZEL/$_f" f || unsicher wurzel; done
+else
+  ((${#ARGS[@]} == 0)) && [[ "$AKTION" != neustart ]] || aufruf_ungueltig
+  [[ "$EIGNER" == "$EUID" ]] || unsicher wurzel
+  for _f in lib/pruefer-ssh.sh lib/einlesen.py; do code_vertraut "$WURZEL/$_f" f || unsicher wurzel; done
+fi
+unset _f
+DOCKER="${KONF[DOCKER]}" SSH_KEYGEN="${KONF[SSH_KEYGEN]}" SCHALTER="${KONF[SCHALTER]}" ZUSTAND="${KONF[ZUSTAND]}"
+EINGANG="${KONF[EINGANG]:-}" SCHLUESSELART="${KONF[SCHLUESSELART]:-}"
 # /usr/bin/python3 ist meist ein Verweis in einem root-eigenen Verzeichnis: geprüft wird das Ziel samt Vorfahren.
 PYTHON="$(realpath -e /usr/bin/python3 2>/dev/null)" || unsicher werkzeug
-for _f in "$DOCKER" "$SSH_KEYGEN" "$PYTHON"; do vertraut "$_f" x && vorfahren_vertraut "$_f" || unsicher werkzeug; done
+WERKZEUGE=("$DOCKER" "$SSH_KEYGEN" "$PYTHON")
+[[ "$MODUS" != ausfuehrer ]] || WERKZEUGE+=("${KONF[GIT]}")
+for _f in "${WERKZEUGE[@]}"; do code_vertraut "$_f" x && vorfahren_vertraut "$_f" "$EIGNER" || unsicher werkzeug; done
 # Der Schalter samt Hilfsskripten liegt im Baum des Tors (oben rekursiv geprüft).
-[[ "$SCHALTER" == "$WURZEL"/* ]] && vertraut "$SCHALTER" x || unsicher werkzeug
+[[ "$SCHALTER" == "$WURZEL"/* ]] && code_vertraut "$SCHALTER" x || unsicher werkzeug
 baum_vertraut "${KONF[SICHERUNG_VERZ]}" || unsicher sicherung
 # Die eine Sicherungskonfiguration gehört dem Betriebskonto (Cron); das Tor liest sie nie, der Schalter fasst sie
-# nur als dieses Konto an (CENTRIC_SICHERUNG_BENUTZER).
+# nur als dieses Konto an.
 vertraut "${KONF[FREIGABEN]}" f && vorfahren_vertraut "${KONF[FREIGABEN]}" || unsicher sicherung
 vertraut "$ZUSTAND" d && vorfahren_vertraut "$ZUSTAND" || unsicher zustand
+if [[ "$MODUS" == ausfuehrer ]]; then
+  zustand_vertraut "$ZUSTAND" d || unsicher zustand
+  vertraut "${KONF[HEIM]}" d && vorfahren_vertraut "${KONF[HEIM]}" || unsicher heim
+fi
 
 # --- Konten (Befund 1): Der Agent ist weder root noch Betriebskonto noch Dienstkonto, in keiner Gruppe mit Rechten ---
 konto_feld() { # datei name feld → genau ein Eintrag
@@ -163,7 +213,7 @@ konten_pruefen() {
   done <"$gr"
   AGENT_UID="$au"
 }
-konten_pruefen || unsicher konten
+[[ "$MODUS" == ausfuehrer ]] || konten_pruefen || unsicher konten
 
 # Eingang (Befund 4): gehört genau dem Agenten, 0700, kein Verweis; Vorfahren vertraut. Gelesen wird nur über
 # lib/einlesen.py (O_NOFOLLOW, O_NONBLOCK, ein Link).
@@ -171,7 +221,7 @@ eingang_pruefen() {
   [[ -d "$EINGANG" && ! -L "$EINGANG" ]] && vorfahren_vertraut "$EINGANG" || return 1
   [[ "$(stat -c '%u %a' -- "$EINGANG")" == "$AGENT_UID 700" ]]
 }
-eingang_pruefen || unsicher eingang
+[[ "$MODUS" == ausfuehrer ]] || eingang_pruefen || unsicher eingang
 
 # Betriebsverzeichnis: Der Schalter arbeitet dort als root (Override schreiben, .env lesen, Rückwegsatz, Protokoll).
 # Es gehört root (Gruppe: Betriebskonto, 0750). Nur data/ und zustand/ gehören dem Dienst (uid 1000) und müssen
@@ -191,15 +241,25 @@ verz_vertraut() {
   [[ -z "$e" ]]
 }
 verz_vertraut || unsicher verz
-unset _f
-# shellcheck source=tor/lib/pruefer-ssh.sh
-source "$WURZEL/lib/pruefer-${KONF[PRUEFER]}.sh" || unsicher pruefer
+if [[ "$MODUS" == ausfuehrer ]]; then
+  vertraut_datei() { zustand_vertraut "$1" f; }
+  export HOME="${KONF[HEIM]}"
+  # shellcheck source=tor/lib/ausfuehrer.sh
+  source "$WURZEL/lib/ausfuehrer.sh" || unsicher wurzel
+else
+  # shellcheck source=tor/lib/pruefer-ssh.sh
+  source "$WURZEL/lib/pruefer-${KONF[PRUEFER]}.sh" || unsicher pruefer
+fi
 
 # --- Zustand, Sperre, Protokoll -----------------------------------------
 PROTOKOLL="$ZUSTAND/protokoll.log"
 [[ ! -L "$PROTOKOLL" ]] && : >>"$PROTOKOLL" 2>/dev/null || { PROTOKOLL=""; unsicher protokoll; }
+[[ "$MODUS" != ausfuehrer ]] || zustand_vertraut "$PROTOKOLL" f || { PROTOKOLL=""; unsicher protokoll; }
 mkdir -p -m 700 "$ZUSTAND/logs" "$ZUSTAND/kandidaten" "$ZUSTAND/quellen" "$ZUSTAND/schalter" 2>/dev/null || unsicher zustand
-for _f in logs kandidaten quellen schalter; do vertraut "$ZUSTAND/$_f" d || unsicher zustand; done
+for _f in logs kandidaten quellen schalter; do
+  vertraut "$ZUSTAND/$_f" d || unsicher zustand
+  [[ "$MODUS" != ausfuehrer ]] || zustand_vertraut "$ZUSTAND/$_f" d || unsicher zustand
+done
 unset _f
 exec 9>>"$ZUSTAND/.sperre" || unsicher sperre
 flock -n 9 || ablehnen sperre
@@ -228,7 +288,7 @@ einlesen() {
 SPERREN=()
 sperrliste_laden() {
   local f="$WURZEL/sperrliste" z
-  vertraut_datei "$f" || return 1
+  code_vertraut "$f" f || return 1
   while IFS= read -r z || [[ -n "$z" ]]; do
     [[ -z "$z" || "$z" == \#* ]] && continue
     [[ "$z" =~ ^(commit\ [0-9a-f]{40}|quelle\ [0-9a-f]{64}|bild\ sha256:[0-9a-f]{64})$ ]] || return 1
@@ -247,14 +307,22 @@ letzte_nummer() {
 }
 
 # Verlauf: „ausgeliefert <nummer> <commit> <quelle> <bild> <stempel>“ oder „rueckweg 0 …“. Ungültig ⇒ unsicher.
+# Ausführer-Modus: keine Nummer (immer 0), „ausgeliefert“ trägt zusätzlich „rueckweg=erlaubt|gesperrt“, und
+# „start 0 <revision|Nullen> <Nullen> <bild> <stempel>“ ist der Startvermerk der Installation.
 VERLAUF_ZEILEN=()
 verlauf_laden() {
   local z
   VERLAUF_ZEILEN=()
   [[ -e "$VERLAUF" ]] || return 0
   vertraut_datei "$VERLAUF" || return 1
+  local rumpf='\ [0-9a-f]{40}\ [0-9a-f]{64}\ sha256:[0-9a-f]{64}\ [0-9]{8}T[0-9]{6}Z' muster
+  if [[ "$MODUS" == ausfuehrer ]]; then
+    muster="^(ausgeliefert\\ 0$rumpf\\ rueckweg=(erlaubt|gesperrt)|(rueckweg|quittiert|start)\\ 0$rumpf)\$"
+  else
+    muster="^(ausgeliefert\\ [1-9][0-9]{0,8}|rueckweg\ 0|quittiert\ 0)$rumpf\$"
+  fi
   while IFS= read -r z || [[ -n "$z" ]]; do
-    [[ "$z" =~ ^(ausgeliefert\ [1-9][0-9]{0,8}|rueckweg\ 0|quittiert\ 0)\ [0-9a-f]{40}\ [0-9a-f]{64}\ sha256:[0-9a-f]{64}\ [0-9]{8}T[0-9]{6}Z$ ]] || return 1
+    [[ "$z" =~ $muster ]] || return 1
     VERLAUF_ZEILEN+=("$z")
   done <"$VERLAUF"
 }
@@ -341,24 +409,51 @@ stand_abgleichen() {
 # Der Schalter erbt die Ignorierung und läuft zu Ende; ein harter Abbruch (KILL, Strom) hinterlässt LAUFEND.
 kritisch_beginnen() { # art nummer commit quelle bild
   trap '' INT TERM HUP QUIT
+  trap '' PIPE
   printf 'begonnen %s %s %s %s %s %s\n' "$1" "$2" "$3" "$4" "$5" "$ST" | atomar_schreiben "$LAUFEND"
 }
 
 schalter() { # commit quelle bild [rueckweg]
-  local -a umg=(PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C.UTF-8 HOME="$ZUSTAND/schalter"
+  local heim="$ZUSTAND/schalter"
+  # Ausführer-Modus (N6): Heim des Betriebskontos, damit der Kopienschlüssel gefunden und der Rückwegsatz verschlüsselt wird.
+  [[ "$MODUS" != ausfuehrer ]] || heim="${KONF[HEIM]}"
+  local -a umg=(PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C.UTF-8 HOME="$heim"
     CENTRIC_VERZ="${KONF[VERZ]}" CENTRIC_COMPOSE="$WURZEL/compose.yml" CENTRIC_BILD_ID="$3"
     CENTRIC_QUELLARCHIV="$ZUSTAND/quellen/$2.tar" CENTRIC_SICHERUNG_VERZ="${KONF[SICHERUNG_VERZ]}"
-    CENTRIC_SICHERUNG_KONFIG="${KONF[SICHERUNG_KONFIG]}" CENTRIC_FREIGABEN="${KONF[FREIGABEN]}"
-    CENTRIC_SICHERUNG_BENUTZER="${KONF[SICHERUNG_BENUTZER]}"
-    VITE_ANWENDUNG_URL="${KONF[ANWENDUNG_URL]}" VITE_KONTAKT_MAIL="${KONF[KONTAKT_MAIL]}")
-  [[ "${4:-}" != rueckweg ]] || umg+=(CENTRIC_TOR_RUECKWEG=1)
-  vertraut_datei "$ZUSTAND/quellen/$2.tar" || return 9
+    CENTRIC_SICHERUNG_KONFIG="${KONF[SICHERUNG_KONFIG]}" CENTRIC_FREIGABEN="${KONF[FREIGABEN]}")
+  # Nur wenn root ausführt (geparkter Modus): Sicherung als Betriebskonto.
+  [[ "$MODUS" == ausfuehrer ]] || umg+=(CENTRIC_SICHERUNG_BENUTZER="${KONF[SICHERUNG_BENUTZER]}")
+  if [[ "${4:-}" == rueckweg ]]; then
+    umg+=(CENTRIC_TOR_RUECKWEG=1) # Rückweg: das Bild gibt es schon, ein Quellarchiv ist nicht nötig
+  else
+    vertraut_datei "$ZUSTAND/quellen/$2.tar" || return 9
+  fi
   /usr/bin/env -i "${umg[@]}" "$SCHALTER" "$1" "$2" --ausfuehren </dev/null >>"$LAUFLOG" 2>&1
+}
+
+# Bau eines geprüften Kontexts ($ARBEIT/kontext, $ARBEIT/quelle.tar) mit dem Dockerfile DES TORS; endet immer.
+bauen() { # commit quelle
+  local C="$1" Q="$2" B
+  "$DOCKER" build --no-cache -f "$WURZEL/Dockerfile" --iidfile "$ARBEIT/iid" \
+    --label "org.opencontainers.image.revision=$C" --label "de.centric.tor.quelle=$Q" \
+    --build-arg "VITE_ANWENDUNG_URL=${KONF[ANWENDUNG_URL]}" --build-arg "VITE_KONTAKT_MAIL=${KONF[KONTAKT_MAIL]}" \
+    -t "centric-tor-kandidat:${C:0:12}" "$ARBEIT/kontext" </dev/null >>"$LAUFLOG" 2>&1 || antwort 5 GESCHEITERT bau "commit=$C"
+  B="$(head -c 100 -- "$ARBEIT/iid" 2>/dev/null)"
+  [[ "$B" =~ ^sha256:[0-9a-f]{64}$ ]] || antwort 5 GESCHEITERT bau "commit=$C"
+  ! gesperrt bild "$B" || ablehnen gesperrt "bild=$B"
+  bild_passt "$B" "$C" "$Q" || antwort 5 GESCHEITERT bild "commit=$C"
+  cp -- "$ARBEIT/quelle.tar" "$ZUSTAND/quellen/$Q.tar.neu" && chmod 600 "$ZUSTAND/quellen/$Q.tar.neu" &&
+    mv -f -- "$ZUSTAND/quellen/$Q.tar.neu" "$ZUSTAND/quellen/$Q.tar" || unsicher zustand
+  kandidat_schreiben "$C" "$Q" "$B" gebaut || unsicher zustand
+  [[ "$MODUS" != ausfuehrer ]] || folge_anfuegen "${B#sha256:}" || unsicher zustand
+  printf '%s\n' "${B#sha256:}" | atomar_schreiben "$AKTUELL" || unsicher zustand
+  antwort 0 OK gebaut "commit=$C" "quelle=$Q" "bild=$B"
 }
 
 # ======================================================================
 case "$AKTION" in
 status)
+  [[ "$MODUS" != ausfuehrer ]] || ausfuehrer_status
   n="$(letzte_nummer)" || unsicher nummer
   verlauf_laden || unsicher verlauf
   k=keiner ks=-
@@ -374,6 +469,7 @@ status)
   ;;
 
 kandidat)
+  [[ "$MODUS" != ausfuehrer ]] || ausfuehrer_kandidat "${ARGS[0]}"
   einlesen kandidat.anfrage 256 || ungueltig eingang
   mapfile -t z <"$ARBEIT/kandidat.anfrage"
   ((${#z[@]} == 2)) || ungueltig format
@@ -398,18 +494,7 @@ kandidat)
   # U5: Abhängigkeiten nur aus der Registry, keine git/http/file-Quellen (als nobody geprüft).
   "${entp[@]}" "$PYTHON" -I -S "$WURZEL/lib/lockfile.py" "$ARBEIT/kontext" </dev/null >>"$LAUFLOG" 2>&1 || ablehnen lockfile "commit=$C"
   chmod 700 "$ARBEIT" || unsicher zustand
-  "$DOCKER" build --no-cache -f "$WURZEL/Dockerfile" --iidfile "$ARBEIT/iid" \
-    --label "org.opencontainers.image.revision=$C" --label "de.centric.tor.quelle=$Q" \
-    --build-arg "VITE_ANWENDUNG_URL=${KONF[ANWENDUNG_URL]}" --build-arg "VITE_KONTAKT_MAIL=${KONF[KONTAKT_MAIL]}" \
-    -t "centric-tor-kandidat:${C:0:12}" "$ARBEIT/kontext" </dev/null >>"$LAUFLOG" 2>&1 || antwort 5 GESCHEITERT bau "commit=$C"
-  B="$(head -c 100 -- "$ARBEIT/iid" 2>/dev/null)"
-  [[ "$B" =~ ^sha256:[0-9a-f]{64}$ ]] || antwort 5 GESCHEITERT bau "commit=$C"
-  ! gesperrt bild "$B" || ablehnen gesperrt "bild=$B"
-  bild_passt "$B" "$C" "$Q" || antwort 5 GESCHEITERT bild "commit=$C"
-  cp -- "$ARBEIT/quelle.tar" "$ZUSTAND/quellen/$Q.tar.neu" && mv -f -- "$ZUSTAND/quellen/$Q.tar.neu" "$ZUSTAND/quellen/$Q.tar" || unsicher zustand
-  kandidat_schreiben "$C" "$Q" "$B" gebaut || unsicher zustand
-  printf '%s\n' "${B#sha256:}" | atomar_schreiben "$AKTUELL" || unsicher zustand
-  antwort 0 OK gebaut "commit=$C" "quelle=$Q" "bild=$B"
+  bauen "$C" "$Q"
   ;;
 
 abnahme)
@@ -420,13 +505,19 @@ abnahme)
   bild_passt "$K_BILD" "$K_COMMIT" "$K_QUELLE" || ablehnen bild "bild=$K_BILD"
   NAME=centric-tor-abnahme
   "$DOCKER" rm -f "$NAME" >>"$LAUFLOG" 2>&1
-  mkdir -m 700 "$ARBEIT/data" "$ARBEIT/zustand" || unsicher zustand
-  if ((EUID == 0)); then chown 1000:1000 "$ARBEIT/data" "$ARBEIT/zustand" && chmod 711 "$ARBEIT" || unsicher zustand; fi
+  if [[ "$MODUS" == ausfuehrer ]]; then
+    # Ohne root kann das Tor keine Verzeichnisse an die Dienst-uid geben: flüchtige Ablage im Arbeitsspeicher.
+    ablage=(--tmpfs "/data:uid=1000,gid=1000,mode=0700,size=256m" --tmpfs "/zustand:uid=1000,gid=1000,mode=0700,size=64m")
+  else
+    mkdir -m 700 "$ARBEIT/data" "$ARBEIT/zustand" || unsicher zustand
+    if ((EUID == 0)); then chown 1000:1000 "$ARBEIT/data" "$ARBEIT/zustand" && chmod 711 "$ARBEIT" || unsicher zustand; fi
+    ablage=(-v "$ARBEIT/data:/data" -v "$ARBEIT/zustand:/zustand")
+  fi
   { printf 'CENTRIC_PFEFFER=%s\n' "$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"; printf 'CENTRIC_VERTRAUTE_PROXYS=127.0.0.1\n'; } >"$ARBEIT/abnahme.env" || unsicher zustand
   "$DOCKER" run -d --name "$NAME" --network none --read-only --cap-drop ALL --security-opt no-new-privileges:true \
-    --user 1000:1000 --tmpfs /tmp --pids-limit 512 --memory 1024m --env-file "$ARBEIT/abnahme.env" \
+    --user 1000:1000 --tmpfs /tmp --pids-limit 512 --memory 1024m --cpus 1 --env-file "$ARBEIT/abnahme.env" \
     -e NODE_ENV=production -e PORT=3000 -e CENTRIC_DATEN=/data -e CENTRIC_ABLAGE=dateien -e CENTRIC_ZUSTAND=/zustand \
-    -v "$ARBEIT/data:/data" -v "$ARBEIT/zustand:/zustand" "$K_BILD" </dev/null >>"$LAUFLOG" 2>&1 || antwort 5 GESCHEITERT start "bild=$K_BILD"
+    "${ablage[@]}" "$K_BILD" </dev/null >>"$LAUFLOG" 2>&1 || antwort 5 GESCHEITERT start "bild=$K_BILD"
   bereit=0
   for _ in $(seq 60); do
     if "$DOCKER" logs "$NAME" 2>&1 | grep -q "CENTRIC läuft auf Port"; then bereit=1; break; fi
@@ -441,6 +532,7 @@ abnahme)
   ;;
 
 ausliefern)
+  [[ "$MODUS" != ausfuehrer ]] || ausfuehrer_ausliefern "${ARGS[0]}" "${ARGS[1]}" "${ARGS[2]#rueckweg=}"
   einlesen freigabe.manifest 1024 || ungueltig eingang
   einlesen freigabe.manifest.sig 4096 || ungueltig eingang
   manifest_lesen "$ARBEIT/freigabe.manifest" || ungueltig format
@@ -482,6 +574,7 @@ ausliefern)
 
 rueckweg)
   verlauf_laden || unsicher verlauf
+  [[ "$MODUS" != ausfuehrer ]] || ((${#VERLAUF_ZEILEN[@]} > 0)) || unsicher startvermerk
   stand_abgleichen || unsicher stand
   ((${#VERLAUF_ZEILEN[@]} >= 2)) || ablehnen kein-voriger
   letzte="${VERLAUF_ZEILEN[-1]}"
@@ -490,6 +583,8 @@ rueckweg)
   # Ziel ist der Stand, der vor dem jetzigen tatsächlich lief: die nächste frühere Zeile mit anderem Bild, gleich
   # ob Auslieferung, Rückweg oder Quittung (A, B, rueckweg→A, C ⇒ A, nie B).
   read -r _ _ _ _ jetzt _ <<<"$letzte"
+  # M3: Weg von einem als „gesperrt“ ausgelieferten (oder unbekannten) Stand führt nur der Betreiber.
+  [[ "$MODUS" != ausfuehrer ]] || [[ "$(stand_flag "$jetzt")" == erlaubt ]] || ablehnen rueckweg-gesperrt "bild=$jetzt"
   # Ein Bild, das ein Rückweg verlassen hat, ist nie Ziel, solange es nicht danach neu ausgeliefert wurde
   # (A, B, rueckweg→A, quittiert A ⇒ kein Ziel B). Rückwärts gehend sammelt „verlassen“ die von späteren Rückwegen
   # verlassenen Bilder; eine spätere Auslieferung desselben Bilds steht davor und wird zuerst geprüft.
@@ -497,6 +592,11 @@ rueckweg)
   declare -A verlassen=()
   for ((i = ${#VERLAUF_ZEILEN[@]} - 2; i >= 0; i--)); do
     read -r art _ c _ b _ <<<"${VERLAUF_ZEILEN[i]}"
+    # Der Startvermerk ist auch ohne Revision ein Ziel (einmal, siehe unten).
+    if [[ "$art" == start && "$b" != "$jetzt" && -z "${verlassen[$b]+x}" ]]; then
+      ziel="${VERLAUF_ZEILEN[i]}"
+      break
+    fi
     if [[ ! "$c" =~ ^0+$ && "$b" != "$jetzt" && -z "${verlassen[$b]+x}" ]]; then # Fremdbild (Nullen) nie
       ziel="${VERLAUF_ZEILEN[i]}"
       break
@@ -509,7 +609,12 @@ rueckweg)
   [[ -n "$ziel" ]] || ablehnen kein-voriger
   read -r _ _ C Q B _ <<<"$ziel"
   ! gesperrt commit "$C" && ! gesperrt quelle "$Q" && ! gesperrt bild "$B" || ablehnen gesperrt "bild=$B"
-  bild_passt "$B" "$C" "$Q" || ablehnen bild "bild=$B"
+  if [[ "$MODUS" == ausfuehrer ]] && ist_startbild "$B"; then
+    start_noch_frei "$B" || ablehnen start-verbraucht "bild=$B"
+    startbild_passt "$B" "$C" || ablehnen bild "bild=$B"
+  else
+    bild_passt "$B" "$C" "$Q" || ablehnen bild "bild=$B"
+  fi
   kritisch_beginnen rueckweg 0 "$C" "$Q" "$B" || unsicher laufend
   schalter "$C" "$Q" "$B" rueckweg
   rc=$?
@@ -547,6 +652,10 @@ quittieren)
     [[ -f "$LAUFEND" && ! -L "$LAUFEND" ]] && mv -f -- "$LAUFEND" "$ZUSTAND/logs/$ST-laufend-quittiert" || antwort 8 FEHLER laufend "bild=$B"
   fi
   antwort 0 OK quittiert "bild=$B" "torbild=$torbild" "laufend=$offen"
+  ;;
+
+neustart)
+  ausfuehrer_neustart # nur Ausführer-Modus; der geparkte Modus weist „neustart“ schon beim Aufruf ab
   ;;
 esac
 antwort 4 FEHLER unerreichbar

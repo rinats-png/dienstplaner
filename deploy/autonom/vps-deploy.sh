@@ -223,13 +223,15 @@ vorpruefung() {
     grep -q "^$COMMIT " "$VERWENDET" || n=$?
     ((n == 1)) || abbruch "auf diesen Commit wurde schon einmal umgeschaltet (oder $VERWENDET ist nicht lesbar)"
   fi
-  for f in "$envdatei" "$ov" "$CENTRIC_VERZ/compose.yml" "$HAERTUNG" "$ABSCHALTEN" "$SMOKE" "$LESEN" "$ARCHIV" \
+  # Rückweg des Tors: das Bild wurde schon ausgeliefert, ein Quellarchiv wird weder verlangt noch gelesen.
+  [[ -n "$TOR_RUECKWEG" || -f "$ARCHIV" ]] || abbruch "Datei fehlt: $ARCHIV"
+  for f in "$envdatei" "$ov" "$CENTRIC_VERZ/compose.yml" "$HAERTUNG" "$ABSCHALTEN" "$SMOKE" "$LESEN" \
     "$SICH_VERZ/sicherung-ausser-haus.sh" "$SICH_VERZ/wiederherstellung-probe.sh" "$SICH_KONFIG"; do
     [[ -f "$f" ]] || abbruch "Datei fehlt: $f"
   done
   [[ -d "$CENTRIC_VERZ/data" && -d "$CENTRIC_VERZ/zustand" ]] || abbruch "data/ oder zustand/ fehlt"
   for f in curl python3 sha256sum flock tar; do command -v "$f" >/dev/null 2>&1 || abbruch "$f fehlt"; done
-  [[ "$(sha256sum "$ARCHIV" | cut -d' ' -f1)" == "$SUMME" ]] || abbruch "Quellarchiv stimmt nicht mit der Prüfsumme überein"
+  [[ -n "$TOR_RUECKWEG" || "$(sha256sum "$ARCHIV" | cut -d' ' -f1)" == "$SUMME" ]] || abbruch "Quellarchiv stimmt nicht mit der Prüfsumme überein"
   for f in CENTRIC_PFEFFER CENTRIC_VERTRAUTE_PROXYS; do
     [[ -n "$(env_wert "$envdatei" "$f")" ]] || abbruch "$f ist in der .env leer"
   done
@@ -364,7 +366,8 @@ docker tag "$BILD_ID" "$NEU" >>"$LAUFLOG" 2>&1 || abbruch "Bild nicht benennbar"
 NEUID="$(bild_id "$NEU")"
 [[ "$NEUID" == "$BILD_ID" ]] || abbruch "Bild-ID weicht von der Freigabe ab"
 [[ "$NEUID" != "$ALTID" ]] || abbruch "neues Bild fehlt oder gleicht dem alten"
-[[ "$(revision "$NEU")" == "$COMMIT" ]] || abbruch "Revision-Label weicht ab"
+# Einzige Ausnahme: Rückweg auf den Stand vor dem Tor (Startvermerk ohne Revision, Commit aus lauter Nullen).
+[[ -n "$TOR_RUECKWEG" && "$COMMIT" =~ ^0{40}$ ]] || [[ "$(revision "$NEU")" == "$COMMIT" ]] || abbruch "Revision-Label weicht ab"
 if grund="$(gesperrt_grund "$NEUID")"; then abbruch "neues Bild ist gesperrt: $grund"; fi
 sag "2 Bild: $NEU $NEUID, Quellarchiv sha256 $SUMME, Registry-Digest: keiner (lokal gebaut, Dockerfile des Tors)"
 

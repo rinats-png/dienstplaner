@@ -1,0 +1,4 @@
+#!/bin/bash -p
+# Noch ohne Grammatik (folgt): weist jeden Aufruf ab.
+printf 'TOR - UNGUELTIG aufruf\n'
+exit 2
