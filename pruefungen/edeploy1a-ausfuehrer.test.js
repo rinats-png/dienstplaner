@@ -310,12 +310,47 @@ describe.skipIf(!LINUX)("kandidat: nur Commits von main, selbst geholt und selbs
     git("reset", "-q", "--hard", basis);
     expect(lauf("kandidat", weg).aus).toContain("ABGELEHNT nicht-auf-main");
   });
-  it("Mutant ohne Vorfahrprüfung baut den entfernten Commit", () => {
+  /* Zweig mit Zwischenstand, mit Merge-Commit nach main geholt; liefert Zwischenstand, Zweigspitze, Merge. */
+  const zusammengefuehrt = () => {
+    commit();
+    git("checkout", "-q", "-b", "pr");
+    const zwischen = commit({ "pr.txt": "ungeprüft\n" });
+    const spitze = commit({ "pr.txt": "geprüft\n" });
+    git("checkout", "-q", "main");
+    git("merge", "-q", "--no-ff", "-m", "merge", "pr");
+    return { zwischen, spitze, merge: git("rev-parse", "HEAD") };
+  };
+  it("H-1: Zwischen-Commits eines zusammengeführten Zweigs sind Vorfahren, werden aber nie gebaut", () => {
+    const { zwischen, spitze, merge } = zusammengefuehrt();
+    for (const c of [zwischen, spitze]) {
+      git("merge-base", "--is-ancestor", c, "main"); // wirft, wenn kein Vorfahr
+      expect(lauf("kandidat", c).aus).toBe(`TOR kandidat ABGELEHNT nicht-auf-main commit=${c}\n`);
+    }
+    expect(aufrufe()).not.toContain("docker build");
+    expect(lauf("kandidat", merge).aus).toContain("OK gebaut");
+  });
+  it("H-1: Mutant ohne --first-parent baut den Zwischenstand", () => {
+    const { zwischen } = zusammengefuehrt();
+    mutiere("lib/ausfuehrer.sh", "rev-list --first-parent refs/heads/main", "rev-list refs/heads/main");
+    expect(lauf("kandidat", zwischen).aus).toContain("OK gebaut");
+  });
+  it("H-1: dieselbe Regel für Installer und website.yml (lib/auf-main.sh)", () => {
+    const { zwischen, merge } = zusammengefuehrt();
+    const pruefe = (...a) => spawnSync("bash", [path.join(tor, "lib/auf-main.sh"), ...a], { encoding: "utf8" }).status;
+    expect(pruefe(ursprung, merge, "refs/heads/main")).toBe(0);
+    expect(pruefe(ursprung, zwischen, "refs/heads/main")).toBe(1);
+    expect(pruefe(ursprung, "d".repeat(40), "refs/heads/main")).toBe(1);
+    expect(pruefe(ursprung, merge, "refs/heads/fehlt")).toBe(2);
+    expect(pruefe(ursprung, "main", "refs/heads/main")).toBe(2);
+    expect(pruefe(ursprung, merge, "--all")).toBe(2);
+    expect(pruefe(path.join(t, "fehlt"), merge, "refs/heads/main")).toBe(2);
+  });
+  it("Mutant ohne Linienprüfung baut den entfernten Commit", () => {
     const basis = commit();
     const weg = commit();
     lauf("kandidat", weg);
     git("reset", "-q", "--hard", basis);
-    mutiere("lib/ausfuehrer.sh", "((rc == 0)) || ablehnen nicht-auf-main", ": || ablehnen nicht-auf-main");
+    mutiere("lib/ausfuehrer.sh", 'auf_erster_linie "$C" || ablehnen nicht-auf-main', ': || ablehnen nicht-auf-main');
     expect(lauf("kandidat", weg).aus).toContain("OK gebaut");
   });
   it("Quelle nicht erreichbar ⇒ abgelehnt, kein Bau", () => {

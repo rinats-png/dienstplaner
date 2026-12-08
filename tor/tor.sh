@@ -7,7 +7,7 @@
 #
 #  MODUS=ausfuehrer (E-DEPLOY-1a, Zielbild): Code root:root unter /opt/centric-tor, ausgeführt als Betriebskonto
 #  (nie root), Aufruf über den SSH-Zwangsbefehl tor-ssh. Die Freigabe geschieht in GitHub (Umgebungen); hier kommen
-#  nur geprüfte Argumente an, und gebaut wird nur ein Commit, der Vorfahr von main im öffentlichen Repository ist.
+#  nur geprüfte Argumente an, und gebaut wird nur ein Commit auf der ersten Elternlinie von main im öffentlichen Repository.
 #    status                                         nur lesend
 #    kandidat <commit>                              Stufe A: eigenen Spiegel holen, git archive, Bau mit dem Dockerfile DES TORS
 #    abnahme                                        Stufe A: aktuellen Kandidaten isoliert prüfen

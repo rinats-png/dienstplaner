@@ -33,6 +33,13 @@ spiegel_holen() {
   spiegel_git fetch -q --no-tags --no-write-fetch-head "${KONF[QUELLE_URL]}" +refs/heads/main:refs/heads/main >>"$LAUFLOG" 2>&1
 }
 
+# H-1: nur Stände, die selbst main waren (erste Elternlinie). Ein Zwischen-Commit eines zusammengeführten Zweigs ist
+# zwar Vorfahr von main, wurde so aber nie reviewt und geprüft. Nicht ermittelbar = nein.
+auf_erster_linie() { # commit (nach spiegel_holen)
+  spiegel_git rev-list --first-parent refs/heads/main >"$ARBEIT/linie" 2>>"$LAUFLOG" || return 1
+  grep -qx -- "$1" "$ARBEIT/linie"
+}
+
 platz_ok() { # $1 Pfad: mindestens MIN_FREI_BYTES und MIN_FREI_PROZENT frei; nicht ermittelbar = nein
   local gesamt="" frei=""
   read -r gesamt frei < <(df -P -B1 -- "$1" 2>>"$LAUFLOG" | awk 'NR == 2 { print $2, $4 }')
@@ -238,7 +245,7 @@ ausfuehrer_status() {
 }
 
 ausfuehrer_kandidat() { # commit (geprüft)
-  local C="$1" Q rc
+  local C="$1" Q
   ! gesperrt commit "$C" || ablehnen gesperrt "commit=$C"
   verlauf_laden || unsicher verlauf
   bauten_laden || unsicher bauten
@@ -249,9 +256,7 @@ ausfuehrer_kandidat() { # commit (geprüft)
   platz_pruefen || ablehnen platz "commit=$C"
   spiegel_holen || ablehnen quelle-holen "commit=$C"
   spiegel_git cat-file -e "$C^{commit}" >>"$LAUFLOG" 2>&1 || ablehnen nicht-auf-main "commit=$C"
-  rc=0
-  spiegel_git merge-base --is-ancestor "$C" refs/heads/main >>"$LAUFLOG" 2>&1 || rc=$?
-  ((rc == 0)) || ablehnen nicht-auf-main "commit=$C"
+  auf_erster_linie "$C" || ablehnen nicht-auf-main "commit=$C"
   spiegel_git archive --format=tar "$C" >"$ARBEIT/quelle.tar" 2>>"$LAUFLOG" || ablehnen archiv "commit=$C"
   (($(stat -c %s -- "$ARBEIT/quelle.tar") <= MAX_QUELLE)) || ablehnen archiv "commit=$C"
   Q="$(sha256sum -- "$ARBEIT/quelle.tar" | cut -d' ' -f1)"
