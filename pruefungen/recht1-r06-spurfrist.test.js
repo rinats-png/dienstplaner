@@ -1,6 +1,7 @@
 /* ==========================================================================
    RECHT-1 R-06: Spur und Herkunftskürzel nach 30 Tagen — täglich, unabhängig vom Modus des Datenschutzlaufs,
-   aber nur bei bestätigter Löschregel (S-8). Vorgabe heute: beide Regeln vorläufig → nur zählen, nichts löschen.
+   aber nur bei bestätigter Löschregel (S-8). Vorgabe heute: beide Regeln vorläufig → der tägliche Lauf zählt nur;
+   die bisherige gelegentliche Bereinigung der Betreiber-Lage bleibt unverändert.
    ========================================================================== */
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
 import { mkdtemp, rm, readFile } from "node:fs/promises";
@@ -105,6 +106,35 @@ describe("Regeln bestätigt: Frist durchgesetzt", () => {
   });
 });
 
+describe("Ohne bestätigte Regel bleibt mindestens das heutige Verhalten (Betreiber 08.12.)", () => {
+  /* Heute: die Betreiber-Lage entfernt mit 10 % je Aufruf Spur-Einträge älter als 30 Tage, unabhängig von der Regel.
+     Dieser Weg darf nicht ersatzlos entfallen; der tägliche Lauf zählt bis zur Bestätigung nur. Echte Uhr, weil der
+     Weg — wie bisher — keinen Stichtag kennt. */
+  const echt = (tage) => new Date(Date.now() - tage * TAG).toISOString().slice(0, 10);
+  beforeEach(async () => {
+    for (const b of (await spur().list()).blobs) await spur().delete(b.key);
+    for (const k of [`${echt(45)}/anmelden/alt`, `${echt(5)}/anmelden/jung`, FREMD]) await spur().setJSON(k, { zeit: "x" });
+  });
+  it("gezogen (Zufall < 0,1): entfernt wie bisher Einträge älter als 30 Tage, jüngere und fremde bleiben", async () => {
+    const r = await F.spurGelegentlichAufraeumen(() => 0.05);
+    expect(r).toEqual({ faellig: 1, geloescht: 1, fehler: null });
+    expect(await schluessel()).toEqual([`${echt(5)}/anmelden/jung`, FREMD].sort());
+  });
+  it("nicht gezogen: nichts geschieht", async () => {
+    const vorher = await schluessel();
+    expect(await F.spurGelegentlichAufraeumen(() => 0.1)).toBeNull();
+    expect(await schluessel()).toEqual(vorher);
+  });
+  it("die Regel ist in der Vorgabe vorläufig: der tägliche Lauf löscht nichts, die Lage-Bereinigung wirkt trotzdem", async () => {
+    const v = await F.spurFristLauf(store());
+    expect(v.spur.loescht).toBe(false);
+    expect(v.spur.geloescht).toBe(0);
+    expect((await schluessel()).length).toBe(3);
+    await F.spurGelegentlichAufraeumen(() => 0);
+    expect((await schluessel()).length).toBe(2);
+  });
+});
+
 describe("Verdrahtung", () => {
   it("server.mjs ruft den Lauf täglich auf, außerhalb des Modus-Zweigs des Datenschutzlaufs", async () => {
     const q = await readFile(path.join(WURZEL, "server.mjs"), "utf8");
@@ -112,10 +142,12 @@ describe("Verdrahtung", () => {
     const lauf = q.slice(q.indexOf("const AUFRAEUMEN_TAKT_MS"), q.indexOf("setInterval(lauf, AUFRAEUMEN_TAKT_MS)"));
     expect(lauf).toMatch(/await spurFristLauf\(getStore\(\{ name: "centric", consistency: "strong" \}\)\)/);
   });
-  it("die Betreiber-Lage räumt nicht mehr zufällig auf", async () => {
+  it("die Betreiber-Lage behält die bisherige gelegentliche Bereinigung (kein ersatzloser Wegfall)", async () => {
     const q = await readFile(path.join(WURZEL, "server/funktionen/lage.mjs"), "utf8");
-    expect(q).not.toMatch(/Math\.random\(\)/);
-    expect(q).not.toMatch(/spurAufraeumen\(/);
+    expect(q).toMatch(/import \{ spurGelegentlichAufraeumen \} from "\.\.\/lib\/spurfrist\.mjs"/);
+    expect(q).toMatch(/^\s*spurGelegentlichAufraeumen\(\);/m);
+    const f = await readFile(path.join(WURZEL, "server/lib/spurfrist.mjs"), "utf8");
+    expect(f).toMatch(/export async function spurGelegentlichAufraeumen\(zufall = Math\.random\) \{\n  if \(!\(zufall\(\) < 0\.1\)\) return null;/);
   });
   it("Vermerken, Raumlöschen und Kürzen schreiben die Nachfassliste unter derselben Sperre", async () => {
     for (const d of ["server/lib/provisionierung.mjs", "server/lib/raumloeschung.mjs", "server/lib/spurfrist.mjs"]) {

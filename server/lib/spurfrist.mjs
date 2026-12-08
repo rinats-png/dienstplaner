@@ -21,6 +21,9 @@
    für das Feld `herkunft`. Solange eine Regel vorläufig ist, wird nur gezählt
    und im Vermerk `spurfrist:letzter` berichtet. Die Freigabe ist also eine
    Änderung der Regel auf „bestaetigt“ — kein Umgebungsschalter.
+   Bis dahin bleibt die bisherige gelegentliche Bereinigung aus der
+   Betreiber-Lage unverändert bestehen (spurGelegentlichAufraeumen unten),
+   damit ohne bestätigte Regel mindestens das heutige Verhalten gilt.
 
    Keine Fachdaten: Die Spur ist ein Zugriffsprotokoll; im Vermerk der
    Nachfassliste fällt nur das Feld `herkunft` weg, der Eintrag bleibt.
@@ -34,6 +37,20 @@ import { unterRaumsperre, SELBSTSTARTS_SPERRE } from "./raumsperre.mjs";
 import { heuteBerlin } from "./zeiterfassung.mjs";
 
 export const VERMERK = "spurfrist:letzter";
+
+/**
+ * Der bisherige Weg aus der Betreiber-Lage, unverändert im Verhalten: mit 10 % Wahrscheinlichkeit je Aufruf die
+ * Spur-Einträge älter als SPUR_TAGE entfernen — unabhängig von der Löschregel, wie vor RECHT-1. Er bleibt, damit
+ * ohne bestätigte Regel mindestens das heutige Verhalten gilt (Betreibervorgabe 08.12.: keine Löschaktivierung,
+ * aber auch kein Wegfall der bisherigen Bereinigung). Eine häufigere Bereinigung wäre eine neue Löschwirkung in der
+ * Produktion und braucht die Bestätigung von AUFB-SPUR-01. Wirft nie.
+ * @param {() => number} [zufall]  nur für Prüfungen
+ * @returns {Promise<{ faellig: number, geloescht: number, fehler: string|null } | null>} null = nicht gezogen
+ */
+export async function spurGelegentlichAufraeumen(zufall = Math.random) {
+  if (!(zufall() < 0.1)) return null;
+  return spurAufraeumen().catch(() => null);
+}
 const TAG_MS = 86400000;
 
 /**
