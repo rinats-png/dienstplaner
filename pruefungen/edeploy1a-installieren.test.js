@@ -526,16 +526,36 @@ describe.skipIf(!LINUX)("installieren.sh ausfuehren und rueckbau", () => {
       expect(r.aus).toContain("kein Betreiberschlüssel");
       expect(ak()).toContain("alter-deploy");
     });
-    it("fehlt ein Zugang des Tors ⇒ Mangel; abweichende Zeilen bei root werden nur gemeldet", () => {
+    it.each([
+      ["fremder Schlüssel", "", () => `${pub("betreiber")}\n${pub("alt")}\n`],
+      ["Zeile mit Zwangsbefehl des Tors", "", () => `command="${P.tor}/tor-ssh k2",restrict ${blob("alt")}\n`],
+      ["fremder Schlüssel in authorized_keys2", "2", () => `${pub("alt")}\n`],
+    ])("bei root: %s ⇒ Mangel, nichts verändert", (_n, zusatz, inhalt) => {
       installieren();
       abnahmeVermerken();
-      writeFileSync(P.rootak, `${pub("betreiber")}\n${pub("alt")}\n`);
-      let r = inst("alte-zugaenge-entziehen");
-      expect(r.code, r.aus).toBe(0);
-      expect(r.aus).toContain("Zeile(n) bei root weichen ab");
-      expect(lies(P.rootak)).toContain(pub("alt"));
+      schreibe(P.rootak + zusatz, inhalt(), 0o600);
+      const vorher = ak();
+      const r = inst("alte-zugaenge-entziehen", "--ausfuehren", "--zweite-sitzung-offen");
+      expect(r.code, r.aus).toBe(3);
+      expect(r.aus).toContain(`fremde Zeile(n) in ${P.rootak}${zusatz}:`);
+      expect(lies(P.rootak + zusatz)).toBe(inhalt());
+      expect(ak()).toBe(vorher);
+    });
+    it("bei root: Verweis ⇒ Mangel; ohne Datei kein Mangel", () => {
+      installieren();
+      abnahmeVermerken();
+      rmSync(P.rootak);
+      expect(inst("alte-zugaenge-entziehen").code).toBe(0);
+      symlinkSync(path.join(P.heim, ".ssh/authorized_keys"), P.rootak);
+      const r = inst("alte-zugaenge-entziehen");
+      expect(r.code).toBe(3);
+      expect(r.aus).toContain("nicht beurteilbar");
+    });
+    it("fehlt ein Zugang des Tors ⇒ Mangel", () => {
+      installieren();
+      abnahmeVermerken();
       writeFileSync(path.join(P.heim, ".ssh/authorized_keys"), ak().split("\n").filter((x) => !x.includes("tor-ssh k3")).join("\n"));
-      r = inst("alte-zugaenge-entziehen");
+      const r = inst("alte-zugaenge-entziehen");
       expect(r.code).toBe(3);
       expect(r.aus).toContain("fehlt der Zugang k3");
     });

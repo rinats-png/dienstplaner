@@ -34,8 +34,8 @@
 #      nehmen nur diese Zeilen an, die Rotation schreibt die Liste mit.
 #   6. Selbstprüfung: tor.sh status als Betriebskonto muss OK melden und denselben tor-baum zeigen; sonst Rückbau.
 #  Das Betriebsverzeichnis, die .env, Cron und sshd werden NICHT verändert; Abweichungen sind Mängel.
-#  Die Schlüssel von root bleiben unberührt (M-2b offen): ohne Lesezugriff meldet status zugang=abweichung und
-#  ausliefern lehnt ab (fail-closed).
+#  Die Schlüssel von root bleiben unberührt: H6 verlangt, dass dort nur Betreiberschlüssel stehen. Ohne Lesezugriff
+#  des Betriebskontos (M-2b offen) meldet status zugang=abweichung und ausliefern lehnt ab (fail-closed).
 #
 #  Fail-closed: jede Unklarheit ⇒ Mangel ⇒ keine Änderung. Ein Schritt scheitert ⇒ sofort Rückbau.
 #  Rückgabe: 0 gut · 2 Aufruf · 3 Prüfung nicht bestanden · 4 Ausführung gescheitert, Rückbau erfolgt
@@ -707,11 +707,15 @@ alte-zugaenge-entziehen)
       for r in k1 k2 k3; do [[ -n "${ROLLEN_DA[$r]+x}" ]] || mangel "in $AK fehlt der Zugang $r"; done
     fi
   done
-  if [[ -r "$ROOT_SCHLUESSEL" ]]; then
-    echo "--- $ROOT_SCHLUESSEL (nur zur Ansicht; wird nicht verändert, M-2b) ---"
-    zugaenge_beurteilen "$(cat -- "$ROOT_SCHLUESSEL")"
-    ((ENTFERNEN == 0)) || hinweis "$ENTFERNEN Zeile(n) bei root weichen ab: von Hand entscheiden (M-2b)"
-  fi
+  # Bei root ändert der Entzug nichts; jede Zeile, die kein Betreiberschlüssel ohne Optionen ist, ist ein Mangel.
+  for f in "$ROOT_SCHLUESSEL" "${ROOT_SCHLUESSEL}2"; do
+    [[ -e "$f" || -L "$f" ]] || continue
+    [[ -f "$f" && ! -L "$f" && -r "$f" ]] && inhalt="$(cat -- "$f")" || { mangel "$f nicht beurteilbar (Verweis, keine Datei oder nicht lesbar)"; continue; }
+    echo "--- $f (wird nie verändert) ---"
+    zugaenge_beurteilen "$inhalt"
+    ((ENTFERNEN == 0)) ||
+      mangel "$ENTFERNEN fremde Zeile(n) in $f: bei offener zweiter Sitzung von Hand entfernen (Betreiberschlüssel behalten)"
+  done
   sshd_pruefen "$KONTO"
   sshd_pruefen root
   sshd_dateien_pruefen
