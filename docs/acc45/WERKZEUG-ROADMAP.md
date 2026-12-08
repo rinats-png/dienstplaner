@@ -285,6 +285,22 @@ Betreiberauftrag Designqualität. `dickwu/apple-design-skill` und `emilkowalski/
 
 `github.com/wondelai/skills`: nur für spätere Phasen vorgemerkt, ungeprüft, ohne Marketingstrategie.
 
+### Ergänzung 08.12.2026: Prüfauftrag externe Werkzeuge (vorgemerkt, noch nichts geprüft oder installiert)
+
+Nachrangig zu Produktfertigstellung, W204/W248, W247, E-8, E-DEPLOY und Variante C. Beginn frühestens nach dem Kontingentreset am 08.12. 13:00.
+
+| Rang | Werkzeug | Prüffrage |
+|---|---|---|
+| 1 | NVIDIA SkillSpector (`NVIDIA/skillspector`) | lokale, statische Prüfung externer Skills ohne externe Modellaufrufe; bei Eignung auch die ausgewählten Coding-, Design-, Marketing- und SEO-Skills. Ein unauffälliger Scan ersetzt kein unabhängiges Review. |
+| 2 | Squeez (`claudioemmanuel/squeez`), Token Optimizer (`alexgreensh/token-optimizer`) | Zusatznutzen gegenüber RTK, Context Mode und nativen Funktionen: Token und Cache, Vollständigkeit (alle Fehler, Warnungen, Sicherheitsbefunde), Wiederaufnahme, Wiederholaufrufe, Latenz, Hooks, lokale Speicherung, Lizenz. Keine Doppelkomprimierung ohne Nachweis. |
+| 2 | Skills Janitor (`khendzel/skills-janitor`) | nur bei konkretem Mehrwert gegenüber nativen Funktionen |
+| 3 | Snyk Agent Scan (`snyk/agent-scan`) | Funktionen und Datenübertragung; kein Scan der Entwicklungsumgebung oder persönlicher Zugangskonfigurationen ohne Freigabe, keine Ausführung ungeprüfter MCP-Server |
+| 4 | Claude Code Router (`musistudio/claude-code-router`) | Routing, Kosten, Fallback: Kompatibilität, Abo/API, Remote Control, Schlüsselschutz, Datenschutz, Subagenten, Werkzeugaufrufe, Prompt-Caching, Wiederaufnahme, Qualität günstiger Modelle. Keine Umstellung; Erprobung nur synthetisch mit eigenem Budget. |
+| 5 | Promptfoo (`promptfoo/promptfoo`) | vorgemerkt für die Abnahme von CENTRIC Intelligence |
+| 5 | Keploy (`keploy/keploy`) | zusätzliche API-Regression, Datenverträglichkeit, Variante C; keine Aufzeichnung von Kundendaten, keine Doppelung von Vitest, Playwright und Orakeln |
+
+Grenzen: feste Commit- oder Versionsstände; keine globale Installation, keine automatischen Updates, keine ungeprüften Downloads oder Installationsskripte; keine Kosten, Konten, Anbieter oder Datenübertragungen ohne Freigabe; keine automatische Änderung von Hooks oder Berechtigungen; vertrauliche Projektinformationen an keinen zusätzlichen KI-Anbieter; eigene Skills und Agentenframeworks bleiben ausgeschlossen. Übernahme nur mit nachgewiesenem Zusatznutzen.
+
 ## Phase 3 – Vorbereitung der CENTRIC-Markteinführung
 
 Werkzeuge:
