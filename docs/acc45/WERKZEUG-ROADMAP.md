@@ -301,6 +301,27 @@ Nachrangig zu Produktfertigstellung, W204/W248, W247, E-8, E-DEPLOY und Variante
 
 Grenzen: feste Commit- oder Versionsstände; keine globale Installation, keine automatischen Updates, keine ungeprüften Downloads oder Installationsskripte; keine Kosten, Konten, Anbieter oder Datenübertragungen ohne Freigabe; keine automatische Änderung von Hooks oder Berechtigungen; vertrauliche Projektinformationen an keinen zusätzlichen KI-Anbieter; eigene Skills und Agentenframeworks bleiben ausgeschlossen. Übernahme nur mit nachgewiesenem Zusatznutzen.
 
+### Neuausrichtung 08.12.2026: Struktur und Qualität vor Tokenoptimierung (Betreiber)
+
+Reine Tokenoptimierung ist ab sofort deutlich nachrangig; Einsparungen dürfen nicht zu Informationsverlust, geringerer Vollständigkeit, Fehlentscheidungen oder Nacharbeit führen. Der Vergleich zu Squeez, Token Optimizer und Skills Janitor (Prüfauftrag oben, Rang 2) rückt damit ans Ende. Schwerpunkt: Architektur, Struktur, weniger Komplexität, Wartbarkeit, Vollständigkeit, Sicherheit und Datenschutz, Qualitätssicherung, Betriebsfähigkeit, Lückensuche. Die Produktfertigstellung behält Vorrang; keine neue Großbaustelle. Antigravity Manager wird vorerst nicht übernommen.
+
+**NVIDIA Nanolize** (`NVlabs/nanolize`, noch nicht angesehen): zunächst nur analytisch (Funktionsinventur, unabhängige Testentwicklung, Verhaltensprüfung, Vereinfachung) mit Abgleich gegen N14, Vergleichsorakel, Graphify, Serena, Reviews und Tests. Keine Neuentwicklung, kein automatisches Entfernen, keine Änderung an Sicherheit, Berechtigungen, Mandantentrennung, Datenhaltung, Migrationen oder Deployment; bestehende Tests bleiben verbindlich. Ein Versuch an einem isolierten, nicht sicherheitskritischen Modul braucht vorher eine gesonderte Freigabe. Bewertet werden Verständlichkeit, Wartbarkeit, Vollständigkeit, Abhängigkeiten, Regressionen, Performance; Codegröße allein zählt nicht.
+
+**Erster Abdeckungsabgleich** (nur Dateisuche im Repository, vorläufig):
+
+| Werkzeug | Heute vorhanden | Vorläufige Einordnung |
+|---|---|---|
+| restic | im Einsatz (`deploy/sicherung/`, CI) | abgedeckt |
+| Renovate | Dependabot (npm, Actions, Docker, wöchentlich) | abgedeckt |
+| madge | dependency-cruiser-Analyse 03.12., Graphify-Zyklen | abgedeckt |
+| dependency-cruiser | einmalig eingesetzt, keine dauerhafte Prüfung gefunden | mögliche Lücke: Schichtengrenzen und Zyklen dauerhaft prüfen |
+| knip | keine Prüfung auf ungenutzte Dateien oder Exporte gefunden | mögliche Lücke, nur als Bericht |
+| jscpd | keine Duplikatprüfung gefunden | mögliche Lücke, einmaliger Bericht zuerst |
+| Stryker | Mutationsproben von Hand in Paketen | begrenzter Versuch an einem Kernmodul denkbar |
+| Schemathesis | keine OpenAPI-Beschreibung als Grundlage gefunden | derzeit nicht anwendbar; fast-check vorhanden |
+| OpenTelemetry | nicht verwendet | Bedarf offen; erst Betriebsfragen und Datenschutz klären |
+| Uptime Kuma | Überwachung und Alarmierung dokumentiert (`docs/BETRIEB-UEBERWACHUNG.md`, `docs/BETRIEB-ALARMIERUNG.md`), Umsetzungsstand zu prüfen | externe Überwachung braucht einen zweiten Ort und eine Freigabe |
+
 ## Phase 3 – Vorbereitung der CENTRIC-Markteinführung
 
 Werkzeuge:
