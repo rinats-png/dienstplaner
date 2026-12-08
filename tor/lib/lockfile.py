@@ -1,5 +1,5 @@
 # Tor (E-DEPLOY-1, U5): Abhängigkeiten nur aus registry.npmjs.org. Aufruf: python3 -I -S lockfile.py <kontext>
-# Läuft als root ohne Rechte (setpriv, Benutzer nobody). package-lock.json (Version 2 oder 3) und package.json werden
+# Läuft ohne root: Ausführer-Modus als Betriebskonto, geparkter Modus als nobody (setpriv). package-lock.json (Version 2 oder 3) und package.json werden
 # mit O_NOFOLLOW gelesen. Abgelehnt: jedes "resolved" außerhalb https://registry.npmjs.org/, fehlende sha512-Integrität,
 # verlinkte oder gebündelte Pakete, git/http/file/npm-Alias-Angaben in package.json. Keine Ausgabe.
 import json, os, re, stat, sys

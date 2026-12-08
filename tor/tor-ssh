@@ -1,4 +1,62 @@
 #!/bin/bash -p
-# Noch ohne Grammatik (folgt): weist jeden Aufruf ab.
-printf 'TOR - UNGUELTIG aufruf\n'
-exit 2
+# =====================================================================
+#  tor-ssh <k1|k2|k3> — SSH-Zwangsbefehl des Tors (E-DEPLOY-1a). Gehört root, wie das ganze Tor.
+#
+#  Eintrag in authorized_keys, genau so:
+#    command="/opt/centric-tor/tor-ssh <rolle>",restrict <schlüssel>
+#  Die Rolle kommt NUR aus diesem Eintrag ($1), der Befehl NUR aus SSH_ORIGINAL_COMMAND. Nichts davon wird je
+#  ausgewertet, ersetzt oder an eine Shell gegeben: Er muss ganz der Grammatik der Rolle entsprechen.
+#    k1  status | kandidat <40 hex> | abnahme | rueckweg | neustart
+#    k2  ausliefern <40 hex> sha256:<64 hex> rueckweg=erlaubt|gesperrt
+#    k3  website <64 hex>                      (als einziger mit Daten über stdin)
+#  Höchstens 160 Byte aus [a-z0-9:= -], genau ein Leerzeichen zwischen den Teilen, keines am Rand.
+#  Alles andere: „TOR - UNGUELTIG aufruf“, Rückgabe 2. tor.sh prüft jedes Argument noch einmal selbst.
+# =====================================================================
+# „A && B || abweisen“ ist gewollt (abweisen endet immer); nach exec folgt nur der Fehlerfall von exec.
+# shellcheck disable=SC2015,SC2093
+LC_ALL=C
+abweisen() { printf 'TOR - UNGUELTIG aufruf\n'; exit 2; }
+
+# --- 0. saubere Umgebung: nur Rolle und Befehl bleiben -------------------
+if [[ "${TOR_SSH_SAUBER:-}" != 1 ]]; then
+  (($# == 1)) || abweisen
+  rolle="$1" befehl="${SSH_ORIGINAL_COMMAND-}"
+  # Vor dem Neustart begrenzen: überlange Werte kommen gar nicht erst weiter.
+  ((${#rolle} <= 2 && ${#befehl} <= 160)) || abweisen
+  exec /usr/bin/env -i TOR_SSH_SAUBER=1 TOR_ROLLE="$rolle" TOR_BEFEHL="$befehl" /bin/bash --noprofile --norc -p "$0"
+  abweisen
+fi
+for _v in $(compgen -e); do
+  case "$_v" in TOR_SSH_SAUBER | TOR_ROLLE | TOR_BEFEHL | PWD | OLDPWD | SHLVL | _) ;; *) abweisen ;; esac
+done
+unset _v
+set -uf -o pipefail
+umask 077
+export LC_ALL=C PATH=/usr/bin:/bin
+
+rolle="${TOR_ROLLE-}" befehl="${TOR_BEFEHL-}"
+((${#befehl} >= 1 && ${#befehl} <= 160)) || abweisen
+[[ "$befehl" =~ ^[a-z0-9:=\ -]+$ ]] || abweisen
+[[ "$befehl" != " "* && "$befehl" != *" " && "$befehl" != *"  "* ]] || abweisen
+# Nach den Prüfungen oben gibt es weder Zeilenumbruch noch Tabulator: read teilt nur an einzelnen Leerzeichen.
+IFS=' ' read -r -a teile <<<"$befehl" || abweisen
+
+HEX40='^[0-9a-f]{40}$' HEX64='^[0-9a-f]{64}$' BILD='^sha256:[0-9a-f]{64}$' VERMERK='^rueckweg=(erlaubt|gesperrt)$'
+n=${#teile[@]}
+case "$rolle:${teile[0]}" in
+  k1:status | k1:abnahme | k1:rueckweg | k1:neustart) ((n == 1)) || abweisen ;;
+  k1:kandidat) ((n == 2)) && [[ "${teile[1]}" =~ $HEX40 ]] || abweisen ;;
+  k2:ausliefern) ((n == 4)) && [[ "${teile[1]}" =~ $HEX40 && "${teile[2]}" =~ $BILD && "${teile[3]}" =~ $VERMERK ]] || abweisen ;;
+  k3:website) ((n == 2)) && [[ "${teile[1]}" =~ $HEX64 ]] || abweisen ;;
+  *) abweisen ;;
+esac
+
+[[ "$0" == /* ]] || abweisen
+tor="${0%/*}/tor.sh"
+[[ -f "$tor" && -x "$tor" ]] || abweisen
+if [[ "${teile[0]}" == website ]]; then
+  exec /usr/bin/env -i "$tor" "${teile[@]}"
+else
+  exec /usr/bin/env -i "$tor" "${teile[@]}" </dev/null
+fi
+abweisen

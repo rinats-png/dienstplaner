@@ -607,6 +607,31 @@ describe.skipIf(!LINUX)("M3: Rückweg-Vermerk und Startvermerk", () => {
   });
 });
 
+/* Der ganze Weg ohne SSH: tor-ssh (Rolle aus dem Eintrag, Befehl aus SSH_ORIGINAL_COMMAND) → tor.sh. */
+describe.skipIf(!LINUX)("tor-ssh vor dem echten Tor", () => {
+  const ueber = (rolle, befehl) => {
+    const r = spawnSync(TOR_SSH(), [rolle], { encoding: "utf8", timeout: 60_000, env: { SSH_ORIGINAL_COMMAND: befehl } });
+    return { code: r.status, aus: r.stdout + r.stderr };
+  };
+  it("k1 baut und prüft, nur k2 liefert aus, k1 geht zurück", () => {
+    const c = commit();
+    expect(ueber("k1", `kandidat ${c}`).aus).toContain("TOR kandidat OK gebaut");
+    expect(ueber("k1", "abnahme").aus).toContain("TOR abnahme OK abgenommen");
+    const befehl = `ausliefern ${c} ${bildVon(c)} rueckweg=erlaubt`;
+    expect(ueber("k1", befehl).aus).toBe("TOR - UNGUELTIG aufruf\n");
+    nichtGeschaltet();
+    expect(ueber("k2", befehl).aus).toContain("OK ausgeliefert");
+    expect(ueber("k2", "rueckweg").code).toBe(2);
+    expect(ueber("k1", "rueckweg").aus).toContain("OK zurueck");
+    expect(ueber("k1", "status").aus).toMatch(/^TOR status OK /);
+  });
+  it("quittieren ist über keine Rolle erreichbar; website kennt das Tor noch nicht", () => {
+    for (const rolle of ["k1", "k2", "k3"]) expect(ueber(rolle, "quittieren").code).toBe(2);
+    expect(ueber("k3", `website ${"b".repeat(64)}`).aus).toBe("TOR - UNGUELTIG aufruf\n");
+    expect(aufrufe()).toBe("");
+  });
+});
+
 describe.skipIf(!LINUX)("neustart (Stufe A): derselbe Container, nur im bekannten Stand", () => {
   it("startet genau den Dienst neu", () => {
     expect(lauf("neustart").aus).toBe(`TOR neustart OK neugestartet bild=${START_BILD}\n`);
