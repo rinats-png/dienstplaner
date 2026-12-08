@@ -344,8 +344,10 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
       if (liste.size) rein[FRUEHERE_NUMMERN] = [...liste];
       else delete rein[FRUEHERE_NUMMERN];
     }
-    /* W248c Nacharbeit: Eine in der Sicherung anonyme Person bringt nie frühere Nummern mit — auch wenn es sie nur dort gibt. */
-    if (p.anonym) delete rein[FRUEHERE_NUMMERN];
+    /* W248c Nacharbeit: Eine in der Sicherung anonyme Person ohne Nummer bringt nie frühere Nummern mit — auch wenn es sie nur
+       dort gibt. Nur genau `anonym === true` UND ohne Nummer (wie vomServerAnonymisiert): Ein anderer Wert (PUT nimmt z. B. "x"
+       an) oder eine Nummer lässt die Liste stehen, sonst wäre die Zweitidentitätsprüfung (W204) umgehbar. */
+    if (p.anonym === true && !personalnummerNorm(p.personalnummer)) delete rein[FRUEHERE_NUMMERN];
     return rein;
   });
 

@@ -164,6 +164,21 @@ describe("frühere Personalnummern bei der Rücksicherung (W248c)", () => {
       expect([p.anonym, "frueherePersonalnummern" in p]).toEqual([true, false]);
     }
   });
+  /* B1: Verworfen wird die Liste nur bei genau `anonym: true` ohne Nummer; sonst wäre W204 über die Rücksicherung umgehbar. */
+  for (const [fall, extra] of [
+    ['`anonym: "x"` mit Nummer', { anonym: "x" }],
+    ['`anonym: "x"` ohne Nummer', { anonym: "x", personalnummer: "" }],
+    ["`anonym: 1` ohne Nummer", { anonym: 1, personalnummer: "" }],
+    ["anonym mit Nummer", { anonym: true }],
+  ]) {
+    it(`in der Sicherung ${fall}: die Liste bleibt, mit und ohne heutige Person`, () => {
+      const nur = von(zurueck(betrieb(chefin()), nurSicherung(extra), { datenschutz: "melden" }), "a1");
+      expect(nur.frueherePersonalnummern).toEqual(["50"]);
+      const jetzt = betrieb(chefin(), a1({ personalnummer: "300", frueherePersonalnummern: ["200"] }));
+      const p = von(zurueck(jetzt, nurSicherung(extra), { datenschutz: "melden" }), "a1");
+      expect(p.frueherePersonalnummern).toEqual(["50", "200", "300"]);
+    });
+  }
   it("nur in der Sicherung und im Löschbuch: der Stand vor der Freigabe bringt keine Nummer zurück", () => {
     const b = loeschbuchNeu(), pfeffer = "pruef-pfeffer-0123456789-0123456789";
     eintragAnhaengen(b, { art: "person", raum: "r", mandantId: "m-a", personId: "a1" }, "2026-12-03", pfeffer);
