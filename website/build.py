@@ -1402,7 +1402,9 @@ seiten["sicherheit.html"] = dict(
     dict(icon="haken", h="Betreibersicht ohne Beschäftigtennamen",
          t="Die Betreibersicht der Anwendung zeigt keine Namen, Dienstpläne, Zeiten oder "
            "Abwesenheiten der Beschäftigten. Sie zeigt Vertrags- und Abrechnungsangaben des "
-           "Betriebs mit Ansprechperson und geänderte Anmeldeadressen, um Kontoübernahmen zu erkennen."),
+           "Betriebs mit Ansprechperson und geänderte Anmeldeadressen, um Kontoübernahmen zu erkennen, "
+           "je Person ohne Namen Rolle, Status sowie Ein- und Austrittsdatum für die Abrechnung und "
+           "die Liste selbst angelegter Testbetriebe."),
     dict(icon="konto", h="Änderungen nachvollziehen",
          t="Planänderungen werden mit Zeitpunkt festgehalten. Ab der Freigabe eines Monats "
            "hält CENTRIC den damaligen Stand fest — Abweichungen davon bleiben sichtbar."),
@@ -1423,9 +1425,9 @@ seiten["sicherheit.html"] = dict(
       vor der Einrichtung — nicht auf Nachfrage.</p>
     <ul class="tick gross">
       <li>AV-Vertrag nach Artikel 28 DSGVO (derzeit im Entwurf)</li>
-      <li>Verzeichnis der technischen und organisatorischen Maßnahmen</li>
-      <li>Liste der Unterauftragsverarbeiter mit Sitz und Zweck</li>
-      <li>Meldewege und Fristen bei Vorfällen</li>
+      <li>Verzeichnis der technischen und organisatorischen Maßnahmen (derzeit im Entwurf)</li>
+      <li>Liste der Unterauftragsverarbeiter mit Sitz und Zweck (derzeit im Entwurf)</li>
+      <li>Meldewege und Fristen bei Vorfällen (derzeit im Entwurf)</li>
       <li>Löschkonzept (derzeit im Entwurf)</li>
     </ul>
     <a class="btn btn-primary" href="kontakt.html#av">AV-Unterlagen anfordern</a>
@@ -1812,8 +1814,8 @@ seiten["kontakt.html"] = dict(
     </div>
     <div class="karte" id="av">
       <h3>Datenschutz und AV</h3>
-      <p>AV-Vertrag und TOM-Verzeichnis (derzeit Entwürfe) und die Liste der
-         Unterauftragsverarbeiter schicken wir vorab — vor dem ersten Datensatz.</p>
+      <p>AV-Vertrag, TOM-Verzeichnis und die Liste der Unterauftragsverarbeiter
+         (derzeit Entwürfe) schicken wir vorab — vor dem ersten Datensatz.</p>
       <p><a href="mailto:info@centric-dienstplanung.de">info@centric-dienstplanung.de</a></p>
     </div>
     <div class="karte karte-still">
@@ -1872,6 +1874,10 @@ Servers und werden nach kurzer Frist gelöscht.</p>
 <p>Diese Website setzt keine Cookies, bindet keine externen Schriften, Karten oder Videos
 ein und verwendet keine Reichweitenmessung. Es findet kein Tracking statt, deshalb gibt es
 auch kein Einwilligungsbanner.</p>
+<p>Wählen Sie über den Darstellungsschalter ausdrücklich eine helle oder dunkle
+Darstellung, legt der Browser diese Wahl im lokalen Speicher Ihres Geräts ab (Schlüssel
+„centric.thema“). Sie wird nicht an uns übertragen. Ohne eine solche Wahl wird nichts
+gespeichert.</p>
 
 <h2>4. Kontaktaufnahme</h2>
 <p>Das Kontaktformular überträgt keine Daten an uns. Es stellt aus Ihren Eingaben eine
@@ -1881,32 +1887,70 @@ Absatz 1 Buchstabe b beziehungsweise f DSGVO und löschen sie, sobald der Vorgan
 abgeschlossen ist und keine Aufbewahrungspflichten entgegenstehen.</p>
 
 <h2>5. Testzugang</h2>
-<p>Wer sich über die Anwendung einen Testbetrieb anlegt, gibt einen Betriebsnamen und eine
-Branche an, wahlweise auch eine E-Mail-Adresse. Diese Daten nutzen wir, um den Zugang
+<p>Wer sich über die Anwendung einen Testbetrieb anlegt, gibt einen Betriebsnamen, eine
+Branche und ein Bundesland (für die Feiertage) an und wählt die gewünschten Rollen,
+wahlweise auch eine E-Mail-Adresse. Gespeichert werden außerdem der Zeitpunkt der Anlage,
+das Ende der Testzeit und eine gekürzte, mit einem geheimen Schlüssel gebildete Prüfsumme
+der IP-Adresse. Diese Daten nutzen wir, um den Zugang
 bereitzustellen und bei Fragen erreichbar zu sein; Rechtsgrundlage ist Artikel 6 Absatz 1
 Buchstabe b DSGVO (vorvertragliche Maßnahme). Für diese Verarbeitung sind wir
 Verantwortlicher.</p>
 <p>Ein selbst angelegter Testbetrieb kann dreißig Tage genutzt werden. Nach Ablauf ist
 keine Anmeldung mehr möglich; die Daten bleiben weitere neunzig Tage gespeichert, damit ein
 Vertragsschluss oder eine Rückfrage noch möglich ist. Kommt kein Vertrag zustande, werden
-Testbetrieb und Inhalt anschließend im täglichen Bereinigungslauf vollständig gelöscht.</p>
+Testbetrieb und Inhalt anschließend im täglichen Bereinigungslauf aus dem laufenden Bestand
+gelöscht. Kopien in Sicherungen bleiben bestehen, bis die jeweilige Sicherung gelöscht
+wird.</p>
 
 <h2>6. Die Anwendung CENTRIC</h2>
-<p>Innerhalb der Anwendung verarbeiten wir personenbezogene Daten von Beschäftigten
-ausschließlich im Auftrag des jeweiligen Betriebs. Verantwortlich im Sinne der DSGVO ist
+<p>Innerhalb der Anwendung verarbeiten wir personenbezogene Daten von Beschäftigten im
+Auftrag des jeweiligen Betriebs. Verantwortlich im Sinne der DSGVO ist
 der Betrieb; Grundlage ist ein Vertrag zur Auftragsverarbeitung nach Artikel 28 DSGVO.
-Betroffene Personen wenden sich mit ihren Rechten an ihren Arbeitgeber.</p>
-<p>Die Anwendung setzt keine Cookies. Die Anmeldung erfolgt über einen Zugangscode ohne
-Benutzernamen; gespeichert wird eine Prüfsumme des Codes, nie der Code selbst, sowie eine
-gekürzte Prüfsumme der IP-Adresse zur Abwehr automatisierter Versuche, die nach dreißig
-Tagen gelöscht wird. Das Sitzungsmerkmal behält der Browser nur auf ausdrücklichen Wunsch
-(„Zugang auf diesem Gerät merken“) über das Schließen hinaus; Sitzungen enden nach dreißig
-Minuten ohne Eingabe von selbst. Die Betreibersicht enthält ausschließlich Kennzahlen und
-keine personenbezogenen Daten.</p>
-<p>Der serverseitige E-Mail-Versand ist derzeit nicht aktiviert; es werden keine
-Mitteilungen aus der Anwendung per E-Mail versendet. Wird er aktiviert, läuft er über den
-Dienst Resend (Resend, Inc., USA); vorher werden die Voraussetzungen für eine Übermittlung
-in ein Drittland geprüft und diese Erklärung ergänzt.</p>
+Betroffene Personen wenden sich mit ihren Rechten an ihren Arbeitgeber. Welche Daten
+zusätzlich in der Betreibersicht vorliegen, steht weiter unten in diesem Abschnitt.</p>
+<p>Die Anmeldung ist auf zwei Wegen möglich. Mit einem Zugangscode ohne Benutzernamen:
+gespeichert wird eine Prüfsumme des Codes, nie der Code selbst; dieser Weg setzt kein
+Cookie, und das Sitzungsmerkmal behält der Browser nur auf ausdrücklichen Wunsch („Zugang
+auf diesem Gerät merken“) über das Schließen hinaus. Mit E-Mail-Adresse und Passwort
+(Konto): Dieser Weg setzt ein technisch notwendiges Sitzungs-Cookie
+(„__Host-centric_konto“, nur über verschlüsselte Verbindungen, für Skripte der Seite nicht
+lesbar), das nach zwölf Stunden abläuft und beim Abmelden gelöscht wird. Sitzungen enden
+nach dreißig Minuten ohne Eingabe von selbst.</p>
+<p>Zur Abwehr automatisierter Versuche führt die Anwendung ein Sicherheitsprotokoll mit
+Zeitpunkt, Vorgang, Ergebnis und einer gekürzten, mit einem geheimen Schlüssel gebildeten
+Prüfsumme der IP-Adresse; bei Vorgängen angemeldeter Personen kommen deren Rolle und
+interne Kennung hinzu. Einträge, die älter als dreißig Tage sind, werden bei
+Bereinigungsläufen entfernt. Diese Läufe finden derzeit nicht nach einem festen Zeitplan
+statt; Einträge können deshalb auch länger als dreißig Tage gespeichert sein.</p>
+<p>Auf dem Gerät legt die Anwendung außer dem Sitzungsmerkmal ab: die zuletzt geladene
+Ansicht, damit sie ohne Verbindung lesbar bleibt (sie wird beim Abmelden gelöscht); noch
+nicht übertragene Zeitstempel, bei einer vom Betrieb eingeschalteten Standortprüfung
+samt Standort, der nach der Bestätigung durch den Server vom Gerät entfernt wird; die
+Empfangsadresse für Push-Mitteilungen, falls diese eingeschaltet sind; und die gewählte
+Darstellung.</p>
+<p>Die Betreibersicht ist der Zugang, mit dem wir als Anbieter die Plattform verwalten.
+Sie zeigt keine Namen, Dienstpläne, Arbeitszeiten oder Abwesenheiten der Beschäftigten.
+Sie enthält: die Vertrags- und Abrechnungsangaben der Betriebe mit Ansprechperson,
+Kontaktangabe, Anschrift und Umsatzsteuer-Identifikationsnummer; geänderte
+Anmeldeadressen (alte und neue Adresse), um Kontoübernahmen zu erkennen; je Person ohne
+Namen die Rolle, den Status sowie das Ein- und Austrittsdatum als Grundlage der
+Abrechnung; die Liste der selbst angelegten Testbetriebe mit Betriebsname, Branche,
+gegebenenfalls E-Mail-Adresse und der Prüfsumme der IP-Adresse (Abschnitt 5); sowie
+Auszüge aus dem Sicherheitsprotokoll ohne Personenkennung.</p>
+<p>Die Anwendung versendet E-Mails über den E-Mail-Dienst der IONOS SE (SMTP). Das sind
+Mitteilungen zum Konto — etwa zum Zurücksetzen des Passworts, zur Bestätigung einer
+E-Mail-Adresse und Hinweise zur Kontosicherheit — sowie Benachrichtigungen über neue
+Mitteilungen; welche Benachrichtigungen sie erhält, stellt jede Person in der Anwendung
+ein. Eine Benachrichtigung enthält
+einen allgemeinen Hinweis und den Namen des Betriebs, nicht den Inhalt der Mitteilung.
+Verarbeitet werden dafür die E-Mail-Adresse der empfangenden Person und der Inhalt der
+E-Mail.</p>
+<p>Push-Mitteilungen sind in der Anwendung eingerichtet. Sie gehen nur an Geräte, auf
+denen eine angemeldete Person sie selbst einschaltet und im Browser erlaubt; dafür
+speichern wir die vom Browser vergebene Empfangsadresse des Geräts. Zugestellt werden sie
+über den Push-Dienst des jeweiligen Browserherstellers (etwa Google, Mozilla, Apple oder
+Microsoft). Eine Push-Mitteilung enthält einen allgemeinen Hinweis ohne Namen und ohne
+Planinhalte.</p>
 
 <h2>7. Aufbewahrung und Löschung</h2>
 <p>Aufbewahrungsfristen sind je Betrieb einstellbar. Voreingestellt: Plan- und Zeitdaten
@@ -1917,11 +1961,12 @@ in ein Drittland geprüft und diese Erklärung ergänzt.</p>
 <p>Die Anwendung CENTRIC läuft auf einem virtuellen Server, den wir bei der IONOS SE
 mieten; das Rechenzentrum steht in Spanien, einem Mitgliedstaat der EU. Mit IONOS besteht
 ein Auftragsverarbeitungsvertrag. Den Betrieb der Server-Plattform erbringt für IONOS die
-Arsys Internet S.L.U., Logroño (Spanien). Eine aktuelle Liste der Unterauftragsverarbeiter
-mit Sitz und Zweck ist Bestandteil der AV-Unterlagen und wird auf Anfrage übersandt.</p>
-<p>Für die Speicherung und Verarbeitung findet keine Übermittlung in ein Drittland statt;
-optionale Dienste mit Drittlandbezug — der serverseitige E-Mail-Versand und
-Push-Mitteilungen — sind derzeit nicht aktiviert.</p>
+Arsys Internet S.L.U., Logroño (Spanien). Die Liste der Unterauftragsverarbeiter mit Sitz
+und Zweck ist Bestandteil der AV-Unterlagen; sie liegt derzeit im Entwurf vor.</p>
+<p>Weitere Empfänger: Den E-Mail-Versand aus der Anwendung erbringt die IONOS SE.
+Push-Mitteilungen stellt der Push-Dienst des jeweiligen Browserherstellers zu (Abschnitt
+6); diese Anbieter können ihren Sitz außerhalb der EU haben, sodass dabei eine
+Übermittlung in ein Drittland stattfinden kann.</p>
 
 <h2>9. Ihre Rechte</h2>
 <p>Sie haben das Recht auf Auskunft (Artikel 15), Berichtigung (Artikel 16), Löschung
@@ -1930,7 +1975,7 @@ Push-Mitteilungen — sind derzeit nicht aktiviert.</p>
 Aufsichtsbehörde zu beschweren.</p>
 
 <h2>10. Änderungen</h2>
-<p>Wir passen diese Erklärung an, wenn sich die Verarbeitung ändert. Stand: August 2026.</p>
+<p>Wir passen diese Erklärung an, wenn sich die Verarbeitung ändert. Stand: Dezember 2026.</p>
 <p class="klein muster">Hinweis: Dieser Text ist eine Vorlage und vor der Veröffentlichung
 rechtlich zu prüfen und an die tatsächlichen Verhältnisse anzupassen.</p>
 </div>''', "sect-titel"))
