@@ -31,7 +31,7 @@ Die Zeilen `if: github.ref == 'refs/heads/main'` und die Prüfung im Lauf wirken
    `TOR_K2` und `TOR_K3` noch nicht eintragen. Alle Schlüssel aus H4 sind **vorläufig**: Bis H6 kann der alte,
    root-gleiche Zugang sie lesen.
 3. **H5a:** Probelauf nur mit K1 (`freigabe.yml`). `status` meldet hier erwartungsgemäß `zugang=abweichung`.
-4. **H6:** `installieren.sh alte-zugaenge-entziehen` (trocken, dann mit `--ausfuehren --zweite-sitzung-offen`);
+4. **H6** (vorher „SSH-Härtung“, unten): `installieren.sh alte-zugaenge-entziehen` (trocken, dann mit `--ausfuehren --zweite-sitzung-offen`);
    geht erst nach einer erfolgreichen Abnahme über das Tor.
 5. **Neuer Klon, dann Rotation.** Der Klon aus H4 lag bis H6 im Zugriff des alten Zugangs: Er wird nicht mehr
    benutzt. Als root neu anlegen, mit demselben Commit wie in H4 (steht in `/var/lib/centric-tor-rueckbau/angaben`):
@@ -47,6 +47,20 @@ Die Zeilen `if: github.ref == 'refs/heads/main'` und die Prüfung im Lauf wirken
 
 Grund: `ausliefern` lehnt fail-closed ab, solange ein anderer Zugang als `tor-ssh` oder ein Betreiberschlüssel
 besteht. Der alte Zugang wird nie in die Betreiberliste eingetragen.
+
+## SSH-Härtung (eigener Schritt vor H6)
+H6 verlangt für Betriebskonto und root `passwordauthentication no` und `kbdinteractiveauthentication no`, keine anderen
+Zugangswege, kein `Match`, kein `Include` außer der üblichen Zeile `Include /etc/ssh/sshd_config.d/*.conf` in
+`sshd_config` selbst und bei root nur Betreiberschlüssel. Sonst bricht H6 ab und ändert nichts. Der Installer ändert
+sshd nie; die Härtung macht der Betreiber von Hand, nicht zusammen mit H6:
+1. Die Anmeldung mit dem Betreiberschlüssel in einer neuen Sitzung prüfen. Ohne sie nichts ändern.
+2. Eine **zweite Sitzung** offen halten, bis Punkt 5 bestanden ist; den Zugang über die Konsole des Anbieters
+   bereitlegen.
+3. Die Werte setzen. sshd nimmt den **ersten** gefundenen Wert: Dateien in `sshd_config.d` (etwa vom Anbieter-Abbild)
+   prüfen und dort korrigieren.
+4. `sshd -t` muss ohne Meldung durchlaufen. Erst dann neu laden (`systemctl reload ssh`), nicht neu starten.
+5. Mit `sshd -T -C user=<konto>,host=localhost,addr=127.0.0.1` nachsehen (ebenso `user=root`) und eine neue Anmeldung
+   mit dem Betreiberschlüssel prüfen. Scheitert sie, in der offenen Sitzung zurücknehmen, `sshd -t`, neu laden.
 
 ## Maßgebliche Gegenprobe (nach H4 und erneut nach H6, M-1)
 Die Ausgaben des Installers und von `tor.sh status` rechnet Code, der selbst geprüft werden soll. Maßgeblich ist

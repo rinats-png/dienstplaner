@@ -562,6 +562,16 @@ describe.skipIf(!LINUX)("installieren.sh ausfuehren und rueckbau", () => {
   });
 });
 
+describe("Anleitung", () => {
+  const d = () => lies(path.join(REPO, "docs/acc45/E-DEPLOY-1a-STAND-2026-12-08.md"));
+  it("D-3: SSH-Härtung als eigener Schritt vor H6, mit zweiter Sitzung und sshd -t vor dem Neuladen", () => {
+    const a = d().split("## SSH-Härtung (eigener Schritt vor H6)")[1]?.split("\n## ")[0] ?? "";
+    for (const w of ["zweite Sitzung", "sshd -t", "systemctl reload ssh", "passwordauthentication no", "kbdinteractiveauthentication no"]) expect(a, w).toContain(w);
+    expect(a.indexOf("zweite Sitzung")).toBeLessThan(a.indexOf("sshd -t"));
+    expect(a.indexOf("sshd -t")).toBeLessThan(a.indexOf("systemctl reload ssh"));
+  });
+});
+
 describe("installieren.sh: Text", () => {
   const text = lies(path.join(REPO, "tor/installieren.sh"));
   it("schreibt private Schlüssel nie auf die Ausgabe und verändert Betriebsverzeichnis, sshd und Cron nicht", () => {
