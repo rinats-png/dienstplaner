@@ -100,6 +100,9 @@ jobs:
           GESTARTET: ${{ github.actor }}
         run: |
           set -euo pipefail
+          # Genehmigungen gelten je Lauf, nicht je Versuch: Ein Wiederholungslauf könnte mit der alten Genehmigung
+          # durchgehen. Deshalb nur der erste Versuch; nach einer Störung einen neuen Lauf starten.
+          [[ "${GITHUB_RUN_ATTEMPT:-}" == 1 ]] || { echo "::error::Wiederholungslauf: bitte einen neuen Lauf starten"; exit 1; }
           # Zusätzlich zur Umgebungsregel (Prüfer, prevent_self_review): Diesen Lauf hat für die Umgebung website
           # genau der Betreiber genehmigt, und er hat ihn weder gestartet noch erneut angestoßen. Fehlt die Genehmigung
           # (Umgebung ohne Prüfer, falsch eingestellt), endet der Lauf hier, bevor der Schlüssel geladen wird.

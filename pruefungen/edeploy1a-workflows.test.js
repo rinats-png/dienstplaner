@@ -352,10 +352,10 @@ case "$b" in kandidat\\ *) echo "TOR kandidat OK gebaut commit=${C} quelle=${S} 
   });
 
   describe("Unabhängige Freigabe", () => {
-    const run = () => schritt("ausliefern.yml", "ausliefern", "Unabhängige Freigabe prüfen").run;
-    const pruefe = (genehmigt, { ausloeser = "centric-dev-bot", gestartet = "centric-dev-bot" } = {}) => {
+    const run = (datei = "ausliefern.yml") => schritt(datei, "ausliefern", "Unabhängige Freigabe prüfen").run;
+    const pruefe = (genehmigt, { ausloeser = "centric-dev-bot", gestartet = "centric-dev-bot", versuch = "1", datei } = {}) => {
       writeFileSync(path.join(t, "gh.antwort"), genehmigt.map((x) => x + "\n").join(""));
-      return ausfuehren(run(), { FREIGEBER: "betreiber", REPO: "o/r", LAUF: "42", AUSLOESER: ausloeser, GESTARTET: gestartet, GH_TOKEN: "x" });
+      return ausfuehren(run(datei), { GITHUB_RUN_ATTEMPT: versuch, FREIGEBER: "betreiber", REPO: "o/r", LAUF: "42", AUSLOESER: ausloeser, GESTARTET: gestartet, GH_TOKEN: "x" });
     };
     it("genehmigt vom Betreiber, gestartet von der Entwicklung ⇒ weiter; gefragt wird genau dieser Lauf", () => {
       expect(pruefe(["betreiber"]).code).toBe(0);
@@ -369,6 +369,14 @@ case "$b" in kandidat\\ *) echo "TOR kandidat OK gebaut commit=${C} quelle=${S} 
       ["Betreiber hat den Lauf erneut angestoßen", ["betreiber"], { gestartet: "betreiber" }],
       ["zusätzlich eine Selbstgenehmigung des Auslösers", ["betreiber", "centric-dev-bot"], {}],
     ])("%s ⇒ Abbruch", (_n, genehmigt, opt) => expect(pruefe(genehmigt, opt).code).not.toBe(0));
+    it.each(["ausliefern.yml", "website.yml"])("M-2: %s: Wiederholungslauf zählt die alte Genehmigung nicht", (datei) => {
+      expect(pruefe(["betreiber"], { datei }).code).toBe(0);
+      for (const versuch of ["2", "11", ""]) {
+        const r = pruefe(["betreiber"], { datei, versuch });
+        expect(r.code, versuch).not.toBe(0);
+        expect(r.aus).toContain("Wiederholungslauf");
+      }
+    });
     it("API nicht lesbar ⇒ Abbruch", () => {
       writeFileSync(path.join(t, "gh_fehler"), "");
       expect(pruefe(["betreiber"]).code).not.toBe(0);
