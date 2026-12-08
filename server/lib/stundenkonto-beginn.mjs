@@ -37,14 +37,57 @@ export function kontobeginn(m) {
 }
 
 /** Der erste Tag, ab dem das Konto im Jahr `jahr` rechnet: der Kontobeginn, frühestens der 1. Januar (auch später als das Jahr). */
-export function kontoAb(m, jahr) {
+export function kontoAb(m, jahr) { return kontoAbAus(kontobeginn(m), jahr); }
+/** Wie kontoAb, mit einem gegebenen Kontobeginn (null: 1. Januar) — für Monate mit eigener Grundlage (kontobasis). */
+export function kontoAbAus(kb, jahr) {
   const j1 = `${String(jahr)}-01-01`;
-  const kb = kontobeginn(m);
-  return kb && kb > j1 ? kb : j1;
+  return istKalendertag(kb) && kb > j1 ? kb : j1;
+}
+
+const objekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+/**
+ * Hat der Monat eine Abschlussgeschichte (abgeschlossen, je abgeschlossen und wiedergeöffnet, Lohnexport, Revision,
+ * Korrektur)? Dann bleibt seine Kontogrundlage die seines ersten Abschlusses (Review F1): Ein später gesetzter
+ * Kontobeginn ändert weder sein Konto noch seine Mehrarbeit, auch nicht bei Korrektur und erneutem Abschluss.
+ */
+export function abschlussGeschichte(m, monat) {
+  const a = m && objekt(m.monatsabschluss) ? m.monatsabschluss[monat] : null;
+  if (!objekt(a)) return false;
+  return a.abgeschlossen === true || objekt(a.lohnexport) || a.lohnexportiert === true || objekt(a.korrektur)
+    || (Array.isArray(a.revisionen) && a.revisionen.length > 0) || (Array.isArray(a.verlauf) && a.verlauf.length > 0);
+}
+/** Alle Monate mit Abschlussgeschichte, aufsteigend. */
+export function monateMitAbschlussGeschichte(m) {
+  const a = m && objekt(m.monatsabschluss) ? m.monatsabschluss : {};
+  return Object.keys(a).filter((x) => /^\d{4}-(0[1-9]|1[0-2])$/.test(x) && abschlussGeschichte(m, x)).sort();
+}
+/**
+ * Der Kontobeginn, mit dem ein Monat abgeschlossen wird bzw. wurde: mit Abschlussgeschichte der beim ersten Abschluss
+ * festgehaltene (`kb` am Abschlusseintrag; fehlt er, galt keiner — 1. Januar), sonst der heutige des Betriebs.
+ */
+export function kontobasis(m, monat) {
+  if (abschlussGeschichte(m, monat)) {
+    const kb = m.monatsabschluss[monat].kb;
+    return istKalendertag(kb) ? kb : null;
+  }
+  return kontobeginn(m);
 }
 
 /** Letzter Tag eines Monats JJJJ-MM. */
 export function monatsende(ym) {
   const [j, mo] = String(ym).split("-").map(Number);
   return `${ym}-${String(new Date(Date.UTC(j, mo, 0)).getUTCDate()).padStart(2, "0")}`;
+}
+
+const KONTOBEGINN_FELDER = ["kontobeginn", "kontobeginnGeaendertAm", "kontobeginnGeaendertVon"];
+/**
+ * Ein neuer Betrieb aus einem Inhalt (Betreiber-Neuanlage, /api/bestand-anlegen) bringt keinen Kontobeginn mit (Review F6):
+ * Er entsteht nur in der Bereitstellung (provisionierung.mjs, Tag der Anlage) oder über den Schreibweg der Leitung
+ * (rechte.mjs kontobeginnZusammen) — nie ungeprüft aus dem Client.
+ */
+export function kontobeginnVerwerfen(m) {
+  if (!m || typeof m !== "object" || !objekt(m.einstellungen) || !KONTOBEGINN_FELDER.some((f) => f in m.einstellungen)) return m;
+  const e = { ...m.einstellungen };
+  for (const f of KONTOBEGINN_FELDER) delete e[f];
+  return { ...m, einstellungen: e };
 }

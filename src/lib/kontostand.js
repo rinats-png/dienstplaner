@@ -11,7 +11,7 @@ export function kontoStandText(m, p, ym) {
   const grund = z.eintritt ? "Eintritt"
     : z.kontobeginn && z.ab === z.kontobeginn ? "Kontobeginn"
       : z.kontobeginn ? "Jahresbeginn" : "Jahresbeginn, kein Kontobeginn festgelegt";
-  return `Stand ${fDatum(z.bis)} · gerechnet ab ${fDatum(z.eintritt || z.ab)} (${grund})`
+  return `Stand ${fDatum(z.bis)}${z.zukunft ? " (der Monat liegt nach heute)" : ""} · gerechnet ab ${fDatum(z.eintritt || z.ab)} (${grund})`
     + (z.uebertrag ? ` · mit Übertrag ${sgn(z.uebertrag)} h` : "");
 }
 

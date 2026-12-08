@@ -199,9 +199,7 @@ const br = BRANCHEN.find((b) => b[0] === f.branche) || BRANCHEN[BRANCHEN.length 
     einstellungen: { ruhezeit: f.ruhezeit || 11, maxFolge: f.maxFolge || 6, maxNachtFolge: 4,
       maxUrlaubJeEinheit: 3, sollWochenstunden: f.wochenstunden || 40,
       ausgleichGrenze: f.ausgleichGrenze || 40, ausgleichFristMonate: 6, aufbewahrungMonate: 24,
-      planFreigabePflicht: true,
-      /* ANW-T01-1: Das Stundenkonto beginnt mit dem Betrieb — kein Soll für die Zeit davor (stundenkonto-beginn.mjs). */
-      kontobeginn: heute() },
+      planFreigabePflicht: true },
     standorte, einheiten, qualifikationen: quals, dienstarten,
     personen: [{ id: hauptId, vorname: (f.kontaktName || "Haupt Zugang").split(" ")[0],
       nachname: (f.kontaktName || "Haupt Zugang").split(" ").slice(1).join(" ") || "Zugang",

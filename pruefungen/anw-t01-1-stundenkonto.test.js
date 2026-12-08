@@ -12,7 +12,10 @@ import { describe, it, expect } from "vitest";
 import { stundenkonto, kontoPrognose, kontoZeitraum, sollStunden } from "../server/lib/engine/plan.mjs";
 import { mitTagesdatum } from "../server/lib/engine/zeit.mjs";
 import { istEinfrieren, sollZeitraum, datevHinweise } from "../server/lib/isteinfrieren.mjs";
-import { kontobeginnZusammen, zusammenfuehren } from "../server/lib/rechte.mjs";
+import { kontobeginnZusammen, kontobeginnProtokollZeilen, zusammenfuehren } from "../server/lib/rechte.mjs";
+import { abschliessen, wiederoeffnen } from "../server/lib/monatsabschluss.mjs";
+import { kontobeginnVerwerfen, kontobasis } from "../server/lib/stundenkonto-beginn.mjs";
+import { readFileSync } from "node:fs";
 import { kontoAb } from "../server/lib/stundenkonto-beginn.mjs";
 import { baueLeerenBetrieb } from "../server/lib/leerbetrieb.mjs";
 import { kontoStandText, kontoVerlaufImJahr } from "../src/lib/kontostand.js";
@@ -170,7 +173,7 @@ describe("ANW-T01-1 Schreibweg Kontobeginn (serverseitig)", () => {
     expect(kontobeginnZusammen(mit({}, abg), mit({ kontobeginn: "2026-12-01" }, abg), LEITUNG, "leitung").grund).toBeUndefined();
     /* Verschieben eines Tages, der schon vor einem Abschluss lag: auch abgewiesen (das Konto danach stünde anders). */
     expect(kontobeginnZusammen(mit({ kontobeginn: "2026-10-01" }, abg), mit({ kontobeginn: "2026-12-01" }, abg), LEITUNG, "leitung").grund)
-      .toMatch(/abgeschlossenen Monat/);
+      .toMatch(/exportierten Monat \(2026-11\)/);
   });
 
   it("ohne das Feld in der Übermittlung: unverändert", () => {
@@ -213,5 +216,111 @@ describe("ANW-T01-1 Schreibweg Kontobeginn (serverseitig)", () => {
       if (vorher === undefined) delete process.env.CENTRIC_DATEN; else process.env.CENTRIC_DATEN = vorher;
       await rm(wurzel, { recursive: true, force: true });
     }
+  });
+});
+
+describe("ANW-T01-1 Review-Nachtrag F1–F6", () => {
+  const LEITUNG = { rolle: "leitung", person: "l1", betrieb: 0 };
+  const JETZT = new Date("2026-12-08T10:00:00Z");
+  const WER = { rolle: "leitung", person: "l1", name: "L" };
+
+  it("F1 Reproduktion: Korrektur eines exportierten Monats behält Konto und Mehrarbeit trotz später gesetztem Kontobeginn", () => {
+    const m = betrieb({}, plan(["2026-10-01", "2026-10-02"]));
+    const r = abschliessen(m, { monat: "2026-10" }, WER, JETZT, "ma-1", HEUTE);
+    expect(r.status, JSON.stringify(r.grund)).toBeUndefined();
+    const kAlt = r.mandant.istEingefroren["a1|2026-10"].k;
+    expect(Number.isFinite(kAlt)).toBe(true);
+    expect("kb" in r.mandant.monatsabschluss["2026-10"]).toBe(false);   // ohne Kontobeginn byte-gleich wie bisher
+    /* Exportiert, dann Korrekturrevision begonnen: Eintrag offen, Freeze verworfen (wie korrekturBeginnen). */
+    const exportiert = { ...r.mandant.monatsabschluss["2026-10"], lohnexport: { am: "2026-11-05T09:00:00Z" } };
+    const inKorrektur = { ...r.mandant, istEingefroren: {}, monatsabschluss: { "2026-10": { ...exportiert, abgeschlossen: false,
+      revisionen: [{ revision: 1 }], korrektur: { offen: true } } } };
+    /* Der Kontobeginn liegt nach dem Korrekturmonat (erlaubt) … */
+    const gesetzt = kontobeginnZusammen(inKorrektur, { ...inKorrektur, einstellungen: { ...inKorrektur.einstellungen, kontobeginn: "2026-12-01" } },
+      LEITUNG, "leitung", JETZT);
+    expect(gesetzt.grund).toBeUndefined();
+    /* … und der erneute Abschluss des Korrekturmonats rechnet mit der alten Grundlage: dasselbe Konto, kein vk. */
+    expect(kontobasis(gesetzt.mandant, "2026-10")).toBe(null);
+    const neu = istEinfrieren(gesetzt.mandant, "2026-10")["a1|2026-10"];
+    expect(neu.k).toBe(kAlt);
+    expect(neu.vk).toBeUndefined();
+    /* Ohne den Nachtrag hätte derselbe Monat (ohne Geschichte) kein Konto bekommen. */
+    const ohneGeschichte = { ...gesetzt.mandant, monatsabschluss: {} };
+    expect(istEinfrieren(ohneGeschichte, "2026-10")["a1|2026-10"].vk).toBe("2026-12-01");
+  });
+
+  it("F1: Wiederöffnen und erneuter Abschluss behalten den beim ersten Abschluss festgehaltenen Kontobeginn (kb)", () => {
+    const m = betrieb({ kontobeginn: "2026-10-15" }, plan(["2026-10-15", "2026-10-16"]));
+    const r1 = abschliessen(m, { monat: "2026-10" }, WER, JETZT, "ma-1", HEUTE);
+    expect(r1.mandant.monatsabschluss["2026-10"].kb).toBe("2026-10-15");
+    const k1 = r1.mandant.istEingefroren["a1|2026-10"].k;
+    const w = wiederoeffnen(r1.mandant, { monat: "2026-10", grund: "Nachtrag eines vergessenen Stempels" }, WER, JETZT, "wo-1");
+    expect(w.status, JSON.stringify(w.grund)).toBeUndefined();
+    /* Selbst wenn der Kontobeginn danach anders stünde (hier unmittelbar im Bestand), gilt der festgehaltene. */
+    const anders = { ...w.mandant, einstellungen: { ...w.mandant.einstellungen, kontobeginn: "2026-12-01" } };
+    const r2 = abschliessen(anders, { monat: "2026-10" }, WER, JETZT, "ma-2", HEUTE);
+    expect(r2.mandant.monatsabschluss["2026-10"].kb).toBe("2026-10-15");
+    expect(r2.mandant.istEingefroren["a1|2026-10"].k).toBe(k1);
+  });
+
+  it("F1: Sperre zählt wiedergeöffnete, exportierte und korrigierte Monate", () => {
+    const mit = (eintrag) => ({ ...betrieb({}), monatsabschluss: { "2026-11": eintrag } });
+    for (const e of [{ abgeschlossen: false, verlauf: [{ art: "abschluss" }, { art: "wiederoeffnung" }] },
+      { abgeschlossen: false, lohnexport: { am: "x" } }, { abgeschlossen: false, revisionen: [{ revision: 1 }] },
+      { abgeschlossen: false, korrektur: { offen: true } }]) {
+      const g = mit(e);
+      const r = kontobeginnZusammen(g, { ...g, einstellungen: { ...g.einstellungen, kontobeginn: "2026-11-20" } }, LEITUNG, "leitung", JETZT);
+      expect(r.grund, JSON.stringify(e)).toMatch(/2026-11/);
+    }
+  });
+
+  it("F2: Altabschluss (Schema 1) behält Konto und damit Mehrarbeit, auch mit späterem Kontobeginn", () => {
+    const m = betrieb({ kontobeginn: "2026-12-01" }, plan(["2026-10-01"]));
+    /* Schema 1: nur Tage mit eingebetteter Dienstart, kein Verzeichnis, kein Monatseintrag, kein Konto. */
+    const tage = { "a1|2026-10-01": { da: { id: "F", name: "Früh", start: "06:00", ende: "14:00", pause: 30 }, std: 7.5 } };
+    const alt = { ...m, monatsabschluss: { "2026-10": { abgeschlossen: true } }, istEingefroren: tage };
+    const k = am(() => stundenkonto(alt, alt.personen[0], "2026-10"));
+    expect(Number.isFinite(k)).toBe(true);
+    let soll = 0; for (let i = 1; i <= 10; i++) soll += sollStunden(alt, alt.personen[0], `2026-${String(i).padStart(2, "0")}`);
+    expect(k).toBe(r1(7.5 - soll));
+  });
+
+  it("F3: Bestandsbetrieb ohne Kontobeginn, Blick in den Januar 2027: Stand von heute, kein „beginnt am“, kein „–“", () => am(() => {
+    const m = betrieb();
+    const p = m.personen[0];
+    expect(stundenkonto(m, p, "2027-01")).toBe(stundenkonto(m, p, "2026-12"));
+    expect(stundenkonto(m, p, "2027-01")).not.toBe(null);
+    expect(kontoStandText(m, p, "2027-01")).toBe("Stand 08.12.2026 (der Monat liegt nach heute) · gerechnet ab 01.01.2026 (Jahresbeginn, kein Kontobeginn festgelegt)");
+  }));
+
+  it("F5: Plausibilitätsgrenzen und Protokollzeile mit altem und neuem Tag", () => {
+    const g = betrieb({ kontobeginn: "2026-12-01" });
+    const mit = (kb) => ({ ...g, einstellungen: { ...g.einstellungen, kontobeginn: kb } });
+    expect(kontobeginnZusammen(g, mit("2016-12-07"), LEITUNG, "leitung", JETZT).grund).toMatch(/zwischen 2016-12-08 und 2027-12-08/);
+    expect(kontobeginnZusammen(g, mit("2027-12-09"), LEITUNG, "leitung", JETZT).grund).toMatch(/zwischen/);
+    expect(kontobeginnZusammen(g, mit("2027-12-08"), LEITUNG, "leitung", JETZT).grund).toBeUndefined();
+    const r = kontobeginnZusammen(g, mit("2026-12-07"), LEITUNG, "leitung", JETZT);
+    expect(r.mandant.einstellungen.kontobeginnGeaendertAm).toBe("2026-12-08T10:00:00.000Z");
+    expect(kontobeginnProtokollZeilen({ mandanten: [g] }, { mandanten: [r.mandant] }))
+      .toEqual(["Kontobeginn: 2026-12-01 → 2026-12-07 (Betrieb m1)"]);
+    expect(kontobeginnProtokollZeilen({ mandanten: [betrieb()] }, { mandanten: [g] }))
+      .toEqual(["Kontobeginn: nicht festgelegt (1. Januar) → 2026-12-01 (Betrieb m1)"]);
+    const quelle = readFileSync(new URL("../server/funktionen/daten.mjs", import.meta.url), "utf8");
+    expect(quelle).toContain('kontobeginnProtokollZeilen(jetzt ? jetzt.bestand : null, zuSchreiben)) await protokoll("schreiben", ks, "kontobeginn"');
+    const karte = readFileSync(new URL("../src/ansichten/offline-schalter.jsx", import.meta.url), "utf8");
+    expect(karte).toContain("fDatum(berlinTag(e.kontobeginnGeaendertAm))");
+  });
+
+  it("F6: Betreiber-Neuanlage und /api/bestand-anlegen übernehmen keinen mitgeschickten Kontobeginn", () => {
+    const m = betrieb({ kontobeginn: "2020-01-01", kontobeginnGeaendertAm: "x", kontobeginnGeaendertVon: "y" });
+    const e = kontobeginnVerwerfen(m).einstellungen;
+    expect(["kontobeginn", "kontobeginnGeaendertAm", "kontobeginnGeaendertVon"].filter((f) => f in e)).toEqual([]);
+    expect(kontobeginnVerwerfen(betrieb())).toEqual(betrieb());
+    const rechte = readFileSync(new URL("../server/lib/rechte.mjs", import.meta.url), "utf8");
+    expect(rechte).toContain("kontobeginnVerwerfen(vertretungArtVerwerfen(jugendschutzVerwerfen(moduleinstellungenVerwerfen(geschickt))))");
+    const daten = readFileSync(new URL("../server/funktionen/daten.mjs", import.meta.url), "utf8");
+    expect(daten).toContain("kontobeginnVerwerfen(vertretungArtVerwerfen(jugendschutzVerwerfen(x)))");
+    const anlage = readFileSync(new URL("../src/lib/mandant-anlage.js", import.meta.url), "utf8");
+    expect(anlage).not.toContain("kontobeginn");
   });
 });

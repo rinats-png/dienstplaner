@@ -14,7 +14,7 @@ import { dim_, pad, addDays, istNachtdienst } from "../regelwerk.mjs";
 import { istVerfuegbar, zeitraumMonat, IST_NICHT_VERFUEGBAR, zeitraumBisMonat, istZeitFuer, ungeplanterDienst } from "../istdaten.mjs";
 import { gewertet } from "../lohnrechnung.mjs";
 import { heute } from "./zeit.mjs";
-import { kontoAb, kontobeginn, monatsende } from "../stundenkonto-beginn.mjs";
+import { kontoAbAus, kontobasis, kontobeginn, monatsende } from "../stundenkonto-beginn.mjs";
 
 export const ABW = [
   { id: "urlaub", label: "Urlaub", kurz: "U", farbe: "#2E6B4F", urlaub: true, bezahlt: true, rang: 3 },
@@ -245,10 +245,13 @@ export function kontoPrognose(m, p, ym) {
 }
 /** Ab wann und bis wann stundenkonto(m, p, ym) rechnet — für die Anzeige („Stand …, gerechnet ab …“). */
 export function kontoZeitraum(m, p, ym, stichtag = heute()) {
-  const ab = kontoAb(m, ym.slice(0, 4)), ende = monatsende(ym);
+  /* Ein Monat ganz nach dem Stichtag zeigt den Stand am Stichtag (Review F3), wie stundenkonto. */
+  const zukunft = !!stichtag && `${ym}-01` > stichtag && !freezeStatus(m, ym);
+  if (zukunft) ym = stichtag.slice(0, 7);
+  const ab = kontoAbAus(freezeStatus(m, ym) ? kontobasis(m, ym) : kontobeginn(m), ym.slice(0, 4)), ende = monatsende(ym);
   const bis = stichtag && stichtag < ende ? stichtag : ende;
   const eintritt = typeof p?.eintritt === "string" && p.eintritt > ab ? p.eintritt.slice(0, 10) : null;
-  return { ab, bis, kontobeginn: kontobeginn(m), eintritt, begonnen: ab <= bis, abgeschlossen: !!freezeStatus(m, ym),
+  return { ab, bis, kontobeginn: kontobeginn(m), eintritt, begonnen: ab <= bis, abgeschlossen: !!freezeStatus(m, ym), zukunft,
     uebertrag: Number.isFinite(Number(p?.stundenuebertrag)) ? Number(p.stundenuebertrag) : 0 };
 }
 function kontoRechnen(m, p, ym, stichtag) {
@@ -263,8 +266,13 @@ function kontoRechnen(m, p, ym, stichtag) {
       const fm = eingefrorenerMonat(m, p, ym);
       if (st.reproduzierbar && fm) return Number.isFinite(fm.k) ? fm.k : null;
     }
-    const ab = kontoAb(m, ym.slice(0, 4)), ende = monatsende(ym);
-    const bis = stichtag && stichtag < ende ? stichtag : ende;
+    /* Altabschluss ohne eingefrorenes Konto (Schema 1/2, Review F2): mit der Grundlage seines Abschlusses und bis zum
+       Monatsende — ein später gesetzter Kontobeginn nimmt ihm weder Konto noch Mehrarbeitszeile. */
+    const stich = st ? null : stichtag;
+    /* Ein Monat ganz nach dem Stichtag (Review F3): der Stand am Stichtag, nicht „beginnt am“ oder „–“. */
+    if (stich && `${ym}-01` > stich) return kontoRechnen(m, p, stich.slice(0, 7), stich);
+    const ab = kontoAbAus(st ? kontobasis(m, ym) : kontobeginn(m), ym.slice(0, 4)), ende = monatsende(ym);
+    const bis = stich && stich < ende ? stich : ende;
     if (ab > bis) return null;
     let d = p.stundenuebertrag || 0;
     for (let k = ab.slice(0, 7); k <= bis.slice(0, 7); k = naechsterMonat(k)) {

@@ -39,7 +39,7 @@ import { zweiterAbschnittLage } from "./schutzpruefung.mjs";
 import { gewertet, abwHoechste, abwBezahlt, LOHNARTEN_STD, RECHEN_STAND } from "./lohnrechnung.mjs";
 import { zeitpunktAusWanduhr } from "./betriebszeit.mjs";
 import { feiertag } from "./feiertage.mjs";
-import { kontoAb, monatsende } from "./stundenkonto-beginn.mjs";
+import { kontoAbAus, kontobasis, monatsende } from "./stundenkonto-beginn.mjs";
 import { zuschlagsbasisRechnung, mitArbeitszeit, arbeitszeitAnteil } from "./zuschlagsbasis.mjs";
 import { istZeitFuer, ungeplanterDienst, istVerfuegbar, UNGEPLANT_NAME, zeitraumMonat } from "./istdaten.mjs";
 
@@ -483,6 +483,8 @@ export function* istEinfrierenSchritte(m, monat) {
   const w = yield* vereinigtSchritte(objekt(m[IST_EINGEFROREN]) ? m[IST_EINGEFROREN] : {}, aus);
   /* W9-Lohn 3: Mehrarbeit als Monatszuwachs (nur mit der Wahl in den eingefrorenen Lohnarten). */
   const zuwachs = objekt(b.la) && objekt(b.la.mehrarbeit) && b.la.mehrarbeit.form === "zuwachs";
+  /* Kontogrundlage des Monats (Review F1): mit Abschlussgeschichte die des ersten Abschlusses, sonst der heutige Kontobeginn. */
+  const kb = kontobasis(m, monat);
   for (const p of liste(m.personen)) {
     const k = `${p.id}|${monat}`;
     if (!aus[k]) continue;
@@ -490,12 +492,12 @@ export function* istEinfrierenSchritte(m, monat) {
     const ue = p.stundenuebertrag || 0;
     /* Kontobeginn (ANW-T01-1, stundenkonto-beginn.mjs): Vor ihm gibt es kein Konto (vk, kein k/kz); beginnt es in diesem
        Monat nach dem Ersten, zählt nur der Teil ab dem Kontobeginn (ka, für spätere Monate festgehalten). */
-    const ab = kontoAb(m, monat.slice(0, 4));
+    const ab = kontoAbAus(kb, monat.slice(0, 4));
     const vorBeginn = ab.slice(0, 7) > monat;
     const ka = ab.slice(0, 7) === monat && ab !== `${monat}-01`
       ? { ab, ig: summeAusTagen(w, monat, p.id, ab).ig, s: sollZeitraum(m, p, ab, monatsende(monat)) } : null;
     const dieser = ka ? { ig: ka.ig, s: ka.s } : { ig: t.ig, s: aus[k].s };
-    const konto = vorBeginn ? null : yield* kontoBisSchritte(m, p, monat, dieser, merk, ctx, ue);
+    const konto = vorBeginn ? null : yield* kontoBisSchritte(m, p, monat, dieser, merk, ctx, ue, kb);
     aus[k] = { ...aus[k], g: t.g, gg: t.gg, ig: t.ig, br: t.br, ue, k: konto,
       ...(vorBeginn ? { vk: ab } : {}), ...(ka ? { ka } : {}),
       ...(zuwachs ? { kz: vorBeginn ? null : kontoZuwachs(dieser.ig, dieser.s) } : {}),
@@ -613,8 +615,8 @@ function monatFuerKonto(m, p, mon, merk, ctx, ab = null) {
 
 /** Stundenkonto zum Ende des Monats wie kontoPrognose() der Oberfläche: Übertrag + Σ (Ist − Soll) ab Januar bzw. ab dem
     Kontobeginn (stundenkonto-beginn.mjs). Der Aufrufer ruft es nur für Monate ab dem Kontobeginn. */
-function* kontoBisSchritte(m, p, monat, dieser, merk, ctx, ue) {
-  const ab = kontoAb(m, monat.slice(0, 4)), abMon = ab.slice(0, 7);
+function* kontoBisSchritte(m, p, monat, dieser, merk, ctx, ue, kb) {
+  const ab = kontoAbAus(kb, monat.slice(0, 4)), abMon = ab.slice(0, 7);
   let d = ue;
   for (const mon of [...vormonate(monat), monat]) {
     if (mon < abMon) continue;

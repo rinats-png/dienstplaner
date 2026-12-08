@@ -5,6 +5,10 @@ import { Card, CardHead, Pill, Btn, Inp, Field, Feldfehler } from "../ui/baustei
 import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
 import { fDatum } from "../lib/datum.js";
+import { betriebstag } from "../../server/lib/betriebszeit.mjs";
+
+/** Tag eines Zeitpunkts in Berliner Zeit (nicht UTC). */
+const berlinTag = (iso) => { const d = new Date(String(iso)); return Number.isNaN(d.getTime()) ? String(iso).slice(0, 10) : betriebstag(d); };
 
 /* ==========================================================================
    STANDORTE
@@ -97,9 +101,10 @@ function KontobeginnKarte({ sitz, akt }) {
         Das Stundenkonto vergleicht ab diesem Tag die geleisteten mit den vertraglichen Stunden, und zwar bis heute.
         Für die Zeit davor gibt es kein Konto. Ohne festgelegten Tag rechnet es ab dem 1. Januar, und Wochen vor der
         Einführung erscheinen dann als Minusstunden. Ein Übertrag aus der Zeit davor ist darin nicht enthalten.
-        {" "}Abgeschlossene Monate bleiben, wie sie sind: Der Tag muss nach dem letzten abgeschlossenen Monat liegen.
+        {" "}Abgeschlossene, wiedergeöffnete und exportierte Monate behalten ihr Konto: Der Tag muss nach dem letzten
+        dieser Monate liegen, höchstens zehn Jahre zurück und höchstens ein Jahr voraus. Jede Änderung steht im Protokoll.
         {e.kontobeginnGeaendertAm && (
-          <div style={{ marginTop: 10, ...NUM }}>Zuletzt geändert am {fDatum(String(e.kontobeginnGeaendertAm).slice(0, 10))}
+          <div style={{ marginTop: 10, ...NUM }}>Zuletzt geändert am {fDatum(berlinTag(e.kontobeginnGeaendertAm))}
             {durch && (durch.vorname || durch.nachname) ? ` von ${`${durch.vorname || ""} ${durch.nachname || ""}`.trim()}` : ""}.</div>)}
         {darfSetzen && (
           <div style={{ marginTop: 14, display: "flex", gap: 12, alignItems: "flex-end", flexWrap: "wrap" }}>
