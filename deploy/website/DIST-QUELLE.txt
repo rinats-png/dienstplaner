@@ -1,3 +1,3 @@
 # Download-URL des Website-Archivs (nur https, nur Host raw.githubusercontent.com). Eine Zeile.
-# Quelle: Branch website/dist (Quelle 007d1601). Die Pruefsumme steht in DIST-SHA256.txt und wird immer geprueft.
-https://raw.githubusercontent.com/rinats-png/dienstplaner/website/dist/centric-website-korrektur-gesamt-e1ffb040.tgz
+# Quelle: Branch website/dist (Quelle d231965e). Die Pruefsumme steht in DIST-SHA256.txt und wird immer geprueft.
+https://raw.githubusercontent.com/rinats-png/dienstplaner/website/dist/centric-website-recht1a-efe98ff5.tgz
