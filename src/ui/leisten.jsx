@@ -4,7 +4,7 @@ import { jeStandort as aufstellungJeStandort } from "../standorte.js";
 import { C } from "../farben.js";
 import { Sel, Pill, Btn } from "./bausteine.jsx";
 import { heute } from "../lib/datum.js";
-import { useMemo, useRef, useEffect } from "react";
+import { useMemo, useRef, useEffect, createContext, useContext } from "react";
 import { NUM, lesbar } from "./thema.js";
 import { zahl } from "../lib/format.js";
 import { anzahlWort } from "../lib/rollen.js";
@@ -110,6 +110,9 @@ export function Balken({ ist, soll, tone }) {
    Escape schließt immer nur das oberste — sonst räumt ein Tastendruck
    gleich zwei Ebenen ab. */
 export const blattStapel = [];
+/* ANW-T03-1: Was in jedem offenen Blatt oben stehen muss — die Leiste „Nicht gespeichert“ (App.jsx). Ein Blatt ist modal
+   (Fokusfalle, aria-modal); eine Absage des Servers stand vorher nur hinter ihm in der Hauptansicht und blieb unbemerkt. */
+export const BlattHinweis = createContext(/** @type {any} */ (null));
 
 export function Sheet({ open, onClose, titel, children, width = 700 }) {
   const blatt = useRef(null);
@@ -122,6 +125,7 @@ export function Sheet({ open, onClose, titel, children, width = 700 }) {
      bekam „Ö". */
   const schliessen = useRef(onClose);
   schliessen.current = onClose;
+  const hinweis = useContext(BlattHinweis);
 
   /* Fokus führen.
 
@@ -195,6 +199,6 @@ export function Sheet({ open, onClose, titel, children, width = 700 }) {
         <div style={{ fontSize: 18, fontWeight: 650, letterSpacing: "-.02em" }}>{titel}</div>
         <Btn size="sm" kind="quiet" onClick={onClose}>Fertig</Btn>
       </div>
-      <div style={{ padding: 24 }}>{children}</div>
+      <div style={{ padding: 24 }}>{hinweis}{children}</div>
     </div></div>);
 }

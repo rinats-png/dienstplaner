@@ -215,7 +215,7 @@ import { BetreiberMandanten } from "./ansichten/betreibermandanten.jsx";
 
 
 import { ZiehAnbieter, ZiehHinweis } from "./ui/ziehen.jsx";
-import { Sheet } from "./ui/leisten.jsx";
+import { Sheet, BlattHinweis } from "./ui/leisten.jsx";
 import { gemeindeHinweis, LAENDER, BRANCHEN, ABW, demobestand, aktive, personTag, besetzung, sollStunden, istStunden, ausgleichPruefen, stundenkonto, nachtJahr, pruefen, befundeFuer, preis, offeneErfassung, hindernisBefunde, hindernisse, schutzSperre, bestaetigungVermerken, zuschlagStunden, zuschlagWert, datenauskunft, nachweisLage, tagesaufgaben, einrichtungsstand, datevSaetze, lohnexportStand, lohnausgabeDateiname, VORMONAT_KATEGORIEN, lohnexportRueckfrage, mehrarbeitNr, datevCSV, freezeZeilen, lohnausgabeText, ALLE_STANDORTE } from "./lib/fachlogik.js";
 import { Mandantenrechner } from "./ansichten/mandantenrechner.jsx";
 import { BetreiberTarife } from "./ansichten/betreiber-tarife.jsx";
@@ -1828,7 +1828,9 @@ function AppInnen() {
         melde("Dein Stand wurde übernommen.");
       }} />) : null;
 
-  if (zeigeMobil) return (
+  /* ANW-T03-1: dieselbe Leiste oben in jedem offenen Blatt (ui/leisten.jsx BlattHinweis) — sonst lag sie hinter dem Blatt. */
+  const blattHinweis = nichtGespeichert ? nichtGespeichertLeiste : null;
+  if (zeigeMobil) return (<BlattHinweis.Provider value={blattHinweis}>
     <div className={`sw-root${sitz.person.kontrastmodus ? " feldmodus" : ""}`}>
       <style>{bauStyles()}</style>
       <div style={{display:"none"}}><i /><i /><i /><i /></div>
@@ -1840,9 +1842,9 @@ function AppInnen() {
           aufRechner={() => setRechnerAnsicht(true)} />
       </div>
       {konfliktBlock}{einf && !istBetreiber && <Einfuehrung sitz={sitz} akt={akt} gehZu={(v) => { setRechnerAnsicht(true); setView(v); }} onClose={() => setEinf(false)} />}
-    </div>);
+    </div></BlattHinweis.Provider>);
 
-  return (
+  return (<BlattHinweis.Provider value={blattHinweis}>
     <div className={`sw-root${dicht ? " dicht" : ""}${fokus ? " fokus" : ""}${!istBetreiber && sitz.person.kontrastmodus ? " feldmodus" : ""}`}>
       <style>{bauStyles()}</style>
       <a href="#inhalt" className="sprung">Zum Inhalt springen</a>
@@ -2194,7 +2196,7 @@ function AppInnen() {
             <span className="toast-uhr"><i /></span>
           </>)}
         </div>)}
-    </div>);
+    </div></BlattHinweis.Provider>);
 }
 
 /** Öffentlicher Einstieg — der Fehlerauffang liegt über allem. */

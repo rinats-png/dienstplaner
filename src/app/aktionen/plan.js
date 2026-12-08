@@ -50,7 +50,9 @@ export function aktionenPlan(k) {
   };
   return {
       /* --- Plan --- */
-      setzeAbweichung: (pid, d, dienstId) => zelleSetzen(k, { pid, d, wert: dienstId }, () => mUpd((m) => {
+      /* ANW-T03-1: `best` aus dem Warndialog (Tagesfenster) — die Bestätigungen gehen mit derselben Änderung zum Server
+         (bisheriger Weg und Sofortweg); der Entwurf prüft erst bei der Veröffentlichung. */
+      setzeAbweichung: (pid, d, dienstId, best) => zelleSetzen(k, { pid, d, wert: dienstId, ...(best ? { best } : {}) }, () => mUpd((m) => {
         const p = m.personen.find((x) => x.id === pid); if (!p) return m;
         const eid = einheitAm(p, d);
         if (!darfEinheit({ db: ref.current, mandant: m, person: sitz.person, rolle: "kunde" }, eid)) { melde("Keine Berechtigung für diesen Bereich."); return m; }
@@ -64,6 +66,7 @@ export function aktionenPlan(k) {
         const nachher = ab[key] !== undefined ? ab[key] : plan;
         let next = { ...m, abweichungen: ab };
         if (vorher !== nachher) {
+          if (best) next = bestaetigungVermerken(next, best, wer(), "plan");
           const vl = vorlauf(d);
           next = { ...next, aenderungen: [{ id: uid("c"), personId: pid, datum: d, von: vorher || "-",
             nach: nachher || "-", zeit: new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" }), regelstand: REGELSTAND.version, vorlauf: vl }, ...(next.aenderungen || [])].slice(0, 800) };
