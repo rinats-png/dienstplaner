@@ -79,30 +79,48 @@ dauerhaft `zugang=abweichung`. Statt `/root` zu öffnen, sperrt der Betreiber di
 Tor bindet sich an diese Sperre. Keine neuen Rechte, kein Dienst, `/root` bleibt unverändert.
 - **Wirkung:** `PermitRootLogin no` gilt für jede uid 0 und jedes Verfahren; die Schlüssel von root öffnen dann keinen
   SSH-Zugang mehr. `installieren.sh root-anmeldung-binden` prüft als root mit `sshd -T`, ob das gilt, dazu die Prüfungen
-  von H6 (kein `Match`, kein fremdes `Include`), keine Startoptionen in `/etc/default/ssh` und keine eigenen Units oder
-  Drop-ins von ssh unter `/etc/systemd/system`. Danach steht in `tor.conf` `ZUGANG_DATEIEN` ohne root und `SSHD_STAND`.
+  von H6 (kein `Match`, kein fremdes `Include`), `/etc/default/ssh` mit der leeren Zeile `SSHD_OPTS=` (Pflicht; sie
+  überstimmt `Environment=` aus Units), keine eigenen Units oder Drop-ins von ssh unter `/etc/systemd/system` und keine
+  übergreifenden Drop-ins (`/etc/systemd/system/service.d`, `socket.d`, `/etc/systemd/system.control`). Er verlangt
+  außerdem den Vermerk von H6 und rotierte Schlüssel `k1` bis `k3`. Danach steht in `tor.conf` `ZUGANG_DATEIEN` ohne root und `SSHD_STAND`.
 - **Prüfung im Tor:** Das Tor rechnet bei jeder Zugangsprüfung `lib/sshd-stand.sh` als Betriebskonto neu. Erfasst
   werden nur Metadaten (Art, Eigentümer, Rechte, Inode, Größe, mtime, ctime) von `sshd_config`, `sshd_config.d`,
-  `/etc/default/ssh` und den ssh-Units unter `/etc/systemd/system`. Das geht auch bei Dateien, die nur root lesen darf.
+  `/etc/default/ssh`, den ssh-Units unter `/etc/systemd/system` und den übergreifenden Drop-ins. Das geht auch bei Dateien, die nur root lesen darf.
   Jede Änderung ändert ctime oder Inode; ohne root lässt sich ctime nicht zurücksetzen. Abweichung heißt
   `zugang=abweichung`, `ausliefern` und `website` lehnen ab.
-- **Grenzen:** Wer root ist, kann das umgehen (Uhr, Dateisystem, anderes sshd-Programm); das gilt für die bisherige
-  Prüfung genauso (Restrisiko oben). Ob der laufende sshd die Sperre anwendet, sieht das Tor nicht: Das belegt der
-  Betreiber mit einer abgewiesenen Anmeldung (`--root-abgewiesen`). Paketdateien unter `/usr/lib` und Erzeugtes unter
-  `/run` sind nicht erfasst (`dpkg --verify` in der Prüfliste). Ersetzt ein Update `sshd_config` oder eine erfasste
-  Datei, lehnt das Tor ab, bis root erneut prüft und bindet.
+- **Grenzen:** Wer root oder Mitglied von `docker` ist (also auch das Betriebskonto selbst), kann das umgehen (Uhr,
+  Dateisystem, anderes sshd-Programm); das gilt für die bisherige Prüfung genauso (Restrisiko oben). Die Bindung wirkt
+  gegen Versehen (Paket-Update, cloud-init) und gegen Aufrufer über `tor-ssh`, nicht gegen eine interaktive Sitzung als
+  Betriebskonto. Ob der laufende sshd die Sperre anwendet, sieht das Tor nicht: Das belegt der Betreiber (Ablauf,
+  Punkte 2 und 5; `--root-abgewiesen` ist eine Selbsterklärung, das Skript prüft das Journal nicht, weil Wortlaut,
+  Protokollstufe und Aufbewahrung nicht verlässlich vorausgesetzt werden können). Nicht erfasst sind Paketdateien
+  unter `/usr/lib` (`dpkg --verify` in der Prüfliste), alles unter `/run` (Erzeugtes, `systemctl edit --runtime`,
+  flüchtige Units) und fremde sshd-Instanzen unter anderem Unit-Namen oder in einem Container mit Host-Netz
+  (Prüfliste: `ss -tlnp`).
+- **Erwartbare Abweichung:** Ersetzt ein Update oder cloud-init (etwa nach einem Instanzwechsel `50-cloud-init.conf`)
+  eine erfasste Datei, oder ändert sich nach einem Neustart die Gerätenummer (LVM, device-mapper, Plattenwechsel beim
+  Anbieter), lehnt das Tor ab, bis root erneut prüft und bindet.
 - **Aussperren und Notzugang:** Danach geht root nur noch über das Betriebskonto und `sudo` oder über die Konsole des
-  Anbieters (IONOS, VNC/KVM; die Sperre betrifft nur sshd). Vorher belegen: Anmeldung als Betriebskonto mit dem
-  Betreiberschlüssel, dort `sudo -v` erfolgreich, Konsole mit bekanntem root-Passwort erreichbar. Fehlt eines davon,
-  nicht sperren.
-- **Ablauf** (nach H6 und der Rotation, wie die SSH-Härtung oben mit zweiter Sitzung):
+  Anbieters (IONOS, VNC/KVM; die Sperre betrifft nur sshd), und `authorized_keys` des Betriebskontos ist der einzige
+  SSH-Weg. Vorher belegen: Anmeldung als Betriebskonto mit dem Betreiberschlüssel, dort `sudo -v` erfolgreich, und
+  **an der Konsole einmal tatsächlich als root angemeldet** (ein nur bekanntes Passwort genügt nicht). Fehlt eines
+  davon, nicht sperren.
+- **Ablauf** (erst nach H6 und der Rotation aller drei Rollen; vorher `PermitRootLogin` nicht ändern. Wie die
+  SSH-Härtung oben mit zweiter Sitzung):
   1. Die zweite Sitzung als Betriebskonto mit `sudo` offen halten.
-  2. `PermitRootLogin no` setzen. sshd nimmt den ersten gefundenen Wert, also auch `sshd_config.d` prüfen.
-  3. `sshd -t`, dann `systemctl reload ssh`.
-  4. In einer neuen Sitzung `ssh root@<server>` versuchen: Die Anmeldung muss abgewiesen werden. Dann als
-     Betriebskonto anmelden und mit `sudo -v` prüfen.
-  5. Als root (über `sudo`) aus dem Klon von H6: `installieren.sh root-anmeldung-binden`, dann mit
+  2. Positivkontrolle, unmittelbar vor der Änderung: `ssh root@<server> true` mit demselben Rechner und demselben
+     Schlüssel muss **gelingen**. Sonst beweist die spätere Abweisung nichts (falscher Schlüssel, Port, Netz, fail2ban).
+  3. `PermitRootLogin no` setzen. sshd nimmt den ersten gefundenen Wert, also auch `sshd_config.d` prüfen.
+  4. Die Zeit notieren, `sshd -t`, dann `systemctl reload ssh`.
+  5. `ssh root@<server> true` erneut: Die Anmeldung muss abgewiesen werden, und `journalctl -u ssh --since "<Zeit>"`
+     muss `ROOT LOGIN REFUSED` zeigen. Ohne diese Zeile nicht binden. Dann als Betriebskonto anmelden und mit
+     `sudo -v` prüfen.
+  6. Als root (über `sudo`) aus dem Klon von H6: `installieren.sh root-anmeldung-binden`, dann mit
      `--ausfuehren --root-abgewiesen`. `status` muss jetzt `zugang=ok` melden.
+- **Option, nicht verlangt: `AllowUsers <konto>`.** Das Tor sieht nur die Schlüssel des Betriebskontos; ein weiteres
+  Konto mit `sudo` erfasst es nicht. `AllowUsers` schließt solche Konten für SSH aus, sperrt root ein zweites Mal und
+  liegt in den erfassten Dateien. Der Installer prüft den Wert nicht. Einführung nur wie die SSH-Härtung (zweite
+  Sitzung, `sshd -t`, Neuladen, neue Anmeldung), danach neu binden.
 - **Rücknahme:** `PermitRootLogin` zurücksetzen, neu laden und `tor.conf` aus
   `/var/lib/centric-tor-rueckbau/tor.conf.vor-bindung-*` zurückholen. Danach gilt wieder die Lage vor M-2b.
 
@@ -117,6 +135,8 @@ Jede unerklärte Abweichung: nicht rotieren, keine Secrets eintragen, nicht ausl
 - [ ] `/etc/ld.so.preload` (fehlt normalerweise), `/etc/pam.d`
 - [ ] `/etc/sudoers`, `/etc/sudoers.d`; Konten mit uid 0, Gruppen `sudo` und `docker`
 - [ ] `/etc/ssh/sshd_config` und `/etc/ssh/sshd_config.d`
+- [ ] `ss -tlnp`: genau ein SSH-Listener (`sshd`, bei Socket-Aktivierung `systemd` für `ssh.socket`), das Programm ist
+      `/usr/sbin/sshd`; keine zweite Instanz, auch nicht in einem Container mit Host-Netz
 - [ ] alle `authorized_keys` und `authorized_keys2`, auch bei root
 - [ ] setuid- und setgid-Dateien: `find / -xdev -type f -perm /6000` (Zeitstempel sind fälschbar)
 

@@ -410,7 +410,26 @@ describe.skipIf(!LINUX)("installieren.sh ausfuehren und rueckbau", () => {
       return () => /zugang=([a-z]+)/.exec(spawnSync(f, ["status"], { encoding: "utf8", timeout: 60_000, env: {} }).stdout)?.[1];
     };
     const warten = () => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 30); // gröber als ein Zeitstempel-Takt
+    const defaultSsh = () => path.join(P.etc, "default/ssh");
+    // Lage nach H6 und Rotation, ohne beides auszuführen (den echten Weg geht der Ende-zu-Ende-Fall).
+    const nachRotation = () => {
+      const f = path.join(P.tor, "tor-schluessel");
+      writeFileSync(f, lies(f).replaceAll(" vorlaeufig", ""));
+      writeFileSync(path.join(P.journal, "h6"), "x\n");
+    };
+    const bereit = () => { installieren(); nachRotation(); };
+    beforeEach(() => schreibe(defaultSsh(), "# Vorgabe\nSSHD_OPTS=\n"));
     it.each([
+      ["H6 nicht vermerkt", () => rmSync(path.join(P.journal, "h6")), "H6 ist nicht vermerkt"],
+      ["k2 noch vorläufig", () => {
+        const f = path.join(P.tor, "tor-schluessel");
+        writeFileSync(f, lies(f).replace(/^(k2 \S+)$/m, "$1 vorlaeufig"));
+      }, "k2 ist noch vorläufig"],
+      ["/etc/default/ssh fehlt", () => rmSync(defaultSsh()), "fehlt, ist unsicher"],
+      ["/etc/default/ssh ohne SSHD_OPTS=", () => writeFileSync(defaultSsh(), "# nichts\n"), "fehlt die Zeile SSHD_OPTS="],
+      ["übergreifendes Drop-in service.d", () => schreibe(path.join(P.etc, "systemd/system/service.d/x.conf"), "[Service]\nEnvironment=SSHD_OPTS=-oPermitRootLogin=yes\n"), "übergreifendes Drop-in"],
+      ["übergreifendes Drop-in socket.d", () => schreibe(path.join(P.etc, "systemd/system/socket.d/x.conf"), "[Socket]\n"), "übergreifendes Drop-in"],
+      ["system.control", () => schreibe(path.join(P.etc, "systemd/system.control/ssh.service.d/x.conf"), "[Service]\n"), "übergreifendes Drop-in"],
       ["PermitRootLogin prohibit-password", () => writeFileSync(path.join(t, "sshd.wirksam"), SSHD_VORGABE + "permitrootlogin prohibit-password\n"), "PermitRootLogin ist nicht no"],
       ["PermitRootLogin fehlt", () => writeFileSync(path.join(t, "sshd.wirksam"), SSHD_VORGABE), "PermitRootLogin ist nicht no"],
       ["Startoption in /etc/default/ssh", () => schreibe(path.join(P.etc, "default/ssh"), 'SSHD_OPTS="-o PermitRootLogin=yes"\n'), "Startoption"],
@@ -423,7 +442,7 @@ describe.skipIf(!LINUX)("installieren.sh ausfuehren und rueckbau", () => {
         schreibe(path.join(stub, "sshd"), `#!/bin/bash\n[[ "$1 $2" == "-T -C" ]] || exit 1\nsleep 0.05; echo "# x" >>"${P.sshd}/sshd_config.d/50-anbieter.conf"\ncat "${t}/sshd.wirksam"\n`, 0o755);
       }, "während der Prüfung verändert"],
     ])("Mangel: %s ⇒ 3, tor.conf unverändert", (_n, vorher, text) => {
-      installieren();
+      bereit();
       writeFileSync(path.join(t, "sshd.wirksam"), GESPERRT);
       vorher();
       const alt = konf();
@@ -433,7 +452,7 @@ describe.skipIf(!LINUX)("installieren.sh ausfuehren und rueckbau", () => {
       expect(konf()).toBe(alt);
     });
     it("leeres SSHD_OPTS und der Alias der Distribution sind kein Mangel; Trockenlauf ändert nichts", () => {
-      installieren();
+      bereit();
       writeFileSync(path.join(t, "sshd.wirksam"), GESPERRT);
       schreibe(path.join(P.etc, "default/ssh"), "# Vorgabe\nSSHD_OPTS=\n");
       mkdirSync(path.join(P.etc, "systemd/system"), { recursive: true });
@@ -442,6 +461,8 @@ describe.skipIf(!LINUX)("installieren.sh ausfuehren und rueckbau", () => {
       const r = binden();
       expect(r.code, r.aus).toBe(0);
       expect(r.aus).toContain("TROCKENLAUF");
+      expect(r.aus).toContain("ROOT LOGIN REFUSED");
+      expect(r.aus).toContain("Konsole des Anbieters muss einmal tatsächlich gelungen sein");
       expect(r.aus).toMatch(/PLAN: ZUGANG_DATEIEN=\S+ \(ohne root\), SSHD_STAND=[0-9a-f]{64}/);
       expect(konf()).toBe(alt);
     });
@@ -695,6 +716,28 @@ describe("Anleitung", () => {
     for (const w of ["zweite Sitzung", "sshd -t", "systemctl reload ssh", "passwordauthentication no", "kbdinteractiveauthentication no"]) expect(a, w).toContain(w);
     expect(a.indexOf("zweite Sitzung")).toBeLessThan(a.indexOf("sshd -t"));
     expect(a.indexOf("sshd -t")).toBeLessThan(a.indexOf("systemctl reload ssh"));
+  });
+});
+
+describe("Anleitung M-2b (Delta-Review E-1 bis E-5)", () => {
+  const d = () => lies(path.join(REPO, "docs/acc45/E-DEPLOY-1a-STAND-2026-12-08.md"));
+  const abschnitt = (titel) => (d().split(titel)[1]?.split("\n## ")[0] ?? "").replace(/\s+/g, " ");
+  const m2b = () => abschnitt("## M-2b:");
+  it.each([
+    ["E-1: Grenzen und übergreifende Drop-ins", ["system.control", "service.d", "socket.d", "alles unter `/run`", "fremde sshd-Instanzen", "`SSHD_OPTS=` (Pflicht"]],
+    ["E-2: Positivkontrolle und Journalnachweis", ["Positivkontrolle", "ssh root@<server> true", "journalctl -u ssh --since", "ROOT LOGIN REFUSED", "Selbsterklärung"]],
+    ["E-3: docker ist root-gleich", ["root oder Mitglied von `docker` ist (also auch das Betriebskonto selbst)"]],
+    ["E-4: erwartbare Abweichung", ["Gerätenummer", "cloud-init"]],
+    ["E-5: AllowUsers nur als Option", ["Option, nicht verlangt: `AllowUsers <konto>`", "Der Installer prüft den Wert nicht"]],
+    ["Konsole wirklich durchführen; erst nach H6 und Rotation", ["an der Konsole einmal tatsächlich als root angemeldet", "erst nach H6 und der Rotation aller drei Rollen"]],
+  ])("%s", (_n, worte) => { for (const w of worte) expect(m2b(), w).toContain(w); });
+  it("E-2: Positivkontrolle vor der Sperre, Journal danach und vor dem Binden", () => {
+    const s = m2b();
+    const reihe = ["Positivkontrolle", "`PermitRootLogin no` setzen", "systemctl reload ssh", "ROOT LOGIN REFUSED", "--ausfuehren --root-abgewiesen"].map((w) => s.indexOf(w, s.indexOf("**Ablauf**")));
+    expect(reihe.every((i, n) => i >= 0 && (n === 0 || i > reihe[n - 1])), String(reihe)).toBe(true);
+  });
+  it("E-1: Prüfliste sieht nach einem zweiten Listener", () => {
+    expect(abschnitt("## Prüfliste nach H6, vor der Rotation")).toContain("ss -tlnp");
   });
 });
 

@@ -15,7 +15,7 @@
 #    installieren.sh schluessel-entsorgen                       (H4a erledigt: private Schlüssel vom Server)
 #    installieren.sh schluessel-rotieren --rolle k1|k2|k3 [--ausfuehren]
 #    installieren.sh alte-zugaenge-entziehen [--ausfuehren --zweite-sitzung-offen]   (H6)
-#    installieren.sh root-anmeldung-binden [--ausfuehren --root-abgewiesen]           (M-2b, nach PermitRootLogin no)
+#    installieren.sh root-anmeldung-binden [--ausfuehren --root-abgewiesen]           (M-2b, nach H6, Rotation, PermitRootLogin no)
 #    installieren.sh rueckbau-trocken | rueckbau
 #
 #  Was „ausfuehren“ tut (vorher alles geprüft, vor jeder Änderung ins Journal /var/lib/centric-tor-rueckbau):
@@ -608,20 +608,27 @@ root_sperre_pruefen() {
   [[ "$(grep -E '^permitrootlogin ' <<<"$cfg")" == "permitrootlogin no" ]] ||
     mangel "sshd: PermitRootLogin ist nicht no (Anmeldung als root bleibt möglich)"
 }
-# Startoptionen (sshd -o …) überstimmen die Dateien, und sshd -T sieht sie nicht: keine Optionen in /etc/default/ssh,
-# keine eigenen Units oder Drop-ins unter /etc/systemd/system (einzig der übliche Alias sshd.service der Distribution).
+# Startoptionen (sshd -o …) überstimmen die Dateien, und sshd -T sieht sie nicht: /etc/default/ssh muss SSHD_OPTS= leer
+# setzen (die EnvironmentFile überstimmt Environment= aus jeder Unit), keine eigenen Units oder Drop-ins von ssh unter
+# /etc/systemd/system (einzig der übliche Alias sshd.service der Distribution), keine übergreifenden Drop-ins
+# (service.d, socket.d, system.control). /run und fremde sshd-Instanzen sieht diese Prüfung nicht (Anleitung, Grenzen).
 dienst_pruefen() {
-  local f z s
+  local f z s leer=0
   f="$ETC/default/ssh"
-  if [[ -e "$f" || -L "$f" ]]; then
-    if root_eigen "$f" f && vorfahren_ok "$f" && [[ -r "$f" ]]; then
-      while IFS= read -r z || [[ -n "$z" ]]; do
-        [[ "$z" =~ ^[[:space:]]*(#.*)?$ || "$z" =~ ^SSHD_OPTS=(\"\"|\'\')?$ ]] || mangel "sshd: Startoption in $f ($z)"
-      done <"$f"
-    else
-      mangel "sshd: $f ist unsicher oder nicht lesbar"
-    fi
+  if root_eigen "$f" f && vorfahren_ok "$f" && [[ -r "$f" ]]; then
+    while IFS= read -r z || [[ -n "$z" ]]; do
+      if [[ "$z" =~ ^SSHD_OPTS=(\"\"|\'\')?$ ]]; then leer=1
+      elif [[ ! "$z" =~ ^[[:space:]]*(#.*)?$ ]]; then mangel "sshd: Startoption in $f ($z)"
+      fi
+    done <"$f"
+    ((leer == 1)) || mangel "sshd: in $f fehlt die Zeile SSHD_OPTS= (sonst gilt Environment= aus einer Unit)"
+  else
+    mangel "sshd: $f fehlt, ist unsicher oder nicht lesbar (Pflicht: eine Datei mit der Zeile SSHD_OPTS=)"
   fi
+  for f in "$ETC/systemd/system/service.d" "$ETC/systemd/system/socket.d" "$ETC/systemd/system.control"; do
+    [[ ! -e "$f" && ! -L "$f" ]] || [[ -d "$f" && ! -L "$f" && -r "$f" && -x "$f" && -z "$(find "$f" -mindepth 1 -print -quit 2>/dev/null)" ]] ||
+      mangel "sshd: übergreifendes Drop-in unter $f (Startoptionen nicht beurteilt)"
+  done
   for s in ssh.service sshd.service ssh@.service ssh.socket; do
     f="$ETC/systemd/system/$s"
     if [[ "$s" == sshd.service && -L "$f" ]]; then
@@ -633,6 +640,16 @@ dienst_pruefen() {
     f="$f.d"
     [[ ! -e "$f" && ! -L "$f" ]] || [[ -d "$f" && ! -L "$f" && -z "$(find "$f" -mindepth 1 -print -quit 2>/dev/null)" ]] ||
       mangel "sshd: Drop-in unter $f (Startoptionen nicht beurteilt)"
+  done
+}
+# Nach M-2b ist authorized_keys des Betriebskontos der einzige SSH-Weg: Gebunden wird erst, wenn H6 vermerkt ist und
+# k1, k2, k3 danach rotiert wurden (kein Eintrag mehr „vorlaeufig“).
+reihenfolge_pruefen() {
+  local z
+  root_eigen "$JOURNAL/h6" f || mangel "H6 ist nicht vermerkt (erst alte-zugaenge-entziehen, dann die Rotation, dann M-2b)"
+  tor_liste_laden || { mangel "$TOR/tor-schluessel fehlt oder ist ungültig"; return; }
+  for z in "${TORZEILEN[@]}"; do
+    [[ "$z" != *" vorlaeufig" ]] || mangel "${z%% *} ist noch vorläufig: nach H6 k1, k2 und k3 rotieren, dann M-2b"
   done
 }
 sshd_stand() { # als Betriebskonto, genau wie das Tor; Ausgabe: 64 Hex
@@ -823,6 +840,7 @@ root-anmeldung-binden)
   ((MAENGEL > 0)) || quelle_aus_journal
   ((MAENGEL == 0)) || { echo "ABBRUCH — nichts verändert"; exit 3; }
   root_eigen "$TOR/tor.sh" x && root_eigen "$TOR/tor.conf" f && root_eigen "$TOR/lib/sshd-stand.sh" f || mangel "Tor nicht (vollständig) installiert"
+  reihenfolge_pruefen
   STAND_VORHER="$(sshd_stand)" || mangel "$KONTO kann die Orte der sshd-Konfiguration nicht erfassen (lib/sshd-stand.sh)"
   sshd_pruefen "$KONTO"
   sshd_pruefen root
@@ -835,7 +853,9 @@ root-anmeldung-binden)
   if ((AUSFUEHREN == 0)); then
     printf 'PLAN: %s\n' "tor.conf ins Journal" "ZUGANG_DATEIEN=$AK (ohne root), SSHD_STAND=$STAND_VORHER" "Selbstprüfung tor.sh status"
     echo "TROCKENLAUF — nichts verändert. Vor --ausfuehren in einer NEUEN Sitzung als root (ssh root@<server>) mit dem Betreiberschlüssel"
-    echo "  versuchen: Sie muss abgewiesen werden (Beleg, dass der laufende sshd die Sperre anwendet)."
+    echo "  versuchen: Sie muss abgewiesen werden (Beleg, dass der laufende sshd die Sperre anwendet), und"
+    echo "  journalctl -u ssh --since <Zeit des Neuladens> muss ROOT LOGIN REFUSED zeigen (Positivkontrolle vorher: Anleitung)."
+    echo "  Die Anmeldung als root an der Konsole des Anbieters muss einmal tatsächlich gelungen sein."
     exit 0
   fi
   cp -p -- "$TOR/tor.conf" "$JOURNAL/tor.conf.vor-bindung-$ST" || exit 4

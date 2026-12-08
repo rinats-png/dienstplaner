@@ -8,9 +8,10 @@
 #  zugang=abweichung. Damit braucht das Tor die Schlüssel von root nicht zu lesen, und /root bleibt 0700.
 #  Gelesen werden nur Metadaten (stat), keine Inhalte: Das geht auch bei Dateien, die nur root lesen darf (etwa
 #  50-cloud-init.conf mit 0600). Jede Änderung, auch ein chmod oder ein Ersetzen, ändert ctime oder Inode; ctime
-#  lässt sich ohne root nicht zurücksetzen. Grenze: Wer root ist, kann das fälschen (Uhr, Dateisystem) und auch
-#  sshd selbst ersetzen; das deckt diese Prüfung nicht ab (Restrisiko D-2). Paketdateien unter /usr/lib zählen
-#  nicht dazu (dpkg --verify in der Prüfliste); ebensowenig Erzeugtes unter /run.
+#  lässt sich ohne root nicht zurücksetzen. Grenze: Wer root oder Mitglied von docker ist (also auch das
+#  Betriebskonto selbst), kann das fälschen (Uhr, Dateisystem) und auch sshd selbst ersetzen; das deckt diese Prüfung
+#  nicht ab (Restrisiko D-2). Paketdateien unter /usr/lib zählen nicht dazu (dpkg --verify in der Prüfliste);
+#  ebensowenig Erzeugtes und Laufzeit-Overrides unter /run und fremde sshd-Instanzen.
 #  Rückgabe ungleich 0: nicht ermittelbar (fehlende Rechte, unerwarteter Name) — das Tor wertet das als Abweichung.
 # =====================================================================
 set -uo pipefail
@@ -45,6 +46,10 @@ zeilen() {
     eintrag "$ETC/systemd/system/$s" || return 1
     verzeichnis "$ETC/systemd/system/$s.d" || return 1
   done
+  # Übergreifende Drop-ins (wirken auf jede Unit, auch auf ssh).
+  verzeichnis "$ETC/systemd/system/service.d" || return 1
+  verzeichnis "$ETC/systemd/system/socket.d" || return 1
+  verzeichnis "$ETC/systemd/system.control" || return 1
 }
 
 z="$(zeilen)" || exit 1
