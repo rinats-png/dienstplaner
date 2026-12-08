@@ -791,8 +791,17 @@ exec "$@"
     expect(z.length).toBeGreaterThanOrEqual(4);
     for (const l of z) expect(l).toMatch(/^kind fds=0 1 2( 255)? aus=pipe sitzung=eigen$/);
   });
+  it("Kind erbt auch keine Deskriptoren, die der Aufrufer offen übergibt (hier 12 und 142)", () => {
+    stubs();
+    const r = spawnSync("bash", ["-c", 'exec 12</dev/null 142</dev/null; exec bash "$@"', "_", VPS, COMMIT, summe, "--ausfuehren"],
+      { env: { ...env, CENTRIC_SICHERUNG_BENUTZER: "admin" }, encoding: "utf8", timeout: 60_000 });
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    const z = kind().trim().split("\n");
+    expect(z.length).toBeGreaterThanOrEqual(4);
+    for (const l of z) expect(l).toMatch(/^kind fds=0 1 2( 255)? aus=pipe sitzung=eigen$/);
+  });
   it.each([
-    ["Schließen der Deskriptoren", " 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-", "", /fds=0 1 2( 255)? aus/],
+    ["Schließen der Deskriptoren", "&& exec {fd}>&-", "&& :", /fds=0 1 2( 255)? aus/],
     ["setsid", "setsid -w runuser", "runuser", /sitzung=eigen/],
   ])("Mutant ohne %s fällt auf", (_n, alt, neu, gut) => {
     stubs();
