@@ -9,7 +9,8 @@ unabhängiges Review (AP8).
 - Workflows (AP5, nur `workflow_dispatch`, nur `main`): `freigabe.yml` (Umgebung `kandidat`, Geheimnis `TOR_K1`:
   kandidat und abnahme), `ausliefern.yml` (Umgebung `produktion`, `TOR_K2`, Vorgabe `rueckweg=gesperrt`),
   `website.yml` (Umgebung `website`, `TOR_K3`), `tor-pruefsumme.yml` (ohne Geheimnisse, Gegenprobe zu `tor-baum`).
-  Je Umgebung die Variablen `TOR_ZIEL` (`<konto>@<server>`) und `TOR_KNOWN_HOSTS`.
+  Je Umgebung zusätzlich die **Secrets** (keine Variablen) `TOR_ZIEL` (`<konto>@<server>`) und `TOR_KNOWN_HOSTS`:
+  Die Protokolle sind öffentlich, Variablen werden dort nicht maskiert.
 - `produktion` und `website` prüfen zusätzlich im Lauf, dass der Betreiber genehmigt und nicht selbst gestartet hat.
 - Der Schlüssel des Entwicklungsrechners bekommt ohne Entscheidung nur `k0` (status).
 

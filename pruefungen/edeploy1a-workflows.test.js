@@ -347,6 +347,25 @@ cat "${t}/gh.antwort" 2>/dev/null
     expect(r.aus).not.toContain("boese");
   });
 
+  it.each([
+    ["freigabe.yml", "tor", "Kandidat bauen und abnehmen (K1)"],
+    ["ausliefern.yml", "ausliefern", "Ausliefern (K2)"],
+    ["website.yml", "ausliefern", "Website ausliefern (K3)"],
+  ])("N-2: %s: Adresse nur als Geheimnis, maskiert; Meldungen von ssh kommen nicht ins Protokoll", (datei, job, name) => {
+    const s = schritt(datei, job, name);
+    expect(s.env.TOR_ZIEL).toBe("${{ secrets.TOR_ZIEL }}");
+    expect(s.env.TOR_KNOWN_HOSTS).toBe("${{ secrets.TOR_KNOWN_HOSTS }}");
+    expect(lies(WF(datei))).not.toContain("vars.TOR_");
+    writeFileSync(path.join(stub, "ssh"), `#!/bin/bash\necho "ssh: connect to host server.example.test port 22 (203.0.113.7): refused" >&2\nexit 255\n`);
+    mkdirSync(path.join(t, "archiv"), { recursive: true });
+    writeFileSync(path.join(t, "archiv/centric-website-dist.tgz"), "x");
+    const r = ausfuehren(s.run, ENV_K2({ SUMME: S }));
+    expect(r.code).not.toBe(0);
+    expect(r.aus).toContain("keine gültige Antwort des Tors");
+    expect(r.aus).not.toContain("203.0.113.7");
+    expect(r.aus.split("\n").filter((z) => z.includes("server.example.test"))).toEqual(["::add-mask::server.example.test"]);
+  });
+
   it("freigabe: kandidat, dann abnahme desselben Bilds; ein anderer Kandidat in der Abnahme ⇒ Fehlschlag", () => {
     const run = schritt("freigabe.yml", "tor", "Kandidat bauen und abnehmen (K1)").run;
     const env = { COMMIT: C, TOR_SCHLUESSEL: Buffer.from("k").toString("base64"), TOR_ZIEL: "a@h", TOR_KNOWN_HOSTS: HOSTS };

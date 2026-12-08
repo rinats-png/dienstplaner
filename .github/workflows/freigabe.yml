@@ -4,7 +4,8 @@
 #
 # Job pruefen (ohne Geheimnisse): Eingabe, Linie von main (tor/lib/auf-main.sh), CI-Status (tor/werkzeug/ci-status.sh).
 # Job tor (Umgebung kandidat, Geheimnis TOR_K1): kein Checkout, keine Fremd-Actions; Eingaben nur über env:.
-# Umgebungsvariablen der Umgebung: TOR_ZIEL (<konto>@<server>), TOR_KNOWN_HOSTS (Zeilen im known_hosts-Format).
+# Weitere Geheimnisse der Umgebung: TOR_ZIEL (<konto>@<server>), TOR_KNOWN_HOSTS (Zeilen im known_hosts-Format). Als
+# Geheimnisse, nicht als Variablen: Das Protokoll ist öffentlich und zeigt sonst die Adresse schon im Kopf des Schritts.
 name: "Tor: Kandidat und Abnahme"
 run-name: "kandidat ${{ inputs.commit }}"
 
@@ -62,28 +63,30 @@ jobs:
         env:
           COMMIT: ${{ inputs.commit }}
           TOR_SCHLUESSEL: ${{ secrets.TOR_K1 }}
-          TOR_ZIEL: ${{ vars.TOR_ZIEL }}
-          TOR_KNOWN_HOSTS: ${{ vars.TOR_KNOWN_HOSTS }}
+          TOR_ZIEL: ${{ secrets.TOR_ZIEL }}
+          TOR_KNOWN_HOSTS: ${{ secrets.TOR_KNOWN_HOSTS }}
         run: |
           set -euo pipefail
           umask 077
           [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Eingabe commit ungültig"; exit 1; }
           # --- Verbindung (gleich in freigabe.yml, ausliefern.yml, website.yml) ---
           [[ "$TOR_ZIEL" =~ ^[a-z_][a-z0-9_-]{0,31}@[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$ ]] ||
-            { echo "::error::Variable TOR_ZIEL fehlt oder ist ungültig"; exit 1; }
+            { echo "::error::Geheimnis TOR_ZIEL fehlt oder ist ungültig"; exit 1; }
+          # Öffentliches Protokoll: die Adresse auch ohne Konto maskieren; ssh-Meldungen werden unten verworfen.
+          echo "::add-mask::${TOR_ZIEL#*@}"
           d="$(mktemp -d)"
           trap 'rm -rf -- "$d"' EXIT
           printf '%s\n' "$TOR_KNOWN_HOSTS" | { grep -v '^[[:space:]]*$' || true; } >"$d/known_hosts"
           [[ -s "$d/known_hosts" ]] &&
             ! grep -qvE '^[^@#[:space:]][^[:space:]]* (ssh-ed25519|ecdsa-sha2-nistp(256|384|521)|ssh-rsa) [A-Za-z0-9+/]+={0,2}$' "$d/known_hosts" ||
-            { echo "::error::Variable TOR_KNOWN_HOSTS fehlt oder ist ungültig"; exit 1; }
+            { echo "::error::Geheimnis TOR_KNOWN_HOSTS fehlt oder ist ungültig"; exit 1; }
           { printf '%s' "$TOR_SCHLUESSEL" | base64 -d >"$d/schluessel"; } 2>/dev/null && [[ -s "$d/schluessel" ]] ||
             { echo "::error::Geheimnis fehlt oder ist kein base64"; exit 1; }
           tor() {
             ssh -F /dev/null -i "$d/schluessel" -o IdentitiesOnly=yes -o IdentityAgent=none -o BatchMode=yes \
               -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$d/known_hosts" -o GlobalKnownHostsFile=/dev/null \
               -o UpdateHostKeys=no -o RequestTTY=no -o ForwardAgent=no -o ForwardX11=no -o ClearAllForwardings=yes \
-              -o ConnectTimeout=30 -o ServerAliveInterval=30 -o ServerAliveCountMax=10 -o LogLevel=ERROR -- "$TOR_ZIEL" "$1"
+              -o ConnectTimeout=30 -o ServerAliveInterval=30 -o ServerAliveCountMax=10 -o LogLevel=ERROR -- "$TOR_ZIEL" "$1" 2>/dev/null
           }
           # Nur Zeilen in der festen Form des Tors gelangen ins Protokoll.
           melden() {
