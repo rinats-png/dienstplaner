@@ -433,6 +433,15 @@ Tokenoptimierung nachrangig. Vorhandene Playwright-/Vitest-Infrastruktur bleibt 
 - `pierridotite/mobile-agent-testers` statisch geprüft (Commit `305b6f0451c635e3b4dbe044df8557576e9b668a`, MIT): **nicht übernommen** — auf öffentliches Repository und GitHub Actions ausgelegt, Standardauftrag widerspricht der Anwendersimulation, nur Touch-Geräte, Abhängigkeiten ungepinnt. Übernommen werden Ideen: eigene Sitzung je Tester ohne Quellzugriff, nummerierte Screenshots, strukturierte Befunde, Reproduktions- und Vergleichsauftrag.
 - Durchführung mit Playwright (feste Version) und nativen Claude-Code-Sitzungen, isoliert und nur mit synthetischen Daten; Start erst nach Klärung der Anbindung an die Testisolation (ANW-1).
 
+## Werkzeugstopp und letzte Vormerkungen (Betreiber 08.12.2026 abends)
+**Ab sofort keine zusätzlichen allgemeinen Entwicklungswerkzeuge, Agentenframeworks, Gedächtnissysteme oder Kontextoptimierungen ohne konkret nachgewiesenen Bedarf.** Vorrang: Produktfertigstellung, Sicherheit, Betrieb, rechtliche Abnahme, Kundenreife. Genehmigte Werkzeuge weiterhin phasenbezogen einsetzen; keine Nebenbaustellen.
+
+| Werkzeug | Wann | Bedingungen |
+|---|---|---|
+| `perplexityai/bumblebee` | bei der ohnehin vorgesehenen Sicherheitsprüfung externer Entwicklungswerkzeuge | nur bei nachgewiesenem Zusatznutzen gegenüber vorhandenen Prüfungen; ausschließlich geprüft, lokal, lesend, ohne externe Datenübertragung |
+| `ifixai-ai/iFixAi` | spätere Intelligence-Abnahme (vorgemerkt) | nur bei konkretem Bedarf, im Vergleich mit Promptfoo |
+| `microsoft/markitdown` | optional | Hilfswerkzeug für lokale Dokumentenanalyse; ersetzt keine deterministischen Importverfahren |
+
 ## Strikte Projekttrennung (verbindlich)
 
 CENTRIC bleibt technisch und organisatorisch eigenständig. Die Ausschlussregel für selbst entwickelte Skills, Agenten, Frameworks und
