@@ -33,7 +33,12 @@ Die Zeilen `if: github.ref == 'refs/heads/main'` und die Prüfung im Lauf wirken
 3. **H5a:** Probelauf nur mit K1 (`freigabe.yml`). `status` meldet hier erwartungsgemäß `zugang=abweichung`.
 4. **H6:** `installieren.sh alte-zugaenge-entziehen` (trocken, dann mit `--ausfuehren --zweite-sitzung-offen`);
    geht erst nach einer erfolgreichen Abnahme über das Tor.
-5. **Rotation:** `installieren.sh schluessel-rotieren --rolle k1 --ausfuehren`, ebenso `k2` und `k3`. Erst danach meldet
+5. **Neuer Klon, dann Rotation.** Der Klon aus H4 lag bis H6 im Zugriff des alten Zugangs: Er wird nicht mehr
+   benutzt. Als root neu anlegen, mit demselben Commit wie in H4 (steht in `/var/lib/centric-tor-rueckbau/angaben`):
+   `umask 022; git clone https://github.com/rinats-png/dienstplaner.git /root/centric-tor-klon-h6` und
+   `git -C /root/centric-tor-klon-h6 checkout --detach <commit>`. Alle weiteren Aufrufe von `installieren.sh` (auch
+   `schluessel-entsorgen`) nur aus diesem Klon. Das Skript prüft den Klon, kann sich aber nicht selbst beglaubigen.
+   Dann `installieren.sh schluessel-rotieren --rolle k1 --ausfuehren`, ebenso `k2` und `k3`. Erst danach meldet
    `status` `zugang=ok`; vorher lehnen `ausliefern` und `website` ab.
 6. **H4a, alle drei:** die neuen `.b64`-Dateien nur über Termius in die Umgebungs-Secrets (`TOR_K1` ersetzen), danach
    `installieren.sh schluessel-entsorgen`.

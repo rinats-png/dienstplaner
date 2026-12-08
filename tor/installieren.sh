@@ -4,6 +4,9 @@
 #  Nur in der gemeinsamen Betreibersitzung (Termius), nach Opus-Review (AP8), als root, aus einem frischen,
 #  root-eigenen VOLLEN Klon des freigegebenen Commits, mit Sicherung vorher. Reihenfolge:
 #  H4 → H4a (nur K1) → H5a → H6 → Rotation k1, k2, k3 → H4a (alle) → schluessel-entsorgen → H5b.
+#  Nach H6 nur aus einem NEUEN Klon (D-1): Der Klon von H4 lag im Zugriff des alten Zugangs. Rotation, Entsorgen und
+#  Entzug prüfen den Klon wie die Installation, mit dem Commit aus dem Journal. Ein manipuliertes Skript prüft sich
+#  nicht selbst: Der neue Klon ist Pflicht, die Prüfung ersetzt ihn nicht.
 #
 #    installieren.sh trocken     --commit <40hex> --konto <betriebskonto> --startbild sha256:<64hex>
 #                                --betreiber-schluessel <pub> [--betreiber-schluessel <pub> …]
@@ -175,6 +178,11 @@ journal_lesen() { # Konto und Heim für Rückbau, Rotation und Entzug aus dem Jo
   [[ "$KONTO" =~ ^[a-z_][a-z0-9_-]{0,31}$ && "$HEIM" =~ $PFAD_RE ]] || { mangel "Journal unlesbar"; return; }
   AK="$HEIM/.ssh/authorized_keys"
   ok "Journal $JOURNAL (Konto $KONTO)"
+}
+quelle_aus_journal() { # D-1: auch nach H4 läuft nur der installierte Commit, aus einem geprüften Klon
+  COMMIT="$(sed -n 's/^commit=//p' "$JOURNAL/angaben" 2>/dev/null)"
+  [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || { mangel "Journal nennt keinen Commit"; return; }
+  quelle_pruefen
 }
 tor_status() { # als Betriebskonto; Ausgabe: die Zeile des Tors
   als_konto "$TOR/tor.sh" status 2>/dev/null | head -c 1024
@@ -575,6 +583,9 @@ trocken | ausfuehren)
 
 schluessel-entsorgen)
   [[ -d "$ABLAGE" && ! -L "$ABLAGE" ]] || { echo "keine Ablage unter $ABLAGE — nichts zu tun"; exit 0; }
+  journal_lesen
+  ((MAENGEL > 0)) || quelle_aus_journal
+  ((MAENGEL == 0)) || { echo "ABBRUCH — nichts verändert"; exit 3; }
   for f in "$ABLAGE"/*.b64; do [[ -f "$f" ]] && { shred -u -- "$f" 2>/dev/null || rm -f -- "$f"; }; done
   rm -rf -- "$ABLAGE" || exit 4
   echo "Private Schlüssel vom Server entfernt."
@@ -582,6 +593,9 @@ schluessel-entsorgen)
 
 schluessel-rotieren)
   journal_lesen
+  ((MAENGEL > 0)) || quelle_aus_journal
+  # Ein Klon, der nicht besteht, führt nichts weiter aus.
+  ((MAENGEL == 0)) || { echo "ABBRUCH — nichts verändert"; exit 3; }
   root_eigen "$TOR/tor.sh" x || mangel "Tor nicht installiert"
   # Nach H6 ist die Datei eines vorläufigen Schlüssels wertlos und darf ersetzt werden; sonst erst entsorgen.
   if [[ -e "$ABLAGE/$ROLLE.b64" ]] &&
@@ -640,7 +654,8 @@ schluessel-rotieren)
 
 alte-zugaenge-entziehen)
   journal_lesen
-  ((MAENGEL == 0)) || { echo "ABBRUCH"; exit 3; }
+  ((MAENGEL > 0)) || quelle_aus_journal
+  ((MAENGEL == 0)) || { echo "ABBRUCH — nichts verändert"; exit 3; }
   root_eigen "$TOR/tor.sh" x || mangel "Tor nicht installiert"
   betreiber_liste_laden || mangel "Liste der Betreiberschlüssel fehlt, ist leer oder ungültig"
   tor_liste_laden || mangel "$TOR/tor-schluessel fehlt oder ist ungültig"
@@ -696,6 +711,7 @@ alte-zugaenge-entziehen)
   done
   printf '%s\n' "$ST" >"$JOURNAL/h6" || exit 4
   tor_status
+  echo "ZUERST einen FRISCHEN Klon des installierten Commits anlegen (D-1); alles Weitere nur aus diesem Klon."
   echo "Danach: schluessel-rotieren --rolle k1, k2 und k3 (je --ausfuehren): die Schlüssel von H4 gelten als kopiert (H-2)."
   echo "Die selbst getippte Gegenprobe zu tor-baum jetzt wiederholen (M-1)."
   echo "Jetzt in der ZWEITEN Sitzung eine neue Anmeldung mit dem Betreiberschlüssel prüfen, erst dann die erste schließen."

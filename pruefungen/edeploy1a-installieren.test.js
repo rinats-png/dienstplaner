@@ -367,6 +367,28 @@ describe.skipIf(!LINUX)("installieren.sh ausfuehren und rueckbau", () => {
     expect(ak().split("\n").filter((x) => x.includes("tor-ssh k1"))).toHaveLength(2);
   });
 
+  it.each([
+    ["unversionierte Datei im Klon", () => writeFileSync(path.join(klon, "neu.txt"), "x"), "Klon nicht sauber"],
+    ["anderer Stand als im Journal", () => git("commit", "-q", "--allow-empty", "-m", "anders"), "HEAD des Klons ist nicht"],
+    ["Journal ohne Commit", () => {
+      const f = path.join(P.journal, "angaben");
+      writeFileSync(f, lies(f).replace(/^commit=.*\n/m, ""));
+    }, "Journal nennt keinen Commit"],
+  ])("D-1: %s ⇒ Rotation, Entsorgen und Entzug verweigern, nichts verändert", (_n, angriff, text) => {
+    installieren();
+    writeFileSync(path.join(P.zustand, "protokoll.log"), `2026-12-08T10:00:00Z abnahme OK abgenommen commit=${"1".repeat(40)} bild=${STARTBILD}\n`);
+    angriff();
+    const vorher = [ak(), lies(path.join(P.tor, "tor-schluessel")), ...["k1", "k2", "k3"].map((k) => lies(path.join(P.ablage, `${k}.b64`)))];
+    for (const a of [["schluessel-entsorgen"], ["schluessel-rotieren", "--rolle", "k2", "--ausfuehren"],
+      ["alte-zugaenge-entziehen", "--ausfuehren", "--zweite-sitzung-offen"]]) {
+      const r = inst(...a);
+      expect(r.code, a[0] + r.aus).toBe(3);
+      expect(r.aus).toContain(text);
+    }
+    expect([ak(), lies(path.join(P.tor, "tor-schluessel")), ...["k1", "k2", "k3"].map((k) => lies(path.join(P.ablage, `${k}.b64`)))]).toEqual(vorher);
+    expect(inst("rueckbau-trocken").code).toBe(0);
+  });
+
   describe("alte-zugaenge-entziehen (H6)", () => {
     const abnahmeVermerken = () => writeFileSync(path.join(P.zustand, "protokoll.log"), `2026-12-08T10:00:00Z abnahme OK abgenommen commit=${"1".repeat(40)} bild=${STARTBILD}\n`);
     it("erst nach bestandenem Ersatz (erfolgreiche Abnahme über das Tor)", () => {
