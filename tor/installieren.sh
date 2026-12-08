@@ -2,7 +2,8 @@
 # =====================================================================
 #  installieren.sh — Installation des Tors im Ausführer-Modus (E-DEPLOY-1a, AP6). NOCH NICHT AUSGEFÜHRT.
 #  Nur in der gemeinsamen Betreibersitzung (Termius), nach Opus-Review (AP8), als root, aus einem frischen,
-#  root-eigenen VOLLEN Klon des freigegebenen Commits, mit Sicherung vorher. Reihenfolge: H4 → H4a → H5a → H6 → H5b.
+#  root-eigenen VOLLEN Klon des freigegebenen Commits, mit Sicherung vorher. Reihenfolge:
+#  H4 → H4a (nur K1) → H5a → H6 → Rotation k1, k2, k3 → H4a (alle) → schluessel-entsorgen → H5b.
 #
 #    installieren.sh trocken     --commit <40hex> --konto <betriebskonto> --startbild sha256:<64hex>
 #                                --betreiber-schluessel <pub> [--betreiber-schluessel <pub> …]
@@ -22,7 +23,8 @@
 #   3. Website-Verzeichnis und releases/ dem Betriebskonto (nur diese zwei Einträge, ohne -R).
 #   4. K1, K2, K3 auf dem Server erzeugen (ed25519). Die privaten Schlüssel gehen NIE auf die Ausgabe: je eine
 #      base64-Zeile in /root/centric-tor-schluessel/<rolle>.b64 (0600); angezeigt werden Pfad und Fingerabdruck.
-#      Nach dem Eintragen in die Umgebungs-Secrets (H4a): „schluessel-entsorgen“.
+#      Diese Schlüssel sind „vorlaeufig“ (H-2): Bis H6 kann der alte, root-gleiche Zugang sie lesen. Vor H6 nur K1
+#      eintragen (Probelauf H5a); nach H6 k1, k2 und k3 rotieren. Bis dahin lehnen ausliefern und website ab.
 #   5. authorized_keys des Betriebskontos: je Schlüssel eine Zeile command="/opt/centric-tor/tor-ssh <rolle>",restrict
 #      (K1/K2/K3, optional der Entwicklungsrechner, Vorgabe k0 = nur status, E2). Jede Zeile mit ssh-keygen geprüft.
 #      Rolle und Fingerabdruck jeder Zeile stehen in /opt/centric-tor/tor-schluessel (root); das Tor und der Entzug
@@ -385,7 +387,7 @@ schluessel_erzeugen() { # Ablage root 0700; private Schlüssel nur als Datei, ni
     (umask 077 && base64 -w0 <"$ABLAGE/$r" >"$ABLAGE/$r.b64") && rm -f -- "$ABLAGE/$r" || return 1
     ZEILEN+=("$TOR_PRAEFIX$r\",restrict $(cut -d' ' -f1,2 "$ABLAGE/$r.pub") centric-tor-$r")
     fp="$(ssh-keygen -l -E sha256 -f "$ABLAGE/$r.pub" | awk '{ print $2 }')"
-    TORZEILEN+=("$r $fp")
+    TORZEILEN+=("$r $fp vorlaeufig")
     echo "$r: $fp privat (base64, eine Zeile): $ABLAGE/$r.b64"
   done
   if [[ -n "$ENTW_ZEILE" ]]; then
@@ -465,7 +467,7 @@ tor_liste_laden() { # wie zugang_pruefen im Tor: fp → rolle (TOR_ROLLE), je k1
   root_eigen "$TOR/tor-schluessel" f || return 1
   while IFS= read -r z || [[ -n "$z" ]]; do
     [[ -z "$z" || "$z" == \#* ]] && continue
-    [[ "$z" =~ ^(k[0-3])\ (SHA256:[A-Za-z0-9+/]{43})(\ entwicklung)?$ ]] || return 1
+    [[ "$z" =~ ^(k[0-3])\ (SHA256:[A-Za-z0-9+/]{43})(\ entwicklung|\ vorlaeufig)?$ ]] || return 1
     r="${BASH_REMATCH[1]}" fp="${BASH_REMATCH[2]}" art="${BASH_REMATCH[3]# }"
     [[ -z "${TOR_ROLLE[$fp]+x}" ]] || return 1
     TOR_ROLLE[$fp]="$r"
@@ -548,9 +550,10 @@ trocken | ausfuehren)
   if ((AENDERT == 0)); then echo "TROCKENLAUF — nichts verändert."; exit 0; fi
   konfig_zeigen
   echo "Installiert. Journal: $JOURNAL"
-  echo "Weiter (H4a): je Rolle den Inhalt von $ABLAGE/<rolle>.b64 nur über Termius ins Umgebungs-Secret kopieren"
-  echo "  (TOR_K1 → kandidat, TOR_K2 → produktion, TOR_K3 → website), nie über den Entwicklungsrechner; danach"
-  echo "  installieren.sh schluessel-entsorgen. Dann H5a (nur K1), H6 (alte-zugaenge-entziehen), H5b."
+  echo "Weiter (H4a, NUR K1): den Inhalt von $ABLAGE/k1.b64 nur über Termius ins Secret TOR_K1 (Umgebung kandidat)"
+  echo "  kopieren, nie über den Entwicklungsrechner. TOR_K2 und TOR_K3 noch NICHT eintragen: alle Schlüssel sind vorläufig."
+  echo "  Dann H5a, H6 (alte-zugaenge-entziehen), danach schluessel-rotieren für k1, k2, k3, H4a für alle drei,"
+  echo "  schluessel-entsorgen und erst dann H5b."
   ;;
 
 schluessel-entsorgen)
@@ -563,7 +566,11 @@ schluessel-entsorgen)
 schluessel-rotieren)
   journal_lesen
   root_eigen "$TOR/tor.sh" x || mangel "Tor nicht installiert"
-  [[ ! -e "$ABLAGE/$ROLLE.b64" ]] || mangel "$ABLAGE/$ROLLE.b64 besteht noch (erst schluessel-entsorgen)"
+  # Nach H6 ist die Datei eines vorläufigen Schlüssels wertlos und darf ersetzt werden; sonst erst entsorgen.
+  if [[ -e "$ABLAGE/$ROLLE.b64" ]] &&
+    ! { [[ -f "$JOURNAL/h6" ]] && grep -qE "^$ROLLE SHA256:[A-Za-z0-9+/]{43} vorlaeufig$" "$TOR/tor-schluessel" 2>/dev/null; }; then
+    mangel "$ABLAGE/$ROLLE.b64 besteht noch (erst schluessel-entsorgen)"
+  fi
   if ((MAENGEL == 0)); then tor_liste_laden || mangel "$TOR/tor-schluessel fehlt oder ist ungültig"; fi
   ALT=""
   if ((MAENGEL == 0)); then
@@ -586,7 +593,7 @@ schluessel-rotieren)
     exit 0
   fi
   install -d -o "$ROOT_UID" -g "$ROOT_GID" -m 700 "$ABLAGE" || exit 4
-  rm -f -- "$ABLAGE/$ROLLE" "$ABLAGE/$ROLLE.pub"
+  rm -f -- "$ABLAGE/$ROLLE" "$ABLAGE/$ROLLE.pub" "$ABLAGE/$ROLLE.b64"
   ssh-keygen -q -t ed25519 -N '' -C "centric-tor-$ROLLE" -f "$ABLAGE/$ROLLE" </dev/null >/dev/null 2>&1 &&
     (umask 077 && base64 -w0 <"$ABLAGE/$ROLLE" >"$ABLAGE/$ROLLE.b64") && rm -f -- "$ABLAGE/$ROLLE" || exit 4
   neu="$TOR_PRAEFIX$ROLLE\",restrict $(cut -d' ' -f1,2 "$ABLAGE/$ROLLE.pub") centric-tor-$ROLLE"
@@ -598,7 +605,12 @@ schluessel-rotieren)
   fp="$(ssh-keygen -l -E sha256 -f "$ABLAGE/$ROLLE.pub" | awk '{ print $2 }')"
   liste=()
   for z in "${TORZEILEN[@]}"; do [[ "$z" == "$ROLLE ${TOR_HAUPT[$ROLLE]}"* ]] || liste+=("$z"); done
-  liste+=("$ROLLE $fp")
+  if [[ -f "$JOURNAL/h6" ]]; then
+    liste+=("$ROLLE $fp")
+  else
+    liste+=("$ROLLE $fp vorlaeufig")
+    hinweis "vor H6 rotiert: der neue Schlüssel bleibt vorläufig und muss nach H6 erneut rotiert werden"
+  fi
   if ! torliste_schreiben "${liste[@]}"; then
     als_konto sh -c 'cat >"$1"' _ "$AK" <"$JOURNAL/rotation-$ST-$ROLLE-authorized_keys"
     exit 4
@@ -648,7 +660,9 @@ alte-zugaenge-entziehen)
       cat >"$t" && chmod 600 "$t" && mv -f -- "$t" "$f" || { rm -f -- "$t"; exit 1; }' _ "$f" || exit 4
     echo "ENTZOGEN: $ENTFERNEN Zeile(n) in $f (vorher im Journal)"
   done
+  printf '%s\n' "$ST" >"$JOURNAL/h6" || exit 4
   tor_status
+  echo "Danach: schluessel-rotieren --rolle k1, k2 und k3 (je --ausfuehren): die Schlüssel von H4 gelten als kopiert (H-2)."
   echo "Jetzt in der ZWEITEN Sitzung eine neue Anmeldung mit dem Betreiberschlüssel prüfen, erst dann die erste schließen."
   ;;
 

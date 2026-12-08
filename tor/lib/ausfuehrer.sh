@@ -184,19 +184,22 @@ zugang_fp() { # typ blob → SHA256:… (leer, wenn ungültig)
   printf '%s %s\n' "$1" "$2" >"$ARBEIT/zugang.pub" || return 1
   "$SSH_KEYGEN" -l -E sha256 -f "$ARBEIT/zugang.pub" 2>>"$LAUFLOG" | awk 'NR == 1 { print $2 }'
 }
-# tor-schluessel: je Zeile „<rolle> SHA256:<fp> [entwicklung]“. Je k1, k2, k3 genau ein Zugang der Umgebung, k0 höchstens
+# H-2: „vorlaeufig“ = vor dem Entzug der alten Zugänge (H6) erzeugt, also womöglich kopiert. Solange ein solcher Eintrag
+# steht, gilt der Zugang als abweichend (ausliefern und website lehnen ab), bis „schluessel-rotieren“ ihn ersetzt hat.
+# tor-schluessel: je Zeile „<rolle> SHA256:<fp> [entwicklung|vorlaeufig]“. Je k1, k2, k3 genau ein Zugang der Umgebung, k0 höchstens
 # eine Zeile, höchstens ein Entwicklungsrechner und nur mit k0 oder k1. Füllt TOR_ROLLE (fp → rolle) und TOR_HAUPT.
 declare -A TOR_ROLLE=() TOR_HAUPT=()
 tor_liste_laden() {
   local liste="$WURZEL/tor-schluessel" z r fp art entw=0 nullen=0
-  TOR_ROLLE=() TOR_HAUPT=()
+  TOR_ROLLE=() TOR_HAUPT=() TOR_VORLAEUFIG=0
   code_vertraut "$liste" f || return 1
   while IFS= read -r z || [[ -n "$z" ]]; do
     [[ -z "$z" || "$z" == \#* ]] && continue
-    [[ "$z" =~ ^(k[0-3])\ (SHA256:[A-Za-z0-9+/]{43})(\ entwicklung)?$ ]] || return 1
+    [[ "$z" =~ ^(k[0-3])\ (SHA256:[A-Za-z0-9+/]{43})(\ entwicklung|\ vorlaeufig)?$ ]] || return 1
     r="${BASH_REMATCH[1]}" fp="${BASH_REMATCH[2]}" art="${BASH_REMATCH[3]# }"
     [[ -z "${TOR_ROLLE[$fp]+x}" ]] || return 1
     TOR_ROLLE[$fp]="$r"
+    [[ "$art" != vorlaeufig ]] || TOR_VORLAEUFIG=1
     [[ "$r" != k0 ]] || ((++nullen == 1)) || return 1
     if [[ "$art" == entwicklung ]]; then
       [[ "$r" == k0 || "$r" == k1 ]] && ((++entw == 1)) || return 1
@@ -219,6 +222,7 @@ zugang_pruefen() {
     betreiber[$z]=1
   done <"$liste"
   tor_liste_laden || return 1
+  ((TOR_VORLAEUFIG == 0)) || return 1
   IFS=: read -r -a dateien <<<"${KONF[ZUGANG_DATEIEN]}"
   # M-2a: Neben jeder Datei liest OpenSSH in der Vorgabe auch „…2“ (authorized_keys2): Sie wird mitgeprüft.
   for g in "${dateien[@]}"; do dateien+=("${g}2"); done

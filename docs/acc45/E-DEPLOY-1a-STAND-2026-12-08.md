@@ -16,14 +16,18 @@ unabhängiges Review (AP8).
 ## Reihenfolge der Betreiberschritte (ersetzt „H5 vor H6“)
 1. H0 bis H3; H4: `installieren.sh trocken`, dann `ausfuehren` (root, frischer voller Klon des freigegebenen Commits);
    `tor-baum` mit `tor-pruefsumme.yml` vergleichen, Startbild bestätigen, Inventur lesen.
-2. H4a: `/root/centric-tor-schluessel/<rolle>.b64` nur über Termius in die Umgebungs-Secrets, danach
-   `installieren.sh schluessel-entsorgen`.
-3. **H5a:** Probelauf nur mit K1 (`freigabe.yml`). `status` meldet hier erwartungsgemäß `zugang=abweichung`,
-   solange der alte Zugang noch besteht.
+2. **H4a, nur K1:** `/root/centric-tor-schluessel/k1.b64` nur über Termius ins Secret `TOR_K1` (Umgebung `kandidat`).
+   `TOR_K2` und `TOR_K3` noch nicht eintragen. Alle Schlüssel aus H4 sind **vorläufig**: Bis H6 kann der alte,
+   root-gleiche Zugang sie lesen.
+3. **H5a:** Probelauf nur mit K1 (`freigabe.yml`). `status` meldet hier erwartungsgemäß `zugang=abweichung`.
 4. **H6:** `installieren.sh alte-zugaenge-entziehen` (trocken, dann mit `--ausfuehren --zweite-sitzung-offen`);
-   geht erst nach einer erfolgreichen Abnahme über das Tor. Danach `status` mit `zugang=ok`.
-5. **H5b:** erste Auslieferung mit K2 (`ausliefern.yml`).
-6. H7: Negativtests.
+   geht erst nach einer erfolgreichen Abnahme über das Tor.
+5. **Rotation:** `installieren.sh schluessel-rotieren --rolle k1 --ausfuehren`, ebenso `k2` und `k3`. Erst danach meldet
+   `status` `zugang=ok`; vorher lehnen `ausliefern` und `website` ab.
+6. **H4a, alle drei:** die neuen `.b64`-Dateien nur über Termius in die Umgebungs-Secrets (`TOR_K1` ersetzen), danach
+   `installieren.sh schluessel-entsorgen`.
+7. **H5b:** erste Auslieferung mit K2 (`ausliefern.yml`).
+8. H7: Negativtests.
 
 Grund: `ausliefern` lehnt fail-closed ab, solange ein anderer Zugang als `tor-ssh` oder ein Betreiberschlüssel
 besteht. Der alte Zugang wird nie in die Betreiberliste eingetragen.

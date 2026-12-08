@@ -265,7 +265,27 @@ describe.skipIf(!LINUX)("installieren.sh ausfuehren und rueckbau", () => {
       `2026-12-08T10:00:00Z abnahme OK abgenommen commit=${"1".repeat(40)} bild=${STARTBILD}\n`, 0o600);
     const h6 = inst("alte-zugaenge-entziehen", "--ausfuehren", "--zweite-sitzung-offen");
     expect(h6.code, h6.aus).toBe(0);
-    expect(status()).toMatch(muster("ok"));
+    // H-2: Die Schlüssel aus H4 bleiben auch nach H6 abweichend, bis alle drei neu erzeugt sind.
+    expect(status()).toMatch(muster("abweichung"));
+    for (const [rolle, danach] of [["k1", "abweichung"], ["k2", "abweichung"], ["k3", "ok"]]) {
+      const r = inst("schluessel-rotieren", "--rolle", rolle, "--ausfuehren");
+      expect(r.code, r.aus).toBe(0);
+      expect(status()).toMatch(muster(danach));
+    }
+  });
+
+  it("H-2: vor H6 rotierte Schlüssel bleiben vorläufig; ohne H6 wird eine bestehende Schlüsseldatei nicht ersetzt", () => {
+    const r = installieren();
+    expect(r.aus).toContain("NUR K1");
+    const liste = () => lies(path.join(P.tor, "tor-schluessel"));
+    expect(liste().match(/ vorlaeufig$/gm)).toHaveLength(3);
+    expect(inst("schluessel-rotieren", "--rolle", "k2", "--ausfuehren").code).toBe(3);
+    expect(inst("schluessel-entsorgen").code).toBe(0);
+    const n = inst("schluessel-rotieren", "--rolle", "k2", "--ausfuehren");
+    expect(n.code, n.aus).toBe(0);
+    expect(n.aus).toContain("bleibt vorläufig");
+    expect(liste()).toMatch(/^k2 SHA256:\S{43} vorlaeufig$/m);
+    expect(existsSync(path.join(P.journal, "h6"))).toBe(false);
   });
 
   it("--entwicklung-rolle k1 nur ausdrücklich", () => {

@@ -776,6 +776,14 @@ describe.skipIf(!LINUX)("H1: Zugänge — nur tor-ssh mit restrict oder ein Schl
     angriff();
     expect(zugang()).toBe("abweichung");
   });
+  it.each(["k1", "k2", "k3"])("H-2: vorläufiger Schlüssel %s (vor H6 erzeugt) ⇒ abweichung, ausliefern lehnt ab", (rolle) => {
+    const c = commit();
+    const b = abgenommen(c);
+    torListe(...TOR_EINTRAEGE().map((z) => (z.startsWith(rolle) ? `${z} vorlaeufig` : z)));
+    expect(zugang()).toBe("abweichung");
+    expect(liefere(c, b).aus).toContain("ABGELEHNT zugang");
+    nichtGeschaltet();
+  });
   it("H-1: mit einem fremden k2-Zugang liefert das Tor nicht aus; konfig= zeigt jede Änderung der Liste", () => {
     const c = commit();
     const b = abgenommen(c);
