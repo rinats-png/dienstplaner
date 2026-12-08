@@ -1068,7 +1068,7 @@ describe.skipIf(!LINUX)("Scheibe 3, Punkt 4: Eingangsverzeichnis gehört dem Age
 });
 
 describe.skipIf(!LINUX)("Scheibe 3, Punkt 5: Installationsentwurf nur trocken; Rückbau aus dem Journal", () => {
-  const INST = () => path.join(tor, "installieren.sh");
+  const INST = () => path.join(tor, "installieren-variante-b.sh");
   const inst = (...a) => {
     const r = spawnSync("bash", [INST(), ...a], { encoding: "utf8", timeout: 30_000 });
     return { code: r.status, aus: r.stdout + r.stderr };
@@ -1106,7 +1106,7 @@ describe.skipIf(!LINUX)("Scheibe 3, Punkt 5: Installationsentwurf nur trocken; R
   it("trocken mit gültigen Angaben zeigt den vollständigen Plan und ändert nichts (Mutant: Kontoprüfung entfernt)", () => {
     // Ein Konto ohne Rechtegruppen gibt es in der Testumgebung nicht sicher: die Kontoprüfung wird für diesen
     // Plan-Test entfernt; dass sie greift, belegen die Tests oben.
-    mutiere("installieren.sh", "  konten_pruefen; schluessel_pruefen;", "  schluessel_pruefen;");
+    mutiere("installieren-variante-b.sh", "  konten_pruefen; schluessel_pruefen;", "  schluessel_pruefen;");
     const sk = skPub();
     const vorher = execFileSync("find", [t, "-printf", "%p %m %s\n"], { encoding: "utf8" });
     const r = inst("trocken", "--agent", ich, "--betreiber", ich, "--verz", path.join(t, "app"), "--schluessel", sk);
@@ -1119,7 +1119,7 @@ describe.skipIf(!LINUX)("Scheibe 3, Punkt 5: Installationsentwurf nur trocken; R
     expect(inst("rueckbau-trocken").code).toBe(3);
   });
   it("der Entwurf schreibt das Journal vor jeder Änderung und baut bei Fehlern zurück", () => {
-    const text = lies(path.join(QUELLE_TOR, "installieren.sh"));
+    const text = lies(path.join(QUELLE_TOR, "installieren-variante-b.sh"));
     expect(text).toMatch(/rueckbau_jetzt; exit 4/);
     expect(text.indexOf("merke \"$VERZ\"")).toBeLessThan(text.indexOf("chown root:\"$BETREIBER\" \"$VERZ\""));
     expect(text).toContain("visudo -cqf");
@@ -1154,7 +1154,7 @@ describe.skipIf(!LINUX)("Restbefund B: Rückbau und Einrichtung handeln im Heim 
     .filter((z) => /heim\/|\.config\/centric-sicherung|sicherungskonfig\)|"\$k"/.test(z))
     .filter((z) => !/als_betreiber|^\s*(local|heim=)|crontab -u/.test(z)));
   it("jeder Zugriff auf Pfade unter dem Heim läuft über als_betreiber (runuser)", () => {
-    const text = lies(path.join(QUELLE_TOR, "installieren.sh"));
+    const text = lies(path.join(QUELLE_TOR, "installieren-variante-b.sh"));
     expect(text).toMatch(/als_betreiber\(\) \{ runuser -u "\$BETREIBER" --/);
     expect(verstoesse(text)).toEqual([]);
     expect(koerper(text, "rueckbau_jetzt")).toContain("als_betreiber sh -c 'cat >\"$1\"' _ \"$(sicherungskonfig)\"");
@@ -1165,7 +1165,7 @@ describe.skipIf(!LINUX)("Restbefund B: Rückbau und Einrichtung handeln im Heim 
     ["Zurückschreiben der Konfiguration als root", `als_betreiber sh -c 'cat >"$1"' _ "$(sicherungskonfig)"`, `cp -- "$JOURNAL/betreiber-konfig" "$(sicherungskonfig)"`],
     ["Sichern der Konfiguration als root", 'als_betreiber cat -- "$k"', 'cat -- "$k"'],
   ])("Mutant: %s fällt auf", (_n, alt, neu) => {
-    const text = lies(path.join(QUELLE_TOR, "installieren.sh"));
+    const text = lies(path.join(QUELLE_TOR, "installieren-variante-b.sh"));
     expect(text.includes(alt)).toBe(true);
     expect(verstoesse(text.replace(alt, neu)).length).toBeGreaterThan(0);
   });
