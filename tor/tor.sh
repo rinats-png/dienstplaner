@@ -179,6 +179,33 @@ PYTHON="$(realpath -e /usr/bin/python3 2>/dev/null)" || unsicher werkzeug
 WERKZEUGE=("$DOCKER" "$SSH_KEYGEN" "$PYTHON")
 [[ "$MODUS" != ausfuehrer ]] || WERKZEUGE+=("${KONF[GIT]}")
 for _f in "${WERKZEUGE[@]}"; do code_vertraut "$_f" x && vorfahren_vertraut "$_f" "$EIGNER" || unsicher werkzeug; done
+# M-3: Was die Docker-CLI nachlädt, bestimmt nicht das Heim des Betriebskontos. Konfiguration: nur die leere des Tors
+# (Teil des Code-Baums). Plugins: nur aus den Systemverzeichnissen, und jedes davon geprüft wie ein Werkzeug.
+PLUGIN_VERZ="/usr/local/lib/docker/cli-plugins /usr/local/libexec/docker/cli-plugins /usr/lib/docker/cli-plugins /usr/libexec/docker/cli-plugins"
+docker_konfig_leer() {
+  local d="$WURZEL/docker-config" x
+  code_vertraut "$d" d && code_vertraut "$d/config.json" f || return 1
+  [[ "$(cat -- "$d/config.json")" == '{}' ]] || return 1
+  x="$(find "$d" -mindepth 1 ! -path "$d/config.json" -print -quit 2>/dev/null)" || return 1
+  [[ -z "$x" ]]
+}
+plugins_vertraut() {
+  local d p z
+  for d in $PLUGIN_VERZ; do
+    [[ -e "$d" || -L "$d" ]] || continue
+    code_vertraut "$d" d && vorfahren_vertraut "$d" "$EIGNER" || return 1
+    for p in "$d"/* "$d"/.[!.]*; do
+      [[ -e "$p" || -L "$p" ]] || continue
+      # Verweise (üblich bei Plugins) gelten über ihr Ziel samt dessen Vorfahren.
+      z="$(realpath -e -- "$p" 2>/dev/null)" || return 1
+      code_vertraut "$z" x && vorfahren_vertraut "$z" "$EIGNER" || return 1
+    done
+  done
+}
+if [[ "$MODUS" == ausfuehrer ]]; then
+  docker_konfig_leer || unsicher docker-konfig
+  plugins_vertraut || unsicher docker-plugin
+fi
 # Der Schalter samt Hilfsskripten liegt im Baum des Tors (oben rekursiv geprüft).
 [[ "$SCHALTER" == "$WURZEL"/* ]] && code_vertraut "$SCHALTER" x || unsicher werkzeug
 baum_vertraut "${KONF[SICHERUNG_VERZ]}" || unsicher sicherung
@@ -244,6 +271,8 @@ verz_vertraut || unsicher verz
 if [[ "$MODUS" == ausfuehrer ]]; then
   vertraut_datei() { zustand_vertraut "$1" f; }
   export HOME="${KONF[HEIM]}"
+  # buildx braucht einen beschreibbaren Ort für seinen Zustand; er liegt im Zustand des Tors (0700).
+  export DOCKER_CONFIG="$WURZEL/docker-config" BUILDX_CONFIG="$ZUSTAND/buildx" BUILDX_BUILDER=default
   # shellcheck source=tor/lib/ausfuehrer.sh
   source "$WURZEL/lib/ausfuehrer.sh" || unsicher wurzel
 else
@@ -256,10 +285,12 @@ PROTOKOLL="$ZUSTAND/protokoll.log"
 [[ ! -L "$PROTOKOLL" ]] && : >>"$PROTOKOLL" 2>/dev/null || { PROTOKOLL=""; unsicher protokoll; }
 [[ "$MODUS" != ausfuehrer ]] || zustand_vertraut "$PROTOKOLL" f || { PROTOKOLL=""; unsicher protokoll; }
 mkdir -p -m 700 "$ZUSTAND/logs" "$ZUSTAND/kandidaten" "$ZUSTAND/quellen" "$ZUSTAND/schalter" 2>/dev/null || unsicher zustand
+[[ "$MODUS" != ausfuehrer ]] || mkdir -p -m 700 "$ZUSTAND/buildx" 2>/dev/null || unsicher zustand
 for _f in logs kandidaten quellen schalter; do
   vertraut "$ZUSTAND/$_f" d || unsicher zustand
   [[ "$MODUS" != ausfuehrer ]] || zustand_vertraut "$ZUSTAND/$_f" d || unsicher zustand
 done
+[[ "$MODUS" != ausfuehrer ]] || zustand_vertraut "$ZUSTAND/buildx" d || unsicher zustand
 unset _f
 exec 9>>"$ZUSTAND/.sperre" || unsicher sperre
 flock -n 9 || ablehnen sperre
@@ -421,6 +452,8 @@ schalter() { # commit quelle bild [rueckweg]
     CENTRIC_VERZ="${KONF[VERZ]}" CENTRIC_COMPOSE="$WURZEL/compose.yml" CENTRIC_BILD_ID="$3"
     CENTRIC_QUELLARCHIV="$ZUSTAND/quellen/$2.tar" CENTRIC_SICHERUNG_VERZ="${KONF[SICHERUNG_VERZ]}"
     CENTRIC_SICHERUNG_KONFIG="${KONF[SICHERUNG_KONFIG]}" CENTRIC_FREIGABEN="${KONF[FREIGABEN]}")
+  # M-3: Der Schalter (docker compose) benutzt dieselbe Docker-Konfiguration wie das Tor, nie die aus dem Heim.
+  [[ "$MODUS" != ausfuehrer ]] || umg+=(DOCKER_CONFIG="$DOCKER_CONFIG" BUILDX_CONFIG="$BUILDX_CONFIG" BUILDX_BUILDER="$BUILDX_BUILDER")
   # Nur wenn root ausführt (geparkter Modus): Sicherung als Betriebskonto.
   [[ "$MODUS" == ausfuehrer ]] || umg+=(CENTRIC_SICHERUNG_BENUTZER="${KONF[SICHERUNG_BENUTZER]}")
   if [[ "${4:-}" == rueckweg ]]; then

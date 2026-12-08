@@ -43,6 +43,7 @@ const bash = (x) => x.replaceAll("@{", "${").replace("@STUB@", stub);
 const DOCKER = String.raw`#!/bin/bash
 z="@STUB@"
 printf '%s\n' "docker $*" >>"$z/aufrufe.log"
+printf '%s|%s|%s\n' "@{DOCKER_CONFIG-}" "@{BUILDX_CONFIG-}" "@{BUILDX_BUILDER-}" >>"$z/docker-umgebung.log"
 f() { [[ -f "$z/$1" ]]; }
 case "$1" in
   build)
@@ -170,13 +171,17 @@ beforeEach(() => {
   t = mkdtempSync(path.join(tmpdir(), "edeploy1a-"));
   tor = path.join(t, "tor"); zustand = path.join(t, "zustand"); stub = path.join(t, "stub"); ursprung = path.join(t, "ursprung");
   cpSync(QUELLE_TOR, tor, { recursive: true });
-  for (const d of [tor, path.join(tor, "lib"), path.join(tor, "pruefung")]) chmodSync(d, 0o755);
+  for (const d of [tor, path.join(tor, "lib"), path.join(tor, "pruefung"), path.join(tor, "docker-config")]) chmodSync(d, 0o755);
+  chmodSync(path.join(tor, "docker-config/config.json"), 0o644);
   rmSync(path.join(tor, "tor.conf.beispiel")); rmSync(path.join(tor, "sudoers.beispiel")); rmSync(path.join(tor, "tor-ausfuehrer.conf.beispiel"));
   mkdirSync(zustand, { mode: 0o700 }); mkdirSync(stub); mkdirSync(path.join(t, "heim"), { mode: 0o700 });
   schreibe(path.join(stub, "docker"), bash(DOCKER), 0o755);
   schreibe(path.join(stub, "df"), bash(DF), 0o755);
   schreibe(path.join(tor, "schalter/vps-deploy.sh"), bash(SCHALTER), 0o755);
   mutiere("tor.sh", "CODE_UID=0\n", `CODE_UID=${UID}\n`);
+  // Plugin-Verzeichnisse des Testrechners gehören root; geprüft wird an einem eigenen.
+  mkdirSync(path.join(t, "plugins")); chmodSync(path.join(t, "plugins"), 0o755);
+  mutiere("tor.sh", /^PLUGIN_VERZ="[^"]*"$/m.exec(lies(path.join(tor, "tor.sh")))[0], `PLUGIN_VERZ="${path.join(t, "plugins")}"`);
   mutiere("tor.sh", "QUELLE_RE='^https://github\\.com/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+\\.git$'", "QUELLE_RE='^file:///[A-Za-z0-9._/-]+$'");
   mutiere("lib/ausfuehrer.sh", "MIN_FREI_BYTES=$((5 * 1024 * 1024 * 1024))\n", "MIN_FREI_BYTES=0\n");
   mutiere("lib/ausfuehrer.sh", "MIN_FREI_PROZENT=20\n", "MIN_FREI_PROZENT=0\n");
@@ -459,6 +464,88 @@ describe.skipIf(!LINUX)("M2: Platte kann nicht gefüllt werden", () => {
       expect(aufrufe()).not.toContain(`docker rmi ${b}`);
     }
     expect(tars()).toEqual([...a.slice(1).map(({ c }) => c), ...cs.slice(1)].map((c) => quelleVon(c) + ".tar").sort());
+  });
+});
+
+describe.skipIf(!LINUX)("M-3: Docker lädt nichts aus dem Heim des Betriebskontos", () => {
+  const soll = () => `${path.join(tor, "docker-config")}|${path.join(zustand, "buildx")}|default`;
+  const plugin = () => path.join(t, "plugins/docker-compose");
+  it("jeder docker-Aufruf und der Schalter bekommen die Konfiguration des Tors", () => {
+    schreibe(path.join(t, "heim/.docker/config.json"), '{"credsStore":"boese"}\n');
+    ausgeliefert();
+    const gesehen = new Set(lies(path.join(stub, "docker-umgebung.log")).trim().split("\n"));
+    expect([...gesehen]).toEqual([soll()]);
+    expect(schalterAufrufe()).toContain(`ENV DOCKER_CONFIG=${path.join(tor, "docker-config")}\n`);
+    expect(schalterAufrufe()).toContain(`ENV BUILDX_CONFIG=${path.join(zustand, "buildx")}\n`);
+    expect(statSync(path.join(zustand, "buildx")).mode & 0o777).toBe(0o700);
+  });
+  it.each([
+    ["Konfiguration mit Helfer", () => schreibe(path.join(tor, "docker-config/config.json"), '{"credsStore":"x"}\n'), "docker-konfig"],
+    ["eigenes Plugin in der Konfiguration", () => schreibe(path.join(tor, "docker-config/cli-plugins/docker-buildx"), "x\n", 0o755), "docker-konfig"],
+    ["Konfiguration für die Gruppe schreibbar", () => chmodSync(path.join(tor, "docker-config"), 0o775), "wurzel"],
+    ["Konfiguration fehlt", () => rmSync(path.join(tor, "docker-config"), { recursive: true }), "docker-konfig"],
+    ["Plugin für andere schreibbar", () => schreibe(plugin(), "x\n", 0o777), "docker-plugin"],
+    ["Plugin-Verzeichnis für andere schreibbar", () => chmodSync(path.join(t, "plugins"), 0o777), "docker-plugin"],
+    ["Plugin nicht ausführbar", () => schreibe(plugin(), "x\n", 0o644), "docker-plugin"],
+    ["Plugin als Verweis ins Offene", () => { schreibe(path.join(t, "offen/p"), "x\n", 0o777); symlinkSync(path.join(t, "offen/p"), plugin()); }, "docker-plugin"],
+    ["Plugin als Verweis ins Leere", () => symlinkSync(path.join(t, "fehlt"), plugin()), "docker-plugin"],
+  ])("fail-closed: %s", (_n, vorher, grund) => {
+    vorher();
+    expect(status()).toBe(`TOR status FEHLER ${grund}\n`);
+    expect(aufrufe()).toBe("");
+  });
+  it("ordentliches Plugin und Verweis darauf sind zulässig", () => {
+    schreibe(path.join(t, "plugins/docker-buildx"), "x\n", 0o755);
+    schreibe(path.join(t, "ziel/compose"), "x\n", 0o755);
+    chmodSync(path.join(t, "ziel"), 0o755);
+    symlinkSync(path.join(t, "ziel/compose"), plugin());
+    expect(status()).toMatch(/^TOR status OK /);
+  });
+  it("im Betrieb werden alle Plugin-Verzeichnisse des Systems geprüft", () => {
+    const zeile = /^PLUGIN_VERZ="([^"]*)"$/m.exec(lies(path.join(QUELLE_TOR, "tor.sh")))[1].split(" ");
+    expect(zeile).toEqual(["/usr/local/lib/docker/cli-plugins", "/usr/local/libexec/docker/cli-plugins", "/usr/lib/docker/cli-plugins", "/usr/libexec/docker/cli-plugins"]);
+  });
+});
+
+describe.skipIf(!LINUX)("M-3: Inventur (nur lesend) nennt, was außerhalb von Baum-Hash und Zugangsprüfung liegt", () => {
+  const baue = () => {
+    const w = path.join(t, "wurzel");
+    schreibe(path.join(w, "etc/passwd"), "root:x:0:0::/root:/bin/bash\nadmin:x:1000:1000::/home/admin:/bin/bash\nzwei:x:0:0::/home/zwei:/bin/sh\ndritt:x:1002:27::/home/dritt:/bin/sh\n");
+    schreibe(path.join(w, "etc/group"), "root:x:0:\nsudo:x:27:admin\ndocker:x:999:admin,dritt\n");
+    for (const f of [".bashrc", ".profile", ".bash_logout", ".ssh/rc", ".ssh/authorized_keys2", ".docker/cli-plugins/docker-compose", ".config/systemd/user/x.service"]) {
+      schreibe(path.join(w, "home/admin", f), "GEHEIMINHALT\n");
+    }
+    schreibe(path.join(w, "etc/ssh/sshd_config.d/x.conf"), "# AuthorizedKeysCommand nein\nAuthorizedKeysCommand /usr/local/bin/k\nTrustedUserCAKeys /etc/ssh/ca\n");
+    schreibe(path.join(w, "etc/sudoers.d/x"), "GEHEIMINHALT\n");
+    schreibe(path.join(w, "etc/cron.d/x"), "GEHEIMINHALT\n");
+    return w;
+  };
+  const inventur = (...a) => spawnSync("bash", [path.join(tor, "lib/inventur.sh"), ...a], { encoding: "utf8", timeout: 30_000 });
+  it("Konten, Anmeldedateien, sshd-Anweisungen, sudo und Cron; Dateiinhalte nie", () => {
+    const w = baue();
+    const vorher = execFileSync("find", [w, "-printf", "%p %m %s\n"], { encoding: "utf8" });
+    const r = inventur("--wurzel", w);
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    for (const s of ["uid0 zwei", "gruppe sudo admin", "gruppe sudo dritt", "gruppe docker admin", "gruppe docker dritt",
+      "/home/admin/.bashrc", "/home/admin/.profile", "/home/admin/.bash_logout", "/home/admin/.ssh/rc", "/home/admin/.ssh/authorized_keys2",
+      "/home/admin/.docker/cli-plugins/docker-compose", "/home/admin/.config/systemd/user/x.service",
+      "AuthorizedKeysCommand /usr/local/bin/k", "TrustedUserCAKeys /etc/ssh/ca", "/etc/sudoers.d/x", "/etc/cron.d/x"]) {
+      expect(r.stdout, s).toContain(s);
+    }
+    expect(r.stdout).not.toContain("GEHEIMINHALT");
+    expect(r.stdout).not.toContain("# AuthorizedKeysCommand nein");
+    expect(execFileSync("find", [w, "-printf", "%p %m %s\n"], { encoding: "utf8" })).toBe(vorher);
+  });
+  it("Unlesbares macht die Inventur unvollständig (Rückgabe 3); falscher Aufruf 2", () => {
+    if (UID === 0) return;
+    const w = baue();
+    chmodSync(path.join(w, "home/admin/.docker"), 0o000);
+    const r = inventur("--wurzel", w);
+    chmodSync(path.join(w, "home/admin/.docker"), 0o755);
+    expect(r.status).toBe(3);
+    expect(r.stdout).toContain("UNVOLLSTAENDIG");
+    expect(inventur("--wurzel").status).toBe(2);
+    expect(inventur("x").status).toBe(2);
   });
 });
 

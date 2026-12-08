@@ -156,7 +156,7 @@ beforeEach(() => {
   t = mkdtempSync(path.join(tmpdir(), "edeploy1-"));
   tor = path.join(t, "tor"); eingang = path.join(t, "eingang"); zustand = path.join(t, "zustand"); stub = path.join(t, "stub");
   cpSync(QUELLE_TOR, tor, { recursive: true });
-  for (const d of [tor, path.join(tor, "lib"), path.join(tor, "pruefung")]) chmodSync(d, 0o755);
+  for (const d of [tor, path.join(tor, "lib"), path.join(tor, "pruefung"), path.join(tor, "docker-config")]) chmodSync(d, 0o755);
   chmodSync(path.join(tor, "tor.sh"), 0o755);
   rmSync(path.join(tor, "tor.conf.beispiel")); rmSync(path.join(tor, "sudoers.beispiel"));
   mkdirSync(eingang, { mode: 0o700 });
