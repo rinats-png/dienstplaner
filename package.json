@@ -193,7 +193,7 @@
     "pruefung:schichtfolge-live": "vitest run pruefungen/ki-schichtfolge-live.test.js --testTimeout=60000",
     "pruefung:browser-abnahme-kern": "vitest run pruefungen/browser-abnahme-kern.test.js",
     "abnahme:browser-v4": "node pruefungen/browser/v4-abnahme.mjs",
-    "pruefung:person-eintritt": "vitest run pruefungen/person-eintritt.test.js pruefungen/person-eintritt-stempel.test.js pruefungen/bestand-personalnummer.test.js pruefungen/speicher-personalnummer.test.js --testTimeout=60000",
+    "pruefung:person-eintritt": "vitest run pruefungen/person-eintritt.test.js pruefungen/person-eintritt-stempel.test.js pruefungen/bestand-personalnummer.test.js pruefungen/speicher-personalnummer.test.js pruefungen/anw-desktop-befunde.test.js --testTimeout=60000",
     "pruefung:branchschutz": "vitest run pruefungen/branchschutz.test.js --testTimeout=400000",
     "pruefung:darstellung": "vitest run pruefungen/darstellung-wp35.test.js",
     "pruefung:darstellung-browser": "node pruefungen/browser/darstellung-wp35.mjs",
