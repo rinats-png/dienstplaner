@@ -152,7 +152,7 @@ beforeEach(() => {
   verz = path.join(t, "app"); stub = path.join(t, "stub"); heim = path.join(t, "heim");
   schreibe(path.join(verz, "compose.yml"), "services: {}\n");
   schreibe(path.join(verz, "compose.override.yml"), `services:\n  centric-dp-web:\n    image: ${ALT}\n`);
-  schreibe(path.join(verz, ".env"), "CENTRIC_PFEFFER=GEHEIMWERT-pfeffer\nCENTRIC_VERTRAUTE_PROXYS=10.0.0.2\n", 0o600);
+  schreibe(path.join(verz, ".env"), "CENTRIC_PFEFFER=GEHEIMWERT-nur-zum-pruefen\nCENTRIC_VERTRAUTE_PROXYS=10.0.0.2\n", 0o600);
   schreibe(path.join(verz, "FREIGEGEBENE-IMAGES.md"), sperrliste());
   schreibe(path.join(verz, "data/centric/a.json"), "{}");
   schreibe(path.join(verz, "zustand/epoche.json"), "1");
