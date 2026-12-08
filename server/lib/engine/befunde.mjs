@@ -7,8 +7,9 @@
    ========================================================================== */
 import { addDays, aufgabeGedeckt, aufgabeSchwere, ersatzruhetage, fenster, uhrversatz, alterAm, pauseGenuegt, pausenAnwesenheit, pausenLuecke, brutto, tagesgrenzeVerletzt, bruttoAm, pausePflicht, HOECHST_TAG, dow, freieSonntage, FREIE_SONNTAGE_MIN, vorsorgeFaellig, stundengrenzeAusRegeln, dauer, montag, schutzEinsatz, regelMaengel, ruhezeitLage, ruhezeitAusgenommen, RUHEZEIT_GESETZ } from "../regelwerk.mjs";
 import { kannMerkmal } from "../paketliste.mjs";
-import { geteiltInaktivZusammenfassung } from "../modul-geteilterdienst.mjs";
-import { addMonate } from "../regelbaukasten.mjs";
+import { geteiltInaktivZusammenfassung, geteiltSpanneBefund } from "../modul-geteilterdienst.mjs";
+import { regelwertAnwenden } from "../branchenmodule.mjs";
+import { addMonate, pruefeRegel } from "../regelbaukasten.mjs";
 import { n1 } from "./textformat.mjs";
 import { jugendfreizeitAn, JUGEND_FREIZEIT_STUNDEN } from "../jarbschg13.mjs";
 import { fKurz } from "./textformat.mjs";
@@ -352,6 +353,25 @@ export function pruefen(m, von, bis) {
       const gi = geteiltInaktivZusammenfassung(m, p, von, bis, (x, t) => personTag(m, x, t).dienstId || null);
       if (gi) push({ art: "geteilt", schwere: "info", datum: gi.erster, ref: `${p.id}|geteilt`, personId: p.id,
         titel: `Geteilter Dienst ohne wirkendes Modul — ${p.nachname}`, text: gi.text });
+      /* Höchstspanne geteilter Dienste (W251): derselbe Befund wie bei der Einteilung, Hinweis, nie Sperre; nur bei wirkendem
+         Modul. Überschreitungen je Tag, „nicht geprüft“ einmal je Person und Zeitraum. */
+      let spanneOffen = false;
+      for (let d = von; d <= bis; d = addDays(d, 1)) {
+        const tz = eingefrorenerTag(m, p, d) !== undefined ? istTag(m, p, d) : null;
+        let da = null;
+        if (tz) da = tz.da && !tz.da.ungeplant ? tz.da : null;
+        else {
+          const t = personTag(m, p, d);
+          if (!t.abwesenheit && t.dienstId) da = m.dienstarten.find((x) => x.id === t.dienstId);
+        }
+        const roh = da && geteiltSpanneBefund(m, da, d, { auswerten: pruefeRegel });
+        if (!roh || (roh.offen && spanneOffen)) continue;
+        if (roh.offen) spanneOffen = true;
+        const b = regelwertAnwenden(m, roh, d);
+        push({ art: "geteilt", schwere: b.stufe === "achtung" ? "warn" : "info", datum: d, ref: `${p.id}|spanne`, personId: p.id,
+          titel: `Höchstspanne ${roh.offen ? "nicht geprüft" : "überschritten"} — ${p.nachname}`, text: `${da.name}: ${b.text}`,
+          quelle: roh.offen ? null : roh.quelle, ebene: "betrieb" });
+      }
     }
     /* --- Besondere Personengruppen ---
 
