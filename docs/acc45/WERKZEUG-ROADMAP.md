@@ -429,6 +429,10 @@ Tokenoptimierung nachrangig. Vorhandene Playwright-/Vitest-Infrastruktur bleibt 
 | Perplexity (`perplexityai/modelcontextprotocol`) | optional | nur bei konkreter Lücke gegenüber Websuche und Firecrawl; keine API-Kosten ohne Freigabe. |
 | Composio (`ComposioHQ/composio`) | spätere Unternehmensorganisation | vorerst nicht installieren; dann getrennt von der Entwicklung, minimale Rechte. |
 
+## Explorative Anwenderabnahme (Betreiber 08.12.2026)
+- `pierridotite/mobile-agent-testers` statisch geprüft (Commit `305b6f0451c635e3b4dbe044df8557576e9b668a`, MIT): **nicht übernommen** — auf öffentliches Repository und GitHub Actions ausgelegt, Standardauftrag widerspricht der Anwendersimulation, nur Touch-Geräte, Abhängigkeiten ungepinnt. Übernommen werden Ideen: eigene Sitzung je Tester ohne Quellzugriff, nummerierte Screenshots, strukturierte Befunde, Reproduktions- und Vergleichsauftrag.
+- Durchführung mit Playwright (feste Version) und nativen Claude-Code-Sitzungen, isoliert und nur mit synthetischen Daten; Start erst nach Klärung der Anbindung an die Testisolation (ANW-1).
+
 ## Strikte Projekttrennung (verbindlich)
 
 CENTRIC bleibt technisch und organisatorisch eigenständig. Die Ausschlussregel für selbst entwickelte Skills, Agenten, Frameworks und
