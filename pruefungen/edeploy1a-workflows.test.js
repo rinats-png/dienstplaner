@@ -105,11 +105,12 @@ describe.skipIf(!LINUX)("ci-status.sh (N-3): Pflicht-Checks des Commits über di
   const C = "0123456789abcdef0123456789abcdef01234567";
   const PFLICHT = KONFIG_STANDARD.pflichtChecks;
   let stub;
-  const laeufe = (zeilen) => {
+  const laeufe = (zeilen, suites = ["77"]) => {
     stub = path.join(t, "stub");
     mkdirSync(stub, { recursive: true });
-    writeFileSync(path.join(t, "antwort"), zeilen.map((z) => z.join("\t")).join("\n") + (zeilen.length ? "\n" : ""));
-    writeFileSync(path.join(stub, "gh"), `#!/bin/bash\nprintf '%s\\n' "$*" >>"${t}/gh.log"\n[[ -f "${t}/gh_fehler" ]] && exit 1\ncat "${t}/antwort"\n`);
+    writeFileSync(path.join(t, "antwort"), zeilen.map((z) => (z.length < 5 ? [...z, "77"] : z).join("\t")).join("\n") + (zeilen.length ? "\n" : ""));
+    writeFileSync(path.join(t, "suites"), suites.map((x) => x + "\n").join(""));
+    writeFileSync(path.join(stub, "gh"), `#!/bin/bash\nprintf '%s\\n' "$*" >>"${t}/gh.log"\n[[ -f "${t}/gh_fehler" ]] && exit 1\nif [[ "$*" == *actions/runs* ]]; then cat "${t}/suites"; else cat "${t}/antwort"; fi\n`);
     chmodSync(path.join(stub, "gh"), 0o755);
   };
   const ci = (...a) => lauf("bash", [path.join(REPO, "tor/werkzeug/ci-status.sh"), ...a], { env: { PATH: `${stub}:/usr/bin:/bin` } });
@@ -139,6 +140,16 @@ describe.skipIf(!LINUX)("ci-status.sh (N-3): Pflicht-Checks des Commits über di
     expect(r.code).toBe(1);
     expect(r.aus.trim()).toMatch(muster);
   });
+  it("N-6: Läufe, die nicht aus dem push auf main stammen, liefern keinen fehlenden Check nach", () => {
+    laeufe(gruen().map((z) => (z[0] === "bild-scan" ? [...z, "88"] : z)));
+    expect(ci("o/r", C)).toMatchObject({ code: 1, aus: "CI fehlt bild-scan\n" });
+    expect(lies(path.join(t, "gh.log"))).toContain(`repos/o/r/actions/runs?head_sha=${C}&event=push&branch=main`);
+    laeufe(gruen(), []);
+    expect(ci("o/r", C).code).toBe(1);
+    // Ein roter Lauf aus einem anderen Ereignis verdeckt sich dadurch nicht.
+    laeufe([...gruen(), ["muster", "15368", "completed", "failure", "88"]]);
+    expect(ci("o/r", C)).toMatchObject({ code: 1, aus: "CI nicht-gruen muster\n" });
+  });
   it("API nicht lesbar oder Aufruf ungültig ⇒ 2", () => {
     laeufe(gruen());
     writeFileSync(path.join(t, "gh_fehler"), "");
@@ -166,6 +177,10 @@ const schritt = (datei, job, name) => laden(datei).jobs[job].steps.find((s) => s
 const verbindung = (text) => text.slice(text.indexOf("# --- Verbindung"), text.indexOf("# --- Ablauf ---"));
 
 describe("Workflows des Tors: Form", () => {
+  it("N-6: die Jobs mit ci-status.sh dürfen die Läufe lesen", () => {
+    for (const n of ["freigabe.yml", "ausliefern.yml"]) expect(laden(n).jobs.pruefen.permissions).toEqual({ contents: "read", checks: "read", actions: "read" });
+  });
+
   it.each(TOR_WF)("%s: nur von Hand, nur main, keine Schreibrechte, Eingaben nie als Ausdruck in Skripten", (n) => {
     const w = laden(n);
     expect(Object.keys(w.on)).toEqual(["workflow_dispatch"]);
@@ -291,6 +306,7 @@ exit "$(cat "${t}/ssh.code" 2>/dev/null || echo 0)"
     writeFileSync(path.join(stub, "gh"), `#!/bin/bash
 printf '%s\\n' "$*" >>"${t}/gh.log"
 [[ -f "${t}/gh_fehler" ]] && exit 1
+if [[ "$*" == *event=push* ]]; then echo 77; exit 0; fi
 cat "${t}/gh.antwort" 2>/dev/null
 `);
     for (const f of ["ssh", "gh"]) chmodSync(path.join(stub, f), 0o755);
@@ -455,7 +471,7 @@ case "$b" in kandidat\\ *) echo "TOR kandidat OK gebaut commit=${C} quelle=${S} 
     const m = git("rev-parse", "HEAD");
     git("update-ref", "refs/remotes/origin/main", m);
     const run = schritt("ausliefern.yml", "pruefen", "Eingaben, Linie von main, CI-Status").run;
-    writeFileSync(path.join(t, "gh.antwort"), KONFIG_STANDARD.pflichtChecks.map((n) => `${n}\t15368\tcompleted\tsuccess\n`).join(""));
+    writeFileSync(path.join(t, "gh.antwort"), KONFIG_STANDARD.pflichtChecks.map((n) => `${n}\t15368\tcompleted\tsuccess\t77\n`).join(""));
     const lauf2 = (commit) => {
       const r = spawnSync("bash", ["-c", run], { cwd: repo, encoding: "utf8", timeout: 30_000,
         env: { PATH: `${stub}:/usr/bin:/bin`, GITHUB_STEP_SUMMARY: summary, COMMIT: commit, BILD: B, RUECKWEG: "gesperrt", REPO: "o/r" } });
