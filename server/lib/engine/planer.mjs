@@ -88,7 +88,7 @@ import { anheftungenLesen, anheftungSperrt } from "./anheften.mjs";
 import { lueckenUrsache, budgetNeu } from "./luckenursache.mjs";
 import { neuesVorgabenBudget, vorgabenPlanFortschreiben } from "../vorgabenwirkung.mjs";
 import { VORGABEN_WIRKUNG_GRENZE } from "../vorgaben.mjs";
-import { besetzung, personTag, stundenkonto } from "./plan.mjs";
+import { besetzung, personTag, kontoPrognose } from "./plan.mjs";
 import { ersatzVorschlaege, hindernisBefunde, nachtJahr, stufeRang, verdraengt, folgeVorwaerts, planbefundeNeu, planbefundAufwandHoechst, PLANBEFUND_GRENZE } from "./einsatz.mjs";
 import { verteilungAufwand, verteilungVorbereiten, verteilungBewerten, nachtZaehlen, nachtAm } from "./verteilung.mjs";
 
@@ -284,7 +284,7 @@ export function planeVorschlag(m, ym, opt = {}) {
   /* Ein Budget der Vorgaben für den ganzen Aufruf (wie planeMonat), Automatik. */
   const ctx = { konten: new Map(), einspruenge: {}, nachtAnzahl: new Map(), vorgabenBudget: neuesVorgabenBudget(vorgabenAufwand, { aggregate: o.aggregate === true }), vorgabenAutomatisch: true };
   const jahr = y;
-  for (const p of m.personen) { ctx.konten.set(p.id, stundenkonto(m, p, ym)); ctx.nachtAnzahl.set(p.id, nachtJahr(m, p, jahr).anzahl); }
+  for (const p of m.personen) { ctx.konten.set(p.id, kontoPrognose(m, p, ym)); ctx.nachtAnzahl.set(p.id, nachtJahr(m, p, jahr).anzahl); }
   for (const e of m.einspruenge || []) ctx.einspruenge[e.personId] = (ctx.einspruenge[e.personId] || 0) + 1;
   const werte = [...ctx.konten.values()].filter((k) => k !== null).sort((a, b) => a - b);
   ctx.median = werte.length ? werte[Math.floor(werte.length / 2)] : 0;

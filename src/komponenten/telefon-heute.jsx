@@ -39,6 +39,10 @@ export function heldOrt(m, p, d, da, jetzt = new Date()) {
   return [e ? e.name : null, da.ort || null, zeit].filter(Boolean).join(" · ");
 }
 
+/** Abgezogene Pause der Dienstart, sonst leer — erklärt den Unterschied zwischen Uhrzeiten und Stunden. */
+export const pauseText = (da) => (da.pause > 0 ? `${da.pause} min Pause` : "");
+export const dauerText = (da) => [`${n1(dauer(da))} h`, pauseText(da)].filter(Boolean).join(" · ");
+
 /** Nächster eigener, veröffentlichter Dienst nach heute (bis 14 Tage), für die dunkle Karte ohne Dienst heute (Referenz 43).
  *  Entwurfstage zählen nicht (personTag liefert dort quelle „entwurf“ ohne Dienst), wie in der Wochenleiste. */
 export function naechsterDienst(m, p, d0, tage = 14) {
@@ -86,17 +90,21 @@ function Ring({ anteil, oben, unten }) {
     </div>);
 }
 
-/** Stunden im Monat und Tauschbörse. */
-export function TelefonKacheln({ m, p, d0, setTab }) {
+/** Stunden im Monat (führt zum Stundenkonto) sowie eigene offene Anträge und Tauschbörse. */
+export function TelefonKacheln({ m, p, d0, setTab, zeigeKonto = () => setTab("anliegen") }) {
   const ym = d0.slice(0, 7);
   const ist = istStunden(m, p, ym), soll = sollStunden(m, p, ym);
   const mitIst = !ist.nichtVerfuegbar && soll > 0;
   const tausch = (m.anfragen || []).filter((a) => a.typ === "tausch" && a.status === "offen" && !a.partnerId && a.personId !== p.id).length;
+  /* Einsatzanfragen sind Angebote der Planung, keine eigenen Anträge (sie stehen unter „Das wartet auf dich“). */
+  const eigene = (m.anfragen || []).filter((a) => a.personId === p.id && a.status === "offen" && a.typ !== "einsatz").length;
+  const eigenText = eigene === 1 ? "1 eigener Antrag offen" : `${eigene} eigene Anträge offen`;
+  const tauschText = tausch === 1 ? "1 Kollegin oder Kollege sucht Tausch" : `${tausch} suchen Tausch`;
   return (
     <div className="th-paar">
       {/* WCAG 2.5.3: Name aus dem sichtbaren Inhalt („151,5 von 160 Stunden im Monat“) statt eines aria-labels in anderer
           Reihenfolge (axe label-content-name-mismatch). Nur der Kreis selbst ist Schmuck. */}
-      <button type="button" className="th-k mitte" onClick={() => setTab("plan")}>
+      <button type="button" className="th-k mitte" onClick={zeigeKonto}>
         {mitIst
           ? <Ring anteil={ist.gesamt / soll} oben={n1(ist.gesamt)} unten={`von ${n1(soll)}`} />
           : <b style={{ fontSize: 22 }}>{n1(soll)}</b>}
@@ -104,7 +112,8 @@ export function TelefonKacheln({ m, p, d0, setTab }) {
       </button>
       <button type="button" className="th-k" onClick={() => setTab("anliegen")}>
         <span className="th-chip" aria-hidden="true"><Icon n="tausch" size={18} /></span>
-        <b>{tausch === 0 ? "Keine offenen Anfragen" : tausch === 1 ? "1 Kollegin oder Kollege sucht Tausch" : `${tausch} suchen Tausch`}</b>
+        <b>{eigene ? eigenText : tausch ? tauschText : "Keine offenen Anfragen"}</b>
+        {eigene > 0 && tausch > 0 && <small>{tauschText}</small>}
         <small>Anliegen öffnen</small>
       </button>
     </div>);

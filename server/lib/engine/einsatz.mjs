@@ -22,7 +22,7 @@ import { ersatzruheBefunde, sonntagsfreiBefund, sonntagsArbeit, istNachtdienst }
 import { istVerfuegbar, zeitraumJahr } from "../istdaten.mjs";
 import { vorgabenBefunde, neuesVorgabenBudget, vorgabenUeberGrenze } from "../vorgabenwirkung.mjs";
 import { sperrtBefund as sperrtArt } from "../bestaetigungen.mjs";
-import { memo, besetzung, personTag, abwesenheitAm, abwArt, stundenkonto, istStunden, nachweisStand, qualGueltig } from "./plan.mjs";
+import { memo, besetzung, personTag, abwesenheitAm, abwArt, kontoPrognose, istStunden, nachweisStand, qualGueltig } from "./plan.mjs";
 import { heute } from "./zeit.mjs";
 import { n1, DOW } from "./textformat.mjs";
 import { anheftungenLesen, anheftungSperrt } from "./anheften.mjs";
@@ -376,7 +376,7 @@ export function ersatzVorschlaege(m, d, dienstId, ctx, opt) {
   let median, nachtMittel;
   if (ctx) { median = ctx.median; nachtMittel = ctx.nachtMittel; }
   else {
-    const konten = m.personen.filter((x) => imDienst(x, d)).map((x) => stundenkonto(m, x, ym))
+    const konten = m.personen.filter((x) => imDienst(x, d)).map((x) => kontoPrognose(m, x, ym))
       .filter((k) => k !== null).sort((a, b2) => a - b2);
     median = konten.length ? konten[Math.floor(konten.length / 2)] : 0;
     const naechteJe = m.personen.filter((x) => imDienst(x, d)).map((x) => nachtJahr(m, x, jahr).anzahl)
@@ -402,7 +402,7 @@ export function ersatzVorschlaege(m, d, dienstId, ctx, opt) {
        vorgeschlagen — wie in offene-schichten, planhilfen, Mehrfachplanung. Damit setzen planeMonat, Planer und Verbessern ihn nicht;
        von Hand eintragen bleibt möglich. Ohne Angabe (Altbestand) gilt wie überall: im Schichtdienst. */
     if (p.imSchichtdienst === false) g.push("nicht im Schichtdienst");
-    const kto = ctx ? (ctx.konten.has(p.id) ? ctx.konten.get(p.id) : 0) : stundenkonto(m, p, ym);
+    const kto = ctx ? (ctx.konten.has(p.id) ? ctx.konten.get(p.id) : 0) : kontoPrognose(m, p, ym);
     const eigene = ctx ? (ctx.einspruenge[p.id] || 0) : (einspruengeJe[p.id] || 0);
     const passendeQuals = fehlendeQuals.filter((q) => qualGueltig(m, p, q));
     const gruende = [];

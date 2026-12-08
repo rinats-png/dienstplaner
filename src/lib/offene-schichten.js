@@ -2,7 +2,7 @@
 import { imDienst } from "../../server/lib/fachpruefung.mjs";
 import { addDays, between } from "../regelwerk.js";
 import { heute } from "./datum.js";
-import { personTag, stundenkonto, hindernisBefunde, auslastung, wunschAm, rangGruende } from "./fachlogik.js";
+import { personTag, kontoPrognose, hindernisBefunde, auslastung, wunschAm, rangGruende } from "./fachlogik.js";
 
 
 /* ==========================================================================
@@ -99,9 +99,9 @@ export function bewerbungenGeordnet(m, a) {
 export function bewerbungsPunkte(m, p, a) {
   const ym = a.datum.slice(0, 7);
   let punkte = 0;
-  const konto = stundenkonto(m, p, ym);
+  const konto = kontoPrognose(m, p, ym);
   const alle = m.personen.filter((x) => imDienst(x, a.datum) && x.imSchichtdienst !== false);
-  const konten = alle.map((x) => stundenkonto(m, x, ym)).filter((k) => k !== null);
+  const konten = alle.map((x) => kontoPrognose(m, x, ym)).filter((k) => k !== null);
   const mittel = konten.reduce((s, k) => s + k, 0) / (konten.length || 1);
   /* Wer unter dem Mittel liegt, hat Vorrang — das gleicht die Konten aus.
      Ohne Ist-Daten (Rollenschutz) zählt das Konto nicht. */

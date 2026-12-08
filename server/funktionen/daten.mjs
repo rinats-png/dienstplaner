@@ -29,7 +29,7 @@ import { groesseVermerken, bestandGroesseFuer, bestandGroesse, UEBER_GRENZE_TEXT
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { bestandFuerRolle, bestandFuerAntwort, zusammenfuehren, schreibumfang, absageText, rolleVergebbar, sitzungsRolleBekannt,
   wirksameRolle, SCHREIBEN_NEIN, SCHREIBEN_VOLL, eigenerMandant, darf, fachpruefungOffen, sammelAnzahlSetzen, einwilligungsAenderungen, freigabeRuecknahmen, abschlussRecht, freigabeBerechtigte,
-  entwurfsmodellVerwerfen, darfPlanFreigeben, jugendschutzProtokollZeilen, jugendschutzVerwerfen, vertretungArtProtokollZeilen, vertretungArtVerwerfen, anonymWertFehler, ANONYM_UNGUELTIG_CODE } from "../lib/rechte.mjs";
+  entwurfsmodellVerwerfen, darfPlanFreigeben, jugendschutzProtokollZeilen, jugendschutzVerwerfen, kontobeginnProtokollZeilen, vertretungArtProtokollZeilen, vertretungArtVerwerfen, anonymWertFehler, ANONYM_UNGUELTIG_CODE } from "../lib/rechte.mjs";
 import { schutzKonfliktMitteilungen, schutzEntferntAnzahl } from "../lib/bestaetigungen.mjs";
 import { fachpruefungUebermittlungAsync, sperreAntwort, strukturAenderung, strukturBremse, letzteLaufzeit,
   wiederherstellungsPruefung, wiederherstellungsBerichtZeile, WIEDERHERSTELLEN_GRENZEN } from "../lib/schutzdurchsetzung.mjs";
@@ -148,6 +148,7 @@ import { schichtzuordnungProtokollZeilen, modellKuerzungFehlerBestand, wiederher
   wiederherstellungBetriebsfolge, modelleMitDienstartBetrieb }
   from "../lib/schichtzuordnung.mjs";
 import { kiSteuerungProtokollZeilen, kiSteuerungVerwerfen, betriebsratKontenZeilen, kiBrPauseAktiv } from "../lib/ki-steuerung.mjs";
+import { kontobeginnVerwerfen } from "../lib/stundenkonto-beginn.mjs";
 import { VORLAGEN, vorlageBestand, demoGestaltPruefen, demoOhneVertrag, codeBindung, betriebFuerNeuenCode,
   betriebslisteAendernPruefen } from "../lib/erstbefuellung.mjs";
 import { datenrettungGueltig, datenrettungVerbrauchen, betriebAusSicherung } from "../lib/sicherungen.mjs";
@@ -1216,7 +1217,7 @@ async function behandeln(req, context, ctx) {
          Inhalt mit — jeder Betrieb beginnt ohne (G1/G2/G6, WP-19.0 Nachtrag). */
       /* N-08 b (W209, G2): auch jugendschutz (mit Herkunft) bringt ein neuer Betrieb nicht mit. */
       const angeglichen0 = bestandOhneModuleinstellungen(personenAngleichen(roh));
-      if (angeglichen0 && Array.isArray(angeglichen0.mandanten)) angeglichen0.mandanten = angeglichen0.mandanten.map((x) => vertretungArtVerwerfen(jugendschutzVerwerfen(x)));   // W214: ebenso die Art der Vertretung
+      if (angeglichen0 && Array.isArray(angeglichen0.mandanten)) angeglichen0.mandanten = angeglichen0.mandanten.map((x) => kontobeginnVerwerfen(vertretungArtVerwerfen(jugendschutzVerwerfen(x))));   // W214: ebenso die Art der Vertretung; ANW-T01-1 F6: ebenso der Kontobeginn
       /* Auch die Intelligence-Steuerung (WP-I16) bringt kein Inhalt mit, ebenso wenig das Entwurfsmodell
          (Marke einstellungen.entwurfsmodell und Serverfelder; P18, Review M-1). */
       const angeglichen = angeglichen0 && Array.isArray(angeglichen0.mandanten)
@@ -2954,6 +2955,8 @@ async function behandeln(req, context, ctx) {
         for (const z of jugendschutzProtokollZeilen(jetzt ? jetzt.bestand : null, zuSchreiben)) await protokoll("schreiben", ks, "jugendschutz", z, wer);
         /* W214 (N-09): Änderung der Art der Vertretung — nur die Art, wer steht im Kopf; erst nach dem erfolgreichen Schreiben. */
         for (const z of vertretungArtProtokollZeilen(jetzt ? jetzt.bestand : null, zuSchreiben)) await protokoll("schreiben", ks, "vertretung-art", z, wer);
+        /* ANW-T01-1 (Review F5): Kontobeginn alt → neu; erst nach dem erfolgreichen Schreiben. */
+        for (const z of kontobeginnProtokollZeilen(jetzt ? jetzt.bestand : null, zuSchreiben)) await protokoll("schreiben", ks, "kontobeginn", z, wer);
         /* W250: je geänderter Person alter und neuer Austritt; der handelnde Zugang steht im Kopf. */
         for (const z of austrittProtokollZeilen(jetzt ? jetzt.bestand : null, zuSchreiben))
           await protokoll("schreiben", ks, "austritt", z.zusatz, { ...wer, mandantId: z.mandantId });
@@ -6195,6 +6198,9 @@ async function behandeln(req, context, ctx) {
         /* W214 (N-09): ebenso die Art der Vertretung. */
         for (const z of vertretungArtProtokollZeilen(jetztGelesen.bestand, w.bestand))
           await protokoll("schreiben", kW, "vertretung-art", `wiederhergestellt aus ${marke}: ${z}`.slice(0, 400), wer);
+        /* ANW-T01-1: ebenso der Kontobeginn. */
+        for (const z of kontobeginnProtokollZeilen(jetztGelesen.bestand, w.bestand))
+          await protokoll("schreiben", kW, "kontobeginn", `wiederhergestellt aus ${marke}: ${z}`.slice(0, 400), wer);
         /* WP-48: Die Notfallwiederherstellung wird nie wegen der Größe abgelehnt; die Leitung bekommt einen Hinweis. */
         const grW = bestandGroesse(Buffer.byteLength(JSON.stringify(w.bestand), "utf8"));
         if (grW) groesseVermerken(s.bestand, Buffer.byteLength(JSON.stringify(w.bestand), "utf8"));

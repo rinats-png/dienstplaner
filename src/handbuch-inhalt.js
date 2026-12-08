@@ -243,6 +243,7 @@ export const HANDBUCH = [
           "Planung → Monatsplan → Freigeben.",
           "Ab dann löst jede Änderung eine Mitteilung an die Betroffenen aus.",
           "Der Planstandvergleich zeigt, was sich seit der Freigabe geändert hat.",
+          "Plan als Datei für Excel: „Plan als CSV“ im Monatsplan (Organisationsleitung). Für das Schwarze Brett: „Aushang“.",
         ],
         pruefen: "Unter dem Titel des Monatsplans steht „Freigegeben\" mit Datum und Name.",
         merke: "Vor der Freigabe ist alles Entwurf und niemand wird benachrichtigt. Danach zählt jede Änderung in die Planungssicherheit.",

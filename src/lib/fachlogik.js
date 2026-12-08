@@ -42,8 +42,8 @@ import { stempelVorgang, MARKIERUNG_TEXT } from "../stempelvorgang.js";
 import { csvText, csvFeld } from "../csvfeld.js";
 
 /* WP-I12: Die Planrechnung steht im Rechenkern (server/lib/engine/); hier nur Weiterleitung und der Merkmalshaken. */
-export { ABW, ABW_NEUTRAL, abwArt, _c, cache, memo, absIdx, aktive, aktiveImZeitraum, abwesenheitAm, postenBesatzung, personTag, besetzung, sollStunden, istStunden, nachtTageImJahr, stundenkonto, istDauer, ungeplantAm, istTag, nachweisStand, qualGueltig } from "../../server/lib/engine/plan.mjs";
-import { abwArt, memo, absIdx, aktive, aktiveImZeitraum, personTag, besetzung, sollStunden, istStunden, stundenkonto, istTag, nachweisStand, qualGueltig } from "../../server/lib/engine/plan.mjs";
+export { ABW, ABW_NEUTRAL, abwArt, _c, cache, memo, absIdx, aktive, aktiveImZeitraum, abwesenheitAm, postenBesatzung, personTag, besetzung, sollStunden, istStunden, nachtTageImJahr, stundenkonto, kontoPrognose, kontoZeitraum, istZeitraum, istDauer, ungeplantAm, istTag, nachweisStand, qualGueltig } from "../../server/lib/engine/plan.mjs";
+import { abwArt, memo, absIdx, aktive, aktiveImZeitraum, personTag, besetzung, sollStunden, istStunden, stundenkonto, kontoPrognose, istTag, nachweisStand, qualGueltig } from "../../server/lib/engine/plan.mjs";
 export { EINSCHRAENKUNG_BEWERTUNG, fachkraftLage, pruefen } from "../../server/lib/engine/befunde.mjs";
 import { pruefen } from "../../server/lib/engine/befunde.mjs";
 export { verteilung, planKennzahlen } from "../../server/lib/engine/kennzahlen.mjs";
@@ -1629,7 +1629,7 @@ export function planeMonat(m, ym, grenzen = {}) {
   const ctx = { konten: new Map(), einspruenge: {}, nachtAnzahl: new Map(), vorgabenBudget: neuesVorgabenBudget(undefined, { aggregate: grenzen.aggregate === true }), vorgabenAutomatisch: true };
   const jahr = Number(ym.slice(0, 4));
   for (const p of m.personen) {
-    ctx.konten.set(p.id, stundenkonto(m, p, ym));
+    ctx.konten.set(p.id, kontoPrognose(m, p, ym));
     ctx.nachtAnzahl.set(p.id, nachtJahr(m, p, jahr).anzahl);
   }
   for (const e of m.einspruenge || []) ctx.einspruenge[e.personId] = (ctx.einspruenge[e.personId] || 0) + 1;
@@ -4001,11 +4001,11 @@ export function rangGruende(m, x, datum, dienstId) {
   const g = [];
   const p = x.person;
   const ym = datum.slice(0, 7);
-  const kto = stundenkonto(m, p, ym);
+  const kto = kontoPrognose(m, p, ym);
   const au = auslastung(m, p, ym);
   const alle = m.personen.filter((q) => imDienst(q, datum) && q.imSchichtdienst !== false);
   /* Ohne Ist-Daten (Rollenschutz) keine Aussage über Konto und Auslastung. */
-  const mitKonto = alle.map((q) => stundenkonto(m, q, ym)).filter((k) => k !== null);
+  const mitKonto = alle.map((q) => kontoPrognose(m, q, ym)).filter((k) => k !== null);
   const schnittKto = mitKonto.reduce((a, k) => a + k, 0) / (mitKonto.length || 1);
 
   if (p.springer) g.push({ art: "plus", text: "Springerpool — für genau solche Fälle vorgesehen" });

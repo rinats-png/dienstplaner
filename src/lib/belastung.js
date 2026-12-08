@@ -4,7 +4,7 @@ import { imDienst } from "../../server/lib/fachpruefung.mjs";
 import { addDays, dow, between } from "../regelwerk.js";
 import { heute } from "./datum.js";
 import { n1, n1Ist } from "./format.js";
-import { abwesenheitAm, personTag, stundenkonto } from "./fachlogik.js";
+import { abwesenheitAm, personTag, kontoPrognose } from "./fachlogik.js";
 
 
 /* ==========================================================================
@@ -104,7 +104,7 @@ export function ermuedung(m, personId, tage) {
   const weAnteil = weGesamt ? we / weGesamt : 0;
 
   /* Stundenkonto über der Grenze */
-  const konto = stundenkonto(m, p, bis.slice(0, 7));
+  const konto = kontoPrognose(m, p, bis.slice(0, 7));
   const grenze = m.einstellungen.ausgleichsgrenze || 40;
   /* Ohne Ist-Daten bleibt das Konto unberücksichtigt — und das wird gesagt. */
   const ueber = konto === null ? 0 : Math.max(0, konto) / grenze;
