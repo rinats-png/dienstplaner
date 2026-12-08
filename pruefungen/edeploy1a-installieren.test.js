@@ -387,6 +387,22 @@ describe.skipIf(!LINUX)("installieren.sh ausfuehren und rueckbau", () => {
       for (const k of ["k1", "k2", "k3"]) expect(ak()).toContain(`tor-ssh ${k}",restrict`);
       expect(readdirSync(P.journal).some((n) => n.startsWith("entzug-"))).toBe(true);
     });
+    it.each([
+      ["Betreiberschlüssel entfernt", (f) => `grep -vF -- '${blob("betreiber")}' '${f}' >'${f}.x'; cat '${f}.x' >'${f}'; rm '${f}.x'`],
+      ["Zeile ergänzt", (f) => `echo '# später' >>'${f}'`],
+      ["Zweitdatei angelegt", (f) => `echo '# neu' >'${f}2'`],
+    ])("N-3: zwischen Prüfung und Schreiben verändert (%s) ⇒ nichts geschrieben, Rückgabe 4", (_n, befehl) => {
+      installieren();
+      abnahmeVermerken();
+      const f = path.join(P.heim, ".ssh/authorized_keys");
+      // Die Inventur läuft zwischen Prüfung und Schreiben: hier handelt der „alte Zugang“.
+      writeFileSync(path.join(P.tor, "lib/inventur.sh"), `#!/bin/bash\n${befehl(f)}\nexit 0\n`);
+      const r = inst("alte-zugaenge-entziehen", "--ausfuehren", "--zweite-sitzung-offen");
+      expect(r.code, r.aus).toBe(4);
+      expect(r.aus).toContain("seit der Prüfung verändert");
+      expect(ak()).toContain("alter-deploy");
+      expect(existsSync(path.join(P.journal, "h6"))).toBe(false);
+    });
     it("H-1: fremde Zeilen mit dem Zwangsbefehl des Tors werden entzogen, auch aus authorized_keys2", () => {
       installieren();
       abnahmeVermerken();

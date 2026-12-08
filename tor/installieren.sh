@@ -633,9 +633,11 @@ alte-zugaenge-entziehen)
   # Ersatz bestanden (H5a): seit der Installation hat das Tor mindestens einmal erfolgreich abgenommen.
   als_konto grep -q ' abnahme OK abgenommen ' "$ZUSTAND/protokoll.log" 2>/dev/null ||
     mangel "noch keine erfolgreiche Abnahme über das Tor (H5a zuerst)"
+  declare -A GEPRUEFT=() # Prüfsumme je beurteilter Datei: nur genau dieser Stand darf umgeschrieben werden (N-3)
   for f in "$AK" "${AK}2"; do
     als_konto test -e "$f" || { [[ "$f" == "$AK" ]] && mangel "$AK fehlt"; continue; }
     inhalt="$(als_konto cat -- "$f")" || { mangel "$f nicht lesbar"; continue; }
+    GEPRUEFT[$f]="$(printf '%s' "$inhalt" | sha256sum | cut -d' ' -f1)"
     echo "--- $f ---"
     zugaenge_beurteilen "$inhalt" "$([[ "$f" != "$AK" ]] || echo tor)"
     if [[ "$f" == "$AK" ]]; then
@@ -651,9 +653,22 @@ alte-zugaenge-entziehen)
   [[ ! -f "$TOR/lib/inventur.sh" ]] || inventur "$TOR/lib/inventur.sh"
   ((MAENGEL == 0)) || { echo "ABBRUCH: $MAENGEL Prüfung(en) nicht bestanden — nichts verändert"; exit 3; }
   if ((AUSFUEHREN == 0)); then echo "TROCKENLAUF — nichts verändert."; exit 0; fi
+  # Bis hierher kann der alte Zugang die Dateien noch ändern: Weicht eine vom beurteilten Stand ab, wird NICHTS
+  # geschrieben (sonst könnte der Betreiberschlüssel entfallen).
+  unveraendert() {
+    local jetzt
+    if ! als_konto test -e "$1"; then [[ -z "${GEPRUEFT[$1]+x}" ]]; return; fi
+    jetzt="$(als_konto cat -- "$1")" || return 1
+    [[ "${GEPRUEFT[$1]-}" == "$(printf '%s' "$jetzt" | sha256sum | cut -d' ' -f1)" ]]
+  }
+  for f in "$AK" "${AK}2"; do
+    unveraendert "$f" || { echo "ABBRUCH: $f wurde seit der Prüfung verändert — nichts geschrieben, erneut prüfen"; exit 4; }
+  done
   for f in "$AK" "${AK}2"; do
     als_konto test -e "$f" || continue
     inhalt="$(als_konto cat -- "$f")" || exit 4
+    [[ "${GEPRUEFT[$f]-}" == "$(printf '%s' "$inhalt" | sha256sum | cut -d' ' -f1)" ]] ||
+      { echo "ABBRUCH: $f wurde während des Entzugs verändert — diese Datei bleibt"; exit 4; }
     zugaenge_beurteilen "$inhalt" "$([[ "$f" != "$AK" ]] || echo tor)" >/dev/null
     ((ENTFERNEN > 0)) || continue
     printf '%s\n' "$inhalt" >"$JOURNAL/entzug-$ST-$(basename -- "$f")" || exit 4
