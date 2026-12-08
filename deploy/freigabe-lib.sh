@@ -221,7 +221,8 @@ bild_id() {
 # Compose-Aufruf von docs/acc45/ABLAUF-E8-DEPLOY.md — compose.override.yml, falls vorhanden.
 # Vorher fehlte die Override-Datei: ein dort gesetzter Bildverweis oder Mount blieb unsichtbar.
 compose_dateien() {
-  printf '%s\n' "$CENTRIC_VERZ/compose.yml"
+  # E-DEPLOY-1: Das Tor übergibt seine eigene Compose-Datei (U6); ohne Angabe wie bisher.
+  printf '%s\n' "${CENTRIC_COMPOSE:-$CENTRIC_VERZ/compose.yml}"
   if [[ -f "$CENTRIC_VERZ/compose.override.yml" ]]; then printf '%s\n' "$CENTRIC_VERZ/compose.override.yml"; fi
 }
 
