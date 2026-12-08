@@ -15,6 +15,7 @@
 #    installieren.sh schluessel-entsorgen                       (H4a erledigt: private Schlüssel vom Server)
 #    installieren.sh schluessel-rotieren --rolle k1|k2|k3 [--ausfuehren]
 #    installieren.sh alte-zugaenge-entziehen [--ausfuehren --zweite-sitzung-offen]   (H6)
+#    installieren.sh root-anmeldung-binden [--ausfuehren --root-abgewiesen]           (M-2b, nach PermitRootLogin no)
 #    installieren.sh rueckbau-trocken | rueckbau
 #
 #  Was „ausfuehren“ tut (vorher alles geprüft, vor jeder Änderung ins Journal /var/lib/centric-tor-rueckbau):
@@ -35,7 +36,10 @@
 #   6. Selbstprüfung: tor.sh status als Betriebskonto muss OK melden und denselben tor-baum zeigen; sonst Rückbau.
 #  Das Betriebsverzeichnis, die .env, Cron und sshd werden NICHT verändert; Abweichungen sind Mängel.
 #  Die Schlüssel von root bleiben unberührt: H6 verlangt, dass dort nur Betreiberschlüssel stehen. Ohne Lesezugriff
-#  des Betriebskontos (M-2b offen) meldet status zugang=abweichung und ausliefern lehnt ab (fail-closed).
+#  des Betriebskontos meldet status zugang=abweichung und ausliefern lehnt ab (fail-closed). M-2b ohne Lockerung von
+#  /root: Der Betreiber sperrt die root-Anmeldung über SSH selbst (PermitRootLogin no); „root-anmeldung-binden“ prüft
+#  das als root (sshd -T, Dateien, Startoptionen) und schreibt in tor.conf ZUGANG_DATEIEN ohne root und SSHD_STAND
+#  (lib/sshd-stand.sh). Das Tor verlangt dann statt der Schlüssel von root, dass sich an sshd nichts geändert hat.
 #
 #  Fail-closed: jede Unklarheit ⇒ Mangel ⇒ keine Änderung. Ein Schritt scheitert ⇒ sofort Rückbau.
 #  Rückgabe: 0 gut · 2 Aufruf · 3 Prüfung nicht bestanden · 4 Ausführung gescheitert, Rückbau erfolgt
@@ -64,6 +68,7 @@ ROOT_GID=0
 DOCKER_GRUPPE=docker
 ROOT_SCHLUESSEL=/root/.ssh/authorized_keys
 SSHD_ETC=/etc/ssh
+ETC=/etc
 PLUGIN_VERZ="/usr/local/lib/docker/cli-plugins /usr/local/libexec/docker/cli-plugins /usr/lib/docker/cli-plugins /usr/libexec/docker/cli-plugins"
 # --- Ende der festen Orte ---------------------------------------------------------------------------------------------
 NULL40=0000000000000000000000000000000000000000
@@ -83,7 +88,7 @@ hinweis() { echo "HINWEIS: $*"; }
 # --- Aufruf: jede Angabe höchstens einmal (außer --betreiber-schluessel), jeder Wert geprüft ---------------------------
 MODUS="${1:-}"
 shift || true
-COMMIT="" KONTO="" STARTBILD="" ENTW="" ENTW_ROLLE="" ROLLE="" AUSFUEHREN=0 ZWEITE=0
+COMMIT="" KONTO="" STARTBILD="" ENTW="" ENTW_ROLLE="" ROLLE="" AUSFUEHREN=0 ZWEITE=0 ROOT_ABGEWIESEN=0
 BETREIBER_PUB=()
 declare -A GESEHEN=()
 while (($#)); do
@@ -93,6 +98,7 @@ while (($#)); do
   case "$o" in
     --ausfuehren) AUSFUEHREN=1; shift; continue ;;
     --zweite-sitzung-offen) ZWEITE=1; shift; continue ;;
+    --root-abgewiesen) ROOT_ABGEWIESEN=1; shift; continue ;;
     --commit | --konto | --startbild | --entwicklung | --entwicklung-rolle | --rolle | --betreiber-schluessel)
       (($# >= 2)) || aufruf "Wert fehlt: $o" ;;
     *) aufruf "unbekannte Angabe: $o" ;;
@@ -124,11 +130,15 @@ case "$MODUS" in
   alte-zugaenge-entziehen)
     erlaubt --ausfuehren --zweite-sitzung-offen
     ((AUSFUEHREN == ZWEITE)) || aufruf "--ausfuehren nur zusammen mit --zweite-sitzung-offen (Termius, zweite Sitzung als Rückweg)" ;;
+  root-anmeldung-binden)
+    erlaubt --ausfuehren --root-abgewiesen
+    ((AUSFUEHREN == ROOT_ABGEWIESEN)) ||
+      aufruf "--ausfuehren nur zusammen mit --root-abgewiesen (eine neue Anmeldung als root mit dem Betreiberschlüssel wurde abgewiesen)" ;;
   schluessel-entsorgen | rueckbau-trocken | rueckbau) erlaubt ;;
-  *) aufruf "Modus: trocken|ausfuehren|schluessel-entsorgen|schluessel-rotieren|alte-zugaenge-entziehen|rueckbau-trocken|rueckbau" ;;
+  *) aufruf "Modus: trocken|ausfuehren|schluessel-entsorgen|schluessel-rotieren|alte-zugaenge-entziehen|root-anmeldung-binden|rueckbau-trocken|rueckbau" ;;
 esac
 AENDERT=0
-case "$MODUS" in ausfuehren | rueckbau | schluessel-entsorgen) AENDERT=1 ;; schluessel-rotieren | alte-zugaenge-entziehen) AENDERT=$AUSFUEHREN ;; esac
+case "$MODUS" in ausfuehren | rueckbau | schluessel-entsorgen) AENDERT=1 ;; schluessel-rotieren | alte-zugaenge-entziehen | root-anmeldung-binden) AENDERT=$AUSFUEHREN ;; esac
 ((AENDERT == 0 || EUID == ROOT_UID)) || aufruf "nur als root"
 
 # --- Hilfen ---------------------------------------------------------------------------------------------------------
@@ -317,7 +327,7 @@ vorhanden_fp() { # fingerabdruck inhalt: steht ein Schlüssel ohne Optionen mit 
 }
 root_zugang_pruefen() {
   als_konto test -r "$ROOT_SCHLUESSEL" ||
-    hinweis "$KONTO kann $ROOT_SCHLUESSEL nicht lesen: status meldet zugang=abweichung, ausliefern lehnt ab, bis M-2b entschieden ist"
+    hinweis "$KONTO kann $ROOT_SCHLUESSEL nicht lesen: status meldet zugang=abweichung, ausliefern lehnt ab, bis root-anmeldung-binden (M-2b) gelaufen ist"
 }
 inventur() {
   local rc=0
@@ -589,6 +599,48 @@ sshd_dateien_pruefen() {
   done
 }
 
+# M-2b: Die Anmeldung als root (jede uid 0) über SSH ist gesperrt. Mit „no“ gilt das für jedes Verfahren; anders als
+# prohibit-password auch für Schlüssel. Ohne Match (sshd_dateien_pruefen) gilt der Wert für jede Verbindung.
+root_sperre_pruefen() {
+  local cfg
+  cfg="$(sshd -T -C "user=root,host=localhost,addr=127.0.0.1" 2>/dev/null)" && [[ -n "$cfg" ]] ||
+    { mangel "wirksame sshd-Konfiguration für root nicht ermittelbar (sshd -T, als root)"; return; }
+  [[ "$(grep -E '^permitrootlogin ' <<<"$cfg")" == "permitrootlogin no" ]] ||
+    mangel "sshd: PermitRootLogin ist nicht no (Anmeldung als root bleibt möglich)"
+}
+# Startoptionen (sshd -o …) überstimmen die Dateien, und sshd -T sieht sie nicht: keine Optionen in /etc/default/ssh,
+# keine eigenen Units oder Drop-ins unter /etc/systemd/system (einzig der übliche Alias sshd.service der Distribution).
+dienst_pruefen() {
+  local f z s
+  f="$ETC/default/ssh"
+  if [[ -e "$f" || -L "$f" ]]; then
+    if root_eigen "$f" f && vorfahren_ok "$f" && [[ -r "$f" ]]; then
+      while IFS= read -r z || [[ -n "$z" ]]; do
+        [[ "$z" =~ ^[[:space:]]*(#.*)?$ || "$z" =~ ^SSHD_OPTS=(\"\"|\'\')?$ ]] || mangel "sshd: Startoption in $f ($z)"
+      done <"$f"
+    else
+      mangel "sshd: $f ist unsicher oder nicht lesbar"
+    fi
+  fi
+  for s in ssh.service sshd.service ssh@.service ssh.socket; do
+    f="$ETC/systemd/system/$s"
+    if [[ "$s" == sshd.service && -L "$f" ]]; then
+      case "$(readlink -- "$f")" in /lib/systemd/system/ssh.service | /usr/lib/systemd/system/ssh.service) ;;
+        *) mangel "sshd: $f verweist nicht auf die Unit der Distribution" ;; esac
+    elif [[ -e "$f" || -L "$f" ]]; then
+      mangel "sshd: eigene Unit $f (Startoptionen nicht beurteilt)"
+    fi
+    f="$f.d"
+    [[ ! -e "$f" && ! -L "$f" ]] || [[ -d "$f" && ! -L "$f" && -z "$(find "$f" -mindepth 1 -print -quit 2>/dev/null)" ]] ||
+      mangel "sshd: Drop-in unter $f (Startoptionen nicht beurteilt)"
+  done
+}
+sshd_stand() { # als Betriebskonto, genau wie das Tor; Ausgabe: 64 Hex
+  local v
+  v="$(als_konto /bin/bash -p "$TOR/lib/sshd-stand.sh" 2>/dev/null)" && [[ "$v" =~ ^[0-9a-f]{64}$ ]] || return 1
+  printf '%s' "$v"
+}
+
 # ======================================================================================================================
 case "$MODUS" in
 trocken | ausfuehren)
@@ -764,6 +816,44 @@ alte-zugaenge-entziehen)
   echo "Danach: schluessel-rotieren --rolle k1, k2 und k3 (je --ausfuehren): die Schlüssel von H4 gelten als kopiert (H-2)."
   echo "Die selbst getippte Gegenprobe zu tor-baum jetzt wiederholen (M-1)."
   echo "Jetzt in der ZWEITEN Sitzung eine neue Anmeldung mit dem Betreiberschlüssel prüfen, erst dann die erste schließen."
+  ;;
+
+root-anmeldung-binden)
+  journal_lesen
+  ((MAENGEL > 0)) || quelle_aus_journal
+  ((MAENGEL == 0)) || { echo "ABBRUCH — nichts verändert"; exit 3; }
+  root_eigen "$TOR/tor.sh" x && root_eigen "$TOR/tor.conf" f && root_eigen "$TOR/lib/sshd-stand.sh" f || mangel "Tor nicht (vollständig) installiert"
+  STAND_VORHER="$(sshd_stand)" || mangel "$KONTO kann die Orte der sshd-Konfiguration nicht erfassen (lib/sshd-stand.sh)"
+  sshd_pruefen "$KONTO"
+  sshd_pruefen root
+  sshd_dateien_pruefen
+  root_sperre_pruefen
+  dienst_pruefen
+  # Was geprüft wurde, wird festgehalten: Ändert sich während der Prüfung etwas, gilt nichts davon.
+  [[ "$(sshd_stand)" == "${STAND_VORHER:-}" ]] || mangel "die sshd-Konfiguration hat sich während der Prüfung verändert"
+  ((MAENGEL == 0)) || { echo "ABBRUCH: $MAENGEL Prüfung(en) nicht bestanden — nichts verändert"; exit 3; }
+  if ((AUSFUEHREN == 0)); then
+    printf 'PLAN: %s\n' "tor.conf ins Journal" "ZUGANG_DATEIEN=$AK (ohne root), SSHD_STAND=$STAND_VORHER" "Selbstprüfung tor.sh status"
+    echo "TROCKENLAUF — nichts verändert. Vor --ausfuehren in einer NEUEN Sitzung als root (ssh root@<server>) mit dem Betreiberschlüssel"
+    echo "  versuchen: Sie muss abgewiesen werden (Beleg, dass der laufende sshd die Sperre anwendet)."
+    exit 0
+  fi
+  cp -p -- "$TOR/tor.conf" "$JOURNAL/tor.conf.vor-bindung-$ST" || exit 4
+  neu="$(mktemp "$TOR/.tor.conf.XXXXXX")" || exit 4
+  { grep -vE '^(ZUGANG_DATEIEN|SSHD_STAND)=' "$TOR/tor.conf"; printf 'ZUGANG_DATEIEN=%s\nSSHD_STAND=%s\n' "$AK" "$STAND_VORHER"; } >"$neu" &&
+    chown "$ROOT_UID:$ROOT_GID" "$neu" && chmod 644 "$neu" && mv -f -- "$neu" "$TOR/tor.conf" || { rm -f -- "$neu"; exit 4; }
+  s="$(tor_status)"
+  echo "$s"
+  if [[ ! "$s" =~ ^TOR\ status\ OK\  ]]; then
+    cp -p -- "$JOURNAL/tor.conf.vor-bindung-$ST" "$TOR/tor.conf"
+    echo "GESCHEITERT: tor.sh status meldet nicht OK — tor.conf zurückgesetzt"
+    exit 4
+  fi
+  konfig_zeigen
+  echo "--- festgehaltener sshd-Stand (zum Nachvollziehen; ändert sich etwas daran, lehnt das Tor ab) ---"
+  als_konto /bin/bash -p "$TOR/lib/sshd-stand.sh" --liste
+  echo "Gebunden. Jede Änderung an sshd (auch ein Paket-Update, das sshd_config ersetzt) ergibt zugang=abweichung:"
+  echo "  dann prüfen und diesen Schritt erneut ausführen. Rücknahme: tor.conf aus $JOURNAL/tor.conf.vor-bindung-$ST."
   ;;
 
 rueckbau-trocken | rueckbau)

@@ -838,6 +838,94 @@ describe.skipIf(!LINUX)("H1: Zugänge — nur tor-ssh mit restrict oder ein Schl
   });
 });
 
+// M-2b: Bindung an die gesperrte root-Anmeldung. /root bleibt 0700; das Tor liest die Schlüssel von root nicht und
+// verlangt stattdessen, dass die Orte der sshd-Konfiguration unverändert sind (lib/sshd-stand.sh, SSHD_STAND).
+describe.skipIf(!LINUX)("M-2b: Bindung an PermitRootLogin no statt Lesen der Schlüssel von root", () => {
+  const zugang = () => /zugang=([a-z]+)/.exec(status())?.[1];
+  const etc = () => path.join(t, "etc");
+  const warten = () => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 30); // gröber als ein Zeitstempel-Takt
+  const stand = () => execFileSync("bash", [path.join(tor, "lib/sshd-stand.sh")], { encoding: "utf8", env: {} }).trim();
+  const binden = () => { const s = stand(); expect(s).toMatch(/^[0-9a-f]{64}$/); konfig({ ZUGANG_DATEIEN: zugangAdmin(), SSHD_STAND: s }); };
+  beforeEach(() => {
+    mutiere("lib/sshd-stand.sh", "\nETC=/etc\n", `\nETC=${etc()}\n`);
+    schreibe(path.join(etc(), "ssh/sshd_config"), `Include ${etc()}/ssh/sshd_config.d/*.conf\nPermitRootLogin no\n`);
+    // Wie 50-cloud-init.conf bei Ubuntu: nur für root lesbar. Erfasst wird nur stat, nicht der Inhalt.
+    schreibe(path.join(etc(), "ssh/sshd_config.d/50-cloud-init.conf"), "PasswordAuthentication no\n", 0o000);
+    schreibe(path.join(etc(), "default/ssh"), "SSHD_OPTS=\n");
+    // Übliche Rechte von /root: für das Betriebskonto nicht lesbar.
+    chmodSync(zugangRoot(), 0o000);
+  });
+  afterEach(() => { if (existsSync(path.join(etc(), "ssh/sshd_config.d"))) chmodSync(path.join(etc(), "ssh/sshd_config.d"), 0o755); });
+  it("ohne Bindung bleibt zugang=abweichung, solange die Schlüssel von root nicht lesbar sind (Befund)", () => {
+    expect(zugang()).toBe("abweichung");
+  });
+  it("mit Bindung: zugang=ok, ausliefern geht, obwohl root nicht lesbar ist; konfig= zeigt die Bindung", () => {
+    const vorher = konfigSumme();
+    binden();
+    expect(konfigSumme()).not.toBe(vorher);
+    expect(zugang()).toBe("ok");
+    const c = commit();
+    const b = abgenommen(c);
+    expect(liefere(c, b).aus).toBe(`TOR ausliefern OK ausgeliefert commit=${c} bild=${b} rueckweg=erlaubt\n`);
+  });
+  it.each([
+    ["sshd_config geändert", () => schreibe(path.join(etc(), "ssh/sshd_config"), lies(path.join(etc(), "ssh/sshd_config")).replace("PermitRootLogin no", "PermitRootLogin ja"))],
+    ["Inhalt gleich lang geändert, mtime zurückgesetzt", () => {
+      const f = path.join(etc(), "ssh/sshd_config"), m = statSync(f).mtime;
+      writeFileSync(f, lies(f).replace("PermitRootLogin no", "PermitRootLogin 0"));
+      utimesSync(f, m, m);
+    }],
+    ["sshd_config ersetzt (gleicher Inhalt, neue Datei)", () => {
+      const f = path.join(etc(), "ssh/sshd_config"), i = lies(f);
+      rmSync(f); schreibe(f, i);
+    }],
+    ["Rechte einer nur für root lesbaren Datei geändert", () => chmodSync(path.join(etc(), "ssh/sshd_config.d/50-cloud-init.conf"), 0o600)],
+    ["neue Datei in sshd_config.d", () => schreibe(path.join(etc(), "ssh/sshd_config.d/99-x.conf"), "PermitRootLogin yes\n")],
+    ["versteckte Datei in sshd_config.d", () => schreibe(path.join(etc(), "ssh/sshd_config.d/.x"), "\n")],
+    ["Datei in sshd_config.d entfernt", () => rmSync(path.join(etc(), "ssh/sshd_config.d/50-cloud-init.conf"))],
+    ["Startoption in /etc/default/ssh", () => schreibe(path.join(etc(), "default/ssh"), 'SSHD_OPTS="-o PermitRootLogin=yes"\n')],
+    ["Drop-in für ssh.service", () => schreibe(path.join(etc(), "systemd/system/ssh.service.d/x.conf"), "[Service]\n")],
+    ["eigene Unit ssh.socket", () => schreibe(path.join(etc(), "systemd/system/ssh.socket"), "[Socket]\n")],
+    ["sshd_config.d nicht lesbar", () => chmodSync(path.join(etc(), "ssh/sshd_config.d"), 0o311)],
+    ["ungewöhnlicher Name in sshd_config.d", () => schreibe(path.join(etc(), "ssh/sshd_config.d/a b.conf"), "\n")],
+    ["sshd-stand.sh fehlt", () => rmSync(path.join(tor, "lib/sshd-stand.sh"))],
+    ["anderer Wert in tor.conf", () => konfig({ ZUGANG_DATEIEN: zugangAdmin(), SSHD_STAND: "0".repeat(64) })],
+  ])("gebunden, dann %s ⇒ zugang=abweichung, ausliefern lehnt ab", (_n, aendern) => {
+    const c = commit();
+    const b = abgenommen(c);
+    binden();
+    expect(zugang()).toBe("ok");
+    warten();
+    aendern();
+    expect(zugang()).toBe("abweichung");
+    expect(liefere(c, b).aus).toContain("ABGELEHNT zugang");
+    nichtGeschaltet();
+  });
+  it("die Betriebskonto-Prüfung bleibt: fremder Schlüssel beim Betriebskonto ⇒ abweichung auch mit Bindung", () => {
+    binden();
+    schreibe(zugangAdmin(), lies(zugangAdmin()) + `${schluessel.fremd.pub}\n`, 0o600);
+    expect(zugang()).toBe("abweichung");
+  });
+  it.each([
+    ["Bindung mit zwei Zugangsdateien", () => konfig({ SSHD_STAND: "a".repeat(64) })],
+    ["Bindung mit ungültigem Wert", () => konfig({ ZUGANG_DATEIEN: zugangAdmin(), SSHD_STAND: "x" })],
+    ["Bindung doppelt", () => { binden(); schreibe(path.join(tor, "tor.conf"), lies(path.join(tor, "tor.conf")) + `SSHD_STAND=${"a".repeat(64)}\n`); }],
+  ])("fail-closed: %s ⇒ FEHLER konfiguration", (_n, vorher) => {
+    vorher();
+    expect(lauf("status").aus).toBe("TOR status FEHLER konfiguration\n");
+  });
+  it("Mutant ohne den Abgleich übersieht eine Änderung an sshd", () => {
+    binden();
+    mutiere("lib/ausfuehrer.sh", '[[ -n "${KONF[SSHD_STAND]+x}" ]]; then', "false; then");
+    warten();
+    schreibe(path.join(etc(), "ssh/sshd_config.d/99-x.conf"), "PermitRootLogin yes\n");
+    expect(zugang()).toBe("ok");
+  });
+  it("im Betrieb liest sshd-stand.sh unter /etc, nicht unter einem Testpfad", () => {
+    expect(lies(path.join(QUELLE_TOR, "lib/sshd-stand.sh"))).toMatch(/^ETC=\/etc$/m);
+  });
+});
+
 describe.skipIf(!LINUX)("M3: Rückweg-Vermerk und Startvermerk", () => {
   it("direkt nach der ersten Auslieferung geht der Rückweg auf den Startstand, ohne Quellarchiv", () => {
     ausgeliefert("erlaubt");

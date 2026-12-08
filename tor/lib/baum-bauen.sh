@@ -36,7 +36,7 @@ baum() { # quelle-verzeichnis ziel-verzeichnis: alle regulären Dateien, nach Na
 
 # Tor
 for f in tor.sh tor-ssh Dockerfile Dockerfile.dockerignore compose.yml pruefung/smoke.mjs docker-config/config.json \
-  lib/ausfuehrer.sh lib/baum-hash.sh lib/inventur.sh lib/website.sh lib/website-tar.py lib/lockfile.py; do
+  lib/ausfuehrer.sh lib/baum-hash.sh lib/sshd-stand.sh lib/inventur.sh lib/website.sh lib/website-tar.py lib/lockfile.py; do
   datei "tor/$f" "$f"
 done
 # Schalter (deploy/autonom/vps-deploy.sh) mit allem, was er über relative Pfade lädt

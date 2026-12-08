@@ -129,7 +129,8 @@ while IFS= read -r _z || [[ -n "$_z" ]]; do
     MODUS) [[ "$_w" == ausfuehrer ]] || unsicher konfiguration ;;
     WEB_HOST) [[ "$_w" =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$ && "$_w" != *..* ]] || unsicher konfiguration ;;
     QUELLE_URL) [[ "$_w" =~ $QUELLE_RE && "$_w" != *..* ]] || unsicher konfiguration ;;
-    ZUGANG_DATEIEN) [[ "$_w" =~ ^/[A-Za-z0-9._/-]+(:/[A-Za-z0-9._/-]+){1,3}$ && "$_w" != *..* ]] || unsicher konfiguration ;;
+    ZUGANG_DATEIEN) [[ "$_w" =~ ^/[A-Za-z0-9._/-]+(:/[A-Za-z0-9._/-]+){0,3}$ && "$_w" != *..* ]] || unsicher konfiguration ;;
+    SSHD_STAND) [[ "$_w" =~ ^[0-9a-f]{64}$ ]] || unsicher konfiguration ;;
     AGENT_KONTO | SICHERUNG_BENUTZER) [[ "$_w" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || unsicher konfiguration ;;
     DIENST_UID) [[ "$_w" =~ ^[1-9][0-9]{0,9}$ ]] || unsicher konfiguration ;;
     CURL | WEB_DIR | GIT | HEIM | DOCKER | SSH_KEYGEN | SCHALTER | EINGANG | ZUSTAND | VERZ | SICHERUNG_VERZ | SICHERUNG_KONFIG | FREIGABEN | KONTEN_PASSWD | KONTEN_GROUP)
@@ -152,6 +153,16 @@ else
 fi
 # Genau die Schlüssel des Modus: keiner fehlt, keiner des anderen Modus steht darin.
 for _k in $PFLICHT; do [[ -n "${KONF[$_k]+x}" ]] || unsicher konfiguration; done
+# M-2b: SSHD_STAND (Bindung an die gesperrte root-Anmeldung) gibt es nur im Ausführer-Modus und nur zusammen mit genau
+# einer Zugangsdatei; ohne Bindung bleiben mindestens zwei (Betriebskonto und root) Pflicht.
+if [[ "$MODUS" == ausfuehrer ]]; then
+  if [[ -n "${KONF[SSHD_STAND]+x}" ]]; then
+    PFLICHT+=" SSHD_STAND"
+    [[ "${KONF[ZUGANG_DATEIEN]}" != *:* ]] || unsicher konfiguration
+  else
+    [[ "${KONF[ZUGANG_DATEIEN]}" == *:* ]] || unsicher konfiguration
+  fi
+fi
 for _k in "${!KONF[@]}"; do [[ " $PFLICHT " == *" $_k "* ]] || unsicher konfiguration; done
 unset _z _k _w PFLICHT GEMEINSAM
 

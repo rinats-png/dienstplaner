@@ -49,7 +49,8 @@ verfälscht worden sein; dann hängt die Rotation allein am Betreiber. Der Betre
    `git -C /root/centric-tor-klon-h6 checkout --detach <commit>`. Alle weiteren Aufrufe von `installieren.sh` (auch
    `schluessel-entsorgen`) nur aus diesem Klon. Das Skript prüft den Klon, kann sich aber nicht selbst beglaubigen.
    Dann `installieren.sh schluessel-rotieren --rolle k1 --ausfuehren`, ebenso `k2` und `k3`. Erst danach meldet
-   `status` `zugang=ok`; vorher lehnen `ausliefern` und `website` ab.
+   `status` `zugang=ok`; vorher lehnen `ausliefern` und `website` ab. Bei den üblichen Rechten von `/root` gilt das
+   erst nach M-2b (unten).
 6. **H4a, alle drei:** die neuen `.b64`-Dateien nur über Termius in die Umgebungs-Secrets (`TOR_K1` ersetzen), danach
    `installieren.sh schluessel-entsorgen`.
 7. **H5b:** erste Auslieferung mit K2 (`ausliefern.yml`).
@@ -71,6 +72,39 @@ sshd nie; die Härtung macht der Betreiber von Hand, nicht zusammen mit H6:
 4. `sshd -t` muss ohne Meldung durchlaufen. Erst dann neu laden (`systemctl reload ssh`), nicht neu starten.
 5. Mit `sshd -T -C user=<konto>,host=localhost,addr=127.0.0.1` nachsehen (ebenso `user=root`) und eine neue Anmeldung
    mit dem Betreiberschlüssel prüfen. Scheitert sie, in der offenen Sitzung zurücknehmen, `sshd -t`, neu laden.
+
+## M-2b: Anmeldung als root sperren statt /root lesbar machen (Betreiberentscheidung)
+Das Tor läuft als Betriebskonto und kann `/root/.ssh/authorized_keys` bei `/root` 0700 nicht lesen: `status` meldet
+dauerhaft `zugang=abweichung`. Statt `/root` zu öffnen, sperrt der Betreiber die Anmeldung als root über SSH, und das
+Tor bindet sich an diese Sperre. Keine neuen Rechte, kein Dienst, `/root` bleibt unverändert.
+- **Wirkung:** `PermitRootLogin no` gilt für jede uid 0 und jedes Verfahren; die Schlüssel von root öffnen dann keinen
+  SSH-Zugang mehr. `installieren.sh root-anmeldung-binden` prüft als root mit `sshd -T`, ob das gilt, dazu die Prüfungen
+  von H6 (kein `Match`, kein fremdes `Include`), keine Startoptionen in `/etc/default/ssh` und keine eigenen Units oder
+  Drop-ins von ssh unter `/etc/systemd/system`. Danach steht in `tor.conf` `ZUGANG_DATEIEN` ohne root und `SSHD_STAND`.
+- **Prüfung im Tor:** Das Tor rechnet bei jeder Zugangsprüfung `lib/sshd-stand.sh` als Betriebskonto neu. Erfasst
+  werden nur Metadaten (Art, Eigentümer, Rechte, Inode, Größe, mtime, ctime) von `sshd_config`, `sshd_config.d`,
+  `/etc/default/ssh` und den ssh-Units unter `/etc/systemd/system`. Das geht auch bei Dateien, die nur root lesen darf.
+  Jede Änderung ändert ctime oder Inode; ohne root lässt sich ctime nicht zurücksetzen. Abweichung heißt
+  `zugang=abweichung`, `ausliefern` und `website` lehnen ab.
+- **Grenzen:** Wer root ist, kann das umgehen (Uhr, Dateisystem, anderes sshd-Programm); das gilt für die bisherige
+  Prüfung genauso (Restrisiko oben). Ob der laufende sshd die Sperre anwendet, sieht das Tor nicht: Das belegt der
+  Betreiber mit einer abgewiesenen Anmeldung (`--root-abgewiesen`). Paketdateien unter `/usr/lib` und Erzeugtes unter
+  `/run` sind nicht erfasst (`dpkg --verify` in der Prüfliste). Ersetzt ein Update `sshd_config` oder eine erfasste
+  Datei, lehnt das Tor ab, bis root erneut prüft und bindet.
+- **Aussperren und Notzugang:** Danach geht root nur noch über das Betriebskonto und `sudo` oder über die Konsole des
+  Anbieters (IONOS, VNC/KVM; die Sperre betrifft nur sshd). Vorher belegen: Anmeldung als Betriebskonto mit dem
+  Betreiberschlüssel, dort `sudo -v` erfolgreich, Konsole mit bekanntem root-Passwort erreichbar. Fehlt eines davon,
+  nicht sperren.
+- **Ablauf** (nach H6 und der Rotation, wie die SSH-Härtung oben mit zweiter Sitzung):
+  1. Die zweite Sitzung als Betriebskonto mit `sudo` offen halten.
+  2. `PermitRootLogin no` setzen. sshd nimmt den ersten gefundenen Wert, also auch `sshd_config.d` prüfen.
+  3. `sshd -t`, dann `systemctl reload ssh`.
+  4. In einer neuen Sitzung `ssh root@<server>` versuchen: Die Anmeldung muss abgewiesen werden. Dann als
+     Betriebskonto anmelden und mit `sudo -v` prüfen.
+  5. Als root (über `sudo`) aus dem Klon von H6: `installieren.sh root-anmeldung-binden`, dann mit
+     `--ausfuehren --root-abgewiesen`. `status` muss jetzt `zugang=ok` melden.
+- **Rücknahme:** `PermitRootLogin` zurücksetzen, neu laden und `tor.conf` aus
+  `/var/lib/centric-tor-rueckbau/tor.conf.vor-bindung-*` zurückholen. Danach gilt wieder die Lage vor M-2b.
 
 ## Prüfliste nach H6, vor der Rotation (als root)
 Jede unerklärte Abweichung: nicht rotieren, keine Secrets eintragen, nicht ausliefern.

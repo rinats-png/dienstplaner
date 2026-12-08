@@ -47,13 +47,18 @@ function klonAnlegen({ inventurCode = 0 } = {}) {
   let s = lies(path.join(klon, "tor/installieren.sh"));
   const ersetzen = (alt, neu) => { expect(s.includes(alt), alt).toBe(true); s = s.replace(alt, neu); };
   for (const [k, v] of Object.entries({ TOR: P.tor, ZUSTAND: P.zustand, JOURNAL: P.journal, ABLAGE: P.ablage, VERZ: P.verz,
-    WEB_DIR: P.web, ROOT_UID: String(UID), ROOT_GID: String(GID), DOCKER_GRUPPE: GRUPPE, ROOT_SCHLUESSEL: P.rootak, SSHD_ETC: P.sshd })) {
+    WEB_DIR: P.web, ROOT_UID: String(UID), ROOT_GID: String(GID), DOCKER_GRUPPE: GRUPPE, ROOT_SCHLUESSEL: P.rootak, SSHD_ETC: P.sshd, ETC: P.etc })) {
     const m = s.match(new RegExp(`^${k}=.*$`, "m"));
     ersetzen(m[0], `${k}=${v}`);
   }
   ersetzen(s.match(/^PLUGIN_VERZ=.*$/m)[0], `PLUGIN_VERZ="${t}/plugins"`);
   ersetzen("export LC_ALL=C PATH=/usr/sbin:/usr/bin:/sbin:/bin", `export LC_ALL=C PATH=${stub}:/usr/sbin:/usr/bin:/sbin:/bin`);
   schreibe(path.join(klon, "tor/installieren.sh"), s, 0o755);
+  // M-2b: Orte der sshd-Konfiguration für das Tor (lib/sshd-stand.sh) unter dem Wegwerfverzeichnis.
+  const stand = path.join(klon, "tor/lib/sshd-stand.sh");
+  const st = lies(stand);
+  expect(st).toMatch(/^ETC=\/etc$/m);
+  schreibe(stand, st.replace(/^ETC=\/etc$/m, `ETC=${P.etc}`), 0o755);
   schreibe(path.join(klon, "tor/lib/inventur.sh"), `#!/bin/bash\necho "INVENTUR attrappe"\nexit ${inventurCode}\n`, 0o755);
   execFileSync("git", ["-C", klon, "init", "-q", "-b", "main"]);
   git("add", "-A");
@@ -69,7 +74,7 @@ beforeEach(() => {
   Object.assign(P, {
     tor: path.join(t, "opt/centric-tor"), zustand: path.join(t, "var/centric-tor"), journal: path.join(t, "var/centric-tor-rueckbau"),
     ablage: path.join(t, "root/ablage"), verz: path.join(t, "app"), web: path.join(t, "web"), heim: path.join(t, "heim"),
-    rootak: path.join(t, "root/.ssh/authorized_keys"), sshd: path.join(t, "etc/ssh"),
+    rootak: path.join(t, "root/.ssh/authorized_keys"), sshd: path.join(t, "etc/ssh"), etc: path.join(t, "etc"),
   });
   for (const d of ["opt", "var", "root"]) mkdirSync(path.join(t, d), { mode: 0o755 });
   stub = path.join(t, "stub");
@@ -134,13 +139,14 @@ describe.skipIf(!LINUX)("installieren.sh: Aufruf", () => {
     [[]], [["neu"]], [["trocken", "--commit"]], [["trocken", "--commit", "abc"]], [["trocken", "--unbekannt", "x"]],
     [["trocken", "--konto", "a", "--konto", "b"]], [["trocken", "--konto", "root"]], [["rueckbau", "--commit", "0".repeat(40)]],
     [["schluessel-rotieren"]], [["schluessel-rotieren", "--rolle", "k0"]], [["alte-zugaenge-entziehen", "--ausfuehren"]],
+    [["root-anmeldung-binden", "--ausfuehren"]], [["root-anmeldung-binden", "--root-abgewiesen"]], [["root-anmeldung-binden", "--zweite-sitzung-offen"]],
     [["trocken", "--commit", "0".repeat(40), "--konto", "a", "--startbild", STARTBILD]],
   ])("%j ⇒ 2", (a) => expect(inst(...a).code).toBe(2));
   it("ohne root: ausführen, Rückbau, Entsorgen und Entzug werden verweigert (Original, ROOT_UID 0)", () => {
     if (UID === 0) return;
     const orig = (...a) => spawnSync("bash", [path.join(REPO, "tor/installieren.sh"), ...a], { encoding: "utf8" });
     for (const a of [["ausfuehren", ...STANDARD()], ["rueckbau"], ["schluessel-entsorgen"], ["schluessel-rotieren", "--rolle", "k2", "--ausfuehren"],
-      ["alte-zugaenge-entziehen", "--ausfuehren", "--zweite-sitzung-offen"]]) {
+      ["alte-zugaenge-entziehen", "--ausfuehren", "--zweite-sitzung-offen"], ["root-anmeldung-binden", "--ausfuehren", "--root-abgewiesen"]]) {
       const r = orig(...a);
       expect(r.status, a.join(" ")).toBe(2);
       expect(r.stderr).toContain("nur als root");
@@ -384,13 +390,97 @@ describe.skipIf(!LINUX)("installieren.sh ausfuehren und rueckbau", () => {
     angriff();
     const vorher = [ak(), lies(path.join(P.tor, "tor-schluessel")), ...["k1", "k2", "k3"].map((k) => lies(path.join(P.ablage, `${k}.b64`)))];
     for (const a of [["schluessel-entsorgen"], ["schluessel-rotieren", "--rolle", "k2", "--ausfuehren"],
-      ["alte-zugaenge-entziehen", "--ausfuehren", "--zweite-sitzung-offen"]]) {
+      ["alte-zugaenge-entziehen", "--ausfuehren", "--zweite-sitzung-offen"], ["root-anmeldung-binden", "--ausfuehren", "--root-abgewiesen"]]) {
       const r = inst(...a);
       expect(r.code, a[0] + r.aus).toBe(3);
       expect(r.aus).toContain(text);
     }
     expect([ak(), lies(path.join(P.tor, "tor-schluessel")), ...["k1", "k2", "k3"].map((k) => lies(path.join(P.ablage, `${k}.b64`)))]).toEqual(vorher);
     expect(inst("rueckbau-trocken").code).toBe(0);
+  });
+
+  // M-2b: /root bleibt 0700. Statt die Schlüssel von root zu lesen, bindet sich das Tor an die gesperrte root-Anmeldung.
+  describe("root-anmeldung-binden (M-2b)", () => {
+    const GESPERRT = SSHD_VORGABE + "permitrootlogin no\n";
+    const konf = () => lies(path.join(P.tor, "tor.conf"));
+    const binden = (...a) => inst("root-anmeldung-binden", ...a);
+    const echtesTor = () => {
+      const f = path.join(P.tor, "tor.sh");
+      writeFileSync(f, lies(f).replace(/^CODE_UID=0$/m, `CODE_UID=${UID}`).replace(/^PLUGIN_VERZ=.*$/m, `PLUGIN_VERZ="${t}/plugins"`));
+      return () => /zugang=([a-z]+)/.exec(spawnSync(f, ["status"], { encoding: "utf8", timeout: 60_000, env: {} }).stdout)?.[1];
+    };
+    const warten = () => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 30); // gröber als ein Zeitstempel-Takt
+    it.each([
+      ["PermitRootLogin prohibit-password", () => writeFileSync(path.join(t, "sshd.wirksam"), SSHD_VORGABE + "permitrootlogin prohibit-password\n"), "PermitRootLogin ist nicht no"],
+      ["PermitRootLogin fehlt", () => writeFileSync(path.join(t, "sshd.wirksam"), SSHD_VORGABE), "PermitRootLogin ist nicht no"],
+      ["Startoption in /etc/default/ssh", () => schreibe(path.join(P.etc, "default/ssh"), 'SSHD_OPTS="-o PermitRootLogin=yes"\n'), "Startoption"],
+      ["eigene Unit", () => schreibe(path.join(P.etc, "systemd/system/ssh.service"), "[Service]\n"), "eigene Unit"],
+      ["Drop-in der Unit", () => schreibe(path.join(P.etc, "systemd/system/ssh.service.d/x.conf"), "[Service]\nExecStart=\n"), "Drop-in"],
+      ["Alias auf fremde Unit", () => { mkdirSync(path.join(P.etc, "systemd/system"), { recursive: true }); symlinkSync("/tmp/x.service", path.join(P.etc, "systemd/system/sshd.service")); }, "verweist nicht"],
+      ["Match-Block", () => schreibe(path.join(P.sshd, "sshd_config.d/60-x.conf"), "Match Address 203.0.113.7\n  PermitRootLogin yes\n"), "Match in"],
+      ["Änderung während der Prüfung", () => {
+        // sshd -T läuft zwischen den beiden Erfassungen: Hier ändert „jemand“ die Konfiguration.
+        schreibe(path.join(stub, "sshd"), `#!/bin/bash\n[[ "$1 $2" == "-T -C" ]] || exit 1\nsleep 0.05; echo "# x" >>"${P.sshd}/sshd_config.d/50-anbieter.conf"\ncat "${t}/sshd.wirksam"\n`, 0o755);
+      }, "während der Prüfung verändert"],
+    ])("Mangel: %s ⇒ 3, tor.conf unverändert", (_n, vorher, text) => {
+      installieren();
+      writeFileSync(path.join(t, "sshd.wirksam"), GESPERRT);
+      vorher();
+      const alt = konf();
+      const r = binden("--ausfuehren", "--root-abgewiesen");
+      expect(r.code, r.aus).toBe(3);
+      expect(r.aus).toContain(text);
+      expect(konf()).toBe(alt);
+    });
+    it("leeres SSHD_OPTS und der Alias der Distribution sind kein Mangel; Trockenlauf ändert nichts", () => {
+      installieren();
+      writeFileSync(path.join(t, "sshd.wirksam"), GESPERRT);
+      schreibe(path.join(P.etc, "default/ssh"), "# Vorgabe\nSSHD_OPTS=\n");
+      mkdirSync(path.join(P.etc, "systemd/system"), { recursive: true });
+      symlinkSync("/lib/systemd/system/ssh.service", path.join(P.etc, "systemd/system/sshd.service"));
+      const alt = konf();
+      const r = binden();
+      expect(r.code, r.aus).toBe(0);
+      expect(r.aus).toContain("TROCKENLAUF");
+      expect(r.aus).toMatch(/PLAN: ZUGANG_DATEIEN=\S+ \(ohne root\), SSHD_STAND=[0-9a-f]{64}/);
+      expect(konf()).toBe(alt);
+    });
+    it("Ende zu Ende mit dem echten tor.sh: /root unlesbar ⇒ abweichung; nach der Bindung ok; jede Änderung an sshd ⇒ abweichung", () => {
+      installieren();
+      const zugang = echtesTor();
+      writeFileSync(path.join(P.zustand, "protokoll.log"), `2026-12-08T10:00:00Z abnahme OK abgenommen commit=${"1".repeat(40)} bild=${STARTBILD}\n`, { mode: 0o600 });
+      expect(inst("alte-zugaenge-entziehen", "--ausfuehren", "--zweite-sitzung-offen").code).toBe(0);
+      for (const rolle of ["k1", "k2", "k3"]) expect(inst("schluessel-rotieren", "--rolle", rolle, "--ausfuehren").code).toBe(0);
+      expect(zugang()).toBe("ok");
+      // M-2b: /root/.ssh für das Betriebskonto nicht lesbar (übliche Rechte) ⇒ dauerhaft abweichung.
+      chmodSync(path.dirname(P.rootak), 0o000);
+      try {
+        expect(zugang()).toBe("abweichung");
+        writeFileSync(path.join(t, "sshd.wirksam"), GESPERRT);
+        const r = binden("--ausfuehren", "--root-abgewiesen");
+        expect(r.code, r.aus).toBe(0);
+        expect(konf()).toMatch(new RegExp(`^ZUGANG_DATEIEN=${P.heim}/\\.ssh/authorized_keys$`, "m"));
+        expect(konf()).toMatch(/^SSHD_STAND=[0-9a-f]{64}$/m);
+        expect(konf()).not.toContain(P.rootak);
+        expect(readdirSync(P.journal).some((n) => n.startsWith("tor.conf.vor-bindung-"))).toBe(true);
+        expect(r.aus).toContain(`${P.sshd}/sshd_config.d/50-anbieter.conf`);
+        expect(zugang()).toBe("ok");
+        // Jede spätere Änderung an den Orten von sshd, auch nur der Rechte, ⇒ abweichung (fail-closed), bis root
+        // erneut prüft und bindet.
+        warten();
+        chmodSync(path.join(P.sshd, "sshd_config.d/50-anbieter.conf"), 0o600);
+        expect(zugang()).toBe("abweichung");
+        warten();
+        const r2 = binden("--ausfuehren", "--root-abgewiesen");
+        expect(r2.code, r2.aus).toBe(0);
+        expect(zugang()).toBe("ok");
+        warten();
+        schreibe(path.join(P.sshd, "sshd_config.d/60-neu.conf"), "PermitRootLogin yes\n");
+        expect(zugang()).toBe("abweichung");
+      } finally {
+        chmodSync(path.dirname(P.rootak), 0o755);
+      }
+    });
   });
 
   describe("alte-zugaenge-entziehen (H6)", () => {

@@ -36,7 +36,7 @@ describe.skipIf(!LINUX)("baum-bauen.sh: derselbe Baum für Installation und Gege
     expect(bauen(REPO, z).code).toBe(0);
     const d = dateien(z);
     for (const f of ["tor.sh", "tor-ssh", "Dockerfile", "Dockerfile.dockerignore", "compose.yml", "pruefung/smoke.mjs",
-      "docker-config/config.json", "lib/ausfuehrer.sh", "lib/baum-hash.sh", "lib/website.sh", "lib/website-tar.py",
+      "docker-config/config.json", "lib/ausfuehrer.sh", "lib/baum-hash.sh", "lib/sshd-stand.sh", "lib/website.sh", "lib/website-tar.py",
       "lib/lockfile.py", "lib/inventur.sh", "schalter/autonom/vps-deploy.sh", "schalter/autonom/bestand-lesen.mjs",
       "schalter/freigabe-lib.sh", "schalter/haertung-pruefen.sh", "schalter/haertung-pruefen.py", "schalter/haertung-soll.json",
       "schalter/abschalten.sh", "schalter/rueckweg-sichern.sh", "schalter/deploy-smoke.mjs",
