@@ -17,7 +17,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { PORT } from "./umgebung.mjs";
 import { UHR_VERSATZ_VAR } from "./zeitbasis.mjs";
 import { DATEN_PRAEFIX } from "./planer-freigabe.mjs";
-import { DUNKEL_RAUM } from "./dunkel-seed.mjs";
+import { DUNKEL_RAUM, W73_RAUM } from "./dunkel-seed.mjs";
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const DUNKEL_PORT = Number(process.env.E2E_DUNKEL_PORT || PORT + 5);
@@ -28,9 +28,12 @@ export const DUNKEL_UMGEBUNG_VAR = "CENTRIC_E2E_DUNKEL";
 export const DUNKEL_PROJEKT = "1024x768";
 /** Der einzige geöffnete Schalter. */
 /* W73: dazu der Regeleditor der Zuschläge (S6) und die Planwirkung der Schichtmodelle mit Stichtag (P6 (3), Nachweis des
-   Wirkungsbeginns) — wie W69 nur in diesem Kindprozess. */
+   Wirkungsbeginns) — wie W69 nur in diesem Kindprozess.
+   W71 P6 (1): Die Planwirkung gilt nur für ausdrücklich genannte Betriebe: Betrieb A und der W73-Raum; Betrieb B bleibt ohne
+   Freigabe (Gegenprobe in der Spec). */
 export const DUNKEL_SCHALTER = Object.freeze({ CENTRIC_LOHN_FREIGABE_PERSON: "true", CENTRIC_LOHNARTEN_EDITOR: "true",
-  CENTRIC_SCHICHTMODELL_WIRKUNG: "true", CENTRIC_SCHICHTMODELL_WIRKUNG_AB: "2027-01-01" });
+  CENTRIC_SCHICHTMODELL_WIRKUNG: "true", CENTRIC_SCHICHTMODELL_WIRKUNG_AB: "2027-01-01",
+  CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE: `${DUNKEL_RAUM}/m-a=2027-01-01,${W73_RAUM}/m-w73=2027-01-01` });
 
 /** Die Umgebung im Testprozess (null: nicht gestartet, z. B. Staging-Gate mit fremdem Container oder Echtserver-Modus). */
 export function dunkelUmgebung(env = process.env) {

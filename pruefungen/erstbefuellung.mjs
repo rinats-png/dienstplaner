@@ -138,7 +138,8 @@ const r1 = await rufe(tL1, "bestand");
 pruef("… die Leitung sieht genau Lindenhof", r1.status === 200 && r1.bestand.mandanten.length === 1
   && r1.bestand.mandanten[0].id === "m-lindenhof", (r1.bestand?.mandanten || []).map((m) => m.id).join(","));
 
-/* --- 8. Der Betreiber vertauscht die Reihenfolge: der Code passt nicht mehr --- */
+/* --- 8. Der Betreiber vertauscht die Reihenfolge: die Sitzung endet, der Code folgt seiner Betriebskennung (W225,
+   docs/acc45/BETRIEBSBINDUNG-2026-12-07.md, Nachtrag 3) --- */
 {
   const r = await rufe(tD, "bestand");
   const b = kopie(r.bestand);
@@ -149,7 +150,20 @@ pruef("… die Leitung sieht genau Lindenhof", r1.status === 200 && r1.bestand.m
   pruef("… die laufende Sitzung der Leitung endet (401) statt Nordwacht zu zeigen", nach.status === 401,
     `Status ${nach.status} · ${(nach.bestand?.mandanten || []).map((m) => m.id).join(",")}`);
   const neu = await anmeldung(eL1.zugangscode);
-  pruef("… und eine neue Anmeldung wird abgewiesen (403)", neu.status === 403 && !neu.token, `Status ${neu.status}`);
+  pruef("… eine neue Anmeldung mit demselben Code gelingt", neu.status === 200 && !!neu.token && neu.token !== tL1,
+    `Status ${neu.status}`);
+  const sicht = await rufe(neu.token, "bestand");
+  const gesehen = sicht.bestand?.mandanten || [];
+  pruef("… und zeigt genau Lindenhof an seiner neuen Stelle, nichts aus anderen Betrieben", sicht.status === 200
+    && gesehen.length === 1 && gesehen[0].id === "m-lindenhof" && gesehen[0].name === "Lindenhof"
+    && JSON.stringify(gesehen[0].personen.map((p) => p.id)) === JSON.stringify(["b-l"])
+    && !/Nordwacht|Steinbach|a-l|c-l/.test(JSON.stringify(sicht.bestand)),
+    `Status ${sicht.status} · ${gesehen.map((m) => m.id).join(",")}`);
+  const zNeu = ((await uebersicht("erst-demo")).zugaenge || []).find((z) => z.rolle === "leitung");
+  pruef("… der Code trägt die neue Stelle und dieselbe Kennung", zNeu && zNeu.betrieb === 0 && zNeu.mandantId === "m-lindenhof",
+    JSON.stringify(zNeu));
+  const alt = await rufe(tL1, "bestand");
+  pruef("… die alte Sitzung bleibt beendet (401)", alt.status === 401 && !alt.bestand, `Status ${alt.status}`);
 }
 
 const bestanden = ergebnisse.filter((r) => r.ok).length;

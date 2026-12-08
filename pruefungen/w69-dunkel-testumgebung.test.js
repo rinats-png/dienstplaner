@@ -43,10 +43,12 @@ describe("1. Genau die Schalter der dunklen Flächen (W69 ein, W73 drei dazu), n
     const p = planerServerUmgebung({ ...O, basis: FREMD });
     /* W73: Regeleditor der Zuschläge (S6) und Planwirkung mit Stichtag (P6 (3)) — weiter nur hier. */
     expect(DUNKEL_SCHALTER).toEqual({ CENTRIC_LOHN_FREIGABE_PERSON: "true", CENTRIC_LOHNARTEN_EDITOR: "true",
-      CENTRIC_SCHICHTMODELL_WIRKUNG: "true", CENTRIC_SCHICHTMODELL_WIRKUNG_AB: "2027-01-01" });
+      CENTRIC_SCHICHTMODELL_WIRKUNG: "true", CENTRIC_SCHICHTMODELL_WIRKUNG_AB: "2027-01-01",
+      /* W71 P6 (1): genau diese zwei Betriebe, mit dem globalen Stichtag. */
+      CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE: "e2e-dunkel/m-a=2027-01-01,e2e-dunkel-w73/m-w73=2027-01-01" });
     const { CENTRIC_LOHN_FREIGABE_PERSON: s, CENTRIC_LOHNARTEN_EDITOR: le, CENTRIC_SCHICHTMODELL_WIRKUNG: sw, CENTRIC_SCHICHTMODELL_WIRKUNG_AB: swAb,
-      PORT: dp, CENTRIC_ZUSTAND: z, ...rest } = d;
-    expect([le, sw, swAb]).toEqual(["true", "true", "2027-01-01"]);
+      CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE: swB, PORT: dp, CENTRIC_ZUSTAND: z, ...rest } = d;
+    expect([le, sw, swAb, swB]).toEqual(["true", "true", "2027-01-01", DUNKEL_SCHALTER.CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE]);
     const { PORT: _pp, ...restP } = p;
     expect(s).toBe("true");
     expect(rest, "bis auf Schalter, Port und Zustand gleich dem Planer-Testserver").toEqual(restP);
