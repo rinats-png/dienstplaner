@@ -521,6 +521,22 @@ zugaenge_beurteilen() { # inhalt [tor]; füllt BEHALTEN, zählt ENTFERNEN; Ausga
   done <<<"$1"
 }
 
+# N-4: Der Entzug kennt nur authorized_keys und authorized_keys2. Jeder andere Weg, den sshd für das Konto öffnet,
+# ist ein Mangel. Gefragt wird die wirksame Konfiguration; fehlt eine Angabe oder die Antwort, gilt das als Abweichung.
+sshd_pruefen() { # konto
+  local cfg k w ist
+  cfg="$(sshd -T -C "user=$1,host=localhost,addr=127.0.0.1" 2>/dev/null)" && [[ -n "$cfg" ]] ||
+    { mangel "wirksame sshd-Konfiguration für $1 nicht ermittelbar (sshd -T, als root)"; return; }
+  ist="$(sed -n 's/^authorizedkeysfile //p' <<<"$cfg")"
+  [[ "$ist" == ".ssh/authorized_keys .ssh/authorized_keys2" || "$ist" == ".ssh/authorized_keys" ]] ||
+    mangel "sshd ($1): AuthorizedKeysFile weicht von der Vorgabe ab"
+  for w in "authorizedkeyscommand none" "trustedusercakeys none" "authorizedprincipalsfile none" \
+    "authorizedprincipalscommand none" "passwordauthentication no" "kbdinteractiveauthentication no"; do
+    k="${w% *}"
+    [[ "$(grep -E "^$k " <<<"$cfg")" == "$w" ]] || mangel "sshd ($1): $k ist nicht ${w#* } (anderer Zugangsweg)"
+  done
+}
+
 # ======================================================================================================================
 case "$MODUS" in
 trocken | ausfuehren)
@@ -650,6 +666,8 @@ alte-zugaenge-entziehen)
     zugaenge_beurteilen "$(cat -- "$ROOT_SCHLUESSEL")"
     ((ENTFERNEN == 0)) || hinweis "$ENTFERNEN Zeile(n) bei root weichen ab: von Hand entscheiden (M-2b)"
   fi
+  sshd_pruefen "$KONTO"
+  sshd_pruefen root
   [[ ! -f "$TOR/lib/inventur.sh" ]] || inventur "$TOR/lib/inventur.sh"
   ((MAENGEL == 0)) || { echo "ABBRUCH: $MAENGEL Prüfung(en) nicht bestanden — nichts verändert"; exit 3; }
   if ((AUSFUEHREN == 0)); then echo "TROCKENLAUF — nichts verändert."; exit 0; fi

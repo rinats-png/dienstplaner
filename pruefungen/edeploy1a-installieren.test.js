@@ -24,6 +24,9 @@ const QUELLE_URL = "https://github.com/rinats-png/dienstplaner.git";
 const STARTBILD = "sha256:" + "a1".repeat(32);
 const REV = "b2".repeat(20);
 
+const SSHD_VORGABE = ["port 22", "authorizedkeysfile .ssh/authorized_keys .ssh/authorized_keys2", "authorizedkeyscommand none", "trustedusercakeys none",
+  "authorizedprincipalsfile none", "authorizedprincipalscommand none", "passwordauthentication no", "kbdinteractiveauthentication no", ""].join("\n");
+
 const schreibe = (p, inhalt, modus = 0o644) => { mkdirSync(path.dirname(p), { recursive: true }); writeFileSync(p, inhalt); chmodSync(p, modus); };
 const lies = (p) => readFileSync(p, "utf8");
 
@@ -91,6 +94,9 @@ case "$*" in
 esac
 `.replaceAll("@T@", t).replace("@REV@", REV), 0o755);
   writeFileSync(path.join(t, "laufend"), STARTBILD + "\n");
+  // sshd -T: wirksame Konfiguration aus der Datei „sshd“ (Vorgabewerte).
+  schreibe(path.join(stub, "sshd"), `#!/bin/bash\n[[ "$1 $2" == "-T -C" ]] || exit 1\ncat "${t}/sshd.wirksam"\n`, 0o755);
+  writeFileSync(path.join(t, "sshd.wirksam"), SSHD_VORGABE);
   // Schlüssel (nur öffentliche Teile werden dem Installer gegeben)
   mkdirSync(path.join(t, "schluessel"));
   for (const n of ["betreiber", "betreiber2", "alt", "entwicklung"]) {
@@ -402,6 +408,32 @@ describe.skipIf(!LINUX)("installieren.sh ausfuehren und rueckbau", () => {
       expect(r.aus).toContain("seit der Prüfung verändert");
       expect(ak()).toContain("alter-deploy");
       expect(existsSync(path.join(P.journal, "h6"))).toBe(false);
+    });
+    it.each([
+      ["authorizedkeysfile .ssh/authorized_keys /etc/ssh/keys/%u", "AuthorizedKeysFile"],
+      ["authorizedkeyscommand /usr/local/bin/k", "authorizedkeyscommand"],
+      ["trustedusercakeys /etc/ssh/ca.pub", "trustedusercakeys"],
+      ["authorizedprincipalsfile /etc/ssh/p", "authorizedprincipalsfile"],
+      ["authorizedprincipalscommand /usr/local/bin/p", "authorizedprincipalscommand"],
+      ["passwordauthentication yes", "passwordauthentication"],
+      ["kbdinteractiveauthentication yes", "kbdinteractiveauthentication"],
+    ])("N-4: sshd mit „%s“ ⇒ Mangel, nichts verändert", (zeile, name) => {
+      installieren();
+      abnahmeVermerken();
+      const schluesselwort = zeile.split(" ")[0] + " ";
+      writeFileSync(path.join(t, "sshd.wirksam"), SSHD_VORGABE.split("\n").map((z) => (z.startsWith(schluesselwort) ? zeile : z)).join("\n"));
+      const r = inst("alte-zugaenge-entziehen", "--ausfuehren", "--zweite-sitzung-offen");
+      expect(r.code, r.aus).toBe(3);
+      expect(r.aus).toContain(name);
+      expect(ak()).toContain("alter-deploy");
+    });
+    it("N-4: sshd -T ohne Antwort ⇒ Mangel", () => {
+      installieren();
+      abnahmeVermerken();
+      writeFileSync(path.join(t, "sshd.wirksam"), "");
+      const r = inst("alte-zugaenge-entziehen");
+      expect(r.code).toBe(3);
+      expect(r.aus).toContain("nicht ermittelbar");
     });
     it("H-1: fremde Zeilen mit dem Zwangsbefehl des Tors werden entzogen, auch aus authorized_keys2", () => {
       installieren();
