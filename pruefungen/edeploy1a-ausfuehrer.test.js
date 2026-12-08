@@ -9,7 +9,7 @@
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from "vitest";
 import { spawnSync, execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, existsSync, cpSync, chmodSync, symlinkSync, readdirSync, statSync, utimesSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, existsSync, cpSync, chmodSync, symlinkSync, readdirSync, statSync, utimesSync, readlinkSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -94,6 +94,19 @@ g=1000000000000 f=900000000000
 printf 'Filesystem 1B-blocks Used Available Capacity Mounted\nx %s 0 %s 0%% /\n' "$g" "$f"
 `;
 
+/* curl-Attrappe: liefert aus, was der Link „aktuell“ gerade zeigt (wie der Webserver). */
+const CURL = String.raw`#!/bin/bash
+z="@STUB@"; w="$z/../web/aktuell"
+printf '%s\n' "curl $*" >>"$z/curl.log"
+aus=""; url="@{@: -1}"
+while (($#)); do [[ "$1" == -o ]] && aus="$2"; shift; done
+[[ -f "$z/web_alt" ]] && { echo alt >"$aus"; printf 200; exit 0; }
+case "$url" in
+  https://www.example.test/) cat "$w/index.html" >"$aus"; printf 200 ;;
+  *) cat "$w/404.html" >"$aus"; if [[ -f "$z/web_kein404" ]]; then printf 200; else printf 404; fi ;;
+esac
+`;
+
 const mutiere = (datei, alt, neu) => {
   const f = path.join(tor, datei);
   const text = lies(f);
@@ -125,7 +138,8 @@ function konfig(extra = {}) {
     MODUS: "ausfuehrer", DOCKER: path.join(stub, "docker"), GIT, SSH_KEYGEN, SCHALTER: path.join(tor, "schalter/vps-deploy.sh"),
     ZUSTAND: zustand, VERZ: path.join(t, "app"), SICHERUNG_VERZ: path.join(t, "sich"), SICHERUNG_KONFIG: path.join(t, "heim/env"),
     FREIGABEN: path.join(t, "app/FREIGEGEBENE-IMAGES.md"), ANWENDUNG_URL: "https://app.example.test", KONTAKT_MAIL: "info@example.test",
-    QUELLE_URL: `file://${ursprung}`, HEIM: path.join(t, "heim"), ZUGANG_DATEIEN: `${zugangAdmin()}:${zugangRoot()}`, ...extra,
+    QUELLE_URL: `file://${ursprung}`, HEIM: path.join(t, "heim"), ZUGANG_DATEIEN: `${zugangAdmin()}:${zugangRoot()}`,
+    CURL: path.join(stub, "curl"), WEB_DIR: path.join(t, "web"), WEB_HOST: "www.example.test", ...extra,
   };
   schreibe(path.join(tor, "tor.conf"), Object.entries(k).filter(([, w]) => w !== null).map(([a, w]) => `${a}=${w}\n`).join(""));
 }
@@ -178,6 +192,7 @@ beforeEach(() => {
   mkdirSync(zustand, { mode: 0o700 }); mkdirSync(stub); mkdirSync(path.join(t, "heim"), { mode: 0o700 });
   schreibe(path.join(stub, "docker"), bash(DOCKER), 0o755);
   schreibe(path.join(stub, "df"), bash(DF), 0o755);
+  schreibe(path.join(stub, "curl"), bash(CURL), 0o755);
   schreibe(path.join(tor, "schalter/vps-deploy.sh"), bash(SCHALTER), 0o755);
   mutiere("tor.sh", "CODE_UID=0\n", `CODE_UID=${UID}\n`);
   // Plugin-Verzeichnisse des Testrechners gehören root; geprüft wird an einem eigenen.
@@ -287,7 +302,7 @@ describe.skipIf(!LINUX)("Aufruf: jedes Argument wird vom Tor selbst geprüft", (
     [[]], [["status", "x"]], [["kandidat"]], [["kandidat", "main"]], [["kandidat", C.slice(1)]], [["kandidat", C.toUpperCase()]], [["kandidat", C + "\n"]],
     [["kandidat", C, C]], [["kandidat", `--upload-pack=${C}`]], [["abnahme", B]], [["rueckweg", "x"]], [["neustart", "x"]], [["quittieren", "x"]],
     [["ausliefern"]], [["ausliefern", C, B]], [["ausliefern", C, B, "rueckweg=vielleicht"]], [["ausliefern", C, "b".repeat(64), "rueckweg=erlaubt"]],
-    [["ausliefern", B, C, "rueckweg=erlaubt"]], [["ausliefern", C, B, "rueckweg=erlaubt", "x"]], [["website", "b".repeat(64)]], [["deploy"]],
+    [["ausliefern", B, C, "rueckweg=erlaubt"]], [["ausliefern", C, B, "rueckweg=erlaubt", "x"]], [["website"]], [["website", "b".repeat(63)]], [["website", "b".repeat(64), "x"]], [["deploy"]],
   ])("%j ⇒ 2, nichts geschieht", (args) => {
     const r = lauf(...args);
     expect(r.code).toBe(2);
@@ -857,9 +872,9 @@ describe.skipIf(!LINUX)("tor-ssh vor dem echten Tor", () => {
     expect(ueber("k1", "rueckweg").aus).toContain("OK zurueck");
     expect(ueber("k1", "status").aus).toMatch(/^TOR status OK /);
   });
-  it("quittieren ist über keine Rolle erreichbar; website kennt das Tor noch nicht", () => {
+  it("quittieren ist über keine Rolle erreichbar; website nur über k3", () => {
     for (const rolle of ["k1", "k2", "k3"]) expect(ueber(rolle, "quittieren").code).toBe(2);
-    expect(ueber("k3", `website ${"b".repeat(64)}`).aus).toBe("TOR - UNGUELTIG aufruf\n");
+    for (const rolle of ["k1", "k2"]) expect(ueber(rolle, `website ${"b".repeat(64)}`).aus).toBe("TOR - UNGUELTIG aufruf\n");
     expect(aufrufe()).toBe("");
   });
 });
@@ -900,5 +915,140 @@ describe.skipIf(!LINUX)("neustart (Stufe A): derselbe Container, nur im bekannte
     const r = lauf("neustart");
     expect(r.code).toBe(8);
     expect(r.aus).toContain("FEHLER neustart");
+  });
+});
+
+/* AP4: Website — nur Inhalt, Archiv über stdin. */
+describe.skipIf(!LINUX)("website: genau das freigegebene Archiv, geprüft, atomar, mit Gegenprobe und Rückweg", () => {
+  const web = () => path.join(t, "web");
+  const ziel = () => readlinkSync(path.join(web(), "aktuell"));
+  const fassungen = () => readdirSync(path.join(web(), "releases")).sort();
+  /* Archiv mit Python bauen: auch Einträge, die tar selbst nie erzeugen würde. [name, art, inhalt|ziel] */
+  const BAUER = `
+import io, json, sys, tarfile
+with tarfile.open(sys.argv[1], "w:gz") as t:
+    for name, art, wert in json.loads(sys.argv[2]):
+        m = tarfile.TarInfo(name)
+        m.mode = 0o600
+        m.type = {"f": tarfile.REGTYPE, "d": tarfile.DIRTYPE, "l": tarfile.SYMTYPE, "h": tarfile.LNKTYPE, "p": tarfile.FIFOTYPE, "c": tarfile.CHRTYPE}[art]
+        if art in "lh":
+            m.linkname = wert
+        daten = wert.encode() if art == "f" else b""
+        m.size = len(daten)
+        t.addfile(m, io.BytesIO(daten) if art == "f" else None)
+`;
+  let lfd = 0;
+  const seite = (marke) => [["./", "d", ""], ["./assets/", "d", ""], ["./assets/style.css", "f", "a{}"], ["./index.html", "f", `start ${marke}\n`], ["./404.html", "f", `fehlt ${marke}\n`]];
+  const archiv = (eintraege) => {
+    const f = path.join(t, `web-${++lfd}.tgz`);
+    execFileSync("python3", ["-I", "-c", BAUER, f, JSON.stringify(eintraege)]);
+    return readFileSync(f);
+  };
+  const sende = (bytes, summe = sha(bytes)) => {
+    const r = spawnSync(path.join(tor, "tor.sh"), ["website", summe], { input: bytes, encoding: "utf8", timeout: 60_000 });
+    return { code: r.status, aus: r.stdout + r.stderr, summe };
+  };
+  beforeEach(() => {
+    schreibe(path.join(web(), "releases/20260101T000000Z-1/index.html"), "alt\n");
+    for (const d of [web(), path.join(web(), "releases")]) chmodSync(d, 0o755);
+    symlinkSync("releases/20260101T000000Z-1", path.join(web(), "aktuell"));
+    mutiere("lib/website.sh", "WEB_PAUSE=5\n", "WEB_PAUSE=0\n");
+  });
+  const unveraendert = () => {
+    expect(ziel()).toBe("releases/20260101T000000Z-1");
+    expect(fassungen()).toEqual(["20260101T000000Z-1"]);
+  };
+
+  it("neue Fassung liegt unter ihrer Prüfsumme, für den Webserver lesbar; sonst wird nichts angefasst", () => {
+    const r = sende(archiv(seite("neu")));
+    expect(r.aus).toBe(`TOR website OK website website=${r.summe}\n`);
+    expect(ziel()).toBe(`releases/${r.summe}`);
+    expect(lies(path.join(web(), "aktuell/index.html"))).toBe("start neu\n");
+    expect(statSync(path.join(web(), "aktuell")).mode & 0o777).toBe(0o755);
+    expect(statSync(path.join(web(), "aktuell/assets")).mode & 0o777).toBe(0o755);
+    expect(statSync(path.join(web(), "aktuell/assets/style.css")).mode & 0o777).toBe(0o644);
+    expect(readdirSync(web()).sort()).toEqual(["aktuell", "releases"]);
+    expect(lies(path.join(stub, "curl.log"))).toMatch(/^curl -q .*--resolve www\.example\.test:443:127\.0\.0\.1 /);
+    expect(aufrufe()).toBe("");
+    nichtGeschaltet();
+  });
+  it("dasselbe Archiv noch einmal: nur Gegenprobe", () => {
+    const bytes = archiv(seite("neu"));
+    sende(bytes);
+    expect(sende(bytes).aus).toBe(`TOR website OK unveraendert website=${sha(bytes)}\n`);
+  });
+  it("andere Bytes als freigegeben ⇒ pruefsumme, nichts entpackt", () => {
+    expect(sende(archiv(seite("x")), "b".repeat(64)).aus).toBe(`TOR website ABGELEHNT pruefsumme website=${"b".repeat(64)}\n`);
+    expect(sende(Buffer.alloc(0), "c".repeat(64)).aus).toContain("ABGELEHNT pruefsumme");
+    unveraendert();
+  });
+  it("zu großes Archiv ⇒ eingabe", () => {
+    mutiere("lib/website.sh", "WEB_MAX_TGZ=$((50 * 1024 * 1024))\n", "WEB_MAX_TGZ=10\n");
+    expect(sende(archiv(seite("x"))).aus).toContain("ABGELEHNT eingabe");
+    unveraendert();
+  });
+  it.each([
+    ["Verweis", ["./boese", "l", "/etc/passwd"]],
+    ["Hardlink", ["./boese", "h", "./index.html"]],
+    ["FIFO", ["./boese", "p", ""]],
+    ["Gerät", ["./boese", "c", ""]],
+    ["absoluter Pfad", ["/tmp/boese", "f", "x"]],
+    ["Ausbruch mit ..", ["./assets/../../boese", "f", "x"]],
+    [".. am Anfang", ["../boese", "f", "x"]],
+    ["versteckte Datei", ["./.htaccess", "f", "x"]],
+    ["Sonderzeichen", ["./a b", "f", "x"]],
+    ["doppelter Name", ["./index.html", "f", "zweite"]],
+    ["Datei als Verzeichnis", ["./index.html/x", "f", "x"]],
+  ])("Angriff im Archiv: %s ⇒ abgelehnt, alte Fassung bleibt", (_n, eintrag) => {
+    const r = sende(archiv([...seite("x"), eintrag]));
+    expect(r.aus).toBe(`TOR website ABGELEHNT archiv website=${r.summe}\n`);
+    unveraendert();
+    expect(existsSync(path.join(web(), "boese"))).toBe(false);
+  });
+  it.each(["index.html", "404.html", "assets/style.css"])("ohne %s ist die Fassung unvollständig", (fehlt) => {
+    expect(sende(archiv(seite("x").filter(([n]) => n !== `./${fehlt}`))).aus).toContain("ABGELEHNT archiv");
+    unveraendert();
+  });
+  it("kein gzip und zu viele Einträge ⇒ abgelehnt", () => {
+    expect(sende(Buffer.from("kein archiv")).aus).toContain("ABGELEHNT archiv");
+    mutiere("lib/website-tar.py", "MAX_EINTRAEGE = 2000", "MAX_EINTRAEGE = 3");
+    expect(sende(archiv(seite("x"))).aus).toContain("ABGELEHNT archiv");
+    unveraendert();
+  });
+  it.each([["alter Inhalt wird ausgeliefert", "web_alt"], ["unbekannte Seite ohne 404", "web_kein404"]])("Gegenprobe scheitert (%s) ⇒ zurück, neue Fassung weg", (_n, datei) => {
+    schreibe(path.join(stub, datei), "");
+    const r = sende(archiv(seite("x")));
+    expect(r.code).toBe(5);
+    expect(r.aus).toBe(`TOR website GESCHEITERT gegenprobe website=${r.summe}\n`);
+    unveraendert();
+  });
+  it.each([
+    ["Link fehlt", () => rmSync(path.join(web(), "aktuell")), "web-link"],
+    ["Link zeigt nach draußen", () => { rmSync(path.join(web(), "aktuell")); symlinkSync("/etc", path.join(web(), "aktuell")); }, "web-link"],
+    ["releases für andere schreibbar", () => chmodSync(path.join(web(), "releases"), 0o777), "web-verzeichnis"],
+    ["fremder Zugang", () => schreibe(zugangRoot(), `${schluessel.fremd.pub}\n`, 0o600), "zugang"],
+  ])("fail-closed: %s", (_n, vorher, grund) => {
+    vorher();
+    expect(sende(archiv(seite("x"))).aus).toContain(`ABGELEHNT ${grund} `);
+    expect(fassungen()).toEqual(["20260101T000000Z-1"]);
+  });
+  it("gesperrtes Archiv ⇒ abgelehnt", () => {
+    const bytes = archiv(seite("x"));
+    schreibe(path.join(tor, "sperrliste"), `quelle ${sha(bytes)}\n`);
+    expect(sende(bytes).aus).toContain("ABGELEHNT gesperrt");
+    unveraendert();
+  });
+  it("höchstens 5 eigene Fassungen; fremde bleiben immer", () => {
+    const summen = [1, 2, 3, 4, 5, 6, 7].map((i) => sende(archiv(seite(`v${i}`))).summe);
+    const eigene = fassungen().filter((n) => /^[0-9a-f]{64}$/.test(n));
+    expect(eigene.length).toBeLessThanOrEqual(5);
+    expect(eigene).toContain(summen[6]);
+    expect(eigene).toContain(summen[5]);
+    expect(fassungen()).toContain("20260101T000000Z-1");
+  });
+  it("über tor-ssh: Rolle k3, Archiv über stdin", () => {
+    const bytes = archiv(seite("ssh"));
+    const r = spawnSync(TOR_SSH(), ["k3"], { input: bytes, encoding: "utf8", timeout: 60_000, env: { SSH_ORIGINAL_COMMAND: `website ${sha(bytes)}` } });
+    expect(r.stdout).toBe(`TOR website OK website website=${sha(bytes)}\n`);
   });
 });

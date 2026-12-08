@@ -14,6 +14,7 @@
 #    ausliefern <commit> sha256:<bild> rueckweg=erlaubt|gesperrt   Stufe C
 #    rueckweg                                       Stufe A: auf den vorigen Stand, höchstens einmal, nie weg von „gesperrt“
 #    neustart                                       Stufe A: laufenden Dienst neu starten (gleicher Container)
+#    website <sha256>                               Website-Archiv über stdin; nur Inhalt (lib/website.sh)
 #    quittieren                                     NUR Betreiber direkt (steht nicht in der Grammatik von tor-ssh)
 #
 #  ohne MODUS (Variante B, geparkt, wird nicht installiert): als root über sudo (sudoers.beispiel), genau ein
@@ -63,7 +64,7 @@ ablehnen() { antwort 3 ABGELEHNT "$1" "${@:2}"; }
 unsicher() { antwort 4 FEHLER "$1" "${@:2}"; }
 
 (($# >= 1 && $# <= 4)) || ungueltig aufruf
-case "$1" in status | kandidat | abnahme | ausliefern | rueckweg | neustart | quittieren) AKTION="$1" ;; *) ungueltig aufruf ;; esac
+case "$1" in status | kandidat | abnahme | ausliefern | rueckweg | neustart | website | quittieren) AKTION="$1" ;; *) ungueltig aufruf ;; esac
 ARGS=("${@:2}")
 
 # Eigentum und Rechte, nie ein symbolischer Verweis, für andere nie schreibbar. Zwei Arten:
@@ -126,11 +127,12 @@ while IFS= read -r _z || [[ -n "$_z" ]]; do
   _k="${BASH_REMATCH[1]}" _w="${BASH_REMATCH[2]}"
   case "$_k" in
     MODUS) [[ "$_w" == ausfuehrer ]] || unsicher konfiguration ;;
+    WEB_HOST) [[ "$_w" =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$ && "$_w" != *..* ]] || unsicher konfiguration ;;
     QUELLE_URL) [[ "$_w" =~ $QUELLE_RE && "$_w" != *..* ]] || unsicher konfiguration ;;
     ZUGANG_DATEIEN) [[ "$_w" =~ ^/[A-Za-z0-9._/-]+(:/[A-Za-z0-9._/-]+){1,3}$ && "$_w" != *..* ]] || unsicher konfiguration ;;
     AGENT_KONTO | SICHERUNG_BENUTZER) [[ "$_w" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || unsicher konfiguration ;;
     DIENST_UID) [[ "$_w" =~ ^[1-9][0-9]{0,9}$ ]] || unsicher konfiguration ;;
-    GIT | HEIM | DOCKER | SSH_KEYGEN | SCHALTER | EINGANG | ZUSTAND | VERZ | SICHERUNG_VERZ | SICHERUNG_KONFIG | FREIGABEN | KONTEN_PASSWD | KONTEN_GROUP)
+    CURL | WEB_DIR | GIT | HEIM | DOCKER | SSH_KEYGEN | SCHALTER | EINGANG | ZUSTAND | VERZ | SICHERUNG_VERZ | SICHERUNG_KONFIG | FREIGABEN | KONTEN_PASSWD | KONTEN_GROUP)
       [[ "$_w" =~ $PFAD_RE && "$_w" != *..* ]] || unsicher konfiguration ;;
     ANWENDUNG_URL) [[ "$_w" =~ ^https://[a-z0-9.-]+$ ]] || unsicher konfiguration ;;
     KONTAKT_MAIL) [[ "$_w" =~ ^[a-z0-9._-]+@[a-z0-9.-]+$ ]] || unsicher konfiguration ;;
@@ -144,7 +146,7 @@ done <"$WURZEL/tor.conf"
 MODUS="${KONF[MODUS]:-signatur}"
 GEMEINSAM="DOCKER SSH_KEYGEN SCHALTER ZUSTAND VERZ SICHERUNG_VERZ SICHERUNG_KONFIG FREIGABEN ANWENDUNG_URL KONTAKT_MAIL"
 if [[ "$MODUS" == ausfuehrer ]]; then
-  PFLICHT="$GEMEINSAM MODUS GIT QUELLE_URL HEIM ZUGANG_DATEIEN"
+  PFLICHT="$GEMEINSAM MODUS GIT QUELLE_URL HEIM ZUGANG_DATEIEN CURL WEB_DIR WEB_HOST"
 else
   PFLICHT="$GEMEINSAM EINGANG PRUEFER SCHLUESSELART AGENT_KONTO SICHERUNG_BENUTZER DIENST_UID KONTEN_PASSWD KONTEN_GROUP"
 fi
@@ -160,14 +162,15 @@ if [[ "$MODUS" == ausfuehrer ]]; then
     kandidat) ((${#ARGS[@]} == 1)) && [[ "${ARGS[0]}" =~ ^[0-9a-f]{40}$ ]] || aufruf_ungueltig ;;
     ausliefern) ((${#ARGS[@]} == 3)) && [[ "${ARGS[0]}" =~ ^[0-9a-f]{40}$ && "${ARGS[1]}" =~ ^sha256:[0-9a-f]{64}$ &&
       "${ARGS[2]}" =~ ^rueckweg=(erlaubt|gesperrt)$ ]] || aufruf_ungueltig ;;
+    website) ((${#ARGS[@]} == 1)) && [[ "${ARGS[0]}" =~ ^[0-9a-f]{64}$ ]] || aufruf_ungueltig ;;
     *) ((${#ARGS[@]} == 0)) || aufruf_ungueltig ;;
   esac
   # Code gehört root (CODE_UID); ausgeführt wird nie als root.
   [[ "$EIGNER" == "$CODE_UID" ]] || unsicher wurzel
   ((EUID != 0)) || unsicher konto
-  for _f in tor-ssh lib/ausfuehrer.sh lib/baum-hash.sh; do code_vertraut "$WURZEL/$_f" f || unsicher wurzel; done
+  for _f in tor-ssh lib/ausfuehrer.sh lib/baum-hash.sh lib/website.sh lib/website-tar.py; do code_vertraut "$WURZEL/$_f" f || unsicher wurzel; done
 else
-  ((${#ARGS[@]} == 0)) && [[ "$AKTION" != neustart ]] || aufruf_ungueltig
+  ((${#ARGS[@]} == 0)) && [[ "$AKTION" != neustart && "$AKTION" != website ]] || aufruf_ungueltig
   [[ "$EIGNER" == "$EUID" ]] || unsicher wurzel
   for _f in lib/pruefer-ssh.sh lib/einlesen.py; do code_vertraut "$WURZEL/$_f" f || unsicher wurzel; done
 fi
@@ -177,7 +180,7 @@ EINGANG="${KONF[EINGANG]:-}" SCHLUESSELART="${KONF[SCHLUESSELART]:-}"
 # /usr/bin/python3 ist meist ein Verweis in einem root-eigenen Verzeichnis: geprüft wird das Ziel samt Vorfahren.
 PYTHON="$(realpath -e /usr/bin/python3 2>/dev/null)" || unsicher werkzeug
 WERKZEUGE=("$DOCKER" "$SSH_KEYGEN" "$PYTHON")
-[[ "$MODUS" != ausfuehrer ]] || WERKZEUGE+=("${KONF[GIT]}")
+[[ "$MODUS" != ausfuehrer ]] || WERKZEUGE+=("${KONF[GIT]}" "${KONF[CURL]}")
 for _f in "${WERKZEUGE[@]}"; do code_vertraut "$_f" x && vorfahren_vertraut "$_f" "$EIGNER" || unsicher werkzeug; done
 # M-3: Was die Docker-CLI nachlädt, bestimmt nicht das Heim des Betriebskontos. Konfiguration: nur die leere des Tors
 # (Teil des Code-Baums). Plugins: nur aus den Systemverzeichnissen, und jedes davon geprüft wie ein Werkzeug.
@@ -275,6 +278,8 @@ if [[ "$MODUS" == ausfuehrer ]]; then
   export DOCKER_CONFIG="$WURZEL/docker-config" BUILDX_CONFIG="$ZUSTAND/buildx" BUILDX_BUILDER=default
   # shellcheck source=tor/lib/ausfuehrer.sh
   source "$WURZEL/lib/ausfuehrer.sh" || unsicher wurzel
+  # shellcheck source=tor/lib/website.sh
+  source "$WURZEL/lib/website.sh" || unsicher wurzel
 else
   # shellcheck source=tor/lib/pruefer-ssh.sh
   source "$WURZEL/lib/pruefer-${KONF[PRUEFER]}.sh" || unsicher pruefer
@@ -689,6 +694,10 @@ quittieren)
 
 neustart)
   ausfuehrer_neustart # nur Ausführer-Modus; der geparkte Modus weist „neustart“ schon beim Aufruf ab
+  ;;
+
+website)
+  ausfuehrer_website "${ARGS[0]}" # ebenso nur Ausführer-Modus
   ;;
 esac
 antwort 4 FEHLER unerreichbar
