@@ -4,7 +4,7 @@ Erzeugt von `werkzeug/acc45-backlog.mjs` aus `docs/acc45/work-packages.json` (ni
 
 **Kritischer Pfad gemeinsam** (offener Entwicklungsaufwand, ohne extern): WP-I4 → WP-I7 → WP-I8 → WP-I9 → WP-I34 → WP-I37 = **39–69 PT**
 **Ohne Intelligence:** WP-23 = **21–36 PT**
-**Offener Entwicklungsaufwand:** 374,73–655,2 PT in 168 Paketen (zuzüglich 34 externe Abnahmen/Entscheidungen)
+**Offener Entwicklungsaufwand:** 374,48–654,7 PT in 167 Paketen (zuzüglich 34 externe Abnahmen/Entscheidungen)
 
 WP-09 ist nur Livegang-Reihenfolge und zählt im Pfad nicht als Abhängigkeit. Der Graph zeigt nur offene Pakete.
 
@@ -77,7 +77,6 @@ flowchart LR
     MODULPRUEFUNG_AUTO["MODULPRUEFUNG-AUTO<br/>READY"]
     BETREIBERSITZUNG["BETREIBERSITZUNG<br/>BLOCKED"]
     E8_ABNAHME["E8-ABNAHME<br/>BLOCKED"]
-    W204_LIEFERUNG["W204-LIEFERUNG<br/>BLOCKED"]
     VARIANTE_C["VARIANTE-C<br/>BLOCKED"]
     W220["W220<br/>REVIEW"]
     W221["W221<br/>REVIEW"]
@@ -411,8 +410,6 @@ flowchart LR
   E_DEPLOY_1 --> E_DEPLOY_3
   E_DEPLOY_1 --> BETREIBERSITZUNG
   MODULPRUEFUNG_AUTO --> BETREIBERSITZUNG
-  E8_ABNAHME --> W204_LIEFERUNG
-  W204_LIEFERUNG --> VARIANTE_C
   WP48_9_MATRIX --> VARIANTE_C
   RECHT_1 --> RECHT_1b
 ```
@@ -724,7 +721,7 @@ flowchart LR
 | MODULPRUEFUNG-AUTO | acc45 | P1 | 0,5–1,5 | 0,5–1,5 | – | – | sonnet | READY |
 | BETREIBERSITZUNG | acc45 | P1 | 0,25–0,5 | 0,25–0,5 | E-DEPLOY-1, MODULPRUEFUNG-AUTO | – | sonnet | BLOCKED |
 | E8-ABNAHME | acc45 | P1 | 0,25–0,5 | 0,25–0,5 | – | – | sonnet | BLOCKED |
-| W204-LIEFERUNG | acc45 | P1 | 0,25–0,5 | 0,25–0,5 | E8-ABNAHME | – | sonnet | BLOCKED |
+| W204-LIEFERUNG | acc45 | P1 | 0,25–0,5 | 0 | – | – | sonnet | DONE |
 | VARIANTE-C | acc45 | P2 | 3–6 | 3–6 | W204-LIEFERUNG, W228, WP48-9-MATRIX | – | sonnet | BLOCKED |
 | W218 | acc45 | P2 | 0,5–1 | 0 | – | – | sonnet | INTEGRATED |
 | W219 | acc45 | P2 | 0,5–1 | 0 | – | package.json | sonnet | INTEGRATED |

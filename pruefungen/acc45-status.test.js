@@ -84,7 +84,8 @@ describe("Repo-Stand: Quelle gültig, alle erzeugten Zahlen passen", () => {
     /* Heute belegt produktiv: WP-01 (H8+), WP-08 (lesende Prüfung) und WEB-2 (Website, Betreiberabnahme 08.12.2026,
        docs/acc45/WEB-2-AUSLIEFERUNG-2026-12-08.md),
        dazu WEB-3 (docs/acc45/WEB-3-AUSLIEFERUNG-2026-12-08.md). */
-    expect(q.pakete.filter((p) => p.stufen.produktiv.wert === true).map((p) => p.id).sort()).toEqual(["WEB-2", "WEB-3", "WP-01", "WP-08"]);
+    /* W204-LIEFERUNG: Betreiberfreigabe und Auslieferung 08.12.2026, docs/acc45/W204-REL-AUSLIEFERUNG-2026-12-08.md. */
+    expect(q.pakete.filter((p) => p.stufen.produktiv.wert === true).map((p) => p.id).sort()).toEqual(["W204-LIEFERUNG", "WEB-2", "WEB-3", "WP-01", "WP-08"]);
   });
 
   it("öffentliches Repo: keine lokalen Felder, keine Mailadressen oder IP-Adressen in der Quelle", async () => {

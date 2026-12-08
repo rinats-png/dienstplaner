@@ -4,10 +4,10 @@ Koordinator: lokale Claude-Code-Sitzung auf dem Lenovo (`DESKTOP-TO0I59E`)
 
 ## Wiederanlaufstand (maßgeblich, laufend gepflegt)
 
-**Aktuell, Stand 08.12. 18:40 MEZ.** Nur dieser Abschnitt bis „Historie“ ist maßgeblich; alle Produktionsangaben weiter unten sind Geschichte.
-- **Produktion: `centric-dp:5b70b60a`** (`sha256:dcc884e0…bec4`), W243 abgenommen; Rückweg `centric-dp:df2b4101` mit `.vor-20261207T123853Z/`. Seitdem keine Produktionsänderung.
+**Aktuell, Stand 08.12. 19:35 MEZ.** Nur dieser Abschnitt bis „Historie“ ist maßgeblich; alle Produktionsangaben weiter unten sind Geschichte.
+
+- **Produktion Anwendung:** `centric-dp:99163582` seit 08.12. 19:27 MEZ (W204-REL, `docs/acc45/W204-REL-AUSLIEFERUNG-2026-12-08.md`); Rückweg `centric-dp:5b70b60a` (`sha256:dcc884e0…bec4`). Anmeldeabnahme durch den Betreiber offen.
 - **Entwicklung: `acc45/steuerung-archiv`**, Sammel f integriert (`f11e25a1`: W248, W248b, W250, SEO-Werkzeuge, SEO-Technik). Nicht produktiv.
-- **Lieferlinie W204/W245/W248**: Image `centric-dp:99163582` gebaut und erprobt; Freigabe W204-REL beim Betreiber. Produktion weiter `centric-dp:5b70b60a`.
 - **WEB-3 produktiv ausgeliefert und abgenommen** (08.12. 16:45, `91a36328`, Fassung `20261208T154528104757584Z-688373`; `docs/acc45/WEB-3-AUSLIEFERUNG-2026-12-08.md`). Rechtliche Abnahme offen. RECHT-1-Unterlagen vertraulich lokal; Zweige `recht1a/app-rechtstexte` und `recht1a/spur-frist` nur lokal.
 - **E-DEPLOY-1a:** AP0–AP6 samt Reviewkorrekturen lokal auf `edeploy1a/ausfuehrer`, nicht gepusht, nicht installiert; offen Delta-Review, Erprobung (AP7), Anleitung (AP9).
 - **Website: WEB-2 produktiv ausgeliefert und abgenommen** (08.12. 14:56, `69705b07`, Fassung `releases/20261208T135644235515205Z-657071`; `docs/acc45/WEB-2-AUSLIEFERUNG-2026-12-08.md`). Offen: Zweig `website/korrektur-gesamt` integrieren; RECHT-1.

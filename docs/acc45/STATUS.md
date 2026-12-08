@@ -18,17 +18,17 @@ oder `"teilweise"`, jeweils mit Beleg (PR, Commit, Nachweis). „Geplant“, „
 <!-- AUTO:BEGIN -->
 Erzeugt aus `docs/acc45/work-packages.json` (Schema 2) mit `node werkzeug/acc45-backlog.mjs status-schreiben` — nicht von Hand ändern.
 
-**Pakete gesamt:** 336 · BLOCKED 130 · READY 28 · IN_PROGRESS 27 · REVIEW 18 · INTEGRATED 128 · DONE 5
+**Pakete gesamt:** 336 · BLOCKED 129 · READY 28 · IN_PROGRESS 27 · REVIEW 18 · INTEGRATED 128 · DONE 6
 
 | Strang | Pakete | BLOCKED | READY | IN_PROGRESS | REVIEW | INTEGRATED | DONE | offener Aufwand PT |
 |---|---|---|---|---|---|---|---|---|
-| ACC45 | 184 | 60 | 9 | 11 | 9 | 91 | 4 | 106,72–196,3 |
+| ACC45 | 184 | 59 | 9 | 11 | 9 | 91 | 5 | 106,47–195,8 |
 | WP-19-Module | 15 | 12 | 0 | 2 | 0 | 1 | 0 | 62,5–97,5 |
 | Intelligence | 40 | 17 | 0 | 9 | 0 | 14 | 0 | 166–292 |
 | Folgepakete | 62 | 23 | 3 | 5 | 9 | 22 | 0 | 39,5–69,4 |
 | Extern/Entscheidungen | 35 | 18 | 16 | 0 | 0 | 0 | 1 | 20,35–46,1 |
 
-Offener Entwicklungsaufwand (ohne extern, ohne bedingtes WP-I35): **374,73–655,2 PT**. Integrierte Pakete zählen nicht mehr mit (bis 2026-11-03 zählten sie bis DONE weiter); was ihnen fehlt, steht als Statusstufe und in den externen Paketen.
+Offener Entwicklungsaufwand (ohne extern, ohne bedingtes WP-I35): **374,48–654,7 PT**. Integrierte Pakete zählen nicht mehr mit (bis 2026-11-03 zählten sie bis DONE weiter); was ihnen fehlt, steht als Statusstufe und in den externen Paketen.
 
 **Kritische Pfade** (offener Aufwand, Mitte der Spanne maßgeblich):
 
@@ -244,7 +244,7 @@ WP-23 (acc45, 21–36 PT offen) · WP-40 (acc45, 1,5–2,25 PT offen) · WP-28b 
 
 ✓ belegt · T teilweise (z. B. nur Server-Teilumfang) · – nicht erreicht oder nicht belegt. „Staging“, „Freigabe“ und
 „prod.“ stehen nur mit Beleg auf ✓. Gezeigt sind alle Pakete mit mindestens einer erreichten Stufe; alle übrigen
-113 offenen Entwicklungspakete stehen auf allen Stufen auf „–“.
+112 offenen Entwicklungspakete stehen auf allen Stufen auf „–“.
 
 | Paket | Status | impl. | lokal | Review | integr. | Staging | Freigabe | prod. |
 |---|---|---|---|---|---|---|---|---|
@@ -424,6 +424,7 @@ WP-23 (acc45, 21–36 PT offen) · WP-40 (acc45, 1,5–2,25 PT offen) · WP-28b 
 | W227 | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
 | W226 | REVIEW | ✓ | – | – | – | – | – | – |
 | E-DEPLOY-1 | IN_PROGRESS | ✓ | – | – | – | – | – | – |
+| W204-LIEFERUNG | DONE | ✓ | ✓ | ✓ | ✓ | – | ✓ | ✓ |
 | W218 | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
 | W219 | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
 | W228 | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |

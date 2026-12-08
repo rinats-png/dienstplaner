@@ -3,20 +3,20 @@
   "hinweis": "Einzige maßgebliche Quelle für Pakete, Status, Statusstufen, Aufwand und Abhängigkeiten. Ändern nur hier, danach node werkzeug/acc45-backlog.mjs status-schreiben. Kopfzahlen (anzahl … kritischerPfad) werden erzeugt.",
   "anzahl": 336,
   "statusZaehlung": {
-    "BLOCKED": 130,
+    "BLOCKED": 129,
     "READY": 28,
     "IN_PROGRESS": 27,
     "REVIEW": 18,
     "INTEGRATED": 128,
-    "DONE": 5
+    "DONE": 6
   },
   "jeStrang": {
     "acc45": {
       "pakete": 184,
-      "offen": 89,
+      "offen": 88,
       "restPT": {
-        "min": 106.72499999999998,
-        "max": 196.29999999999995
+        "min": 106.47499999999998,
+        "max": 195.79999999999995
       }
     },
     "wp19": {
@@ -53,8 +53,8 @@
     }
   },
   "offenerAufwandPT": {
-    "min": 374.72500000000014,
-    "max": 655.2000000000003
+    "min": 374.47500000000014,
+    "max": 654.7000000000003
   },
   "kritischerPfad": {
     "summe": 54,
@@ -8746,28 +8746,28 @@
       "strang": "acc45",
       "prio": "P1",
       "aufwandPT": {"min":0.25,"max":0.5},
-      "steuerung": {"stand":"2026-12-07","rang":null,"blockade":"Auslieferung gesperrt bis zur E-8-Abnahme","schreibbereich":[],"pruefung":"opus"},
-      "abhaengigkeiten": ["E8-ABNAHME"],
-      "status": "BLOCKED",
+      "steuerung": {"stand":"2026-12-07","rang":null,"blockade":null,"schreibbereich":[],"pruefung":"opus"},
+      "abhaengigkeiten": [],
+      "status": "DONE",
       "stufen": {
-        "implementiert": {"wert":false,"beleg":null},
-        "lokalGetestet": {"wert":false,"beleg":null},
-        "reviewt": {"wert":false,"beleg":null},
-        "integriert": {"wert":false,"beleg":null},
+        "implementiert": {"wert":true,"beleg":"Commit 99163582dd4d"},
+        "lokalGetestet": {"wert":true,"beleg":"Vitest, Browser, Sammelprüfung zum Kandidaten 99163582"},
+        "reviewt": {"wert":true,"beleg":"unabhängige Reviews, lokale Prüfablage"},
+        "integriert": {"wert":true,"beleg":"Merge 3d49dacd27cd auf acc45/steuerung-archiv"},
         "stagingGeprueft": {"wert":false,"beleg":null},
-        "fachlichFreigegeben": {"wert":false,"beleg":null},
-        "produktiv": {"wert":false,"beleg":null}
+        "fachlichFreigegeben": {"wert":true,"beleg":"Betreiberfreigabe W204-REL 08.12.2026"},
+        "produktiv": {"wert":true,"beleg":"docs/acc45/W204-REL-AUSLIEFERUNG-2026-12-08.md"}
       },
       "branch": null,
       "agent": null,
       "modell": "sonnet",
       "konfliktzonen": [],
       "pr": [],
-      "nachweis": "docs/acc45/BACKLOG-ABGLEICH-2026-12-07.md (Zweig w222/backlog)",
+      "nachweis": "docs/acc45/W204-REL-AUSLIEFERUNG-2026-12-08.md",
       "akzeptanz": "W204 als eigene Sicherheitslieferung ausliefern",
       "tests": "",
       "dateien": "",
-      "notiz": ""
+      "notiz": "Ausgeliefert 08.12.2026 nach Betreiberfreigabe; Anmeldeabnahme durch den Betreiber offen."
     },
     {
       "id": "VARIANTE-C",
