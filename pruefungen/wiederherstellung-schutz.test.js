@@ -164,7 +164,7 @@ describe("frühere Personalnummern bei der Rücksicherung (W248c)", () => {
       expect([p.anonym, "frueherePersonalnummern" in p]).toEqual([true, false]);
     }
   });
-  /* B1: Verworfen wird die Liste nur bei genau `anonym: true` ohne Nummer; sonst wäre W204 über die Rücksicherung umgehbar. */
+  /* Verworfen wird die Liste nur bei genau `anonym: true` ohne Nummer (W204). */
   for (const [fall, extra] of [
     ['`anonym: "x"` mit Nummer', { anonym: "x" }],
     ['`anonym: "x"` ohne Nummer', { anonym: "x", personalnummer: "" }],

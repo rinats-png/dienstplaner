@@ -15,7 +15,7 @@
    Die Endpunkte stehen in server/funktionen/daten.mjs.
    ========================================================================== */
 
-import { gespeicherterBetrieb, rollenwechselErlaubt, VERTRAGSFELDER, BETREIBERSTAMM, darfPlanFreigeben } from "./rechte.mjs";
+import { gespeicherterBetrieb, rollenwechselErlaubt, VERTRAGSFELDER, BETREIBERSTAMM, darfPlanFreigeben, anonymWertGueltig } from "./rechte.mjs";
 import { PERSONENFELDER, VOLL_PERSON, VOLL_BETRIEB } from "./sicht.mjs";
 import { stempelBeiWiederherstellung } from "./stempelintegritaet.mjs";
 import { abschlussBeiWiederherstellung } from "./monatsabschluss.mjs";
@@ -344,9 +344,15 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
       if (liste.size) rein[FRUEHERE_NUMMERN] = [...liste];
       else delete rein[FRUEHERE_NUMMERN];
     }
+    /* Wertform von `anonym` (rechte.mjs anonymWertFehler): Aus der Sicherung kommt nur wahr, falsch oder fehlend; sonst gilt
+       der jetzige Stand der Person, ohne ihn fehlt das Feld. Abgewiesen wird die Rücksicherung deswegen nicht. */
+    if (!anonymWertGueltig(rein.anonym)) {
+      if (heute2 && "anonym" in heute2) rein.anonym = heute2.anonym;
+      else delete rein.anonym;
+    }
     /* W248c Nacharbeit: Eine in der Sicherung anonyme Person ohne Nummer bringt nie frühere Nummern mit — auch wenn es sie nur
-       dort gibt. Nur genau `anonym === true` UND ohne Nummer (wie vomServerAnonymisiert): Ein anderer Wert (PUT nimmt z. B. "x"
-       an) oder eine Nummer lässt die Liste stehen, sonst wäre die Zweitidentitätsprüfung (W204) umgehbar. */
+       dort gibt. Nur genau `anonym === true` UND ohne Nummer (wie vomServerAnonymisiert): Bei jedem anderen Wert und mit Nummer
+       bleibt die Liste stehen (W204). */
     if (p.anonym === true && !personalnummerNorm(p.personalnummer)) delete rein[FRUEHERE_NUMMERN];
     return rein;
   });
