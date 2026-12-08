@@ -32,6 +32,21 @@ unabhängiges Review (AP8).
 Grund: `ausliefern` lehnt fail-closed ab, solange ein anderer Zugang als `tor-ssh` oder ein Betreiberschlüssel
 besteht. Der alte Zugang wird nie in die Betreiberliste eingetragen.
 
+## Maßgebliche Gegenprobe (nach H4 und erneut nach H6, M-1)
+Die Ausgaben des Installers und von `tor.sh status` rechnet Code, der selbst geprüft werden soll. Maßgeblich ist
+deshalb, was der Betreiber als root **selbst tippt** (nur Systemwerkzeuge), verglichen am Handy mit `tor-baum=` aus
+`tor-pruefsumme.yml` zum freigegebenen Commit:
+
+<!-- gegenprobe -->
+```sh
+cd /opt/centric-tor && find . ! -type f ! -type d
+find . -type f ! -path ./tor.conf ! -path ./sperrliste ! -path ./betreiber-schluessel ! -path ./tor-schluessel ! -path ./erlaubte-signierer ! -path ./schluessel-sperre -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum
+```
+
+Die erste Zeile darf **nichts** ausgeben (kein Verweis, keine Sonderdatei), die zweite muss den Wert `tor-baum` zeigen.
+Danach die nicht erfassten Dateien lesen: `cat tor.conf sperrliste betreiber-schluessel tor-schluessel`. Weicht etwas
+ab: nichts freigeben, keine Secrets eintragen.
+
 ## Bei H4 und H6
 - Die Inventur läuft im Installer mit (nur lesend; Ausgabe nicht ins Repository). Unvollständig heißt Abbruch.
 - `tor-baum` mit dem aus dem freigegebenen Commit berechneten Wert vergleichen.

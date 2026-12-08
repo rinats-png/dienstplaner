@@ -68,6 +68,22 @@ describe.skipIf(!LINUX)("baum-bauen.sh: derselbe Baum für Installation und Gege
     expect(hash(b).aus.trim()).not.toBe(ha);
   });
 
+  it("M-1: die dokumentierte Gegenprobe aus Systemwerkzeugen rechnet dasselbe und zeigt Verweise", () => {
+    const a = path.join(t, "a");
+    expect(bauen(REPO, a).code).toBe(0);
+    for (const f of ["tor.conf", "sperrliste", "betreiber-schluessel", "tor-schluessel"]) writeFileSync(path.join(a, f), "x\n");
+    const doku = lies(path.join(REPO, "docs/acc45/E-DEPLOY-1a-STAND-2026-12-08.md"));
+    const [verweise, summe] = doku.match(/<!-- gegenprobe -->\n```sh\n([\s\S]*?)```/)[1].trim().split("\n");
+    expect(verweise).toContain("cd /opt/centric-tor && ");
+    const sh = (z) => lauf("bash", ["-c", z], { cwd: a, env: { PATH: "/usr/bin:/bin", LANG: "de_DE.UTF-8" } }).aus.trim();
+    const nurFind = verweise.replace("cd /opt/centric-tor && ", "");
+    expect(sh(nurFind)).toBe("");
+    expect(sh(summe).split(" ")[0]).toBe(hash(a).aus.trim());
+    expect(summe).not.toContain("baum-hash");
+    symlinkSync("/etc/passwd", path.join(a, "lib/x"));
+    expect(sh(nurFind)).toBe("./lib/x");
+  });
+
   it("Ziel vorhanden, Verweis oder fehlende Datei in der Quelle ⇒ Abbruch", () => {
     const z = path.join(t, "z");
     mkdirSync(z);
@@ -219,10 +235,11 @@ describe("Workflows des Tors: Form", () => {
     expect(r).toMatchObject({ type: "choice", default: "gesperrt", options: ["gesperrt", "erlaubt"] });
   });
 
-  it("tor-pruefsumme rechnet mit baum-bauen.sh und baum-hash.sh aus dem angegebenen Commit", () => {
+  it("tor-pruefsumme baut mit baum-bauen.sh aus dem angegebenen Commit und rechnet mit baum-hash.sh von main (M-1)", () => {
     const run = laden("tor-pruefsumme.yml").jobs.pruefsumme.steps[1].run;
     expect(run).toContain('bash "$RUNNER_TEMP/quelle/tor/lib/baum-bauen.sh" "$RUNNER_TEMP/quelle" "$RUNNER_TEMP/baum"');
-    expect(run).toContain('baum-hash.sh" "$RUNNER_TEMP/baum"');
+    expect(run).toContain('bash steuerung/tor/lib/baum-hash.sh "$RUNNER_TEMP/baum"');
+    expect(run).not.toContain("quelle/tor/lib/baum-hash.sh");
     expect(run).toContain("auf-main.sh steuerung \"$COMMIT\" refs/remotes/origin/main");
   });
 });

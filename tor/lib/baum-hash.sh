@@ -7,7 +7,9 @@
 #  baum-hash.sh --liste <verzeichnis> — die Zeilen, über die diese Prüfsumme gerechnet wird (zum Vergleich je Datei).
 #  Dieselbe Rechnung für status (tor.sh), Installation und Gegenprobe: sha256 über die nach Namen sortierten
 #  Zeilen „sha256  ./pfad“ aller regulären Dateien. Nicht enthalten sind die Dateien, die je Server entstehen
-#  (Konfiguration, Sperren, Schlüssellisten). Ausgabe: 64 Hex-Zeichen. Rückgabe ungleich 0: nicht verlässlich.
+#  (Konfiguration, Sperren, Schlüssellisten). Dieses Skript prüft sich dabei selbst (M-1): Maßgeblich ist die vom
+#  Betreiber getippte Zeile aus Systemwerkzeugen in docs/acc45/E-DEPLOY-1a-STAND-2026-12-08.md („Gegenprobe“); sie
+#  rechnet genau diese Definition. Wer hier die Ausnahmen oder die Sortierung ändert, ändert sie dort mit. Ausgabe: 64 Hex-Zeichen. Rückgabe ungleich 0: nicht verlässlich.
 # =====================================================================
 set -euo pipefail
 export LC_ALL=C PATH=/usr/bin:/bin

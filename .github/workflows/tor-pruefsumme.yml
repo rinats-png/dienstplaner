@@ -44,7 +44,7 @@ jobs:
           ((rc == 0)) || { echo "::error::Commit liegt nicht auf der ersten Elternlinie von main"; exit 1; }
           git -C steuerung worktree add -q --detach "$RUNNER_TEMP/quelle" "$COMMIT"
           bash "$RUNNER_TEMP/quelle/tor/lib/baum-bauen.sh" "$RUNNER_TEMP/quelle" "$RUNNER_TEMP/baum"
-          baum="$(bash "$RUNNER_TEMP/quelle/tor/lib/baum-hash.sh" "$RUNNER_TEMP/baum")"
+          baum="$(bash steuerung/tor/lib/baum-hash.sh "$RUNNER_TEMP/baum")"
           [[ "$baum" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::Prüfsumme nicht ermittelbar"; exit 1; }
           {
             echo "### Tor-Baum für $COMMIT"
@@ -52,7 +52,7 @@ jobs:
             echo "tor-baum=$baum"
             echo
             echo '```'
-            bash "$RUNNER_TEMP/quelle/tor/lib/baum-hash.sh" --liste "$RUNNER_TEMP/baum"
+            bash steuerung/tor/lib/baum-hash.sh --liste "$RUNNER_TEMP/baum"
             echo '```'
           } >>"$GITHUB_STEP_SUMMARY"
           echo "tor-baum=$baum"

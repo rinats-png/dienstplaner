@@ -549,6 +549,7 @@ trocken | ausfuehren)
   schritt "Selbstprüfung: tor.sh status als $KONTO meldet OK mit diesem tor-baum" selbstpruefung
   if ((AENDERT == 0)); then echo "TROCKENLAUF — nichts verändert."; exit 0; fi
   konfig_zeigen
+  echo "Maßgeblich ist die selbst getippte Gegenprobe (docs/acc45/E-DEPLOY-1a-STAND-2026-12-08.md), jetzt und nach H6."
   echo "Installiert. Journal: $JOURNAL"
   echo "Weiter (H4a, NUR K1): den Inhalt von $ABLAGE/k1.b64 nur über Termius ins Secret TOR_K1 (Umgebung kandidat)"
   echo "  kopieren, nie über den Entwicklungsrechner. TOR_K2 und TOR_K3 noch NICHT eintragen: alle Schlüssel sind vorläufig."
@@ -663,6 +664,7 @@ alte-zugaenge-entziehen)
   printf '%s\n' "$ST" >"$JOURNAL/h6" || exit 4
   tor_status
   echo "Danach: schluessel-rotieren --rolle k1, k2 und k3 (je --ausfuehren): die Schlüssel von H4 gelten als kopiert (H-2)."
+  echo "Die selbst getippte Gegenprobe zu tor-baum jetzt wiederholen (M-1)."
   echo "Jetzt in der ZWEITEN Sitzung eine neue Anmeldung mit dem Betreiberschlüssel prüfen, erst dann die erste schließen."
   ;;
 
