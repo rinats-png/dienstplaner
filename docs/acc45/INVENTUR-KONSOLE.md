@@ -46,7 +46,7 @@ aktuellen Sollwert und ihrer Zeichenzahl stehen in Abschnitt 3.
 > - `&&` sind zwei Zeichen. Ein `&` oder ein `;` statt `&&` startet das Skript **ohne** Prüfung.
 > - Erscheint `[1] …` (eine Zahl in Klammern) oder fehlt `&&`: **STOPP.** Befehl 3, Foto an Claude.
 > - Sollwert: genau 32 Zeichen tippen. Ein kürzerer Sollwert schwächt das Tor. Zählhilfe: 4 Blöcke zu 8 Zeichen,
->   `d641c4d3 b492c2c7 7d95d18f ded03a5d` (ohne Leerzeichen tippen; Werte aus Abschnitt 3).
+>   `962c6a47 187fc381 5203293a 89b858bb` (ohne Leerzeichen tippen; Werte aus Abschnitt 3).
 > - Vor `Enter` zählen: Befehl 2 hat genau 88 Zeichen. V1 hat 110 Zeichen, V2 hat 124 Zeichen (Abschnitt 3).
 > - Empfohlen: zuerst **K1** tippen. K1 muss `1` zeigen. Zeigt K1 `0`: Befehl 2 nicht tippen.
 >   K1 erkennt einen verkürzten Sollwert nicht. Deshalb immer auch die Zeichen zählen.
@@ -79,10 +79,10 @@ sicher, dass sie zum Skript passen. Vergleichen Sie zusätzlich mit den Werten i
 
 | Wert | Soll |
 |---|---|
-| 32-Hex im Tor (Befehl 2, Kontrolle K1) | `d641c4d3b492c2c77d95d18fded03a5d` |
-| Zeilen: `1125` | Kontrolle K2, erste Zahl |
-| Bytes: `44158` | Kontrolle K2, zweite Zahl |
-| SHA-256 (voll) | `d641c4d3b492c2c77d95d18fded03a5deaa5f400c0a84d8095f37b1ed32dc07b` |
+| 32-Hex im Tor (Befehl 2, Kontrolle K1) | `962c6a47187fc3815203293a89b858bb` |
+| Zeilen: `1126` | Kontrolle K2, erste Zahl |
+| Bytes: `44180` | Kontrolle K2, zweite Zahl |
+| SHA-256 (voll) | `962c6a47187fc3815203293a89b858bba17138de33a8db4bd74f4f394f89ce9a` |
 | eingebettete inventur.sh | `d99207298c12` (Kopfzeile des Kurzprotokolls) |
 
 Befehle (Zeichenzahl bei 12-stelligem `<ref>`; in der Tabelle steht `\|` nur wegen der Tabellenschreibweise, tippen Sie `|`):
@@ -90,11 +90,11 @@ Befehle (Zeichenzahl bei 12-stelligem `<ref>`; in der Tabelle steht `\|` nur weg
 | Nr | Zeichen | Befehl | Wirkung |
 |---|---|---|---|
 | 1 | 113 | `s=$(curl -fsSL https://raw.githubusercontent.com/rinats-png/dienstplaner/<ref>/deploy/inventur-konsole.sh)` | lädt das Skript in die Variable `s` (keine Datei) |
-| K1 | 72 | `printf %s "$s" \| sha256sum \| grep -c '^d641c4d3b492c2c77d95d18fded03a5d'` | optional: zeigt `1` (Treffer) oder `0` |
+| K1 | 72 | `printf %s "$s" \| sha256sum \| grep -c '^962c6a47187fc3815203293a89b858bb'` | optional: zeigt `1` (Treffer) oder `0` |
 | K2 | 23 | `printf %s "$s" \| wc -lc` | optional: zeigt Zeilen und Bytes |
-| 2 | 88 | `printf %s "$s" \| sha256sum \| grep -q '^d641c4d3b492c2c77d95d18fded03a5d' && bash -c "$s"` | Tor + Ausführung: nur bei passender Prüfsumme läuft das Skript (Kurzprotokoll) |
-| V1 | 110 | `printf %s "$s" \| sha256sum \| grep -q '^d641c4d3b492c2c77d95d18fded03a5d' && bash -c "$s" x --voll \| head -n 60` | nur auf Bitte: ausführlich, Zeilen 1–60 |
-| V2 | 124 | `printf %s "$s" \| sha256sum \| grep -q '^d641c4d3b492c2c77d95d18fded03a5d' && bash -c "$s" x --voll \| tail -n +61 \| head -n 60` | nur auf Bitte: Zeilen 61–120 (weiter mit +121 usw.) |
+| 2 | 88 | `printf %s "$s" \| sha256sum \| grep -q '^962c6a47187fc3815203293a89b858bb' && bash -c "$s"` | Tor + Ausführung: nur bei passender Prüfsumme läuft das Skript (Kurzprotokoll) |
+| V1 | 110 | `printf %s "$s" \| sha256sum \| grep -q '^962c6a47187fc3815203293a89b858bb' && bash -c "$s" x --voll \| head -n 60` | nur auf Bitte: ausführlich, Zeilen 1–60 |
+| V2 | 124 | `printf %s "$s" \| sha256sum \| grep -q '^962c6a47187fc3815203293a89b858bb' && bash -c "$s" x --voll \| tail -n +61 \| head -n 60` | nur auf Bitte: Zeilen 61–120 (weiter mit +121 usw.) |
 | 3 | 7 | `unset s` | entfernt die Variable |
 
 <!-- KONSOLE-WERTE-ENDE -->
