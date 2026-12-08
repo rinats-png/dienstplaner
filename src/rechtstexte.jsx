@@ -54,8 +54,8 @@ export const RECHTSTEXTE = [
     verweis: "AV-Unterlagen anfordern",
     text: "# Auftragsverarbeitung\n\nDen Vertrag zur Auftragsverarbeitung nach Artikel 28 DSGVO, das "
       + "Verzeichnis der technischen und organisatorischen Maßnahmen und die Liste der "
-      + "Unterauftragsverarbeiter (derzeit Entwürfe) erhalten Betriebe vorab — vor dem ersten Datensatz. "
-      + "Anfordern lassen sie sich über die Kontaktseite unserer Website." },
+      + "Unterauftragsverarbeiter (derzeit Entwürfe) erhalten Betriebe auf Anforderung über die Kontaktseite "
+      + "unserer Website — bitte vor der Übernahme echter Beschäftigtendaten." },
 ];
 
 /** Enthält ein Text noch Beispieldaten? Dann muss das oben stehen. */
