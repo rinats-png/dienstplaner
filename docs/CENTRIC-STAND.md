@@ -4,7 +4,7 @@ Koordinator: lokale Claude-Code-Sitzung auf dem Lenovo (`DESKTOP-TO0I59E`)
 
 ## Wiederanlaufstand (maßgeblich, laufend gepflegt)
 
-**Aktuell, Stand 08.12. 23:30 MEZ.** Nur dieser Abschnitt bis „Historie“ ist maßgeblich; alle Produktionsangaben weiter unten sind Geschichte.
+**Aktuell, Stand 08.12. 22:05 MEZ.** Nur dieser Abschnitt bis „Historie“ ist maßgeblich; alle Produktionsangaben weiter unten sind Geschichte.
 
 - **Produktion Anwendung:** `centric-dp:99163582` seit 08.12. 19:27 MEZ (W204-REL, `docs/acc45/W204-REL-AUSLIEFERUNG-2026-12-08.md`); Rückweg `centric-dp:5b70b60a` (`sha256:dcc884e0…bec4`). Anmeldeabnahme durch den Betreiber offen.
 - **Entwicklung: `acc45/steuerung-archiv`** ist der Produktion voraus; was produktiv ist, steht allein im Auslieferungsnachweis des laufenden Images.
