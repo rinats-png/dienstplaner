@@ -10,11 +10,12 @@ MIN_FREI_BYTES=$((5 * 1024 * 1024 * 1024))
 MIN_FREI_PROZENT=20
 MAX_OFFENE_KANDIDATEN=3
 MAX_BAUTEN_JE_TAG=6
+MAX_NEUSTARTS_JE_TAG=3
 QUELLEN_AUSLIEFERUNGEN=3
 MAX_QUELLE=$((512 * 1024 * 1024))
 NEUSTART_WARTEN=150
 
-SPIEGEL="$ZUSTAND/spiegel.git" FOLGE="$ZUSTAND/folge" BAUTEN="$ZUSTAND/bauten" VERBRAUCHT="$ZUSTAND/verbraucht"
+SPIEGEL="$ZUSTAND/spiegel.git" FOLGE="$ZUSTAND/folge" BAUTEN="$ZUSTAND/bauten" NEUSTARTS="$ZUSTAND/neustarts" VERBRAUCHT="$ZUSTAND/verbraucht"
 NULL40=0000000000000000000000000000000000000000
 
 # git ohne fremde Konfiguration, Haken oder andere Protokolle; nur im eigenen Spiegel.
@@ -68,20 +69,20 @@ platz_pruefen() {
   platz_ok "$wurzel" && platz_ok "$ZUSTAND"
 }
 
-# Begonnene Bauten der letzten 24 Stunden (auch gescheiterte). Unlesbare Datei = unsicher.
-BAUTEN_JUNG=()
-bauten_laden() {
+# Begonnene Bauten bzw. Neustarts der letzten 24 Stunden (auch gescheiterte). Unlesbare Datei = unsicher.
+ZEITEN_JUNG=()
+zeiten_laden() { # datei
   local z jetzt
-  BAUTEN_JUNG=()
-  [[ -e "$BAUTEN" || -L "$BAUTEN" ]] || return 0
-  vertraut_datei "$BAUTEN" || return 1
+  ZEITEN_JUNG=()
+  [[ -e "$1" || -L "$1" ]] || return 0
+  vertraut_datei "$1" || return 1
   jetzt="$(date -u +%s)" || return 1
   while IFS= read -r z || [[ -n "$z" ]]; do
     [[ "$z" =~ ^[1-9][0-9]{0,11}$ ]] || return 1
-    ((z <= jetzt - 86400)) || BAUTEN_JUNG+=("$z")
-  done <"$BAUTEN"
+    ((z <= jetzt - 86400)) || ZEITEN_JUNG+=("$z")
+  done <"$1"
 }
-bau_vermerken() { printf '%s\n' "${BAUTEN_JUNG[@]+"${BAUTEN_JUNG[@]}"}" "$(date -u +%s)" | grep . | atomar_schreiben "$BAUTEN"; }
+zeit_vermerken() { printf '%s\n' "${ZEITEN_JUNG[@]+"${ZEITEN_JUNG[@]}"}" "$(date -u +%s)" | grep . | atomar_schreiben "$1"; }
 
 # Reihenfolge der Kandidaten (älteste zuerst), je Bild einmal.
 folge_lesen() {
@@ -273,8 +274,8 @@ ausfuehrer_kandidat() { # commit (geprüft)
   local C="$1" Q
   ! gesperrt commit "$C" || ablehnen gesperrt "commit=$C"
   verlauf_laden || unsicher verlauf
-  bauten_laden || unsicher bauten
-  ((${#BAUTEN_JUNG[@]} < MAX_BAUTEN_JE_TAG)) || ablehnen rate "commit=$C"
+  zeiten_laden "$BAUTEN" || unsicher bauten
+  ((${#ZEITEN_JUNG[@]} < MAX_BAUTEN_JE_TAG)) || ablehnen rate "commit=$C"
   # Erst aufräumen, dann Platz messen: sonst könnte eine volle Platte nie wieder frei werden.
   kandidaten_aufraeumen || unsicher kandidat
   quellen_aufraeumen || unsicher kandidat
@@ -293,7 +294,7 @@ ausfuehrer_kandidat() { # commit (geprüft)
     tar --no-same-owner --no-same-permissions --no-overwrite-dir -xf "$ARBEIT/quelle.tar" -C "$ARBEIT/kontext") >>"$LAUFLOG" 2>&1 ||
     ablehnen archiv "commit=$C"
   "$PYTHON" -I -S "$WURZEL/lib/lockfile.py" "$ARBEIT/kontext" </dev/null >>"$LAUFLOG" 2>&1 || ablehnen lockfile "commit=$C"
-  bau_vermerken || unsicher bauten
+  zeit_vermerken "$BAUTEN" || unsicher bauten
   bauen "$C" "$Q"
 }
 
@@ -355,6 +356,11 @@ ausfuehrer_neustart() {
   stand_abgleichen || unsicher stand
   read -r _ _ C _ B _ <<<"${VERLAUF_ZEILEN[-1]}"
   ! gesperrt commit "$C" && ! gesperrt bild "$B" || ablehnen gesperrt "bild=$B"
+  # N-2: jede Unterbrechung der Produktion ist begrenzt und vor dem Neustart vermerkt.
+  zeiten_laden "$NEUSTARTS" || unsicher neustarts
+  ((${#ZEITEN_JUNG[@]} < MAX_NEUSTARTS_JE_TAG)) || ablehnen rate "bild=$B"
+  zeit_vermerken "$NEUSTARTS" || unsicher neustarts
+  printf '%s VERMERK neustart bild=%s\n' "$ST" "$B" >>"$PROTOKOLL" || unsicher protokoll
   "$DOCKER" restart -t 30 "$DIENST" </dev/null >>"$LAUFLOG" 2>&1 || antwort 8 FEHLER neustart "bild=$B"
   start=$SECONDS
   while :; do

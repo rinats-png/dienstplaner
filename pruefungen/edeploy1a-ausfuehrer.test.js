@@ -863,6 +863,20 @@ describe.skipIf(!LINUX)("neustart (Stufe A): derselbe Container, nur im bekannte
     expect(lauf("neustart").aus).toContain(grund);
     expect(aufrufe()).not.toContain("docker restart");
   });
+  it("N-2: höchstens 3 in 24 Stunden, auch gescheiterte zählen; jeder steht vorab im Protokoll", () => {
+    schreibe(path.join(stub, "restart_fehler"), "");
+    expect(lauf("neustart").code).toBe(8);
+    rmSync(path.join(stub, "restart_fehler"));
+    for (let i = 0; i < 2; i++) expect(lauf("neustart").aus).toContain("OK neugestartet");
+    expect(lauf("neustart").aus).toBe(`TOR neustart ABGELEHNT rate bild=${START_BILD}\n`);
+    expect(aufrufe().match(/^docker restart /gm)).toHaveLength(3);
+    expect(protokoll().match(/ VERMERK neustart bild=sha256:/g)).toHaveLength(3);
+    schreibe(path.join(zustand, "neustarts"), `${Math.floor(Date.now() / 1000) - 86_401}\n`.repeat(3), 0o600);
+    expect(lauf("neustart").aus).toContain("OK neugestartet");
+    schreibe(path.join(zustand, "neustarts"), "viele\n", 0o600);
+    expect(lauf("neustart").aus).toBe("TOR neustart FEHLER neustarts\n");
+    expect(aufrufe().match(/^docker restart /gm)).toHaveLength(4);
+  });
   it.each([["health", "unhealthy"], ["restart_fehler", ""]])("nicht gesund (%s) ⇒ Rückgabe 8", (datei, inhalt) => {
     schreibe(path.join(stub, datei), inhalt);
     const r = lauf("neustart");
