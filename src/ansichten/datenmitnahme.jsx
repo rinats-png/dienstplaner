@@ -21,7 +21,7 @@ export function Datenmitnahme({ sitz, akt }) {
   return (
     <div>
       <H1 rubrik="Verwaltung"
-        sub="Alle Daten dieses Betriebs, jederzeit vollständig und in offenem Format. Keine Sperre, keine Gebühr, kein Antrag — das gehört zum Vertrauen, das eine Dienstplanung braucht.">
+        sub="Die wichtigsten Daten dieses Betriebs jederzeit als CSV in offenem Format. Nicht jedes gespeicherte Feld ist darin; mehr enthält die Vollausgabe unter „Sicherung außer Haus“. Keine Sperre, keine Gebühr, kein Antrag — das gehört zum Vertrauen, das eine Dienstplanung braucht.">
         Datenmitnahme</H1>
 
       {/* Designreferenz 40 (W4-Abgleich): „Sicherung außer Haus“ unter der dunklen Karte „Alles auf einmal“, das

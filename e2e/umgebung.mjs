@@ -44,11 +44,16 @@ export const ZUGAENGE_VAR = "CENTRIC_E2E_ZUGAENGE";
  *  nie ausgegeben). */
 export const BETREIBER_VAR = "CENTRIC_E2E_BETREIBER";
 
-/** W238: zweiter synthetischer Betreiber (eigener Betreiberraum) nur für die Specs, die je Lauf zwei Betriebe anlegen
- *  (abnahme-a-ablauf, lokale-abnahme-luecken). Die Serverbremse „zugaenge“ zählt je Betreiberraum 10 Aufrufe je 600 s;
- *  global-setup (2) und die übrigen anlegenden Specs eines Arbeiters schöpfen das beim Arbeiter-Betreiber fast aus. Die
- *  Bremse selbst bleibt unverändert. */
+/** W238: eigener synthetischer Betreiber für die Specs, die je Lauf zwei Betriebe anlegen (abnahme-a-ablauf,
+ *  lokale-abnahme-luecken), auf einem eigenen Testserver mit eigenem Datenordner. Die Serverbremse „zugaenge“ zählt je
+ *  Betreiberraum (10 je 600 s) UND serverweit (40 je 600 s, alle Betreiber zusammen). Den serverweiten Zähler teilten
+ *  sich diese Specs mit dem Rest der Suite und bekamen in Gesamtläufen 429. Die Bremse selbst bleibt unverändert.
+ *  Gegen einen fremden Container (Staging-Gate) gibt es nur dessen Server. */
 export const BETREIBER_ABNAHME_VAR = "CENTRIC_E2E_BETREIBER_ABNAHME";
+export const ABNAHME_PORT = Number(process.env.E2E_ABNAHME_PORT || PORT + 8);
+export const ABNAHME_BASIS_VAR = "CENTRIC_E2E_ABNAHME_BASIS";
+/** Basisadresse dieser Specs; global-setup.mjs setzt die Variable, wenn es den eigenen Server gestartet hat. */
+export const abnahmeBasis = (umgebung = process.env) => umgebung[ABNAHME_BASIS_VAR] || BASIS;
 
 /** WP-48-GB: Zahl der Räume, die global-setup.mjs angelegt hat (je Arbeiter einer, höchstens RAEUME_HOECHSTENS). */
 export const RAEUME_VAR = "CENTRIC_E2E_RAEUME";

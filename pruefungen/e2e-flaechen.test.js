@@ -188,3 +188,18 @@ describe("WP-48-GB: je Arbeiter ein eigener Raum (e2e/umgebung.mjs arbeiterRaumW
     expect(auf).not.toMatch(/bestand: RAUM\b/);
   });
 });
+
+describe("Abnahme-Specs mit eigenem Testserver (serverweite Bremse „zugaenge“ nicht mit der Suite geteilt)", () => {
+  const lies = (p) => readFileSync(new URL(p, import.meta.url), "utf8");
+  it("beide Specs nutzen dieselbe eigene Adresse für API und Browser; die Grenze des Produkts bleibt 10 je Raum, 40 serverweit", async () => {
+    for (const s of ["abnahme-a-ablauf", "lokale-abnahme-luecken"]) {
+      const t = lies(`../e2e/${s}.spec.mjs`);
+      expect(t, s).toContain("const BASIS = abnahmeBasis();");
+      expect(t, s).toContain("test.use({ baseURL: BASIS });");
+    }
+    expect(lies("../e2e/global-setup.mjs")).toContain("CENTRIC_DATEN: abnahmeDaten");
+    const { GRENZEN, WEITERE } = await import("../server/lib/schutz.mjs");
+    expect([GRENZEN.zugaenge.versuche, GRENZEN.zugaenge.fenster]).toEqual([10, 600]);
+    expect(WEITERE.zugaenge.gesamt).toEqual({ versuche: 40, fenster: 600 });
+  });
+});

@@ -93,7 +93,7 @@ export function aktionenAusgaben(k) {
   return {
       /* --- Datenschutz --- */
       anonymisiere: (pid) => mUpd((m) => {
-        if (!window.confirm("Name und Kontaktdaten werden unwiderruflich ersetzt. Planungsdaten bleiben als Statistik erhalten.")) return m;
+        if (!window.confirm("Name und Kontaktdaten werden ersetzt; das lässt sich nicht rückgängig machen. Frühere Personalnummern können noch bis zu einem Löschlauf gespeichert bleiben, alte Angaben auch in abgeschlossenen Monaten und Sicherungen. Planungsdaten bleiben als Statistik erhalten.")) return m;
         melde("Datensatz anonymisiert.");
         return { ...m, personen: m.personen.map((p) => p.id === pid
           ? { ...anonymPerson(p), anonymSeit: heute() } : p),
