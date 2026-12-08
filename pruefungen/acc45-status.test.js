@@ -81,8 +81,9 @@ describe("Repo-Stand: Quelle gültig, alle erzeugten Zahlen passen", () => {
       for (const s of ["stagingGeprueft", "fachlichFreigegeben", "produktiv"])
         if (p.stufen[s].wert !== false) expect(p.stufen[s].beleg, `${p.id}.${s}`).toBeTruthy();
     }
-    /* Heute belegt produktiv: nur WP-01 (H8+) und WP-08 (lesende Prüfung). */
-    expect(q.pakete.filter((p) => p.stufen.produktiv.wert === true).map((p) => p.id).sort()).toEqual(["WP-01", "WP-08"]);
+    /* Heute belegt produktiv: WP-01 (H8+), WP-08 (lesende Prüfung) und WEB-2 (Website, Betreiberabnahme 08.12.2026,
+       docs/acc45/WEB-2-AUSLIEFERUNG-2026-12-08.md). */
+    expect(q.pakete.filter((p) => p.stufen.produktiv.wert === true).map((p) => p.id).sort()).toEqual(["WEB-2", "WP-01", "WP-08"]);
   });
 
   it("öffentliches Repo: keine lokalen Felder, keine Mailadressen oder IP-Adressen in der Quelle", async () => {

@@ -1,22 +1,22 @@
 {
   "schema": 2,
   "hinweis": "Einzige maßgebliche Quelle für Pakete, Status, Statusstufen, Aufwand und Abhängigkeiten. Ändern nur hier, danach node werkzeug/acc45-backlog.mjs status-schreiben. Kopfzahlen (anzahl … kritischerPfad) werden erzeugt.",
-  "anzahl": 332,
+  "anzahl": 334,
   "statusZaehlung": {
     "BLOCKED": 129,
     "READY": 28,
-    "IN_PROGRESS": 26,
+    "IN_PROGRESS": 27,
     "REVIEW": 18,
     "INTEGRATED": 128,
-    "DONE": 3
+    "DONE": 4
   },
   "jeStrang": {
     "acc45": {
-      "pakete": 180,
-      "offen": 87,
+      "pakete": 182,
+      "offen": 88,
       "restPT": {
-        "min": 105.22499999999998,
-        "max": 191.79999999999995
+        "min": 105.72499999999998,
+        "max": 193.29999999999995
       }
     },
     "wp19": {
@@ -53,8 +53,8 @@
     }
   },
   "offenerAufwandPT": {
-    "min": 373.22500000000014,
-    "max": 650.7000000000003
+    "min": 373.72500000000014,
+    "max": 652.2000000000003
   },
   "kritischerPfad": {
     "summe": 54,
@@ -9522,6 +9522,62 @@
       "tests": "",
       "dateien": "docs/acc45/WERKZEUG-STAND-MESSUNG-2026-12-07.md, werkzeug/paket-messung.py",
       "notiz": "Ohne unabhängige Prüfung bzw. Integration."
+    },
+    {
+      "id": "WEB-2",
+      "titel": "Website: gemeinsame Korrektur falscher und unbelegter Produktaussagen (WEB-1 B)",
+      "strang": "acc45",
+      "prio": "P1",
+      "aufwandPT": {"min":0.5,"max":1},
+      "abhaengigkeiten": [],
+      "status": "DONE",
+      "stufen": {
+        "implementiert": {"wert":true,"beleg":"007d1601"},
+        "lokalGetestet": {"wert":true,"beleg":"69705b07"},
+        "reviewt": {"wert":true,"beleg":"docs/acc45/WEB-2-AUSLIEFERUNG-2026-12-08.md"},
+        "integriert": {"wert":false,"beleg":null},
+        "stagingGeprueft": {"wert":false,"beleg":null},
+        "fachlichFreigegeben": {"wert":true,"beleg":"Betreiber 08.12.2026"},
+        "produktiv": {"wert":true,"beleg":"docs/acc45/WEB-2-AUSLIEFERUNG-2026-12-08.md"}
+      },
+      "branch": "website/korrektur-gesamt",
+      "agent": null,
+      "modell": "sonnet",
+      "konfliktzonen": [],
+      "pr": [],
+      "nachweis": "docs/acc45/WEB-2-AUSLIEFERUNG-2026-12-08.md",
+      "akzeptanz": "Betreiberabnahme nach Auslieferung; Quellzweig in die Entwicklungslinie integriert",
+      "tests": "Website-Prüfungen",
+      "dateien": "website/, deploy/website/, server/lib/ (Texte)",
+      "notiz": "Produktiv ausgeliefert und abgenommen 08.12.2026 14:56. Offen: Integration des Quellzweigs; Anwendungstexte erst mit App-Auslieferung."
+    },
+    {
+      "id": "RECHT-1",
+      "titel": "Rechtstexte gegen tatsächliches Programmverhalten abgleichen",
+      "strang": "acc45",
+      "prio": "P1",
+      "aufwandPT": {"min":1,"max":3},
+      "abhaengigkeiten": [],
+      "status": "IN_PROGRESS",
+      "stufen": {
+        "implementiert": {"wert":false,"beleg":null},
+        "lokalGetestet": {"wert":false,"beleg":null},
+        "reviewt": {"wert":false,"beleg":null},
+        "integriert": {"wert":false,"beleg":null},
+        "stagingGeprueft": {"wert":false,"beleg":null},
+        "fachlichFreigegeben": {"wert":false,"beleg":null},
+        "produktiv": {"wert":false,"beleg":null}
+      },
+      "branch": null,
+      "agent": null,
+      "modell": "opus",
+      "konfliktzonen": [],
+      "pr": [],
+      "nachweis": "Vertraulicher Abgleich außerhalb des Repositorys",
+      "akzeptanz": "Alle Abweichungen belegt; Entscheidung und rechtliche Prüfung durch den Betreiber; keine Veröffentlichung ohne Freigabe",
+      "tests": "",
+      "dateien": "rechtliches/, docs/legal/, website/",
+      "notiz": "Betreiber 08.12.2026: eigenständiges priorisiertes Paket."
     }
   ]
 }

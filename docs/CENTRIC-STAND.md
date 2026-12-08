@@ -4,17 +4,17 @@ Koordinator: lokale Claude-Code-Sitzung auf dem Lenovo (`DESKTOP-TO0I59E`)
 
 ## Wiederanlaufstand (maßgeblich, laufend gepflegt)
 
-**Aktuell, Stand 08.12. 13:15 MEZ.** Nur dieser Abschnitt bis „Historie“ ist maßgeblich; alle Produktionsangaben weiter unten sind Geschichte.
+**Aktuell, Stand 08.12. 15:05 MEZ.** Nur dieser Abschnitt bis „Historie“ ist maßgeblich; alle Produktionsangaben weiter unten sind Geschichte.
 - **Produktion: `centric-dp:5b70b60a`** (`sha256:dcc884e0…bec4`), W243 abgenommen; Rückweg `centric-dp:df2b4101` mit `.vor-20261207T123853Z/`. Seitdem keine Produktionsänderung.
 - **Entwicklung: `acc45/steuerung-archiv`**, Sammel f integriert (`f11e25a1`: W248, W248b, W250, SEO-Werkzeuge, SEO-Technik). Nicht produktiv.
-- **Lieferlinie W204/W245/W248** (Basis 5b70b60a): `w248/loeschweg` `ac344e3b`. Voll geprüft mit 1 Vitest- und 5 Browser-Fehlschlägen (Browserfälle auch auf Produktionsstand). Läuft: Klärung samt fehlender Läufe; Opus-Review der letzten Nacharbeit. Danach Image, Startprobe, Sicherung/Wiederherstellung, Freigabebericht.
-- **Website-Korrektur** (nur zwei Aussagen Sicherheitspaket): Zweig `website/korrektur-sicherheit` `9dcf6ae1`, geprüft, nicht ausgeliefert; Freigabe und Root-Handlung des Betreibers offen.
-- **Offen zu integrieren:** `w248c/acc45` (e25c9fa9) samt Werkzeugstand W249 und letzter Nacharbeit der Linie; `w251/hoechstzeit-pruefung` (c2af2905, geprüft); `w247/pruef-isolation` (c69285c2, geprüft; wartet auf Freigabe einer Zeile in `deploy/haertung-soll.json`).
-- **Betreiberentscheidungen und Handlungen:** lokal gesammelt (`~/.local/share/centric-vertraulich/ENTSCHEIDUNGEN-OFFEN-2026-12-08.md`); E-DEPLOY-1a entschieden (Handy-Freigabe), Umsetzung vorbereitet, keine Rechte geändert.
+- **Lieferlinie W204/W245/W248** (Basis 5b70b60a): Kandidatenzweig `w248/b1`. In Arbeit: Leistungsmangel beim Speichern und veraltete Testerwartungen. Danach Review, vollständige Endprüfung, Image, Startprobe, Sicherung/Wiederherstellung, Freigabebericht. Keine Vorlage vorher.
+- **Website: WEB-2 produktiv ausgeliefert und abgenommen** (08.12. 14:56, `69705b07`, Fassung `releases/20261208T135644235515205Z-657071`; `docs/acc45/WEB-2-AUSLIEFERUNG-2026-12-08.md`). Offen: Zweig `website/korrektur-gesamt` integrieren; RECHT-1.
+- **Offen zu integrieren:** `w248c/acc45` samt Linienstand, `website/korrektur-gesamt`, W251, W247 (Freigabe W247-1 erteilt, Zeile eingetragen `78529134`), Anhebung `cross-spawn`.
+- **Betreiberentscheidungen und Handlungen:** lokal gesammelt (`~/.local/share/centric-vertraulich/ENTSCHEIDUNGEN-OFFEN-2026-12-08.md`); Repository bleibt vorerst öffentlich (REPO-1 A).
 - **Kontingent:** Reset bestätigt 08.12. 13:00, nächster 15.12. 13:00; Modus `abo`; nachhaltige Steuerung nach `CLAUDE.md`. API 0,0066 von 190 USD.
 - **Zeitaufträge (nur Sitzung):** Berichte 07:00, 13:00, 19:00 und Arbeitstakt (07/37) angelegt; nach Neustart mit `CronList` prüfen.
 - **Parallelität:** dynamisch, keine feste Zahl (`CLAUDE.md`).
-- **Nächste Schritte:** Prioritäten in `docs/acc45/ENTSCHEIDUNG-BETREIBER-2026-12-08.md`; laufend zusätzlich Opus-Review E-DEPLOY-Zweig. Sammelintegration nach Ende der zeitkritischen Läufe.
+- **Nächste Schritte:** Prioritäten in `docs/acc45/ENTSCHEIDUNG-BETREIBER-2026-12-08.md`; zusätzlich RECHT-1 (läuft). Sammelintegration nach den zeitkritischen Messungen.
 - **Betreiber offen:** Scan-Ausnahme `e038fa9b`; W226/E-DEPLOY-1; W240-1..4; E-8; Werkzeugliste zum Abschalten (folgt).
 - **Entscheidungen:** `docs/acc45/ENTSCHEIDUNG-BETREIBER-2026-12-07.md` und frühere; Auslieferung nur mit Freigabe je Image.
 - **Kontingent:** Abo erschöpft, Zusatzguthaben (von hier nicht messbar), API-Modus `abo`; Reset 08.12. 13:00.

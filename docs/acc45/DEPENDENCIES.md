@@ -4,7 +4,7 @@ Erzeugt von `werkzeug/acc45-backlog.mjs` aus `docs/acc45/work-packages.json` (ni
 
 **Kritischer Pfad gemeinsam** (offener Entwicklungsaufwand, ohne extern): WP-I4 → WP-I7 → WP-I8 → WP-I9 → WP-I34 → WP-I37 = **39–69 PT**
 **Ohne Intelligence:** WP-23 = **21–36 PT**
-**Offener Entwicklungsaufwand:** 373,23–650,7 PT in 166 Paketen (zuzüglich 34 externe Abnahmen/Entscheidungen)
+**Offener Entwicklungsaufwand:** 373,73–652,2 PT in 167 Paketen (zuzüglich 34 externe Abnahmen/Entscheidungen)
 
 WP-09 ist nur Livegang-Reihenfolge und zählt im Pfad nicht als Abhängigkeit. Der Graph zeigt nur offene Pakete.
 
@@ -98,6 +98,7 @@ flowchart LR
     W234["W234<br/>IN_PROGRESS"]
     W230["W230<br/>REVIEW"]
     W232["W232<br/>REVIEW"]
+    RECHT_1["RECHT-1<br/>IN_PROGRESS"]
   end
   subgraph wp19[WP-19-Module]
     WP_19_1["WP-19.1<br/>IN_PROGRESS"]
@@ -748,3 +749,5 @@ flowchart LR
 | W230 | acc45 | P3 | 0,25–1 | 0,05–0,2 | – | – | sonnet | REVIEW |
 | W231 | acc45 | P2 | 0,25–1 | 0 | – | – | sonnet | INTEGRATED |
 | W232 | acc45 | P3 | 0,25–1 | 0,05–0,2 | – | – | sonnet | REVIEW |
+| WEB-2 | acc45 | P1 | 0,5–1 | 0 | – | – | sonnet | DONE |
+| RECHT-1 | acc45 | P1 | 1–3 | 0,5–1,5 | – | – | opus | IN_PROGRESS |
