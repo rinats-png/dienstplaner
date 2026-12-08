@@ -771,10 +771,13 @@ describe.skipIf(!LINUX)("H1: Zugänge — nur tor-ssh mit restrict oder ein Schl
     ["Liste der Zugänge fehlt", () => rmSync(path.join(tor, "tor-schluessel"))],
     ["zwei Zugänge derselben Rolle in der Liste", () => { dazu(torZeile("k2", "fremd")); torListe(...TOR_EINTRAEGE(), `k2 ${schluessel.fremd.fp}`); }],
     ["Entwicklungsrechner mit k2", () => { dazu(torZeile("k2", "fremd")); torListe(...TOR_EINTRAEGE(), `k2 ${schluessel.fremd.fp} entwicklung`); }],
-    ["Liste für andere schreibbar", () => chmodSync(path.join(tor, "tor-schluessel"), 0o666)],
   ])("H-1: %s ⇒ zugang=abweichung", (_n, angriff) => {
     angriff();
     expect(zugang()).toBe("abweichung");
+  });
+  it("H-1: eine für andere schreibbare Liste lehnt das Tor schon beim Start ab", () => {
+    chmodSync(path.join(tor, "tor-schluessel"), 0o666);
+    expect(status()).toBe("TOR status FEHLER wurzel\n");
   });
   it.each(["k1", "k2", "k3"])("H-2: vorläufiger Schlüssel %s (vor H6 erzeugt) ⇒ abweichung, ausliefern lehnt ab", (rolle) => {
     const c = commit();
