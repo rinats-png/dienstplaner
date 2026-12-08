@@ -2,6 +2,7 @@
 import { useState, useMemo, useSyncExternalStore } from "react";
 import { besetzung, aktive, darfEinheit, personTag, notizenZu, abwesenheitAm, abwArt, sollAnzeige, BEDARF_OFFEN_TEXT, befundeFuerEinteilung } from "../lib/fachlogik.js";
 import { stufeRang } from "../warnstufen.js";
+import { serverSetztDurch } from "../../server/lib/bestaetigungen.mjs";
 import { regelSperre, regelSperreBeobachten } from "../speicher.js";
 import { feiertag } from "../../server/lib/feiertage.mjs";
 import { einheitAm, nachtAnteil } from "../../server/lib/fachpruefung.mjs";
@@ -27,6 +28,7 @@ export const NUR_ANSICHT_TEXT = "Nur zur Ansicht. Einteilungen ändert die Planu
 /* ANW-T03-1: Hinweise am Eintrag im Tagesfenster. */
 export const SPERRT_TEXT = "Sperrt";
 export const BESTAETIGEN_TEXT = "Nur mit Bestätigung";
+export const HINWEIS_TEXT = "Hinweis";
 export const NICHT_GESPEICHERT_TEXT = "Nicht gespeichert";
 
 export function Tagesdetail({ sitz, datum, onClose, akt }) {
@@ -40,9 +42,10 @@ export function Tagesdetail({ sitz, datum, onClose, akt }) {
   const frei = useMemo(() => aktive(m, datum).filter((p) => {
     if (!darfEinheit(sitz, einheitAm(p, datum))) return false;
     const t = personTag(m, p, datum); return !t.dienstId && !t.abwesenheit; }), [m, datum, sitz]);
-  /* ANW-T03-1: Dieselbe Prüfung wie der Server (einteilungsBefunde über hindernisBefunde) schon hier — wer gesperrt ist
-     oder nur mit Bestätigung eingeteilt werden kann, steht so in der Liste. Einteilen geht über den Warndialog:
-     Sperrendes lässt sich dort nicht bestätigen, Bestätigtes geht mit der Änderung zum Server. */
+  /* ANW-T03-1: Dieselbe Prüfung wie der Server (einteilungsBefunde über hindernisBefunde, durchgesetzt: serverSetztDurch)
+     schon hier — wer gesperrt ist oder nur mit Bestätigung eingeteilt werden kann, steht so in der Liste. Einteilen geht
+     dann über den Warndialog: Sperrendes lässt sich dort nicht bestätigen, Bestätigtes geht mit der Änderung zum Server.
+     Befunde nur der Oberfläche (etwa Dienste in Folge, Verfügbarkeit) stehen als Hinweis da und halten nicht auf. */
   const pruefung = useMemo(() => {
     const befunde = new Map();
     if (!darf(sitz, "plan.edit.unit")) return befunde;
@@ -52,9 +55,13 @@ export function Tagesdetail({ sitz, datum, onClose, akt }) {
     }
     return befunde;
   }, [m, datum, aktiv, frei, sitz]);
-  const einteilen = (pid, dienstId) => (dienstId === "-" ? akt.setzeAbweichung(pid, datum, "-")
-    : akt.mitWarnung(m, { titel: "Einteilung prüfen", knopf: "Einteilen", eintraege: [{ personId: pid, datum, dienstId }],
-      ausfuehren: (best) => akt.setzeAbweichung(pid, datum, dienstId, best) }));
+  const einteilen = (pid, dienstId) => {
+    if (dienstId === "-") return akt.setzeAbweichung(pid, datum, "-");
+    const befunde = befundeFuerEinteilung(m, pid, datum, dienstId).befunde;
+    if (!befunde.some((b) => stufeRang(b.stufe) >= 2 && serverSetztDurch(b.regel))) return akt.setzeAbweichung(pid, datum, dienstId);
+    return akt.mitWarnung(m, { titel: "Einteilung prüfen", knopf: "Einteilen", eintraege: [{ personId: pid, datum, dienstId }],
+      ausfuehren: (best) => akt.setzeAbweichung(pid, datum, dienstId, best) });
+  };
   /* ANW-T03-1: Hat der Server eine Einteilung dieses Tages abgewiesen (Regelsperre), ist sie hier markiert — gespeichert
      ist nichts, die Eingaben bleiben erhalten. „Zurücknehmen“ setzt den Wert vor der Änderung (Änderungsprotokoll). */
   const sperre = useSyncExternalStore(regelSperreBeobachten, regelSperre, regelSperre);
@@ -135,7 +142,9 @@ export function Tagesdetail({ sitz, datum, onClose, akt }) {
               {liste.map((p) => { const eid = einheitAm(p, datum);
                 const eh = m.einheiten.find((x) => x.id === eid); const t = personTag(m, p, datum);
                 const befunde = drin ? null : pruefung.get(p.id);
-                const sperrt = !!befunde && befunde.some((b) => b.sperrt);
+                const durch = befunde ? befunde.filter((b) => serverSetztDurch(b.regel)) : [];
+                const sperrt = durch.some((b) => b.sperrt), bestaetigen = durch.length > 0;
+                const zuerst = befunde ? durch.find((b) => b.sperrt) || durch[0] || befunde[0] : null;
                 const ungespeichert = sperrPid === String(p.id);
                 const hinweisId = befunde || ungespeichert ? `tag-hinweis-${drin ? "e" : "v"}-${p.id}` : undefined;
                 return (<Ziehbar key={p.id} className="karte"
@@ -155,8 +164,8 @@ export function Tagesdetail({ sitz, datum, onClose, akt }) {
                       {p.qualifikationen.length > 0 && ` · ${p.qualifikationen.map((q) => (m.qualifikationen.find((x) => x.id === q) || {}).kurz).filter(Boolean).join(" ")}`}</div>
                     {ungespeichert && <div id={hinweisId} style={{ fontSize: 11.5, color: C.danger, fontWeight: 600, lineHeight: 1.4, marginTop: 2 }}>
                       {NICHT_GESPEICHERT_TEXT}: {sperre.text}</div>}
-                    {!ungespeichert && befunde && <div id={hinweisId} style={{ fontSize: 11.5, color: sperrt ? C.danger : C.warn, fontWeight: 600, lineHeight: 1.4, marginTop: 2 }}>
-                      {sperrt ? SPERRT_TEXT : BESTAETIGEN_TEXT}: {(befunde.find((b) => b.sperrt) || befunde[0]).text}
+                    {!ungespeichert && befunde && <div id={hinweisId} style={{ fontSize: 11.5, color: sperrt ? C.danger : bestaetigen ? C.warn : C.dim, fontWeight: 600, lineHeight: 1.4, marginTop: 2 }}>
+                      {sperrt ? SPERRT_TEXT : bestaetigen ? BESTAETIGEN_TEXT : HINWEIS_TEXT}: {zuerst.text}
                       {befunde.length > 1 ? ` (+${befunde.length - 1})` : ""}</div>}
                   </div>
                   {darfEinheit(sitz, eid) && (ungespeichert

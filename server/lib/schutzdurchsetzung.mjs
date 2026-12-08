@@ -74,7 +74,7 @@
    ========================================================================== */
 import { schutzEinsatz, addDays, tagUTC } from "./schutzpruefung.mjs";
 import { heuteBerlin } from "./zeiterfassung.mjs";
-import { BEFUND_KATALOG, sperrtBefund, befundText } from "./bestaetigungen.mjs";
+import { BEFUND_KATALOG, sperrtBefund, befundText, SERVER_REGELN, serverSetztDurch } from "./bestaetigungen.mjs";
 import { REGEL_SPERRE_CODE, REGEL_SPERRE_FEHLER } from "./regelwerk.mjs";
 import { einteilungsBefunde, imDienst, mindestOhneFeiertag, einheitAm, einheitDienst, teilzeitDienst,
   landFuerEinheit, planDienst, schichtmodellWirkungAktiv, schichtmodellWirkungAm, schichtmodellPlanfelder } from "./fachpruefung.mjs";
@@ -86,12 +86,9 @@ export const SCHUTZ_HORIZONT_TAGE = 120;
     Personen × 14 Tagen auf einmal aufheben (2 100 Tage) → 403 „in kleineren Schritten“. */
 export const ABWESENHEIT_TAGE_MAX = 2000;
 
-/** Was der Server je Einteilung durchsetzt (Schlüssel im Befundkatalog). Dazu
-    schutzWeich (Nachprüfung WP-11): etwa ein Einsatz 20–23 Uhr ab 16 Jahren
-    ohne Einstellung „mehrschichtig" — Achtung, bestätigungspflichtig. */
-export const SERVER_REGELN = Object.freeze(["bestand", "schutz", "schutzWeich", "keineNacht", "keinAlleindienst", "maxDiensteWoche",
-  "qualifikationGesetzlich", "qualifikationBetrieblich", "kompetenz", "ruhezeitGesetz", "ruhezeitBetrieb",
-  "untergrenze"]);                                                            // lange Dienste: nur ein Hinweis (Nutzerentscheidung)
+/* Was der Server je Einteilung durchsetzt: SERVER_REGELN steht seit ANW-T03-1 in bestaetigungen.mjs (dieselbe Liste;
+   das Tagesfenster der Oberfläche liest sie dort, ohne dieses Modul zu laden). */
+export { SERVER_REGELN };
 
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
@@ -713,7 +710,7 @@ function* pruefen(altM, neuM, heute, zaehler, opt, ausgabe = { konflikte: [] }) 
   };
   /* Was der Server durchsetzt: sperrende und bestätigungspflichtige Regeln;
      ein Hinweis (etwa ein langer Dienst) nicht. */
-  const zaehlt = (regel) => SERVER_REGELN.includes(regel) && (sperrtBefund(regel) || ["recht", "achtung"].includes(BEFUND_KATALOG[regel].stufe));
+  const zaehlt = serverSetztDurch;                                           // dieselbe Regel wie im Tagesfenster (ANW-T03-1)
 
   /** Eine Einteilung prüfen; zurück kommt eine Absage oder null. */
   const zelle = (p, d, ausdruecklich) => {

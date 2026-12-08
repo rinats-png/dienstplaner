@@ -1,0 +1,164 @@
+/* ANW-T03-1 (Anwenderabnahme T03, P1): Eine vom Server abgewiesene Planänderung sah wie gespeichert aus.
+   Nachgestellt im Tagesfenster (Monatsplan, Tag öffnen) am Telefon (390x844), Tablet (768x1024) und Rechner (1024x768,
+   dazu 1440x900):
+     1. Fall der Abnahme: Person mit Spätdienst am Vortag (endet 23:30) soll Frühdienst (06:00). Der Server weist das ab
+        (Gegenprobe über die API: 403 „Ruhezeit unter 11 Stunden“, nicht gelockert). Das Tagesfenster nennt die Sperre
+        schon an der Person; „+ F“ öffnet den Warndialog, der nicht bestätigen lässt — es geht nichts hinaus.
+     2. Absage bei offenem Tagesfenster und gescrolltem Plan: Die Leiste „Nicht gespeichert“ steht im Fenster, ist im Bild
+        und hat den Fokus; die Person ist als „Nicht gespeichert“ markiert. Die Absage kommt hier aus einer abgefangenen
+        Antwort (page.route, Wortlaut und Form wie der Server), weil die Oberfläche den echten Fall vorher abfängt.
+        Nach dem Schließen steht die Leiste in der Hauptansicht im Bild, der Monatsplan nennt die Einteilung;
+        „Zurücknehmen“ speichert (echter Server) und räumt die Leiste.
+   Gegen den Prüfserver aus e2e/global-setup.mjs (127.0.0.1, Wegwerfdaten, feste Abnahmeuhr). Nur erfundene Daten.
+   Aufruf isoliert: werkzeug/isoliert.sh -- npx playwright test e2e/anw-t03-1-ablehnung.spec.mjs --trace off */
+import { test, expect, anmelden, geheZu, zugangscode } from "./hilfen.mjs";
+import { BASIS } from "./umgebung.mjs";
+import { abnahmeHeute, tagPlus } from "./zeitbasis.mjs";
+import { planDienst, einheitAm, imDienst } from "../server/lib/fachpruefung.mjs";
+
+const PROJEKTE = ["390x844", "768x1024", "1024x768"];
+const DOW_LANG = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"];
+const DOW = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
+const MON = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
+const wtag = (iso) => (new Date(`${iso}T12:00:00Z`).getUTCDay() + 6) % 7;
+/** Wie fLang (src/lib/datum.js). */
+const fLang = (iso) => { const d = new Date(`${iso}T12:00:00Z`);
+  return `${DOW[wtag(iso)]}, ${d.getUTCDate()}. ${MON[d.getUTCMonth()]} ${d.getUTCFullYear()}`; };
+const fKurz = (iso) => `${iso.slice(8, 10)}.${iso.slice(5, 7)}.`;
+
+let xff = 0;
+async function api(pfad, { methode = "GET", rumpf, token } = {}) {
+  xff += 1;
+  const a = await fetch(BASIS + pfad, { method: methode, headers: { "content-type": "application/json",
+    "x-forwarded-for": `10.74.${Math.floor(xff / 250) % 250}.${(xff % 250) + 1}`, ...(token ? { authorization: `Bearer ${token}` } : {}) },
+  body: methode === "GET" ? undefined : JSON.stringify(rumpf || {}) });
+  return { status: a.status, ...(await a.json().catch(() => ({}))) };
+}
+
+/** Tag im Plan der Oberfläche (Abweichung, sonst Schichtfolge). */
+const dienstAm = (m, p, d) => {
+  const a = (m.abweichungen || {})[`${p.id}|${d}`];
+  if (a !== undefined) return a === "-" ? null : a;
+  return planDienst(m, p, d, einheitAm(p, d)) || null;
+};
+
+/** Ausgangslage über die API (vor der Anmeldung im Browser): eine Person ohne Dienst an D und am Vortag bekommt den
+    Spätdienst am Vortag. Gegenprobe: Frühdienst an D weist der Server ab. */
+async function ausgangslage(D) {
+  const anm = await api("/api/anmelden", { methode: "POST", rumpf: { zugangscode: zugangscode("planer") } });
+  const token = anm.token;
+  const g = await api("/api/bestand", { token });
+  const m = g.bestand.mandanten[0];
+  const tage = [-2, -1, 0].map((n) => tagPlus(D, n));
+  /* Frei an D und am Vortag, am Tag davor kein Nachtdienst (sonst wiese schon der Spätdienst am Vortag ab), ohne
+     Einschränkungen und Abwesenheit. */
+  const p = m.personen.find((x) => x.rolle === "mitarbeiter" && x.imSchichtdienst !== false && tage.every((t) => imDienst(x, t))
+    && !dienstAm(m, x, tage[1]) && !dienstAm(m, x, D) && dienstAm(m, x, tage[0]) !== "N"
+    && !Object.values(x.einschraenkungen || {}).some(Boolean)
+    && !(m.abwesenheiten || []).some((a) => a.personId === x.id && a.von <= D && a.bis >= tage[0]));
+  expect(p, "Person ohne Dienst um den Tag").toBeTruthy();
+  const b = JSON.parse(JSON.stringify(g.bestand));
+  b.mandanten[0].abweichungen = { ...b.mandanten[0].abweichungen, [`${p.id}|${tagPlus(D, -1)}`]: "S" };
+  const w = await api("/api/bestand", { methode: "PUT", token, rumpf: { bestand: b, etag: g.etag } });
+  expect(w.status, `Ausgangslage gespeichert: ${w.text || w.fehler || ""}`).toBe(200);
+  /* Gegenprobe: dieselbe Regel auf dem Server, unverändert streng. */
+  const g2 = await api("/api/bestand", { token });
+  const b2 = JSON.parse(JSON.stringify(g2.bestand));
+  b2.mandanten[0].abweichungen = { ...b2.mandanten[0].abweichungen, [`${p.id}|${D}`]: "F" };
+  const w2 = await api("/api/bestand", { methode: "PUT", token, rumpf: { bestand: b2, etag: g2.etag } });
+  expect(w2.status).toBe(403);
+  expect(w2.code).toBe("REGEL_SPERRE");
+  expect(String(w2.text)).toContain(`Einteilung am ${D} nicht möglich: Ruhezeit unter 11 Stunden.`);
+  return { token, p, personen: m.personen };
+}
+
+async function tagOeffnen(page, D) {
+  const zellen = page.locator(`[role=gridcell][aria-label*="${fLang(D)}"]`);
+  if (await zellen.count()) await zellen.last().click();             // unterste Zeile: der Plan ist dabei gescrollt
+  else await page.getByRole("button", { name: new RegExp(`^${Number(D.slice(8))}\\. ${DOW_LANG[wtag(D)]}`) }).first().click();
+  const blatt = page.getByRole("dialog", { name: fLang(D) });
+  await expect(blatt).toBeVisible();
+  await blatt.getByRole("button", { name: /^F \d+\/[\d–]+/ }).click();
+  return blatt;
+}
+
+for (const breite of [null, { width: 1440, height: 900 }]) {
+  test(`ANW-T03-1: Sperre im Tagesfenster und sichtbare Absage${breite ? " (1440 px)" : ""}`, async ({ page }, testInfo) => {
+    test.skip(!PROJEKTE.includes(testInfo.project.name) || (breite && testInfo.project.name !== "1024x768"), "Telefon, Tablet, Rechner");
+    test.setTimeout(150_000);
+    const D = tagPlus(abnahmeHeute(), 3);
+    const { token, p, personen } = await ausgangslage(D);
+    const name = `${p.vorname} ${p.nachname}`;
+    const schreibend = [];
+    page.on("request", (r) => { if (r.method() !== "GET" && new URL(r.url()).pathname.startsWith("/api/bestand")) schreibend.push(r.method()); });
+
+    await anmelden(page, "planer");
+    await geheZu(page, "Monatsplan");
+    if (breite) await page.setViewportSize(breite);
+    let blatt = await tagOeffnen(page, D);
+
+    /* 1. Die Sperre steht an der Person; der Warndialog lässt nicht bestätigen; nichts geht hinaus. */
+    const karteP = blatt.locator(".karte").filter({ hasText: name });
+    await expect(karteP).toContainText("Sperrt: Ruhezeit");
+    const vorher = schreibend.length;
+    await karteP.getByRole("button", { name: "+ F" }).click();
+    const warn = page.getByRole("dialog", { name: "Einteilung prüfen" });
+    await expect(warn).toBeVisible();
+    await expect(warn).toContainText("lässt sich nicht bestätigen");
+    await expect(warn.getByRole("button", { name: "Dennoch fortfahren" })).toBeDisabled();
+    await warn.getByRole("button", { name: "Ändern" }).click();
+    await expect(warn).toBeHidden();
+    await page.waitForTimeout(1500);                                   // Entprellung des Speicherns abgewartet
+    expect(schreibend.length, "gesperrte Einteilung nicht gesendet").toBe(vorher);
+    await expect(blatt.locator(".karte").filter({ hasText: name }).getByRole("button", { name: "+ F" })).toBeVisible();
+
+    /* 2. Absage bei offenem Fenster: eine Person ohne Befund einteilen, die Antwort des Servers ist eine Regelsperre. */
+    const verfuegbar = blatt.locator(".karte").filter({ has: page.getByRole("button", { name: "+ F" }) })
+      .filter({ hasNotText: /Sperrt:|Nur mit Bestätigung:/ });
+    const karteB = verfuegbar.first();
+    await expect(karteB).toBeVisible();
+    const nameB = (await karteB.evaluate((el) => el.firstElementChild.firstElementChild.textContent)).trim();
+    const pB = personen.find((x) => `${x.vorname} ${x.nachname}` === nameB);
+    expect(pB, `Person ${nameB}`).toBeTruthy();
+    let abgefangen = 0;
+    await page.route("**/api/bestand**", async (route) => {
+      if (route.request().method() === "GET") return route.fallback();
+      abgefangen++;
+      return route.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify({
+        fehler: "Eine Regel lässt diese Änderung nicht zu.", code: "REGEL_SPERRE",
+        text: `Einteilung am ${D} nicht möglich: Ruhezeit unter 11 Stunden. Sperrende Regeln lassen sich nicht bestätigen.`,
+        ziel: { personId: pB.id, datum: D } }) });
+    });
+    await karteB.getByRole("button", { name: "+ F" }).click();
+    await expect.poll(() => abgefangen, { timeout: 20000 }).toBeGreaterThan(0);
+    const leisteImBlatt = blatt.getByRole("alert").filter({ hasText: "Eine Regel lässt diese Änderung nicht zu" });
+    await expect(leisteImBlatt).toBeVisible();
+    await expect(leisteImBlatt).toBeInViewport();
+    await expect(leisteImBlatt).toContainText("Ruhezeit unter 11 Stunden");
+    await expect.poll(() => page.evaluate(() => !!document.activeElement && !!document.activeElement.closest(".blatt [role=alert]")),
+      { message: "Fokus auf der Leiste im Fenster" }).toBe(true);
+    const markiert = blatt.locator(".karte").filter({ hasText: nameB }).filter({ hasText: "Nicht gespeichert:" });
+    await expect(markiert).toBeVisible();
+    await expect(blatt).toContainText("davon 1 nicht gespeichert");
+
+    /* Nach dem Schließen: Leiste in der Hauptansicht im Bild, Monatsplan nennt die Einteilung. */
+    await blatt.getByRole("button", { name: "Fertig" }).click();
+    await expect(blatt).toBeHidden();
+    const leisteMain = page.locator("main").getByRole("alert").filter({ hasText: "Eine Regel lässt diese Änderung nicht zu" });
+    await expect(leisteMain).toBeInViewport();
+    await expect(page.locator("main")).toContainText(`am ${fKurz(D)}:`);
+
+    /* Zurücknehmen: speichert gegen den echten Server, die Leiste verschwindet, gespeichert bleibt der Tag ohne F. */
+    await page.unroute("**/api/bestand**");
+    await page.getByRole("button", { name: `Tag ${fKurz(D)} öffnen` }).click();
+    blatt = page.getByRole("dialog", { name: fLang(D) });
+    await expect(blatt).toBeVisible();
+    await blatt.getByRole("button", { name: /^F \d+\/[\d–]+/ }).click();
+    await blatt.locator(".karte").filter({ hasText: nameB }).getByRole("button", { name: "Zurücknehmen" }).click();
+    await expect(page.getByRole("alert").filter({ hasText: "Eine Regel lässt diese Änderung nicht zu" })).toHaveCount(0, { timeout: 20000 });
+    await expect(blatt.locator(".karte").filter({ hasText: nameB }).getByRole("button", { name: "+ F" })).toBeVisible();
+    const m = (await api("/api/bestand", { token })).bestand.mandanten[0];
+    expect((m.abweichungen || {})[`${pB.id}|${D}`], "abgewiesene Einteilung nicht gespeichert").not.toBe("F");
+    expect((m.abweichungen || {})[`${p.id}|${D}`], "gesperrte Person nicht eingeteilt").toBeUndefined();
+  });
+}

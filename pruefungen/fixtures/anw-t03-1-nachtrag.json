@@ -31,17 +31,29 @@
    ""
   ],
   [
+   "export const BLATT_ZU = \"centric-blatt-zu\";\n",
+   ""
+  ],
+  [
+   "      window.dispatchEvent(new Event(BLATT_ZU));   // ANW-T03-1: die Leiste „Nicht gespeichert“ meldet sich danach\n",
+   ""
+  ],
+  [
    "{ padding: 24 }}>{hinweis}{children}</div>",
    "{ padding: 24 }}>{children}</div>"
   ]
  ],
  "src/ansichten/speicherlage.jsx": [
   [
-   "/* ANW-T03-1: Absagen des Servers zum Inhalt (eine Regel, ein fester Eintrag, die Rolle …). Ein zweiter Versuch ändert\n   daran nichts; wer weiterarbeitet, hält den Stand sonst für gespeichert. Diese Leiste rückt deshalb ins Bild und nimmt\n   den Fokus — je Absage einmal, nicht bei jedem weiteren Speicherversuch mit demselben Grund. Netz, Sitzung und\n   Serverfehler nicht: Dort tippt jemand womöglich weiter, und die Eingaben gehen beim nächsten Versuch mit. */\nexport const ABSAGE_ARTEN = Object.freeze([\"regel\", \"keinRecht\", \"eintragFest\", \"modulAus\", \"kalendertag\", \"schichtmodell\",\n  \"stempelStand\", \"ausnahmeZurueck\"]);\nconst absageSchluessel = (lage) => (lage && ABSAGE_ARTEN.includes(lage.art)\n  ? `${lage.art}|${lage.text || \"\"}|${lage.grund || \"\"}|${lage.bereich || \"\"}|${lage.ziel ? `${lage.ziel.personId}|${lage.ziel.datum}` : \"\"}` : null);\n\n",
+   "/* ANW-T03-1: Absagen des Servers zum Inhalt (eine Regel, ein fester Eintrag, die Rolle …). Ein zweiter Versuch ändert\n   daran nichts; wer weiterarbeitet, hält den Stand sonst für gespeichert. Diese Leiste rückt deshalb ins Bild und nimmt\n   den Fokus — je Absage einmal, nicht bei jedem weiteren Speicherversuch mit demselben Grund. Netz, Sitzung und\n   Serverfehler nicht: Dort tippt jemand womöglich weiter, und die Eingaben gehen beim nächsten Versuch mit. */\nexport const ABSAGE_ARTEN = Object.freeze([\"regel\", \"keinRecht\", \"eintragFest\", \"modulAus\", \"kalendertag\", \"schichtmodell\",\n  \"stempelStand\", \"ausnahmeZurueck\"]);\n/** @param {HTMLElement} el */\nconst zeigen = (el) => {\n  if (typeof el.scrollIntoView === \"function\") el.scrollIntoView({ block: \"nearest\" });\n  el.focus({ preventScroll: true });\n};\nconst absageSchluessel = (lage) => (lage && ABSAGE_ARTEN.includes(lage.art)\n  ? `${lage.art}|${lage.text || \"\"}|${lage.grund || \"\"}|${lage.bereich || \"\"}|${lage.ziel ? `${lage.ziel.personId}|${lage.ziel.datum}` : \"\"}` : null);\n\n",
    ""
   ],
   [
-   "  const kasten = useRef(/** @type {HTMLDivElement | null} */ (null));\n  const gezeigt = useRef(/** @type {string | null} */ (null));\n  const schluessel = absageSchluessel(lage);\n  useEffect(() => {\n    const el = kasten.current;\n    if (!schluessel || !el || gezeigt.current === schluessel) return;\n    gezeigt.current = schluessel;\n    /* Steht ein Blatt offen, zeigt es die Leiste selbst (BlattHinweis); die Hauptansicht rückt dann nur ins Bild. */\n    const imBlatt = !!el.closest(\".blatt\");\n    const blattOffen = !imBlatt && !!document.querySelector(\".sheet-back\");\n    if (typeof el.scrollIntoView === \"function\") el.scrollIntoView({ block: \"nearest\" });\n    if (!blattOffen) el.focus({ preventScroll: true });\n  }, [schluessel]);\n",
+   "import { blattStapel, BLATT_ZU } from \"../ui/leisten.jsx\";\n",
+   ""
+  ],
+  [
+   "  const kasten = useRef(/** @type {HTMLDivElement | null} */ (null));\n  const gezeigt = useRef(/** @type {string | null} */ (null));\n  const nachBlatt = useRef(false);\n  const schluessel = absageSchluessel(lage);\n  useEffect(() => {\n    const el = kasten.current;\n    if (!schluessel || !el || gezeigt.current === schluessel) return;\n    gezeigt.current = schluessel;\n    /* Steht ein Blatt offen, zeigt es die Leiste selbst (BlattHinweis); die Hauptansicht folgt, sobald das letzte Blatt\n       zu ist (sonst gäbe das Blatt den Fokus an seinen Auslöser zurück, und die Leiste läge wieder außerhalb des Bildes). */\n    if (!el.closest(\".blatt\") && blattStapel.length) { nachBlatt.current = true; return; }\n    zeigen(el);\n  }, [schluessel]);\n  useEffect(() => {\n    if (!schluessel) { nachBlatt.current = false; return undefined; }\n    const zu = () => { if (nachBlatt.current && !blattStapel.length && kasten.current) { nachBlatt.current = false; zeigen(kasten.current); } };\n    window.addEventListener(BLATT_ZU, zu);\n    return () => window.removeEventListener(BLATT_ZU, zu);\n  }, [schluessel]);\n",
    ""
   ],
   [

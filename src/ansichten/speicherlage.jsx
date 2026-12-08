@@ -5,6 +5,7 @@ import { C } from "../farben.js";
 import { Btn, Inp, Pill } from "../ui/bausteine.jsx";
 import { NUM } from "../ui/thema.js";
 import { hilfeVerweis } from "../kontakt.js";
+import { blattStapel, BLATT_ZU } from "../ui/leisten.jsx";
 import { lade } from "../lib/download.js"; import { standHinweis } from "../lib/entwurfsansicht.js";
 
 
@@ -192,6 +193,11 @@ export const OHNE_ABSAGE_TEXT = "Die Konfliktfrage gehört zur vorherigen Anmeld
    Serverfehler nicht: Dort tippt jemand womöglich weiter, und die Eingaben gehen beim nächsten Versuch mit. */
 export const ABSAGE_ARTEN = Object.freeze(["regel", "keinRecht", "eintragFest", "modulAus", "kalendertag", "schichtmodell",
   "stempelStand", "ausnahmeZurueck"]);
+/** @param {HTMLElement} el */
+const zeigen = (el) => {
+  if (typeof el.scrollIntoView === "function") el.scrollIntoView({ block: "nearest" });
+  el.focus({ preventScroll: true });
+};
 const absageSchluessel = (lage) => (lage && ABSAGE_ARTEN.includes(lage.art)
   ? `${lage.art}|${lage.text || ""}|${lage.grund || ""}|${lage.bereich || ""}|${lage.ziel ? `${lage.ziel.personId}|${lage.ziel.datum}` : ""}` : null);
 
@@ -199,16 +205,22 @@ export function NichtGespeichert({ lage, melde, aufGeloest, onKonflikt = null })
   const [laeuft, setLaeuft] = useState(false);
   const kasten = useRef(/** @type {HTMLDivElement | null} */ (null));
   const gezeigt = useRef(/** @type {string | null} */ (null));
+  const nachBlatt = useRef(false);
   const schluessel = absageSchluessel(lage);
   useEffect(() => {
     const el = kasten.current;
     if (!schluessel || !el || gezeigt.current === schluessel) return;
     gezeigt.current = schluessel;
-    /* Steht ein Blatt offen, zeigt es die Leiste selbst (BlattHinweis); die Hauptansicht rückt dann nur ins Bild. */
-    const imBlatt = !!el.closest(".blatt");
-    const blattOffen = !imBlatt && !!document.querySelector(".sheet-back");
-    if (typeof el.scrollIntoView === "function") el.scrollIntoView({ block: "nearest" });
-    if (!blattOffen) el.focus({ preventScroll: true });
+    /* Steht ein Blatt offen, zeigt es die Leiste selbst (BlattHinweis); die Hauptansicht folgt, sobald das letzte Blatt
+       zu ist (sonst gäbe das Blatt den Fokus an seinen Auslöser zurück, und die Leiste läge wieder außerhalb des Bildes). */
+    if (!el.closest(".blatt") && blattStapel.length) { nachBlatt.current = true; return; }
+    zeigen(el);
+  }, [schluessel]);
+  useEffect(() => {
+    if (!schluessel) { nachBlatt.current = false; return undefined; }
+    const zu = () => { if (nachBlatt.current && !blattStapel.length && kasten.current) { nachBlatt.current = false; zeigen(kasten.current); } };
+    window.addEventListener(BLATT_ZU, zu);
+    return () => window.removeEventListener(BLATT_ZU, zu);
   }, [schluessel]);
   /* Review #381 (1): Enter im Codefeld und der Knopf dürfen keinen zweiten Vorgang starten, solange einer läuft. */
   const laeuftJetzt = useRef(false);

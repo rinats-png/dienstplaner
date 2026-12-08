@@ -113,6 +113,7 @@ export const blattStapel = [];
 /* ANW-T03-1: Was in jedem offenen Blatt oben stehen muss — die Leiste „Nicht gespeichert“ (App.jsx). Ein Blatt ist modal
    (Fokusfalle, aria-modal); eine Absage des Servers stand vorher nur hinter ihm in der Hauptansicht und blieb unbemerkt. */
 export const BlattHinweis = createContext(/** @type {any} */ (null));
+export const BLATT_ZU = "centric-blatt-zu";
 
 export function Sheet({ open, onClose, titel, children, width = 700 }) {
   const blatt = useRef(null);
@@ -186,6 +187,7 @@ export function Sheet({ open, onClose, titel, children, width = 700 }) {
          am Seitenanfang und man sucht sich zurück. */
       const z = vorher.current;
       if (z && typeof z.focus === "function" && document.contains(z)) z.focus();
+      window.dispatchEvent(new Event(BLATT_ZU));   // ANW-T03-1: die Leiste „Nicht gespeichert“ meldet sich danach
     };
   }, [open]);
 

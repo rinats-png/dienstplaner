@@ -77,6 +77,15 @@ export const BEFUND_KATALOG = Object.freeze({
   /* WP-I5: Befunde interner Vorgaben des Betriebs — Muss Achtung, Soll Hinweis, sperren nie (server/lib/vorgabenwirkung.mjs). */
   ...VORGABEN_BEFUNDART,
 });
+/** Was der Server je Einteilung durchsetzt (Schlüssel im Befundkatalog; schutzdurchsetzung.mjs). Dazu
+    schutzWeich (Nachprüfung WP-11): etwa ein Einsatz 20–23 Uhr ab 16 Jahren
+    ohne Einstellung „mehrschichtig" — Achtung, bestätigungspflichtig. */
+export const SERVER_REGELN = Object.freeze(["bestand", "schutz", "schutzWeich", "keineNacht", "keinAlleindienst", "maxDiensteWoche",
+  "qualifikationGesetzlich", "qualifikationBetrieblich", "kompetenz", "ruhezeitGesetz", "ruhezeitBetrieb",
+  "untergrenze"]);                                                            // lange Dienste: nur ein Hinweis (Nutzerentscheidung)
+/** Setzt der Server diesen Befund durch (sperrend oder nur mit Bestätigung)? Wie `zaehlt` in schutzdurchsetzung.mjs. */
+export const serverSetztDurch = (regel) => SERVER_REGELN.includes(regel)
+  && (sperrtBefund(regel) || ["recht", "achtung"].includes(BEFUND_KATALOG[regel].stufe));
 /** Sperrt diese Befundart? Unbekannte sperren (fail-closed). */
 export const sperrtBefund = (regel) => (Object.prototype.hasOwnProperty.call(BEFUND_KATALOG, regel) ? BEFUND_KATALOG[regel].sperrt : true);
 /** Anzeigetext eines Befunds aus dem Katalog. */
