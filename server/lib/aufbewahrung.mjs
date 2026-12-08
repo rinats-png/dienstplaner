@@ -490,6 +490,22 @@ function gesperrteStichtage(st, gesperrt) {
     ...(gesperrt.has("standort") ? { standort: NIE } : {}) };
 }
 
+/* Die Auswahl der Personen an einem Stichtag der Stammdaten — eine Regel für vorschau() und faelligePersonen(). */
+function personenBis(m, stamm) {
+  return (m.personen || []).filter((p) => {
+    /* W248: Anonym mit Resten früherer Personalnummern (über das Speichern anonymisiert) ist nach Fristablauf noch fällig —
+       der Löschlauf anonymisiert dann vollständig. */
+    if (!p || !p.austritt || (p.anonym && !p.frueherePersonalnummern?.length)) return false;
+    return String(p.austritt).slice(0, 10) <= stamm;
+  });
+}
+
+/** Nur die zur Anonymisierung fälligen Personen — gleich vorschau(m, heuteIso).personen (ohne Sperren), aber ohne die
+    Zählung der Plandaten, die mit der Größe des Betriebs wächst. @param {any} m @param {string} heuteIso @returns {any[]} */
+export function faelligePersonen(m, heuteIso) {
+  return personenBis(m, stichtage(m, heuteIso).stamm);
+}
+
 /**
  * Was wäre heute fällig? Verändert nichts.
  *
@@ -518,12 +534,7 @@ function gesperrteStichtage(st, gesperrt) {
  */
 export function vorschau(m, heuteIso, { module = BRANCHENMODULE, regeln = {}, gesperrt = KEINE_SPERRE } = {}) {
   const st = gesperrteStichtage(stichtage(m, heuteIso), gesperrt);
-  const personen = (m.personen || []).filter((p) => {
-    /* W248: Anonym mit Resten früherer Personalnummern (über das Speichern anonymisiert) ist nach Fristablauf noch fällig —
-       der Löschlauf anonymisiert dann vollständig. */
-    if (!p || !p.austritt || (p.anonym && !p.frueherePersonalnummern?.length)) return false;
-    return String(p.austritt).slice(0, 10) <= st.stamm;
-  });
+  const personen = personenBis(m, st.stamm);
   const md = moduldatenFaellig(m, heuteIso, module, regeln.moduldaten || MODULDATEN_AUFBEWAHRUNG);
   /* Löschlauf = kontrolliertes Löschverfahren: auch fristfällige Zuordnungen des Bereichsprotokolls (E-2-Klarstellung 2026-12-03). */
   const mp = modulprotokollFaellig(m, heuteIso, { regel: regeln.modulprotokoll || MODULPROTOKOLL_FRIST, zweck: "loeschlauf" });

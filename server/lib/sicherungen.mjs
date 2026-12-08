@@ -15,7 +15,7 @@
    Die Endpunkte stehen in server/funktionen/daten.mjs.
    ========================================================================== */
 
-import { gespeicherterBetrieb, rollenwechselErlaubt, VERTRAGSFELDER, BETREIBERSTAMM, darfPlanFreigeben } from "./rechte.mjs";
+import { gespeicherterBetrieb, rollenwechselErlaubt, VERTRAGSFELDER, BETREIBERSTAMM, darfPlanFreigeben, anonymWertGueltig } from "./rechte.mjs";
 import { PERSONENFELDER, VOLL_PERSON, VOLL_BETRIEB } from "./sicht.mjs";
 import { stempelBeiWiederherstellung } from "./stempelintegritaet.mjs";
 import { abschlussBeiWiederherstellung } from "./monatsabschluss.mjs";
@@ -31,6 +31,7 @@ import { moduldatenBeiWiederherstellung } from "./modulschreibwege.mjs";
 import { RUECKGAENGIG_FELD } from "./planer-rueckgaengig.mjs";
 import { lohnfreigabeAusGespeichert } from "./lohnfreigabe-person.mjs";
 import { lohnartenEditorAn } from "./schalter.mjs";
+import { FRUEHERE_NUMMERN, fruehereNummern, personalnummerNorm } from "./personalnummer.mjs";
 /* W86 (Opus-Befund 2): Nachträge nach Art. 16 nur zu Datensätzen, die es nach dem Wiederherstellen gibt. */
 import { berichtigungenBereinigen } from "./modul-berichtigung.mjs";
 
@@ -334,7 +335,25 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
         if (f in heute2) rein[f] = heute2[f];
         else delete rein[f];
       }
+      /* W248c: Seit der Sicherung benutzte Nummern gehen nicht verloren (fail-closed, W204) — Vereinigung aus der Liste der
+         Sicherung, der jetzigen Liste und der jetzigen Nummer, falls sie von der zurückgespielten abweicht. Nie gekürzt
+         (über FRUEHERE_MAX ist ohnehin jede weitere Änderung gesperrt). Anonymisierte kommen oben schon unverändert zurück. */
+      const liste = new Set([...fruehereNummern(p), ...fruehereNummern(heute2)]);
+      const nJetzt = personalnummerNorm(heute2.personalnummer);
+      if (nJetzt && nJetzt !== personalnummerNorm(rein.personalnummer)) liste.add(nJetzt);
+      if (liste.size) rein[FRUEHERE_NUMMERN] = [...liste];
+      else delete rein[FRUEHERE_NUMMERN];
     }
+    /* Wertform von `anonym` (rechte.mjs anonymWertFehler): Aus der Sicherung kommt nur wahr, falsch oder fehlend; sonst gilt
+       der jetzige Stand der Person, ohne ihn fehlt das Feld. Abgewiesen wird die Rücksicherung deswegen nicht. */
+    if (!anonymWertGueltig(rein.anonym)) {
+      if (heute2 && "anonym" in heute2) rein.anonym = heute2.anonym;
+      else delete rein.anonym;
+    }
+    /* W248c Nacharbeit: Eine in der Sicherung anonyme Person ohne Nummer bringt nie frühere Nummern mit — auch wenn es sie nur
+       dort gibt. Nur genau `anonym === true` UND ohne Nummer (wie vomServerAnonymisiert): Bei jedem anderen Wert und mit Nummer
+       bleibt die Liste stehen (W204). */
+    if (p.anonym === true && !personalnummerNorm(p.personalnummer)) delete rein[FRUEHERE_NUMMERN];
     return rein;
   });
 

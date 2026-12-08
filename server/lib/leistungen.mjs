@@ -53,7 +53,7 @@ export const paketZeilen = (n) => {
 const ROH = {
   basis: () => ["Dienstplanung mit Rotationsmodellen", "Anträge und Tauschbörse", "Arbeitszeit- und Ruhezeitgrundprüfung",
     "Kalender-Feed und Weckzeiten", "Mobile Ansicht", "Export in offenen Formaten", "Auftragsverarbeitungsvertrag nach Art. 28 DSGVO"],
-  pro: () => ["Alles aus Basis", "Qualifikationen mit Ablauf", "Belastbarkeitsanalyse", "Lohnausgabe — ein Klick zur Lohnbuchhaltung"],
+  pro: () => ["Alles aus Basis", "Qualifikationen mit Ablauf", "Belastbarkeitsanalyse", "Lohnexport als CSV für die Lohnvorbereitung"],
   enterprise: (n, buchbar) => ["Alles aus Business", buchbar ? paketZeilen(n).enthalten : paketZeilen(n).bald,
     "Leistungsnachweis für Auftraggeber", "Supportleistungen nach Vereinbarung"],
 };

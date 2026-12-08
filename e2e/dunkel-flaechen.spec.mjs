@@ -410,7 +410,7 @@ test.describe("W73 P6 (3): /einrichten/wirkungsbeginn mit Nachweis", () => {
   test("erster Schreibvorgang der Leitung: Nachweis „Name (Rolle)“ aus der Sitzung, nie `durch` aus dem Rumpf", async () => {
     const vorher = await einrichten(W73_RAUM);
     expect(vorher.status, vorher.text.slice(0, 200)).toBe(200);
-    expect(vorher.d.betriebe.map((b) => [b.id, b.stand]), vorher.text.slice(0, 600)).toEqual([["m-w73", "offen"]]);
+    expect(vorher.d.betriebe.map((b) => [b.id, b.stand, b.freigabe]), vorher.text.slice(0, 600)).toEqual([["m-w73", "offen", "2027-01-01"]]);
     const t = await token(W73_LEITUNG.schluessel);
     /* Wie die Oberfläche ohne vorheriges Laden: ohne ETag 409 mit dem Stand der Sitzung — das schreibt noch nichts fest. */
     const ohne = await api("/api/bestand", { methode: "PUT", token: t,
@@ -431,6 +431,9 @@ test.describe("W73 P6 (3): /einrichten/wirkungsbeginn mit Nachweis", () => {
     const g = await einrichten("e2e-dunkel");
     const a = g.d.betriebe.find((x) => x.id === "m-a");
     expect(a.nachweis.durch).toBe("Wirkungsbeginn der Schichtmodelle (erste Beobachtung)");
+    /* W71 P6 (1): Betrieb B steht nicht in der Liste — trotz globalem Schalter und Beobachtung nichts festgeschrieben. */
+    const ohneFreigabe = g.d.betriebe.find((x) => x.id === "m-b");
+    expect([ohneFreigabe.stand, ohneFreigabe.wirkungsbeginn, ohneFreigabe.freigabe]).toEqual(["offen", null, null]);
     /* Ohne Verwalterschlüssel: 401. */
     expect((await api(`/einrichten/wirkungsbeginn?bestand=${W73_RAUM}`)).status).toBe(401);
   });

@@ -693,6 +693,50 @@ describe("W248 Frühere Personalnummern beim Löschlauf", () => {
     expect((await personVon(raum, "a1"))[FRUEH]).toEqual(["a-1", "a-2"]);
   });
 
+  /* W248b Leistung: Der Speicherweg wählt nur Personen aus. Die Auswahl muss die von vorschau() sein. Fest 2026-06-15. */
+  it("W248b: Auswahl des Speicherwegs gleich vorschau() in jedem Fall, ohne die Plandaten anzufassen", () => {
+    expect(HEUTE).toBe("2026-06-15");
+    const personen = [
+      null,
+      { id: "ohne" },
+      { id: "leer", austritt: "" },
+      { id: "faellig", austritt: "2025-01-01" },
+      { id: "stichtag", austritt: "2025-12-15" },
+      { id: "stichtag-zeit", austritt: "2025-12-15T23:59:59Z" },
+      { id: "danach", austritt: "2025-12-16" },
+      { id: "kuenftig", austritt: "2027-01-01" },
+      { id: "anonym", anonym: true, austritt: "2025-01-01" },
+      { id: "anonym-leere-liste", anonym: true, austritt: "2025-01-01", [FRUEH]: [] },
+      { id: "anonym-rest", anonym: true, austritt: "2025-01-01", [FRUEH]: ["alt"] },
+      { id: "anonym-rest-in-frist", anonym: true, austritt: "2026-05-01", [FRUEH]: ["alt"] },
+      { id: "anonym-rest-ohne-austritt", anonym: true, [FRUEH]: ["alt"] },
+    ];
+    const grund = ["faellig", "stichtag", "stichtag-zeit", "anonym-rest"];
+    for (const [aufbewahrung, erwartet] of [
+      [undefined, grund],
+      [{ stammdatenMonate: 6 }, grund],
+      [{ stammdatenMonate: "6" }, grund],
+      [{ stammdatenMonate: 1 }, ["faellig", "stichtag", "stichtag-zeit", "danach", "anonym-rest", "anonym-rest-in-frist"]],
+      [{ stammdatenMonate: 18 }, []],
+      [{ stammdatenMonate: 6, plandatenMonate: 1, gruendeMonate: 1 }, grund],
+    ]) {
+      const m = { id: "m1", personen, ...(aufbewahrung ? { aufbewahrung } : {}) };
+      const aus = L.speicherwegAnonym(m, { rolle: "leitung" }, HEUTE);
+      expect(aus ? [...aus.personen] : [], JSON.stringify(aufbewahrung)).toEqual(erwartet);
+      expect(A.faelligePersonen(m, HEUTE)).toEqual(A.vorschau(m, HEUTE).personen);
+      if (aus) expect(aus.mandantId).toBe("m1");
+    }
+    for (const m of [{ id: "m1", personen: [] }, { id: "m1", personen: [{ id: "x" }] }])
+      expect(L.speicherwegAnonym(m, { rolle: "leitung" }, HEUTE)).toBe(null);
+    for (const m of [null, { id: "m1" }]) expect(L.speicherwegAnonym(m, { rolle: "leitung" }, HEUTE)).toBe(null);
+    /* Gelesen werden nur Kennung, Personen und Fristen — kein Feld, dessen Umfang mit den Plandaten wächst. */
+    const gelesen = new Set();
+    const spaeher = new Proxy({ id: "m1", personen, abweichungen: {}, erfassung: {}, einstempeln: {} },
+      { get: (z, k) => { gelesen.add(k); return z[k]; }, has: (z, k) => { gelesen.add(k); return k in z; } });
+    expect(L.speicherwegAnonym(spaeher, { rolle: "leitung" }, HEUTE)).not.toBe(null);
+    expect([...gelesen].sort()).toEqual(["aufbewahrung", "id", "personen"]);
+  });
+
   it("W248b: erst wenn der Austritt gespeichert und fällig ist, entfernt das nächste Speichern die Liste", async () => {
     const { raum, token } = await raumMit({ a1: { personalnummer: "A-2", [FRUEH]: ["a-1"] } });
     await speichernMit(token.LT, "a1", (p) => ({ ...anonymisieren(p), austritt: tag(-900), status: "ausgeschieden" }));

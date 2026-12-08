@@ -78,7 +78,7 @@
         "inVorbereitung": false
       },
       {
-        "text": "Lohnausgabe — ein Klick zur Lohnbuchhaltung",
+        "text": "Lohnexport als CSV für die Lohnvorbereitung",
         "inVorbereitung": false
       }
     ],
@@ -142,7 +142,7 @@
         "preis": 39,
         "enthaelt": [],
         "umfang": {
-          "verfuegbar": "Fachkraftquote je Dienst und Übergabeprotokoll.",
+          "verfuegbar": "Übergabeprotokoll.",
           "module": [
             {
               "id": "bereichsplan",
@@ -169,7 +169,7 @@
           "pflege"
         ],
         "umfang": {
-          "verfuegbar": "Enthält das Paket Pflege ohne Doppelberechnung. Übergabeprotokoll und Fachkraftquote je Dienst.",
+          "verfuegbar": "Enthält das Paket Pflege ohne Doppelberechnung. Übergabeprotokoll.",
           "module": [
             {
               "id": "bereichsplan",
@@ -186,7 +186,7 @@
             {
               "id": "bereitschaftsdienst",
               "name": "Bereitschaftsdienst und Rufbereitschaft mit Anrechnung",
-              "beschreibung": "Bereitschaftsstufen mit Anrechnungsfaktor und Inanspruchnahme. Eine wöchentliche Höchstarbeitszeit einschließlich Bereitschaft stellt die Leitung als betriebliche Grenze mit Grundlage (Tarifvertrag oder Betriebsvereinbarung) ein. Die Anrechnung wird berechnet, fließt aber noch nicht ins Stundenkonto.",
+              "beschreibung": "Bereitschaftsstufen mit Anrechnungsfaktor und Inanspruchnahme. Eine wöchentliche Höchstarbeitszeit einschließlich Bereitschaft stellt die Leitung als betriebliche Grenze mit Grundlage (Tarifvertrag oder Betriebsvereinbarung) ein; sie wird erfasst, aber noch nicht geprüft. Die Anrechnung wird berechnet, fließt aber noch nicht ins Stundenkonto.",
               "status": "vorlaeufig"
             },
             {
@@ -198,7 +198,7 @@
             {
               "id": "funktionsdienst",
               "name": "Funktionsdienste",
-              "beschreibung": "Funktionsbereiche (etwa OP, Anästhesie, Endoskopie) mit eigener Besetzung und Qualifikation.",
+              "beschreibung": "Funktionsbereiche (etwa OP, Anästhesie, Endoskopie) mit eigener Soll-Besetzung; Qualifikationen je Bereich werden noch nicht geprüft.",
               "status": "vorlaeufig"
             },
             {

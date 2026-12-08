@@ -444,7 +444,9 @@ test.describe("E-10 Kontaktformular (Serverweg)", () => {
   test("Datenschutzerklärung: Abschnitt 4 in der neuen Fassung (Entwurf), Anker #kontakt", async ({ page }) => {
     await page.goto(`${kServer.url}/datenschutz.html`, { waitUntil: "load" });
     await expect(page.locator("#kontakt")).toHaveText("4. Kontaktaufnahme und Kontaktformular");
-    await expect(page.locator(".recht")).toContainText("nach 30 Tagen gelöscht");
+    /* RECHT-1 R-06 (08.12.2026): Eine feste 30-Tage-Löschung ist nicht durchgesetzt (Bereinigung ohne Zeitplan). */
+    await expect(page.locator(".recht")).toContainText("bei Bereinigungsläufen entfernt, sobald er älter als 30 Tage ist");
+    await expect(page.locator(".recht")).not.toContainText("nach 30 Tagen gelöscht");
     await expect(page.locator(".recht")).not.toContainText("überträgt keine Daten an uns");
   });
 });
