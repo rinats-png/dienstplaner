@@ -39,6 +39,7 @@ import { zweiterAbschnittLage } from "./schutzpruefung.mjs";
 import { gewertet, abwHoechste, abwBezahlt, LOHNARTEN_STD, RECHEN_STAND } from "./lohnrechnung.mjs";
 import { zeitpunktAusWanduhr } from "./betriebszeit.mjs";
 import { feiertag } from "./feiertage.mjs";
+import { kontoAbAus, kontobasis, monatsende } from "./stundenkonto-beginn.mjs";
 import { zuschlagsbasisRechnung, mitArbeitszeit, arbeitszeitAnteil } from "./zuschlagsbasis.mjs";
 import { istZeitFuer, ungeplanterDienst, istVerfuegbar, UNGEPLANT_NAME, zeitraumMonat } from "./istdaten.mjs";
 
@@ -218,6 +219,14 @@ export function sollMonat(m, p, ym) {
   const [y, mo] = ym.split("-").map(Number); const n = dim_(y, mo - 1); let t = 0;
   for (let i = 1; i <= n; i++) { const d = `${ym}-${pad(i)}`;
     if (imDienst(p, d) && dow(d) < 5 && !feiertagFuer(m, d, p)) t++; }
+  return Math.round(p.wochenstunden / 5 * t * 100) / 100;
+}
+
+/** Soll der Tage von–bis (beide einschließlich, JJJJ-MM-TT) — dieselbe Regel wie sollMonat (Teilmonat des Kontos). */
+export function sollZeitraum(m, p, von, bis) {
+  let t = 0;
+  for (let d = von; d <= bis; d = addDays(d, 1))
+    if (imDienst(p, d) && dow(d) < 5 && !feiertagFuer(m, d, p)) t++;
   return Math.round(p.wochenstunden / 5 * t * 100) / 100;
 }
 
@@ -474,14 +483,24 @@ export function* istEinfrierenSchritte(m, monat) {
   const w = yield* vereinigtSchritte(objekt(m[IST_EINGEFROREN]) ? m[IST_EINGEFROREN] : {}, aus);
   /* W9-Lohn 3: Mehrarbeit als Monatszuwachs (nur mit der Wahl in den eingefrorenen Lohnarten). */
   const zuwachs = objekt(b.la) && objekt(b.la.mehrarbeit) && b.la.mehrarbeit.form === "zuwachs";
+  /* Kontogrundlage des Monats (Review F1): mit Abschlussgeschichte die des ersten Abschlusses, sonst der heutige Kontobeginn. */
+  const kb = kontobasis(m, monat);
   for (const p of liste(m.personen)) {
     const k = `${p.id}|${monat}`;
     if (!aus[k]) continue;
     const t = summeAusTagen(w, monat, p.id);
     const ue = p.stundenuebertrag || 0;
-    const konto = yield* kontoBisSchritte(m, p, monat, { ig: t.ig, s: aus[k].s }, merk, ctx, ue);
+    /* Kontobeginn (ANW-T01-1, stundenkonto-beginn.mjs): Vor ihm gibt es kein Konto (vk, kein k/kz); beginnt es in diesem
+       Monat nach dem Ersten, zählt nur der Teil ab dem Kontobeginn (ka, für spätere Monate festgehalten). */
+    const ab = kontoAbAus(kb, monat.slice(0, 4));
+    const vorBeginn = ab.slice(0, 7) > monat;
+    const ka = ab.slice(0, 7) === monat && ab !== `${monat}-01`
+      ? { ab, ig: summeAusTagen(w, monat, p.id, ab).ig, s: sollZeitraum(m, p, ab, monatsende(monat)) } : null;
+    const dieser = ka ? { ig: ka.ig, s: ka.s } : { ig: t.ig, s: aus[k].s };
+    const konto = vorBeginn ? null : yield* kontoBisSchritte(m, p, monat, dieser, merk, ctx, ue, kb);
     aus[k] = { ...aus[k], g: t.g, gg: t.gg, ig: t.ig, br: t.br, ue, k: konto,
-      ...(zuwachs ? { kz: kontoZuwachs(t.ig, aus[k].s) } : {}),
+      ...(vorBeginn ? { vk: ab } : {}), ...(ka ? { ka } : {}),
+      ...(zuwachs ? { kz: vorBeginn ? null : kontoZuwachs(dieser.ig, dieser.s) } : {}),
       nm: [p.personalnummer || p.id, p.nachname ?? null, p.vorname ?? null] };
     yield;
   }
@@ -550,9 +569,10 @@ function vormonate(monat) {
  * Wochenstunden / 5; dazu Bereitschafts- und Rufstunden für die Lohnausgabe — aus der eingefrorenen Ist-Zeit des
  * Tages (Sommerzeit, erfasste Zeit; WP-16, Nachtrag vierter Review N-1), nur ohne sie aus der Dauer an dem Tag.
  */
-function summeAusTagen(w, monat, pid) {
+function summeAusTagen(w, monat, pid, ab = null) {
   let g = 0, gg = 0, ber = 0, ruf = 0;
   for (const d of tageDes(monat)) {
+    if (ab && d < ab) continue;   // Teilmonat ab dem Kontobeginn
     const e = w[`${pid}|${d}`];
     if (!objekt(e)) continue;
     if (Array.isArray(e.a) && e.a.length) {
@@ -573,27 +593,34 @@ function summeAusTagen(w, monat, pid) {
  * Ist gesamt und Soll eines (anderen) Monats für das Konto: abgeschlossen aus dem Freeze, offen wie heute gerechnet.
  * null: nicht rechenbar (Freeze fehlt oder unbekannt) — dann ist auch das Konto unbekannt.
  */
-function monatFuerKonto(m, p, mon, merk, ctx) {
+function monatFuerKonto(m, p, mon, merk, ctx, ab = null) {
   if (abgeschlossenerEintrag(m, mon)) {
     const st = freezeStatus(m, mon);
     if (!st || st.unbekannt || freezeDefekt(m, p, mon, st)) return null;
     const w = objekt(m[IST_EINGEFROREN]) ? m[IST_EINGEFROREN] : {};
     const fm = w[`${p.id}|${mon}`];
+    /* Teilmonat ab dem Kontobeginn: nur, wie ihn der Abschluss festhielt (ka) — sonst nicht rechenbar. */
+    if (ab) return objekt(fm) && objekt(fm.ka) && fm.ka.ab === ab && Number.isFinite(fm.ka.ig) && Number.isFinite(fm.ka.s)
+      ? { ig: fm.ka.ig, s: fm.ka.s } : null;
     if (objekt(fm) && Number.isFinite(fm.ig)) return { ig: fm.ig, s: Number.isFinite(fm.s) ? fm.s : sollMonat(m, p, mon) };
     return { ig: summeAusTagen(w, mon, p.id).ig, s: objekt(fm) && Number.isFinite(fm.s) ? fm.s : sollMonat(m, p, mon) };
   }
   /* Offen: wie heute gerechnet — dieselbe Tagesrechnung wie beim Einfrieren, mit eigenem Verzeichnis. */
   const lokal = {}; let n = 0;
   const pm = personMonat(m, p, mon, tageDes(mon), merk, ctx, (x) => { lokal[n] = dienstKopie(x); return n++; });
-  if (!pm) return { ig: 0, s: sollMonat(m, p, mon) };
-  return { ig: summeAusTagen({ ...pm.tage, [betriebsSchluessel(mon)]: { da: lokal } }, mon, p.id).ig, s: sollMonat(m, p, mon) };
+  const s = ab ? sollZeitraum(m, p, ab, monatsende(mon)) : sollMonat(m, p, mon);
+  if (!pm) return { ig: 0, s };
+  return { ig: summeAusTagen({ ...pm.tage, [betriebsSchluessel(mon)]: { da: lokal } }, mon, p.id, ab).ig, s };
 }
 
-/** Stundenkonto zum Ende des Monats wie stundenkonto() der Oberfläche: Übertrag + Σ (Ist − Soll) ab Januar. */
-function* kontoBisSchritte(m, p, monat, dieser, merk, ctx, ue) {
+/** Stundenkonto zum Ende des Monats wie kontoPrognose() der Oberfläche: Übertrag + Σ (Ist − Soll) ab Januar bzw. ab dem
+    Kontobeginn (stundenkonto-beginn.mjs). Der Aufrufer ruft es nur für Monate ab dem Kontobeginn. */
+function* kontoBisSchritte(m, p, monat, dieser, merk, ctx, ue, kb) {
+  const ab = kontoAbAus(kb, monat.slice(0, 4)), abMon = ab.slice(0, 7);
   let d = ue;
   for (const mon of [...vormonate(monat), monat]) {
-    const x = mon === monat ? dieser : monatFuerKonto(m, p, mon, merk, ctx);
+    if (mon < abMon) continue;
+    const x = mon === monat ? dieser : monatFuerKonto(m, p, mon, merk, ctx, mon === abMon && ab !== `${mon}-01` ? ab : null);
     if (!x || x.ig === null || x.ig === undefined) return null;
     d += x.ig - x.s;
     yield;   // W139: ein offener Vormonat rechnet die Tage der Person neu (bei 400 × 36 ≈ 0,27 ms je Monat)
@@ -921,7 +948,9 @@ export function datevHinweise(m, mon) {
     }
     if (!stamm.has(pid)) entfernt.push(wer);
     /* W10 L-34: mit „Zuwachs“ hängt die Zeile nur an kz (Ist − Soll des Monats), nicht am Konto. */
-    if (zuwachs && !Number.isFinite(e.kz)) zuwachsFehlt.push(wer);
+    /* Vor dem Kontobeginn (vk) gibt es kein Konto — kein Prüffall, keine Mehrarbeitszeile. */
+    if (typeof e.vk === "string") { /* nichts */ }
+    else if (zuwachs && !Number.isFinite(e.kz)) zuwachsFehlt.push(wer);
     else if (!Number.isFinite(e.k)) kontoFehlt.push(wer);
     if (Number.isFinite(e.ue)) for (const x of frueher) {
       const v = w[`${pid}|${x}`];

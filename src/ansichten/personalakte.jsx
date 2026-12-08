@@ -2,7 +2,8 @@
 import { useState } from "react";
 import { heute, fKurz, MON, DOW } from "../lib/datum.js";
 import { einheitAm } from "../../server/lib/fachpruefung.mjs";
-import { urlaubskonto, istStunden, sollStunden, stundenkonto, nachtJahr, darfEinheit, kontoSichtbar, abwArt, teilzeitProfil, kontoVerlauf, ABW, eintrittUebernehmen } from "../lib/fachlogik.js";
+import { kontoStandText, kontoVerlaufImJahr } from "../lib/kontostand.js";
+import { kontoZeitraum, urlaubskonto, istStunden, sollStunden, stundenkonto, nachtJahr, darfEinheit, kontoSichtbar, abwArt, teilzeitProfil, kontoVerlauf, ABW, eintrittUebernehmen } from "../lib/fachlogik.js";
 import { darf } from "../lib/berechtigung.js";
 import { pad, alterAm } from "../regelwerk.js";
 import { Sheet } from "../ui/leisten.jsx";
@@ -70,7 +71,8 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
           <Kpi label={`Stunden ${MON[Number(ym.slice(5)) - 1]}`} value={ist.nichtVerfuegbar ? "–" : sgn(ist.gesamt - soll)} unit="h"
             tone={ist.nichtVerfuegbar ? undefined : Math.abs(ist.gesamt - soll) < 7 ? "ok" : "warn"}
             sub={ist.nichtVerfuegbar ? ISTDATEN_TEXT : `${n1(ist.gesamt)} von ${n1(soll)} h`} />
-          <Kpi label="Konto kumuliert" value={sgnIst(kto)} unit="h" tone={kto === null ? undefined : Math.abs(kto) < 18 ? "ok" : "warn"} />
+          <Kpi label="Konto kumuliert" value={sgnIst(kto)} unit="h" tone={kto === null ? undefined : Math.abs(kto) < 18 ? "ok" : "warn"}
+            sub={kto === null && kontoZeitraum(m, p, ym).begonnen ? ISTDATEN_TEXT : kontoStandText(m, p, ym)} />
           <Kpi label={`Nachtstunden ${jahr}`} value={n1Ist(nacht.stunden)} unit="h" sub={`${stundenText(nacht.anzahl, String)} Nachtdienste`} />
         </KpiRow>
         <div style={{ margin: "24px 0" }}>
@@ -241,8 +243,11 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
              sie von der Funktion zu erwarten. */
           const kv = kontoVerlauf(m, p, ym, 12);
           const g = m.einstellungen.ausgleichGrenze || 40;
-          const letzter = kv.length ? kv[kv.length - 1].kto : 0;
-          const erster = kv.length ? kv[0].kto : 0;
+          /* ANW-T01-1: Trend nur über Monate mit Konto im Jahr des letzten (jedes Jahr beginnt beim Übertrag). */
+          const kj = kontoVerlaufImJahr(kv);
+          const letzter = kj.length ? kj[kj.length - 1].kto : 0;
+          const erster = kj.length ? kj[0].kto : 0;
+          const seit = kj.length ? `seit ${kj[0].label}` : "";
           const trend = Math.round((letzter - erster) * 10) / 10;
           /* Unterhalb von fünf Stunden über zwölf Monate ist das Rauschen,
              keine Entwicklung. */
@@ -255,8 +260,8 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
               <div><Lab>Entwicklung</Lab><div style={{ fontSize: 15, fontWeight: 600, marginTop: 5,
                 color: richtung === "stabil" ? C.ok : richtung === "steigend" ? C.warn : C.accent }}>
                 {richtung === "stabil" ? "stabil" : richtung === "steigend"
-                  ? `steigend, ${sgn(trend)} h in zwölf Monaten`
-                  : `fallend, ${sgn(trend)} h in zwölf Monaten`}</div></div>
+                  ? `steigend, ${sgn(trend)} h ${seit}`
+                  : `fallend, ${sgn(trend)} h ${seit}`}</div></div>
             </div>
             <LinienDiagramm daten={kv.map((x) => ({ label: x.label, y: x.kto }))}
               farbe={C.accent} einheit=" h" />

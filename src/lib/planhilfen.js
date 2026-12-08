@@ -6,7 +6,7 @@ import { heute, fLang, fKurz } from "./datum.js";
 import { n1, sgn } from "./format.js";
 import { stufeRang, ruhezeitStufe } from "../warnstufen.js";
 import { pruefeSchicht as ppugvPruefen } from "../ppugv.js";
-import { abwesenheitAm, personTag, stundenkonto, pruefen, wochenStundenGeplant, hindernisBefunde, istFachkraft } from "./fachlogik.js";
+import { abwesenheitAm, personTag, kontoPrognose, pruefen, wochenStundenGeplant, hindernisBefunde, istFachkraft } from "./fachlogik.js";
 
 
 /* ==========================================================================
@@ -160,7 +160,7 @@ export function folgenPruefen(m, person, datum, dienstId) {
   if (std > 48) hinweise.push({ art: "danger", text: `Ergibt ${n1(std)} h in dieser Kalenderwoche — über der Höchstgrenze von 48 h` });
   else if (std > 44) hinweise.push({ art: "warn", text: `Ergibt ${n1(std)} h in dieser Kalenderwoche` });
 
-  const kto = stundenkonto(m, person, datum.slice(0, 7));
+  const kto = kontoPrognose(m, person, datum.slice(0, 7));
   /* Ohne Ist-Daten keine Hochrechnung — null + Dauer wäre eine erfundene Zahl. */
   hinweise.push({ art: "info", text: kto === null ? `Stundenkonto: ${ISTDATEN_TEXT}` : `Stundenkonto danach etwa ${sgn(kto + dauer(da))} h` });
   return { hindernisse: hind, hinweise, dienstart: da };

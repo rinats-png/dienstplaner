@@ -18,6 +18,7 @@ import { archivVerlaufOhne } from "./dienstart-archiv.mjs";
 import { GEO_MODUS_TEXT } from "./geo.mjs";
 import { erfassungZusammen, heuteBerlin } from "./zeiterfassung.mjs";
 import { abschlussAusGespeichert } from "./monatsabschluss.mjs";
+import { istKalendertag, monateMitAbschlussGeschichte, kontobeginnVerwerfen } from "./stundenkonto-beginn.mjs";
 import { RANG, pruefeRollenwechsel } from "./rollenvergabe.mjs";
 import { ABGELEITETE_PERSONENFELDER } from "./planungsregeln.mjs";
 import { vorlaeufigAufgaben } from "./plan-vorlaeufig.mjs";
@@ -1426,6 +1427,57 @@ function offlineSchalterZusammen(altM, neuM, sitzung, rolle) {
   return { ...neuM, einstellungen: e };
 }
 
+/* Kontobeginn des Stundenkontos (ANW-T01-1, stundenkonto-beginn.mjs): ab diesem Tag rechnet das Konto Soll und Ist; davor
+   gibt es keins. Setzen und verschieben nur org.edit (Leitung, Kundenrolle); Wann und Wer setzt der Server, mitgeschickte
+   Werte zählen nicht. Damit kein abgeschlossener Monat und kein exportierter Lohn anders dasteht als das Konto danach:
+   alter und neuer Tag liegen nach dem letzten Monat mit Abschlussgeschichte (abgeschlossen, wiedergeöffnet, Lohnexport,
+   Revision, Korrektur; Review F1). Plausibel (Review F5): höchstens zehn Jahre zurück, höchstens ein Jahr voraus.
+   Entfernen nicht (es gälte wieder der 1. Januar). Ohne Recht oder ohne Änderung: der gespeicherte Stand.
+   Protokoll mit altem und neuem Tag: kontobeginnProtokollZeilen (server/funktionen/daten.mjs). */
+const KONTOBEGINN_FELDER = ["kontobeginn", "kontobeginnGeaendertAm", "kontobeginnGeaendertVon"];
+export function kontobeginnZusammen(altM, neuM, sitzung, rolle, jetzt = new Date()) {
+  if (!neuM || typeof neuM !== "object" || !neuM.einstellungen || typeof neuM.einstellungen !== "object") return { mandant: neuM };
+  const altE = altM && altM.einstellungen && typeof altM.einstellungen === "object" ? altM.einstellungen : {};
+  const e = { ...neuM.einstellungen };
+  for (const feld of KONTOBEGINN_FELDER) {
+    if (Object.prototype.hasOwnProperty.call(altE, feld)) e[feld] = altE[feld];
+    else delete e[feld];
+  }
+  const alt = istKalendertag(altE.kontobeginn) ? altE.kontobeginn : null;
+  const wunsch = Object.prototype.hasOwnProperty.call(neuM.einstellungen, "kontobeginn") ? neuM.einstellungen.kontobeginn : alt;
+  if (wunsch === alt || !darf(rolle, "org.edit")) return { mandant: { ...neuM, einstellungen: e } };
+  if (wunsch === null || wunsch === undefined || wunsch === "")
+    return { grund: "Der Kontobeginn lässt sich verschieben, aber nicht entfernen." };
+  if (!istKalendertag(wunsch)) return { grund: "Der Kontobeginn muss ein Kalendertag sein (JJJJ-MM-TT)." };
+  const heute = betriebstagHeute(jetzt);
+  const [j, mo, t] = heute.split("-").map(Number);
+  const frueheste = `${j - 10}-${String(mo).padStart(2, "0")}-${String(t).padStart(2, "0")}`;
+  const spaeteste = new Date(Date.UTC(j + 1, mo - 1, t)).toISOString().slice(0, 10);
+  if (wunsch < frueheste || wunsch > spaeteste)
+    return { grund: `Der Kontobeginn muss zwischen ${frueheste} und ${spaeteste} liegen.` };
+  const letzter = monateMitAbschlussGeschichte(altM).slice(-1)[0];
+  const frueh = alt && alt < wunsch ? alt : wunsch;
+  if (letzter && frueh.slice(0, 7) <= letzter)
+    return { grund: `Der Kontobeginn muss nach dem letzten abgeschlossenen, wiedergeöffneten oder exportierten Monat (${letzter}) liegen — diese Monate und ihr Konto bleiben, wie sie sind.` };
+  e.kontobeginn = wunsch;
+  e.kontobeginnGeaendertAm = new Date(jetzt).toISOString();
+  e.kontobeginnGeaendertVon = sitzung && sitzung.person !== undefined ? sitzung.person : null;
+  return { mandant: { ...neuM, einstellungen: e } };
+}
+
+/** Protokollzeilen je Betrieb mit geändertem Kontobeginn: alter und neuer Tag (Review F5); wer steht im Kopf. */
+export function kontobeginnProtokollZeilen(altB, neuB) {
+  const betriebe = (b) => (b && Array.isArray(b.mandanten) ? b.mandanten : []).filter((x) => x && typeof x === "object");
+  const kb = (m) => (m && m.einstellungen && istKalendertag(m.einstellungen.kontobeginn) ? m.einstellungen.kontobeginn : null);
+  const alt = new Map(betriebe(altB).map((m) => [m.id, m]));
+  const zeilen = [];
+  for (const m of betriebe(neuB)) {
+    const a = alt.get(m.id);
+    if (a && kb(a) !== kb(m)) zeilen.push(`Kontobeginn: ${kb(a) || "nicht festgelegt (1. Januar)"} → ${kb(m) || "nicht festgelegt"} (Betrieb ${String(m.id).slice(0, 40)})`);
+  }
+  return zeilen;
+}
+
 /* Ortsangaben von Dienstarten und Einsatzorte (WP-20, Review M1). Wer Dienstarten pflegt (org.edit oder
    pattern.edit, also auch die Planung), bestimmt mittelbar den Referenzort der Standortprüfung — auch bei
    bestätigtem Pflichtmodus. Das Recht bleibt; nachvollziehbar wird es durch Wann/Wer, die der Server setzt:
@@ -2199,6 +2251,10 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       geschickt = schalter.mandant;
       /* Offline-Stempel vertrauen (WP-07): nur org.edit, Wann/Wer vom Server. */
       geschickt = offlineSchalterZusammen(ort.betrieb, geschickt, sitzung, rolle);
+      /* Kontobeginn des Stundenkontos (ANW-T01-1): nur org.edit, nach dem letzten Abschluss, Wann/Wer vom Server. */
+      const kb = kontobeginnZusammen(ort.betrieb, geschickt, sitzung, rolle);
+      if (kb.grund) return { verweigert: kb.grund };
+      geschickt = kb.mandant;
       /* E-14: Modus der Resturlaub-Hinweise — nur org.edit, Wann/Wer vom Server. */
       geschickt = resturlaubEinstellungZusammen(ort.betrieb, geschickt, sitzung, darf(rolle, "org.edit"));
       /* Ortsangaben der Dienstarten und Einsatzorte: Wann/Wer vom Server (WP-20, M1). */
@@ -2461,7 +2517,7 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
            Modulprotokoll entstehen nur über branchenmoduleZusammen (G2/G6, WP-19.0 Nachtrag). */
         if (!alt) {
           /* Interne Vorgaben (WP-I4) ebenso: nur über vorgabenZusammen (org.edit), nie mit dem neuen Betrieb. */
-          const neuerBetrieb = { ...vertretungArtVerwerfen(jugendschutzVerwerfen(moduleinstellungenVerwerfen(geschickt))) };   // W209 G2
+          const neuerBetrieb = { ...kontobeginnVerwerfen(vertretungArtVerwerfen(jugendschutzVerwerfen(moduleinstellungenVerwerfen(geschickt)))) };   // W209 G2; ANW-T01-1 F6
           delete neuerBetrieb.vorgaben;
           /* Anheftungen (WP-I7 Teil 6) ebenso: nur über anheftenZusammen. */
           delete neuerBetrieb.angeheftet;
