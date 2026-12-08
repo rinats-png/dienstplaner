@@ -14,13 +14,15 @@
 #  Bewusste Abweichungen vom Ablauf auf dem Server (die Attrappen-Tests decken diese Teile ab):
 #   - kein sshd: Aufrufe direkt über tor-ssh mit SSH_ORIGINAL_COMMAND, als Betriebskonto;
 #   - H6 nur als Vermerk im Journal (alte-zugaenge-entziehen prüft den sshd des Runners nicht sinnvoll);
-#   - Schlüssel von root lesbar (/root 0711, .ssh 0755, authorized_keys 0644) statt der Bindung M-2b.
+#   - Schlüssel von root lesbar (/root 0711, .ssh 0755, authorized_keys 0644) statt der Bindung M-2b;
+#   - /opt wird vorab auf root und ohne Schreibrecht für Gruppe und andere gesetzt, wie auf dem Server: Auf dem Runner
+#     ist /opt ab Werk für andere schreibbar, und das Tor weist darunterliegende Verzeichnisse dann zu Recht ab.
 #  Rückgabe: 0 alle Fälle belegt · 1 mindestens ein Fall nicht belegt · 2 Vorbereitung gescheitert
 # =====================================================================
 # „A && B || abbruch“ ist gewollt (abbruch endet immer); Texte in einfachen Anführungszeichen sind Programme für
 # bash -c/sh -c; Umleitungen nach sudo schreiben bewusst als Aufrufer (Protokolle gehören dem Runner); Funktionen
 # laufen über pruefe/trap.
-# shellcheck disable=SC2015,SC2016,SC2024,SC2317
+# shellcheck disable=SC2015,SC2016,SC2024,SC2317,SC2329
 set -uo pipefail
 
 [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted && -n "${RUNNER_TEMP:-}" &&
@@ -118,6 +120,8 @@ ALT="centric-dp:${A:0:8}"
   printf '%s\n' "$KOPIEN" >kopien
   cp "$B/betreiber.pub" ak
 )
+echo "  /opt vorher: $(stat -c '%U:%G %a' /opt)"
+sudo chown root:root /opt && sudo chmod go-w /opt || vorbereitung "/opt"
 {
   sudo install -d -m 755 /opt/apps /opt/proxy /opt/proxy/sites "$WEB" "$WEB/releases" "$WEB/releases/r0" &&
     printf '<!doctype html><title>Erprobung</title>\n' | sudo tee "$WEB/releases/r0/index.html" >/dev/null &&
