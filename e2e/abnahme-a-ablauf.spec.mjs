@@ -12,9 +12,12 @@
    Nur ein Viewport (1024x768; Schritt 2/4 auf 390x844 umgestellt): Der Ablauf schreibt Daten, die Rasterprüfung je Viewport
    macht barrierefreiheit.spec.mjs. Nur erfundene Daten; Codes nie ausgegeben. */
 import { test, expect, geheZu, axePruefen, schreibvorgaengeVerfolgen } from "./hilfen.mjs";
-import { BASIS, BETREIBER_ABNAHME_VAR } from "./umgebung.mjs";
+import { abnahmeBasis, BETREIBER_ABNAHME_VAR } from "./umgebung.mjs";
 import { abnahmeHeute } from "./zeitbasis.mjs";
 
+/* Eigener Testserver dieser Abläufe (umgebung.mjs BETREIBER_ABNAHME_VAR): API und Browser gegen dieselbe Adresse. */
+const BASIS = abnahmeBasis();
+test.use({ baseURL: BASIS });
 const PROJEKT = "1024x768";
 const MK_NORD = "NordMKe2e", MK_SUED = "SuedMKe2e";
 const DIENST = `Frühdienst ${MK_NORD}`;

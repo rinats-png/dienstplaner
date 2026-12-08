@@ -14,7 +14,8 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { istLoopback } from "../pruefungen/browser/abnahme-kern.mjs";
 import { BASIS, E2E_MODUS, PORT, ROLLEN, ZUSATZ_ZUGAENGE, OEFFNEN_ZUGAENGE, ZONEN_ZUGAENGE, ZUGAENGE_VAR, BETREIBER_VAR, ZUGANG_POOL,
-  RAEUME_VAR, RAEUME_HOECHSTENS, VIEWPORTS, BETREIBER_ABNAHME_VAR } from "./umgebung.mjs";
+  RAEUME_VAR, RAEUME_HOECHSTENS, VIEWPORTS, BETREIBER_ABNAHME_VAR,
+  ABNAHME_PORT, ABNAHME_BASIS_VAR } from "./umgebung.mjs";
 import { ABNAHME_ZEITPUNKT, UHR_VERSATZ_VAR, uhrVersetzen, abnahmeHeute } from "./zeitbasis.mjs";
 import { planerTestumgebungStarten } from "./planer-testumgebung.mjs";
 import { teilwegTestumgebungStarten } from "./teilweg-testumgebung.mjs";
@@ -47,6 +48,7 @@ export default async function globalSetup(config) {
   if (!istLoopback(BASIS)) throw new Error("Ziel ist nicht die eigene Maschine.");
   const weg = [];
   let srv = null;
+  let abnahmeSrv = null;
   let planerZu = null;
   let teilwegZu = null;
   let moduleZu = null;
@@ -55,6 +57,7 @@ export default async function globalSetup(config) {
   let loeschlaufZu = null;
   const aufraeumen = async () => {
     try { if (srv) srv.kill(); } catch { /* schon weg */ }
+    try { if (abnahmeSrv) abnahmeSrv.kill(); } catch { /* schon weg */ }
     try { if (planerZu) planerZu(); } catch { /* schon weg */ }
     try { if (teilwegZu) teilwegZu(); } catch { /* schon weg */ }
     try { if (moduleZu) moduleZu(); } catch { /* schon weg */ }
@@ -80,28 +83,32 @@ export default async function globalSetup(config) {
     const versatz = extern ? 0 : Date.parse(ABNAHME_ZEITPUNKT) - Date.now();
     process.env[UHR_VERSATZ_VAR] = String(versatz);
     const admin = extern || "e2e-admin-" + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
+    let serverEnv = null;   // Umgebung des regulären Testservers; der Abnahme-Server weiter unten unterscheidet sich nur in Port und Ordnern
     if (!extern) srv = spawn(process.execPath, ["--import", pathToFileURL(path.join(WURZEL, "e2e", "uhr-vorlauf.mjs")).href, "server.mjs"],
       { cwd: WURZEL, stdio: "ignore",
-      env: { ...process.env, [UHR_VERSATZ_VAR]: String(versatz), CENTRIC_LAUSCHADRESSE: "127.0.0.1", PORT: String(PORT), CENTRIC_STATIK: dist, CENTRIC_DATEN: daten, CENTRIC_ABLAGE: "dateien", CENTRIC_ADMIN: admin,
+      env: (serverEnv = { ...process.env, [UHR_VERSATZ_VAR]: String(versatz), CENTRIC_LAUSCHADRESSE: "127.0.0.1", PORT: String(PORT), CENTRIC_STATIK: dist, CENTRIC_DATEN: daten, CENTRIC_ABLAGE: "dateien", CENTRIC_ADMIN: admin,
         CENTRIC_PFEFFER: "e2e-pfeffer-" + Math.random().toString(36).slice(2), CENTRIC_VERTRAUTE_PROXYS: "127.0.0.1,::1",
         NODE_ENV: "development", CENTRIC_DEMO: "true", CENTRIC_SELBSTSTART: "true",
         /* Dateiimport (e2e/import-datei.spec.mjs): Server-Schalter nur an diesem Wegwerfserver an; in der Produktion setzt ihn allein der Betreiber. */
-        CENTRIC_IMPORT_AKTIV: "true" } });
+        CENTRIC_IMPORT_AKTIV: "true" }) });
 
     let xff = 0;
     /* k = Raum des Arbeiters (siehe unten); je Raum eigene Herkunft, damit die Bremse „einrichten“ (je Herkunft)
        jeden Raum einzeln zählt. */
-    const j = async (p, body, token, k = 0) => {
-      const a = await fetch(BASIS + p, { method: body ? "POST" : "GET",
+    const j = async (p, body, token, k = 0, basis = BASIS) => {
+      const a = await fetch(basis + p, { method: body ? "POST" : "GET",
         headers: { "content-type": "application/json", "x-forwarded-for": `10.${33 + k}.250.${++xff}`, ...(token ? { authorization: "Bearer " + token } : {}) },
         body: body ? JSON.stringify(body) : undefined });
       return { s: a.status, d: await a.json().catch(() => ({})) };
     };
-    let da = false;
-    for (let i = 0; i < 100 && !da; i++) {
-      try { da = (await fetch(BASIS + "/gesund")).ok; } catch { await new Promise((r) => setTimeout(r, 200)); }
-    }
-    if (!da) throw new Error("lokaler Server startet nicht");
+    const wartenAuf = async (basis) => {
+      let da = false;
+      for (let i = 0; i < 100 && !da; i++) {
+        try { da = (await fetch(basis + "/gesund")).ok; } catch { await new Promise((r) => setTimeout(r, 200)); }
+      }
+      if (!da) throw new Error("lokaler Server startet nicht");
+    };
+    await wartenAuf(BASIS);
 
     /* WP-48-GB (Akzeptanz „Suite ohne workers: 1“): JE ARBEITER EIN EIGENER RAUM mit eigenem Demo-Bestand, eigenen
        Zugängen und eigenem Betreiber. Alle Rollen eines Raums schreiben in DENSELBEN Bestand (eine Datei je Raum, ein
@@ -201,9 +208,19 @@ export default async function globalSetup(config) {
     }
     process.env[RAEUME_VAR] = String(raeume);
     /* W238: eigener Betreiber für die Specs mit zwei neuen Betrieben (umgebung.mjs BETREIBER_ABNAHME_VAR). Ohne Demo-Bestand und
-       ohne /api/zugaenge-Aufruf; eigene Herkunft hinter den Arbeiter-Räumen. */
+       ohne /api/zugaenge-Aufruf; eigene Herkunft hinter den Arbeiter-Räumen. Eigener Testserver mit eigenem Datenordner: eigener
+       serverweiter Zähler der Bremse „zugaenge“. */
+    let abnahmeAdresse = BASIS;
+    if (!extern) {
+      const abnahmeDaten = await mkdtemp(path.join(tmpdir(), "centric-e2e-abnahme-")); weg.push(abnahmeDaten, `${abnahmeDaten}-zustand`);
+      abnahmeAdresse = `http://127.0.0.1:${ABNAHME_PORT}`;
+      abnahmeSrv = spawn(process.execPath, srv.spawnargs.slice(1), { cwd: WURZEL, stdio: "ignore",
+        env: { ...serverEnv, PORT: String(ABNAHME_PORT), CENTRIC_DATEN: abnahmeDaten, CENTRIC_ZUSTAND: `${abnahmeDaten}-zustand` } });
+      await wartenAuf(abnahmeAdresse);
+      process.env[ABNAHME_BASIS_VAR] = abnahmeAdresse;
+    }
     const ab = await j("/einrichten", { verwaltung: admin, name: "Betreiber", bestand: `${RAUM}-abnahme`, rolle: "betreiber", person: null, betrieb: 0 },
-      undefined, RAEUME_HOECHSTENS);
+      undefined, RAEUME_HOECHSTENS, abnahmeAdresse);
     if (!ab.d.zugangscode) throw new Error("Einrichtung des Abnahme-Betreibers abgelehnt (Status " + ab.s + ")");
     process.env[BETREIBER_ABNAHME_VAR] = ab.d.zugangscode;
     /* WP-I7/WP-I8-Abnahme (Betreiberentscheidung 2026-11-28): zweiter, isolierter Testserver des Planers mit eigenem synthetischem Seed

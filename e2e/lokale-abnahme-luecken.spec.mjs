@@ -30,9 +30,12 @@
    Nur ein Projekt (1024x768, Telefonschritte auf 390x844 umgestellt): Die Abläufe schreiben Daten.
    zeit-ok: kein eigener Uhrbezug — Tage relativ zum festen Abnahmetag (abnahmeHeute), Laufkennung nur als eindeutiger Raumname. */
 import { test, expect, geheZu, schreibvorgaengeVerfolgen } from "./hilfen.mjs";
-import { BASIS, BETREIBER_ABNAHME_VAR } from "./umgebung.mjs";
+import { abnahmeBasis, BETREIBER_ABNAHME_VAR } from "./umgebung.mjs";
 import { abnahmeHeute, tagPlus } from "./zeitbasis.mjs";
 
+/* Eigener Testserver dieser Abläufe (umgebung.mjs BETREIBER_ABNAHME_VAR): API und Browser gegen dieselbe Adresse. */
+const BASIS = abnahmeBasis();
+test.use({ baseURL: BASIS });
 const PROJEKT = "1024x768";
 const MK = "LueckeE2e", MK_G = "GegenE2e";
 const ANMERKUNG = "SYNTH-URLAUB-L1";
