@@ -1,5 +1,5 @@
 import { getStore } from "../lib/ablage.mjs";
-import { spurLesen, spurAufraeumen, spurFuerBetreiber, GRENZEN } from "../lib/schutz.mjs";
+import { spurLesen, spurFuerBetreiber, GRENZEN } from "../lib/schutz.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
 import { registrierungLage } from "../lib/registrierung-lage.mjs";
 import { alleKontenStreng } from "../lib/konten.mjs";
@@ -29,8 +29,9 @@ export default async (req) => {
   const tage = Math.min(30, Number(new URL(req.url).searchParams.get("tage") || 7));
   const spur = await spurLesen(tage);
 
-  /* Gelegentlich aufräumen — ein eigener Zeitplan wäre Aufwand ohne Gewinn */
-  if (Math.random() < 0.1) spurAufraeumen().catch(() => {});
+  /* RECHT-1 R-06: Hier wurde die Spur mit 10 % Wahrscheinlichkeit je Aufruf aufgeräumt — ob sie je gekürzt wurde,
+     hing davon ab, ob der Betreiber die Lage ansah, und lief an der Löschregel AUFB-SPUR-01 (S-8) vorbei. Die Frist
+     setzt jetzt allein der tägliche Lauf durch (server/lib/spurfrist.mjs, server.mjs). */
 
   /* Wer hat sich selbst angelegt? Die Liste, die man abends durchgeht. */
   const selbst = (await getStore({ name: "centric", consistency: "strong" })

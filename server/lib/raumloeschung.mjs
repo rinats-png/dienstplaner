@@ -31,7 +31,7 @@
    gelöschten Raum ist folgenlos.
    ========================================================================== */
 
-import { unterRaumsperre, KONTEN_SPERRE } from "./raumsperre.mjs";
+import { unterRaumsperre, KONTEN_SPERRE, SELBSTSTARTS_SPERRE } from "./raumsperre.mjs";
 import { journalSchluessel } from "./bestand.mjs";
 
 export { KONTEN_SPERRE };
@@ -293,11 +293,13 @@ export async function raumLoeschen(store, sitzungen, raum, opt = undefined) {
 
   /* 5. Der Vermerk in der Nachfassliste */
   try {
-    const liste = await store.get("selbststarts", { type: "json" });
-    if (Array.isArray(liste) && liste.some((x) => x && x.raum === raum)) {
-      await store.setJSON("selbststarts", liste.filter((x) => !x || x.raum !== raum));
-      geloescht++;
-    }
+    await unterRaumsperre(SELBSTSTARTS_SPERRE, async () => {
+      const liste = await store.get("selbststarts", { type: "json" });
+      if (Array.isArray(liste) && liste.some((x) => x && x.raum === raum)) {
+        await store.setJSON("selbststarts", liste.filter((x) => !x || x.raum !== raum));
+        geloescht++;
+      }
+    });
   } catch (e) { fehler.push({ schluessel: "selbststarts", grund: grundVon(e) }); }
 
   /* 5b. WP-I14: Ergebnisse und Decision Contexts der Intelligence (ki:erg:/ki:ktx: im Store centric-ki-lauf). Der Kern

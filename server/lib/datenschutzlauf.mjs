@@ -24,8 +24,9 @@
    regelt BETRIEB-SICHERUNG (restic), nicht diese Ablage.
 
    Die Spur (centric-spur, Protokoll) wird nach 30 Tagen gelöscht
-   (schutz.mjs, spurAufraeumen) — bisher nur nebenbei, wenn der Betreiber
-   zufällig die Lage ansah.
+   (schutz.mjs, spurAufraeumen). Durchgesetzt wird das täglich und
+   unabhängig vom Modus dieses Laufs in spurfrist.mjs (RECHT-1 R-06);
+   Schritt 4 unten bleibt, ist aber derselbe, idempotente Aufruf.
 
    Sicherheitsgurte (Review WP-26):
 

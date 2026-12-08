@@ -239,6 +239,7 @@ bleibt unverändert.
 | AUFB-PLANER-RUECK-01 | Rückgängig-Daten des Planers | vorläufig | Annahme, Betreiberentscheidung offen |
 | AUFB-INAPP-01 | In-App-Sicherungen | vorläufig | Höchstalter nach Variante (Abschnitt 1) offen |
 | AUFB-SPUR-01 | Spur | vorläufig | Frist nach Variante offen |
+| AUFB-SELBSTSTART-HERKUNFT-01 | Herkunftskürzel im Vermerk der Nachfassliste `selbststarts` (30 Tage nach `angelegt`) | vorläufig | mit AUFB-SPUR-01 zu bestätigen (RECHT-1 R-06); beide setzt der tägliche Lauf `server/lib/spurfrist.mjs` unabhängig vom Modus des Datenschutzlaufs durch, solange vorläufig nur als Zählung |
 
 Die Einstufung ist ein Vorschlag; der Betreiber bestätigt oder ändert sie (eine Zeile je Regel in der Tafel, mit
 Review). Eine Regel ohne Eintrag gilt als vorläufig.
