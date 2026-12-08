@@ -78,9 +78,16 @@ Projektinformationen. Aufträge kommen im Gespräch; der laufende Betreiberauftr
 - **Korridor:** anfänglich etwa 12 % des Wochenkontingents je 24 h plus 10–15 % flexible Reserve; keine starren Tageslimits, Übertrag erlaubt. Unter dem Korridor mehr parallelisieren und Prüfungen vorziehen; darüber früh und moderat gegensteuern (Aufgaben, Modellwahl, Redundanz, Warteschleifen). Messen mit `centric-kontingent status`, ohne Dauerabfragen.
 - **Ausnahme:** Sicherheit, Produktionsstörung, Datenintegrität dürfen mehr verbrauchen; Abweichung begründen, Wochenplan anpassen, berichten.
 - Keine feste Worker- oder Reviewerzahl: nach Rechnerlast, Abhängigkeiten, Konflikten, Produktivität und Korridor. Keine künstliche Kleinteiligkeit, keine doppelten Aufträge. Getrennte Worktrees; Geprüftes zeitnah integrieren; Messungen ungestört.
-- Sonnet regulär; Opus für Architektur, schwierige Fehler, Sicherheit, Datenschutz, Datenintegrität und unabhängige Reviews.
+- Modellwahl: siehe „Modellverteilung“.
 - **Struktur und Ergebnisqualität vor reiner Tokenoptimierung.** Erfolg zählt in abgeschlossenen, integrierten und ausgelieferten Ergebnissen, nicht in Aktivität. Werkzeugstand: `docs/acc45/WERKZEUG-ROADMAP.md`; Graphify nur bei „VERWENDBAR“ (`werkzeug/graph-neu.sh`).
 - Reihenfolge der Ressourcen: 1. Abonnement, 2. genehmigtes Zusatzguthaben, 3. genehmigte API (Gesamtobergrenze 190 USD einschließlich Kosten). Keine Käufe, keine Aufladung. Alle Freigabegrenzen bleiben.
+
+## Modellverteilung (Betreiber 08.12.2026, native Claude-Code-Funktionen; Qualität vor Tokenersparnis)
+- **Sonnet 5.5** (Vorgabe): Koordination, Implementierung, Fehlerbehebung, Integration, Design, Dokumentation, gewöhnliche Entscheidungen.
+- **Haiku 5.5:** eng begrenzte, grundsätzlich lesende Aufträge mit klarem Abnahmekriterium (Suche, Inventuren, Aufruferanalyse, Vorsortierung von Testprotokollen, Dokumentabgleich, Quellenbeschaffung, mechanische Vergleiche). Befunde mit Folgen gegenprüfen; Fehlschläge und Warnungen nie wegfiltern.
+- **Opus 5.5:** Architektur, Sicherheit, Mandantentrennung, Datenschutz und Datenintegrität, schwierige Fehler und Performance, rechtlich Sensibles, E-DEPLOY, Variante C, unabhängige sicherheitskritische Reviews.
+- Modell und Effort je Agentenaufruf nach Aufgabenschwere wählen; kein globales Erzwingen. Nicht jeden einfachen Befehl delegieren.
+- **Advisor (Opus):** nur sitzungsweise für eine konkrete schwierige Aufgabe (`claude --advisor opus`), nicht dauerhaft und nicht über Nutzereinstellungen; er verarbeitet bei jedem Aufruf den ganzen Verlauf, Subagenten erben ihn. Er ersetzt kein unabhängiges Review. Wirkung (Erstqualität, Nacharbeit, Schleifen, Dauer, Verbrauch) im Bericht nennen; bei Verschlechterung zurück.
 
 ## Kontingenterschöpfung und Wiederanlauf („CENTRIC WAKE UP“)
 - **Laufend:** Der Abschnitt „Wiederanlaufstand“ in `docs/CENTRIC-STAND.md` wird bei jeder Integration und jedem Bericht aktuell gehalten, nicht erst kurz vor dem Limit. Er nennt:
