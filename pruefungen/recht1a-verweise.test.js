@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { RECHTSTEXTE, RechtFenster, Rechtliches, hatPlatzhalter } from "../src/rechtstexte.jsx";
+import { RECHTSTEXTE, RechtFenster, RechtLeiste, Rechtliches, hatPlatzhalter, DIREKT } from "../src/rechtstexte.jsx";
 import { WEBSITE_URL } from "../src/kontakt.js";
 
 const WURZEL = fileURLToPath(new URL("..", import.meta.url));
@@ -49,5 +49,18 @@ describe("RECHT-1a: Verweise statt Entwürfe", () => {
     }
     const app = renderToStaticMarkup(h(Rechtliches, { flaeche: true }));
     expect(app).toContain(`href="${WEBSITE_URL}/impressum.html"`);
+  });
+
+  it("die Zeile unter der Anmeldung verweist direkt auf Impressum und Datenschutzerklärung; AGB und AV öffnen das Fenster", () => {
+    expect(DIREKT).toEqual(["impressum", "datenschutz"]);
+    const x = renderToStaticMarkup(h(RechtLeiste, { onOeffnen() {} }));
+    for (const t of RECHTSTEXTE) {
+      const verweis = new RegExp(`<a href="${t.adresse.replace(/[.#/]/g, "\\$&")}" target="_blank" rel="noopener noreferrer" style="[^"]*min-height:24px[^"]*display:inline-block[^"]*">${t.titel}</a>`);
+      if (DIREKT.includes(t.id)) expect(x, t.id).toMatch(verweis);
+      else {
+        expect(x, t.id).not.toMatch(verweis);
+        expect(x, t.id).toMatch(new RegExp(`<button type="button" style="[^"]*">${t.titel}</button>`));
+      }
+    }
   });
 });

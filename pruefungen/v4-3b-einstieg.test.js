@@ -202,9 +202,12 @@ const ATTRIBUTE_BASIS = {
    sondern verweist je Text auf die veröffentlichte Fassung der Website (ein <a> ohne Inline-Stil); das Verzeichnis der
    Verarbeitungstätigkeiten entfällt aus der Liste (5 → 4 Einträge). Keine Form-/Farbwerte, keine neuen Inline-Stile,
    Radiusstufen unverändert. Review RECHT-1a (A-1): AV-Satz „auf Anforderung“ statt „vor dem ersten Datensatz“.
+   Betreiber 08.12.: Impressum und Datenschutzerklärung in der Zeile unter der Anmeldung als direkte Verweise (dasselbe
+   Element mit demselben einen Inline-Stil, Tag je Eintrag a oder button, display inline-block für die Zielhöhe);
+   AV-Satz um die Vorgabe „erst nach Abschluss der Vereinbarungen“ ergänzt. Inline-Stile unverändert.
    Prüfung des Inhalts: pruefungen/recht1a-verweise.test.js. */
 const NEUBASIS_SHA256 = {
-  "src/rechtstexte.jsx": "78e122230cb9ebaa36b44e8b6ebf6e564897ad5770afc5ff6a41a4719e502ec8",
+  "src/rechtstexte.jsx": "fcace8077ab366015b1f88e1042d51e00f6d3b461318dde3b131bd4c55f9a9e8",
   "src/verlustweg.jsx": "ecd2a9f16d57deca5e25b86e0106a98b16a20e29dc2677d4a2b4bc4732017998",
   "src/main.jsx": "d3c9b5feeb6f1cadb6728685c78f0daef120974e56196ecc7ff0f235c013edf5",
   "src/betreiber-2fa.jsx": "63cceaf7965766dc3d13c87c586f0ebc9d9364efddd24e39b8d260b7b023b75c",

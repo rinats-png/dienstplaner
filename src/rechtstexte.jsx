@@ -55,8 +55,12 @@ export const RECHTSTEXTE = [
     text: "# Auftragsverarbeitung\n\nDen Vertrag zur Auftragsverarbeitung nach Artikel 28 DSGVO, das "
       + "Verzeichnis der technischen und organisatorischen Maßnahmen und die Liste der "
       + "Unterauftragsverarbeiter (derzeit Entwürfe) erhalten Betriebe auf Anforderung über die Kontaktseite "
-      + "unserer Website — bitte vor der Übernahme echter Beschäftigtendaten." },
+      + "unserer Website. Echte Beschäftigtendaten gehören erst nach Abschluss der erforderlichen Vereinbarungen "
+      + "in die Anwendung; bis dahin nutzen Sie einen Testbetrieb bitte nur mit erfundenen Daten." },
 ];
+
+/** In der Zeile unter der Anmeldung direkte Verweise statt Rechtsfenster (RECHT-1a). */
+export const DIREKT = ["impressum", "datenschutz"];
 
 /** Enthält ein Text noch Beispieldaten? Dann muss das oben stehen. */
 export const hatPlatzhalter = (t) => /\[BEISPIEL-|\[ZU_KLAEREN|Status:\s*ENTWURF/i.test(String(t || ""));
@@ -364,14 +368,22 @@ export function RechtLeiste({ onOeffnen, style }) {
   return (
     <div style={{ display: "flex", gap: 4, flexWrap: "wrap", justifyContent: "center",
       fontSize: 12.5, color: C.dimmer, ...style }}>
-      {RECHTSTEXTE.map((t, i) => (
+      {RECHTSTEXTE.map((t, i) => {
+        /* RECHT-1a (Betreiber 08.12.): Impressum und Datenschutzerklärung führen ohne Zwischenschritt direkt auf die
+           veröffentlichte Fassung (§ 5 DDG: unmittelbar erreichbar); die übrigen Einträge öffnen weiter das Rechtsfenster. */
+        const direkt = DIREKT.includes(t.id);
+        const Ziel = direkt ? "a" : "button";
+        const ziel = direkt ? { href: t.adresse, target: "_blank", rel: "noopener noreferrer" }
+          : { type: "button", onClick: () => onOeffnen(t.id) };
+        return (
         <React.Fragment key={t.id}>
           {i > 0 && <span aria-hidden="true" style={{ opacity: .5 }}>·</span>}
-          <button type="button" onClick={() => onOeffnen(t.id)}
-            /* minHeight: WCAG 2.5.8 (24 px); beim Umbruch der Zeile (430 px) lagen die Ziele sonst zu dicht (axe, WP-33 Teil 3). */
+          <Ziel {...ziel}
+            /* minHeight: WCAG 2.5.8 (24 px); beim Umbruch der Zeile (430 px) lagen die Ziele sonst zu dicht (axe, WP-33 Teil 3).
+               inline-block, damit die Mindesthöhe auch für den Verweis gilt. */
             style={{ background: "none", border: 0, padding: "2px 4px", minHeight: 24, cursor: "pointer",
-              color: C.dim, fontSize: 12.5, fontFamily: "inherit", textDecoration: "underline",
-              textUnderlineOffset: 3 }}>{t.titel}</button>
-        </React.Fragment>))}
+              display: "inline-block", color: C.dim, fontSize: 12.5, fontFamily: "inherit", textDecoration: "underline",
+              textUnderlineOffset: 3 }}>{t.titel}</Ziel>
+        </React.Fragment>); })}
     </div>);
 }

@@ -705,7 +705,10 @@ if (process.env.EINSTIEG && (KRITERIEN.includes("reflow") || KRITERIEN.includes(
     await einstiegZustand(p, `${marke} Anmeldung mit Code`, k);
     await klick(p.getByRole("button", { name: "Zweiten Faktor einrichten oder verwalten" }), "Zweiten Faktor einrichten");
     await einstiegZustand(p, `${marke} Zweiter Faktor`, k);
-    await klick(p.getByRole("button", { name: "Impressum", exact: true }), "Impressum");
+    /* RECHT-1a: Impressum ist ein direkter Verweis; das Rechtsfenster öffnet über die AGB. */
+    if (await p.getByRole("link", { name: "Impressum", exact: true }).getAttribute("href").catch(() => null) !== "https://centric-dienstplanung.de/impressum.html")
+      melde("einstieg", `${marke}: Impressum ist kein direkter Verweis auf die Website`);
+    await klick(p.getByRole("button", { name: "Allgemeine Geschäftsbedingungen", exact: true }), "AGB");
     const dlg = p.getByRole("dialog", { name: "Rechtliche Angaben" });
     if (await dlg.waitFor({ state: "visible", timeout: 5000 }).then(() => true).catch(() => false)) {
       await einstiegZustand(p, `${marke} Rechtsfenster`, k);

@@ -7,8 +7,10 @@
        mittel (12 px), Knopf „Anmelden“ pille;
      - „Zweiten Faktor einrichten oder verwalten“ klappt den Bereich auf (nur Oberfläche, kein Aufruf); dort ebenso;
        wieder zugeklappt;
-     - „Impressum“ öffnet das Rechtsfenster (role=dialog „Rechtliche Angaben“): Überlagerung = V4_UEBERLAGERUNG.hell,
-       „Schließen“ klein (8 px); Escape schließt, der Fokus geht zurück auf „Impressum“.
+     - „Allgemeine Geschäftsbedingungen“ öffnet das Rechtsfenster (role=dialog „Rechtliche Angaben“): Überlagerung =
+       V4_UEBERLAGERUNG.hell, „Schließen“ klein (8 px); Escape schließt, der Fokus geht zurück auf den Knopf.
+       RECHT-1a (08.12.): „Impressum“ und „Datenschutzerklärung“ sind direkte Verweise auf die Website (neues Fenster,
+       noopener) — geprüft wird Ziel und Rolle; das Rechtsfenster prüft derselbe Ablauf über die AGB.
    Es wird kein Zugangscode eingegeben oder abgeschickt. Keine Anmeldung, daher kein Code aus dem Zugangspool; die
    Herkunft je Test setzt hilfen.mjs (e2e/herkunft.mjs, vorzeichenlos) — GET /api/demos der Startseite ist gebremst.
    Nur Projekt 390x844 (die Breiten stellt der Test selbst ein). Zeitgrenze 150 s wie v4-3b-telefonschale-form. */
@@ -69,8 +71,16 @@ test.describe("V4-3b: Einstieg mit Radiusstufen", () => {
       await page.getByRole("button", { name: "Zwei-Faktor-Einrichtung schließen" }).click();
       await expect(zf).toBeVisible();
 
-      const impressum = page.getByRole("button", { name: "Impressum", exact: true });
-      await impressum.click();
+      for (const [name, seite] of [["Impressum", "impressum.html"], ["Datenschutzerklärung", "datenschutz.html"]]) {
+        const v = page.getByRole("link", { name, exact: true });
+        await expect(v, `${wo}: ${name} als Verweis`).toBeVisible();
+        expect(await v.getAttribute("href"), `${wo}: ${name} Ziel`).toBe(`https://centric-dienstplanung.de/${seite}`);
+        expect(await v.getAttribute("target")).toBe("_blank");
+        expect(await v.getAttribute("rel")).toBe("noopener noreferrer");
+        expect((await v.boundingBox()).height, `${wo}: ${name} Zielhöhe`).toBeGreaterThanOrEqual(24);
+      }
+      const agb = page.getByRole("button", { name: "Allgemeine Geschäftsbedingungen", exact: true });
+      await agb.click();
       const fenster = page.getByRole("dialog", { name: "Rechtliche Angaben" });
       await expect(fenster).toBeVisible();
       await expect.poll(async () => zahlen(await fenster.evaluate((e) => getComputedStyle(e).backgroundColor)),
@@ -80,7 +90,7 @@ test.describe("V4-3b: Einstieg mit Radiusstufen", () => {
       await page.keyboard.press("Escape");
       await expect(fenster).toBeHidden();
       await expect.poll(() => page.evaluate(() => (document.activeElement?.textContent || "").trim()),
-        { message: `${wo}: Fokus zurück auf Impressum` }).toBe("Impressum");
+        { message: `${wo}: Fokus zurück auf AGB` }).toBe("Allgemeine Geschäftsbedingungen");
     }
   });
 });
