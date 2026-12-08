@@ -327,11 +327,23 @@ const NACHTRAG_W38_PLAN = [
    ]
   ];
 
+/** Bewusste Abweichung (2026-12-08, Befunde der Anwenderabnahme am Telefon): eigene offene Anträge, Rückfrage vor dem
+ *  Tauschgesuch und Zurücknehmen, antippbarer nächster Dienst, Sprungziele der Aufgaben und des Stundenrings, Pause an den
+ *  Diensten, Mitteilungsknopf nur mit eingerichtetem Schlüssel. Kein Radius, kein Inline-Stil, kein Dialog hinzu (Aussehen
+ *  in src/app/start-stil.js, nur Tokens). Die Paare (fixtures/telefon-bedienung.json, [neu, alt]) werden als Erstes, vor
+ *  allen älteren Nachträgen, wörtlich zurückgenommen (jedes genau einmal). Prüfung: pruefungen/telefon-bedienung.test.js. */
+const NACHTRAG_BEDIENUNG = JSON.parse(lies("pruefungen/fixtures/telefon-bedienung.json"));
+
 /** Heutiger mobil.jsx-Quelltext mit den alten Werten der Tabelle zurückgesetzt (und dem Nachtrag zurückgenommen). */
 function rueckgerechnetMobil() {
   const stellen = TELEFON_ZUORDNUNG[MOBIL];
   let i = 0;
-  let roh = ohneW136Lasttext(MOBIL, ohneW161Entwurf(MOBIL, ohneW162NurFrei(MOBIL, ohneW164Texte(MOBIL, ohneW168Leertext(MOBIL, lies(MOBIL))))));   // W168, W164, W162, W161, dann W136 c′ (jüngste Änderungen zuerst zurückgenommen)
+  let heutig = lies(MOBIL);
+  for (const [neu, alt] of NACHTRAG_BEDIENUNG) {
+    if (heutig.split(neu).length !== 2) throw new Error("Nachtrag Bedienung nicht genau einmal: " + neu.slice(0, 60));
+    heutig = heutig.replace(neu, () => alt);
+  }
+  let roh = ohneW136Lasttext(MOBIL, ohneW161Entwurf(MOBIL, ohneW162NurFrei(MOBIL, ohneW164Texte(MOBIL, ohneW168Leertext(MOBIL, heutig)))));   // W168, W164, W162, W161, dann W136 c′ (jüngste Änderungen zuerst zurückgenommen)
   for (const [neu, alt] of [...NACHTRAG_W38_HEUTE, ...NACHTRAG_W38_PLAN]) {
     if (roh.split(neu).length !== 2) throw new Error("Nachtrag W38 nicht genau einmal: " + neu.slice(0, 60));
     roh = roh.replace(neu, () => alt);

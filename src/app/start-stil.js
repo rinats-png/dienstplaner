@@ -203,6 +203,15 @@ html[data-v4-app] .m-blatt{overscroll-behavior:contain;}
 .th-marke{padding:4px 10px; border-radius:var(--v4-r-pille); background:var(--st-hero-an); font-size:12.5px; font-weight:600;}
 .th-zeit{font-size:38px; font-weight:600; letter-spacing:-.03em; line-height:1.05; margin:12px 0 6px; font-variant-numeric:tabular-nums;}
 .th-ort{color:var(--st-hero-leise); font-size:14px;}
+/* Dunkle Karte als Knopf (Nächster Dienst): ohne eigene Fläche, Aussehen wie die Karte. */
+.th-heldknopf{display:block; width:100%; padding:0; border:0; background:none; color:inherit; font-family:inherit; text-align:left; cursor:pointer;}
+.th-heldknopf > span{display:block;}
+.th-heldknopf .th-weiter{display:flex; align-items:center; gap:4px; margin-top:10px; font-size:13px; font-weight:600;}
+.th-aktion{width:100%; min-height:50px; border-radius:var(--v4-r-gross); font-size:15.5px;}
+.th-frage{font-size:14px; line-height:1.5;}
+.th-zeilenende{display:flex; flex-direction:column; align-items:flex-end; gap:6px; flex-shrink:0;}
+.th-zurueck{min-height:44px;}
+.th-sprungziel{outline:none; scroll-margin-top:12px;}
 .th-frei{padding:30px 20px 34px; min-height:200px; display:flex; flex-direction:column; justify-content:center;} .th-frei .th-zeit{margin-top:0; margin-bottom:10px;} .th-frei .th-ort{line-height:1.45;}
 /* Stempelfläche: eigene Kachelfläche in der Heldenkachel — die Bausteine darin (MStempel, Pausenfeld, Puffer) setzen
    ihre Schriftfarben für die Kachel, nicht für die dunkle Fläche. */
