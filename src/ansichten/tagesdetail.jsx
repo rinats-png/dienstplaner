@@ -7,7 +7,7 @@ import { regelSperre, regelSperreBeobachten } from "../speicher.js";
 import { feiertag } from "../../server/lib/feiertage.mjs";
 import { einheitAm, nachtAnteil } from "../../server/lib/fachpruefung.mjs";
 import { Sheet } from "../ui/leisten.jsx";
-import { fLang, fDatum } from "../lib/datum.js";
+import { fLang, fDatum, fKurz } from "../lib/datum.js";
 import { C } from "../farben.js";
 import { Ablage, Ziehbar } from "../ui/ziehen.jsx";
 import { NUM } from "../ui/thema.js";
@@ -188,4 +188,22 @@ export function Tagesdetail({ sitz, datum, onClose, akt }) {
         </div>
       </div>
     </Sheet>);
+}
+
+/* ANW-T03-1: Eine vom Server abgewiesene Einteilung (Regelsperre) steht auch im Monatsplan — die Zahlen im Raster
+   enthalten sie noch. Mit Weg zum betroffenen Tag (hier: Markierung und „Zurücknehmen“). */
+export function RegelsperreHinweis({ m, oeffneTag }) {
+  const sperre = useSyncExternalStore(regelSperreBeobachten, regelSperre, regelSperre);
+  if (!sperre) return null;
+  const ziel = sperre.ziel;
+  const person = ziel ? m.personen.find((p) => String(p.id) === ziel.personId) : null;
+  return (
+    <div style={{ display: "flex", gap: 10, alignItems: "baseline", flexWrap: "wrap", marginBottom: 14 }}>
+      <p style={{ margin: 0, fontSize: 13.5, lineHeight: 1.55, color: C.danger, maxWidth: "80ch" }}>
+        <strong>Nicht gespeichert{person ? ` — ${person.nachname}, ${person.vorname}` : ""}
+          {ziel ? ` am ${fKurz(ziel.datum)}` : ""}:</strong> {sperre.text} Die Zahlen im Plan enthalten diese
+        Einteilung noch. Ändere sie oder nimm sie zurück; deine übrigen Eingaben bleiben erhalten.</p>
+      {ziel && <button type="button" className="chip noprint" onClick={() => oeffneTag(ziel.datum)}>
+        Tag {fKurz(ziel.datum)} öffnen</button>}
+    </div>);
 }

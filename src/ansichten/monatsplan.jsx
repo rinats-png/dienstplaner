@@ -1,6 +1,5 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
-import { useState, useMemo, Fragment, useSyncExternalStore } from "react";
-import { regelSperre, regelSperreBeobachten } from "../speicher.js";
+import { useState, useMemo, Fragment } from "react";
 import { einheitAm, einheitenImZeitraum, einheitDienst, abweichendVomBetriebsmodell } from "../../server/lib/fachpruefung.mjs";
 import { schichtmodellHinweis } from "../lib/schichtmodell-schalter.js";
 import { pad, pISO, dow, dim_, dauer } from "../regelwerk.js";
@@ -8,12 +7,13 @@ import { C } from "../farben.js";
 import { Card, Lab, Schalter, Filterleiste, Planzelle, Btn, Sel, Seg, H1 } from "../ui/bausteine.jsx";
 import { Scrollbereich } from "../ui/scrollbereich.jsx";
 import { lesbar, NUM } from "../ui/thema.js";
-import { DOW, DOW_LANG, MON, heute, fLang, fKurz } from "../lib/datum.js";
+import { DOW, DOW_LANG, MON, heute, fLang } from "../lib/datum.js";
 import { n1, dienstZeiten } from "../lib/format.js";
 import { Zeitwahl } from "../gestalt/ansichten.jsx";
 import { feiertag } from "../../server/lib/feiertage.mjs";
 import { Freigabeleiste, FreigabeKnopf } from "./freigabeleiste.jsx"; import { entwurfAktiv } from "../lib/entwurfsansicht.js";
 import { Wochenliste } from "./wochenliste.jsx";
+import { RegelsperreHinweis } from "./tagesdetail.jsx";   // ANW-T03-1
 import { Monatskennzahlen } from "../komponenten/monatskopf.jsx";
 import { Tagesfazit } from "./tagesfazit.jsx";
 import { Anheftungen } from "./anheftungen.jsx";
@@ -62,10 +62,6 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
   const einheiten = einheitenAmStandort(m, standortId);
   const stName = standortId === ALLE_STANDORTE ? null
     : ((m.standorte || []).find((s) => s.id === standortId) || {}).name;
-  /* ANW-T03-1: Eine vom Server abgewiesene Einteilung steht auch hier — die Zahlen im Raster enthalten sie noch. */
-  const sperre = useSyncExternalStore(regelSperreBeobachten, regelSperre, regelSperre);
-  const sperrZiel = sperre && sperre.ziel;
-  const sperrPerson = sperrZiel ? m.personen.find((p) => String(p.id) === sperrZiel.personId) : null;
 
   return (
     <div>
@@ -79,15 +75,7 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
           {darf(sitz, "pattern.edit") && <Btn onClick={akt.oeffneWizard}>Einrichtung</Btn>}
           {darf(sitz, "plan.edit.all") && <Btn onClick={akt.oeffneAssistent}>Planungsassistent</Btn>}
           <Zeitwahl onZurueck={() => shift(-1)} onHeute={() => setYm(d0.slice(0, 7))} onWeiter={() => shift(1)} />{!entwurfAktiv(m) && <FreigabeKnopf sitz={sitz} ym={ym} akt={akt} />}</div>}>{MON[mo - 1]} {y}</H1>
-      {sperre && (
-        <div style={{ display: "flex", gap: 10, alignItems: "baseline", flexWrap: "wrap", marginBottom: 14 }}>
-          <p style={{ margin: 0, fontSize: 13.5, lineHeight: 1.55, color: C.danger, maxWidth: "80ch" }}>
-            <strong>Nicht gespeichert{sperrPerson ? ` — ${sperrPerson.nachname}, ${sperrPerson.vorname}` : ""}
-              {sperrZiel ? ` am ${fKurz(sperrZiel.datum)}` : ""}:</strong> {sperre.text} Die Zahlen im Plan enthalten diese
-            Einteilung noch. Ändere sie oder nimm sie zurück; deine übrigen Eingaben bleiben erhalten.</p>
-          {sperrZiel && <button type="button" className="chip noprint" onClick={() => oeffneTag(sperrZiel.datum)}>
-            Tag {fKurz(sperrZiel.datum)} öffnen</button>}
-        </div>)}
+      <RegelsperreHinweis m={m} oeffneTag={oeffneTag} />
       <Monatskennzahlen sitz={sitz} ym={ym} tage={tage} bes={bes} ta={ta} />
       <Freigabeleiste sitz={sitz} ym={ym} akt={akt} ohneKnopf />{entwurf}
       {standortId === ALLE_STANDORTE && (

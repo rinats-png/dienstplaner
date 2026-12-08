@@ -90,7 +90,7 @@ for (const breite of [null, { width: 1440, height: 900 }]) {
     const { token, p, personen } = await ausgangslage(D);
     const name = `${p.vorname} ${p.nachname}`;
     const schreibend = [];
-    page.on("request", (r) => { if (r.method() !== "GET" && new URL(r.url()).pathname.startsWith("/api/bestand")) schreibend.push(r.method()); });
+    page.on("request", (r) => { if (r.method() !== "GET" && new URL(r.url()).pathname.startsWith("/api/bestand")) schreibend.push(r.postData() || ""); });
 
     await anmelden(page, "planer");
     await geheZu(page, "Monatsplan");
@@ -100,7 +100,6 @@ for (const breite of [null, { width: 1440, height: 900 }]) {
     /* 1. Die Sperre steht an der Person; der Warndialog lässt nicht bestätigen; nichts geht hinaus. */
     const karteP = blatt.locator(".karte").filter({ hasText: name });
     await expect(karteP).toContainText("Sperrt: Ruhezeit");
-    const vorher = schreibend.length;
     await karteP.getByRole("button", { name: "+ F" }).click();
     const warn = page.getByRole("dialog", { name: "Einteilung prüfen" });
     await expect(warn).toBeVisible();
@@ -109,7 +108,8 @@ for (const breite of [null, { width: 1440, height: 900 }]) {
     await warn.getByRole("button", { name: "Ändern" }).click();
     await expect(warn).toBeHidden();
     await page.waitForTimeout(1500);                                   // Entprellung des Speicherns abgewartet
-    expect(schreibend.length, "gesperrte Einteilung nicht gesendet").toBe(vorher);
+    /* Andere Schreibvorgänge der Seite (etwa die Tour) dürfen sein; die gesperrte Einteilung geht nicht hinaus. */
+    expect(schreibend.filter((b) => b.includes(`"${p.id}|${D}":"F"`)), "gesperrte Einteilung nicht gesendet").toEqual([]);
     await expect(blatt.locator(".karte").filter({ hasText: name }).getByRole("button", { name: "+ F" })).toBeVisible();
 
     /* 2. Absage bei offenem Fenster: eine Person ohne Befund einteilen, die Antwort des Servers ist eine Regelsperre. */
