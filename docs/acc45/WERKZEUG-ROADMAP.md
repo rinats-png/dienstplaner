@@ -322,6 +322,19 @@ Reine Tokenoptimierung ist ab sofort deutlich nachrangig; Einsparungen dürfen n
 | OpenTelemetry | nicht verwendet | Bedarf offen; erst Betriebsfragen und Datenschutz klären |
 | Uptime Kuma | Überwachung und Alarmierung dokumentiert (`docs/BETRIEB-UEBERWACHUNG.md`, `docs/BETRIEB-ALARMIERUNG.md`), Umsetzungsstand zu prüfen | externe Überwachung braucht einen zweiten Ort und eine Freigabe |
 
+### Ergänzung 08.12.2026: Fast Anything und gezielte Performance (`EL4CTEO/fast-anything`, vorgemerkt, noch nicht angesehen)
+
+Ziel ist tatsächliche Leistung, Skalierbarkeit und Effizienz der Anwendung, nicht Tokenersparnis. **Stufe A (Analyse) ist genehmigt**; sie nutzt freie Kapazität nach dem Reset und läuft hinter Produktfertigstellung, Sicherheitsauslieferungen, E-8, E-DEPLOY und Variante C.
+
+- **Prüfung** auf festem Commit: Funktionsumfang, Kompatibilität (Claude Code, Node, React, TypeScript, Docker), Lizenz, Sicherheit von Skills, Skripten, Hooks und Abhängigkeiten, Umgang mit Funktionsaufzeichnungen, Profiling und Benchmarks, Unabhängigkeit der Vergleichstests, Rust-Anbindung, Rückfall auf die ursprüngliche Implementierung, Wartung, Portabilität, Auslieferung, Überschneidungen. Keine ungeprüften Installationsskripte.
+- **Kandidatenbereiche:** Planberechnung, Schichtfolgen und -modelle, Ersatzsuche, Arbeitszeitkonten, Konfliktberechnung, große Bestände und Zeiträume, Importe, Aggregationen, teure Serverfunktionen, Speicher, CPU, Event-Loop, Mehrbetriebslast, Schnittstellen zu Variante C und Intelligence. CPU-, Speicher-, Netz-, Datei-, Architektur- und Browserengpässe getrennt bewerten.
+- **Reihenfolge:** messen → Algorithmen und Datenstrukturen → unnötige Arbeit vermeiden → JavaScript/TypeScript optimieren → Speicherarchitektur und Variante C → Parallelisierung und Node-Bordmittel → erst dann Rust bewerten.
+- **Messgrößen:** Gesamtlaufzeit, CPU (Mittel, Spitze), Speicher, Event-Loop-Verzögerung, Durchsatz, p50/p95/p99, Last, drei Betriebsgrößen, Kalt- und Warmstart, Aufwand der nativen Schnittstelle, Bauzeit, Imagegröße, Wartung, Fehleranfälligkeit, Auslieferung und Rückweg. Amdahl beachten; identische Bedingungen, keine parallelen Testläufe.
+- **Grenzen:** nur synthetische Daten, keine Aufzeichnung produktiver Aufrufe oder Daten. Keine automatische Portierung oder Änderung von Anmeldung, Autorisierung, Mandantentrennung, Identitäts- und Rechteprüfung, Datenschutz, Löschung und Anonymisierung, sicherheitskritischen Arbeitszeitprüfungen, Migrationen, Sicherung/Wiederherstellung, Deployment und Freigabe. Tests werden ergänzt, nie ersetzt; gleiche Ergebnisse in ausgewählten Tests beweisen keine Gleichwertigkeit (ungültige Eingaben, Extremwerte, Datumsgrenzen, Zeitzonen, Rundung, Nebenläufigkeit, Fehlerfälle prüfen).
+- **Stufen:** A Analyse; B isolierter Vergleich an einem nicht sicherheitskritischen Kandidaten – eine Rust-Portierung braucht eine **gesonderte Freigabe**; C Übernahme nur bei belegtem Gesamtnutzen, Gleichwertigkeit, unabhängiger Prüfung und vertretbarer Wartung.
+- **Zusammenspiel** nur nach tatsächlichem Einführungsstand bewerten (Graphify, Serena, Vitest, Playwright, fast-check, N14-Orakel, vorhandene Lastprüfungen, Opus-Reviews; Nanolize, dependency-cruiser und knip sind nicht dauerhaft eingeführt).
+- **Ergebnis:** Empfehlung (übernehmen / selektiv / nur Methodik / später / verwerfen) mit Komponenten, Nutzen, Risiken, Abhängigkeiten und Wartungsaufwand, berichtet in den regulären Berichten.
+
 ## Phase 3 – Vorbereitung der CENTRIC-Markteinführung
 
 Werkzeuge:
