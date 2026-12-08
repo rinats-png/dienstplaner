@@ -18,11 +18,11 @@ oder `"teilweise"`, jeweils mit Beleg (PR, Commit, Nachweis). „Geplant“, „
 <!-- AUTO:BEGIN -->
 Erzeugt aus `docs/acc45/work-packages.json` (Schema 2) mit `node werkzeug/acc45-backlog.mjs status-schreiben` — nicht von Hand ändern.
 
-**Pakete gesamt:** 335 · BLOCKED 130 · READY 28 · IN_PROGRESS 27 · REVIEW 18 · INTEGRATED 128 · DONE 4
+**Pakete gesamt:** 336 · BLOCKED 130 · READY 28 · IN_PROGRESS 27 · REVIEW 18 · INTEGRATED 128 · DONE 5
 
 | Strang | Pakete | BLOCKED | READY | IN_PROGRESS | REVIEW | INTEGRATED | DONE | offener Aufwand PT |
 |---|---|---|---|---|---|---|---|---|
-| ACC45 | 183 | 60 | 9 | 11 | 9 | 91 | 3 | 106,72–196,3 |
+| ACC45 | 184 | 60 | 9 | 11 | 9 | 91 | 4 | 106,72–196,3 |
 | WP-19-Module | 15 | 12 | 0 | 2 | 0 | 1 | 0 | 62,5–97,5 |
 | Intelligence | 40 | 17 | 0 | 9 | 0 | 14 | 0 | 166–292 |
 | Folgepakete | 62 | 23 | 3 | 5 | 9 | 22 | 0 | 39,5–69,4 |
@@ -435,6 +435,7 @@ WP-23 (acc45, 21–36 PT offen) · WP-40 (acc45, 1,5–2,25 PT offen) · WP-28b 
 | W231 | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
 | W232 | REVIEW | ✓ | – | – | – | – | – | – |
 | WEB-2 | DONE | ✓ | ✓ | ✓ | – | – | ✓ | ✓ |
+| WEB-3 | DONE | ✓ | ✓ | ✓ | – | – | ✓ | ✓ |
 <!-- AUTO:END -->
 
 ## Klärungen und Widersprüche (2026-11-03)
