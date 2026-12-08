@@ -9,7 +9,7 @@
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from "vitest";
 import { spawnSync, execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, existsSync, cpSync, chmodSync, symlinkSync, readdirSync, statSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, existsSync, cpSync, chmodSync, symlinkSync, readdirSync, statSync, utimesSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -451,6 +451,24 @@ describe.skipIf(!LINUX)("M2: Platte kann nicht gefüllt werden", () => {
     expect(lies(path.join(zustand, "bauten")).trim().split("\n")).toHaveLength(1);
     schreibe(path.join(zustand, "bauten"), "viele\n", 0o600);
     expect(lauf("kandidat", commit()).aus).toBe("TOR kandidat FEHLER bauten\n");
+  });
+  it("N-4: Laufprotokolle älter als 30 Tage gehen, alles andere bleibt", () => {
+    const logs = path.join(zustand, "logs");
+    const lege = (name, tage) => {
+      schreibe(path.join(logs, name), "x\n", 0o600);
+      const z = new Date(Date.now() - tage * 86_400_000);
+      utimesSync(path.join(logs, name), z, z);
+    };
+    mkdirSync(logs, { mode: 0o700 });
+    lege("20250101T000000Z-kandidat.log", 40);
+    lege("20250102T000000Z-status.log", 5);
+    lege("20250103T000000Z-laufend-quittiert", 400);
+    expect(lauf("kandidat", commit()).aus).toContain("OK gebaut");
+    const da = readdirSync(logs);
+    expect(da).not.toContain("20250101T000000Z-kandidat.log");
+    expect(da).toContain("20250102T000000Z-status.log");
+    expect(da).toContain("20250103T000000Z-laufend-quittiert");
+    expect(protokoll()).toContain("kandidat OK gebaut");
   });
   const kandidaten = () => readdirSync(path.join(zustand, "kandidaten")).sort();
   const tars = () => readdirSync(path.join(zustand, "quellen")).sort();

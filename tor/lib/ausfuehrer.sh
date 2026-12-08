@@ -12,6 +12,7 @@ MAX_OFFENE_KANDIDATEN=3
 MAX_BAUTEN_JE_TAG=6
 MAX_NEUSTARTS_JE_TAG=3
 QUELLEN_AUSLIEFERUNGEN=3
+LOG_TAGE=30
 MAX_QUELLE=$((512 * 1024 * 1024))
 NEUSTART_WARTEN=150
 
@@ -83,6 +84,12 @@ zeiten_laden() { # datei
   done <"$1"
 }
 zeit_vermerken() { printf '%s\n' "${ZEITEN_JUNG[@]+"${ZEITEN_JUNG[@]}"}" "$(date -u +%s)" | grep . | atomar_schreiben "$1"; }
+
+# N-4: Laufprotokolle älter als LOG_TAGE gehen. Nur die eigenen *.log; Vermerke wie „laufend-quittiert“ und das
+# Protokoll des Tors bleiben.
+logs_aufraeumen() {
+  find "$ZUSTAND/logs" -maxdepth 1 -type f -name '[0-9]*T[0-9]*Z-*.log' -mtime +"$LOG_TAGE" -delete >>"$LAUFLOG" 2>&1 || true
+}
 
 # Reihenfolge der Kandidaten (älteste zuerst), je Bild einmal.
 folge_lesen() {
@@ -279,6 +286,7 @@ ausfuehrer_kandidat() { # commit (geprüft)
   # Erst aufräumen, dann Platz messen: sonst könnte eine volle Platte nie wieder frei werden.
   kandidaten_aufraeumen || unsicher kandidat
   quellen_aufraeumen || unsicher kandidat
+  logs_aufraeumen
   platz_pruefen || ablehnen platz "commit=$C"
   spiegel_holen || ablehnen quelle-holen "commit=$C"
   spiegel_git cat-file -e "$C^{commit}" >>"$LAUFLOG" 2>&1 || ablehnen nicht-auf-main "commit=$C"
