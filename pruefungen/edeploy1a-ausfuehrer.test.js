@@ -133,6 +133,9 @@ const zugangAdmin = () => path.join(t, "zugang/admin");
 const zugangRoot = () => path.join(t, "zugang/root");
 const torZeile = (rolle, name) => `command="${TOR_SSH()} ${rolle}",restrict ${schluessel[name].pub} ${name}`;
 
+/* Rolle und Fingerabdruck der Zugänge über tor-ssh, wie installieren.sh sie schreibt. */
+const TOR_EINTRAEGE = () => ["k1", "k2", "k3"].map((r) => `${r} ${schluessel[r].fp}`);
+const torListe = (...zeilen) => schreibe(path.join(tor, "tor-schluessel"), ["# Zugänge", ...(zeilen.length ? zeilen : TOR_EINTRAEGE()), ""].join("\n"));
 function konfig(extra = {}) {
   const k = {
     MODUS: "ausfuehrer", DOCKER: path.join(stub, "docker"), GIT, SSH_KEYGEN, SCHALTER: path.join(tor, "schalter/vps-deploy.sh"),
@@ -172,7 +175,7 @@ function startvermerk(rev = START_REV, bild = START_BILD) {
 beforeAll(() => {
   if (!LINUX) return;
   schluesselVerz = mkdtempSync(path.join(tmpdir(), "edeploy1a-k-"));
-  for (const n of ["betreiber", "k1", "k2", "fremd"]) {
+  for (const n of ["betreiber", "k1", "k2", "k3", "fremd"]) {
     const f = path.join(schluesselVerz, n);
     execFileSync(SSH_KEYGEN, ["-q", "-t", "ed25519", "-N", "", "-C", n, "-f", f]);
     const fp = execFileSync(SSH_KEYGEN, ["-l", "-E", "sha256", "-f", f + ".pub"], { encoding: "utf8" }).split(" ")[1];
@@ -213,7 +216,8 @@ beforeEach(() => {
   execFileSync(GIT, ["init", "-q", "-b", "main", ursprung]);
   zaehler = 0;
   START_REV = commit({ "package.json": '{"dependencies":{"a":"^1.0.0"}}', "package-lock.json": LOCK(), "Dockerfile": "FROM boese\n", "src/app.js": "1\n" });
-  schreibe(zugangAdmin(), `# Zugänge\n\n${schluessel.betreiber.pub} betreiber\n${torZeile("k1", "k1")}\n${torZeile("k2", "k2")}\n`, 0o600);
+  schreibe(zugangAdmin(), `# Zugänge\n\n${schluessel.betreiber.pub} betreiber\n${torZeile("k1", "k1")}\n${torZeile("k2", "k2")}\n${torZeile("k3", "k3")}\n`, 0o600);
+  torListe();
   schreibe(zugangRoot(), `${schluessel.betreiber.pub}\n`, 0o600);
   chmodSync(path.join(t, "zugang"), 0o755);
   startvermerk();
@@ -751,7 +755,36 @@ describe.skipIf(!LINUX)("H1: Zugänge — nur tor-ssh mit restrict oder ein Schl
   it("Ausgangslage ist in Ordnung", () => expect(zugang()).toBe("ok"));
   it("ein Zugang über tor-ssh mit der Rolle k0 (nur status) ist zulässig", () => {
     dazu(torZeile("k0", "fremd"));
+    torListe(...TOR_EINTRAEGE(), `k0 ${schluessel.fremd.fp} entwicklung`);
     expect(zugang()).toBe("ok");
+  });
+  // H-1 (Review AP5/6): Eine Zeile mit richtigem Zwangsbefehl allein genügt nicht.
+  const ersetzen = (alt, neu) => schreibe(zugangAdmin(), lies(zugangAdmin()).replace(alt, neu), 0o600);
+  it.each([
+    ["fremde k2-Zeile neben der echten", () => dazu(torZeile("k2", "fremd"))],
+    ["fremde k3-Zeile neben der echten", () => dazu(torZeile("k3", "fremd"))],
+    ["nicht verzeichnete k0-Zeile", () => dazu(torZeile("k0", "fremd"))],
+    ["fremder Schlüssel statt K2", () => ersetzen(torZeile("k2", "k2"), torZeile("k2", "fremd"))],
+    ["verzeichneter Schlüssel in anderer Rolle", () => ersetzen(torZeile("k1", "k1"), torZeile("k2", "k1"))],
+    ["dieselbe Zeile zweimal", () => dazu(torZeile("k2", "k2"))],
+    ["Zugang einer Rolle fehlt", () => ersetzen(torZeile("k3", "k3"), "")],
+    ["Liste der Zugänge fehlt", () => rmSync(path.join(tor, "tor-schluessel"))],
+    ["zwei Zugänge derselben Rolle in der Liste", () => { dazu(torZeile("k2", "fremd")); torListe(...TOR_EINTRAEGE(), `k2 ${schluessel.fremd.fp}`); }],
+    ["Entwicklungsrechner mit k2", () => { dazu(torZeile("k2", "fremd")); torListe(...TOR_EINTRAEGE(), `k2 ${schluessel.fremd.fp} entwicklung`); }],
+    ["Liste für andere schreibbar", () => chmodSync(path.join(tor, "tor-schluessel"), 0o666)],
+  ])("H-1: %s ⇒ zugang=abweichung", (_n, angriff) => {
+    angriff();
+    expect(zugang()).toBe("abweichung");
+  });
+  it("H-1: mit einem fremden k2-Zugang liefert das Tor nicht aus; konfig= zeigt jede Änderung der Liste", () => {
+    const c = commit();
+    const b = abgenommen(c);
+    const vorher = konfigSumme();
+    dazu(torZeile("k2", "fremd"));
+    expect(liefere(c, b).aus).toContain("ABGELEHNT zugang");
+    nichtGeschaltet();
+    torListe(...TOR_EINTRAEGE(), `k0 ${schluessel.fremd.fp} entwicklung`);
+    expect(konfigSumme()).not.toBe(vorher);
   });
   it.each([
     ["fremder Schlüssel ohne Optionen", () => dazu(schluessel.fremd.pub)],

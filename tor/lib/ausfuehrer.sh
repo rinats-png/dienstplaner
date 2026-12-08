@@ -177,20 +177,48 @@ quellen_aufraeumen() {
   done
 }
 
-# H1: Jede Zeile der überwachten authorized_keys-Dateien ist entweder ein Zugang genau über tor-ssh mit restrict
-# oder ein Schlüssel ohne Optionen, dessen Fingerabdruck in der Betreiberliste des Tors steht.
+# H1: Jede Zeile der überwachten authorized_keys-Dateien ist entweder ein Zugang genau über tor-ssh mit restrict,
+# dessen Rolle UND Fingerabdruck in der root-eigenen Liste tor-schluessel stehen, oder ein Schlüssel ohne Optionen, dessen Fingerabdruck in der Betreiberliste des Tors steht.
 SCHLUESSELTYP='(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com)'
+zugang_fp() { # typ blob → SHA256:… (leer, wenn ungültig)
+  printf '%s %s\n' "$1" "$2" >"$ARBEIT/zugang.pub" || return 1
+  "$SSH_KEYGEN" -l -E sha256 -f "$ARBEIT/zugang.pub" 2>>"$LAUFLOG" | awk 'NR == 1 { print $2 }'
+}
+# tor-schluessel: je Zeile „<rolle> SHA256:<fp> [entwicklung]“. Je k1, k2, k3 genau ein Zugang der Umgebung, k0 höchstens
+# eine Zeile, höchstens ein Entwicklungsrechner und nur mit k0 oder k1. Füllt TOR_ROLLE (fp → rolle) und TOR_HAUPT.
+declare -A TOR_ROLLE=() TOR_HAUPT=()
+tor_liste_laden() {
+  local liste="$WURZEL/tor-schluessel" z r fp art entw=0 nullen=0
+  TOR_ROLLE=() TOR_HAUPT=()
+  code_vertraut "$liste" f || return 1
+  while IFS= read -r z || [[ -n "$z" ]]; do
+    [[ -z "$z" || "$z" == \#* ]] && continue
+    [[ "$z" =~ ^(k[0-3])\ (SHA256:[A-Za-z0-9+/]{43})(\ entwicklung)?$ ]] || return 1
+    r="${BASH_REMATCH[1]}" fp="${BASH_REMATCH[2]}" art="${BASH_REMATCH[3]# }"
+    [[ -z "${TOR_ROLLE[$fp]+x}" ]] || return 1
+    TOR_ROLLE[$fp]="$r"
+    [[ "$r" != k0 ]] || ((++nullen == 1)) || return 1
+    if [[ "$art" == entwicklung ]]; then
+      [[ "$r" == k0 || "$r" == k1 ]] && ((++entw == 1)) || return 1
+    else
+      [[ -z "${TOR_HAUPT[$r]+x}" ]] || return 1
+      TOR_HAUPT[$r]="$fp"
+    fi
+  done <"$liste"
+  [[ -n "${TOR_HAUPT[k1]+x}" && -n "${TOR_HAUPT[k2]+x}" && -n "${TOR_HAUPT[k3]+x}" ]]
+}
 zugang_pruefen() {
-  local liste="$WURZEL/betreiber-schluessel" z f g v rest fp
+  local liste="$WURZEL/betreiber-schluessel" z f g v rest fp rolle
   local praefix="command=\"$WURZEL/tor-ssh "
   local -a dateien
-  local -A betreiber=() tor_schluessel=()
+  local -A betreiber=() gesehen=()
   code_vertraut "$liste" f || return 1
   while IFS= read -r z || [[ -n "$z" ]]; do
     [[ -z "$z" || "$z" == \#* ]] && continue
     [[ "$z" =~ ^SHA256:[A-Za-z0-9+/]{43}$ ]] || return 1
     betreiber[$z]=1
   done <"$liste"
+  tor_liste_laden || return 1
   IFS=: read -r -a dateien <<<"${KONF[ZUGANG_DATEIEN]}"
   # M-2a: Neben jeder Datei liest OpenSSH in der Vorgabe auch „…2“ (authorized_keys2): Sie wird mitgeprüft.
   for g in "${dateien[@]}"; do dateien+=("${g}2"); done
@@ -210,18 +238,21 @@ zugang_pruefen() {
       [[ "$z" =~ ^[[:space:]]*(#.*)?$ ]] && continue
       if [[ "$z" == "$praefix"* ]]; then
         rest="${z#"$praefix"}"
-        [[ "$rest" =~ ^k[0123]\",restrict\ $SCHLUESSELTYP\ ([A-Za-z0-9+/]+={0,2})(\ .*)?$ ]] || return 1
-        # Ein Schlüssel hat genau eine Rolle.
-        [[ -z "${tor_schluessel[${BASH_REMATCH[3]}]+x}" ]] || return 1
-        tor_schluessel[${BASH_REMATCH[3]}]=1
+        [[ "$rest" =~ ^(k[0123])\",restrict\ $SCHLUESSELTYP\ ([A-Za-z0-9+/]+={0,2})(\ .*)?$ ]] || return 1
+        rolle="${BASH_REMATCH[1]}"
+        fp="$(zugang_fp "${BASH_REMATCH[2]}" "${BASH_REMATCH[4]}")"
+        # Nur genau dieser Schlüssel in genau dieser Rolle, und nur einmal über alle Dateien.
+        [[ -n "$fp" && "${TOR_ROLLE[$fp]-}" == "$rolle" && -z "${gesehen[$fp]+x}" ]] || return 1
+        gesehen[$fp]=1
         continue
       fi
       [[ "$z" =~ ^$SCHLUESSELTYP\ ([A-Za-z0-9+/]+={0,2})(\ .*)?$ ]] || return 1
-      printf '%s %s\n' "${BASH_REMATCH[1]}" "${BASH_REMATCH[3]}" >"$ARBEIT/zugang.pub" || return 1
-      fp="$("$SSH_KEYGEN" -l -E sha256 -f "$ARBEIT/zugang.pub" 2>>"$LAUFLOG" | awk 'NR == 1 { print $2 }')"
+      fp="$(zugang_fp "${BASH_REMATCH[1]}" "${BASH_REMATCH[3]}")"
       [[ -n "$fp" && -n "${betreiber[$fp]+x}" ]] || return 1
     done <"$f"
   done
+  # Je Rolle der Umgebungen genau ein Zugang: keiner fehlt.
+  for rolle in k1 k2 k3; do [[ -n "${gesehen[${TOR_HAUPT[$rolle]}]+x}" ]] || return 1; done
 }
 
 # M3: Rückweg-Vermerk des Stands, der jetzt läuft. Ohne eigene Auslieferungszeile gilt er als gesperrt.

@@ -1,7 +1,8 @@
 #!/bin/bash -p
 # =====================================================================
 #  baum-hash.sh --konfig <verzeichnis> — Prüfsumme über die je Server entstehenden Dateien, die Quelle, Zugänge und
-#  Sperren bestimmen (tor.conf, sperrliste, betreiber-schluessel); fehlt eine, geht genau das in die Summe ein.
+#  Sperren bestimmen (tor.conf, sperrliste, betreiber-schluessel, tor-schluessel); fehlt eine, geht genau das in die
+#  Summe ein.
 #  baum-hash.sh <verzeichnis> — eine Prüfsumme über den Code eines installierten Tors (E-DEPLOY-1a, M1).
 #  baum-hash.sh --liste <verzeichnis> — die Zeilen, über die diese Prüfsumme gerechnet wird (zum Vergleich je Datei).
 #  Dieselbe Rechnung für status (tor.sh), Installation und Gegenprobe: sha256 über die nach Namen sortierten
@@ -12,13 +13,14 @@ set -euo pipefail
 export LC_ALL=C PATH=/usr/bin:/bin
 if (($# == 2)) && [[ "$1" == --konfig ]]; then
   cd -- "$2" || exit 2
-  for f in tor.conf sperrliste betreiber-schluessel; do
+  for f in tor.conf sperrliste betreiber-schluessel tor-schluessel; do
     if [[ -f "$f" && ! -L "$f" ]]; then sha256sum -- "./$f"; else printf 'fehlt  ./%s\n' "$f"; fi
   done | sha256sum | cut -d' ' -f1
   exit 0
 fi
 liste() {
   find . -type f ! -path ./tor.conf ! -path ./sperrliste ! -path ./betreiber-schluessel \
+    ! -path ./tor-schluessel \
     ! -path ./erlaubte-signierer ! -path ./schluessel-sperre -print0 | sort -z | xargs -0 -r sha256sum --
 }
 if (($# == 2)) && [[ "$1" == --liste ]]; then

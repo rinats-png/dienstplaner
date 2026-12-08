@@ -25,6 +25,8 @@
 #      Nach dem Eintragen in die Umgebungs-Secrets (H4a): „schluessel-entsorgen“.
 #   5. authorized_keys des Betriebskontos: je Schlüssel eine Zeile command="/opt/centric-tor/tor-ssh <rolle>",restrict
 #      (K1/K2/K3, optional der Entwicklungsrechner, Vorgabe k0 = nur status, E2). Jede Zeile mit ssh-keygen geprüft.
+#      Rolle und Fingerabdruck jeder Zeile stehen in /opt/centric-tor/tor-schluessel (root); das Tor und der Entzug
+#      nehmen nur diese Zeilen an, die Rotation schreibt die Liste mit.
 #   6. Selbstprüfung: tor.sh status als Betriebskonto muss OK melden und denselben tor-baum zeigen; sonst Rückbau.
 #  Das Betriebsverzeichnis, die .env, Cron und sshd werden NICHT verändert; Abweichungen sind Mängel.
 #  Die Schlüssel von root bleiben unberührt (M-2b offen): ohne Lesezugriff meldet status zugang=abweichung und
@@ -366,18 +368,31 @@ web_umstellen() {
   merke "$WEB_DIR" "$WEB_DIR/releases" || return 1
   chown -h "$KONTO_UID:$KONTO_GID" "$WEB_DIR" "$WEB_DIR/releases" && chmod 755 "$WEB_DIR" "$WEB_DIR/releases"
 }
-ZEILEN=()
+ZEILEN=() TORZEILEN=()
+torliste_schreiben() { # zeilen „<rolle> SHA256:<fp> [zusatz]“: atomar, root, für andere nur lesbar
+  local t="$TOR/.tor-schluessel.neu"
+  { printf '# Zugänge über tor-ssh: Rolle und Fingerabdruck\n'; printf '%s\n' "$@"; } >"$t" &&
+    chown "$ROOT_UID:$ROOT_GID" "$t" && chmod 644 "$t" && mv -f -- "$t" "$TOR/tor-schluessel" && return 0
+  rm -f -- "$t"
+  return 1
+}
 schluessel_erzeugen() { # Ablage root 0700; private Schlüssel nur als Datei, nie auf der Ausgabe
-  local r
+  local r fp
   install -d -o "$ROOT_UID" -g "$ROOT_GID" -m 700 "$ABLAGE" || return 1
   for r in k1 k2 k3; do
     [[ ! -e "$ABLAGE/$r" && ! -e "$ABLAGE/$r.b64" ]] || return 1
     ssh-keygen -q -t ed25519 -N '' -C "centric-tor-$r" -f "$ABLAGE/$r" </dev/null >/dev/null 2>&1 || return 1
     (umask 077 && base64 -w0 <"$ABLAGE/$r" >"$ABLAGE/$r.b64") && rm -f -- "$ABLAGE/$r" || return 1
     ZEILEN+=("$TOR_PRAEFIX$r\",restrict $(cut -d' ' -f1,2 "$ABLAGE/$r.pub") centric-tor-$r")
-    echo "$r: $(ssh-keygen -l -E sha256 -f "$ABLAGE/$r.pub" | awk '{ print $2 }') privat (base64, eine Zeile): $ABLAGE/$r.b64"
+    fp="$(ssh-keygen -l -E sha256 -f "$ABLAGE/$r.pub" | awk '{ print $2 }')"
+    TORZEILEN+=("$r $fp")
+    echo "$r: $fp privat (base64, eine Zeile): $ABLAGE/$r.b64"
   done
-  [[ -z "$ENTW_ZEILE" ]] || ZEILEN+=("$ENTW_ZEILE")
+  if [[ -n "$ENTW_ZEILE" ]]; then
+    ZEILEN+=("$ENTW_ZEILE")
+    TORZEILEN+=("$ENTW_ROLLE $(fingerabdruck "$ENTW_SCHLUESSEL") entwicklung")
+  fi
+  torliste_schreiben "${TORZEILEN[@]}"
 }
 zeile_pruefen() { # authorized_keys-Zeile mit Zwangsbefehl: Form und Schlüssel gültig
   local t z="$1"
@@ -403,6 +418,10 @@ selbstpruefung() {
   s="$(tor_status)"
   echo "$s"
   [[ "$s" =~ ^TOR\ status\ OK\  && "$s" == *" tor-baum=$BAUM "* ]]
+}
+konfig_zeigen() { # nach dem Anlegen der Schlüsselliste: dieser Wert gilt
+  echo "konfig=$(/usr/bin/env -i PATH=/usr/bin:/bin LC_ALL=C /bin/bash "$QUELLE/tor/lib/baum-hash.sh" --konfig "$TOR")"
+  sed 's/^/tor-schluessel: /' "$TOR/tor-schluessel"
 }
 
 # --- Rückbau ----------------------------------------------------------------------------------------------------------
@@ -439,17 +458,49 @@ betreiber_liste_laden() {
   done <"$TOR/betreiber-schluessel"
   ((${#BETREIBER_LISTE[@]} > 0))
 }
+declare -A TOR_ROLLE=() TOR_HAUPT=()
+tor_liste_laden() { # wie zugang_pruefen im Tor: fp → rolle (TOR_ROLLE), je k1/k2/k3 genau ein Zugang (TOR_HAUPT)
+  local z r fp art entw=0 nullen=0
+  TOR_ROLLE=() TOR_HAUPT=() TORZEILEN=()
+  root_eigen "$TOR/tor-schluessel" f || return 1
+  while IFS= read -r z || [[ -n "$z" ]]; do
+    [[ -z "$z" || "$z" == \#* ]] && continue
+    [[ "$z" =~ ^(k[0-3])\ (SHA256:[A-Za-z0-9+/]{43})(\ entwicklung)?$ ]] || return 1
+    r="${BASH_REMATCH[1]}" fp="${BASH_REMATCH[2]}" art="${BASH_REMATCH[3]# }"
+    [[ -z "${TOR_ROLLE[$fp]+x}" ]] || return 1
+    TOR_ROLLE[$fp]="$r"
+    TORZEILEN+=("$z")
+    [[ "$r" != k0 ]] || ((++nullen == 1)) || return 1
+    if [[ "$art" == entwicklung ]]; then
+      [[ "$r" == k0 || "$r" == k1 ]] && ((++entw == 1)) || return 1
+    else
+      [[ -z "${TOR_HAUPT[$r]+x}" ]] || return 1
+      TOR_HAUPT[$r]="$fp"
+    fi
+  done <"$TOR/tor-schluessel"
+  [[ -n "${TOR_HAUPT[k1]+x}" && -n "${TOR_HAUPT[k2]+x}" && -n "${TOR_HAUPT[k3]+x}" ]]
+}
 BEHALTEN=() ENTFERNEN=0 BETREIBER_DA=0
 declare -A ROLLEN_DA=()
-zugaenge_beurteilen() { # inhalt; füllt BEHALTEN, zählt ENTFERNEN; Ausgabe nur Fingerabdrücke
-  local z fp
+zugaenge_beurteilen() { # inhalt [tor]; füllt BEHALTEN, zählt ENTFERNEN; Ausgabe nur Fingerabdrücke
+  # „tor“: nur in dieser Datei dürfen Zeilen mit tor-ssh stehen (authorized_keys des Betriebskontos).
+  local z fp rolle tor="${2:-}"
+  local -A gesehen=()
   BEHALTEN=() ENTFERNEN=0 BETREIBER_DA=0 ROLLEN_DA=()
   while IFS= read -r z || [[ -n "$z" ]]; do
     if [[ "$z" =~ ^[[:space:]]*(#.*)?$ ]]; then BEHALTEN+=("$z"); continue; fi
     if [[ "$z" =~ ^command=\"$TOR/tor-ssh\ (k[0-3])\",restrict\ $TYP_RE\ ([A-Za-z0-9+/]+={0,2})(\ .*)?$ ]]; then
-      BEHALTEN+=("$z")
-      ROLLEN_DA[${BASH_REMATCH[1]}]=1
-      echo "BEHALTEN tor-ssh ${BASH_REMATCH[1]} $(fingerabdruck "${BASH_REMATCH[2]} ${BASH_REMATCH[4]}")"
+      rolle="${BASH_REMATCH[1]}"
+      fp="$(fingerabdruck "${BASH_REMATCH[2]} ${BASH_REMATCH[4]}")"
+      if [[ "$tor" == tor && -n "$fp" && "${TOR_ROLLE[$fp]-}" == "$rolle" && -z "${gesehen[$fp]+x}" ]]; then
+        gesehen[$fp]=1
+        BEHALTEN+=("$z")
+        [[ "${TOR_HAUPT[$rolle]-}" != "$fp" ]] || ROLLEN_DA[$rolle]=1
+        echo "BEHALTEN tor-ssh $rolle $fp"
+        continue
+      fi
+      echo "ENTFERNEN tor-ssh $rolle ${fp:-ungueltig}"
+      ENTFERNEN=$((ENTFERNEN + 1))
       continue
     fi
     if [[ "$z" =~ ^$TYP_RE\ ([A-Za-z0-9+/]+={0,2})(\ .*)?$ ]]; then
@@ -495,6 +546,7 @@ trocken | ausfuehren)
   schritt "authorized_keys von $KONTO: Zugänge über tor-ssh mit restrict (K1, K2, K3${ENTW:+, Entwicklung $ENTW_ROLLE})" zugaenge_eintragen
   schritt "Selbstprüfung: tor.sh status als $KONTO meldet OK mit diesem tor-baum" selbstpruefung
   if ((AENDERT == 0)); then echo "TROCKENLAUF — nichts verändert."; exit 0; fi
+  konfig_zeigen
   echo "Installiert. Journal: $JOURNAL"
   echo "Weiter (H4a): je Rolle den Inhalt von $ABLAGE/<rolle>.b64 nur über Termius ins Umgebungs-Secret kopieren"
   echo "  (TOR_K1 → kandidat, TOR_K2 → produktion, TOR_K3 → website), nie über den Entwicklungsrechner; danach"
@@ -512,9 +564,19 @@ schluessel-rotieren)
   journal_lesen
   root_eigen "$TOR/tor.sh" x || mangel "Tor nicht installiert"
   [[ ! -e "$ABLAGE/$ROLLE.b64" ]] || mangel "$ABLAGE/$ROLLE.b64 besteht noch (erst schluessel-entsorgen)"
+  if ((MAENGEL == 0)); then tor_liste_laden || mangel "$TOR/tor-schluessel fehlt oder ist ungültig"; fi
+  ALT=""
   if ((MAENGEL == 0)); then
-    n="$(als_konto grep -cF -- "$TOR_PRAEFIX$ROLLE\",restrict " "$AK" 2>/dev/null)" || n=0
-    [[ "$n" == 1 ]] || mangel "in $AK steht nicht genau ein Zugang für $ROLLE"
+    # Genau die eine Zeile der Rolle mit dem verzeichneten Schlüssel; der Entwicklungsrechner zählt nicht mit.
+    n=0
+    while IFS= read -r z; do
+      [[ "$z" =~ ^command=\"$TOR/tor-ssh\ (k[0-3])\",restrict\ $TYP_RE\ ([A-Za-z0-9+/]+={0,2})(\ .*)?$ && "${BASH_REMATCH[1]}" == "$ROLLE" ]] || continue
+      fp="$(fingerabdruck "${BASH_REMATCH[2]} ${BASH_REMATCH[4]}")"
+      [[ "${TOR_ROLLE[$fp]-}" == "$ROLLE" && "${TOR_HAUPT[$ROLLE]}" != "$fp" ]] && continue
+      n=$((n + 1))
+      [[ "${TOR_HAUPT[$ROLLE]}" != "$fp" ]] || ALT="$z"
+    done < <(als_konto cat -- "$AK" 2>/dev/null)
+    [[ "$n" == 1 && -n "$ALT" ]] || mangel "in $AK steht nicht genau ein Zugang für $ROLLE"
   fi
   ((MAENGEL == 0)) || { echo "ABBRUCH — nichts verändert"; exit 3; }
   if ((AUSFUEHREN == 0)); then
@@ -530,11 +592,20 @@ schluessel-rotieren)
   neu="$TOR_PRAEFIX$ROLLE\",restrict $(cut -d' ' -f1,2 "$ABLAGE/$ROLLE.pub") centric-tor-$ROLLE"
   zeile_pruefen "$neu" || exit 4
   als_konto cat -- "$AK" >"$JOURNAL/rotation-$ST-$ROLLE-authorized_keys" || exit 4
-  als_konto sh -c 'f="$1"; p="$2"; n="$3"; t="$(mktemp "$f.neu.XXXXXX")" || exit 1
-    awk -v p="$p" -v n="$n" '"'"'index($0, p) == 1 { print n; c++; next } { print } END { exit (c == 1 ? 0 : 3) }'"'"' "$f" >"$t" &&
-      chmod 600 "$t" && mv -f -- "$t" "$f" || { rm -f -- "$t"; exit 1; }' _ "$AK" "$TOR_PRAEFIX$ROLLE\",restrict " "$neu" || exit 4
+  als_konto sh -c 'f="$1"; t="$(mktemp "$f.neu.XXXXXX")" || exit 1
+    ALT="$2" NEU="$3" awk '"'"'$0 == ENVIRON["ALT"] { print ENVIRON["NEU"]; c++; next } { print } END { exit (c == 1 ? 0 : 3) }'"'"' "$f" >"$t" &&
+      chmod 600 "$t" && mv -f -- "$t" "$f" || { rm -f -- "$t"; exit 1; }' _ "$AK" "$ALT" "$neu" || exit 4
+  fp="$(ssh-keygen -l -E sha256 -f "$ABLAGE/$ROLLE.pub" | awk '{ print $2 }')"
+  liste=()
+  for z in "${TORZEILEN[@]}"; do [[ "$z" == "$ROLLE ${TOR_HAUPT[$ROLLE]}"* ]] || liste+=("$z"); done
+  liste+=("$ROLLE $fp")
+  if ! torliste_schreiben "${liste[@]}"; then
+    als_konto sh -c 'cat >"$1"' _ "$AK" <"$JOURNAL/rotation-$ST-$ROLLE-authorized_keys"
+    exit 4
+  fi
   echo "$ROLLE neu: $(ssh-keygen -l -E sha256 -f "$ABLAGE/$ROLLE.pub" | awk '{ print $2 }') privat (base64, eine Zeile): $ABLAGE/$ROLLE.b64"
   tor_status
+  sed 's/^/tor-schluessel: /' "$TOR/tor-schluessel"
   echo "Weiter: Umgebungs-Secret über Termius ersetzen, dann schluessel-entsorgen."
   ;;
 
@@ -543,6 +614,7 @@ alte-zugaenge-entziehen)
   ((MAENGEL == 0)) || { echo "ABBRUCH"; exit 3; }
   root_eigen "$TOR/tor.sh" x || mangel "Tor nicht installiert"
   betreiber_liste_laden || mangel "Liste der Betreiberschlüssel fehlt, ist leer oder ungültig"
+  tor_liste_laden || mangel "$TOR/tor-schluessel fehlt oder ist ungültig"
   s="$(tor_status)"
   [[ "$s" =~ ^TOR\ status\ OK\  ]] || mangel "tor.sh status meldet nicht OK"
   # Ersatz bestanden (H5a): seit der Installation hat das Tor mindestens einmal erfolgreich abgenommen.
@@ -552,7 +624,7 @@ alte-zugaenge-entziehen)
     als_konto test -e "$f" || { [[ "$f" == "$AK" ]] && mangel "$AK fehlt"; continue; }
     inhalt="$(als_konto cat -- "$f")" || { mangel "$f nicht lesbar"; continue; }
     echo "--- $f ---"
-    zugaenge_beurteilen "$inhalt"
+    zugaenge_beurteilen "$inhalt" "$([[ "$f" != "$AK" ]] || echo tor)"
     if [[ "$f" == "$AK" ]]; then
       ((BETREIBER_DA == 1)) || mangel "in $AK bliebe kein Betreiberschlüssel: der Betreiber sperrte sich aus"
       for r in k1 k2 k3; do [[ -n "${ROLLEN_DA[$r]+x}" ]] || mangel "in $AK fehlt der Zugang $r"; done
@@ -569,7 +641,7 @@ alte-zugaenge-entziehen)
   for f in "$AK" "${AK}2"; do
     als_konto test -e "$f" || continue
     inhalt="$(als_konto cat -- "$f")" || exit 4
-    zugaenge_beurteilen "$inhalt" >/dev/null
+    zugaenge_beurteilen "$inhalt" "$([[ "$f" != "$AK" ]] || echo tor)" >/dev/null
     ((ENTFERNEN > 0)) || continue
     printf '%s\n' "$inhalt" >"$JOURNAL/entzug-$ST-$(basename -- "$f")" || exit 4
     printf '%s\n' "${BEHALTEN[@]}" | als_konto sh -c 'f="$1"; t="$(mktemp "$f.neu.XXXXXX")" || exit 1

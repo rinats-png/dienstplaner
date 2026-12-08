@@ -319,6 +319,28 @@ describe.skipIf(!LINUX)("installieren.sh ausfuehren und rueckbau", () => {
     expect(readdirSync(P.journal).some((n) => n.startsWith("rotation-") && n.endsWith("-k2-authorized_keys"))).toBe(true);
   });
 
+  it("H-1: tor-schluessel nennt Rolle und Fingerabdruck jeder Zeile; die Rotation schreibt sie mit", () => {
+    installieren("--entwicklung", path.join(t, "schluessel/entwicklung.pub"));
+    const fpAblage = (k) => execFileSync("ssh-keygen", ["-l", "-E", "sha256", "-f", path.join(P.ablage, `${k}.pub`)], { encoding: "utf8" }).split(" ")[1];
+    const liste = () => lies(path.join(P.tor, "tor-schluessel")).split("\n").filter((z) => z && !z.startsWith("#")).map((z) => z.split(" ").slice(0, 2).join(" "));
+    expect(liste()).toEqual([...["k1", "k2", "k3"].map((k) => `${k} ${fpAblage(k)}`), `k0 ${fp("entwicklung")}`]);
+    expect(statSync(path.join(P.tor, "tor-schluessel")).mode & 0o777).toBe(0o644);
+    const alt = liste().find((z) => z.startsWith("k2 "));
+    expect(inst("schluessel-entsorgen").code).toBe(0);
+    expect(inst("schluessel-rotieren", "--rolle", "k2", "--ausfuehren").code).toBe(0);
+    expect(liste()).toContain(`k2 ${fpAblage("k2")}`);
+    expect(liste()).not.toContain(alt);
+    expect(liste()).toHaveLength(4);
+  });
+  it("H-1: Entwicklungsrechner mit k1 ⇒ die Rotation von k1 ersetzt nur den Zugang der Umgebung", () => {
+    installieren("--entwicklung", path.join(t, "schluessel/entwicklung.pub"), "--entwicklung-rolle", "k1");
+    expect(inst("schluessel-entsorgen").code).toBe(0);
+    const r = inst("schluessel-rotieren", "--rolle", "k1", "--ausfuehren");
+    expect(r.code, r.aus).toBe(0);
+    expect(ak()).toContain(blob("entwicklung"));
+    expect(ak().split("\n").filter((x) => x.includes("tor-ssh k1"))).toHaveLength(2);
+  });
+
   describe("alte-zugaenge-entziehen (H6)", () => {
     const abnahmeVermerken = () => writeFileSync(path.join(P.zustand, "protokoll.log"), `2026-12-08T10:00:00Z abnahme OK abgenommen commit=${"1".repeat(40)} bild=${STARTBILD}\n`);
     it("erst nach bestandenem Ersatz (erfolgreiche Abnahme über das Tor)", () => {
@@ -344,6 +366,29 @@ describe.skipIf(!LINUX)("installieren.sh ausfuehren und rueckbau", () => {
       expect(ak()).toContain(pub("betreiber"));
       for (const k of ["k1", "k2", "k3"]) expect(ak()).toContain(`tor-ssh ${k}",restrict`);
       expect(readdirSync(P.journal).some((n) => n.startsWith("entzug-"))).toBe(true);
+    });
+    it("H-1: fremde Zeilen mit dem Zwangsbefehl des Tors werden entzogen, auch aus authorized_keys2", () => {
+      installieren();
+      abnahmeVermerken();
+      const fremd = (k) => `command="${P.tor}/tor-ssh ${k}",restrict ${blob("alt")} agent`;
+      const echt = ak().split("\n").find((x) => x.includes("tor-ssh k2"));
+      writeFileSync(path.join(P.heim, ".ssh/authorized_keys"), `${ak()}${fremd("k2")}\n${fremd("k3")}\n`);
+      schreibe(path.join(P.heim, ".ssh/authorized_keys2"), `${echt}\n`, 0o600);
+      const r = inst("alte-zugaenge-entziehen", "--ausfuehren", "--zweite-sitzung-offen");
+      expect(r.code, r.aus).toBe(0);
+      expect(r.aus).toContain(`ENTFERNEN tor-ssh k2 ${fp("alt")}`);
+      expect(ak()).not.toContain(blob("alt").split(" ")[1]);
+      expect(ak()).toContain(echt);
+      expect(lies(path.join(P.heim, ".ssh/authorized_keys2"))).not.toContain("tor-ssh");
+    });
+    it("H-1: eine fremde Zeile ersetzt keinen fehlenden Zugang der Rolle", () => {
+      installieren();
+      abnahmeVermerken();
+      writeFileSync(path.join(P.heim, ".ssh/authorized_keys"), ak().split("\n").map((x) => (x.includes("tor-ssh k3")
+        ? `command="${P.tor}/tor-ssh k3",restrict ${blob("alt")} agent` : x)).join("\n"));
+      const r = inst("alte-zugaenge-entziehen", "--ausfuehren", "--zweite-sitzung-offen");
+      expect(r.code).toBe(3);
+      expect(r.aus).toContain("fehlt der Zugang k3");
     });
     it("ohne Betreiberschlüssel in der Datei ⇒ Mangel (sonst sperrte sich der Betreiber aus)", () => {
       installieren();
