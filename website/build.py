@@ -1419,10 +1419,10 @@ seiten["sicherheit.html"] = dict(
 
 {sect(f'''<div class="split split-eng">
   <div>
-    <h2>Auftragsverarbeitung nach Artikel 28, schriftlich vor dem ersten Datensatz</h2>
+    <h2>Auftragsverarbeitung nach Artikel 28, schriftlich</h2>
     <p class="lead">CENTRIC verarbeitet Personaldaten in Ihrem Auftrag. Den Vertrag zur
-      Auftragsverarbeitung samt technischen und organisatorischen Maßnahmen bekommen Sie
-      vor der Einrichtung — nicht auf Nachfrage.</p>
+      Auftragsverarbeitung samt technischen und organisatorischen Maßnahmen schicken wir
+      Ihnen auf Anforderung — fordern Sie ihn vor der Übernahme echter Beschäftigtendaten an.</p>
     <ul class="tick gross">
       <li>AV-Vertrag nach Artikel 28 DSGVO (derzeit im Entwurf)</li>
       <li>Verzeichnis der technischen und organisatorischen Maßnahmen (derzeit im Entwurf)</li>
@@ -1484,8 +1484,8 @@ seiten["sicherheit.html"] = dict(
       ]))}
 
 {cta("Prüfen Sie uns vor der Unterschrift",
-     "Wir schicken die Entwürfe von AV-Vertrag und TOM-Verzeichnis sowie die Unterauftragsverarbeiter vorab — "
-     "damit Ihr Datenschutzbeauftragter entscheiden kann, bevor Daten eingestellt werden.")}
+     "Auf Anforderung schicken wir die Entwürfe von AV-Vertrag und TOM-Verzeichnis sowie die Unterauftragsverarbeiter — "
+     "damit Ihr Datenschutzbeauftragter entscheiden kann, bevor echte Beschäftigtendaten eingestellt werden.")}
 """)
 
 # ── Über uns ────────────────────────────────────────────────────────────────
@@ -1815,7 +1815,8 @@ seiten["kontakt.html"] = dict(
     <div class="karte" id="av">
       <h3>Datenschutz und AV</h3>
       <p>AV-Vertrag, TOM-Verzeichnis und die Liste der Unterauftragsverarbeiter
-         (derzeit Entwürfe) schicken wir vorab — vor dem ersten Datensatz.</p>
+         (derzeit Entwürfe) schicken wir auf Anforderung — bitte vor der Übernahme echter
+         Beschäftigtendaten.</p>
       <p><a href="mailto:info@centric-dienstplanung.de">info@centric-dienstplanung.de</a></p>
     </div>
     <div class="karte karte-still">
@@ -1899,8 +1900,8 @@ Verantwortlicher.</p>
 keine Anmeldung mehr möglich; die Daten bleiben weitere neunzig Tage gespeichert, damit ein
 Vertragsschluss oder eine Rückfrage noch möglich ist. Kommt kein Vertrag zustande, werden
 Testbetrieb und Inhalt anschließend im täglichen Bereinigungslauf aus dem laufenden Bestand
-gelöscht. Kopien in Sicherungen bleiben bestehen, bis die jeweilige Sicherung gelöscht
-wird.</p>
+gelöscht. Kopien in Sicherungen bleiben nach dem jeweiligen Sicherungsplan bestehen;
+einzelne Betriebskopien haben derzeit keine feste Frist.</p>
 
 <h2>6. Die Anwendung CENTRIC</h2>
 <p>Innerhalb der Anwendung verarbeiten wir personenbezogene Daten von Beschäftigten im
@@ -1918,14 +1919,17 @@ lesbar), das nach zwölf Stunden abläuft und beim Abmelden gelöscht wird. Sitz
 nach dreißig Minuten ohne Eingabe von selbst.</p>
 <p>Zur Abwehr automatisierter Versuche führt die Anwendung ein Sicherheitsprotokoll mit
 Zeitpunkt, Vorgang, Ergebnis und einer gekürzten, mit einem geheimen Schlüssel gebildeten
-Prüfsumme der IP-Adresse; bei Vorgängen angemeldeter Personen kommen deren Rolle und
-interne Kennung hinzu. Einträge, die älter als dreißig Tage sind, werden bei
+Prüfsumme der IP-Adresse, je nach Vorgang auch dem Tag des Vorgangs, dem Anmeldeweg
+und einer kurzen Angabe zum Vorgang; bei Vorgängen angemeldeter Personen kommen deren
+Rolle, interne Kennung und die Kennung des Betriebs hinzu. Einträge, die älter als dreißig Tage sind, werden bei
 Bereinigungsläufen entfernt. Diese Läufe finden derzeit nicht nach einem festen Zeitplan
 statt; Einträge können deshalb auch länger als dreißig Tage gespeichert sein.</p>
 <p>Auf dem Gerät legt die Anwendung außer dem Sitzungsmerkmal ab: die zuletzt geladene
-Ansicht, damit sie ohne Verbindung lesbar bleibt (sie wird beim Abmelden gelöscht); noch
+Ansicht, damit sie ohne Verbindung lesbar bleibt (sie wird beim Abmelden gelöscht und
+ist nach Ablauf der Sitzung nicht mehr abrufbar); noch
 nicht übertragene Zeitstempel, bei einer vom Betrieb eingeschalteten Standortprüfung
-samt Standort, der nach der Bestätigung durch den Server vom Gerät entfernt wird; die
+samt Standort, der bis zur Bestätigung durch den Server auf dem Gerät bleibt (ohne feste
+Höchstdauer) und danach entfernt wird; die
 Empfangsadresse für Push-Mitteilungen, falls diese eingeschaltet sind; und die gewählte
 Darstellung.</p>
 <p>Die Betreibersicht ist der Zugang, mit dem wir als Anbieter die Plattform verwalten.
@@ -1938,8 +1942,8 @@ Abrechnung; die Liste der selbst angelegten Testbetriebe mit Betriebsname, Branc
 gegebenenfalls E-Mail-Adresse und der Prüfsumme der IP-Adresse (Abschnitt 5); sowie
 Auszüge aus dem Sicherheitsprotokoll ohne Personenkennung.</p>
 <p>Die Anwendung versendet E-Mails über den E-Mail-Dienst der IONOS SE (SMTP). Das sind
-Mitteilungen zum Konto — etwa zum Zurücksetzen des Passworts, zur Bestätigung einer
-E-Mail-Adresse und Hinweise zur Kontosicherheit — sowie Benachrichtigungen über neue
+Mitteilungen zum Konto — etwa zum Zurücksetzen des Passworts und Hinweise zur
+Kontosicherheit, soweit die jeweilige Funktion eingeschaltet ist — sowie Benachrichtigungen über neue
 Mitteilungen; welche Benachrichtigungen sie erhält, stellt jede Person in der Anwendung
 ein. Eine Benachrichtigung enthält
 einen allgemeinen Hinweis und den Namen des Betriebs, nicht den Inhalt der Mitteilung.
@@ -1963,7 +1967,9 @@ mieten; das Rechenzentrum steht in Spanien, einem Mitgliedstaat der EU. Mit IONO
 ein Auftragsverarbeitungsvertrag. Den Betrieb der Server-Plattform erbringt für IONOS die
 Arsys Internet S.L.U., Logroño (Spanien). Die Liste der Unterauftragsverarbeiter mit Sitz
 und Zweck ist Bestandteil der AV-Unterlagen; sie liegt derzeit im Entwurf vor.</p>
-<p>Weitere Empfänger: Den E-Mail-Versand aus der Anwendung erbringt die IONOS SE.
+<p>Weitere Empfänger: Den E-Mail-Versand aus der Anwendung erbringt der E-Mail-Dienst der
+IONOS SE; ob er vom genannten Auftragsverarbeitungsvertrag erfasst ist, ist noch nicht
+abschließend geklärt.
 Push-Mitteilungen stellt der Push-Dienst des jeweiligen Browserherstellers zu (Abschnitt
 6); diese Anbieter können ihren Sitz außerhalb der EU haben, sodass dabei eine
 Übermittlung in ein Drittland stattfinden kann.</p>
@@ -3646,8 +3652,9 @@ bei unserem E-Mail-Anbieter (IONOS SE, Montabaur) weitergeleitet. Weder die Webs
 Server speichern den Inhalt Ihrer Anfrage.</p>
 <p>Zum Schutz vor Missbrauch verarbeitet der Server kurzzeitig Ihre IP-Adresse: Sie wird zu
 einem gekürzten Prüfwert umgerechnet, mit dem wir zählen, wie oft von einer Adresse
-gesendet wird. Ein Protokolleintrag ohne Inhalt (Zeitpunkt, Prüfwert, Ergebnis) wird nach
-30 Tagen gelöscht. Es werden keine Cookies gesetzt und keine Dienste Dritter eingebunden.</p>
+gesendet wird. Ein Protokolleintrag ohne Inhalt (Zeitpunkt, Prüfwert, Ergebnis) wird bei
+Bereinigungsläufen entfernt, sobald er älter als 30 Tage ist; diese Läufe finden derzeit
+nicht nach einem festen Zeitplan statt. Es werden keine Cookies gesetzt und keine Dienste Dritter eingebunden.</p>
 <p>Rechtsgrundlage ist Artikel 6 Absatz 1 Buchstabe b DSGVO, soweit Ihre Anfrage auf einen
 Vertrag zielt, sonst Artikel 6 Absatz 1 Buchstabe f DSGVO (unser Interesse, Anfragen zu
 beantworten und das Formular vor Missbrauch zu schützen). Die E-Mail mit Ihrer Anfrage
