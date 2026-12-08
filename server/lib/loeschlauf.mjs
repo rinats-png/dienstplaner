@@ -47,7 +47,7 @@
    ========================================================================== */
 
 import { createHash, randomBytes } from "node:crypto";
-import { vorschau, raeumen, berichtstext, aufbewahrungFehler } from "./aufbewahrung.mjs";
+import { vorschau, raeumen, berichtstext, aufbewahrungFehler, faelligePersonen } from "./aufbewahrung.mjs";
 import { darf, rolleBekannt, schreibumfang, SCHREIBEN_VOLL } from "./rechte.mjs";
 import { loeschlaufSperre } from "./loeschlauf-sperre.mjs";
 export { loeschlaufGesperrt, loeschlaufKettenSperre, loeschlaufSperre } from "./loeschlauf-sperre.mjs";
@@ -78,7 +78,8 @@ export function loeschlaufRecht(s) {
 export function speicherwegAnonym(gespeichert, s, heute) {
   if (!s || s.nurSicherung || (s.rolle !== "leitung" && s.rolle !== "kunde")) return null;
   if (!gespeichert || !Array.isArray(gespeichert.personen) || aufbewahrungFehler(gespeichert.aufbewahrung)) return null;
-  const faellig = vorschau(gespeichert, heute).personen;
+  /* Nur die Personen: Dieser Weg läuft bei jedem Speichern, die volle vorschau() hielte dafür die Ereignisschleife auf. */
+  const faellig = faelligePersonen(gespeichert, heute);
   return faellig.length ? { mandantId: gespeichert.id, personen: new Set(faellig.map((p) => String(p.id))) } : null;
 }
 
