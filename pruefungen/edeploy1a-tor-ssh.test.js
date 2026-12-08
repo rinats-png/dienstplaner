@@ -21,11 +21,13 @@ const H = "f".repeat(32) + "0".repeat(32);
 const B = "sha256:" + H;
 /* Genau diese Befehle sind je Rolle zulässig (samt der Argumente, die das Tor erreichen). */
 const ERLAUBT = {
+  k0: ["status"],
   k1: ["status", `kandidat ${C}`, "abnahme", "rueckweg", "neustart"],
   k2: [`ausliefern ${C} ${B} rueckweg=erlaubt`, `ausliefern ${C} ${B} rueckweg=gesperrt`],
   k3: [`website ${H}`],
 };
 const GRAMMATIK = {
+  k0: /^status$/,
   k1: /^(status|abnahme|rueckweg|neustart|kandidat [0-9a-f]{40})$/,
   k2: /^ausliefern [0-9a-f]{40} sha256:[0-9a-f]{64} rueckweg=(erlaubt|gesperrt)$/,
   k3: /^website [0-9a-f]{64}$/,
@@ -78,7 +80,7 @@ describe.skipIf(!LINUX)("tor-ssh: Grammatik je Rolle", () => {
     expect(r.log).toContain(`ANZAHL ${teile.length}\n`);
     expect(argumente(r.log).map((a) => a.replaceAll("\\", ""))).toEqual(teile);
   });
-  const fremd = Object.keys(ERLAUBT).flatMap((rolle) => alle.filter(([r]) => r !== rolle).map(([, b]) => [rolle, b]));
+  const fremd = Object.keys(ERLAUBT).flatMap((rolle) => alle.filter(([r, b]) => r !== rolle && !ERLAUBT[rolle].includes(b)).map(([, b]) => [rolle, b]));
   it.each(fremd)("Rolle %s darf „%s“ nicht", (rolle, befehl) => abgewiesen(ruf(rolle, befehl)));
   it.each(["quittieren", "kandidat", `kandidat ${C} ${C}`, "status status", "status x", "tor.sh status", "/opt/centric-tor/tor.sh status",
     `kandidat ${C.slice(1)}`, `kandidat ${C}0`, `kandidat main`, `kandidat ${C.toUpperCase()}`, "STATUS", "bash", "sh -c id", "scp -t /tmp",
@@ -103,7 +105,7 @@ describe.skipIf(!LINUX)("tor-ssh: Trennzeichen, Metazeichen, Länge, Rohbytes", 
     "status;id", "status; id", "status && id", "status|id", "status & id", "status>x", "status<x", "$(id)", "`id`", `kandidat $(echo ${C})`,
     "kandidat ${HOME}", "kandidat *", "status *", "stat??", "statu[s]", "~", "status #x", "'status'", '"status"', "stat\\us", "--help", "-c id",
     "status ", "ｓｔａｔｕｓ", "stätus", "status​", "ѕtatus", "{status,x}", "status=1", "eval status"];
-  for (const rolle of ["k1", "k2", "k3"]) {
+  for (const rolle of ["k0", "k1", "k2", "k3"]) {
     it(`${rolle}: keine dieser Eingaben erreicht das Tor`, () => {
       for (const g of gift) abgewiesen(ruf(rolle, g));
       expect(readdirSync(t).sort()).toEqual(["tor-ssh", "tor.sh"]);
@@ -192,7 +194,7 @@ describe.skipIf(!LINUX)("tor-ssh: Fuzzing", () => {
   it("1200 verbogene Eingaben: durch kommt genau, was die Grammatik der Rolle erlaubt", () => {
     let durch = 0;
     for (let i = 0; i < 1200; i++) {
-      const rolle = ["k1", "k2", "k3"][zufall(3)];
+      const rolle = ["k0", "k1", "k2", "k3"][zufall(4)];
       const b = eingabe();
       rmSync(protokoll(), { force: true });
       const r = ruf(rolle, b);

@@ -749,6 +749,10 @@ describe.skipIf(!LINUX)("H1: Zugänge — nur tor-ssh mit restrict oder ein Schl
   const zugang = () => /zugang=([a-z]+)/.exec(status())[1];
   const dazu = (zeile) => schreibe(zugangAdmin(), lies(zugangAdmin()) + zeile + "\n", 0o600);
   it("Ausgangslage ist in Ordnung", () => expect(zugang()).toBe("ok"));
+  it("ein Zugang über tor-ssh mit der Rolle k0 (nur status) ist zulässig", () => {
+    dazu(torZeile("k0", "fremd"));
+    expect(zugang()).toBe("ok");
+  });
   it.each([
     ["fremder Schlüssel ohne Optionen", () => dazu(schluessel.fremd.pub)],
     ["tor-ssh ohne restrict", () => dazu(`command="${TOR_SSH()} k1" ${schluessel.fremd.pub}`)],
@@ -873,7 +877,8 @@ describe.skipIf(!LINUX)("tor-ssh vor dem echten Tor", () => {
     expect(ueber("k1", "status").aus).toMatch(/^TOR status OK /);
   });
   it("quittieren ist über keine Rolle erreichbar; website nur über k3", () => {
-    for (const rolle of ["k1", "k2", "k3"]) expect(ueber(rolle, "quittieren").code).toBe(2);
+    for (const rolle of ["k0", "k1", "k2", "k3"]) expect(ueber(rolle, "quittieren").code).toBe(2);
+    for (const b of [`kandidat ${"c".repeat(40)}`, "abnahme", "rueckweg", "neustart"]) expect(ueber("k0", b).aus).toBe("TOR - UNGUELTIG aufruf\n");
     for (const rolle of ["k1", "k2"]) expect(ueber(rolle, `website ${"b".repeat(64)}`).aus).toBe("TOR - UNGUELTIG aufruf\n");
     expect(aufrufe()).toBe("");
   });

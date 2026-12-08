@@ -1,11 +1,12 @@
 #!/bin/bash -p
 # =====================================================================
-#  tor-ssh <k1|k2|k3> — SSH-Zwangsbefehl des Tors (E-DEPLOY-1a). Gehört root, wie das ganze Tor.
+#  tor-ssh <k0|k1|k2|k3> — SSH-Zwangsbefehl des Tors (E-DEPLOY-1a). Gehört root, wie das ganze Tor.
 #
 #  Eintrag in authorized_keys, genau so:
 #    command="/opt/centric-tor/tor-ssh <rolle>",restrict <schlüssel>
 #  Die Rolle kommt NUR aus diesem Eintrag ($1), der Befehl NUR aus SSH_ORIGINAL_COMMAND. Nichts davon wird je
 #  ausgewertet, ersetzt oder an eine Shell gegeben: Er muss ganz der Grammatik der Rolle entsprechen.
+#    k0  status                                 (nur lesend; Vorgabe für den Schlüssel auf dem Entwicklungsrechner, E2)
 #    k1  status | kandidat <40 hex> | abnahme | rueckweg | neustart
 #    k2  ausliefern <40 hex> sha256:<64 hex> rueckweg=erlaubt|gesperrt
 #    k3  website <64 hex>                      (als einziger mit Daten über stdin)
@@ -44,7 +45,7 @@ IFS=' ' read -r -a teile <<<"$befehl" || abweisen
 HEX40='^[0-9a-f]{40}$' HEX64='^[0-9a-f]{64}$' BILD='^sha256:[0-9a-f]{64}$' VERMERK='^rueckweg=(erlaubt|gesperrt)$'
 n=${#teile[@]}
 case "$rolle:${teile[0]}" in
-  k1:status | k1:abnahme | k1:rueckweg | k1:neustart) ((n == 1)) || abweisen ;;
+  k0:status | k1:status | k1:abnahme | k1:rueckweg | k1:neustart) ((n == 1)) || abweisen ;;
   k1:kandidat) ((n == 2)) && [[ "${teile[1]}" =~ $HEX40 ]] || abweisen ;;
   k2:ausliefern) ((n == 4)) && [[ "${teile[1]}" =~ $HEX40 && "${teile[2]}" =~ $BILD && "${teile[3]}" =~ $VERMERK ]] || abweisen ;;
   k3:website) ((n == 2)) && [[ "${teile[1]}" =~ $HEX64 ]] || abweisen ;;

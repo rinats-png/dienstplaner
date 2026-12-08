@@ -210,7 +210,7 @@ zugang_pruefen() {
       [[ "$z" =~ ^[[:space:]]*(#.*)?$ ]] && continue
       if [[ "$z" == "$praefix"* ]]; then
         rest="${z#"$praefix"}"
-        [[ "$rest" =~ ^k[123]\",restrict\ $SCHLUESSELTYP\ ([A-Za-z0-9+/]+={0,2})(\ .*)?$ ]] || return 1
+        [[ "$rest" =~ ^k[0123]\",restrict\ $SCHLUESSELTYP\ ([A-Za-z0-9+/]+={0,2})(\ .*)?$ ]] || return 1
         # Ein Schlüssel hat genau eine Rolle.
         [[ -z "${tor_schluessel[${BASH_REMATCH[3]}]+x}" ]] || return 1
         tor_schluessel[${BASH_REMATCH[3]}]=1
