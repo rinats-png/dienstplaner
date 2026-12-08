@@ -29,7 +29,7 @@ jobs:
         run: |
           shellcheck --version
           shopt -s nullglob
-          skripte=(deploy/*.sh deploy/autonom/*.sh tor/*.sh tor/lib/*.sh tor/werkzeug/*.sh tor/tor-ssh)
+          skripte=(deploy/*.sh deploy/autonom/*.sh tor/*.sh tor/lib/*.sh tor/werkzeug/*.sh tor/ci/*.sh tor/tor-ssh)
           printf 'prüfe: %s\n' "${skripte[@]}"
           shellcheck -x "${skripte[@]}"
 
