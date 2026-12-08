@@ -1,0 +1,386 @@
+/* ==========================================================================
+   E-DEPLOY-1a AP6: tor/installieren.sh (Ausführer-Modus) — trocken, ausführen, Rückbau, Schlüssel erzeugen,
+   rotieren und entsorgen, alte Zugänge entziehen. Ohne root und ohne Server: Der Test legt einen eigenen Klon an
+   und ersetzt darin NUR den Block der festen Orte (Pfade unter einem Wegwerfverzeichnis, ROOT_UID/ROOT_GID = dieser
+   Lauf, Gruppe docker = eigene Gruppe) und PATH (Attrappen für docker, getent, runuser; tor.sh status als Attrappe).
+   Echt sind git, ssh-keygen, baum-bauen.sh, baum-hash.sh und auf-main.sh. Die echte Trennung root/Betriebskonto,
+   sshd und docker sind hier NICHT belegt (AP7).
+   ========================================================================== */
+
+import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { spawnSync, execFileSync } from "node:child_process";
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, existsSync, cpSync, chmodSync, symlinkSync, readdirSync, statSync } from "node:fs";
+import { tmpdir, userInfo } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const LINUX = process.platform === "linux" && existsSync("/usr/bin/ssh-keygen") && existsSync("/usr/bin/git");
+const UID = process.getuid?.() ?? 0;
+const GID = process.getgid?.() ?? 0;
+const ICH = userInfo().username;
+const GRUPPE = LINUX ? execFileSync("id", ["-gn"], { encoding: "utf8" }).trim() : "";
+const QUELLE_URL = "https://github.com/rinats-png/dienstplaner.git";
+const STARTBILD = "sha256:" + "a1".repeat(32);
+const REV = "b2".repeat(20);
+
+const schreibe = (p, inhalt, modus = 0o644) => { mkdirSync(path.dirname(p), { recursive: true }); writeFileSync(p, inhalt); chmodSync(p, modus); };
+const lies = (p) => readFileSync(p, "utf8");
+
+let t, klon, stub, commit;
+const P = {};
+const git = (...a) => execFileSync("git", ["-C", klon, "-c", "user.name=t", "-c", "user.email=t@example.invalid", ...a], { encoding: "utf8" }).trim();
+const pub = (name) => lies(path.join(t, "schluessel", `${name}.pub`)).trim();
+const blob = (name) => pub(name).split(" ").slice(0, 2).join(" ");
+const fp = (name) => execFileSync("ssh-keygen", ["-l", "-E", "sha256", "-f", path.join(t, "schluessel", `${name}.pub`)], { encoding: "utf8" }).split(" ")[1];
+
+function klonAnlegen({ inventurCode = 0 } = {}) {
+  klon = path.join(t, "klon");
+  mkdirSync(klon);
+  cpSync(path.join(REPO, "tor"), path.join(klon, "tor"), { recursive: true });
+  cpSync(path.join(REPO, "deploy"), path.join(klon, "deploy"), { recursive: true });
+  // Nur der Block der festen Orte und PATH werden ersetzt; alles andere ist der Stand des Repositorys.
+  let s = lies(path.join(klon, "tor/installieren.sh"));
+  const ersetzen = (alt, neu) => { expect(s.includes(alt), alt).toBe(true); s = s.replace(alt, neu); };
+  for (const [k, v] of Object.entries({ TOR: P.tor, ZUSTAND: P.zustand, JOURNAL: P.journal, ABLAGE: P.ablage, VERZ: P.verz,
+    WEB_DIR: P.web, ROOT_UID: String(UID), ROOT_GID: String(GID), DOCKER_GRUPPE: GRUPPE, ROOT_SCHLUESSEL: P.rootak })) {
+    const m = s.match(new RegExp(`^${k}=.*$`, "m"));
+    ersetzen(m[0], `${k}=${v}`);
+  }
+  ersetzen(s.match(/^PLUGIN_VERZ=.*$/m)[0], `PLUGIN_VERZ="${t}/plugins"`);
+  ersetzen("export LC_ALL=C PATH=/usr/sbin:/usr/bin:/sbin:/bin", `export LC_ALL=C PATH=${stub}:/usr/sbin:/usr/bin:/sbin:/bin`);
+  schreibe(path.join(klon, "tor/installieren.sh"), s, 0o755);
+  schreibe(path.join(klon, "tor/lib/inventur.sh"), `#!/bin/bash\necho "INVENTUR attrappe"\nexit ${inventurCode}\n`, 0o755);
+  execFileSync("git", ["-C", klon, "init", "-q", "-b", "main"]);
+  git("add", "-A");
+  git("commit", "-q", "-m", "stand");
+  git("remote", "add", "origin", QUELLE_URL);
+  commit = git("rev-parse", "HEAD");
+  git("update-ref", "refs/remotes/origin/main", commit);
+}
+
+beforeEach(() => {
+  if (!LINUX) return;
+  t = mkdtempSync(path.join(tmpdir(), "torinst-"));
+  Object.assign(P, {
+    tor: path.join(t, "opt/centric-tor"), zustand: path.join(t, "var/centric-tor"), journal: path.join(t, "var/centric-tor-rueckbau"),
+    ablage: path.join(t, "root/ablage"), verz: path.join(t, "app"), web: path.join(t, "web"), heim: path.join(t, "heim"),
+    rootak: path.join(t, "root/.ssh/authorized_keys"),
+  });
+  for (const d of ["opt", "var", "root"]) mkdirSync(path.join(t, d), { mode: 0o755 });
+  stub = path.join(t, "stub");
+  mkdirSync(stub);
+  // Attrappen
+  schreibe(path.join(stub, "getent"), `#!/bin/bash\n[[ "$1 $2" == "passwd ${ICH}" ]] && { echo "${ICH}:x:${UID}:${GID}::${P.heim}:/bin/bash"; exit 0; }\nexec /usr/bin/getent "$@"\n`, 0o755);
+  schreibe(path.join(stub, "runuser"), String.raw`#!/bin/bash
+while [[ "$1" != -- ]]; do shift; done; shift
+n=$#; letzt="@{!n}"; v=$((n - 1)); davor="@{!v}"
+if [[ "$letzt" == status && "$davor" == */tor.sh ]]; then
+  [[ -f "@T@/status_fehler" ]] && { echo "TOR status FEHLER wurzel"; exit 4; }
+  w="$(dirname "$davor")"
+  echo "TOR status OK status kandidat=keiner kandidat-status=- aktiv=x rueckweg=gesperrt sperren=0 unterbrochen=nein zugang=abweichung tor-baum=$(bash "$w/lib/baum-hash.sh" "$w") konfig=$(bash "$w/lib/baum-hash.sh" --konfig "$w")"
+  exit 0
+fi
+exec "$@"
+`.replaceAll("@T@", t).replaceAll("@{", "${"), 0o755);
+  schreibe(path.join(stub, "docker"), String.raw`#!/bin/bash
+case "$*" in
+  "inspect -f {{.Image}} centric-dp-web") cat "@T@/laufend" ;;
+  image\ inspect*) echo "@REV@" ;;
+  *) exit 1 ;;
+esac
+`.replaceAll("@T@", t).replace("@REV@", REV), 0o755);
+  writeFileSync(path.join(t, "laufend"), STARTBILD + "\n");
+  // Schlüssel (nur öffentliche Teile werden dem Installer gegeben)
+  mkdirSync(path.join(t, "schluessel"));
+  for (const n of ["betreiber", "betreiber2", "alt", "entwicklung"]) {
+    execFileSync("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-C", n, "-f", path.join(t, "schluessel", n)]);
+  }
+  // Server: Heim, Betriebsverzeichnis, Website
+  schreibe(path.join(P.heim, ".ssh/authorized_keys"), `${pub("betreiber")}\ncommand="/home/x/deploy.sh",no-pty ${blob("alt")} alter-deploy\n`, 0o600);
+  chmodSync(P.heim, 0o700); chmodSync(path.join(P.heim, ".ssh"), 0o700);
+  schreibe(path.join(P.heim, ".config/centric-sicherung/env"), "X=1\n", 0o600);
+  for (const d of ["data", "zustand"]) mkdirSync(path.join(P.verz, d), { recursive: true });
+  schreibe(path.join(P.verz, ".env"), "CENTRIC_PFEFFER=x\n", 0o600);
+  for (const f of ["compose.yml", "compose.override.yml", "FREIGEGEBENE-IMAGES.md"]) schreibe(path.join(P.verz, f), "x\n");
+  schreibe(path.join(P.web, "releases/r1/index.html"), "alt\n");
+  symlinkSync("releases/r1", path.join(P.web, "aktuell"));
+  schreibe(P.rootak, `${pub("betreiber")}\n`, 0o600);
+  klonAnlegen();
+});
+afterEach(() => { if (t) rmSync(t, { recursive: true, force: true }); });
+
+const inst = (...a) => {
+  const r = spawnSync("bash", [path.join(klon, "tor/installieren.sh"), ...a], { encoding: "utf8", timeout: 120_000, env: { PATH: "/usr/bin:/bin" } });
+  return { code: r.status, aus: r.stdout + r.stderr };
+};
+const STANDARD = () => ["--commit", commit, "--konto", ICH, "--startbild", STARTBILD, "--betreiber-schluessel", path.join(t, "schluessel/betreiber.pub")];
+const zustandBild = () => execFileSync("find", [t, "-path", stub, "-prune", "-o", "-printf", "%p %m %s %u\n"], { encoding: "utf8" });
+const ak = () => lies(path.join(P.heim, ".ssh/authorized_keys"));
+const AK_VORHER = () => `${pub("betreiber")}\ncommand="/home/x/deploy.sh",no-pty ${blob("alt")} alter-deploy\n`;
+
+describe.skipIf(!LINUX)("installieren.sh: Aufruf", () => {
+  it.each([
+    [[]], [["neu"]], [["trocken", "--commit"]], [["trocken", "--commit", "abc"]], [["trocken", "--unbekannt", "x"]],
+    [["trocken", "--konto", "a", "--konto", "b"]], [["trocken", "--konto", "root"]], [["rueckbau", "--commit", "0".repeat(40)]],
+    [["schluessel-rotieren"]], [["schluessel-rotieren", "--rolle", "k0"]], [["alte-zugaenge-entziehen", "--ausfuehren"]],
+    [["trocken", "--commit", "0".repeat(40), "--konto", "a", "--startbild", STARTBILD]],
+  ])("%j ⇒ 2", (a) => expect(inst(...a).code).toBe(2));
+  it("ohne root: ausführen, Rückbau, Entsorgen und Entzug werden verweigert (Original, ROOT_UID 0)", () => {
+    if (UID === 0) return;
+    const orig = (...a) => spawnSync("bash", [path.join(REPO, "tor/installieren.sh"), ...a], { encoding: "utf8" });
+    for (const a of [["ausfuehren", ...STANDARD()], ["rueckbau"], ["schluessel-entsorgen"], ["schluessel-rotieren", "--rolle", "k2", "--ausfuehren"],
+      ["alte-zugaenge-entziehen", "--ausfuehren", "--zweite-sitzung-offen"]]) {
+      const r = orig(...a);
+      expect(r.status, a.join(" ")).toBe(2);
+      expect(r.stderr).toContain("nur als root");
+    }
+  });
+});
+
+describe.skipIf(!LINUX)("installieren.sh trocken", () => {
+  it("vollständiger Plan, Prüfsummen und Inventur; nichts verändert, kein privater Schlüssel", () => {
+    const vorher = zustandBild();
+    const r = inst("trocken", ...STANDARD());
+    expect(r.code, r.aus).toBe(0);
+    for (const w of ["PLAN: Code des Tors", "PLAN: Prüfsummen", "PLAN: Zustand", "PLAN: " + P.web, "PLAN: K1, K2, K3", "PLAN: authorized_keys", "PLAN: Selbstprüfung",
+      "INVENTUR attrappe", "TROCKENLAUF — nichts verändert.", `Betreiberschlüssel: ${fp("betreiber")}`]) expect(r.aus).toContain(w);
+    expect(r.aus).toMatch(/^tor-baum=[0-9a-f]{64}$/m);
+    expect(r.aus).toMatch(/^[0-9a-f]{64} {2}\.\/tor\.sh$/m);
+    expect(zustandBild()).toBe(vorher);
+  });
+  it.each([
+    ["anderer Commit", (a) => a.map((x) => (x === commit ? "f".repeat(40) : x)), "HEAD des Klons ist nicht"],
+    ["Startbild ist nicht das laufende", (a) => a.map((x) => (x === STARTBILD ? "sha256:" + "c".repeat(64) : x)), "ist nicht das laufende Bild"],
+  ])("%s ⇒ Mangel, Rückgabe 3, nichts verändert", (_n, aendern, text) => {
+    const vorher = zustandBild();
+    const r = inst("trocken", ...aendern(STANDARD()));
+    expect(r.code).toBe(3);
+    expect(r.aus).toContain(text);
+    expect(r.aus).not.toContain("PLAN:");
+    expect(zustandBild()).toBe(vorher);
+  });
+  it.each([
+    ["unversionierte Datei im Klon", () => writeFileSync(path.join(klon, "neu.txt"), "x"), "Klon nicht sauber"],
+    ["geänderte Datei im Klon", () => writeFileSync(path.join(klon, "tor/tor.sh"), "x"), "Klon nicht sauber"],
+    ["Zwischen-Commit statt erster Elternlinie", () => {
+      git("checkout", "-q", "-b", "z"); writeFileSync(path.join(klon, "z"), "z"); git("add", "-A"); git("commit", "-q", "-m", "z");
+      const z = git("rev-parse", "HEAD"); git("checkout", "-q", "main"); git("merge", "-q", "--no-ff", "-m", "m", "z");
+      git("update-ref", "refs/remotes/origin/main", git("rev-parse", "HEAD")); git("checkout", "-q", z); commit = z;
+    }, "nicht auf der ersten Elternlinie"],
+    ["falscher origin", () => git("remote", "set-url", "origin", "https://github.com/fremd/dienstplaner.git"), "origin des Klons"],
+    ["für andere schreibbare Datei im Klon", () => chmodSync(path.join(klon, "deploy/deploy.sh"), 0o777), "für andere schreibbar"],
+    ["Tor schon installiert", () => mkdirSync(P.tor), "besteht schon"],
+    ["Betriebsverzeichnis mit fremd schreibbarer Datei", () => chmodSync(path.join(P.verz, "compose.yml"), 0o666), "im Betriebsverzeichnis"],
+    [".env für andere lesbar", () => chmodSync(path.join(P.verz, ".env"), 0o644), ".env: Rechte"],
+    ["Verweis im Betriebsverzeichnis", () => symlinkSync("/etc/passwd", path.join(P.verz, "x")), "im Betriebsverzeichnis"],
+    ["Sicherungskonfiguration fehlt", () => rmSync(path.join(P.heim, ".config/centric-sicherung/env")), "Sicherungskonfiguration"],
+    ["Website-Link zeigt nach draußen", () => { rmSync(path.join(P.web, "aktuell")); symlinkSync("/etc", path.join(P.web, "aktuell")); }, "aktuell zeigt nicht"],
+    ["Zugang des Tors steht schon", () => writeFileSync(path.join(P.heim, ".ssh/authorized_keys"), `${AK_VORHER()}command="${P.tor}/tor-ssh k1",restrict ${blob("alt")}\n`), "schon Zugänge des Tors"],
+  ])("%s ⇒ Mangel", (_n, angriff, text) => {
+    angriff();
+    const r = inst("trocken", ...STANDARD());
+    expect(r.code).toBe(3);
+    expect(r.aus).toContain(text);
+  });
+  it("Inventur unvollständig ⇒ Mangel", () => {
+    rmSync(klon, { recursive: true, force: true });
+    klonAnlegen({ inventurCode: 3 });
+    const r = inst("trocken", ...STANDARD());
+    expect(r.code).toBe(3);
+    expect(r.aus).toContain("Inventur unvollständig");
+  });
+  it("Entwicklungsschlüssel: Vorgabe k0; gleich einem Betreiberschlüssel oder schon ohne Zwangsbefehl eingetragen ⇒ Mangel", () => {
+    expect(inst("trocken", ...STANDARD(), "--entwicklung", path.join(t, "schluessel/entwicklung.pub")).aus).toContain(`Entwicklungsschlüssel (k0): ${fp("entwicklung")}`);
+    expect(inst("trocken", ...STANDARD(), "--entwicklung", path.join(t, "schluessel/betreiber.pub")).aus).toContain("zugleich Betreiberschlüssel");
+    expect(inst("trocken", ...STANDARD(), "--entwicklung", path.join(t, "schluessel/alt.pub")).aus).toContain("steht schon ohne Zwangsbefehl");
+    expect(inst("trocken", ...STANDARD(), "--entwicklung", path.join(t, "schluessel/entwicklung"), "--entwicklung-rolle", "k1").aus)
+      .toContain("kein einzelner öffentlicher Schlüssel");
+  });
+});
+
+describe.skipIf(!LINUX)("installieren.sh ausfuehren und rueckbau", () => {
+  const installieren = (...extra) => {
+    const r = inst("ausfuehren", ...STANDARD(), ...extra);
+    expect(r.code, r.aus).toBe(0);
+    return r;
+  };
+  it("legt Tor, Konfiguration, Zustand mit Startvermerk, Schlüssel und Zugänge an; private Schlüssel nie auf der Ausgabe", () => {
+    const r = installieren("--entwicklung", path.join(t, "schluessel/entwicklung.pub"));
+    // Code und Konfiguration
+    expect(existsSync(path.join(P.tor, "tor.sh"))).toBe(true);
+    expect(existsSync(path.join(P.tor, "installieren.sh"))).toBe(false);
+    const konf = lies(path.join(P.tor, "tor.conf"));
+    expect(konf).toMatch(/^MODUS=ausfuehrer$/m);
+    expect(konf).toContain(`ZUGANG_DATEIEN=${P.heim}/.ssh/authorized_keys:${P.rootak}\n`);
+    expect(konf).toContain(`SCHALTER=${P.tor}/schalter/autonom/vps-deploy.sh\n`);
+    expect(konf.split("\n").filter(Boolean).map((z) => z.split("=")[0]).sort()).toEqual(["ANWENDUNG_URL", "CURL", "DOCKER", "FREIGABEN", "GIT", "HEIM",
+      "KONTAKT_MAIL", "MODUS", "QUELLE_URL", "SCHALTER", "SICHERUNG_KONFIG", "SICHERUNG_VERZ", "SSH_KEYGEN", "VERZ", "WEB_DIR", "WEB_HOST", "ZUGANG_DATEIEN", "ZUSTAND"]);
+    expect(lies(path.join(P.tor, "betreiber-schluessel"))).toContain(`${fp("betreiber")}\n`);
+    for (const f of ["tor.conf", "sperrliste", "betreiber-schluessel"]) expect(statSync(path.join(P.tor, f)).mode & 0o777).toBe(0o644);
+    const baum = execFileSync("bash", [path.join(REPO, "tor/lib/baum-hash.sh"), P.tor], { encoding: "utf8" }).trim();
+    expect(r.aus).toContain(`tor-baum=${baum}`);
+    expect(r.aus).toMatch(/^konfig=[0-9a-f]{64}$/m);
+    expect(r.aus).toContain(`TOR status OK status`);
+    // Zustand
+    expect(statSync(P.zustand).mode & 0o777).toBe(0o700);
+    expect(lies(path.join(P.zustand, "verlauf"))).toMatch(new RegExp(`^start 0 ${REV} ${"0".repeat(64)} ${STARTBILD} \\d{8}T\\d{6}Z\\n$`));
+    expect(statSync(path.join(P.zustand, "verlauf")).mode & 0o777).toBe(0o600);
+    // Schlüssel: nur als Datei, base64 in einer Zeile, 0600; nichts davon auf der Ausgabe
+    expect(statSync(P.ablage).mode & 0o777).toBe(0o700);
+    for (const k of ["k1", "k2", "k3"]) {
+      const f = path.join(P.ablage, `${k}.b64`);
+      expect(statSync(f).mode & 0o777).toBe(0o600);
+      const b64 = lies(f);
+      expect(b64).toMatch(/^[A-Za-z0-9+/=]+$/);
+      const privat = Buffer.from(b64, "base64").toString("utf8");
+      expect(privat).toContain("OPENSSH PRIVATE KEY");
+      expect(r.aus).not.toContain(b64.slice(0, 40));
+      expect(r.aus).not.toContain(privat.split("\n")[1]);
+      expect(existsSync(path.join(P.ablage, k))).toBe(false);
+    }
+    expect(r.aus).not.toContain("PRIVATE KEY");
+    // Zugänge: alte Zeilen unverändert vorn, je Rolle genau eine Zeile mit Zwangsbefehl und restrict
+    const z = ak();
+    expect(z.startsWith(AK_VORHER())).toBe(true);
+    for (const k of ["k1", "k2", "k3"]) {
+      const zeilen = z.split("\n").filter((x) => x.startsWith(`command="${P.tor}/tor-ssh ${k}",restrict ssh-ed25519 `));
+      expect(zeilen, k).toHaveLength(1);
+      expect(zeilen[0]).toContain(lies(path.join(P.ablage, `${k}.pub`)).split(" ")[1]);
+    }
+    expect(z).toContain(`command="${P.tor}/tor-ssh k0",restrict ${blob("entwicklung")} centric-entwicklung\n`);
+    expect(spawnSync("ssh-keygen", ["-l", "-f", path.join(P.heim, ".ssh/authorized_keys")]).status).toBe(0);
+    expect(existsSync(path.join(P.journal, "authorized_keys.vorher"))).toBe(true);
+  });
+
+  it("das echte tor.sh nimmt die Installation an: zugang=abweichung bis H6, danach zugang=ok", () => {
+    installieren();
+    // Nur CODE_UID (im Betrieb root) und die Plugin-Orte des Rechners im installierten Tor; alles andere ist echt.
+    const f = path.join(P.tor, "tor.sh");
+    writeFileSync(f, lies(f).replace(/^CODE_UID=0$/m, `CODE_UID=${UID}`).replace(/^PLUGIN_VERZ=.*$/m, `PLUGIN_VERZ="${t}/plugins"`));
+    const status = () => spawnSync(f, ["status"], { encoding: "utf8", timeout: 60_000, env: {} }).stdout;
+    const muster = (z) => new RegExp(`^TOR status OK status kandidat=keiner kandidat-status=- aktiv=${REV} rueckweg=gesperrt sperren=0 unterbrochen=nein zugang=${z} tor-baum=[0-9a-f]{64} konfig=[0-9a-f]{64}\n$`);
+    expect(status()).toMatch(muster("abweichung"));
+    schreibe(path.join(P.zustand, "protokoll.log"), lies(path.join(P.zustand, "protokoll.log")) +
+      `2026-12-08T10:00:00Z abnahme OK abgenommen commit=${"1".repeat(40)} bild=${STARTBILD}\n`, 0o600);
+    const h6 = inst("alte-zugaenge-entziehen", "--ausfuehren", "--zweite-sitzung-offen");
+    expect(h6.code, h6.aus).toBe(0);
+    expect(status()).toMatch(muster("ok"));
+  });
+
+  it("--entwicklung-rolle k1 nur ausdrücklich", () => {
+    installieren("--entwicklung", path.join(t, "schluessel/entwicklung.pub"), "--entwicklung-rolle", "k1");
+    expect(ak()).toContain(`command="${P.tor}/tor-ssh k1",restrict ${blob("entwicklung")} centric-entwicklung\n`);
+  });
+
+  it("Selbstprüfung scheitert ⇒ sofort Rückbau: Zugänge, Tor, Ablage weg, Zustand beiseite, Rückgabe 4", () => {
+    writeFileSync(path.join(t, "status_fehler"), "");
+    const r = inst("ausfuehren", ...STANDARD());
+    expect(r.code).toBe(4);
+    expect(r.aus).toContain("GESCHEITERT: Selbstprüfung");
+    expect(r.aus).toContain("Rückbau vollständig");
+    expect(ak()).toBe(AK_VORHER());
+    expect(existsSync(P.tor)).toBe(false);
+    expect(existsSync(P.ablage)).toBe(false);
+    expect(existsSync(P.zustand)).toBe(false);
+    expect(readdirSync(path.join(t, "var")).some((n) => n.startsWith("centric-tor.rueckbau-"))).toBe(true);
+    expect(existsSync(P.journal)).toBe(false);
+  });
+
+  it("rueckbau entfernt nur die Zugänge des Tors; später eingetragene Zeilen bleiben", () => {
+    installieren();
+    writeFileSync(path.join(P.heim, ".ssh/authorized_keys"), ak() + `${pub("betreiber2")}\n`);
+    expect(inst("rueckbau-trocken").aus).toContain("TROCKENLAUF");
+    expect(existsSync(P.tor)).toBe(true);
+    const r = inst("rueckbau");
+    expect(r.code, r.aus).toBe(0);
+    expect(ak()).toBe(AK_VORHER() + `${pub("betreiber2")}\n`);
+    expect(existsSync(P.tor)).toBe(false);
+    expect(inst("rueckbau").code).toBe(3);
+  });
+
+  it("schluessel-entsorgen löscht die Ablage; schluessel-rotieren ersetzt genau die eine Zeile der Rolle", () => {
+    installieren();
+    expect(inst("schluessel-rotieren", "--rolle", "k2").aus).toContain("besteht noch (erst schluessel-entsorgen)");
+    expect(inst("schluessel-entsorgen").code).toBe(0);
+    expect(existsSync(P.ablage)).toBe(false);
+    const vorher = ak();
+    const alt = vorher.split("\n").find((x) => x.includes("tor-ssh k2"));
+    const trocken = inst("schluessel-rotieren", "--rolle", "k2");
+    expect(trocken.aus).toContain("TROCKENLAUF");
+    expect(ak()).toBe(vorher);
+    const r = inst("schluessel-rotieren", "--rolle", "k2", "--ausfuehren");
+    expect(r.code, r.aus).toBe(0);
+    const neu = ak().split("\n").find((x) => x.includes("tor-ssh k2"));
+    expect(neu).not.toBe(alt);
+    expect(ak().split("\n").filter((x) => x.includes("tor-ssh k2"))).toHaveLength(1);
+    expect(ak().replace(neu, alt)).toBe(vorher);
+    expect(r.aus).not.toContain("PRIVATE KEY");
+    expect(readdirSync(P.journal).some((n) => n.startsWith("rotation-") && n.endsWith("-k2-authorized_keys"))).toBe(true);
+  });
+
+  describe("alte-zugaenge-entziehen (H6)", () => {
+    const abnahmeVermerken = () => writeFileSync(path.join(P.zustand, "protokoll.log"), `2026-12-08T10:00:00Z abnahme OK abgenommen commit=${"1".repeat(40)} bild=${STARTBILD}\n`);
+    it("erst nach bestandenem Ersatz (erfolgreiche Abnahme über das Tor)", () => {
+      installieren();
+      const r = inst("alte-zugaenge-entziehen");
+      expect(r.code).toBe(3);
+      expect(r.aus).toContain("noch keine erfolgreiche Abnahme");
+    });
+    it("trocken zeigt nur Fingerabdrücke; ausführen entfernt den alten Zugang, behält Betreiber und Tor", () => {
+      installieren();
+      abnahmeVermerken();
+      const vorher = ak();
+      const r = inst("alte-zugaenge-entziehen");
+      expect(r.code, r.aus).toBe(0);
+      expect(r.aus).toContain(`BEHALTEN betreiber ${fp("betreiber")}`);
+      expect(r.aus).toContain("ENTFERNEN zeile-mit-optionen-oder-unbekannt");
+      expect(r.aus).not.toContain(blob("alt").split(" ")[1]);
+      expect(ak()).toBe(vorher);
+      expect(inst("alte-zugaenge-entziehen", "--ausfuehren").code).toBe(2);
+      const a = inst("alte-zugaenge-entziehen", "--ausfuehren", "--zweite-sitzung-offen");
+      expect(a.code, a.aus).toBe(0);
+      expect(ak()).not.toContain("alter-deploy");
+      expect(ak()).toContain(pub("betreiber"));
+      for (const k of ["k1", "k2", "k3"]) expect(ak()).toContain(`tor-ssh ${k}",restrict`);
+      expect(readdirSync(P.journal).some((n) => n.startsWith("entzug-"))).toBe(true);
+    });
+    it("ohne Betreiberschlüssel in der Datei ⇒ Mangel (sonst sperrte sich der Betreiber aus)", () => {
+      installieren();
+      abnahmeVermerken();
+      writeFileSync(path.join(P.heim, ".ssh/authorized_keys"), ak().replace(`${pub("betreiber")}\n`, ""));
+      const r = inst("alte-zugaenge-entziehen", "--ausfuehren", "--zweite-sitzung-offen");
+      expect(r.code).toBe(3);
+      expect(r.aus).toContain("kein Betreiberschlüssel");
+      expect(ak()).toContain("alter-deploy");
+    });
+    it("fehlt ein Zugang des Tors ⇒ Mangel; abweichende Zeilen bei root werden nur gemeldet", () => {
+      installieren();
+      abnahmeVermerken();
+      writeFileSync(P.rootak, `${pub("betreiber")}\n${pub("alt")}\n`);
+      let r = inst("alte-zugaenge-entziehen");
+      expect(r.code, r.aus).toBe(0);
+      expect(r.aus).toContain("Zeile(n) bei root weichen ab");
+      expect(lies(P.rootak)).toContain(pub("alt"));
+      writeFileSync(path.join(P.heim, ".ssh/authorized_keys"), ak().split("\n").filter((x) => !x.includes("tor-ssh k3")).join("\n"));
+      r = inst("alte-zugaenge-entziehen");
+      expect(r.code).toBe(3);
+      expect(r.aus).toContain("fehlt der Zugang k3");
+    });
+  });
+});
+
+describe("installieren.sh: Text", () => {
+  const text = lies(path.join(REPO, "tor/installieren.sh"));
+  it("schreibt private Schlüssel nie auf die Ausgabe und verändert Betriebsverzeichnis, sshd und Cron nicht", () => {
+    expect(text).not.toMatch(/cat[^\n]*\.b64/);
+    expect(text).not.toMatch(/echo[^\n]*\$\(cat/);
+    expect(text).not.toMatch(/crontab|sshd_config|visudo|sudoers/);
+    expect(text).not.toMatch(/chown[^\n]*\$VERZ|chmod[^\n]*\$VERZ/);
+  });
+  it("feste Orte stehen nur im Block oben; kein Ort kommt aus einem Argument", () => {
+    const block = text.slice(text.indexOf("# --- Feste Orte"), text.indexOf("# --- Ende der festen Orte"));
+    for (const k of ["TOR", "ZUSTAND", "JOURNAL", "ABLAGE", "VERZ", "WEB_DIR", "ROOT_UID", "ROOT_GID"]) expect(block).toMatch(new RegExp(`^${k}=`, "m"));
+    expect(text).not.toMatch(/--(tor|zustand|verz|web|journal)\b/);
+  });
+});
