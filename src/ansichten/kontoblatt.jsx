@@ -15,7 +15,8 @@ export function Kontoblatt({ m, p, verlauf: roh }) {
      und bis wann gerechnet wird. */
   const verlauf = kontoVerlaufImJahr(roh);
   const zuletzt = Array.isArray(roh) && roh.length ? roh[roh.length - 1] : null;
-  const standText = p && zuletzt && zuletzt.ym ? kontoStandText(m, p, zuletzt.ym) : "";
+  /* Ohne Person (Telefon, mobil.jsx gibt sie nicht mit): Beginn des Betriebs, ohne Eintritt und Übertrag. */
+  const standText = zuletzt && zuletzt.ym && m.personen ? kontoStandText(m, p || null, zuletzt.ym) : "";
   /* Fehlt das Konto (Datenschutz E1, neue Person ohne Ist-Zeiten, Monat vor dem Kontobeginn), gibt es
      nichts zu zeichnen: ehrlicher Hinweis statt NaN-Linie oder Absturz. */
   if (!verlauf.length || !zuletzt || !Number.isFinite(zuletzt.kto)) {

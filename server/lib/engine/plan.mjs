@@ -235,8 +235,14 @@ export function istZeitraum(m, p, von, bis) {
  *   kontoPrognose bis zum Monatsende, mit dem Plan der restlichen Tage (Ausgleich, Reihung, Planer).
  * Ein abgeschlossener Monat liefert in beiden das Konto, wie der Abschluss es rechnete (unverändert).
  */
-export function stundenkonto(m, p, ym) { return kontoRechnen(m, p, ym, heute()); }
-export function kontoPrognose(m, p, ym) { return kontoRechnen(m, p, ym, null); }
+export function stundenkonto(m, p, ym) {
+  if (!istVerfuegbar(m, p, zeitraumBisMonat(ym))) return null;
+  return kontoRechnen(m, p, ym, heute());
+}
+export function kontoPrognose(m, p, ym) {
+  if (!istVerfuegbar(m, p, zeitraumBisMonat(ym))) return null;
+  return kontoRechnen(m, p, ym, null);
+}
 /** Ab wann und bis wann stundenkonto(m, p, ym) rechnet — für die Anzeige („Stand …, gerechnet ab …“). */
 export function kontoZeitraum(m, p, ym, stichtag = heute()) {
   const ab = kontoAb(m, ym.slice(0, 4)), ende = monatsende(ym);

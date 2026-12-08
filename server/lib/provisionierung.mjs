@@ -153,6 +153,10 @@ export async function testbetriebAnlegen(store, { name, branche, email, land,
     email: /** @type {string} */ (email), land,
     raum: kennung, laeuftAb: laeuftAb.toISOString(), selbstAngelegt: true,
   });
+  /* ANW-T01-1: Das Stundenkonto eines neuen Betriebs beginnt mit der Anlage — kein Soll für die Zeit davor
+     (stundenkonto-beginn.mjs). Verschieben kann es die Leitung (rechte.mjs kontobeginnZusammen). Hier und nicht in
+     leerbetrieb.mjs, dessen Ausgabe für Bestandsvergleiche byte-genau gepinnt ist. */
+  leer.mandanten[0].einstellungen = { ...leer.mandanten[0].einstellungen, kontobeginn: betriebstag(start) };
   const personen = personenBauen ? personenBauen(leer.mandanten[0]) : null;
   if (personen && personen.length) leer.mandanten[0].personen = personen;
 

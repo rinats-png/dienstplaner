@@ -13,7 +13,7 @@ import { stundenkonto, kontoPrognose, kontoZeitraum, sollStunden } from "../serv
 import { mitTagesdatum } from "../server/lib/engine/zeit.mjs";
 import { istEinfrieren, sollZeitraum, datevHinweise } from "../server/lib/isteinfrieren.mjs";
 import { kontobeginnZusammen, zusammenfuehren } from "../server/lib/rechte.mjs";
-import { kontoAb, istKalendertag } from "../server/lib/stundenkonto-beginn.mjs";
+import { kontoAb } from "../server/lib/stundenkonto-beginn.mjs";
 import { baueLeerenBetrieb } from "../server/lib/leerbetrieb.mjs";
 import { kontoStandText, kontoVerlaufImJahr } from "../src/lib/kontostand.js";
 
@@ -191,8 +191,27 @@ describe("ANW-T01-1 Schreibweg Kontobeginn (serverseitig)", () => {
     expect(e2.mandanten[0].einstellungen).toMatchObject({ kontobeginn: "2026-12-07", kontobeginnGeaendertVon: "l1" });
   });
 
-  it("neuer Betrieb: Kontobeginn = Tag der Anlage", () => {
+  it("neuer Betrieb (Selbststart): Kontobeginn = Tag der Anlage; der Leerbetrieb selbst bleibt byte-gleich", async () => {
     const leer = baueLeerenBetrieb({ name: "Neu", branche: "pflege", email: "x@example.org", land: "HE", raum: "m-neu" }).mandanten[0];
-    expect(istKalendertag(leer.einstellungen.kontobeginn)).toBe(true);
+    expect("kontobeginn" in leer.einstellungen).toBe(false);
+    const { mkdtemp, rm } = await import("node:fs/promises");
+    const { tmpdir } = await import("node:os");
+    const wurzel = await mkdtemp(`${tmpdir()}/anw-konto-`);
+    const vorher = process.env.CENTRIC_DATEN;
+    process.env.CENTRIC_DATEN = wurzel;
+    try {
+      const { getStore } = await import("../server/lib/ablage.mjs");
+      const { testbetriebAnlegen } = await import("../server/lib/provisionierung.mjs");
+      const { bestandLesen } = await import("../server/lib/bestand.mjs");
+      const s = getStore({ name: "anwkonto", consistency: "strong" });
+      const jetzt = () => Date.parse("2026-12-08T10:00:00Z");
+      const e = await testbetriebAnlegen(s, { name: "Neu", branche: "pflege", email: "x@example.org", land: "HE", jetzt });
+      expect(e.ok).toBe(true);
+      const b = (await bestandLesen(s, e.raum)).bestand;
+      expect(b.mandanten[0].einstellungen.kontobeginn).toBe("2026-12-08");
+    } finally {
+      if (vorher === undefined) delete process.env.CENTRIC_DATEN; else process.env.CENTRIC_DATEN = vorher;
+      await rm(wurzel, { recursive: true, force: true });
+    }
   });
 });
