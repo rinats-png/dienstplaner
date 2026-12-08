@@ -518,7 +518,7 @@ describe.skipIf(!LINUX)("M2: Platte kann nicht gefüllt werden", () => {
       expect(aufrufe()).not.toContain(`docker rmi ${b}`);
     }
     expect(tars()).toEqual([...a.slice(1).map(({ c }) => c), ...cs.slice(1)].map((c) => quelleVon(c) + ".tar").sort());
-  });
+  }, 60_000); // acht volle Läufe des Tors gegen Attrappen: auf dem Runner über 7 s, die Vorgabe von 5 s reißt
 });
 
 describe.skipIf(!LINUX)("M-3: Docker lädt nichts aus dem Heim des Betriebskontos", () => {
