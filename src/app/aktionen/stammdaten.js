@@ -175,7 +175,7 @@ export function aktionenStammdaten(k) {
           lade(`${dateiTeil(sitz.mandant.name)}_${k}.csv`, tabelleCSV(zeilen), "text/csv;charset=utf-8");
           n++;
         }
-        melde(`${n} Dateien ausgegeben — der vollständige Datenbestand.`);
+        melde(`${n} Dateien ausgegeben. Sie enthalten nicht alle gespeicherten Daten; mehr enthält die Vollausgabe unter „Sicherung außer Haus“.`);
       },
 
       /* --- DATEV --- */

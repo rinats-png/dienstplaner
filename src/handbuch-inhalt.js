@@ -652,7 +652,7 @@ export const HANDBUCH = [
     abschnitte: [
       {
         titel: "Datenmitnahme",
-        text: "Jederzeit vollständig, in offenem Format, ohne Gebühr.",
+        text: "Jederzeit, in offenem Format, ohne Gebühr. Die CSV-Tabellen enthalten nicht jedes gespeicherte Feld.",
         schritte: [
           "Verwaltung → Datenmitnahme.",
           "Sieben Tabellen als CSV: Personalstamm, Dienstplan, Abwesenheiten, Zeiten, Anträge, Qualifikationen, Protokoll.",
