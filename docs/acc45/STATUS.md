@@ -434,8 +434,8 @@ WP-23 (acc45, 21–36 PT offen) · WP-40 (acc45, 1,5–2,25 PT offen) · WP-28b 
 | W230 | REVIEW | ✓ | – | – | – | – | – | – |
 | W231 | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
 | W232 | REVIEW | ✓ | – | – | – | – | – | – |
-| WEB-2 | DONE | ✓ | ✓ | ✓ | – | – | ✓ | ✓ |
-| WEB-3 | DONE | ✓ | ✓ | ✓ | – | – | ✓ | ✓ |
+| WEB-2 | DONE | ✓ | ✓ | ✓ | ✓ | – | ✓ | ✓ |
+| WEB-3 | DONE | ✓ | ✓ | ✓ | ✓ | – | ✓ | ✓ |
 <!-- AUTO:END -->
 
 ## Klärungen und Widersprüche (2026-11-03)

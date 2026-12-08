@@ -9535,7 +9535,7 @@
         "implementiert": {"wert":true,"beleg":"007d1601"},
         "lokalGetestet": {"wert":true,"beleg":"69705b07"},
         "reviewt": {"wert":true,"beleg":"docs/acc45/WEB-2-AUSLIEFERUNG-2026-12-08.md"},
-        "integriert": {"wert":false,"beleg":null},
+        "integriert": {"wert":true,"beleg":"Merge 3d49dacd27cd auf acc45/steuerung-archiv"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":true,"beleg":"Betreiber 08.12.2026"},
         "produktiv": {"wert":true,"beleg":"docs/acc45/WEB-2-AUSLIEFERUNG-2026-12-08.md"}
@@ -9549,7 +9549,7 @@
       "akzeptanz": "Betreiberabnahme nach Auslieferung; Quellzweig in die Entwicklungslinie integriert",
       "tests": "Website-Prüfungen",
       "dateien": "website/, deploy/website/, server/lib/ (Texte)",
-      "notiz": "Produktiv ausgeliefert und abgenommen 08.12.2026 14:56. Offen: Integration des Quellzweigs; Anwendungstexte erst mit App-Auslieferung."
+      "notiz": "Produktiv ausgeliefert und abgenommen 08.12.2026 14:56. Quellzweig integriert 08.12.; Anwendungstexte erst mit App-Auslieferung."
     },
     {
       "id": "RECHT-1",
@@ -9619,7 +9619,7 @@
         "implementiert": {"wert":true,"beleg":"d231965e"},
         "lokalGetestet": {"wert":true,"beleg":"91a36328"},
         "reviewt": {"wert":true,"beleg":"docs/acc45/WEB-3-AUSLIEFERUNG-2026-12-08.md"},
-        "integriert": {"wert":false,"beleg":null},
+        "integriert": {"wert":true,"beleg":"Merge 3d49dacd27cd auf acc45/steuerung-archiv"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":true,"beleg":"Betreiber 08.12.2026"},
         "produktiv": {"wert":true,"beleg":"docs/acc45/WEB-3-AUSLIEFERUNG-2026-12-08.md"}
@@ -9633,7 +9633,7 @@
       "akzeptanz": "Betreiberabnahme nach Auslieferung; rechtliche Abnahme getrennt unter RECHT-1",
       "tests": "Website-Prüfungen",
       "dateien": "website/, deploy/website/",
-      "notiz": "Produktiv 08.12.2026 16:45. Rechtliche Abnahme offen; Zweig noch nicht integriert."
+      "notiz": "Produktiv 08.12.2026 16:45. Rechtliche Abnahme offen; Zweig integriert 08.12."
     }
   ]
 }

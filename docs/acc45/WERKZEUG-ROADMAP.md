@@ -418,6 +418,17 @@ Werkzeugprüfung: [`SEO-WERKZEUGE-2026-12-07.md`](SEO-WERKZEUGE-2026-12-07.md). 
 **Grenzen:** keine Komplett- oder globale Installation, keine ungeprüften Skripte, keine eigenen Skills oder Agentenframeworks; keine Konten, Profile, kostenpflichtigen Aufrufe, Kampagnen oder Trackingdienste ohne Genehmigung;
 keine Nutzung der Google Indexing API für diese Seiten; geschützte Anwendung und interne Inhalte werden nicht indexiert; Auslieferung nach den bestehenden Freigaberegeln.
 
+## Ergänzung 08.12.2026: externe Werkzeuge mit Einsatzbedingungen (Betreiber)
+Tokenoptimierung nachrangig. Vorhandene Playwright-/Vitest-Infrastruktur bleibt maßgeblich; geprüfte Versionen, kein `@latest`; MCP nur projektlokal (kein `--scope user`); vor Neueinrichtung Verfügbarkeit prüfen; keine ungeprüften Skripte; keine Kosten oder Konten ohne Freigabe; keine vertraulichen Inhalte, geschützten URLs, Zugangs- oder Kundendaten nach außen; keine eigenen Skills oder Agentenframeworks.
+
+| Werkzeug | Wann | Zweck und Bedingungen |
+|---|---|---|
+| Playwright CLI (`microsoft/playwright-cli`), ergänzend Playwright MCP (`microsoft/playwright-mcp`) | ab sofort bei geeigneten Aufgaben | Browserdiagnostik, Produktabnahme, Rollen-, Lade-/Fehler-/Leerzustände, mobil, öffentliche Aussagen gegen Verhalten. CLI regulär, MCP nur bei komplexer Exploration. Funde als Regressionstest. W247-Isolation, eigene Browserprofile, synthetische Daten; keine persönlichen Profile oder Kundenzugänge. |
+| Firecrawl (`firecrawl/firecrawl`, MCP-Server; `mcp.firecrawl.dev/v2/mcp`, `…/mcp-oauth`) | nächste geeignete Recherche | RECHT-1-Quellen, Wettbewerb, SEO/GEO, Branche, Marketing, Dokumentationen. Zuerst eingeschränkter kostenloser Zugang. Haiku beschafft, Sonnet/Opus bewertet; Recht an Primärquellen prüfen. |
+| PostHog (`PostHog/posthog`, MCP `mcp.posthog.com/mcp`) | vor Kundenpiloten (vorgemerkt) | datensparsames Konzept (Einstieg, Zeit bis zum ersten Plan, Import/Einrichtung, Modulnutzung, Fehler, Abbrüche, Wiederkehr, Conversion); mit vorgemerkten Analytics-Alternativen vergleichen, keine Doppelsysteme; EU, minimale Rechte, AVV, Fristen; keine automatische Erfassung von Beschäftigtendaten, keine Sitzungsaufzeichnung, keine eigenmächtigen Feature-Flags; zunächst synthetisch; Produktivintegration nur mit gesonderter Freigabe. |
+| Perplexity (`perplexityai/modelcontextprotocol`) | optional | nur bei konkreter Lücke gegenüber Websuche und Firecrawl; keine API-Kosten ohne Freigabe. |
+| Composio (`ComposioHQ/composio`) | spätere Unternehmensorganisation | vorerst nicht installieren; dann getrennt von der Entwicklung, minimale Rechte. |
+
 ## Strikte Projekttrennung (verbindlich)
 
 CENTRIC bleibt technisch und organisatorisch eigenständig. Die Ausschlussregel für selbst entwickelte Skills, Agenten, Frameworks und
