@@ -4,7 +4,7 @@
 #  Nur in der gemeinsamen Betreibersitzung (Termius), nach Opus-Review (AP8), als root, aus einem frischen,
 #  root-eigenen VOLLEN Klon des freigegebenen Commits, mit Sicherung vorher. Reihenfolge:
 #  H4 → H4a (nur K1) → H5a → H6 → Rotation k1, k2, k3 → H4a (alle) → schluessel-entsorgen → H5b.
-#  Nach H6 nur aus einem NEUEN Klon (D-1): Der Klon von H4 lag im Zugriff des alten Zugangs. Rotation, Entsorgen und
+#  Nach H6 nur aus einem NEUEN Klon (D-1): Der Klon von H4 wird nicht weiterverwendet. Rotation, Entsorgen und
 #  Entzug prüfen den Klon wie die Installation, mit dem Commit aus dem Journal. Ein manipuliertes Skript prüft sich
 #  nicht selbst: Der neue Klon ist Pflicht, die Prüfung ersetzt ihn nicht.
 #
@@ -27,7 +27,7 @@
 #   3. Website-Verzeichnis und releases/ dem Betriebskonto (nur diese zwei Einträge, ohne -R).
 #   4. K1, K2, K3 auf dem Server erzeugen (ed25519). Die privaten Schlüssel gehen NIE auf die Ausgabe: je eine
 #      base64-Zeile in /root/centric-tor-schluessel/<rolle>.b64 (0600); angezeigt werden Pfad und Fingerabdruck.
-#      Diese Schlüssel sind „vorlaeufig“ (H-2): Bis H6 kann der alte, root-gleiche Zugang sie lesen. Vor H6 nur K1
+#      Diese Schlüssel sind „vorlaeufig“ (H-2): Sie werden nach H6 ersetzt. Vor H6 nur K1
 #      eintragen (Probelauf H5a); nach H6 k1, k2 und k3 rotieren. Bis dahin lehnen ausliefern und website ab.
 #   5. authorized_keys des Betriebskontos: je Schlüssel eine Zeile command="/opt/centric-tor/tor-ssh <rolle>",restrict
 #      (K1/K2/K3, optional der Entwicklungsrechner, Vorgabe k0 = nur status, E2). Jede Zeile mit ssh-keygen geprüft.
@@ -608,10 +608,11 @@ root_sperre_pruefen() {
   [[ "$(grep -E '^permitrootlogin ' <<<"$cfg")" == "permitrootlogin no" ]] ||
     mangel "sshd: PermitRootLogin ist nicht no (Anmeldung als root bleibt möglich)"
 }
-# Startoptionen (sshd -o …) überstimmen die Dateien, und sshd -T sieht sie nicht: /etc/default/ssh muss SSHD_OPTS= leer
-# setzen (die EnvironmentFile überstimmt Environment= aus jeder Unit), keine eigenen Units oder Drop-ins von ssh unter
-# /etc/systemd/system (einzig der übliche Alias sshd.service der Distribution), keine übergreifenden Drop-ins
-# (service.d, socket.d, system.control). /run und fremde sshd-Instanzen sieht diese Prüfung nicht (Anleitung, Grenzen).
+# Startoptionen (sshd -o …) überstimmen die Dateien, und sshd -T sieht sie nicht. Geprüft wird nur: /etc/default/ssh
+# setzt SSHD_OPTS= leer (als Umgebungsdatei mit Vorrang vor Environment=), keine eigenen Units oder Drop-ins von ssh
+# unter /etc/systemd/system (einzig der übliche Alias sshd.service der Distribution), keine übergreifenden Drop-ins
+# dort (service.d, socket.d, system.control). Das ist nicht die wirksame Unit: Was systemd tatsächlich verwendet
+# (Unit-Dateien, Startzeile, Umgebungsdateien), liest der Betreiber mit systemctl show (Anleitung, Prüfliste).
 dienst_pruefen() {
   local f z s leer=0
   f="$ETC/default/ssh"
@@ -830,7 +831,7 @@ alte-zugaenge-entziehen)
   printf '%s\n' "$ST" >"$JOURNAL/h6" || exit 4
   tor_status
   echo "ZUERST einen FRISCHEN Klon des installierten Commits anlegen (D-1); alles Weitere nur aus diesem Klon."
-  echo "Danach: schluessel-rotieren --rolle k1, k2 und k3 (je --ausfuehren): die Schlüssel von H4 gelten als kopiert (H-2)."
+  echo "Danach: schluessel-rotieren --rolle k1, k2 und k3 (je --ausfuehren): die Schlüssel von H4 sind nur vorläufig (H-2)."
   echo "Die selbst getippte Gegenprobe zu tor-baum jetzt wiederholen (M-1)."
   echo "Jetzt in der ZWEITEN Sitzung eine neue Anmeldung mit dem Betreiberschlüssel prüfen, erst dann die erste schließen."
   ;;

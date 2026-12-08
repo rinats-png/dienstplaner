@@ -184,7 +184,7 @@ zugang_fp() { # typ blob → SHA256:… (leer, wenn ungültig)
   printf '%s %s\n' "$1" "$2" >"$ARBEIT/zugang.pub" || return 1
   "$SSH_KEYGEN" -l -E sha256 -f "$ARBEIT/zugang.pub" 2>>"$LAUFLOG" | awk 'NR == 1 { print $2 }'
 }
-# H-2: „vorlaeufig“ = vor dem Entzug der alten Zugänge (H6) erzeugt, also womöglich kopiert. Solange ein solcher Eintrag
+# H-2: „vorlaeufig“ = vor dem Entzug der alten Zugänge (H6) erzeugt, also nur vorläufig. Solange ein solcher Eintrag
 # steht, gilt der Zugang als abweichend (ausliefern und website lehnen ab), bis „schluessel-rotieren“ ihn ersetzt hat.
 # tor-schluessel: je Zeile „<rolle> SHA256:<fp> [entwicklung|vorlaeufig]“. Je k1, k2, k3 genau ein Zugang der Umgebung, k0 höchstens
 # eine Zeile, höchstens ein Entwicklungsrechner und nur mit k0 oder k1. Füllt TOR_ROLLE (fp → rolle) und TOR_HAUPT.

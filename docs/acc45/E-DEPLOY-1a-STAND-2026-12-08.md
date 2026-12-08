@@ -24,26 +24,21 @@ Die Zeilen `if: github.ref == 'refs/heads/main'` und die Prüfung im Lauf wirken
 - Nach dem Einrichten je Umgebung nachsehen und in H7 negativ testen (Lauf von einem Zweig muss an der Umgebung
   scheitern).
 
-## Restrisiko (vor H4 entscheiden)
-H6 beendet den alten Zugang. Es **beweist nicht**, dass er nichts hinterlassen hat. Wer vorher root-gleich war, kann
-Dauerhaftes angelegt haben, das weder Tor noch Inventur sicher finden, auch veränderte Systemwerkzeuge, die die
-Gegenprobe, die Prüfliste unten und die Schlüsselerzeugung täuschen. Auch die Liste `tor-schluessel` kann vor H6
-verfälscht worden sein; dann hängt die Rotation allein am Betreiber. Der Betreiber wählt:
-- **Annehmen:** Restrisiko ausdrücklich festhalten, Prüfliste nach H6 abarbeiten (senkt es, beseitigt es nicht).
-- **Neu aufsetzen** (einzige vollständige Lösung): Server aus einem frischen Abbild des Anbieters, das Tor einrichten,
-  bevor ein Agent je root-gleich war; Daten aus der Sicherung, ohne Programme, Cron-Einträge oder Schlüssel des alten
-  Servers zu übernehmen. Kostet Aufwand und eine Unterbrechung.
+## Vorbedingung
+Die Einrichtung setzt voraus, dass vor H6 nur bekannte Zugänge bestanden. Ob ein früherer Zugang etwas hinterlassen
+hat, kann das Tor nicht feststellen; dafür arbeitet der Betreiber nach H6 die Prüfliste unten ab. Die Bewertung
+und die Alternative (Neuaufsetzen) stehen in der vertraulichen Betreiberunterlage.
 
 ## Reihenfolge der Betreiberschritte (ersetzt „H5 vor H6“)
 1. H0 bis H3; H4: `installieren.sh trocken`, dann `ausfuehren` (root, frischer voller Klon des freigegebenen Commits);
    `tor-baum` mit `tor-pruefsumme.yml` vergleichen, Startbild bestätigen, Inventur lesen.
 2. **H4a, nur K1:** `/root/centric-tor-schluessel/k1.b64` nur über Termius ins Secret `TOR_K1` (Umgebung `kandidat`).
-   `TOR_K2` und `TOR_K3` noch nicht eintragen. Alle Schlüssel aus H4 sind **vorläufig**: Bis H6 kann der alte,
-   root-gleiche Zugang sie lesen.
+   `TOR_K2` und `TOR_K3` noch nicht eintragen. Alle Schlüssel aus H4 sind **vorläufig** und werden nach H6
+   ersetzt.
 3. **H5a:** Probelauf nur mit K1 (`freigabe.yml`). `status` meldet hier erwartungsgemäß `zugang=abweichung`.
 4. **H6** (vorher „SSH-Härtung“, unten): `installieren.sh alte-zugaenge-entziehen` (trocken, dann mit `--ausfuehren --zweite-sitzung-offen`);
    geht erst nach einer erfolgreichen Abnahme über das Tor.
-5. **Prüfliste (unten), neuer Klon, dann Rotation.** Der Klon aus H4 lag bis H6 im Zugriff des alten Zugangs: Er wird nicht mehr
+5. **Prüfliste (unten), neuer Klon, dann Rotation.** Der Klon aus H4 wird nach H6 nicht mehr
    benutzt. Als root neu anlegen, mit demselben Commit wie in H4 (steht in `/var/lib/centric-tor-rueckbau/angaben`):
    `umask 022; git clone https://github.com/rinats-png/dienstplaner.git /root/centric-tor-klon-h6` und
    `git -C /root/centric-tor-klon-h6 checkout --detach <commit>`. Alle weiteren Aufrufe von `installieren.sh` (auch
@@ -79,29 +74,24 @@ dauerhaft `zugang=abweichung`. Statt `/root` zu öffnen, sperrt der Betreiber di
 Tor bindet sich an diese Sperre. Keine neuen Rechte, kein Dienst, `/root` bleibt unverändert.
 - **Wirkung:** `PermitRootLogin no` gilt für jede uid 0 und jedes Verfahren; die Schlüssel von root öffnen dann keinen
   SSH-Zugang mehr. `installieren.sh root-anmeldung-binden` prüft als root mit `sshd -T`, ob das gilt, dazu die Prüfungen
-  von H6 (kein `Match`, kein fremdes `Include`), `/etc/default/ssh` mit der leeren Zeile `SSHD_OPTS=` (Pflicht; sie
-  überstimmt `Environment=` aus Units), keine eigenen Units oder Drop-ins von ssh unter `/etc/systemd/system` und keine
-  übergreifenden Drop-ins (`/etc/systemd/system/service.d`, `socket.d`, `/etc/systemd/system.control`). Er verlangt
+  von H6 (kein `Match`, kein fremdes `Include`), `/etc/default/ssh` mit der leeren Zeile `SSHD_OPTS=` (Pflicht; als
+  Umgebungsdatei hat sie Vorrang vor `Environment=` aus Units), keine eigenen Units oder Drop-ins von ssh unter `/etc/systemd/system` und keine
+  übergreifenden Drop-ins (`/etc/systemd/system/service.d`, `socket.d`, `/etc/systemd/system.control`). Welche Unit-Dateien,
+  Startzeile und Umgebungsdateien systemd tatsächlich verwendet, prüft das Skript **nicht**: Das liest der Betreiber
+  mit `systemctl show` (Prüfliste). Er verlangt
   außerdem den Vermerk von H6 und rotierte Schlüssel `k1` bis `k3`. Danach steht in `tor.conf` `ZUGANG_DATEIEN` ohne root und `SSHD_STAND`.
 - **Prüfung im Tor:** Das Tor rechnet bei jeder Zugangsprüfung `lib/sshd-stand.sh` als Betriebskonto neu. Erfasst
   werden nur Metadaten (Art, Eigentümer, Rechte, Inode, Größe, mtime, ctime) von `sshd_config`, `sshd_config.d`,
   `/etc/default/ssh`, den ssh-Units unter `/etc/systemd/system` und den übergreifenden Drop-ins. Das geht auch bei Dateien, die nur root lesen darf.
   Jede Änderung ändert ctime oder Inode; ohne root lässt sich ctime nicht zurücksetzen. Abweichung heißt
   `zugang=abweichung`, `ausliefern` und `website` lehnen ab.
-- **Grenzen:** Wer root oder Mitglied von `docker` ist (also auch das Betriebskonto selbst), kann das umgehen (Uhr,
-  Dateisystem, anderes sshd-Programm); das gilt für die bisherige Prüfung genauso (Restrisiko oben). Die Bindung wirkt
-  gegen Versehen (Paket-Update, cloud-init) und gegen Aufrufer über `tor-ssh`, nicht gegen eine interaktive Sitzung als
-  Betriebskonto. Ob der laufende sshd die Sperre anwendet, sieht das Tor nicht: Das belegt der Betreiber (Ablauf,
-  Punkte 2 und 5; `--root-abgewiesen` ist eine Selbsterklärung, das Skript prüft das Journal nicht, weil Wortlaut,
-  Protokollstufe und Aufbewahrung nicht verlässlich vorausgesetzt werden können). Nicht erfasst sind Paketdateien
-  unter `/usr/lib` (`dpkg --verify` in der Prüfliste), alles unter `/run` (Erzeugtes, `systemctl edit --runtime`,
-  flüchtige Units) und fremde sshd-Instanzen unter anderem Unit-Namen oder in einem Container mit Host-Netz
-  (Prüfliste: `ss -tlnp`).
+- **Grenzen:** Die Bindung erkennt Änderungen an den erfassten Orten der sshd-Konfiguration; sie ersetzt keine Prüfung
+  des Systems durch root (Prüfliste). Einzelheiten: vertrauliche Unterlage.
 - **Erwartbare Abweichung:** Ersetzt ein Update oder cloud-init (etwa nach einem Instanzwechsel `50-cloud-init.conf`)
   eine erfasste Datei, oder ändert sich nach einem Neustart die Gerätenummer (LVM, device-mapper, Plattenwechsel beim
   Anbieter), lehnt das Tor ab, bis root erneut prüft und bindet.
 - **Aussperren und Notzugang:** Danach geht root nur noch über das Betriebskonto und `sudo` oder über die Konsole des
-  Anbieters (IONOS, VNC/KVM; die Sperre betrifft nur sshd), und `authorized_keys` des Betriebskontos ist der einzige
+  Anbieters (die Sperre betrifft nur sshd), und `authorized_keys` des Betriebskontos ist der einzige
   SSH-Weg. Vorher belegen: Anmeldung als Betriebskonto mit dem Betreiberschlüssel, dort `sudo -v` erfolgreich, und
   **an der Konsole einmal tatsächlich als root angemeldet** (ein nur bekanntes Passwort genügt nicht). Fehlt eines
   davon, nicht sperren.
@@ -113,14 +103,14 @@ Tor bindet sich an diese Sperre. Keine neuen Rechte, kein Dienst, `/root` bleibt
   3. `PermitRootLogin no` setzen. sshd nimmt den ersten gefundenen Wert, also auch `sshd_config.d` prüfen.
   4. Die Zeit notieren, `sshd -t`, dann `systemctl reload ssh`.
   5. `ssh root@<server> true` erneut: Die Anmeldung muss abgewiesen werden, und `journalctl -u ssh --since "<Zeit>"`
-     muss `ROOT LOGIN REFUSED` zeigen. Ohne diese Zeile nicht binden. Dann als Betriebskonto anmelden und mit
+     muss `ROOT LOGIN REFUSED` zeigen. Ohne diese Zeile nicht binden.
+     `--root-abgewiesen` ist eine Selbsterklärung des Betreibers; das Skript prüft das Journal nicht. Dann als Betriebskonto anmelden und mit
      `sudo -v` prüfen.
   6. Als root (über `sudo`) aus dem Klon von H6: `installieren.sh root-anmeldung-binden`, dann mit
      `--ausfuehren --root-abgewiesen`. `status` muss jetzt `zugang=ok` melden.
-- **Option, nicht verlangt: `AllowUsers <konto>`.** Das Tor sieht nur die Schlüssel des Betriebskontos; ein weiteres
-  Konto mit `sudo` erfasst es nicht. `AllowUsers` schließt solche Konten für SSH aus, sperrt root ein zweites Mal und
-  liegt in den erfassten Dateien. Der Installer prüft den Wert nicht. Einführung nur wie die SSH-Härtung (zweite
-  Sitzung, `sshd -t`, Neuladen, neue Anmeldung), danach neu binden.
+- **Option, nicht verlangt: `AllowUsers <konto>`.** Beschränkt die Anmeldung über SSH zusätzlich auf das
+  Betriebskonto; die Zeile liegt in den erfassten Dateien. Der Installer prüft den Wert nicht. Einführung nur wie die
+  SSH-Härtung (zweite Sitzung, `sshd -t`, Neuladen, neue Anmeldung), danach neu binden.
 - **Rücknahme:** `PermitRootLogin` zurücksetzen, neu laden und `tor.conf` aus
   `/var/lib/centric-tor-rueckbau/tor.conf.vor-bindung-*` zurückholen. Danach gilt wieder die Lage vor M-2b.
 
@@ -135,10 +125,12 @@ Jede unerklärte Abweichung: nicht rotieren, keine Secrets eintragen, nicht ausl
 - [ ] `/etc/ld.so.preload` (fehlt normalerweise), `/etc/pam.d`
 - [ ] `/etc/sudoers`, `/etc/sudoers.d`; Konten mit uid 0, Gruppen `sudo` und `docker`
 - [ ] `/etc/ssh/sshd_config` und `/etc/ssh/sshd_config.d`
+- [ ] `systemctl show ssh.service ssh.socket -p FragmentPath -p DropInPaths -p ExecStart -p EnvironmentFiles`: nur
+      Dateien aus den Paketen der Distribution, als Umgebungsdatei nur `/etc/default/ssh`
 - [ ] `ss -tlnp`: genau ein SSH-Listener (`sshd`, bei Socket-Aktivierung `systemd` für `ssh.socket`), das Programm ist
       `/usr/sbin/sshd`; keine zweite Instanz, auch nicht in einem Container mit Host-Netz
 - [ ] alle `authorized_keys` und `authorized_keys2`, auch bei root
-- [ ] setuid- und setgid-Dateien: `find / -xdev -type f -perm /6000` (Zeitstempel sind fälschbar)
+- [ ] setuid- und setgid-Dateien: `find / -xdev -type f -perm /6000` (nicht allein nach Zeitstempeln beurteilen)
 
 Nach der Rotation aller drei Rollen `cat /opt/centric-tor/tor-schluessel` lesen: genau je ein Eintrag `k1`, `k2`, `k3`
 ohne `vorlaeufig` mit den Fingerabdrücken, die die Rotation ausgegeben hat; sonst höchstens der erwartete

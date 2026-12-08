@@ -702,13 +702,14 @@ describe.skipIf(!LINUX)("installieren.sh ausfuehren und rueckbau", () => {
 
 describe("Anleitung", () => {
   const d = () => lies(path.join(REPO, "docs/acc45/E-DEPLOY-1a-STAND-2026-12-08.md"));
-  it("D-2: Restrisiko und Neuaufsetzen vor H4; Prüfliste nach H6 vor der Rotation", () => {
+  it("D-2: Vorbedingung vor H4; Prüfliste nach H6 vor der Rotation", () => {
     const s = d();
-    const risiko = s.split("## Restrisiko (vor H4 entscheiden)")[1]?.split("\n## ")[0] ?? "";
-    for (const w of ["beweist nicht", "Neu aufsetzen", "einzige vollständige Lösung", "Systemwerkzeuge"]) expect(risiko, w).toContain(w);
-    expect(s.indexOf("## Restrisiko")).toBeLessThan(s.indexOf("## Reihenfolge der Betreiberschritte"));
+    const vorab = (s.split("## Vorbedingung")[1]?.split("\n## ")[0] ?? "").replace(/\s+/g, " ");
+    for (const w of ["nur bekannte Zugänge", "kann das Tor nicht feststellen", "Prüfliste unten", "Neuaufsetzen", "vertraulichen Betreiberunterlage"]) expect(vorab, w).toContain(w);
+    expect(s.indexOf("## Vorbedingung")).toBeLessThan(s.indexOf("## Reihenfolge der Betreiberschritte"));
     const liste = s.split("## Prüfliste nach H6, vor der Rotation")[1]?.split("\n## ")[0] ?? "";
     for (const w of ["dpkg --verify", "docker ps -a", "crontab -l", "systemctl list-unit-files", "/etc/ld.so.preload", "/etc/sudoers.d", "sshd_config.d",
+      "systemctl show ssh.service ssh.socket -p FragmentPath -p DropInPaths -p ExecStart -p EnvironmentFiles",
       "authorized_keys", "-perm /6000", "cat /opt/centric-tor/tor-schluessel"]) expect(liste, w).toContain(w);
   });
   it("D-3: SSH-Härtung als eigener Schritt vor H6, mit zweiter Sitzung und sshd -t vor dem Neuladen", () => {
@@ -724,9 +725,9 @@ describe("Anleitung M-2b (Delta-Review E-1 bis E-5)", () => {
   const abschnitt = (titel) => (d().split(titel)[1]?.split("\n## ")[0] ?? "").replace(/\s+/g, " ");
   const m2b = () => abschnitt("## M-2b:");
   it.each([
-    ["E-1: Grenzen und übergreifende Drop-ins", ["system.control", "service.d", "socket.d", "alles unter `/run`", "fremde sshd-Instanzen", "`SSHD_OPTS=` (Pflicht"]],
+    ["E-1: Grenzen und übergreifende Drop-ins", ["system.control", "service.d", "socket.d", "`SSHD_OPTS=` (Pflicht", "prüft das Skript **nicht**", "`systemctl show`"]],
     ["E-2: Positivkontrolle und Journalnachweis", ["Positivkontrolle", "ssh root@<server> true", "journalctl -u ssh --since", "ROOT LOGIN REFUSED", "Selbsterklärung"]],
-    ["E-3: docker ist root-gleich", ["root oder Mitglied von `docker` ist (also auch das Betriebskonto selbst)"]],
+    ["E-3: die Bindung ersetzt keine Prüfung durch root", ["ersetzt keine Prüfung des Systems durch root (Prüfliste)"]],
     ["E-4: erwartbare Abweichung", ["Gerätenummer", "cloud-init"]],
     ["E-5: AllowUsers nur als Option", ["Option, nicht verlangt: `AllowUsers <konto>`", "Der Installer prüft den Wert nicht"]],
     ["Konsole wirklich durchführen; erst nach H6 und Rotation", ["an der Konsole einmal tatsächlich als root angemeldet", "erst nach H6 und der Rotation aller drei Rollen"]],
