@@ -40,6 +40,21 @@ auf_erster_linie() { # commit (nach spiegel_holen)
   grep -qx -- "$1" "$ARBEIT/linie"
 }
 
+# M-1: nie rückwärts. C muss den laufenden Stand enthalten (echter Nachfahre). Ausnahme nur der Startvermerk ohne
+# Revision. Läuft sonst ein Stand ohne Commit (quittiertes Fremdbild, Rückweg auf den Start ohne Revision), gilt der
+# jüngste bekannte Commit des Verlaufs als Untergrenze. Unbekannter Commit oder nicht ermittelbar = nein.
+nachfahre() { # commit (nach spiegel_holen, verlauf_laden mit mindestens einer Zeile)
+  local art c i boden=""
+  read -r art _ c _ <<<"${VERLAUF_ZEILEN[-1]}"
+  [[ "$art" != start || "$c" != "$NULL40" ]] || return 0
+  for ((i = ${#VERLAUF_ZEILEN[@]} - 1; i >= 0; i--)); do
+    read -r _ _ c _ <<<"${VERLAUF_ZEILEN[i]}"
+    [[ "$c" == "$NULL40" ]] || { boden="$c"; break; }
+  done
+  [[ -n "$boden" && "$boden" != "$1" ]] || return 1
+  spiegel_git merge-base --is-ancestor "$boden" "$1" >>"$LAUFLOG" 2>&1
+}
+
 platz_ok() { # $1 Pfad: mindestens MIN_FREI_BYTES und MIN_FREI_PROZENT frei; nicht ermittelbar = nein
   local gesamt="" frei=""
   read -r gesamt frei < <(df -P -B1 -- "$1" 2>>"$LAUFLOG" | awk 'NR == 2 { print $2, $4 }')
@@ -298,6 +313,11 @@ ausfuehrer_ausliefern() { # commit bild erlaubt|gesperrt (alle geprüft)
   bild_passt "$B" "$C" "$Q" || ablehnen bild "bild=$B"
   vertraut_datei "$ZUSTAND/quellen/$Q.tar" && [[ "$(sha256sum -- "$ZUSTAND/quellen/$Q.tar" | cut -d' ' -f1)" == "$Q" ]] ||
     ablehnen quelle "bild=$B"
+  # Frisch geholt: Der Commit muss auch jetzt noch auf der Linie von main liegen (H-1) und nach vorn führen (M-1).
+  # Zurück geht es nur mit „rueckweg“ und dessen Sperren.
+  spiegel_holen || ablehnen quelle-holen "bild=$B"
+  auf_erster_linie "$C" || ablehnen nicht-auf-main "bild=$B"
+  nachfahre "$C" || ablehnen kein-nachfahre "bild=$B"
   kritisch_beginnen ausliefern 0 "$C" "$Q" "$B" || unsicher laufend
   # Die Freigabe gilt als verbraucht, bevor irgendetwas umgeschaltet wird (auch bei Fehlschlag).
   printf '%s\n' "$B" >>"$VERBRAUCHT" || antwort 8 FEHLER verbraucht "bild=$B"

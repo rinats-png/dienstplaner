@@ -23,7 +23,8 @@ const LINUX = process.platform === "linux" && !!SSH_KEYGEN && !!GIT;
 const UID = process.getuid?.() ?? 0;
 
 const NULL40 = "0".repeat(40), NULL64 = "0".repeat(64);
-const START_REV = "a".repeat(40);
+/* Revision des laufenden Stands vor dem Tor: der erste Commit des Test-Repositorys (je Test gesetzt). */
+let START_REV;
 const START_BILD = "sha256:" + "a1".repeat(32);
 
 let t, tor, zustand, stub, ursprung, schluesselVerz;
@@ -190,7 +191,7 @@ beforeEach(() => {
   mkdirSync(ursprung);
   execFileSync(GIT, ["init", "-q", "-b", "main", ursprung]);
   zaehler = 0;
-  commit({ "package.json": '{"dependencies":{"a":"^1.0.0"}}', "package-lock.json": LOCK(), "Dockerfile": "FROM boese\n", "src/app.js": "1\n" });
+  START_REV = commit({ "package.json": '{"dependencies":{"a":"^1.0.0"}}', "package-lock.json": LOCK(), "Dockerfile": "FROM boese\n", "src/app.js": "1\n" });
   schreibe(zugangAdmin(), `# Zugänge\n\n${schluessel.betreiber.pub} betreiber\n${torZeile("k1", "k1")}\n${torZeile("k2", "k2")}\n`, 0o600);
   schreibe(zugangRoot(), `${schluessel.betreiber.pub}\n`, 0o600);
   startvermerk();
@@ -520,7 +521,11 @@ describe.skipIf(!LINUX)("ausliefern: genau ein selbst gebautes, abgenommenes Paa
     const b = abgenommen(c);
     let [ac, ab] = ANGRIFFE[angriff][0](c, b);
     mutiere("lib/ausfuehrer.sh", alt, neu);
-    if (angriff === "anderer Commit zum Bild") mutiere("lib/ausfuehrer.sh", 'bild_passt "$B" "$C" "$Q" || ablehnen bild', ': || ablehnen bild');
+    if (angriff === "anderer Commit zum Bild") {
+      mutiere("lib/ausfuehrer.sh", 'bild_passt "$B" "$C" "$Q" || ablehnen bild', ': || ablehnen bild');
+      mutiere("lib/ausfuehrer.sh", 'auf_erster_linie "$C" || ablehnen nicht-auf-main "bild=$B"', ":");
+      mutiere("lib/ausfuehrer.sh", 'nachfahre "$C" || ablehnen kein-nachfahre', ': || ablehnen kein-nachfahre');
+    }
     expect(liefere(ac, ab).aus).toContain("OK ausgeliefert");
   });
   it("erneuter Lauf derselben Freigabe ⇒ abgelehnt, auch mit anderem Vermerk", () => {
@@ -545,6 +550,61 @@ describe.skipIf(!LINUX)("ausliefern: genau ein selbst gebautes, abgenommenes Paa
     const b = abgenommen(c);
     schreibe(path.join(tor, "schalter/vps-deploy.sh"), "#!/bin/bash\necho GEHEIMWERT; exit 1\n", 0o755);
     expect(liefere(c, b).aus + protokoll()).not.toContain("GEHEIMWERT");
+  });
+});
+
+describe.skipIf(!LINUX)("M-1: ausliefern führt nur nach vorn", () => {
+  /* Älterer Commit gebaut und abgenommen, aber nie ausgeliefert; danach wird ein neuerer ausgeliefert. */
+  const ueberholt = () => {
+    const c = commit();
+    const b = abgenommen(c);
+    ausgeliefert();
+    return { c, b };
+  };
+  it("älterer, nie ausgelieferter Commit ⇒ kein-nachfahre, nichts verbraucht", () => {
+    const { c, b } = ueberholt();
+    const vorher = schalterAufrufe();
+    expect(liefere(c, b).aus).toBe(`TOR ausliefern ABGELEHNT kein-nachfahre bild=${b}\n`);
+    expect(schalterAufrufe()).toBe(vorher);
+    expect(liesWenn(path.join(zustand, "verbraucht"))).not.toContain(b);
+  });
+  it("Mutant ohne Monotonie liefert den älteren Stand aus", () => {
+    const { c, b } = ueberholt();
+    mutiere("lib/ausfuehrer.sh", 'nachfahre "$C" || ablehnen kein-nachfahre', ': || ablehnen kein-nachfahre');
+    expect(liefere(c, b).aus).toContain("OK ausgeliefert");
+  });
+  it("der laufende Commit selbst ist kein Nachfolger", () => {
+    const b = abgenommen(START_REV);
+    expect(liefere(START_REV, b).aus).toContain("ABGELEHNT kein-nachfahre");
+  });
+  it("Startvermerk ohne Revision lässt den ersten Stand zu; unbekannte Revision nie", () => {
+    const c = commit();
+    const b = abgenommen(c);
+    startvermerk("e".repeat(40));
+    expect(liefere(c, b).aus).toContain("ABGELEHNT kein-nachfahre");
+    startvermerk(NULL40);
+    expect(liefere(c, b).aus).toContain("OK ausgeliefert");
+  });
+  it("quittiertes Fremdbild: Untergrenze bleibt der jüngste bekannte Commit", () => {
+    const alt = commit();
+    const altBild = abgenommen(alt);
+    ausgeliefert();
+    const fremd = "f".repeat(64);
+    schreibe(path.join(stub, "bilder", fremd), `sha256:${fremd}\n`);
+    schreibe(path.join(stub, "laeuft"), "sha256:" + fremd);
+    expect(lauf("quittieren").aus).toContain("OK quittiert");
+    expect(liefere(alt, altBild).aus).toContain("ABGELEHNT kein-nachfahre");
+    ausgeliefert();
+  });
+  it("nach der Abnahme von main entfernter Commit wird nicht ausgeliefert", () => {
+    const basis = commit();
+    const c = commit();
+    const b = abgenommen(c);
+    git("reset", "-q", "--hard", basis);
+    expect(liefere(c, b).aus).toBe(`TOR ausliefern ABGELEHNT nicht-auf-main bild=${b}\n`);
+    konfig({ QUELLE_URL: `file://${t}/fehlt` });
+    expect(liefere(c, b).aus).toContain("ABGELEHNT quelle-holen");
+    nichtGeschaltet();
   });
 });
 
@@ -592,8 +652,8 @@ describe.skipIf(!LINUX)("M3: Rückweg-Vermerk und Startvermerk", () => {
     ausgeliefert();
     expect(lauf("rueckweg").aus).toBe(`TOR rueckweg OK zurueck commit=${NULL40} bild=${START_BILD}\n`);
   });
-  it.each([START_REV, NULL40])("Startstand (%s) ist nur einmal Ziel", (rev) => {
-    startvermerk(rev);
+  it.each(["mit Revision", "ohne Revision"])("Startstand (%s) ist nur einmal Ziel", (art) => {
+    startvermerk(art === "ohne Revision" ? NULL40 : START_REV);
     ausgeliefert();
     expect(lauf("rueckweg").aus).toContain("OK zurueck");
     ausgeliefert();
