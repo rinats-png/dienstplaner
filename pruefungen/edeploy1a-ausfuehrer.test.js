@@ -135,6 +135,7 @@ function lauf(...args) {
   return { code: r.status, aus: r.stdout + r.stderr };
 }
 const status = () => lauf("status").aus;
+const konfigSumme = () => execFileSync("bash", [path.join(tor, "lib/baum-hash.sh"), "--konfig", tor], { encoding: "utf8" }).trim();
 
 function abgenommen(c) {
   expect(lauf("kandidat", c).aus).toContain("TOR kandidat OK gebaut");
@@ -212,7 +213,7 @@ describe.skipIf(!LINUX)("Vertrauensmodell: Code gehört root, ausgeführt wird a
     const r = lauf("status");
     expect(r.code, r.aus).toBe(0);
     const baum = execFileSync("bash", [path.join(tor, "lib/baum-hash.sh"), tor], { encoding: "utf8" }).trim();
-    expect(r.aus).toBe(`TOR status OK status kandidat=keiner kandidat-status=- aktiv=${START_REV} rueckweg=gesperrt sperren=0 unterbrochen=nein zugang=ok tor-baum=${baum}\n`);
+    expect(r.aus).toBe(`TOR status OK status kandidat=keiner kandidat-status=- aktiv=${START_REV} rueckweg=gesperrt sperren=0 unterbrochen=nein zugang=ok tor-baum=${baum} konfig=${konfigSumme()}\n`);
   });
   it("Baum-Hash: ändert sich mit jeder Code-Datei, nicht mit den Dateien des Servers", () => {
     const baum = () => /tor-baum=([0-9a-f]{64})/.exec(status())[1];
@@ -222,6 +223,21 @@ describe.skipIf(!LINUX)("Vertrauensmodell: Code gehört root, ausgeführt wird a
     expect(baum()).toBe(vorher);
     mutiere("compose.yml", "restart: unless-stopped", "restart: always");
     expect(baum()).not.toBe(vorher);
+  });
+  it("N-1: konfig= ändert sich mit Konfiguration, Sperren und Betreiberliste, nicht mit dem Code", () => {
+    const konfigAusStatus = () => /konfig=([0-9a-f]{64})/.exec(status())[1];
+    const gesehen = [konfigAusStatus()];
+    konfig({ KONTAKT_MAIL: "anders@example.test" });
+    gesehen.push(konfigAusStatus());
+    schreibe(path.join(tor, "sperrliste"), `commit ${"b".repeat(40)}\n`);
+    gesehen.push(konfigAusStatus());
+    schreibe(path.join(tor, "betreiber-schluessel"), `${schluessel.betreiber.fp}\n${schluessel.fremd.fp}\n`);
+    gesehen.push(konfigAusStatus());
+    rmSync(path.join(tor, "betreiber-schluessel"));
+    gesehen.push(konfigAusStatus());
+    expect(new Set(gesehen).size).toBe(gesehen.length);
+    mutiere("compose.yml", "restart: unless-stopped", "restart: always");
+    expect(konfigAusStatus()).toBe(gesehen.at(-1));
   });
   it("Code, der nicht root (CODE_UID) gehört, wird abgewiesen", () => {
     mutiere("tor.sh", `CODE_UID=${UID}\n`, "CODE_UID=0\n");

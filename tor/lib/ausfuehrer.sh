@@ -251,7 +251,7 @@ startbild_passt() { # bild commit (Nullen = Bild ohne Revision)
 }
 
 ausfuehrer_status() {
-  local k=keiner ks=- a=keiner u=nein zg=ok rw=- b baum
+  local k=keiner ks=- a=keiner u=nein zg=ok rw=- b baum konfig
   verlauf_laden || unsicher verlauf
   if [[ -e "$AKTUELL" ]]; then
     vertraut_datei "$AKTUELL" && k="$(cat -- "$AKTUELL")" && kandidat_lesen "$k" || unsicher kandidat
@@ -264,8 +264,9 @@ ausfuehrer_status() {
   [[ ! -e "$LAUFEND" && ! -L "$LAUFEND" ]] || u=ja
   zugang_pruefen || zg=abweichung
   baum="$(/usr/bin/env -i /bin/bash -p "$WURZEL/lib/baum-hash.sh" "$WURZEL" 2>>"$LAUFLOG")" && [[ "$baum" =~ ^[0-9a-f]{64}$ ]] || unsicher tor-baum
+  konfig="$(/usr/bin/env -i /bin/bash -p "$WURZEL/lib/baum-hash.sh" --konfig "$WURZEL" 2>>"$LAUFLOG")" && [[ "$konfig" =~ ^[0-9a-f]{64}$ ]] || unsicher tor-konfig
   antwort 0 OK status "kandidat=$k" "kandidat-status=$ks" "aktiv=$a" "rueckweg=$rw" "sperren=${#SPERREN[@]}" \
-    "unterbrochen=$u" "zugang=$zg" "tor-baum=$baum"
+    "unterbrochen=$u" "zugang=$zg" "tor-baum=$baum" "konfig=$konfig"
 }
 
 ausfuehrer_kandidat() { # commit (geprüft)
