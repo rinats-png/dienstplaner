@@ -1,7 +1,6 @@
 # CENTRIC – Projektinformationen
 
-Dienstplanungs-SaaS (Schichtplanung, Personaleinsatz, Abwesenheiten, Arbeitszeitprüfung nach ArbZG, Branchenmodule). Diese Datei enthält nur sachliche
-Projektinformationen. Aufträge kommen im Gespräch; der laufende Betreiberauftrag liegt in `docs/CENTRIC-AUFTRAG.md`, der Arbeitsstand in `docs/CENTRIC-STAND.md`.
+Dienstplanungs-SaaS (Schichtplanung, Personaleinsatz, Abwesenheiten, Arbeitszeitprüfung nach ArbZG, Branchenmodule). Diese Datei enthält Projektinformationen und die verbindlichen Arbeits-, Berichts-, Ressourcen- und Wiederanlaufregeln des Betreibers. Laufender Auftrag: `docs/CENTRIC-AUFTRAG.md`; aktueller Stand: `docs/CENTRIC-STAND.md` („Wiederanlaufstand“); Prioritäten: neueste `docs/acc45/ENTSCHEIDUNG-BETREIBER-*.md`.
 
 ## Architektur
 - **Frontend:** React 18 + Vite (`src/`, Einstieg `src/main.jsx`, App `src/App.jsx`). Navigation in `src/app/navigation.js`. Design-Tokens in `src/v4/`.
@@ -23,6 +22,7 @@ Projektinformationen. Aufträge kommen im Gespräch; der laufende Betreiberauftr
 - Server lokal: `node server.mjs` (Umgebungsvariablen siehe `.env.example` und `docs/BETRIEBSHANDBUCH.md`).
 - Bild bauen: `docker build --build-arg VITE_ANWENDUNG_URL=… --build-arg VITE_KONTAKT_MAIL=… -t centric-dp:<tag> .`
 - Node 22 ist die Laufzeit des Bildes; lokal getestet auch mit Node 24.
+- Entwicklung und Koordination: Lenovo mit WSL2 (Hauptverzeichnis, Worktrees unter `.claude/worktrees/` und daneben). Docker ist dort für den Entwicklungsbenutzer nicht verfügbar; Produktions-Images werden auf dem VPS gebaut.
 
 ## Technische Besonderheiten
 - Feature-Schalter sind Umgebungsvariablen und gelten nur bei genau `true`. Ausnahmen mit anderer Werteform (z. B. `CENTRIC_HILFE_ASSISTENT` = `aus|suche|an`,

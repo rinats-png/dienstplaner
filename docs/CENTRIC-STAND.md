@@ -18,8 +18,7 @@ Koordinator: lokale Claude-Code-Sitzung auf dem Lenovo (`DESKTOP-TO0I59E`)
 - **Parallelität:** dynamisch, keine feste Zahl (`CLAUDE.md`).
 - **Nächste Schritte:** Prioritäten in `docs/acc45/ENTSCHEIDUNG-BETREIBER-2026-12-08.md`; zusätzlich RECHT-1 (läuft). Sammelintegration nach den zeitkritischen Messungen.
 - **Betreiber offen:** Scan-Ausnahme `e038fa9b`; W226/E-DEPLOY-1; W240-1..4; E-8; Werkzeugliste zum Abschalten (folgt).
-- **Entscheidungen:** `docs/acc45/ENTSCHEIDUNG-BETREIBER-2026-12-07.md` und frühere; Auslieferung nur mit Freigabe je Image.
-- **Kontingent:** Abo erschöpft, Zusatzguthaben (von hier nicht messbar), API-Modus `abo`; Reset 08.12. 13:00.
+- **Entscheidungen:** neueste `docs/acc45/ENTSCHEIDUNG-BETREIBER-2026-12-08.md` (ältere ergänzend); Auslieferung nur mit Freigabe je Image.
 
 **8. Prozessregeln (dauerhaft verbindlich, Betreiber 06.12.)**
 - Je Lauf höchstens **ein** Überwachungsmechanismus, bevorzugt `run_in_background` (die Abschlussmeldung kommt von selbst). Keine unbegrenzten Wartschleifen, keine Doppelwächter, keine Statusabfragen im Takt.
@@ -31,7 +30,7 @@ Koordinator: lokale Claude-Code-Sitzung auf dem Lenovo (`DESKTOP-TO0I59E`)
 **9. Berichte:** Maßgeblich ist `CLAUDE.md` „Berichtsstrategie“ (07.12.2026): täglich 07:00, 13:00, 19:00 (Europe/Berlin), erstmals 08.12. 07:00; keine Berichtspause mehr. Erinnerungen leben nur in der Sitzung: nach Neustart `CronList`, Fehlende anlegen, nie doppelt, ausgefallene Berichte nachholen.
 
 
-## Historie des Wiederanlaufstands (bis 06.12.2026, überholt, nur zur Nachvollziehbarkeit)
+## Historie des Wiederanlaufstands (bis 07.12.2026, überholt, nur zur Nachvollziehbarkeit)
 
 ### Kurzstände und Abschnitte vom 07.12.2026 (überholt)
 **07.12. 12:50 MEZ — früherer Kurzstand (überholt).**
@@ -223,7 +222,7 @@ Alle anderen Worktrees unter `.claude/worktrees/` sind abgeschlossene Altaufträ
 1. 11:00-Bericht mit allen offenen Fragen, F5/F8 kompakt und F28-Basisfreigabe als Frage.
 
 ## Versionen
-**Aktuell:** App `centric-dp:5b70b60a`, Rückweg `centric-dp:df2b4101` (siehe Wiederanlaufstand). Die folgende Liste ist **Historie** (Stand bis 04.12.).
+**Aktuell:** siehe Wiederanlaufstand (oben). Die folgende Liste ist **Historie** (Stand bis 04.12.).
 
 - Entwicklung: `acc45/steuerung-archiv` lokal integriert (Push nach grünem Volllauf): W12-Rotfix 28f08abe (B-5), W4 fb9ff448 + S-7 8c1d9652, W3 a8090e44, W8 00fc15f8 (Rechtsprüfungsbündel) + 9d90c6fb (A-4-Routen), W6b 679f8410 (Intelligence Stufe 2), W11 28f2ef38 (E7-1, Schalter aus), W5 804d62d0 (S-1/S-2/S-6). Offen vor Integration: W9 w9/lohn (M-15, L-37), W7 w7/module (M-16, L-38), W12 dbb93097 (M-1, App-Rechner-Zusagen), W3 Pins (inventur-konsole, schutzkonflikte, oberflaeche-selbstservice).
 - App live: `centric-dp:5a1dca7b` (acc45 5a1dca7b), healthy seit 2026-12-04 09:23 MEZ (Koordinator; Volllauf 763/763 auf 45ced93a, danach nur Doku; Probestart auf Datenkopie /gesund 200; Sicherung vor/nach ok; Rückweg `.vor-20261204T082246Z`, ALT 73cb0ceb). Neu: Paketbeschreibungen nach Umfang (W44, Nr. 13; Geofence entfernt), E-8-Skripte/Doku (W45). Bewusst ohne S7/E7-W/P18-Stand (noch nicht volllaufgeprüft). Live (lesend): /gesund 200, Start 200, Website 200, Log ohne Fehler; zugaenge-kontrolle: Verwalter aktiv 1 (Faktor 0), Betreibercodes aktiv 1 (Faktor 1), Ursprungsschlüssel GESETZT – Ausgangslage für E-8.
@@ -271,6 +270,7 @@ Produktionsänderungen: nur der Koordinator.
 `docs/CENTRIC-FUNKTIONEN.md` (122 Zeilen; Stand vor Live-Prüfung: alle „ungeprüft“).
 
 ## Blocker
+**Historie** (Stand 04.12.), nicht maßgeblich; offene Punkte stehen im Wiederanlaufstand.
 - Paketbeschreibungen (`server/lib/paketliste.mjs`) nennen weniger Module als nutzbar: Betreiberentscheidung offen.
 - Betreiber-Zugangsdaten (E-8): aktiv „CENTRIC Hauptverwalter 2“ (2026-09-14), kein zweiter Faktor; vorübergehender Ursprungsschlüssel in der .env. **Bereit für den Betreiber:** `~/zugaenge-erneuern.py` (sha256 7d63626f…) und `~/zugaenge-kontrolle.mjs` (aef7f09e…) liegen seit 04.12. 07:41 UTC auf dem VPS (`~/E8-SHA256SUMS`, `~/E8-HERKUNFT`); alte Fassung und `verwalter-erneuern.py` in `~/e8-beiseite-20261204T074124Z/` (nicht gelöscht). Ablauf `docs/acc45/E8-ZUGANGSERNEUERUNG-ABLAUF.md`; danach entfernt der Koordinator `CENTRIC_ADMIN`.
 - Hilfe-Assistent „an“: kein Antwortdienst/Anbieter (Entscheidung E-25/E-26).
