@@ -8,12 +8,13 @@
    ========================================================================== */
 import { ABW_WEITERE, entgeltStatus } from "./abwesenheitsarten.mjs";
 import { imDienst, imDienstZeitraum, einheitAm, planDienst, nachtschwelle, nachweisStand as fpNachweisStand, qualGueltig as fpQualGueltig } from "../fachpruefung.mjs";
-import { postenBesatzung as postenBesatzungRechnen, mindestFuer, mindestTagOffen, eingefrorenerMonat, abschlussLuecke, freezeStatus, sollMonat, nachtAnteilAm, eingefrorenerTag, eingefrorenerDienst } from "../isteinfrieren.mjs";
+import { postenBesatzung as postenBesatzungRechnen, mindestFuer, mindestTagOffen, eingefrorenerMonat, abschlussLuecke, freezeStatus, sollMonat, sollZeitraum, nachtAnteilAm, eingefrorenerTag, eingefrorenerDienst } from "../isteinfrieren.mjs";
 import { istEntwurfstag } from "../planfreigabe.mjs";
 import { dim_, pad, addDays, istNachtdienst } from "../regelwerk.mjs";
 import { istVerfuegbar, zeitraumMonat, IST_NICHT_VERFUEGBAR, zeitraumBisMonat, istZeitFuer, ungeplanterDienst } from "../istdaten.mjs";
 import { gewertet } from "../lohnrechnung.mjs";
 import { heute } from "./zeit.mjs";
+import { kontoAb, kontobeginn, monatsende } from "../stundenkonto-beginn.mjs";
 
 export const ABW = [
   { id: "urlaub", label: "Urlaub", kurz: "U", farbe: "#2E6B4F", urlaub: true, bezahlt: true, rang: 3 },
@@ -208,9 +209,45 @@ export function nachtTageImJahr(m, p, jahr) {
     return n;
   });
 }
-export function stundenkonto(m, p, ym) {
+/**
+ * Ist (gesamt) der Tage von–bis eines Monats (Teilmonat des Kontos: ab dem Kontobeginn, bis heute) — dieselben Regeln
+ * wie istStunden (bezahlte Abwesenheit mit Plan: Wochenstunden / 5; Dienst: gewertete Ist-Dauer). null: nicht verfügbar.
+ */
+export function istZeitraum(m, p, von, bis) {
+  const ym = von.slice(0, 7);
+  if (!istVerfuegbar(m, p, zeitraumMonat(ym)) || abschlussLuecke(m, p, ym)) return null;
+  return memo(m, `istz|${p.id}|${von}|${bis}`, () => {
+    let g = 0;
+    for (let d = von; d <= bis; d = addDays(d, 1)) {
+      const t = istTag(m, p, d);
+      if (t.abwesenheit) { if (entgeltStatus(abwArt(t.abwesenheit.art)) === "bezahlt" && t.plan) g += t.wochenstunden / 5; continue; }
+      if (t.da) g += gewertet(t.da, t.idn.std);
+    }
+    return Math.round(g * 100) / 100;
+  });
+}
+/**
+ * STUNDENKONTO (ANW-T01-1, server/lib/stundenkonto-beginn.mjs)
+ *
+ * Übertrag + Σ (Ist − Soll) ab dem 1. Januar bzw. ab dem Kontobeginn des Betriebs, wenn er später liegt.
+ *   stundenkonto  der Stand: Soll und Ist nur bis heute (Anzeige, Hinweise, Lohnvorschau offener Monate).
+ *                 Vor dem Kontobeginn (auch: Monat ganz nach heute im nächsten Jahr) null — es gibt dort kein Konto.
+ *   kontoPrognose bis zum Monatsende, mit dem Plan der restlichen Tage (Ausgleich, Reihung, Planer).
+ * Ein abgeschlossener Monat liefert in beiden das Konto, wie der Abschluss es rechnete (unverändert).
+ */
+export function stundenkonto(m, p, ym) { return kontoRechnen(m, p, ym, heute()); }
+export function kontoPrognose(m, p, ym) { return kontoRechnen(m, p, ym, null); }
+/** Ab wann und bis wann stundenkonto(m, p, ym) rechnet — für die Anzeige („Stand …, gerechnet ab …“). */
+export function kontoZeitraum(m, p, ym, stichtag = heute()) {
+  const ab = kontoAb(m, ym.slice(0, 4)), ende = monatsende(ym);
+  const bis = stichtag && stichtag < ende ? stichtag : ende;
+  const eintritt = typeof p?.eintritt === "string" && p.eintritt > ab ? p.eintritt.slice(0, 10) : null;
+  return { ab, bis, kontobeginn: kontobeginn(m), eintritt, begonnen: ab <= bis, abgeschlossen: !!freezeStatus(m, ym),
+    uebertrag: Number.isFinite(Number(p?.stundenuebertrag)) ? Number(p.stundenuebertrag) : 0 };
+}
+function kontoRechnen(m, p, ym, stichtag) {
   if (!istVerfuegbar(m, p, zeitraumBisMonat(ym))) return null;
-  return memo(m, `kto|${p.id}|${ym}`, () => {
+  return memo(m, `kto|${p.id}|${ym}|${stichtag || ""}`, () => {
     /* Abgeschlossener Monat (WP-16, Nachtrag dritter Review H-1): das Konto zum Monatsende, wie der Abschluss es
        rechnete — mit dem Übertrag und den Vormonaten von damals. Ein später geänderter Übertrag oder ein geänderter
        offener Vormonat ändert es nicht (Lohnart Mehrarbeit). Unbrauchbarer Freeze: nicht verfügbar. */
@@ -220,18 +257,35 @@ export function stundenkonto(m, p, ym) {
       const fm = eingefrorenerMonat(m, p, ym);
       if (st.reproduzierbar && fm) return Number.isFinite(fm.k) ? fm.k : null;
     }
-    const j = Number(ym.slice(0, 4)), bis = Number(ym.slice(5, 7)); let d = p.stundenuebertrag || 0;
-    for (let x = 1; x <= bis; x++) {
-      const k = `${j}-${pad(x)}`; const ist = istStunden(m, p, k).gesamt;
-      /* Ein abgeschlossener Monat ohne Freeze (N3): Konto unbekannt, nicht geschätzt. */
-      if (ist === null || ist === undefined) return null;
-      const soll = sollStunden(m, p, k);
+    const ab = kontoAb(m, ym.slice(0, 4)), ende = monatsende(ym);
+    const bis = stichtag && stichtag < ende ? stichtag : ende;
+    if (ab > bis) return null;
+    let d = p.stundenuebertrag || 0;
+    for (let k = ab.slice(0, 7); k <= bis.slice(0, 7); k = naechsterMonat(k)) {
+      const von = k === ab.slice(0, 7) ? ab : `${k}-01`, b = k === bis.slice(0, 7) ? bis : monatsende(k);
+      let ist, soll;
+      if (von === `${k}-01` && b === monatsende(k)) {
+        ist = istStunden(m, p, k).gesamt;
+        /* Ein abgeschlossener Monat ohne Freeze (N3): Konto unbekannt, nicht geschätzt. */
+        if (ist === null || ist === undefined) return null;
+        soll = sollStunden(m, p, k);
+      } else if (freezeStatus(m, k)) {
+        /* Teilmonat in einem abgeschlossenen Monat: nur der Anteil ab dem Kontobeginn, wie der Abschluss ihn festhielt. */
+        const fm = eingefrorenerMonat(m, p, k);
+        if (!(b === monatsende(k) && fm && fm.ka && fm.ka.ab === von && Number.isFinite(fm.ka.ig) && Number.isFinite(fm.ka.s))) return null;
+        ist = fm.ka.ig; soll = fm.ka.s;
+      } else {
+        ist = istZeitraum(m, p, von, b);
+        if (ist === null) return null;
+        soll = sollZeitraum(m, p, von, b);
+      }
       if (soll === null || soll === undefined) return null;
       d += ist - soll;
     }
     return Math.round(d * 10) / 10;
   });
 }
+const naechsterMonat = (k) => { const [j, mo] = k.split("-").map(Number); return mo === 12 ? `${j + 1}-01` : `${j}-${pad(mo + 1)}`; };
 /* ------------------------------ Ist-Erfassung ---------------------------- */
 /** Tatsächliche Dauer eines Dienstes: erfasste Zeit schlägt die geplante. */
 /* Diese Stelle ist der Engpass für alle geleisteten Stunden — Stundenkonto,

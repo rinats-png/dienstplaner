@@ -143,6 +143,9 @@ export function baueLeerenBetrieb({ name, branche, email, land, raum, laeuftAb, 
       /* Planfreigabe (WP-23): Beschäftigte sehen Entwürfe nicht. Neue Betriebe starten mit
          der Pflicht; bestehende ohne Freigabe behalten das alte Verhalten (planfreigabe.mjs). */
       planFreigabePflicht: true,
+      /* ANW-T01-1: Das Stundenkonto beginnt mit dem Betrieb — kein Soll für die Zeit davor (stundenkonto-beginn.mjs).
+         Verschieben kann es die Leitung (rechte.mjs kontobeginnZusammen). */
+      kontobeginn: betriebstag(jetzt),
       wochenstunden: 40,
       /* Dieselbe Größe unter zwei Namen: Die Oberfläche liest fast überall
          sollWochenstunden, angelegt wurde nur wochenstunden. Folge: Das Feld

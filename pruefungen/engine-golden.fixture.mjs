@@ -33,7 +33,9 @@ export function messen(F, m) {
   const pt = m.personen.map((p) => tage.map((d) => F.personTag(m, p, d)));
   const soll = m.personen.map((p) => F.sollStunden(m, p, MONAT));
   const ist = m.personen.map((p) => F.istStunden(m, p, MONAT));
-  const konto = m.personen.map((p) => F.stundenkonto(m, p, MONAT));
+  /* ANW-T01-1: Die Golden-Datei pinnt die Monatsend-Rechnung (heute kontoPrognose). stundenkonto rechnet seither nur bis
+     heute (der festen Uhr, 06.11.) und hat eigene Prüfungen (anw-t01-1-stundenkonto.test.js). Ohne Kontobeginn gleich. */
+  const konto = m.personen.map((p) => (F.kontoPrognose || F.stundenkonto)(m, p, MONAT));
   const nacht = m.personen.slice(0, 12).map((p) => F.nachtTageImJahr(m, p, 2026));
   const fk = tage.slice(0, 10).map((d) => m.dienstarten.map((da) => F.fachkraftLage(m, d, da.id)));
   return {

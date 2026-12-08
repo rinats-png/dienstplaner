@@ -1,0 +1,198 @@
+/* ==========================================================================
+   Anwenderabnahme ANW-T01-1: Das Stundenkonto zeigte erfundene Minusstunden.
+   - kein Kontobeginn (Einführung im Dezember: Soll ab Januar ohne Ist),
+   - künftige Tage des laufenden Monats als Soll ohne Ist (für Beschäftigte ohne Entwurfstage erst recht).
+   Seither: stundenkonto rechnet ab dem Kontobeginn (einstellungen.kontobeginn, sonst 1. Januar) bis heute;
+   kontoPrognose (Planung) bis zum Monatsende. Abgeschlossene Monate bleiben unverändert; der Abschluss hält den
+   Teilmonat ab dem Kontobeginn fest (ka) und markiert Monate davor (vk, kein Konto, kein Prüffall).
+   Schreibweg: nur org.edit, nach dem letzten abgeschlossenen Monat, Wann/Wer vom Server.
+   Uhr: mitTagesdatum (fest), keine echte Zeit.
+   ========================================================================== */
+import { describe, it, expect } from "vitest";
+import { stundenkonto, kontoPrognose, kontoZeitraum, sollStunden } from "../server/lib/engine/plan.mjs";
+import { mitTagesdatum } from "../server/lib/engine/zeit.mjs";
+import { istEinfrieren, sollZeitraum, datevHinweise } from "../server/lib/isteinfrieren.mjs";
+import { kontobeginnZusammen, zusammenfuehren } from "../server/lib/rechte.mjs";
+import { kontoAb, istKalendertag } from "../server/lib/stundenkonto-beginn.mjs";
+import { baueLeerenBetrieb } from "../server/lib/leerbetrieb.mjs";
+import { kontoStandText, kontoVerlaufImJahr } from "../src/lib/kontostand.js";
+
+const HEUTE = "2026-12-08";   // Dienstag
+const person = (id, extra = {}) => ({ id, vorname: "V", nachname: `N-${id}`, rolle: "mitarbeiter", bereich: "e1", status: "aktiv",
+  eintritt: "2020-01-01", austritt: null, wochenstunden: 40, stundenuebertrag: 0, qualifikationen: [],
+  zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }], ...extra });
+const betrieb = (einst = {}, abweichungen = {}, personen = [person("a1")]) => ({ id: "m1", name: "Haus", branche: "pflege",
+  bundesland: "BE", status: "aktiv", einheiten: [{ id: "e1", name: "WB 1", versatzTage: 0 }],
+  dienstarten: [{ id: "F", name: "Früh", start: "06:00", ende: "14:00", pause: 30 }],
+  zyklus: ["-"], anker: "2026-01-05", zyklusLaenge: 1, gruppen: [], einstellungen: { ruhezeit: 11, maxFolge: 6, ...einst },
+  personen, abweichungen, erfassung: {}, einstempeln: {}, wuensche: [], anfragen: [], nachrichten: [], abwesenheiten: [],
+  freigaben: {}, bestaetigungen: [], protokoll: [] });
+const am = (f) => mitTagesdatum(HEUTE, f);
+const r1 = (x) => Math.round(x * 10) / 10;
+const plan = (tage) => Object.fromEntries(tage.map((d) => [`a1|${d}`, "F"]));
+
+describe("ANW-T01-1 Stand bis heute, ab Kontobeginn", () => {
+  it("ohne Kontobeginn: ab 1. Januar, aber nur bis heute — künftige Tage zählen nicht als Soll", () => am(() => {
+    const m = betrieb();
+    const p = m.personen[0];
+    let soll = 0;
+    for (let i = 1; i <= 11; i++) soll += sollStunden(m, p, `2026-${String(i).padStart(2, "0")}`);
+    soll += sollZeitraum(m, p, "2026-12-01", HEUTE);
+    expect(stundenkonto(m, p, "2026-12")).toBe(r1(-soll));
+    /* Die Prognose rechnet den ganzen Dezember (so rechnete die Anzeige bisher). */
+    expect(kontoPrognose(m, p, "2026-12")).toBe(r1(-(soll - sollZeitraum(m, p, "2026-12-01", HEUTE) + sollStunden(m, p, "2026-12"))));
+    expect(kontoZeitraum(m, p, "2026-12")).toMatchObject({ ab: "2026-01-01", bis: HEUTE, kontobeginn: null, begonnen: true });
+    expect(kontoStandText(m, p, "2026-12")).toBe("Stand 08.12.2026 · gerechnet ab 01.01.2026 (Jahresbeginn, kein Kontobeginn festgelegt)");
+  }));
+
+  it("Kontobeginn 07.12. (Einführung): zwei Dienste à 7,5 h gegen zwei Tage Soll — −1,0 h statt über −1800 h", () => am(() => {
+    const m = betrieb({ kontobeginn: "2026-12-07" }, plan(["2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10"]));
+    const p = m.personen[0];
+    expect(stundenkonto(m, p, "2026-12")).toBe(-1);
+    /* Vor dem Kontobeginn gibt es kein Konto. */
+    expect(stundenkonto(m, p, "2026-11")).toBe(null);
+    expect(kontoZeitraum(m, p, "2026-11").begonnen).toBe(false);
+    /* Prognose zum Monatsende: vier Dienste gegen das Soll ab dem Kontobeginn. */
+    expect(kontoPrognose(m, p, "2026-12")).toBe(r1(30 - sollZeitraum(m, p, "2026-12-07", "2026-12-31")));
+    expect(kontoStandText(m, p, "2026-12")).toBe("Stand 08.12.2026 · gerechnet ab 07.12.2026 (Kontobeginn)");
+    expect(kontoStandText(m, p, "2026-11")).toBe("Das Stundenkonto beginnt am 07.12.2026");
+  }));
+
+  it("künftige (auch nicht freigegebene, der Person verborgene) Dienste ändern den Stand nicht", () => am(() => {
+    const a = betrieb({ kontobeginn: "2026-12-01" }, plan(["2026-12-01", "2026-12-02"]));
+    const b = betrieb({ kontobeginn: "2026-12-01" }, plan(["2026-12-01", "2026-12-02", "2026-12-14", "2026-12-15", "2026-12-16"]));
+    expect(stundenkonto(a, a.personen[0], "2026-12")).toBe(stundenkonto(b, b.personen[0], "2026-12"));
+    expect(kontoPrognose(b, b.personen[0], "2026-12")).not.toBe(kontoPrognose(a, a.personen[0], "2026-12"));
+  }));
+
+  it("Eintritt nach dem Kontobeginn: Soll erst ab Eintritt, die Anzeige nennt den Eintritt", () => am(() => {
+    const m = betrieb({ kontobeginn: "2026-12-01" }, plan(["2026-12-08"]),
+      [person("a1", { eintritt: "2026-12-08", zugehoerigkeit: [{ ab: "2026-12-08", einheitId: "e1" }] })]);
+    const p = m.personen[0];
+    expect(stundenkonto(m, p, "2026-12")).toBe(-0.5);
+    expect(kontoStandText(m, p, "2026-12")).toBe("Stand 08.12.2026 · gerechnet ab 08.12.2026 (Eintritt)");
+  }));
+
+  it("Kontobeginn in einem späteren Jahr: im Jahr davor kein Konto; im Jahr danach wie bisher ab 1. Januar", () => {
+    const m = betrieb({ kontobeginn: "2027-02-01" });
+    expect(kontoAb(m, 2026)).toBe("2027-02-01");
+    expect(kontoAb(m, 2027)).toBe("2027-02-01");
+    expect(kontoAb(m, 2028)).toBe("2028-01-01");
+    expect(am(() => stundenkonto(m, m.personen[0], "2026-12"))).toBe(null);
+    expect(kontoAb(betrieb({ kontobeginn: "2026-02-31" }), 2026)).toBe("2026-01-01");   // kein Kalendertag: wie ohne
+  });
+
+  it("Verlauf für Linie und Trend: nur Monate mit Konto im Jahr des letzten", () => {
+    expect(kontoVerlaufImJahr([{ ym: "2026-11", kto: null }, { ym: "2026-12", kto: -1 }, { ym: "2027-01", kto: 2 }, { ym: "2027-02", kto: 3 }]))
+      .toEqual([{ ym: "2027-01", kto: 2 }, { ym: "2027-02", kto: 3 }]);
+  });
+});
+
+describe("ANW-T01-1 Monatsabschluss: Teilmonat ab Kontobeginn, Monate davor ohne Konto", () => {
+  const zu = (m, ...monate) => {
+    let x = m;
+    for (const mon of monate)
+      x = { ...x, monatsabschluss: { ...(x.monatsabschluss || {}), [mon]: { abgeschlossen: true } },
+        istEingefroren: { ...(x.istEingefroren || {}), ...istEinfrieren(x, mon) } };
+    return x;
+  };
+
+  it("ohne Kontobeginn: Konto zum Abschluss wie bisher (Übertrag + Σ Ist − Soll ab Januar), kein ka/vk", () => {
+    const m = betrieb({}, plan(["2026-10-01", "2026-10-02"]));
+    const p = m.personen[0];
+    const okt = zu(m, "2026-10");
+    const e = okt.istEingefroren["a1|2026-10"];
+    let soll = 0; for (let i = 1; i <= 10; i++) soll += sollStunden(m, p, `2026-${String(i).padStart(2, "0")}`);
+    expect(e.k).toBe(r1(15 - soll));
+    expect(e.ka).toBeUndefined();
+    expect(e.vk).toBeUndefined();
+  });
+
+  it("Kontobeginn 15.10.: September ohne Konto (vk, kein Prüffall), Oktober nur ab dem 15. (ka), November baut darauf auf", () => {
+    const m = betrieb({ kontobeginn: "2026-10-15" }, plan(["2026-09-01", "2026-10-01", "2026-10-15", "2026-10-16", "2026-11-02"]));
+    const p = m.personen[0];
+    const x = zu(m, "2026-09", "2026-10");
+    const sep = x.istEingefroren["a1|2026-09"], okt = x.istEingefroren["a1|2026-10"];
+    expect(sep.k).toBe(null);
+    expect(sep.vk).toBe("2026-10-15");
+    expect(datevHinweise(x, "2026-09").kontoFehlt).toEqual([]);
+    const sollTeil = sollZeitraum(m, p, "2026-10-15", "2026-10-31");
+    expect(okt.ka).toEqual({ ab: "2026-10-15", ig: 15, s: sollTeil });
+    expect(okt.k).toBe(r1(15 - sollTeil));
+    /* Anzeige: abgeschlossene Monate unverändert aus dem Freeze; November = Oktober-Teil + November bis heute. */
+    mitTagesdatum("2026-11-03", () => {
+      expect(stundenkonto(x, p, "2026-10")).toBe(okt.k);
+      expect(stundenkonto(x, p, "2026-09")).toBe(null);
+      expect(stundenkonto(x, p, "2026-11")).toBe(r1(15 - sollTeil + 7.5 - sollZeitraum(m, p, "2026-11-01", "2026-11-03")));
+    });
+    /* Der spätere Abschluss des Novembers rechnet mit dem festgehaltenen Oktober-Teil. */
+    const nov = zu(x, "2026-11").istEingefroren["a1|2026-11"];
+    expect(nov.k).toBe(r1(15 - sollTeil + 7.5 - sollStunden(m, p, "2026-11")));
+  });
+
+  it("Lohnart Mehrarbeit als Zuwachs: vor dem Kontobeginn keiner, im Beginnmonat nur der Teil", () => {
+    const la = { mehrarbeit: { nr: "200", text: "Mehrarbeit", form: "zuwachs" } };
+    const m = { ...betrieb({ kontobeginn: "2026-10-15" }, plan(["2026-10-15"])), lohnarten: la };
+    const x = istEinfrieren(m, "2026-09"), y = istEinfrieren(m, "2026-10");
+    expect(x["a1|2026-09"].kz).toBe(null);
+    expect(y["a1|2026-10"].kz).toBe(Math.round((7.5 - sollZeitraum(m, m.personen[0], "2026-10-15", "2026-10-31")) * 100) / 100);
+    const zu9 = { ...m, monatsabschluss: { "2026-09": { abgeschlossen: true } }, istEingefroren: x };
+    expect(datevHinweise(zu9, "2026-09").zuwachsFehlt).toEqual([]);
+  });
+});
+
+describe("ANW-T01-1 Schreibweg Kontobeginn (serverseitig)", () => {
+  const LEITUNG = { rolle: "leitung", person: "l1", betrieb: 0 };
+  const PLANUNG = { rolle: "planer", person: "p1", betrieb: 0 };
+  const mit = (einst, extra = {}) => ({ ...betrieb(einst), ...extra });
+
+  it("Leitung setzt einen Tag; Wann/Wer vom Server, mitgeschickte Werte zählen nicht", () => {
+    const r = kontobeginnZusammen(mit({}), mit({ kontobeginn: "2026-12-07", kontobeginnGeaendertAm: "1999-01-01", kontobeginnGeaendertVon: "x" }),
+      LEITUNG, "leitung");
+    expect(r.grund).toBeUndefined();
+    expect(r.mandant.einstellungen.kontobeginn).toBe("2026-12-07");
+    expect(r.mandant.einstellungen.kontobeginnGeaendertVon).toBe("l1");
+    expect(r.mandant.einstellungen.kontobeginnGeaendertAm).not.toBe("1999-01-01");
+  });
+
+  it("Planung (ohne org.edit): gespeicherter Stand bleibt", () => {
+    const r = kontobeginnZusammen(mit({ kontobeginn: "2026-12-01" }), mit({ kontobeginn: "2026-12-20" }), PLANUNG, "planer");
+    expect(r.mandant.einstellungen.kontobeginn).toBe("2026-12-01");
+    const r2 = kontobeginnZusammen(mit({}), mit({ kontobeginn: "2026-12-20" }), PLANUNG, "planer");
+    expect("kontobeginn" in r2.mandant.einstellungen).toBe(false);
+  });
+
+  it("ungültig, Entfernen und Tage im oder vor dem letzten abgeschlossenen Monat: abgewiesen", () => {
+    expect(kontobeginnZusammen(mit({}), mit({ kontobeginn: "2026-02-30" }), LEITUNG, "leitung").grund).toMatch(/Kalendertag/);
+    expect(kontobeginnZusammen(mit({ kontobeginn: "2026-12-01" }), mit({ kontobeginn: null }), LEITUNG, "leitung").grund).toMatch(/nicht entfernen/);
+    const abg = { monatsabschluss: { "2026-11": { abgeschlossen: true } } };
+    expect(kontobeginnZusammen(mit({}, abg), mit({ kontobeginn: "2026-11-15" }, abg), LEITUNG, "leitung").grund).toMatch(/2026-11/);
+    expect(kontobeginnZusammen(mit({}, abg), mit({ kontobeginn: "2026-12-01" }, abg), LEITUNG, "leitung").grund).toBeUndefined();
+    /* Verschieben eines Tages, der schon vor einem Abschluss lag: auch abgewiesen (das Konto danach stünde anders). */
+    expect(kontobeginnZusammen(mit({ kontobeginn: "2026-10-01" }, abg), mit({ kontobeginn: "2026-12-01" }, abg), LEITUNG, "leitung").grund)
+      .toMatch(/abgeschlossenen Monat/);
+  });
+
+  it("ohne das Feld in der Übermittlung: unverändert", () => {
+    const r = kontobeginnZusammen(mit({ kontobeginn: "2026-12-01" }), mit({}), LEITUNG, "leitung");
+    expect(r.mandant.einstellungen.kontobeginn).toBe("2026-12-01");
+  });
+
+  it("über den ganzen Speicherweg: Leitung ja, Planung nein", () => {
+    const leitung = { id: "l1", vorname: "L", nachname: "L", rolle: "leitung", bereich: "ALLE", status: "aktiv", eintritt: "2020-01-01",
+      qualifikationen: [], zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }] };
+    const planung = { ...leitung, id: "p1", rolle: "planer" };
+    const g = { version: 9, stand: 1, mandanten: [betrieb({}, {}, [leitung, planung, person("a1")])] };
+    const neu = (b) => { const x = structuredClone(b); x.mandanten[0].einstellungen.kontobeginn = "2026-12-07"; return x; };
+    const e1 = zusammenfuehren(g, neu(g), PLANUNG);
+    expect(e1.verweigert ? null : e1.mandanten[0].einstellungen.kontobeginn).not.toBe("2026-12-07");
+    const e2 = zusammenfuehren(g, neu(g), LEITUNG);
+    expect(e2.verweigert, JSON.stringify(e2.verweigert)).toBeFalsy();
+    expect(e2.mandanten[0].einstellungen).toMatchObject({ kontobeginn: "2026-12-07", kontobeginnGeaendertVon: "l1" });
+  });
+
+  it("neuer Betrieb: Kontobeginn = Tag der Anlage", () => {
+    const leer = baueLeerenBetrieb({ name: "Neu", branche: "pflege", email: "x@example.org", land: "HE", raum: "m-neu" }).mandanten[0];
+    expect(istKalendertag(leer.einstellungen.kontobeginn)).toBe(true);
+  });
+});

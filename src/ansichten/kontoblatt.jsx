@@ -2,23 +2,32 @@
 import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
 import { n1, sgn } from "../lib/format.js";
+import { kontoStandText, kontoVerlaufImJahr } from "../lib/kontostand.js";
 
 /**
  * Stundenkonto im skandinavischen Zuschnitt: eine große Zahl, eine dünne Linie,
  * viel Weißraum. Keine Gitternetze, keine Achsenbeschriftung, keine Farbflächen —
  * der Verlauf trägt die Aussage, alles andere tritt zurück.
  */
-export function Kontoblatt({ m, verlauf, jetzt, trend }) {
-  /* Fehlt das Konto (Datenschutz E1, neue Person ohne Ist-Zeiten), gibt es
+export function Kontoblatt({ m, p, verlauf: roh }) {
+  /* ANW-T01-1: Monate vor dem Kontobeginn haben kein Konto, und jedes Jahr beginnt beim Übertrag — Linie und Trend
+     nur über die Monate mit Konto im Jahr des letzten; der Trend nennt, seit wann. Die Zeile darunter sagt, ab wann
+     und bis wann gerechnet wird. */
+  const verlauf = kontoVerlaufImJahr(roh);
+  const zuletzt = Array.isArray(roh) && roh.length ? roh[roh.length - 1] : null;
+  const standText = p && zuletzt && zuletzt.ym ? kontoStandText(m, p, zuletzt.ym) : "";
+  /* Fehlt das Konto (Datenschutz E1, neue Person ohne Ist-Zeiten, Monat vor dem Kontobeginn), gibt es
      nichts zu zeichnen: ehrlicher Hinweis statt NaN-Linie oder Absturz. */
-  if (!Array.isArray(verlauf) || !verlauf.length || !verlauf.every((x) => Number.isFinite(x.kto))
-    || !Number.isFinite(jetzt) || !Number.isFinite(trend)) {
+  if (!verlauf.length || !zuletzt || !Number.isFinite(zuletzt.kto)) {
     return (
       <div style={{ background: C.flaeche, borderRadius: "var(--v4-r-gross)", padding: "24px 26px",
         border: `1px solid ${C.line}`, marginBottom: 12, color: C.dim, fontSize: 14.5, lineHeight: 1.5 }}>
         Für dein Stundenkonto liegen noch keine Werte vor.
+        {standText && <div style={{ fontSize: 12.5, marginTop: 6 }}>{standText}.</div>}
       </div>);
   }
+  const jetzt = verlauf[verlauf.length - 1].kto;
+  const trend = verlauf.length > 1 ? jetzt - verlauf[0].kto : 0;
   const grenze = m.einstellungen.ausgleichGrenze || 40;
   const werte = verlauf.map((x) => x.kto);
   const min = Math.min(...werte, 0), max = Math.max(...werte, 0);
@@ -43,8 +52,9 @@ export function Kontoblatt({ m, verlauf, jetzt, trend }) {
             <span style={{ fontSize: 19, fontWeight: 400, color: C.dimmer, marginLeft: 6 }}>h</span>
           </div>
           <div style={{ fontSize: 13.5, color: C.dim, marginTop: 9 }}>
-            {richtung}{Math.abs(trend) >= 3 ? ` · ${sgn(trend)} h in ${verlauf.length} Monaten` : ""}
+            {richtung}{Math.abs(trend) >= 3 ? ` · ${sgn(trend)} h seit ${verlauf[0].label}` : ""}
           </div>
+          {standText && <div style={{ fontSize: 12, color: C.dimmer, marginTop: 5 }}>{standText}</div>}
         </div>
         <div style={{ textAlign: "right", paddingTop: 5 }}>
           <div style={{ fontSize: 11, color: C.dimmer, letterSpacing: ".09em", textTransform: "uppercase" }}>

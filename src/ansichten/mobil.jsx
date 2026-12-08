@@ -507,7 +507,7 @@ export function MAnliegen({ sitz, akt, oeffnen }) {
       </>)}
 
       <Rubrik style={{ margin: "28px 0 12px" }}>Mein Stundenkonto</Rubrik>
-      <Kontoblatt m={m} verlauf={ktoV} jetzt={ktoJetzt} trend={ktoTrend} />
+      <Kontoblatt m={m} p={ich} verlauf={ktoV} jetzt={ktoJetzt} trend={ktoTrend} />
 
       {meine.filter((a) => a.typ !== "einsatz").length > 0 && (<>
         <Rubrik style={{ margin: "24px 0 11px" }}>Meine Anträge</Rubrik>

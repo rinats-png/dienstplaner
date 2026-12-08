@@ -1,7 +1,8 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { useState } from "react";
 import { heute, fKurz, fLang, DOW } from "../lib/datum.js";
-import { istStunden, sollStunden, urlaubskonto, stundenkonto, offeneErfassung, freigabeStand, abwArt, kontoVerlauf, personTag, ABW } from "../lib/fachlogik.js";
+import { istStunden, sollStunden, urlaubskonto, stundenkonto, kontoZeitraum, offeneErfassung, freigabeStand, abwArt, kontoVerlauf, personTag, ABW } from "../lib/fachlogik.js";
+import { kontoStandText } from "../lib/kontostand.js";
 import { addDays, dauer, dow } from "../regelwerk.js";
 import { einheitAm, nachtAnteil, imDienst } from "../../server/lib/fachpruefung.mjs";
 import { H1, Btn, Card, CardHead, Pill, Lab, Field, Inp, Sel } from "../ui/bausteine.jsx";
@@ -79,7 +80,8 @@ export function MeineSchichten({ sitz, akt, ym }) {
           sub: ist.nichtVerfuegbar ? `Soll ${n1(soll)} h · ${ISTDATEN_TEXT}` : `Soll ${n1(soll)} h · ${sgn(ist.gesamt - soll)} h`,
           ton: ist.nichtVerfuegbar ? undefined : Math.abs(ist.gesamt - soll) < 7 ? "ok" : "warn" },
         { label: "Stundenkonto", wert: sgnIst(kto), einheit: "h", ton: kto === null ? undefined : Math.abs(kto) < 18 ? "ok" : "warn",
-          sub: kto === null ? ISTDATEN_TEXT : "kumuliert seit Jahresbeginn" },
+          /* ANW-T01-1: ab wann und bis wann gerechnet wird; vor dem Kontobeginn gibt es kein Konto (nicht: keine Ist-Daten). */
+          sub: kto === null && kontoZeitraum(m, ich, ym).begonnen ? ISTDATEN_TEXT : kontoStandText(m, ich, ym) },
         { label: "Resturlaub", wert: url.rest, einheit: "Tage", ton: url.rest < 5 ? "warn" : "ok", sub: `von ${url.anspruch} Tagen` },
         { label: "Nachtstunden", wert: n1Ist(ist.nacht), einheit: "h",
           sub: ist.nichtVerfuegbar ? ISTDATEN_TEXT : `${ist.naechte} Nachtdienste im Monat` }]} />

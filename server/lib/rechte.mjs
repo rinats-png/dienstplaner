@@ -17,7 +17,8 @@
 import { archivVerlaufOhne } from "./dienstart-archiv.mjs";
 import { GEO_MODUS_TEXT } from "./geo.mjs";
 import { erfassungZusammen, heuteBerlin } from "./zeiterfassung.mjs";
-import { abschlussAusGespeichert } from "./monatsabschluss.mjs";
+import { abschlussAusGespeichert, abgeschlosseneMonate } from "./monatsabschluss.mjs";
+import { istKalendertag } from "./stundenkonto-beginn.mjs";
 import { RANG, pruefeRollenwechsel } from "./rollenvergabe.mjs";
 import { ABGELEITETE_PERSONENFELDER } from "./planungsregeln.mjs";
 import { vorlaeufigAufgaben } from "./plan-vorlaeufig.mjs";
@@ -1426,6 +1427,36 @@ function offlineSchalterZusammen(altM, neuM, sitzung, rolle) {
   return { ...neuM, einstellungen: e };
 }
 
+/* Kontobeginn des Stundenkontos (ANW-T01-1, stundenkonto-beginn.mjs): ab diesem Tag rechnet das Konto Soll und Ist; davor
+   gibt es keins. Setzen und verschieben nur org.edit (Leitung, Kundenrolle); Wann und Wer setzt der Server, mitgeschickte
+   Werte zählen nicht. Damit kein abgeschlossener Monat und kein exportierter Lohn anders dasteht als das Konto danach:
+   alter und neuer Tag liegen nach dem letzten abgeschlossenen Monat. Entfernen nicht (es gälte wieder der 1. Januar).
+   Ohne Recht oder ohne Änderung: der gespeicherte Stand. */
+const KONTOBEGINN_FELDER = ["kontobeginn", "kontobeginnGeaendertAm", "kontobeginnGeaendertVon"];
+export function kontobeginnZusammen(altM, neuM, sitzung, rolle) {
+  if (!neuM || typeof neuM !== "object" || !neuM.einstellungen || typeof neuM.einstellungen !== "object") return { mandant: neuM };
+  const altE = altM && altM.einstellungen && typeof altM.einstellungen === "object" ? altM.einstellungen : {};
+  const e = { ...neuM.einstellungen };
+  for (const feld of KONTOBEGINN_FELDER) {
+    if (Object.prototype.hasOwnProperty.call(altE, feld)) e[feld] = altE[feld];
+    else delete e[feld];
+  }
+  const alt = istKalendertag(altE.kontobeginn) ? altE.kontobeginn : null;
+  const wunsch = Object.prototype.hasOwnProperty.call(neuM.einstellungen, "kontobeginn") ? neuM.einstellungen.kontobeginn : alt;
+  if (wunsch === alt || !darf(rolle, "org.edit")) return { mandant: { ...neuM, einstellungen: e } };
+  if (wunsch === null || wunsch === undefined || wunsch === "")
+    return { grund: "Der Kontobeginn lässt sich verschieben, aber nicht entfernen." };
+  if (!istKalendertag(wunsch)) return { grund: "Der Kontobeginn muss ein Kalendertag sein (JJJJ-MM-TT)." };
+  const letzter = abgeschlosseneMonate(altM).slice(-1)[0];
+  const frueh = alt && alt < wunsch ? alt : wunsch;
+  if (letzter && frueh.slice(0, 7) <= letzter)
+    return { grund: `Der Kontobeginn muss nach dem letzten abgeschlossenen Monat (${letzter}) liegen — abgeschlossene Monate und ihr Konto bleiben, wie sie sind.` };
+  e.kontobeginn = wunsch;
+  e.kontobeginnGeaendertAm = new Date().toISOString();
+  e.kontobeginnGeaendertVon = sitzung && sitzung.person !== undefined ? sitzung.person : null;
+  return { mandant: { ...neuM, einstellungen: e } };
+}
+
 /* Ortsangaben von Dienstarten und Einsatzorte (WP-20, Review M1). Wer Dienstarten pflegt (org.edit oder
    pattern.edit, also auch die Planung), bestimmt mittelbar den Referenzort der Standortprüfung — auch bei
    bestätigtem Pflichtmodus. Das Recht bleibt; nachvollziehbar wird es durch Wann/Wer, die der Server setzt:
@@ -2199,6 +2230,10 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       geschickt = schalter.mandant;
       /* Offline-Stempel vertrauen (WP-07): nur org.edit, Wann/Wer vom Server. */
       geschickt = offlineSchalterZusammen(ort.betrieb, geschickt, sitzung, rolle);
+      /* Kontobeginn des Stundenkontos (ANW-T01-1): nur org.edit, nach dem letzten Abschluss, Wann/Wer vom Server. */
+      const kb = kontobeginnZusammen(ort.betrieb, geschickt, sitzung, rolle);
+      if (kb.grund) return { verweigert: kb.grund };
+      geschickt = kb.mandant;
       /* E-14: Modus der Resturlaub-Hinweise — nur org.edit, Wann/Wer vom Server. */
       geschickt = resturlaubEinstellungZusammen(ort.betrieb, geschickt, sitzung, darf(rolle, "org.edit"));
       /* Ortsangaben der Dienstarten und Einsatzorte: Wann/Wer vom Server (WP-20, M1). */
