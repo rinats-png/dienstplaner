@@ -12,6 +12,9 @@ import { VISUELL_SPEC } from "./e2e/v4-visuell.mjs";
    (playwright.echtserver.config.mjs); hier verweigert, damit die volle Suite nie gegen einen echten Server startet. */
 if (E2E_MODUS !== "lokal") throw new Error("E2E_BASIS_URL gesetzt: Der Echtserver-Modus läuft nur über npm run e2e:echtserver, nicht über npm run e2e.");
 
+/* W247: Jeder Prüfserver dieser Suite lauscht nur auf loopback (vererbt an globalSetup und Arbeiter). */
+process.env.CENTRIC_LAUSCHADRESSE = "127.0.0.1";
+
 export default defineConfig({
   testDir: "./e2e",
   testMatch: "**/*.spec.mjs",

@@ -46,7 +46,7 @@ describe("W182 einspielen + Netzclient über Loopback gegen server.mjs", () => {
     bericht = await einspielen({ daten, codes: codesDatei, personen: 20, monate: 2, zugaenge: 12, planraeume: 0, planer: 0, env: { CENTRIC_PFEFFER: PFEFFER } });
     mkdirSync(zustand);
     server = spawn(process.execPath, ["server.mjs"], { cwd: WURZEL, stdio: ["ignore", "ignore", "pipe"],
-      env: { ...process.env, PORT: String(PORT), CENTRIC_DATEN: daten, CENTRIC_ZUSTAND: zustand, CENTRIC_ABLAGE: "dateien",
+      env: { ...process.env, CENTRIC_LAUSCHADRESSE: "127.0.0.1", PORT: String(PORT), CENTRIC_DATEN: daten, CENTRIC_ZUSTAND: zustand, CENTRIC_ABLAGE: "dateien",
         CENTRIC_PFEFFER: PFEFFER, CENTRIC_ADMIN: "w182-verwalter-nur-test", NODE_ENV: "development",
         CENTRIC_VERTRAUTE_PROXYS: "127.0.0.1,::1", CENTRIC_AUFRAEUMEN: "aus", CENTRIC_UEBERWACHUNG: "aus" } });
     for (let i = 0; i < 300; i++) {

@@ -167,7 +167,7 @@ describe.skipIf(ohneModus)("Verhalten: Probe-Container mit echtem server.mjs nac
     expect(daten, "/data ist eingebunden").toBe(ziele.DATEN_ZIEL);
     /* Der Vorgabeort ohne CENTRIC_ZUSTAND ist `${daten}-zustand` — im Container /data-zustand unter der Wurzel.
        Hier liegt das Datenziel im Arbeitsordner: Den Arbeitsordner schreibgeschützt machen bildet genau das nach. */
-    const env = { ...process.env, PORT: "", CENTRIC_DATEN: daten, CENTRIC_ABLAGE: "dateien", CENTRIC_PFEFFER: PFEFFER,
+    const env = { ...process.env, CENTRIC_LAUSCHADRESSE: "127.0.0.1", PORT: "", CENTRIC_DATEN: daten, CENTRIC_ABLAGE: "dateien", CENTRIC_PFEFFER: PFEFFER,
       CENTRIC_STATIK: STATIK, NODE_ENV: "production", NODE_OPTIONS: "", CENTRIC_AUFRAEUMEN: "aus",
       CENTRIC_UEBERWACHUNG: "aus", CENTRIC_ZUSTELL_TAKT: "aus", CENTRIC_GESUND_CACHE_MS: "0",
       CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS: "", CENTRIC_SICHERUNG_STATUS: "" };

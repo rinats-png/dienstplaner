@@ -135,7 +135,7 @@ let codes = null;
 if (braucheApp) {
   const daten = await mkdtemp(path.join(tmpdir(), "centric-v4-daten-")); aufraeumen.push(daten);
   srv = spawn(process.execPath, ["server.mjs"], { cwd: WT, stdio: "ignore",
-    env: { ...process.env, PORT: String(PORT), CENTRIC_STATIK: dist, CENTRIC_DATEN: daten, CENTRIC_ABLAGE: "dateien", CENTRIC_ADMIN: ADMIN,
+    env: { ...process.env, CENTRIC_LAUSCHADRESSE: "127.0.0.1", PORT: String(PORT), CENTRIC_STATIK: dist, CENTRIC_DATEN: daten, CENTRIC_ABLAGE: "dateien", CENTRIC_ADMIN: ADMIN,
       CENTRIC_PFEFFER: "lokal-pfeffer", CENTRIC_VERTRAUTE_PROXYS: "127.0.0.1,::1", NODE_ENV: "development" } });
   let da = false;
   for (let i = 0; i < 60 && !da; i++) { try { da = (await fetch(BASE + "/gesund")).ok; } catch { await new Promise((r) => setTimeout(r, 200)); } }

@@ -52,6 +52,7 @@ steht in [.env.example](../.env.example). Werte mit Geheimnischarakter stehen ni
 | `IMAGE_DIGEST` | Bild per Digest (nur Compose) | keine — ohne bricht Compose ab | ja |
 | `NODE_ENV` | `production` im Betrieb | — | ja |
 | `PORT` | Port im Container | `3000` | ja |
+| `CENTRIC_LAUSCHADRESSE` | Adresse, auf der der Server lauscht (W247); im Container leer lassen. Lokale Prüfwege setzen `127.0.0.1` | alle IPv4-Schnittstellen | ja |
 | `CENTRIC_DATEN` | Wurzel der Ablage | `/data` | ja |
 | `CENTRIC_ABLAGE` | nur `dateien` zulässig | `dateien` | ja |
 | `CENTRIC_ZUSTAND` | Schlüsselepoche der Sicherungsschlüssel (Wiederherstellungsschutz), AUSSERHALB von `CENTRIC_DATEN`, nie sichern oder zurückspielen; nicht nutzbar (nicht schreibbar, fehlt und nicht anlegbar, in der Ablage) → `/gesund` 503 (`zustand`), kein Zugang, keine Registrierung, keine Sicherungsschlüssel (BEREITSTELLUNG 5.4, BETRIEB-UEBERWACHUNG) | `<CENTRIC_DATEN>-zustand` (compose: `/zustand`) | ja |
@@ -284,6 +285,39 @@ Alle Variablen stehen in `.env.example` (die optionalen auskommentiert, Prüf-Va
 | `CENTRIC_DATEN_PFAD` | Datenverzeichnis auf dem Host | `data/` |
 | `CENTRIC_WARTEZEIT` | Warten auf healthy (mindestens 90 s) | 150 |
 | `CENTRIC_TAKT` | Abfragetakt dabei | 2 |
+
+### Lokale Prüfläufe isolieren (W247)
+
+Pflicht für Browser-, e2e- und Leistungsprüfungen mit ausschließlich lokalem Ziel (Linux/WSL2):
+
+```
+werkzeug/isoliert.sh --zeit 1800 -- npx playwright test e2e/<spec> --project=1024x768 --trace off
+```
+
+Der Befehl läuft mit der eigenen UID ohne Fähigkeiten in eigenem Netz-, PID- und Mount-Namensraum: nur loopback, am Ende
+(auch bei Fehler, Zeitgrenze oder Abbruch) keine Restprozesse. Exitcode des Befehls; 124 Zeitgrenze; 97 Isolation nicht
+herstellbar — dann läuft nichts, nicht ohne Isolation wiederholen. Playwright-Browser vorher installieren (im Namensraum
+gibt es kein Netz). Nicht für Läufe gegen Staging, Produktion oder andere entfernte Ziele.
+
+**Verdeckt (W247b):** `/mnt` (Windows-Laufwerke, WSLg), `/usr/lib/wsl`, 9p-Freigaben, `/run` (Interop-, Docker-, Benutzer-
+und Dienst-Sockets), `/tmp`, `/var/tmp`, `/dev/shm`, `/home`, `/root`; `/init` und binfmt_misc (kein Start von
+Windows-Programmen); AF_VSOCK und io_uring per seccomp; geerbte Dateideskriptoren ab 3. `HOME` ist ein leeres
+Wegwerfverzeichnis (`/tmp/heim`). Aus dem Heimatverzeichnis bleiben nur Repository (samt Hauptbaum eines Worktrees),
+Node-Installation und, nur lesbar, die Playwright-Browser.
+
+**Umgebung:** nur `PATH` (ohne Windows-Einträge), `HOME`, `TMPDIR`, `PLAYWRIGHT_BROWSERS_PATH`, `LANG`, `LC_ALL`, `TERM`,
+`TZ`, `CI`, `E2E_WORKERS`, `CENTRIC_LAUSCHADRESSE`, `ISOLIERT_MARKE`. Weiteres ausdrücklich mit `--env NAME` (nur
+`CENTRIC_*`, `E2E_*`, `PLAYWRIGHT_*`, keine Geheimnisnamen). Dateien in `/tmp` außerhalb sind innen nicht sichtbar, und
+Ergebnisse dort gehen verloren; Arbeitsverzeichnis daher im Repository.
+
+**Nicht geschützt:** Das Werkzeug ist keine Sandbox für fremden oder bösartigen Code.
+- Das Repository samt `.git` (Hooks, Konfiguration), `node_modules`, allen Worktrees, `.claude/` und etwaigen `.env`-Dateien
+  darin ist lesbar und beschreibbar; dort dürfen keine Zugangsdaten liegen. Was dort geschrieben wird, wirkt später außerhalb.
+- Die Node-Installation unter dem Heimatverzeichnis ist beschreibbar.
+- Gleiche UID: Alles außerhalb der verdeckten Pfade (z. B. `/etc`, `/opt`, `/srv`, `/var`, weitere Einhängungen) bleibt mit
+  den Rechten des Aufrufers erreichbar, auch Pfad-Sockets dort. Eigene Ablagen für Geheimnisse außerhalb von `/home` sind
+  nicht verdeckt.
+- Standardein- und -ausgabe (auch ein Terminal) bleiben die des Aufrufers. Kernel-Schwachstellen sind nicht abgedeckt.
 
 ## 3. Routinen
 

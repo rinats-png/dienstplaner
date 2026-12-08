@@ -131,7 +131,7 @@ async function innen(arbeit) {
   const basis = `http://127.0.0.1:${port}`;
   const ablage = { CENTRIC_DATEN: daten, CENTRIC_ZUSTAND: zustand, CENTRIC_ABLAGE: "dateien", CENTRIC_PFEFFER: PFEFFER };
   const server = starte(["server.mjs"], reineUmgebung(arbeit,
-    { ...ablage, PORT: String(port), CENTRIC_STATIK: dist, CENTRIC_ADMIN: ADMIN, NODE_ENV: "production" }), quelle);
+    { ...ablage, CENTRIC_LAUSCHADRESSE: "127.0.0.1", PORT: String(port), CENTRIC_STATIK: dist, CENTRIC_ADMIN: ADMIN, NODE_ENV: "production" }), quelle);
   let oben = false;
   for (let i = 0; i < 300 && server.exitCode === null && !oben; i++) {
     try { oben = (await fetch(`${basis}/gesund`, { signal: AbortSignal.timeout(2000) })).status === 200; } catch { /* startet */ }
