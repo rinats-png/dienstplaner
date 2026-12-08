@@ -195,8 +195,22 @@ inst() { # modus angaben… → Ausgabe in $P/installieren-<modus>.txt
   AUS="$(grep -E '^(Installiert|TROCKENLAUF|ABBRUCH|GESCHEITERT|Private Schlüssel|k[123] neu)' "$d" | head -1)"
 }
 laeuft() { [[ "$(docker inspect -f '{{.Image}}' centric-dp-web 2>/dev/null)" == "$1" ]]; }
-abbild() { sudo bash -c 'cd "$1" && find data -type f -path "data/centric/*" -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum' _ "$V"; }
-daten_gleich() { abbild >"$B/nachher.txt" && [[ -s "$B/vorher.txt" ]] && cmp -s "$B/vorher.txt" "$B/nachher.txt"; }
+abbild() { # [wurzel]: Prüfsummen der Fachdaten (Namen relativ zu data/)
+  sudo bash -c 'cd "$1" && find data -type f -path "data/centric/*" -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum' _ "${1:-$V}"
+}
+gleich() { # referenz name: bei Abweichung nur die Dateinamen ins Protokoll
+  abbild >"$B/nachher.txt" && [[ -s "$1" ]] && cmp -s "$1" "$B/nachher.txt" && return
+  diff "$1" "$B/nachher.txt" | awk '/^[<>]/ { print $1, $3 }' >"$P/daten-abweichung-$2.txt"
+  return 1
+}
+daten_gleich() { gleich "$B/vorher.txt" "$1"; }
+# Der Dienst läuft während des Wechsels weiter und darf schreiben (Löschlauf 60 s nach dem Start); maßgeblich für
+# den Wechsel selbst ist der Stand beim Anhalten, den vps-deploy.sh als Rückwegsatz .vor-<ST> kopiert und prüft.
+satz_gleich() { # name
+  local s
+  s="$(sudo bash -c 'ls -1d "$1"/.vor-* 2>/dev/null | tail -1' _ "$V")" && [[ -n "$s" ]] || return 1
+  abbild "$s" >"$B/satz.txt" && gleich "$B/satz.txt" "$1"
+}
 status_hat() { # wert: Status OK und enthält „wert“ (AUS und RC des Falls bleiben)
   local a="$AUS" r="$RC" s
   tor k1 status
@@ -283,7 +297,8 @@ pruefe "healthy" test "$(gesund)" = healthy
 pruefe "über $APP erreichbar" test "$(oeffentlich)" = '{"status":"ok"}'
 pruefe "override=neu" sudo grep -qx "    image: centric-dp:${M:0:8}" "$V/compose.override.yml"
 pruefe "Sicherungskonfig=neu" sudo grep -qx "CENTRIC_PROD_IMAGE=$NEU" "$HEIM/.config/centric-sicherung/env"
-pruefe "Fachdaten unverändert" daten_gleich
+pruefe "Fachdaten unverändert" daten_gleich ausliefern
+pruefe "Fachdaten wie im Rückwegsatz" satz_gleich ausliefern
 pruefe "Status aktiv=M" status_hat "aktiv=$M"
 fall_ende ausliefern
 
@@ -302,7 +317,9 @@ pruefe "Startbild läuft" laeuft "$ALTID"
 pruefe "healthy" test "$(gesund)" = healthy
 pruefe "über $APP erreichbar" test "$(oeffentlich)" = '{"status":"ok"}'
 pruefe "Sicherungskonfig=alt" sudo grep -qx "CENTRIC_PROD_IMAGE=$ALTID" "$HEIM/.config/centric-sicherung/env"
-pruefe "Fachdaten unverändert" daten_gleich
+pruefe "Fachdaten wie im Rückwegsatz" satz_gleich rueckweg
+gleich "$B/vorher.txt" seit-ausliefern ||
+  echo "  Hinweis: Fachdaten seit vor dem Ausliefern vom laufenden Dienst geändert ($(wc -l <"$P/daten-abweichung-seit-ausliefern.txt") Zeilen, nur Namen im Protokoll)"
 pruefe "Status aktiv=A" status_hat "aktiv=$A"
 fall_ende rueckweg
 
