@@ -41,7 +41,7 @@ beforeAll(async () => {
   const port = await freierPort();
   basis = `http://127.0.0.1:${port}`;
   server = spawn(process.execPath, ["server.mjs"], { cwd: WURZEL, stdio: ["ignore", "pipe", "pipe"],
-    env: { PATH: process.env.PATH, HOME: process.env.HOME, CENTRIC_LAUSCHADRESSE: "127.0.0.1", PORT: String(port), CENTRIC_STATIK: statik, CENTRIC_DATEN: daten,
+    env: { PATH: process.env.PATH, HOME: process.env.HOME, PORT: String(port), CENTRIC_STATIK: statik, CENTRIC_DATEN: daten,
       CENTRIC_ABLAGE: "dateien", CENTRIC_ADMIN: ADMIN, CENTRIC_PFEFFER: PFEFFER, NODE_ENV: "production" } });
   server.stdout.on("data", (d) => { log += d; });
   server.stderr.on("data", (d) => { log += d; });

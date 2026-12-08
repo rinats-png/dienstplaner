@@ -98,7 +98,7 @@ const basis = `http://127.0.0.1:${port}`;
 let serverLog = "";
 const server = spawn(process.execPath, ["server.mjs"], {
   cwd: WURZEL,
-  env: { ...process.env, CENTRIC_LAUSCHADRESSE: "127.0.0.1", PORT: String(port), CENTRIC_STATIK: statik, CENTRIC_DATEN: daten,
+  env: { ...process.env, PORT: String(port), CENTRIC_STATIK: statik, CENTRIC_DATEN: daten,
     CENTRIC_ABLAGE: "dateien", CENTRIC_ADMIN: ADMIN, CENTRIC_PFEFFER: PFEFFER,
     /* Die Proben schicken je Fall ein eigenes X-Forwarded-For, damit sie sich
        nicht gegenseitig in die Bremse treiben. Das gilt nur von einem

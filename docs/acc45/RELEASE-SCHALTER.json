@@ -289,10 +289,6 @@
     "CENTRIC_ABLAGE": {
       "klasse": "konfiguration"
     },
-    "CENTRIC_LAUSCHADRESSE": {
-      "klasse": "konfiguration",
-      "quelle": "W247: server.mjs; leer = alle Schnittstellen (Container)"
-    },
     "CENTRIC_ABSENDER": {
       "klasse": "konfiguration"
     },

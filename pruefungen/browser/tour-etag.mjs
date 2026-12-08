@@ -10,7 +10,7 @@ const WT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", ".."
 const PORT = 3193, BASE = `http://127.0.0.1:${PORT}`, ADMIN = "lokal-admin-" + Math.random().toString(36).slice(2), RAUM = "lokal-etag";
 const daten = await mkdtemp(path.join(tmpdir(), "centric-ui-"));
 const srv = spawn(process.execPath, ["server.mjs"], { cwd: WT, stdio: "ignore",
-  env: { ...process.env, CENTRIC_LAUSCHADRESSE: "127.0.0.1", PORT: String(PORT), CENTRIC_STATIK: WT + "/dist", CENTRIC_DATEN: daten, CENTRIC_ABLAGE: "dateien",
+  env: { ...process.env, PORT: String(PORT), CENTRIC_STATIK: WT + "/dist", CENTRIC_DATEN: daten, CENTRIC_ABLAGE: "dateien",
     CENTRIC_ADMIN: ADMIN, CENTRIC_PFEFFER: "lokal-pfeffer", CENTRIC_VERTRAUTE_PROXYS: "127.0.0.1,::1", NODE_ENV: "development" } });
 let xz = 0;
 const j = async (p, b, t, m = "POST") => { const a = await fetch(BASE + p, { method: m, headers: { "content-type": "application/json", "x-forwarded-for": `10.9.0.${++xz}`, ...(t ? { authorization: "Bearer " + t } : {}) }, body: b ? JSON.stringify(b) : undefined }); return { s: a.status, d: await a.json().catch(() => ({})), et: a.headers.get("etag") }; };

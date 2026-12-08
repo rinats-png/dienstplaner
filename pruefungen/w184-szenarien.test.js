@@ -28,7 +28,7 @@ beforeAll(async () => {
   codes = JSON.parse(readFileSync(codesDatei, "utf8"));
   mkdirSync(zustand);
   server = spawn(process.execPath, ["server.mjs"], { cwd: WURZEL, stdio: ["ignore", "ignore", "pipe"],
-    env: { ...sauberesEnv(), CENTRIC_LAUSCHADRESSE: "127.0.0.1", PORT: String(PORT), CENTRIC_DATEN: daten, CENTRIC_ZUSTAND: zustand, CENTRIC_ABLAGE: "dateien",
+    env: { ...sauberesEnv(), PORT: String(PORT), CENTRIC_DATEN: daten, CENTRIC_ZUSTAND: zustand, CENTRIC_ABLAGE: "dateien",
       CENTRIC_PFEFFER: PFEFFER, CENTRIC_ADMIN: "w184-verwalter-nur-test", NODE_ENV: "development", CENTRIC_TEILSPEICHERUNG: "true",
       CENTRIC_AUFRAEUMEN: "aus", CENTRIC_UEBERWACHUNG: "aus" } });
   for (let i = 0; i < 300; i++) {

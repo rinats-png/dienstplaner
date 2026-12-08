@@ -77,7 +77,7 @@ async function starten() {
   let log = "";
   const p = spawn(process.execPath, ["server.mjs"], {
     cwd: WURZEL,
-    env: { ...process.env, CENTRIC_LAUSCHADRESSE: "127.0.0.1", PORT: String(port), CENTRIC_DATEN: DATEN, CENTRIC_ZUSTAND: ZUSTAND, CENTRIC_STATIK: STATIK,
+    env: { ...process.env, PORT: String(port), CENTRIC_DATEN: DATEN, CENTRIC_ZUSTAND: ZUSTAND, CENTRIC_STATIK: STATIK,
       CENTRIC_ABLAGE: "dateien", CENTRIC_ADMIN: "be1-pw-geheim-verwalter-0815", CENTRIC_PFEFFER: PFEFFER,
       CENTRIC_VERTRAUTE_PROXYS: "127.0.0.1,::1", NODE_ENV: "production", NODE_OPTIONS: "",
       CENTRIC_AUFRAEUMEN: "aus", CENTRIC_UEBERWACHUNG: "aus", CENTRIC_ZUSTELL_TAKT: "aus" },

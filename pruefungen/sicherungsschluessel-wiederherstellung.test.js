@@ -364,7 +364,7 @@ describe("W2: Bindung beim Beenden und im Minutentakt", () => {
     await writeFile(path.join(statik, "index.html"), "<!doctype html><title>x</title>");
     const port = 20000 + Math.floor(Math.random() * 20000);
     const kind = spawn(process.execPath, ["server.mjs"], { cwd: path.join(import.meta.dirname, ".."),
-      env: { ...process.env, CENTRIC_LAUSCHADRESSE: "127.0.0.1", PORT: String(port), CENTRIC_STATIK: statik, CENTRIC_DATEN: Z.wurzel,
+      env: { ...process.env, PORT: String(port), CENTRIC_STATIK: statik, CENTRIC_DATEN: Z.wurzel,
         CENTRIC_ADMIN: "testgeheim", CENTRIC_AUFRAEUMEN: "aus", CENTRIC_UEBERWACHUNG: "aus", CENTRIC_ZUSTELL_TAKT: "aus" },
       stdio: "ignore" });
     const beendet = new Promise((r) => kind.once("exit", r));

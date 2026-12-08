@@ -30,13 +30,13 @@
 import { createServer } from "node:net";
 import { spawn } from "node:child_process";
 
-/** Ein vom Betriebssystem vergebener freier Port (nur loopback, wie die Prüfserver; W247). */
+/** Ein vom Betriebssystem vergebener freier Port (auf allen Schnittstellen, wie server.mjs). */
 export function freierPort() {
   return new Promise((erfuellt, verworfen) => {
     const s = createServer();
     s.unref();
     s.once("error", verworfen);
-    s.listen(0, "127.0.0.1", () => {
+    s.listen(0, "0.0.0.0", () => {
       const { port } = /** @type {import("node:net").AddressInfo} */ (s.address());
       s.close((e) => (e ? verworfen(e) : erfuellt(port)));
     });
@@ -73,7 +73,7 @@ export async function aufFreiemPort(starten, { versuche = 5 } = {}) {
  */
 export function serverStarten({ cwd, env = {}, wartenMs = 10_000 }) {
   return aufFreiemPort(async (port) => {
-    const umgebung = { ...process.env, ...env, CENTRIC_LAUSCHADRESSE: "127.0.0.1", PORT: String(port) };
+    const umgebung = { ...process.env, ...env, PORT: String(port) };
     for (const [k, v] of Object.entries(umgebung)) if (v === undefined) delete umgebung[k];
     let log = "";
     const kind = spawn(process.execPath, ["server.mjs"], { cwd, env: umgebung, stdio: ["ignore", "pipe", "pipe"] });

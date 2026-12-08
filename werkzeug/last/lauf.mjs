@@ -207,7 +207,7 @@ async function serverStarten(daten, statik, port) {
   messdatei = path.join(path.dirname(daten), "mess.jsonl");
   const kind = spawn(process.execPath, ["--import", "./werkzeug/last/messfuehler.mjs", "server.mjs"], {
     cwd: WURZEL, stdio: ["ignore", "ignore", "pipe"],
-    env: { ...process.env, CENTRIC_LAUSCHADRESSE: "127.0.0.1", PORT: String(port), CENTRIC_DATEN: daten, CENTRIC_ABLAGE: "dateien", CENTRIC_PFEFFER: PFEFFER,
+    env: { ...process.env, PORT: String(port), CENTRIC_DATEN: daten, CENTRIC_ABLAGE: "dateien", CENTRIC_PFEFFER: PFEFFER,
       CENTRIC_STATIK: statik, NODE_ENV: "production", CENTRIC_AUFRAEUMEN: "aus", CENTRIC_UEBERWACHUNG: "aus",
       CENTRIC_VERTRAUTE_PROXYS: "127.0.0.1,::1", CENTRIC_LAST_MESSDATEI: messdatei } });
   let fehler = "";

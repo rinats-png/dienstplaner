@@ -79,7 +79,7 @@ if (!dist) {
 const ADMIN = "lokal-admin-" + Math.random().toString(36).slice(2), RAUM = "lokal-wcag";
 const daten = await mkdtemp(path.join(tmpdir(), "centric-wcag-daten-")); aufraeumen.push(daten);
 srv = spawn(process.execPath, ["server.mjs"], { cwd: WT, stdio: "ignore",
-  env: { ...process.env, CENTRIC_LAUSCHADRESSE: "127.0.0.1", PORT: String(PORT), CENTRIC_STATIK: dist, CENTRIC_DATEN: daten, CENTRIC_ABLAGE: "dateien", CENTRIC_ADMIN: ADMIN,
+  env: { ...process.env, PORT: String(PORT), CENTRIC_STATIK: dist, CENTRIC_DATEN: daten, CENTRIC_ABLAGE: "dateien", CENTRIC_ADMIN: ADMIN,
     CENTRIC_PFEFFER: "lokal-pfeffer", CENTRIC_VERTRAUTE_PROXYS: "127.0.0.1,::1", NODE_ENV: "development", CENTRIC_DEMO: "true", CENTRIC_SELBSTSTART: "true" } });
 let xz = 0;
 const j = async (p, bd, t) => {

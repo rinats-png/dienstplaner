@@ -58,7 +58,7 @@ export function planerUmgebung(env = process.env) {
 export function planerServerUmgebung({ daten, dist, admin, pfeffer, versatz, basis = process.env }) {
   const env = {};
   for (const k of ["PATH", "Path", "SystemRoot", "TEMP", "TMP", "TMPDIR", "HOME", "USERPROFILE", "LANG", "TZ"]) if (basis[k] !== undefined) env[k] = basis[k];
-  return { ...env, CENTRIC_LAUSCHADRESSE: "127.0.0.1", PORT: String(PLANER_PORT), CENTRIC_STATIK: dist, CENTRIC_DATEN: daten, CENTRIC_ABLAGE: "dateien", CENTRIC_ADMIN: admin, CENTRIC_PFEFFER: pfeffer,
+  return { ...env, PORT: String(PLANER_PORT), CENTRIC_STATIK: dist, CENTRIC_DATEN: daten, CENTRIC_ABLAGE: "dateien", CENTRIC_ADMIN: admin, CENTRIC_PFEFFER: pfeffer,
     CENTRIC_VERTRAUTE_PROXYS: "127.0.0.1,::1", NODE_ENV: "development", CENTRIC_AUFRAEUMEN: "aus", CENTRIC_ZUSTELL_TAKT: "aus", CENTRIC_UEBERWACHUNG: "aus",
     [UHR_VERSATZ_VAR]: String(versatz) };
 }

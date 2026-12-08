@@ -52,7 +52,7 @@ async function serverStarten(webhook) {
   const port = await freierPort();
   let log = "";
   const p = spawn(process.execPath, ["server.mjs"], { cwd: WURZEL, stdio: ["ignore", "pipe", "pipe"],
-    env: { ...process.env, CENTRIC_LAUSCHADRESSE: "127.0.0.1", PORT: String(port), CENTRIC_DATEN: daten, CENTRIC_ZUSTAND: zustand, CENTRIC_ABLAGE: "dateien",
+    env: { ...process.env, PORT: String(port), CENTRIC_DATEN: daten, CENTRIC_ZUSTAND: zustand, CENTRIC_ABLAGE: "dateien",
       CENTRIC_PFEFFER: "pfeffer-w5-alarm-0123456789abcdef", CENTRIC_ADMIN: "w5-alarm-verwalter-0815", NODE_ENV: "production",
       NODE_OPTIONS: "", CENTRIC_AUFRAEUMEN: "aus", CENTRIC_ZUSTELL_TAKT: "aus", CENTRIC_UEBERWACHUNG: "an",
       CENTRIC_ALARM_WEBHOOK: webhook, CENTRIC_GESUND_TAKT_S: "1", CENTRIC_ALARM_ENTPRELLUNG_S: "1",

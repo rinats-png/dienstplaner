@@ -1,5 +1,5 @@
-/* W219: Vorlauf für lokale Prüfläufe (`node --import`). server.mjs bindet ohne CENTRIC_LAUSCHADRESSE an 0.0.0.0
-   (Containerbetrieb; ältere Stände immer); in einem Prüflauf auf dem Arbeitsrechner soll er nur auf 127.0.0.1 lauschen. Kein Produktcode, nicht im Bild verwendet. */
+/* W219: Vorlauf für lokale Prüfläufe (`node --import`). server.mjs bindet fest an 0.0.0.0 (Containerbetrieb); in einem
+   Prüflauf auf dem Arbeitsrechner soll er nur auf 127.0.0.1 lauschen. Kein Produktcode, nicht im Bild verwendet. */
 import net from "node:net";
 
 const listen = net.Server.prototype.listen;

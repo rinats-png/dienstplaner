@@ -34,8 +34,6 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { erzeugen, planBauen, SYNTH_PFEFFER, SYNTH_PASSWORT } from "../werkzeug/synthetischer-altbestand.mjs";
-/* W247: Ältere Stände kennen CENTRIC_LAUSCHADRESSE nicht; der Vorlauf hält auch sie auf loopback. */
-const NUR_LOKAL = new URL("../werkzeug/nur-lokal.mjs", import.meta.url).href;
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const LIMIT = 300000;
@@ -83,7 +81,7 @@ async function starten(wurzel) {
   const basis = `http://127.0.0.1:${port}`;
   let log = "";
   const start = Date.now();
-  const p = spawn(process.execPath, ["--import", NUR_LOKAL, "server.mjs"], { cwd: wurzel, env: umgebung({ CENTRIC_LAUSCHADRESSE: "127.0.0.1", PORT: String(port) }), stdio: ["ignore", "pipe", "pipe"] });
+  const p = spawn(process.execPath, ["server.mjs"], { cwd: wurzel, env: umgebung({ PORT: String(port) }), stdio: ["ignore", "pipe", "pipe"] });
   p.stdout.on("data", (d) => { log += d; });
   p.stderr.on("data", (d) => { log += d; });
   for (let i = 0; i < 600; i++) {

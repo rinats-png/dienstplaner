@@ -22,7 +22,7 @@ const lauf = (...args) => spawnSync(process.execPath, ["werkzeug/staging-abnahme
 
 function starten(port, daten, statik) {
   return spawn(process.execPath, ["server.mjs"], { cwd: WURZEL, stdio: "ignore",
-    env: { ...process.env, CENTRIC_LAUSCHADRESSE: "127.0.0.1", PORT: String(port), CENTRIC_DATEN: daten, CENTRIC_ABLAGE: "dateien", CENTRIC_ADMIN: "abn3-geheim",
+    env: { ...process.env, PORT: String(port), CENTRIC_DATEN: daten, CENTRIC_ABLAGE: "dateien", CENTRIC_ADMIN: "abn3-geheim",
       CENTRIC_STATIK: statik, CENTRIC_PFEFFER: "abn3-pfeffer", NODE_ENV: "production" } });
 }
 async function bereit(port) {

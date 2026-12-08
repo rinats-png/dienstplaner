@@ -54,7 +54,7 @@ beforeAll(async () => {
     personen: [{ id: "p1", vorname: "V", nachname: "N", rolle: "leitung", bereich: "ALLE",
       zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }] }], nachrichten: [], notrufe: [], anfragen: [] }] }, { durch: "Pruefung" });
 
-  const env = { ...process.env, CENTRIC_LAUSCHADRESSE: "127.0.0.1", PORT: String(PORT), CENTRIC_DATEN: daten, CENTRIC_ABLAGE: "dateien", CENTRIC_PFEFFER: PFEFFER,
+  const env = { ...process.env, PORT: String(PORT), CENTRIC_DATEN: daten, CENTRIC_ABLAGE: "dateien", CENTRIC_PFEFFER: PFEFFER,
     CENTRIC_STATIK: statik, CENTRIC_ADMIN: "vorlauf-verwalter-nur-zum-pruefen-0123456789", NODE_ENV: "production",
     CENTRIC_BASIS: "https://vorlauf.example.invalid" };
   for (const v of ["CENTRIC_PROBE_BASIS", "STAGING_PROBE_BASIS", "PROBE_BASIS", "PROBE_URL", "NODE_USE_ENV_PROXY"]) delete env[v];

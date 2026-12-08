@@ -163,7 +163,7 @@ describe("Werkzeug und Start melden den Befund", () => {
     const port = await freierPort();
     let log = "";
     const p = spawn(process.execPath, ["server.mjs"], { cwd: WURZEL, stdio: ["ignore", "pipe", "pipe"],
-      env: { ...umgebung(), CENTRIC_LAUSCHADRESSE: "127.0.0.1", PORT: String(port), NODE_ENV: "production", CENTRIC_ADMIN: "o1-verwalter-geheim-0815",
+      env: { ...umgebung(), PORT: String(port), NODE_ENV: "production", CENTRIC_ADMIN: "o1-verwalter-geheim-0815",
         CENTRIC_AUFRAEUMEN: "aus", CENTRIC_UEBERWACHUNG: "aus", CENTRIC_ZUSTELL_TAKT: "aus" } });
     p.stdout.on("data", (d) => { log += d; });
     p.stderr.on("data", (d) => { log += d; });

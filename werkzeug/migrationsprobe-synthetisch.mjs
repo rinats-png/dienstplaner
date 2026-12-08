@@ -79,7 +79,7 @@ export async function lauf({ nachweis = null, behalten = false } = {}) {
     const port = /** @type {number} */ (await freierPort());
     const start = Date.now();
     server = spawn(process.execPath, ["server.mjs"], { cwd: WURZEL, stdio: ["ignore", "pipe", "pipe"],
-      env: umgebung({ CENTRIC_LAUSCHADRESSE: "127.0.0.1", PORT: String(port), CENTRIC_DATEN: DATEN, CENTRIC_ZUSTAND: ZUSTAND, CENTRIC_STATIK: STATIK,
+      env: umgebung({ PORT: String(port), CENTRIC_DATEN: DATEN, CENTRIC_ZUSTAND: ZUSTAND, CENTRIC_STATIK: STATIK,
         CENTRIC_ADMIN: randomBytes(24).toString("hex"), CENTRIC_VERTRAUTE_PROXYS: "127.0.0.1,::1", NODE_ENV: "production",
         CENTRIC_ZUSTELL_TAKT: "aus" }) });   // Überwachung wie im Gate und in Produktion auf Vorgabe (an, ohne Alarmkanal)
     server.stdout?.on("data", (d) => { log += d; });

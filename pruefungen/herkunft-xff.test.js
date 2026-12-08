@@ -132,7 +132,7 @@ describe("server.mjs mit echter Gegenstelle 127.0.0.1", () => {
   it("ungültige Vertrauensliste hält den Start an", async () => {
     const r = await new Promise((fertig) => {
       const k = spawn(process.execPath, ["server.mjs"], { cwd: WURZEL,
-        env: { ...process.env, CENTRIC_LAUSCHADRESSE: "127.0.0.1", PORT: "0", CENTRIC_VERTRAUTE_PROXYS: "caddy-netz", CENTRIC_AUFRAEUMEN: "aus" },
+        env: { ...process.env, PORT: "0", CENTRIC_VERTRAUTE_PROXYS: "caddy-netz", CENTRIC_AUFRAEUMEN: "aus" },
         stdio: ["ignore", "pipe", "pipe"] });
       let t = ""; k.stderr.on("data", (d) => { t += d; });
       k.once("exit", (code) => fertig({ code, t }));

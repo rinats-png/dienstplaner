@@ -233,7 +233,7 @@ async function starten(daten, zustand, smtpPort) {
   const basisUrl = `http://127.0.0.1:${port}`;
   let log = "";
   const p = spawn(process.execPath, ["server.mjs"], { cwd: WURZEL, stdio: ["ignore", "pipe", "pipe"],
-    env: { ...process.env, CENTRIC_LAUSCHADRESSE: "127.0.0.1", PORT: String(port), CENTRIC_DATEN: daten, CENTRIC_ZUSTAND: zustand, CENTRIC_ABLAGE: "dateien",
+    env: { ...process.env, PORT: String(port), CENTRIC_DATEN: daten, CENTRIC_ZUSTAND: zustand, CENTRIC_ABLAGE: "dateien",
       CENTRIC_PFEFFER: PFEFFER, CENTRIC_ADMIN: "w5-verwalter-geheim-0815", NODE_ENV: "production", NODE_OPTIONS: "",
       CENTRIC_BASIS: APP, CENTRIC_AUFRAEUMEN: "aus", CENTRIC_UEBERWACHUNG: "aus", CENTRIC_ZUSTELL_TAKT: "aus",
       CENTRIC_VERTRAUTE_PROXYS: "127.0.0.1",

@@ -60,7 +60,7 @@ env.CENTRIC_PFEFFER = "staging-proben-pfeffer";
 
 let serverLog = "";
 const server = spawn(process.execPath, ["server.mjs"], { cwd: WURZEL,
-  env: { ...env, CENTRIC_LAUSCHADRESSE: "127.0.0.1", PORT: "3000", CENTRIC_STATIK: statik, NODE_ENV: "production" },
+  env: { ...env, PORT: "3000", CENTRIC_STATIK: statik, NODE_ENV: "production" },
   stdio: ["ignore", "pipe", "pipe"] });
 server.stdout.on("data", (d) => { serverLog += d; });
 server.stderr.on("data", (d) => { serverLog += d; });

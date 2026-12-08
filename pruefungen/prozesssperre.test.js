@@ -34,7 +34,7 @@ const kinder = [];
 function starten(port) {
   const kind = spawn(process.execPath, ["server.mjs"], {
     cwd: WURZEL,
-    env: { ...process.env, CENTRIC_LAUSCHADRESSE: "127.0.0.1", PORT: String(port), CENTRIC_STATIK: statik, CENTRIC_DATEN: daten,
+    env: { ...process.env, PORT: String(port), CENTRIC_STATIK: statik, CENTRIC_DATEN: daten,
       CENTRIC_ABLAGE: "dateien", CENTRIC_AUFRAEUMEN: "aus", NODE_ENV: "production" },
     stdio: ["ignore", "pipe", "pipe"],
   });

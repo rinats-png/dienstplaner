@@ -60,9 +60,7 @@ export default defineConfig({
      Die Prüfungen sind unter der alten Vorgabe geschrieben (Aufrufe aus
      beforeAll und Modul-Mocks gelten über mehrere Tests). Der Wert bleibt
      darum ausdrücklich aus — keine stille Verhaltensänderung beim Update. */
-  /* W247: Prüfserver aus Tests lauschen nur auf loopback. */
-  test: { exclude: ["**/node_modules/**", "**/.git/**", "e2e/**", ".claude/**"], clearMocks: false,
-    env: { CENTRIC_LAUSCHADRESSE: "127.0.0.1" } },
+  test: { exclude: ["**/node_modules/**", "**/.git/**", "e2e/**", ".claude/**"], clearMocks: false },
   build: {
     outDir: "dist",
     sourcemap: false,
