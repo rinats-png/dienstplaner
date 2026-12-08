@@ -274,7 +274,7 @@ describe("Ein Prozess je Ablage (Produktionsannahme)", { concurrent: false }, ()
   it("ein zweiter Server auf derselben Ablage startet nicht (fail-closed); der erste arbeitet weiter", async () => {
     if (!kind || kind.exitCode !== null || kind.signalCode !== null) await starten();
     const port = await freierPort();
-    const env = { ...process.env, ...Object.fromEntries(Object.entries(umgebung()).filter(([, v]) => v !== undefined)), PORT: String(port) };
+    const env = { ...process.env, ...Object.fromEntries(Object.entries(umgebung()).filter(([, v]) => v !== undefined)), CENTRIC_LAUSCHADRESSE: "127.0.0.1", PORT: String(port) };
     for (const k of ["NODE_OPTIONS", "PRUEF_KILL_MUSTER"]) delete env[k];
     const zweiter = spawn(process.execPath, ["server.mjs"], { cwd: WURZEL, env, stdio: ["ignore", "pipe", "pipe"] });
     let zlog = "";

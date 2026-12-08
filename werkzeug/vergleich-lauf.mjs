@@ -82,7 +82,7 @@ async function main() {
   try {
     starte("server", process.execPath, ["--import", pathToFileURL(join(WURZEL, "e2e", "uhr-vorlauf.mjs")).href,
       ...(N14 ? ["--import", pathToFileURL(join(WURZEL, "werkzeug", "nur-lokal.mjs")).href] : []), "server.mjs"], {
-      PORT: String(PORT), CENTRIC_DATEN: daten, CENTRIC_ZUSTAND: zustand, CENTRIC_ABLAGE: "dateien", CENTRIC_ADMIN: GEHEIM,
+      CENTRIC_LAUSCHADRESSE: "127.0.0.1", PORT: String(PORT), CENTRIC_DATEN: daten, CENTRIC_ZUSTAND: zustand, CENTRIC_ABLAGE: "dateien", CENTRIC_ADMIN: GEHEIM,
       CENTRIC_PFEFFER: PFEFFER, CENTRIC_VERTRAUTE_PROXYS: "127.0.0.1,::1", NODE_ENV: "development",
       CENTRIC_E2E_UHR_VERSATZ: String(versatz) });
     await warten(`http://127.0.0.1:${PORT}/gesund`);

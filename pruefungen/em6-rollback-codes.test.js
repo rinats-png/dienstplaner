@@ -39,6 +39,8 @@ import { randomBytes } from "node:crypto";
 import { hostname, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+/* W247: Ältere Stände kennen CENTRIC_LAUSCHADRESSE nicht; der Vorlauf hält auch sie auf loopback. */
+const NUR_LOKAL = new URL("../werkzeug/nur-lokal.mjs", import.meta.url).href;
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const LIMIT = 240000;
@@ -71,9 +73,9 @@ async function starten({ wurzel = WURZEL, pfeffer = PFEFFER, env = {} } = {}) {
   const port = await freierPort();
   const basis = `http://127.0.0.1:${port}`;
   let log = "";
-  const p = spawn(process.execPath, ["server.mjs"], {
+  const p = spawn(process.execPath, ["--import", NUR_LOKAL, "server.mjs"], {
     cwd: wurzel,
-    env: { ...process.env, PORT: String(port), CENTRIC_DATEN: DATEN, CENTRIC_ZUSTAND: ZUSTAND, CENTRIC_STATIK: STATIK,
+    env: { ...process.env, CENTRIC_LAUSCHADRESSE: "127.0.0.1", PORT: String(port), CENTRIC_DATEN: DATEN, CENTRIC_ZUSTAND: ZUSTAND, CENTRIC_STATIK: STATIK,
       CENTRIC_ABLAGE: "dateien", CENTRIC_ADMIN: "em6-geheim", CENTRIC_PFEFFER: pfeffer,
       CENTRIC_VERTRAUTE_PROXYS: "127.0.0.1,::1", NODE_ENV: "production",
       CENTRIC_AUFRAEUMEN: "aus", CENTRIC_UEBERWACHUNG: "aus", CENTRIC_ZUSTELL_TAKT: "aus", ...env },

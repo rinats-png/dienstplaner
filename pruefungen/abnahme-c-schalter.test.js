@@ -347,7 +347,7 @@ describe("E — produktionsähnlicher Start", { timeout: 300_000 }, () => {
   it("ungültige CENTRIC_VERTRAUTE_PROXYS: Start verweigert (Exit ≠ 0), kein Port", async () => {
     const { daten } = await ablageAnlegen();
     const port = await freierPort();
-    const env = { ...process.env, PORT: String(port), CENTRIC_DATEN: daten, CENTRIC_ABLAGE: "dateien", CENTRIC_STATIK: statik,
+    const env = { ...process.env, CENTRIC_LAUSCHADRESSE: "127.0.0.1", PORT: String(port), CENTRIC_DATEN: daten, CENTRIC_ABLAGE: "dateien", CENTRIC_STATIK: statik,
       NODE_ENV: "production", CENTRIC_VERTRAUTE_PROXYS: "kein-netz", CENTRIC_AUFRAEUMEN: "aus" };
     const kind = spawn(process.execPath, ["server.mjs"], { cwd: WURZEL, env, stdio: ["ignore", "pipe", "pipe"] });
     let log = ""; kind.stdout.on("data", (d) => { log += d; }); kind.stderr.on("data", (d) => { log += d; });
