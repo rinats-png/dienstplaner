@@ -17,6 +17,7 @@
 #   - Schlüssel von root lesbar (/root 0711, .ssh 0755, authorized_keys 0644) statt der Bindung M-2b;
 #   - /opt wird vorab auf root und ohne Schreibrecht für Gruppe und andere gesetzt, wie auf dem Server: Auf dem Runner
 #     ist /opt ab Werk für andere schreibbar, und das Tor weist darunterliegende Verzeichnisse dann zu Recht ab.
+#     Vorgabe-ACLs auf /opt und dem Heim des Betriebskontos werden entfernt (sie ersetzen sonst die umask).
 #  Rückgabe: 0 alle Fälle belegt · 1 mindestens ein Fall nicht belegt · 2 Vorbereitung gescheitert
 # =====================================================================
 # „A && B || abbruch“ ist gewollt (abbruch endet immer); Texte in einfachen Anführungszeichen sind Programme für
@@ -122,6 +123,14 @@ ALT="centric-dp:${A:0:8}"
 )
 echo "  /opt vorher: $(stat -c '%U:%G %a' /opt)"
 sudo chown root:root /opt && sudo chmod go-w /opt || vorbereitung "/opt"
+# Vorgabe-ACLs (falls das Runner-Abbild sie setzt) ersetzen die umask neu angelegter Dateien; auf dem Server gibt es
+# keine. Sichtbar machen und entfernen, damit Rechte wie auf dem Server entstehen.
+if command -v getfacl >/dev/null && command -v setfacl >/dev/null; then
+  sudo getfacl -ps /opt "$HEIM" 2>/dev/null | grep -E '^(# file|default:)' | head -20 | sed 's/^/  ACL vorher: /'
+  sudo setfacl -bk /opt && sudo setfacl -R -bk "$HEIM" || vorbereitung "ACL"
+else
+  echo "  ACL: getfacl/setfacl fehlen"
+fi
 {
   sudo install -d -m 755 /opt/apps /opt/proxy /opt/proxy/sites "$WEB" "$WEB/releases" "$WEB/releases/r0" &&
     printf '<!doctype html><title>Erprobung</title>\n' | sudo tee "$WEB/releases/r0/index.html" >/dev/null &&
@@ -150,6 +159,8 @@ als docker run --rm --network none --read-only --tmpfs /tmp --cap-drop ALL --use
 printf 'CENTRIC_PROD_IMAGE=%s\nCENTRIC_DATEN_PFAD=%s\nCENTRIC_ENV_DATEI=%s\nRESTIC_REPOSITORY=%s\nRESTIC_PASSWORD_FILE=%s\nSTATUS_VERZEICHNIS=%s\n' \
   "$ALTID" "$V/data" "$V/.env" "$HEIM/sicherung-repo" "$HEIM/.config/centric-sicherung/restic-pw" "$HEIM/sicherung-status" |
   als sh -c 'umask 077 && cat >"$1"' _ "$HEIM/.config/centric-sicherung/env" || vorbereitung sicherungskonfig
+[[ "$(sudo stat -c %a "$HEIM/.config/centric-sicherung/env")" == 600 ]] ||
+  vorbereitung "Sicherungskonfig nicht 600 ($(sudo stat -c %a "$HEIM/.config/centric-sicherung/env"))"
 als env RESTIC_PASSWORD_FILE="$HEIM/.config/centric-sicherung/restic-pw" restic -r "$HEIM/sicherung-repo" init >/dev/null ||
   vorbereitung "restic init"
 als docker compose --project-directory "$V" -f "$V/compose.yml" -f "$V/compose.override.yml" up -d --pull never centric-dp-web \
@@ -310,6 +321,8 @@ pruefe "Startbild läuft weiter" laeuft "$ALTID"
 fall_ende ausliefern-nach-rueckweg
 
 # ---------------------------------------------------------------- Protokolle
+# Rechte (Namen und Modi, keine Inhalte) für die Fehlersuche
+sudo ls -la "$V" "$HEIM/.config/centric-sicherung" >"$P/rechte.txt" 2>&1
 sudo bash -c 'cp -- "$1"/protokoll.log "$1"/verlauf "$3"/ 2>/dev/null; mkdir -p "$3/tor-logs" "$3/schalter";
   cp -- "$1"/logs/*.log "$3/tor-logs/" 2>/dev/null; cp -- "$2"/deploy-protokoll-*.txt "$2"/betrieb-protokoll.log "$3/schalter/" 2>/dev/null;
   cp -- "$4"/deploy-logs/*.log "$3/schalter/" 2>/dev/null; chown -R "$5" "$3"' _ "$ZUSTAND" "$V" "$P" "$HEIM" "$(id -u):$(id -g)"
