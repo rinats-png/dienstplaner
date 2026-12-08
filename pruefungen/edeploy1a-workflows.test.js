@@ -261,6 +261,14 @@ describe("Workflows des Tors: Form", () => {
   });
 });
 
+describe("H3: die Anleitung nennt die Umgebungsregeln, auf die sich die Workflows verlassen", () => {
+  it("Zweigregel main vom Typ branch, kein Admin-Bypass, prevent_self_review, Geheimnisse statt Variablen", () => {
+    const d = lies(path.join(REPO, "docs/acc45/E-DEPLOY-1a-STAND-2026-12-08.md"));
+    for (const w of ["Selected branches and tags", "vom Typ **branch**", "Nicht „Protected branches“", "bypass configured protection rules", "Prevent self-review an",
+      "**Secrets** (keine Variablen)"]) expect(d, w).toContain(w);
+  });
+});
+
 describe("M-3: die Prüfungen des Tors laufen in CI", () => {
   const w = () => laden("betrieb-deploy.yml");
   const tor = () => w().jobs.skripte.steps.find((s) => s.name === "Tor gegen Attrappen (E-DEPLOY-1a)").run;
