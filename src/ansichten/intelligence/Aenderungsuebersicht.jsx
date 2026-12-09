@@ -63,3 +63,42 @@ export function Aenderungsuebersicht({ rolle, uebersicht }) {
     </section>
   );
 }
+
+/* --------------------------------------------------------------------------
+   Sicht für Beschäftigte (WP-I24): nur die EIGENEN Änderungen, so wie der Server sie liefert (keine Namen, keine
+   fremden Personen, keine Entwurfstage). Gezeigt wird nur für die Rolle „mitarbeiter“; der Server entscheidet ohnehin.
+   -------------------------------------------------------------------------- */
+export const MEINE_AENDERUNG_TEXTE = Object.freeze({
+  titel: "Was sich an meinen Diensten geändert hat",
+  leer: "Seit deinem letzten Besuch hat sich an deinen Diensten nichts geändert.",
+  keinVergleich: "Sobald du „Gesehen“ gewählt hast, zeigen wir dir hier, was sich danach ändert.",
+  fehler: "Die Änderungen konnten nicht angezeigt werden.",
+});
+
+/** @param {{ rolle: string, uebersicht?: any }} props */
+export function MeineAenderungen({ rolle, uebersicht }) {
+  if (rolle !== "mitarbeiter") return null;
+  const u = uebersicht;
+  const rumpf = (() => {
+    if (!u || typeof u !== "object" || !Array.isArray(u.ereignisse) || (u.status !== "ok" && u.status !== "kein_vergleich"))
+      return <p role="status">{MEINE_AENDERUNG_TEXTE.fehler}</p>;
+    if (u.status === "kein_vergleich") return <p role="status">{MEINE_AENDERUNG_TEXTE.keinVergleich}</p>;
+    if (!u.ereignisse.length) return <p role="status">{MEINE_AENDERUNG_TEXTE.leer}</p>;
+    return (
+      <ul style={{ margin: 0, paddingLeft: 18 }}>
+        {u.ereignisse.map((e, i) => (
+          <li key={`${e.datum}|${i}`} style={{ marginBottom: 6, overflowWrap: "anywhere" }}>
+            <strong>{datumDe(e.datum)}</strong>{": "}{AENDERUNG_TEXTE[e.art] || ""}{" ("}{dienst(e.von)}{" → "}{dienst(e.nach)}
+            {e.zeiten ? `, ${zeit(e.zeiten.vorher)} → ${zeit(e.zeiten.nachher)}` : ""}{")"}
+          </li>
+        ))}
+      </ul>
+    );
+  })();
+  return (
+    <section aria-label={MEINE_AENDERUNG_TEXTE.titel} style={{ border: "1px solid currentColor", borderRadius: "var(--v4-r-klein)", padding: 12, maxWidth: "100%", overflowWrap: "anywhere" }}>
+      <h3 style={{ marginTop: 0 }}>{MEINE_AENDERUNG_TEXTE.titel}</h3>
+      {rumpf}
+    </section>
+  );
+}
