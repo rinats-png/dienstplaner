@@ -10,7 +10,7 @@
    2. Frühere Verbesserungen zurücknehmen → Rückgängig (Prüfung, nichts geschrieben) → Rücknahme bestätigen: Server wieder genau wie vor
       der Übernahme; nach dem Neuladen nichts mehr zurückzunehmen.
    Gegen einen fremden Container (Staging-Gate) gibt es die Testumgebung nicht: dann übersprungen. */
-import { test, expect, anmeldenMitCode, geheZu } from "./hilfen.mjs";
+import { test, expect, anmeldenMitCode, geheZu, axePruefen } from "./hilfen.mjs";
 import { planerUmgebung } from "./planer-testumgebung.mjs";
 import { PLANER_YM, VERBESSERN_FOLGE } from "./planer-seed.mjs";
 
@@ -84,6 +84,9 @@ test.describe("Intelligence: Plan verbessern — Übernahme und Rücknahme (Test
     /* 1. Begutachten: Hintergrundauftrag (202), danach eine Liste — bei sieben Frühdiensten in Folge nicht „keine Verbesserung“. */
     await wegAntwort(page, "planer-verbessern", () => knopf(page, "Plan begutachten").click(), 202);
     await expect(flaeche(page).getByText(/^\d+ Änderung(en)? vorgeschlagen\.$/).first(), "Änderungsliste").toBeVisible({ timeout: 180000 });
+    /* Ziel der Übernahme (WP-I9 PR-C): im bisherigen Weg der noch nicht sichtbare Plan; nie die Behauptung „Entwurf“ ohne Entwurfsmodell, nie „automatisch veröffentlicht“. */
+    await expect(flaeche(page).getByTestId("planer-verbessern-ziel")).toContainText("nichts automatisch veröffentlicht");
+    await expect(flaeche(page).getByTestId("planer-verbessern-ziel")).not.toContainText("Entwurf");
     /* Die Liste kann weitere Änderungen enthalten (z. B. aus der Aufbau-Übernahme); gewählt wird die Ersetzung der Testperson mit der Folge. */
     const wahl = flaeche(page).getByRole("button", { name: /^Auswählen \(Änderung übernehmen\): (Testperson Amsel|Amsel, Testperson) durch / }).first();
     await expect(wahl, `Ersetzung der Testperson in der Liste (${await flaeche(page).innerText()})`.slice(0, 1500)).toBeVisible();
@@ -95,12 +98,21 @@ test.describe("Intelligence: Plan verbessern — Übernahme und Rücknahme (Test
     expect({ geprueft: geprueft.geprueft, geschrieben: geprueft.geschrieben }).toEqual({ geprueft: true, geschrieben: false });
     expect(unterschiede(vorher, await einteilungen(page)), "nach dem Prüfen").toEqual([]);
     await expect(knopf(page, "Übernahme bestätigen")).toBeDisabled();
+    await expect(flaeche(page).getByText("Das wird nicht bewertet", { exact: true }).first()).toBeVisible();
+    await axePruefen(page, testInfo, "verbessern-geprueft");
     await flaeche(page).getByRole("checkbox", { name: "Ich habe gelesen, dass die genannten Punkte nicht bewertet wurden." }).check();
+    /* Tastatur: das Kontrollkästchen ist per Tab erreichbar und der Bestätigungsknopf danach bedienbar (kein Zeiger nötig). */
+    await knopf(page, "Übernahme bestätigen").focus();
+    await expect(knopf(page, "Übernahme bestätigen")).toBeFocused();
 
     /* Übernahme: genau eine Ersetzung am Server, keine Benachrichtigung. */
     const ueb = await wegAntwort(page, "planer-verbessern-uebernahme", () => knopf(page, "Übernahme bestätigen").click(), 200);
     expect(ueb.geschrieben).toBe(true);
+    expect(ueb.ziel, "Ziel vom Server").toBe("plan");
+    expect(ueb.mitteilungen, "keine Mitteilung").toMatchObject({ versandt: false });
     await expect(flaeche(page).getByText("Es wurde keine Benachrichtigung an Beschäftigte versendet.", { exact: true })).toBeVisible({ timeout: 30000 });
+    await expect(flaeche(page).getByRole("heading", { name: /^Übernahme gespeichert/ })).toBeFocused();   // Fokus auf der Ergebnisüberschrift
+    await axePruefen(page, testInfo, "verbessern-uebernommen");
     const nachher = await einteilungen(page);
     const diff = unterschiede(vorher, nachher);
     expect(diff, "Server nach der Übernahme: genau zwei Zellen").toHaveLength(2);
@@ -118,6 +130,8 @@ test.describe("Intelligence: Plan verbessern — Übernahme und Rücknahme (Test
     await expect(rueck).toHaveCount(1, { timeout: 30000 });
     const rp = await wegAntwort(page, "planer-verbessern-rueckgaengig", () => rueck.click(), 200);
     expect({ geprueft: rp.geprueft, geschrieben: rp.geschrieben }).toEqual({ geprueft: true, geschrieben: false });
+    await expect(knopf(page, "Rücknahme bestätigen")).toBeVisible();
+    await axePruefen(page, testInfo, "verbessern-rueck-geprueft");
     expect(unterschiede(nachher, await einteilungen(page)), "nach dem Prüfen der Rücknahme").toEqual([]);
     const rb = await wegAntwort(page, "planer-verbessern-rueckgaengig", () => knopf(page, "Rücknahme bestätigen").click(), 200);
     expect(rb.geschrieben).toBe(true);
