@@ -217,7 +217,8 @@ function JahreswechselKarte({ sitz, akt }) {
           {" "}{betroffen.length ? `Nach der gewählten Regel nicht übertragen: ${betroffen.length === 1 ? "1 Person" : `${betroffen.length} Personen`}.`
             : "Nach der gewählten Regel wird alles übertragen."}
         </div>
-        <div style={{ maxHeight: 360, overflow: "auto", marginTop: 8 }}>
+        {/* Die Tabelle rollt quer (Telefon) und längs (viele Personen) und hat nichts Bedienbares: Bereich selbst fokussierbar (WCAG 2.1.1). */}
+        <div role="region" aria-label="Vorschau Jahreswechsel je Person" tabIndex={0} style={{ maxHeight: 360, overflow: "auto", marginTop: 8 }}>
           <table data-vorschau="jahreswechsel" style={{ borderCollapse: "collapse", fontSize: 12.5, width: "100%" }}>
             <thead><tr><th style={{ textAlign: "left", padding: "4px 8px" }}>Person</th><th style={zelle}>Saldo 31.12.{jahr - 1}</th>
               <th style={zelle}>Anfang {jahr} (geltend)</th><th style={zelle}>Anfang {jahr} (gewählt)</th><th style={zelle}>nicht übertragen</th></tr></thead>
