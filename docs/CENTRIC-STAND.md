@@ -6,7 +6,7 @@ Koordinator: lokale Claude-Code-Sitzung auf dem Lenovo (`DESKTOP-TO0I59E`)
 
 **Aktuell, Stand 09.12. 03:15 MEZ.** Nur dieser Abschnitt bis „Historie“ ist maßgeblich; alle Produktionsangaben weiter unten sind Geschichte.
 
-- **Produktion Anwendung:** `centric-dp:99163582` seit 08.12. 19:27 MEZ (W204-REL, `docs/acc45/W204-REL-AUSLIEFERUNG-2026-12-08.md`); Rückweg `centric-dp:5b70b60a` (`sha256:dcc884e0…bec4`). Anmeldeabnahme durch den Betreiber offen.
+- **Produktion Anwendung:** `centric-dp:b698166b` (`sha256:69fff032…114d`) seit 09.12. 06:25 MEZ (REL-APP-2, `docs/acc45/REL-APP-2-AUSLIEFERUNG-2026-12-09.md`); Rückweg nur `centric-dp:f0d1e9c5`. Schalter neu: alle aus. Anmeldeabnahme durch den Betreiber offen.
 - **Entwicklung: `acc45/steuerung-archiv`** ist der Produktion voraus; was produktiv ist, steht allein im Auslieferungsnachweis des laufenden Images.
 - **WEB-3 produktiv ausgeliefert und abgenommen** (08.12. 16:45, `91a36328`, Fassung `20261208T154528104757584Z-688373`; `docs/acc45/WEB-3-AUSLIEFERUNG-2026-12-08.md`). Rechtliche Abnahme offen. RECHT-1-Unterlagen vertraulich lokal; Zweige `recht1a/app-rechtstexte` und `recht1a/spur-frist` nur lokal.
 - **E-DEPLOY-1a:** sauberer Zweig `edeploy1a/tor-sauber` gepusht; Erprobung mit echtem Docker und Skriptprüfungen auf GitHub grün (SSH-Teile nur lokal erprobt). Nicht installiert, kein Pull Request; Einrichtungspaket mit Entscheidungen liegt beim Betreiber. Den älteren lokalen Zweig `edeploy1a/ausfuehrer` nicht pushen.
