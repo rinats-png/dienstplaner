@@ -48,11 +48,23 @@ describe("Aufgabe: Beginn der Stundenkonten festlegen", () => {
     expect(a.ziel).toBe("betrieb");
     expect(a.text).toContain("ab dem 1. Januar");
     expect(a.text).toContain("Standorte und Schalter");
-    expect(a.dringend).toBe(false);
+    expect(a.text).toContain("Vor dem Jahreswechsel");
+    expect(a.dringend).toBe(true);                     // Dezember 2026: der Saldo geht ins Jahr 2027
     /* das Ziel ist eine Ansicht, die die Leitung öffnen darf */
     const recht = Object.fromEntries(BEREICHE.flatMap((b) => b.views.map(([id, , r]) => [id, r])));
     expect(recht.betrieb).toBeTruthy();
     expect(ansichtErlaubt(sitzFuer(betrieb(), "leitung"), recht.betrieb)).toBe(true);
+  });
+
+  it("vor dem Dezember 2026 ist sie nicht dringend; ab dem 1. Dezember und im Januar 2027 schon", () => {
+    try {
+      vi.setSystemTime(new Date(berlinZeitpunkt("2026-11-20", "11:00")));
+      expect(aufgabe(betrieb(), "leitung").dringend).toBe(false);
+      vi.setSystemTime(new Date(berlinZeitpunkt("2026-12-01", "11:00")));
+      expect(aufgabe(betrieb(), "leitung").dringend).toBe(true);
+      vi.setSystemTime(new Date(berlinZeitpunkt("2027-01-05", "11:00")));
+      expect(aufgabe(betrieb(), "leitung").dringend).toBe(true);
+    } finally { vi.setSystemTime(new Date(berlinZeitpunkt(HEUTE, "11:00"))); }
   });
 
   it("mit Kontobeginn: keine Aufgabe", () => {

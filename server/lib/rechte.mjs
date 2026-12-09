@@ -20,7 +20,7 @@ import { erfassungZusammen, heuteBerlin } from "./zeiterfassung.mjs";
 import { abschlussAusGespeichert } from "./monatsabschluss.mjs";
 import { istKalendertag, monateMitAbschlussGeschichte, kontobeginnVerwerfen } from "./stundenkonto-beginn.mjs";
 import { UEBERTRAG_FELD, ERSTES_UEBERTRAG_JAHR, regelFehler, regelText, startsaldoVerbraucht, fruehereKontoMonate, kontoImJahr,
-  STARTSALDO_FELD, STARTSALDO_MAX, startsaldoEintrag, startsaldoSperre } from "./stundenkonto-uebertrag.mjs";
+  STARTSALDO_FELD, STARTSALDO_MAX, startsaldoEintrag, startsaldoSperre, startsaldoWirkung, STARTSALDO_WIRKT_NICHT_TEXT } from "./stundenkonto-uebertrag.mjs";
 import { RANG, pruefeRollenwechsel } from "./rollenvergabe.mjs";
 import { ABGELEITETE_PERSONENFELDER } from "./planungsregeln.mjs";
 import { vorlaeufigAufgaben } from "./plan-vorlaeufig.mjs";
@@ -1647,7 +1647,9 @@ export function uebertragProtokollZeilen(altB, neuB) {
    Stand. Protokoll alt → neu: startsaldoEintragProtokollZeilen (daten.mjs). Neu angelegte Betriebe bringen keinen mit
    (kontobeginnVerwerfen). */
 const saGleich = (a, b) => (!a && !b) || (!!a && !!b && a.ab === b.ab && a.stunden === b.stunden);
-const saName = (p) => [p.vorname, p.nachname].filter(Boolean).join(" ") || "dieser Person";
+/* Review B6: Ablehnungsgründe nennen die Kennung, nie den Namen — sie stehen im Protokoll („abgewiesen“). */
+const saName = (p) => `Person ${String(p.id).slice(0, 40)}`;
+export const STARTSALDO_EINTRAG_UNGUELTIG_CODE = "STARTSALDO_EINTRAG_UNGUELTIG";
 const ohneStartsaldo = (p) => Object.fromEntries(Object.entries(p).filter(([k]) => k !== STARTSALDO_FELD));
 export function startsaldoZusammen(altM, neuM, sitzung, rolle, jetzt = new Date()) {
   if (!neuM || typeof neuM !== "object" || !Array.isArray(neuM.personen)) return { mandant: neuM };
@@ -1678,19 +1680,24 @@ export function startsaldoZusammen(altM, neuM, sitzung, rolle, jetzt = new Date(
       anders = true; personen.push(ohneStartsaldo(p)); continue;
     }
     if (typeof wunsch !== "object" || Array.isArray(wunsch) || typeof wunsch.stunden !== "number" || !Number.isFinite(wunsch.stunden))
-      return { grund: `Der Startsaldo von ${saName(p)} muss eine Zahl in Stunden sein.` };
-    if (Math.abs(wunsch.stunden) > STARTSALDO_MAX) return { grund: `Der Startsaldo darf höchstens ${STARTSALDO_MAX} Stunden betragen (plus oder minus).` };
+      return { grund: `Der Startsaldo von ${saName(p)} muss eine Zahl in Stunden sein.`, code: STARTSALDO_EINTRAG_UNGUELTIG_CODE };
+    if (Math.abs(wunsch.stunden) > STARTSALDO_MAX) return { grund: `Der Startsaldo darf höchstens ${STARTSALDO_MAX} Stunden betragen (plus oder minus).`, code: STARTSALDO_EINTRAG_UNGUELTIG_CODE };
     if (!kb) return { grund: "Für einen Startsaldo muss zuerst der Beginn der Stundenkonten festgelegt sein (Betrieb, Standorte und Schalter)." };
     const ab = wunsch.ab === undefined || wunsch.ab === null ? kb : wunsch.ab;
-    if (ab !== kb) return { grund: `Der Startsaldo gilt zum Kontobeginn (${kb}); der Tag ${String(ab).slice(0, 12)} passt nicht.` };
+    if (typeof ab !== "string" || !istKalendertag(ab)) return { grund: "Der Tag des Startsaldos ist kein gültiger Kalendertag.", code: STARTSALDO_EINTRAG_UNGUELTIG_CODE };
+    if (ab !== kb) return { grund: `Der Startsaldo gilt zum Kontobeginn (${kb}); der mitgeschickte Tag passt nicht.` };
     if (p.anonym === true) return { grund: "Für eine anonymisierte Person gibt es keinen Startsaldo." };
     const rund = Math.round(wunsch.stunden * 100) / 100, stunden = Object.is(rund, -0) ? 0 : rund;
     if (altE && altE.ab === ab && altE.stunden === stunden) { personen.push(behalten()); continue; }   // nur am/von anders: bleibt
     /* Gesperrt wird ab dem früheren von altem und neuem Tag. */
     const sp = startsaldoSperre(altM, altE && altE.ab < ab ? altE.ab : ab);
     if (sp) return { grund: `Der Startsaldo von ${saName(p)} lässt sich nicht mehr ändern: Der Monat ${sp} ist schon abgeschlossen (oder wiedergeöffnet, exportiert, korrigiert).` };
+    const neu = { ...p, [STARTSALDO_FELD]: { ab, stunden, am: new Date(jetzt).toISOString(), von: sitzung && sitzung.person !== undefined ? sitzung.person : null } };
+    /* Review B1 (Lohn): nur annehmen, was das Konto auch rechnet — sonst stünde ein Wert in der Ablage, der nichts bewirkt. */
+    const wirkung = startsaldoWirkung({ ...neuM, personen: neuM.personen.map((x) => (x === p ? neu : x)) }, neu);
+    if (!wirkung.wirkt) return { grund: `Der Startsaldo von ${saName(p)} würde nicht wirken: ${STARTSALDO_WIRKT_NICHT_TEXT[wirkung.grund] || "das Konto beginnt dort nicht beim Startsaldo."} Es wurde nichts geändert.` };
     anders = true;
-    personen.push({ ...p, [STARTSALDO_FELD]: { ab, stunden, am: new Date(jetzt).toISOString(), von: sitzung && sitzung.person !== undefined ? sitzung.person : null } });
+    personen.push(neu);
   }
   return { mandant: anders ? { ...neuM, personen } : neuM };
 }
@@ -2508,7 +2515,7 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       if (startFehler) return { verweigert: startFehler };
       /* Startsaldo je Person (E-KONTO-2 B): nur org.edit, nur mit Kontobeginn, nicht mehr nach einem Abschluss ab dem Kontobeginn. */
       const sal = startsaldoZusammen(ort.betrieb, geschickt, sitzung, rolle);
-      if (sal.grund) return { verweigert: sal.grund };
+      if (sal.grund) return { verweigert: sal.grund, ...(sal.code ? { code: sal.code, status: 422 } : {}) };
       geschickt = sal.mandant;
       /* E-14: Modus der Resturlaub-Hinweise — nur org.edit, Wann/Wer vom Server. */
       geschickt = resturlaubEinstellungZusammen(ort.betrieb, geschickt, sitzung, darf(rolle, "org.edit"));

@@ -69,7 +69,8 @@ export function aktionenStammdaten(k) {
         const kb = m.einstellungen && typeof m.einstellungen.kontobeginn === "string" ? m.einstellungen.kontobeginn : null;
         return { ...m, personen: (m.personen || []).map((p) => {
           if (String(p.id) !== String(personId)) return p;
-          if (stunden === null) { const { startsaldo: _w, ...rest } = p; return rest; }
+          /* Entfernen: ausdrücklich null senden — ein fehlendes Feld liest der Server als „unverändert“ (Review B2). */
+          if (stunden === null) return { ...p, startsaldo: null };
           return { ...p, startsaldo: { ab: kb, stunden } };
         }) };
       }, stunden === null ? `Startsaldo von ${name || "der Person"} entfernt` : `Startsaldo von ${name || "der Person"}: ${String(stunden).replace(".", ",")} h`),

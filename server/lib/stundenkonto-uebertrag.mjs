@@ -122,15 +122,40 @@ export function startsaldoEintrag(p) {
 }
 
 /**
- * Der Startsaldo, der im Jahr `jahr` wirkt — oder null. Er ist an das Jahr des Kontobeginns gebunden: sein Tag `ab` und der
- * Kontobeginn des Dezembers (`kontobasis`: bei abgeschlossenem Monat der des Abschlusses) liegen beide in diesem Jahr.
+ * Der Startsaldo, der im Jahr `jahr` wirkt — oder null. Er ist strikt an den Kontobeginn gebunden: sein Tag `ab` ist der Kontobeginn,
+ * den das Konto dieses Jahres verwendet (`kontobasis` des Dezembers: bei abgeschlossenem Monat der des Abschlusses), und der liegt in `jahr`.
  */
 export function startsaldoFuerJahr(m, p, jahr) {
   const s = startsaldoEintrag(p);
   if (!s || Number(s.ab.slice(0, 4)) !== Number(jahr)) return null;
   const kb = kontobasis(m, `${jahr}-12`);
-  return kb && istKalendertag(kb) && kb.slice(0, 4) === String(jahr) ? s : null;
+  return kb && istKalendertag(kb) && kb.slice(0, 4) === String(jahr) && s.ab === kb ? s : null;
 }
+
+/**
+ * Wirkt der Startsaldo der Person tatsächlich? Er wirkt nur, wenn das Konto im Jahr des Kontobeginns bei ihm beginnt
+ * (Startfall von jahresAnfang): nicht, wenn die Person im Jahr noch kein Konto hat (Eintritt später), wenn schon ein Vorjahreskonto
+ * läuft (Kontobeginn nach abgeschlossenen Monaten des Vorjahres) oder wenn der Wiedereintritt-Schutz greift (schon früher angerechnet).
+ * @returns {{ wirkt: boolean, grund: "kein-eintrag"|"kein-konto"|"vorjahr"|"frueher-angerechnet"|"ab-passt-nicht"|null }}
+ */
+export function startsaldoWirkung(m, p) {
+  const s = startsaldoEintrag(p);
+  if (!s) return { wirkt: false, grund: "kein-eintrag" };
+  const jahr = Number(s.ab.slice(0, 4));
+  if (!startsaldoFuerJahr(m, p, jahr)) return { wirkt: false, grund: "ab-passt-nicht" };
+  if (!kontoImJahr(m, p, jahr)) return { wirkt: false, grund: "kein-konto" };
+  const ja = jahresAnfang(m, p, jahr, () => 0, undefined);
+  if (ja && ja.startsaldo) return { wirkt: true, grund: null };
+  return { wirkt: false, grund: ja && ja.startsaldoAngerechnet !== undefined ? "frueher-angerechnet" : "vorjahr" };
+}
+
+/** Der Grund in Worten (ohne Personennamen — er geht ins Protokoll). */
+export const STARTSALDO_WIRKT_NICHT_TEXT = Object.freeze({
+  "ab-passt-nicht": "Der Tag des Startsaldos ist nicht der Kontobeginn, den das Konto verwendet.",
+  "kein-konto": "Die Person hat im Jahr des Kontobeginns noch kein Konto (Eintritt später).",
+  vorjahr: "Für das Vorjahr läuft schon ein Konto (Kontobeginn nach abgeschlossenen Monaten); der Saldo kommt aus dem Vorjahr.",
+  "frueher-angerechnet": "Der Startsaldo wurde schon früher angerechnet (Wiedereintritt).",
+});
 
 /**
  * Sperre des Startsaldos: der letzte Monat ab dem Tag `ab` mit Abschlussgeschichte (abgeschlossen, wiedergeöffnet, exportiert,

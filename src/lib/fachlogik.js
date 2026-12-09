@@ -2641,8 +2641,12 @@ export function tagesaufgaben(sitz) {
   /* E-KONTO-1 C: Solange ein Betrieb keinen Kontobeginn hat, rechnen die Stundenkonten ab dem 1. Januar (Minusstunden aus der Zeit
      vor der Einführung). CENTRIC setzt den Tag nicht selbst — kein Konto ändert sich unbemerkt —, die Leitung bekommt die Aufgabe. */
   if (darf(sitz, "org.edit") && !(m.einstellungen && typeof m.einstellungen.kontobeginn === "string" && m.einstellungen.kontobeginn)) push({
-    art: "kontobeginn", dringend: false, ziel: "betrieb", titel: "Beginn der Stundenkonten festlegen",
-    text: "Ohne Beginn rechnen die Konten ab dem 1. Januar, auch für die Zeit vor der Einführung · Betrieb, Standorte und Schalter" });
+    art: "kontobeginn",
+    /* Ab Dezember 2026 dringend: Das Konto trägt seinen Saldo (auch die Zeit vor der Einführung) ins Jahr 2027. */
+    dringend: d0 >= "2026-12-01", ziel: "betrieb", titel: "Beginn der Stundenkonten festlegen",
+    text: d0 >= "2026-12-01"
+      ? "Vor dem Jahreswechsel: Ohne Beginn rechnen die Konten ab dem 1. Januar, und der Saldo (auch aus der Zeit vor der Einführung) geht ins Jahr 2027 · Betrieb, Standorte und Schalter"
+      : "Ohne Beginn rechnen die Konten ab dem 1. Januar, auch für die Zeit vor der Einführung · Betrieb, Standorte und Schalter" });
 
   /* RB-2: offene Krankmeldungen — nur wer den nächsten Schritt gehen darf, bekommt die Aufgabe (wie der Server). */
   {

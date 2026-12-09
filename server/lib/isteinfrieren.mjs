@@ -1007,7 +1007,9 @@ export function datevHinweise(m, mon) {
     if (Number.isFinite(e.ue)) for (const x of frueher) {
       const v = w[`${pid}|${x}`];
       if (!objekt(v) || !Number.isFinite(v.ue)) continue;
-      if (v.ue !== e.ue) uebertragGeaendert.push({ ...wer, ue: e.ue, vorher: v.ue, seit: x });
+      /* E-KONTO-2 B: Ein Unterschied, der nur daher kommt, dass der Startsaldo (sa) statt des Stundenübertrags gilt, ist kein „Übertrag geändert“. */
+      const vomStartsaldo = (z) => objekt(z.sa) && Number.isFinite(z.sa.h) && z.ue === z.sa.h;
+      if (v.ue !== e.ue && !(vomStartsaldo(e) !== vomStartsaldo(v) && (vomStartsaldo(e) || vomStartsaldo(v)))) uebertragGeaendert.push({ ...wer, ue: e.ue, vorher: v.ue, seit: x });
       break;
     }
   }

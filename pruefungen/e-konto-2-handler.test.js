@@ -162,4 +162,37 @@ describe("Startsaldo über den Handler", { timeout: 120000 }, () => {
     }
     expect((await gespeichert("ek2-ungueltig")).startsaldo).toBeUndefined();
   });
+
+  it("Review B6: Typfehler und Betragsgrenze sind 422 mit Code; kein Personenname in der Antwort", async () => {
+    await raum("ek2-422", {});
+    for (const w of [{ ab: "2026-11-01", stunden: "viel" }, { ab: "2026-11-01", stunden: 1e9 }]) {
+      const r = await speichern("ek2-422", "leitung", w);
+      expect(r.status, JSON.stringify(w)).toBe(422);
+      expect(r.code).toBe("STARTSALDO_EINTRAG_UNGUELTIG");
+      expect(JSON.stringify(r)).not.toMatch(/Na1|V Na1/);
+    }
+  });
+
+  it("Review B1: ein Startsaldo, der im Konto nichts bewirkt, wird abgewiesen und nicht gespeichert", async () => {
+    await raum("ek2-wirkt-nicht", { a1: { eintritt: "2027-03-01" } });
+    const r = await speichern("ek2-wirkt-nicht", "leitung", WERT);
+    expect(r.status).toBeGreaterThanOrEqual(400);
+    expect(JSON.stringify(r)).toMatch(/würde nicht wirken/);
+    expect(JSON.stringify(r)).toMatch(/Person a1/);
+    expect((await gespeichert("ek2-wirkt-nicht")).startsaldo).toBeUndefined();
+  });
+
+  it("Review B2: Entfernen mit null löscht den Eintrag (Leitung), ohne Feld bleibt er", async () => {
+    const alt = { ab: "2026-11-01", stunden: 3, am: "2026-12-01T08:00:00.000Z", von: "l1" };
+    await raum("ek2-entfernen", { a1: { startsaldo: alt } });
+    const t = await token("ek2-entfernen", "leitung");
+    const g = await anfrage("bestand", { token: t });
+    const ohneFeld = { ...g.bestand, mandanten: g.bestand.mandanten.map((m) => ({ ...m, personen: m.personen.map(({ startsaldo: _s, ...p }) => p) })) };
+    const r0 = await anfrage("bestand", { methode: "PUT", token: t, rumpf: { bestand: ohneFeld, etag: g.etag, durch: "Pruefung" } });
+    expect(r0.status).toBe(200);
+    expect((await gespeichert("ek2-entfernen")).startsaldo).toEqual(alt);
+    const r = await speichern("ek2-entfernen", "leitung", null);
+    expect(r.status).toBe(200);
+    expect((await gespeichert("ek2-entfernen")).startsaldo).toBeUndefined();
+  });
 });

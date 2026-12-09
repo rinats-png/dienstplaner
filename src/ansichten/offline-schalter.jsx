@@ -8,7 +8,7 @@ import { fDatum } from "../lib/datum.js";
 import { betriebstag } from "../../server/lib/betriebszeit.mjs";
 import { kontoJahresAnfang } from "../../server/lib/engine/plan.mjs";
 import { ERSTES_UEBERTRAG_JAHR, uebertragRegeln, regelFuer, regelAnwenden, regelFehler, regelText,
-  startsaldoEintrag, startsaldoSperre, STARTSALDO_MAX } from "../../server/lib/stundenkonto-uebertrag.mjs";
+  startsaldoEintrag, startsaldoSperre, startsaldoWirkung, STARTSALDO_WIRKT_NICHT_TEXT, STARTSALDO_MAX } from "../../server/lib/stundenkonto-uebertrag.mjs";
 import { sgn } from "../lib/format.js";
 
 /** Tag eines Zeitpunkts in Berliner Zeit (nicht UTC). */
@@ -178,16 +178,21 @@ function StartsaldoKarte({ sitz, akt }) {
                 <th style={{ ...zelle, textAlign: "right" }}>Stundenübertrag (bisher)</th>{darfSetzen && !sperre && <th style={zelle}>Neu eintragen (h)</th>}</tr></thead>
               <tbody>{personen.map((p) => {
                 const sa = startsaldoEintrag(p), ue = Number.isFinite(Number(p.stundenuebertrag)) ? Number(p.stundenuebertrag) : 0;
+                /* Review B1: Ein Startsaldo, der im Konto nichts bewirkt, steht als „wirkt nicht“ — und neu eintragen lässt er sich dort nicht. */
+                const wirkung = sa ? startsaldoWirkung(m, p) : startsaldoWirkung(m, { ...p, startsaldo: { ab: kb, stunden: 0 } });
+                const grundText = wirkung.wirkt ? "" : STARTSALDO_WIRKT_NICHT_TEXT[wirkung.grund] || "";
                 return (
                   <tr key={p.id}><td style={{ padding: "4px 8px" }}>{name(p)}</td>
-                    <td style={{ ...zelle, textAlign: "right" }}>{sa ? `${sgn(sa.stunden)} h` : "–"}</td>
-                    <td style={{ ...zelle, textAlign: "right", color: sa && ue ? C.warn : undefined }}>{ue ? `${sgn(ue)} h${sa ? " (ersetzt)" : ""}` : "–"}</td>
-                    {darfSetzen && !sperre && (
+                    <td style={{ ...zelle, textAlign: "right" }}>{sa ? `${sgn(sa.stunden)} h` : "–"}{sa && !wirkung.wirkt && <div data-vermerk="startsaldo-wirkt-nicht" style={{ color: C.warn }}>wirkt nicht</div>}</td>
+                    <td style={{ ...zelle, textAlign: "right", color: sa && ue ? C.warn : undefined }}>{ue ? `${sgn(ue)} h${sa && wirkung.wirkt ? " (ersetzt)" : ""}` : "–"}</td>
+                    {darfSetzen && !sperre && !wirkung.wirkt && !sa && <td style={zelle}><span data-vermerk="startsaldo-nicht-moeglich">Nicht möglich: {grundText}</span></td>}
+                    {darfSetzen && !sperre && (wirkung.wirkt || sa) && (
                       <td style={zelle}>
+                        {sa && !wirkung.wirkt && <div style={{ marginBottom: 4 }}>{grundText}</div>}
                         <span style={{ display: "inline-flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
-                          <Inp inputMode="decimal" aria-label={`Startsaldo ${name(p)} in Stunden`} value={werte[p.id] === undefined ? "" : werte[p.id]}
-                            onChange={(ev) => setWerte({ ...werte, [p.id]: ev.target.value })} style={{ width: 90 }} />
-                          <Btn size="sm" onClick={() => uebernehmen(p)}>Übernehmen</Btn>
+                          {wirkung.wirkt && <Inp inputMode="decimal" aria-label={`Startsaldo ${name(p)} in Stunden`} value={werte[p.id] === undefined ? "" : werte[p.id]}
+                            onChange={(ev) => setWerte({ ...werte, [p.id]: ev.target.value })} style={{ width: 90 }} />}
+                          {wirkung.wirkt && <Btn size="sm" onClick={() => uebernehmen(p)}>Übernehmen</Btn>}
                           {sa && <Btn size="sm" onClick={() => akt.setzeStartsaldo(p.id, null, name(p))}>Entfernen</Btn>}
                         </span>
                         <Feldfehler text={fehler[p.id]} />

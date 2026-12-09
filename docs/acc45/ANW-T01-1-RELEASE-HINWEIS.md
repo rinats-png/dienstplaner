@@ -31,3 +31,6 @@ Der Jahreswechsel ist entschieden (E-KONTO-3 A), siehe `docs/acc45/E-KONTO-3-ENT
 
 **Im Dezember 2026 keinen erwarteten Saldo als Stundenübertrag nachpflegen:** Das Konto trägt den Saldo selbst ins Jahr 2027; ein
 nachgetragener Wert wirkte doppelt.
+
+**Rückweg und Startsaldo:** Der Rückweg dieses Releases ist `b698166b`; er ignoriert eingetragene Startsalden (es zählt wieder der Stundenübertrag, schon abgeschlossene Monate behalten ihr Konto). Der ältere Stand `f0d1e9c5` kennt Kontobeginn und Jahreswechsel nicht:
+alle Konten mit Kontobeginn und ab 2027 die Jahresüberträge springen; er ist nur als zweite Stufe mit dieser dokumentierten Kontowirkung zu verwenden. Einzelheiten: `docs/acc45/E-KONTO-3-ENTWURF.md`.
