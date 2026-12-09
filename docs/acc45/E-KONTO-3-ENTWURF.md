@@ -149,3 +149,8 @@ Lohnausgabe (Kontostand enthält den Übertrag, Zuwachs nicht; Hinweise Vormonat
 **Hinweise für die Entscheidung des Betreibers.** (1) Die Eingabe ist nicht hinter einem Schalter: sie ist ohne Handlung der Leitung wirkungslos. (2) Der Kunden-Altzugang (`org.edit`) darf wie beim Kontobeginn Startsalden eintragen; eine strengere Fassung ist möglich.
 (3) Ein gesperrter Startsaldo gilt betriebsweit ab dem Monat `ab`; eine nach dem ersten Abschluss neu eintretende Person erhält keinen Startsaldo. (4) Der Rückweg ignoriert den Startsaldo (siehe oben).
 (5) Die Auslieferung muss vor dem ersten Abschluss eines Monats 2027 erfolgen (B5).
+
+**Datenverträglichkeit hin und zurück (09.12.2026, Werkzeug `werkzeug/datenvertraeglichkeit.mjs`).** Die Stände `99163582`, `b698166b` (Produktion) und `f0d1e9c5` (Rückweg) sind als ALT-Stände bekannt
+(`regelnInAlt`, `w248InAlt`: ALT führt `frueherePersonalnummern` selbst; fünf W248-Erwartungen ändern sich entsprechend, keine Prüfung entfällt); Vorgabe-Produktionsstand ist `b698166b`.
+Lauf `b698166b` → dieser Zweig → `b698166b` und `f0d1e9c5` → dieser Zweig → `f0d1e9c5`, Profil live, isoliert: je 256 bestanden, 0 fehlgeschlagen, 0 Rückweg-Risiken.
+Die Läufe schreiben keinen Startsaldo (ohne Handlung der Leitung entsteht das Feld nicht); das Verhalten mit Startsaldo steht im Abschnitt „Rückweg“ oben.
