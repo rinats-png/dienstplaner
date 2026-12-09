@@ -1,6 +1,6 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { pad, dim_, AUSGLEICH_WOCHEN, addDays, uhrsprung, DURCHSCHNITT_TAG, dow, REGELSTAND, ruhezeitWirksam } from "../regelwerk.js";
-import { useState, useMemo } from "react";
+import { useState, useMemo, Fragment } from "react";
 import { befundeFuer, pruefen, ausgleichListe, rechtsquelle } from "../lib/fachlogik.js";
 import { H1, Btn, Card, Pill, CardHead, klickbar, Leer } from "../ui/bausteine.jsx";
 import { Icon } from "../gestalt/icons.jsx";
@@ -16,6 +16,7 @@ import { Erklaerkasten } from "../gestalt/bausteine.jsx";
 import { PruefUebersicht } from "../komponenten/uebersichten.jsx";
 import { StartBereich, bereichsAuswahl, bereichAusWahl, KeinBereich } from "../komponenten/startkacheln.jsx";
 import { pruefenEinheit } from "../../server/lib/engine/bereich.mjs";
+import { einteilungenImZeitraum, HINDERNIS_TEXT } from "../lib/abwesenheit-einteilungen.js";
 
 /** Befunde des Monats — mit Einheit (E-15) die Bereichsprüfung (Personen nach Einsatzbereich, Bedarf der Einheit);
  *  ohne gültigen eigenen Bereich (W14 L-3) keine. */
@@ -25,7 +26,21 @@ export function pruefBefunde(sitz, einheit, von, bis, { ohneBereich = false } = 
   return befundeFuer(sitz, einheit ? pruefenEinheit(m, einheit, von, bis) : pruefen(m, von, bis));
 }
 
-export function Pruefung({ sitz, ym, setYm, oeffneTag }) {
+/** „Dienst freigeben“ am Befund „Dienst trotz Abwesenheit“ — unter der Zeile, nicht in ihr (sie ist selbst Schaltfläche).
+ *  Ohne Recht nichts; sonstiges Hindernis (abgeschlossener Monat, angeheftet) als Text. */
+function FreigebenAmBefund({ sitz, befund, akt }) {
+  if (befund.art !== "abwesend" || !akt) return null;
+  const z = einteilungenImZeitraum(sitz, sitz.mandant, befund.personId, befund.datum, befund.datum, { amBefund: true })[0];
+  if (!z || z.hindernis === "recht") return null;
+  return (
+    <div className="noprint" style={{ display: "flex", justifyContent: "flex-end", padding: "6px var(--pad-x) 10px", fontSize: 12.5, color: C.dim }}>
+      {z.hindernis ? <span>Freigeben nicht möglich: {HINDERNIS_TEXT[z.hindernis]}.</span>
+        : <Btn size="sm" aria-label={`Dienst freigeben: ${befund.titel}, ${fKurz(befund.datum)}`}
+          onClick={() => akt.dienstFreigeben(befund.personId, befund.datum)}>Dienst freigeben</Btn>}
+    </div>);
+}
+
+export function Pruefung({ sitz, ym, setYm, oeffneTag, akt }) {
   const m = sitz.mandant;
   const [y, mo] = ym.split("-").map(Number);
   const von = `${ym}-01`, bis = `${ym}-${pad(dim_(y, mo - 1))}`;
@@ -233,8 +248,8 @@ export function Pruefung({ sitz, ym, setYm, oeffneTag }) {
           <Card>
             {gez.length === 0
               ? <Leer titel="Keine Befunde" text="Der Monat erfüllt in dieser Kategorie alle hinterlegten Regeln." />
-              : gez.map((b, i) => (
-                <div key={b.id + i} className="listenzeile klick" {...klickbar(() => oeffneTag(b.datum))}
+              : gez.map((b, i) => (<Fragment key={b.id + i}>
+                <div className="listenzeile klick" {...klickbar(() => oeffneTag(b.datum))}
                   style={{ alignItems: "flex-start", gap: 15 }}>
                   <span style={{ paddingTop: 5 }}><Punkt ton={b.schwere === "danger" ? "danger" : "warn"} gross /></span>
                   <div style={{ minWidth: 84 }}>
@@ -260,7 +275,9 @@ export function Pruefung({ sitz, ym, setYm, oeffneTag }) {
                             title={`Regel ${q.regelId} · Regelstand ${REGELSTAND.version}`}>{q.regelId}</span>}
                         </div>);
                     })()}</div>
-                </div>))}
+                </div>
+                <FreigebenAmBefund sitz={sitz} befund={b} akt={akt} />
+              </Fragment>))}
           </Card>
         </>}
         seite={<>
