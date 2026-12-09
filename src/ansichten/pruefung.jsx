@@ -30,7 +30,7 @@ export function pruefBefunde(sitz, einheit, von, bis, { ohneBereich = false } = 
  *  Ohne Recht nichts; sonstiges Hindernis (abgeschlossener Monat, angeheftet) als Text. */
 function FreigebenAmBefund({ sitz, befund, akt }) {
   if (befund.art !== "abwesend" || !akt) return null;
-  const z = einteilungenImZeitraum(sitz, sitz.mandant, befund.personId, befund.datum, befund.datum)[0];
+  const z = einteilungenImZeitraum(sitz, sitz.mandant, befund.personId, befund.datum, befund.datum, { amBefund: true })[0];
   if (!z || z.hindernis === "recht") return null;
   return (
     <div className="noprint" style={{ display: "flex", justifyContent: "flex-end", padding: "6px var(--pad-x) 10px", fontSize: 12.5, color: C.dim }}>

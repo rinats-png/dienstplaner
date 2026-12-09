@@ -9,7 +9,7 @@ import { fKurz, heute, MON } from "../../lib/datum.js";
 import * as SP from "../../speicher.js";
 import { sofortOderKlassisch } from "../../lib/sofortweg.js";
 import { einsatzBeantworten, zelleSetzen } from "../../lib/entwurfsweg.js";
-import { einteilungenImZeitraum, mitFreigabeSchreiben, HINDERNIS_TEXT } from "../../lib/abwesenheit-einteilungen.js";
+import { einteilungenImZeitraum, mitFreigabeSchreiben, vorGestern, HINDERNIS_TEXT } from "../../lib/abwesenheit-einteilungen.js";
 import { korrekturMeldung } from "../../ansichten/korrekturen.jsx";
 import { austrittWertFehler, austrittWeitZurueck } from "../../../server/lib/austritt.mjs";
 import { monatText } from "../../../server/lib/monatsabschluss.mjs";
@@ -64,6 +64,8 @@ export function aktionenPlan(k) {
     k.setEinteilungsfragen((q) => (q.some((x) => x.schluessel === frage.schluessel) ? q : [...q, frage]));
     return true;
   };
+  /* Die Wahl der Rückfrage; Mitternacht dazwischen: was inzwischen vor gestern liegt, bleibt stehen. */
+  const gewaehlt = (wahl) => ((wahl && wahl.freigeben) || []).filter((z) => !vorGestern(z.tag));
   return {
       /* --- Plan --- */
       /* ANW-T03-1: `best` aus dem Warndialog (Tagesfenster) — die Bestätigungen gehen mit derselben Änderung zum Server
@@ -567,16 +569,17 @@ export function aktionenPlan(k) {
       neueAbwesenheit: (pid, art, von, bis, wahl) => {
         if (!wahl && erstFragen({ pid, art, von, bis })) return;
         mitFreigabeSchreiben(k, (m) => ({ ...m, abwesenheiten: [...m.abwesenheiten,
-          { id: uid("a"), personId: pid, art, von, bis, notiz: "" }] }), (wahl && wahl.freigeben) || [], "Abwesenheit eingetragen");
+          { id: uid("a"), personId: pid, art, von, bis, notiz: "" }] }), gewaehlt(wahl), "Abwesenheit eingetragen");
         melde("Abwesenheit eingetragen.");
       },
       /* Am Befund „Dienst trotz Abwesenheit“. */
       dienstFreigeben: (pid, d) => {
-        const z = einteilungenImZeitraum(sitz, stand(), pid, d, d)[0];
+        const z = einteilungenImZeitraum(sitz, stand(), pid, d, d, { amBefund: true })[0];
         if (!z) { melde("An diesem Tag steht keine Einteilung mehr."); return; }
         if (z.hindernis) { melde(`Nicht freigegeben: ${HINDERNIS_TEXT[z.hindernis]}.`); return; }
         mitFreigabeSchreiben(k, null, [z], "Dienst freigegeben");
-        melde(`Dienst am ${fKurz(d)} freigegeben.`);
+        /* Vor gestern kann der Server einen Plan-Nachtrag verlangen — dann ist noch nichts gespeichert. */
+        if (!vorGestern(d)) melde(`Dienst am ${fKurz(d)} freigegeben.`);
       },
       loescheAbwesenheit: (aid) => mUpd((m) => ({ ...m, abwesenheiten: m.abwesenheiten.filter((a) => a.id !== aid) }), "Abwesenheit gelöscht"),
 
@@ -637,7 +640,7 @@ export function aktionenPlan(k) {
           /* W8 (2026-12-03): wie die Genehmigung antragEntschieden — nicht planGeaendert (dringend, Betreff „Dienstplan geändert“, E-13). */
           nachrichten: [baueMitteilung(m, a.personId, "antragEntschieden", "Antrag abgelehnt", `${abwArt(a.art).label} ${fKurz(a.von)} wurde abgelehnt.${text ? " " + text : ""}`, "meine"),
             ...(m.nachrichten || [])].slice(0, 400) };
-        }, (wahl && wahl.freigeben) || [], "Antrag entschieden");
+        }, gewaehlt(wahl), "Antrag entschieden");
       },
   };
 }

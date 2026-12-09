@@ -10,6 +10,7 @@
    angeboten, was er abweisen würde. Abgeschlossene Monate bleiben unberührt.
    ========================================================================== */
 import { einheitAm, planDienst, schichtfolgeOffen } from "../../server/lib/fachpruefung.mjs";
+import { betriebstag } from "../../server/lib/betriebszeit.mjs";
 import { anheftungenLesen, anheftungSperrt } from "../../server/lib/engine/anheften.mjs";
 import { monatAbgeschlossen } from "../../server/lib/monatsabschluss.mjs";
 import { anBereichErlaubt, darfEinheit, istFreigegeben, vorlauf } from "./fachlogik.js";
@@ -18,14 +19,18 @@ import { zellenSetzen, ENTWURFSMODELL_AN } from "./entwurfsweg.js";
 import { baueMitteilung } from "./zustellung.js";
 import { fKurz } from "./datum.js";
 import { uid } from "./format.js";
-import { REGELSTAND } from "../regelwerk.js";
+import { REGELSTAND, addDays } from "../regelwerk.js";
 
 export const HINDERNIS_TEXT = Object.freeze({
   abgeschlossen: "Monat abgeschlossen",
   recht: "keine Berechtigung für diesen Tag",
   angeheftet: "angeheftet; ändern können sie Planung und Leitung",
   fenster: "außerhalb des Zeitraums, den dein Zugang bearbeiten kann",
+  vergangen: "liegt vor gestern; freigeben in der Prüfung mit „Dienst freigeben“",
 });
+
+/** Vor gestern — dieselbe Grenze wie server/lib/plan-nachtrag.mjs: dort kann eine Änderung einen Grund verlangen. */
+export const vorGestern = (tag, heute = betriebstag()) => tag < addDays(heute, -1);
 
 /** Warum lässt sich die Einteilung dieser Person an diesem Tag hier nicht freigeben? (null: sie lässt sich freigeben) */
 function hindernis(sitz, m, p, tag) {
@@ -38,10 +43,12 @@ function hindernis(sitz, m, p, tag) {
 
 /**
  * Ausdrückliche Einteilungen (Abweichung mit Dienst) der Person von `von` bis `bis`, nach Tag sortiert.
+ * `amBefund`: für „Dienst freigeben“ in der Prüfung — nur dort sind Tage vor gestern freigebbar (ggf. mit Plan-Nachtrag);
+ * in der Rückfrage nicht, damit die Abwesenheit nie an einem Nachtrag-Grund hängt.
  * `danach` ist der Dienst laut Schichtfolge, der ohne Einteilung und ohne Abwesenheit gälte ("-" = frei).
  * @returns {Array<{ pid: string, tag: string, dienstId: string, danach: string, hindernis: string | null }>}
  */
-export function einteilungenImZeitraum(sitz, m, pid, von, bis) {
+export function einteilungenImZeitraum(sitz, m, pid, von, bis, { amBefund = false } = {}) {
   const p = (m.personen || []).find((x) => x.id === pid);
   if (!p) return [];
   const vorne = `${pid}|`;
@@ -51,7 +58,7 @@ export function einteilungenImZeitraum(sitz, m, pid, von, bis) {
     .filter((z) => z.tag >= von && z.tag <= bis)
     .sort((a, b) => (a.tag < b.tag ? -1 : 1))
     .map((z) => ({ pid, tag: z.tag, dienstId: z.dienstId, danach: planDienst(m, p, z.tag, einheitAm(p, z.tag)) || "-",
-      hindernis: hindernis(sitz, m, p, z.tag) }));
+      hindernis: hindernis(sitz, m, p, z.tag) || (!amBefund && vorGestern(z.tag) ? "vergangen" : null) }));
 }
 
 /** Entfernt genau diese Einteilungen (rein). Was inzwischen anders ist oder in einem abgeschlossenen Monat liegt, bleibt. */
@@ -77,6 +84,16 @@ export function einteilungenFreigeben(sitz, m, zellen) {
   return nachr.length ? { ...next, nachrichten: [...nachr, ...(next.nachrichten || [])].slice(0, 400) } : next;
 }
 
+/* Freigeben mit Protokolleintrag in der Form von mUpd (App.jsx) — erst hier steht fest, wie viele wirklich entfernt sind. */
+function freigebenMitProtokoll(sitz, m, zellen, text) {
+  const n = einteilungenFreigeben(sitz, m, zellen);
+  const zahl = n === m ? 0 : zellen.filter((z) => n.abweichungen[`${z.pid}|${z.tag}`] === undefined
+    && m.abweichungen[`${z.pid}|${z.tag}`] !== undefined).length;
+  const eintrag = text(zahl);
+  return eintrag ? { ...n, protokoll: [{ id: uid("l"), zeit: new Date().toLocaleString("de-DE"), text: eintrag }, ...(n.protokoll || [])].slice(0, 200) } : n;
+}
+const anzahl = (n) => (n === 1 ? "1 Einteilung" : `${n} Einteilungen`);
+
 /**
  * Schreibt `davor` (Abwesenheit oder Genehmigung; null: nur freigeben) und gibt die gewählten Einteilungen frei — in
  * einem Speichervorgang. Gibt `davor` den Bestand unverändert zurück, bleibt auch die Einteilung stehen. Im aktivierten
@@ -86,16 +103,22 @@ export function einteilungenFreigeben(sitz, m, zellen) {
  */
 export function mitFreigabeSchreiben(k, davor, zellen, text, an = ENTWURFSMODELL_AN) {
   if (!zellen.length) return davor ? k.mUpd(davor, text) : undefined;
-  const mitZahl = `${text} · ${zellen.length === 1 ? "1 Einteilung" : `${zellen.length} Einteilungen`} freigegeben`;
   if (an !== true) {
     return k.mUpd((m) => {
       const n = davor ? davor(m) : m;
-      return davor && n === m ? m : einteilungenFreigeben(k.sitz, n, zellen);
-    }, davor ? mitZahl : text);
+      if (davor && n === m) return m;
+      return freigebenMitProtokoll(k.sitz, n, zellen,
+        (zahl) => (davor ? `${text}${zahl ? ` · ${anzahl(zahl)} freigegeben` : ""}` : zahl ? text : null));
+    }, null);
   }
-  if (davor) k.mUpd(davor, text);
-  return zellenSetzen(k, zellen.map((z) => ({ person: z.pid, tag: z.tag, wert: z.danach })),
-    (nur) => k.mUpd((m) => einteilungenFreigeben(k.sitz, m, nur ? zellen.filter((z) => nur.has(`${z.pid}|${z.tag}`)) : zellen),
-      "Einteilung freigegeben"),
+  const zellenSenden = () => zellenSetzen(k, zellen.map((z) => ({ person: z.pid, tag: z.tag, wert: z.danach })),
+    (nur) => k.mUpd((m) => freigebenMitProtokoll(k.sitz, m, nur ? zellen.filter((z) => nur.has(`${z.pid}|${z.tag}`)) : zellen,
+      (zahl) => (zahl ? `${anzahl(zahl)} freigegeben` : null)), null),
     { folge: () => true, titel: "Dienst freigeben" }, an);
+  if (!davor) return zellenSenden();
+  /* Nur freigeben, wenn `davor` wirklich etwas geändert hat. Der Updater kann aufgeschoben laufen — dann erst danach. */
+  let gelaufen = false, geaendert = false;
+  k.mUpd((m) => { const n = davor(m); gelaufen = true; geaendert = n !== m; return n; }, text);
+  const weiter = () => (geaendert ? zellenSenden() : undefined);
+  return gelaufen ? weiter() : new Promise((ok) => setTimeout(ok, 0)).then(weiter);
 }

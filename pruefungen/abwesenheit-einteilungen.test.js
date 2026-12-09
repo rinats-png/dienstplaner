@@ -69,8 +69,8 @@ describe("Rückfrage vor dem Schreiben", () => {
       const z = aufbau();
       los(z);
       Frage.einteilungsfrageAntworten(z.akt, z.fragen[0], z.fragen[0].zellen);
-      expect(z.texte).toHaveLength(1);
-      expect(z.texte[0]).toContain("2 Einteilungen freigegeben");
+      expect(z.texte).toHaveLength(1);                   // ein Speichervorgang
+      expect(z.m.protokoll[0].text).toContain("2 Einteilungen freigegeben");
       expect(z.m.abwesenheiten).toHaveLength(1);
       expect(Object.keys(z.m.abweichungen).sort()).toEqual(["ich|2026-12-20", "ma|2026-12-19", "ma|2026-12-21"]);
       expect(z.m.aenderungen.map((c) => [c.personId, c.datum, c.von])).toEqual([["ma", "2026-12-20", "F"], ["ma", "2026-12-22", "S"]]);
@@ -112,11 +112,11 @@ describe("Rückfrage vor dem Schreiben", () => {
       m.abweichungen = { "ma|2026-10-30": "F", "ma|2026-11-02": "S" }; } });
     z.akt.neueAbwesenheit("ma", "urlaub", "2026-10-29", "2026-11-03");
     const [alt, neu] = z.fragen[0].zellen;
-    expect([alt.hindernis, neu.hindernis]).toEqual(["abgeschlossen", null]);
+    expect([alt.hindernis, neu.hindernis]).toEqual(["abgeschlossen", "vergangen"]);
     Frage.einteilungsfrageAntworten(z.akt, z.fragen[0], z.fragen[0].zellen);   // selbst wenn alle übergeben würden
-    expect(z.m.abweichungen).toEqual({ "ma|2026-10-30": "F" });
+    expect(z.m.abweichungen).toEqual({ "ma|2026-10-30": "F", "ma|2026-11-02": "S" });   // beides bleibt
     z.akt.dienstFreigeben("ma", "2026-10-30");
-    expect(z.m.abweichungen).toEqual({ "ma|2026-10-30": "F" });
+    expect(z.m.abweichungen["ma|2026-10-30"]).toBe("F");
     expect(z.meldungen.at(-1)).toContain("Monat abgeschlossen");
   });
 
@@ -125,8 +125,46 @@ describe("Rückfrage vor dem Schreiben", () => {
     z.k.ref = { current: { session: { mandantId: z.m.id }, get mandanten() { return [z.m]; } } };
     const zellen = E.einteilungenImZeitraum(z.k.sitz, z.m, "ma", "2026-12-20", "2026-12-22");
     E.mitFreigabeSchreiben(z.k, (m) => ({ ...m, abwesenheiten: [{ id: "u" }] }), zellen, "Abwesenheit eingetragen", true);
-    expect(z.texte).toEqual(["Abwesenheit eingetragen", "Einteilung freigegeben"]);
+    expect(z.texte[0]).toBe("Abwesenheit eingetragen");
+    expect(z.m.protokoll[0].text).toBe("2 Einteilungen freigegeben");
     expect(z.m.abweichungen["ma|2026-12-22"]).toBeUndefined();
+  });
+
+  it("vor gestern: in der Rückfrage nicht freigebbar, am Befund schon — ohne Erfolgsmeldung vorab", () => {
+    const z = aufbau({ aendern: (m) => { m.abweichungen = { "ma|2026-11-02": "S", "ma|2026-11-03": "F" }; } });   // heute 04.11.
+    z.akt.neueAbwesenheit("ma", "urlaub", "2026-11-02", "2026-11-03");
+    expect(z.fragen[0].zellen.map((c) => c.hindernis)).toEqual(["vergangen", null]);
+    z.akt.dienstFreigeben("ma", "2026-11-02");
+    expect(z.m.abweichungen["ma|2026-11-02"]).toBeUndefined();
+    expect(z.meldungen).toEqual([]);
+  });
+
+  it("Protokoll nennt nur die wirklich entfernten Einteilungen", () => {
+    const z = aufbau();
+    z.akt.neueAbwesenheit("ma", "urlaub", "2026-12-20", "2026-12-22");
+    z.k.mUpd((m) => ({ ...m, abweichungen: { ...m.abweichungen, "ma|2026-12-20": "N" } }));
+    Frage.einteilungsfrageAntworten(z.akt, z.fragen[0], z.fragen[0].zellen);
+    expect(z.m.protokoll[0].text).toBe("Abwesenheit eingetragen · 1 Einteilung freigegeben");
+  });
+
+  it("Entwurfsmodell: ändert die Genehmigung nichts, wird nichts freigegeben — auch bei aufgeschobenem Updater", async () => {
+    const z = aufbau();
+    z.k.ref = { current: { session: { mandantId: z.m.id }, get mandanten() { return [z.m]; } } };
+    const zellen = E.einteilungenImZeitraum(z.k.sitz, z.m, "ma", "2026-12-20", "2026-12-22");
+    const vorher = z.m;
+    E.mitFreigabeSchreiben(z.k, (m) => m, zellen, "Antrag entschieden", true);
+    expect(z.m).toBe(vorher);
+    const sofort = z.k.mUpd;
+    z.k.mUpd = (f, t) => { queueMicrotask(() => sofort(f, t)); };
+    await E.mitFreigabeSchreiben(z.k, (m) => m, zellen, "Antrag entschieden", true);
+    expect(z.m).toBe(vorher);
+  });
+
+  it("die Warteschlange zeigt keine Frage eines anderen Betriebs", () => {
+    const z = aufbau();
+    z.akt.neueAbwesenheit("ma", "urlaub", "2026-12-20", "2026-12-22");
+    const fremd = renderToStaticMarkup(React.createElement(Frage.Einteilungsfragen, { fragen: z.fragen, setFragen: () => {}, m: { ...z.m, id: "anderer" }, akt: z.akt }));
+    expect(fremd).toBe("");
   });
 
   it("ohne Planungsrecht wird Freigeben nicht angeboten", () => {
@@ -154,7 +192,7 @@ describe("Befund „Dienst trotz Abwesenheit“", () => {
     z.akt.dienstFreigeben("ma", "2026-12-20");
     expect(z.m.abweichungen["ma|2026-12-20"]).toBeUndefined();
     expect(z.m.abweichungen["ma|2026-12-22"]).toBe("S");
-    expect(z.texte).toEqual(["Dienst freigegeben"]);
+    expect(z.m.protokoll[0].text).toBe("Dienst freigegeben");
     expect(z.m.abwesenheiten).toHaveLength(1);
   });
 
@@ -162,6 +200,6 @@ describe("Befund „Dienst trotz Abwesenheit“", () => {
     const z = aufbau();
     z.akt.neueAbwesenheit("ma", "urlaub", "2026-12-20", "2026-12-22");
     const s = renderToStaticMarkup(React.createElement(Frage.Einteilungsfrage, { frage: z.fragen[0], m: z.m, akt: z.akt, onSchliessen: () => {} }));
-    for (const t of ["stehen 2 Einteilungen", "Abbrechen", "Stehen lassen und eintragen", "Freigeben und eintragen"]) expect(s).toContain(t);
+    for (const t of ["stehen 2 Einteilungen", "Abbrechen: Die Abwesenheit wird nicht eingetragen", "Stehen lassen und eintragen", "Freigeben und eintragen"]) expect(s).toContain(t);
   });
 });

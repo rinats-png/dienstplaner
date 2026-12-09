@@ -263,7 +263,7 @@ import { Import } from "./ansichten/import.jsx";
 import { Dienstbuch } from "./ansichten/dienstbuch.jsx";
 import { Schnellbesetzung } from "./ansichten/schnellbesetzung.jsx";
 import { Warndialog } from "./ansichten/warndialog.jsx";
-import { Einteilungsfrage } from "./app/einteilungsfrage.jsx";
+import { Einteilungsfragen } from "./app/einteilungsfrage.jsx";
 import { Betriebsmittel } from "./ansichten/betriebsmittel.jsx";
 import { Kommandoleiste } from "./ansichten/kommandoleiste.jsx";
 import { Untergrenzen } from "./ansichten/untergrenzen.jsx";
@@ -2093,8 +2093,8 @@ function AppInnen() {
       {/* Der Warndialog steht zuletzt: Er öffnet sich aus anderen Blättern
           heraus (Krankmeldung, Personalakte) und muss über ihnen liegen. */}
       {warnung && !istBetreiber && <Warndialog sitz={sitz} vorgang={warnung} onClose={() => setWarnung(null)} />}
-      {einteilungsfragen.length > 0 && !istBetreiber && einteilungsfragen[0].mandantId === sitz.mandant.id && <Einteilungsfrage key={einteilungsfragen[0].schluessel}
-        frage={einteilungsfragen[0]} m={sitz.mandant} akt={akt} onSchliessen={() => setEinteilungsfragen((q) => q.slice(1))} />}
+      {!istBetreiber && <Einteilungsfragen fragen={einteilungsfragen} setFragen={setEinteilungsfragen}
+        m={sitz.mandant} akt={akt} />}
 
       <Sheet open={!!ausgabe} onClose={() => setAusgabe(null)} titel={ausgabe ? ausgabe.titel : ""} width={740}>
         {/* W153: Ein Hinweis (z. B. Löschlauf „Nicht ausführbar“) ist Lesetext, keine Datei zum Kopieren — ohne Feld, ohne Knopf. */}

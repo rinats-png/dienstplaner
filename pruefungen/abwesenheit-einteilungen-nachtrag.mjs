@@ -7,9 +7,9 @@
    ========================================================================== */
 const NACHTRAG = Object.freeze({
   "src/App.jsx": [
-    ["import { Einteilungsfrage } from \"./app/einteilungsfrage.jsx\";\n", ""],
+    ["import { Einteilungsfragen } from \"./app/einteilungsfrage.jsx\";\n", ""],
     ["  const [einteilungsfragen, setEinteilungsfragen] = useState([]);   // Abwesenheit trifft Einteilungen\n", ""],
-    ["      {einteilungsfragen.length > 0 && !istBetreiber && einteilungsfragen[0].mandantId === sitz.mandant.id && <Einteilungsfrage key={einteilungsfragen[0].schluessel}\n        frage={einteilungsfragen[0]} m={sitz.mandant} akt={akt} onSchliessen={() => setEinteilungsfragen((q) => q.slice(1))} />}\n", ""],
+    ["      {!istBetreiber && <Einteilungsfragen fragen={einteilungsfragen} setFragen={setEinteilungsfragen}\n        m={sitz.mandant} akt={akt} />}\n", ""],
     ["setDetail, setEinf, setEinteilungsfragen, setEskal,", "setDetail, setEinf, setEskal,"],
     ["<Pruefung sitz={sitz} ym={ym} setYm={setYm} oeffneTag={setTag} akt={akt} />", "<Pruefung sitz={sitz} ym={ym} setYm={setYm} oeffneTag={setTag} />"],
   ],
