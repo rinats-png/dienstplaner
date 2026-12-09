@@ -5,7 +5,7 @@
    Schalterebenen, Mandantentrennung, die Ablage des Standes je Person und die Sicht der Beschäftigten (nur eigene Änderungen).
 
    Zugesagt (Auftrag WP-I24, Rest):
-   H1  Prozessschalter CENTRIC_KI_MODUS aus (Vorgabe) oder verstümmelt: 404 an allen drei Wegen, auch mit gültiger Sitzung.
+   H1  Konstante AENDERUNGEN_AN aus (Vorgabe, nicht über die Umgebung schaltbar; nur der Parameter `an` der Prüfungen): 404 an allen drei Wegen.
    H2  Betrieb ohne Freigabe der Funktion F15 (Hauptschalter, Pause, Frage, Schalter): status verfuegbar false, sonst 404.
    H3  Rollen: Leitung und Planung die Planungssicht; Beschäftigte NUR die eigene; Schichtverantwortung, Betriebsrat, Betreiber, Kunde,
        Demo und Zugänge ohne Person 403; ohne Sitzung 401 (nie 401 für eine gültige Sitzung).
@@ -24,7 +24,7 @@ const WIRT = "127.0.0.1:3000";
 const AM = "2026-12-01T08:00:00.000Z";
 const KI_AN = { betrieb: { an: true, am: AM }, funktionen: { F15: { an: true, am: AM } }, betriebsratFrage: { antwort: "nein", am: AM, vonRolle: "leitung" } };
 const ZR = { von: "2099-03-01", bis: "2099-03-31" };
-let wurzel, laden, daten, planaenderungen, kontoSchreiben, ablageSchluessel, B, schutz, grenze, standMod;
+let wurzel, laden, daten, planaenderungen, modulPlan, an = true, kontoSchreiben, ablageSchluessel, B, schutz, grenze, standMod;
 let nr = 0;
 const T = {};
 
@@ -83,15 +83,15 @@ beforeAll(async () => {
   process.env.CENTRIC_DATEN = wurzel;
   process.env.CENTRIC_ABLAGE = "dateien";
   process.env.CENTRIC_PFEFFER = "pfeffer-nur-zum-pruefen-0123456789";
-  delete process.env.CENTRIC_KI_MODUS;
+  delete process.env.CENTRIC_KI_MODUS;   // die Umgebung wirkt nicht (Konstante im Code)
   const { getStore } = await import("../server/lib/ablage.mjs");
   laden = () => getStore({ name: "centric", consistency: "strong" });
   schutz = await import("../server/lib/schutz.mjs");
   grenze = { ...schutz.GRENZEN.planaenderungen };
   schutz.GRENZEN.planaenderungen = { ...grenze, versuche: 100000 };
   daten = (await import("../server/funktionen/daten.mjs")).default;
-  const modul = await import("../server/funktionen/planaenderungen.mjs");
-  planaenderungen = modul.default;
+  modulPlan = await import("../server/funktionen/planaenderungen.mjs");
+  planaenderungen = (req) => modulPlan.planaenderungenBehandeln(req, an);
   ({ kontoSchreiben } = await import("../server/lib/konten.mjs"));
   ({ ablageSchluessel } = await import("../server/lib/codes.mjs"));
   B = await import("../server/lib/bestand.mjs");
@@ -121,29 +121,35 @@ beforeAll(async () => {
   T.lt_d = await sitzung("AENG-LLLL-0016", "leitung", "lt", "m-d", "aen4");
 }, 180000);
 afterAll(async () => { await rm(wurzel, { recursive: true, force: true }); });
-beforeEach(() => { process.env.CENTRIC_KI_MODUS = "an"; });
-afterEach(() => { delete process.env.CENTRIC_KI_MODUS; });
+beforeEach(() => { an = true; process.env.CENTRIC_KI_MODUS = "an"; });
+afterEach(() => { an = true; delete process.env.CENTRIC_KI_MODUS; });
 
-describe("H1 Prozessschalter aus (Vorgabe)", () => {
-  it("aus oder verstümmelt: 404 an allen drei Wegen, auch mit gültiger Sitzung; der Weg meldet sich als abgeschaltet (config.aktiv)", async () => {
-    const modul = await import("../server/funktionen/planaenderungen.mjs");
-    for (const wert of [undefined, "", "aus", "AN", "An", "true", "1", "ja", " an", "an ", "suche"]) {
-      if (wert === undefined) delete process.env.CENTRIC_KI_MODUS; else process.env.CENTRIC_KI_MODUS = wert;
-      expect(modul.config.aktiv(), String(wert)).toBe(false);
-      for (const t of [T.lt, T.ma, T.pl]) {
-        expect((await status(t)).http, `status ${wert}`).toBe(404);
-        expect((await liste(t)).http, `liste ${wert}`).toBe(404);
-        expect((await gesehen(t)).http, `gesehen ${wert}`).toBe(404);
-      }
-      expect((await status(null)).http, "ohne Sitzung " + wert).toBe(404);
+describe("H1 Konstante aus (Vorgabe)", () => {
+  it("die Konstante steht im Code auf false; der Weg ist abgeschaltet (config.aktiv) und der Standard-Handler antwortet 404, auch mit Umgebung und Sitzung", async () => {
+    expect(modulPlan.AENDERUNGEN_AN).toBe(false);
+    expect(modulPlan.config.aktiv()).toBe(false);
+    process.env.CENTRIC_KI_MODUS = "an";
+    for (const [pfad, methode] of [["/api/planaenderungen/status", "GET"], ["/api/planaenderungen", "POST"], ["/api/planaenderungen/gesehen", "POST"]]) {
+      const a = await modulPlan.default(new Request(`http://${WIRT}${pfad}`, { method: methode, headers: { host: WIRT, origin: `http://${WIRT}`, authorization: `Bearer ${T.lt}`, "content-type": "application/json" },
+        ...(methode === "GET" ? {} : { body: JSON.stringify({ zeitraum: ZR }) }) }));
+      expect(a.status, pfad).toBe(404);
     }
     expect(await speicherSchluessel()).toEqual([]);
   });
-  it("an: der Weg ist aktiv; der Wert wird bei jeder Anfrage gelesen", async () => {
-    const modul = await import("../server/funktionen/planaenderungen.mjs");
-    expect(modul.config.aktiv()).toBe(true);
+  it("jeder Wert außer genau true schaltet nicht ein (Parameter der Prüfungen)", async () => {
+    for (const wert of [undefined, false, null, "an", "true", 1, 0, {}]) {
+      an = wert;
+      for (const t of [T.lt, T.ma, null]) {
+        expect((await status(t)).http, `status ${String(wert)}`).toBe(404);
+        expect((await liste(t)).http, `liste ${String(wert)}`).toBe(404);
+        expect((await gesehen(t)).http, `gesehen ${String(wert)}`).toBe(404);
+      }
+    }
+    expect(await speicherSchluessel()).toEqual([]);
+  });
+  it("an (nur in der Prüfung): Weg bedient; Betriebsstand und Sitzung zählen weiter", async () => {
     expect((await status(T.lt)).http).toBe(200);
-    delete process.env.CENTRIC_KI_MODUS;
+    an = false;
     expect((await status(T.lt)).http).toBe(404);
   });
 });

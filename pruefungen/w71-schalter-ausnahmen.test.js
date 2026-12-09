@@ -18,7 +18,6 @@ const GEPINNT = [
   "CENTRIC_HILFE_ASSISTENT",
   "CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE",   // W80 F6 (Entscheidung 04.12.2026 15:00): Stichtag der Altfeed-Sperre je Betrieb
   "CENTRIC_KETTE_AUS",
-  "CENTRIC_KI_MODUS",   // WP-I24: Prozessschalter der Intelligence (genau „an“); Weg /api/planaenderungen
   "CENTRIC_KONTOWIEDERHERSTELLUNG",
   "CENTRIC_MAILBESTAETIGUNG",
   "CENTRIC_PROBECONTAINER",

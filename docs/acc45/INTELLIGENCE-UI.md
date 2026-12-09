@@ -14,6 +14,6 @@ KiAntwort und Änderungsübersicht haben heute keinen Verbraucher, der ohne Rout
 |---|---|---|
 | KiAntwort (F1/F2, I22) | Serverroute, die eine Gateway-Antwort im Schema von `antwortLesen` liefert; es gibt keine Route `/ki` (Grenztest `intelligence-gateway-grenzen` verbietet sie) | Route und Ansicht je Funktion, Produktfreigabe F1/F2 |
 | Hilfe-Frage (F9, I23, PR 219) | nichts: `hilfe-frage.jsx` hat eine eigene Darstellung. `/api/hilfe/frage` liefert `modell: { status, text }`, nicht die Gateway-Antwort; KiAntwort würde dort nur doppeln | kein Einhängen; Umstellung nur mit Änderung des Antwortformats |
-| Änderungsübersicht (F15, I24) | eingehängt (WP-I24 Rest): Weg `/api/planaenderungen` (Prozessschalter `CENTRIC_KI_MODUS`, Betrieb, Rolle) und Karte `AenderungenKarte` in Prioritäten; ohne `verfuegbar: true` des Servers wird nichts gezeigt | erledigt, siehe `wp-i24-nachweis.md` |
+| Änderungsübersicht (F15, I24) | eingehängt (WP-I24 Rest): Weg `/api/planaenderungen` (Konstante `AENDERUNGEN_AN`, Betrieb, Rolle) und Karte `AenderungenKarte` in Prioritäten; ohne `verfuegbar: true` des Servers wird nichts gezeigt | erledigt, siehe `wp-i24-nachweis.md` |
 
 Sobald eine Route besteht: KiAntwort dort einhängen, nur hinter dem Schalter der Funktion, und kein Wort „KI“ in der Oberfläche, solange die Funktion aus ist.

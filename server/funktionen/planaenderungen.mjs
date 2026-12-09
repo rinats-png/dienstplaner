@@ -5,7 +5,6 @@ import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
 import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant } from "../lib/rechte.mjs";
 import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
-import { kiModus } from "../lib/schalter.mjs";
 import { kiBetriebsEntscheidung } from "../lib/ki-steuerung.mjs";
 import { laufenderTag } from "../lib/planfreigabe.mjs";
 import { standLesen, standSchreiben } from "../lib/aenderungsstand.mjs";
@@ -21,13 +20,18 @@ import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
      POST /api/planaenderungen/gesehen  { zeitraum: { von, bis } } → legt den heutigen Stand als „gesehen“ ab (eine Ablage je
                                         Person und Raum, 60 Tage, server/lib/aenderungsstand.mjs)
 
-   Zwei Ebenen, beide Vorgabe AUS: der Prozessschalter CENTRIC_KI_MODUS (genau „an“; aus = 404 vor jedem Rumpf, `config.aktiv`)
+   Zwei Ebenen, beide Vorgabe AUS: die Konstante AENDERUNGEN_AN (unten; aus = 404 vor jedem Rumpf, `config.aktiv`)
    und der Betrieb (Hauptschalter, Pause, Mitbestimmungsfrage und Schalter F15 der Intelligence-Steuerung, ki-steuerung.mjs;
    nicht freigegeben = 404). Danach entscheidet die WIRKSAME Rolle (Person im Betrieb, nicht der Zugangscode): Leitung und Planung
    bekommen die Planungsübersicht, Beschäftigte die eigene; alle anderen (Schichtverantwortung, Betriebsrat, Betreiber, Kunde,
    Demo-, Sicherungs- und Intelligence-Zugänge, unbekannte Rollen) 403. Rolle, Person, Raum und Betrieb stammen nur aus der Sitzung.
    Kein Modell, kein Gateway, kein Netz: die Zusammenfassung ist „nicht verfügbar“. Der Rumpf trägt nur den Zeitraum.
    ========================================================================== */
+
+/** Schalter der Änderungsübersicht (WP-I24). Harte Konstante im Code nach dem Muster von ENTWURFSMODELL_AN und PLANER_AN, ausdrücklich
+    NICHT über die Umgebung schaltbar; Vorgabe false. Nur die Prüfungen schalten sie um, über den Parameter `an` von
+    `planaenderungenBehandeln`. Aus: der Weg ist nicht eingehängt (`config.aktiv`) und antwortet auch beim direkten Aufruf 404. */
+export const AENDERUNGEN_AN = false;
 
 const store = () => getStore({ name: "centric", consistency: "strong" });
 const antwort = (d, status = 200) => new Response(JSON.stringify(d), {
@@ -48,7 +52,10 @@ function kernFehler(e) {
   return null;
 }
 
-export default async (req) => {
+export default (req) => planaenderungenBehandeln(req);
+
+/** @param {Request} req @param {boolean} [an] nur für Prüfungen (Vorgabe AENDERUNGEN_AN) */
+export async function planaenderungenBehandeln(req, an = AENDERUNGEN_AN) {
   const url = new URL(req.url);
   const pfad = url.pathname;
   const istStatus = pfad === "/api/planaenderungen/status";
@@ -59,7 +66,7 @@ export default async (req) => {
     return antwort({ fehler: "Methode nicht erlaubt." }, 405);
   if (!istStatus && !herkunftErlaubt(req)) return antwort({ fehler: "Diese Anfrage kommt nicht von der Anwendung." }, 403);
   /* Erste Ebene (auch hier, falls die Funktion ohne `config.aktiv` gerufen wird): aus = 404, noch vor der Sitzung. */
-  if (kiModus() !== "an") return antwort({ fehler: "Gibt es nicht." }, 404);
+  if (an !== true) return antwort({ fehler: "Gibt es nicht." }, 404);
 
   try {
     const s = (await arbeitssitzungLesen(req, { store: store() })).sitzung;
@@ -96,7 +103,7 @@ export default async (req) => {
     const gemeinsam = {
       sitzung, anfrage: { zeitraum: rumpf.zeitraum }, heute: laufenderTag(),
       ladeBestand: async () => bestand,
-      schalter: { prozess: () => kiModus(), laufzeit: () => (betriebOk ? "an" : "aus") },
+      schalter: { prozess: () => "an", laufzeit: () => (betriebOk ? "an" : "aus") },
       funktionenFreigegeben: ["F15"],
     };
 
@@ -120,10 +127,10 @@ export default async (req) => {
     await protokoll("fehler", kennungPerson(null), "planaenderungen", "Fehler in der Änderungsübersicht").catch(() => {});
     return antwort({ fehler: "Serverfehler", text: "Das hat nicht geklappt. Versuch es noch einmal." }, 500);
   }
-};
+}
 
 export const config = {
   path: ["/api/planaenderungen", "/api/planaenderungen/status", "/api/planaenderungen/gesehen"],
   rumpfMax: 1024,
-  aktiv: () => kiModus() === "an",
+  aktiv: () => AENDERUNGEN_AN === true,
 };
