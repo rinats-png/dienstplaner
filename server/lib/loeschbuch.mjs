@@ -34,6 +34,10 @@
                  Aufbewahrungsregeln des Bestands (aufbewahrung.mjs, `raeumen`:
                  gesetzliche Fristen, Zurückgehaltenes und Ausnahmen bleiben).
      konto       gelöschtes Konto (unbestätigte Selbstregistrierung).
+     raum        vollständig gelöschter Datenraum (geschrieben von neueren Ständen).
+   Rückweg-Stand: „raum“ und die Sperrmenge `ohne` eines Löschlaufs werden gelesen, erhalten und beachtet, damit dieser
+   Stand nach einem Rückwechsel das Buch eines neueren Stands weiterführen kann. Er erzeugt selbst keine solchen Einträge
+   (außer aus einem offenen Nachtrag des neueren Stands). Alles andere Unbekannte bleibt fail-closed.
    Mitgliedschaften, Zugangscodes und widerrufene Faktoren stehen schon in
    ihren Büchern (kontowiderrufbuch.mjs mit Abschnitt `abgeloest`,
    widerrufbuch.mjs) und werden dort beim Start nachgezogen bzw. bei jeder
@@ -67,7 +71,7 @@ export const LOESCHBUCH_STAND = (/** @type {string} */ raum) => `loeschbuch:stan
 export const LOESCHBUCH_NACHTRAG = "loeschbuch:nachtrag";
 /** Der „Raum“ raumloser Einträge (Konten). */
 export const OHNE_RAUM = "-";
-export const ARTEN = Object.freeze(["person", "loeschlauf", "konto"]);
+export const ARTEN = Object.freeze(["person", "loeschlauf", "konto", "raum"]);
 /** Höchstdauer einer Ausnahme des Betreibers. */
 export const AUSNAHME_MAX_STUNDEN = 24;
 
@@ -75,6 +79,11 @@ const FASSUNG = 1;
 const ID_FORM = /^[0-9a-f]{32}$/;
 const HEX64 = /^[0-9a-f]{64}$/;
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
+/* Sperrmenge eines Löschlaufs (`ohne`): nur Codes, sortiert, im Ziel und im MAC. */
+const OHNE_CODES = Object.freeze(["plan", "stamm", "grund", "standort", "planerRueckgaengig"]);
+const ohneCodes = (/** @type {any} */ o) => (Array.isArray(o) ? [...new Set(o.map(String))].filter((x) => OHNE_CODES.includes(x)).sort() : []);
+const ohneKennung = (/** @type {any} */ o) => { const c = ohneCodes(o); return c.length ? `|ohne=${c.join(",")}` : ""; };
+const ohneGueltig = (/** @type {any} */ o) => Array.isArray(o) && o.length > 0 && o.every((c, i) => OHNE_CODES.includes(c) && (i === 0 || o[i - 1] < c));
 const NULL64 = "0".repeat(64);
 const zufall = () => randomBytes(16).toString("hex");
 const istMap = (x) => !!x && typeof x === "object" && !Array.isArray(x);
@@ -110,20 +119,23 @@ const hmac = (/** @type {Buffer} */ k, /** @type {string} */ t) => createHmac("s
 /**
  * Die Kennungen eines Eintrags aus Klartext (nur hier; ins Buch gehen nur die HMACs).
  * @param {any} b Buch (Epoche) @param {{art: string, raum?: string, mandantId?: string, personId?: string, tag?: string,
- *   accountId?: string}} e @param {string} [pfeffer]
+ *   accountId?: string, ohne?: string[]}} e @param {string} [pfeffer]
  */
 export function kennungen(b, e, pfeffer) {
   const k = schluessel("kennung", b.epoche, pfeffer);
   const raum = e.art === "konto" ? OHNE_RAUM : String(e.raum);
   const r = hmac(k, `raum|${raum}`);
-  const m = e.art === "konto" ? hmac(k, "mandant|-") : hmac(k, `mandant|${raum}|${String(e.mandantId)}`);
-  const ziel = e.art === "person" ? hmac(k, `person|${raum}|${String(e.mandantId)}|${String(e.personId)}`)
-    : e.art === "loeschlauf" ? hmac(k, `loeschlauf|${raum}|${String(e.mandantId)}|${String(e.tag)}`)
+  const m = e.art === "konto" ? hmac(k, "mandant|-") : e.art === "raum" ? hmac(k, `mandant|${raum}|-`)
+    : hmac(k, `mandant|${raum}|${String(e.mandantId)}`);
+  const ziel = e.art === "raum" ? hmac(k, `raumloeschung|${raum}`)
+    : e.art === "person" ? hmac(k, `person|${raum}|${String(e.mandantId)}|${String(e.personId)}`)
+    : e.art === "loeschlauf" ? hmac(k, `loeschlauf|${raum}|${String(e.mandantId)}|${String(e.tag)}${ohneKennung(e.ohne)}`)
       : hmac(k, `konto|${String(e.accountId)}`);
   return { raum: r, mandant: m, ziel };
 }
 
-const eintragKanonisch = (e) => JSON.stringify([e.n, e.am, e.art, e.raum, e.mandant, e.ziel, e.tag ?? null, e.vor]);
+const eintragKanonisch = (e) => JSON.stringify([e.n, e.am, e.art, e.raum, e.mandant, e.ziel, e.tag ?? null, e.vor,
+  ...(e.ohne !== undefined ? [e.ohne] : [])]);
 const eintragMac = (b, e, pfeffer) => hmac(schluessel("kette", b.epoche, pfeffer), eintragKanonisch(e));
 const buchKanonisch = (b) => JSON.stringify({ fassung: b.fassung, id: b.id, ids: [...b.ids], epoche: b.epoche,
   eintraege: b.eintraege.map((e) => [eintragKanonisch(e), e.mac]) });
@@ -150,7 +162,7 @@ export function loeschbuchPruefen(o, pfeffer) {
     const e = o.eintraege[i];
     if (!istMap(e) || e.n !== i + 1 || !TAG.test(String(e.am)) || !ARTEN.includes(e.art) || !HEX64.test(e.raum)
       || !HEX64.test(e.mandant) || !HEX64.test(e.ziel) || (e.tag !== undefined && !TAG.test(String(e.tag)))
-      || e.vor !== vor || !HEX64.test(e.mac))
+      || e.vor !== vor || !HEX64.test(e.mac) || (e.ohne !== undefined && (e.art !== "loeschlauf" || !ohneGueltig(e.ohne))))
       throw kaputt("ist beschädigt (Kette)");
     if (!gleich(eintragMac(o, e, pfeffer), e.mac)) throw kaputt("trägt einen falschen Eintrag (Kette verändert oder anderer Pfeffer)");
     vor = e.mac;
@@ -168,9 +180,13 @@ export function eintragAnhaengen(b, e, am = new Date().toISOString().slice(0, 10
   if (e.art === "loeschlauf" && !TAG.test(String(e.tag))) throw new LoeschbuchFehler("Löschlauf ohne gültigen Tag.");
   const k = kennungen(b, e, pfeffer);
   if (b.eintraege.some((x) => x.art === e.art && x.ziel === k.ziel)) return false;
+  /* Ein Lauf ohne Serverweg (auch das Nachspielen hier) ändert die Sperrmenge eines schon gebuchten Tages nicht. */
+  if (e.art === "loeschlauf" && /** @type {any} */ (e).serverweg !== true
+    && b.eintraege.some((x) => x.art === "loeschlauf" && x.mandant === k.mandant && x.tag === String(e.tag))) return false;
   const vor = b.eintraege.length ? b.eintraege[b.eintraege.length - 1].mac : NULL64;
+  const ohne = e.art === "loeschlauf" ? ohneCodes(/** @type {any} */ (e).ohne) : [];
   const neu = { n: b.eintraege.length + 1, am: String(am).slice(0, 10), art: e.art, ...k,
-    ...(e.art === "loeschlauf" ? { tag: String(e.tag) } : {}), vor };
+    ...(e.art === "loeschlauf" ? { tag: String(e.tag) } : {}), vor, ...(ohne.length ? { ohne } : {}) };
   b.eintraege.push({ ...neu, mac: eintragMac(b, neu, pfeffer) });
   return true;
 }
@@ -276,7 +292,7 @@ export function loeschungenAusSchreiben(alt, neu) {
  * Alle Einträge eines Raums auf einen vollständigen Bestand anwenden — rein, idempotent. Nur Betriebe und Personen,
  * deren Kennung zum Eintrag passt (Raum, Betrieb und Ziel sind in jeder Kennung gebunden: kein Übergriff).
  * @param {any} b Buch @param {any} bestand @param {string} raum
- * @param {{raeumen: (m: any, tag: string) => {mandant: any}, anonymisiere: (p: any) => any, pfeffer?: string}} werkzeug
+ * @param {{raeumen: (m: any, tag: string, o?: {gesperrt?: Set<string>}) => {mandant: any}, anonymisiere: (p: any) => any, pfeffer?: string}} werkzeug
  * @returns {{bestand: any, geaendert: number}}
  */
 export function bestandBereinigen(b, bestand, raum, { raeumen, anonymisiere, pfeffer }) {
@@ -293,10 +309,18 @@ export function bestandBereinigen(b, bestand, raum, { raeumen, anonymisiere, pfe
     let m = m0;
     /* Löschläufe in Tagesfolge, nur die, die der Stand noch nicht hinter sich hat — mit SEINEN Regeln (Fristen,
        Zurückgehaltenes, gesetzliche Aufbewahrung bleiben, wie raeumen sie kennt). */
-    const tage = hier.filter((e) => e.art === "loeschlauf" && e.tag).map((e) => String(e.tag)).sort();
-    for (const tag of tage) {
+    /* Je Tag ohne die Sperrmenge (`ohne`) der Läufe dieses Tages (mehrere: Schnittmenge) — nie mehr löschen als sie. */
+    const jeTag = new Map();
+    for (const e of hier) {
+      if (e.art !== "loeschlauf" || !e.tag) continue;
+      const s = new Set(Array.isArray(e.ohne) ? e.ohne : []);
+      const vor = jeTag.get(String(e.tag));
+      jeTag.set(String(e.tag), vor ? new Set([...vor].filter((c) => s.has(c))) : s);
+    }
+    for (const tag of [...jeTag.keys()].sort()) {
       if (String(m.aufbewahrung?.zuletztGeraeumt || "") >= tag) continue;
-      m = { ...raeumen(m, tag).mandant };
+      const sperre = jeTag.get(tag);
+      m = { ...(sperre.size ? raeumen(m, tag, { gesperrt: sperre }) : raeumen(m, tag)).mandant };
       geaendert++;
     }
     /* Ziel → Tag des Eintrags (anonymSeit wie beim ursprünglichen Anonymisieren). */
@@ -558,17 +582,21 @@ export async function raumFreigabe(store, raum, { ms = Date.now() } = {}) {
     if (await ausnahmeGilt(raum, ms)) return { frei: true, angewandt: 0, ausnahme: true };
     return { frei: false, grund: "buch" };
   }
+  /* Ein gelöschter Raum (Art „raum“) kommt mit einem alten Bild nicht zurück — nur die Ausnahme des Betreibers. */
+  const ausnahme = eintraegeDesRaums(b, raum).some((e) => e.art === "raum");
+  if (ausnahme && !(await ausnahmeGilt(raum, ms))) return { frei: false, grund: "raum-geloescht" };
+  const mit = ausnahme ? { ausnahme: true } : {};
   try {
     const soll = eintraegeDesRaums(b, raum).length;
     const s = await standLesen(store, raum);
-    if (s && s.id === b.id && s.n === soll) return { frei: true, angewandt: 0 };
+    if (s && s.id === b.id && s.n === soll) return { frei: true, angewandt: 0, ...mit };
     /* Die Ablage kennt MEHR Einträge dieses Raums als das Buch (oder ein anderes Buch): das Buch wurde gekürzt oder
        ersetzt — nicht freigeben. Ein fehlender Stand heißt: noch nie angewandt (Einführung, ältestes Bild). */
     if (s && s.id === b.id && s.n > soll) return { frei: false, grund: "buch-kuerzer" };
     if (s && !b.ids.includes(s.id)) return { frei: false, grund: "buch-fremd" };
     const angewandt = await anwenden(store, b, raum);
     await store.setJSON(LOESCHBUCH_STAND(raum), { id: b.id, n: soll });
-    return { frei: true, angewandt };
+    return { frei: true, angewandt, ...mit };
   } catch {
     return { frei: false, grund: "anwenden" };
   }
@@ -577,7 +605,7 @@ export async function raumFreigabe(store, raum, { ms = Date.now() } = {}) {
 /**
  * In-App-Wiederherstellung (daten.mjs): den zurückzuspielenden Bestand VOR dem Schreiben bereinigen. Aus: unverändert.
  * An und Buch oder Widerrufbücher nicht prüfbar (ohne Ausnahme des Betreibers): ok false — nichts zurückspielen.
- * @returns {Promise<{ok: true, bestand: any, angewandt: number}|{ok: false}>}
+ * @returns {Promise<{ok: true, bestand: any, angewandt: number}|{ok: false, grund?: string}>}
  */
 export async function bestandVorFreigabe(store, raum, bestand, { ms = Date.now() } = {}) {
   if (!loeschbuchAn()) return { ok: true, bestand, angewandt: 0 };
@@ -589,6 +617,7 @@ export async function bestandVorFreigabe(store, raum, bestand, { ms = Date.now()
     if (await ausnahmeGilt(raum, ms)) return { ok: true, bestand, angewandt: 0 };
     return { ok: false };
   }
+  if (eintraegeDesRaums(b, raum).some((e) => e.art === "raum") && !(await ausnahmeGilt(raum, ms))) return { ok: false, grund: "raum-geloescht" };
   const { raeumen, anonymisiere } = await import("./aufbewahrung.mjs");
   const r = bestandBereinigen(b, bestand, raum, { raeumen, anonymisiere });
   return { ok: true, bestand: r.bestand, angewandt: r.geaendert };

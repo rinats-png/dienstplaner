@@ -469,7 +469,9 @@ function gesperrteStichtage(st, gesperrt) {
   return { ...st,
     ...(gesperrt.has("plan") ? { plan: NIE } : {}),
     ...(gesperrt.has("stamm") ? { stamm: NIE } : {}),
-    ...(gesperrt.has("grund") ? { grund: NIE, standort: NIE } : {}) };
+    ...(gesperrt.has("grund") ? { grund: NIE, standort: NIE } : {}),
+    /* Rückweg-Stand: „standort“ allein aus der Sperrmenge (`ohne`) eines neueren Löschbuchs. */
+    ...(gesperrt.has("standort") ? { standort: NIE } : {}) };
 }
 
 /* Die Auswahl der Personen an einem Stichtag der Stammdaten — eine Regel für vorschau() und faelligePersonen(). */
