@@ -29,6 +29,63 @@ Die Einrichtung setzt voraus, dass vor H6 nur bekannte Zugänge bestanden. Ob ei
 hat, kann das Tor nicht feststellen; dafür arbeitet der Betreiber nach H6 die Prüfliste unten ab. Die Bewertung
 und die Alternative (Neuaufsetzen) stehen in der vertraulichen Betreiberunterlage.
 
+## Harte Voraussetzung vor jedem Entzug (Prüfschritt mit Abbruch)
+Bestehende Administratorzugänge und -berechtigungen werden erst entzogen, **nachdem** die eingeschränkten Ersatzwege und der
+unabhängige Notzugang erfolgreich geprüft sind. Das betrifft den alten Zugang der Entwicklung (H6), die Anmeldung als root über
+SSH (M-2b) und den Betreibertoken der Entwicklung auf ihrem Rechner. Vorher gilt keiner dieser Schritte als ausführbar.
+- [ ] **Notzugang tatsächlich benutzt** (H0): Anmeldung als root an der Konsole des Anbieters; Termius als Betriebskonto mit
+      Betreiberschlüssel und `sudo -v`; ein dritter Betreiberschlüssel, der nicht auf dem Entwicklungsrechner liegt, ist
+      auffindbar. Ein nur bekanntes Passwort oder ein nur vorhandener Schlüssel genügt nicht.
+- [ ] **Ersatzweg der Auslieferung** (H5a): Kandidat und Abnahme über das Tor mit K1 sind gelungen. Das belegt das Tor selbst;
+      `alte-zugaenge-entziehen` bricht sonst ab.
+- [ ] **Ersatzwege der Entwicklung**: `status` mit k0 vom Entwicklungsrechner gelingt; dort ist nur noch das eingeschränkte
+      Konto angemeldet und kann pushen, einen Pull Request öffnen und einen Workflow starten.
+Erst danach: alter Zugang (`alte-zugaenge-entziehen --ausfuehren --zweite-sitzung-offen --notzugang-geprueft`), Widerruf des
+Betreibertokens, Sperre der root-Anmeldung (`root-anmeldung-binden --ausfuehren --root-abgewiesen --notzugang-geprueft`).
+`--notzugang-geprueft` ist die ausdrückliche Erklärung des Betreibers, dass der erste und der dritte Punkt erfüllt sind; ohne
+sie bricht der Installer mit Rückgabe 2 ab und ändert nichts. **Fehlt ein Punkt: abbrechen, nichts entziehen, melden.**
+
+## Rückweg und Daten (ED-7 A)
+Der automatische Rückweg von `vps-deploy.sh` setzt nur das Bild zurück, nie `data/` oder `zustand/`. Er ist nur sicher, wenn das
+alte Bild mit den Daten umgehen kann, die das neue schon angefasst haben könnte. Deshalb:
+- Die Auslieferung weist das selbst aus: Datei `deploy/rueckweg-datenstand` im ausgelieferten Commit (fünf Zeilen, Format und
+  Hilfsprogramm `deploy/rueckweg-daten.py`): erklärte Basis (`gegenueber=`, die laufende Revision), `datenumstellung=keine|ja`,
+  `rueckweg-datenvertraeglich=ja|nein`, Nachweis (Pfad im Baum). Erzeugen: `python3 -I -S deploy/rueckweg-daten.py schreiben …`.
+- Der Server prüft das beim Ausliefern selbst, aus dem durch Prüfsumme bestätigten Quellarchiv, nicht aus einer Eingabe des
+  Workflows. **Fail-closed:** Fehlt die Datei oder weicht sie in einem Byte von der Form ab, widerspricht sie sich, nennt sie eine
+  andere laufende Revision als die tatsächlich laufende, liegt der Nachweis nicht im Baum oder ist der Rückweg als nicht
+  verträglich erklärt, gibt es **keinen automatischen Rückweg**.
+- Scheitert dann der Wechsel nach dem Start des neuen Bilds, bleibt der Dienst, wie er ist: nichts wird zurückgesetzt, gestoppt
+  oder gelöscht, `data/` und `zustand/` bleiben unberührt, der Rückwegsatz `.vor-<ST>` liegt bereit. Das Protokoll sagt „DIENST
+  GESTÖRT, KEIN automatischer Rückweg“, der Schalter endet mit 7, das Tor antwortet `FEHLER dienst-gestoert`, der Vermerk
+  „unterbrochen“ bleibt stehen, und das Tor schaltet nichts mehr, bis der Betreiber entschieden und quittiert hat. Es gibt
+  keinen Weg, der Daten zurückspielt oder löscht.
+- Vor dem Start des neuen Bilds (Abbruch in der Vorprüfung, den Proben auf Kopien oder beim Anhalten) ist der alte Stand
+  unverändert oder wird unverändert wieder gestartet; das ist unabhängig von der Erklärung.
+- Die Auslieferung selbst bleibt auch ohne Erklärung möglich (nur ohne Automatik). Die Zusammenfassungen von `freigabe.yml` und
+  `ausliefern.yml` zeigen eine Vorschau (`RUECKWEG-ERKLAERUNG …`) zur Freigabe; maßgeblich ist die Prüfung des Servers.
+  Der Rückweg des Tors (Stufe A, `rueckweg`) hat keine Erklärung: Scheitert er, bleibt der Dienst ebenfalls, wie er ist.
+- Für die erste Auslieferung über das Tor trägt dieser Stand die Erklärung selbst (siehe unten).
+
+### Datenstand der ersten Auslieferung
+Gegenüber dem bis dahin ausgelieferten Stand `b698166bc6e776e4c8c4a489087b3453c57eb01a` ändert der Pull Request des Tors nur
+Pfade außerhalb des Anwendungsbilds: `tor/`, `deploy/autonom/`, `deploy/rueckweg-*`, `.github/`, `pruefungen/` und `docs/`
+(sowie die Einzeldateien `deploy/freigabe-lib.sh` und `deploy/inventur-sammler.sh`). `server.mjs`, `server/`, `src/`,
+`package.json` und `package-lock.json` sind unverändert; es gibt keine Datenumstellung. Nachprüfbar mit
+`git diff --stat b698166bc6e776e4c8c4a489087b3453c57eb01a <C> -- server.mjs server src package.json package-lock.json` (ohne Ausgabe).
+Die Erklärung `deploy/rueckweg-datenstand` verweist auf diesen Abschnitt und gilt nur, solange genau diese Revision läuft.
+
+## Pull Requests und Code-Inhaber (ED-4 A, ED-3 B)
+- Zuerst der Nachzug-Pull-Request: Zweig `edeploy1a/nachzug`, Kopf genau der ausgelieferte Stand; der Unterschied zu diesem
+  Stand ist leer, die Pflicht-Checks müssen grün sein. **Zusammenführen nur mit „Create a merge commit“**: Bei „Squash“ und
+  „Rebase“ entstünden neue Commits, die den laufenden Stand nicht als Vorfahren enthalten; das Tor liefert nur Nachfahren aus.
+- Danach der Pull Request des Tors: Zweig `edeploy1a/tor-pr`, aufgesetzt auf den Nachzug-Kopf; er enthält nur `tor/`, die Workflows
+  des Tors, `deploy/autonom/`, Prüfungen, Dokumentation und die Code-Inhaber-Datei.
+- `.github/CODEOWNERS` verlangt mit `*` für jede Änderung an `main` die Freigabe des Betreibers (zusätzlich einzeln `/tor/`, `/.github/`,
+  `/deploy/`, `/Dockerfile`, Release-Pfade). Wirksam ist das nur dort, wo ein Ruleset Code-Owner-Review verlangt (`main`,
+  `integration/release-v4`). Die Entwicklungs- und Integrationslinie `acc45/steuerung-archiv` hat weder Ruleset noch Zweigschutz;
+  die Entwicklung dort bleibt unverändert möglich.
+
 ## Reihenfolge der Betreiberschritte (ersetzt „H5 vor H6“)
 1. H0 bis H3; H4: `installieren.sh trocken`, dann `ausfuehren` (root, frischer voller Klon des freigegebenen Commits);
    `tor-baum` mit `tor-pruefsumme.yml` vergleichen, Startbild bestätigen, Inventur lesen.
@@ -36,8 +93,8 @@ und die Alternative (Neuaufsetzen) stehen in der vertraulichen Betreiberunterlag
    `TOR_K2` und `TOR_K3` noch nicht eintragen. Alle Schlüssel aus H4 sind **vorläufig** und werden nach H6
    ersetzt.
 3. **H5a:** Probelauf nur mit K1 (`freigabe.yml`). `status` meldet hier erwartungsgemäß `zugang=abweichung`.
-4. **H6** (vorher „SSH-Härtung“, unten): `installieren.sh alte-zugaenge-entziehen` (trocken, dann mit `--ausfuehren --zweite-sitzung-offen`);
-   geht erst nach einer erfolgreichen Abnahme über das Tor.
+4. **H6** (vorher „SSH-Härtung“, unten): `installieren.sh alte-zugaenge-entziehen` (trocken, dann mit `--ausfuehren --zweite-sitzung-offen --notzugang-geprueft`);
+   geht erst nach einer erfolgreichen Abnahme über das Tor und nach der harten Voraussetzung (oben; Notzugang und Ersatzwege geprüft, sonst Abbruch).
 5. **Prüfliste (unten), neuer Klon, dann Rotation.** Der Klon aus H4 wird nach H6 nicht mehr
    benutzt. Als root neu anlegen, mit demselben Commit wie in H4 (steht in `/var/lib/centric-tor-rueckbau/angaben`):
    `umask 022; git clone https://github.com/rinats-png/dienstplaner.git /root/centric-tor-klon-h6` und
@@ -107,7 +164,7 @@ Tor bindet sich an diese Sperre. Keine neuen Rechte, kein Dienst, `/root` bleibt
      `--root-abgewiesen` ist eine Selbsterklärung des Betreibers; das Skript prüft das Journal nicht. Dann als Betriebskonto anmelden und mit
      `sudo -v` prüfen.
   6. Als root (über `sudo`) aus dem Klon von H6: `installieren.sh root-anmeldung-binden`, dann mit
-     `--ausfuehren --root-abgewiesen`. `status` muss jetzt `zugang=ok` melden.
+     `--ausfuehren --root-abgewiesen --notzugang-geprueft`. `status` muss jetzt `zugang=ok` melden.
 - **Option, nicht verlangt: `AllowUsers <konto>`.** Beschränkt die Anmeldung über SSH zusätzlich auf das
   Betriebskonto; die Zeile liegt in den erfassten Dateien. Der Installer prüft den Wert nicht. Einführung nur wie die
   SSH-Härtung (zweite Sitzung, `sshd -t`, Neuladen, neue Anmeldung), danach neu binden.
