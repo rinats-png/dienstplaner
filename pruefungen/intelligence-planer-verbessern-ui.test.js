@@ -606,3 +606,101 @@ describe("6. Monatswechsel, Verlassen, Mehrfachklick", () => {
     auf.los(UEBERNOMMEN); await erste;
   });
 });
+
+describe("7. Ziel der Übernahme (Entwurfsmodell): der Server nennt es, die Oberfläche nimmt nichts an", () => {
+  const erzeugt = (ziel) => ({ ...ERZEUGT, daten: { ...ERZEUGT.daten, ...(ziel === undefined ? {} : { ziel }) } });
+  const uebernommen = (ziel, extra = {}) => ({ ...UEBERNOMMEN, daten: { ...UEBERNOMMEN.daten, ziel, ...extra } });
+  const bisPruefen = async (a) => { await biszurListe(a); let p = await a.tu((x) => x.onAlle()); p = await a.tu((x) => x.onPruefen()); return a.tu((x) => x.onNbBestaetigt(true)); };
+
+  it("Entwurf: Liste nennt das Ziel (nichts Automatisches, Veröffentlichen ist ein eigener Schritt); Bestätigungshinweis und Weg „eigenen Plan behalten“ sprechen vom Entwurf", async () => {
+    const a = aufbau({ planerVerbessernErzeugen: vi.fn(async () => erzeugt("entwurf")) });
+    const p = await bisPruefen(a);
+    expect(p.liste.ziel).toBe("entwurf");
+    const html = markup(p);
+    expect(html).toContain(VERBESSERN_TEXTE.zielEntwurf);
+    expect(html).toContain(VERBESSERN_TEXTE.bestaetigenHinweisEntwurf);
+    expect(html).not.toContain(VERBESSERN_TEXTE.bestaetigenHinweis);
+    expect(html).toContain(VERBESSERN_TEXTE.trotzdemEntwurf);
+    expect(html).toContain(VERBESSERN_TEXTE.trotzdem);   // der bisherige Satz (W67) bleibt unverändert stehen
+    expect(html).not.toContain(VERBESSERN_TEXTE.zielPlan);
+    expect(VERBESSERN_TEXTE.zielEntwurf).toMatch(/nichts automatisch veröffentlicht/);
+    expect(html).toMatch(/data-testid="planer-verbessern-ziel"/);
+  });
+  it("Entwurf: das Ergebnis sagt „im Entwurf gespeichert“, der veröffentlichte Plan sei unverändert; auch bei planFreigegeben des Servers kein Satz „Beschäftigte sehen die Änderung“; Ansage nennt es", async () => {
+    const a = aufbau({ planerVerbessernErzeugen: vi.fn(async () => erzeugt("entwurf")), planerVerbessernUebernehmen: vi.fn(async () => uebernommen("entwurf", { mitteilungen: { versandt: false, planFreigegeben: true } })) });
+    await bisPruefen(a);
+    const p = await a.tu((x) => x.onBestaetigen());
+    expect(p.ergebnis).toMatchObject({ ziel: "entwurf", versandt: false });
+    const html = markup(p);
+    expect(html).toContain("Übernahme im Entwurf gespeichert: 2 Änderungen");
+    expect(html).toContain(VERBESSERN_TEXTE.ergebnisEntwurfText);
+    expect(html).toContain(VERBESSERN_TEXTE.keineMitteilung);
+    expect(html).not.toContain("Sie sehen die Änderung, ohne darüber benachrichtigt worden zu sein");
+    expect(textVon(finde(baum(p), (n) => n.props["data-testid"] === "planer-verbessern-ansage")[0].props.children)).toContain(VERBESSERN_TEXTE.ergebnisEntwurfText);
+  });
+  it("Plan (bisheriger Weg): Liste nennt das Ziel „Plan“, keine Entwurfstexte; das Ergebnis bleibt wie bisher", async () => {
+    const a = aufbau({ planerVerbessernErzeugen: vi.fn(async () => erzeugt("plan")), planerVerbessernUebernehmen: vi.fn(async () => uebernommen("plan")) });
+    let p = await bisPruefen(a);
+    let html = markup(p);
+    expect(html).toContain(VERBESSERN_TEXTE.zielPlan);
+    expect(html).toContain(VERBESSERN_TEXTE.bestaetigenHinweis);
+    for (const t of [VERBESSERN_TEXTE.zielEntwurf, VERBESSERN_TEXTE.trotzdemEntwurf, VERBESSERN_TEXTE.bestaetigenHinweisEntwurf]) expect(html).not.toContain(t);
+    p = await a.tu((x) => x.onBestaetigen());
+    html = markup(p);
+    expect(html).toContain("Übernahme gespeichert: 2 Änderungen");
+    expect(html).not.toContain(VERBESSERN_TEXTE.ergebnisEntwurfText);
+  });
+  it("kein oder ein unbekanntes Ziel vom Server: keine Aussage zum Ziel und nie die Behauptung „Entwurf“ (fail closed in der Anzeige)", async () => {
+    for (const ziel of [undefined, null, "veroeffentlicht", 7, "ENTWURF", { x: 1 }]) {
+      RT.slots = []; RT.wartend = []; RT.i = 0;
+      const a = aufbau({ planerVerbessernErzeugen: vi.fn(async () => erzeugt(ziel)), planerVerbessernUebernehmen: vi.fn(async () => uebernommen(ziel)) });
+      let p = await bisPruefen(a);
+      let html = markup(p);
+      expect(p.liste.ziel, String(ziel)).toBeNull();
+      expect(html, String(ziel)).not.toMatch(/data-testid="planer-verbessern-ziel"/);
+      for (const t of [VERBESSERN_TEXTE.zielEntwurf, VERBESSERN_TEXTE.zielPlan, VERBESSERN_TEXTE.trotzdemEntwurf, VERBESSERN_TEXTE.bestaetigenHinweisEntwurf]) expect(html, String(ziel)).not.toContain(t);
+      p = await a.tu((x) => x.onBestaetigen());
+      html = markup(p);
+      expect(html, String(ziel)).toContain("Übernahme gespeichert: 2 Änderungen");
+      expect(html, String(ziel)).not.toContain(VERBESSERN_TEXTE.ergebnisEntwurfText);
+    }
+  });
+  it("B1: das frische Ziel der Prüfantwort geht dem Ziel der Liste vor (Bestätigungshinweis); ohne Ziel in der Prüfantwort gilt das der Liste", async () => {
+    const gepr = (ziel) => ({ ...GEPRUEFT, daten: { ...GEPRUEFT.daten, ...(ziel === undefined ? {} : { ziel }) } });
+    for (const [listeZiel, prueffZiel, entwurf] of [["plan", "entwurf", true], ["entwurf", "plan", false], ["entwurf", undefined, true], ["plan", undefined, false], ["entwurf", "x", true]]) {
+      RT.slots = []; RT.wartend = []; RT.i = 0;
+      const a = aufbau({ planerVerbessernErzeugen: vi.fn(async () => erzeugt(listeZiel)), planerVerbessernPruefen: vi.fn(async () => gepr(prueffZiel)) });
+      const p = await bisPruefen(a);
+      expect(p.geprueft.ziel, `${listeZiel}/${prueffZiel}`).toBe(prueffZiel === "entwurf" || prueffZiel === "plan" ? prueffZiel : null);
+      const html = markup(p);
+      expect(html.includes(VERBESSERN_TEXTE.bestaetigenHinweisEntwurf), `${listeZiel}/${prueffZiel}`).toBe(entwurf);
+      expect(html.includes(VERBESSERN_TEXTE.bestaetigenHinweis), `${listeZiel}/${prueffZiel}`).toBe(!entwurf);
+    }
+  });
+  it("Rücknahme: Einträge im Entwurf sind gekennzeichnet; die Prüfung einer Entwurfs-Rücknahme sagt, der veröffentlichte Plan bleibe unverändert; sonst der bisherige Hinweis", async () => {
+    const a = aufbau({ planerVerbessernRueckgaengigListe: vi.fn(async () => ({ ok: true, daten: { eintraege: [EINTRAG(PU, { ziel: "entwurf" }), EINTRAG(PU2, { ziel: "plan" })] } })),
+      planerVerbessernRueckgaengigPruefen: vi.fn(async (id) => ({ ok: true, daten: { ok: true, geprueft: true, anzahl: 2, ziel: id === PU ? "entwurf" : "plan", warnung: WARNUNG } })) });
+    await a.sicht();
+    let p = await a.sicht();
+    let html = markup(p);
+    expect(html.match(new RegExp(`; ${VERBESSERN_TEXTE.imEntwurf}; zurücknehmbar bis`, "g"))).toHaveLength(1);
+    p = await a.tu((x) => x.onRueckPruefen(PU));
+    expect(p.rueck.ziel).toBe("entwurf");
+    html = markup(p);
+    expect(html).toContain(VERBESSERN_TEXTE.rueckBestaetigenHinweisEntwurf);
+    expect(html).not.toContain(VERBESSERN_TEXTE.rueckBestaetigenHinweis);
+    p = await a.tu((x) => x.onRueckPruefen(PU2));
+    html = markup(p);
+    expect(html).toContain(VERBESSERN_TEXTE.rueckBestaetigenHinweis);
+    expect(html).not.toContain(VERBESSERN_TEXTE.rueckBestaetigenHinweisEntwurf);
+  });
+  it("Texte: keine Rohkennung; die Hinweise sagen immer „nichts automatisch“ bzw. „nicht benachrichtigt“", () => {
+    for (const k of ["zielEntwurf", "zielPlan", "bestaetigenHinweisEntwurf", "trotzdemEntwurf", "ergebnisEntwurfText", "rueckBestaetigenHinweisEntwurf"]) {
+      expect(VERBESSERN_TEXTE[k], k).not.toMatch(ROHKENNUNG);
+      expect(VERBESSERN_TEXTE[k], k).not.toMatch(/entwurf-unstimmig|monat-veroeffentlicht|ziel:/);
+    }
+    expect(VERBESSERN_TEXTE.zielPlan).toMatch(/nichts automatisch veröffentlicht/);
+    expect(VERBESSERN_TEXTE.bestaetigenHinweisEntwurf).toMatch(/Veröffentlicht wird nichts, Beschäftigte werden nicht benachrichtigt/);
+    expect(VERBESSERN_TEXTE.rueckBestaetigenHinweisEntwurf).toMatch(/nicht benachrichtigt/);
+  });
+});

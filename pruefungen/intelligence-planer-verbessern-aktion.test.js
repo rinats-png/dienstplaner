@@ -181,7 +181,7 @@ describe("0. Grundlage", { timeout: 300000 }, () => {
     expect(v.vorschlag).toMatch(/^vv-[0-9a-f]{32}$/);
     expect(v.aenderungen.map((a) => [a.index, a.typ, a.datum, a.dienstId, a.vonPersonId, a.grund])).toEqual([
       [0, "ersetzen", "2026-12-10", "F", P(0), "ruhezeit"], [1, "ersetzen", "2026-12-11", "F", P(1), "ruhezeit"]]);
-    expect(v).toMatchObject({ ym: YM, variante: "standard", mitteilungen: { versandt: false }, konflikteAbgeschnitten: 0, ungeprueft: 0 });
+    expect(v).toMatchObject({ ym: YM, variante: "standard", ziel: "plan", mitteilungen: { versandt: false }, konflikteAbgeschnitten: 0, ungeprueft: 0 });
     expect(v.nichtBewertet).toEqual(expect.arrayContaining(["ausgleichszeitraum", "wunsch"]));
     expect(typeof v.aufwand.ausgeschoepft).toBe("boolean");
     expect(NAMEN.test(JSON.stringify(v))).toBe(false);
@@ -336,11 +336,11 @@ describe("4. Übernahme: Teilmenge, Neuprüfung am Server, Atomarität", { timeo
     const vor = await gespeichert(r.name);
     const vorher = await abdruck(r.name);
     const p = await uebernehmen(v.vorschlag, [1], r.t.LT, false);
-    expect(p, JSON.stringify(p)).toMatchObject({ status: 200, geprueft: true, geschrieben: false, anzahl: 1, nichtGewaehlt: 1 });
+    expect(p, JSON.stringify(p)).toMatchObject({ status: 200, geprueft: true, geschrieben: false, anzahl: 1, nichtGewaehlt: 1, ziel: "plan" });
     expect(await abdruck(r.name)).toBe(vorher);
     const k0 = nachLaeufe();
     const u = await uebernehmen(v.vorschlag, [1], r.t.LT);
-    expect(u, JSON.stringify(u)).toMatchObject({ status: 200, geschrieben: true, anzahl: 1, nichtGewaehlt: 1, rueckgaengigBis: "2027-01-07", rueckgaengigVerdraengt: 0,
+    expect(u, JSON.stringify(u)).toMatchObject({ status: 200, geschrieben: true, anzahl: 1, nichtGewaehlt: 1, ziel: "plan", rueckgaengigBis: "2027-01-07", rueckgaengigVerdraengt: 0,
       mitteilungen: { versandt: false, planFreigegeben: false } });
     expect(nachLaeufe()).toBe(k0 + 1);
     expect(globalThis.__nachArgs.map((x) => x.datum)).toEqual(["2026-12-11"]);

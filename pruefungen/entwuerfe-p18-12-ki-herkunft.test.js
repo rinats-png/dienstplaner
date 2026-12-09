@@ -23,6 +23,11 @@ vi.mock("../server/lib/engine/planer.mjs", async (original) => {
   return { ...o, get PLANER_AN() { return globalThis.__p1812Frei === true; },
     planerEinstieg: (...a) => { globalThis.__p1812Gesehen = a[0]; return o.planerEinstieg(...a); } };
 });
+/* B2: ein Haken MITTEN im Lauf (zwischen Start und Abschluss des Auftrags), damit der Wechsel des Ziels deterministisch dort geschieht und nicht von der Zeit abhängt. */
+vi.mock("../server/lib/engine/planer-verbessern.mjs", async (original) => {
+  const o = /** @type {any} */ (await original());
+  return { ...o, planVerbessern: (...a) => { if (typeof globalThis.__p1812Bei === "function") globalThis.__p1812Bei(); return o.planVerbessern(...a); } };
+});
 vi.mock("../server/lib/planer-rechenpool.mjs", async (original) => {
   const o = /** @type {any} */ (await original());
   const h = await import("./hilfen/planer-auftrag-pruefung.mjs");
@@ -327,6 +332,98 @@ describe("P18-12 Verbessern im Monat mit Version", { timeout: 300000 }, () => {
     expect(n.abweichungen).toEqual(vorher.abweichungen);
     expect(n.entwurfAbweichungen).toEqual({});
     expect(n.entwuerfe).toEqual({});
+  });
+
+  it("WP-I9 PR-C: der Server nennt das Ziel für die Oberfläche (`ziel`: entwurf) in Liste, Prüfung, Übernahme, Rücknahme-Liste und Rücknahme; sonst nichts Neues, keine Mitteilung", async () => {
+    Z._pruefhaken.an = true;
+    const r = await raum(verbessernBetrieb());
+    const v = await post("planer-verbessern", { ym: YM }, r.t.LT);
+    expect(v).toMatchObject({ status: 201, ziel: "entwurf", mitteilungen: { versandt: false } });
+    const p = await post("planer-verbessern-uebernahme", { vorschlag: v.vorschlag, auswahl: [0] }, r.t.LT);
+    expect(p).toMatchObject({ status: 200, geprueft: true, geschrieben: false, ziel: "entwurf" });
+    const u = await post("planer-verbessern-uebernahme", { vorschlag: v.vorschlag, auswahl: [0], bestaetigt: true, nichtBewertetBestaetigt: true }, r.t.LT);
+    expect(u).toMatchObject({ status: 200, geschrieben: true, ziel: "entwurf", mitteilungen: { versandt: false, planFreigegeben: false } });
+    const liste = await post("planer-verbessern-rueckgaengig-liste", { ym: YM }, r.t.LT);
+    expect(liste.eintraege.find((e) => e.uebernahme === u.uebernahme)).toMatchObject({ ziel: "entwurf", gesperrt: null });
+    const rp = await post("planer-verbessern-rueckgaengig", { uebernahme: u.uebernahme }, r.t.LT);
+    expect(rp).toMatchObject({ status: 200, geprueft: true, geschrieben: false, ziel: "entwurf" });
+    const z = await post("planer-verbessern-rueckgaengig", { uebernahme: u.uebernahme, bestaetigt: true }, r.t.LT);
+    expect(z).toMatchObject({ status: 200, geschrieben: true, ziel: "entwurf" });
+  });
+
+  it("WP-I9 PR-C: nach einer Veröffentlichung zeigt die gesperrte Rücknahme weiter das Ziel des Datensatzes (entwurf), und die Prüfung der Rücknahme ist abgewiesen", async () => {
+    Z._pruefhaken.an = true;
+    const r = await raum(verbessernBetrieb());
+    const v = await post("planer-verbessern", { ym: YM }, r.t.LT);
+    const u = await post("planer-verbessern-uebernahme", { vorschlag: v.vorschlag, auswahl: [0], bestaetigt: true, nichtBewertetBestaetigt: true }, r.t.LT);
+    expect(u.status).toBe(200);
+    await aendern(r.name, veroeffentlicht);
+    const e = (await post("planer-verbessern-rueckgaengig-liste", { ym: YM }, r.t.LT)).eintraege.find((x) => x.uebernahme === u.uebernahme);
+    expect(e).toMatchObject({ gesperrt: "monat-veroeffentlicht", ziel: "entwurf" });
+    const rp = await post("planer-verbessern-rueckgaengig", { uebernahme: u.uebernahme }, r.t.LT);
+    expect(rp).toMatchObject({ status: 409, code: "monat-veroeffentlicht" });
+    expect(rp.ziel).toBeUndefined();
+  });
+
+  it("WP-I9 PR-C Negativ: Betriebsrat, Kunde, Beschäftigte und fremder Betrieb bekommen weder Liste noch `ziel`; die Liste eines anderen Betriebs ist unbekannt", async () => {
+    Z._pruefhaken.an = true;
+    const r = await raum(verbessernBetrieb());
+    const v = await post("planer-verbessern", { ym: YM }, r.t.LT);
+    expect(v.status).toBe(201);
+    const fremd = await raum(verbessernBetrieb());
+    for (const rolle of ["betriebsrat", "kunde", "mitarbeiter", "schichtleitung"]) {
+      const t = (await S.sitzungAnlegen({ bestand: r.name, name: `Test ${rolle}`, rolle, person: P(0), betrieb: 0, mandantId: "m1", einheit: null }, 3600 * 1000)).token;
+      for (const [weg, rumpf] of [["planer-verbessern", { ym: YM }], ["planer-verbessern-uebernahme", { vorschlag: v.vorschlag, auswahl: [0] }],
+        ["planer-verbessern-rueckgaengig-liste", { ym: YM }], ["planer-verbessern-rueckgaengig", { uebernahme: "pu-" + "0".repeat(32) }]]) {
+        const x = await anfrage(`/api/${weg}`, { methode: "POST", token: t, rumpf });
+        expect([rolle, weg, x.status], JSON.stringify(x).slice(0, 200)).toEqual([rolle, weg, 403]);
+        expect(x.ziel, `${rolle} ${weg}`).toBeUndefined();
+      }
+    }
+    const x = await post("planer-verbessern-uebernahme", { vorschlag: v.vorschlag, auswahl: [0] }, fremd.t.LT);
+    expect(x.ziel).toBeUndefined();
+    expect([x.status, x.code]).toEqual([404, "vorschlag-unbekannt"]);
+  });
+
+  /** Monat mit Version, aber ohne Freigabe dieses Monats und mit einem anderen freigegebenen Monat: mit Entwurfsmodell Ziel „entwurf“, ohne es der bisherige Weg ohne Sperre. */
+  const zweiZiele = () => {
+    const g = verbessernBetrieb();
+    g.mandanten[0].freigaben = { "2026-11": { stand: 1, zeit: "2026-11-20T08:00:00.000Z", durch: null } };
+    return g;
+  };
+  it("WP-I9 PR-C B2: wechselt das Ziel zwischen Start und Abschluss der Berechnung, ist der Auftrag „veraltet“ (seit-vorschlag-geaendert); ohne Wechsel entsteht die Liste mit dem Ziel", async () => {
+    Z._pruefhaken.an = true;
+    const r0 = await raum(zweiZiele());
+    const ohne = await post("planer-verbessern", { ym: YM }, r0.t.LT);
+    expect(ohne, JSON.stringify(ohne).slice(0, 300)).toMatchObject({ status: 201, ziel: "entwurf" });
+    for (const nachher of [false, true]) {
+      Z._pruefhaken.an = !nachher;
+      const r = await raum(zweiZiele());
+      let gerufen = 0;
+      /* Der Haken steht vor dem Start (die Berechnung beginnt gleich danach) und greift erst IM Lauf, nach den Prüfungen des Starts. */
+      globalThis.__p1812Bei = () => { gerufen += 1; Z._pruefhaken.an = nachher; };   // zwischen Start und Abschluss: das Ziel wechselt (Entwurf <-> Plan)
+      let x;
+      try {
+        const start = await anfrage("/api/planer-verbessern", { methode: "POST", token: r.t.LT, rumpf: { ym: YM } });
+        expect(start, JSON.stringify(start).slice(0, 300)).toMatchObject({ status: 202 });
+        x = await nachAuftrag(anfrage, start, r.t.LT);
+      } finally { globalThis.__p1812Bei = undefined; }
+      expect(gerufen, "der Wechsel geschah im Lauf").toBe(1);
+      expect(x.auftrag.zustand, JSON.stringify(x).slice(0, 300)).toBe("veraltet");
+      expect([x.status, x.code]).toEqual([409, "seit-vorschlag-geaendert"]);
+    }
+  });
+  it("WP-I9 PR-C B1: wechselt das Ziel zwischen Liste und Übernahme, gilt die Liste als veraltet; nichts wird geschrieben, die Liste ist verbraucht", async () => {
+    Z._pruefhaken.an = true;
+    const r = await raum(zweiZiele());
+    const v = await post("planer-verbessern", { ym: YM }, r.t.LT);
+    expect(v).toMatchObject({ status: 201, ziel: "entwurf" });
+    const vorher = await abdruck(r.name);
+    Z._pruefhaken.an = false;
+    const x = await post("planer-verbessern-uebernahme", { vorschlag: v.vorschlag, auswahl: [0], bestaetigt: true, nichtBewertetBestaetigt: true }, r.t.LT);
+    expect([x.status, x.code, x.ziel]).toEqual([409, "seit-vorschlag-geaendert", undefined]);
+    expect(await abdruck(r.name)).toBe(vorher);
+    expect((await post("planer-verbessern-uebernahme", { vorschlag: v.vorschlag, auswahl: [0] }, r.t.LT)).code).toBe("vorschlag-unbekannt");
   });
 
   it("ohne Schalter: wie bisher gesperrt", async () => {
