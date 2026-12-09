@@ -419,3 +419,45 @@ describe("KO-7 vorläufige Vorgaben 40 h / 8 h sind gekennzeichnet (K2 c)", () =
     expect(t).not.toContain("Stunden je Woche");
   });
 });
+
+describe("E2E-Spec der Abnahme: axe-Flächen und Räume", () => {
+  const lies = async (datei) => (await import("node:fs")).readFileSync(path.join(path.resolve(import.meta.dirname, ".."), datei), "utf8");
+  const flaechen = async (datei, konst) => {
+    const q = await lies(datei);
+    const block = new RegExp(`${konst} = Object\\.freeze\\(\\[([\\s\\S]*?)\\]\\)`).exec(q);
+    expect(block, datei).not.toBeNull();
+    const n = [...block[1].matchAll(/"([^"]+)"/g)].map((x) => x[1]);
+    for (const x of n) expect(q, x).toContain(`"${x}")`);
+    return n;
+  };
+  it("eindeutig, im Namensmuster, ohne Überschneidung mit den anderen Modul-Specs, keine Ausnahme in axe-ausnahmen.json", async () => {
+    const a = await flaechen("e2e/wp19-abnahme-anlagen-konti.spec.mjs", "ABNAHME_FLAECHEN");
+    const alt = [...await flaechen("e2e/branchenmodule-ablauf.spec.mjs", "MODULE_FLAECHEN"), ...await flaechen("e2e/branchenmodule-rest.spec.mjs", "MODULE_REST_FLAECHEN")];
+    expect(a.length).toBeGreaterThanOrEqual(6);
+    expect(new Set([...a, ...alt]).size).toBe(a.length + alt.length);
+    for (const x of a) expect(x).toMatch(/^module-abnahme-[a-z0-9-]+$/);
+    const ausnahmen = JSON.parse(await lies("e2e/axe-ausnahmen.json")).ausnahmen;
+    for (const x of ausnahmen) expect(a).not.toContain(x.flaeche);
+  });
+  it("eigene Räume je Projekt, Beschäftigte nur dort als zusätzlicher Zugang (vorhandene Person, keine neue)", async () => {
+    const T = await import("../e2e/module-testumgebung.mjs");
+    const S = await import("../e2e/module-seed.mjs");
+    expect([...T.ABNAHME_PROJEKTE]).toEqual(["360x740", "390x844", "768x1024", "1024x768"]);
+    for (const p of T.ABNAHME_PROJEKTE) {
+      expect(T.moduleRaum(p, "abnahme")).toBe(`e2e-module-abnahme-${p}`);
+      expect(T.moduleRaum(p, "abnahme").startsWith(S.ABNAHME_PRAEFIX)).toBe(true);
+      expect(T.moduleRaum(p, "abnahme")).not.toBe(T.moduleRaum(p, "rest"));
+      expect(T.moduleRaum(p, "abnahme")).not.toBe(T.moduleRaum(p));
+    }
+    expect(S.MODULE_ZUGAENGE_ABNAHME).toEqual({ mitarbeiter: ["p1", "mitarbeiter"] });
+    expect(S.MODULE_PERSONEN.map((x) => x.id)).toContain("p1");
+    expect(Object.keys(S.MODULE_ZUGAENGE)).toEqual(["leitung", "planer", "betriebsrat"]);
+  });
+  it("Registry im Code unverändert „vorlaeufig“ (keine Statusänderung durch diese Abnahme)", () => {
+    for (const id of ["anlagen", "kontimodelle"]) {
+      const mod = modulVon(id);
+      expect(mod.status, id).toBe("vorlaeufig");
+      expect(mod.abnahme?.datum, id).toBe("2026-12-02");
+    }
+  });
+});
