@@ -198,7 +198,7 @@
             {
               "id": "funktionsdienst",
               "name": "Funktionsdienste",
-              "beschreibung": "Funktionsbereiche (etwa OP, Anästhesie, Endoskopie) mit eigener Soll-Besetzung; Qualifikationen je Bereich werden noch nicht geprüft.",
+              "beschreibung": "Funktionsbereiche (etwa OP, Anästhesie, Endoskopie) mit eigener Soll-Besetzung. Bei eingetragener Soll-Besetzung zeigt die Prüfung fehlende Besetzung und fehlende Qualifikationen je Bereich als Hinweis an, nie als Sperre.",
               "status": "vorlaeufig"
             },
             {
