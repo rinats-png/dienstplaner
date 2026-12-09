@@ -1410,7 +1410,16 @@ Reine Rechnung in `server/lib/engine/`, keine neue Route, keine Oberflächendate
 
 **Tests (neu `pruefungen/intelligence-planer-wunsch.test.js`, 20, läuft über `npm run pruefung:intelligence`, Präfix `pruefungen/intelligence-`).** Definition (Gewicht, Wert, Dienstart/keine Dienstart, Abwesenheit, nur Abwesenheit, Geltung offen/nein, Aufwand, Parameter, Regelart), Wirkung (Übergabe erfüllt Freiwunsch; Anheften bleibt; Verteilung vor Wunsch; Tausch zweier Personen am selben Tag mit angehefteten Randtagen; Übergabe über zwei Tage), Verteilungstausch (3 Personen, Bestandsnächte bei p1: Überschreitung ohne Tauschen 4, mit Tauschen 0; ohne Wunsch-/Verteilungsvorgabe byte-gleich; Soll-Vorrang; Angeheftetes/Bestand; Terminierung/Aufwand), Vorgaben ohne Wirkung. Nachprüfung (`nachpruefen`) und Bestandsvergleich in jedem Planlauf. Mutationen (selbst ausgeführt, zurückgesetzt, `cmp`): Gewicht umgekehrt ⇒ 4 rot; Abwesenheit als „frei“ ⇒ 2 rot; Rang Wunsch immer null ⇒ 5 rot; `vollstaendig` ignoriert ⇒ 1 rot; Geltung offen als „gilt“ ⇒ 1 rot; Option `tauschen` ignoriert ⇒ 1 rot; Liste `vorgabenNichtImPlan` entfernt/leer ⇒ 3 rot. Nicht erkannt (ehrlich): (a) `besser` mit `<=` statt `<` (gleichwertiger Zug) — äquivalent, weil die strikte Rangprüfung am Ende ihn verwirft; (b) die Verdrängungs-/Besetzungsprüfung im Zug entfernt — äquivalent, weil die Nachprüfung (`verdraengte`) und der Rangvergleich den Plan verwerfen; ein Posten-Fall, in dem allein der Zug-Schutz entscheidet, ist nicht getestet (Lücke, Empfehlung: Fixture mit Posten, wenn Wunsch/Tausch freigegeben wird).
 
-**Messung** (synthetisch, nur lokal, `werkzeug/isoliert.sh`; keine Grenzwerte festgeschrieben, B-4): siehe unten (Zahlen aus dem tatsächlichen Lauf).
+**Messung** (synthetisch, lokal in `werkzeug/isoliert.sh`, WSL2, ein Prozess, Standardgrenzen des Aufrufs; Betrieb aus dem Leerbetrieb mit Früh-/Spät-/Nachtdienst, Bedarf 3/3/2/2, 6 Personen mit 8 Bestandsnächten, Verteilungsvorgabe, bis zu 30 Wunschvorgaben „frei am Wochentag“; viele Stellen bleiben offen, das Beispiel zeigt Last, nicht Planqualität; keine Grenzwerte festgeschrieben, B-4 FREIGABE OFFEN). Eine Messreihe je Zeile, Zeit in ms, Aufwand = verbrauchte Personenprüfungen:
+
+| Personen | Wunschvorgaben | Tauschen | Zeit | Aufwand | getauscht | Rang Wunsch |
+|---|---|---|---|---|---|---|
+| 24 | 0 | aus / an | 408 / 371 | 64 850 / 69 040 | 0 / 0 | – |
+| 24 | 24 | aus / an | 295 / 349 | 122 882 / 152 092 | 0 / 5 | 58 / 48 |
+| 60 | 0 | aus / an | 609 / 836 | 191 898 / 198 688 | 0 / 0 | – |
+| 60 | 30 | aus / an | 742 / 791 | 370 458 / 444 858 | 0 / 2 | 55 / 53 |
+
+Der Schritt kostet in diesen Fällen höchstens rund ein Viertel mehr Zeit und weniger als ein Viertel mehr Aufwand; die Obergrenze von 1 000 000 Personenprüfungen und 20 000 Vorabbewertungen wurde nie erreicht. Einzelmessungen auf einem Entwicklungsrechner, ohne Wiederholung; sie sagen nichts über Betriebe mit 300 Personen oder Posten (nicht gemessen).
 
 **Offen und Betreiber-/Fachentscheidungen.**
 1. Besetzungs-, Paar- und Grenzregel im Plan: nicht gebaut. Das Datenmodell der Vorgabe nennt kein Dienst-/Schichtziel und kein Merkmal-Mapping (`merkmal`/`wenn`/`dann` ↔ Qualifikation oder Funktion?), bei der Grenzregel keine Quelle für den Wert; ohne Festlegung wäre jede Rechnung erfunden. Bis dahin ehrlich sichtbar über `vorgabenNichtImPlan` (Empfehlung: Fachfrage klären, welche Merkmale und welcher Bezug gelten).
