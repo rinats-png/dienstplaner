@@ -76,7 +76,9 @@
 
    Aufruf:
      node werkzeug/datenvertraeglichkeit.mjs --alt <Quellbaum des ALT-Stands> --neu <Quellbaum> [--profil live|aus|vierAugen|vollNeu]
-          [--alt-stand 5b70b60a|5a1dca7b] [--modus production|development] [--bericht datei.json] [--port 8931] [--behalten]
+          [--alt-stand 5b70b60a|5a1dca7b|99163582] [--modus production|development] [--bericht datei.json] [--port 8931] [--behalten]
+   99163582 (Kandidat vom 08.12., nie produktiv) liegt in der Geschichte nach 5b70b60a und trägt dessen Regeln (regelnInAlt wie dort);
+   die Vorgabe bleibt der Produktionsstand 5b70b60a.
    Den Quellbaum des Live-Stands: `git worktree add --detach <ordner> 5b70b60a` (node_modules verlinken).
    Ist --alt ein git-Baum, muss sein HEAD zu --alt-stand passen (sonst Exit 2).
    Exitcode 0 nur ohne „fehlgeschlagen“. Keine Codes, Token, Schlüssel oder Geheimnisse in Ausgabe oder Bericht.
@@ -132,7 +134,7 @@ export const PROFILE = Object.freeze({ aus: {}, live: LIVE_SCHALTER, vierAugen: 
 /** W249: Bekannte ALT-Stände. `regelnInAlt`: ALT kennt F1, F4, F15, F16 und A-6 selbst. Ein neuer Produktionsstand wird hier
     eingetragen; die Wahl ist ausdrücklich (nie aus dem Verhalten von ALT abgeleitet — sonst wählte ein kaputtes ALT sich
     selbst die schwächere Prüfung). */
-export const ALT_STAENDE = Object.freeze({ "5b70b60a": Object.freeze({ regelnInAlt: true }), "5a1dca7b": Object.freeze({ regelnInAlt: false }) });
+export const ALT_STAENDE = Object.freeze({ "5b70b60a": Object.freeze({ regelnInAlt: true }), "5a1dca7b": Object.freeze({ regelnInAlt: false }), "99163582": Object.freeze({ regelnInAlt: true }) });
 export const PRODUKTIONSSTAND = "5b70b60a";
 
 /** W114: Ergebniszeile. Ein Rückweg-Risiko (ALT kann eine Regel des neuen Stands nicht halten) zählt weder als bestanden
