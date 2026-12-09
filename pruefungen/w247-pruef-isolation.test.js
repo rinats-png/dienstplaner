@@ -1,7 +1,7 @@
 /* W247 (Betreibervorgabe): Prüfläufe lauschen nur auf loopback und lassen sich vollständig isolieren.
      A  server.mjs: Lauschadresse per CENTRIC_LAUSCHADRESSE, Vorgabe 0.0.0.0 (Container).
      B  Wächter: jeder Startweg von server.mjs in pruefungen/, e2e/, werkzeug/ setzt 127.0.0.1.
-     C  werkzeug/isoliert.sh: kein Netz außer loopback, alle Prozesse enden, ohne Isolation läuft nichts (Exit 97).
+     C  werkzeug/isoliert.sh: kein Netz außer loopback und einer Dummy-Schnittstelle ohne Strecke, alle Prozesse enden, ohne Isolation läuft nichts (Exit 97).
      D  W247b: Negativprobe je Weg nach außen (Windows-Interop, Umgebung, Heimatverzeichnis, Pfad-Sockets, vsock).
    Ohne unprivilegierte Namensräume werden die Fälle mit echtem Namensraum sichtbar übersprungen. */
 // zeit-ok: echte Prozesse, Signale und die Zeitgrenze von isoliert.sh
@@ -179,10 +179,13 @@ describe.skipIf(!RAEUME)("C1. isoliert.sh im echten Namensraum", { timeout: 60_0
     const probe = `
       const net = require("node:net"), fs = require("node:fs");
       const geraete = fs.readFileSync("/proc/net/dev","utf8").trim().split("\\n").slice(2).map((z) => z.split(":")[0].trim());
+      const strecken = fs.readFileSync("/proc/net/route","utf8").trim().split("\\n").slice(1).map((z) => z.split(/\\s+/));
+      const strecken6 = fs.readFileSync("/proc/net/ipv6_route","utf8").trim().split("\\n").map((z) => z.split(/\\s+/));
       const versuch = (host, port) => new Promise((r) => { const c = net.connect({ host, port });
         c.setTimeout(5000, () => { c.destroy(); r("ZEIT"); }); c.on("connect", () => { c.destroy(); r("OFFEN"); }); c.on("error", (e) => r(e.code)); });
       const s = net.createServer((c) => c.end()).listen(0, "127.0.0.1", async () => {
-        console.log(JSON.stringify({ geraete, test: await versuch("192.0.2.1", 80), lo: await versuch("127.0.0.1", s.address().port),
+        console.log(JSON.stringify({ geraete, standard4: strecken.filter((z) => z[1] === "00000000" || z[2] !== "00000000").length,
+          standard6: strecken6.filter((z) => z[1] === "00" && z[0] === "00000000000000000000000000000000" && (parseInt(z[8], 16) & 0x200) === 0).length, test: await versuch("192.0.2.1", 80), lo: await versuch("127.0.0.1", s.address().port),
           rechner: await versuch("127.0.0.1", ${/** @type {any} */ (draussen.address()).port}) }));
         s.close(); });`;
     const e = await lauf(["--", process.execPath, "-e", probe]).ende;
@@ -192,7 +195,10 @@ describe.skipIf(!RAEUME)("C1. isoliert.sh im echten Namensraum", { timeout: 60_0
     expect(r.lo).toBe("OFFEN");
     expect(r.test).toBe("ENETUNREACH");
     expect(r.rechner).toBe("ECONNREFUSED");
-    expect(r.geraete.filter((g) => g !== "lo" && !/^(tunl|sit|ip6tnl|gre|gretap|erspan|ip_vti|ip6_vti|ip6gre)\d/.test(g))).toEqual([]);
+    /* Außer loopback nur die Dummy-Schnittstelle offline0 (Chromium meldet sonst „offline“), ohne Standardroute und Gateway. */
+    expect(r.geraete.filter((g) => g !== "lo" && !/^(tunl|sit|ip6tnl|gre|gretap|erspan|ip_vti|ip6_vti|ip6gre)\d/.test(g))).toEqual(["offline0"]);
+    expect(r.standard4).toBe(0);
+    expect(r.standard6).toBe(0);
   });
   it("Befehl läuft als Aufrufer ohne Fähigkeiten: 0500 bleibt gesperrt, das Netz nicht änderbar", async () => {
     const probe = `

@@ -56,7 +56,7 @@ describe("W188 X1: Hinweis „Plandatenfrist“ nach dem Speichern", () => {
     expect(t).toMatch(/^2 Einträge/);
     expect(t).toMatch(/Aufbewahrungsfrist/);
     expect(t).toMatch(/nicht gespeichert/);
-    expect(t).toMatch(/gespeicherte Stand wird geladen/);
+    expect(t).toMatch(/gespeicherte Stand wird geladen, sobald keine ungespeicherte Arbeit aussteht; sonst erst nach dem nächsten Speichern\.$/);
     expect(speicherhinweisText({ fristVerworfen: 1 })).toMatch(/^1 Eintrag /);
   });
   it("Beobachter: meldet und lädt nach; ohne Verworfenes nichts", async () => {
