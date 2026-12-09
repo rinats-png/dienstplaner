@@ -4,7 +4,7 @@ Erzeugt von `werkzeug/acc45-backlog.mjs` aus `docs/acc45/work-packages.json` (ni
 
 **Kritischer Pfad gemeinsam** (offener Entwicklungsaufwand, ohne extern): WP-I4 → WP-I7 → WP-I8 → WP-I9 → WP-I34 → WP-I37 = **39–69 PT**
 **Ohne Intelligence:** WP-23 = **21–36 PT**
-**Offener Entwicklungsaufwand:** 374,48–654,7 PT in 167 Paketen (zuzüglich 34 externe Abnahmen/Entscheidungen)
+**Offener Entwicklungsaufwand:** 374,38–654,45 PT in 166 Paketen (zuzüglich 34 externe Abnahmen/Entscheidungen)
 
 WP-09 ist nur Livegang-Reihenfolge und zählt im Pfad nicht als Abhängigkeit. Der Graph zeigt nur offene Pakete.
 
@@ -85,7 +85,6 @@ flowchart LR
     E7W_LISTE["E7W-LISTE<br/>READY"]
     N14_REST["N14-REST<br/>BLOCKED"]
     WP40_TEXTABSTAND["WP40-TEXTABSTAND<br/>READY"]
-    DOKU_NACHZUG["DOKU-NACHZUG<br/>READY"]
     N13_ENTLASTUNG["N13-ENTLASTUNG<br/>BLOCKED"]
     AKTIVIERUNGEN["AKTIVIERUNGEN<br/>BLOCKED"]
     EXTERNE_PRUEFUNG["EXTERNE-PRUEFUNG<br/>BLOCKED"]
@@ -104,15 +103,15 @@ flowchart LR
     WP_19_1["WP-19.1<br/>IN_PROGRESS"]
     WP_19_2["WP-19.2<br/>BLOCKED"]
     WP_19_3["WP-19.3<br/>BLOCKED"]
-    WP_19_4["WP-19.4<br/>BLOCKED"]
+    WP_19_4["WP-19.4<br/>IN_PROGRESS"]
     WP_19_5["WP-19.5<br/>BLOCKED"]
     WP_19_6["WP-19.6<br/>BLOCKED"]
-    WP_19_7["WP-19.7<br/>BLOCKED"]
-    WP_19_8["WP-19.8<br/>BLOCKED"]
-    WP_19_9["WP-19.9<br/>BLOCKED"]
-    WP_19_10["WP-19.10<br/>BLOCKED"]
+    WP_19_7["WP-19.7<br/>IN_PROGRESS"]
+    WP_19_8["WP-19.8<br/>IN_PROGRESS"]
+    WP_19_9["WP-19.9<br/>IN_PROGRESS"]
+    WP_19_10["WP-19.10<br/>IN_PROGRESS"]
     WP_19_11["WP-19.11<br/>BLOCKED"]
-    WP_19_12["WP-19.12<br/>BLOCKED"]
+    WP_19_12["WP-19.12<br/>IN_PROGRESS"]
     WP_19_13["WP-19.13<br/>IN_PROGRESS"]
     WP_19_R["WP-19.R<br/>BLOCKED"]
   end
@@ -480,15 +479,15 @@ flowchart LR
 | WP-19.1 | wp19 | P1 | 4–6 | 2–3 | WP-19.0 | rechte.mjs, sicht.mjs | sonnet + opus-review | IN_PROGRESS |
 | WP-19.2 | wp19 | P1 | 8–12 | 8–12 | WP-19.0, WP-19.1, WP-26 | rechte.mjs | opus | BLOCKED |
 | WP-19.3 | wp19 | P1 | 5–8 | 5–8 | WP-19.1, WP-19.2, WP-16 | – | opus | BLOCKED |
-| WP-19.4 | wp19 | P1 | 4–6 | 4–6 | WP-19.0 | – | sonnet + opus-review | BLOCKED |
+| WP-19.4 | wp19 | P1 | 4–6 | 4–6 | WP-19.0 | – | sonnet + opus-review | IN_PROGRESS |
 | WP-19.5 | wp19 | P1 | 4–6 | 4–6 | WP-19.0, WP-19.4 | – | sonnet + opus-review | BLOCKED |
 | WP-19.6 | wp19 | P1 | 8–12 | 8–12 | WP-19.0, WP-16, WP-19.7 | daten.mjs | opus | BLOCKED |
-| WP-19.7 | wp19 | P1 | 7–11 | 7–11 | WP-16, WP-07 | daten.mjs, stempelintegritaet.mjs | opus | BLOCKED |
-| WP-19.8 | wp19 | P1 | 4–6 | 4–6 | WP-19.4 | – | sonnet | BLOCKED |
-| WP-19.9 | wp19 | P1 | 6–9 | 6–9 | WP-19.0, WP-19.4, WP-19.8, WP-43 | sicht.mjs, rechte.mjs | opus | BLOCKED |
-| WP-19.10 | wp19 | P1 | 2–3 | 2–3 | WP-19.0 | – | sonnet | BLOCKED |
+| WP-19.7 | wp19 | P1 | 7–11 | 7–11 | WP-16, WP-07 | daten.mjs, stempelintegritaet.mjs | opus | IN_PROGRESS |
+| WP-19.8 | wp19 | P1 | 4–6 | 4–6 | WP-19.4 | – | sonnet | IN_PROGRESS |
+| WP-19.9 | wp19 | P1 | 6–9 | 6–9 | WP-19.0, WP-19.4, WP-19.8, WP-43 | sicht.mjs, rechte.mjs | opus | IN_PROGRESS |
+| WP-19.10 | wp19 | P1 | 2–3 | 2–3 | WP-19.0 | – | sonnet | IN_PROGRESS |
 | WP-19.11 | wp19 | P1 | 2–4 | 2–4 | WP-19.10, WP-19.0 | – | sonnet | BLOCKED |
-| WP-19.12 | wp19 | P1 | 2–4 | 2–4 | WP-19.0 | App.jsx | sonnet | BLOCKED |
+| WP-19.12 | wp19 | P1 | 2–4 | 2–4 | WP-19.0 | App.jsx | sonnet | IN_PROGRESS |
 | WP-19.13 | wp19 | P1 | 3–5 | 1,5–2,5 | WP-19.0, WP-19.1, WP-19.2, WP-19.3, WP-19.4, WP-19.5, WP-19.6, WP-19.7, WP-19.8, WP-19.9, WP-19.10, WP-19.11, WP-19.12 | – | opus (Rechte/Daten) / sonnet | IN_PROGRESS |
 | WP-I1 | intelligence | P2 | 2–6 | 2–6 | E-21, WP-22, E-21i | – | sonnet + opus-review | BLOCKED |
 | WP-I2 | intelligence | P2 | 3–6 | 0 | WP-11, E-21i | App.jsx | sonnet | INTEGRATED |
@@ -734,7 +733,7 @@ flowchart LR
 | E7W-LISTE | acc45 | P2 | 0,25–1 | 0,25–1 | – | – | sonnet | READY |
 | N14-REST | acc45 | P3 | 0,5–2 | 0,5–2 | W228 | – | sonnet | BLOCKED |
 | WP40-TEXTABSTAND | acc45 | P3 | 0,25–0,5 | 0,25–0,5 | – | – | sonnet | READY |
-| DOKU-NACHZUG | acc45 | P3 | 0,1–0,25 | 0,1–0,25 | – | – | sonnet | READY |
+| DOKU-NACHZUG | acc45 | P3 | 0,1–0,25 | 0 | – | – | sonnet | INTEGRATED |
 | N13-ENTLASTUNG | acc45 | P3 | 0,25–1 | 0,25–1 | – | – | sonnet | BLOCKED |
 | AKTIVIERUNGEN | acc45 | P3 | 0,25–1 | 0,25–1 | – | – | sonnet | BLOCKED |
 | EXTERNE-PRUEFUNG | acc45 | P3 | 0,25–1 | 0,25–1 | – | – | sonnet | BLOCKED |

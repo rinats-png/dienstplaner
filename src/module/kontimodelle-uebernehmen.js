@@ -75,6 +75,21 @@ export function kontiAlsSchichtmodell(m, modell, name, heute, zufall) {
 export const darfKontiUebernehmen = (darf) => typeof darf === "function" && (darf("org.edit") || darf("pattern.edit")) && darf("staff.edit");
 
 /**
+ * K2 c: Hinweistext zu den Parametern, für die der Betrieb keinen eigenen Wert gespeichert hat — die vorläufige Vorgabe
+ * der Registry darf nicht unbemerkt gelten. Leer, wenn beide Werte vom Betrieb stammen.
+ * @param {any} m Betrieb
+ * @param {Record<string, any>} p wirksame Werte (modulParameter)
+ */
+export function vorlaeufigeVorgaben(m, p) {
+  const e = m && m.einstellungen && m.einstellungen.branchenmodule && m.einstellungen.branchenmodule.kontimodelle;
+  const eigene = (e && e.parameter) || {};
+  const offen = [["sollWochenstunden", "Stunden je Woche"], ["stundenJeFreischicht", "Stunden je Freischicht"]]
+    .filter(([k]) => eigene[k] !== p[k]).map(([k, einheit]) => `${String(p[k]).replace(".", ",")} ${einheit}`);
+  return offen.length ? `Vorläufige Vorgabe, nicht vom Betrieb eingetragen: ${offen.join(" und ")}. Das ist keine allgemeingültige Vorgabe; `
+    + "Jahresarbeitszeit und Freischichtvorschlag stehen unter diesem Vorbehalt. Maßgeblich ist das geltende Arbeitszeit- oder Tarifmodell." : "";
+}
+
+/**
  * Die Oberfläche am Ort „betrieb“: Assistent, bei Recht und wirkendem Modul mit „Übernehmen“.
  * @param {{ k: any, dienstarten: Record<string, { start: string, ende: string }>, pflegeAn?: boolean, liste?: readonly any[] }} props
  *   liste: die Registry (nur Prüfungen übergeben eine Kopie im Prüfmodus)
@@ -86,8 +101,11 @@ export function KontiErgaenzung({ k, dienstarten, pflegeAn = schichtmodellPflege
   const p = modulParameter(k.m, "kontimodelle", liste);
   const kann = modulAktiv(k.m, "kontimodelle", liste) && darfKontiUebernehmen(k.darf) && pflegeAn === true
     && !!k.akt && typeof k.akt.setzeSchichtmodelle === "function";
-  const assistent = h(KontiAssistent, { dienstarten, sollWochenstunden: p.sollWochenstunden, stundenJeFreischicht: p.stundenJeFreischicht,
+  const vorbehalt = vorlaeufigeVorgaben(k.m, p);
+  const rechner = h(KontiAssistent, { dienstarten, sollWochenstunden: p.sollWochenstunden, stundenJeFreischicht: p.stundenJeFreischicht,
     onUebernehmen: kann ? (x) => { setVorlage(x); setName(kontiName(x)); setMeldung(null); } : undefined });
+  const assistent = vorbehalt ? h("div", { style: { display: "grid", gap: 8 } },
+    h("p", { role: "note", style: { margin: 0, fontWeight: 600 } }, vorbehalt), rechner) : rechner;
   if (!kann) return assistent;
   const speichern = () => {
     const r = kontiAlsSchichtmodell(k.m, vorlage, name, k.heute);
