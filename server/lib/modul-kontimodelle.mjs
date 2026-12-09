@@ -211,9 +211,9 @@ export function jahresabgleich(kennzahlen, sollWochenstunden, stundenJeFreischic
 export function kontiHinweise(k, modell) {
   const aus = [];
   if (k.maxSerie > KONTI_RICHTWERTE.serie)
-    aus.push({ kennung: "serie", text: `${k.maxSerie} Dienste am Stück. Arbeitswissenschaftlich empfohlen sind höchstens ${KONTI_RICHTWERTE.serie} (Richtwert, kein Gesetz).` });
+    aus.push({ kennung: "serie", text: `${k.maxSerie} Dienste am Stück. Als ungeprüfter Richtwert gelten höchstens ${KONTI_RICHTWERTE.serie} (Richtwert, kein Gesetz, Quelle nicht geprüft).` });
   if (k.maxNacht > KONTI_RICHTWERTE.nachtserie)
-    aus.push({ kennung: "nachtserie", text: `${k.maxNacht} Nachtdienste am Stück. Empfohlen sind höchstens ${KONTI_RICHTWERTE.nachtserie} (Richtwert, § 6 Abs. 1 ArbZG).` });
+    aus.push({ kennung: "nachtserie", text: `${k.maxNacht} Nachtdienste am Stück. Als ungeprüfter Richtwert gelten höchstens ${KONTI_RICHTWERTE.nachtserie} (kein Gesetz; § 6 Abs. 1 ArbZG verweist auf gesicherte arbeitswissenschaftliche Erkenntnisse und nennt keine Zahl).` });
   if (k.rueckwaerts > 0)
     aus.push({ kennung: "rueckwaerts", text: `${k.rueckwaerts} Wechsel gegen die Reihenfolge Früh – Spät – Nacht. Vorwärts wechselnde Folgen gelten als verträglicher.` });
   if (k.ruheUnter11 > 0)

@@ -308,7 +308,8 @@ describe("KO-1 Vollkonti, fünf Gruppen, Folge FFSSNN----", () => {
   it("Hinweise: Serie 6 über dem Richtwert 5 als Hinweis, nicht als Verbot", () => {
     const hw = kontiHinweise(kontiKennzahlen(FFSSNN, ZEITEN), FFSSNN);
     const serie = hw.find((x) => x.kennung === "serie");
-    expect(serie.text).toMatch(/Richtwert, kein Gesetz/);
+    expect(serie.text).toMatch(/ungeprüfter Richtwert/);
+    expect(serie.text).toMatch(/kein Gesetz/);
     expect(hw.some((x) => x.kennung === "luecken")).toBe(false);
   });
 });
@@ -368,7 +369,10 @@ describe("KO-4 Sonn- und Feiertag neutral (K3 a), Richtwerte nur als Hinweis (K1
     const zwei = { tage: ["F", "F", "F", "F", "F", "-", "-"], gruppen: 1, versatzTage: 0, vollkonti: false };
     expect(kontiHinweise(kontiKennzahlen(zwei, ZEITEN), zwei).map((x) => x.kennung)).not.toContain("sonntag");
   });
-  it("K1 a: Richtwerte 5 und 3 sind Konstanten für Hinweise; das Modul trägt keine Registerregel", () => {
+  it("K1 a: Richtwerte 5 und 3 sind Konstanten für Hinweise, als „ungeprüft“ gekennzeichnet; keine Registerregel", () => {
+    const nacht = kontiHinweise({ ...kontiKennzahlen(FFSSNN, ZEITEN), maxNacht: 4 }, FFSSNN).find((x) => x.kennung === "nachtserie");
+    expect(nacht.text).toMatch(/ungeprüfter Richtwert/);
+    expect(nacht.text).toMatch(/nennt keine Zahl/);
     expect(KONTI_RICHTWERTE).toEqual({ serie: 5, nachtserie: 3 });
     expect(modulVon("kontimodelle").regelIds).toEqual([]);
   });

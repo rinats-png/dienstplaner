@@ -62,6 +62,12 @@ async function serverBetrieb(page) {
   expect(a.status(), "GET /api/bestand").toBe(200);
   return ((await a.json()).bestand.mandanten || [])[0] || {};
 }
+/** Der Serverstand, bis er `bedingung` erfüllt (die Antwort des Speicherns kann auch einen Hintergrund-PUT der App meinen). */
+async function serverStand(page, bedingung, meldung) {
+  let m = {};
+  await expect.poll(async () => { m = await serverBetrieb(page); try { return !!bedingung(m); } catch { return false; } }, { message: meldung, timeout: 15000 }).toBe(true);
+  return m;
+}
 const linie2 = (m) => (m.betriebsmittel || []).find((x) => x.art === "anlage" && x.name === "Linie 2");
 const einschalten = (page, name) => speichern(page, () => zeile(page, name).getByRole("button", { name: "Einschalten", exact: true }).click());
 
@@ -108,7 +114,7 @@ test.describe("WP-19.13: Abnahme Anlagen und Kontimodelle (Testserver, Räume �
     await imSichtfenster(page, pflege);
     await ohneQuerscrollen(page);
     await speichern(page, () => pflege.getByRole("button", { name: "Anlagen übernehmen", exact: true }).click());
-    const a = linie2(await serverBetrieb(page));
+    const a = linie2(await serverStand(page, (m) => linie2(m) && linie2(m).grundlage, "Server: Linie 2 gespeichert"));
     expect(a && { mindest: a.mindestBesetzung, grundlage: a.grundlage, wochentage: a.laufzeit.wochentage, ausnahmen: a.laufzeit.ausnahmen }, "Server: Linie 2").toEqual({
       mindest: { N: 3 }, grundlage: "Gefährdungsbeurteilung GB-2026-04 vom 2026-03-01", wochentage: [true, true, true, true, true, false, false],
       ausnahmen: [{ datum: "2026-12-25", laeuft: false }] });
@@ -129,7 +135,7 @@ test.describe("WP-19.13: Abnahme Anlagen und Kontimodelle (Testserver, Räume �
     await pflege.getByLabel("Mindestbesetzung im Dienst Frühdienst").last().fill("1");
     await expect(pflege.getByRole("checkbox", { name: /^Laufzeitkalender für Ofen 7 hinterlegen \(ohne: nicht bewertbar\)/ })).not.toBeChecked();
     await speichern(page, () => pflege.getByRole("button", { name: "Anlagen übernehmen", exact: true }).click());
-    const ofen = ((await serverBetrieb(page)).betriebsmittel || []).find((x) => x.name === "Ofen 7");
+    const ofen = ((await serverStand(page, (m) => (m.betriebsmittel || []).some((x) => x.name === "Ofen 7"), "Server: Ofen 7 gespeichert")).betriebsmittel || []).find((x) => x.name === "Ofen 7");
     expect(ofen && Object.keys(ofen).sort(), "Server: Ofen 7 ohne Laufzeit").toEqual(["art", "id", "mindestBesetzung", "name"]);
     const karte = anlagen.getByRole("article").filter({ has: page.getByRole("heading", { name: "Ofen 7" }) });
     await expect(karte).toContainText("Laufzeit nicht hinterlegt — nicht bewertbar");
@@ -171,7 +177,7 @@ test.describe("WP-19.13: Abnahme Anlagen und Kontimodelle (Testserver, Räume �
       await uebernehmen.focus();
       await expect(uebernehmen).toBeFocused();
       await speichern(page, () => page.keyboard.press("Enter"));
-      expect(linie2(await serverBetrieb(page)).laufzeit.wochentage[6], `Server: Sonntag ${soll}`).toBe(soll);
+      await serverStand(page, (m) => linie2(m).laufzeit.wochentage[6] === soll, `Server: Sonntag ${soll}`);
     }
   });
 
@@ -182,9 +188,10 @@ test.describe("WP-19.13: Abnahme Anlagen und Kontimodelle (Testserver, Räume �
     await expect(zeile(page, "Anlagenbindung").getByRole("button", { name: /Einschalten|Ausschalten/ }), "Planung schaltet nicht").toHaveCount(0);
     await pflege.getByLabel("Mindestbesetzung im Dienst Nachtdienst").first().fill("4");
     await speichern(page, () => pflege.getByRole("button", { name: "Anlagen übernehmen", exact: true }).click());
-    expect(linie2(await serverBetrieb(page)).mindestBesetzung, "Server: Planung hat gespeichert").toEqual({ N: 4 });
+    await serverStand(page, (m) => linie2(m).mindestBesetzung.N === 4, "Server: Planung hat gespeichert");
     await pflege.getByLabel("Mindestbesetzung im Dienst Nachtdienst").first().fill("3");
     await speichern(page, () => pflege.getByRole("button", { name: "Anlagen übernehmen", exact: true }).click());
+    await serverStand(page, (m) => linie2(m).mindestBesetzung.N === 3, "Server: Planung hat zurückgesetzt");
     await ohneQuerscrollen(page);
     await axePruefen(page, testInfo, "module-abnahme-anlagen-planung");
 
@@ -234,12 +241,12 @@ test.describe("WP-19.13: Abnahme Anlagen und Kontimodelle (Testserver, Räume �
       expect((await r.json()).fehler, "Antwort des Servers").toBe("konflikt");
       await expect(page.getByRole("dialog", { name: "Gleichzeitig bearbeitet" }), "Konfliktdialog sichtbar").toBeVisible({ timeout: 15000 });
       await axePruefen(page, testInfo, "module-abnahme-konflikt");
-      const serverAusnahmen = linie2(await serverBetrieb(a)).laufzeit.ausnahmen.map((x) => x.datum);
+      const serverAusnahmen = linie2(await serverStand(a, (m) => linie2(m).laufzeit.ausnahmen.length === 2, "Server: Ausnahme von A gespeichert")).laufzeit.ausnahmen.map((x) => x.datum);
       expect(serverAusnahmen, "Server: nur die Änderung von A, die von B wurde nicht überschrieben oder zusammengeworfen").toEqual(["2026-12-25", "2026-12-24"]);
       /* Aufräumen für die folgenden Tests: Ausnahme 2 wieder entfernen (Sitzung A, aktueller Stand). */
       await pflegeA.getByRole("button", { name: "Ausnahme 2 entfernen", exact: true }).click();
       await speichern(a, () => pflegeA.getByRole("button", { name: "Anlagen übernehmen", exact: true }).click());
-      expect(linie2(await serverBetrieb(a)).laufzeit.ausnahmen.map((x) => x.datum)).toEqual(["2026-12-25"]);
+      await serverStand(a, (m) => linie2(m).laufzeit.ausnahmen.length === 1, "Server: Ausnahme 2 entfernt");
     } finally { await ctx.close(); }
   });
 
@@ -270,7 +277,7 @@ test.describe("WP-19.13: Abnahme Anlagen und Kontimodelle (Testserver, Räume �
     await expect(sonntag).toContainText("nichts über die Zulässigkeit");
     await expect(sonntag).not.toContainText(/nur mit einer Ausnahme|unzulässig/);
     /* K1 a: Serie 6 über dem Richtwert 5 — Hinweis, kein Verbot. */
-    await expect(o).toContainText("Richtwert, kein Gesetz");
+    await expect(o).toContainText("ungeprüfter Richtwert");
     expect(puts, "Rechnen speichert nichts").toBe(0);
     await ohneQuerscrollen(page);
     await imSichtfenster(page, o);
@@ -298,8 +305,7 @@ test.describe("WP-19.13: Abnahme Anlagen und Kontimodelle (Testserver, Räume �
     await feld.getByLabel("Name des Schichtmodells").fill("Konti Abnahme 5 Gruppen");
     await axePruefen(page, testInfo, "module-abnahme-konti-uebernehmen");
     await speichern(page, () => feld.getByRole("button", { name: "Schichtmodell anlegen" }).click());
-    const m = await serverBetrieb(page);
-    expect((m.schichtmodelle || []).length, "genau ein Schichtmodell mehr").toBe(vorher + 1);
+    const m = await serverStand(page, (x) => (x.schichtmodelle || []).length === vorher + 1, "Server: genau ein Schichtmodell mehr");
     const neu = (m.schichtmodelle || []).find((x) => x.name === "Konti Abnahme 5 Gruppen");
     expect(neu && neu.tage, "Folge einer Gruppe").toEqual("F F S S N N - - - -".split(" "));
     expect(JSON.stringify(m.personen), "keine Zuordnung an Personen (nie rückwirkend)").not.toContain(neu.id);
