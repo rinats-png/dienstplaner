@@ -139,14 +139,14 @@ describe.skipIf(!LINUX)("installieren.sh: Aufruf", () => {
     [[]], [["neu"]], [["trocken", "--commit"]], [["trocken", "--commit", "abc"]], [["trocken", "--unbekannt", "x"]],
     [["trocken", "--konto", "a", "--konto", "b"]], [["trocken", "--konto", "root"]], [["rueckbau", "--commit", "0".repeat(40)]],
     [["schluessel-rotieren"]], [["schluessel-rotieren", "--rolle", "k0"]], [["alte-zugaenge-entziehen", "--ausfuehren"]],
-    [["root-anmeldung-binden", "--ausfuehren"]], [["root-anmeldung-binden", "--root-abgewiesen"]], [["root-anmeldung-binden", "--zweite-sitzung-offen"]],
+    [["root-anmeldung-binden", "--ausfuehren"]], [["root-anmeldung-binden", "--root-abgewiesen", "--notzugang-geprueft"]], [["root-anmeldung-binden", "--zweite-sitzung-offen", "--notzugang-geprueft"]],
     [["trocken", "--commit", "0".repeat(40), "--konto", "a", "--startbild", STARTBILD]],
   ])("%j ⇒ 2", (a) => expect(inst(...a).code).toBe(2));
   it("ohne root: ausführen, Rückbau, Entsorgen und Entzug werden verweigert (Original, ROOT_UID 0)", () => {
     if (UID === 0) return;
     const orig = (...a) => spawnSync("bash", [path.join(REPO, "tor/installieren.sh"), ...a], { encoding: "utf8" });
     for (const a of [["ausfuehren", ...STANDARD()], ["rueckbau"], ["schluessel-entsorgen"], ["schluessel-rotieren", "--rolle", "k2", "--ausfuehren"],
-      ["alte-zugaenge-entziehen", "--ausfuehren", "--zweite-sitzung-offen"], ["root-anmeldung-binden", "--ausfuehren", "--root-abgewiesen"]]) {
+      ["alte-zugaenge-entziehen", "--ausfuehren", "--zweite-sitzung-offen", "--notzugang-geprueft"], ["root-anmeldung-binden", "--ausfuehren", "--root-abgewiesen", "--notzugang-geprueft"]]) {
       const r = orig(...a);
       expect(r.status, a.join(" ")).toBe(2);
       expect(r.stderr).toContain("nur als root");
@@ -279,7 +279,7 @@ describe.skipIf(!LINUX)("installieren.sh ausfuehren und rueckbau", () => {
     expect(status()).toMatch(muster("abweichung"));
     schreibe(path.join(P.zustand, "protokoll.log"), lies(path.join(P.zustand, "protokoll.log")) +
       `2026-12-08T10:00:00Z abnahme OK abgenommen commit=${"1".repeat(40)} bild=${STARTBILD}\n`, 0o600);
-    const h6 = inst("alte-zugaenge-entziehen", "--ausfuehren", "--zweite-sitzung-offen");
+    const h6 = inst("alte-zugaenge-entziehen", "--ausfuehren", "--zweite-sitzung-offen", "--notzugang-geprueft");
     expect(h6.code, h6.aus).toBe(0);
     // H-2: Die Schlüssel aus H4 bleiben auch nach H6 abweichend, bis alle drei neu erzeugt sind.
     expect(status()).toMatch(muster("abweichung"));
@@ -390,7 +390,7 @@ describe.skipIf(!LINUX)("installieren.sh ausfuehren und rueckbau", () => {
     angriff();
     const vorher = [ak(), lies(path.join(P.tor, "tor-schluessel")), ...["k1", "k2", "k3"].map((k) => lies(path.join(P.ablage, `${k}.b64`)))];
     for (const a of [["schluessel-entsorgen"], ["schluessel-rotieren", "--rolle", "k2", "--ausfuehren"],
-      ["alte-zugaenge-entziehen", "--ausfuehren", "--zweite-sitzung-offen"], ["root-anmeldung-binden", "--ausfuehren", "--root-abgewiesen"]]) {
+      ["alte-zugaenge-entziehen", "--ausfuehren", "--zweite-sitzung-offen", "--notzugang-geprueft"], ["root-anmeldung-binden", "--ausfuehren", "--root-abgewiesen", "--notzugang-geprueft"]]) {
       const r = inst(...a);
       expect(r.code, a[0] + r.aus).toBe(3);
       expect(r.aus).toContain(text);
@@ -419,6 +419,18 @@ describe.skipIf(!LINUX)("installieren.sh ausfuehren und rueckbau", () => {
     };
     const bereit = () => { installieren(); nachRotation(); };
     beforeEach(() => schreibe(defaultSsh(), "# Vorgabe\nSSHD_OPTS=\n"));
+    it("harte Voraussetzung: ohne --notzugang-geprueft wird nicht gebunden (Aufruf 2); die Probe nennt die Voraussetzungen", () => {
+      bereit();
+      writeFileSync(path.join(t, "sshd.wirksam"), GESPERRT);
+      const alt = konf();
+      const probe = binden();
+      expect(probe.code, probe.aus).toBe(0);
+      expect(probe.aus).toContain("VORAUSSETZUNG (hart; fehlt eines, nichts entziehen und nichts binden)");
+      expect(probe.aus).toContain("Konsole des Anbieters");
+      expect(binden("--ausfuehren", "--root-abgewiesen").code).toBe(2);
+      expect(binden("--ausfuehren", "--notzugang-geprueft").code).toBe(2);
+      expect(konf()).toBe(alt);
+    });
     it.each([
       ["H6 nicht vermerkt", () => rmSync(path.join(P.journal, "h6")), "H6 ist nicht vermerkt"],
       ["k2 noch vorläufig", () => {
@@ -446,7 +458,7 @@ describe.skipIf(!LINUX)("installieren.sh ausfuehren und rueckbau", () => {
       writeFileSync(path.join(t, "sshd.wirksam"), GESPERRT);
       vorher();
       const alt = konf();
-      const r = binden("--ausfuehren", "--root-abgewiesen");
+      const r = binden("--ausfuehren", "--root-abgewiesen", "--notzugang-geprueft");
       expect(r.code, r.aus).toBe(3);
       expect(r.aus).toContain(text);
       expect(konf()).toBe(alt);
@@ -475,7 +487,7 @@ describe.skipIf(!LINUX)("installieren.sh ausfuehren und rueckbau", () => {
       expect(r.code, r.aus).toBe(0);
       expect(r.aus).toContain(hinweis);
       expect(r.aus).toContain("schluessel-entsorgen");
-      const r2 = binden("--ausfuehren", "--root-abgewiesen");
+      const r2 = binden("--ausfuehren", "--root-abgewiesen", "--notzugang-geprueft");
       expect(r2.code, r2.aus).toBe(0);
       expect(r2.aus).toContain(hinweis);
       expect(r2.aus).toContain("Gebunden.");
@@ -489,7 +501,7 @@ describe.skipIf(!LINUX)("installieren.sh ausfuehren und rueckbau", () => {
       installieren();
       const zugang = echtesTor();
       writeFileSync(path.join(P.zustand, "protokoll.log"), `2026-12-08T10:00:00Z abnahme OK abgenommen commit=${"1".repeat(40)} bild=${STARTBILD}\n`, { mode: 0o600 });
-      expect(inst("alte-zugaenge-entziehen", "--ausfuehren", "--zweite-sitzung-offen").code).toBe(0);
+      expect(inst("alte-zugaenge-entziehen", "--ausfuehren", "--zweite-sitzung-offen", "--notzugang-geprueft").code).toBe(0);
       for (const rolle of ["k1", "k2", "k3"]) expect(inst("schluessel-rotieren", "--rolle", rolle, "--ausfuehren").code).toBe(0);
       expect(zugang()).toBe("ok");
       // M-2b: /root/.ssh für das Betriebskonto nicht lesbar (übliche Rechte) ⇒ dauerhaft abweichung.
@@ -497,7 +509,7 @@ describe.skipIf(!LINUX)("installieren.sh ausfuehren und rueckbau", () => {
       try {
         expect(zugang()).toBe("abweichung");
         writeFileSync(path.join(t, "sshd.wirksam"), GESPERRT);
-        const r = binden("--ausfuehren", "--root-abgewiesen");
+        const r = binden("--ausfuehren", "--root-abgewiesen", "--notzugang-geprueft");
         expect(r.code, r.aus).toBe(0);
         expect(konf()).toMatch(new RegExp(`^ZUGANG_DATEIEN=${P.heim}/\\.ssh/authorized_keys$`, "m"));
         expect(konf()).toMatch(/^SSHD_STAND=[0-9a-f]{64}$/m);
@@ -511,7 +523,7 @@ describe.skipIf(!LINUX)("installieren.sh ausfuehren und rueckbau", () => {
         chmodSync(path.join(P.sshd, "sshd_config.d/50-anbieter.conf"), 0o600);
         expect(zugang()).toBe("abweichung");
         warten();
-        const r2 = binden("--ausfuehren", "--root-abgewiesen");
+        const r2 = binden("--ausfuehren", "--root-abgewiesen", "--notzugang-geprueft");
         expect(r2.code, r2.aus).toBe(0);
         expect(zugang()).toBe("ok");
         warten();
@@ -531,6 +543,33 @@ describe.skipIf(!LINUX)("installieren.sh ausfuehren und rueckbau", () => {
       expect(r.code).toBe(3);
       expect(r.aus).toContain("noch keine erfolgreiche Abnahme");
     });
+    it("harte Voraussetzung: ohne --notzugang-geprueft wird nichts entzogen (Aufruf 2); die Probe nennt die Voraussetzungen", () => {
+      installieren();
+      abnahmeVermerken();
+      const vorher = ak();
+      const probe = inst("alte-zugaenge-entziehen");
+      expect(probe.code, probe.aus).toBe(0);
+      expect(probe.aus).toContain("VORAUSSETZUNG (hart; fehlt eines, nichts entziehen und nichts binden)");
+      for (const w of ["Konsole des Anbieters", "dritter Betreiberschlüssel", "Kandidat und Abnahme über das Tor", "Betreibertoken widerrufen"]) {
+        expect(probe.aus, w).toContain(w);
+      }
+      for (const a of [["--ausfuehren", "--zweite-sitzung-offen"], ["--ausfuehren", "--notzugang-geprueft"], ["--notzugang-geprueft"]]) {
+        const r = inst("alte-zugaenge-entziehen", ...a);
+        expect(r.code, a.join(" ")).toBe(2);
+      }
+      const ohne = inst("alte-zugaenge-entziehen", "--ausfuehren", "--zweite-sitzung-offen");
+      expect(ohne.aus).toContain("--notzugang-geprueft");
+      expect(ak()).toBe(vorher);
+      expect(existsSync(path.join(P.journal, "h6"))).toBe(false);
+    });
+    it("auch mit der Erklärung bleibt der Ersatzweg des Tors Pflicht: ohne erfolgreiche Abnahme wird nichts entzogen", () => {
+      installieren();
+      const vorher = ak();
+      const r = inst("alte-zugaenge-entziehen", "--ausfuehren", "--zweite-sitzung-offen", "--notzugang-geprueft");
+      expect(r.code, r.aus).toBe(3);
+      expect(r.aus).toContain("noch keine erfolgreiche Abnahme");
+      expect(ak()).toBe(vorher);
+    });
     it("trocken zeigt nur Fingerabdrücke; ausführen entfernt den alten Zugang, behält Betreiber und Tor", () => {
       installieren();
       abnahmeVermerken();
@@ -542,7 +581,7 @@ describe.skipIf(!LINUX)("installieren.sh ausfuehren und rueckbau", () => {
       expect(r.aus).not.toContain(blob("alt").split(" ")[1]);
       expect(ak()).toBe(vorher);
       expect(inst("alte-zugaenge-entziehen", "--ausfuehren").code).toBe(2);
-      const a = inst("alte-zugaenge-entziehen", "--ausfuehren", "--zweite-sitzung-offen");
+      const a = inst("alte-zugaenge-entziehen", "--ausfuehren", "--zweite-sitzung-offen", "--notzugang-geprueft");
       expect(a.code, a.aus).toBe(0);
       expect(ak()).not.toContain("alter-deploy");
       expect(ak()).toContain(pub("betreiber"));
@@ -559,7 +598,7 @@ describe.skipIf(!LINUX)("installieren.sh ausfuehren und rueckbau", () => {
       const f = path.join(P.heim, ".ssh/authorized_keys");
       // Die Inventur läuft zwischen Prüfung und Schreiben: hier handelt der „alte Zugang“.
       writeFileSync(path.join(P.tor, "lib/inventur.sh"), `#!/bin/bash\n${befehl(f)}\nexit 0\n`);
-      const r = inst("alte-zugaenge-entziehen", "--ausfuehren", "--zweite-sitzung-offen");
+      const r = inst("alte-zugaenge-entziehen", "--ausfuehren", "--zweite-sitzung-offen", "--notzugang-geprueft");
       expect(r.code, r.aus).toBe(4);
       expect(r.aus).toContain("seit der Prüfung verändert");
       expect(ak()).toContain("alter-deploy");
@@ -578,7 +617,7 @@ describe.skipIf(!LINUX)("installieren.sh ausfuehren und rueckbau", () => {
       abnahmeVermerken();
       const schluesselwort = zeile.split(" ")[0] + " ";
       writeFileSync(path.join(t, "sshd.wirksam"), SSHD_VORGABE.split("\n").map((z) => (z.startsWith(schluesselwort) ? zeile : z)).join("\n"));
-      const r = inst("alte-zugaenge-entziehen", "--ausfuehren", "--zweite-sitzung-offen");
+      const r = inst("alte-zugaenge-entziehen", "--ausfuehren", "--zweite-sitzung-offen", "--notzugang-geprueft");
       expect(r.code, r.aus).toBe(3);
       expect(r.aus).toContain(name);
       expect(ak()).toContain("alter-deploy");
@@ -597,7 +636,7 @@ describe.skipIf(!LINUX)("installieren.sh ausfuehren und rueckbau", () => {
       installieren();
       abnahmeVermerken();
       writeFileSync(path.join(t, "sshd.wirksam"), aendern(SSHD_VORGABE));
-      const r = inst("alte-zugaenge-entziehen", "--ausfuehren", "--zweite-sitzung-offen");
+      const r = inst("alte-zugaenge-entziehen", "--ausfuehren", "--zweite-sitzung-offen", "--notzugang-geprueft");
       expect(r.code, r.aus).toBe(3);
       expect(r.aus).toContain(text);
       expect(ak()).toContain("alter-deploy");
@@ -624,7 +663,7 @@ describe.skipIf(!LINUX)("installieren.sh ausfuehren und rueckbau", () => {
       abnahmeVermerken();
       const f = path.join(P.sshd, datei);
       schreibe(f, (existsSync(f) ? lies(f) : "") + zeile.replace("@DIR@", `${P.sshd}/sshd_config.d`));
-      const r = inst("alte-zugaenge-entziehen", "--ausfuehren", "--zweite-sitzung-offen");
+      const r = inst("alte-zugaenge-entziehen", "--ausfuehren", "--zweite-sitzung-offen", "--notzugang-geprueft");
       expect(r.code, r.aus).toBe(3);
       expect(r.aus).toContain(text);
       expect(ak()).toContain("alter-deploy");
@@ -658,7 +697,7 @@ describe.skipIf(!LINUX)("installieren.sh ausfuehren und rueckbau", () => {
       const echt = ak().split("\n").find((x) => x.includes("tor-ssh k2"));
       writeFileSync(path.join(P.heim, ".ssh/authorized_keys"), `${ak()}${fremd("k2")}\n${fremd("k3")}\n`);
       schreibe(path.join(P.heim, ".ssh/authorized_keys2"), `${echt}\n`, 0o600);
-      const r = inst("alte-zugaenge-entziehen", "--ausfuehren", "--zweite-sitzung-offen");
+      const r = inst("alte-zugaenge-entziehen", "--ausfuehren", "--zweite-sitzung-offen", "--notzugang-geprueft");
       expect(r.code, r.aus).toBe(0);
       expect(r.aus).toContain(`ENTFERNEN tor-ssh k2 ${fp("alt")}`);
       expect(ak()).not.toContain(blob("alt").split(" ")[1]);
@@ -670,7 +709,7 @@ describe.skipIf(!LINUX)("installieren.sh ausfuehren und rueckbau", () => {
       abnahmeVermerken();
       writeFileSync(path.join(P.heim, ".ssh/authorized_keys"), ak().split("\n").map((x) => (x.includes("tor-ssh k3")
         ? `command="${P.tor}/tor-ssh k3",restrict ${blob("alt")} agent` : x)).join("\n"));
-      const r = inst("alte-zugaenge-entziehen", "--ausfuehren", "--zweite-sitzung-offen");
+      const r = inst("alte-zugaenge-entziehen", "--ausfuehren", "--zweite-sitzung-offen", "--notzugang-geprueft");
       expect(r.code).toBe(3);
       expect(r.aus).toContain("fehlt der Zugang k3");
     });
@@ -678,7 +717,7 @@ describe.skipIf(!LINUX)("installieren.sh ausfuehren und rueckbau", () => {
       installieren();
       abnahmeVermerken();
       writeFileSync(path.join(P.heim, ".ssh/authorized_keys"), ak().replace(`${pub("betreiber")}\n`, ""));
-      const r = inst("alte-zugaenge-entziehen", "--ausfuehren", "--zweite-sitzung-offen");
+      const r = inst("alte-zugaenge-entziehen", "--ausfuehren", "--zweite-sitzung-offen", "--notzugang-geprueft");
       expect(r.code).toBe(3);
       expect(r.aus).toContain("kein Betreiberschlüssel");
       expect(ak()).toContain("alter-deploy");
@@ -692,7 +731,7 @@ describe.skipIf(!LINUX)("installieren.sh ausfuehren und rueckbau", () => {
       abnahmeVermerken();
       schreibe(P.rootak + zusatz, inhalt(), 0o600);
       const vorher = ak();
-      const r = inst("alte-zugaenge-entziehen", "--ausfuehren", "--zweite-sitzung-offen");
+      const r = inst("alte-zugaenge-entziehen", "--ausfuehren", "--zweite-sitzung-offen", "--notzugang-geprueft");
       expect(r.code, r.aus).toBe(3);
       expect(r.aus).toContain(`fremde Zeile(n) in ${P.rootak}${zusatz}:`);
       expect(lies(P.rootak + zusatz)).toBe(inhalt());
