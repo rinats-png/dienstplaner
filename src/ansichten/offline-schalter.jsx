@@ -7,7 +7,8 @@ import { NUM } from "../ui/thema.js";
 import { fDatum } from "../lib/datum.js";
 import { betriebstag } from "../../server/lib/betriebszeit.mjs";
 import { kontoJahresAnfang } from "../../server/lib/engine/plan.mjs";
-import { ERSTES_UEBERTRAG_JAHR, uebertragRegeln, regelFuer, regelAnwenden, regelFehler, regelText } from "../../server/lib/stundenkonto-uebertrag.mjs";
+import { ERSTES_UEBERTRAG_JAHR, uebertragRegeln, regelFuer, regelAnwenden, regelFehler, regelText,
+  startsaldoEintrag, startsaldoSperre, STARTSALDO_MAX } from "../../server/lib/stundenkonto-uebertrag.mjs";
 import { sgn } from "../lib/format.js";
 
 /** Tag eines Zeitpunkts in Berliner Zeit (nicht UTC). */
@@ -48,6 +49,7 @@ export function OfflineSchalter({ sitz, akt }) {
   return (<>
     <OfflineSchalterKarte sitz={sitz} akt={akt} />
     <KontobeginnKarte sitz={sitz} akt={akt} />
+    <StartsaldoKarte sitz={sitz} akt={akt} />
     <JahreswechselKarte sitz={sitz} akt={akt} />
   </>);
 }
@@ -104,10 +106,17 @@ function KontobeginnKarte({ sitz, akt }) {
       <div style={{ padding: 22, fontSize: 13.5, color: C.dim, lineHeight: 1.55, maxWidth: 760 }}>
         Das Stundenkonto vergleicht ab diesem Tag die geleisteten mit den vertraglichen Stunden, und zwar bis heute.
         Für die Zeit davor gibt es kein Konto. Ohne festgelegten Tag rechnet es ab dem 1. Januar, und Wochen vor der
-        Einführung erscheinen dann als Minusstunden. Einen Anfangssaldo aus der Zeit davor erfasst diese Seite nicht;
-        ein eingetragener zählt einmal, im ersten Jahr des Kontos. Zum Jahreswechsel siehe unten.
+        Einführung erscheinen dann als Minusstunden. Einen Saldo aus der Zeit davor tragen Sie darunter je Person als
+        Startsaldo ein; er zählt einmal, im Jahr des Kontobeginns. Zum Jahreswechsel siehe unten.
         {" "}Abgeschlossene, wiedergeöffnete und exportierte Monate behalten ihr Konto: Der Tag muss nach dem letzten
         dieser Monate liegen, höchstens zehn Jahre zurück und höchstens ein Jahr voraus. Jede Änderung steht im Protokoll.
+        {!kb && (
+          <div data-vermerk="kontobeginn-fehlt" role="note" style={{ marginTop: 12, padding: "10px 12px", borderRadius: 8, border: `1px solid ${C.warn}`, color: C.text }}>
+            <b>Für diesen Betrieb ist noch kein Beginn festgelegt.</b> Bis dahin rechnen die Stundenkonten ab dem 1. Januar, und die
+            Wochen vor der Einführung erscheinen als Minusstunden; ab Januar 2027 gehen diese Stunden mit dem Saldo ins neue Jahr.
+            CENTRIC setzt den Tag nicht von sich aus, damit sich kein Konto unbemerkt ändert. Bitte wählen Sie den Tag, ab dem Ihr
+            Betrieb mit CENTRIC arbeitet (meist der Tag der Einführung), und bestätigen Sie ihn.
+          </div>)}
         {e.kontobeginnGeaendertAm && (
           <div style={{ marginTop: 10, ...NUM }}>Zuletzt geändert am {fDatum(berlinTag(e.kontobeginnGeaendertAm))}
             {durch && (durch.vorname || durch.nachname) ? ` von ${`${durch.vorname || ""} ${durch.nachname || ""}`.trim()}` : ""}.</div>)}
@@ -118,6 +127,75 @@ function KontobeginnKarte({ sitz, akt }) {
             <Btn onClick={uebernehmen} disabled={!wert || wert === kb}>Übernehmen</Btn>
           </div>)}
         <Feldfehler text={fehler} />
+      </div>
+    </Card>);
+}
+
+/**
+ * Startsaldo je Person (E-KONTO-2 B, server/lib/stundenkonto-uebertrag.mjs): der Saldo aus der Zeit vor CENTRIC, gebunden an das
+ * Jahr des Kontobeginns. Er ersetzt dort den Stundenübertrag, zählt genau einmal und läuft ab dem Folgejahr mit dem Jahressaldo.
+ * Eingabe nur org.edit; der Server verlangt einen Kontobeginn, setzt wann und von wem und sperrt nach einem Abschluss.
+ */
+function StartsaldoKarte({ sitz, akt }) {
+  const m = sitz.mandant;
+  const e = m.einstellungen || {};
+  const kb = typeof e.kontobeginn === "string" ? e.kontobeginn : "";
+  const darfSetzen = darf(sitz, "org.edit");
+  const [werte, setWerte] = useState({});
+  const [fehler, setFehler] = useState({});
+  const sperre = kb ? startsaldoSperre(m, kb) : null;
+  const personen = (m.personen || []).filter((p) => p && !p.anonym && !(p.austritt && String(p.austritt).slice(0, 10) < kb));
+  const name = (p) => `${p.vorname || ""} ${p.nachname || ""}`.trim() || String(p.id);
+  const anzahl = personen.filter((p) => startsaldoEintrag(p)).length;
+  const zahl = (t) => (String(t).trim() === "" ? null : Number(String(t).replace(",", ".")));
+  const uebernehmen = (p) => {
+    const v = zahl(werte[p.id] === undefined ? "" : werte[p.id]);
+    if (v === null || !Number.isFinite(v)) { setFehler({ ...fehler, [p.id]: "Bitte die Stunden als Zahl eintragen (Minus mit −)." }); return; }
+    if (Math.abs(v) > STARTSALDO_MAX) { setFehler({ ...fehler, [p.id]: `Höchstens ${STARTSALDO_MAX} Stunden (plus oder minus).` }); return; }
+    setFehler({ ...fehler, [p.id]: null });
+    akt.setzeStartsaldo(p.id, v, name(p));
+  };
+  const zelle = { padding: "4px 8px", ...NUM };
+  return (
+    <Card style={{ marginBottom: 20 }}>
+      <CardHead right={<Pill tone={anzahl ? "ok" : "neutral"}>{anzahl ? `${anzahl} erfasst` : "keiner erfasst"}</Pill>}>
+        Startsalden der Stundenkonten</CardHead>
+      <div style={{ padding: 22, fontSize: 13.5, color: C.dim, lineHeight: 1.55, maxWidth: 860 }}>
+        Ein Startsaldo ist der Stand eines Stundenkontos zum Kontobeginn, wenn Ihr Betrieb vorher schon Stunden geführt hat (Plus- wie
+        Minusstunden). Er zählt genau einmal, im Jahr des Kontobeginns, und ersetzt dort den bisherigen Stundenübertrag der Person;
+        ab dem nächsten Jahr steckt er im Saldo zum 31. Dezember und läuft mit ihm weiter — er wird nicht noch einmal angerechnet.
+        Nur die Leitung trägt ihn ein, jede Änderung steht im Protokoll. Sobald ein Monat ab dem Kontobeginn abgeschlossen ist,
+        lässt er sich nicht mehr ändern. Ob ein übernommener Saldo gilt, regeln Arbeits- oder Tarifvertrag; CENTRIC prüft das nicht.
+        {!kb && <div data-vermerk="startsaldo-ohne-kontobeginn" style={{ marginTop: 10, color: C.warn }}>
+          Zuerst den Beginn der Stundenkonten festlegen (oben); der Startsaldo gilt zu diesem Tag.</div>}
+        {kb && sperre && <div data-vermerk="startsaldo-gesperrt" style={{ marginTop: 10, color: C.warn }}>
+          Gesperrt: Der Monat {sperre} ist schon abgeschlossen (oder wiedergeöffnet, exportiert, korrigiert). Die Startsalden bleiben, wie sie sind.</div>}
+        {kb && !sperre && <div style={{ marginTop: 10 }}>Startsalden gelten zum {fDatum(kb)}. Das Stundenkonto zeigt sie als „mit Startsaldo“.</div>}
+        {kb && (
+          <div role="region" aria-label="Startsalden je Person" tabIndex={0} style={{ maxHeight: 360, overflow: "auto", marginTop: 12 }}>
+            <table data-tabelle="startsalden" style={{ borderCollapse: "collapse", fontSize: 12.5, width: "100%" }}>
+              <thead><tr><th style={{ textAlign: "left", padding: "4px 8px" }}>Person</th><th style={{ ...zelle, textAlign: "right" }}>Startsaldo</th>
+                <th style={{ ...zelle, textAlign: "right" }}>Stundenübertrag (bisher)</th>{darfSetzen && !sperre && <th style={zelle}>Neu eintragen (h)</th>}</tr></thead>
+              <tbody>{personen.map((p) => {
+                const sa = startsaldoEintrag(p), ue = Number.isFinite(Number(p.stundenuebertrag)) ? Number(p.stundenuebertrag) : 0;
+                return (
+                  <tr key={p.id}><td style={{ padding: "4px 8px" }}>{name(p)}</td>
+                    <td style={{ ...zelle, textAlign: "right" }}>{sa ? `${sgn(sa.stunden)} h` : "–"}</td>
+                    <td style={{ ...zelle, textAlign: "right", color: sa && ue ? C.warn : undefined }}>{ue ? `${sgn(ue)} h${sa ? " (ersetzt)" : ""}` : "–"}</td>
+                    {darfSetzen && !sperre && (
+                      <td style={zelle}>
+                        <span style={{ display: "inline-flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+                          <Inp inputMode="decimal" aria-label={`Startsaldo ${name(p)} in Stunden`} value={werte[p.id] === undefined ? "" : werte[p.id]}
+                            onChange={(ev) => setWerte({ ...werte, [p.id]: ev.target.value })} style={{ width: 90 }} />
+                          <Btn size="sm" onClick={() => uebernehmen(p)}>Übernehmen</Btn>
+                          {sa && <Btn size="sm" onClick={() => akt.setzeStartsaldo(p.id, null, name(p))}>Entfernen</Btn>}
+                        </span>
+                        <Feldfehler text={fehler[p.id]} />
+                      </td>)}
+                  </tr>);
+              })}</tbody>
+            </table>
+          </div>)}
       </div>
     </Card>);
 }

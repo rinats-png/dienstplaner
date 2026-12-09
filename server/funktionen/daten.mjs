@@ -29,7 +29,7 @@ import { groesseVermerken, bestandGroesseFuer, bestandGroesse, UEBER_GRENZE_TEXT
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { bestandFuerRolle, bestandFuerAntwort, zusammenfuehren, schreibumfang, absageText, rolleVergebbar, sitzungsRolleBekannt,
   wirksameRolle, SCHREIBEN_NEIN, SCHREIBEN_VOLL, eigenerMandant, darf, fachpruefungOffen, sammelAnzahlSetzen, einwilligungsAenderungen, freigabeRuecknahmen, abschlussRecht, freigabeBerechtigte,
-  entwurfsmodellVerwerfen, darfPlanFreigeben, jugendschutzProtokollZeilen, jugendschutzVerwerfen, kontobeginnProtokollZeilen, uebertragProtokollZeilen, startsaldoProtokollZeilen, startsaldoWertFehler, STARTSALDO_UNGUELTIG_CODE, vertretungArtProtokollZeilen, vertretungArtVerwerfen, anonymWertFehler, ANONYM_UNGUELTIG_CODE } from "../lib/rechte.mjs";
+  entwurfsmodellVerwerfen, darfPlanFreigeben, jugendschutzProtokollZeilen, jugendschutzVerwerfen, kontobeginnProtokollZeilen, uebertragProtokollZeilen, startsaldoProtokollZeilen, startsaldoEintragProtokollZeilen, startsaldoWertFehler, STARTSALDO_UNGUELTIG_CODE, vertretungArtProtokollZeilen, vertretungArtVerwerfen, anonymWertFehler, ANONYM_UNGUELTIG_CODE } from "../lib/rechte.mjs";
 import { schutzKonfliktMitteilungen, schutzEntferntAnzahl } from "../lib/bestaetigungen.mjs";
 import { fachpruefungUebermittlungAsync, sperreAntwort, strukturAenderung, strukturBremse, letzteLaufzeit,
   wiederherstellungsPruefung, wiederherstellungsBerichtZeile, WIEDERHERSTELLEN_GRENZEN } from "../lib/schutzdurchsetzung.mjs";
@@ -2967,6 +2967,8 @@ async function behandeln(req, context, ctx) {
         for (const z of uebertragProtokollZeilen(jetzt ? jetzt.bestand : null, zuSchreiben)) await protokoll("schreiben", ks, "konto-jahreswechsel", z, wer);
         /* E-KONTO-3 Review B1: Startsaldo alt → neu (nur im ersten Kontojahr möglich). */
         for (const z of startsaldoProtokollZeilen(jetzt ? jetzt.bestand : null, zuSchreiben)) await protokoll("schreiben", ks, "startsaldo", z, wer);
+        /* E-KONTO-2 B: Startsaldo je Person alt → neu (nur Leitung, nur mit Kontobeginn, nicht nach einem Abschluss). */
+        for (const z of startsaldoEintragProtokollZeilen(jetzt ? jetzt.bestand : null, zuSchreiben)) await protokoll("schreiben", ks, "startsaldo-konto", z, wer);
         /* W250: je geänderter Person alter und neuer Austritt; der handelnde Zugang steht im Kopf. */
         for (const z of austrittProtokollZeilen(jetzt ? jetzt.bestand : null, zuSchreiben))
           await protokoll("schreiben", ks, "austritt", z.zusatz, { ...wer, mandantId: z.mandantId });
@@ -6217,6 +6219,8 @@ async function behandeln(req, context, ctx) {
         /* E-KONTO-3 Review R4: ebenso der Startsaldo (die Sicherung wird nie deswegen abgelehnt). */
         for (const z of startsaldoProtokollZeilen(jetztGelesen.bestand, w.bestand))
           await protokoll("schreiben", kW, "startsaldo", `wiederhergestellt aus ${marke}: ${z}`.slice(0, 400), wer);
+        for (const z of startsaldoEintragProtokollZeilen(jetztGelesen.bestand, w.bestand))
+          await protokoll("schreiben", kW, "startsaldo-konto", `wiederhergestellt aus ${marke}: ${z}`.slice(0, 400), wer);
         /* WP-48: Die Notfallwiederherstellung wird nie wegen der Größe abgelehnt; die Leitung bekommt einen Hinweis. */
         const grW = bestandGroesse(Buffer.byteLength(JSON.stringify(w.bestand), "utf8"));
         if (grW) groesseVermerken(s.bestand, Buffer.byteLength(JSON.stringify(w.bestand), "utf8"));

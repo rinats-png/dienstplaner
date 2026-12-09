@@ -42,7 +42,7 @@ const PERSONENEIGENSCHAFT = Object.freeze({
   einschraenkungen: "Einsatzeinschränkungen", verfuegbarkeit: "Verfügbarkeit", wunschfrei: "Wunschfrei",
   email: "E-Mail", telefon: "Telefon", mobil: "Mobilnummer", anschrift: "Anschrift", notfallkontakt: "Notfallkontakt",
   personalnummer: "Personalnummer", urlaubsanspruch: "Urlaubsanspruch", urlaubsuebertrag: "Urlaubsübertrag",
-  stundenuebertrag: "Stundenübertrag", beschaeftigungsmodell: "Beschäftigungsmodell", stundenGrenzeMonat: "Monatsstundengrenze",
+  stundenuebertrag: "Stundenübertrag", startsaldo: "Startsaldo Stundenkonto", beschaeftigungsmodell: "Beschäftigungsmodell", stundenGrenzeMonat: "Monatsstundengrenze",
   notiz: "Notiz", springer: "Springer",
   dichte: "Dichte", thema: "Farbstimmung", kontrastmodus: "Erhöhter Kontrast", wenigerBewegung: "Bewegung reduzieren",
   startansicht: "Startansicht", feldmodus: "Feldmodus", tour: "Einführungstour", einfuehrung: "Einführung", handbuch: "Handbuch",

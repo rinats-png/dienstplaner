@@ -131,7 +131,7 @@ export const PLANER_NIE_PERSONENFELDER = Object.freeze(["iban", "steuerId", "soz
  * den Planer; liest ihn eine Regel, muss es hier eingetragen werden (Wächter: Aufzeichnung der Lesezugriffe in der Prüfung).
  */
 export const PLANER_PERSONENFELDER = Object.freeze(["id", "vorname", "nachname", "funktion", "rolle", "bereich", "sichtbereich", "planungsregeln", "status",
-  "anonym", "zugehoerigkeit", "eintritt", "austritt", "imSchichtdienst", "springer", "teilzeit", "wochenstunden", "stundenuebertrag", "qualifikationen",
+  "anonym", "zugehoerigkeit", "eintritt", "austritt", "imSchichtdienst", "springer", "teilzeit", "wochenstunden", "stundenuebertrag", "startsaldo", "qualifikationen",
   "qualNachweise", "kompetenzNachweise", "einschraenkungen", "verfuegbarkeit", "schutz", "mutterschutz", "mutterschutzEinwilligungen", "schwerbehindert",
   "nachtvorsorge", "geburtstag", "geburtsdatum", "schichtmodellZuordnungen"]);
 const PLANER_FELD = new Set(PLANER_PERSONENFELDER);

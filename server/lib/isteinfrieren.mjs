@@ -504,11 +504,14 @@ export function* istEinfrierenSchritte(m, monat) {
        danach der Endsaldo des Vorjahres nach der Regel des Betriebs — abgeleitet, festgehalten in ue und uj. null: Der
        Vorjahressaldo ist nicht rechenbar — dann auch das Konto nicht (Prüffall kontoFehlt), nie geschätzt. */
     const ja = vorBeginn ? { anfang: p.stundenuebertrag || 0, art: "start" } : yield* jahresAnfangSchritte(m, p, jahr, merk, ctx);
-    const ue = ja ? (ja.art === "start" && !ja.startsaldoAngerechnet ? p.stundenuebertrag || 0 : ja.anfang) : null;
+    /* E-KONTO-2 B: Wirkt ein Startsaldo (ja.startsaldo), ist er der Anfang (ue) und bleibt mit Tag und Stunden festgehalten (sa);
+       ohne ihn bleibt der Eintrag byte-gleich wie bisher. */
+    const ue = ja ? (ja.art === "start" && !ja.startsaldoAngerechnet && !ja.startsaldo ? p.stundenuebertrag || 0 : ja.anfang) : null;
     if (ja && ja.art === "uebertrag") uebertragen = true;
     const konto = vorBeginn || !ja ? null : yield* kontoBisSchritte(m, p, monat, dieser, merk, ctx, ja.anfang, kb);
     aus[k] = { ...aus[k], g: t.g, gg: t.gg, ig: t.ig, br: t.br, ue, k: konto,
       ...(ja && ja.art === "uebertrag" ? { uj: { v: ja.vorjahr, n: ja.nichtUebertragen, r: regelKurz(ja.regel) } } : {}),
+      ...(ja && ja.startsaldo && !vorBeginn ? { sa: { ab: ja.startsaldo.ab, h: ja.startsaldo.stunden } } : {}),
       ...(vorBeginn ? { vk: ab } : {}), ...(ka ? { ka } : {}),
       ...(zuwachs ? { kz: vorBeginn ? null : kontoZuwachs(dieser.ig, dieser.s) } : {}),
       nm: [p.personalnummer || p.id, p.nachname ?? null, p.vorname ?? null] };

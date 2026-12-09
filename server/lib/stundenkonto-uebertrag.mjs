@@ -14,7 +14,7 @@
    Rein und ohne Importe außer stundenkonto-beginn.mjs: plan.mjs (Oberfläche) und isteinfrieren.mjs (Abschluss) geben
    den Endsaldo des Vorjahres als Funktion mit — jeweils in ihrer eigenen Rechnung.
    ========================================================================== */
-import { kontoAbAus, kontobasis } from "./stundenkonto-beginn.mjs";
+import { kontoAbAus, kontobasis, kontobeginn, istKalendertag, monateMitAbschlussGeschichte } from "./stundenkonto-beginn.mjs";
 
 /** Das erste Jahr, dessen Anfang aus dem Vorjahr übertragen wird (Jahreswechsel 2026 → 2027). */
 export const ERSTES_UEBERTRAG_JAHR = 2027;
@@ -104,6 +104,55 @@ export function geraeumtVor(m) {
   return `${jj}-${String(mm).padStart(2, "0")}-${String(Math.min(t, letzter)).padStart(2, "0")}`;
 }
 
+/* --------------------------------------------------------------------------
+   STARTSALDO (Betreiberentscheidung E-KONTO-2 B): Saldo der Person aus der Zeit vor CENTRIC.
+   Feld `startsaldo` an der Person: { ab: Kontobeginn (Tag), stunden, am, von } — am/von setzt der Server.
+   - Er gilt nur im Jahr des Kontobeginns (`ab` und der Kontobeginn des Betriebs liegen im selben Jahr) und ersetzt dort den
+     bisherigen `stundenuebertrag` (nie zusätzlich). Ab dem Folgejahr steckt er im Endsaldo und läuft mit ihm weiter (Jahresübertrag);
+     eine zweite Anrechnung gibt es nicht, weil sie rein abgeleitet ist.
+   - Ohne Eintrag gilt wie bisher der `stundenuebertrag`; bestehende Konten ändern sich nicht.
+   -------------------------------------------------------------------------- */
+export const STARTSALDO_FELD = "startsaldo";
+export const STARTSALDO_MAX = 10000;
+
+/** Der gültige Startsaldo-Eintrag der Person ({ ab, stunden, … }) — oder null (fehlt oder ungültig: zählt nicht). */
+export function startsaldoEintrag(p) {
+  const s = p && objekt(p) ? p[STARTSALDO_FELD] : null;
+  return objekt(s) && istKalendertag(s.ab) && typeof s.stunden === "number" && Number.isFinite(s.stunden) ? s : null;
+}
+
+/**
+ * Der Startsaldo, der im Jahr `jahr` wirkt — oder null. Er ist an das Jahr des Kontobeginns gebunden: sein Tag `ab` und der
+ * Kontobeginn des Dezembers (`kontobasis`: bei abgeschlossenem Monat der des Abschlusses) liegen beide in diesem Jahr.
+ */
+export function startsaldoFuerJahr(m, p, jahr) {
+  const s = startsaldoEintrag(p);
+  if (!s || Number(s.ab.slice(0, 4)) !== Number(jahr)) return null;
+  const kb = kontobasis(m, `${jahr}-12`);
+  return kb && istKalendertag(kb) && kb.slice(0, 4) === String(jahr) ? s : null;
+}
+
+/**
+ * Sperre des Startsaldos: der letzte Monat ab dem Tag `ab` mit Abschlussgeschichte (abgeschlossen, wiedergeöffnet, exportiert,
+ * Revision, Korrektur) — oder null. Danach ist der Startsaldo nicht mehr änderbar (Entscheidung E-KONTO-2 B).
+ */
+export function startsaldoSperre(m, ab) {
+  if (!istKalendertag(ab)) return null;
+  const von = ab.slice(0, 7);
+  const spaet = monateMitAbschlussGeschichte(m).filter((x) => x >= von);
+  return spaet.length ? spaet[spaet.length - 1] : null;
+}
+
+/** Der Kontobeginn des Betriebs als Tag oder null — für den Schreibweg (rechte.mjs). */
+export const kontobeginnTag = (m) => kontobeginn(m);
+
+/** Anfangswert im Startfall (erstes Kontojahr bzw. bis 2026): Startsaldo, der ihn ersetzt, sonst der Stundenübertrag. */
+function startFall(m, p, j) {
+  const s = startsaldoFuerJahr(m, p, j);
+  return s ? { wert: s.stunden, roh: s.stunden, startsaldo: { ab: s.ab, stunden: s.stunden, ersetzt: startsaldo(p) } }
+    : { wert: startsaldo(p), roh: startsaldo(p) };
+}
+
 /**
  * Anfang des Kontos im Jahr `jahr`.
  * @param {(jahr: number) => (number|null)} endsaldo  Konto der Person zum 31.12. des Jahres (null: nicht rechenbar)
@@ -115,9 +164,10 @@ export function jahresAnfang(m, p, jahr, endsaldo, regeln) {
   if (!(j >= ERSTES_UEBERTRAG_JAHR) || !kontoImJahr(m, p, j - 1)) {
     /* Review B4: Wiedereintritt (Eintritt nach einem Jahr ohne Konto, aber abgeschlossene Monate mit Konto davor) — der alte
        Startsaldo wirkte schon einmal und wird nicht erneut angerechnet. Sichtbar (startsaldoAngerechnet). */
-    if (j >= ERSTES_UEBERTRAG_JAHR && startsaldo(p) !== 0 && fruehereKontoMonate(m, p, j).length)
-      return { anfang: 0, art: "start", startsaldoAngerechnet: startsaldo(p) };
-    return { anfang: startsaldo(p), art: "start" };
+    const st = startFall(m, p, j);
+    if (j >= ERSTES_UEBERTRAG_JAHR && st.wert !== 0 && fruehereKontoMonate(m, p, j).length)
+      return { anfang: 0, art: "start", startsaldoAngerechnet: st.wert };
+    return { anfang: st.wert, art: "start", ...(st.startsaldo ? { startsaldo: st.startsaldo } : {}) };
   }
   const regel = regelFuer(m, j, regeln);
   const v = endsaldo(j - 1);
