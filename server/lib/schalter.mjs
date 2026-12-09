@@ -30,6 +30,7 @@
    -------------------------------------------------------------------------- */
 export const NICHT_BOOLESCHE_SCHALTER = Object.freeze({
   CENTRIC_HILFE_ASSISTENT: "aus | suche | an (Vorgabe aus)",
+  CENTRIC_KI_MODUS: "genau an (Vorgabe aus; alles andere, auch AN, true, 1, bleibt aus)",
   CENTRIC_KONTOWIEDERHERSTELLUNG: "genau 1 (sonst aus)",
   CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE: "Liste <raum>/<betrieb>=JJJJ-MM-01, getrennt durch Komma oder Leerraum; leer, unbelegt oder ungültig = kein Betrieb",
   CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE: "Liste <raum>/<betrieb>=JJJJ-MM-TT (frühestens 2027-02-01), getrennt durch Komma oder Leerraum; leer, unbelegt oder ungültig = kein Stichtag",
@@ -47,6 +48,18 @@ export const NICHT_BOOLESCHE_SCHALTER = Object.freeze({
   CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT: "genau 1 (getrimmt; sonst aus)",
   CENTRIC_BETREIBER_ZWEIFAKTOR_PFLICHT: "genau 1 (getrimmt; sonst aus)",
 });
+
+/* --------------------------------------------------------------------------
+   INTELLIGENCE-PROZESSSCHALTER (WP-I24, Änderungsübersicht F15) — Vorgabe AUS
+
+   CENTRIC_KI_MODUS  Nur der Wert „an“ (genau, klein) schaltet die ERSTE Ebene ein; alles andere (fehlend, leer, „AN“, „true“,
+                     „1“, mit Leerzeichen) heißt aus. Dieselbe Regel wie `modusAusUmgebung` im Gateway (WP-I13), einschließlich
+                     des Schutzes gegen eine Prototyp-Verschmutzung (nur eine EIGENE Eigenschaft von process.env zählt).
+                     Heute hängt nur der Weg der Änderungsübersicht (`/api/planaenderungen`, server/funktionen/planaenderungen.mjs)
+                     daran; aus: 404 vor jedem Rumpf. Die zweite Ebene ist der Betrieb (kiSteuerung: Hauptschalter, Pause,
+                     Mitbestimmungsfrage, Schalter F15). Kein Modell, kein Gateway, kein Netz hängt daran.
+   -------------------------------------------------------------------------- */
+export const kiModus = () => (Object.hasOwn(process.env, "CENTRIC_KI_MODUS") && process.env.CENTRIC_KI_MODUS === "an" ? "an" : "aus");
 
 export const demoAn = () => process.env.CENTRIC_DEMO === "true";
 export const teilwegAn = () => process.env.CENTRIC_TEILSPEICHERUNG === "true";

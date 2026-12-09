@@ -153,7 +153,7 @@ describe("serverseitiger Kern", () => {
   });
   it("Modulgrenze der Funktionsebene (intelligence/funktionen): nur diese Importe, nie src/, nie Anbieter, kein Schreibweg", () => {
     const erlaubt = ["../../rechte.mjs", "../../engine/aenderungen.mjs", "../../planfreigabe.mjs", "../positivliste.mjs", "../alias.mjs",
-      "../gateway/schalter.mjs", "../gateway/codes.mjs", "../fehler.mjs", "./aenderungs-kontext.mjs"];
+      "../fehler.mjs", "./aenderungs-kontext.mjs"];
     const q = readFileSync(path.join(WURZEL, "server/lib/intelligence/funktionen/aenderungsuebersicht.mjs"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
     const ziele = [...q.matchAll(/from\s+["']([^"']+)["']/g)].map((m) => m[1]);
     expect(ziele.length).toBeGreaterThan(0);

@@ -33,14 +33,20 @@ import { planZellen, zellenVergleichen, zellenGueltig, AENDERUNGEN_GRENZEN, Aend
 import { istEntwurfstag } from "../../planfreigabe.mjs";
 import { funktionEintrag, rolleDarf } from "../positivliste.mjs";
 import { betriebIndexAusSitzung } from "../alias.mjs";
-import { gatewayAn, SCHALTER_AUS } from "../gateway/schalter.mjs";
-import { GatewayFehler } from "../gateway/codes.mjs";
 import { KiFehler } from "../fehler.mjs";
 import { mitVergleichImLauf } from "./aenderungs-kontext.mjs";
 
 export const F15_ZUSAMMENFASSUNG_TEXT = "Die Textzusammenfassung ist derzeit nicht verfügbar. Die Liste der Änderungen unten ist vollständig.";
 export const F15_EIGEN_ROLLE = "mitarbeiter";
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
+/* Kein Import aus gateway/*: Der Server-Graph (server/funktionen/planaenderungen.mjs) darf das Gateway nicht erreichen
+   (pruefungen/abnahme-c-schalter.test.js, D). Die Zwei-Ebenen-Regel ist dieselbe wie gatewayAn (gateway/schalter.mjs): beide
+   Ebenen müssen genau "an" liefern; alles andere — auch ein Wurf — heißt aus (pruefungen/intelligence-aenderungsuebersicht.test.js). */
+const ebeneAn = (lies) => { try { return typeof lies === "function" && lies() === "an"; } catch { return false; } };
+const zweiEbenenAn = (s) => !!s && ebeneAn(s.prozess) && ebeneAn(s.laufzeit);
+class AusFehler extends KiFehler {
+  constructor() { super("KI_INTERN", "Intelligence ist ausgeschaltet."); this.name = "GatewayFehler"; this.code = "KI_AUS"; }
+}
 const istObj = (w) => !!w && typeof w === "object" && !Array.isArray(w);
 const tageZwischen = (a, b) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400000);
 const tagePlus = (s, n) => new Date(Date.parse(`${s}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
@@ -70,8 +76,7 @@ const fremdeSitzung = (s) => s.demo === true || s.nurSicherung === true || s.int
  * @param {"voll"|"eigen"} art
  */
 async function vorbereiten(o, art) {
-  const schalter = (o && o.schalter) || SCHALTER_AUS;
-  if (!gatewayAn(schalter)) throw new GatewayFehler("KI_AUS", "Intelligence ist ausgeschaltet.");
+  if (!zweiEbenenAn(o && o.schalter)) throw new AusFehler();
   const sitzung = o.sitzung;
   if (!istObj(sitzung) || typeof sitzung.rolle !== "string" || typeof sitzung.person !== "string" || typeof sitzung.bestand !== "string"
     || !sitzung.person || !sitzung.bestand) throw new KiFehler("KI_NICHT_ANGEMELDET", "Nicht angemeldet.");

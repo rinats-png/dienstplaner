@@ -291,6 +291,10 @@ export async function raumLoeschen(store, sitzungen, raum, opt = undefined) {
   /* WP-27: Das eingefrorene Ist der Betriebsrat-Auswertung (brist:<raum>:…) gehört zum Raum. */
   await praefixWeg(`brist:${encodeURIComponent(raum)}:`);
 
+  /* WP-I24: Der „Seit-letztem-Besuch“-Stand der Änderungsübersicht (aenderungsstand:<raum>:<person>, server/lib/aenderungsstand.mjs)
+     gehört zum Raum. */
+  await praefixWeg(`aenderungsstand:${encodeURIComponent(raum)}:`);
+
   /* 5. Der Vermerk in der Nachfassliste */
   try {
     const liste = await store.get("selbststarts", { type: "json" });

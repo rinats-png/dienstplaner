@@ -103,6 +103,11 @@
       "werteform": "aus | suche | an (Vorgabe aus)",
       "quelle": "server/lib/schalter.mjs (aus | suche | an)"
     },
+    "CENTRIC_KI_MODUS": {
+      "klasse": "schalter-aus",
+      "werteform": "genau an (Vorgabe aus; alles andere, auch AN, true, 1, bleibt aus)",
+      "quelle": "server/lib/schalter.mjs (kiModus; WP-I24, Weg /api/planaenderungen; zweite Ebene: kiSteuerung des Betriebs)"
+    },
     "CENTRIC_SCHICHTMODELL_PFLEGE": {
       "klasse": "schalter-aus",
       "quelle": "server/lib/schalter.mjs (IMP-6, #423)"
