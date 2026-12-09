@@ -99,3 +99,82 @@ der Zeile darüber). Ob ein Wechsel zum Dienst passt, prüft die Oberfläche nic
 | Abnahme-Entwurf | Kein Vorlagenmuster im Repository | Vorlage mit dem Betreiber abstimmen; erst dann ohne Datum/Nachweis anlegen |
 | posten: Karte mit Postennamen und Vorbelegung | Karte `kern.jsx` ist gepinnt (Pin-Fixture `v4-radiusstufen-basis.json`); Eingabe heute als Kennungen in Textform (§2a) | Nur mit Pin-Nachführung durch den Betreiber (V4-3c); fachlich nicht nötig für die Berichtigung |
 | Ausnahmeweg-Karte bei wirkendem Modul | Karte erscheint nur bei ausgeschaltetem Modul (`kern.jsx`, `nurLesen`); Löschung bei wirkendem Modul geht nur serverseitig (getestet) | Oberflächenänderung in `kern.jsx`, eigener Schnitt (V4-3c) |
+
+
+## 4 Abnahme Anlagen (WP-19.10) und Kontinuierliche Schichtmodelle (WP-19.12), Teil von WP-19.13 (2026-12-09)
+
+Branch `wp19/abnahme-0912`. Autonome Prüfung gegen die Akzeptanztests (f) in `WP19-MODULPLAN.md` Abschnitte 10 und 12, nur synthetische Daten.
+**Kein Modulstatus geändert:** beide Module stehen unverändert auf „vorlaeufig“ (Registry, `abnahme` 2026-12-02); nichts in der Produktion
+aktiviert. Dieser Abschnitt ersetzt weder die unabhängige Prüfung noch den Prüfbetrieb-Lauf (siehe 4.6).
+
+**Belege.** Vitest `pruefungen/wp19-abnahme-anlagen-konti.test.js` (47 Tests, je Kriterium eine Kennung AN-1…AN-5, KO-1…KO-7 (AN-6, KO-8 und KO-9 im Browser bzw. Text); Server über den echten Handler
+`server/funktionen/daten.mjs` mit Dateiablage im Wegwerfordner; Mutationsproben: Ausnahmetag ignorieren, „nicht bewertbar“ unterdrücken, alter Sonntagstext: je rot).
+Browser `e2e/wp19-abnahme-anlagen-konti.spec.mjs` (sieben Abläufe je Viewport 360x740, 390x844, 768x1024, 1024x768, 28 Läufe grün; axe WCAG 2.2 AA ohne Ausnahme; eigene
+Räume „abnahme“ in `e2e/module-testumgebung.mjs`, dort zusätzlich nur der Schalter der Schichtmodell-Pflege und ein Beschäftigten-Zugang auf eine vorhandene Person).
+Die bisherigen Modul-Specs (`branchenmodule-ablauf`, `branchenmodule-rest`, 30 Läufe) und 98 Modul-, Branchen-, V4-3b- und E2E-Prüfdateien (1981 Tests) bleiben grün.
+Alle Browserläufe isoliert (`werkzeug/isoliert.sh`).
+
+### 4.1 Ergebnis je Kriterium
+
+| Kennung | Kriterium (f) | Ergebnis | Beleg |
+|---|---|---|---|
+| AN-1 | Linie 2 Mo–Fr, Nacht 3, zwei eingeteilt: Hinweis mit Grundlage, Plan speicherbar | **erfüllt** (nach Behebung B-A1) | Engine-Weg `hindernisBefunde`: Stufe „hinweis“, `sperrt: false`; Quelle „Grundlage: …“ bzw. „Grundlage nicht hinterlegt“; Speichern der Einteilung 200 (HTTP) |
+| AN-2 | Feiertagsausnahme „läuft nicht“: kein Bedarf | **erfüllt** | Unit und Engine; Browser: Ausnahme 25.12. „steht“ gespeichert, Serverstand |
+| AN-3 | ohne Laufzeit „nicht bewertbar“, nie „erfüllt“ | **erfüllt** | Befund `offen: true` auch bei reichlich Personen; Übersicht ohne „läuft/steht“; Server speichert die Anlage ohne Laufzeitfeld |
+| AN-4 | Rollen: Pflege nur `org.edit`/`pattern.edit`; Beschäftigte sehen Anlagenbedarf nicht | **teilweise** | Pflege: Leitung und Planung 200; Schichtverantwortung und Betriebsrat 403, Beschäftigte wirkungslos (200, verworfen); Browser: Planung pflegt, Betriebsrat und Beschäftigte sehen die Moduloberfläche nicht. **Aber:** Beschäftigte und Schichtverantwortung erhalten die Anlage (Name, Mindestbesetzung, Laufzeit) als Betriebsmittel in der Serverantwort (Positivkatalog, `RECHTEMATRIX.md`, keine Personendaten); nur der Betriebsrat nicht. Das gilt auch für das Freitextfeld `grundlage` (3 bis 200 Zeichen, Label „keine Personenangaben“): Es folgt der Sicht der Anlage, Beschäftigte und Schichtverantwortung sehen den Text roh, der Betriebsrat nicht; an den Faden geht nur die Kennung „(hinterlegt)“. Befund B-A2 |
+| AN-5 | parallele Kalenderbearbeitung → 409 | **erfüllt** | HTTP: zweiter Schreiber mit altem ETag 409 `konflikt`, Stand des ersten bleibt; Browser: Leitung und Planung, Konfliktdialog „Gleichzeitig bearbeitet“, kein stilles Überschreiben |
+| AN-6 | UI 360 px Kalender | **erfüllt** | 360x740: kein Querscrollen, alle Bedienelemente im Sichtfenster, axe grün; Tastatur: Tab-Reihenfolge, Leertaste, Eingabetaste, Fokusrahmen (Datumsfelder: Teilfeldmarkierung des Browsers, nicht messbar) |
+| KO-1 | Vollkonti, fünf Gruppen, FFSSNN----: Wochenstunden, Serie, Nachtserie, Versatz | **erfüllt** | 33,6 h, Serie 6, Nachtserie 2, Versatz 2 gleichmäßig; Browser zeigt dieselben Werte und den Vorschlag-Knopf |
+| KO-2 | ohne Sollzeit kein Jahresabgleich, „Sollzeit nicht hinterlegt“ | **teilweise** | Funktion und Anzeige ohne Sollzeit erfüllt (Text „Sollzeit nicht hinterlegt“, B-K3). In der Anwendung greift aber die Registry-Vorgabe 40 h/8 h und rechnet den Abgleich, gekennzeichnet „Vorläufige Vorgabe, nicht vom Betrieb eingetragen“ (3eb86478, Produktentscheidung K2 c). Der Wortlaut von (f) („kein Abgleich“) ist damit nicht erfüllt, das Ziel „nicht unbemerkt aktiv“ schon. Entscheidung K2-A/B (4.5) |
+| KO-3 | mit Sollzeit: Abweichung und Freischicht-Vorschlag; Übernahme nur ausdrücklich mit Bestätigung | **erfüllt** | 42 h gegen 40 h: +104 h/Jahr, 13 Freischichten als Vorschlag, `eingetragen: false`; Browser: Übernehmen, Namensschritt, Abbrechen (nichts gespeichert) bzw. „Schichtmodell anlegen“ (genau ein Modell, keine Zuordnung, nie rückwirkend); eigene Werte (38,5/7,7) entfernen den Vorbehalt |
+| KO-4 | Sonntag: neutraler Hinweis | **erfüllt** (nach Behebung B-K1) | Text sagt „kann eine Ausnahme oder Bewilligung … erfordern … nichts über die Zulässigkeit“ |
+| KO-5 | eine Rechnung: `modellPruefen` und Modul identische Kennzahlen (Vergleichstest) | **erfüllt für den Vergleich, offen für die Zusammenführung** | Alle Modellvorlagen (`MODELLE`) liefern identische Kennzahlen; der Code ist weiter doppelt (`src/lib/fachlogik.js` `modellPruefen`). Befund B-K2 |
+| KO-6 | Rollen: nur `pattern.edit`; Einstellungen nur `org.edit` | **erfüllt** | Übernehmen: Leitung und Planung ja, Schichtverantwortung, Beschäftigte, Betriebsrat nein (wie der Server: (`org.edit` oder `pattern.edit`) und `staff.edit`); Einstellungen: Leitung ändert, Planung sieht nur |
+| KO-7 | 40 h/8 h nicht unbemerkt aktiv (K2 c) | **erfüllt** | Hinweis mit beiden Werten und „keine allgemeingültige Vorgabe“; Browser prüft Anzeige und Wegfall mit eigenen Werten |
+| KO-8 | UI 360 px | **erfüllt** | 360x740 ohne Querscrollen, Bedienelemente im Sichtfenster, axe grün |
+| KO-9 | K1: Richtwerte 5/3 | **erfüllt in konservativer Fassung** | Nur Hinweis, als „ungeprüfter Richtwert“ gekennzeichnet (B-K4), keine Registerregel |
+| – | Prüfbetrieb-Lauf (Staging, Pilotbetrieb) und unabhängiges Review | **nicht prüfbar** hier | siehe 4.6 |
+
+### 4.2 Befunde und Behebung (klein, eindeutig, in diesem Zweig behoben)
+
+| Kennung | Schwere | Befund | Behebung |
+|---|---|---|---|
+| B-A1 | mittel (fachlich) | A3 a: Feld „Grundlage der Mindestbesetzung“ fehlte (offene Lücke im Plan, Abschnitt 10 (b)); der Hinweis nannte keine Grundlage | Optionales Freitextfeld `grundlage` (3 bis 200 Zeichen nach Trimmen, wie die Freitexte von Lohnarten und Zuschlagsbasis) an der Anlage, Formprüfung am Server (`pruefeAnlage`), im Faden nur als Kennung (`planer-auftrag.mjs`, die Rechenkette liest es für die Quelle des Hinweises; Projektionsprüfung angepasst), Eingabefeld in der Pflegemaske, Quelle des Hinweises „Vorgabe des Betriebs, Grundlage: …“ bzw. „… Grundlage nicht hinterlegt“ (bei mehreren Anlagen: fehlt eine, wird es gesagt). Keine neue Rechtsbehauptung |
+| B-K1 | mittel (rechtlich) | K3 a: Der Sonntagshinweis behauptete „nur mit einer Ausnahme nach §§ 10, 13 ArbZG zulässig“ (Zulässigkeitsaussage) | Neutrale Fassung (§§ 9 bis 13 ArbZG, „kann … erfordern“, „im Einzelfall zu prüfen“, „nichts über die Zulässigkeit“) |
+| B-K3 | niedrig | Text ohne Sollzeit sagte nicht „Sollzeit nicht hinterlegt“ | Text angepasst |
+| B-K4 | niedrig (Tatsachenbehauptung) | Die Hinweise nannten die Richtwerte 5/3 „arbeitswissenschaftlich empfohlen“ ohne geprüfte Quelle | „ungeprüfter Richtwert“, kein Gesetz; § 6 Abs. 1 ArbZG nennt keine Zahl (steht im Text) |
+
+### 4.3 Offene Befunde (nicht behoben)
+
+| Kennung | Schwere | Befund | Vorschlag |
+|---|---|---|---|
+| B-A2 | niedrig | Beschäftigte und Schichtverantwortung sehen die Anlagen-Rohdaten (Betriebsmittel ohne Person) in der Serverantwort; (f) verlangt „sehen Anlagenbedarf nicht“. Oberfläche und Befund zeigen es ihnen nicht. Keine Personendaten (auch `grundlage` ist Freitext der Leitung ohne Personenangaben, aber für Beschäftigte und Schichtverantwortung im Klartext sichtbar); Kompetenzen verweisen per `betriebsmittelId` auf die Anlage | Wortlaut von (f) auf „keine Moduloberfläche, kein Befund“ anpassen (empfohlen) oder `sicht.mjs` filtern (Rechteänderung, berührt Kompetenzanzeigen) |
+| B-K2 | niedrig (Wartung) | `modellPruefen` (`src/lib/fachlogik.js`) und `kontiKennzahlen` sind zwei Rechnungen; heute identisch (Vergleichstest über alle Vorlagen), nicht zusammengeführt | Eigener Schnitt (0,5 PT); der Vergleichstest bleibt als Wächter |
+
+### 4.4 Tarif- und Fachfragen K1 bis K3 und A3: konservative Annahmen (keine erfundenen Tarife oder Rechtsgrundlagen)
+
+| Frage | Annahme im Code | Offen bei |
+|---|---|---|
+| FN-11 / A3: Welche Mindestbesetzung ist sicherheitsrelevant? | Der Wert ist eine Vorgabe des Betriebs; der Hinweis nennt die eingetragene Grundlage oder „Grundlage nicht hinterlegt“; höchstens „Hinweis“, nie Sperre | Kunde: Gefährdungsbeurteilung (kein Blocker) |
+| FN-28 / K1: arbeitswissenschaftliche Richtwerte | 5 Dienste in Folge, 3 Nächte in Folge nur als Hinweis „ungeprüfter Richtwert, kein Gesetz“; keine Registerregel | Fachberater |
+| FN-29 / K2: Jahres-/Wochenarbeitszeit, Freischichtdauer | Kein Tarif hinterlegt; 40 h und 8 h sind ausdrücklich „vorläufig, nicht vom Betrieb eingetragen“; Freischichten nur als Vorschlag, die Übernahme legt nie eine Freischicht an | Kunde, Tarifpartner |
+| FN-30 / K3: Sonn-/Feiertagsausnahmen | Neutraler Hinweis ohne Aussage zur Zulässigkeit | Kanzlei, Kunde |
+
+### 4.5 Betreiberentscheidungen
+
+1. **K2-A/B: vorläufige Vorgaben 40 h/8 h.** A: Kennzeichnung beibehalten (Stand 3eb86478; der Abgleich wird mit sichtbarem Vorbehalt gerechnet). B: Standardwert entfernen, ohne
+   eingetragene Werte kein Abgleich (Wortlaut von (f) und Plan Abschnitt 12 (b) K2; etwa 0,5 PT, berührt `server/lib/branchenmodule.mjs`). **Empfehlung A:** Das Ziel der
+   Produktentscheidung K2 c („nicht unbemerkt“) ist erfüllt; B verbirgt eine nützliche Kennzahl bis zur Eingabe. Ohne Antwort bleibt A; das Modul bleibt „vorlaeufig“.
+2. **B-A2: Sicht der Beschäftigten auf Anlagen.** Empfehlung: Wortlaut anpassen, keine Rechteänderung. Ohne Antwort bleibt die Sicht wie in `RECHTEMATRIX.md` beschrieben.
+
+### 4.6 Offen für die Fertigstellung von WP-19.10, WP-19.12 und WP-19.13 (diese beiden Module)
+
+- Unabhängige Prüfung (nicht die eigene Abnahme dieses Abschnitts) und Prüfbetrieb-Lauf (Staging mit synthetischen Daten, nicht in der Produktion).
+- Entscheidungen K2-A/B und B-A2; optional B-K2.
+- WP-19.13 insgesamt bleibt offen: Die übrigen zehn Module sind nicht Gegenstand dieses Abschnitts.
+
+### 4.7 Hinweise zur Testumgebung (Review-Auflagen)
+
+- `CENTRIC_SCHICHTMODELL_PFLEGE=true` steht jetzt in `moduleServerUmgebung` und gilt damit für alle Modul-Specs (`branchenmodule-ablauf`, `-rest` und die Abnahme-Spec), nur im Wegwerf-Testserver
+  der Module (Marker, Wegwerf-Datenordner, nie im Bild); die Produktionsvorgabe bleibt AUS. Die älteren Specs wurden nach der Änderung erneut isoliert gefahren (grün).
+- B-K2 (zwei Rechnungen, `modellPruefen` und `kontiKennzahlen`) bleibt als Wartungsrisiko offen; der Vergleichstest über alle Vorlagen ist der Wächter.

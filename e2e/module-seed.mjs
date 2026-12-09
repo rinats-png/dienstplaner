@@ -24,6 +24,10 @@ export const MODULE_PAKETE = Object.freeze(["sicherheit", "pflege", "klinik", "i
 /** Zugänge je Raum: Schlüssel → [Person, Rolle]. */
 export const MODULE_ZUGAENGE = Object.freeze({ leitung: ["l1", "leitung"], planer: ["pl1", "planer"], betriebsrat: ["b1", "betriebsrat"] });
 
+/** Zusätzliche Zugänge nur in den Räumen der Abnahme WP-19.13 (Präfix ABNAHME_PRAEFIX): eine Beschäftigte (vorhandene Person p1, keine neue Person). */
+export const MODULE_ZUGAENGE_ABNAHME = Object.freeze({ mitarbeiter: ["p1", "mitarbeiter"] });
+export const ABNAHME_PRAEFIX = "e2e-module-abnahme-";
+
 /** Erfundene Namen. */
 const NAMEN = ["Lerche", "Ahorn", "Mohn", "Weide"];
 export const MODULE_PERSONEN = Object.freeze(NAMEN.map((n, i) => ({ id: `p${i + 1}`, name: `Testwache ${n}` })));
@@ -87,7 +91,7 @@ async function seedSchreiben(raeume) {
     const g = G.personenAngleichen(moduleBestand(baueLeerenBetrieb));
     await B.bestandSchreiben(store, raum, g, { durch: "E2E-Seed Module (synthetisch)" });
     codes[raum] = {};
-    for (const [k, [person, rolle]] of Object.entries(MODULE_ZUGAENGE)) {
+    for (const [k, [person, rolle]] of Object.entries({ ...MODULE_ZUGAENGE, ...(raum.startsWith(ABNAHME_PRAEFIX) ? MODULE_ZUGAENGE_ABNAHME : {}) })) {
       const code = moduleCode();
       await kontoSchreiben(store, ablageSchluessel(code), { name: `E2E Module ${k}`, bestand: raum, rolle, person, betrieb: 0, mandantId: g.mandanten[0].id,
         demo: false, gruppe: null, hinweis: null, angelegt: AM });
