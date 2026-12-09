@@ -8,7 +8,7 @@ import { describe, it, expect, vi } from "vitest";
 import { stundenkonto, kontoPrognose, kontoZeitraum, kontoJahresAnfang, sollStunden } from "../server/lib/engine/plan.mjs";
 import { mitTagesdatum } from "../server/lib/engine/zeit.mjs";
 import { istEinfrieren, sollZeitraum, datevHinweise } from "../server/lib/isteinfrieren.mjs";
-import { uebertragZusammen, uebertragProtokollZeilen, zusammenfuehren, startsaldoFehler, startsaldoProtokollZeilen } from "../server/lib/rechte.mjs";
+import { uebertragZusammen, uebertragProtokollZeilen, zusammenfuehren, startsaldoFehler, startsaldoProtokollZeilen, startsaldoWertFehler } from "../server/lib/rechte.mjs";
 import { abschliessen, wiederoeffnen, folgemonateKennzeichnen } from "../server/lib/monatsabschluss.mjs";
 import { kontobeginnVerwerfen } from "../server/lib/stundenkonto-beginn.mjs";
 import { regelFuer, regelAnwenden, regelFehler, geraeumtVor, jahresAnfang } from "../server/lib/stundenkonto-uebertrag.mjs";
@@ -361,7 +361,7 @@ describe("Review-Nachtrag B1, B2, B4, B5", () => {
     expect(startsaldoFehler(m, gepflegt, new Date("2026-12-09T10:00:00Z"))).toBe(null);
     const neuP = betrieb({ kontobeginn: "2026-11-01" }, {}, [person("a2", { eintritt: "2027-01-10", zugehoerigkeit: [{ ab: "2027-01-10", einheitId: "e1" }] })]);
     expect(startsaldoFehler(neuP, { ...neuP, personen: [{ ...neuP.personen[0], stundenuebertrag: 12 }] }, JAN)).toBe(null);
-    expect(startsaldoProtokollZeilen({ mandanten: [m] }, { mandanten: [gepflegt] })).toEqual([`Stundenübertrag (Startsaldo) a1: 10 → ${vorher} h (Betrieb m1)`]);
+    expect(startsaldoProtokollZeilen({ mandanten: [m] }, { mandanten: [gepflegt] }, JAN)).toEqual([`Stundenübertrag (Startsaldo) a1: 10 → ${vorher} h (Betrieb m1)`]);
   });
 
   it("B2: Neustart ohne rechenbaren Vorjahressaldo (nach Löschlauf) — Anfang 0, nicht Übertragenes unbekannt", () => {
@@ -392,5 +392,66 @@ describe("Review-Nachtrag B1, B2, B4, B5", () => {
     expect(datevHinweise(x, "2027-01").ohneJahresbezug).toBe(true);
     const mitJa = { ...x, istEingefroren: istEinfrieren(m, "2027-01") };
     expect(datevHinweise(mitJa, "2027-01").ohneJahresbezug).toBe(false);
+  });
+});
+
+describe("Review-Nachprüfung R1 bis R4", () => {
+  const LEITUNG = { rolle: "leitung", person: "l1", betrieb: 0 };
+  const JAN = new Date("2027-01-20T10:00:00Z");
+  const leitung = { id: "l1", vorname: "L", nachname: "L", rolle: "leitung", bereich: "ALLE", status: "aktiv", eintritt: "2020-01-01",
+    qualifikationen: [], zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }] };
+  const raum = (personen, einst = { kontobeginn: "2026-06-01" }) => ({ version: 9, stand: 1, mandanten: [betrieb(einst, {}, [leitung, ...personen])] });
+  const speichern = (g, neu) => {
+    vi.useFakeTimers({ now: JAN, toFake: ["Date"] });
+    try { return mitTagesdatum("2027-01-20", () => zusammenfuehren(g, neu, LEITUNG)); } finally { vi.useRealTimers(); }
+  };
+  const a1 = (e) => e.mandanten[0].personen.find((p) => p.id === "a1");
+
+  it("R1: fehlt stundenuebertrag im Vollschreiben, bleibt der gespeicherte Wert", () => {
+    const g = raum([person("a1", { stundenuebertrag: 10 })]);
+    const neu = structuredClone(g); delete neu.mandanten[0].personen[1].stundenuebertrag;
+    const e = speichern(g, neu);
+    expect(e.verweigert).toBeFalsy();
+    expect(a1(e).stundenuebertrag).toBe(10);
+  });
+
+  it("R2: gelöscht und wieder angelegt — kein neuer Startsaldo; eine wirklich neue Person bleibt frei", () => {
+    const g = raum([person("a1", { stundenuebertrag: 10 })]);
+    const ohne = raum([]);
+    const wieder = (ue, extra = {}) => raum([person("a1", { stundenuebertrag: ue, ...extra })]);
+    expect(speichern(ohne, wieder(55)).verweigert).toMatch(/nur mit Stundenübertrag 0/);
+    expect(speichern(ohne, wieder(0)).verweigert).toBeFalsy();
+    const neuEintritt = { eintritt: "2027-01-10", zugehoerigkeit: [{ ab: "2027-01-10", einheitId: "e1" }] };
+    expect(speichern(ohne, wieder(12, neuEintritt)).verweigert).toBeFalsy();
+    /* Eingefrorene Monate der Kennung zählen auch bei geändertem Eintritt. */
+    const gefroren = structuredClone(ohne); gefroren.mandanten[0].istEingefroren = { "a1|2026-12": { k: 3 } };
+    expect(startsaldoFehler(gefroren.mandanten[0], wieder(12, neuEintritt).mandanten[0], JAN)).toMatch(/Stundenübertrag 0/);
+    expect(g.mandanten[0].personen).toHaveLength(2);
+  });
+
+  it("R3: Änderung im Dezember 2026 bei laufendem Konto trägt eine Warnung; Hinweis in Karte und Release-Text", () => {
+    const g = raum([person("a1", { stundenuebertrag: 10 })]);
+    const neu = raum([person("a1", { stundenuebertrag: 14 })]);
+    expect(startsaldoProtokollZeilen(g, neu, new Date("2026-12-28T10:00:00Z"))[0]).toMatch(/10 → 14 h .*WARNUNG: Änderung im Dezember 2026/);
+    expect(startsaldoProtokollZeilen(g, neu, new Date("2026-11-28T10:00:00Z"))[0]).not.toMatch(/WARNUNG/);
+    for (const datei of ["../src/ansichten/offline-schalter.jsx", "../docs/acc45/ANW-T01-1-RELEASE-HINWEIS.md", "../docs/acc45/E-KONTO-3-ENTWURF.md"])
+      expect(readFileSync(new URL(datei, import.meta.url), "utf8")).toMatch(/keinen erwarteten Saldo/);
+  });
+
+  it("R4: ungültiger Wert abgewiesen, Altwert blockiert nicht; Wiederherstellung protokolliert", () => {
+    /* Eintritt 2027: Der Startsaldo ist noch frei — es greift allein die Wertform. */
+    const g = raum([person("a1", { eintritt: "2027-01-10", zugehoerigkeit: [{ ab: "2027-01-10", einheitId: "e1" }] })]);
+    for (const w of ["abc", true, {}, [5]]) {
+      const neu = structuredClone(g); neu.mandanten[0].personen[1].stundenuebertrag = w;
+      expect(speichern(g, neu), JSON.stringify(w)).toMatchObject({ code: "STARTSALDO_UNGUELTIG", status: 422 });
+    }
+    const alt = raum([person("a1", { stundenuebertrag: "abc" })]);
+    const anders = structuredClone(alt); anders.mandanten[0].personen[1].nachname = "Neu";
+    expect(speichern(alt, anders).verweigert).toBeFalsy();
+    expect(startsaldoWertFehler(null, alt)).toMatch(/muss eine Zahl sein/);
+    expect(startsaldoWertFehler(null, raum([person("a1", { stundenuebertrag: "10" })]))).toBe(null);
+    const daten = readFileSync(new URL("../server/funktionen/daten.mjs", import.meta.url), "utf8");
+    expect(daten).toContain("startsaldoProtokollZeilen(jetztGelesen.bestand, w.bestand)");
+    expect(daten).toContain("startsaldoWertFehler(null, neuerBestand)");
   });
 });

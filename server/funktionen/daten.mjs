@@ -29,7 +29,7 @@ import { groesseVermerken, bestandGroesseFuer, bestandGroesse, UEBER_GRENZE_TEXT
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { bestandFuerRolle, bestandFuerAntwort, zusammenfuehren, schreibumfang, absageText, rolleVergebbar, sitzungsRolleBekannt,
   wirksameRolle, SCHREIBEN_NEIN, SCHREIBEN_VOLL, eigenerMandant, darf, fachpruefungOffen, sammelAnzahlSetzen, einwilligungsAenderungen, freigabeRuecknahmen, abschlussRecht, freigabeBerechtigte,
-  entwurfsmodellVerwerfen, darfPlanFreigeben, jugendschutzProtokollZeilen, jugendschutzVerwerfen, kontobeginnProtokollZeilen, uebertragProtokollZeilen, startsaldoProtokollZeilen, vertretungArtProtokollZeilen, vertretungArtVerwerfen, anonymWertFehler, ANONYM_UNGUELTIG_CODE } from "../lib/rechte.mjs";
+  entwurfsmodellVerwerfen, darfPlanFreigeben, jugendschutzProtokollZeilen, jugendschutzVerwerfen, kontobeginnProtokollZeilen, uebertragProtokollZeilen, startsaldoProtokollZeilen, startsaldoWertFehler, STARTSALDO_UNGUELTIG_CODE, vertretungArtProtokollZeilen, vertretungArtVerwerfen, anonymWertFehler, ANONYM_UNGUELTIG_CODE } from "../lib/rechte.mjs";
 import { schutzKonfliktMitteilungen, schutzEntferntAnzahl } from "../lib/bestaetigungen.mjs";
 import { fachpruefungUebermittlungAsync, sperreAntwort, strukturAenderung, strukturBremse, letzteLaufzeit,
   wiederherstellungsPruefung, wiederherstellungsBerichtZeile, WIEDERHERSTELLEN_GRENZEN } from "../lib/schutzdurchsetzung.mjs";
@@ -1260,6 +1260,8 @@ async function behandeln(req, context, ctx) {
       }
       const anonymA = anonymWertFehler(null, neuerBestand);
       if (anonymA) return antwort({ fehler: "Der Bestand ist ungültig.", text: anonymA, code: ANONYM_UNGUELTIG_CODE }, 422);
+      const startA = startsaldoWertFehler(null, neuerBestand);
+      if (startA) return antwort({ fehler: "Der Bestand ist ungültig.", text: startA, code: STARTSALDO_UNGUELTIG_CODE }, 422);
       const formA = pruefeGestalt(neuerBestand);
       if (!formA.ok) return antwort({ fehler: "Der Bestand ist ungültig.", text: formA.grund }, 422);
       /* Dienstarten (A-4): jede Dienstart braucht eine gültige Mindestbesetzung (ganze Zahlen ab 0) — sonst 422. */
@@ -2423,6 +2425,10 @@ async function behandeln(req, context, ctx) {
           /* Keine Rechtefrage, sondern eine ungültige Wertform — 422. */
           await protokoll("schreiben", ks, "abgewiesen", "anonym: ungültige Wertform", wer);
           return antwort({ fehler: "Der Bestand ist ungültig.", text: zuSchreiben.verweigert, code: ANONYM_UNGUELTIG_CODE }, 422);
+        }
+        if (zuSchreiben.verweigert && zuSchreiben.code === STARTSALDO_UNGUELTIG_CODE) {
+          await protokoll("schreiben", ks, "abgewiesen", "stundenuebertrag: ungültige Wertform", wer);
+          return antwort({ fehler: "Der Bestand ist ungültig.", text: zuSchreiben.verweigert, code: STARTSALDO_UNGUELTIG_CODE }, 422);
         }
         if (zuSchreiben.verweigert && zuSchreiben.code === PREISVERSION_CODE) {
           /* W59 Nr. 2: keine Rechtefrage — klare Meldung, 422. */
@@ -6208,6 +6214,9 @@ async function behandeln(req, context, ctx) {
         /* E-KONTO-3 A: ebenso die Regeln zum Jahreswechsel. */
         for (const z of uebertragProtokollZeilen(jetztGelesen.bestand, w.bestand))
           await protokoll("schreiben", kW, "konto-jahreswechsel", `wiederhergestellt aus ${marke}: ${z}`.slice(0, 400), wer);
+        /* E-KONTO-3 Review R4: ebenso der Startsaldo (die Sicherung wird nie deswegen abgelehnt). */
+        for (const z of startsaldoProtokollZeilen(jetztGelesen.bestand, w.bestand))
+          await protokoll("schreiben", kW, "startsaldo", `wiederhergestellt aus ${marke}: ${z}`.slice(0, 400), wer);
         /* WP-48: Die Notfallwiederherstellung wird nie wegen der Größe abgelehnt; die Leitung bekommt einen Hinweis. */
         const grW = bestandGroesse(Buffer.byteLength(JSON.stringify(w.bestand), "utf8"));
         if (grW) groesseVermerken(s.bestand, Buffer.byteLength(JSON.stringify(w.bestand), "utf8"));

@@ -83,6 +83,8 @@ Bisher stand 2027 wieder +10 im Konto.
 - Keine Eingabe des Startsaldos (E-KONTO-2 offen).
 
 ## Was sich nach der Auslieferung sichtbar ändert
+- **Im Dezember 2026 keinen erwarteten Saldo als Stundenübertrag nachpflegen.** Die Sperre greift erst ab 2027; ein im Dezember
+  nachgetragener Wert wirkt doppelt. Eine Änderung in diesem Monat bei laufendem Konto steht mit Warnung im Protokoll.
 - Die Jahre bis 2026 und alle abgeschlossenen Monate bleiben unverändert.
 - Ab Januar 2027 beginnt jedes Konto mit dem Saldo zum 31.12.2026 und nicht mehr beim Stundenübertrag. Das Kontoblatt zeigt
   „Übertrag aus 2026“ und, bei einer Grenze oder einem Neustart, die nicht übertragenen Stunden.
@@ -112,3 +114,7 @@ Bisher stand 2027 wieder +10 im Konto.
   abschließen“.
 - **B6 Lohnausgabe Januar:** Ist der Dezember des Vorjahres beim Abschluss des Januars offen, meldet die Lohnausgabe
   „Konto vorläufig — Vormonat offen (Dezember …)“. Das ist gewollt: Den Dezember vor dem Januar abschließen.
+- **Nachprüfung R1–R4:** Ein im Vollschreiben fehlendes `stundenuebertrag` bleibt wie gespeichert. Eine neu hinzukommende Person,
+  deren Kennung abgeschlossene Monate oder ein Vorjahreskonto hat, wird nur mit Startsaldo 0 angenommen. Die Karte „Jahreswechsel“
+  warnt vor dem Nachpflegen im Dezember 2026. Ein neu gesetzter, nicht numerischer Wert wird abgewiesen (422); schon so gespeicherte
+  Werte blockieren nicht. Die Wiederherstellung protokolliert Änderungen des Startsaldos und wird deswegen nicht abgelehnt.

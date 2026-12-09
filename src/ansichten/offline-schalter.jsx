@@ -183,6 +183,9 @@ function JahreswechselKarte({ sitz, akt }) {
         {" "}<b>Ob eine Begrenzung oder ein Neustart zulässig ist, muss der Betrieb prüfen; CENTRIC prüft das nicht.</b>
         {" "}Eine Grenze gilt ab dem gewählten Jahr bis zu einer neuen Regel, ein Neustart nur für sein Jahr. Ändern lässt sich
         die Regel nur, solange im Jahr noch kein Monat abgeschlossen ist. Jede Änderung steht im Protokoll.
+        {jahr === ERSTES_UEBERTRAG_JAHR && <div data-vermerk="dezember-nichts-nachpflegen" style={{ marginTop: 10, color: C.warn }}>
+          Im Dezember {jahr - 1} keinen erwarteten Saldo als Stundenübertrag nachpflegen: Das Konto trägt den Saldo selbst ins
+          Jahr {jahr}, ein nachgetragener Wert wirkte doppelt.</div>}
         {!kb && <div style={{ marginTop: 10, color: C.warn }}>Kein Kontobeginn festgelegt: Der Saldo {jahr - 1} zählt ab dem 1. Januar
           {" "}{jahr - 1}, auch Wochen vor der Einführung — und geht so ins neue Jahr. Bitte den Beginn oben prüfen.</div>}
         {dezOffen && <div style={{ marginTop: 10 }}>Der Dezember {jahr - 1} ist nicht abgeschlossen. Ohne abgeschlossenen Dezember
