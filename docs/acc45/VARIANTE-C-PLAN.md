@@ -64,25 +64,47 @@ Zeilenangaben beziehen sich auf `950971b0`: `daten.mjs` = `server/funktionen/dat
 
 ### 1.3 Folgerungen für den Entwurf (Korrekturen)
 
-1. **Schreiber-Parität fehlt.** `bestandSchreiben` stellt für jeden Schreibweg acht Invarianten her; der Segmentschreiber
-   `teileSchreiben` vier davon nicht: F36 (`plandatenFristSichern`), Löschbuch (`loeschungenVermerken`),
-   Art.-16-Nachträge (`berichtigungenAbgleichen`) und Mitwirkende einer laufenden Korrekturrevision
-   (`korrekturMitwirkendeEintragen`). Seine heutigen Aufrufer (Stempeln, Abschluss) bauen die Teile selbst aus dem
-   gespeicherten Stand und brauchen sie nicht. Der Teilweg dagegen schreibt Benutzerdaten; ohne diese vier wäre C nicht
-   gleichwertig. Gepinnt in `varc-ausgangsstand` Teil 2 und 3; Abhilfe in C5.
+1. **Schreiber-Parität fehlt.** `bestandSchreiben` und der Segmentschreiber `teileSchreiben` unterscheiden sich in
+   mindestens folgenden Punkten. Die Liste ist aus dem Quelltext gelesen und **nicht als vollständig nachgewiesen**;
+   C5 beginnt mit einem Zeile-für-Zeile-Abgleich beider Funktionen, und jede weitere Abweichung kommt hierher.
+   - Ohne Entsprechung im Segmentschreiber: F36 (`plandatenFristSichern`, `bestand.mjs:704`) samt Protokollzeile
+     `plan-verworfen` (`:628–631`), Löschbuch (`loeschungenVermerken`, `:638–640`), Art.-16-Nachträge
+     (`berichtigungenAbgleichen`, `:667`), Mitwirkende einer laufenden Korrekturrevision (`korrekturMitwirkendeEintragen`,
+     `:788–818`).
+   - **Scherben-Löschung bei Weglassen:** Der volle Weg löscht jede gespeicherte Scherbe, die im neuen Stand fehlt
+     (`schreibeAlles`, `:912–927`); der Segmentschreiber löscht nur ausdrücklich leer übergebene Scherben (`:1188–1195`)
+     und lässt nicht genannte unberührt. **Festlegung für C5:** Jede Scherbe der Auswahl, die nach der Kette keine Einträge
+     mehr hat, wird als leere Scherbe übergeben; Scherben außerhalb der Auswahl werden nie genannt.
+   - **Wiederanlauf:** Der volle Weg schreibt ein liegendes Journal zu Ende und schreibt dann weiter; der Segmentschreiber
+     schreibt es zu Ende und meldet bei unpassendem Zeiger, Vermerk oder Verzeichnis `unbestimmt` (`:1152–1169`).
+   - **Altbestand:** Nur der volle Weg zerlegt einen unzerlegten Altbestand und sichert ihn vorher (`altbestandSichern`,
+     `:960–990`); der Segmentschreiber meldet dann `unbestimmt`.
+   - **Abgleich:** nur der volle Weg führt bei veraltetem Stand drei Wege zusammen (`:836–860`); der Segmentschreiber
+     vergleicht streng.
+   Seine heutigen Aufrufer (Stempeln, Abschluss) bauen die Teile selbst aus dem gespeicherten Stand und brauchen die
+   Plan-Invarianten nicht. Der Teilweg dagegen schreibt Benutzerdaten; ohne sie wäre C nicht gleichwertig. Gepinnt in
+   `varc-ausgangsstand` Teil 2 (nur Textpin der Funktionsnamen) und Teil 3 (Verhalten F36); Abhilfe in C5.
 2. **Kein Drei-Wege-Rückfall nötig (AP 6 des Entwurfs).** Der Teilweg liest unter der Raumsperre und schreibt mit genau
    diesem Stand (`daten.mjs:2210`); alle Schreiber des Raums nehmen dieselbe Sperre. Ein Konflikt in `teileSchreiben`
-   kann deshalb nur ein Fehler sein. C antwortet dann fail-closed (503, nichts geschrieben, Protokoll) statt
-   zusammenzuführen. Das `it.todo` in W177 (AP 6) wird zu „unter gehaltener Sperre entsteht kein Konflikt“.
-3. **Strukturhorizont hängt an „heute“.** Bei einer Strukturänderung braucht die Fachprüfung die Monate von heute − 7 bis
-   heute + 127 Tage (5–6 Scherben), unabhängig von der geänderten Zelle.
+   kann deshalb nur ein Fehler sein. Dasselbe gilt für `unbestimmt` und `epoche`: Die Auswahl wurde unter derselben Sperre
+   streng gelesen, ein solches Ergebnis heißt, dass sich die Ablage widerspricht. C antwortet in allen drei Fällen
+   fail-closed (503, nichts geschrieben, Protokoll) statt zusammenzuführen oder still auf Stufe 1 zu wechseln. Das `it.todo` in W177 (AP 6) wird zu „unter gehaltener Sperre entsteht kein Konflikt“.
+3. **Horizont hängt an „heute“ und nicht nur an der Struktur.** Bei einer Strukturänderung braucht die Fachprüfung die
+   Monate von heute − 7 bis heute + 127 Tage (5–6 Scherben), unabhängig von der geänderten Zelle. Dasselbe gilt beim
+   Aufheben, Kürzen oder Ändern einer Abwesenheit: Die Fachprüfung prüft dann Tage von heute bis heute + 120 mit
+   Monatsdaten (B-H5, `schutzdurchsetzung.mjs:602–627`), obwohl `strukturAenderung` (`planStrukturSchritte`, `:133–155`)
+   Abwesenheiten gar nicht erfasst. Die Auswahl darf sich deshalb nicht auf `strukturAenderung` stützen (Abschnitt 2;
+   gepinnt in `varc-ausgangsstand` Teil 5).
 4. **Grenzen der Auswahl.** Ein Teil-PUT darf bis 5000 Zellen tragen (`TEILE_GRENZEN`). C braucht eine Obergrenze der
    Auswahl (Vorschlag 8 Scherben); darüber Stufe 1.
 5. **Schrumpfung.** `schrumpfung` zählt Kernlisten und alle Einteilungen. Auf der Auswahl gerechnet ist der Anteil nie
    kleiner als auf dem ganzen Bestand (gleicher Verlust, kleinerer Nenner). Liegt er auf der Auswahl unter der Schwelle,
    liegt er es auch ganz; sonst Stufe 1 (dort genaue Rechnung und Sicherung vor Verlust aus dem ganzen Stand).
 6. **Korrekturrevision.** Bei laufender Korrektur braucht der Mitwirkenden-Vermerk die Scherben des Jahres bis zum
-   Korrekturmonat. Selten; Stufe 1.
+   Korrekturmonat. Selten; Stufe 1. Die Bedingung wird **raumweit** geprüft wie in den bestehenden segmentweisen Wegen
+   (`mandanten.some(hatLaufendeKorrektur)` auf dem Kern, `daten.mjs:3173`, `:4193`) und wie `bestandSchreiben`, das alle
+   Betriebe des Raums durchgeht (`bestand.mjs:788`). Ein Betrieb mit laufender Korrektur schaltet damit C auch für die
+   anderen Betriebe des Raums ab; das ist selten, gleich gebaut wie die vorhandenen Wege und damit einfacher zu prüfen.
 7. **Speicherweg-Anonymisierung (W248b).** Fällige Anonymisierungen beim Speichern können Monatsdaten außerhalb der
    Auswahl betreffen (eingefrorenes Ist). Stufe 1, solange `speicherwegAnonym` etwas liefert.
 8. **Löschweg** (`POST /api/loeschlauf`) bleibt Stufe 1: selten, braucht alle fälligen Monate.
@@ -98,14 +120,17 @@ Zeilenangaben beziehen sich auf `950971b0`: `daten.mjs` = `server/funktionen/dat
 **C, wenn alle Bedingungen gelten** (sonst Stufe 1 wie heute, gezählt im Protokoll als `teilweg-stufe1:<Grund>`):
 `CENTRIC_TEILSPEICHERUNG` und `CENTRIC_TEILPUT_INKREMENTELL` genau `true`; Weg ist der Teilweg (nicht Voll-PUT, nicht
 Löschweg); Rolle mit Teilweg; `bestandLesenAuswahlStreng` liefert einen Stand (kein Journal, Zeiger und Vermerk passen);
-Auswahl ≤ 8 Scherben; keine laufende Korrektur im Betrieb; `speicherwegAnonym` leer; Schrumpfung auf der Auswahl unter
+Auswahl ≤ 8 Scherben; keine laufende Korrektur im Raum (raumweit, siehe 1.3 Nr. 6); `speicherwegAnonym` leer; Schrumpfung auf der Auswahl unter
 `SICHERUNGSSCHWELLE`.
 
 **Auswahl** (nur Scherben des eigenen Betriebs, Kennung `betriebId::JJJJ-MM`, analog `stempelAuswahl` und
 `abschlussAuswahl`):
 - Monat jeder geänderten Zelle;
 - Nachbarmonat, wenn eine Zelle ≤ 7 Tage vom Monatsrand liegt (Ruhezeit, Wochenhöchstzeit);
-- bei Kernänderung mit Strukturwirkung (`strukturAenderung` auf dem Kern): alle Monate von heute − 7 bis heute + 127 Tage;
+- **bei jeder Kernänderung** alle Monate von heute − 7 bis heute + 127 Tage. Ausgenommen sind nur Kernfelder einer
+  ausdrücklichen, geprüften Liste ohne Wirkung auf die Fachprüfung (C1 legt sie an; jedes Feld darin braucht einen
+  Test, dass die Fachprüfung es nicht auswertet). Nicht ausreichend ist `strukturAenderung`: sie erfasst zum Beispiel
+  Abwesenheiten nicht (1.3 Nr. 3). Unbekanntes Kernfeld = Horizont (fail-closed);
 - nach F22 2b der Grenzmonat des Plan-Stichtags und des Standort-Stichtags, wenn er Einträge hat;
 - der Kern immer ganz (Rechte, Sicht, `imBereich`, Kernprüfungen).
 
@@ -120,8 +145,8 @@ Segmentschreiber aus dem Vermerk. Datenformat, Scherbenschlüssel und Hash-Verme
 | I2 | **Mandantentrennung:** Scherben anderer Betriebe werden weder gelesen noch geschrieben noch gelöscht; die Auswahl entsteht nur aus dem Betrieb der Sitzung | `varc-ausgangsstand` Teil 4 (heute: liest alle, auch m2), umgestellt in C1 |
 | I3 | Kern immer ganz und streng gelesen; Rechte, Sicht und Kernprüfungen aus dem ganzen Kern | W177 Schutzfälle |
 | I4 | **Gleiche Auswahl auf allen Seiten:** gespeicherter Stand, virtueller Rumpf und `unveraendert` decken dieselben Monate; „Weglassen ist Löschen“ (W204) und Stempel-Integrität gelten nur innerhalb der Auswahl | Mutante „Auswahl nur einseitig“ muss rot werden |
-| I5 | Stand compare-and-set unter derselben Sperre, Epoche Pflicht; Konflikt im Segmentschreiber = 503 fail-closed, nie still zusammengeführt | W177 Parallelität, neue Fälle C5 |
-| I6 | **Schreiber-Parität:** alle acht Invarianten aus `bestandSchreiben` auch auf dem C-Weg | `varc-ausgangsstand` Teil 2/3, umgestellt in C5 |
+| I5 | Stand compare-and-set unter derselben Sperre, Epoche Pflicht; `konflikt`, `unbestimmt` und `epoche` aus dem Segmentschreiber = 503 ohne Schreiben, nie still zusammengeführt oder umgeleitet | W177 Parallelität, neue Fälle C5 (alle drei Ergebnisse eingeschleust) |
+| I6 | **Schreiber-Parität:** alle Punkte aus 1.3 Nr. 1 auf dem C-Weg (F36 mit Protokollzeile, Löschbuch, Art.-16-Nachträge, Korrektur über Rückfall, leer gewordene Scherbe der Auswahl als leere Scherbe); Liste erst nach dem Abgleich in C5 als vollständig zu betrachten | `varc-ausgangsstand` Teil 2 (Text) und 3 (Verhalten), umgestellt in C5; W218/W228 mit Schalter an |
 | I7 | Kein neues Datenformat; ältere Images lesen den Stand | W177 Rückweg, Datenverträglichkeit hin und zurück |
 | I8 | Fail-closed: jede Unsicherheit (Auswahl leer, unlesbare Scherbe, Grenze, unbekannter Fall) führt zu Stufe 1 oder 503, nie zum Überspringen einer Prüfung | Mutanten, Grenzfälle |
 | I9 | Protokoll, Standvermerk, Zeiger, Metadaten und Löschbuch wie Stufe 1 | W228-Nebenspuren mit Schalter an |
@@ -135,11 +160,11 @@ und die unabhängigen Reviews (Datenintegrität, Mandantentrennung); Sonnet für
 | Schritt | Inhalt | Dateien | Prüfung (rot vorher, grün nachher) | PT |
 |---|---|---|---|---|
 | **C0** | Ausgangsstand pinnen (dieser Zweig); Ausgangsmessung M0 | Test, Doku | `varc-ausgangsstand` grün; M0 im Nachweis | 0,5 |
-| **C1** | `teilwegAuswahl(kern, rumpf, sitzung, heute)` als reine Funktion; Lesen mit `bestandLesenAuswahlStreng`; Rückfallgründe | neue `server/lib/teilweg-auswahl.mjs`, `daten.mjs` hinter Schalter | Einheitstests Monats-/Jahresgrenze, Strukturhorizont, Grenzmonat, Obergrenze; Teil 4 umgestellt (nur Auswahl von m1) | 1–1,5 |
+| **C1** | `teilwegAuswahl(kern, rumpf, sitzung, heute)` als reine Funktion; Lesen mit `bestandLesenAuswahlStreng`; Liste wirkungsloser Kernfelder; Rückfallgründe | neue `server/lib/teilweg-auswahl.mjs`, `daten.mjs` hinter Schalter | Einheitstests Monats-/Jahresgrenze, Horizont bei Struktur- **und** Abwesenheitsänderung, Grenzmonat, Obergrenze; Teil 4 umgestellt (nur Auswahl von m1) | 1–1,5 |
 | **C2** | Prüfungen auf der Auswahl (Klassen M und U), Kernprüfungen ganz (K); I4 | `daten.mjs` | W177 Orakel und Schutzfälle mit Schalter an; Mutanten (I4) | 1,5–2 |
 | **C3** | `stempelSichern` und Fristen nach F22 2b (Grenzmonat) | `daten.mjs` | W177 Teil 3 und die zwei `it.todo` AP 4 | 1 |
 | **C4** | Gestalt auf der Auswahl nach 1b; nächtlicher Hinweislauf für Altfehler (nur Meldung an die Leitung des Betriebs, ändert und sperrt nichts) | `daten.mjs`, Hinweislauf im täglichen Lauf | `KUENFTIG_1B` (4 `it.todo`) erfüllt; Längenprüfung als benannte Abweichung | 1 |
-| **C5** | Schreiben über `teileSchreiben` mit Parität (F36, Löschbuch, Berichtigungen; Korrektur über Rückfall); Konflikt = 503 | `bestand.mjs` (Option des Segmentschreibers, ohne Wirkung auf Stempeln und Abschluss), `daten.mjs` | Teil 2/3 umgestellt; W136/WP-48.7 unverändert grün; W218/W228 mit Schalter an | 1–1,5 |
+| **C5** | Zeile-für-Zeile-Abgleich `bestandSchreiben`/`teileSchreiben`; Schreiben über `teileSchreiben` mit Parität (1.3 Nr. 1: F36 mit Protokollzeile, Löschbuch, Berichtigungen, leere Scherben der Auswahl; Korrektur über Rückfall); `konflikt`/`unbestimmt`/`epoche` = 503 | `bestand.mjs` (Option des Segmentschreibers, ohne Wirkung auf Stempeln und Abschluss), `daten.mjs` | Teil 2/3 umgestellt; W136/WP-48.7 unverändert grün; W218/W228 mit Schalter an | 1–1,5 |
 | **C6** | Schalter voll registrieren (`schalter.mjs`, `.env.example`, `haertung-soll.json`, `RELEASE-SCHALTER.json`, Handbuch, Inventurkonsole); W177-NEU auf Schalter an; N-14-Orakel mit Schalter an als Gegenprobe; Mutanten | Registerdateien, Tests | `w71`, Härtung, W177, W216/W218/W228 | 1 |
 | **C7** | Messung M2, unabhängiges Opus-Review, Volllauf durch den Koordinator, Lastabnahme und Vorlage zur Aktivierung | Nachweis | Messplan, Abnahme 4.4 | 0,5–1 + Betreiber |
 | | **Summe** | | | **7,5–9,5** |
@@ -163,12 +188,16 @@ eingeschaltet wird erst nach Lastabnahme und gesonderter Freigabe (Betreiber 06.
 2. **Vergleichsorakel N-14 als Gegenprobe:** W216, W218 und W228 laufen zusätzlich mit `CENTRIC_TEILPUT_INKREMENTELL=true`
    gegen **dieselben** Basen. Eine Abweichung ist ein Befund, keine neue Basis (`N14-ORAKEL.md` §2). Dafür lassen die
    Tests den Schalter in einem zweiten Durchgang zu (sie entfernen heute alle `CENTRIC_`-Variablen).
-3. **Ausgangsstand** `varc-ausgangsstand`: Kette vollständig eingeordnet, Schreiber-Parität, F36 auf beiden Schreibern,
-   Lesemenge. Teil 2–4 werden in C1/C5 bewusst umgestellt.
-4. **Mutanten** (`werkzeug/wp48-mutanten.mjs` erweitern): Nachbarmonat fehlt, Strukturhorizont fehlt, Grenzmonat fehlt,
+3. **Ausgangsstand** `varc-ausgangsstand`: Kette eingeordnet (Textpin), Schreiber-Parität (Textpin), F36 auf beiden
+   Schreibern (Verhalten), Lesemenge (Verhalten), Horizont bei Abwesenheiten (Verhalten). Teil 2–4 werden in C1/C5
+   bewusst umgestellt.
+4. **Mutanten** (`werkzeug/wp48-mutanten.mjs` erweitern): Nachbarmonat fehlt, Strukturhorizont fehlt, **Horizont nur
+   bei `strukturAenderung`** (Abwesenheitsänderung ohne Horizont), leer gewordene Scherbe nicht übergeben, Grenzmonat fehlt,
    Auswahl nur auf einer Seite (I4), Scherbe des anderen Betriebs in der Auswahl (I2), F36 bzw. Löschbuch auf dem C-Weg
    ausgelassen (I6), Rückfallbedingung ausgelassen. Jede Mutante muss mindestens einen Test rot machen.
-5. **Grenzfälle mit fester Uhr:** Monats- und Jahresgrenze, Tag vor/an/nach dem Fristwechsel, Zeitumstellung, Nachtdienst
+5. **Grenzfälle mit fester Uhr:** Abwesenheit aufheben, wodurch in einem Monat ohne geänderte Zelle (heute + 60 Tage) eine
+   Ruhezeitverletzung entsteht (heute abgewiesen, unter C ebenso); Einteilungen eines Monats vollständig löschen (Scherbe
+   entfällt auf beiden Wegen); Monats- und Jahresgrenze, Tag vor/an/nach dem Fristwechsel, Zeitumstellung, Nachtdienst
    über den Monatswechsel, 5000 Zellen, zwei Betriebe im selben Raum.
 6. **Parallelität:** Teil-PUT neben Stempeln (segmentweise an und aus), Abschluss, Voll-PUT und zweitem Teil-PUT; beide
    gespeichert oder sauber abgewiesen, nichts still verloren.
@@ -233,7 +262,7 @@ Das hängt an der Freigabe produktiver Löschwirkung (N-07), nicht an C.
 
 | Risiko | Gegenmaßnahme |
 |---|---|
-| Eine neue Prüfung der Kette wird in C vergessen | Kettenpin in `varc-ausgangsstand` (rot, bis eingeordnet) |
+| Eine neue Prüfung der Kette wird in C vergessen | Kettenpin in `varc-ausgangsstand` (rot, bis eingeordnet); erfasst nur direkte Aufrufe, transitive über die Klasse der Hülle und den Abgleich in C2 |
 | Auswahl zu klein (Umfeld, Horizont, Grenzmonat) | Grenzfälle, Mutanten, Obergrenze mit Rückfall |
 | Segmentschreiber ohne Plan-Invarianten | C5 mit Parität; Teil 2/3 des Ausgangsstands |
 | Konflikte mit laufender Arbeit in `daten.mjs`/`bestand.mjs` | vor jedem Push `acc45/steuerung-archiv` hereinholen; C5 als kleiner, eigener Schritt |
@@ -243,7 +272,9 @@ Das hängt an der Freigabe produktiver Löschwirkung (N-07), nicht an C.
 ## Anhang A: Klassifikation der Schreibkette (`daten.mjs:2154–2998`)
 
 Gepinnt durch `pruefungen/varc-ausgangsstand.test.js` (`KETTE`). Eine neue oder entfallene Funktion ist dort rot, bis sie
-hier und im Test eingeordnet ist.
+hier und im Test eingeordnet ist. **Grenze des Pins:** erfasst werden nur Funktionen, die im Sperrblock direkt aufgerufen
+werden (aus `../lib/` importiert oder in `daten.mjs` definiert, auch Hüllen wie `gestaltVorab`). Was diese Funktionen
+selbst aufrufen, wird nicht verfolgt; dafür steht die Klasse der aufrufenden Funktion, und C2 prüft die Hüllen einzeln.
 
 - **R, Rahmen** (kein Datenumfang): `absageText`, `betriebstag`, `darf`, `eintragFestFehler`, `heuteBerlin`,
   `inHaeppchen`, `loeschwegKontrolliertAn`, `nachgeben`, `personalnummerText`, `planNachtragAn`, `protokoll`,
@@ -277,3 +308,7 @@ hier und im Test eingeordnet ist.
   (Auswahl, sonst Stufe 1), `speicherwegAnonym` (nicht leer: Stufe 1), `uebergabenAngleichen` (Kernliste),
   `zusammenfuehren` (Rechte auf Kern und Auswahl, I10).
 - **L, nur Löschweg** (bleibt Stufe 1): `loeschlaufVorbereiten`, `ohneWirkung`, `standortLoeschen`, `stichtage`.
+- **Helfer aus `daten.mjs`** (direkt aufgerufen, Inhalt nicht verfolgt): `antwort` und `groesseMerken` (R; zählt Personen
+  des Kerns), `sicherungenAusduennen` (A, nur Stufe 1), `gestaltVorab` (K; Betriebskennungen und Personenform des Rumpfs)
+  und `altZu` (K), `sichtbarIn` (M; Sicht der Rolle für die Stempel-Integrität, in C aus Kern und Auswahl),
+  `entscheidetKorrekturen`, `entscheidetL`, `finde` und `sitzungEntscheidetAlt` (L).

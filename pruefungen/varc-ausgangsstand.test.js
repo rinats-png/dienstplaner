@@ -5,15 +5,20 @@
    kein Schalter, nur synthetische Daten. Ergänzt das Prüfnetz W147/W177 und die N-14-Orakel W216/W218/W228; es ersetzt
    keines davon.
 
-   1. Kette: Welche Bibliotheksfunktionen die Schreibkette (Voll-PUT, Teilweg, Löschweg) unter der Raumsperre aufruft und
-      welchen Datenumfang jede braucht (Klasse). Kommt eine Funktion hinzu oder fällt weg, ist das rot, bis sie hier und in
-      der Planung (Anhang A) eingeordnet ist. So läuft Variante C nicht an einer neuen Prüfung vorbei.
-   2. Schreiber-Parität: Welche Invarianten bestandSchreiben für jeden Schreibweg herstellt und welche der Segmentschreiber
-      (teileSchreiben) heute nicht. Variante C schreibt über den Segmentschreiber; Schritt C5 muss die fehlenden herstellen
-      und stellt dann diese Erwartung bewusst um.
+   1. Kette (reiner Textpin): Welche Funktionen die Schreibkette (Voll-PUT, Teilweg, Löschweg) im Sperrblock DIREKT aufruft
+      — importierte Bibliotheksfunktionen und Helfer aus daten.mjs selbst (oberste Ebene und Hüllen wie gestaltVorab) —
+      und welchen Datenumfang jede braucht (Klasse). Kommt eine hinzu oder fällt weg, ist das rot, bis sie hier und in der
+      Planung (Anhang A) eingeordnet ist. GRENZE: Aufrufe innerhalb dieser Funktionen (transitiv) werden nicht verfolgt;
+      deren Umfang steht nur in der Klasse der aufrufenden Funktion.
+   2. Schreiber-Parität (reiner Textpin, kein Verhaltensnachweis): Welche Invarianten-Funktionen im Quelltext von
+      bestandSchreiben stehen und welche im Segmentschreiber (teileSchreiben) fehlen. Belegt ist damit nur, dass der Aufruf
+      im Text steht; ob er wirkt, belegt für F36 allein Teil 3. Weitere, nicht über einen Funktionsnamen erkennbare
+      Unterschiede stehen in VARIANTE-C-PLAN.md §1.3 Nr. 1 (Liste dort ist die maßgebliche, nicht diese).
    3. Verhalten F36 (Plandatenfrist) auf beiden Schreibern, feste Uhr.
    4. Lesemenge heute: Ein Teil-PUT einer Zelle liest jede Scherbe des Raums (auch die des anderen Betriebs) und schreibt
       nur die berührte. Variante C liest nur Kern und Auswahl des eigenen Betriebs (Schritt C1 stellt die Erwartung um).
+   5. Horizont (Verhalten): strukturAenderung erfasst eine reine Änderung der Abwesenheiten NICHT, obwohl die Fachprüfung
+      dafür Tage bis heute + 120 prüft (B-H5). Die Auswahl von C darf sich deshalb nicht auf strukturAenderung stützen.
 
    Aufruf: npx vitest run pruefungen/varc-ausgangsstand.test.js
    ========================================================================== */
@@ -98,6 +103,9 @@ const KETTE = Object.freeze({
   uebergabenAngleichen: "G", zusammenfuehren: "G",
   /* L */
   loeschlaufVorbereiten: "L", ohneWirkung: "L", standortLoeschen: "L", stichtage: "L",
+  /* Helfer aus daten.mjs selbst (oberste Ebene und Hüllen im Handler); Inhalt transitiv NICHT verfolgt */
+  altZu: "K", antwort: "R", entscheidetKorrekturen: "L", entscheidetL: "L", finde: "L", gestaltVorab: "K",
+  groesseMerken: "R", sicherungenAusduennen: "A", sichtbarIn: "M", sitzungEntscheidetAlt: "L",
 });
 
 /** Die Kette von daten.mjs: vom Eintritt in die Raumsperre des Schreibwegs bis zu ihrem Ergebnis. */
@@ -108,9 +116,12 @@ function ketteAus(text) {
   const importiert = new Map();
   for (const m of text.matchAll(/import\s*\{([^}]*)\}\s*from\s*"(\.\.\/lib\/[^"]+)"/g))
     for (const n of m[1].split(",").map((x) => x.trim().split(/\s+as\s+/).pop()).filter(Boolean)) importiert.set(n, m[2]);
+  /* Helfer aus daten.mjs: Funktionen auf oberster Ebene und Pfeilfunktionen (auch Hüllen im Handler, etwa gestaltVorab). */
+  const lokal = new Set([...text.matchAll(/^(?:export )?(?:async )?function\*?\s+([\w$]+)\s*\(/gm)].map((m) => m[1]));
+  for (const m of text.matchAll(/^\s*(?:const|let) ([\w$]+) = (?:async )?(?:\([^)]*\)|[\w$]+) =>/gm)) lokal.add(m[1]);
   const rumpf = text.slice(anfang, ende).replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
   const namen = new Set();
-  for (const m of rumpf.matchAll(/\b([A-Za-z_$][\w$]*)\s*\(/g)) if (importiert.has(m[1])) namen.add(m[1]);
+  for (const m of rumpf.matchAll(/\b([A-Za-z_$][\w$]*)\s*\(/g)) if (importiert.has(m[1]) || lokal.has(m[1])) namen.add(m[1]);
   return [...namen].sort();
 }
 
@@ -122,7 +133,7 @@ describe("Variante C, Ausgangsstand 1: Kette des Schreibwegs ist vollständig ei
     expect(namen.length).toBeGreaterThan(50);
   });
 
-  it("jede aufgerufene Bibliotheksfunktion hat eine Klasse, und keine Klasse steht für eine entfallene Funktion", () => {
+  it("jede direkt aufgerufene Funktion (Bibliothek und Helfer) hat eine Klasse, und keine Klasse steht für eine entfallene Funktion", () => {
     const neu = namen.filter((n) => !(n in KETTE));
     const weg = Object.keys(KETTE).filter((n) => !namen.includes(n));
     expect({ neu, weg }, "Kette geändert: Funktion in KETTE und VARIANTE-C-PLAN.md Anhang A einordnen bzw. streichen")
@@ -312,5 +323,22 @@ describe("Variante C, Ausgangsstand 4: Lesemenge des Teil-PUT heute", () => {
     expect(gelesen.some((k) => k.includes(":m2:"))).toBe(true);              // C: keine Scherbe von m2 (Plan I2)
     expect([...new Set(z.geschrieben)].sort()).toEqual([`scherbe:${raum}:m1:2026-12`]);
     expect(z.geloescht).toEqual([]);
+  });
+});
+
+describe("Variante C, Ausgangsstand 5: Horizont der Fachprüfung reicht weiter als strukturAenderung (Auflage Review 1)", () => {
+  /* Die Fachprüfung (schutzdurchsetzung.mjs, B-H5) prüft beim Aufheben oder Kürzen einer Abwesenheit die Tage ab heute bis
+     heute + SCHUTZ_HORIZONT_TAGE mit Monatsdaten; strukturAenderung (planStrukturSchritte) kennt abwesenheiten nicht.
+     C1 muss den Horizont deshalb bei JEDER Kernänderung lesen, die nicht auf einer geprüften Liste wirkungsloser Felder
+     steht — nicht nur bei strukturAenderung. Mutante im Testplan: „Horizont nur bei strukturAenderung“. */
+  it("eine reine Änderung der Abwesenheiten ist keine strukturAenderung, eine Dienstartänderung schon", async () => {
+    const S = await import("../server/lib/schutzdurchsetzung.mjs");
+    const alt = betrieb("m1", ["2026-12"]);
+    alt.abwesenheiten = [{ id: "ab1", personId: "m1p0", von: "2027-02-01", bis: "2027-02-28", art: "urlaub" }];
+    const ohneAbw = { ...kopie(alt), abwesenheiten: [] };
+    expect(S.strukturAenderung(alt, ohneAbw)).toBe(false);
+    expect(S.SCHUTZ_HORIZONT_TAGE).toBe(120);
+    const dienstart = { ...kopie(alt), dienstarten: alt.dienstarten.map((d) => (d.id === "F" ? { ...d, ende: "14:30" } : d)) };
+    expect(S.strukturAenderung(alt, dienstart)).toBe(true);
   });
 });
