@@ -118,3 +118,34 @@ Bisher stand 2027 wieder +10 im Konto.
   deren Kennung schon abgeschlossene Monate oder Plan-/Zeitdaten vor 2027 hat, wird nur mit Startsaldo 0 angenommen. Die Karte „Jahreswechsel“
   warnt vor dem Nachpflegen im Dezember 2026. Ein neu gesetzter, nicht numerischer Wert wird abgewiesen (422); schon so gespeicherte
   Werte blockieren nicht. Die Wiederherstellung protokolliert Änderungen des Startsaldos und wird deswegen nicht abgelehnt.
+
+## Folge 09.12.2026: Startsaldo je Person (E-KONTO-2 B), Aufgabe Kontobeginn (E-KONTO-1 C), Jahreswechselprüfung 2026/27
+Betreiberentscheidungen vom 09.12.: E-KONTO-1 C und E-KONTO-2 B. Die Kappung bleibt ausgeschaltet (Regel „voll“ als Vorgabe, rechtlich nicht geklärt, nicht verändert).
+
+**E-KONTO-1 C (Kontobeginn).** Es gibt keine automatische Setzung. Solange ein Betrieb keinen Kontobeginn hat, zeigt die Leitung eine Aufgabe
+(`tagesaufgaben`, Art `kontobeginn`) und unter „Standorte und Schalter“ → „Beginn der Stundenkonten“ einen Hinweis. Kein Wert eines bestehenden Kontos ändert sich.
+
+**E-KONTO-2 B (Startsaldo).**
+- Feld an der Person: `startsaldo = { ab, stunden, am, von }` (`ab` = Kontobeginn des Betriebs, `stunden` −10000 bis 10000; `am`/`von` setzt der Server).
+- Eingabe nur durch die Leitung (`org.edit`, serverseitig in `zusammenfuehren`, einziger Schreibweg für PUT, Teilspeicherung und Import), Protokollart `startsaldo-konto` mit altem und neuem Wert.
+  Andere Rollen (Planung, Beschäftigte, Betriebsrat, Kunde im Demoraum) können ihn weder setzen noch ändern; fremde Räume sind nicht erreichbar. Beschäftigte sehen ihren eigenen Wert, Planung nur über die Positivliste.
+- Wirkung: nur im Jahr des Kontobeginns. Er **ersetzt** dort den `stundenuebertrag` (nie zusätzlich) und läuft ab dem Folgejahr als Teil des Endsaldos im Jahresübertrag weiter.
+  Eine zweite Anrechnung gibt es nicht, weil das Konto rein abgeleitet ist; wiederholtes Rechnen liefert dieselben Werte.
+- Sperre: Sobald ein Monat ab `ab` abgeschlossen, wiedergeöffnet, exportiert oder korrigiert wurde, ist der Startsaldo nicht mehr änderbar. Der Kontobeginn lässt sich nicht verschieben, solange Startsalden an ihm hängen.
+  Der Monatsabschluss hält den angewendeten Startsaldo je Person fest (`sa = { ab, h }`; `ue` bleibt der Anfang des Jahres).
+- Ohne Eintrag verhält sich alles wie bisher. Die Bestandsbetriebe sind byte-gleich zum Vorstand: `pruefungen/e-konto-bestand-golden.test.js` vergleicht fünf Betriebe an drei Stichtagen
+  (Konto, Prognose, Texte, Freeze, Abschluss-Hashes, Schreib-Rundweg) mit einem vom alten Stand erzeugten Golden (`pruefungen/fixtures/e-konto-bestand-golden.json`).
+- Alte Daten brauchen kein neues Pflichtfeld; ungültige oder fehlende Einträge zählen nicht.
+
+**Rückweg.** Der Rückweg-Stand `f0d1e9c5` kennt `startsaldo` nicht. Probe auf dem Stand (synthetisch, Leitung, Planung, Beschäftigte): Das unbekannte Personenfeld bleibt bei einem Voll-PUT in der Ablage erhalten,
+wird aber an niemanden ausgeliefert und nicht verwendet. Auf dem Rückweg zählt wieder der `stundenuebertrag`; die Konten springen für Personen mit Startsaldo auf den alten Wert. Der Betriebsrat kann nicht speichern.
+Das Feld `sa` in eingefrorenen Monaten ist dem alten Stand unbekannt (`k` bleibt eingefroren; wiedergeöffnete und neu abgeschlossene Monate rechnet der alte Stand ohne Startsaldo).
+Vor einem Rückweg mit eingetragenen Startsalden muss die Leitung das wissen; ohne eingetragene Startsalden ändert sich nichts.
+
+**Jahreswechselprüfung 2026/27** (`pruefungen/jahreswechsel-2027-szenarien.test.js`, synthetisch, Uhr über `mitTagesdatum`): Bestandsbetrieb ohne Kontobeginn, Kontobeginn 2026, Startsaldo positiv und negativ,
+Plus-/Minussaldo über zwei Jahreswechsel, Änderung nach Wiederöffnen des Dezembers, wiederholte Berechnung und wiederholter Abschluss, Übertrag genau einmal (Summe Anfang 2027 = Summe Endsalden 2026),
+Lohnausgabe (Kontostand enthält den Übertrag, Zuwachs nicht; Hinweise Vormonat offen/geändert, ohne Jahresbezug), Kappung aus. Alle 15 Szenarien grün; keine Befunde, die eine Korrektur erforderten.
+
+**Hinweise für die Entscheidung des Betreibers.** (1) Die Eingabe ist nicht hinter einem Schalter: sie ist ohne Handlung der Leitung wirkungslos. (2) Der Kunden-Altzugang (`org.edit`) darf wie beim Kontobeginn Startsalden eintragen; eine strengere Fassung ist möglich.
+(3) Ein gesperrter Startsaldo gilt betriebsweit ab dem Monat `ab`; eine nach dem ersten Abschluss neu eintretende Person erhält keinen Startsaldo. (4) Der Rückweg ignoriert den Startsaldo (siehe oben).
+(5) Die Auslieferung muss vor dem ersten Abschluss eines Monats 2027 erfolgen (B5).

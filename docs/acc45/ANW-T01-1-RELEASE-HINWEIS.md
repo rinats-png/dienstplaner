@@ -26,7 +26,7 @@ Zweig `fix/stundenkonto`. Betrifft Anzeige, Hinweise, Lohnvorschau offener Monat
   - Der Monat des Kontobeginns: Es zählt nur der Teil ab diesem Tag.
 
 ## Offene Betreiberentscheidungen
-Kontobeginn für Bestandsbetriebe und Startsaldo. Sie sind lokal festgehalten, nicht im Repository. Bis zur Entscheidung gilt das oben beschriebene konservative Verhalten.
+Kontobeginn für Bestandsbetriebe und Startsaldo sind am 09.12.2026 entschieden (E-KONTO-1 C: Aufgabe statt Automatik; E-KONTO-2 B: Startsaldo je Person), siehe `docs/acc45/E-KONTO-3-ENTWURF.md`, Abschnitt „Folge 09.12.2026“.
 Der Jahreswechsel ist entschieden (E-KONTO-3 A), siehe `docs/acc45/E-KONTO-3-ENTWURF.md`.
 
 **Im Dezember 2026 keinen erwarteten Saldo als Stundenübertrag nachpflegen:** Das Konto trägt den Saldo selbst ins Jahr 2027; ein
