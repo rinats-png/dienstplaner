@@ -68,12 +68,21 @@ describe("T-03: Push-Dienste und Mailweg", () => {
     expect(zeile).toContain("bis dahin nicht genehmigt");
   });
 
-  it("der Mailweg: Resend ist der einzige implementierte Weg, SMTP ist nicht behauptet", () => {
-    expect(texte["datenschutz.md"]).toMatch(/Resend ist der einzige im Quelltext implementierte Versandweg/);
-    expect(anlage2).toMatch(/SMTP-Dienst des Hosters ist nicht implementiert/);
+  /* RECHT-1 (09.12.2026): Seit post-smtp.mjs gibt es zwei Wege, die einander ausschließen. Die Texte
+     nennen SMTP über IONOS als eingesetzten Weg und Resend nur als nicht eingesetzt
+     (docs/legal/DATENFLUSSBERICHT.md, Abgleich 09.12.2026). */
+  it("der Mailweg: zwei Wege im Code, die einander ausschließen; Resend steht als nicht eingesetzt", () => {
     const post = lies("server/lib/post.mjs");
     expect(post).toContain("api.resend.com");
-    expect(post).not.toMatch(/nodemailer|createTransport|smtp:\/\//i);
+    expect(post).toMatch(/smtp\.zustand === "smtp"\) return sendeSmtp/);
+    expect(lies("server/lib/post-smtp.mjs")).toMatch(/if \(g\("RESEND_API_KEY"\)\)\s*return fehler\(/);
+    expect(texte["datenschutz.md"]).toMatch(/zwei Versandwege, die einander ausschließen/);
+    expect(texte["datenschutz.md"]).toMatch(/Resend dort nicht eingesetzt/);
+    expect(texte["datenschutz.md"]).not.toMatch(/Resend ist der einzige/);
+    const zeile = anlage2.split("\n").find((z) => z.startsWith("| Resend"));
+    expect(zeile).toMatch(/nicht eingesetzt/);
+    expect(zeile).toContain("bis dahin nicht genehmigt");
+    expect(avv).not.toMatch(/SMTP-Dienst des Hosters ist nicht implementiert/);
   });
 });
 

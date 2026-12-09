@@ -1,26 +1,36 @@
 # Rechtstexte CENTRIC — Index
 
-**Status: ENTWURF — nicht veröffentlichen.** Revision R2, Stand 2026-11-07, Branch `legal/compliance-v1` (Basis `integration/release-v4`). Alle Dateien sind Arbeitsentwürfe: keine Rechtsberatung, kein Kanzleigutachten, keine Rechtsfreigabe, keine Aussage über DSGVO-Konformität oder Sicherheit des Produkts. Offene Tatsachen stehen als `[ZU_KLAEREN: …]`; sie dürfen nicht erraten werden.
+**Status: ENTWURF — nicht veröffentlichen.** Revision R3, Stand 2026-12-09 (R2: 2026-11-07). Alle Dateien sind KI-gestützt vorbereitete Arbeitsentwürfe ohne anwaltliche Prüfung: keine Rechtsberatung, kein Kanzleigutachten, keine Rechtsfreigabe, keine Aussage über DSGVO-Konformität oder Sicherheit des Produkts. Offene Tatsachen stehen als `[ZU_KLAEREN: …]`; sie dürfen nicht erraten werden.
 
-Der parallel gepflegte Ordner `docs/legal/` ist nicht Gegenstand dieses Ordners und wurde nicht verändert.
+Der Ordner `docs/legal/` enthält Prüf- und Abgleichsunterlagen (u. a. `DATENFLUSSBERICHT.md` mit dem Abgleich vom 09.12.2026).
 
 ## Dateien
 
 | Datei | Inhalt | In der Anwendung ausgespielt | Revision |
 |---|---|---|---|
-| `impressum.md` | Anbieterkennzeichnung, ohne ODR-Link | ja | R2 |
-| `datenschutz.md` | Datenschutzerklärung, Rechtsgrundlagen je Prozess | ja | R2 |
-| `agb.md` | AGB für Unternehmer; Haftung und Änderungsklausel als „zu prüfen“ | ja | R2 |
-| `auftragsverarbeitung.md` | AVV mit Anlagen 1 (TOM), 2 (Unterauftragnehmer), 3 (Module) | ja | R2 |
-| `verarbeitungsverzeichnis.md` | Art. 30 Abs. 1 und 2, Kundenmuster | ja | R2 |
-| `PLATZHALTER.md` | offene Betreiberangaben O-01 bis O-18, Umgebungsvariablen | nein | R2 |
-| `tom-register.md` | Maßnahmen: Ist, Soll, Nachweis | nein | R1 (neu) |
-| `loeschkonzept.md` | Aufbewahrung und Löschung, Matrix als Vorschlag | nein | R1 (neu) |
+| `impressum.md` | Anbieterkennzeichnung, ohne ODR-Link | ja | R3 |
+| `datenschutz.md` | Datenschutzerklärung, Rechtsgrundlagen je Prozess | ja | R3 |
+| `agb.md` | AGB für Unternehmer; Haftung und Änderungsklausel als „zu prüfen“ | ja | R3 |
+| `auftragsverarbeitung.md` | AVV mit Anlagen 1 (TOM), 2 (Unterauftragnehmer), 3 (Module) | ja | R3 |
+| `verarbeitungsverzeichnis.md` | Art. 30 Abs. 1 (eigenes Verzeichnis) und Abs. 2, Kundenmuster | ja | R3 |
+| `einzelvertrag.md` | Bestellformular und Anlage S (Service, Support, keine Verfügbarkeitszusage) | nein | R3 (neu) |
+| `PLATZHALTER.md` | offene Betreiberangaben O-01 bis O-18, Stand 09.12.2026, Umgebungsvariablen | nein | R3 |
+| `tom-register.md` | Maßnahmen: Ist, Soll, Nachweis | nein | R3 |
+| `loeschkonzept.md` | Aufbewahrung und Löschung, Matrix als Vorschlag | nein | R3 |
 | `dsfa-screening.md` | Schwellenprüfung nach Art. 35 | nein | R1 (neu) |
 | `ki-verordnung-intelligence.md` | KI-Einordnung, Freigabestufen | nein | R1 (neu) |
 | `branchen-arbeitszeitrecht.md` | Arbeitszeit- und Branchenmatrix, Fachtests | nein | R1 (neu) |
 | `data-act-wechsel-export.md` | Exportfunktionen, Lücken | nein | R1 (neu) |
-| `rechtsquellen.md` | Normen, Fundstellen, Prüfstatus | nein | R1 (neu) |
+| `rechtsquellen.md` | Normen, Fundstellen, Prüfstatus | nein | R3 (Ergänzung GmbHG) |
+
+## Revision R3 (2026-12-09): Betreiberangaben übernommen
+
+- Anbieter: CENTRIC UG (haftungsbeschränkt) in Gründung, keine Registereintragung, keine USt-IdNr.; Rechtsunsicherheit des Gründungsstadiums (§ 11 GmbHG) gekennzeichnet.
+- IONOS-Vertrag zur Auftragsverarbeitung (V1.4, 10/2026) vom 09.12.2026 mit Unterauftragnehmern nach Anhang 2 (V4.6) in AVV Anlage 2, VVT und Datenschutzerklärung; Serverstandort Spanien; Backup-Speicherregion nicht bestätigt; keine Zusage vollständiger Wiederherstellbarkeit.
+- Mailweg: SMTP über IONOS laut Betriebsunterlagen eingerichtet; Resend nur konfigurierbar, nicht eingesetzt.
+- Zustand: nur synthetische Demo- und Testdaten, kein Kundenvertrag; keine Analyse-, Zahlungs-, CRM- oder Newsletterdienste.
+- Entwicklungswerkzeug Claude Code getrennt von produktiven Auftragsverarbeitern; offener Punkt zu lesenden Entwicklungszugriffen auf die Produktion.
+- Neu: `einzelvertrag.md`; VVT Teil A als eigenes Verzeichnis vervollständigt; TOM-Register T-23/T-24.
 
 ## Revision R2: wesentliche Änderungen gegenüber dem Altbestand
 
@@ -36,4 +46,5 @@ Der parallel gepflegte Ordner `docs/legal/` ist nicht Gegenstand dieses Ordners 
 1. Alle `[ZU_KLAEREN`-Platzhalter beseitigen oder belegen.
 2. Texte gegen den tatsächlichen Produktivstand prüfen, nicht gegen den Quelltext allein.
 3. Anwaltliche Prüfung, besonders AGB, AVV, Arbeitnehmerdatenschutz, KI.
-4. Die Anwendung zeigt die fünf ausgespielten Dateien an; der Warnhinweis für Platzhalter erkennt nur die alte Kennung `[BEISPIEL-` (siehe `PLATZHALTER.md`). Vor Veröffentlichung anpassen.
+4. Die Anwendung zeigt die fünf ausgespielten Dateien an; der Warnhinweis erkennt `[BEISPIEL-`, `[ZU_KLAEREN` und den Entwurfsstatus (siehe `PLATZHALTER.md`).
+5. Öffentliche Website-Texte (`website/build.py`) werden nur mit Auslieferungsfreigabe angepasst; die nötigen Stellen nennt `docs/legal/DATENFLUSSBERICHT.md` (Abgleich 09.12.2026).

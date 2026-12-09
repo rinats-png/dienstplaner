@@ -1,6 +1,6 @@
 # Verzeichnis von Verarbeitungstätigkeiten
 
-**Status: ENTWURF — nicht veröffentlichen.** Revision R2, Stand 2026-11-07. Arbeitsentwurf: keine Rechtsberatung, kein Kanzleigutachten, keine Rechtsfreigabe. Das Verzeichnis nach Art. 30 DSGVO ist ein internes Dokument des Anbieters; die Anzeige in der Anwendung ist eine Arbeitsfassung. Offene Angaben stehen als `[ZU_KLAEREN: …]`.
+**Status: ENTWURF — nicht veröffentlichen.** Revision R3, Stand 2026-12-09 (R2: 2026-11-07). KI-gestützt vorbereiteter Arbeitsentwurf: keine Rechtsberatung, kein Kanzleigutachten, keine anwaltliche Prüfung, keine Rechtsfreigabe. Teil A ist das eigene Verzeichnis des Anbieters (Art. 30 Abs. 1), vervollständigt nach den Betreiberangaben vom 09.12.2026. Das Verzeichnis nach Art. 30 DSGVO ist ein internes Dokument des Anbieters; die Anzeige in der Anwendung ist eine Arbeitsfassung. Offene Angaben stehen als `[ZU_KLAEREN: …]`.
 
 Der Anbieter tritt in zwei Rollen auf:
 
@@ -11,9 +11,12 @@ Kunden führen für ihre Verarbeitung ein eigenes Verzeichnis. Ein Ausgangspunkt
 
 ## Verantwortlicher und Auftragsverarbeiter
 
-    [ZU_KLAEREN: Firma, Rechtsform, Anschrift, Vertretung]
-    E-Mail: [ZU_KLAEREN]
-    Datenschutzbeauftragte Person: [ZU_KLAEREN: falls bestellt]
+    CENTRIC UG (haftungsbeschränkt) in Gründung, Berliner Straße 49, 64839 Münster, vertreten durch Rinat Schmidt
+    E-Mail: info@centric-dienstplanung.de
+    Datenschutzbeauftragte Person: [ZU_KLAEREN: Benennungspflicht prüfen; falls bestellt, Kontakt]
+    [ZU_KLAEREN: Verantwortlicher vor der Handelsregistereintragung (§ 11 GmbHG, `impressum.md`)]
+
+**Derzeitiger Stand (Betreiberangabe 09.12.2026):** keine echten Beschäftigtendaten, nur synthetische Demo- und Testdaten; kein Kundenvertrag nach Art. 28 DSGVO; keine Reichweitenmessung, kein Zahlungsdienst, keine Kundenverwaltungssoftware (CRM), kein Newsletterdienst. Mit IONOS besteht seit dem 09.12.2026 ein Vertrag zur Auftragsverarbeitung (Version 1.4, Stand 10/2026; Unterauftragnehmer siehe AVV Anlage 2).
 
 Jeder Eintrag erhält einen Verantwortlichen im Haus, ein Prüfdatum und einen Beleg der Rechtsgrundlage. [ZU_KLAEREN: Zuständigkeiten.]
 
@@ -29,8 +32,8 @@ Jeder Eintrag erhält einen Verantwortlichen im Haus, ein Prüfdatum und einen B
 | **Betroffene** | Besucher, Nutzer |
 | **Daten** | aufgerufene Adresse, Zeitpunkt, Statuscode, Datenmenge, Browserkennung, IP-Adresse |
 | **Rechtsgrundlage** | Art. 6 Abs. 1 lit. f DSGVO (Interessenabwägung zu dokumentieren) |
-| **Empfänger** | IONOS SE (Hosting) laut Betreiberunterlagen; Unterauftrag Arsys Internet S.L.U. |
-| **Drittland** | keines belegt [ZU_KLAEREN: Support- und Konzernzugriffe von IONOS] |
+| **Empfänger** | IONOS SE (Hosting, Produktionsserver in Spanien, EU); Unterauftragnehmer von IONOS nach AVV Anlage 2 (u. a. Arsys Internet S.L.U., Acronis Germany GmbH für Cloud Backup). Website ohne Reichweitenmessung und ohne eingebundene Drittdienste |
+| **Drittland** | keines belegt [ZU_KLAEREN: Support- und Konzernzugriffe von IONOS; Speicherregion der Acronis-Sicherung nicht bestätigt] |
 | **Löschfrist** | [ZU_KLAEREN: je Protokollart (Anwendung: Hash der Herkunft 30 Tage laut Quelltext, wirksam im Löschmodus „an“; Proxy, Container, Hoster: Felder und Fristen unbekannt)] |
 | **Maßnahmen** | `tom-register.md` |
 
@@ -53,7 +56,7 @@ Jeder Eintrag erhält einen Verantwortlichen im Haus, ein Prüfdatum und einen B
 | **Betroffene** | Anfragende |
 | **Daten** | Name, E-Mail, Inhalt |
 | **Rechtsgrundlage** | Art. 6 Abs. 1 lit. b (vorvertraglich/Vertrag) oder lit. f |
-| **Empfänger** | [ZU_KLAEREN: Mail- und Supportanbieter] |
+| **Empfänger** | IONOS SE als E-Mail-Anbieter (Kontaktpostfach nur bei IONOS, keine Weiterleitung; Unterauftragnehmer 1&1 Mail & Media GmbH, ggf. Open-Xchange GmbH für Webmail); kein Supportdienstleister |
 | **Löschfrist** | [ZU_KLAEREN: nach Abschluss der Bearbeitung; der Altbestand nannte 24 Monate ohne Begründung — nicht übernommen] |
 
 ## A4 Testzugang, Selbststart, Demo, Registrierung
@@ -64,8 +67,8 @@ Jeder Eintrag erhält einen Verantwortlichen im Haus, ein Prüfdatum und einen B
 | **Betroffene** | Ansprechpersonen interessierter Unternehmen |
 | **Daten** | Betriebsname, Branche, Bundesland, optional E-Mail, Zeitpunkte, Status |
 | **Rechtsgrundlage** | Art. 6 Abs. 1 lit. b bei natürlichen Personen, sonst lit. f |
-| **Empfänger** | IONOS SE; Mailanbieter nur wenn Versand aktiv |
-| **Löschfrist** | Quelltext: 30 Tage Test plus 90 Tage, danach Löschung; Erforderlichkeit der 90 Tage zu begründen [ZU_KLAEREN]. Selbststart, Registrierung und Demo sind im Quelltext standardmäßig aus [ZU_KLAEREN: Produktivstand] |
+| **Empfänger** | IONOS SE (Hosting; Versand der Mails über das IONOS-Postfach per SMTP, Stand Betriebsunterlagen 03./04.12.2026); Resend nicht eingesetzt |
+| **Löschfrist** | Quelltext: 30 Tage Test plus 90 Tage, danach Löschung; Erforderlichkeit der 90 Tage zu begründen [ZU_KLAEREN]. Selbststart, Registrierung und Demo sind im Quelltext standardmäßig aus; laut Betriebsunterlagen vom 04.12.2026 waren Demo und Selbststart in der Produktion an, die Registrierung aus [ZU_KLAEREN: aktuellen Produktivstand bestätigen] |
 
 ## A5 Vertrags- und Kundenverwaltung
 
@@ -75,7 +78,7 @@ Jeder Eintrag erhält einen Verantwortlichen im Haus, ein Prüfdatum und einen B
 | **Betroffene** | Ansprechpersonen der Kunden |
 | **Daten** | Firma, Anschrift, Ansprechpersonen, Tarif, Standorte, Vertragsstatus |
 | **Rechtsgrundlage** | Art. 6 Abs. 1 lit. b oder lit. f |
-| **Empfänger** | [ZU_KLAEREN: CRM, Steuerberatung] |
+| **Empfänger** | keine Kundenverwaltungssoftware (Betreiberangabe 09.12.2026); [ZU_KLAEREN: Steuerberatung] |
 | **Löschfrist** | Vertragsende plus gesetzliche Fristen; siehe A6 |
 
 ## A6 Rechnungsstellung und Buchführung
@@ -86,7 +89,7 @@ Jeder Eintrag erhält einen Verantwortlichen im Haus, ein Prüfdatum und einen B
 | **Betroffene** | Ansprechpersonen und Vertragspartner |
 | **Daten** | Rechnungsdaten, Zahlungsvorgänge |
 | **Rechtsgrundlage** | Art. 6 Abs. 1 lit. c i. V. m. Aufbewahrungsvorschriften der AO und des HGB; daneben lit. b oder f |
-| **Empfänger** | [ZU_KLAEREN: Steuerberatung, Zahlungsdienst] |
+| **Empfänger** | kein Zahlungsdienst (Betreiberangabe 09.12.2026); [ZU_KLAEREN: Steuerberatung]. Derzeit keine entgeltlichen Verträge belegt |
 | **Löschfrist** | Fristen je Belegart durch die Steuerberatung bestätigen lassen (Altbestand: Rechnungen und Buchungsbelege 8 Jahre, Bücher und Abschlüsse 10 Jahre, Geschäftsbriefe 6 Jahre; Normfassung nicht gegengeprüft) |
 
 ## A7 Betrieb, Überwachung, Sicherheitsvorfälle
@@ -97,8 +100,17 @@ Jeder Eintrag erhält einen Verantwortlichen im Haus, ein Prüfdatum und einen B
 | **Betroffene** | Nutzer (mittelbar), Administratoren |
 | **Daten** | Zähler, Statuscodes, Betreiberprotokoll (laut Betriebsdokumentation ohne Adressen und Texte), Verwalter- und Betreiberhandlungen mit Namen |
 | **Rechtsgrundlage** | Art. 6 Abs. 1 lit. f; Art. 32 als Pflicht |
-| **Empfänger** | [ZU_KLAEREN: Alarmdienst] |
+| **Empfänger** | IONOS SE (Hosting, Sicherung); externer Alarmdienst im Quelltext Vorgabe aus [ZU_KLAEREN: ob eingerichtet] |
 | **Löschfrist** | [ZU_KLAEREN] |
+
+## A8 Softwareentwicklung (Hinweis, keine Verarbeitung von Kundendaten)
+
+| | |
+|---|---|
+| **Zweck** | Entwicklung, Prüfung und Wartung der Software |
+| **Daten** | Quelltext, Dokumentation, synthetische Test- und Demodaten; im öffentlichen Repository nur die bereits veröffentlichten Anbieterangaben |
+| **Werkzeug** | Claude Code (Anthropic) als Entwicklungswerkzeug; kein produktiver Auftragsverarbeiter der Anwendung |
+| **Abgrenzung** | Nach Betreiberangabe werden nur synthetische Daten bearbeitet. Die Betriebsunterlagen belegen lesende Wartungszugriffe aus Entwicklungssitzungen auf den Produktionsserver (Status, Datenkopien zur Vorprüfung). [ZU_KLAEREN: vor echten Beschäftigtendaten solche Zugriffe unterbinden oder mit Anthropic als Auftragsverarbeitung regeln; Drittlandbezug bewerten] |
 
 ---
 
@@ -137,7 +149,7 @@ Verantwortliche: die jeweiligen Kunden. [ZU_KLAEREN: Kundenliste, getrennt gefü
 | | |
 |---|---|
 | **Kategorien der Verarbeitung** | Zustellung von Hinweisen mit Link; Zustellprotokoll (30 Tage) |
-| **Unterauftrag, Drittland** | Resend, Inc. (USA) und Browser-Push-Dienste — nur falls aktiv [ZU_KLAEREN: Produktivstand und Transfergrundlage] |
+| **Unterauftrag, Drittland** | E-Mail über IONOS (SMTP, laut Betriebsunterlagen eingerichtet); Resend, Inc. (USA) nicht eingesetzt; Browser-Push-Dienste bei Aktivierung durch die Person (Push-Schlüssel laut Betriebsunterlagen gesetzt) [ZU_KLAEREN: Transfergrundlage Push] |
 
 ## B5 KI-gestützte Funktionen
 

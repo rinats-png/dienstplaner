@@ -1,6 +1,8 @@
 # Vertrag zur Auftragsverarbeitung nach Artikel 28 DSGVO
 
-**Status: ENTWURF — nicht veröffentlichen und nicht unterzeichnen.** Revision R2, Stand 2026-11-07. Arbeitsentwurf: keine Rechtsberatung, kein Kanzleigutachten, keine Rechtsfreigabe. Maßnahmen und Dienstleister sind nur so beschrieben, wie sie im Quelltext oder in Betreiberunterlagen belegt sind; alles andere steht als `[ZU_KLAEREN: …]`. Die TOM-Anlage ist die Kurzfassung von `tom-register.md`.
+**Status: ENTWURF — nicht veröffentlichen und nicht unterzeichnen.** Revision R3, Stand 2026-12-09 (R2: 2026-11-07). KI-gestützt vorbereiteter Arbeitsentwurf: keine Rechtsberatung, kein Kanzleigutachten, keine anwaltliche Prüfung, keine Rechtsfreigabe. Maßnahmen und Dienstleister sind nur so beschrieben, wie sie im Quelltext, in Betreiberunterlagen oder in den Betreiberangaben vom 09.12.2026 belegt sind; alles andere steht als `[ZU_KLAEREN: …]`. Die TOM-Anlage ist die Kurzfassung von `tom-register.md`.
+
+**Derzeitiger Stand (Betreiberangabe 09.12.2026):** Ein Vertrag nach diesem Muster ist mit keinem Kunden geschlossen; die Anwendung verarbeitet ausschließlich synthetische Demo- und Testdaten, keine echten Beschäftigtendaten.
 
 Zwischen
 
@@ -10,7 +12,8 @@ Zwischen
 
 und
 
-    [ZU_KLAEREN: Firma, Rechtsform, Anschrift und Vertretung des Anbieters]
+    CENTRIC UG (haftungsbeschränkt) in Gründung, Berliner Straße 49, 64839 Münster, vertreten durch Rinat Schmidt
+    [ZU_KLAEREN: Vertragspartner und Vertretung vor der Handelsregistereintragung rechtlich klären (§ 11 GmbHG, siehe `impressum.md`); keine Registereintragung]
 
 — nachfolgend **Auftragsverarbeiter** —
 
@@ -82,11 +85,11 @@ Mit der Verarbeitung befasste Personen sind zur Vertraulichkeit verpflichtet ode
 
 ## § 7 Ort der Verarbeitung und Drittländer
 
-(1) Nach den Betreiberunterlagen liegen Anwendung und Datenbestand auf einem virtuellen Server der IONOS SE; als Standort ist Spanien dokumentiert. [ZU_KLAEREN: tatsächlichen Rechenzentrumsstandort und den Verarbeitungsort nach dem IONOS-Auftragsverarbeitungsvertrag (Version, Datum) anhand des IONOS-Kontos belegen.]
+(1) Anwendung und Datenbestand liegen auf einem virtuellen Server der IONOS SE; der Produktionsserver steht nach Betreiberangabe vom 09.12.2026 in Spanien (EU). Der Vertrag zur Auftragsverarbeitung mit IONOS (Version 1.4, Stand 10/2026) ist am 09.12.2026 geschlossen. Die Speicherregion der externen Sicherung (IONOS Cloud Backup, Acronis) ist nicht bestätigt. [ZU_KLAEREN: Speicherregion der Acronis-Sicherung; Region und Vertragsabdeckung des Object Storage der restic-Sicherung.]
 
 (2) Eine Übermittlung in Drittländer oder an internationale Organisationen erfolgt nur auf dokumentierte Weisung und bei Einhaltung von Art. 44 ff. DSGVO. Der Hinweis „Server in Spanien“ belegt nicht das Fehlen jedes Zugriffs aus Drittländern (z. B. Support, Konzernzugriffe); diese Fragen sind mit IONOS zu klären. [ZU_KLAEREN]
 
-(3) Optionale Dienste mit möglichem Drittlandbezug (E-Mail-Versand über Resend, Browser-Push-Dienste, KI-Anbieter, externe Sicherungsziele) sind nur genehmigt, wenn und soweit Anlage 2 sie als aktiv aufführt. Vor Aktivierung wird Anlage 2 ergänzt und § 6 Abs. 2 angewandt.
+(3) Optionale Dienste mit möglichem Drittlandbezug (E-Mail-Versand über Resend, Browser-Push-Dienste, KI-Anbieter, weitere Sicherungsziele) sind nur genehmigt, wenn und soweit Anlage 2 sie als aktiv aufführt. Resend ist derzeit nicht eingesetzt (Anlage 2). Vor Aktivierung wird Anlage 2 ergänzt und § 6 Abs. 2 angewandt.
 
 ## § 8 Unterstützung
 
@@ -140,7 +143,7 @@ Beschrieben ist der Stand des Quelltexts (Branch `integration/release-v4`) und d
 
 ## 2. Vertraulichkeit (Art. 32 Abs. 1 lit. b)
 
-- Zutritt: keine eigenen Serverräume; Betrieb auf Infrastruktur des Unterauftragsverarbeiters. Dessen Maßnahmen und Zertifizierungen sind nicht Zertifizierungen des Auftragsverarbeiters. [ZU_KLAEREN: aktuelle Nachweise von IONOS anfordern und ablegen.]
+- Zutritt: keine eigenen Serverräume; Betrieb auf Infrastruktur des Unterauftragsverarbeiters. Dessen Maßnahmen und Zertifizierungen sind nicht Zertifizierungen des Auftragsverarbeiters. [ZU_KLAEREN: TOM-Dokumentation von IONOS noch zu ergänzen (Betreiberangabe 09.12.2026); Nachweise ablegen.]
 - Zugang: Zugangscode oder persönliches Konto (E-Mail und Passwort); Sitzungen enden laut Quelltext nach 12 Stunden (Betreiber: 2 Stunden) und bei 30 Minuten Untätigkeit; Fehlversuche werden gezählt und gebremst; Zugänge sind einzeln widerrufbar und befristbar.
 - Zweiter Faktor (TOTP): Pflicht für Betreiberzugänge des Auftragsverarbeiters, sobald der Server als Produktion läuft (WP-32d, ohne Abschalter), und für den Verwalterschlüssel ab dem ersten eingerichteten Faktor. **Für Zugänge der Kunden (Leitung, Planung, Schichtverantwortung, Beschäftigte, Betriebsrat) gibt es keinen zweiten Faktor.** [ZU_KLAEREN: Produktivstand von WP-32d und Einrichtung durch den Betreiber bestätigen.]
 - Zugriff: Rollenmodell mit sechs vergebbaren Rollen (Betreiber des Auftragsverarbeiters, Leitung, Planer, Subplaner [Schichtverantwortung], Mitarbeiter [Beschäftigte], Betriebsrat). Die Prüfung erfolgt serverseitig; der Server liefert je Rolle nur zulässige Felder aus. Beschäftigte sehen für andere Personen nur das für den Plan Erforderliche; die Schichtverantwortung sieht Ist-Zeiten anderer nur eingeschränkt; der Betriebsrat erhält keine Stempel- und Zeiterfassungsereignisse einzelner Personen. Die Rolle „kunde“ ist nicht mehr vergebbar; Demo ist ein Konto-Merkmal (`demo: true`) mit eingeschränkten Verwaltungswegen. [ZU_KLAEREN: Migrationsstand bestehender „kunde“-Altkonten in der Produktion.]
@@ -155,8 +158,9 @@ Beschrieben ist der Stand des Quelltexts (Branch `integration/release-v4`) und d
 
 - In-App-Sicherungen vor kritischen Vorgängen; Ausdünnung nach festem Plan (20 neueste, danach tägliche und wöchentliche Stände, höchstens 90 Tage), wirksam im Datenschutzlauf-Modus „an“.
 - Vollausgabe des Betriebsbestands als eine Datei, auch über einen reinen Lese-Sicherungsschlüssel.
-- Sicherung außer Haus, **Ist:** Die Aufbewahrung nach Betriebsanleitung und Skript beträgt 7 tägliche, 4 wöchentliche und 12 monatliche Stände (restic, bis zu rund 12 Monate); gelöschte Daten können in diesen Kopien bis zum Ablauf dieser Aufbewahrung enthalten sein. Skripte (restic, Wiederherstellungsprobe) und Betriebsanleitung liegen im Quelltext; Speicherziel, Passwortverwahrung und Alarm waren laut Betriebsanleitung (Stand 2026-11-02) Betreiberentscheidungen und nicht eingerichtet. [ZU_KLAEREN: Einrichtungsstand, Ziel und Region, Aufbewahrung, letzter erfolgreicher Wiederherstellungstest.]
+- Sicherung außer Haus, **Ist:** Die Aufbewahrung nach Betriebsanleitung und Skript beträgt 7 tägliche, 4 wöchentliche und 12 monatliche Stände (restic, bis zu rund 12 Monate); gelöschte Daten können in diesen Kopien bis zum Ablauf dieser Aufbewahrung enthalten sein. Skripte (restic, Wiederherstellungsprobe) und Betriebsanleitung liegen im Quelltext; laut Ist-Erhebung vom 03.12.2026 (`docs/acc45/SICHERUNG-IST-2026-12-03.md`) läuft die Sicherung täglich, eine monatliche Wiederherstellungsprobe ist eingerichtet. [ZU_KLAEREN: Region des Speicherziels, aktueller Nachweis einer Wiederherstellung auf getrenntem Host.]
 - Sicherung außer Haus, **Ziel (nach Freigabe, gilt noch nicht):** Variante 1 des Sicherungskonzepts (`docs/BETRIEB-SICHERUNG-KONZEPT.md`): restic höchstens 18 Tage (täglich 14, wöchentlich bis 18), alte Objektversionen am Speicherziel 5 Tage, In-App-Sicherungen 30 Tage, lokale Kopien 7 Tage, Rückwegkopien 14 Tage, Acronis-Sicherung des Servers höchstens 13 Tage. Damit wären gelöschte Daten in allen Sicherungskopien höchstens 60 Tage nach der Löschung enthalten. Werkzeuge liegen bereit, eingeschaltet ist nichts davon; bis zur Freigabe des Betreibers gilt allein das Ist. [ZU_KLAEREN: Freigabe Variante 1; Acronis-Plan; Ausnahme Widerrufbuch.]
+- Sicherung beim Hoster: IONOS Cloud Backup (Acronis) ist eingerichtet und läuft nach Betreiberangabe vom 09.12.2026 regelmäßig erfolgreich; Speicherregion nicht bestätigt. Eine vollständige Wiederherstellbarkeit ist nicht nachgewiesen und wird nicht zugesagt; eine aktuelle externe Wiederherstellungsprobe steht aus. [ZU_KLAEREN: Speicherregion, Plan und Aufbewahrung, Wiederherstellungsprobe.]
 - Wiederanlauf: RPO und RTO nicht festgelegt. [ZU_KLAEREN]
 
 ## 5. Überprüfung und Bewertung (Art. 32 Abs. 1 lit. d)
@@ -175,7 +179,8 @@ Die folgenden Fristen sind Voreinstellungen im Quelltext und wirken nur bei akti
 - Keine Verschlüsselung ruhender Daten durch die Anwendung; Hoster-Verschlüsselung nicht belegt.
 - Kein zweiter Faktor für Kundenzugänge.
 - Keine Zertifizierung und kein unabhängiger Penetrationstest des Auftragsverarbeiters.
-- Sicherung außer Haus: Einrichtungs- und Wirksamkeitsnachweis fehlt.
+- Sicherungen: vollständige Wiederherstellbarkeit nicht nachgewiesen (aktuelle externe Wiederherstellungsprobe offen); Speicherregion der Acronis-Sicherung nicht bestätigt.
+- TOM-Dokumentation des Hosters noch nicht abgelegt.
 - Löschlauf: Produktivmodus nicht belegt.
 - Protokolle von Proxy und Hoster: Inhalt und Fristen nicht belegt.
 
@@ -185,18 +190,29 @@ Die folgenden Fristen sind Voreinstellungen im Quelltext und wirken nur bei akti
 
 | Unternehmen | Leistung | Ort | Stand |
 |---|---|---|---|
-| IONOS SE | virtueller Server, Betrieb der Serverinfrastruktur | Spanien laut Betreiberunterlagen [ZU_KLAEREN: Standort und Vertragsstand belegen] | Auftragsverarbeitungsvertrag mit IONOS: [ZU_KLAEREN: Version und Datum; Altbestand nennt Version 4.5, Stand 04/2026] |
-| Arsys Internet S.L.U., Logroño (Spanien) | Plattformbetrieb VPS laut Unterauftragnehmerliste von IONOS | Spanien | [ZU_KLAEREN: aktuelle Liste von IONOS bestätigen] |
+Grundlage: Vertrag zur Auftragsverarbeitung mit der IONOS SE, Version 1.4 (Stand 10/2026), geschlossen am 09.12.2026, mit Anhang 1 (Leistungsbeschreibungen; Abschnitt 7: VPS, Cloud Server, Cloud Backup) und Anhang 2 (Subunternehmen, Version 4.6, Stand 11/2026). Die Vertragsunterlagen liegen beim Anbieter und werden auf Anforderung vorgelegt. Weitere Unternehmen aus Anhang 2, die nicht für die genutzten Leistungen tätig sind, sind hier nicht aufgeführt.
+
+| Unternehmen | Leistung | Ort | Stand |
+|---|---|---|---|
+| IONOS SE | virtueller Server, Betrieb der Serverinfrastruktur; E-Mail-Postfach; Cloud Backup | Produktionsserver in Spanien (EU) laut Betreiberangabe | Vertrag zur Auftragsverarbeitung geschlossen 09.12.2026 |
+| Arsys Internet S.L.U. (Spanien) | Plattform, Support, Backup-Integration (laut Anhang 2 des IONOS-Vertrags) | Spanien | Unterauftragnehmer von IONOS |
+| Acronis Germany GmbH | Cloud Backup (laut Anhang 2) | Deutschland (Sitz); Speicherregion der Sicherung nicht bestätigt [ZU_KLAEREN: Speicherregion] | Unterauftragnehmer von IONOS |
+| 1&1 Mail & Media GmbH | E-Mail (laut Anhang 2); Versand der Systemmails über das IONOS-Postfach (SMTP) und Kontaktpostfach | Deutschland (Sitz) | Unterauftragnehmer von IONOS [ZU_KLAEREN: ob das genutzte E-Mail-Produkt Leistungsgegenstand nach Anhang 1 ist] |
+| Open-Xchange GmbH | Webmail (laut Anhang 2), nur soweit genutzt | Deutschland (Sitz) | Unterauftragnehmer von IONOS [ZU_KLAEREN: ob Webmail genutzt wird] |
+
+[ZU_KLAEREN: Die restic-Sicherung außer Haus liegt laut Betriebsunterlagen in einem Object Storage von IONOS; ob dieser vom IONOS-Vertrag erfasst ist und in welcher Region er liegt, ist nicht belegt.]
 
 Optionale Dienste — nur genehmigt, wenn belegt aktiv:
 
 | Unternehmen | Leistung | Stand |
 |---|---|---|
-| Resend, Inc. (USA) | Versand von Systemmails; übermittelt werden Empfängeradresse, Betreff (enthält Betriebsnamen) und Inhalt der Hinweismail | Der Quelltext sendet nur mit gesetztem Schlüssel, sonst Trockenlauf; Resend ist der einzige im Quelltext implementierte Versandweg (ein Versand über den SMTP-Dienst des Hosters ist nicht implementiert). [ZU_KLAEREN: Produktivstand, Vertrag, Region, Drittlandgrundlage] — bis dahin nicht genehmigt |
+| Resend, Inc. (USA) | Versand von Systemmails; übermittelt würden Empfängeradresse, Betreff (enthält Betriebsnamen) und Inhalt der Hinweismail | **nicht eingesetzt.** Der Weg ist im Quelltext nur konfigurierbar (Vorgabe aus) und schließt sich mit dem eingerichteten SMTP-Weg über IONOS aus; die Produktion versendet laut Betriebsunterlagen (03./04.12.2026) über IONOS. Vor einem Einsatz Vertrag, Region und Drittlandgrundlage klären — bis dahin nicht genehmigt |
 | Push-Dienste der Browserhersteller (Google/FCM: `fcm.googleapis.com`, `android.googleapis.com`; Mozilla: `updates.push.services.mozilla.com`, `*.push.services.mozilla.com`; Apple: `web.push.apple.com`, `*.push.apple.com`; Microsoft: `*.notify.windows.com`, `*.wns.windows.com`) | Zustellung von Push-Hinweisen ohne Namen und Zeiten; der Dienst richtet sich nach dem Browser der Person | bei Aktivierung (nur wenn die Person Push einschaltet und der Betreiber Push-Schlüssel gesetzt hat); Drittlandbezug möglich. [ZU_KLAEREN: Produktivstand, Unternehmen und Sitz je Dienst, Drittlandgrundlage, Bewertung] — bis dahin nicht genehmigt |
 | KI-Anbieter (Anthropic direkt oder über Cloud-Plattform) | keine Live-Anbindung freigegeben | nicht aktiv, nicht genehmigt; vor Aktivierung `ki-verordnung-intelligence.md` |
-| Speicherziel Sicherung außer Haus | verschlüsselte Sicherungen | [ZU_KLAEREN: Anbieter, Region, Vertrag] — bis dahin nicht genehmigt |
-| Überwachung und Alarm (Webhook, Totmannschalter) | Betriebsmeldungen ohne Beschäftigtendaten | [ZU_KLAEREN: Anbieter und Datenumfang] |
+| Speicherziel Sicherung außer Haus (restic) | verschlüsselte Sicherungen | laut Betriebsunterlagen IONOS Object Storage [ZU_KLAEREN: Region, Erfassung durch den IONOS-Vertrag] |
+| Überwachung und Alarm (Webhook, Totmannschalter) | Betriebsmeldungen ohne Beschäftigtendaten | im Quelltext Vorgabe aus [ZU_KLAEREN: ob ein Dienst eingerichtet ist; Anbieter und Datenumfang] |
+
+Kein Unterauftragsverarbeiter: Das Entwicklungswerkzeug Claude Code (Anthropic) wird zur Entwicklung der Software eingesetzt, nicht zur Verarbeitung von Kundendaten; nach Betreiberangabe werden damit nur synthetische Daten bearbeitet. [ZU_KLAEREN: lesende Wartungszugriffe aus Entwicklungssitzungen auf den Produktionsserver sind belegt; vor der ersten Verarbeitung echter Kundendaten unterbinden oder als Unterauftragsverarbeitung regeln.]
 
 ---
 
