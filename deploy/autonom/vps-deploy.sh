@@ -47,7 +47,9 @@
 #  Umgebung: CENTRIC_BILD_ID (Pflicht), CENTRIC_VERZ, CENTRIC_QUELLARCHIV, CENTRIC_SICHERUNG_VERZ, CENTRIC_SICHERUNG_KONFIG,
 #    CENTRIC_OEFFENTLICH, CENTRIC_WARTEZEIT (150, >= 90),
 #    CENTRIC_PROBE_WARTEZEIT (120, >= 90), CENTRIC_PROBE_RUHE (20), CENTRIC_TAKT (2),
-#    CENTRIC_FREIGABEN, CENTRIC_KOPIEN_SCHLUESSEL, CENTRIC_RUECKWEG_FRIST_TAGE (14, 1..999)
+#    CENTRIC_FREIGABEN, CENTRIC_KOPIEN_SCHLUESSEL, CENTRIC_RUECKWEG_FRIST_TAGE (14, 1..999),
+#    CENTRIC_SPIEGEL (Spiegel des Tors für den Inhaltsvergleich bei „datenumstellung=keine“; ohne ihn gibt es dort keinen
+#    automatischen Rückweg), CENTRIC_RW_ERGEBNIS (Datei, in die „ja“ oder „nein“ der Rückweg-Automatik geschrieben wird)
 # =====================================================================
 # „a && b || abbruch“ ist hier gewollt (abbruch endet immer); Trap-Funktionen gelten shellcheck als unerreichbar.
 # shellcheck disable=SC2015,SC2317,SC2329
@@ -66,6 +68,8 @@ SMOKE="$HIER/../deploy-smoke.mjs"
 LESEN="$HIER/bestand-lesen.mjs"
 RUECKWEG_SICHERN="$HIER/../rueckweg-sichern.sh"
 RUECKWEG_DATEN="$HIER/../rueckweg-daten.py"
+# Pfade, die bei „datenumstellung=keine“ zwischen laufender Revision und Commit mechanisch gleich sein müssen.
+INHALT_PFADE=(server.mjs server src package.json package-lock.json)
 DATENSTAND_PFAD="deploy/rueckweg-datenstand"
 RUECKWEG_VORSCHAU="$HIER/../sicherung/rueckweg-loeschvorschau.sh"
 KOPIEN_SCHLUESSEL="${CENTRIC_KOPIEN_SCHLUESSEL:-$HOME/.config/centric-sicherung/kopien.schluessel}"
@@ -113,6 +117,10 @@ COMMIT="$1" SUMME="$2" MODUS="${3:---trocken}"
 [[ -z "$SICH_BENUTZER" || "$SICH_BENUTZER" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || { fehler "CENTRIC_SICHERUNG_BENUTZER ungültig"; exit 2; }
 [[ "$FRIST_TAGE" =~ ^[1-9][0-9]{0,2}$ ]] || { fehler "CENTRIC_RUECKWEG_FRIST_TAGE 1 bis 999"; exit 2; }
 BILD_ID="${CENTRIC_BILD_ID:-}" TOR_RUECKWEG="${CENTRIC_TOR_RUECKWEG:-}"
+# Vom Tor: sein Spiegel (bare Repository) für den Inhaltsvergleich und eine Datei für das Ergebnis der Rückweg-Automatik.
+RW_SPIEGEL="${CENTRIC_SPIEGEL:-}" RW_ERGEBNIS="${CENTRIC_RW_ERGEBNIS:-}"
+[[ -z "$RW_SPIEGEL" || "$RW_SPIEGEL" =~ ^/[A-Za-z0-9._/-]{1,200}$ ]] || { fehler "CENTRIC_SPIEGEL ungültig"; exit 2; }
+[[ -z "$RW_ERGEBNIS" || "$RW_ERGEBNIS" =~ ^/[A-Za-z0-9._/-]{1,200}$ ]] || { fehler "CENTRIC_RW_ERGEBNIS ungültig"; exit 2; }
 # H2: Es gibt keinen Weg, hier selbst zu bauen. Ohne das vom Tor freigegebene Bild geschieht nichts (auch kein Trockenlauf).
 [[ -n "$BILD_ID" ]] || { fehler "CENTRIC_BILD_ID fehlt: Auslieferung nur über das Tor (tor/tor.sh), eigenes Bauen ist stillgelegt"; exit 2; }
 [[ "$BILD_ID" =~ ^sha256:[0-9a-f]{64}$ ]] || { fehler "CENTRIC_BILD_ID muss sha256:<64 hex> sein"; exit 2; }
@@ -164,8 +172,30 @@ dienst_pruefen() {
 # Commit selbst ausweist, dass das alte Bild mit den Daten des neuen arbeiten kann, gegen genau die laufende Revision.
 # Gelesen wird die Erklärung aus dem Quellarchiv, dessen Prüfsumme die Vorprüfung schon bestätigt hat. Jede Abweichung,
 # jeder Fehler, jede fehlende Angabe: nein. Setzt RW_AUTO (ja|nein) und RW_GRUND (festes Vokabular, keine Werte).
+# Inhalt gleich? „datenumstellung=keine“ ist nur eine Behauptung der Datei; mechanisch belegt wird sie im Spiegel des Tors:
+# Die Pfade des Servers und der Abhängigkeiten dürfen sich zwischen der laufenden Revision und dem Commit nicht
+# unterscheiden. Ohne Spiegel, ohne auflösbare Revision, bei Fehler oder Abweichung: nein (Grund im festen Vokabular).
+inhalt_gleich() {
+  local voll
+  [[ -n "$RW_SPIEGEL" && -d "$RW_SPIEGEL" && ! -L "$RW_SPIEGEL" ]] || { RW_GRUND=inhalt-nicht-pruefbar; return 1; }
+  voll="$(spiegel_git rev-parse --verify --quiet "${ALTREV}^{commit}" 2>/dev/null)" || true
+  [[ "$voll" =~ ^[0-9a-f]{40}$ && "$voll" == "$ALTREV"* ]] || { RW_GRUND=inhalt-nicht-pruefbar; return 1; }
+  spiegel_git cat-file -e "${COMMIT}^{commit}" 2>/dev/null || { RW_GRUND=inhalt-nicht-pruefbar; return 1; }
+  local rc=0
+  spiegel_git diff --quiet "$voll" "$COMMIT" -- "${INHALT_PFADE[@]}" 2>/dev/null || rc=$?
+  ((rc == 0)) && return 0
+  ((rc == 1)) && RW_GRUND=inhalt-abweichend || RW_GRUND=inhalt-nicht-pruefbar
+  return 1
+}
+spiegel_git() {
+  /usr/bin/env -i PATH=/usr/bin:/bin LC_ALL=C HOME=/nonexistent GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
+    GIT_TERMINAL_PROMPT=0 GIT_NO_REPLACE_OBJECTS=1 /usr/bin/timeout 300 git \
+    -c core.hooksPath=/dev/null -c core.attributesFile=/dev/null -c protocol.allow=never -c gc.auto=0 \
+    --git-dir="$RW_SPIEGEL" "$@" </dev/null
+}
+
 rueckweg_daten_bestimmen() {
-  local aus nachweis
+  local aus nachweis umstellung
   RW_AUTO=nein RW_GRUND=unbestimmt
   if [[ -n "$TOR_RUECKWEG" ]]; then RW_GRUND=rueckweg-ohne-erklaerung; return 0; fi
   [[ -f "$RUECKWEG_DATEN" ]] || { RW_GRUND=hilfsprogramm-fehlt; return 0; }
@@ -173,12 +203,14 @@ rueckweg_daten_bestimmen() {
   aus="$(timeout 300 tar -xOf "$ARCHIV" -- "$DATENSTAND_PFAD" 2>/dev/null | head -c 2000 |
     python3 -I -S "$RUECKWEG_DATEN" pruefen --gegen "$ALTREV" 2>/dev/null)" || true
   if [[ "$aus" =~ ^RUECKWEG-AUTO\ ja\ datenumstellung=(keine|ja)\ nachweis=([A-Za-z0-9._/-]{1,120})$ ]]; then
-    nachweis="${BASH_REMATCH[2]}"
+    umstellung="${BASH_REMATCH[1]}" nachweis="${BASH_REMATCH[2]}"
     # Der Nachweis muss im ausgelieferten Baum liegen (ein Verweis ins Leere gilt nicht).
-    if [[ "$(timeout 300 tar -tf "$ARCHIV" -- "$nachweis" 2>/dev/null | head -n 1)" == "$nachweis" ]]; then
-      RW_AUTO=ja RW_GRUND="datenumstellung=${BASH_REMATCH[1]}"
-    else
+    if [[ "$(timeout 300 tar -tf "$ARCHIV" -- "$nachweis" 2>/dev/null | head -n 1)" != "$nachweis" ]]; then
       RW_GRUND="nachweis-fehlt"
+    elif [[ "$umstellung" == keine ]] && ! inhalt_gleich; then
+      :   # RW_GRUND von inhalt_gleich
+    else
+      RW_AUTO=ja RW_GRUND="datenumstellung=$umstellung"
     fi
   elif [[ "$aus" =~ ^RUECKWEG-AUTO\ nein\ (fehlt|ungueltig|widerspruch|nicht-vertraeglich|andere-basis|basis-unbekannt)$ ]]; then
     RW_GRUND="${BASH_REMATCH[1]}"
@@ -290,6 +322,7 @@ vorpruefung() {
   [[ "$ALTREV" =~ ^[0-9a-f]{40}$ ]] || ALTREV="${ALT#centric-dp:}"
   [[ "$ALTREV" =~ ^[0-9a-f]{7,40}$ ]] || ALTREV=unbekannt
   rueckweg_daten_bestimmen
+  if [[ -n "$RW_ERGEBNIS" && ! -L "$RW_ERGEBNIS" ]]; then printf '%s\n' "$RW_AUTO" >"$RW_ERGEBNIS" 2>/dev/null || true; fi
   if f="$(gesperrt_grund "$ALTID")" || f="$(commit_gesperrt_grund "$ALTREV")"; then
     abbruch "Rückwegbild $ALT ist gesperrt — kein zulässiger Rückweg: $f"
   fi

@@ -80,7 +80,7 @@ describe("rueckweg-daten.py: fail-closed", () => {
   it.each(faelle)("%s ⇒ nein", (_n, d, grund) => {
     expect(py(["pruefen", "--gegen", LAUFENDE], d)).toEqual({ code: 1, aus: `RUECKWEG-AUTO nein ${grund}`, fehler: "" });
   });
-  it.each([["unbekannt"], ["abc"], ["d".repeat(6)], ["D".repeat(8)], ["d".repeat(41)], [""]])("laufende Revision %j ist keine Grundlage ⇒ nein (basis-unbekannt)", (g) => {
+  it.each([["unbekannt"], ["abc"], ["d".repeat(6)], ["D".repeat(8)], ["d".repeat(41)], [""], ["d".repeat(8) + "\n"], ["d".repeat(40) + "\n"], ["\n"]])("laufende Revision %j ist keine Grundlage ⇒ nein (basis-unbekannt)", (g) => {
     expect(py(["pruefen", "--gegen", g], gueltig())).toEqual({ code: 1, aus: "RUECKWEG-AUTO nein basis-unbekannt", fehler: "" });
   });
   it("Teilkennung, die nicht der Anfang ist ⇒ nein", () => {
@@ -105,6 +105,9 @@ describe("rueckweg-daten.py: Aufruf", () => {
     [["schreiben", "--gegen", "d".repeat(39), "--datenumstellung", "keine", "--vertraeglich", "ja", "--nachweis", "a.md"]],
     [["schreiben", "--gegen", LAUFENDE, "--datenumstellung", "vielleicht", "--vertraeglich", "ja", "--nachweis", "a.md"]],
     [["schreiben", "--gegen", LAUFENDE, "--datenumstellung", "keine", "--vertraeglich", "ja", "--nachweis", "../a.md"]],
+    [["schreiben", "--gegen", LAUFENDE + "\n", "--datenumstellung", "keine", "--vertraeglich", "ja", "--nachweis", "a.md"]],
+    [["schreiben", "--gegen", LAUFENDE, "--datenumstellung", "keine", "--vertraeglich", "ja", "--nachweis", "a.md\n"]],
+    [["schreiben", "--gegen", LAUFENDE, "--datenumstellung", "keine\n", "--vertraeglich", "ja", "--nachweis", "a.md"]],
     [["schreiben", "--gegen", LAUFENDE, "--datenumstellung", "keine", "--vertraeglich", "ja", "--nachweis", "a.md", "--zusatz", "x"]],
   ])("%j ⇒ 2", (args) => {
     expect(py(args).code).toBe(2);

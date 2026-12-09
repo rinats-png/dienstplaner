@@ -30,9 +30,9 @@ import sys
 
 KOPF = b"CENTRIC-RUECKWEG-DATEN 1\n"
 MAX = 1024
-HEX40 = re.compile(r"^[0-9a-f]{40}$")
-HEX_KURZ = re.compile(r"^[0-9a-f]{7,40}$")
-PFAD = re.compile(r"^(?!/)(?!.*(^|/)\.\.?(/|$))[A-Za-z0-9._/-]{1,120}$")
+HEX40 = re.compile(r"[0-9a-f]{40}")
+HEX_KURZ = re.compile(r"[0-9a-f]{7,40}")
+PFAD = re.compile(r"(?!/)(?!.*(^|/)\.\.?(/|\Z))[A-Za-z0-9._/-]{1,120}")
 
 
 def kanonisch(gegen, umstellung, vertraeglich, nachweis):
@@ -60,7 +60,7 @@ def lesen(daten):
     if not all(m) or [x.group(1) for x in m] != ["gegenueber", "datenumstellung", "rueckweg-datenvertraeglich", "nachweis"]:
         return None
     gegen, umstellung, vertraeglich, nachweis = (x.group(2) for x in m)
-    if not HEX40.match(gegen) or umstellung not in ("keine", "ja") or vertraeglich not in ("ja", "nein") or not PFAD.match(nachweis):
+    if not HEX40.fullmatch(gegen) or umstellung not in ("keine", "ja") or vertraeglich not in ("ja", "nein") or not PFAD.fullmatch(nachweis):
         return None
     # Nur diese Form gilt: wieder zusammengesetzt muss sie Byte für Byte gleich sein (kein CR, keine NUL, kein Rest).
     if kanonisch(gegen, umstellung, vertraeglich, nachweis) != daten:
@@ -88,7 +88,7 @@ def bewerten(daten, laufend):
     if vertraeglich != "ja":
         return aus("nicht-vertraeglich")
     if pruefen_basis:
-        if not HEX_KURZ.match(laufend):
+        if not HEX_KURZ.fullmatch(laufend):
             return aus("basis-unbekannt")
         if not gegen.startswith(laufend):
             return aus("andere-basis")
@@ -116,7 +116,7 @@ def main(argv):
         if set(opt) != {"--gegen", "--datenumstellung", "--vertraeglich", "--nachweis"}:
             return 2
         g, u, v, n = opt["--gegen"], opt["--datenumstellung"], opt["--vertraeglich"], opt["--nachweis"]
-        if not (HEX40.match(g) and u in ("keine", "ja") and v in ("ja", "nein") and PFAD.match(n)):
+        if not (HEX40.fullmatch(g) and u in ("keine", "ja") and v in ("ja", "nein") and PFAD.fullmatch(n)):
             return 2
         sys.stdout.buffer.write(kanonisch(g, u, v, n))
         return 0

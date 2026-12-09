@@ -37,7 +37,9 @@ SSH (M-2b) und den Betreibertoken der Entwicklung auf ihrem Rechner. Vorher gilt
       Betreiberschlüssel und `sudo -v`; ein dritter Betreiberschlüssel, der nicht auf dem Entwicklungsrechner liegt, ist
       auffindbar. Ein nur bekanntes Passwort oder ein nur vorhandener Schlüssel genügt nicht.
 - [ ] **Ersatzweg der Auslieferung** (H5a): Kandidat und Abnahme über das Tor mit K1 sind gelungen. Das belegt das Tor selbst;
-      `alte-zugaenge-entziehen` bricht sonst ab.
+      `alte-zugaenge-entziehen` bricht sonst ab. **Zusätzlich** am GitHub-Lauf von `freigabe.yml` (Kandidat und Abnahme): grün,
+      Zusammenfassung „Kandidat abgenommen“ mit `commit=` und `bild=` des freigegebenen Stands. Der Installer sieht nur das
+      Protokoll des Servers; der Lauf auf GitHub belegt, dass der Weg über die Umgebung `kandidat` und den Schlüssel K1 funktioniert.
 - [ ] **Ersatzwege der Entwicklung**: `status` mit k0 vom Entwicklungsrechner gelingt; dort ist nur noch das eingeschränkte
       Konto angemeldet und kann pushen, einen Pull Request öffnen und einen Workflow starten.
 Erst danach: alter Zugang (`alte-zugaenge-entziehen --ausfuehren --zweite-sitzung-offen --notzugang-geprueft`), Widerruf des
@@ -52,7 +54,11 @@ alte Bild mit den Daten umgehen kann, die das neue schon angefasst haben könnte
   Hilfsprogramm `deploy/rueckweg-daten.py`): erklärte Basis (`gegenueber=`, die laufende Revision), `datenumstellung=keine|ja`,
   `rueckweg-datenvertraeglich=ja|nein`, Nachweis (Pfad im Baum). Erzeugen: `python3 -I -S deploy/rueckweg-daten.py schreiben …`.
 - Der Server prüft das beim Ausliefern selbst, aus dem durch Prüfsumme bestätigten Quellarchiv, nicht aus einer Eingabe des
-  Workflows. **Fail-closed:** Fehlt die Datei oder weicht sie in einem Byte von der Form ab, widerspricht sie sich, nennt sie eine
+  Workflows. Bei `datenumstellung=keine` genügt die Behauptung nicht: Der Schalter vergleicht im Spiegel des Tors die Pfade
+  `server.mjs`, `server`, `src`, `package.json` und `package-lock.json` zwischen der laufenden Revision und dem Commit
+  (`git diff --quiet`). Gibt es einen Unterschied oder lässt sich der Vergleich nicht durchführen, gibt es keinen automatischen
+  Rückweg (Gründe `inhalt-abweichend`, `inhalt-nicht-pruefbar`). Eine Änderung dieser Pfade muss als `datenumstellung=ja`
+  erklärt werden. **Fail-closed:** Fehlt die Datei oder weicht sie in einem Byte von der Form ab, widerspricht sie sich, nennt sie eine
   andere laufende Revision als die tatsächlich laufende, liegt der Nachweis nicht im Baum oder ist der Rückweg als nicht
   verträglich erklärt, gibt es **keinen automatischen Rückweg**.
 - Scheitert dann der Wechsel nach dem Start des neuen Bilds, bleibt der Dienst, wie er ist: nichts wird zurückgesetzt, gestoppt
@@ -64,6 +70,9 @@ alte Bild mit den Daten umgehen kann, die das neue schon angefasst haben könnte
   unverändert oder wird unverändert wieder gestartet; das ist unabhängig von der Erklärung.
 - Die Auslieferung selbst bleibt auch ohne Erklärung möglich (nur ohne Automatik). Die Zusammenfassungen von `freigabe.yml` und
   `ausliefern.yml` zeigen eine Vorschau (`RUECKWEG-ERKLAERUNG …`) zur Freigabe; maßgeblich ist die Prüfung des Servers.
+  Den Vermerk `rueckweg=erlaubt` für einen ausgelieferten Stand nimmt das Tor nur an, wenn der Schalter die Automatik
+  tatsächlich bejaht hat (`ja` in der Ergebnisdatei); sonst wird `gesperrt` vermerkt und gemeldet, und weg von diesem Stand
+  führt nur der Betreiber.
   Der Rückweg des Tors (Stufe A, `rueckweg`) hat keine Erklärung: Scheitert er, bleibt der Dienst ebenfalls, wie er ist.
 - Für die erste Auslieferung über das Tor trägt dieser Stand die Erklärung selbst (siehe unten).
 
@@ -74,6 +83,16 @@ Pfade außerhalb des Anwendungsbilds: `tor/`, `deploy/autonom/`, `deploy/rueckwe
 `package.json` und `package-lock.json` sind unverändert; es gibt keine Datenumstellung. Nachprüfbar mit
 `git diff --stat b698166bc6e776e4c8c4a489087b3453c57eb01a <C> -- server.mjs server src package.json package-lock.json` (ohne Ausgabe).
 Die Erklärung `deploy/rueckweg-datenstand` verweist auf diesen Abschnitt und gilt nur, solange genau diese Revision läuft.
+
+## Einstellungen und Reihenfolge der Zugangsdaten (neutral)
+Vor der ersten Auslieferung über das Tor müssen diese Einstellungen belegt sein; fehlt eine, wird nicht ausgeliefert:
+- Regelwerk für `main`: Prüfung durch die Code-Inhaber verpflichtend, veraltete Zustimmungen bei neuen Änderungen verwerfen,
+  Zustimmung zum letzten Stand verlangen, keine Ausnahmeliste für Umgehung.
+- Umgebungen `kandidat`, `produktion` und `website` nur für `main` (Zweigregel) und, wo vorgesehen, mit Prüfer ohne Selbstfreigabe;
+  die Zweigregeln der Umgebungen sind vor der ersten Auslieferung negativ geprüft (ein Lauf von einem anderen Zweig scheitert).
+- Die Schlüssel `TOR_K2` und `TOR_K3` werden erst eingetragen, nachdem das Zugangstoken der Entwicklung mit
+  Verwaltungsrechten widerrufen und belegt ist, dass die Entwicklung nur noch mit dem eingeschränkten Konto arbeitet.
+- Pull Requests der Entwicklung kommen ausschließlich vom eingeschränkten Konto.
 
 ## Pull Requests und Code-Inhaber (ED-4 A, ED-3 B)
 - Zuerst der Nachzug-Pull-Request: Zweig `edeploy1a/nachzug`, Kopf genau der ausgelieferte Stand; der Unterschied zu diesem

@@ -470,6 +470,9 @@ schalter() { # commit quelle bild [rueckweg]
     CENTRIC_SICHERUNG_KONFIG="${KONF[SICHERUNG_KONFIG]}" CENTRIC_FREIGABEN="${KONF[FREIGABEN]}")
   # M-3: Der Schalter (docker compose) benutzt dieselbe Docker-Konfiguration wie das Tor, nie die aus dem Heim.
   [[ "$MODUS" != ausfuehrer ]] || umg+=(DOCKER_CONFIG="$DOCKER_CONFIG" BUILDX_CONFIG="$BUILDX_CONFIG" BUILDX_BUILDER="$BUILDX_BUILDER")
+  # ED-7 A: Spiegel für den Inhaltsvergleich und Ergebnisdatei der Rückweg-Automatik (nur gesetzt, wenn der Ausführer sie anlegt).
+  [[ "$MODUS" != ausfuehrer ]] || umg+=(CENTRIC_SPIEGEL="$SPIEGEL")
+  [[ -z "${RW_ERGEBNIS_DATEI:-}" ]] || umg+=(CENTRIC_RW_ERGEBNIS="$RW_ERGEBNIS_DATEI")
   # Nur wenn root ausführt (geparkter Modus): Sicherung als Betriebskonto.
   [[ "$MODUS" == ausfuehrer ]] || umg+=(CENTRIC_SICHERUNG_BENUTZER="${KONF[SICHERUNG_BENUTZER]}")
   if [[ "${4:-}" == rueckweg ]]; then
