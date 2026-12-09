@@ -89,8 +89,18 @@ const KONTOBEGINN_FELDER = ["kontobeginn", "kontobeginnGeaendertAm", "kontobegin
  * (rechte.mjs kontobeginnZusammen) — nie ungeprüft aus dem Client.
  */
 export function kontobeginnVerwerfen(m) {
-  if (!m || typeof m !== "object" || !objekt(m.einstellungen) || !KONTOBEGINN_FELDER.some((f) => f in m.einstellungen)) return m;
-  const e = { ...m.einstellungen };
-  for (const f of KONTOBEGINN_FELDER) delete e[f];
-  return { ...m, einstellungen: e };
+  if (!m || typeof m !== "object") return m;
+  /* E-KONTO-2 B: Auch ein Startsaldo an einer Person gilt nur zum Kontobeginn dieses Betriebs — ein neuer Betrieb bringt keinen mit,
+     sonst wirkte er, sobald die Leitung später einen Kontobeginn im selben Jahr setzt. */
+  const personenMitSa = Array.isArray(m.personen) && m.personen.some((p) => objekt(p) && "startsaldo" in p);
+  const mitFeldern = objekt(m.einstellungen) && KONTOBEGINN_FELDER.some((f) => f in m.einstellungen);
+  if (!personenMitSa && !mitFeldern) return m;
+  const aus = { ...m };
+  if (mitFeldern) {
+    const e = { ...m.einstellungen };
+    for (const f of KONTOBEGINN_FELDER) delete e[f];
+    aus.einstellungen = e;
+  }
+  if (personenMitSa) aus.personen = m.personen.map((p) => (objekt(p) && "startsaldo" in p ? Object.fromEntries(Object.entries(p).filter(([k]) => k !== "startsaldo")) : p));
+  return aus;
 }

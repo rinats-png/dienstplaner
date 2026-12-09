@@ -64,7 +64,8 @@ describe("W68 Datenverträglichkeit: Vergleich", () => {
 
 describe("W249 ALT-Stände", () => {
   it("Vorgabe ist der Produktionsstand mit den Regeln in ALT; der frühere Live-Stand bleibt wählbar", () => {
-    expect(PRODUKTIONSSTAND).toBe("5b70b60a");
-    expect(ALT_STAENDE).toEqual({ "5b70b60a": { regelnInAlt: true }, "5a1dca7b": { regelnInAlt: false } });
+    expect(PRODUKTIONSSTAND).toBe("b698166b");
+    expect(ALT_STAENDE).toEqual({ "5b70b60a": { regelnInAlt: true }, "5a1dca7b": { regelnInAlt: false },
+      "99163582": { regelnInAlt: true, w248InAlt: true }, "b698166b": { regelnInAlt: true, w248InAlt: true }, "f0d1e9c5": { regelnInAlt: true, w248InAlt: true } });
   });
 });

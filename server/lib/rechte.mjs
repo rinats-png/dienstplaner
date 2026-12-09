@@ -19,7 +19,8 @@ import { GEO_MODUS_TEXT } from "./geo.mjs";
 import { erfassungZusammen, heuteBerlin } from "./zeiterfassung.mjs";
 import { abschlussAusGespeichert } from "./monatsabschluss.mjs";
 import { istKalendertag, monateMitAbschlussGeschichte, kontobeginnVerwerfen } from "./stundenkonto-beginn.mjs";
-import { UEBERTRAG_FELD, ERSTES_UEBERTRAG_JAHR, regelFehler, regelText, startsaldoVerbraucht, fruehereKontoMonate, kontoImJahr } from "./stundenkonto-uebertrag.mjs";
+import { UEBERTRAG_FELD, ERSTES_UEBERTRAG_JAHR, regelFehler, regelText, startsaldoVerbraucht, fruehereKontoMonate, kontoImJahr,
+  STARTSALDO_FELD, STARTSALDO_MAX, startsaldoEintrag, startsaldoSperre, startsaldoWirkung, STARTSALDO_WIRKT_NICHT_TEXT } from "./stundenkonto-uebertrag.mjs";
 import { RANG, pruefeRollenwechsel } from "./rollenvergabe.mjs";
 import { ABGELEITETE_PERSONENFELDER } from "./planungsregeln.mjs";
 import { vorlaeufigAufgaben } from "./plan-vorlaeufig.mjs";
@@ -1449,6 +1450,11 @@ export function kontobeginnZusammen(altM, neuM, sitzung, rolle, jetzt = new Date
   if (wunsch === alt || !darf(rolle, "org.edit")) return { mandant: { ...neuM, einstellungen: e } };
   if (wunsch === null || wunsch === undefined || wunsch === "")
     return { grund: "Der Kontobeginn lässt sich verschieben, aber nicht entfernen." };
+  /* E-KONTO-2 B: Ein Startsaldo gilt zum Kontobeginn. Solange einer an dem bisherigen Tag hängt, bliebe er mit einem anderen Tag
+     stehen oder gälte plötzlich für einen anderen Zeitraum — erst die Startsalden entfernen, dann verschieben. */
+  if (alt && altM && Array.isArray(altM.personen)
+    && altM.personen.some((p) => { const sa = startsaldoEintrag(p); return !!sa && sa.ab === alt; }))
+    return { grund: "Für diesen Betrieb sind Startsalden zum bisherigen Kontobeginn erfasst. Bitte zuerst die Startsalden entfernen, dann den Kontobeginn verschieben und die Startsalden neu erfassen." };
   if (!istKalendertag(wunsch)) return { grund: "Der Kontobeginn muss ein Kalendertag sein (JJJJ-MM-TT)." };
   const heute = betriebstagHeute(jetzt);
   const [j, mo, t] = heute.split("-").map(Number);
@@ -1627,6 +1633,93 @@ export function uebertragProtokollZeilen(altB, neuB) {
       if (j in ra && j in rn && regelGleich(ra[j], rn[j])) continue;
       const t = (r) => (r ? regelText(r) : "keine eigene Regel (voller Übertrag)");
       zeilen.push(`Stundenkonto-Jahreswechsel ${j}: ${t(ra[j])} → ${t(rn[j])} (Betrieb ${String(m.id).slice(0, 40)})`);
+    }
+  }
+  return zeilen;
+}
+
+/* Startsaldo je Person (Betreiberentscheidung E-KONTO-2 B, stundenkonto-uebertrag.mjs): `startsaldo: { ab, stunden }` — der Saldo
+   aus der Zeit vor CENTRIC, gebunden an das Jahr des Kontobeginns. Eingabe nur org.edit (Leitung, Kundenrolle); wann und von
+   wem setzt der Server, mitgeschickte am/von zählen nicht. Voraussetzungen: ein Kontobeginn des Betriebs; `ab` ist der Kontobeginn
+   (fehlt `ab`, gilt er); Stunden eine Zahl, |Stunden| ≤ 10 000, auf 0,01 h gerundet. Nicht mehr änderbar (auch nicht entfernbar),
+   sobald ein Monat ab dem Kontobeginn eine Abschlussgeschichte hat. Fehlt das Feld im Vollschreiben, bleibt der gespeicherte
+   Stand; `null` entfernt den Eintrag (dann gilt wieder der Stundenübertrag). Ohne Recht oder ohne Änderung: der gespeicherte
+   Stand. Protokoll alt → neu: startsaldoEintragProtokollZeilen (daten.mjs). Neu angelegte Betriebe bringen keinen mit
+   (kontobeginnVerwerfen). */
+const saGleich = (a, b) => (!a && !b) || (!!a && !!b && a.ab === b.ab && a.stunden === b.stunden);
+/* Review B6: Ablehnungsgründe nennen die Kennung, nie den Namen — sie stehen im Protokoll („abgewiesen“). */
+const saName = (p) => `Person ${String(p.id).slice(0, 40)}`;
+export const STARTSALDO_EINTRAG_UNGUELTIG_CODE = "STARTSALDO_EINTRAG_UNGUELTIG";
+const ohneStartsaldo = (p) => Object.fromEntries(Object.entries(p).filter(([k]) => k !== STARTSALDO_FELD));
+export function startsaldoZusammen(altM, neuM, sitzung, rolle, jetzt = new Date()) {
+  if (!neuM || typeof neuM !== "object" || !Array.isArray(neuM.personen)) return { mandant: neuM };
+  const altP = new Map((altM && Array.isArray(altM.personen) ? altM.personen : []).filter((p) => p && typeof p === "object").map((p) => [String(p.id), p]));
+  const darfEdit = darf(rolle, "org.edit");
+  const kb = neuM.einstellungen && istKalendertag(neuM.einstellungen.kontobeginn) ? neuM.einstellungen.kontobeginn : null;
+  let anders = false;
+  const personen = [];
+  for (const p of neuM.personen) {
+    if (!p || typeof p !== "object") { personen.push(p); continue; }
+    const a = altP.get(String(p.id)) || null;
+    const hatAlt = !!a && hat(a, STARTSALDO_FELD), alt = hatAlt ? a[STARTSALDO_FELD] : undefined;
+    const altE = startsaldoEintrag(a);
+    /* Der gespeicherte Stand gilt: fehlt der Eintrag, wird keiner übernommen; sonst bleibt der alte (mit seinem am/von). */
+    const behalten = () => {
+      if (!hatAlt) { if (!hat(p, STARTSALDO_FELD)) return p; anders = true; return ohneStartsaldo(p); }
+      if (hat(p, STARTSALDO_FELD) && JSON.stringify(p[STARTSALDO_FELD]) === JSON.stringify(alt)) return p;
+      anders = true; return { ...p, [STARTSALDO_FELD]: alt };
+    };
+    if (!hat(p, STARTSALDO_FELD)) { personen.push(behalten()); continue; }      // fehlt im Vollschreiben: unverändert
+    const wunsch = p[STARTSALDO_FELD];
+    const entfernen = wunsch === null || wunsch === undefined;
+    if ((entfernen && !altE) || (!entfernen && JSON.stringify(wunsch) === JSON.stringify(alt)) || !darfEdit) { personen.push(behalten()); continue; }
+    /* Ab hier: eine Änderung der Leitung. */
+    if (entfernen) {
+      const sp = startsaldoSperre(altM, altE.ab);
+      if (sp) return { grund: `Der Startsaldo von ${saName(p)} lässt sich nicht mehr ändern: Der Monat ${sp} ist schon abgeschlossen (oder wiedergeöffnet, exportiert, korrigiert).` };
+      anders = true; personen.push(ohneStartsaldo(p)); continue;
+    }
+    if (typeof wunsch !== "object" || Array.isArray(wunsch) || typeof wunsch.stunden !== "number" || !Number.isFinite(wunsch.stunden))
+      return { grund: `Der Startsaldo von ${saName(p)} muss eine Zahl in Stunden sein.`, code: STARTSALDO_EINTRAG_UNGUELTIG_CODE };
+    if (Math.abs(wunsch.stunden) > STARTSALDO_MAX) return { grund: `Der Startsaldo darf höchstens ${STARTSALDO_MAX} Stunden betragen (plus oder minus).`, code: STARTSALDO_EINTRAG_UNGUELTIG_CODE };
+    if (!kb) return { grund: "Für einen Startsaldo muss zuerst der Beginn der Stundenkonten festgelegt sein (Betrieb, Standorte und Schalter)." };
+    const ab = wunsch.ab === undefined || wunsch.ab === null ? kb : wunsch.ab;
+    if (typeof ab !== "string" || !istKalendertag(ab)) return { grund: "Der Tag des Startsaldos ist kein gültiger Kalendertag.", code: STARTSALDO_EINTRAG_UNGUELTIG_CODE };
+    if (ab !== kb) return { grund: `Der Startsaldo gilt zum Kontobeginn (${kb}); der mitgeschickte Tag passt nicht.` };
+    if (p.anonym === true) return { grund: "Für eine anonymisierte Person gibt es keinen Startsaldo." };
+    const rund = Math.round(wunsch.stunden * 100) / 100, stunden = Object.is(rund, -0) ? 0 : rund;
+    if (altE && altE.ab === ab && altE.stunden === stunden) { personen.push(behalten()); continue; }   // nur am/von anders: bleibt
+    /* Gesperrt wird ab dem früheren von altem und neuem Tag. */
+    const sp = startsaldoSperre(altM, altE && altE.ab < ab ? altE.ab : ab);
+    if (sp) return { grund: `Der Startsaldo von ${saName(p)} lässt sich nicht mehr ändern: Der Monat ${sp} ist schon abgeschlossen (oder wiedergeöffnet, exportiert, korrigiert).` };
+    const neu = { ...p, [STARTSALDO_FELD]: { ab, stunden, am: new Date(jetzt).toISOString(), von: sitzung && sitzung.person !== undefined ? sitzung.person : null } };
+    /* Review B1 (Lohn): nur annehmen, was das Konto auch rechnet — sonst stünde ein Wert in der Ablage, der nichts bewirkt. */
+    const wirkung = startsaldoWirkung({ ...neuM, personen: neuM.personen.map((x) => (x === p ? neu : x)) }, neu);
+    if (!wirkung.wirkt) return { grund: `Der Startsaldo von ${saName(p)} würde nicht wirken: ${STARTSALDO_WIRKT_NICHT_TEXT[wirkung.grund] || "das Konto beginnt dort nicht beim Startsaldo."} Es wurde nichts geändert.` };
+    anders = true;
+    personen.push(neu);
+  }
+  return { mandant: anders ? { ...neuM, personen } : neuM };
+}
+
+/** Protokollzeilen je Person mit geändertem Startsaldo: alt → neu (und welcher Stundenübertrag ersetzt wird); wer steht im Kopf. */
+export function startsaldoEintragProtokollZeilen(altB, neuB) {
+  const betriebe = (b) => (b && Array.isArray(b.mandanten) ? b.mandanten : []).filter((x) => x && typeof x === "object");
+  const alt = new Map(betriebe(altB).map((m) => [m.id, m]));
+  const zeilen = [];
+  const t = (e) => (e ? `${String(e.stunden).replace(".", ",")} h zum ${e.ab}` : "kein Startsaldo");
+  for (const m of betriebe(neuB)) {
+    const a = alt.get(m.id);
+    if (!a) continue;
+    const ap = new Map((Array.isArray(a.personen) ? a.personen : []).filter(Boolean).map((p) => [String(p.id), p]));
+    for (const p of Array.isArray(m.personen) ? m.personen : []) {
+      if (!p || typeof p !== "object") continue;
+      const q = ap.get(String(p.id));
+      const e1 = startsaldoEintrag(q), e2 = startsaldoEintrag(p);
+      if (saGleich(e1, e2)) continue;
+      const ue = ueZahl(p);
+      zeilen.push(`Startsaldo Stundenkonto ${String(p.id).slice(0, 40)}: ${t(e1)} → ${t(e2)}`
+        + (e2 && ue !== 0 ? ` (ersetzt den Stundenübertrag ${String(ue).replace(".", ",")} h)` : "") + ` (Betrieb ${String(m.id).slice(0, 40)})`);
     }
   }
   return zeilen;
@@ -2420,6 +2513,10 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       geschickt = startsaldoBehalten(ort.betrieb, geschickt);
       const startFehler = startsaldoFehler(ort.betrieb, geschickt);
       if (startFehler) return { verweigert: startFehler };
+      /* Startsaldo je Person (E-KONTO-2 B): nur org.edit, nur mit Kontobeginn, nicht mehr nach einem Abschluss ab dem Kontobeginn. */
+      const sal = startsaldoZusammen(ort.betrieb, geschickt, sitzung, rolle);
+      if (sal.grund) return { verweigert: sal.grund, ...(sal.code ? { code: sal.code, status: 422 } : {}) };
+      geschickt = sal.mandant;
       /* E-14: Modus der Resturlaub-Hinweise — nur org.edit, Wann/Wer vom Server. */
       geschickt = resturlaubEinstellungZusammen(ort.betrieb, geschickt, sitzung, darf(rolle, "org.edit"));
       /* Ortsangaben der Dienstarten und Einsatzorte: Wann/Wer vom Server (WP-20, M1). */

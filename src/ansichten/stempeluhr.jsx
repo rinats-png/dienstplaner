@@ -15,7 +15,7 @@ import { NUM } from "../ui/thema.js";
    ========================================================================== */
 export const AUFGABE_SYMBOL = { stempel: "uhr", zeiten: "uhr", nachweis: "warnung", nachweise: "warnung", post: "brief",
   einsatz: "warnung", antrag: "haken", boerse: "tausch", besetzung: "warnung", pruefung: "warnung",
-  freigabe: "kreis-haken", konto: "saeulen" };
+  freigabe: "kreis-haken", konto: "saeulen", kontobeginn: "saeulen" };
 export const AufgabeSymbol = ({ art }) => AUFGABE_SYMBOL[art]
   ? <Icon n={AUFGABE_SYMBOL[art]} size={18} /> : <span aria-hidden="true">·</span>;
 

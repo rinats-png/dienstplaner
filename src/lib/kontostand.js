@@ -24,6 +24,8 @@ function uebertragText(z) {
     return ` · Übertrag aus ${vj}: ${sgn(ja.anfang)} h`
       + (ja.nichtUebertragen ? ` (Saldo 31.12.${vj}: ${sgn(ja.vorjahr)} h, nicht übertragen: ${sgn(ja.nichtUebertragen)} h — ${regelText(ja.regel)})` : "");
   }
+  /* E-KONTO-2 B: Der Startsaldo aus der Zeit vor CENTRIC (nur im Jahr des Kontobeginns); er ersetzt dort den Stundenübertrag. */
+  if (ja && ja.startsaldo) return ` · mit Startsaldo ${sgn(ja.startsaldo.stunden)} h (Stand vor CENTRIC, zum ${fDatum(ja.startsaldo.ab)})`;
   if (ja && ja.startsaldoAngerechnet) return ` · Startsaldo ${sgn(ja.startsaldoAngerechnet)} h schon früher angerechnet (Wiedereintritt), nicht erneut`;
   return z.uebertrag ? ` · mit Übertrag ${sgn(z.uebertrag)} h` : "";
 }
