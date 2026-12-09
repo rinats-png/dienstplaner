@@ -1,0 +1,52 @@
+# E-DEPLOY-1a: das Tor mit echtem Docker auf einem Wegwerf-Runner erproben (Installation, kandidat, abnahme,
+# ausliefern, rueckweg; tor/ci/erprobung.sh). Keine Secrets, keine Umgebungen, nur Leserechte, nur synthetische Werte.
+# Im Runner zeigen github.com und die Anwendungsdomain auf einen lokalen Stellvertreter: Das Tor holt ein synthetisches
+# Repository von dort, die Nachprüfung erreicht nur den Container im Runner. Keine Verbindung zur Produktion.
+name: "Tor: Docker-Erprobung"
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["edeploy1a/tor-sauber", "edeploy1a/tor-pr-2"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tor-docker-erprobung-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  erprobung:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      # Das Tor verlangt 5 GiB und 20 % frei (Docker-Wurzel und Zustand).
+      - name: Platz schaffen
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          df -h /
+      # Wie auf dem Server unter /usr/bin: Der Schalter läuft mit PATH=/usr/sbin:/usr/bin:/sbin:/bin.
+      - name: restic installieren (gepinnt, Prüfsumme)
+        env:
+          RESTIC_VERSION: "0.18.1"
+          RESTIC_SHA256: "680838f19d67151adba227e1570cdd8af12c19cf1735783ed1ba928bc41f363d"
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/restic.bz2" \
+            "https://github.com/restic/restic/releases/download/v${RESTIC_VERSION}/restic_${RESTIC_VERSION}_linux_amd64.bz2"
+          echo "${RESTIC_SHA256}  $RUNNER_TEMP/restic.bz2" | sha256sum -c -
+          bunzip2 -c "$RUNNER_TEMP/restic.bz2" >"$RUNNER_TEMP/restic"
+          sudo install -m 755 "$RUNNER_TEMP/restic" /usr/bin/restic
+      - name: Erprobung
+        run: bash tor/ci/erprobung.sh
+      - name: Protokolle
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: tor-erprobung-protokolle
+          path: ${{ runner.temp }}/tor-erprobung/protokolle/
+          retention-days: 7
+          if-no-files-found: warn
