@@ -79,6 +79,11 @@ export const FREIGABEN = [
      VPS verschieden vom produktiven Pfeffer; RESEND_API_KEY ist in der Produktion nicht gesetzt (Mailweg SMTP), der
      Testwert hat 20 Zeichen (echte Schlüssel sind länger). Eng: nur dieser Commit × diese Datei × diese Regel. */
   { commit: "d140a56c2692c31b5b149f8e5637be1d24a0f282", datei: "pruefungen/registrierung-bereit.test.js", regel: "Zuweisung Geheimnis-Variable", grund: "erfundene Testwerte (Pfeffer ≠ Produktion, Resend nicht produktiv); Verlauf nicht umschreibbar" },
+  /* Commit e038fa9b (W226, 07.12.2026): Zeile 152 der Testdatei schreibt in einem Negativtest eine .env mit
+     CENTRIC_PFEFFER=GEHEIMWERT-pfeffer (erfundener Platzhalter). Geprüft 09.12.2026: Der Scan findet in genau diesem Commit
+     in dieser Datei mit dieser Regel genau EINEN Treffer (genau diese Zeile); der Wert ist per SHA-256-Vergleich ohne Ausgabe
+     verschieden vom produktiven Pfeffer. Eng: nur dieser Commit × diese Datei × diese Regel (Test pinnt Treffer = 1). */
+  { commit: "e038fa9b64ef99557413721c97894a7200c39804", datei: "pruefungen/w226-autonomes-deploy.test.js", regel: "Zuweisung Geheimnis-Variable", grund: "erfundener Platzhalter GEHEIMWERT-pfeffer eines Negativtests, ≠ produktiver Pfeffer; genau ein Treffer; Verlauf nicht umschreibbar" },
 ];
 
 /** Freigabe für einen einzelnen Treffer { commit, datei, regel } oder undefined.
