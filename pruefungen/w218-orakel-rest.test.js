@@ -128,6 +128,13 @@ const VERLOREN = {
     return () => api("korrektur-entscheiden", r.LT, { personId: "a1", datum: "2026-11-02", antragId: a.d.antrag.id, entscheidung: "genehmigt" }); },
   "zeit-bestaetigen": async (r) => () => api("zeit-bestaetigen", r.MA, { datum: "2026-11-04" }),
   "monatsabschluss": async (r) => () => api("monatsabschluss", r.LT, { aktion: "abschliessen", monat: "2026-10", trotzOffen: true }),
+  /* übrige Serverwege (N14-REST Nachtrag): Selbstauskunft entscheiden, Krankmeldung */
+  "selbstauskunft-entscheiden": async (r) => {
+    const st = await api("zeit-bestaetigen", r.MA, { datum: "2026-11-04", start: null, ende: null, grund: "" });
+    expect(st.status, JSON.stringify(st.d)).toBe(200);
+    const bs = await B.bestandLesen(laden(), r.raum), id = bs.bestand.mandanten[0].erfassung["a1|2026-11-04"].selbstauskunft.id;
+    return () => api("selbstauskunft-entscheiden", r.LT, { personId: "a1", datum: "2026-11-04", antragId: id, entscheidung: "genehmigt" }); },
+  "krankmeldung": async (r) => () => api("krankmeldung", r.MA, { aktion: "melden", von: "2026-11-05", bis: "2026-11-06" }),
 };
 
 describe("N14-REST: 409, wenn jedes Schreiben verliert", () => {
@@ -142,6 +149,12 @@ describe("N14-REST: 409, wenn jedes Schreiben verliert", () => {
       expect(await platte(r.raum)).toBe(vorher);
     }, LIMIT);
   }
+  it("Gegenprobe: ohne eingeschleusten Konflikt gehen Selbstauskunft und Krankmeldung durch (200)", async () => {
+    for (const weg of ["selbstauskunft-entscheiden", "krankmeldung"]) {
+      const r = await frisch(), a = await (await VERLOREN[weg](r))();
+      expect(a.status, `${weg}: ${JSON.stringify(a.d).slice(0, 300)}`).toBe(200);
+    }
+  }, LIMIT);
 });
 
 /* --------------------------------------------------------------- Größengrenzen */
