@@ -178,6 +178,9 @@ function erfassungFuerFaden(e) {
     der eigenen Person bzw. dem Bereich, sicht.mjs betriebsmittelEigen) und `kennung` (Schlüssel-/Kennzeichen-/Seriennummer). Kein Rechenweg
     liest sie (tiefe Proxy-Aufzeichnung mit wirksamer Geräteeinweisung: gelesen werden `id`, `name`; Abschnitt 7 der Projektionsprüfung). */
 export const BETRIEBSMITTEL_OHNE = Object.freeze(["personId", "kennung"]);
+/** `grundlage` einer Anlage (Freitext der Leitung, WP-19.10): Die Rechenkette liest nur, OB eine da ist (Quelle des Hinweises, anlagenBefunde);
+    der Text selbst geht nicht an den Faden, wie bei der Mitbestimmungsgrundlage. */
+export const ANLAGE_GRUNDLAGE_KENNUNG = "(hinterlegt)";
 /**
  * Formen der Faden-Felder mit Personen- oder Freitextanteil (Korrektur nach Review PR #687, B-3 — systemisch statt Einzelloch; drittes Leck
  * nach `nm` und `istEingefroren`). Je Feld bleibt genau, was die Rechenkette liest (tiefe Proxy-Aufzeichnung aller Faden-Einstiege auf einem
@@ -198,7 +201,8 @@ export const FADEN_FORMEN = Object.freeze({
   personen: (v) => personenFuerPlaner(v),
   abwesenheiten: abwesenheitenFuerPlaner,
   einstellungen: einstellungenFuerPlaner,
-  betriebsmittel: jeEintrag((e) => Object.fromEntries(Object.entries(e).filter(([f]) => !BETRIEBSMITTEL_OHNE.includes(f)))),
+  betriebsmittel: jeEintrag((e) => Object.fromEntries(Object.entries(e).filter(([f]) => !BETRIEBSMITTEL_OHNE.includes(f))
+    .map(([f, w]) => [f, f === "grundlage" && typeof w === "string" && w.trim() ? ANLAGE_GRUNDLAGE_KENNUNG : w]))),
   [IST_EINGEFROREN]: istEingefrorenFuerFaden,
   [ABSCHLUSS_FELD]: abschlussFuerFaden,
   erfassung: jeSchluessel(erfassungFuerFaden),
