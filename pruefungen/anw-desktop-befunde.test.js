@@ -106,6 +106,7 @@ describe("Zuschlagsexport (ANW-T03-10)", () => {
     const m = betrieb([person("p_intern1", "Mit", { personalnummer: "SEED-1" }), person("p_intern2", "Ohne")]);
     const meldungen = [];
     aktionenAusgaben({ ref: { current: { mandanten: [m], session: { mandantId: "b1" } } }, ym: "2026-01",
+      sitz: { mandant: m, person: { id: "p_leitung", rolle: "leitung" } },
       melde: (t) => meldungen.push(t), setAusgabe() {}, mUpd() {} }).exportZuschlaege("2026-01");
     const zeilen = DOWNLOADS.at(-1).inhalt.split("\n").map((z) => z.split(";"));
     expect(zeilen[1].slice(0, 3)).toEqual(["Mit", "Test", "SEED-1"]);

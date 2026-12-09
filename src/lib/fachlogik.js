@@ -855,6 +855,12 @@ export function befundeFuer(sitz, befunde) {
     Kontodaten die Sicht nicht enthält (fremder Bereich, Springer-Pool). */
 export const kontoSichtbar = (sitz, p) => sitz.person.id === p.id
   || (darf(sitz, "account.view.all") && p.sichtbereich !== "fremd" && p.sichtbereich !== "pool");
+/** Der Betrieb für Dateiausgaben mit Zeilen je Person: nur Personen, deren Kontodaten die Sicht enthält (kontoSichtbar,
+    wie die Tabelle der Abrechnungsdaten). Fällt niemand weg, derselbe Gegenstand. */
+export function betriebMitKonten(sitz, m) {
+  const personen = m.personen.filter((p) => kontoSichtbar(sitz, p));
+  return personen.length === m.personen.length ? m : { ...m, personen };
+}
 export function simulation(m) {
   return memo(m, "sim", () => {
     const len = zyklusLaenge(m);

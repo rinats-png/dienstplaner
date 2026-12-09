@@ -2,7 +2,7 @@
    Der Kontext k kommt aus AppInnen (useMemo von akt) und traegt dieselben Werte wie vorher der Abschluss. */
 import { uid } from "../../lib/format.js";
 import { RADIUS_VORGABE, EINSATZORT_RADIUS_VORGABE } from "../../../server/lib/geo.mjs";
-import { waehltEinheit, eigeneEinheitVon, uebergabeAm, besetzung, uebergabenVon, tabelleCSV, vollExport, lohnWarnung, datevCSV, datevSaetze, lohnexportStand, EXPORT_STAND, lohnausgabeDateiname, lohnausgabeText, importGegenBestand, importOrgAufloesen } from "../../lib/fachlogik.js";
+import { waehltEinheit, eigeneEinheitVon, uebergabeAm, besetzung, uebergabenVon, tabelleCSV, vollExport, lohnWarnung, datevCSV, datevSaetze, lohnexportStand, EXPORT_STAND, lohnausgabeDateiname, lohnausgabeText, importGegenBestand, importOrgAufloesen, betriebMitKonten } from "../../lib/fachlogik.js";
 import { einheitAm } from "../../../server/lib/fachpruefung.mjs";
 import { lade } from "../../lib/download.js";
 import { dateiTeil } from "../../lib/dateiname.js";
@@ -201,8 +201,9 @@ export function aktionenStammdaten(k) {
            deshalb immer in der Rückfrage vor dem Download und in der Ersatzanzeige. */
         const warnung = `${ZUSCHLAGSBASIS_HINWEIS} Dieser Hinweis steht nicht in der CSV-Datei.\n\n${roh || "Jetzt ausgeben?"}`;
         if (!window.confirm(warnung)) return;
-        const inhalt = datevCSV(sitz.mandant, ym);
-        const z = datevSaetze(sitz.mandant, ym).length;
+        const m = betriebMitKonten(sitz, sitz.mandant);
+        const inhalt = datevCSV(m, ym);
+        const z = datevSaetze(m, ym).length;
         /* Den Stand der ausgegebenen Datei merken (WP-16, Nachtrag dritter Review H-2): Bestätigt wird genau er. */
         const stand = lohnexportStand(sitz.mandant, ym);
         if (stand) EXPORT_STAND.set(`${sitz.mandant.id}|${ym}`, stand); else EXPORT_STAND.delete(`${sitz.mandant.id}|${ym}`);
