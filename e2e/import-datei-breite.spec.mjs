@@ -22,6 +22,8 @@
          der Dialog bleibt bei der Dateiwahl, der Dateiname steht in keiner Meldung, nichts übernommen.
      B6  F17 Dateinamen-Tricks (Pfadteile, HTML, RTL-Zeichen, Gerätename): gleiches Ergebnis wie mit harmlosem Namen, der Name steht
          nirgends im Dialog, kein Skript läuft.
+     B8  F15 Zeilen-/Spalten-/Zellgrenze (eins darüber abgelehnt, Grenze selbst gelesen); B9 F16 ZIP-Bomben (vier Arten) und danach geht
+         eine gültige Datei; B10 F09 XLSX-Formelzellen, F20 xlsb, F17 Name mit 5000 Zeichen/NUL; B11 F11 ähnliche Personalnummer.
      B7  F13b Excel „Unicode-Text“ (UTF-16 mit BOM, Tabulator, *.txt; E-3): LE wird gelesen und übernommen (Umlaute bis in den Bestand),
          BE zeigt dieselben Zeilen.
    Telefonbreite im selben Projekt und Betrieb (Fenster per setViewportSize 390x844; kein zweiter Betrieb, kein zweiter /api/zugaenge-Aufruf):
@@ -32,7 +34,8 @@
 import { test, expect, geheZu, schreibvorgaengeVerfolgen, axePruefen } from "./hilfen.mjs";
 import { BASIS, BETREIBER_VAR } from "./umgebung.mjs";
 import { mappe } from "../pruefungen/import-parser-hilfen.mjs";
-import { csvUtf16OhneBom, xlsm, ods, verschluesselt } from "../pruefungen/import-fixtures/erzeuge.mjs";
+import { csvUtf16OhneBom, xlsm, ods, verschluesselt, xlsb, xlsxFormelzellen, csvZeilen, csvSpalten, csvZelle,
+  bombeErklaertGross, bombeVerhaeltnis, bombeLuegenderKopf, bombeVieleEintraege } from "../pruefungen/import-fixtures/erzeuge.mjs";
 
 const MK = "DateiBr";
 const DATEINAME_GEHEIM = "personalliste-geheim-DateiBr";
@@ -369,6 +372,120 @@ test.describe.serial("Dateiimport im Browser: Breite der IMP-8-Fälle (1024x768)
     await seiteZu(page, v);
     expect(nach(await personen(), `Kühn-Utf-${MK}`).map((x) => [x.vorname, x.personalnummer])).toEqual([["Jörg", "BR-0801"]]);
     C.anzahl += 1;
+  });
+
+  /* B8–B11 (IMP-8, 2026-12-09): schließen die Browser-Breite der 20 Fälle (Dateiweg, nicht Textweg). Die Schalter stehen nur in der
+     Testinstanz (global-setup.mjs); alle Dateien entstehen zur Laufzeit aus pruefungen/import-fixtures/erzeuge.mjs, synthetisch. */
+  test("B8 F15 Zeilen-, Spalten- und Zellgrenze: eine Zeile/Spalte/Zeichen darüber wird abgelehnt, die Grenze selbst gelesen", async ({ page }) => {
+    const v = await schreibvorgaengeVerfolgen(page);
+    await ausPersonal(page);
+    const blatt = await dateiDialog(page);
+    const meldung = blatt.getByRole("alert");
+    const abgelehnt = async (fall, name, inhalt, text) => {
+      await hochladen(blatt, name, inhalt);
+      await expect(meldung, fall).toContainText(text);
+      await expect(meldung, `${fall}: Dateiname nicht in der Meldung`).not.toContainText(DATEINAME_GEHEIM);
+      await expect(blatt.getByRole("button", { name: "Vorschau erstellen" }), `${fall}: keine Prüfansicht`).toHaveCount(0);
+      await expect(blatt.getByLabel("Datei für den Personalimport"), `${fall}: bleibt bei der Dateiwahl`).toBeEnabled();
+    };
+    await abgelehnt("F15 20.001 Zeilen", `${DATEINAME_GEHEIM}.csv`, csvZeilen(20001), /zu viele Zeilen/);
+    await abgelehnt("F15 201 Spalten", `${DATEINAME_GEHEIM}.csv`, csvSpalten(201), /Spalten/);
+    await abgelehnt("F15 Zelle 32.768 Zeichen", `${DATEINAME_GEHEIM}.csv`, csvZelle(32768), /Zelle|Text|zu lang|zu groß/i);
+    /* Gegenprobe: genau an der Grenze wird gelesen (200 Spalten, Zelle 32.767), nichts wird übernommen. */
+    await hochladen(blatt, "grenze-spalten.csv", csvSpalten(200));
+    await expect(blatt.getByRole("alert"), "200 Spalten: keine Ablehnung").toHaveCount(0, { timeout: 30000 });
+    await expect(blatt.getByLabel("Spalte für Personalnummer")).toBeVisible();
+    await abbrechen(blatt);
+    const blatt2 = await dateiDialog(page);
+    await hochladen(blatt2, "grenze-zelle.csv", csvZelle(32767));
+    await expect(blatt2.getByRole("alert"), "Zelle 32.767: keine Ablehnung").toHaveCount(0, { timeout: 30000 });
+    await expect(blatt2.getByLabel("Spalte für Personalnummer")).toBeVisible();
+    await abbrechen(blatt2);
+    await seiteZu(page, v);
+    expect((await personen()).length, "nichts übernommen").toBe(C.anzahl);
+  });
+
+  test("B9 F16 ZIP-Bomben: abgelehnt mit fester Meldung, Server antwortet danach, gültige Datei geht", async ({ page }) => {
+    const E = C.einheit.name;
+    const v = await schreibvorgaengeVerfolgen(page);
+    await ausPersonal(page);
+    const blatt = await dateiDialog(page);
+    const meldung = blatt.getByRole("alert");
+    const faelle = [
+      ["F16 erklärt über 100 MB", bombeErklaertGross(), /entpackt größer|nicht verarbeitet/],
+      ["F16 hohes Verhältnis", bombeVerhaeltnis(), /stark komprimiert|nicht verarbeitet/],
+      ["F16 lügender Kopf", bombeLuegenderKopf(), /nicht überein|nicht verarbeitet|abgelehnt/],
+      ["F16 zu viele Einträge", bombeVieleEintraege(), /Bestandteile|nicht verarbeitet/],
+    ];
+    for (const [fall, inhalt, text] of faelle) {
+      const t0 = Date.now();                                          // zeit-ok: nur Laufzeitmessung („schnell“)
+      await hochladen(blatt, `${DATEINAME_GEHEIM}.xlsx`, inhalt);
+      await expect(meldung, fall).toContainText(text, { timeout: 30000 });
+      expect(Date.now() - t0, `${fall}: schnell abgelehnt`).toBeLessThan(25000);   // zeit-ok
+      await expect(meldung, `${fall}: Dateiname nicht in der Meldung`).not.toContainText(DATEINAME_GEHEIM);
+      await expect(blatt.getByRole("button", { name: "Vorschau erstellen" }), `${fall}: keine Prüfansicht`).toHaveCount(0);
+    }
+    /* Der Server antwortet danach weiter: eine gültige Datei im selben Dialog. */
+    await hochladen(blatt, "danach.csv", csv(["Personalnummer;Nachname;Vorname;Einheit", `BR-0901;Danach-${MK};Dora;${E}`]));
+    await expect(zeile(blatt, `Danach-${MK}, Dora`)).toBeVisible();
+    await abbrechen(blatt);
+    await seiteZu(page, v);
+    expect((await personen()).length, "nichts übernommen").toBe(C.anzahl);
+  });
+
+  test("B10 Restvarianten: F09 XLSX-Formelzellen, F20 xlsb, F17 Name mit 5000 Zeichen und NUL-Zeichen", async ({ page }) => {
+    const dialoge = [];
+    page.on("dialog", (d) => { dialoge.push(d.type()); d.dismiss().catch(() => {}); });
+    const v = await schreibvorgaengeVerfolgen(page);
+    await ausPersonal(page);
+    /* F09: Textzellen mit = + - @ bleiben Text; die Formelzelle liefert nur den gespeicherten Wert (kein HYPERLINK, kein Aufruf). */
+    let blatt = await dateiDialog(page);
+    await hochladen(blatt, "formeln.xlsx", xlsxFormelzellen());
+    await expect(blatt.getByRole("alert")).toHaveCount(0);
+    await expect(zeile(blatt, "=1+1, Fiktiv")).toBeVisible();
+    await expect(zeile(blatt, "-Testperson 92, Fiktiv")).toBeVisible();
+    await expect(blatt.locator("a[href]"), "keine Verknüpfung aus der Formelzelle").toHaveCount(0);
+    await expect(blatt).not.toContainText("example.invalid");
+    await abbrechen(blatt);
+    /* F20 xlsb */
+    blatt = await dateiDialog(page);
+    await hochladen(blatt, `${DATEINAME_GEHEIM}.xlsb`, xlsb());
+    await expect(blatt.getByRole("alert")).toContainText(/bitte als XLSX oder CSV speichern|nicht unterstützt/);
+    await expect(blatt.getByRole("alert")).not.toContainText(DATEINAME_GEHEIM);
+    await expect(blatt.getByRole("button", { name: "Vorschau erstellen" })).toHaveCount(0);
+    await abbrechen(blatt);
+    /* F17: sehr langer Name und NUL-Zeichen im Namen: gleiches Ergebnis wie mit harmlosem Namen. */
+    const E = C.einheit.name;
+    const inhalt = csv(["Personalnummer;Nachname;Vorname;Einheit", `BR-0911;Lang-${MK};Lea;${E}`]);
+    for (const name of [`${"a".repeat(5000)}-trick${MK}.csv`, `nul\u0000trick${MK}.csv`, "CON.csv"]) {
+      blatt = await dateiDialog(page);
+      await hochladen(blatt, name, inhalt);
+      await expect(zeile(blatt, `Lang-${MK}, Lea`), name.slice(0, 12)).toBeVisible();
+      await expect(blatt.getByLabel("Wahl für Datensatz 1")).toHaveValue("neu");
+      await expect(blatt, "Name nicht im Dialog").not.toContainText(`trick${MK}`);
+      await abbrechen(blatt);
+    }
+    await seiteZu(page, v);
+    expect(dialoge, "kein Skript-Dialog").toEqual([]);
+    expect((await personen()).length, "abgebrochen = nichts übernommen").toBe(C.anzahl);
+  });
+
+  test("B11 F11 ähnliche Personalnummer gegen den Bestand: klären, nie „neu“; Bestand bleibt unverändert", async ({ page }) => {
+    const E = C.einheit.name;
+    const vorhanden = nach(await personen(), `Müller-${MK}`);
+    expect(vorhanden.map((x) => x.personalnummer), "Voraussetzung aus B1").toEqual(["BR-0221"]);
+    const v = await schreibvorgaengeVerfolgen(page);
+    await ausPersonal(page);
+    const blatt = await dateiDialog(page);
+    await hochladen(blatt, "aehnlich.csv", csv(["Personalnummer;Nachname;Vorname;Einheit", `br0221;Aehnlich-${MK};Alma;${E}`]));
+    await expect(zeile(blatt, `Aehnlich-${MK}, Alma`)).toBeVisible();
+    await expect(blatt.getByLabel("Wahl für Datensatz 1"), "ähnliche Nummer: nie „neu“").toHaveValue("klaeren");
+    await expect(blatt.getByLabel("Wahl für Datensatz 1").locator("option[value='neu']"), "„neu“ nicht wählbar").toHaveCount(0);
+    await abbrechen(blatt);
+    await seiteZu(page, v);
+    const p = await personen();
+    expect(p.length, "nichts übernommen").toBe(C.anzahl);
+    expect(nach(p, `Müller-${MK}`).map((x) => [x.vorname, x.personalnummer]), "Bestand unverändert").toEqual([["Jörg", "BR-0221"]]);
   });
 
   test("T1 Durchstich am Telefon: Prüfen, Vorschau, Übernahme; kein waagrechtes Scrollen; axe (Fenster 390x844 im selben Betrieb)", async ({ page }, testInfo) => {
