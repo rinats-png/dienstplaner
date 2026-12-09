@@ -149,4 +149,6 @@ Neue Basis nur bewusst: `W228_BASIS=1 npx vitest run pruefungen/w218-orakel-schr
 - **Größengrenzen:** Voll-PUT über 6 MiB (Angabe und tatsächliche Länge), Teilweg (Zellenzahl, Zellwert, Kernfeld, Rumpf): 413, nichts geschrieben.
 - **Abbrüche:** abgerissener Rumpf auf neun Schreibwegen schreibt nichts; Plattenausfall vor dem Journal lässt den alten Stand; zwischen zwei Monaten sehen Leser den neuen Stand ganz, der nächste Schreiber schließt das Journal ab.
 - **Rollen:** Betreiber, Kundenrolle, Sicherungsschlüssel mit festen Statuswerten.
-- **Weiter offen:** Zugangsart „Konto“ als eigener Fall; 409-Wege der übrigen Serverwege (Module u. a.); Abschnitt 4 Nr. 3 und 6.
+- **Nachtrag 09.12. (N14-REST, Zweig `n14/rest-0912`):** 409 nach verlorenem Schreiben auch für `selbstauskunft-entscheiden` und `krankmeldung` (Platte unverändert; Gegenprobe ohne Konflikt 200);
+  Zugangsart „Konto“ für Leitung und Beschäftigte als eigener Fall, mit gleichen Statuswerten wie die Sitzung ohne Konto. Kein Produktcode geändert, kein Befund.
+- **Weiter offen:** 409-Wege der Module (Wachbuch, Lohnarten, Zuschlagsbasis/-regeln, Modulberichtigung, Lohnfreigabe-Wege, Klärungsweg-Revision nach Lohnexport); Zugangsart „Zugangscode“; Abschnitt 4 Nr. 3 und 6.

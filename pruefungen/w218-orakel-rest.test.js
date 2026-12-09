@@ -268,3 +268,39 @@ describe("N14-REST: weitere Rollen", () => {
     }, LIMIT);
   }
 });
+
+/* Zugangsart „Konto“ (Sitzung mit Kontokennung) als eigener Fall: Leitung und Beschäftigte, je Weg ein frischer Raum. */
+describe("N14-REST: Zugangsart Konto", () => {
+  const konto = async (r, rolle, person, extra = {}) => {
+    const zugang = `n14k${rolle}${r.raum}`.replace(/[^a-z0-9]/g, "").padEnd(32, "0").slice(0, 32);
+    await (await import("../server/lib/konten.mjs")).kontoSchreiben(laden(), zugang, { name: "Zugang", bestand: r.raum, rolle, person, betrieb: 0,
+      mandantId: "m1", demo: false, gruppe: null, hinweis: null, angelegt: new Date().toISOString() });
+    return r.als(person, rolle, { konto: zugang, ...extra });
+  };
+  const WEGE = ["lesen", "voll-put", "teilweg", "stempeln"];
+  const lauf = async (rolle, person, ohneKonto = false) => {
+    const status = {};
+    for (const weg of WEGE) {
+      const r = await frisch(), token = ohneKonto ? await r.als(person, rolle) : await konto(r, rolle, person), vorher = await platte(r.raum);
+      const x = await vollRumpf(r.LT), g = await hole(r.LT);
+      const a = await { lesen: () => api("bestand", token, null, "GET"), "voll-put": () => api("bestand", token, x, "PUT"),
+        teilweg: () => api("bestand/teile", token, teile(g, { zellen: [zelle("a1|2026-11-05", "F", "N")] })),
+        stempeln: () => api("stempeln", token, stempel1()) }[weg]();
+      status[weg] = a.status;
+      if (weg === "lesen" || a.status >= 400) expect(await platte(r.raum), `${weg} (${a.status})`).toBe(vorher);
+    }
+    return status;
+  };
+  /* Die Rechte hängen an der Rolle, nicht an der Zugangsart: Konto und Sitzung ohne Konto verhalten sich gleich. */
+  it("Konto, Leitung", async () => {
+    const s = await lauf("leitung", "l1");
+    expect(s).toEqual({ lesen: 200, "voll-put": 200, teilweg: 200, stempeln: 200 });
+    expect(await lauf("leitung", "l1", true)).toEqual(s);
+  }, LIMIT);
+  it("Konto, Beschäftigte", async () => {
+    const s = await lauf("mitarbeiter", "a1");
+    expect(s).toEqual({ lesen: 200, "voll-put": 403, teilweg: 200, stempeln: 200 });
+    expect(await lauf("mitarbeiter", "a1", true)).toEqual(s);
+  }, LIMIT);
+});
+
