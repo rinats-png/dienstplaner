@@ -114,7 +114,7 @@ describe("W1-Rest: Ist-Zeiten zur Prüfung in Lohnausgabe, Konto und Export", ()
     const csv = app.slice(app.indexOf("exportDATEV: (ym) => {"), app.indexOf("exportLohnBlatt: (ym) => {"));
     expect(csv.indexOf("exportWarnung(sitz.mandant, ym)")).toBeGreaterThan(-1);
     expect(csv.indexOf("window.confirm")).toBeGreaterThan(-1);
-    expect(csv.indexOf("window.confirm")).toBeLessThan(csv.indexOf("datevCSV(sitz.mandant, ym)"));
+    expect(csv.indexOf("window.confirm")).toBeLessThan(csv.indexOf("datevCSV(m, ym)"));
     const abr = app.slice(app.indexOf("function Abrechnungsdaten("), app.indexOf("function Lohnausgabe("));
     expect(abr).toMatch(/pruefHinweis\(m, ym\)/);
     expect(abr).toMatch(/onClick=\{\(\) => setReiter\("stempel"\)\}>Zur Prüfliste/);

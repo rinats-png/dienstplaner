@@ -3,7 +3,7 @@
 import { faelligePersonen, faelligeText } from "../../../server/lib/austritt.mjs";
 import { anonymisiere as anonymPerson, vorschau as loeschVorschau, berichtstext as loeschBericht, raeumen as loeschlaufAusfuehren } from "../../aufbewahrung.js";
 import { heute, fKurz } from "../../lib/datum.js";
-import { datenauskunft, lohnWarnung, zuschlagWert, aktiveImZeitraum, personTag, abwArt } from "../../lib/fachlogik.js";
+import { datenauskunft, lohnWarnung, zuschlagWert, aktiveImZeitraum, personTag, abwArt, kontoSichtbar } from "../../lib/fachlogik.js";
 import { lade } from "../../lib/download.js";
 import { dateiTeil } from "../../lib/dateiname.js";
 import { kalenderDatei } from "../../lib/kalenderdatei.js";
@@ -160,7 +160,7 @@ export function aktionenAusgaben(k) {
         /* ANW-T03-10: Die Spalte trägt die Personalnummer des Betriebs, nie die interne Kennung; ohne Nummer bleibt sie
            leer (die Rückmeldung nennt die Anzahl). */
         let ohneNummer = 0;
-        for (const p of m.personen.filter((x) => imDienst(x, `${ym2}-28`))) {
+        for (const p of m.personen.filter((x) => imDienst(x, `${ym2}-28`) && kontoSichtbar(k.sitz, x))) {
           if (!p.personalnummer) ohneNummer += 1;
           const w = zuschlagWert(m, p, ym2);
           z.push([csvText(p.nachname), csvText(p.vorname), csvText(p.personalnummer || ""), n1(w.std.gesamt), n1(w.std.nacht), n1(w.std.sonntag),

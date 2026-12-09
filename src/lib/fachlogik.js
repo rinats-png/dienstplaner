@@ -855,6 +855,19 @@ export function befundeFuer(sitz, befunde) {
     Kontodaten die Sicht nicht enthält (fremder Bereich, Springer-Pool). */
 export const kontoSichtbar = (sitz, p) => sitz.person.id === p.id
   || (darf(sitz, "account.view.all") && p.sichtbereich !== "fremd" && p.sichtbereich !== "pool");
+/** Der Betrieb für Ausgaben mit Zeilen oder Summen je Person: nur Personen, deren Kontodaten die Sicht enthält
+    (kontoSichtbar, wie die Tabelle der Abrechnungsdaten), ohne die Ist-Einträge der übrigen (Schlüssel „Person|…“;
+    ein abgeschlossener Monat rechnet aus istEingefroren). Fällt niemand weg, derselbe Gegenstand. */
+export function betriebMitKonten(sitz, m) {
+  const personen = m.personen.filter((p) => kontoSichtbar(sitz, p));
+  if (personen.length === m.personen.length) return m;
+  const weg = new Set(m.personen.filter((p) => !kontoSichtbar(sitz, p)).map((p) => String(p.id)));
+  const aus = { ...m, personen };
+  for (const feld of ["erfassung", "einstempeln", "istEingefroren"]) {
+    if (m[feld]) aus[feld] = Object.fromEntries(Object.entries(m[feld]).filter(([k]) => !weg.has(k.split("|")[0])));
+  }
+  return aus;
+}
 export function simulation(m) {
   return memo(m, "sim", () => {
     const len = zyklusLaenge(m);
