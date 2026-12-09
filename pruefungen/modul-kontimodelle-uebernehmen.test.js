@@ -17,7 +17,7 @@ import { BRANCHENMODULE, modulVon } from "../server/lib/branchenmodule.mjs";
 import { kontiSchichtfolge } from "../server/lib/modul-kontimodelle.mjs";
 import { anzuwendendesModell, MODELLE_FELD } from "../server/lib/schichtzuordnung.mjs";
 import { branchenbestand, schreibeAls, vorlaeufigListe, schalterAn } from "./hilfen/branchenbetrieb.mjs";
-import { KontiErgaenzung, kontiAlsSchichtmodell, gruppenVersatz, kontiName, darfKontiUebernehmen }
+import { KontiErgaenzung, kontiAlsSchichtmodell, gruppenVersatz, kontiName, darfKontiUebernehmen, vorlaeufigeVorgaben }
   from "../src/module/kontimodelle-uebernehmen.js";
 import { MODUL_OBERFLAECHEN } from "../src/module/index.js";
 
@@ -136,5 +136,21 @@ describe("C  Oberfläche", () => {
     expect(renderToStaticMarkup(e.ansicht(k()))).toMatch(/Kontischichtmodell/);
     expect(modulVon("kontimodelle", BRANCHENMODULE).status).toBe("vorlaeufig");
     expect(modulVon("kontimodelle", BRANCHENMODULE).abnahme).toMatchObject({ datum: "2026-12-02" });
+  });
+});
+
+describe("D  K2 c: vorläufige Vorgaben sind gekennzeichnet", () => {
+  const mitParameter = (parameter) => ({ einstellungen: { branchenmodule: { kontimodelle: { an: true, parameter } } } });
+  const zeige = (m) => renderToStaticMarkup(h(KontiErgaenzung, { k: { m, darf: () => false }, dienstarten: {}, pflegeAn: false, liste: LISTE }));
+  it("ohne eigene Werte beide, mit einem eigenen nur der andere, mit beiden kein Vorbehalt", () => {
+    expect(zeige(betrieb().mandanten[0])).toMatch(/Vorläufige Vorgabe[^<]*40 Stunden je Woche und 8 Stunden je Freischicht/);
+    const einer = zeige(mitParameter({ sollWochenstunden: 38.5 }));
+    expect(einer).toMatch(/Vorläufige Vorgabe[^<]*: 8 Stunden je Freischicht/);
+    expect(einer).not.toMatch(/Stunden je Woche/);
+    expect(zeige(mitParameter({ sollWochenstunden: 40, stundenJeFreischicht: 8 }))).not.toMatch(/Vorläufige Vorgabe/);
+  });
+  it("ein ungültiger gespeicherter Wert gilt als nicht eingetragen", () => {
+    expect(vorlaeufigeVorgaben(mitParameter({ sollWochenstunden: 99, stundenJeFreischicht: 8 }), { sollWochenstunden: 40, stundenJeFreischicht: 8 }))
+      .toMatch(/40 Stunden je Woche/);
   });
 });
