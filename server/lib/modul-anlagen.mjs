@@ -14,6 +14,9 @@
 
    Felder an einem Betriebsmittel der Art „anlage":
      mindestBesetzung  { [dienstartId]: ganze Zahl 0..99 }
+     grundlage         optional, Freitext 3 bis 200 Zeichen (nach Trimmen): Dokumentreferenz oder Datum der betrieblichen Vorgabe
+                       (z. B. Gefährdungsbeurteilung); der Hinweis nennt sie, ohne sie steht dort „Grundlage nicht
+                       hinterlegt" (A3 a, Abnahme WP-19.10). Keine Rechtsbehauptung, nur ein Verweis des Betriebs.
      laufzeit          { wochentage: boolean[7] (Mo..So), ausnahmen?: [{ datum, laeuft }] }
    Fehlt die Laufzeit, ist der Betrieb der Anlage „nicht bewertbar": Ihr
    Bedarf zählt mit, der Befund sagt es (nie still „erfüllt").
@@ -29,7 +32,7 @@ import { modulAktiv, BRANCHENMODULE } from "./branchenmodule.mjs";
 import { REGELN_BRANCHEN, alsEinteilungsBefund } from "./branchenkatalog.mjs";
 
 export const ANLAGE_ART = "anlage";
-export const ANLAGEN_GRENZEN = Object.freeze({ besetzungMax: 99, ausnahmenMax: 366, dienstartenMax: 50 });
+export const ANLAGEN_GRENZEN = Object.freeze({ besetzungMax: 99, ausnahmenMax: 366, dienstartenMax: 50, grundlageMax: 200, grundlageMin: 3 });
 const REGEL_ID = "ANLAGEN-BESETZUNG-01";
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
@@ -54,6 +57,11 @@ export function pruefeAnlage(bm) {
     for (const [, n] of e)
       if (!Number.isInteger(n) || n < 0 || n > ANLAGEN_GRENZEN.besetzungMax)
         return `Anlage ${name}: Mindestbesetzung ist eine ganze Zahl von 0 bis ${ANLAGEN_GRENZEN.besetzungMax}.`;
+  }
+  if (bm.grundlage !== undefined && bm.grundlage !== null) {
+    const g = typeof bm.grundlage === "string" ? bm.grundlage.trim() : null;
+    if (g === null || g.length > ANLAGEN_GRENZEN.grundlageMax || (g.length > 0 && g.length < ANLAGEN_GRENZEN.grundlageMin))
+      return `Anlage ${name}: Grundlage der Mindestbesetzung ist ein Text von ${ANLAGEN_GRENZEN.grundlageMin} bis ${ANLAGEN_GRENZEN.grundlageMax} Zeichen (oder leer).`;
   }
   if (bm.laufzeit !== undefined && bm.laufzeit !== null) {
     const l = bm.laufzeit;
@@ -103,7 +111,8 @@ export function anlagenBedarf(m, datum, dienstId) {
     if (soll <= 0) continue;
     const l = anlageLaeuft(a, datum);
     if (l.laeuft === false) continue;
-    anlagen.push({ id: a.id, name: a.name, soll, laeuft: l.laeuft, offen: l.offen });
+    anlagen.push({ id: a.id, name: a.name, soll, laeuft: l.laeuft, offen: l.offen,
+      grundlage: typeof a.grundlage === "string" ? a.grundlage.trim() : "" });
     summe += soll;
     offen = offen || l.offen;
   }
@@ -119,6 +128,17 @@ export function anlagenRegel(bedarf) {
   const basis = REGELN_BRANCHEN.find((r) => r.id === REGEL_ID);
   if (!basis) throw new Error(`${REGEL_ID} fehlt im Branchenkatalog.`);
   return { ...basis, parameter: { anforderungen: [{ art: "anzahl", min: bedarf }] } };
+}
+
+/**
+ * Quelle des Hinweises (A3 a): die Grundlagen der beteiligten Anlagen, oder — fehlt bei einer die Angabe — „Grundlage nicht
+ * hinterlegt“. Kein Rechtsbezug; die Vorgabe bleibt eine Vorgabe des Betriebs.
+ * @param {{ name: any, grundlage: string }[]} anlagen
+ */
+function quelleMitGrundlage(anlagen) {
+  if (anlagen.some((a) => !a.grundlage)) return "Vorgabe des Betriebs, Grundlage nicht hinterlegt (vorläufig)";
+  const g = [...new Set(anlagen.map((a) => a.grundlage))].join("; ");
+  return `Vorgabe des Betriebs, Grundlage: ${g}`.slice(0, 240) + " (vorläufig)";
 }
 
 /**
@@ -142,9 +162,11 @@ export function anlagenBefunde(m, datum, dienstId, personen, { auswerten, module
   if (status === "erfuellt" && bedarf.offen) {
     const namen = bedarf.anlagen.filter((a) => a.offen).map((a) => a.name).join(", ");
     const b = alsEinteilungsBefund(r, { zustand: "offen", text: `Laufzeit unbekannt (${namen}) — Anlagenbesetzung nicht bewertbar` });
+    if (b) b.quelle = quelleMitGrundlage(bedarf.anlagen);
     return b ? [b] : [];
   }
   const b = alsEinteilungsBefund(r, erg);
+  if (b) b.quelle = quelleMitGrundlage(bedarf.anlagen);
   return b ? [b] : [];
 }
 

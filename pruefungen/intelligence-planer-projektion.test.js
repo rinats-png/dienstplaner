@@ -441,7 +441,7 @@ describe("6. Generischer Nie-Wächter: maximal befüllter Betrieb, ganzer Faden 
        Pakete gebucht und alle Branchenmodule eingeschaltet mit Mitbestimmungsgrundlage (Freitext). */
     m.qualifikationen.push({ id: "q-x", name: "Nachweis X", kurz: "NX", ebene: "betrieb", bezug: "person", gueltigMonate: 12, nachweisPflicht: true });
     m.kompetenzen = [{ id: "k-x", name: "Einweisung X", art: "geraet", betriebsmittelId: "bm-1", pflichtFuer: [D[0]], grundlage: "§ 4", freigabeStelle: "x" }];
-    m.betriebsmittel = [{ id: "bm-1", art: "anlage", name: "Anlage 1", kennung: "KENNUNGX-1", personId: P[0], mindestBesetzung: { [D[0]]: 1 },
+    m.betriebsmittel = [{ id: "bm-1", art: "anlage", name: "Anlage 1", kennung: "KENNUNGX-1", grundlage: "GRUNDX-ANLAGE-1", personId: P[0], mindestBesetzung: { [D[0]]: 1 },
       laufzeit: { wochentage: [true, true, true, true, true, true, true], ausnahmen: [] } },
     { id: "bm-2", art: "schluessel", name: "Schlüssel 2", kennung: "KENNUNGX-2", personId: P[1] }];
     m.pakete = ["pflege", "sicherheit", "klinik", "industrie"];
@@ -808,6 +808,9 @@ describe("6. Generischer Nie-Wächter: maximal befüllter Betrieb, ganzer Faden 
       expect(b.betriebsmittel.every((x) => BETRIEBSMITTEL_OHNE.every((f) => !(f in x)))).toBe(true);
       expect(b.betriebsmittel.map((x) => x.name)).toEqual(m.betriebsmittel.map((x) => x.name));
       expect(m.betriebsmittel[0].kennung).toBe("KENNUNGX-1");
+      expect(m.betriebsmittel[0].grundlage).toBe("GRUNDX-ANLAGE-1");
+      expect(b.betriebsmittel[0].grundlage, "WP-19.10: nur die Kennung, nicht der Freitext der Anlagen-Grundlage").toBe("(hinterlegt)");
+      expect(b.betriebsmittel[1]).not.toHaveProperty("grundlage");
       expect(Object.values(m.einstellungen.branchenmodule)[0].mitbestimmung.grundlage).toMatch(/^GRUNDX-BV-/);
       expect([...BETRIEBSMITTEL_OHNE]).toEqual(["personId", "kennung"]);
     });

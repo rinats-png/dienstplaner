@@ -159,7 +159,7 @@ describe("2. Inhalt: nur Kennung, Monat, Zahl, Zeitraum, Frist, Sperre", { timeo
     const vorher = await abdruck(r.name);
     const x = await rueckListe(r);
     expect(x, JSON.stringify(x)).toMatchObject({ status: 200, ok: true, ym: YM });
-    expect(x.eintraege).toEqual([{ uebernahme: u.uebernahme, ym: YM, anzahl: 2, von: "2026-12-10", bis: "2026-12-11", rueckgaengigBis: u.rueckgaengigBis, gesperrt: null }]);
+    expect(x.eintraege).toEqual([{ uebernahme: u.uebernahme, ym: YM, anzahl: 2, von: "2026-12-10", bis: "2026-12-11", rueckgaengigBis: u.rueckgaengigBis, gesperrt: null, ziel: "plan" }]);
     expect(u.uebernahme).toMatch(/^pu-[0-9a-f]{32}$/);
     const roh = JSON.stringify(x);
     expect(NAMEN.test(roh)).toBe(false);

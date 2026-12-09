@@ -647,8 +647,11 @@ describe("Jeder produktive Zugriffspfad prüft mit", () => {
     /* hilfe.mjs (WP-I23): Hilfe-Assistent; liest die Sitzung über arbeitssitzungLesen vor dem Rumpf (Sonde: hilfe-assistent-i23.test.js, S1). */
     /* vertretung.mjs (E7-W, dunkel hinter CENTRIC_KONTOWIEDERHERSTELLUNG): Benennen, Rückrufweg bestätigen und Gegenzeichnen
        lesen die Sitzung der Leitung über arbeitssitzungLesen; kein alter Weg (geprüft 04.12.). */
+    /* planaenderungen.mjs (WP-I24, dunkel hinter der Konstante AENDERUNGEN_AN): Beschäftigten- und Planungssicht der Änderungsübersicht;
+       liest die Sitzung über arbeitssitzungLesen vor dem Rumpf, kein alter Weg (kein sitzungLesen, kein t:-Schlüssel; Sonde:
+       intelligence-aenderungen-http.test.js, H3). */
     expect(leser.sort()).toEqual(["daten.mjs", "einladung.mjs", "hilfe.mjs", "import.mjs", "kalender.mjs", "lage.mjs",
-      "vertretung.mjs", "zustellung.mjs"]);
+      "planaenderungen.mjs", "vertretung.mjs", "zustellung.mjs"]);
     expect(roh, "Dateien, die eine Sitzung auf dem alten Weg lesen").toEqual([]);
     /* Und die Primitive gibt es genau einmal. */
     const modul = await readFile(new URL("../server/lib/arbeitssitzung.mjs",

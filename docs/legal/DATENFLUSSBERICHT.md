@@ -52,3 +52,51 @@ Browser/PWA ──TLS──> Caddy (VPS, Anbieter betreibt) ──Docker-Netz "p
 2. Roh-IP kann nur außerhalb der Anwendung entstehen (Caddy-Log, Provider, Host); dort fehlt der Nachweis.
 3. Das IP-Kürzel der Anwendung ist pseudonym, nicht anonym, und mit geringem Aufwand rückführbar.
 4. Löschzusagen hängen an `CENTRIC_DATENSCHUTZLAUF=an` (Fristen, Spur, Sicherungsplan) bzw. an der restic-Retention — beides im Repo nicht als aktiv belegt.
+
+## 4. Abgleich 09.12.2026 (RECHT-1, lesend)
+
+**ENTWURF, KI-gestützt.** Quelle: Quelltext auf `acc45/steuerung-archiv` (Stand 09.12.2026), Betriebsdokumentation und Berichte im Repository, Betreiberangaben vom 09.12.2026 (Inhalt der IONOS-Vertragsunterlagen nur lokal beim Betreiber). Kein Zugriff auf Produktion, VPS oder Anbieterkonten. Drei Stufen werden getrennt: **konfigurierbar** (Code und Schalter vorhanden), **eingesetzt** (in der Produktion eingeschaltet, laut Unterlagen), **Übermittlung nachgewiesen** (ein tatsächlicher Datenfluss ist dokumentiert). Abschnitt 2 oben ist der Stand vom 07.11.2026; wo er abweicht, gilt dieser Abschnitt.
+
+### 4.1 Externe Empfänger
+
+| Empfänger | Konfigurierbar (Beleg) | Eingesetzt (Beleg) | Übermittlung nachgewiesen | Folge für die Texte |
+|---|---|---|---|---|
+| **Resend (USA), Mailversand** | ja: `server/lib/post.mjs` (`api.resend.com`, nur mit `RESEND_API_KEY`, sonst Trockenlauf); Vorgabe aus (`.env.example`, Betriebshandbuch „aus“) | **nein.** Der SMTP-Weg (`server/lib/post-smtp.mjs`) startet nur ohne `RESEND_API_KEY` (sonst Konfigurationsfehler); laut `docs/CENTRIC-STAND.md` (Schalter live, 04.12.) und Bericht `docs/berichte/2026-12-04/0700-FORTSCHRITT.md` ist der SMTP-Weg in der Produktion konfiguriert und funktionsfähig. Kein Beleg für einen gesetzten Resend-Schlüssel; die Alarmierung über Resend (Priorität 4 der Entscheidung vom 07.12.) ist nicht implementiert (`server/lib/gesund.mjs` kennt nur einen Webhook) | nein | Resend nur als „nicht eingesetzt, nur konfigurierbar, Vorgabe aus“ führen (AVV Anlage 2, VVT B4, Datenschutz § 10) |
+| IONOS-Postfach per SMTP (1&1 Mail & Media laut Anhang 2) | ja: `CENTRIC_MAIL_WEG=smtp`, `CENTRIC_SMTP_*` (`docs/MAIL-SMTP-IONOS.md`) | ja (Stand 03./04.12.2026; aktueller Schalterstand nach REL-APP-2 nicht erneut erhoben) | im isolierten Probecontainer mit gleicher Konfiguration (03.12., Empfänger nur das eigene Postfach, `docs/berichte/2026-12-03/1017-FORTSCHRITT.md`); Anmeldeprobe aus dem Produktionscontainer (04.12., nur Anmeldung, keine Zustellung). Ein Versand aus der laufenden Produktion an Dritte ist nicht dokumentiert | als eingesetzter Mailweg führen; Vertragsabdeckung des E-Mail-Produkts nach Anhang 1 offen |
+| Kontaktpostfach (IONOS) | – | ja; nach Betreiberangabe keine Weiterleitung an andere Anbieter | – | Datenschutz § 10, VVT A3 |
+| Kontaktformular über den Server (`server/funktionen/kontakt.mjs`) | ja: `CENTRIC_KONTAKTFORMULAR` (Vorgabe aus), Versand über denselben Mailweg | nicht belegt; die Website beschreibt das `mailto`-Formular | nein | unverändert Entwurf (`KONTAKTFORMULAR-DATENSCHUTZ-ENTWURF.md`) |
+| Web-Push (Browserhersteller) | ja: `server/lib/webpush.mjs`, `pushziel.mjs` | Schlüssel gesetzt (`docs/CENTRIC-STAND.md`, 04.12.) | nein (Betreiberliste: konfiguriert, ohne Anmeldungen) | „bei Aktivierung“, Drittlandbewertung offen |
+| Alarm-Webhook | ja: `CENTRIC_ALARM_WEBHOOK` (Vorgabe aus) | nicht belegt | nein | VVT A7, AVV Anlage 2 offen |
+| Ping-Dienst der Sicherungsskripte | ja: `ALARM_PING_URL`, `PROBE_PING_URL` (`deploy/sicherung/gemeinsam.sh`) | nicht belegt | nein | offen |
+| Redis-REST (Bremse) | ja: `REDIS_REST_URL` (Vorgabe aus) | nicht belegt | nein | nicht nennen |
+| Schriften, Karten, Analyse | nein: keine Fremd-URLs in `index.html`, `src/`, `public/`, `website/build.py` gefunden | – | – | „keine Drittdienste“ bleibt richtig |
+| Modell-Gateway / KI | Namen im Code, nicht verdrahtet; `CENTRIC_HILFE_ASSISTENT=suche` (ohne Antwortdienst) | nein | nein | „keine Live-KI“ bleibt richtig |
+| restic außer Haus | ja (`deploy/sicherung/`) | ja, täglich (`docs/acc45/SICHERUNG-IST-2026-12-03.md`); Ziel laut `RECHTSPRUEFUNG-BUENDEL.md` IONOS Object Storage | ja (Snapshots, monatliche Probe) | Region und Vertragsabdeckung offen |
+| IONOS Cloud Backup (Acronis) | Agent auf dem VPS (Ist-Erhebung 03.12.) | ja, nach Betreiberangabe regelmäßig erfolgreich | ja (laut Betreiber) | Speicherregion **nicht bestätigt**; keine Zusage vollständiger Wiederherstellbarkeit |
+| Claude Code (Anthropic), Entwicklung | – | Entwicklungswerkzeug, kein Dienst der Anwendung | Repository-Inhalte (öffentlich) und synthetische Daten; zusätzlich belegt: lesende Wartungszugriffe aus Entwicklungssitzungen auf den Produktionsserver (u. a. `docs/acc45/SICHERUNG-IST-2026-12-03.md`, Vorprüfungen auf Datenkopien in `docs/CENTRIC-STAND.md`) | getrennt von produktiven Auftragsverarbeitern führen; vor Echtdaten regeln (TOM T-24) |
+
+**Ergebnis Resend:** konfigurierbar, nicht eingesetzt, keine Übermittlung nachgewiesen. Der frühere Satz „Resend ist der einzige im Quelltext implementierte Versandweg“ ist seit dem SMTP-Weg falsch und wurde ersetzt; der Testabgleich (`pruefungen/rechtstexte.test.js`, T-03) prüft jetzt beide Wege und den gegenseitigen Ausschluss.
+
+### 4.2 Widersprüche zwischen Texten und Betreiberangaben
+
+1. **Firma und Gründungsstand:** Website (Impressum, Datenschutz, Fußzeile, Kontaktseite) nennt „Centric UG (haftungsbeschränkt)“ ohne „in Gründung“; Betreiber: UG in Gründung, nicht eingetragen. Schreibweise „Centric“ (Website) vs. „CENTRIC“ (Betreiber) offen.
+2. **AVV mit IONOS:** Website-Datenschutz (Abschnitt 8) „Liste der Unterauftragsverarbeiter … liegt derzeit im Entwurf vor“ und „ob der E-Mail-Dienst vom AVV erfasst ist, ist noch nicht abschließend geklärt“ — seit 09.12. liegt Anhang 2 (V4.6) vor und nennt 1&1 Mail & Media für E-Mail; die Abdeckung des konkreten E-Mail-Produkts nach Anhang 1 (Abschnitt 7: VPS, Cloud Server, Cloud Backup) bleibt zu bestätigen.
+3. **Rechtsentwürfe (R2) zum Mailweg:** „Resend einziger Versandweg, SMTP nicht implementiert“ — widerlegt durch `post-smtp.mjs` und Produktionsstand; in R3 korrigiert.
+4. **Sicherung:** R2-Texte „Einrichtung nicht belegt“ — überholt (restic läuft, Acronis läuft). Gegenrichtung: Website „Sicherungen“ und VVT-Altstand nennen die Acronis-Sicherung nicht; Speicherregion unbestätigt.
+5. **Restic-Ziel IONOS Object Storage:** Betreiberangabe nennt als AVV-Leistungen VPS, Cloud Server und Cloud Backup; ob Object Storage erfasst ist, ist offen.
+6. **Entwicklungswerkzeug:** Betreiberangabe „getrennt von produktiven Auftragsverarbeitern, kein produktiver Datenfluss“ vs. belegte lesende Entwicklungszugriffe auf den Produktionsserver. Solange nur synthetische Daten vorliegen, betrifft das keine Kundendaten; vor echten Beschäftigtendaten zu regeln.
+7. **Selbststart/Demo:** Texte sagten „per Voreinstellung aus“; laut Betriebsunterlagen (04.12.) waren Demo und Selbststart produktiv an. Aktueller Stand nach REL-APP-2 nicht erneut erhoben.
+
+### 4.3 Website-Stellen, die nach Freigabe anzupassen wären (nicht geändert)
+
+| Fundstelle `website/build.py` | Inhalt heute | Anpassung |
+|---|---|---|
+| Fußzeile (Adressblock und Copyright, um Zeile 650–656) | „Centric UG (haftungsbeschränkt)“ | Zusatz „in Gründung“, Schreibweise klären |
+| Kontaktseite „Anschrift“ (um Zeile 1862) | wie oben | wie oben |
+| Impressum (um Zeile 1871–1890) | Firma ohne Gründungsstand; kein Hinweis auf fehlende Registereintragung | „in Gründung“, Satz „keine Handelsregistereintragung“, Vertretung im Gründungsstadium nach Rechtsklärung |
+| Datenschutz Abschnitt 1 (um Zeile 1901) | Verantwortlicher ohne Gründungsstand | wie oben |
+| Datenschutz Abschnitt 6, Mailversand (um Zeile 1990) | „E-Mail-Dienst der IONOS SE eingerichtet (SMTP)“ | richtig; ggf. 1&1 Mail & Media als Unterauftragnehmer nennen |
+| Datenschutz Abschnitt 8 (um Zeile 2018–2028) | AVV „besteht“; Unterauftragnehmerliste „im Entwurf“; E-Mail-Abdeckung „nicht abschließend geklärt“ | AVV vom 09.12.2026 mit Anhang 2; Arsys, Acronis, 1&1 Mail & Media, Open-Xchange (soweit genutzt); externe Sicherung (Acronis) mit unbestätigter Region |
+| Seite Datenschutz/Sicherheit: Karte „Sicherungen“ (um Zeile 1487–1491) und Liste „Unterauftragsverarbeiter (derzeit im Entwurf)“ (um Zeile 1466) | ohne Acronis/restic; Liste „im Entwurf“ | externe Sicherung ohne Zusage der Wiederherstellbarkeit; Liste vorhanden |
+| FAQ „Wo liegen unsere Daten?“ (um Zeile 1498–1503, 1782–1784) | Server Spanien | richtig; Sicherungsregion als nicht bestätigt ergänzen, falls Sicherungen erwähnt werden |
+| Datenschutz Abschnitt 5 Testzugang (um Zeile 1925–1946) | Testzugang mit erfundenen Daten | richtig; ggf. Satz zum derzeitigen Stand (nur synthetische Daten) |

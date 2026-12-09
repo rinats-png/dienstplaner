@@ -449,6 +449,8 @@ export const GRENZEN = {
   mailbestaetigen:  { versuche: 10, fenster: 600, sperre: 600 },
   /* Hilfe-Assistent (WP-I23): je PERSON; eine Frage ist eine Eingabe von Hand, 20 je Minute reichen weit. */
   hilfe:      { versuche: 20,  fenster: 60,   sperre: 60 },
+  /* Änderungsübersicht (WP-I24): je PERSON; Anzeigen und Quittieren von Hand, 30 je Minute reichen weit. */
+  planaenderungen: { versuche: 30, fenster: 60, sperre: 60 },
   /* Sicherungen je Betrieb: sechs je Stunde reichen für jedes „vorher
      sichern“ — und niemand verdrängt damit die Wiederherstellungspunkte. */
   sicherung:  { versuche: 6,   fenster: 3600, sperre: 3600 },

@@ -344,3 +344,32 @@ Ablage: Die Komponente liegt bewusst in `src/komponenten/` und nicht in `src/ans
 | Browser | `e2e/intelligence-planer-verbessern.spec.mjs` | Testumgebung wie `intelligence-planer.spec.mjs`: geschlossene Fläche (axe), „Plan begutachten“ → 202 → Ergebnis, nichts übernommen (axe), Tastatur, Rollen ohne Fläche, dunkles Thema (axe); Flächen `verbessern-geschlossen`, `verbessern-begutachtet`, `verbessern-dunkel-offen`, keine Ausnahmen |
 
 **Nicht Teil dieses PR:** Übernahme und Rücknahme im Browser gegen den Testserver (nur Komponententest `…-ui.test.js` und Servertests); fachliche Abnahme der Verbesserungen; die Karte der Intelligence-Steuerung (Hauptschalter, Frage) bleibt wie bei B1.
+
+## PR-C (Teil 3) Ziel der Übernahme: Entwurf oder Plan, Oberfläche nennt es (Branch `i9/verbessern-oberflaeche`)
+
+Nur hinter dem bestehenden Planer-Schalter (`PLANER_AN`) und dem Entwurfsmodell (`ENTWURFSMODELL_AN`, Marke je Betrieb); in Produktion bleibt alles AUS. Keine Datei unter `server/lib/engine/`, `deploy/`, `.github/workflows/` berührt. Nur synthetische Daten.
+
+**Lücke:** Seit P18-12 schreibt die Übernahme im Monat mit Version in den Entwurf, die Oberfläche sagte aber nur „Übernahme gespeichert“ und (bei `planFreigegeben`) „Beschäftigte sehen die Änderung“. Das Ziel stand nirgends in der Antwort.
+
+| Teil | Datei | Inhalt |
+|---|---|---|
+| Server (additiv) | `server/lib/planer-verbessern-aktion.mjs` | Feld `ziel` (`entwurf` oder `plan`, nur diese zwei Werte, EINE Quelle `entwurfsziel`) in der Antwort von `planer-verbessern` (Liste), `planer-verbessern-uebernahme` (Prüfung und Schreiben), `planer-verbessern-rueckgaengig` (Prüfung und Schreiben) und je Eintrag von `planer-verbessern-rueckgaengig-liste` (dort das Ziel des Datensatzes, auch wenn gesperrt). Wechselt das Ziel zwischen Start und Abschluss der Berechnung, gilt die Liste als veraltet (`seit-vorschlag-geaendert`). Absagen tragen kein `ziel`. Keine Änderung an Rechten, Rumpf, Sperren, Mitteilungen (`versandt: false` unverändert) |
+| Oberfläche | `src/komponenten/planer-verbessern.jsx` | Liste nennt das Ziel („nichts automatisch veröffentlicht“, Veröffentlichen ist der eigene Schritt „Veröffentlichen …“ im Monatsplan); Bestätigungshinweis, Ergebnis („Übernahme im Entwurf gespeichert“, „veröffentlichter Plan unverändert“), Eintrag der Rücknahme-Liste („im Entwurf“) und Rücknahme-Hinweis je Ziel; Weg „eigenen Plan behalten/trotzdem“ spricht im Entwurf von „Veröffentlichen …“ (der Wortlaut aus W67 bleibt unverändert und gepinnt). Unbekanntes oder fehlendes Ziel: keine Aussage zum Ziel, nie die Behauptung „Entwurf“; der Satz „Beschäftigte sehen die Änderung“ entfällt im Entwurf |
+| Tests | `pruefungen/intelligence-planer-verbessern-ui.test.js` (Abschnitt 7, 6 Tests), `pruefungen/entwuerfe-p18-12-ki-herkunft.test.js` (3 Tests: Ziel je Weg, gesperrter Eintrag, Negativ Betriebsrat/Kunde/Beschäftigte/Schichtleitung 403 ohne `ziel` und fremder Betrieb `vorschlag-unbekannt`), angepasst `…-aktion.test.js`, `…-rueckliste.test.js` | Mutationen UI: M1 Ziel immer „entwurf“, M2 Ergebnis ohne Ziel, M3 `planFreigegeben` im Entwurf, M4 Rücknahme-Hinweis, M5 Liste ohne Ziel, M7 Bestätigungshinweis: alle rot; M6 (Ziel je Eintrag nicht durch `zielVon` gereicht): gleichwertig, weil `...e` das Feld ohnehin trägt und nur der exakte Wert `entwurf` ausgewertet wird |
+| Browser | `e2e/intelligence-planer-verbessern-uebernahme.spec.mjs` | zusätzlich: Ziel-Absatz sichtbar, Ziel `plan` und `versandt: false` vom Server, Fokus auf der Ergebnisüberschrift, Tastatur auf „Übernahme bestätigen“, axe auf „geprüft“, „übernommen“ und „Rücknahme geprüft“ (`verbessern-geprueft`, `verbessern-uebernommen`, `verbessern-rueck-geprueft`); 8 Viewports einschließlich 360×740, 390×844, 430×932, isoliert grün |
+
+### Konservative Annahme und was die Entscheidungen später ändern
+
+Gebaut ist der konservative Weg: Übernahme nur als Entwurf bzw. nur in nicht sichtbare Tage, keine automatische Veröffentlichung, keine Mitteilung, Rücknahme nur bis zur Veröffentlichung, persönliche Benutzerkennung Pflicht. Jede der offenen Entscheidungen ändert genau einen Schalter oder Parameter, die Oberfläche folgt dem `ziel` des Servers und braucht keine Änderung:
+
+- **B-1 (Option C, getrennter Entwurf):** `ENTWURFSMODELL_AN` (Code-Konstante) plus Marke im Betrieb. Aus: Verbessern nur in nie sichtbare Monate (`monat-veroeffentlicht`/`plan-sichtbar`, `ziel: plan`). An: Übernahme im Monat mit Version schreibt in den Entwurf (`ziel: entwurf`).
+- **B-2 (Migration/Aktivierung je Betrieb):** Marke im Betrieb (`betriebMarkiert`); ohne sie bleibt der Betrieb bei der Sichtbarkeitssperre.
+- **B-3 (persönliche Benutzerkennung):** `benutzerAus` (Personenkennung der Sitzung, sonst `benutzerkennung-fehlt`); die Übergangsfrist ist Sache der Zugangsverwaltung, nicht dieses Pfads.
+- **B-4 (Lastgrenzwerte):** `VERBESSERN_GRENZE`, `PLANER_STANDARD.aufwand` und die Grenzen des Auftragswegs; die Oberfläche meldet die Aufwandsgrenze bereits („weitere Verbesserungen möglich“).
+
+### Offen
+
+- **Varianten (WP-I8):** nicht gebaut (Begründung im Nachweis WP-I8: wunschnah braucht Wunschbewertung, stabil ein Stabilitätsgewicht im Planer-Kern; Betreiberentscheidung 3 offen).
+- **Mitteilungen bei tatsächlicher Veröffentlichung:** nicht Teil dieses Pfads (Veröffentlichen und Mitteilungen liegen in `plan-veroeffentlichen.mjs`/`plan-mitteilungen.mjs`); der Hinweis auf die Mitwirkung von CENTRIC bleibt wie dort ausgeschaltet (externe Bestätigung offen).
+- **Planvorschlag (`planer-aktion.mjs`):** gleiches `ziel` und gleiche Texte in der Übernahme-Oberfläche wären sinnvoll; nicht angefasst (Datei im Schreibbereich des Planer-Kerns, WP-I7-Rest).
+- Browserprobe des Entwurfswegs (`ziel: entwurf`) ist in der Testumgebung nicht möglich: der Schalter ist eine Code-Konstante und wirkt nur unter Vitest. Abgedeckt sind Server (Vitest, Prüfhaken) und Oberfläche (Komponententest).

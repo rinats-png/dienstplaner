@@ -1789,6 +1789,23 @@ export async function hilfeFrage(frage) {
   return { status: r.status, daten: r.daten };
 }
 
+/* Änderungsübersicht (WP-I24): was die Oberfläche zeigen darf, die Liste seit dem letzten Besuch und „gesehen“.
+   Der Server entscheidet alles (Schalter, Betrieb, Rolle); jeder Fehler heißt „nicht verfügbar“. */
+export async function aenderungenStatus() {
+  try {
+    const r = await ruf("planaenderungen/status");
+    return r.status === 200 && r.daten && typeof r.daten.verfuegbar === "boolean" ? { verfuegbar: r.daten.verfuegbar, art: r.daten.art || null } : { verfuegbar: false, art: null };
+  } catch { return { verfuegbar: false, art: null }; }
+}
+export async function aenderungenLaden(zeitraum) {
+  const r = await ruf("planaenderungen", { method: "POST", body: JSON.stringify({ zeitraum }) });
+  return { status: r.status, daten: r.daten };
+}
+export async function aenderungenGesehen(zeitraum, stand) {
+  const r = await ruf("planaenderungen/gesehen", { method: "POST", body: JSON.stringify({ zeitraum, stand }) });
+  return { status: r.status, daten: r.daten };
+}
+
 /** Was steht zur Verfügung? Push braucht einen Schlüssel, Mail einen Dienst. */
 /* Befund W1-L2 (2026-12-03): mit Sitzung — der Server beantwortet /zustellung/schluessel nur angemeldet (401 sonst). */
 export async function zustellwerte() {

@@ -74,6 +74,99 @@ function dienstZeiten(m, id) {
   return d ? { beginn: zeitOderNull(d.start), ende: zeitOderNull(d.ende) } : null;
 }
 
+const tageListe = (von, bis) => { const l = []; for (let d = von; d <= bis; d = tagePlus(d, 1)) l.push(d); return l; };
+const kurzVon = (d) => (typeof d.kurz === "string" ? d.kurz : (typeof d.name === "string" ? d.name : String(d.id)));
+
+/**
+ * Die ZELLEN eines Stands (Schnappschuss): je Person und Tag der wirksame Dienst (Kennung oder ""), dazu die Dienstarten mit
+ * Kurzname und Zeiten. Ohne Abwesenheiten (siehe oben). Das ist die einzige Form, in der ein Stand abgelegt wird
+ * (server/lib/aenderungsstand.mjs): keine Namen, keine Personendaten außer der Kennung, nichts über Gründe.
+ * @param {object} sicht  Betrieb in Rollensicht
+ * @param {{ von: string, bis: string, heute: string }} optionen
+ * @returns {{ version: string, von: string, bis: string, personen: string[], zellen: Record<string, string[]>, dienste: Record<string, { kurz: string, beginn: string|null, ende: string|null }> }}
+ */
+export function planZellen(sicht, optionen) {
+  const o = optionenPruefen(optionen);
+  const a = stand(sicht);
+  const tage = tageListe(o.von, o.bis);
+  const ids = [...new Set(a.personen.map((p) => String(p.id)))].sort((x, y) => (x < y ? -1 : x > y ? 1 : 0));
+  const nachId = new Map(a.personen.map((p) => [String(p.id), p]));
+  const zellen = Object.create(null);
+  mitTagesdatum(o.heute, () => {
+    for (const id of ids) {
+      const p = nachId.get(id);
+      zellen[id] = tage.map((d) => {
+        const w = personTag(a, p, d).dienstId;
+        return w === null || w === undefined || w === "" ? "" : String(w);
+      });
+    }
+  });
+  const dienste = Object.create(null);
+  for (const d of a.dienstarten) {
+    if (!istObj(d) || d.id === undefined || d.id === null) continue;
+    const z = dienstZeiten(a, String(d.id));
+    dienste[String(d.id)] = { kurz: kurzVon(d), beginn: z ? z.beginn : null, ende: z ? z.ende : null };
+  }
+  return { version: AENDERUNGEN_VERSION, von: o.von, bis: o.bis, personen: ids, zellen: { ...zellen }, dienste: { ...dienste } };
+}
+
+/** Gültige Zellenform? (Schnappschüsse kommen aus der Ablage und werden nie ungeprüft verwendet.) */
+export function zellenGueltig(z) {
+  if (!istObj(z) || z.version !== AENDERUNGEN_VERSION || !istTag(z.von) || !istTag(z.bis) || z.bis < z.von) return false;
+  const n = tageZwischen(z.von, z.bis) + 1;
+  if (n > AENDERUNGEN_GRENZEN.tage || !Array.isArray(z.personen) || z.personen.length > AENDERUNGEN_GRENZEN.personen) return false;
+  if (!istObj(z.zellen) || !istObj(z.dienste)) return false;
+  if (!z.personen.every((id) => typeof id === "string" && id.length > 0 && id.length <= 64 && Array.isArray(z.zellen[id]) && z.zellen[id].length === n
+    && z.zellen[id].every((x) => typeof x === "string" && x.length <= 64))) return false;
+  if (Object.keys(z.zellen).length !== z.personen.length) return false;
+  return Object.values(z.dienste).every((d) => istObj(d) && typeof d.kurz === "string" && d.kurz.length <= 64
+    && (d.beginn === null || zeitOderNull(d.beginn) !== null) && (d.ende === null || zeitOderNull(d.ende) !== null));
+}
+
+/**
+ * Vergleich zweier Zellenstände über [von, bis] (beide müssen den Zeitraum abdecken). Das ist der Kern von planAenderungen.
+ * @returns {{ version: string, zeitraum: {von: string, bis: string}, ereignisse: object[], zaehler: object, ohneVergleich: number, gekuerzt: boolean }}
+ */
+export function zellenVergleichen(vorher, nachher, optionen) {
+  if (!zellenGueltig(vorher) || !zellenGueltig(nachher)) throw new AenderungenEingabeFehler("Planstand fehlt oder ist ungültig.");
+  const von = optionen && optionen.von, bis = optionen && optionen.bis;
+  if (!istTag(von) || !istTag(bis) || bis < von) throw new AenderungenEingabeFehler("Zeitraum fehlt oder ist ungültig.");
+  if (tageZwischen(von, bis) + 1 > AENDERUNGEN_GRENZEN.tage) throw new AenderungenEingabeFehler("Zeitraum zu lang.");
+  for (const z of [vorher, nachher]) if (von < z.von || bis > z.bis) throw new AenderungenEingabeFehler("Planstand deckt den Zeitraum nicht ab.");
+  const idsA = new Set(vorher.personen);
+  const gemeinsam = nachher.personen.filter((id) => idsA.has(id));
+  const ohneVergleich = (vorher.personen.length + nachher.personen.length) - 2 * gemeinsam.length;
+  const ereignisse = [];
+  let gekuerzt = false;
+  const tageA = tageListe(vorher.von, vorher.bis), tageB = tageListe(nachher.von, nachher.bis);
+  for (let d = von; d <= bis && !gekuerzt; d = tagePlus(d, 1)) {
+    const iA = tageA.indexOf(d), iB = tageB.indexOf(d);
+    for (const id of gemeinsam) {
+      const von0 = vorher.zellen[id][iA] === "" ? null : vorher.zellen[id][iA];
+      const nach0 = nachher.zellen[id][iB] === "" ? null : nachher.zellen[id][iB];
+      let ev = null;
+      if (von0 === null && nach0 !== null) ev = { personId: id, datum: d, art: "neu", von: von0, nach: nach0 };
+      else if (von0 !== null && nach0 === null) ev = { personId: id, datum: d, art: "entfernt", von: von0, nach: nach0 };
+      else if (von0 !== null && nach0 !== null) {
+        if (von0 !== nach0) ev = { personId: id, datum: d, art: "geaendert", von: von0, nach: nach0 };
+        else {
+          const zA = vorher.dienste[von0], zB = nachher.dienste[nach0];
+          if (zA && zB && (zA.beginn !== zB.beginn || zA.ende !== zB.ende))
+            ev = { personId: id, datum: d, art: "geaendert", von: von0, nach: nach0, zeiten: { vorher: { beginn: zA.beginn, ende: zA.ende }, nachher: { beginn: zB.beginn, ende: zB.ende } } };
+        }
+      }
+      if (ev) {
+        if (ereignisse.length >= AENDERUNGEN_GRENZEN.ereignisse) { gekuerzt = true; break; }
+        ereignisse.push(ev);
+      }
+    }
+  }
+  ereignisse.sort((x, y) => (x.datum < y.datum ? -1 : x.datum > y.datum ? 1 : x.personId < y.personId ? -1 : x.personId > y.personId ? 1 : 0));
+  const zaehler = { neu: 0, geaendert: 0, entfernt: 0 };
+  for (const e of ereignisse) zaehler[e.art]++;
+  return { version: AENDERUNGEN_VERSION, zeitraum: { von, bis }, ereignisse, zaehler, ohneVergleich, gekuerzt };
+}
+
 /**
  * @param {object} vorher  Betrieb in Rollensicht, älterer Stand
  * @param {object} nachher Betrieb in Rollensicht, neuerer Stand
@@ -81,40 +174,5 @@ function dienstZeiten(m, id) {
  */
 export function planAenderungen(vorher, nachher, optionen) {
   const o = optionenPruefen(optionen);
-  const a = stand(vorher);
-  const b = stand(nachher);
-  const idsA = new Map(a.personen.map((p) => [String(p.id), p]));
-  const gemeinsam = b.personen.filter((p) => idsA.has(String(p.id)));
-  const ohneVergleich = (a.personen.length + b.personen.length) - 2 * gemeinsam.length;
-  const ereignisse = [];
-  let gekuerzt = false;
-  mitTagesdatum(o.heute, () => {
-    for (let d = o.von; d <= o.bis && !gekuerzt; d = tagePlus(d, 1)) {
-      for (const pb of gemeinsam) {
-        const id = String(pb.id);
-        const dA = personTag(a, idsA.get(id), d).dienstId;
-        const dB = personTag(b, pb, d).dienstId;
-        const von = dA === null || dA === undefined || dA === "" ? null : String(dA);
-        const nach = dB === null || dB === undefined || dB === "" ? null : String(dB);
-        let ev = null;
-        if (von === null && nach !== null) ev = { personId: id, datum: d, art: "neu", von, nach };
-        else if (von !== null && nach === null) ev = { personId: id, datum: d, art: "entfernt", von, nach };
-        else if (von !== null && nach !== null) {
-          if (von !== nach) ev = { personId: id, datum: d, art: "geaendert", von, nach };
-          else {
-            const zA = dienstZeiten(a, von), zB = dienstZeiten(b, nach);
-            if (zA && zB && (zA.beginn !== zB.beginn || zA.ende !== zB.ende)) ev = { personId: id, datum: d, art: "geaendert", von, nach, zeiten: { vorher: zA, nachher: zB } };
-          }
-        }
-        if (ev) {
-          if (ereignisse.length >= AENDERUNGEN_GRENZEN.ereignisse) { gekuerzt = true; break; }
-          ereignisse.push(ev);
-        }
-      }
-    }
-  });
-  ereignisse.sort((x, y) => (x.datum < y.datum ? -1 : x.datum > y.datum ? 1 : x.personId < y.personId ? -1 : x.personId > y.personId ? 1 : 0));
-  const zaehler = { neu: 0, geaendert: 0, entfernt: 0 };
-  for (const e of ereignisse) zaehler[e.art]++;
-  return { version: AENDERUNGEN_VERSION, zeitraum: { von: o.von, bis: o.bis }, ereignisse, zaehler, ohneVergleich, gekuerzt };
+  return zellenVergleichen(planZellen(vorher, o), planZellen(nachher, o), o);
 }
