@@ -72,6 +72,7 @@ import { sitzungenAufraeumen } from "./sitzungsaufraeumen.mjs";
 import { tokenAufraeumen } from "./token.mjs";
 import { unbestaetigteSelbstregistrierungenLoeschen } from "./accounts.mjs";
 import { registrierungVortag } from "./registrierung-lage.mjs";
+import { standBereinigen } from "./aenderungsstand.mjs";
 
 /* Laufzeit des Testbetriebs: eine Quelle für Server, Preisquelle und Oberfläche (server/lib/testbetrieb.mjs). */
 import { TESTTAGE } from "./testbetrieb.mjs";
@@ -187,7 +188,7 @@ async function kontenLesen(store, fehler) {
 export async function testbetriebeAufraeumen(store, sitzungen, { jetzt = new Date(), aufbewahrungTage = AUFBEWAHRUNG_TAGE } = {}) {
   const t = jetzt instanceof Date ? jetzt.getTime() : Number(jetzt);
   /** @type {{zeit: string, geprueft: number, geloescht: string[], fehler: any[],
-   *   uebersprungen: boolean, sitzungen?: any, token?: number, unbestaetigt?: number, registrierung?: any}} */
+   *   uebersprungen: boolean, sitzungen?: any, token?: number, unbestaetigt?: number, registrierung?: any, aenderungsstand?: any}} */
   const vermerk = { zeit: new Date(t).toISOString(), geprueft: 0, geloescht: [], fehler: [],
     uebersprungen: false };
 
@@ -292,6 +293,16 @@ export async function testbetriebeAufraeumen(store, sitzungen, { jetzt = new Dat
       vermerk.registrierung = await registrierungVortag(store, t);
     } catch (e) {
       vermerk.fehler.push({ raum: null, grund: `Registrierungslage: ${String(e && e.message || e).slice(0, 120)}` });
+    }
+    /* WP-I24: Abgelaufene (älter als 60 Tage) und unlesbare „Seit-letztem-Besuch“-Stände der Änderungsübersicht
+       (aenderungsstand:…, aenderungsstand.mjs). Protokoll nur die Anzahl; ein Lesefehler löscht nie. */
+    try {
+      const b = await standBereinigen(store, null, t);
+      vermerk.aenderungsstand = { geloescht: b.geloescht, fehler: b.fehler };
+      if (b.geloescht > 0) await protokoll("loeschlauf", "system", "erfolg", `Änderungsstände: ${b.geloescht} abgelaufene entfernt`);
+      if (b.fehler) vermerk.fehler.push({ raum: null, grund: `Änderungsstände: ${b.fehler} nicht geprüft/gelöscht` });
+    } catch (e) {
+      vermerk.fehler.push({ raum: null, grund: `Änderungsstände: ${String(e && e.message || e).slice(0, 120)}` });
     }
     await vermerkSchreiben(store, vermerk);
     await store.delete(SPERRE).catch(() => {});

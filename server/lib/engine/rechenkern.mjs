@@ -36,12 +36,16 @@
    und ruhezeit.ist (Minuten) — je mit person, ref = Dienstart, datum. Zusätzlich
    ruhezeit.ist zu jedem Ruhezeitbefund der Planprüfung (person, ref = Dienstart, datum).
 
+   ÄNDERUNGEN (WP-I24, F15): Mit der Option `vergleich` (ein Zellenschnappschuss `planZellen` aus engine/aenderungen.mjs oder ein
+   früherer Betrieb in Rollensicht) rechnet der Kern `aenderung.art` (neu, geaendert, entfernt) je Person und Tag über dieselbe Rechnung
+   wie die Änderungsübersicht (zellenVergleichen; Abwesenheiten sind nie eine Änderung); ref = Dienstart (bei „entfernt“ die frühere).
+   Ohne `vergleich` gibt es keine Änderungsfakten. Höchstens AENDERUNG_FAKTEN_MAX Fakten (der Rest wird als nicht berechenbar genannt).
+
    WAS (NOCH) NICHT GERECHNET WIRD — nichts davon wird geraten; Fragen und
    Gründe in docs/acc45/wp-i12-fragen.md:
      befund.stufe   (Abbildung der Schwere auf hinweis/achtung/recht fehlt)
      besetzung.*    (Soll gilt je Dienstart, das Feld verlangt eine Einheit)
      konto.saldo    (Feld sagt „Plan, nicht Ist“, stundenkonto rechnet mit Ist)
-     aenderung.art  (braucht einen Vergleichsstand des Plans: WP-I24 Teil 1 rechnet den Vergleich in aenderungen.mjs; Anschluss hier offen)
      regel.art      (Regelart des Baukastens: eigenes Paket)
    ========================================================================== */
 import { pruefen, mitMerkmalen } from "./befunde.mjs";
@@ -50,6 +54,7 @@ import { ersatzKandidaten, ruheIst } from "./ersatzfakten.mjs";
 import { neuesVorgabenBudget } from "../vorgabenwirkung.mjs";
 import { personTag } from "./plan.mjs";
 import { mitTagesdatum } from "./zeit.mjs";
+import { planZellen, zellenVergleichen, zellenGueltig } from "./aenderungen.mjs";
 
 export const ENGINE_VERSION = "engine-0.1";
 
@@ -63,7 +68,8 @@ const istObj = (w) => !!w && typeof w === "object" && !Array.isArray(w);
 
 /** Felder, die der Rechenkern berechnet (Teilmenge der „berechneten“ Felder des Faktenpakets). */
 export const BERECHNETE_FELDER = Object.freeze(["befund.regel", "kennzahl.wert",
-  "kandidat.zulaessig", "kandidat.hinderung", "kandidat.spielraum", "ruhezeit.ist"]);
+  "kandidat.zulaessig", "kandidat.hinderung", "kandidat.spielraum", "ruhezeit.ist", "aenderung.art"]);
+export const AENDERUNG_FAKTEN_MAX = 200;
 const AUSFAELLE_MAX = 5;
 
 /** Kennzahlen aus planKennzahlen, die der Rechenkern nennt (ref = Kennung). `spanne` und `wochenenden` sind seit WP-I12c
@@ -79,7 +85,7 @@ class EngineEingabeFehler extends Error {
 
 function optionenPruefen(o) {
   if (!istObj(o)) throw new EngineEingabeFehler("Optionen fehlen.");
-  const { zeitraum, heute, merkmale = [], ausfaelle = [] } = o;
+  const { zeitraum, heute, merkmale = [], ausfaelle = [], vergleich = null } = o;
   if (!istObj(zeitraum) || !istTag(zeitraum.von) || !istTag(zeitraum.bis) || zeitraum.bis < zeitraum.von)
     throw new EngineEingabeFehler("Zeitraum fehlt oder ist ungültig.");
   if (tageZwischen(zeitraum.von, zeitraum.bis) + 1 > MAX_TAGE) throw new EngineEingabeFehler("Zeitraum zu lang.");
@@ -91,7 +97,8 @@ function optionenPruefen(o) {
       throw new EngineEingabeFehler("Ausfall ungültig (datum im Zeitraum, dienst).");
     return { datum: a.datum, dienst: String(a.dienst) };
   });
-  return { von: zeitraum.von, bis: zeitraum.bis, heute, merkmale: new Set(merkmale), ausfaelle: af };
+  if (vergleich !== null && !istObj(vergleich)) throw new EngineEingabeFehler("Vergleichsstand ungültig.");
+  return { von: zeitraum.von, bis: zeitraum.bis, heute, merkmale: new Set(merkmale), ausfaelle: af, vergleich };
 }
 
 /** Eine Arbeitsansicht der Sicht: erbt von ihr (gelesen wird nur, was die Rechnung braucht — nichts wird kopiert, nichts
@@ -177,6 +184,23 @@ export function rechnen(sicht, optionen) {
       if (k.ruheVorMin !== null) fakten.push(f("ruhezeit.ist", k, Math.round(k.ruheVorMin)));
     }
   }
+  /* WP-I24: Änderungen gegenüber dem Vergleichsstand. Ein ungültiger oder nicht deckender Stand liefert keine Fakten (kein Raten). */
+  if (o.vergleich) {
+    try {
+      const vorher = zellenGueltig(o.vergleich) ? o.vergleich : planZellen(o.vergleich, { von: o.von, bis: o.bis, heute: o.heute });
+      const von = vorher.von > o.von ? vorher.von : o.von;
+      const bis = vorher.bis < o.bis ? vorher.bis : o.bis;
+      if (bis >= von) {
+        const jetzt = planZellen(m, { von: o.von, bis: o.bis, heute: o.heute });
+        const r = zellenVergleichen(vorher, jetzt, { von, bis });
+        const h = herkunft("aenderungen", o);
+        for (const e of r.ereignisse.slice(0, AENDERUNG_FAKTEN_MAX))
+          fakten.push({ id: `eng:aenderung:${e.personId}:${e.datum}`, feld: "aenderung.art", person: e.personId, ref: e.art === "entfernt" ? e.von : e.nach,
+            wert: e.art, datum: e.datum, herkunft: h });
+        if (r.ereignisse.length > AENDERUNG_FAKTEN_MAX || r.gekuerzt) nichtBerechenbar.push({ berechnung: "aenderung.art", grund: "Liste gekürzt" });
+      } else nichtBerechenbar.push({ berechnung: "aenderung.art", grund: "Vergleichsstand deckt den Zeitraum nicht ab" });
+    } catch { nichtBerechenbar.push({ berechnung: "aenderung.art", grund: "Eingabe unvollständig" }); }
+  }
   /* Feste, vom Zufall und von der Hashreihenfolge unabhängige Reihenfolge. */
   fakten.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   return Object.freeze({
@@ -190,16 +214,19 @@ export function rechnen(sicht, optionen) {
 /**
  * Faktenquelle für das Faktenpaket (faktenpaket.mjs, Parameter `faktenquelle`): liefert die berechneten Fakten
  * ohne `id` und `herkunft`. Eine Funktion ohne Zeitraum (zeitraum null) bekommt nichts.
- * @param {{ heute: string | (() => string), merkmale?: string[] | (() => string[]), ausfaelle?: { datum: string, dienst: string }[] | (() => { datum: string, dienst: string }[]) }} o
+ * @param {{ heute: string | (() => string), vergleich?: object | ((a: any) => object | null), merkmale?: string[] | (() => string[]), ausfaelle?: { datum: string, dienst: string }[] | (() => { datum: string, dienst: string }[]) }} o
  */
 export function faktenquelleErzeugen(o) {
   if (!istObj(o)) throw new EngineEingabeFehler("Optionen fehlen.");
   const tag = typeof o.heute === "function" ? o.heute : () => o.heute;
   const merk = typeof o.merkmale === "function" ? o.merkmale : () => o.merkmale || [];
   const ausf = typeof o.ausfaelle === "function" ? o.ausfaelle : () => o.ausfaelle || [];
-  return ({ sicht, zeitraum }) => {
+  /* WP-I24: Vergleichsstand je Anfrage (Funktion mit { funktion, sicht, zeitraum } oder fester Wert); null = keine Änderungsfakten. */
+  const vgl = typeof o.vergleich === "function" ? o.vergleich : () => o.vergleich ?? null;
+  return ({ funktion, sicht, zeitraum }) => {
     if (!zeitraum) return [];
-    const r = rechnen(sicht, { zeitraum, heute: tag(), merkmale: merk(), ausfaelle: ausf() });
+    const v = funktion === undefined || funktion === "F15" ? vgl({ funktion, sicht, zeitraum }) : null;
+    const r = rechnen(sicht, { zeitraum, heute: tag(), merkmale: merk(), ausfaelle: ausf(), ...(v ? { vergleich: v } : {}) });
     return r.fakten.map(({ feld, person, ref, wert, datum }) => {
       const x = { feld, wert };
       if (person !== undefined) x.person = person;
