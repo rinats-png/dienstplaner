@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # W247: Führt einen Befehl in eigenem Netz-, PID- und Mount-Namensraum aus. Darin gibt es nur loopback; mit dem Ende des
-# Namensraums sterben alle Prozesse, auch Enkel und setsid-Ausreißer.
+# Namensraums sterben alle Prozesse, auch Enkel und setsid-Ausreißer. Dazu eine Dummy-Schnittstelle ohne Strecke und Gegenstelle,
+# damit Chromium nicht „offline“ meldet (kein externes Netz erreichbar).
 #
 #   werkzeug/isoliert.sh [--zeit SEKUNDEN] [--env NAME]… -- befehl [argumente …]      (Vorgabe 900 s)
 #
@@ -114,8 +115,18 @@ if [[ ${1:-} == --innen ]]; then
   als_aufrufer=(unshare --user "--map-user=$uid" "--map-group=$gid" --)
   [[ $$ == 1 ]] || ohne "kein eigener PID-Namensraum"
   ip link set lo up || ohne "loopback nicht einschaltbar"
+  # Chromium meldet unter reinem loopback „offline“ (navigator.onLine false, Browsertests rot). Dagegen eine Dummy-
+  # Schnittstelle ohne Gegenstelle: Adresse aus TEST-NET-2 (/32, daher keine Strecke), kein Gateway, keine Standardroute;
+  # Pakete dorthin verlassen den Namensraum nicht. Alles Weitere wird unten nachgeprüft.
+  ip link add offline0 type dummy || ohne "Dummy-Schnittstelle nicht anlegbar"
+  ip addr add 198.51.100.1/32 dev offline0 || ohne "Dummy-Adresse nicht setzbar"
+  ip link set offline0 up || ohne "Dummy-Schnittstelle nicht einschaltbar"
   oben=$(ip -o link show up) || ohne "Schnittstellen nicht lesbar"
-  [[ $(grep -c . <<<"$oben") == 1 && $oben == *LOOPBACK* ]] || ohne "mehr als loopback aktiv"
+  [[ $(grep -c . <<<"$oben") == 2 && $(grep -c LOOPBACK <<<"$oben") == 1 && $(grep -c ' offline0: ' <<<"$oben") == 1 ]] \
+    || ohne "mehr als loopback und die Dummy-Schnittstelle aktiv"
+  [[ $(ip -d -o link show offline0) == *" dummy "* ]] || ohne "offline0 ist keine Dummy-Schnittstelle"
+  strecken=$(ip route show; ip -6 route show) || ohne "Strecken nicht lesbar"
+  [[ $strecken != *default* && $strecken != *" via "* ]] || ohne "Standardroute oder Gateway vorhanden"
   [[ $("${als_aufrufer[@]}" id -u) == "$uid" ]] || ohne "Rückkehr zur Aufrufer-UID nicht möglich"
   if [[ $uid != 0 ]]; then
     faehig=$("${als_aufrufer[@]}" grep -cE '^Cap(Prm|Eff|Amb):[[:space:]]*0+$' /proc/self/status)
