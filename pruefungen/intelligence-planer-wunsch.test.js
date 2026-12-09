@@ -303,6 +303,19 @@ describe("4. Tausch zweier Personen für die Verteilung (nachgelagert, nach dem 
     expect(a.getauscht).toBeUndefined();
   }, 300000);
 
+  it("eine Soll-Vorgabe der aufnehmenden Person hat Vorrang: der Tausch gibt p3 keine Nacht; der Rang Soll wird nicht schlechter", () => {
+    const soll = { id: "z-1", name: "p3 keine Nacht", regelart: "zaehlregel", parameter: { ereignis: "N", fenster: { art: "kalendermonat" }, richtung: "hoechstens", grenze: 0 },
+      geltung: { art: "personen", personen: ["p3"] }, staerke: "soll", prioritaet: 2, status: "aktiv", grundlage: { art: "hausregel" }, bezug: "monat" };
+    const m = bau(3, BESTAND, [VT(), soll]);
+    const ohne = lauf(m, { tauschen: false }), mit = lauf(m);
+    expect(mit.rang.soll).toBeLessThanOrEqual(ohne.rang.soll);
+    expect(mit.gesetzt.filter((g) => g.personId === "p3" && g.dienstId === "N" && (g.art === "tausch" || g.art === "ausgleich"))).toEqual([]);
+    expect(mit.rang.verteilung).toBeLessThanOrEqual(ohne.rang.verteilung);
+    expect(rangVergleich(mit.rang, ohne.rang)).toBeLessThanOrEqual(0);
+    expect(besteht(m, mit)).toBe(true);
+    expect(bestandFehler(m, mit)).toEqual([]);
+  }, 300000);
+
   it("angeheftete Tage und der Bestand werden beim Tauschen nie verändert", () => {
     const m = bau(3, BESTAND);
     m.angeheftet = {};
