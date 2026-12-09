@@ -228,7 +228,7 @@ const tagesLuecke = (bes) => Object.values(bes).reduce((s, b) => s + Math.max(0,
  * Eigener Planer für einen Monat (erste Scheibe). Rein; wirft nur bei Programmfehlern der Prüfwege.
  * @param {any} m Betriebsstand
  * @param {string} ym Monat JJJJ-MM
- * @param {{ freigabe?: boolean, aggregate?: boolean, bloecke?: boolean, zuege?: number, startwert?: number, aufwand?: number, maxProPerson?: number, vorgabenAufwand?: number, planbefundAufwand?: number, fortschritt?: (s: { phase: string, erledigt: number, gesamt: number }) => void }} [opt]
+ * @param {{ freigabe?: boolean, aggregate?: boolean, bloecke?: boolean, tauschen?: boolean, zuege?: number, startwert?: number, aufwand?: number, maxProPerson?: number, vorgabenAufwand?: number, planbefundAufwand?: number, fortschritt?: (s: { phase: string, erledigt: number, gesamt: number }) => void }} [opt]
  *   `fortschritt` (B-4, nur Anzeige): erhält Phase und Aufwandsverbrauch (höchstens etwa hundert Meldungen je Lauf); wirkt nie auf das Ergebnis.
  */
 export function planeVorschlag(m, ym, opt = {}) {
@@ -724,7 +724,7 @@ export function planeVorschlag(m, ym, opt = {}) {
   let getauscht = 0;
   const vOffen = bewertung.rang.verteilung !== null && bewertung.rang.verteilung > 0;
   const wOffen = !!(bewertung.wunsch && bewertung.wunsch.bewertet && bewertung.rang.wunsch > 0);
-  if (zuege > 0 && ergebnis.eigene.size && (vOffen || wOffen)) {
+  if (zuege > 0 && o.tauschen !== false && ergebnis.eigene.size && (vOffen || wOffen)) {
     melden("ausgleichen");
     const t = tauschen(ergebnis, bewertung.wunsch);
     if (t.behalten > 0) {
