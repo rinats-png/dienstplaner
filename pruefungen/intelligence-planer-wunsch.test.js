@@ -436,12 +436,15 @@ describe("5. Review-Auflagen: Schichtdienst, Gleichwertigkeit der Schutzprüfung
     const tag = (i) => `2026-12-${String(1 + (i % 28)).padStart(2, "0")}`;
     const m = klein(40, 3, Array.from({ length: 50 }, (_, i) => WU({ id: `w-${i + 1}`, geltung: { art: "betrieb" }, prioritaet: 1 + (i % 9),
       parameter: { wunsch: "frei", daten: [tag(i), tag(i + 7), tag(i + 13)], prioritaet: 1 + (i % 5) } })));
+    m.dienstarten = m.dienstarten.map((d) => ({ ...d, mindest: { mo_do: 3, fr: 3, sa: 2, so: 2 } }));
     const t0 = performance.now();
-    const r = lauf(m, { maxProPerson: 3 });
+    const r = planeVorschlag(m, YM, { freigabe: true });
     const ms = performance.now() - t0;
     expect(r.status).toBe("ok");
     expect(r.aufwand.verbraucht).toBeLessThanOrEqual(r.aufwand.grenze);
-    expect(ms, "weit unter der Laufzeitgrenze des Rechenpools (60 000 ms)").toBeLessThan(30000);
+    /* Gemessen (isoliert): 0,6 s; vor der Korrektur (Kosten pauschal 10, ganzer Monat je Vorabbewertung) 11 s. Die Grenze hier trennt beides, ist aber großzügig
+       gegen Rechnerlast und liegt weit unter der Laufzeitgrenze des Rechenpools (60 000 ms). */
+    expect(ms).toBeLessThan(7000);
     expect(besteht(m, r)).toBe(true);
   }, 120000);
 
