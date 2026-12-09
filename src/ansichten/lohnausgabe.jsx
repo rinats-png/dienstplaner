@@ -3,7 +3,7 @@ import { useState, useEffect, useMemo } from "react";
 import * as SP from "../speicher.js";
 import { Scrollbereich } from "../ui/scrollbereich.jsx";
 import { monatText } from "../../server/lib/monatsabschluss.mjs";
-import { datevSaetze, freezeZeilen, ohneZeilenText, mehrarbeitText } from "../lib/fachlogik.js";
+import { datevSaetze, freezeZeilen, ohneZeilenText, mehrarbeitText, betriebMitKonten } from "../lib/fachlogik.js";
 import { imDienst } from "../../server/lib/fachpruefung.mjs";
 import { KpiRow, Kpi, Card, CardHead, Btn } from "../ui/bausteine.jsx";
 import { MON, fDatum } from "../lib/datum.js";
@@ -95,11 +95,13 @@ export function Klaerungsbericht({ m, ym, daVorgabe, berichtVorgabe, fehlerVorga
  */
 export function Lohnausgabe({ sitz, ym, akt }) {
   const m = sitz.mandant;
-  const saetze = useMemo(() => datevSaetze(m, ym), [m, ym]);
+  /* Zeilen, Summen und Namen nur im Umfang der Tabelle und der CSV-Datei. */
+  const mk = useMemo(() => betriebMitKonten(sitz, m), [sitz, m]);
+  const saetze = useMemo(() => datevSaetze(mk, ym), [mk, ym]);
   /* Ohne Personalnummer trägt die Ausgabe die interne Kennung — für einen
      Import wertlos, und im Zweifel merkt es erst das Lohnbüro. */
-  const ohneNummer = useMemo(() => m.personen.filter((p) => imDienst(p, `${ym}-28`)
-    && !p.personalnummer), [m, ym]);
+  const ohneNummer = useMemo(() => mk.personen.filter((p) => imDienst(p, `${ym}-28`)
+    && !p.personalnummer), [mk, ym]);
   const nachLohnart = useMemo(() => {
     const g = {};
     for (const z of saetze) {
@@ -110,7 +112,7 @@ export function Lohnausgabe({ sitz, ym, akt }) {
   }, [saetze]);
   /* Hinweise wie im Blatt zum Gegenlesen (WP-16, Nachtrag vierter Review A-1/A-3/A-4/A-5): Vormonate, Abweichung von der
      bestätigten Ausgabe, Freeze nach Frist gelöscht, Übertrag, Austritt im Monat. Mehrarbeit heißt Kontostand (A-6). */
-  const hinweise = useMemo(() => [...freezeZeilen(m, ym), ...ohneZeilenText(m, ym)].filter(Boolean), [m, ym]);
+  const hinweise = useMemo(() => [...freezeZeilen(mk, ym), ...ohneZeilenText(mk, ym)].filter(Boolean), [mk, ym]);
   const maNr = useMemo(() => mehrarbeitNr(m, ym), [m, ym]);
 
   return (
