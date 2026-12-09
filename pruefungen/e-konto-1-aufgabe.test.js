@@ -60,10 +60,17 @@ describe("Aufgabe: Beginn der Stundenkonten festlegen", () => {
     try {
       vi.setSystemTime(new Date(berlinZeitpunkt("2026-11-20", "11:00")));
       expect(aufgabe(betrieb(), "leitung").dringend).toBe(false);
+      expect(aufgabe(betrieb(), "leitung").text).not.toContain("Vor dem Jahreswechsel");
       vi.setSystemTime(new Date(berlinZeitpunkt("2026-12-01", "11:00")));
       expect(aufgabe(betrieb(), "leitung").dringend).toBe(true);
+      expect(aufgabe(betrieb(), "leitung").text).toContain("Vor dem Jahreswechsel");
+      vi.setSystemTime(new Date(berlinZeitpunkt("2026-12-31", "11:00")));
+      expect(aufgabe(betrieb(), "leitung").text).toContain("Vor dem Jahreswechsel");
+      /* Im Januar 2027 bleibt die Aufgabe dringend, der Jahreswechselhinweis ist veraltet und entfällt (Review B-N2). */
       vi.setSystemTime(new Date(berlinZeitpunkt("2027-01-05", "11:00")));
       expect(aufgabe(betrieb(), "leitung").dringend).toBe(true);
+      expect(aufgabe(betrieb(), "leitung").text).not.toContain("Vor dem Jahreswechsel");
+      expect(aufgabe(betrieb(), "leitung").text).toContain("ab dem 1. Januar");
     } finally { vi.setSystemTime(new Date(berlinZeitpunkt(HEUTE, "11:00"))); }
   });
 

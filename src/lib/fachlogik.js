@@ -2644,7 +2644,8 @@ export function tagesaufgaben(sitz) {
     art: "kontobeginn",
     /* Ab Dezember 2026 dringend: Das Konto trägt seinen Saldo (auch die Zeit vor der Einführung) ins Jahr 2027. */
     dringend: d0 >= "2026-12-01", ziel: "betrieb", titel: "Beginn der Stundenkonten festlegen",
-    text: d0 >= "2026-12-01"
+    /* Der Jahreswechselhinweis nur im Dezember 2026; im Januar 2027 wäre er veraltet. */
+    text: d0 >= "2026-12-01" && d0 < "2027-01-01"
       ? "Vor dem Jahreswechsel: Ohne Beginn rechnen die Konten ab dem 1. Januar, und der Saldo (auch aus der Zeit vor der Einführung) geht ins Jahr 2027 · Betrieb, Standorte und Schalter"
       : "Ohne Beginn rechnen die Konten ab dem 1. Januar, auch für die Zeit vor der Einführung · Betrieb, Standorte und Schalter" });
 

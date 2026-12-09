@@ -61,6 +61,14 @@ describe("B1: nur annehmen, was wirkt", () => {
     const r = startsaldoZusammen(mitKb, neu, L, "leitung");
     expect(r.grund).toMatch(/würde nicht wirken/);
     expect(r.grund).toMatch(/schon früher angerechnet/);
+    /* Review B-N1: unabhängig vom Betrag — auch ein Startsaldo 0 wird dort abgewiesen (er bewirkt nichts). */
+    for (const h of [0, -4, 7.5]) {
+      const n = mitSa(mitKb, "a1", { ab: "2027-03-01", stunden: h });
+      expect(startsaldoWirkung(n, n.personen[0]), `Startsaldo ${h}`).toEqual({ wirkt: false, grund: "frueher-angerechnet" });
+      expect(startsaldoZusammen(mitKb, n, L, "leitung").grund, `Startsaldo ${h}`).toMatch(/schon früher angerechnet/);
+    }
+    /* Die Karte fragt mit 0 ab und sieht dort „wirkt nicht“ (kein Eingabefeld). */
+    expect(startsaldoWirkung({ ...mitKb }, { ...mitKb.personen[0], startsaldo: { ab: "2027-03-01", stunden: 0 } }).wirkt).toBe(false);
     /* Eintritt erst 2027 (Wiedereintritt am Jahresbeginn): derselbe Schutz. */
     const spaet = { ...mitKb, personen: mitKb.personen.map((p) => ({ ...p, eintritt: "2027-01-01" })), einstellungen: { ...mitKb.einstellungen, kontobeginn: "2027-01-01" } };
     const neu2 = mitSa(spaet, "a1", { ab: "2027-01-01", stunden: 12 });
@@ -198,7 +206,7 @@ describe("Zufallsgegenprobe (festes Saatkorn): angenommen genau dann, wenn es wi
       } else {
         angenommen++;
         const erwartet = Math.round((sa - ue) * 10) / 10;
-        for (const d of diffs.filter((x) => x !== null)) expect(sa === 0 && nZu > 0 ? [0, erwartet] : [erwartet], `Fall ${i} ${diffs} ${JSON.stringify({ kb, eintritt, ue, sa, nZu })}`).toContain(d);   // Startsaldo 0 nach früheren Abschlüssen: der Stundenübertrag zählte dort ohnehin schon (Wiedereintritt)
+        for (const d of diffs.filter((x) => x !== null)) expect(d, `Fall ${i} ${diffs} ${JSON.stringify({ kb, eintritt, ue, sa, nZu })}`).toBe(erwartet);
         expect(startsaldoWirkung(r.mandant, r.mandant.personen[0]).wirkt, `Fall ${i}`).toBe(true);
       }
     }

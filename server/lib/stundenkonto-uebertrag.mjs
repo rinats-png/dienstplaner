@@ -145,6 +145,8 @@ export function startsaldoWirkung(m, p) {
   if (!startsaldoFuerJahr(m, p, jahr)) return { wirkt: false, grund: "ab-passt-nicht" };
   if (!kontoImJahr(m, p, jahr)) return { wirkt: false, grund: "kein-konto" };
   const ja = jahresAnfang(m, p, jahr, () => 0, undefined);
+  /* Wiedereintritt (Review B-N1): schon angerechnet, unabhängig vom Betrag — auch ein Startsaldo 0 bewirkt dort nichts. */
+  if (ja && ja.art === "start" && jahr >= ERSTES_UEBERTRAG_JAHR && fruehereKontoMonate(m, p, jahr).length) return { wirkt: false, grund: "frueher-angerechnet" };
   if (ja && ja.startsaldo) return { wirkt: true, grund: null };
   return { wirkt: false, grund: ja && ja.startsaldoAngerechnet !== undefined ? "frueher-angerechnet" : "vorjahr" };
 }

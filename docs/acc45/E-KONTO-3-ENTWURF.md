@@ -167,3 +167,5 @@ Die Läufe schreiben keinen Startsaldo (ohne Handlung der Leitung entsteht das F
 - **B6:** Ablehnungsgründe und Protokolleinträge nennen die Kennung, nie den Namen; Typfehler und Betragsgrenze liefern 422 mit Code `STARTSALDO_EINTRAG_UNGUELTIG`.
   Die älteren Gründe zum Stundenübertrag (E-KONTO-3) nennen weiterhin den Namen; sie sind nicht Teil dieser Folge.
 - Die Aufgabe „Beginn der Stundenkonten festlegen“ ist ab 1. Dezember 2026 dringend und nennt den Jahreswechsel.
+- **Nachprüfung (B-N1):** Der Wiedereintritt-Schutz („schon früher angerechnet“) gilt unabhängig vom Betrag: Auch ein Startsaldo 0 wird dort abgewiesen, und die Karte zeigt „Nicht möglich“ statt eines Eingabefelds.
+- **Nachprüfung (B-N2):** Die Aufgabe „Beginn der Stundenkonten festlegen“ nennt den Jahreswechsel nur im Dezember 2026; im Januar 2027 bleibt sie dringend, der Text ist dann ohne den veralteten Hinweis.
