@@ -127,10 +127,12 @@ describe("Katalog: jede Abfrage, genaue Ausgabe (leitung)", () => {
   it("stundenkonto: Plus/Minus je Person (Engine), absteigend; wer keinen Stand hat: „nicht verfügbar“, nie ein Wert aus der Planzeit", async () => {
     const r = await frage(FRAGEN.stundenkonto);
     expect(r.parameter).toEqual({ monat: "2026-11" });
+    /* ANW-T01-1: der Stand am Fragetag (02.11., Eintritt 01.11.) — ein Werktag, nicht der ganze November. Vorher standen hier
+       die Werte zum Monatsende mit 28 künftigen Tagen Plan und Soll (+50 … −161,7). */
     expect(r.antwort.personen).toEqual([
-      { personId: "sv1", name: "Svetlana Iwanowa", verfuegbar: true, stunden: 50 }, { personId: "a1", name: "Anna Weberknecht", verfuegbar: true, stunden: 46 },
-      { personId: "l1", name: "Lena Brandt", verfuegbar: true, stunden: 8 }, { personId: "a2", name: "Jörg Müller-Lüdenscheidt", verfuegbar: true, stunden: -56.6 },
-      { personId: "a3", name: "Zoë Nguyen", verfuegbar: true, stunden: -76 }, { personId: "pl1", name: "Piotr Kowalski", verfuegbar: true, stunden: -161.7 },
+      { personId: "a1", name: "Anna Weberknecht", verfuegbar: true, stunden: 2 }, { personId: "sv1", name: "Svetlana Iwanowa", verfuegbar: true, stunden: 2 },
+      { personId: "a2", name: "Jörg Müller-Lüdenscheidt", verfuegbar: true, stunden: 0.2 }, { personId: "l1", name: "Lena Brandt", verfuegbar: true, stunden: 0 },
+      { personId: "a3", name: "Zoë Nguyen", verfuegbar: true, stunden: -4 }, { personId: "pl1", name: "Piotr Kowalski", verfuegbar: true, stunden: -7.7 },
       { personId: "alt1", name: "Kurt Ausgeschieden", verfuegbar: false, stunden: null }]);
     expect((await frage("Wie ist das Stundenkonto im Dezember 2026?")).parameter).toEqual({ monat: "2026-12" });
   });

@@ -500,6 +500,9 @@ export function aktionenPlan(k) {
         qualifikationen: [], einfuehrung: { erledigt: false, schritt: 0 }, rolle: f.rolle,
         bereich: ["leitung", "planer", "betriebsrat"].includes(f.rolle) ? "ALLE" : f.einheitId, status: "aktiv" }] }),
         `${f.vorname} ${f.nachname} angelegt als ${rolle(f.rolle).label}`);
+        /* ANW-T03-2: sichtbare Bestätigung, mit der Folge für die Planung. */
+        melde(`${f.vorname} ${f.nachname} wurde angelegt.${e.wert === null ? " Eintritt fehlt: noch nicht planbar."
+          : e.wert > heute() ? ` Planbar ab ${e.wert.split("-").reverse().join(".")}.` : ""}`);
       },
       /* Datenreview PR #130 (2): Eintritt bearbeiten — leer behält das bestehende Datum, gültig wird übernommen,
          ungültig ist ein Fehler (eintrittUebernehmen). */

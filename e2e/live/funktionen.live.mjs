@@ -414,7 +414,8 @@ test.describe("Live-Funktionen im Prüfbetrieb A", () => {
       await zuMonat(k.page, T(1));
       await k.page.getByRole("button", { name: `${kurz(T(1))}: ${await dienstName("F")}` }).first().click();
       await k.page.getByRole("button", { name: "Tausch für diesen Tag suchen" }).click();
-      /* stellt das offene Gesuch sofort ein (kein weiterer Dialog) */
+      /* Rückfrage im selben Blatt: erst „Jetzt veröffentlichen“ stellt das offene Gesuch ein */
+      await k.page.getByRole("button", { name: "Jetzt veröffentlichen" }).click();
       await ruhe(k.page);
     } catch (e) { s = fehlerText(e); }
     const g = await abwarten(async () => ((await mandant()).anfragen || []).find((a) => a.typ === "tausch" && a.personId === ma.id && a.von === T(1)), Boolean);

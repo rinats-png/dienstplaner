@@ -69,6 +69,7 @@
 
 import { loeschStichtag } from "./stempelintegritaet.mjs";
 import { synchron, TAKT, eigenSetzen, vereinigtSchritte } from "./nachgeben.mjs";
+import { kontobasis } from "./stundenkonto-beginn.mjs";
 import { IST_EINGEFROREN, istEinfrieren, istEinfrierenSchritte, istAbweichungen, zuschlagAbweichungen, FREEZE_SCHEMA, freezeStatus, datevAusFreeze, datevHinweise,
   ohneEintrittPrueffaelle, OHNE_EINTRITT_TEXT, abschlussLuecken } from "./isteinfrieren.mjs";
 import { abschlussPersonenRaeumen } from "./aufbewahrung.mjs";
@@ -559,6 +560,9 @@ export function* abschliessenSchritte(m, r, wer, jetzt, id, heute, opt = {}) {
   }
   /* Das Ist je Person und Tag einfrieren (Review H1) — am gespeicherten, vollständigen Stand. Die Prüfsumme deckt es mit. */
   const ohne = yield* ohneMonatSchritte(m[IST_EINGEFROREN], monat);
+  /* ANW-T01-1 / Review F1: der Kontobeginn, mit dem dieser Abschluss rechnet — am Eintrag festgehalten (kb), damit
+     Korrektur und erneuter Abschluss dieselbe Grundlage behalten. Ohne Kontobeginn kein Feld (byte-gleich wie bisher). */
+  const kb = kontobasis(m, monat);
   const eingefroren = yield* istEinfrierenSchritte(m, monat);
   const mitIst = { ...m, [IST_EINGEFROREN]: yield* vereinigtSchritte(ohne, eingefroren) };
   const abdruck = yield* istAbdruckSchritte(mitIst, monat);
@@ -574,7 +578,8 @@ export function* abschliessenSchritte(m, r, wer, jetzt, id, heute, opt = {}) {
   /* `stand`: Kennung dieses Abschlusses (WP-16, Nachtrag dritter Review H-2) — der Lohnexport bestätigt genau ihn;
      ein erneutes Abschließen nach dem Wiederöffnen ist ein anderer Stand, auch bei gleicher Prüfsumme. */
   const eintrag = { ...(alt || {}), abgeschlossen: true, am: ereignis.am, wer: ereignis.wer, abdruck, stand: id,
-    schema: FREEZE_SCHEMA, revision: Number.isInteger(alt && alt.revision) ? alt.revision : 1, verlauf: [...verlauf, ereignis] };
+    schema: FREEZE_SCHEMA, revision: Number.isInteger(alt && alt.revision) ? alt.revision : 1, verlauf: [...verlauf, ereignis],
+    ...(kb ? { kb } : {}) };
   /* W9-Lohn 5 / W10 M-15: die Freigabeberechtigten zum Abschluss (nur mit dem Schalter übergeben) — Grundlage des
      Ausnahmewegs „ohne zweite Freigabe“. Ohne Übergabe keine (auch keine alte) Liste. */
   if (Array.isArray(opt && opt.freigabeBerechtigte)) eintrag.freigabeBerechtigte = opt.freigabeBerechtigte.map(String);

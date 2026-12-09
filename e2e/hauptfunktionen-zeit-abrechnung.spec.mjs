@@ -127,7 +127,7 @@ test.describe.serial("Lokale E2E-Abnahme Hauptfunktionen 2: Stempeln mit Pause, 
     expect([f && f.start, f && f.ende, f && f.pause], "Frühdienst der Vorlage „leer“").toEqual(["06:00", "14:00", 30]);
     const e = m0.einheiten[0].id;
     await schreiben(C.lT, (m) => {
-      m.personen = [...m.personen, person("a1", `Stempel-${MK}`, e, "Ada"), person("a2", `Gegen-${MK}`, e, "Gea")];
+      m.personen = [...m.personen, { ...person("a1", `Stempel-${MK}`, e, "Ada"), personalnummer: "PN-9001" }, person("a2", `Gegen-${MK}`, e, "Gea")];
       m.abweichungen = { ...(m.abweichungen || {}), [`a1|${heute}`]: "F", [`a1|${SONNTAG}`]: "F", [`a2|${VERGANGEN}`]: "F" };
     });
     const ein = await api("/api/einladung", { methode: "POST", token: C.lT, rumpf: { personId: "a1", bestaetigung: { zugangscode: C.l } } });
@@ -230,9 +230,9 @@ test.describe.serial("Lokale E2E-Abnahme Hauptfunktionen 2: Stempeln mit Pause, 
     expect(csv[0].split(";").slice(0, 8)).toEqual(["Nachname", "Vorname", "Personalnummer", "Gearbeitet", "Nacht", "Sonntag", "Feiertag", "Samstag"]);
     const zeileVon = (n) => (csv.find((z) => z.startsWith(`${n};`)) || "").split(";");
     const a1 = zeileVon(`Stempel-${MK}`), a2 = zeileVon(`Gegen-${MK}`);
-    expect(a1.slice(0, 3)).toEqual([`Stempel-${MK}`, "Ada", "a1"]);
+    expect(a1.slice(0, 3), "Personalnummer, nicht die interne Kennung").toEqual([`Stempel-${MK}`, "Ada", "PN-9001"]);
     expect(a1[5], "Sonntag a1 (B-Z3: ohne Pausenabzug; nach fachlicher Klärung ggf. umkehren)").toBe("8,0");
-    expect(a2.slice(0, 6), "a2: 7,0 h, kein Sonntag").toEqual([`Gegen-${MK}`, "Gea", "a2", "7,0", "0,0", "0,0"]);
+    expect(a2.slice(0, 6), "a2: 7,0 h, kein Sonntag").toEqual([`Gegen-${MK}`, "Gea", "", "7,0", "0,0", "0,0"]);
     /* Blatt zum Gegenlesen: der offene Prüffall steht darin (Planzeit vorläufig), nichts als bestätigt ausgegeben */
     await reiter(page, "Lohnausgabe").click();
     const [blatt] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Blatt zum Gegenlesen" }).click()]);

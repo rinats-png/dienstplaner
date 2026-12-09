@@ -95,7 +95,12 @@ ersetzt: [[
 const FRIST_W188 = { datei: "src/ansichten/import-datei.jsx", zeilen: [], ersetzt: [[
   "{e.uebersprungen || 0} übersprungen.{e.planFristNichtUebernommen ? ` ${e.planFristNichtUebernommen} Einträge vor dem Beginn der Aufbewahrungsfrist wurden wegen der Plandatenfrist nicht übernommen.` : \"\"}</div>",
   "{e.uebersprungen || 0} übersprungen.</div>"]] };
-const ABWEICHUNGEN = [EINHAENGUNG, DATEI_HINWEISE, LANDEPUNKT_W5, FRIST_W188];
+/** Dokumentierte Abweichung von der Basis (Anwenderabnahme ANW-T03-3, 09.12.2026): eine Zeile je neuer Person mit Eintritt,
+    Wochenstunden und Funktion (Farbe C.dim aus der Palette, weder Radius noch Farbliteral). Prüfung:
+    pruefungen/anw-desktop-befunde.test.js. */
+const VORSCHAU_ANW = { datei: "src/ansichten/import-datei.jsx", zeilen: [
+  '            <div style={{ color: C.dim }}>Eintritt: {wert(n.eintrittAnzeige)} · Wochenstunden: {wert(n.wochenstunden).replace(".", ",")}{n.wochenstundenVorgabe ? " (Vorgabe des Betriebs)" : ""} · Funktion: {wert(n.funktion)}{n.funktionVorgabe ? " (Vorgabe)" : ""}</div>'] };
+const ABWEICHUNGEN = [EINHAENGUNG, DATEI_HINWEISE, LANDEPUNKT_W5, FRIST_W188, VORSCHAU_ANW];
 
 /** Begründete Ausnahmen (V4-3d): rote Tönungen ohne Token, das Kontrast UND Fehlertönung hält. */
 const AUSNAHMEN = [

@@ -59,6 +59,10 @@ export function aktionenStammdaten(k) {
       setzeOfflineVertrauen: (an) => mUpd((m) => ({ ...m,
         einstellungen: { ...(m.einstellungen || {}), offlineStempelVertrauen: !!an } }),
         an ? "Stempeln ohne Netz: Prüfung gelockert" : "Stempeln ohne Netz: wieder streng geprüft"),
+      /* Kontobeginn der Stundenkonten (ANW-T01-1): nur org.edit, nach dem letzten Abschluss; wann und von wem, setzt der Server. */
+      setzeKontobeginn: (tag) => mUpd((m) => ({ ...m,
+        einstellungen: { ...(m.einstellungen || {}), kontobeginn: tag } }),
+        `Stundenkonten beginnen am ${String(tag).split("-").reverse().join(".")}`),
       /* Prüfmodus der Standortprüfung (WP-20): nur die Leitung; „pflicht" mit Bestätigung in derselben
          Anfrage (Mitbestimmung), Wann/Wer setzt der Server. */
       setzeGeoModus: (modus) => mUpd((m) => {

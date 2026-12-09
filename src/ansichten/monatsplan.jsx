@@ -71,6 +71,8 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
           {!schmal && <div className="mk-umschalter"><Seg value={woche ? "woche" : "monat"} onChange={(v) => setWoche(v === "woche")} options={[{ id: "woche", label: "Woche" }, { id: "monat", label: "Monat" }]} /></div>}
           {darf(sitz, "plan.view.unit") && <Btn onClick={() => akt.aushangPDF(ym, sitz.person.bereich !== "ALLE"
             ? sitz.person.bereich : (einheiten.find((x) => !x.pool) || {}).id)}>Aushang</Btn>}
+          {/* ANW-T03-9: derselbe Export wie unter Betrieb → „Monatsplan als CSV“, mit demselben Recht (org.edit). */}
+          {darf(sitz, "org.edit") && <Btn onClick={akt.exportCSV}>Plan als CSV</Btn>}
           {darf(sitz, "plan.edit.unit") && <Btn onClick={akt.oeffneMehrfach}>Mehrfach ändern</Btn>}
           {darf(sitz, "pattern.edit") && <Btn onClick={akt.oeffneWizard}>Einrichtung</Btn>}
           {darf(sitz, "plan.edit.all") && <Btn onClick={akt.oeffneAssistent}>Planungsassistent</Btn>}

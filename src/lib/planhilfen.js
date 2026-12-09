@@ -6,7 +6,7 @@ import { heute, fLang, fKurz } from "./datum.js";
 import { n1, sgn } from "./format.js";
 import { stufeRang, ruhezeitStufe } from "../warnstufen.js";
 import { pruefeSchicht as ppugvPruefen } from "../ppugv.js";
-import { abwesenheitAm, personTag, stundenkonto, pruefen, wochenStundenGeplant, hindernisBefunde, istFachkraft } from "./fachlogik.js";
+import { abwesenheitAm, personTag, kontoPrognose, pruefen, wochenStundenGeplant, hindernisBefunde, istFachkraft } from "./fachlogik.js";
 
 
 /* ==========================================================================
@@ -72,6 +72,9 @@ export function wochenKapazitaet(m, wochen, probeAnfragen) {
    -------------------------------------------------------------------------- */
 export function monatsLage(m, tage, bes) {
   const treffer = [];
+  /* ANW-T04-2: Ohne festgelegten Bedarf (nur 0 oder offen) gibt es nichts zu erfüllen — das Fazit darf dann nicht
+     „besetzt“ sagen. */
+  let mitBedarf = false, ohneBedarf = false;
   for (const d of tage) {
     const je = bes[d] || {};
     let stufe = 0;
@@ -79,6 +82,8 @@ export function monatsLage(m, tage, bes) {
     for (const [dienstId, b] of Object.entries(je)) {
       const da = m.dienstarten.find((x) => x.id === dienstId);
       const name = da ? da.kurz || da.name : dienstId;
+      if (b.bedarfOffen) ohneBedarf = true;
+      else if (b.soll > 0 || (b.qual || []).length > 0) mitBedarf = true;
       if (b.status === "danger") {
         stufe = 2;
         gruende.push(`${name} ${b.anzahl - b.soll}`);
@@ -94,6 +99,7 @@ export function monatsLage(m, tage, bes) {
   }
   return {
     tage: treffer,
+    mitBedarf, ohneBedarf,
     dringend: treffer.filter((x) => x.stufe === 2).length,
     knapp: treffer.filter((x) => x.stufe === 1).length,
   };
@@ -154,7 +160,7 @@ export function folgenPruefen(m, person, datum, dienstId) {
   if (std > 48) hinweise.push({ art: "danger", text: `Ergibt ${n1(std)} h in dieser Kalenderwoche — über der Höchstgrenze von 48 h` });
   else if (std > 44) hinweise.push({ art: "warn", text: `Ergibt ${n1(std)} h in dieser Kalenderwoche` });
 
-  const kto = stundenkonto(m, person, datum.slice(0, 7));
+  const kto = kontoPrognose(m, person, datum.slice(0, 7));
   /* Ohne Ist-Daten keine Hochrechnung — null + Dauer wäre eine erfundene Zahl. */
   hinweise.push({ art: "info", text: kto === null ? `Stundenkonto: ${ISTDATEN_TEXT}` : `Stundenkonto danach etwa ${sgn(kto + dauer(da))} h` });
   return { hindernisse: hind, hinweise, dienstart: da };

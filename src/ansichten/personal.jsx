@@ -47,12 +47,19 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
       setFilter("alle");
   }, [standortId]);
 
+  /* ANW-T03-2: Wer erst später eintritt, steht schon in der Liste (sonst wirkt er nicht angelegt und wird doppelt
+     erfasst); Einheit und Standort gelten dann am Eintrittstag. */
+  const kuenftig = (p) => !eintrittFehlt(p) && !!p.eintritt && p.eintritt > d0 && !p.austritt && p.status !== "gesperrt";
+  const stichtag = (p) => (kuenftig(p) ? p.eintritt : d0);
+  const gelistet = (p) => imDienst(p, d0) || !!p.austritt || eintrittFehlt(p) || kuenftig(p);
+  const eintrittText = (p) => (kuenftig(p) ? `Eintritt am ${p.eintritt.split("-").reverse().join(".")}` : "");
+
   /* Datenreview PR #130 (1): Ohne Eintritt ist eine Person an keinem Tag im Dienst — sie bleibt trotzdem in
      der Liste (sonst wäre sie unauffindbar und ihr Eintritt nicht nachzutragen). */
   const zeilen = useMemo(() => m.personen
-    .filter((p) => imDienst(p, d0) || p.austritt || eintrittFehlt(p))
-    .filter((p) => personAmStandort(m, p, standortId, d0))
-    .filter((p) => filter === "alle" ? true : filter === "aus" ? !!p.austritt : einheitAm(p, d0) === filter)
+    .filter(gelistet)
+    .filter((p) => personAmStandort(m, p, standortId, stichtag(p)))
+    .filter((p) => filter === "alle" ? true : filter === "aus" ? !!p.austritt : einheitAm(p, stichtag(p)) === filter)
     .filter((p) => such ? `${p.vorname} ${p.nachname}`.toLowerCase().includes(such.toLowerCase()) : true)
     .map((p) => ({ p, url: urlaubskonto(m, p, jahr), kto: stundenkonto(m, p, ym), nacht: nachtJahr(m, p, jahr) })), [m, filter, such, ym, standortId]);
 
@@ -109,7 +116,7 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
           sub: `auf ${kennzahlen.plus.length} Personen` },
       ]} />
 
-      {darf(sitz, "staff.edit") && m.personen.filter((p) => imDienst(p, d0)).length <= 1 && (
+      {darf(sitz, "staff.edit") && m.personen.filter((p) => !p.austritt && gelistet(p)).length <= 1 && (
         <Card style={{ padding: 28, marginBottom: 22 }}>
           <Rubrik>Erster Schritt</Rubrik>
           <div style={{ fontSize: 23, fontWeight: 300, letterSpacing: "-.03em", margin: "10px 0 8px" }}>
@@ -153,7 +160,7 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
       {ansicht === "karten" ? (
         <div className="personenraster">
           {zeilen.map(({ p, url, kto }) => {
-            const e = m.einheiten.find((x) => x.id === einheitAm(p, d0));
+            const e = m.einheiten.find((x) => x.id === einheitAm(p, stichtag(p)));
             const konto = zeigt && kontoSichtbar(sitz, p);
             return (
               <div key={p.id} className="karte kachel-karte karte-hover" {...klickbar(() => oeffnePerson(p.id))} style={{ cursor: "pointer" }}>
@@ -161,7 +168,7 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
                   <Avatar person={p} style={{ opacity: p.austritt ? .45 : 1 }} />
                   <div style={{ minWidth: 0, flex: 1 }}>
                     <div style={{ fontSize: 15, fontWeight: 640 }}>{p.vorname} {p.nachname}</div>
-                    <div style={{ fontSize: 12.5, color: C.dim }}>{p.funktion || rollenName(m, p.rolle)}{p.austritt ? ` · ausgetreten ${fKurz(p.austritt)}` : ""}{eintrittFehlt(p) ? " · Eintritt fehlt" : ""}</div>
+                    <div style={{ fontSize: 12.5, color: C.dim }}>{p.funktion || rollenName(m, p.rolle)}{p.austritt ? ` · ausgetreten ${fKurz(p.austritt)}` : ""}{eintrittFehlt(p) ? " · Eintritt fehlt" : ""}{kuenftig(p) ? ` · ${eintrittText(p)}` : ""}</div>
                   </div>
                   <Pill size="sm">{rollenName(m, p.rolle)}</Pill>
                 </div>
@@ -184,7 +191,7 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
           <thead><tr>{["Person", m.einheitLabel, "Zugangsart", "Qualifikationen", "Resturlaub", "Stundenkonto", `Nacht ${jahr}`, ""].map((h, i) => (
             <th key={i} style={{ textAlign: i > 3 ? "right" : "left", padding: "14px 18px", borderBottom: `1px solid ${C.lineSoft}` }}><Lab>{h}</Lab></th>))}</tr></thead>
           <tbody>{zeilen.map(({ p, url, kto, nacht }) => {
-            const e = m.einheiten.find((x) => x.id === einheitAm(p, d0));
+            const e = m.einheiten.find((x) => x.id === einheitAm(p, stichtag(p)));
             const r = rolle(p.rolle);
             return (<tr key={p.id} className="row">
               {/* WP-40 (WCAG 2.5.3): kein eigener Name; die Zelle heißt, was sichtbar in ihr steht (Name, Funktion). */}
@@ -195,7 +202,7 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
                   <div style={{ minWidth: 0 }}>
                     <div style={{ fontSize: 14, fontWeight: 550, opacity: p.austritt ? .5 : 1 }}>
                       {p.nachname}, {p.vorname}</div>
-                    <div style={{ fontSize: 12, color: C.dimmer }}>{p.funktion}{p.austritt ? ` · ausgetreten ${fKurz(p.austritt)}` : ""}{eintrittFehlt(p) ? `${p.funktion ? " · " : ""}Eintritt fehlt` : ""}</div>
+                    <div style={{ fontSize: 12, color: C.dimmer }}>{p.funktion}{p.austritt ? ` · ausgetreten ${fKurz(p.austritt)}` : ""}{eintrittFehlt(p) ? `${p.funktion ? " · " : ""}Eintritt fehlt` : ""}{kuenftig(p) ? `${p.funktion ? " · " : ""}${eintrittText(p)}` : ""}</div>
                   </div>
                 </div></td>
               <td style={{ padding: "13px 18px", borderBottom: `1px solid ${C.lineSoft}`, fontSize: 13, color: e ? lesbar(e.farbe) : C.dimmer }}>{e ? e.name : "—"}</td>
@@ -237,7 +244,8 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
                   <div style={{ fontSize: 11.5, color: C.dimmer, ...NUM }}>{stundenText(nacht.anzahl, String)} Dienste</div></td>
               </>) : <td colSpan={3} style={{ padding: "13px 18px", borderBottom: `1px solid ${C.lineSoft}`, textAlign: "right", fontSize: 12.5, color: C.dimmer }}>
                 {zeigt ? "Konten dieser Person nicht im eigenen Bereich" : "Konten nur für die Planung sichtbar"}</td>}
-              <td aria-hidden="true" style={{ padding: "13px 18px", borderBottom: `1px solid ${C.lineSoft}`, textAlign: "right", color: C.dimmer }}><Icon n="chevron-rechts" size={16} /></td>
+              {/* ANW-T03-7: Der Pfeil öffnet wie die Namenszelle (Maus und Finger); Tastatur und Vorlesen nutzen die Namenszelle. */}
+              <td aria-hidden="true" onClick={() => oeffnePerson(p.id)} style={{ padding: "13px 18px", borderBottom: `1px solid ${C.lineSoft}`, textAlign: "right", color: C.dimmer, cursor: "pointer" }}><Icon n="chevron-rechts" size={16} /></td>
             </tr>); })}</tbody>
         </table>
         </Scrollbereich>
@@ -246,7 +254,7 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
       {darf(sitz, "staff.edit") && (
         <Fussleiste>
           <span style={{ fontSize: 13.5, color: C.dim, flex: 1, minWidth: 130 }}>
-            {zeilen.length} von {m.personen.filter((p) => imDienst(p, d0)).length} angezeigt</span>
+            {zeilen.length} von {m.personen.filter(gelistet).length} angezeigt</span>
           {importErlaubt(sitz) && <Btn onClick={akt.oeffneImport}>Importieren</Btn>}
           <Btn kind="primary" onClick={() => setNeu(true)}>Person hinzufügen</Btn>
         </Fussleiste>)}
@@ -270,6 +278,10 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
             <Field label="Urlaubsanspruch" hint="Vorgabe 30 Tage — bitte prüfen."><Inp type="number" value={f.urlaubsanspruch} onChange={(e) => setF({ ...f, urlaubsanspruch: Number(e.target.value) })} /></Field>
             <Field label="Eintritt" hint="Leer lassen, wenn noch offen: Geplant und abgerechnet wird erst ab dem Eintrittsdatum."><Inp type="date" value={f.eintritt} onChange={(e) => setF({ ...f, eintritt: e.target.value })} /></Field>
           </div>
+          {/* ANW-T04-3: Folge des leeren Felds vor dem Speichern nennen; ein Datum setzt nur der ausdrückliche Klick. */}
+          {!f.eintritt && <div role="status" style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", fontSize: 13, color: C.warn }}>
+            <span style={{ flex: 1, minWidth: 220 }}>Ohne Eintritt wird die Person angelegt, aber noch nicht eingeplant.</span>
+            <Btn size="sm" onClick={() => setF({ ...f, eintritt: heute() })}>Heute als Eintritt eintragen</Btn></div>}
           <Field label="Zugangsart" hint={`${rolle(f.rolle).text} — ${rolle(f.rolle).berechnet && preisWirkung(f.rolle) > 0 ? `kostet ${eur(preisWirkung(f.rolle))} je Monat` : "ohne Zusatzkosten"}.`}>
             <Sel value={f.rolle} onChange={(e) => setF({ ...f, rolle: e.target.value })}>
               {ROLLEN.filter((x) => !x.extern).map((x) => <option key={x.id} value={x.id}>{rollenName(m, x.id)}</option>)}</Sel></Field>

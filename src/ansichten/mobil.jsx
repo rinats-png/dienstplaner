@@ -34,7 +34,7 @@ import { urlaubAntragFehler } from "../lib/antragpruefung.js";
 import { Fehlerband } from "../gestalt/ansichten.jsx";
 import { KrankmeldungenOffen } from "./krankmeldungen-offen.jsx";
 import { festEingeplant, FEST_EINGEPLANT_TEXT } from "./anheftungen.jsx";
-import { TelefonKopf, TelefonWoche, TelefonKacheln, naechsterDienst, heldOrt } from "../komponenten/telefon-heute.jsx";
+import { TelefonKopf, TelefonWoche, TelefonKacheln, naechsterDienst, heldOrt, pauseText, dauerText } from "../komponenten/telefon-heute.jsx";
 import { MehrListe } from "../komponenten/uebersichten-2.jsx";
 import { KalenderAbo, kalenderAboErlaubt } from "../komponenten/kalender-abo.jsx";
 import { PlanWoche } from "../komponenten/uebersichten-3.jsx";
@@ -100,7 +100,7 @@ export const MBlatt = ({ offen, onClose, titel, children }) => {
 };
 
 /* ================================ HEUTE ================================= */
-export function MHeute({ sitz, akt, setTab, oeffnen }) {
+export function MHeute({ sitz, akt, setTab, oeffnen, zeige = (z) => setTab(z.tab) }) {
   const m = sitz.mandant, p = sitz.person;
   const d0 = heute();
   const map = Object.fromEntries(m.dienstarten.map((d) => [d.id, d]));
@@ -114,6 +114,15 @@ export function MHeute({ sitz, akt, setTab, oeffnen }) {
   const ungeplant = istUngeplant((m.erfassung || {})[`${p.id}|${d0}`]);
   const naechster = da ? null : naechsterDienst(m, p, d0);   // W3 (W4-Abnahme 43): nächster veröffentlichter Dienst
 
+  /* Aufgaben der eigenen Person öffnen das Blatt, in dem sie sich erledigen lassen — nicht nur den Plan. */
+  const zuAufgabe = (a) => {
+    const blatt = a.ziel === "meine" && { zeiten: "zeiten", post: "post", nachweis: "nachweise" }[a.art];
+    if (blatt) oeffnen(blatt);
+    else if (a.art === "einsatz" || a.ziel === "antraege" || a.ziel === "boerse") setTab("anliegen");
+    else if (a.ziel === "meine") setTab("plan");
+    else oeffnen(a.ziel);
+  };
+
   return (
     <div>
       <TelefonKopf p={p} d0={d0} />
@@ -126,14 +135,18 @@ export function MHeute({ sitz, akt, setTab, oeffnen }) {
           <div className="th-oben"><span className="th-rubrik">Dein Dienst heute</span><span className="th-marke">{da.name}</span></div>
           <div className="th-zeit">{da.start} – {da.ende}</div>
           <div className="th-ort">{heldOrt(m, p, d0, da)}</div>
+          {pauseText(da) && <div className="th-ort">{pauseText(da)}</div>}
           {festEingeplant(m, p.id, d0) && <MFest />}
           {!vorgang.vortag && <div className="th-stempel"><MStempel sitz={sitz} akt={akt} vorgang={vorgang} /><StempelPuffer akt={akt} /></div>}
         </section>
       ) : naechster && !vorgang.offen ? (
         <section className="th-held" aria-label="Nächster Dienst">
-          <div className="th-oben"><span className="th-rubrik">Nächster Dienst</span><span className="th-marke">{naechster.da.name}</span></div>
-          <div className="th-zeit">{naechster.da.start} – {naechster.da.ende}</div>
-          <div className="th-ort">{DOW[dow(naechster.d)]}, {fKurz(naechster.d)} · {n1(dauer(naechster.da))} h{naechster.da.ort ? ` · ${naechster.da.ort}` : ""}</div>
+          <button type="button" className="th-heldknopf" onClick={() => zeige({ tab: "plan", tag: naechster.d })}>
+            <span className="th-oben"><span className="th-rubrik">Nächster Dienst</span><span className="th-marke">{naechster.da.name}</span></span>
+            <span className="th-zeit">{naechster.da.start} – {naechster.da.ende}</span>
+            <span className="th-ort">{DOW[dow(naechster.d)]}, {fKurz(naechster.d)} · {dauerText(naechster.da)}{naechster.da.ort ? ` · ${naechster.da.ort}` : ""}</span>
+            <span className="th-weiter">Tag im Plan öffnen<Icon n="chevron-rechts" size={16} /></span>
+          </button>
         </section>
       ) : null}
       {vorgang.vortag ? (
@@ -167,7 +180,7 @@ export function MHeute({ sitz, akt, setTab, oeffnen }) {
 
       <KorrekturKarte sitz={sitz} akt={akt} />
       <TelefonWoche m={m} p={p} d0={d0} onPlan={() => setTab("plan")} />
-      <TelefonKacheln m={m} p={p} d0={d0} setTab={setTab} />
+      <TelefonKacheln m={m} p={p} d0={d0} setTab={setTab} zeigeKonto={() => zeige({ tab: "anliegen", konto: true })} />
 
       {da && morgenDa && (
         <MKarte style={{ padding: "15px 18px", display: "flex", alignItems: "center", gap: 13 }}>
@@ -194,7 +207,7 @@ export function MHeute({ sitz, akt, setTab, oeffnen }) {
         <Rubrik style={{ margin: "26px 0 12px" }}>Das wartet auf dich</Rubrik>
         {aufgaben.map((a, i) => (
           <MKarte key={i} ton={a.dringend ? "danger" : undefined}
-            onClick={() => { if (a.ziel === "meine") setTab("plan"); else if (a.ziel === "antraege" || a.ziel === "boerse") setTab("anliegen"); else oeffnen(a.ziel); }}>
+            onClick={() => zuAufgabe(a)}>
             <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
               <span style={{ width: 40, height: 40, borderRadius: "var(--v4-r-mittel)", flexShrink: 0, display: "flex",
                 alignItems: "center", justifyContent: "center", fontSize: 17, fontWeight: 700,
@@ -265,14 +278,18 @@ export function MStempel({ sitz, akt, vorgang }) {
 }
 
 /* =============================== MEIN PLAN ============================== */
-export function MPlan({ sitz, akt, oeffnen }) {
+export function MPlan({ sitz, akt, oeffnen, startTag, startGenutzt }) {
   const m = sitz.mandant, ich = sitz.person;
   const [ansicht, setAnsicht] = useState("woche");   // W3 (W4-Abnahme 44): Woche mit KW-Tageskarten zuerst, wie Referenz
   const [schnell, setSchnell] = useState("alle");
   const [ym, setYm] = useState(heute().slice(0, 7));
   const map = Object.fromEntries(m.dienstarten.map((d) => [d.id, d]));
-  const [gewaehlt, setGewaehlt] = useState(null);
-  const [woche, setWoche] = useState(() => wocheAb(heute()));   // W8: Ansicht „Woche“, Blättern nach KW (Referenz 44)
+  const [gewaehlt, setGewaehlt] = useState(() => (startTag ? { datum: startTag, t: personTag(m, ich, startTag) } : null));
+  useEffect(() => { if (startTag && startGenutzt) startGenutzt(); }, []);   // Sprung von „Heute“ gilt einmal
+  /* Rückfrage vor dem Veröffentlichen eines Tauschgesuchs: Fokus auf „Abbrechen“. */
+  const abbrechen = useRef(null);
+  useEffect(() => { if (gewaehlt && gewaehlt.frage && abbrechen.current) abbrechen.current.focus(); }, [gewaehlt]);
+  const [woche, setWoche] = useState(() => wocheAb(startTag || heute()));   // W8: Ansicht „Woche“, Blättern nach KW (Referenz 44)
   const offen = offeneErfassung(m, ich, addDays(heute(), -1));
   const frei = freigabeStand(m, ym);
 
@@ -351,7 +368,7 @@ export function MPlan({ sitz, akt, oeffnen }) {
                   <div style={{ fontSize: 16.5, fontWeight: 600, letterSpacing: "-.015em" }}>
                     {da ? da.name : t.abwesenheit ? abwArt(t.abwesenheit.art).label : t.quelle === "extern" ? "nicht beschäftigt" : t.quelle === "entwurf" ? "noch nicht veröffentlicht" : "frei"}</div>
                   <div style={{ fontSize: 14, color: C.dim, marginTop: 3, ...NUM }}>
-                    {da ? `${da.start} – ${da.ende} · ${n1(dauer(da))} h` : t.abwesenheit ? `bis ${fDatum(t.abwesenheit.bis)}` : ""}
+                    {da ? `${da.start} – ${da.ende} · ${dauerText(da)}` : t.abwesenheit ? `bis ${fDatum(t.abwesenheit.bis)}` : ""}
                   </div>
                   {da && da.ort && <div style={{ fontSize: 12.5, color: C.dimmer, marginTop: 2 }}>{da.ort}</div>}
                   {da && festEingeplant(m, ich.id, d) && <MFest />}
@@ -396,12 +413,13 @@ export function MPlan({ sitz, akt, oeffnen }) {
         {gewaehlt && (() => {
           const da = gewaehlt.t.dienstId && map[gewaehlt.t.dienstId];
           const w = wunschAm(m, ich.id, gewaehlt.datum);
+          const gesuch = m.anfragen.find((a) => a.personId === ich.id && a.typ === "tausch" && a.status === "offen" && a.von === gewaehlt.datum);
           return (<>
             {da && (
               <MKarte style={{ background: `${da.farbe}0E`, border: `1px solid ${da.farbe}33` }}>
                 <div style={{ fontSize: 20, fontWeight: 650 }}>{da.name}</div>
                 <div style={{ fontSize: 15.5, color: C.dim, marginTop: 4, ...NUM }}>
-                  {da.start} – {da.ende} · {n1(dauer(da))} h</div>
+                  {da.start} – {da.ende} · {dauerText(da)}</div>
                 {da.ort && <div style={{ fontSize: 13.5, color: C.dimmer, marginTop: 4 }}>{da.ort}</div>}
                 {festEingeplant(m, ich.id, gewaehlt.datum) && <MFest />}
                 {nachtAnteil(da, m.einstellungen) > 0 && <div style={{ fontSize: 13, color: C.violet, marginTop: 8, ...NUM }}>
@@ -409,9 +427,22 @@ export function MPlan({ sitz, akt, oeffnen }) {
               </MKarte>)}
             {da && (
               <div style={{ display: "grid", gap: 10 }}>
+                {gesuch ? (<>
+                  <div className="th-frage">Für diesen Tag steht dein Tauschgesuch in der Tauschbörse.</div>
+                  <Btn kind="quiet" className="th-aktion" onClick={() => { akt.zieheAntragZurueck(gesuch.id); setGewaehlt(null); }}>
+                    Tauschgesuch zurücknehmen</Btn>
+                </>) : gewaehlt.frage ? (<>
+                  <div className="th-frage" role="alert">Tauschgesuch veröffentlichen? Es ist sofort sichtbar: Alle im Betrieb, auch
+                    aus anderen Bereichen, sowie Planung und Leitung sehen deinen Namen und diesen Tag. Du kannst es zurücknehmen,
+                    solange es offen ist.</div>
+                  <Btn kind="primary" className="th-aktion" onClick={() => { akt.tauschAusPlan(gewaehlt.datum); setGewaehlt(null); }}>
+                    Jetzt veröffentlichen</Btn>
+                  <button type="button" ref={abbrechen} className="btn btn-quiet th-aktion"
+                    onClick={() => setGewaehlt({ datum: gewaehlt.datum, t: gewaehlt.t })}>Abbrechen</button>
+                </>) : (
                 <Btn kind="primary" style={{ height: 50, borderRadius: "var(--v4-r-gross)", fontSize: 15.5 }}
-                  onClick={() => { akt.tauschAusPlan(gewaehlt.datum); setGewaehlt(null); }}>
-                  Tausch für diesen Tag suchen</Btn>
+                  onClick={() => setGewaehlt({ ...gewaehlt, frage: true })}>
+                  Tausch für diesen Tag suchen</Btn>)}
                 <Btn style={{ height: 50, borderRadius: "var(--v4-r-gross)", fontSize: 15.5 }}
                   onClick={() => { akt.oeffneAntrag(gewaehlt.datum); setGewaehlt(null); }}>
                   Frei beantragen</Btn>
@@ -437,7 +468,7 @@ export function MPlan({ sitz, akt, oeffnen }) {
 }
 
 /* =============================== ANLIEGEN =============================== */
-export function MAnliegen({ sitz, akt, oeffnen }) {
+export function MAnliegen({ sitz, akt, oeffnen, zumKonto, kontoGezeigt }) {
   const m = sitz.mandant, ich = sitz.person;
   const map = Object.fromEntries(m.dienstarten.map((d) => [d.id, d]));
   const meine = m.anfragen.filter((a) => a.personId === ich.id)
@@ -448,6 +479,17 @@ export function MAnliegen({ sitz, akt, oeffnen }) {
   const ktoV = useMemo(() => kontoVerlauf(m, ich, heute().slice(0, 7), 6), [m, ich.id]);
   const ktoJetzt = ktoV.length ? ktoV[ktoV.length - 1].kto : 0;
   const ktoTrend = ktoV.length > 1 ? ktoJetzt - ktoV[0].kto : 0;
+  const konto = useRef(null);
+  useEffect(() => {
+    if (!zumKonto || !konto.current) return;
+    konto.current.focus({ preventScroll: true });
+    konto.current.scrollIntoView({ block: "start" });
+    if (kontoGezeigt) kontoGezeigt();
+  }, []);
+  /* Offene Anträge stehen immer in der Liste, sonst ließe sich ein älteres Gesuch nicht zurücknehmen. */
+  const antraege = meine.filter((a) => a.typ !== "einsatz");
+  const offene = antraege.filter((a) => a.status === "offen");
+  const zeilen = [...offene, ...antraege.filter((a) => a.status !== "offen")].slice(0, Math.max(8, offene.length));
 
   return (
     <div>
@@ -506,18 +548,23 @@ export function MAnliegen({ sitz, akt, oeffnen }) {
         })}
       </>)}
 
-      <Rubrik style={{ margin: "28px 0 12px" }}>Mein Stundenkonto</Rubrik>
-      <Kontoblatt m={m} verlauf={ktoV} jetzt={ktoJetzt} trend={ktoTrend} />
+      <section ref={konto} tabIndex={-1} aria-label="Mein Stundenkonto" className="th-sprungziel">
+        <Rubrik style={{ margin: "28px 0 12px" }}>Mein Stundenkonto</Rubrik>
+        <Kontoblatt m={m} verlauf={ktoV} jetzt={ktoJetzt} trend={ktoTrend} />
+      </section>
 
-      {meine.filter((a) => a.typ !== "einsatz").length > 0 && (<>
+      {antraege.length > 0 && (<>
         <Rubrik style={{ margin: "24px 0 11px" }}>Meine Anträge</Rubrik>
         <MKarte style={{ padding: "4px 18px" }}>
-          {meine.filter((a) => a.typ !== "einsatz").slice(0, 8).map((a) => (
+          {zeilen.map((a) => (
             <MZeile key={a.id}
               links={`${a.typ === "tausch" ? "Tausch" : abwArt(a.art).label} ${fKurz(a.von)}`}
               unten={a.bis !== a.von ? `bis ${fKurz(a.bis)}` : a.antwort || null}
-              rechts={<Pill size="sm" tone={a.status === "offen" ? "warn" : a.status === "genehmigt" ? "ok" : "danger"}>
-                {a.status}</Pill>} />))}
+              rechts={<span className="th-zeilenende"><Pill size="sm" tone={a.status === "offen" ? "warn" : a.status === "genehmigt" ? "ok" : "danger"}>
+                {a.status}</Pill>
+                {a.typ === "tausch" && a.status === "offen" && (
+                  <Btn size="sm" kind="quiet" className="th-zurueck" aria-label={`Zurücknehmen: Tauschgesuch ${fKurz(a.von)}`}
+                    onClick={() => akt.zieheAntragZurueck(a.id)}>Zurücknehmen</Btn>)}</span>} />))}
         </MKarte>
       </>)}
     </div>);
@@ -621,6 +668,17 @@ export function MobilSchale({ sitz, akt: aktRoh, aufRechner, dialoge, startTab, 
   const m = sitz.mandant, p = sitz.person;
   const ungelesen = (m.nachrichten || []).filter((n) => n.personId === p.id && !n.gelesen).length;
   const oeffnen = (was) => setBlatt(was);
+  /* Sprungziel innerhalb eines Reiters (Tag im Plan, Stundenkonto); der Zielreiter verbraucht es beim Öffnen. */
+  const [ziel, setZiel] = useState(null);
+  const zeige = (z) => { setZiel(z); setTab(z.tab); };
+  /* „Einschalten“ nur anbieten, wenn der Server Mitteilungen auf dem Gerät eingerichtet hat (Schlüssel vorhanden). */
+  const [pushBereit, setPushBereit] = useState(null);
+  useEffect(() => {
+    if (blatt !== "melden" || !SP.pushMoeglich()) return undefined;
+    let aktiv = true;
+    SP.zustellwerte().then((w) => { if (aktiv) setPushBereit(!!(w && w.vapid)); });
+    return () => { aktiv = false; };
+  }, [blatt]);
   /* AB-2 (W9): Nach dem Reiterwechsel steht der Fokus am Anfang des neuen Inhalts, nicht unten auf dem Reiter. */
   const inhalt = useRef(null);
   const wechsle = (id) => { setTab(id); if (inhalt.current) inhalt.current.focus({ preventScroll: true }); };
@@ -634,9 +692,9 @@ export function MobilSchale({ sitz, akt: aktRoh, aufRechner, dialoge, startTab, 
       <main id="m-inhalt" ref={inhalt} tabIndex={-1} style={{ padding: "20px 18px 10px" }}>
         {/* B-P2: Hinweise der Schale (Offlineleiste) über jedem Reiter, nicht nur in der Rechneransicht. */}
         {hinweise}
-        {tab === "heute" && <MHeute sitz={sitz} akt={akt} setTab={setTab} oeffnen={oeffnen} />}
-        {tab === "plan" && <MPlan sitz={sitz} akt={akt} oeffnen={oeffnen} />}
-        {tab === "anliegen" && <MAnliegen sitz={sitz} akt={akt} oeffnen={oeffnen} />}
+        {tab === "heute" && <MHeute sitz={sitz} akt={akt} setTab={setTab} oeffnen={oeffnen} zeige={zeige} />}
+        {tab === "plan" && <MPlan sitz={sitz} akt={akt} oeffnen={oeffnen} startTag={ziel && ziel.tag} startGenutzt={() => setZiel(null)} />}
+        {tab === "anliegen" && <MAnliegen sitz={sitz} akt={akt} oeffnen={oeffnen} zumKonto={!!(ziel && ziel.konto)} kontoGezeigt={() => setZiel(null)} />}
         {tab === "mehr" && <MMehr sitz={sitz} akt={akt} oeffnen={oeffnen} aufRechner={aufRechner} />}
       </main>
 
@@ -972,9 +1030,11 @@ export function MobilSchale({ sitz, akt: aktRoh, aufRechner, dialoge, startTab, 
                   ? "Dieses Gerät unterstützt keine Mitteilungen. Auf dem iPhone muss CENTRIC dafür auf dem Startbildschirm liegen."
                   : SP.pushAktiv()
                     ? "Eingeschaltet. Du wirst bei kurzfristigen Änderungen unterrichtet."
-                    : "Ausgeschaltet. Du erfährst von Änderungen erst beim nächsten Öffnen."}
+                    : pushBereit === false
+                      ? "Derzeit nicht verfügbar: nicht eingerichtet oder keine Verbindung. Frag bei Planung oder Leitung nach."
+                      : "Ausgeschaltet. Du erfährst von Änderungen erst beim nächsten Öffnen."}
               </div>
-              {SP.pushMoeglich() && (
+              {SP.pushMoeglich() && (SP.pushAktiv() || pushBereit) && (
                 <button onClick={() => akt.pushUmschalten(!SP.pushAktiv())}
                   style={{ marginTop: 12, padding: "11px 18px", borderRadius: "var(--v4-r-mittel)", border: "none",
                     background: SP.pushAktiv() ? C.flaecheStill : C.accent,
@@ -1078,7 +1138,7 @@ export function MobilSchale({ sitz, akt: aktRoh, aufRechner, dialoge, startTab, 
             <MKarte key={d}>
               <div style={{ fontSize: 15.5, fontWeight: 600, ...NUM }}>{fLang(d)}</div>
               <div style={{ fontSize: 13.5, color: C.dim, marginTop: 4, ...NUM }}>
-                geplant {da.start}–{da.ende} · {n1(dauer(da))} h</div>
+                geplant {da.start}–{da.ende} · {dauerText(da)}</div>
               <Btn kind="ok" style={{ width: "100%", height: 46, marginTop: 13, borderRadius: "var(--v4-r-gross)" }}
                 onClick={() => akt.bestaetigeZeit(p.id, d, null, null, "")}>Wie geplant</Btn>
             </MKarte>);
