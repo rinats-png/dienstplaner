@@ -212,7 +212,7 @@ export function aktionenStammdaten(k) {
         else setAusgabe({ titel: `Lohnausgabe — ${ZUSCHLAGSBASIS_HINWEIS}`, inhalt });
       },
       exportLohnBlatt: (ym) => {
-        const inhalt = lohnausgabeText(sitz.mandant, ym);
+        const inhalt = lohnausgabeText(betriebMitKonten(sitz, sitz.mandant), ym);
         if (lade(lohnausgabeDateiname(sitz.mandant, ym, "txt"),
           inhalt, "text/plain;charset=utf-8")) melde("Blatt zum Gegenlesen heruntergeladen.");
         else setAusgabe({ titel: "Lohnausgabe zum Gegenlesen", inhalt });

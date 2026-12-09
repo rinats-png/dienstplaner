@@ -6,6 +6,11 @@ import { bestandFuerRolle } from "../server/lib/rechte.mjs";
 import { aktionenAusgaben } from "../src/app/aktionen/ausgaben.js";
 import { aktionenStammdaten } from "../src/app/aktionen/stammdaten.js";
 import { heuteBerlin } from "../server/lib/zeiterfassung.mjs";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { Lohnausgabe } from "../src/ansichten/lohnausgabe.jsx";
+import { betriebMitKonten, kontoSichtbar } from "../src/lib/fachlogik.js";
+import { n2 } from "../src/lib/format.js";
 
 const ym = heuteBerlin().slice(0, 7);
 const person = (id, rolle, einheit, extra = {}) => ({ id, vorname: "V", nachname: `Name-${id}`, rolle, bereich: einheit,
@@ -32,7 +37,8 @@ function ausgeben(rolle, id) {
   aktionenAusgaben(k).exportZuschlaege(ym);
   const s = aktionenStammdaten(k);
   s.exportDATEV(ym);
-  return { m, dateien: [...dateien] };
+  s.exportLohnBlatt(ym);
+  return { m, sitz, dateien: [...dateien] };
 }
 
 describe("Dateiausgaben im Sichtumfang der Tabelle", () => {
@@ -47,15 +53,47 @@ describe("Dateiausgaben im Sichtumfang der Tabelle", () => {
 
   it("Schichtverantwortung: nur eigene Person und eigener Bereich", () => {
     const { dateien: d } = ausgeben("subplaner", "s1");
-    expect(d).toHaveLength(2);
-    for (const inhalt of d) {
+    expect(d).toHaveLength(3);
+    for (const inhalt of d.slice(0, 2)) {
       expect(inhalt).toContain("Name-a1");
       for (const fremd of ["Name-b1", "Name-sp1", "Name-l1"]) expect(inhalt).not.toContain(fremd);
     }
   });
 
+  it("Reiter Lohnausgabe und Blatt: Summen wie die CSV-Datei", () => {
+    for (const [rolle, id, personen] of [["subplaner", "s1", ["a1", "s1"]], ["leitung", "l1", ["a1", "b1", "sp1", "s1"]]]) {
+      const { m, sitz, dateien: [, csv, blatt] } = ausgeben(rolle, id);
+      const zeilen = csv.split("\r\n").slice(1).map((z) => z.split(";"));
+      const summe = zeilen.reduce((a, z) => a + Number(z[5].replace(",", ".")), 0);
+      const anzahl = new Set(zeilen.map((z) => z[0])).size;
+      expect(anzahl).toBeGreaterThan(0);
+      expect(blatt).toContain(`${zeilen.length} Lohnartensätze für ${anzahl} Personen.`);
+      expect(blatt).toContain(n2(summe));
+      const html = renderToStaticMarkup(createElement(Lohnausgabe, { sitz, ym, akt: {} }));
+      expect(html).toContain(n2(summe));
+      const fremde = m.personen.filter((p) => !personen.includes(p.id));
+      for (const p of fremde) for (const text of [html, blatt]) expect(text).not.toContain(p.nachname);
+      const ohne = { ...m, personen: m.personen.map((p) => ({ ...p, personalnummer: "" })) };
+      const namen = renderToStaticMarkup(createElement(Lohnausgabe, { sitz: { ...sitz, mandant: ohne }, ym, akt: {} }));
+      for (const p of m.personen) {
+        if (kontoSichtbar(sitz, p)) expect(namen).toContain(p.nachname);
+        else expect(namen).not.toContain(p.nachname);
+      }
+    }
+  });
+
+  it("Abgeschlossener Monat: Ist-Einträge und Freeze nur der sichtbaren Personen", () => {
+    const sitz = { rolle: "kunde", zugangRolle: "subplaner", person: { id: "s1", rolle: "subplaner" }, mandant: {} };
+    const maps = { "a1|2026-01": {}, "b1|2026-01": {}, "*|2026-01": {} };
+    const m = { personen: [{ id: "a1" }, { id: "b1", sichtbereich: "fremd" }], erfassung: maps, einstempeln: maps, istEingefroren: maps };
+    sitz.mandant = m;
+    const mk = betriebMitKonten(sitz, m);
+    for (const feld of ["erfassung", "einstempeln", "istEingefroren"]) expect(Object.keys(mk[feld]).sort()).not.toContain("b1|2026-01");
+    expect(Object.keys(mk.istEingefroren)).toContain("*|2026-01");
+  });
+
   it("Leitung: unverändert alle", () => {
     const { dateien: d } = ausgeben("leitung", "l1");
-    for (const inhalt of d) for (const n of ["Name-a1", "Name-b1", "Name-sp1"]) expect(inhalt).toContain(n);
+    for (const inhalt of d.slice(0, 2)) for (const n of ["Name-a1", "Name-b1", "Name-sp1"]) expect(inhalt).toContain(n);
   });
 });
