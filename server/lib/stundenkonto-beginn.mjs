@@ -14,7 +14,8 @@
      die Leitung setzt den Tag ausdrücklich (rechte.mjs kontobeginnZusammen).
    - Stichtag: Die Anzeige rechnet Soll und Ist nur bis heute (plan.mjs stundenkonto).
      Die Planung (Ausgleich, Reihung, Planer) rechnet bis zum Monatsende (kontoPrognose).
-   - Jahreswechsel und Übertrag bleiben, wie sie waren (offene Betreiberentscheidung).
+   - Jahreswechsel (E-KONTO-3 A): Ab 2027 beginnt das Jahr mit dem Endsaldo des Vorjahres nach der Regel des Betriebs,
+     der Stundenübertrag der Person wirkt nur noch im ersten Kontojahr (stundenkonto-uebertrag.mjs).
 
    Rein und ohne Importe: Die Datei liegt unter isteinfrieren.mjs und plan.mjs.
    ========================================================================== */
@@ -79,9 +80,11 @@ export function monatsende(ym) {
   return `${ym}-${String(new Date(Date.UTC(j, mo, 0)).getUTCDate()).padStart(2, "0")}`;
 }
 
-const KONTOBEGINN_FELDER = ["kontobeginn", "kontobeginnGeaendertAm", "kontobeginnGeaendertVon"];
+/* Mit dem Kontobeginn auch die Regeln zum Jahreswechsel (E-KONTO-3 A, stundenkonto-uebertrag.mjs UEBERTRAG_FELD). */
+const KONTOBEGINN_FELDER = ["kontobeginn", "kontobeginnGeaendertAm", "kontobeginnGeaendertVon", "stundenkontoUebertrag"];
 /**
- * Ein neuer Betrieb aus einem Inhalt (Betreiber-Neuanlage, /api/bestand-anlegen) bringt keinen Kontobeginn mit (Review F6):
+ * Ein neuer Betrieb aus einem Inhalt (Betreiber-Neuanlage, /api/bestand-anlegen) bringt keinen Kontobeginn und keine
+ * Regeln zum Jahreswechsel mit (Review F6):
  * Er entsteht nur in der Bereitstellung (provisionierung.mjs, Tag der Anlage) oder über den Schreibweg der Leitung
  * (rechte.mjs kontobeginnZusammen) — nie ungeprüft aus dem Client.
  */

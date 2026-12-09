@@ -15,6 +15,7 @@ import { istVerfuegbar, zeitraumMonat, IST_NICHT_VERFUEGBAR, zeitraumBisMonat, i
 import { gewertet } from "../lohnrechnung.mjs";
 import { heute } from "./zeit.mjs";
 import { kontoAbAus, kontobasis, kontobeginn, monatsende } from "../stundenkonto-beginn.mjs";
+import { jahresAnfang, geraeumtVor } from "../stundenkonto-uebertrag.mjs";
 
 export const ABW = [
   { id: "urlaub", label: "Urlaub", kurz: "U", farbe: "#2E6B4F", urlaub: true, bezahlt: true, rang: 3 },
@@ -229,7 +230,9 @@ export function istZeitraum(m, p, von, bis) {
 /**
  * STUNDENKONTO (ANW-T01-1, server/lib/stundenkonto-beginn.mjs)
  *
- * Übertrag + Σ (Ist − Soll) ab dem 1. Januar bzw. ab dem Kontobeginn des Betriebs, wenn er später liegt.
+ * Anfang des Jahres + Σ (Ist − Soll) ab dem 1. Januar bzw. ab dem Kontobeginn des Betriebs, wenn er später liegt.
+ * Anfang (E-KONTO-3 A, stundenkonto-uebertrag.mjs): bis 2026 und im ersten Kontojahr der Stundenübertrag der Person,
+ * danach der Endsaldo des Vorjahres nach der Regel des Betriebs (Vorgabe: voll) — kontoJahresAnfang.
  *   stundenkonto  der Stand: Soll und Ist nur bis heute (Anzeige, Hinweise, Lohnvorschau offener Monate).
  *                 Vor dem Kontobeginn (auch: Monat ganz nach heute im nächsten Jahr) null — es gibt dort kein Konto.
  *   kontoPrognose bis zum Monatsende, mit dem Plan der restlichen Tage (Ausgleich, Reihung, Planer).
@@ -248,11 +251,29 @@ export function kontoZeitraum(m, p, ym, stichtag = heute()) {
   /* Ein Monat ganz nach dem Stichtag zeigt den Stand am Stichtag (Review F3), wie stundenkonto. */
   const zukunft = !!stichtag && `${ym}-01` > stichtag && !freezeStatus(m, ym);
   if (zukunft) ym = stichtag.slice(0, 7);
-  const ab = kontoAbAus(freezeStatus(m, ym) ? kontobasis(m, ym) : kontobeginn(m), ym.slice(0, 4)), ende = monatsende(ym);
+  /* N1: Ein Monat mit Abschlussgeschichte (auch wiedergeöffnet) rechnet mit der Grundlage seines ersten Abschlusses. */
+  const ab = kontoAbAus(kontobasis(m, ym), ym.slice(0, 4)), ende = monatsende(ym);
   const bis = stichtag && stichtag < ende ? stichtag : ende;
   const eintritt = typeof p?.eintritt === "string" && p.eintritt > ab ? p.eintritt.slice(0, 10) : null;
+  /* Anfang des Jahres (E-KONTO-3 A): Startsaldo oder Übertrag aus dem Vorjahr, mit Regel und nicht übertragenen Stunden. */
+  const ja = p && istVerfuegbar(m, p, zeitraumBisMonat(ym)) ? kontoJahresAnfang(m, p, Number(ym.slice(0, 4))) : null;
   return { ab, bis, kontobeginn: kontobeginn(m), eintritt, begonnen: ab <= bis, abgeschlossen: !!freezeStatus(m, ym), zukunft,
-    uebertrag: Number.isFinite(Number(p?.stundenuebertrag)) ? Number(p.stundenuebertrag) : 0 };
+    uebertrag: ja ? ja.anfang : null, jahresanfang: ja };
+}
+/**
+ * Anfang des Kontos im Jahr `jahr` (E-KONTO-3 A, stundenkonto-uebertrag.mjs) — null, wenn der Vorjahressaldo nicht
+ * rechenbar ist (Rollenschutz, fehlender Abschluss, nach dem Löschlauf fehlende Plandaten eines offenen Vorjahres).
+ */
+export function kontoJahresAnfang(m, p, jahr) {
+  return memo(m, `kja|${p.id}|${jahr}`, () => jahresAnfang(m, p, jahr, (vj) => {
+    const dez = `${vj}-12`;
+    /* Ein offener Dezember rechnet live; liegt sein Jahr (teils) vor dem schon geräumten Zeitraum, fehlen Plandaten — dann nicht geschätzt. */
+    if (!freezeStatus(m, dez)) {
+      const g = geraeumtVor(m);
+      if (g && kontoAbAus(kontobasis(m, dez), vj) < g) return null;
+    }
+    return kontoRechnen(m, p, dez, null);
+  }));
 }
 function kontoRechnen(m, p, ym, stichtag) {
   if (!istVerfuegbar(m, p, zeitraumBisMonat(ym))) return null;
@@ -271,10 +292,13 @@ function kontoRechnen(m, p, ym, stichtag) {
     const stich = st ? null : stichtag;
     /* Ein Monat ganz nach dem Stichtag (Review F3): der Stand am Stichtag, nicht „beginnt am“ oder „–“. */
     if (stich && `${ym}-01` > stich) return kontoRechnen(m, p, stich.slice(0, 7), stich);
-    const ab = kontoAbAus(st ? kontobasis(m, ym) : kontobeginn(m), ym.slice(0, 4)), ende = monatsende(ym);
+    /* N1: kontobasis auch für den wiedergeöffneten Monat (nicht der heutige Kontobeginn). */
+    const ab = kontoAbAus(kontobasis(m, ym), ym.slice(0, 4)), ende = monatsende(ym);
     const bis = stich && stich < ende ? stich : ende;
     if (ab > bis) return null;
-    let d = p.stundenuebertrag || 0;
+    const anfang = kontoJahresAnfang(m, p, Number(ym.slice(0, 4)));
+    if (!anfang) return null;
+    let d = anfang.anfang;
     for (let k = ab.slice(0, 7); k <= bis.slice(0, 7); k = naechsterMonat(k)) {
       const von = k === ab.slice(0, 7) ? ab : `${k}-01`, b = k === bis.slice(0, 7) ? bis : monatsende(k);
       let ist, soll;

@@ -19,6 +19,7 @@ import { GEO_MODUS_TEXT } from "./geo.mjs";
 import { erfassungZusammen, heuteBerlin } from "./zeiterfassung.mjs";
 import { abschlussAusGespeichert } from "./monatsabschluss.mjs";
 import { istKalendertag, monateMitAbschlussGeschichte, kontobeginnVerwerfen } from "./stundenkonto-beginn.mjs";
+import { UEBERTRAG_FELD, ERSTES_UEBERTRAG_JAHR, regelFehler, regelText } from "./stundenkonto-uebertrag.mjs";
 import { RANG, pruefeRollenwechsel } from "./rollenvergabe.mjs";
 import { ABGELEITETE_PERSONENFELDER } from "./planungsregeln.mjs";
 import { vorlaeufigAufgaben } from "./plan-vorlaeufig.mjs";
@@ -1478,6 +1479,65 @@ export function kontobeginnProtokollZeilen(altB, neuB) {
   return zeilen;
 }
 
+/* Jahreswechsel des Stundenkontos (E-KONTO-3 A, stundenkonto-uebertrag.mjs): je Jahr eine Regel — voll (Vorgabe),
+   grenzen (+plus/−minus), neustart. Setzen und entfernen nur org.edit (Leitung, Kundenrolle); Wann und Wer setzt der
+   Server, mitgeschickte Werte zählen nicht. Nur Jahre ab 2027, frühestens das laufende, höchstens das nächste — und nur,
+   solange kein Monat des Jahres eine Abschlussgeschichte hat (sonst stünde sein Konto anders da als das danach). Ohne
+   Recht oder ohne Änderung: der gespeicherte Stand. Protokoll je Jahr: uebertragProtokollZeilen (daten.mjs). */
+const regelGleich = (a, b) => !!a && !!b && a.art === b.art && (a.plus ?? null) === (b.plus ?? null) && (a.minus ?? null) === (b.minus ?? null);
+export function uebertragZusammen(altM, neuM, sitzung, rolle, jetzt = new Date()) {
+  if (!neuM || typeof neuM !== "object" || !neuM.einstellungen || typeof neuM.einstellungen !== "object") return { mandant: neuM };
+  const altE = altM && altM.einstellungen && typeof altM.einstellungen === "object" ? altM.einstellungen : {};
+  const objektig = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+  const alt = objektig(altE[UEBERTRAG_FELD]) ? altE[UEBERTRAG_FELD] : null;
+  const e = { ...neuM.einstellungen };
+  if (alt) e[UEBERTRAG_FELD] = alt; else delete e[UEBERTRAG_FELD];
+  const gespeichert = () => ({ mandant: { ...neuM, einstellungen: e } });
+  if (!Object.prototype.hasOwnProperty.call(neuM.einstellungen, UEBERTRAG_FELD) || !darf(rolle, "org.edit")) return gespeichert();
+  const wunsch = neuM.einstellungen[UEBERTRAG_FELD];
+  if (wunsch !== null && !objektig(wunsch)) return { grund: "Die Regeln zum Jahreswechsel sind ungültig." };
+  const w = wunsch || {}, a = alt || {};
+  const jahre = [...new Set([...Object.keys(w), ...Object.keys(a)])].sort();
+  const geaendert = jahre.filter((j) => !(j in w && j in a ? regelGleich(w[j], a[j]) : !(j in w) && !(j in a)));
+  if (!geaendert.length) return gespeichert();
+  const heuteJ = Number(betriebstagHeute(jetzt).slice(0, 4));
+  const geschichte = monateMitAbschlussGeschichte(altM);
+  const aus = { ...a };
+  for (const j of geaendert) {
+    if (!/^\d{4}$/.test(j) || Number(j) < Math.max(ERSTES_UEBERTRAG_JAHR, heuteJ) || Number(j) > heuteJ + 1)
+      return { grund: `Eine Regel zum Jahreswechsel lässt sich nur für ${Math.max(ERSTES_UEBERTRAG_JAHR, heuteJ)}${Math.max(ERSTES_UEBERTRAG_JAHR, heuteJ) <= heuteJ + 1 ? ` bis ${heuteJ + 1}` : ""} festlegen (${j}).` };
+    const mon = geschichte.filter((x) => x.slice(0, 4) === j);
+    if (mon.length) return { grund: `Für ${j} gibt es schon abgeschlossene, wiedergeöffnete oder exportierte Monate (${mon[mon.length - 1]}) — ihr Konto bleibt, wie es ist; die Regel lässt sich nicht mehr ändern.` };
+    if (!(j in w)) { delete aus[j]; continue; }
+    const f = regelFehler(w[j]);
+    if (f) return { grund: f };
+    const r = w[j].art === "grenzen" ? { art: "grenzen", plus: w[j].plus ?? null, minus: w[j].minus ?? null } : { art: w[j].art };
+    aus[j] = { ...r, am: new Date(jetzt).toISOString(), von: sitzung && sitzung.person !== undefined ? sitzung.person : null };
+  }
+  if (Object.keys(aus).length) e[UEBERTRAG_FELD] = aus; else delete e[UEBERTRAG_FELD];
+  return gespeichert();
+}
+
+/** Protokollzeilen je Betrieb und Jahr mit geänderter Regel zum Jahreswechsel: alte und neue Regel; wer steht im Kopf. */
+export function uebertragProtokollZeilen(altB, neuB) {
+  const betriebe = (b) => (b && Array.isArray(b.mandanten) ? b.mandanten : []).filter((x) => x && typeof x === "object");
+  const regeln = (m) => (m && m.einstellungen && m.einstellungen[UEBERTRAG_FELD] && typeof m.einstellungen[UEBERTRAG_FELD] === "object"
+    ? m.einstellungen[UEBERTRAG_FELD] : {});
+  const alt = new Map(betriebe(altB).map((m) => [m.id, m]));
+  const zeilen = [];
+  for (const m of betriebe(neuB)) {
+    const a = alt.get(m.id);
+    if (!a) continue;
+    const ra = regeln(a), rn = regeln(m);
+    for (const j of [...new Set([...Object.keys(ra), ...Object.keys(rn)])].sort()) {
+      if (j in ra && j in rn && regelGleich(ra[j], rn[j])) continue;
+      const t = (r) => (r ? regelText(r) : "keine eigene Regel (voller Übertrag)");
+      zeilen.push(`Stundenkonto-Jahreswechsel ${j}: ${t(ra[j])} → ${t(rn[j])} (Betrieb ${String(m.id).slice(0, 40)})`);
+    }
+  }
+  return zeilen;
+}
+
 /* Ortsangaben von Dienstarten und Einsatzorte (WP-20, Review M1). Wer Dienstarten pflegt (org.edit oder
    pattern.edit, also auch die Planung), bestimmt mittelbar den Referenzort der Standortprüfung — auch bei
    bestätigtem Pflichtmodus. Das Recht bleibt; nachvollziehbar wird es durch Wann/Wer, die der Server setzt:
@@ -2255,6 +2315,10 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       const kb = kontobeginnZusammen(ort.betrieb, geschickt, sitzung, rolle);
       if (kb.grund) return { verweigert: kb.grund };
       geschickt = kb.mandant;
+      /* Jahreswechsel des Stundenkontos (E-KONTO-3 A): nur org.edit, nur Jahre ohne Abschluss, Wann/Wer vom Server. */
+      const ue = uebertragZusammen(ort.betrieb, geschickt, sitzung, rolle);
+      if (ue.grund) return { verweigert: ue.grund };
+      geschickt = ue.mandant;
       /* E-14: Modus der Resturlaub-Hinweise — nur org.edit, Wann/Wer vom Server. */
       geschickt = resturlaubEinstellungZusammen(ort.betrieb, geschickt, sitzung, darf(rolle, "org.edit"));
       /* Ortsangaben der Dienstarten und Einsatzorte: Wann/Wer vom Server (WP-20, M1). */

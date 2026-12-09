@@ -40,6 +40,7 @@ import { gewertet, abwHoechste, abwBezahlt, LOHNARTEN_STD, RECHEN_STAND } from "
 import { zeitpunktAusWanduhr } from "./betriebszeit.mjs";
 import { feiertag } from "./feiertage.mjs";
 import { kontoAbAus, kontobasis, monatsende } from "./stundenkonto-beginn.mjs";
+import { jahresAnfang, kontoImJahr, regelFuer, regelKurz, geraeumtVor, ERSTES_UEBERTRAG_JAHR } from "./stundenkonto-uebertrag.mjs";
 import { zuschlagsbasisRechnung, mitArbeitszeit, arbeitszeitAnteil } from "./zuschlagsbasis.mjs";
 import { istZeitFuer, ungeplanterDienst, istVerfuegbar, UNGEPLANT_NAME, zeitraumMonat } from "./istdaten.mjs";
 
@@ -470,6 +471,7 @@ export function* istEinfrierenSchritte(m, monat) {
     aus[`${p.id}|${monat}`] = pm.monat;
     yield;
   }
+  /** @type {Record<string, any>} */
   const b = { v: FREEZE_SCHEMA, da: verzeichnis,
     /* Die wirksamen Lohnarten (WP-16, Nachtrag dritter Review M-1/N-d): ohne eigene die Standardnummern — nie null,
        sonst griffen später angelegte Lohnarten rückwirkend. Zuschlagsregeln ohne Regeln: [] statt null. */
@@ -485,11 +487,12 @@ export function* istEinfrierenSchritte(m, monat) {
   const zuwachs = objekt(b.la) && objekt(b.la.mehrarbeit) && b.la.mehrarbeit.form === "zuwachs";
   /* Kontogrundlage des Monats (Review F1): mit Abschlussgeschichte die des ersten Abschlusses, sonst der heutige Kontobeginn. */
   const kb = kontobasis(m, monat);
+  const jahr = Number(monat.slice(0, 4));
+  let uebertragen = false;
   for (const p of liste(m.personen)) {
     const k = `${p.id}|${monat}`;
     if (!aus[k]) continue;
     const t = summeAusTagen(w, monat, p.id);
-    const ue = p.stundenuebertrag || 0;
     /* Kontobeginn (ANW-T01-1, stundenkonto-beginn.mjs): Vor ihm gibt es kein Konto (vk, kein k/kz); beginnt es in diesem
        Monat nach dem Ersten, zählt nur der Teil ab dem Kontobeginn (ka, für spätere Monate festgehalten). */
     const ab = kontoAbAus(kb, monat.slice(0, 4));
@@ -497,14 +500,60 @@ export function* istEinfrierenSchritte(m, monat) {
     const ka = ab.slice(0, 7) === monat && ab !== `${monat}-01`
       ? { ab, ig: summeAusTagen(w, monat, p.id, ab).ig, s: sollZeitraum(m, p, ab, monatsende(monat)) } : null;
     const dieser = ka ? { ig: ka.ig, s: ka.s } : { ig: t.ig, s: aus[k].s };
-    const konto = vorBeginn ? null : yield* kontoBisSchritte(m, p, monat, dieser, merk, ctx, ue, kb);
+    /* Anfang des Jahres (E-KONTO-3 A, stundenkonto-uebertrag.mjs): bis 2026 und im ersten Kontojahr der Stundenübertrag,
+       danach der Endsaldo des Vorjahres nach der Regel des Betriebs — abgeleitet, festgehalten in ue und uj. null: Der
+       Vorjahressaldo ist nicht rechenbar — dann auch das Konto nicht (Prüffall kontoFehlt), nie geschätzt. */
+    const ja = vorBeginn ? { anfang: p.stundenuebertrag || 0, art: "start" } : yield* jahresAnfangSchritte(m, p, jahr, merk, ctx);
+    const ue = ja ? (ja.art === "start" ? p.stundenuebertrag || 0 : ja.anfang) : null;
+    if (ja && ja.art === "uebertrag") uebertragen = true;
+    const konto = vorBeginn || !ja ? null : yield* kontoBisSchritte(m, p, monat, dieser, merk, ctx, ja.anfang, kb);
     aus[k] = { ...aus[k], g: t.g, gg: t.gg, ig: t.ig, br: t.br, ue, k: konto,
+      ...(ja && ja.art === "uebertrag" ? { uj: { v: ja.vorjahr, n: ja.nichtUebertragen, r: regelKurz(ja.regel) } } : {}),
       ...(vorBeginn ? { vk: ab } : {}), ...(ka ? { ka } : {}),
       ...(zuwachs ? { kz: vorBeginn ? null : kontoZuwachs(dieser.ig, dieser.s) } : {}),
       nm: [p.personalnummer || p.id, p.nachname ?? null, p.vorname ?? null] };
     yield;
   }
+  /* E-KONTO-3 A: Ab 2027 hat der Übertrag einen Jahresbezug (ja: die Regel des Jahres). Der Vorjahresdezember zählt wie ein
+     Vormonat: offen in vo, abgeschlossen mit seiner Kennung in vs — eine spätere Korrektur meldet die Lohnausgabe. */
+  if (jahr >= ERSTES_UEBERTRAG_JAHR) {
+    b.ja = regelKurz(regelFuer(m, jahr));
+    if (uebertragen) {
+      const dez = `${jahr - 1}-12`, e = abgeschlossenerEintrag(m, dez);
+      if (e) b.vs = { [dez]: abschlussKennung(e), ...(b.vs || {}) };
+      else b.vo = [dez, ...(b.vo || [])];
+    }
+  }
   return aus;
+}
+
+/** Anfang des Jahres für den Abschluss — wie kontoJahresAnfang der Oberfläche, mit der Rechnung des Einfrierens. */
+function* jahresAnfangSchritte(m, p, jahr, merk, ctx) {
+  if (!(jahr >= ERSTES_UEBERTRAG_JAHR) || !kontoImJahr(m, p, jahr - 1)) return jahresAnfang(m, p, jahr, () => null);
+  const v = yield* endsaldoSchritte(m, p, jahr - 1, merk, ctx);
+  return jahresAnfang(m, p, jahr, () => v);
+}
+/** Konto der Person zum 31.12. des Jahres: abgeschlossener Dezember aus dem Freeze, sonst gerechnet; null: nicht rechenbar. */
+function* endsaldoSchritte(m, p, jahr, merk, ctx) {
+  const dez = `${jahr}-12`;
+  if (abgeschlossenerEintrag(m, dez)) {
+    const st = freezeStatus(m, dez);
+    if (!st || st.unbekannt || freezeDefekt(m, p, dez, st)) return null;
+    if (st.reproduzierbar) {
+      const fm = (objekt(m[IST_EINGEFROREN]) ? m[IST_EINGEFROREN] : {})[`${p.id}|${dez}`];
+      return objekt(fm) && Number.isFinite(fm.k) ? fm.k : null;
+    }
+  } else {
+    /* Nach dem Löschlauf fehlen Plandaten vor dem geräumten Zeitraum — ein offenes Jahr davor wird nicht geschätzt. */
+    const g = geraeumtVor(m);
+    if (g && kontoAbAus(kontobasis(m, dez), jahr) < g) return null;
+  }
+  const kb = kontobasis(m, dez), ab = kontoAbAus(kb, jahr);
+  const dieser = monatFuerKonto(m, p, dez, merk, ctx, ab.slice(0, 7) === dez && ab !== `${dez}-01` ? ab : null);
+  if (!dieser || dieser.ig === null || dieser.ig === undefined) return null;
+  const ja = yield* jahresAnfangSchritte(m, p, jahr, merk, ctx);
+  if (!ja) return null;
+  return yield* kontoBisSchritte(m, p, dez, dieser, merk, ctx, ja.anfang, kb);
 }
 
 /**
@@ -967,7 +1016,9 @@ export function datevHinweise(m, mon) {
     return !!v && abschlussKennung(v) !== vs[x];
   }).sort();
   const ab = abgeschlossenerEintrag(m, mon);
-  const uebertragJahreswechsel = !!st.reproduzierbar && !!ab && typeof ab.am === "string" && ab.am.slice(0, 4) > mon.slice(0, 4);
+  /* E-KONTO-3 A: Mit Jahresbezug (ja, ab 2027) ist der eingefrorene Übertrag der Anfang dieses Jahres — kein Hinweis. */
+  const uebertragJahreswechsel = !!st.reproduzierbar && !!ab && typeof ab.am === "string" && ab.am.slice(0, 4) > mon.slice(0, 4)
+    && !(objekt(b) && b.ja !== undefined);
   return { unbekannt: false, nichtReproduzierbar: !st.reproduzierbar, schema: st.schema,
     lohnartenFehlen: st.schema >= 2 && objekt(b) && !objekt(b.la), entfernt, kontoFehlt, vormonateOffen,
     vormonatGeaendert, ausgetreten, uebertragGeaendert, uebertragJahreswechsel,
