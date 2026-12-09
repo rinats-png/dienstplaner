@@ -468,8 +468,10 @@ Geprüft in `pruefungen/branchenmodule.test.js`.
   Betriebsmittel (Positivkatalog `betriebsmittel` in `server/lib/sicht.mjs`: Beschäftigte und
   Schichtverantwortung sehen nicht ausgegebene Betriebsmittel, also auch Anlagen; Betriebsrat nicht). Der Server
   weist eine falsche Form ab (`anlagenZusammen`). Befunde nur als Hinweis und nur bei aktivem Modul. Optionales
-  Textfeld `grundlage` (bis 200 Zeichen, Dokumentreferenz der betrieblichen Vorgabe) steht in der Quelle des
-  Hinweises; ohne sie „Grundlage nicht hinterlegt“. Geprüft in `pruefungen/modul-anlagen.test.js` und
+  Freitextfeld `grundlage` (3 bis 200 Zeichen nach Trimmen, Dokumentreferenz der betrieblichen Vorgabe, keine
+  Personenangaben) steht in der Quelle des Hinweises; ohne sie „Grundlage nicht hinterlegt“. Es folgt der Sicht der
+  Anlage: Leitung, Planung, Schichtverantwortung und Beschäftigte sehen den Text roh (Betriebsmittel ohne Person), der
+  Betriebsrat nicht; an den Faden der Planungsintelligenz geht nur die Kennung „(hinterlegt)“. Geprüft in `pruefungen/modul-anlagen.test.js` und
   `pruefungen/wp19-abnahme-anlagen-konti.test.js`.
 - *Maschinenqualifikationen* (`server/lib/modul-maschinenqual.mjs`): keine neuen Betriebsfelder. Liest
   `kompetenzen` und `kompetenzNachweise` wie bisher (Positivkatalog unverändert: Beschäftigte nur eigene

@@ -14,7 +14,7 @@
 
    Felder an einem Betriebsmittel der Art „anlage":
      mindestBesetzung  { [dienstartId]: ganze Zahl 0..99 }
-     grundlage         optional, Text bis 200 Zeichen: Dokumentreferenz oder Datum der betrieblichen Vorgabe
+     grundlage         optional, Freitext 3 bis 200 Zeichen (nach Trimmen): Dokumentreferenz oder Datum der betrieblichen Vorgabe
                        (z. B. Gefährdungsbeurteilung); der Hinweis nennt sie, ohne sie steht dort „Grundlage nicht
                        hinterlegt" (A3 a, Abnahme WP-19.10). Keine Rechtsbehauptung, nur ein Verweis des Betriebs.
      laufzeit          { wochentage: boolean[7] (Mo..So), ausnahmen?: [{ datum, laeuft }] }
@@ -32,7 +32,7 @@ import { modulAktiv, BRANCHENMODULE } from "./branchenmodule.mjs";
 import { REGELN_BRANCHEN, alsEinteilungsBefund } from "./branchenkatalog.mjs";
 
 export const ANLAGE_ART = "anlage";
-export const ANLAGEN_GRENZEN = Object.freeze({ besetzungMax: 99, ausnahmenMax: 366, dienstartenMax: 50, grundlageMax: 200 });
+export const ANLAGEN_GRENZEN = Object.freeze({ besetzungMax: 99, ausnahmenMax: 366, dienstartenMax: 50, grundlageMax: 200, grundlageMin: 3 });
 const REGEL_ID = "ANLAGEN-BESETZUNG-01";
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
@@ -58,9 +58,11 @@ export function pruefeAnlage(bm) {
       if (!Number.isInteger(n) || n < 0 || n > ANLAGEN_GRENZEN.besetzungMax)
         return `Anlage ${name}: Mindestbesetzung ist eine ganze Zahl von 0 bis ${ANLAGEN_GRENZEN.besetzungMax}.`;
   }
-  if (bm.grundlage !== undefined && bm.grundlage !== null
-    && (typeof bm.grundlage !== "string" || bm.grundlage.length > ANLAGEN_GRENZEN.grundlageMax))
-    return `Anlage ${name}: Grundlage der Mindestbesetzung ist ein Text bis ${ANLAGEN_GRENZEN.grundlageMax} Zeichen.`;
+  if (bm.grundlage !== undefined && bm.grundlage !== null) {
+    const g = typeof bm.grundlage === "string" ? bm.grundlage.trim() : null;
+    if (g === null || g.length > ANLAGEN_GRENZEN.grundlageMax || (g.length > 0 && g.length < ANLAGEN_GRENZEN.grundlageMin))
+      return `Anlage ${name}: Grundlage der Mindestbesetzung ist ein Text von ${ANLAGEN_GRENZEN.grundlageMin} bis ${ANLAGEN_GRENZEN.grundlageMax} Zeichen (oder leer).`;
+  }
   if (bm.laufzeit !== undefined && bm.laufzeit !== null) {
     const l = bm.laufzeit;
     const form = `Anlage ${name}: Laufzeit erwartet { wochentage: sieben Ja/Nein-Werte, ausnahmen: [{ datum, laeuft }] }.`;

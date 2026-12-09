@@ -72,6 +72,10 @@ describe("AN-1 Linie 2 unterbesetzt (A3 a): Hinweis mit Grundlage, Plan speicher
     expect(b[0].quelle).toBe("Vorgabe des Betriebs, Grundlage: Gefährdungsbeurteilung GB-2026-04 vom 2026-03-01 (vorläufig)");
     expect(b[0].sperrt).toBe(false);
   });
+  it("Grundlage nur aus Leerzeichen oder mit Rand: zählt als nicht hinterlegt bzw. wird getrimmt in der Quelle", () => {
+    expect(hinweise(betrieb([{ ...LINIE2, grundlage: "   " }]), MI)[0].quelle).toBe("Vorgabe des Betriebs, Grundlage nicht hinterlegt (vorläufig)");
+    expect(hinweise(betrieb([{ ...LINIE2, grundlage: "  GB-9  " }]), MI)[0].quelle).toBe("Vorgabe des Betriebs, Grundlage: GB-9 (vorläufig)");
+  });
   it("mehrere Anlagen: fehlt bei einer die Grundlage, sagt der Hinweis es (nie eine erfundene Grundlage)", () => {
     const m = betrieb([{ ...LINIE2, grundlage: "GB-1" }, { id: "anl3", art: "anlage", name: "Ofen", mindestBesetzung: { N: 1 }, laufzeit: { wochentage: WOCHE } }]);
     const b = hinweise(m, MI);
@@ -91,6 +95,13 @@ describe("AN-1 Linie 2 unterbesetzt (A3 a): Hinweis mit Grundlage, Plan speicher
     expect(pruefeAnlage({ ...LINIE2, grundlage: 5 })).toMatch(/Grundlage/);
     expect(anlagenFehler([{ ...LINIE2, grundlage: 5 }])).toMatch(/Grundlage/);
     expect(pruefeAnlage({ ...LINIE2, grundlage: null })).toBeNull();
+    /* nach dem Trimmen 3 bis 200 Zeichen oder leer (wie die Freitexte der Lohnarten und Zuschlagsbasis) */
+    expect(pruefeAnlage({ ...LINIE2, grundlage: "" })).toBeNull();
+    expect(pruefeAnlage({ ...LINIE2, grundlage: "   " })).toBeNull();
+    expect(pruefeAnlage({ ...LINIE2, grundlage: "ab" })).toMatch(/Grundlage/);
+    expect(pruefeAnlage({ ...LINIE2, grundlage: "  ab  " })).toMatch(/Grundlage/);
+    expect(pruefeAnlage({ ...LINIE2, grundlage: "abc" })).toBeNull();
+    expect(pruefeAnlage({ ...LINIE2, grundlage: ` ${"x".repeat(ANLAGEN_GRENZEN.grundlageMax)} ` }), "Länge nach dem Trimmen").toBeNull();
   });
   it("Pflegemaske: Feld „Grundlage der Mindestbesetzung“ je Anlage, mit Hinweis auf die Folge ohne Angabe", () => {
     const m = betrieb([LINIE2]);
@@ -137,6 +148,10 @@ describe("AN-3 ohne Laufzeitkalender: „nicht bewertbar“, nie „erfüllt“"
     expect(b).toHaveLength(1);
     expect(b[0]).toMatchObject({ stufe: "hinweis", offen: true });
     expect(b[0].text).toMatch(/nicht bewertbar/);
+    expect(b[0].quelle, "Quelle auch im Zweig „nicht bewertbar“").toBe("Vorgabe des Betriebs, Grundlage nicht hinterlegt (vorläufig)");
+    const mitG = betrieb([{ ...OFEN, grundlage: "BA-7 vom 2026-02-01" }]);
+    const c = branchenBefunde(mitG, NACHT, MI, { personenImDienst: () => personen }).filter((x) => x.modul === "anlagen");
+    expect(c[0].quelle).toBe("Vorgabe des Betriebs, Grundlage: BA-7 vom 2026-02-01 (vorläufig)");
   });
   it("Übersicht: „Laufzeit nicht hinterlegt — nicht bewertbar“, weder „läuft“ noch „steht“", () => {
     const html = renderToStaticMarkup(h(AnlagenUebersicht, { m: betrieb([OFEN]), datum: MI }));
@@ -291,7 +306,7 @@ const ZEITEN = Object.fromEntries(Object.entries(DIENST_VORLAGEN).map(([k, v]) =
 const FFSSNN = { tage: "F F S S N N - - - -".split(" "), gruppen: 5, versatzTage: 2, vollkonti: true };
 
 describe("KO-1 Vollkonti, fünf Gruppen, Folge FFSSNN----", () => {
-  it("Wochenstunden 33,6, längste Serie 6, Nachtserie 2, keine Lücke, Wechsel Früh-Spät und Spät-Nacht ohne elf Stunden Ruhe", () => {
+  it("Wochenstunden 33,6, längste Serie 6, Nachtserie 2, keine Lücke, kein Wechsel unter elf Stunden Ruhe", () => {
     expect(ZEITEN.F, "Vorlage Früh").toBeTruthy();
     const k = kontiKennzahlen(FFSSNN, ZEITEN);
     expect(k.zyklus).toBe(10);
@@ -300,7 +315,7 @@ describe("KO-1 Vollkonti, fünf Gruppen, Folge FFSSNN----", () => {
     expect(k.maxNacht).toBe(2);
     expect(k.luecken).toBe(0);
     expect(k.mindestJeDienst).toEqual({ F: 1, S: 1, N: 1 });
-    expect(k.ruheUnter11).toBeGreaterThanOrEqual(0);
+    expect(k.ruheUnter11, "Wechsel F→S, S→N, N→frei: nie unter elf Stunden Ruhe (16 bis 24 h)").toBe(0);
   });
   it("Versatzvorschlag: zwei Tage (Zyklus 10 / 5 Gruppen), gleichmäßig, je Dienst eine Gruppe", () => {
     expect(versatzVorschlag(FFSSNN.tage, 5)).toEqual({ versatzTage: 2, gleichmaessig: true, besetzung: { F: 1, S: 1, N: 1 } });

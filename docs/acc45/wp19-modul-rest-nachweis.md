@@ -121,7 +121,7 @@ Alle Browserläufe isoliert (`werkzeug/isoliert.sh`).
 | AN-1 | Linie 2 Mo–Fr, Nacht 3, zwei eingeteilt: Hinweis mit Grundlage, Plan speicherbar | **erfüllt** (nach Behebung B-A1) | Engine-Weg `hindernisBefunde`: Stufe „hinweis“, `sperrt: false`; Quelle „Grundlage: …“ bzw. „Grundlage nicht hinterlegt“; Speichern der Einteilung 200 (HTTP) |
 | AN-2 | Feiertagsausnahme „läuft nicht“: kein Bedarf | **erfüllt** | Unit und Engine; Browser: Ausnahme 25.12. „steht“ gespeichert, Serverstand |
 | AN-3 | ohne Laufzeit „nicht bewertbar“, nie „erfüllt“ | **erfüllt** | Befund `offen: true` auch bei reichlich Personen; Übersicht ohne „läuft/steht“; Server speichert die Anlage ohne Laufzeitfeld |
-| AN-4 | Rollen: Pflege nur `org.edit`/`pattern.edit`; Beschäftigte sehen Anlagenbedarf nicht | **teilweise** | Pflege: Leitung und Planung 200; Schichtverantwortung und Betriebsrat 403, Beschäftigte wirkungslos (200, verworfen); Browser: Planung pflegt, Betriebsrat und Beschäftigte sehen die Moduloberfläche nicht. **Aber:** Beschäftigte und Schichtverantwortung erhalten die Anlage (Name, Mindestbesetzung, Laufzeit) als Betriebsmittel in der Serverantwort (Positivkatalog, `RECHTEMATRIX.md`, keine Personendaten); nur der Betriebsrat nicht. Befund B-A2 |
+| AN-4 | Rollen: Pflege nur `org.edit`/`pattern.edit`; Beschäftigte sehen Anlagenbedarf nicht | **teilweise** | Pflege: Leitung und Planung 200; Schichtverantwortung und Betriebsrat 403, Beschäftigte wirkungslos (200, verworfen); Browser: Planung pflegt, Betriebsrat und Beschäftigte sehen die Moduloberfläche nicht. **Aber:** Beschäftigte und Schichtverantwortung erhalten die Anlage (Name, Mindestbesetzung, Laufzeit) als Betriebsmittel in der Serverantwort (Positivkatalog, `RECHTEMATRIX.md`, keine Personendaten); nur der Betriebsrat nicht. Das gilt auch für das Freitextfeld `grundlage` (3 bis 200 Zeichen, Label „keine Personenangaben“): Es folgt der Sicht der Anlage, Beschäftigte und Schichtverantwortung sehen den Text roh, der Betriebsrat nicht; an den Faden geht nur die Kennung „(hinterlegt)“. Befund B-A2 |
 | AN-5 | parallele Kalenderbearbeitung → 409 | **erfüllt** | HTTP: zweiter Schreiber mit altem ETag 409 `konflikt`, Stand des ersten bleibt; Browser: Leitung und Planung, Konfliktdialog „Gleichzeitig bearbeitet“, kein stilles Überschreiben |
 | AN-6 | UI 360 px Kalender | **erfüllt** | 360x740: kein Querscrollen, alle Bedienelemente im Sichtfenster, axe grün; Tastatur: Tab-Reihenfolge, Leertaste, Eingabetaste, Fokusrahmen (Datumsfelder: Teilfeldmarkierung des Browsers, nicht messbar) |
 | KO-1 | Vollkonti, fünf Gruppen, FFSSNN----: Wochenstunden, Serie, Nachtserie, Versatz | **erfüllt** | 33,6 h, Serie 6, Nachtserie 2, Versatz 2 gleichmäßig; Browser zeigt dieselben Werte und den Vorschlag-Knopf |
@@ -139,7 +139,7 @@ Alle Browserläufe isoliert (`werkzeug/isoliert.sh`).
 
 | Kennung | Schwere | Befund | Behebung |
 |---|---|---|---|
-| B-A1 | mittel (fachlich) | A3 a: Feld „Grundlage der Mindestbesetzung“ fehlte (offene Lücke im Plan, Abschnitt 10 (b)); der Hinweis nannte keine Grundlage | Optionales Textfeld `grundlage` (bis 200 Zeichen) an der Anlage, Formprüfung am Server (`pruefeAnlage`), Eingabefeld in der Pflegemaske, Quelle des Hinweises „Vorgabe des Betriebs, Grundlage: …“ bzw. „… Grundlage nicht hinterlegt“ (bei mehreren Anlagen: fehlt eine, wird es gesagt). Keine neue Rechtsbehauptung |
+| B-A1 | mittel (fachlich) | A3 a: Feld „Grundlage der Mindestbesetzung“ fehlte (offene Lücke im Plan, Abschnitt 10 (b)); der Hinweis nannte keine Grundlage | Optionales Freitextfeld `grundlage` (3 bis 200 Zeichen nach Trimmen, wie die Freitexte von Lohnarten und Zuschlagsbasis) an der Anlage, Formprüfung am Server (`pruefeAnlage`), im Faden nur als Kennung (`planer-auftrag.mjs`, die Rechenkette liest es für die Quelle des Hinweises; Projektionsprüfung angepasst), Eingabefeld in der Pflegemaske, Quelle des Hinweises „Vorgabe des Betriebs, Grundlage: …“ bzw. „… Grundlage nicht hinterlegt“ (bei mehreren Anlagen: fehlt eine, wird es gesagt). Keine neue Rechtsbehauptung |
 | B-K1 | mittel (rechtlich) | K3 a: Der Sonntagshinweis behauptete „nur mit einer Ausnahme nach §§ 10, 13 ArbZG zulässig“ (Zulässigkeitsaussage) | Neutrale Fassung (§§ 9 bis 13 ArbZG, „kann … erfordern“, „im Einzelfall zu prüfen“, „nichts über die Zulässigkeit“) |
 | B-K3 | niedrig | Text ohne Sollzeit sagte nicht „Sollzeit nicht hinterlegt“ | Text angepasst |
 | B-K4 | niedrig (Tatsachenbehauptung) | Die Hinweise nannten die Richtwerte 5/3 „arbeitswissenschaftlich empfohlen“ ohne geprüfte Quelle | „ungeprüfter Richtwert“, kein Gesetz; § 6 Abs. 1 ArbZG nennt keine Zahl (steht im Text) |
@@ -148,7 +148,7 @@ Alle Browserläufe isoliert (`werkzeug/isoliert.sh`).
 
 | Kennung | Schwere | Befund | Vorschlag |
 |---|---|---|---|
-| B-A2 | niedrig | Beschäftigte und Schichtverantwortung sehen die Anlagen-Rohdaten (Betriebsmittel ohne Person) in der Serverantwort; (f) verlangt „sehen Anlagenbedarf nicht“. Oberfläche und Befund zeigen es ihnen nicht. Keine Personendaten; Kompetenzen verweisen per `betriebsmittelId` auf die Anlage | Wortlaut von (f) auf „keine Moduloberfläche, kein Befund“ anpassen (empfohlen) oder `sicht.mjs` filtern (Rechteänderung, berührt Kompetenzanzeigen) |
+| B-A2 | niedrig | Beschäftigte und Schichtverantwortung sehen die Anlagen-Rohdaten (Betriebsmittel ohne Person) in der Serverantwort; (f) verlangt „sehen Anlagenbedarf nicht“. Oberfläche und Befund zeigen es ihnen nicht. Keine Personendaten (auch `grundlage` ist Freitext der Leitung ohne Personenangaben, aber für Beschäftigte und Schichtverantwortung im Klartext sichtbar); Kompetenzen verweisen per `betriebsmittelId` auf die Anlage | Wortlaut von (f) auf „keine Moduloberfläche, kein Befund“ anpassen (empfohlen) oder `sicht.mjs` filtern (Rechteänderung, berührt Kompetenzanzeigen) |
 | B-K2 | niedrig (Wartung) | `modellPruefen` (`src/lib/fachlogik.js`) und `kontiKennzahlen` sind zwei Rechnungen; heute identisch (Vergleichstest über alle Vorlagen), nicht zusammengeführt | Eigener Schnitt (0,5 PT); der Vergleichstest bleibt als Wächter |
 
 ### 4.4 Tarif- und Fachfragen K1 bis K3 und A3: konservative Annahmen (keine erfundenen Tarife oder Rechtsgrundlagen)
@@ -172,3 +172,9 @@ Alle Browserläufe isoliert (`werkzeug/isoliert.sh`).
 - Unabhängige Prüfung (nicht die eigene Abnahme dieses Abschnitts) und Prüfbetrieb-Lauf (Staging mit synthetischen Daten, nicht in der Produktion).
 - Entscheidungen K2-A/B und B-A2; optional B-K2.
 - WP-19.13 insgesamt bleibt offen: Die übrigen zehn Module sind nicht Gegenstand dieses Abschnitts.
+
+### 4.7 Hinweise zur Testumgebung (Review-Auflagen)
+
+- `CENTRIC_SCHICHTMODELL_PFLEGE=true` steht jetzt in `moduleServerUmgebung` und gilt damit für alle Modul-Specs (`branchenmodule-ablauf`, `-rest` und die Abnahme-Spec), nur im Wegwerf-Testserver
+  der Module (Marker, Wegwerf-Datenordner, nie im Bild); die Produktionsvorgabe bleibt AUS. Die älteren Specs wurden nach der Änderung erneut isoliert gefahren (grün).
+- B-K2 (zwei Rechnungen, `modellPruefen` und `kontiKennzahlen`) bleibt als Wartungsrisiko offen; der Vergleichstest über alle Vorlagen ist der Wächter.

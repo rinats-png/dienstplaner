@@ -67,7 +67,7 @@ function AnlageFeld({ a, dienstarten, setze, entferne, tag }) {
           if (e.target.value === "") delete rest[d.id]; else rest[d.id] = Number(e.target.value);
           setze({ mindestBesetzung: Object.keys(rest).length ? rest : undefined });
         } }))),
-    h("label", { style: FELD }, `Grundlage der Mindestbesetzung von ${titel} (Dokument, Datum; ohne Angabe: Grundlage nicht hinterlegt)`,
+    h("label", { style: FELD }, `Grundlage der Mindestbesetzung von ${titel} (Dokument, Datum; keine Personenangaben; ohne Angabe: Grundlage nicht hinterlegt)`,
       h("input", { value: a.grundlage || "", maxLength: ANLAGEN_GRENZEN.grundlageMax, style: EINGABE,
         onChange: (e) => setze({ grundlage: e.target.value === "" ? undefined : e.target.value }) })),
     h("fieldset", { style: { margin: 0, display: "grid", gap: 6 } },
