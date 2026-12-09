@@ -25,6 +25,8 @@ export const uebersichtStil = () => `
   display:flex; flex-direction:column; gap:16px; color:var(--st-text);}
 .uv-k.dunkel{background:var(--st-hero); color:var(--st-hero-ink);}
 .uv-k.dunkel .uv-leise, .uv-k.dunkel .uv-kopf small{color:var(--st-hero-leise);}
+/* Fokusrahmen auf der dunklen Fläche: --v4-focus erreicht dort im hellen Thema nur 2,83:1 (WCAG 1.4.11), der Akzent auf Dunkel 5,2:1. */
+html[data-v4-app] .uv-k.dunkel:focus-visible, html[data-v4-app] .uv-k.dunkel :focus-visible, html[data-v4-app] .uv-k.dunkel .btn:focus-visible{outline-color:var(--v4-akzent-auf-dunkel, var(--c-accent-orig));}
 .uv-kopf{display:flex; align-items:center; gap:12px;}
 .uv-kopf h2{margin:0; font-size:16px; font-weight:600; letter-spacing:-.01em;}
 .uv-kopf small{display:block; color:var(--st-dim); font-size:13px; margin-top:1px;}
