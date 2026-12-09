@@ -87,3 +87,9 @@ Die 20 Fälle oben gelten dem Personalimport. Für die Übernahme der Schichtmod
 ## 8. Nachtrag 2026-12-01: Fehlerzustände des Schicht-Dialogs im Browser
 
 `e2e/import-schichtzyklus.spec.mjs` belegt S03, S04 und S05 vollständig, S02 und S06 nur teilweise (Tabelle §7) im Browser mit Meldungstext, Rückfalloption, ohne Personendaten, axe ohne Ausnahmen; Telefonbreite T1. **Nicht im Browser geprüft:** Arbeitszeitbefund nur ausdrücklich und unzulässige Wahl 422 (S02), Mandanten-/Personentrennung und Rollen SV/MA/BR 403 (S06; der 403 ist nur nachgestellt). Nachgestellt (Serverantwort per Route) sind 503 `ZU_VIEL_GLEICHZEITIG`, Schalter aus und 403; die Rollenprüfung selbst bleibt HTTP-belegt. Einzelheiten: `IMPORT-RESTLISTE-2026-12.md` §6.
+
+## 8. Nachtrag 2026-12-09: Browser-E2E aller 20 Fälle über den Dateiweg
+
+`e2e/import-datei-breite.spec.mjs` ist um B8–B11 ergänzt (Testinstanz aus `e2e/global-setup.mjs`, Schalter `CENTRIC_IMPORT_AKTIV` nur dort, synthetische Dateien aus `pruefungen/import-fixtures/erzeuge.mjs`; Produktion unberührt, Textweg zählt nicht):
+B8 F15 (20.001 Zeilen, 201 Spalten, Zelle 32.768 abgelehnt; 200 Spalten und Zelle 32.767 gelesen), B9 F16 (ZIP-Bomben: erklärt über 100 MB, hohes Verhältnis, lügender Kopf, 1001 Einträge; danach geht eine gültige Datei), B10 F09 als XLSX-Formelzellen (Text bleibt Text, keine Verknüpfung), F20 xlsb, F17 mit Namen von 5000 Zeichen, NUL-Zeichen und `CON`, B11 F11 ähnliche Personalnummer (`br0221` gegen `BR-0221`: Vorgabe „klären“, ohne Wahl „Noch offen“, Bestand unverändert).
+Damit sind im Browser alle 20 Fälle belegt (Spalte E2E: belegt; Zuordnung F01/F05/F07/F11/F12/F13/F19 `import-datei.spec.mjs`, übrige `import-datei-breite.spec.mjs`). Hinweis zu F20 xlsb: Die Fixture trägt keinen xlsb-Inhaltstyp, die Meldung ist daher „keine unterstützte Tabelle“ (Code `NICHT_UNTERSTUETZT`, wie im Unit-Test). Lauf: Projekt 1024x768, 24 passed. Befunde: keine.

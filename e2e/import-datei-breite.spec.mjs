@@ -33,9 +33,9 @@
    Kalendertage; Laufkennung nur als eindeutiger Raumname. */
 import { test, expect, geheZu, schreibvorgaengeVerfolgen, axePruefen } from "./hilfen.mjs";
 import { BASIS, BETREIBER_VAR } from "./umgebung.mjs";
-import { mappe } from "../pruefungen/import-parser-hilfen.mjs";
+import { mappe, zip } from "../pruefungen/import-parser-hilfen.mjs";
 import { csvUtf16OhneBom, xlsm, ods, verschluesselt, xlsb, xlsxFormelzellen, csvZeilen, csvSpalten, csvZelle,
-  bombeErklaertGross, bombeVerhaeltnis, bombeLuegenderKopf, bombeVieleEintraege } from "../pruefungen/import-fixtures/erzeuge.mjs";
+  bombeErklaertGross, bombeVerhaeltnis, bombeLuegenderKopf } from "../pruefungen/import-fixtures/erzeuge.mjs";
 
 const MK = "DateiBr";
 const DATEINAME_GEHEIM = "personalliste-geheim-DateiBr";
@@ -415,7 +415,8 @@ test.describe.serial("Dateiimport im Browser: Breite der IMP-8-Fälle (1024x768)
       ["F16 erklärt über 100 MB", bombeErklaertGross(), /entpackt größer|nicht verarbeitet/],
       ["F16 hohes Verhältnis", bombeVerhaeltnis(), /stark komprimiert|nicht verarbeitet/],
       ["F16 lügender Kopf", bombeLuegenderKopf(), /nicht überein|nicht verarbeitet|abgelehnt/],
-      ["F16 zu viele Einträge", bombeVieleEintraege(), /Bestandteile|nicht verarbeitet/],
+      ["F16 zu viele Einträge (1001, Standardgrenze 1000)", zip([{ name: "[Content_Types].xml", daten: Buffer.from("<Types/>") },
+        ...Array.from({ length: 1000 }, (_, i) => ({ name: `xl/x${i}.xml`, daten: Buffer.from("<a/>") }))]), /Bestandteile/],
     ];
     for (const [fall, inhalt, text] of faelle) {
       const t0 = Date.now();                                          // zeit-ok: nur Laufzeitmessung („schnell“)
@@ -450,7 +451,7 @@ test.describe.serial("Dateiimport im Browser: Breite der IMP-8-Fälle (1024x768)
     /* F20 xlsb */
     blatt = await dateiDialog(page);
     await hochladen(blatt, `${DATEINAME_GEHEIM}.xlsb`, xlsb());
-    await expect(blatt.getByRole("alert")).toContainText(/bitte als XLSX oder CSV speichern|nicht unterstützt/);
+    await expect(blatt.getByRole("alert")).toContainText(/keine unterstützte Tabelle|\.xlsb wird nicht unterstützt/);   /* NICHT_UNTERSTUETZT; die Fixture trägt keinen xlsb-Inhaltstyp */
     await expect(blatt.getByRole("alert")).not.toContainText(DATEINAME_GEHEIM);
     await expect(blatt.getByRole("button", { name: "Vorschau erstellen" })).toHaveCount(0);
     await abbrechen(blatt);
@@ -480,7 +481,9 @@ test.describe.serial("Dateiimport im Browser: Breite der IMP-8-Fälle (1024x768)
     await hochladen(blatt, "aehnlich.csv", csv(["Personalnummer;Nachname;Vorname;Einheit", `br0221;Aehnlich-${MK};Alma;${E}`]));
     await expect(zeile(blatt, `Aehnlich-${MK}, Alma`)).toBeVisible();
     await expect(blatt.getByLabel("Wahl für Datensatz 1"), "ähnliche Nummer: nie „neu“").toHaveValue("klaeren");
-    await expect(blatt.getByLabel("Wahl für Datensatz 1").locator("option[value='neu']"), "„neu“ nicht wählbar").toHaveCount(0);
+    await blatt.getByRole("button", { name: "Vorschau erstellen" }).click();
+    await expect(kennzahl(blatt, "Noch offen"), "ohne ausdrückliche Wahl bleibt die Zeile offen").toHaveText("Noch offen1");
+    await expect(kennzahl(blatt, "Neu")).toHaveText("Neu0");
     await abbrechen(blatt);
     await seiteZu(page, v);
     const p = await personen();
