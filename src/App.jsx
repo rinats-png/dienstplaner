@@ -263,6 +263,7 @@ import { Import } from "./ansichten/import.jsx";
 import { Dienstbuch } from "./ansichten/dienstbuch.jsx";
 import { Schnellbesetzung } from "./ansichten/schnellbesetzung.jsx";
 import { Warndialog } from "./ansichten/warndialog.jsx";
+import { Einteilungsfrage } from "./app/einteilungsfrage.jsx";
 import { Betriebsmittel } from "./ansichten/betriebsmittel.jsx";
 import { Kommandoleiste } from "./ansichten/kommandoleiste.jsx";
 import { Untergrenzen } from "./ansichten/untergrenzen.jsx";
@@ -1041,6 +1042,7 @@ function AppInnen() {
   const [assist, setAssist] = useState(false);
   const [eskal, setEskal] = useState(null);
   const [warnung, setWarnung] = useState(null);
+  const [einteilungsfragen, setEinteilungsfragen] = useState([]);   // Abwesenheit trifft Einteilungen
   const [ausgl, setAusgl] = useState(null);
   const [konflikt, setKonflikt] = useState(false);
   /* WP-48.5 Teil 2: Konfliktfrage bzw. „neu laden" auf dem Teilweg (nur mit Fähigkeit `teile`; sonst bleibt beides
@@ -1606,7 +1608,7 @@ function AppInnen() {
     };
 
     /* WP-39: Kontext fuer die Aktionen in src/app/aktionen/ (dieselben Werte wie bisher im Abschluss). */
-    const aktKontext = { bLog, db, jetzt, mUpd, melde, ref, serverstandNachladen, setAntragVon, setAssist, setAusgabe, setAusgl, setDetail, setEinf, setEskal, setImp, setKmd, setKrank, setMehrfach, setNotizDlg, setNwDlg, setSchnell, setVerfDlg, setView, setVorbelegung, setWarnung, setWizard, setWunschDlg, sitz, stempelUebernehmen, upd, wer, ym,
+    const aktKontext = { bLog, db, jetzt, mUpd, melde, ref, serverstandNachladen, setAntragVon, setAssist, setAusgabe, setAusgl, setDetail, setEinf, setEinteilungsfragen, setEskal, setImp, setKmd, setKrank, setMehrfach, setNotizDlg, setNwDlg, setSchnell, setVerfDlg, setView, setVorbelegung, setWarnung, setWizard, setWunschDlg, sitz, stempelUebernehmen, upd, wer, ym,
       /* akt entsteht erst mit diesem useMemo: beim Aufruf lesen, nicht beim Aufbau. */
       get akt() { return akt; } };
     return {
@@ -2038,7 +2040,7 @@ function AppInnen() {
             {aktiveView === "jahr" && <Jahresansicht sitz={sitz} ym={ym} oeffnePerson={setPerson} />}
             {aktiveView === "buch" && <Dienstbuch sitz={sitz} akt={akt} />}
             {aktiveView === "abrechnung" && <Abrechnungsdaten sitz={sitz} ym={ym} akt={akt} />}
-            {aktiveView === "pruef" && <Pruefung sitz={sitz} ym={ym} setYm={setYm} oeffneTag={setTag} />}
+            {aktiveView === "pruef" && <Pruefung sitz={sitz} ym={ym} setYm={setYm} oeffneTag={setTag} akt={akt} />}
             {aktiveView === "brauswertung" && <BetriebsratAuswertung sitz={sitz} melde={melde} />}
             {aktiveView === "brmodule" && <BetriebsratModule sitz={sitz} />}
             {aktiveView === "betrieb" && <Betrieb sitz={sitz} akt={akt} />}
@@ -2091,6 +2093,8 @@ function AppInnen() {
       {/* Der Warndialog steht zuletzt: Er öffnet sich aus anderen Blättern
           heraus (Krankmeldung, Personalakte) und muss über ihnen liegen. */}
       {warnung && !istBetreiber && <Warndialog sitz={sitz} vorgang={warnung} onClose={() => setWarnung(null)} />}
+      {einteilungsfragen.length > 0 && !istBetreiber && einteilungsfragen[0].mandantId === sitz.mandant.id && <Einteilungsfrage key={einteilungsfragen[0].schluessel}
+        frage={einteilungsfragen[0]} m={sitz.mandant} akt={akt} onSchliessen={() => setEinteilungsfragen((q) => q.slice(1))} />}
 
       <Sheet open={!!ausgabe} onClose={() => setAusgabe(null)} titel={ausgabe ? ausgabe.titel : ""} width={740}>
         {/* W153: Ein Hinweis (z. B. Löschlauf „Nicht ausführbar“) ist Lesetext, keine Datei zum Kopieren — ohne Feld, ohne Knopf. */}

@@ -9,6 +9,7 @@ import { fKurz, heute, MON } from "../../lib/datum.js";
 import * as SP from "../../speicher.js";
 import { sofortOderKlassisch } from "../../lib/sofortweg.js";
 import { einsatzBeantworten, zelleSetzen } from "../../lib/entwurfsweg.js";
+import { einteilungenImZeitraum, mitFreigabeSchreiben, HINDERNIS_TEXT } from "../../lib/abwesenheit-einteilungen.js";
 import { korrekturMeldung } from "../../ansichten/korrekturen.jsx";
 import { austrittWertFehler, austrittWeitZurueck } from "../../../server/lib/austritt.mjs";
 import { monatText } from "../../../server/lib/monatsabschluss.mjs";
@@ -47,6 +48,21 @@ export function aktionenPlan(k) {
       melde((e && e.message) || "Die Krankmeldung ließ sich nicht speichern.");
       return false;
     }
+  };
+  /* Der Betrieb, wie er gerade im Zustand steht (ohne ref: der der Sitzung). */
+  const stand = () => {
+    const s = ref && ref.current;
+    return (s && (s.mandanten || []).find((x) => x.id === s.session.mandantId)) || sitz.mandant;
+  };
+  /* Stehen im Zeitraum ausdrückliche Einteilungen und ist noch nichts gewählt, wird erst gefragt (true: nichts schreiben).
+     Dieselbe Frage steht nur einmal an (Doppelklick, Taste „G“). */
+  const erstFragen = (f) => {
+    const m = stand();
+    const zellen = einteilungenImZeitraum(sitz, m, f.pid, f.von, f.bis);
+    if (!zellen.length) return false;
+    const frage = { ...f, zellen, mandantId: m.id, schluessel: f.antragId || `${f.pid}|${f.art}|${f.von}|${f.bis}` };
+    k.setEinteilungsfragen((q) => (q.some((x) => x.schluessel === frage.schluessel) ? q : [...q, frage]));
+    return true;
   };
   return {
       /* --- Plan --- */
@@ -547,8 +563,21 @@ export function aktionenPlan(k) {
       },
       toggleQual: (pid, qid) => mUpd((m) => ({ ...m, personen: m.personen.map((p) => p.id === pid
         ? { ...p, qualifikationen: p.qualifikationen.includes(qid) ? p.qualifikationen.filter((x) => x !== qid) : [...p.qualifikationen, qid] } : p) }), null),
-      neueAbwesenheit: (pid, art, von, bis) => { mUpd((m) => ({ ...m, abwesenheiten: [...m.abwesenheiten,
-        { id: uid("a"), personId: pid, art, von, bis, notiz: "" }] }), "Abwesenheit eingetragen"); melde("Abwesenheit eingetragen."); },
+      /* `wahl` kommt aus der Rückfrage (einteilungsfrage.jsx): `freigeben` = die freizugebenden Einteilungen, [] = stehen lassen. */
+      neueAbwesenheit: (pid, art, von, bis, wahl) => {
+        if (!wahl && erstFragen({ pid, art, von, bis })) return;
+        mitFreigabeSchreiben(k, (m) => ({ ...m, abwesenheiten: [...m.abwesenheiten,
+          { id: uid("a"), personId: pid, art, von, bis, notiz: "" }] }), (wahl && wahl.freigeben) || [], "Abwesenheit eingetragen");
+        melde("Abwesenheit eingetragen.");
+      },
+      /* Am Befund „Dienst trotz Abwesenheit“. */
+      dienstFreigeben: (pid, d) => {
+        const z = einteilungenImZeitraum(sitz, stand(), pid, d, d)[0];
+        if (!z) { melde("An diesem Tag steht keine Einteilung mehr."); return; }
+        if (z.hindernis) { melde(`Nicht freigegeben: ${HINDERNIS_TEXT[z.hindernis]}.`); return; }
+        mitFreigabeSchreiben(k, null, [z], "Dienst freigegeben");
+        melde(`Dienst am ${fKurz(d)} freigegeben.`);
+      },
       loescheAbwesenheit: (aid) => mUpd((m) => ({ ...m, abwesenheiten: m.abwesenheiten.filter((a) => a.id !== aid) }), "Abwesenheit gelöscht"),
 
       /* --- Anträge --- */
@@ -573,8 +602,17 @@ export function aktionenPlan(k) {
       /* Review W10 M-12 (a): Zusage und Absage über den Server (POST /api/einsatz-zusagen bzw. -absagen), nie über den
          PUT — der verwarf sie für Beschäftigte still. Status, Abweichung und Einspringer-Eintrag setzt der Server. */
       beantworteEinsatz: (id, ja) => einsatzBeantworten(k, id, ja === true),
-      entscheideAntrag: (id, ja, text) => mUpd((m) => {
-        const a = m.anfragen.find((x) => x.id === id); if (!a) return m;
+      entscheideAntrag: (id, ja, text, wahl) => {
+        /* Erst die letzte Stufe trägt die Abwesenheit ein — nur dann wird nach Einteilungen gefragt. */
+        const m0 = stand();
+        const a0 = (m0.anfragen || []).find((x) => x.id === id);
+        if (ja && !wahl && a0 && a0.typ === "abwesenheit" && a0.status === "offen"
+          && genehmigungsStand(m0, { ...a0, freigaben: [...(a0.freigaben || []), {}] }).fertig
+          && erstFragen({ antragId: id, pid: a0.personId, art: a0.art, von: a0.von, bis: a0.bis, text })) return;
+        /* Inzwischen anders entschieden, während die Frage offen war. */
+        if (wahl && (!a0 || a0.status !== "offen")) { melde("Der Antrag ist inzwischen entschieden. Nichts geändert."); return; }
+        mitFreigabeSchreiben(k, (m) => {
+        const a = m.anfragen.find((x) => x.id === id); if (!a || (wahl && a.status !== "offen")) return m;
         const wer = `${sitz.person.vorname} ${sitz.person.nachname}`;
         const jetzt = new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" });
         // Mehrstufige Genehmigung: erst wenn alle Stufen erteilt sind, gilt der
@@ -599,6 +637,7 @@ export function aktionenPlan(k) {
           /* W8 (2026-12-03): wie die Genehmigung antragEntschieden — nicht planGeaendert (dringend, Betreff „Dienstplan geändert“, E-13). */
           nachrichten: [baueMitteilung(m, a.personId, "antragEntschieden", "Antrag abgelehnt", `${abwArt(a.art).label} ${fKurz(a.von)} wurde abgelehnt.${text ? " " + text : ""}`, "meine"),
             ...(m.nachrichten || [])].slice(0, 400) };
-      }, "Antrag entschieden"),
+        }, (wahl && wahl.freigeben) || [], "Antrag entschieden");
+      },
   };
 }

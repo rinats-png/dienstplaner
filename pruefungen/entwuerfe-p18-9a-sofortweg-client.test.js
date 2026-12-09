@@ -422,6 +422,7 @@ describe("P18-9a Quelltext", () => {
       "src/app/aktionen/plan.js",           // Schreiber (Planbearbeitung) — P18-9b Entwurf
       "src/app/aktionen/planung.js",        // Schreiber — P18-9b
       "src/app/teilkonflikt.js",            // Teilweg (Konfliktauflösung)
+      "src/lib/abwesenheit-einteilungen.js", // Abwesenheit: Einteilung freigeben — bisheriger Weg; im Entwurfsmodell über zellenSetzen (P18-9b-3)
       "src/lib/dienstart-archiv.js",        // Lesen (W189 F31 a: nur vergangene Verwendung einer Dienstart)
       "src/lib/entwurfsweg.js",             // P18-9b-3: Spiegel der Sofortweg-Zellen (mehrfachDienst)
       "src/lib/fachlogik.js",               // Lesen

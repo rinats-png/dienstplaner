@@ -40,6 +40,9 @@ import { REGELSTAND } from "../regelwerk.js";
 import { sofortOderKlassisch, betriebDer, eigenesSpeichernAbschliessen } from "./sofortweg.js";
 import * as SP from "../speicher.js";
 
+/* Für Wege, die vor zellenSetzen wissen müssen, ob sie in einem Speichervorgang schreiben dürfen (abwesenheit-einteilungen.js). */
+export { ENTWURFSMODELL_AN };
+
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 
 /**
