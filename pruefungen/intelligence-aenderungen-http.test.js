@@ -1,6 +1,10 @@
 /* ==========================================================================
    ÄNDERUNGSÜBERSICHT (WP-I24, F15) — über die echten Handler
 
+   zeit-ok: Date.now() dient nur dazu, das Alter des abgelegten Eintrags (60-Tage-Frist, ±Tage) relativ zur echten Uhr des Servers
+   zu setzen; keine Abhängigkeit von Wochentag oder Monatsgrenze (die Plantage liegen fest im Jahr 2099). Feste Uhr ginge nicht, weil
+   Sitzungen und Dateiablage echte Zeit brauchen.
+
    Geprüft wird /api/planaenderungen (status, Liste, gesehen) so, wie der Server ihn bedient: Sitzung, wirksame Rolle, beide
    Schalterebenen, Mandantentrennung, die Ablage des Standes je Person und die Sicht der Beschäftigten (nur eigene Änderungen).
 

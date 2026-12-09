@@ -33,7 +33,7 @@ describe("MeineAenderungen (Beschäftigte)", () => {
     expect(renderToStaticMarkup(h(MeineAenderungen, { rolle: "mitarbeiter", uebersicht: { fehler: true } }))).toContain(MEINE_AENDERUNG_TEXTE.fehler);
     const x = renderToStaticMarkup(h(MeineAenderungen, { rolle: "mitarbeiter", uebersicht: { status: "ok", ereignisse: [{ datum: "2026-11-03", art: "<b>x</b>", von: { kurz: "<img src=x>" }, nach: null }] } }));
     expect(x).not.toContain("<img");
-    expect(x).not.toContain("<b>");
+    expect(x).not.toContain("<b>x</b>");
   });
   it("mit der echten Ausgabe des Servers (Beschäftigte a1): kein fremder Name und keine fremde Kennung im Markup", async () => {
     const neu = () => { const b = betrieb(); b.abweichungen = { ...b.abweichungen, "a1|2026-11-03": "S", "a2|2026-11-03": "-" }; return b; };

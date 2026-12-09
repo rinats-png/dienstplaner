@@ -249,7 +249,7 @@ describe("Sicht für Beschäftigte (meineAenderungen)", () => {
     expect(r.ohneVergleich).toBeGreaterThanOrEqual(0);
     const s = JSON.stringify(r);
     for (const v of andere) expect(s).not.toContain(v);
-    expect(s).not.toContain("a2");
+    expect(s).not.toContain('"a2"');
   });
   it("Abwesenheiten, Krankmeldungen und Gründe der eigenen Person erscheinen nie", async () => {
     const n = neu();

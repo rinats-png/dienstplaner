@@ -778,8 +778,8 @@ describe("Testraumerkennung ohne Zugangscode", () => {
   it("WP-I24: räumt abgelaufene und beschädigte Änderungsstände ab, lässt frische stehen, meldet nur Anzahlen", async () => {
     const R = "t-aenderungsstand";
     const jetzt = ablaufMs + 500 * TAG;
-    const zellen = { version: 1, von: "2026-11-01", bis: "2026-11-02", personen: ["p1"], zellen: { p1: ["F", ""] }, dienste: { F: { kurz: "F", beginn: "06:00", ende: "14:00" } } };
-    const doc = (am) => ({ v: 1, raum: R, person: "p1", betrieb: "m1", art: "voll", am: new Date(am).toISOString(), zellen });
+    const zellen = { version: 1, von: "2026-11-01", bis: "2026-11-02", personen: ["person-aenderungsprobe"], zellen: { "person-aenderungsprobe": ["F", ""] }, dienste: { F: { kurz: "F", beginn: "06:00", ende: "14:00" } } };
+    const doc = (am) => ({ v: 1, raum: R, person: "person-aenderungsprobe", betrieb: "m1", art: "voll", am: new Date(am).toISOString(), zellen });
     await store.setJSON(`aenderungsstand:${R}:alt`, doc(jetzt - 61 * TAG));
     await store.setJSON(`aenderungsstand:${R}:frisch`, doc(jetzt - 59 * TAG));
     await store.setJSON(`aenderungsstand:${R}:kaputt`, "unsinn");
@@ -788,7 +788,7 @@ describe("Testraumerkennung ohne Zugangscode", () => {
     expect(await store.get(`aenderungsstand:${R}:alt`, { type: "json" })).toBe(null);
     expect(await store.get(`aenderungsstand:${R}:kaputt`, { type: "json" })).toBe(null);
     expect(await store.get(`aenderungsstand:${R}:frisch`, { type: "json" })).toBeTruthy();
-    expect(JSON.stringify(v)).not.toContain("p1");
+    expect(JSON.stringify(v)).not.toContain("person-aenderungsprobe");
     await store.delete(`aenderungsstand:${R}:frisch`);
   });
 });
