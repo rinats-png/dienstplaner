@@ -110,7 +110,7 @@ Jeder Eintrag erhält einen Verantwortlichen im Haus, ein Prüfdatum und einen B
 | **Zweck** | Entwicklung, Prüfung und Wartung der Software |
 | **Daten** | Quelltext, Dokumentation, synthetische Test- und Demodaten; im öffentlichen Repository nur die bereits veröffentlichten Anbieterangaben |
 | **Werkzeug** | Claude Code (Anthropic) als Entwicklungswerkzeug; kein produktiver Auftragsverarbeiter der Anwendung |
-| **Abgrenzung** | Nach Betreiberangabe werden nur synthetische Daten bearbeitet. Die Betriebsunterlagen belegen lesende Wartungszugriffe aus Entwicklungssitzungen auf den Produktionsserver (Status, Datenkopien zur Vorprüfung). [ZU_KLAEREN: vor echten Beschäftigtendaten solche Zugriffe unterbinden oder mit Anthropic als Auftragsverarbeitung regeln; Drittlandbezug bewerten] |
+| **Abgrenzung** | Nach Betreiberangabe werden nur synthetische Daten bearbeitet. [ZU_KLAEREN: Wartungs- und Entwicklungszugriffe sind vor der Verarbeitung echter Beschäftigtendaten zu regeln; Drittlandbezug bewerten (siehe `tom-register.md` T-24)] |
 
 ---
 

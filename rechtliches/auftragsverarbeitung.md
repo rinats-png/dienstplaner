@@ -190,15 +190,15 @@ Die folgenden Fristen sind Voreinstellungen im Quelltext und wirken nur bei akti
 
 | Unternehmen | Leistung | Ort | Stand |
 |---|---|---|---|
-Grundlage: Vertrag zur Auftragsverarbeitung mit der IONOS SE, Version 1.4 (Stand 10/2026), geschlossen am 09.12.2026, mit Anhang 1 (Leistungsbeschreibungen; Abschnitt 7: VPS, Cloud Server, Cloud Backup) und Anhang 2 (Subunternehmen, Version 4.6, Stand 11/2026). Die Vertragsunterlagen liegen beim Anbieter und werden auf Anforderung vorgelegt. Weitere Unternehmen aus Anhang 2, die nicht für die genutzten Leistungen tätig sind, sind hier nicht aufgeführt.
+Grundlage: Vertrag zur Auftragsverarbeitung mit der IONOS SE, Version 1.4 (Stand 10/2026), geschlossen am 09.12.2026, mit Anhang 1 (Leistungsbeschreibungen; Abschnitt 7: VPS, Cloud Server, Cloud Backup) und Anhang 2 (Subunternehmen, Version 4.6, Stand 11/2026). Die Vertragsunterlagen liegen beim Anbieter. [ZU_KLAEREN: ob und in welcher Form sie Kunden vorgelegt werden.] Weitere Unternehmen aus Anhang 2, die nicht für die genutzten Leistungen tätig sind, sind hier nicht aufgeführt.
 
 | Unternehmen | Leistung | Ort | Stand |
 |---|---|---|---|
 | IONOS SE | virtueller Server, Betrieb der Serverinfrastruktur; E-Mail-Postfach; Cloud Backup | Produktionsserver in Spanien (EU) laut Betreiberangabe | Vertrag zur Auftragsverarbeitung geschlossen 09.12.2026 |
 | Arsys Internet S.L.U. (Spanien) | Plattform, Support, Backup-Integration (laut Anhang 2 des IONOS-Vertrags) | Spanien | Unterauftragnehmer von IONOS |
-| Acronis Germany GmbH | Cloud Backup (laut Anhang 2) | Deutschland (Sitz); Speicherregion der Sicherung nicht bestätigt [ZU_KLAEREN: Speicherregion] | Unterauftragnehmer von IONOS |
-| 1&1 Mail & Media GmbH | E-Mail (laut Anhang 2); Versand der Systemmails über das IONOS-Postfach (SMTP) und Kontaktpostfach | Deutschland (Sitz) | Unterauftragnehmer von IONOS [ZU_KLAEREN: ob das genutzte E-Mail-Produkt Leistungsgegenstand nach Anhang 1 ist] |
-| Open-Xchange GmbH | Webmail (laut Anhang 2), nur soweit genutzt | Deutschland (Sitz) | Unterauftragnehmer von IONOS [ZU_KLAEREN: ob Webmail genutzt wird] |
+| Acronis Germany GmbH | Cloud Backup (laut Anhang 2) | [ZU_KLAEREN: Sitz gegen Anhang 2 bestätigen]; Speicherregion der Sicherung nicht bestätigt [ZU_KLAEREN: Speicherregion] | Unterauftragnehmer von IONOS |
+| 1&1 Mail & Media GmbH | E-Mail (laut Anhang 2); Versand der Systemmails über das IONOS-Postfach (SMTP) und Kontaktpostfach | [ZU_KLAEREN: Sitz und Ort gegen Anhang 2 bestätigen] | Unterauftragnehmer von IONOS [ZU_KLAEREN: ob das genutzte E-Mail-Produkt Leistungsgegenstand nach Anhang 1 ist] |
+| Open-Xchange GmbH | Webmail (laut Anhang 2), nur soweit genutzt | [ZU_KLAEREN: Sitz und Ort gegen Anhang 2 bestätigen] | Unterauftragnehmer von IONOS [ZU_KLAEREN: ob Webmail genutzt wird] |
 
 [ZU_KLAEREN: Die restic-Sicherung außer Haus liegt laut Betriebsunterlagen in einem Object Storage von IONOS; ob dieser vom IONOS-Vertrag erfasst ist und in welcher Region er liegt, ist nicht belegt.]
 
@@ -212,7 +212,7 @@ Optionale Dienste — nur genehmigt, wenn belegt aktiv:
 | Speicherziel Sicherung außer Haus (restic) | verschlüsselte Sicherungen | laut Betriebsunterlagen IONOS Object Storage [ZU_KLAEREN: Region, Erfassung durch den IONOS-Vertrag] |
 | Überwachung und Alarm (Webhook, Totmannschalter) | Betriebsmeldungen ohne Beschäftigtendaten | im Quelltext Vorgabe aus [ZU_KLAEREN: ob ein Dienst eingerichtet ist; Anbieter und Datenumfang] |
 
-Kein Unterauftragsverarbeiter: Das Entwicklungswerkzeug Claude Code (Anthropic) wird zur Entwicklung der Software eingesetzt, nicht zur Verarbeitung von Kundendaten; nach Betreiberangabe werden damit nur synthetische Daten bearbeitet. [ZU_KLAEREN: lesende Wartungszugriffe aus Entwicklungssitzungen auf den Produktionsserver sind belegt; vor der ersten Verarbeitung echter Kundendaten unterbinden oder als Unterauftragsverarbeitung regeln.]
+Kein Unterauftragsverarbeiter: Das Entwicklungswerkzeug Claude Code (Anthropic) wird zur Entwicklung der Software eingesetzt, nicht zur Verarbeitung von Kundendaten; nach Betreiberangabe werden damit nur synthetische Daten bearbeitet. [ZU_KLAEREN: Wartungs- und Entwicklungszugriffe sind vor der Verarbeitung echter Beschäftigtendaten zu regeln.]
 
 ---
 

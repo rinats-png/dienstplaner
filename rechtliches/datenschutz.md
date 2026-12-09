@@ -94,7 +94,7 @@ Künstliche Intelligenz: Der Quelltext enthält Vorbereitungen (Gateway, Attrapp
 
 Weitere Empfänger: Nach Betreiberangabe vom 09.12.2026 setzen wir keine Reichweitenmessung, keinen Zahlungsdienst, keine Kundenverwaltungssoftware und keinen Newsletterdienst ein. [ZU_KLAEREN: Überwachungs- und Alarmdienst, falls eingerichtet; Steuerberatung.] Übermittlungen in Drittländer erfolgen nur mit tauglicher Grundlage nach Art. 44 ff. DSGVO.
 
-Entwicklungswerkzeug: Die Software wird mit dem KI-Werkzeug Claude Code der Anthropic entwickelt. Es ist ein Werkzeug der Entwicklung und kein Dienst, über den die Anwendung personenbezogene Daten verarbeitet; nach Betreiberangabe werden damit nur synthetische Daten bearbeitet. [ZU_KLAEREN: Die Betriebsunterlagen belegen lesende Wartungszugriffe aus Entwicklungssitzungen auf den Produktionsserver; vor der Verarbeitung echter Beschäftigtendaten ist zu entscheiden, ob solche Zugriffe unterbleiben oder vertraglich als Auftragsverarbeitung geregelt werden (siehe `docs/legal/DATENFLUSSBERICHT.md`).]
+Entwicklungswerkzeug: Die Software wird mit dem KI-Werkzeug Claude Code der Anthropic entwickelt. Es ist ein Werkzeug der Entwicklung und kein Dienst, über den die Anwendung personenbezogene Daten verarbeitet; nach Betreiberangabe werden damit nur synthetische Daten bearbeitet. [ZU_KLAEREN: Wartungs- und Entwicklungszugriffe sind vor der Verarbeitung echter Beschäftigtendaten zu regeln.]
 
 ## 11. Speicherdauer
 
