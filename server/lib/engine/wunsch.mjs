@@ -44,13 +44,13 @@ const wunschVorgaben = (m) => aktiveVorgaben(m && m.vorgaben).filter((v) => v.re
 
 /**
  * Aufwand der Vorbereitung und der Bewertungen (Personentage, vorab angemeldet): je Vorgabe, Person und Tag für die Vorbereitung und
- * die Bewertungen des Aufrufs (Faktor 3). 0 = keine Wunschvorgabe.
+ * die Bewertungen des Aufrufs (Faktor 4: Aufbau, Verbessern, Ausgleichen, Tauschen). 0 = keine Wunschvorgabe.
  * @param {any} m @param {string[]} tage
  */
 export function wunschAufwand(m, tage) {
   const n = wunschVorgaben(m).length;
   if (!n) return 0;
-  return 3 * tage.length * Math.max(1, m.personen.length) * (Math.min(n, VORGABEN_WIRKUNG_GRENZE.aktive) + 2);
+  return 4 * tage.length * Math.max(1, m.personen.length) * (Math.min(n, VORGABEN_WIRKUNG_GRENZE.aktive) + 2);
 }
 
 /**
@@ -64,7 +64,7 @@ export function wunschVorbereiten(m, tage, erlaubt = true) {
   const sortiert = [...liste].sort((a, b) => (a.prioritaet - b.prioritaet) || vergleichId(a, b));
   const kopf = (v) => ({ vorgabeId: String(v.id), regelId: vorgabeRegelId(v), staerke: v.staerke });
   const nicht = (v, grund) => ({ ...kopf(v), status: "nicht_bewertet", grund, prioritaet: null, personen: new Map() });
-  if (erlaubt === false) return { tage, regeln: sortiert.map((v) => nicht(v, "aufwand")) };
+  if (erlaubt === false) return { tage, regeln: sortiert.map((v) => nicht(v, "aufwand")), rechnungen: 0 };
   const t0 = tage[0], tL = tage[tage.length - 1];
   const kl = klassenAbbildung(m);
   const gilt = vorgabeGeltung(m);
@@ -93,11 +93,11 @@ export function wunschVorbereiten(m, tage, erlaubt = true) {
         try { g = gilt(v, q, d, einheitAm); } catch { g = "offen"; }
         if (g === "ja") tageP.push(d); else if (g !== "nein") geltungOffen++;
       }
-      if (tageP.length || geltungOffen) personen.set(String(q.id), { person: q, tage: tageP, geltungOffen });
+      if (tageP.length || geltungOffen) personen.set(String(q.id), { person: q, tage: tageP, geltungOffen, zwischen: new Map() });
     }
     return { ...kopf(v), status: null, grund: null, prioritaet: prio, regel: { ...regel }, basis, personen };
   });
-  return { tage, regeln };
+  return { tage, regeln, rechnungen: 0 };
 }
 
 /**
@@ -105,39 +105,71 @@ export function wunschVorbereiten(m, tage, erlaubt = true) {
  * (Tag → Dienstkennung oder null = frei), um einen Zug zu bewerten, ohne den Stand zu ändern.
  * @returns {{ erfuellt: number, nicht: string[], unbekannt: number }}
  */
-function personBewerten(r, e, stand, ueber) {
+const ZEICHEN_GRENZE = 64;   // Einträge des Zwischenspeichers je Person und Vorgabe
+/** Klasse (Dienstkennung, „frei“ oder undefined bei Abwesenheit) einer Person an einem Tag auf einem Stand; je Stand einmal gerechnet (die Stände sind unveränderlich). */
+const KLASSEN = new WeakMap();
+function klasseAn(stand, person, d) {
+  let m = KLASSEN.get(stand);
+  if (!m) { m = new Map(); KLASSEN.set(stand, m); }
+  const k = `${person.id}|${d}`;
+  if (m.has(k)) return m.get(k);
+  const t = personTag(stand, person, d);
+  const c = tagesklasse(t.dienstId, !!t.abwesenheit);
+  m.set(k, c);
+  return c;
+}
+
+function personBewerten(r, e, stand, ueber, vw) {
   if (!e.tage.length) return { erfuellt: 0, nicht: [], unbekannt: 0 };
   const klassen = {};
+  let schluessel = "";
   for (const d of e.tage) {
-    if (ueber && ueber.has(d)) { klassen[d] = tagesklasse(ueber.get(d), false); continue; }
-    const t = personTag(stand, e.person, d);
-    klassen[d] = tagesklasse(t.dienstId, !!t.abwesenheit);
+    const c = ueber && ueber.has(d) ? tagesklasse(ueber.get(d), false) : klasseAn(stand, e.person, d);
+    klassen[d] = c;
+    schluessel += `${c === undefined ? "?" : c}\u0001`;
   }
+  /* Gleiche Klassen der Wunschtage ⇒ gleiches Ergebnis des Baukastens (die Regel hängt nur davon ab): Zwischenspeicher je Person und Vorgabe. */
+  if (e.zwischen.has(schluessel)) return e.zwischen.get(schluessel);
   const regel = { ...r.regel, parameter: { ...r.basis, daten: e.tage } };
+  if (vw) vw.rechnungen++;
   const x = pruefeRegel(regel, { tage: klassen, von: e.tage[0], bis: e.tage[e.tage.length - 1], stichtag: e.tage[e.tage.length - 1] });
   const f = x && x.fakten;
-  if (!f || !Number.isInteger(f.wunschtage) || !Array.isArray(f.nichtErfuellt) || !Number.isInteger(f.unbekannt)) return { erfuellt: 0, nicht: [], unbekannt: e.tage.length };
-  return { erfuellt: f.erfuellt, nicht: f.nichtErfuellt, unbekannt: f.unbekannt };
+  const erg = !f || !Number.isInteger(f.wunschtage) || !Array.isArray(f.nichtErfuellt) || !Number.isInteger(f.unbekannt)
+    ? { erfuellt: 0, nicht: [], unbekannt: e.tage.length } : { erfuellt: f.erfuellt, nicht: f.nichtErfuellt, unbekannt: f.unbekannt };
+  if (e.zwischen.size >= ZEICHEN_GRENZE) e.zwischen.clear();
+  e.zwischen.set(schluessel, erg);
+  return erg;
 }
 
 /**
  * Wert einer Person (Summe der gewichteten nicht erfüllten Wunschtage über alle bewertbaren Vorgaben) und die Tage, an denen ein Wunsch
- * nicht erfüllt ist. `ueber` wie bei personBewerten.
+ * nicht erfüllt ist. `ueber`: abweichende Klassen einzelner Tage (Tag → Dienstkennung oder null = frei), um einen Zug zu bewerten, ohne den
+ * Stand zu ändern. Mit `basis` (das Ergebnis derselben Person auf dem unveränderten Stand) werden nur die Vorgaben neu gerechnet, deren
+ * Wunschtage für die Person von `ueber` berührt sind (A1: Zug nur für die betroffenen Tage bewerten); `je` hält den Wert je Vorgabe.
  * @param {NonNullable<ReturnType<typeof wunschVorbereiten>>} vw @param {any} stand @param {string} pid @param {Map<string, any>} [ueber]
- * @returns {{ summe: number, tage: Set<string> }}
+ * @param {{ je: ({ w: number, nicht: string[] } | null)[] }} [basis]
+ * @returns {{ summe: number, tage: Set<string>, je: ({ w: number, nicht: string[] } | null)[] }}
  */
-export function wunschPerson(vw, stand, pid, ueber) {
+export function wunschPerson(vw, stand, pid, ueber, basis) {
   let summe = 0;
   const tage = new Set();
-  for (const r of vw.regeln) {
-    if (r.status) continue;
+  const je = vw.regeln.map((/** @type {any} */ r, i) => {
+    if (r.status) return null;
     const e = r.personen.get(pid);
-    if (!e) continue;
-    const b = personBewerten(r, e, stand, ueber);
-    summe += b.nicht.length * wunschGewicht(r.prioritaet);
+    if (!e) return null;
+    const alt = basis && ueber ? basis.je[i] : null;
+    if (alt && !e.tage.some((d) => ueber.has(d))) {
+      summe += alt.w;
+      for (const d of alt.nicht) tage.add(d);
+      return alt;
+    }
+    const b = personBewerten(r, e, stand, ueber, vw);
+    const w = b.nicht.length * wunschGewicht(r.prioritaet);
+    summe += w;
     for (const d of b.nicht) tage.add(d);
-  }
-  return { summe, tage };
+    return { w, nicht: b.nicht };
+  });
+  return { summe, tage, je };
 }
 
 /**
@@ -152,7 +184,7 @@ export function wunschBewerten(vw, stand) {
     if (r.status) { vollstaendig = false; return { ...aus, status: r.status, grund: r.grund }; }
     let erf = 0, nicht = 0, unbekannt = 0, wert = 0;
     for (const e of r.personen.values()) {
-      const b = personBewerten(r, e, stand, undefined);
+      const b = personBewerten(r, e, stand, undefined, vw);
       erf += b.erfuellt; nicht += b.nicht.length; unbekannt += b.unbekannt + e.geltungOffen; wert += b.nicht.length * wunschGewicht(r.prioritaet);
     }
     if (unbekannt) vollstaendig = false;

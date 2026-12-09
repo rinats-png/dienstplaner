@@ -93,7 +93,7 @@ import { ersatzVorschlaege, hindernisBefunde, nachtJahr, stufeRang, verdraengt, 
 import { verteilungAufwand, verteilungVorbereiten, verteilungBewerten, nachtZaehlen, nachtAm } from "./verteilung.mjs";
 import { wunschAufwand, wunschVorbereiten, wunschBewerten, wunschPerson } from "./wunsch.mjs";
 import { aktiveVorgaben } from "../vorgaben.mjs";
-import { vorgabePlanwirkung, VORGABEN_PLANARTEN } from "../vorgabenwirkung.mjs";
+import { vorgabePlanwirkung, VORGABEN_PLANARTEN, ueberlangGueltig } from "../vorgabenwirkung.mjs";
 
 /** Schalter des eigenen Planers: AN seit dem Betreiberauftrag 29./30.11.2026 (erster IONOS-Testrelease, synthetische Testbetriebe), eine
     bewusste Codeänderung dieser Konstante. Er öffnet nur die globale Sperre; je Betrieb gelten weiter Rolle (plan.edit.all), Pause,
@@ -105,7 +105,8 @@ export const PLANER_AN = true;
 export const PLANER_GRENZE = Object.freeze({ aufwand: 1000000, zuege: 2000, blockTage: 7, maxProPerson: 31, planbefundAufwand: PLANBEFUND_GRENZE });
 /** Tauschen (WP-I7 Rest): höchstens so viele rechnerische Vorabbewertungen möglicher Übergaben und Tausche je Aufruf (deterministisch, ohne Uhr);
     dazu kostet jede Vorabbewertung Aufwand (TAUSCH_KOSTEN) und jeder Versuch den Aufwand der anderen Züge. Grenzen vorläufig, nach Messung (B-4). */
-export const TAUSCH_GRENZE = Object.freeze({ bewertungen: 20000 });
+export const TAUSCH_GRENZE = Object.freeze({ bewertungen: 20000, rechnungen: 200000 });
+/** Kosten einer Vorabbewertung: Sockel plus 2 je Wunschvorgabe (zwei Personen; höchstens so viele Baukasten-Aufrufe). */
 const TAUSCH_KOSTEN = 10;
 /** Vorgaben je Aufruf. */
 export const PLANER_STANDARD = Object.freeze({ aufwand: 1000000, zuege: 100, startwert: 1, maxProPerson: 3, planbefundAufwand: PLANBEFUND_GRENZE });
@@ -154,6 +155,7 @@ function eingabeFehler(m, ym, opt) {
   if (opt.maxProPerson !== undefined && !ganz(opt.maxProPerson, 1, PLANER_GRENZE.maxProPerson)) return "Höchstzahl je Person ungültig";
   if (opt.vorgabenAufwand !== undefined && !ganz(opt.vorgabenAufwand, 0, VORGABEN_WIRKUNG_GRENZE.aufwand)) return "Budget der Vorgaben ungültig";
   if (opt.planbefundAufwand !== undefined && !ganz(opt.planbefundAufwand, 0, PLANER_GRENZE.planbefundAufwand)) return "Aufwand der Planbefunde ungültig";
+  if (opt.tauschRechnungen !== undefined && !ganz(opt.tauschRechnungen, 0, TAUSCH_GRENZE.rechnungen)) return "Rechengrenze des Tauschens ungültig";
   return null;
 }
 
@@ -228,7 +230,7 @@ const tagesLuecke = (bes) => Object.values(bes).reduce((s, b) => s + Math.max(0,
  * Eigener Planer für einen Monat (erste Scheibe). Rein; wirft nur bei Programmfehlern der Prüfwege.
  * @param {any} m Betriebsstand
  * @param {string} ym Monat JJJJ-MM
- * @param {{ freigabe?: boolean, aggregate?: boolean, bloecke?: boolean, tauschen?: boolean, zuege?: number, startwert?: number, aufwand?: number, maxProPerson?: number, vorgabenAufwand?: number, planbefundAufwand?: number, fortschritt?: (s: { phase: string, erledigt: number, gesamt: number }) => void }} [opt]
+ * @param {{ freigabe?: boolean, aggregate?: boolean, bloecke?: boolean, tauschen?: boolean, tauschRechnungen?: number, zuege?: number, startwert?: number, aufwand?: number, maxProPerson?: number, vorgabenAufwand?: number, planbefundAufwand?: number, fortschritt?: (s: { phase: string, erledigt: number, gesamt: number }) => void }} [opt]
  *   `fortschritt` (B-4, nur Anzeige): erhält Phase und Aufwandsverbrauch (höchstens etwa hundert Meldungen je Lauf); wirkt nie auf das Ergebnis.
  */
 export function planeVorschlag(m, ym, opt = {}) {
@@ -589,9 +591,20 @@ export function planeVorschlag(m, ym, opt = {}) {
     /** Wunschwert je Person (Summe, nicht erfüllte Tage) auf dem aktuellen Stand, bei Bedarf gerechnet. */
     const wp = new Map();
     const wpGet = (pid) => { let x = wp.get(pid); if (!x) { x = wunschPerson(vw, stand, pid); wp.set(pid, x); } return x; };
+    /** Vorgaben mit bewertbarem Wunsch: Obergrenze der Baukasten-Aufrufe je Vorabbewertung (zwei Personen). */
+    const nWunsch = wOn ? vw.regeln.filter((r) => !r.status).length : 0;
+    const kosten = TAUSCH_KOSTEN + 2 * nWunsch;
+    const rechnungenStart = vw ? vw.rechnungen : 0;
+    let abgebrochen = false;
+    const rechGrenze = o.tauschRechnungen === undefined ? TAUSCH_GRENZE.rechnungen : o.tauschRechnungen;
     const pMap = new Map(m.personen.map((x) => [String(x.id), x]));
     const daMap = new Map(m.dienstarten.map((x) => [String(x.id), x]));
-    const alle = [...m.personen].sort((a, b) => (String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0));
+    /* Wer übernehmen darf: nur Personen im Schichtdienst (wie ersatzVorschlaege; Leitung, Planung, Betriebsrat nie). Reihenfolge fair und
+       deterministisch wie die Ersatzsuche: niedrigeres Stundenkonto, seltener eingesprungen, dann Kennung — nicht allein nach Kennung. */
+    const kto = (x) => (ctx.konten.has(x.id) && ctx.konten.get(x.id) !== null ? ctx.konten.get(x.id) : 0);
+    const alle = m.personen.filter((x) => x.imSchichtdienst !== false).sort((a, b) => (kto(a) - kto(b)) || ((ctx.einspruenge[a.id] || 0) - (ctx.einspruenge[b.id] || 0))
+      || (String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0));
+    const faer = new Map(alle.map((x, i) => [String(x.id), i]));
     const sortE = (a, b) => (a.datum < b.datum ? -1 : a.datum > b.datum ? 1 : String(a.personId) < String(b.personId) ? -1 : String(a.personId) > String(b.personId) ? 1 : 0);
     const lst = (k) => leisten(k, eigene.size + 1), lstP = (k) => pbLeisten(eigene.size + 1)(k);
     /** Strikt besser in der Rangfolge Verteilung, Wunsch (nicht bewertet entscheidet nichts). */
@@ -619,7 +632,9 @@ export function planeVorschlag(m, ym, opt = {}) {
         if (!p || !daE) continue;
         const kandidaten = [];
         for (const q of alle) if (String(q.id) !== String(p.id)) kandidaten.push({ q, E2: null });
-        for (const E2 of alleE) if (String(E2.personId) !== String(p.id) && !(E2.datum === d1 && String(E2.dienstId) === String(E.dienstId))) kandidaten.push({ q: pMap.get(String(E2.personId)), E2 });
+        const tausche = alleE.filter((E2) => String(E2.personId) !== String(p.id) && faer.has(String(E2.personId)) && !(E2.datum === d1 && String(E2.dienstId) === String(E.dienstId)))
+          .sort((a, b) => (faer.get(String(a.personId)) - faer.get(String(b.personId))) || sortE(a, b));
+        for (const E2 of tausche) kandidaten.push({ q: pMap.get(String(E2.personId)), E2 });
         for (const { q, E2 } of kandidaten) {
           if (!q) continue;
           const d2 = E2 ? E2.datum : d1;
@@ -629,7 +644,9 @@ export function planeVorschlag(m, ym, opt = {}) {
           if (!E2 && personTag(stand, q, d1).dienstId) continue;
           if (E2 && d2 !== d1 && (personTag(stand, q, d1).dienstId || personTag(stand, p, d2).dienstId)) continue;
           if (bewertungen >= TAUSCH_GRENZE.bewertungen) break aussen;
-          if (!leisten(TAUSCH_KOSTEN, eigene.size + 1)) break aussen;
+          /* Harte Grenze der Rechenarbeit (Baukasten-Aufrufe, ohne Uhr): überschritten ⇒ der ganze Schritt entfällt, Ergebnis wie ohne Tauschen. */
+          if (vw && vw.rechnungen - rechnungenStart > rechGrenze) { abgebrochen = true; break aussen; }
+          if (!leisten(kosten, eigene.size + 1)) break aussen;
           bewertungen++;
           const pid = String(p.id), qid = String(q.id);
           let v2 = vSum;
@@ -645,7 +662,7 @@ export function planeVorschlag(m, ym, opt = {}) {
             const up = new Map([[d1, null]]), uq = new Map();
             if (E2) { up.set(d2, E2.dienstId); uq.set(d2, null); }
             uq.set(d1, E.dienstId);
-            w2 = wSum - wpGet(pid).summe - wpGet(qid).summe + wunschPerson(vw, stand, pid, up).summe + wunschPerson(vw, stand, qid, uq).summe;
+            w2 = wSum - wpGet(pid).summe - wpGet(qid).summe + wunschPerson(vw, stand, pid, up, wpGet(pid)).summe + wunschPerson(vw, stand, qid, uq, wpGet(qid)).summe;
           }
           if (!besser(v2, w2)) continue;
 
@@ -692,7 +709,9 @@ export function planeVorschlag(m, ym, opt = {}) {
       }
       if (!gefunden) break;
     }
-    return { stand, eigene, jeP, gekappt: r0.gekappt, behalten };
+    /* Harte Grenze überschritten: nichts davon gilt, der Plan bleibt wie vor dem Schritt. */
+    if (abgebrochen) return { stand: r0.stand, eigene: r0.eigene, jeP: r0.jeP, gekappt: r0.gekappt, behalten: 0, abgebrochen: true };
+    return { stand, eigene, jeP, gekappt: r0.gekappt, behalten, abgebrochen: false };
   };
 
   melden("aufbauen");
@@ -721,12 +740,13 @@ export function planeVorschlag(m, ym, opt = {}) {
   }
   /* Übergeben und Tauschen (WP-I7 Rest): nur wenn nach dem Ausgleichen noch eine Überschreitung der Verteilung oder ein nicht erfüllter,
      bewertbarer Wunsch bleibt; übernommen nur bei bestandener Nachprüfung und strikt besserem Rang. */
-  let getauscht = 0;
+  let getauscht = 0, tauschAbbruch = false;
   const vOffen = bewertung.rang.verteilung !== null && bewertung.rang.verteilung > 0;
   const wOffen = !!(bewertung.wunsch && bewertung.wunsch.bewertet && bewertung.rang.wunsch > 0);
   if (zuege > 0 && o.tauschen !== false && ergebnis.eigene.size && (vOffen || wOffen)) {
     melden("ausgleichen");
     const t = tauschen(ergebnis, bewertung.wunsch);
+    tauschAbbruch = t.abgebrochen === true;
     if (t.behalten > 0) {
       const bt = bewerten(t);
       if (bt.durch && rangVergleich(bt.rang, bewertung.rang) < 0) { ergebnis = t; bewertung = bt; getauscht = t.behalten; }
@@ -750,7 +770,7 @@ export function planeVorschlag(m, ym, opt = {}) {
     else {
       let wirkt = false;
       try { wirkt = vorgabePlanwirkung(v, { aggregate: !!ctx.vorgabenBudget.aggregat, pause: false }).wirkt; } catch { wirkt = false; }
-      if (!wirkt) grund = VORGABEN_PLANARTEN.includes(v.regelart) ? "zeitraum_zu_lang" : "regelart_nur_testlauf";
+      if (!wirkt) grund = !VORGABEN_PLANARTEN.includes(v.regelart) ? "regelart_nur_testlauf" : ueberlangGueltig(v) ? "zeitraum_zu_lang" : "nicht_auswertbar";
     }
     if (grund) nichtImPlan.push({ vorgabeId: String(v.id), regelart: String(v.regelart), staerke: String(v.staerke), grund });
   }
@@ -766,7 +786,7 @@ export function planeVorschlag(m, ym, opt = {}) {
   const ursachenUnvollstaendig = offenMitUrsache.filter((x) => x.ursache === "unvollstaendig" || x.vorgabenUnvollstaendig).length;
   return { status: "ok", grund: null, ym, startwert, gesetzt, offen: offenMitUrsache, ursachenUnvollstaendig, angeheftet: [...anh.aktiv].filter((k) => k.slice(-10, -3) === ym).length, abweichungen: ergebnis.stand.abweichungen,
     rang: bewertung.rang, nichtBewertet: nichtBewertetAus(bewertung.rang, bewertung.wunsch), verteilung: bewertung.verteilung ? { ...bewertung.verteilung, ausgeglichen } : null,
-    ...(bewertung.wunsch ? { wunsch: bewertung.wunsch } : {}), ...(getauscht ? { getauscht } : {}), ...(nichtImPlan.length ? { vorgabenNichtImPlan: nichtImPlan } : {}), aufwand: { grenze, verbraucht: grenze - A.rest, ausgeschoepft: A.ausgeschoepft || PB.ausgeschoepft, planbefund: { grenze: pbGrenze, verbraucht: pbGrenze - PB.rest, ausgeschoepft: PB.ausgeschoepft } }, verbessert };
+    ...(bewertung.wunsch ? { wunsch: bewertung.wunsch } : {}), ...(getauscht ? { getauscht } : {}), ...(tauschAbbruch ? { tauschAbbruch: "rechenaufwand" } : {}),...(nichtImPlan.length ? { vorgabenNichtImPlan: nichtImPlan } : {}), aufwand: { grenze, verbraucht: grenze - A.rest, ausgeschoepft: A.ausgeschoepft || PB.ausgeschoepft, planbefund: { grenze: pbGrenze, verbraucht: pbGrenze - PB.rest, ausgeschoepft: PB.ausgeschoepft } }, verbessert };
 }
 
 /* ---------- Betriebsmodus (WP-I7 Teil 5, Betreiberentscheidung 26.11.) ----------

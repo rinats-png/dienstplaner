@@ -384,7 +384,7 @@ const mass = (e) => {
 
 
 /** Ist die Vorgabe gültig beschrieben, aber über der Zeitraumgrenze (und rechnet deshalb im Plan nicht)? Ungültige Zeiträume/Muster gehören nicht hierher. */
-function ueberlangGueltig(v) {
+export function ueberlangGueltig(v) {
   const p = v.parameter || {};
   if (v.regelart === "zaehlregel") {
     const f = p.fenster;

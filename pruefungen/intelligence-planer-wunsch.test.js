@@ -137,12 +137,17 @@ describe("1. Definition: Wert, nicht Bewertbares nie „erfüllt“", () => {
 
   it("zu wenig Aufwand: Wunsch nicht bewertet (Grund aufwand), der Plan bleibt gültig", () => {
     const m = klein(4, 1);
-    const knapp = lauf(m, { zuege: 0, aufwand: 3 * 31 * 4 * 3 + 5000 });
+    /* Reserve der Nachprüfung 3·Tage·Personen = 372; die Vorbereitung des Wunsches kostet 4·Tage·Personen·(Vorgaben + 2) = 1488 und passt nicht mehr hinein. */
+    const knapp = lauf(m, { zuege: 0, aufwand: 372 + 500 });
     const voll = lauf(m, { zuege: 0 });
     expect([knapp.status, voll.status]).toEqual(["ok", "ok"]);
     expect(voll.rang.wunsch).not.toBe(null);
-    const klein_ = lauf(m, { zuege: 0, aufwand: 20000 });
-    if (klein_.status === "ok" && klein_.wunsch) expect(["aufwand", "bewertet", "nicht_bewertet"]).toContain(klein_.wunsch.regeln[0].status);
+    expect(voll.wunsch.regeln[0].status).toBe("bewertet");
+    expect(wunschAufwand(m, TAGE)).toBe(1488);
+    expect(knapp.wunsch.regeln[0]).toMatchObject({ status: "nicht_bewertet", grund: "aufwand" });
+    expect(knapp.wunsch.bewertet).toBe(false);
+    expect(knapp.rang.wunsch).toBe(null);
+    expect(knapp.nichtBewertet).toContain("wunsch");
   }, 300000);
 });
 
@@ -337,5 +342,113 @@ describe("4. Tausch zweier Personen für die Verteilung (nachgelagert, nach dem 
     expect(["ok", "aufwand"]).toContain(wenig.status);
     if (wenig.status === "ok") { expect(wenig.aufwand.verbraucht).toBeLessThanOrEqual(wenig.aufwand.grenze); expect(besteht(m, wenig)).toBe(true); }
     expect(lauf(m, { zuege: 0 }).getauscht).toBeUndefined();
+  }, 300000);
+});
+
+describe("5. Review-Auflagen: Schichtdienst, Gleichwertigkeit der Schutzprüfungen, Fairness, Rechengrenze", () => {
+  /** n Personen, nur Früh- und Nachtdienst (Bedarf 1), kein Spätdienst; optional Qualifikation „qt“ für die Nachtdienstart. */
+  const nurFN = (n, vorgaben, { qualN = false, qualPersonen = [] } = {}) => {
+    const m = klein(n, 1, vorgaben);
+    m.dienstarten = m.dienstarten.map((d) => (d.id === "N" || d.id === "F" ? { ...d, mindest: { mo_do: 1, fr: 1, sa: 1, so: 1 }, ...(d.id === "N" && qualN ? { mindestQual: { qt: 1 } } : {}) }
+      : { ...d, mindest: { mo_do: 0, fr: 0, sa: 0, so: 0 } }));
+    if (qualN) {
+      m.qualifikationen = [...(m.qualifikationen || []), { id: "qt", name: "Qualifikation T", kurz: "QT" }];
+      for (const p of m.personen) if (qualPersonen.includes(p.id)) p.qualifikationen = ["qt"];
+    }
+    return m;
+  };
+  const wunschFrei = (id, pid, daten) => WU({ id, geltung: { art: "personen", personen: [pid] }, parameter: { wunsch: "frei", daten, prioritaet: 1 } });
+  const T10 = TAGE.slice(0, 10);
+
+  it("A2: Personen außerhalb des Schichtdienstes übernehmen nie; der Tausch läuft mit den anderen Kandidaten weiter", () => {
+    const m = nurFN(4, [wunschFrei("w1", "p1", T10)]);
+    m.personen[1].imSchichtdienst = false;                       // p2: Leitung, Planung oder Betriebsrat
+    const ohne = lauf(m, { tauschen: false }), mit = lauf(m);
+    expect([ohne.status, mit.status]).toEqual(["ok", "ok"]);
+    expect(ohne.rang.wunsch).toBeGreaterThan(0);
+    expect(mit.getauscht).toBeGreaterThan(0);
+    expect(mit.rang.wunsch).toBeLessThan(ohne.rang.wunsch);
+    expect(mit.gesetzt.filter((g) => g.personId === "p2")).toEqual([]);
+    expect(besteht(m, mit)).toBe(true);
+    expect(bestandFehler(m, mit)).toEqual([]);
+  }, 300000);
+
+  it("A3a: ein gleichwertiger Zug (kein Gewinn) wird nicht ausgeführt, sonst tauschen zwei Personen im Kreis und der Gewinn bleibt aus", () => {
+    /* p1 und p2 wollen den 01. frei, beide arbeiten dort (F und N): ein Tausch der beiden ändert nichts. p3 will den 10. und 11., p4 den 12. frei. */
+    const v = [wunschFrei("w1", "p1", ["2026-12-01"]), wunschFrei("w2", "p2", ["2026-12-01"]), wunschFrei("w3", "p3", ["2026-12-10", "2026-12-11"]), wunschFrei("w4", "p4", ["2026-12-12"])];
+    const m = nurFN(5, v);
+    const ohne = lauf(m, { tauschen: false }), mit = lauf(m);
+    expect(ohne.rang.wunsch).toBe(10);
+    expect(mit.rang.wunsch).toBe(0);
+    expect(mit.getauscht).toBe(2);
+    expect(besteht(m, mit)).toBe(true);
+  }, 300000);
+
+  it("A3b: die Besetzungsprüfung im Zug hält: eine Nacht mit Qualifikationsbedarf geht nur an eine Person mit der Qualifikation", () => {
+    /* Nachtdienst braucht „qt“ (p1 und p5 haben sie, p2 bis p4 nicht); p1 will den 01. bis 10. frei. Eine Übergabe an p2 ließe die Qualifikation fehlen. */
+    const m = nurFN(5, [wunschFrei("w1", "p1", T10)], { qualN: true, qualPersonen: ["p1", "p5"] });
+    const ohne = lauf(m, { tauschen: false }), mit = lauf(m);
+    expect([ohne.status, mit.status]).toEqual(["ok", "ok"]);
+    expect(ohne.rang.wunsch).toBe(40);
+    expect(mit.rang.wunsch).toBe(10);
+    expect(mit.getauscht).toBe(6);
+    expect(mit.rang.besetzung).toBeLessThanOrEqual(ohne.rang.besetzung);
+    expect(besteht(m, mit)).toBe(true);
+  }, 300000);
+
+  it("A5: Übergaben gehen nicht allein nach Kennung: wer seltener eingesprungen ist, kommt zuerst (wie die Ersatzsuche)", () => {
+    const empfaenger = (einsp) => {
+      const m = nurFN(4, [wunschFrei("w1", "p1", T10)]);
+      m.dienstarten = m.dienstarten.map((d) => (d.id === "F" ? { ...d, mindest: { mo_do: 0, fr: 0, sa: 0, so: 0 } } : d));   // nur Nachtdienst
+      m.einspruenge = einsp.flatMap(([p, k]) => Array.from({ length: k }, () => ({ personId: p })));
+      const r = lauf(m);
+      const z = {};
+      for (const g of r.gesetzt.filter((x) => x.art === "ausgleich")) z[g.personId] = (z[g.personId] || 0) + 1;
+      expect(r.rang.wunsch).toBe(0);
+      expect(besteht(m, r)).toBe(true);
+      return z;
+    };
+    const ohne = empfaenger([]);
+    expect(ohne.p2, "ohne Unterschied entscheidet die Kennung (deterministisch)").toBeGreaterThan(ohne.p4 || 0);
+    const a = empfaenger([["p2", 5], ["p3", 2]]);
+    expect(a.p4, "p4 ist nie eingesprungen").toBeGreaterThan(a.p3 || 0);
+    expect(a.p2 || 0).toBe(0);
+    const b = empfaenger([["p4", 5], ["p3", 2]]);
+    expect(b.p2).toBeGreaterThan(b.p3 || 0);
+    expect(b.p4 || 0).toBe(0);
+    expect(empfaenger([["p2", 5], ["p3", 2]])).toEqual(a);                   // deterministisch
+  }, 300000);
+
+  it("A1: harte Rechengrenze — überschritten, entfällt der ganze Tauschschritt (Plan wie ohne Tauschen) und das Ergebnis sagt es", () => {
+    const m = nurFN(4, [wunschFrei("w1", "p1", T10)]);
+    const ohne = lauf(m, { tauschen: false }), voll = lauf(m), hart = lauf(m, { tauschRechnungen: 0 });
+    expect(voll.getauscht).toBeGreaterThan(0);
+    expect(voll.tauschAbbruch).toBeUndefined();
+    expect(hart.tauschAbbruch).toBe("rechenaufwand");
+    expect(hart.getauscht).toBeUndefined();
+    expect(hart.abweichungen).toEqual(ohne.abweichungen);
+    expect(hart.rang).toEqual(ohne.rang);
+    expect(lauf(m, { tauschRechnungen: -1 }).status).toBe("ungueltig");
+    expect(lauf(m, { tauschRechnungen: 1e9 }).status).toBe("ungueltig");
+  }, 300000);
+
+  it("A1: Messtest — 40 Personen, 50 betriebsweite Wunschregeln: Laufzeit und Aufwand bleiben begrenzt (Zeitgrenze im Test, isoliert gemessen)", () => {
+    const tag = (i) => `2026-12-${String(1 + (i % 28)).padStart(2, "0")}`;
+    const m = klein(40, 3, Array.from({ length: 50 }, (_, i) => WU({ id: `w-${i + 1}`, geltung: { art: "betrieb" }, prioritaet: 1 + (i % 9),
+      parameter: { wunsch: "frei", daten: [tag(i), tag(i + 7), tag(i + 13)], prioritaet: 1 + (i % 5) } })));
+    const t0 = performance.now();
+    const r = lauf(m, { maxProPerson: 3 });
+    const ms = performance.now() - t0;
+    expect(r.status).toBe("ok");
+    expect(r.aufwand.verbraucht).toBeLessThanOrEqual(r.aufwand.grenze);
+    expect(ms, "weit unter der Laufzeitgrenze des Rechenpools (60 000 ms)").toBeLessThan(30000);
+    expect(besteht(m, r)).toBe(true);
+  }, 120000);
+
+  it("A6: ungültig beschriebene Zählregel steht als nicht_auswertbar, nicht als zu langer Zeitraum", () => {
+    const z = (id, fenster) => ({ id, name: id, regelart: "zaehlregel", parameter: { ereignis: "N", fenster, richtung: "hoechstens", grenze: 3 },
+      geltung: { art: "betrieb" }, staerke: "muss", prioritaet: 2, status: "aktiv", grundlage: { art: "hausregel" }, bezug: "monat" });
+    const r = lauf(klein(3, 1, [z("z-1", { art: "rollierend", einheit: "tage", laenge: 400 }), z("z-2", { art: "rollierend", einheit: "jahrhunderte", laenge: 2 })]), { zuege: 0 });
+    expect(r.vorgabenNichtImPlan.map((x) => [x.vorgabeId, x.grund])).toEqual([["z-1", "zeitraum_zu_lang"], ["z-2", "nicht_auswertbar"]]);
   }, 300000);
 });
