@@ -63,13 +63,10 @@ export function Tagesdetail({ sitz, datum, onClose, akt }) {
       ausfuehren: (best) => akt.setzeAbweichung(pid, datum, dienstId, best) });
   };
   /* ANW-T03-1: Hat der Server eine Einteilung dieses Tages abgewiesen (Regelsperre), ist sie hier markiert — gespeichert
-     ist nichts, die Eingaben bleiben erhalten. „Zurücknehmen“ setzt den Wert vor der Änderung (Änderungsprotokoll). */
+     ist nichts, die Eingaben bleiben erhalten. „Zurücknehmen“ setzt die Zelle auf den Stand, den der Server gespeichert hat
+     (frisch gelesen; ist er nicht sicher bekannt, ändert sich nichts — plan.js zelleAufServerstand). */
   const sperre = useSyncExternalStore(regelSperreBeobachten, regelSperre, regelSperre);
   const sperrPid = sperre && sperre.ziel && sperre.ziel.datum === datum ? sperre.ziel.personId : null;
-  const vorherWert = (pid) => {
-    const a = (m.aenderungen || []).find((x) => x && String(x.personId) === pid && x.datum === datum);
-    return a && typeof a.von === "string" && a.von ? a.von : "-";
-  };
 
   return (
     <Sheet open onClose={onClose} titel={fLang(datum)} width={840}>
@@ -170,7 +167,7 @@ export function Tagesdetail({ sitz, datum, onClose, akt }) {
                   </div>
                   {darfEinheit(sitz, eid) && (ungespeichert
                     ? <Btn size="sm" kind="danger" aria-describedby={hinweisId}
-                      onClick={() => akt.setzeAbweichung(p.id, datum, vorherWert(String(p.id)))}>Zurücknehmen</Btn>
+                      onClick={() => akt.zelleAufServerstand(p.id, datum)}>Zurücknehmen</Btn>
                     : <Btn size="sm" kind={drin ? "danger" : "primary"} {...(hinweisId ? { "aria-describedby": hinweisId } : {})}
                       onClick={() => (drin ? akt.setzeAbweichung(p.id, datum, "-") : einteilen(p.id, aktiv))}>{drin ? "Raus" : `+ ${e.da.kurz}`}</Btn>)}
                 </Ziehbar>); })}

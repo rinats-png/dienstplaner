@@ -11,6 +11,7 @@
      - Jedes Blatt zeigt den BlattHinweis (die Leiste „Nicht gespeichert“) oben.
      - Monatsplan nennt die abgewiesene Einteilung mit Weg zum Tag.
      - setzeAbweichung nimmt die Bestätigungen des Warndialogs mit (bisheriger Weg).
+     - „Zurücknehmen“ (B2, Review): die Zelle auf den gespeicherten Stand des Servers, frisch gelesen; unbekannt → nichts.
    Fokus und Sichtbarkeit im Browser: e2e/anw-t03-1-ablehnung.spec.mjs. Nur synthetische Daten.
    Aufruf: TZ=UTC npx vitest run pruefungen/anw-t03-1-ablehnung-sichtbar.test.js
    ========================================================================== */
@@ -178,5 +179,58 @@ describe("Bestätigung aus dem Warndialog geht mit (bisheriger Weg)", () => {
     expect(neu).toHaveLength(1);
     expect(neu[0]).toMatchObject({ personId: ma.id, datum: "2026-11-20", dienstId: "S", stufe: "achtung",
       befunde: [{ regel: "ruhezeitBetrieb", stufe: "achtung" }] });
+  });
+});
+
+describe("Zurücknehmen auf den gespeicherten Stand (B2)", () => {
+  /** Lokaler Stand mit abgewiesener Einteilung C; der Server hat A (oder nichts, oder ist nicht lesbar). */
+  async function zurueck(serverAntwort) {
+    uhr();
+    const { db, m, ma, sitz } = aufbau();
+    db.session = { ...(db.session || {}), mandantId: m.id };
+    const d = "2026-11-20", key = `${ma.id}|${d}`;
+    const server = JSON.parse(JSON.stringify(m));
+    m.abweichungen[key] = "F";                                            // C: abgewiesen, lokal noch da
+    m.aenderungen = [{ id: "c-neu", personId: ma.id, datum: d, von: "N", nach: "F" },   // „von“ wäre geraten (B)
+      { id: "c-alt", personId: ma.id, datum: d, von: "-", nach: "N" }, ...(m.aenderungen || [])];
+    server.aenderungen = [{ id: "c-alt", personId: ma.id, datum: d, von: "-", nach: "N" }, ...(server.aenderungen || [])];
+    let jetzt = m; const meldungen = [];
+    const k = { mUpd: (fn) => { jetzt = fn(jetzt); }, melde: (t) => meldungen.push(t), ref: { current: db }, sitz,
+      wer: () => ({ personId: sitz.person.id, name: "Leitung", rolle: "leitung" }) };
+    const vorher = globalThis.fetch;
+    globalThis.fetch = async () => serverAntwort(server, key);
+    try { return { ok: await aktionenPlan(k).zelleAufServerstand(ma.id, d), m: jetzt, key, meldungen }; }
+    finally { globalThis.fetch = vorher; }
+  }
+  const antwort = (bestand) => ({ status: 200, headers: { get: () => null }, json: async () => ({ bestand }) });
+
+  it("Server hat A: die Zelle wird A, nicht der von-Wert des Protokolls; der lokale Protokolleintrag der Zelle fällt weg", async () => {
+    const r = await zurueck((server, key) => { server.abweichungen[key] = "S"; return antwort({ mandanten: [server] }); });
+    expect(r.ok).toBe(true);
+    expect(r.m.abweichungen[r.key]).toBe("S");
+    expect(r.m.aenderungen.map((a) => a.id)).not.toContain("c-neu");
+    expect(r.m.aenderungen.map((a) => a.id)).toContain("c-alt");
+  });
+
+  it("Server ohne Eintrag (etwa nach rundeUebernehmen ohne Protokoll): Zelle zurück auf die Schichtfolge", async () => {
+    const r = await zurueck((server, key) => { delete server.abweichungen[key]; return antwort({ mandanten: [server] }); });
+    expect(r.ok).toBe(true);
+    expect(Object.prototype.hasOwnProperty.call(r.m.abweichungen, r.key)).toBe(false);
+  });
+
+  it("Stand nicht sicher bekannt (Netz, Speicher des Dienstarbeiters, Betrieb fehlt): nichts geändert, Meldung", async () => {
+    const faelle = [
+      () => { throw new Error("Failed to fetch"); },
+      (server) => ({ status: 200, headers: { get: (h) => (h === "x-centric-offline" ? "ja" : null) }, json: async () => ({ bestand: { mandanten: [server] } }) }),
+      () => antwort({ mandanten: [] }),
+      () => ({ status: 500, headers: { get: () => null }, json: async () => ({}) }),
+    ];
+    for (const f of faelle) {
+      const r = await zurueck(f);
+      expect(r.ok).toBe(false);
+      expect(r.m.abweichungen[r.key]).toBe("F");
+      expect(r.m.aenderungen.map((a) => a.id)).toContain("c-neu");
+      expect(r.meldungen.join(" ")).toMatch(/nicht sicher lesen — nichts geändert/);
+    }
   });
 });

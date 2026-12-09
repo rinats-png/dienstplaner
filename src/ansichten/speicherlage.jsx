@@ -193,11 +193,25 @@ export const OHNE_ABSAGE_TEXT = "Die Konfliktfrage gehört zur vorherigen Anmeld
    Serverfehler nicht: Dort tippt jemand womöglich weiter, und die Eingaben gehen beim nächsten Versuch mit. */
 export const ABSAGE_ARTEN = Object.freeze(["regel", "keinRecht", "eintragFest", "modulAus", "kalendertag", "schichtmodell",
   "stempelStand", "ausnahmeZurueck"]);
+/* B1 (Review): Wer gerade in ein Feld tippt, behält den Fokus — die Leiste (role=alert) wird angesagt und rückt erst
+   ins Bild, wenn das Feld verlassen ist. */
+const tipptGerade = () => {
+  const a = typeof document !== "undefined" ? document.activeElement : null;
+  return !!a && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) && !a.closest("[role=alert]");
+};
 /** @param {HTMLElement} el */
 const zeigen = (el) => {
+  if (!el.isConnected) return;
+  if (tipptGerade()) {
+    document.addEventListener("focusout", () => setTimeout(() => zeigen(el), 0), { once: true });
+    return;
+  }
   if (typeof el.scrollIntoView === "function") el.scrollIntoView({ block: "nearest" });
   el.focus({ preventScroll: true });
 };
+/* B1 (Review): Jede Absage rückt einmal ins Bild — eine Leiste, die mit einem später geöffneten Blatt erscheint, nimmt
+   den Fokus nicht noch einmal (der Fokus gehört dann dem Blatt und kehrt beim Schließen zum Auslöser zurück). */
+let zuletztGezeigt = null;
 const absageSchluessel = (lage) => (lage && ABSAGE_ARTEN.includes(lage.art)
   ? `${lage.art}|${lage.text || ""}|${lage.grund || ""}|${lage.bereich || ""}|${lage.ziel ? `${lage.ziel.personId}|${lage.ziel.datum}` : ""}` : null);
 
@@ -211,9 +225,11 @@ export function NichtGespeichert({ lage, melde, aufGeloest, onKonflikt = null })
     const el = kasten.current;
     if (!schluessel || !el || gezeigt.current === schluessel) return;
     gezeigt.current = schluessel;
+    if (zuletztGezeigt === schluessel) return;
     /* Steht ein Blatt offen, zeigt es die Leiste selbst (BlattHinweis); die Hauptansicht folgt, sobald das letzte Blatt
        zu ist (sonst gäbe das Blatt den Fokus an seinen Auslöser zurück, und die Leiste läge wieder außerhalb des Bildes). */
     if (!el.closest(".blatt") && blattStapel.length) { nachBlatt.current = true; return; }
+    zuletztGezeigt = schluessel;
     zeigen(el);
   }, [schluessel]);
   useEffect(() => {

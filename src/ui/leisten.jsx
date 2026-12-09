@@ -4,7 +4,7 @@ import { jeStandort as aufstellungJeStandort } from "../standorte.js";
 import { C } from "../farben.js";
 import { Sel, Pill, Btn } from "./bausteine.jsx";
 import { heute } from "../lib/datum.js";
-import { useMemo, useRef, useEffect, createContext, useContext } from "react";
+import { useMemo, useRef, useEffect, useState, createContext, useContext } from "react";
 import { NUM, lesbar } from "./thema.js";
 import { zahl } from "../lib/format.js";
 import { anzahlWort } from "../lib/rollen.js";
@@ -114,6 +114,7 @@ export const blattStapel = [];
    (Fokusfalle, aria-modal); eine Absage des Servers stand vorher nur hinter ihm in der Hauptansicht und blieb unbemerkt. */
 export const BlattHinweis = createContext(/** @type {any} */ (null));
 export const BLATT_ZU = "centric-blatt-zu";
+const BLATT_STAPEL = "centric-blatt-stapel";   // ANW-T03-1 (B1): der Hinweis steht nur im obersten Blatt
 
 export function Sheet({ open, onClose, titel, children, width = 700 }) {
   const blatt = useRef(null);
@@ -127,6 +128,12 @@ export function Sheet({ open, onClose, titel, children, width = 700 }) {
   const schliessen = useRef(onClose);
   schliessen.current = onClose;
   const hinweis = useContext(BlattHinweis);
+  const [oben, setOben] = useState(true);
+  /* ANW-T03-1 (B1): Der Auslöser wird beim Darstellen festgehalten, vor den Effekten der Kinder — die Leiste im Blatt
+     darf ihn nicht ersetzen (sonst ginge der Fokus beim Schließen an sie statt zurück zum Auslöser). */
+  const warOffen = useRef(false);
+  if (open && !warOffen.current && typeof document !== "undefined") vorher.current = document.activeElement;
+  warOffen.current = !!open;
 
   /* Fokus führen.
 
@@ -136,7 +143,6 @@ export function Sheet({ open, onClose, titel, children, width = 700 }) {
      auslösenden Element. Escape schließt jetzt ebenfalls. */
   useEffect(() => {
     if (!open) return undefined;
-    vorher.current = document.activeElement;
     const knoten = blatt.current;
     if (!knoten) return undefined;
 
@@ -159,6 +165,9 @@ export function Sheet({ open, onClose, titel, children, width = 700 }) {
        Deshalb zusätzlich am Dokument, aber nur für das oberste Blatt. */
     const kennung = {};
     blattStapel.push(kennung);
+    const stapel = () => setOben(blattStapel[blattStapel.length - 1] === kennung);
+    window.addEventListener(BLATT_STAPEL, stapel);
+    window.dispatchEvent(new Event(BLATT_STAPEL));
     const escAmDokument = (e) => {
       if (e.key !== "Escape") return;
       if (blattStapel[blattStapel.length - 1] !== kennung) return;
@@ -183,6 +192,8 @@ export function Sheet({ open, onClose, titel, children, width = 700 }) {
       document.removeEventListener("keydown", escAmDokument);
       const i = blattStapel.indexOf(kennung);
       if (i >= 0) blattStapel.splice(i, 1);
+      window.removeEventListener(BLATT_STAPEL, stapel);
+      window.dispatchEvent(new Event(BLATT_STAPEL));
       /* Zurück zu dem, was das Blatt geöffnet hat — sonst landet der Fokus
          am Seitenanfang und man sucht sich zurück. */
       const z = vorher.current;
@@ -201,6 +212,6 @@ export function Sheet({ open, onClose, titel, children, width = 700 }) {
         <div style={{ fontSize: 18, fontWeight: 650, letterSpacing: "-.02em" }}>{titel}</div>
         <Btn size="sm" kind="quiet" onClick={onClose}>Fertig</Btn>
       </div>
-      <div style={{ padding: 24 }}>{hinweis}{children}</div>
+      <div style={{ padding: 24 }}>{oben ? hinweis : null}{children}</div>
     </div></div>);
 }

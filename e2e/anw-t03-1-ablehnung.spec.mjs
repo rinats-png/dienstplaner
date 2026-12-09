@@ -121,18 +121,30 @@ for (const breite of [null, { width: 1440, height: 900 }]) {
     const pB = personen.find((x) => `${x.vorname} ${x.nachname}` === nameB);
     expect(pB, `Person ${nameB}`).toBeTruthy();
     let abgefangen = 0;
+    let freigeben; const bereit = new Promise((r) => { freigeben = r; });
     await page.route("**/api/bestand**", async (route) => {
       if (route.request().method() === "GET") return route.fallback();
       abgefangen++;
+      await bereit;                                                    // die Absage kommt, während jemand tippt
       return route.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify({
         fehler: "Eine Regel lässt diese Änderung nicht zu.", code: "REGEL_SPERRE",
         text: `Einteilung am ${D} nicht möglich: Ruhezeit unter 11 Stunden. Sperrende Regeln lassen sich nicht bestätigen.`,
         ziel: { personId: pB.id, datum: D } }) });
     });
     await karteB.getByRole("button", { name: "+ F" }).click();
+    /* B1 (Review): Wer gerade in ein Feld tippt, verliert den Fokus nicht an die Leiste. Ein Prüffeld im Fenster steht für
+       jedes Eingabefeld (Fokus liegt in einem INPUT). Erst beim Verlassen des Felds rückt die Leiste in den Fokus. */
+    await blatt.evaluate((el) => { const i = document.createElement("input"); i.id = "prueffeld"; i.setAttribute("aria-label", "Prüffeld"); el.querySelector(".karte").before(i); });
+    await page.locator("#prueffeld").focus();
+    await page.keyboard.type("Ömer ");
     await expect.poll(() => abgefangen, { timeout: 20000 }).toBeGreaterThan(0);
+    freigeben();
     const leisteImBlatt = blatt.getByRole("alert").filter({ hasText: "Eine Regel lässt diese Änderung nicht zu" });
     await expect(leisteImBlatt).toBeVisible();
+    await page.keyboard.type("Yılmaz");
+    await expect(page.locator("#prueffeld")).toHaveValue("Ömer Yılmaz");
+    await expect(page.locator("#prueffeld")).toBeFocused();
+    await page.keyboard.press("Tab");
     await expect(leisteImBlatt).toBeInViewport();
     await expect(leisteImBlatt).toContainText("Ruhezeit unter 11 Stunden");
     await expect.poll(() => page.evaluate(() => !!document.activeElement && !!document.activeElement.closest(".blatt [role=alert]")),
@@ -140,6 +152,24 @@ for (const breite of [null, { width: 1440, height: 900 }]) {
     const markiert = blatt.locator(".karte").filter({ hasText: nameB }).filter({ hasText: "Nicht gespeichert:" });
     await expect(markiert).toBeVisible();
     await expect(blatt).toContainText("davon 1 nicht gespeichert");
+    await page.locator("#prueffeld").evaluate((el) => el.remove());
+
+    /* B1 (Review): Öffnet bei offener Absage ein weiteres Blatt, steht die Leiste nur im obersten; die Leiste nimmt dem
+       neuen Blatt den Fokus nicht, und beim Schließen kehrt er zum Auslöser zurück. */
+    const ausloeser = blatt.locator(".karte").filter({ hasText: name }).getByRole("button", { name: "+ F" });
+    await ausloeser.focus();
+    await page.keyboard.press("Enter");
+    const warn2 = page.getByRole("dialog", { name: "Einteilung prüfen" });
+    await expect(warn2).toBeVisible();
+    const hinweisJeBlatt = () => page.evaluate(() => [...document.querySelectorAll(".blatt")].map((b) =>
+      [...b.querySelectorAll("[role=alert]")].filter((a) => a.closest(".blatt") === b && /Eine Regel lässt/.test(a.textContent)).length));
+    await expect.poll(hinweisJeBlatt).toEqual([0, 1]);
+    await expect.poll(() => page.evaluate(() => !!document.activeElement && !document.activeElement.closest("[role=alert]")
+      && document.activeElement.closest(".blatt") === [...document.querySelectorAll(".blatt")].pop()), { message: "Fokus im obersten Blatt, nicht auf der Leiste" }).toBe(true);
+    await page.keyboard.press("Escape");
+    await expect(warn2).toBeHidden();
+    await expect(ausloeser).toBeFocused();
+    await expect.poll(hinweisJeBlatt).toEqual([1]);
 
     /* Nach dem Schließen: Leiste in der Hauptansicht im Bild, Monatsplan nennt die Einteilung. */
     await blatt.getByRole("button", { name: "Fertig" }).click();
