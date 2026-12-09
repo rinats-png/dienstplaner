@@ -5,8 +5,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { MeineAenderungen, MEINE_AENDERUNG_TEXTE, Aenderungsuebersicht } from "../src/ansichten/intelligence/Aenderungsuebersicht.jsx";
-import { AenderungenKarte } from "../src/ansichten/intelligence/AenderungenKarte.jsx";
+import { MeineAenderungen, MEINE_AENDERUNG_TEXTE, Aenderungsuebersicht, AenderungenKarte } from "../src/ansichten/intelligence/Aenderungsuebersicht.jsx";
+
 import { meineAenderungen, aenderungsstandErzeugen } from "../server/lib/intelligence/funktionen/aenderungsuebersicht.mjs";
 import { betrieb, bestand, S } from "./intelligence-gateway-fixture.mjs";
 
@@ -52,7 +52,7 @@ describe("AenderungenKarte und Einhängepunkt", () => {
   });
   it("in Prioritäten eingehängt, nur mit Person; die Dateien sprechen nicht von KI und rufen den Server nur über speicher.js", () => {
     expect(lies("src/ansichten/prioritaeten.jsx")).toMatch(/\{sitz\.person && <AenderungenKarte rolle=\{sitz\.person\.rolle\} \/>\}/);
-    for (const p of ["src/ansichten/intelligence/AenderungenKarte.jsx", "src/ansichten/intelligence/Aenderungsuebersicht.jsx"]) {
+    for (const p of ["src/ansichten/intelligence/Aenderungsuebersicht.jsx"]) {
       const q = lies(p).replace(/\/\*[\s\S]*?\*\//g, "");
       expect(q, p).not.toMatch(/\bKI\b|Intelligence|console\.|fetch\(|XMLHttpRequest|dangerouslySetInnerHTML/);
     }

@@ -12,7 +12,7 @@ import { Seitenkarte, Abschnittskopf } from "../gestalt/ansichten.jsx";
 import { monatslage as ppugvMonatslage } from "../ppugv.js";
 import { AufgabeSymbol } from "./stempeluhr.jsx";
 import { KorrekturKarte } from "./korrekturen.jsx";
-import { AenderungenKarte } from "./intelligence/AenderungenKarte.jsx";
+import { AenderungenKarte } from "./intelligence/Aenderungsuebersicht.jsx";
 import { DienstKarte } from "./dienstkarte.jsx";
 import { personTag, besetzung, offeneErfassung, useSchutzkonflikte, nachweisLage, tagesaufgaben, einrichtungsstand, belastbarkeit } from "../lib/fachlogik.js";
 import { darf } from "../lib/berechtigung.js";
