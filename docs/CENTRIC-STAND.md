@@ -4,7 +4,7 @@ Koordinator: lokale Claude-Code-Sitzung auf dem Lenovo (`DESKTOP-TO0I59E`)
 
 ## Wiederanlaufstand (maßgeblich, laufend gepflegt)
 
-**Aktuell, Stand 09.12. 01:40 MEZ.** Nur dieser Abschnitt bis „Historie“ ist maßgeblich; alle Produktionsangaben weiter unten sind Geschichte.
+**Aktuell, Stand 09.12. 02:40 MEZ.** Nur dieser Abschnitt bis „Historie“ ist maßgeblich; alle Produktionsangaben weiter unten sind Geschichte.
 
 - **Produktion Anwendung:** `centric-dp:99163582` seit 08.12. 19:27 MEZ (W204-REL, `docs/acc45/W204-REL-AUSLIEFERUNG-2026-12-08.md`); Rückweg `centric-dp:5b70b60a` (`sha256:dcc884e0…bec4`). Anmeldeabnahme durch den Betreiber offen.
 - **Entwicklung: `acc45/steuerung-archiv`** ist der Produktion voraus; was produktiv ist, steht allein im Auslieferungsnachweis des laufenden Images.
@@ -13,6 +13,8 @@ Koordinator: lokale Claude-Code-Sitzung auf dem Lenovo (`DESKTOP-TO0I59E`)
 - **Website: WEB-2 produktiv ausgeliefert und abgenommen** (08.12. 14:56, `69705b07`, Fassung `releases/20261208T135644235515205Z-657071`; `docs/acc45/WEB-2-AUSLIEFERUNG-2026-12-08.md`). Durch WEB-3 abgelöst; Zweig integriert.
 - **Integriert 08.12.:** `3d49dacd` (W251, W248c, Lieferlinie W204/W245/W248, Website-Korrekturen, WEB-3, `cross-spawn`) und `c6bf573f` (W247 nach W247-1/W247-2, Löschsperre im Speicherweg). Der frühere Prüfsummen-Sollwert der Inventurkonsole ist damit überholt (`docs/acc45/INVENTUR-KONSOLE.md`).
 - **Integriert 08./09.12. aus der simulierten Anwenderabnahme (`9af32e93`, nicht ausgeliefert):** wahrheitsgemäße Meldungen, Telefonbedienung, Desktop-Befunde, Stundenkonto mit Kontobeginn (`docs/acc45/ANW-T01-1-RELEASE-HINWEIS.md`), sichtbare Speicherablehnung. Offen vor dem 01.01.2027: Regel zum Jahresübertrag des Stundenkontos (Betreiber).
+- **Bestandsschutz-Ergänzung des Betreibers (09.12., Abschnitte 11–20, Text lokal) abgeglichen:** Modelle, Parallelität, Autonomie, Auslieferung, Berichte, Budget und Sicherheitsgrenzen entsprechen den geltenden Regeln. `mobile-agent-testers` bleibt wie in der Werkzeug-Roadmap nicht übernommen (nur die Methode wird genutzt). Der in Bezug genommene Fertigstellungsmodus (Abschnitte 1–10) liegt noch nicht vor. Folgeprüfungen erhalten wieder frische Reviewer.
+- **In Arbeit:** Jahresübertrag des Stundenkontos (`feat/stundenkonto-uebertrag`, Prüfung); Rückfrage bei Abwesenheit mit bestehenden Einteilungen.
 - **Betreiberentscheidungen und Handlungen:** lokal gesammelt (`~/.local/share/centric-vertraulich/ENTSCHEIDUNGEN-OFFEN-2026-12-08.md`); Repository bleibt vorerst öffentlich (REPO-1 A).
 - **Kontingent:** Reset bestätigt 08.12. 13:00, nächster 15.12. 13:00; Modus `abo`; nachhaltige Steuerung nach `CLAUDE.md`. API 0,0066 von 190 USD.
 - **Zeitaufträge (nur Sitzung):** Berichte 07:00, 13:00, 19:00 und Arbeitstakt (07/37) angelegt; nach Neustart mit `CronList` prüfen.
