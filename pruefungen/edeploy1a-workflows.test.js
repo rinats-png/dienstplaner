@@ -39,7 +39,7 @@ describe.skipIf(!LINUX)("baum-bauen.sh: derselbe Baum für Installation und Gege
       "docker-config/config.json", "lib/ausfuehrer.sh", "lib/baum-hash.sh", "lib/sshd-stand.sh", "lib/website.sh", "lib/website-tar.py",
       "lib/lockfile.py", "lib/inventur.sh", "schalter/autonom/vps-deploy.sh", "schalter/autonom/bestand-lesen.mjs",
       "schalter/freigabe-lib.sh", "schalter/haertung-pruefen.sh", "schalter/haertung-pruefen.py", "schalter/haertung-soll.json",
-      "schalter/abschalten.sh", "schalter/rueckweg-sichern.sh", "schalter/deploy-smoke.mjs",
+      "schalter/abschalten.sh", "schalter/rueckweg-sichern.sh", "schalter/rueckweg-daten.py", "schalter/deploy-smoke.mjs",
       "schalter/sicherung/rueckweg-loeschvorschau.sh", "schalter/sicherung/kopien-verschluesseln.sh",
       "sicherung/sicherung-ausser-haus.sh", "sicherung/wiederherstellung-probe.sh", "sicherung/gemeinsam.sh"]) {
       expect(d, f).toContain(f);
@@ -502,7 +502,7 @@ describe("Docker-Erprobung des Tors", () => {
     const text = lies(WF("tor-docker-erprobung.yml"));
     expect(w().permissions).toEqual({ contents: "read" });
     expect(Object.keys(w().on).sort()).toEqual(["push", "workflow_dispatch"]);
-    expect(w().on.push).toEqual({ branches: ["edeploy1a/tor-sauber"] });
+    expect(w().on.push).toEqual({ branches: ["edeploy1a/tor-sauber", "edeploy1a/tor-pr"] });
     expect(text).not.toMatch(/secrets\.|environment:|pull_request|schedule|workflow_run/);
     for (const job of Object.values(w().jobs)) {
       expect(job.permissions).toBeUndefined();

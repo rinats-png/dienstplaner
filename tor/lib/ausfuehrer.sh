@@ -392,6 +392,7 @@ ausfuehrer_ausliefern() { # commit bild erlaubt|gesperrt (alle geprüft)
       antwort 0 OK ausgeliefert "commit=$C" "bild=$B" "rueckweg=$F" ;;
     1 | 4) rm -f -- "$LAUFEND" || antwort 8 FEHLER laufend "bild=$B"
       antwort 5 GESCHEITERT "schalter-$rc" "bild=$B" ;;
+    7) antwort 8 FEHLER dienst-gestoert "bild=$B" ;; # ED-7 A: kein automatischer Rückweg, LAUFEND bleibt
     *) antwort 8 FEHLER "schalter-$rc" "bild=$B" ;;
   esac
 }

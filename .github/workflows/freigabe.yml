@@ -50,7 +50,12 @@ jobs:
           ((rc == 0)) || { echo "::error::Commit liegt nicht auf der ersten Elternlinie von main"; exit 1; }
           ci="$(bash tor/werkzeug/ci-status.sh "$REPO" "$COMMIT")" || { echo "::error::$ci"; exit 1; }
           echo "$ci"
-          printf '### Prüfung\n\ncommit=%s\n\n%s\n' "$COMMIT" "$ci" >>"$GITHUB_STEP_SUMMARY"
+          # ED-7 A: Vorschau auf den automatischen Rückweg. Maßgeblich ist die Prüfung des Servers beim Ausliefern
+          # (gegen die dann laufende Revision); fehlt eine gültige Erklärung, setzt ein Fehlschlag nichts zurück.
+          rw="$(git show "$COMMIT:deploy/rueckweg-datenstand" 2>/dev/null | head -c 2000 | python3 -I -S deploy/rueckweg-daten.py pruefen || true)"
+          [[ "$rw" =~ ^RUECKWEG-ERKLAERUNG\ [a-z-]+(\ [a-z]+=[A-Za-z0-9./_-]+)*$ ]] || rw="RUECKWEG-ERKLAERUNG nicht-ermittelbar"
+          echo "$rw"
+          printf '### Prüfung\n\ncommit=%s\n\n%s\n\n%s\n' "$COMMIT" "$ci" "$rw" >>"$GITHUB_STEP_SUMMARY"
 
   tor:
     needs: pruefen

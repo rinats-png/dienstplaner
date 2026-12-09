@@ -686,6 +686,19 @@ describe.skipIf(!LINUX)("ausliefern: genau ein selbst gebautes, abgenommenes Paa
     expect(schalterAufrufe().match(/^ARGS /gm)).toHaveLength(1);
     expect(verlauf()).not.toContain("ausgeliefert");
   });
+  it("Schalter endet mit 7 (ED-7 A: kein automatischer Rückweg): Dienst gestört gemeldet, LAUFEND bleibt, nichts wird als ausgeliefert vermerkt", () => {
+    const c = commit();
+    const b = abgenommen(c);
+    schreibe(path.join(stub, "schalter_code"), "7");
+    const r = liefere(c, b);
+    expect(r.code).toBe(8);
+    expect(r.aus).toBe(`TOR ausliefern FEHLER dienst-gestoert bild=${b}\n`);
+    expect(verlauf()).not.toContain("ausgeliefert");
+    rmSync(path.join(stub, "schalter_code"));
+    /* Bis der Betreiber quittiert hat, schaltet das Tor nichts mehr. */
+    expect(liefere(c, b).aus).toMatch(/FEHLER stand|ABGELEHNT verwendet/);
+    expect(schalterAufrufe().match(/^ARGS /gm)).toHaveLength(1);
+  });
   it("Ausgabe und Protokoll enthalten keine Werkzeugausgaben", () => {
     const c = commit();
     const b = abgenommen(c);

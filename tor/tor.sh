@@ -617,6 +617,7 @@ ausliefern)
       antwort 0 OK ausgeliefert "nummer=$M_NUMMER" "bild=$M_BILD" ;;
     1 | 4) rm -f -- "$LAUFEND" || antwort 8 FEHLER laufend "nummer=$M_NUMMER"
       antwort 5 GESCHEITERT "schalter-$rc" "nummer=$M_NUMMER" ;;
+    7) antwort 8 FEHLER dienst-gestoert "nummer=$M_NUMMER" ;; # ED-7 A: kein automatischer Rückweg, LAUFEND bleibt
     *) antwort 8 FEHLER "schalter-$rc" "nummer=$M_NUMMER" ;;
   esac
   ;;
@@ -674,6 +675,7 @@ rueckweg)
       antwort 0 OK zurueck "commit=$C" "bild=$B" ;;
     1 | 4) rm -f -- "$LAUFEND" || antwort 8 FEHLER laufend "bild=$B"
       antwort 5 GESCHEITERT "schalter-$rc" "bild=$B" ;;
+    7) antwort 8 FEHLER dienst-gestoert "bild=$B" ;; # ED-7 A: kein automatischer Rückweg, LAUFEND bleibt
     *) antwort 8 FEHLER "schalter-$rc" "bild=$B" ;;
   esac
   ;;

@@ -42,7 +42,7 @@ done
 # Schalter (deploy/autonom/vps-deploy.sh) mit allem, was er über relative Pfade lädt
 datei deploy/autonom/vps-deploy.sh schalter/autonom/vps-deploy.sh
 datei deploy/autonom/bestand-lesen.mjs schalter/autonom/bestand-lesen.mjs
-for f in freigabe-lib.sh haertung-pruefen.sh haertung-pruefen.py haertung-soll.json abschalten.sh rueckweg-sichern.sh deploy-smoke.mjs; do
+for f in freigabe-lib.sh haertung-pruefen.sh haertung-pruefen.py haertung-soll.json abschalten.sh rueckweg-sichern.sh rueckweg-daten.py deploy-smoke.mjs; do
   datei "deploy/$f" "schalter/$f"
 done
 baum deploy/sicherung schalter/sicherung

@@ -6,7 +6,7 @@
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { spawnSync, execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, existsSync, readdirSync, statSync, cpSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, existsSync, readdirSync, statSync, cpSync, symlinkSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -118,6 +118,19 @@ const sperrliste = (...zeilen) => ["| Digest | Commit | Datum | Abnahmebericht |
   `| \`${BLOCKDIGEST}\` | \`${"9".repeat(40)}\` | 2026-01-01 | x.md | gesperrt | Testeintrag |`, ...zeilen].join("\n") + "\n";
 const gesperrt = (digest, commit) => `| \`${digest}\` | \`${commit}\` | 2026-01-01 | x.md | gesperrt | nachträglich gesperrt |`;
 
+const DATENSTAND = "deploy/rueckweg-datenstand";
+const ALTREV = "a".repeat(40);
+const RW_DATEN = path.join(WURZEL, "deploy/rueckweg-daten.py");
+/* Die Erklärung so, wie sie ein Entwickler mit dem Hilfsprogramm erzeugt (nicht von Hand zusammengesetzt). */
+const erklaerung = (o = {}) => execFileSync("python3", ["-I", "-S", RW_DATEN, "schreiben", "--gegen", o.gegen ?? ALTREV,
+  "--datenumstellung", o.umstellung ?? "keine", "--vertraeglich", o.vertraeglich ?? "ja", "--nachweis", o.nachweis ?? "docs/nachweis.md"], { encoding: "utf8" });
+/* Archiv neu bauen (nach Änderungen unter quelle/) und Prüfsumme nachziehen. */
+function archivNeu() {
+  const dateien = ["Dockerfile", "docs", ...(existsSync(path.join(t, "quelle/deploy")) ? ["deploy"] : [])];
+  execFileSync("tar", ["-cf", archiv, "-C", path.join(t, "quelle"), ...dateien]);
+  summe = createHash("sha256").update(readFileSync(archiv)).digest("hex");
+}
+
 const schreibe = (datei, inhalt, mode) => { mkdirSync(path.dirname(datei), { recursive: true }); writeFileSync(datei, inhalt, mode ? { mode } : undefined); };
 const lies = (datei) => readFileSync(datei, "utf8");
 const fehlerfall = (name, inhalt = "") => schreibe(path.join(stub, name), inhalt);
@@ -173,9 +186,11 @@ beforeEach(() => {
   schreibe(path.join(heim, "centric-sicherung/wiederherstellung-probe.sh"),
     `echo probe >>"$STUB_DIR/aufrufe.log"\n[ -f "$STUB_DIR/wiederherstellung_fehler" ] && exit 1\nexit 0\n`);
   schreibe(path.join(t, "quelle/Dockerfile"), "FROM node:22-alpine@sha256:abc AS bauen\n");
+  schreibe(path.join(t, "quelle/docs/nachweis.md"), "Datenverträglichkeit: synthetischer Nachweis\n");
+  /* ED-7 A: Standard ist eine gültige Erklärung gegenüber der laufenden Revision (Label des alten Bilds). */
+  schreibe(path.join(t, "quelle", DATENSTAND), erklaerung());
   archiv = path.join(t, "quelle.tar");
-  execFileSync("tar", ["-cf", archiv, "-C", path.join(t, "quelle"), "Dockerfile"]);
-  summe = createHash("sha256").update(readFileSync(archiv)).digest("hex");
+  archivNeu();
   env = {
     PATH: `${path.join(t, "bin")}:${process.env.PATH}`, HOME: heim, STUB_DIR: stub, CENTRIC_VERZ: verz, CENTRIC_QUELLARCHIV: archiv, CENTRIC_BILD_ID: ID_NEU,
     CENTRIC_PROBE_RUHE: "0", CENTRIC_TAKT: "0.05", CENTRIC_MINDEST_FREI: "1", CENTRIC_NACHBEOBACHTUNG: "0",
@@ -821,5 +836,159 @@ exec "$@"
     const r = spawnSync("bash", [kopie, COMMIT, summe, "--ausfuehren"], { env: { ...env, CENTRIC_SICHERUNG_BENUTZER: "admin" }, encoding: "utf8", timeout: 60_000 });
     expect(r.status).toBe(0);
     expect(aufrufe()).not.toContain("runuser");
+  });
+});
+
+/* ==========================================================================
+   ED-7 A: Automatischer Rückweg nur mit ausgewiesener Datenverträglichkeit.
+   Fehlt die Erklärung oder trifft sie nicht genau zu, bleibt der Dienst nach einem Fehlschlag, wie er ist (Rückgabe 7):
+   nichts zurückgesetzt, nichts gestoppt, nichts gelöscht, data/ und zustand/ unberührt.
+   ========================================================================== */
+describe.skipIf(!LINUX)("vps-deploy.sh: Rückweg nur mit ausgewiesener Datenverträglichkeit (ED-7 A)", () => {
+  const rohErklaerung = (text) => { schreibe(path.join(t, "quelle", DATENSTAND), text); archivNeu(); };
+  const ohneErklaerung = () => { rmSync(path.join(t, "quelle/deploy"), { recursive: true }); archivNeu(); };
+  const gueltig = erklaerung;
+  const zeilen = () => gueltig().split("\n");
+  const aendere = (n, neu) => { const z = zeilen(); z[n] = neu; return z.join("\n"); };
+
+  /* [Name, Vorbereitung, erwarteter Grund in der Meldung] */
+  const faelle = [
+    ["Erklärung fehlt", () => ohneErklaerung(), "fehlt"],
+    ["Erklärung ist ein Verweis", () => {
+      rmSync(path.join(t, "quelle", DATENSTAND));
+      symlinkSync("../docs/nachweis.md", path.join(t, "quelle", DATENSTAND));
+      archivNeu();
+    }, "fehlt"],
+    ["Erklärung ist leer", () => rohErklaerung(""), "fehlt"],
+    ["andere laufende Revision", () => rohErklaerung(gueltig({ gegen: "b".repeat(40) })), "andere-basis"],
+    ["Rückweg nicht verträglich (Datenumstellung)", () => rohErklaerung(gueltig({ umstellung: "ja", vertraeglich: "nein" })), "nicht-vertraeglich"],
+    ["keine Umstellung, aber unverträglich: Widerspruch", () => rohErklaerung(aendere(3, "rueckweg-datenvertraeglich=nein")), "widerspruch"],
+    ["Nachweis liegt nicht im Baum", () => rohErklaerung(gueltig({ nachweis: "docs/gibt-es-nicht.md" })), "nachweis-fehlt"],
+    ["Nachweis ist ein Verzeichnis", () => rohErklaerung(gueltig({ nachweis: "docs" })), "nachweis-fehlt"],
+    ["zusätzliche Zeile", () => rohErklaerung(gueltig() + "weiteres=x\n"), "ungueltig"],
+    ["Zeilenende CR LF", () => rohErklaerung(gueltig().replaceAll("\n", "\r\n")), "ungueltig"],
+    ["Endzeilenumbruch fehlt", () => rohErklaerung(gueltig().slice(0, -1)), "ungueltig"],
+    ["Großbuchstaben in der Revision", () => rohErklaerung(aendere(1, "gegenueber=" + "A".repeat(40))), "ungueltig"],
+    ["Revision zu kurz", () => rohErklaerung(aendere(1, "gegenueber=" + "a".repeat(39))), "ungueltig"],
+    ["Wert falsch geschrieben", () => rohErklaerung(aendere(2, "datenumstellung=Keine")), "ungueltig"],
+    ["Reihenfolge vertauscht", () => { const z = zeilen(); [z[2], z[3]] = [z[3], z[2]]; rohErklaerung(z.join("\n")); }, "ungueltig"],
+    ["Pfad mit ..", () => rohErklaerung(aendere(4, "nachweis=docs/../Dockerfile")), "ungueltig"],
+    ["absoluter Pfad", () => rohErklaerung(aendere(4, "nachweis=/etc/passwd")), "ungueltig"],
+    ["größer als ein Kilobyte", () => rohErklaerung(gueltig() + "#".repeat(1100) + "\n"), "ungueltig"],
+    ["NUL-Byte", () => rohErklaerung(gueltig().slice(0, 30) + "\u0000" + gueltig().slice(30)), "ungueltig"],
+    ["fremder Kopf", () => rohErklaerung(aendere(0, "CENTRIC-RUECKWEG-DATEN 2")), "ungueltig"],
+  ];
+
+  it.each(faelle)("%s: Trockenlauf meldet nein, Fehlschlag ⇒ Rückgabe 7, Dienst bleibt, nichts zurückgesetzt", (_n, stelle, grund) => {
+    stelle();
+    expect(lauf("--trocken").aus).toContain(`RUECKWEG-AUTOMATIK nein (${grund})`);
+    fehlerfall("unhealthy_neu");
+    const datenVorher = lies(path.join(verz, "data/centric/a.json"));
+    const r = lauf();
+    expect(r.code, r.aus).toBe(7);
+    expect(r.aus).toContain("DIENST GESTÖRT");
+    expect(r.aus).toContain("KEIN automatischer Rückweg");
+    expect(r.aus).not.toContain("Rückweg erreicht");
+    /* Nichts zurückgesetzt: Verweis und Bild bleiben beim neuen Stand, es gab genau einen Start des neuen Bilds. */
+    expect(override()).toContain(`image: ${NEU}`);
+    expect(laeuft().bild).toBe(ID_NEU);
+    const a = aufrufe();
+    expect(a.match(/compose .* up -d --pull never --force-recreate/g)).toHaveLength(1);
+    expect(a.slice(a.indexOf("up -d --pull never --force-recreate"))).not.toMatch(/docker (stop|rm|kill)[^\n]*centric-dp-web|compose .* (stop|down|start|rm|up) /);
+    /* Daten: weder zurückgespielt noch gelöscht; der Rückwegsatz bleibt vollständig für die Entscheidung des Betreibers. */
+    expect(lies(path.join(verz, "data/centric/a.json"))).toBe(datenVorher);
+    expect(lies(path.join(verz, "data/vom-neuen-bild"))).toBe("neu\n");
+    expect(lies(path.join(verz, "zustand/vom-neuen-bild"))).toBe("neu\n");
+    const satz = readdirSync(verz).find((n) => n.startsWith(".vor-"));
+    expect(lies(path.join(verz, satz, "compose.override.yml"))).toContain(ALT);
+    expect(lies(path.join(verz, satz, "data/centric/a.json"))).toBe(datenVorher);
+    /* Sicherungskonfiguration unverändert (sie wird nur nach Erfolg umgestellt); Protokoll ohne Werte. */
+    expect(lies(konfig)).toContain(`CENTRIC_PROD_IMAGE=${ID_ALT}`);
+    const p = lies(path.join(verz, protokolldatei()));
+    expect(p).toContain("KEIN automatischer Rückweg");
+    expect(lies(path.join(verz, "betrieb-protokoll.log"))).toContain("KEIN automatischer rueckweg");
+    expect(p + r.aus).not.toContain("GEHEIMWERT");
+  });
+
+  it.each([
+    ["compose up scheitert", "up_fehler_neu"], ["falsche Bild-ID", "id_falsch_neu"], ["Härtung im Container", "haertung_container_neu"],
+    ["/gesund nicht ok", "gesund_neu"], ["Startseite 502", "seite_neu"], ["Fehler im Log", "logs_neu", "Error: GEHEIMWERT-aus-dem-Log\n"],
+    ["Neustarts", "restarts_neu"], ["Abbruchsignal während des Wechsels", "signal_neu"],
+  ])("ohne Erklärung folgt jeder Fehlerpfad der Nachprüfung der Regel (%s)", (_n, fall, inhalt) => {
+    ohneErklaerung();
+    fehlerfall(fall, inhalt);
+    const r = lauf();
+    expect(r.code, r.aus).toBe(7);
+    expect(override()).toContain(`image: ${NEU}`);
+    expect(lies(path.join(verz, protokolldatei()))).toContain("KEIN automatischer Rückweg");
+  });
+
+  it("ohne Erklärung gelingt die Auslieferung selbst weiter (nur der automatische Rückweg fehlt)", () => {
+    ohneErklaerung();
+    const r = lauf();
+    expect(r.code, r.aus).toBe(0);
+    expect(r.aus).toContain("RUECKWEG-AUTOMATIK nein (fehlt)");
+    expect(laeuft().bild).toBe(ID_NEU);
+  });
+
+  it("gültige Erklärung mit Datenumstellung, die der Rückweg verträgt: Automatik gilt", () => {
+    rohErklaerung(gueltig({ umstellung: "ja", vertraeglich: "ja" }));
+    expect(lauf("--trocken").aus).toContain("RUECKWEG-AUTOMATIK ja (datenumstellung=ja)");
+    fehlerfall("unhealthy_neu");
+    const r = lauf();
+    expect(r.code, r.aus).toBe(1);
+    expect(r.aus).toContain("Rückweg erreicht");
+    expect(override()).toContain(`image: ${ALT}`);
+    expect(lies(path.join(verz, "data/vom-neuen-bild"))).toBe("neu\n");
+  });
+
+  it("gültige Erklärung ohne Datenumstellung: Automatik gilt, das Protokoll nennt den Grund", () => {
+    expect(lauf("--trocken").aus).toContain("RUECKWEG-AUTOMATIK ja (datenumstellung=keine)");
+    fehlerfall("unhealthy_neu");
+    const r = lauf();
+    expect(r.code, r.aus).toBe(1);
+    expect(lies(path.join(verz, "betrieb-protokoll.log"))).toContain("rueckweg-automatik=ja (datenumstellung=keine)");
+  });
+
+  it("die Erklärung wird gegen die laufende Revision geprüft, auch wenn sie sonst gültig ist", () => {
+    schreibe(path.join(stub, "bilder/aaaaaaaa/label"), "c".repeat(40));
+    expect(lauf("--trocken").aus).toContain("RUECKWEG-AUTOMATIK nein (andere-basis)");
+    schreibe(path.join(stub, "bilder/aaaaaaaa/label"), "");
+    /* Label fehlt: Rückfall auf das Tag (8 Hex) — eine Teilkennung genügt, wenn sie der Anfang der erklärten Revision ist. */
+    expect(lauf("--trocken").aus).toContain("RUECKWEG-AUTOMATIK ja (datenumstellung=keine)");
+    schreibe(path.join(stub, "bilder/aaaaaaaa/label"), "unbekannt");
+    expect(lauf("--trocken").aus).toContain("RUECKWEG-AUTOMATIK ja");
+  });
+
+  it("Rückweg des Tors (Stufe A) kennt keine Erklärung: schlägt er fehl, bleibt der Dienst, wie er ist", () => {
+    schreibe(path.join(stub, "bilder", ID_NEU.slice(7), "label"), COMMIT);
+    fehlerfall("unhealthy_neu");
+    const r = lauf("--ausfuehren", { CENTRIC_BILD_ID: ID_NEU, CENTRIC_TOR_RUECKWEG: "1" });
+    expect(r.code, r.aus).toBe(7);
+    expect(r.aus).toContain("rueckweg-ohne-erklaerung");
+    expect(laeuft().bild).toBe(ID_NEU);
+  });
+
+  it("fehlt das Hilfsprogramm, bricht die Vorprüfung ab (kein Wechsel)", () => {
+    const kopie = path.join(t, "kopie");
+    cpSync(path.join(WURZEL, "deploy"), path.join(kopie, "deploy"), { recursive: true });
+    rmSync(path.join(kopie, "deploy/rueckweg-daten.py"));
+    const r = spawnSync("bash", [path.join(kopie, "deploy/autonom/vps-deploy.sh"), COMMIT, summe, "--ausfuehren"], { env, encoding: "utf8", timeout: 60_000 });
+    expect(r.status).toBe(4);
+    unveraendert();
+  });
+
+  it("der Quelltext: Sperre vor jedem Zurücksetzen, die Erklärung nur aus dem geprüften Archiv", () => {
+    const quelle = lies(VPS);
+    const rumpf = quelle.split("\nrueckweg() {")[1].split("\n}")[0];
+    const sperre = rumpf.indexOf('[[ "$RW_AUTO" != ja ]]');
+    expect(sperre).toBeGreaterThan(-1);
+    expect(sperre).toBeLessThan(rumpf.indexOf("override_zuruecksetzen"));
+    expect(sperre).toBeLessThan(rumpf.indexOf("compose up"));
+    expect(rumpf.slice(sperre, rumpf.indexOf("\n  fi", sperre))).toContain("ende 7");
+    /* RW_AUTO wird nur in rueckweg_daten_bestimmen auf ja gesetzt, und dort in genau einem Zweig. */
+    expect(quelle.match(/RW_AUTO=ja/g)).toHaveLength(1);
+    expect(quelle).toMatch(/tar -xOf "\$ARCHIV" -- "\$DATENSTAND_PFAD"/);
+    expect(quelle).not.toMatch(/CENTRIC_RUECKWEG_AUTO|RW_AUTO="\$\{/);
   });
 });
