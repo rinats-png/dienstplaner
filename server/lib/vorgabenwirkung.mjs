@@ -245,7 +245,7 @@ const AUFGEBRAUCHT = Object.freeze({ aufgebraucht: true });
 const kleinText = (s) => String(s === undefined || s === null ? "" : s).trim().toLowerCase();
 
 /** Schreibweise einer Dienstart in der Vorgabe (Kürzel, Kennung oder Name) → Kennung der Dienstart; Unbekanntes bleibt, wie es ist. */
-function klassenAbbildung(m) {
+export function klassenAbbildung(m) {
   const abb = new Map();
   for (const da of Array.isArray(m.dienstarten) ? m.dienstarten : []) {
     if (!da || typeof da !== "object") continue;
@@ -384,7 +384,7 @@ const mass = (e) => {
 
 
 /** Ist die Vorgabe gültig beschrieben, aber über der Zeitraumgrenze (und rechnet deshalb im Plan nicht)? Ungültige Zeiträume/Muster gehören nicht hierher. */
-function ueberlangGueltig(v) {
+export function ueberlangGueltig(v) {
   const p = v.parameter || {};
   if (v.regelart === "zaehlregel") {
     const f = p.fenster;
