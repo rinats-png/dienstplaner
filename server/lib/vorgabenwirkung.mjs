@@ -245,7 +245,7 @@ const AUFGEBRAUCHT = Object.freeze({ aufgebraucht: true });
 const kleinText = (s) => String(s === undefined || s === null ? "" : s).trim().toLowerCase();
 
 /** Schreibweise einer Dienstart in der Vorgabe (Kürzel, Kennung oder Name) → Kennung der Dienstart; Unbekanntes bleibt, wie es ist. */
-function klassenAbbildung(m) {
+export function klassenAbbildung(m) {
   const abb = new Map();
   for (const da of Array.isArray(m.dienstarten) ? m.dienstarten : []) {
     if (!da || typeof da !== "object") continue;

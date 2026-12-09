@@ -91,6 +91,9 @@ import { VORGABEN_WIRKUNG_GRENZE } from "../vorgaben.mjs";
 import { besetzung, personTag, kontoPrognose } from "./plan.mjs";
 import { ersatzVorschlaege, hindernisBefunde, nachtJahr, stufeRang, verdraengt, folgeVorwaerts, planbefundeNeu, planbefundAufwandHoechst, PLANBEFUND_GRENZE } from "./einsatz.mjs";
 import { verteilungAufwand, verteilungVorbereiten, verteilungBewerten, nachtZaehlen, nachtAm } from "./verteilung.mjs";
+import { wunschAufwand, wunschVorbereiten, wunschBewerten, wunschPerson } from "./wunsch.mjs";
+import { aktiveVorgaben } from "../vorgaben.mjs";
+import { vorgabePlanwirkung, VORGABEN_PLANARTEN } from "../vorgabenwirkung.mjs";
 
 /** Schalter des eigenen Planers: AN seit dem Betreiberauftrag 29./30.11.2026 (erster IONOS-Testrelease, synthetische Testbetriebe), eine
     bewusste Codeänderung dieser Konstante. Er öffnet nur die globale Sperre; je Betrieb gelten weiter Rolle (plan.edit.all), Pause,
@@ -100,16 +103,23 @@ export const PLANER_AN = true;
 /** Obergrenzen: Aufwand (Personenprüfungen je Aufruf), Züge des Verbesserns, Blocklänge, Höchstzahl zusätzlicher Dienste je Person;
     Aufwand der Planbefunde (Personentage je Aufruf, planbefundeNeu; eigene Einheit, eigenes Budget). */
 export const PLANER_GRENZE = Object.freeze({ aufwand: 1000000, zuege: 2000, blockTage: 7, maxProPerson: 31, planbefundAufwand: PLANBEFUND_GRENZE });
+/** Tauschen (WP-I7 Rest): höchstens so viele rechnerische Vorabbewertungen möglicher Übergaben und Tausche je Aufruf (deterministisch, ohne Uhr);
+    dazu kostet jede Vorabbewertung Aufwand (TAUSCH_KOSTEN) und jeder Versuch den Aufwand der anderen Züge. Grenzen vorläufig, nach Messung (B-4). */
+export const TAUSCH_GRENZE = Object.freeze({ bewertungen: 20000 });
+const TAUSCH_KOSTEN = 10;
 /** Vorgaben je Aufruf. */
 export const PLANER_STANDARD = Object.freeze({ aufwand: 1000000, zuege: 100, startwert: 1, maxProPerson: 3, planbefundAufwand: PLANBEFUND_GRENZE });
 
 /** Rangfolge (Plan 7.4), streng in dieser Reihenfolge; kleiner ist besser. */
 export const RANGFOLGE = Object.freeze(["gesetz", "besetzung", "muss", "soll", "verteilung", "wunsch", "stabilitaet"]);
-/** Stufen, die der Planer nie bewertet (null): nie „erfüllt“. Verteilung (WP-I7 Teil 7) ist nur bewertet, wenn ihre Vorgaben vollständig
-    bewertbar sind (engine/verteilung.mjs); sonst steht sie zusätzlich in `nichtBewertet` des Ergebnisses. */
+/** Stufen, die der Planer ohne passende Vorgabe nie bewertet (null): nie „erfüllt“. Verteilung (WP-I7 Teil 7) ist nur bewertet, wenn ihre Vorgaben
+    vollständig bewertbar sind (engine/verteilung.mjs); sonst steht sie zusätzlich in `nichtBewertet` des Ergebnisses. Wunsch (WP-I7 Rest,
+    engine/wunsch.mjs) ist bewertet, wenn ein Wunschtag bewertbar ist; „wunsch“ steht in `nichtBewertet`, solange Wunschvorgaben fehlen,
+    nicht bewertet sind oder Wunschtage nicht bewertbar bleiben (Abwesenheit, Geltung offen). */
 export const NICHT_BEWERTET = Object.freeze(["wunsch"]);
-/** `nichtBewertet` eines Ergebnisses: Verteilung, wenn ihr Rang null ist, und die nie bewerteten Stufen. */
-const nichtBewertetAus = (rang) => [...(!rang || rang.verteilung === null ? ["verteilung"] : []), ...NICHT_BEWERTET];
+/** `nichtBewertet` eines Ergebnisses: Verteilung, wenn ihr Rang null ist, und Wunsch, solange nicht alles Gewünschte bewertet ist. */
+const nichtBewertetAus = (rang, wunsch) => [...(!rang || rang.verteilung === null ? ["verteilung"] : []),
+  ...(!rang || rang.wunsch === null || !wunsch || !wunsch.vollstaendig ? NICHT_BEWERTET : [])];
 
 /**
  * Vergleicht zwei Rangvektoren streng in der Rangfolge: < 0, wenn a besser ist. Eine nicht bewertete Stufe (null) entscheidet nichts —
@@ -280,6 +290,9 @@ export function planeVorschlag(m, ym, opt = {}) {
      Verteilungsvorgabe: nichts (Aufwand und Ergebnis wie vorher). */
   const vAufwand = verteilungAufwand(m, tage);
   const vt = vAufwand ? verteilungVorbereiten(m, tage, leisten(vAufwand, 0)) : null;
+  /* Wunsch (WP-I7 Rest): ebenso — Aufwand vorab; reicht er nicht, ist der Rang „nicht bewertet“. Ohne Wunschvorgabe: nichts. */
+  const wAufwand = wunschAufwand(m, tage);
+  const vw = wAufwand ? wunschVorbereiten(m, tage, leisten(wAufwand, 0)) : null;
 
   /* Ein Budget der Vorgaben für den ganzen Aufruf (wie planeMonat), Automatik. */
   const ctx = { konten: new Map(), einspruenge: {}, nachtAnzahl: new Map(), vorgabenBudget: neuesVorgabenBudget(vorgabenAufwand, { aggregate: o.aggregate === true }), vorgabenAutomatisch: true };
@@ -413,9 +426,11 @@ export function planeVorschlag(m, ym, opt = {}) {
     /* Verteilung (Teil 7): aus der Besetzung derselben Tage (schon gerechnet); nicht vollständig bewertbar = null, nie „erfüllt“. */
     const verteilung = vt ? verteilungBewerten(vt, nachtZaehlen(r.stand, vt)) : null;
     /* Soll ungeprüft (Budget der Vorgaben) = nicht bewertet, nie „erfüllt“. */
+    /* Wunsch (WP-I7 Rest): auf demselben fertigen Stand; kein bewertbarer Wunschtag = null, nie „erfüllt“. */
+    const wunsch = vw ? wunschBewerten(vw, r.stand) : null;
     const rang = { gesetz, besetzung: luecke, muss, soll: offenV ? null : soll, verteilung: verteilung && verteilung.bewertet ? verteilung.summe : null,
-      wunsch: null, stabilitaet: r.eigene.size };
-    return { durch, rang, offen, verteilung };
+      wunsch: wunsch && wunsch.bewertet ? wunsch.summe : null, stabilitaet: r.eigene.size };
+    return { durch, rang, offen, verteilung, wunsch };
   };
 
   /* ---------- 3. Verbessern (Umbesetzen) ---------- */
@@ -551,6 +566,135 @@ export function planeVorschlag(m, ym, opt = {}) {
     return { stand, eigene, jeP, gekappt: r0.gekappt, behalten };
   };
 
+  /* ---------- 5. Übergeben und Tauschen (WP-I7 Rest; nachgelagert) ----------
+     Nur wenn nach dem Ausgleichen noch Überschreitungen der Verteilung oder nicht erfüllte, bewertbare Wünsche bleiben. Ein Zug ist
+       - Übergabe: eine EIGENE Einteilung (Person p, Tag d, Dienst D) geht an eine Person q, die an d frei ist; oder
+       - Tausch zweier Personen: zwei EIGENE Einteilungen (p an d1 in D1, q an d2 in D2; verschiedene Tage oder Dienste) wechseln die Personen,
+         p übernimmt (d2, D2), q übernimmt (d1, D1) — die Besetzung beider Tage bleibt, nur die Personen wechseln.
+     Gesucht wird nur für „unzufriedene“ Einteilungen: die Person hat an dem Tag einen nicht erfüllten Wunsch oder den höchsten Wert einer
+     überschrittenen Verteilung (Nachtdienst). Vorab wird der Zug rechnerisch bewertet (Nachtzähler, Wunschwert der beiden Personen); nur
+     ein strikt besserer Zug (Verteilung zuerst, dann Wunsch; Rangfolge) wird versucht — mit derselben Einsetzbarkeitsprüfung wie jeder
+     andere Zug (Anheften, Abwesenheit, Befunde ab Achtung, Vorwärts/Planbefunde, Höchstzahl), dazu kein Soll- oder offener Vorgabenbefund bei
+     einer neuen Zuordnung, keine Verdrängung von Bestandspersonen, Besetzung der Tage nicht schlechter. Danach wird der echte Stand neu
+     bewertet und nur bei strikter Verbesserung behalten. Bestand und Angeheftetes werden nie verändert. Terminierung: höchstens `zuege`
+     Versuche und TAUSCH_GRENZE.bewertungen Vorabbewertungen; Kosten vorab angemeldet (Vorabbewertung TAUSCH_KOSTEN, Versuch 9 P + 1 bzw.
+     13 P + 1). Übernommen wird das Ergebnis nur, wenn die Nachprüfung besteht und der Rang in der ganzen Rangfolge besser ist. */
+  const tauschen = (r0, w0) => {
+    let stand = r0.stand;
+    const eigene = new Map(r0.eigene), jeP = { ...r0.jeP };
+    const wOn = !!(vw && w0 && w0.bewertet);
+    let zaehl = vt ? nachtZaehlen(stand, vt) : null;
+    const vBew = (z) => { if (!vt || !z) return null; const e = verteilungBewerten(vt, z); return e.bewertet ? e.summe : null; };
+    let vSum = vBew(zaehl), wSum = wOn ? w0.summe : null;
+    /** Wunschwert je Person (Summe, nicht erfüllte Tage) auf dem aktuellen Stand, bei Bedarf gerechnet. */
+    const wp = new Map();
+    const wpGet = (pid) => { let x = wp.get(pid); if (!x) { x = wunschPerson(vw, stand, pid); wp.set(pid, x); } return x; };
+    const pMap = new Map(m.personen.map((x) => [String(x.id), x]));
+    const daMap = new Map(m.dienstarten.map((x) => [String(x.id), x]));
+    const alle = [...m.personen].sort((a, b) => (String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0));
+    const sortE = (a, b) => (a.datum < b.datum ? -1 : a.datum > b.datum ? 1 : String(a.personId) < String(b.personId) ? -1 : String(a.personId) > String(b.personId) ? 1 : 0);
+    const lst = (k) => leisten(k, eigene.size + 1), lstP = (k) => pbLeisten(eigene.size + 1)(k);
+    /** Strikt besser in der Rangfolge Verteilung, Wunsch (nicht bewertet entscheidet nichts). */
+    const besser = (v2, w2) => {
+      if (v2 !== null && vSum !== null && Math.abs(v2 - vSum) > 1e-9) return v2 < vSum;
+      return wOn && w2 !== null && w2 < wSum - 1e-9;
+    };
+    let versuche = 0, bewertungen = 0, behalten = 0;
+    aussen: for (;;) {
+      if (versuche >= zuege) break;
+      /* Personen mit dem höchsten Wert einer überschrittenen Verteilung. */
+      const hoch = new Set();
+      if (vt && vSum !== null && vSum > 1e-9) {
+        for (const r of verteilungBewerten(vt, zaehl).regeln) {
+          if (r.status !== "verletzt" || !(r.ueberschreitung > 0)) continue;
+          const max = Math.max(...r.personen.map((x) => x.wert));
+          for (const x of r.personen) if (x.wert === max) hoch.add(x.personId);
+        }
+      }
+      const alleE = [...eigene.values()].sort(sortE);
+      const kandE = alleE.filter((e) => (vt && hoch.has(String(e.personId)) && vt.nachtIds.has(e.dienstId)) || (wOn && wpGet(String(e.personId)).tage.has(e.datum)));
+      let gefunden = false;
+      for (const E of kandE) {
+        const p = pMap.get(String(E.personId)), daE = daMap.get(String(E.dienstId)), d1 = E.datum;
+        if (!p || !daE) continue;
+        const kandidaten = [];
+        for (const q of alle) if (String(q.id) !== String(p.id)) kandidaten.push({ q, E2: null });
+        for (const E2 of alleE) if (String(E2.personId) !== String(p.id) && !(E2.datum === d1 && String(E2.dienstId) === String(E.dienstId))) kandidaten.push({ q: pMap.get(String(E2.personId)), E2 });
+        for (const { q, E2 } of kandidaten) {
+          if (!q) continue;
+          const d2 = E2 ? E2.datum : d1;
+          const daQ = E2 ? daMap.get(String(E2.dienstId)) : null;
+          if (E2 && !daQ) continue;
+          /* Vorab (ohne Aufwand): wer übernimmt, ist am Tag frei (beim Tausch am selben Tag ist es der getauschte Dienst). */
+          if (!E2 && personTag(stand, q, d1).dienstId) continue;
+          if (E2 && d2 !== d1 && (personTag(stand, q, d1).dienstId || personTag(stand, p, d2).dienstId)) continue;
+          if (bewertungen >= TAUSCH_GRENZE.bewertungen) break aussen;
+          if (!leisten(TAUSCH_KOSTEN, eigene.size + 1)) break aussen;
+          bewertungen++;
+          const pid = String(p.id), qid = String(q.id);
+          let v2 = vSum;
+          if (vt && vSum !== null) {
+            const z2 = new Map(zaehl);
+            const add = (id, dv) => z2.set(id, (z2.get(id) || 0) + dv);
+            if (vt.nachtIds.has(E.dienstId)) { add(pid, -1); add(qid, 1); }
+            if (E2 && vt.nachtIds.has(E2.dienstId)) { add(qid, -1); add(pid, 1); }
+            v2 = vBew(z2);
+          }
+          let w2 = wSum;
+          if (wOn) {
+            const up = new Map([[d1, null]]), uq = new Map();
+            if (E2) { up.set(d2, E2.dienstId); uq.set(d2, null); }
+            uq.set(d1, E.dienstId);
+            w2 = wSum - wpGet(pid).summe - wpGet(qid).summe + wunschPerson(vw, stand, pid, up).summe + wunschPerson(vw, stand, qid, uq).summe;
+          }
+          if (!besser(v2, w2)) continue;
+
+          if (versuche++ >= zuege) break aussen;
+          if (!leisten((E2 ? 13 : 9) * P + 1, eigene.size + 1)) break aussen;
+          const tage2 = d2 !== d1 ? [d1, d2] : [d1];
+          const vorher = tage2.reduce((a, t) => a + tagesLuecke(besetzung(stand, t)), 0);
+          const jeP2 = { ...jeP, [p.id]: jeP[p.id] - 1 };
+          let s1 = setze(stand, p.id, d1, undefined);
+          const schritte = [{ pid: p.id, d: d1 }];
+          if (E2) { jeP2[q.id] = (jeP2[q.id] || 0) - 1; s1 = setze(s1, q.id, d2, undefined); schritte.push({ pid: q.id, d: d2 }); }
+          const zurueck = (x) => vorgabenPlanFortschreiben(ctx.vorgabenBudget, x, stand, schritte.map((c) => ({ personId: c.pid, tag: c.d })));
+          const neu = (wer, d, da) => einsetzbar(s1, wer, d, da, jeP2, lst, lstP)
+            && !hindernisBefunde(s1, wer, d, da, pruefOpt).some((b) => b.regel === "vorgabeSoll" || b.regel === "vorgabeOffen");
+          if (E2) {
+            if (!neu(p, d2, daQ)) { zurueck(s1); continue; }
+            s1 = setze(s1, p.id, d2, daQ.id); schritte.push({ pid: p.id, d: d2 }); jeP2[p.id] += 1;
+          }
+          if (!neu(q, d1, daE)) { zurueck(s1); continue; }
+          s1 = setze(s1, q.id, d1, daE.id); schritte.push({ pid: q.id, d: d1 }); jeP2[q.id] = (jeP2[q.id] || 0) + 1;
+          const schl = new Set([...eigene.keys()].filter((k) => k !== `${p.id}|${d1}` && !(E2 && k === `${q.id}|${d2}`)));
+          schl.add(`${q.id}|${d1}`); if (E2) schl.add(`${p.id}|${d2}`);
+          const sauber = tage2.every((t) => !verdraengt(bestand, s1, t, schl));
+          const nachher = tage2.reduce((a, t) => a + tagesLuecke(besetzung(s1, t)), 0);
+          if (!sauber || nachher > vorher) { zurueck(s1); continue; }
+          /* Echte Bewertung des neuen Stands (nicht die rechnerische Vorabbewertung). */
+          let z3 = zaehl, v3 = vSum;
+          if (vt && vSum !== null) { z3 = new Map(zaehl); for (const t of tage2) { nachtAm(stand, vt, t, z3, -1); nachtAm(s1, vt, t, z3, 1); } v3 = vBew(z3); }
+          let w3 = wSum, wa = null, wb = null;
+          if (wOn) { wa = wunschPerson(vw, s1, pid); wb = wunschPerson(vw, s1, qid); w3 = wSum - wpGet(pid).summe - wpGet(qid).summe + wa.summe + wb.summe; }
+          if (!besser(v3, w3)) { zurueck(s1); continue; }
+          stand = s1;
+          Object.assign(jeP, jeP2);
+          eigene.delete(`${p.id}|${d1}`);
+          if (E2) eigene.delete(`${q.id}|${d2}`);
+          eigene.set(`${q.id}|${d1}`, { personId: q.id, datum: d1, dienstId: daE.id, art: E2 ? "tausch" : "ausgleich" });
+          if (E2) eigene.set(`${p.id}|${d2}`, { personId: p.id, datum: d2, dienstId: daQ.id, art: "tausch" });
+          zaehl = z3; vSum = v3; wSum = w3;
+          if (wOn) { wp.set(pid, wa); wp.set(qid, wb); }
+          behalten++; gefunden = true;
+          break;
+        }
+        if (gefunden) break;
+      }
+      if (!gefunden) break;
+    }
+    return { stand, eigene, jeP, gekappt: r0.gekappt, behalten };
+  };
+
   melden("aufbauen");
   const aufgebaut = aufbauen();
   melden("pruefen");
@@ -575,6 +719,19 @@ export function planeVorschlag(m, ym, opt = {}) {
       if (ba.durch && rangVergleich(ba.rang, bewertung.rang) < 0) { ergebnis = a; bewertung = ba; ausgeglichen = a.behalten; }
     }
   }
+  /* Übergeben und Tauschen (WP-I7 Rest): nur wenn nach dem Ausgleichen noch eine Überschreitung der Verteilung oder ein nicht erfüllter,
+     bewertbarer Wunsch bleibt; übernommen nur bei bestandener Nachprüfung und strikt besserem Rang. */
+  let getauscht = 0;
+  const vOffen = bewertung.rang.verteilung !== null && bewertung.rang.verteilung > 0;
+  const wOffen = !!(bewertung.wunsch && bewertung.wunsch.bewertet && bewertung.rang.wunsch > 0);
+  if (zuege > 0 && ergebnis.eigene.size && (vOffen || wOffen)) {
+    melden("ausgleichen");
+    const t = tauschen(ergebnis, bewertung.wunsch);
+    if (t.behalten > 0) {
+      const bt = bewerten(t);
+      if (bt.durch && rangVergleich(bt.rang, bewertung.rang) < 0) { ergebnis = t; bewertung = bt; getauscht = t.behalten; }
+    }
+  }
   const gesetzt = [...ergebnis.eigene.values()].sort((a, b) => (a.datum < b.datum ? -1 : a.datum > b.datum ? 1 : 0)
     || m.dienstarten.findIndex((x) => x.id === a.dienstId) - m.dienstarten.findIndex((x) => x.id === b.dienstId)
     || (String(a.personId) < String(b.personId) ? -1 : String(a.personId) > String(b.personId) ? 1 : 0));
@@ -583,6 +740,20 @@ export function planeVorschlag(m, ym, opt = {}) {
      (ohne Wirkung auf den Plan). Ein Budget für alle Stellen (luckenursache: höchstens 400 Personenprüfungen) und ein eigenes Budget der
      Vorgaben; reicht es nicht oder sind Vorgaben nicht vollständig geprüft (auch ungültig beschriebene Muss-Vorgaben), heißt die Ursache
      „unvollstaendig“ — nie eine erfundene. */
+  /* Aktive Vorgaben, die im Plan nicht wirken (nie stilles Weglassen): Regelart nur im Testlauf (Grenz-, Besetzungs-, Paarregel), Zeitraum über
+     der Grenze, Wunsch-Stärke in einer anderen Regelart. Verteilungs- und Wunschregel bewertet der Planer selbst (Rang). Kennungen, keine Texte. */
+  const nichtImPlan = [];
+  for (const v of [...aktiveVorgaben(m.vorgaben)].sort((a, b) => (String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0))) {
+    if (v.regelart === "verteilungsregel" || v.regelart === "wunschregel") continue;
+    let grund = null;
+    if (v.staerke === "wunsch") grund = "wunsch_regelart";
+    else {
+      let wirkt = false;
+      try { wirkt = vorgabePlanwirkung(v, { aggregate: !!ctx.vorgabenBudget.aggregat, pause: false }).wirkt; } catch { wirkt = false; }
+      if (!wirkt) grund = VORGABEN_PLANARTEN.includes(v.regelart) ? "zeitraum_zu_lang" : "regelart_nur_testlauf";
+    }
+    if (grund) nichtImPlan.push({ vorgabeId: String(v.id), regelart: String(v.regelart), staerke: String(v.staerke), grund });
+  }
   const ursBudget = budgetNeu(), ursVorgaben = neuesVorgabenBudget(vorgabenAufwand, { aggregate: o.aggregate === true });
   const offenMitUrsache = bewertung.offen.map((/** @type {any} */ x) => {
     if (x.grund) return x;
@@ -594,7 +765,8 @@ export function planeVorschlag(m, ym, opt = {}) {
   /* Unvollständige Ursachen (Budget, Vorgaben nicht vollständig geprüft) bleiben sichtbar: Zahl im Ergebnis, nie still. */
   const ursachenUnvollstaendig = offenMitUrsache.filter((x) => x.ursache === "unvollstaendig" || x.vorgabenUnvollstaendig).length;
   return { status: "ok", grund: null, ym, startwert, gesetzt, offen: offenMitUrsache, ursachenUnvollstaendig, angeheftet: [...anh.aktiv].filter((k) => k.slice(-10, -3) === ym).length, abweichungen: ergebnis.stand.abweichungen,
-    rang: bewertung.rang, nichtBewertet: nichtBewertetAus(bewertung.rang), verteilung: bewertung.verteilung ? { ...bewertung.verteilung, ausgeglichen } : null, aufwand: { grenze, verbraucht: grenze - A.rest, ausgeschoepft: A.ausgeschoepft || PB.ausgeschoepft, planbefund: { grenze: pbGrenze, verbraucht: pbGrenze - PB.rest, ausgeschoepft: PB.ausgeschoepft } }, verbessert };
+    rang: bewertung.rang, nichtBewertet: nichtBewertetAus(bewertung.rang, bewertung.wunsch), verteilung: bewertung.verteilung ? { ...bewertung.verteilung, ausgeglichen } : null,
+    ...(bewertung.wunsch ? { wunsch: bewertung.wunsch } : {}), ...(getauscht ? { getauscht } : {}), ...(nichtImPlan.length ? { vorgabenNichtImPlan: nichtImPlan } : {}), aufwand: { grenze, verbraucht: grenze - A.rest, ausgeschoepft: A.ausgeschoepft || PB.ausgeschoepft, planbefund: { grenze: pbGrenze, verbraucht: pbGrenze - PB.rest, ausgeschoepft: PB.ausgeschoepft } }, verbessert };
 }
 
 /* ---------- Betriebsmodus (WP-I7 Teil 5, Betreiberentscheidung 26.11.) ----------
