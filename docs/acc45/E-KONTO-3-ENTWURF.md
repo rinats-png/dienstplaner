@@ -169,3 +169,5 @@ Die Läufe schreiben keinen Startsaldo (ohne Handlung der Leitung entsteht das F
 - Die Aufgabe „Beginn der Stundenkonten festlegen“ ist ab 1. Dezember 2026 dringend und nennt den Jahreswechsel.
 - **Nachprüfung (B-N1):** Der Wiedereintritt-Schutz („schon früher angerechnet“) gilt unabhängig vom Betrag: Auch ein Startsaldo 0 wird dort abgewiesen, und die Karte zeigt „Nicht möglich“ statt eines Eingabefelds.
 - **Nachprüfung (B-N2):** Die Aufgabe „Beginn der Stundenkonten festlegen“ nennt den Jahreswechsel nur im Dezember 2026; im Januar 2027 bleibt sie dringend, der Text ist dann ohne den veralteten Hinweis.
+- **Nachprüfung (B-N3, Hinweis, nicht zwingend):** Fachliche Abweisungen des Startsaldos („würde nicht wirken“, Sperre, `ab` passt nicht, fehlender Kontobeginn) laufen weiter über den allgemeinen Zweig des Speicherwegs (`server/funktionen/daten.mjs`):
+  403 mit `fehler` „Keine Schreibberechtigung.“ und dem Grund im Feld `text`. Das war schon vor dieser Folge so (wie beim Kontobeginn), ist aber kein Rechtefall; ein eigener Code mit 409 oder 422 wäre sauberer. Vorschlag: vor Aktivierung oder im Folgepaket.
