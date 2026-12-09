@@ -77,6 +77,7 @@ export const IST_EINGEFROREN_LEGENDE = Object.freeze({
     ig: "Ist-Stunden gesamt",
     k: "Stundenkonto zum Monatsende (mit Übertrag und Vormonaten des Jahres)",
     ue: "Übertrag aus dem Vorjahr, mit dem das Konto gerechnet wurde",
+    uj: "Jahreswechsel: {v: Saldo zum 31.12. des Vorjahres, n: nicht übertragene Stunden, r: Regel des Betriebs}",
     br: "Stunden [Bereitschaftsdienst, Rufbereitschaft]",
     nm: "[Personalnummer, Nachname, Vorname] für die Lohnausgabe",
   }),

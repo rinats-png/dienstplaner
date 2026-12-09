@@ -9,7 +9,7 @@ import { stundenkonto, kontoPrognose, kontoZeitraum, kontoJahresAnfang, sollStun
 import { mitTagesdatum } from "../server/lib/engine/zeit.mjs";
 import { istEinfrieren, sollZeitraum, datevHinweise } from "../server/lib/isteinfrieren.mjs";
 import { uebertragZusammen, uebertragProtokollZeilen, zusammenfuehren } from "../server/lib/rechte.mjs";
-import { abschliessen, wiederoeffnen } from "../server/lib/monatsabschluss.mjs";
+import { abschliessen, wiederoeffnen, folgemonateKennzeichnen } from "../server/lib/monatsabschluss.mjs";
 import { kontobeginnVerwerfen } from "../server/lib/stundenkonto-beginn.mjs";
 import { regelFuer, regelAnwenden, regelFehler, geraeumtVor, jahresAnfang } from "../server/lib/stundenkonto-uebertrag.mjs";
 import { kontoStandText } from "../src/lib/kontostand.js";
@@ -242,6 +242,20 @@ describe("Abschluss, Wiederöffnen, Korrektur", () => {
       expect(stundenkonto(spaeter, spaeter.personen[0], "2026-10")).toBe(k);
       expect(kontoZeitraum(spaeter, spaeter.personen[0], "2026-10")).toMatchObject({ ab: "2026-01-01", begonnen: true });
     });
+  });
+});
+
+describe("Korrektur eines Dezembers: exportierte Folgemonate über den Jahreswechsel", () => {
+  it("Monate ab 2027 mit Übertrag (ja) werden als veraltet gekennzeichnet, ab einem Neustart nicht mehr; 2026 → 2026 wie bisher", () => {
+    const ex = { abgeschlossen: true, lohnexport: { am: "x" } };
+    const m = { monatsabschluss: { "2026-12": { abgeschlossen: true }, "2027-01": ex, "2027-02": ex, "2028-01": ex, "2026-11": ex },
+      istEingefroren: { "*|2027-01": { ja: "voll" }, "*|2027-02": { ja: "voll" }, "*|2028-01": { ja: "neustart" } } };
+    const aus = folgemonateKennzeichnen(m, "2026-12", 2, { id: "e1", am: "t", wer: WER }).monatsabschluss;
+    expect(Object.keys(aus).filter((k) => aus[k].kontoVeraltet)).toEqual(["2027-01", "2027-02"]);
+    /* Ohne Jahresbezug (Abschluss ohne ja) kein Vermerk im Folgejahr. */
+    const alt = { ...m, istEingefroren: {} };
+    expect(Object.keys(folgemonateKennzeichnen(alt, "2026-12", 2, { id: "e1", am: "t", wer: WER }).monatsabschluss)
+      .filter((k) => alt.monatsabschluss[k] && folgemonateKennzeichnen(alt, "2026-12", 2, { id: "e1", am: "t", wer: WER }).monatsabschluss[k].kontoVeraltet)).toEqual([]);
   });
 });
 

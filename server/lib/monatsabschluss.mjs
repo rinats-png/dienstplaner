@@ -668,7 +668,7 @@ export function* abschliessenSchritte(m, r, wer, jetzt, id, heute, opt = {}) {
  * nicht am korrigierten Monat. Nichts wird umgerechnet: Der Vermerk sagt nur, dass der exportierte Kontostand nicht mehr
  * stimmt; die Korrekturrevision des Folgemonats rechnet neu.
  */
-function folgemonateKennzeichnen(m, monat, revision, ereignis) {
+export function folgemonateKennzeichnen(m, monat, revision, ereignis) {
   const alle = objekt(m[ABSCHLUSS_FELD]) ? m[ABSCHLUSS_FELD] : {};
   const fz = objekt(m[IST_EINGEFROREN]) ? m[IST_EINGEFROREN] : {};
   const neu = { ...alle };

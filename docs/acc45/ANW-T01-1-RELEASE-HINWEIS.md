@@ -26,4 +26,5 @@ Zweig `fix/stundenkonto`. Betrifft Anzeige, Hinweise, Lohnvorschau offener Monat
   - Der Monat des Kontobeginns: Es zählt nur der Teil ab diesem Tag.
 
 ## Offene Betreiberentscheidungen
-Kontobeginn für Bestandsbetriebe, Startsaldo, Jahreswechsel. Sie sind lokal festgehalten, nicht im Repository. Bis zur Entscheidung gilt das oben beschriebene konservative Verhalten.
+Kontobeginn für Bestandsbetriebe und Startsaldo. Sie sind lokal festgehalten, nicht im Repository. Bis zur Entscheidung gilt das oben beschriebene konservative Verhalten.
+Der Jahreswechsel ist entschieden (E-KONTO-3 A), siehe `docs/acc45/E-KONTO-3-ENTWURF.md`.

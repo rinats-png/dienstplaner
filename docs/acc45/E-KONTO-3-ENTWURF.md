@@ -81,3 +81,14 @@ Bisher stand 2027 wieder +10 im Konto.
 - Keine Rechtsgrundlagen oder Fristen. Ob Kappung oder Neustart zulässig sind, prüft der Betrieb. Die Oberfläche sagt das sachlich.
 - Keine Auszahlungs- oder Verfallsbuchung: Nicht übertragene Stunden werden ausgewiesen, ihre Behandlung regelt der Betrieb.
 - Keine Eingabe des Startsaldos (E-KONTO-2 offen).
+
+## Was sich nach der Auslieferung sichtbar ändert
+- Die Jahre bis 2026 und alle abgeschlossenen Monate bleiben unverändert.
+- Ab Januar 2027 beginnt jedes Konto mit dem Saldo zum 31.12.2026 und nicht mehr beim Stundenübertrag. Das Kontoblatt zeigt
+  „Übertrag aus 2026“ und, bei einer Grenze oder einem Neustart, die nicht übertragenen Stunden.
+- Unter „Standorte und Schalter“ gibt es eine neue Karte „Jahreswechsel der Stundenkonten“ mit Regel und Vorschau je Person (nur Leitung).
+- Die Lohnart Mehrarbeit in der Form „Kontostand“ enthält ab Januar 2027 den Übertrag, die Form „Zuwachs“ nicht.
+- Korrigiert jemand einen Dezember ab 2026, kennzeichnet das System exportierte Monate des Folgejahres als „Kontostand veraltet“
+  (Schalter `CENTRIC_LOHN_FOLGEMONATE`). Der Hinweis lautet dann nicht mehr „Übertrag im Januar pflegen“.
+- Bestandsbetriebe ohne Kontobeginn tragen ihren Saldo 2026 einschließlich der Zeit vor der Einführung ins Jahr 2027. Vor dem
+  Jahreswechsel sollte die Leitung den Kontobeginn prüfen (Vorschau).
