@@ -27,6 +27,8 @@ export const AENDERUNG_TEXTE = Object.freeze({
   neu: "neu eingeplant", geaendert: "geändert", entfernt: "nicht mehr eingeplant",
   frei: "frei", entwurf: "Entwurf, noch nicht veröffentlicht",
   gekuerzt: "Die Liste ist gekürzt, weil sie sehr lang ist.",
+  seit: "Verglichen mit dem Stand, den du zuletzt als gesehen markiert hast",
+  teil: "Verglichen wurde nur der Zeitraum",
   fehler: "Die Änderungen konnten nicht angezeigt werden.",
 });
 export const AENDERUNG_ROLLEN = Object.freeze(["leitung", "planer"]);
@@ -34,6 +36,15 @@ const RAHMEN = { border: "1px solid currentColor", borderRadius: "var(--v4-r-kle
 const ARTEN = ["neu", "geaendert", "entfernt"];
 const datumDe = (d) => (typeof d === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d) ? `${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)}` : "");
 const dienst = (x) => (x && typeof x.kurz === "string" ? x.kurz : AENDERUNG_TEXTE.frei);
+/** Womit verglichen wurde: Stand des letzten „Gesehen“ und, wenn der Stand nur einen Teil des Zeitraums deckt, dieser Teil. */
+function Vergleichshinweis({ u }) {
+  if (!u || typeof u !== "object" || u.status !== "ok") return null;
+  const seit = datumDe(u.seit);
+  const z = u.vergleichZeitraum;
+  const teil = z && datumDe(z.von) && datumDe(z.bis) ? `${datumDe(z.von)} bis ${datumDe(z.bis)}` : "";
+  if (!seit && !teil) return null;
+  return <p role="status">{seit ? `${AENDERUNG_TEXTE.seit} (${seit}). ` : ""}{teil ? `${AENDERUNG_TEXTE.teil} ${teil}.` : ""}</p>;
+}
 const zeit = (z) => (z && z.beginn && z.ende ? `${z.beginn}–${z.ende}` : "");
 
 /** @param {{ rolle: string, uebersicht?: any }} props */
@@ -66,6 +77,7 @@ export function Aenderungsuebersicht({ rolle, uebersicht }) {
     <section aria-label={AENDERUNG_TEXTE.titel} style={RAHMEN}>
       <h3 style={{ marginTop: 0 }}>{AENDERUNG_TEXTE.titel}</h3>
       {rumpf}
+      <Vergleichshinweis u={u} />
       {u && u.zusammenfassung && u.zusammenfassung.verfuegbar === false && typeof u.zusammenfassung.text === "string"
         ? <p>{u.zusammenfassung.text}</p> : null}
     </section>
@@ -78,7 +90,7 @@ export function Aenderungsuebersicht({ rolle, uebersicht }) {
    -------------------------------------------------------------------------- */
 export const MEINE_AENDERUNG_TEXTE = Object.freeze({
   titel: "Was sich an meinen Diensten geändert hat",
-  leer: "Seit deinem letzten Besuch hat sich an deinen Diensten nichts geändert.",
+  leer: "Seit du den Plan zuletzt als gesehen markiert hast, hat sich an deinen Diensten nichts geändert.",
   keinVergleich: "Sobald du „Gesehen“ gewählt hast, zeigen wir dir hier, was sich danach ändert.",
   fehler: "Die Änderungen konnten nicht angezeigt werden.",
 });
@@ -107,22 +119,47 @@ export function MeineAenderungen({ rolle, uebersicht }) {
     <section aria-label={MEINE_AENDERUNG_TEXTE.titel} style={RAHMEN}>
       <h3 style={{ marginTop: 0 }}>{MEINE_AENDERUNG_TEXTE.titel}</h3>
       {rumpf}
+      <Vergleichshinweis u={u} />
     </section>
   );
 }
 
 /* --------------------------------------------------------------------------
-   Karte „Änderungen seit dem letzten Besuch“ (Einhängepunkt Prioritäten). Beschäftigte sehen nur die eigenen Änderungen
+   Karte „Änderungen seit zuletzt als gesehen markiert“ (Einhängepunkt Prioritäten). Beschäftigte sehen nur die eigenen Änderungen
    (der Server filtert), Planung und Leitung die Liste des Plans. Zeitraum: heute bis in vier Wochen. „Gesehen“ merkt den
    heutigen Stand auf dem Server. Nein, unklar oder Fehler des Status heißt: nichts zeigen, auch keinen Platzhalter.
    -------------------------------------------------------------------------- */
 export const AENDERUNGEN_TAGE = 28;
 export const AENDERUNGEN_KNOPF = "Gesehen";
+export const GESEHEN_TEXTE = Object.freeze({
+  ok: "Als gesehen markiert. Ab jetzt zeigen wir dir, was sich danach ändert.",
+  geaendert: "Der Plan hat sich inzwischen geändert. Die Liste wurde neu geladen; bitte prüfe sie und wähle dann noch einmal „Gesehen“.",
+  zuGross: "Der Stand ist zu groß, um ihn zu merken.",
+  zuViele: "Zu viele Anfragen in kurzer Zeit. Bitte kurz warten.",
+  fehler: "Das hat nicht geklappt. Versuch es noch einmal.",
+});
+
+/** „Gesehen“: legt nur den Stand ab, den die gezeigte Liste hatte (`u.stand`). Gibt den Text für den Statusbereich zurück; nach 200 und
+    409 wird die Liste neu geladen. Jeder Fehler wird gesagt, keiner verschluckt. */
+export async function gesehenAusfuehren(u, zeitraum, merken, lesen) {
+  if (!u || typeof u.stand !== "string") return GESEHEN_TEXTE.fehler;
+  let text = GESEHEN_TEXTE.fehler;
+  try {
+    const r = await merken(zeitraum, u.stand);
+    if (r.status === 200) text = GESEHEN_TEXTE.ok;
+    else if (r.status === 409) text = GESEHEN_TEXTE.geaendert;
+    else if (r.status === 422) text = GESEHEN_TEXTE.zuGross;
+    else if (r.status === 429) text = GESEHEN_TEXTE.zuViele;
+    if (r.status === 200 || r.status === 409) await lesen();
+  } catch { /* der Stand bleibt, wie er war */ }
+  return text;
+}
 
 export function AenderungenKarte({ rolle, status = aenderungenStatus, laden = aenderungenLaden, merken = aenderungenGesehen }) {
   const [art, setArt] = useState(null);
   const [u, setU] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [meldung, setMeldung] = useState("");
   const aktiv = useRef(true);
   const zeitraum = useCallback(() => { const von = heute(); return { von, bis: addDays(von, AENDERUNGEN_TAGE - 1) }; }, []);
   const lesen = useCallback(async () => {
@@ -142,14 +179,15 @@ export function AenderungenKarte({ rolle, status = aenderungenStatus, laden = ae
   if (art === "planung" && !AENDERUNG_ROLLEN.includes(rolle)) return null;
   if (art === "eigene" && rolle !== "mitarbeiter") return null;
   const gesehen = async () => {
-    setBusy(true);
-    try { await merken(zeitraum()); } catch { /* der Stand bleibt, wie er war */ }
-    if (aktiv.current) setBusy(false);
+    setBusy(true); setMeldung("");
+    const text = await gesehenAusfuehren(u, zeitraum(), merken, lesen);
+    if (aktiv.current) { setMeldung(text); setBusy(false); }
   };
   return (
     <div className="abschnitt">
       {art === "planung" ? <Aenderungsuebersicht rolle={rolle} uebersicht={u} /> : <MeineAenderungen rolle={rolle} uebersicht={u} />}
       <div className="abschnitt-sub"><Btn onClick={gesehen} disabled={busy}>{AENDERUNGEN_KNOPF}</Btn></div>
+      <p role="status" aria-live="polite">{meldung}</p>
     </div>
   );
 }

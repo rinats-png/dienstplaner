@@ -41,7 +41,11 @@ const anfrage = async (handler, pfad, { methode = "POST", rumpf, token, herkunft
   return { ...d, http: a.status, text };
 };
 const liste = (token, rumpf = { zeitraum: ZR }, extra) => anfrage(planaenderungen, "/api/planaenderungen", { token, rumpf, ...extra });
-const gesehen = (token, rumpf = { zeitraum: ZR }, extra) => anfrage(planaenderungen, "/api/planaenderungen/gesehen", { token, rumpf, ...extra });
+/** „Gesehen“ so, wie die Oberfläche es tut: mit dem Abdruck der zuletzt gezeigten Liste (ohne Angabe wird sie zuerst geholt). */
+const gesehen = async (token, rumpf, extra) => {
+  if (rumpf === undefined) { const l = await liste(token); rumpf = { zeitraum: ZR, ...(typeof l.stand === "string" ? { stand: l.stand } : {}) }; }
+  return anfrage(planaenderungen, "/api/planaenderungen/gesehen", { token, rumpf, ...extra });
+};
 const status = (token) => anfrage(planaenderungen, "/api/planaenderungen/status", { methode: "GET", token });
 
 async function sitzung(code, rolle, person, mandantId, raum = "aen", o = {}) {
@@ -57,7 +61,7 @@ const person = (id, rolle) => ({ id, vorname: `V${MARKER[id] || id}`, nachname: 
 const DIENSTE = [{ id: "F", name: "Frueh", start: "06:00", ende: "14:00" }, { id: "S", name: "Spaet", start: "13:30", ende: "21:30" }];
 const betrieb = (id, extra = {}) => ({ id, name: `Betrieb ${id}`, einheiten: [{ id: "e1" }], dienstarten: DIENSTE.map((d) => ({ ...d })),
   personen: [person("ma", "mitarbeiter"), person("ma2", "mitarbeiter"), person("pl", "planer"), person("lt", "leitung"), person("br", "betriebsrat"),
-    person("sv", "subplaner"), person("ku", "kunde"), person("ma3", "mitarbeiter"), person("ma4", "mitarbeiter")],
+    person("sv", "subplaner"), person("ku", "kunde"), person("ma3", "mitarbeiter"), person("ma4", "mitarbeiter"), person("ma5", "mitarbeiter"), person("ma6", "mitarbeiter")],
   abweichungen: { "ma|2099-03-03": "F", "ma2|2099-03-03": "S", "pl|2099-03-04": "F", "lt|2099-03-05": "F" },
   abwesenheiten: [], nachrichten: [], notrufe: [], anfragen: [], einstellungen: { kiSteuerung: KI_AN }, ...extra });
 const schreiben = (raum, b) => B.bestandSchreiben(laden(), raum, { version: 9, mandanten: [b] }, { durch: "Pruefung" });
@@ -115,6 +119,8 @@ beforeAll(async () => {
   T.lt_b = await sitzung("AENC-LLLL-0012", "leitung", "lt", "m-b", "aen2");
   T.ma3 = await sitzung("AENH-MMMM-0017", "mitarbeiter", "ma3", "m-a");
   T.ma4 = await sitzung("AENI-MMMM-0018", "mitarbeiter", "ma4", "m-a");
+  T.ma5 = await sitzung("AENJ-MMMM-0019", "mitarbeiter", "ma5", "m-a");
+  T.ma6 = await sitzung("AENK-MMMM-0020", "mitarbeiter", "ma6", "m-a");
   T.ma_b = await sitzung("AEND-MMMM-0013", "mitarbeiter", "ma", "m-b", "aen2");
   T.lt_c = await sitzung("AENE-LLLL-0014", "leitung", "lt", "m-c", "aen3");
   T.ma_d = await sitzung("AENF-MMMM-0015", "mitarbeiter", "ma", "m-d", "aen4");
@@ -306,7 +312,8 @@ describe("H5 Mandantentrennung", () => {
     const schluessel = standMod.standSchluessel("aen", "pl");
     const echt = await laden().get(schluessel, { type: "json" });
     expect(echt).toMatchObject({ art: "voll", person: "pl" });
-    await aendern("aen", "m-a", (b) => { b.abweichungen["pl|2099-03-04"] = "F"; b.abweichungen["pl|2099-03-04"] = "S"; });
+    /* Seit dem „Gesehen“ der Planerin ändert sich genau eine Zelle: pl am 2099-03-04 (vorher S, siehe oben) wird F. */
+    await aendern("aen", "m-a", (b) => { b.abweichungen["pl|2099-03-04"] = "F"; });
     const schlecht = [{ ...echt, art: "eigen" }, { ...echt, betrieb: "m-b" }, { ...echt, raum: "aen2" }, { ...echt, person: "lt" },
       { ...echt, am: new Date(Date.now() - 61 * 86400_000).toISOString() }, { ...echt, am: new Date(Date.now() + 5 * 86400_000).toISOString() }, { ...echt, v: 2 }];
     for (const doc of schlecht) {
@@ -314,7 +321,10 @@ describe("H5 Mandantentrennung", () => {
       expect(await liste(T.pl), JSON.stringify(doc).slice(0, 80)).toMatchObject({ status: "kein_vergleich" });
     }
     await laden().setJSON(schluessel, echt);
-    expect((await liste(T.pl)).status).toBe("ok");
+    const mitStand = await liste(T.pl);
+    expect(mitStand.status).toBe("ok");
+    expect(mitStand.ereignisse.map((e) => [e.personId, e.datum, e.art, e.von && e.von.id, e.nach && e.nach.id])).toEqual([["pl", "2099-03-04", "geaendert", "S", "F"]]);
+    expect(mitStand.zaehler).toEqual({ neu: 0, geaendert: 1, entfernt: 0 });
     /* Ein Eintrag der Leitung unter dem Schlüssel einer Beschäftigten (Art voll) wird für sie nie verwendet. */
     const lt = await laden().get(standMod.standSchluessel("aen", "lt"), { type: "json" });
     await laden().setJSON(standMod.standSchluessel("aen", "ma2"), { ...lt, person: "ma2", art: "voll" });
@@ -327,6 +337,54 @@ describe("H5 Mandantentrennung", () => {
     expect(r).toMatchObject({ status: "kein_vergleich" });
     const teil = await liste(T.lt, { zeitraum: { von: "2099-03-20", bis: "2099-04-10" } });
     expect(teil.vergleichZeitraum).toEqual({ von: "2099-03-20", bis: "2099-03-31" });
+  });
+});
+
+describe("M3 „Gesehen“ nur für die gezeigte Liste", () => {
+  it("die Liste trägt einen Abdruck (32 Hexzeichen); er ist stabil, solange der Plan gleich bleibt, und ändert sich mit dem Plan", async () => {
+    const a = await liste(T.ma3), b = await liste(T.ma3);
+    expect(a.stand).toMatch(/^[0-9a-f]{32}$/);
+    expect(b.stand).toBe(a.stand);
+    await aendern("aen", "m-a", (x) => { x.abweichungen["ma3|2099-03-12"] = "F"; });
+    const c = await liste(T.ma3);
+    expect(c.stand).not.toBe(a.stand);
+    /* Der Abdruck der Beschäftigten hängt nur von ihrer eigenen Sicht ab: die Änderung an einer anderen Person ändert ihn nicht. */
+    const vorher = (await liste(T.ma4)).stand;
+    await aendern("aen", "m-a", (x) => { x.abweichungen["ma|2099-03-13"] = "F"; });
+    expect((await liste(T.ma4)).stand).toBe(vorher);
+  });
+  it("ohne oder mit ungültigem Abdruck: 400; mit falschem: 409 und nichts abgelegt; mit richtigem: 200", async () => {
+    const vorher = await speicherSchluessel();
+    for (const stand of [undefined, "", "x", "A".repeat(32), "0".repeat(31), "0".repeat(33), 5, null, {}])
+      expect((await gesehen(T.ma4, { zeitraum: ZR, ...(stand === undefined ? {} : { stand }) })).http, JSON.stringify(stand)).toBe(400);
+    expect(await speicherSchluessel()).toEqual(vorher);
+    const falsch = await gesehen(T.ma4, { zeitraum: ZR, stand: "0".repeat(32) });
+    expect(falsch.http).toBe(409);
+    expect(falsch.text).not.toMatch(/ma4|\bF\b|2099/);
+    expect(await speicherSchluessel()).toEqual(vorher);
+    expect((await gesehen(T.ma4)).http).toBe(200);
+    expect(await speicherSchluessel()).toContain("aenderungsstand:aen:ma4");
+  });
+  it("ändert sich der Plan zwischen Liste und „Gesehen“: 409, der alte Stand bleibt; erst nach dem Neuladen wird abgelegt", async () => {
+    const l = await liste(T.ma4);
+    const alt = await laden().get(standMod.standSchluessel("aen", "ma4"), { type: "json" });
+    await aendern("aen", "m-a", (x) => { x.abweichungen["ma4|2099-03-14"] = "S"; });
+    const r = await gesehen(T.ma4, { zeitraum: ZR, stand: l.stand });
+    expect(r.http).toBe(409);
+    expect(await laden().get(standMod.standSchluessel("aen", "ma4"), { type: "json" })).toEqual(alt);
+    const neu = await liste(T.ma4);
+    expect(neu.ereignisse.map((e) => e.datum)).toEqual(["2099-03-14"]);
+    expect((await gesehen(T.ma4, { zeitraum: ZR, stand: neu.stand })).http).toBe(200);
+    expect((await liste(T.ma4)).ereignisse).toEqual([]);
+  });
+  it("ein Abdruck einer anderen Person oder eines anderen Raums passt nicht", async () => {
+    const lt = await liste(T.lt);
+    expect((await gesehen(T.ma4, { zeitraum: ZR, stand: lt.stand })).http).toBe(409);
+    const fremd = await liste(T.lt_b);
+    expect((await gesehen(T.lt, { zeitraum: ZR, stand: fremd.stand })).http).toBe(409);
+  });
+  it("„stand“ ist an der Liste kein erlaubtes Feld", async () => {
+    expect((await liste(T.ma4, { zeitraum: ZR, stand: "0".repeat(32) })).http).toBe(400);
   });
 });
 
@@ -345,10 +403,10 @@ describe("H7 Grenzen", () => {
     schutz.GRENZEN.planaenderungen = { versuche: 3, fenster: 60, sperre: 60 };
     try {
       const codes = [];
-      for (let i = 0; i < 5; i++) codes.push((await liste(T.ma3)).http);
+      for (let i = 0; i < 5; i++) codes.push((await liste(T.ma5)).http);
       expect(codes.slice(0, 3)).toEqual([200, 200, 200]);
       expect(codes.slice(3)).toEqual([429, 429]);
-      expect((await liste(T.ma4)).http).toBe(200);
+      expect((await liste(T.ma6)).http).toBe(200);
     } finally { schutz.GRENZEN.planaenderungen = { ...grenze, versuche: 100000 }; }
     expect(grenze).toMatchObject({ versuche: 30, fenster: 60 });
   });

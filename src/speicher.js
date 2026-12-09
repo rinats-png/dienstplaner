@@ -1801,8 +1801,8 @@ export async function aenderungenLaden(zeitraum) {
   const r = await ruf("planaenderungen", { method: "POST", body: JSON.stringify({ zeitraum }) });
   return { status: r.status, daten: r.daten };
 }
-export async function aenderungenGesehen(zeitraum) {
-  const r = await ruf("planaenderungen/gesehen", { method: "POST", body: JSON.stringify({ zeitraum }) });
+export async function aenderungenGesehen(zeitraum, stand) {
+  const r = await ruf("planaenderungen/gesehen", { method: "POST", body: JSON.stringify({ zeitraum, stand }) });
   return { status: r.status, daten: r.daten };
 }
 

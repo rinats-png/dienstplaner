@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { getStore } from "../lib/ablage.mjs";
 import { bremse, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
 import { bestandLesen, voruebergehend } from "../lib/bestand.mjs";
@@ -25,7 +26,7 @@ import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
    nicht freigegeben = 404). Danach entscheidet die WIRKSAME Rolle (Person im Betrieb, nicht der Zugangscode): Leitung und Planung
    bekommen die Planungsübersicht, Beschäftigte die eigene; alle anderen (Schichtverantwortung, Betriebsrat, Betreiber, Kunde,
    Demo-, Sicherungs- und Intelligence-Zugänge, unbekannte Rollen) 403. Rolle, Person, Raum und Betrieb stammen nur aus der Sitzung.
-   Kein Modell, kein Gateway, kein Netz: die Zusammenfassung ist „nicht verfügbar“. Der Rumpf trägt nur den Zeitraum.
+   Kein Modell, kein Gateway, kein Netz: die Zusammenfassung ist „nicht verfügbar“. Der Rumpf trägt nur den Zeitraum (bei `gesehen` dazu den Abdruck `stand` der gezeigten Liste; weicht er ab: 409).
    ========================================================================== */
 
 /** Schalter der Änderungsübersicht (WP-I24). Harte Konstante im Code nach dem Muster von ENTWURFSMODELL_AN und PLANER_AN, ausdrücklich
@@ -36,6 +37,10 @@ export const AENDERUNGEN_AN = false;
 const store = () => getStore({ name: "centric", consistency: "strong" });
 const antwort = (d, status = 200) => new Response(JSON.stringify(d), {
   status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
+
+/** Abdruck der Zellen, die die Person gerade gesehen hat: `gesehen` legt nur ab, was die Liste mit genau diesem Abdruck gezeigt hat. */
+const abdruck = (zellen) => createHash("sha256").update(JSON.stringify(zellen)).digest("hex").slice(0, 32);
+const ABDRUCK = /^[0-9a-f]{32}$/;
 
 const PLANUNG = new Set(["leitung", "planer"]);
 const FREMD = (s) => s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true;
@@ -96,8 +101,10 @@ export async function planaenderungenBehandeln(req, an = AENDERUNGEN_AN) {
 
     const rumpf = await req.json().catch(() => null);
     if (zuTief(rumpf)) return antwort(zuTiefRumpf(), 400);
-    if (!rumpf || typeof rumpf !== "object" || Array.isArray(rumpf) || Object.keys(rumpf).some((k) => k !== "zeitraum"))
+    if (!rumpf || typeof rumpf !== "object" || Array.isArray(rumpf) || Object.keys(rumpf).some((k) => k !== "zeitraum" && !(istGesehen && k === "stand")))
       return antwort({ fehler: "Ungültig.", text: "Bitte nur einen Zeitraum senden." }, 400);
+    if (istGesehen && !(typeof rumpf.stand === "string" && ABDRUCK.test(rumpf.stand)))
+      return antwort({ fehler: "Ungültig.", text: "Bitte den Stand der gezeigten Liste mitsenden." }, 400);
 
     const sitzung = { ...s, rolle: rolleWirksam, person: String(s.person) };
     const gemeinsam = {
@@ -109,6 +116,8 @@ export async function planaenderungenBehandeln(req, an = AENDERUNGEN_AN) {
 
     if (istGesehen) {
       const e = await aenderungsstandErzeugen(gemeinsam);
+      /* Nur ablegen, was die Person gesehen hat: hat sich der Plan seit der Liste geändert, nichts ablegen (409, neu laden). */
+      if (abdruck(e.zellen) !== rumpf.stand) return antwort({ fehler: "Der Plan hat sich geändert.", text: "Der Plan hat sich seit der Anzeige geändert. Bitte neu laden." }, 409);
       const ok = await standSchreiben(store(), { raum: s.bestand, person: sitzung.person, betrieb: e.betrieb, art: e.art }, e.zellen);
       if (!ok) return antwort({ fehler: "Nicht abgelegt.", text: "Der Stand ist zu groß, um ihn abzulegen." }, 422);
       return antwort({ ok: true, art: PLANUNG.has(rolleWirksam) ? "planung" : "eigene" });
@@ -118,7 +127,9 @@ export async function planaenderungenBehandeln(req, an = AENDERUNGEN_AN) {
     const r = PLANUNG.has(rolleWirksam)
       ? await aenderungsuebersicht({ ...gemeinsam, ladeStand })
       : await meineAenderungen({ ...gemeinsam, ladeStand });
-    return antwort(r);
+    /* Abdruck des Plans, auf dem diese Liste beruht (für „gesehen“). */
+    const jetzt = await aenderungsstandErzeugen(gemeinsam);
+    return antwort({ ...r, stand: abdruck(jetzt.zellen) });
   } catch (e) {
     const k = kernFehler(e);
     if (k) return k;

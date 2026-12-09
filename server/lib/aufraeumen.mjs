@@ -188,7 +188,7 @@ async function kontenLesen(store, fehler) {
 export async function testbetriebeAufraeumen(store, sitzungen, { jetzt = new Date(), aufbewahrungTage = AUFBEWAHRUNG_TAGE } = {}) {
   const t = jetzt instanceof Date ? jetzt.getTime() : Number(jetzt);
   /** @type {{zeit: string, geprueft: number, geloescht: string[], fehler: any[],
-   *   uebersprungen: boolean, sitzungen?: any, token?: number, unbestaetigt?: number, registrierung?: any}} */
+   *   uebersprungen: boolean, sitzungen?: any, token?: number, unbestaetigt?: number, registrierung?: any, aenderungsstand?: any}} */
   const vermerk = { zeit: new Date(t).toISOString(), geprueft: 0, geloescht: [], fehler: [],
     uebersprungen: false };
 

@@ -36,7 +36,7 @@ import { betriebIndexAusSitzung } from "../alias.mjs";
 import { KiFehler } from "../fehler.mjs";
 import { mitVergleichImLauf } from "./aenderungs-kontext.mjs";
 
-export const F15_ZUSAMMENFASSUNG_TEXT = "Die Textzusammenfassung ist derzeit nicht verfügbar. Die Liste der Änderungen unten ist vollständig.";
+export const F15_ZUSAMMENFASSUNG_TEXT = "Die Textzusammenfassung ist derzeit nicht verfügbar. Die Liste der Änderungen unten ist berechnet.";
 export const F15_EIGEN_ROLLE = "mitarbeiter";
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
 /* Kein Import aus gateway/*: Der Server-Graph (server/funktionen/planaenderungen.mjs) darf das Gateway nicht erreichen
