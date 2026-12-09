@@ -10,8 +10,9 @@
      Ein Schnappschuss der einen Art wird nie als der anderen gelesen (Rollenwechsel ⇒ kein Vergleich, bis neu quittiert).
    - Schlüssel `aenderungsstand:<raum, URL-kodiert>:<person, URL-kodiert>`: genau ein Eintrag je Person. Beim Lesen müssen
      Raum, Person, Betrieb (Mandantenkennung) und Art des Eintrags zum Schlüssel UND zur Sitzung passen; sonst: kein Stand.
-   - Aufbewahrung: STAND_FRIST_TAGE (60) ab dem Quittieren; ein älterer Eintrag gilt als nicht vorhanden und wird beim
-     Schreiben/Bereinigen gelöscht. Raumlöschung nimmt den ganzen Präfix mit (raumloeschung.mjs).
+   - Aufbewahrung: STAND_FRIST_TAGE (60) ab dem Quittieren; ein älterer Eintrag gilt als nicht vorhanden (beim Lesen);
+     gelöscht wird er vom täglichen Aufräumlauf (aufraeumen.mjs, `standBereinigen`), überschrieben beim nächsten „Gesehen“.
+     Raumlöschung nimmt den ganzen Präfix mit (raumloeschung.mjs).
    - Größe: höchstens STAND_ZELLEN_MAX Zellen je Eintrag (sonst wird nichts geschrieben).
 
    Der Speicher wird eingereicht (`store` mit get/setJSON/delete/list, im Betrieb getStore("centric")); dieses Modul
