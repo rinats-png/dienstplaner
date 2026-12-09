@@ -181,7 +181,7 @@ function startFall(m, p, j) {
 /**
  * Anfang des Kontos im Jahr `jahr`.
  * @param {(jahr: number) => (number|null)} endsaldo  Konto der Person zum 31.12. des Jahres (null: nicht rechenbar)
- * @returns {{ anfang: number, art: "start"|"uebertrag", regel?: object, vorjahr?: number|null, nichtUebertragen?: number|null, startsaldoAngerechnet?: number } | null}
+ * @returns {{ anfang: number, art: "start"|"uebertrag", regel?: object, vorjahr?: number|null, nichtUebertragen?: number|null, startsaldoAngerechnet?: number, startsaldo?: { ab: string, stunden: number, ersetzt: number } } | null}
  *   null: Der Vorjahressaldo ist nicht rechenbar — dann ist auch das Konto unbekannt (nie geschätzt).
  */
 export function jahresAnfang(m, p, jahr, endsaldo, regeln) {

@@ -169,3 +169,40 @@ describe("B1: Karte", () => {
     expect(readFileSync(new URL("../server/lib/rechte.mjs", import.meta.url), "utf8")).toContain("startsaldoWirkung(");
   });
 });
+
+describe("Zufallsgegenprobe (festes Saatkorn): angenommen genau dann, wenn es wirkt; abgewiesen ohne Einfluss; angenommen genau Startsaldo minus Stundenübertrag", () => {
+  const saat = (n) => () => { n = (n * 1664525 + 1013904223) % 4294967296; return n / 4294967296; };
+  it("300 Betriebe mit zufälligem Kontobeginn, Eintritt, Abschlüssen, Stundenübertrag und Startsaldo", () => mitTagesdatum("2027-04-15", () => {
+    const z = saat(20261209), wahl = (l) => l[Math.floor(z() * l.length)];
+    const MON = ["2026-09", "2026-10", "2026-11", "2026-12", "2027-01", "2027-02", "2027-03"];
+    let angenommen = 0, abgewiesen = 0;
+    for (let i = 0; i < 300; i++) {
+      const kb = wahl(["2026-10-01", "2026-11-01", "2026-12-01", "2027-01-01", "2027-02-01", "2027-03-01"]);
+      const eintritt = wahl(["2020-01-01", "2026-10-15", "2026-12-01", "2027-02-01", "2027-06-01"]);
+      const ue = wahl([0, 3, -2.5, 10]), sa = wahl([20, -12, 0, 7.5]);
+      let m = betrieb({}, tage(...MON), [person("a1", { stundenuebertrag: ue, eintritt })]);
+      const nZu = Math.floor(z() * 4);       // 0 bis 3 Monate ab September 2026 abschließen, danach den Kontobeginn setzen
+      for (let k = 0; k < nZu; k++) m = ZU(m, MON[k], `2027-0${k + 1}-20`);
+      m = { ...m, einstellungen: { ...m.einstellungen, kontobeginn: kb } };
+      const neu = mitSa(m, "a1", { ab: kb, stunden: sa });
+      const r = startsaldoZusammen(m, neu, L, "leitung");
+      if (r.grund && /nicht mehr ändern/.test(r.grund)) continue;
+      const diffs = MON.filter((x) => x >= kb.slice(0, 7) && x >= eintritt.slice(0, 7) && !(m.istEingefroren || {})[`a1|${x}`]).map((x) => {
+        const a = kontoPrognose(m, m.personen[0], x), b = kontoPrognose(neu, neu.personen[0], x);
+        return Number.isFinite(a) && Number.isFinite(b) ? Math.round((b - a) * 10) / 10 : null;
+      });
+      if (r.grund) {
+        abgewiesen++;
+        expect(r.grund, `Fall ${i}`).toMatch(/würde nicht wirken/);
+        expect(diffs.every((d) => d === 0 || d === null), `Fall ${i}: abgewiesen, aber Wirkung ${diffs} ${JSON.stringify({ kb, eintritt, ue, sa, nZu, grund: r.grund })}`).toBe(true);
+      } else {
+        angenommen++;
+        const erwartet = Math.round((sa - ue) * 10) / 10;
+        for (const d of diffs.filter((x) => x !== null)) expect(sa === 0 && nZu > 0 ? [0, erwartet] : [erwartet], `Fall ${i} ${diffs} ${JSON.stringify({ kb, eintritt, ue, sa, nZu })}`).toContain(d);   // Startsaldo 0 nach früheren Abschlüssen: der Stundenübertrag zählte dort ohnehin schon (Wiedereintritt)
+        expect(startsaldoWirkung(r.mandant, r.mandant.personen[0]).wirkt, `Fall ${i}`).toBe(true);
+      }
+    }
+    expect(angenommen).toBeGreaterThan(20);
+    expect(abgewiesen).toBeGreaterThan(20);
+  }));
+});
