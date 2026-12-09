@@ -1,17 +1,20 @@
 # Datenschutzerklärung
 
-**Status: ENTWURF — nicht veröffentlichen.** Revision R2, Stand 2026-11-07. Arbeitsentwurf: keine Rechtsberatung, kein Kanzleigutachten, keine Rechtsfreigabe. Aussagen über den laufenden Betrieb sind nur dann wahr, wenn der Betreiber sie bestätigt; wo das nicht belegt ist, steht `[ZU_KLAEREN: …]`. Der Text beschreibt den Stand des Quelltexts (Branch `integration/release-v4`), nicht eine geprüfte Produktivumgebung.
+**Status: ENTWURF — nicht veröffentlichen.** Revision R3, Stand 2026-12-09 (R2: 2026-11-07). KI-gestützt vorbereiteter Arbeitsentwurf: keine Rechtsberatung, kein Kanzleigutachten, keine anwaltliche Prüfung, keine Rechtsfreigabe. Aussagen über den laufenden Betrieb sind nur dann wahr, wenn der Betreiber sie bestätigt; wo das nicht belegt ist, steht `[ZU_KLAEREN: …]`. Der Text beschreibt den Stand des Quelltexts und der Betreiberangaben vom 09.12.2026, nicht eine geprüfte Produktivumgebung. Den technischen Abgleich der Datenflüsse enthält `docs/legal/DATENFLUSSBERICHT.md` (Abschnitt „Abgleich 09.12.2026“).
 
 Diese Erklärung ist bewusst in normalem Deutsch geschrieben (Art. 12 DSGVO: verständlich und leicht zugänglich).
 
 ## 1. Wer verantwortlich ist
 
-    [ZU_KLAEREN: vollständige Firmierung, Rechtsform, Anschrift]
-    E-Mail: [ZU_KLAEREN]
+    CENTRIC UG (haftungsbeschränkt) in Gründung, vertreten durch Rinat Schmidt
+    Berliner Straße 49, 64839 Münster, Deutschland
+    E-Mail: info@centric-dienstplanung.de
+
+Die Gesellschaft ist nicht im Handelsregister eingetragen (Betreiberangabe 09.12.2026). Wer vor der Eintragung rechtlich Verantwortlicher ist, hängt vom Gründungsstand ab (§ 11 GmbHG, siehe `impressum.md`). [ZU_KLAEREN: Verantwortlichen im Gründungsstadium rechtlich bestätigen; genaue Schreibweise der Firma.]
 
 Datenschutzbeauftragte Person: [ZU_KLAEREN: Benennungspflicht nach Art. 37 DSGVO und § 38 BDSG prüfen; wenn nicht bestellt, diesen Absatz sachlich streichen und nur die Kontaktstelle nennen]
 
-Zuständige Datenschutzaufsicht: [ZU_KLAEREN: Behörde des Landes, in dem der Anbieter seinen Sitz hat]
+Zuständige Datenschutzaufsicht: [ZU_KLAEREN: Behörde des Landes, in dem der Anbieter seinen Sitz hat; nach der Anschrift voraussichtlich Hessen — bestätigen]
 
 ## 2. Zwei Rollen, die auseinanderzuhalten sind
 
@@ -55,7 +58,7 @@ Ob diese Zugriffe nach § 25 Abs. 2 TDDDG unbedingt erforderlich sind oder eine 
 
 ## 6. Testzugang, Demo, Selbststart
 
-Selbststart, öffentliche Selbstregistrierung und öffentlicher Demozugang sind im Quelltext per Voreinstellung ausgeschaltet. [ZU_KLAEREN: welche dieser Funktionen in der Produktion tatsächlich eingeschaltet sind; nicht benötigte Abschnitte streichen.]
+Selbststart, öffentliche Selbstregistrierung und öffentlicher Demozugang sind im Quelltext per Voreinstellung ausgeschaltet. Nach den Betriebsunterlagen (Stand 04.12.2026) waren in der Produktion Demozugang und Selbststart eingeschaltet, die öffentliche Registrierung aus. [ZU_KLAEREN: aktuellen Produktivstand bestätigen; nicht benötigte Abschnitte streichen.]
 
 Falls ein Testbetrieb angelegt wird, verarbeiten wir Betriebsname, Branche, Bundesland, optional E-Mail-Adresse, Zeitpunkte und Status. Zweck: Bereitstellung des Zugangs und Beantwortung vorvertraglicher Anfragen; Rechtsgrundlage Art. 6 Abs. 1 lit. b DSGVO bei natürlichen Personen, bei Ansprechpersonen eines Unternehmens regelmäßig lit. f (nach dokumentierter Abwägung).
 
@@ -67,6 +70,8 @@ Firma, Rechnungsanschrift, Ansprechpersonen, Tarif, Laufzeit, Rechnungs- und Zah
 
 ## 8. Beschäftigtendaten im Auftrag
 
+**Derzeitiger Stand (Betreiberangabe 09.12.2026):** In der Anwendung werden ausschließlich synthetische Demo- und Testdaten verarbeitet; echte Beschäftigtendaten von Kundenbetrieben liegen nicht vor, und es besteht noch kein Vertrag zur Auftragsverarbeitung mit einem Kunden. Dieser Abschnitt beschreibt, wie die Anwendung solche Daten verarbeitet; er wird erst mit dem ersten Vertrag nach Art. 28 DSGVO praktisch.
+
 Dienstplan, Schichten, Zeiterfassung, Stempelzeiten, Abwesenheiten, Qualifikationen, Anträge, Mitteilungen, Schutzangaben und modulbezogene Fachdaten werden im Auftrag des Betriebs verarbeitet. Der Betrieb bestimmt berechtigte Personen, Rechtsgrundlagen (z. B. § 26 BDSG, Art. 88 DSGVO, gesetzliche Pflichten, Betriebsvereinbarung — je nach Fall) und Fristen. Abwesenheitsgründe und Schutzangaben können Gesundheitsdaten nach Art. 9 DSGVO sein. Die Anwendung sieht kein Diagnosefeld vor; Freitextgründe sind trotzdem möglich und werden nach kurzer Frist entfernt (siehe `loeschkonzept.md`).
 
 ## 9. Standortprüfung beim Stempeln
@@ -77,15 +82,19 @@ Der Betrieb muss Erforderlichkeit, Mitbestimmung (§ 87 Abs. 1 Nr. 6 BetrVG) und
 
 ## 10. Dienstleister, Speicherort, Drittländer
 
-Hosting: Der Quelltext und die Betreiberunterlagen gehen von einem virtuellen Server bei der IONOS SE aus; als Rechenzentrumsstandort ist Spanien dokumentiert, als Plattformbetreiber (Unterauftrag) Arsys Internet S.L.U. [ZU_KLAEREN: Standort, Vertragsstand und Unterauftragnehmer anhand des IONOS-Kontos und der aktuellen Vertragsanlagen belegen.] Die Daten liegen als Dateien auf diesem Server; die Anwendung verschlüsselt ruhende Daten nicht zusätzlich, eine Datenträgerverschlüsselung durch den Hoster ist nicht belegt.
+Hosting: Die Anwendung läuft auf einem virtuellen Server der IONOS SE; der Produktionsserver steht nach Betreiberangabe in Spanien (EU). Mit IONOS besteht seit dem 09.12.2026 ein Vertrag zur Auftragsverarbeitung (Version 1.4, Stand 10/2026, mit Anhang 1 Leistungsbeschreibungen und Anhang 2 Subunternehmen, Version 4.6). Nach Anhang 2 sind für die genutzten Leistungen insbesondere eingebunden: Arsys Internet S.L.U. (Spanien; Plattform, Support, Backup-Integration), Acronis Germany GmbH (Cloud Backup), 1&1 Mail & Media GmbH (E-Mail) und Open-Xchange GmbH (Webmail, soweit genutzt). Die Daten liegen als Dateien auf diesem Server; die Anwendung verschlüsselt ruhende Daten nicht zusätzlich, eine Datenträgerverschlüsselung durch den Hoster ist nicht belegt. [ZU_KLAEREN: technische und organisatorische Maßnahmen von IONOS noch zu ergänzen.]
 
-E-Mail: Der Versandcode spricht die API des Dienstes Resend an, wenn ein Schlüssel konfiguriert ist; ohne Schlüssel läuft ein Trockenlauf ohne Versand. [ZU_KLAEREN: ob in der Produktion ein Schlüssel gesetzt ist; falls ja Vertrag, Region, Drittlandgrundlage; geplanter Wechsel auf anderen Anbieter.] Resend ist der einzige im Quelltext implementierte Versandweg; ein Versand über den SMTP-Dienst des Hosters ist nicht implementiert. Mails enthalten nur einen Hinweis mit Link; der Betriebsname steht in Betreff und Fußzeile und geht damit an den Anbieter.
+Sicherungen: Neben den Sicherungen der Anwendung besteht eine externe Sicherung über IONOS Cloud Backup (Acronis); sie läuft nach Betreiberangabe regelmäßig erfolgreich. Die Speicherregion dieser Sicherung ist **nicht bestätigt**. [ZU_KLAEREN: Speicherregion der Acronis-Sicherung.] Eine vollständige Wiederherstellbarkeit aus dieser Sicherung ist nicht nachgewiesen und wird nicht zugesagt. Die verschlüsselte Sicherung außer Haus (restic) liegt laut Betriebsunterlagen in einem Object Storage von IONOS. [ZU_KLAEREN: ob dieser Speicher vom IONOS-Vertrag zur Auftragsverarbeitung erfasst ist; Region.]
 
-Push: Bei Einschalten durch die Person entsteht eine Anmeldung beim Push-Dienst des Browserherstellers (je nach Browser Google/FCM, Mozilla, Apple oder Microsoft; die im Quelltext vorgesehenen Hosts stehen in Anlage 2 des Auftragsverarbeitungsvertrags, bei Aktivierung); die Inhalte sind auf eine Verweismitteilung ohne Namen und Zeiten begrenzt. [ZU_KLAEREN: ob Push in der Produktion aktiv ist (VAPID-Schlüssel gesetzt) und Drittlandbewertung.]
+E-Mail: Der Quelltext kennt zwei Versandwege, die einander ausschließen: das E-Mail-Postfach bei IONOS über SMTP (nur mit `CENTRIC_MAIL_WEG=smtp`) und die Schnittstelle des US-Dienstes Resend (nur mit gesetztem Resend-Schlüssel und ohne SMTP-Weg); ohne beides läuft ein Trockenlauf ohne Versand. Nach den Betriebsunterlagen (03./04.12.2026) ist in der Produktion der SMTP-Weg über das IONOS-Postfach eingerichtet und funktionsfähig; weil dieser Weg bei gesetztem Resend-Schlüssel nicht startet, ist Resend dort nicht eingesetzt. Empfänger der Mails ist damit der E-Mail-Dienst von IONOS (nach Anhang 2 des IONOS-Vertrags 1&1 Mail & Media GmbH). [ZU_KLAEREN: ob das genutzte E-Mail-Produkt Leistungsgegenstand des IONOS-Vertrags zur Auftragsverarbeitung ist (Anhang 1).] Mails enthalten nur einen Hinweis mit Link; der Betriebsname steht in Betreff und Fußzeile und geht damit an den Mailanbieter. Das Kontaktpostfach wird ausschließlich bei IONOS geführt und nicht an andere Anbieter weitergeleitet (Betreiberangabe 09.12.2026).
+
+Push: Bei Einschalten durch die Person entsteht eine Anmeldung beim Push-Dienst des Browserherstellers (je nach Browser Google/FCM, Mozilla, Apple oder Microsoft; die im Quelltext vorgesehenen Hosts stehen in Anlage 2 des Auftragsverarbeitungsvertrags, bei Aktivierung); die Inhalte sind auf eine Verweismitteilung ohne Namen und Zeiten begrenzt. Nach den Betriebsunterlagen sind die Push-Schlüssel in der Produktion gesetzt; Anmeldungen von Geräten sind nicht belegt. [ZU_KLAEREN: Drittlandbewertung je Push-Dienst.]
 
 Künstliche Intelligenz: Der Quelltext enthält Vorbereitungen (Gateway, Attrappe, Live-Stumpf), aber keine freigegebene Live-Anbindung. Es werden derzeit keine personenbezogenen Daten an einen KI-Anbieter übermittelt. [ZU_KLAEREN: Betreiberbestätigung; vor Aktivierung Anbieter, Region, Vertrag, Drittlandgrundlage und diese Erklärung ergänzen.]
 
-Weitere Empfänger (Sicherung außer Haus, Überwachung und Alarm, Support): [ZU_KLAEREN: nach Betreiberliste]. Übermittlungen in Drittländer erfolgen nur mit tauglicher Grundlage nach Art. 44 ff. DSGVO.
+Weitere Empfänger: Nach Betreiberangabe vom 09.12.2026 setzen wir keine Reichweitenmessung, keinen Zahlungsdienst, keine Kundenverwaltungssoftware und keinen Newsletterdienst ein. [ZU_KLAEREN: Überwachungs- und Alarmdienst, falls eingerichtet; Steuerberatung.] Übermittlungen in Drittländer erfolgen nur mit tauglicher Grundlage nach Art. 44 ff. DSGVO.
+
+Entwicklungswerkzeug: Die Software wird mit dem KI-Werkzeug Claude Code der Anthropic entwickelt. Es ist ein Werkzeug der Entwicklung und kein Dienst, über den die Anwendung personenbezogene Daten verarbeitet; nach Betreiberangabe werden damit nur synthetische Daten bearbeitet. [ZU_KLAEREN: Wartungs- und Entwicklungszugriffe sind vor der Verarbeitung echter Beschäftigtendaten zu regeln.]
 
 ## 11. Speicherdauer
 
@@ -95,7 +104,7 @@ Orientierung (Quelltext-Voreinstellungen, keine geprüften Rechtsfristen): Plan-
 
 ## 12. Ihre Rechte
 
-Sie haben nach Maßgabe der Art. 15 bis 22 DSGVO Rechte auf Auskunft, Berichtigung, Löschung, Einschränkung, Datenübertragbarkeit und Widerspruch sowie, soweit eine Einwilligung vorliegt, auf deren Widerruf. Bei Datenverarbeitung im Auftrag eines Betriebs wenden Sie sich an diesen. Eigene Anliegen an uns: [ZU_KLAEREN: Kontaktstelle]. Sie können sich bei einer Datenschutzaufsichtsbehörde beschweren (Art. 77 DSGVO).
+Sie haben nach Maßgabe der Art. 15 bis 22 DSGVO Rechte auf Auskunft, Berichtigung, Löschung, Einschränkung, Datenübertragbarkeit und Widerspruch sowie, soweit eine Einwilligung vorliegt, auf deren Widerruf. Bei Datenverarbeitung im Auftrag eines Betriebs wenden Sie sich an diesen. Eigene Anliegen an uns: info@centric-dienstplanung.de oder an die Anschrift in Abschnitt 1. Sie können sich bei einer Datenschutzaufsichtsbehörde beschweren (Art. 77 DSGVO).
 
 ## 13. Änderungen
 

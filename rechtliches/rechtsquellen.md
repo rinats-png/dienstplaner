@@ -1,6 +1,6 @@
 # Rechtsquellen
 
-**Status: ENTWURF — nicht veröffentlichen.** Revision R2, Prüfdatum 2026-11-07. Keine Rechtsberatung, kein Kanzleigutachten. „Geprüft“ bedeutet ausschließlich: Die Fundstelle wurde am Prüfdatum in diesem Lauf über die genannte amtliche Seite abgerufen und die im Entwurf verwendete Aussage mit dem abgerufenen Text abgeglichen. Es bedeutet nicht, dass die Anwendung im Einzelfall richtig ist. „Aus Dossier übernommen, nicht gegengeprüft“ heißt: Die Quelle stammt aus dem externen Rechtsdossier; vor Verwendung ist sie amtlich zu prüfen und die Fassung zu notieren.
+**Status: ENTWURF — nicht veröffentlichen.** Revision R3, Prüfdatum 2026-11-07, Ergänzung 2026-12-09 (§§ 5a, 11 GmbHG). Keine Rechtsberatung, kein Kanzleigutachten. „Geprüft“ bedeutet ausschließlich: Die Fundstelle wurde am Prüfdatum in diesem Lauf über die genannte amtliche Seite abgerufen und die im Entwurf verwendete Aussage mit dem abgerufenen Text abgeglichen. Es bedeutet nicht, dass die Anwendung im Einzelfall richtig ist. „Aus Dossier übernommen, nicht gegengeprüft“ heißt: Die Quelle stammt aus dem externen Rechtsdossier; vor Verwendung ist sie amtlich zu prüfen und die Fassung zu notieren.
 
 ## A. In diesem Lauf gegengeprüft
 
@@ -13,6 +13,8 @@
 | BAG, Beschluss vom 13.09.2022, 1 ABR 22/21 | https://www.bundesarbeitsgericht.de/entscheidung/1-abr-22-21/ | Arbeitgeber muss nach § 3 Abs. 2 Nr. 1 ArbSchG Beginn und Ende der täglichen Arbeitszeit erfassen; Papier kann genügen; kein erzwingbares Initiativrecht des Betriebsrats zur Einführung, aber zum „Wie“ | AGB § 6, Arbeitszeitmatrix | geprüft 2026-11-07 |
 | § 21 BewachV (2019) | https://www.gesetze-im-internet.de/bewachv_2019/__21.html | Aufbewahrung von Aufzeichnungen und Belegen bis zum Schluss des dritten auf die Entstehung folgenden Kalenderjahres; für Verträge und bestimmte Beschäftigungsunterlagen drei Jahre nach Ende des Kalenderjahres, in dem Vertrag oder Beschäftigungsverhältnis endete; kein Begriff „Wachbuch“ im Normtext | Löschkonzept, Sicherheitsdienst | geprüft 2026-11-07 |
 | § 113c SGB XI | https://www.gesetze-im-internet.de/sgb_11/__113c.html | Personalbemessung vollstationäre Pflege mit Anhaltswerten in VZÄ je Pflegegrad und Qualifikationsgruppe; keine unmittelbare Schichtmindestbesetzung | Pflegematrix | geprüft 2026-11-07 (Kurzabruf, Wortlaut im Einzelfall nachlesen) |
+| § 11 Abs. 1 und 2 GmbHG | https://www.gesetze-im-internet.de/gmbhg/__11.html | Vor der Eintragung in das Handelsregister besteht die Gesellschaft als solche nicht; wer vor der Eintragung in ihrem Namen handelt, haftet persönlich und solidarisch | Impressum, AGB § 1, AVV, Datenschutz (Anbieter „in Gründung“); Einordnung des Gründungsstands offen | geprüft 2026-12-09 (Kurzabruf, KI-gestützt; Rechtsfolgen im Einzelfall rechtlich klären) |
+| § 5a Abs. 1 GmbHG | https://www.gesetze-im-internet.de/gmbhg/__5a.html | Gesellschaft mit Stammkapital unter dem Mindeststammkapital muss die Bezeichnung „Unternehmergesellschaft (haftungsbeschränkt)“ oder „UG (haftungsbeschränkt)“ führen | Impressum (Firmenzusatz) | geprüft 2026-12-09 (Kurzabruf) |
 
 ## B. Aus Dossier übernommen, nicht gegengeprüft
 

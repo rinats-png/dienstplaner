@@ -1,18 +1,20 @@
 # Allgemeine Geschäftsbedingungen
 
-**Status: ENTWURF — nicht veröffentlichen.** Revision R2, Stand 2026-11-07. Arbeitsentwurf: keine Rechtsberatung, kein Kanzleigutachten, keine Rechtsfreigabe. Vor Verwendung ist eine anwaltliche AGB-Prüfung (§§ 305 ff. BGB, Unternehmerverkehr) erforderlich. Mit „AGB-rechtlich zu prüfen“ gekennzeichnete Klauseln sind ausdrücklich nicht als wirksam anzusehen. Die Paragrafenzählung entspricht dem Altbestand, weil der Quelltext (`server/lib/paketstand.mjs`) auf § 4 Abs. 4 verweist.
+**Status: ENTWURF — nicht veröffentlichen.** Revision R3, Stand 2026-12-09 (R2: 2026-11-07). KI-gestützt vorbereiteter Arbeitsentwurf: keine Rechtsberatung, kein Kanzleigutachten, keine anwaltliche Prüfung, keine Rechtsfreigabe. Vor Verwendung ist eine anwaltliche AGB-Prüfung (§§ 305 ff. BGB, Unternehmerverkehr) erforderlich. Mit „AGB-rechtlich zu prüfen“ gekennzeichnete Klauseln sind ausdrücklich nicht als wirksam anzusehen. Die Paragrafenzählung entspricht dem Altbestand, weil der Quelltext (`server/lib/paketstand.mjs`) auf § 4 Abs. 4 verweist.
 
 ## § 1 Geltungsbereich und Vertragspartner
 
 (1) Diese Bedingungen gelten für die Überlassung der Software CENTRIC zur Nutzung über das Internet (Software as a Service) durch
 
-    [ZU_KLAEREN: vollständige Firma, Rechtsform, Anschrift des Anbieters]
+    CENTRIC UG (haftungsbeschränkt) in Gründung, Berliner Straße 49, 64839 Münster, vertreten durch Rinat Schmidt
+
+[ZU_KLAEREN: Die Gesellschaft ist nicht im Handelsregister eingetragen. Wer vor der Eintragung Vertragspartner wird und wie Verträge im Gründungsstadium zu schließen sind (Handelndenhaftung nach § 11 Abs. 2 GmbHG), ist rechtlich zu klären, bevor ein entgeltlicher Vertrag geschlossen wird.]
 
 — nachfolgend „Anbieter“ — an den Kunden.
 
 (2) Das Angebot richtet sich ausschließlich an Unternehmer im Sinne des § 14 BGB, juristische Personen des öffentlichen Rechts und öffentlich-rechtliche Sondervermögen. Verbraucher sind keine Kunden. [ZU_KLAEREN: Der Bestellprozess muss die Unternehmereigenschaft tatsächlich abfragen und dokumentieren; sonst gelten Verbraucherpflichten (u. a. Widerrufsbelehrung).]
 
-(3) Abweichende Bedingungen des Kunden werden nicht Vertragsbestandteil, auch wenn ihnen nicht ausdrücklich widersprochen wird. Individualvereinbarungen und das gebuchte Leistungsblatt gehen diesen Bedingungen vor.
+(3) Abweichende Bedingungen des Kunden werden nicht Vertragsbestandteil, auch wenn ihnen nicht ausdrücklich widersprochen wird. Individualvereinbarungen und das gebuchte Leistungsblatt gehen diesen Bedingungen vor. Der Einzelvertrag wird über ein Bestellformular geschlossen (Entwurf `einzelvertrag.md`); Service- und Supportbeschreibung siehe dort, Anlage S.
 
 ## § 2 Gegenstand des Vertrags
 
@@ -72,7 +74,9 @@
 
 (3) **Hinweis zur Zeiterfassung.** Ist die Anwendung nicht erreichbar, können Beschäftigte unter Umständen nicht online stempeln; die Anwendung puffert Stempelereignisse auf dem Gerät, ohne dass dies eine Gewähr für Vollständigkeit ist. Der Kunde hat ein Ersatzverfahren vorzuhalten. Die Pflicht zur Erfassung der Arbeitszeit trifft den Kunden als Arbeitgeber, nicht den Anbieter. Sie folgt nach dem Beschluss des Bundesarbeitsgerichts vom 13.09.2022 (1 ABR 22/21) aus § 3 Abs. 2 Nr. 1 des Arbeitsschutzgesetzes (Pflicht, für eine geeignete Organisation zu sorgen und die erforderlichen Mittel bereitzustellen); § 16 Abs. 2 des Arbeitszeitgesetzes regelt daneben nur die Aufzeichnung der über die werktägliche Arbeitszeit hinausgehenden Arbeitszeit und das Verzeichnis nach § 7 Abs. 7 mit einer Aufbewahrung von mindestens zwei Jahren.
 
-(4) Sicherung und Wiederherstellung sind nur im ausdrücklich zugesagten Umfang Vertragsinhalt. [ZU_KLAEREN: zugesagtes Wiederherstellungsziel (RPO/RTO), Sicherung außer Haus (Einrichtungsstand nicht belegt), Wiederherstellungsprobe.]
+(4) Sicherung und Wiederherstellung sind nur im ausdrücklich zugesagten Umfang Vertragsinhalt. Der Anbieter sichert den Bestand nach seinem Sicherungsverfahren (Anlage 1 des AVV); eine vollständige Wiederherstellbarkeit ist derzeit nicht nachgewiesen und wird nicht zugesagt. [ZU_KLAEREN: zugesagtes Wiederherstellungsziel (RPO/RTO), aktuelle externe Wiederherstellungsprobe.]
+
+(5) Die Service- und Supportbeschreibung (Anlage S zu `einzelvertrag.md`) beschreibt Störungsmeldung, Wartung und Sicherung ohne Verfügbarkeitszusage.
 
 ## § 7 Pflichten des Kunden
 
@@ -106,7 +110,7 @@
 
 (2) Der Kunde ist Verantwortlicher für die in der Anwendung verarbeiteten Beschäftigtendaten.
 
-(3) Ohne geschlossene Vereinbarung zur Auftragsverarbeitung dürfen keine echten Beschäftigtendaten eingegeben werden.
+(3) Ohne geschlossene Vereinbarung zur Auftragsverarbeitung dürfen keine echten Beschäftigtendaten eingegeben werden. Derzeit (Betreiberangabe 09.12.2026) ist keine solche Vereinbarung mit einem Kunden geschlossen; in der Anwendung liegen nur synthetische Demo- und Testdaten.
 
 ## § 10 Änderungen der Leistung und der Bedingungen
 
