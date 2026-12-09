@@ -13,6 +13,7 @@ import { Zeitwahl } from "../gestalt/ansichten.jsx";
 import { feiertag } from "../../server/lib/feiertage.mjs";
 import { Freigabeleiste, FreigabeKnopf } from "./freigabeleiste.jsx"; import { entwurfAktiv } from "../lib/entwurfsansicht.js";
 import { Wochenliste } from "./wochenliste.jsx";
+import { RegelsperreHinweis } from "./tagesdetail.jsx";   // ANW-T03-1
 import { Monatskennzahlen } from "../komponenten/monatskopf.jsx";
 import { Tagesfazit } from "./tagesfazit.jsx";
 import { Anheftungen } from "./anheftungen.jsx";
@@ -76,6 +77,7 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
           {darf(sitz, "pattern.edit") && <Btn onClick={akt.oeffneWizard}>Einrichtung</Btn>}
           {darf(sitz, "plan.edit.all") && <Btn onClick={akt.oeffneAssistent}>Planungsassistent</Btn>}
           <Zeitwahl onZurueck={() => shift(-1)} onHeute={() => setYm(d0.slice(0, 7))} onWeiter={() => shift(1)} />{!entwurfAktiv(m) && <FreigabeKnopf sitz={sitz} ym={ym} akt={akt} />}</div>}>{MON[mo - 1]} {y}</H1>
+      <RegelsperreHinweis m={m} oeffneTag={oeffneTag} />
       <Monatskennzahlen sitz={sitz} ym={ym} tage={tage} bes={bes} ta={ta} />
       <Freigabeleiste sitz={sitz} ym={ym} akt={akt} ohneKnopf />{entwurf}
       {standortId === ALLE_STANDORTE && (

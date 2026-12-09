@@ -5,6 +5,7 @@ import { C } from "../farben.js";
 import { Btn, Inp, Pill } from "../ui/bausteine.jsx";
 import { NUM } from "../ui/thema.js";
 import { hilfeVerweis } from "../kontakt.js";
+import { blattStapel, BLATT_ZU } from "../ui/leisten.jsx";
 import { lade } from "../lib/download.js"; import { standHinweis } from "../lib/entwurfsansicht.js";
 
 
@@ -186,8 +187,57 @@ function fremdVerworfen(melde) {
 export const OHNE_ABSAGE_TEXT = "Die Konfliktfrage gehört zur vorherigen Anmeldung und lässt sich hier nicht mehr entscheiden. "
   + "Sichere deine Änderungen bei Bedarf als Datei, verwirf sie dann und lade neu.";
 
+/* ANW-T03-1: Absagen des Servers zum Inhalt (eine Regel, ein fester Eintrag, die Rolle …). Ein zweiter Versuch ändert
+   daran nichts; wer weiterarbeitet, hält den Stand sonst für gespeichert. Diese Leiste rückt deshalb ins Bild und nimmt
+   den Fokus — je Absage einmal, nicht bei jedem weiteren Speicherversuch mit demselben Grund. Netz, Sitzung und
+   Serverfehler nicht: Dort tippt jemand womöglich weiter, und die Eingaben gehen beim nächsten Versuch mit. */
+export const ABSAGE_ARTEN = Object.freeze(["regel", "keinRecht", "eintragFest", "modulAus", "kalendertag", "schichtmodell",
+  "stempelStand", "ausnahmeZurueck"]);
+/* B1 (Review): Wer gerade in ein Feld tippt, behält den Fokus — die Leiste (role=alert) wird angesagt und rückt erst
+   ins Bild, wenn das Feld verlassen ist. */
+const tipptGerade = () => {
+  const a = typeof document !== "undefined" ? document.activeElement : null;
+  return !!a && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) && !a.closest("[role=alert]");
+};
+/** @param {HTMLElement} el */
+const zeigen = (el) => {
+  if (!el.isConnected) return;
+  if (tipptGerade()) {
+    document.addEventListener("focusout", () => setTimeout(() => zeigen(el), 0), { once: true });
+    return;
+  }
+  if (typeof el.scrollIntoView === "function") el.scrollIntoView({ block: "nearest" });
+  el.focus({ preventScroll: true });
+};
+/* B1 (Review): Jede Absage rückt einmal ins Bild — eine Leiste, die mit einem später geöffneten Blatt erscheint, nimmt
+   den Fokus nicht noch einmal (der Fokus gehört dann dem Blatt und kehrt beim Schließen zum Auslöser zurück). */
+let zuletztGezeigt = null;
+const absageSchluessel = (lage) => (lage && ABSAGE_ARTEN.includes(lage.art)
+  ? `${lage.art}|${lage.text || ""}|${lage.grund || ""}|${lage.bereich || ""}|${lage.ziel ? `${lage.ziel.personId}|${lage.ziel.datum}` : ""}` : null);
+
 export function NichtGespeichert({ lage, melde, aufGeloest, onKonflikt = null }) {
   const [laeuft, setLaeuft] = useState(false);
+  const kasten = useRef(/** @type {HTMLDivElement | null} */ (null));
+  const gezeigt = useRef(/** @type {string | null} */ (null));
+  const nachBlatt = useRef(false);
+  const schluessel = absageSchluessel(lage);
+  useEffect(() => {
+    const el = kasten.current;
+    if (!schluessel || !el || gezeigt.current === schluessel) return;
+    gezeigt.current = schluessel;
+    if (zuletztGezeigt === schluessel) return;
+    /* Steht ein Blatt offen, zeigt es die Leiste selbst (BlattHinweis); die Hauptansicht folgt, sobald das letzte Blatt
+       zu ist (sonst gäbe das Blatt den Fokus an seinen Auslöser zurück, und die Leiste läge wieder außerhalb des Bildes). */
+    if (!el.closest(".blatt") && blattStapel.length) { nachBlatt.current = true; return; }
+    zuletztGezeigt = schluessel;
+    zeigen(el);
+  }, [schluessel]);
+  useEffect(() => {
+    if (!schluessel) { nachBlatt.current = false; return undefined; }
+    const zu = () => { if (nachBlatt.current && !blattStapel.length && kasten.current) { nachBlatt.current = false; zeigen(kasten.current); } };
+    window.addEventListener(BLATT_ZU, zu);
+    return () => window.removeEventListener(BLATT_ZU, zu);
+  }, [schluessel]);
   /* Review #381 (1): Enter im Codefeld und der Knopf dürfen keinen zweiten Vorgang starten, solange einer läuft. */
   const laeuftJetzt = useRef(false);
   const [code, setCode] = useState("");
@@ -244,7 +294,7 @@ export function NichtGespeichert({ lage, melde, aufGeloest, onKonflikt = null })
 
   return (
     <div role="alert" style={{ padding: "16px 20px", borderRadius: "var(--v4-r-mittel)", marginBottom: 20,
-      background: C.dangerLight, border: `1px solid ${C.danger}44` }}>
+      background: C.dangerLight, border: `1px solid ${C.danger}44` }} ref={kasten} tabIndex={-1}>
       <div style={{ fontSize: 15, fontWeight: 650, marginBottom: 6 }}>{l.titel}</div>
       <p style={{ fontSize: 13.5, color: C.dim, lineHeight: 1.6, margin: "0 0 14px", maxWidth: "72ch" }}>
         {l.text}</p>

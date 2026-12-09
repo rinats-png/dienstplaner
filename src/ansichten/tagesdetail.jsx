@@ -1,10 +1,13 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
-import { useState, useMemo } from "react";
-import { besetzung, aktive, darfEinheit, personTag, notizenZu, abwesenheitAm, abwArt, sollAnzeige, BEDARF_OFFEN_TEXT } from "../lib/fachlogik.js";
+import { useState, useMemo, useSyncExternalStore } from "react";
+import { besetzung, aktive, darfEinheit, personTag, notizenZu, abwesenheitAm, abwArt, sollAnzeige, BEDARF_OFFEN_TEXT, befundeFuerEinteilung } from "../lib/fachlogik.js";
+import { stufeRang } from "../warnstufen.js";
+import { serverSetztDurch } from "../../server/lib/bestaetigungen.mjs";
+import { regelSperre, regelSperreBeobachten } from "../speicher.js";
 import { feiertag } from "../../server/lib/feiertage.mjs";
 import { einheitAm, nachtAnteil } from "../../server/lib/fachpruefung.mjs";
 import { Sheet } from "../ui/leisten.jsx";
-import { fLang, fDatum } from "../lib/datum.js";
+import { fLang, fDatum, fKurz } from "../lib/datum.js";
 import { C } from "../farben.js";
 import { Ablage, Ziehbar } from "../ui/ziehen.jsx";
 import { NUM } from "../ui/thema.js";
@@ -22,6 +25,12 @@ import { KLAERUNG_HINWEIS } from "../../server/lib/klaerung.mjs";
 export const ZIEHEN_TEXT = "Personen lassen sich zwischen den Spalten und auf die Reiter oben ziehen — oder wie bisher antippen.";
 export const NUR_ANSICHT_TEXT = "Nur zur Ansicht. Einteilungen ändert die Planung.";
 
+/* ANW-T03-1: Hinweise am Eintrag im Tagesfenster. */
+export const SPERRT_TEXT = "Sperrt";
+export const BESTAETIGEN_TEXT = "Nur mit Bestätigung";
+export const HINWEIS_TEXT = "Hinweis";
+export const NICHT_GESPEICHERT_TEXT = "Nicht gespeichert";
+
 export function Tagesdetail({ sitz, datum, onClose, akt }) {
   const m = sitz.mandant;
   const [tab, setTab] = useState(m.dienstarten[0].id);
@@ -33,6 +42,31 @@ export function Tagesdetail({ sitz, datum, onClose, akt }) {
   const frei = useMemo(() => aktive(m, datum).filter((p) => {
     if (!darfEinheit(sitz, einheitAm(p, datum))) return false;
     const t = personTag(m, p, datum); return !t.dienstId && !t.abwesenheit; }), [m, datum, sitz]);
+  /* ANW-T03-1: Dieselbe Prüfung wie der Server (einteilungsBefunde über hindernisBefunde, durchgesetzt: serverSetztDurch)
+     schon hier — wer gesperrt ist oder nur mit Bestätigung eingeteilt werden kann, steht so in der Liste. Einteilen geht
+     dann über den Warndialog: Sperrendes lässt sich dort nicht bestätigen, Bestätigtes geht mit der Änderung zum Server.
+     Befunde nur der Oberfläche (etwa Dienste in Folge, Verfügbarkeit) stehen als Hinweis da und halten nicht auf. */
+  const pruefung = useMemo(() => {
+    const befunde = new Map();
+    if (!darf(sitz, "plan.edit.unit")) return befunde;
+    for (const p of frei) {
+      const b = befundeFuerEinteilung(m, p.id, datum, aktiv).befunde.filter((x) => stufeRang(x.stufe) >= 2);
+      if (b.length) befunde.set(p.id, b);
+    }
+    return befunde;
+  }, [m, datum, aktiv, frei, sitz]);
+  const einteilen = (pid, dienstId) => {
+    if (dienstId === "-") return akt.setzeAbweichung(pid, datum, "-");
+    const befunde = befundeFuerEinteilung(m, pid, datum, dienstId).befunde;
+    if (!befunde.some((b) => stufeRang(b.stufe) >= 2 && serverSetztDurch(b.regel))) return akt.setzeAbweichung(pid, datum, dienstId);
+    return akt.mitWarnung(m, { titel: "Einteilung prüfen", knopf: "Einteilen", eintraege: [{ personId: pid, datum, dienstId }],
+      ausfuehren: (best) => akt.setzeAbweichung(pid, datum, dienstId, best) });
+  };
+  /* ANW-T03-1: Hat der Server eine Einteilung dieses Tages abgewiesen (Regelsperre), ist sie hier markiert — gespeichert
+     ist nichts, die Eingaben bleiben erhalten. „Zurücknehmen“ setzt die Zelle auf den Stand, den der Server gespeichert hat
+     (frisch gelesen; ist er nicht sicher bekannt, ändert sich nichts — plan.js zelleAufServerstand). */
+  const sperre = useSyncExternalStore(regelSperreBeobachten, regelSperre, regelSperre);
+  const sperrPid = sperre && sperre.ziel && sperre.ziel.datum === datum ? sperre.ziel.personId : null;
 
   return (
     <Sheet open onClose={onClose} titel={fLang(datum)} width={840}>
@@ -43,7 +77,7 @@ export function Tagesdetail({ sitz, datum, onClose, akt }) {
           return (
             <Ablage key={d.id} id={`dienst:${d.id}`}
               nimmt={(l) => l.art === "person" && l.dienstId !== d.id}
-              ablegen={(l) => akt.setzeAbweichung(l.personId, datum, d.id)}
+              ablegen={(l) => einteilen(l.personId, d.id)}
               style={{ borderRadius: "var(--v4-r-pille)" }}>
               <button onClick={() => setTab(d.id)} className="btn"
                 style={{ background: on ? `${d.farbe}1E` : C.bg, color: on ? d.farbe : C.dim,
@@ -69,6 +103,8 @@ export function Tagesdetail({ sitz, datum, onClose, akt }) {
             {e.anzahl}<span style={{ fontSize: 15, color: C.dimmer, fontWeight: 500 }}>/{sollAnzeige(e)}</span></div>
           <div style={{ fontSize: 12, color: C.dimmer }}>{e.bedarfOffen ? BEDARF_OFFEN_TEXT
             : e.diff < 0 ? `${Math.abs(e.diff)} fehlen` : `${e.diff} über Soll`}</div>
+          {sperrPid && e.personen.some((p) => String(p.id) === sperrPid) && (
+            <div style={{ fontSize: 12, color: C.danger, fontWeight: 600 }}>davon 1 nicht gespeichert</div>)}
         </div>
       </div>
 
@@ -94,7 +130,7 @@ export function Tagesdetail({ sitz, datum, onClose, akt }) {
         {[["Eingeteilt", e.personen, true], ["Verfügbar", frei, false]].map(([titel, liste, drin]) => (
           <Ablage key={titel} id={`spalte:${drin ? "drin" : "frei"}`}
             nimmt={(l) => l.art === "person" && (drin ? l.dienstId !== aktiv : !!l.dienstId)}
-            ablegen={(l) => akt.setzeAbweichung(l.personId, datum, drin ? aktiv : "-")}
+            ablegen={(l) => einteilen(l.personId, drin ? aktiv : "-")}
             style={{ borderRadius: "var(--v4-r-gross)", padding: 4 }}>
             <Lab style={{ marginBottom: 11 }}>{titel} · {liste.length}</Lab>
             <div style={{ maxHeight: 300, overflowY: "auto" }}>
@@ -102,6 +138,12 @@ export function Tagesdetail({ sitz, datum, onClose, akt }) {
                 {drin ? "Niemand eingeteilt." : "Keine freien Kräfte im Zuständigkeitsbereich."}</div>}
               {liste.map((p) => { const eid = einheitAm(p, datum);
                 const eh = m.einheiten.find((x) => x.id === eid); const t = personTag(m, p, datum);
+                const befunde = drin ? null : pruefung.get(p.id);
+                const durch = befunde ? befunde.filter((b) => serverSetztDurch(b.regel)) : [];
+                const sperrt = durch.some((b) => b.sperrt), bestaetigen = durch.length > 0;
+                const zuerst = befunde ? durch.find((b) => b.sperrt) || durch[0] || befunde[0] : null;
+                const ungespeichert = sperrPid === String(p.id);
+                const hinweisId = befunde || ungespeichert ? `tag-hinweis-${drin ? "e" : "v"}-${p.id}` : undefined;
                 return (<Ziehbar key={p.id} className="karte"
                   aktiv={darfEinheit(sitz, eid)}
                   nutzlast={{ art: "person", personId: p.id, dienstId: t.dienstId,
@@ -117,9 +159,17 @@ export function Tagesdetail({ sitz, datum, onClose, akt }) {
                       {/* RB-5: intern markiert, nur für Planung, Leitung und zuständige Schichtverantwortung (Server). */}
                       {drin && klaerungAm(sitz, p.id, datum, aktiv) && <span style={{ color: C.warn, fontWeight: 600 }}> · {KLAERUNG_HINWEIS}</span>}
                       {p.qualifikationen.length > 0 && ` · ${p.qualifikationen.map((q) => (m.qualifikationen.find((x) => x.id === q) || {}).kurz).filter(Boolean).join(" ")}`}</div>
+                    {ungespeichert && <div id={hinweisId} style={{ fontSize: 11.5, color: C.danger, fontWeight: 600, lineHeight: 1.4, marginTop: 2 }}>
+                      {NICHT_GESPEICHERT_TEXT}: {sperre.text}</div>}
+                    {!ungespeichert && befunde && <div id={hinweisId} style={{ fontSize: 11.5, color: sperrt ? C.danger : bestaetigen ? C.warn : C.dim, fontWeight: 600, lineHeight: 1.4, marginTop: 2 }}>
+                      {sperrt ? SPERRT_TEXT : bestaetigen ? BESTAETIGEN_TEXT : HINWEIS_TEXT}: {zuerst.text}
+                      {befunde.length > 1 ? ` (+${befunde.length - 1})` : ""}</div>}
                   </div>
-                  {darfEinheit(sitz, eid) && <Btn size="sm" kind={drin ? "danger" : "primary"}
-                    onClick={() => akt.setzeAbweichung(p.id, datum, drin ? "-" : aktiv)}>{drin ? "Raus" : `+ ${e.da.kurz}`}</Btn>}
+                  {darfEinheit(sitz, eid) && (ungespeichert
+                    ? <Btn size="sm" kind="danger" aria-describedby={hinweisId}
+                      onClick={() => akt.zelleAufServerstand(p.id, datum)}>Zurücknehmen</Btn>
+                    : <Btn size="sm" kind={drin ? "danger" : "primary"} {...(hinweisId ? { "aria-describedby": hinweisId } : {})}
+                      onClick={() => (drin ? akt.setzeAbweichung(p.id, datum, "-") : einteilen(p.id, aktiv))}>{drin ? "Raus" : `+ ${e.da.kurz}`}</Btn>)}
                 </Ziehbar>); })}
             </div>
           </Ablage>))}
@@ -135,4 +185,22 @@ export function Tagesdetail({ sitz, datum, onClose, akt }) {
         </div>
       </div>
     </Sheet>);
+}
+
+/* ANW-T03-1: Eine vom Server abgewiesene Einteilung (Regelsperre) steht auch im Monatsplan — die Zahlen im Raster
+   enthalten sie noch. Mit Weg zum betroffenen Tag (hier: Markierung und „Zurücknehmen“). */
+export function RegelsperreHinweis({ m, oeffneTag }) {
+  const sperre = useSyncExternalStore(regelSperreBeobachten, regelSperre, regelSperre);
+  if (!sperre) return null;
+  const ziel = sperre.ziel;
+  const person = ziel ? m.personen.find((p) => String(p.id) === ziel.personId) : null;
+  return (
+    <div style={{ display: "flex", gap: 10, alignItems: "baseline", flexWrap: "wrap", marginBottom: 14 }}>
+      <p style={{ margin: 0, fontSize: 13.5, lineHeight: 1.55, color: C.danger, maxWidth: "80ch" }}>
+        <strong>Nicht gespeichert{person ? ` — ${person.nachname}, ${person.vorname}` : ""}
+          {ziel ? ` am ${fKurz(ziel.datum)}` : ""}:</strong> {sperre.text} Die Zahlen im Plan enthalten diese
+        Einteilung noch. Ändere sie oder nimm sie zurück; deine übrigen Eingaben bleiben erhalten.</p>
+      {ziel && <button type="button" className="chip noprint" onClick={() => oeffneTag(ziel.datum)}>
+        Tag {fKurz(ziel.datum)} öffnen</button>}
+    </div>);
 }

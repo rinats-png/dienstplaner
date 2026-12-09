@@ -329,7 +329,7 @@ describe("P18-9b-2 Quelltext", () => {
   const q = (d) => readFileSync(path.join(WURZEL, d), "utf8");
   it("plan.js: beide Schreiber gehen über zelleSetzen, der bisherige Rumpf bleibt", () => {
     const s = q("src/app/aktionen/plan.js");
-    expect(s).toContain('setzeAbweichung: (pid, d, dienstId) => zelleSetzen(k, { pid, d, wert: dienstId }, () => mUpd((m) => {');
+    expect(s).toContain('setzeAbweichung: (pid, d, dienstId, best) => zelleSetzen(k, { pid, d, wert: dienstId, ...(best ? { best } : {}) }, () => mUpd((m) => {');   // ANW-T03-1: Bestätigungen des Warndialogs
     expect(s).toContain('loescheAbweichung: (pid, d) => zelleSetzen(k, { pid, d, zurueck: true }, () => mUpd((m) => { const ab = { ...m.abweichungen }; delete ab[`${pid}|${d}`]; return { ...m, abweichungen: ab }; }, null)),');
   });
   it("speicher.js: planEntwurfSenden ist ein POST an plan-entwurf, Status und Antwort unverändert", () => {

@@ -21,6 +21,8 @@
          ausdrücklich am Folgetag (9 h nach dem Spätdienst) → 403 Ruhezeit, nichts gespeichert.
      H5b B-H5 behoben: dieselbe Einteilung über „+ ZX“ im Tagesblatt löscht nur die Abweichung (Rückkehr zur
          Schichtfolge) — der Server prüft den Dienst aus der Schichtfolge wie einen gesetzten: 403 Ruhezeit, „-“ bleibt.
+         Seit ANW-T03-1 nennt das Tagesblatt die Sperre schon an der Person, „+ ZX“ öffnet den Warndialog (nicht
+         bestätigbar), nichts geht hinaus; die Serverprüfung belegt die Gegenprobe über die API (Abweichung löschen).
    Nur Projekt 1024x768 (schreibt Daten). zeit-ok: kein eigener Uhrbezug — Tage relativ zum festen Abnahmetag (abnahmeHeute),
    Laufkennung nur als eindeutiger Raumname. */
 import { test, expect, geheZu, schreibvorgaengeVerfolgen } from "./hilfen.mjs";
@@ -360,7 +362,7 @@ test.describe.serial("Lokale E2E-Abnahme Hauptfunktionen 1: Personal, Dienstart,
      9 h nach dem Spätdienst) entsteht im Tagesblatt über „+ ZX“. Die Oberfläche löscht dann die Abweichung „-“ (ZX ist
      ohnehin der Plan der Schichtfolge). Der Server prüft eine gelöschte Abweichung ab heute wie eine gesetzte
      Einteilung (server/lib/schutzdurchsetzung.mjs): 403 Ruhezeit unter 11 Stunden, gespeichert bleibt „-“. */
-  test("H5b (B-H5 behoben) Rückkehr zur Schichtfolge im Tagesblatt: Ruhezeitsperre greift (403)", async ({ page }) => {
+  test("H5b (B-H5 behoben) Rückkehr zur Schichtfolge im Tagesblatt: Ruhezeitsperre greift (Warndialog, Server 403)", async ({ page }) => {
     const ab = async () => (await mandant(C.lT)).abweichungen || {};
     const puts = [];
     page.on("response", async (r) => { if (r.request().method() === "PUT" && new URL(r.url()).pathname === "/api/bestand")
@@ -373,14 +375,23 @@ test.describe.serial("Lokale E2E-Abnahme Hauptfunktionen 1: Personal, Dienstart,
     const blatt = page.getByRole("dialog", { name: fLang(T2) });
     await expect(blatt).toBeVisible();
     await blatt.getByRole("button", { name: /^ZX \d+\/\d+$/ }).click();
-    await blatt.locator(".karte").filter({ hasText: `Lia Mitarbeiterin-${MK}` }).getByRole("button", { name: "+ ZX" }).click();
-    await expect.poll(() => puts.length, { timeout: 20000 }).toBeGreaterThan(0);
-    expect(puts[0][0], `abgewiesen (B-H5 behoben): ${puts[0][1]}`).toBe(403);
-    expect(puts[0][1]).toContain(`Einteilung am ${T2} nicht möglich: Ruhezeit unter 11 Stunden.`);
+    const karte = blatt.locator(".karte").filter({ hasText: `Lia Mitarbeiterin-${MK}` });
+    await expect(karte).toContainText("Sperrt: Ruhezeit");                  // ANW-T03-1: schon an der Person
+    await karte.getByRole("button", { name: "+ ZX" }).click();
+    const warn = page.getByRole("dialog", { name: "Einteilung prüfen" });
+    await expect(warn).toBeVisible();
+    await expect(warn.getByRole("button", { name: "Dennoch fortfahren" })).toBeDisabled();
+    await warn.getByRole("button", { name: "Ändern" }).click();
     await page.keyboard.press("Escape");
     await seiteZu(page, v);
-    /* Kein späterer Versuch ging durch; gespeichert bleibt der Folgetag frei. */
-    expect(puts.every(([st]) => st !== 200), `kein angenommener PUT: ${JSON.stringify(puts)}`).toBe(true);
+    expect(puts, "nichts gesendet").toEqual([]);
+    /* Gegenprobe Server (B-H5): Abweichung „-“ löschen = Rückkehr zur Schichtfolge (ZX) → 403 Ruhezeit, „-“ bleibt. */
+    const g = await api("/api/bestand", { token: C.p1T || (C.p1T = await anmeldenApi(C.p1)) });
+    const b = JSON.parse(JSON.stringify(g.bestand));
+    delete b.mandanten[0].abweichungen[`a1|${T2}`];
+    const w = await api("/api/bestand", { methode: "PUT", token: C.p1T, rumpf: { bestand: b, etag: g.etag } });
+    expect(w.status, String(w.text)).toBe(403);
+    expect(String(w.text)).toContain(`Einteilung am ${T2} nicht möglich: Ruhezeit unter 11 Stunden.`);
     expect((await ab())[`a1|${T2}`], "abgewiesen: Folgetag bleibt frei").toBe("-");
   });
 });

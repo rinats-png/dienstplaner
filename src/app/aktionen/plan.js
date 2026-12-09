@@ -50,7 +50,9 @@ export function aktionenPlan(k) {
   };
   return {
       /* --- Plan --- */
-      setzeAbweichung: (pid, d, dienstId) => zelleSetzen(k, { pid, d, wert: dienstId }, () => mUpd((m) => {
+      /* ANW-T03-1: `best` aus dem Warndialog (Tagesfenster) — die Bestätigungen gehen mit derselben Änderung zum Server
+         (bisheriger Weg und Sofortweg); der Entwurf prüft erst bei der Veröffentlichung. */
+      setzeAbweichung: (pid, d, dienstId, best) => zelleSetzen(k, { pid, d, wert: dienstId, ...(best ? { best } : {}) }, () => mUpd((m) => {
         const p = m.personen.find((x) => x.id === pid); if (!p) return m;
         const eid = einheitAm(p, d);
         if (!darfEinheit({ db: ref.current, mandant: m, person: sitz.person, rolle: "kunde" }, eid)) { melde("Keine Berechtigung für diesen Bereich."); return m; }
@@ -64,6 +66,7 @@ export function aktionenPlan(k) {
         const nachher = ab[key] !== undefined ? ab[key] : plan;
         let next = { ...m, abweichungen: ab };
         if (vorher !== nachher) {
+          if (best) next = bestaetigungVermerken(next, best, wer(), "plan");
           const vl = vorlauf(d);
           next = { ...next, aenderungen: [{ id: uid("c"), personId: pid, datum: d, von: vorher || "-",
             nach: nachher || "-", zeit: new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" }), regelstand: REGELSTAND.version, vorlauf: vl }, ...(next.aenderungen || [])].slice(0, 800) };
@@ -75,6 +78,39 @@ export function aktionenPlan(k) {
         }
         return next;
       }, null)),
+
+      /* ANW-T03-1 (B2, Review): Eine abgewiesene Einteilung zurücknehmen = die Zelle auf den Stand setzen, den der Server
+         gespeichert hat — frisch gelesen (liesZumVergleich: kein ETag, kein Übernehmen des Bestands), nie aus dem
+         Änderungsprotokoll geraten (das fehlt etwa nach rundeUebernehmen, und nach A gespeichert → B → C abgewiesen
+         nennt es B). Ist der Stand nicht sicher bekannt (Lesen gescheitert, Betrieb oder Feld fehlt), ändert sich nichts.
+         Mitgenommen: lokale Protokoll- und Mitteilungseinträge genau dieser Zelle, die der Server nicht kennt.
+         @returns {Promise<boolean>} zurückgenommen */
+      zelleAufServerstand: async (pid, d) => {
+        const mid = ((ref.current || {}).session || {}).mandantId;
+        let ms = null;
+        try {
+          const srv = await SP.liesZumVergleich();
+          ms = (Array.isArray(srv && srv.mandanten) ? srv.mandanten : []).find((x) => x && x.id === mid) || null;
+        } catch { ms = null; }
+        if (!ms || !ms.abweichungen || typeof ms.abweichungen !== "object") {
+          melde("Der gespeicherte Stand ließ sich nicht sicher lesen — nichts geändert. Bitte erneut versuchen oder die Seite neu laden.");
+          return false;
+        }
+        const key = `${pid}|${d}`;
+        const hat = Object.prototype.hasOwnProperty.call(ms.abweichungen, key);
+        const wert = ms.abweichungen[key];
+        const aendBekannt = new Set((ms.aenderungen || []).map((a) => a && a.id));
+        const nachrBekannt = new Set((ms.nachrichten || []).map((n) => n && n.id));
+        mUpd((m) => {
+          const ab = { ...m.abweichungen };
+          if (hat) ab[key] = wert; else delete ab[key];
+          return { ...m, abweichungen: ab,
+            aenderungen: (m.aenderungen || []).filter((a) => !(a && String(a.personId) === String(pid) && a.datum === d && !aendBekannt.has(a.id))),
+            nachrichten: (m.nachrichten || []).filter((n) => !(n && n.art === "planGeaendert" && String(n.personId) === String(pid)
+              && n.tag === d && !nachrBekannt.has(n.id))) };
+        }, "Einteilung auf den gespeicherten Stand zurückgenommen");
+        return true;
+      },
 
       /* --- Krankmeldung, Ersatz, Freigabe, Zeiten, Einschränkungen --- */
       oeffneKrankmeldung: (pid, von, bis) => setKrank({ pid: pid || "",

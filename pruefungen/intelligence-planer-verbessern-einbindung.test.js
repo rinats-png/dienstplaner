@@ -34,8 +34,9 @@ describe("Einbindung im Quelltext", () => {
   /* W3 Design-Abgleich 08 (Koordinator 2026-12-03): +10 Zeilen monatsplan.jsx — Personenzeilen unter den Gruppenzeilen
      (Import, Schalter „Personen zeigen“, Spalte „Std.“, Gruppe mit Personen). Paare: fixtures/monatsplan-w3-personen.json. */
   /* Anwenderabnahme ANW-T03-9 (09.12.2026): +2 Zeilen — Knopf „Plan als CSV“ (bestehender Export, org.edit) mit Kommentar. */
-  it("Pins: monatsplan.jsx 239 (vorher 237; davor 227, davor 225, vom Betreiber genehmigt), planer-vorschlag.jsx 419 unverändert", () => {
-    expect(zeilen("src/ansichten/monatsplan.jsx")).toBe(239);
+  /* ANW-T03-1 (Abnahme T03): +2 Zeilen — Import und Einhängung RegelsperreHinweis. */
+  it("Pins: monatsplan.jsx 241 (vorher 239; davor 237; davor 227, davor 225, vom Betreiber genehmigt), planer-vorschlag.jsx 419 unverändert", () => {
+    expect(zeilen("src/ansichten/monatsplan.jsx")).toBe(241);
     expect(zeilen("src/ansichten/planer-vorschlag.jsx")).toBe(419);
   });
   it("die Komponente liegt weiter unter src/komponenten/ und hat keine Inline-Stile und keine Farbwerte", () => {

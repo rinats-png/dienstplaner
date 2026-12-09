@@ -101,7 +101,7 @@ function gespeichertText(h) {
 /**
  * Eine Zelle der Planbearbeitung setzen: `{ pid, d, wert }` (Dienstart oder "-") oder `{ pid, d, zurueck: true }`
  * (zurück zur Schichtfolge). Im aktivierten Betrieb Entwurf oder Sofortweg, sonst `klassisch()`.
- * @param {any} k Kontext der Aktionen @param {{ pid: string, d: string, wert?: string, zurueck?: boolean }} args
+ * @param {any} k Kontext der Aktionen @param {{ pid: string, d: string, wert?: string, zurueck?: boolean, best?: any }} args
  * @param {() => any} klassisch @param {any} [an] Schalter — nur für Prüfungen
  */
 export function zelleSetzen(k, args, klassisch, an = ENTWURFSMODELL_AN) {
@@ -114,7 +114,8 @@ export function zelleSetzen(k, args, klassisch, an = ENTWURFSMODELL_AN) {
   if (!args.zurueck && typeof args.wert !== "string") return klassisch();
   /* M-9/L-17: Abweichung entfernen ausdrücklich, nie ein geratener Wert. */
   const folge = args.zurueck === true || wieFolge(m, p, args.d, args.wert);
-  const einzel = { pid: args.pid, d: args.d, wert: folge ? null : args.wert, nach: folge ? planDienst(m, p, args.d) || "-" : args.wert };
+  const einzel = { pid: args.pid, d: args.d, wert: folge ? null : args.wert, nach: folge ? planDienst(m, p, args.d) || "-" : args.wert,
+    ...(args.best ? { best: args.best } : {}) };   // ANW-T03-1: Bestätigungen des Warndialogs gehen mit dem Sofortweg
   const zellen = [fuerEntwurf({ person: args.pid, tag: args.d, wert: args.wert, folge })];
   const weg = entwurfswegFuer(m, zellen, new Date(), an);
   if (!weg) return sofortOderKlassisch(k, "einzel", einzel, klassisch, an);
