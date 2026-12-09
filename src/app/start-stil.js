@@ -206,6 +206,8 @@ html[data-v4-app] .m-blatt{overscroll-behavior:contain;}
 /* Dunkle Karte als Knopf (Nächster Dienst): ohne eigene Fläche, Aussehen wie die Karte. */
 .th-heldknopf{display:block; width:100%; padding:0; border:0; background:none; color:inherit; font-family:inherit; text-align:left; cursor:pointer;}
 .th-heldknopf > span{display:block;}
+/* Fokus auf der dunklen Karte: wie in der Seitenleiste; --v4-focus erreicht dort im hellen Thema nur 2,93:1 (WCAG 1.4.11). */
+html[data-v4-app] .th-heldknopf:focus-visible{outline-color:var(--v4-akzent-auf-dunkel);}
 .th-heldknopf .th-weiter{display:flex; align-items:center; gap:4px; margin-top:10px; font-size:13px; font-weight:600;}
 .th-aktion{width:100%; min-height:50px; border-radius:var(--v4-r-gross); font-size:15.5px;}
 .th-frage{font-size:14px; line-height:1.5;}
