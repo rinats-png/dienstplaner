@@ -100,9 +100,11 @@ test.describe("Intelligence: Plan verbessern — Übernahme und Rücknahme (Test
     await expect(knopf(page, "Übernahme bestätigen")).toBeDisabled();
     await expect(flaeche(page).getByText("Das wird nicht bewertet", { exact: true }).first()).toBeVisible();
     await axePruefen(page, testInfo, "verbessern-geprueft");
-    await flaeche(page).getByRole("checkbox", { name: "Ich habe gelesen, dass die genannten Punkte nicht bewertet wurden." }).check();
-    /* Tastatur: das Kontrollkästchen ist per Tab erreichbar und der Bestätigungsknopf danach bedienbar (kein Zeiger nötig). */
-    await knopf(page, "Übernahme bestätigen").focus();
+    const haken = flaeche(page).getByRole("checkbox", { name: "Ich habe gelesen, dass die genannten Punkte nicht bewertet wurden." });
+    await haken.check();
+    /* Tastatur: von dem Kontrollkästchen führt EIN Tab zu „Übernahme bestätigen“ (das nächste bedienbare Element, kein Zeiger nötig). */
+    await haken.focus();
+    await page.keyboard.press("Tab");
     await expect(knopf(page, "Übernahme bestätigen")).toBeFocused();
 
     /* Übernahme: genau eine Ersetzung am Server, keine Benachrichtigung. */

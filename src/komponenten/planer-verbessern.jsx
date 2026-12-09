@@ -218,7 +218,7 @@ export function PlanerVerbessernAnsicht({ ym, offen = false, onOffen = () => {},
               <ul aria-label={T.nichtBewertetTitel}>{geprueft.nichtBewertet.map((t) => <li key={t}>{t}</li>)}</ul>
               <label><input type="checkbox" checked={nbBestaetigt} disabled={beschaeftigt} onChange={(e) => onNbBestaetigt(e.target.checked)} /> {T.nichtBewertetBestaetigung}</label>
             </section>
-            <p>{liste.ziel === "entwurf" ? T.bestaetigenHinweisEntwurf : T.bestaetigenHinweis}</p>
+            <p>{(geprueft.ziel || liste.ziel) === "entwurf" ? T.bestaetigenHinweisEntwurf : T.bestaetigenHinweis}</p>
             <Btn kind="primary" disabled={!bestaetigenFrei} onClick={onBestaetigen}>{T.bestaetigen}</Btn>
           </>}
         </section>}
@@ -367,7 +367,7 @@ export function PlanerVerbessern({ m, ym, sitz, akt, startOffen = false, freigeg
     const r = await aktion().planerVerbessernPruefen(liste.id, sortiert);
     if (!gilt()) return;   // die Prüfung schreibt nichts und gehört zum anderen Monat
     if (r.ok) {
-      setGeprueft({ schluessel, anzahl: Number.isInteger(r.daten.anzahl) ? r.daten.anzahl : sortiert.length, nichtBewertet: verbessernNichtBewertetTexte(r.daten.nichtBewertet) });
+      setGeprueft({ schluessel, ziel: zielVon(r.daten.ziel), anzahl: Number.isInteger(r.daten.anzahl) ? r.daten.anzahl : sortiert.length, nichtBewertet: verbessernNichtBewertetTexte(r.daten.nichtBewertet) });
       setNbBestaetigt(false); setAnsageArt("geprueft"); return;
     }
     setGeprueft(null); setNbBestaetigt(false);

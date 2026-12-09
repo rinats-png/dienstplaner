@@ -665,6 +665,18 @@ describe("7. Ziel der Übernahme (Entwurfsmodell): der Server nennt es, die Ober
       expect(html, String(ziel)).not.toContain(VERBESSERN_TEXTE.ergebnisEntwurfText);
     }
   });
+  it("B1: das frische Ziel der Prüfantwort geht dem Ziel der Liste vor (Bestätigungshinweis); ohne Ziel in der Prüfantwort gilt das der Liste", async () => {
+    const gepr = (ziel) => ({ ...GEPRUEFT, daten: { ...GEPRUEFT.daten, ...(ziel === undefined ? {} : { ziel }) } });
+    for (const [listeZiel, prueffZiel, entwurf] of [["plan", "entwurf", true], ["entwurf", "plan", false], ["entwurf", undefined, true], ["plan", undefined, false], ["entwurf", "x", true]]) {
+      RT.slots = []; RT.wartend = []; RT.i = 0;
+      const a = aufbau({ planerVerbessernErzeugen: vi.fn(async () => erzeugt(listeZiel)), planerVerbessernPruefen: vi.fn(async () => gepr(prueffZiel)) });
+      const p = await bisPruefen(a);
+      expect(p.geprueft.ziel, `${listeZiel}/${prueffZiel}`).toBe(prueffZiel === "entwurf" || prueffZiel === "plan" ? prueffZiel : null);
+      const html = markup(p);
+      expect(html.includes(VERBESSERN_TEXTE.bestaetigenHinweisEntwurf), `${listeZiel}/${prueffZiel}`).toBe(entwurf);
+      expect(html.includes(VERBESSERN_TEXTE.bestaetigenHinweis), `${listeZiel}/${prueffZiel}`).toBe(!entwurf);
+    }
+  });
   it("Rücknahme: Einträge im Entwurf sind gekennzeichnet; die Prüfung einer Entwurfs-Rücknahme sagt, der veröffentlichte Plan bleibe unverändert; sonst der bisherige Hinweis", async () => {
     const a = aufbau({ planerVerbessernRueckgaengigListe: vi.fn(async () => ({ ok: true, daten: { eintraege: [EINTRAG(PU, { ziel: "entwurf" }), EINTRAG(PU2, { ziel: "plan" })] } })),
       planerVerbessernRueckgaengigPruefen: vi.fn(async (id) => ({ ok: true, daten: { ok: true, geprueft: true, anzahl: 2, ziel: id === PU ? "entwurf" : "plan", warnung: WARNUNG } })) });

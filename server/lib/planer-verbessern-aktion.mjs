@@ -282,7 +282,7 @@ function verbessernEintragen({ ym, besitz, basis, entwurf = null, nachtraege = n
   if (!liste.length) return { status: 200, ausgang: "erfolg", spur: "Verbessern: 0 Änderungen", daten: { ok: true, vorschlag: null, aenderungen: [], ...gemeinsam } };
   const id = `vv-${randomBytes(16).toString("hex")}`;
   const gueltigBisMs = jetztMs + VERBESSERN_FRIST.hoechstMs;
-  LISTEN.set(id, { id, besitz, ym, angelegt: jetztMs, gueltigBisMs, zustand: "offen", laeuft: false, basis, entwurf, nachtraege, aenderungen: Object.freeze(liste),
+  LISTEN.set(id, { id, besitz, ym, angelegt: jetztMs, gueltigBisMs, zustand: "offen", laeuft: false, basis, entwurf, nachtraege, ziel, aenderungen: Object.freeze(liste),
     nichtBewertet: Object.freeze(nichtBewertet) });
   return { status: 201, ausgang: "erfolg", spur: `Verbessern: ${liste.length} Änderungen vorgeschlagen`,
     daten: { ok: true, vorschlag: id, gueltigBis: new Date(gueltigBisMs).toISOString(),
@@ -354,7 +354,8 @@ export async function verbessernUebernahme({ store, sitzung, rumpf, jetzt }) {
       if ((v.nachtraege || null) !== rechen.nachtraege) { LISTEN.delete(v.id); return nein("seit-vorschlag-geaendert"); }
       const mr = rechen.m;
       const basis = vorschlagBasis(mr, v.ym);
-      if (!basis || basis !== v.basis || (ev && (v.entwurf || null) !== entwurfHashVon(ev.roh, v.ym))) { LISTEN.delete(v.id); return nein("seit-vorschlag-geaendert"); }
+      /* Das Ziel (Entwurf oder Plan) gehört zur Liste: hat es sich seit dem Begutachten geändert (Veröffentlichung, Schalter, Marke), gilt die Liste als veraltet. */
+      if (!basis || basis !== v.basis || (ev && (v.entwurf || null) !== entwurfHashVon(ev.roh, v.ym)) || zielName(ziel) !== v.ziel) { LISTEN.delete(v.id); return nein("seit-vorschlag-geaendert"); }
       /* NEU geprüft auf genau diesem Stand: die gewählte Teilmenge gemeinsam, Rang am Server (nie die Wirkung der gehaltenen Liste). */
       /** @type {any} */
       const nr = verbesserungNachrechnen(mr, v.ym, a.auswahl, { heute });
