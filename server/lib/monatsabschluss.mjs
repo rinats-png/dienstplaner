@@ -643,8 +643,9 @@ export function* abschliessenSchritte(m, r, wer, jetzt, id, heute, opt = {}) {
         revision: eintrag.revision, durch: eintrag.kontoVeraltet.map((x) => x.durch) }];
       delete eintrag.kontoVeraltet;
     }
-    /* W9-Lohn 7 Nachtrag: Korrektur eines Dezembers mit Kontodifferenz — das Konto läuft nicht über den Jahreswechsel
-       (Übertrag wird gepflegt), deshalb nur ein nicht sperrender Hinweis je Person, kein Vermerk am Januar. */
+    /* W9-Lohn 7 Nachtrag: Korrektur eines Dezembers mit Kontodifferenz — nicht sperrender Hinweis je Person. Bis 2026 lief
+       das Konto nicht über den Jahreswechsel (Übertrag gepflegt); ab dem Jahreswechsel 2026/2027 überträgt es die Änderung
+       selbst (E-KONTO-3 A), exportierte Folgemonate kennzeichnet folgemonateKennzeichnen. */
     const uebertrag = opt.folgemonate === true ? uebertragFolgejahr(mandantNeu, monat, alt) : [];
     if (uebertrag.length) ereignis.uebertragFolgejahr = { n: uebertrag.length, summe: rund2(uebertrag.reduce((a, x) => a + x.delta, 0)) };
     /* S7 (A-5): Veraltet ist ein Folgemonat auch, wenn sich nur das Konto des korrigierten Monats ändert, ohne dass eine
@@ -667,12 +668,20 @@ export function* abschliessenSchritte(m, r, wer, jetzt, id, heute, opt = {}) {
  * nicht am korrigierten Monat. Nichts wird umgerechnet: Der Vermerk sagt nur, dass der exportierte Kontostand nicht mehr
  * stimmt; die Korrekturrevision des Folgemonats rechnet neu.
  */
-function folgemonateKennzeichnen(m, monat, revision, ereignis) {
+export function folgemonateKennzeichnen(m, monat, revision, ereignis) {
   const alle = objekt(m[ABSCHLUSS_FELD]) ? m[ABSCHLUSS_FELD] : {};
   const fz = objekt(m[IST_EINGEFROREN]) ? m[IST_EINGEFROREN] : {};
   const neu = { ...alle };
+  /* E-KONTO-3 A: Ab 2027 läuft das Konto über den Jahreswechsel (Freeze mit `ja`) — dann hängen auch exportierte Monate
+     der Folgejahre am korrigierten Monat, bis ein Jahr mit Neustart die Kette unterbricht. */
+  const neustartAb = Object.keys(alle).filter((k) => MONAT.test(k) && k.slice(0, 4) > String(monat).slice(0, 4)
+    && objekt(fz[`*|${k}`]) && fz[`*|${k}`].ja === "neustart").map((k) => k.slice(0, 4)).sort()[0] || null;
   for (const [k, e] of Object.entries(alle)) {
-    if (!MONAT.test(k) || !(k > monat) || k.slice(0, 4) !== String(monat).slice(0, 4)) continue;
+    if (!MONAT.test(k) || !(k > monat)) continue;
+    if (k.slice(0, 4) !== String(monat).slice(0, 4)) {
+      const bf = fz[`*|${k}`];
+      if (!(objekt(bf) && bf.ja !== undefined) || (neustartAb && k.slice(0, 4) >= neustartAb)) continue;
+    }
     if (!objekt(e) || e.abgeschlossen !== true || !objekt(e.lohnexport)) continue;
     const b = fz[`*|${k}`];
     if (objekt(b) && objekt(b.la) && objekt(b.la.mehrarbeit) && b.la.mehrarbeit.form === "zuwachs") continue;

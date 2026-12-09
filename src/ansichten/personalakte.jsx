@@ -243,7 +243,7 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
              sie von der Funktion zu erwarten. */
           const kv = kontoVerlauf(m, p, ym, 12);
           const g = m.einstellungen.ausgleichGrenze || 40;
-          /* ANW-T01-1: Trend nur über Monate mit Konto im Jahr des letzten (jedes Jahr beginnt beim Übertrag). */
+          /* ANW-T01-1: Trend nur über Monate mit Konto im Jahr des letzten (ein Jahr kann mit Grenze oder Neustart beginnen, E-KONTO-3). */
           const kj = kontoVerlaufImJahr(kv);
           const letzter = kj.length ? kj[kj.length - 1].kto : 0;
           const erster = kj.length ? kj[0].kto : 0;

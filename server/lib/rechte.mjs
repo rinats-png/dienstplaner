@@ -19,6 +19,7 @@ import { GEO_MODUS_TEXT } from "./geo.mjs";
 import { erfassungZusammen, heuteBerlin } from "./zeiterfassung.mjs";
 import { abschlussAusGespeichert } from "./monatsabschluss.mjs";
 import { istKalendertag, monateMitAbschlussGeschichte, kontobeginnVerwerfen } from "./stundenkonto-beginn.mjs";
+import { UEBERTRAG_FELD, ERSTES_UEBERTRAG_JAHR, regelFehler, regelText, startsaldoVerbraucht, fruehereKontoMonate, kontoImJahr } from "./stundenkonto-uebertrag.mjs";
 import { RANG, pruefeRollenwechsel } from "./rollenvergabe.mjs";
 import { ABGELEITETE_PERSONENFELDER } from "./planungsregeln.mjs";
 import { vorlaeufigAufgaben } from "./plan-vorlaeufig.mjs";
@@ -1478,6 +1479,159 @@ export function kontobeginnProtokollZeilen(altB, neuB) {
   return zeilen;
 }
 
+/* Jahreswechsel des Stundenkontos (E-KONTO-3 A, stundenkonto-uebertrag.mjs): je Jahr eine Regel — voll (Vorgabe),
+   grenzen (+plus/−minus), neustart. Setzen und entfernen nur org.edit (Leitung, Kundenrolle); Wann und Wer setzt der
+   Server, mitgeschickte Werte zählen nicht. Nur Jahre ab 2027, frühestens das laufende, höchstens das nächste — und nur,
+   solange kein Monat des Jahres eine Abschlussgeschichte hat (sonst stünde sein Konto anders da als das danach). Ohne
+   Recht oder ohne Änderung: der gespeicherte Stand. Protokoll je Jahr: uebertragProtokollZeilen (daten.mjs). */
+const regelGleich = (a, b) => !!a && !!b && a.art === b.art && (a.plus ?? null) === (b.plus ?? null) && (a.minus ?? null) === (b.minus ?? null);
+export function uebertragZusammen(altM, neuM, sitzung, rolle, jetzt = new Date()) {
+  if (!neuM || typeof neuM !== "object" || !neuM.einstellungen || typeof neuM.einstellungen !== "object") return { mandant: neuM };
+  const altE = altM && altM.einstellungen && typeof altM.einstellungen === "object" ? altM.einstellungen : {};
+  const objektig = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+  const alt = objektig(altE[UEBERTRAG_FELD]) ? altE[UEBERTRAG_FELD] : null;
+  const e = { ...neuM.einstellungen };
+  if (alt) e[UEBERTRAG_FELD] = alt; else delete e[UEBERTRAG_FELD];
+  const gespeichert = () => ({ mandant: { ...neuM, einstellungen: e } });
+  if (!Object.prototype.hasOwnProperty.call(neuM.einstellungen, UEBERTRAG_FELD) || !darf(rolle, "org.edit")) return gespeichert();
+  const wunsch = neuM.einstellungen[UEBERTRAG_FELD];
+  if (wunsch !== null && !objektig(wunsch)) return { grund: "Die Regeln zum Jahreswechsel sind ungültig." };
+  const w = wunsch || {}, a = alt || {};
+  const jahre = [...new Set([...Object.keys(w), ...Object.keys(a)])].sort();
+  const geaendert = jahre.filter((j) => !(j in w && j in a ? regelGleich(w[j], a[j]) : !(j in w) && !(j in a)));
+  if (!geaendert.length) return gespeichert();
+  const heuteJ = Number(betriebstagHeute(jetzt).slice(0, 4));
+  const geschichte = monateMitAbschlussGeschichte(altM);
+  const aus = { ...a };
+  for (const j of geaendert) {
+    if (!/^\d{4}$/.test(j) || Number(j) < Math.max(ERSTES_UEBERTRAG_JAHR, heuteJ) || Number(j) > heuteJ + 1)
+      return { grund: `Eine Regel zum Jahreswechsel lässt sich nur für ${Math.max(ERSTES_UEBERTRAG_JAHR, heuteJ)}${Math.max(ERSTES_UEBERTRAG_JAHR, heuteJ) <= heuteJ + 1 ? ` bis ${heuteJ + 1}` : ""} festlegen (${j}).` };
+    const mon = geschichte.filter((x) => x.slice(0, 4) === j);
+    if (mon.length) return { grund: `Für ${j} gibt es schon abgeschlossene, wiedergeöffnete oder exportierte Monate (${mon[mon.length - 1]}) — ihr Konto bleibt, wie es ist; die Regel lässt sich nicht mehr ändern.` };
+    if (!(j in w)) { delete aus[j]; continue; }
+    const f = regelFehler(w[j]);
+    if (f) return { grund: f };
+    const r = w[j].art === "grenzen" ? { art: "grenzen", plus: w[j].plus ?? null, minus: w[j].minus ?? null } : { art: w[j].art };
+    aus[j] = { ...r, am: new Date(jetzt).toISOString(), von: sitzung && sitzung.person !== undefined ? sitzung.person : null };
+  }
+  if (Object.keys(aus).length) e[UEBERTRAG_FELD] = aus; else delete e[UEBERTRAG_FELD];
+  return gespeichert();
+}
+
+/* Startsaldo (stundenuebertrag) nach dem Jahreswechsel (E-KONTO-3, Review B1): Ab 2027 trägt das Konto den Saldo selbst ins
+   neue Jahr. Hatte die Person schon ein Konto in einem Vorjahr, steckt der Startsaldo im übertragenen Saldo — eine Änderung
+   (etwa das bisher übliche Nachpflegen im Januar) wirkte doppelt. Dann abgewiesen, für jede Rolle und jeden Schreibweg über
+   zusammenfuehren. Sonst (erstes Kontojahr der Person) erlaubt und protokolliert (startsaldoProtokollZeilen). */
+const ueZahl = (p) => (p && Number.isFinite(Number(p.stundenuebertrag)) ? Number(p.stundenuebertrag) : 0);
+
+/** Review R1: Fehlt `stundenuebertrag` im Vollschreiben, heißt das „unverändert“ — der gespeicherte Wert bleibt. */
+export function startsaldoBehalten(altM, neuM) {
+  if (!altM || !neuM || !Array.isArray(altM.personen) || !Array.isArray(neuM.personen)) return neuM;
+  const alt = new Map(altM.personen.filter((p) => p && typeof p === "object").map((p) => [String(p.id), p]));
+  let anders = false;
+  const personen = neuM.personen.map((p) => {
+    if (!p || typeof p !== "object" || hat(p, "stundenuebertrag")) return p;
+    const a = alt.get(String(p.id));
+    if (!a || !hat(a, "stundenuebertrag")) return p;
+    anders = true;
+    return { ...p, stundenuebertrag: a.stundenuebertrag };
+  });
+  return anders ? { ...neuM, personen } : neuM;
+}
+
+export const STARTSALDO_UNGUELTIG_CODE = "STARTSALDO_UNGUELTIG";
+/* Zahl, Zahl als Text, leer, null oder fehlend. @param {unknown} w */
+const startsaldoWertGueltig = (w) => w === undefined || w === null || (typeof w === "number" && Number.isFinite(w))
+  || (typeof w === "string" && Number.isFinite(Number(w)));
+/**
+ * Review R4: Wertform von `stundenuebertrag`, wie anonymWertFehler — neu gesetzt oder geändert nur gültig; ein schon
+ * ungültig gespeicherter, unverändert zurückgeschriebener Wert blockiert das Speichern nicht. Rein.
+ * @param {any} alt gespeicherter Bestand (null: alles ist neu) @param {any} neu zu schreibender Bestand
+ * @returns {string | null}
+ */
+export function startsaldoWertFehler(alt, neu) {
+  const liste = (/** @type {any} */ x) => (x && Array.isArray(x.mandanten) ? x.mandanten : []).filter((m) => m && typeof m === "object");
+  for (const m of liste(neu)) {
+    for (const p of Array.isArray(m.personen) ? m.personen : []) {
+      if (!p || typeof p !== "object" || startsaldoWertGueltig(p.stundenuebertrag)) continue;
+      const wert = JSON.stringify(p.stundenuebertrag);
+      const unveraendert = liste(alt).some((a) => a.id === m.id && Array.isArray(a.personen)
+        && a.personen.some((v) => v && String(v.id) === String(p.id) && JSON.stringify(v.stundenuebertrag) === wert));
+      if (!unveraendert) return "Der Stundenübertrag einer Person muss eine Zahl sein.";
+    }
+  }
+  return null;
+}
+
+/* Review R2: Ist diese Kennung nachweislich schon gelaufen? Abgeschlossene Monate mit Konto oder Plan-/Zeitdaten vor dem
+   ersten Übertragsjahr. Eintritt und Kontobeginn allein belegen nichts: Eine neue Person bringt ihren Startsaldo mit. */
+function kennungGelaufen(m, p, jahr) {
+  if (fruehereKontoMonate(m, p, jahr + 1).length) return true;
+  const praefix = `${p.id}|`, vor = `${ERSTES_UEBERTRAG_JAHR}-01-01`;
+  return [m.abweichungen, m.erfassung].some((x) => x && typeof x === "object"
+    && Object.keys(x).some((k) => k.startsWith(praefix) && k.slice(praefix.length) < vor));
+}
+export function startsaldoFehler(altM, neuM, jetzt = new Date()) {
+  if (!altM || !neuM || !Array.isArray(neuM.personen)) return null;
+  const alt = new Map((Array.isArray(altM.personen) ? altM.personen : []).filter((p) => p && typeof p === "object").map((p) => [String(p.id), p]));
+  const jahr = Number(betriebstagHeute(jetzt).slice(0, 4));
+  for (const p of neuM.personen) {
+    if (!p || typeof p !== "object") continue;
+    const a = alt.get(String(p.id));
+    if (!a) {
+      /* Review R2: eine neu hinzukommende Person, deren Kennung schon gelaufen ist (etwa gelöscht und wieder angelegt) —
+         dann nur ohne Startsaldo. */
+      if (ueZahl(p) !== 0 && jahr >= ERSTES_UEBERTRAG_JAHR && kennungGelaufen(altM, p, jahr))
+        return `Zur Kennung von ${[p.vorname, p.nachname].filter(Boolean).join(" ") || "dieser Person"} gibt es schon abgeschlossene Monate oder Daten aus früheren Jahren; sie lässt sich nur mit Stundenübertrag 0 anlegen.`;
+      continue;
+    }
+    if (ueZahl(a) === ueZahl(p)) continue;
+    if (startsaldoVerbraucht(altM, a, jahr))
+      return `Der Stundenübertrag von ${[a.vorname, a.nachname].filter(Boolean).join(" ") || "dieser Person"} ist schon in den Saldo des Vorjahres eingegangen; das Konto überträgt ihn selbst ins neue Jahr. Eine Änderung würde doppelt wirken und ist deshalb nicht möglich.`;
+  }
+  return null;
+}
+/** Protokollzeilen je geändertem Startsaldo (erstes Kontojahr): alt → neu; wer steht im Kopf. Review R3: Im Dezember 2026
+    sperrt noch nichts — eine Änderung bei laufendem Konto trägt deshalb eine Warnung. */
+export function startsaldoProtokollZeilen(altB, neuB, jetzt = new Date()) {
+  const dezember = betriebstagHeute(jetzt).slice(0, 7) === `${ERSTES_UEBERTRAG_JAHR - 1}-12`;
+  const betriebe = (b) => (b && Array.isArray(b.mandanten) ? b.mandanten : []).filter((x) => x && typeof x === "object");
+  const alt = new Map(betriebe(altB).map((m) => [m.id, m]));
+  const zeilen = [];
+  for (const m of betriebe(neuB)) {
+    const a = alt.get(m.id);
+    if (!a) continue;
+    const ap = new Map((Array.isArray(a.personen) ? a.personen : []).filter(Boolean).map((p) => [String(p.id), p]));
+    for (const p of Array.isArray(m.personen) ? m.personen : []) {
+      const q = p && ap.get(String(p.id));
+      if (q && ueZahl(q) !== ueZahl(p)) zeilen.push(`Stundenübertrag (Startsaldo) ${String(p.id).slice(0, 40)}: ${ueZahl(q)} → ${ueZahl(p)} h (Betrieb ${String(m.id).slice(0, 40)})`
+        + (dezember && kontoImJahr(a, q, ERSTES_UEBERTRAG_JAHR - 1)
+          ? ` — WARNUNG: Änderung im Dezember ${ERSTES_UEBERTRAG_JAHR - 1} bei laufendem Konto; ein erwarteter Saldo wirkte doppelt` : ""));
+    }
+  }
+  return zeilen;
+}
+
+/** Protokollzeilen je Betrieb und Jahr mit geänderter Regel zum Jahreswechsel: alte und neue Regel; wer steht im Kopf. */
+export function uebertragProtokollZeilen(altB, neuB) {
+  const betriebe = (b) => (b && Array.isArray(b.mandanten) ? b.mandanten : []).filter((x) => x && typeof x === "object");
+  const regeln = (m) => (m && m.einstellungen && m.einstellungen[UEBERTRAG_FELD] && typeof m.einstellungen[UEBERTRAG_FELD] === "object"
+    ? m.einstellungen[UEBERTRAG_FELD] : {});
+  const alt = new Map(betriebe(altB).map((m) => [m.id, m]));
+  const zeilen = [];
+  for (const m of betriebe(neuB)) {
+    const a = alt.get(m.id);
+    if (!a) continue;
+    const ra = regeln(a), rn = regeln(m);
+    for (const j of [...new Set([...Object.keys(ra), ...Object.keys(rn)])].sort()) {
+      if (j in ra && j in rn && regelGleich(ra[j], rn[j])) continue;
+      const t = (r) => (r ? regelText(r) : "keine eigene Regel (voller Übertrag)");
+      zeilen.push(`Stundenkonto-Jahreswechsel ${j}: ${t(ra[j])} → ${t(rn[j])} (Betrieb ${String(m.id).slice(0, 40)})`);
+    }
+  }
+  return zeilen;
+}
+
 /* Ortsangaben von Dienstarten und Einsatzorte (WP-20, Review M1). Wer Dienstarten pflegt (org.edit oder
    pattern.edit, also auch die Planung), bestimmt mittelbar den Referenzort der Standortprüfung — auch bei
    bestätigtem Pflichtmodus. Das Recht bleibt; nachvollziehbar wird es durch Wann/Wer, die der Server setzt:
@@ -2038,6 +2192,9 @@ export function zusammenfuehren(gespeichert, uebermitteltRoh, sitzung, optionen 
   /* Wertform von `anonym` an der einen Stelle für alle Rollen und Speicherwege (voll, Teile, Löschlauf). */
   const wertform = ergebnis && !ergebnis.verweigert ? anonymWertFehler(gespeichert, ergebnis) : null;
   if (wertform) ergebnis = { verweigert: wertform, code: ANONYM_UNGUELTIG_CODE, status: 422 };
+  /* Ebenso die Wertform des Stundenübertrags (E-KONTO-3, Review R4). */
+  const startform = ergebnis && !ergebnis.verweigert ? startsaldoWertFehler(gespeichert, ergebnis) : null;
+  if (startform) ergebnis = { verweigert: startform, code: STARTSALDO_UNGUELTIG_CODE, status: 422 };
   if (offenePruefung && ergebnis && typeof ergebnis === "object" && !ergebnis.verweigert) OFFENE_PRUEFUNG.set(ergebnis, offenePruefung);
   offenePruefung = null;
   return ergebnis;
@@ -2255,6 +2412,14 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       const kb = kontobeginnZusammen(ort.betrieb, geschickt, sitzung, rolle);
       if (kb.grund) return { verweigert: kb.grund };
       geschickt = kb.mandant;
+      /* Jahreswechsel des Stundenkontos (E-KONTO-3 A): nur org.edit, nur Jahre ohne Abschluss, Wann/Wer vom Server. */
+      const ue = uebertragZusammen(ort.betrieb, geschickt, sitzung, rolle);
+      if (ue.grund) return { verweigert: ue.grund };
+      geschickt = ue.mandant;
+      /* Startsaldo nach dem Jahreswechsel (Review B1): keine Änderung, die doppelt wirken würde. */
+      geschickt = startsaldoBehalten(ort.betrieb, geschickt);
+      const startFehler = startsaldoFehler(ort.betrieb, geschickt);
+      if (startFehler) return { verweigert: startFehler };
       /* E-14: Modus der Resturlaub-Hinweise — nur org.edit, Wann/Wer vom Server. */
       geschickt = resturlaubEinstellungZusammen(ort.betrieb, geschickt, sitzung, darf(rolle, "org.edit"));
       /* Ortsangaben der Dienstarten und Einsatzorte: Wann/Wer vom Server (WP-20, M1). */

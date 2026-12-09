@@ -10,7 +10,7 @@ import { kontoStandText, kontoVerlaufImJahr } from "../lib/kontostand.js";
  * der Verlauf trägt die Aussage, alles andere tritt zurück.
  */
 export function Kontoblatt({ m, p, verlauf: roh }) {
-  /* ANW-T01-1: Monate vor dem Kontobeginn haben kein Konto, und jedes Jahr beginnt beim Übertrag — Linie und Trend
+  /* ANW-T01-1: Monate vor dem Kontobeginn haben kein Konto, und ein Jahr kann mit Grenze oder Neustart beginnen — Linie und Trend
      nur über die Monate mit Konto im Jahr des letzten; der Trend nennt, seit wann. Die Zeile darunter sagt, ab wann
      und bis wann gerechnet wird. */
   const verlauf = kontoVerlaufImJahr(roh);

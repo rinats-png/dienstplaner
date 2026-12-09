@@ -63,6 +63,16 @@ export function aktionenStammdaten(k) {
       setzeKontobeginn: (tag) => mUpd((m) => ({ ...m,
         einstellungen: { ...(m.einstellungen || {}), kontobeginn: tag } }),
         `Stundenkonten beginnen am ${String(tag).split("-").reverse().join(".")}`),
+      /* Jahreswechsel der Stundenkonten (E-KONTO-3 A): Regel je Jahr oder null (eigene Regel entfernen). Nur org.edit, nur
+         Jahre ohne Abschluss; wann und von wem, setzt der Server (rechte.mjs uebertragZusammen). */
+      setzeKontoUebertrag: (jahr, regel) => mUpd((m) => {
+        const e = { ...(m.einstellungen || {}) };
+        const r = { ...(e.stundenkontoUebertrag && typeof e.stundenkontoUebertrag === "object" ? e.stundenkontoUebertrag : {}) };
+        if (regel) r[String(jahr)] = regel; else delete r[String(jahr)];
+        e.stundenkontoUebertrag = r;
+        return { ...m, einstellungen: e };
+      }, `Jahreswechsel ${jahr}: ${!regel ? "keine eigene Regel (voller Übertrag)" : regel.art === "voll" ? "voller Übertrag"
+        : regel.art === "neustart" ? "Neustart bei 0" : "Übertrag begrenzt"}`),
       /* Prüfmodus der Standortprüfung (WP-20): nur die Leitung; „pflicht" mit Bestätigung in derselben
          Anfrage (Mitbestimmung), Wann/Wer setzt der Server. */
       setzeGeoModus: (modus) => mUpd((m) => {
