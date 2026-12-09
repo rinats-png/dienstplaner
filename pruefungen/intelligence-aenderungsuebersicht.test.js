@@ -141,16 +141,19 @@ describe("serverseitiger Kern", () => {
       expect(await fehlerCode(lauf({ anfrage }).ruf())).toBe("KI_EINGABE");
     }
   });
-  it("kein Anbieteraufruf: die Funktion hat keinen Weg zu Gateway oder Anbieter (Quelltext); die Zusammenfassung ist nicht verfügbar", async () => {
+  it("kein Anbieteraufruf ohne übergebenes Gateway: kein Weg zu Gateway-Modul oder Anbieter (Quelltext); die Zusammenfassung ist nicht verfügbar", async () => {
     const r = await lauf().ruf();
     expect(r.zusammenfassung).toEqual({ verfuegbar: false, text: F15_ZUSAMMENFASSUNG_TEXT });
     expect(r.quelle).toBe("berechnet");
     const quelle = readFileSync(path.join(WURZEL, "server/lib/intelligence/funktionen/aenderungsuebersicht.mjs"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
-    expect(quelle).not.toMatch(/anbieter-live|fetch\(|process\.env|from "node:(http|https|net)"|gateway\.mjs|ausfuehren/);
+    expect(quelle).not.toMatch(/anbieter-live|fetch\(|process\.env|from "node:(http|https|net)"|gateway\.mjs/);
+    /* Seit WP-I24 (Rest): ein ÜBERGEBENES Gateway darf genau einmal gerufen werden, nur mit der Funktion F15. */
+    expect([...quelle.matchAll(/ausfuehren/g)].length).toBe(2);   // Prüfung `typeof … !== "function"` und der Aufruf
+    expect(quelle).toMatch(/gateway\.ausfuehren\([^)]*\{ funktion: "F15"/);
   });
   it("Modulgrenze der Funktionsebene (intelligence/funktionen): nur diese Importe, nie src/, nie Anbieter, kein Schreibweg", () => {
     const erlaubt = ["../../rechte.mjs", "../../engine/aenderungen.mjs", "../../planfreigabe.mjs", "../positivliste.mjs", "../alias.mjs",
-      "../gateway/schalter.mjs", "../gateway/codes.mjs", "../fehler.mjs"];
+      "../gateway/schalter.mjs", "../gateway/codes.mjs", "../fehler.mjs", "./aenderungs-kontext.mjs"];
     const q = readFileSync(path.join(WURZEL, "server/lib/intelligence/funktionen/aenderungsuebersicht.mjs"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
     const ziele = [...q.matchAll(/from\s+["']([^"']+)["']/g)].map((m) => m[1]);
     expect(ziele.length).toBeGreaterThan(0);
