@@ -158,8 +158,10 @@ function JahreswechselKarte({ sitz, akt }) {
     const ja = kontoJahresAnfang(m, p, jahr);
     if (!ja) return { p, nichtRechenbar: true };
     if (ja.art !== "uebertrag") return { p, start: ja.anfang };
+    if (ja.vorjahr === null) return { p, nichtRechenbar: true };
     return { p, vorjahr: ja.vorjahr, jetzt: regelAnwenden(ja.vorjahr, heute), danach: regelAnwenden(ja.vorjahr, neu) };
   });
+  const nichtRechenbar = zeilen.filter((z) => z.nichtRechenbar).length;
   const betroffen = zeilen.filter((z) => z.danach && z.danach.nichtUebertragen !== 0);
   const dezOffen = !(m.monatsabschluss && m.monatsabschluss[`${jahr - 1}-12`] && m.monatsabschluss[`${jahr - 1}-12`].abgeschlossen === true);
   const kb = m.einstellungen && typeof m.einstellungen.kontobeginn === "string" ? m.einstellungen.kontobeginn : null;
@@ -183,6 +185,11 @@ function JahreswechselKarte({ sitz, akt }) {
         die Regel nur, solange im Jahr noch kein Monat abgeschlossen ist. Jede Änderung steht im Protokoll.
         {!kb && <div style={{ marginTop: 10, color: C.warn }}>Kein Kontobeginn festgelegt: Der Saldo {jahr - 1} zählt ab dem 1. Januar
           {" "}{jahr - 1}, auch Wochen vor der Einführung — und geht so ins neue Jahr. Bitte den Beginn oben prüfen.</div>}
+        {dezOffen && <div style={{ marginTop: 10 }}>Der Dezember {jahr - 1} ist nicht abgeschlossen. Ohne abgeschlossenen Dezember
+          rechnet das Konto die Vorjahre aus den Plandaten; sind diese nach Ablauf der Aufbewahrungsfrist gelöscht, ist es „nicht
+          verfügbar“. Deshalb jeden Dezember abschließen. Ein Neustart ist auch ohne rechenbaren Vorjahressaldo möglich.</div>}
+        {nichtRechenbar > 0 && <div style={{ marginTop: 10, color: C.warn }}>Für {nichtRechenbar === 1 ? "1 Person" : `${nichtRechenbar} Personen`} ist
+          der Saldo zum 31.12.{jahr - 1} nicht rechenbar — ihr Konto {jahr} ist ohne Neustart „nicht verfügbar“.</div>}
         {eigen && eigen.am && (
           <div style={{ marginTop: 10, ...NUM }}>Regel für {jahr} zuletzt geändert am {fDatum(berlinTag(eigen.am))}
             {durch && (durch.vorname || durch.nachname) ? ` von ${`${durch.vorname || ""} ${durch.nachname || ""}`.trim()}` : ""}.</div>)}

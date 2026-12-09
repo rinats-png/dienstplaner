@@ -63,7 +63,7 @@ export function MonatsKorrektur({ sitz, ym, akt }) {
         {KONTO_VERALTET_TEXT}: {veraltet.map((x) => `${monatText(x.durch)} korrigiert (Revision ${x.revision})`).join(", ")} — die Korrektur dieses Monats rechnet das Konto neu.</div>}
       {uebertrag && <div data-vermerk="uebertrag-folgejahr" style={{ fontSize: 12.5, color: C.warn, marginTop: 4, ...NUM }}>
         {UEBERTRAG_FOLGEJAHR_TEXT}: {uebertrag.n === 1 ? "1 Person" : `${uebertrag.n} Personen`} (Δ {uebertrag.summe > 0 ? "+" : ""}{String(uebertrag.summe).replace(".", ",")} h){Number(String(ym).slice(0, 4)) >= 2026
-          ? " — das Konto überträgt die Änderung selbst ins Folgejahr; nichts nachtragen."
+          ? " — das Konto überträgt die Änderung selbst ins Folgejahr, soweit die Regel des Betriebs (Grenze, Neustart) es zulässt; nichts nachtragen."
           : " — Übertrag im Januar pflegen."}</div>}
       {laeuft && kor.freigabe && <div style={{ fontSize: 12.5, color: C.dim, marginTop: 4 }}>
         Freigegeben von {kor.freigabe.wer && kor.freigabe.wer.name ? kor.freigabe.wer.name : "einer zweiten Person"} ({kor.freigabe.n} Lohnzeilen) — gilt nur für den jetzigen Stand.</div>}

@@ -29,7 +29,7 @@ import { groesseVermerken, bestandGroesseFuer, bestandGroesse, UEBER_GRENZE_TEXT
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { bestandFuerRolle, bestandFuerAntwort, zusammenfuehren, schreibumfang, absageText, rolleVergebbar, sitzungsRolleBekannt,
   wirksameRolle, SCHREIBEN_NEIN, SCHREIBEN_VOLL, eigenerMandant, darf, fachpruefungOffen, sammelAnzahlSetzen, einwilligungsAenderungen, freigabeRuecknahmen, abschlussRecht, freigabeBerechtigte,
-  entwurfsmodellVerwerfen, darfPlanFreigeben, jugendschutzProtokollZeilen, jugendschutzVerwerfen, kontobeginnProtokollZeilen, uebertragProtokollZeilen, vertretungArtProtokollZeilen, vertretungArtVerwerfen, anonymWertFehler, ANONYM_UNGUELTIG_CODE } from "../lib/rechte.mjs";
+  entwurfsmodellVerwerfen, darfPlanFreigeben, jugendschutzProtokollZeilen, jugendschutzVerwerfen, kontobeginnProtokollZeilen, uebertragProtokollZeilen, startsaldoProtokollZeilen, vertretungArtProtokollZeilen, vertretungArtVerwerfen, anonymWertFehler, ANONYM_UNGUELTIG_CODE } from "../lib/rechte.mjs";
 import { schutzKonfliktMitteilungen, schutzEntferntAnzahl } from "../lib/bestaetigungen.mjs";
 import { fachpruefungUebermittlungAsync, sperreAntwort, strukturAenderung, strukturBremse, letzteLaufzeit,
   wiederherstellungsPruefung, wiederherstellungsBerichtZeile, WIEDERHERSTELLEN_GRENZEN } from "../lib/schutzdurchsetzung.mjs";
@@ -2959,6 +2959,8 @@ async function behandeln(req, context, ctx) {
         for (const z of kontobeginnProtokollZeilen(jetzt ? jetzt.bestand : null, zuSchreiben)) await protokoll("schreiben", ks, "kontobeginn", z, wer);
         /* E-KONTO-3 A: Regel zum Jahreswechsel alt → neu je Jahr; erst nach dem erfolgreichen Schreiben. */
         for (const z of uebertragProtokollZeilen(jetzt ? jetzt.bestand : null, zuSchreiben)) await protokoll("schreiben", ks, "konto-jahreswechsel", z, wer);
+        /* E-KONTO-3 Review B1: Startsaldo alt → neu (nur im ersten Kontojahr möglich). */
+        for (const z of startsaldoProtokollZeilen(jetzt ? jetzt.bestand : null, zuSchreiben)) await protokoll("schreiben", ks, "startsaldo", z, wer);
         /* W250: je geänderter Person alter und neuer Austritt; der handelnde Zugang steht im Kopf. */
         for (const z of austrittProtokollZeilen(jetzt ? jetzt.bestand : null, zuSchreiben))
           await protokoll("schreiben", ks, "austritt", z.zusatz, { ...wer, mandantId: z.mandantId });

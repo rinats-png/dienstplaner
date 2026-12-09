@@ -92,3 +92,23 @@ Bisher stand 2027 wieder +10 im Konto.
   (Schalter `CENTRIC_LOHN_FOLGEMONATE`). Der Hinweis lautet dann nicht mehr „Übertrag im Januar pflegen“.
 - Bestandsbetriebe ohne Kontobeginn tragen ihren Saldo 2026 einschließlich der Zeit vor der Einführung ins Jahr 2027. Vor dem
   Jahreswechsel sollte die Leitung den Kontobeginn prüfen (Vorschau).
+
+## Nachtrag nach dem Review (09.12.2026)
+- **B1 Startsaldo nicht mehr nachpflegen:** Ab 2027 trägt das Konto den Saldo selbst ins neue Jahr. Der Server weist jede Änderung
+  von `stundenuebertrag` ab, sobald die Person in einem Vorjahr ein Konto hatte oder abgeschlossene Monate mit Konto vor dem
+  laufenden Jahr hat. Das gilt für jede Rolle auf dem Speicherweg. Das bisher übliche Nachpflegen im Januar hätte sonst doppelt
+  gewirkt. Im ersten Kontojahr bleibt eine Korrektur möglich und wird protokolliert („startsaldo“, alt → neu).
+- **B2 Neustart ohne Vorjahressaldo:** Ein Neustart gilt auch dann, wenn der Vorjahressaldo nicht rechenbar ist. Der Anfang ist dann 0,
+  das nicht Übertragene „unbekannt“. Die Karte „Jahreswechsel“ weist darauf hin, dass ein nie abgeschlossener Dezember nach Ablauf
+  der Aufbewahrungsfrist zu „nicht verfügbar“ führt. Am Löschlauf ändert sich nichts. Folgepaket: den Jahressaldo vor dem Räumen
+  festhalten.
+- **B3 Leistung (nur dokumentiert):** Ohne abgeschlossene Dezember rechnet die Kette jedes offene Vorjahr live, und zwar neu bei jeder
+  Änderung des Betriebsobjekts. Gemessen bei 400 Personen, Juni: 2027 etwa 0,3 s statt 0,12 s, 2029 etwa 0,7 s. Mit
+  abgeschlossenen Dezembern bricht die Kette ab. Beobachten. Abhilfe wäre derselbe Jahresanker wie bei B2.
+- **B4 Wiedereintritt:** Hat die Person abgeschlossene Monate mit Konto vor dem Jahr, wird ein schon angerechneter Startsaldo nicht
+  erneut angerechnet. Das ist sichtbar: „Startsaldo … schon früher angerechnet (Wiedereintritt)“.
+- **B5 Auslieferungsfenster:** Die Auslieferung muss vor dem ersten Abschluss eines Monats 2027 erfolgen. Ein Monat ab 2027, der noch
+  ohne Jahresbezug abgeschlossen wurde, erscheint in der Lohnausgabe als „ACHTUNG: Abschluss ohne Jahresbezug … wiederöffnen und neu
+  abschließen“.
+- **B6 Lohnausgabe Januar:** Ist der Dezember des Vorjahres beim Abschluss des Januars offen, meldet die Lohnausgabe
+  „Konto vorläufig — Vormonat offen (Dezember …)“. Das ist gewollt: Den Dezember vor dem Januar abschließen.

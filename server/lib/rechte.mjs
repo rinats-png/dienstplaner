@@ -19,7 +19,7 @@ import { GEO_MODUS_TEXT } from "./geo.mjs";
 import { erfassungZusammen, heuteBerlin } from "./zeiterfassung.mjs";
 import { abschlussAusGespeichert } from "./monatsabschluss.mjs";
 import { istKalendertag, monateMitAbschlussGeschichte, kontobeginnVerwerfen } from "./stundenkonto-beginn.mjs";
-import { UEBERTRAG_FELD, ERSTES_UEBERTRAG_JAHR, regelFehler, regelText } from "./stundenkonto-uebertrag.mjs";
+import { UEBERTRAG_FELD, ERSTES_UEBERTRAG_JAHR, regelFehler, regelText, startsaldoVerbraucht } from "./stundenkonto-uebertrag.mjs";
 import { RANG, pruefeRollenwechsel } from "./rollenvergabe.mjs";
 import { ABGELEITETE_PERSONENFELDER } from "./planungsregeln.mjs";
 import { vorlaeufigAufgaben } from "./plan-vorlaeufig.mjs";
@@ -1518,6 +1518,41 @@ export function uebertragZusammen(altM, neuM, sitzung, rolle, jetzt = new Date()
   return gespeichert();
 }
 
+/* Startsaldo (stundenuebertrag) nach dem Jahreswechsel (E-KONTO-3, Review B1): Ab 2027 trägt das Konto den Saldo selbst ins
+   neue Jahr. Hatte die Person schon ein Konto in einem Vorjahr, steckt der Startsaldo im übertragenen Saldo — eine Änderung
+   (etwa das bisher übliche Nachpflegen im Januar) wirkte doppelt. Dann abgewiesen, für jede Rolle und jeden Schreibweg über
+   zusammenfuehren. Sonst (erstes Kontojahr der Person) erlaubt und protokolliert (startsaldoProtokollZeilen). */
+const ueZahl = (p) => (p && Number.isFinite(Number(p.stundenuebertrag)) ? Number(p.stundenuebertrag) : 0);
+export function startsaldoFehler(altM, neuM, jetzt = new Date()) {
+  if (!altM || !neuM || !Array.isArray(neuM.personen)) return null;
+  const alt = new Map((Array.isArray(altM.personen) ? altM.personen : []).filter((p) => p && typeof p === "object").map((p) => [String(p.id), p]));
+  const jahr = Number(betriebstagHeute(jetzt).slice(0, 4));
+  for (const p of neuM.personen) {
+    if (!p || typeof p !== "object") continue;
+    const a = alt.get(String(p.id));
+    if (!a || ueZahl(a) === ueZahl(p)) continue;
+    if (startsaldoVerbraucht(altM, a, jahr))
+      return `Der Stundenübertrag von ${[a.vorname, a.nachname].filter(Boolean).join(" ") || "dieser Person"} ist schon in den Saldo des Vorjahres eingegangen; das Konto überträgt ihn selbst ins neue Jahr. Eine Änderung würde doppelt wirken und ist deshalb nicht möglich.`;
+  }
+  return null;
+}
+/** Protokollzeilen je geändertem Startsaldo (erstes Kontojahr): alt → neu; wer steht im Kopf. */
+export function startsaldoProtokollZeilen(altB, neuB) {
+  const betriebe = (b) => (b && Array.isArray(b.mandanten) ? b.mandanten : []).filter((x) => x && typeof x === "object");
+  const alt = new Map(betriebe(altB).map((m) => [m.id, m]));
+  const zeilen = [];
+  for (const m of betriebe(neuB)) {
+    const a = alt.get(m.id);
+    if (!a) continue;
+    const ap = new Map((Array.isArray(a.personen) ? a.personen : []).filter(Boolean).map((p) => [String(p.id), p]));
+    for (const p of Array.isArray(m.personen) ? m.personen : []) {
+      const q = p && ap.get(String(p.id));
+      if (q && ueZahl(q) !== ueZahl(p)) zeilen.push(`Stundenübertrag (Startsaldo) ${String(p.id).slice(0, 40)}: ${ueZahl(q)} → ${ueZahl(p)} h (Betrieb ${String(m.id).slice(0, 40)})`);
+    }
+  }
+  return zeilen;
+}
+
 /** Protokollzeilen je Betrieb und Jahr mit geänderter Regel zum Jahreswechsel: alte und neue Regel; wer steht im Kopf. */
 export function uebertragProtokollZeilen(altB, neuB) {
   const betriebe = (b) => (b && Array.isArray(b.mandanten) ? b.mandanten : []).filter((x) => x && typeof x === "object");
@@ -2319,6 +2354,9 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       const ue = uebertragZusammen(ort.betrieb, geschickt, sitzung, rolle);
       if (ue.grund) return { verweigert: ue.grund };
       geschickt = ue.mandant;
+      /* Startsaldo nach dem Jahreswechsel (Review B1): keine Änderung, die doppelt wirken würde. */
+      const startFehler = startsaldoFehler(ort.betrieb, geschickt);
+      if (startFehler) return { verweigert: startFehler };
       /* E-14: Modus der Resturlaub-Hinweise — nur org.edit, Wann/Wer vom Server. */
       geschickt = resturlaubEinstellungZusammen(ort.betrieb, geschickt, sitzung, darf(rolle, "org.edit"));
       /* Ortsangaben der Dienstarten und Einsatzorte: Wann/Wer vom Server (WP-20, M1). */

@@ -504,7 +504,7 @@ export function* istEinfrierenSchritte(m, monat) {
        danach der Endsaldo des Vorjahres nach der Regel des Betriebs — abgeleitet, festgehalten in ue und uj. null: Der
        Vorjahressaldo ist nicht rechenbar — dann auch das Konto nicht (Prüffall kontoFehlt), nie geschätzt. */
     const ja = vorBeginn ? { anfang: p.stundenuebertrag || 0, art: "start" } : yield* jahresAnfangSchritte(m, p, jahr, merk, ctx);
-    const ue = ja ? (ja.art === "start" ? p.stundenuebertrag || 0 : ja.anfang) : null;
+    const ue = ja ? (ja.art === "start" && !ja.startsaldoAngerechnet ? p.stundenuebertrag || 0 : ja.anfang) : null;
     if (ja && ja.art === "uebertrag") uebertragen = true;
     const konto = vorBeginn || !ja ? null : yield* kontoBisSchritte(m, p, monat, dieser, merk, ctx, ja.anfang, kb);
     aus[k] = { ...aus[k], g: t.g, gg: t.gg, ig: t.ig, br: t.br, ue, k: konto,
@@ -1022,6 +1022,9 @@ export function datevHinweise(m, mon) {
   return { unbekannt: false, nichtReproduzierbar: !st.reproduzierbar, schema: st.schema,
     lohnartenFehlen: st.schema >= 2 && objekt(b) && !objekt(b.la), entfernt, kontoFehlt, vormonateOffen,
     vormonatGeaendert, ausgetreten, uebertragGeaendert, uebertragJahreswechsel,
+    /* E-KONTO-3 Review B5: ein Monat ab 2027, noch ohne Jahresbezug abgeschlossen (vor der Auslieferung) — sein Konto beginnt
+       beim Stundenübertrag, spätere Monate mit dem Vorjahressaldo. Wiederöffnen und neu abschließen. */
+    ohneJahresbezug: !!st.reproduzierbar && Number(mon.slice(0, 4)) >= ERSTES_UEBERTRAG_JAHR && !(objekt(b) && b.ja !== undefined),
     /* W9-Lohn 3: nur mit der Wahl Zuwachs — Personen ohne Konto des Vormonats (keine Mehrarbeitszeile). */
     ...(zuwachs ? { zuwachsFehlt } : {}),
     rechenstand: st.reproduzierbar && objekt(b) && b.rv !== RECHEN_STAND ? (b.rv ?? null) : undefined };

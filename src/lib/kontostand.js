@@ -20,9 +20,11 @@ function uebertragText(z) {
   const ja = z.jahresanfang;
   if (ja && ja.art === "uebertrag") {
     const vj = Number(z.ab.slice(0, 4)) - 1;
+    if (ja.vorjahr === null) return ` · Neustart ${vj + 1}: ${sgn(0)} h (Saldo 31.12.${vj} nicht rechenbar, nicht übertragen: unbekannt)`;
     return ` · Übertrag aus ${vj}: ${sgn(ja.anfang)} h`
       + (ja.nichtUebertragen ? ` (Saldo 31.12.${vj}: ${sgn(ja.vorjahr)} h, nicht übertragen: ${sgn(ja.nichtUebertragen)} h — ${regelText(ja.regel)})` : "");
   }
+  if (ja && ja.startsaldoAngerechnet) return ` · Startsaldo ${sgn(ja.startsaldoAngerechnet)} h schon früher angerechnet (Wiedereintritt), nicht erneut`;
   return z.uebertrag ? ` · mit Übertrag ${sgn(z.uebertrag)} h` : "";
 }
 

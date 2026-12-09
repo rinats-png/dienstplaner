@@ -107,17 +107,47 @@ export function geraeumtVor(m) {
 /**
  * Anfang des Kontos im Jahr `jahr`.
  * @param {(jahr: number) => (number|null)} endsaldo  Konto der Person zum 31.12. des Jahres (null: nicht rechenbar)
- * @returns {{ anfang: number, art: "start"|"uebertrag", regel?: object, vorjahr?: number, nichtUebertragen?: number } | null}
+ * @returns {{ anfang: number, art: "start"|"uebertrag", regel?: object, vorjahr?: number|null, nichtUebertragen?: number|null, startsaldoAngerechnet?: number } | null}
  *   null: Der Vorjahressaldo ist nicht rechenbar — dann ist auch das Konto unbekannt (nie geschätzt).
  */
 export function jahresAnfang(m, p, jahr, endsaldo, regeln) {
   const j = Number(jahr);
-  if (!(j >= ERSTES_UEBERTRAG_JAHR) || !kontoImJahr(m, p, j - 1)) return { anfang: startsaldo(p), art: "start" };
-  const v = endsaldo(j - 1);
-  if (v === null || v === undefined || !Number.isFinite(v)) return null;
+  if (!(j >= ERSTES_UEBERTRAG_JAHR) || !kontoImJahr(m, p, j - 1)) {
+    /* Review B4: Wiedereintritt (Eintritt nach einem Jahr ohne Konto, aber abgeschlossene Monate mit Konto davor) — der alte
+       Startsaldo wirkte schon einmal und wird nicht erneut angerechnet. Sichtbar (startsaldoAngerechnet). */
+    if (j >= ERSTES_UEBERTRAG_JAHR && startsaldo(p) !== 0 && fruehereKontoMonate(m, p, j).length)
+      return { anfang: 0, art: "start", startsaldoAngerechnet: startsaldo(p) };
+    return { anfang: startsaldo(p), art: "start" };
+  }
   const regel = regelFuer(m, j, regeln);
+  const v = endsaldo(j - 1);
+  if (v === null || v === undefined || !Number.isFinite(v)) {
+    /* Review B2: Ein bewusster Neustart braucht keinen Vorjahressaldo — Anfang 0, nicht Übertragenes unbekannt. */
+    if (regel.art === "neustart") return { anfang: 0, art: "uebertrag", regel, vorjahr: null, nichtUebertragen: null };
+    return null;
+  }
   const { anfang, nichtUebertragen } = regelAnwenden(v, regel);
   return { anfang, art: "uebertrag", regel, vorjahr: r1(v), nichtUebertragen };
+}
+
+/** Abgeschlossene Monate der Person vor dem Jahr `jahr` mit Konto (eingefroren, k rechenbar), aufsteigend. */
+export function fruehereKontoMonate(m, p, jahr) {
+  const w = m && objekt(m.istEingefroren) ? m.istEingefroren : {};
+  const vor = `${jahr}-01`, praefix = `${p?.id}|`;
+  return Object.keys(w).filter((k) => k.startsWith(praefix) && /^\d{4}-(0[1-9]|1[0-2])$/.test(k.slice(praefix.length))
+    && k.slice(praefix.length) < vor && objekt(w[k]) && Number.isFinite(w[k].k)).map((k) => k.slice(praefix.length)).sort();
+}
+
+/**
+ * Review B1: Ist der Startsaldo (stundenuebertrag) der Person schon in einen Übertrag eingegangen? Ab 2027 ja, sobald die
+ * Person ein Konto in einem Vorjahr hatte (bis 2026 oder seit dem Kontobeginn) oder abgeschlossene Monate mit Konto vor
+ * dem laufenden Jahr hat. Dann würde eine Änderung — etwa das bisher übliche Nachpflegen im Januar — doppelt wirken.
+ */
+export function startsaldoVerbraucht(m, p, heuteJahr) {
+  const j = Number(heuteJahr);
+  if (!(j >= ERSTES_UEBERTRAG_JAHR)) return false;
+  for (let y = j - 1; y >= ERSTES_UEBERTRAG_JAHR - 1; y--) if (kontoImJahr(m, p, y)) return true;
+  return fruehereKontoMonate(m, p, j).length > 0;
 }
 
 /** Kurzform einer Regel für Abschluss und Anzeige: "voll", "neustart", "grenzen +40/-20" (leer: unbegrenzt). */

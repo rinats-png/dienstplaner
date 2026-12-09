@@ -4,11 +4,11 @@
    rein abgeleitet (wiederholte Rechnung ohne Doppelübertrag); Abschluss, Wiederöffnen, Korrektur; Löschlauf und
    Rollenschutz fail-closed; Schreibweg nur org.edit. Uhr: mitTagesdatum (fest), keine echte Zeit.
    ========================================================================== */
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { stundenkonto, kontoPrognose, kontoZeitraum, kontoJahresAnfang, sollStunden } from "../server/lib/engine/plan.mjs";
 import { mitTagesdatum } from "../server/lib/engine/zeit.mjs";
 import { istEinfrieren, sollZeitraum, datevHinweise } from "../server/lib/isteinfrieren.mjs";
-import { uebertragZusammen, uebertragProtokollZeilen, zusammenfuehren } from "../server/lib/rechte.mjs";
+import { uebertragZusammen, uebertragProtokollZeilen, zusammenfuehren, startsaldoFehler, startsaldoProtokollZeilen } from "../server/lib/rechte.mjs";
 import { abschliessen, wiederoeffnen, folgemonateKennzeichnen } from "../server/lib/monatsabschluss.mjs";
 import { kontobeginnVerwerfen } from "../server/lib/stundenkonto-beginn.mjs";
 import { regelFuer, regelAnwenden, regelFehler, geraeumtVor, jahresAnfang } from "../server/lib/stundenkonto-uebertrag.mjs";
@@ -331,5 +331,66 @@ describe("Schreibweg (serverseitig)", () => {
     expect(karte).toContain("Vorgabe ist der volle Übertrag");
     expect(karte).not.toMatch(/§|BGB|ArbZG|TVöD/);
     expect(karte).not.toContain("Ein Übertrag aus der Zeit davor ist darin nicht enthalten");
+  });
+});
+
+describe("Review-Nachtrag B1, B2, B4, B5", () => {
+  const LEITUNG = { rolle: "leitung", person: "l1", betrieb: 0 };
+  it("B1 Reproduktion: Nachpflegen des Stundenübertrags im Januar 2027 wirkte doppelt — jetzt serverseitig abgewiesen", () => {
+    const m = betrieb({ kontobeginn: "2026-11-01" }, plan(werktage("2026-11").slice(0, 10)), [person("a1", { stundenuebertrag: 10 })]);
+    const p = m.personen[0];
+    const JAN = new Date("2027-01-20T10:00:00Z");
+    const vorher = mitTagesdatum("2027-01-20", () => kontoJahresAnfang(m, p, 2027).anfang);
+    /* Was das Nachpflegen bewirkt hätte: der Saldo 2026 verschiebt sich, und 2027 trägt ihn doppelt. */
+    const gepflegt = { ...m, personen: [{ ...p, stundenuebertrag: vorher }] };
+    expect(mitTagesdatum("2027-01-20", () => kontoJahresAnfang(gepflegt, gepflegt.personen[0], 2027).anfang)).toBe(r1(vorher + vorher - 10));
+    expect(startsaldoFehler(m, gepflegt, JAN)).toMatch(/doppelt wirken/);
+    /* Über den ganzen Speicherweg (Leitung): verweigert. */
+    const leitung = { id: "l1", vorname: "L", nachname: "L", rolle: "leitung", bereich: "ALLE", status: "aktiv", eintritt: "2020-01-01",
+      qualifikationen: [], zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }] };
+    const g = { version: 9, stand: 1, mandanten: [{ ...m, personen: [leitung, p] }] };
+    const neu = structuredClone(g); neu.mandanten[0].personen[1].stundenuebertrag = vorher;
+    vi.useFakeTimers({ now: JAN, toFake: ["Date"] });
+    try {
+      const e = mitTagesdatum("2027-01-20", () => zusammenfuehren(g, neu, LEITUNG));
+      expect(e.verweigert).toMatch(/doppelt/);
+      /* Unverändert mitgeschickt: kein Fehler. */
+      expect(mitTagesdatum("2027-01-20", () => zusammenfuehren(g, structuredClone(g), LEITUNG)).verweigert).toBeFalsy();
+    } finally { vi.useRealTimers(); }
+    /* Im ersten Kontojahr (2026) und für Personen mit Eintritt im laufenden Jahr: erlaubt, protokolliert. */
+    expect(startsaldoFehler(m, gepflegt, new Date("2026-12-09T10:00:00Z"))).toBe(null);
+    const neuP = betrieb({ kontobeginn: "2026-11-01" }, {}, [person("a2", { eintritt: "2027-01-10", zugehoerigkeit: [{ ab: "2027-01-10", einheitId: "e1" }] })]);
+    expect(startsaldoFehler(neuP, { ...neuP, personen: [{ ...neuP.personen[0], stundenuebertrag: 12 }] }, JAN)).toBe(null);
+    expect(startsaldoProtokollZeilen({ mandanten: [m] }, { mandanten: [gepflegt] })).toEqual([`Stundenübertrag (Startsaldo) a1: 10 → ${vorher} h (Betrieb m1)`]);
+  });
+
+  it("B2: Neustart ohne rechenbaren Vorjahressaldo (nach Löschlauf) — Anfang 0, nicht Übertragenes unbekannt", () => {
+    const m = betrieb({ kontobeginn: "2026-06-01", stundenkontoUebertrag: { 2029: { art: "neustart" } } }, {});
+    const geraeumt = { ...m, aufbewahrung: { plandatenMonate: 24, zuletztGeraeumt: "2029-01-10" } };
+    mitTagesdatum("2029-02-10", () => {
+      expect(kontoJahresAnfang(geraeumt, geraeumt.personen[0], 2029)).toMatchObject({ anfang: 0, vorjahr: null, nichtUebertragen: null });
+      expect(stundenkonto(geraeumt, geraeumt.personen[0], "2029-02")).not.toBe(null);
+      expect(kontoStandText(geraeumt, geraeumt.personen[0], "2029-02")).toContain("nicht übertragen: unbekannt");
+    });
+  });
+
+  it("B4: Wiedereintritt — ein schon angerechneter Startsaldo wirkt nicht erneut (sichtbar)", () => {
+    const m = betrieb({ kontobeginn: "2026-12-01" }, plan(["2026-12-01"]), [person("a1", { stundenuebertrag: 20 })]);
+    const r = abschliessen(m, { monat: "2026-12" }, WER, new Date("2027-01-04T10:00:00Z"), "ma-b4", "2027-01-04");
+    const wieder = { ...r.mandant, personen: [{ ...r.mandant.personen[0], eintritt: "2028-03-01", zugehoerigkeit: [{ ab: "2028-03-01", einheitId: "e1" }] }] };
+    mitTagesdatum("2028-04-01", () => {
+      expect(kontoJahresAnfang(wieder, wieder.personen[0], 2028)).toEqual({ anfang: 0, art: "start", startsaldoAngerechnet: 20 });
+      expect(kontoStandText(wieder, wieder.personen[0], "2028-04")).toContain("schon früher angerechnet");
+    });
+  });
+
+  it("B5: Monat ab 2027 ohne Jahresbezug abgeschlossen (Altcode) — die Lohnausgabe meldet es", () => {
+    const m = betrieb({ kontobeginn: "2026-12-01" }, plan(["2027-01-04"]));
+    const f = istEinfrieren(m, "2027-01");
+    delete f["*|2027-01"].ja;
+    const x = { ...m, monatsabschluss: { "2027-01": { abgeschlossen: true } }, istEingefroren: f };
+    expect(datevHinweise(x, "2027-01").ohneJahresbezug).toBe(true);
+    const mitJa = { ...x, istEingefroren: istEinfrieren(m, "2027-01") };
+    expect(datevHinweise(mitJa, "2027-01").ohneJahresbezug).toBe(false);
   });
 });

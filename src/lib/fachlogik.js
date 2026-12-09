@@ -3728,6 +3728,8 @@ export function freezeZeilen(m, ym) {
       + "das Konto rechnet mit dem Wert zum Abschluss, nichts umgerechnet. Bitte prüfen:",
     ...h.uebertragGeaendert.filter((x) => x.seit === s).map((x) => `${name(x)}: ${zahl(x.vorher)} → ${zahl(x.ue)}`), "");
   }
+  if (h.ohneJahresbezug) aus.push("ACHTUNG: Abschluss ohne Jahresbezug — der Monat wurde vor der Übertragsregel (E-KONTO-3) abgeschlossen; "
+    + "sein Konto beginnt beim Stundenübertrag statt beim Saldo des Vorjahres. Bitte wiederöffnen und neu abschließen.", "");
   if (h.uebertragJahreswechsel) aus.push(`HINWEIS: Übertrag ohne Jahresbezug — der Monat wurde erst nach dem Jahreswechsel abgeschlossen. `
     + `Bitte prüfen, ob der eingefrorene Übertrag noch der des Jahres ${ym.slice(0, 4)} war; nichts umgerechnet.`, "");
   if (h.rechenstand !== undefined) aus.push(`HINWEIS: Abschluss mit Rechenstand ${h.rechenstand ?? "unbekannt"} — die Software rechnet heute anders. `
