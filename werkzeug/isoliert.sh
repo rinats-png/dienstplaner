@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# W247: Führt einen Befehl in eigenem Netz-, PID- und Mount-Namensraum aus. Darin gibt es nur loopback; mit dem Ende des
+# W247: Führt einen Befehl in eigenem Netz-, PID- und Mount-Namensraum aus. Darin gibt es nur loopback und eine Dummy-Schnittstelle; mit dem Ende des
 # Namensraums sterben alle Prozesse, auch Enkel und setsid-Ausreißer. Dazu eine Dummy-Schnittstelle ohne Strecke und Gegenstelle,
 # damit Chromium nicht „offline“ meldet (kein externes Netz erreichbar).
 #
@@ -125,7 +125,7 @@ if [[ ${1:-} == --innen ]]; then
   [[ $(grep -c . <<<"$oben") == 2 && $(grep -c LOOPBACK <<<"$oben") == 1 && $(grep -c ' offline0: ' <<<"$oben") == 1 ]] \
     || ohne "mehr als loopback und die Dummy-Schnittstelle aktiv"
   [[ $(ip -d -o link show offline0) == *" dummy "* ]] || ohne "offline0 ist keine Dummy-Schnittstelle"
-  strecken=$(ip route show; ip -6 route show) || ohne "Strecken nicht lesbar"
+  strecken=$(ip route show && ip -6 route show) || ohne "Strecken nicht lesbar"
   [[ $strecken != *default* && $strecken != *" via "* ]] || ohne "Standardroute oder Gateway vorhanden"
   [[ $("${als_aufrufer[@]}" id -u) == "$uid" ]] || ohne "Rückkehr zur Aufrufer-UID nicht möglich"
   if [[ $uid != 0 ]]; then

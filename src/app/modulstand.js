@@ -39,5 +39,5 @@ export function modulstandBeobachten(nachladen, anmelden = beiGespeichert, melde
 export function speicherhinweisText(h) {
   const n = h.fristVerworfen;
   return `${n} ${n === 1 ? "Eintrag lag" : "Einträge lagen"} vor dem Beginn der Aufbewahrungsfrist und ${n === 1 ? "war" : "waren"} schon gelöscht — `
-    + `${n === 1 ? "er wurde" : "sie wurden"} nicht gespeichert. Der gespeicherte Stand wird geladen, sobald keine ungespeicherte Arbeit aussteht.`;
+    + `${n === 1 ? "er wurde" : "sie wurden"} nicht gespeichert. Der gespeicherte Stand wird geladen, sobald keine ungespeicherte Arbeit aussteht; sonst erst nach dem nächsten Speichern.`;
 }

@@ -1,7 +1,7 @@
 /* W247 (Betreibervorgabe): Prüfläufe lauschen nur auf loopback und lassen sich vollständig isolieren.
      A  server.mjs: Lauschadresse per CENTRIC_LAUSCHADRESSE, Vorgabe 0.0.0.0 (Container).
      B  Wächter: jeder Startweg von server.mjs in pruefungen/, e2e/, werkzeug/ setzt 127.0.0.1.
-     C  werkzeug/isoliert.sh: kein Netz außer loopback, alle Prozesse enden, ohne Isolation läuft nichts (Exit 97).
+     C  werkzeug/isoliert.sh: kein Netz außer loopback und einer Dummy-Schnittstelle ohne Strecke, alle Prozesse enden, ohne Isolation läuft nichts (Exit 97).
      D  W247b: Negativprobe je Weg nach außen (Windows-Interop, Umgebung, Heimatverzeichnis, Pfad-Sockets, vsock).
    Ohne unprivilegierte Namensräume werden die Fälle mit echtem Namensraum sichtbar übersprungen. */
 // zeit-ok: echte Prozesse, Signale und die Zeitgrenze von isoliert.sh
@@ -185,7 +185,7 @@ describe.skipIf(!RAEUME)("C1. isoliert.sh im echten Namensraum", { timeout: 60_0
         c.setTimeout(5000, () => { c.destroy(); r("ZEIT"); }); c.on("connect", () => { c.destroy(); r("OFFEN"); }); c.on("error", (e) => r(e.code)); });
       const s = net.createServer((c) => c.end()).listen(0, "127.0.0.1", async () => {
         console.log(JSON.stringify({ geraete, standard4: strecken.filter((z) => z[1] === "00000000" || z[2] !== "00000000").length,
-          standard6: strecken6.filter((z) => z[1] === "00" && z[0] === "00000000000000000000000000000000" && z[4] !== "00000000000000000000000000000000").length, test: await versuch("192.0.2.1", 80), lo: await versuch("127.0.0.1", s.address().port),
+          standard6: strecken6.filter((z) => z[1] === "00" && z[0] === "00000000000000000000000000000000" && (parseInt(z[8], 16) & 0x200) === 0).length, test: await versuch("192.0.2.1", 80), lo: await versuch("127.0.0.1", s.address().port),
           rechner: await versuch("127.0.0.1", ${/** @type {any} */ (draussen.address()).port}) }));
         s.close(); });`;
     const e = await lauf(["--", process.execPath, "-e", probe]).ende;
