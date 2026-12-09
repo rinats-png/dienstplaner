@@ -60,6 +60,7 @@ describe("Geheimnis-Werkzeug: Freigabe für Commit b8e67edd ist eng", () => {
       `${SHA}|${DATEI}|${PEM}`,
       "9ca6d3dff01a87d3e6e40d48eb58ec8ad6469bc4|pruefungen/workflow-patch-ew3.test.js|Zuweisung Geheimnis-Variable",
       "d140a56c2692c31b5b149f8e5637be1d24a0f282|pruefungen/registrierung-bereit.test.js|Zuweisung Geheimnis-Variable",
+      "e038fa9b64ef99557413721c97894a7200c39804|pruefungen/w226-autonomes-deploy.test.js|Zuweisung Geheimnis-Variable",
     ]);
     const e = FREIGABEN.filter((g) => g.commit === SHA);
     expect(e).toHaveLength(1);
@@ -164,6 +165,27 @@ describe.skipIf(!vorhanden)("Geheimnis-Werkzeug: echter Commit b8e67edd", () => 
     const r = await fundeSammeln(text.split(/\r?\n/));
     expect(r.offen).toEqual([]);
     expect(r.frei.map((f) => [f.commit, f.datei, f.regel])).toEqual([[SHA, DATEI, PEM]]);
+  });
+});
+
+/* CI-SCAN-1 (Betreiber 09.12.2026): Freigabe nur für den einen, synthetischen Fund in e038fa9b (W226). */
+const SHA_W226 = "e038fa9b64ef99557413721c97894a7200c39804";
+const DATEI_W226 = "pruefungen/w226-autonomes-deploy.test.js";
+const vorhandenW226 = (() => { try { execFileSync("git", ["cat-file", "-e", `${SHA_W226}^{commit}`], { cwd: WURZEL, stdio: "ignore" }); return true; } catch { return false; } })();
+
+describe.skipIf(!vorhandenW226)("Geheimnis-Werkzeug: Freigabe für e038fa9b ist auf genau einen Fund begrenzt", () => {
+  it("der echte Commit ergibt genau einen freien Fund (diese Datei × diese Regel) und keinen offenen", async () => {
+    const text = execFileSync("git", ["show", "--no-color", "--no-ext-diff", "--format=@@COMMIT %H", "-U0", SHA_W226], { cwd: WURZEL, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+    const r = await fundeSammeln(text.split(/\r?\n/));
+    expect(r.offen).toEqual([]);
+    expect(r.frei.map((f) => [f.commit, f.datei, f.regel])).toEqual([[SHA_W226, DATEI_W226, "Zuweisung Geheimnis-Variable"]]);
+  });
+  it("Mutation: anderer Commit, andere Datei oder andere Regel bleibt ein Fund", () => {
+    const g = { commit: SHA_W226, datei: DATEI_W226, regel: "Zuweisung Geheimnis-Variable" };
+    expect(freigabeFuer(g)).toBeDefined();
+    expect(freigabeFuer({ ...g, commit: "0".repeat(40) })).toBeUndefined();
+    expect(freigabeFuer({ ...g, datei: "pruefungen/andere.test.js" })).toBeUndefined();
+    expect(freigabeFuer({ ...g, regel: "privater Schlüssel (PEM)" })).toBeUndefined();
   });
 });
 
