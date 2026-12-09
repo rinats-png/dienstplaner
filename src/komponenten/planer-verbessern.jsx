@@ -59,6 +59,18 @@ export const VERBESSERN_TEXTE = Object.freeze({
   /* W67 (R13): Weg „eigenen Plan trotzdem übernehmen“ (Plan-Warnen Abschn. 4.3): Freigabe über die Bestätigungsfrage mit Sammelbestätigung. */
   trotzdem: "Eigenen Plan trotzdem übernehmen: „Alle ablehnen“ wählen und den Plan wie gewohnt freigeben. "
     + "Offene Befunde bestätigen Sie dort im Warndialog, auf Wunsch gesammelt; ein Grund ist freiwillig. Die Freigabe ist immer möglich.",
+  /* Ziel der Übernahme (WP-I9 PR-C; Entwurfsmodell, WP-23 Option C): kommt vom Server (`ziel`), nie aus einer Annahme der Oberfläche. Konservativ gilt immer: nichts wird
+     automatisch veröffentlicht, niemand wird benachrichtigt; die Veröffentlichung ist ein eigener, ausdrücklicher Schritt der Leitung oder Planung. */
+  zielEntwurf: "Ziel der Übernahme: der Entwurf dieses Monats. Der veröffentlichte Plan bleibt unverändert, Beschäftigte sehen davon nichts, und es wird nichts automatisch "
+    + "veröffentlicht. Veröffentlichen können Sie den Entwurf später selbst im Monatsplan unter „Veröffentlichen …“.",
+  zielPlan: "Ziel der Übernahme: der Plan dieses Monats, soweit Beschäftigte ihn noch nicht sehen (das prüft der Server). Es wird nichts automatisch veröffentlicht.",
+  bestaetigenHinweisEntwurf: "Mit der Bestätigung werden genau diese Änderungen in den Entwurf eingetragen. Veröffentlicht wird nichts, Beschäftigte werden nicht benachrichtigt. "
+    + "Bis zum genannten Datum lässt sich die Übernahme zurücknehmen, solange der Entwurf nicht veröffentlicht wurde.",
+  trotzdemEntwurf: "Im Monat mit Entwurf heißt „freigeben“: den Entwurf über „Veröffentlichen …“ im Monatsplan veröffentlichen. Dort stehen die Änderungen mit ihrer Herkunft zur Prüfung.",
+  ergebnisTitelEntwurf: "Übernahme im Entwurf gespeichert",
+  ergebnisEntwurfText: "Der veröffentlichte Plan ist unverändert. Zum Veröffentlichen den Entwurf im Monatsplan prüfen.",
+  imEntwurf: "im Entwurf",
+  rueckBestaetigenHinweisEntwurf: "Mit der Bestätigung werden diese Änderungen im Entwurf auf den Stand vor der Übernahme zurückgesetzt. Der veröffentlichte Plan bleibt unverändert, Beschäftigte werden nicht benachrichtigt.",
   verwerfen: "Anzeige verwerfen",
   laeuft: "Wird ausgeführt …",
   ergebnisTitel: "Übernahme gespeichert",
@@ -102,6 +114,8 @@ const tagText = (d) => `${DOW[dow(d)]} ${fKurz(d)}`;
 /** „07.01.2027“. */
 const datumLang = (d) => `${fKurz(d)}${String(d).slice(0, 4)}`;
 const zeitraumText = (z) => (z && z.von && z.bis ? (z.von === z.bis ? tagText(z.von) : `${tagText(z.von)} bis ${tagText(z.bis)}`) : "");
+/** Ziel aus der Antwort des Servers: nur die zwei bekannten Werte, alles andere ist „unbekannt“ (dann keine Aussage). */
+const zielVon = (x) => (x === "entwurf" || x === "plan" ? x : null);
 const aenderungen = (n) => `${n} ${n === 1 ? "Änderung" : "Änderungen"}`;
 
 /** Besetzungshinweis nach einer Rücknahme als ein Satz (für die Ansage). */
@@ -147,11 +161,11 @@ export function PlanerVerbessernAnsicht({ ym, offen = false, onOffen = () => {},
   const mitteilung = ergebnis && (ergebnis.versandt === false ? T.keineMitteilung : T.mitteilungUnklar);
   const listeSatz = liste ? `${aenderungen(liste.zeilen.length)} vorgeschlagen.` : "";
   const gepSatz = geprueft ? `Geprüft: ${aenderungen(geprueft.anzahl)} können übernommen werden. Bisher wurde nichts geändert.` : "";
-  const ergSatz = ergebnis ? `${T.ergebnisTitel}: ${aenderungen(ergebnis.anzahl)}${zeitraumText(ergebnis.zeitraum) ? ` (${zeitraumText(ergebnis.zeitraum)})` : ""}.` : "";
+  const ergSatz = ergebnis ? `${ergebnis.ziel === "entwurf" ? T.ergebnisTitelEntwurf : T.ergebnisTitel}: ${aenderungen(ergebnis.anzahl)}${zeitraumText(ergebnis.zeitraum) ? ` (${zeitraumText(ergebnis.zeitraum)})` : ""}.` : "";
   const fristSatz = ergebnis && ergebnis.rueckgaengigBis ? `Zurücknehmen ist möglich bis ${datumLang(ergebnis.rueckgaengigBis)}.` : "";
   const rueckPSatz = rueck ? `${T.rueckPruefung}: ${aenderungen(rueck.anzahl)} werden auf den Stand vor der Übernahme zurückgesetzt. Bisher wurde nichts geändert.` : "";
   const rueckESatz = rueckErgebnis ? `${T.rueckErgebnisTitel}: ${aenderungen(rueckErgebnis.anzahl)}${zeitraumText(rueckErgebnis.zeitraum) ? ` (${zeitraumText(rueckErgebnis.zeitraum)})` : ""}.` : "";
-  const ansage = ({ liste: listeSatz, geprueft: gepSatz, ergebnis: `${fristSatz} ${mitteilung}`, status: status && status.ok ? status.text : "",
+  const ansage = ({ liste: listeSatz, geprueft: gepSatz, ergebnis: `${ergebnis && ergebnis.ziel === "entwurf" ? T.ergebnisEntwurfText : ""} ${fristSatz} ${mitteilung}`, status: status && status.ok ? status.text : "",
     rueckPruefung: `${rueckPSatz} ${rueck ? besetzungSatz(rueck.warnung.unterbesetzt) : ""}`,
     rueckErgebnis: `Beschäftigte wurden dabei nicht benachrichtigt. ${rueckErgebnis ? besetzungSatz(rueckErgebnis.warnung.unterbesetzt) : ""}` })[ansageArt] || "";
   const bestaetigenFrei = !!geprueft && nbBestaetigt && !beschaeftigt;
@@ -172,6 +186,7 @@ export function PlanerVerbessernAnsicht({ ym, offen = false, onOffen = () => {},
           <p><strong>{listeSatz}</strong>{" "}{liste.zaehler}</p>
           {liste.grenze && <p>{T.grenze}</p>}
           <p>{T.verfall}</p>
+          {liste.ziel && <p data-testid="planer-verbessern-ziel">{liste.ziel === "entwurf" ? T.zielEntwurf : T.zielPlan}</p>}
           <p><Btn size="sm" kind="quiet" disabled={beschaeftigt} onClick={onAlle}>{T.alle}</Btn>{" "}
             <Btn size="sm" kind="quiet" disabled={beschaeftigt} onClick={onKeine}>{T.keine}</Btn>{" "}
             {auswahl.length} von {liste.zeilen.length} ausgewählt</p>
@@ -193,6 +208,7 @@ export function PlanerVerbessernAnsicht({ ym, offen = false, onOffen = () => {},
             <Btn size="sm" kind="quiet" disabled={beschaeftigt} onClick={onVerwerfen}>{T.verwerfen}</Btn></p>
           <p>{T.ablehnenHinweis}</p>
           <p>{T.trotzdem}</p>
+          {liste.ziel === "entwurf" && <p>{T.trotzdemEntwurf}</p>}
           {auswahl.length === 0 && <p>{T.pruefenKeine}</p>}
           {geprueft && <>
             <p><strong>{gepSatz}</strong></p>
@@ -202,7 +218,7 @@ export function PlanerVerbessernAnsicht({ ym, offen = false, onOffen = () => {},
               <ul aria-label={T.nichtBewertetTitel}>{geprueft.nichtBewertet.map((t) => <li key={t}>{t}</li>)}</ul>
               <label><input type="checkbox" checked={nbBestaetigt} disabled={beschaeftigt} onChange={(e) => onNbBestaetigt(e.target.checked)} /> {T.nichtBewertetBestaetigung}</label>
             </section>
-            <p>{T.bestaetigenHinweis}</p>
+            <p>{liste.ziel === "entwurf" ? T.bestaetigenHinweisEntwurf : T.bestaetigenHinweis}</p>
             <Btn kind="primary" disabled={!bestaetigenFrei} onClick={onBestaetigen}>{T.bestaetigen}</Btn>
           </>}
         </section>}
@@ -211,7 +227,8 @@ export function PlanerVerbessernAnsicht({ ym, offen = false, onOffen = () => {},
           <h3 tabIndex={-1} ref={ergebnisRef}>{ergSatz}</h3>
           <p>{fristSatz}</p>
           <p>{mitteilung}</p>
-          {ergebnis.planFreigegeben === true && <p>Dieser Monat ist bereits für die Beschäftigten freigegeben: Sie sehen die Änderung, ohne darüber benachrichtigt worden zu sein.</p>}
+          {ergebnis.ziel === "entwurf" && <p>{T.ergebnisEntwurfText}</p>}
+          {ergebnis.ziel !== "entwurf" && ergebnis.planFreigegeben === true && <p>Dieser Monat ist bereits für die Beschäftigten freigegeben: Sie sehen die Änderung, ohne darüber benachrichtigt worden zu sein.</p>}
           {ergebnis.verdraengt > 0 && <p>{T.verdraengt}</p>}
         </section>}
 
@@ -226,14 +243,14 @@ export function PlanerVerbessernAnsicht({ ym, offen = false, onOffen = () => {},
           {rueckListe.zustand === "fertig" && rueckListe.eintraege.length === 0 && <p>{T.rueckLeer}</p>}
           {rueckListe.zustand === "fertig" && rueckListe.eintraege.length > 0 && <ul aria-label={T.rueckTitel}>
             {rueckListe.eintraege.map((e) => <li key={e.uebernahme}>
-              {aenderungen(e.anzahl)}, {zeitraumText({ von: e.von, bis: e.bis })}; zurücknehmbar bis {datumLang(e.rueckgaengigBis)}{" "}
+              {aenderungen(e.anzahl)}, {zeitraumText({ von: e.von, bis: e.bis })}{e.ziel === "entwurf" ? `; ${T.imEntwurf}` : ""}; zurücknehmbar bis {datumLang(e.rueckgaengigBis)}{" "}
               <Btn size="sm" kind="quiet" disabled={beschaeftigt || !!e.gesperrtText} aria-label={`${T.rueckgaengig}: ${aenderungen(e.anzahl)}, ${zeitraumText({ von: e.von, bis: e.bis })}`}
                 onClick={() => onRueckPruefen(e.uebernahme)}>{T.rueckgaengig}</Btn>
               {e.gesperrtText && <p>{T.gesperrt}: {e.gesperrtText}{e.folgeText ? ` ${e.folgeText}` : ""}</p>}
               {rueck && rueck.uebernahme === e.uebernahme && <div>
                 <p><strong>{rueckPSatz}</strong></p>
                 <Warnung w={rueck.warnung} />
-                <p>{T.rueckBestaetigenHinweis}</p>
+                <p>{rueck.ziel === "entwurf" ? T.rueckBestaetigenHinweisEntwurf : T.rueckBestaetigenHinweis}</p>
                 <Btn kind="primary" disabled={beschaeftigt} onClick={onRueckBestaetigen}>{T.rueckBestaetigen}</Btn>{" "}
                 <Btn size="sm" kind="quiet" disabled={beschaeftigt} onClick={onRueckAbbrechen}>{T.abbrechen}</Btn>
               </div>}
@@ -341,7 +358,7 @@ export function PlanerVerbessern({ m, ym, sitz, akt, startOffen = false, freigeg
     const d = r.daten, n = Array.isArray(d.aenderungen) ? d.aenderungen.length : 0;
     if (!d.vorschlag || n === 0) { verwerfen(); setAnsageArt("status"); setStatus({ ok: true, text: VERBESSERN_TEXTE.keiner, code: null }); return; }
     const zahl = (x) => (Number.isInteger(x) ? x : 0);
-    setListe({ id: d.vorschlag, aenderungen: d.aenderungen, grenze: !!(d.aufwand && d.aufwand.ausgeschoepft === true) || zahl(d.konflikteAbgeschnitten) > 0,
+    setListe({ id: d.vorschlag, aenderungen: d.aenderungen, ziel: zielVon(d.ziel), grenze: !!(d.aufwand && d.aufwand.ausgeschoepft === true) || zahl(d.konflikteAbgeschnitten) > 0,
       zaehler: `${VERBESSERN_TEXTE.zaehler}: ${zahl(d.konflikte)}; unverändert: ${zahl(d.unveraendert)}; durch andere Änderungen schon behoben: ${zahl(d.mitgeloest)}; nicht geprüft: ${zahl(d.ungeprueft) + zahl(d.konflikteAbgeschnitten)}.` });
     setAuswahl([]); setAnsageArt("liste");
   });
@@ -364,7 +381,7 @@ export function PlanerVerbessern({ m, ym, sitz, akt, startOffen = false, freigeg
     if (r.ok) {
       const d = r.daten, mt = d.mitteilungen && typeof d.mitteilungen === "object" ? d.mitteilungen : {};
       setErgebnis({ anzahl: Number.isInteger(d.anzahl) ? d.anzahl : sortiert.length, zeitraum: d.zeitraum, rueckgaengigBis: typeof d.rueckgaengigBis === "string" ? d.rueckgaengigBis : null,
-        verdraengt: Number.isInteger(d.rueckgaengigVerdraengt) ? d.rueckgaengigVerdraengt : 0, versandt: mt.versandt, planFreigegeben: mt.planFreigegeben === true });
+        verdraengt: Number.isInteger(d.rueckgaengigVerdraengt) ? d.rueckgaengigVerdraengt : 0, versandt: mt.versandt, planFreigegeben: mt.planFreigegeben === true, ziel: zielVon(d.ziel) });
       verwerfen(); setRueckErgebnis(null); setAnsageArt("ergebnis");
     } else {
       if (r.code !== "schreiben-fehlgeschlagen") { setGeprueft(null); setNbBestaetigt(false); }   // nur nach „nichts geschrieben, später noch einmal“ bleibt die Prüfung stehen
@@ -385,7 +402,7 @@ export function PlanerVerbessern({ m, ym, sitz, akt, startOffen = false, freigeg
     setRueck(null); setRueckErgebnis(null);
     const r = await aktion().planerVerbessernRueckgaengigPruefen(id);
     if (!gilt()) return;   // nur geprüft, nichts geschrieben
-    if (r.ok) { setRueck({ uebernahme: id, anzahl: Number.isInteger(r.daten.anzahl) ? r.daten.anzahl : 0, warnung: verbessernWarnungAnzeige(r.daten.warnung, m) }); setAnsageArt("rueckPruefung"); return; }
+    if (r.ok) { setRueck({ uebernahme: id, ziel: zielVon(r.daten.ziel), anzahl: Number.isInteger(r.daten.anzahl) ? r.daten.anzahl : 0, warnung: verbessernWarnungAnzeige(r.daten.warnung, m) }); setAnsageArt("rueckPruefung"); return; }
     setStatus(statusAus(r));
     await ladeListe(monat);
   });
@@ -404,9 +421,9 @@ export function PlanerVerbessern({ m, ym, sitz, akt, startOffen = false, freigeg
 
   const z = planerZustand(m.einstellungen, { freigegeben });
   /* Gesperrte Einträge (T0): Text der Kennung samt Folge; unbekannte Sperre: allgemein (nie die Rohkennung). */
-  const eintraege = rueckListe.eintraege.map((e) => ({ ...e, gesperrtText: e.gesperrt ? SPERRTEXT(e.gesperrt) : null, folgeText: e.gesperrt && Object.hasOwn(VERBESSERN_TEXTE.folge, e.gesperrt) ? VERBESSERN_TEXTE.folge[e.gesperrt] : null }));
+  const eintraege = rueckListe.eintraege.map((e) => ({ ...e, ziel: zielVon(e.ziel), gesperrtText: e.gesperrt ? SPERRTEXT(e.gesperrt) : null, folgeText: e.gesperrt && Object.hasOwn(VERBESSERN_TEXTE.folge, e.gesperrt) ? VERBESSERN_TEXTE.folge[e.gesperrt] : null }));
   return <PlanerVerbessernAnsicht ym={ym} offen={offen} onOffen={() => setOffen((o) => !o)} erstellenGrund={vorschlagErstellenGrund(z)} beschaeftigt={beschaeftigt}
-    liste={liste ? { zeilen, zaehler: liste.zaehler, grenze: liste.grenze } : null} auswahl={auswahl} geprueft={geprueft && geprueft.schluessel === schluessel ? geprueft : null}
+    liste={liste ? { zeilen, zaehler: liste.zaehler, grenze: liste.grenze, ziel: liste.ziel } : null} auswahl={auswahl} geprueft={geprueft && geprueft.schluessel === schluessel ? geprueft : null}
     nbBestaetigt={nbBestaetigt} ergebnis={ergebnis} rueckErgebnis={rueckErgebnis} rueckListe={{ ...rueckListe, eintraege }} rueck={rueck} status={status}
     ansageArt={ansageArt} ergebnisRef={ergebnisKopf} rueckRef={rueckKopf} lauf={lauf} onBerechnungAbbrechen={abbrechenHier}
     onErstellen={erstellen} onToggle={umschalten} onAlle={() => waehle(zeilen.map((x) => x.index))} onKeine={() => waehle([])} onPruefen={pruefen}

@@ -329,6 +329,57 @@ describe("P18-12 Verbessern im Monat mit Version", { timeout: 300000 }, () => {
     expect(n.entwuerfe).toEqual({});
   });
 
+  it("WP-I9 PR-C: der Server nennt das Ziel für die Oberfläche (`ziel`: entwurf) in Liste, Prüfung, Übernahme, Rücknahme-Liste und Rücknahme; sonst nichts Neues, keine Mitteilung", async () => {
+    Z._pruefhaken.an = true;
+    const r = await raum(verbessernBetrieb());
+    const v = await post("planer-verbessern", { ym: YM }, r.t.LT);
+    expect(v).toMatchObject({ status: 201, ziel: "entwurf", mitteilungen: { versandt: false } });
+    const p = await post("planer-verbessern-uebernahme", { vorschlag: v.vorschlag, auswahl: [0] }, r.t.LT);
+    expect(p).toMatchObject({ status: 200, geprueft: true, geschrieben: false, ziel: "entwurf" });
+    const u = await post("planer-verbessern-uebernahme", { vorschlag: v.vorschlag, auswahl: [0], bestaetigt: true, nichtBewertetBestaetigt: true }, r.t.LT);
+    expect(u).toMatchObject({ status: 200, geschrieben: true, ziel: "entwurf", mitteilungen: { versandt: false, planFreigegeben: false } });
+    const liste = await post("planer-verbessern-rueckgaengig-liste", { ym: YM }, r.t.LT);
+    expect(liste.eintraege.find((e) => e.uebernahme === u.uebernahme)).toMatchObject({ ziel: "entwurf", gesperrt: null });
+    const rp = await post("planer-verbessern-rueckgaengig", { uebernahme: u.uebernahme }, r.t.LT);
+    expect(rp).toMatchObject({ status: 200, geprueft: true, geschrieben: false, ziel: "entwurf" });
+    const z = await post("planer-verbessern-rueckgaengig", { uebernahme: u.uebernahme, bestaetigt: true }, r.t.LT);
+    expect(z).toMatchObject({ status: 200, geschrieben: true, ziel: "entwurf" });
+  });
+
+  it("WP-I9 PR-C: nach einer Veröffentlichung zeigt die gesperrte Rücknahme weiter das Ziel des Datensatzes (entwurf), und die Prüfung der Rücknahme ist abgewiesen", async () => {
+    Z._pruefhaken.an = true;
+    const r = await raum(verbessernBetrieb());
+    const v = await post("planer-verbessern", { ym: YM }, r.t.LT);
+    const u = await post("planer-verbessern-uebernahme", { vorschlag: v.vorschlag, auswahl: [0], bestaetigt: true, nichtBewertetBestaetigt: true }, r.t.LT);
+    expect(u.status).toBe(200);
+    await aendern(r.name, veroeffentlicht);
+    const e = (await post("planer-verbessern-rueckgaengig-liste", { ym: YM }, r.t.LT)).eintraege.find((x) => x.uebernahme === u.uebernahme);
+    expect(e).toMatchObject({ gesperrt: "monat-veroeffentlicht", ziel: "entwurf" });
+    const rp = await post("planer-verbessern-rueckgaengig", { uebernahme: u.uebernahme }, r.t.LT);
+    expect(rp).toMatchObject({ status: 409, code: "monat-veroeffentlicht" });
+    expect(rp.ziel).toBeUndefined();
+  });
+
+  it("WP-I9 PR-C Negativ: Betriebsrat, Kunde, Beschäftigte und fremder Betrieb bekommen weder Liste noch `ziel`; die Liste eines anderen Betriebs ist unbekannt", async () => {
+    Z._pruefhaken.an = true;
+    const r = await raum(verbessernBetrieb());
+    const v = await post("planer-verbessern", { ym: YM }, r.t.LT);
+    expect(v.status).toBe(201);
+    const fremd = await raum(verbessernBetrieb());
+    for (const rolle of ["betriebsrat", "kunde", "mitarbeiter", "schichtleitung"]) {
+      const t = (await S.sitzungAnlegen({ bestand: r.name, name: `Test ${rolle}`, rolle, person: P(0), betrieb: 0, mandantId: "m1", einheit: null }, 3600 * 1000)).token;
+      for (const [weg, rumpf] of [["planer-verbessern", { ym: YM }], ["planer-verbessern-uebernahme", { vorschlag: v.vorschlag, auswahl: [0] }],
+        ["planer-verbessern-rueckgaengig-liste", { ym: YM }], ["planer-verbessern-rueckgaengig", { uebernahme: "pu-" + "0".repeat(32) }]]) {
+        const x = await anfrage(`/api/${weg}`, { methode: "POST", token: t, rumpf });
+        expect([rolle, weg, x.status], JSON.stringify(x).slice(0, 200)).toEqual([rolle, weg, 403]);
+        expect(x.ziel, `${rolle} ${weg}`).toBeUndefined();
+      }
+    }
+    const x = await post("planer-verbessern-uebernahme", { vorschlag: v.vorschlag, auswahl: [0] }, fremd.t.LT);
+    expect(x.ziel).toBeUndefined();
+    expect([x.status, x.code]).toEqual([404, "vorschlag-unbekannt"]);
+  });
+
   it("ohne Schalter: wie bisher gesperrt", async () => {
     Z._pruefhaken.an = false;
     const r = await raum(verbessernBetrieb());
