@@ -415,18 +415,26 @@ describe("Review-Nachprüfung R1 bis R4", () => {
     expect(a1(e).stundenuebertrag).toBe(10);
   });
 
-  it("R2: gelöscht und wieder angelegt — kein neuer Startsaldo; eine wirklich neue Person bleibt frei", () => {
-    const g = raum([person("a1", { stundenuebertrag: 10 })]);
-    const ohne = raum([]);
-    const wieder = (ue, extra = {}) => raum([person("a1", { stundenuebertrag: ue, ...extra })]);
+  it("R2: wieder angelegte Kennung mit Spuren — kein neuer Startsaldo", () => {
+    const wieder = (ue) => raum([person("a1", { stundenuebertrag: ue })]);
+    const spuren = [{ istEingefroren: { "a1|2026-12": { k: 3 } } }, { abweichungen: { "a1|2026-11-02": "F" } },
+      { erfassung: { "a1|2026-11-02": { von: "06:00", bis: "14:00" } } }];
+    for (const spur of spuren) {
+      const ohne = raum([]); Object.assign(ohne.mandanten[0], structuredClone(spur));
+      expect(startsaldoFehler(ohne.mandanten[0], wieder(55).mandanten[0], JAN), JSON.stringify(spur)).toMatch(/nur mit Stundenübertrag 0/);
+      expect(startsaldoFehler(ohne.mandanten[0], wieder(0).mandanten[0], JAN)).toBe(null);
+    }
+    const ohne = raum([]); ohne.mandanten[0].istEingefroren = { "a1|2026-12": { k: 3 } };
     expect(speichern(ohne, wieder(55)).verweigert).toMatch(/nur mit Stundenübertrag 0/);
-    expect(speichern(ohne, wieder(0)).verweigert).toBeFalsy();
-    const neuEintritt = { eintritt: "2027-01-10", zugehoerigkeit: [{ ab: "2027-01-10", einheitId: "e1" }] };
-    expect(speichern(ohne, wieder(12, neuEintritt)).verweigert).toBeFalsy();
-    /* Eingefrorene Monate der Kennung zählen auch bei geändertem Eintritt. */
-    const gefroren = structuredClone(ohne); gefroren.mandanten[0].istEingefroren = { "a1|2026-12": { k: 3 } };
-    expect(startsaldoFehler(gefroren.mandanten[0], wieder(12, neuEintritt).mandanten[0], JAN)).toMatch(/Stundenübertrag 0/);
-    expect(g.mandanten[0].personen).toHaveLength(2);
+  });
+
+  it("R2: neue Kennung mit Eintritt 2020 ist frei", () => {
+    const ohne = raum([]);
+    ohne.mandanten[0].abweichungen = { "a10|2026-11-02": "F" };   // fremde Kennung mit gleichem Anfang
+    const e = speichern(ohne, { ...structuredClone(ohne), mandanten: [{ ...structuredClone(ohne.mandanten[0]),
+      personen: [leitung, person("a1", { stundenuebertrag: 12 })] }] });
+    expect(e.verweigert).toBeFalsy();
+    expect(a1(e).stundenuebertrag).toBe(12);
   });
 
   it("R3: Änderung im Dezember 2026 bei laufendem Konto trägt eine Warnung; Hinweis in Karte und Release-Text", () => {

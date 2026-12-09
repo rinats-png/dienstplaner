@@ -115,6 +115,6 @@ Bisher stand 2027 wieder +10 im Konto.
 - **B6 Lohnausgabe Januar:** Ist der Dezember des Vorjahres beim Abschluss des Januars offen, meldet die Lohnausgabe
   „Konto vorläufig — Vormonat offen (Dezember …)“. Das ist gewollt: Den Dezember vor dem Januar abschließen.
 - **Nachprüfung R1–R4:** Ein im Vollschreiben fehlendes `stundenuebertrag` bleibt wie gespeichert. Eine neu hinzukommende Person,
-  deren Kennung abgeschlossene Monate oder ein Vorjahreskonto hat, wird nur mit Startsaldo 0 angenommen. Die Karte „Jahreswechsel“
+  deren Kennung schon abgeschlossene Monate oder Plan-/Zeitdaten vor 2027 hat, wird nur mit Startsaldo 0 angenommen. Die Karte „Jahreswechsel“
   warnt vor dem Nachpflegen im Dezember 2026. Ein neu gesetzter, nicht numerischer Wert wird abgewiesen (422); schon so gespeicherte
   Werte blockieren nicht. Die Wiederherstellung protokolliert Änderungen des Startsaldos und wird deswegen nicht abgelehnt.

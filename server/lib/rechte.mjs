@@ -1563,6 +1563,14 @@ export function startsaldoWertFehler(alt, neu) {
   return null;
 }
 
+/* Review R2: Ist diese Kennung nachweislich schon gelaufen? Abgeschlossene Monate mit Konto oder Plan-/Zeitdaten vor dem
+   ersten Übertragsjahr. Eintritt und Kontobeginn allein belegen nichts: Eine neue Person bringt ihren Startsaldo mit. */
+function kennungGelaufen(m, p, jahr) {
+  if (fruehereKontoMonate(m, p, jahr + 1).length) return true;
+  const praefix = `${p.id}|`, vor = `${ERSTES_UEBERTRAG_JAHR}-01-01`;
+  return [m.abweichungen, m.erfassung].some((x) => x && typeof x === "object"
+    && Object.keys(x).some((k) => k.startsWith(praefix) && k.slice(praefix.length) < vor));
+}
 export function startsaldoFehler(altM, neuM, jetzt = new Date()) {
   if (!altM || !neuM || !Array.isArray(neuM.personen)) return null;
   const alt = new Map((Array.isArray(altM.personen) ? altM.personen : []).filter((p) => p && typeof p === "object").map((p) => [String(p.id), p]));
@@ -1571,11 +1579,10 @@ export function startsaldoFehler(altM, neuM, jetzt = new Date()) {
     if (!p || typeof p !== "object") continue;
     const a = alt.get(String(p.id));
     if (!a) {
-      /* Review R2: auch eine neu hinzukommende Person, deren Kennung abgeschlossene Monate oder ein Vorjahreskonto hat
-         (etwa gelöscht und wieder angelegt) — dann nur ohne Startsaldo. */
-      if (ueZahl(p) !== 0 && jahr >= ERSTES_UEBERTRAG_JAHR
-        && (startsaldoVerbraucht(altM, p, jahr) || fruehereKontoMonate(altM, p, jahr + 1).length))
-        return `Für ${[p.vorname, p.nachname].filter(Boolean).join(" ") || "diese Person"} gibt es schon ein Stundenkonto aus einem Vorjahr oder abgeschlossene Monate; sie lässt sich nur mit Stundenübertrag 0 anlegen.`;
+      /* Review R2: eine neu hinzukommende Person, deren Kennung schon gelaufen ist (etwa gelöscht und wieder angelegt) —
+         dann nur ohne Startsaldo. */
+      if (ueZahl(p) !== 0 && jahr >= ERSTES_UEBERTRAG_JAHR && kennungGelaufen(altM, p, jahr))
+        return `Zur Kennung von ${[p.vorname, p.nachname].filter(Boolean).join(" ") || "dieser Person"} gibt es schon abgeschlossene Monate oder Daten aus früheren Jahren; sie lässt sich nur mit Stundenübertrag 0 anlegen.`;
       continue;
     }
     if (ueZahl(a) === ueZahl(p)) continue;
