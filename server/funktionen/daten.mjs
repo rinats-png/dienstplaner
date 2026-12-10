@@ -129,6 +129,7 @@ import { auskunftBauen, auskunftQuelleLeitung, protokollZurPerson, kontoFuerAusk
 import { modulProtokollZeilen, bestandOhneModuleinstellungen, BRANCHENMODULE, bestandGrenzenFehler, GRENZE_UNGUELTIG_CODE } from "../lib/branchenmodule.mjs";
 import { bestandTarifbindungFehler, TARIFBINDUNG_UNGUELTIG_CODE } from "../lib/tarifbindung.mjs";
 import { wachbuchAnhaengen, wachbuchEintragRolle, WACHBUCH_RUMPF_MAX, WB } from "../lib/modul-wachbuchweg.mjs";
+import { objektberichtAbfrage, objektberichtErzeugen, objektberichtRolle, OB } from "../lib/modul-objektberichtweg.mjs";
 import { zweitesPaar, zweitesPaarFehltPruefer, zweitesPaarGrenze, erfassungZweiterAbschnitt, paarUeberLuecke, GETEILT_PRUEFEN } from "../lib/modul-stempelabschnitt.mjs";
 import { bereichsprotokollArchivieren, bereichsprotokollArchivierbar, ARCHIV_ENTFERNEN_FREIGEGEBEN, ARCHIV_ENTFERNEN_GESPERRT,
   bereichsArchivBeantragen, bereichsArchivBestaetigen, bereichsArchivZurueckziehen, ARCHIV_VIER_AUGEN_PFLICHT } from "../lib/modul-bereichsplan.mjs";
@@ -3902,6 +3903,39 @@ async function behandeln(req, context, ctx) {
         await protokoll("schreiben", kW, "erfolg", `Wachbuch ${r.eintrag.id}: angehängt · Rolle ${s.rolle}`, wer);
         return antwort({ ok: true, eintrag: r.eintrag, schluessel: r.schluessel, etag: ergW.stand || null });
       });
+    }
+
+    /* ------------------- Objektbericht: serverseitige Rechnung (WP-19.3, M-OB1) -------------------
+       GET /api/objektbericht?objekt=…&von=JJJJ-MM-TT&bis=JJJJ-MM-TT[&format=csv]. Nur lesend, nichts gespeichert. Leitung und
+       Planung (Zugriff „voll“), nur bei wirkendem Modul (modulAktiv), nur der Betrieb der Sitzung; Rolle und Betrieb kommen aus
+       der Sitzung, nie aus der Anfrage. Gerechnet wird auf der Sicht der Rolle (bestandFuerAntwort); Kern und Gründe in
+       server/lib/modul-objektberichtweg.mjs. Keine Personenangaben, keine Texte; PDF und Weitergabe an Dritte gibt es nicht. */
+    if (pfad === "objektbericht" && req.method === "GET") {
+      const kO = kennung(req, s);
+      if (s.nurSicherung === true || !objektberichtRolle(s.rolle)) {
+        await protokoll("lesen", kO, "abgewiesen", `Objektbericht · Rolle ${s.rolle}`, wer);
+        return antwort({ fehler: "Keine Berechtigung.", code: OB.ROLLE, text: "Den Objektbericht sehen Planung und Leitung." }, 403);
+      }
+      const bO = await bremse("bestandlesen", kO);
+      if (!bO.frei) return zuVielAntwort(bO.wartet);
+      /* Rechenaufwand begrenzen: zusätzlich eine eigene knappe Grenze je Kennung (schutz.mjs, Art objektbericht). */
+      const bO2 = await bremse("objektbericht", kO);
+      if (!bO2.frei) return zuVielAntwort(bO2.wartet);
+      const abO = objektberichtAbfrage(new URL(req.url).searchParams);
+      if ("fehler" in abO) return antwort({ fehler: abO.fehler, code: OB.ANGABE }, 400);
+      const mitO = await bestandLesenStreng(store, s.bestand);
+      if (!mitO) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
+      const angeglichenO = personenAngleichen(mitO.bestand);
+      const rohO = eigenerMandant(angeglichenO, s);
+      const sichtO = rohO ? sichtBetrieb(bestandFuerAntwort(angeglichenO, s), rohO.id) : null;
+      const rO = objektberichtErzeugen({ rolle: s.rolle, roh: rohO, sicht: sichtO, abfrage: abO, liste: BRANCHENMODULE });
+      if (rO.status !== 200) {
+        await protokoll("lesen", kO, "abgewiesen", `Objektbericht: ${rO.code}`, wer);
+        return antwort({ fehler: rO.grund, code: rO.code }, rO.status);
+      }
+      /* Keine Erfolgsspur mit Inhalt: weder Objekt noch Zeitraum noch Zahlen. */
+      const { status: _ok, ...inhaltO } = rO;   // eslint-disable-line no-unused-vars
+      return antwort(inhaltO);
     }
 
     /* ------------------------ Lohnarten je Betrieb (W9-Lohn 2) ------------------------
