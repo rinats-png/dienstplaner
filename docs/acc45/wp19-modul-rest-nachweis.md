@@ -232,3 +232,62 @@ Dateiablage im Wegwerfordner; eine Mutationsprobe: Betreuungserkennung abgeschal
 
 - Eigene Räume `e2e-module-abnahme-pflege-<Projekt>` (Präfix `ABNAHME_PFLEGE_PRAEFIX`); nur dort die Schichtverantwortung `sv1` (Einheit e1) und Qualifikationen für vier Personen im Frühdienst
   (`pflegeAbnahmeErgaenzen`, rein, nur im Seed-Kindprozess). Der Seed der übrigen Räume ist unverändert.
+
+## 6 Abnahme Geteilter Dienst, Stempelpfade (WP-19.7), Teil von WP-19.13 (2026-12-10)
+
+Zweig `p10/wp19-7-geteilter-dienst`. Autonome Prüfung gegen die Akzeptanztests (f) in `WP19-MODULPLAN.md` Abschnitt 7, die Entscheidungen T1 bis T3
+(`WP19-PRODUKTENTSCHEIDUNGEN-2026-11-03.md`) und die Betreiberentscheidung 04.12.2026 Nr. 3; nur synthetische Daten. **Kein Modulstatus geändert:** das Modul
+steht unverändert auf „vorlaeufig“; nichts in der Produktion aktiviert. Dieser Abschnitt ersetzt weder die unabhängige Prüfung noch den Prüfbetrieb-Lauf.
+**Es wurde kein Produktcode geändert:** die Prüfung fand keinen Fehler, der eine kleine, eindeutige Behebung ohne Entscheidung verlangt (Befunde 6.2). Die
+Konfliktzone (`daten.mjs`, `stempelintegritaet.mjs`, `zeiterfassung.mjs`) blieb unberührt.
+
+**Belege.** Vitest `pruefungen/wp19-abnahme-geteilter-dienst.test.js` (29 Tests, Kennungen GD-1 bis GD-13; Server über den echten Handler `server/funktionen/daten.mjs`
+mit Dateiablage im Wegwerfordner, feste Uhr nur für `Date`; je Szenario ein eigener Raum oder eigene Personen). Mutationsprobe: wird `zweitesPaar` so verändert, dass nie ein
+zweiter Beginn angenommen wird (`modul-stempelabschnitt.mjs`), werden zwölf der 29 Tests rot (zurückgesetzt, `git checkout`). Browser `e2e/wp19-abnahme-geteilter-dienst.spec.mjs`
+(fünf Abläufe je Viewport 360x740, 390x844, 768x1024, 1024x768; axe WCAG 2.2 AA ohne Ausnahme; eigene Räume „abnahme-geteilt“ und eine zweite Beschäftigte in
+`e2e/module-testumgebung.mjs` und `e2e/module-seed.mjs`, der gemeinsame Seed bleibt unverändert). Browserläufe isoliert (`werkzeug/isoliert.sh`). Die Einzelregeln
+(Regel `zweitesPaar`, Ist-Rechnung, Zuschläge, Pausenpflicht, Korrekturen, Oberfläche der Leitung) belegen weiter `w56-d2-stempeln-abschnitte`, `modul-geteilterdienst*`
+(Regression, hier nicht wiederholt); diese Abnahme prüft die durchgehenden Wege.
+
+### 6.1 Ergebnis je Kriterium
+
+| Kennung | Kriterium (f) bzw. Entscheidung | Ergebnis | Beleg |
+|---|---|---|---|
+| GD-1 | Ablauf 07–11 und 16–20: Kommen/Gehen je Abschnitt → Ist 8 h, Lücke keine Arbeitszeit, kein offener Stempel | **erfüllt** | vier Stempel über `/api/stempeln` (Abschnitt 1, 1, 2, 2), Ist-Zeit bestätigt mit `zweiterAbschnitt`, `istZeitFuer` 8 h |
+| GD-1b | Monatsabschluss friert beide Abschnitte ein; Konto richtig | **erfüllt** | eingefrorenes Ist des Tages 8 h, Monatssumme Soll/Ist 8 h (`g`, `ig`) |
+| GD-2 | Ein Paar über die Lücke → Hinweis „durchgehend“ | **erfüllt, mit Abweichung vom Wortlaut (f)** | Entscheidung 04.12. Nr. 3 geht vor: Prüffall `GETEILT_PRUEFEN`, Stempel unverändert, **keine** Kürzung auf die Abschnittsanteile, keine Pause erfunden, kein zweites Paar danach (409). (f) „nur Abschnittsanteile zählen“ ist damit überholt |
+| GD-3 | Fehlendes zweites Paar → „ungeklärt“, nicht Planzeit | **teilweise** | Es zählt nur das Gestempelte (4 h, nicht die Planzeit 8 h); die Leitung trägt das zweite Paar über die Korrektur nach (Ist 8 h, Original unverändert). **Offen:** kein Prüffall und kein „ungeklärt“-Hinweis, wenn das zweite Paar ganz fehlt (Befund GD-B2) |
+| GD-4 | Korrektur nur des zweiten Paars → Original des ersten unberührt | **erfüllt** | beide Originalpaare in `einstempeln` unverändert, ein Korrekturereignis mit vorher und nachher; Planung darf, Schichtverantwortung, Betriebsrat, Beschäftigte 403; Selbstkorrektur gesperrt |
+| GD-5 | Nachtzuordnung: zweiter Abschnitt bis 23:30 → Nachtanteil richtig | **erfüllt** | Rechenkern 30 min (23–6 Uhr) und eingefrorene Zuschläge des Monats 0,5 h bei 8 h Arbeitszeit |
+| GD-6 | Verbindungsabbruch: offline „Gehen“ im Abschnitt 2, Netz zurück → genau ein Ereignis, Abschnitt 2, als offline gekennzeichnet | **erfüllt** | Wiederholung und zwei gleichzeitige Sendungen derselben Kennung: beide 200 `wiederholt`, die Kennung steht einmal im Stempel, `OFFLINE_ERFASST` nur am zweiten Paar; dieselbe Kennung für die andere Art 422 |
+| GD-7 | Parallele Änderungen: Stempel und Leitungskorrektur gleichzeitig → kein Verlust | **erfüllt** | beide 200; zweites Ende und Korrekturereignis stehen im Stand, die Ist-Zeit trägt die Korrektur |
+| GD-8 | Monat abgeschlossen → Stempel 409 `MONAT_ABGESCHLOSSEN` je Abschnitt | **erfüllt** | Abschluss nach laufendem Dienst am Monatsletzten (nur mit ausdrücklicher Bestätigung): Ende des ersten und des zweiten Paars 409, Ist-Daten unverändert, beide als abgewiesen vermerkt (der Vermerk nennt den Abschnitt nicht) |
+| GD-9 | Rollen: Schichtverantwortung, Betriebsrat sehen keine Stempel anderer; Auskunft | **erfüllt** | Serverstand ohne fremde Stempel und ohne deren Ereigniskennungen für Schichtverantwortung, Betriebsrat, Beschäftigte; Selbstauskunft enthält beide Paare; Auskunft über Dritte nur die Leitung; Browser: Betriebsrat ohne Stempel und Prüffall |
+| GD-10 | Identität und Mandantentrennung | **erfüllt** | fremde `personId` im Rumpf ohne Wirkung; ein Stempel im Betrieb 2 ändert den Raum 1 nicht; Sitzung des falschen Betriebs 401/403/404 |
+| GD-11 | Schreibweg der Dienstart (zweiter Abschnitt) | **erfüllt** | Leitung und Planung 200; ungültig (Überschneidung, fehlende Lücke, falsche Uhrzeit, über 24 h) 403; Schichtverantwortung und Betriebsrat 403, Beschäftigte wirkungslos; Modul aus oder Paket nicht gebucht 403 |
+| GD-12 | Bestandsstempel unverändert (Migration) | **erfüllt** | ein Paar ohne `abschnitt2` wird nur ergänzt, das erste Paar bleibt Byte für Byte, fremde Altstempel bleiben |
+| GD-13 | Pause beim zweiten Ausstempeln | **Befund GD-B1** | siehe 6.2; hier der Ist-Stand festgehalten |
+| BR-1 | Browser: Dienstart-Pflege, Stempeluhr je Abschnitt, Prüffall und Korrektur, Rollen, vier Größen | siehe 6.4 | `e2e/wp19-abnahme-geteilter-dienst.spec.mjs` |
+| – | Offline-Puffer im echten Gerät (Service Worker), Neustart des Geräts | **nicht geprüft** | Geräte- und Offline-Test gehören zu WP-07/WP-21; hier nur der Serverweg mit Offline-Angaben |
+| – | Unabhängiges Review und Prüfbetrieb-Lauf | **nicht prüfbar** hier | siehe 6.3 |
+
+### 6.2 Befunde
+
+| Kennung | Schwere | Befund | Vorschlag |
+|---|---|---|---|
+| GD-B1 | mittel (Ist-Stunden zu hoch, Eingabe still verworfen) | Eine am **zweiten** „Ausstempeln“ eingegebene Pause (`pause` in `/api/stempeln`) wird weder am Stempel noch an der Ist-Zeit gespeichert und nicht gekennzeichnet (Antwort 200, kein `PAUSE_UNGUELTIG`); beim ersten Paar wird sie gespeichert. Die Stempeluhr zeigt das Pausenfeld auch beim zweiten Ausstempeln. Beispiel 06–09 und 10–18 mit 30 min Pause: Ist 11 h statt 10,5 h. Der Zweig des zweiten Paars in `daten.mjs` liest `rumpf.pause` nicht | **Entscheidung nötig, nicht hier geändert:** ersetzt die spätere Pause die frühere, oder addieren sich beide? Die Stempeluhr belegt das Feld mit der Pause der Dienstart vor; addieren verdoppelte sie (30 + 30), ersetzen verlöre eine echte Pause des ersten Abschnitts. Empfehlung: „letzte Angabe ersetzt“ (ein Tageswert wie bisher in `erfassung.pause`), mit Prüfung wie beim ersten Paar (ganze Zahl 0 bis 180, kürzer als die Anwesenheit; sonst `PAUSE_UNGUELTIG`), Test zuerst; Änderung in der Konfliktzone `daten.mjs`, daher mit Opus-Review |
+| GD-B2 | niedrig bis mittel (Lücke gegen (f)) | Fehlt das zweite Paar ganz, bleibt die Ist-Zeit des ersten Paars bestätigt (zählt nur das Gestempelte) und es gibt weder einen Prüffall noch einen offenen Punkt am Monatsabschluss; (f) verlangt „ungeklärt“. Die reine Funktion `istJeAbschnitt` (meldet fehlende Abschnitte) ist nirgends angebunden | Entscheidung: Prüffall „zweites Paar fehlt“ am Monatsabschluss (`offenePunkte` kennt die Modulregistry nicht, G10) oder Wortlaut von (f) auf „zählt nur das Gestempelte“ ändern; keine stille Planzeit, daher kein Datenverlust |
+| GD-B3 | niedrig | Der Vermerk eines abgewiesenen Stempels am Monatsabschluss (`abgewiesen`) nennt den Abschnitt nicht (Person, Tag, Art, Zeit) | Feld `abschnitt` ergänzen, wenn die Leitung es braucht; kein Datenverlust (der Stempel ist mit Zeit und Kennung vermerkt) |
+
+### 6.3 Offene Punkte und Fachvorbehalte (nicht entschieden, keine erfundenen Werte)
+
+- **FN-20** (Sonderfälle der Ruhezeit, Tarif), **FN-21** (Höchstspanne), **FN-22** (Nachtarbeit und Zuschläge bei zwei Abschnitten, Lohnexport der Modulzeiten): bleiben Fachpunkte
+  (`WP19-OFFENE-FACHNACHWEISE.md`); das Modul rechnet konservativ (Hinweis statt Sperre, Spanne ohne Grenze, Nachtanteil je Abschnitt minutengenau).
+- Offen für die Fertigstellung von WP-19.7 und WP-19.13: unabhängige Prüfung (Opus-Review), Prüfbetrieb-Lauf mit Gerät und Offline-Puffer (WP-07, WP-21), Entscheidung zu GD-B1 und GD-B2.
+  WP-19.13 insgesamt bleibt offen: die übrigen Module sind nicht Gegenstand dieses Abschnitts.
+
+### 6.4 Browser (Abnahme der Oberfläche)
+
+Siehe den Lauf am Ende dieses Abschnitts; Räume `e2e-module-abnahme-geteilt-<Projekt>` (Präfix `ABNAHME_GETEILT_PRAEFIX`) mit der zweiten Beschäftigten (`mitarbeiter2`, Person p2),
+den Dienstarten „Geteilter Dienst“ (06:00–09:00 und 15:00–19:00) und „Tagdienst“ (07:00–11:00) und drei Beschäftigten mit erstem Stempelpaar am Abnahmetag
+(`geteiltAbnahmeErgaenzen`, rein, nur im Seed-Kindprozess; geprüft in `wp19-abnahme-geteilter-dienst.test.js`, auch gegen den echten Handler). Der Seed der übrigen Räume ist unverändert.
