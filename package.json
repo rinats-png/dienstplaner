@@ -156,7 +156,7 @@
     "pruefung:sitzungsrennen": "vitest run pruefungen/sitzungsrennen.test.js",
     "pruefung:sitzungsinventar": "vitest run pruefungen/sitzungsinventar.test.js",
     "pruefung:sitzungsaufraeumen": "vitest run pruefungen/sitzungsaufraeumen.test.js",
-    "pruefung:kalender": "vitest run pruefungen/kalender.test.js pruefungen/kalender-download-ics.test.js pruefungen/exportwege-w5.test.js pruefungen/kalender-telefon-w9.test.js pruefungen/w80-f6-kalender-umstellung.test.js",
+    "pruefung:kalender": "vitest run pruefungen/kalender.test.js pruefungen/kalender-ics-steuerzeichen.test.js pruefungen/kalender-download-ics.test.js pruefungen/exportwege-w5.test.js pruefungen/kalender-telefon-w9.test.js pruefungen/w80-f6-kalender-umstellung.test.js",
     "pruefung:sicherung-ablage": "vitest run pruefungen/sicherung-ablage.test.js",
     "pruefung:passwoerter": "vitest run pruefungen/passwoerter.test.js",
     "pruefung:token": "vitest run pruefungen/token.test.js",

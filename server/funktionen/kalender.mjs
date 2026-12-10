@@ -321,7 +321,9 @@ const zeile = (s) => {
    wie \n zu einem maskierten Umbruch, statt eine neue Zeile zu beginnen. */
 const esc = (s) => String(s || "")
   .replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,")
-  .replace(/\r\n|\r|\n/g, "\\n");
+  .replace(/\r\n|\r|\n/g, "\\n")
+  /* RFC 5545 (TEXT): außer Tabulator keine Steuerzeichen; NUL und die übrigen C0-Zeichen sowie DEL entfallen. */
+  .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "");
 
 const stempel = (d) => d.toISOString().replace(/[-:]/g, "").split(".")[0] + "Z";
 
