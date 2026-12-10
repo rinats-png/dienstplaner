@@ -38,6 +38,9 @@
 # Umgebung: CENTRIC_STUFE_ZEIT (Sekunden je Stufe, Standard 1500), CENTRIC_NACHSETZEN_MAX, CENTRIC_GESCHUETZT_OK.
 #   Nur OHNE --push erlaubt (Probeläufe): CENTRIC_STUFEN / CENTRIC_NACHSTUFEN (eigene Stufen "name::befehl;;name::befehl"), CENTRIC_INSTALL (Ersatz für npm ci),
 #   CENTRIC_FREIGABEN, CENTRIC_ERGEBNIS, CENTRIC_ZIEL (Standard acc45/steuerung-archiv), CENTRIC_REMOTE (Standard origin), CENTRIC_INTEGRATION_WT.
+# Tempo (ci/integration-tempo): Stufe vitest-schnell (feste Liste billiger Konsistenz-/Drift-Prüfdateien) läuft vor dem Volllauf und macht den Volllauf nicht entbehrlich; vitest und
+#   vitest-doku laufen mit --maxWorkers=6 (vorher 3). Rückfall: wird eine Stufe mit 6 Workern rot und der Verdacht ist Last/Zeitfrist, zurück auf --maxWorkers=3 (Wert in STUFEN und
+#   NACHSTUFEN); ein roter Lauf wird nie unverändert wiederholt, bis er grün wird.
 # Keine Produktionsauslieferung, kein Eingriff in Branch-Schutz: der Push geht in den Zielzweig, den die Regeln des Remote ohnehin schützen können; scheitert er, wird das berichtet.
 { # alles in einem Block: bash liest ihn vollständig, ein `git pull` im aufrufenden Checkout kann den laufenden Lauf nicht verändern
 set -u
@@ -174,14 +177,15 @@ STUFEN=(
  "typen::npm run -s pruefung:typen"
  "lint::npx eslint server src e2e werkzeug --quiet"
  "kennzahlen::node werkzeug/kennzahlen.mjs pruefen"
- "vitest::npx vitest run --maxWorkers=3 --exclude '.claude/**' --exclude '.werkzeuge/**'"
+ "vitest-schnell::npx vitest run --maxWorkers=6 --exclude '.claude/**' --exclude '.werkzeuge/**' pruefungen/prozess-wachen.test.js pruefungen/ci-abdeckung.test.js pruefungen/sammelpruefung.test.js pruefungen/wcag-wp40.test.js pruefungen/verdrahtung.test.js pruefungen/doku.test.js pruefungen/varc-ausgangsstand.test.js pruefungen/arbeitssitzung.test.js pruefungen/intelligence-planer-auftrag.test.js pruefungen/release-pruefung.test.js pruefungen/drift-"
+ "vitest::npx vitest run --maxWorkers=6 --exclude '.claude/**' --exclude '.werkzeuge/**'"
 ); fi
 if [ -n "${CENTRIC_NACHSTUFEN:-}" ]; then mapfile -t NACHSTUFEN < <(stufen_aus "$CENTRIC_NACHSTUFEN"); else
 NACHSTUFEN=(
  "inventur-konsole::node werkzeug/inventur-konsole-bauen.mjs --pruefen"
  "v4-inventar::node werkzeug/v4-inventar.mjs --streng"
  "kennzahlen::node werkzeug/kennzahlen.mjs pruefen"
- "vitest-doku::f=\$(grep -lE 'docs|ls-files|git grep' pruefungen/*.test.js) && npx vitest run --maxWorkers=3 --exclude '.claude/**' --exclude '.werkzeuge/**' \$f"
+ "vitest-doku::f=\$(grep -lE 'docs|ls-files|git grep' pruefungen/*.test.js) && npx vitest run --maxWorkers=6 --exclude '.claude/**' --exclude '.werkzeuge/**' \$f"
 ); fi
 
 pruefen() { # Stufen ausführen, danach: sauberer Baum und unveränderter HEAD
