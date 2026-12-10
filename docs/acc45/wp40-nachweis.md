@@ -26,12 +26,12 @@ Vor der Korrektur schlugen die neuen Fälle fehl (geprüft durch Zurücksetzen v
 |---|---|---|
 | 1.1.1 Nicht-Text-Inhalt | Symbole sind `aria-hidden`; Namenszeichen (`Avatar`) `aria-hidden`, die Person steht daneben im Text. Zeitbereichs-Schaltflächen (`Zeitwahl`) tragen `aria-label`. | Quelltext `ui/bausteine.jsx`, `gestalt/ansichten.jsx` |
 | 1.3.1 Info und Beziehungen | `Field` verbindet Beschriftung (`htmlFor`), Feld und Hinweis (`aria-describedby`). Filterleiste hat `aria-label`. Einrichtung: Beschriftungen jetzt per `id`. Abschnitte mit `h2`. | `wp40-zugaenglichkeit` („Einrichtung und Konto“); `ui/bausteine.jsx` |
-| 1.3.1 Überschriftenstruktur | Jede Ansicht hat eine `h1` (`H1`), Abschnitte `h2` (`Abschnitt`). Nicht pro Ansicht geprüft. | **Browser-Prüfung offen** |
+| 1.3.1 Überschriftenstruktur | Jede Ansicht hat eine `h1` (`H1`), Abschnitte `h2` (`Abschnitt`). Je Ansicht im Browser geprüft (WP40-TEXTABSTAND, s. u.). | `e2e/wcag-textabstand.spec.mjs` |
 | 1.4.1 Farbe allein | Gewählte Branche: `aria-pressed`. Planzellen: Ausfall durch Durchstreichung und Deckkraft, nicht nur Farbe. Status als Wort in Pillen (`Pill`, `Trend`). | `wp40-zugaenglichkeit`; `ui/bausteine.jsx` `Planzelle` |
 | 1.4.3 Kontrast Text | `kontrast.test.js`: Text, gedämpfter Text, Statusfarben, Verläufe, Dienstfarben, Namenszeichen, beide Erscheinungsbilder. Keine neuen Hexwerte. | `kontrast.test.js` (bestanden) |
 | 1.4.10 Reflow | Keine Viewport-Sperre (`user-scalable`/`maximum-scale` fehlen in `index.html`). Die breiten Tabellen liegen in einem Bereich mit `overflow-x:auto`. Ob bei 320 px kein Querscrollen der Seite entsteht, ist nicht geprüft. | **Browser-Prüfung offen** (320 px) |
 | 1.4.11 Nichttextkontrast | Rahmen der Eingabefelder über die v4-Regel `steuer` (4,14:1 hell, 4,41:1 dunkel). Die Basisregel `line` (1,60 / 1,44:1) wird überschrieben; jetzt geprüft. Die Felder der Einrichtung und des Telefon-Kontos hatten `line` ohne Überschreibung und sind korrigiert. Schalter-Rand `steuer` 3:1. | `kontrast.test.js` („Eingabefelder“); `wp40-zugaenglichkeit` |
-| 1.4.12 Textabstand | Keine feste Höhe bei Text in den Bausteinen; `Seg` und Knöpfe umbrechen (`flex-wrap`). | **Browser-Prüfung offen** |
+| 1.4.12 Textabstand | Im Browser geprüft (WP40-TEXTABSTAND, s. u.): ein Befund in einer Ansichtsdatei offen gelistet. | `e2e/wcag-textabstand.spec.mjs` |
 | 2.1.1 Tastatur | `klickbar()` gibt `role="button"`, `tabIndex=0`, Enter und Leertaste. Eigene Bedienelemente in einer Zeile werden nicht verschluckt. Schalter und Seg sind echte Schaltflächen. Schnellsuche per Pfeiltasten (Kombinationsfeld mit `aria-activedescendant`). | `ui/bausteine.jsx`; `App.jsx` Kommandoleiste |
 | 2.1.2 Keine Tastaturfalle | Blätter schließen mit Escape; Tab bleibt im Blatt (`useDialogFokus`). Die Dialoge in `ui/leisten.jsx` (`Sheet`), `ansichten/fenster.jsx`, `v4/komponenten.jsx` hatten das bereits. | `wp40-zugaenglichkeit` („Blätter und Dialoge“) |
 | 2.4.3 Fokusreihenfolge | Blätter setzen den Fokus hinein und zurück. | `wp40-zugaenglichkeit` |
@@ -113,9 +113,9 @@ Einschränkung: Fokus-, Tab- und Escape-Verhalten (2.1.2, 2.4.3) ist nur über T
 
 | Kriterium | Grund |
 |---|---|
-| 1.3.1 Überschriftenstruktur je Ansicht | nicht geprüft; Browser/Vorlesesoftware |
+| 1.3.1 Überschriftenstruktur je Ansicht | im Browser geprüft (WP40-TEXTABSTAND); Vorlesesoftware weiterhin nicht |
 | 1.4.10 Reflow (320 px, 200 %) | nicht geprüft; Browser |
-| 1.4.12 Textabstand | nicht geprüft; Browser |
+| 1.4.12 Textabstand | im Browser geprüft (WP40-TEXTABSTAND); Befund `antraegegeteilt.jsx` offen |
 | 2.4.11 Fokus nicht verdeckt (2.2) | nicht geprüft; Browser |
 | 2.5.8 Zielgröße 24 px (2.2) | nicht gemessen; Planzellen 34 px hoch, übrige Ziele nicht gemessen; Frage 1 |
 | 3.3.1 Fehler am Feld | `aria-describedby`/`aria-invalid` fehlen; Frage 2 |
@@ -146,3 +146,15 @@ Skript `pruefungen/browser/wcag-wp40.mjs` (`npm run pruefung:wcag-wp40-browser`,
 | 3.3.1 Fehlertext | Krankmeldung, Antrag, Person hinzufügen: Text, `role="alert"`, `aria-describedby` (Lücke geschlossen, bewiesen in 31 Fällen); Stempel-Absage als Text in der Live-Region; Korrektur: Absenden nur deaktiviert, ohne Text (offen, Befund 2) | Browserlauf, Unit-Test |
 
 Weiterhin offen: Korrektur-Hinweis (Befund 2), Mitarbeit bei 768 px für Stempel und Korrektur nicht erreicht, vollständiger Nachlauf aller vier Kriterien nach der Korrektur, 1.4.12, 200 % Zoom, Vorlesesoftware, axe, Safari und echte Geräte. Die Tabellenzeile "3.3.? Fehler am Feld" oben ist damit für Krankmeldung, Antrag und Person hinzufügen geschlossen.
+
+## WP40-TEXTABSTAND (10.12.2026): 1.4.12 und 1.3.1 im Browser
+
+Prüfung: `e2e/wcag-textabstand.spec.mjs` (`npm run e2e:textabstand`, in der CI über den Volllauf `browser-abnahme`; lokal nur über `werkzeug/isoliert.sh`).
+
+- **Setzung nach 1.4.12:** Zeilenhöhe 1,5, Absatzabstand 2 em, Buchstabenabstand 0,12 em, Wortabstand 0,16 em (`!important`).
+- **Messung:** je Ansicht vor und nach der Setzung; gemeldet wird nur, was neu entsteht: abgeschnittener Text (`overflow` hidden/clip, `scrollWidth`/`scrollHeight` gegen `client*` + 2 px) und überlappende Textblätter (Rechtecke, nur wo beide obenauf sichtbar sind; Text unter festen Leisten oder Dialogen ist Schichtung).
+- **1.3.1:** genau eine sichtbare `h1`, keine übersprungene Ebene.
+- **Umfang:** 4 Rollen (Leitung 5, Planung 4, Beschäftigte 4, Betriebsrat 3 Ansichten) × 2 Breiten (320 und 1280 px) = 32 Ansicht/Breite-Paare; Rolle Subplaner nicht enthalten.
+- **Mutationsprobe:** Im Selbsttest macht eine feste Höhe mit verdecktem Überlauf die Messung rot (und eine übersprungene Überschriftenebene die 1.3.1-Prüfung); der Grundzustand ist grün.
+- **Ergebnis:** 1.3.1 ohne Befund. 1.4.12: ein Befund, in `src/ansichten/antraegegeteilt.jsx` (Auslastungsbalken `height: 22` mit `overflow: hidden`, Beschriftung „n % abwesend“ wird bei 320 px abgeschnitten, 38 gegen 22 px). Keine Stilbefunde in `src/v4/app-stil.js`. Der Befund ist in der Spec mit Begründung gelistet (nicht still ausgenommen) und geht an den Koordinator; Behebung: `minHeight` statt `height` in der Ansichtsdatei.
+- **Nicht geprüft:** Dialoge und Blätter, Zustände mit Daten außerhalb des Demo-Bestands, dunkles Erscheinungsbild, Ansichten außerhalb der Hauptansichten (Hilfe, Rechtliches, Tauschbörse), Vorlesesoftware.
