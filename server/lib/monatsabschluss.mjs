@@ -390,11 +390,15 @@ export function lohnexportVergleich(m, mon, zeilen) {
  * Konflikt — ohne Korrektur) und Ist-Zeiten zur Prüfung (nicht bestätigt).
  * Nur Zahlen, keine Personen.
  */
-export function offenePunkte(m, monat) {
-  return synchron(offenePunkteSchritte(m, monat));
+export function offenePunkte(m, monat, opt) {
+  return synchron(offenePunkteSchritte(m, monat, opt));
 }
 /** Dasselbe als Schritte (W139): `yield` alle TAKT Schlüssel (über die Schlüssel statt Object.entries am Stück). */
-export function* offenePunkteSchritte(m, monat) {
+export function* offenePunkteSchritte(m, monat, opt) {
+  /* GD-B2: Fehlt einem geplanten geteilten Dienst das zweite Stempelpaar, ist das ein Prüffall (unvollständiger Stempel,
+     Entscheidung 04.12.2026 Nr. 3 sinngemäß: Prüffall statt Kürzung). Die Modulregistry kennt diese Funktion nicht — der Aufrufer
+     (Handler) übergibt `zweitesPaarFehlt(schluessel, eintrag)` nur bei wirkendem Modul; ohne sie unverändert wie bisher. */
+  const zweitesFehlt = opt && typeof opt.zweitesPaarFehlt === "function" ? opt.zweitesPaarFehlt : null;
   const st = m && objekt(m.einstempeln) ? m.einstempeln : {};
   const erf = m && objekt(m.erfassung) ? m.erfassung : {};
   let antraege = 0, offeneStempel = 0, zurPruefung = 0, selbstKlaerungen = 0;
@@ -413,7 +417,8 @@ export function* offenePunkteSchritte(m, monat) {
     const marken = Array.isArray(e.markierungen) ? e.markierungen : [];
     /* W56 D-2: auch ein begonnenes, nicht beendetes zweites Paar am geteilten Dienst (abschnitt2). */
     const a2offen = objekt(e.abschnitt2) && !!e.abschnitt2.start && !e.abschnitt2.ende;
-    const fall = !e.start || !e.ende || a2offen || marken.includes("KONFLIKT") || marken.includes("START_VERALTET") || marken.includes("START_FEHLT");
+    const fall = !e.start || !e.ende || a2offen || marken.includes("KONFLIKT") || marken.includes("START_VERALTET") || marken.includes("START_FEHLT")
+      || (zweitesFehlt !== null && zweitesFehlt(k, e) === true);
     if (fall && !(objekt(ist) && ist.bestaetigt === true && ist.korrigiert === true)) offeneStempel++;
   }
   for (const k of Object.keys(erf)) {
@@ -533,7 +538,7 @@ export function* abschliessenSchritte(m, r, wer, jetzt, id, heute, opt = {}) {
   const verlauf = alt && Array.isArray(alt.verlauf) ? alt.verlauf : [];
   if (verlauf.length >= ABSCHLUSS_VERLAUF_MAX)
     return { status: 409, grund: "Dieser Monat wurde so oft abgeschlossen und wiedergeöffnet, dass der Server keinen weiteren Schritt annimmt. Bitte mit der Betriebsleitung klären." };
-  const offen = yield* offenePunkteSchritte(m, monat);
+  const offen = yield* offenePunkteSchritte(m, monat, opt);
   if (offen.antraege)
     return { status: 409, code: "ABSCHLUSS_ANTRAEGE_OFFEN", offen,
       grund: `Im ${monatText(monat)} ${offen.antraege === 1 ? "ist noch 1 Korrekturantrag" : `sind noch ${offen.antraege} Korrekturanträge`} offen. Bitte zuerst entscheiden.` };

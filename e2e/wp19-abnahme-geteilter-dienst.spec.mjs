@@ -39,6 +39,8 @@ const zugang = (testInfo, k) => {
 const bereich = (page) => page.getByRole("region", { name: "Branchenmodule", exact: true });
 const zeile = (page, name) => bereich(page).getByRole("article", { name, exact: true });
 const oberflaeche = (page, titel) => bereich(page).getByRole("region", { name: titel, exact: true });
+/* Hinweis (Nachweis GD-B4): Das waagrechte Scrollen der Tabelle der Stempelbefunde bei 360 und 390 px ist nicht verifiziert —
+   dieser Lauf prüft dort nur die Flächen, auf denen ohneQuerscrollen aufgerufen wird, nicht die Befundtabelle. */
 const ohneQuerscrollen = async (page) => expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
   "kein waagrechtes Scrollen").toBe(true);
 

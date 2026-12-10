@@ -97,6 +97,26 @@ export function zweitesPaar(m, person, datum, alt, art) {
 }
 
 /**
+ * GD-B2: Für den Monatsabschluss (offenePunkte, opt.zweitesPaarFehlt): ist der Eintrag `Person|Tag` ein geplanter geteilter
+ * Dienst mit gestempeltem ersten, aber ganz fehlendem zweiten Paar? Dann ein Prüffall (keine Kürzung, keine Planzeit; die
+ * Leitung klärt über die Korrektur). Null, wenn das Modul im Betrieb nicht wirkt. Rein; die Registry bleibt in diesem Modul.
+ * @param {any} m
+ * @returns {((schluessel: string, eintrag: any) => boolean) | null}
+ */
+export function zweitesPaarFehltPruefer(m) {
+  if (!m || !modulAktiv(m, "geteilterdienst")) return null;
+  let personen = null;
+  return (schluessel, eintrag) => {
+    if (!istObjekt(eintrag) || !eintrag.start || !eintrag.ende || eintrag.abschnitt2) return false;
+    const i = String(schluessel).indexOf("|");
+    if (i < 0) return false;
+    if (!personen) personen = new Map((Array.isArray(m.personen) ? m.personen : []).filter(istObjekt).map((x) => [String(x.id), x]));
+    const person = personen.get(String(schluessel).slice(0, i));
+    return !!person && zweitesPaar(m, person, String(schluessel).slice(i + 1), eintrag, "start") === "start";
+  };
+}
+
+/**
  * Die Ist-Zeit nach dem Ende des zweiten Paars, oder null (nichts ändern): ohne Ist-Zeit des ersten Paars oder
  * nach einer Korrektur der Leitung bleibt sie, wie sie ist — die Leitung trägt dann über die Korrektur ein.
  * Gültig und ohne Prüfkennzeichen: wie das erste Paar (bestätigt bleibt bestätigt). Sonst zur Prüfung

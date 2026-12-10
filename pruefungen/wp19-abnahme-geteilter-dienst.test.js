@@ -11,7 +11,7 @@
 
    GD-1  Ablauf zwei Stempelpaare 07–11 und 16–20 über /api/stempeln: Ist 8 h, Lücke keine Arbeitszeit, Monatsabschluss friert beide ein
    GD-2  ein Paar über die Lücke: Prüffall, Stempel unverändert (Entscheidung 04.12. Nr. 3)
-   GD-3  fehlendes zweites Paar: offener Punkt am Monatsabschluss, nicht stillschweigend Planzeit
+   GD-3  fehlendes zweites Paar: zählt nur das Gestempelte (keine Planzeit); GD-3b (GD-B2): Prüffall am Monatsabschluss (unvollständiger Stempel)
    GD-4  Korrektur nur des zweiten Paars: Original beider Paare unberührt, Ereignis mit vorher/nachher
    GD-5  Nachtzuordnung: zweiter Abschnitt bis 23:30 → 30 Minuten Nachtanteil
    GD-6  Verbindungsabbruch: offline „Gehen“ Abschnitt 2, Wiederholung → genau ein Ereignis, Abschnitt 2, offline gekennzeichnet
@@ -165,6 +165,43 @@ describe("GD-3 fehlendes zweites Paar", () => {
   });
 });
 
+describe("GD-3b (GD-B2) fehlendes zweites Paar ist am Monatsabschluss ein Prüffall", () => {
+  const FEHLT = "wp19gdb2";
+  it("nur das erste Paar eines geplanten geteilten Dienstes: der Abschluss meldet es als unvollständigen Stempel (409 ABSCHLUSS_PRUEFFAELLE); vollständige, ungeteilte und nicht geplante Tage zählen nicht", async () => {
+    await raum(FEHLT, betrieb("m1", { abweichungen: { [`a1|${TAG}`]: "G", [`a2|${TAG}`]: "F", [`a3|${TAG}`]: "G", [`a4|${TAG}`]: "G" } }));
+    await zweiPaare(FEHLT, "a1", 1600);                                 // beide Paare: vollständig
+    await zweiPaare(FEHLT, "a2", 1610, ["05:00:00Z", "13:00:00Z"], TAG, 2);   // Früh 06–14, ein Paar: ungeteilter Dienst
+    await zweiPaare(FEHLT, "a3", 1620, undefined, TAG, 2);              // geteilt, nur das erste Paar
+    await zweiPaare(FEHLT, "a4", 1630, undefined, TAG, 2);              // geteilt, nur das erste Paar
+    zeitAuf("2026-12-10T10:00:00Z");
+    const r = await abschliessen(FEHLT);
+    expect(r.status, r.roh).toBe(409);
+    expect(r).toMatchObject({ code: "ABSCHLUSS_PRUEFFAELLE", offen: { offeneStempel: 2 } });
+    expect((await stand(FEHLT)).abschluss || {}).not.toHaveProperty(MONAT);   // nichts geschlossen
+    /* Das Gestempelte bleibt unverändert: keine Kürzung, keine Planzeit (Entscheidung 04.12.2026 Nr. 3, gleiches Prinzip). */
+    expect(istZeitFuer(await stand(FEHLT), p("a3"), TAG, GET)).toMatchObject({ std: 4, erfasst: true });
+  });
+  it("die Leitung trägt das zweite Paar über die Korrektur nach: dieser Punkt entfällt; ein Tag, an dem nur ein Paar gewollt war, schließt nur ausdrücklich („trotzdem abschließen“, im Verlauf vermerkt)", async () => {
+    zeitAuf("2026-11-04T08:00:00Z");
+    const k1 = await korrektur(FEHLT, { personId: "a3", datum: TAG, start: "07:00", ende: "11:00", grund: "Zweites Paar vergessen, mit der Person geklärt",
+      zweiterAbschnitt: { start: "16:00", ende: "20:00" } });
+    expect(k1.status, k1.roh).toBe(200);
+    zeitAuf("2026-12-10T10:00:00Z");
+    const r = await abschliessen(FEHLT);
+    expect(r).toMatchObject({ status: 409, code: "ABSCHLUSS_PRUEFFAELLE", offen: { offeneStempel: 1 } });      // nur noch a4
+    const t = await abschliessen(FEHLT, { trotzPrueffaellen: true });
+    expect(t.status, t.roh).toBe(200);
+    expect((await stand(FEHLT)).monatsabschluss[MONAT].verlauf[0].offen).toMatchObject({ offeneStempel: 1 });
+  });
+  it("ohne wirkendes Modul ist es kein Prüffall (Verhalten wie bisher)", async () => {
+    await raum("wp19gdb2c", betrieb("m1", { abweichungen: { [`a3|${TAG}`]: "G" }, einstellungen: { ruhezeit: 11, maxFolge: 6 } }));
+    zeitAuf(`${TAG}T05:00:00Z`);
+    await zweiPaare("wp19gdb2c", "a3", 1710, undefined, TAG, 2);
+    zeitAuf("2026-12-10T10:00:00Z");
+    expect((await abschliessen("wp19gdb2c")).status).toBe(200);
+  });
+});
+
 describe("GD-4 Korrektur nur des zweiten Paars", () => {
   it("die Leitung berichtigt den zweiten Abschnitt (16:00–19:30); die gestempelten Originale beider Paare bleiben, das Ereignis nennt vorher und nachher", async () => {
     await zweiPaare(RAUM, "a4", 500);
@@ -217,7 +254,7 @@ describe("GD-5 Nachtzuordnung des zweiten Abschnitts", () => {
 });
 
 describe("GD-6 Verbindungsabbruch: offline „Gehen“ im zweiten Abschnitt", () => {
-  it("Wiederholung nach Neustart und zwei gleichzeitige Sendungen derselben Kennung: genau ein Ereignis, Abschnitt 2, als offline gekennzeichnet", async () => {
+  it("Wiederholung und zwei gleichzeitige Sendungen derselben Kennung: genau ein Ereignis, Abschnitt 2, als offline gekennzeichnet", async () => {
     await zweiPaare(RAUM, "a5", 700, undefined, TAG, 3);
     zeitAuf(`${TAG}T19:05:00Z`);                                  // das Netz kommt zurück, das Gerät hat um 19:00 erfasst
     const offline = { art: "ende", clientEventId: ID(703), offline: true, erfasstAm: `${TAG}T19:00:00Z`, gesendetAm: `${TAG}T19:05:00Z` };
@@ -230,6 +267,8 @@ describe("GD-6 Verbindungsabbruch: offline „Gehen“ im zweiten Abschnitt", ()
     const st = m.einstempeln[`a5|${TAG}`];
     expect(st.abschnitt2).toMatchObject({ start: "16:00", ende: "20:00", ereignisStart: ID(702), ereignisEnde: ID(703) });
     expect(JSON.stringify(m.einstempeln[`a5|${TAG}`]).split(ID(703)).length - 1, "die Kennung kommt genau einmal vor").toBe(1);
+    expect(st.abschnitt2.offlineEnde, "Offline-Angaben am zweiten Paar festgehalten").toMatchObject({ offline: true });
+    expect(st.offlineEnde, "nicht am ersten Paar").toBeUndefined();
     expect(st.abschnitt2.markierungen).toContain("OFFLINE_ERFASST");
     expect(st.markierungen || []).not.toContain("OFFLINE_ERFASST");   // das erste Paar war online
     expect(Object.keys(m.einstempeln).filter((k) => k.startsWith("a5|"))).toEqual([`a5|${TAG}`]);
