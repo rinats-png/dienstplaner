@@ -1134,6 +1134,7 @@ function fehlerart(e, status) {
   if (status === 403 && e && eintragFestFehler(e.code)) return "eintragFest";
   if (status === 403 && e && e.code === MODUL_WIRKT_NICHT_CODE) return "modulAus";
   if (status === 403) return "keinRecht";
+  if (status === 409 && e && e.code === "STARTSALDO_ABGEWIESEN") return "startsaldo";   // B-N3: Absage mit Klartext, kein Konflikt
   if (status === 413) return "zuGross";
   /* P2-12 (Folgepunkt (1) Review #344): Ein Eintrag mit einem Kalendertag, den es nicht gibt (2026-02-30) — keine
      unbekannte Störung, und „Noch einmal senden" hülfe nicht (derselbe Stand, dasselbe 422). */
@@ -1565,6 +1566,13 @@ async function schreibenAusfuehren(beimSchliessen) {
        Änderung. Der ETag bleibt der Stand, gegen den dieser Client geschrieben hat. */
     if (status === 409 && daten && daten.code === "PERSONALNUMMER_DOPPELT") {
       const f = new Error(String(daten.text || daten.fehler || "Personalnummer schon vergeben."));
+      f.code = daten.code;
+      throw f;
+    }
+    /* B-N3: fachliche Ablehnung des Startsaldos (409 STARTSALDO_ABGEWIESEN) — wie die Personalnummer eine Absage ohne Bestand:
+       kein Konfliktfenster, keine Konfliktsperre, kein ETag aus der Antwort; der Text des Servers ist die Meldung. */
+    if (status === 409 && daten && daten.code === "STARTSALDO_ABGEWIESEN") {
+      const f = new Error(String(daten.text || daten.fehler || "Der Startsaldo wurde nicht gespeichert."));
       f.code = daten.code;
       throw f;
     }

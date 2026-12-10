@@ -140,6 +140,8 @@ describe("Startsaldo über den Handler", { timeout: 120000 }, () => {
     const r = await speichern("ek2-ohne-kb", "leitung", WERT);
     expect(r.status).toBeGreaterThanOrEqual(400);
     expect(JSON.stringify(r)).toMatch(/Beginn der Stundenkonten/);
+    expect(r.status).toBe(409);
+    expect(r.code).toBe("STARTSALDO_ABGEWIESEN");
     expect((await gespeichert("ek2-ohne-kb")).startsaldo).toBeUndefined();
   });
 
@@ -149,6 +151,8 @@ describe("Startsaldo über den Handler", { timeout: 120000 }, () => {
     const r = await speichern("ek2-sperre", "leitung", { ab: "2026-11-01", stunden: 4 });
     expect(r.status).toBeGreaterThanOrEqual(400);
     expect(JSON.stringify(r)).toMatch(/nicht mehr ändern/);
+    expect(r.status).toBe(409);
+    expect(r.code).toBe("STARTSALDO_ABGEWIESEN");
     expect((await gespeichert("ek2-sperre")).startsaldo).toEqual(alt);
     await raum("ek2-sperre-frei", { extra: { monatsabschluss: { "2026-10": { abgeschlossen: true } } } });
     expect((await speichern("ek2-sperre-frei", "leitung", WERT)).status).toBe(200);
@@ -178,6 +182,8 @@ describe("Startsaldo über den Handler", { timeout: 120000 }, () => {
     const r = await speichern("ek2-wirkt-nicht", "leitung", WERT);
     expect(r.status).toBeGreaterThanOrEqual(400);
     expect(JSON.stringify(r)).toMatch(/würde nicht wirken/);
+    expect(r.status).toBe(409);
+    expect(r.code).toBe("STARTSALDO_ABGEWIESEN");
     expect(JSON.stringify(r)).toMatch(/Person a1/);
     expect((await gespeichert("ek2-wirkt-nicht")).startsaldo).toBeUndefined();
   });

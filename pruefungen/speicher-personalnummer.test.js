@@ -63,3 +63,21 @@ describe("Befund 2: 409 PERSONALNUMMER_DOPPELT im Client", () => {
     });
   }
 });
+
+describe("B-N3: 409 STARTSALDO_ABGEWIESEN im Client", () => {
+  it("Absage mit Klartext: kein Konfliktfenster, keine Konfliktsperre, ETag unverändert", async () => {
+    const T = "Der Startsaldo von Person p1 lässt sich nicht mehr ändern: Der Monat 2026-11 ist schon abgeschlossen.";
+    antworten.push(antwort(409, { fehler: "Der Startsaldo wurde nicht gespeichert.", code: "STARTSALDO_ABGEWIESEN", text: T }));
+    const fehler = [], konflikt = [];
+    await SP.schreib(stand("P-1"), { sofort: true, onFehler: (l) => fehler.push(l), onKonflikt: (d) => konflikt.push(d) });
+    expect(konflikt).toEqual([]);
+    expect(fehler).toHaveLength(1);
+    expect(fehler[0]).toMatchObject({ art: "startsaldo", text: T, status: 409 });
+    antworten.push(antwort(200, { etag: "8" }));
+    const ok = [];
+    await SP.schreib(stand("P-2"), { sofort: true, onGespeichert: (b) => ok.push(b), onKonflikt: (d) => konflikt.push(d) });
+    expect(puts[1].etag).toBe("7");
+    expect(ok).toHaveLength(1);
+    expect(konflikt).toEqual([]);
+  });
+});
