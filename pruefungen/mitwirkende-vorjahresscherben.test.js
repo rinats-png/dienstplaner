@@ -227,7 +227,7 @@ describe("Endsaldo des Vorjahres aus dem eingefrorenen Dezember", { timeout: 240
       const neuM = setze28(m, "2027-11-09", "F");
       expect(korrekturFingerabdruck(m, "2028-01")).toBe(korrekturFingerabdruck(neuM, "2028-01"));
       const g = await schreibeAls("vjs-bremse", m, neuM);
-      expect(g.monatsabschluss["2028-01"].korrektur.autoren || []).not.toContain("l2");
+      expect(g.monatsabschluss["2028-01"].korrektur.autoren || []).not.toContain("l2"); // kollision-ok: feste Testkennung "l2", keine Zufalls-ID
       const fe = zeit28(setze28(m, "2028-02-03", "F"), "2028-02-02", "04:00", "18:00");
       expect(korrekturFingerabdruck(m, "2028-01")).toBe(korrekturFingerabdruck(fe, "2028-01"));
     } finally { vi.setSystemTime(new Date(JETZT)); }
