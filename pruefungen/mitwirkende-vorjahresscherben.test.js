@@ -111,13 +111,17 @@ describe("Mitwirkende: Vorjahresscherben ohne Jahresgrenze", { timeout: 240000 }
 /* Mehrjahreskette: Korrektur Januar 2028, Uhr eigens auf 2028 gestellt (danach zurück). */
 const JETZT_28 = "2028-02-05T09:00:00Z";
 const TAGE_28 = ["2028-01-05", "2028-01-06", "2027-01-05", "2027-01-06", "2027-12-07", "2026-12-07", "2026-03-03", "2028-02-02"];
-function korrektur28(mon) {
+function betrieb28() {
   const m = betrieb();
   m.abweichungen = {}; m.erfassung = {};
   for (const t of TAGE_28) {
     m.abweichungen[`a1|${t}`] = "F";
     m.erfassung[`a1|${t}`] = { start: null, ende: null, bestaetigt: true, grund: "" };
   }
+  return m;
+}
+function korrektur28(mon, basis) {
+  const m = basis || betrieb28();
   const z = abschliessen(m, { monat: mon, trotzPrueffaellen: true }, WER_L1, new Date(JETZT_28), `ma-${mon}`, "2028-02-05");
   expect("status" in z, z.grund).toBe(false);
   const ex = lohnexportBestaetigen(z.mandant, { monat: mon, ...FL.lohnexportStand(z.mandant, mon), ...TROTZ }, WER_L1, new Date(JETZT_28), `le-${mon}`);
@@ -177,5 +181,55 @@ describe("Endsaldo des Vorjahres aus dem eingefrorenen Dezember", { timeout: 240
     const zj = abschliessen(m, { monat: JAN, trotzPrueffaellen: true }, WER_L1, new Date(JETZT), "ma-jan", "2027-02-05");
     expect("status" in zj, zj.grund).toBe(false);
     expect(zj.mandant.istEingefroren[`a1|${JAN}`].ue).toBe(Math.round(kDez * 10) / 10);
+  });
+  const zeit28 = (m, tag, start, ende) => ({ ...m, erfassung: { ...m.erfassung, [`a1|${tag}`]: { start, ende, bestaetigt: true, grund: "" } } });
+  async function schreibeAls(raum, m, neuM) {
+    const { schreibKontext } = await import("../server/lib/schreibkontext.mjs");
+    await B.bestandSchreiben(laden(), raum, { version: VERSION, mandanten: [m] }, { durch: "Pruefung" });
+    const erg = await schreibKontext.run({ person: "l2" }, () => B.bestandSchreiben(laden(), raum, { version: VERSION, mandanten: [neuM] }, { durch: "Pruefung" }));
+    expect(erg.ok, JSON.stringify(erg).slice(0, 300)).toBe(true);
+    return (await B.bestandLesen(laden(), raum)).bestand.mandanten[0];
+  }
+
+  it("Ist-Zeit im Vorjahresdezember ändert den Fingerabdruck und trägt die schreibende Person ein", async () => {
+    vi.setSystemTime(new Date(JETZT_28));
+    try {
+      const { korrekturFingerabdruck } = await import("../server/lib/monatsabschluss.mjs");
+      const m = korrektur28("2028-01");
+      const neuM = zeit28(m, "2027-12-07", "06:00", "16:00");
+      expect(korrekturFingerabdruck(m, "2028-01")).not.toBe(korrekturFingerabdruck(neuM, "2028-01"));
+      const g = await schreibeAls("vjs-ist", m, neuM);
+      expect(g.monatsabschluss["2028-01"].korrektur.autoren || []).toContain("l2");
+    } finally { vi.setSystemTime(new Date(JETZT)); }
+  });
+
+  it("Entfernen der gesamten Vorjahresscherbe (Dezember-Eintrag gelöscht) zählt als Mitwirkung", async () => {
+    vi.setSystemTime(new Date(JETZT_28));
+    try {
+      const { korrekturFingerabdruck } = await import("../server/lib/monatsabschluss.mjs");
+      const m = korrektur28("2028-01");
+      const ab = { ...m.abweichungen }, er = { ...m.erfassung };
+      delete ab["a1|2027-12-07"]; delete er["a1|2027-12-07"];
+      const neuM = { ...m, abweichungen: ab, erfassung: er };
+      expect(korrekturFingerabdruck(m, "2028-01")).not.toBe(korrekturFingerabdruck(neuM, "2028-01"));
+      const g = await schreibeAls("vjs-entf", m, neuM);
+      expect(g.monatsabschluss["2028-01"].korrektur.autoren || []).toContain("l2");
+    } finally { vi.setSystemTime(new Date(JETZT)); }
+  });
+
+  it("Bremse: Ist der Dezember abgeschlossen, wirkt eine Änderung im November nicht auf den Januar; Nachfolgemonat ebenfalls nicht", async () => {
+    vi.setSystemTime(new Date(JETZT_28));
+    try {
+      const { korrekturFingerabdruck } = await import("../server/lib/monatsabschluss.mjs");
+      const zd = abschliessen(betrieb28(), { monat: "2027-12", trotzPrueffaellen: true }, WER_L1, new Date(JETZT_28), "ma-dez", "2028-02-05");
+      expect("status" in zd, zd.grund).toBe(false);
+      const m = korrektur28("2028-01", zd.mandant);
+      const neuM = setze28(m, "2027-11-09", "F");
+      expect(korrekturFingerabdruck(m, "2028-01")).toBe(korrekturFingerabdruck(neuM, "2028-01"));
+      const g = await schreibeAls("vjs-bremse", m, neuM);
+      expect(g.monatsabschluss["2028-01"].korrektur.autoren || []).not.toContain("l2");
+      const fe = zeit28(setze28(m, "2028-02-03", "F"), "2028-02-02", "04:00", "18:00");
+      expect(korrekturFingerabdruck(m, "2028-01")).toBe(korrekturFingerabdruck(fe, "2028-01"));
+    } finally { vi.setSystemTime(new Date(JETZT)); }
   });
 });
