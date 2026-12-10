@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "e2e": "playwright test",
     "e2e:browser": "playwright install chromium",
+    "e2e:textabstand": "playwright test e2e/wcag-textabstand.spec.mjs --project=1024x768",
     "e2e:wcag-matrix": "playwright test e2e/wcag-matrix.spec.mjs --project=1024x768",
     "e2e:echtserver": "node werkzeug/e2e-echtserver.mjs",
     "e2e:echtserver-testbetrieb": "node werkzeug/echtserver-testbetrieb.mjs",

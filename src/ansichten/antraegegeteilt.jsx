@@ -185,14 +185,14 @@ export function AntraegeGeteilt({ sitz, akt }) {
                       <span style={{ fontSize: 12, color: C.dim, minWidth: 62, ...NUM }}>
                         ab {fKurz(w.von)}</span>
                       {/* Auslastungsbalken */}
-                      <div style={{ flex: 1, height: 22, borderRadius: "var(--v4-r-klein)", background: C.bg,
+                      <div style={{ flex: 1, minHeight: 22, borderRadius: "var(--v4-r-klein)", background: C.bg,
                         position: "relative", overflow: "hidden" }}>
-                        <div style={{ width: `${Math.min(100, w.quote)}%`, height: "100%",
+                        <div style={{ position: "absolute", top: 0, bottom: 0, left: 0, width: `${Math.min(100, w.quote)}%`,
                           background: `${farbe}2E`, borderRight: `2px solid ${farbe}`,
                           transition: "width .25s" }} />
                         {/* Hervorgehobene Woche: zusätzlich der Wert MIT dem markierten Antrag — die Zahl davor
                             rechnet nur mit angehakten Anträgen und zeigte sonst „0 %“ in genau der Woche des Antrags. */}
-                        <span style={{ position: "absolute", left: 8, top: 3, fontSize: 11.5,
+                        <span style={{ position: "relative", display: "block", padding: "3px 8px", fontSize: 11.5,
                           color: C.dim, ...NUM }}>{abwesendText(w)} abwesend
                           {hervor && mitMarkiert && ` · mit Antrag ${abwesendText(wochenQuote(m, w.von, mitMarkiert))}`}</span>
                       </div>
