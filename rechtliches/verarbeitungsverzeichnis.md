@@ -1,6 +1,6 @@
 # Verzeichnis von Verarbeitungstätigkeiten
 
-**Status: ENTWURF — nicht veröffentlichen.** Revision R3, Stand 2026-12-09 (R2: 2026-11-07). KI-gestützt vorbereiteter Arbeitsentwurf: keine Rechtsberatung, kein Kanzleigutachten, keine anwaltliche Prüfung, keine Rechtsfreigabe. Teil A ist das eigene Verzeichnis des Anbieters (Art. 30 Abs. 1), vervollständigt nach den Betreiberangaben vom 09.12.2026. Das Verzeichnis nach Art. 30 DSGVO ist ein internes Dokument des Anbieters; die Anzeige in der Anwendung ist eine Arbeitsfassung. Offene Angaben stehen als `[ZU_KLAEREN: …]`.
+**Status: ENTWURF — in der Anwendung öffentlich einsehbar, keine abschließende Fassung.** Funktion: internes Verzeichnis nach Art. 30 DSGVO; keine Datenschutzinformation nach Art. 13 und kein Vertragsbestandteil. Revision R3.1, Stand 2026-12-10 (R3: 2026-12-09, R2: 2026-11-07). KI-gestützt vorbereiteter Arbeitsentwurf: keine Rechtsberatung, kein Kanzleigutachten, keine anwaltliche Prüfung, keine Rechtsfreigabe. Teil A ist das eigene Verzeichnis des Anbieters (Art. 30 Abs. 1), vervollständigt nach den Betreiberangaben vom 09.12.2026. Das Verzeichnis nach Art. 30 DSGVO ist ein internes Dokument des Anbieters; die Anzeige in der Anwendung ist eine Arbeitsfassung. Offene Angaben stehen als `[ZU_KLAEREN: …]`.
 
 Der Anbieter tritt in zwei Rollen auf:
 
@@ -16,7 +16,7 @@ Kunden führen für ihre Verarbeitung ein eigenes Verzeichnis. Ein Ausgangspunkt
     Datenschutzbeauftragte Person: [ZU_KLAEREN: Benennungspflicht prüfen; falls bestellt, Kontakt]
     [ZU_KLAEREN: Verantwortlicher vor der Handelsregistereintragung (§ 11 GmbHG, `impressum.md`)]
 
-**Derzeitiger Stand (Betreiberangabe 09.12.2026):** keine echten Beschäftigtendaten, nur synthetische Demo- und Testdaten; kein Kundenvertrag nach Art. 28 DSGVO; keine Reichweitenmessung, kein Zahlungsdienst, keine Kundenverwaltungssoftware (CRM), kein Newsletterdienst. Mit IONOS besteht seit dem 09.12.2026 ein Vertrag zur Auftragsverarbeitung (Version 1.4, Stand 10/2026; Unterauftragnehmer siehe AVV Anlage 2).
+**Derzeitiger Stand (Betreiberangabe 09.12.2026):** keine echten Beschäftigtendaten (Angaben aus Testzugängen und Eingaben im öffentlichen Demozugang können von Interessenten stammen, siehe A4); kein Kundenvertrag nach Art. 28 DSGVO; keine Reichweitenmessung, kein Zahlungsdienst, keine Kundenverwaltungssoftware (CRM), kein Newsletterdienst. Mit IONOS besteht nach Betreiberangabe seit dem 09.12.2026 ein Vertrag zur Auftragsverarbeitung (Version 1.4, Stand 10/2026; Unterauftragnehmer siehe AVV Anlage 2). [ZU_KLAEREN: an den Vertragsunterlagen prüfen.]
 
 Jeder Eintrag erhält einen Verantwortlichen im Haus, ein Prüfdatum und einen Beleg der Rechtsgrundlage. [ZU_KLAEREN: Zuständigkeiten.]
 
@@ -65,10 +65,10 @@ Jeder Eintrag erhält einen Verantwortlichen im Haus, ein Prüfdatum und einen B
 |---|---|
 | **Zweck** | befristeter Testbetrieb, Zustellung von Zugangsdaten |
 | **Betroffene** | Ansprechpersonen interessierter Unternehmen |
-| **Daten** | Betriebsname, Branche, Bundesland, optional E-Mail, Zeitpunkte, Status |
+| **Daten** | Betriebsname, Branche, Bundesland, optional E-Mail, Zeitpunkte, Status; Eingaben von Besuchern im gemeinsamen Demobetrieb |
 | **Rechtsgrundlage** | Art. 6 Abs. 1 lit. b bei natürlichen Personen, sonst lit. f |
 | **Empfänger** | IONOS SE (Hosting; Versand der Mails über das IONOS-Postfach per SMTP, Stand Betriebsunterlagen 03./04.12.2026); Resend nicht eingesetzt |
-| **Löschfrist** | Quelltext: 30 Tage Test plus 90 Tage, danach Löschung; Erforderlichkeit der 90 Tage zu begründen [ZU_KLAEREN]. Selbststart, Registrierung und Demo sind im Quelltext standardmäßig aus; laut Betriebsunterlagen vom 04.12.2026 waren Demo und Selbststart in der Produktion an, die Registrierung aus [ZU_KLAEREN: aktuellen Produktivstand bestätigen] |
+| **Löschfrist** | Quelltext: 30 Tage Test plus 90 Tage, danach Löschung; Erforderlichkeit der 90 Tage zu begründen [ZU_KLAEREN]. Selbststart, Registrierung und Demo sind im Quelltext standardmäßig aus; Schalterstand der Produktion am 10.12.2026 (geprüft): Demo an, Selbststart und Registrierung aus; Testbetriebe aus früherem Selbststart noch gespeichert [ZU_KLAEREN: Speicherdauer der Eingaben im Demobetrieb] |
 
 ## A5 Vertrags- und Kundenverwaltung
 
