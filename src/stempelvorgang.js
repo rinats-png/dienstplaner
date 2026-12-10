@@ -39,7 +39,10 @@ export function mitVorlaeufigen(tab, pid, ereignisse) {
     } else {
       const k = `${pid}|${typeof ev.datum === "string" && ev.datum ? ev.datum : heuteBerlin(am)}`;
       const e = t[k];
-      if (e && e.start && !e.ende) t[k] = { ...e, ende: zeit, endeAm: ev.erfasstAm, vorlaeufig: true, ...last };
+      /* GD-B1: Eine mit dem wartenden Ende angegebene Pause bleibt am vorläufigen Eintrag — die Stempeluhr belegt das Pausenfeld des
+         zweiten Ausstempelns damit vor (pauseVorgabe), statt die erste Angabe still durch die Pause der Dienstart zu ersetzen. */
+      const pz = typeof ev.pause === "number" && Number.isFinite(ev.pause) ? { pause: ev.pause } : {};
+      if (e && e.start && !e.ende) t[k] = { ...e, ende: zeit, endeAm: ev.erfasstAm, vorlaeufig: true, ...pz, ...last };
       else if (e && offenerBeginn(e)) t[k] = { ...e, abschnitt2: { ...e.abschnitt2, ende: zeit, endeAm: ev.erfasstAm }, vorlaeufig: true, ...last };
       else if (!e) t[k] = { ende: zeit, endeAm: ev.erfasstAm, vorlaeufig: true, ...last };
     }
