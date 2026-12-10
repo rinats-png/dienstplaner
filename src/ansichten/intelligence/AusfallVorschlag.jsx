@@ -1,0 +1,160 @@
+/* ==========================================================================
+   AUSFALL-VORSCHLAG (WP-I20 Rest, F3) — Karte für Planung und Leitung
+
+   Zeigt die BERECHNETE Liste „Wer kann einspringen?“ (server/lib/intelligence/funktionen/ausfallvorschlag.mjs) für Person und Tag, die
+   die Planung selbst nennt. Es steht nichts von „KI“ darauf: die Liste ist gerechnet; der erklärende Text ist (noch) nicht verfügbar
+   und sagt das. Es wird nichts eingeteilt: ein Vorschlag ist keine Änderung.
+
+   V1  Nur Leitung und Planung bekommen etwas gerendert; jede andere Rolle null (kein Platzhalter, auch kein Wort dazu).
+   V2  Die Karte fragt zuerst den Server (status); ohne `verfuegbar: true` wird nichts gezeigt, auch nicht bei Fehler oder Zwischenzustand.
+   V3  Gezeigt wird nur, was der Server liefert: Kennung, Name, Dienst, Hindernis als Text. Nie ein Grund, nie eine Abwesenheitsart.
+   V4  Texte nur als Text (React-Escaping), keine Links, kein Roh-HTML; umbrechender Text, nichts Klickbares kleiner als 24 px.
+   V5  Kein console.*, kein Netz in dieser Datei: die Abrufe stehen in speicher.js.
+   ========================================================================== */
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Btn, Inp, Sel, Field } from "../../ui/bausteine.jsx";
+import { heute } from "../../lib/datum.js";
+import { ausfallStatus, ausfallLaden } from "../../speicher.js";
+
+export const AUSFALL_ROLLEN = Object.freeze(["leitung", "planer"]);
+export const AUSFALL_TEXTE = Object.freeze({
+  titel: "Wer kann einspringen?",
+  einfuehrung: "Wähle die Person und den Tag, an dem sie ausfällt. Du siehst, wer den Dienst übernehmen könnte. Es wird nichts eingeteilt.",
+  person: "Person, die ausfällt", personWahl: "Bitte wählen", von: "Erster Ausfalltag", bis: "Letzter Ausfalltag (leer: nur ein Tag)",
+  knopf: "Kandidaten anzeigen", wartet: "Wird berechnet …",
+  hinweis: "Vorschlag, noch keine Änderung",
+  direkt: "Direkt möglich", nahe: "Möglich, aber mit Hindernis", keiner: "Niemand",
+  unbekannt: "Diese Person gibt es nicht.", kein_dienst: "Die Person hat an diesem Tag keinen Dienst.",
+  nicht_rechenbar: "Für diesen Tag konnte nichts berechnet werden.",
+  ruhezeit: "Ruhezeit zu kurz", regel: "Eine Regel ist nicht erfüllt",
+  fehlen: "es fehlen", minuten: "Min.",
+  eingabe: "Bitte Person und einen gültigen Tag wählen (höchstens 7 Tage).",
+  zuViele: "Zu viele Anfragen in kurzer Zeit. Bitte kurz warten.",
+  fehler: "Die Kandidaten konnten nicht berechnet werden. Bitte noch einmal versuchen.",
+});
+const RAHMEN = { border: "1px solid currentColor", borderRadius: "var(--v4-r-klein)", padding: 12, maxWidth: "100%", overflowWrap: "anywhere" };
+const TAG = /^\d{4}-\d{2}-\d{2}$/;
+const datumDe = (d) => (typeof d === "string" && TAG.test(d) ? `${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)}` : "");
+const text = (w) => (typeof w === "string" ? w : "");
+const zahl = (w) => (Number.isFinite(w) ? w : null);
+
+/** Wohlgeformte Anfrage aus den Eingaben, sonst null (der Server prüft ohnehin alles noch einmal). */
+export function ausfallAnfrage(personId, von, bis) {
+  if (typeof personId !== "string" || !personId || !TAG.test(von || "") || (bis && !TAG.test(bis))) return null;
+  const a = { personId, von };
+  if (bis && bis !== von) { if (bis < von) return null; a.bis = bis; }
+  return { ausfaelle: [a] };
+}
+
+function Kandidaten({ titel, liste, nahe }) {
+  return (
+    <div>
+      <h5 style={{ margin: "8px 0 4px" }}>{titel}</h5>
+      {liste.length === 0 ? <p>{AUSFALL_TEXTE.keiner}</p> : (
+        <ul style={{ margin: 0, paddingLeft: 18 }}>
+          {liste.map((k, i) => (
+            <li key={`${text(k.personId)}|${i}`} style={{ marginBottom: 4, overflowWrap: "anywhere" }}>
+              <strong>{text(k.name)}</strong>
+              {nahe ? ` – ${k.hinderung === "ruhezeitGesetz" ? AUSFALL_TEXTE.ruhezeit : AUSFALL_TEXTE.regel}${zahl(k.spielraumMin) !== null ? ` (${AUSFALL_TEXTE.fehlen} ${k.spielraumMin} ${AUSFALL_TEXTE.minuten})` : ""}` : ""}
+            </li>))}
+        </ul>)}
+    </div>);
+}
+
+/** @param {{ rolle: string, ergebnis?: any }} props — `ergebnis` ist die Antwort des Servers */
+export function AusfallVorschlag({ rolle, ergebnis }) {
+  if (!AUSFALL_ROLLEN.includes(rolle)) return null;
+  const e = ergebnis;
+  if (!e || typeof e !== "object" || !Array.isArray(e.ergebnisse)) return null;
+  return (
+    <div>
+      {e.ergebnisse.map((x, i) => {
+        if (!x || typeof x !== "object") return null;
+        const kopf = `${datumDe(x.datum)}${text(x.name) ? ` ${text(x.name)}` : ""}`;
+        return (
+          <section key={`${text(x.personId)}|${text(x.datum)}|${i}`} aria-label={kopf} style={{ marginTop: 10 }}>
+            <h4 style={{ margin: "0 0 4px" }}>{kopf}{x.dienst && text(x.dienst.kurz) ? ` – ${text(x.dienst.kurz)}${x.dienst.beginn && x.dienst.ende ? ` ${text(x.dienst.beginn)}–${text(x.dienst.ende)}` : ""}` : ""}</h4>
+            {x.status === "ok" ? (
+              <>
+                <Kandidaten titel={AUSFALL_TEXTE.direkt} liste={Array.isArray(x.direkt) ? x.direkt : []} />
+                <Kandidaten titel={AUSFALL_TEXTE.nahe} liste={Array.isArray(x.nahe) ? x.nahe : []} nahe />
+              </>
+            ) : <p role="status">{AUSFALL_TEXTE[x.status] || AUSFALL_TEXTE.fehler}</p>}
+          </section>);
+      })}
+      <p>{AUSFALL_TEXTE.hinweis}</p>
+      {e.zusammenfassung && e.zusammenfassung.verfuegbar === false && typeof e.zusammenfassung.text === "string" ? <p>{e.zusammenfassung.text}</p> : null}
+    </div>);
+}
+
+/** Nur ein ausdrückliches „ja“ des Servers zeigt die Karte; Fehler, Zwischenzustände und alles andere heißen: nichts zeigen. */
+export const ausfallFrei = (s) => !!s && typeof s === "object" && s.verfuegbar === true;
+
+/** Fragt die Kandidaten ab. Gibt { ergebnis, meldung } zurück: nach 200 mit Liste das Ergebnis, sonst ein Satz in Worten; nichts wird verschluckt. */
+export async function ausfallAusfuehren(anfrage, laden) {
+  if (!anfrage) return { ergebnis: null, meldung: AUSFALL_TEXTE.eingabe };
+  try {
+    const r = await laden(anfrage);
+    if (r && r.status === 200 && r.daten && Array.isArray(r.daten.ergebnisse)) return { ergebnis: r.daten, meldung: "" };
+    return { ergebnis: null, meldung: r && r.status === 429 ? AUSFALL_TEXTE.zuViele : r && r.status === 400 ? AUSFALL_TEXTE.eingabe : AUSFALL_TEXTE.fehler };
+  } catch { return { ergebnis: null, meldung: AUSFALL_TEXTE.fehler }; }
+}
+
+/** Die Eingaben und das Ergebnis; ohne eigenen Zustand (der Behälter AusfallKarte hält ihn). */
+export function AusfallFormular({ rolle, personen, personId, von, bis, busy, meldung, ergebnis, onPerson, onVon, onBis, onLos }) {
+  if (!AUSFALL_ROLLEN.includes(rolle)) return null;
+  const wahl = (Array.isArray(personen) ? personen : []).filter((p) => p && (typeof p.id === "string" || typeof p.id === "number"))
+    .map((p) => ({ id: String(p.id), name: `${text(p.vorname)} ${text(p.nachname)}`.trim() || String(p.id) }))
+    .sort((a, b) => a.name.localeCompare(b.name, "de"));
+  return (
+    <section aria-label={AUSFALL_TEXTE.titel} style={RAHMEN}>
+      <h3 style={{ marginTop: 0 }}>{AUSFALL_TEXTE.titel}</h3>
+      <p>{AUSFALL_TEXTE.einfuehrung}</p>
+      <div style={{ display: "grid", gap: 10, gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", marginBottom: 10 }}>
+        <Field label={AUSFALL_TEXTE.person}>
+          <Sel value={personId} onChange={(ev) => onPerson(ev.target.value)}>
+            <option value="">{AUSFALL_TEXTE.personWahl}</option>
+            {wahl.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </Sel>
+        </Field>
+        <Field label={AUSFALL_TEXTE.von}><Inp type="date" value={von} onChange={(ev) => onVon(ev.target.value)} /></Field>
+        <Field label={AUSFALL_TEXTE.bis}><Inp type="date" value={bis} onChange={(ev) => onBis(ev.target.value)} /></Field>
+      </div>
+      <Btn onClick={onLos} disabled={busy}>{AUSFALL_TEXTE.knopf}</Btn>
+      <p role="status" aria-live="polite">{busy ? AUSFALL_TEXTE.wartet : meldung}</p>
+      <AusfallVorschlag rolle={rolle} ergebnis={ergebnis} />
+    </section>);
+}
+
+/* --------------------------------------------------------------------------
+   Karte (Einhängepunkt Prioritäten). Nein, unklar oder Fehler des Status heißt: nichts zeigen, auch keinen Platzhalter.
+   `personen`: die Personen der Sicht der Rolle (sitz.mandant.personen); mehr kennt die Oberfläche nicht.
+   -------------------------------------------------------------------------- */
+export function AusfallKarte({ rolle, personen, status = ausfallStatus, laden = ausfallLaden }) {
+  const [frei, setFrei] = useState(false);
+  const [personId, setPersonId] = useState("");
+  const [von, setVon] = useState(() => heute());
+  const [bis, setBis] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [antwort, setAntwort] = useState(null);
+  const [meldung, setMeldung] = useState("");
+  const aktiv = useRef(true);
+  useEffect(() => {
+    aktiv.current = true;
+    /* Andere Rollen fragen den Server gar nicht erst. */
+    if (AUSFALL_ROLLEN.includes(rolle)) status().then((s) => { if (aktiv.current && ausfallFrei(s)) setFrei(true); }).catch(() => {});
+    return () => { aktiv.current = false; };
+  }, [status, rolle]);
+  const los = useCallback(async () => {
+    const a = ausfallAnfrage(personId, von, bis);
+    setBusy(true); setMeldung(""); setAntwort(null);
+    const r = await ausfallAusfuehren(a, laden);
+    if (aktiv.current) { setAntwort(r.ergebnis); setMeldung(r.meldung); setBusy(false); }
+  }, [personId, von, bis, laden]);
+  if (!frei || !AUSFALL_ROLLEN.includes(rolle)) return null;
+  return (
+    <div className="abschnitt">
+      <AusfallFormular rolle={rolle} personen={personen} personId={personId} von={von} bis={bis} busy={busy} meldung={meldung} ergebnis={antwort}
+        onPerson={setPersonId} onVon={setVon} onBis={setBis} onLos={los} />
+    </div>);
+}

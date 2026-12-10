@@ -1806,6 +1806,19 @@ export async function aenderungenGesehen(zeitraum, stand) {
   return { status: r.status, daten: r.daten };
 }
 
+/* Ausfall-Vorschlag (WP-I20): was die Oberfläche zeigen darf und die Kandidaten für genannte Ausfälle. Nur Lesen und Rechnen auf dem Server;
+   er entscheidet alles (Schalter, Betrieb, Rolle); jeder Fehler heißt „nicht verfügbar“. */
+export async function ausfallStatus() {
+  try {
+    const r = await ruf("ausfallvorschlag/status");
+    return r.status === 200 && r.daten && typeof r.daten.verfuegbar === "boolean" ? { verfuegbar: r.daten.verfuegbar } : { verfuegbar: false };
+  } catch { return { verfuegbar: false }; }
+}
+export async function ausfallLaden(anfrage) {
+  const r = await ruf("ausfallvorschlag", { method: "POST", body: JSON.stringify(anfrage) });
+  return { status: r.status, daten: r.daten };
+}
+
 /** Was steht zur Verfügung? Push braucht einen Schlüssel, Mail einen Dienst. */
 /* Befund W1-L2 (2026-12-03): mit Sitzung — der Server beantwortet /zustellung/schluessel nur angemeldet (401 sonst). */
 export async function zustellwerte() {
