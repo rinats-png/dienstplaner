@@ -1,0 +1,121 @@
+import { getStore } from "../lib/ablage.mjs";
+import { bremse, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
+import { bestandLesen, voruebergehend } from "../lib/bestand.mjs";
+import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
+import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant } from "../lib/rechte.mjs";
+import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
+import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
+import { kiBetriebsEntscheidung } from "../lib/ki-steuerung.mjs";
+import { laufenderTag } from "../lib/planfreigabe.mjs";
+import { offenePersonenAm } from "../lib/klaerung.mjs";
+import { ausfallVorschlag } from "../lib/intelligence/funktionen/ausfallvorschlag.mjs";
+import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
+
+/* ==========================================================================
+   AUSFALL-VORSCHLAG (WP-I20 Rest, F3) — „Wer kann einspringen, wenn diese Person an diesem Tag ausfällt?“
+
+     GET  /api/ausfallvorschlag/status  was die Oberfläche zeigen darf: { verfuegbar }
+     POST /api/ausfallvorschlag         { ausfaelle: [{ personId, von, bis? }] } → Kandidaten je Ausfalltag (nur gerechnet,
+                                        nichts eingeteilt, nichts geschrieben, nichts versendet)
+
+   Zwei Ebenen, beide Vorgabe AUS: die Konstante AUSFALL_AN (unten; aus = 404 vor jeder Prüfung, `config.aktiv`) und der Betrieb
+   (Hauptschalter, Pause, Mitbestimmungsfrage und Schalter F3 der Intelligence-Steuerung, ki-steuerung.mjs; nicht freigegeben = 404).
+   Danach entscheidet die WIRKSAME Rolle (Person im Betrieb, nicht der Zugangscode): nur Leitung und Planung; alle anderen
+   (Beschäftigte, Schichtverantwortung, Betriebsrat, Betreiber, Kunde, Demo-, Sicherungs- und Intelligence-Zugänge, unbekannte Rollen,
+   Zugänge ohne Person) 403. Rolle, Person, Raum und Betrieb stammen nur aus der Sitzung; der Rumpf trägt nur die Ausfälle.
+   Personen mit offenem Krankmeldungsfall an dem Tag sind nie Kandidat (RB-5): der Weg übergibt dem Kern `ausgeschlossenAm`
+   (die Intelligence-Schicht liest selbst keine Fälle). Die Antwort nennt weder Abwesenheitsart noch Grund, Notiz oder Fall.
+   Kein Modell, kein Gateway, kein Netz: der erklärende Text ist „nicht verfügbar“.
+   ========================================================================== */
+
+/** Schalter des Ausfall-Vorschlags (WP-I20). Harte Konstante im Code nach dem Muster von AENDERUNGEN_AN, ENTWURFSMODELL_AN und PLANER_AN,
+    ausdrücklich NICHT über die Umgebung schaltbar; Vorgabe false. Nur die Prüfungen schalten sie um, über den Parameter `an` von
+    `ausfallvorschlagBehandeln`. Aus: der Weg ist nicht eingehängt (`config.aktiv`) und antwortet auch beim direkten Aufruf 404. */
+export const AUSFALL_AN = false;
+
+const store = () => getStore({ name: "centric", consistency: "strong" });
+const antwort = (d, status = 200) => new Response(JSON.stringify(d), {
+  status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
+
+const PLANUNG = new Set(["leitung", "planer"]);
+const FREMD = (s) => s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true;
+
+/** Fehlercode des Kerns → Antwort. Nie ein Text aus dem Kern (er könnte Daten nennen). */
+function kernFehler(e) {
+  const c = e && typeof e.code === "string" ? e.code : "";
+  if (c === "KI_AUS" || c === "KI_FUNKTION" || c === "KI_NICHT_GEFUNDEN") return antwort({ fehler: "Gibt es nicht." }, 404);
+  if (c === "KI_ROLLE") return antwort({ fehler: "Keine Berechtigung." }, 403);
+  if (c === "KI_EINGABE") return antwort({ fehler: "Ungültig.", text: "Bitte höchstens 5 Ausfälle senden, je höchstens 7 Tage, zusammen höchstens 14 Tage." }, 400);
+  /* Bewusst 403, nie 401: ein 401 beendet in der Oberfläche die Sitzung. Die Sitzung ist hier schon geprüft. */
+  if (c === "KI_NICHT_ANGEMELDET") return antwort({ fehler: "Keine Berechtigung." }, 403);
+  return null;
+}
+
+export default (req) => ausfallvorschlagBehandeln(req);
+
+/** @param {Request} req @param {boolean} [an] nur für Prüfungen (Vorgabe AUSFALL_AN) */
+export async function ausfallvorschlagBehandeln(req, an = AUSFALL_AN) {
+  const url = new URL(req.url);
+  const pfad = url.pathname;
+  const istStatus = pfad === "/api/ausfallvorschlag/status";
+  const istListe = pfad === "/api/ausfallvorschlag";
+  if (!istStatus && !istListe) return antwort({ fehler: "Unbekannter Pfad." }, 404);
+  if ((istStatus && req.method !== "GET") || (istListe && req.method !== "POST")) return antwort({ fehler: "Methode nicht erlaubt." }, 405);
+  if (!istStatus && !herkunftErlaubt(req)) return antwort({ fehler: "Diese Anfrage kommt nicht von der Anwendung." }, 403);
+  /* Erste Ebene (auch hier, falls die Funktion ohne `config.aktiv` gerufen wird): aus = 404, noch vor der Sitzung. */
+  if (an !== true) return antwort({ fehler: "Gibt es nicht." }, 404);
+
+  try {
+    const s = (await arbeitssitzungLesen(req, { store: store() })).sitzung;
+    if (!s) return antwort({ fehler: "Nicht angemeldet." }, 401);
+    if (s.rolle === "betreiber" || !sitzungsRolleBekannt(s.rolle) || FREMD(s)) return antwort({ fehler: "Keine Berechtigung." }, 403);
+    if (typeof s.person !== "string" && typeof s.person !== "number") return antwort({ fehler: "Keine Berechtigung." }, 403);
+
+    const gelesen = await bestandLesen(store(), s.bestand);
+    const bestand = gelesen && gelesen.bestand;
+    const rolleWirksam = wirksameRolle(s, bestand);
+    if (rollenSitzungOhneFaktor(s, rolleWirksam)) {
+      await sitzungBeenden(merkmalAus(req));
+      return antwort({ fehler: "Für diese Rolle ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" }, 401);
+    }
+    if (!PLANUNG.has(rolleWirksam)) return antwort({ fehler: "Keine Berechtigung." }, 403);
+
+    /* Zweite Ebene: der Betrieb. Nicht freigegeben, pausiert oder unlesbar: für die Oberfläche „nicht vorhanden“. */
+    const mandant = eigenerMandant(bestand, s);
+    const betriebOk = !!mandant && kiBetriebsEntscheidung(mandant.einstellungen, "F3") === "OK";
+    if (istStatus) return antwort({ verfuegbar: betriebOk });
+    if (!betriebOk) return antwort({ fehler: "Gibt es nicht." }, 404);
+
+    const bz = await bremse("ausfallvorschlag", kennungPerson(s));
+    if (!bz.frei) return zuVielAntwort(bz.wartet);
+
+    const rumpf = await req.json().catch(() => null);
+    if (zuTief(rumpf)) return antwort(zuTiefRumpf(), 400);
+    if (!rumpf || typeof rumpf !== "object" || Array.isArray(rumpf) || Object.keys(rumpf).some((k) => k !== "ausfaelle"))
+      return antwort({ fehler: "Ungültig.", text: "Bitte nur die Ausfälle senden." }, 400);
+
+    const sitzung = { ...s, rolle: rolleWirksam, person: String(s.person) };
+    /* RB-5: offene Krankmeldungsfälle gehören nicht in die Intelligence-Schicht. Der Weg liefert nur die Kennungen, die an dem Tag nie
+       Kandidat sind — aus der Sicht der Rolle UND aus dem eigenen Betrieb (Vereinigung: im Zweifel wird mehr ausgeschlossen, nie weniger). */
+    const ausgeschlossenAm = (sicht, tag) => [...offenePersonenAm(sicht, tag), ...offenePersonenAm(mandant, tag)];
+    const r = await ausfallVorschlag({
+      sitzung, anfrage: rumpf, heute: laufenderTag(), ladeBestand: async () => bestand, ausgeschlossenAm,
+      schalter: { prozess: () => "an", laufzeit: () => (betriebOk ? "an" : "aus") },
+      funktionenFreigegeben: ["F3"],
+    });
+    return antwort(r);
+  } catch (e) {
+    const k = kernFehler(e);
+    if (k) return k;
+    if (voruebergehend(e)) return antwort({ fehler: "Gerade nicht verfügbar.", text: "Bitte in einigen Sekunden noch einmal versuchen." }, 503);
+    /* Nie der Text der Ausnahme: er könnte Plandaten nennen. */
+    await protokoll("fehler", kennungPerson(null), "ausfallvorschlag", "Fehler im Ausfall-Vorschlag").catch(() => {});
+    return antwort({ fehler: "Serverfehler", text: "Das hat nicht geklappt. Versuch es noch einmal." }, 500);
+  }
+}
+
+export const config = {
+  path: ["/api/ausfallvorschlag", "/api/ausfallvorschlag/status"],
+  rumpfMax: 2048,
+  aktiv: () => AUSFALL_AN === true,
+};

@@ -129,6 +129,10 @@ beforeAll(async () => {
   T.lt_c = await sitzung("AENE-LLLL-0014", "leitung", "lt", "m-c", "aen3");
   T.ma_d = await sitzung("AENF-MMMM-0015", "mitarbeiter", "ma", "m-d", "aen4");
   T.lt_d = await sitzung("AENG-LLLL-0016", "leitung", "lt", "m-d", "aen4");
+  /* H8: Sitzungen ohne zweiten Faktor, als Beschäftigte angelegt, deren Person im Betrieb Leitung oder Planung ist (wirksame Rolle). Je Probe eine, sie wird beendet. */
+  T.zf1 = await sitzung("AENL-MMMM-0021", "mitarbeiter", "lt", "m-a");
+  T.zf2 = await sitzung("AENM-MMMM-0022", "mitarbeiter", "pl", "m-a");
+  T.zf3 = await sitzung("AENN-MMMM-0023", "mitarbeiter", "lt", "m-a");
 }, 180000);
 afterAll(async () => { await rm(wurzel, { recursive: true, force: true }); });
 beforeEach(() => { an = true; process.env.CENTRIC_KI_MODUS = "an"; });
@@ -421,5 +425,28 @@ describe("H7 Grenzen", () => {
     const r = await liste(T.lt);
     expect(r.text).not.toMatch(/\bKI\b|Intelligence|künstlich|Sprachmodell/i);
     expect(r.zusammenfassung).toMatchObject({ verfuegbar: false });
+  });
+});
+
+describe("H8 Zweiter Faktor (Pflicht an)", () => {
+  const PFLICHT = "CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT";
+  const mitPflicht = async (f) => { process.env[PFLICHT] = "1"; try { return await f(); } finally { delete process.env[PFLICHT]; } };
+  it("Leitung oder Planung ohne zweiten Faktor (wirksame Rolle) bekommen 401 mit zweifaktor neu-anmelden, ohne Daten; die Sitzung ist danach beendet", async () => {
+    /* Kontrolle: ohne Pflicht gelten dieselben Sitzungen mit der wirksamen Rolle. */
+    expect((await status(T.zf1)).art).toBe("planung");
+    expect((await liste(T.zf2)).http).toBe(200);
+    for (const [name, t, f] of [["status", T.zf1, status], ["liste", T.zf2, liste], ["gesehen", T.zf3, (x) => gesehen(x, { zeitraum: ZR, stand: "a".repeat(32) })]]) {
+      const r = await mitPflicht(() => f(t));
+      expect(r.http, `${name}: ${r.text}`).toBe(401);
+      expect(r.zweifaktor, name).toBe("neu-anmelden");
+      expect(r.ereignisse, name).toBeUndefined();
+      expect(r.verfuegbar, name).toBeUndefined();
+      expect(r.text, name).not.toContain(MARKER.ma);
+      /* Beendet, nicht nur abgewiesen: auch ohne Pflicht gilt die Sitzung nicht mehr. */
+      expect((await f(t)).http, `${name} danach`).toBe(401);
+    }
+    expect(await speicherSchluessel()).not.toContain("aenderungsstand:aen:zf");
+    /* Beschäftigte sind von der Pflicht nicht betroffen. */
+    expect((await mitPflicht(() => liste(T.ma))).http).toBe(200);
   });
 });

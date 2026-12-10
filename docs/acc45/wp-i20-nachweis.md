@@ -20,9 +20,70 @@ Echte Modellaufrufe mit Personendaten bleiben hinter E-25/E-26; es gibt in diese
 
 ## Offen
 
-1. **HTTP-Weg:** Eine Route existiert nicht (wie bei WP-I24). Einhängung in `server/funktionen/`, `RECHTEMATRIX.md`, Routeninventar und Betreiberfreigabe stehen aus; der Aufrufer muss `ausgeschlossenAm: offenePersonenAm` übergeben.
+1. **HTTP-Weg:** erledigt, siehe „WP-I20 Rest“ unten (dunkel hinter der Konstante `AUSFALL_AN`, Vorgabe `false`). Die Betreiberfreigabe zum Einschalten steht weiter aus.
 2. **Gateway-Text (F3)** mit Schema, Prüfer und Klasse A: fehlt; live E-25.
 3. **Golden um Ruhezeit-/Folgegrenzen** (Review-Hinweis #174): nicht Teil dieses Schnitts.
 4. **Zeitumstellung in `ruhezeit.ist`:** Der Befundfakt zählt sie, Near-Miss/Spielraum nicht (ist + Spielraum ≠ Grenze an den Umstellungsnächten, 2026-03-29: 420 statt 480; 2026-10-25: 540 statt 480). Offene Produkt-/Engine-Frage; hier bewusst nicht geändert.
 5. **Betriebsratsmitglieder** sind wie in der Engine Kandidaten (keine eigene Entscheidung in diesem Paket).
 6. Hinweis: Krankmeldungsfälle liegen in der Sicht im Speicher; nur der statische RB-5-Wächter (`rb5-klaerung.test.js`) verhindert direkte Lesezugriffe der Intelligence-Schicht.
+
+---
+
+# WP-I20 Rest — dunkler HTTP-Weg und Karte für den Ausfall-Vorschlag
+
+Stand: implementiert und lokal getestet (nur gezielte Läufe, `--maxWorkers=2`; keine Volltests, kein Browser). Nicht integriert, nicht auf Staging
+geprüft, nicht produktiv, nicht unabhängig reviewt. In der Produktion AUS: beide Wege antworten 404, solange die Konstante `AUSFALL_AN` im Code
+`false` ist (Vorgabe). Es gibt keine neue Umgebungsvariable; `w71-schalter-ausnahmen`, `schalter.mjs` und `RELEASE-SCHALTER.json` sind unverändert.
+
+| Teil | Datei |
+|---|---|
+| Weg | `server/funktionen/ausfallvorschlag.mjs`: `GET /api/ausfallvorschlag/status`, `POST /api/ausfallvorschlag` |
+| Schalter (erste Ebene) | Konstante `AUSFALL_AN` (Muster `AENDERUNGEN_AN`); nur die Prüfungen schalten über den Parameter `an` von `ausfallvorschlagBehandeln` |
+| Bremse | `server/lib/schutz.mjs`, `GRENZEN.ausfallvorschlag`: 20 je Minute je Person |
+| Rechte, Inventar | `RECHTEMATRIX.md` (zwei Zeilen), `pruefungen/routen-inventar.test.js`, Leserliste in `pruefungen/arbeitssitzung.test.js` |
+| Oberfläche | `src/ansichten/intelligence/AusfallVorschlag.jsx` (`AusfallVorschlag`, `AusfallFormular`, `AusfallKarte`), eingehängt in `src/ansichten/prioritaeten.jsx` neben `AenderungenKarte`; Abrufe `ausfallStatus`, `ausfallLaden` in `src/speicher.js` |
+| Tests | `pruefungen/intelligence-ausfall-http.test.js` (22), `pruefungen/intelligence-ausfall-ui.test.js` (12); beide laufen in `pruefung:intelligence` (Namenspräfix `intelligence-`) |
+
+## Reihenfolge im Weg (jede Stufe verweigert im Zweifel)
+
+1. Pfad und Methode (404/405), Herkunft (403, nur POST).
+2. Konstante `AUSFALL_AN` (aus: 404, **vor** Sitzung und Rumpf).
+3. Sitzung (401 nur ohne Sitzung); Betreiber, unbekannte Rolle, Demo-, Sicherungs-, Intelligence-, Platzhalterzugang oder Zugang ohne Person: 403.
+4. Wirksame Rolle (`wirksameRolle`: Person im Betrieb, nicht der Zugangscode); Faktor-Pflicht; nur `leitung`, `planer`, sonst 403.
+5. Betrieb: `kiBetriebsEntscheidung(einstellungen, "F3") === "OK"`; `status` meldet sonst `verfuegbar: false`, die Liste 404.
+6. Bremse (429), Rumpf (zu tief 400, nur der Schlüssel `ausfaelle`, sonst 400), danach der Kern `ausfallVorschlag` (zweite Rollenprüfung gegen die Positivliste, Freigabe, strenge Anfrageprüfung, Sicht über `bestandFuerRolle`).
+7. Fehler: nur Codes werden abgebildet (nie ein Text des Kerns); 503 bei vorübergehenden Ablagefehlern; sonst 500 mit allgemeinem Text und Protokolleintrag ohne Daten.
+
+## Per Test belegt
+
+- **Konstante aus:** 404 an beiden Wegen für jeden Wert außer genau `true`, auch ohne Sitzung; Umgebungsvariable wirkt nicht.
+- **Rollen:** Leitung und Planung 200 (gleiche Antwort); Beschäftigte, Schichtverantwortung, Betriebsrat, Betreiber, Kunde, Demo, Zugang ohne Person und Zugangscode „leitung“ einer im Betrieb als Beschäftigte geführten Person: 403; ohne oder mit erfundener Sitzung 401, eine gültige Sitzung nie 401.
+- **Betrieb:** ohne Freigabe F3 (Pause, Schalter aus, anderer Funktionsschalter, Hauptschalter aus, Frage fehlt oder „ja“, kaputte Einstellung): `verfuegbar: false`, Liste 404.
+- **Antwort:** genau die Felder des Kerns (Schlüssellisten exakt geprüft); keine Abwesenheitsart, kein Grund, keine Notiz, kein Fall, keine Klärungsmarkierung, keine Namen von Leitung, Planung, Schichtverantwortung, Betriebsrat, Person mit Abwesenheit oder offenem Fall. Person mit offenem Krankmeldungsfall nie Kandidat (weder direkt noch nahe); ohne den Fall ist sie Kandidat (Gegenprobe).
+- **Nichts geschrieben:** Bestand vor und nach mehreren Aufrufen byteweise gleich.
+- **Mandanten:** fremder Raum und fremder Betrieb nie sichtbar (beide Richtungen, auch bei gleichen Personenschlüsseln); eine nur im anderen Raum vorhandene Person ist „unbekannt“ ohne Namen; der Rumpf trägt keinen Raum, keine Rolle, keinen Betrieb, keinen Grund (jedes Zusatzfeld auf Rumpf- und Ausfallebene 400).
+- **Grenzen:** Rumpfform und -größen (400), Häufigkeit (429, andere Personen frei), Methode, Herkunft, unbekannter Unterweg, Fehlertexte nennen keine Anfragewerte, Quelltext ohne Gateway, Anbieter, Netz oder `process.env`.
+- **Oberfläche:** ohne `verfuegbar: true` nichts (kein Platzhalter, kein Wort „KI“), andere Rollen fragen den Server nicht; Anzeige nur der erlaubten Felder, unbekannte Hinderung ohne Rohkennung, Schadtext nur als Text.
+- **Mutationsproben (von Hand, Datei danach zurückgesetzt):** Rollenprüfung entfernt: 2 Tests rot (A3). `ausgeschlossenAm` auf leere Liste: 3 Tests rot (A4). Mandantenfilter (Raum fest statt aus der Sitzung): 2 Tests rot (A2, A5). Betriebsfreigabe immer wahr: 2 Tests rot (A2).
+
+## Hinweise für den unabhängigen Reviewer (Rechte, Mandantentrennung, Datensparsamkeit)
+
+1. **Ausschluss offener Fälle (RB-5):** Der Weg übergibt `ausgeschlossenAm = offenePersonenAm(sicht) ∪ offenePersonenAm(eigener Betrieb)`. Die Vereinigung ist Absicht (im Zweifel mehr ausschließen); die Kennungen verlassen den Weg nie. Bitte prüfen, dass die Intelligence-Schicht weiterhin keine Fälle liest (`rb5-klaerung.test.js` unverändert grün).
+2. **Antwort nennt `personId` und Namen der Sicht** (Leitung und Planung sehen den ganzen Betrieb; die Schichtverantwortung ist ausgeschlossen). Über die Kennung der genannten Person lässt sich nur ablesen, ob sie im eigenen Betrieb existiert (`unbekannt`) und ob sie an dem Tag einen Dienst hat (`kein_dienst`) — beides ist Planungswissen der Rolle, keine Abwesenheitsangabe. Frage an den Reviewer: Ist „kein_dienst“ für eine Person mit Abwesenheit akzeptabel? Der Kern rechnet den Dienst ohne ihre Abwesenheiten (der Dienst, den sie hätte); `kein_dienst` entsteht daher nur, wenn der Plan keinen Dienst vorsieht, nie wegen einer Abwesenheit (Test: kranke Person ohne Plandienst).
+3. **Keine Personenfelder in KI-Fäden:** Es gibt keinen Modellaufruf, kein Gateway, keinen Import aus `intelligence/gateway` (Quelltextprobe im HTTP-Test); der Planer-Positivlistenwächter (`intelligence-planer-projektion`) ist nicht berührt, weil die Planerkette nicht verändert wurde.
+4. **Zwei Ebenen:** Konstante und Betriebsfreigabe sind unabhängig; beide Vorgabe aus. Das Einschalten (Konstante `true` im Code) braucht Betreiberfreigabe und ist nicht Teil dieses Pakets.
+5. **Statuspfad:** `status` verrät Leitung und Planung nur `verfuegbar`; alle anderen bekommen 403, nicht 404 (wie WP-I24) — bitte bestätigen, dass dies für die Oberfläche (kein Sitzungsende) gewollt ist.
+6. **Bremse:** je Person und Raum (`kennungPerson`); die Zählung geschieht nach den Rollen- und Betriebsprüfungen, vor dem Rumpf.
+
+## Review-Auflagen (Opus-Review, umgesetzt)
+
+- **Zweiter Faktor:** Test A7 mit eingeschalteter Pflicht (`CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT=1`, nur in der Prüfung): eine als Beschäftigte angelegte Sitzung ohne Faktor, deren Person im Betrieb Leitung oder Planung ist, bekommt an beiden Wegen 401 mit `zweifaktor: "neu-anmelden"`, ohne Daten; die Sitzung ist danach beendet. Eine als Leitung angelegte Sitzung weist schon die Sitzungsprüfung ab. Mutation „`rollenSitzungOhneFaktor` aus“: Test rot. Dieselbe Probe (H8) für WP-I24 in `intelligence-aenderungen-http.test.js`, Mutation dort ebenfalls rot; kein Produktcode geändert.
+- **500-Pfad:** Test A7 erzwingt einen Fehler in der Betriebsentscheidung (Mock der Prüfung): Antwort nur `{fehler, text}` mit allgemeinem Text, weder Ausnahmetext noch Plandaten. Mutation „Ausnahmetext in die Antwort“: Test rot.
+- **Notschalter:** `schalter.prozess` ist in beiden Wegen fest `() => "an"` gesetzt (wie WP-I24); die Abschaltung läuft nur über die Konstante und die Betriebsfreigabe. Wird später `CENTRIC_KI_MODUS` verdrahtet, müssen `server/funktionen/ausfallvorschlag.mjs` und `server/funktionen/planaenderungen.mjs` beide nachgezogen werden.
+
+## Weiter offen
+
+- Gateway-Text (F3) mit Schema, Prüfer und Klasse A: fehlt; live erst mit E-25 (nicht Teil dieses Pakets).
+- Zeitumstellung in `ruhezeit.ist` (Punkt 4 oben): unverändert, Produktfrage. Die Karte zeigt deshalb nur „es fehlen N Min.“ (`spielraumMin`), nicht die Ruhezeit selbst; an Umstellungsnächten kann diese Zahl um 60 abweichen.
+- Browser- und Bedienprobe der Karte (isoliert über `werkzeug/isoliert.sh`) steht aus; geprüft ist nur die Darstellung per `renderToStaticMarkup`. Da der Weg dunkel ist, ist die Karte im Browser derzeit nicht erreichbar.
+- Aktivierung: nicht erfolgt, nicht vorgesehen.

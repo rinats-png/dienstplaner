@@ -13,6 +13,7 @@ import { monatslage as ppugvMonatslage } from "../ppugv.js";
 import { AufgabeSymbol } from "./stempeluhr.jsx";
 import { KorrekturKarte } from "./korrekturen.jsx";
 import { AenderungenKarte } from "./intelligence/Aenderungsuebersicht.jsx";
+import { AusfallKarte } from "./intelligence/AusfallVorschlag.jsx";
 import { DienstKarte } from "./dienstkarte.jsx";
 import { personTag, besetzung, offeneErfassung, useSchutzkonflikte, nachweisLage, tagesaufgaben, einrichtungsstand, belastbarkeit } from "../lib/fachlogik.js";
 import { darf } from "../lib/berechtigung.js";
@@ -189,6 +190,7 @@ export function Prioritaeten({ sitz, akt, gehZu, oeffneTag }) {
         </div>)}
       {sitz.person && <KorrekturKarte sitz={sitz} akt={akt} />}
       {sitz.person && <AenderungenKarte rolle={sitz.person.rolle} />}
+      {sitz.person && <AusfallKarte rolle={sitz.person.rolle} personen={m.personen} />}
 
       {/* --------------------- Alles Weitere, eingeklappt ------------- */}
       {rest.length > 0 && (

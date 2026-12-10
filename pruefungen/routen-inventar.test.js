@@ -176,6 +176,8 @@ export const INVENTAR = {
   "/api/planaenderungen/status": ["intelligence-aenderungen-http.test.js"],   // WP-I24: Leitung, Planung, Beschäftigte; Konstante AENDERUNGEN_AN aus: 404
   "/api/planaenderungen": ["intelligence-aenderungen-http.test.js"],          // WP-I24: Planungssicht bzw. nur eigene Änderungen; fremde Rollen 403; Betrieb ohne F15 404
   "/api/planaenderungen/gesehen": ["intelligence-aenderungen-http.test.js"],  // WP-I24: legt nur den eigenen Stand ab
+  "/api/ausfallvorschlag/status": ["intelligence-ausfall-http.test.js"],   // WP-I20: nur Leitung, Planung; Konstante AUSFALL_AN aus: 404
+  "/api/ausfallvorschlag": ["intelligence-ausfall-http.test.js"],          // WP-I20: Kandidaten nur gerechnet; andere Rollen 403; Betrieb ohne F3 404; nichts geschrieben
 };
 
 /** Wege ohne eigene Zeile in RECHTEMATRIX.md — bewusst, mit Grund. */
