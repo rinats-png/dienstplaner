@@ -16,8 +16,8 @@ import { mittelZuKompetenz } from "../src/lib/fachlogik.js";
 
 const WIRT = "127.0.0.1:3000", RAUM = "ba2anlagen", ADMIN = "ba2-anlagen-verwaltung-0123456789";
 const GEHEIM = "GB-BA2-GEHEIMER-VERWEIS";
-const CODES = { LT: "BA2A-LEIT-0001", PL: "BA2A-PLAN-0002", SV: "BA2A-SVER-0003", MA: "BA2A-BESC-0004", BR: "BA2A-BETR-0005", MB: "BA2A-BESC-0006" };
-const ROLLE = { LT: ["leitung", "el"], PL: ["planer", "ep"], SV: ["subplaner", "es"], MA: ["mitarbeiter", "em"], BR: ["betriebsrat", "eb"], MB: ["mitarbeiter", "en"] };
+const CODES = { LT: "BA2A-LEIT-0001", PL: "BA2A-PLAN-0002", SV: "BA2A-SVER-0003", MA: "BA2A-BESC-0004", BR: "BA2A-BETR-0005", MB: "BA2A-BESC-0006", KU: "BA2A-KUND-0007" };
+const ROLLE = { LT: ["leitung", "el"], PL: ["planer", "ep"], SV: ["subplaner", "es"], MA: ["mitarbeiter", "em"], BR: ["betriebsrat", "eb"], MB: ["mitarbeiter", "en"], KU: ["kunde", "ek"] };
 const WOCHE = [true, true, true, true, true, false, false];
 const LINIE2 = { id: "anl2", art: "anlage", name: "Linie 2", kennung: "L2", mindestBesetzung: { N: 3 }, grundlage: GEHEIM,
   laufzeit: { wochentage: WOCHE, ausnahmen: [{ datum: "2026-12-25", laeuft: false }] } };
@@ -46,7 +46,7 @@ const startBestand = () => ({ version: 9, stand: 1, session: null, mandanten: [{
   pakete: ["industrie"], einstellungen: { ruhezeit: 11, maxFolge: 6, branchenmodule: { anlagen: { an: true } } },
   einheiten: [{ id: "e1" }], standorte: [], dienstarten: [NACHT], zyklus: { tage: ["-", "-", "-", "-", "-", "-", "-"] }, anker: "2026-01-05",
   betriebsmittel: [LINIE2, EIGENE, FREMDE, MITTEL], kompetenzen: [KOMPETENZ],
-  personen: [person("el", "leitung"), person("ep", "planer"), person("es", "subplaner"), person("em", "mitarbeiter"), person("en", "mitarbeiter"), person("eb", "betriebsrat")],
+  personen: [person("el", "leitung"), person("ep", "planer"), person("es", "subplaner"), person("em", "mitarbeiter"), person("en", "mitarbeiter"), person("eb", "betriebsrat"), person("ek", "kunde")],
   abweichungen: {}, anfragen: [], notrufe: [], nachrichten: [], dienstbuch: [], abwesenheiten: [] }] });
 const sitzung = async (k) => {
   const [rolle, personId] = ROLLE[k];
@@ -215,6 +215,55 @@ describe("B-A2 Rückschreiben gekürzter Betriebsmittel: die Antwort hängt nich
       });
     }
   }
+  for (const k of ["SV", "MA"]) {
+    for (const f of ["notiz", "grundlage", "mindestBesetzung"]) {
+      it(`${k}: Betriebsmittel anderer Art, ${f} richtig oder falsch mitgeschickt — dieselbe Antwort, gespeicherter Eintrag unverändert`, async () => {
+        const g = await lesen(T[k]);
+        const vorher = mittel(await lesen(T.LT), "bm-s");
+        const wert = (x) => (f === "mindestBesetzung" ? { N: x } : `${x}`);
+        const richtig = await speichern(T[k], g, (m) => { m.betriebsmittel.find((x) => x.id === "bm-s")[f] = f === "mindestBesetzung" ? MITTEL[f] : MITTEL[f] || GEHEIM; });
+        const falsch = await speichern(T[k], g, (m) => { m.betriebsmittel.find((x) => x.id === "bm-s")[f] = wert(77); });
+        expect(kern(falsch), `${k} ${f}`).toBe(kern(richtig));
+        expect(falsch.roh).not.toContain(GEHEIM);
+        expect(mittel(await lesen(T.LT), "bm-s")).toEqual(vorher);
+        expect(vorher).toEqual(MITTEL);
+      });
+    }
+  }
+  it("Rechte-Invariante bleibt: Schichtverantwortung ändert Zuweisung, Name, Art oder legt eine Anlage an — weiter 403, nichts gespeichert", async () => {
+    const vorher = (await lesen(T.LT)).bestand.mandanten[0].betriebsmittel;
+    const g = await lesen(T.SV);
+    for (const fn of [(m) => { m.betriebsmittel.find((x) => x.id === "anl2").personId = "es"; },
+      (m) => { m.betriebsmittel.find((x) => x.id === "anl2").name = "Umbenannt"; },
+      (m) => { m.betriebsmittel.find((x) => x.id === "anl2").art = "geraet"; },
+      (m) => { m.betriebsmittel.find((x) => x.id === "bm-s").seit = "2026-02-02"; },
+      (m) => { m.betriebsmittel.push({ id: "anl-neu", art: "anlage", name: "Neu", mindestBesetzung: { N: 1 } }); }]) {
+      const w = await speichern(T.SV, g, fn);
+      expect(w.status, w.roh.slice(0, 160)).toBe(403);
+    }
+    expect((await lesen(T.LT)).bestand.mandanten[0].betriebsmittel).toEqual(vorher);
+  });
+  it("SV: eine ältere Kopie eines Betriebsmittels mit Zusatzfeld, dessen Person inzwischen aus dem Bereich versetzt ist, blockiert das Speichern nicht", async () => {
+    const BMZ = { id: "bm-z", art: "schluessel", name: "Schlüssel Z", kennung: "Z-1", personId: "en", seit: "2026-01-05", notiz: GEHEIM };
+    const l0 = await lesen(T.LT);
+    expect((await speichern(T.LT, l0, (m) => { m.betriebsmittel.push(BMZ); })).status).toBe(200);
+    const alteKopie = mittel(await lesen(T.SV), "bm-z");
+    expect(alteKopie, "vorher sichtbar").toEqual({ id: "bm-z", art: "schluessel", name: "Schlüssel Z", kennung: "Z-1", personId: "en", seit: "2026-01-05" });
+    const l1 = await lesen(T.LT);
+    expect((await speichern(T.LT, l1, (m) => { m.einheiten.push({ id: "e2" }); m.personen.find((p) => p.id === "en").zugehoerigkeit = [{ ab: "2020-01-01", einheitId: "e2" }]; })).status).toBe(200);
+    const neu = await lesen(T.SV);
+    expect(mittel(neu, "bm-z"), "jetzt verborgen").toBeUndefined();
+    const w = await speichern(T.SV, neu, (m) => { m.betriebsmittel.push(alteKopie); });
+    expect(w.status, w.roh.slice(0, 200)).toBe(200);
+    expect(mittel(await lesen(T.LT), "bm-z")).toEqual(BMZ);
+  });
+  it("Kundenrolle (Altrolle) erhält Anlage und übrige Betriebsmittel vollständig", async () => {
+    const g = await lesen(T.KU);
+    expect(g.status, g.roh.slice(0, 160)).toBe(200);
+    expect(mittel(g, "anl2")).toEqual(mittel(await lesen(T.LT), "anl2"));
+    expect(mittel(g, "anl2").grundlage).toBeTruthy();
+    expect(mittel(g, "bm-s")).toEqual(MITTEL);
+  });
   it("SV: auch an einer für sie verborgenen Anlage (ausgegeben an eine Person außerhalb des Bereichs) hängt die Antwort nicht von Anlagenfeldern ab", async () => {
     const BM = { ...LINIE2, id: "anl-verborgen", name: "Verborgen", personId: "ex-fremd", seit: "2026-01-04" };
     const g0 = await lesen(T.LT);
@@ -233,10 +282,15 @@ describe("B-A2 Sichtfunktionen (Positivliste, fail-closed)", () => {
   it("die Positivliste ist festgelegt", () => {
     expect([...BETRIEBSMITTEL_FELDER_SICHT]).toEqual(["id", "art", "name", "kennung", "personId", "seit"]);
   });
-  it("Rückschreiben gekürzter Betriebsmittel: bei gespeicherter Kennung zählt nur die Positivliste, neue Einträge bleiben unberührt", () => {
-    const gek = betriebsmittelGekuerzt([LINIE2], [{ ...LINIE2, grundlage: "x" }, { id: "neu", name: "N", grundlage: "y" }]);
-    expect(gek[0]).toEqual({ id: "anl2", art: "anlage", name: "Linie 2", kennung: "L2" });
-    expect(gek[1]).toEqual({ id: "neu", name: "N", grundlage: "y" });
+  it("Rückschreiben gekürzter Betriebsmittel: gleiche Sicht → der gespeicherte Eintrag; sonst nur die Positivliste; neue Einträge unberührt", () => {
+    const umgestellt = { kennung: "L2", name: "Linie 2", id: "anl2", art: "anlage" };
+    const gek = betriebsmittelGekuerzt([LINIE2, MITTEL], [{ ...LINIE2, grundlage: "x" }, umgestellt, { ...LINIE2, name: "Umbenannt" },
+      { id: "bm-s", art: "schluessel", name: "Schlüssel Halle", kennung: "S-1", personId: null, seit: null }, { id: "neu", name: "N", grundlage: "y" }]);
+    expect(gek[0]).toBe(LINIE2);
+    expect(gek[1], "andere Schlüsselreihenfolge").toBe(LINIE2);
+    expect(gek[2]).toEqual({ id: "anl2", art: "anlage", name: "Umbenannt", kennung: "L2" });
+    expect(gek[3], "ältere Kopie ohne Zusatzfelder").toBe(MITTEL);
+    expect(gek[4]).toEqual({ id: "neu", name: "N", grundlage: "y" });
     expect(betriebsmittelGekuerzt(undefined, [1])).toEqual([1]);
   });
   it("Beschäftigte (betriebSicht) und Schichtverantwortung (betriebSichtSchicht): jedes zusätzliche Feld an einem Betriebsmittel fällt weg", () => {

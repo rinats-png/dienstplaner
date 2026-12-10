@@ -513,11 +513,17 @@ function einarbeitungEigen(w, ctx) {
 export const BETRIEBSMITTEL_FELDER_SICHT = Object.freeze(["id", "art", "name", "kennung", "personId", "seit"]);
 export const betriebsmittelSicht = (b) => nimm(b, BETRIEBSMITTEL_FELDER_SICHT);
 /** Rückschreiben gekürzter Betriebsmittel: An mitgeschickten Einträgen, deren Kennung gespeichert ist, zählt nur, was die Sicht
-    zeigt; alles andere verwirft der Server vor der Rückfüllung (die Antwort hängt nicht von verworfenen Werten ab). */
+    zeigt; alles andere verwirft der Server vor der Rückfüllung (die Antwort hängt nicht von verworfenen Werten ab). Stimmt die
+    Sicht des Mitgeschickten mit der Sicht des Gespeicherten überein (auch eine ältere Kopie, auch bei anderer Schlüsselreihenfolge),
+    gilt der gespeicherte Eintrag. */
 export function betriebsmittelGekuerzt(gespeichert, geschickt) {
   if (!Array.isArray(gespeichert) || !Array.isArray(geschickt)) return geschickt;
-  const bekannt = new Set(gespeichert.filter(istObj).map((b) => String(b.id)));
-  return geschickt.map((e) => (istObj(e) && bekannt.has(String(e.id)) ? betriebsmittelSicht(e) : e));
+  const bekannt = new Map(gespeichert.filter(istObj).map((b) => [String(b.id), b]));
+  return geschickt.map((e) => {
+    if (!istObj(e) || !bekannt.has(String(e.id))) return e;
+    const alt = bekannt.get(String(e.id)), kurz = betriebsmittelSicht(e);
+    return JSON.stringify(kurz) === JSON.stringify(betriebsmittelSicht(alt)) ? alt : kurz;
+  });
 }
 
 /* Betriebsmittel: was man selbst hat und was frei ist — nicht, wer welchen
