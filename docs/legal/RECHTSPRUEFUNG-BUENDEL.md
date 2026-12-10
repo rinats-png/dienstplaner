@@ -32,7 +32,7 @@ Grundlagen: `docs/legal/BACKUP-AUFBEWAHRUNG-ENTSCHEIDUNG.md` (Vorlage vom 07.11.
 | Sicherungsart | Aufbewahrung laut Quelltext | Wirkung | Beleg |
 |---|---|---|---|
 | restic außer Haus (Ablage) | `forget --keep-daily 7 --keep-weekly 4 --keep-monthly 12 --prune` | bis rund 12 Monate, nicht 60 Tage | `deploy/sicherung/sicherung-ausser-haus.sh:171-172` |
-| restic Widerrufbuch | 200 Stände bzw. 90 Tage | eigener Bestand (Zugangs- und Faktorwiderrufe) | `deploy/sicherung/README.md` (Zeile `widerrufbuch-sicherung.sh`) |
+| restic Widerrufbuch | 200 Stände bzw. 90 Tage | eigener Bestand (Zugangs-, Konto- und Faktorwiderrufe sowie das Löschbuch `loeschungen.json`) | `deploy/sicherung/README.md` (Zeile `widerrufbuch-sicherung.sh`) |
 | IONOS Object Storage (Ziel der restic-Sicherung) | Versionierung mit Löschmarkern; alte Versionen entfernt nur eine Lifecycle-Regel des Betreibers (`<TAGE_NICHT_AKTUELL>` ist ein Platzhalter) | **zweite Ebene:** auch nach `forget`/`prune` können Objektversionen weiter bestehen | `deploy/sicherung/s3-lifecycle.json.beispiel`, `deploy/sicherung/README.md` |
 | In-App-Sicherungen | 20 neueste je Kontingent immer, danach täglich bis 14 Tage, wöchentlich bis 90 Tage | Ausdünnen nach Alter nur im Modus `CENTRIC_DATENSCHUTZLAUF=an`, Vorgabe ist „vorschau“; die 20 neuesten bleiben auch über 90 Tage | `server/lib/datenschutzlauf.mjs:14-19`, `:160`, `:261-265`; `server/lib/aufbewahrung.mjs:193-199` |
 | Sicherung vor Datenschutzlauf | in derselben In-App-Ablage, keine eigene Kategorie und keine 7-Tage-Grenze gefunden | folgt dem In-App-Plan | `server/lib/datenschutzlauf.mjs` (Modus „an“: Sicherung vor dem Schreiben, `rechtliches/loeschkonzept.md:11`) |
