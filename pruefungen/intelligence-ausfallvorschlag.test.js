@@ -199,7 +199,7 @@ describe("Schalter wie das Gateway (ohne Import aus gateway/)", () => {
   it("dieselbe Entscheidung wie gatewayAn für jede Kombination, und derselbe Fehler wie GatewayFehler KI_AUS", async () => {
     const { gatewayAn, SCHALTER_AUS: GW_AUS } = await import("../server/lib/intelligence/gateway/schalter.mjs");
     const { GatewayFehler } = await import("../server/lib/intelligence/gateway/codes.mjs");
-    const werte = ["an", "aus", "", "AN", true, 1, null, undefined, {}, () => "an", () => "aus", () => true, () => { throw new Error("x"); }, async () => "an"];
+    const werte = ["an", "aus", "", "AN", " an", "an ", "An", "an\n", "\tan", "a n", true, 1, null, undefined, {}, () => "an", () => " an", () => "an\n", () => "aus", () => true, () => { throw new Error("x"); }, async () => "an"];
     const ebene = (w) => (typeof w === "function" ? w : () => w);
     const kombis = [undefined, null, 5, "an", {}, { prozess: () => "an" }, { laufzeit: () => "an" }, GW_AUS, ...werte.flatMap((a) => werte.map((b) => ({ prozess: ebene(a), laufzeit: ebene(b) })))];
     const hinein = (schalter) => ausfallVorschlag({ ausgeschlossenAm: offenePersonenAm, sitzung: S.leitung, anfrage: { ausfaelle: [ZIEL] }, heute: HEUTE,
