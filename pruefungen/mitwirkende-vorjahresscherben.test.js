@@ -108,6 +108,64 @@ describe("Mitwirkende: Vorjahresscherben ohne Jahresgrenze", { timeout: 240000 }
   });
 });
 
+/* Mehrjahreskette: Korrektur Januar 2028, Uhr eigens auf 2028 gestellt (danach zurück). */
+const JETZT_28 = "2028-02-05T09:00:00Z";
+const TAGE_28 = ["2028-01-05", "2028-01-06", "2027-01-05", "2027-01-06", "2027-12-07", "2026-12-07", "2026-03-03", "2028-02-02"];
+function korrektur28(mon) {
+  const m = betrieb();
+  m.abweichungen = {}; m.erfassung = {};
+  for (const t of TAGE_28) {
+    m.abweichungen[`a1|${t}`] = "F";
+    m.erfassung[`a1|${t}`] = { start: null, ende: null, bestaetigt: true, grund: "" };
+  }
+  const z = abschliessen(m, { monat: mon, trotzPrueffaellen: true }, WER_L1, new Date(JETZT_28), `ma-${mon}`, "2028-02-05");
+  expect("status" in z, z.grund).toBe(false);
+  const ex = lohnexportBestaetigen(z.mandant, { monat: mon, ...FL.lohnexportStand(z.mandant, mon), ...TROTZ }, WER_L1, new Date(JETZT_28), `le-${mon}`);
+  expect("status" in ex, `${ex.code} ${ex.grund}`).toBe(false);
+  const kb = korrekturBeginnen(ex.mandant, { monat: mon, anlass: "fehler", grund: "Regressionstest Vorjahresscherben" }, WER_L1, new Date(JETZT_28), `kb-${mon}`);
+  expect("status" in kb, kb.grund).toBe(false);
+  return kb.mandant;
+}
+const setze28 = (m, tag, wert) => ({ ...m, abweichungen: { ...m.abweichungen, [`a1|${tag}`]: wert },
+  erfassung: { ...m.erfassung, [`a1|${tag}`]: { start: null, ende: null, bestaetigt: true, grund: "" } } });
+
+describe("Mitwirkende: veralteter Stand und Mehrjahreskette", { timeout: 300000 }, () => {
+  it("Veralteter Stand (Drei-Wege-Abgleich): Änderung im Vorjahresmonat trägt die schreibende Person ein", async () => {
+    vi.setSystemTime(new Date(JETZT_28));
+    try {
+      const m = korrektur28("2028-01");
+      const raum = "vjs-veraltet";
+      const e0 = await B.bestandSchreiben(laden(), raum, { version: VERSION, mandanten: [m] }, { durch: "Pruefung" });
+      const e1 = await B.bestandSchreiben(laden(), raum, { version: VERSION, mandanten: [setze28(m, "2028-03-07", "F")] },
+        { durch: "Pruefung", erwarteterStand: e0.stand });
+      expect(e1.ok).toBe(true);
+      const { schreibKontext } = await import("../server/lib/schreibkontext.mjs");
+      const erg = await schreibKontext.run({ person: "l2" }, () => B.bestandSchreiben(laden(), raum,
+        { version: VERSION, mandanten: [setze28(m, "2027-12-08", "F")] }, { durch: "Pruefung", erwarteterStand: e0.stand }));
+      expect(erg.ok, JSON.stringify(erg).slice(0, 300)).toBe(true);
+      const g = (await B.bestandLesen(laden(), raum)).bestand.mandanten[0];
+      expect(g.monatsabschluss["2028-01"].korrektur.autoren || []).toContain("l2");
+    } finally { vi.setSystemTime(new Date(JETZT)); }
+  });
+
+  it("Mehrjahreskette: Änderung im Jahr davor des Vorjahres wirkt über offene Dezember-Monate auf den Korrekturmonat", async () => {
+    vi.setSystemTime(new Date(JETZT_28));
+    try {
+      const m = korrektur28("2028-01");
+      const raum = "vjs-mehrjahr";
+      const neuM = setze28(m, "2026-03-04", "F");
+      const { korrekturFingerabdruck } = await import("../server/lib/monatsabschluss.mjs");
+      expect(korrekturFingerabdruck(m, "2028-01")).not.toBe(korrekturFingerabdruck(neuM, "2028-01"));
+      await B.bestandSchreiben(laden(), raum, { version: VERSION, mandanten: [m] }, { durch: "Pruefung" });
+      const { schreibKontext } = await import("../server/lib/schreibkontext.mjs");
+      const erg = await schreibKontext.run({ person: "l2" }, () => B.bestandSchreiben(laden(), raum, { version: VERSION, mandanten: [neuM] }, { durch: "Pruefung" }));
+      expect(erg.ok).toBe(true);
+      const g = (await B.bestandLesen(laden(), raum)).bestand.mandanten[0];
+      expect(g.monatsabschluss["2028-01"].korrektur.autoren || []).toContain("l2");
+    } finally { vi.setSystemTime(new Date(JETZT)); }
+  });
+});
+
 describe("Endsaldo des Vorjahres aus dem eingefrorenen Dezember", { timeout: 240000 }, () => {
   it("Der Januar übernimmt den eingefrorenen Dezember-Stand, auch wenn sich danach Vertragsdaten ändern", () => {
     let m = betrieb();
