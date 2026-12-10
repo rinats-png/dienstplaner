@@ -33,6 +33,7 @@ import { ohneW136Lasttext } from "./w136-nachtrag.mjs";   // W136 c′ (Koordina
 import { ohneW161Entwurf } from "./w161-nachtrag.mjs";   // W161 (Koordinator 05.12., zu W160 B2): mobil.jsx Monatskachel „noch nicht veröffentlicht“, 1 Stelle, Kommentar dort
 import { ohneW162NurFrei } from "./w162-nachtrag.mjs";   // W162 (Koordinator 05.12., Folge aus W161): mobil.jsx Liste „Nur frei“ ohne Absturz, 3 Stellen, Kommentar dort
 import { ohneW164Texte } from "./w164-nachtrag.mjs";   // W164 (Koordinator 05.12., Opus-Befunde zu W162): mobil.jsx leere Liste bei Entwurf, „nicht beschäftigt“, 4 Stellen, Kommentar dort
+import { ohneWp19Gd } from "./wp19-gd-nachtrag.mjs";   // WP-19.7 GD-B1 (Review-Auflage): mobil.jsx Pausenfeld beim zweiten Ausstempeln, 3 Stellen, Kommentar dort
 import { ohneW168Leertext } from "./w168-nachtrag.mjs";   // W168 (Koordinator 05.12., Opus zu W164): mobil.jsx Leertext ganz/teilweise Entwurf, 1 Stelle, Kommentar dort
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -343,7 +344,7 @@ function rueckgerechnetMobil() {
     if (heutig.split(neu).length !== 2) throw new Error("Nachtrag Bedienung nicht genau einmal: " + neu.slice(0, 60));
     heutig = heutig.replace(neu, () => alt);
   }
-  let roh = ohneW136Lasttext(MOBIL, ohneW161Entwurf(MOBIL, ohneW162NurFrei(MOBIL, ohneW164Texte(MOBIL, ohneW168Leertext(MOBIL, heutig)))));   // W168, W164, W162, W161, dann W136 c′ (jüngste Änderungen zuerst zurückgenommen)
+  let roh = ohneW136Lasttext(MOBIL, ohneW161Entwurf(MOBIL, ohneW162NurFrei(MOBIL, ohneW164Texte(MOBIL, ohneW168Leertext(MOBIL, ohneWp19Gd(MOBIL, heutig))))));   // W168, W164, W162, W161, dann W136 c′ (jüngste Änderungen zuerst zurückgenommen)
   for (const [neu, alt] of [...NACHTRAG_W38_HEUTE, ...NACHTRAG_W38_PLAN]) {
     if (roh.split(neu).length !== 2) throw new Error("Nachtrag W38 nicht genau einmal: " + neu.slice(0, 60));
     roh = roh.replace(neu, () => alt);

@@ -3330,7 +3330,7 @@ async function behandeln(req, context, ctx) {
             if (lang2) mk2setzen("LANGER_DIENST");
             /* GD-B1: Eine Pause am zweiten Ausstempeln gilt wie beim ersten Paar (ganze Zahl 0–180, kürzer als die Anwesenheit
                beider Paare; sonst PAUSE_UNGUELTIG, Stempel bleibt) und ERSETZT die bisherige Tagespause der Ist-Zeit — sie
-               wird nicht addiert (die Stempeluhr belegt das Feld mit der bisherigen Pause vor). Das Original (a2.pause) hält die Angabe fest. */
+               wird nicht addiert (die Stempeluhr belegt das Feld beim zweiten Ausstempeln mit der schon erfassten Tagespause vor, pauseVorgabe). Das Original (a2.pause) hält die Angabe fest. */
             let pauseMin2;
             if (art === "ende" && rumpf.pause !== undefined && rumpf.pause !== null && rumpf.pause !== "") {
               const pz = pauseAngabe(rumpf.pause);

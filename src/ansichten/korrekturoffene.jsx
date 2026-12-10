@@ -8,6 +8,7 @@ import { NUM } from "../ui/thema.js";
 import { fKurz } from "../lib/datum.js";
 import { Pill, Btn } from "../ui/bausteine.jsx";
 import { MARKIERUNG_TEXT } from "../stempelvorgang.js";
+import { zweitesPaarFehltPruefer } from "../../server/lib/modul-stempelabschnitt.mjs";
 import { ZeitFormular } from "./korrekturen.jsx";
 
 /**
@@ -21,6 +22,8 @@ export function KorrekturOffene({ sitz, ym, akt }) {
   const darfKorrigieren = darf(sitz, "staff.edit");
   const name = (pid) => { const x = m.personen.find((q) => String(q.id) === String(pid)); return x ? `${x.vorname} ${x.nachname}` : pid; };
   const fehlend = [], altbestand = [];
+  /* GD-B2: dieselbe Regel wie der Monatsabschluss — erstes Paar gestempelt, zweites Paar eines geplanten geteilten Dienstes fehlt ganz. */
+  const zweitesFehlt = zweitesPaarFehltPruefer(m);
   for (const [k, e] of Object.entries(m.einstempeln || {})) {
     const [pid, datum] = k.split("|");
     if (!datum || !datum.startsWith(ym) || !e) continue;
@@ -28,7 +31,7 @@ export function KorrekturOffene({ sitz, ym, akt }) {
     const marken = e.markierungen || [];
     /* W56 D-2: auch ein zweites Stempelpaar am geteilten Dienst, offen oder zur Prüfung (GETEILT_PRUEFEN). */
     const a2 = e.abschnitt2 && typeof e.abschnitt2 === "object" ? e.abschnitt2 : null;
-    const geteiltFall = (!!a2 && !!a2.start && !a2.ende) || (!!ist && ist.bestaetigt !== true && String(ist.grund || "").startsWith("GETEILT_PRUEFEN"));
+    const geteiltFall = (!!a2 && !!a2.start && !a2.ende) || (zweitesFehlt !== null && zweitesFehlt(k, e) === true) || (!!ist && ist.bestaetigt !== true && String(ist.grund || "").startsWith("GETEILT_PRUEFEN"));
     const offenerFall = !e.start || !e.ende || geteiltFall || marken.includes("KONFLIKT") || marken.includes("START_VERALTET") || marken.includes("START_FEHLT");
     if (offenerFall && !(ist && ist.bestaetigt === true && ist.korrigiert === true)) fehlend.push({ pid, datum, e, ist });
     const person = m.personen.find((q) => String(q.id) === String(pid));
@@ -47,6 +50,7 @@ export function KorrekturOffene({ sitz, ym, akt }) {
           <span style={{ minWidth: 200, ...NUM }}>{name(pid)} · {fKurz(datum)}</span>
           <span style={{ ...NUM }}>Stempel {e.start || "–"}–{e.ende || "–"}{e.abschnitt2 ? ` · ${e.abschnitt2.start || "–"}–${e.abschnitt2.ende || "–"}` : ""}</span>
           {ist && ist.bestaetigt !== true && String(ist.grund || "").startsWith("GETEILT_PRUEFEN") && <Pill size="sm" tone="warn">{MARKIERUNG_TEXT.GETEILT_PRUEFEN}</Pill>}
+          {!e.abschnitt2 && zweitesFehlt !== null && zweitesFehlt(`${pid}|${datum}`, e) === true && !(ist && ist.korrigiert === true) && <Pill size="sm" tone="warn">zweites Stempelpaar fehlt</Pill>}
           {ist && ist.bestaetigt && <span style={{ color: C.dim, ...NUM }}>gilt {ist.start}–{ist.ende}</span>}
           {(e.markierungen || []).map((x) => <Pill key={x} size="sm" tone="warn">{MARKIERUNG_TEXT[x] || x}</Pill>)}
           {art === "altbestand" && <Pill size="sm" tone="warn">früher ohne Prüfung bestätigt — zählt nicht</Pill>}

@@ -397,7 +397,7 @@ export function offenePunkte(m, monat, opt) {
 export function* offenePunkteSchritte(m, monat, opt) {
   /* GD-B2: Fehlt einem geplanten geteilten Dienst das zweite Stempelpaar, ist das ein Prüffall (unvollständiger Stempel,
      Entscheidung 04.12.2026 Nr. 3 sinngemäß: Prüffall statt Kürzung). Die Modulregistry kennt diese Funktion nicht — der Aufrufer
-     (Handler) übergibt `zweitesPaarFehlt(schluessel, eintrag)` nur bei wirkendem Modul; ohne sie unverändert wie bisher. */
+     (Handler) übergibt `zweitesPaarFehlt(schluessel, eintrag)` nur bei wirkendem Modul; ohne sie unverändert wie bisher (die Vorschau der Korrekturrevision übergibt sie nicht; dort zählt nur differenz/abdruck). */
   const zweitesFehlt = opt && typeof opt.zweitesPaarFehlt === "function" ? opt.zweitesPaarFehlt : null;
   const st = m && objekt(m.einstempeln) ? m.einstempeln : {};
   const erf = m && objekt(m.erfassung) ? m.erfassung : {};

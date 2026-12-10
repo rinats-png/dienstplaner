@@ -459,13 +459,31 @@ describe("GD-13 Pause beim zweiten Ausstempeln (GD-B1: letzte Angabe ersetzt)", 
       expect(m.erfassung[`${pid}|${TAG}`].pause, String(falsch)).toBe(15);
     }
   });
-  it("Pause so lang wie die Anwesenheit beider Paare (11 h): PAUSE_UNGUELTIG, nichts verloren", async () => {
+  it("Pause über 180 min (PAUSE_MAX): PAUSE_UNGUELTIG, nichts verloren", async () => {
     await lang("wp19gdpause4");
     const e = await paare("wp19gdpause4", "a5", 1400, undefined, 660);
     expect(e[3].status).toBe(200);
     const m = await stand("wp19gdpause4");
     expect(m.einstempeln[`a5|${TAG}`].abschnitt2.markierungen).toContain("PAUSE_UNGUELTIG");
     expect(m.erfassung[`a5|${TAG}`]).not.toHaveProperty("pause");
+  });
+  it("Längenprüfung gegen die Anwesenheit beider Paare (20 + 30 min): 49 gültig (länger als das zweite Paar allein), 50 = Anwesenheit ungültig", async () => {
+    const KURZ = { id: "K", name: "Kurz geteilt", start: "06:00", ende: "06:20", zweiterAbschnitt: { start: "10:00", ende: "10:30" } };
+    await raum("wp19gdpause6", betrieb("m1", { dienstarten: [KURZ, FRUEH], abweichungen: Object.fromEntries(["a1", "a2"].map((x) => [`${x}|${TAG}`, "K"])) }));
+    for (const [pid, n0, pause] of [["a1", 1600, 49], ["a2", 1610, 50]]) {
+      for (const [uhr, art, id] of [["05:00:00Z", "start", n0], ["05:20:00Z", "ende", n0 + 1], ["09:00:00Z", "start", n0 + 2], ["09:30:00Z", "ende", n0 + 3]]) {
+        zeitAuf(`${TAG}T${uhr}`);
+        const e = await stempeln("wp19gdpause6", pid, { art, clientEventId: ID(id), ...(art === "ende" && id === n0 + 3 ? { pause } : {}) });
+        expect(e.status, e.roh).toBe(200);
+      }
+    }
+    const m = await stand("wp19gdpause6");
+    expect(m.einstempeln[`a1|${TAG}`].abschnitt2).toMatchObject({ pause: 49 });
+    expect(m.einstempeln[`a1|${TAG}`].abschnitt2.markierungen || []).not.toContain("PAUSE_UNGUELTIG");
+    expect(m.erfassung[`a1|${TAG}`].pause).toBe(49);
+    expect(m.einstempeln[`a2|${TAG}`].abschnitt2.markierungen).toContain("PAUSE_UNGUELTIG");
+    expect(m.einstempeln[`a2|${TAG}`].abschnitt2).not.toHaveProperty("pause");
+    expect(m.erfassung[`a2|${TAG}`]).not.toHaveProperty("pause");
   });
   it("Wiederholung derselben Kennung: ein Ereignis, die Pause bleibt 30 (nicht verdoppelt), Antwort „wiederholt“", async () => {
     await lang("wp19gdpause5");
