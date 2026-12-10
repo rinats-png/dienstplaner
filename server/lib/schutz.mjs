@@ -416,6 +416,9 @@ export const GRENZEN = {
   /* Löschlauf der Leitung (WP-48.4, POST /api/loeschlauf): selten gebraucht (Vorschau, dann Ausführung), je Lauf
      O(Bestand) unter der Raumsperre — eine knappe eigene Grenze statt des Schreibbudgets. */
   loeschlauf: { versuche: 10,  fenster: 60,   sperre: 60 },
+  /* Objektbericht (WP-19.3 M-OB1, GET /api/objektbericht): je Aufruf rechnet der Server über den Zeitraum und den Betrieb —
+     eine knappe eigene Grenze, getrennt vom Bestandsabruf gezählt (Rechenaufwand begrenzen). */
+  objektbericht: { versuche: 20, fenster: 60, sperre: 60 },
   /* Stempeln (WP-47). Eigene Arten, damit eine Stempelspitze weder die
      Planung (schreiben) blockiert noch von ihr gebremst wird.
        stempeln        je PERSON: niemand stempelt zehnmal in der Minute; ein
