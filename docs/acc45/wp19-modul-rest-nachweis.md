@@ -188,7 +188,7 @@ wirkt je Betrieb nur mit Buchung, Einschalten, bestätigter Mitbestimmung und wi
 
 | Teil | Stand | Beleg |
 |---|---|---|
-| Serverseitige Rechnung | umgesetzt: Der Bericht wird am Server auf der Sicht der Rolle (`bestandFuerAntwort`) gerechnet; die bestätigte Dienstzeit (OB-2) liegt jetzt im Serverkern `server/lib/modul-objektbericht-dienstzeit.mjs`, die Browser-Datei `src/module/dienstzeit.js` importiert ihn und behält nur die Sitzungsprüfung (verhaltensgleich, bestehende Tests grün) | `server/lib/modul-objektbericht-weg.mjs`, `modul-objektbericht-dienstzeit.mjs` |
+| Serverseitige Rechnung | umgesetzt: Der Bericht wird am Server auf der Sicht der Rolle (`bestandFuerAntwort`) gerechnet; die bestätigte Dienstzeit (OB-2) liegt jetzt im Serverkern `server/lib/modul-objektbericht-dienstzeit.mjs`, die Browser-Datei `src/module/dienstzeit.js` importiert ihn und behält nur die Sitzungsprüfung (verhaltensgleich, bestehende Tests grün) | `server/lib/modul-objektberichtweg.mjs`, `modul-objektbericht-dienstzeit.mjs` |
 | Endpunkt | umgesetzt: `GET /api/objektbericht?objekt=…&von=…&bis=…[&format=csv]`, nur lesend, Handler in `server/funktionen/daten.mjs` (Abschnitt vor „Lohnarten“) | `RECHTEMATRIX.md` §2, `routen-inventar.test.js` |
 | Mindestaggregation | umgesetzt als Verdichtung je Posten über den Zeitraum (`objektberichtVerdichtung`: Soll, bewertetes Soll, Ist, Fehlbestand, ungeklärte Zeilen) und **Hinweis bei kleinen Zahlen** (Soll unter 3, `OBJEKTBERICHT_MINDESTZAHL`). Der Wert 3 ist **vorläufig, fachlich zu entscheiden**; es wird nichts unterdrückt, nur gekennzeichnet. Der Hinweis steht im JSON (`verdichtung`) **und in der CSV** (Kopfzeile `Hinweis;…` und Spalte `Kleine Zahl` = ja je betroffener Zeile) | `modul-objektbericht.mjs` |
 | CSV | `format=csv` liefert genau eine Antwort: die Datei (`csv`, mit UTF-8-Kennung am Anfang für Excel, wie die übrigen CSV-Ausgaben des Systems) und die `hinweise`, ohne den Bericht noch einmal als JSON. Die Browser-Ausgabe (`objektbericht-ausgabe.js`) schreibt dieselbe CSV ohne UTF-8-Kennung (Test pinnt Gleichheit mit `objektberichtCsv`); Angleichen bei der Umstellung der Oberfläche | E4 |
@@ -226,7 +226,7 @@ Prüfungen (`objektbericht-endpunkt.test.js`): L1 gleiche Antwort mit und ohne Z
 
 ### 5.3 Prüfungen
 
-`npm run pruefung:objektbericht-endpunkt` (`pruefungen/objektbericht-endpunkt.test.js`, 17 Tests, in `npm run pruefung` verdrahtet): E1 Leitung/Planung Zahlen und „ungeklärt“ (inkl. unbestätigter Erfassung), E2 Datensparsamkeit (JSON und CSV),
+`npm run pruefung:objektbericht-dienstzeit` (darin `pruefungen/objektbericht-endpunkt.test.js`; das Skript läuft in der CI), 17 Tests, in `npm run pruefung` verdrahtet): E1 Leitung/Planung Zahlen und „ungeklärt“ (inkl. unbestätigter Erfassung), E2 Datensparsamkeit (JSON und CSV),
 E3 Mindestaggregation, E4 CSV, E5 Gleichheit mit der Browser-Rechnung auf der Rollensicht, E6 Rollen, E7 Mandanten- und Raumtrennung, E8 Modulbedingungen, E9 Eingaben und Methoden, E10 schreibt nichts, E11 reproduzierbar, L1 bis L3 Rechenaufwand und eigene Bremse, Kern-Tests.
 Dazu unverändert grün: `objektbericht-dienstzeit`, `objektbericht-ausgabe`, `modul-objektbericht`, `routen-inventar`, `rechtematrix(-zeilen)`, `sitzungsinventar`, `modul-rechte-wp19`, `prozess-wachen`; `tsc`, `eslint` (keine neuen Befunde), `werkzeug/v4-inventar.mjs --streng`.
 

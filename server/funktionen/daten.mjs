@@ -129,7 +129,7 @@ import { auskunftBauen, auskunftQuelleLeitung, protokollZurPerson, kontoFuerAusk
 import { modulProtokollZeilen, bestandOhneModuleinstellungen, BRANCHENMODULE, bestandGrenzenFehler, GRENZE_UNGUELTIG_CODE } from "../lib/branchenmodule.mjs";
 import { bestandTarifbindungFehler, TARIFBINDUNG_UNGUELTIG_CODE } from "../lib/tarifbindung.mjs";
 import { wachbuchAnhaengen, wachbuchEintragRolle, WACHBUCH_RUMPF_MAX, WB } from "../lib/modul-wachbuchweg.mjs";
-import { objektberichtAbfrage, objektberichtErzeugen, objektberichtRolle, OB } from "../lib/modul-objektbericht-weg.mjs";
+import { objektberichtAbfrage, objektberichtErzeugen, objektberichtRolle, OB } from "../lib/modul-objektberichtweg.mjs";
 import { zweitesPaar, zweitesPaarGrenze, erfassungZweiterAbschnitt, paarUeberLuecke, GETEILT_PRUEFEN } from "../lib/modul-stempelabschnitt.mjs";
 import { bereichsprotokollArchivieren, bereichsprotokollArchivierbar, ARCHIV_ENTFERNEN_FREIGEGEBEN, ARCHIV_ENTFERNEN_GESPERRT,
   bereichsArchivBeantragen, bereichsArchivBestaetigen, bereichsArchivZurueckziehen, ARCHIV_VIER_AUGEN_PFLICHT } from "../lib/modul-bereichsplan.mjs";
@@ -3892,7 +3892,7 @@ async function behandeln(req, context, ctx) {
        GET /api/objektbericht?objekt=…&von=JJJJ-MM-TT&bis=JJJJ-MM-TT[&format=csv]. Nur lesend, nichts gespeichert. Leitung und
        Planung (Zugriff „voll“), nur bei wirkendem Modul (modulAktiv), nur der Betrieb der Sitzung; Rolle und Betrieb kommen aus
        der Sitzung, nie aus der Anfrage. Gerechnet wird auf der Sicht der Rolle (bestandFuerAntwort); Kern und Gründe in
-       server/lib/modul-objektbericht-weg.mjs. Keine Personenangaben, keine Texte; PDF und Weitergabe an Dritte gibt es nicht. */
+       server/lib/modul-objektberichtweg.mjs. Keine Personenangaben, keine Texte; PDF und Weitergabe an Dritte gibt es nicht. */
     if (pfad === "objektbericht" && req.method === "GET") {
       const kO = kennung(req, s);
       if (s.nurSicherung === true || !objektberichtRolle(s.rolle)) {

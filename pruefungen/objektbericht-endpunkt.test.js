@@ -6,7 +6,7 @@
    Modul (gebucht, an, Mitbestimmung, Posten), Eingaben, Datensparsamkeit (keine Personen, kein Text), „ungeklärt“ statt 0,
    Mindestaggregation mit Hinweis bei kleinen Zahlen, CSV gleich dem Browser-Weg, Gleichheit mit der Browser-Rechnung, nur lesend.
 
-   Aufruf: npm run pruefung:objektbericht-endpunkt
+   Aufruf: npm run pruefung:objektbericht-dienstzeit (läuft in der CI)
    ========================================================================== */
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { bestandFuerRolle } from "../server/lib/rechte.mjs";
 import { objektberichtDaten, objektberichtCsv, objektberichtVerdichtung, OBJEKTBERICHT_MINDESTZAHL } from "../server/lib/modul-objektbericht.mjs";
-import { objektberichtAbfrage, objektberichtErzeugen, OB } from "../server/lib/modul-objektbericht-weg.mjs";
+import { objektberichtAbfrage, objektberichtErzeugen, OB } from "../server/lib/modul-objektberichtweg.mjs";
 import { dienstzeitImBetrieb, dienstzeitQuelle, kontext } from "../server/lib/modul-objektbericht-dienstzeit.mjs";
 import { objektberichtDienstzeit } from "../src/module/dienstzeit.js";
 
