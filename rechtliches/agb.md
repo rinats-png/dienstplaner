@@ -1,6 +1,6 @@
 # Allgemeine Geschäftsbedingungen
 
-**Status: ENTWURF — nicht veröffentlichen.** Revision R3, Stand 2026-12-09 (R2: 2026-11-07). KI-gestützt vorbereiteter Arbeitsentwurf: keine Rechtsberatung, kein Kanzleigutachten, keine anwaltliche Prüfung, keine Rechtsfreigabe. Vor Verwendung ist eine anwaltliche AGB-Prüfung (§§ 305 ff. BGB, Unternehmerverkehr) erforderlich. Mit „AGB-rechtlich zu prüfen“ gekennzeichnete Klauseln sind ausdrücklich nicht als wirksam anzusehen. Die Paragrafenzählung entspricht dem Altbestand, weil der Quelltext (`server/lib/paketstand.mjs`) auf § 4 Abs. 4 verweist.
+**Status: ENTWURF — in der Anwendung öffentlich einsehbar; keine Vertragsgrundlage.** Funktion: Vertragsentwurf. Er wird Kunden nicht als verbindliche Vertragsgrundlage angeboten und nicht in Verträge einbezogen. Revision R3.1, Stand 2026-12-10 (R3: 2026-12-09, R2: 2026-11-07). KI-gestützt vorbereiteter Arbeitsentwurf: keine Rechtsberatung, kein Kanzleigutachten, keine anwaltliche Prüfung, keine Rechtsfreigabe. Vor Verwendung ist eine anwaltliche AGB-Prüfung (§§ 305 ff. BGB, Unternehmerverkehr) erforderlich. Mit „AGB-rechtlich zu prüfen“ gekennzeichnete Klauseln sind ausdrücklich nicht als wirksam anzusehen. Die Paragrafenzählung entspricht dem Altbestand, weil der Quelltext (`server/lib/paketstand.mjs`) auf § 4 Abs. 4 verweist.
 
 ## § 1 Geltungsbereich und Vertragspartner
 
@@ -110,7 +110,7 @@
 
 (2) Der Kunde ist Verantwortlicher für die in der Anwendung verarbeiteten Beschäftigtendaten.
 
-(3) Ohne geschlossene Vereinbarung zur Auftragsverarbeitung dürfen keine echten Beschäftigtendaten eingegeben werden. Derzeit (Betreiberangabe 09.12.2026) ist keine solche Vereinbarung mit einem Kunden geschlossen; in der Anwendung liegen nur synthetische Demo- und Testdaten.
+(3) Ohne geschlossene Vereinbarung zur Auftragsverarbeitung dürfen keine echten Beschäftigtendaten eingegeben werden. Derzeit (Betreiberangabe 09.12.2026) ist keine solche Vereinbarung mit einem Kunden geschlossen; in der Anwendung liegen keine echten Beschäftigtendaten.
 
 ## § 10 Änderungen der Leistung und der Bedingungen
 
@@ -126,7 +126,7 @@
 
 (2) Soweit Kapitel VI der Verordnung (EU) 2023/2854 anwendbar ist, richten sich Wechsel, Fristen, Unterstützung und anschließende Löschung nach diesen zwingenden Vorgaben; abweichende Regelungen beschneiden diese Rechte nicht. [ZU_KLAEREN: Anwendbarkeit auf CENTRIC und Ausnahmen prüfen.]
 
-(3) Nach Vertragsende werden die Kundendaten nach Weisung des Kunden zurückgegeben oder gelöscht. Der Altbestand sah 30 Tage Abrufzeit und weitere 60 Tage bis zur Löschung einschließlich Sicherungskopien vor. Die Zusage „Sicherungskopien binnen 60 Tagen“ wird nicht gegeben: Die Aufbewahrung der Sicherung außer Haus beträgt nach Betriebsanleitung bis zu 12 monatliche Stände. [ZU_KLAEREN: Fristen entscheiden; sie sind mit Datenschutzrecht, Weisung und gegebenenfalls Data Act zu vereinbaren und nur zuzusagen, wenn der Löschweg belegt ist.]
+(3) Nach Vertragsende werden die Kundendaten nach Weisung des Kunden zurückgegeben oder gelöscht. Der Altbestand sah 30 Tage Abrufzeit und weitere 60 Tage bis zur Löschung einschließlich Sicherungskopien vor. Die Zusage „Sicherungskopien binnen 60 Tagen“ wird nicht gegeben: Die Aufbewahrung der restic-Sicherung beträgt nach Betriebsanleitung bis zu 12 monatliche Stände. [ZU_KLAEREN: Fristen entscheiden; sie sind mit Datenschutzrecht, Weisung und gegebenenfalls Data Act zu vereinbaren und nur zuzusagen, wenn der Löschweg belegt ist.]
 
 (4) Gesetzliche Aufbewahrungspflichten des Anbieters (Rechnungs- und Vertragsunterlagen) bleiben unberührt und betreffen keine Beschäftigtendaten des Kunden.
 

@@ -224,9 +224,9 @@ export function Rechtstext({ id }) {
         <div role="note" style={{ padding: "12px 16px", borderRadius: "var(--r, 12px)", marginBottom: 24,
           background: C.warnLight, border: `1px solid ${C.warn}44`, borderLeft: `3px solid ${C.warn}`,
           fontSize: 13.5, lineHeight: 1.6, color: C.text }}>
-          <strong style={{ fontWeight: 640 }}>Entwurf — nicht veröffentlicht, nicht rechtlich geprüft.</strong>{" "}
+          <strong style={{ fontWeight: 640 }}>Entwurf — öffentlich einsehbar, nicht rechtlich geprüft.</strong>{" "}
           Offene Betreiberangaben (Firma, Anschrift, Register, Verträge, Fristen u. a.)
-          stehen als Platzhalter in eckigen Klammern. Vor der Veröffentlichung sind
+          stehen als Platzhalter in eckigen Klammern. Vor einer abschließenden Fassung sind
           sie zu ersetzen, der Text ist auf den tatsächlichen Produktivstand abzugleichen
           und rechtlich zu prüfen. Er ist keine Rechtsberatung.
         </div>)}

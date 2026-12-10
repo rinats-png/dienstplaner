@@ -1,6 +1,6 @@
 # Impressum
 
-**Status: ENTWURF — nicht veröffentlichen.** Revision R3, Stand 2026-12-09 (R2: 2026-11-07). KI-gestützt vorbereiteter Arbeitsentwurf: keine Rechtsberatung, kein Kanzleigutachten, keine anwaltliche Prüfung, keine Rechtsfreigabe. Jede Angabe in `[ZU_KLAEREN: …]` ist ein offener Betreiberpunkt oder eine Rechtsunsicherheit und darf nicht erfunden werden. Solange solche Platzhalter stehen, ist der Text nicht veröffentlichungsfähig.
+**Status: ENTWURF — in der Anwendung öffentlich abrufbar, keine abschließende Fassung.** Funktion: Anbieterkennzeichnung nach § 5 DDG für die Anwendung; kein Vertragsbestandteil. Revision R3.1, Stand 2026-12-10 (R3: 2026-12-09, R2: 2026-11-07). KI-gestützt vorbereiteter Arbeitsentwurf: keine Rechtsberatung, kein Kanzleigutachten, keine anwaltliche Prüfung, keine Rechtsfreigabe. Jede Angabe in `[ZU_KLAEREN: …]` ist ein offener Betreiberpunkt oder eine Rechtsunsicherheit und darf nicht erfunden werden. Solange solche Platzhalter stehen, ist der Text keine abschließende Fassung.
 
 Angaben nach § 5 Digitale-Dienste-Gesetz (DDG; Norm am 2026-11-07 über gesetze-im-internet.de gegengeprüft, siehe `rechtsquellen.md`).
 
