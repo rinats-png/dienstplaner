@@ -28,9 +28,9 @@ Anmeldeprobe (`testdaten-zusatz.mjs`).
 | 1 Ausgangshost aufbauen | Testdaten und Zusatzdaten angelegt |
 | 2 Sicherung erzeugen, prüfen, Kopie außerhalb ablegen, dort gegenprüfen | „In Ordnung“ (63 Dateien, 31428 Bytes) |
 | 3 Hostverlust | Ausgangshost entfernt; Kontrolle, dass nur die Kopie außerhalb bleibt |
-| 4 Abgelehnte Eingaben | falscher Pfeffer, fehlender Pfeffer, veränderte Datei im Satz, fehlendes `FERTIG`: jeweils Ausgang 1, Zielverzeichnis bleibt leer |
-| 5 Durchlauf A (Satz und Pfeffer) | ohne Zustand zurückspielen; Manifest-Abgleich 63 gleich, 0 abweichend, 0 fehlend, 0 überzählig; Bestände 3 von 3 lesbar; Bücher und Schlüsselepoche anlegen; Server healthy; Anmeldeprobe Konto und Zugangscode |
-| 6 Durchlauf B (zusätzlich Kopie der Bücher) | ein Schritt mit `--zustand` und `--widerrufbuch-kopie`; Server healthy; Anmeldeprobe |
+| 4 Abgelehnte Eingaben | falscher Pfeffer, fehlender Pfeffer, veränderte Datei im Satz, fehlendes `FERTIG`: jeweils Ausgang 1, Zielverzeichnis bleibt leer; das Skript bricht mit Ausgang 1 ab, wenn eine dieser Eingaben angenommen wird |
+| 5 Durchlauf A (Satz und Pfeffer) | ohne Zustand zurückspielen; Manifest-Abgleich 63 gleich, 0 abweichend, 0 fehlend, 0 überzählig; Bestände 3 von 3 lesbar; Bücher und Schlüsselepoche anlegen; Server healthy; Anmeldeprobe Konto und Zugangscode muss je HTTP 200 ergeben, sonst bricht das Skript ab |
+| 6 Durchlauf B (zusätzlich Kopie der Bücher) | ein Schritt mit `--zustand` und `--widerrufbuch-kopie`; Server healthy; Anmeldeprobe wie in Durchlauf A |
 
 Gemessen (lokal, ohne Beschaffung eines Hosts, Bild, DNS und Abruf der Kopie): Sicherung 1,2 s, Wiederherstellung 0,1 s, Bücher und Epoche 0,3 s, Server
 bereit nach 0,8 s; Gesamtdauer etwa 4 s.
@@ -49,3 +49,4 @@ bereit nach 0,8 s; Gesamtdauer etwa 4 s.
 
 - Modell statt Betrieb: Orte sind Verzeichnisse; die Übung sagt nichts über die tatsächlich vorhandenen Kopien.
 - Ohne restic, Container, Netz und Proxy; Server als Node-Prozess auf Loopback.
+- Das Löschbuch (`loeschungen.json`) ist nicht Teil dieser Übung.

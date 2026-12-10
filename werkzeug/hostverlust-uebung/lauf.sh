@@ -15,6 +15,7 @@ T0=$(date +%s.%N); ST=$T0
 log() { local n; n=$(date +%s.%N); printf '[%6.1f s] %s\n' "$(echo "$n - $T0" | bc -l)" "$*"; }
 dauer() { local n; n=$(date +%s.%N); printf '%.1f' "$(echo "$n - $ST" | bc -l)"; ST=$n; }
 SERVER_PIDS=()
+fehl() { log "FEHLER: $*"; exit 1; }
 ende() { for p in "${SERVER_PIDS[@]:-}"; do [[ -n "$p" ]] && kill "$p" 2>/dev/null || true; done; rm -rf -- "$W"; }
 trap ende EXIT
 
@@ -39,7 +40,7 @@ SATZ="$(basename "$(ls -d "$W"/alt/sicherung/lokal/centric-sicherung-*)")"
 cp -a "$W/alt/sicherung/lokal/$SATZ" "$W/alt/restic-repo/"
 cp -a "$W/alt/sicherung/lokal/$SATZ" "$W/aussen/"
 mkdir -m 700 "$W/aussen-buecher"
-for b in zugang-widerrufe.json konto-widerrufe.json; do [[ -f "$W/alt/zustand/$b" ]] && cp -p "$W/alt/zustand/$b" "$W/aussen-buecher/"; done
+for b in zugang-widerrufe.json konto-widerrufe.json loeschungen.json; do [[ -f "$W/alt/zustand/$b" ]] && cp -p "$W/alt/zustand/$b" "$W/aussen-buecher/"; done
 nd "$W/aussen" - "$PFEFFER" "$WERK" pruefen --sicherung "$W/aussen/$SATZ" | sed 's/^/   | /'
 log "   Satz $SATZ, Dauer $(dauer) s"
 
@@ -51,7 +52,9 @@ log "   Kontrolle Modell: ausser der Kopie ausserhalb liegt kein Satz mehr vor"
 log "4. Abgelehnte Eingaben (Zielverzeichnis bleibt leer)"
 neg() { local name="$1"; shift; local d="$W/neg-$name"; mkdir -m 700 -p "$d/daten"
   set +e; "$@" "$d" > "$d/aus.txt" 2>&1; local c=$?; set -e
-  log "   $name: Ausgang $c, Ziel leer: $([[ -z "$(ls -A "$d/daten")" ]] && echo ja || echo NEIN)"; }
+  local leer; leer="$([[ -z "$(ls -A "$d/daten")" ]] && echo ja || echo nein)"
+  log "   $name: Ausgang $c, Ziel leer: $leer"
+  [[ "$c" != 0 && "$leer" == ja ]] || fehl "Negativfall $name wurde nicht abgelehnt"; }
 f_pfeffer() { nd "$1/daten" - "$FALSCH" "$WERK" wiederherstellen --sicherung "$W/aussen/$SATZ" --ziel "$1/daten" --ohne-serverpruefung; }
 f_ohnepfeffer() { env -u CENTRIC_PFEFFER -u CENTRIC_ZUSTAND CENTRIC_DATEN="$1/daten" PORT=1 node "$WERK" wiederherstellen --sicherung "$W/aussen/$SATZ" --ziel "$1/daten" --ohne-serverpruefung; }
 mkdir -p "$W/neg-beschaedigt"; cp -a "$W/aussen/$SATZ" "$W/neg-beschaedigt/$SATZ"
@@ -62,15 +65,21 @@ f_unfertig() { nd "$1/daten" - "$PFEFFER" "$WERK" wiederherstellen --sicherung "
 neg falscher-pfeffer f_pfeffer; neg ohne-pfeffer f_ohnepfeffer; neg veraenderte-datei f_beschaedigt; neg satz-ohne-FERTIG f_unfertig
 
 start() { # name daten zustand port
+  ! curl -s -o /dev/null "http://127.0.0.1:$4/gesund" || fehl "Port $4 ist schon belegt"
   CENTRIC_DATEN="$2" CENTRIC_ZUSTAND="$3" CENTRIC_PFEFFER="$PFEFFER" PORT="$4" node "$APP/server.mjs" > "$W/$1.log" 2>&1 & SPID=$!
   SERVER_PIDS+=("$SPID")
-  for i in $(seq 1 100); do curl -s -o /dev/null "http://127.0.0.1:$4/gesund" && return 0; sleep 0.2; done; echo "Server startet nicht" >&2; return 1; }
+  # Der Port muss frei gewesen sein: ein fremder Server auf demselben Port zaehlt nicht als Erfolg.
+  for i in $(seq 1 100); do
+    kill -0 "$SPID" 2>/dev/null || fehl "Server $1 beendet sich (Port $4 belegt?): $(tail -n 2 "$W/$1.log" | tr '\n' ' ')"
+    curl -s -o /dev/null "http://127.0.0.1:$4/gesund" && kill -0 "$SPID" 2>/dev/null && return 0; sleep 0.2
+  done; fehl "Server $1 startet nicht"; }
 stoppen() { kill "$SPID" 2>/dev/null || true; wait "$SPID" 2>/dev/null || true; }
 sondieren() { local p="$1" g k c
   g="$(curl -s -w ' %{http_code}' "http://127.0.0.1:$p/gesund")"
   k="$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/json' -H "origin: http://127.0.0.1:$p" -d '{"email":"uebung-konto@example.org","passwort":"Uebung-Wegwerf-Passwort-1"}' "http://127.0.0.1:$p/api/account/anmelden")"
   c="$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/json' -H "origin: http://127.0.0.1:$p" -d '{"zugangscode":"UEB-ZUGANG-0001"}' "http://127.0.0.1:$p/api/anmelden")"
-  echo "   /gesund: $g | Anmeldung Konto: HTTP $k | Anmeldung Zugangscode: HTTP $c"; }
+  echo "   /gesund: $g | Anmeldung Konto: HTTP $k | Anmeldung Zugangscode: HTTP $c"
+  [[ "$g" == *'"status":"ok"'*200 && "$k" == 200 && "$c" == 200 ]] || fehl "Anmeldeprobe auf Port $p nicht wie erwartet"; }
 abgleich() { # satz daten
   mkdir -m 700 -p "$W/hilfen" "$W/z-leer"
   for h in abgleich.mjs bestaende-zaehlen.mjs; do sed "s#\"/app/server/lib/#\"$APP/server/lib/#g" "$APP/deploy/sicherung/hilfen/$h" > "$W/hilfen/$h"; done
