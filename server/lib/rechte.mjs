@@ -68,7 +68,7 @@ import { bereichsplanZusammen, bereichsPlanSchicht, bereichsprotokollEintrag, be
 import { createHash } from "node:crypto";
 import { fallAusAbwesenheit, svZustaendig, krankSchrittErlaubt, krankmeldungMitteilungen } from "./krankmeldung.mjs";
 import { klaerungFuerRolle, KLAERUNG_ROLLEN } from "./klaerung.mjs";
-import { ausschreibungDerEinheit, eintragDerEinheit, bestandSichtBetreiber, bestandSicht, SICHT_ROLLEN, schichtKontext, schichtPersonSicht, betriebSichtSchicht, OBEN_FELDER,
+import { ausschreibungDerEinheit, eintragDerEinheit, bestandSichtBetreiber, bestandSicht, SICHT_ROLLEN, schichtKontext, schichtPersonSicht, betriebSichtSchicht, betriebsmittelGekuerzt, OBEN_FELDER,
   betriebSichtVoll, VOLL_BETRIEB, PERSONENFELDER, VOLL_PERSON, zugehoerigkeitsAbschnitte, entwurfLesesicht } from "./sicht.mjs";
 import { ENTWURFSMODELL_AN } from "./entwurfsmodell.mjs";
 
@@ -1147,7 +1147,9 @@ export function schichtRueckfuellen(altM, neuM, sitzung, sichtVorab = null) {
     /* Vertrag und Betreiberstamm: immer der gespeicherte Stand (1e.2a) —
        mitgeschickt wirkungslos, wie bei allen Rollen außer dem Betreiber. */
     if (VERTRAGSFELDER.includes(feld) || BETREIBERSTAMM.includes(feld)) { if (hat(altM, feld)) aus[feld] = altM[feld]; continue; }
-    const a = altM[feld], n = neuM[feld], v = sicht[feld];
+    const a = altM[feld], v = sicht[feld];
+    /* Gekürzte Betriebsmittel (B-A2): verworfen wird alles außerhalb der Sicht, bevor zurückgefüllt wird. */
+    const n = feld === "betriebsmittel" ? betriebsmittelGekuerzt(a, neuM[feld]) : neuM[feld];
     /* nicht mitgeschickt: verborgen, gekürzt oder weggelassen — der gespeicherte Stand */
     if (!hat(neuM, feld)) { if (hat(altM, feld)) aus[feld] = a; continue; }
     if (!hat(sicht, feld)) { aus[feld] = n; continue; }        // verborgenes Feld mitgeschickt

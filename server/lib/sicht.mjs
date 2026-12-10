@@ -504,11 +504,33 @@ function einarbeitungEigen(w, ctx) {
   return liste(w).filter((e) => e && (gleich(e.personId, ctx.ich) || gleich(e.mentorId, ctx.ich)));
 }
 
+/* Betriebsmittel (B-A2, Betreiberentscheidung): Beschäftigte und Schichtverantwortung bekommen je Eintrag nur die Felder der
+   Positivliste — bei einer Anlage (art „anlage“, WP-19) also Kennung, Art, Name, Kennzeichen sowie die Zuweisung (Person, Datum),
+   das, was Kompetenzanzeigen über `betriebsmittelId` und die Auskunft nach Art. 15 brauchen. Anlagenfelder (Mindestbesetzung,
+   Laufzeit, Grundlage) und alles Unbekannte gehen nicht hinaus, auch nicht an einem Eintrag anderer Art. Planung und Leitung
+   (VOLL_BETRIEB) und der Betriebsrat (WEG) bleiben unberührt. Dieselbe Liste gilt beim Rückschreiben gekürzter Betriebsmittel
+   (betriebsmittelGekuerzt). */
+export const BETRIEBSMITTEL_FELDER_SICHT = Object.freeze(["id", "art", "name", "kennung", "personId", "seit"]);
+export const betriebsmittelSicht = (b) => nimm(b, BETRIEBSMITTEL_FELDER_SICHT);
+/** Rückschreiben gekürzter Betriebsmittel: An mitgeschickten Einträgen, deren Kennung gespeichert ist, zählt nur, was die Sicht
+    zeigt; alles andere verwirft der Server vor der Rückfüllung (die Antwort hängt nicht von verworfenen Werten ab). Stimmt die
+    Sicht des Mitgeschickten mit der Sicht des Gespeicherten überein (auch eine ältere Kopie, auch bei anderer Schlüsselreihenfolge),
+    gilt der gespeicherte Eintrag. */
+export function betriebsmittelGekuerzt(gespeichert, geschickt) {
+  if (!Array.isArray(gespeichert) || !Array.isArray(geschickt)) return geschickt;
+  const bekannt = new Map(gespeichert.filter(istObj).map((b) => [String(b.id), b]));
+  return geschickt.map((e) => {
+    if (!istObj(e) || !bekannt.has(String(e.id))) return e;
+    const alt = bekannt.get(String(e.id)), kurz = betriebsmittelSicht(e);
+    return JSON.stringify(kurz) === JSON.stringify(betriebsmittelSicht(alt)) ? alt : kurz;
+  });
+}
+
 /* Betriebsmittel: was man selbst hat und was frei ist — nicht, wer welchen
-   Schlüssel oder welches Fahrzeug trägt. */
+   Schlüssel oder welches Fahrzeug trägt. B-A2: Felder nach Positivliste (betriebsmittelSicht). */
 function betriebsmittelEigen(w, ctx) {
   return liste(w).filter((b) => b && (b.personId === null || b.personId === undefined
-    || b.personId === "" || gleich(b.personId, ctx.ich)));
+    || b.personId === "" || gleich(b.personId, ctx.ich))).map(betriebsmittelSicht);
 }
 
 /* Sondereinsätze: nur die, denen man zugeteilt ist; ohne Auftraggeber und
@@ -833,8 +855,8 @@ export const BETRIEB = {
   /* W83 P6 (4): Fassungen der Schichtmodelle mit Gültigkeitsbeginn (Betriebsebene) — nur Planung, Leitung und Kundenrolle
      (vorläufig; Beschäftigte und Schichtverantwortung sehen die Fassungen ihrer Modelle nicht, der Betriebsrat nichts). */
   schichtmodellFassungen: [WEG, WEG],
-  /* Anlagen (WP-19) sind Betriebsmittel der Art „anlage“ mit mindestBesetzung und
-     laufzeit — keine Personendaten; sie folgen dieser Zeile (nicht ausgegeben → sichtbar). */
+  /* Anlagen (WP-19) sind Betriebsmittel der Art „anlage“ mit mindestBesetzung, laufzeit und grundlage — keine Personendaten.
+     Beschäftigte und Schichtverantwortung: nur die Positivfelder (betriebsmittelSicht, B-A2); Betriebsrat nichts. */
   betriebsmittel: [R(betriebsmittelEigen), WEG],
   sondereinsaetze: [R(sondereinsaetzeEigen), WEG],
   /* Freigabeleiste und Verteilung zeigen Planänderungen mit Vorlauf. Betriebsrat: nur die Felder, die jeder
@@ -1290,7 +1312,7 @@ const schichtKompetenzen = (w, ctx) => liste(w).map((k) => (k && Array.isArray(k
 const schichtEinarbeitung = (w, ctx) => liste(w).filter((e) => e
   && (imScope(ctx, e.personId, ["eigen", "bereich"]) || gleich(e.mentorId, ctx.ich)));
 const schichtBetriebsmittel = (w, ctx) => liste(w).filter((b) => b && (b.personId === null
-  || b.personId === undefined || b.personId === "" || imScope(ctx, b.personId, ["eigen", "bereich"])));
+  || b.personId === undefined || b.personId === "" || imScope(ctx, b.personId, ["eigen", "bereich"]))).map(betriebsmittelSicht);
 /* Sondereinsätze: sichtbar, wenn sie selbst oder eine Person ihres Bereichs
    zugeteilt ist — tagesgenau am Tag des Einsatzes (WP-43); ohne gültigen Tag
    nur der eigene. */
