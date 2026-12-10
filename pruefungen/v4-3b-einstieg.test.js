@@ -197,9 +197,12 @@ const ATTRIBUTE_BASIS = {
    Pin-Neubasierung 2026-12-04 (W74 [S], Z14/B3-3, Selbststart personengebunden): main.jsx fragt in SelbstStarten
    GET /starten/modus, blendet die Rollenauswahl aus, wenn nur die Leitung entsteht, sendet dann keine Rollen und zeigt
    den Einladehinweis des Servers. Zwei neue Hinweisfelder mit Inline-Stil (290 → 292), nur Token-Farben (C.dim), keine
-   Form-/Farbliterale. Prüfung: pruefungen/w74-selbststart-modus.test.js. */
+   Form-/Farbliterale. Prüfung: pruefungen/w74-selbststart-modus.test.js.
+   Pin-Neubasierung 2026-12-10 (A1-Bedingung Entwurfskennzeichnung, Zweig recht1/r3-bedingungen): rechtstexte.jsx nur Text im
+   Entwurfshinweis — „öffentlich einsehbar“ statt „nicht veröffentlicht“ (die Texte sind ohne Konto abrufbar), „Vor einer
+   abschließenden Fassung“ statt „Vor der Veröffentlichung“. Keine Form-/Farbwerte, Inline-Stile und Attributliste unverändert. */
 const NEUBASIS_SHA256 = {
-  "src/rechtstexte.jsx": "2cd7505ee231774d6cdeb592db7bbce929b224b68c20bda0fdffd57cafb82a09",
+  "src/rechtstexte.jsx": "c05873aed6ae942a84bd9197dc379e5d4fa0b56e496dfa44fa203117c374c396",
   "src/verlustweg.jsx": "ecd2a9f16d57deca5e25b86e0106a98b16a20e29dc2677d4a2b4bc4732017998",
   "src/main.jsx": "d3c9b5feeb6f1cadb6728685c78f0daef120974e56196ecc7ff0f235c013edf5",
   "src/betreiber-2fa.jsx": "63cceaf7965766dc3d13c87c586f0ebc9d9364efddd24e39b8d260b7b023b75c",
