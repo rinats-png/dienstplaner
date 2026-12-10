@@ -275,6 +275,8 @@ const imMonat = (k, monat) => {
   return i >= 0 && s.startsWith(monat, i + 1) && monatDesSchluessels(s) === monat;
 };
 
+/** Gehört der Schlüssel zu einem Monat bis einschließlich `monat` (ohne Jahresgrenze)? Für die Mitwirkenden einer Korrektur. */
+const bisMonat = (k, monat) => { const mon = monatDesSchluessels(k); return mon !== null && mon !== undefined && mon <= monat; };
 
 /** Alle abgeschlossenen Monate des Betriebs. */
 export function abgeschlosseneMonate(m) {
@@ -1256,7 +1258,7 @@ function korrekturAutoren(m, monat, kor) {
   if (kor && kor.wer) add(kor.wer.personId);
   for (const p of Array.isArray(kor && kor.autoren) ? kor.autoren : []) add(p);
   for (const [k, e] of Object.entries(objekt(m && m.einstempeln) ? m.einstempeln : {})) {
-    if (!imMonat(k, monat) || !objekt(e)) continue;
+    if (!bisMonat(k, monat) || !objekt(e)) continue;
     for (const x of Array.isArray(e.korrekturen) ? e.korrekturen : []) if (objekt(x) && String(x.wann) >= seit) add(x.wer && x.wer.personId);
     for (const a of Array.isArray(e.antraege) ? e.antraege : []) if (objekt(a) && objekt(a.entschieden) && String(a.entschieden.wann) >= seit) add(a.entschieden.durch && a.entschieden.durch.personId);
   }
