@@ -41,18 +41,53 @@ export const echterTag = (s) => { if (typeof s !== "string" || !TAG.test(s)) ret
 const folgetag = (t) => new Date(Date.parse(`${t}T12:00:00Z`) + 86400000).toISOString().slice(0, 10);
 
 /**
+ * Zwischenspeicher EINER Rechnung (Rechenaufwand begrenzen): Personenindex und je Tag die Einteilung nach Dienst. Er gilt nur für den
+ * Bestand, mit dem er erzeugt wurde, und nur solange dieser unverändert bleibt (eine Anfrage).
+ * @typedef {{ index: Map<string, any> | null, tage: Map<string, Map<string, any[]>>, stand: Map<string, any> }} Kontext
+ */
+/** @returns {Kontext} */
+export const kontext = () => ({ index: null, tage: new Map(), stand: new Map() });
+
+/** Personen nach Kennung (die erste mit dieser Kennung gilt, wie bei der einfachen Suche). */
+function personIndex(m, ctx) {
+  if (!ctx.index) {
+    ctx.index = new Map();
+    for (const x of Array.isArray(m && m.personen) ? m.personen : [])
+      if (istObjekt(x) && x.id !== undefined && x.id !== null && !ctx.index.has(String(x.id))) ctx.index.set(String(x.id), x);
+  }
+  return ctx.index;
+}
+
+/** Die für jeden Dienst eingeteilten Personen eines Tages — einmal je Tag gerechnet (Plan mit Abweichung, ohne Abwesende). */
+function einteilungAm(m, datum, ctx) {
+  let t = ctx.tage.get(datum);
+  if (!t) {
+    t = new Map();
+    for (const p of aktive(m, datum)) {
+      const d = personTag(m, p, datum).dienstId;
+      if (d === null || d === undefined) continue;
+      const l = t.get(d);
+      if (l) l.push(p); else t.set(d, [p]);
+    }
+    ctx.tage.set(datum, t);
+  }
+  return t;
+}
+
+/**
  * Die bestätigte Dienstzeit einer Person an einem Tag (Tag = Beginn des Dienstes).
  * Ein Ende vor oder gleich dem Beginn liegt am Folgetag (Nachtdienst, wie regelwerk.fenster).
  * @param {any} m Betrieb in der Sicht der Rolle (mit sichtIstDaten vom Server)
  * @param {any} personId
  * @param {string} datum JJJJ-MM-TT
+ * @param {Kontext} [ctx] Zwischenspeicher einer Rechnung (kontext()); ohne ihn wird die Person je Aufruf gesucht
  * @returns {{ dienstzeit: { beginn: string, ende: string, von: string, bis: string, endeTag: string, anwesenheitStd: number }, grund: null }
  *   | { dienstzeit: null, grund: string }}
  */
-export function bestaetigteDienstzeit(m, personId, datum) {
+export function bestaetigteDienstzeit(m, personId, datum, ctx) {
   const nein = (grund) => ({ dienstzeit: null, grund });
   if (!echterTag(datum)) return nein(DIENSTZEIT_GRUND.TAG_UNGUELTIG);
-  const p = (Array.isArray(m && m.personen) ? m.personen : [])
+  const p = ctx ? personIndex(m, ctx).get(String(personId)) : (Array.isArray(m && m.personen) ? m.personen : [])
     .find((x) => istObjekt(x) && x.id !== undefined && x.id !== null && personId !== undefined && personId !== null && String(x.id) === String(personId));
   if (!p) return nein(DIENSTZEIT_GRUND.PERSON_UNBEKANNT);
   if (!istVerfuegbar(m, p, datum)) return nein(DIENSTZEIT_GRUND.IST_NICHT_VERFUEGBAR);
@@ -73,20 +108,21 @@ export function bestaetigteDienstzeit(m, personId, datum) {
  * @param {any} m Betrieb in der Sicht der Rolle
  * @param {string} datum
  * @param {string} dienstId
+ * @param {Kontext} [ctx] Zwischenspeicher einer Rechnung (kontext()); gleiche Antwort mit und ohne
  * @returns {{ personen: string[], grund: null } | { personen: null, grund: string }}
  */
-export function dienstzeitImBetrieb(m, datum, dienstId) {
+export function dienstzeitImBetrieb(m, datum, dienstId, ctx = kontext()) {
   const nein = (grund) => ({ personen: null, grund });
   if (!istObjekt(m)) return nein(DIENSTZEIT_GRUND.KEIN_ZUGRIFF);
   if (!echterTag(datum)) return nein(DIENSTZEIT_GRUND.TAG_UNGUELTIG);
   const da = (Array.isArray(m.dienstarten) ? m.dienstarten : []).find((d) => istObjekt(d) && d.id === dienstId);
   if (!da || !UHR.test(String(da.start)) || !UHR.test(String(da.ende))) return nein(DIENSTZEIT_GRUND.DIENST_UNBEKANNT);
   /* Eingeteilt wie in besetzung (engine/plan.mjs): Plan mit Abweichung, ohne Abwesende — nur die Einteilung, keine Zeit. */
-  const eingeteilt = aktive(m, datum).filter((p) => personTag(m, p, datum).dienstId === dienstId);
+  const eingeteilt = einteilungAm(m, datum, ctx).get(dienstId) || [];
   const [dVon, dBis] = fenster(datum, da);
   const aus = [];
   for (const p of eingeteilt) {
-    const r = bestaetigteDienstzeit(m, p.id, datum);
+    const r = bestaetigteDienstzeit(m, p.id, datum, ctx);
     if (!r.dienstzeit) return nein(r.grund);
     const [iVon, iBis] = fenster(datum, { start: r.dienstzeit.von, ende: r.dienstzeit.bis });
     if (!(iVon < dBis && dVon < iBis)) return nein(DIENSTZEIT_GRUND.AUSSERHALB_DIENST);
@@ -99,4 +135,12 @@ export function dienstzeitImBetrieb(m, datum, dienstId) {
  * Die Quelle `dienstzeit(datum, dienstId)` für objektberichtDaten, gebunden an einen Betrieb in der Sicht der Rolle.
  * @param {any} m @returns {(datum: string, dienstId: string) => string[] | null}
  */
-export const dienstzeitQuelle = (m) => (datum, dienstId) => dienstzeitImBetrieb(m, datum, dienstId).personen;
+export function dienstzeitQuelle(m) {
+  const ctx = kontext();
+  return (datum, dienstId) => {
+    const schluessel = `${datum}|${dienstId}`;
+    let r = ctx.stand.get(schluessel);
+    if (r === undefined) { r = dienstzeitImBetrieb(m, datum, dienstId, ctx).personen; ctx.stand.set(schluessel, r); }
+    return r === null ? null : r.slice();
+  };
+}

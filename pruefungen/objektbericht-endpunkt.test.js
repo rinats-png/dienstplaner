@@ -8,13 +8,14 @@
 
    Aufruf: npm run pruefung:objektbericht-endpunkt
    ========================================================================== */
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { bestandFuerRolle } from "../server/lib/rechte.mjs";
 import { objektberichtDaten, objektberichtCsv, objektberichtVerdichtung, OBJEKTBERICHT_MINDESTZAHL } from "../server/lib/modul-objektbericht.mjs";
 import { objektberichtAbfrage, objektberichtErzeugen, OB } from "../server/lib/modul-objektbericht-weg.mjs";
+import { dienstzeitImBetrieb, dienstzeitQuelle, kontext } from "../server/lib/modul-objektbericht-dienstzeit.mjs";
 import { objektberichtDienstzeit } from "../src/module/dienstzeit.js";
 
 const WIRT = "127.0.0.1:3000";
@@ -54,13 +55,29 @@ const betrieb = (id = "m1", opt = {}) => ({
   einstellungen: einst(opt.einst), anfragen: [], nachrichten: [], einstempeln: {},
 });
 
+/** Ein großer Betrieb (Dienste × Posten × Personen × Tage) für die Rechenaufwand-Prüfung. */
+function grossBetrieb(D, P, N, tage) {
+  const dienste = Array.from({ length: D }, (_, i) => ({ id: `D${i}`, name: `D${i}`, start: "06:00", ende: "14:00", pause: 30 }));
+  const personen = Array.from({ length: N }, (_, i) => ({ id: `p${i}`, vorname: "V", nachname: "N", rolle: i === 0 ? "leitung" : "mitarbeiter", bereich: "e1", status: "aktiv",
+    eintritt: "2020-01-01", zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }] }));
+  const posten = Array.from({ length: P }, (_, i) => ({ id: `po${i}`, name: `P${i}`, soll: Object.fromEntries(dienste.map((d) => [d.id, 2])), qualifikationen: [] }));
+  const abweichungen = {}, erfassung = {}, postenPlan = {}, tageListe = [];
+  for (let t = 0; t < tage; t++) {
+    const d = new Date(Date.UTC(2026, 10, 1 + t, 12)).toISOString().slice(0, 10);
+    tageListe.push(d);
+    personen.forEach((p, i) => { abweichungen[`${p.id}|${d}`] = `D${i % D}`; erfassung[`${p.id}|${d}`] = { start: "06:00", ende: "14:00", bestaetigt: true }; postenPlan[`${p.id}|${d}`] = `po${i % P}`; });
+  }
+  return { von: tageListe[0], bis: tageListe[tage - 1], m: { id: "m1", name: "Gross", pakete: ["sicherheit"], einheiten: [{ id: "e1", name: "T" }], personen, dienstarten: dienste,
+    abweichungen, abwesenheiten: [], erfassung, objekte: [{ id: "o1", name: "O", posten }], postenPlan, wachbuch: {}, einstellungen: einst(), anfragen: [], nachrichten: [], einstempeln: {} } };
+}
+
 describe("Objektbericht-Endpunkt (GET /api/objektbericht) mit der echten Registry", () => {
-  let wurzel, laden, daten, sitzungAnlegen, B, nr = 0;
+  let wurzel, zustand, laden, daten, sitzungAnlegen, B, nr = 0, GRENZE_OB, SCHUTZ, SITZ;
   const tok = async (raum, pid, rolle, extra = {}) => (await sitzungAnlegen({ bestand: raum, name: pid || "x", rolle, person: pid, betrieb: 0, mandantId: "m1", einheit: null, ...extra },
     60 * 60 * 1000)).token;
-  const lesen = async (token, abfrage, methode = "GET") => {
+  const lesen = async (token, abfrage, methode = "GET", herkunft) => {
     nr += 1;
-    const kopf = { host: WIRT, origin: `http://${WIRT}`, "x-forwarded-for": `10.193.${Math.floor(nr / 250) % 250}.${nr % 250}`, ...(token ? { authorization: `Bearer ${token}` } : {}) };
+    const kopf = { host: WIRT, origin: `http://${WIRT}`, "x-forwarded-for": herkunft || `10.193.${Math.floor(nr / 250) % 250}.${nr % 250}`, ...(token ? { authorization: `Bearer ${token}` } : {}) };
     const a = await daten(new Request(`http://${WIRT}/api/objektbericht${abfrage}`, { method: methode, headers: kopf, ...(methode === "GET" ? {} : { body: "{}" }) }), {});
     const roh = await a.text();
     let d = {}; try { d = JSON.parse(roh); } catch { /* leer */ }
@@ -71,18 +88,23 @@ describe("Objektbericht-Endpunkt (GET /api/objektbericht) mit der echten Registr
 
   beforeAll(async () => {
     wurzel = await mkdtemp(path.join(tmpdir(), "centric-ob1-"));
+    zustand = await mkdtemp(path.join(tmpdir(), "centric-ob1-zustand-"));
     process.env.CENTRIC_DATEN = wurzel;
+    process.env.CENTRIC_ZUSTAND = zustand;
     process.env.CENTRIC_ABLAGE = "dateien";
     process.env.CENTRIC_PFEFFER = "pfeffer-nur-zum-pruefen-0123456789";
     const { getStore } = await import("../server/lib/ablage.mjs");
     laden = () => getStore({ name: "centric", consistency: "strong" });
     const schutz = await import("../server/lib/schutz.mjs");
+    GRENZE_OB = { ...schutz.GRENZEN.objektbericht };
     for (const art of Object.keys(schutz.GRENZEN)) schutz.GRENZEN[art] = { ...schutz.GRENZEN[art], versuche: 100000 };
+    SCHUTZ = schutz;
     daten = (await import("../server/funktionen/daten.mjs")).default;
-    ({ sitzungAnlegen } = await import("../server/lib/sitzungen.mjs"));
+    SITZ = await import("../server/lib/sitzungen.mjs");
+    ({ sitzungAnlegen } = SITZ);
     B = await import("../server/lib/bestand.mjs");
   }, 60000);
-  afterAll(async () => { if (wurzel) await rm(wurzel, { recursive: true, force: true }); });
+  afterAll(async () => { if (wurzel) await rm(wurzel, { recursive: true, force: true }); if (zustand) await rm(zustand, { recursive: true, force: true }); });
 
   it("E1 Leitung und Planung: Bericht des eigenen Betriebs mit Soll, Ist, Fehlbestand und „ungeklärt“ statt 0", async () => {
     await speichern("ob1-e1", betrieb());
@@ -124,16 +146,28 @@ describe("Objektbericht-Endpunkt (GET /api/objektbericht) mit der echten Registr
     expect(nur).toMatchObject({ kleineZahl: false, hinweise: [] });
     expect(objektberichtVerdichtung({ grund: "x" })).toEqual({ posten: [], zeilen: 0, ungeklaert: 0, kleineZahl: false, hinweise: [] });
   });
-  it("E4 CSV: genau objektberichtCsv des Berichts (keine zusätzlichen Spalten), Dateiname aus Objekt und Zeitraum", async () => {
+  it("E4 CSV: genau objektberichtCsv des Berichts mit UTF-8-Kennung, ohne den Bericht doppelt; Hinweis zu kleinen Zahlen in Kopfzeile und Spalte", async () => {
     await speichern("ob1-e4", betrieb());
-    const r = await lesen(await tok("ob1-e4", "pers-lt", "leitung"), `${Q}&format=csv`);
+    const t = await tok("ob1-e4", "pers-lt", "leitung");
+    const r = await lesen(t, `${Q}&format=csv`);
     expect(r.status).toBe(200);
-    expect(r.csv.inhalt).toBe(objektberichtCsv(r.bericht));
+    const json = await lesen(t, Q);
+    expect(r.csv.inhalt).toBe("\uFEFF" + objektberichtCsv(json.bericht));
     expect(r.csv.typ).toBe("text/csv;charset=utf-8");
     expect(r.csv.name).toBe(`objektbericht_o1_${T1}_${T2}.csv`);
-    expect(r.csv.inhalt).toContain("Datum;Dienst;Posten;Soll;Ist;Fehlt;Status");
-    const ohne = await lesen(await tok("ob1-e4", "pers-lt", "leitung"), Q);
-    expect(ohne.csv).toBeUndefined();
+    expect(r.bericht).toBeUndefined();          // je Format eine Antwort
+    expect(r.verdichtung).toBeUndefined();
+    expect(r.hinweise).toEqual(json.verdichtung.hinweise);
+    expect(r.csv.inhalt).toContain("Datum;Dienst;Posten;Soll;Ist;Fehlt;Status;Kleine Zahl");
+    expect(r.csv.inhalt).toMatch(/\r\nHinweis;"?Kleine Zahlen: /);
+    expect(r.csv.inhalt).toMatch(new RegExp(`${T1};N;Streife;1;1;0;ok;ja`));          // Soll 1 → kleine Zahl
+    expect(r.csv.inhalt).toMatch(new RegExp(`${T1};F;Pforte;3;3;0;ok;(\r\n|$)`));      // Soll 3 → keine
+    expect(json.csv).toBeUndefined();
+    /* Ohne kleine Zahl keine Hinweiszeile. */
+    await speichern("ob1-e4b", { ...betrieb(), objekte: [{ id: "o1", name: "O", posten: [{ id: "po1", name: "Pforte", soll: { F: 3 }, qualifikationen: [] }] }] });
+    const r2 = await lesen(await tok("ob1-e4b", "pers-lt", "leitung"), `${Q}&format=csv`);
+    expect(r2.csv.inhalt).not.toContain("Hinweis;");
+    expect(r2.hinweise).toEqual([]);
   });
   it("E5 Gleich der Browser-Rechnung: Bericht und CSV stimmen mit objektberichtDaten auf der Sicht der Rolle überein", async () => {
     const b = betrieb();
@@ -152,6 +186,16 @@ describe("Objektbericht-Endpunkt (GET /api/objektbericht) mit der echten Registr
       expect(r.bericht, rolle).toBeUndefined();
       expect(r.roh, rolle).not.toContain("Pforte");
     }
+    /* Sicherungsschlüssel (trägt die Rolle „leitung“, darf aber nur die Vollausgabe lesen): nie der Bericht. */
+    const roh = "sk-ob1-e6-nur-zum-pruefen";
+    const { epoche } = await (await import("../server/lib/schluesselepoche.mjs")).schluesselEpoche();
+    await laden().setJSON("konto:ob1-e6-zugang", { bestand: "ob1-e6", rolle: "leitung", person: "pers-lt", mandantId: "m1", betrieb: 0 });
+    await SITZ.sitzungsSpeicher().setJSON(SITZ.sicherungsSchluessel(roh), { bestand: "ob1-e6", rolle: "leitung", nurSicherung: true, betrieb: 0, mandantId: "m1",
+      ersteller: { art: "code", konto: "ob1-e6-zugang", person: "pers-lt" },
+      name: "Sicherungsschluessel (Pruefung)", epoche, angelegt: "2026-11-01T00:00:00.000Z", bis: Date.now() + 3600000 });   // zeit-ok: Ablaufzeit des Schlüssels als Datenwert
+    const rs = await lesen(roh, Q);
+    expect(rs.status).toBe(403);
+    expect(rs.roh).not.toContain("Pforte");
     expect((await lesen(null, Q)).status).toBe(401);
     expect((await lesen("ungueltig", Q)).status).toBe(401);
     /* Eine Sitzung mit Planungsrolle ohne Person im Betrieb: die wirksame Rolle zählt (nicht die behauptete) → nie 200. */
@@ -203,11 +247,58 @@ describe("Objektbericht-Endpunkt (GET /api/objektbericht) mit der echten Registr
     await lesen(t, Q); await lesen(t, `${Q}&format=csv`); await lesen(t, "?objekt=zz&von=x&bis=y");
     expect(JSON.stringify((await B.bestandLesenStreng(laden(), "ob1-e10")).bestand)).toBe(vorher);
   });
+  it("L3 HTTP: ein Lauf über 62 Tage mit 20 Diensten, 100 Posten und 300 Personen bleibt unter der Schranke; zusätzlich greift die eigene Grenze", async () => {
+    const g = grossBetrieb(20, 100, 300, 62);
+    await speichern("ob1-last", g.m);
+    const token = await tok("ob1-last", "p0", "leitung");
+    const t0 = performance.now();
+    const r = await lesen(token, `?objekt=o1&von=${g.von}&bis=${g.bis}`);
+    const ms = performance.now() - t0;
+    expect(r.status).toBe(200);
+    expect(r.bericht.tage).toHaveLength(62);
+    expect(ms, `HTTP ${Math.round(ms)} ms`).toBeLessThan(8000);   // vorher über 20 s; Lesen, Sicht und Rechnung eingeschlossen
+    /* Eigene Grenze: dieselbe Kennung, mehr Aufrufe als erlaubt → 429 (für diesen Teil gilt der echte Wert, sonst die weite Prüfgrenze). */
+    const weit = SCHUTZ.GRENZEN.objektbericht;
+    SCHUTZ.GRENZEN.objektbericht = { ...GRENZE_OB };
+    try {
+      let letzte = 0;
+      for (let i = 0; i < GRENZE_OB.versuche + 2 && letzte !== 429; i++) letzte = (await lesen(token, `?objekt=zz&von=${T1}&bis=${T1}`, "GET", "10.194.0.2")).status;
+      expect(letzte).toBe(429);
+    } finally { SCHUTZ.GRENZEN.objektbericht = weit; }
+  }, 120000);
   it("E11 Reproduzierbar: gleiche Daten und Zeitraum, gleiche Antwort", async () => {
     await speichern("ob1-e11", betrieb());
     const t = await tok("ob1-e11", "pers-lt", "leitung");
     const a = await lesen(t, Q), b = await lesen(t, Q);
     expect(a.roh).toBe(b.roh);
+  });
+});
+
+
+describe("Rechenaufwand begrenzen (Kern): Zwischenspeicher je Tag und Dienst, Personenindex", () => {
+  it("L1 gleiche Antwort mit und ohne Zwischenspeicher, jede (Tag, Dienst)-Frage höchstens einmal an die Quelle", () => {
+    const { m, von, bis } = grossBetrieb(4, 6, 40, 5);
+    m.erfassung["p3|2026-11-02"].bestaetigt = false;   // ein ungeklärter Fall dabei
+    const tage = [...new Set(Object.keys(m.abweichungen).map((k) => k.split("|")[1]))];
+    for (const d of tage) for (const dienst of m.dienstarten.map((x) => x.id))
+      expect(dienstzeitImBetrieb(m, d, dienst, kontext()), `${d} ${dienst}`).toEqual(dienstzeitImBetrieb(m, d, dienst));
+    let aufrufe = 0;
+    const quelle = dienstzeitQuelle(m);
+    const zaehlend = (d, x) => { aufrufe += 1; return quelle(d, x); };
+    const b = objektberichtDaten(m, { objektId: "o1", von, bis, zugriff: "voll", dienstzeit: zaehlend });
+    expect(b.grund).toBeUndefined();
+    expect(aufrufe).toBeLessThanOrEqual(5 * 4);     // 5 Tage × 4 Dienste, nicht × 6 Posten
+    expect(b.tage.some((t) => t.zeilen.some((z) => z.status === "ungeklärt"))).toBe(true);
+  });
+  it("L2 großer Betrieb (20 Dienste, 100 Posten, 500 Personen, 62 Tage): in Sekundenbruchteilen, weit unter der Schranke", () => {
+    const { m, von, bis } = grossBetrieb(20, 100, 500, 62);
+    const t0 = performance.now();
+    const b = objektberichtDaten(m, { objektId: "o1", von, bis, zugriff: "voll", dienstzeit: dienstzeitQuelle(m) });
+    const ms = performance.now() - t0;
+    expect(b.grund).toBeUndefined();
+    expect(b.tage).toHaveLength(62);
+    /* Gemessen etwa 0,15 s (vorher etwa 26 s). Die Schranke ist bewusst weit (20-fach), damit ein langsamer Rechner nicht rot wird. */
+    expect(ms, `Kern ${Math.round(ms)} ms`).toBeLessThan(3000);
   });
 });
 

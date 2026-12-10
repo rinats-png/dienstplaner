@@ -71,7 +71,8 @@ export function objektberichtAbfrage(params) {
  * Der Bericht für einen Betrieb in der Sicht der Rolle. Rolle und Modul werden hier geprüft (fail-closed), nicht im Handler.
  * @param {{ rolle: any, roh: any, sicht: any, abfrage: { objekt: string, von: string, bis: string, format: string }, liste?: readonly any[] }} o
  * @returns {{ status: number, code: string, grund: string }
- *   | { status: 200, bericht: any, verdichtung: any, csv?: { name: string, inhalt: string, typ: string } }}
+ *   | { status: 200, bericht: any, verdichtung: any }
+ *   | { status: 200, csv: { name: string, inhalt: string, typ: string }, hinweise: string[] }}
  */
 export function objektberichtErzeugen({ rolle, roh, sicht, abfrage, liste = BRANCHENMODULE }) {
   const nein = (/** @type {number} */ status, /** @type {string} */ code, /** @type {string} */ grund) => ({ status, code, grund });
@@ -88,10 +89,10 @@ export function objektberichtErzeugen({ rolle, roh, sicht, abfrage, liste = BRAN
   }
   const verdichtung = objektberichtVerdichtung(d);
   const dateiteil = abfrage.objekt.replace(/[^A-Za-z0-9-]+/g, "_").replace(/^_+|_+$/g, "") || "objekt";
-  return {
-    status: 200,
-    bericht: d,
-    verdichtung,
-    ...(abfrage.format === "csv" ? { csv: { name: `objektbericht_${dateiteil}_${abfrage.von}_${abfrage.bis}.csv`, inhalt: objektberichtCsv(d), typ: "text/csv;charset=utf-8" } } : {}),
-  };
+  /* Je Format eine Antwort, nicht beide: format=csv liefert die Datei (mit UTF-8-Kennung für Excel, wie die übrigen CSV-Ausgaben) und die
+     Hinweise, ohne den Bericht noch einmal als JSON. */
+  if (abfrage.format === "csv")
+    return { status: 200, csv: { name: `objektbericht_${dateiteil}_${abfrage.von}_${abfrage.bis}.csv`, inhalt: "\uFEFF" + objektberichtCsv(d), typ: "text/csv;charset=utf-8" },
+      hinweise: verdichtung.hinweise };
+  return { status: 200, bericht: d, verdichtung };
 }

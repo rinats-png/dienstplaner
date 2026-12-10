@@ -30,7 +30,7 @@
    Rein: keine Ablage, keine Uhr. Das Modul bleibt „geplant“ (keine Wirkung).
    ========================================================================== */
 import { berichtZugriffFuer, sitzungsRolle } from "./zugriff.js";
-import { DIENSTZEIT_GRUND, bestaetigteDienstzeit, dienstzeitImBetrieb, echterTag } from "../../server/lib/modul-objektbericht-dienstzeit.mjs";
+import { DIENSTZEIT_GRUND, bestaetigteDienstzeit, dienstzeitImBetrieb, echterTag, kontext } from "../../server/lib/modul-objektbericht-dienstzeit.mjs";
 
 /* Der Kern (bestätigte Dienstzeit, Dienst-Überschneidung) liegt seit M-OB1 in server/lib/modul-objektbericht-dienstzeit.mjs und
    wird vom Endpunkt GET /api/objektbericht mitbenutzt; hier bleibt die Sitzungsprüfung der Browser-Ausgabe. */
@@ -54,13 +54,14 @@ function eigenerBetrieb(sitz, m) {
  * @param {any} sitz Sitzung (rolle, mandant)
  * @param {string} datum
  * @param {string} dienstId
+ * @param {ReturnType<typeof kontext>} [ctx] Zwischenspeicher einer Rechnung (Rechenaufwand begrenzen)
  * @returns {{ personen: string[], grund: null } | { personen: null, grund: string }}
  */
-export function dienstzeitStand(m, sitz, datum, dienstId) {
+export function dienstzeitStand(m, sitz, datum, dienstId, ctx) {
   const rolle = sitzungsRolle(sitz);   // Zugangsrolle wie der Server (M-UI-2, zugriff.js)
   if (berichtZugriffFuer(rolle) !== "voll" || !eigenerBetrieb(sitz, m)) return { personen: null, grund: DIENSTZEIT_GRUND.KEIN_ZUGRIFF };
   if (!echterTag(datum)) return { personen: null, grund: DIENSTZEIT_GRUND.TAG_UNGUELTIG };
-  return dienstzeitImBetrieb(m, datum, dienstId);
+  return dienstzeitImBetrieb(m, datum, dienstId, ctx);
 }
 
 /**
@@ -71,5 +72,6 @@ export function dienstzeitStand(m, sitz, datum, dienstId) {
  * @returns {(datum: string, dienstId: string) => string[] | null}
  */
 export function objektberichtDienstzeit(m, sitz) {
-  return (datum, dienstId) => dienstzeitStand(m, sitz, datum, dienstId).personen;
+  const ctx = kontext();
+  return (datum, dienstId) => dienstzeitStand(m, sitz, datum, dienstId, ctx).personen;
 }

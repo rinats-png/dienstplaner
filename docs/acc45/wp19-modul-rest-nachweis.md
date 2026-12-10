@@ -190,8 +190,8 @@ wirkt je Betrieb nur mit Buchung, Einschalten, bestätigter Mitbestimmung und wi
 |---|---|---|
 | Serverseitige Rechnung | umgesetzt: Der Bericht wird am Server auf der Sicht der Rolle (`bestandFuerAntwort`) gerechnet; die bestätigte Dienstzeit (OB-2) liegt jetzt im Serverkern `server/lib/modul-objektbericht-dienstzeit.mjs`, die Browser-Datei `src/module/dienstzeit.js` importiert ihn und behält nur die Sitzungsprüfung (verhaltensgleich, bestehende Tests grün) | `server/lib/modul-objektbericht-weg.mjs`, `modul-objektbericht-dienstzeit.mjs` |
 | Endpunkt | umgesetzt: `GET /api/objektbericht?objekt=…&von=…&bis=…[&format=csv]`, nur lesend, Handler in `server/funktionen/daten.mjs` (Abschnitt vor „Lohnarten“) | `RECHTEMATRIX.md` §2, `routen-inventar.test.js` |
-| Mindestaggregation | umgesetzt als Verdichtung je Posten über den Zeitraum (`objektberichtVerdichtung`: Soll, bewertetes Soll, Ist, Fehlbestand, ungeklärte Zeilen) und **Hinweis bei kleinen Zahlen** (Soll unter 3, `OBJEKTBERICHT_MINDESTZAHL`). Der Wert 3 ist **vorläufig, fachlich zu entscheiden**; es wird nichts unterdrückt, nur gekennzeichnet | `modul-objektbericht.mjs` |
-| CSV | `format=csv` liefert genau `objektberichtCsv` des Berichts (Datei in der Antwort, keine zusätzlichen Spalten) | E4 |
+| Mindestaggregation | umgesetzt als Verdichtung je Posten über den Zeitraum (`objektberichtVerdichtung`: Soll, bewertetes Soll, Ist, Fehlbestand, ungeklärte Zeilen) und **Hinweis bei kleinen Zahlen** (Soll unter 3, `OBJEKTBERICHT_MINDESTZAHL`). Der Wert 3 ist **vorläufig, fachlich zu entscheiden**; es wird nichts unterdrückt, nur gekennzeichnet. Der Hinweis steht im JSON (`verdichtung`) **und in der CSV** (Kopfzeile `Hinweis;…` und Spalte `Kleine Zahl` = ja je betroffener Zeile) | `modul-objektbericht.mjs` |
+| CSV | `format=csv` liefert genau eine Antwort: die Datei (`csv`, mit UTF-8-Kennung am Anfang für Excel, wie die übrigen CSV-Ausgaben des Systems) und die `hinweise`, ohne den Bericht noch einmal als JSON. Die Browser-Ausgabe (`objektbericht-ausgabe.js`) schreibt dieselbe CSV ohne UTF-8-Kennung (Test pinnt Gleichheit mit `objektberichtCsv`); Angleichen bei der Umstellung der Oberfläche | E4 |
 | PDF | **nicht umgesetzt** (keine neue Abhängigkeit; Layout und Datenschutzfilter nicht entschieden, OB-3) | — |
 | Weitergabe an Dritte | **nicht umgesetzt** (OB-1/3/4, Rechtsgrundlage offen) | — |
 | Anbindung der Oberfläche | **nicht umgesetzt**: `objektbericht-ausgabe.js` rechnet weiter im Browser (V4-Pin der Vorschau); der Endpunkt ist die vorgesehene Quelle für eine spätere Umstellung | — |
@@ -205,11 +205,29 @@ wirkt je Betrieb nur mit Buchung, Einschalten, bestätigter Mitbestimmung und wi
 - Inhalt: keine Personenfelder und kein Freitext (Positivliste unverändert, O1 a, O2 b); die Antwort trägt Objektname, Postenname, Zahlen, Ereignisse (Datum, Uhrzeit, Art). Keine Erfolgsspur im Protokoll, Absagen ohne Inhalt.
 - Dienstzeit: nur bestätigte Ist-Erfassung, unbekannt heißt „ungeklärt“ (Ist und Fehlbestand `null`, nie 0), nie die Planzeit.
 - Schreibt nichts (E10), reproduzierbar (E11), Antwort `no-store`.
+- Sicherungsschlüssel (Rolle „leitung“, `nurSicherung`): 403. Das hält schon die Positivliste vor allen Wegen (nur Vollausgabe); der Handler prüft zusätzlich selbst. Mutationsnachweis: nur die Handlerprüfung entfernt bleibt grün (die Positivliste greift), Positivliste zugelassen plus Handlerprüfung entfernt ist rot (E6).
+- Protokoll: keine Erfolgsspur. Weder die Matrix noch eine Konvention verlangen sie für lesende, aggregierte Wege (wie `klaerungsbericht`, `lohnfreigabe-wartend`); der Bericht enthält keine Personenangaben. Absagen werden ohne Inhalt protokolliert (Art „lesen“). Wird die Weitergabe an Dritte später freigegeben (OB-1/3/4), ist eine Erfolgsspur dann zu entscheiden.
+
+### 5.2a Rechenaufwand begrenzen
+
+Befund des Reviews: Die Rechnung rief die Dienstzeit je Posten neu auf und suchte je Person in der Personenliste; der Aufwand wuchs damit mit Posten mal Personen mal Tagen. Behoben:
+(1) die Dienstzeit wird je Tag und Dienst nur einmal erfragt (`objektberichtDaten`) und in der Quelle je (Tag, Dienst) zwischengespeichert; (2) die Einteilung je Tag wird einmal gerechnet und die Person über einen Index gefunden (`kontext()`, gilt nur für eine Rechnung); (3) eigene knappe Grenze je Kennung `objektbericht` (20 Aufrufe je Minute, `server/lib/schutz.mjs`) zusätzlich zur Bestandsabrufgrenze; Zeitraum bleibt auf 62 Tage begrenzt. Die Browser-Quelle nutzt denselben Zwischenspeicher.
+
+Messwerte (62 Tage, Kern allein, dieselbe Maschine, einmalige Messung; Dienste/Posten/Personen):
+
+| Größe | vorher | nachher |
+|---|---|---|
+| 10 / 50 / 200 | 2887 ms | 73 ms |
+| 20 / 100 / 500 | 26575 ms | 152 ms |
+| 20 / 100 / 2000 | über 100 s (abgebrochen) | 480 ms |
+| HTTP, 20 / 100 / 300 (Lesen, Sicht, Rechnung) | nicht gemessen (Kern allein schon über 10 s) | etwa 390 ms |
+
+Prüfungen (`objektbericht-endpunkt.test.js`): L1 gleiche Antwort mit und ohne Zwischenspeicher und höchstens eine Frage je (Tag, Dienst) (deterministisch, ohne Uhr); L2 Kern 20/100/500 unter 3 s; L3 ein HTTP-Lauf unter 8 s und die eigene Grenze greift (429). Die Zeitschranken sind bewusst weit (über das Zehnfache der Messung), gemessen wird mit `performance.now()`, keine Systemuhr. Mutationsproben: Dienstzeit wieder je Posten, Bremse entfernt: jeweils rot.
 
 ### 5.3 Prüfungen
 
-`npm run pruefung:objektbericht-endpunkt` (`pruefungen/objektbericht-endpunkt.test.js`, 14 Tests, in `npm run pruefung` verdrahtet): E1 Leitung/Planung Zahlen und „ungeklärt“ (inkl. unbestätigter Erfassung), E2 Datensparsamkeit (JSON und CSV),
-E3 Mindestaggregation, E4 CSV, E5 Gleichheit mit der Browser-Rechnung auf der Rollensicht, E6 Rollen, E7 Mandanten- und Raumtrennung, E8 Modulbedingungen, E9 Eingaben und Methoden, E10 schreibt nichts, E11 reproduzierbar, Kern-Tests.
+`npm run pruefung:objektbericht-endpunkt` (`pruefungen/objektbericht-endpunkt.test.js`, 17 Tests, in `npm run pruefung` verdrahtet): E1 Leitung/Planung Zahlen und „ungeklärt“ (inkl. unbestätigter Erfassung), E2 Datensparsamkeit (JSON und CSV),
+E3 Mindestaggregation, E4 CSV, E5 Gleichheit mit der Browser-Rechnung auf der Rollensicht, E6 Rollen, E7 Mandanten- und Raumtrennung, E8 Modulbedingungen, E9 Eingaben und Methoden, E10 schreibt nichts, E11 reproduzierbar, L1 bis L3 Rechenaufwand und eigene Bremse, Kern-Tests.
 Dazu unverändert grün: `objektbericht-dienstzeit`, `objektbericht-ausgabe`, `modul-objektbericht`, `routen-inventar`, `rechtematrix(-zeilen)`, `sitzungsinventar`, `modul-rechte-wp19`, `prozess-wachen`; `tsc`, `eslint` (keine neuen Befunde), `werkzeug/v4-inventar.mjs --streng`.
 
 Mutationsproben (lokal, zurückgenommen): Rolle `subplaner` zugelassen, Modulprüfung entfernt, erster statt eigener Betrieb, Abfragefelder `rolle`/`mandant`/`raum`/`betrieb` zugelassen, Prüfung „bestätigt“ entfernt: jeweils rot. Die Rollenprüfung im Handler allein zu entfernen bleibt grün
@@ -220,5 +238,5 @@ Mutationsproben (lokal, zurückgenommen): Rolle `subplaner` zugelassen, Modulpr�
 1. Mandantentrennung: `daten.mjs` (Handler `pfad === "objektbericht"`) bildet `roh` über `eigenerMandant(angeglichen, s)` und `sicht` über `sichtBetrieb(bestandFuerAntwort(...), roh.id)`; prüfen, dass keine Angabe der Anfrage Betrieb, Raum oder Rolle beeinflusst.
 2. Refactoring von `src/module/dienstzeit.js`: Kern verlagert nach `server/lib/modul-objektbericht-dienstzeit.mjs` (Server importiert nie aus `src/`). Verhalten gleich? `dienstzeitStand` prüft weiter Zugangsrolle und Betrieb der Sitzung; Tag-Prüfung vor dem Kern. Der Kern `dienstzeitImBetrieb` prüft **keine** Rolle — nur der Endpunkt und die Browser-Hülle dürfen ihn aufrufen.
 3. Sicht der Rolle: Planung und Leitung haben kein `sichtIstDaten`, also ist jede Ist-Zeit verfügbar; sollte künftig eine Teilrolle den Weg bekommen (R-5, Schichtverantwortung), wirkt `istVerfuegbar` auf der Sicht automatisch — dann aber auch Rollen- und Posten-/Objektzuständigkeit neu entscheiden.
-4. Offene fachliche Punkte: Mindestzahl 3 und „nur Hinweis, keine Unterdrückung“ (Modulplan 3 e: fachlich zu entscheiden); Kundenrolle bleibt 403 (wie `berichtZugriffFuer`), obwohl die Matrix sie sonst der Leitung gleichstellt; Demo-Sitzungen (Leitung/Planung) dürfen den Bericht der Demo-Daten lesen (wie die Browser-Ausgabe).
+4. **Bedingung vor jeder Weitergabe (OB-1/3/4):** Der Hinweis zu kleinen Zahlen genügt dafür nicht. Ein Soll von 1 oder 2 legt Anwesenheit oder Abwesenheit einzelner Personen offen; vor einer Weitergabe an Dritte ist Unterdrücken oder Vergröbern (zum Beispiel Zusammenfassen über Posten oder Tage) nötig. Heute ist der Bericht nur für Planung und Leitung, deshalb genügt der Hinweis. Offene fachliche Punkte: Mindestzahl 3 (Modulplan 3 e: fachlich zu entscheiden); Kundenrolle bleibt 403 (wie `berichtZugriffFuer`), obwohl die Matrix sie sonst der Leitung gleichstellt; Demo-Sitzungen (Leitung/Planung) dürfen den Bericht der Demo-Daten lesen (wie die Browser-Ausgabe).
 5. Bekannte Lücken: PDF, Weitergabe an Dritte, Oberflächen-Umstellung auf den Endpunkt, N-OB2, Browser-E2E des Endpunkts (nicht gefahren; der Weg ist eine reine API).

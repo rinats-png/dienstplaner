@@ -30,8 +30,8 @@ export const OBJEKTBERICHT_GRENZEN = Object.freeze({ spanneTage: 62, ereignisse:
     erlauben dort den Schluss auf einzelne Personen. Der Bericht kennzeichnet es (Hinweis), unterdrückt nichts. */
 export const OBJEKTBERICHT_MINDESTZAHL = 3;
 export const OBJEKTBERICHT_HINWEIS_KLEINE_ZAHL = "Kleine Zahlen: Bei einem Soll unter "
-  + `${OBJEKTBERICHT_MINDESTZAHL} lässt sich aus Ist und Fehlbestand auf einzelne Personen schließen. Der Bericht ist nur für Planung und Leitung; `
-  + "die Weitergabe an Dritte ist rechtlich noch nicht freigegeben (OB-1/3/4).";
+  + `${OBJEKTBERICHT_MINDESTZAHL} lässt sich aus Ist und Fehlbestand auf einzelne Personen schließen. `
+  + "Vor einer Weitergabe an Dritte ist Unterdrücken oder Vergröbern nötig (OB-1/3/4).";
 
 /** Tage von bis einschließlich (ISO), oder null, wenn der Zeitraum ungültig ist. */
 function tageVon(von, bis) {
@@ -65,12 +65,15 @@ export function objektberichtDaten(m, { objektId, von, bis, zugriff, dienstzeit 
   const tageAus = tage.map((datum) => {
     const zeilen = [];
     for (const dienstId of dienste) {
+      /* Rechenaufwand begrenzen: die Dienstzeit je Tag und Dienst nur einmal erfragen, nicht je Posten. */
+      let imErfragt = false, imWert = null;
+      const imDienst = () => { if (!imErfragt) { imWert = dienstzeit(datum, dienstId); imErfragt = true; } return imWert; };
       /* Postenwechsel (WP-19.1, W5/W6): zeitanteilig zum knappsten Zeitpunkt; ein nicht bewertbarer Wechsel macht die Zeile „ungeklärt“. */
       let bes = null;
       for (const p of posten) {
         const soll = p.soll && Number.isInteger(p.soll[dienstId]) ? p.soll[dienstId] : 0;
         if (soll <= 0) continue;
-        const im = dienstzeit(datum, dienstId);
+        const im = imDienst();
         if (im === null || im === undefined) { zeilen.push({ dienst: dienstId, posten: p.id, name: p.name, soll, ist: null, fehlt: null, status: "ungeklärt" }); continue; }
         if (!bes) bes = postenBesetzung(m, datum, dienstId, im.map((id) => ({ id })));
         if (bes.nichtBewertbar.some((x) => x.posten.includes(p.id))) { zeilen.push({ dienst: dienstId, posten: p.id, name: p.name, soll, ist: null, fehlt: null, status: "ungeklärt" }); continue; }
@@ -104,10 +107,13 @@ function zelle(v) {
  */
 export function objektberichtCsv(b) {
   if (!b || b.grund) return "";
-  const kopf = ["Datum", "Dienst", "Posten", "Soll", "Ist", "Fehlt", "Status"];
-  const zeilen = [`Objekt;${zelle(b.objekt)}`, `Zeitraum;${b.von};${b.bis}`, "", kopf.join(";")];
+  /* Kleine Zahlen (Mindestaggregation): Kopfzeile „Hinweis“ und je Zeile „Kleine Zahl“ = ja, wenn das Soll unter der Mindestzahl liegt. */
+  const verdichtung = objektberichtVerdichtung(b);
+  const kopf = ["Datum", "Dienst", "Posten", "Soll", "Ist", "Fehlt", "Status", "Kleine Zahl"];
+  const zeilen = [`Objekt;${zelle(b.objekt)}`, `Zeitraum;${b.von};${b.bis}`,
+    ...verdichtung.hinweise.map((h) => `Hinweis;${zelle(h)}`), "", kopf.join(";")];
   for (const t of b.tage) for (const z of t.zeilen)
-    zeilen.push([t.datum, z.dienst, z.name, z.soll, z.ist ?? "", z.fehlt ?? "", z.status].map(zelle).join(";"));
+    zeilen.push([t.datum, z.dienst, z.name, z.soll, z.ist ?? "", z.fehlt ?? "", z.status, z.soll < OBJEKTBERICHT_MINDESTZAHL ? "ja" : ""].map(zelle).join(";"));
   zeilen.push("");
   zeilen.push(["Datum", "Uhrzeit", "Art"].join(";"));
   for (const e of b.ereignisse) zeilen.push([e.datum, e.uhrzeit, e.art].map(zelle).join(";"));

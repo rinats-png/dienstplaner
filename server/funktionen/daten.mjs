@@ -3901,6 +3901,9 @@ async function behandeln(req, context, ctx) {
       }
       const bO = await bremse("bestandlesen", kO);
       if (!bO.frei) return zuVielAntwort(bO.wartet);
+      /* Rechenaufwand begrenzen: zusätzlich eine eigene knappe Grenze je Kennung (schutz.mjs, Art objektbericht). */
+      const bO2 = await bremse("objektbericht", kO);
+      if (!bO2.frei) return zuVielAntwort(bO2.wartet);
       const abO = objektberichtAbfrage(new URL(req.url).searchParams);
       if ("fehler" in abO) return antwort({ fehler: abO.fehler, code: OB.ANGABE }, 400);
       const mitO = await bestandLesenStreng(store, s.bestand);
@@ -3914,7 +3917,8 @@ async function behandeln(req, context, ctx) {
         return antwort({ fehler: rO.grund, code: rO.code }, rO.status);
       }
       /* Keine Erfolgsspur mit Inhalt: weder Objekt noch Zeitraum noch Zahlen. */
-      return antwort({ bericht: rO.bericht, verdichtung: rO.verdichtung, ...(rO.csv ? { csv: rO.csv } : {}) });
+      const { status: _ok, ...inhaltO } = rO;   // eslint-disable-line no-unused-vars
+      return antwort(inhaltO);
     }
 
     /* ------------------------ Lohnarten je Betrieb (W9-Lohn 2) ------------------------
