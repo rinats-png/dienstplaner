@@ -66,8 +66,12 @@ const minuten = (u) => Number(u.slice(0, 2)) * 60 + Number(u.slice(3));
  */
 export function paarUeberLuecke(m, person, datum, start, ende, endeDatum) {
   if (!UHR.test(String(start)) || !UHR.test(String(ende))) return null;
-  const da = geteilterPlanDienst(m, person, datum);
-  const g = da ? geteilteZeiten(da) : null;
+  return paarUeberLueckeFuer(geteilterPlanDienst(m, person, datum), datum, start, ende, endeDatum);
+}
+/** Wie paarUeberLuecke, mit schon bekannter geteilter Plan-Dienstart (null: keine) — der Plandienst wird einmal je Eintrag bestimmt. */
+function paarUeberLueckeFuer(da, datum, start, ende, endeDatum) {
+  if (!da || !UHR.test(String(start)) || !UHR.test(String(ende))) return null;
+  const g = geteilteZeiten(da);
   if (!g) return null;
   const s = minuten(start);
   let e = minuten(ende);
@@ -89,11 +93,57 @@ export function zweitesPaar(m, person, datum, alt, art) {
   const a2 = istObjekt(alt.abschnitt2) ? alt.abschnitt2 : null;
   if (art === "ende") return alt.ende && a2 && a2.start && !a2.ende ? "ende" : null;
   if (art !== "start" || a2 || !alt.start || !alt.ende || alt.endeDatum) return null;
-  const mk = Array.isArray(alt.markierungen) ? alt.markierungen : [];
-  if (ERSTES_PAAR_UNKLAR.some((x) => mk.includes(x))) return null;
+  if (!erstesPaarKlar(alt)) return null;
+  const da = geteilterPlanDienst(m, person, datum);         // einmal: Plandienst und Lücke ergeben sich aus derselben Dienstart
   /* Das erste Paar lief schon über die Unterbrechung (Prüffall, Entscheidung 04.12. Nr. 3): kein zweites. */
-  if (paarUeberLuecke(m, person, datum, alt.start, alt.ende, alt.endeDatum)) return null;
-  return geteilterPlanDienst(m, person, datum) ? "start" : null;
+  return da && !paarUeberLueckeFuer(da, datum, alt.start, alt.ende, alt.endeDatum) ? "start" : null;
+}
+/** Das erste Paar ist weder unvollständig noch ungeklärt (ERSTES_PAAR_UNKLAR). */
+const erstesPaarKlar = (alt) => { const mk = Array.isArray(alt.markierungen) ? alt.markierungen : []; return !ERSTES_PAAR_UNKLAR.some((x) => mk.includes(x)); };
+
+/**
+ * GD-B2: Für den Monatsabschluss (offenePunkte, opt.zweitesPaarFehlt): ist der Eintrag `Person|Tag` ein geplanter geteilter
+ * Dienst mit gestempeltem ersten, aber ganz fehlendem zweiten Paar? Dann ein Prüffall (keine Kürzung, keine Planzeit; die
+ * Leitung klärt über die Korrektur). Null, wenn das Modul im Betrieb nicht wirkt. Rein; die Registry bleibt in diesem Modul.
+ * @param {any} m
+ * @returns {((schluessel: string, eintrag: any) => boolean) | null}
+ */
+export function zweitesPaarFehltPruefer(m) {
+  if (!m || !modulAktiv(m, "geteilterdienst")) return null;
+  /* Früh abbrechen: ohne geteilte Dienstart im Betrieb kann kein Tag betroffen sein. Je Dienstart-Kennung die erste
+     (wie geteilterPlanDienst, find). */
+  const geteilt = new Map();
+  for (const x of Array.isArray(m.dienstarten) ? m.dienstarten : []) {
+    if (!istObjekt(x) || geteilt.has(String(x.id))) continue;
+    geteilt.set(String(x.id), istGeteilt(x) && geteilteZeiten(x) ? x : null);
+  }
+  if (![...geteilt.values()].some(Boolean)) return null;
+  let personen = null, abwesend = null;
+  const sicht = new Map();            // je Person: der Betrieb mit nur ihren Abwesenheiten (dienstAm liest sie linear je Aufruf)
+  const sichtVon = (id) => {
+    if (!personen) {
+      personen = new Map((Array.isArray(m.personen) ? m.personen : []).filter(istObjekt).map((x) => [String(x.id), x]));
+      abwesend = new Map();
+      for (const a of Array.isArray(m.abwesenheiten) ? m.abwesenheiten : []) {
+        if (!istObjekt(a)) continue;
+        const l = abwesend.get(String(a.personId)); if (l) l.push(a); else abwesend.set(String(a.personId), [a]);
+      }
+    }
+    let v = sicht.get(id);
+    if (!v && personen.has(id)) { v = { person: personen.get(id), m: { ...m, abwesenheiten: abwesend.get(id) || [] } }; sicht.set(id, v); }
+    return v || null;
+  };
+  return (schluessel, eintrag) => {
+    if (!istObjekt(eintrag) || !eintrag.start || !eintrag.ende || eintrag.abschnitt2 || eintrag.endeDatum || !erstesPaarKlar(eintrag)) return false;
+    const i = String(schluessel).indexOf("|");
+    if (i < 0) return false;
+    const datum = String(schluessel).slice(i + 1);
+    const v = sichtVon(String(schluessel).slice(0, i));
+    if (!v) return false;
+    const id = dienstAm(v.m, v.person, datum);                       // einmal je Eintrag
+    const da = id ? geteilt.get(String(id)) : null;
+    return !!da && !paarUeberLueckeFuer(da, datum, eintrag.start, eintrag.ende, eintrag.endeDatum);
+  };
 }
 
 /**

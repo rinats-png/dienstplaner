@@ -35,6 +35,10 @@ export const MODULE_ZUGAENGE_PFLEGE = Object.freeze({ schichtverantwortung: ["sv
 export const PFLEGE_QUALIFIKATIONEN = Object.freeze([{ id: "pfk", name: "Pflegefachkraft", fachkraft: true }, { id: "pa", name: "Pflegeassistenz", fachkraft: false },
   { id: "bk", name: "Betreuungskraft § 43b", fachkraft: false }]);
 
+/** Räume der Abnahme Geteilter Dienst (WP-19.7, Stempelpfade): Präfix (enthält ABNAHME_PRAEFIX, also auch die Beschäftigte p1), eine zweite Beschäftigte (p2). */
+export const ABNAHME_GETEILT_PRAEFIX = "e2e-module-abnahme-geteilt-";
+export const MODULE_ZUGAENGE_GETEILT = Object.freeze({ mitarbeiter2: ["p2", "mitarbeiter"] });
+
 /** Erfundene Namen. */
 const NAMEN = ["Lerche", "Ahorn", "Mohn", "Weide"];
 export const MODULE_PERSONEN = Object.freeze(NAMEN.map((n, i) => ({ id: `p${i + 1}`, name: `Testwache ${n}` })));
@@ -75,6 +79,39 @@ export function pflegeAbnahmeErgaenzen(m) {
   m.abweichungen = { ...m.abweichungen, [`p4|${MODULE_TAG}`]: "F" };
   m.personen.push({ id: "sv1", vorname: "Stab", nachname: "Lerchenstab-sv1", rolle: "subplaner", status: "aktiv", wochenstunden: 40, bereich: e1, qualifikationen: [],
     zugehoerigkeit: [{ einheitId: e1, ab: "2020-01-01" }] });
+  return m;
+}
+
+/**
+ * Ergänzung für die Räume der Abnahme Geteilter Dienst (rein): am Abnahmetag (Berliner Zeit, Winterzeit) drei Beschäftigte im geteilten Dienst
+ * „GD“ (06:00–09:00 und 15:00–19:00) mit dem ersten Stempelpaar 06:00–09:00 und bestätigter Ist-Zeit —
+ *   p1 (Lerche): zweites Paar begonnen (09:30), im Browser auszustempeln;
+ *   p2 (Ahorn):  nur das erste Paar, im Browser für den zweiten Abschnitt einzustempeln;
+ *   p3 (Mohn):   zweites Paar 09:30–09:45 mit Kennzeichen, die Ist-Zeit steht zur Prüfung (GETEILT_PRUEFEN) — die Leitung korrigiert im Browser;
+ * dazu die Dienstart „Tagdienst“ (07:00–11:00, ohne zweiten Abschnitt) zum Anlegen des zweiten Abschnitts. Das Modul bleibt aus: die Leitung schaltet es ein.
+ * @param {any} m der Betrieb aus moduleBetrieb
+ * @param {(erf: any, alt: any, a2: any) => any} erfassungZweiterAbschnitt aus server/lib/modul-stempelabschnitt.mjs
+ */
+export function geteiltAbnahmeErgaenzen(m, erfassungZweiterAbschnitt) {
+  const dienst = (id, name, start, ende, extra = {}) => ({ id, name, kurz: id, start, ende, pause: 0, farbe: "#3C7C8C", ort: "", faktor: 1, posten: false, quelle: null,
+    ruhezeitNeutral: false, rufbereitschaft: false, mindest: { mo_do: 0, fr: 0, sa: 0, so: 0 }, mindestQual: {}, ...extra });
+  m.dienstarten = [...m.dienstarten, dienst("GD", "Geteilter Dienst", "06:00", "09:00", { zweiterAbschnitt: { start: "15:00", ende: "19:00" } }),
+    dienst("TD", "Tagdienst", "07:00", "11:00")];
+  const tag = MODULE_TAG;
+  const zeit = (uhr) => `${tag}T${String(Number(uhr.slice(0, 2)) - 1).padStart(2, "0")}${uhr.slice(2)}:00.000Z`;     // Winterzeit: UTC = Berlin − 1 h
+  const erstes = (n) => ({ start: "06:00", startAm: zeit("06:00"), ende: "09:00", endeAm: zeit("09:00"),
+    ereignisStart: `00000000-0000-4000-8000-0000000019${n}1`, ereignisEnde: `00000000-0000-4000-8000-0000000019${n}2` });
+  const ist = { start: "06:00", ende: "09:00", bestaetigt: true, grund: "" };
+  const einstempeln = { [`p1|${tag}`]: { ...erstes(1), abschnitt2: { start: "09:30", startAm: zeit("09:30"), ereignisStart: "00000000-0000-4000-8000-000000001913" } },
+    [`p2|${tag}`]: erstes(2) };
+  const erfassung = { [`p1|${tag}`]: { ...ist }, [`p2|${tag}`]: { ...ist } };
+  const a2 = { start: "09:30", startAm: zeit("09:30"), ende: "09:45", endeAm: zeit("09:45"), markierungen: ["GERAETEZEIT_ABWEICHEND"],
+    ereignisStart: "00000000-0000-4000-8000-000000001933", ereignisEnde: "00000000-0000-4000-8000-000000001934" };
+  einstempeln[`p3|${tag}`] = { ...erstes(3), abschnitt2: a2 };
+  erfassung[`p3|${tag}`] = erfassungZweiterAbschnitt({ ...ist }, einstempeln[`p3|${tag}`], a2);
+  m.abweichungen = { ...m.abweichungen, [`p1|${tag}`]: "GD", [`p2|${tag}`]: "GD", [`p3|${tag}`]: "GD" };
+  m.einstempeln = einstempeln;
+  m.erfassung = erfassung;
   return m;
 }
 
@@ -128,12 +165,14 @@ async function seedSchreiben(raeume) {
     const pflege = raum.startsWith(ABNAHME_PFLEGE_PRAEFIX);
     const b0 = moduleBestand(baueLeerenBetrieb);
     if (pflege) pflegeAbnahmeErgaenzen(b0.mandanten[0]);
+    const geteilt = raum.startsWith(ABNAHME_GETEILT_PRAEFIX);
+    if (geteilt) geteiltAbnahmeErgaenzen(b0.mandanten[0], (await import("../server/lib/modul-stempelabschnitt.mjs")).erfassungZweiterAbschnitt);
     if (raum.startsWith(EIGENER_BEREICH_PRAEFIX)) eigenerBereichErgaenzen(b0.mandanten[0]);
     const g = G.personenAngleichen(b0);
     await B.bestandSchreiben(store, raum, g, { durch: "E2E-Seed Module (synthetisch)" });
     codes[raum] = {};
     for (const [k, [person, rolle]] of Object.entries({ ...MODULE_ZUGAENGE, ...(raum.startsWith(ABNAHME_PRAEFIX) ? MODULE_ZUGAENGE_ABNAHME : {}),
-      ...(pflege ? MODULE_ZUGAENGE_PFLEGE : {}) })) {
+      ...(pflege ? MODULE_ZUGAENGE_PFLEGE : {}), ...(geteilt ? MODULE_ZUGAENGE_GETEILT : {}) })) {
       const code = moduleCode();
       await kontoSchreiben(store, ablageSchluessel(code), { name: `E2E Module ${k}`, bestand: raum, rolle, person, betrieb: 0, mandantId: g.mandanten[0].id,
         demo: false, gruppe: null, hinweis: null, angelegt: AM });

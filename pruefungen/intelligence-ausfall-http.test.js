@@ -22,6 +22,10 @@ import { mkdtemp, rm, readdir, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+/* Fristen: ein Test setzt bis zu sechs Anfragen über die echten Handler ab (allein ≈3,4 s, unter Last mit sechs Workern mehr als die
+   Vorgabe von 5 s). Die Frist ist eine Lastgrenze der Testumgebung; geprüft wird unverändert dasselbe (W48: Tests setzen ihre Fristen selbst). */
+vi.setConfig({ testTimeout: 30000 });
+
 /* Erzwungener Fehler für den 500-Pfad (A7): die Entscheidung über die Betriebsfreigabe wirft, solange `FEHLER.text` gesetzt ist; sonst unverändert. */
 const FEHLER = vi.hoisted(() => ({ text: "" }));
 vi.mock("../server/lib/ki-steuerung.mjs", async (original) => {

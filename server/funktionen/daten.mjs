@@ -130,7 +130,7 @@ import { modulProtokollZeilen, bestandOhneModuleinstellungen, BRANCHENMODULE, be
 import { bestandTarifbindungFehler, TARIFBINDUNG_UNGUELTIG_CODE } from "../lib/tarifbindung.mjs";
 import { wachbuchAnhaengen, wachbuchEintragRolle, WACHBUCH_RUMPF_MAX, WB } from "../lib/modul-wachbuchweg.mjs";
 import { objektberichtAbfrage, objektberichtErzeugen, objektberichtRolle, OB } from "../lib/modul-objektberichtweg.mjs";
-import { zweitesPaar, zweitesPaarGrenze, erfassungZweiterAbschnitt, paarUeberLuecke, GETEILT_PRUEFEN } from "../lib/modul-stempelabschnitt.mjs";
+import { zweitesPaar, zweitesPaarFehltPruefer, zweitesPaarGrenze, erfassungZweiterAbschnitt, paarUeberLuecke, GETEILT_PRUEFEN } from "../lib/modul-stempelabschnitt.mjs";
 import { bereichsprotokollArchivieren, bereichsprotokollArchivierbar, ARCHIV_ENTFERNEN_FREIGEGEBEN, ARCHIV_ENTFERNEN_GESPERRT,
   bereichsArchivBeantragen, bereichsArchivBestaetigen, bereichsArchivZurueckziehen, ARCHIV_VIER_AUGEN_PFLICHT } from "../lib/modul-bereichsplan.mjs";
 import { planerAktion, planerAktionErlaubt, rueckgaengigListeAusgeben } from "../lib/planer-aktion.mjs";
@@ -3329,6 +3329,18 @@ async function behandeln(req, context, ctx) {
             const gesamt2 = min1 !== null && min1 > 0 && min2 !== null && min2 > 0 ? min1 + min2 : null;
             const lang2 = gesamt2 !== null && gesamt2 > zweitesPaarGrenze(m, person, String(datum));
             if (lang2) mk2setzen("LANGER_DIENST");
+            /* GD-B1: Eine Pause am zweiten Ausstempeln gilt wie beim ersten Paar (ganze Zahl 0–180, kürzer als die Anwesenheit
+               beider Paare; sonst PAUSE_UNGUELTIG, Stempel bleibt) und ERSETZT die bisherige Tagespause der Ist-Zeit — sie
+               wird nicht addiert (die Stempeluhr belegt das Feld beim zweiten Ausstempeln mit der schon erfassten Tagespause vor, pauseVorgabe). Das Original (a2.pause) hält die Angabe fest. */
+            let pauseMin2;
+            if (art === "ende" && rumpf.pause !== undefined && rumpf.pause !== null && rumpf.pause !== "") {
+              const pz = pauseAngabe(rumpf.pause);
+              const anwesend2 = gesamt2 !== null ? gesamt2 : min2;
+              /* Zusätzlich dieselbe Grenze wie alle Folgewege (Ist-Rechnung, Abschluss, Korrektur): pauseZuLang mit beiden Paaren. */
+              if (pz === null || (pz !== undefined && ((anwesend2 !== null && anwesend2 > 0 && pz >= anwesend2)
+                || (art === "ende" && pauseZuLang(alt.start, alt.ende, pz, String(datum), { start: a2alt.start, ende: zeit }))))) mk2setzen("PAUSE_UNGUELTIG");
+              else pauseMin2 = pz;
+            }
             const ph2 = art === "start" ? "Start" : "Ende";
             const a2 = art === "start"
               ? { start: zeit, startAm: jetzt.toISOString(), ortStart: urteil.text, innerhalbStart: urteil.innerhalb,
@@ -3340,19 +3352,24 @@ async function behandeln(req, context, ctx) {
             if (stEreignis.info) a2[`offline${ph2}`] = stEreignis.info;
             /* Auflage A1 wie beim ersten Paar: spät eingegangen (offline) ohne Betriebsschalter → Ist-Zeit zur Prüfung. */
             const spaet2 = art === "ende" && !offlineVertrauen(m) && (offlineVerspaetet(a2alt.offlineStart) || offlineVerspaetet(stEreignis.info));
-            if (mk2.length) a2.markierungen = mk2;
-            const neu2 = { ...alt, abschnitt2: a2 };
-            let mandant2 = { ...m, einstempeln: { ...(m.einstempeln || {}), [k]: neu2 } };
-            const erfAlt2 = (m.erfassung || {})[k];
-            const erf2 = art === "ende" ? erfassungZweiterAbschnitt(erfAlt2, alt, a2, { pruefen: spaet2, langMinuten: lang2 ? gesamt2 : null }) : null;
             /* Regelhinweise beim zweiten Ende (Review W56 Nr. 1): § 3 über beide Abschnitte, § 4 mit der Lücke als Pause,
-               § 5 ab dem Ende des zweiten — wie beim ersten Paar ein Hinweis, keine Sperre. Nicht bei Dauer 0. */
+               § 5 ab dem Ende des zweiten — wie beim ersten Paar ein Hinweis, keine Sperre. Nicht bei Dauer 0.
+               Eine am zweiten Ende angegebene Pause gilt hier schon (GD-B1); eine zu kurze trägt PAUSE_ZU_KURZ wie beim ersten Paar. */
+            const erfAlt2 = (m.erfassung || {})[k];
             const planDa2 = (m.dienstarten || []).find((d) => d && String(d.id) === String(geplanterDienst(m, person, String(datum))));
-            const pause2 = erfAlt2 && Number.isFinite(Number(erfAlt2.pause)) && erfAlt2.pause !== null ? Number(erfAlt2.pause)
+            const pause2 = pauseMin2 !== undefined ? pauseMin2
+              : erfAlt2 && Number.isFinite(Number(erfAlt2.pause)) && erfAlt2.pause !== null ? Number(erfAlt2.pause)
               : Number.isFinite(Number(alt.pause)) && alt.pause !== null && alt.pause !== undefined ? Number(alt.pause) : (planDa2 && Number(planDa2.pause)) || 0;
             const hinweise2 = art === "ende" && min2 !== null && min2 > 0
               ? regelHinweise(m, person.id, String(datum), { start: (erfAlt2 && erfAlt2.start) || alt.start, ende: (erfAlt2 && erfAlt2.ende) || alt.ende,
                 pause: pause2, zweiterAbschnitt: { start: a2.start, ende: zeit } }) : [];
+            if (pauseMin2 !== undefined && hinweise2.some((x) => x.code === "PAUSE")) mk2setzen("PAUSE_ZU_KURZ");
+            if (pauseMin2 !== undefined) a2.pause = pauseMin2;
+            if (mk2.length) a2.markierungen = mk2;
+            const neu2 = { ...alt, abschnitt2: a2 };
+            let mandant2 = { ...m, einstempeln: { ...(m.einstempeln || {}), [k]: neu2 } };
+            let erf2 = art === "ende" ? erfassungZweiterAbschnitt(erfAlt2, alt, a2, { pruefen: spaet2, langMinuten: lang2 ? gesamt2 : null }) : null;
+            if (erf2 && pauseMin2 !== undefined) erf2 = { ...erf2, pause: pauseMin2 };      // letzte Angabe ersetzt
             if (erf2) mandant2 = { ...mandant2, erfassung: { ...(m.erfassung || {}), [k]: erf2 } };
             const erg2 = await stempelSchreiben(mandant2);
             if (erg2.ok) return { ergSt: erg2, urteil, neu: neu2, zeit, erfassung: erf2, hinweise: hinweise2, abschnitt: 2 };
@@ -4169,6 +4186,8 @@ async function behandeln(req, context, ctx) {
           { ...(zweiteFreigabeFuer(m, monatRohM) ? { freigabeBerechtigte: freigabeBerechtigte(m, heuteBerlin()) } : {}), ...(folgemonateFuer(m, monatRohM) ? { folgemonate: true } : {}),
             /* Nr. 8: Ausnahmeweg nur mit Schalter; gezählt wird heute, am frischen Stand unter der Raumsperre. */
             ...(ausnahmeGesetzlichAn() ? { ausnahmeGesetzlich: { berechtigte: freigabeBerechtigte(m, heuteBerlin()) } } : {}),
+            /* GD-B2: fehlendes zweites Paar am geteilten Dienst als Prüffall (nur bei wirkendem Modul). */
+            zweitesPaarFehlt: zweitesPaarFehltPruefer(m) || undefined,
             einzelrechtNoch: einzelrechtNochM(m) }))
         : aktionM === "lohnexport" ? lohnexportBestaetigen(m, rumpfM, werM, new Date(), idM, { zweiteFreigabe: zweiteFreigabeFuer(m, monatRohM),
           einzelrechtNoch: einzelrechtNochM(m), ...identitaetM })

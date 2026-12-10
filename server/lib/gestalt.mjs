@@ -429,7 +429,7 @@ export function* erfassungPauseFehlerSchritte(bestand, vorher = null) {
       if (pause === null || pause === undefined)
         return { code: PAUSE_UNGUELTIG, feld: `mandanten[${i}].erfassung`,
           grund: `Die Pause einer Ist-Zeit (${tag}) in ganzen Minuten angeben (0 bis ${PAUSE_MAX}).` };
-      if (UHR_ERFASSUNG.test(String(e.start)) && UHR_ERFASSUNG.test(String(e.ende)) && pauseZuLang(e.start, e.ende, pause, tag))
+      if (UHR_ERFASSUNG.test(String(e.start)) && UHR_ERFASSUNG.test(String(e.ende)) && pauseZuLang(e.start, e.ende, pause, tag, e.zweiterAbschnitt))
         return { code: PAUSE_UNGUELTIG, feld: `mandanten[${i}].erfassung`,
           grund: `Die Pause einer Ist-Zeit (${tag}) muss kürzer sein als die Anwesenheit von ${e.start} bis ${e.ende} Uhr.` };
     }
