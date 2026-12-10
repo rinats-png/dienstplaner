@@ -79,18 +79,25 @@ export const FREIGABEN = [
      VPS verschieden vom produktiven Pfeffer; RESEND_API_KEY ist in der Produktion nicht gesetzt (Mailweg SMTP), der
      Testwert hat 20 Zeichen (echte Schlüssel sind länger). Eng: nur dieser Commit × diese Datei × diese Regel. */
   { commit: "d140a56c2692c31b5b149f8e5637be1d24a0f282", datei: "pruefungen/registrierung-bereit.test.js", regel: "Zuweisung Geheimnis-Variable", grund: "erfundene Testwerte (Pfeffer ≠ Produktion, Resend nicht produktiv); Verlauf nicht umschreibbar" },
-  /* Commit e038fa9b (W226, 07.12.2026): Zeile 152 der Testdatei schreibt in einem Negativtest eine .env mit
-     CENTRIC_PFEFFER=GEHEIMWERT-pfeffer (erfundener Platzhalter). Geprüft 09.12.2026: Der Scan findet in genau diesem Commit
+  /* Commit e038fa9b (W226, 07.12.2026): Zeile 152 der Testdatei schreibt in einem Negativtest eine .env, deren Pfeffer-Zeile
+     einen erfundenen Wortplatzhalter trägt (kein Zufallswert). Geprüft 09.12.2026: Der Scan findet in genau diesem Commit
      in dieser Datei mit dieser Regel genau EINEN Treffer (genau diese Zeile); der Wert ist per SHA-256-Vergleich ohne Ausgabe
      verschieden vom produktiven Pfeffer. Eng: nur dieser Commit × diese Datei × diese Regel (Test pinnt Treffer = 1). */
   { commit: "e038fa9b64ef99557413721c97894a7200c39804", datei: "pruefungen/w226-autonomes-deploy.test.js", regel: "Zuweisung Geheimnis-Variable", grund: "erfundener Platzhalter GEHEIMWERT-pfeffer eines Negativtests, ≠ produktiver Pfeffer; genau ein Treffer; Verlauf nicht umschreibbar" },
+  /* CI-SCAN-2 (Betreiber 10.12.2026): Commit a969f45a (CI-SCAN-1) schrieb den Platzhalter aus dem vorigen Eintrag als
+     Zuweisung in einen Kommentar dieser Datei. Der Wert ist derselbe erfundene Wortplatzhalter (Herkunft: Negativtest
+     w226, siehe oben; kein Zufallswert, die echte Pfeffer-Erzeugung liefert base64/hex aus openssl). Der Kommentar ist
+     korrigiert; der Verlauf bleibt unverändert. Eng, doppelt gepinnt: nur dieser Commit × diese Datei × diese Regel,
+     genau EIN Treffer (`treffer`) der Länge 34 (`laenge`). Jeder zweite Treffer, jede andere Länge bleibt ein Fund. */
+  { commit: "a969f45af4e0164eeed46d9ce924aee997dbc39d", datei: "werkzeug/sicherheit/geheimnisse.mjs", regel: "Zuweisung Geheimnis-Variable", treffer: 1, laenge: 34, grund: "erfundener Platzhalter eines Kommentars (CI-SCAN-1), gleicher Wortwert wie in e038fa9b, ≠ produktiver Pfeffer; genau ein Treffer der Länge 34; Verlauf nicht umschreibbar" },
 ];
 
 /** Freigabe für einen einzelnen Treffer { commit, datei, regel } oder undefined.
     Ohne sicher bestimmte Datei (datei null/leer/Kennzeichen) gibt es nie eine Freigabe. */
 export function freigabeFuer(f, freigaben = FREIGABEN) {
   if (typeof f.datei !== "string" || f.datei === "" || f.datei === DATEI_UNBEKANNT) return undefined;
-  return freigaben.find((g) => g.datei === f.datei && g.regel === f.regel && (g.commit === undefined || g.commit === f.commit));
+  return freigaben.find((g) => g.datei === f.datei && g.regel === f.regel && (g.commit === undefined || g.commit === f.commit)
+    && (g.laenge === undefined || g.laenge === f.laenge));            // optionaler Längen-Pin (CI-SCAN-2)
 }
 
 /** Kennzeichen für Treffer, deren Datei sich nicht sicher bestimmen ließ (fail-closed: nie frei). */
@@ -222,8 +229,15 @@ export async function fundeSammeln(zeilen, { freigaben = FREIGABEN, nonce = "" }
   const originale = new Map(), mergeFunde = [];
   const octopusGesehen = new Set(), octopusGeprueft = new Set();
 
+  /* Optionaler Treffer-Pin (`treffer: n`, CI-SCAN-2): höchstens n Treffer je Freigabe; jeder weitere bleibt offen. */
+  const gezaehlt = new Map();
   const einstufen = (t) => {
-    const g = freigabeFuer(t, freigaben);
+    let g = freigabeFuer(t, freigaben);
+    if (g?.treffer !== undefined) {
+      const n = (gezaehlt.get(g) ?? 0) + 1;
+      gezaehlt.set(g, n);
+      if (n > g.treffer) g = undefined;
+    }
     const k = `${g?.commit ?? ""}|${t.datei}|${t.regel}`;
     const ziel = g ? frei : offen;
     if (!ziel.has(k)) ziel.set(k, g ? { ...t, grund: g.grund } : t);
