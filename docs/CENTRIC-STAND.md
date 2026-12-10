@@ -4,33 +4,19 @@ Koordinator: lokale Claude-Code-Sitzung auf dem Lenovo (`DESKTOP-TO0I59E`)
 
 ## Wiederanlaufstand (maßgeblich, laufend gepflegt)
 
-**Aktuell, Stand 10.12. 00:45 MEZ.** Nur dieser Abschnitt bis „Historie“ ist maßgeblich; alle Produktionsangaben weiter unten sind Geschichte.
+**Aktuell, Stand 10.12.2026 16:45 MEZ.** Nur dieser Abschnitt bis „Historie“ ist maßgeblich; Produktionsangaben weiter unten sind Geschichte.
 
-- **Produktion Anwendung:** unverändert `centric-dp:b698166b` (seit 09.12. 06:25 MEZ, REL-APP-2, `docs/acc45/REL-APP-2-AUSLIEFERUNG-2026-12-09.md`); Rückweg nur `centric-dp:f0d1e9c5`. Schalter: alle aus. Anmeldeabnahme durch den Betreiber offen.
-- **Entwicklung: `acc45/steuerung-archiv` = `e081d1df`** (Integrationslauf mit INTEGRATION-ENDE rc=0, nicht ausgeliefert). Was produktiv ist, steht allein im Auslieferungsnachweis des laufenden Images. Nacharbeit: `datenvertraeglichkeit.mjs` kennt `b698166b`/`f0d1e9c5` als Alt-Stand nicht, vor der nächsten Datenverträglichkeitsprüfung nachziehen.
-- **Integriert 09.12.:** N14-REST; CI-SCAN-1 (`b0fb92b2`; der Geheimnisscan `--all` meldet einen historischen Fund im Kommentar eines älteren Commits, Behebung oder Ausnahme wartet auf Betreiberzustimmung); Bündel 0912c (`9a6a2de9`: WP-19 Abnahme Anlagen/Kontimodelle, IMP-8 E2E, I9 Verbessern-Oberfläche, WP-I24 Änderungsübersicht mit Code-Schalter `AENDERUNGEN_AN=false`, WP-I7 Planer-Kern-Rest, RECHT-1 Betreiberangaben R3 als unveröffentlichter Entwurf); E-KONTO-Folge (`e081d1df`: Startsaldo-Wirkung, `startsaldo` im Planer-Faden wie `stundenuebertrag`, Kappung aus). Früher: Jahresübertrag des Stundenkontos (E-KONTO-3 A) und Abwesenheits-Rückfrage.
-- **REL-APP-3 (Kandidat `e081d1df`):** Image `centric-dp:e081d1df` auf dem VPS gebaut, Startprobe grün, **nicht ausgeliefert**. Skript-Review „ja“ mit Auflagen (umgesetzt), isolierter Browserlauf 209/0. Freigabepaket lokal vertraulich; Betreiberantwort „REL-APP-3 …/A1 …“ steht aus. Muss vor dem 01.01.2027 produktiv sein (Jahresübertrag, Startsaldo).
-- **BETRIEB-1:** Acronis-Datenwiederherstellung nachgewiesen und abgenommen (14 Generationen, EU-Konsole bestätigt). Offen: physischer Speicherort, Verschlüsselungsstatus, vollständiger Wiederanlauf auf neuem Host (Restanforderung). Selbststart aus; alte Serverkopien vom 08.12. entfernt.
-- **E-DEPLOY:** Betreiber-Einrichtung verschoben; ED-PR-1 A entschieden. Zweige `edeploy1a/nachzug-2` (`b698166b`) und `edeploy1a/tor-pr-2` (`63b4fb94`) gepusht, keine Pull Requests, nichts installiert; bestehender Auslieferungsweg unverändert. Älteren Zweig `edeploy1a/ausfuehrer` nicht pushen.
-- **Variante C:** Plan und Charakterisierungstest auf `variante-c/vorbereitung-0912` (`db085be1`), Opus-Review „ja“ mit Auflagen umgesetzt, **nicht integriert**. Offene Fragen VARC-1/VARC-2; WP48-9-Matrixlauf M0 nachts offen.
-- **Website/Recht:** WEB-3 produktiv (`91a36328`, 08.12.), rechtliche Abnahme offen. RECHT-1-Unterlagen vertraulich lokal; Zweige `recht1a/*` nur lokal. Repository bleibt vorerst öffentlich (REPO-1 A).
-- **Nachpflege (klein):** WP-I7 H1–H3, WP-19 B-K2, WP-I24 M2/N3–N5, E-KONTO B-N3. Zurückgestellt: `fix/modulreste` bis zur nächsten Website-Freigabe.
-- **Offene Betreiberentscheidungen** (Liste lokal: `~/.local/share/centric-vertraulich/ENTSCHEIDUNGEN-OFFEN-2026-12-08.md`): REL-APP-3/A1, ED-1 (Restrisiko vor H6), K2-A/B, B-A2, CI-SCAN-Kommentar, VARC-1/VARC-2, RECHT-1-Restpunkte, E-KONTO-Punkte. Kontrollen 10.12., 12.12., 16.12.
-- **Verbrauch und Durchsatz (Betreiber 09.12.):** bis zum Reset höchstens 85–90 % des Wochenkontingents; Vorrang Release, Integration, Auslieferung, Fertigstellung (`docs/acc45/ENTSCHEIDUNG-BETREIBER-2026-12-09.md`, neueste Entscheidung). Serena ruht.
-- **Kontingent:** 16,0 % Verbrauch, Rate 0,28 %/h, nächster Reset Di 15.12. 13:00; Modus `abo`; API 0,0066 von 190 USD.
-- **Zeitaufträge (nur Sitzung):** Berichte 07:00, 13:00, 19:00 und Arbeitstakt; nach Neustart mit `CronList` prüfen. Parallelität dynamisch (`CLAUDE.md`).
-- **Nächste Schritte:** Betreiberantwort REL-APP-3 abwarten (dann Auslieferung nach Skript), Nachpflege, VARC-Klärung, M0-Matrixlauf; Prioritäten nach `docs/acc45/ENTSCHEIDUNG-BETREIBER-2026-12-09.md`.
-
-
-**8. Prozessregeln (dauerhaft verbindlich, Betreiber 06.12.)**
-- Je Lauf höchstens **ein** Überwachungsmechanismus, bevorzugt `run_in_background` (die Abschlussmeldung kommt von selbst). Keine unbegrenzten Wartschleifen, keine Doppelwächter, keine Statusabfragen im Takt.
-- **Nie `pgrep -f "<Muster>"`, wenn das Muster in der eigenen Kommandozeile steht** (so entstanden 45 ewige Wartegerüste).
-- Eine nicht leere Ergebnisdatei ist **kein** Abschlussnachweis. Nachweis = eindeutige Abschlusskennung in der Datei (z. B. `Test Files`-Zeile **oder** `EXIT=<code>`), der Exit-Code des Laufs und die Zuordnung zum Lauf (Dateiname je Lauf/Paket), jeweils mit Zeitgrenze (`timeout`).
-- Vor dem Beenden verwaister Prozesse: Arbeitsstände sichern, einzelne PIDs prüfen (Alter, Elternprozess, Kommandozeile), keine pauschalen Kills, keine Tests, Server, SSH, Worktrees treffen.
-- Bereits gültige Prüfergebnisse nicht ohne Anlass wiederholen; während langer Läufe sinnvolle unabhängige Arbeit.
-
-**9. Berichte:** Maßgeblich ist `CLAUDE.md` „Berichtsstrategie“ (07.12.2026): täglich 07:00, 13:00, 19:00 (Europe/Berlin), erstmals 08.12. 07:00; keine Berichtspause mehr. Erinnerungen leben nur in der Sitzung: nach Neustart `CronList`, Fehlende anlegen, nie doppelt, ausgefallene Berichte nachholen.
-
+- **Produktion Anwendung:** unverändert `centric-dp:b698166b` (REL-APP-2, `docs/acc45/REL-APP-2-AUSLIEFERUNG-2026-12-09.md`); Rückweg nur `centric-dp:f0d1e9c5`. Alle Schalter aus.
+- **Entwicklung: `acc45/steuerung-archiv` = `d9446a7e`** (Integrationslauf `buendel-1012i`, INTEGRATION-ENDE rc=0; Volltest ≈ 13 min mit sechs Vitest-Workern statt 22–23 min). **Nichts davon ist ausgeliefert.**
+- **Integriert am 10.12. (alle dunkel oder ohne Wirkung auf Produktion):** WP-I20 Ausfall-Vorschlag (Gateway-frei), WP-19.13 Pflege-Abnahme, BP-1 „Mein Bereich“, WP-19.3 Objektbericht-Weg (M-OB1), GD-Fix (Pausenregel, Prüffall zweites Paar; Modul bleibt aus), B-A2 (Anlagen-Sicht serverseitig), BE-3-Auflagen, CI-SCAN-2/-3, AO-6 (neutrales Wiederherstellungsverfahren), AO-7, WP-16c-Nachtrag, WP-21 Viewport-Lauf, Tempo der Integration.
+- **REL-APP-3:** Kandidat `e081d1df` ist überholt. Ein neuer Kandidat braucht A1-Bedingungen (R3-Texte), B-A2, Jahresgrenzenfix, Identitätsnachweis, Rückweg- und Sicherungsnachweis und den Abschlusslauf der Viewports (288 Läufe). **Nicht ausgeliefert, bis die Bedingungen der Betreiberentscheidung vom 10.12. erfüllt sind.**
+- **Arbeitszweige (alle gepusht):** `nachpflege/status-1012` (a5f5a94c, Paketstatus, bereit für das nächste Bündel); `recht1/r3-bedingungen` (9d7db61d, vertraulich zu behandelnde Rechtstexte, nur nach Gesamtprüfung); `variante-c/…` unverändert (nur lokale Nachtmessung M0 offen). Weitere Arbeitsverzeichnisse und Zweige: `git worktree list`.
+- **Laufende Agenten und Prüfungen:** siehe `ListAgents`; zuletzt AO-2 (interne Sicherheitsvorprüfung, Ergebnis nur lokal, nichts im Repository).
+- **Offene Betreiberentscheidungen:** gebündelt im Bericht und in der lokalen Liste (`~/.local/share/centric-vertraulich/`); Schweigen ist keine Zustimmung.
+- **Kontingent (10.12. 16:45):** Reset **Di 15.12. 13:00**; Planung mit mindestens 10 Prozentpunkten Reserve, daraus höchstens ≈0,59 %/h nachhaltig; Kurzspitzen drosseln nicht, nachhaltige Überschreitung zuerst Reviews und Redundanz, dann Worker. Messung: `centric-kontingent status`; Modus `abo`; API 0,0066 von 190 USD.
+- **Wiederanlauf-Infrastruktur (geprüft 10.12.):** Die Zeitaufträge (Berichte 07/13/19 Uhr, Arbeitstakt) sind **nur sitzungsgebunden**; es gibt keine Benutzer-crontab und keine automatische Wiederaufnahme nach Sitzungsende oder Kontingentstopp. **Nachgewiesen** ist nur der manuelle Weg: neue Sitzung mit „CENTRIC WAKE UP“ (siehe `CLAUDE.md`), zuletzt am 10.12. früh. Nach jedem Neustart `CronList` prüfen.
+- **Sicherung der Arbeitsstände:** Worker committen und pushen ihren Zweig nach jedem Teilschritt; Integrationen laufen über `werkzeug/integrieren.sh` (Freigabeliste `.werkzeuge/integration-freigaben.txt`, lokal); Zusammenfassungen unter `.werkzeuge/integration/`.
+- **Nächste Schritte:** Bündel `1012j` (Paketstatus); Abschlusslauf Viewports (288, isoliert, wenn die Maschine ruhig ist); GD-B2-Bestätigung abwarten; AO-2-Ergebnis auswerten; Nachpflege (gemeinsames Gateway-Regelmodul, Jahresgrenzenfix für den neuen Kandidaten); 19:00-Bericht.
 
 ## Historie des Wiederanlaufstands (bis 07.12.2026, überholt, nur zur Nachvollziehbarkeit)
 
