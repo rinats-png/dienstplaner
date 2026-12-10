@@ -200,7 +200,7 @@ Grundlage (nach Betreiberangabe): Vertrag zur Auftragsverarbeitung mit der IONOS
 | 1&1 Mail & Media GmbH | E-Mail (laut Anhang 2); Versand der Systemmails über das IONOS-Postfach (SMTP) und Kontaktpostfach | [ZU_KLAEREN: Sitz und Ort gegen Anhang 2 bestätigen] | Unterauftragnehmer von IONOS [ZU_KLAEREN: ob das genutzte E-Mail-Produkt Leistungsgegenstand nach Anhang 1 ist] |
 | Open-Xchange GmbH | Webmail (laut Anhang 2), nur soweit genutzt | [ZU_KLAEREN: Sitz und Ort gegen Anhang 2 bestätigen] | Unterauftragnehmer von IONOS [ZU_KLAEREN: ob Webmail genutzt wird] |
 
-Die restic-Sicherung liegt auf dem Produktionsserver (Konfiguration am 10.12.2026 geprüft); ein weiterer Dienstleister ist dafür nicht eingebunden.
+Das restic-Repository der Ablagesicherung liegt auf dem Produktionsserver (Konfiguration am 10.12.2026 geprüft); ein weiterer Dienstleister ist dafür nicht eingebunden.
 
 Optionale Dienste — nur genehmigt, wenn belegt aktiv:
 
@@ -209,7 +209,7 @@ Optionale Dienste — nur genehmigt, wenn belegt aktiv:
 | Resend, Inc. (USA) | Versand von Systemmails; übermittelt würden Empfängeradresse, Betreff (enthält Betriebsnamen) und Inhalt der Hinweismail | **nicht eingesetzt.** Der Weg ist im Quelltext nur konfigurierbar (Vorgabe aus) und schließt sich mit dem eingerichteten SMTP-Weg über IONOS aus; die Produktion versendet laut Betriebsunterlagen (03./04.12.2026) über IONOS. Vor einem Einsatz Vertrag, Region und Drittlandgrundlage klären — bis dahin nicht genehmigt |
 | Push-Dienste der Browserhersteller (Google/FCM: `fcm.googleapis.com`, `android.googleapis.com`; Mozilla: `updates.push.services.mozilla.com`, `*.push.services.mozilla.com`; Apple: `web.push.apple.com`, `*.push.apple.com`; Microsoft: `*.notify.windows.com`, `*.wns.windows.com`) | Zustellung von Push-Hinweisen ohne Namen und Zeiten; der Dienst richtet sich nach dem Browser der Person | bei Aktivierung (nur wenn die Person Push einschaltet und der Betreiber Push-Schlüssel gesetzt hat); Drittlandbezug möglich. [ZU_KLAEREN: Produktivstand, Unternehmen und Sitz je Dienst, Drittlandgrundlage, Bewertung] — bis dahin nicht genehmigt |
 | KI-Anbieter (Anthropic direkt oder über Cloud-Plattform) | keine Live-Anbindung freigegeben | nicht aktiv, nicht genehmigt; vor Aktivierung `ki-verordnung-intelligence.md` |
-| Externes Speicherziel der restic-Sicherung | verschlüsselte Sicherungen | nicht eingerichtet (das Repository liegt auf dem Produktionsserver, geprüft 10.12.2026); vor einer Einrichtung Anlage 2 ergänzen — bis dahin nicht genehmigt |
+| Externes Speicherziel des restic-Repositorys der Ablagesicherung | verschlüsselte Sicherungen | nicht eingerichtet (das Repository liegt auf dem Produktionsserver, geprüft 10.12.2026); vor einer Einrichtung Anlage 2 ergänzen — bis dahin nicht genehmigt |
 | Überwachung und Alarm (Webhook, Totmannschalter) | Betriebsmeldungen ohne Beschäftigtendaten | im Quelltext Vorgabe aus [ZU_KLAEREN: ob ein Dienst eingerichtet ist; Anbieter und Datenumfang] |
 
 Kein Unterauftragsverarbeiter: Das Entwicklungswerkzeug Claude Code (Anthropic) wird zur Entwicklung der Software eingesetzt, nicht zur Verarbeitung von Kundendaten; nach Betreiberangabe werden damit nur synthetische Daten bearbeitet. [ZU_KLAEREN: Wartungs- und Entwicklungszugriffe sind vor der Verarbeitung echter Beschäftigtendaten zu regeln.]
