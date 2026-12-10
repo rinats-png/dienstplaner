@@ -780,7 +780,7 @@ async function bestandSchreibenGesperrt(store, raum, neuerBestandRoh, {
 
   /* --- Mitwirkende an einer laufenden Korrekturrevision (WP-16c) ---
      Für JEDEN Schreibweg. Schnellpfad: ohne Anfragekontext oder ohne laufende Korrektur geschieht nichts (kein Lesen, kein
-     Rechnen). Sonst nur, wenn sich eine Scherbe des Jahres bis zum Korrekturmonat oder der Kern gegenüber der Grundlage
+     Rechnen). Sonst nur, wenn sich eine Scherbe bis zum Korrekturmonat (ohne Jahresgrenze) oder der Kern gegenüber der Grundlage
      des Schreibers geändert hat (Hash-Vergleich); bei aktuellem Stand zusätzlich der Eingabe-Fingerabdruck (dieselbe
      Rechnung wie die Differenz) — nur was die Differenz verändert, macht zum Mitwirkenden. Bei veraltetem Stand ist die
      Grundlage die Basis des Schreibers (nur seine Änderungen zählen), verglichen auf Hash-Ebene. */
@@ -799,8 +799,9 @@ async function bestandSchreibenGesperrt(store, raum, neuerBestandRoh, {
         if (!x || !hatLaufendeKorrektur(x)) continue;
         const monate = [];
         for (const mon of laufendeKorrekturMonate(x)) {
-          const jahr = mon.slice(0, 4);
-          const beruehrt = geaendert.has("kern") || [...geaendert].some((id) => id.startsWith(`${x.id}::`) && id.slice(String(x.id).length + 2).slice(0, 4) === jahr
+          /* Alle Monatsscherben des Betriebs bis einschließlich des Korrekturmonats, ohne Jahresgrenze (das Konto hängt am Vorjahr);
+             was davon die Differenz verändert, entscheidet der Fingerabdruck. */
+          const beruehrt = geaendert.has("kern") || [...geaendert].some((id) => id.startsWith(`${x.id}::`)
             && id.slice(String(x.id).length + 2) <= mon);
           if (!beruehrt) continue;
           if (veraltet) { monate.push(mon); continue; }
