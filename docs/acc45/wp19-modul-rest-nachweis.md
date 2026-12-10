@@ -185,7 +185,7 @@ Zweig `p5/wp19-pflege-abnahme`. Autonome Prüfung gegen die Akzeptanztests (f) i
 **Kein Modulstatus geändert:** beide Module stehen unverändert auf „vorlaeufig“; nichts in der Produktion aktiviert. Dieser Abschnitt ersetzt weder die unabhängige
 Prüfung noch den Prüfbetrieb-Lauf. Es wurde kein Produktcode geändert (kein Befund, der eine kleine eindeutige Behebung verlangt hätte).
 
-**Belege.** Vitest `pruefungen/wp19-abnahme-pflege.test.js` (27 Tests, Kennungen BP-1…BP-5 und PQ-1…PQ-4; Server über den echten Handler `server/funktionen/daten.mjs` mit
+**Belege.** Vitest `pruefungen/wp19-abnahme-pflege.test.js` (28 Tests, Kennungen BP-1…BP-8 und PQ-1…PQ-4 wie in der Tabelle 5.1; Server über den echten Handler `server/funktionen/daten.mjs` mit
 Dateiablage im Wegwerfordner; eine Mutationsprobe: Betreuungserkennung abgeschaltet, PQ-4 rot). Browser `e2e/wp19-abnahme-pflege.spec.mjs` (sechs Abläufe je Viewport
 360x740, 390x844, 768x1024, 1024x768, 24 Läufe grün; axe WCAG 2.2 AA ohne Ausnahme; eigene Räume „abnahme-pflege“ und eine Schichtverantwortung der Einheit in
 `e2e/module-testumgebung.mjs` und `e2e/module-seed.mjs`, der gemeinsame Seed bleibt unverändert). Browserläufe isoliert (`werkzeug/isoliert.sh`).
@@ -196,7 +196,7 @@ Dateiablage im Wegwerfordner; eine Mutationsprobe: Betreuungserkennung abgeschal
 |---|---|---|---|
 | BP-1 | Stationsleitung ordnet fünf Personen drei Wohnbereichen zu; Unterbesetzung Wohnbereich 2 → Hinweis, speicherbar | **erfüllt** | HTTP: Schichtverantwortung speichert 200; `bereichsLage` und Übersicht zeigen „fehlt“; Browser: Leitung legt drei Bereiche an, ordnet vier Personen zu, Text „1 von 2 besetzt — es fehlt eine Person“ |
 | BP-1b | Person aus fremder Einheit → 403 mit Grund | **erfüllt** | HTTP 403 „gehört … nicht zu deinem Bereich“; Bereich einer fremden Einheit 403; Planung und Leitung ordnen einheitsübergreifend zu |
-| BP-2 | Pflegekraft sieht Dienst und eigenen Wohnbereich, keine anderen Personen, keine Entwürfe | **teilweise** | Server-Sicht erfüllt (Beschäftigte erhalten nur den eigenen Eintrag, SV der anderen Einheit keinen). **Offen:** Beschäftigte haben keine Oberfläche für den eigenen Wohnbereich („Meine Schichten“ ohne Einhängepunkt; `arbeitsplatzModule` liefert für sie nur das Wachbuch). Befund BP-B1 |
+| BP-2 | Pflegekraft sieht Dienst und eigenen Wohnbereich, keine anderen Personen, keine Entwürfe | **teilweise** | Server-Sicht erfüllt (Beschäftigte erhalten nur den eigenen Eintrag, SV der anderen Einheit keinen; Entwürfe: BP-2c, `bestandFuerRolle` mit Entwurfsmonat, Mutationsprobe `eigenOhneEntwurf` entfernt → rot; Grenze siehe 5.6). **Offen:** Beschäftigte haben keine Oberfläche für den eigenen Wohnbereich („Meine Schichten“ ohne Einhängepunkt; `arbeitsplatzModule` liefert für sie nur das Wachbuch). Befund BP-B1 |
 | BP-3 | Rettungsdienst-Profil `rettung` („Rettungsmittel/Wache“ statt „Wohnbereich“) | **offen (Betreiberentscheidung B3)** | Paketdarstellung und Profil sind vom Betreiber nicht entschieden (Nachtrag 17); Begriffe sind in `BEGRIFF` nach Branche hinterlegt, ein Profil `rettung` fehlt weiter. Hier nicht geprüft |
 | BP-4 | Negativ: > 500 Änderungen, Tag außerhalb Fenster, Betriebsrat keine Einzelzuordnung | **erfüllt (strenger)** | Die Protokollgrenze greift früher: höchstens 100 Änderungen je Speichern der Schichtverantwortung (101 und 501 → 403, 100 → 200); Tag außerhalb ±731 Tage 403 für SV, Planung, Leitung; Betriebsrat: leere Zuordnung und 403 beim Schreiben; Beschäftigte wirkungslos |
 | BP-5 | Parallele Änderungen zweier Schichtverantwortungen verschiedener Einheiten | **erfüllt** | HTTP: zweiter Schreiber mit altem Stand 409 `konflikt`, nach neuem Lesen 200, beide Einträge bleiben |
@@ -205,9 +205,9 @@ Dateiablage im Wegwerfordner; eine Mutationsprobe: Betreuungserkennung abgeschal
 | BP-8 | Ausnahmeweg Art. 16/17, Archiv, Protokoll ohne Personenbezug | **erfüllt** | Art. 17 im Browser und über HTTP (Modul ausgeschaltet; genau die gewählte Zuordnung; Protokoll nur Art, Modul, Feld, Zahl, Grund, Aktenzeichen, Zeit, Kennung der Leitung, kein „Person|Tag“); Art. 16 über HTTP; Änderungsprotokoll nur für Leitung und Planung sichtbar; Archivieren ist gesperrt (423, `ARCHIV_ENTFERNEN_FREIGEGEBEN` aus), für alle anderen Rollen 403 |
 | PQ-1 | Dienst mit 2 Fachkräften, 1 Assistenz, 1 Betreuungskraft: Verteilung, Betreuung gesondert, Fachkraftzählung unverändert | **erfüllt** | HTTP-Stand und Rechnung: Fachkräfte 2, Pflegekräfte 3, Betreuung 1; ohne die Betreuungskraft dieselben Zahlen; Browser zeigt „Fachkräfte: 2 · Pflegekräfte insgesamt: 3“ und „Betreuungskräfte (nicht als Pflegekräfte gezählt): 1“ |
 | PQ-2 | Ohne Besetzungswert nur Kennzahl, kein Befund; mit Wert (`provisional`) Hinweis mit Quelle | **teilweise** | Erste Hälfte erfüllt (keine Registerregel, nur Kennzahl). Besetzungswerte als Regelwert (Q3 b) sind nicht gebaut: **offen, Fachpunkt** (Kanzlei/Fachberater, § 113c SGB XI) |
-| PQ-3 | Niveau-Pflege nur Planung/Leitung; Beschäftigte sehen eigenes Niveau | **teilweise** | Umgesetzt ist nur die Leitung (`org.edit`): Planung, Schichtverantwortung, Betriebsrat 403, Beschäftigte still verworfen; Niveaus gehen nur an Planung und Leitung, an die übrigen als leere Liste. Befund PQ-B1 (Wortlaut von (f) weicht ab) |
+| PQ-3 | Niveau-Pflege nur Planung/Leitung; Beschäftigte sehen eigenes Niveau | **teilweise** | Zwei Lücken (PQ-B1): Umgesetzt ist nur die Leitung (`org.edit`): Planung, Schichtverantwortung, Betriebsrat 403, Beschäftigte still verworfen; Niveaus gehen nur an Planung und Leitung, an die übrigen als leere Liste (`sicht.mjs`: `pflegeNiveaus` WEG), eine Oberfläche für „Beschäftigte sehen eigenes Niveau“ gibt es nicht. Befund PQ-B1 (Wortlaut von (f) weicht ab, zwei Punkte) |
 | PQ-4 | Q2 a: Betreuung nie als Fachkraft, Fachkraft nur als Fachkraft; Vorlage ohne Quelle nicht als „geprüft“ markierbar | **erfüllt (Q2 a); Vorlagen offen** | Server 403 für vier Fehlkombinationen auch für die Leitung; Maske benennt den Fehler und sperrt „Niveaus übernehmen“. Geprüfte Vorlagen je Versorgungsform (Q1 b) gibt es nicht: **offen, Fachpunkt** |
-| PQ-5 | Regression PpUGV/PPP-RL | **erfüllt** | Bestehende Prüfdateien unverändert grün (Lauf unten) |
+| PQ-5 | Regression PpUGV/PPP-RL | **erfüllt** | Lauf 2026-12-10 auf diesem Zweig: `ppugv`, `ppprl`, `modul-pflegequal*` (sechs Dateien) 203 von 203 Tests grün; zusätzlich `modul-bereichsplan*` (siehe 5.6) |
 | – | Unabhängiges Review und Prüfbetrieb-Lauf | **nicht prüfbar** hier | siehe 5.4 |
 
 ### 5.2 Befunde
@@ -215,7 +215,7 @@ Dateiablage im Wegwerfordner; eine Mutationsprobe: Betreuungserkennung abgeschal
 | Kennung | Schwere | Befund | Vorschlag |
 |---|---|---|---|
 | BP-B1 | niedrig bis mittel (Lücke gegen (f)) | Beschäftigte sehen ihren eigenen Wohnbereich nirgends in der Oberfläche; die Server-Sicht liefert ihn | Einhängepunkt in „Meine Schichten“ als eigenes Paket (V4-Pins in den Ansichten beachten, daher nicht hier) oder Wortlaut von (f) auf „Serversicht“ ändern |
-| PQ-B1 | niedrig (Wortlaut) | (f) verlangt Niveau-Pflege für Planung und Leitung, umgesetzt ist nur die Leitung | Entscheidung der Rechtematrix beim Koordinator; Wortlaut anpassen oder Recht erweitern (Rechteänderung, nicht hier) |
+| PQ-B1 | niedrig (Wortlaut) | (1) (f) verlangt Niveau-Pflege für Planung und Leitung, umgesetzt ist nur die Leitung. (2) (f) verlangt „Beschäftigte sehen eigenes Niveau“: `sicht.mjs` liefert `pflegeNiveaus` an Beschäftigte leer, es gibt keine Oberfläche und kein Personenniveau in der Sicht | Entscheidung der Rechtematrix beim Koordinator; Wortlaut anpassen oder Recht erweitern (Rechteänderung, nicht hier) |
 
 ### 5.3 Betreiber- und Fachpunkte (nicht entschieden, keine erfundenen Werte)
 
@@ -227,6 +227,13 @@ Dateiablage im Wegwerfordner; eine Mutationsprobe: Betreuungserkennung abgeschal
 
 - Unabhängige Prüfung (Opus-Review) und Prüfbetrieb-Lauf; BP-B1, PQ-B1 und die Punkte aus 5.3.
 - WP-19.13 insgesamt bleibt offen: Die übrigen Module sind nicht Gegenstand dieses Abschnitts.
+
+### 5.6 Läufe, Mutationsproben und Grenzen
+
+- Läufe (2026-12-10, `--maxWorkers=2`): `wp19-abnahme-pflege` 28 grün; `ppugv`, `ppprl`, `modul-pflegequal*` 203 grün; `modul-bereichsplan*`, `prozess-wachen`, `doku`, `arbeitssitzung`, `e2e-module-testumgebung`, `wp19-abnahme-*`, `modul-abnahme*` grün; Browser 24 grün (nach der Umbenennung der Kennungen erneut 390x844 grün).
+- Eigene Mutationsproben: Betreuungserkennung abgeschaltet (PQ-4 rot); `bereichsPlan` ohne Entwurfsfilter in `sicht.mjs` (BP-2c rot); beide zurückgesetzt.
+- Mutationsproben des unabhängigen Reviews (elf, alle erkannt): Betreuung zählt als Pflegekraft; Schwelle 100 und Schwelle 500 der Änderungen; Q2 a aus; `sicht.mjs` `bereichsPlan` und `pflegeNiveaus`; Niveaurecht für Planung; `imBereich`; `eigeneBereiche` (Sammelangabe nach Bericht des Reviewers, hier nicht erneut gefahren).
+- Grenzen: Der Entwurfsfilter ist im Code abgeschaltet (`ENTWURFSMODELL_AN` false), BP-2c prüft ihn deshalb auf der Ebene `bestandFuerRolle`, nicht über HTTP. Parallelität zweier Schichtverantwortungen verschiedener Einheiten nur über HTTP, im Browser mit Leitung/Planung nur bei den Anlagen. Art. 16 nur über HTTP. Qualifikationen der Personen kommen aus dem Seed, nicht aus der Oberfläche. Der Betrieb im Seed hat die Branche „Sicherheit“ mit gebuchtem Paket Pflege; Begriffe der Branche Pflege („Bereich“) sind gleich, ein Rettungsdienst-Profil ist nicht geprüft (BP-3).
 
 ### 5.5 Hinweise zur Testumgebung
 
