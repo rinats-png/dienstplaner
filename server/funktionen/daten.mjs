@@ -29,7 +29,7 @@ import { groesseVermerken, bestandGroesseFuer, bestandGroesse, UEBER_GRENZE_TEXT
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { bestandFuerRolle, bestandFuerAntwort, zusammenfuehren, schreibumfang, absageText, rolleVergebbar, sitzungsRolleBekannt,
   wirksameRolle, SCHREIBEN_NEIN, SCHREIBEN_VOLL, eigenerMandant, darf, fachpruefungOffen, sammelAnzahlSetzen, einwilligungsAenderungen, freigabeRuecknahmen, abschlussRecht, freigabeBerechtigte,
-  entwurfsmodellVerwerfen, darfPlanFreigeben, jugendschutzProtokollZeilen, jugendschutzVerwerfen, kontobeginnProtokollZeilen, uebertragProtokollZeilen, startsaldoProtokollZeilen, startsaldoEintragProtokollZeilen, startsaldoWertFehler, STARTSALDO_UNGUELTIG_CODE, STARTSALDO_EINTRAG_UNGUELTIG_CODE, vertretungArtProtokollZeilen, vertretungArtVerwerfen, anonymWertFehler, ANONYM_UNGUELTIG_CODE } from "../lib/rechte.mjs";
+  entwurfsmodellVerwerfen, darfPlanFreigeben, jugendschutzProtokollZeilen, jugendschutzVerwerfen, kontobeginnProtokollZeilen, uebertragProtokollZeilen, startsaldoProtokollZeilen, startsaldoEintragProtokollZeilen, startsaldoWertFehler, STARTSALDO_UNGUELTIG_CODE, STARTSALDO_EINTRAG_UNGUELTIG_CODE, STARTSALDO_ABGEWIESEN_CODE, vertretungArtProtokollZeilen, vertretungArtVerwerfen, anonymWertFehler, ANONYM_UNGUELTIG_CODE } from "../lib/rechte.mjs";
 import { schutzKonfliktMitteilungen, schutzEntferntAnzahl } from "../lib/bestaetigungen.mjs";
 import { fachpruefungUebermittlungAsync, sperreAntwort, strukturAenderung, strukturBremse, letzteLaufzeit,
   wiederherstellungsPruefung, wiederherstellungsBerichtZeile, WIEDERHERSTELLEN_GRENZEN } from "../lib/schutzdurchsetzung.mjs";
@@ -2430,6 +2430,11 @@ async function behandeln(req, context, ctx) {
           /* Review B6: Wertform des Startsaldo-Eintrags — kein Rechtefall, 422 mit Code; das Protokoll nennt keine Person. */
           await protokoll("schreiben", ks, "abgewiesen", "startsaldo: ungültige Wertform", wer);
           return antwort({ fehler: "Der Bestand ist ungültig.", text: zuSchreiben.verweigert, code: STARTSALDO_EINTRAG_UNGUELTIG_CODE }, 422);
+        }
+        if (zuSchreiben.verweigert && zuSchreiben.code === STARTSALDO_ABGEWIESEN_CODE) {
+          /* B-N3: fachliche Ablehnung des Startsaldos, kein Rechtefall — 409 mit Code; Text unverändert, das Protokoll nennt keine Person. */
+          await protokoll("schreiben", ks, "abgewiesen", "startsaldo: fachlich abgewiesen", wer);
+          return antwort({ fehler: "Der Startsaldo wurde nicht gespeichert.", text: zuSchreiben.verweigert, code: STARTSALDO_ABGEWIESEN_CODE }, 409);
         }
         if (zuSchreiben.verweigert && zuSchreiben.code === STARTSALDO_UNGUELTIG_CODE) {
           await protokoll("schreiben", ks, "abgewiesen", "stundenuebertrag: ungültige Wertform", wer);

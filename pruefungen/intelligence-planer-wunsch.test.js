@@ -10,7 +10,7 @@
    ========================================================================== */
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { planeVorschlag, nachpruefen, rangVergleich, NICHT_BEWERTET } from "../server/lib/engine/planer.mjs";
-import { wunschVorbereiten, wunschBewerten, wunschAufwand, wunschGewicht } from "../server/lib/engine/wunsch.mjs";
+import { wunschVorbereiten, wunschBewerten, wunschPerson, wunschAufwand, wunschGewicht } from "../server/lib/engine/wunsch.mjs";
 import { neuesVorgabenBudget } from "../server/lib/vorgabenwirkung.mjs";
 import { personTag } from "../server/lib/engine/plan.mjs";
 import { baueLeerenBetrieb } from "../server/lib/leerbetrieb.mjs";
@@ -454,4 +454,19 @@ describe("5. Review-Auflagen: Schichtdienst, Gleichwertigkeit der Schutzprüfung
     const r = lauf(klein(3, 1, [z("z-1", { art: "rollierend", einheit: "tage", laenge: 400 }), z("z-2", { art: "rollierend", einheit: "jahrhunderte", laenge: 2 })]), { zuege: 0 });
     expect(r.vorgabenNichtImPlan.map((x) => [x.vorgabeId, x.grund])).toEqual([["z-1", "zeitraum_zu_lang"], ["z-2", "nicht_auswertbar"]]);
   }, 300000);
+});
+
+describe("H1: Schlüssel des Zwischenspeichers ist eindeutig", () => {
+  it("Abwesenheit (ohne Klasse) und ein Dienst mit der Kennung „?“ teilen keinen Eintrag", () => {
+    const m = klein(2, 1, [WU({ parameter: { wunsch: "frei", daten: ["2026-12-03"], prioritaet: 2 } })]);
+    m.abwesenheiten = [{ id: "u1", personId: "p1", art: "urlaub", von: "2026-12-03", bis: "2026-12-03" }];
+    const stand = { ...m, abweichungen: {} };
+    const vw = wunschVorbereiten(m, TAGE);
+    const ohne = wunschPerson(vw, stand, "p1");                                   // Abwesenheit: nicht bewertbar, füllt den Zwischenspeicher
+    expect(ohne.summe).toBe(0);
+    const mit = wunschPerson(vw, stand, "p1", new Map([["2026-12-03", "?"]]));    // Dienst „?“ am Wunschtag: Freiwunsch nicht erfüllt
+    const frisch = wunschPerson(wunschVorbereiten(m, TAGE), stand, "p1", new Map([["2026-12-03", "?"]]));
+    expect(mit.summe).toBe(frisch.summe);
+    expect(mit.summe).toBeGreaterThan(0);
+  });
 });
