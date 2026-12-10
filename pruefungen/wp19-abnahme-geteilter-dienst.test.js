@@ -21,6 +21,7 @@
    GD-10 Mandantentrennung und Identität: Stempel nur für die eigene Person, nur im eigenen Raum
    GD-11 Schreibweg der Dienstart (zweiter Abschnitt): Rollen, Form, wirkendes Modul
    GD-12 Altbestand ohne zweites Paar bleibt bei fremden Stempeln unverändert
+   GD-13 Pause beim zweiten Ausstempeln: letzte Angabe ersetzt (GD-B1)
    ========================================================================== */
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -369,26 +370,72 @@ describe("GD-12 Bestandsstempel bleiben unverändert", () => {
   });
 });
 
-describe("GD-13 Pause beim zweiten Ausstempeln (Befund, Ist-Stand)", () => {
+describe("GD-13 Pause beim zweiten Ausstempeln (GD-B1: letzte Angabe ersetzt)", () => {
   const LANG = { id: "L", name: "Lang geteilt", start: "06:00", ende: "09:00", zweiterAbschnitt: { start: "10:00", ende: "18:00" } };
-  it("Ist-Stand: eine beim zweiten „Gehen“ genannte Pause wird weder gespeichert noch gekennzeichnet (Beginn: gespeichert); der Stempel selbst geht nie verloren", async () => {
-    await raum("wp19gdpause", betrieb("m1", { dienstarten: [LANG, FRUEH], abweichungen: { [`a1|${TAG}`]: "L", [`a2|${TAG}`]: "L" } }));
-    /* erstes Paar mit Pause: gespeichert und an der Ist-Zeit */
-    await zweiPaare("wp19gdpause", "a2", 1210, ["05:00:00Z", "08:00:00Z", "09:00:00Z", "17:00:00Z"], TAG, 1);
-    zeitAuf(`${TAG}T08:00:00Z`);
-    const erstes = await stempeln("wp19gdpause", "a2", { art: "ende", clientEventId: ID(1211), pause: 15 });
-    expect(erstes.erfassung).toMatchObject({ pause: 15 });
-    /* zweites Paar mit Pause */
-    await zweiPaare("wp19gdpause", "a1", 1200, ["05:00:00Z", "08:00:00Z", "09:00:00Z", "17:00:00Z"], TAG, 3);
-    zeitAuf(`${TAG}T17:00:00Z`);
-    const zweites = await stempeln("wp19gdpause", "a1", { art: "ende", clientEventId: ID(1203), pause: 30 });
-    expect(zweites).toMatchObject({ status: 200, abschnitt: 2, zeit: "18:00" });
+  const LANGE_PERSONEN = ["a1", "a2", "a3", "a4", "a5", "a6"];
+  const lang = (name) => raum(name, betrieb("m1", { dienstarten: [LANG, FRUEH], abweichungen: Object.fromEntries(LANGE_PERSONEN.map((x) => [`${x}|${TAG}`, "L"])) }));
+  /** Beide Paare (UTC; MEZ = +1 h): 06–09 und 10–18 Uhr; je Ende eine eigene Pause-Angabe (oder keine). */
+  async function paare(r, pid, n0, pause1, pause2, wiederholen = false) {
+    const mit = (art, id, pause) => ({ art, clientEventId: ID(id), ...(pause === undefined ? {} : { pause }) });
+    const ablauf = [["05:00:00Z", mit("start", n0)], ["08:00:00Z", mit("ende", n0 + 1, pause1)], ["09:00:00Z", mit("start", n0 + 2)], ["17:00:00Z", mit("ende", n0 + 3, pause2)]];
+    const erg = [];
+    for (const [uhr, rumpf] of ablauf) { zeitAuf(`${TAG}T${uhr}`); erg.push(await stempeln(r, pid, rumpf)); }
+    if (wiederholen) erg.push(await stempeln(r, pid, ablauf[3][1]));
+    return erg;
+  }
+  it("Pause am zweiten „Gehen“ wird gespeichert (am Stempel des zweiten Paars und an der Ist-Zeit) und ersetzt die des ersten Paars, sie addiert sich nicht: Ist 10,5 h", async () => {
+    await lang("wp19gdpause");
+    const e = await paare("wp19gdpause", "a1", 1200, 15, 30);
+    expect(e.map((x) => x.status), JSON.stringify(e.map((x) => x.roh))).toEqual([200, 200, 200, 200]);
+    expect(e[1].erfassung).toMatchObject({ pause: 15 });
+    expect(e[3]).toMatchObject({ abschnitt: 2, zeit: "18:00" });
+    expect(e[3].erfassung).toMatchObject({ bestaetigt: true, pause: 30, zweiterAbschnitt: { start: "10:00", ende: "18:00" } });
     const m = await stand("wp19gdpause");
-    expect(m.einstempeln[`a1|${TAG}`].abschnitt2).toMatchObject({ ende: "18:00", ereignisEnde: ID(1203) });
-    expect(zweites.erfassung).toMatchObject({ bestaetigt: true, zweiterAbschnitt: { start: "10:00", ende: "18:00" } });
-    /* Befund GD-B1: die Pause fehlt (Ist 11 h statt 10,5 h); Entscheidung offen, ob sie ersetzt oder addiert wird. */
-    expect(m.erfassung[`a1|${TAG}`]).not.toHaveProperty("pause");
-    expect(istZeitFuer(m, p("a1"), TAG, LANG).std).toBe(11);
+    expect(m.einstempeln[`a1|${TAG}`].abschnitt2).toMatchObject({ ende: "18:00", ereignisEnde: ID(1203), pause: 30 });
+    expect(m.einstempeln[`a1|${TAG}`].abschnitt2.markierungen || []).not.toContain("PAUSE_UNGUELTIG");
+    expect(m.einstempeln[`a1|${TAG}`]).toMatchObject({ pause: 15, ende: "09:00" });     // das Original des ersten Paars bleibt
+    expect(m.erfassung[`a1|${TAG}`].pause).toBe(30);
+    expect(istZeitFuer(m, p("a1"), TAG, LANG).std).toBe(10.5);
+  });
+  it("ohne Angabe am zweiten „Gehen“ bleibt die Pause des ersten Paars; ohne jede Angabe gilt die der Dienstart (wie bisher)", async () => {
+    await lang("wp19gdpause2");
+    const e = await paare("wp19gdpause2", "a2", 1210, 15, undefined);
+    expect(e[3].erfassung).toMatchObject({ bestaetigt: true, pause: 15 });
+    const m = await stand("wp19gdpause2");
+    expect(m.einstempeln[`a2|${TAG}`].abschnitt2).not.toHaveProperty("pause");
+    expect(istZeitFuer(m, p("a2"), TAG, LANG).std).toBe(10.75);
+    const e3 = await paare("wp19gdpause2", "a3", 1220, undefined, undefined);
+    expect(e3[3].erfassung).not.toHaveProperty("pause");
+    expect(istZeitFuer(await stand("wp19gdpause2"), p("a3"), TAG, LANG).std).toBe(11);
+  });
+  it("ungültige Angabe (keine ganze Zahl 0–180, nicht kürzer als die Anwesenheit): Stempel gespeichert, PAUSE_UNGUELTIG, keine Pause übernommen, Ist-Zeit unverändert", async () => {
+    await lang("wp19gdpause3");
+    for (const [i, falsch] of ["abc", 999, -5, 7.5].entries()) {
+      const pid = LANGE_PERSONEN[i];
+      const e = await paare("wp19gdpause3", pid, 1300 + i * 10, 15, falsch);
+      expect(e[3].status, JSON.stringify(e[3])).toBe(200);
+      const m = await stand("wp19gdpause3");
+      expect(m.einstempeln[`${pid}|${TAG}`].abschnitt2, String(falsch)).toMatchObject({ ende: "18:00", markierungen: expect.arrayContaining(["PAUSE_UNGUELTIG"]) });
+      expect(m.einstempeln[`${pid}|${TAG}`].abschnitt2).not.toHaveProperty("pause");
+      expect(m.erfassung[`${pid}|${TAG}`].pause, String(falsch)).toBe(15);
+    }
+  });
+  it("Pause so lang wie die Anwesenheit beider Paare (11 h): PAUSE_UNGUELTIG, nichts verloren", async () => {
+    await lang("wp19gdpause4");
+    const e = await paare("wp19gdpause4", "a5", 1400, undefined, 660);
+    expect(e[3].status).toBe(200);
+    const m = await stand("wp19gdpause4");
+    expect(m.einstempeln[`a5|${TAG}`].abschnitt2.markierungen).toContain("PAUSE_UNGUELTIG");
+    expect(m.erfassung[`a5|${TAG}`]).not.toHaveProperty("pause");
+  });
+  it("Wiederholung derselben Kennung: ein Ereignis, die Pause bleibt 30 (nicht verdoppelt), Antwort „wiederholt“", async () => {
+    await lang("wp19gdpause5");
+    const e = await paare("wp19gdpause5", "a4", 1500, 15, 30, true);
+    expect(e[4]).toMatchObject({ status: 200, wiederholt: true });
+    const m = await stand("wp19gdpause5");
+    expect(m.erfassung[`a4|${TAG}`].pause).toBe(30);
+    expect(m.einstempeln[`a4|${TAG}`].abschnitt2.pause).toBe(30);
+    expect(istZeitFuer(m, p("a4"), TAG, LANG).std).toBe(10.5);
   });
 });
 
