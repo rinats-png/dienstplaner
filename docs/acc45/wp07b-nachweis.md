@@ -43,3 +43,45 @@ Seit dem Nachholreview (ca25fea9) wurden die Stempelpfade durch H8+ und WP-48.6 
 **Kein Akzeptanzkriterium offen: 6 von 6 Szenarien und das Testkriterium erfüllt.** Nicht Teil der Akzeptanz und offen bleibt N-07b-1: ein echter serverseitiger 500 nach dem Schreiben unter Last (nur auf Staging/VPS messbar; Stufe `stagingGeprueft`, bleibt `false`). Die niedrigen UX-Hinweise N-07b-2 und N-07b-3 bleiben bestehen.
 
 **Status bleibt `REVIEW` (keine Statusänderung).** Grund ist kein inhaltlicher Mangel, sondern die Statusleiter: Die Wache `pruefungen/acc45-status.test.js` (Ehrlichkeit) lässt `integriert=true` nur mit einem PR-Beleg (`#123`) im Beleg zu; der Direkt-Merge 594f32c3 hat keinen PR, und eine PR-Nummer wird nicht erfunden (Nachholreview Abschnitt 6, Betreiberregel 2026-11-13 Punkt 2). Ein Versuch, `INTEGRATED` zu setzen, ließ genau diese Wache rot werden (Beleg: `WP-07b: expected … to match /#d+/`) und wurde zurückgenommen. Kleinster Rest (Art: Entscheidung, danach Code/Test, unter 2 Stunden): Koordinator oder Betreiber entscheidet, ob die Wache eine ausdrücklich geführte Liste anerkannter Direkt-Merges (Betreiberregel 2026-11-13) zulässt; dann wäre `INTEGRATED` mit dem Beleg dieser Tabelle belegt. Alternative für G9: Annahme des Pakets in `akzeptierteBefunde` durch den Betreiber. Die Abhängigkeit WP-16 steht noch auf REVIEW (Reihenfolge; die sechs Szenarien hängen nicht an WP-16-Code).
+
+## N-07b-1 lokal (AO-7 E-WP07B-LAST, 2026-12-10): Antwortabbruch nach Speicherung unter Stempellast
+
+Prüfung `pruefungen/wp07b-last-abbruch.test.js` (Teil von `pruefung:wp-nachtraege`; Hilfscode im Test, kein Produktcode geändert).
+Aufbau: ein echter Serverprozess (`node server.mjs`, Dateiablage im Wegwerfordner, nur Loopback) und davor ein fehlereinspeisender Loopback-Proxy.
+Der Proxy reicht `POST /api/stempeln` durch, wartet, bis der Server die Antwort vollständig geliefert hat (der Stempel ist dann gespeichert), und
+kappt DANN die Verbindung zum Client (Socket zerstört, keine Antwort) oder ersetzt die Antwort durch einen 500. Die Entscheidung ist ein
+Würfel aus Lauf-Samen, Ereigniskennung und laufender Nummer der gespeicherten Antwort (reihenfolgeunabhängig, deshalb zwischen Wiederholungen
+des Gesamtlaufs mit denselben Zahlen reproduzierbar); ab der vierten gespeicherten Antwort desselben Ereignisses geht sie immer durch.
+Die Clients verhalten sich wie `stempelpuffer.js`: 0/5xx/408/429 gelten als vorübergehend, Wiederholung mit GLEICHER `clientEventId`, Reihe
+Beginn vor Ende. 48 bis 60 Beschäftigte in zwei Räumen stempeln gleichzeitig (Schichtwechsel).
+
+Geprüft wird im gespeicherten Bestand: jede Kennung genau einmal (kein Fehlen, kein Doppelstempel, keine fremde Kennung), die Zeit der letzten
+Antwort ist die gespeicherte Zeit des ersten Mals, `erfassung` (Ist) passt zu `einstempeln`. Mitten in der Last schließen beide Leitungen den
+Vormonat ab (Monatsabschluss unter der Raumsperre neben den Stempeln): Abschluss steht, die Ist-Zeilen des Vormonats sind unverändert. Danach
+wird jedes Ereignis nochmals gesendet: durchweg 200 mit `wiederholt: true`, Bestand byte-gleich. In zwei Läufen wird der Server mitten in der
+Last neu gestartet (Lauf 6 SIGTERM, Lauf 7 SIGKILL mit Neustart auf derselben Ablage und Adresse; Szenario 6 unter Last).
+
+Zahlen des ersten vollständigen Laufs (Anfragen = Stempelanfragen am Proxy; gespeichert = Antworten 200 des Servers):
+
+| Lauf | Personen | Ereignisse | Anfragen | gespeichert | Antwort gekappt | 500 eingespeist | Wiederholungen | Antworten „wiederholt“ | Server nicht erreichbar | Neustart |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | 48 | 96 | 134 | 134 | 38 | 0 | 38 | 28 | 0 | – |
+| 2 | 48 | 96 | 159 | 159 | 32 | 31 | 63 | 40 | 0 | – |
+| 3 | 48 | 96 | 155 | 155 | 0 | 59 | 59 | 35 | 0 | – |
+| 4 | 48 | 96 | 173 | 173 | 59 | 18 | 77 | 43 | 0 | – |
+| 5 | 60 | 120 | 195 | 195 | 44 | 31 | 75 | 48 | 0 | – |
+| 6 | 48 | 96 | 1186 | 139 | 30 | 13 | 1090 | 30 | 1047 | SIGTERM nach 32 gespeicherten |
+| 7 | 48 | 96 | 318 | 143 | 36 | 11 | 222 | 34 | 175 | SIGKILL nach 32 gespeicherten |
+
+Ergebnis: in allen sieben Läufen je Ereignis genau ein Stempel (96 bzw. 120 Stempel für 96 bzw. 120 Ereignisse), kein Doppelstempel, kein
+verlorener Stempel, kein 429, kein anderer Status als 200 am Ende. Die Gesamtdatei lief viermal hintereinander grün (28 Läufe); die Läufe 1 bis 5
+liefern dabei jedes Mal dieselben Zahlen, die Läufe 6 und 7 (Neustart, Zeitverhalten) schwanken in den Anfragen- und Wiederholungszahlen.
+Mutationsprobe: Ist die Suche nach der Kennung (`ereignisFinden`, `server/lib/zeiterfassung.mjs`) auf „nie gefunden“ gestellt, sind 7 von 7
+Läufen rot (je Lauf 14 bis 26 der 96 bzw. 120 Ereignisse ohne Bestätigung beim Client bzw. nicht als einzelner Stempel gespeichert); der Mutant wurde nicht eingecheckt. Lauf über `werkzeug/isoliert.sh`, `--maxWorkers=1`, rund 30 s je Gesamtlauf.
+
+Nicht bewiesen (Restlücke, deshalb bleibt `stagingGeprueft` auf `false`): der Abbruch kommt vom Testproxy, nicht von einer echten Platte unter Last,
+einem echten Netz, dem Reverse Proxy der Produktion oder einem Timeout des Servers; ein serverseitiger 500 NACH dem Schreiben kommt im Code weiter
+nicht vor und wird nur als Antwortersatz am Proxy nachgestellt. Die Lastgröße (bis 60 Personen, rund 200 Anfragen) liegt unter der echten Spitze, die
+Wanduhr ist die des Prüfrechners. Ein Stempel in einem bereits abgeschlossenen Monat lässt sich lokal nicht lebend herstellen (Abschluss gilt nur
+für vergangene Monate, der Stempel immer für heute); dieser Fall ist nur mit fester Uhr in `wp16c-abschlusspfad.test.js` abgedeckt. Offen bleibt der
+echte Lauf auf Staging/VPS (Betreiber/Prüfstand).
