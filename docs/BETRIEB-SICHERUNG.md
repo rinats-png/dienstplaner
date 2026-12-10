@@ -567,7 +567,7 @@ Nachweis: `restic check`, Snapshot-Liste, neuen Snapshot zurückholen, bytegleic
 Fehlt etwas (ein älterer, gültig gesiegelter Stand liegt in `zustand/`), endet der Lauf mit **Exit 3, Status
 `ruecksprung`, ohne Sicherung** — sonst verdrängte der alte Stand den neuen als „letzten“.
 
-Exit-Codes (eindeutig, Feld `code` der Statusdatei): 0 gut · 1 Fehler · **3 nur Rücksprung** · **4 restic
+Exit-Codes (eindeutig, Feld `code` der Statusdatei): 0 gut · 1 Fehler · **2 Buch beschädigt oder fremd** (die Prüfung `widerrufbuch-pruefen` liefert 2: Siegel falsch, Datei unlesbar oder Vergleichskopie aus anderer Umgebung; der Job gibt den Code unverändert weiter, Status `fehler`, Schritt `pruefen` bzw. `rueckholung-siegel`, nichts gesichert; `/gesund` nennt „Code 2 (Buch beschädigt oder fremd)“) · **3 nur Rücksprung** · **4 restic
 gescheitert** (jeder restic-Code, auch dessen 3 „Snapshot unvollständig“, und die restic-Zeitgrenze) · **5
 Vergleichsstand fehlt** · 75 anderer Lauf · 78 Konfiguration (auch Repository der Ablage, restic < 0.16.0) · 124
 Zeitgrenze des Prüfcontainers. **Exit 5 / `vergleich-fehlt`:** für `RESTIC_HOST` gibt es keinen Snapshot, aber
