@@ -75,6 +75,12 @@ geprüft, nicht produktiv, nicht unabhängig reviewt. In der Produktion AUS: bei
 5. **Statuspfad:** `status` verrät Leitung und Planung nur `verfuegbar`; alle anderen bekommen 403, nicht 404 (wie WP-I24) — bitte bestätigen, dass dies für die Oberfläche (kein Sitzungsende) gewollt ist.
 6. **Bremse:** je Person und Raum (`kennungPerson`); die Zählung geschieht nach den Rollen- und Betriebsprüfungen, vor dem Rumpf.
 
+## Review-Auflagen (Opus-Review, umgesetzt)
+
+- **Zweiter Faktor:** Test A7 mit eingeschalteter Pflicht (`CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT=1`, nur in der Prüfung): eine als Beschäftigte angelegte Sitzung ohne Faktor, deren Person im Betrieb Leitung oder Planung ist, bekommt an beiden Wegen 401 mit `zweifaktor: "neu-anmelden"`, ohne Daten; die Sitzung ist danach beendet. Eine als Leitung angelegte Sitzung weist schon die Sitzungsprüfung ab. Mutation „`rollenSitzungOhneFaktor` aus“: Test rot. Dieselbe Probe (H8) für WP-I24 in `intelligence-aenderungen-http.test.js`, Mutation dort ebenfalls rot; kein Produktcode geändert.
+- **500-Pfad:** Test A7 erzwingt einen Fehler in der Betriebsentscheidung (Mock der Prüfung): Antwort nur `{fehler, text}` mit allgemeinem Text, weder Ausnahmetext noch Plandaten. Mutation „Ausnahmetext in die Antwort“: Test rot.
+- **Notschalter:** `schalter.prozess` ist in beiden Wegen fest `() => "an"` gesetzt (wie WP-I24); die Abschaltung läuft nur über die Konstante und die Betriebsfreigabe. Wird später `CENTRIC_KI_MODUS` verdrahtet, müssen `server/funktionen/ausfallvorschlag.mjs` und `server/funktionen/planaenderungen.mjs` beide nachgezogen werden.
+
 ## Weiter offen
 
 - Gateway-Text (F3) mit Schema, Prüfer und Klasse A: fehlt; live erst mit E-25 (nicht Teil dieses Pakets).

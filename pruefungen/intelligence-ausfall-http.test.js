@@ -17,10 +17,17 @@
    A5  Mandantentrennung: fremder Raum und fremder Betrieb sind nie sichtbar; der Rumpf trägt keinen Raum, keine Rolle, keinen Betrieb.
    A6  Grenzen: Rumpf (400), Häufigkeit (429), Methode, Herkunft; der Quelltext ruft kein Modell und kein Netz.
    ========================================================================== */
-import { describe, it, expect, beforeAll, afterAll, afterEach, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeAll, afterAll, afterEach, beforeEach } from "vitest";
 import { mkdtemp, rm, readdir, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+
+/* Erzwungener Fehler für den 500-Pfad (A7): die Entscheidung über die Betriebsfreigabe wirft, solange `FEHLER.text` gesetzt ist; sonst unverändert. */
+const FEHLER = vi.hoisted(() => ({ text: "" }));
+vi.mock("../server/lib/ki-steuerung.mjs", async (original) => {
+  const echt = /** @type {any} */ (await original());
+  return { ...echt, kiBetriebsEntscheidung: (...a) => { if (FEHLER.text) throw new Error(FEHLER.text); return echt.kiBetriebsEntscheidung(...a); } };
+});
 
 const WIRT = "127.0.0.1:3000";
 const AM = "2026-12-01T08:00:00.000Z";
@@ -120,6 +127,11 @@ beforeAll(async () => {
   T.demo = await sitzung("AUSA-DDDD-0010", "leitung", "lt", "m-a", "aus", { demo: true });
   T.lt_b = await sitzung("AUSB-LLLL-0011", "leitung", "lt", "m-b", "aus2");
   T.lt_c = await sitzung("AUSC-LLLL-0012", "leitung", "lt", "m-c", "aus3");
+  /* A7: Sitzungen ohne zweiten Faktor, als Beschäftigte angelegt, deren Person im Betrieb Leitung oder Planung ist (wirksame Rolle). Je Probe eine, sie wird beendet. */
+  T.zf1 = await sitzung("AUSF-MMMM-0015", "mitarbeiter", "lt", "m-a");
+  T.zf2 = await sitzung("AUSG-MMMM-0016", "mitarbeiter", "pl", "m-a");
+  T.zf3 = await sitzung("AUSH-MMMM-0017", "mitarbeiter", "lt", "m-a");
+  T.zf4 = await sitzung("AUSI-LLLL-0018", "leitung", "lt", "m-a");                     // als Leitung angelegt: die Sitzungsprüfung weist sie unter Pflicht schon vorher ab
   T.pl4 = await sitzung("AUSE-PPPP-0014", "planer", "pl4", "m-a");
   T.pl3 = await sitzung("AUSD-PPPP-0013", "planer", "pl3", "m-a");                     // eigene Person für die Häufigkeitsprobe
 }, 180000);
@@ -226,9 +238,16 @@ describe("A4 Antwort: nur Zulässiges, nichts Gesundes oder Krankes", () => {
     const mit = await ausfall(T.lt);
     expect(ids(mit)).toEqual(["k1", "ma"]);
     expect([...ids(mit), ...ids(mit, "nahe")]).not.toContain("k4"); // kollision-ok: genauer Listeneintrag (Kennung), kein Textvergleich
-    /* Ein anderer Tag desselben Falls: nur der Tag des Falls zählt. */
-    const anders = await ausfall(T.lt, { ausfaelle: [{ personId: "x1", von: "2099-03-05" }] });
-    expect(anders.http).toBe(200);
+    /* Ein anderer Tag: der Fall gilt nur an seinem Tag; am Folgetag ist k4 wieder Kandidat, die Abwesende k3 (bis 05.03.) nie. */
+    await aendern("aus", "m-a", (b) => { b.abweichungen["x1|2099-03-05"] = "F"; });
+    try {
+      const anders = await ausfall(T.lt, { ausfaelle: [{ personId: "x1", von: "2099-03-05" }] });
+      expect(anders.http).toBe(200);
+      expect(anders.ergebnisse[0]).toMatchObject({ datum: "2099-03-05", status: "ok" });
+      expect(ids(anders)).toContain("k4");
+      expect([...ids(anders), ...ids(anders, "nahe")]).not.toContain("k3"); // kollision-ok: genauer Listeneintrag (Kennung), kein Textvergleich
+      expect(anders.text).not.toMatch(/Grippe|Magen|krank/i);
+    } finally { await aendern("aus", "m-a", (b) => { delete b.abweichungen["x1|2099-03-05"]; }); }
   });
   it("die Antwort nennt keine Abwesenheitsart, keinen Grund, keine Notiz, keinen Fall und nur die erlaubten Felder", async () => {
     const r = await ausfall(T.lt);
@@ -328,5 +347,43 @@ describe("A6 Grenzen", () => {
     const r = await ausfall(T.lt);
     expect(r.text).not.toMatch(/\bKI\b|Intelligence|künstlich|Sprachmodell/i);
     expect(r.ergebnisse[0].hinweis).toBe("Vorschlag, noch keine Änderung");
+  });
+});
+
+describe("A7 Zweiter Faktor und Fehlerpfad", () => {
+  const PFLICHT = "CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT";
+  const mitPflicht = async (f) => { process.env[PFLICHT] = "1"; try { return await f(); } finally { delete process.env[PFLICHT]; } };
+  it("Pflicht an: Leitung und Planung ohne zweiten Faktor bekommen 401 mit zweifaktor neu-anmelden, ohne Daten; die Sitzung ist danach beendet", async () => {
+    /* Kontrolle: dieselben Sitzungen gelten ohne Pflicht mit der wirksamen Rolle (sonst wäre das 401 unten nichts wert). */
+    expect((await status(T.zf1)).http).toBe(200);
+    expect((await ausfall(T.zf2)).http).toBe(200);
+    for (const [name, t, f] of [["leitung status", T.zf1, status], ["planer liste", T.zf2, ausfall], ["leitung liste", T.zf3, ausfall]]) {
+      const r = await mitPflicht(() => f(t));
+      expect(r.http, `${name}: ${r.text}`).toBe(401);
+      expect(r.zweifaktor, name).toBe("neu-anmelden");
+      expect(r.verfuegbar, name).toBeUndefined();
+      expect(r.ergebnisse, name).toBeUndefined();
+      expect(r.text, name).not.toContain(MARKE.k1);
+      /* Beendet, nicht nur abgewiesen: auch ohne Pflicht gilt die Sitzung nicht mehr. */
+      expect((await f(t)).http, `${name} danach`).toBe(401);
+    }
+    /* Eine als Leitung angelegte Sitzung ohne Faktor weist schon die Sitzungsprüfung ab (kein Weg an der Pflicht vorbei). */
+    expect((await mitPflicht(() => ausfall(T.zf4))).http).toBe(401);
+    /* Die Pflicht trifft nur Rollen mit Pflicht: Beschäftigte bleiben bei 403, der Betreiber hat seine eigene Prüfung. */
+    expect((await mitPflicht(() => ausfall(T.ma))).http).toBe(403);
+    expect((await ausfall(T.lt)).http).toBe(200);
+  });
+  it("erzwungener Fehler (500): allgemeiner Text, keine Daten, keine Ausnahme in der Antwort; danach läuft der Weg wieder", async () => {
+    FEHLER.text = "GEHEIM-AUSNAHME x1 Grippe Betrieb m-a Diagnose";
+    try {
+      for (const f of [ausfall, status]) {
+        const r = await f(T.lt);
+        expect(r.http).toBe(500);
+        expect(r).toMatchObject({ fehler: "Serverfehler" });
+        expect(Object.keys(r).sort()).toEqual(["fehler", "http", "text"]);
+        expect(r.text).not.toMatch(/GEHEIM|Grippe|Diagnose|Betrieb m-a|x1|Xaver|AUSNAHME|Error/);
+      }
+    } finally { FEHLER.text = ""; }
+    expect((await ausfall(T.lt)).http).toBe(200);
   });
 });
