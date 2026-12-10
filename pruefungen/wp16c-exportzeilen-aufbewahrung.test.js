@@ -35,20 +35,6 @@ function betrieb() {
   m.lohnarten = undefined;
   return m;
 }
-/** Januar 2027 abgeschlossen, exportiert, Korrektur begonnen (durch l1). */
-function mitLaufenderKorrektur() {
-  let m = betrieb();
-  const z = abschliessen(m, { monat: JAN, trotzPrueffaellen: true }, WER_L1, new Date(JETZT), "ma-jan", "2027-02-05");
-  expect("status" in z, z.grund).toBe(false);
-  m = z.mandant;
-  const ex = lohnexportBestaetigen(m, { monat: JAN, ...FL.lohnexportStand(m, JAN), ...TROTZ }, WER_L1, new Date(JETZT), "le-1");
-  expect("status" in ex, `${ex.code} ${ex.grund}`).toBe(false);
-  const kb = korrekturBeginnen(ex.mandant, { monat: JAN, anlass: "fehler", grund: "Regressionstest Vorjahresscherben" }, WER_L1, new Date(JETZT), "kb-1");
-  expect("status" in kb, kb.grund).toBe(false);
-  return kb.mandant;
-}
-
-
 /** Revision 2 ohne Änderung abgeschlossen (Korrektur ohne Differenz): Der Korrekturexport ist leer. */
 function revision2() {
   let m = betrieb();

@@ -197,6 +197,6 @@ Stand der Auflagen (Zweig `nachpflege/wp16c-delta`; nichts davon schaltet etwas 
 - **Auflage 4, `exportZeilenFuer` nach Ablauf der Aufbewahrungsfrist:** Alle Aufrufer im Produktivpfad prüfen den Freeze vorher und geben nichts aus bzw. sagen ab
   (Oberfläche `datevSaetze`, `lohnexportVergleich` = „geloescht“, `lohnexportBestaetigen` 409, `korrekturBeginnen` 409 `KORREKTUR_BASIS_FEHLT`).
   Der unbewachte Aufruf ab Revision 2 rechnet gegen eine leere neue Fassung; das ist für den Abschluss einer laufenden Korrektur gewollt fail-closed
-  (große Differenz, zweite Person nötig) und als erwartete Grenze mit Kommentar festgehalten. Test: `pruefungen/wp16c-exportzeilen-aufbewahrung.test.js`
+  (große Differenz, in der Regel zweite Person nötig; Ausnahmeweg: Anlass „gesetzlich“ mit Schalter an und genau einer freigabeberechtigten Person) und als erwartete Grenze mit Kommentar festgehalten. Test: `pruefungen/wp16c-exportzeilen-aufbewahrung.test.js`
   (verdrahtet in `pruefung:wp-nachtraege`; eine Mutation des Wächters „geloescht“ ist rot). Kein Codeeingriff nötig.
 - **Auflage 5:** dieser Abschnitt.

@@ -9,7 +9,7 @@
    ========================================================================== */
 
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from "vitest";
-import { mkdtemp, rm, readFile, writeFile } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -22,19 +22,9 @@ vi.mock("node:crypto", async (original) => {
     ? Buffer.from(String(globalThis.__wp487id++).padStart(12, "0").slice(-12), "hex") : echt.randomBytes(n, ...rest));
   return { ...echt, randomBytes, default: { ...(echt.default || echt), randomBytes } };
 });
-/* Rückfallpfad (Review PR #322, Auflage 1): abschlussTeile liefert auf Wunsch null — wie bei einer Änderung außerhalb
-   des Monats. Gezählt wird, wie oft der Endpunkt abschlussTeile aufruft. */
-vi.mock("../server/lib/abschluss-segmentweise.mjs", async (original) => {
-  const echt = await original();
-  return { ...echt, abschlussTeile: (...a) => {
-    globalThis.__wp487teile = (globalThis.__wp487teile || 0) + 1;
-    return globalThis.__wp487nichtTeile ? null : echt.abschlussTeile(...a);
-  } };
-});
-
 const WIRT = "127.0.0.1:3000";
 const SCHALTER = "CENTRIC_ABSCHLUSS_SEGMENTWEISE";
-let wurzel, laden, daten, B, S, MA, RS, sitzungAnlegen, dateiname;
+let wurzel, laden, daten, B, S, sitzungAnlegen, dateiname;
 
 let nr = 0;
 const anfrage = async (pfad, { methode = "POST", rumpf, token } = {}) => {
@@ -75,13 +65,17 @@ function betrieb(id, pre) {
     personen: [person(`${pre}l1`, `${pre}9001`, { rolle: "leitung" }), person(`${pre}a1`, `${pre}1001`, { stundenuebertrag: 4 }), person(`${pre}a2`, `${pre}1002`)],
     abweichungen, abwesenheiten: [], erfassung, einstempeln, anfragen: [], nachrichten: [], monatsabschluss: {} };
 }
-const raumAnlegen = async (raum, m2extra = {}, weitere = []) =>
-  B.bestandSchreiben(laden(), raum, { version: 9, mandanten: [betrieb("m1", ""), betrieb("m2", "b", m2extra), ...weitere] }, { durch: "Pruefung" });
 const token = async (raum, person = "l1", rolle = "leitung", betrieb = 0, mandantId = "m1") =>
   (await sitzungAnlegen({ bestand: raum, name: `V ${person}`, rolle, person, betrieb, mandantId, einheit: null }, 24 * 3600 * 1000)).token;
 const mandant = async (raum, i = 0) => (await B.bestandLesen(laden(), raum)).bestand.mandanten[i];
 const datei = (schluessel) => path.join(wurzel, "centric", dateiname(schluessel));
-const schalter = (wert) => { if (wert === undefined) delete process.env[SCHALTER]; else process.env[SCHALTER] = wert; };
+const STUFE_B = "CENTRIC_ABSCHLUSS_OHNE_SPERRE";
+/** Stufe a (Schalter SEGMENTWEISE) und, mit stufeB, zusätzlich Stufe b (OHNE_SPERRE, wirkt nur zusammen mit a). */
+const schalter = (wert, stufeB = false) => {
+  if (wert === undefined) { delete process.env[SCHALTER]; delete process.env[STUFE_B]; return; }
+  process.env[SCHALTER] = wert;
+  if (stufeB) process.env[STUFE_B] = wert; else delete process.env[STUFE_B];
+};
 
 /** Zufällige Kennungen (ma-…) gleichsetzen; sonst nichts. */
 const norm = (x) => JSON.stringify(x).replace(/ma-[0-9a-f]{12}/g, "ma-X");
@@ -94,34 +88,6 @@ async function platte(raum) {
   const scherben = {};
   for (const b of blobs.map((x) => x.key).sort()) scherben[b.slice(`scherbe:${raum}:`.length)] = await store.get(b, { type: "json" });
   return { kern: norm(kern), scherben: norm(scherben) };
-}
-
-/** Der Vermerk des aktuellen Stands passt zur Platte: je Scherbe derselbe Abdruck, keine fehlt, keine zu viel. */
-async function vermerkPasst(raum) {
-  const store = laden();
-  const zeiger = await store.get(`stand:${raum}:aktuell`, { type: "json" });
-  const kernMeta = await store.getWithMetadata(S.kernSchluessel(raum), { type: "json" });
-  expect(Number(kernMeta.metadata.stand)).toBe(zeiger.nr);
-  expect(kernMeta.metadata.epoche).toBe(zeiger.epoche);
-  const v = await store.get(`stand:${raum}:${zeiger.nr}`, { type: "json" });
-  expect(v.abdruecke.kern).toBe(S.kernAbdruck(kernMeta.data));
-  const { blobs } = await store.list({ prefix: `scherbe:${raum}:` });
-  const ids = [];
-  for (const b of blobs) {
-    const s = await store.get(b.key, { type: "json" });
-    const id = `${s.mandantId}::${s.monat}`;
-    ids.push(id);
-    expect(v.abdruecke[id], id).toBe(S.abdruck(s));
-  }
-  expect(Object.keys(v.abdruecke).filter((x) => x !== "kern").sort()).toEqual(ids.sort());
-}
-
-/** Rumpf für den Lohnexport aus dem gespeicherten Abschluss (wie die Oberfläche: Datei erzeugen, dann bestätigen). */
-async function exportRumpf(raum, monat, extra = {}) {
-  const m = await mandant(raum);
-  const e = m.monatsabschluss[monat] || {};
-  return { aktion: "lohnexport", monat, abdruck: e.abdruck, stand: e.stand, revision: e.revision ?? 1,
-    zeilen: MA.datevZeilenAbdruck(MA.exportZeilenFuer(m, monat).zeilen), ...extra };
 }
 
 beforeAll(async () => {
@@ -137,8 +103,6 @@ beforeAll(async () => {
   daten = (await import("../server/funktionen/daten.mjs")).default;
   B = await import("../server/lib/bestand.mjs");
   S = await import("../server/lib/scherben.mjs");
-  MA = await import("../server/lib/monatsabschluss.mjs");
-  RS = await import("../server/lib/raumsperre.mjs");
   ({ sitzungAnlegen } = await import("../server/lib/sitzungen.mjs"));
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date(JETZT));
@@ -152,7 +116,7 @@ afterAll(async () => {
 
 const raumVj = async (raum) => B.bestandSchreiben(laden(), raum, { version: 9, mandanten: [betrieb("m1", "")] }, { durch: "Pruefung" });
 /** Gleiche Vorbereitung im vollen Weg (Schalter aus) für beide Räume, dann derselbe letzte Schritt je Weg. */
-async function vergleich(vorher, letzter, verfahren = "voll") {
+async function vergleich(vorher, letzter, stufeB = false) {
   const voll = `vj-voll-${nr}-${vorher.length}`, teil = `vj-teil-${nr}-${vorher.length}`;
   await raumVj(voll); await raumVj(teil);
   const tv = await token(voll), tt = await token(teil);
@@ -172,7 +136,7 @@ async function vergleich(vorher, letzter, verfahren = "voll") {
   schalter(undefined);
   globalThis.__wp487id = 9000;
   const av = await anfrage("monatsabschluss", { token: tv, rumpf: letzter });
-  schalter("true");
+  schalter("true", stufeB);
   globalThis.__wp487id = 9000;
   const at = await anfrage("monatsabschluss", { token: tt, rumpf: letzter });
   delete globalThis.__wp487id;
@@ -191,24 +155,26 @@ describe("Vorjahresdaten: erster Abschluss eines Jahres ab 2027 (Endsaldo des Vo
     expect(pt.scherben).toBe(pv.scherben);
   };
 
-  it("Vorjahresdezember abgeschlossen: Januar 2027 und Februar 2027 ergeben dieselbe Platte", async () => {
-    const e = await vergleich([{ aktion: "abschliessen", monat: "2026-12", ...PRUEF }], { aktion: "abschliessen", monat: "2027-01", ...PRUEF });
+  for (const [name, stufeB] of [["Stufe a", false], ["Stufe a und b (ohne Sperre)", true]]) {
+  it(`${name}: Vorjahresdezember abgeschlossen: Januar 2027 und Februar 2027 ergeben dieselbe Platte`, async () => {
+    const e = await vergleich([{ aktion: "abschliessen", monat: "2026-12", ...PRUEF }], { aktion: "abschliessen", monat: "2027-01", ...PRUEF }, stufeB);
     await gleich(e);
     const m = await mandant(e.teil);
     /* Das Konto ist gerechnet (nicht „nicht rechenbar“) und trägt den Jahresbezug. */
     expect(m.istEingefroren["a1|2027-01"].k).not.toBeNull();
     expect(m.istEingefroren["a1|2027-01"].uj).toBeTruthy();
     const f = await vergleich([{ aktion: "abschliessen", monat: "2026-12", ...PRUEF }, { aktion: "abschliessen", monat: "2027-01", ...PRUEF }],
-      { aktion: "abschliessen", monat: "2027-02", ...PRUEF });
+      { aktion: "abschliessen", monat: "2027-02", ...PRUEF }, stufeB);
     await gleich(f);
   });
 
-  it("Vorjahresdezember offen (nur Tagesdaten): dieselbe Platte, Konto gerechnet", async () => {
-    const e = await vergleich([], { aktion: "abschliessen", monat: "2027-01", ...PRUEF });
+  it(`${name}: Vorjahresdezember offen (nur Tagesdaten): dieselbe Platte, Konto gerechnet`, async () => {
+    const e = await vergleich([], { aktion: "abschliessen", monat: "2027-01", ...PRUEF }, stufeB);
     await gleich(e);
     const m = await mandant(e.teil);
     expect(m.istEingefroren["a1|2027-01"].k).not.toBeNull();
   });
+  }
 
   it("Auswahl: ab 2027 keine Teilauswahl (voller Weg), davor wie bisher", async () => {
     const SW = await import("../server/lib/abschluss-segmentweise.mjs");
