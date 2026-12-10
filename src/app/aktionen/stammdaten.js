@@ -63,6 +63,17 @@ export function aktionenStammdaten(k) {
       setzeKontobeginn: (tag) => mUpd((m) => ({ ...m,
         einstellungen: { ...(m.einstellungen || {}), kontobeginn: tag } }),
         `Stundenkonten beginnen am ${String(tag).split("-").reverse().join(".")}`),
+      /* Startsaldo je Person (E-KONTO-2 B): Stunden zum Kontobeginn oder null (entfernen). Nur org.edit, nur mit Kontobeginn, nicht
+         mehr nach einem Abschluss ab dem Kontobeginn; wann und von wem, setzt der Server (rechte.mjs startsaldoZusammen). */
+      setzeStartsaldo: (personId, stunden, name) => mUpd((m) => {
+        const kb = m.einstellungen && typeof m.einstellungen.kontobeginn === "string" ? m.einstellungen.kontobeginn : null;
+        return { ...m, personen: (m.personen || []).map((p) => {
+          if (String(p.id) !== String(personId)) return p;
+          /* Entfernen: ausdrücklich null senden — ein fehlendes Feld liest der Server als „unverändert“ (Review B2). */
+          if (stunden === null) return { ...p, startsaldo: null };
+          return { ...p, startsaldo: { ab: kb, stunden } };
+        }) };
+      }, stunden === null ? `Startsaldo von ${name || "der Person"} entfernt` : `Startsaldo von ${name || "der Person"}: ${String(stunden).replace(".", ",")} h`),
       /* Jahreswechsel der Stundenkonten (E-KONTO-3 A): Regel je Jahr oder null (eigene Regel entfernen). Nur org.edit, nur
          Jahre ohne Abschluss; wann und von wem, setzt der Server (rechte.mjs uebertragZusammen). */
       setzeKontoUebertrag: (jahr, regel) => mUpd((m) => {

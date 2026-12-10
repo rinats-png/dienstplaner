@@ -132,8 +132,13 @@ export const PROFILE = Object.freeze({ aus: {}, live: LIVE_SCHALTER, vierAugen: 
 /** W249: Bekannte ALT-Stände. `regelnInAlt`: ALT kennt F1, F4, F15, F16 und A-6 selbst. Ein neuer Produktionsstand wird hier
     eingetragen; die Wahl ist ausdrücklich (nie aus dem Verhalten von ALT abgeleitet — sonst wählte ein kaputtes ALT sich
     selbst die schwächere Prüfung). */
-export const ALT_STAENDE = Object.freeze({ "5b70b60a": Object.freeze({ regelnInAlt: true }), "5a1dca7b": Object.freeze({ regelnInAlt: false }) });
-export const PRODUKTIONSSTAND = "5b70b60a";
+export const ALT_STAENDE = Object.freeze({ "5b70b60a": Object.freeze({ regelnInAlt: true }), "5a1dca7b": Object.freeze({ regelnInAlt: false }),
+  /* 09.12.: 99163582, b698166b (Produktion seit 09.12. 06:25) und f0d1e9c5 (Rückweg-Stand) sind Nachfahren von 5b70b60a, kennen also F1, F4, F15, F16 und
+     A-6 (regelnInAlt), und enthalten W248 selbst (`w248InAlt`): ALT kennt das Feld frueherePersonalnummern, führt die Liste bei einer Nummernänderung
+     selbst nach und entfernt sie bei der Anonymisierung. Die fünf W248-Prüfungen, die ein unbekanntes Feld voraussetzen, erwarten dann dieses Verhalten. */
+  "99163582": Object.freeze({ regelnInAlt: true, w248InAlt: true }), "b698166b": Object.freeze({ regelnInAlt: true, w248InAlt: true }),
+  "f0d1e9c5": Object.freeze({ regelnInAlt: true, w248InAlt: true }) });
+export const PRODUKTIONSSTAND = "b698166b";
 
 /** W114: Ergebniszeile. Ein Rückweg-Risiko (ALT kann eine Regel des neuen Stands nicht halten) zählt weder als bestanden
     noch als fehlgeschlagen, steht aber immer mit Namen in der Zeile; übersprungene Prüfungen stehen mit Grund in der Zahl.
@@ -167,6 +172,7 @@ async function hauptlauf() {
   const ALT_STAND = arg("--alt-stand") || PRODUKTIONSSTAND;
   if (!Object.prototype.hasOwnProperty.call(ALT_STAENDE, ALT_STAND)) { console.error(`Unbekannter ALT-Stand ${ALT_STAND}`); process.exit(2); }
   const REGELN_IN_ALT = ALT_STAENDE[ALT_STAND].regelnInAlt;
+  const W248_IN_ALT = ALT_STAENDE[ALT_STAND].w248InAlt === true;
   if (await stat(path.join(ALT, ".git")).catch(() => null)) {
     const kopf = spawnSync("git", ["-C", ALT, "rev-parse", "HEAD"], { encoding: "utf8" });
     if (kopf.status !== 0 || !kopf.stdout.startsWith(ALT_STAND)) { console.error(`--alt ist nicht der Stand ${ALT_STAND}`); process.exit(2); }
@@ -1079,7 +1085,8 @@ async function hauptlauf() {
       const a = await nummerSetzen("a2", "W68-204");
       const m1 = await gespeichert(W248);
       pruefe("W248: ALT ändert die Personalnummer; die in NEU geführte Liste bleibt", a.status === 200 && personVon(m1, "a2").personalnummer === "W68-204"
-        && fruehere(m1, "a2").length === 1 && JSON.stringify(fruehere(m1, "a2")) === JSON.stringify(fruehere(m, "a2")), `Status ${a.status} ${a.text}`);
+        && (W248_IN_ALT ? fruehere(m, "a2").length >= 1 && fruehere(m, "a2").every((x) => fruehere(m1, "a2").includes(x))   // ALT führt die Liste selbst nach, die Einträge aus NEU bleiben
+          : fruehere(m1, "a2").length === 1 && JSON.stringify(fruehere(m1, "a2")) === JSON.stringify(fruehere(m, "a2"))), `Status ${a.status} ${a.text}`);
       risiko("W248: ALT führt bei einer Änderung die bisherige Nummer nach", fruehere(m1, "a2").length === 2, `Liste ${fruehere(m1, "a2").length} Eintrag`);
       if (TEILWEG) {
         pruefe("W248: von NEU anonymisierte Person bleibt in ALT anonym und ohne frühere Nummern", personVon(m1, "a4")?.anonym === true && !hatFeld(m1, "a4"));
@@ -1092,7 +1099,8 @@ async function hauptlauf() {
         const r = await schreiben(W114, "LT", (mm) => { Object.assign(personVon(mm, "a6") || {}, { anonym: true, personalnummer: "" }); });
         const p = personVon(await gespeichert(W114), "a6");
         pruefe("W248b: ALT anonymisiert die zweite Restperson per Speichern; die frühere Nummer bleibt dort liegen",
-          r.status === 200 && p?.anonym === true && !p.personalnummer && fruehere(await gespeichert(W114), "a6").length === 1, `Status ${r.status} ${r.text}`);
+          r.status === 200 && p?.anonym === true && !p.personalnummer
+            && (W248_IN_ALT ? !hatFeld(await gespeichert(W114), "a6") : fruehere(await gespeichert(W114), "a6").length === 1), `Status ${r.status} ${r.text}`);
       }
       /* A-6: Altwert unter 5, wie ihn ein Stand vor A-6 speichern konnte — damit Phase 4 das fail-closed-Lesen wirklich prüft. */
       await altbestandLegen(W114, async (mm) => ({ ...mm, einstellungen: { ...(mm.einstellungen || {}), kleingruppeK: 3 } }));
@@ -1173,7 +1181,7 @@ async function hauptlauf() {
       const r = await schreiben(W114, "LT", (mm) => { mm.abweichungen["a1|2026-12-23"] = "S"; });
       const m = await gespeichert(W114);
       pruefe("W248b: allein das Speichern der Leitung in NEU entfernt die in ALT liegengebliebenen früheren Nummern der zweiten Restperson",
-        vorher && r.status === 200 && personVon(m, "a6")?.anonym === true && !personVon(m, "a6").personalnummer && !hatFeld(m, "a6"),
+        (W248_IN_ALT ? !vorher : vorher) && r.status === 200 && personVon(m, "a6")?.anonym === true && !personVon(m, "a6").personalnummer && !hatFeld(m, "a6"),
         `Status ${r.status}, vorher ${vorher} ${r.text}`);
     }
     {
@@ -1209,12 +1217,12 @@ async function hauptlauf() {
     }
     if (REGELN_IN_ALT) {
       const m = await gespeichert(W248);
-      pruefe("W248: wieder in NEU ist die Liste aus Phase 2 da", fruehere(m, "a2").length === 1 && /68.?004/i.test(fruehere(m, "a2")[0]), JSON.stringify(fruehere(m, "a2")));
+      pruefe("W248: wieder in NEU ist die Liste aus Phase 2 da", (W248_IN_ALT ? fruehere(m, "a2").length >= 1 : fruehere(m, "a2").length === 1) && fruehere(m, "a2").some((x) => /68.?004/i.test(x)), JSON.stringify(fruehere(m, "a2")));
       /* W248b: Auch ein Speichern der Leitung entfernt die Reste — der Löschlauf wird deshalb vor dem ersten Speichern geprüft. */
       if (TEILWEG) {
         const vorher = hatFeld(await gespeichert(W248), "a5");
         const l = await loeschlaufAusfuehren();
-        pruefe("W248: Löschlauf in NEU entfernt die in ALT liegengebliebenen früheren Nummern", vorher && l.status === 200 && !hatFeld(await gespeichert(W248), "a5"), `Status ${l.status}, vorher ${vorher} ${l.text}`);
+        pruefe("W248: Löschlauf in NEU entfernt die in ALT liegengebliebenen früheren Nummern", (W248_IN_ALT || vorher) && l.status === 200 && !hatFeld(await gespeichert(W248), "a5"), `Status ${l.status}, vorher ${vorher} ${l.text}`);
       }
       const a = await nummerSetzen("a2", "W68-304");
       pruefe("W248: NEU führt danach die bisherige (in ALT gesetzte) Nummer nach", a.status === 200 && fruehere(await gespeichert(W248), "a2").some((x) => /68.?204/i.test(x)), `Status ${a.status} ${a.text}`);

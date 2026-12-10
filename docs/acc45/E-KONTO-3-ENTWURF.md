@@ -118,3 +118,56 @@ Bisher stand 2027 wieder +10 im Konto.
   deren Kennung schon abgeschlossene Monate oder Plan-/Zeitdaten vor 2027 hat, wird nur mit Startsaldo 0 angenommen. Die Karte „Jahreswechsel“
   warnt vor dem Nachpflegen im Dezember 2026. Ein neu gesetzter, nicht numerischer Wert wird abgewiesen (422); schon so gespeicherte
   Werte blockieren nicht. Die Wiederherstellung protokolliert Änderungen des Startsaldos und wird deswegen nicht abgelehnt.
+
+## Folge 09.12.2026: Startsaldo je Person (E-KONTO-2 B), Aufgabe Kontobeginn (E-KONTO-1 C), Jahreswechselprüfung 2026/27
+Betreiberentscheidungen vom 09.12.: E-KONTO-1 C und E-KONTO-2 B. Die Kappung bleibt ausgeschaltet (Regel „voll“ als Vorgabe, rechtlich nicht geklärt, nicht verändert).
+
+**E-KONTO-1 C (Kontobeginn).** Es gibt keine automatische Setzung. Solange ein Betrieb keinen Kontobeginn hat, zeigt die Leitung eine Aufgabe
+(`tagesaufgaben`, Art `kontobeginn`) und unter „Standorte und Schalter“ → „Beginn der Stundenkonten“ einen Hinweis. Kein Wert eines bestehenden Kontos ändert sich.
+
+**E-KONTO-2 B (Startsaldo).**
+- Feld an der Person: `startsaldo = { ab, stunden, am, von }` (`ab` = Kontobeginn des Betriebs, `stunden` −10000 bis 10000; `am`/`von` setzt der Server).
+- Eingabe nur durch die Leitung (`org.edit`, serverseitig in `zusammenfuehren`, einziger Schreibweg für PUT, Teilspeicherung und Import), Protokollart `startsaldo-konto` mit altem und neuem Wert.
+  Andere Rollen (Planung, Beschäftigte, Betriebsrat, Kunde im Demoraum) können ihn weder setzen noch ändern; fremde Räume sind nicht erreichbar. Beschäftigte sehen ihren eigenen Wert, Planung nur über die Positivliste.
+- Wirkung: nur im Jahr des Kontobeginns. Er **ersetzt** dort den `stundenuebertrag` (nie zusätzlich) und läuft ab dem Folgejahr als Teil des Endsaldos im Jahresübertrag weiter.
+  Eine zweite Anrechnung gibt es nicht, weil das Konto rein abgeleitet ist; wiederholtes Rechnen liefert dieselben Werte.
+- Sperre: Sobald ein Monat ab `ab` abgeschlossen, wiedergeöffnet, exportiert oder korrigiert wurde, ist der Startsaldo nicht mehr änderbar. Der Kontobeginn lässt sich nicht verschieben, solange Startsalden an ihm hängen.
+  Der Monatsabschluss hält den angewendeten Startsaldo je Person fest (`sa = { ab, h }`; `ue` bleibt der Anfang des Jahres).
+- Ohne Eintrag verhält sich alles wie bisher. Die Bestandsbetriebe sind byte-gleich zum Vorstand: `pruefungen/e-konto-bestand-golden.test.js` vergleicht fünf Betriebe an drei Stichtagen
+  (Konto, Prognose, Texte, Freeze, Abschluss-Hashes, Schreib-Rundweg) mit einem vom alten Stand erzeugten Golden (`pruefungen/fixtures/e-konto-bestand-golden.json`).
+- Alte Daten brauchen kein neues Pflichtfeld; ungültige oder fehlende Einträge zählen nicht.
+
+**Rückweg.** Der Rückweg dieses Releases ist der heutige Produktionsstand `b698166b`; er kennt Kontobeginn und Jahreswechsel, aber nicht `startsaldo`.
+Probe auf dem Stand (synthetisch, Leitung, Planung, Beschäftigte): Das unbekannte Personenfeld bleibt bei einem Voll-PUT in der Ablage erhalten, wird aber an niemanden ausgeliefert und nicht verwendet.
+Auf dem Rückweg zählt für Personen mit Startsaldo wieder der `stundenuebertrag`; ihre noch offenen Monate rechnen davon aus, schon abgeschlossene Monate behalten ihr eingefrorenes Konto (`k`, mit Startsaldo). Der Unterschied
+(Startsaldo minus Stundenübertrag) wandert über den Jahresübertrag in die Folgejahre. Ohne eingetragene Startsalden ändert sich nichts. Das Feld `sa` in eingefrorenen Monaten ist dem alten Stand unbekannt. Der Betriebsrat kann nicht speichern.
+Der ältere Rückweg-Stand `f0d1e9c5` (Löschbuch-Rückweg) ist nur eine zweite Stufe: Er kennt weder Kontobeginn noch Jahreswechsel. Auf ihm springen **alle** Konten mit Kontobeginn (Rechnung wieder ab 1. Januar), ab 2027 auch die Jahresüberträge,
+unabhängig vom Startsaldo. Er ist nur mit dieser dokumentierten Kontowirkung zu verwenden; die Leitung muss davor und danach die Konten prüfen.
+
+**Jahreswechselprüfung 2026/27** (`pruefungen/jahreswechsel-2027-szenarien.test.js`, synthetisch, Uhr über `mitTagesdatum`): Bestandsbetrieb ohne Kontobeginn, Kontobeginn 2026, Startsaldo positiv und negativ,
+Plus-/Minussaldo über zwei Jahreswechsel, Änderung nach Wiederöffnen des Dezembers, wiederholte Berechnung und wiederholter Abschluss, Übertrag genau einmal (Summe Anfang 2027 = Summe Endsalden 2026),
+Lohnausgabe (Kontostand enthält den Übertrag, Zuwachs nicht; Hinweise Vormonat offen/geändert, ohne Jahresbezug), Kappung aus. Alle 15 Szenarien grün; keine Befunde, die eine Korrektur erforderten.
+
+**Hinweise für die Entscheidung des Betreibers.** (1) Die Eingabe ist nicht hinter einem Schalter: sie ist ohne Handlung der Leitung wirkungslos. (2) Der Kunden-Altzugang (`org.edit`) darf wie beim Kontobeginn Startsalden eintragen; eine strengere Fassung ist möglich.
+(3) Ein gesperrter Startsaldo gilt betriebsweit ab dem Monat `ab`; eine nach dem ersten Abschluss neu eintretende Person erhält keinen Startsaldo. (4) Der Rückweg ignoriert den Startsaldo (siehe oben).
+(5) Die Auslieferung muss vor dem ersten Abschluss eines Monats 2027 erfolgen (B5).
+
+**Datenverträglichkeit hin und zurück (09.12.2026, Werkzeug `werkzeug/datenvertraeglichkeit.mjs`).** Die Stände `99163582`, `b698166b` (Produktion, Rückweg dieses Releases) und `f0d1e9c5` (ältere zweite Stufe) sind als ALT-Stände bekannt
+(`regelnInAlt`, `w248InAlt`: ALT führt `frueherePersonalnummern` selbst; fünf W248-Erwartungen ändern sich entsprechend, keine Prüfung entfällt); Vorgabe-Produktionsstand ist `b698166b`.
+Lauf `b698166b` → dieser Zweig → `b698166b` und `f0d1e9c5` → dieser Zweig → `f0d1e9c5`, Profil live, isoliert: je 256 bestanden, 0 fehlgeschlagen, 0 Rückweg-Risiken.
+Die Läufe schreiben keinen Startsaldo (ohne Handlung der Leitung entsteht das Feld nicht); das Verhalten mit Startsaldo steht im Abschnitt „Rückweg“ oben.
+
+**Nachbesserung nach dem Review (09.12.2026).**
+- **B1 (Lohn):** Der Server nimmt einen Startsaldo nur an, wenn das Konto ihn auch rechnet (`startsaldoWirkung`, dieselbe Funktion wie die Karte). Abgewiesen wird mit Grund und ohne Änderung, wenn das Konto im Jahr des Kontobeginns nicht beim Startsaldo beginnt:
+  Vorjahreskonto läuft (Kontobeginn nach abgeschlossenen Monaten des Vorjahres), Wiedereintritt-Schutz („schon früher angerechnet“), Person hat im Jahr noch kein Konto (Eintritt später), Tag `ab` ist nicht der verwendete Kontobeginn.
+  Die Karte zeigt solche Einträge als „wirkt nicht“ und bietet dort keine Eingabe an. Ein im Bestand schon vorhandener, nicht wirkender Eintrag bleibt unverändert (keine stille Änderung).
+- **B2:** „Entfernen“ sendet `startsaldo: null` (ein fehlendes Feld liest der Server als „unverändert“).
+- **B4:** Im Kontobeginnmonat meldet die Lohnausgabe kein „Übertrag geändert“, wenn der Unterschied nur daher kommt, dass der Startsaldo statt des Stundenübertrags gilt.
+- **B5:** `startsaldoFuerJahr` bindet strikt an `ab` = verwendeter Kontobeginn.
+- **B6:** Ablehnungsgründe und Protokolleinträge nennen die Kennung, nie den Namen; Typfehler und Betragsgrenze liefern 422 mit Code `STARTSALDO_EINTRAG_UNGUELTIG`.
+  Die älteren Gründe zum Stundenübertrag (E-KONTO-3) nennen weiterhin den Namen; sie sind nicht Teil dieser Folge.
+- Die Aufgabe „Beginn der Stundenkonten festlegen“ ist ab 1. Dezember 2026 dringend und nennt den Jahreswechsel.
+- **Nachprüfung (B-N1):** Der Wiedereintritt-Schutz („schon früher angerechnet“) gilt unabhängig vom Betrag: Auch ein Startsaldo 0 wird dort abgewiesen, und die Karte zeigt „Nicht möglich“ statt eines Eingabefelds.
+- **Nachprüfung (B-N2):** Die Aufgabe „Beginn der Stundenkonten festlegen“ nennt den Jahreswechsel nur im Dezember 2026; im Januar 2027 bleibt sie dringend, der Text ist dann ohne den veralteten Hinweis.
+- **Nachprüfung (B-N3, Hinweis, nicht zwingend):** Fachliche Abweisungen des Startsaldos („würde nicht wirken“, Sperre, `ab` passt nicht, fehlender Kontobeginn) laufen weiter über den allgemeinen Zweig des Speicherwegs (`server/funktionen/daten.mjs`):
+  403 mit `fehler` „Keine Schreibberechtigung.“ und dem Grund im Feld `text`. Das war schon vor dieser Folge so (wie beim Kontobeginn), ist aber kein Rechtefall; ein eigener Code mit 409 oder 422 wäre sauberer. Vorschlag: vor Aktivierung oder im Folgepaket.
