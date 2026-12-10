@@ -15,6 +15,8 @@ Zeitplan: [`../BETREIBER-AUFGABEN-WEIHNACHTEN.md`](../BETREIBER-AUFGABEN-WEIHNAC
 | Alarmdienst (Totmannschalter) | EU-Standort; hängt mit E-8 zusammen | nicht entschieden |
 | Vertrag/AVV mit dem Speicherziel-Anbieter | siehe E-32 | offen |
 
+Die Tabelle gibt den Stand vom 03.11. wieder; der heutige Stand der Entscheidungen steht in den Betreiberunterlagen (nicht im Repository).
+
 Im Ernstfall nötig: Sicherungspasswort, `CENTRIC_PFEFFER`, Zugang zum Speicherziel. Ohne Passwort ist die Sicherung nicht wiederherstellbar. Alles nur im Passwortmanager, getrennt von den Sicherungen.
 
 ## 2. Ablauf der Abnahme
@@ -49,3 +51,15 @@ Wiederholung der Restore-Probe nach dem Deploy und danach in festem Rhythmus `<B
 ## 6. Vom Betreiber auszufüllen
 
 Speicherziel-Anbieter · Passwortverwahrung (Art) · Alarmdienst · Datum der Abnahme · Ablageort des Nachweises.
+
+## 7. Lokale Trockenübung Hostverlust (2026-12-10) und was nur auf einem neuen Host beweisbar bleibt
+
+Die Übung ([`../hostverlust-trockenuebung.md`](../hostverlust-trockenuebung.md)) belegt lokal und synthetisch: Satz prüfen, auf einem leeren
+Ziel wiederherstellen, Manifest-Abgleich ohne Abweichung, Server starten, Anmeldeprobe, Folgen für Widerrufbücher, Verlustbuch und
+Schlüsselepoche. Sie ersetzt **keinen** der Schritte oben (Schritt 7 „tatsächlicher Restore in einen leeren Container“ bleibt Pflicht).
+Eine Wiederherstellung nach Hostverlust setzt eine Kopie außerhalb des Hosts voraus; ohne sie gibt es nichts wiederherzustellen.
+
+Nur auf einem neuen Host (mit Freigabe und ggf. Kosten) beweisbar: Docker und Compose aus Repository und Anleitung; Bezug des Bilds per
+Digest; echte Dateirechte und Besitzer der Einhängungen (Benutzer 1000); Caddy und Zertifikate; DNS-Umschaltung; Verwahrung und
+tatsächliches Auffinden des Pfeffers; Abruf der Kopie außerhalb aus dem echten Ziel (Dauer, Zugangsdaten, Verschlüsselungsschlüssel);
+echte Zeitmessung (RTO); restic gegen ein echtes Ziel (Übung ohne restic).

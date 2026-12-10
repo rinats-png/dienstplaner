@@ -1,6 +1,6 @@
 # Wiederherstellung — welcher Weg wann
 
-Stand 2026-11-03 (WP-41). Entscheidungshilfe; die Schritte selbst stehen in
+Stand 2026-11-03 (WP-41), ergänzt 2026-12-10 (AO-6: Trockenübung Hostverlust, [acc45/hostverlust-trockenuebung.md](acc45/hostverlust-trockenuebung.md)). Entscheidungshilfe; die Schritte selbst stehen in
 [BETRIEB-SICHERUNG.md](BETRIEB-SICHERUNG.md) §4 (Ernstfall) und §4a (unlesbare Datei) sowie
 [BEREITSTELLUNG.md](../BEREITSTELLUNG.md) 5.4 (Werkzeug `ablage-sicherung`).
 
@@ -12,6 +12,10 @@ Stand 2026-11-03 (WP-41). Entscheidungshilfe; die Schritte selbst stehen in
 | **B. `ablage-pruefen`** | eine unlesbare Datei eines Raums | Betreiber auf dem VPS, Werkzeug im Bild | ein Raum antwortet mit 503 `BESTAND_UNLESBAR`, alle anderen arbeiten |
 | **C. Vollständige Wiederherstellung** | die ganze Ablage aus einer lokalen Sicherung | Betreiber, R0 vorher | Ablage großflächig beschädigt, Sicherung lokal vorhanden (`deploy-sicherungen/`, `~/sicherung/lokal`) |
 | **D. restic außer Haus** | die ganze Ablage aus dem Speicherziel | Betreiber, R0 vorher | VPS verloren, lokale Sicherungen unbrauchbar oder zu alt |
+
+**Voraussetzung jedes Weges nach Hostverlust (C und D):** Eine Kopie der Sicherung **außerhalb des Hosts** und der Pfeffer aus seiner
+getrennten Verwahrung. Was nur auf dem Host liegt (Ablage, `zustand/`, lokale Sätze, ein dort liegendes Repository, `.env`), geht mit ihm
+verloren; ohne Kopie außerhalb gibt es nichts wiederherzustellen. Die Schritte für einen neuen Host mit leerem `zustand/` stehen in Abschnitt 3a.
 
 ## 2. Entscheidungsbaum
 
@@ -42,7 +46,9 @@ Immer gilt: **erst proben, dann zurückspielen** (`wiederherstellung-probe.sh --
 
 - Alle müssen sich neu anmelden (Sitzungen sind flüchtig und werden nicht gesichert).
 - Was seit der Sicherung geschah, ist zurückgenommen — auch Zugangsentzüge, Passwortänderungen, Sperren. Diese
-  Liste (aus Protokollen) nach dem Start **erneut ausführen**.
+  Liste (aus Protokollen) nach dem Start **erneut ausführen**. Bei Hostverlust liegen auch die Protokolle des Hosts
+  (`betrieb-protokoll.log`) und alles nach dem Sicherungsstand nicht mehr vor: Die Liste lässt sich dann nur aus Rückmeldungen
+  der Betriebe und aus Belegen außerhalb des Hosts (z. B. Benachrichtigungen) rekonstruieren (Abschnitt 3a).
 - Derselbe `CENTRIC_PFEFFER` ist Pflicht; ohne ihn ist keine Sicherung gegenprüfbar.
 - **Lohn-Standard und Einzelrecht „Lohnfreigabe“ (S7, W52):** Die Einführung des Standards steht je Betrieb in den
   Raumdaten (`einstellungen.lohnFreigabeStandard`) und kommt mit ihnen zurück; im Zustand ist nichts nachzuschreiben.
@@ -56,7 +62,9 @@ Immer gilt: **erst proben, dann zurückspielen** (`wiederherstellung-probe.sh --
 - **Hostverlust (Einzelrecht „Lohnfreigabe“, W52 Nacharbeit 2):** Ist `zustand/` verloren (neuer Host), legt der Server
   beim ersten Zugriff ein neues `lohnfreigabe-widerruf.json` mit **neuer Generation** an. Folge: **kein** gespeichertes
   Einzelrecht wirkt mehr (fail-closed), auch wenn es in den zurückgespielten Raumdaten steht. Schritte:
-  1. Nach dem Start prüfen, dass `zustand/lohnfreigabe-widerruf.json` neu entstanden ist (Rechte 600).
+  1. Die Datei `zustand/lohnfreigabe-widerruf.json` entsteht erst beim **ersten Zugriff auf die Lohnfreigabe**, nicht beim Start
+     (Trockenübung 2026-12-10: nach Start und Anmeldeprobe war sie nicht da, kein Befund). Nach dem ersten solchen Zugriff
+     prüfen, dass sie entstanden ist (Rechte 600).
   2. Die Leitungen betroffener Betriebe informieren: Einzelrechte neu vergeben (`POST /api/lohnfreigabe-recht`; neue
      Karenz von 14 Tagen, die Zugangsprüfung gilt wie immer).
   3. Einführungen des Standards bleiben wirksam. Fehlt eine (nach dem Sicherungsstand eingeführt), zuerst in
@@ -68,6 +76,11 @@ Immer gilt: **erst proben, dann zurückspielen** (`wiederherstellung-probe.sh --
   das Geheimnis des verlorenen Geräts gilt wieder. Das Einlösen vermerkt jeden Fall außerhalb der Ablage
   (`<CENTRIC_ZUSTAND>/verlust-eingeloest.jsonl`, nur Fall, Faktorkennung und Prüfwert, kein Geheimnis;
   `server/lib/verlustbuch.mjs`). Das Zustandsverzeichnis nie zurückspielen, nie löschen.
+  - **Nach Hostverlust beweist „kein Befund“ nichts:** Das Verlustbuch liegt in `zustand/` und gehört zu keiner Sicherung der
+    Ablage oder der Widerrufbücher; mit dem Host sind auch die eingelösten Fälle weg, der neue Host kennt keinen
+    (Trockenübung: `verlustfaelle-pruefen` meldet auf dem neuen Host Ausgang 0, obwohl ein Fall eingelöst war; mit einer
+    Kopie des Buchs im Zustand Ausgang 2). Verlustfälle seit dem Sicherungsstand daher aus den Rückmeldungen der Betriebe
+    zusammentragen und deren Träger wie einen Befund behandeln (neuer Zugangscode bzw. neuer Verlustfall).
   - **Erkennen:** Der Server prüft beim Start und schreibt je Befund
     `WARNUNG Verlustbuch: Verlustfall F-… (eingelöst …) fehlt nach einer Wiederherstellung …` ins Protokoll
     (`docker compose logs centric-dp-web | grep Verlustbuch`). Ohne Befund: `Verlustbuch: N eingelöste Fälle geprüft,
@@ -96,6 +109,34 @@ Immer gilt: **erst proben, dann zurückspielen** (`wiederherstellung-probe.sh --
     zu **wiederholen** — der Wechsel braucht dafür das alte Gerät; wer es nicht mehr hat, geht den Verlustweg (Zugangscode)
     bzw. das Offline-Zurücksetzen des Kontofaktors durch den Betreiber. Gilt ein altes Gerät als verloren oder fremd,
     den Zugang bis dahin als gefährdet behandeln.
+
+## 3a. Hostverlust: neuer Host, leeres `zustand/` (Trockenübung 2026-12-10)
+
+Belegt lokal mit synthetischen Daten ([acc45/hostverlust-trockenuebung.md](acc45/hostverlust-trockenuebung.md)); Docker, Caddy, DNS und
+die echte Kopie außerhalb des Hosts sind dort **nicht** geübt. Reihenfolge, die funktioniert:
+
+1. Neuer Host, Bild, `.env` mit **demselben** `CENTRIC_PFEFFER` aus der getrennten Verwahrung, leere Verzeichnisse `data/` und `zustand/`.
+   Den Satz aus der Kopie außerhalb holen und mit `ablage-sicherung.mjs pruefen` prüfen. `wiederherstellen` lehnt ab (Ausgang 1, Ziel
+   bleibt leer) bei fehlendem oder anderem Pfeffer, bei einer veränderten Datei im Satz und bei fehlendem `FERTIG`.
+2. **Liegt eine Kopie der Widerrufbücher außerhalb des Hosts** (Widerrufbuch-Sicherung, BETRIEB-SICHERUNG §7): ein Schritt mit
+   `wiederherstellen --sicherung … --ziel /data --zustand /zustand --widerrufbuch-kopie <Kopie>`. Danach bleiben nach dem
+   Sicherungsstand widerrufene Zugangscodes und gesperrte Konten gesperrt.
+3. **Liegt keine Kopie vor:** `wiederherstellen … --zustand /zustand` bricht mit Ausgang 2 ab (Konto-Widerrufbuch fehlt, die Sicherung
+   kennt eines; die Daten bleiben unangetastet, die Schlüsselepoche ist schon erneuert). Dann in dieser Reihenfolge:
+   1. **ohne** Zustand zurückspielen: `wiederherstellen --sicherung … --ziel /data` — mit `CENTRIC_ZUSTAND` **nicht** in der
+      Umgebung (das Werkzeug liest es sonst als Zustandsverzeichnis);
+   2. `kontowiderrufbuch-neu` und `widerrufbuch-neu` (je `--zustand /zustand --daten /data`) und `schluessel-erneuern`;
+   3. erst dann den Server starten.
+   **Nicht** vorher `kontowiderrufbuch-neu` auf das leere `data/` anwenden und danach zurückspielen: Das neue Buch hat einen
+   fremden Anker, `wiederherstellen` bricht mit „gehört zu einem anderen Konto-Widerrufbuch“ ab.
+4. Wird das Anlegen der Bücher ausgelassen: Der Server startet (`/gesund` „warnung“), aber **jede Anmeldung mit Konto
+   scheitert mit 503** (fail-closed); Zugangscodes funktionieren.
+5. **Folge ohne Kopie der Widerrufbücher:** Alles, was nur im verlorenen `zustand/` stand, gilt wieder: nach dem Sicherungsstand
+   widerrufene Zugangscodes (Anmeldung wieder möglich), nach dem Sicherungsstand gesperrte Konten (wieder aktiv), eingelöste
+   Verlustfälle (der ersetzte zweite Faktor gilt wieder). **Vor dem Umschalten von Adresse und Proxy** (der neue Host ist bis dahin
+   nicht erreichbar) diese Liste aus Rückmeldungen und Belegen außerhalb des Hosts erneut ausführen (Abschnitt 3).
+6. Danach: Anmeldeprobe mit einem synthetischen oder bekannten Zugang, `/gesund`, Stichproben je Betrieb; nach dem Sicherungsstand
+   geänderte Daten fehlen (RPO, [BETRIEB-SICHERUNG.md](BETRIEB-SICHERUNG.md) §5 „Grenzen“).
 
 ## 4. Probe-Restore-Routine
 
