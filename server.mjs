@@ -574,8 +574,9 @@ const server = createServer(async (req, res) => {
     await statisch(req, res, pfad);
   } catch (e) {
     /* Hat der Aufrufer selbst aufgelegt, gibt es niemanden mehr, dem eine
-       Antwort oder ein Protokolleintrag nützen würde. */
-    if (req.destroyed || res.destroyed) return;
+       Antwort oder ein Protokolleintrag nützen würde. Maßgeblich ist die Antwortseite: `req.destroyed` ist nach
+       vollständig gelesenem Rumpf immer wahr (autoDestroy) und sagt darüber nichts. */
+    if (res.destroyed || res.writableEnded || !res.socket || res.socket.destroyed) return;
     ereignis("5xx");
     /* Nie die rohe Adresse: Der Pfad eines Kalender-Feeds trägt dessen Geheimnis (WP-24, Befund 9). */
     console.error(`${new Date().toISOString()} ${req.method} ${adresseFuersProtokoll(req.url)}:`, e && e.stack ? e.stack : e);
