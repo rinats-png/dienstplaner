@@ -888,10 +888,10 @@ Startprotokoll `Passwörter: n abgelöste im Buch, m in der Ablage zurückgesetz
   Kontoanmeldung und der Ursprungsschlüssel bleiben. Sagt die Warnung dagegen „Das Buch ist
   prüfbar … Die Ablage ist aber NICHT nachgezogen“, bleibt abgewiesen, was im Buch steht;
   vor einem Rücksprung auf ein älteres Bild die Ursache beheben und neu starten.
-- **Sichern (BE-3, 2026-11-14):** `zustand/zugang-widerrufe.json` und `zustand/konto-widerrufe.json` sind bewusst
+- **Sichern (BE-3, 2026-11-14):** `zustand/zugang-widerrufe.json`, `zustand/konto-widerrufe.json` und `zustand/loeschungen.json` (Löschbuch, S-4) sind bewusst
   NICHT in der Ablagesicherung. Sie sichert ein **eigener, stündlicher Job**
   (`deploy/sicherung/widerrufbuch-sicherung.sh`, eigene Konfiguration `widerrufbuch.env`, eigenes restic-Repository,
-  eigene Sperre; Einrichtung `docs/BETRIEB-SICHERUNG.md` §7). Er prüft vor jeder Sicherung beide Siegel und ob das
+  eigene Sperre; Einrichtung `docs/BETRIEB-SICHERUNG.md` §7). Er prüft vor jeder Sicherung die Siegel der Bücher (Codes, Konten, Löschbuch) und ob das
   Buch alles enthält, was die letzte Sicherung kannte; danach `restic check`, Snapshot-Liste und Rückholung
   (bytegleich, Siegel gültig). Ergebnis in `widerrufbuch-status.json` (keine Geheimnisse); `/gesund` warnt
   (Prüfung `widerrufbuchsicherung`, `CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS`) bei gescheitertem Lauf, älter als
@@ -968,7 +968,8 @@ Ordner zurückspielen (nicht in `data/`) und dort ansehen.
       -v "$PWD/sicherungen:/sicherungen:ro" -v "$PWD/restore-test:/restore" centric-dp-web \
       node werkzeug/ablage-sicherung.mjs wiederherstellen \
       --sicherung /sicherungen/centric-sicherung-<Zeit> --ziel /restore --ohne-serverpruefung
-    # BE-1: Kopien (nie die Originale) beider Widerrufbücher (Konto und Codes) für den Test-Server
+    # BE-1: Kopien (nie die Originale) der beiden Widerrufbücher (Konto und Codes) für den Test-Server;
+    # das Löschbuch zustand/loeschungen.json kopiert dieser Test NICHT mit (der Befehl hier ist so gewollt belassen; wer das Löschbuch im Test braucht, kopiert es zusätzlich)
     mkdir -p restore-test-zustand && sudo cp -p zustand/konto-widerrufe.json zustand/zugang-widerrufe.json restore-test-zustand/ \
       && sudo chown -R 1000:1000 restore-test-zustand && sudo chmod 700 restore-test-zustand
     docker run --rm -p 127.0.0.1:3001:3000 --env-file .env \
