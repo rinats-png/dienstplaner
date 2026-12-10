@@ -31,7 +31,7 @@ Vor der Korrektur schlugen die neuen Fälle fehl (geprüft durch Zurücksetzen v
 | 1.4.3 Kontrast Text | `kontrast.test.js`: Text, gedämpfter Text, Statusfarben, Verläufe, Dienstfarben, Namenszeichen, beide Erscheinungsbilder. Keine neuen Hexwerte. | `kontrast.test.js` (bestanden) |
 | 1.4.10 Reflow | Keine Viewport-Sperre (`user-scalable`/`maximum-scale` fehlen in `index.html`). Die breiten Tabellen liegen in einem Bereich mit `overflow-x:auto`. Ob bei 320 px kein Querscrollen der Seite entsteht, ist nicht geprüft. | **Browser-Prüfung offen** (320 px) |
 | 1.4.11 Nichttextkontrast | Rahmen der Eingabefelder über die v4-Regel `steuer` (4,14:1 hell, 4,41:1 dunkel). Die Basisregel `line` (1,60 / 1,44:1) wird überschrieben; jetzt geprüft. Die Felder der Einrichtung und des Telefon-Kontos hatten `line` ohne Überschreibung und sind korrigiert. Schalter-Rand `steuer` 3:1. | `kontrast.test.js` („Eingabefelder“); `wp40-zugaenglichkeit` |
-| 1.4.12 Textabstand | Im Browser geprüft (WP40-TEXTABSTAND, s. u.): ein Befund in einer Ansichtsdatei offen gelistet. | `e2e/wcag-textabstand.spec.mjs` |
+| 1.4.12 Textabstand | Im Browser geprüft (WP40-TEXTABSTAND, s. u.): ein Befund (Anträge, 320 px) behoben. | `e2e/wcag-textabstand.spec.mjs` |
 | 2.1.1 Tastatur | `klickbar()` gibt `role="button"`, `tabIndex=0`, Enter und Leertaste. Eigene Bedienelemente in einer Zeile werden nicht verschluckt. Schalter und Seg sind echte Schaltflächen. Schnellsuche per Pfeiltasten (Kombinationsfeld mit `aria-activedescendant`). | `ui/bausteine.jsx`; `App.jsx` Kommandoleiste |
 | 2.1.2 Keine Tastaturfalle | Blätter schließen mit Escape; Tab bleibt im Blatt (`useDialogFokus`). Die Dialoge in `ui/leisten.jsx` (`Sheet`), `ansichten/fenster.jsx`, `v4/komponenten.jsx` hatten das bereits. | `wp40-zugaenglichkeit` („Blätter und Dialoge“) |
 | 2.4.3 Fokusreihenfolge | Blätter setzen den Fokus hinein und zurück. | `wp40-zugaenglichkeit` |
@@ -115,7 +115,7 @@ Einschränkung: Fokus-, Tab- und Escape-Verhalten (2.1.2, 2.4.3) ist nur über T
 |---|---|
 | 1.3.1 Überschriftenstruktur je Ansicht | im Browser geprüft (WP40-TEXTABSTAND); Vorlesesoftware weiterhin nicht |
 | 1.4.10 Reflow (320 px, 200 %) | nicht geprüft; Browser |
-| 1.4.12 Textabstand | im Browser geprüft (WP40-TEXTABSTAND); Befund `antraegegeteilt.jsx` offen |
+| 1.4.12 Textabstand | im Browser geprüft (WP40-TEXTABSTAND); Befund `antraegegeteilt.jsx` behoben |
 | 2.4.11 Fokus nicht verdeckt (2.2) | nicht geprüft; Browser |
 | 2.5.8 Zielgröße 24 px (2.2) | nicht gemessen; Planzellen 34 px hoch, übrige Ziele nicht gemessen; Frage 1 |
 | 3.3.1 Fehler am Feld | `aria-describedby`/`aria-invalid` fehlen; Frage 2 |
@@ -156,5 +156,5 @@ Prüfung: `e2e/wcag-textabstand.spec.mjs` (`npm run e2e:textabstand`, in der CI 
 - **1.3.1:** genau eine sichtbare `h1`, keine übersprungene Ebene.
 - **Umfang:** 4 Rollen (Leitung 5, Planung 4, Beschäftigte 4, Betriebsrat 3 Ansichten) × 2 Breiten (320 und 1280 px) = 32 Ansicht/Breite-Paare; Rolle Subplaner nicht enthalten.
 - **Mutationsprobe:** Im Selbsttest macht eine feste Höhe mit verdecktem Überlauf die Messung rot (und eine übersprungene Überschriftenebene die 1.3.1-Prüfung); der Grundzustand ist grün.
-- **Ergebnis:** 1.3.1 ohne Befund. 1.4.12: ein Befund, in `src/ansichten/antraegegeteilt.jsx` (Auslastungsbalken `height: 22` mit `overflow: hidden`, Beschriftung „n % abwesend“ wird bei 320 px abgeschnitten, 38 gegen 22 px). Keine Stilbefunde in `src/v4/app-stil.js`. Der Befund ist in der Spec mit Begründung gelistet (nicht still ausgenommen) und geht an den Koordinator; Behebung: `minHeight` statt `height` in der Ansichtsdatei.
+- **Ergebnis:** 1.3.1 ohne Befund. 1.4.12: ein Befund, in `src/ansichten/antraegegeteilt.jsx` (Auslastungsbalken `height: 22` mit `overflow: hidden`, Beschriftung „n % abwesend“ wurde bei 320 px abgeschnitten, 38 gegen 22 px). Behoben: `minHeight: 22`, Füllung absolut, Beschriftung im Fluss. Keine Stilbefunde in `src/v4/app-stil.js`. Die Liste `BEKANNT` der Spec ist leer; danach 32 Paare ohne Befund.
 - **Nicht geprüft:** Dialoge und Blätter, Zustände mit Daten außerhalb des Demo-Bestands, dunkles Erscheinungsbild, Ansichten außerhalb der Hauptansichten (Hilfe, Rechtliches, Tauschbörse), Vorlesesoftware.

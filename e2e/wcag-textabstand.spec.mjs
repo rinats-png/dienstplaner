@@ -81,10 +81,7 @@ export function ueberschriftenMessen() {
 
 /** Befunde in Ansichtsdateien (nicht Stil): begründet gelistet, an den Koordinator gemeldet, nicht still ausgenommen.
     Eine Ausnahme gilt nur für die genannte Ansicht und den genannten Fund; verschwindet der Fund, ändert sich nichts. */
-const BEKANNT = [
-  { ort: /^planer Anträge @ 320$/, fund: /^abg-h div "\d+ % abwesend": 38>22$/,
-    grund: "src/ansichten/antraegegeteilt.jsx Z. 187: Auslastungsbalken height:22 mit overflow:hidden; die Beschriftung bricht bei 320 px um und wird abgeschnitten. Fix: minHeight statt height (Ansichtsdatei, Befundliste an den Koordinator)." },
-];
+const BEKANNT = [];
 
 async function textabstandPruefen(page) {
   const vorher = await page.evaluate(textabstandMessen);
