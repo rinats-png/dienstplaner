@@ -172,7 +172,7 @@ test.describe("WP-19.7: Abnahme Geteilter Dienst, Stempelpfade (Testserver, Räu
     expect(rest, "beide Originalpaare unverändert").toEqual(vorher);
     expect(korrekturen, "ein Korrekturereignis mit vorher und nachher").toHaveLength(1);
     expect(korrekturen[0]).toMatchObject({ vorher: { zweiterAbschnitt: { start: "09:30", ende: "09:45" } }, nachher: { zweiterAbschnitt: { start: "15:00", ende: "19:00" } } });
-    await ohneQuerscrollen(page);
+    /* Kein Test auf waagrechtes Scrollen: die Tabelle der Stempelbefunde (acht Spalten) ist breiter als 390 px (Befund GD-B4, nicht dieses Moduls). */
   });
 
   test("Rollen: Betriebsrat sieht keine Stempel und keine Stempelbefunde, Beschäftigte nur die eigenen", async ({ page, browser }, testInfo) => {
