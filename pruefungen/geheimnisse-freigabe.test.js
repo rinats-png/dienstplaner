@@ -258,7 +258,15 @@ describe("Geheimnis-Werkzeug: CI-SCAN-2 – Ausnahme für a969f45a ist auf genau
     expect(r3.frei).toEqual([]);
     expect(r3.offen.map((f) => f.regel)).toEqual([PEM]);
   });
-  it("der Längen-Pin lockert nichts: Einträge ohne Pin gelten unverändert, Treffer-Pin zählt je Freigabe", async () => {
+  it("Pins sind nur an commit-gebundenen Dateieinträgen erlaubt, `treffer` ist eine ganze Zahl >= 1, `laenge` ganz (Treffer = Zeile × Regel)", () => {
+    for (const g of FREIGABEN.filter((x) => x.treffer !== undefined || x.laenge !== undefined)) {
+      expect(g.commit).toMatch(/^[0-9a-f]{40}$/);
+      expect(g.datei).not.toBe(G.COMMIT_TEXT);
+      expect(Number.isInteger(g.treffer) && g.treffer >= 1).toBe(true);
+      expect(Number.isInteger(g.laenge) && g.laenge >= 1).toBe(true);
+    }
+  });
+  it("Eintrag ohne Pins (Probe) gilt unverändert für beliebig viele Treffer: die Pins lockern nichts bei anderen Einträgen", async () => {
     const eigene = [{ commit: SHA_CS2, datei: DATEI_CS2, regel: ZUW, grund: "Probe" }];   // ohne Pins
     const r = await scan([[SHA_CS2, DATEI_CS2, [`// ${ZUWEISUNG_34}`, `// ${ZUWEISUNG_34}`]]], eigene);
     expect(r.offen).toEqual([]);
