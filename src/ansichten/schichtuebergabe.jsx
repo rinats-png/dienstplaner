@@ -65,7 +65,7 @@ export function Schichtuebergabe({ sitz, akt }) {
           <UebersichtStil />
           <div className="uv uv-ueb-marken">
             {offeneListe.slice(0, 8).map((x, i) => (
-              <button key={i} type="button" className="uv-pill warn"
+              <button key={i} type="button" className="uv-pill warn" style={{ minHeight: 32 }}
                 onClick={() => { setDatum(x.datum); setDienstId(x.dienstart.id); }}>
                 {fKurz(x.datum)} · {x.dienstart.kurz}</button>))}
           </div>
