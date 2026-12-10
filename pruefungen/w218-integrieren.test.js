@@ -92,6 +92,35 @@ describe("W218 integrieren.sh", () => {
     expect(r.zus).toMatch(/Stufe vitest rc=1/); expect(r.zus).toMatch(/FAIL  x\.test\.js/); expect(r.zus).toMatch(/INTEGRATION-ENDE rc=20/);
     expect(g(wt, "rev-parse", "HEAD")).toBe(h); expect(g(repo, "rev-parse", "HEAD")).toBe(h); expect(remoteZiel()).toBe(vorher);
   });
+  it("Schnellstufe schlägt fehl: Abbruch 20 mit Rückbau, kein Push, der Volllauf wird nicht erreicht", () => {
+    const h = g(repo, "rev-parse", "HEAD"); const vorher = remoteZiel();
+    stufe("vitest-schnell", "echo 'FAIL  schnell.test.js > y'; exit 1");
+    const r = lauf(spitze(), { push: true, stufen: `echo lief > ${heim}/volllauf-lief` });
+    expect(r.rc, r.out).toBe(20);
+    expect(r.zus).toMatch(/Stufe vitest-schnell rc=1/); expect(r.zus).toMatch(/FAIL  schnell\.test\.js/); expect(r.zus).not.toMatch(/Stufe vitest rc=/);
+    expect(existsSync(path.join(heim, "volllauf-lief"))).toBe(false);
+    expect(g(wt, "rev-parse", "HEAD")).toBe(h); expect(remoteZiel()).toBe(vorher);
+  });
+  it("Schnellstufe läuft vor dem Volllauf und beide laufen (Reihenfolge, kein fail-open)", () => {
+    stufe("vitest-schnell", `echo schnell >> ${heim}/reihenfolge`);
+    const r = lauf(spitze(), { push: true, stufen: `echo voll >> ${heim}/reihenfolge` });
+    expect(r.rc, r.out).toBe(0);
+    expect(readFileSync(path.join(heim, "reihenfolge"), "utf8")).toBe("schnell\nvoll\n");
+    expect(r.zus.indexOf("Stufe vitest-schnell rc=0")).toBeGreaterThan(-1);
+    expect(r.zus.indexOf("Stufe vitest-schnell rc=0")).toBeLessThan(r.zus.indexOf("Stufe vitest rc=0"));
+  });
+  it("Schnellstufe: jeder Name der festen Dateiliste trifft eine vorhandene Testdatei (Teilstring-Filter), Liste nicht veraltet", () => {
+    const zeile = readFileSync(SKRIPT, "utf8").split("\n").find((l) => l.includes('"vitest-schnell::'));
+    expect(zeile).toBeTruthy();
+    const namen = zeile.split("--exclude '.werkzeuge/**'")[1].replace(/"\s*$/, "").trim().split(/\s+/);
+    expect(namen.length).toBeGreaterThanOrEqual(11);
+    const dateien = execFileSync("git", ["ls-files", "pruefungen/*.test.js"], { cwd: path.join(import.meta.dirname, ".."), encoding: "utf8" }).split("\n").filter(Boolean);
+    for (const n of namen) {
+      const treffer = dateien.filter((d) => d.includes(n));
+      if (n.endsWith(".test.js")) expect(treffer, `${n} muss genau eine Datei treffen`).toHaveLength(1);
+      else expect(treffer.length, `${n} muss mindestens eine Datei treffen`).toBeGreaterThan(0);
+    }
+  });
   it("Zeitgrenze: hängende Stufe wird beendet (rc 124), Abbruch 20", () => {
     const r = lauf(spitze(), { stufen: "sleep 30", zeit: "1" });
     expect(r.rc, r.out).toBe(20); expect(r.zus).toMatch(/rc=124/);
