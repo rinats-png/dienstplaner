@@ -111,7 +111,15 @@ Zeilenangaben beziehen sich auf `950971b0`: `daten.mjs` = `server/funktionen/dat
 9. **Gestalt:** Die Längen- und Tiefenprüfung läuft heute über den ganzen Bestand. Ein solcher Altfehler in einem
    unveränderten Monat würde unter C nicht mehr sperren. Das ist die beschlossene Folge von 1b; C4 nimmt ihn in
    `KUENFTIG_1B` auf.
-10. **Gewinnschätzung.** Die meisten neuen Schritte arbeiten auf dem Kern und sind billig. Neu über alle Monate laufen
+10. **Startsaldo je Person (E-KONTO, nach `950971b0` auf acc45).** Die Protokollzeilen
+    (`startsaldoEintragProtokollZeilen`, `daten.mjs:2976`) lesen nur `personen[].startsaldo` im Kern und schreiben nichts
+    in den Bestand (Klasse K). Für C5 heißt das nur: Die Zeile muss auch auf dem C-Weg nach dem Schreiben entstehen (I9,
+    W228). Wichtiger ist die Annahmeprüfung in `zusammenfuehren` (`startsaldoZusammen`, `rechte.mjs`): Über
+    `startsaldoWirkung` → `fruehereKontoMonate` (`stundenkonto-uebertrag.mjs:211–212`) liest sie das eingefrorene Ist,
+    also **Monatsdaten früherer Jahre**. Auf einer Auswahl ohne diese Monate könnte ein Startsaldo angenommen werden, den
+    Stufe 1 abweist (fail-open). Festlegung: Ändert die Anfrage einen Startsaldo, gilt Stufe 1 (selten, nur Leitung).
+    Allgemein prüft C2 jede Regel in `zusammenfuehren` (Klasse G) auf Zugriffe auf Monatsfelder.
+11. **Gewinnschätzung.** Die meisten neuen Schritte arbeiten auf dem Kern und sind billig. Neu über alle Monate laufen
     Kalendertag- und Pausenprüfung, F36 und die W204-Prüfung. Die Schätzung des Entwurfs (≈ 0,4–0,7 s bei 400 × 36)
     bleibt plausibel, ist aber erst nach M0 belastbar.
 
@@ -120,7 +128,7 @@ Zeilenangaben beziehen sich auf `950971b0`: `daten.mjs` = `server/funktionen/dat
 **C, wenn alle Bedingungen gelten** (sonst Stufe 1 wie heute, gezählt im Protokoll als `teilweg-stufe1:<Grund>`):
 `CENTRIC_TEILSPEICHERUNG` und `CENTRIC_TEILPUT_INKREMENTELL` genau `true`; Weg ist der Teilweg (nicht Voll-PUT, nicht
 Löschweg); Rolle mit Teilweg; `bestandLesenAuswahlStreng` liefert einen Stand (kein Journal, Zeiger und Vermerk passen);
-Auswahl ≤ 8 Scherben; keine laufende Korrektur im Raum (raumweit, siehe 1.3 Nr. 6); `speicherwegAnonym` leer; Schrumpfung auf der Auswahl unter
+Auswahl ≤ 8 Scherben; keine laufende Korrektur im Raum (raumweit, siehe 1.3 Nr. 6); `speicherwegAnonym` leer; kein geänderter Startsaldo (1.3 Nr. 10); Schrumpfung auf der Auswahl unter
 `SICHERUNGSSCHWELLE`.
 
 **Auswahl** (nur Scherben des eigenen Betriebs, Kennung `betriebId::JJJJ-MM`, analog `stempelAuswahl` und
@@ -192,7 +200,7 @@ eingeschaltet wird erst nach Lastabnahme und gesonderter Freigabe (Betreiber 06.
    Schreibern (Verhalten), Lesemenge (Verhalten), Horizont bei Abwesenheiten (Verhalten). Teil 2–4 werden in C1/C5
    bewusst umgestellt.
 4. **Mutanten** (`werkzeug/wp48-mutanten.mjs` erweitern): Nachbarmonat fehlt, Strukturhorizont fehlt, **Horizont nur
-   bei `strukturAenderung`** (Abwesenheitsänderung ohne Horizont), leer gewordene Scherbe nicht übergeben, Grenzmonat fehlt,
+   bei `strukturAenderung`** (Abwesenheitsänderung ohne Horizont), leer gewordene Scherbe nicht übergeben, Startsaldo ohne Rückfall (Annahme ohne frühere Konto-Monate), Grenzmonat fehlt,
    Auswahl nur auf einer Seite (I4), Scherbe des anderen Betriebs in der Auswahl (I2), F36 bzw. Löschbuch auf dem C-Weg
    ausgelassen (I6), Rückfallbedingung ausgelassen. Jede Mutante muss mindestens einen Test rot machen.
 5. **Grenzfälle mit fester Uhr:** Abwesenheit aufheben, wodurch in einem Monat ohne geänderte Zelle (heute + 60 Tage) eine
@@ -293,7 +301,8 @@ selbst aufrufen, wird nicht verfolgt; dafür steht die Klasse der aufrufenden Fu
   `jugendschutzProtokollZeilen`, `kiSteuerungProtokollZeilen`, `kontobeginnProtokollZeilen`,
   `krankBenachrichtigungZeilen`, `krankProtokollZeilen`, `modellKuerzungFehlerBestand`, `modelleMitDienstartBetrieb`,
   `modulProtokollZeilen`, `neueBetriebsKennungen`, `personalnummerFristNeu`, `personalnummerKonflikt`,
-  `personalnummerVerlaufVoll`, `rechnungenPruefen`, `schichtzuordnungProtokollZeilen`, `startsaldoProtokollZeilen`,
+  `personalnummerVerlaufVoll`, `rechnungenPruefen`, `schichtzuordnungProtokollZeilen`, `startsaldoEintragProtokollZeilen` (nur Protokollzeilen aus
+  `personen[].startsaldo`, schreibt nichts in den Bestand), `startsaldoProtokollZeilen`,
   `uebertragProtokollZeilen`, `vertretungArtProtokollZeilen`.
 - **M, Monatsdaten der Änderung** (Auswahl, I4): `abschlussWiderspruch`, `abweichungenTeilrollen`,
   `aenderungAusserhalbFenster`, `anonymeKennungen`, `beruehrteVersionenSchritte`, `direkteAenderungGesperrt`,
