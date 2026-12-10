@@ -7,6 +7,8 @@
 import { describe, it, expect, beforeAll } from "vitest";
 import { pauseZuLang } from "../server/lib/zeitregeln.mjs";
 import { erfassungPauseFehler } from "../server/lib/gestalt.mjs";
+import { antragStellen } from "../server/lib/korrekturworkflow.mjs";
+import { selbstauskunftPruefen } from "../server/lib/zeiterfassung.mjs";
 
 const TAG = "2026-11-03";
 const GET = { id: "G", name: "Geteilt", start: "07:00", ende: "11:00", pause: 30, zweiterAbschnitt: { start: "16:00", ende: "20:00" } };
@@ -81,6 +83,17 @@ describe("GD-B2 Liste der Leitung", () => {
     expect(K.zweiterAusFormular({ z2start: "", z2ende: "" }, true)).toBeNull();
     expect(K.zweiterAusFormular({ z2start: "16:00", z2ende: "20:00" }, true)).toEqual({ start: "16:00", ende: "20:00" });
   });
+  it("geöffnete Maske beim fehlenden zweiten Paar: Hinweis, dass zwei leere Felder den Prüffall aufheben; bei anderen Fällen kein Hinweis", () => {
+    const sitzM = (m) => ({ mandant: m, rolle: "leitung", session: { rolle: "leitung" }, person: { id: "l1" } });
+    const akt = new Proxy({}, { get: () => () => {} });
+    const offen = (m) => text(render(h(KO.KorrekturOffene, { sitz: sitzM(m), ym: "2026-11", akt, offenStart: `offen|a1|${TAG}` })));
+    const t = offen(betrieb({ einstempeln: { [`a1|${TAG}`]: erstes }, erfassung: { [`a1|${TAG}`]: { ...erstes, bestaetigt: true, grund: "" } } }));
+    expect(t).toContain(KO.ZWEITES_FEHLT_HINWEIS);
+    expect(t).toContain("beide Felder leer lassen");
+    expect(t).toContain("Korrektur speichern");                                  // das Formular selbst ist offen
+    const andere = offen(betrieb({ einstempeln: { [`a1|${TAG}`]: { start: "07:00" } } }));
+    expect(andere).not.toContain("beide Felder leer lassen");
+  });
   it("nicht gelistet: ungeteilter Dienst, vollständige Paare, korrigierte Ist-Zeit, Modul aus", () => {
     const frueh = { start: "06:00", ende: "14:00" };
     expect(liste(betrieb({ einstempeln: { [`a2|${TAG}`]: frueh }, erfassung: { [`a2|${TAG}`]: { ...frueh, bestaetigt: true } } }))).toBe("");
@@ -107,3 +120,23 @@ describe("GD-B1 Pausengrenze mit beiden Abschnitten (pauseZuLang, Bestandsprüfu
     expect(erfassungPauseFehler(mit(erf))).toMatchObject({ code: "PAUSE_UNGUELTIG" });
   });
 });
+
+describe("GD-B1 Pausengrenze in Korrekturantrag und Selbstauskunft „wie geplant“ (20 + 30 min Anwesenheit)", () => {
+  const KURZ = { id: "K", name: "Kurz geteilt", start: "06:00", ende: "06:20", pause: 0, zweiterAbschnitt: { start: "10:00", ende: "10:30" } };
+  const HEUTE = "2026-11-05", JETZT = new Date("2026-11-05T12:00:00Z");
+  it("Korrekturantrag zu einem Tag mit zweitem Abschnitt: Pause 49 min angenommen, 50 min 422 (nicht gegen das erste Paar allein)", () => {
+    const m = betrieb({ dienstarten: [KURZ, FRUEH], abweichungen: { [`a1|${TAG}`]: "K" },
+      einstempeln: { [`a1|${TAG}`]: { start: "06:00", ende: "06:20", abschnitt2: { start: "10:00", ende: "10:30" } } },
+      erfassung: { [`a1|${TAG}`]: { start: "06:00", ende: "06:20", bestaetigt: true, pause: 10, zweiterAbschnitt: { start: "10:00", ende: "10:30" } } } });
+    const antrag = (pause) => antragStellen(m, { personId: "a1" }, { datum: TAG, start: "06:00", ende: "06:20", pause, grund: "Pause war länger als eingetragen" }, JETZT, "ka-1", HEUTE);
+    expect(antrag(49), JSON.stringify(antrag(49))).toHaveProperty("antrag");
+    expect(antrag(50)).toMatchObject({ status: 422 });
+  });
+  it("Selbstauskunft „wie geplant“ an einem geteilten Plandienst: Pause 49 min gültig, 50 min abgewiesen", () => {
+    const m = betrieb({ dienstarten: [KURZ, FRUEH], abweichungen: { [`a1|${TAG}`]: "K" } });
+    const aus = (pause) => selbstauskunftPruefen(m, p1(m), TAG, { start: null, ende: null, bestaetigt: true, grund: "", pause }, HEUTE);
+    expect(aus(49), JSON.stringify(aus(49))).toHaveProperty("eintrag");
+    expect(aus(50)).toMatchObject({ grund: expect.stringMatching(/Pause/) });
+  });
+});
+const p1 = (m) => m.personen.find((x) => x.id === "a1");

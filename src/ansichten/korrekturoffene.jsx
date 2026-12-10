@@ -11,6 +11,10 @@ import { MARKIERUNG_TEXT } from "../stempelvorgang.js";
 import { zweitesPaarFehltPruefer } from "../../server/lib/modul-stempelabschnitt.mjs";
 import { ZeitFormular } from "./korrekturen.jsx";
 
+/** Hinweis im Formular beim fehlenden zweiten Paar (GD-B2): was die Leitung tun kann. */
+export const ZWEITES_FEHLT_HINWEIS = "Das zweite Stempelpaar fehlt. Beginn und Ende des zweiten Abschnitts eintragen — oder beide Felder leer lassen, wenn bewusst nur ein Paar gewollt war: "
+  + "das hebt den Prüffall auf (Beginn und Ende des ersten Paars bleiben, der Grund wird festgehalten).";
+
 /**
  * Vorbelegung des zweiten Abschnitts im Korrekturformular: der der Ist-Zeit, sonst der des Stempels; fehlt das zweite Paar eines
  * geteilten Dienstes ganz (GD-B2), die leeren Felder — nachtragen, oder beide leer lassen („nur ein Paar gewollt“, hebt den
@@ -27,9 +31,9 @@ export function zweiterVorgabe(e, ist, fehlt2) {
  * — Beginn oder Ende fehlt, veralteter Beginn, Konflikt — und Altbestand: ungeplante Dienste, die
  * früher ohne Prüfung als bestätigt galten (sie zählen nicht, bis die Leitung sie prüft).
  */
-export function KorrekturOffene({ sitz, ym, akt }) {
+export function KorrekturOffene({ sitz, ym, akt, offenStart = null }) {
   const m = sitz.mandant;
-  const [offen, setOffen] = useState(null);
+  const [offen, setOffen] = useState(offenStart);    // offenStart: nur für die Prüfung der geöffneten Maske
   const darfKorrigieren = darf(sitz, "staff.edit");
   const name = (pid) => { const x = m.personen.find((q) => String(q.id) === String(pid)); return x ? `${x.vorname} ${x.nachname}` : pid; };
   const fehlend = [], altbestand = [];
@@ -69,6 +73,7 @@ export function KorrekturOffene({ sitz, ym, akt }) {
           {darfKorrigieren && akt && offen !== kennung &&
             <Btn size="sm" onClick={() => setOffen(kennung)}>{art === "altbestand" ? "Prüfen und bestätigen" : "Korrigieren"}</Btn>}
         </div>
+        {offen === kennung && fehlt2 && <div style={{ fontSize: 12.5, color: C.dim, margin: "6px 0", lineHeight: 1.45 }}>{ZWEITES_FEHLT_HINWEIS}</div>}
         {offen === kennung && (
           <ZeitFormular start={(ist && ist.start) || e.start || ""} ende={(ist && ist.ende) || e.ende || ""} pause={ist && ist.pause !== undefined ? ist.pause : ""}
             zweiter={zweiterVorgabe(e, ist, fehlt2)}
