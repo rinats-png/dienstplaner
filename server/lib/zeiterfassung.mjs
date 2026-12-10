@@ -184,7 +184,7 @@ export function selbstauskunftPruefen(m, person, datum, wert, heute = heuteBerli
   const { start = null, ende = null } = wert;
   if (start === null && ende === null) {                       // „wie geplant"
     /* Gemessen an der wirklichen Dauer des Tages (Zeitumstellung, WP-14b M2) — dieselbe Regel wie die Korrektur. */
-    if (pause !== undefined && da && UHRZEIT.test(String(da.start)) && UHRZEIT.test(String(da.ende)) && pauseZuLang(da.start, da.ende, pause, datum))
+    if (pause !== undefined && da && UHRZEIT.test(String(da.start)) && UHRZEIT.test(String(da.ende)) && pauseZuLang(da.start, da.ende, pause, datum, da.zweiterAbschnitt))
       return { grund: "Die Pause muss kürzer sein als der Dienst." };
     return { eintrag: { start: null, ende: null, bestaetigt: true, grund, ...mitPause } };
   }

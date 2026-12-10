@@ -3335,7 +3335,9 @@ async function behandeln(req, context, ctx) {
             if (art === "ende" && rumpf.pause !== undefined && rumpf.pause !== null && rumpf.pause !== "") {
               const pz = pauseAngabe(rumpf.pause);
               const anwesend2 = gesamt2 !== null ? gesamt2 : min2;
-              if (pz === null || (pz !== undefined && anwesend2 !== null && anwesend2 > 0 && pz >= anwesend2)) mk2setzen("PAUSE_UNGUELTIG");
+              /* Zusätzlich dieselbe Grenze wie alle Folgewege (Ist-Rechnung, Abschluss, Korrektur): pauseZuLang mit beiden Paaren. */
+              if (pz === null || (pz !== undefined && ((anwesend2 !== null && anwesend2 > 0 && pz >= anwesend2)
+                || (art === "ende" && pauseZuLang(alt.start, alt.ende, pz, String(datum), { start: a2alt.start, ende: zeit }))))) mk2setzen("PAUSE_UNGUELTIG");
               else pauseMin2 = pz;
             }
             const ph2 = art === "start" ? "Start" : "Ende";

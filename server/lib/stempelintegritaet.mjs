@@ -702,7 +702,7 @@ export function korrekturAnhaengen(m, k, wer, jetzt, id, opt = {}) {
   const gueltigePause = pauseFuerKorrektur(m, personId, datum, pauseGegeben ? pause : undefined);
   /* Auflage C1: auch die übernommene Pause (zuletzt erfasste oder der Dienstart) muss kleiner sein als die neue
      Anwesenheit — gemessen an der wirklichen Dauer des Tages (Zeitumstellung, WP-14b M2). */
-  if (pauseZuLang(start, ende, gueltigePause, datum))
+  if (pauseZuLang(start, ende, gueltigePause, datum, zweiterAbschnitt))
     return { status: 422, grund: `Die Pause (${gueltigePause} min) muss kürzer sein als die Anwesenheit von ${start} bis ${ende} Uhr.` };
   const hinweise = regelHinweise(m, personId, datum, { start, ende, pause: gueltigePause, ...(zweiterAbschnitt ? { zweiterAbschnitt } : {}) });
   if (hinweise.length) ereignis.hinweise = hinweise;

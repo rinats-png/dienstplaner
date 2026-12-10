@@ -28,6 +28,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { istZeitFuer, zurPruefung } from "../server/lib/istdaten.mjs";
+import { pauseAnwesenheitFaelle } from "../src/lib/fachlogik.js";
 import { offenePunkte, abschlussSperre } from "../server/lib/monatsabschluss.mjs";
 import { nachtAnteil, nachtMinuten } from "../server/lib/schutzpruefung.mjs";
 
@@ -181,17 +182,38 @@ describe("GD-3b (GD-B2) fehlendes zweites Paar ist am Monatsabschluss ein Prüff
     /* Das Gestempelte bleibt unverändert: keine Kürzung, keine Planzeit (Entscheidung 04.12.2026 Nr. 3, gleiches Prinzip). */
     expect(istZeitFuer(await stand(FEHLT), p("a3"), TAG, GET)).toMatchObject({ std: 4, erfasst: true });
   });
-  it("die Leitung trägt das zweite Paar über die Korrektur nach: dieser Punkt entfällt; ein Tag, an dem nur ein Paar gewollt war, schließt nur ausdrücklich („trotzdem abschließen“, im Verlauf vermerkt)", async () => {
+  it("die Leitung klärt über die Korrektur: zweites Paar nachtragen ODER bewusst „nur ein Paar gewollt“ (zweiterAbschnitt null, gleiche Zeiten) — beides hebt den Prüffall auf; ohne die Angabe bleibt „nichts zu korrigieren“", async () => {
     zeitAuf("2026-11-04T08:00:00Z");
     const k1 = await korrektur(FEHLT, { personId: "a3", datum: TAG, start: "07:00", ende: "11:00", grund: "Zweites Paar vergessen, mit der Person geklärt",
       zweiterAbschnitt: { start: "16:00", ende: "20:00" } });
     expect(k1.status, k1.roh).toBe(200);
+    const ohne = await korrektur(FEHLT, { personId: "a4", datum: TAG, start: "07:00", ende: "11:00", grund: "Person war nach dem ersten Abschnitt krank, mit ihr geklärt" });
+    expect(ohne.status, ohne.roh).toBe(409);                                                  // ohne die Angabe: nichts zu korrigieren
+    zeitAuf("2026-12-10T10:00:00Z");
+    expect(await abschliessen(FEHLT)).toMatchObject({ status: 409, code: "ABSCHLUSS_PRUEFFAELLE", offen: { offeneStempel: 1 } });      // nur noch a4
+    zeitAuf("2026-11-04T08:00:00Z");
+    const k2 = await korrektur(FEHLT, { personId: "a4", datum: TAG, start: "07:00", ende: "11:00", zweiterAbschnitt: null,
+      grund: "Person war nach dem ersten Abschnitt krank, mit ihr geklärt: nur ein Paar" });
+    expect(k2.status, k2.roh).toBe(200);
+    const m = await stand(FEHLT);
+    expect(m.einstempeln[`a4|${TAG}`]).not.toHaveProperty("abschnitt2");                       // das Original bleibt ohne zweites Paar
+    expect(m.erfassung[`a4|${TAG}`]).toMatchObject({ bestaetigt: true, korrigiert: true });
+    expect(m.erfassung[`a4|${TAG}`]).not.toHaveProperty("zweiterAbschnitt");
+    expect(istZeitFuer(m, p("a4"), TAG, GET).std).toBe(4);
     zeitAuf("2026-12-10T10:00:00Z");
     const r = await abschliessen(FEHLT);
-    expect(r).toMatchObject({ status: 409, code: "ABSCHLUSS_PRUEFFAELLE", offen: { offeneStempel: 1 } });      // nur noch a4
-    const t = await abschliessen(FEHLT, { trotzPrueffaellen: true });
+    expect(r.status, r.roh).toBe(200);                                                        // ohne „trotzdem“
+    expect(r.ereignis).not.toHaveProperty("offen");
+  });
+  it("„trotzdem abschließen“ geht ausdrücklich und wird im Verlauf vermerkt", async () => {
+    await raum("wp19gdb2d", betrieb("m1", { abweichungen: { [`a3|${TAG}`]: "G" } }));
+    zeitAuf(`${TAG}T05:00:00Z`);
+    await zweiPaare("wp19gdb2d", "a3", 1720, undefined, TAG, 2);
+    zeitAuf("2026-12-10T10:00:00Z");
+    expect((await abschliessen("wp19gdb2d")).status).toBe(409);
+    const t = await abschliessen("wp19gdb2d", { trotzPrueffaellen: true });
     expect(t.status, t.roh).toBe(200);
-    expect((await stand(FEHLT)).monatsabschluss[MONAT].verlauf[0].offen).toMatchObject({ offeneStempel: 1 });
+    expect((await stand("wp19gdb2d")).monatsabschluss[MONAT].verlauf[0].offen).toMatchObject({ offeneStempel: 1 });
   });
   it("ohne wirkendes Modul ist es kein Prüffall (Verhalten wie bisher)", async () => {
     await raum("wp19gdb2c", betrieb("m1", { abweichungen: { [`a3|${TAG}`]: "G" }, einstellungen: { ruhezeit: 11, maxFolge: 6 } }));
@@ -411,6 +433,7 @@ describe("GD-12 Bestandsstempel bleiben unverändert", () => {
 
 describe("GD-13 Pause beim zweiten Ausstempeln (GD-B1: letzte Angabe ersetzt)", () => {
   const LANG = { id: "L", name: "Lang geteilt", start: "06:00", ende: "09:00", zweiterAbschnitt: { start: "10:00", ende: "18:00" } };
+  const KURZ = { id: "K", name: "Kurz geteilt", start: "06:00", ende: "06:20", zweiterAbschnitt: { start: "10:00", ende: "10:30" } };
   const LANGE_PERSONEN = ["a1", "a2", "a3", "a4", "a5", "a6"];
   const lang = (name) => raum(name, betrieb("m1", { dienstarten: [LANG, FRUEH], abweichungen: Object.fromEntries(LANGE_PERSONEN.map((x) => [`${x}|${TAG}`, "L"])) }));
   /** Beide Paare (UTC; MEZ = +1 h): 06–09 und 10–18 Uhr; je Ende eine eigene Pause-Angabe (oder keine). */
@@ -468,7 +491,6 @@ describe("GD-13 Pause beim zweiten Ausstempeln (GD-B1: letzte Angabe ersetzt)", 
     expect(m.erfassung[`a5|${TAG}`]).not.toHaveProperty("pause");
   });
   it("Längenprüfung gegen die Anwesenheit beider Paare (20 + 30 min): 49 gültig (länger als das zweite Paar allein), 50 = Anwesenheit ungültig", async () => {
-    const KURZ = { id: "K", name: "Kurz geteilt", start: "06:00", ende: "06:20", zweiterAbschnitt: { start: "10:00", ende: "10:30" } };
     await raum("wp19gdpause6", betrieb("m1", { dienstarten: [KURZ, FRUEH], abweichungen: Object.fromEntries(["a1", "a2"].map((x) => [`${x}|${TAG}`, "K"])) }));
     for (const [pid, n0, pause] of [["a1", 1600, 49], ["a2", 1610, 50]]) {
       for (const [uhr, art, id] of [["05:00:00Z", "start", n0], ["05:20:00Z", "ende", n0 + 1], ["09:00:00Z", "start", n0 + 2], ["09:30:00Z", "ende", n0 + 3]]) {
@@ -484,6 +506,37 @@ describe("GD-13 Pause beim zweiten Ausstempeln (GD-B1: letzte Angabe ersetzt)", 
     expect(m.einstempeln[`a2|${TAG}`].abschnitt2.markierungen).toContain("PAUSE_UNGUELTIG");
     expect(m.einstempeln[`a2|${TAG}`].abschnitt2).not.toHaveProperty("pause");
     expect(m.erfassung[`a2|${TAG}`]).not.toHaveProperty("pause");
+    /* Folgewege rechnen mit beiden Paaren (A1): die angenommene Tagespause 49 min ist kein Prüffall der Ist-Rechnung, und die Korrektur
+       des zweiten Abschnitts ohne neue Pausenangabe behält sie (vorher 422: Pause länger als das erste Paar allein). */
+    const ist = istZeitFuer(m, p("a1"), TAG, KURZ);
+    expect(ist).toMatchObject({ erfasst: true });
+    expect(ist).not.toHaveProperty("zurPruefung");
+    expect(pauseAnwesenheitFaelle(m, MONAT)).toBeNull();
+    zeitAuf("2026-11-04T08:00:00Z");
+    const k = await korrektur("wp19gdpause6", { personId: "a1", datum: TAG, start: "06:00", ende: "06:20", grund: "Zweiter Abschnitt endete 10:40, mit der Person geklärt",
+      zweiterAbschnitt: { start: "10:00", ende: "10:40" } });
+    expect(k.status, k.roh).toBe(200);
+    expect((await stand("wp19gdpause6")).erfassung[`a1|${TAG}`]).toMatchObject({ pause: 49, korrigiert: true, zweiterAbschnitt: { start: "10:00", ende: "10:40" } });
+    /* … und eine Korrektur, die den zweiten Abschnitt so kürzt, dass die Pause die Anwesenheit erreicht, bleibt abgewiesen. */
+    const zuKurz = await korrektur("wp19gdpause6", { personId: "a1", datum: TAG, start: "06:00", ende: "06:20", grund: "Zweiter Abschnitt nur 20 Minuten, mit der Person geklärt",
+      zweiterAbschnitt: { start: "10:00", ende: "10:20" } });
+    expect(zuKurz.status, zuKurz.roh).toBe(422);
+  });
+  it("zu kurze Pause am zweiten „Gehen“ (Lücke unter 15 min zählt nicht als Pause): gespeichert, PAUSE_ZU_KURZ am zweiten Paar; ausreichende Pause ohne Kennzeichen", async () => {
+    const EIL = { id: "E", name: "Eng geteilt", start: "06:00", ende: "09:00", zweiterAbschnitt: { start: "09:10", ende: "18:00" } };
+    await raum("wp19gdpause7", betrieb("m1", { dienstarten: [EIL, FRUEH], abweichungen: Object.fromEntries(["a1", "a2"].map((x) => [`${x}|${TAG}`, "E"])) }));
+    for (const [pid, n0, pause] of [["a1", 1800, 5], ["a2", 1810, 60]]) {
+      for (const [uhr, art, id] of [["05:00:00Z", "start", n0], ["08:00:00Z", "ende", n0 + 1], ["08:10:00Z", "start", n0 + 2], ["17:00:00Z", "ende", n0 + 3]]) {
+        zeitAuf(`${TAG}T${uhr}`);
+        const e = await stempeln("wp19gdpause7", pid, { art, clientEventId: ID(id), ...(art === "ende" && id === n0 + 3 ? { pause } : {}) });
+        expect(e.status, e.roh).toBe(200);
+      }
+    }
+    const m = await stand("wp19gdpause7");
+    expect(m.einstempeln[`a1|${TAG}`].abschnitt2).toMatchObject({ pause: 5, markierungen: expect.arrayContaining(["PAUSE_ZU_KURZ"]) });
+    expect(m.erfassung[`a1|${TAG}`]).toMatchObject({ pause: 5, bestaetigt: true });          // Hinweis, keine Sperre (wie beim ersten Paar)
+    expect(m.einstempeln[`a2|${TAG}`].abschnitt2).toMatchObject({ pause: 60 });
+    expect(m.einstempeln[`a2|${TAG}`].abschnitt2.markierungen || []).not.toContain("PAUSE_ZU_KURZ");
   });
   it("Wiederholung derselben Kennung: ein Ereignis, die Pause bleibt 30 (nicht verdoppelt), Antwort „wiederholt“", async () => {
     await lang("wp19gdpause5");

@@ -39,11 +39,19 @@ function inderNacht(start, ende) {
  * @param {string} ende  "HH:MM"
  * @param {number} pause Minuten
  * @param {string} [datum] "JJJJ-MM-TT" — der Tag des Beginns
+ * @param {{start: string, ende: string}|null} [zweiter] geteilter Dienst (GD-B1): zweiter Abschnitt — die Pause ist die des
+ *   ganzen Tages, die Anwesenheit sind dann beide Abschnitte zusammen (ohne die Lücke). Ein Abschnitt, der nicht hinter den
+ *   ersten passt, bleibt außer Betracht (wie bei regelHinweise).
  * @returns {boolean} true, wenn die Pause die Anwesenheit erreicht oder übersteigt
  */
-export function pauseZuLang(start, ende, pause, datum) {
-  const h = TAG.test(String(datum || "")) ? bruttoAm(datum, { start, ende }) : brutto({ start, ende });
-  return Number(pause) >= Math.round(h * 60);
+export function pauseZuLang(start, ende, pause, datum, zweiter) {
+  let min = Math.round((TAG.test(String(datum || "")) ? bruttoAm(datum, { start, ende }) : brutto({ start, ende })) * 60);
+  if (objekt(zweiter) && UHR.test(String(zweiter.start)) && UHR.test(String(zweiter.ende))
+      && zweiterAbschnittLage({ start, ende, zweiterAbschnitt: { start: zweiter.start, ende: zweiter.ende } })) {
+    const z = { start: zweiter.start, ende: zweiter.ende };
+    min += Math.round((TAG.test(String(datum || "")) ? bruttoAm(datum, z) : brutto(z)) * 60);
+  }
+  return Number(pause) >= min;
 }
 
 /** Ab dieser Abweichung (Minuten) zwischen Uhrzeit-Dauer und gemessener Dauer ist ein Stempel zur Prüfung (M2). */

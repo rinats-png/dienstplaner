@@ -12,6 +12,17 @@ import { zweitesPaarFehltPruefer } from "../../server/lib/modul-stempelabschnitt
 import { ZeitFormular } from "./korrekturen.jsx";
 
 /**
+ * Vorbelegung des zweiten Abschnitts im Korrekturformular: der der Ist-Zeit, sonst der des Stempels; fehlt das zweite Paar eines
+ * geteilten Dienstes ganz (GD-B2), die leeren Felder — nachtragen, oder beide leer lassen („nur ein Paar gewollt“, hebt den
+ * Prüffall auf: `zweiterAbschnitt: null`). Sonst undefined (keine Felder).
+ */
+export function zweiterVorgabe(e, ist, fehlt2) {
+  if (ist && ist.zweiterAbschnitt) return ist.zweiterAbschnitt;
+  if (e && e.abschnitt2) return { start: e.abschnitt2.start || "", ende: e.abschnitt2.ende || "" };
+  return fehlt2 ? { start: "", ende: "" } : undefined;
+}
+
+/**
  * Für die Leitung (WP-14, B3 und C5): Stempel, die sich nur mit einer Korrektur auflösen lassen
  * — Beginn oder Ende fehlt, veralteter Beginn, Konflikt — und Altbestand: ungeplante Dienste, die
  * früher ohne Prüfung als bestätigt galten (sie zählen nicht, bis die Leitung sie prüft).
@@ -31,9 +42,10 @@ export function KorrekturOffene({ sitz, ym, akt }) {
     const marken = e.markierungen || [];
     /* W56 D-2: auch ein zweites Stempelpaar am geteilten Dienst, offen oder zur Prüfung (GETEILT_PRUEFEN). */
     const a2 = e.abschnitt2 && typeof e.abschnitt2 === "object" ? e.abschnitt2 : null;
-    const geteiltFall = (!!a2 && !!a2.start && !a2.ende) || (zweitesFehlt !== null && zweitesFehlt(k, e) === true) || (!!ist && ist.bestaetigt !== true && String(ist.grund || "").startsWith("GETEILT_PRUEFEN"));
+    const fehlt2 = zweitesFehlt !== null && !e.abschnitt2 && zweitesFehlt(k, e) === true;
+    const geteiltFall = (!!a2 && !!a2.start && !a2.ende) || fehlt2 || (!!ist && ist.bestaetigt !== true && String(ist.grund || "").startsWith("GETEILT_PRUEFEN"));
     const offenerFall = !e.start || !e.ende || geteiltFall || marken.includes("KONFLIKT") || marken.includes("START_VERALTET") || marken.includes("START_FEHLT");
-    if (offenerFall && !(ist && ist.bestaetigt === true && ist.korrigiert === true)) fehlend.push({ pid, datum, e, ist });
+    if (offenerFall && !(ist && ist.bestaetigt === true && ist.korrigiert === true)) fehlend.push({ pid, datum, e, ist, fehlt2 });
     const person = m.personen.find((q) => String(q.id) === String(pid));
     /* WP-14b (M3): auch eine früher korrigierte Ist-Zeit ohne Marke — sie zählte nie (DAUER_NULL-Tag ohne Plan). */
     if (marken.includes("UNGEPLANTER_DIENST") && ist && ist.bestaetigt === true && !istUngeplant(ist)
@@ -42,7 +54,7 @@ export function KorrekturOffene({ sitz, ym, akt }) {
   fehlend.sort((a, b) => b.datum.localeCompare(a.datum));
   altbestand.sort((a, b) => b.datum.localeCompare(a.datum));
   if (!fehlend.length && !altbestand.length) return null;
-  const zeile = ({ pid, datum, e, ist }, art) => {
+  const zeile = ({ pid, datum, e, ist, fehlt2 }, art) => {
     const kennung = `${art}|${pid}|${datum}`;
     return (
       <div key={kennung} style={{ padding: "6px 0", borderTop: `1px solid ${C.lineSoft}` }}>
@@ -50,7 +62,7 @@ export function KorrekturOffene({ sitz, ym, akt }) {
           <span style={{ minWidth: 200, ...NUM }}>{name(pid)} · {fKurz(datum)}</span>
           <span style={{ ...NUM }}>Stempel {e.start || "–"}–{e.ende || "–"}{e.abschnitt2 ? ` · ${e.abschnitt2.start || "–"}–${e.abschnitt2.ende || "–"}` : ""}</span>
           {ist && ist.bestaetigt !== true && String(ist.grund || "").startsWith("GETEILT_PRUEFEN") && <Pill size="sm" tone="warn">{MARKIERUNG_TEXT.GETEILT_PRUEFEN}</Pill>}
-          {!e.abschnitt2 && zweitesFehlt !== null && zweitesFehlt(`${pid}|${datum}`, e) === true && !(ist && ist.korrigiert === true) && <Pill size="sm" tone="warn">zweites Stempelpaar fehlt</Pill>}
+          {fehlt2 && <Pill size="sm" tone="warn">zweites Stempelpaar fehlt</Pill>}
           {ist && ist.bestaetigt && <span style={{ color: C.dim, ...NUM }}>gilt {ist.start}–{ist.ende}</span>}
           {(e.markierungen || []).map((x) => <Pill key={x} size="sm" tone="warn">{MARKIERUNG_TEXT[x] || x}</Pill>)}
           {art === "altbestand" && <Pill size="sm" tone="warn">früher ohne Prüfung bestätigt — zählt nicht</Pill>}
@@ -59,7 +71,7 @@ export function KorrekturOffene({ sitz, ym, akt }) {
         </div>
         {offen === kennung && (
           <ZeitFormular start={(ist && ist.start) || e.start || ""} ende={(ist && ist.ende) || e.ende || ""} pause={ist && ist.pause !== undefined ? ist.pause : ""}
-            zweiter={ist && ist.zweiterAbschnitt ? ist.zweiterAbschnitt : e.abschnitt2 ? { start: e.abschnitt2.start || "", ende: e.abschnitt2.ende || "" } : undefined}
+            zweiter={zweiterVorgabe(e, ist, fehlt2)}
             knopf={art === "altbestand" ? "Als geprüft bestätigen" : "Korrektur speichern"} onAbbrechen={() => setOffen(null)}
             onSenden={async (v) => { if (await akt.stempelKorrigieren(pid, datum, v.start, v.ende, v.grund, v.pause, v.zweiterAbschnitt)) setOffen(null); }} />)}
       </div>);

@@ -89,7 +89,9 @@ export function antragStellen(m, von, rumpf, jetzt, id, heute, opt = {}) {
      gegen die wirkliche Anwesenheit des Tages (Zeitumstellung, M2) — sonst nähme der Antrag an, was die
      Genehmigung später abweist, und er bliebe hängen. */
   const wirksamePause = pauseFuerKorrektur(m, von.personId, datum, pauseGegeben ? pause : undefined);
-  if (pauseZuLang(start, ende, wirksamePause, datum))
+  /* GD-B1: ein schon erfasster zweiter Abschnitt (geteilter Dienst) gehört zur Anwesenheit des Tages — wie bei der Genehmigung. */
+  const z2Antrag = (m.erfassung || {})[`${von.personId}|${datum}`];
+  if (pauseZuLang(start, ende, wirksamePause, datum, z2Antrag && z2Antrag.zweiterAbschnitt))
     return { status: 422, grund: pauseGegeben ? "Die Pause muss kürzer sein als die Anwesenheit von Beginn bis Ende."
       : `Ohne Angabe gilt die bisherige Pause (${wirksamePause} min) — sie muss kürzer sein als die Anwesenheit von Beginn bis Ende. Bitte die Pause angeben.` };
   if (grund.length < KORREKTUR_GRUND_MIN || grund.length > KORREKTUR_GRUND_MAX)

@@ -262,7 +262,7 @@ export function istZeitFuer(m, p, d, da) {
      still: Sie ist ein Prüffall (`zurPruefung`), Konto und Auswertung weisen darauf hin. Dieselbe Grenze (>=) wie
      beim Stempeln und bei der Korrektur (pauseZuLang, mit der wirklichen Anwesenheit am Tag) — M-14c-1: vorher nur
      bei negativem Ist, Pause = Anwesenheit zählte still 0 h. Nur Kennzeichnung: Stunden und Daten bleiben. */
-  const pauseErreicht = dauerAm(d, roh) <= 0 || pauseZuLang(roh.start, roh.ende, roh.pause, d);
+  const pauseErreicht = dauerAm(d, roh) <= 0 || pauseZuLang(roh.start, roh.ende, roh.pause, d, roh.zweiterAbschnitt);
   return { std, erfasst: true, abweichung: Math.round((std - dauerAm(d, da)) * 100) / 100,
     ...(pauseErreicht ? { zurPruefung: true, pauseUeberAnwesenheit: true } : {}) };
 }

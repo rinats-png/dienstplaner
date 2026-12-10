@@ -4,7 +4,8 @@ import { Icon } from "../gestalt/icons.jsx";
 import { GEO_DATENSCHUTZ_TEXT } from "../../server/lib/geo.mjs";
 import { C } from "../farben.js";
 import { Inp, Btn, Pill } from "../ui/bausteine.jsx";
-import { stempelVorgang, geoPruefungAn, positionHolen, koordMitGrund, MARKIERUNG_TEXT, vorlaeufigText } from "../stempelvorgang.js";
+import { stempelVorgang, geoPruefungAn, positionHolen, koordMitGrund, MARKIERUNG_TEXT, vorlaeufigText, mitVorlaeufigen } from "../stempelvorgang.js";
+import { vorlaeufige } from "../stempelpuffer.js";
 import { heute } from "../lib/datum.js";
 import { useState } from "react";
 import { NUM } from "../ui/thema.js";
@@ -29,10 +30,12 @@ export const GEO_HINWEIS = GEO_DATENSCHUTZ_TEXT;
  * die bisherige: das Feld zeigt dort die schon erfasste Tagespause (Ist-Zeit, sonst Stempel des ersten Paars), erst danach die
  * der Dienstart — sonst überschriebe ein unberührter Vorgabewert still eine abweichende, schon angegebene Pause.
  */
-export function pauseVorgabe(m, p, datum, abschnitt = 1) {
+export function pauseVorgabe(m, p, datum, abschnitt = 1, ereignisse = vorlaeufige()) {
   if (abschnitt === 2 && p && datum) {
     const k = `${p.id}|${datum}`;
-    for (const q of [m && m.erfassung && m.erfassung[k], m && m.einstempeln && m.einstempeln[k]]) {
+    /* Auch das noch wartende erste „Gehen“ (Offline-Puffer) trägt seine Pause: die Anzeige verbindet Bestand und Puffer. */
+    const stempel = mitVorlaeufigen((m && m.einstempeln) || {}, p.id, ereignisse)[k];
+    for (const q of [m && m.erfassung && m.erfassung[k], stempel]) {
       if (q && q.pause !== undefined && q.pause !== null && q.pause !== "" && Number.isFinite(Number(q.pause))) return String(q.pause);
     }
   }
