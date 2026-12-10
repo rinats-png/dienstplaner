@@ -178,3 +178,47 @@ Alle Browserläufe isoliert (`werkzeug/isoliert.sh`).
 - `CENTRIC_SCHICHTMODELL_PFLEGE=true` steht jetzt in `moduleServerUmgebung` und gilt damit für alle Modul-Specs (`branchenmodule-ablauf`, `-rest` und die Abnahme-Spec), nur im Wegwerf-Testserver
   der Module (Marker, Wegwerf-Datenordner, nie im Bild); die Produktionsvorgabe bleibt AUS. Die älteren Specs wurden nach der Änderung erneut isoliert gefahren (grün).
 - B-K2 (zwei Rechnungen, `modellPruefen` und `kontiKennzahlen`) bleibt als Wartungsrisiko offen; der Vergleichstest über alle Vorlagen ist der Wächter.
+
+## 5 WP-19.3 M-OB1: serverseitige Rechnung, Endpunkt, Mindestaggregation des Objektberichts (2026-12-10)
+
+**Stand: implementiert und mit gezielten Tests geprüft; unabhängiges Review (Opus) steht aus. Nicht integriert, nicht ausgeliefert, nicht produktiv abgenommen.** Das Modul bleibt unverändert „vorlaeufig“ und
+wirkt je Betrieb nur mit Buchung, Einschalten, bestätigter Mitbestimmung und wirkendem Modul Posten (`modulAktiv`); keine Aktivierung, keine neue Umgebungsvariable, keine Registeränderung.
+
+### 5.1 Umfang
+
+| Teil | Stand | Beleg |
+|---|---|---|
+| Serverseitige Rechnung | umgesetzt: Der Bericht wird am Server auf der Sicht der Rolle (`bestandFuerAntwort`) gerechnet; die bestätigte Dienstzeit (OB-2) liegt jetzt im Serverkern `server/lib/modul-objektbericht-dienstzeit.mjs`, die Browser-Datei `src/module/dienstzeit.js` importiert ihn und behält nur die Sitzungsprüfung (verhaltensgleich, bestehende Tests grün) | `server/lib/modul-objektbericht-weg.mjs`, `modul-objektbericht-dienstzeit.mjs` |
+| Endpunkt | umgesetzt: `GET /api/objektbericht?objekt=…&von=…&bis=…[&format=csv]`, nur lesend, Handler in `server/funktionen/daten.mjs` (Abschnitt vor „Lohnarten“) | `RECHTEMATRIX.md` §2, `routen-inventar.test.js` |
+| Mindestaggregation | umgesetzt als Verdichtung je Posten über den Zeitraum (`objektberichtVerdichtung`: Soll, bewertetes Soll, Ist, Fehlbestand, ungeklärte Zeilen) und **Hinweis bei kleinen Zahlen** (Soll unter 3, `OBJEKTBERICHT_MINDESTZAHL`). Der Wert 3 ist **vorläufig, fachlich zu entscheiden**; es wird nichts unterdrückt, nur gekennzeichnet | `modul-objektbericht.mjs` |
+| CSV | `format=csv` liefert genau `objektberichtCsv` des Berichts (Datei in der Antwort, keine zusätzlichen Spalten) | E4 |
+| PDF | **nicht umgesetzt** (keine neue Abhängigkeit; Layout und Datenschutzfilter nicht entschieden, OB-3) | — |
+| Weitergabe an Dritte | **nicht umgesetzt** (OB-1/3/4, Rechtsgrundlage offen) | — |
+| Anbindung der Oberfläche | **nicht umgesetzt**: `objektbericht-ausgabe.js` rechnet weiter im Browser (V4-Pin der Vorschau); der Endpunkt ist die vorgesehene Quelle für eine spätere Umstellung | — |
+| N-OB2 (Nachträge als eigene Ereignisse) | nicht angefasst, bleibt offen | `NACHHOLREVIEW-WP19-MODULE-2026-11-13.md` |
+
+### 5.2 Rechte und Grenzen (restriktivste Lesart, keine neuen Rechte)
+
+- Wer: Leitung und Planung nach der **wirksamen Rolle der Sitzung** (wie `berichtZugriffFuer`). Alle anderen Rollen (auch Kundenrolle, Betreiber, Sicherungsschlüssel) 403, ohne Anmeldung 401. Die Rolle wird zweimal geprüft (Handler und Kern `objektberichtErzeugen`).
+- Raum und Betrieb nur aus der Sitzung (`eigenerMandant`); die Abfrage kennt nur `objekt`, `von`, `bis`, `format` (alles andere 400, auch `mandant`, `rolle`, `raum`). Ein Objekt eines anderen Betriebs ist „unbekannt“ (404).
+- Modul: `modulAktiv` auf dem **gespeicherten** Betrieb, nicht auf der Sicht; sonst 403 `OBJEKTBERICHT_MODUL_WIRKT_NICHT`.
+- Inhalt: keine Personenfelder und kein Freitext (Positivliste unverändert, O1 a, O2 b); die Antwort trägt Objektname, Postenname, Zahlen, Ereignisse (Datum, Uhrzeit, Art). Keine Erfolgsspur im Protokoll, Absagen ohne Inhalt.
+- Dienstzeit: nur bestätigte Ist-Erfassung, unbekannt heißt „ungeklärt“ (Ist und Fehlbestand `null`, nie 0), nie die Planzeit.
+- Schreibt nichts (E10), reproduzierbar (E11), Antwort `no-store`.
+
+### 5.3 Prüfungen
+
+`npm run pruefung:objektbericht-endpunkt` (`pruefungen/objektbericht-endpunkt.test.js`, 14 Tests, in `npm run pruefung` verdrahtet): E1 Leitung/Planung Zahlen und „ungeklärt“ (inkl. unbestätigter Erfassung), E2 Datensparsamkeit (JSON und CSV),
+E3 Mindestaggregation, E4 CSV, E5 Gleichheit mit der Browser-Rechnung auf der Rollensicht, E6 Rollen, E7 Mandanten- und Raumtrennung, E8 Modulbedingungen, E9 Eingaben und Methoden, E10 schreibt nichts, E11 reproduzierbar, Kern-Tests.
+Dazu unverändert grün: `objektbericht-dienstzeit`, `objektbericht-ausgabe`, `modul-objektbericht`, `routen-inventar`, `rechtematrix(-zeilen)`, `sitzungsinventar`, `modul-rechte-wp19`, `prozess-wachen`; `tsc`, `eslint` (keine neuen Befunde), `werkzeug/v4-inventar.mjs --streng`.
+
+Mutationsproben (lokal, zurückgenommen): Rolle `subplaner` zugelassen, Modulprüfung entfernt, erster statt eigener Betrieb, Abfragefelder `rolle`/`mandant`/`raum`/`betrieb` zugelassen, Prüfung „bestätigt“ entfernt: jeweils rot. Die Rollenprüfung im Handler allein zu entfernen bleibt grün
+(Tiefenverteidigung: der Kern weist dieselbe Rolle ab); die Prüfung im Kern ist durch E6 und die Kern-Tests gepinnt.
+
+### 5.4 Reviewerhinweise
+
+1. Mandantentrennung: `daten.mjs` (Handler `pfad === "objektbericht"`) bildet `roh` über `eigenerMandant(angeglichen, s)` und `sicht` über `sichtBetrieb(bestandFuerAntwort(...), roh.id)`; prüfen, dass keine Angabe der Anfrage Betrieb, Raum oder Rolle beeinflusst.
+2. Refactoring von `src/module/dienstzeit.js`: Kern verlagert nach `server/lib/modul-objektbericht-dienstzeit.mjs` (Server importiert nie aus `src/`). Verhalten gleich? `dienstzeitStand` prüft weiter Zugangsrolle und Betrieb der Sitzung; Tag-Prüfung vor dem Kern. Der Kern `dienstzeitImBetrieb` prüft **keine** Rolle — nur der Endpunkt und die Browser-Hülle dürfen ihn aufrufen.
+3. Sicht der Rolle: Planung und Leitung haben kein `sichtIstDaten`, also ist jede Ist-Zeit verfügbar; sollte künftig eine Teilrolle den Weg bekommen (R-5, Schichtverantwortung), wirkt `istVerfuegbar` auf der Sicht automatisch — dann aber auch Rollen- und Posten-/Objektzuständigkeit neu entscheiden.
+4. Offene fachliche Punkte: Mindestzahl 3 und „nur Hinweis, keine Unterdrückung“ (Modulplan 3 e: fachlich zu entscheiden); Kundenrolle bleibt 403 (wie `berichtZugriffFuer`), obwohl die Matrix sie sonst der Leitung gleichstellt; Demo-Sitzungen (Leitung/Planung) dürfen den Bericht der Demo-Daten lesen (wie die Browser-Ausgabe).
+5. Bekannte Lücken: PDF, Weitergabe an Dritte, Oberflächen-Umstellung auf den Endpunkt, N-OB2, Browser-E2E des Endpunkts (nicht gefahren; der Weg ist eine reine API).
