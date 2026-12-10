@@ -8,7 +8,7 @@
 
    BP  Bereichsplan
      BP-1  Stationsleitung verteilt fünf Personen auf drei Wohnbereiche; Unterbesetzung WB 2 → Hinweis, speicherbar; fremde Einheit → 403 mit Grund (BP-1b)
-     BP-2  Pflegekraft sieht nur die eigene Zuordnung, keine Entwürfe (BP-2c); Oberfläche der Beschäftigten (Befund BP-B1)
+     BP-2  Pflegekraft sieht nur die eigene Zuordnung, keine Entwürfe (BP-2c); Oberfläche der Beschäftigten: Karte „Mein Bereich“ (BP-B1 geschlossen, bp1-eigener-bereich.test.js)
      BP-3  Rettungsdienst-Profil: offen (Betreiberentscheidung B3), hier nicht geprüft
      BP-4  Negativ: Schwellen 100/500, Tag außerhalb des Fensters, Betriebsrat und Beschäftigte ohne Schreibweg
      BP-5  parallele Änderungen zweier Schichtverantwortungen: zweiter Schreiber 409, keine Überschreibung fremder Einträge
@@ -172,8 +172,8 @@ describe("BP-2c Pflegekraft sieht keine Entwürfe (sicht.mjs eigenOhneEntwurf)",
   });
 });
 
-describe("BP-2 Oberfläche der Beschäftigten (Befund BP-B1)", () => {
-  it("BP-2 die Schichtverantwortung erhält die Moduloberfläche „Bereiche“, Beschäftigte und Betriebsrat nicht; für Beschäftigte gibt es keinen Einhängepunkt (Meine Schichten) für den eigenen Wohnbereich", async () => {
+describe("BP-2 Ansicht Branchenmodule je Rolle (Karte der Beschäftigten: BP-B1)", () => {
+  it("BP-2 die Schichtverantwortung erhält die Moduloberfläche „Bereiche“ (Ansicht Branchenmodule), Beschäftigte und Betriebsrat nicht; den eigenen Wohnbereich der Beschäftigten zeigt die Karte „Mein Bereich“ (BP-B1, pruefungen/bp1-eigener-bereich.test.js)", async () => {
     const sitz = async (k) => { const d = await lesen(T[k]); const m = d.bestand.mandanten[0]; return { rolle: ROLLE[k][0], zugangRolle: ROLLE[k][0], mandant: m, person: m.personen.find((p) => p.id === ROLLE[k][1]) }; };
     expect(arbeitsplatzModule(await sitz("SV"))).toContain("bereichsplan");
     expect(arbeitsplatzModule(await sitz("MA"))).not.toContain("bereichsplan");

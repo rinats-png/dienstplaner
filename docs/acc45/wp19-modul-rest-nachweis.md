@@ -196,7 +196,7 @@ Dateiablage im Wegwerfordner; eine Mutationsprobe: Betreuungserkennung abgeschal
 |---|---|---|---|
 | BP-1 | Stationsleitung ordnet fünf Personen drei Wohnbereichen zu; Unterbesetzung Wohnbereich 2 → Hinweis, speicherbar | **erfüllt** | HTTP: Schichtverantwortung speichert 200; `bereichsLage` und Übersicht zeigen „fehlt“; Browser: Leitung legt drei Bereiche an, ordnet vier Personen zu, Text „1 von 2 besetzt — es fehlt eine Person“ |
 | BP-1b | Person aus fremder Einheit → 403 mit Grund | **erfüllt** | HTTP 403 „gehört … nicht zu deinem Bereich“; Bereich einer fremden Einheit 403; Planung und Leitung ordnen einheitsübergreifend zu |
-| BP-2 | Pflegekraft sieht Dienst und eigenen Wohnbereich, keine anderen Personen, keine Entwürfe | **teilweise** | Server-Sicht erfüllt (Beschäftigte erhalten nur den eigenen Eintrag, SV der anderen Einheit keinen; Entwürfe: BP-2c, `bestandFuerRolle` mit Entwurfsmonat, Mutationsprobe `eigenOhneEntwurf` entfernt → rot; Grenze siehe 5.6). **Offen:** Beschäftigte haben keine Oberfläche für den eigenen Wohnbereich („Meine Schichten“ ohne Einhängepunkt; `arbeitsplatzModule` liefert für sie nur das Wachbuch). Befund BP-B1 |
+| BP-2 | Pflegekraft sieht Dienst und eigenen Wohnbereich, keine anderen Personen, keine Entwürfe | **erfüllt** (nach BP-B1, 5.7) | Server-Sicht (Beschäftigte erhalten nur den eigenen Eintrag, SV der anderen Einheit keinen; Entwürfe: BP-2c, `bestandFuerRolle` mit Entwurfsmonat, Mutationsprobe `eigenOhneEntwurf` entfernt → rot; Grenze siehe 5.6) und Oberfläche: Karte „Mein Bereich“ in „Mein Plan“ und „Meine Schichten“ (5.7) |
 | BP-3 | Rettungsdienst-Profil `rettung` („Rettungsmittel/Wache“ statt „Wohnbereich“) | **offen (Betreiberentscheidung B3)** | Paketdarstellung und Profil sind vom Betreiber nicht entschieden (Nachtrag 17); Begriffe sind in `BEGRIFF` nach Branche hinterlegt, ein Profil `rettung` fehlt weiter. Hier nicht geprüft |
 | BP-4 | Negativ: > 500 Änderungen, Tag außerhalb Fenster, Betriebsrat keine Einzelzuordnung | **erfüllt (strenger)** | Die Protokollgrenze greift früher: höchstens 100 Änderungen je Speichern der Schichtverantwortung (101 und 501 → 403, 100 → 200); Tag außerhalb ±731 Tage 403 für SV, Planung, Leitung; Betriebsrat: leere Zuordnung und 403 beim Schreiben; Beschäftigte wirkungslos |
 | BP-5 | Parallele Änderungen zweier Schichtverantwortungen verschiedener Einheiten | **erfüllt** | HTTP: zweiter Schreiber mit altem Stand 409 `konflikt`, nach neuem Lesen 200, beide Einträge bleiben |
@@ -214,7 +214,7 @@ Dateiablage im Wegwerfordner; eine Mutationsprobe: Betreuungserkennung abgeschal
 
 | Kennung | Schwere | Befund | Vorschlag |
 |---|---|---|---|
-| BP-B1 | niedrig bis mittel (Lücke gegen (f)) | Beschäftigte sehen ihren eigenen Wohnbereich nirgends in der Oberfläche; die Server-Sicht liefert ihn | Einhängepunkt in „Meine Schichten“ als eigenes Paket (V4-Pins in den Ansichten beachten, daher nicht hier) oder Wortlaut von (f) auf „Serversicht“ ändern |
+| BP-B1 | niedrig bis mittel (Lücke gegen (f)) | **geschlossen (5.7).** Beschäftigte sahen ihren eigenen Wohnbereich nirgends in der Oberfläche; die Server-Sicht lieferte ihn | Karte „Mein Bereich“ (`src/module/eigener-bereich.js`) in „Meine Schichten“ und in der Telefonansicht „Mein Plan“ |
 | PQ-B1 | niedrig (Wortlaut) | (1) (f) verlangt Niveau-Pflege für Planung und Leitung, umgesetzt ist nur die Leitung. (2) (f) verlangt „Beschäftigte sehen eigenes Niveau“: `sicht.mjs` liefert `pflegeNiveaus` an Beschäftigte leer, es gibt keine Oberfläche und kein Personenniveau in der Sicht | Entscheidung der Rechtematrix beim Koordinator; Wortlaut anpassen oder Recht erweitern (Rechteänderung, nicht hier) |
 
 ### 5.3 Betreiber- und Fachpunkte (nicht entschieden, keine erfundenen Werte)
@@ -225,7 +225,7 @@ Dateiablage im Wegwerfordner; eine Mutationsprobe: Betreuungserkennung abgeschal
 
 ### 5.4 Offen für die Fertigstellung von WP-19.4, WP-19.5 und WP-19.13
 
-- Unabhängige Prüfung (Opus-Review) und Prüfbetrieb-Lauf; BP-B1, PQ-B1 und die Punkte aus 5.3.
+- Unabhängige Prüfung (Opus-Review) und Prüfbetrieb-Lauf; PQ-B1 und die Punkte aus 5.3 (BP-B1 ist mit 5.7 geschlossen).
 - WP-19.13 insgesamt bleibt offen: Die übrigen Module sind nicht Gegenstand dieses Abschnitts.
 
 ### 5.6 Läufe, Mutationsproben und Grenzen
@@ -239,3 +239,23 @@ Dateiablage im Wegwerfordner; eine Mutationsprobe: Betreuungserkennung abgeschal
 
 - Eigene Räume `e2e-module-abnahme-pflege-<Projekt>` (Präfix `ABNAHME_PFLEGE_PRAEFIX`); nur dort die Schichtverantwortung `sv1` (Einheit e1) und Qualifikationen für vier Personen im Frühdienst
   (`pflegeAbnahmeErgaenzen`, rein, nur im Seed-Kindprozess). Der Seed der übrigen Räume ist unverändert.
+
+### 5.7 BP-B1 geschlossen: eigener Bereich in „Meine Schichten“ (2026-12-10)
+
+Zweig `bp1/eigener-bereich` (Basis `p5/wp19-pflege-abnahme`). Minimale Oberflächenänderung ohne Rechteänderung, ohne neue Farben, Formwerte oder Bausteine (vorhandene `Card`, `CardHead`, Tokens `C.*`).
+
+- **Was:** Karte „Mein Bereich“ (`src/module/eigener-bereich.js`, createElement ohne JSX) mit dem Bereich je Tag der nächsten 28 Tage (Datum, Name des Bereichs, Dienstart). Eingehängt mit je einer Zeile in
+  `src/ansichten/meineschichten.jsx` (Rechneransicht) und `src/ansichten/mobil.jsx` (`MPlan`, Telefonansicht, die Vorgabe der Beschäftigten im Schichtdienst).
+- **Regeln:** nur wenn das Modul „bereichsplan“ laut Sicht wirkt (`modulWirktLautSicht`: Paket, Status, Schalter; ausgeschaltet, nicht gebucht oder geplant: keine Karte, die Seite ist byte-gleich zu der ohne Zuordnung);
+  nur der eigene Schlüssel `<Person>|<Tag>` (auch bei voller Sicht nie eine fremde Zuordnung); nur Tage mit veröffentlichtem Dienst (kein Entwurf, keine Abwesenheit); unbekannte Kennung wird nie roh gezeigt;
+  keine Eingabefelder und keine Knöpfe (nur lesen). Serverseitig unverändert (`sicht.mjs`: `bereichsPlan` „eigen“ ohne Entwurf, Bereiche der Einheiten).
+- **Belege:** Vitest `pruefungen/bp1-eigener-bereich.test.js` (11 Tests: nur eigener Bereich in beiden Ansichten, Sicht der Beschäftigten ohne fremde Zuordnung, Modul aus/nicht gebucht, Hinweis ohne Zuordnung, Entwurfsmonat und Abwesenheit,
+  unbekannte Kennung, nur lesen, keine Farb-/Formliterale, axe-Flächen und Räume der Browser-Spec). Mutationsproben (Test rot): Modulprüfung entfernt, Schlüssel der eigenen Person ersetzt; die Entwurfsprüfung `quelle === "entwurf"` ist doppelt
+  gesichert (`personTag` liefert für Entwurfstage keinen Dienst) und daher nicht einzeln sichtbar. Browser `e2e/bp1-eigener-bereich.spec.mjs` (4 Abläufe je Viewport 390x844 und 1024x768, 8 Läufe grün, isoliert über `werkzeug/isoliert.sh`, ein Browserworker):
+  Leitung schaltet ein, legt zwei Wohnbereiche an, ordnet zwei Personen zu; Beschäftigte sehen in „Mein Plan“ und „Meine Schichten“ nur „Wohnbereich 1“ (nicht den der anderen Person), kein Querscrollen, axe WCAG 2.2 AA ohne Ausnahme;
+  nach dem Ausschalten keine Karte, Plan unverändert. Eigene Räume „abnahme-pflege-bereich“ (`e2e/module-testumgebung.mjs`, `e2e/module-seed.mjs`: Person p1 mit Rolle „mitarbeiter“ wie echte Beschäftigte, nur in diesen Räumen).
+- **Bedienung und WCAG:** Die Karte ist ein benannter Bereich (`role="region"`, Name „Mein Bereich“) mit Liste; sie hat nichts Fokussierbares (kein Fokusproblem, kein Tastaturweg nötig); Text in den vorhandenen Tokenfarben.
+  390x844 ohne waagrechten Überlauf.
+- **Pins:** `v4-inventar --streng` ohne Befund (eine `.js`-Datei, wie `arbeitsplatz.js`, kein Eintrag in `ZUORDNUNG` nötig); V4-Radiusbasis und Zeilenpins unverändert grün; einzig `pruefungen/v4-3b-telefonschale.test.js` bekam die zwei neuen Stellen
+  in `mobil.jsx` als `NACHTRAG_BP1` (Import und Renderzeile, wörtlich zurückgenommen wie `NACHTRAG_WACHBUCH`; nichts abgeschwächt). `meineschichten.jsx` ist nicht per Hash gepinnt.
+- **Grenzen:** Betriebe mit anderer Branche (Feuerwehr, Rettung) sehen dieselbe Karte unter „Mein Bereich“ (der Name des Bereichs trägt die Branche, Wortwahl B3 bleibt offen); die Anzeige folgt dem Plan-Stand des Servers (keine eigene Rechnung).
