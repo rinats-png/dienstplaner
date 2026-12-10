@@ -49,3 +49,14 @@ Wiederholung der Restore-Probe nach dem Deploy und danach in festem Rhythmus `<B
 ## 6. Vom Betreiber auszufüllen
 
 Speicherziel-Anbieter · Passwortverwahrung (Art) · Alarmdienst · Datum der Abnahme · Ablageort des Nachweises.
+
+## 7. Lokale Trockenübung Hostverlust (2026-12-10)
+
+Die Übung ([`../hostverlust-trockenuebung.md`](../hostverlust-trockenuebung.md)) übt lokal und synthetisch das Verfahren: Satz prüfen, auf einem leeren
+Ziel wiederherstellen, Manifest-Abgleich, Server starten, Anmeldeprobe. Sie ersetzt keinen der Schritte oben (Schritt 7 „tatsächlicher Restore in
+einen leeren Container“ bleibt Pflicht). Wiederherstellung nach Hostverlust setzt aktuelle Kopien aller Sicherungssätze und Zustandsbücher außerhalb
+des Hosts voraus.
+
+Nur auf einem neuen Host beweisbar: Docker und Compose; Bezug des Bilds per Digest; echte Dateirechte der Einhängungen; Caddy, Zertifikate und
+DNS-Umschaltung; Auffinden des Pfeffers in seiner Verwahrung; Abruf der Kopie außerhalb aus dem echten Ziel; echte Zeitmessung; restic gegen ein
+echtes Ziel.

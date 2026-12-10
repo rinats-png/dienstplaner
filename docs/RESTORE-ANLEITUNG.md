@@ -1,6 +1,6 @@
 # Wiederherstellung — welcher Weg wann
 
-Stand 2026-11-03 (WP-41). Entscheidungshilfe; die Schritte selbst stehen in
+Stand 2026-11-03 (WP-41), ergänzt 2026-12-10 (AO-6, Abschnitt 3a; Übung: [acc45/hostverlust-trockenuebung.md](acc45/hostverlust-trockenuebung.md)). Entscheidungshilfe; die Schritte selbst stehen in
 [BETRIEB-SICHERUNG.md](BETRIEB-SICHERUNG.md) §4 (Ernstfall) und §4a (unlesbare Datei) sowie
 [BEREITSTELLUNG.md](../BEREITSTELLUNG.md) 5.4 (Werkzeug `ablage-sicherung`).
 
@@ -12,6 +12,9 @@ Stand 2026-11-03 (WP-41). Entscheidungshilfe; die Schritte selbst stehen in
 | **B. `ablage-pruefen`** | eine unlesbare Datei eines Raums | Betreiber auf dem VPS, Werkzeug im Bild | ein Raum antwortet mit 503 `BESTAND_UNLESBAR`, alle anderen arbeiten |
 | **C. Vollständige Wiederherstellung** | die ganze Ablage aus einer lokalen Sicherung | Betreiber, R0 vorher | Ablage großflächig beschädigt, Sicherung lokal vorhanden (`deploy-sicherungen/`, `~/sicherung/lokal`) |
 | **D. restic außer Haus** | die ganze Ablage aus dem Speicherziel | Betreiber, R0 vorher | VPS verloren, lokale Sicherungen unbrauchbar oder zu alt |
+
+Wiederherstellung nach Hostverlust setzt aktuelle Kopien der Sicherungssätze und aller Zustandsbücher außerhalb des Hosts voraus, dazu den
+Pfeffer aus getrennter Verwahrung. Die Reihenfolge der Schritte auf einem neuen Host steht in Abschnitt 3a.
 
 ## 2. Entscheidungsbaum
 
@@ -56,7 +59,8 @@ Immer gilt: **erst proben, dann zurückspielen** (`wiederherstellung-probe.sh --
 - **Hostverlust (Einzelrecht „Lohnfreigabe“, W52 Nacharbeit 2):** Ist `zustand/` verloren (neuer Host), legt der Server
   beim ersten Zugriff ein neues `lohnfreigabe-widerruf.json` mit **neuer Generation** an. Folge: **kein** gespeichertes
   Einzelrecht wirkt mehr (fail-closed), auch wenn es in den zurückgespielten Raumdaten steht. Schritte:
-  1. Nach dem Start prüfen, dass `zustand/lohnfreigabe-widerruf.json` neu entstanden ist (Rechte 600).
+  1. Die Datei `zustand/lohnfreigabe-widerruf.json` entsteht beim ersten Zugriff auf die Lohnfreigabe, nicht beim Start; nach diesem
+     Zugriff prüfen, dass sie angelegt ist (Rechte 600).
   2. Die Leitungen betroffener Betriebe informieren: Einzelrechte neu vergeben (`POST /api/lohnfreigabe-recht`; neue
      Karenz von 14 Tagen, die Zugangsprüfung gilt wie immer).
   3. Einführungen des Standards bleiben wirksam. Fehlt eine (nach dem Sicherungsstand eingeführt), zuerst in
@@ -96,6 +100,24 @@ Immer gilt: **erst proben, dann zurückspielen** (`wiederherstellung-probe.sh --
     zu **wiederholen** — der Wechsel braucht dafür das alte Gerät; wer es nicht mehr hat, geht den Verlustweg (Zugangscode)
     bzw. das Offline-Zurücksetzen des Kontofaktors durch den Betreiber. Gilt ein altes Gerät als verloren oder fremd,
     den Zugang bis dahin als gefährdet behandeln.
+
+## 3a. Neuer Host mit leerem `zustand/`: Reihenfolge (Übung 2026-12-10)
+
+Lokal und synthetisch geübt ([acc45/hostverlust-trockenuebung.md](acc45/hostverlust-trockenuebung.md)). Docker, Caddy, DNS und der Abruf
+der Kopie außerhalb des Hosts sind dort nicht Teil.
+
+1. Neuer Host, Bild, `.env` mit **demselben** `CENTRIC_PFEFFER` aus der getrennten Verwahrung, leere Verzeichnisse `data/` und `zustand/`.
+   Den Satz aus der Kopie außerhalb holen und mit `ablage-sicherung.mjs pruefen` prüfen.
+2. **Mit Kopie der Widerrufbücher** (Widerrufbuch-Sicherung, BETRIEB-SICHERUNG §7): ein Schritt mit
+   `wiederherstellen --sicherung … --ziel /data --zustand /zustand --widerrufbuch-kopie <Kopie>`.
+3. **Ohne Kopie der Widerrufbücher**, in dieser Reihenfolge:
+   1. ohne Zustand zurückspielen: `wiederherstellen --sicherung … --ziel /data`, `CENTRIC_ZUSTAND` dabei nicht in der Umgebung
+      (das Werkzeug liest die Variable als Zustandsverzeichnis);
+   2. `kontowiderrufbuch-neu` und `widerrufbuch-neu` (je `--zustand /zustand --daten /data`), danach `schluessel-erneuern`;
+   3. erst dann den Server starten.
+   Die Bücher werden nach dem Zurückspielen angelegt, nie vorher (ein vorher angelegtes Buch gehört zu einem anderen Anker).
+4. Danach die Nachführliste aus Abschnitt 3 abarbeiten, bevor der Host über Adresse und Proxy erreichbar wird.
+5. Anmeldeprobe mit einem bekannten synthetischen Zugang, `/gesund`, Stichproben je Betrieb.
 
 ## 4. Probe-Restore-Routine
 
