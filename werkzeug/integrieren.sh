@@ -174,14 +174,15 @@ STUFEN=(
  "typen::npm run -s pruefung:typen"
  "lint::npx eslint server src e2e werkzeug --quiet"
  "kennzahlen::node werkzeug/kennzahlen.mjs pruefen"
- "vitest::npx vitest run --maxWorkers=3 --exclude '.claude/**' --exclude '.werkzeuge/**'"
+ "vitest-schnell::npx vitest run --maxWorkers=6 --exclude '.claude/**' --exclude '.werkzeuge/**' pruefungen/prozess-wachen.test.js pruefungen/ci-abdeckung.test.js pruefungen/sammelpruefung.test.js pruefungen/wcag-wp40.test.js pruefungen/verdrahtung.test.js pruefungen/doku.test.js pruefungen/varc-ausgangsstand.test.js pruefungen/arbeitssitzung.test.js pruefungen/intelligence-planer-auftrag.test.js pruefungen/release-pruefung.test.js pruefungen/drift-"
+ "vitest::npx vitest run --maxWorkers=6 --exclude '.claude/**' --exclude '.werkzeuge/**'"
 ); fi
 if [ -n "${CENTRIC_NACHSTUFEN:-}" ]; then mapfile -t NACHSTUFEN < <(stufen_aus "$CENTRIC_NACHSTUFEN"); else
 NACHSTUFEN=(
  "inventur-konsole::node werkzeug/inventur-konsole-bauen.mjs --pruefen"
  "v4-inventar::node werkzeug/v4-inventar.mjs --streng"
  "kennzahlen::node werkzeug/kennzahlen.mjs pruefen"
- "vitest-doku::f=\$(grep -lE 'docs|ls-files|git grep' pruefungen/*.test.js) && npx vitest run --maxWorkers=3 --exclude '.claude/**' --exclude '.werkzeuge/**' \$f"
+ "vitest-doku::f=\$(grep -lE 'docs|ls-files|git grep' pruefungen/*.test.js) && npx vitest run --maxWorkers=6 --exclude '.claude/**' --exclude '.werkzeuge/**' \$f"
 ); fi
 
 pruefen() { # Stufen ausführen, danach: sauberer Baum und unveränderter HEAD

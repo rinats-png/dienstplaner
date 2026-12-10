@@ -20,7 +20,7 @@ const datei = (cwd, n, t) => { mkdirSync(path.dirname(path.join(cwd, n)), { recu
 const KETTE = `nvm() { :; }
 node() { case "$1" in -v) echo v22;; *) stufe "$(basename "$1" .mjs)";; esac; }
 npm() { case "$1" in ci) stufe ci;; *) stufe typen;; esac; }
-npx() { case "$*" in eslint*) stufe lint;; *pruefungen/*) stufe vitest-doku;; *) stufe vitest;; esac; }
+npx() { case "$*" in eslint*) stufe lint;; *prozess-wachen.test.js*) stufe vitest-schnell;; *pruefungen/*) stufe vitest-doku;; *) stufe vitest;; esac; }
 stufe() { [ ! -f "$HOME/stufen/$1" ] || bash "$HOME/stufen/$1"; }
 `;
 const stufe = (name, befehl) => datei(heim, `stufen/${name}`, befehl + "\n");
