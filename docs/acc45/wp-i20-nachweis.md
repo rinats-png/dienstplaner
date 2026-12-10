@@ -81,6 +81,10 @@ geprüft, nicht produktiv, nicht unabhängig reviewt. In der Produktion AUS: bei
 - **500-Pfad:** Test A7 erzwingt einen Fehler in der Betriebsentscheidung (Mock der Prüfung): Antwort nur `{fehler, text}` mit allgemeinem Text, weder Ausnahmetext noch Plandaten. Mutation „Ausnahmetext in die Antwort“: Test rot.
 - **Notschalter:** `schalter.prozess` ist in beiden Wegen fest `() => "an"` gesetzt (wie WP-I24); die Abschaltung läuft nur über die Konstante und die Betriebsfreigabe. Wird später `CENTRIC_KI_MODUS` verdrahtet, müssen `server/funktionen/ausfallvorschlag.mjs` und `server/funktionen/planaenderungen.mjs` beide nachgezogen werden.
 
+## Architekturinvariante (Gateway nicht vom Server erreichbar)
+
+`pruefungen/abnahme-c-schalter.test.js` (D) verlangt, dass von `server.mjs` und `server/funktionen/*` kein Import `server/lib/intelligence/gateway/*` erreicht wird. Der Kern `ausfallvorschlag.mjs` importierte bisher `gateway/schalter.mjs` und `gateway/codes.mjs`; das ist entfernt. Die Zwei-Ebenen-Regel und der Fehler `KI_AUS` sind lokal nachgebildet (Muster WP-I24, `aenderungsuebersicht.mjs`); `intelligence-ausfallvorschlag.test.js` („Schalter wie das Gateway“) pinnt die Gleichheit mit `gatewayAn` und `GatewayFehler` über eine Kombinationsmatrix. Der Importtest des Kerns verlangt jetzt: kein Import mit `gateway` im Pfad.
+
 ## Weiter offen
 
 - Gateway-Text (F3) mit Schema, Prüfer und Klasse A: fehlt; live erst mit E-25 (nicht Teil dieses Pakets).
