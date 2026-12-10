@@ -465,14 +465,16 @@ Geprüft in `pruefungen/branchenmodule.test.js`.
   (ungültig → 403 mit Grund); was andere Rollen schicken, wird verworfen. Geprüft in `pruefungen/modul-e6-parameter.test.js`.
 - *Anlagen* (`server/lib/modul-anlagen.mjs`): keine neuen Betriebsfelder. Eine Anlage ist ein Eintrag in
   `betriebsmittel` mit `art: "anlage"` und den Feldern `mindestBesetzung`, `laufzeit`; Lesen und Schreiben wie
-  Betriebsmittel (Positivkatalog `betriebsmittel` in `server/lib/sicht.mjs`: Beschäftigte und
-  Schichtverantwortung sehen nicht ausgegebene Betriebsmittel, also auch Anlagen; Betriebsrat nicht). Der Server
+  Betriebsmittel (Positivkatalog `betriebsmittel` in `server/lib/sicht.mjs`). Beschäftigte und Schichtverantwortung
+  erhalten von einer Anlage nur Kennung, Art, Name und Kennzeichen (Positivliste `ANLAGE_FELDER_SICHT`; für die
+  Kompetenzanzeigen über `betriebsmittelId`), Mindestbesetzung, Laufzeit und `grundlage` nicht; bei übrigen
+  Betriebsmitteln gilt `BETRIEBSMITTEL_FELDER_SICHT`, Unbekanntes geht nicht hinaus. Betriebsrat: keine Betriebsmittel;
+  Planung und Leitung: vollständig (Pflege, Planer, Bedarf). Der Server
   weist eine falsche Form ab (`anlagenZusammen`). Befunde nur als Hinweis und nur bei aktivem Modul. Optionales
   Freitextfeld `grundlage` (3 bis 200 Zeichen nach Trimmen, Dokumentreferenz der betrieblichen Vorgabe, keine
   Personenangaben) steht in der Quelle des Hinweises; ohne sie „Grundlage nicht hinterlegt“. Es folgt der Sicht der
-  Anlage: Leitung, Planung, Schichtverantwortung und Beschäftigte sehen den Text roh (Betriebsmittel ohne Person), der
-  Betriebsrat nicht; an den Faden der Planungsintelligenz geht nur die Kennung „(hinterlegt)“. Geprüft in `pruefungen/modul-anlagen.test.js` und
-  `pruefungen/wp19-abnahme-anlagen-konti.test.js`.
+  Anlage: nur Leitung und Planung sehen den Text; Schichtverantwortung, Beschäftigte und Betriebsrat nicht; an den Faden der Planungsintelligenz geht nur die Kennung „(hinterlegt)“. Geprüft in `pruefungen/modul-anlagen.test.js`, `pruefungen/wp19-abnahme-anlagen-konti.test.js` und
+  `pruefungen/ba2-anlagen-sicht.test.js` (Sicht je Rolle, Serverantworten).
 - *Maschinenqualifikationen* (`server/lib/modul-maschinenqual.mjs`): keine neuen Betriebsfelder. Liest
   `kompetenzen` und `kompetenzNachweise` wie bisher (Positivkatalog unverändert: Beschäftigte nur eigene
   Zuweisung, Schichtverantwortung ohne fremde Kompetenznachweise ¹⁸); neues Feld `befaehigtePerson` (Ja/Nein) an

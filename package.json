@@ -72,7 +72,7 @@
     "pruefung:schreibhalt": "vitest run pruefungen/schreibhalt.test.js pruefungen/schreibhalt-fremde-tmp.test.js pruefungen/schreibhalt-messung.test.js pruefungen/wp28b-sicherung-last.test.js pruefungen/wp28b-sicherung-enoent.test.js pruefungen/wp28b-sicherung-klammer.test.js",
     "pruefung:last-stempeln": "node pruefungen/last-stempeln.mjs",
     "pruefung:zeiterfassung-http": "node --import ./werkzeug/betreiber-faktor-vorlauf.mjs pruefungen/zeiterfassung.mjs",
-    "pruefung:sicht-schicht": "vitest run pruefungen/sicht-schichtverantwortung.test.js",
+    "pruefung:sicht-schicht": "vitest run pruefungen/sicht-schichtverantwortung.test.js pruefungen/ba2-anlagen-sicht.test.js",
     "pruefung:sicht-schicht-http": "node --import ./werkzeug/betreiber-faktor-vorlauf.mjs pruefungen/sicht-schichtverantwortung.mjs",
     "pruefung:betreiberfelder": "vitest run pruefungen/betreiberfelder.test.js",
     "pruefung:betreiberfelder-http": "node --import ./werkzeug/betreiber-faktor-vorlauf.mjs pruefungen/betreiberfelder.mjs",

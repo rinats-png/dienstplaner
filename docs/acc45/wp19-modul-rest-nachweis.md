@@ -121,7 +121,7 @@ Alle Browserläufe isoliert (`werkzeug/isoliert.sh`).
 | AN-1 | Linie 2 Mo–Fr, Nacht 3, zwei eingeteilt: Hinweis mit Grundlage, Plan speicherbar | **erfüllt** (nach Behebung B-A1) | Engine-Weg `hindernisBefunde`: Stufe „hinweis“, `sperrt: false`; Quelle „Grundlage: …“ bzw. „Grundlage nicht hinterlegt“; Speichern der Einteilung 200 (HTTP) |
 | AN-2 | Feiertagsausnahme „läuft nicht“: kein Bedarf | **erfüllt** | Unit und Engine; Browser: Ausnahme 25.12. „steht“ gespeichert, Serverstand |
 | AN-3 | ohne Laufzeit „nicht bewertbar“, nie „erfüllt“ | **erfüllt** | Befund `offen: true` auch bei reichlich Personen; Übersicht ohne „läuft/steht“; Server speichert die Anlage ohne Laufzeitfeld |
-| AN-4 | Rollen: Pflege nur `org.edit`/`pattern.edit`; Beschäftigte sehen Anlagenbedarf nicht | **teilweise** | Pflege: Leitung und Planung 200; Schichtverantwortung und Betriebsrat 403, Beschäftigte wirkungslos (200, verworfen); Browser: Planung pflegt, Betriebsrat und Beschäftigte sehen die Moduloberfläche nicht. **Aber:** Beschäftigte und Schichtverantwortung erhalten die Anlage (Name, Mindestbesetzung, Laufzeit) als Betriebsmittel in der Serverantwort (Positivkatalog, `RECHTEMATRIX.md`, keine Personendaten); nur der Betriebsrat nicht. Das gilt auch für das Freitextfeld `grundlage` (3 bis 200 Zeichen, Label „keine Personenangaben“): Es folgt der Sicht der Anlage, Beschäftigte und Schichtverantwortung sehen den Text roh, der Betriebsrat nicht; an den Faden geht nur die Kennung „(hinterlegt)“. Befund B-A2 |
+| AN-4 | Rollen: Pflege nur `org.edit`/`pattern.edit`; Beschäftigte sehen Anlagenbedarf nicht | **teilweise** | Pflege: Leitung und Planung 200; Schichtverantwortung und Betriebsrat 403, Beschäftigte wirkungslos (200, verworfen); Browser: Planung pflegt, Betriebsrat und Beschäftigte sehen die Moduloberfläche nicht. **Sicht (B-A2, Entscheidung Variante B):** Beschäftigte und Schichtverantwortung erhalten von einer Anlage nur Kennung, Art, Name und Kennzeichen (Positivliste in `server/lib/sicht.mjs`; für Kompetenzanzeigen über `betriebsmittelId`), Mindestbesetzung, Laufzeit und `grundlage` nicht; der Betriebsrat erhält keine Betriebsmittel; Planung und Leitung vollständig. Geprüft in `pruefungen/ba2-anlagen-sicht.test.js`. Befund B-A2 behoben |
 | AN-5 | parallele Kalenderbearbeitung → 409 | **erfüllt** | HTTP: zweiter Schreiber mit altem ETag 409 `konflikt`, Stand des ersten bleibt; Browser: Leitung und Planung, Konfliktdialog „Gleichzeitig bearbeitet“, kein stilles Überschreiben |
 | AN-6 | UI 360 px Kalender | **erfüllt** | 360x740: kein Querscrollen, alle Bedienelemente im Sichtfenster, axe grün; Tastatur: Tab-Reihenfolge, Leertaste, Eingabetaste, Fokusrahmen (Datumsfelder: Teilfeldmarkierung des Browsers, nicht messbar) |
 | KO-1 | Vollkonti, fünf Gruppen, FFSSNN----: Wochenstunden, Serie, Nachtserie, Versatz | **erfüllt** | 33,6 h, Serie 6, Nachtserie 2, Versatz 2 gleichmäßig; Browser zeigt dieselben Werte und den Vorschlag-Knopf |
@@ -148,7 +148,7 @@ Alle Browserläufe isoliert (`werkzeug/isoliert.sh`).
 
 | Kennung | Schwere | Befund | Vorschlag |
 |---|---|---|---|
-| B-A2 | niedrig | Beschäftigte und Schichtverantwortung sehen die Anlagen-Rohdaten (Betriebsmittel ohne Person) in der Serverantwort; (f) verlangt „sehen Anlagenbedarf nicht“. Oberfläche und Befund zeigen es ihnen nicht. Keine Personendaten (auch `grundlage` ist Freitext der Leitung ohne Personenangaben, aber für Beschäftigte und Schichtverantwortung im Klartext sichtbar); Kompetenzen verweisen per `betriebsmittelId` auf die Anlage | Wortlaut von (f) auf „keine Moduloberfläche, kein Befund“ anpassen (empfohlen) oder `sicht.mjs` filtern (Rechteänderung, berührt Kompetenzanzeigen) |
+| B-A2 | niedrig | Die Serverantwort enthielt für Beschäftigte und Schichtverantwortung die Anlagenfelder; (f) verlangt „sehen Anlagenbedarf nicht“ | Behoben (Betreiberentscheidung B-A2 = B): Positivliste je Rolle in `server/lib/sicht.mjs`, Tests `pruefungen/ba2-anlagen-sicht.test.js` |
 | B-K2 | niedrig (Wartung) | `modellPruefen` (`src/lib/fachlogik.js`) und `kontiKennzahlen` sind zwei Rechnungen; heute identisch (Vergleichstest über alle Vorlagen), nicht zusammengeführt | Eigener Schnitt (0,5 PT); der Vergleichstest bleibt als Wächter |
 
 ### 4.4 Tarif- und Fachfragen K1 bis K3 und A3: konservative Annahmen (keine erfundenen Tarife oder Rechtsgrundlagen)
@@ -165,12 +165,12 @@ Alle Browserläufe isoliert (`werkzeug/isoliert.sh`).
 1. **K2-A/B: vorläufige Vorgaben 40 h/8 h.** A: Kennzeichnung beibehalten (Stand 3eb86478; der Abgleich wird mit sichtbarem Vorbehalt gerechnet). B: Standardwert entfernen, ohne
    eingetragene Werte kein Abgleich (Wortlaut von (f) und Plan Abschnitt 12 (b) K2; etwa 0,5 PT, berührt `server/lib/branchenmodule.mjs`). **Empfehlung A:** Das Ziel der
    Produktentscheidung K2 c („nicht unbemerkt“) ist erfüllt; B verbirgt eine nützliche Kennzahl bis zur Eingabe. Ohne Antwort bleibt A; das Modul bleibt „vorlaeufig“.
-2. **B-A2: Sicht der Beschäftigten auf Anlagen.** Empfehlung: Wortlaut anpassen, keine Rechteänderung. Ohne Antwort bleibt die Sicht wie in `RECHTEMATRIX.md` beschrieben.
+2. **B-A2: Sicht der Beschäftigten auf Anlagen.** Entschieden (Variante B) und umgesetzt: serverseitige Positivliste je Rolle, siehe Befund B-A2 und `RECHTEMATRIX.md`.
 
 ### 4.6 Offen für die Fertigstellung von WP-19.10, WP-19.12 und WP-19.13 (diese beiden Module)
 
 - Unabhängige Prüfung (nicht die eigene Abnahme dieses Abschnitts) und Prüfbetrieb-Lauf (Staging mit synthetischen Daten, nicht in der Produktion).
-- Entscheidungen K2-A/B und B-A2; optional B-K2.
+- Entscheidung K2-A/B; optional B-K2 (B-A2 entschieden und umgesetzt).
 - WP-19.13 insgesamt bleibt offen: Die übrigen zehn Module sind nicht Gegenstand dieses Abschnitts.
 
 ### 4.7 Hinweise zur Testumgebung (Review-Auflagen)
