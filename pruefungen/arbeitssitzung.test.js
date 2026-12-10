@@ -650,7 +650,9 @@ describe("Jeder produktive Zugriffspfad prüft mit", () => {
     /* planaenderungen.mjs (WP-I24, dunkel hinter der Konstante AENDERUNGEN_AN): Beschäftigten- und Planungssicht der Änderungsübersicht;
        liest die Sitzung über arbeitssitzungLesen vor dem Rumpf, kein alter Weg (kein sitzungLesen, kein t:-Schlüssel; Sonde:
        intelligence-aenderungen-http.test.js, H3). */
-    expect(leser.sort()).toEqual(["daten.mjs", "einladung.mjs", "hilfe.mjs", "import.mjs", "kalender.mjs", "lage.mjs",
+    /* ausfallvorschlag.mjs (WP-I20, dunkel hinter der Konstante AUSFALL_AN): Ausfall-Vorschlag für Leitung und Planung; liest die Sitzung
+       über arbeitssitzungLesen vor dem Rumpf, kein alter Weg (Sonde: intelligence-ausfall-http.test.js, A3). */
+    expect(leser.sort()).toEqual(["ausfallvorschlag.mjs", "daten.mjs", "einladung.mjs", "hilfe.mjs", "import.mjs", "kalender.mjs", "lage.mjs",
       "planaenderungen.mjs", "vertretung.mjs", "zustellung.mjs"]);
     expect(roh, "Dateien, die eine Sitzung auf dem alten Weg lesen").toEqual([]);
     /* Und die Primitive gibt es genau einmal. */

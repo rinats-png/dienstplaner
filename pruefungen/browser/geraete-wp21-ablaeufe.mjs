@@ -68,9 +68,16 @@ class Lauf {
   async tippe(loc, name, opt = {}) {
     const el = loc.first();
     await el.waitFor({ state: "visible", timeout: opt.warte || 6000 });
-    await el.scrollIntoViewIfNeeded();
-    let g = await el.evaluate(zielStand);
-    if (g.bedeckt || !g.imBild) { await el.evaluate((e) => e.scrollIntoView({ block: "center", inline: "center" })); g = await el.evaluate(zielStand); }
+    let g;
+    /* ein Neuzeichnen waehrend der Messung (Element kurz nicht im DOM) ist kein Befund: einmal erneut messen */
+    for (let v = 0; v < 2; v++) {
+      try {
+        await el.scrollIntoViewIfNeeded();
+        g = await el.evaluate(zielStand);
+        if (g.bedeckt || !g.imBild) { await el.evaluate((e) => e.scrollIntoView({ block: "center", inline: "center" })); g = await el.evaluate(zielStand); }
+        break;
+      } catch (x) { if (v || !/not attached|detached|not stable/i.test(String(x.message))) throw x; await el.waitFor({ state: "visible", timeout: 5000 }); }
+    }
     if (g.bedeckt) this.hind.push(`${name}: verdeckt von ${g.wer}`);
     else if (!g.imBild && !opt.breitOk) this.hind.push(`${name}: nicht ganz im Bild (${g.w}x${g.h})`);
     if (g.w < ZIEL_MINDEST - 0.5 || g.h < ZIEL_MINDEST - 0.5) this.hind.push(`${name}: Ziel ${g.w}x${g.h} unter ${ZIEL_MINDEST} px`);
@@ -177,22 +184,28 @@ const MITARBEITER = {
   },
   async plan(c) {
     const { pg } = c;
-    await c.tippe(pg.locator(".m-tabs button", { hasText: "Mein Plan" }), "Reiter Mein Plan");
+    await c.tippe(pg.locator(".m-tabs button", { hasText: /^Plan$/ }), "Reiter Plan");
+    /* Mein Plan startet seit W3 in der Wochenansicht; dieser Ablauf misst die Liste (Tag antippen, Tausch suchen) */
+    await c.tippe(pg.locator('main button, main [role="radio"], main [role="tab"]').filter({ hasText: /^Liste$/ }), "Ansicht Liste");
     await pg.waitForTimeout(500);
     const filter = await pg.evaluate(() => { const row = document.querySelector("main .reiterreihe"); if (!row) return null;
       const fw = window.innerWidth; const bt = [...row.querySelectorAll("button")]; const r = row.getBoundingClientRect();
       return { n: bt.length, imBild: bt.filter((b) => { const q = b.getBoundingClientRect(); return q.left >= 0 && q.right <= fw + 1; }).length, scroll: row.scrollWidth, breit: row.clientWidth, links: Math.round(r.left), rechts: Math.round(r.right) }; });
     if (filter) c.notiz.push(`Schnellfilter ${filter.imBild} von ${filter.n} ohne Wischen im Bild (${filter.scroll} in ${filter.breit} px)`);
     if (filter && filter.imBild < filter.n) c.hind.push(`Schnellfilter: nur ${filter.imBild} von ${filter.n} ohne Wischen erreichbar (${filter.scroll} in ${filter.breit} px)`);
+    /* die Ansicht wird nachgeladen (Ladeschirm): auf den ersten Dienst warten, bevor gezaehlt wird */
+    await pg.locator('main [role="button"]').filter({ hasText: /\d{2}:\d{2}\s*–\s*\d{2}:\d{2}/ }).first().waitFor({ state: "visible", timeout: 8000 }).catch(() => {});
     const tage = await pg.locator('main [role="button"]').filter({ hasText: /\d{2}:\d{2}\s*–\s*\d{2}:\d{2}/ }).count();
     c.notiz.push(`${tage} Dienste in der Liste`);
-    if (tage < 1) throw new Error("keine Dienste in der Plan-Liste");
+    if (tage < 1) { if (process.env.WP21_BILDER) await pg.screenshot({ path: `${process.env.WP21_BILDER}/PLAN-${c.vp.w}.png` }); throw new Error("keine Dienste in der Plan-Liste"); }
     await c.messe("plan");
     await c.tippe(pg.locator('main [role="button"]').filter({ hasText: /\d{2}:\d{2}\s*–\s*\d{2}:\d{2}/ }), "Tag öffnen");
     const blatt = pg.locator(".m-blatt").first(); await blatt.waitFor({ state: "visible", timeout: 4000 });
     const bl = await blatt.evaluate((e) => { const r = e.getBoundingClientRect(); return { h: Math.round(r.height), fh: window.innerHeight, scroll: e.scrollHeight > e.clientHeight + 1 }; });
     c.notiz.push(`Blatt ${bl.h} von ${bl.fh} px Höhe${bl.scroll ? ", scrollt" : ""}`);
     await c.tippe(pg.locator(".m-blatt button", { hasText: "Tausch für diesen Tag suchen" }), "Tausch für diesen Tag suchen");
+    /* seit der Rueckfrage (Veroeffentlichung ist fuer alle sichtbar) braucht das Gesuch einen zweiten Tipp */
+    await c.tippe(pg.locator(".m-blatt button", { hasText: "Jetzt veröffentlichen" }), "Jetzt veröffentlichen");
     await c.sicht("Tauschgesuch eingestellt", { warte: 4000 });
     await c.messe("tausch");
   },

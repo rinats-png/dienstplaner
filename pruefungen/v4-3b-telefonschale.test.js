@@ -125,6 +125,15 @@ const NACHTRAG_WACHBUCH = [
   ['      <MBlatt offen={blatt === "module"} onClose={() => setBlatt(null)} titel={modulArbeitBeschriftung(sitz).titel}><ModulArbeitsplatz sitz={sitz} akt={akt} ohneTitel /></MBlatt>\n\n', ""],
 ];
 
+/** Bewusste Abweichung (BP-B1, 2026-12-10, Befund der Abnahme Pflege, docs/acc45/wp19-modul-rest-nachweis.md Abschnitt 5): Beschäftigte
+ *  sehen ihren eigenen Bereich in „Mein Plan“ — ein Import und eine Renderzeile (mit Kommentar) mit src/module/eigener-bereich.js
+ *  (nur bei wirkendem Modul „bereichsplan“). Kein Radius, keine Farbe, kein Inline-Stil in mobil.jsx. Die Rückrechnung nimmt genau diese
+ *  Stellen wörtlich zurück (jede genau einmal). Prüfung des Inhalts: pruefungen/bp1-eigener-bereich.test.js. */
+const NACHTRAG_BP1 = [
+  ['import { EigenerBereich } from "../module/eigener-bereich.js";\n', ""],
+  ["      {/* BP-B1: eigener Bereich, nur bei wirkendem Modul */}\n      <EigenerBereich m={m} ich={ich} />\n\n", ""],
+];
+
 /** Bewusste Abweichung (W3, 2026-12-03, Auftrag des Koordinators: Telefon-Reiter nach der Designreferenz design/referenz/,
  *  Ansichten 43–46): Reiter „Plan“ statt „Mein Plan“ (für Bildschirmleser weiter „Mein Plan“, versteckter Vorsatz, WCAG
  *  2.5.3) und Symbole Haus, Kalender, Tausch, Punkte. Kein Radius, keine Farbe, kein Inline-Stil; die Gestalt der Leiste
@@ -377,6 +386,7 @@ function rueckgerechnetMobil() {
   }
   for (const [neu, alt] of NACHTRAG_FEST) if (text.split(neu).length === 2) { text = text.replace(neu, () => alt); nachtrag++; }
   for (const [neu, alt] of NACHTRAG_WACHBUCH) if (text.split(neu).length === 2) text = text.replace(neu, () => alt);
+  for (const [neu, alt] of NACHTRAG_BP1) if (text.split(neu).length === 2) text = text.replace(neu, () => alt);
   for (const [neu, alt] of NACHTRAG_W5_KLICK) if (text.split(neu).length === 2) text = text.replace(neu, () => alt);
   if (text.split(NACHTRAG_PUSH[0]).length === NACHTRAG_PUSH[2] + 1) text = text.split(NACHTRAG_PUSH[0]).join(NACHTRAG_PUSH[1]);
   for (const [neu, alt] of NACHTRAG_REITER) {

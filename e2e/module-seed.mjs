@@ -115,6 +115,20 @@ export function geteiltAbnahmeErgaenzen(m, erfassungZweiterAbschnitt) {
   return m;
 }
 
+/** Räume der Prüfung „eigener Bereich“ (BP-B1, e2e/bp1-eigener-bereich.spec.mjs): Raumname „abnahme-pflege-bereich“, also auch Räume der Abnahme Pflege. */
+export const EIGENER_BEREICH_PRAEFIX = "e2e-module-abnahme-pflege-bereich-";
+
+/**
+ * Ergänzung für die Räume „eigener Bereich“ (rein): die Beschäftigte (Person p1) trägt wie jede echte Beschäftigte die Rolle „mitarbeiter“ und ihre Einheit,
+ * damit sie die Telefonansicht („Mein Plan“) bekommt — die Vorgabe der Beschäftigten im Schichtdienst. Die Räume der Abnahme Pflege bleiben unverändert.
+ * @param {any} m der Betrieb aus moduleBetrieb
+ */
+export function eigenerBereichErgaenzen(m) {
+  const e1 = m.einheiten[0].id;
+  m.personen = m.personen.map((p) => (p.id === "p1" ? { ...p, rolle: "mitarbeiter", bereich: e1 } : p));
+  return m;
+}
+
 /** Der ganze Raum: ein Betrieb (Index 0). @param {(o: any) => any} baueLeerenBetrieb */
 export function moduleBestand(baueLeerenBetrieb) {
   const g = baueLeerenBetrieb({ name: "Testobjektschutz Lerchenweg", branche: "sicherheit", email: "e2e@example.invalid", land: "HE", raum: "e2e" });
@@ -153,6 +167,7 @@ async function seedSchreiben(raeume) {
     if (pflege) pflegeAbnahmeErgaenzen(b0.mandanten[0]);
     const geteilt = raum.startsWith(ABNAHME_GETEILT_PRAEFIX);
     if (geteilt) geteiltAbnahmeErgaenzen(b0.mandanten[0], (await import("../server/lib/modul-stempelabschnitt.mjs")).erfassungZweiterAbschnitt);
+    if (raum.startsWith(EIGENER_BEREICH_PRAEFIX)) eigenerBereichErgaenzen(b0.mandanten[0]);
     const g = G.personenAngleichen(b0);
     await B.bestandSchreiben(store, raum, g, { durch: "E2E-Seed Module (synthetisch)" });
     codes[raum] = {};

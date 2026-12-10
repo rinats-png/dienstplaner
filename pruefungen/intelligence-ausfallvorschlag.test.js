@@ -195,6 +195,27 @@ describe("Ausgabe", () => {
   });
 });
 
+describe("Schalter wie das Gateway (ohne Import aus gateway/)", () => {
+  it("dieselbe Entscheidung wie gatewayAn für jede Kombination, und derselbe Fehler wie GatewayFehler KI_AUS", async () => {
+    const { gatewayAn, SCHALTER_AUS: GW_AUS } = await import("../server/lib/intelligence/gateway/schalter.mjs");
+    const { GatewayFehler } = await import("../server/lib/intelligence/gateway/codes.mjs");
+    const werte = ["an", "aus", "", "AN", " an", "an ", "An", "an\n", "\tan", "a n", true, 1, null, undefined, {}, () => "an", () => " an", () => "an\n", () => "aus", () => true, () => { throw new Error("x"); }, async () => "an"];
+    const ebene = (w) => (typeof w === "function" ? w : () => w);
+    const kombis = [undefined, null, 5, "an", {}, { prozess: () => "an" }, { laufzeit: () => "an" }, GW_AUS, ...werte.flatMap((a) => werte.map((b) => ({ prozess: ebene(a), laufzeit: ebene(b) })))];
+    const hinein = (schalter) => ausfallVorschlag({ ausgeschlossenAm: offenePersonenAm, sitzung: S.leitung, anfrage: { ausfaelle: [ZIEL] }, heute: HEUTE,
+      ladeBestand: async () => bestand(betrieb()), schalter, funktionenFreigegeben: ["F3"] });
+    for (const k of kombis) {
+      const gw = gatewayAn(k);
+      let code = null; try { await hinein(k); } catch (e) { code = e.code; }
+      expect(code === "KI_AUS", String(k && k.prozess)).toBe(!gw);
+    }
+    const eigen = await hinein(GW_AUS).catch((e) => e);
+    const gwFehler = new GatewayFehler("KI_AUS", "Intelligence ist ausgeschaltet.");
+    expect([eigen.code, eigen.name, eigen.message, Object.getPrototypeOf(Object.getPrototypeOf(eigen)).constructor.name])
+      .toEqual([gwFehler.code, gwFehler.name, gwFehler.message, Object.getPrototypeOf(Object.getPrototypeOf(gwFehler)).constructor.name]);
+  });
+});
+
 describe("kein Anbieter, kein Schreiben, nur der eigene Betrieb", () => {
   it("kein Netzzugriff und kein Gateway-/Anbietercode im Kern", async () => {
     const f = vi.spyOn(globalThis, "fetch").mockImplementation(() => { throw new Error("Netz"); });
@@ -202,7 +223,8 @@ describe("kein Anbieter, kein Schreiben, nur der eigene Betrieb", () => {
     expect(f).not.toHaveBeenCalled();
     const q = readFileSync(path.join(WURZEL, "server/lib/intelligence/funktionen/ausfallvorschlag.mjs"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
     const importe = [...q.matchAll(/^import .* from "(.*)";/gm)].map((x) => x[1]);
-    expect(importe.filter((x) => /gateway\//.test(x))).toEqual(["../gateway/schalter.mjs", "../gateway/codes.mjs"]);
+    /* Architekturinvariante (abnahme-c-schalter D): kein Import aus gateway/ — weder direkt noch als Nebenimport. */
+    expect(importe.filter((x) => /gateway/.test(x))).toEqual([]);
     for (const verboten of [/\bfetch\s*\(/, /node:https?/, /node:net/, /process\.env/, /anbieter/i, /gateway\.mjs/, /router\.mjs/, /writeFile|appendFile/]) expect(q).not.toMatch(verboten);
   });
   it("nichts geschrieben: der Bestand ist danach gleich (tief eingefroren, strukturgleich)", async () => {

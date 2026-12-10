@@ -38,10 +38,19 @@ import { ersatzKandidaten, ruheIst, KANDIDATEN_MAX } from "../../engine/ersatzfa
 import { neuesVorgabenBudget } from "../../vorgabenwirkung.mjs";
 import { funktionEintrag, rolleDarf } from "../positivliste.mjs";
 import { betriebIndexAusSitzung } from "../alias.mjs";
-import { gatewayAn, SCHALTER_AUS } from "../gateway/schalter.mjs";
-import { GatewayFehler } from "../gateway/codes.mjs";
 import { KiFehler } from "../fehler.mjs";
 import { nachtraegeAmRand } from "../../berichtigung-rand.mjs";
+
+/* Kein Import aus gateway/*: Der Server-Graph (server/funktionen/ausfallvorschlag.mjs) darf das Gateway nicht erreichen
+   (pruefungen/abnahme-c-schalter.test.js, D). Die Zwei-Ebenen-Regel ist dieselbe wie gatewayAn (gateway/schalter.mjs): beide
+   Ebenen müssen genau "an" liefern; alles andere — auch ein Wurf — heißt aus. Der Fehler trägt dieselben Merkmale wie
+   GatewayFehler("KI_AUS", …). Die Gleichheit pinnt pruefungen/intelligence-ausfallvorschlag.test.js („Schalter wie das Gateway“). */
+const ebeneAn = (lies) => { try { return typeof lies === "function" && lies() === "an"; } catch { return false; } };
+const zweiEbenenAn = (sch) => !!sch && ebeneAn(sch.prozess) && ebeneAn(sch.laufzeit);
+const SCHALTER_AUS = Object.freeze({ prozess: () => "aus", laufzeit: () => "aus" });
+class AusFehler extends KiFehler {
+  constructor() { super("KI_INTERN", "Intelligence ist ausgeschaltet."); this.name = "GatewayFehler"; this.code = "KI_AUS"; }
+}
 
 export const F3_TEXT = "Der erklärende Text ist derzeit nicht verfügbar. Die Kandidaten unten sind vollständig und geprüft.";
 export const F3_HINWEIS = "Vorschlag, noch keine Änderung";
@@ -104,7 +113,7 @@ const name = (p) => `${p.vorname ?? ""} ${p.nachname ?? ""}`.trim();
  */
 export async function ausfallVorschlag(o) {
   const schalter = (o && o.schalter) || SCHALTER_AUS;
-  if (!gatewayAn(schalter)) throw new GatewayFehler("KI_AUS", "Intelligence ist ausgeschaltet.");
+  if (!zweiEbenenAn(schalter)) throw new AusFehler();
   const sitzung = o.sitzung;
   if (!istObj(sitzung) || typeof sitzung.rolle !== "string" || typeof sitzung.person !== "string" || typeof sitzung.bestand !== "string"
     || !sitzung.person || !sitzung.bestand) throw new KiFehler("KI_NICHT_ANGEMELDET", "Nicht angemeldet.");

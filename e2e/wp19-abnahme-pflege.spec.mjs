@@ -92,7 +92,7 @@ test.describe("WP-19.13: Abnahme Bereichsplan und Pflegequalifikation (Testserve
     test.skip(!ABNAHME_PFLEGE_PROJEKTE.includes(testInfo.project.name), "nur 360x740, 390x844, 768x1024 und 1024x768 (eigene Räume der Abnahme)");
   });
 
-  test("Bereichsplan: drei Wohnbereiche, vier Personen zuordnen, Unterbesetzung Wohnbereich 2 als Hinweis", async ({ page }, testInfo) => {
+  test("BP-1/BP-6: Bereichsplan: drei Wohnbereiche, vier Personen zuordnen, Unterbesetzung Wohnbereich 2 als Hinweis", async ({ page }, testInfo) => {
     await zumBetrieb(page, testInfo);
     await einschalten(page, "Bereichs- und Wachabteilungsplanung");
     const ober = oberflaeche(page, "Bereiche");
@@ -120,7 +120,7 @@ test.describe("WP-19.13: Abnahme Bereichsplan und Pflegequalifikation (Testserve
     await axePruefen(page, testInfo, "module-abnahme-bereiche");
   });
 
-  test("Pflegequalifikation: drei Niveaus, Verteilung mit Betreuung gesondert", async ({ page }, testInfo) => {
+  test("PQ-1/BP-6: Pflegequalifikation: drei Niveaus, Verteilung mit Betreuung gesondert", async ({ page }, testInfo) => {
     await zumBetrieb(page, testInfo);
     await einschalten(page, "Pflegequalifikationen");
     const ober = oberflaeche(page, "Pflegeniveaus im Dienst");
@@ -145,7 +145,7 @@ test.describe("WP-19.13: Abnahme Bereichsplan und Pflegequalifikation (Testserve
     await axePruefen(page, testInfo, "module-abnahme-pflegeniveaus");
   });
 
-  test("Q2 a in der Maske: Betreuungsqualifikation im Niveau Fachkraft wird benannt, Übernehmen gesperrt, nichts gespeichert", async ({ page }, testInfo) => {
+  test("PQ-4: Q2 a in der Maske: Betreuungsqualifikation im Niveau Fachkraft wird benannt, Übernehmen gesperrt, nichts gespeichert", async ({ page }, testInfo) => {
     await zumBetrieb(page, testInfo);
     let puts = 0;
     page.on("request", (r) => { if (r.method() === "PUT" && new URL(r.url()).pathname === "/api/bestand") puts++; });
@@ -161,7 +161,7 @@ test.describe("WP-19.13: Abnahme Bereichsplan und Pflegequalifikation (Testserve
     await pflege.getByRole("button", { name: "Niveau Falsch entfernen", exact: true }).click();
   });
 
-  test("Planung: Bereiche pflegen ja, Niveaus nur lesen (Befund PQ-B1)", async ({ page }, testInfo) => {
+  test("BP-7/PQ-3: Planung: Bereiche pflegen ja, Niveaus nur lesen (Befund PQ-B1)", async ({ page }, testInfo) => {
     await zumBetrieb(page, testInfo, "planer");
     const ober = oberflaeche(page, "Bereiche");
     const pflege = ober.getByRole("region", { name: "Bereiche pflegen" });
@@ -180,7 +180,7 @@ test.describe("WP-19.13: Abnahme Bereichsplan und Pflegequalifikation (Testserve
     await axePruefen(page, testInfo, "module-abnahme-pflege-planung");
   });
 
-  test("Rollen: Schichtverantwortung ordnet in der eigenen Einheit zu; Beschäftigte und Betriebsrat sehen die Moduloberfläche nicht", async ({ page, browser }, testInfo) => {
+  test("BP-7: Rollen: Schichtverantwortung ordnet in der eigenen Einheit zu; Beschäftigte und Betriebsrat sehen die Moduloberfläche nicht", async ({ page, browser }, testInfo) => {
     await anmeldenMitCode(page, zugang(testInfo, "schichtverantwortung"));
     if (await page.locator(".m-tabs button:visible").count()) {
       await geheZu(page, "Mehr");
@@ -210,13 +210,16 @@ test.describe("WP-19.13: Abnahme Bereichsplan und Pflegequalifikation (Testserve
         else expect(plan, "Beschäftigte: nur die eigene Zuordnung").toEqual([`${LERCHE.id}|${MODULE_TAG}`]);
         const w = JSON.parse(JSON.stringify(g.bestand));
         w.mandanten[0].bereichsPlan = { [`${MOHN.id}|${MODULE_TAG}`]: ids[2] };
-        await p.request.put("/api/bestand", { headers: { authorization: `Bearer ${t}` }, data: { bestand: w, etag: g.etag } });
+        const schreib = await p.request.put("/api/bestand", { headers: { authorization: `Bearer ${t}` }, data: { bestand: w, etag: g.etag } });
+        /* Betriebsrat wird abgewiesen, Beschäftigte werden still verworfen (wie im HTTP-Test BP-4). */
+        if (k === "betriebsrat") expect(schreib.status(), "Betriebsrat: Schreibversuch abgewiesen").toBe(403);
+        else expect([200, 403], "Beschäftigte: Schreibversuch verworfen oder abgewiesen").toContain(schreib.status());
       } finally { await ctx.close(); }
     }
     expect((await serverBetrieb(page)).bereichsPlan[`${MOHN.id}|${MODULE_TAG}`], "Server: Stand nach fremden Schreibversuchen unverändert").toBe(ids[1]);
   });
 
-  test("Ausnahmeweg Art. 17: Modul aus, genau eine Zuordnung gelöscht, Modulprotokoll ohne Person und Tag", async ({ page }, testInfo) => {
+  test("BP-8: Ausnahmeweg Art. 17: Modul aus, genau eine Zuordnung gelöscht, Modulprotokoll ohne Person und Tag", async ({ page }, testInfo) => {
     await zumBetrieb(page, testInfo);
     const z = zeile(page, "Bereichs- und Wachabteilungsplanung");
     await speichern(page, () => z.getByRole("button", { name: "Ausschalten", exact: true }).click());

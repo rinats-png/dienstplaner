@@ -247,7 +247,7 @@ describe("AN-4 Rollen: Pflege nur Leitung und Planung, Sicht je Rolle", () => {
       statuswerte[k] = w.status;
       const nachher = anlageIn(await lesen(T.LT));
       expect(nachher, `${k} (Antwort ${w.status})`).toEqual(vorher);
-      if (k === "BR") expect(statuswerte, "SV und BR abgewiesen, MA still verworfen (wie der übrige Betriebsbestand)").toEqual({ SV: 403, MA: 200, BR: 403 });
+      if (k === "BR") expect(statuswerte, "Betriebsrat abgewiesen; SV und MA: Anlagenfelder außerhalb ihrer Sicht werden still verworfen (B-A2)").toEqual({ SV: 200, MA: 200, BR: 403 });
     }
   });
   it("falsche Form (Mindestbesetzung -1, Laufzeit mit sechs Tagen, Grundlage als Zahl) weist der Server auch der Leitung ab", async () => {
@@ -257,10 +257,12 @@ describe("AN-4 Rollen: Pflege nur Leitung und Planung, Sicht je Rolle", () => {
       expect(w.status, w.roh).toBe(403);
     }
   });
-  it("Sicht: Leitung, Planung, Schichtverantwortung und Beschäftigte erhalten Anlagen als Betriebsmittel, der Betriebsrat nicht", async () => {
+  it("Sicht: Leitung und Planung erhalten die Anlage vollständig; Schichtverantwortung und Beschäftigte nur Kennung, Art und Name (B-A2); der Betriebsrat nichts", async () => {
     const sicht = {};
-    for (const k of ["LT", "PL", "SV", "MA", "BR"]) sicht[k] = !!anlageIn(await lesen(T[k]));
-    expect(sicht).toEqual({ LT: true, PL: true, SV: true, MA: true, BR: false });
+    for (const k of ["LT", "PL", "SV", "MA", "BR"]) sicht[k] = Object.keys(anlageIn(await lesen(T[k])) || {}).includes("mindestBesetzung");
+    expect(sicht).toEqual({ LT: true, PL: true, SV: false, MA: false, BR: false });
+    for (const k of ["SV", "MA"]) expect(Object.keys(anlageIn(await lesen(T[k]))).sort(), k).toEqual(["art", "id", "name"]);
+    expect(anlageIn(await lesen(T.BR))).toBeUndefined();
   });
   it("Moduloberfläche der Anlagen: nur Leitung und Planung pflegen; Beschäftigte und Schichtverantwortung haben sie am Arbeitsplatz nicht", () => {
     expect(modulPflegeFuer("leitung")).toBe("leitung");

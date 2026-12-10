@@ -30,6 +30,7 @@ import { darfSelbstEintragen, laufendeRunde, selbstplanStand } from "../lib/selb
 import { NOTRUF_ARTEN } from "../lib/notrufe.js";
 import { NAV_BETREIBER, NAV_KUNDE, ansichtErlaubt, modulArbeitBeschriftung } from "../app/navigation.js";
 import { ModulArbeitsplatz } from "../module/arbeitsplatz.js";
+import { EigenerBereich } from "../module/eigener-bereich.js";
 import { urlaubAntragFehler } from "../lib/antragpruefung.js";
 import { Fehlerband } from "../gestalt/ansichten.jsx";
 import { KrankmeldungenOffen } from "./krankmeldungen-offen.jsx";
@@ -330,6 +331,9 @@ export function MPlan({ sitz, akt, oeffnen, startTag, startGenutzt }) {
 
       {/* WP-15: eigene Zeiten-Anträge (Selbstauskunft) — auch in der Smartphone-Ansicht. */}
       <SelbstauskunftStatus m={m} ich={ich} onErgebnis={akt.uebernehmeSelbstauskunft} melde={akt.melde} />
+
+      {/* BP-B1: eigener Bereich, nur bei wirkendem Modul */}
+      <EigenerBereich m={m} ich={ich} />
 
       {/* WP-40 (WCAG 4.1.2, nested-interactive): Nur die Karte ist bedienbar; die Zeile darin ist reiner Inhalt, kein
           zweiter Knopf im Knopf. Klick und Tastatur öffnen wie bisher die Zeiten. */}

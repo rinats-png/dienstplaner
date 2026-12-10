@@ -7,11 +7,13 @@
    e2e/wp19-abnahme-pflege.spec.mjs. Die Registry bleibt unverändert („vorlaeufig“ wie ausgeliefert).
 
    BP  Bereichsplan
-     BP-1  Stationsleitung verteilt fünf Personen auf drei Wohnbereiche; Unterbesetzung WB 2 → Hinweis, speicherbar; fremde Einheit → 403 mit Grund
-     BP-2  Pflegekraft sieht nur die eigene Zuordnung und die Bereiche der Einheit
-     BP-3  Negativ: über 500 Änderungen, Tag außerhalb des Fensters, Betriebsrat und Beschäftigte ohne Schreibweg (kein Einzelbezug für den Betriebsrat)
-     BP-4  parallele Änderungen zweier Schichtverantwortungen: zweiter Schreiber 409, keine Überschreibung fremder Einträge
-     BP-5  Änderungsprotokoll: Leitung sieht es, Schichtverantwortung und Beschäftigte nicht; Ausnahmeweg Art. 17 und Art. 16 ohne Personenbezug im Modulprotokoll
+     BP-1  Stationsleitung verteilt fünf Personen auf drei Wohnbereiche; Unterbesetzung WB 2 → Hinweis, speicherbar; fremde Einheit → 403 mit Grund (BP-1b)
+     BP-2  Pflegekraft sieht nur die eigene Zuordnung, keine Entwürfe (BP-2c); Oberfläche der Beschäftigten: Karte „Mein Bereich“ (BP-B1 geschlossen, bp1-eigener-bereich.test.js)
+     BP-3  Rettungsdienst-Profil: offen (Betreiberentscheidung B3), hier nicht geprüft
+     BP-4  Negativ: Schwellen 100/500, Tag außerhalb des Fensters, Betriebsrat und Beschäftigte ohne Schreibweg
+     BP-5  parallele Änderungen zweier Schichtverantwortungen: zweiter Schreiber 409, keine Überschreibung fremder Einträge
+     BP-6  UI 360 px (nur Browser-Spec)       BP-7  Rollenmatrix im Browser (nur Browser-Spec)
+     BP-8  Änderungsprotokoll, Archiv und Ausnahmeweg Art. 16/17 ohne Personenbezug im Modulprotokoll
    PQ  Pflegequalifikation
      PQ-1  Dienst mit zwei Fachkräften, einer Assistenz, einer Betreuungskraft: Verteilung nach Niveau, Betreuung gesondert, Fachkraftzahl unverändert
      PQ-2  ohne hinterlegten Besetzungswert nur Kennzahl, kein Befund (Q3 b offen)
@@ -121,7 +123,7 @@ describe("BP-1 Stationsleitung verteilt auf Wohnbereiche (B2 b)", () => {
     expect(html).toContain("Wohnbereich 2");
     expect(html).toContain("fehlt");
   });
-  it("Person aus einer fremden Einheit: 403 mit Grund; der Stand bleibt", async () => {
+  it("BP-1b Person aus einer fremden Einheit: 403 mit Grund; der Stand bleibt", async () => {
     const vorher = await plan();
     const g = await lesen(T.SV);
     const w = await speichern(T.SV, g, (m) => { m.bereichsPlan = { ...m.bereichsPlan, [`x1|${T1}`]: "b1" }; });
@@ -129,7 +131,7 @@ describe("BP-1 Stationsleitung verteilt auf Wohnbereiche (B2 b)", () => {
     expect(w.roh).toMatch(/nicht zu deinem Bereich/);
     expect(await plan()).toEqual(vorher);
   });
-  it("Bereich einer fremden Einheit für die eigene Person: 403; Planung und Leitung dürfen einheitsübergreifend zuordnen", async () => {
+  it("BP-1b Bereich einer fremden Einheit für die eigene Person: 403; Planung und Leitung dürfen einheitsübergreifend zuordnen", async () => {
     const g = await lesen(T.SV);
     expect((await speichern(T.SV, g, (m) => { m.bereichsPlan = { ...m.bereichsPlan, [`w1|${T2}`]: "b4" }; })).status).toBe(403);
     for (const k of ["PL", "LT"]) {
@@ -156,8 +158,22 @@ describe("BP-2 Pflegekraft sieht Dienst: nur die eigene Zuordnung", () => {
   });
 });
 
-describe("BP-2b Oberfläche der Beschäftigten (Befund BP-B1)", () => {
-  it("die Schichtverantwortung erhält die Moduloberfläche „Bereiche“, Beschäftigte und Betriebsrat nicht; für Beschäftigte gibt es keinen Einhängepunkt (Meine Schichten) für den eigenen Wohnbereich", async () => {
+describe("BP-2c Pflegekraft sieht keine Entwürfe (sicht.mjs eigenOhneEntwurf)", () => {
+  it("Entwurfsmonat: Beschäftigte erhalten Zuordnungen nur freigegebener und vergangener Monate; Schichtverantwortung, Planung, Leitung behalten den Entwurf", async () => {
+    const { bestandFuerRolle } = await import("../server/lib/rechte.mjs");
+    const ENTWURF = "2099-05-10", FREI = "2099-06-10", VORBEI = "2020-03-10";
+    const m = startBestand().mandanten[0];
+    m.bereichsPlan = { [`w1|${ENTWURF}`]: "b1", [`w1|${FREI}`]: "b1", [`w1|${VORBEI}`]: "b1", [`w2|${ENTWURF}`]: "b1" };
+    m.freigaben = { "2099-06": { stand: 1, zeit: "01.05.2099", durch: "Lea Leitung" } };
+    const sicht = (rolle, person) => Object.keys(bestandFuerRolle({ version: 9, mandanten: [m] }, { rolle, person, betrieb: 0 }).mandanten[0].bereichsPlan || {}).sort();
+    expect(sicht("mitarbeiter", "w1"), "Beschäftigte: kein Entwurf, keine fremde Person").toEqual([`w1|${VORBEI}`, `w1|${FREI}`].sort());
+    for (const [rolle, person] of [["planer", "ep"], ["leitung", "el"]]) expect(sicht(rolle, person), rolle).toContain(`w1|${ENTWURF}`);
+    expect(sicht("subplaner", "es1"), "Schichtverantwortung behält den Entwurf ihrer Einheit").toContain(`w1|${ENTWURF}`);
+  });
+});
+
+describe("BP-2 Ansicht Branchenmodule je Rolle (Karte der Beschäftigten: BP-B1)", () => {
+  it("BP-2 die Schichtverantwortung erhält die Moduloberfläche „Bereiche“ (Ansicht Branchenmodule), Beschäftigte und Betriebsrat nicht; den eigenen Wohnbereich der Beschäftigten zeigt die Karte „Mein Bereich“ (BP-B1, pruefungen/bp1-eigener-bereich.test.js)", async () => {
     const sitz = async (k) => { const d = await lesen(T[k]); const m = d.bestand.mandanten[0]; return { rolle: ROLLE[k][0], zugangRolle: ROLLE[k][0], mandant: m, person: m.personen.find((p) => p.id === ROLLE[k][1]) }; };
     expect(arbeitsplatzModule(await sitz("SV"))).toContain("bereichsplan");
     expect(arbeitsplatzModule(await sitz("MA"))).not.toContain("bereichsplan");
@@ -165,7 +181,7 @@ describe("BP-2b Oberfläche der Beschäftigten (Befund BP-B1)", () => {
   });
 });
 
-describe("BP-3 Negativfälle und Rollen", () => {
+describe("BP-4 Negativfälle und Rollen", () => {
   it("zu viele Änderungen in einem Speichern der Schichtverantwortung: 403; die Plan-Grenze 500 gilt, strenger greift die Protokollgrenze 100 je Speichern (WP19-MODULPLAN 17.1)", async () => {
     expect(BEREICH_GRENZEN.aenderungenSchicht).toBe(500);
     const viele = (n) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`${i % 2 ? "w1" : "w2"}|${tagPlus(-300 + i)}`, "b1"]));
@@ -206,7 +222,7 @@ describe("BP-3 Negativfälle und Rollen", () => {
   });
 });
 
-describe("BP-4 Parallele Änderungen zweier Schichtverantwortungen verschiedener Einheiten", () => {
+describe("BP-5 Parallele Änderungen zweier Schichtverantwortungen verschiedener Einheiten", () => {
   it("beide lesen denselben Stand; der erste speichert (200), der zweite mit altem Stand bekommt 409; nach neuem Lesen gehen beide Änderungen durch, nichts wird überschrieben", async () => {
     const a = await lesen(T.SV), b = await lesen(T.SV2);
     const wa = await speichern(T.SV, a, (m) => { m.bereichsPlan = { ...m.bereichsPlan, [`w5|${T2}`]: "b2" }; });
@@ -225,7 +241,7 @@ describe("BP-4 Parallele Änderungen zweier Schichtverantwortungen verschiedener
   });
 });
 
-describe("BP-5 Änderungsprotokoll und Ausnahmeweg Art. 16/17", () => {
+describe("BP-8 Änderungsprotokoll und Ausnahmeweg Art. 16/17", () => {
   it("Leitung und Planung sehen das Änderungsprotokoll, Schichtverantwortung, Beschäftigte und Betriebsrat nicht", async () => {
     const eintraege = async (k) => ((await lesen(T[k])).bestand.mandanten[0].einstellungen.modulprotokoll || []).filter((x) => x.art === "bereich-zuordnung");
     expect((await eintraege("LT")).length, "Leitung sieht Einträge").toBeGreaterThan(0);

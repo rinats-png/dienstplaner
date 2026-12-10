@@ -23,6 +23,7 @@ import { nachtschwelle } from "../../server/lib/fachpruefung.mjs";
 import { KrankmeldungenOffen } from "./krankmeldungen-offen.jsx";
 import { festEingeplant, FEST_EINGEPLANT_TEXT } from "./anheftungen.jsx"; import { standHinweis } from "../lib/entwurfsansicht.js";
 import { dienstartAnzeige } from "../lib/dienstart-archiv.js";
+import { EigenerBereich } from "../module/eigener-bereich.js";
 
 /* ==========================================================================
    MEINE SCHICHTEN — die Sicht der Mitarbeiterrolle
@@ -169,6 +170,8 @@ export function MeineSchichten({ sitz, akt, ym }) {
               {a.status === "offen" && <Btn size="sm" kind="quiet" onClick={() => akt.zieheAntragZurueck(a.id)}>Zurückziehen</Btn>}
             </div>))}</div>
         </Card>)}
+
+      <EigenerBereich m={m} ich={ich} />
 
       <Card>
         <CardHead right={<Pill size="sm" tone={frei ? "ok" : "warn"}>{standHinweis(m, ym) || (frei ? "freigegeben" : "Entwurf")}</Pill>}>
