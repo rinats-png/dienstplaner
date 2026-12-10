@@ -107,7 +107,7 @@ export function wunschVorbereiten(m, tage, erlaubt = true) {
  */
 const ZEICHEN_GRENZE = 64;   // Einträge des Zwischenspeichers je Person und Vorgabe
 /** Klasse (Dienstkennung, „frei“ oder undefined bei Abwesenheit) einer Person an einem Tag auf einem Stand; je Stand einmal gerechnet (die Stände sind unveränderlich). */
-const KLASSEN = new WeakMap();
+const KLASSEN = new WeakMap();   // Unveränderlichkeit der Stände ist Voraussetzung (WP-I7 H2): Änderungen am Stand legen einen neuen Stand an, der Eintrag eines alten wird nie fortgeschrieben.
 function klasseAn(stand, person, d) {
   let m = KLASSEN.get(stand);
   if (!m) { m = new Map(); KLASSEN.set(stand, m); }
@@ -122,12 +122,13 @@ function klasseAn(stand, person, d) {
 function personBewerten(r, e, stand, ueber, vw) {
   if (!e.tage.length) return { erfuellt: 0, nicht: [], unbekannt: 0 };
   const klassen = {};
-  let schluessel = "";
+  const klassenListe = [];
   for (const d of e.tage) {
     const c = ueber && ueber.has(d) ? tagesklasse(ueber.get(d), false) : klasseAn(stand, e.person, d);
     klassen[d] = c;
-    schluessel += `${c === undefined ? "?" : c}\u0001`;
+    klassenListe.push(c === undefined ? null : c);   // null (keine Klasse) ist von jedem Text unterscheidbar; JSON trennt eindeutig
   }
+  const schluessel = JSON.stringify(klassenListe);
   /* Gleiche Klassen der Wunschtage ⇒ gleiches Ergebnis des Baukastens (die Regel hängt nur davon ab): Zwischenspeicher je Person und Vorgabe. */
   if (e.zwischen.has(schluessel)) return e.zwischen.get(schluessel);
   const regel = { ...r.regel, parameter: { ...r.basis, daten: e.tage } };
