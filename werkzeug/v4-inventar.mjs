@@ -213,6 +213,7 @@ export const ZUORDNUNG = {
   "src/ansichten/wunschdienste.jsx": ["zeit", "Wunschdienste"],
   "src/ansichten/zeitachse.jsx": ["lage", "Zeitachse"],
   "src/ansichten/intelligence/Aenderungsuebersicht.jsx": ["plan", "KI: Änderungsübersicht"],
+  "src/ansichten/intelligence/AusfallVorschlag.jsx": ["plan", "KI: Ausfall-Vorschlag"],
   "src/ansichten/intelligence/KiAntwort.jsx": ["querschnitt", "KI: Antwort"],
   "src/ansichten/intelligence/KiEntwurf.jsx": ["plan", "KI: Planentwurf"],
   "src/module/anlagen.jsx": ["standort", "Branchenmodul Anlagen"],

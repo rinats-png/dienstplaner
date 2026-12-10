@@ -28,12 +28,17 @@ export const MODULE_PORT = Number(process.env.E2E_MODULE_PORT || PORT + 3);
 export const MODULE_BASIS = `http://127.0.0.1:${MODULE_PORT}`;
 /** Umgebungsvariable mit { basis, raeume: { <Projekt>: { raum, codes } }, rest: { … }, abnahme: { … } } für die Testprozesse (nie
     ausgegeben). `raeume`: e2e/branchenmodule-ablauf.spec.mjs; `rest`: e2e/branchenmodule-rest.spec.mjs; `abnahme`:
-    e2e/wp19-abnahme-anlagen-konti.spec.mjs (je eigene Räume, kein gemeinsamer Zustand). */
+    e2e/wp19-abnahme-anlagen-konti.spec.mjs; `abnahmePflege`: e2e/wp19-abnahme-pflege.spec.mjs; `eigenerBereich`: e2e/bp1-eigener-bereich.spec.mjs (je eigene Räume, kein gemeinsamer Zustand). */
 export const MODULE_UMGEBUNG_VAR = "CENTRIC_E2E_MODULE";
 /** Die Projekte, in denen e2e/branchenmodule-ablauf.spec.mjs läuft: Tablet quer (1024x768) und Telefon (390x844). */
 export const MODULE_PROJEKTE = Object.freeze(["1024x768", "390x844"]);
 /** Die Projekte der Abnahme WP-19.13 (e2e/wp19-abnahme-anlagen-konti.spec.mjs): Telefon 360 und 390, Tablet hoch und quer. */
 export const ABNAHME_PROJEKTE = Object.freeze(["360x740", "390x844", "768x1024", "1024x768"]);
+/** Die Projekte der Abnahme Pflege (e2e/wp19-abnahme-pflege.spec.mjs): dieselben vier Größen, eigene Räume „abnahme-pflege“. */
+export const ABNAHME_PFLEGE_PROJEKTE = ABNAHME_PROJEKTE;
+/** Die Projekte der Prüfung „eigener Bereich“ (e2e/bp1-eigener-bereich.spec.mjs, BP-B1): Telefon 390 und Tablet quer; eigene Räume, die wie die Räume der
+    Abnahme Pflege geseedet werden (Präfix „abnahme-pflege“: vier Personen im Dienst mit Qualifikationen, Beschäftigte, Schichtverantwortung). */
+export const EIGENER_BEREICH_PROJEKTE = Object.freeze(["390x844", "1024x768"]);
 /** Raumname je Projekt. */
 export const moduleRaum = (projekt, teil = "") => `e2e-module-${teil ? `${teil}-` : ""}${String(projekt).toLowerCase().replace(/[^a-z0-9_-]/g, "-")}`;
 
@@ -72,12 +77,14 @@ export async function moduleTestumgebungStarten({ versatz, weg, projekte = MODUL
   const raeume = Object.fromEntries(projekte.map((p) => [p, moduleRaum(p)]));
   const restRaeume = Object.fromEntries(projekte.map((p) => [p, moduleRaum(p, "rest")]));
   const abnahmeRaeume = Object.fromEntries(ABNAHME_PROJEKTE.map((p) => [p, moduleRaum(p, "abnahme")]));
+  const pflegeRaeume = Object.fromEntries(ABNAHME_PFLEGE_PROJEKTE.map((p) => [p, moduleRaum(p, "abnahme-pflege")]));
+  const bereichRaeume = Object.fromEntries(EIGENER_BEREICH_PROJEKTE.map((p) => [p, moduleRaum(p, "abnahme-pflege-bereich")]));
   const umg = moduleServerUmgebung({ daten, dist, admin, pfeffer, versatz });
   const seedEnv = { ...umg };
   delete seedEnv[MARKER_VAR];
   const geheim = await mkdtemp(path.join(tmpdir(), "centric-e2e-modulcodes-")); weg.push(geheim);
   const codedatei = path.join(geheim, "codes.json");
-  execFileSync(process.execPath, [path.join(WURZEL, "e2e", "module-seed.mjs"), codedatei, ...Object.values(raeume), ...Object.values(restRaeume), ...Object.values(abnahmeRaeume)], { cwd: WURZEL, env: seedEnv, stdio: "ignore" });
+  execFileSync(process.execPath, [path.join(WURZEL, "e2e", "module-seed.mjs"), codedatei, ...Object.values(raeume), ...Object.values(restRaeume), ...Object.values(abnahmeRaeume), ...Object.values(pflegeRaeume), ...Object.values(bereichRaeume)], { cwd: WURZEL, env: seedEnv, stdio: "ignore" });
   const codes = JSON.parse(readFileSync(codedatei, "utf8"));
   const srv = spawn(process.execPath, moduleServerArgumente(), { cwd: WURZEL, stdio: ["ignore", "ignore", "pipe"], env: umg });
   let fehlerLog = "";
@@ -90,7 +97,7 @@ export async function moduleTestumgebungStarten({ versatz, weg, projekte = MODUL
     }
     if (!da) throw new Error("Testserver der Module startet nicht" + (fehlerLog ? `: ${fehlerLog.split("\n").find((z) => /Error|Fehler/.test(z)) || ""}`.slice(0, 200) : ""));
     const je = (rs) => Object.fromEntries(Object.entries(rs).map(([p, r]) => [p, { raum: r, codes: codes[r] }]));
-    const umgebung = { basis: MODULE_BASIS, raeume: je(raeume), rest: je(restRaeume), abnahme: je(abnahmeRaeume) };
+    const umgebung = { basis: MODULE_BASIS, raeume: je(raeume), rest: je(restRaeume), abnahme: je(abnahmeRaeume), abnahmePflege: je(pflegeRaeume), eigenerBereich: je(bereichRaeume) };
     process.env[MODULE_UMGEBUNG_VAR] = JSON.stringify(umgebung);
     return { umgebung, aufraeumen };
   } catch (x) {

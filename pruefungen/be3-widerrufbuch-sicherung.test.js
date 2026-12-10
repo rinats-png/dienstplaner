@@ -680,6 +680,52 @@ describe.skipIf(!BASH)("BE-3: eigener Sicherungsjob (Stub-restic, lokales Reposi
     expect(job().code).toBe(0);
     expect(await statusLesen()).toMatchObject({ ergebnis: "ok", host: "centric" });
   }, LIMIT);
+
+  it("Auflage 1: nur die Generation einer Konto-Mitgliedschaft zurückgesetzt (Eintrag da, Generation kleiner): Job erkennt Rücksprung, sichert NICHT", async () => {
+    let sich;
+    try {
+      const kennung = M.kb.mitgliedKennung(K.A1.id, RAUM, PFEFFER);
+      let b = await M.kb.kontobuchLesen(ZUSTAND, { pfeffer: PFEFFER });
+      expect(M.kb.mitgliederEintragen(b, [{ kennung, generation: 3 }], "t")).toBe(1);
+      await M.kb.kontobuchSchreiben(ZUSTAND, b, { pfeffer: PFEFFER });
+      let j = job();
+      expect(j.code, j.aus).toBe(0);
+      sich = await roh("konten"); /* der gesicherte Stand (Generation 3) — Rückweg, damit spätere Läufe stimmig bleiben */
+      const vorher = await snapshots();
+      /* Gültig gesiegelt, gleiche Herkunft, gleiche Einträge — nur die Mindestgeneration ist kleiner. */
+      b = await M.kb.kontobuchLesen(ZUSTAND, { pfeffer: PFEFFER });
+      b.mitglieder[kennung].generation = 2;
+      await M.kb.kontobuchSchreiben(ZUSTAND, b, { pfeffer: PFEFFER });
+      j = job();
+      expect(j.code, j.aus).toBe(3);
+      expect(j.aus).toMatch(/RÜCKSPRUNG ERKANNT/);
+      expect(await statusLesen()).toMatchObject({ ergebnis: "ruecksprung", fehlend: 1 });
+      expect(await snapshots(), "kein neuer Snapshot").toEqual(vorher);
+    } finally {
+      if (sich) await writeFile(buchDatei("konten"), sich);
+      vergessen();
+    }
+    expect(job().code).toBe(0);
+  }, LIMIT);
+
+  it("Auflage 2: beschädigtes Buch im Zustand — Werkzeug-Code 2 wird vom Job NICHT hingenommen (Exit 2, nichts gesichert)", async () => {
+    const sich = await roh("konten");
+    try {
+      await writeFile(buchDatei("konten"), sich.toString("utf8").slice(0, Math.floor(sich.length / 2)));
+      const vorher = await snapshots();
+      const backups = (await stubLog()).split("restic backup").length;
+      const j = job();
+      expect(j.code, j.aus).toBe(2);
+      expect(j.aus).toMatch(/Prüfung der Widerrufbücher gescheitert \(Code 2\)/);
+      expect(await statusLesen()).toMatchObject({ ergebnis: "fehler", schritt: "pruefen", code: 2 });
+      expect(await snapshots(), "kein neuer Snapshot").toEqual(vorher);
+      expect((await stubLog()).split("restic backup").length, "kein restic backup").toBe(backups);
+    } finally {
+      await writeFile(buchDatei("konten"), sich);
+      vergessen();
+    }
+    expect(job().code).toBe(0);
+  }, LIMIT);
 });
 
 describe("BE-3: Vereinigung verweigert, was nicht sicher ist — nichts angefasst", () => {
@@ -745,6 +791,14 @@ describe("BE-3: Vereinigung verweigert, was nicht sicher ist — nichts angefass
     const kaputt = path.join(T, "kopien", "manipuliert-codes");
     const k = werkzeug(["widerrufbuch-pruefen", "--zustand", ZUSTAND, "--vorher", kaputt]);
     expect(k.code, k.aus).toBe(2);
+  });
+
+  it("Auflage 2: widerrufbuch-pruefen verweigert eine gültig gesiegelte Vergleichskopie anderer Herkunft (Code 2)", () => {
+    const fremd = path.join(T, "kopien", "andere-herkunft");
+    const r = werkzeug(["widerrufbuch-pruefen", "--zustand", ZUSTAND, "--vorher", fremd]);
+    expect(r.code, r.aus).toBe(2);
+    expect(r.aus).toMatch(/anderen Umgebung/);
+    expect(r.aus).not.toMatch(/WIDERRUFBUCH-PRUEFUNG /);
   });
 });
 
@@ -876,7 +930,7 @@ describe("BE-3: reine Bausteine (feste Uhr)", () => {
     expect(L({ ergebnis: "fehler", schritt: "restic-backup", letzte_erfolgreiche: iso(JETZT - STUNDE) }, { jetzt: JETZT }).text)
       .toMatch(/gescheitert \(Schritt restic-backup\)/);
     /* Eindeutige Exit-Codes: 3 nur Rücksprung, 4 restic, 5 Vergleichsstand fehlt, 78 Konfiguration. */
-    expect(M.ws.EXIT_BEDEUTUNG).toMatchObject({ 3: "(Rücksprung)", 4: "(restic gescheitert)", 5: "(Vergleichsstand fehlt)", 78: "(Konfiguration)" });
+    expect(M.ws.EXIT_BEDEUTUNG).toMatchObject({ 2: "(Buch beschädigt oder fremd)", 3: "(Rücksprung)", 4: "(restic gescheitert)", 5: "(Vergleichsstand fehlt)", 78: "(Konfiguration)" });
     expect(L({ ergebnis: "fehler", schritt: "restic-check", code: 4 }, { jetzt: JETZT }).text)
       .toMatch(/gescheitert \(Schritt restic-check, Code 4 \(restic gescheitert\)\)/);
     expect(L({ ergebnis: "fehler", schritt: "konfiguration", code: "78; x" }, { jetzt: JETZT }).text).toMatch(/\(Schritt konfiguration\)/);
@@ -919,5 +973,13 @@ describe("BE-3: reine Bausteine (feste Uhr)", () => {
     expect(M.ws.gemeinsameHerkunft(M.wb.buchNeu(), M.wb.buchNeu())).toBe(false);
     /* Ein verschwundenes Buch ist immer ein Befund. */
     expect(M.ws.fehlendeEintraege(null, M.kb.kontobuchNeu(), "konten")).toBe(1);
+  });
+
+  it("Auflage 1: fehlendeEintraege zählt eine kleinere Mindestgeneration (Eintrag vorhanden) als fehlend — nur bei Konten", () => {
+    const h = (n) => n.toString(16).padStart(64, "0");
+    const buch = (g) => { const b = M.kb.kontobuchNeu(); b.mitglieder[h(1)] = { am: "2026-11-14T08:00:00.000Z", grund: "t", generation: g }; return b; };
+    expect(M.ws.fehlendeEintraege(buch(2), buch(3), "konten")).toBe(1);
+    expect(M.ws.fehlendeEintraege(buch(3), buch(3), "konten")).toBe(0);
+    expect(M.ws.fehlendeEintraege(buch(4), buch(3), "konten")).toBe(0);
   });
 });

@@ -28,6 +28,13 @@ export const MODULE_ZUGAENGE = Object.freeze({ leitung: ["l1", "leitung"], plane
 export const MODULE_ZUGAENGE_ABNAHME = Object.freeze({ mitarbeiter: ["p1", "mitarbeiter"] });
 export const ABNAHME_PRAEFIX = "e2e-module-abnahme-";
 
+/** Räume der Abnahme Pflege (WP-19.13, WP-19.4/19.5): Präfix, ein weiterer Zugang (Schichtverantwortung der Einheit e1) und Ergänzungen am Betrieb. */
+export const ABNAHME_PFLEGE_PRAEFIX = "e2e-module-abnahme-pflege-";
+export const MODULE_ZUGAENGE_PFLEGE = Object.freeze({ schichtverantwortung: ["sv1", "subplaner"] });
+/** Qualifikationen der Pflege-Abnahme (erfundene Kennungen). */
+export const PFLEGE_QUALIFIKATIONEN = Object.freeze([{ id: "pfk", name: "Pflegefachkraft", fachkraft: true }, { id: "pa", name: "Pflegeassistenz", fachkraft: false },
+  { id: "bk", name: "Betreuungskraft § 43b", fachkraft: false }]);
+
 /** Erfundene Namen. */
 const NAMEN = ["Lerche", "Ahorn", "Mohn", "Weide"];
 export const MODULE_PERSONEN = Object.freeze(NAMEN.map((n, i) => ({ id: `p${i + 1}`, name: `Testwache ${n}` })));
@@ -52,6 +59,36 @@ export function moduleBetrieb(baueLeerenBetrieb, id) {
       wochenstunden: 40, bereich: "ALLE", qualifikationen: [] })),
   ];
   m.abweichungen = Object.fromEntries(IM_DIENST.map((pid) => [`${pid}|${MODULE_TAG}`, "F"]));
+  return m;
+}
+
+/**
+ * Ergänzung für die Räume der Abnahme Pflege (rein): Qualifikationen, vier Personen im Frühdienst (zwei Fachkräfte, eine Assistenz, eine Betreuungskraft)
+ * und eine Schichtverantwortung der Einheit e1 (Person sv1, Bereich e1, keine Schicht).
+ * @param {any} m der Betrieb aus moduleBetrieb
+ */
+export function pflegeAbnahmeErgaenzen(m) {
+  const e1 = m.einheiten[0].id;
+  m.qualifikationen = PFLEGE_QUALIFIKATIONEN.map((q) => ({ ...q }));
+  const quals = { p1: ["pfk"], p2: ["pfk"], p3: ["pa"], p4: ["bk"] };
+  m.personen = m.personen.map((p) => (quals[p.id] ? { ...p, qualifikationen: quals[p.id] } : p));
+  m.abweichungen = { ...m.abweichungen, [`p4|${MODULE_TAG}`]: "F" };
+  m.personen.push({ id: "sv1", vorname: "Stab", nachname: "Lerchenstab-sv1", rolle: "subplaner", status: "aktiv", wochenstunden: 40, bereich: e1, qualifikationen: [],
+    zugehoerigkeit: [{ einheitId: e1, ab: "2020-01-01" }] });
+  return m;
+}
+
+/** Räume der Prüfung „eigener Bereich“ (BP-B1, e2e/bp1-eigener-bereich.spec.mjs): Raumname „abnahme-pflege-bereich“, also auch Räume der Abnahme Pflege. */
+export const EIGENER_BEREICH_PRAEFIX = "e2e-module-abnahme-pflege-bereich-";
+
+/**
+ * Ergänzung für die Räume „eigener Bereich“ (rein): die Beschäftigte (Person p1) trägt wie jede echte Beschäftigte die Rolle „mitarbeiter“ und ihre Einheit,
+ * damit sie die Telefonansicht („Mein Plan“) bekommt — die Vorgabe der Beschäftigten im Schichtdienst. Die Räume der Abnahme Pflege bleiben unverändert.
+ * @param {any} m der Betrieb aus moduleBetrieb
+ */
+export function eigenerBereichErgaenzen(m) {
+  const e1 = m.einheiten[0].id;
+  m.personen = m.personen.map((p) => (p.id === "p1" ? { ...p, rolle: "mitarbeiter", bereich: e1 } : p));
   return m;
 }
 
@@ -88,10 +125,15 @@ async function seedSchreiben(raeume) {
   const codes = {};
   for (const raum of raeume) {
     if (!/^[a-z0-9][a-z0-9_-]{2,79}$/i.test(raum)) throw new Error("Kein gültiger Raumname.");
-    const g = G.personenAngleichen(moduleBestand(baueLeerenBetrieb));
+    const pflege = raum.startsWith(ABNAHME_PFLEGE_PRAEFIX);
+    const b0 = moduleBestand(baueLeerenBetrieb);
+    if (pflege) pflegeAbnahmeErgaenzen(b0.mandanten[0]);
+    if (raum.startsWith(EIGENER_BEREICH_PRAEFIX)) eigenerBereichErgaenzen(b0.mandanten[0]);
+    const g = G.personenAngleichen(b0);
     await B.bestandSchreiben(store, raum, g, { durch: "E2E-Seed Module (synthetisch)" });
     codes[raum] = {};
-    for (const [k, [person, rolle]] of Object.entries({ ...MODULE_ZUGAENGE, ...(raum.startsWith(ABNAHME_PRAEFIX) ? MODULE_ZUGAENGE_ABNAHME : {}) })) {
+    for (const [k, [person, rolle]] of Object.entries({ ...MODULE_ZUGAENGE, ...(raum.startsWith(ABNAHME_PRAEFIX) ? MODULE_ZUGAENGE_ABNAHME : {}),
+      ...(pflege ? MODULE_ZUGAENGE_PFLEGE : {}) })) {
       const code = moduleCode();
       await kontoSchreiben(store, ablageSchluessel(code), { name: `E2E Module ${k}`, bestand: raum, rolle, person, betrieb: 0, mandantId: g.mandanten[0].id,
         demo: false, gruppe: null, hinweis: null, angelegt: AM });

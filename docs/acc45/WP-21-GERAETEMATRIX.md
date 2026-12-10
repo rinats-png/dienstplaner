@@ -314,3 +314,15 @@ Der Schnellfilter war bereits in Teil 2 festgelegt und umgesetzt (B12, Abschnitt
 ### 10.5 Weiter offen
 
 vollständige Browsermessung an allen acht Viewports, echte Geräte, Vorlesesoftware, Kartenansicht (wp40-6), Rücknahme des Hinweises für weitere Ansichten nach Messung.
+
+## 11 Teil 5: Bedienabläufe an allen acht Viewports im Browser (P7, 10.12.2026)
+
+Messung mit `pruefungen/browser/geraete-wp21-ablaeufe.mjs` über `werkzeug/isoliert.sh` (Chromium, Loopback, Wegwerfserver mit Demobestand aus erfundenen Personen), alle sechs Rollen, alle acht Viewports (360x740, 390x844, 430x932, 768x1024, 1024x768, 740x360, 844x390, 932x430), 288 Läufe, dazu 28 Tastatur- und Lesesonden.
+
+- Erster Lauf: 273 von 288 bestanden. Sonden 28 von 28.
+- Befunde und Behebung:
+  - 8 Läufe Mitarbeiter „Plan, Tausch suchen“: Messskript veraltet (Reiter heißt „Plan“, Mein Plan startet in der Wochenansicht, das Tauschgesuch hat die Rückfrage „Jetzt veröffentlichen“). Skript angepasst; die Prüfung wurde dabei nicht gelockert, der Ablauf endet weiter mit der Meldung „Tauschgesuch eingestellt“. Danach 8 von 8.
+  - 5 Läufe Planung und Schichtverantwortung „Schichtübergabe“: die Marken „Übergabe fehlt“ (`button.uv-pill`) waren 23 px hoch (Ziel unter 24 px). Behoben in `src/ansichten/schichtuebergabe.jsx` (`minHeight: 32`). Danach Planung und Schichtverantwortung je 8 von 8.
+  - 2 Läufe Mitarbeiter „Stempeln“ (768x1024, 1024x768): Neuzeichnen während der Messung („not attached“); Messung wiederholt jetzt einmal wie schon der Klick. Danach 8 von 8.
+- Ergebnis: alle Abläufe (Stempeln, Plan freigeben, Tag öffnen, Übergabe, Krankmeldung, Antrag, Tauschgesuch, Konto) an allen acht Viewports bestanden: keine Seite quer, keine Ziele unter 24 px, kein verdecktes Ziel. Regressionslauf `geraete-wp21.mjs`: 114 von 114 Zeilen ohne Befund.
+- Nicht gemessen: axe-Prüfung dieser Abläufe (nicht Teil des Messskripts), Startsaldo und Kontobeginn über das Konto hinaus (Ablauf „Mehr: Konto“ liest nur), echte Geräte, Vorlesesoftware und Kartenansicht bleiben offen (10.5).
