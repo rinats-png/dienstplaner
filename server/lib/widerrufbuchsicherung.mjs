@@ -154,7 +154,7 @@ export function fehlendeEintraege(aktuell, vorher, art) {
  * Exit-Codes des Jobs deploy/sicherung/widerrufbuch-sicherung.sh (Tabelle dort und in
  * docs/acc45/ABNAHME-V4-BE3-WIDERRUFBUCH-SICHERUNG.md §2.2.1). 3 gilt NUR für einen erkannten Rücksprung.
  */
-export const EXIT_BEDEUTUNG = Object.freeze({ 1: "(Fehler)", 3: "(Rücksprung)", 4: "(restic gescheitert)",
+export const EXIT_BEDEUTUNG = Object.freeze({ 1: "(Fehler)", 2: "(Buch beschädigt oder fremd)", 3: "(Rücksprung)", 4: "(restic gescheitert)",
   5: "(Vergleichsstand fehlt)", 75: "(anderer Lauf aktiv)", 78: "(Konfiguration)", 124: "(Zeitgrenze Container)" });
 
 /**
