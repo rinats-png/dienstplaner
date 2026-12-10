@@ -4,7 +4,7 @@ Erzeugt von `werkzeug/acc45-backlog.mjs` aus `docs/acc45/work-packages.json` (ni
 
 **Kritischer Pfad gemeinsam** (offener Entwicklungsaufwand, ohne extern): WP-I4 → WP-I7 → WP-I8 → WP-I9 → WP-I34 → WP-I37 = **39–69 PT**
 **Ohne Intelligence:** WP-23 = **21–36 PT**
-**Offener Entwicklungsaufwand:** 374,38–654,45 PT in 166 Paketen (zuzüglich 34 externe Abnahmen/Entscheidungen)
+**Offener Entwicklungsaufwand:** 372,58–650,95 PT in 164 Paketen (zuzüglich 32 externe Abnahmen/Entscheidungen)
 
 WP-09 ist nur Livegang-Reihenfolge und zählt im Pfad nicht als Abhängigkeit. Der Graph zeigt nur offene Pakete.
 
@@ -35,18 +35,17 @@ flowchart LR
     OPT_2["OPT-2<br/>BLOCKED"]
     OPT_4["OPT-4<br/>BLOCKED"]
     WR_4["WR-4<br/>BLOCKED"]
-    WR_5["WR-5<br/>BLOCKED"]
+    WR_5["WR-5<br/>READY"]
     WR_7["WR-7<br/>BLOCKED"]
     WR_8["WR-8<br/>BLOCKED"]
     WR_9["WR-9<br/>BLOCKED"]
     WR_BETREIBER["WR-BETREIBER<br/>BLOCKED"]
-    WP_19_B6["WP-19-B6<br/>BLOCKED"]
     WP_48_GB["WP-48-GB<br/>IN_PROGRESS"]
     WP_ST1["WP-ST1<br/>BLOCKED"]
     ABN_A2["ABN-A2<br/>BLOCKED"]
     ABN_A3["ABN-A3<br/>BLOCKED"]
     ABN_S2["ABN-S2<br/>BLOCKED"]
-    ABN_C1["ABN-C1<br/>BLOCKED"]
+    ABN_C1["ABN-C1<br/>READY"]
     WP_ZEIT["WP-ZEIT<br/>IN_PROGRESS"]
     BE_3["BE-3<br/>BLOCKED"]
     REL_0c["REL-0c<br/>BLOCKED"]
@@ -145,7 +144,6 @@ flowchart LR
   subgraph folge[Folgepakete]
     WP_14c["WP-14c<br/>REVIEW"]
     WP_16b["WP-16b<br/>REVIEW"]
-    WP_24b["WP-24b<br/>BLOCKED"]
     WP_28b["WP-28b<br/>IN_PROGRESS"]
     WP_07b["WP-07b<br/>REVIEW"]
     WP_PILOT["WP-PILOT<br/>IN_PROGRESS"]
@@ -182,7 +180,7 @@ flowchart LR
     GATE_VPS_SIGNATUR["GATE-VPS-SIGNATUR<br/>BLOCKED"]
     K4_P1["K4-P1<br/>BLOCKED"]
     V4_4c["V4-4c<br/>BLOCKED"]
-    V4_4d["V4-4d<br/>BLOCKED"]
+    V4_4d["V4-4d<br/>READY"]
   end
   subgraph extern[Extern/Entscheidungen]
     E_1["E-1<br/>BLOCKED"]
@@ -195,7 +193,6 @@ flowchart LR
     E_8["E-8<br/>READY"]
     E_9["E-9<br/>READY"]
     E_10["E-10<br/>READY"]
-    E_11["E-11<br/>READY"]
     E_12["E-12<br/>READY"]
     E_13["E-13<br/>READY"]
     E_14["E-14<br/>BLOCKED"]
@@ -206,7 +203,6 @@ flowchart LR
     E_18["E-18<br/>BLOCKED"]
     E_19["E-19<br/>READY"]
     E_20["E-20<br/>BLOCKED"]
-    E_21["E-21<br/>READY"]
     E_22["E-22<br/>READY"]
     E_23["E-23<br/>BLOCKED"]
     E_24["E-24<br/>BLOCKED"]
@@ -232,14 +228,12 @@ flowchart LR
   E_6 --> WP_42
   E_7 --> WP_42
   E_8 --> WP_42
-  E_11 --> WP_42
   E_12 --> WP_42
   E_13 --> WP_42
   E_14 --> WP_42
   E_15 --> WP_42
   E_17 --> WP_42
   E_18 --> WP_42
-  E_21 --> WP_42
   E_22 --> WP_42
   E_9 --> WP_42
   E_10 --> WP_42
@@ -256,7 +250,6 @@ flowchart LR
   WP_44 --> WP_42a
   WP_14c --> WP_42a
   WP_16b --> WP_42a
-  WP_24b --> WP_42a
   WP_28b --> WP_42a
   WP_07b --> WP_42a
   WP_16c --> WP_42a
@@ -264,7 +257,6 @@ flowchart LR
   WP_16 --> WP_48
   WP_16 --> WP_14c
   WP_16 --> WP_16b
-  E_21 --> WP_24b
   WP_16 --> WP_07b
   WP_19_1 --> WP_19_2
   WP_19_1 --> WP_19_3
@@ -290,7 +282,6 @@ flowchart LR
   WP_19_10 --> WP_19_13
   WP_19_11 --> WP_19_13
   WP_19_12 --> WP_19_13
-  E_21 --> WP_I1
   WP_I7 --> WP_I8
   WP_I7 --> WP_I9
   WP_I8 --> WP_I9
@@ -369,7 +360,6 @@ flowchart LR
   WP_40 --> WP_42R2
   WP_14c --> WP_42R2
   WP_16b --> WP_42R2
-  WP_24b --> WP_42R2
   ABN_S2_b --> WP_42R2
   IMP_6 --> IMP_7
   WR_5 --> WR_7
@@ -470,7 +460,7 @@ flowchart LR
 | WP-27c | folge | P2 | 1,5–3 | 0 | WP-27 | – | opus | INTEGRATED |
 | WP-47b | folge | P2 | 2–4 | 0 | WP-47, WP-24 | daten.mjs | opus | INTEGRATED |
 | WP-16b | folge | P2 | 0,5–1,5 | 0,1–0,3 | WP-16 | daten.mjs | opus | REVIEW |
-| WP-24b | folge | P2 | 1,5–3 | 1,5–3 | WP-24, E-21 | – | opus | BLOCKED |
+| WP-24b | folge | P2 | 1,5–3 | 0 | WP-24, E-21 | – | opus | INTEGRATED |
 | WP-28b | folge | P2 | 1,5–3 | 0,5–1 | WP-28, WP-47 | – | sonnet | IN_PROGRESS |
 | WP-28c | folge | P2 | 3–5 | 0 | – | daten.mjs | opus | INTEGRATED |
 | WP-07b | folge | P1 | 2–4 | 0,4–0,8 | WP-07, WP-16 | daten.mjs, stempelintegritaet.mjs | opus | REVIEW |
@@ -536,7 +526,7 @@ flowchart LR
 | E-8 | extern | P1 | 0,25–0,5 | 0,25–0,5 | WP-05 | – | – | READY |
 | E-9 | extern | P1 | 0,5–1 | 0,5–1 | – | – | – | READY |
 | E-10 | extern | P1 | 0,25 | 0,25 | WP-32, WP-32d | – | – | READY |
-| E-11 | extern | P1 | 0,25–0,5 | 0,25–0,5 | WP-31 | – | – | READY |
+| E-11 | extern | P1 | 0,25–0,5 | 0 | WP-31 | – | – | DONE |
 | E-12 | extern | P1 | 0,25–0,5 | 0,25–0,5 | WP-32 | – | – | READY |
 | E-13 | extern | P1 | 0,25 | 0,25 | WP-03 | – | – | READY |
 | E-14 | extern | P1 | 0,25–0,5 | 0,25–0,5 | E-13 | – | – | BLOCKED |
@@ -547,7 +537,7 @@ flowchart LR
 | E-18 | extern | P1 | 0,5–1 | 0,5–1 | WP-36 | – | – | BLOCKED |
 | E-19 | extern | P2 | 0,5–1 | 0,5–1 | – | – | – | READY |
 | E-20 | extern | P2 | 0,25–0,5 | 0,25–0,5 | – | – | – | BLOCKED |
-| E-21 | extern | P2 | 0,5–1 | 0,5–1 | – | – | – | READY |
+| E-21 | extern | P2 | 0,5–1 | 0 | – | – | – | DONE |
 | E-21i | extern | P2 | 0,5–1 | 0 | – | – | – | DONE |
 | E-22 | extern | P2 | 1–3 | 1–3 | – | – | – | READY |
 | E-23 | extern | P2 | 0,25–0,5 | 0,25–0,5 | WP-42 | – | – | BLOCKED |
@@ -600,7 +590,7 @@ flowchart LR
 | WR-2 | acc45 | P1 | 1,5 | 0 | WR-1 | daten.mjs | opus | INTEGRATED |
 | WR-3 | acc45 | P1 | 2,5 | 0 | WR-2 | daten.mjs | opus | INTEGRATED |
 | WR-4 | acc45 | P1 | 1 | 1 | WR-3 | daten.mjs | opus | BLOCKED |
-| WR-5 | acc45 | P1 | 2 | 2 | WR-1, WR-2, WR-3 | daten.mjs | sonnet | BLOCKED |
+| WR-5 | acc45 | P1 | 2 | 2 | WR-1, WR-2, WR-3 | daten.mjs | sonnet | READY |
 | WR-6 | acc45 | P2 | 1 | 0 | WR-3 | daten.mjs | sonnet | INTEGRATED |
 | WR-7 | acc45 | P1 | 0,75 | 0,75 | WR-5 | daten.mjs | opus | BLOCKED |
 | WR-8 | acc45 | P2 | 0,25 | 0,25 | WR-7 | daten.mjs | sonnet | BLOCKED |
@@ -617,7 +607,7 @@ flowchart LR
 | WP-21-SV | acc45 | P2 | 1–2 | 0 | – | App.jsx | sonnet | INTEGRATED |
 | WP-19-B4 | acc45 | P3 | 0,5–1 | 0 | – | – | sonnet | INTEGRATED |
 | WP-19-B5 | acc45 | P3 | 0,3–0,8 | 0 | – | – | sonnet | INTEGRATED |
-| WP-19-B6 | acc45 | P3 | 0,3–0,5 | 0,3–0,5 | – | – | sonnet | BLOCKED |
+| WP-19-B6 | acc45 | P3 | 0,3–0,5 | 0 | – | – | sonnet | INTEGRATED |
 | WP-48-GB | acc45 | P2 | 1–3 | 0,5–1,5 | – | daten.mjs, App.jsx | opus | IN_PROGRESS |
 | ABNAHME-V4 | acc45 | P1 | 3–6 | 0 | – | – | opus | INTEGRATED |
 | WP-ST1 | acc45 | P1 | 2–5 | 2–5 | – | – | opus | BLOCKED |
@@ -628,7 +618,7 @@ flowchart LR
 | ABN-A4 | acc45 | P2 | 1–3 | 0 | – | – | opus | INTEGRATED |
 | RB-P217 | folge | P1 | 1–2 | 1–2 | – | – | sonnet + opus | BLOCKED |
 | ABN-S2 | acc45 | P1 | 1–3 | 1–3 | – | – | opus | BLOCKED |
-| ABN-C1 | acc45 | P3 | 0,5–1 | 0,5–1 | – | – | opus | BLOCKED |
+| ABN-C1 | acc45 | P3 | 0,5–1 | 0,5–1 | – | – | opus | READY |
 | ABN-B3 | acc45 | P3 | 0,25–0,5 | 0 | – | – | opus | INTEGRATED |
 | QS-6 | acc45 | P3 | 0,25–0,5 | 0 | – | – | sonnet | INTEGRATED |
 | QS-ZEIT | acc45 | P3 | 0,25–0,5 | 0 | – | – | sonnet | INTEGRATED |
@@ -708,7 +698,7 @@ flowchart LR
 | WEBSITE-W8 | acc45 | P2 | 0,25–0,5 | 0,25–0,5 | – | – | sonnet | BLOCKED |
 | V4-4c | folge | P2 | 1–2 | 1–2 | V4-4 | – | sonnet | BLOCKED |
 | V4-4e | folge | P2 | 0,5–1 | 0 | – | – | sonnet | INTEGRATED |
-| V4-4d | folge | P2 | 0,5–1 | 0,5–1 | V4-4b, V4-4e | – | sonnet | BLOCKED |
+| V4-4d | folge | P2 | 0,5–1 | 0,5–1 | V4-4b, V4-4e | – | sonnet | READY |
 | WEBSITE-W8-1 | acc45 | P1 | 0,25–0,5 | 0,25–0,5 | – | – | sonnet | BLOCKED |
 | W225 | acc45 | P0 | 0,5–1 | 0 | – | daten.mjs, rechte.mjs, package.json | opus | INTEGRATED |
 | W225-LIEFERUNG | acc45 | P0 | 0,25–0,5 | 0,25–0,5 | W225 | – | sonnet | BLOCKED |

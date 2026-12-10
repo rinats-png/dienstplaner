@@ -3,20 +3,20 @@
   "hinweis": "Einzige maßgebliche Quelle für Pakete, Status, Statusstufen, Aufwand und Abhängigkeiten. Ändern nur hier, danach node werkzeug/acc45-backlog.mjs status-schreiben. Kopfzahlen (anzahl … kritischerPfad) werden erzeugt.",
   "anzahl": 336,
   "statusZaehlung": {
-    "BLOCKED": 123,
-    "READY": 27,
+    "BLOCKED": 118,
+    "READY": 28,
     "IN_PROGRESS": 33,
     "REVIEW": 18,
-    "INTEGRATED": 129,
-    "DONE": 6
+    "INTEGRATED": 131,
+    "DONE": 8
   },
   "jeStrang": {
     "acc45": {
       "pakete": 184,
-      "offen": 87,
+      "offen": 86,
       "restPT": {
-        "min": 106.37499999999999,
-        "max": 195.54999999999995
+        "min": 106.07499999999999,
+        "max": 195.04999999999995
       }
     },
     "wp19": {
@@ -37,24 +37,24 @@
     },
     "folge": {
       "pakete": 62,
-      "offen": 40,
+      "offen": 39,
       "restPT": {
-        "min": 39.5,
-        "max": 69.4
+        "min": 38,
+        "max": 66.4
       }
     },
     "extern": {
       "pakete": 35,
-      "offen": 34,
+      "offen": 32,
       "restPT": {
-        "min": 20.35,
-        "max": 46.1
+        "min": 19.6,
+        "max": 44.6
       }
     }
   },
   "offenerAufwandPT": {
-    "min": 374.3750000000001,
-    "max": 654.4500000000003
+    "min": 372.5750000000001,
+    "max": 650.9500000000003
   },
   "kritischerPfad": {
     "summe": 54,
@@ -1687,12 +1687,12 @@
       "prio": "P2",
       "aufwandPT": {"min":1.5,"max":3},
       "abhaengigkeiten": ["WP-24","E-21"],
-      "status": "BLOCKED",
+      "status": "INTEGRATED",
       "stufen": {
-        "implementiert": {"wert":false,"beleg":null},
+        "implementiert": {"wert":true,"beleg":"ded3b1a7, 75af9ff1 (W80 F6)"},
         "lokalGetestet": {"wert":false,"beleg":null},
-        "reviewt": {"wert":false,"beleg":null},
-        "integriert": {"wert":false,"beleg":null},
+        "reviewt": {"wert":true,"beleg":"Opus-Nacharbeit 75af9ff1 (W80)"},
+        "integriert": {"wert":true,"beleg":"Merge 123a3518 auf acc45/steuerung-archiv (W80 F6, dunkel); Aktivierung steht aus (AKT-1)"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
@@ -1706,7 +1706,7 @@
       "akzeptanz": "Stichtag-Regel für Feeds ohne Herkunft (Entscheidung bis 2026-12-01), Trockenlauf zählt je Raum, Codes ohne mandantId erfasst, Passwortwechsel-Verhalten nach Entscheidung",
       "tests": "kalender-feed-*",
       "dateien": "server/funktionen/kalender.mjs, RECHTEMATRIX.md",
-      "notiz": "SCHÄTZUNG; wartet auf Nutzerentscheidung (E-21, Stichtag bis 2026-12-01)."
+      "notiz": "SCHÄTZUNG; wartet auf Nutzerentscheidung (E-21, Stichtag bis 2026-12-01). Status 2026-12-10 nachgeführt: integriert, dunkel; Aktivierung steht aus."
     },
     {
       "id": "WP-28b",
@@ -3556,7 +3556,7 @@
       "aufwandPT": {"min":0.25,"max":0.5},
       "wartezeitAT": {"min":1,"max":3},
       "abhaengigkeiten": ["WP-31"],
-      "status": "READY",
+      "status": "DONE",
       "stufen": {
         "implementiert": {"wert":false,"beleg":null},
         "lokalGetestet": {"wert":false,"beleg":null},
@@ -3575,7 +3575,7 @@
       "akzeptanz": "laut Übergabeliste",
       "tests": "",
       "dateien": "–",
-      "notiz": "Produktionsblocker laut Übergabeliste: ja. Begleitaufwand und Wartezeit sind ANNAHMEN dieses Plans. Spätester Start (ANNAHME, Stand 2026-11-04; Durchlaufzeit nicht belegt): Variante A 2026-12-04, Variante B 2026-11-20; Herleitung in docs/acc45/BETREIBER-AUFGABEN-WEIHNACHTEN.md."
+      "notiz": "Produktionsblocker laut Übergabeliste: ja. Begleitaufwand und Wartezeit sind ANNAHMEN dieses Plans. Spätester Start (ANNAHME, Stand 2026-11-04; Durchlaufzeit nicht belegt): Variante A 2026-12-04, Variante B 2026-11-20; Herleitung in docs/acc45/BETREIBER-AUFGABEN-WEIHNACHTEN.md. Status 2026-12-10: abgelöst bzw. einzeln entschieden (extern, keine Produktionsstufe)."
     },
     {
       "id": "E-12",
@@ -3875,7 +3875,7 @@
       "aufwandPT": {"min":0.5,"max":1},
       "wartezeitAT": {"min":1,"max":10},
       "abhaengigkeiten": [],
-      "status": "READY",
+      "status": "DONE",
       "stufen": {
         "implementiert": {"wert":false,"beleg":null},
         "lokalGetestet": {"wert":false,"beleg":null},
@@ -3894,7 +3894,7 @@
       "akzeptanz": "laut Übergabeliste",
       "tests": "",
       "dateien": "–",
-      "notiz": "Produktionsblocker laut Übergabeliste: ja (JArbSchG/MuSchG). Begleitaufwand und Wartezeit sind ANNAHMEN dieses Plans. Fragen 4/6/7 bewusst zurückgestellt (2026-11-03); spätestens vor E-23. Spätester Start (ANNAHME, Stand 2026-11-04; Durchlaufzeit nicht belegt): Variante A 2026-11-05, Variante B 2026-11-05; Herleitung in docs/acc45/BETREIBER-AUFGABEN-WEIHNACHTEN.md."
+      "notiz": "Produktionsblocker laut Übergabeliste: ja (JArbSchG/MuSchG). Begleitaufwand und Wartezeit sind ANNAHMEN dieses Plans. Fragen 4/6/7 bewusst zurückgestellt (2026-11-03); spätestens vor E-23. Spätester Start (ANNAHME, Stand 2026-11-04; Durchlaufzeit nicht belegt): Variante A 2026-11-05, Variante B 2026-11-05; Herleitung in docs/acc45/BETREIBER-AUFGABEN-WEIHNACHTEN.md. Status 2026-12-10: abgelöst bzw. einzeln entschieden (extern, keine Produktionsstufe)."
     },
     {
       "id": "E-21i",
@@ -5375,7 +5375,7 @@
       "prio": "P1",
       "aufwandPT": {"min":2,"max":2},
       "abhaengigkeiten": ["WR-1","WR-2","WR-3"],
-      "status": "BLOCKED",
+      "status": "READY",
       "stufen": {
         "implementiert": {"wert":false,"beleg":null},
         "lokalGetestet": {"wert":false,"beleg":null},
@@ -5394,7 +5394,7 @@
       "akzeptanz": "Testplan T1 bis T20 aus KONTO-WIEDERHERSTELLUNG.md; rot vor grün; Protokoll ohne Geheimnisse",
       "tests": "siehe KONTO-WIEDERHERSTELLUNG.md, Testplan",
       "dateien": "pruefungen/konto-wiederherstellung*.test.js",
-      "notiz": "Entscheidung 12 (serverseitige Rate-Limits und Missbrauchstests) 2026-11-09. Abgleich 2026-11-12 (6c195b66, docs/acc45/BEREITSCHAFTSANALYSE-2026-11-12.md): T14–T18 und T20 sind durch die WR-3-Prüfungen abgedeckt (WIEDERAUFNAHME.md); es fehlt nur T19, abhängig von Betreiberentscheidung I.5."
+      "notiz": "Entscheidung 12 (serverseitige Rate-Limits und Missbrauchstests) 2026-11-09. Abgleich 2026-11-12 (6c195b66, docs/acc45/BEREITSCHAFTSANALYSE-2026-11-12.md): T14–T18 und T20 sind durch die WR-3-Prüfungen abgedeckt (WIEDERAUFNAHME.md); es fehlt nur T19, abhängig von Betreiberentscheidung I.5. Status 2026-12-10: Betreiberentscheidung liegt vor, Abhängigkeiten erledigt; startbereit."
     },
     {
       "id": "WR-6",
@@ -5851,12 +5851,12 @@
       "prio": "P3",
       "aufwandPT": {"min":0.3,"max":0.5},
       "abhaengigkeiten": [],
-      "status": "BLOCKED",
+      "status": "INTEGRATED",
       "stufen": {
-        "implementiert": {"wert":false,"beleg":null},
+        "implementiert": {"wert":true,"beleg":"a2d3c77e (W81), 58136438/8b575775 (W86)"},
         "lokalGetestet": {"wert":false,"beleg":null},
-        "reviewt": {"wert":false,"beleg":null},
-        "integriert": {"wert":false,"beleg":null},
+        "reviewt": {"wert":true,"beleg":"Opus-Nachtrag 8b575775 (W86)"},
+        "integriert": {"wert":true,"beleg":"Merge f855d162 auf acc45/steuerung-archiv (W81/W86 F9, Schalter, dunkel); Aktivierung steht aus (AKT-1)"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
@@ -5870,7 +5870,7 @@
       "akzeptanz": "Entscheidung von Betreiber und Datenschutz liegt vor; die Berichtigung nach Art. 16 bei ausgeschaltetem Modul verhält sich bei allen Modulen gleich, mit Tests",
       "tests": "pruefungen/modul-*.test.js",
       "dateien": "server/lib (modul-altwege.mjs, branchenmodule.mjs)",
-      "notiz": "Offen nach PR #247 (WP-19 B4), Aufwand SCHÄTZUNG. Frage an Betreiber und Datenschutz: Darf bei ausgeschaltetem Modul (modulAktiv falsch) eine Berichtigung nach Art. 16 gespeichert werden? Heute: bei den neueren Modulen blockiert, bei den fünf älteren (Posten, Bereichsplan, geteilter Dienst, Anlagen, Maschinenqualifikation) erlaubt. Zu entscheiden: alle blockieren, alle erlauben oder je Modul. Abhängigkeit ist die Entscheidung von Betreiber und Datenschutz (keine Paket-ID); bis dahin keine Codeänderung."
+      "notiz": "Offen nach PR #247 (WP-19 B4), Aufwand SCHÄTZUNG. Frage an Betreiber und Datenschutz: Darf bei ausgeschaltetem Modul (modulAktiv falsch) eine Berichtigung nach Art. 16 gespeichert werden? Heute: bei den neueren Modulen blockiert, bei den fünf älteren (Posten, Bereichsplan, geteilter Dienst, Anlagen, Maschinenqualifikation) erlaubt. Zu entscheiden: alle blockieren, alle erlauben oder je Modul. Abhängigkeit ist die Entscheidung von Betreiber und Datenschutz (keine Paket-ID); bis dahin keine Codeänderung. Status 2026-12-10 nachgeführt: integriert, dunkel; Aktivierung steht aus."
     },
     {
       "id": "WP-48-GB",
@@ -6160,7 +6160,7 @@
       "prio": "P3",
       "aufwandPT": {"min":0.5,"max":1},
       "abhaengigkeiten": [],
-      "status": "BLOCKED",
+      "status": "READY",
       "stufen": {
         "implementiert": {"wert":false,"beleg":null},
         "lokalGetestet": {"wert":false,"beleg":null},
@@ -6179,7 +6179,7 @@
       "akzeptanz": "Betreiberregel (O-6) festgelegt: Start verweigern oder dokumentierte Warnung; Test dazu",
       "tests": "nach Betreiberregel",
       "dateien": "server/",
-      "notiz": "Befund C-1 aus Strang C: Ein Start im Produktionsmodus ohne CENTRIC_PFEFFER wird nicht abgewiesen. P3, Betreiberpolitik."
+      "notiz": "Befund C-1 aus Strang C: Ein Start im Produktionsmodus ohne CENTRIC_PFEFFER wird nicht abgewiesen. P3, Betreiberpolitik. Status 2026-12-10: Betreiberentscheidung liegt vor, Abhängigkeiten erledigt; startbereit."
     },
     {
       "id": "ABN-B3",
@@ -8407,7 +8407,7 @@
       "prio": "P2",
       "aufwandPT": {"min":0.5,"max":1},
       "abhaengigkeiten": ["V4-4b","V4-4e"],
-      "status": "BLOCKED",
+      "status": "READY",
       "stufen": {
         "implementiert": {"wert":false,"beleg":null},
         "lokalGetestet": {"wert":false,"beleg":null},
@@ -8426,7 +8426,7 @@
       "akzeptanz": "Rechneransicht der Beschäftigten (Umschalter in „Mehr“) in einem Lauf bei 1280 px; 1024 px für die Leitung mit Schubladen-Navigation; zusätzliche CI-Zeit etwa 45 s (Schätzung); Selbsttest grün",
       "tests": "E2E (Projekt v4-visuell)",
       "dateien": "e2e/v4-visuell.*, pruefungen/v4-visuell-qa.test.js",
-      "notiz": "Umfangsklasse: RELEASE-UMFANG.\nPrioritätsbegründung: P2: Erweiterung der visuellen QA; blockiert den Release nicht.\nWartet auf V4-4b (PR #539 offen) und V4-4e. Quelle: Auftrag SSOT-Pakete 2 und Review PR #540 (2026-11-25). Aufwand SCHÄTZUNG, nicht gemessen."
+      "notiz": "Umfangsklasse: RELEASE-UMFANG.\nPrioritätsbegründung: P2: Erweiterung der visuellen QA; blockiert den Release nicht.\nWartet auf V4-4b (PR #539 offen) und V4-4e. Quelle: Auftrag SSOT-Pakete 2 und Review PR #540 (2026-11-25). Aufwand SCHÄTZUNG, nicht gemessen. Status 2026-12-10: Betreiberentscheidung liegt vor, Abhängigkeiten erledigt; startbereit."
     },
     {
       "id": "WEBSITE-W8-1",

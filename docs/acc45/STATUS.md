@@ -18,17 +18,17 @@ oder `"teilweise"`, jeweils mit Beleg (PR, Commit, Nachweis). „Geplant“, „
 <!-- AUTO:BEGIN -->
 Erzeugt aus `docs/acc45/work-packages.json` (Schema 2) mit `node werkzeug/acc45-backlog.mjs status-schreiben` — nicht von Hand ändern.
 
-**Pakete gesamt:** 336 · BLOCKED 123 · READY 27 · IN_PROGRESS 33 · REVIEW 18 · INTEGRATED 129 · DONE 6
+**Pakete gesamt:** 336 · BLOCKED 118 · READY 28 · IN_PROGRESS 33 · REVIEW 18 · INTEGRATED 131 · DONE 8
 
 | Strang | Pakete | BLOCKED | READY | IN_PROGRESS | REVIEW | INTEGRATED | DONE | offener Aufwand PT |
 |---|---|---|---|---|---|---|---|---|
-| ACC45 | 184 | 59 | 8 | 11 | 9 | 92 | 5 | 106,37–195,55 |
+| ACC45 | 184 | 56 | 10 | 11 | 9 | 93 | 5 | 106,07–195,05 |
 | WP-19-Module | 15 | 6 | 0 | 8 | 0 | 1 | 0 | 62,5–97,5 |
 | Intelligence | 40 | 17 | 0 | 9 | 0 | 14 | 0 | 166–292 |
-| Folgepakete | 62 | 23 | 3 | 5 | 9 | 22 | 0 | 39,5–69,4 |
-| Extern/Entscheidungen | 35 | 18 | 16 | 0 | 0 | 0 | 1 | 20,35–46,1 |
+| Folgepakete | 62 | 21 | 4 | 5 | 9 | 23 | 0 | 38–66,4 |
+| Extern/Entscheidungen | 35 | 18 | 14 | 0 | 0 | 0 | 3 | 19,6–44,6 |
 
-Offener Entwicklungsaufwand (ohne extern, ohne bedingtes WP-I35): **374,38–654,45 PT**. Integrierte Pakete zählen nicht mehr mit (bis 2026-11-03 zählten sie bis DONE weiter); was ihnen fehlt, steht als Statusstufe und in den externen Paketen.
+Offener Entwicklungsaufwand (ohne extern, ohne bedingtes WP-I35): **372,58–650,95 PT**. Integrierte Pakete zählen nicht mehr mit (bis 2026-11-03 zählten sie bis DONE weiter); was ihnen fehlt, steht als Statusstufe und in den externen Paketen.
 
 **Kritische Pfade** (offener Aufwand, Mitte der Spanne maßgeblich):
 
@@ -105,15 +105,15 @@ Vorhandenes Skript: deploy/sicherung/hilfen/bestaende-zaehlen.mjs. K4-Grundregel
 | W232 Werkzeugstand, Messverfahren, Ausgangsmessung | REVIEW | `w232/werkzeuge-messung` | Ohne unabhängige Prüfung bzw. Integration. |
 | RECHT-1 Rechtstexte gegen tatsächliches Programmverhalten abgleichen | IN_PROGRESS | `–` | Betreiber 08.12.2026: eigenständiges priorisiertes Paket. |
 
-### Bereit zum Start (11)
+### Bereit zum Start (14)
 
-RST-3 (folge, 1–2 PT) · RST-9 (folge, 1–1,5 PT) · FREIGABE-S2 (folge, 0,5–1 PT) · WEBSITE-W3b (acc45, 0,5 PT) · ABN-S2-de (acc45, 0,25–0,5 PT) · ABN-S2-H (acc45, 0,25–0,5 PT) · MODINERT-L3 (acc45, 0,25–0,5 PT) · MODULPRUEFUNG-AUTO (acc45, 0,5–1,5 PT) · N04-UI (acc45, 0,5–2 PT) · E7W-LISTE (acc45, 0,25–1 PT) · WP40-TEXTABSTAND (acc45, 0,25–0,5 PT)
+WR-5 (acc45, 2 PT) · ABN-C1 (acc45, 0,5–1 PT) · RST-3 (folge, 1–2 PT) · RST-9 (folge, 1–1,5 PT) · FREIGABE-S2 (folge, 0,5–1 PT) · WEBSITE-W3b (acc45, 0,5 PT) · ABN-S2-de (acc45, 0,25–0,5 PT) · ABN-S2-H (acc45, 0,25–0,5 PT) · MODINERT-L3 (acc45, 0,25–0,5 PT) · V4-4d (folge, 0,5–1 PT) · MODULPRUEFUNG-AUTO (acc45, 0,5–1,5 PT) · N04-UI (acc45, 0,5–2 PT) · E7W-LISTE (acc45, 0,25–1 PT) · WP40-TEXTABSTAND (acc45, 0,25–0,5 PT)
 
 ### In Arbeit, fortsetzbar (24)
 
 WP-23 (acc45, 21–36 PT offen) · WP-40 (acc45, 1,5–2,25 PT offen) · WP-28b (folge, 0,5–1 PT offen) · WP-19.1 (wp19, 2–3 PT offen) · WP-19.4 (wp19, 4–6 PT offen) · WP-19.10 (wp19, 2–3 PT offen) · WP-19.12 (wp19, 2–4 PT offen) · WP-I4 (intelligence, 4–7 PT offen) · WP-I7 (intelligence, 7–13 PT offen) · WP-I16 (intelligence, 4–7 PT offen) · WP-I19 (intelligence, 8–14 PT offen) · WP-I20 (intelligence, 8–14 PT offen) · WP-I24 (intelligence, 2,5–4,5 PT offen) · WP-I29 (intelligence, 9–15 PT offen) · WP-I30 (intelligence, 2–4 PT offen) · WP-I31 (intelligence, 4,5–7,5 PT offen) · IMP-6 (acc45, 1,5–2,5 PT offen) · IMP-8 (acc45, 1–1,5 PT offen) · WP-48-GB (acc45, 0,5–1,5 PT offen) · WP-ZEIT (acc45, 4,5–7,5 PT offen) · V4-1 (folge, 1–1,5 PT offen) · E-DEPLOY-1 (acc45, 0,5–1 PT offen) · W234 (acc45, 0,13–0,5 PT offen) · RECHT-1 (acc45, 0,5–1,5 PT offen)
 
-### Integriert in `integration/centric-complete` (129)
+### Integriert in `integration/centric-complete` (131)
 
 | Paket | Beleg (PR, Merge-Commit) | Review |
 |---|---|---|
@@ -153,6 +153,7 @@ WP-23 (acc45, 21–36 PT offen) · WP-40 (acc45, 1,5–2,25 PT offen) · WP-28b 
 | WP-32d Betreiber-2FA verpflichtend vor produktivem Betrieb mit echtem Betreiberzugriff | PR #141 in integration/release-v4 | PR #141 in integration/release-v4 |
 | WP-27c Betriebsrat-Auswertung: Nachtrag (Aufräumen von−2, ungeplanter Dienst sperrt Gesamtzeile, Rufbereitschaft im Ist, Test Weiterleitung) | PR #150 in integration/release-v4 | PR #150 in integration/release-v4 |
 | WP-47b Lesebremse nach Bestandsgröße, eigene Feed-Bremse und Zwischenspeicher je Raum/Stand | PR #151 in integration/release-v4 | PR #151 in integration/release-v4 |
+| WP-24b Kalender: Altfeeds ohne Herkunft, feeddaten-Bereinigung, Umschlüsselung | Merge 123a3518 auf acc45/steuerung-archiv (W80 F6, dunkel); Aktivierung steht aus (AKT-1) | Opus-Nacharbeit 75af9ff1 (W80) |
 | WP-28c Konsistente Sicherung unter Dauerlast: kurzer, befristeter, koordinierter Schreib-Halt im Server (Folge zu WP-28b/2) | #110 (42e83da) in integration/release-v4 | Opus-Review, Befunde behoben |
 | WP-S1 Staging-Vorbereitung (Agent): Smoke, Testdaten, Abnahme-Checkliste 3.1–3.4 | PR #119 gemergt in integration/release-v4 (CI grün) | – |
 | WP-19.0 WP-19 Kern-Nacharbeit (Aktivierung, Mitbestimmungsbestätigung, Regelwerte, Einhängepunkte) | PR #82 gemergt am 2026-11-04 (Merge a9faf7ef in integration/centric-complete; Kopf 59079b5); beide Commits sind Vorfahren von integration/release-v4 | fünf Opus-Review-Runden (wp19-0-nachweis.md Abschnitte 11–15), PR #82 |
@@ -207,6 +208,7 @@ WP-23 (acc45, 21–36 PT offen) · WP-40 (acc45, 1,5–2,25 PT offen) · WP-28b 
 | WP-21-SV Schichtverantwortung: Ansicht Übergabe fehlt in der SV-Navigation, Krankmeldung-Ablauf Timeout auf Smartphone (Befund aus WP-21 Teil 3) | PR #213 in integration/release-v4 | PR #213 in integration/release-v4 |
 | WP-19-B4 Modul-Registry: modulAktiv fail-closed; Berichtigung nach Art. 16 vereinheitlichen | PR #247 in integration/release-v4 | PR #247 in integration/release-v4 |
 | WP-19-B5 Oberflächen der geplant-Module: Bearbeiten und Löschen bei Status geplant ausblenden | PR #249 in integration/release-v4 | PR #249 in integration/release-v4 |
+| WP-19-B6 Berichtigung nach Art. 16 bei ausgeschaltetem Modul vereinheitlichen (Entscheidung Betreiber und Datenschutz) | Merge f855d162 auf acc45/steuerung-archiv (W81/W86 F9, Schalter, dunkel); Aktivierung steht aus (AKT-1) | Opus-Nachtrag 8b575775 (W86) |
 | ABNAHME-V4 Abnahme V4: Release-Kandidat, lokale Integrationsabnahme (Matrix, Ströme A, B, C) | PR #281 in integration/release-v4 | PR #281 in integration/release-v4 |
 | QS-4 geo.test.js: Uhrzeit-abhängige Prüfung deterministisch | PR #283 in integration/release-v4 | PR #283 in integration/release-v4 |
 | QS-5 Zufallskollision in account-isolation, betriebsauswahl, einladungen entfernt | PR #285 in integration/release-v4 | PR #285 in integration/release-v4 |
@@ -251,7 +253,7 @@ WP-23 (acc45, 21–36 PT offen) · WP-40 (acc45, 1,5–2,25 PT offen) · WP-28b 
 
 ✓ belegt · T teilweise (z. B. nur Server-Teilumfang) · – nicht erreicht oder nicht belegt. „Staging“, „Freigabe“ und
 „prod.“ stehen nur mit Beleg auf ✓. Gezeigt sind alle Pakete mit mindestens einer erreichten Stufe; alle übrigen
-110 offenen Entwicklungspakete stehen auf allen Stufen auf „–“.
+108 offenen Entwicklungspakete stehen auf allen Stufen auf „–“.
 
 | Paket | Status | impl. | lokal | Review | integr. | Staging | Freigabe | prod. |
 |---|---|---|---|---|---|---|---|---|
@@ -305,6 +307,7 @@ WP-23 (acc45, 21–36 PT offen) · WP-40 (acc45, 1,5–2,25 PT offen) · WP-28b 
 | WP-27c | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
 | WP-47b | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
 | WP-16b | REVIEW | ✓ | ✓ | ✓ | – | – | – | – |
+| WP-24b | INTEGRATED | ✓ | – | ✓ | ✓ | – | – | – |
 | WP-28b | IN_PROGRESS | T | T | T | T | – | – | – |
 | WP-28c | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
 | WP-07b | REVIEW | ✓ | ✓ | ✓ | – | – | – | – |
@@ -378,6 +381,7 @@ WP-23 (acc45, 21–36 PT offen) · WP-40 (acc45, 1,5–2,25 PT offen) · WP-28b 
 | WP-21-SV | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
 | WP-19-B4 | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
 | WP-19-B5 | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
+| WP-19-B6 | INTEGRATED | ✓ | – | ✓ | ✓ | – | – | – |
 | WP-48-GB | IN_PROGRESS | ✓ | ✓ | – | – | – | – | – |
 | ABNAHME-V4 | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
 | WP-ST1 | BLOCKED | T | T | – | – | – | – | – |
