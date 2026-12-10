@@ -505,12 +505,20 @@ function einarbeitungEigen(w, ctx) {
 }
 
 /* Betriebsmittel (B-A2, Betreiberentscheidung): Beschäftigte und Schichtverantwortung bekommen je Eintrag nur die Felder der
-   Positivliste, Anlagen (art „anlage“, WP-19) nur Kennung, Art, Name und Kennzeichen — das, was Kompetenzanzeigen über
-   `betriebsmittelId` brauchen. Anlagenfelder (Mindestbesetzung, Laufzeit, Grundlage) und alles Unbekannte gehen nicht hinaus,
-   auch nicht an einem Eintrag anderer Art. Planung und Leitung (VOLL_BETRIEB) und der Betriebsrat (WEG) bleiben unberührt. */
+   Positivliste — bei einer Anlage (art „anlage“, WP-19) also Kennung, Art, Name, Kennzeichen sowie die Zuweisung (Person, Datum),
+   das, was Kompetenzanzeigen über `betriebsmittelId` und die Auskunft nach Art. 15 brauchen. Anlagenfelder (Mindestbesetzung,
+   Laufzeit, Grundlage) und alles Unbekannte gehen nicht hinaus, auch nicht an einem Eintrag anderer Art. Planung und Leitung
+   (VOLL_BETRIEB) und der Betriebsrat (WEG) bleiben unberührt. Dieselbe Liste gilt beim Rückschreiben gekürzter Betriebsmittel
+   (betriebsmittelGekuerzt). */
 export const BETRIEBSMITTEL_FELDER_SICHT = Object.freeze(["id", "art", "name", "kennung", "personId", "seit"]);
-export const ANLAGE_FELDER_SICHT = Object.freeze(["id", "art", "name", "kennung"]);
-const betriebsmittelSicht = (b) => nimm(b, b && b.art === "anlage" ? ANLAGE_FELDER_SICHT : BETRIEBSMITTEL_FELDER_SICHT);
+export const betriebsmittelSicht = (b) => nimm(b, BETRIEBSMITTEL_FELDER_SICHT);
+/** Rückschreiben gekürzter Betriebsmittel: An mitgeschickten Einträgen, deren Kennung gespeichert ist, zählt nur, was die Sicht
+    zeigt; alles andere verwirft der Server vor der Rückfüllung (die Antwort hängt nicht von verworfenen Werten ab). */
+export function betriebsmittelGekuerzt(gespeichert, geschickt) {
+  if (!Array.isArray(gespeichert) || !Array.isArray(geschickt)) return geschickt;
+  const bekannt = new Set(gespeichert.filter(istObj).map((b) => String(b.id)));
+  return geschickt.map((e) => (istObj(e) && bekannt.has(String(e.id)) ? betriebsmittelSicht(e) : e));
+}
 
 /* Betriebsmittel: was man selbst hat und was frei ist — nicht, wer welchen
    Schlüssel oder welches Fahrzeug trägt. B-A2: Felder nach Positivliste (betriebsmittelSicht). */

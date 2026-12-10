@@ -247,7 +247,7 @@ describe("AN-4 Rollen: Pflege nur Leitung und Planung, Sicht je Rolle", () => {
       statuswerte[k] = w.status;
       const nachher = anlageIn(await lesen(T.LT));
       expect(nachher, `${k} (Antwort ${w.status})`).toEqual(vorher);
-      if (k === "BR") expect(statuswerte, "SV und BR abgewiesen, MA still verworfen (wie der übrige Betriebsbestand)").toEqual({ SV: 403, MA: 200, BR: 403 });
+      if (k === "BR") expect(statuswerte, "Betriebsrat abgewiesen; SV und MA: Anlagenfelder außerhalb ihrer Sicht werden still verworfen (B-A2)").toEqual({ SV: 200, MA: 200, BR: 403 });
     }
   });
   it("falsche Form (Mindestbesetzung -1, Laufzeit mit sechs Tagen, Grundlage als Zahl) weist der Server auch der Leitung ab", async () => {

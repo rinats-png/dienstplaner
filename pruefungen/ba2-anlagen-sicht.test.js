@@ -1,7 +1,7 @@
 /* ==========================================================================
    B-A2 — Sicht auf Anlagen (Betriebsmittel der Art „anlage“) nach Rolle
 
-   Beschäftigte und Schichtverantwortung bekommen von einer Anlage nur Kennung, Art, Name und Kennzeichen (was Kompetenzanzeigen
+   Beschäftigte und Schichtverantwortung bekommen von einer Anlage nur Kennung, Art, Name, Kennzeichen und Zuweisung (was Kompetenzanzeigen
    über `betriebsmittelId` brauchen); Mindestbesetzung, Laufzeit und das Freitextfeld `grundlage` gehen nicht in die Antwort.
    Der Betriebsrat sieht keine Betriebsmittel; Planung und Leitung die Anlage vollständig (Pflege, Planer, Bedarf).
    Geprüft an der Serverantwort (GET und Schreibantworten, alle Wege, die den Bestand ausliefern) und an den Sichtfunktionen.
@@ -11,7 +11,7 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { betriebSicht, betriebSichtSchicht, schichtKontext, ANLAGE_FELDER_SICHT, BETRIEBSMITTEL_FELDER_SICHT } from "../server/lib/sicht.mjs";
+import { betriebSicht, betriebSichtSchicht, schichtKontext, betriebsmittelGekuerzt, BETRIEBSMITTEL_FELDER_SICHT } from "../server/lib/sicht.mjs";
 import { mittelZuKompetenz } from "../src/lib/fachlogik.js";
 
 const WIRT = "127.0.0.1:3000", RAUM = "ba2anlagen", ADMIN = "ba2-anlagen-verwaltung-0123456789";
@@ -101,12 +101,12 @@ describe("B-A2 Serverantwort GET /api/bestand je Rolle", () => {
     expect(g.bestand.mandanten[0].betriebsmittel || []).toEqual([]);
     expect(g.roh).not.toContain(GEHEIM);
   });
-  it("Zuweisung: eigene Anlage nur mit den Positivfeldern (ohne Person und Datum), fremde gar nicht", async () => {
+  it("Zuweisung: eigene Anlage nur mit den Positivfeldern (mit Person und Datum der Zuweisung), fremde gar nicht", async () => {
     const g = await lesen(T.MA);
-    expect(mittel(g, "anl-eigen")).toEqual({ id: "anl-eigen", art: "anlage", name: "Presse eigen", kennung: "L2" });
+    expect(mittel(g, "anl-eigen")).toEqual({ id: "anl-eigen", art: "anlage", name: "Presse eigen", kennung: "L2", personId: "em", seit: "2026-01-02" });
     expect(mittel(g, "anl-fremd")).toBeUndefined();
     const f = await lesen(T.MB);
-    expect(mittel(f, "anl-fremd")).toEqual({ id: "anl-fremd", art: "anlage", name: "Presse fremd", kennung: "L2" });
+    expect(mittel(f, "anl-fremd")).toEqual({ id: "anl-fremd", art: "anlage", name: "Presse fremd", kennung: "L2", personId: "en", seit: "2026-01-03" });
     expect(mittel(f, "anl-eigen")).toBeUndefined();
     for (const x of [g, f]) expect(x.roh).not.toContain(GEHEIM);
   });
@@ -155,9 +155,12 @@ describe("B-A2 alle Wege, die den Bestand ausliefern", () => {
       }
     }
   });
-  it("Auskunft einer Beschäftigten mit ausgegebener Anlage: ohne Anlagenfelder und Freitext", async () => {
+  it("Auskunft einer Beschäftigten mit ausgegebener Anlage: die eigene Anlage ist enthalten (Art. 15), ohne Anlagenfelder und Freitext, keine fremde", async () => {
     const a = await anfrage("/api/auskunft", { methode: "GET", token: T.MA });
     expect(a.status, a.roh.slice(0, 200)).toBe(200);
+    const eigene = (a.betriebsmittel || []);
+    expect(eigene, a.roh.slice(0, 300)).toEqual([{ id: "anl-eigen", art: "anlage", name: "Presse eigen", kennung: "L2", personId: "em", seit: "2026-01-02" }]);
+    expect(a.roh).not.toContain("anl-fremd");
     expect(a.roh).not.toContain(GEHEIM);
     expect(a.roh).not.toContain("mindestBesetzung");
   });
@@ -192,11 +195,49 @@ describe("B-A2 Schreibweg bleibt heil (berechtigte Abläufe)", () => {
   });
 });
 
+describe("B-A2 Rückschreiben gekürzter Betriebsmittel: die Antwort hängt nicht vom übermittelten Wert verworfener Felder ab", () => {
+  const ECHT = { mindestBesetzung: LINIE2.mindestBesetzung, laufzeit: LINIE2.laufzeit, grundlage: GEHEIM };
+  const ANDERS = { mindestBesetzung: { N: 7 }, laufzeit: { wochentage: [false, false, false, false, false, false, false] }, grundlage: "anderer Verweis" };
+  /* Status und Körper ohne die Stempel der Antwort (Stand/Zeit) — gleicher Weg, gleiches Ergebnis. */
+  const kern = (w) => JSON.stringify({ status: w.status, fehler: w.fehler, text: w.text, code: w.code, grund: w.grund, ok: w.ok });
+  for (const k of ["SV", "MA"]) {
+    for (const f of Object.keys(ECHT)) {
+      it(`${k}: ${f} richtig oder falsch mitgeschickt — dieselbe Antwort, gespeicherte Anlage unverändert`, async () => {
+        const g = await lesen(T[k]);
+        const vorher = mittel(await lesen(T.LT), "anl2");
+        const richtig = await speichern(T[k], g, (m) => { m.betriebsmittel.find((x) => x.id === "anl2")[f] = ECHT[f]; });
+        const falsch = await speichern(T[k], g, (m) => { m.betriebsmittel.find((x) => x.id === "anl2")[f] = ANDERS[f]; });
+        const fehlt = await speichern(T[k], g, (m) => { delete m.betriebsmittel.find((x) => x.id === "anl2")[f]; });
+        expect(kern(falsch), `${k} ${f}: falsch gegen richtig`).toBe(kern(richtig));
+        expect(kern(fehlt), `${k} ${f}: fehlt gegen richtig`).toBe(kern(richtig));
+        expect(falsch.roh).not.toContain(GEHEIM);
+        expect(mittel(await lesen(T.LT), "anl2")).toEqual(vorher);
+      });
+    }
+  }
+  it("SV: auch an einer für sie verborgenen Anlage (ausgegeben an eine Person außerhalb des Bereichs) hängt die Antwort nicht von Anlagenfeldern ab", async () => {
+    const BM = { ...LINIE2, id: "anl-verborgen", name: "Verborgen", personId: "ex-fremd", seit: "2026-01-04" };
+    const g0 = await lesen(T.LT);
+    const w0 = await speichern(T.LT, g0, (m) => { m.betriebsmittel.push(BM); });
+    expect(w0.status, w0.roh.slice(0, 160)).toBe(200);
+    const g = await lesen(T.SV);
+    expect(mittel(g, "anl-verborgen"), "für die Schichtverantwortung nicht sichtbar").toBeUndefined();
+    const mit = (wert) => speichern(T.SV, g, (m) => { m.betriebsmittel.push({ ...BM, grundlage: wert, mindestBesetzung: { N: wert === GEHEIM ? 3 : 8 } }); });
+    expect(kern(await mit("irgendein Text"))).toBe(kern(await mit(GEHEIM)));
+    expect(mittel(await lesen(T.LT), "anl-verborgen")).toEqual(BM);
+  });
+});
+
 describe("B-A2 Sichtfunktionen (Positivliste, fail-closed)", () => {
   const roh = () => JSON.parse(JSON.stringify(startBestand().mandanten[0]));
-  it("die Listen sind festgelegt: Anlage ohne Person und Datum, übrige Betriebsmittel mit", () => {
-    expect([...ANLAGE_FELDER_SICHT]).toEqual(["id", "art", "name", "kennung"]);
+  it("die Positivliste ist festgelegt", () => {
     expect([...BETRIEBSMITTEL_FELDER_SICHT]).toEqual(["id", "art", "name", "kennung", "personId", "seit"]);
+  });
+  it("Rückschreiben gekürzter Betriebsmittel: bei gespeicherter Kennung zählt nur die Positivliste, neue Einträge bleiben unberührt", () => {
+    const gek = betriebsmittelGekuerzt([LINIE2], [{ ...LINIE2, grundlage: "x" }, { id: "neu", name: "N", grundlage: "y" }]);
+    expect(gek[0]).toEqual({ id: "anl2", art: "anlage", name: "Linie 2", kennung: "L2" });
+    expect(gek[1]).toEqual({ id: "neu", name: "N", grundlage: "y" });
+    expect(betriebsmittelGekuerzt(undefined, [1])).toEqual([1]);
   });
   it("Beschäftigte (betriebSicht) und Schichtverantwortung (betriebSichtSchicht): jedes zusätzliche Feld an einem Betriebsmittel fällt weg", () => {
     const m = roh();
