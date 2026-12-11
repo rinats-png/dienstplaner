@@ -321,11 +321,14 @@ export function auskunftBauen(m, person, { raum, erstellt, umfang, protokoll = [
         + "darf; Angaben, die nur der Person selbst zugänglich sind (z. B. Notfallkontakt, Bank-, Steuer- und "
         + "Sozialversicherungsdaten, persönliche Anzeige- und Benachrichtigungseinstellungen, Konto, Protokoll, "
         + "Push- und Kalenderstatus), fehlen — die Person erhält sie "
-        + "über ihre eigene Auskunft.",
+        + "über ihre eigene Auskunft. Das gilt auch für die Änderungsübersicht („Seit letztem Besuch“: Merkzeit und "
+        + "Verhaltensangabe; vgl. § 87 BetrVG): sie sieht nur die Person selbst.",
     drittdaten: DRITTDATEN_HINWEIS,
     verantwortlicher: { betrieb: m.name || null, betriebId: m.id || null, raum },
     zwecke: ["Dienstplanung", "Arbeitszeiterfassung (§ 16 Abs. 2 ArbZG, ggf. § 17 MiLoG)",
-      "Abwesenheitsverwaltung", "Kommunikation im Betrieb", "Sicherheit und Nachvollziehbarkeit (Protokoll)"],
+      "Abwesenheitsverwaltung", "Kommunikation im Betrieb", "Sicherheit und Nachvollziehbarkeit (Protokoll)",
+      /* WP-I24 (Art. 15 Abs. 1 lit. a): der Zweck der Änderungsübersicht nur, wenn die Auskunft den Stand nennt. */
+      ...(selbst && aenderungsstand && typeof aenderungsstand === "object" ? ["Änderungsübersicht („Seit letztem Besuch“)"] : [])],
     empfaenger: "Leitung und Planung des Betriebs im Rahmen ihrer Rechte; keine Übermittlung an Dritte "
       + "außer dem technischen Betreiber (Auftragsverarbeitung). Von der Leitung erteilte Auskünfte über dich "
       + "stehen im Protokoll unten.",

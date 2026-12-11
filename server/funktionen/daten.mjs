@@ -5633,7 +5633,7 @@ async function behandeln(req, context, ctx) {
         const konto = await kontoFuerAuskunft(store, s);
         const zustellprotokoll = await zustellStatusEigene(store, s.bestand, mA, personA.id).catch(() => []);
         const mailBestaetigtAm = await bestaetigtAm(store, s.bestand, mA.id, personA).catch(() => null);   // E-9
-        const aenderungsstand = await standFuerAuskunft(store, s.bestand, personA.id).catch(() => null);   // WP-I24
+        const aenderungsstand = await standFuerAuskunft(store, s.bestand, personA.id, mA.id).catch(() => null);   // WP-I24
         zusatz = { protokoll: protokollA, push, kalender, mailBestaetigtAm, konto, eigeneSicht, zustellprotokoll, aenderungsstand };
       }
       /* W81 F9: Mit Schalter wirkt der berichtigte Wert (die Sicht der Leitung trägt ihn schon, bestandFuerRolle); dazu Original
