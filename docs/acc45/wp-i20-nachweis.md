@@ -88,7 +88,7 @@ geprüft, nicht produktiv, nicht unabhängig reviewt. In der Produktion AUS: bei
 ## Weiter offen
 
 - Gateway-Text (F3) mit Schema, Prüfer und Klasse A: fehlt; live erst mit E-25 (nicht Teil dieses Pakets).
-- Zeitumstellung in `ruhezeit.ist` (Punkt 4 oben): unverändert, Produktfrage. Die Karte zeigt deshalb nur „es fehlen N Min.“ (`spielraumMin`), nicht die Ruhezeit selbst; an Umstellungsnächten kann diese Zahl um 60 abweichen.
+- ~~Zeitumstellung in `ruhezeit.ist` (Punkt 4 oben): unverändert, Produktfrage.~~ **Überholt** durch die Betreiberentscheidung 2026-11-29 (B, Zeitumstellung): alle Pfade rechnen mit Zeitumstellung, ist + Spielraum = Grenze (Punkt 4 oben, Golden je Umstellungstag). Die Karte zeigt weiter nur „es fehlen N Min.“ (`spielraumMin`), nicht die Ruhezeit selbst; die Zahl ist die tatsächliche auch an Umstellungsnächten.
 - Browser- und Bedienprobe der Karte (isoliert über `werkzeug/isoliert.sh`) steht aus; geprüft ist nur die Darstellung per `renderToStaticMarkup`. Da der Weg dunkel ist, ist die Karte im Browser derzeit nicht erreichbar.
 - Aktivierung: nicht erfolgt, nicht vorgesehen.
 

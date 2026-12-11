@@ -423,7 +423,7 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
        die Sperre durch das System gesetzt (fail closed, mit Vermerk, keine Pause vorgetäuscht, nichts aus der Sicherung eingeschaltet).
        Ein fehlendes Feld `einstellungen` ist „nicht vorhanden“, nicht unlesbar. */
     if (alt.einstellungen !== undefined && alt.einstellungen !== null && (typeof alt.einstellungen !== "object" || Array.isArray(alt.einstellungen)))
-      z[KI_FELD] = kiSteuerungSystemSperreStand(alt.einstellungen);
+      z[KI_FELD] = kiSteuerungSystemSperreStand(alt.einstellungen, heute.toISOString());
     if ((zurueck.einstellungen && typeof zurueck.einstellungen === "object") || Object.keys(z).length) zurueck.einstellungen = z;
   }
   /* Interne Vorgaben (WP-I4): wie die Branchenmodule — sie gelten weiter, wie sie heute sind, samt Modulprotokoll (oben). Aus der Sicherung
