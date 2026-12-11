@@ -214,6 +214,8 @@ export const ZUORDNUNG = {
   "src/ansichten/zeitachse.jsx": ["lage", "Zeitachse"],
   "src/ansichten/intelligence/Aenderungsuebersicht.jsx": ["plan", "KI: Änderungsübersicht"],
   "src/ansichten/intelligence/AusfallVorschlag.jsx": ["plan", "KI: Ausfall-Vorschlag"],
+  "src/ansichten/intelligence/NachrichtenWerkstatt.jsx": ["plan", "KI: Nachrichten-Werkstatt"],
+  "src/ansichten/intelligence/FragenAnDaten.jsx": ["plan", "KI: Fragen an Daten"],
   "src/ansichten/intelligence/KiAntwort.jsx": ["querschnitt", "KI: Antwort"],
   "src/ansichten/intelligence/KiEntwurf.jsx": ["plan", "KI: Planentwurf"],
   "src/module/anlagen.jsx": ["standort", "Branchenmodul Anlagen"],

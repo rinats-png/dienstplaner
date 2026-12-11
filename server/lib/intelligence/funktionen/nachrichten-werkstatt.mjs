@@ -35,7 +35,10 @@ import { istEntwurfstag, laufenderTag } from "../../planfreigabe.mjs";
 import { TITEL_MAX, TEXT_MAX } from "../../mitteilungen.mjs";
 import { funktionEintrag, rolleDarf } from "../positivliste.mjs";
 import { betriebIndexAusSitzung } from "../alias.mjs";
-import { sperrlisteBilden, textPruefen, normalisieren } from "../leckpruefung.mjs";
+import { sperrlisteBilden, textPruefen, leckPruefen, normalisieren } from "../leckpruefung.mjs";
+import { fremdtextBereinigen } from "../kapsel.mjs";
+import { NACHRICHTEN_SPRACHEN, UEBERSETZUNG_HINWEIS, uebersetzteVorlage, datumInSprache, monatInSprache, uhrzeitInSprache,
+  freitextBetreffInSprache } from "./nachrichten-sprachen.mjs";
 import { gatewayAn, SCHALTER_AUS } from "../gateway/schalter.mjs";
 import { GatewayFehler } from "../gateway/codes.mjs";
 import { KiFehler } from "../fehler.mjs";
@@ -48,7 +51,11 @@ export const F5_GRUENDE = Object.freeze({
   entwurf: "Dieser Zeitraum ist im Dienstplan noch nicht veröffentlicht. Eine Nachricht an Beschäftigte dazu ist erst nach der Veröffentlichung möglich.",
   vergangen: "Dieser Tag liegt in der Vergangenheit. Dazu wird keine Nachricht entworfen.",
   verbotener_inhalt: "Der Entwurf enthält Angaben, die nicht in eine Nachricht an Beschäftigte gehören. Er wird nicht angezeigt.",
+  eingabe_gesperrt: "Die Stichworte enthalten Angaben, die nicht in eine Nachricht an Beschäftigte gehören (zum Beispiel Gesundheit, Namen oder Kontaktdaten). Bitte anders formulieren.",
 });
+export { NACHRICHTEN_SPRACHEN, UEBERSETZUNG_HINWEIS };
+/** Stichworte der Absenderin (WP-I30 Rest): kurzer Hinweis in einen festen Rahmen; Länge in Zeichen. */
+export const F5_STICHWORTE = Object.freeze({ min: 3, max: 200 });
 
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
 const MONAT = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -85,6 +92,10 @@ export const NACHRICHTEN_VORLAGEN = Object.freeze([
     text: "Guten Tag, eine freundliche Erinnerung zum Dienstbeginn, falls Sie eingeteilt sind. Datum: {Datum}. Dienst: {Dienstart} ({Uhrzeit}), Bereich: {Einheit}. Bitte im Dienstplan in CENTRIC nachsehen. Vielen Dank." },
 ].map((v) => Object.freeze({ ...v, parameter: Object.freeze(v.parameter) })));
 
+/** Die einzige freie Vorlage (nicht Teil des geschlossenen Katalogs): ein kurzer, vom Menschen geschriebener Hinweis im festen Rahmen. */
+export const FREITEXT_VORLAGE = Object.freeze({ id: "freitext", titel: "Hinweis der Planung", parameter: Object.freeze(["stichworte"]),
+  betreff: "Hinweis der Planung", text: "Guten Tag, ein Hinweis der Planung: {Hinweis} Vielen Dank." });
+
 const PLATZHALTER = /\{([A-Za-zÄÖÜäöüß]+)\}/g;
 const platzhalterIn = (s) => [...String(s).matchAll(PLATZHALTER)].map((m) => m[1]);
 const fuellen = (s, werte) => s.replace(PLATZHALTER, (_, k) => (Object.prototype.hasOwnProperty.call(werte, k) ? werte[k] : "\u0000"));
@@ -103,21 +114,36 @@ const MUSTER_ARZT = /(^| )(arzt|aerzt)/;
 
 function anfrageLesen(anfrage) {
   if (!istObj(anfrage) || typeof anfrage.vorlage !== "string") throw new KiFehler("KI_EINGABE", "Anfrage ungültig.");
-  const v = NACHRICHTEN_VORLAGEN.find((x) => x.id === anfrage.vorlage);
+  const v = anfrage.vorlage === FREITEXT_VORLAGE.id ? FREITEXT_VORLAGE : NACHRICHTEN_VORLAGEN.find((x) => x.id === anfrage.vorlage);
   if (!v) throw new KiFehler("KI_EINGABE", "Anfrage ungültig.");
-  const erlaubt = new Set(["vorlage", ...v.parameter]);
+  const erlaubt = new Set(["vorlage", "sprache", ...v.parameter]);
   if (Object.keys(anfrage).some((k) => !erlaubt.has(k)) || v.parameter.some((p) => typeof anfrage[p] !== "string" || !anfrage[p])) throw new KiFehler("KI_EINGABE", "Anfrage ungültig.");
   if (v.parameter.includes("datum") && !tagGueltig(anfrage.datum)) throw new KiFehler("KI_EINGABE", "Anfrage ungültig.");
   if (v.parameter.includes("monat") && !MONAT.test(anfrage.monat)) throw new KiFehler("KI_EINGABE", "Anfrage ungültig.");
-  return { v, p: anfrage };
+  const sprache = anfrage.sprache === undefined ? "de" : anfrage.sprache;
+  if (typeof sprache !== "string" || !NACHRICHTEN_SPRACHEN.includes(sprache)) throw new KiFehler("KI_EINGABE", "Anfrage ungültig.");
+  let stichworte = null;
+  if (v.id === FREITEXT_VORLAGE.id) {
+    /* Eingabe der Absenderin: Steuer- und unsichtbare Zeichen raus, Leerraum zusammen, eine Zeile; Länge in Zeichen. */
+    stichworte = fremdtextBereinigen(anfrage.stichworte).replace(/\s+/g, " ").trim();
+    const n = [...stichworte].length;
+    if (n < F5_STICHWORTE.min || n > F5_STICHWORTE.max) throw new KiFehler("KI_EINGABE", "Anfrage ungültig.");
+  }
+  return { v, p: anfrage, sprache, stichworte };
 }
 
-/** Prüft Betreff und Text; `true` heißt: verboten. */
-function verboten(texte, sperrliste) {
+/** Prüft Betreff und Text; `true` heißt: verboten. `fremdsprache`: fest vorformulierte Übersetzung — die deutschen Gesundheitsstämme und
+    die Schriftprüfung (Latin-1) gelten dort nicht; Kontaktmuster, Platzhalter und die Namen der Sperrliste gelten weiter. */
+function verboten(texte, sperrliste, fremdsprache = false) {
   try {
     for (const t of texte) {
       if (typeof t !== "string" || !t.trim() || t.includes("\u0000") || /\{[^}]*\}/.test(t)) return true;
       if (MUSTER_KONTAKT.test(t)) return true;
+      if (fremdsprache) {
+        const r = leckPruefen({ text: t }, sperrliste);
+        if (r.befunde.some((b) => b.kategorie !== "SCHRIFT")) return true;
+        continue;
+      }
       for (const n of [normalisieren(t), zusammengezogen(normalisieren(t))]) {
         if (GESUNDHEIT_STAMM.some((s) => n.includes(s)) || MUSTER_ARZT.test(n) || WORT_AU.test(n)) return true;
       }
@@ -126,6 +152,10 @@ function verboten(texte, sperrliste) {
     return false;
   } catch { return true; }
 }
+
+const erstGross = (t) => { const z = [...t]; return z.length ? z[0].toLocaleUpperCase("de-DE") + z.slice(1).join("") : t; };
+const satzEnde = (t) => (/[.!?]$/.test(t) ? t : `${t}.`);
+const ziffernFolgen = (t) => new Set(String(t).match(/\d+/g) || []);
 
 /**
  * @param {{
@@ -146,7 +176,8 @@ export async function nachrichtenEntwurf(o) {
     || !sitzung.person || !sitzung.bestand) throw new KiFehler("KI_NICHT_ANGEMELDET", "Nicht angemeldet.");
   if (!F5_ROLLEN.includes(sitzung.rolle) || !rolleDarf(funktionEintrag("F5"), sitzung.rolle)) throw new KiFehler("KI_ROLLE", "Diese Rolle darf die Funktion nicht auslösen.");
   if (!new Set(o.funktionenFreigegeben || []).has("F5")) throw new KiFehler("KI_FUNKTION", "Diese Funktion ist nicht freigeschaltet.");
-  const { v, p } = anfrageLesen(o.anfrage);
+  const { v, p, sprache, stichworte } = anfrageLesen(o.anfrage);
+  const frei = v.id === FREITEXT_VORLAGE.id;
   const heute = o.heute === undefined ? laufenderTag() : o.heute;
   if (!tagGueltig(heute)) throw new KiFehler("KI_EINGABE", "Anfrage ungültig.");
 
@@ -165,15 +196,16 @@ export async function nachrichtenEntwurf(o) {
 
   /* Platzhalterwerte: nur aus der Sicht und den Parametern; unbekannte Dienstart/Einheit sind ein Eingabefehler. */
   const werte = {};
-  let bezug;
-  if (v.parameter.includes("datum")) { werte.Datum = datumText(p.datum); bezug = p.datum; }
-  if (v.parameter.includes("monat")) { werte.Monat = monatText(p.monat); bezug = letzterTag(p.monat); }
+  const roh = {};
+  let bezug = heute;
+  if (v.parameter.includes("datum")) { werte.Datum = datumText(p.datum); roh.datum = p.datum; bezug = p.datum; }
+  if (v.parameter.includes("monat")) { werte.Monat = monatText(p.monat); roh.monat = p.monat; bezug = letzterTag(p.monat); }
   if (v.parameter.includes("dienstart")) {
     const d = liste(m.dienstarten).find((x) => String(x.id) === p.dienstart);
     if (!d || typeof d.start !== "string" || typeof d.ende !== "string" || !UHR.test(d.start) || !UHR.test(d.ende)) throw new KiFehler("KI_EINGABE", "Anfrage ungültig.");
     const name = typeof d.name === "string" && d.name.trim() ? d.name.trim() : (typeof d.kurz === "string" ? d.kurz.trim() : "");
     if (!name) throw new KiFehler("KI_EINGABE", "Anfrage ungültig.");
-    werte.Dienstart = name; werte.Uhrzeit = `${d.start} bis ${d.ende} Uhr`;
+    werte.Dienstart = name; werte.Uhrzeit = `${d.start} bis ${d.ende} Uhr`; roh.uhr = [d.start, d.ende];
   }
   let einheitId = null;
   if (v.parameter.includes("einheit")) {
@@ -184,36 +216,88 @@ export async function nachrichtenEntwurf(o) {
 
   /* Entwurfsregel: nichts Unveröffentlichtes in einen Text an Beschäftigte. */
   if (v.parameter.includes("datum") && p.datum < heute) return abgelehnt("vergangen");
-  if (istEntwurfstag(m, bezug, heute)) return abgelehnt("entwurf");
+  if (istEntwurfstag(m, bezug, heute) && !frei) return abgelehnt("entwurf");
 
   const sperrliste = sperrlisteBilden({ personen }, { raum: "" });
-  let text = fuellen(v.text, werte);
-  const betreff = fuellen(v.betreff, werte);
 
-  /* Optionale Formulierungshilfe: nur über das Gateway, nur auf der Vorlage mit Platzhaltern (nie Datum, Dienst, Einheit, Namen). */
+  /* Eingabewarnung: Stichworte mit Gesundheits-, Kontakt- oder Namensangaben werden nicht verarbeitet (und nie wiederholt). */
+  if (frei) {
+    if (verboten([stichworte], sperrliste)) return abgelehnt("eingabe_gesperrt");
+    werte.Hinweis = satzEnde(erstGross(stichworte));
+  }
+  const text0 = fuellen(v.text, werte);
+  const betreff0 = fuellen(v.betreff, werte);
+  let text = text0;
+  let betreff = betreff0;
   let modell = kopf.modell;
-  if (o.gateway && typeof o.gateway.ausfuehren === "function") {
-    try {
-      const g = await o.gateway.ausfuehren(sitzung, { funktion: "F5", eingabe: { fremdtext: [v.text] } });
-      const t = g && g.status === "fertig" && g.ergebnis && typeof g.ergebnis.text === "string" ? g.ergebnis.text.trim() : "";
-      const k = g && g.kennzeichnung;
-      const soll = platzhalterIn(v.text).sort().join("|");
-      if (t && k && k.kiGestuetzt === true && k.entwurf === true && platzhalterIn(t).sort().join("|") === soll) {
-        const gefuellt = fuellen(t, werte);
-        if ([...gefuellt].length <= F5_GRENZEN.text && !verboten([gefuellt], sperrliste)) {
-          text = gefuellt;
-          modell = { status: "fertig", kennzeichnung: { kiGestuetzt: true, entwurf: true, geprueft: k.geprueft === true } };
+  let extras = {};
+
+  if (sprache === "de") {
+    /* Optionale Formulierungshilfe: nur über das Gateway. Vorlagen: nur die Vorlage mit Platzhaltern (nie Datum, Dienst, Einheit, Namen).
+       Stichworte: nur die geprüften Stichworte als Fremdtext; die Zahlen im Ergebnis müssen aus den Stichworten stammen. */
+    if (o.gateway && typeof o.gateway.ausfuehren === "function") {
+      try {
+        const g = await o.gateway.ausfuehren(sitzung, { funktion: "F5", eingabe: { fremdtext: [frei ? `Stichworte: ${stichworte}` : v.text] } });
+        const t = g && g.status === "fertig" && g.ergebnis && typeof g.ergebnis.text === "string" ? g.ergebnis.text.trim() : "";
+        const k = g && g.kennzeichnung;
+        if (t && k && k.kiGestuetzt === true && k.entwurf === true) {
+          if (frei) {
+            const erlaubteZahlen = ziffernFolgen(stichworte);
+            if ([...t].length <= F5_GRENZEN.text && [...ziffernFolgen(t)].every((z) => erlaubteZahlen.has(z)) && !verboten([t], sperrliste)) {
+              text = t;
+              modell = { status: "fertig", kennzeichnung: { kiGestuetzt: true, entwurf: true, geprueft: k.geprueft === true } };
+            }
+          } else if (platzhalterIn(t).sort().join("|") === platzhalterIn(v.text).sort().join("|")) {
+            const gefuellt = fuellen(t, werte);
+            if ([...gefuellt].length <= F5_GRENZEN.text && !verboten([gefuellt], sperrliste)) {
+              text = gefuellt;
+              modell = { status: "fertig", kennzeichnung: { kiGestuetzt: true, entwurf: true, geprueft: k.geprueft === true } };
+            }
+          }
         }
+      } catch { /* der Text der Ausnahme verlässt das Modul nie */ }
+    }
+  } else {
+    /* Fremdsprache: Vorlagen aus dem geschlossenen, vorformulierten Katalog; Stichworte nur über das Gateway (kein Modell: deutscher Text). */
+    const hinweis = UEBERSETZUNG_HINWEIS;
+    const original = { betreff: betreff0, text: text0 };
+    if (!frei) {
+      const u = uebersetzteVorlage(sprache, v.id);
+      if (!u) throw new KiFehler("KI_INTERN", "Übersetzung fehlt.");
+      const w = { ...werte };
+      if (roh.datum) w.Datum = datumInSprache(sprache, roh.datum);
+      if (roh.monat) w.Monat = monatInSprache(sprache, roh.monat);
+      if (roh.uhr) w.Uhrzeit = uhrzeitInSprache(sprache, roh.uhr[0], roh.uhr[1]);
+      text = fuellen(u.text, w); betreff = fuellen(u.betreff, w);
+      extras = { sprache, uebersetzung: { status: "vorformuliert", geprueft: false, hinweis }, original };
+    } else {
+      extras = { sprache, uebersetzung: { status: "nicht_verfuegbar", geprueft: false, hinweis } };
+      if (o.gateway && typeof o.gateway.ausfuehren === "function") {
+        try {
+          const g = await o.gateway.ausfuehren(sitzung, { funktion: "F5", eingabe: { fremdtext: [`Stichworte: ${stichworte}`, `Sprache: ${sprache}`] } });
+          const t = g && g.status === "fertig" && g.ergebnis && typeof g.ergebnis.text === "string" ? g.ergebnis.text.trim() : "";
+          const k = g && g.kennzeichnung;
+          const erlaubteZahlen = ziffernFolgen(stichworte);
+          if (t && k && k.kiGestuetzt === true && k.entwurf === true && [...t].length <= F5_GRENZEN.text
+            && [...ziffernFolgen(t)].every((z) => erlaubteZahlen.has(z)) && !verboten([t], sperrliste, true)) {
+            text = t; betreff = freitextBetreffInSprache(sprache);
+            modell = { status: "fertig", kennzeichnung: { kiGestuetzt: true, entwurf: true, geprueft: k.geprueft === true } };
+            extras = { sprache, uebersetzung: { status: "modell", geprueft: false, hinweis }, original };
+          }
+        } catch { /* der Text der Ausnahme verlässt das Modul nie */ }
       }
-    } catch { /* der Text der Ausnahme verlässt das Modul nie */ }
+    }
+    /* Die deutsche Fassung zu denselben Werten besteht die Verbotsprüfung immer ebenso. */
+    if (verboten([betreff0, text0], sperrliste)) return abgelehnt("verbotener_inhalt");
   }
 
-  if ([...text].length > F5_GRENZEN.text || [...betreff].length > F5_GRENZEN.betreff || verboten([betreff, text], sperrliste)) return abgelehnt("verbotener_inhalt");
+  const fremd = sprache !== "de" && extras.uebersetzung && extras.uebersetzung.status !== "nicht_verfuegbar";
+  if ([...text].length > F5_GRENZEN.text || [...betreff].length > F5_GRENZEN.betreff || verboten([betreff, text], sperrliste, fremd)) return abgelehnt("verbotener_inhalt");
 
   /* Empfänger: nur Beschäftigte der Sicht, am Bezugstag im Dienstverhältnis; Abwesenheiten bleiben unberücksichtigt. */
   const alle = personen.filter((x) => F5_EMPFAENGER_ROLLEN.includes(x.rolle) && String(x.id) !== String(sitzung.person)
     && (!x.eintritt || (typeof x.eintritt === "string" && x.eintritt <= bezug)) && (!x.austritt || (typeof x.austritt === "string" && x.austritt >= bezug))
     && (einheitId === null || (v.parameter.includes("datum") ? einheitAm(x, p.datum) === einheitId : true)));
   const empfaenger = alle.slice(0, F5_GRENZEN.empfaenger).map((x) => ({ personId: String(x.id), name: `${x.vorname ?? ""} ${x.nachname ?? ""}`.trim() }));
-  return { ...kopf, status: "ok", entwurf: { betreff, text }, empfaenger, gekuerzt: alle.length > empfaenger.length, modell };
+  return { ...kopf, status: "ok", entwurf: { betreff, text }, empfaenger, gekuerzt: alle.length > empfaenger.length, modell, ...extras };
 }

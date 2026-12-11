@@ -1827,6 +1827,29 @@ export async function ausfallLaden(anfrage) {
   return { status: r.status, daten: r.daten };
 }
 
+/* Nachrichten-Werkstatt (WP-I30) und Fragen an Daten (WP-I31): was die Oberfläche zeigen darf, Entwurf und Antwort. Der Server entscheidet alles
+   (Schalter, Betrieb, Rolle); jeder Fehler heißt „nicht verfügbar“. Es wird nichts gesendet oder geschrieben. */
+export async function werkstattStatus() {
+  try {
+    const r = await ruf("nachrichtenwerkstatt/status");
+    return r.status === 200 && r.daten && typeof r.daten.verfuegbar === "boolean" ? r.daten : { verfuegbar: false };
+  } catch { return { verfuegbar: false }; }
+}
+export async function werkstattLaden(anfrage) {
+  const r = await ruf("nachrichtenwerkstatt", { method: "POST", body: JSON.stringify(anfrage) });
+  return { status: r.status, daten: r.daten };
+}
+export async function fragenStatus() {
+  try {
+    const r = await ruf("fragendaten/status");
+    return r.status === 200 && r.daten && typeof r.daten.verfuegbar === "boolean" ? r.daten : { verfuegbar: false };
+  } catch { return { verfuegbar: false }; }
+}
+export async function fragenLaden(anfrage) {
+  const r = await ruf("fragendaten", { method: "POST", body: JSON.stringify(anfrage) });
+  return { status: r.status, daten: r.daten };
+}
+
 /** Was steht zur Verfügung? Push braucht einen Schlüssel, Mail einen Dienst. */
 /* Befund W1-L2 (2026-12-03): mit Sitzung — der Server beantwortet /zustellung/schluessel nur angemeldet (401 sonst). */
 export async function zustellwerte() {

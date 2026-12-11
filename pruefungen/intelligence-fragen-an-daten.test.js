@@ -91,8 +91,8 @@ describe("Schalter, Freigabe, Sitzung", () => {
 });
 
 describe("Katalog: jede Abfrage, genaue Ausgabe (leitung)", () => {
-  it("der Katalog ist geschlossen: fünf Abfragen mit Kennung, Titel, Beispiel und Rollen", () => {
-    expect(FRAGEN_KATALOG.map((a) => a.id)).toEqual(["besetzung_tag", "frei_am_tag", "stundenkonto", "urlaub_uebersicht", "eigene_dienste"]);
+  it("der Katalog ist geschlossen: sechs Abfragen mit Kennung, Titel, Beispiel und Rollen", () => {
+    expect(FRAGEN_KATALOG.map((a) => a.id)).toEqual(["besetzung_tag", "frei_am_tag", "stundenkonto", "urlaub_uebersicht", "eigene_dienste", "qualifikation_ablauf"]);
     expect(Object.isFrozen(FRAGEN_KATALOG)).toBe(true);
     for (const a of FRAGEN_KATALOG) { expect(a.rollen.every((r) => ["leitung", "planer", "subplaner", "mitarbeiter"].includes(r))).toBe(true); expect(a.beispiel.length).toBeGreaterThan(5); }
   });
@@ -220,7 +220,7 @@ describe("Zuordnung der Frage (Stichwörter, kein Modell)", () => {
   it("eine Frage ohne passende Abfrage: Liste der erlaubten Abfragen der Rolle, keine Daten", async () => {
     const r = await frage("Wie wird das Wetter?", "planer");
     expect(r.status).toBe("keine_passende_abfrage");
-    expect(r.verfuegbareAbfragen.map((a) => a.id)).toEqual(["besetzung_tag", "frei_am_tag", "stundenkonto", "urlaub_uebersicht", "eigene_dienste"]);
+    expect(r.verfuegbareAbfragen.map((a) => a.id)).toEqual(["besetzung_tag", "frei_am_tag", "stundenkonto", "urlaub_uebersicht", "eigene_dienste", "qualifikation_ablauf"]);
     expect(r.antwort).toBeUndefined();
   });
   it("ungültiges Datum: parameter_ungueltig, nichts berechnet", async () => {
