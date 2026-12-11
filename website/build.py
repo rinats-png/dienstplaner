@@ -647,13 +647,13 @@ def fuss_markup(cols):
         {marke(32)}
         <p>Dienstplanung für rotierende Schichtbetriebe. Der Plan wird gerechnet,
            nicht ausgerollt: vorwärts wie rückwärts, ohne Jahresgrenze.</p>
-        <address class="fuss-adr">Centric UG (haftungsbeschränkt)<br>Berliner Straße 49<br>64839 Münster<br>
+        <address class="fuss-adr">Rinat Schmidt<br>Berliner Straße 49<br>64839 Münster<br>
            <a href="mailto:info@centric-dienstplanung.de">info@centric-dienstplanung.de</a></address>
       </div>
       <div class="fuss-spalten">{cols}</div>
     </div>
     <div class="fuss-unten">
-      <p>© 2026 Centric UG (haftungsbeschränkt)</p>
+      <p>© 2026 Rinat Schmidt</p>
       <p>Ohne Tracker, ohne Werbe-Cookies, Server in der EU.</p>
     </div>
   </div>
@@ -1859,7 +1859,7 @@ seiten["kontakt.html"] = dict(
     </div>
     <div class="karte karte-still">
       <h3>Anschrift</h3>
-      <p>Centric UG (haftungsbeschränkt)<br>Berliner Straße 49<br>64839 Münster<br>Deutschland</p>
+      <p>Rinat Schmidt<br>Berliner Straße 49<br>64839 Münster<br>Deutschland</p>
       <p class="klein">Post erreicht uns hier; für alles Dringende nutzen Sie bitte
          Telefon oder E-Mail.</p>
     </div>
@@ -1873,8 +1873,8 @@ seiten["impressum.html"] = dict(
     desc="Anbieterkennzeichnung nach § 5 DDG.",
     body=sect('<div class="sect-kopf"><h1>Impressum</h1></div>', "sect-titel") + sect('''<div class="recht">
 <h2>Angaben nach § 5 DDG</h2>
-<p>Centric UG (haftungsbeschränkt)<br>Berliner Straße 49<br>64839 Münster<br>Deutschland</p>
-<h2>Vertreten durch</h2><p>Rinat Schmidt</p>
+<p>Rinat Schmidt<br>Berliner Straße 49<br>64839 Münster<br>Deutschland</p>
+<h2>Register</h2><p>Eine Eintragung in das Handelsregister besteht nicht; die Gründung der CENTRIC UG (haftungsbeschränkt) ist in Vorbereitung. Eine Umsatzsteuer-Identifikationsnummer besteht nicht.</p>
 <h2>Kontakt</h2>
 <p>Telefon: <a href="tel:+4917663872955">0176 63872955</a><br>
 E-Mail: <a href="mailto:info@centric-dienstplanung.de">info@centric-dienstplanung.de</a></p>
@@ -1898,8 +1898,7 @@ seiten["datenschutz.html"] = dict(
     desc="Wie wir mit personenbezogenen Daten auf dieser Website und in der Anwendung umgehen.",
     body=sect('<div class="sect-kopf"><h1>Datenschutzerklärung</h1></div>', "sect-titel") + sect('''<div class="recht">
 <h2>1. Verantwortlicher</h2>
-<p>Centric UG (haftungsbeschränkt), Berliner Straße 49, 64839 Münster, Deutschland,
-vertreten durch Rinat Schmidt,
+<p>Rinat Schmidt, Berliner Straße 49, 64839 Münster, Deutschland,
 <a href="mailto:info@centric-dienstplanung.de">info@centric-dienstplanung.de</a>.</p>
 
 <h2>2. Diese Website</h2>
@@ -1907,7 +1906,7 @@ vertreten durch Rinat Schmidt,
 (IP-Adresse, Zeitpunkt, aufgerufene Seite, übermittelter Verweis, Browserkennung). Die
 Verarbeitung erfolgt zur Auslieferung der Seite und zur Abwehr von Angriffen auf Grundlage
 von Artikel 6 Absatz 1 Buchstabe f DSGVO. Diese Daten stehen in den Protokollen des
-Servers und werden nach kurzer Frist gelöscht.</p>
+Servers; die Dauer der Speicherung ist noch nicht festgelegt und wird ergänzt, sobald die Protokolle des Servers eingerichtet und geprüft sind.</p>
 
 <h2 id="cookies">3. Cookies und Reichweitenmessung</h2>
 <p>Diese Website setzt keine Cookies, bindet keine externen Schriften, Karten oder Videos
@@ -1934,6 +1933,7 @@ der IP-Adresse. Diese Daten nutzen wir, um den Zugang
 bereitzustellen und bei Fragen erreichbar zu sein; Rechtsgrundlage ist Artikel 6 Absatz 1
 Buchstabe b DSGVO (vorvertragliche Maßnahme). Für diese Verarbeitung sind wir
 Verantwortlicher.</p>
+<p>Derzeit ist das Anlegen eines Testbetriebs über die Anwendung ausgeschaltet; Testbetriebe aus früherer Zeit sind noch gespeichert. Der öffentliche Demozugang der Anwendung führt in einen gemeinsamen Demobetrieb: Was dort eingegeben wird, speichert der Server, und andere Besucher können es sehen. Geben Sie dort keine echten Daten ein.</p>
 <p>Einen Testbetrieb nutzen Sie bitte ausschließlich mit erfundenen Daten. Echte
 Beschäftigtendaten gehören erst nach Abschluss der erforderlichen Vereinbarungen,
 insbesondere des Vertrags zur Auftragsverarbeitung, in die Anwendung. Die Anwendung prüft
@@ -2018,8 +2018,8 @@ den Löschlauf löst die Leitung des Betriebs in der Anwendung aus.</p>
 <p>Die Anwendung CENTRIC läuft auf einem virtuellen Server, den wir bei der IONOS SE
 mieten; das Rechenzentrum steht in Spanien, einem Mitgliedstaat der EU. Mit IONOS besteht
 ein Auftragsverarbeitungsvertrag. Den Betrieb der Server-Plattform erbringt für IONOS die
-Arsys Internet S.L.U., Logroño (Spanien). Die Liste der Unterauftragsverarbeiter mit Sitz
-und Zweck ist Bestandteil der AV-Unterlagen; sie liegt derzeit im Entwurf vor.</p>
+Arsys Internet S.L.U. (Spanien). Die Liste der Unterauftragsverarbeiter mit Sitz
+und Zweck ist Bestandteil der AV-Unterlagen; sie liegt derzeit im Entwurf vor (in der Anwendung unter „Rechtliches“).</p>
 <p>Weitere Empfänger: Den E-Mail-Versand aus der Anwendung erbringt der E-Mail-Dienst der
 IONOS SE; ob er vom genannten Auftragsverarbeitungsvertrag erfasst ist, ist noch nicht
 abschließend geklärt.

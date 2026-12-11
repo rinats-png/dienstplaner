@@ -1,6 +1,6 @@
 # Rechtsquellen
 
-**Status: ENTWURF — nicht veröffentlichen.** Revision R3, Prüfdatum 2026-11-07, Ergänzung 2026-12-09 (§§ 5a, 11 GmbHG). Keine Rechtsberatung, kein Kanzleigutachten. „Geprüft“ bedeutet ausschließlich: Die Fundstelle wurde am Prüfdatum in diesem Lauf über die genannte amtliche Seite abgerufen und die im Entwurf verwendete Aussage mit dem abgerufenen Text abgeglichen. Es bedeutet nicht, dass die Anwendung im Einzelfall richtig ist. „Aus Dossier übernommen, nicht gegengeprüft“ heißt: Die Quelle stammt aus dem externen Rechtsdossier; vor Verwendung ist sie amtlich zu prüfen und die Fassung zu notieren.
+**Status: ENTWURF — wird in der Anwendung nicht angezeigt, liegt aber im öffentlichen Repository.** Revision R3.2, Prüfdatum 2026-11-07, Ergänzungen 2026-12-09 (§§ 5a, 11 GmbHG) und 2026-12-11 (§ 147 AO, § 257 HGB). Keine Rechtsberatung, kein Kanzleigutachten. „Geprüft“ bedeutet ausschließlich: Die Fundstelle wurde am Prüfdatum in diesem Lauf über die genannte amtliche Seite abgerufen und die im Entwurf verwendete Aussage mit dem abgerufenen Text abgeglichen. Es bedeutet nicht, dass die Anwendung im Einzelfall richtig ist. „Aus Dossier übernommen, nicht gegengeprüft“ heißt: Die Quelle stammt aus dem externen Rechtsdossier; vor Verwendung ist sie amtlich zu prüfen und die Fassung zu notieren.
 
 ## A. In diesem Lauf gegengeprüft
 
@@ -15,6 +15,8 @@
 | § 113c SGB XI | https://www.gesetze-im-internet.de/sgb_11/__113c.html | Personalbemessung vollstationäre Pflege mit Anhaltswerten in VZÄ je Pflegegrad und Qualifikationsgruppe; keine unmittelbare Schichtmindestbesetzung | Pflegematrix | geprüft 2026-11-07 (Kurzabruf, Wortlaut im Einzelfall nachlesen) |
 | § 11 Abs. 1 und 2 GmbHG | https://www.gesetze-im-internet.de/gmbhg/__11.html | Vor der Eintragung in das Handelsregister besteht die Gesellschaft als solche nicht; wer vor der Eintragung in ihrem Namen handelt, haftet persönlich und solidarisch | Impressum, AGB § 1, AVV, Datenschutz (Anbieter „in Gründung“); Einordnung des Gründungsstands offen | geprüft 2026-12-09 (Kurzabruf, KI-gestützt; Rechtsfolgen im Einzelfall rechtlich klären) |
 | § 5a Abs. 1 GmbHG | https://www.gesetze-im-internet.de/gmbhg/__5a.html | Gesellschaft mit Stammkapital unter dem Mindeststammkapital muss die Bezeichnung „Unternehmergesellschaft (haftungsbeschränkt)“ oder „UG (haftungsbeschränkt)“ führen | Impressum (Firmenzusatz) | geprüft 2026-12-09 (Kurzabruf) |
+| § 147 Abs. 3 und 4 AO | https://www.gesetze-im-internet.de/ao_1977/__147.html | Aufbewahrung: Bücher, Aufzeichnungen, Jahresabschlüsse 10 Jahre; Buchungsbelege 8 Jahre; sonstige Unterlagen 6 Jahre; Fristbeginn mit dem Schluss des Kalenderjahres der Entstehung | Datenschutz § 7, VVT A6, Löschkonzept | geprüft 2026-12-11 (Inhaltsabgleich über abgerufene Seite; Wortlaut nicht zitiert) |
+| § 257 Abs. 4 und 5 HGB | https://www.gesetze-im-internet.de/hgb/__257.html | wie vor, für Kaufleute: 10, 8 und 6 Jahre; Fristbeginn mit Ablauf des Kalenderjahres | Datenschutz § 7, VVT A6, Löschkonzept | geprüft 2026-12-11 (Inhaltsabgleich; ob der Anbieter Kaufmann ist, ist offen) |
 
 ## B. Aus Dossier übernommen, nicht gegengeprüft
 
@@ -26,7 +28,6 @@
 | § 87 BetrVG | https://www.gesetze-im-internet.de/betrvg/__87.html | AGB, VVT, DSFA | nicht gegengeprüft |
 | §§ 3 bis 7, 9 bis 11 ArbZG | https://www.gesetze-im-internet.de/arbzg/ | Arbeitszeitmatrix AZ-01 bis AZ-06 | nicht gegengeprüft (nur § 16 geprüft) |
 | §§ 305 ff. BGB, § 14 BGB, § 536a BGB, § 38 ZPO | https://www.gesetze-im-internet.de/bgb/ | AGB | nicht gegengeprüft |
-| § 147 AO, § 257 HGB | https://www.gesetze-im-internet.de/ao_1977/__147.html ; https://www.gesetze-im-internet.de/hgb/__257.html | VVT A6, Löschkonzept | nicht gegengeprüft; Fristen (6, 8, 10 Jahre) ausdrücklich ungeprüft |
 | Verordnung (EU) 2023/2854 (Data Act), Kapitel VI | https://eur-lex.europa.eu/eli/reg/2023/2854/oj | AGB § 5 und § 11, Export | nicht gegengeprüft; Anwendbarkeit offen |
 | Verordnung (EU) 2024/1689 (KI-Verordnung), Art. 4, 5, 6, 26, Anhang III Nr. 4 | https://eur-lex.europa.eu/eli/reg/2024/1689/oj | KI-Einordnung | nicht gegengeprüft; die im Dossier genannten Anwendungsdaten (02.12.2027) sind nicht belegt |
 | § 18 Abs. 2 MStV | über die zuständige Landesmedienanstalt | Impressum | nicht gegengeprüft |

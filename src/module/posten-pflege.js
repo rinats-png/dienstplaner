@@ -72,7 +72,7 @@ export function PostenHinweise({ m, datum, dienstId, personenImDienst }) {
   const hinweise = postenLage(m, datum, dienstId, personenImDienst).filter((x) => x.alleinarbeitHinweis);
   if (!hinweise.length) return null;
   return h("ul", { "aria-label": "Alleinarbeit", style: { margin: 0, paddingLeft: 18 } },
-    hinweise.map((x) => h("li", { key: x.posten, role: "note" }, h("strong", null, `${x.objekt}, ${x.name}: `), x.alleinarbeitHinweis)));
+    hinweise.map((x) => h("li", { key: x.posten }, h("strong", null, `${x.objekt}, ${x.name}: `), x.alleinarbeitHinweis)));
 }
 
 /** @param {{ m: any, datum: string, personenImDienst: any[], schreibe: ((feld: string, wert: any) => void) | null }} props */

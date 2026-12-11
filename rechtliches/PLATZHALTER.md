@@ -1,6 +1,6 @@
 # Offene Betreiberangaben in den Rechtstexten
 
-**Status: ENTWURF — nicht veröffentlichen.** Revision R3, Stand 2026-12-09 (R2: 2026-11-07). KI-gestützt vorbereitet. Keine Rechtsberatung, kein Kanzleigutachten, keine anwaltliche Prüfung.
+**Status: ENTWURF — wird in der Anwendung nicht angezeigt, liegt aber im öffentlichen Repository.** Revision R3.2, Stand 2026-12-11 (R3: 2026-12-09, R2: 2026-11-07). KI-gestützt vorbereitet. Keine Rechtsberatung, kein Kanzleigutachten, keine anwaltliche Prüfung.
 
 Alle Dateien in diesem Ordner sind Arbeitsentwürfe. Seit Revision R2 gilt: Offene Punkte stehen als `[ZU_KLAEREN: …]` (früher `[BEISPIEL-…]`). Ein Platzhalter heißt: Die Tatsache ist nicht belegt; sie wird nicht erfunden und nicht aus dem Quelltext geraten. Suchen mit:
 
@@ -37,10 +37,10 @@ Bisherige Einzelplatzhalter (`[BEISPIEL-FIRMA]`, `-STRASSE`, `-PLZ-ORT`, `-VERTR
 
 | Nr. | Stand |
 |---|---|
-| O-01 | teilweise: CENTRIC UG (haftungsbeschränkt) in Gründung, Vertretung Rinat Schmidt (wie Website-Impressum); offen: Anbieter und Vertragspartner vor der Eintragung (§ 11 GmbHG), genaue Schreibweise der Firma |
+| O-01 | erledigt im Entwurf (Betreiberentscheidung 11.12.2026, Variante B): Anbieter ist die natürliche Person, die Gründung der CENTRIC UG (haftungsbeschränkt) ist in Vorbereitung; Wechsel auf die Gesellschaft erst nach Errichtung und Eintragung (Rechtsfolgen: `docs/legal/RECHTSTEXTE-PRUEFPUNKTE.md`) |
 | O-02 | erledigt im Entwurf: Anschrift, E-Mail, Telefon wie Website-Impressum; Postfach nur bei IONOS ohne Weiterleitung; Erreichbarkeitstest offen |
-| O-03 | teilweise: keine Handelsregistereintragung, keine USt-IdNr.; offen: W-IdNr., Steuerstatus |
-| O-04 | offen (Datenschutzbeauftragte Person, Aufsichtsbehörde bestätigen) |
+| O-03 | teilweise: keine Handelsregistereintragung, keine USt-IdNr.; offen: W-IdNr. (B-03), Kleinunternehmerstatus (B-04) |
+| O-04 | offen: Datenschutzbeauftragte Person (B-06); Aufsichtsbehörde nach der Anschrift (Postleitzahl 64839 liegt in Münster, Hessen) voraussichtlich der Hessische Beauftragte für Datenschutz und Informationsfreiheit, Bestätigung der Niederlassung offen (B-07) |
 | O-06 | teilweise: IONOS-Vertrag zur Auftragsverarbeitung V1.4 (10/2026) am 09.12.2026 geschlossen, Anhang 2 V4.6 (Arsys, Acronis, 1&1 Mail & Media, Open-Xchange); Produktionsserver Spanien; offen: TOM-Dokumentation IONOS, Datenträgerverschlüsselung, Erfassung von Object Storage und E-Mail-Produkt |
 | O-07 | teilweise: Mailweg SMTP/IONOS, Resend nicht eingesetzt, Push-Schlüssel gesetzt (Betriebsunterlagen 03./04.12.); offen: aktueller Schalterstand nach REL-APP-2 |
 | O-09 | teilweise: restic täglich mit monatlicher Probe; IONOS/Acronis-Sicherung regelmäßig erfolgreich; offen: Backup-Speicherregion (nicht bestätigt), aktuelle externe Wiederherstellungsprobe (BETRIEB-1) |
@@ -92,3 +92,29 @@ Kontaktangaben gehören nicht in den Quelltext. Sie werden beim Bauen des Contai
 | `VITE_KONTAKT_ZEITEN` | Optional. Erreichbarkeit als Klartext. |
 
 Die Adresse sollte mit der E-Mail-Adresse im Impressum übereinstimmen.
+
+## Kennungen B-nn der verbleibenden `[ZU_KLAEREN`-Marken (Revision R3.2, 11.12.2026)
+
+Die Marken in den fünf angezeigten Texten tragen eine Kennung. Sie bezeichnen nur noch Angaben, die der Betreiber liefern oder entscheiden muss (Wissen, Vertragsparameter, Beleg beim Betreiber). Die Antworten werden lokal und vertraulich erfasst, nicht im Repository.
+
+| Kennung | Angabe | Betrifft |
+|---|---|---|
+| B-02 | Erreichbarkeit von E-Mail und Telefon (Test) | Impressum |
+| B-03 | Wirtschafts-Identifikationsnummer | Impressum |
+| B-04 | Umsatzsteuerstatus (Kleinunternehmer ja/nein) | AGB § 4 |
+| B-05 | Steuerberatung oder Rechnungsdienstleister | Datenschutz § 7, § 10, VVT A5, A6 |
+| B-06 | Datenschutzbeauftragte Person | Datenschutz § 1, VVT |
+| B-07 | Bestätigung der Niederlassung (zuständige Aufsichtsbehörde) | Datenschutz § 1 |
+| B-08 | Speicherdauer von Demo- und Testbetrieb-Eingaben | Datenschutz § 6, VVT A4, Löschkonzept |
+| B-09 | Überwachungs- und Alarmdienst | Datenschutz § 10, AVV Anlage 2, VVT A7, Einzelvertrag Anlage S |
+| B-10 | Zugriff auf den Produktionsserver (Wartung, Entwicklung) | Datenschutz § 10, AVV § 4, Anlage 2, VVT A8 |
+| B-11 | Meldeweg bei Sicherheitsvorfällen, 24-Stunden-Ziel | AGB § 7, AVV § 9, Einzelvertrag |
+| B-12 | IONOS-Vertragsunterlagen (Version, Datum, Anhänge, Unterauftragnehmer, E-Mail-Produkt, Webmail, TOM, Drittlandzugriffe) | Datenschutz § 10, AVV, VVT, TOM T-23 |
+| B-13 | Acronis-Sicherung (Region, Plan, Aufbewahrung, Verschlüsselung, Wiederherstellungsprobe); Roh-IP-Protokolle von Caddy und Hoster | Datenschutz § 3, § 10, AVV, VVT, Löschkonzept, Einzelvertrag |
+| B-14 | Betriebsmodus des Datenschutzlaufs in der Produktion | Löschkonzept |
+| B-15 bis B-22 | Vertragsparameter: Preise, Zahlungsziel und Sperrschwelle, Kündigung, Haftung, Preisänderung, Fristen nach Vertragsende, Gerichtsstand, Betriebszusagen | AGB, AVV § 11, Einzelvertrag |
+| B-23 | Fristen im AVV (Ankündigung Unterauftragsverarbeiter, Prüfungen) | AVV § 6, § 10 |
+| B-24 | Aggregierte Kennzahlen aus Kundendaten (findet nicht statt?) | AGB § 12, AVV § 1 |
+| B-25 | Form des Vertragsschlusses | Einzelvertrag |
+
+Felder des Kunden stehen als `[vom Kunden auszufüllen: …]` und sind keine offenen Betreiberangaben.

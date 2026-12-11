@@ -16,7 +16,7 @@
      FD-7  Negativ: Zuordnung auf unbekannten Bereich, auf fremde Person und außerhalb des Tagesfensters → 403
      FD-1b Besetzung aus der echten Schichtzuweisung (hindernisBefunde → besetzung()): nur wer in der Schicht steht und dem Bereich
            zugeordnet ist, zählt; der Kandidat, der noch nicht in der Schicht steht, zählt mit
-     FD-8  UI 360 px: nur Browser-Abnahme (pruefungen/modul-abnahme-oberflaeche.test.js rechnet alle zwölf Oberflächen aus den Stilregeln)
+     FD-8  UI 360 px: nur Browser-Abnahme (e2e/wp19-abnahme-funktionsdienst.spec.mjs; modul-abnahme-oberflaeche.test.js rechnet zusätzlich alle zwölf Oberflächen aus den Stilregeln)
    ========================================================================== */
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
