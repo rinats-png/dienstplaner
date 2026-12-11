@@ -151,9 +151,18 @@ describe("S-9: Ist und Ziel der Sicherungsaufbewahrung getrennt", () => {
 
 describe("Entwurfsstatus bleibt", () => {
   it("die geänderten Texte tragen weiter ENTWURF und offene [ZU_KLAEREN]-Punkte", () => {
-    for (const name of ["auftragsverarbeitung.md", "datenschutz.md", "agb.md", "loeschkonzept.md"]) {
+    for (const name of ["auftragsverarbeitung.md", "agb.md", "loeschkonzept.md"]) {
       expect(texte[name], name).toMatch(/ENTWURF/);
       expect(texte[name], name).toContain("[ZU_KLAEREN");
+    }
+  });
+
+  /* REL-APP-3 (Betreiber 11.12.2026, D-01 A): Impressum und Datenschutzerklärung werden angezeigt und tragen keine
+     offenen Marken mehr; der Entwurfsstatus bleibt. Offene Punkte stehen intern in docs/legal/RECHTSTEXTE-PRUEFPUNKTE.md (I-01 bis I-06). */
+  it("Impressum und Datenschutzerklärung: Status ENTWURF bleibt, keine offene Marke", () => {
+    for (const name of ["impressum.md", "datenschutz.md"]) {
+      expect(texte[name], name).toMatch(/Status:\s*ENTWURF/);
+      expect(texte[name], name).not.toContain("[ZU_KLAEREN");
     }
   });
 });

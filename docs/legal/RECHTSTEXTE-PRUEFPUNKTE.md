@@ -53,6 +53,19 @@ Zweck: In den Texten `rechtliches/impressum.md`, `datenschutz.md`, `agb.md`, `au
 | P-23 | Natürliche Person als Auftragsverarbeiter im Gründungsstadium; Folgen eines späteren Wechsels auf die Gesellschaft. |
 | P-24 | Drittlandfragen des Hosters (Support- und Konzernzugriffe), soweit die IONOS-Unterlagen sie nicht beantworten (B-12). |
 
+## Interne Prüfpunkte nach Schließen der Marken in Impressum und Datenschutzerklärung (11.12.2026)
+
+Diese Punkte stehen nicht mehr als Marke im angezeigten Text; sie sind intern nachzuhalten.
+
+| Nr. | Prüfpunkt |
+|---|---|
+| I-01 | B-02: Testanruf der Telefonnummer und Eingang der Testnachricht vom 11.12.2026 im Postfach persönlich bestätigen (belegt ist nur die Annahme durch den Mailserver). |
+| I-02 | B-03: Wirtschafts-Identifikationsnummer beim Betreiber abfragen; ist eine erteilt, im Impressum ergänzen (§ 5 Abs. 1 Nr. 6 DDG). Keine Steuer-, USt- oder W-ID annehmen. |
+| I-03 | B-08: Automatische Löschung individuell erzeugter Demodaten nach 14 Tagen (Betreiberbeschluss) ist nicht umgesetzt; Text nach Umsetzung anpassen. Betriebszustand des Bereinigungslaufs für Testbetriebe (`CENTRIC_AUFRAEUMEN`) in der Produktion belegen. |
+| I-04 | B-10: Maßnahme T-24 (Entwicklungszugriffe vor echten Beschäftigtendaten unterbinden oder regeln) umsetzen und Text anpassen. |
+| I-05 | B-12: IONOS-Vertrag zur Auftragsverarbeitung (V1.4) mit Anhang 1 (Leistungen, u. a. E-Mail-Produkt) und Anhang 2 (Subunternehmen V4.6) nach lokaler Ablage mit den Texten abgleichen; Anhang 2 nicht mit einer TOM-Dokumentation von IONOS verwechseln; ob eine TOM-Dokumentation vorliegt, gesondert klären. |
+| I-06 | B-06: Benennungspflicht und mögliche Interessenkonflikte prüfen (siehe P-08); bis dahin ist der Verantwortliche Ansprechpartner, ohne formelle Benennung. |
+
 ## Worauf die Rechtsprüfung besonders achten soll
 
 1. Ob die Variante B (natürliche Person als Anbieter, Gründung „in Vorbereitung“) in allen fünf Texten und in der Website-Quelle durchgehend und widerspruchsfrei umgesetzt ist und keine bestehende Gesellschaft, keine Registereintragung und keine Umsatzsteuer-Identifikationsnummer behauptet.

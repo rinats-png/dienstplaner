@@ -24,13 +24,13 @@ Entfällt: Anbieter ist eine natürliche Person.
     E-Mail: info@centric-dienstplanung.de
     Telefon: 0176 63872955
 
-Das Postfach wird nach Betreiberangabe vom 09.12.2026 ausschließlich bei IONOS geführt und nicht an andere Anbieter weitergeleitet. [ZU_KLAEREN: B-02 Die Erreichbarkeit von E-Mail-Adresse und Telefonnummer ist noch nicht durch eine Testnachricht und einen Testanruf belegt (§ 5 DDG verlangt schnelle elektronische Kontaktaufnahme und unmittelbare Kommunikation).] Die Adresse muss mit der in der Anwendung angezeigten Kontaktadresse (Umgebungsvariable `VITE_KONTAKT_MAIL`, siehe `PLATZHALTER.md`) übereinstimmen.
+Das Postfach wird nach Betreiberangabe vom 09.12.2026 ausschließlich bei IONOS geführt und nicht an andere Anbieter weitergeleitet. Am 11.12.2026 wurde über den Mailweg der Anwendung eine technische Testnachricht an diese Adresse versendet und vom Mailserver angenommen. Die Adresse muss mit der in der Anwendung angezeigten Kontaktadresse (Umgebungsvariable `VITE_KONTAKT_MAIL`, siehe `PLATZHALTER.md`) übereinstimmen.
 
 ## Register und Steuer
 
 Eine Eintragung in das Handelsregister besteht nicht (Betreiberangabe 09.12.2026); Registergericht und Registernummer entfallen.
 
-Eine Umsatzsteuer-Identifikationsnummer besteht nicht (Betreiberangabe 09.12.2026). [ZU_KLAEREN: B-03 Wirtschafts-Identifikationsnummer: erteilt (Nummer) oder nicht erteilt; sie ist nach § 5 Abs. 1 Nr. 6 DDG anzugeben, soweit vorhanden.]
+Eine Umsatzsteuer-Identifikationsnummer besteht nicht (Betreiberangabe 09.12.2026).
 
 ## Inhaltlich Verantwortliche nach § 18 Abs. 2 MStV
 
