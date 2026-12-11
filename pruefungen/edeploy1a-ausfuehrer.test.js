@@ -466,7 +466,7 @@ describe.skipIf(!LINUX)("M2: Platte kann nicht gefüllt werden", () => {
     rmSync(path.join(stub, "bau_fehler"));
     const c = commit();
     expect(lauf("kandidat", c).aus).toBe(`TOR kandidat ABGELEHNT rate commit=${c}\n`);
-    const alt = Math.floor(Date.now() / 1000) - 86_401;
+    const alt = Math.floor(Date.now() / 1000) - 86_401; // zeit-ok: die geprüften Shell-Skripte lesen die echte Uhr (date), Fristen relativ dazu
     schreibe(path.join(zustand, "bauten"), `${alt}\n`.repeat(6), 0o600);
     expect(lauf("kandidat", c).aus).toContain("OK gebaut");
     expect(lies(path.join(zustand, "bauten")).trim().split("\n")).toHaveLength(1);

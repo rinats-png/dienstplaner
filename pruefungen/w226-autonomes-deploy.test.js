@@ -569,7 +569,7 @@ describe.skipIf(!LINUX)("vps-deploy.sh: Mutationslücken (W234)", () => {
 
 describe.skipIf(!LINUX)("koordinator.sh: nur Vorschau, Ausführung stillgelegt (E-DEPLOY-1a, H2)", () => {
   let repo, sha, fern;
-  const tag = (plus = 0) => new Date(Date.now() + plus * 86400_000).toISOString().slice(0, 10);
+  const tag = (plus = 0) => new Date(Date.now() + plus * 86400_000).toISOString().slice(0, 10); // zeit-ok: die geprüften Shell-Skripte lesen die echte Uhr (date), Fristen relativ dazu
   const freiZeile = (c = sha, plus = 0) => `DEPLOY-FREIGABE: ${c} bis=${tag(plus)}`;
   const schiebe = (text) => { git("add", "-A"); git("commit", "-qm", text); git("push", "-q", "origin", "HEAD:zweig"); git("fetch", "-q", "origin"); };
   const git = (...a) => execFileSync("git", ["-C", repo, "-c", "user.name=T", "-c", "user.email=t@example.invalid", ...a], { encoding: "utf8" }).trim();

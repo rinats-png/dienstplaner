@@ -190,7 +190,7 @@ describe("Workflows des Tors: Form", () => {
       expect(job.permissions, `${n}/${id}: eigene Berechtigungen`).toBeDefined();
       expect(Object.values(job.permissions).every((x) => x === "read"), `${n}/${id}`).toBe(true);
       for (const s of job.steps) {
-        if (typeof s.run === "string") expect(s.run, `${n}/${id}/${s.name}`).not.toContain("${{");
+        if (typeof s.run === "string") expect(s.run, `${n}/${id}/${s.name}`).not.toContain("${{"); // kollision-ok: fester Ausdrucksbeginn von GitHub Actions, kein Zufallswert
         if (typeof s.uses === "string" && s.uses.startsWith("actions/checkout@")) expect(s.with["persist-credentials"]).toBe(false);
       }
     }
@@ -502,7 +502,7 @@ describe("Docker-Erprobung des Tors", () => {
     const text = lies(WF("tor-docker-erprobung.yml"));
     expect(w().permissions).toEqual({ contents: "read" });
     expect(Object.keys(w().on).sort()).toEqual(["push", "workflow_dispatch"]);
-    expect(w().on.push).toEqual({ branches: ["edeploy1a/tor-sauber", "edeploy1a/tor-pr"] });
+    expect(w().on.push).toEqual({ branches: ["edeploy1a/tor-sauber", "edeploy1a/tor-pr-2"] });
     expect(text).not.toMatch(/secrets\.|environment:|pull_request|schedule|workflow_run/);
     for (const job of Object.values(w().jobs)) {
       expect(job.permissions).toBeUndefined();
