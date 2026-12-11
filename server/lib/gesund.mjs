@@ -62,6 +62,7 @@ import { sperrZustand } from "./raumsperre.mjs";
 import { zaehlung, FENSTER_MS } from "./gesund-zaehler.mjs";
 import { zustellZaehlung, ZAEHL_FENSTER_MS } from "./zustellzaehler.mjs";
 import { zustellKonfiguration } from "./versand.mjs";
+import { pushBetrieb } from "./push-betrieb.mjs";
 import { raeumeUeberSchwelle } from "./bestandgroesse.mjs";
 import { verwalterAblaufPruefen } from "./verwalter.mjs";
 
@@ -220,7 +221,9 @@ function zustellungPruefen(g, jetzt) {
     if (c.konfiguration > 0) warn = true;
     if (c.endgueltig >= g.zustellungEndgueltigWarnung && c.endgueltig > c.zugestellt) warn = true;
   }
-  return { stufe: warn ? "warnung" : "ok", konfiguriert: k, fensterMinuten: ZAEHL_FENSTER_MS / 60000, ...z };
+  /* PUSH-1: Betriebszustand von Web Push (normal | eingeschraenkt | sicherheitsabschaltung), nur im Betreiberdetail; die Stufe
+     bleibt unberührt (eine gewollte Sperre ist keine Störung und löst keinen Alarm aus), nie ein Wert der Umgebung. */
+  return { stufe: warn ? "warnung" : "ok", konfiguriert: k, pushBetrieb: pushBetrieb().zustand, fensterMinuten: ZAEHL_FENSTER_MS / 60000, ...z };
 }
 
 function bestandGroessePruefen() {

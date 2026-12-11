@@ -372,6 +372,22 @@
     "CENTRIC_PFEFFER": {
       "klasse": "konfiguration"
     },
+    "CENTRIC_PUSH_ANMELDUNG_SPERRE": {
+      "klasse": "standard-an",
+      "werteform": "unbelegt, leer oder false = erlaubt; jede andere Angabe sperrt neue Push-Anmeldungen (Vorgabe erlaubt)",
+      "sicherWerte": [
+        "false"
+      ],
+      "quelle": "server/lib/push-betrieb.mjs (PUSH-1: Notschalter, nur von Hand in der .env; jeder Wert außer unbelegt/leer/false sperrt, in Vorlagen nur false)"
+    },
+    "CENTRIC_PUSH_ZUSTELLUNG_SPERRE": {
+      "klasse": "standard-an",
+      "werteform": "unbelegt, leer oder false = aktiv; jede andere Angabe sperrt die Push-Zustellung und neue Anmeldungen (Vorgabe aktiv)",
+      "sicherWerte": [
+        "false"
+      ],
+      "quelle": "server/lib/push-betrieb.mjs (PUSH-1: Sicherheitsabschaltung, nur von Hand in der .env; jeder Wert außer unbelegt/leer/false sperrt, in Vorlagen nur false)"
+    },
     "CENTRIC_PUSH_HOSTS": {
       "klasse": "konfiguration"
     },

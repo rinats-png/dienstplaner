@@ -156,6 +156,32 @@ steht in [.env.example](../.env.example). Werte mit Geheimnischarakter stehen ni
 | `CENTRIC_ZUSTELLPROTOKOLL_TAGE` | Aufbewahrung des Zustellprotokolls (1–365); wirkt im Datenschutzlauf (`CENTRIC_DATENSCHUTZLAUF`: `vorschau` zählt, `an` löscht) | 30 | ja (auskommentiert) |
 | `CENTRIC_PUSH_HOSTS` | zusätzliche erlaubte Hosts für Push-Endpunkte (Komma; `*.endung`); Vorgabe sind die Dienste von Chrome/Edge, Firefox, Safari, Windows | leer | ja (auskommentiert) |
 | `CENTRIC_PUSH_JE_BETRIEB_MAX` | höchste Zahl angemeldeter Geräte je Betrieb | 5000 | ja (auskommentiert) |
+
+**Push-Betrieb: zwei Sperren, drei Zustände (PUSH-1).** Zwei voneinander unabhängige, rein serverseitige Sperren; es gibt
+keinen Weg, sie über die Anwendung zu setzen (weder Mandanten noch Leitung noch Betreiber-Sitzung). Wie alle Schalter
+werden sie bei jeder Anfrage gelesen; eine Änderung der `.env` wirkt nach Neuerzeugung des Containers. Sicherer Standard:
+nicht gesetzt, leer oder genau `false` heißt erlaubt/aktiv (Normalbetrieb wie bisher, keine neue Angabe in der `.env`
+nötig); **jede andere Angabe sperrt** (`true`, aber auch `True`, `1`, `ja` — ein Notschalter soll an keiner Schreibweise scheitern).
+
+| Zustand | `CENTRIC_PUSH_ANMELDUNG_SPERRE` | `CENTRIC_PUSH_ZUSTELLUNG_SPERRE` | neue Anmeldungen | Zustellung |
+|---|---|---|---|---|
+| Normalbetrieb | nicht gesetzt oder `false` | nicht gesetzt oder `false` | erlaubt | aktiv |
+| Eingeschränkter Betrieb | `true` | nicht gesetzt oder `false` | gesperrt | aktiv |
+| Sicherheitsabschaltung | beliebig | `true` | gesperrt | deaktiviert |
+
+Ist nur die Zustellung gesperrt, gelten auch neue Anmeldungen als gesperrt (Sicherheitsabschaltung). Gesperrt bedeutet:
+`POST /zustellung/anmelden` antwortet 423 (bewusst kein 5xx, die Sperre zählt nicht in die 5xx-Warnung und löst keinen Betreiberalarm aus) mit verständlichem Text und speichert nichts (auch keine Erneuerung); die Oberfläche
+bietet die Anmeldung nicht an (`pushAnmeldung: false` in `GET /zustellung/schluessel`). **Abmelden bleibt immer möglich.**
+Bestehende Anmeldungen bleiben gespeichert. Bei gesperrter Zustellung (Sicherheitsabschaltung) sendet kein Aufrufer Web Push:
+**auch Notruf-Pushes und die Benachrichtigung beim Verlustfall des zweiten Faktors kommen dann nur per Mail und in der
+Anwendung an** und werden nach der Aufhebung nicht nachgeholt. Gerätemitteilungen dieser Zeit werden als übersprungen
+(`push-gesperrt`) vermerkt, in der Anwendung bleiben sie sichtbar. Der Zustand steht im Betreiberdetail von `/gesund`
+(`?detail=1`, nur von der eigenen Maschine) unter `zustellung.pushBetrieb` (nur `normal`, `eingeschraenkt` oder
+`sicherheitsabschaltung`, nie ein Wert; die Stufe bleibt unberührt, die gewollte Sperre alarmiert nicht).
+Mail und die unabhängige Betreiberalarmierung (`CENTRIC_ALARM_WEBHOOK`, Abschnitt Überwachung) sind nicht betroffen.
+Jede Zustandsänderung steht einmal im Protokoll (Art `zustellen`, Ausgang `push-betrieb-<zustand>`, ohne Werte und ohne
+Empfängerdaten) und im Serverlog. Nicht belegt ist die Zustellung auf echten Geräten (Android, iOS-Startbildschirm-App):
+siehe [acc45/PUSH-1-NACHWEIS.md](acc45/PUSH-1-NACHWEIS.md).
 | `CENTRIC_MAILBESTAETIGUNG` | E-9: Bestätigung der Personenadresse (`person.email`, nicht die Konto-Adresse). `aus`: kein Bestätigungsweg (`/zustellung/mailbestaetigung*` 404), Versand wie bisher. `angebot`: Personen können ihre Adresse mit einem Code per Mail bestätigen (Mehr › Mitteilungen bzw. Einstellungen › Benachrichtigungen); Versand wie bisher — Übergangsphase. `pflicht`: Benachrichtigungen per Mail nur noch an bestätigte Adressen (sonst übersprungen, Grund „unbestaetigt“; Push und Postfach bleiben). Code 30 min gültig, einmalig, 5 Fehlversuche; je Tag höchstens 3 Codes je Person und je Adresse, 30 je Betrieb (die Grenze je Adresse zählt Plus-Adressen zusammen: `name+x@domain` und `name@domain` sind eine Adresse — ein gemeinsames Postfach mit Plus-Adressen je Person, etwa `station+anna@heim.de`, `station+ben@heim.de`, erreicht die Grenze schon nach 3 Codes am Tag für alle zusammen; Empfehlung: je Person eine eigene Adresse eintragen, sonst die Bestätigungen über mehrere Tage verteilen); in der Auslieferung nur mit `CENTRIC_PFEFFER` (fehlt er, gilt `pflicht` als `angebot`, mit Warnung im Serverprotokoll und unter /einrichten/umgebung). **Reihenfolge:** 1. `CENTRIC_PFEFFER` gesetzt, 2. `angebot`, 3. `pflicht` erst ab gemessener Bestätigungsquote (Leitung, Planung und Kunde mit eigener Personenzuordnung sehen „X von Y Adressen unbestätigt“ in den Einstellungen; Zugänge ohne Person sehen sie nicht; der Wert wird bis zu 60 s gemerkt). **Voraussetzung vor `pflicht`:** `pflicht` gilt auch für Notruf und dringende Arten — wer nur per Mail erreichbar ist, verliert sie bis zur Bestätigung. Vorher für die Notrufkette je Person einen Kanal nachweisen (Push angemeldet oder Adresse bestätigt) | aus | ja (auskommentiert) |
 | `CENTRIC_TESTRAUM_MAIL` | `ja`: Mail auch aus Test- und Demoräumen (Raum `t-…`/`demo-…` oder selbst angelegter Betrieb) — nur mit Freigabe des Betreibers; sonst gehen von dort keine Mails hinaus (Grund „testraum“), Push bleibt (SI-P3) | aus | ja (auskommentiert) |
 | `CENTRIC_TESTRAUM_MAIL_TAG_MAX` | bei Freigabe: höchstens so viele Mails je Test-/Demoraum und Tag (1–1000; darüber „testraum-grenze“) | 20 | ja (auskommentiert) |
@@ -201,6 +227,8 @@ Schalter gelten nur bei genau `true`. Ausnahmen lesen eine andere Werteform. Die
 | `CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT` | genau 1 (getrimmt; sonst aus) |
 | `CENTRIC_BETREIBER_ZWEIFAKTOR_PFLICHT` | genau 1 (getrimmt; sonst aus) |
 | `CENTRIC_ZEITMODELL` | genau 2 (ohne Leerzeichen; sonst Zeitmodell 1, Vorgabe aus) |
+| `CENTRIC_PUSH_ANMELDUNG_SPERRE` | unbelegt, leer oder false = erlaubt; jede andere Angabe sperrt neue Push-Anmeldungen (Vorgabe erlaubt) |
+| `CENTRIC_PUSH_ZUSTELLUNG_SPERRE` | unbelegt, leer oder false = aktiv; jede andere Angabe sperrt die Push-Zustellung und neue Anmeldungen (Vorgabe aktiv) |
 
 ### Überwachung (WP-05, [BETRIEB-UEBERWACHUNG.md](BETRIEB-UEBERWACHUNG.md))
 
@@ -353,6 +381,13 @@ Ergebnisse dort gehen verloren; Arbeitsverzeichnis daher im Repository.
   gegen `deploy/haertung-soll.json`; `deploy.sh` und `ruecksprung.sh` rufen beides selbst auf (W96: auch im Trockenlauf `config`, nur lesend; weicht der gestartete Container ab, lösen beide selbst R0 aus; `security_opt` exakt, Namensräume nicht `host` oder fremd, keine Geräte). Bei Abweichung keine
   Umschaltung. Alle Skripte laden `compose.yml` und, falls vorhanden, `compose.override.yml` (`compose()` in
   `deploy/freigabe-lib.sh`).
+  **Keine Test- oder Debug-Haken im Betrieb (Produktionshärtung):** `haertung-soll.json` führt zusätzlich `umgebung_verboten`
+  (u. a. `NODE_OPTIONS`, `VITEST`, `VITEST_*`, `NODE_V8_COVERAGE`, `NODE_TLS_REJECT_UNAUTHORIZED`) und `umgebung_werte`
+  (`NODE_ENV` muss `production` sein; im laufenden Container muss die Variable vom Bild gesetzt sein; in der Config-Prüfung gilt auch die Listenform `NODE_ENV` ohne `=` und ohne Wert als Abweichung). Die Prüfung gilt vor der
+  Umschaltung (aufgelöste Compose-Konfiguration) wie nach dem Start (Container) und meldet nur Namen, nie Werte. Das Bild und
+  `compose.yml` setzen diese Variablen nicht (Test `pruefungen/haertung-produktion-1112.test.js`); wer sie lokal zum Testen braucht,
+  setzt sie nur im Prüfprozess, nie in `.env` oder `compose.override.yml`. Fehlen die neuen Felder in einer älteren Sollliste, gilt
+  weiter die Namensliste.
 - **Vor Deploy prüfen: Offline-Warteschlangen (Stand 181b4fe/ba5f7c5, [WP-18-NACHWEIS.md](acc45/WP-18-NACHWEIS.md) 9.3).**
   Der Inhaber der Offline-Stempel-Warteschlange ändert sich für Konto-Sitzungen mit Funktionsrolle, für alle Sitzungen in
   Betrieben mit rein numerischer Raum-ID und für alte Code-Sitzungen ohne Betriebsnummer. Offline erfasste Stempel mit

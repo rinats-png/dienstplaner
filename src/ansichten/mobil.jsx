@@ -680,7 +680,7 @@ export function MobilSchale({ sitz, akt: aktRoh, aufRechner, dialoge, startTab, 
   useEffect(() => {
     if (blatt !== "melden" || !SP.pushMoeglich()) return undefined;
     let aktiv = true;
-    SP.zustellwerte().then((w) => { if (aktiv) setPushBereit(!!(w && w.vapid)); });
+    SP.zustellwerte().then((w) => { if (aktiv) setPushBereit(!!(w && w.vapid) && !(w && w.pushAnmeldung === false)); });
     return () => { aktiv = false; };
   }, [blatt]);
   /* AB-2 (W9): Nach dem Reiterwechsel steht der Fokus am Anfang des neuen Inhalts, nicht unten auf dem Reiter. */

@@ -10,6 +10,7 @@ import { mailbestaetigungModus, bestaetigungStand, bestaetigungAnfordern, bestae
 import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
+import { pushBetriebBeobachten, TEXT_ANMELDUNG_GESPERRT } from "../lib/push-betrieb.mjs";
 
 /* ==========================================================================
    ZUSTELLUNG
@@ -90,6 +91,8 @@ export default async (req) => {
        Sitzung ein Konsolenfehler, den kein Skript unterdrücken kann. */
     if (pfad === "schluessel" && req.method === "GET")
       return antwort({ vapid: process.env.VAPID_PUBLIC || null,
+        /* PUSH-1: Die Oberfläche bietet „Mitteilungen auf diesem Gerät“ nicht an, solange Anmeldungen gesperrt sind. */
+        pushAnmeldung: !pushBetriebBeobachten().anmeldungGesperrt,
         mail: !!process.env.RESEND_API_KEY || smtpStatus() === "konfiguriert",
         mailbestaetigung: mailbestaetigungModus() !== "aus" });
 
@@ -142,6 +145,13 @@ export default async (req) => {
        derselben Kennung in einem anderen Betrieb des Raums die Anmeldung
        überschreiben, und Mitteilungen aus Betrieb A landeten auf ihrem Gerät. */
     if ((pfad === "anmelden" || pfad === "abmelden") && req.method === "POST") {
+      /* PUSH-1: Neue Anmeldungen (auch Erneuerungen) sind gesperrt, solange der Betreiber es serverseitig verlangt
+         (eingeschränkter Betrieb oder Sicherheitsabschaltung). Abmelden bleibt immer möglich. Die Sperre gilt vor
+         jeder Prüfung des Rumpfs und schreibt nichts; die Antwort nennt weder Zustand noch Konfiguration (Status 423, kein 5xx). */
+      if (pfad === "anmelden" && pushBetriebBeobachten().anmeldungGesperrt)
+        /* 423 (gesperrt), bewusst kein 5xx: Server.mjs zählt jede 5xx-Antwort für die Fehlerwarnung und den Betreiberalarm
+           (CENTRIC_GESUND_5XX_WARNUNG); eine gewollte Sperre darf in einer Störung keine echten 5xx verdecken. */
+        return antwort({ fehler: "Anmeldung gerade nicht möglich.", text: TEXT_ANMELDUNG_GESPERRT, grund: "push-anmeldung-gesperrt" }, 423);
       if (s.person === null || s.person === undefined)
         return pfad === "abmelden" ? antwort({ ok: true })
           : antwort({ fehler: "Dieser Zugang ist keiner Person zugeordnet." }, 400);

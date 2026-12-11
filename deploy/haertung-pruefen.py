@@ -11,6 +11,9 @@
 #  Namensräume network/pid/ipc/userns weder host noch auf einen anderen Container oder Dienst (W96), keine Geräte,
 #  tmpfs /tmp, kein veröffentlichter Port, Mounts genau data und zustand (Bind, schreibbar, aus --verz),
 #  Umgebung nur mit erwarteten NAMEN. Werte der Umgebung werden nie ausgegeben, nur Namen.
+#  Produktionshärtung (11.12.): zusätzlich eine ausdrückliche Verbotsliste (umgebung_verboten: NODE_OPTIONS, VITEST usw.,
+#  auch dann, wenn die Namensliste einmal versehentlich erweitert würde) und feste Werte (umgebung_werte: NODE_ENV=production).
+#  Auch hier nur Namen in der Ausgabe, nie ein Wert.
 #
 #  Aufruf (meist über haertung-pruefen.sh):
 #    python3 -I haertung-pruefen.py config|container --soll DATEI --verz APP_VERZ [--dienst NAME] < json
@@ -100,12 +103,39 @@ def geraeteanforderungen(s):
     return n + (1 if s.get("gpus") else 0)
 
 
-def umgebung_pruefen(p, namen, erlaubt):
+def verboten_nach(name, muster):
+    """Verbotsliste: genauer Name oder Präfix mit abschließendem * (ohne Beachtung der Groß-/Kleinschreibung)."""
+    n = str(name).upper()
+    return any(n.startswith(m[:-1].upper()) if m.endswith("*") else n == m.upper() for m in muster)
+
+
+def eintrag_von(eintrag):
+    """(Name, Wert oder None) aus NAME=WERT; der Wert dient nur dem Vergleich und wird nie ausgegeben."""
+    name, trenn, wert = str(eintrag).partition("=")
+    return name, (wert if trenn else None)
+
+
+def umgebung_pruefen(p, eintraege, soll, container):
+    """eintraege: Liste (Name, Wert oder None). Ausgegeben werden ausschließlich Namen."""
+    namen = [n for n, _ in eintraege]
+    erlaubt = set(soll["umgebung"])
     fremd = sorted(n for n in set(namen) if n not in erlaubt)
     if fremd:
         p.ab("Umgebung", "unerwartete Namen: " + ", ".join(fremd))
     else:
         p.ok("Umgebung", f"{len(set(namen))} Namen, alle erwartet")
+    # Produktionshärtung: Test- und Debug-Haken (NODE_OPTIONS, VITEST …) ausdrücklich verboten, unabhängig von der Namensliste.
+    verbot = sorted(n for n in set(namen) if verboten_nach(n, soll.get("umgebung_verboten", [])))
+    p.gleich("Umgebung verboten", not verbot, "Test-/Debug-Haken gesetzt: " + ", ".join(verbot), "keine Test-/Debug-Haken")
+    # Feste Werte (NODE_ENV=production): gesetzt und abweichend ist eine Abweichung; im Container (Bildvorgabe) muss der Name da sein.
+    for name, soll_wert in sorted(soll.get("umgebung_werte", {}).items()):
+        werte = [w for n, w in eintraege if n == name]
+        if not werte:
+            if container:
+                p.ab("Umgebung Wert", f"{name} fehlt im Container (Bildvorgabe fehlt)")
+            continue
+        p.gleich("Umgebung Wert", all(w == soll_wert for w in werte), f"{name} hat nicht den Sollwert (Wert wird nicht ausgegeben)",
+                 f"{name} wie erwartet")
 
 
 def config_pruefen(p, daten, soll, verz, dienst):
@@ -153,8 +183,8 @@ def config_pruefen(p, daten, soll, verz, dienst):
     fehler += [f"fehlt {z}" for z in erwartet if z not in ist]
     p.gleich("Mounts", not fehler, "; ".join(fehler), " und ".join(sorted(erwartet)))
     env = s.get("environment") or {}
-    namen = list(env.keys()) if isinstance(env, dict) else [name_von(x) for x in env]
-    umgebung_pruefen(p, namen, set(soll["umgebung"]))
+    eintraege = [(k, None if v is None else str(v)) for k, v in env.items()] if isinstance(env, dict) else [eintrag_von(x) for x in env]
+    umgebung_pruefen(p, eintraege, soll, False)
 
 
 def container_pruefen(p, daten, soll, verz, dienst):
@@ -202,7 +232,7 @@ def container_pruefen(p, daten, soll, verz, dienst):
             fehler.append(f"{ziel}: {typ} {quelle} {'rw' if schreibbar else 'ro'}, soll bind {q} {'rw' if rw else 'ro'}")
     fehler += [f"fehlt {z}" for z in erwartet if z not in ist]
     p.gleich("Mounts", not fehler, "; ".join(fehler), " und ".join(sorted(erwartet)))
-    umgebung_pruefen(p, [name_von(x) for x in (cfg.get("Env") or [])], set(soll["umgebung"]))
+    umgebung_pruefen(p, [eintrag_von(x) for x in (cfg.get("Env") or [])], soll, True)
 
 
 def main(argv):

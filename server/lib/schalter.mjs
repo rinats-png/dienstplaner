@@ -47,6 +47,8 @@ export const NICHT_BOOLESCHE_SCHALTER = Object.freeze({
   CENTRIC_ZWEIFAKTOR_PFLICHT: "genau 1 (getrimmt; sonst aus, in der Produktion immer an)",
   CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT: "genau 1 (getrimmt; sonst aus)",
   CENTRIC_BETREIBER_ZWEIFAKTOR_PFLICHT: "genau 1 (getrimmt; sonst aus)",
+  CENTRIC_PUSH_ANMELDUNG_SPERRE: "unbelegt, leer oder false = erlaubt; jede andere Angabe sperrt neue Push-Anmeldungen (Vorgabe erlaubt)",
+  CENTRIC_PUSH_ZUSTELLUNG_SPERRE: "unbelegt, leer oder false = aktiv; jede andere Angabe sperrt die Push-Zustellung und neue Anmeldungen (Vorgabe aktiv)",
 });
 
 export const demoAn = () => process.env.CENTRIC_DEMO === "true";

@@ -1905,6 +1905,9 @@ const b64 = (s) => {
   return Uint8Array.from([...roh].map((c) => c.charCodeAt(0)));
 };
 
+const PUSH_ANMELDUNG_GESPERRT_TEXT = "Mitteilungen auf dem Gerät lassen sich derzeit nicht neu einschalten. "
+  + "Deine Mitteilungen findest du weiterhin in CENTRIC. Bitte später noch einmal versuchen.";
+
 /**
  * Push einschalten. Fragt den Browser um Erlaubnis — das muss aus einer
  * Nutzerhandlung heraus geschehen, sonst lehnen die Browser ab.
@@ -1912,8 +1915,10 @@ const b64 = (s) => {
 export async function pushEinschalten(personId) {
   if (!("serviceWorker" in navigator) || !("PushManager" in window))
     throw new Error("Dieses Gerät unterstützt keine Mitteilungen.");
-  const { vapid } = await zustellwerte();
+  const { vapid, pushAnmeldung } = await zustellwerte();
   if (!vapid) throw new Error("Mitteilungen sind für diesen Betrieb noch nicht eingerichtet.");
+  /* PUSH-1: Sind neue Anmeldungen serverseitig gesperrt, gar nicht erst nach der Erlaubnis des Browsers fragen. */
+  if (pushAnmeldung === false) throw new Error(PUSH_ANMELDUNG_GESPERRT_TEXT);
 
   const erlaubnis = await Notification.requestPermission();
   if (erlaubnis !== "granted") throw new Error("Du hast Mitteilungen abgelehnt. "
@@ -1930,7 +1935,17 @@ export async function pushEinschalten(personId) {
      ließe sich die Anmeldung einer Kollegin überschreiben. */
   const a = await fetch("/zustellung/anmelden", { method: "POST", headers: kopf(),
     body: JSON.stringify({ anmeldung: anmeldung.toJSON() }) });
-  if (!a.ok) throw new Error("Die Anmeldung konnte nicht gespeichert werden.");
+  if (!a.ok) {
+    /* PUSH-1: Der Server sperrt neue Anmeldungen (423, grund push-anmeldung-gesperrt): verständlicher Hinweis, die
+       Browser-Anmeldung dieses Geräts wird zurückgenommen, damit sie nicht ohne Eintrag im Server stehen bleibt. */
+    let d = null;
+    try { d = await a.json(); } catch { /* leer */ }
+    if (d && d.grund === "push-anmeldung-gesperrt") {
+      if (!vorhanden) { try { await anmeldung.unsubscribe(); geraetMerken(null); } catch { /* egal */ } }
+      throw new Error(PUSH_ANMELDUNG_GESPERRT_TEXT);
+    }
+    throw new Error("Die Anmeldung konnte nicht gespeichert werden.");
+  }
   return anmeldung.toJSON();
 }
 
