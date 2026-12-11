@@ -180,6 +180,10 @@ export const INVENTAR = {
   "/api/planaenderungen/gesehen": ["intelligence-aenderungen-http.test.js"],  // WP-I24: legt nur den eigenen Stand ab
   "/api/ausfallvorschlag/status": ["intelligence-ausfall-http.test.js"],   // WP-I20: nur Leitung, Planung; Konstante AUSFALL_AN aus: 404
   "/api/ausfallvorschlag": ["intelligence-ausfall-http.test.js"],          // WP-I20: Kandidaten nur gerechnet; andere Rollen 403; Betrieb ohne F3 404; nichts geschrieben
+  "/api/nachrichtenwerkstatt/status": ["intelligence-werkstatt-http.test.js"],   // WP-I30: nur Leitung, Planung; Konstante NACHRICHTENWERKSTATT_AN aus: 404
+  "/api/nachrichtenwerkstatt": ["intelligence-werkstatt-http.test.js"],          // WP-I30: Entwurf nur gerechnet, nichts gesendet; andere Rollen 403; Betrieb ohne F5 404
+  "/api/fragendaten/status": ["intelligence-werkstatt-http.test.js"],            // WP-I31: nur Leitung, Planung; Konstante FRAGENDATEN_AN aus: 404
+  "/api/fragendaten": ["intelligence-werkstatt-http.test.js"],                   // WP-I31: Antwort nur gerechnet; andere Rollen 403; Betrieb ohne F6 404; Frage nie wiederholt
 };
 
 /** Wege ohne eigene Zeile in RECHTEMATRIX.md — bewusst, mit Grund. */

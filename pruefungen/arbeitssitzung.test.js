@@ -652,8 +652,10 @@ describe("Jeder produktive Zugriffspfad prüft mit", () => {
        intelligence-aenderungen-http.test.js, H3). */
     /* ausfallvorschlag.mjs (WP-I20, dunkel hinter der Konstante AUSFALL_AN): Ausfall-Vorschlag für Leitung und Planung; liest die Sitzung
        über arbeitssitzungLesen vor dem Rumpf, kein alter Weg (Sonde: intelligence-ausfall-http.test.js, A3). */
-    expect(leser.sort()).toEqual(["ausfallvorschlag.mjs", "daten.mjs", "einladung.mjs", "hilfe.mjs", "import.mjs", "kalender.mjs", "lage.mjs",
-      "planaenderungen.mjs", "vertretung.mjs", "zustellung.mjs"]);
+    /* nachrichtenwerkstatt.mjs (WP-I30) und fragendaten.mjs (WP-I31, beide dunkel hinter einer Code-Konstante): Leitung und Planung; lesen die Sitzung
+       über arbeitssitzungLesen vor dem Rumpf, kein alter Weg (Sonde: intelligence-werkstatt-http.test.js, W3). */
+    expect(leser.sort()).toEqual(["ausfallvorschlag.mjs", "daten.mjs", "einladung.mjs", "fragendaten.mjs", "hilfe.mjs", "import.mjs", "kalender.mjs", "lage.mjs",
+      "nachrichtenwerkstatt.mjs", "planaenderungen.mjs", "vertretung.mjs", "zustellung.mjs"]);
     expect(roh, "Dateien, die eine Sitzung auf dem alten Weg lesen").toEqual([]);
     /* Und die Primitive gibt es genau einmal. */
     const modul = await readFile(new URL("../server/lib/arbeitssitzung.mjs",
