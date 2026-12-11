@@ -25,14 +25,14 @@ die sich mit dem Backlog ändern.
 <!-- AUTO:BEGIN kennzahlen -->
 Erzeugt aus `docs/acc45/work-packages.json` (Schema 2) mit `node werkzeug/acc45-backlog.mjs status-schreiben` — nicht von Hand ändern.
 
-**Pakete gesamt:** 336 · BLOCKED 117 · READY 26 · IN_PROGRESS 33 · REVIEW 14 · INTEGRATED 138 · DONE 8
+**Pakete gesamt:** 336 · BLOCKED 105 · READY 38 · IN_PROGRESS 33 · REVIEW 14 · INTEGRATED 138 · DONE 8
 
 | Strang | Pakete | BLOCKED | READY | IN_PROGRESS | REVIEW | INTEGRATED | DONE | offener Aufwand PT |
 |---|---|---|---|---|---|---|---|---|
-| ACC45 | 184 | 55 | 8 | 11 | 5 | 100 | 5 | 104,63–191,45 |
+| ACC45 | 184 | 49 | 14 | 11 | 5 | 100 | 5 | 104,63–191,45 |
 | WP-19-Module | 15 | 6 | 0 | 8 | 0 | 1 | 0 | 62,5–97,5 |
-| Intelligence | 40 | 17 | 0 | 9 | 0 | 14 | 0 | 166–292 |
-| Folgepakete | 62 | 21 | 4 | 5 | 9 | 23 | 0 | 38–66,4 |
+| Intelligence | 40 | 16 | 1 | 9 | 0 | 14 | 0 | 166–292 |
+| Folgepakete | 62 | 16 | 9 | 5 | 9 | 23 | 0 | 38–66,4 |
 | Extern/Entscheidungen | 35 | 18 | 14 | 0 | 0 | 0 | 3 | 19,6–44,6 |
 
 Offener Entwicklungsaufwand (ohne extern, ohne bedingtes WP-I35): **371,13–647,35 PT**. Integrierte Pakete zählen nicht mehr mit (bis 2026-11-03 zählten sie bis DONE weiter); was ihnen fehlt, steht als Statusstufe und in den externen Paketen.
