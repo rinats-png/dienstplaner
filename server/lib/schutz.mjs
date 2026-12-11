@@ -1345,7 +1345,7 @@ export const zuVielAntwort = (wartet) => new Response(JSON.stringify({
    Planinhalt. Nur wer (als Kürzel), was, wann, mit welchem Ausgang.
    -------------------------------------------------------------------------- */
 
-const SPUR_TAGE = 30;
+export const SPUR_TAGE = 30;
 
 /**
  * Die Adresse einer Anfrage, wie sie in ein Protokoll oder die Konsole darf:
@@ -1476,16 +1476,29 @@ export function spurFuerBetreiber(z) {
   return rest;
 }
 
-/** Alte Einträge entfernen. Wird beim Lesen gelegentlich mitgemacht. */
-export async function spurAufraeumen() {
+/**
+ * Einträge der Spur, deren Tag (UTC, erster Schlüsselteil) vor dem Stichtag `jetzt − SPUR_TAGE` liegt.
+ * `trocken`: nur zählen. Ein Fehler wird zurückgegeben, nicht verschluckt (RECHT-1 R-06): Vorher endete
+ * jeder Fehler still in `catch {}`, ein Ausfall war von „nichts fällig“ nicht zu unterscheiden.
+ * Schlüssel ohne Tag am Anfang (JJJJ-MM-TT) bleiben unberührt.
+ * @param {{ jetzt?: Date, trocken?: boolean }} [o]
+ * @returns {Promise<{ faellig: number, geloescht: number, fehler: string|null }>}
+ */
+export async function spurAufraeumen({ jetzt = new Date(), trocken = false } = {}) {
+  const erg = { faellig: 0, geloescht: 0, fehler: /** @type {string|null} */ (null) };
   try {
-    const grenze = new Date(Date.now() - SPUR_TAGE * 86400000).toISOString().slice(0, 10);
+    const grenze = new Date(jetzt.getTime() - SPUR_TAGE * 86400000).toISOString().slice(0, 10);
     const { blobs } = await spur().list();
     for (const b of blobs) {
-      const tag = b.key.split("/")[0];
-      if (tag < grenze) await spur().delete(b.key);
+      const tag = String(b.key).split("/")[0];
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(tag) || tag >= grenze) continue;
+      erg.faellig += 1;
+      if (trocken) continue;
+      await spur().delete(b.key);
+      erg.geloescht += 1;
     }
-  } catch { /* egal */ }
+  } catch (e) { erg.fehler = String((e && /** @type {any} */ (e).message) || e).slice(0, 160); }
+  return erg;
 }
 
 /* --------------------------------------------------------------------------
