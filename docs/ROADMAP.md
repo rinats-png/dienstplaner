@@ -145,7 +145,7 @@ Strikte Projekttrennung: CENTRIC übernimmt nichts aus anderen Eigenprojekten (k
 ## 6. Offene Entscheidungen
 
 1. Segment (nach 10–15 Gesprächen)
-2. Preise: **entschieden am 03.12.2026** (P-1 … P-7: Basis 69 €, Business 159 €, Enterprise 299 €, bezahlt wird, wer plant); Spezifikation D-07 (99/199/399 €) und M8 (nach Mitarbeiterzahl) sind überholt. Der Markttest kann die Preise später prüfen, ändert sie aber nur durch eine neue Preisversion.
+2. Preise: **entschieden am 03.12.2026** (P-1 … P-7: Basis 69 €, Business 159 €, Enterprise 299 €, bezahlt wird, wer plant); Spezifikation D-07 (99/199/399 €) und M8 (nach Mitarbeiterzahl) sind überholt.
 3. Intelligence-Kontingent: Spezifikation D-08/D-11/D-27 (sichtbares Kontingent, Warnungen, Zukauf durch die Leitung) gegen „Fair Use ohne Zahl“. Entscheidung erst in Phase 3.
 4. Repo öffentlich oder privat
 5. Marketing-Material auf Branch `marketing/material`: dort lassen oder in ein eigenes Repo verschieben
