@@ -214,8 +214,10 @@ const NEUBASIS_SHA256 = {
   "src/verlustweg.jsx": "ecd2a9f16d57deca5e25b86e0106a98b16a20e29dc2677d4a2b4bc4732017998",
   "src/main.jsx": "d6700db9d60678b9b1cc770cfa4a19768ebada1aa7fdb7f3fed38f38745e4e8f",
   /* Pin-Neubasierung 2026-12-11 (Nr. 47, geführte 2FA-Einrichtung): betreiber-2fa.jsx bindet die Bausteine aus src/komponenten/faktor-assistent.jsx ein
-     (Einführung, QR-Code, Fehlerhilfe, Verwahrung der Wiederherstellungscodes, Abschluss) — nur Logik und Einbindung, keine Form-/Farbwerte,
-     keine neuen Inline-Stile (Zahl 335 oben: −2), Radiusstufen unverändert. Prüfung: pruefungen/faktor-assistent-inhalt.test.js. */
+     (Einführung, QR-Code, Fehlerhilfe, Verwahrung der Wiederherstellungscodes, Abschluss) — in den zwei Dateien der Zeile nur Logik und
+     Einbindung, keine Form-/Farbwerte, keine neuen Inline-Stile (Zahl 335 oben: −2), Radiusstufen unverändert. Die Bausteine selbst liegen
+     außerhalb der Zählung (src/komponenten/ wird vom Inventar nicht erfasst) und tragen Inline-Stile; feste Werte dort nur die Farben der
+     QR-Fläche (#fff, #000: ein QR-Code braucht hellen Grund und dunkle Module unabhängig vom Thema), Radien über Tokens. Prüfung: pruefungen/faktor-assistent-inhalt.test.js. */
   "src/betreiber-2fa.jsx": "6a3eadb03fe29e1f1e57833fa4522d352ebcc01e6c39e77f5035e0380d72ce46",
 };
 

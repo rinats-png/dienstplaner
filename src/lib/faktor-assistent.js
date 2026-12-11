@@ -26,7 +26,7 @@ export const UHR_WARNSCHWELLE_SEKUNDEN = 20;
  * (Stand der Prüfung: 11.12.2026; die Apps bleiben im Store maßgeblich):
  *  - Google Authenticator: Google-Hilfe (support.google.com/accounts/answer/1066447) und App-Store-Eintrag (Google LLC, kostenlos,
  *    „zeit- und zählerbasierte Codes“, Einrichtung per QR-Code); das Adressformat otpauth stammt von Google
- *    (github.com/google/google-authenticator, Key-Uri-Format). Die Zeitkorrektur gibt es seit Version 7.0 nicht mehr, die App nutzt die
+ *    (github.com/google/google-authenticator, Key-Uri-Format). Laut Google-Hilfe gibt es die Zeitkorrektur ab Version 7.0 nicht mehr, die App nutzt die
  *    Systemuhr; Synchronisierung mit dem Google-Konto nur bei Anmeldung in der App.
  *  - Microsoft Authenticator: Microsoft-Hilfe („How to add your accounts to Microsoft Authenticator“: Konten anderer Anbieter per QR-Code,
  *    ersatzweise manuelle Eingabe; Code wechselt alle 30 Sekunden) und App-Store-Eintrag (Microsoft Corporation, kostenlos).
@@ -108,7 +108,7 @@ export const CODE_HILFEN = Object.freeze([
   "Prüfe, dass du den Eintrag für CENTRIC in der App liest, nicht den eines anderen Dienstes. Sechs Ziffern, ohne Leerzeichen und ohne Trennzeichen.",
   "Stimmt die Uhr deines Smartphones? Schon eine Abweichung von mehr als etwa 30 Sekunden führt zu abgelehnten Codes (siehe „Uhrzeit prüfen“).",
   "Hast du den Schlüssel abgetippt? Dann vergleiche ihn Zeichen für Zeichen. Es kommen nur Buchstaben A bis Z und Ziffern 2 bis 7 vor — "
-  + "die Ziffern 0, 1, 8 und 9 gibt es nicht (verwechselt wird meist O mit 2 oder 0, I mit 1).",
+  + "die Ziffern 0, 1, 8 und 9 gibt es nicht (verwechselt werden oft O und 0 sowie I und 1).",
   "Hast du die Einrichtung zweimal gestartet? Dann gilt nur der zuletzt angezeigte Schlüssel. Lösche in der App alte Einträge für CENTRIC und "
   + "übernimm den aktuellen.",
 ]);
@@ -116,8 +116,8 @@ export const CODE_HILFEN = Object.freeze([
 export const UHR_HILFE = Object.freeze([
   "Schalte in den Einstellungen des Smartphones „Datum und Uhrzeit automatisch“ und „Zeitzone automatisch“ ein (Android: Einstellungen, Allgemeine "
   + "Verwaltung oder System, Datum und Uhrzeit; iPhone: Einstellungen, Allgemein, Datum & Uhrzeit, „Automatisch einstellen“).",
-  "Starte danach die Authenticator-App neu und warte auf einen frischen Code. Die Google-Authenticator-App nutzt seit Version 7.0 die Uhr des "
-  + "Geräts; eine eigene Zeitkorrektur in der App gibt es dort nicht mehr.",
+  "Starte danach die Authenticator-App neu und warte auf einen frischen Code. Ältere Fassungen des Google Authenticator hatten eine eigene "
+  + "Zeitkorrektur; in aktuellen Fassungen gilt die Uhr des Geräts (laut Google-Hilfe ab Version 7.0).",
   "Auch ohne Mobilfunk bleibt die Uhr richtig, wenn die automatische Einstellung an ist und das Gerät zwischendurch online war.",
 ]);
 
@@ -157,8 +157,9 @@ export function uhrText(befund, sekunden) {
 }
 
 /**
- * Fragt den Server nach seiner Zeit (eine unauthentifizierte, folgenlose Abfrage) und vergleicht sie mit der Uhr des Geräts.
- * Übertragen wird nichts; ausgewertet wird nur der Kopf „Date“. Die Uhr des Geräts wird nach der Antwort gelesen (Mittelwert aus
+ * Fragt den Server nach seiner Zeit (unauthentifiziertes GET ohne Cookie und ohne Inhalt, `credentials: "omit"`) und vergleicht sie mit der
+ * Uhr des Geräts. Die Anfrage ist nicht ganz folgenlos: Sie zählt in der Bremse der Sitzungsabfrage (`konto-sitzung`) mit. Übertragen wird
+ * nichts; ausgewertet wird nur der Kopf „Date“. Die Uhr des Geräts wird nach der Antwort gelesen (Mittelwert aus
  * Anfang und Ende), damit die Laufzeit der Anfrage die Abweichung nicht verfälscht.
  * @param {{ f?: typeof fetch, jetzt?: () => number }} [o]  für Prüfungen: Abruf und feste Uhr
  * @returns {Promise<{ befund: string, sekunden: number|null }>}
@@ -167,7 +168,7 @@ export async function uhrPruefen({ f = (typeof fetch === "function" ? fetch : un
   if (!f) return { befund: "unklar", sekunden: null };
   try {
     const von = jetzt();
-    const a = await f("/api/account/sitzung", { method: "GET", credentials: "same-origin", cache: "no-store" });
+    const a = await f("/api/account/sitzung", { method: "GET", credentials: "omit", cache: "no-store" });
     const bis = jetzt();
     const sekunden = uhrAbweichungSekunden(a && a.headers && typeof a.headers.get === "function" ? a.headers.get("date") : null, (von + bis) / 2);
     return { befund: uhrBefund(sekunden), sekunden };

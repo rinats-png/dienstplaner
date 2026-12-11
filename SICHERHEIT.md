@@ -150,6 +150,27 @@ Das Cookie heißt `__Host-centric_konto` und trägt `HttpOnly`, `Secure`,
 jedem Kopf: Über eine ungesicherte Verbindung ist es damit nicht nutzbar — das
 ist Absicht und setzt voraus, dass Caddy TLS beendet.
 
+## Zweiter Faktor: Anzeige und Sicherung der Einrichtungswerte (Geführte Einrichtung, Nr. 47)
+
+Die Prüfung im Server ist unverändert: Das Geheimnis und die zehn Wiederherstellungscodes liefert er je Einrichtung genau einmal.
+Die Oberfläche (`src/komponenten/faktor-assistent.jsx`) hat dafür bewusst mehr Wege als die reine Anzeige:
+
+- **QR-Code.** Er entsteht im Browser (`src/lib/qr.js`), ohne Dienst im Netz; die Adresse mit dem Geheimnis wird nicht gesendet,
+  gespeichert oder protokolliert.
+- **Schlüssel kopieren.** Der Kopierknopf legt das Geheimnis in die Zwischenablage des Geräts, damit die Einrichtung auf demselben
+  Smartphone ohne Abtippen geht. Wer die Zwischenablage lesen kann (andere Apps, Zwischenablageverlauf des Systems), sieht es dort;
+  die Anwendung löscht sie nicht und weist darauf hin.
+- **Wiederherstellungscodes: Textdatei und „Alle kopieren“.** Das ist eine Lockerung der reinen Anzeige, damit sich die Codes
+  ausdrucken oder in einem Passwortverwalter ablegen lassen. Die Datei landet im Download-Ordner des Geräts, die Kopie in der
+  Zwischenablage; beides liegt danach außerhalb der Anwendung, das Löschen obliegt der Person (die Oberfläche sagt es).
+  Die Anwendung selbst hält die Codes nur, bis die Person den Haken „abgelegt“ gesetzt und „Weiter“ gewählt hat; danach sind sie aus
+  dem Zustand der Seite entfernt (geprüft in `pruefungen/faktor-assistent-ablauf.test.js`). Eine zweite Anzeige gibt es weiterhin nicht.
+- **Uhrzeitprüfung.** Der Knopf „Uhr dieses Geräts prüfen“ ruft `GET /api/account/sitzung` ohne Cookie auf und liest nur den Kopf
+  `Date`. Der Aufruf zählt in der Bremse `konto-sitzung` mit.
+
+Offen bleibt, was die Anwendung nicht beherrscht: Verhalten von Browser, Betriebssystem und Authenticator-Apps im Umgang mit Zwischenablage
+und Dateien. Die Oberfläche verspricht dazu nichts.
+
 ## Verbleibende Risiken
 
 1. **Bremse unter echter Gleichzeitigkeit.** Ohne Redis kommen bei

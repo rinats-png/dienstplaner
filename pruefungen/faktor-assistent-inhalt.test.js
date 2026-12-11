@@ -102,7 +102,7 @@ describe("Uhrzeit: Abweichung gegen die Serverzeit (feste Uhr)", () => {
     expect(r).toEqual({ befund: "abweichung", sekunden: 90 });
     expect(aufrufe).toHaveLength(1);
     expect(aufrufe[0][0]).toBe("/api/account/sitzung");
-    expect(aufrufe[0][1]).toMatchObject({ method: "GET", credentials: "same-origin", cache: "no-store" });
+    expect(aufrufe[0][1]).toMatchObject({ method: "GET", credentials: "omit", cache: "no-store" });
     expect(aufrufe[0][1].body).toBeUndefined();
   });
   it("Laufzeit der Anfrage verfälscht nicht: Mittelwert aus Anfang und Ende", async () => {
@@ -138,10 +138,13 @@ describe("Fehlerhilfen", () => {
     expect(t).toMatch(/30 Sekunden/);
     expect(t).toMatch(/Uhr/);
     expect(t).toMatch(/A bis Z und Ziffern 2 bis 7/);
+    expect(t).toMatch(/O und 0 sowie I und 1/);
+    expect(t).not.toMatch(/O mit 2/);
   });
-  it("die Uhrhilfe verweist nicht auf eine Zeitkorrektur in Google Authenticator (gibt es seit Version 7.0 nicht mehr)", () => {
-    expect(L.UHR_HILFE.join(" ")).toMatch(/Version 7\.0/);
-    expect(L.UHR_HILFE.join(" ")).toMatch(/nicht mehr/);
+  it("die Uhrhilfe verspricht keine Zeitkorrektur im Google Authenticator und belegt die Aussage mit der Google-Hilfe", () => {
+    expect(L.UHR_HILFE.join(" ")).toMatch(/laut Google-Hilfe ab Version 7\.0/);
+    expect(L.UHR_HILFE.join(" ")).toMatch(/Ältere Fassungen/);
+    expect(L.UHR_HILFE.join(" ")).not.toMatch(/gibt es dort nicht mehr/);
   });
 });
 
@@ -356,6 +359,12 @@ describe("Verdrahtung in den vorhandenen Abläufen", () => {
     expect(/>\s*\{einrichtung\.otpauth\}\s*</.test(konto)).toBe(false);
     expect(/>\s*\{einrichtung\.otpauth\}\s*</.test(zf)).toBe(false);
     expect(/>\s*\{neu\.otpauth\}\s*</.test(konto)).toBe(false);
+  });
+
+  it("feste Werte in den Bausteinen: nur die zwei Farben der QR-Fläche, keine Radius-Zahlen (Tokens)", () => {
+    const q = lies("src/komponenten/faktor-assistent.jsx").replace(/\/\*[\s\S]*?\*\//g, "");
+    expect([...q.matchAll(/#[0-9a-fA-F]{3,8}\b/g)].map((m) => m[0]).sort()).toEqual(["#000", "#fff"]);
+    expect(/borderRadius:\s*\d/.test(q)).toBe(false);
   });
 
   it("kein QR-Dienst im Netz, keine Abfrage in den Bausteinen", () => {

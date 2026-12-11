@@ -38,7 +38,11 @@ const knopfStil = (F) => ({ marginTop: 8, padding: "8px 14px", minHeight: 36, fo
   cursor: "pointer", borderRadius: "var(--v4-r-pille)", border: `1px solid ${F.line}`, background: "transparent", color: F.text });
 const verweisStil = (F) => ({ color: F.accent, fontWeight: 600 });
 const leiseStil = (F) => ({ color: F.dim, fontSize: 12.5 });
-const QR_FLAECHE = { background: "#fff", padding: 6, borderRadius: 6, display: "inline-block", lineHeight: 0 };
+/* Feste Farben nur hier: Ein QR-Code braucht hellen Grund (mit Ruhezone) und dunkle Module, unabhängig vom Erscheinungsbild;
+   in dunklem Thema würden Farben aus der Palette ihn für Scanner unlesbar machen. Alle übrigen Werte stammen aus Palette und Tokens. */
+const QR_HELL = "#fff";
+const QR_DUNKEL = "#000";
+const QR_FLAECHE = { background: QR_HELL, padding: 6, borderRadius: "var(--v4-r-klein)", display: "inline-block", lineHeight: 0 };
 
 /** „Schritt 2 von 4: In der App einrichten“ — für Bildschirmleser als Statusmeldung. */
 export function FaktorSchrittleiste({ F = C, schritt }) {
@@ -112,7 +116,7 @@ export function FaktorSchluessel({ F = C, geheimnis, otpauth, attrGeheimnis = { 
           <span style={QR_FLAECHE}>
             <svg data-faktor-qr="" role="img" width={200} height={200} viewBox={`0 0 ${qr.groesse} ${qr.groesse}`} shapeRendering="crispEdges"
               aria-label="QR-Code mit dem Einrichtungsschlüssel für die Authenticator-App">
-              <path d={qr.pfad} fill="#000" />
+              <path d={qr.pfad} fill={QR_DUNKEL} />
             </svg>
           </span>
           <p style={absatzStil(F)}>{QR_ANLEITUNG}</p>
