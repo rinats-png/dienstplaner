@@ -456,6 +456,9 @@ export const GRENZEN = {
   planaenderungen: { versuche: 30, fenster: 60, sperre: 60 },
   /* Ausfall-Vorschlag (WP-I20): je PERSON; jede Anfrage rechnet die Ersatzsuche, von Hand ausgelöst, 20 je Minute reichen weit. */
   ausfallvorschlag: { versuche: 20, fenster: 60, sperre: 60 },
+  /* Nachrichten-Werkstatt (WP-I30) und Fragen an Daten (WP-I31): je PERSON; Eingaben von Hand, 20 je Minute reichen weit. */
+  nachrichtenwerkstatt: { versuche: 20, fenster: 60, sperre: 60 },
+  fragendaten: { versuche: 20, fenster: 60, sperre: 60 },
   /* Sicherungen je Betrieb: sechs je Stunde reichen für jedes „vorher
      sichern“ — und niemand verdrängt damit die Wiederherstellungspunkte. */
   sicherung:  { versuche: 6,   fenster: 3600, sperre: 3600 },
