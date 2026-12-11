@@ -404,3 +404,19 @@ Zweck: Die Freigabedatei des Betreibers kann ein offenes Paket im Kandidaten üb
 | WP-19.5 und WP-19.6 | Code aus PR #359 liegt im Kandidaten, das Modul hat Registry-Status „geplant“ (modulAktiv false): keine Oberfläche, jede Datenänderung abgewiesen, kein Einschalten möglich; Delta-Review 2026-11-22 ohne Blocker. Abnahme und Fachfreigabe bleiben offen. | Registry-Status beider Module am Kopf `a1c8eafa` geprüft: `pflegequal` und `bereitschaftsdienst` sind „geplant“ (`server/lib/branchenmodule.mjs`, Standardstatus des Hilfsaufrufs `modul(...)` in Zeile 156; `modulAktiv` ist false). Der Text stimmt damit. Ändert ein späterer Stand den Status, gilt der Text nicht mehr |
 
 Hinweise: (1) Der Text für WP-19.5 und WP-19.6 gilt für beide Pakete gemeinsam, weil beide über #359 im Kandidaten stecken; die Freigabedatei braucht je Paket-ID einen Eintrag mit diesem oder einem eigenen `grund`. (2) Der einzige aktive Restweg der Module ist der Art.-17-Ausnahmeweg (Löschen); für Bereitschaft in einem abgeschlossenen Monat ist er seit #359 abgewiesen (P2-14). (3) Die offenen Auflagen der Delta-Reviews (WP-19.5 A1; WP-19.6 A2, A3, H1, H2) sind nicht release-blockierend, gehören aber vor den Statuswechsel der Module aus „geplant“. (4) Stand 2026-11-22: Die Texte für WP-19.5 und WP-19.6 bleiben Vorlagen. Die fachliche Frage zur Positivliste (P2-33) und die technischen Folgeaufträge A-1, A-2, H-1 (P2-34) sind getrennt geführt und ändern den Text nicht.
+
+### Nachtrag 2026-12-11: Auswirkung des konsolidierten Betreiberauftrags auf Zeilen dieser Liste
+
+Der Wortlaut liegt lokal und vertraulich. Ein Beschluss ist kein Nachweis; die Zuordnung ist die der lokalen Konsolidierung (Einzelbestätigung durch den Koordinator steht aus).
+
+| Zeile | Stand 11.12.2026 |
+|---|---|
+| BS-3 | beantwortet: WP-19.R gehört in den Lieferumfang (SCOPE-1, UMFANG-2); das Paket bleibt formal an WP-19.4 gebunden |
+| P2-38 (ZEIT-B, ZEIT-D) | Option c (zurückgestellt bis Kundenbedarf) überholt: im Umfang vor der Markteinführung; ZEIT-D erst nach Betriebsrats- und Rechtsklärung produktiv |
+| E-22 | Fachnachweise FN-01 bis FN-34 werden intern bearbeitet; externe und rechtliche Reste bleiben Freigabevoraussetzungen |
+| E-18, E-26 bis E-28 | externe anwaltliche Prüfung bis zur vollständigen Fertigstellung zurückgestellt (keine Beauftragung ohne Betreiberfreigabe) |
+| E-17, E-17a | kostenpflichtiger externer Penetrationstest entfällt derzeit; interne Sicherheitsprüfungen (keine Zertifizierung) |
+| I.6 (WR-4), I.5 | weiterhin offen: Art der Zweitfreigabe für das Offline-Werkzeug zum Zurücksetzen der Betreiber-2FA; WR-4 und WR-BETREIBER bleiben gesperrt |
+| OB-2, WB-1, F15-2, R-1 bis R-12, G8, WP-19-B6, OPT-4 E1 bis E4, A-6 (Lohnart), wp40-6 | im Register nicht mehr als Betreiberfrage geführt, sondern vom Koordinator zu beantworten (Zuordnung abgeleitet); rechtliche Reste im Rechtsregister |
+| E-9 (Stufe der Adressbestätigung) | Ziel `pflicht`; Aktivierung erst nach technischer Abnahme (Zustellnachweis über den tatsächlich genutzten Maildienst) |
+
