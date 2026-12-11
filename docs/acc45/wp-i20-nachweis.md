@@ -22,8 +22,8 @@ Echte Modellaufrufe mit Personendaten bleiben hinter E-25/E-26; es gibt in diese
 
 1. **HTTP-Weg:** erledigt, siehe „WP-I20 Rest“ unten (dunkel hinter der Konstante `AUSFALL_AN`, Vorgabe `false`). Die Betreiberfreigabe zum Einschalten steht weiter aus.
 2. **Gateway-Text (F3)** mit Schema, Prüfer und Klasse A: fehlt; live E-25.
-3. **Golden um Ruhezeit-/Folgegrenzen** (Review-Hinweis #174): nicht Teil dieses Schnitts.
-4. **Zeitumstellung in `ruhezeit.ist`:** Der Befundfakt zählt sie, Near-Miss/Spielraum nicht (ist + Spielraum ≠ Grenze an den Umstellungsnächten, 2026-03-29: 420 statt 480; 2026-10-25: 540 statt 480). Offene Produkt-/Engine-Frage; hier bewusst nicht geändert.
+3. **Golden um Ruhezeit-/Folgegrenzen** (Review-Hinweis #174): **erledigt** (Sammelzweig `sammel/intel-1112`, Abschnitt „Nachtrag 2026-12-11“ unten).
+4. **Zeitumstellung in `ruhezeit.ist`:** **überholt, beantwortet** durch die Betreiberentscheidung 2026-11-29 (B, Zeitumstellung): Near-Miss, Spielraum, RB-5 und Ausfall-Vorschlag rechnen seitdem wie die Planprüfung mit Zeitumstellung (ist + Spielraum = Grenze; Golden je Umstellungstag in `intelligence-ausfallvorschlag.test.js`, `server/lib/engine/ersatzfakten.mjs`). Der Text oben und die Angabe „Zeitumstellung unverändert, Produktfrage“ unter „Weiter offen“ geben den Stand vor dem 2026-11-29 wieder.
 5. **Betriebsratsmitglieder** sind wie in der Engine Kandidaten (keine eigene Entscheidung in diesem Paket).
 6. Hinweis: Krankmeldungsfälle liegen in der Sicht im Speicher; nur der statische RB-5-Wächter (`rb5-klaerung.test.js`) verhindert direkte Lesezugriffe der Intelligence-Schicht.
 
@@ -88,6 +88,16 @@ geprüft, nicht produktiv, nicht unabhängig reviewt. In der Produktion AUS: bei
 ## Weiter offen
 
 - Gateway-Text (F3) mit Schema, Prüfer und Klasse A: fehlt; live erst mit E-25 (nicht Teil dieses Pakets).
-- Zeitumstellung in `ruhezeit.ist` (Punkt 4 oben): unverändert, Produktfrage. Die Karte zeigt deshalb nur „es fehlen N Min.“ (`spielraumMin`), nicht die Ruhezeit selbst; an Umstellungsnächten kann diese Zahl um 60 abweichen.
+- ~~Zeitumstellung in `ruhezeit.ist` (Punkt 4 oben): unverändert, Produktfrage.~~ **Überholt** durch die Betreiberentscheidung 2026-11-29 (B, Zeitumstellung): alle Pfade rechnen mit Zeitumstellung, ist + Spielraum = Grenze (Punkt 4 oben, Golden je Umstellungstag). Die Karte zeigt weiter nur „es fehlen N Min.“ (`spielraumMin`), nicht die Ruhezeit selbst; die Zahl ist die tatsächliche auch an Umstellungsnächten.
 - Browser- und Bedienprobe der Karte (isoliert über `werkzeug/isoliert.sh`) steht aus; geprüft ist nur die Darstellung per `renderToStaticMarkup`. Da der Weg dunkel ist, ist die Karte im Browser derzeit nicht erreichbar.
 - Aktivierung: nicht erfolgt, nicht vorgesehen.
+
+## Nachtrag 2026-12-11 — Golden für Ruhegrenze und Dienste in Folge (Sammelzweig `sammel/intel-1112`; nur Test, keine Verhaltensänderung)
+`pruefungen/intelligence-ausfallvorschlag.test.js`, Gruppe „Golden: Ruhegrenze und Dienste in Folge“ (4 Tests, Rechenkern `ersatzKandidaten` und Ausgabe des Kerns `ausfallVorschlag`; erfundene Daten, Zieldienst Früh 06:00, Vortagsdienste enden 18:59 / 19:00 / 19:01):
+
+- Gesetzesgrenze 11 h: Ruhe 661 und 660 Minuten zulässig (Grenze genau erreicht ist zulässig), 659 ist Near-Miss mit Spielraum 1 (`ruhezeitGesetz`).
+- Betriebswert 12 h: 661 / 660 / 659 werden Near-Miss mit Spielraum 59 / 60 / 61 (`ruhezeitBetrieb`, bei 659 `ruhezeitGesetz`, weil auch das Gesetz unterschritten ist); ist + Spielraum = 720.
+- Folgegrenze (Einstellung `maxFolge`, hier 6): fünf Dienste in Folge zulässig; sechs sind weder Kandidat noch Near-Miss, auch nicht mit zusätzlich kurzer Ruhe (zählt unter `andere`); eine Lücke im Lauf zählt neu; die Grenze folgt der Einstellung (5 sperrt den Lauf von fünf, 7 lässt den von sechs zu).
+- Ausgabe des Kerns: dieselben Zahlen (Minuten, Hinderung), kein Folgegrund und keine gesperrte Person in der Ausgabe.
+
+Mutationen (selbst ausgeführt, zurückgenommen, je rot): `lauf >= maxFolge` zu `>` (4 Tests rot), Spielraum um 1 verschoben (8), Hinderung immer „Betrieb“ (8). Lokal: `intelligence-ausfallvorschlag` und `intelligence-ausfall-http` 49 Tests grün. **Weiter offen (unverändert):** Gateway-Text F3 (E-25), Browser-/Bedienprobe der Karte, Aktivierung (Betreiber), unabhängiges Review/Abnahme.
