@@ -33,7 +33,7 @@
     "pruefung:bremse-lokal": "vitest run pruefungen/bremse-lokal.test.js",
     "pruefung:anmeldesperre": "vitest run pruefungen/anmeldesperre.test.js",
     "pruefung:bremse-wp47": "vitest run pruefungen/bremse-wp47.test.js pruefungen/stempel-429-client.test.js pruefungen/w135-stempel-503-folgen.test.js pruefungen/w136-stempel-last-client.test.js pruefungen/w118-bremse-fenstergrenze.test.js pruefungen/w120-code-raten.test.js pruefungen/w124-deckel-herkunft.test.js",
-    "pruefung:server": "vitest run pruefungen/server.test.js pruefungen/w247-pruef-isolation.test.js pruefungen/abn-c1-pfeffer-start.test.js pruefungen/haertung-1112.test.js pruefungen/haertung-1112-server.test.js pruefungen/server-fehlerantwort.test.js pruefungen/rumpfauswertung-leerer-wert.test.js",
+    "pruefung:server": "vitest run pruefungen/server.test.js pruefungen/recht1-r06-spurfrist.test.jspruefungen/w247-pruef-isolation.test.js pruefungen/abn-c1-pfeffer-start.test.js pruefungen/haertung-1112.test.js pruefungen/haertung-1112-server.test.js pruefungen/server-fehlerantwort.test.js pruefungen/rumpfauswertung-leerer-wert.test.js",
     "pruefung:zugaenge": "vitest run pruefungen/zugaenge-anlegen.test.js",
     "lint": "eslint .",
     "pruefung:matrix": "node pruefungen/matrix.mjs",
