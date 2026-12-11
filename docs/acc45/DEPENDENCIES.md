@@ -4,7 +4,7 @@ Erzeugt von `werkzeug/acc45-backlog.mjs` aus `docs/acc45/work-packages.json` (ni
 
 **Kritischer Pfad gemeinsam** (offener Entwicklungsaufwand, ohne extern): WP-I4 → WP-I7 → WP-I8 → WP-I9 → WP-I34 → WP-I37 = **39–69 PT**
 **Ohne Intelligence:** WP-23 = **21–36 PT**
-**Offener Entwicklungsaufwand:** 372,58–650,95 PT in 164 Paketen (zuzüglich 32 externe Abnahmen/Entscheidungen)
+**Offener Entwicklungsaufwand:** 371,38–648,35 PT in 159 Paketen (zuzüglich 32 externe Abnahmen/Entscheidungen)
 
 WP-09 ist nur Livegang-Reihenfolge und zählt im Pfad nicht als Abhängigkeit. Der Graph zeigt nur offene Pakete.
 
@@ -77,8 +77,6 @@ flowchart LR
     BETREIBERSITZUNG["BETREIBERSITZUNG<br/>BLOCKED"]
     E8_ABNAHME["E8-ABNAHME<br/>BLOCKED"]
     VARIANTE_C["VARIANTE-C<br/>BLOCKED"]
-    W220["W220<br/>REVIEW"]
-    W221["W221<br/>REVIEW"]
     WP48_9_MATRIX["WP48-9-MATRIX<br/>BLOCKED"]
     N04_UI["N04-UI<br/>READY"]
     E7W_LISTE["E7W-LISTE<br/>READY"]
@@ -93,8 +91,6 @@ flowchart LR
     P2_38["P2-38<br/>BLOCKED"]
     BETREIBER_NACHWEISE["BETREIBER-NACHWEISE<br/>BLOCKED"]
     W234["W234<br/>IN_PROGRESS"]
-    W230["W230<br/>REVIEW"]
-    W232["W232<br/>REVIEW"]
     RECHT_1["RECHT-1<br/>IN_PROGRESS"]
     RECHT_1b["RECHT-1b<br/>BLOCKED"]
   end
@@ -166,7 +162,6 @@ flowchart LR
     REL_4["REL-4<br/>BLOCKED"]
     RST_1["RST-1<br/>REVIEW"]
     RST_2["RST-2<br/>REVIEW"]
-    RST_3["RST-3<br/>READY"]
     RST_4["RST-4<br/>BLOCKED"]
     RST_5["RST-5<br/>REVIEW"]
     RST_6["RST-6<br/>BLOCKED"]
@@ -655,7 +650,7 @@ flowchart LR
 | DRIFT-D1-D3 | acc45 | P3 | 0,5–1 | 0 | – | – | sonnet | INTEGRATED |
 | RST-1 | folge | P2 | 0,5–1 | 0,1–0,2 | – | – | sonnet (Text) + opus (Gegenlesen) | REVIEW |
 | RST-2 | folge | P2 | 2–3 | 0,4–0,6 | – | – | opus | REVIEW |
-| RST-3 | folge | P1 | 1–2 | 1–2 | – | – | sonnet | READY |
+| RST-3 | folge | P1 | 1–2 | 0 | – | – | sonnet | INTEGRATED |
 | RST-4 | folge | P3 | 1 | 1 | RST-2 | – | sonnet | BLOCKED |
 | RST-5 | folge | P1 | 2,5–4 | 0,5–0,8 | – | – | opus | REVIEW |
 | RST-6 | folge | P2 | 2 | 2 | RST-5, REL-2 | – | opus | BLOCKED |
@@ -716,8 +711,8 @@ flowchart LR
 | W219 | acc45 | P2 | 0,5–1 | 0 | – | package.json | sonnet | INTEGRATED |
 | W228 | acc45 | P2 | 0,5–2 | 0 | W218, W219 | – | sonnet | INTEGRATED |
 | W223 | acc45 | P2 | 0,25–1 | 0 | – | – | sonnet | INTEGRATED |
-| W220 | acc45 | P3 | 0,25–0,5 | 0,05–0,1 | – | – | sonnet | REVIEW |
-| W221 | acc45 | P3 | 0,25–0,5 | 0,05–0,1 | – | – | sonnet | REVIEW |
+| W220 | acc45 | P3 | 0,25–0,5 | 0 | – | – | sonnet | INTEGRATED |
+| W221 | acc45 | P3 | 0,25–0,5 | 0 | – | – | sonnet | INTEGRATED |
 | WP48-9-MATRIX | acc45 | P2 | 0,25–0,5 | 0,25–0,5 | W218, W219 | – | sonnet | BLOCKED |
 | N04-UI | acc45 | P2 | 0,5–2 | 0,5–2 | – | – | sonnet | READY |
 | E7W-LISTE | acc45 | P2 | 0,25–1 | 0,25–1 | – | – | sonnet | READY |
@@ -734,9 +729,9 @@ flowchart LR
 | BETREIBER-NACHWEISE | acc45 | P3 | 0,25–1 | 0,25–1 | – | – | sonnet | BLOCKED |
 | W233 | acc45 | P1 | 0,25–1 | 0 | – | – | sonnet | INTEGRATED |
 | W234 | acc45 | P1 | 0,25–1 | 0,13–0,5 | – | – | sonnet | IN_PROGRESS |
-| W230 | acc45 | P3 | 0,25–1 | 0,05–0,2 | – | – | sonnet | REVIEW |
+| W230 | acc45 | P3 | 0,25–1 | 0 | – | – | sonnet | INTEGRATED |
 | W231 | acc45 | P2 | 0,25–1 | 0 | – | – | sonnet | INTEGRATED |
-| W232 | acc45 | P3 | 0,25–1 | 0,05–0,2 | – | – | sonnet | REVIEW |
+| W232 | acc45 | P3 | 0,25–1 | 0 | – | – | sonnet | INTEGRATED |
 | WEB-2 | acc45 | P1 | 0,5–1 | 0 | – | – | sonnet | DONE |
 | RECHT-1 | acc45 | P1 | 1–3 | 0,5–1,5 | – | – | opus | IN_PROGRESS |
 | RECHT-1b | acc45 | P1 | 1–3 | 1–3 | RECHT-1 | – | sonnet | BLOCKED |

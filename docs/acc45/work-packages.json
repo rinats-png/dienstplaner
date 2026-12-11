@@ -4,19 +4,19 @@
   "anzahl": 336,
   "statusZaehlung": {
     "BLOCKED": 118,
-    "READY": 28,
+    "READY": 27,
     "IN_PROGRESS": 33,
-    "REVIEW": 18,
-    "INTEGRATED": 131,
+    "REVIEW": 14,
+    "INTEGRATED": 136,
     "DONE": 8
   },
   "jeStrang": {
     "acc45": {
       "pakete": 184,
-      "offen": 86,
+      "offen": 82,
       "restPT": {
-        "min": 106.07499999999999,
-        "max": 195.04999999999995
+        "min": 105.875,
+        "max": 194.45
       }
     },
     "wp19": {
@@ -37,10 +37,10 @@
     },
     "folge": {
       "pakete": 62,
-      "offen": 39,
+      "offen": 38,
       "restPT": {
-        "min": 38,
-        "max": 66.4
+        "min": 37,
+        "max": 64.4
       }
     },
     "extern": {
@@ -53,8 +53,8 @@
     }
   },
   "offenerAufwandPT": {
-    "min": 372.5750000000001,
-    "max": 650.9500000000003
+    "min": 371.37500000000006,
+    "max": 648.3500000000001
   },
   "kritischerPfad": {
     "summe": 54,
@@ -1721,7 +1721,7 @@
         "implementiert": {"wert":"teilweise","beleg":"Teil 1 e88d1c1/5094749 (ENOENT zwischen readdir/stat/readFile); Teil 2 PR #100 (ENOENT beim Store-Verzeichnis, Nachkopieren, Inode, Ruhezeit --ruhe). Kein Erfolg unter Dauerlast: docs/acc45/wp28b2-nachweis.md §6, §8"},
         "lokalGetestet": {"wert":"teilweise","beleg":"wp28b-sicherung-enoent, wp28b-sicherung-last (15), Testfamilie 389 grün, Wiederherstellungsübung 12/12; Ende-zu-Ende (Docker, restic) und Lasttest S2/S5 nicht gelaufen"},
         "reviewt": {"wert":"teilweise","beleg":"Review Teil 1 (Opus), zwei unabhängige Reviews und eine Gegenprüfung zu PR #100 (docs/acc45/wp28b2-nachweis.md §7, §10)"},
-        "integriert": {"wert":"teilweise","beleg":"Teilfix: Teil 1 in integration/release-v4, Teil 2 mit Merge von PR #100, Prüfungslücke Gegenprobe unter Halt geschlossen mit PR #362 (Merge 8895842c, nur Test und Nachweis, keine Codeänderung). Paket bleibt offen (Nachlauf S2/S5, E-20)"},
+        "integriert": {"wert":"teilweise","beleg":"Teilfix: Teil 1 in integration/release-v4, Teil 2 mit Merge von PR #100, Prüfungslücke Gegenprobe unter Halt geschlossen mit PR #362 (Merge 8895842c, nur Test und Nachweis, keine Codeänderung). Paket bleibt offen (Nachlauf S2/S5, E-20) | Statusnachführung 2026-12-11 (Zweig s2/status-1011, Vorfahr-Prüfung gegen acc45 aad7b042): PR #100, #110 (42e83da1), #362 (8895842c) in acc45 verifiziert; Codeseite laut Worker 2026-12-11 erledigt, offen E-20 Nachlauf (Staging/VPS, Betreiber); wegen Befund 'kein Erfolg unter Dauerlast' (wp28b2-nachweis §6/§8) kein INTEGRATED"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
@@ -1943,10 +1943,10 @@
       "abhaengigkeiten": ["WP-19.0"],
       "status": "IN_PROGRESS",
       "stufen": {
-        "implementiert": {"wert":"teilweise","beleg":"Server-Teilumfang #49 (ee38af2); Pflege und Zuordnung #575 (d6ac2089); Änderungsprotokoll im SV-Schreibweg #578 (a437107f) + #581; lokal: Archivierung durch die Leitung (E7 b, POST /api/bereichsprotokoll-archivieren, Export mit Prüfsumme, Vermerk, A1–A12 in Abschnitt 17.1; Oberfläche offen, E8–E11 Entscheidung nötig); lokal: E1 entschieden 2026-11-26 – Änderungsprotokoll auch für Leitung/Planung (gleiche Art mit rolle, fail-open, Verdichtung >100, eigenes Kontingent, L1–L10 in Abschnitt 17.1; E1-a bestätigt; nach Review #590: Bytegrenze 512 KiB der gemeinsamen Modulprotokoll-Einträge, dauerhafter Lückenvermerk bei erschöpftem Kontingent (Periode endet nur durch Archivierung, Höchstzahl sichtbar), Worst Case gemessen ≤ 2,60 MiB = 43 % RUMPF_MAX); offen: Profil Rettungsdienst (B3, nach Marktstart)"},
+        "implementiert": {"wert":"teilweise","beleg":"Server-Teilumfang #49 (ee38af2); Pflege und Zuordnung #575 (d6ac2089); Änderungsprotokoll im SV-Schreibweg #578 (a437107f) + #581; lokal: Archivierung durch die Leitung (E7 b, POST /api/bereichsprotokoll-archivieren, Export mit Prüfsumme, Vermerk, A1–A12 in Abschnitt 17.1; Oberfläche offen, E8–E11 Entscheidung nötig); lokal: E1 entschieden 2026-11-26 – Änderungsprotokoll auch für Leitung/Planung (gleiche Art mit rolle, fail-open, Verdichtung >100, eigenes Kontingent, L1–L10 in Abschnitt 17.1; E1-a bestätigt; nach Review #590: Bytegrenze 512 KiB der gemeinsamen Modulprotokoll-Einträge, dauerhafter Lückenvermerk bei erschöpftem Kontingent (Periode endet nur durch Archivierung, Höchstzahl sichtbar), Worst Case gemessen ≤ 2,60 MiB = 43 % RUMPF_MAX); offen: Profil Rettungsdienst (B3, nach Marktstart) | Statusnachführung 2026-12-11 (Zweig s2/status-1011, Vorfahr-Prüfung gegen acc45 aad7b042): PR #592 (e6064845, feat/wp19-4-archiv-oberflaeche) in acc45"},
         "lokalGetestet": {"wert":"teilweise","beleg":"pruefungen/modul-bereichsplan-pflege.test.js, pruefungen/modul-bereichsplan-protokoll.test.js (58 nach E1 und Review #590 B-1/B-2/B-3, Handler PUT und Teilweg, eigene Grenzen nach Review #578, Mutationen je Schutz und Grenze), pruefungen/modul-bereichsplan-archiv.test.js (14, Archivierung E7, Handler, Mutationen je Schutz) und Regression, siehe docs/acc45/WP19-MODULPLAN.md Abschnitt 17/17.1"},
         "reviewt": {"wert":"teilweise","beleg":"Server-Teilumfang #49 (ee38af2)"},
-        "integriert": {"wert":"teilweise","beleg":"Server-Teilumfang #49 (ee38af2)"},
+        "integriert": {"wert":"teilweise","beleg":"Server-Teilumfang #49 (ee38af2) | Statusnachführung 2026-12-11 (Zweig s2/status-1011, Vorfahr-Prüfung gegen acc45 aad7b042): PR #575 (d6ac2089), #578/#581 (a437107f), #592 (e6064845, Archiv-Oberfläche) in acc45; Review, Staging, Abnahme, Betreiberentscheidungen E8-E11 offen"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
@@ -2172,10 +2172,10 @@
       "abhaengigkeiten": ["WP-19.0"],
       "status": "IN_PROGRESS",
       "stufen": {
-        "implementiert": {"wert":"teilweise","beleg":"Server-Teilumfang #44 (d5b27bd)"},
+        "implementiert": {"wert":"teilweise","beleg":"Server-Teilumfang #44 (d5b27bd) | Statusnachführung 2026-12-11 (Zweig s2/status-1011, Vorfahr-Prüfung gegen acc45 aad7b042): Commit 3eb86478 (nicht eingetragene Vorgaben als vorläufig kennzeichnen) in acc45"},
         "lokalGetestet": {"wert":"teilweise","beleg":"Server-Teilumfang #44 (d5b27bd)"},
         "reviewt": {"wert":"teilweise","beleg":"Server-Teilumfang #44 (d5b27bd)"},
-        "integriert": {"wert":"teilweise","beleg":"Server-Teilumfang #44 (d5b27bd)"},
+        "integriert": {"wert":"teilweise","beleg":"Server-Teilumfang #44 (d5b27bd) | Statusnachführung 2026-12-11 (Zweig s2/status-1011, Vorfahr-Prüfung gegen acc45 aad7b042): Commit 3eb86478 ist Vorfahr von acc45; Review/Staging/Abnahme offen"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
@@ -2315,7 +2315,7 @@
         "implementiert": {"wert":false,"beleg":"Teil 3 lokal (Branch intelligence/wp-i4-teil-3, Entscheidungen 2026-11-25 1.1 bis 1.5 außer Plan-Probelauf; Betriebsratssicht hinter Schalter AUS); Teil 2 lokal (Branch intelligence/wp-i4-teil-2): Bezüge zum eigenen Betrieb, Ausnahmezeiträume in der Oberfläche; Betriebsratssicht und Fragen 1,3,4,5 offen (docs/acc45/WP-I4-nachweis.md)"},
         "lokalGetestet": {"wert":false,"beleg":null},
         "reviewt": {"wert":false,"beleg":null},
-        "integriert": {"wert":false,"beleg":"Teilumfang in PR #256 integriert; der PR-Titel nennt nur einen Teil des Pakets. Koordinator prüft, was noch offen ist."},
+        "integriert": {"wert":"teilweise","beleg":"Teilumfang in PR #256 integriert; der PR-Titel nennt nur einen Teil des Pakets. Koordinator prüft, was noch offen ist. | Statusnachführung 2026-12-11 (Zweig s2/status-1011, Vorfahr-Prüfung gegen acc45 aad7b042): Teil 3 PR #561 (a397bb7a) und PR #256 (3eeee94f) in acc45; Stufe 'implementiert' nicht geändert (Rest nicht untersucht)"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
@@ -2396,10 +2396,10 @@
       "abhaengigkeiten": ["WP-I3","WP-I5","WP-I6"],
       "status": "IN_PROGRESS",
       "stufen": {
-        "implementiert": {"wert":false,"beleg":"Teil 1 (PR #572, in integration/release-v4, Merge f39c9788): Zählregeln über 62 Tage mit vorberechneten Aggregaten (Betreiberentscheidung I5-4), Schalter AUS. Teil 2 (PR #574, in integration/release-v4, Merge 046c3884): Aggregate einmal je Lauf, Tagesnachführung statt Neulesen (auch mit Posten). Teil 3 lokal (Branch intelligence/wp-i7-planer-kern-3): eigener Planer erste Scheibe server/lib/engine/planer.mjs (ganzer Monat, feste Punkte, Bestandspersonen bei Posten gegen den Bestand geprüft, Nacht-/Wochenendblöcke vor Einzeltagen, Verbessern mit fester Zugzahl und Startwert, Rangfolge, Nachprüfung, ein Aufwandsbudget; Schalter PLANER_AN AUS, ohne Oberfläche). Teil 4 lokal: lange Musterregeln mit Aggregaten (Branch intelligence/wp-i7-lange-muster). Rest offen (docs/acc45/WP-I7-nachweis.md)"},
-        "lokalGetestet": {"wert":false,"beleg":"Teil 1: pruefungen/intelligence-planer-aggregate.test.js; Teil 2: pruefungen/intelligence-planer-aggregate-lauf.test.js; Teil 3: pruefungen/intelligence-planer-kern.test.js; Mutationen (lokal); Vollregression in CI offen"},
+        "implementiert": {"wert":"teilweise","beleg":"Teil 1 (PR #572, in integration/release-v4, Merge f39c9788): Zählregeln über 62 Tage mit vorberechneten Aggregaten (Betreiberentscheidung I5-4), Schalter AUS. Teil 2 (PR #574, in integration/release-v4, Merge 046c3884): Aggregate einmal je Lauf, Tagesnachführung statt Neulesen (auch mit Posten). Teil 3 lokal (Branch intelligence/wp-i7-planer-kern-3): eigener Planer erste Scheibe server/lib/engine/planer.mjs (ganzer Monat, feste Punkte, Bestandspersonen bei Posten gegen den Bestand geprüft, Nacht-/Wochenendblöcke vor Einzeltagen, Verbessern mit fester Zugzahl und Startwert, Rangfolge, Nachprüfung, ein Aufwandsbudget; Schalter PLANER_AN AUS, ohne Oberfläche). Teil 4 lokal: lange Musterregeln mit Aggregaten (Branch intelligence/wp-i7-lange-muster). Rest offen (docs/acc45/WP-I7-nachweis.md) | Statusnachführung 2026-12-11 (Zweig s2/status-1011, Vorfahr-Prüfung gegen acc45 aad7b042): PR #572 (f39c9788), PR #574 (046c3884), PR #616 (754127f1) und Commits WP-I7 Rest (b2892e13, 9705b593, 70f55bd9, a568e8ae) sind Vorfahren von acc45; server/lib/engine/planer.mjs vorhanden; Schalter PLANER_AN AUS; Rest/Freigaben offen laut WP-I7-nachweis.md"},
+        "lokalGetestet": {"wert":"teilweise","beleg":"Teil 1: pruefungen/intelligence-planer-aggregate.test.js; Teil 2: pruefungen/intelligence-planer-aggregate-lauf.test.js; Teil 3: pruefungen/intelligence-planer-kern.test.js; Mutationen (lokal); Vollregression in CI offen | Statusnachführung 2026-12-11 (Zweig s2/status-1011, Vorfahr-Prüfung gegen acc45 aad7b042): pruefungen/intelligence-planer-kern.test.js, -aggregate*.test.js im Repo; Volllauf in CI nicht von dieser Nachführung geprüft"},
         "reviewt": {"wert":false,"beleg":null},
-        "integriert": {"wert":false,"beleg":null},
+        "integriert": {"wert":"teilweise","beleg":"Statusnachführung 2026-12-11 (Zweig s2/status-1011, Vorfahr-Prüfung gegen acc45 aad7b042): Code (Teile 1 bis 3, Rest mit Review-Auflagen A1-A6) in acc45 integriert; kein INTEGRATED, da Review, Freigabe und Betreiberentscheidungen offen"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
@@ -2874,10 +2874,10 @@
       "abhaengigkeiten": ["WP-I12","WP-I13","WP-I17"],
       "status": "IN_PROGRESS",
       "stufen": {
-        "implementiert": {"wert":false,"beleg":null},
+        "implementiert": {"wert":"teilweise","beleg":"Statusnachführung 2026-12-11 (Zweig s2/status-1011, Vorfahr-Prüfung gegen acc45 aad7b042): PR #218 (fb2745fb) und i24/aenderungsuebersicht-rest (Merge 067c60d8) in acc45; Auflage Auskunft Art. 15 im Zweig s3/wp-i24-auskunft in Review"},
         "lokalGetestet": {"wert":false,"beleg":null},
         "reviewt": {"wert":false,"beleg":null},
-        "integriert": {"wert":false,"beleg":"Teilumfang in PR #218 integriert; der PR-Titel nennt nur einen Teil des Pakets. Koordinator prüft, was noch offen ist."},
+        "integriert": {"wert":"teilweise","beleg":"Teilumfang in PR #218 integriert; der PR-Titel nennt nur einen Teil des Pakets. Koordinator prüft, was noch offen ist. | Statusnachführung 2026-12-11 (Zweig s2/status-1011, Vorfahr-Prüfung gegen acc45 aad7b042): PR #218 und Merge 067c60d8 in acc45; Auskunft Art. 15 (s3/wp-i24-auskunft) nicht integriert"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
@@ -4902,7 +4902,7 @@
         "implementiert": {"wert":true,"beleg":"PR #185 in integration/release-v4"},
         "lokalGetestet": {"wert":true,"beleg":"PR #185 in integration/release-v4"},
         "reviewt": {"wert":true,"beleg":"PR #185 in integration/release-v4"},
-        "integriert": {"wert":false,"beleg":"Teilumfang in PR #263 integriert; der PR-Titel nennt nur einen Teil des Pakets. Koordinator prüft, was noch offen ist."},
+        "integriert": {"wert":"teilweise","beleg":"Statusnachführung 2026-12-11 (Zweig s2/status-1011, Vorfahr-Prüfung gegen acc45 aad7b042): PR #185 (2dd947c1) und PR #263 (ca25fea9) in acc45; Rest laut Paketprüfung nicht abgegrenzt, Review/Staging/Abnahme offen"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
@@ -4960,7 +4960,7 @@
         "implementiert": {"wert":true,"beleg":"PR #215 in integration/release-v4"},
         "lokalGetestet": {"wert":true,"beleg":"PR #215 in integration/release-v4"},
         "reviewt": {"wert":false,"beleg":null},
-        "integriert": {"wert":false,"beleg":"Fälle aus IMPORT-VERTRAG/IMP-1 rekonstruiert, Anforderungsliste (IMPORT-PLAN.md) fehlt im Repo: Betreiber/Koordinator muss bestätigen, dass die 20 Fälle die Anforderungsliste abdecken"},
+        "integriert": {"wert":"teilweise","beleg":"Statusnachführung 2026-12-11 (Zweig s2/status-1011, Vorfahr-Prüfung gegen acc45 aad7b042): Alle 20 Fälle im Browser belegt: 4562d901, 75834be9, 32c65dc0 und PR #712 (09e9501d) in acc45; offen nur Bestätigung der Fallliste gegen die Anforderungsliste (Betreiber/Koordinator), Review fehlt"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
@@ -5885,7 +5885,7 @@
         "implementiert": {"wert":true,"beleg":"PR #271 (Merge bbd5e6e0) in integration/release-v4: Tour-Selbststart entfernt, Konflikt des Urlaubshinweis-Laufs still aufgelöst, src/app/oeffnen.js"},
         "lokalGetestet": {"wert":true,"beleg":"pruefungen/wp48-gb-oeffnen.test.js (echter Handler, zwei Sitzungen; laut PR rot vorher); Nachtrag pruefungen/wp48-gb-lesen.test.js 8/8 (2026-11-19, rot vorher auf 899ce304; Auflagen Review #365); Browsernachweis e2e/oeffnen-parallel.spec.mjs (2026-11-19, sechs gleichzeitige Browser-Kontexte, 0 Schreibvorgänge, ETag unverändert; Mutant Tour-Selbststart im Einzellauf rot, Reichweite im Suite-Lauf siehe Analyse §8); 2026-11-22: Suite mit zwei Arbeitern und je Arbeiter eigenem Raum, zwei lokale Läufe --project=390x844 grün, rot vorher im gemeinsamen Raum (Analyse §9)"},
         "reviewt": {"wert":false,"beleg":null},
-        "integriert": {"wert":false,"beleg":"PR #271 (bbd5e6e0) und PR #365 (c177116f, Nachtrag Migration beim Laden) und PR #374 (1d8aacce, speicher.js Sendesperre nach 409, Folgepaket) in integration/release-v4 gemergt (Teilumfang), Akzeptanz nicht vollständig: workers: 1 bleibt, Produktfragen offen"},
+        "integriert": {"wert":"teilweise","beleg":"PR #271 (bbd5e6e0) und PR #365 (c177116f, Nachtrag Migration beim Laden) und PR #374 (1d8aacce, speicher.js Sendesperre nach 409, Folgepaket) in integration/release-v4 gemergt (Teilumfang), Akzeptanz nicht vollständig: workers: 1 bleibt, Produktfragen offen | Statusnachführung 2026-12-11 (Zweig s2/status-1011, Vorfahr-Prüfung gegen acc45 aad7b042): PR #271, #365, #374, #476 (4be21fea) in acc45 verifiziert; Code vollständig, Review fehlt, Produktfragen laut Akzeptanz offen, daher kein INTEGRATED"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
@@ -6277,7 +6277,7 @@
         "implementiert": {"wert":"teilweise","beleg":"PR #301 (101989f8, T1: betrieblicher Kalendertag, ZEIT-A/C Kern), PR #303 (df534301, ZEIT-E/E6: Zuschläge in Umstellungsnächten, RECHEN_STAND 3), PR #315 (0ec7ac63, P2: Wanduhr-zu-Zeitpunkt zentral); Vertrag PR #296 (36f5c39b). Offen laut Vertrag: ZEIT-B, ZEIT-D, ICS-Zone, Z56, Z57, Auskunftserläuterung, ZEIT-F, ZEIT-G"},
         "lokalGetestet": {"wert":"teilweise","beleg":"pruefungen/betriebstag.test.js (PR #301, #315), pruefung:zeit-e (PR #303); Browserabnahme B8 siehe QS-ZEIT (#305)"},
         "reviewt": {"wert":false,"beleg":null},
-        "integriert": {"wert":"teilweise","beleg":"PR #296, #301, #303, #315, #337 (Merge 7fb14d03: lokale Berlin-Tagesformeln über die zentrale Zeitbasis), #344 (Merge 57d49e3d: P2-12 Schritte 1+2, unechte Kalendertage abweisen), #354 (Merge 02a3869a: Client meldet 422 UNGUELTIGER_KALENDERTAG klar, Verwerfen-Weg), #356 (Merge dfcd8309: P2-12 Folgepunkte 2 bis 4, Kalendertage in anfragen, ausschreibungen, Krankmeldungsfällen), #357 (Merge a8ce186b: Zeitumrechnung schneller, bitgleich) gemergt in integration/release-v4 (alle Merge-Commits Vorfahren); Paket nicht vollständig: ZEIT-B Zonenverlauf und optionale Datumsvalidierung offen"},
+        "integriert": {"wert":"teilweise","beleg":"PR #296, #301, #303, #315, #337 (Merge 7fb14d03: lokale Berlin-Tagesformeln über die zentrale Zeitbasis), #344 (Merge 57d49e3d: P2-12 Schritte 1+2, unechte Kalendertage abweisen), #354 (Merge 02a3869a: Client meldet 422 UNGUELTIGER_KALENDERTAG klar, Verwerfen-Weg), #356 (Merge dfcd8309: P2-12 Folgepunkte 2 bis 4, Kalendertage in anfragen, ausschreibungen, Krankmeldungsfällen), #357 (Merge a8ce186b: Zeitumrechnung schneller, bitgleich) gemergt in integration/release-v4 (alle Merge-Commits Vorfahren); Paket nicht vollständig: ZEIT-B Zonenverlauf und optionale Datumsvalidierung offen | Statusnachführung 2026-12-11 (Zweig s2/status-1011, Vorfahr-Prüfung gegen acc45 aad7b042): ZEIT-A, -C, -E, -F integriert (PR #301, #303, #315, #512 zeit-f-rest c61a6dba); ZEIT-B Produktentscheidung offen"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
@@ -7199,12 +7199,12 @@
       "aufwandPT": {"min":1,"max":2},
       "steuerung": {"stand":"2026-12-07","rang":null,"blockade":null,"schreibbereich":[],"pruefung":"keine","historisch":"Gebaut (bc59e919)"},
       "abhaengigkeiten": [],
-      "status": "READY",
+      "status": "INTEGRATED",
       "stufen": {
         "implementiert": {"wert":true,"beleg":"Branch acc45/release/abn-s2-de-rst3: werkzeug/review-nachweis.mjs (zeile nur mit Reviewbericht und Positivform, sammelliste mit SHA-256, pruefen), Test pruefungen/review-nachweis.test.js (in pruefung:acc45-werkzeuge); Abgleich und Workflow-Patch-Vorschlag in docs/acc45/RST-3-nachweis.md; G2 und Workflows unveraendert"},
         "lokalGetestet": {"wert":true,"beleg":"lokal 2026-11-25 (Windows, TZ=UTC, --maxWorkers=1): review-nachweis 7/7 (vorher Import rot), release-pruefung 300/301 (1 Artefakt der node_modules-Junction im Worktree, nicht der Aenderung), acc45-werkzeuge, prozess-wachen, verdrahtung, doku gruen; 6 Mutationen je Schutz rot"},
         "reviewt": {"wert":false,"beleg":null},
-        "integriert": {"wert":false,"beleg":null},
+        "integriert": {"wert":true,"beleg":"Commit bc59e919 (Release-Bündel) und PR #567 (Merge 2462f2ea) sind Vorfahren von acc45; werkzeug/review-nachweis.mjs im Repo. Workflow-Patch-Vorschlag bleibt Betreiberanteil (RST-3-nachweis.md); reviewt/Staging nicht belegt"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
@@ -7459,7 +7459,7 @@
         "implementiert": {"wert":true,"beleg":"Branch acc45/release/abn-s2-de-rst3: CC-1 Cache-Control no-cache im Snippet von deploy/website/centric-dienstplanung.de.caddy, Klonanweisung Ablauf A und B auf festen Commit <KOPF> mit ERWARTETER_KOPF-Pflicht (docs/DEPLOY-HAUPTWEBSITE.md, dist-bauen.md), Rauchtest website-caddy.sh prueft CC-1, CSP-1 entschieden und unveraendert; Workflow-Punkte (CI-Verdrahtung website-caddy.sh, shellcheck deploy/website) nur als Patch-Vorschlag in docs/acc45/WEBSITE-W3b-nachweis.md (Betreiber, N-1)"},
         "lokalGetestet": {"wert":true,"beleg":"lokal 2026-11-25 (Windows, TZ=UTC, --maxWorkers=1): website-kopfzeilen 22/22 (vorher 5 rot); 6 Mutationen je Schutz rot; Docker-Rauchtest website-caddy.sh nicht lokal gelaufen (nur im Runner/CI nach Betreiber-Patch)"},
         "reviewt": {"wert":false,"beleg":null},
-        "integriert": {"wert":false,"beleg":null},
+        "integriert": {"wert":"teilweise","beleg":"Statusnachführung 2026-12-11 (Zweig s2/status-1011, Vorfahr-Prüfung gegen acc45 aad7b042): Repo-Anteil (CC-1, fester Kopf, Rauchtest) in bc59e919 und PR #567 (Merge 2462f2ea) in acc45; Workflow-Punkte (CI-Verdrahtung, shellcheck) liegen als Patch-Vorschlag beim Betreiber, daher teilweise und Status unverändert"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
@@ -7793,10 +7793,10 @@
       "abhaengigkeiten": [],
       "status": "READY",
       "stufen": {
-        "implementiert": {"wert":false,"beleg":null},
+        "implementiert": {"wert":"teilweise","beleg":"Statusnachführung 2026-12-11 (Zweig s2/status-1011, Vorfahr-Prüfung gegen acc45 aad7b042): Repo-Anteil (Alarmschlüssel, Nachweis ABN-S2-de-nachweis.md) in bc59e919/PR #567 und PR #652 (Merge 0978d398) in acc45; Rest Betreiberhandlung (CENTRIC_VERTRAUTE_PROXYS, Caddy)"},
         "lokalGetestet": {"wert":false,"beleg":null},
         "reviewt": {"wert":false,"beleg":null},
-        "integriert": {"wert":false,"beleg":null},
+        "integriert": {"wert":"teilweise","beleg":"Statusnachführung 2026-12-11 (Zweig s2/status-1011, Vorfahr-Prüfung gegen acc45 aad7b042): PR #567 (2462f2ea) und PR #652 (0978d398) in acc45; Betreiberhandlung offen"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
@@ -8669,7 +8669,7 @@
       "abhaengigkeiten": [],
       "status": "READY",
       "stufen": {
-        "implementiert": {"wert":false,"beleg":null},
+        "implementiert": {"wert":"teilweise","beleg":"Statusnachführung 2026-12-11 (Zweig s2/status-1011, Vorfahr-Prüfung gegen acc45 aad7b042): Werkzeuge im Repo: W64 (83d70047, pruefungen/w64-modulpruefung.test.js), W236 (63ac8c0a/52c962d6, pruefungen/w236-modulpruefung-kandidat.test.js); offen: Lauf gegen Kandidatenimage (Docker/VPS)"},
         "lokalGetestet": {"wert":false,"beleg":null},
         "reviewt": {"wert":false,"beleg":null},
         "integriert": {"wert":false,"beleg":null},
@@ -8928,12 +8928,12 @@
       "aufwandPT": {"min":0.25,"max":0.5},
       "steuerung": {"stand":"2026-12-07","rang":null,"blockade":null,"schreibbereich":["docs/acc45/CODE-MODE-PRUEFUNG-2026-12-07.md"],"pruefung":"keine"},
       "abhaengigkeiten": [],
-      "status": "REVIEW",
+      "status": "INTEGRATED",
       "stufen": {
         "implementiert": {"wert":true,"beleg":"23aef95f"},
         "lokalGetestet": {"wert":false,"beleg":null},
         "reviewt": {"wert":false,"beleg":null},
-        "integriert": {"wert":false,"beleg":null},
+        "integriert": {"wert":true,"beleg":"Commit 23aef95f ist Vorfahr von acc45 (Dokument CODE-MODE-PRUEFUNG-2026-12-07.md); reine Bewertung/Dokumentation, kein Code-Review, keine Abnahme (H1 backlog-abgleich 2026-12-11)"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
@@ -8947,7 +8947,7 @@
       "akzeptanz": "Prüfung Cloudflare Code Mode (Empfehlung: nicht einführen)",
       "tests": "",
       "dateien": "docs/acc45/CODE-MODE-PRUEFUNG-2026-12-07.md",
-      "notiz": "Nur Dokument; Integration offen."
+      "notiz": "Integriert in acc45 (23aef95f); kein unabhängiges Review (Prüfmodell keine)."
     },
     {
       "id": "W221",
@@ -8957,12 +8957,12 @@
       "aufwandPT": {"min":0.25,"max":0.5},
       "steuerung": {"stand":"2026-12-07","rang":null,"blockade":null,"schreibbereich":["docs/acc45/TOKENECONOMIZER-PRUEFUNG-2026-12-07.md"],"pruefung":"keine"},
       "abhaengigkeiten": [],
-      "status": "REVIEW",
+      "status": "INTEGRATED",
       "stufen": {
         "implementiert": {"wert":true,"beleg":"5f4b9c36"},
         "lokalGetestet": {"wert":false,"beleg":null},
         "reviewt": {"wert":false,"beleg":null},
-        "integriert": {"wert":false,"beleg":null},
+        "integriert": {"wert":true,"beleg":"Commit 5f4b9c36 ist Vorfahr von acc45 (Dokument TOKENECONOMIZER-PRUEFUNG-2026-12-07.md); reine Bewertung/Dokumentation, kein Code-Review, keine Abnahme (H1 backlog-abgleich 2026-12-11)"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
@@ -8976,7 +8976,7 @@
       "akzeptanz": "Prüfung TokenEconomizer (Empfehlung: nicht installieren)",
       "tests": "",
       "dateien": "docs/acc45/TOKENECONOMIZER-PRUEFUNG-2026-12-07.md",
-      "notiz": "Nur Dokument; Integration offen."
+      "notiz": "Integriert in acc45 (5f4b9c36); kein unabhängiges Review (Prüfmodell keine)."
     },
     {
       "id": "WP48-9-MATRIX",
@@ -9450,12 +9450,12 @@
       "aufwandPT": {"min":0.25,"max":1},
       "steuerung": {"stand":"2026-12-07","rang":null,"blockade":null,"schreibbereich":["docs/acc45/WERKZEUG-PONYTAIL-ECC-2026-12-07.md"],"pruefung":"keine"},
       "abhaengigkeiten": [],
-      "status": "REVIEW",
+      "status": "INTEGRATED",
       "stufen": {
         "implementiert": {"wert":true,"beleg":"dbf86cea"},
         "lokalGetestet": {"wert":false,"beleg":null},
         "reviewt": {"wert":false,"beleg":null},
-        "integriert": {"wert":false,"beleg":null},
+        "integriert": {"wert":true,"beleg":"Commit dbf86cea ist Vorfahr von acc45 (Dokument WERKZEUG-PONYTAIL-ECC-2026-12-07.md); reine Bewertung/Dokumentation, kein Code-Review, keine Abnahme (H1 backlog-abgleich 2026-12-11)"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
@@ -9469,7 +9469,7 @@
       "akzeptanz": "Evaluation Ponytail und ECC (kein belegter Nutzen)",
       "tests": "",
       "dateien": "docs/acc45/WERKZEUG-PONYTAIL-ECC-2026-12-07.md",
-      "notiz": "Ohne unabhängige Prüfung bzw. Integration."
+      "notiz": "Integriert in acc45 (dbf86cea); kein unabhängiges Review (Prüfmodell keine)."
     },
     {
       "id": "W231",
@@ -9508,12 +9508,12 @@
       "aufwandPT": {"min":0.25,"max":1},
       "steuerung": {"stand":"2026-12-07","rang":null,"blockade":null,"schreibbereich":["docs/acc45/WERKZEUG-STAND-MESSUNG-2026-12-07.md","werkzeug/paket-messung.py"],"pruefung":"keine"},
       "abhaengigkeiten": [],
-      "status": "REVIEW",
+      "status": "INTEGRATED",
       "stufen": {
         "implementiert": {"wert":true,"beleg":"05810cf5"},
         "lokalGetestet": {"wert":false,"beleg":null},
         "reviewt": {"wert":false,"beleg":null},
-        "integriert": {"wert":false,"beleg":null},
+        "integriert": {"wert":true,"beleg":"Commit 05810cf5 ist Vorfahr von acc45 (Dokument WERKZEUG-STAND-MESSUNG-2026-12-07.md und werkzeug/paket-messung.py); reine Bewertung/Dokumentation, kein Code-Review, keine Abnahme (H1 backlog-abgleich 2026-12-11)"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
@@ -9527,7 +9527,7 @@
       "akzeptanz": "Werkzeugstand, Messverfahren, Ausgangsmessung",
       "tests": "",
       "dateien": "docs/acc45/WERKZEUG-STAND-MESSUNG-2026-12-07.md, werkzeug/paket-messung.py",
-      "notiz": "Ohne unabhängige Prüfung bzw. Integration."
+      "notiz": "Integriert in acc45 (05810cf5); kein unabhängiges Review (Prüfmodell keine)."
     },
     {
       "id": "WEB-2",

@@ -18,17 +18,17 @@ oder `"teilweise"`, jeweils mit Beleg (PR, Commit, Nachweis). „Geplant“, „
 <!-- AUTO:BEGIN -->
 Erzeugt aus `docs/acc45/work-packages.json` (Schema 2) mit `node werkzeug/acc45-backlog.mjs status-schreiben` — nicht von Hand ändern.
 
-**Pakete gesamt:** 336 · BLOCKED 118 · READY 28 · IN_PROGRESS 33 · REVIEW 18 · INTEGRATED 131 · DONE 8
+**Pakete gesamt:** 336 · BLOCKED 118 · READY 27 · IN_PROGRESS 33 · REVIEW 14 · INTEGRATED 136 · DONE 8
 
 | Strang | Pakete | BLOCKED | READY | IN_PROGRESS | REVIEW | INTEGRATED | DONE | offener Aufwand PT |
 |---|---|---|---|---|---|---|---|---|
-| ACC45 | 184 | 56 | 10 | 11 | 9 | 93 | 5 | 106,07–195,05 |
+| ACC45 | 184 | 56 | 10 | 11 | 5 | 97 | 5 | 105,88–194,45 |
 | WP-19-Module | 15 | 6 | 0 | 8 | 0 | 1 | 0 | 62,5–97,5 |
 | Intelligence | 40 | 17 | 0 | 9 | 0 | 14 | 0 | 166–292 |
-| Folgepakete | 62 | 21 | 4 | 5 | 9 | 23 | 0 | 38–66,4 |
+| Folgepakete | 62 | 21 | 3 | 5 | 9 | 24 | 0 | 37–64,4 |
 | Extern/Entscheidungen | 35 | 18 | 14 | 0 | 0 | 0 | 3 | 19,6–44,6 |
 
-Offener Entwicklungsaufwand (ohne extern, ohne bedingtes WP-I35): **372,58–650,95 PT**. Integrierte Pakete zählen nicht mehr mit (bis 2026-11-03 zählten sie bis DONE weiter); was ihnen fehlt, steht als Statusstufe und in den externen Paketen.
+Offener Entwicklungsaufwand (ohne extern, ohne bedingtes WP-I35): **371,38–648,35 PT**. Integrierte Pakete zählen nicht mehr mit (bis 2026-11-03 zählten sie bis DONE weiter); was ihnen fehlt, steht als Statusstufe und in den externen Paketen.
 
 **Kritische Pfade** (offener Aufwand, Mitte der Spanne maßgeblich):
 
@@ -98,22 +98,18 @@ Prioritätsbegründung: P2: Hilfsmittel für die Wahl des K4-Prüfwegs; Pfad 1 (
 Vorhandenes Skript: deploy/sicherung/hilfen/bestaende-zaehlen.mjs. K4-Grundregel: Der Betreiber beantwortet die Fragen F-1 bis F-6 selbst; es gelten keine Annahmen. Echtdaten nur in einer gesondert abgesicherten lokalen Umgebung, nie an KI-Dienste, öffentliche Runner, Cloud-Dienste oder öffentliche Repo-Bereiche; öffentliche Runner nur mit synthetischen Daten. Reihenfolge laut Entwurf: P-1, P-3, P-2, P-6, P-4, P-5, P-7/P-8. Quelle: Auftrag SSOT-Pakete 2 vom 2026-11-25 (Koordinator). Aufwand SCHÄTZUNG, nicht gemessen. |
 | W226 Wiederholbares autonomes Deployment lokal gebauter Bilder | REVIEW | `w226/autonomes-deploy` | Review geprüft, Integration offen. Vor Integration Freigabe, Volllauf, Erprobung mit echtem Docker (W234). |
 | E-DEPLOY-1 Architektur und Bedrohungsmodell der Berechtigungstrennung prüfen und fertigstellen | IN_PROGRESS | `edeploy1/freigabetor` | Scheibe 2 läuft. Pflichtpunkte vor jeder Installation im Kurzstand; tor/ wie geschützt behandeln. |
-| W220 Prüfung Cloudflare Code Mode (Empfehlung: nicht einführen) | REVIEW | `w220/code-mode` | Nur Dokument; Integration offen. |
-| W221 Prüfung TokenEconomizer (Empfehlung: nicht installieren) | REVIEW | `w221/tokeneconomizer` | Nur Dokument; Integration offen. |
 | W234 Docker-Erprobung von vps-deploy.sh auf Wegwerf-Runner | IN_PROGRESS | `w226/docker-erprobung` | Baut auf W226 auf (Stand 4a0799a7). Erprobung läuft; Integration geschützter Pfade gesondert freigabepflichtig. |
-| W230 Evaluation Ponytail und ECC (kein belegter Nutzen) | REVIEW | `w230/ponytail-ecc` | Ohne unabhängige Prüfung bzw. Integration. |
-| W232 Werkzeugstand, Messverfahren, Ausgangsmessung | REVIEW | `w232/werkzeuge-messung` | Ohne unabhängige Prüfung bzw. Integration. |
 | RECHT-1 Rechtstexte gegen tatsächliches Programmverhalten abgleichen | IN_PROGRESS | `–` | Betreiber 08.12.2026: eigenständiges priorisiertes Paket. |
 
-### Bereit zum Start (14)
+### Bereit zum Start (13)
 
-WR-5 (acc45, 2 PT) · ABN-C1 (acc45, 0,5–1 PT) · RST-3 (folge, 1–2 PT) · RST-9 (folge, 1–1,5 PT) · FREIGABE-S2 (folge, 0,5–1 PT) · WEBSITE-W3b (acc45, 0,5 PT) · ABN-S2-de (acc45, 0,25–0,5 PT) · ABN-S2-H (acc45, 0,25–0,5 PT) · MODINERT-L3 (acc45, 0,25–0,5 PT) · V4-4d (folge, 0,5–1 PT) · MODULPRUEFUNG-AUTO (acc45, 0,5–1,5 PT) · N04-UI (acc45, 0,5–2 PT) · E7W-LISTE (acc45, 0,25–1 PT) · WP40-TEXTABSTAND (acc45, 0,25–0,5 PT)
+WR-5 (acc45, 2 PT) · ABN-C1 (acc45, 0,5–1 PT) · RST-9 (folge, 1–1,5 PT) · FREIGABE-S2 (folge, 0,5–1 PT) · WEBSITE-W3b (acc45, 0,5 PT) · ABN-S2-de (acc45, 0,25–0,5 PT) · ABN-S2-H (acc45, 0,25–0,5 PT) · MODINERT-L3 (acc45, 0,25–0,5 PT) · V4-4d (folge, 0,5–1 PT) · MODULPRUEFUNG-AUTO (acc45, 0,5–1,5 PT) · N04-UI (acc45, 0,5–2 PT) · E7W-LISTE (acc45, 0,25–1 PT) · WP40-TEXTABSTAND (acc45, 0,25–0,5 PT)
 
 ### In Arbeit, fortsetzbar (24)
 
 WP-23 (acc45, 21–36 PT offen) · WP-40 (acc45, 1,5–2,25 PT offen) · WP-28b (folge, 0,5–1 PT offen) · WP-19.1 (wp19, 2–3 PT offen) · WP-19.4 (wp19, 4–6 PT offen) · WP-19.10 (wp19, 2–3 PT offen) · WP-19.12 (wp19, 2–4 PT offen) · WP-I4 (intelligence, 4–7 PT offen) · WP-I7 (intelligence, 7–13 PT offen) · WP-I16 (intelligence, 4–7 PT offen) · WP-I19 (intelligence, 8–14 PT offen) · WP-I20 (intelligence, 8–14 PT offen) · WP-I24 (intelligence, 2,5–4,5 PT offen) · WP-I29 (intelligence, 9–15 PT offen) · WP-I30 (intelligence, 2–4 PT offen) · WP-I31 (intelligence, 4,5–7,5 PT offen) · IMP-6 (acc45, 1,5–2,5 PT offen) · IMP-8 (acc45, 1–1,5 PT offen) · WP-48-GB (acc45, 0,5–1,5 PT offen) · WP-ZEIT (acc45, 4,5–7,5 PT offen) · V4-1 (folge, 1–1,5 PT offen) · E-DEPLOY-1 (acc45, 0,5–1 PT offen) · W234 (acc45, 0,13–0,5 PT offen) · RECHT-1 (acc45, 0,5–1,5 PT offen)
 
-### Integriert in `integration/centric-complete` (131)
+### Integriert in `integration/centric-complete` (136)
 
 | Paket | Beleg (PR, Merge-Commit) | Review |
 |---|---|---|
@@ -228,6 +224,7 @@ WP-23 (acc45, 21–36 PT offen) · WP-40 (acc45, 1,5–2,25 PT offen) · WP-28b 
 | REL-0 VPS-Zugang und Inventur: Forced-Command-Zugang nur für die lesende Produktionsinventur V-1 bis V-9 (Phase 1), Konto ohne Docker-Rechte mit root-Sammler (Phase 2, Entwurf) | #428 in integration/release-v4 (092be6e2), CI grün auf exaktem Kopf, Merge mit Kopf-Pin | Opus-Review #428 (FREIGABE nach AUF-1..3, H-a..H-d) am 2026-11-20 |
 | REL-1 Release-Automatisierung Stufe 1: Release-Gates (Werkzeug), Lückenanalyse, Release-Richtlinie | #427 (Merge-Commit 8e67ac0e), Auflagen #473 (16b4cdfb) und #477 (a1c8eafa) in integration/release-v4 | docs/acc45/REVIEW-NACHWEIS-2026-11-29.md (PR #653), Zeile #427: Delta-Review der Auflagen A1–A5 am Kopf-SHA 45ca057203c0e8aabe94f12784a635820afc5d18, Urteil MIT AUFLAGEN → Delta MERGEBAR; #473 und #477 Delta MERGEBAR |
 | DRIFT-D1-D3 Drift Detection D1–D3 (Sicherheit, Regelwerk, Wiederherstellung/Löschfristen) | PR #517 (97b08961) und #520 (3b91fb9d) in integration/release-v4 | D1/D2: Sonnet-Review FREIGABE (a64c38a966d6b29ef, unabhängig). D3: Opus-Review im ersten Durchgang nicht freigegeben (Registry-Zeile 45), im finalen Kopf 4b8848e0 behoben; Delta vom Koordinator geprüft, kein zweiter Opus-Durchgang. |
+| RST-3 REVIEW-NACHWEIS je Merge automatisch und G2-Sammelbelegliste mit Hash (P2-47 B3) | Commit bc59e919 (Release-Bündel) und PR #567 (Merge 2462f2ea) sind Vorfahren von acc45; werkzeug/review-nachweis.mjs im Repo. Workflow-Patch-Vorschlag bleibt Betreiberanteil (RST-3-nachweis.md); reviewt/Staging nicht belegt | – |
 | RST-7 Post-Deploy-, Rückweg- und A→B→A-Probe mit Wiederherstellungs- und Vorwärts-Reparaturnachweis | PR #558 in integration/release-v4 (Merge-Commit ff12dad1) | Opus-Review zu PR #558: FREIGABE auf Kopf ec4be2a6 (niedrige Hinweise ohne Änderung) |
 | V4-4b V4-4-Folge: visuelle QA für die Rolle Beschäftigte, gezielte Fokusauswahl, Breite 1024 px, Grenzen ehrlich | PR #539 in integration/release-v4 (Merge-Commit 64451364) | Sonnet-Review zu PR #539: MIT AUFLAGEN, danach zwei Delta-Checks, FREIGEGEBEN (unabhängig vom Schreiber) |
 | GATE-EW1 G6-Erstwechsel-Ausnahme erstwechselAusnahme.widerrufbuchProbe (E1–E15, Konfiguration, Schema, Fixtures, Tests, Mutationsprotokoll) | PR #535 in integration/release-v4 (Merge-Commit b015b349) | Unabhängige Reviews zu PR #535; Betreiber-Freigabe zum Merge 2026-11-25 |
@@ -245,15 +242,19 @@ WP-23 (acc45, 21–36 PT offen) · WP-40 (acc45, 1,5–2,25 PT offen) · WP-28b 
 | W219 N-14: Oberflächenbasis der vier Rollen | Merge 0e49e41f auf acc45/steuerung-archiv | unabhängige Prüfung vor Integration, Freigabezeile |
 | W228 N-14: Messlücke aus dem W218-Review schließen (Backlog a1) | Merge 0e49e41f auf acc45/steuerung-archiv | geprüft laut CENTRIC-STAND 07.12. 09:15 |
 | W223 N-05 a: Klärungsbericht in der Lohnausgabe abrufbar, dunkel (Backlog a4) | Merge 0e49e41f auf acc45/steuerung-archiv | geprüft laut CENTRIC-STAND 07.12. 09:15 |
+| W220 Prüfung Cloudflare Code Mode (Empfehlung: nicht einführen) | Commit 23aef95f ist Vorfahr von acc45 (Dokument CODE-MODE-PRUEFUNG-2026-12-07.md); reine Bewertung/Dokumentation, kein Code-Review, keine Abnahme (H1 backlog-abgleich 2026-12-11) | – |
+| W221 Prüfung TokenEconomizer (Empfehlung: nicht installieren) | Commit 5f4b9c36 ist Vorfahr von acc45 (Dokument TOKENECONOMIZER-PRUEFUNG-2026-12-07.md); reine Bewertung/Dokumentation, kein Code-Review, keine Abnahme (H1 backlog-abgleich 2026-12-11) | – |
 | DOKU-NACHZUG Überholte Zeilen in ABSCHLUSS-ABGLEICH.md nachziehen (Backlog a8, Rest) | Merge 24d495a7 auf acc45/steuerung-archiv (enthält 559b12bc, 1c3533db vom 2026-12-07); ABSCHLUSS-ABGLEICH.md Kopfabsatz „Nachgezogen am 07.12.2026“ | – |
 | W233 Alarmierung bei voller Platte, Neustart/OOM, falsche Entwarnungen (Nachbesserung W227) | Merge 85108b33 auf acc45/steuerung-archiv | geprüft laut CENTRIC-STAND 07.12. 09:15 |
+| W230 Evaluation Ponytail und ECC (kein belegter Nutzen) | Commit dbf86cea ist Vorfahr von acc45 (Dokument WERKZEUG-PONYTAIL-ECC-2026-12-07.md); reine Bewertung/Dokumentation, kein Code-Review, keine Abnahme (H1 backlog-abgleich 2026-12-11) | – |
 | W231 Integration in eigenem Integrations-Worktree | Merge 7797ba8e auf acc45/steuerung-archiv | geprüft laut CENTRIC-STAND 07.12. 09:15 |
+| W232 Werkzeugstand, Messverfahren, Ausgangsmessung | Commit 05810cf5 ist Vorfahr von acc45 (Dokument WERKZEUG-STAND-MESSUNG-2026-12-07.md und werkzeug/paket-messung.py); reine Bewertung/Dokumentation, kein Code-Review, keine Abnahme (H1 backlog-abgleich 2026-12-11) | – |
 
 ### Statusstufen
 
 ✓ belegt · T teilweise (z. B. nur Server-Teilumfang) · – nicht erreicht oder nicht belegt. „Staging“, „Freigabe“ und
 „prod.“ stehen nur mit Beleg auf ✓. Gezeigt sind alle Pakete mit mindestens einer erreichten Stufe; alle übrigen
-108 offenen Entwicklungspakete stehen auf allen Stufen auf „–“.
+103 offenen Entwicklungspakete stehen auf allen Stufen auf „–“.
 
 | Paket | Status | impl. | lokal | Review | integr. | Staging | Freigabe | prod. |
 |---|---|---|---|---|---|---|---|---|
@@ -327,8 +328,10 @@ WP-23 (acc45, 21–36 PT offen) · WP-40 (acc45, 1,5–2,25 PT offen) · WP-28b 
 | WP-19.12 | IN_PROGRESS | T | T | T | T | – | – | – |
 | WP-I2 | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
 | WP-I3 | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
+| WP-I4 | IN_PROGRESS | – | – | – | T | – | – | – |
 | WP-I5 | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
 | WP-I6 | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
+| WP-I7 | IN_PROGRESS | T | T | – | T | – | – | – |
 | WP-I10 | INTEGRATED | ✓ | ✓ | – | ✓ | – | – | – |
 | WP-I11 | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
 | WP-I12 | INTEGRATED | ✓ | ✓ | – | ✓ | – | – | – |
@@ -338,6 +341,7 @@ WP-23 (acc45, 21–36 PT offen) · WP-40 (acc45, 1,5–2,25 PT offen) · WP-28b 
 | WP-I16 | IN_PROGRESS | ✓ | ✓ | – | – | – | – | – |
 | WP-I17 | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
 | WP-I23 | BLOCKED | T | T | – | T | – | – | – |
+| WP-I24 | IN_PROGRESS | T | – | – | T | – | – | – |
 | SI-P1 | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
 | SI-P2 | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
 | SI-P3 | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
@@ -355,8 +359,8 @@ WP-23 (acc45, 21–36 PT offen) · WP-40 (acc45, 1,5–2,25 PT offen) · WP-28b 
 | IMP-3 | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
 | IMP-4 | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
 | IMP-5 | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
-| IMP-6 | IN_PROGRESS | ✓ | ✓ | ✓ | – | – | – | – |
-| IMP-8 | IN_PROGRESS | ✓ | ✓ | – | – | – | – | – |
+| IMP-6 | IN_PROGRESS | ✓ | ✓ | ✓ | T | – | – | – |
+| IMP-8 | IN_PROGRESS | ✓ | ✓ | – | T | – | – | – |
 | IMP-9 | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
 | IMP-10 | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
 | IMP-11 | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
@@ -382,7 +386,7 @@ WP-23 (acc45, 21–36 PT offen) · WP-40 (acc45, 1,5–2,25 PT offen) · WP-28b 
 | WP-19-B4 | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
 | WP-19-B5 | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
 | WP-19-B6 | INTEGRATED | ✓ | – | ✓ | ✓ | – | – | – |
-| WP-48-GB | IN_PROGRESS | ✓ | ✓ | – | – | – | – | – |
+| WP-48-GB | IN_PROGRESS | ✓ | ✓ | – | T | – | – | – |
 | ABNAHME-V4 | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
 | WP-ST1 | BLOCKED | T | T | – | – | – | – | – |
 | QS-4 | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
@@ -416,16 +420,17 @@ WP-23 (acc45, 21–36 PT offen) · WP-40 (acc45, 1,5–2,25 PT offen) · WP-28b 
 | DRIFT-D1-D3 | INTEGRATED | ✓ | ✓ | T | ✓ | – | – | – |
 | RST-1 | REVIEW | ✓ | ✓ | – | – | – | – | – |
 | RST-2 | REVIEW | ✓ | ✓ | – | – | – | – | – |
-| RST-3 | READY | ✓ | ✓ | – | – | – | – | – |
+| RST-3 | INTEGRATED | ✓ | ✓ | – | ✓ | – | – | – |
 | RST-5 | REVIEW | ✓ | ✓ | – | – | – | – | – |
 | RST-7 | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
-| WEBSITE-W3b | READY | ✓ | ✓ | – | – | – | – | – |
+| WEBSITE-W3b | READY | ✓ | ✓ | – | T | – | – | – |
 | V4-4b | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
 | GATE-EW1 | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
 | GATE-EW2 | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
 | GATE-EW3 | BLOCKED | ✓ | – | – | T | – | – | – |
 | GATE-EW4 | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
 | GATE-EW5 | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
+| ABN-S2-de | READY | T | – | – | T | – | – | – |
 | MODINERT-L4 | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
 | K4-P2 | REVIEW | ✓ | ✓ | – | – | – | – | – |
 | K4-P3 | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
@@ -436,18 +441,19 @@ WP-23 (acc45, 21–36 PT offen) · WP-40 (acc45, 1,5–2,25 PT offen) · WP-28b 
 | W227 | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
 | W226 | REVIEW | ✓ | – | – | – | – | – | – |
 | E-DEPLOY-1 | IN_PROGRESS | ✓ | – | – | – | – | – | – |
+| MODULPRUEFUNG-AUTO | READY | T | – | – | – | – | – | – |
 | W204-LIEFERUNG | DONE | ✓ | ✓ | ✓ | ✓ | – | ✓ | ✓ |
 | W218 | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
 | W219 | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
 | W228 | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
 | W223 | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
-| W220 | REVIEW | ✓ | – | – | – | – | – | – |
-| W221 | REVIEW | ✓ | – | – | – | – | – | – |
+| W220 | INTEGRATED | ✓ | – | – | ✓ | – | – | – |
+| W221 | INTEGRATED | ✓ | – | – | ✓ | – | – | – |
 | DOKU-NACHZUG | INTEGRATED | ✓ | – | – | ✓ | – | – | – |
 | W233 | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
-| W230 | REVIEW | ✓ | – | – | – | – | – | – |
+| W230 | INTEGRATED | ✓ | – | – | ✓ | – | – | – |
 | W231 | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
-| W232 | REVIEW | ✓ | – | – | – | – | – | – |
+| W232 | INTEGRATED | ✓ | – | – | ✓ | – | – | – |
 | WEB-2 | DONE | ✓ | ✓ | ✓ | ✓ | – | ✓ | ✓ |
 | WEB-3 | DONE | ✓ | ✓ | ✓ | ✓ | – | ✓ | ✓ |
 <!-- AUTO:END -->
