@@ -4,7 +4,7 @@ Erzeugt von `werkzeug/acc45-backlog.mjs` aus `docs/acc45/work-packages.json` (ni
 
 **Kritischer Pfad gemeinsam** (offener Entwicklungsaufwand, ohne extern): WP-I4 → WP-I7 → WP-I8 → WP-I9 → WP-I34 → WP-I37 = **39–69 PT**
 **Ohne Intelligence:** WP-23 = **21–36 PT**
-**Offener Entwicklungsaufwand:** 371,13–647,85 PT in 158 Paketen (zuzüglich 32 externe Abnahmen/Entscheidungen)
+**Offener Entwicklungsaufwand:** 372,13–649,85 PT in 159 Paketen (zuzüglich 32 externe Abnahmen/Entscheidungen)
 
 WP-09 ist nur Livegang-Reihenfolge und zählt im Pfad nicht als Abhängigkeit. Der Graph zeigt nur offene Pakete.
 
@@ -161,6 +161,7 @@ flowchart LR
     REL_4["REL-4<br/>BLOCKED"]
     RST_1["RST-1<br/>REVIEW"]
     RST_2["RST-2<br/>REVIEW"]
+    RST_3["RST-3<br/>READY"]
     RST_4["RST-4<br/>BLOCKED"]
     RST_5["RST-5<br/>REVIEW"]
     RST_6["RST-6<br/>BLOCKED"]
@@ -649,7 +650,7 @@ flowchart LR
 | DRIFT-D1-D3 | acc45 | P3 | 0,5–1 | 0 | – | – | sonnet | INTEGRATED |
 | RST-1 | folge | P2 | 0,5–1 | 0,1–0,2 | – | – | sonnet (Text) + opus (Gegenlesen) | REVIEW |
 | RST-2 | folge | P2 | 2–3 | 0,4–0,6 | – | – | opus | REVIEW |
-| RST-3 | folge | P1 | 1–2 | 0 | – | – | sonnet | INTEGRATED |
+| RST-3 | folge | P1 | 1–2 | 1–2 | – | – | sonnet | READY |
 | RST-4 | folge | P3 | 1 | 1 | RST-2 | – | sonnet | BLOCKED |
 | RST-5 | folge | P1 | 2,5–4 | 0,5–0,8 | – | – | opus | REVIEW |
 | RST-6 | folge | P2 | 2 | 2 | RST-5, REL-2 | – | opus | BLOCKED |
