@@ -79,9 +79,9 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
     return { mitKonto: mitKonto.length, soll, plus, abw: abw.length, arten, bald, ab };
   }, [m, ym, standortId, zeigt, sitz, d0]);
 
-  /* Zugangsarten kosten nichts mehr — gerechnet wird je Standort.
-     Das ist für Betriebe der wichtigste Unterschied: Wer jemanden zur
-     Planung befördert, zahlt dafür keinen Aufpreis. */
+  /* Zugangsarten wirken nicht auf den Preis: bezahlt wird, wer plant, nicht je
+     Kopf (P-1). Nur Planer-Zugänge über dem Kontingent des Tarifs kosten
+     zusätzlich (P-5) — das rechnet preis() in fachlogik.js, nicht diese Ansicht. */
   const preisWirkung = () => 0;
 
   return (

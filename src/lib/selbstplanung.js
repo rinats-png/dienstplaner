@@ -3,7 +3,7 @@ import { imDienst } from "../../server/lib/fachpruefung.mjs";
 import { pad, addDays, dim_, dauer, fenster, ruhezeitWirksam } from "../regelwerk.js";
 import { heute, MON } from "./datum.js";
 import { sperrtArt, ruhezeitStufe } from "../warnstufen.js";
-import { mindestFuer } from "../../server/lib/isteinfrieren.mjs";
+import { mindestFuer, mindestTagOffen } from "../../server/lib/isteinfrieren.mjs";
 import { sollStunden, hindernisBefunde } from "./fachlogik.js";
 import { istArchiviert } from "./dienstart-archiv.js";
 
@@ -59,6 +59,15 @@ export function rundeSperre(m, monat) {
   const stand = (SELBSTPLAN_STATUS[r.status] || { label: r.status }).label;
   return `Für ${name} gab es schon eine Runde (${stand}). Eine zweite Runde für denselben Monat ist nicht vorgesehen — `
     + "einzelne Dienste kannst du über „Offene Schichten“ ausschreiben.";
+}
+
+/** RB-P217 (Review #530 H-1): Soll eines Dienstes an einem Tag für die Selbstplanung. `mindestFuer` liefert bei
+    unvollständigem `mindest` (Altdaten, Tagesfeld fehlt) NaN; hier zählt ein nicht festgelegter Bedarf als 0
+    (kein Deckel, nichts „offen“), nie als NaN. Gemeldet wird er über `bedarfOffen` in der Lage der Runde — es
+    wird kein Ersatzwert erfunden, und die Besetzungsrechnung des Servers bleibt unverändert (P2-17 offen). */
+function sollTag(m, da, datum) {
+  const n = mindestFuer(m, da, datum);
+  return Number.isFinite(n) && n > 0 ? n : 0;
 }
 
 /** Die laufende Selbstplanungsrunde, falls es eine gibt. */
@@ -170,7 +179,7 @@ export function darfSelbstEintragen(m, runde, personId, datum, dienstId) {
      niemand eintragen, ohne es zu wissen. */
   const drin = (runde.eintraege || []).filter((e) =>
     e.datum === datum && e.dienstId === dienstId).length;
-  const soll = mindestFuer(m, da, datum);
+  const soll = sollTag(m, da, datum);
   if (runde.deckelung !== false && soll > 0 && drin >= soll)
     hinweise.push("dieser Dienst ist bereits gedeckt");
 
@@ -194,9 +203,11 @@ export function selbstplanLage(m, runde) {
     const dienste = m.dienstarten.filter((da) => !da.posten && !istArchiviert(da)).map((da) => {
       const drin = (runde.eintraege || []).filter((e) =>
         e.datum === d && e.dienstId === da.id).length;
-      const soll = mindestFuer(m, da, d);
+      const soll = sollTag(m, da, d);
       return { dienst: da, drin, soll, fehlt: Math.max(0, soll - drin),
-        gedeckt: soll > 0 && drin >= soll };
+        gedeckt: soll > 0 && drin >= soll,
+        /* RB-P217: Bedarf an diesem Tag nicht festgelegt — rein zur Kennzeichnung, ändert keine Zahl. */
+        bedarfOffen: mindestTagOffen(m, da, d) };
     });
     out.push({ datum: d, dienste,
       offen: dienste.reduce((s, x) => s + x.fehlt, 0) });

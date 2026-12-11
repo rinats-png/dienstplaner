@@ -125,7 +125,7 @@ export const HANDBUCH = [
       },
       {
         titel: "Zugangsarten vergeben",
-        text: "Wer darf was sehen und ändern. Anders als bei vielen Anbietern kostet das nichts extra — gerechnet wird je Standort, nicht je Kopf.",
+        text: "Wer darf was sehen und ändern. Anders als bei vielen Anbietern zählt die Zahl der Beschäftigten nicht für den Preis: Bezahlt wird, wer plant.",
         schritte: [
           "In der Personalliste steht je Zeile ein Auswahlfeld für die Zugangsart.",
           "Organisationsleitung: alles. Genau eine je Betrieb, kostenfrei.",
@@ -135,7 +135,7 @@ export const HANDBUCH = [
           "Betriebsrat: rein lesend, kostenfrei.",
         ],
         pruefen: "Die geänderte Zugangsart erscheint sofort in der Liste, und die betroffene Person sieht beim nächsten Anmelden die neuen Ansichten.",
-        merke: "Im Zweifel weniger Rechte vergeben. Nachträglich erweitern ist leicht, entziehen ist unangenehm. Kosten spielen dabei keine Rolle — wer jemanden zur Planung befördert, zahlt keinen Aufpreis.",
+        merke: "Im Zweifel weniger Rechte vergeben. Nachträglich erweitern ist leicht, entziehen ist unangenehm. Beschäftigte, Betriebsrat und Leitung kosten nichts extra; Planer-Zugänge über dem Kontingent des Tarifs werden zusätzlich berechnet.",
       },
     ],
   },

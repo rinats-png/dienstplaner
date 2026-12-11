@@ -632,18 +632,18 @@ describe("website-quelle CP-717-C2: keine unbelegten kommerziellen Zusagen", () 
     const faelle = [
       ["Ohne eine solche Vereinbarung wird keine bestimmte Verfügbarkeit geschuldet.", "Wir schulden eine Verfügbarkeit von 99 % im Monatsmittel."],
       ["Supportzeiten und Supportleistungen werden individuell vereinbart.", "Werktags 7 – 18 Uhr. Für Enterprise ein bevorzugter Rückruf."],
-      ["Umfang nach individueller\n        Vereinbarung.", "Ersteinrichtung und eine Planerschulung sind Teil des Einstiegs."],
+      ["Einrichtung und Datenübernahme\n        nach der Konditionentabelle; Umfang der Schulung nach individueller\n        Vereinbarung.", "Ersteinrichtung und eine Planerschulung sind Teil des Einstiegs."],
       ["Die Anwendung exportiert in offenen Formaten.", "Jederzeit, vollständig, in offenen Formaten — in jeder Stufe enthalten. Monatlich kündbar, 30 Tage testen."],
       /* Mutationsstelle nachgezogen (W4, 2026-12-03): „Protokoll“ → „Modulprotokoll“, weil der Server dem Betriebsrat
          nur das Modulprotokoll (Positivkatalog) liefert, kein Betriebsprotokoll (docs/handbuch/betriebsrat.md). */
       ["Rein lesender Prüfzugang auf\n        Pläne und Modulprotokoll.", "Rein lesender Prüfzugang auf Pläne und Modulprotokoll. Kostenfrei, in jedem Tarif."],
       ["Exportierte Pläne liegen als Datei vor und bleiben ohne Verbindung lesbar.", "Der Kalender-Feed und exportierte Pläne funktionieren unabhängig von der Anwendung."],
-      ["Im vorläufigen Preismodell bestimmen zwei Entscheidungen den Preis:", "Beschäftigte, Sub-Planer und Betriebsrat sind unbegrenzt und kostenfrei. Den Preis bestimmen:"],
-      ["Bezahlt wird, wer plant — im vorläufigen Preismodell zählen Planer-Zugänge und Standorte. ", "Der vollständige Export ist Teil jedes Tarifs. "],
+      ["Zwei Entscheidungen bestimmen den Preis:", "Beschäftigte, Sub-Planer und Betriebsrat sind unbegrenzt und kostenfrei. Den Preis bestimmen:"],
+      ["Bezahlt wird, wer plant — es zählen Planer-Zugänge und Standorte. ", "Der vollständige Export ist Teil jedes Tarifs. "],
       /* Ohne Entwurfshinweis fallen die unveränderten AGB-Klauseln (§ 3, § 4, § 9) wieder auf. */
       ['<p class="muster" id="entwurf"><strong>Vertragsentwurf.</strong>', '<p class="muster" id="entwurf"><strong>Fassung.</strong>'],
       /* Review #729 B-1: der Satz im Preisrechner (assets/site.js) wird ebenso geprüft. */
-      ['"zehn weitere einstellen. Im vorl', '"zehn weitere einstellen. Wer geplant wird, kostet nichts. Im vorl'],
+      ['"zehn weitere einstellen. Die Zahl der ', '"zehn weitere einstellen. Wer geplant wird, kostet nichts. Die Zahl der '],
     ];
     for (const [alt, neu] of faelle) {
       const r = bauenMitQuelle((roh) => {
@@ -729,6 +729,26 @@ describe("website-quelle W14: fail-closed, Kennzeichnung am Betrag, FAQ Testbetr
         expect(t, f).toMatch(/Der Testbetrieb: 30 Tage, 0 €, ohne Zahlungsdaten, endet ohne automatische Verlängerung \((Geplant|Technisch verfügbar|Freigegeben) – noch nicht buchbar\)\./);
       }
       expect(klartext(readFileSync(join(a, "preise.html"), "utf8"))).toMatch(/Testbetrieb 30 Tage, 0 €, ohne Zahlungsdaten/);
+    } finally {
+      rmSync(a, { recursive: true, force: true });
+    }
+  });
+
+  /* Textabgleich 11.12.2026 (Beschluss 03.12. P-6): Einrichtung wie in der Konditionentabelle, kein „vorläufiges Preismodell“. */
+  bauprobe("Einrichtung (FAQ, Leistungsumfang) wie die Konditionentabelle; kein „vorläufiges Preismodell“, Einrichtung nicht „individuell vereinbart“", () => {
+    const a = tmp("web-einr-");
+    try {
+      bauen(WEB, a);
+      const seiten = htmlSeiten(a);
+      const pr = klartext(seiten["preise.html"]);
+      expect(pr).toMatch(/Einrichtung durch den Betrieb selbst: 0 €\. Persönliche Einrichtung: ab 199 €; Datenübernahme nach Angebot \((Geplant|Technisch verfügbar|Freigegeben) – noch nicht buchbar\)\./);
+      expect(pr).toMatch(/Persönliche Einrichtung\s+ab 199 €/);
+      expect(pr).not.toMatch(/Konditionen von Einrichtung, Datenübernahme und Schulung werden individuell vereinbart/);
+      for (const [f, html] of Object.entries(seiten)) {
+        const t = klartext(html);
+        expect(t, f).not.toMatch(/vorläufigen?\s+Preismodell/);
+      }
+      expect(readFileSync(join(a, "assets", "site.js"), "utf8")).not.toMatch(/vorl\\u00e4ufigen Preismodell/);
     } finally {
       rmSync(a, { recursive: true, force: true });
     }
