@@ -286,7 +286,7 @@ auch ohne Sitzung mit **404** und `{ "fehler": "Gibt es nicht." }` (ohne `code`)
 | 401 | `NICHT_ANGEMELDET` | alle | keine Sitzung |
 | 403 | `KEINE_BERECHTIGUNG` | alle | nur Leitung und Planung mit vollem Schreibumfang; Betreiber, Rückfallrolle „kunde", Schichtverantwortung, Beschäftigte, Betriebsrat abgewiesen; auch bei der Übernahme, falls die Rolle dort nicht zulässig ist |
 | 404 | `NICHT_GEFUNDEN` | alle | kein eigener Betrieb in der Sitzung; Vorgang unbekannt oder gehört einem anderen Betrieb, Raum oder einer anderen Person |
-| 400 | `ART_UNBEKANNT` | upload | `art` weder `personal` noch `schichtzyklus` || 415 | `FORMAT_DER_ANFRAGE` | upload | Inhaltstyp nicht `application/octet-stream` |
+| 400 | `ART_UNBEKANNT` | upload | `art` weder `personal` noch `schichtzyklus` (noch `planhistorie`, solange `CENTRIC_IMPORT_PLANMUSTER` nicht `true` ist, §14) || 415 | `FORMAT_DER_ANFRAGE` | upload | Inhaltstyp nicht `application/octet-stream` |
 | 413 | `DATEI_ZU_GROSS` | upload | größer als 10 MB (Kopf `Content-Length` oder Parser) |
 | 429 | (ohne code; `fehler: "zu viele Anfragen"`, `wartet`, Kopf `Retry-After`) | upload, uebernahme; bei Art `schichtzyklus` auch analyse, vorschau | allgemeine Bremse „schreiben" |
 | 429 | `ZU_VIELE_VORGAENGE` | upload | Vorgangsgrenze (je Raum und gesamt) erreicht |
@@ -306,7 +306,8 @@ auch ohne Sitzung mit **404** und `{ "fehler": "Gibt es nicht." }` (ohne `code`)
 | 403 | `ORG_EDIT_FEHLT` | vorschau | Einheiten, Standorte oder Qualifikationen anlegen ohne Recht `org.edit` (Leitung) |
 | 422 | `PRUEFUMFANG_ZU_GROSS` | analyse, vorschau | Art `schichtzyklus`: mehr als 10.000 Datenzeilen je Blatt oder Summe der Zykluslängen über 10.000 Tage; mit Prüfzeitraum zusätzlich mehr als 20.000 geprüfte Personentage (`grenze: "pruefTage"`, `wert`, `hoechstens`; `schichtpruefung.mjs` `SCHICHT_GRENZEN`); keine Teilausgabe |
 | 403 | `KEINE_BERECHTIGUNG` | vorschau (mit Zeitraum), uebernahme | Art `schichtzyklus`: Rolle ohne `org.edit` und ohne `pattern.edit` (Schichtmodelle pflegen wie über `PUT /api/bestand`) |
-| 422 | `ZEITRAUM_UNGUELTIG` | vorschau | Art `schichtzyklus`: `von`/`bis` keine Kalenderdaten `JJJJ-MM-TT` oder `von` nach `bis` (nur eines von beiden angegeben zählt ebenfalls) |
+| 422 | `ZEITRAUM_UNGUELTIG` | vorschau | Art `schichtzyklus` und `planhistorie`: `von`/`bis` keine Kalenderdaten `JJJJ-MM-TT` oder `von` nach `bis` (nur eines von beiden angegeben zählt ebenfalls) |
+| 422 | `NUR_ANALYSE` | uebernahme | Art `planhistorie` (§14, IMP-7): historische Dienstpläne werden nur analysiert, nie übernommen; nichts geschrieben |
 | 422 | `PRUEFUNG_ZEITLIMIT`, `PRUEFUNG_SPEICHERLIMIT` | vorschau | Art `schichtzyklus`: die arbeitszeitrechtliche Prüfung im Faden überschritt Laufzeit (15 s) bzw. Speicher (128 MB); kein Teilergebnis |
 | 503 | `PRUEFUNG_SPEICHER_UNWIRKSAM` | vorschau | Speichergrenze des Fadens nicht wirksam (prozessweites `--max-old-space-size`), die Prüfung rechnet nicht (fail closed) |
 | 500 | `PRUEFUNG_FEHLGESCHLAGEN`, `PRUEFUNG_FEHLT` | vorschau | Faden abgestürzt oder Antwort außerhalb des Protokolls; `PRUEFUNG_FEHLT` nur intern (Plan ohne Prüfergebnis) |
