@@ -352,6 +352,13 @@ Ergebnisse dort gehen verloren; Arbeitsverzeichnis daher im Repository.
   gegen `deploy/haertung-soll.json`; `deploy.sh` und `ruecksprung.sh` rufen beides selbst auf (W96: auch im Trockenlauf `config`, nur lesend; weicht der gestartete Container ab, lösen beide selbst R0 aus; `security_opt` exakt, Namensräume nicht `host` oder fremd, keine Geräte). Bei Abweichung keine
   Umschaltung. Alle Skripte laden `compose.yml` und, falls vorhanden, `compose.override.yml` (`compose()` in
   `deploy/freigabe-lib.sh`).
+  **Keine Test- oder Debug-Haken im Betrieb (Produktionshärtung):** `haertung-soll.json` führt zusätzlich `umgebung_verboten`
+  (u. a. `NODE_OPTIONS`, `VITEST`, `VITEST_*`, `NODE_V8_COVERAGE`, `NODE_TLS_REJECT_UNAUTHORIZED`) und `umgebung_werte`
+  (`NODE_ENV` muss `production` sein; im laufenden Container muss die Variable vom Bild gesetzt sein). Die Prüfung gilt vor der
+  Umschaltung (aufgelöste Compose-Konfiguration) wie nach dem Start (Container) und meldet nur Namen, nie Werte. Das Bild und
+  `compose.yml` setzen diese Variablen nicht (Test `pruefungen/haertung-produktion-1112.test.js`); wer sie lokal zum Testen braucht,
+  setzt sie nur im Prüfprozess, nie in `.env` oder `compose.override.yml`. Fehlen die neuen Felder in einer älteren Sollliste, gilt
+  weiter die Namensliste.
 - **Vor Deploy prüfen: Offline-Warteschlangen (Stand 181b4fe/ba5f7c5, [WP-18-NACHWEIS.md](acc45/WP-18-NACHWEIS.md) 9.3).**
   Der Inhaber der Offline-Stempel-Warteschlange ändert sich für Konto-Sitzungen mit Funktionsrolle, für alle Sitzungen in
   Betrieben mit rein numerischer Raum-ID und für alte Code-Sitzungen ohne Betriebsnummer. Offline erfasste Stempel mit
