@@ -23,6 +23,7 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from "vites
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { mitEinw } from "./hilfen/einwilligung.mjs";
 
 vi.mock("../server/lib/post.mjs", async (original) => {
   const m = await original();
@@ -75,7 +76,7 @@ async function registrieren(email) {
   nr += 1;
   const req = new Request("http://127.0.0.1:3000/api/registrierung", { method: "POST",
     headers: { "content-type": "application/json", "x-forwarded-for": `10.77.${Math.floor(nr / 250)}.${nr % 250}` },
-    body: JSON.stringify({ ...PROFIL, email }) });
+    body: JSON.stringify(mitEinw({ ...PROFIL, email })) });
   const t0 = performance.now();
   const a = await handler(req);
   const ms = performance.now() - t0;

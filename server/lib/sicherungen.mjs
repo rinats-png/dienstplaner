@@ -24,7 +24,7 @@ import { LOESCHREGELN, gesperrteArten } from "./loeschregeln.mjs";
 import { heuteBerlin } from "./zeiterfassung.mjs";
 import { planFreigabeAktiv } from "./planfreigabe.mjs";
 import { MODULEINSTELLUNGEN_FELDER } from "./branchenmodule.mjs";
-import { KI_FELD } from "./ki-steuerung.mjs";
+import { KI_FELD, kiSteuerungSystemSperreStand } from "./ki-steuerung.mjs";
 import { versionNachWiederherstellung, PRUEFUNG, NACHARBEIT_HINWEIS, ENTWURFSMODELL_AN, betriebMarkiert } from "./entwurfsmodell.mjs";
 export { NACHARBEIT_HINWEIS };
 import { moduldatenBeiWiederherstellung } from "./modulschreibwege.mjs";
@@ -418,6 +418,12 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
     for (const f of [...MODULEINSTELLUNGEN_FELDER, KI_FELD, "entwurfsmodell", "mitbestimmungsnachweis"]) {
       if (f in altE) z[f] = altE[f]; else delete z[f];
     }
+    /* Review #716 C-2: Sind die heutigen Einstellungen selbst unlesbar (kein Objekt; vorhanden, aber Text, Liste, Zahl, Wahrheitswert), ist der
+       frühere Zustand der Steuerung — auch eine Pause des Betriebsrats — nicht bekannt. Dann wird die Steuerung nicht still gelöscht, sondern
+       die Sperre durch das System gesetzt (fail closed, mit Vermerk, keine Pause vorgetäuscht, nichts aus der Sicherung eingeschaltet).
+       Ein fehlendes Feld `einstellungen` ist „nicht vorhanden“, nicht unlesbar. */
+    if (alt.einstellungen !== undefined && alt.einstellungen !== null && (typeof alt.einstellungen !== "object" || Array.isArray(alt.einstellungen)))
+      z[KI_FELD] = kiSteuerungSystemSperreStand(alt.einstellungen, heute.toISOString());
     if ((zurueck.einstellungen && typeof zurueck.einstellungen === "object") || Object.keys(z).length) zurueck.einstellungen = z;
   }
   /* Interne Vorgaben (WP-I4): wie die Branchenmodule — sie gelten weiter, wie sie heute sind, samt Modulprotokoll (oben). Aus der Sicherung

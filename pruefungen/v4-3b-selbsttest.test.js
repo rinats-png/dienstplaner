@@ -87,9 +87,13 @@ const ABLAUF = "src/ansichten/testablauf.jsx";
  *  und urteilt über besetzungUrteil (server/lib/engine/plan.mjs): Status „offen“, nie „ok“; zwei Imports, Export
  *  besetzungSelbsttest für pruefungen/w80-f7-rest.test.js. +9 Zeilen (7760 → 7769), zeilenMehr -13 → -4;
  *  Prüfsumme 865776f1… → f746605a….
+ *  Neunte bewusste Abweichung (Textabgleich Preisarchitektur, 11.12.2026, Beschluss 03.12. P-1/P-5): die Tour- und Handbuch-Kopien
+ *  und die Kennzeichnung des Preismodells der Testkopie nennen nicht mehr „gerechnet wird je Standort“, Hochstufung und Mengenstaffel,
+ *  sondern Grundpreis je Betrieb, Zusatzplaner und Zusatzstandorte (nur Zeichenketten und ein Kommentar; Zeilenzahl unverändert,
+ *  zeilenMehr -4 bleibt); Prüfsumme f746605a… → 7b94ab96….
  *  Die Datei bleibt byte-genau festgelegt: Prüfsumme der Datei mit diesen Änderungen. Jede weitere
  *  Änderung an der Datei macht die Prüfung rot, wie zuvor gegen die Basis. */
-const NACHTRAG_QS2 = { [PRUEF]: { sha256: "f746605a7e66789789f2b4d3bf049298c4ffa2b16e39d41d987dfb5e4b1246ce", zeilenMehr: -4 } };
+const NACHTRAG_QS2 = { [PRUEF]: { sha256: "7b94ab964eb9c860c434197db1090b5ab77ab296d9fc4be0f49369e441d00866", zeilenMehr: -4 } };
 const erwartetSha = (fx, d) => (NACHTRAG_QS2[d] ? NACHTRAG_QS2[d].sha256 : fx.dateien[d].sha256);
 
 /** Feste Zuordnung je Stelle (Quelltextreihenfolge). alt = Radius vorher (px); keine feste Kante (Höhe aus Inhalt). */

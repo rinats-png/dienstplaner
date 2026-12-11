@@ -288,3 +288,67 @@ describe("eine Ruhezeit-Rechnung: ruhezeit.ist", () => {
     });
   }
 });
+
+/* Golden: die Grenzen von Ruhezeit und Dienste in Folge (Review-Hinweis #174, offen nach WP-I20 Teil 1). Festgehalten wird, was der Rechenkern an
+   den Rändern liefert, damit sich keine Grenze unbemerkt verschiebt: Eine Ruhezeit GENAU auf der Grenze ist zulässig, eine Minute darunter ist
+   ein Near-Miss mit Spielraum 1; der strengere Betriebswert heißt ruhezeitBetrieb, eine Unterschreitung des Gesetzes ruhezeitGesetz; wer schon
+   `maxFolge` Dienste in Folge hat, ist weder Kandidat noch Near-Miss (auch nicht bei zusätzlich kurzer Ruhezeit), wer eine Lücke im Lauf hat, schon. */
+describe("Golden: Ruhegrenze und Dienste in Folge", () => {
+  const T = (n) => { const d = new Date(`${TAG}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+  /* Zieldienst F beginnt 06:00. Vortagsdienste enden 18:59 / 19:00 / 19:01: Ruhe 661 / 660 / 659 Minuten. */
+  const DIENSTE = [["A", "18:59"], ["B", "19:00"], ["C", "19:01"]].map(([id, ende]) => ({ id, kurz: id, name: id, start: "11:00", ende, mindest: { mo_do: 1, fr: 1, sa: 1, so: 1 } }));
+  const PERSONEN = ["a", "b", "c", "f5", "f6", "f6c", "f2"];
+  function grenzBetrieb(ruhezeit, maxFolge = 6) {
+    const b = betrieb();
+    b.einstellungen = { ruhezeit, maxFolge };
+    b.dienstarten = [...b.dienstarten, ...DIENSTE];
+    b.personen = [P("l1", "Lena", "Brandt", { rolle: "leitung", imSchichtdienst: false }), P("x1", "Xaver", "Ausfall"), ...PERSONEN.map((id) => P(id, id.toUpperCase(), "Test"))];
+    const ab = { [`x1|${TAG}`]: "F", [`a|${T(-1)}`]: "A", [`b|${T(-1)}`]: "B", [`c|${T(-1)}`]: "C" };
+    for (let i = 1; i <= 5; i++) ab[`f5|${T(-i)}`] = "F";                         // fünf in Folge: noch zulässig (maxFolge 6)
+    for (let i = 1; i <= 6; i++) ab[`f6|${T(-i)}`] = "F";                         // sechs in Folge: gesperrt
+    for (let i = 2; i <= 6; i++) ab[`f6c|${T(-i)}`] = "F";                        // sechs in Folge UND kurze Ruhe (Spät bis 19:01 am Vortag)
+    ab[`f6c|${T(-1)}`] = "C";
+    for (const i of [1, 2, 4, 5, 6]) ab[`f2|${T(-i)}`] = "F";                     // Lücke am dritten Tag davor: Lauf von zwei
+    b.abweichungen = ab; b.abwesenheiten = []; b.krankmeldungen = []; b.klaerung = []; b.notizen = {};
+    return b;
+  }
+  const kern = (ruhezeit, maxFolge) => mitTagesdatum(HEUTE, () => ersatzKandidaten(grenzBetrieb(ruhezeit, maxFolge), TAG, "F"));
+  const kurz = (l) => l.map((k) => [k.personId, k.hinderung, k.spielraumMin, k.ruheVorMin]);
+
+  it("Gesetzesgrenze 11 h: 661 und 660 Minuten zulässig, 659 ist ein Near-Miss mit Spielraum 1 (ruhezeitGesetz)", () => {
+    const r = kern(11);
+    expect(r.direkt.map((k) => k.personId).sort()).toEqual(["a", "b", "f2", "f5"]);
+    expect(kurz(r.nahe)).toEqual([["c", "ruhezeitGesetz", 1, 659]]);
+  });
+  it("strengerer Betriebswert 12 h: dieselben Dienste werden Near-Miss (ruhezeitBetrieb), nur 659 liegt unter dem Gesetz (ruhezeitGesetz); ist + Spielraum = Grenze", () => {
+    const r = kern(12);
+    expect(r.direkt.map((k) => k.personId).sort()).toEqual(["f2", "f5"]);
+    expect(kurz(r.nahe)).toEqual([["a", "ruhezeitBetrieb", 59, 661], ["b", "ruhezeitBetrieb", 60, 660], ["c", "ruhezeitGesetz", 61, 659]]);
+    for (const k of r.nahe) expect(k.ruheVorMin + k.spielraumMin).toBe(720);
+  });
+  it("Folgegrenze 6: fünf Dienste in Folge zulässig, sechs weder Kandidat noch Near-Miss (auch nicht mit kurzer Ruhe), eine Lücke im Lauf zählt neu", () => {
+    for (const ruhe of [11, 12]) {
+      const r = kern(ruhe);
+      const ids = [...r.direkt, ...r.nahe].map((k) => k.personId);
+      expect(ids, `Ruhegrenze ${ruhe}`).toEqual(expect.arrayContaining(["f5", "f2"]));
+      expect(ids, `Ruhegrenze ${ruhe}`).not.toContain("f6"); // kollision-ok: feste Personenkennung im Testdatensatz
+      expect(ids, `Ruhegrenze ${ruhe}`).not.toContain("f6c"); // kollision-ok: feste Personenkennung im Testdatensatz
+      expect(r.andere, `Ruhegrenze ${ruhe}: f6, f6c und die ausgefallene Person selbst`).toBe(3);
+    }
+    /* Die Grenze ist die Einstellung des Betriebs: mit 5 ist der Lauf von fünf schon gesperrt, mit 7 der von sechs zulässig. */
+    const fuenf = kern(11, 5), sieben = kern(11, 7);
+    expect([...fuenf.direkt, ...fuenf.nahe].map((k) => k.personId)).not.toContain("f5"); // kollision-ok: feste Personenkennung im Testdatensatz
+    expect(sieben.direkt.map((k) => k.personId)).toContain("f6");
+    expect(sieben.nahe.map((k) => k.personId)).toContain("f6c");
+  });
+  it("durch den Kern des Ausfall-Vorschlags: dieselben Grenzen in der Ausgabe (Minuten, Hinderung), ohne Folgegrund und ohne die Gesperrten", async () => {
+    const r = await lauf({ ladeBestand: async () => bestand(grenzBetrieb(12)), anfrage: { ausfaelle: [ZIEL] } }).ruf();
+    const e = r.ergebnisse[0];
+    expect(e.status).toBe("ok");
+    expect(e.nahe.map((k) => [k.personId, k.hinderung, k.spielraumMin, k.ruheIstMin])).toEqual([["a", "ruhezeitBetrieb", 59, 661], ["b", "ruhezeitBetrieb", 60, 660], ["c", "ruhezeitGesetz", 61, 659]]);
+    expect(e.direkt.map((k) => k.personId).sort()).toEqual(["f2", "f5"]);
+    const text = JSON.stringify(r);
+    expect(text).not.toMatch(/f6|F6/);
+    expect(text).not.toMatch(/folge/i);
+  });
+});

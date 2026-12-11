@@ -348,6 +348,17 @@ def testbetrieb_satz():
             + " Bitte nur mit erfundenen Daten nutzen.")
 
 
+def einrichtung_satz():
+    """Die Einrichtung wie in der Konditionen-Tabelle (P-6) — aus der Quelle, gekennzeichnet."""
+    e = block("einrichtung")
+    es, ep = zahl(e.get("selbst")), zahl(e.get("persoenlichAb"))
+    if es is None or ep is None:
+        return "Die Konditionen der Einrichtung stehen in der Konditionentabelle."
+    return (f"Einrichtung durch den Betrieb selbst: {euro(es)}. Persönliche Einrichtung: ab {euro(ep)}"
+            + (f"; Datenübernahme {e['migration']}" if isinstance(e.get("migration"), str) and e.get("migration") else "")
+            + (f" ({kennzeichnung(e)})." if kennzeichnung(e) else "."))
+
+
 def mehrzahl(n, eins, viele):
     """„1 Standort", aber „2 Standorte" — Kontingente stehen oft bei eins."""
     return f"{n} {eins if n == 1 else viele}"
@@ -1005,10 +1016,10 @@ seiten["index.html"] = dict(
 {sect(f'''<div class="split split-preis">
   <div>
     <h2>Bezahlt wird, wer plant.</h2>
-    <p class="lead">Im vorläufigen Preismodell bestimmen zwei Entscheidungen den Preis:
+    <p class="lead">Zwei Entscheidungen bestimmen den Preis:
       wie viele Personen zentral mitplanen, und wie viele eigenständige Standorte Sie
-      führen, nicht die Zahl der Beschäftigten. Die Konditionen werden individuell
-      vereinbart.</p>
+      führen, nicht die Zahl der Beschäftigten. Nachlässe, Einrichtung und Testbetrieb
+      stehen auf der Preisseite.</p>
     <ul class="tick">
       <li>Standorte im Kontingent sind im Grundpreis der Stufe enthalten, unabhängig von ihrer Größe</li>
       <li>Vorläufige Preise: CENTRIC ist noch nicht allgemein buchbar</li>
@@ -1157,8 +1168,9 @@ Aktivierungsstand, Mitbestimmungsbestätigung und Modulprotokoll, keine Bearbeit
         <li>Ihre Dienstarten mit Start, Ende und Pause</li>
         <li>Das Rotationsmodell, das Sie heute fahren</li></ul></div>
       <div class="karte"><h3>Einrichtung und Schulung</h3>
-        <p>Ob und in welchem Umfang wir bei Einrichtung, Datenübernahme und Schulung
-           unterstützen, wird individuell vereinbart. Für die Vorveröffentlichung gelten
+        <p>Die Einrichtung durch den Betrieb selbst kostet nichts; persönliche Einrichtung
+           und Datenübernahme stehen mit ihren Konditionen auf der Preisseite, der Umfang
+           der Schulung wird individuell vereinbart. Für die Vorveröffentlichung gelten
            keine Zusagen.</p></div>
       </div>''', "sect-hell", "einrichtung")}
 
@@ -1297,12 +1309,12 @@ das — auch wenn es die kleinere ist.</p>''', "sect-hell", "rechner")
 seiten["preise.html"] = dict(
     title="Preise — CENTRIC",
     desc=f"Bezahlt wird, wer plant: {TEASER_STUFEN}. "
-         + "Konditionen werden individuell vereinbart. "
+         + "Nachlässe, Einrichtung und Testbetrieb nach der Konditionentabelle. "
          "Branchenpakete sind noch nicht buchbar.",
     body=f"""
 {sect(kopfzeile("Preise", "Bezahlt wird, wer plant.",
-                "Im vorläufigen Preismodell geht die Zahl der Beschäftigten nicht in den Preis "
-                "ein; die Konditionen werden individuell vereinbart. Den Preis bestimmen zwei "
+                "Die Zahl der Beschäftigten geht nicht in den Preis ein; Nachlässe, "
+                "Einrichtung und Testbetrieb stehen in der Konditionentabelle. Den Preis bestimmen zwei "
                 "Organisationsentscheidungen: wie viele Personen zentral mitplanen, und wie "
                 "viele eigenständige Standorte der Betrieb führt. Alle Preise zuzüglich "
                 "Umsatzsteuer.", tag="h1")
@@ -1366,7 +1378,8 @@ Einrichtung — eine Patientenadresse, eine kleine Außenstelle, ein Notfallquar
         Pläne und Modulprotokoll.</p></div>
       <div class="karte"><h3>Datenmitnahme</h3><p>Export in offenen Formaten aus der
         Anwendung.</p></div>
-      <div class="karte"><h3>Einrichtung und Schulung</h3><p>Umfang nach individueller
+      <div class="karte"><h3>Einrichtung und Schulung</h3><p>Einrichtung und Datenübernahme
+        nach der Konditionentabelle; Umfang der Schulung nach individueller
         Vereinbarung.</p></div>
       </div>
       <p class="klein">Konditionen, Supportzeiten und Leistungsumfang werden individuell vereinbart; für die Vorveröffentlichung gelten keine Zusagen.</p>''')}
@@ -1375,10 +1388,9 @@ Einrichtung — eine Patientenadresse, eine kleine Außenstelle, ein Notfallquar
       faq_liste([
           ("Warum zahlt nur, wer plant?",
            "Weil Kopfpauschalen genau die Betriebe bestrafen, die viele Menschen "
-           "beschäftigen — und das sind in der Schichtarbeit alle. Im vorläufigen "
-           "Preismodell richtet sich der "
-           "Preis deshalb nach Planer-Zugängen und Standorten. Die Konditionen werden "
-           "individuell vereinbart."),
+           "beschäftigen — und das sind in der Schichtarbeit alle. Der "
+           "Preis richtet sich deshalb nach Planer-Zugängen und Standorten; Nachlässe, "
+           "Einrichtung und Testbetrieb stehen in der Konditionentabelle."),
           ("Was passiert, wenn ein Standort wächst?",
            "Ein Standort im Kontingent ist im Grundpreis der Stufe enthalten, unabhängig "
            "von seiner Größe — vier Personen wie vierhundert. Der Preis ändert sich erst, wenn ein "
@@ -1405,8 +1417,8 @@ Einrichtung — eine Patientenadresse, eine kleine Außenstelle, ein Notfallquar
            "Ja, einen rein lesenden Prüfzugang auf Pläne und Modulprotokoll. Die Konditionen "
            "werden individuell vereinbart."),
           ("Was kostet die Einrichtung?",
-           "Umfang und Konditionen von Einrichtung, Datenübernahme und Schulung werden "
-           "individuell vereinbart. Für die Vorveröffentlichung gelten keine Zusagen."),
+           einrichtung_satz() + " Der Umfang der Schulung wird individuell vereinbart. "
+           "Für die Vorveröffentlichung gelten keine Zusagen."),
       ]), "sect-hell")}
 
 {cta("Rechnen Sie mit Ihren eigenen Zahlen",
@@ -1564,7 +1576,7 @@ seiten["ueber-uns.html"] = dict(
           dict(h="Ihre Daten gehören Ihnen",
                t="Die Anwendung exportiert in offenen Formaten; Umfang und Bedingungen werden individuell vereinbart."),
           dict(h="Preis ohne Strafe fürs Wachsen",
-               t="Bezahlt wird, wer plant — im vorläufigen Preismodell zählen Planer-Zugänge und Standorte. "
+               t="Bezahlt wird, wer plant — es zählen Planer-Zugänge und Standorte. "
                  "Kopfpauschalen bestrafen genau die Betriebe, die viele Menschen "
                  "beschäftigen."),
           dict(h="Wir führen Ihren Betrieb nicht",
@@ -1757,9 +1769,9 @@ seiten["faq.html"] = dict(
      "Planung."),
 ]) + '<h2>Preise und Vertrag</h2>' + faq_liste([
     ("Warum zahlt nur, wer plant?",
-     "Weil Kopfpauschalen Betriebe mit vielen Beschäftigten strukturell bestrafen. Im "
-     "vorläufigen Preismodell richtet sich der Preis nach Planer-Zugängen und Standorten; "
-     "die Konditionen werden individuell vereinbart."),
+     "Weil Kopfpauschalen Betriebe mit vielen Beschäftigten strukturell bestrafen. Der "
+     "Preis richtet sich nach Planer-Zugängen und Standorten; Nachlässe, Einrichtung und "
+     "Testbetrieb stehen in der Konditionentabelle auf der Preisseite."),
     ("Was bestimmt dann den Preis?",
      "Zwei Entscheidungen, die der Betrieb selbst trifft: wie viele Personen zentral "
      "mitplanen, und wie viele eigenständige Standorte er führt. Beides ist im "
@@ -3340,7 +3352,7 @@ JS = """/* CENTRIC — Website. Ohne Abhängigkeiten, ohne Tracking. */
       elKopf.textContent = "Das sind " + eur(r.gesamt / koepfe) +
         " \\u20ac je Person und Monat bei " + koepfe.toLocaleString("de-DE") +
         " Personen \\u2014 und diese Zahl f\\u00e4llt weiter, wenn Sie morgen " +
-        "zehn weitere einstellen. Im vorl\\u00e4ufigen Preismodell geht die Zahl der " +
+        "zehn weitere einstellen. Die Zahl der " +
         "Besch\\u00e4ftigten nicht in den Preis ein.";
     };
 

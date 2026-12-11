@@ -130,9 +130,11 @@ Die Anwendung **läuft auch ohne die optionalen Variablen**. Was fehlt:
 | `VAPID_PUBLIC`, `VAPID_PRIVATE` | Keine Push-Mitteilungen. |
 | `VITE_KONTAKT_MAIL` (Bauzeit) | Hilfe und Impressum zeigen `kontakt@example.org` mit sichtbarem Hinweis. |
 
-**Zu `CENTRIC_PFEFFER`:** Ohne ihn liegen die Zugangscodes als ungesalzenes
-SHA-256 im Speicher — bei drei Blöcken aus einem Alphabet von sechsundzwanzig
-Zeichen ist das mit einer Wortliste zurückrechenbar. Einmal setzen und **nie
+**Zu `CENTRIC_PFEFFER`:** In der Auslieferung (`NODE_ENV=production`) startet
+der Server ohne ihn nicht (Exit 1 mit Meldung, ABN-C1; `deploy.sh` bricht schon
+vorher ab). Ungesalzenes SHA-256 der Zugangscodes — bei drei Blöcken aus einem
+Alphabet von sechsundzwanzig Zeichen mit einer Wortliste zurückrechenbar — gibt
+es nur noch in Entwicklung und Test (`NODE_ENV` `development`/`test`). Einmal setzen und **nie
 wieder ändern**: `umschluesseln()` in `server/lib/codes.mjs` schlüsselt jeden
 Code beim nächsten Anmelden auf den neuen Hashwert um, und ohne denselben
 Pfeffer gilt danach keiner mehr.

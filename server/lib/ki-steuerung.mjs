@@ -258,9 +258,10 @@ const wer = (sitzung) => (sitzung && (typeof sitzung.person === "string" || type
  * @param {any} absicht
  * @param {{ rolle: string, person?: any, demo?: boolean }} sitzung
  * @param {string} jetzt ISO-Zeit
+ * @param {{ systemSperreArt?: string }} [o] Art des selbst unlesbaren gespeicherten Werts der Sperre durch das System (für den Vermerk, nie der Inhalt)
  * @returns {{ grund: string } | { stand: any, ereignisse: any[] }}
  */
-export function kiSteuerungAnwenden(alt, absicht, sitzung, jetzt) {
+export function kiSteuerungAnwenden(alt, absicht, sitzung, jetzt, o = {}) {
   const darfRecht = (r) => !!sitzung && sitzung.demo !== true && Object.hasOwn(KI_RECHTE, sitzung.rolle) && KI_RECHTE[sitzung.rolle].includes(r);
   const stand = alt
     ? { betrieb: alt.betrieb, funktionen: { ...alt.funktionen }, betriebsratFrage: alt.betriebsratFrage, pause: alt.pauseUngueltig ? { aktiv: true, nr: 1, am: jetzt, vonRolle: "system", vonPerson: null } : alt.pause,
@@ -417,6 +418,13 @@ export function kiSteuerungAnwenden(alt, absicht, sitzung, jetzt) {
       ereignisse.push({ art: `pause-verlangen-${v.status}`, ziel: "betrieb", wert: v.status, ...stempel });
     }
   }
+  /* Review #716 C-5: Eine selbst unlesbare gespeicherte Sperre durch das System wird bei einem Schreibvorgang, der etwas ablegt, durch eine
+     lesbare aktive ersetzt (fail closed, oben im Stand). Das steht nicht mehr still: derselbe Vermerk wie beim Ersetzen eines unlesbaren
+     Stands (Art des Werts, keine Person, nie der Inhalt), vor den Ereignissen dieser Anfrage. Ohne Ereignis wird nichts abgelegt, der Wert bleibt liegen. */
+  if (alt && alt.systemSperreUngueltig === true && ereignisse.length) {
+    ereignisse.unshift({ art: "system-sperre", ziel: "betrieb", wert: typeof o.systemSperreArt === "string" ? o.systemSperreArt : "sonstiges",
+      hinweis: SYSTEM_SPERRE_HINWEIS, am: jetzt, vonRolle: "system", vonPerson: null });
+  }
   stand.protokoll = [...stand.protokoll, ...ereignisse].slice(-KI_PROTOKOLL_GRENZE);
   return { stand, ereignisse };
 }
@@ -458,7 +466,7 @@ export function kiSteuerungZusammen(altM, neuM, sitzung, o = {}) {
   const neuE = istObjekt(neuM.einstellungen) ? neuM.einstellungen : null;
   const absicht = echoOhne(neuE && hat(neuE, KI_FELD) ? neuE[KI_FELD] : undefined, gespeichert, unlesbar);
   const jetzt = o.jetzt || new Date().toISOString();
-  const aus = kiSteuerungAnwenden(alt, absicht, sitzung, jetzt);
+  const aus = kiSteuerungAnwenden(alt, absicht, sitzung, jetzt, { systemSperreArt: sperreArt(altE) });
   if ("grund" in aus) return { grund: aus.grund };
   const e = { ...(neuE || {}) };
   /* Unlesbar und nichts geändert: der gespeicherte Wert bleibt genau so liegen (Sperre gilt weiter). Ersetzt wird er (mit Vermerk), wenn es
@@ -487,11 +495,30 @@ function unlesbarerStand() {
     systemSperre: null, systemSperreUngueltig: false, systemSperreNeu: true, pauseVerlangen: null, protokoll: [] };
 }
 
-/** Nur die Art des unlesbaren Werts fürs Protokoll, nie sein Inhalt. */
+/** Nur die Art eines unlesbaren Werts fürs Protokoll, nie sein Inhalt. */
+const wertArt = (x) => (x === null ? "null" : Array.isArray(x) ? "liste" : typeof x === "string" ? "text" : typeof x === "number" ? "zahl"
+  : typeof x === "boolean" ? "wahrheitswert" : "sonstiges");
 function unlesbarArt(e) {
-  const art = (x) => (x === null ? "null" : Array.isArray(x) ? "liste" : typeof x === "string" ? "text" : typeof x === "number" ? "zahl"
-    : typeof x === "boolean" ? "wahrheitswert" : "sonstiges");
-  return istObjekt(e) ? art(e[KI_FELD]) : `einstellungen-${art(e)}`;
+  return istObjekt(e) ? wertArt(e[KI_FELD]) : `einstellungen-${wertArt(e)}`;
+}
+/** Art des gespeicherten Werts `systemSperre`, wenn er vorhanden und unlesbar ist (ein Objekt mit ungültiger Form heißt „objekt“); sonst undefined. */
+function sperreArt(einstellungen) {
+  const s = istObjekt(einstellungen) && hat(einstellungen, KI_FELD) && istObjekt(einstellungen[KI_FELD]) ? einstellungen[KI_FELD] : null;
+  if (!s || !hat(s, KI_SYSTEM_SPERRE) || pauseOk(s[KI_SYSTEM_SPERRE])) return undefined;
+  return istObjekt(s[KI_SYSTEM_SPERRE]) ? "objekt" : wertArt(s[KI_SYSTEM_SPERRE]);
+}
+
+/**
+ * Der Stand der Steuerung für einen Betrieb, dessen Einstellungen UNLESBAR sind (kein Objekt), wenn etwas sie ersetzt (Review #716 C-2,
+ * Wiederherstellung): nichts an, keine Pause (weder Betriebsrat noch Leitung vorgetäuscht), aber die Sperre durch das System samt
+ * Vermerk (Art des Werts, kein Inhalt). Rein; im Ablageformat. Die Leitung hebt sie wie jede System-Sperre mit ihrem Stempel auf.
+ * @param {any} einstellungen der unlesbare Wert
+ * @param {string} [jetzt] ISO-Zeit
+ */
+export function kiSteuerungSystemSperreStand(einstellungen, jetzt = new Date().toISOString()) {
+  const r = kiSteuerungAnwenden(unlesbarerStand(), undefined, null, jetzt);
+  if ("grund" in r) throw new Error("Intelligence-Steuerung: Grundstand nicht anwendbar.");   // nie: ohne Absicht gibt es keinen Grund
+  return standFuerAblage(mitSystemSperreVermerk(r.stand, einstellungen, jetzt));
 }
 
 /**
@@ -540,7 +567,7 @@ export function kiPauseDurchBetriebsrat(gespeicherterBetrieb, geschickterBetrieb
   const unlesbar = hat(gespeicherterBetrieb, "einstellungen") && kiSteuerungUnlesbar(gespeicherterBetrieb.einstellungen);
   const alt = unlesbar ? unlesbarerStand() : kiSteuerungLesen(altE);
   const jetzt = o.jetzt || new Date().toISOString();
-  const r = kiSteuerungAnwenden(alt, absicht, sitzung, jetzt);
+  const r = kiSteuerungAnwenden(alt, absicht, sitzung, jetzt, { systemSperreArt: sperreArt(altE) });
   if ("grund" in r) return { verweigert: r.grund };
   if (!r.ereignisse.length) return null;
   const stand = unlesbar ? mitSystemSperreVermerk(r.stand, gespeicherterBetrieb.einstellungen, jetzt) : r.stand;

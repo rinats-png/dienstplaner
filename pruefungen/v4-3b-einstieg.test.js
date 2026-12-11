@@ -130,7 +130,7 @@ const RE_ATTRIBUT = /\b(id|htmlFor|type|name|autoComplete|autoFocus|autoCapitali
 const attributeIn = (text) => [...text.matchAll(RE_ATTRIBUT)].map((m) => `${m[1]}=${m[2]}`);
 /** Basis b9ab081a (git show, LF): Anzahl und SHA-256 der Attributliste je sicherheitsrelevanter Datei. */
 const ATTRIBUTE_BASIS = {
-  [MAIN]: [39, "35dafb58599dca7109602bc23e780c0f3c7b0bde5fb2f5443fbda1117fb9c24e"],
+  [MAIN]: [40, "73807bc50a0a65ffb80b976a698c12af079713edd8fc6d8a783a1b627f004604"],
   /* Pin-Neubasierung 2026-12-02: Betreiber-Ersteinrichtung des zweiten Faktors in der Anmeldemaske (Betreiberentscheidung),
      nur Logik, keine Form-/Farbwerte. betreiber-2fa.jsx: 9 → 10 Attribute (neues Hinweisfeld, Attributliste neu gemessen). */
   [ZF]: [10, "c13e0662da949ace85c24c639b6c54c0982f97d4a1d53b6561966ca1def2bb9c"],
@@ -204,11 +204,17 @@ const ATTRIBUTE_BASIS = {
    Pin-Neubasierung 2026-12-11 (D-01 Vorschlag A, Zweig rel3/kandidat-1112): rechtstexte.jsx zeigt nur die in
    src/rechtstexte-anzeige.js freigegebenen Texte (ALLE_RECHTSTEXTE gefiltert) und nennt die zurückgehaltenen in einem
    kleinen Hinweis unter der Auswahl (ein neuer Inline-Stil, nur Token-Farbe C.dimmer, keine Form-/Farbliterale).
-   Prüfung: pruefungen/rechtstexte-anzeige.test.js. */
+   Prüfung: pruefungen/rechtstexte-anzeige.test.js.
+   Pin-Neubasierung 2026-12-11 (SELBSTSTART-1, Option B, B1): main.jsx — SelbstStarten und Einstieg fragen GET /starten/modus,
+   zeigen „Selbst starten“ / „Betrieb anlegen und testen“ und das Formular nur bei Angebot, passendem Rechtstextstand und freien
+   Pflichttexten, ergänzen das Zustimmungsfeld (EinwilligungFeld aus konto.jsx, id selbst-einwilligung: Attribute 39 → 40) samt
+   Rechtsfenster und senden die Zustimmung im Rumpf; Absenden ohne Zustimmung zeigt einen Hinweis am Feld (EINWILLIGUNG_FEHLT) statt eines
+   stumm gesperrten Knopfs (disabled ohne !angenommen). Keine Form-/Farbwerte, keine neuen Inline-Stile (die Stile des Felds stehen
+   in konto.jsx). Prüfung: pruefungen/selbststart-oberflaeche.test.js. */
 const NEUBASIS_SHA256 = {
   "src/rechtstexte.jsx": "2505eb8a0e46ceab956fd9bb3bee9d7e26671d03e37018f8bc29d165103688ce",
   "src/verlustweg.jsx": "ecd2a9f16d57deca5e25b86e0106a98b16a20e29dc2677d4a2b4bc4732017998",
-  "src/main.jsx": "d3c9b5feeb6f1cadb6728685c78f0daef120974e56196ecc7ff0f235c013edf5",
+  "src/main.jsx": "d6700db9d60678b9b1cc770cfa4a19768ebada1aa7fdb7f3fed38f38745e4e8f",
   "src/betreiber-2fa.jsx": "63cceaf7965766dc3d13c87c586f0ebc9d9364efddd24e39b8d260b7b023b75c",
 };
 
@@ -284,7 +290,9 @@ describe("V4-3b Einstieg: Messung", () => {
     /* W107: 292 → 349, +57 Inline-Stile aus src/konto.jsx (Datei neu in der Zeile, nicht geändert). */
     /* D-01 Vorschlag A (11.12.2026): 349 → 350, Hinweis auf zurückgehaltene Rechtstexte in rechtstexte.jsx. */
     expect(e.inlineStil).toBe(350);
-    expect(e.dialog).toBe(5);
+    /* SELBSTSTART-1 (Option B): 5 → 7, je ein Rechtsfenster zum Lesen der Pflichttexte im Registrierungsformular (src/konto.jsx) und in der Selbststart-Maske (src/main.jsx);
+       sonst unverändert (die Stile der Zustimmung stehen als Hilfsfunktionen, keine neuen Inline-Stile, keine neue Datei). */
+    expect(e.dialog).toBe(7);
     expect(inv.eintraege.filter((x) => hauptansicht(x) === SCHNITT).map((x) => x.datei).sort())
       .toEqual([...HAUPTANSICHT_DATEIEN.Einstieg].sort());
     /* Je Datei: übrig nur die begründeten Ausnahmen. */

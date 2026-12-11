@@ -4,7 +4,7 @@ Erzeugt von `werkzeug/acc45-backlog.mjs` aus `docs/acc45/work-packages.json` (ni
 
 **Kritischer Pfad gemeinsam** (offener Entwicklungsaufwand, ohne extern): WP-I4 → WP-I7 → WP-I8 → WP-I9 → WP-I34 → WP-I37 = **39–69 PT**
 **Ohne Intelligence:** WP-23 = **21–36 PT**
-**Offener Entwicklungsaufwand:** 372,58–650,95 PT in 164 Paketen (zuzüglich 32 externe Abnahmen/Entscheidungen)
+**Offener Entwicklungsaufwand:** 371,13–647,35 PT in 157 Paketen (zuzüglich 32 externe Abnahmen/Entscheidungen)
 
 WP-09 ist nur Livegang-Reihenfolge und zählt im Pfad nicht als Abhängigkeit. Der Graph zeigt nur offene Pakete.
 
@@ -45,7 +45,6 @@ flowchart LR
     ABN_A2["ABN-A2<br/>BLOCKED"]
     ABN_A3["ABN-A3<br/>BLOCKED"]
     ABN_S2["ABN-S2<br/>BLOCKED"]
-    ABN_C1["ABN-C1<br/>READY"]
     WP_ZEIT["WP-ZEIT<br/>IN_PROGRESS"]
     BE_3["BE-3<br/>BLOCKED"]
     REL_0c["REL-0c<br/>BLOCKED"]
@@ -67,18 +66,14 @@ flowchart LR
     K4_P8["K4-P8<br/>BLOCKED"]
     WEBSITE_W7["WEBSITE-W7<br/>BLOCKED"]
     WEBSITE_W8["WEBSITE-W8<br/>BLOCKED"]
-    WEBSITE_W8_1["WEBSITE-W8-1<br/>BLOCKED"]
     W225_LIEFERUNG["W225-LIEFERUNG<br/>BLOCKED"]
     W227_BETRIEB["W227-BETRIEB<br/>BLOCKED"]
     W226["W226<br/>REVIEW"]
     E_DEPLOY_1["E-DEPLOY-1<br/>IN_PROGRESS"]
     E_DEPLOY_3["E-DEPLOY-3<br/>BLOCKED"]
-    MODULPRUEFUNG_AUTO["MODULPRUEFUNG-AUTO<br/>READY"]
     BETREIBERSITZUNG["BETREIBERSITZUNG<br/>BLOCKED"]
     E8_ABNAHME["E8-ABNAHME<br/>BLOCKED"]
     VARIANTE_C["VARIANTE-C<br/>BLOCKED"]
-    W220["W220<br/>REVIEW"]
-    W221["W221<br/>REVIEW"]
     WP48_9_MATRIX["WP48-9-MATRIX<br/>BLOCKED"]
     N04_UI["N04-UI<br/>READY"]
     E7W_LISTE["E7W-LISTE<br/>READY"]
@@ -93,8 +88,6 @@ flowchart LR
     P2_38["P2-38<br/>BLOCKED"]
     BETREIBER_NACHWEISE["BETREIBER-NACHWEISE<br/>BLOCKED"]
     W234["W234<br/>IN_PROGRESS"]
-    W230["W230<br/>REVIEW"]
-    W232["W232<br/>REVIEW"]
     RECHT_1["RECHT-1<br/>IN_PROGRESS"]
     RECHT_1b["RECHT-1b<br/>BLOCKED"]
   end
@@ -398,7 +391,6 @@ flowchart LR
   V4_4 --> V4_4c
   E_DEPLOY_1 --> E_DEPLOY_3
   E_DEPLOY_1 --> BETREIBERSITZUNG
-  MODULPRUEFUNG_AUTO --> BETREIBERSITZUNG
   WP48_9_MATRIX --> VARIANTE_C
   RECHT_1 --> RECHT_1b
 ```
@@ -618,7 +610,7 @@ flowchart LR
 | ABN-A4 | acc45 | P2 | 1–3 | 0 | – | – | opus | INTEGRATED |
 | RB-P217 | folge | P1 | 1–2 | 1–2 | – | – | sonnet + opus | BLOCKED |
 | ABN-S2 | acc45 | P1 | 1–3 | 1–3 | – | – | opus | BLOCKED |
-| ABN-C1 | acc45 | P3 | 0,5–1 | 0,5–1 | – | – | opus | READY |
+| ABN-C1 | acc45 | P3 | 0,5–1 | 0 | – | – | opus | INTEGRATED |
 | ABN-B3 | acc45 | P3 | 0,25–0,5 | 0 | – | – | opus | INTEGRATED |
 | QS-6 | acc45 | P3 | 0,25–0,5 | 0 | – | – | sonnet | INTEGRATED |
 | QS-ZEIT | acc45 | P3 | 0,25–0,5 | 0 | – | – | sonnet | INTEGRATED |
@@ -699,7 +691,7 @@ flowchart LR
 | V4-4c | folge | P2 | 1–2 | 1–2 | V4-4 | – | sonnet | BLOCKED |
 | V4-4e | folge | P2 | 0,5–1 | 0 | – | – | sonnet | INTEGRATED |
 | V4-4d | folge | P2 | 0,5–1 | 0,5–1 | V4-4b, V4-4e | – | sonnet | READY |
-| WEBSITE-W8-1 | acc45 | P1 | 0,25–0,5 | 0,25–0,5 | – | – | sonnet | BLOCKED |
+| WEBSITE-W8-1 | acc45 | P1 | 0,25–0,5 | 0 | – | – | sonnet | INTEGRATED |
 | W225 | acc45 | P0 | 0,5–1 | 0 | – | daten.mjs, rechte.mjs, package.json | opus | INTEGRATED |
 | W225-LIEFERUNG | acc45 | P0 | 0,25–0,5 | 0,25–0,5 | W225 | – | sonnet | BLOCKED |
 | W227 | acc45 | P1 | 0,5–1 | 0 | W233 | – | sonnet | INTEGRATED |
@@ -707,7 +699,7 @@ flowchart LR
 | W226 | acc45 | P1 | 0,5–1 | 0,1–0,2 | – | – | sonnet | REVIEW |
 | E-DEPLOY-1 | acc45 | P1 | 1–2 | 0,5–1 | – | – | opus | IN_PROGRESS |
 | E-DEPLOY-3 | acc45 | P1 | 1–3 | 1–3 | E-DEPLOY-1 | – | sonnet | BLOCKED |
-| MODULPRUEFUNG-AUTO | acc45 | P1 | 0,5–1,5 | 0,5–1,5 | – | – | sonnet | READY |
+| MODULPRUEFUNG-AUTO | acc45 | P1 | 0,5–1,5 | 0 | – | – | sonnet | INTEGRATED |
 | BETREIBERSITZUNG | acc45 | P1 | 0,25–0,5 | 0,25–0,5 | E-DEPLOY-1, MODULPRUEFUNG-AUTO | – | sonnet | BLOCKED |
 | E8-ABNAHME | acc45 | P1 | 0,25–0,5 | 0,25–0,5 | – | – | sonnet | BLOCKED |
 | W204-LIEFERUNG | acc45 | P1 | 0,25–0,5 | 0 | – | – | sonnet | DONE |
@@ -716,8 +708,8 @@ flowchart LR
 | W219 | acc45 | P2 | 0,5–1 | 0 | – | package.json | sonnet | INTEGRATED |
 | W228 | acc45 | P2 | 0,5–2 | 0 | W218, W219 | – | sonnet | INTEGRATED |
 | W223 | acc45 | P2 | 0,25–1 | 0 | – | – | sonnet | INTEGRATED |
-| W220 | acc45 | P3 | 0,25–0,5 | 0,05–0,1 | – | – | sonnet | REVIEW |
-| W221 | acc45 | P3 | 0,25–0,5 | 0,05–0,1 | – | – | sonnet | REVIEW |
+| W220 | acc45 | P3 | 0,25–0,5 | 0 | – | – | sonnet | INTEGRATED |
+| W221 | acc45 | P3 | 0,25–0,5 | 0 | – | – | sonnet | INTEGRATED |
 | WP48-9-MATRIX | acc45 | P2 | 0,25–0,5 | 0,25–0,5 | W218, W219 | – | sonnet | BLOCKED |
 | N04-UI | acc45 | P2 | 0,5–2 | 0,5–2 | – | – | sonnet | READY |
 | E7W-LISTE | acc45 | P2 | 0,25–1 | 0,25–1 | – | – | sonnet | READY |
@@ -734,9 +726,9 @@ flowchart LR
 | BETREIBER-NACHWEISE | acc45 | P3 | 0,25–1 | 0,25–1 | – | – | sonnet | BLOCKED |
 | W233 | acc45 | P1 | 0,25–1 | 0 | – | – | sonnet | INTEGRATED |
 | W234 | acc45 | P1 | 0,25–1 | 0,13–0,5 | – | – | sonnet | IN_PROGRESS |
-| W230 | acc45 | P3 | 0,25–1 | 0,05–0,2 | – | – | sonnet | REVIEW |
+| W230 | acc45 | P3 | 0,25–1 | 0 | – | – | sonnet | INTEGRATED |
 | W231 | acc45 | P2 | 0,25–1 | 0 | – | – | sonnet | INTEGRATED |
-| W232 | acc45 | P3 | 0,25–1 | 0,05–0,2 | – | – | sonnet | REVIEW |
+| W232 | acc45 | P3 | 0,25–1 | 0 | – | – | sonnet | INTEGRATED |
 | WEB-2 | acc45 | P1 | 0,5–1 | 0 | – | – | sonnet | DONE |
 | RECHT-1 | acc45 | P1 | 1–3 | 0,5–1,5 | – | – | opus | IN_PROGRESS |
 | RECHT-1b | acc45 | P1 | 1–3 | 1–3 | RECHT-1 | – | sonnet | BLOCKED |

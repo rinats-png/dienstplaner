@@ -137,6 +137,7 @@ export const INVENTAR = {
   "/api/registrierung": ["registrierung-http.test.js", "si-p5-sonden.test.js"],
   "/api/registrierung/verifizieren": ["registrierung-http.test.js", "si-p5-sonden.test.js"],
   "/api/registrierung/passwort": ["passwort-http.test.js", "si-p5-sonden.test.js"],
+  "/api/registrierung/angebot": ["selbststart-vollstaendig.test.js", "si-p5-sonden.test.js"],   // SELBSTSTART-1: nur lesend; aus oder ohne freigegebenen Rechtstextstand 404
   /* E-10 Kontaktformular der Website (öffentlich, Schalter CENTRIC_KONTAKTFORMULAR, Vorgabe aus). */
   "/api/kontakt": ["kontakt-formular.test.js"],
   "/api/kontakt/marke": ["kontakt-formular.test.js"],

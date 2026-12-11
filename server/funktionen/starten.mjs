@@ -3,7 +3,8 @@ import { randomBytes } from "node:crypto";
 import { bremse, kennung, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
 import { ablageSchluessel } from "../lib/codes.mjs";
 import { kontoSchreiben } from "../lib/konten.mjs";
-import { testbetriebAnlegen, selbststartVermerken, selbststartPersonen } from "../lib/provisionierung.mjs";
+import { testbetriebAnlegen, selbststartVermerken, selbststartPersonen, selbststartTagReservieren } from "../lib/provisionierung.mjs";
+import { einwilligungPruefen, rechtstextStand, EINWILLIGUNG_HINWEISE } from "../lib/einwilligung.mjs";
 import { AKTUELLE_PREISVERSION, PREISVERSION_CODE } from "../lib/preise.mjs";
 import { TESTTAGE } from "../lib/aufraeumen.mjs";
 import { erstleitungMarkeSchluessel } from "../lib/erstleitung.mjs";
@@ -65,6 +66,11 @@ const antwort = (d, status = 200) => new Response(JSON.stringify(d), {
    -------------------------------------------------------------------------- */
 export const selbststartAn = () => process.env.CENTRIC_SELBSTSTART === "true";
 
+/* SELBSTSTART-1 (Option B): Offen ist der Selbststart nur, wenn der Schalter an ist UND ein Rechtstextstand
+   freigegeben ist (FREIGEGEBENER_STAND in lib/einwilligung.mjs). Ohne Stand antwortet jeder Weg wie bei „aus“ —
+   dieselbe Absage, keine Auskunft über den Grund. Gelesen wird bei jeder Anfrage. */
+export const selbststartOffen = () => selbststartAn() && rechtstextStand() !== null;
+
 /* B3-3: Was die Antwort sagt, wenn nur der Leitungscode entsteht. */
 const EINLADEN_HINWEIS =
   "Weitere Personen lädt die Organisationsleitung nach der Anmeldung persönlich ein.";
@@ -86,14 +92,14 @@ export default async (req) => {
        den zweiten Schalter. */
     if (pfad === "modus") {
       if (req.method !== "GET") return antwort({ fehler: "Nur GET." }, 405);
-      if (!selbststartAn()) return antwort({ ok: false, fehler: NICHT_FREIGESCHALTET }, 403);
-      return antwort({ personengebunden: selbststartPersonengebundenAn() });
+      if (!selbststartOffen()) return antwort({ ok: false, fehler: NICHT_FREIGESCHALTET }, 403);
+      return antwort({ personengebunden: selbststartPersonengebundenAn(), rechtstextStand: rechtstextStand() });
     }
     if (pfad !== "" && pfad !== "neu") return antwort({ fehler: "Unbekannter Pfad." }, 404);
     if (req.method !== "POST") return antwort({ fehler: "Nur POST." }, 405);
 
     /* Schalter: vor Bremse, Rumpf, Protokoll und Anlage (siehe oben). */
-    if (!selbststartAn())
+    if (!selbststartOffen())
       return antwort({ ok: false, fehler: NICHT_FREIGESCHALTET }, 403);
 
     const k = kennung(req, null);
@@ -127,6 +133,15 @@ export default async (req) => {
     if (email && !String(email).includes("@"))
       return antwort({ fehler: "Das sieht nicht nach einer E-Mail-Adresse aus." }, 400);
 
+    /* SELBSTSTART-1: Die Zustimmung zu den freigegebenen Rechtstexten kommt nach der Prüfung der Angaben, vor der Tagesgrenze
+       und vor jeder Anlage — ohne sie entsteht nichts, auch kein Zähler der Tagesgrenze. */
+    const ew = einwilligungPruefen(rumpf.einwilligung);
+    if (!ew.ok) {
+      await protokoll("starten", k, "abgewiesen", `Einwilligung: ${ew.grund}`);
+      if (ew.grund === "geschlossen") return antwort({ ok: false, fehler: NICHT_FREIGESCHALTET }, 403);
+      return antwort({ fehler: EINWILLIGUNG_HINWEISE[ew.grund], code: `einwilligung-${ew.grund}` }, ew.grund === "stand" ? 409 : 400);
+    }
+
     const erlaubteBranchen = ["sicherheit", "pflege", "klinik", "industrie", "sonstige"];
     const br = erlaubteBranchen.includes(branche) ? branche : "sonstige";
     /* Das Bundesland entscheidet über die Feiertage — falsch geraten ist
@@ -134,6 +149,16 @@ export default async (req) => {
     const LAENDER = ["BW", "BY", "BE", "BB", "HB", "HH", "HE", "MV", "NI",
       "NW", "RP", "SL", "SN", "ST", "SH", "TH"];
     const bl = LAENDER.includes(land) ? land : "HE";
+
+    /* SELBSTSTART-1: Tagesgrenze insgesamt (lib/provisionierung.mjs), erst nach allen Eingabeprüfungen, vor der Anlage. */
+    const tag = await selbststartTagReservieren(store());
+    if (!tag.ok) {
+      await protokoll("starten", k, "gebremst", tag.grund);
+      if (tag.grund === "tagesgrenze")
+        return antwort({ fehler: "Heute können keine weiteren Betriebe angelegt werden. Bitte versuch es morgen noch einmal.",
+          code: "tagesgrenze" }, 429);
+      return antwort({ fehler: "Das hat nicht geklappt. Versuch es noch einmal." }, 503);
+    }
 
     /* Welche Zugänge? Leitung und Planung immer, weitere auf Wunsch. */
     const erlaubteRollen = ["subplaner", "mitarbeiter", "betriebsrat"];
@@ -208,7 +233,8 @@ export default async (req) => {
 
     /* Vermerk für die Betreiberkonsole — ohne Zugangscodes. */
     /* Dieselbe Form wie der Testbetrieb über ein Konto (lib/provisionierung.mjs, selbststartVermerken). */
-    await selbststartVermerken(store(), { raum, name, branche: br, email, zugaenge: alle.length, angelegt, laeuftAb, herkunft: k });
+    await selbststartVermerken(store(), { raum, name, branche: br, email, zugaenge: alle.length, angelegt, laeuftAb, herkunft: k,
+      einwilligung: ew.nachweis });
 
     await protokoll("starten", k, "erfolg", `${br} · ${alle.length} Zugänge`);
 

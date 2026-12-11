@@ -229,12 +229,12 @@ export function auskunftQuelleLeitung(sichtM, rohM, sitzung, an = undefined) {
  * @param {object} person  der Personendatensatz aus m
  * @param {{ raum: string, erstellt: string, umfang: "selbst"|"leitung", protokoll?: object[],
  *   push?: boolean, kalender?: boolean, mailBestaetigtAm?: string|null, konto?: object|null, eigeneSicht?: object|null, zustellprotokoll?: object[]|null,
- *   berichtigungen?: object[]|null }} o
+ *   berichtigungen?: object[]|null, aenderungsstand?: object|null }} o
  *   `eigeneSicht`: derselbe Betrieb in der Sicht einer Beschäftigten (bestandFuerRolle) —
  *   aus ihr kommen die Sammlungen mit eigenen Einträgen, ohne Daten Dritter.
  */
 export function auskunftBauen(m, person, { raum, erstellt, umfang, protokoll = [], push = false, kalender = false, mailBestaetigtAm = null,
-  konto = null, eigeneSicht = null, zustellprotokoll = null, berichtigungen = null }) {
+  konto = null, eigeneSicht = null, zustellprotokoll = null, berichtigungen = null, aenderungsstand = null }) {
   const pid = person.id;
   const selbst = umfang === "selbst";
   const abweichungen = Object.entries(m.abweichungen || {}).filter(([k]) => eigenerSchluessel(pid)(k))
@@ -321,11 +321,14 @@ export function auskunftBauen(m, person, { raum, erstellt, umfang, protokoll = [
         + "darf; Angaben, die nur der Person selbst zugänglich sind (z. B. Notfallkontakt, Bank-, Steuer- und "
         + "Sozialversicherungsdaten, persönliche Anzeige- und Benachrichtigungseinstellungen, Konto, Protokoll, "
         + "Push- und Kalenderstatus), fehlen — die Person erhält sie "
-        + "über ihre eigene Auskunft.",
+        + "über ihre eigene Auskunft. Das gilt auch für die Änderungsübersicht („zuletzt als gesehen markiert“): "
+        + "sie sieht nur die Person selbst.",
     drittdaten: DRITTDATEN_HINWEIS,
     verantwortlicher: { betrieb: m.name || null, betriebId: m.id || null, raum },
     zwecke: ["Dienstplanung", "Arbeitszeiterfassung (§ 16 Abs. 2 ArbZG, ggf. § 17 MiLoG)",
-      "Abwesenheitsverwaltung", "Kommunikation im Betrieb", "Sicherheit und Nachvollziehbarkeit (Protokoll)"],
+      "Abwesenheitsverwaltung", "Kommunikation im Betrieb", "Sicherheit und Nachvollziehbarkeit (Protokoll)",
+      /* WP-I24 (Art. 15 Abs. 1 lit. a): der Zweck der Änderungsübersicht nur, wenn die Auskunft den Stand nennt. */
+      ...(selbst && aenderungsstand && typeof aenderungsstand === "object" ? ["Änderungsübersicht („zuletzt als gesehen markiert“)"] : [])],
     empfaenger: "Leitung und Planung des Betriebs im Rahmen ihrer Rechte; keine Übermittlung an Dritte "
       + "außer dem technischen Betreiber (Auftragsverarbeitung). Von der Leitung erteilte Auskünfte über dich "
       + "stehen im Protokoll unten.",
@@ -395,6 +398,8 @@ export function auskunftBauen(m, person, { raum, erstellt, umfang, protokoll = [
       /* WP-30: Zustellstatus je eigener Mitteilung und Kanal — ohne Inhalt, ohne Adresse. */
       ...(Array.isArray(zustellprotokoll) ? { zustellprotokoll } : {}),
       kalenderverweis: !!kalender,
+      /* WP-I24: „zuletzt als gesehen markiert“ der Änderungsübersicht — nur Art und Zeit des Merkens (keine Zellen); fehlt, wenn nichts gespeichert ist. */
+      ...(aenderungsstand && typeof aenderungsstand === "object" ? { aenderungsstand } : {}),
       protokoll: [...protokoll].sort((a, b) => String(a.zeit).localeCompare(String(b.zeit))),
     } : {}),
   };
@@ -469,5 +474,6 @@ export async function kontoFuerAuskunft(store, sitzung) {
   if (!k) return null;
   return { email: k.email, emailVerifiziertAm: k.emailVerifiziertAm || null, status: k.status,
     erstellt: k.erstellt, aktualisiert: k.aktualisiert, passwortGeaendert: k.passwortGeaendert || null,
-    letzteAnmeldung: k.letzteAnmeldung || null, profil: k.profil || null };
+    letzteAnmeldung: k.letzteAnmeldung || null, profil: k.profil || null,
+    einwilligung: k.einwilligung || null };
 }

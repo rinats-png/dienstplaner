@@ -12,6 +12,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { createHash } from "node:crypto";
 import path from "node:path";
+import { mitEinw } from "./hilfen/einwilligung.mjs";
 
 const WIRT = "127.0.0.1:3000";
 const RAUM = "w59-preis";
@@ -205,7 +206,7 @@ describe("W59 Nr. 2: Wege — Betreiber-PUT, Raumanlage mit eigenem Inhalt, Selb
     const st = async (rumpf) => {
       nr += 1;
       const a = await starten(new Request(`http://${WIRT}/starten`, { method: "POST",
-        headers: { "content-type": "application/json", "x-forwarded-for": `10.59.250.${nr % 250}` }, body: JSON.stringify(rumpf) }));
+        headers: { "content-type": "application/json", "x-forwarded-for": `10.59.250.${nr % 250}` }, body: JSON.stringify(mitEinw(rumpf)) }));
       return { status: a.status, ...(await a.json()) };
     };
     const nein = await st({ name: "Synthetischer Betrieb", branche: "pflege", preisversion: "2026-11-24" });

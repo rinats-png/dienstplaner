@@ -9,6 +9,8 @@ import { C } from "./farben.js";
 import * as K from "./lib/konto-api.js";
 import { CODEFELD, AUSWEISFELD } from "./lib/eingabefelder.js";
 import { HILFE_MAIL } from "./kontakt.js";
+import { RechtFenster, RECHTSTEXTE, hatPlatzhalter } from "./rechtstexte.jsx";
+import { RECHTSTEXT_STAND, RECHTSTEXTE_PFLICHT } from "./lib/rechtstext-stand.js";
 
 const feldStil = (F, fehler) => ({ width: "100%", padding: "11px 13px", fontSize: 14.5, borderRadius: "var(--v4-r-mittel)",
   boxSizing: "border-box", border: `1px solid ${fehler ? F.danger : F.line}`, fontFamily: "inherit", background: F.bg, color: F.text });
@@ -27,12 +29,92 @@ function Feld({ id, label, F, fehler, ...rest }) {
 }
 const Fehler = ({ text, F }) => text
   ? <div role="alert" style={{ marginTop: 10, fontSize: 13, color: F.danger, lineHeight: 1.45 }}>{text}</div> : null;
-const Hinweis = ({ children, F }) =>
+export const Hinweis = ({ children, F }) =>
   <div role="status" style={{ marginTop: 12, fontSize: 13.5, color: F.text, lineHeight: 1.6 }}>{children}</div>;
 
+/* ------------------------- Zustimmung zu den Rechtstexten ------------------------- */
+/* SELBSTSTART-1 (Option B): Wer sich öffentlich anlegt (Konto registrieren, Selbst starten), sieht die Rechtstexte und nimmt
+   sie ausdrücklich an. Hier nur Darstellung und eine reine Prüffunktion; entschieden wird im Server
+   (server/lib/einwilligung.mjs), der die Zustimmung nur für den freigegebenen Stand annimmt.
+   Die Stile stehen als Hilfsfunktionen wie feldStil und knopfStil. */
+const einwFeldStil = () => ({ marginTop: 14 });
+const einwZeileStil = () => ({ display: "flex", alignItems: "flex-start", gap: 10 });
+const einwKaestchenStil = (F) => ({ width: 20, height: 20, marginTop: 1, accentColor: F.accent, cursor: "pointer", flexShrink: 0 });
+const einwBeschriftungStil = (F) => ({ fontSize: 13.5, lineHeight: 1.5, color: F.text, cursor: "pointer" });
+const einwLesenZeileStil = () => ({ display: "flex", gap: 18, flexWrap: "wrap", marginLeft: 30 });
+const einwLesenStil = (F) => ({ border: "none", background: "transparent", color: F.accent, fontFamily: "inherit",
+  fontSize: 13.5, fontWeight: 600, cursor: "pointer", padding: "6px 0", minHeight: 24, textDecoration: "underline" });
+const einwFehlerStil = (F) => ({ marginTop: 6, marginLeft: 30, fontSize: 13, color: F.danger, lineHeight: 1.45 });
+
+const EINW_NAME = { agb: "Allgemeine Geschäftsbedingungen", datenschutz: "Datenschutzerklärung" };
+/* Im Satz „Ich habe die …“ steht der Akkusativ. */
+const EINW_IM_SATZ = { agb: "Allgemeinen Geschäftsbedingungen", datenschutz: "Datenschutzerklärung" };
+
+/**
+ * Sind alle Pflichttexte vorhanden und ohne Platzhalter oder Entwurfsstatus? Solange nicht, bietet die Oberfläche die
+ * Anlage gar nicht erst an (zweite Sicherung neben dem Server).
+ * @param {{id: string, text: string}[]} [texte]
+ * @param {readonly string[]} [pflicht]
+ */
+export function rechtstexteFreigegeben(texte = RECHTSTEXTE, pflicht = RECHTSTEXTE_PFLICHT) {
+  return pflicht.every((id) => {
+    const t = texte.find((x) => x.id === id);
+    return !!t && typeof t.text === "string" && t.text.trim() !== "" && !hatPlatzhalter(t.text);
+  });
+}
+
+/** Hinweis, wenn Absenden ohne Zustimmung versucht wird (sichtbar am Feld, role=alert, verknüpft über aria-describedby). */
+export const EINWILLIGUNG_FEHLT = "Bitte bestätige, dass du die Allgemeinen Geschäftsbedingungen und die Datenschutzerklärung gelesen hast und sie annimmst.";
+
+/**
+ * Bietet der Server den öffentlichen Selbststart an (Antwort von GET /starten/modus) — und passt der Stand der eingebauten
+ * Texte dazu? Sonst gibt es weder Knopf noch Formular. Bei Entwurf oder Platzhaltern in den Pflichttexten ebenso nicht.
+ * @param {any} modus  Antwort des Servers oder null
+ * @param {{id: string, text: string}[]} [texte]
+ */
+export function selbststartBereit(modus, texte = RECHTSTEXTE) {
+  return !!modus && typeof modus === "object" && modus.rechtstextStand === RECHTSTEXT_STAND && rechtstexteFreigegeben(texte);
+}
+
+/** Zustimmung gesendet: die Angabe im Rumpf von POST /starten. */
+export const selbststartEinwilligung = () => ({ stand: RECHTSTEXT_STAND, texte: [...RECHTSTEXTE_PFLICHT] });
+
+/**
+ * Kästchen mit Beschriftung, je Pflichttext eine Schaltfläche zum Lesen, Fehler als Hinweis mit Verknüpfung.
+ * @param {{F?: any, id?: string, angenommen: boolean, onAendern: (b: boolean) => void, fehler?: string|null,
+ *   onLesen: (id: string) => void, pflicht?: readonly string[]}} p
+ */
+export function EinwilligungFeld({ F = C, id = "einwilligung", angenommen, onAendern, fehler = null, onLesen,
+  pflicht = RECHTSTEXTE_PFLICHT }) {
+  return (
+    <div data-einwilligung="" style={einwFeldStil()}>
+      <div style={einwZeileStil()}>
+        <input id={id} type="checkbox" checked={angenommen} onChange={(e) => onAendern(e.target.checked)}
+          aria-required="true" aria-invalid={fehler ? "true" : undefined}
+          aria-describedby={fehler ? `${id}-fehler` : undefined} style={einwKaestchenStil(F)} />
+        <label htmlFor={id} style={einwBeschriftungStil(F)}>
+          Ich habe die {pflicht.map((t) => EINW_IM_SATZ[t] || t).join(" und die ")} gelesen und nehme sie an.
+        </label>
+      </div>
+      <div style={einwLesenZeileStil()}>
+        {pflicht.map((t) => (
+          <button key={t} type="button" onClick={() => onLesen(t)} style={einwLesenStil(F)}>
+            {EINW_NAME[t] || t} lesen</button>))}
+      </div>
+      {fehler && <div id={`${id}-fehler`} role="alert" style={einwFehlerStil(F)}>{fehler}</div>}
+    </div>);
+}
+
 /* ------------------------------ Registrierung ------------------------------ */
-export function Registrieren({ F = C, api = K, onAnmelden }) {
+export function Registrieren({ F = C, api = K, onAnmelden, angebot = null, texte }) {
   const [w, setW] = useState({ email: "", vorname: "", nachname: "", betriebsname: "" });
+  /* SELBSTSTART-1: Zustimmung zu den Rechtstexten. Gesendet wird der Stand der eingebauten Texte; der Server nimmt
+     ihn nur an, wenn er dem freigegebenen entspricht. */
+  const [angenommen, setAngenommen] = useState(false);
+  const [einwFehler, setEinwFehler] = useState(null);
+  const [recht, setRecht] = useState(null);
+  const freigegeben = rechtstexteFreigegeben(texte);
+  const standPasst = !!angebot && angebot.rechtstextStand === RECHTSTEXT_STAND;
   const [laeuft, setLaeuft] = useState(false);
   const [fehler, setFehler] = useState(null);
   const [fertig, setFertig] = useState(null);
@@ -40,9 +122,14 @@ export function Registrieren({ F = C, api = K, onAnmelden }) {
   const voll = w.email.trim() && w.vorname.trim() && w.nachname.trim() && w.betriebsname.trim();
   const senden = async (e) => {
     if (e) e.preventDefault();
-    if (!voll || laeuft) return;
+    if (!voll || laeuft || !freigegeben || !standPasst) return;
+    /* Ohne Zustimmung geht nichts hinaus; der Hinweis steht sichtbar am Feld statt eines stumm gesperrten Knopfs. */
+    if (!angenommen) { setEinwFehler(EINWILLIGUNG_FEHLT); return; }
     setLaeuft(true); setFehler(null);
-    try { const d = await api.registrieren({ ...w, email: w.email.trim() }); setFertig(d.hinweis || "E-Mail ist unterwegs."); }
+    try {
+      const d = await api.registrieren({ ...w, email: w.email.trim(),
+        einwilligung: { stand: RECHTSTEXT_STAND, texte: [...RECHTSTEXTE_PFLICHT] } });
+      setFertig(d.hinweis || "E-Mail ist unterwegs."); }
     catch (x) { setFehler(x.message); }
     finally { setLaeuft(false); }
   };
@@ -51,17 +138,24 @@ export function Registrieren({ F = C, api = K, onAnmelden }) {
       Kommt nichts an, kannst du dich mit derselben Adresse erneut registrieren — das schickt einen neuen Link.</Hinweis>
     <button type="button" style={verweisStil(F)} onClick={onAnmelden}>Zur Anmeldung</button>
   </>);
+  if (!freigegeben) return (
+    <Hinweis F={F}><span data-konto-hinweis="">Die Registrierung ist erst möglich, wenn die Rechtstexte freigegeben sind.</span></Hinweis>);
+  if (!standPasst) return (
+    <Hinweis F={F}><span data-konto-hinweis="">Die Registrierung ist derzeit nicht verfügbar. Bitte lade die Seite neu, falls sie gerade aktualisiert wurde.</span></Hinweis>);
   return (
     <form onSubmit={senden} noValidate>
       <Feld id="reg-email" label="E-Mail-Adresse" F={F} type="email" autoComplete="email" value={w.email} onChange={setze("email")} />
       <Feld id="reg-vorname" label="Vorname" F={F} autoComplete="given-name" value={w.vorname} onChange={setze("vorname")} />
       <Feld id="reg-nachname" label="Nachname" F={F} autoComplete="family-name" value={w.nachname} onChange={setze("nachname")} />
       <Feld id="reg-betrieb" label="Name des Betriebs" F={F} autoComplete="organization" value={w.betriebsname} onChange={setze("betriebsname")} />
+      <EinwilligungFeld F={F} id="reg-einwilligung" angenommen={angenommen}
+        onAendern={(b) => { setAngenommen(b); if (b) setEinwFehler(null); }} fehler={einwFehler} onLesen={setRecht} />
       <Fehler text={fehler} F={F} />
       <button type="submit" disabled={!voll || laeuft} style={knopfStil(F, voll && !laeuft)}>
         {laeuft ? "Wird gesendet …" : "Registrieren"}</button>
       <div style={{ fontSize: 12, color: F.dim, marginTop: 10, lineHeight: 1.5 }}>
         Du bekommst eine E-Mail mit einem Bestätigungslink. Danach legst du dein Passwort fest.</div>
+      {recht && <RechtFenster start={recht} onClose={() => setRecht(null)} />}
     </form>);
 }
 
@@ -507,23 +601,36 @@ export function WiederherstellungNeu({ F = C, api = K, email }) {
 /* ------------------------------- Anmeldeseite ------------------------------- */
 /** Aufklappbarer Bereich unter der Code-Anmeldung: Anmelden mit E-Mail oder Registrieren. */
 export function KontoEinstieg({ F = C, api = K, start = null }) {
-  const [modus, setModus] = useState(start);   // null | "anmelden" | "registrieren"
+  const [modus, setModus] = useState(start === "registrieren" ? null : start);   // null | "anmelden" | "registrieren"
+  /* SELBSTSTART-1: Die Registrierung wird nur angeboten, wenn der Server sie anbietet (Schalter an UND Rechtstextstand
+     freigegeben). Bis zur Antwort und bei jeder anderen Antwort gibt es weder Verweis noch Formular. */
+  const [angebot, setAngebot] = useState(null);
+  useEffect(() => {
+    let weg = false;
+    const frage = typeof api.registrierungAngebot === "function" ? api.registrierungAngebot() : Promise.resolve(null);
+    Promise.resolve(frage).then((a) => { if (!weg) setAngebot(a || null); }, () => {});
+    return () => { weg = true; };
+  }, [api]);
+  const mitRegistrierung = !!angebot;
   return (
     <div style={{ marginTop: 18, maxWidth: 430 }} data-konto-einstieg="">
       {modus === null ? (
         <div style={{ display: "flex", gap: 18, flexWrap: "wrap" }}>
           <button type="button" style={{ ...verweisStil(F), padding: 0 }} onClick={() => setModus("anmelden")}>
             Mit E-Mail und Passwort anmelden</button>
-          <button type="button" style={{ ...verweisStil(F), padding: 0 }} onClick={() => setModus("registrieren")}>
-            Konto registrieren</button>
+          {mitRegistrierung && (
+            <button type="button" style={{ ...verweisStil(F), padding: 0 }} onClick={() => setModus("registrieren")}>
+              Konto registrieren</button>)}
         </div>
       ) : (
         <div style={{ border: `1px solid ${F.line}`, borderRadius: "var(--v4-r-gross)", padding: "18px 20px" }}>
           <div style={{ fontSize: 16, fontWeight: 640 }}>{modus === "anmelden" ? "Mit E-Mail anmelden" : "Konto registrieren"}</div>
-          {modus === "anmelden" ? <KontoAnmelden F={F} api={api} /> : <Registrieren F={F} api={api} onAnmelden={() => setModus("anmelden")} />}
+          {modus === "anmelden" ? <KontoAnmelden F={F} api={api} />
+            : <Registrieren F={F} api={api} angebot={angebot} onAnmelden={() => setModus("anmelden")} />}
           <div style={{ display: "flex", gap: 18, flexWrap: "wrap" }}>
-            <button type="button" style={verweisStil(F)} onClick={() => setModus(modus === "anmelden" ? "registrieren" : "anmelden")}>
-              {modus === "anmelden" ? "Noch kein Konto? Registrieren" : "Schon registriert? Anmelden"}</button>
+            {(modus === "registrieren" || mitRegistrierung) && (
+              <button type="button" style={verweisStil(F)} onClick={() => setModus(modus === "anmelden" ? "registrieren" : "anmelden")}>
+                {modus === "anmelden" ? "Noch kein Konto? Registrieren" : "Schon registriert? Anmelden"}</button>)}
             <button type="button" style={{ ...verweisStil(F), color: F.dim }} onClick={() => setModus(null)}>Schließen</button>
           </div>
         </div>)}
