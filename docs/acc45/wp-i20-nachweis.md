@@ -6,7 +6,7 @@ Echte Modellaufrufe mit Personendaten bleiben hinter E-25/E-26; es gibt in diese
 | Teil | Datei |
 |---|---|
 | Serverseitiger Kern (Schalter, Rolle, Freigabe, Anfrage, Rollensicht, Ausgabe) | `server/lib/intelligence/funktionen/ausfallvorschlag.mjs` (`ausfallVorschlag`) |
-| Eine Ruhezeit-Rechnung `ruhezeit.ist` | `server/lib/engine/ersatzfakten.mjs` (`ruheIst`, Verhalten unverändert: Befundfakt mit Zeitumstellung, Near-Miss/Spielraum/RB-5/Vorschlag ohne; Golden für 2026-03-29, 2026-10-25 und einen gewöhnlichen Tag) |
+| Eine Ruhezeit-Rechnung `ruhezeit.ist` | `server/lib/engine/ersatzfakten.mjs` (`ruheIst`; seit der Betreiberentscheidung 2026-11-29 rechnen Befundfakt, Near-Miss, Spielraum, RB-5 und Vorschlag alle mit Zeitumstellung, Vorgabe `zeitumstellung = true`; Golden für 2026-03-29, 2026-10-25 und einen gewöhnlichen Tag) |
 | Ausschluss offener Fälle (Hilfsfunktion außerhalb der Intelligence-Schicht) | `server/lib/klaerung.mjs` (`offenePersonenAm`) |
 | Tests | `pruefungen/intelligence-ausfallvorschlag.test.js` (läuft in `pruefung:intelligence`) |
 
