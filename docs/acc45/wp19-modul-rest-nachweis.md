@@ -416,3 +416,29 @@ Namen im Text. Die Nachrechnung des Servers (ohne Besetzung des Dienstes) rechne
 - Browser-Abnahme der Oberfläche (FD-8); e2e-Seed und -Spec wären analog `wp19-abnahme-pflege` zu ergänzen.
 - Fachvorbehalt FN-23 (Qualifikationsvorgaben je Funktionsbereich, Fachberater/Kunde): kein Blocker für den Hinweisbetrieb; der Code rechnet konservativ (Hinweis, nie Sperre).
 - Der Registertext des Moduls („Qualifikationen je Bereich werden noch nicht geprüft“, `server/lib/branchenmodule.mjs`, auch in `website/preise.json` und den Vergleichsbasen) ist seit dieser Anbindung zu vorsichtig (Qualifikationen werden bei der Einteilung als Hinweis geprüft). Bewusst nicht geändert: Produktaussage, Website und Basisdateien; Entscheidung beim Koordinator.
+
+## 8 Abnahme Posten (WP-19.1), Teil von WP-19.13 (2026-12-11)
+
+Zweig `sammel/wp19-1112`. Autonome Prüfung gegen die Akzeptanztests (f) in `WP19-MODULPLAN.md` Abschnitt 1 und Abschnitt 18 (Postenwechsel); nur synthetische Daten. **Kein Modulstatus
+geändert, kein Produktcode geändert:** das Modul steht unverändert auf „vorlaeufig“, der Betriebsschalter bleibt Vorgabe aus (nur im Wegwerfbetrieb der Tests an). Dieser Abschnitt
+ersetzt weder die unabhängige Prüfung noch den Prüfbetrieb-Lauf; die Einzelregeln belegen weiter `modul-posten*`, `modul-posten-wechsel`, `wp19-1-pw4-wechselzeit`, `modul-b1-schreibweg`.
+
+**Beleg.** `pruefungen/wp19-abnahme-posten.test.js` (18 Tests, Kennungen PO-1 bis PO-7; Server über den echten Handler `server/funktionen/daten.mjs` mit Dateiablage im Wegwerfordner,
+feste Uhr nur für `Date`), in `npm run pruefung:modulabnahme`.
+
+| Kennung | Kriterium (f) | Ergebnis |
+|---|---|---|
+| PO-1 | Objekt mit drei Posten, Soll je Dienst; Unterbesetzung → Hinweis, speicherbar | erfüllt: Leitung legt das Objekt an, Planung teilt ein (200); „Pforte (Objekt Nord): 1 von 2 besetzt“ als Hinweis `POSTEN-BESETZUNG-01`, sperrt nie, ohne Namen; Lage Pforte 1/2, Streife 1/1, Tor 0/1 |
+| PO-2 | Qualifikation abgelaufen → Hinweis mit Name | erfüllt: `POSTEN-QUAL-01` mit „Sachkunde § 34a“; gültiger Nachweis: kein Hinweis |
+| PO-3 | Ablauf „wechselt Posten“ (06–14 Pforte, ab 10 Streife) | erfüllt: Wechsel speicherbar; Abschnitte Pforte 06:00–10:00 und Streife 10:00–14:00 sichtbar, ganzer Dienst und Abschnitt getrennt gezählt, keine Doppelzählung; Wechsel an einem Tag ohne Dienst oder nach Dienstende: 403 (PW-4) |
+| PO-4 | Rollen | erfüllt: Beschäftigte nur eigener Eintrag, Betriebsrat keine Einzelzuordnung und 403 beim Schreiben; Schichtverantwortung und Beschäftigte ändern nichts (Schreibweg bleibt geschlossen, Betreiberentscheidung 26.11.). **Abweichung vom Wortlaut (f):** „SV ändert Postenzuordnung im eigenen Bereich am Tag“ ist nicht umgesetzt; die Betreiberentscheidung hält ihn geschlossen (Plan Abschnitt 1, Rückfrage 2) |
+| PO-5 | Negativ | erfüllt: unbekannter Posten, Tag außerhalb ±731 Tage, ungültiger Tag, Soll über 99: 403; Altbestand auf einen unbekannten Posten bleibt unverändert gespeichert und blockiert neue Einträge nicht; Posten mit eingeteilten Personen nicht entfernbar |
+| PO-6 | parallele Änderung zweier Planer → 409 | erfüllt: zweiter Schreiber 409 „konflikt“, nichts überschrieben, nach neuem Lesen gehen beide Änderungen durch |
+| PO-7 | Alleinarbeit (P4) | erfüllt: Hinweis nur bei Einzelbesetzung, verweist auf die Gefährdungsbeurteilung, ohne Namen und ohne Zusage zu Notsignal oder Schutzmitteln; bei zwei Personen keiner |
+| PO-8 | UI 360 px, Tastatur; E2E „Planung teilt zwei Personen zu, pflegt Alleinarbeit, Hinweis erscheint“ | nicht in diesem Lauf: Browser-Abnahme (Seed, Spec nach dem Muster `wp19-abnahme-pflege`) steht aus; Oberflächen der Posten rechnet `modul-abnahme-oberflaeche.test.js` aus den Stilregeln |
+
+**Mutationsproben (lokal, zurückgenommen, `git status` danach sauber).** Serverprüfung PW-4 aus: PO-3 (Negativfälle) rot; Prüfung „bekannter Posten“ aus: PO-5 rot; Obergrenze Soll aus: PO-5 rot; Anbindung
+der Posten-Befunde in `branchenbefunde.mjs` aus: PO-1 und PO-2 rot.
+
+**Offen für die Fertigstellung von WP-19.1 und WP-19.13.** Unabhängige Prüfung der Abnahme (Opus, Datenmodell/Rechte, Teilreview #604 liegt für den Postenwechsel vor), Browser-Abnahme (PO-8),
+Prüfbetrieb-Lauf; Fachfragen PW-1 bis PW-5 (entschieden 2026-11-29: PW-1/2/3/5 Nein, PW-4 Serverprüfung), FN-09 und FN-10 (Sachkunde je Postenart, Schutzmaßnahmen bei Alleinarbeit; Kunde, Fachberater; kein Blocker für den Hinweisbetrieb).
