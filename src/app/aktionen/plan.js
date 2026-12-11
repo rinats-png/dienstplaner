@@ -1,7 +1,7 @@
 /* WP-39: Aktionen aus dem Aktionsobjekt `akt` in src/App.jsx (AppInnen), Text unveraendert.
    Der Kontext k kommt aus AppInnen (useMemo von akt) und traegt dieselben Werte wie vorher der Abschluss. */
-import { einheitAm, imDienst, planDienst, schichtfolgeOffen } from "../../../server/lib/fachpruefung.mjs";
-import { darfEinheit, vorlauf, istFreigegeben, personTag, schutzSperre, abwesenheitAm, bestaetigungVermerken, abwArt, abwesenheitTagAufheben, freigabeStand, planAbbild, EXPORT_STAND, lohnexportRueckfrage, VORLAGEN, genehmigungsStand, antragUmsetzen, eintrittPruefen, eintrittUebernehmen } from "../../lib/fachlogik.js";
+import { einheitAm, einheitDienst, imDienst, schichtfolgeAm, schichtfolgeOffen, planDienst } from "../../../server/lib/fachpruefung.mjs";
+import { darfEinheit, vorlauf, istFreigegeben, personTag, schutzSperre, abwesenheitAm, bestaetigungVermerken, abwArt, abwesenheitTagAufheben, freigabeStand, planAbbild, EXPORT_STAND, lohnexportRueckfrage, VORLAGEN, genehmigungsStand, antragUmsetzen, eintrittPruefen, eintrittUebernehmen, eintrittVerlegung } from "../../lib/fachlogik.js";
 import { uid } from "../../lib/format.js";
 import { REGELSTAND, addDays } from "../../regelwerk.js";
 import { baueMitteilung } from "../../lib/zustellung.js";
@@ -524,19 +524,41 @@ export function aktionenPlan(k) {
       },
       /* Datenreview PR #130 (2): Eintritt bearbeiten — leer behält das bestehende Datum, gültig wird übernommen,
          ungültig ist ein Fehler (eintrittUebernehmen). */
-      setzeEintritt: (pid, roh) => mUpd((m) => {
-        const p = m.personen.find((x) => x.id === pid); if (!p) return m;
-        const r = eintrittUebernehmen(p, roh);
-        if (!r.ok) { melde(r.fehler); return m; }
-        if (r.wert === (p.eintritt === undefined ? null : p.eintritt)) return m;
-        /* W9-B3: Ein vorverlegter Eintritt verlegt den Beginn der ersten Zugehörigkeit mit, wenn sie später begann — sonst gehört die
-           Person dazwischen keiner Schichtgruppe an (Selbststart: Zugehörigkeit ab Starttag). Spätere Abschnitte bleiben. */
-        const zug = Array.isArray(p.zugehoerigkeit) ? p.zugehoerigkeit : null;
-        const erste = zug && zug.length ? zug.reduce((a, z) => (String(z.ab || "") < String(a.ab || "") ? z : a)) : null;
-        const zugehoerigkeit = r.wert && erste && erste.ab && erste.ab > r.wert
-          ? zug.map((z) => (z === erste ? { ...z, ab: r.wert } : z)) : p.zugehoerigkeit;
-        return { ...m, personen: m.personen.map((x) => (x.id === pid ? { ...x, eintritt: r.wert, ...(zug ? { zugehoerigkeit } : {}) } : x)) };
-      }, "Eintritt geändert"),
+      setzeEintritt: (pid, roh) => {
+        /* Review W14 L-1: Reicht die Verlegung der ersten Zugehörigkeit in einen Monat mit freigegebenem Plan, wird zuerst
+           nachgefragt (Dienste dieser Monate ändern sich). Ohne Zusage bleibt alles, wie es war. */
+        const vorher = sitz && sitz.mandant && Array.isArray(sitz.mandant.personen) ? sitz.mandant.personen.find((x) => x.id === pid) : null;
+        const rv = vorher ? eintrittUebernehmen(vorher, roh) : null;
+        const plan = rv && rv.ok ? eintrittVerlegung(vorher, rv.wert, sitz.mandant.freigaben) : null;
+        let freigabeBestaetigt = false;
+        if (plan && plan.freigegeben.length) {
+          const monate = plan.freigegeben.map((ym) => monatText(ym)).join(", ");
+          const ja = typeof window !== "undefined" && typeof window.confirm === "function" && window.confirm(
+            `Der Eintritt verlegt die erste Zugehörigkeit von ${fKurz(plan.von)} auf ${fKurz(plan.auf)}. Davon ist der freigegebene Plan `
+            + `für ${monate} betroffen: Dienste ab ${fKurz(plan.auf)} werden neu berechnet. Trotzdem ändern?`);
+          if (!ja) { melde("Eintritt nicht geändert: Die Verlegung reicht in einen freigegebenen Monat."); return; }
+          freigabeBestaetigt = true;
+        }
+        mUpd((m) => {
+          const p = m.personen.find((x) => x.id === pid); if (!p) return m;
+          const r = eintrittUebernehmen(p, roh);
+          if (!r.ok) { melde(r.fehler); return m; }
+          if (r.wert === (p.eintritt === undefined ? null : p.eintritt)) return m;
+          /* W9-B3: Ein vorverlegter Eintritt verlegt den Beginn der ersten Zugehörigkeit mit, wenn sie später begann — sonst gehört die
+             Person dazwischen keiner Schichtgruppe an (Selbststart: Zugehörigkeit ab Starttag). Spätere Abschnitte bleiben. */
+          const v = eintrittVerlegung(p, r.wert, m.freigaben);
+          /* Fail-safe: Ohne Zusage nie in einen freigegebenen Monat verlegen (etwa wenn der Stand sich inzwischen geändert hat). */
+          if (v && v.freigegeben.length && !freigabeBestaetigt) {
+            melde("Eintritt nicht geändert: Die Verlegung reicht in einen freigegebenen Monat."); return m; }
+          const zug = Array.isArray(p.zugehoerigkeit) ? p.zugehoerigkeit : null;
+          const erste = v && zug ? zug.find((z) => z.ab === v.von) : null;
+          const zugehoerigkeit = erste ? zug.map((z) => (z === erste ? { ...z, ab: r.wert } : z)) : p.zugehoerigkeit;
+          /* L-1: nicht still — der Hinweis nennt die Verlegung und ab wann die Dienste neu berechnet werden. */
+          if (v) melde(`${`${p.vorname || ""} ${p.nachname || ""}`.trim() || "Person"}: Eintritt ${fKurz(r.wert)} — erste Zugehörigkeit von `
+            + `${fKurz(v.von)} auf ${fKurz(v.auf)} verlegt, Dienste ab ${fKurz(v.auf)} neu berechnet.`);
+          return { ...m, personen: m.personen.map((x) => (x.id === pid ? { ...x, eintritt: r.wert, ...(zug ? { zugehoerigkeit } : {}) } : x)) };
+        }, "Eintritt geändert");
+      },
       setzeRolle: (pid, r) => mUpd((m) => {
         const p = m.personen.find((x) => x.id === pid);
         const leitungen = m.personen.filter((x) => x.rolle === "leitung" && x.status === "aktiv" && !x.austritt);
