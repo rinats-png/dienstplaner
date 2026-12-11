@@ -62,6 +62,9 @@ export default defineConfig({
      darum ausdrücklich aus — keine stille Verhaltensänderung beim Update. */
   /* W247: Prüfserver aus Tests lauschen nur auf loopback. */
   test: { exclude: ["**/node_modules/**", "**/.git/**", "e2e/**", ".claude/**"], clearMocks: false,
+    /* SELBSTSTART-1: Die öffentliche Anlage ist im Code geschlossen (server/lib/einwilligung.mjs). Die Prüfungen öffnen sie
+       im eigenen Prozess mit Teststand und hoher Tagesgrenze; wer die Schließung prüft, schließt sie selbst wieder. */
+    setupFiles: ["./pruefungen/hilfen/anlage-offen.mjs"],
     env: { CENTRIC_LAUSCHADRESSE: "127.0.0.1" } },
   build: {
     outDir: "dist",

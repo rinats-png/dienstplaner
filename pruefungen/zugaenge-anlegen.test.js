@@ -19,7 +19,7 @@ import { serverStarten } from "./hilfen/port.mjs";
 import { mkdtemp, mkdir, rm, readFile, writeFile, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 /* WP-32d: Betreibercodes brauchen in production einen zweiten Faktor; der Vorlauf richtet ihn über die API ein. */
 import "../werkzeug/betreiber-faktor-vorlauf.mjs";
@@ -43,7 +43,7 @@ async function lauf(nr) {
   try {
     const { stdout, stderr } = await ausfuehren("bash", [SKRIPT], {
       cwd: arbeit,
-      env: { ...process.env, SITE: B, CENTRIC_ADMIN: ADMIN, RAUM, AUSGABE: datei, ...nachweisEnv() },
+      env: { ...process.env, SITE: B, CENTRIC_ADMIN: ADMIN, RAUM, AUSGABE: datei, CENTRIC_EINWILLIGUNG_STAND: "R3-test", ...nachweisEnv() },
     });
     return { status: 0, stdout, stderr, datei };
   } catch (e) {
@@ -70,7 +70,10 @@ beforeAll(async () => {
       CENTRIC_ABLAGE: "dateien", CENTRIC_ADMIN: ADMIN, CENTRIC_PFEFFER: "probe-pfeffer",
       /* Das Skript legt den leeren Testbetrieb über /starten an; der
          Selbststart ist ab Werk aus. */
-      CENTRIC_SELBSTSTART: "true", CENTRIC_DEMO: "true", NODE_ENV: "production" } });
+      CENTRIC_SELBSTSTART: "true", CENTRIC_DEMO: "true", NODE_ENV: "production",
+      /* SELBSTSTART-1: Im Code ist die öffentliche Anlage zu. Dieser lokale Kindserver (das Skript liegt nicht im Bild) öffnet sie
+         über den Vorlauf der Prüfungen, der nur mit VITEST=true wirkt; das Skript schickt die Zustimmung (CENTRIC_EINWILLIGUNG_STAND). */
+      VITEST: "true", NODE_OPTIONS: `--import ${pathToFileURL(path.join(WURZEL, "pruefungen", "hilfen", "anlage-offen.mjs")).href}` } });
   ({ kind, port: PORT, basis: B } = st);
   ausgabe = st.log;
   await uebersicht();                 // richtet den zweiten Faktor des Verwalterschlüssels ein (Vorlauf)
@@ -161,6 +164,26 @@ describe("Bereitstellungsskript", () => {
     expect(liste).toHaveLength(3);
     expect(new Set(liste.map((d) => d.betrieb)).size).toBe(3);
   }, 30000);
+
+  it("ohne Zustimmungsangabe bricht der Testbetrieb mit klarer Meldung ab (SELBSTSTART-1), nichts entsteht", async () => {
+    const vorher = (await uebersicht()).selbststarts.length;
+    const r = await ausfuehren("bash", [SKRIPT], { cwd: arbeit,
+      env: { ...process.env, SITE: B, CENTRIC_ADMIN: ADMIN, RAUM, TESTBETRIEB: "Ohne Zustimmung", CENTRIC_EINWILLIGUNG_STAND: "",
+        AUSGABE: path.join(arbeit, "zugaenge-ohne-zustimmung.txt"), ...nachweisEnv() } })
+      .then(() => ({ status: 0, stderr: "" }), (e) => ({ status: e.code ?? 1, stderr: e.stderr || "" }));
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("FEHLGESCHLAGEN: Testbetrieb");
+    expect(r.stderr).toContain("CENTRIC_EINWILLIGUNG_STAND");
+    expect((await uebersicht()).selbststarts).toHaveLength(vorher);
+  }, 30000);
+
+  it("das Skript erklärt beide Verschlüsse des geschlossenen Selbststarts und gibt kein Zugangswort aus", async () => {
+    const t = await readFile(SKRIPT, "utf8");
+    expect(t).toContain("FREIGEGEBENER_STAND");
+    expect(t).toContain("Kein freigegebener Rechtstextstand");
+    expect(t).toContain("nicht freigeschaltet");   // die Absage des Servers, auf die das Skript prüft (starten.mjs)
+    expect(t).toMatch(/einwilligung: \{stand: \$st/);
+  });
 
   it("überschreibt die Ausgabe des ersten Laufs nicht", async () => {
     expect(await readFile(erster.datei, "utf8")).toBe(ersteDatei);

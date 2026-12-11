@@ -474,5 +474,6 @@ export async function kontoFuerAuskunft(store, sitzung) {
   if (!k) return null;
   return { email: k.email, emailVerifiziertAm: k.emailVerifiziertAm || null, status: k.status,
     erstellt: k.erstellt, aktualisiert: k.aktualisiert, passwortGeaendert: k.passwortGeaendert || null,
-    letzteAnmeldung: k.letzteAnmeldung || null, profil: k.profil || null };
+    letzteAnmeldung: k.letzteAnmeldung || null, profil: k.profil || null,
+    einwilligung: k.einwilligung || null };
 }

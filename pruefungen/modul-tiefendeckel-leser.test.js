@@ -196,7 +196,7 @@ describe("Realistische Rümpfe wie bisher", { timeout: 120000 }, () => {
     expect(vs.status, vs.roh).toBe(200);
   });
   it("Selbststart mit gültigem Rumpf → 200 (Zugänge entstehen)", async () => {
-    const a = await senden("sta", "/starten", JSON.stringify({ name: "Testbetrieb Tiefe", branche: "pflege", rollen: ["mitarbeiter"] }), null);
+    const a = await senden("sta", "/starten", JSON.stringify({ name: "Testbetrieb Tiefe", branche: "pflege", rollen: ["mitarbeiter"], einwilligung: { stand: "R3-test", texte: ["agb", "datenschutz"] } }), null);
     expect(a.status, a.roh).toBe(200);
     expect(Array.isArray(a.zugaenge)).toBe(true);
   });

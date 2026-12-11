@@ -419,6 +419,8 @@ function Preise({ onZurueck, onStarten }) {
           </div>))}
       </div>
 
+      {/* SELBSTSTART-1: Knopf und Zusage nur, wenn der Server den Selbststart anbietet (onStarten ist sonst null). */}
+      {onStarten && (<>
       <button onClick={onStarten}
         style={{ width: "100%", padding: 15, fontSize: 15.5, fontWeight: 600, borderRadius: "var(--v4-r-pille)",
           border: "none", background: C.accent, color: C.aufAkzent, fontFamily: "inherit",
@@ -427,6 +429,7 @@ function Preise({ onZurueck, onStarten }) {
       <div style={{ fontSize: 12, color: C.dim, textAlign: "center", marginBottom: 24 }}>
         Keine Zahlungsdaten · {K.testTage} Tage, {K.testKosten} €<Kennz t={K.testbetrieb} />
       </div>
+      </>)}
 
       <button onClick={onZurueck}
         style={{ border: "none", background: "transparent", color: C.accent, fontFamily: "inherit",
@@ -446,10 +449,18 @@ function SelbstStarten({ onZurueck, onFertig }) {
   /* W74 (Z14/B3-3): Unter CENTRIC_SELBSTSTART_PERSONENGEBUNDEN entsteht nur der Leitungscode. Ohne Antwort bleibt die
      bisherige Auswahl stehen; der Server entscheidet ohnehin. */
   const [nurLeitung, setNurLeitung] = useState(false);
+  /* SELBSTSTART-1: Antwort des Servers (undefined = noch offen, null = keine). Das Formular erscheint nur, wenn der Server den
+     Selbststart anbietet, sein Rechtstextstand zu den eingebauten Texten passt und diese frei von Entwurf und Platzhaltern sind. */
+  const [modus, setModus] = useState(undefined);
+  const [angenommen, setAngenommen] = useState(false);
+  const [einwFehler, setEinwFehler] = useState(null);
+  const [recht, setRecht] = useState(null);
+  const bereit = selbststartBereit(modus);
   useEffect(() => {
     let weg = false;
     fetch("/starten/modus").then((a) => (a.ok ? a.json() : null))
-      .then((d) => { if (!weg && d && d.personengebunden === true) setNurLeitung(true); }, () => {});
+      .then((d) => { if (weg) return; setModus(d || null); if (d && d.personengebunden === true) setNurLeitung(true); },
+        () => { if (!weg) setModus(null); });
     return () => { weg = true; };
   }, []);
 
@@ -466,12 +477,15 @@ function SelbstStarten({ onZurueck, onFertig }) {
     subplaner: "Schichtverantwortung", mitarbeiter: "Beschäftigte", betriebsrat: "Betriebsrat" };
 
   const starten = async () => {
-    if (!name.trim() || !branche || laeuft) return;
+    if (!name.trim() || !branche || laeuft || !bereit) return;
+    /* Ohne Zustimmung geht nichts hinaus; der Hinweis steht sichtbar am Feld statt eines stumm gesperrten Knopfs. */
+    if (!angenommen) { setEinwFehler(EINWILLIGUNG_FEHLT); return; }
     setLaeuft(true); setFehler(null);
     try {
       const a = await fetch("/starten", { method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ name: name.trim(), branche, email: email.trim(), ...(nurLeitung ? {} : { rollen }) }) });
+        body: JSON.stringify({ name: name.trim(), branche, email: email.trim(), ...(nurLeitung ? {} : { rollen }),
+          einwilligung: selbststartEinwilligung() }) });
       const d = await a.json();
       if (!a.ok) throw new Error(d.text || d.fehler || "Das hat nicht geklappt.");
       setFertig(d);
@@ -559,6 +573,10 @@ function SelbstStarten({ onZurueck, onFertig }) {
           </div>))}
       </div>
 
+      {!bereit ? (
+        <Hinweis F={C}><span data-selbststart-zu="">{modus === undefined ? "Wird geladen …"
+          : "Der Selbststart ist derzeit nicht verfügbar. Zugang gibt es nur mit Zugangscode."}</span></Hinweis>
+      ) : (
       <div style={{ ...KARTE, padding: 26, display: "grid", gap: 20 }}>
         <div>
           <label htmlFor="betrieb-name" style={{ display: "block", fontSize: 12.5, fontWeight: 600,
@@ -628,6 +646,9 @@ function SelbstStarten({ onZurueck, onFertig }) {
               background: C.bg, color: C.text }} />
         </div>
 
+        <EinwilligungFeld F={C} id="selbst-einwilligung" angenommen={angenommen}
+          onAendern={(b) => { setAngenommen(b); if (b) setEinwFehler(null); }} fehler={einwFehler} onLesen={setRecht} />
+
         {fehler && (
           <div role="alert" style={{ padding: "13px 16px", borderRadius: "var(--v4-r-mittel)",
             background: C.dangerLight, color: C.danger, fontSize: 13.5, lineHeight: 1.5 }}>
@@ -643,7 +664,8 @@ function SelbstStarten({ onZurueck, onFertig }) {
         <div style={{ fontSize: 12, color: C.dim, textAlign: "center", lineHeight: 1.5 }}>
           Kostenlos · Keine Zahlungsdaten · {TESTTAGE} Tage Testzeitraum
         </div>
-      </div>
+        {recht && <RechtFenster start={recht} onClose={() => setRecht(null)} />}
+      </div>)}
 
       <button onClick={onZurueck}
         style={{ border: "none", background: "transparent", color: C.accent, fontFamily: "inherit",
@@ -656,7 +678,7 @@ function SelbstStarten({ onZurueck, onFertig }) {
 /* WP-18: Einlösen einer Einladung auf der Anmeldeseite (hier statt oben, fern der Kopfzeilen anderer Arbeit). */
 import { EinladungEinstieg } from "./ansichten/einladungen.jsx";
 /* W5: Konto mit E-Mail und Passwort (Registrierung, Bestätigungslink, erstes Passwort, Arbeitsbereich) — src/konto.jsx. */
-import { KontoEinstieg, VerifizierenSeite, ZuruecksetzenSeite } from "./konto.jsx";
+import { KontoEinstieg, VerifizierenSeite, ZuruecksetzenSeite, EinwilligungFeld, Hinweis, selbststartBereit, selbststartEinwilligung, EINWILLIGUNG_FEHLT } from "./konto.jsx";
 import { istVerifizierungsAdresse, istZuruecksetzAdresse } from "./lib/konto-api.js";
 
 function Einstieg() {
@@ -687,6 +709,15 @@ function Einstieg() {
   const [betreiber, setBetreiber] = useState(false);
   const [selbst, setSelbst] = useState(false);
   const [preise, setPreise] = useState(false);
+  /* SELBSTSTART-1: „Selbst starten“ und „Betrieb anlegen und testen“ gibt es nur, wenn der Server den Selbststart anbietet
+     (GET /starten/modus, wie konto.jsx mit dem Angebot der Registrierung) und die eingebauten Rechtstexte dazu passen. */
+  const [selbstOffen, setSelbstOffen] = useState(false);
+  useEffect(() => {
+    let weg = false;
+    fetch("/starten/modus").then((a) => (a.ok ? a.json() : null))
+      .then((d) => { if (!weg) setSelbstOffen(selbststartBereit(d)); }, () => {});
+    return () => { weg = true; };
+  }, []);
   const [merken, setMerken] = useState(SP.wirdGemerkt());
   /* W5: Bestätigungslink aus der Mail (CENTRIC_BASIS + /verifizieren#token=…) — eigene Seite vor allem anderen. */
   const [verifizieren, setVerifizieren] = useState(() => istVerifizierungsAdresse(window.location.pathname)
@@ -744,7 +775,7 @@ function Einstieg() {
       <div style={{ width: "min(760px, 100%)", margin: "0 auto" }}>
         <Markenzeile />
         <Preise onZurueck={() => setPreise(false)}
-          onStarten={() => { setPreise(false); setSelbst(true); }} />
+          onStarten={selbstOffen ? () => { setPreise(false); setSelbst(true); } : null} />
         {fuss}
       </div>
     </div>);
@@ -808,6 +839,7 @@ function Einstieg() {
                 Leer, mit geführter Tour. Kein Verkaufsgespräch, keine Zahlungsdaten —
                 in einer Viertelstunde steht deine erste Schichtfolge.
               </p>
+              {selbstOffen ? (<>
               <button onClick={() => setSelbst(true)}
                 style={{ width: "100%", padding: 14, fontSize: 15.5, fontWeight: 600,
                   borderRadius: "var(--v4-r-pille)", border: "none", background: C.accent, color: C.aufAkzent,
@@ -815,7 +847,8 @@ function Einstieg() {
                 Selbst starten</button>
               <div style={{ fontSize: 12, color: C.dim, textAlign: "center", marginTop: 11 }}>
                 Kostenlos · {TESTTAGE} Tage Testzeitraum
-              </div>
+              </div></>) : (
+              <Hinweis F={C}><span data-selbststart-zu="">Der Selbststart ist derzeit nicht verfügbar. Zugang gibt es nur mit Zugangscode.</span></Hinweis>)}
               <button onClick={() => setPreise(true)}
                 style={{ display: "flex", alignItems: "center", gap: 6, margin: "14px auto 0", border: "none",
                   background: "transparent", color: C.accent, fontFamily: "inherit",
