@@ -405,11 +405,12 @@ export const GRENZEN = {
   /* Bytegrenze je RAUM für Bestandsabrufe (Review 1): kurze Sperre, fail closed.
      Ein Plattenfehler am Sperreintrag sperrt den Raum kurz, nie stumm frei. */
   "lesen-raum": { versuche: 300, fenster: 60, sperre: 15, failClosed: true },
-  /* Anteil EINER Person an der Raumgrenze (Härtung 11.12.2026): höchstens die Hälfte (lesenAnteilGrenze). Gezählt vor
-     der Raumgrenze; was hier abgewiesen wird, zählt im Raum nicht mit. So bringt eine Person allein die Raumgrenze nie
-     zum Greifen, und die übrigen Personen des Raums lesen weiter. Gezählt im Prozessspeicher (lastbremse): kein
-     Schreibvorgang je Abruf, kein Ablagefehler möglich. Sperre wie die Raumgrenze. */
-  "lesen-raum-anteil": { versuche: 150, fenster: 60, sperre: 15 },
+  /* Anteil EINER Person an der Raumgrenze (Härtung 11.12.2026): höchstens die Hälfte (lesenAnteilGrenze) je Fenster.
+     Gezählt vor der Raumgrenze; was hier abgewiesen wird, zählt im Raum nicht mit. Die Sperre dauert so lang wie das
+     Fenster (60 s): Nach einer Sperre wird der Zähler geleert, eine kürzere Sperre ließe eine Person, die Retry-After
+     befolgt, mehr als die Hälfte je Minute lesen. Damit erreicht eine Person allein die Raumgrenze nicht, und die übrigen
+     Personen des Raums lesen weiter. Gezählt im Prozessspeicher (lastbremse): kein Schreibvorgang je Abruf. */
+  "lesen-raum-anteil": { versuche: 150, fenster: 60, sperre: 60 },
   /* Eigene Arten (Review 2): Vollausgabe mit Sicherungsschlüssel und die
      Betriebsrat-Auswertung dürfen nicht über dieselbe Sperre wie der Bestand laufen. */
   vollausgabe: { versuche: 300, fenster: 60, sperre: 60 },

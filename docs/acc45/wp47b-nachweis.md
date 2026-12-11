@@ -61,7 +61,7 @@ das Budget ist jetzt 1,2 GB/min (nicht 600 MB), und das Lesen je Raum ist aufget
    60 s Sperre). Die Bytegrenze gilt nur als zusätzliche Raumgrenze `lesen-raum` mit **15 s Sperre**, fail closed.
    Ein Mitarbeiter mit vielen Abrufen sperrt den Raum damit nicht mehr 60 s lang.
    Nachtrag 11.12.2026: Je Person zählt höchstens die Hälfte der Raumgrenze (`lesen-raum-anteil`, also höchstens 150/min,
-   bei 5 MB 120/min; Prozessspeicher, 15 s Sperre).
+   bei 5 MB 120/min; Prozessspeicher, Sperre 60 s = Fensterlänge).
 2. **Eigene Arten (Review 2).** `vollausgabe` und `auswertung` haben eigene Arten; die Bestandssperre blockiert den
    Sicherungslauf (Vollausgabe mit Sicherungsschlüssel) nicht mehr.
 3. **Zwischenspeicher (Review 4).** Die gemerkte Größe gilt nur für denselben Stand **und** dieselbe Änderungszeit

@@ -110,7 +110,7 @@ describe("3 GET /api/bestand: Anteil einer Person an der Raumgrenze", () => {
   it("der Anteil ist die Hälfte der Raumgrenze, nie unter 1", () => {
     expect(SCH.lesenAnteilGrenze(1)).toBe(Math.floor(SCH.lesenGrenze(1) / 2));
     expect(SCH.lesenAnteilGrenze(SCH.LESEN_BYTES_JE_MINUTE * 10)).toBe(1);
-    expect(SCH.GRENZEN["lesen-raum-anteil"].sperre).toBeLessThanOrEqual(SCH.GRENZEN["lesen-raum"].sperre);
+    expect(SCH.GRENZEN["lesen-raum-anteil"].sperre).toBeGreaterThanOrEqual(SCH.GRENZEN["lesen-raum-anteil"].fenster);
     expect(SCH.GRENZEN["lesen-raum-anteil"].versuche).toBe(Math.floor(SCH.GRENZEN["lesen-raum"].versuche / 2));
   });
 
@@ -135,6 +135,49 @@ describe("3 GET /api/bestand: Anteil einer Person an der Raumgrenze", () => {
     expect(erfolgreich).toBe(grenze);
     expect((await lesen(tC)).status).toBe(429);
   }, LIMIT);
+});
+
+describe("3b GET /api/bestand: Anteilgrenze mit fortschreitender Uhr (echte Grenzen)", () => {
+  const person = (id) => ({ id, vorname: `V-${id}`, nachname: `N-${id}`, rolle: "mitarbeiter", status: "aktiv",
+    zugehoerigkeit: [{ ab: "2026-01-01", einheitId: "e1" }], bereich: "ALLE" });
+  const DAUER_S = 240;          // vier Fenster
+  const VERSUCHE_JE_S = 25;     // Person A, solange sie nicht warten muss
+
+  beforeAll(() => { for (const [art, g] of Object.entries(GRENZEN_VORHER)) SCH.GRENZEN[art] = g; });
+
+  it("Person A befolgt Retry-After und liest so oft wie möglich: Person B (1×/s) wird nie gesperrt", async () => {
+    const start = Date.parse("2026-12-11T10:00:00Z");
+    vi.setSystemTime(start);
+    try {
+      const raum = Z.raum("anteil-uhr");
+      const e = await Z.B.bestandSchreiben(Z.laden(), raum, { version: 5, mandanten: [{ id: "m1", name: "Haus Anteil",
+        einheiten: [{ id: "e1", name: "Bereich 1" }], personen: [person("p_a"), person("p_b")] }] }, { durch: "Pruefung" });
+      expect(e.ok).toBe(true);
+      const tA = (await Z.legacySitzung(raum, { rolle: "mitarbeiter", person: "p_a" })).token;
+      const tB = (await Z.legacySitzung(raum, { rolle: "mitarbeiter", person: "p_b" })).token;
+      let aWartetBis = 0, aErfolge = 0, aAbsagen = 0;
+      const bAbsagen = [];
+      for (let s = 0; s < DAUER_S; s++) {
+        vi.setSystemTime(start + s * 1000);
+        if (s >= aWartetBis) {
+          for (let i = 0; i < VERSUCHE_JE_S; i++) {
+            const r = await Z.bearer(Z.daten, "/api/bestand", tA);
+            if (r.status === 200) { aErfolge++; continue; }
+            expect(r.status).toBe(429);
+            aAbsagen++;
+            aWartetBis = s + Math.max(1, Number(r.daten.wartet) || 1);
+            break;
+          }
+        }
+        const rb = await Z.bearer(Z.daten, "/api/bestand", tB);
+        if (rb.status !== 200) bAbsagen.push(`${s}s:${rb.status}`);
+      }
+      expect(bAbsagen, "B nie gesperrt").toEqual([]);
+      expect(aAbsagen, "A wurde gebremst").toBeGreaterThan(0);
+      expect(aErfolge, "A liest im Schnitt höchstens die Hälfte der Raumgrenze je Minute")
+        .toBeLessThanOrEqual(Math.floor(SCH.GRENZEN.lesen.versuche / 2) * (DAUER_S / 60));   // kleiner Raum: Raumgrenze = GRENZEN.lesen
+    } finally { vi.setSystemTime(FEST); }
+  }, 180_000);
 });
 
 describe("4 Kalenderdatei: Steuerzeichen", () => {
