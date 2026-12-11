@@ -640,7 +640,7 @@ export function websitePreise(freigabe = FREIGABE_STAND, zustand = (id) => paket
     version: v.id, gueltigAb: v.gueltigAb,
     tarife: block({ liste: v.tarife }),
     leistungen: Object.fromEntries(v.tarife.map((t) => [t.id,
-      tarifLeistungen(t.id, t.paketeInklusive, Object.keys(v.pakete).some((id) => zustand(id) >= 5)).map((z) => leistungFuerWebsite(z))])),
+      tarifLeistungen(t.id, t.paketeInklusive, Object.keys(v.pakete).some((id) => zustand(id) >= 5), undefined, v.funktionen).map((z) => leistungFuerWebsite(z))])),
     pakete: { liste: Object.entries(v.pakete).map(([id, preis]) => mitStufe(preisstufe(zustand(id)), { id, preis, enthaelt: v.paketEnthaelt[id] || [] })) },
     zusatzPlaner: block({ preis: v.zusatzPlaner }),
     standortStaffel: block({ liste: v.standortStaffel }),

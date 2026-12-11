@@ -9,6 +9,8 @@
 import { describe, it, expect } from "vitest";
 import { createHash } from "node:crypto";
 import fc from "fast-check";
+import { stufenFuer } from "../src/stufen.js";
+import { IN_VORBEREITUNG } from "../server/lib/leistungen.mjs";
 import {
   PREISVERSIONEN, AKTUELLE_PREISVERSION, ALTE_PREISVERSION, PREISVERSION_1203, preisversion, preisversionFuer, preisRechnen,
   rabattfaehig, tarifHatFunktion, funktionenDerVersion, versionWechseln, websitePreise, buchungPreisversionPruefen, PREISVERSION_CODE,
@@ -160,6 +162,29 @@ describe("Tarifzuordnung T6, R7, R8 (Beschluss 11.12.2026 Nr. 55)", () => {
     expect(tarifHatFunktion(AKTUELLE_PREISVERSION, "enterprise", "X99")).toBe(false);
     expect(tarifHatFunktion(AKTUELLE_PREISVERSION, undefined, "R7")).toBe(false);
     expect(() => tarifHatFunktion("1999-01-01", "basis", "R7")).toThrow();
+  });
+});
+
+describe("Tarifzuordnung in den Leistungszeilen (App, Rechner, Website)", () => {
+  const ZEIT = "Zeiterfassung (Ein- und Ausstempeln, Puffer, Offline-Erfassung, Standortprüfung)";
+  const KORR = "Stempelkorrekturen, Korrekturanträge und Zeitbestätigung";
+  it("2026-12-11: R7/R8 in Basis (nicht werbefähig: in Vorbereitung), T6 ab Business; höhere Tarife erben über „Alles aus …“", () => {
+    const z = (id) => stufenFuer(AKTUELLE_PREISVERSION).find((x) => x.id === id).leistungen;
+    expect(z("basis")).toEqual(expect.arrayContaining([ZEIT + IN_VORBEREITUNG, KORR + IN_VORBEREITUNG]));
+    expect(z("basis").some((x) => /Betriebsmittel/.test(x))).toBe(false);
+    expect(z("pro")).toContain("Betriebsmittelverwaltung");
+    expect(z("pro").some((x) => /Zeiterfassung|Stempelkorrekturen/.test(x))).toBe(false);
+    expect(z("enterprise").some((x) => /Betriebsmittel|Zeiterfassung/.test(x))).toBe(false);
+    expect(z("enterprise")[0]).toBe("Alles aus Business");
+  });
+  it("frühere Versionen behalten ihre Leistungstexte unverändert", () => {
+    for (const v of [ALTE_PREISVERSION, PREISVERSION_1203])
+      for (const t of stufenFuer(v)) expect(t.leistungen.some((x) => /Zeiterfassung|Stempelkorrekturen|Betriebsmittel/.test(x)), `${v} ${t.id}`).toBe(false);
+  });
+  it("Website-Ableitung: dieselben Zeilen mit Kennzeichen statt Textzusatz", () => {
+    const w = websitePreise({}, () => 3).leistungen;
+    expect(w.basis).toEqual(expect.arrayContaining([{ text: ZEIT, inVorbereitung: true }, { text: KORR, inVorbereitung: true }]));
+    expect(w.pro).toContainEqual({ text: "Betriebsmittelverwaltung", inVorbereitung: false });
   });
 });
 

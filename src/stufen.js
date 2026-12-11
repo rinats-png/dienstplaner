@@ -82,7 +82,7 @@ export const leistungenAnzeige = (leistungen, liste = BRANCHENMODULE, freigaben 
 export const stufenFuer = (versionId = AKTUELLE_PREISVERSION) => preisversion(versionId).tarife.map((t) => ({
   id: t.id, name: t.name, grund: t.grund, planerInklusive: t.planerInklusive, standorteInklusive: t.standorteInklusive,
   paketeFrei: t.paketeInklusive, preisversion: versionId,
-  leistungen: tarifLeistungen(t.id, t.paketeInklusive, einPaketBuchbar(BRANCHENMODULE, PAKET_FREIGABEN)) }));
+  leistungen: tarifLeistungen(t.id, t.paketeInklusive, einPaketBuchbar(BRANCHENMODULE, PAKET_FREIGABEN), undefined, preisversion(versionId).funktionen) }));
 
 /** Review L4: Tarifauswahl der Betreiberkonsole — liegt der gespeicherte Tarif nicht in der Preisversion des Betriebs,
  *  eine zusätzliche, gekennzeichnete Option für den aktuellen Wert (sonst springt die Auswahl still auf den ersten Tarif).
