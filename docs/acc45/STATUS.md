@@ -18,17 +18,17 @@ oder `"teilweise"`, jeweils mit Beleg (PR, Commit, Nachweis). „Geplant“, „
 <!-- AUTO:BEGIN -->
 Erzeugt aus `docs/acc45/work-packages.json` (Schema 2) mit `node werkzeug/acc45-backlog.mjs status-schreiben` — nicht von Hand ändern.
 
-**Pakete gesamt:** 336 · BLOCKED 117 · READY 27 · IN_PROGRESS 33 · REVIEW 14 · INTEGRATED 137 · DONE 8
+**Pakete gesamt:** 336 · BLOCKED 117 · READY 28 · IN_PROGRESS 33 · REVIEW 14 · INTEGRATED 136 · DONE 8
 
 | Strang | Pakete | BLOCKED | READY | IN_PROGRESS | REVIEW | INTEGRATED | DONE | offener Aufwand PT |
 |---|---|---|---|---|---|---|---|---|
 | ACC45 | 184 | 55 | 10 | 11 | 5 | 98 | 5 | 105,63–193,95 |
 | WP-19-Module | 15 | 6 | 0 | 8 | 0 | 1 | 0 | 62,5–97,5 |
 | Intelligence | 40 | 17 | 0 | 9 | 0 | 14 | 0 | 166–292 |
-| Folgepakete | 62 | 21 | 3 | 5 | 9 | 24 | 0 | 37–64,4 |
+| Folgepakete | 62 | 21 | 4 | 5 | 9 | 23 | 0 | 38–66,4 |
 | Extern/Entscheidungen | 35 | 18 | 14 | 0 | 0 | 0 | 3 | 19,6–44,6 |
 
-Offener Entwicklungsaufwand (ohne extern, ohne bedingtes WP-I35): **371,13–647,85 PT**. Integrierte Pakete zählen nicht mehr mit (bis 2026-11-03 zählten sie bis DONE weiter); was ihnen fehlt, steht als Statusstufe und in den externen Paketen.
+Offener Entwicklungsaufwand (ohne extern, ohne bedingtes WP-I35): **372,13–649,85 PT**. Integrierte Pakete zählen nicht mehr mit (bis 2026-11-03 zählten sie bis DONE weiter); was ihnen fehlt, steht als Statusstufe und in den externen Paketen.
 
 **Kritische Pfade** (offener Aufwand, Mitte der Spanne maßgeblich):
 
@@ -101,15 +101,15 @@ Vorhandenes Skript: deploy/sicherung/hilfen/bestaende-zaehlen.mjs. K4-Grundregel
 | W234 Docker-Erprobung von vps-deploy.sh auf Wegwerf-Runner | IN_PROGRESS | `w226/docker-erprobung` | Baut auf W226 auf (Stand 4a0799a7). Erprobung läuft; Integration geschützter Pfade gesondert freigabepflichtig. |
 | RECHT-1 Rechtstexte gegen tatsächliches Programmverhalten abgleichen | IN_PROGRESS | `–` | Betreiber 08.12.2026: eigenständiges priorisiertes Paket. |
 
-### Bereit zum Start (13)
+### Bereit zum Start (14)
 
-WR-5 (acc45, 2 PT) · ABN-C1 (acc45, 0,5–1 PT) · RST-9 (folge, 1–1,5 PT) · FREIGABE-S2 (folge, 0,5–1 PT) · WEBSITE-W3b (acc45, 0,5 PT) · ABN-S2-de (acc45, 0,25–0,5 PT) · ABN-S2-H (acc45, 0,25–0,5 PT) · MODINERT-L3 (acc45, 0,25–0,5 PT) · V4-4d (folge, 0,5–1 PT) · MODULPRUEFUNG-AUTO (acc45, 0,5–1,5 PT) · N04-UI (acc45, 0,5–2 PT) · E7W-LISTE (acc45, 0,25–1 PT) · WP40-TEXTABSTAND (acc45, 0,25–0,5 PT)
+WR-5 (acc45, 2 PT) · ABN-C1 (acc45, 0,5–1 PT) · RST-3 (folge, 1–2 PT) · RST-9 (folge, 1–1,5 PT) · FREIGABE-S2 (folge, 0,5–1 PT) · WEBSITE-W3b (acc45, 0,5 PT) · ABN-S2-de (acc45, 0,25–0,5 PT) · ABN-S2-H (acc45, 0,25–0,5 PT) · MODINERT-L3 (acc45, 0,25–0,5 PT) · V4-4d (folge, 0,5–1 PT) · MODULPRUEFUNG-AUTO (acc45, 0,5–1,5 PT) · N04-UI (acc45, 0,5–2 PT) · E7W-LISTE (acc45, 0,25–1 PT) · WP40-TEXTABSTAND (acc45, 0,25–0,5 PT)
 
 ### In Arbeit, fortsetzbar (24)
 
 WP-23 (acc45, 21–36 PT offen) · WP-40 (acc45, 1,5–2,25 PT offen) · WP-28b (folge, 0,5–1 PT offen) · WP-19.1 (wp19, 2–3 PT offen) · WP-19.4 (wp19, 4–6 PT offen) · WP-19.10 (wp19, 2–3 PT offen) · WP-19.12 (wp19, 2–4 PT offen) · WP-I4 (intelligence, 4–7 PT offen) · WP-I7 (intelligence, 7–13 PT offen) · WP-I16 (intelligence, 4–7 PT offen) · WP-I19 (intelligence, 8–14 PT offen) · WP-I20 (intelligence, 8–14 PT offen) · WP-I24 (intelligence, 2,5–4,5 PT offen) · WP-I29 (intelligence, 9–15 PT offen) · WP-I30 (intelligence, 2–4 PT offen) · WP-I31 (intelligence, 4,5–7,5 PT offen) · IMP-6 (acc45, 1,5–2,5 PT offen) · IMP-8 (acc45, 1–1,5 PT offen) · WP-48-GB (acc45, 0,5–1,5 PT offen) · WP-ZEIT (acc45, 4,5–7,5 PT offen) · V4-1 (folge, 1–1,5 PT offen) · E-DEPLOY-1 (acc45, 0,5–1 PT offen) · W234 (acc45, 0,13–0,5 PT offen) · RECHT-1 (acc45, 0,5–1,5 PT offen)
 
-### Integriert in `integration/centric-complete` (137)
+### Integriert in `integration/centric-complete` (136)
 
 | Paket | Beleg (PR, Merge-Commit) | Review |
 |---|---|---|
@@ -224,7 +224,6 @@ WP-23 (acc45, 21–36 PT offen) · WP-40 (acc45, 1,5–2,25 PT offen) · WP-28b 
 | REL-0 VPS-Zugang und Inventur: Forced-Command-Zugang nur für die lesende Produktionsinventur V-1 bis V-9 (Phase 1), Konto ohne Docker-Rechte mit root-Sammler (Phase 2, Entwurf) | #428 in integration/release-v4 (092be6e2), CI grün auf exaktem Kopf, Merge mit Kopf-Pin | Opus-Review #428 (FREIGABE nach AUF-1..3, H-a..H-d) am 2026-11-20 |
 | REL-1 Release-Automatisierung Stufe 1: Release-Gates (Werkzeug), Lückenanalyse, Release-Richtlinie | #427 (Merge-Commit 8e67ac0e), Auflagen #473 (16b4cdfb) und #477 (a1c8eafa) in integration/release-v4 | docs/acc45/REVIEW-NACHWEIS-2026-11-29.md (PR #653), Zeile #427: Delta-Review der Auflagen A1–A5 am Kopf-SHA 45ca057203c0e8aabe94f12784a635820afc5d18, Urteil MIT AUFLAGEN → Delta MERGEBAR; #473 und #477 Delta MERGEBAR |
 | DRIFT-D1-D3 Drift Detection D1–D3 (Sicherheit, Regelwerk, Wiederherstellung/Löschfristen) | PR #517 (97b08961) und #520 (3b91fb9d) in integration/release-v4 | D1/D2: Sonnet-Review FREIGABE (a64c38a966d6b29ef, unabhängig). D3: Opus-Review im ersten Durchgang nicht freigegeben (Registry-Zeile 45), im finalen Kopf 4b8848e0 behoben; Delta vom Koordinator geprüft, kein zweiter Opus-Durchgang. |
-| RST-3 REVIEW-NACHWEIS je Merge automatisch und G2-Sammelbelegliste mit Hash (P2-47 B3) | Commit bc59e919 (Release-Bündel) und PR #567 (Merge 2462f2ea) sind Vorfahren von acc45; werkzeug/review-nachweis.mjs im Repo. Workflow-Patch-Vorschlag bleibt Betreiberanteil (RST-3-nachweis.md); reviewt/Staging nicht belegt | – |
 | RST-7 Post-Deploy-, Rückweg- und A→B→A-Probe mit Wiederherstellungs- und Vorwärts-Reparaturnachweis | PR #558 in integration/release-v4 (Merge-Commit ff12dad1) | Opus-Review zu PR #558: FREIGABE auf Kopf ec4be2a6 (niedrige Hinweise ohne Änderung) |
 | V4-4b V4-4-Folge: visuelle QA für die Rolle Beschäftigte, gezielte Fokusauswahl, Breite 1024 px, Grenzen ehrlich | PR #539 in integration/release-v4 (Merge-Commit 64451364) | Sonnet-Review zu PR #539: MIT AUFLAGEN, danach zwei Delta-Checks, FREIGEGEBEN (unabhängig vom Schreiber) |
 | GATE-EW1 G6-Erstwechsel-Ausnahme erstwechselAusnahme.widerrufbuchProbe (E1–E15, Konfiguration, Schema, Fixtures, Tests, Mutationsprotokoll) | PR #535 in integration/release-v4 (Merge-Commit b015b349) | Unabhängige Reviews zu PR #535; Betreiber-Freigabe zum Merge 2026-11-25 |
@@ -425,7 +424,7 @@ WP-23 (acc45, 21–36 PT offen) · WP-40 (acc45, 1,5–2,25 PT offen) · WP-28b 
 | DRIFT-D1-D3 | INTEGRATED | ✓ | ✓ | T | ✓ | – | – | – |
 | RST-1 | REVIEW | ✓ | ✓ | – | – | – | – | – |
 | RST-2 | REVIEW | ✓ | ✓ | – | – | – | – | – |
-| RST-3 | INTEGRATED | ✓ | ✓ | – | ✓ | – | – | – |
+| RST-3 | READY | ✓ | ✓ | – | T | – | – | – |
 | RST-5 | REVIEW | ✓ | ✓ | – | T | – | – | – |
 | RST-7 | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
 | WEBSITE-W3b | READY | ✓ | ✓ | – | T | – | – | – |
@@ -466,9 +465,10 @@ WP-23 (acc45, 21–36 PT offen) · WP-40 (acc45, 1,5–2,25 PT offen) · WP-28b 
 
 ## Nachführung 2026-12-11 (Zweig s2/status-1011)
 
-- **Statuswechsel mit Beleg (5):** RST-3 (READY zu INTEGRATED; Commit bc59e919, PR #567), W220, W221, W230, W232 (REVIEW zu INTEGRATED; reine Bewertungsdokumente, Merge-Belege des Doku-Sammelzweigs W239; kein Code-Review, keine Abnahme).
+- **Statuswechsel mit Beleg (4):** W220, W221, W230, W232 (REVIEW zu INTEGRATED; reine Bewertungsdokumente, Merge-Belege des Doku-Sammelzweigs W239; kein Code-Review, keine Abnahme).
 - **Nur Stufe „integriert“ nachgeführt, Status unverändert:** WP-16c, WP-16, WP-15, WP-07b, RST-5, WP-14c (Code in acc45, offen sind Abnahme- und Fachfragen, Staging/VPS, bei RST-5 ein Review-Beleg, bei WP-14c F6), dazu Teilintegrationen bei WP-40, WP-21, OPT-4, WP-I9, WP-I16, WP-I19, WP-I20, WP-I31, WP-I4, WP-I7, WP-I24, WP-19.4, WP-19.12, WP-28b, WP-48, IMP-6, IMP-8 und weiteren (Details je Paket im Feld `integriert`).
 - **Nicht übernommen (vermutet):** E-15 bleibt READY; der Commit-Text „E-15 abgeschlossen“ betrifft laut Entscheidungsliste Codeschritte 1 bis 5, die Betreiber-Code-Rotation Z1 bis Z7 ist nicht belegt.
+- **RST-3:** Code belegt integriert (bc59e919, PR #567), Status bleibt READY und Stufe „integriert“ nur „teilweise“: der Release-Gate-Entwurf v4-r1.freigabe.ENTWURF.json (G9) und pruefungen/release-prozess-kadenz.test.js sind an RST-3 als offenen Befund gebunden; Anpassung erst nach REL-APP-3, damit Kandidat und Freigabeprozess unverändert bleiben.
 - **Widerspruch nur benannt:** ABN-A3 (PR #281 ist in acc45 gemergt, die Notiz nennt ihn zugleich offen und angehalten); Status unverändert BLOCKED.
 
 ## Klärungen und Widersprüche (2026-11-03)

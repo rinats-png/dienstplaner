@@ -4,10 +4,10 @@
   "anzahl": 336,
   "statusZaehlung": {
     "BLOCKED": 117,
-    "READY": 27,
+    "READY": 28,
     "IN_PROGRESS": 33,
     "REVIEW": 14,
-    "INTEGRATED": 137,
+    "INTEGRATED": 136,
     "DONE": 8
   },
   "jeStrang": {
@@ -37,10 +37,10 @@
     },
     "folge": {
       "pakete": 62,
-      "offen": 38,
+      "offen": 39,
       "restPT": {
-        "min": 37,
-        "max": 64.4
+        "min": 38,
+        "max": 66.4
       }
     },
     "extern": {
@@ -53,8 +53,8 @@
     }
   },
   "offenerAufwandPT": {
-    "min": 371.12500000000006,
-    "max": 647.8500000000001
+    "min": 372.12500000000006,
+    "max": 649.8500000000001
   },
   "kritischerPfad": {
     "summe": 54,
@@ -7199,12 +7199,12 @@
       "aufwandPT": {"min":1,"max":2},
       "steuerung": {"stand":"2026-12-07","rang":null,"blockade":null,"schreibbereich":[],"pruefung":"keine","historisch":"Gebaut (bc59e919)"},
       "abhaengigkeiten": [],
-      "status": "INTEGRATED",
+      "status": "READY",
       "stufen": {
         "implementiert": {"wert":true,"beleg":"Branch acc45/release/abn-s2-de-rst3: werkzeug/review-nachweis.mjs (zeile nur mit Reviewbericht und Positivform, sammelliste mit SHA-256, pruefen), Test pruefungen/review-nachweis.test.js (in pruefung:acc45-werkzeuge); Abgleich und Workflow-Patch-Vorschlag in docs/acc45/RST-3-nachweis.md; G2 und Workflows unveraendert"},
         "lokalGetestet": {"wert":true,"beleg":"lokal 2026-11-25 (Windows, TZ=UTC, --maxWorkers=1): review-nachweis 7/7 (vorher Import rot), release-pruefung 300/301 (1 Artefakt der node_modules-Junction im Worktree, nicht der Aenderung), acc45-werkzeuge, prozess-wachen, verdrahtung, doku gruen; 6 Mutationen je Schutz rot"},
         "reviewt": {"wert":false,"beleg":null},
-        "integriert": {"wert":true,"beleg":"Commit bc59e919 (Release-Bündel) und PR #567 (Merge 2462f2ea) sind Vorfahren von acc45; werkzeug/review-nachweis.mjs im Repo. Workflow-Patch-Vorschlag bleibt Betreiberanteil (RST-3-nachweis.md); reviewt/Staging nicht belegt"},
+        "integriert": {"wert":"teilweise","beleg":"Code belegt integriert, Status bleibt READY: Release-Gate-Entwurf v4-r1.freigabe.ENTWURF.json (G9) und pruefungen/release-prozess-kadenz.test.js sind an RST-3 als offenen Befund gebunden; Anpassung erst nach REL-APP-3 (Kandidat und Freigabeprozess unverändert). Commit bc59e919 (Release-Bündel) und PR #567 (Merge 2462f2ea) sind Vorfahren von acc45; werkzeug/review-nachweis.mjs im Repo. Workflow-Patch-Vorschlag bleibt Betreiberanteil (RST-3-nachweis.md); reviewt/Staging nicht belegt"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
