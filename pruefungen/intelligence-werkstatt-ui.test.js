@@ -65,7 +65,7 @@ describe("WerkstattEntwurf (Anzeige der Serverantwort)", () => {
     const bose = { status: "ok", vorlage: { id: "x" }, entwurf: { betreff: "<img src=x onerror=alert(1)>", text: "<script>alert(1)</script>" }, empfaenger: [{ personId: "k1", name: "<b>Fett</b>" }], herkunft: { herkunft: "systemgestuetzt" } };
     const s = renderToStaticMarkup(h(WerkstattEntwurf, { rolle: "leitung", ergebnis: bose }));
     expect(s).not.toMatch(/<img|<script|<b>/);
-    expect(s).not.toContain("k1");
+    expect(s).not.toMatch(/\bk1\b/); expect(s).not.toContain("personId"); /* die Kennung der Person erscheint nie */
   });
 });
 

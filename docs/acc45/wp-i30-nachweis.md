@@ -88,3 +88,9 @@ kein Netz, keine echten Daten.
 2. **Sprachen:** welche Sprachen die Betriebe brauchen, und eine Prüfung der vorformulierten Fassungen durch Sprachkundige (Betreiberwissen). Nicht lateinische Schriften (ru, uk, ar) brauchen eine Entscheidung zur Schriftregel: die Namenspolitik des Gateways sperrt fremde Schrift (`fremdeSchrift: sperren`), eine Modellübersetzung in diese Sprachen wird dort vom Gateway verworfen.
 3. **Herkunft „systemgestützt und manuell bearbeitet“** ist im Beschluss nicht genannt (nur „KI-unterstützt und manuell bearbeitet“); sinngemäß ergänzt, Wortlaut rechtlich bestätigen (zusammen mit H-32/H-33 und der Rechtsprüfung `P18-KI-KENNZEICHNUNG-RECHTSPRUEFUNG.md`). Unbekannte Herkunft wird als „ki“ gekennzeichnet.
 4. **Modelltext live** weiter erst nach E-25/E-26; kein Gateway im Weg.
+
+## Review-Nachträge (Opus-Review 11.12.2026)
+
+- **Freie Vorlage und Entwurfsregel (C-3):** die Vorlage `freitext` (Stichworte) umgeht die Entwurfsregel (`&& !frei`): die Planerin kann Unveröffentlichtes selbst hineinschreiben; die Empfänger richten sich nach dem heutigen Tag. Bewusst so (der Text stammt von der Absenderin selbst, nicht aus dem Plan); in der Rechtematrix ausdrücklich genannt.
+- **Vorgemerkt, nicht umgesetzt (C-1):** die Eingabewarnung erkennt nur deutsche Gesundheitsbegriffe. Vor dem Gateway-Weg bzw. E-25 auf weitere Sprachen nachziehen.
+- **Vorgemerkt, nicht umgesetzt (C-2, betrifft WP-I31):** der F6-Erklärtext-Pfad ruft das Gateway ohne lokale `textPruefen`-Vorprüfung (nur der neue Zuordnungspfad prüft vorher). Vor dem Einhängen eines Gateways angleichen (der alte Test sendet „ZEBRA-4711“ und erwartet den Aufruf; Test dann bewusst anpassen).
