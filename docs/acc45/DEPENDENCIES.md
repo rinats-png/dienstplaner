@@ -4,7 +4,7 @@ Erzeugt von `werkzeug/acc45-backlog.mjs` aus `docs/acc45/work-packages.json` (ni
 
 **Kritischer Pfad gemeinsam** (offener Entwicklungsaufwand, ohne extern): WP-I4 → WP-I7 → WP-I8 → WP-I9 → WP-I34 → WP-I37 = **39–69 PT**
 **Ohne Intelligence:** WP-23 = **21–36 PT**
-**Offener Entwicklungsaufwand:** 371,38–648,35 PT in 159 Paketen (zuzüglich 32 externe Abnahmen/Entscheidungen)
+**Offener Entwicklungsaufwand:** 371,13–647,85 PT in 158 Paketen (zuzüglich 32 externe Abnahmen/Entscheidungen)
 
 WP-09 ist nur Livegang-Reihenfolge und zählt im Pfad nicht als Abhängigkeit. Der Graph zeigt nur offene Pakete.
 
@@ -67,7 +67,6 @@ flowchart LR
     K4_P8["K4-P8<br/>BLOCKED"]
     WEBSITE_W7["WEBSITE-W7<br/>BLOCKED"]
     WEBSITE_W8["WEBSITE-W8<br/>BLOCKED"]
-    WEBSITE_W8_1["WEBSITE-W8-1<br/>BLOCKED"]
     W225_LIEFERUNG["W225-LIEFERUNG<br/>BLOCKED"]
     W227_BETRIEB["W227-BETRIEB<br/>BLOCKED"]
     W226["W226<br/>REVIEW"]
@@ -694,7 +693,7 @@ flowchart LR
 | V4-4c | folge | P2 | 1–2 | 1–2 | V4-4 | – | sonnet | BLOCKED |
 | V4-4e | folge | P2 | 0,5–1 | 0 | – | – | sonnet | INTEGRATED |
 | V4-4d | folge | P2 | 0,5–1 | 0,5–1 | V4-4b, V4-4e | – | sonnet | READY |
-| WEBSITE-W8-1 | acc45 | P1 | 0,25–0,5 | 0,25–0,5 | – | – | sonnet | BLOCKED |
+| WEBSITE-W8-1 | acc45 | P1 | 0,25–0,5 | 0 | – | – | sonnet | INTEGRATED |
 | W225 | acc45 | P0 | 0,5–1 | 0 | – | daten.mjs, rechte.mjs, package.json | opus | INTEGRATED |
 | W225-LIEFERUNG | acc45 | P0 | 0,25–0,5 | 0,25–0,5 | W225 | – | sonnet | BLOCKED |
 | W227 | acc45 | P1 | 0,5–1 | 0 | W233 | – | sonnet | INTEGRATED |
