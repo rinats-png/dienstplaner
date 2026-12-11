@@ -381,3 +381,38 @@ Mutationsproben (lokal, zurückgenommen): Rolle `subplaner` zugelassen, Modulpr�
 3. Sicht der Rolle: Planung und Leitung haben kein `sichtIstDaten`, also ist jede Ist-Zeit verfügbar; sollte künftig eine Teilrolle den Weg bekommen (R-5, Schichtverantwortung), wirkt `istVerfuegbar` auf der Sicht automatisch — dann aber auch Rollen- und Posten-/Objektzuständigkeit neu entscheiden.
 4. **Bedingung vor jeder Weitergabe (OB-1/3/4):** Der Hinweis zu kleinen Zahlen genügt dafür nicht. Ein Soll von 1 oder 2 legt Anwesenheit oder Abwesenheit einzelner Personen offen; vor einer Weitergabe an Dritte ist Unterdrücken oder Vergröbern (zum Beispiel Zusammenfassen über Posten oder Tage) nötig. Heute ist der Bericht nur für Planung und Leitung, deshalb genügt der Hinweis. Offene fachliche Punkte: Mindestzahl 3 (Modulplan 3 e: fachlich zu entscheiden); Kundenrolle bleibt 403 (wie `berichtZugriffFuer`), obwohl die Matrix sie sonst der Leitung gleichstellt; Demo-Sitzungen (Leitung/Planung) dürfen den Bericht der Demo-Daten lesen (wie die Browser-Ausgabe).
 5. Bekannte Lücken: PDF, Weitergabe an Dritte, Oberflächen-Umstellung auf den Endpunkt, N-OB2, Browser-E2E des Endpunkts (nicht gefahren; der Weg ist eine reine API).
+
+## 7 Abnahme Funktionsdienst (WP-19.8), Teil von WP-19.13 (2026-12-11)
+
+Zweig `sammel/wp19-1112`. Autonome Prüfung gegen die Akzeptanztests (f) in `WP19-MODULPLAN.md` Abschnitt 8; nur synthetische Daten. **Kein Modulstatus geändert:** das Modul steht
+unverändert auf „vorlaeufig“, der Betriebsschalter bleibt Vorgabe aus (nur im Wegwerfbetrieb der Tests an); nichts in der Produktion aktiviert. Dieser Abschnitt ersetzt weder die
+unabhängige Prüfung noch den Prüfbetrieb-Lauf.
+
+**Befund und Behebung (kleiner, eindeutiger Rest laut Paketnotiz).** `funktionsBefunde` (Besetzungs- und Qualifikationshinweise je Funktionsbereich, F2 a) hatte außerhalb von
+Modul und Tests keinen Aufrufer: Die Hinweise erreichten die Einteilungsprüfung nie. Jetzt rechnet `branchenBefunde` (`server/lib/branchenbefunde.mjs`, Andockpunkt A2, drei Zeilen wie
+bei den Posten) sie mit: nur bei wirkendem Modul (Paket, Schalter, Status), nur für eine Person mit Einteilung auf den Tag, nur als Hinweis der Befundart „branche“ (sperrt nie), ohne
+Namen im Text. Die Nachrechnung des Servers (ohne Besetzung des Dienstes) rechnet unverändert keine Branchenbefunde. Keine Änderung an Rechten, Sicht, Schreibweg oder Registry.
+
+**Belege.** `pruefungen/wp19-8-funktionsdienst-anbindung.test.js` (8 Tests, Einteilungsprüfung über `einteilungsBefunde`) und `pruefungen/wp19-abnahme-funktionsdienst.test.js`
+(15 Tests, Kennungen FD-1 bis FD-7; Server über den echten Handler `server/funktionen/daten.mjs` mit Dateiablage im Wegwerfordner, feste Uhr nur für `Date`). Beide in `npm run pruefung:modulabnahme`.
+
+| Kennung | Kriterium (f) | Ergebnis |
+|---|---|---|
+| FD-1 | OP-Saal mit Soll 3 im Frühdienst, zwei zugeordnet → Hinweis | erfüllt: „2 von 3 besetzt“, `FUNKTION-BESETZUNG-01`, Stufe hinweis, Befundart branche, sperrt nie, keine Person im Text; Person ohne Zuordnung und anderer Tag: nichts |
+| FD-2 | Qualifikation „Fachweiterbildung OP“ fehlt → Hinweis mit Regel-ID und Prüfstatus `provisional` | erfüllt: `FUNKTION-QUAL-01`, Quelle „Vorgabe des Betriebs (vorläufig)“; mit Qualifikation und voller Besetzung kein Befund |
+| FD-3 | Tagesaufgaben unverändert | erfüllt im Sinn: das Speichern der Zuordnung ändert außer den Modulfeldern und den Einstellungen nichts im Betrieb (Gleichheit des übrigen Betriebs); die Aufgabenfunktion selbst ist nicht berührt |
+| FD-4 | Beschäftigte sehen eigenen Funktionsbereich; Betriebsrat keine Einzelzuordnung | erfüllt: Beschäftigte nur den eigenen Eintrag, Betriebsrat keinen und kein Schreibweg (403); Schichtverantwortung und Beschäftigte schreiben wirkungslos oder abgewiesen (Stand unverändert); Bereiche nur durch die Leitung (Planung 403) |
+| FD-5 | Aufwertung ohne Quelle unmöglich | erfüllt: ohne Prüfstatus, Quelle, Fundstelle, Fassung, gültig ab, Prüfzeitpunkt, vor Gültigkeit, zurückgezogen oder „recht“ bleibt es Hinweis; mit vollständig geprüftem Wert „Achtung“ mit Quelle im Befund (Kontrolle), nie eine Sperre |
+| FD-6 | parallele Zuordnung zweier Planer → 409 | erfüllt: zweiter Schreiber mit altem Stand 409 „konflikt“, nichts überschrieben, nach neuem Lesen gehen beide Änderungen durch |
+| FD-7 | Negativfälle des Schreibwegs (Ergänzung) | erfüllt: unbekannter Bereich, fremde Person, Tag außerhalb ±731 Tage, ungültiger Tag je 403; Bereich mit zugeordneten Personen nicht löschbar (Waisenschutz) |
+| FD-8 | UI 360 px | nicht in diesem Lauf: die Zielgrößen und Querscroll-Signale aller zwölf Oberflächen rechnet `modul-abnahme-oberflaeche.test.js` aus den Stilregeln; eine Browser-Abnahme der Funktionsdienst-Oberfläche (Pflege der Bereiche und Zuordnung, `src/module/funktionsdienst-pflege.js`) steht aus |
+
+**Mutationsproben (lokal, zurückgenommen, `git status` danach sauber).** Anbindung in `branchenbefunde.mjs` entfernt: 3 der 15 bzw. 2 der 8 Tests rot; Waisenschutz im Schreibweg
+(`modul-wege.mjs`) aus: FD-7 rot; Prüfung „geprüft“ in `regelwertAnwenden` entfernt: FD-5 rot; `modulAktiv` in `funktionsBefunde` entfernt: Anbindungstest „Modul aus, Paket fehlt, geplant“ rot.
+(Die zweite Verteidigung `pruefeRegelwert` – „achtung“ nur geprüft – ist durch die erste verdeckt, deshalb dort keine Mutation rot; gewollte Tiefenverteidigung.)
+
+**Offen für die Fertigstellung von WP-19.8 und WP-19.13.**
+- Unabhängige Prüfung (nicht die eigene Abnahme dieses Abschnitts; Schreibweg-Review kurz, Opus laut Plan 8 (g)) und Prüfbetrieb-Lauf (Staging mit synthetischen Daten).
+- Browser-Abnahme der Oberfläche (FD-8); e2e-Seed und -Spec wären analog `wp19-abnahme-pflege` zu ergänzen.
+- Fachvorbehalt FN-23 (Qualifikationsvorgaben je Funktionsbereich, Fachberater/Kunde): kein Blocker für den Hinweisbetrieb; der Code rechnet konservativ (Hinweis, nie Sperre).
+- Der Registertext des Moduls („Qualifikationen je Bereich werden noch nicht geprüft“, `server/lib/branchenmodule.mjs`, auch in `website/preise.json` und den Vergleichsbasen) ist seit dieser Anbindung zu vorsichtig (Qualifikationen werden bei der Einteilung als Hinweis geprüft). Bewusst nicht geändert: Produktaussage, Website und Basisdateien; Entscheidung beim Koordinator.
