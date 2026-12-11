@@ -226,10 +226,29 @@ const APP_PIN_ERSETZT = Object.freeze([
    "      onGespeichert: (b) => { zustellungAnstossen(b); },"],
   ["          {(m.protokoll || []).length === 0 && <div", "          {m.protokoll.length === 0 && <div"],
   ["          {(m.protokoll || []).map((l) => (", "          {m.protokoll.map((l) => ("],
+  /* Zwischenabnahme 2026-12-11 (C-3, Nachbesserung): Betriebsrat-Auswertung im Lade- und Leerzustand mit h1. Gleiche Zeilenzahl, nur Struktur,
+     kein Radius, keine Farbe, kein Inline-Stil. */
+  ["    return <div><H1>Auswertung</H1><Card><Leer titel=\"Die Auswertung wird berechnet\" text=\"Das dauert bei großen Betrieben einen Moment. Die Seite aktualisiert sich von selbst.\" /></Card></div>;",
+   "    return <Card><Leer titel=\"Die Auswertung wird berechnet\" text=\"Das dauert bei großen Betrieben einen Moment. Die Seite aktualisiert sich von selbst.\" /></Card>;"],
+  ["    return <div><H1>Auswertung</H1><Card><Leer titel=\"Keine Auswertung\" text={stand.text || \"Die Auswertung liefert der Server nur an den Betriebsrat.\"} /></Card></div>;",
+   "    return <Card><Leer titel=\"Keine Auswertung\" text={stand.text || \"Die Auswertung liefert der Server nur an den Betriebsrat.\"} /></Card>;"],
   /* Zwischenabnahme 2026-12-11: fehlendes schließendes Anführungszeichen im Hinweis „Für Tablet und Rechner ausgelegt“
      („Meine Schichten“). Gleiche Zeilenzahl, nur Text, kein Radius, keine Farbe, kein Inline-Stil. */
   ['{istBetreiber ? " diese Konsole" : " „Meine Schichten“"} die vorgesehene Ansicht', '{istBetreiber ? " diese Konsole" : " „Meine Schichten"} die vorgesehene Ansicht']]);
+/* Zwischenabnahme 2026-12-11 (B-3, WCAG 2.5.8): src/ui/geraete.js — der Schalter ist in jeder Breite 24 px hoch. Gleiche Zeilenzahl (Kommentar und Regel
+   je eine Zeile), kein Radius, keine Farbe, kein Inline-Stil; die Rückrechnung setzt beide Zeilen wörtlich zurück (genau einmal). */
+const GERAETE_B3 = [[
+  "/* WP-21 Teil 2: Schalter (Ein/Aus) waren 40x23 px gross (gemessen im Monatsplan bei 932x430); auf Telefon und Tablet 24 px hoch; seit Zwischenabnahme B-3 in jeder Breite (WCAG 2.5.8, 24 px). */\n.schalter{height:24px;} .schalter i{top:3px;}",
+  "/* WP-21 Teil 2: Schalter (Ein/Aus) waren 40x23 px gross (gemessen im Monatsplan bei 932x430); auf Telefon und Tablet 24 px hoch. */\n@media (max-width: ${UMBRUCH.seitenleiste}px){ .schalter{height:24px;} .schalter i{top:3px;} }"]];
 function ohneAppPin(datei, text) {
+  if (datei === "src/ui/geraete.js") {
+    let g = text;
+    for (const [neu, alt] of GERAETE_B3) {
+      if (g.split(neu).length !== 2) throw new Error("Zeile in geraete.js nicht genau einmal: " + neu);
+      g = g.replace(neu, () => alt);
+    }
+    return g;
+  }
   if (datei !== "src/App.jsx") return text;
   let t = text;
   for (const z of APP_PIN_ZEILEN) {
