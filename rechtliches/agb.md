@@ -1,6 +1,6 @@
 # Allgemeine Geschäftsbedingungen
 
-**Status: ENTWURF — in der Anwendung öffentlich einsehbar; keine Vertragsgrundlage.** Funktion: Vertragsentwurf. Er wird Kunden nicht als verbindliche Vertragsgrundlage angeboten und nicht in Verträge einbezogen. Revision R3.1, Stand 2026-12-10 (R3: 2026-12-09, R2: 2026-11-07). KI-gestützt vorbereiteter Arbeitsentwurf: keine Rechtsberatung, kein Kanzleigutachten, keine anwaltliche Prüfung, keine Rechtsfreigabe. Vor Verwendung ist eine anwaltliche AGB-Prüfung (§§ 305 ff. BGB, Unternehmerverkehr) erforderlich. Mit „AGB-rechtlich zu prüfen“ gekennzeichnete Klauseln sind ausdrücklich nicht als wirksam anzusehen. Die Paragrafenzählung entspricht dem Altbestand, weil der Quelltext (`server/lib/paketstand.mjs`) auf § 4 Abs. 4 verweist.
+**Status: ENTWURF — in der Anwendung öffentlich einsehbar; keine Vertragsgrundlage.** Funktion: Vertragsentwurf. Er wird Kunden nicht als verbindliche Vertragsgrundlage angeboten und nicht in Verträge einbezogen. Revision R3.2, Stand 2026-12-11 (R3.1: 2026-12-10, R3: 2026-12-09, R2: 2026-11-07). KI-gestützt vorbereiteter Arbeitsentwurf: keine Rechtsberatung, kein Kanzleigutachten, keine anwaltliche Prüfung, keine Rechtsfreigabe. Vor Verwendung ist eine anwaltliche AGB-Prüfung (§§ 305 ff. BGB, Unternehmerverkehr) erforderlich. Mit „AGB-rechtlich zu prüfen“ gekennzeichnete Klauseln sind ausdrücklich nicht als wirksam anzusehen. `[ZU_KLAEREN: …]` kennzeichnet nur noch Angaben und Vertragsparameter, die der Betreiber liefern oder entscheiden muss; solange eine solche Marke steht, ist der Text nicht veröffentlichungsreif. Offene Rechtsfragen für die externe Prüfung stehen gesammelt in `docs/legal/RECHTSTEXTE-PRUEFPUNKTE.md`. Die Paragrafenzählung entspricht dem Altbestand, weil der Quelltext (`server/lib/paketstand.mjs`) auf § 4 Abs. 4 verweist.
 
 ## § 1 Geltungsbereich und Vertragspartner
 
@@ -8,11 +8,11 @@
 
     Rinat Schmidt, Berliner Straße 49, 64839 Münster (die Gründung der CENTRIC UG (haftungsbeschränkt) ist in Vorbereitung)
 
-Vertragspartner ist die oben genannte natürliche Person. [ZU_KLAEREN: Übergang des Vertrags auf die Gesellschaft nach deren Eintragung (Vertragsübernahme, Information der Kunden) rechtlich klären, bevor ein entgeltlicher Vertrag geschlossen wird.]
+Vertragspartner ist die oben genannte natürliche Person; sie handelt im eigenen Namen. Die Gesellschaft besteht noch nicht und ist nicht Vertragspartnerin. Ein Wechsel des Vertragspartners bedarf nach den allgemeinen Regeln der Zustimmung des Kunden.
 
 — nachfolgend „Anbieter“ — an den Kunden.
 
-(2) Das Angebot richtet sich ausschließlich an Unternehmer im Sinne des § 14 BGB, juristische Personen des öffentlichen Rechts und öffentlich-rechtliche Sondervermögen. Verbraucher sind keine Kunden. [ZU_KLAEREN: Der Bestellprozess muss die Unternehmereigenschaft tatsächlich abfragen und dokumentieren; sonst gelten Verbraucherpflichten (u. a. Widerrufsbelehrung).]
+(2) Das Angebot richtet sich ausschließlich an Unternehmer im Sinne des § 14 BGB, juristische Personen des öffentlichen Rechts und öffentlich-rechtliche Sondervermögen. Verbraucher sind keine Kunden. Der Kunde bestätigt seine Unternehmereigenschaft im Bestellformular (`einzelvertrag.md`); ohne diese Bestätigung kommt kein Vertrag zustande.
 
 (3) Abweichende Bedingungen des Kunden werden nicht Vertragsbestandteil, auch wenn ihnen nicht ausdrücklich widersprochen wird. Individualvereinbarungen und das gebuchte Leistungsblatt gehen diesen Bedingungen vor. Der Einzelvertrag wird über ein Bestellformular geschlossen (Entwurf `einzelvertrag.md`); Service- und Supportbeschreibung siehe dort, Anlage S.
 
@@ -26,7 +26,7 @@ Vertragspartner ist die oben genannte natürliche Person. [ZU_KLAEREN: Übergang
 
 (4) **Keine Rechtsberatung, Verantwortung des Kunden.** CENTRIC enthält Prüfungen, die auf arbeitszeit-, jugendarbeitsschutz-, mutterschutz- und schwerbehindertenrechtliche Vorschriften Bezug nehmen. Sie sind Hinweise und ersetzen weder eine rechtliche noch eine betriebsärztliche Beurteilung. Die rechtliche und organisatorische Verantwortung für Beschäftigungsverhältnisse, Dienstplanung und Einhaltung des Arbeitszeitrechts liegt beim Kunden als Arbeitgeber; ein fehlender Befund der Software ist keine Gewähr für rechtmäßige Dienstpläne. Tarifverträge, Betriebsvereinbarungen und behördliche Bewilligungen kennt die Software nur, soweit der Kunde sie hinterlegt. Der Anbieter schuldet die vertragsgemäße Funktion der ausdrücklich zugesagten Prüfungen; eine darüber hinausgehende Haftung richtet sich nach § 8.
 
-(5) **KI-Funktionen.** Eine KI-gestützte Funktion ist nur Vertragsbestandteil, wenn sie aktiviert, vom Anbieter freigegeben und in der Leistungsbeschreibung aufgeführt ist. Vorschläge werden als solche gekennzeichnet und ersetzen keine menschliche Entscheidung. [ZU_KLAEREN: Derzeit ist keine Live-KI freigegeben; siehe `ki-verordnung-intelligence.md`.]
+(5) **KI-Funktionen.** Eine KI-gestützte Funktion ist nur Vertragsbestandteil, wenn sie aktiviert, vom Anbieter freigegeben und in der Leistungsbeschreibung aufgeführt ist. Vorschläge werden als solche gekennzeichnet und ersetzen keine menschliche Entscheidung. Derzeit ist keine KI-Funktion live geschaltet (Betreiberangabe 09.12.2026); siehe `ki-verordnung-intelligence.md`.
 
 ## § 3 Vertragsschluss, Testphase
 
@@ -36,29 +36,29 @@ Vertragspartner ist die oben genannte natürliche Person. [ZU_KLAEREN: Übergang
 
 (3) Während der Testphase besteht kein Anspruch auf Verfügbarkeit nach § 6. Echte Beschäftigtendaten sollen erst eingegeben werden, wenn ein Vertrag zur Auftragsverarbeitung nach Art. 28 DSGVO geschlossen ist.
 
-(4) Daten aus abgelaufenen Testzugängen werden nach Ablauf einer Aufbewahrungsfrist gelöscht; der Quelltext sieht 90 Tage vor. In dieser Zeit kann der Kunde die Übernahme in einen kostenpflichtigen Vertrag verlangen. [ZU_KLAEREN: Erforderlichkeit der 90 Tage begründen; Zusage nur, soweit der Löschlauf belegt eingeschaltet ist; Wirkung auf Sicherungskopien.]
+(4) Daten aus abgelaufenen Testzugängen werden nach Ablauf einer Aufbewahrungsfrist gelöscht; der Quelltext sieht 90 Tage vor. In dieser Zeit kann der Kunde die Übernahme in einen kostenpflichtigen Vertrag verlangen. Eine Zusage zur Löschung nach dieser Frist wird nur gegeben, soweit der automatische Löschlauf belegt eingeschaltet ist; Kopien in Sicherungen bleiben nach dem Sicherungsplan bestehen (§ 11 Abs. 3).
 
 ## § 4 Preise und Zahlung
 
-(1) Abgerechnet wird [ZU_KLAEREN: Abrechnungseinheit, bisher je Standort und Monat] nach dem gebuchten Tarif. Alle Preise verstehen sich netto zuzüglich gesetzlicher Umsatzsteuer. [ZU_KLAEREN: Preisblatt, Tarife, Umsatzsteuer- bzw. Kleinunternehmerstatus; keine pauschale Aussage.]
+(1) Abgerechnet wird nach dem Altbestand je Standort und Monat nach dem gebuchten Tarif. Alle Preise verstehen sich netto zuzüglich gesetzlicher Umsatzsteuer. [ZU_KLAEREN: B-04 Umsatzsteuerstatus (Kleinunternehmer ja oder nein): bei „ja“ entfällt „zuzüglich gesetzlicher Umsatzsteuer“ zugunsten eines Hinweises nach § 19 UStG; B-15 Preisblatt, Tarife und Abrechnungseinheit.]
 
-(2) Zugänge sind im Standortpreis enthalten; die Zahl der Zugänge wirkt nicht auf den Preis. [ZU_KLAEREN: bestätigen, ob dies vertraglich so gewollt ist.]
+(2) Zugänge sind im Standortpreis enthalten; die Zahl der Zugänge wirkt nicht auf den Preis (Altbestand; Preismodell siehe B-15 in Absatz 1).
 
 (3) Überschreitet ein Standort dauerhaft die Grenzen des gebuchten Tarifs, steigt er nach dem Altbestand mit dem folgenden Abrechnungsmonat in den nächsthöheren Tarif, nachdem der Anbieter in Textform informiert hat. **AGB-rechtlich zu prüfen** (einseitige Preisanpassung); die Klausel darf nur stehen, wenn die Software genau so arbeitet und der Kunde der Hochstufung wirksam zugestimmt hat.
 
-(4) Branchenpakete werden zusätzlich berechnet, soweit sie nicht im Tarif enthalten sind. [ZU_KLAEREN: Preise der Pakete.]
+(4) Branchenpakete werden zusätzlich berechnet, soweit sie nicht im Tarif enthalten sind; die Preise der Pakete stehen im Preisblatt (B-15).
 
 (5) Kommt ein Standort im laufenden Monat hinzu oder entfällt er, wird taggenau anteilig abgerechnet.
 
-(6) Rechnungen sind innerhalb von [ZU_KLAEREN: Zahlungsziel in Tagen] ab Zugang ohne Abzug fällig. Bei Verzug gelten die gesetzlichen Regelungen.
+(6) Rechnungen sind innerhalb von [ZU_KLAEREN: B-16 Zahlungsziel in Tagen] ab Zugang ohne Abzug fällig. Bei Verzug gelten die gesetzlichen Regelungen.
 
-(7) Ein Sperrungsrecht besteht nur nach Fristsetzung und Androhung in Textform bei erheblichem Zahlungsverzug und unter Wahrung der Verhältnismäßigkeit. [ZU_KLAEREN: Schwelle (Altbestand: mehr als zwei Monatsbeträge, 14 Tage Frist) bestätigen.] Der Bestand bleibt während der Sperrung erhalten; ein Datenexport nach § 11 bleibt möglich.
+(7) Ein Sperrungsrecht besteht nur nach Fristsetzung und Androhung in Textform bei erheblichem Zahlungsverzug und unter Wahrung der Verhältnismäßigkeit. [ZU_KLAEREN: B-16 Schwelle für die Sperrung (Altbestand: mehr als zwei Monatsbeträge, 14 Tage Frist).] Der Bestand bleibt während der Sperrung erhalten; ein Datenexport nach § 11 bleibt möglich.
 
 ## § 5 Laufzeit und Kündigung
 
 (1) Der Vertrag läuft auf unbestimmte Zeit, sofern nichts anderes vereinbart ist.
 
-(2) [ZU_KLAEREN: Kündigungsfrist und Mindestlaufzeit; Altbestand: ein Monat zum Monatsende.]
+(2) [ZU_KLAEREN: B-17 Kündigungsfrist und Mindestlaufzeit; Altbestand: ein Monat zum Monatsende.]
 
 (3) Das Recht zur außerordentlichen Kündigung aus wichtigem Grund bleibt unberührt.
 
@@ -68,13 +68,13 @@ Vertragspartner ist die oben genannte natürliche Person. [ZU_KLAEREN: Übergang
 
 ## § 6 Verfügbarkeit, Wartung, Wiederherstellung
 
-(1) Der Anbieter betreibt den Dienst nach dem Stand der Technik. Eine bestimmte Verfügbarkeit wird nicht garantiert. Der Kunde kann Störungen melden; der Anbieter bemüht sich in angemessener Weise um Behebung. [ZU_KLAEREN: AGB-rechtliche Prüfung dieser Klausel (Transparenz, Angemessenheit, Verhältnis zu Haftung und Gewährleistung). Betreiberentscheidung 2026-11-07: vorläufig keine vertraglich garantierte Verfügbarkeit; ob später eine Zusage mit Messpunkt, Messperiode, Wartungsfenster, Ausnahmen und Rechtsfolgen vereinbart werden soll, ist offen.]
+(1) Der Anbieter betreibt den Dienst nach dem Stand der Technik. Eine bestimmte Verfügbarkeit wird nicht garantiert. Der Kunde kann Störungen melden; der Anbieter bemüht sich in angemessener Weise um Behebung. Betreiberentscheidung 2026-11-07: vorläufig keine vertraglich garantierte Verfügbarkeit. [ZU_KLAEREN: B-22 Soll später eine Verfügbarkeitszusage (Messpunkt, Messperiode, Wartungsfenster, Ausnahmen, Rechtsfolgen) vereinbart werden? Ohne Entscheidung bleibt es bei keiner Zusage.] Die AGB-rechtliche Prüfung dieser Klausel (Transparenz, Angemessenheit, Verhältnis zu Haftung und Gewährleistung) steht aus.
 
-(2) Bei Störungen informiert der Anbieter im Rahmen seines Störungsverfahrens. Wartungsarbeiten werden mit angemessener Vorlaufzeit angekündigt, soweit kein dringender Sicherheitsanlass vorliegt. [ZU_KLAEREN: Wartungsfenster und Vorlauf.]
+(2) Bei Störungen informiert der Anbieter im Rahmen seines Störungsverfahrens. Wartungsarbeiten werden mit angemessener Vorlaufzeit angekündigt, soweit kein dringender Sicherheitsanlass vorliegt. Ein festes Wartungsfenster und eine feste Vorlaufzeit sind nicht vereinbart.
 
 (3) **Hinweis zur Zeiterfassung.** Ist die Anwendung nicht erreichbar, können Beschäftigte unter Umständen nicht online stempeln; die Anwendung puffert Stempelereignisse auf dem Gerät, ohne dass dies eine Gewähr für Vollständigkeit ist. Der Kunde hat ein Ersatzverfahren vorzuhalten. Die Pflicht zur Erfassung der Arbeitszeit trifft den Kunden als Arbeitgeber, nicht den Anbieter. Sie folgt nach dem Beschluss des Bundesarbeitsgerichts vom 13.09.2022 (1 ABR 22/21) aus § 3 Abs. 2 Nr. 1 des Arbeitsschutzgesetzes (Pflicht, für eine geeignete Organisation zu sorgen und die erforderlichen Mittel bereitzustellen); § 16 Abs. 2 des Arbeitszeitgesetzes regelt daneben nur die Aufzeichnung der über die werktägliche Arbeitszeit hinausgehenden Arbeitszeit und das Verzeichnis nach § 7 Abs. 7 mit einer Aufbewahrung von mindestens zwei Jahren.
 
-(4) Sicherung und Wiederherstellung sind nur im ausdrücklich zugesagten Umfang Vertragsinhalt. Der Anbieter sichert den Bestand nach seinem Sicherungsverfahren (Anlage 1 des AVV); eine vollständige Wiederherstellbarkeit ist derzeit nicht nachgewiesen und wird nicht zugesagt. [ZU_KLAEREN: zugesagtes Wiederherstellungsziel (RPO/RTO), aktuelle externe Wiederherstellungsprobe.]
+(4) Sicherung und Wiederherstellung sind nur im ausdrücklich zugesagten Umfang Vertragsinhalt. Der Anbieter sichert den Bestand nach seinem Sicherungsverfahren (Anlage 1 des AVV); eine vollständige Wiederherstellbarkeit ist derzeit nicht nachgewiesen und wird nicht zugesagt; ein Wiederherstellungsziel (RPO/RTO) ist nicht festgelegt und wird nicht zugesagt.
 
 (5) Die Service- und Supportbeschreibung (Anlage S zu `einzelvertrag.md`) beschreibt Störungsmeldung, Wartung und Sicherung ohne Verfügbarkeitszusage.
 
@@ -90,7 +90,7 @@ Vertragspartner ist die oben genannte natürliche Person. [ZU_KLAEREN: Übergang
 
 (5) Der Kunde nutzt die Software nicht zur Überwachung über den zur Dienstplanung erforderlichen Umfang hinaus.
 
-(6) Meldungen über Sicherheitsvorfälle erfolgen an [ZU_KLAEREN: erreichbarer Meldeweg].
+(6) Meldungen über Sicherheitsvorfälle erfolgen an [ZU_KLAEREN: B-11 erreichbarer Meldeweg].
 
 (7) Der Kunde stellt den Anbieter von Ansprüchen Dritter frei, die auf einer vertragswidrigen Nutzung beruhen. **AGB-rechtlich zu prüfen.**
 
@@ -100,7 +100,7 @@ Vertragspartner ist die oben genannte natürliche Person. [ZU_KLAEREN: Übergang
 
 (1) Die Haftung bei Vorsatz und grober Fahrlässigkeit, bei Verletzung von Leben, Körper oder Gesundheit, nach dem Produkthaftungsgesetz, bei übernommener Garantie und nach zwingenden Vorschriften (auch des Datenschutzrechts) bleibt unberührt.
 
-(2) [ZU_KLAEREN: Haftung bei einfacher Fahrlässigkeit, insbesondere Haftungsdeckel. Der Altbestand nannte das Zwölffache des Monatsentgelts, den Ausschluss der verschuldensunabhängigen Haftung für anfängliche Mängel nach § 536a Abs. 1 BGB und eine Beschränkung der Haftung für Datenverlust. Alle drei Klauseln sind im Unternehmerverkehr kontrollfähig, insbesondere bei Kardinalpflichten, und werden hier nicht ungeprüft übernommen.]
+(2) [ZU_KLAEREN: B-18 Haftung bei einfacher Fahrlässigkeit, insbesondere Haftungsdeckel. Der Altbestand nannte das Zwölffache des Monatsentgelts, den Ausschluss der verschuldensunabhängigen Haftung für anfängliche Mängel nach § 536a Abs. 1 BGB und eine Beschränkung der Haftung für Datenverlust. Alle drei Klauseln sind im Unternehmerverkehr kontrollfähig, insbesondere bei Kardinalpflichten, und werden hier nicht ungeprüft übernommen.]
 
 (3) Die Parteien wirken an der Schadensminderung mit; der Kunde kann seinen Bestand jederzeit über die Ausgabefunktion sichern. Diese Klausel schränkt zwingende Ansprüche nicht ein.
 
@@ -118,15 +118,15 @@ Vertragspartner ist die oben genannte natürliche Person. [ZU_KLAEREN: Übergang
 
 (2) Wesentliche Einschränkungen des Leistungsumfangs und Änderungen dieser Bedingungen teilt der Anbieter mindestens sechs Wochen vorher in Textform mit. **AGB-rechtlich zu prüfen:** Eine Zustimmungsfiktion durch Schweigen („gilt als angenommen“) ist wegen der Rechtsprechung zu Änderungsklauseln in AGB nicht ohne Prüfung zu verwenden. Bis zur Prüfung gilt: Für wesentliche neue Pflichten, geänderte Hauptleistungen und Entgelte wird die ausdrückliche Zustimmung des Kunden eingeholt; der Kunde kann zum Wirksamwerden kündigen.
 
-(3) Preisänderungen: [ZU_KLAEREN: Mechanismus, Ankündigungsfrist (Altbestand: drei Monate zum Monatsende), Sonderkündigungsrecht; AGB-rechtlich zu prüfen].
+(3) Preisänderungen: [ZU_KLAEREN: B-19 Mechanismus, Ankündigungsfrist (Altbestand: drei Monate zum Monatsende), Sonderkündigungsrecht]; AGB-rechtlich zu prüfen.
 
 ## § 11 Datenexport, Anbieterwechsel, Daten nach Vertragsende
 
-(1) Der Kunde kann seine Betriebsdaten in einem strukturierten, maschinenlesbaren Format ausgeben lassen (Vollausgabe als JSON, Datenmitnahme als CSV; Umfang siehe `data-act-wechsel-export.md`). Nicht von der Ausgabe erfasste Bestandteile werden vor Vertragsschluss beschrieben. [ZU_KLAEREN: Exportumfang bestätigen.]
+(1) Der Kunde kann seine Betriebsdaten in einem strukturierten, maschinenlesbaren Format ausgeben lassen (Vollausgabe als JSON, Datenmitnahme als CSV; Umfang siehe `data-act-wechsel-export.md`). Nicht von der Ausgabe erfasste Bestandteile werden vor Vertragsschluss beschrieben; der Umfang nach dem Quelltext-Stand steht in `data-act-wechsel-export.md`.
 
-(2) Soweit Kapitel VI der Verordnung (EU) 2023/2854 anwendbar ist, richten sich Wechsel, Fristen, Unterstützung und anschließende Löschung nach diesen zwingenden Vorgaben; abweichende Regelungen beschneiden diese Rechte nicht. [ZU_KLAEREN: Anwendbarkeit auf CENTRIC und Ausnahmen prüfen.]
+(2) Soweit Kapitel VI der Verordnung (EU) 2023/2854 anwendbar ist, richten sich Wechsel, Fristen, Unterstützung und anschließende Löschung nach diesen zwingenden Vorgaben; abweichende Regelungen beschneiden diese Rechte nicht.
 
-(3) Nach Vertragsende werden die Kundendaten nach Weisung des Kunden zurückgegeben oder gelöscht. Der Altbestand sah 30 Tage Abrufzeit und weitere 60 Tage bis zur Löschung einschließlich Sicherungskopien vor. Die Zusage „Sicherungskopien binnen 60 Tagen“ wird nicht gegeben: Die Aufbewahrung der restic-Sicherung beträgt nach Betriebsanleitung bis zu 12 monatliche Stände. [ZU_KLAEREN: Fristen entscheiden; sie sind mit Datenschutzrecht, Weisung und gegebenenfalls Data Act zu vereinbaren und nur zuzusagen, wenn der Löschweg belegt ist.]
+(3) Nach Vertragsende werden die Kundendaten nach Weisung des Kunden zurückgegeben oder gelöscht. Der Altbestand sah 30 Tage Abrufzeit und weitere 60 Tage bis zur Löschung einschließlich Sicherungskopien vor. Die Zusage „Sicherungskopien binnen 60 Tagen“ wird nicht gegeben: Die Aufbewahrung der restic-Sicherung beträgt nach Betriebsanleitung bis zu 12 monatliche Stände. [ZU_KLAEREN: B-20 Fristen für Herausgabe und Löschung nach Vertragsende; sie sind mit Datenschutzrecht, Weisung und gegebenenfalls Data Act zu vereinbaren und nur zuzusagen, wenn der Löschweg belegt ist.]
 
 (4) Gesetzliche Aufbewahrungspflichten des Anbieters (Rechnungs- und Vertragsunterlagen) bleiben unberührt und betreffen keine Beschäftigtendaten des Kunden.
 
@@ -136,14 +136,14 @@ Vertragspartner ist die oben genannte natürliche Person. [ZU_KLAEREN: Übergang
 
 (2) Die eingegebenen Daten bleiben ausschließlich beim Kunden; der Anbieter erwirbt daran keine Rechte und nutzt sie nicht zu eigenen Zwecken.
 
-(3) Die Auswertung aggregierter Kennzahlen zur Verbesserung der Software ist nur zulässig, wenn die Kennzahlen nach angemessener Anonymisierung weder einem Kunden noch einer Person zuordenbar sind und Erzeugung und Verarbeitung rechtlich zulässig und vertraglich transparent geregelt sind. [ZU_KLAEREN: Ob eine solche Auswertung überhaupt stattfindet; sonst Absatz streichen.] Pseudonyme Beschäftigtendaten dürfen dafür nicht verwendet werden.
+(3) Die Auswertung aggregierter Kennzahlen zur Verbesserung der Software ist nur zulässig, wenn die Kennzahlen nach angemessener Anonymisierung weder einem Kunden noch einer Person zuordenbar sind und Erzeugung und Verarbeitung rechtlich zulässig und vertraglich transparent geregelt sind. [ZU_KLAEREN: B-24 Findet eine solche Auswertung statt (ja oder nein)? Bei „nein“ entfällt dieser Absatz.] Pseudonyme Beschäftigtendaten dürfen dafür nicht verwendet werden.
 
 ## § 13 Schlussbestimmungen
 
 (1) Es gilt deutsches Recht unter Ausschluss des UN-Kaufrechts.
 
-(2) Gerichtsstand ist im gesetzlich zulässigen Umfang (§ 38 ZPO) [ZU_KLAEREN: Ort].
+(2) Gerichtsstand ist im gesetzlich zulässigen Umfang (§ 38 ZPO) [ZU_KLAEREN: B-21 Ort].
 
-(3) Änderungen und Ergänzungen bedürfen der Textform. [ZU_KLAEREN: Wirksamkeit der doppelten Schriftformklausel in AGB prüfen.]
+(3) Änderungen und Ergänzungen bedürfen der Textform.
 
 (4) Ist eine Bestimmung unwirksam, bleibt der Vertrag im Übrigen wirksam; es gelten die gesetzlichen Vorschriften.
