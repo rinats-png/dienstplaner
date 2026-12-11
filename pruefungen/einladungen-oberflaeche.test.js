@@ -157,7 +157,8 @@ describe("B4: der Server liefert /einladung mit Referrer-Policy no-referrer und 
     await writeFile(path.join(statik, "index.html"), "<!doctype html><title>CENTRIC Probe</title>");
     const s = await serverStarten({ cwd: path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."),
       env: { CENTRIC_STATIK: statik, CENTRIC_DATEN: datenOrdner, CENTRIC_ABLAGE: "dateien",
-        CENTRIC_ADMIN: "probe-geheim", NODE_ENV: "production" } });
+        CENTRIC_ADMIN: "probe-geheim", NODE_ENV: "production",
+        CENTRIC_PFEFFER: "pfeffer-nur-zum-pruefen-0123456789" } });
     ({ kind, basis } = s);
   }, 60000);
   afterAll(async () => {

@@ -27,7 +27,7 @@ describe("ABN-C1 server.mjs", () => {
     try {
       const r = spawnSync(process.execPath, ["server.mjs"], {
         cwd: path.resolve(import.meta.dirname, ".."), encoding: "utf8", timeout: 60_000,
-        env: { PATH: process.env.PATH, NODE_ENV: "production", CENTRIC_DATEN: d, PORT: "0" },
+        env: { PATH: process.env.PATH, NODE_ENV: "production", CENTRIC_DATEN: d, PORT: "0", CENTRIC_LAUSCHADRESSE: "127.0.0.1" },
       });
       expect(r.status).toBe(1);
       expect(r.stderr).toMatch(/CENTRIC_PFEFFER fehlt.*Start verweigert/);
