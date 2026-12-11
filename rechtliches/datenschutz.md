@@ -30,9 +30,9 @@ Beim Aufruf verarbeitet der Server Daten, die Ihr Gerät übermittelt: IP-Adress
 
 Zweck: Auslieferung, Stabilität, Fehlererkennung, Abwehr von Angriffen. Rechtsgrundlage: Art. 6 Abs. 1 lit. f DSGVO (berechtigtes Interesse an einem sicheren Betrieb; Interessenabwägung ist zu dokumentieren).
 
-Die Anwendung selbst rechnet mit der Herkunftsadresse nur über ein pseudonymisiertes Kürzel, um Anmeldeversuche zu bremsen. Ein solches Kürzel einer IP-Adresse ist eine Pseudonymisierung und bleibt personenbezogen; es ist nicht anonym. Nach dem Quelltext wird es als HMAC-SHA-256 mit einem aus dem Serverschlüssel (Pfeffer) abgeleiteten Schlüssel gebildet und auf 16 Hexzeichen gekürzt; ohne gesetzten Pfeffer fiele der Quelltext auf einen ungeschlüsselten SHA-256 zurück, der Pfeffer ist in der Auslieferung Pflicht (`server/lib/schutz.mjs`).
+Die Anwendung selbst rechnet mit der Herkunftsadresse nur über ein pseudonymisiertes Kürzel, um Anmeldeversuche zu bremsen. Ein solches Kürzel einer IP-Adresse ist eine Pseudonymisierung und bleibt personenbezogen; es ist nicht anonym. Nach dem Quelltext wird es als HMAC-SHA-256 mit einem aus dem Serverschlüssel (Pfeffer) abgeleiteten Schlüssel gebildet und auf 16 Hexzeichen gekürzt; ohne gesetzten Pfeffer fiele der Quelltext auf einen ungeschlüsselten SHA-256 zurück, der Pfeffer ist nach der Bereitstellungsanleitung Pflicht (`BEREITSTELLUNG.md`, `server/lib/schutz.mjs`).
 
-Daneben können Zugriffsprotokolle des Reverse-Proxys (Caddy), des Containers und des Hosters die Roh-IP enthalten. Die Container-Protokolle sind nach der Betriebsvorlage auf drei Dateien zu je 10 MB begrenzt (`deploy/compose.yml`). Die laufende Konfiguration von Caddy auf dem Server und die Protokolle des Hosters sind nicht belegt. [ZU_KLAEREN: B-13 Roh-IP-Inventar je Ebene (Caddy auf dem Server, Hoster): protokollierte Felder und Aufbewahrungsdauer.] Die Aussage „IP nur als pseudonymisiertes Kürzel“ gilt ausdrücklich nur für das Anwendungsprotokoll, nicht für diese Zugriffsprotokolle.
+Daneben können Zugriffsprotokolle des Reverse-Proxys (Caddy), des Containers und des Hosters die Roh-IP enthalten. Die Container-Protokolle sind nach der Betriebsvorlage (`deploy/compose.yml`) der Größe nach auf drei Dateien zu je 10 MB begrenzt; eine Zeitfrist besteht dafür nicht. Die laufende Konfiguration von Caddy auf dem Server und die Protokolle des Hosters sind nicht belegt. [ZU_KLAEREN: B-13 Roh-IP-Inventar je Ebene (Caddy auf dem Server, Hoster): protokollierte Felder und Aufbewahrungsdauer.] Die Aussage „IP nur als pseudonymisiertes Kürzel“ gilt ausdrücklich nur für das Anwendungsprotokoll, nicht für diese Zugriffsprotokolle.
 
 ## 4. Anmeldung und Sitzung
 
@@ -42,7 +42,7 @@ Rechtsgrundlagen je Zweck: Durchführung des Vertrags oder vorvertraglicher Maß
 
 Sitzungen enden nach dem Quelltext nach 12 Stunden (Betreiberzugänge nach 2 Stunden) und bei 30 Minuten Untätigkeit (`server/lib/sitzungen.mjs`).
 
-Für Betreiberzugänge des Anbieters ist ein zweiter Faktor (TOTP) verpflichtend, sobald der Server als Produktion läuft; für den Verwalterschlüssel (Einrichtungsweg) ist er ab dem ersten eingerichteten Faktor Pflicht. Für Zugänge der Kundenbetriebe (Leitung, Planung, Beschäftigte, Betriebsrat) gibt es nach dem Quelltext keinen zweiten Faktor.
+Nach dem Quelltext ist für Betreiberzugänge des Anbieters ein zweiter Faktor (TOTP) verpflichtend, sobald der Server als Produktion läuft; für den Verwalterschlüssel (Einrichtungsweg) ist er ab dem ersten eingerichteten Faktor Pflicht. Für Zugänge der Kundenbetriebe (Leitung, Planung, Beschäftigte, Betriebsrat) gibt es nach dem Quelltext keinen zweiten Faktor.
 
 ## 5. Endgeräte: Cookie, lokaler Speicher, Service Worker
 
@@ -90,7 +90,7 @@ E-Mail: Der Quelltext kennt zwei Versandwege, die einander ausschließen: das E-
 
 Push: Bei Einschalten durch die Person entsteht eine Anmeldung beim Push-Dienst des Browserherstellers (je nach Browser Google/FCM, Mozilla, Apple oder Microsoft; die im Quelltext vorgesehenen Hosts stehen in Anlage 2 des Auftragsverarbeitungsvertrags, bei Aktivierung); die Inhalte sind auf eine Verweismitteilung ohne Namen und Zeiten begrenzt. Nach den Betriebsunterlagen sind die Push-Schlüssel in der Produktion gesetzt; Anmeldungen von Geräten sind nicht belegt. Eine Bewertung der Übermittlungsgrundlage je Push-Dienst liegt noch nicht vor; sie ist ein offener Prüfpunkt der Rechtsprüfung.
 
-Künstliche Intelligenz: Der Quelltext enthält Vorbereitungen (Gateway, Attrappe, Live-Stumpf), aber keine freigegebene Live-Anbindung. Es werden derzeit keine personenbezogenen Daten an einen KI-Anbieter übermittelt; nach Betreiberangabe vom 09.12.2026 ist keine KI-Funktion live geschaltet. Vor einer Aktivierung werden Anbieter, Region, Vertrag und Drittlandgrundlage geklärt und diese Erklärung ergänzt.
+Künstliche Intelligenz: Der Quelltext enthält Vorbereitungen (Gateway, Attrappe, Live-Stumpf), aber keine freigegebene Live-Anbindung. Nach dem Quelltext werden keine personenbezogenen Daten an einen KI-Anbieter übermittelt: Die Schalter für eine Live-Anbindung sind nicht verdrahtet (Abgleich 09.12.2026, `docs/legal/DATENFLUSSBERICHT.md`). Eine Bestätigung des Betreibers, dass in der Produktion keine KI-Funktion live geschaltet ist, liegt nicht vor. Vor einer Aktivierung werden Anbieter, Region, Vertrag und Drittlandgrundlage geklärt und diese Erklärung ergänzt.
 
 Weitere Empfänger: Nach Betreiberangabe vom 09.12.2026 setzen wir keine Reichweitenmessung, keinen Zahlungsdienst, keine Kundenverwaltungssoftware und keinen Newsletterdienst ein. [ZU_KLAEREN: B-09 Überwachungs- und Alarmdienst: eingerichtet (Anbieter) oder nicht eingerichtet; Steuerberatung siehe B-05.] Übermittlungen in Drittländer erfolgen nur mit tauglicher Grundlage nach Art. 44 ff. DSGVO.
 

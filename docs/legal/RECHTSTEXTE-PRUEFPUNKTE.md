@@ -30,7 +30,7 @@ Zweck: In den Texten `rechtliches/impressum.md`, `datenschutz.md`, `agb.md`, `au
 | P-10 | Einordnung der Endgerätezugriffe nach § 25 TDDDG (Abs. 1 oder Abs. 2) für Anwendung und Website (Sitzungs-Cookie, Sitzungsschlüssel, Gerätepuffer, Service Worker, Push, Darstellungswahl). |
 | P-11 | Übermittlungsgrundlage je Push-Dienst der Browserhersteller (Drittland), Art. 44 ff. DSGVO. |
 | P-12 | Gemeinsamer öffentlicher Demobetrieb: Rechtsgrundlage, Erforderlichkeit der Speicherdauer (B-08), Löschzusage erst bei belegtem Datenschutzlauf, Wirkung auf Sicherungskopien; 90 Tage Aufbewahrung der Testbetriebe (Produktentscheidung). |
-| P-13 | Aufbewahrungsfristen nach § 147 AO und § 257 HGB (Fundstellen am 2026-12-11 abgerufen): ob der Anbieter Kaufmann ist und welche Belegarten anfallen. |
+| P-13 | Aufbewahrungsfristen nach § 147 AO und § 257 HGB (Fundstellen am 2026-12-11 abgerufen): ob der Anbieter Kaufmann ist und welche Belegarten anfallen; Ablaufhemmung nach § 147 Abs. 3 Satz 5 AO (Frist läuft nicht ab, solange die Festsetzungsfrist läuft) und Aufbewahrung von Rechnungen nach § 14b UStG (nicht gegengeprüft). |
 | P-14 | Standortprüfung beim Stempeln: Erforderlichkeit, Mitbestimmung, Datenschutz-Folgenabschätzung (Prüfung im Betrieb des Kunden). |
 | P-15 | Art. 30 Abs. 1 DSGVO: Verzeichnispflicht und Umfang für den Anbieter als natürliche Person. |
 
@@ -41,7 +41,7 @@ Zweck: In den Texten `rechtliches/impressum.md`, `datenschutz.md`, `agb.md`, `au
 | P-16 | Gesamtkontrolle nach §§ 305 ff. BGB im Unternehmerverkehr; ausdrücklich zu prüfen sind Haftung (§ 8), Änderungsklausel und Zustimmungsfiktion (§ 10), automatische Hochstufung (§ 4 Abs. 3), Freistellung (§ 7 Abs. 7), Verfügbarkeits- und Gewährleistungsklausel (§ 6 Abs. 1). |
 | P-17 | Bestätigung der Unternehmereigenschaft im Bestellformular als Ausschluss von Verbrauchern (§ 1 Abs. 2); Folgen, falls dennoch ein Verbraucher bestellt. |
 | P-18 | Anwendbarkeit des Kapitels VI des Data Act auf CENTRIC (§ 5 Abs. 5, § 11 Abs. 2). |
-| P-19 | Doppelte Schriftformklausel (§ 13 Abs. 3). |
+| P-19 | Textformklausel für Änderungen und Ergänzungen (§ 13 Abs. 3; einfache Textform, keine doppelte Schriftformklausel); Zulässigkeit in AGB. |
 | P-20 | Rangfolge der Vertragsbestandteile im Einzelvertrag, insbesondere Vorrang des AVV. |
 
 ## Auftragsverarbeitungsvertrag
