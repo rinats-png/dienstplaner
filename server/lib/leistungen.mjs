@@ -15,10 +15,16 @@
 export const LEISTUNG_FUNKTION = Object.freeze({
   "Kalender-Feed und Weckzeiten": "P20",
   "Mobile Ansicht": "D11",
+  /* Beschluss 11.12.2026 Nr. 55 (Preisversion 2026-12-11): Tarifzuordnung T6 ab Business, R7 und R8 in allen Tarifen. */
+  "Betriebsmittelverwaltung": "T6",
+  "Zeiterfassung (Ein- und Ausstempeln, Puffer, Offline-Erfassung, Standortprüfung)": "R7",
+  "Stempelkorrekturen, Korrekturanträge und Zeitbestätigung": "R8",
 });
 
-/** Stand 03.12.2026: P20 Blocker WP-24b (Altfeeds), D11 Blocker WP-21 und externe Abnahmen E-2/E-3/E-5. */
-export const WERBEFAEHIG = Object.freeze({ P20: false, D11: false });
+/** Stand 03.12.2026: P20 Blocker WP-24b (Altfeeds), D11 Blocker WP-21 und externe Abnahmen E-2/E-3/E-5; T6 belegt;
+ *  R7 Blocker externe Abnahmen E-4/E-6; R8 Blocker WP-14c, WP-07b REVIEW. Die Tarifzuordnung ist eine Tarifentscheidung,
+ *  keine Freigabe: nicht werbefähige Zeilen tragen „– in Vorbereitung“. */
+export const WERBEFAEHIG = Object.freeze({ P20: false, D11: false, T6: true, R7: false, R8: false });
 
 export const IN_VORBEREITUNG = " – in Vorbereitung";
 
@@ -58,7 +64,20 @@ const ROH = {
     "Leistungsnachweis für Auftraggeber", "Supportleistungen nach Vereinbarung"],
 };
 
+/** Zeilen der Funktionen, deren Mindesttarif die Preisversion festlegt (preise.mjs `funktionen`), je Funktionsnummer. */
+const FUNKTIONSZEILE = Object.freeze({
+  T6: "Betriebsmittelverwaltung",
+  R7: "Zeiterfassung (Ein- und Ausstempeln, Puffer, Offline-Erfassung, Standortprüfung)",
+  R8: "Stempelkorrekturen, Korrekturanträge und Zeitbestätigung",
+});
+
 /** Leistungszeilen eines Tarifs, nicht werbefähige gekennzeichnet. @param {string} id @param {number} n Inklusivpakete
- *  @param {boolean} paketBuchbar mindestens ein Branchenpaket buchbar */
-export const tarifLeistungen = (id, n, paketBuchbar, tabelle = WERBEFAEHIG) =>
-  (ROH[id] ? ROH[id](n, paketBuchbar) : []).map((z) => leistungsZeile(z, tabelle));
+ *  @param {boolean} paketBuchbar mindestens ein Branchenpaket buchbar
+ *  @param {Record<string, string>} [funktionen] Mindesttarif je Funktion der Preisversion (T6, R7, R8); ohne Angabe keine
+ *  Funktionszeilen (Versionen vor 2026-12-11). Eine Funktion steht in dem Tarif, ab dem sie gilt; höhere Tarife erben sie
+ *  über „Alles aus …“. */
+export const tarifLeistungen = (id, n, paketBuchbar, tabelle = WERBEFAEHIG, funktionen = undefined) => {
+  const roh = ROH[id] ? ROH[id](n, paketBuchbar) : [];
+  const eigene = funktionen ? Object.entries(funktionen).filter(([, ab]) => ab === id).map(([nr]) => FUNKTIONSZEILE[nr]).filter(Boolean) : [];
+  return [...roh, ...eigene].map((z) => leistungsZeile(z, tabelle));
+};

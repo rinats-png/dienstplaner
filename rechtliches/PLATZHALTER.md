@@ -22,7 +22,7 @@ Bloßes Ersetzen der Platzhalter genügt nicht: Der Text muss danach gegen den t
 | O-08 | Marketingwebsite: Cookies, Analyse, Einbettungen, Formulare | Datenschutz |
 | O-09 | Sicherung außer Haus: Ziel, Region, Aufbewahrung, Wiederherstellungsprobe | AVV, TOM |
 | O-10 | Verfügbarkeitszusage (ja/nein, Messung, Wartung, Rechtsfolgen) | AGB § 6 |
-| O-11 | Preise, Tarife, Zahlungsziel, Kündigung, automatische Hochstufung | AGB |
+| O-11 | Preise, Tarife, Zahlungsziel, Kündigung (keine automatische Hochstufung, Tarifwechsel nur mit Zustimmung) | AGB |
 | O-12 | Verträge und Regionen für Mail-, Push- und KI-Dienstleister | AVV Anlage 2 |
 | O-13 | Branchen- und Tarifverträge, Bundesländer, Betriebsvereinbarungen der Pilotkunden | `branchen-arbeitszeitrecht.md` |
 | O-14 | gewünschte Nutzung von Gesundheitsfeldern und Standortprüfung | `dsfa-screening.md` |
@@ -75,7 +75,7 @@ Fünf Dateien werden zur Bauzeit in die Anwendung eingebunden (`src/rechtstexte.
 
 ## Was ein Anwalt ansehen muss
 
-- **AGB gesamt**, besonders Haftung (§ 8), Änderungsklausel und Zustimmungsfiktion (§ 10), automatische Hochstufung (§ 4 Abs. 3), Freistellung (§ 7 Abs. 7).
+- **AGB gesamt**, besonders Haftung (§ 8), Änderungsklausel und Zustimmungsfiktion (§ 10), Tarifwechsel und Zustimmung (§ 4 Abs. 3), Nachlässe (§ 4 Abs. 5), Freistellung (§ 7 Abs. 7).
 - **Rolle des Anbieters** je Datenfluss (Verantwortlicher oder Auftragsverarbeiter) und Rechtsgrundlagen je Prozess.
 - **AVV** mit Anlagen, Drittlandbewertung, Auditrecht, Meldefrist.
 - **Arbeitnehmerdatenschutz** (Standortprüfung, Gesundheitsdaten, Betriebsvereinbarung) und **KI-Verordnung**.

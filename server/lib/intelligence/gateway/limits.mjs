@@ -94,6 +94,7 @@ export class Limits {
    * @param {{
    *   jetzt?: () => number,
    *   tarifFuer: (betrieb: string) => string|null,
+   *   grenzenFuer?: (betrieb: string, monat: string) => { credits: number, budgetMikroEuro: number }|null,
    *   gesamtTagesCredits: number,
    *   gesamtHartTagesCredits: number,
    *   personJeStunde?: Record<string, number>,
@@ -118,6 +119,7 @@ export class Limits {
     this.k = {
       jetzt: k.jetzt || (() => Date.now()),
       tarifFuer: k.tarifFuer,
+      grenzenFuer: typeof k.grenzenFuer === "function" ? k.grenzenFuer : null,
       gesamtTagesCredits: k.gesamtTagesCredits,
       gesamtHartTagesCredits: k.gesamtHartTagesCredits,
       /* Startwerte Spez. 7.3. Nur Rollen mit Eintrag dürfen überhaupt. */
@@ -147,8 +149,19 @@ export class Limits {
     return t;
   }
 
-  /** Tarif des Betriebs (Klartextkennung, nur hier gelesen); unbekannt → null. */
-  _tarif(betrieb) {
+  /**
+   * Grenzen des Betriebs im Monat: Credits und hartes Budget (Mikroeuro). Mit `grenzenFuer` (Betrieb, Monat → { credits,
+   * budgetMikroEuro } | null) gelten die vertraglich gebuchten Grenzen einschließlich ausdrücklich gebuchter Zusatzpakete
+   * (server/lib/intelligence-buchung.mjs); unlesbar oder ungültig → null (kein Tarif, fail closed). Ohne `grenzenFuer`
+   * die Grenzen des Tarifs `tarifFuer`; unbekannt → null.
+   */
+  _tarif(betrieb, monat) {
+    if (typeof this.k.grenzenFuer === "function") {
+      let g = null;
+      try { g = this.k.grenzenFuer(betrieb, monat || new Date(this.k.jetzt()).toISOString().slice(0, 7)); } catch { g = null; }
+      return g && Number.isSafeInteger(g.credits) && g.credits > 0 && Number.isSafeInteger(g.budgetMikroEuro) && g.budgetMikroEuro > 0
+        ? { credits: g.credits, budgetMikroEuro: g.budgetMikroEuro } : null;
+    }
     let t = null;
     try { t = tarifGueltig(this.k.tarifFuer(betrieb)); } catch { t = null; }
     return t ? TARIFE[t] : null;
@@ -219,7 +232,7 @@ export class Limits {
     if (Limits._zaehle(gz, t - ZEHN_MIN) >= this.k.gleicheAnfrageJe10Min) return nein("KI_LIMIT", "gleiche_anfrage");
 
     /* Geschäftslimits — streng, für jede Klasse (B4). */
-    const tarif = this._tarif(a.betrieb);
+    const tarif = this._tarif(a.betrieb, bs.monat);
     const g = this._geschaeft(bs, tarif, a.credits, kosten, t);
     if (!g.ok) return nein(g.code, g.grund);
 
@@ -292,7 +305,7 @@ export class Limits {
     try { t = this._zeit(); } catch { return { ok: false, code: "KI_LIMIT", grund: "zeit" }; }
     const bs = this.betrieb.get(beleg.bKey);
     if (!bs || bs.monat !== beleg.monat || bs.tag !== beleg.tag) return { ok: false, code: "KI_LIMIT", grund: "zaehler" };
-    const g = this._geschaeft(bs, this._tarif(beleg.betrieb), dc, dk, t);
+    const g = this._geschaeft(bs, this._tarif(beleg.betrieb, beleg.monat), dc, dk, t);
     if (!g.ok) return g;
     this._addieren(bs, dc, dk);
     beleg.credits += dc; beleg.kostenMax += dk;
@@ -443,7 +456,8 @@ export class Limits {
     let tarif = null;
     try { tarif = tarifGueltig(this.k.tarifFuer(betrieb)); } catch { tarif = null; }
     const l = this._lesen(betrieb);
-    return vorabanzeige({ tarif, verbrauchtCredits: l.creditsMonat, verbrauchtMikroEuro: l.kostenMonat, credits, kostenMaxMikroEuro });
+    const grenzen = this.k.grenzenFuer ? this._tarif(betrieb, l.monat) : null;
+    return vorabanzeige({ tarif, grenzen, verbrauchtCredits: l.creditsMonat, verbrauchtMikroEuro: l.kostenMonat, credits, kostenMaxMikroEuro });
   }
 
   /**

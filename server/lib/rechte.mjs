@@ -46,6 +46,7 @@ import { bestandMitBerichtigungen, berichtigungenSicht, berichtigungAusGespeiche
 import { zuschlagsregelnAusGespeichert } from "./zuschlagsregeln.mjs";
 import { einzelrechtGueltig, lohnfreigabeAusGespeichert, lohnfreigabeVerwerfen } from "./lohnfreigabe-person.mjs";
 import { paketfelderGeprueft, preisgestaltungFuerKunde } from "./paketstand.mjs";
+import { preisgestaltungVertragFehler, pilotNummernDoppelt, PREISGESTALTUNG_UNGUELTIG_CODE } from "./intelligence-buchung.mjs";
 import { preisfelderNeu, preisfelderAusGespeichert, buchungPreisversionPruefen, tarifPutPruefen, TARIF_VERLAUF_FELD }
   from "./preise.mjs";
 import { modulSchreibwegeAnwenden, bereichsprotokollPseudonymisieren, anonymeKennungen } from "./modulschreibwege.mjs";
@@ -2832,7 +2833,12 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       if (t) return { verweigert: t.grund, code: t.code, status: 422 };
       const b = buchungPreisversionPruefen(m, (m && alteNachId.get(m.id)) || null);
       if (b) return { verweigert: b.grund, code: b.code, status: 422 };
+      /* Review C-3: Form der Vertragsangaben (Jahresvorauszahlung, Pilotrabatt, Intelligence) vor dem Speichern. */
+      const pf = preisgestaltungVertragFehler(m, (m && alteNachId.get(m.id)) || null);
+      if (pf) return { verweigert: pf, code: PREISGESTALTUNG_UNGUELTIG_CODE, status: 400 };
     }
+    const doppelt = pilotNummernDoppelt(aus.mandanten);
+    if (doppelt !== null) return { verweigert: `Die Pilotnummer ${doppelt} ist mehrfach vergeben.`, code: PREISGESTALTUNG_UNGUELTIG_CODE, status: 400 };
     return aus;
   }
 

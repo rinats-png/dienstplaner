@@ -18,7 +18,7 @@ Prognosen (optimistisch / realistisch / bei Problemen, Arbeitstage ab 2026-11-04
 
 | Annahme | Wert | Status |
 |---|---|---|
-| Preis je Betrieb | Stand 11.10.: Basis 89 €, Business 159 €, Enterprise 279 €; Branchenpaket +59 bis +129 €. Seit 03.12.2026 (P-1 … P-7): Basis 69 €, Business 159 €, Enterprise 299 €; Branchenpaket +39 bis +129 € | im Code (`server/lib/preise.mjs`, Preisversion 2026-12-03) |
+| Preis je Betrieb | Stand 11.10.: Basis 89 €, Business 159 €, Enterprise 279 €; Branchenpaket +59 bis +129 €. Seit 03.12.2026 (P-1 … P-7): Basis 69 €, Business 159 €, Enterprise 299 €; Branchenpaket +39 bis +129 € | im Code (`server/lib/preise.mjs`, aktuelle Preisversion 2026-12-11 mit den Rabatten und der Tarifzuordnung vom 11.12.2026; 2026-12-03 historisch) |
 | typischer Betrieb | Business + 1 Branchenpaket ≈ 240–290 € | Annahme |
 | Betriebe für 1.000–2.000 € MRR | 4–8 bei 250 €; 11–22, wenn nur Basis verkauft wird | Rechnung |
 | Gespräch → Test | 30 % | Annahme, in den ersten 10 Gesprächen messen |

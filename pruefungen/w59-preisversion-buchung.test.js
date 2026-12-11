@@ -128,24 +128,24 @@ describe("W59 Nr. 2: rein — buchungPreisversionPruefen", () => {
     /* (Pflege zu 89 € wäre inhaltsgleich mit der gespeicherten Buchung — keine neue Buchung, siehe oben.) */
     for (const neu of [Z("industrie", 59), Z("pflege", 39), Z("sicherheit", 79)]) {
       const r = P.buchungPreisversionPruefen({ ...alt, paketZustimmungen: [ALTBUCHUNG, neu] }, alt, HEUTE);
-      expect(r, JSON.stringify(neu)).toEqual({ code: "PREISVERSION_NICHT_AKTUELL", grund: expect.stringContaining("Preisversion 2026-12-03") });
+      expect(r, JSON.stringify(neu)).toEqual({ code: "PREISVERSION_NICHT_AKTUELL", grund: expect.stringContaining("Preisversion 2026-12-11") });
       expect(r.grund).toContain("2026-11-24");
     }
     const g = P.buchungPreisversionPruefen({ ...alt, paketGrundlage: [{ ...Z("industrie", 59), notiz: "Rahmenvertrag" }] }, alt, HEUTE);
     expect(g && g.code).toBe("PREISVERSION_NICHT_AKTUELL");
   });
   it("Vertrag unter der aktuellen Version: nur zum Preis der aktuellen Version", () => {
-    const alt = betrieb({ preisversion: "2026-12-03", preisversionZustimmungen: [], paketZustimmungen: [] });
+    const alt = betrieb({ preisversion: "2026-12-11", preisversionZustimmungen: [], paketZustimmungen: [] });
     expect(P.buchungPreisversionPruefen({ ...alt, paketZustimmungen: [Z("pflege", 39)] }, alt, HEUTE)).toBeNull();
     const r = P.buchungPreisversionPruefen({ ...alt, paketZustimmungen: [Z("pflege", 89)] }, alt, HEUTE);
     expect(r && r.code).toBe("PREISVERSION_NICHT_AKTUELL");
-    expect(r.grund).toMatch(/Paket pflege: Der Preis 89 € gehört nicht zur aktuell freigegebenen Preisversion 2026-12-03 \(39 €\)/);
+    expect(r.grund).toMatch(/Paket pflege: Der Preis 89 € gehört nicht zur aktuell freigegebenen Preisversion 2026-12-11 \(39 €\)/);
     /* neuer Betrieb (kein gespeicherter Stand) ebenso */
     expect(P.buchungPreisversionPruefen({ ...alt, paketZustimmungen: [Z("pflege", 89)] }, null, HEUTE)).not.toBeNull();
   });
   it("Wechsel heute, wirksam ab dem Folgemonat: neue Buchung (gilt ab Folgemonat) unter der aktuellen Version zulässig", () => {
-    const alt = betrieb({ preisversion: "2026-12-03",
-      preisversionZustimmungen: [{ von: "Leitung", datum: HEUTE, von_version: "2026-11-24", zu_version: "2026-12-03" }] });
+    const alt = betrieb({ preisversion: "2026-12-11",
+      preisversionZustimmungen: [{ von: "Leitung", datum: HEUTE, von_version: "2026-11-24", zu_version: "2026-12-11" }] });
     expect(P.buchungPreisversionPruefen({ ...alt, paketZustimmungen: [ALTBUCHUNG, Z("industrie", 59)] }, alt, HEUTE)).toBeNull();
   });
   it("Betreiber-Zusammenführung: Absage mit Code und Status 422; Betriebsrollen schreiben Buchungen ohnehin nie", () => {
@@ -212,8 +212,8 @@ describe("W59 Nr. 2: Wege — Betreiber-PUT, Raumanlage mit eigenem Inhalt, Selb
     const nein = await st({ name: "Synthetischer Betrieb", branche: "pflege", preisversion: "2026-11-24" });
     expect(nein.status).toBe(422);
     expect(nein.code).toBe("PREISVERSION_NICHT_AKTUELL");
-    expect(nein.fehler).toBe("Neue Buchungen nur unter der aktuell freigegebenen Preisversion 2026-12-03.");
-    const ja = await st({ name: "Synthetischer Betrieb", branche: "pflege", preisversion: "2026-12-03" });
+    expect(nein.fehler).toBe("Neue Buchungen nur unter der aktuell freigegebenen Preisversion 2026-12-11.");
+    const ja = await st({ name: "Synthetischer Betrieb", branche: "pflege", preisversion: "2026-12-11" });
     expect(ja.status, JSON.stringify(ja)).toBe(200);
     const ohne = await st({ name: "Synthetischer Betrieb 2", branche: "pflege" });
     expect(ohne.status, JSON.stringify(ohne)).toBe(200);
