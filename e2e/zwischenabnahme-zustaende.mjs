@@ -55,7 +55,9 @@ for (const vp of ZA_VIEWPORTS) {
         await ruhe(page);
         const hinweis = await page.locator('[role=note]').filter({ hasText: /Entwurf/ }).count();
         const m = await messen(page);
-        const eintrag = { titel: titel[i], entwurfshinweis: hinweis > 0, axeGate: gate(m), quer: quer(m), ausserhalb: m.layout.ausserhalb.length, axeAlle: m.axe.map((v) => `${v.schwere}:${v.regel}`) };
+        const verursacher = quer(m).length ? await page.evaluate(() => [...document.querySelectorAll("body *")].filter((e) => !e.closest("table, pre")).map((e) => [e, e.getBoundingClientRect().right]).filter(([, r]) => r > document.documentElement.clientWidth + 1)
+          .sort((x, y) => y[1] - x[1]).slice(0, 8).map(([e, r]) => `${e.tagName.toLowerCase()}${e.className && typeof e.className === "string" ? "." + e.className.trim().split(" ")[0] : ""}${e.getAttribute("role") ? "[" + e.getAttribute("role") + "]" : ""} rechts ${Math.round(r)} Elternbereich=${!!(e.parentElement && e.parentElement.closest("[role=region][tabindex]"))}`)) : [];
+        const eintrag = { titel: titel[i], verursacher, entwurfshinweis: hinweis > 0, axeGate: gate(m), quer: quer(m), ausserhalb: m.layout.ausserhalb.length, axeAlle: m.axe.map((v) => `${v.schwere}:${v.regel}`) };
         aus.texte.push(eintrag);
         probleme.push(...gate(m).map((g) => `${titel[i]}: axe ${g}`), ...quer(m).map((q) => `${titel[i]}: ${q}`));
       }
@@ -106,10 +108,13 @@ for (const vp of ZA_VIEWPORTS) {
       await feld.focus();
       await page.keyboard.press("Shift+Tab");
       await page.keyboard.press("Tab");
-      const s = await feld.evaluate((e) => { const c = getComputedStyle(e); return { fokus: document.activeElement === e, outline: `${c.outlineStyle} ${c.outlineWidth} ${c.outlineColor}`, schatten: c.boxShadow, rand: c.borderColor, typ: e.type }; });
+      /* Der Fokusring liegt bewusst am Umschlag (.kopf-datum:focus-within, src/v4/app-stil.js); gemessen wird Feld ODER Umschlag. */
+      const s = await feld.evaluate((e) => { const c = getComputedStyle(e); const u = getComputedStyle(e.closest("label") || e);
+        return { fokus: document.activeElement === e, outline: `${c.outlineStyle} ${c.outlineWidth} ${c.outlineColor}`, schatten: c.boxShadow, rand: c.borderColor, typ: e.type,
+          umschlagOutline: `${u.outlineStyle} ${u.outlineWidth} ${u.outlineColor}` }; });
       speichern(`${vp.id}-zustaende-dienstbuch-fokus.json`, s);
       expect.soft(s.fokus, "Feld hat Fokus").toBe(true);
-      expect.soft(s.outline.startsWith("none") && s.schatten === "none", `Fokuszeichen ${JSON.stringify(s)}`).toBe(false);
+      expect.soft(s.outline.startsWith("none") && s.schatten === "none" && s.umschlagOutline.startsWith("none"), `Fokuszeichen ${JSON.stringify(s)}`).toBe(false);
     });
 
     test("Fehler-, Leer- und Ladezustand", async ({ page }, testInfo) => {
@@ -130,6 +135,7 @@ for (const vp of ZA_VIEWPORTS) {
         await page.waitForTimeout(500);
         const haupt = await page.locator("main").innerText();
         const m0 = haupt.match(/.{0,80}(keine[nrm]? |kein |nichts gefunden|ohne Treffer|0 Personen).{0,100}/is);
+        aus.leerEnde = kurz(haupt.slice(-500), 500);
         aus.leerText = m0 ? kurz(m0[0], 260) : "(kein Leerhinweis im Haupttext: " + kurz(haupt, 200) + ")";
         const m = await messen(page);
         aus.leerAxe = gate(m); aus.leerQuer = quer(m);
