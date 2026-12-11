@@ -1933,6 +1933,7 @@ der IP-Adresse. Diese Daten nutzen wir, um den Zugang
 bereitzustellen und bei Fragen erreichbar zu sein; Rechtsgrundlage ist Artikel 6 Absatz 1
 Buchstabe b DSGVO (vorvertragliche Maßnahme). Für diese Verarbeitung sind wir
 Verantwortlicher.</p>
+<p>Derzeit ist das Anlegen eines Testbetriebs über die Anwendung ausgeschaltet; Testbetriebe aus früherer Zeit sind noch gespeichert. Der öffentliche Demozugang der Anwendung führt in einen gemeinsamen Demobetrieb: Was dort eingegeben wird, speichert der Server, und andere Besucher können es sehen. Geben Sie dort keine echten Daten ein.</p>
 <p>Einen Testbetrieb nutzen Sie bitte ausschließlich mit erfundenen Daten. Echte
 Beschäftigtendaten gehören erst nach Abschluss der erforderlichen Vereinbarungen,
 insbesondere des Vertrags zur Auftragsverarbeitung, in die Anwendung. Die Anwendung prüft
@@ -2017,8 +2018,8 @@ den Löschlauf löst die Leitung des Betriebs in der Anwendung aus.</p>
 <p>Die Anwendung CENTRIC läuft auf einem virtuellen Server, den wir bei der IONOS SE
 mieten; das Rechenzentrum steht in Spanien, einem Mitgliedstaat der EU. Mit IONOS besteht
 ein Auftragsverarbeitungsvertrag. Den Betrieb der Server-Plattform erbringt für IONOS die
-Arsys Internet S.L.U., Logroño (Spanien). Die Liste der Unterauftragsverarbeiter mit Sitz
-und Zweck ist Bestandteil der AV-Unterlagen; sie liegt derzeit im Entwurf vor.</p>
+Arsys Internet S.L.U. (Spanien). Die Liste der Unterauftragsverarbeiter mit Sitz
+und Zweck ist Bestandteil der AV-Unterlagen; sie liegt derzeit im Entwurf vor (in der Anwendung unter „Rechtliches“).</p>
 <p>Weitere Empfänger: Den E-Mail-Versand aus der Anwendung erbringt der E-Mail-Dienst der
 IONOS SE; ob er vom genannten Auftragsverarbeitungsvertrag erfasst ist, ist noch nicht
 abschließend geklärt.
