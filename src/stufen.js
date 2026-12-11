@@ -33,14 +33,13 @@
    Die Website liest die Ableitung websitePreise() derselben Quelle.
    ========================================================================== */
 
-import { standortzuschlaege } from "./standorte.js";
 import { BRANCHENMODULE } from "../server/lib/branchenmodule.mjs";
 import { PAKET_MERKMALE, PAKET_FREIGABEN, PAKET_ZUSTAENDE, merkmalNutzbar, merkmaleInVorbereitung,
   paketNutzbar, paketZustand, paketBuchbar, paketAnzeige, pilotAktiv, merkmalName, paketZustandText, PREIS_NICHT_FESTGELEGT }
   from "../server/lib/paketstand.mjs";
 
 import { PAKETE_ROH, PAKETE, paketVon, mitModulstand, inVorbereitungModule } from "../server/lib/paketliste.mjs";
-import { preisversion, AKTUELLE_PREISVERSION, websitePreise, FREIGABE_STAND } from "../server/lib/preise.mjs";
+import { preisversion, AKTUELLE_PREISVERSION, websitePreise, FREIGABE_STAND, preisRechnen, paketPosten, tarifVon } from "../server/lib/preise.mjs";
 import { paketZeilen, tarifLeistungen, leistungsZeile } from "../server/lib/leistungen.mjs";
 /* Laufzeit des Testbetriebs für die Oberfläche — dieselbe Quelle, die der Server durchsetzt. */
 export { TESTTAGE } from "../server/lib/testbetrieb.mjs";
@@ -146,12 +145,6 @@ export const ZUSATZ_PLANER = preisversion(AKTUELLE_PREISVERSION).zusatzPlaner;
 export const KONTAKT_AB_PLANER = preisversion(AKTUELLE_PREISVERSION).individuellAb.planer;
 export const KONTAKT_AB_ZUSCHLAGSSTANDORTE = preisversion(AKTUELLE_PREISVERSION).individuellAb.zuschlagspflichtigeStandorte;
 
-/** Individuelles Angebot empfohlen? `posten` aus standortzuschlaege; zählt nur zuschlagspflichtige (Zuschlag > 0). */
-export const kontaktEmpfohlenFuer = (planerGesamt, posten, versionId = AKTUELLE_PREISVERSION) => {
-  const ab = preisversion(versionId).individuellAb;
-  return planerGesamt >= ab.planer || (posten || []).filter((x) => x.zuschlag > 0).length >= ab.zuschlagspflichtigeStandorte;
-};
-
 /* --------------------------------------------------------------------------
    BRANCHENPAKETE
 
@@ -211,26 +204,27 @@ export function paketkosten(ids, paketeFrei = 0, liste = BRANCHENMODULE, freigab
   /* Preis aus der Version (des Vertrags; im Angebot die aktuelle). */
   const alle = PAKETE_ROH.filter((p) => !p.pflicht && (ids || []).includes(p.id))
     .map((p) => ({ ...mitModulstand(p), aufpreis: v.pakete[p.id] }));
-  const zaehlt = (p) => !pilot && paketBuchbar(p.id, liste, freigaben) && abrechenbar(p.id);
-  const nichtBerechnet = alle.filter((p) => !zaehlt(p));
-  /* P-4: ein Paket, das ein anderes BERECHNETES Paket enthält (Klinik → Pflege), kostet nichts und belegt keinen
+  const zaehlt = (id) => !pilot && paketBuchbar(id, liste, freigaben) && abrechenbar(id);
+  /* Die Rechnung der Pakete steht nur in server/lib/preise.mjs (paketPosten); hier wird sie in die Gruppen der Anzeige sortiert.
+     P-4: ein Paket, das ein anderes BERECHNETES Paket enthält (Klinik → Pflege), kostet nichts und belegt keinen
      Inklusivplatz (W14 L-1: das enthaltende Paket muss selbst zählen). */
-  const enthalten = alle.filter((p) => zaehlt(p) && alle.some((g) => g.id !== p.id && zaehlt(g)
-    && (v.paketEnthaelt[g.id] || []).includes(p.id)));
-  const gewaehlt = alle.filter((p) => zaehlt(p) && !enthalten.includes(p))
-    .sort((a, b) => (b.aufpreis || 0) - (a.aufpreis || 0));
-  const frei = gewaehlt.slice(0, Math.max(0, paketeFrei));
-  const zahlend = gewaehlt.slice(Math.max(0, paketeFrei));
+  const posten = paketPosten(v, alle.map((p) => p.id), { inklusive: Math.max(0, paketeFrei), berechenbar: zaehlt });
+  const wahl = (f) => posten.filter(f).map((x) => alle.find((p) => p.id === x.id));
+  const frei = wahl((x) => x.status === "inklusive");
+  const zahlend = wahl((x) => x.status === "berechnet");
+  const enthalten = wahl((x) => x.status.startsWith("in "));
+  const nichtBerechnet = wahl((x) => x.status === "nicht berechnet");
   return {
-    gewaehlt: [...gewaehlt, ...enthalten, ...nichtBerechnet], frei, zahlend, enthalten, nichtBerechnet,
+    gewaehlt: [...frei, ...zahlend, ...enthalten, ...nichtBerechnet], frei, zahlend, enthalten, nichtBerechnet,
     summe: zahlend.reduce((a, p) => a + (p.aufpreis || 0), 0), preisversion: v.id,
   };
 }
 
 /**
- * Der Monatspreis aus den drei — mit Paketen vier — Bausteinen.
+ * Der Monatspreis aus den drei — mit Paketen vier — Bausteinen. Die Arithmetik steht nur in der Preisquelle
+ * (server/lib/preise.mjs preisRechnen); diese Funktion übersetzt Eingabe und Ergebnis für den Rechner.
  *
- * @param stufe            ein Eintrag aus STUFEN bzw. stufenFuer(version)
+ * @param stufe            ein Eintrag aus STUFEN bzw. stufenFuer(version) — bestimmt Tarif und Preisversion, nicht die Zahlen
  * @param planerGesamt     Planer-Zugänge insgesamt, nicht nur die zusätzlichen
  * @param standortPersonen Personenzahl je Standort, beliebige Reihenfolge
  * @param paketIds         gewählte Branchenpakete
@@ -241,15 +235,15 @@ export function paketkosten(ids, paketeFrei = 0, liste = BRANCHENMODULE, freigab
 export function preisFuer(stufe, planerGesamt, standortPersonen, paketIds = [], liste = BRANCHENMODULE,
   freigaben = PAKET_FREIGABEN, pilot = false) {
   const versionId = stufe.preisversion || AKTUELLE_PREISVERSION;
-  const zusatzPlaner = Math.max(0, planerGesamt - stufe.planerInklusive);
-  const summePlaner = zusatzPlaner * preisversion(versionId).zusatzPlaner;
-  const zuschlaege = standortzuschlaege(standortPersonen, stufe.standorteInklusive);
-  const pakete = paketkosten(paketIds, stufe.paketeFrei || 0, liste, freigaben, pilot, undefined, versionId);
-  const gesamt = Math.round(
-    (stufe.grund + summePlaner + zuschlaege.summe + pakete.summe) * 100) / 100;
-  const kontaktEmpfohlen = kontaktEmpfohlenFuer(planerGesamt, zuschlaege.posten, versionId);
-  return { stufe, planerGesamt, zusatzPlaner, summePlaner, zuschlaege,
-    pakete, summePakete: pakete.summe, gesamt, kontaktEmpfohlen };
+  const tarif = tarifVon(preisversion(versionId), stufe.id);
+  const pakete = paketkosten(paketIds, tarif ? tarif.paketeInklusive : (stufe.paketeFrei || 0), liste, freigaben, pilot, undefined, versionId);
+  const rechnung = preisRechnen(versionId, { tarif: stufe.id, planer: planerGesamt, standortPersonen,
+    pakete: pakete.gewaehlt.map((p) => p.id), berechenbar: (id) => !pilot && paketBuchbar(id, liste, freigaben) });
+  const planerPosten = rechnung.posten.find((x) => x.art === "planer");
+  const zuschlagPosten = rechnung.posten.filter((x) => x.art === "standort").map((x) => ({ personen: x.personen, zuschlag: x.betrag }));
+  const zuschlaege = { posten: zuschlagPosten, summe: zuschlagPosten.reduce((a, x) => a + x.zuschlag, 0) };
+  return { stufe, planerGesamt, zusatzPlaner: planerPosten ? planerPosten.menge : 0, summePlaner: planerPosten ? planerPosten.betrag : 0,
+    zuschlaege, pakete, summePakete: pakete.summe, gesamt: rechnung.gesamt, kontaktEmpfohlen: rechnung.individuellesAngebot, rechnung };
 }
 
 /**

@@ -1,0 +1,116 @@
+/* ==========================================================================
+   INTELLIGENCE-BUCHUNG JE BETRIEB — Datenmodell, Preis und Grenzen (Betreiberbeschluss 11.12.2026, Teil L Nr. 56)
+
+   Rein: kein Speicher, keine Umgebung, keine externe API, keine Aktivierung. Dieses Modul beschreibt, WAS ein Betrieb
+   gebucht hat und was daraus folgt; es bucht nichts. Ein Schreibweg für Buchungen existiert bewusst nicht (Buchungs-
+   funktionen bleiben bis zur rechtlichen und kommerziellen Freigabe aus; PAKET_FREIGABEN bleibt leer).
+
+   Datenmodell (nur der Betreiber schreibt die Preisgestaltung; der Betrieb sieht sie nur lesend):
+     m.preisgestaltung.intelligence = {
+       tarif: "intelligence" | "plus" | "max",          // Kennung der Preisversion
+       ab: "JJJJ-MM", bis?: "JJJJ-MM",                  // Monate, in denen der Tarif gilt (bis einschließlich)
+       zustimmung: { von: "Name", datum: "JJJJ-MM-TT" }, // ausdrückliche Zustimmung des Kunden, Pflicht
+       zusatzpakete: [ { monat: "JJJJ-MM", anzahl: n, zustimmung: { von, datum } } ]  // je Monat ausdrücklich gebucht
+     }
+
+   Regeln:
+   - Keine kostenpflichtige Buchung ohne ausdrückliche Zustimmung: ohne gültige Zustimmung (Name, echtes Datum, nicht nach
+     dem Beginnmonat) gilt die Buchung nicht — kein Tarif, keine Credits, keine Rechnungsposition (fail closed).
+   - Credits und internes API-Budget gelten je Betrieb und Kalendermonat; kein Übertrag.
+   - Ein Zusatzpaket (500 Credits, 15 € netto, 4 € API-Budget) gilt nur für den Monat, für den es gebucht wurde, nur zu einem
+     aktiven Intelligence-Tarif und nur in einer Preisversion, die es mit bestätigter Budgeterhöhung kennt (ab 2026-12-11).
+     Es gibt keine automatische kostenpflichtige Nachbuchung: ein verbrauchtes Kontingent endet in der festen Absage des
+     Gateways (limits.mjs), nie in einer neuen Buchung.
+   - Tarif und Zusatzpaket sind nicht rabattfähig (preise.mjs rabattfaehig).
+   ========================================================================== */
+import { preisversion, datumGueltig } from "./preise.mjs";
+
+const MONAT = /^\d{4}-(0[1-9]|1[0-2])$/;
+const MIKRO_JE_EURO = 1_000_000;
+/** Obergrenze je Eintrag gegen Fehleingaben (keine fachliche Mengenbegrenzung). */
+export const ZUSATZPAKETE_JE_EINTRAG_MAX = 1000;
+
+const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+const nameGueltig = (x) => typeof x === "string" && x.trim() !== "" && x.length <= 200
+  && [...x].every((c) => c.charCodeAt(0) >= 32 && c.charCodeAt(0) !== 127 && c !== "<" && c !== ">");
+
+/** Zustimmung gültig: Name, echtes Kalenderdatum, nicht später als der Monat, für den sie gilt. */
+const zustimmungGueltig = (z, monat) => istObjekt(z) && nameGueltig(z.von) && datumGueltig(z.datum) && z.datum.slice(0, 7) <= monat;
+
+/** Die rohe Buchung eines Betriebs (oder null). */
+export const intelligenceBuchung = (m) => {
+  const b = m && istObjekt(m) && istObjekt(m.preisgestaltung) ? m.preisgestaltung.intelligence : null;
+  return istObjekt(b) ? b : null;
+};
+
+/**
+ * Was ein Betrieb im Monat gebucht hat, nach der Preisversion des Vertrags; null, wenn nichts Gültiges gebucht ist.
+ * @param {string} versionId Preisversion des Vertrags im Monat @param {any} m Betrieb @param {string} monat JJJJ-MM
+ * @returns {null | { tarif: string, name: string, preis: number, credits: number, apiBudget: number,
+ *   zusatzpakete: number, zusatzCredits: number, creditsGesamt: number, budgetMikroEuro: number }}
+ */
+export function intelligenceImMonat(versionId, m, monat) {
+  const b = intelligenceBuchung(m);
+  if (!b || typeof monat !== "string" || !MONAT.test(monat)) return null;
+  const v = preisversion(versionId);
+  const t = v.intelligence.find((x) => x.id === b.tarif);
+  if (!t || typeof b.ab !== "string" || !MONAT.test(b.ab) || !zustimmungGueltig(b.zustimmung, b.ab)) return null;
+  if (b.bis !== undefined && (typeof b.bis !== "string" || !MONAT.test(b.bis) || b.bis < b.ab)) return null;
+  if (monat < b.ab || (b.bis !== undefined && monat > b.bis)) return null;
+
+  const zp = v.creditZusatzpaket;
+  const zusatzMoeglich = !!zp && Number.isFinite(zp.apiBudgetErhoehung) && zp.apiBudgetErhoehung > 0;
+  let n = 0;
+  if (zusatzMoeglich)
+    for (const e of Array.isArray(b.zusatzpakete) ? b.zusatzpakete : [])
+      if (istObjekt(e) && e.monat === monat && Number.isInteger(e.anzahl) && e.anzahl >= 1 && e.anzahl <= ZUSATZPAKETE_JE_EINTRAG_MAX
+        && zustimmungGueltig(e.zustimmung, monat)) n += e.anzahl;
+  const zusatzCredits = zusatzMoeglich ? n * zp.credits : 0;
+  return { tarif: t.id, name: t.name, preis: t.preis, credits: t.credits, apiBudget: t.apiBudget, zusatzpakete: n, zusatzCredits,
+    creditsGesamt: t.credits + zusatzCredits,
+    budgetMikroEuro: Math.round((t.apiBudget + (zusatzMoeglich ? n * zp.apiBudgetErhoehung : 0)) * MIKRO_JE_EURO) };
+}
+
+/**
+ * Eingaben für preisRechnen: Intelligence-Tarif und Zahl der Zusatzpakete im Monat; leer, wenn nichts gebucht ist.
+ * @returns {{ intelligence?: string, creditPakete?: number }}
+ */
+export function intelligenceRechnungsEingaben(versionId, m, monat) {
+  const g = intelligenceImMonat(versionId, m, monat);
+  return g ? { intelligence: g.tarif, ...(g.zusatzpakete ? { creditPakete: g.zusatzpakete } : {}) } : {};
+}
+
+/**
+ * Credits und hartes API-Budget je Betrieb im Monat (Mikroeuro) für die serverseitige Durchsetzung im Gateway
+ * (Limits `grenzenFuer`); null = keine gültige Buchung = kein Kontingent (nur lokale Funktionen bleiben frei).
+ * @returns {null | { credits: number, budgetMikroEuro: number }}
+ */
+export function intelligenceGrenzen(versionId, m, monat) {
+  const g = intelligenceImMonat(versionId, m, monat);
+  return g ? { credits: g.creditsGesamt, budgetMikroEuro: g.budgetMikroEuro } : null;
+}
+
+/**
+ * Prüft eine Buchung vor dem Speichern (für einen künftigen, freigegebenen Schreibweg des Betreibers); null = in Ordnung.
+ * Schreibt nichts. @param {any} b @param {string} versionId
+ */
+export function intelligenceBuchungFehler(b, versionId) {
+  if (!istObjekt(b)) return "Die Buchung fehlt.";
+  const v = preisversion(versionId);
+  if (!v.intelligence.some((x) => x.id === b.tarif)) return "Unbekannter Intelligence-Tarif.";
+  if (typeof b.ab !== "string" || !MONAT.test(b.ab)) return "Der Beginnmonat fehlt oder ist ungültig.";
+  if (!zustimmungGueltig(b.zustimmung, b.ab)) return "Ohne ausdrückliche Zustimmung (Name, Datum) gibt es keine kostenpflichtige Buchung.";
+  if (b.bis !== undefined && (typeof b.bis !== "string" || !MONAT.test(b.bis) || b.bis < b.ab)) return "Das Ende liegt vor dem Beginn.";
+  if (b.zusatzpakete !== undefined) {
+    if (!Array.isArray(b.zusatzpakete)) return "Die Zusatzpakete sind keine Liste.";
+    for (const e of b.zusatzpakete) {
+      if (!istObjekt(e) || typeof e.monat !== "string" || !MONAT.test(e.monat)) return "Ein Zusatzpaket braucht den Monat.";
+      if (!Number.isInteger(e.anzahl) || e.anzahl < 1 || e.anzahl > ZUSATZPAKETE_JE_EINTRAG_MAX) return "Ungültige Zahl von Zusatzpaketen.";
+      if (!zustimmungGueltig(e.zustimmung, e.monat)) return "Ohne ausdrückliche Zustimmung gibt es kein Zusatzpaket.";
+      if (e.monat < b.ab || (b.bis !== undefined && e.monat > b.bis)) return "Ein Zusatzpaket gilt nur in einem Monat des Intelligence-Tarifs.";
+    }
+    if (b.zusatzpakete.length && !(v.creditZusatzpaket && v.creditZusatzpaket.apiBudgetErhoehung > 0))
+      return `Die Preisversion ${v.id} kennt kein Zusatzpaket.`;
+  }
+  return null;
+}

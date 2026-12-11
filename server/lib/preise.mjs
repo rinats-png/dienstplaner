@@ -426,7 +426,9 @@ const monatePlus = (tag, n) => {
 /** Ist dieser Postenart in der Version rabattfähig? Nur `rabatte.gilt` (Betreiberbeschluss 11.12.2026 Nr. 59: Grundtarif,
  *  zusätzliche Planer, zusätzliche Standorte, Branchenpakete). Intelligence-Abos, Zusatzcredits, persönliche Einrichtung
  *  und Datenmigration sind es nie. */
-export const rabattfaehig = (v, art) => Array.isArray(v.rabatte && v.rabatte.gilt) && v.rabatte.gilt.includes(art);
+export const rabattfaehig = (v, art) => (Array.isArray(v.rabatte && v.rabatte.gilt) ? v.rabatte.gilt : LEGACY_RABATTFAEHIG).includes(art);
+/** Versionen ohne Angabe `gilt` (2026-11-24): der vereinbarte Nachlass wirkte auf den ganzen Tarifwert aus Grund, Planern, Standorten und Paketen. */
+const LEGACY_RABATTFAEHIG = Object.freeze(["grund", "planer", "standort", "paket"]);
 
 /**
  * Die Posten der Branchenpakete eines Betriebs (EINE Rechnung für Rechner, Betreiberkonsole und Abrechnung).
@@ -439,7 +441,7 @@ export function paketPosten(v, gebucht, { inklusive = 0, berechenbar = () => tru
   /** @type {any[]} */
   const posten = [];
   /* W14 L-1: enthalten nur in einem Paket, das selbst berechnet wird. */
-  const enthaltenIn = (id) => gebucht.find((g) => g !== id && berechenbar(g) && (v.paketEnthaelt[g] || []).includes(id)) || null;
+  const enthaltenIn = (id) => (berechenbar(id) ? gebucht.find((g) => g !== id && berechenbar(g) && (v.paketEnthaelt[g] || []).includes(id)) || null : null);
   const zaehlend = gebucht.filter((id) => !enthaltenIn(id) && berechenbar(id)).sort((a, b) => v.pakete[b] - v.pakete[a] || a.localeCompare(b));
   const wunsch = inklusivPaket && zaehlend.includes(inklusivPaket) ? inklusivPaket : null;
   const reihe = wunsch ? [wunsch, ...zaehlend.filter((x) => x !== wunsch)] : zaehlend;
@@ -530,6 +532,39 @@ export function preisRechnen(versionId, e) {
   const individuellesAngebot = planer >= v.individuellAb.planer || zuschlagspflichtig >= v.individuellAb.zuschlagspflichtigeStandorte;
   const gesamt = e.testbetrieb ? 0 : runde(zwischensumme - (rabatt ? rabatt.betrag : 0));
   return { version: v.id, tarif: t.id, posten, zwischensumme, rabatt, gesamt, individuellesAngebot, testbetrieb: !!e.testbetrieb };
+}
+
+/**
+ * Die Rabatteingaben eines Betriebs für einen Rechnungsmonat (JJJJ-MM) aus seiner Preisgestaltung (nur der Betreiber
+ * schreibt sie): `preisgestaltung.jahresvorauszahlung = { ab: "JJJJ-MM-TT" }` — Jahresrabatt in den zwölf Monaten ab dem
+ * Beginnmonat, danach gilt der reguläre Monatspreis (Beschluss Nr. 66, keine automatische erneute Jahresbindung);
+ * `preisgestaltung.pilotrabatt = { nummer, seit }` — Nummer des Pilotunternehmens (1–10) und Beginn der Vertragsmonate nach
+ * den kostenlosen Pilottagen. Unlesbares oder fehlendes ergibt keinen Rabatt (fail-closed). Der Rabatt selbst, sein
+ * Zeitfenster und die Nicht-Kombination entscheidet preisRechnen.
+ * @param {string} versionId @param {any} m Betrieb @param {string} monat JJJJ-MM
+ * @returns {{ zahlweise?: "jahr", pilotrabatt?: { seit: string, nummer: number }, stichtag: string }}
+ */
+export function rabattEingaben(versionId, m, monat) {
+  const v = preisversion(versionId);
+  const pg = m && typeof m === "object" && m.preisgestaltung && typeof m.preisgestaltung === "object" ? m.preisgestaltung : {};
+  const aus = { stichtag: `${monat}-01` };
+  const j = pg.jahresvorauszahlung;
+  if (j && typeof j === "object" && datumGueltig(j.ab) && MONAT.test(monat)) {
+    const ab = j.ab.slice(0, 7);
+    if (monat >= ab && monat < monatPlus(ab, v.rabatte.jahresMonate || 12)) aus.zahlweise = "jahr";
+  }
+  const p = pg.pilotrabatt;
+  if (p && typeof p === "object" && typeof p.seit === "string" && Number.isInteger(p.nummer)) aus.pilotrabatt = { seit: p.seit, nummer: p.nummer };
+  return aus;
+}
+
+/** Erster Vertragstag nach den kostenlosen Pilottagen (Beschluss Nr. 58: 60 Tage), `pilotBeginn` JJJJ-MM-TT; sonst null. */
+export function pilotVertragsbeginn(versionId, pilotBeginn) {
+  const tage = preisversion(versionId).rabatte.pilot && preisversion(versionId).rabatte.pilot.kostenloseTage;
+  if (!tage || !datumGueltig(pilotBeginn)) return null;
+  const d = new Date(`${pilotBeginn}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + tage);
+  return d.toISOString().slice(0, 10);
 }
 
 /* --------------------------------------------------------------------------

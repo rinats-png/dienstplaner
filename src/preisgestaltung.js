@@ -107,20 +107,28 @@ export function monateZwischen(von, bis) {
  * setzen alles auf null. Andersherum gerechnet käme auf einen ausgesetzten
  * Monat noch ein Rabatt — was niemand versteht und niemand braucht.
  *
+ * `tarifNetto` (optional): der Tarifwert nach den Rabatten, wie ihn die Preisquelle rechnet (preisRechnen: Jahres-, Pilot- und
+ * individueller Nachlass, nie kombiniert, nur auf rabattfähige Posten). Ohne ihn rechnet diese Funktion wie bisher: ein
+ * vereinbarter Nachlass (`rabattGrund`) auf den ganzen Tarifwert. Ein Sonderpreis ersetzt in jedem Fall die Tarifrechnung und
+ * kennt nur den vereinbarten Nachlass; Standardrabatte kommen auf ihn nicht hinzu.
+ * `rabattArt`/`rabattProzent` (optional): der angewandte Rabatt laut Preisquelle, für Anzeige und Rechnung.
+ *
  * @returns {{netto: number, herkunft: string, rabatt: number, text: string,
  *   frei: boolean, ausgesetzt: (object|null), tarifwert: number}}
  */
-export function monatspreis(m, berechnet, ym, heuteIso) {
+export function monatspreis(m, berechnet, ym, heuteIso, tarifNetto, rabattArt, rabattProzent) {
   const g = gestaltung(m);
   const tarifwert = Math.round(ZAHL(berechnet) * 100) / 100;
 
   /* Ein Rabatt über 100 % ergibt einen negativen Preis — eine Gutschrift,
      die niemand beabsichtigt hat. Deshalb gedeckelt. */
-  const rabatt = Math.min(1, Math.max(0, ZAHL(m && m.rabattGrund)));
+  const vereinbart = Math.min(1, Math.max(0, ZAHL(m && m.rabattGrund)));
+  const ausQuelle = !g.sonderpreis && tarifNetto !== undefined && Number.isFinite(Number(tarifNetto));
+  const rabatt = ausQuelle ? Math.min(1, Math.max(0, ZAHL(rabattProzent) / 100)) : vereinbart;
 
   const grundlage = g.sonderpreis ? g.sonderpreis.betrag : tarifwert;
   const herkunft = g.sonderpreis ? "sonderpreis" : "tarif";
-  let netto = Math.round(grundlage * (1 - rabatt) * 100) / 100;
+  let netto = ausQuelle ? Math.round(ZAHL(tarifNetto) * 100) / 100 : Math.round(grundlage * (1 - vereinbart) * 100) / 100;
 
   /* Für die kostenlose Zeit zählt der erste Tag des Abrechnungsmonats.
      Wer bis zum 15. frei hat, hat den Monat frei — halbe Monate wären
@@ -140,7 +148,7 @@ export function monatspreis(m, berechnet, ym, heuteIso) {
         ? g.sonderpreis.bezeichnung
         : "Nach Tarif";
 
-  return { netto, herkunft, rabatt, text, frei, ausgesetzt, tarifwert,
+  return { netto, herkunft, rabatt, rabattArt: rabatt > 0 ? (ausQuelle ? (rabattArt || "individuell") : "individuell") : null, text, frei, ausgesetzt, tarifwert,
     /* Was die Vereinbarung gegenüber dem Tarif ausmacht. Negativ heißt
        günstiger — die übliche Leserichtung bei einem Nachlass. */
     abweichung: Math.round((netto - tarifwert) * 100) / 100,
