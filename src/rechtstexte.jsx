@@ -22,6 +22,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { C } from "./farben.js";
 import { Icon } from "./gestalt/icons.jsx";
+import { RECHTSTEXTE_ANGEZEIGT } from "./rechtstexte-anzeige.js";
 
 import impressumMd from "../rechtliches/impressum.md?raw";
 import datenschutzMd from "../rechtliches/datenschutz.md?raw";
@@ -29,8 +30,8 @@ import agbMd from "../rechtliches/agb.md?raw";
 import avvMd from "../rechtliches/auftragsverarbeitung.md?raw";
 import vvzMd from "../rechtliches/verarbeitungsverzeichnis.md?raw";
 
-/** Die Texte in der Reihenfolge, in der sie jemand vermutlich sucht. */
-export const RECHTSTEXTE = [
+/** Alle Texte in der Reihenfolge, in der sie jemand vermutlich sucht. */
+export const ALLE_RECHTSTEXTE = [
   { id: "impressum", titel: "Impressum",
     kurz: "Anbieterkennzeichnung nach § 5 DDG", text: impressumMd },
   { id: "datenschutz", titel: "Datenschutzerklärung",
@@ -42,6 +43,20 @@ export const RECHTSTEXTE = [
   { id: "vvz", titel: "Verarbeitungsverzeichnis",
     kurz: "Verzeichnis nach Artikel 30 DSGVO", text: vvzMd },
 ];
+
+/** Angezeigt wird nur, was rechtstexte-anzeige.js freigibt (D-01, Vorschlag A). */
+export const RECHTSTEXTE = ALLE_RECHTSTEXTE.filter((t) => RECHTSTEXTE_ANGEZEIGT.includes(t.id));
+
+/** Zurückgehaltene Texte, damit die Anwendung das ausspricht, statt sie stillschweigend wegzulassen. */
+export const RECHTSTEXTE_ZURUECKGEHALTEN = ALLE_RECHTSTEXTE.filter((t) => !RECHTSTEXTE_ANGEZEIGT.includes(t.id));
+
+function ZurueckgehaltenHinweis() {
+  if (!RECHTSTEXTE_ZURUECKGEHALTEN.length) return null;
+  return (
+    <p style={{ margin: "14px 0 0", fontSize: 12.5, lineHeight: 1.55, color: C.dimmer }}>
+      {RECHTSTEXTE_ZURUECKGEHALTEN.map((t) => t.titel).join(", ")}: bis zur rechtlichen Prüfung hier nicht angezeigt.
+    </p>);
+}
 
 /** Enthält ein Text noch Beispieldaten? Dann muss das oben stehen. */
 export const hatPlatzhalter = (t) => /\[BEISPIEL-|\[ZU_KLAEREN|Status:\s*ENTWURF/i.test(String(t || ""));
@@ -264,6 +279,7 @@ export function Rechtliches({ start = "impressum", eingebettet = false, flaeche 
             <b>{t.titel}</b>
             <small>{t.kurz}</small>
           </button>))}
+        <ZurueckgehaltenHinweis />
       </nav>
       <div ref={inhalt} className="karte rechtsinhalt">
         <Rechtstext id={offen} />
@@ -291,6 +307,7 @@ export function Rechtliches({ start = "impressum", eingebettet = false, flaeche 
               <span style={{ display: "block", fontSize: 11.5, color: C.dimmer,
                 fontWeight: 400, marginTop: 2 }}>{t.kurz}</span>)}
           </button>))}
+        <ZurueckgehaltenHinweis />
       </nav>
       <div ref={inhalt}
         style={{ minWidth: 0, ...(flaeche ? { padding: "28px 32px 34px", background: C.flaeche,

@@ -200,9 +200,13 @@ const ATTRIBUTE_BASIS = {
    Form-/Farbliterale. Prüfung: pruefungen/w74-selbststart-modus.test.js.
    Pin-Neubasierung 2026-12-10 (A1-Bedingung Entwurfskennzeichnung, Zweig recht1/r3-bedingungen): rechtstexte.jsx nur Text im
    Entwurfshinweis — „öffentlich einsehbar“ statt „nicht veröffentlicht“ (die Texte sind ohne Konto abrufbar), „Vor einer
-   abschließenden Fassung“ statt „Vor der Veröffentlichung“. Keine Form-/Farbwerte, Inline-Stile und Attributliste unverändert. */
+   abschließenden Fassung“ statt „Vor der Veröffentlichung“. Keine Form-/Farbwerte, Inline-Stile und Attributliste unverändert.
+   Pin-Neubasierung 2026-12-11 (D-01 Vorschlag A, Zweig rel3/kandidat-1112): rechtstexte.jsx zeigt nur die in
+   src/rechtstexte-anzeige.js freigegebenen Texte (ALLE_RECHTSTEXTE gefiltert) und nennt die zurückgehaltenen in einem
+   kleinen Hinweis unter der Auswahl (ein neuer Inline-Stil, nur Token-Farbe C.dimmer, keine Form-/Farbliterale).
+   Prüfung: pruefungen/rechtstexte-anzeige.test.js. */
 const NEUBASIS_SHA256 = {
-  "src/rechtstexte.jsx": "c05873aed6ae942a84bd9197dc379e5d4fa0b56e496dfa44fa203117c374c396",
+  "src/rechtstexte.jsx": "2505eb8a0e46ceab956fd9bb3bee9d7e26671d03e37018f8bc29d165103688ce",
   "src/verlustweg.jsx": "ecd2a9f16d57deca5e25b86e0106a98b16a20e29dc2677d4a2b4bc4732017998",
   "src/main.jsx": "d3c9b5feeb6f1cadb6728685c78f0daef120974e56196ecc7ff0f235c013edf5",
   "src/betreiber-2fa.jsx": "63cceaf7965766dc3d13c87c586f0ebc9d9364efddd24e39b8d260b7b023b75c",
@@ -278,7 +282,8 @@ describe("V4-3b Einstieg: Messung", () => {
     /* Pin-Neubasierung 2026-12-02 (Betreiber-Ersteinrichtung des zweiten Faktors, nur Logik): 289 → 290, ein neues Hinweisfeld mit Inline-Stil in betreiber-2fa.jsx. */
     /* W74 (Z14/B3-3): 290 → 292, zwei Hinweisfelder in SelbstStarten (main.jsx). */
     /* W107: 292 → 349, +57 Inline-Stile aus src/konto.jsx (Datei neu in der Zeile, nicht geändert). */
-    expect(e.inlineStil).toBe(349);
+    /* D-01 Vorschlag A (11.12.2026): 349 → 350, Hinweis auf zurückgehaltene Rechtstexte in rechtstexte.jsx. */
+    expect(e.inlineStil).toBe(350);
     expect(e.dialog).toBe(5);
     expect(inv.eintraege.filter((x) => hauptansicht(x) === SCHNITT).map((x) => x.datei).sort())
       .toEqual([...HAUPTANSICHT_DATEIEN.Einstieg].sort());
