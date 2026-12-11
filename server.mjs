@@ -49,7 +49,7 @@ import { bindungErneuern, zustandPruefen, zustandsVerzeichnis, zustandsVerzeichn
 import { widerrufbuchStart, buchGeprueft } from "./server/lib/widerrufbuch.mjs";
 import { kontobuchStart, kontobuchGeprueft, KONTOBUCH_ANKER } from "./server/lib/kontowiderrufbuch.mjs";
 import { zustandRuecksprungPruefen, KEINE_KOPIE } from "./server/lib/widerrufbuchsicherung.mjs";
-import { ENTWICKLUNGSUMGEBUNGEN } from "./server/lib/umgebung.mjs";
+import { ENTWICKLUNGSUMGEBUNGEN, pfefferStartFehler } from "./server/lib/umgebung.mjs";
 import { loeschbuchStart } from "./server/lib/loeschbuch.mjs";
 import { verlustbuchPruefen, befundText } from "./server/lib/verlustbuch.mjs";
 import { hintergrundAbwarten, HINTERGRUND_FRIST_MS } from "./server/lib/passwortzuruecksetzen.mjs";
@@ -64,6 +64,8 @@ const PORT = Number(process.env.PORT) || 3000;
 /* Wem glaubt der Server X-Forwarded-For? (B-XFF-1, docs/CADDY-UND-XFF.md)
    Eine ungültige Liste hält den Start an — lieber kein Dienst als einer,
    der still jedem oder niemandem vertraut. */
+/* ABN-C1: Produktion ohne CENTRIC_PFEFFER startet nicht (vor jeder Ablage und jedem Port). */
+{ const pfefferFehler = pfefferStartFehler(); if (pfefferFehler) { console.error(pfefferFehler); process.exit(1); } }
 const VERTRAUT = vertrauteListe(process.env.CENTRIC_VERTRAUTE_PROXYS);
 if (!VERTRAUT.anzahl)
   console.warn("Herkunft: CENTRIC_VERTRAUTE_PROXYS ist leer — X-Forwarded-For wird ignoriert, es zählt "

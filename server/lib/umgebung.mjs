@@ -3,6 +3,18 @@
    mit einem eigenen strengen Vergleich (WP-32d, Review 5). Wird bei jedem Aufruf gelesen. */
 export const istProduktion = (env = process.env) => String(env.NODE_ENV || "").trim().toLowerCase() === "production";
 
+/**
+ * Startverweigerung (ABN-C1): In der Auslieferung (NODE_ENV=production) braucht der Server CENTRIC_PFEFFER;
+ * alle Codes, Marken und Faktoren hängen daran. Leer oder nur Leerraum gilt als fehlend. Gibt den Fehlertext
+ * oder null zurück (der Wert selbst wird nie ausgegeben).
+ * @param {Record<string, string|undefined>} [env]
+ */
+export function pfefferStartFehler(env = process.env) {
+  if (!istProduktion(env)) return null;
+  if (String(env.CENTRIC_PFEFFER || "").trim() !== "") return null;
+  return "CENTRIC_PFEFFER fehlt oder ist leer (NODE_ENV=production). Start verweigert — ohne Pfeffer sind Codes, Marken und zweite Faktoren nicht verwendbar (BETRIEBSHANDBUCH.md).";
+}
+
 /** Die einzigen Umgebungen, in denen der Betreiber-Faktor NICHT von selbst Pflicht ist (WP-32d). */
 export const ENTWICKLUNGSUMGEBUNGEN = Object.freeze(["development", "test"]);
 
