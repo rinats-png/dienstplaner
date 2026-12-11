@@ -332,7 +332,7 @@ async function buchAbsage(store, accountId) {
  *
  * @param {object} store
  * @param {{email?: unknown, vorname?: unknown, nachname?: unknown,
- *   betriebsname?: unknown, jetzt?: () => number, versand?: Function}} [o]
+ *   betriebsname?: unknown, jetzt?: () => number, versand?: Function, einwilligung?: (object|null)}} [o]
  * @returns {Promise<{ok: boolean, hinweis: string, grund?: string,
  *   protokoll: {fall: string, accountId?: string}, pruefToken?: string}>}
  *   `protokoll` ist für Protokoll und Prüfung. Niemals ausliefern.

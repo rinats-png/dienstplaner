@@ -331,7 +331,7 @@ class AblageFehler extends Error {
  *
  * @param {{email?: string, status?: string, passwort?: (string|null),
  *          emailVerifiziertAm?: (string|null), profil?: (object|null),
- *          selbstbedienung?: boolean}} o
+ *          selbstbedienung?: boolean, einwilligung?: (object|null)}} o
  * @returns {Promise<{ok: true, account: object}|{ok: false, grund: string}>}
  */
 export async function accountAnlegen(store, { email, status = "eingeladen",

@@ -26,9 +26,7 @@ const pruef = (t, b, z) => { if (b) { ok++; console.log("  BESTANDEN ", t, z ? "
    Betreibercode über /einrichten (Verwalterschlüssel), Raum über /api/bestand-anlegen, dann der Leitungscode der Leitungsperson. */
 const ADMIN = process.env.CENTRIC_ADMIN || "testgeheim";
 const RAUM = "sicherung-probe";
-let nr = 0;
 async function zugang(rolle, person) {
-  nr += 1;
   const d = await (await fetch(`${BASIS}/einrichten`, { method: "POST",
     headers: { "content-type": "application/json", "x-forwarded-for": HERKUNFT },
     body: JSON.stringify({ verwaltung: ADMIN, name: "Sicherungsprüfung", bestand: RAUM, rolle, person, betrieb: 0 }) })).json();
