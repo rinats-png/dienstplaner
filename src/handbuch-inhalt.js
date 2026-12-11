@@ -508,7 +508,7 @@ export const HANDBUCH = [
           "Wer den Dateiimport braucht, wendet sich an den Betreiber. Der Betrieb entscheidet vorher über Datenschutz und, falls vorhanden, über die Mitbestimmung.",
           "Einlesen dürfen Leitung und Planung. Schichtverantwortung, Beschäftigte und Betriebsrat können den Import nicht verwenden.",
         ],
-        merke: "Nichts wird übernommen, bevor Sie die Vorschau ausdrücklich bestätigt haben.",
+        merke: "Nichts wird übernommen, bevor du die Vorschau ausdrücklich bestätigt hast.",
       },
       {
         titel: "Welche Dateien gehen",
@@ -536,7 +536,7 @@ export const HANDBUCH = [
       },
       {
         titel: "Erst ansehen, dann übernehmen",
-        text: "Nichts wird geschrieben, bevor Sie eine Vorschau geprüft und ausdrücklich bestätigt haben.",
+        text: "Nichts wird geschrieben, bevor du eine Vorschau geprüft und ausdrücklich bestätigt hast.",
         schritte: [
           "Datei wählen. Sie wird nur zum Lesen an den Server gesendet; danach arbeitet der Import mit dem gelesenen Inhalt, nicht mit der Datei.",
           "Spalten prüfen und bei Bedarf zuordnen. Für jede Zeile steht der Befund da: Fehler, mögliche Dublette, fehlende Einheit.",
@@ -552,7 +552,7 @@ export const HANDBUCH = [
         text: "Der Import überschreibt nie von selbst.",
         schritte: [
           "Die Personalnummer zählt, aber nur innerhalb des eigenen Betriebs. Eine gleiche Nummer in der Datei oder im Betrieb ergibt einen Treffer; ähnliche Schreibweisen („01001“, „1001“, „P-1001“) werden als möglicher Treffer gezeigt.",
-          "Treffer über die Personalnummer: Standard ist „Noch klären“. Aktualisieren geht nur mit Ihrer ausdrücklichen Bestätigung je Person. Leere Zellen überschreiben nichts. Geändert werden können Vorname, Nachname, E-Mail, Funktion, Wochenstunden und Urlaubsanspruch; nicht die Personalnummer, die Einheit, der Eintritt, die Rolle und die Qualifikationen.",
+          "Treffer über die Personalnummer: Standard ist „Noch klären“. Aktualisieren geht nur mit deiner ausdrücklichen Bestätigung je Person. Leere Zellen überschreiben nichts. Geändert werden können Vorname, Nachname, E-Mail, Funktion, Wochenstunden und Urlaubsanspruch; nicht die Personalnummer, die Einheit, der Eintritt, die Rolle und die Qualifikationen.",
           "Gleicher Vor- und Nachname ohne gleiche Nummer ist nur ein Vorschlag zur Prüfung. Über den Namen wird nie zusammengeführt oder aktualisiert.",
           "Steht dieselbe Personalnummer in der Datei mehrfach, werden alle betroffenen Zeilen markiert; sie lassen sich nur überspringen oder klären.",
           "Dieselbe Datei kann für denselben Betrieb 30 Tage lang nicht noch einmal übernommen werden.",
@@ -593,7 +593,7 @@ export const HANDBUCH = [
         titel: "Schichtzyklen aus einer Datei",
         text: "Noch nicht möglich.",
         schritte: [
-          "Das Einlesen von Schichtmodellen und Schichtzyklen aus einer Datei ist nicht freigegeben. Schichtfolgen legen Sie wie in Schritt 4 beschrieben an.",
+          "Das Einlesen von Schichtmodellen und Schichtzyklen aus einer Datei ist nicht freigegeben. Schichtfolgen legst du wie in Schritt 4 beschrieben an.",
         ],
       },
     ],

@@ -114,8 +114,8 @@ function KontobeginnKarte({ sitz, akt }) {
           <div data-vermerk="kontobeginn-fehlt" role="note" style={{ marginTop: 12, padding: "10px 12px", border: `1px solid ${C.warn}`, color: C.text }}>
             <b>Für diesen Betrieb ist noch kein Beginn festgelegt.</b> Bis dahin rechnen die Stundenkonten ab dem 1. Januar, und die
             Wochen vor der Einführung erscheinen als Minusstunden; ab Januar 2027 gehen diese Stunden mit dem Saldo ins neue Jahr.
-            CENTRIC setzt den Tag nicht von sich aus, damit sich kein Konto unbemerkt ändert. Bitte wählen Sie den Tag, ab dem Ihr
-            Betrieb mit CENTRIC arbeitet (meist der Tag der Einführung), und bestätigen Sie ihn.
+            CENTRIC setzt den Tag nicht von sich aus, damit sich kein Konto unbemerkt ändert. Bitte wähle den Tag, ab dem dein
+            Betrieb mit CENTRIC arbeitet (meist der Tag der Einführung), und bestätige ihn.
           </div>)}
         {e.kontobeginnGeaendertAm && (
           <div style={{ marginTop: 10, ...NUM }}>Zuletzt geändert am {fDatum(berlinTag(e.kontobeginnGeaendertAm))}
@@ -161,7 +161,7 @@ function StartsaldoKarte({ sitz, akt }) {
       <CardHead right={<Pill tone={anzahl ? "ok" : "neutral"}>{anzahl ? `${anzahl} erfasst` : "keiner erfasst"}</Pill>}>
         Startsalden der Stundenkonten</CardHead>
       <div style={{ padding: 22, fontSize: 13.5, color: C.dim, lineHeight: 1.55, maxWidth: 860 }}>
-        Ein Startsaldo ist der Stand eines Stundenkontos zum Kontobeginn, wenn Ihr Betrieb vorher schon Stunden geführt hat (Plus- wie
+        Ein Startsaldo ist der Stand eines Stundenkontos zum Kontobeginn, wenn dein Betrieb vorher schon Stunden geführt hat (Plus- wie
         Minusstunden). Er zählt genau einmal, im Jahr des Kontobeginns, und ersetzt dort den bisherigen Stundenübertrag der Person;
         ab dem nächsten Jahr steckt er im Saldo zum 31. Dezember und läuft mit ihm weiter — er wird nicht noch einmal angerechnet.
         Nur die Leitung trägt ihn ein, jede Änderung steht im Protokoll. Sobald ein Monat ab dem Kontobeginn abgeschlossen ist,

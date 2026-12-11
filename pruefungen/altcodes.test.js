@@ -161,7 +161,7 @@ describe("alte Leitungscodes ohne Person, streng", () => {
     try {
       const a = await anmelden("ALT4-STRE-DDDD");
       expect(a.status).toBe(403);
-      expect(a.fehler).toBe("Ihr Zugang ist keiner Person zugeordnet.");
+      expect(a.fehler).toBe("Dein Zugang ist keiner Person zugeordnet.");
       expect(a.token).toBeFalsy();
       expect((await kontoLesen(laden(), s)).mandantId).toBeUndefined();
       /* Derselbe alte Code MIT Person: wie bisher — Sitzung und Bindung an die Kennung. */

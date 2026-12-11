@@ -94,7 +94,7 @@ function BrVorbereitung({ v, einheiten, api, nachher }) {
     <Card data-br-vorbereitung>
       <CardHead right={<Lab>{v.offen ? `${v.offen} offen` : "nichts offen"}</Lab>}>Zuständigkeiten der Vertretung vorbereiten</CardHead>
       <p className="leise">
-        Hier legen Sie vorab fest, für welche Einheit ein Betriebsratszugang ohne Person zuständig sein soll. Die Vorbereitung
+        Hier legst du vorab fest, für welche Einheit ein Betriebsratszugang ohne Person zuständig sein soll. Die Vorbereitung
         ändert heute weder Rechte noch Sicht. Wirken kann sie erst, wenn die Begrenzung gesondert freigegeben und die Festlegung
         ausdrücklich übernommen wird. Zum Speichern muss die Anmeldung frisch sein.</p>
       <table className="raster raster-stapel" aria-label="Betriebsratszugänge ohne Person">

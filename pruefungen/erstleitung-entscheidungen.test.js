@@ -29,7 +29,7 @@ import { serverStarten } from "./hilfen/port.mjs";
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const ADMIN = "erstentsch-" + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
 const PFEFFER = randomUUID();
-const OHNE_PERSON = "Ihr Zugang ist keiner Person zugeordnet.";
+const OHNE_PERSON = "Dein Zugang ist keiner Person zugeordnet.";
 
 let kind, statik, daten, BASIS;
 let xff = 0;

@@ -42,7 +42,7 @@ const kopie = (x) => JSON.parse(JSON.stringify(x));
 const NAMEN = Object.keys(GOLDEN.szenarien);
 const GLEICH = NAMEN.filter((k) => GOLDEN.szenarien[k].klasse === "gleich");
 const kipp = (praefix) => { const n = NAMEN.find((k) => k.startsWith(praefix)); if (!n) throw new Error(`Szenario ${praefix} fehlt`); return n; };
-const OHNE_PERSON = "Ihr Zugang ist keiner Person zugeordnet.";
+const OHNE_PERSON = "Dein Zugang ist keiner Person zugeordnet.";
 
 /* --------------------------------------------------------------------------
    BEKANNTE, DOKUMENTIERTE ABWEICHUNGEN (Bericht, Abschnitt „Befunde“).

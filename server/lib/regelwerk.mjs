@@ -457,7 +457,7 @@ export function bestandRufmerkerFehler(altBestand, neuBestand) {
       if (alt.get(`${m.id}\u0000${da.id}`) === kennung(da)) continue;     // unverändert: nie blockieren
       return { grund: `Die Dienstart „${String(da.name || da.id || "").slice(0, 60)}“ ist als Rufbereitschaft markiert, hat aber nicht die Art „Rufbereitschaft“. `
         + "Ein Merker allein nimmt einen Dienst nicht von Ruhezeit und Tageshöchstarbeitszeit aus. "
-        + "Wählen Sie als Art des Dienstes „Rufbereitschaft“ oder entfernen Sie den Merker.",
+        + "Wähle als Art des Dienstes „Rufbereitschaft“ oder entferne den Merker.",
         feld: `mandanten[${i}].dienstarten[${j}]` };
     }
   }

@@ -109,7 +109,7 @@ export function Verteilung({ sitz, ym }) {
         </table>
       </Card>
       <div style={{ fontSize: 12.5, color: C.dim, lineHeight: 1.55, maxWidth: 760 }}>
-        {sv ? "Personen Ihres Bereichs, nach Namen sortiert: Anzahl der Dienste je Art im Zeitraum. Rangfolge, Abweichung vom Mittel und Ausreißer sehen Leitung und Planung."
+        {sv ? "Personen deines Bereichs, nach Namen sortiert: Anzahl der Dienste je Art im Zeitraum. Rangfolge, Abweichung vom Mittel und Ausreißer sehen Leitung und Planung."
           : "Die kleine Zahl unter jedem Wert ist die Abweichung vom Mittel der Belegschaft. Hervorgehoben wird ab zwei Diensten Unterschied — darunter ist es Zufall, darüber wird es zur Frage."}
       </div>
           </>}

@@ -21,7 +21,7 @@ export function VertretungArt({ sitz, akt, nurLesen = false }) {
       <CardHead right={<Pill tone={gesetzt ? "ok" : undefined}>{vertretungsBezeichnung(m) || VERTRETUNG_NEUTRAL}</Pill>}>
         Art der Vertretung</CardHead>
       <div style={{ padding: 22, fontSize: 13.5, color: C.dim, lineHeight: 1.55, maxWidth: 760 }}>
-        Wie heißt die Interessenvertretung der Beschäftigten in Ihrem Betrieb? Die Texte der Anwendung folgen dieser Angabe.
+        Wie heißt die Interessenvertretung der Beschäftigten in deinem Betrieb? Die Texte der Anwendung folgen dieser Angabe.
         Ohne Angabe heißt sie „{VERTRETUNG_NEUTRAL}“. Es ändert sich nur die Bezeichnung, keine Rechte; welche Rechtsgrundlage
         gilt, ist fachlich zu prüfen.
         {a.geaendertAm && (

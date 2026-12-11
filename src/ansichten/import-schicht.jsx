@@ -26,7 +26,7 @@ function Wahl({ z, a }) {
       <Meldung z={z} />
       <p>Excel-Datei (.xlsx, .xls) oder CSV/TSV-Datei mit einer Modelltabelle (Modell, Tag, Dienst; eine Zeile je Zyklustag, „-“ für frei)
         und optional einem zweiten Blatt mit Zuordnungen (Personalnummer, Modell, Beginn, Versatz). Die Datei wird nur zum Lesen an den Server
-        gesendet und nicht gespeichert. Nichts wird übernommen, bevor Sie die geprüfte Vorschau ausdrücklich bestätigt haben.</p>
+        gesendet und nicht gespeichert. Nichts wird übernommen, bevor du die geprüfte Vorschau ausdrücklich bestätigt hast.</p>
       <Field label="Datei mit Schichtmodellen">
         <input type="file" accept={IMPORT_ACCEPT} disabled={z.laeuft}
           onChange={(e) => { const d = e.target.files && e.target.files[0]; if (d) a.hochladen(d); }} />

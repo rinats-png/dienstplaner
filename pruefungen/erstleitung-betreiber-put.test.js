@@ -55,7 +55,7 @@ vi.mock("../server/lib/ablage.mjs", async (original) => {
 });
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const OHNE_PERSON = "Ihr Zugang ist keiner Person zugeordnet.";
+const OHNE_PERSON = "Dein Zugang ist keiner Person zugeordnet.";
 const kopie = (x) => JSON.parse(JSON.stringify(x));
 const regimeSchluessel = (raum, mandantId) => `erstleitung-regime:${raum}:${mandantId}`;
 /** Ein Betrieb, wie ihn die Betreiberkonsole anlegt (src/lib/mandant-anlage.js, „neuerMandant“) — mit Leitungsperson. */
