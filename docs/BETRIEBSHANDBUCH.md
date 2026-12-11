@@ -914,6 +914,13 @@ Tarifwechsel nur unter der aktuellen Preisversion, als konservative Auslegung de
 Bestehende Verträge mit unverändertem Tarif bleiben unberührt; ein neuer Betrieb hat ohnehin die aktuelle Version. Vorgehen bei einem Vertrag unter
 der alten Version: zuerst `POST /api/preisversion` (Wechsel mit Zustimmung), dann den Tarif ändern.
 
+Seit dem Betreiberbeschluss 11.12.2026 ist die aktuelle Preisversion **2026-12-11** (Jahresrabatt 15 %, Pilotrabatt 20 % für zwölf Vertragsmonate, nie kombiniert,
+Tarifzuordnung T6/R7/R8). Verträge unter 2026-12-03 oder 2026-11-24 behalten ihre Version; neue Buchungen und Tarifwechsel verlangen vorher den Wechsel mit
+Zustimmung (`POST /api/preisversion`, wirkt ab dem Folgemonat). Rabatteingaben je Betrieb stehen in der Preisgestaltung (nur der Betreiber schreibt sie):
+`preisgestaltung.jahresvorauszahlung = { ab }` (Jahresrabatt in den zwölf Monaten ab `ab`), `preisgestaltung.pilotrabatt = { nummer, seit }`,
+`preisgestaltung.intelligence` (Tarif, Zustimmung, Zusatzpakete je Monat; `server/lib/intelligence-buchung.mjs`). Aufbau und Rechenwege:
+`docs/acc45/PREISQUELLE-RECHENWEGE.md`. Es gibt weiterhin keinen Schreibweg, der Pakete oder Intelligence buchbar macht (`PAKET_FREIGABEN` leer).
+
 ## 10. Korrektur der eigenen Arbeitszeit (W78 F4)
 
 Grundlage: `docs/acc45/ENTSCHEIDUNG-BETREIBER-2026-12-04-1500.md` F4 (R9: sperren statt zählen) mit den Präzisierungen des
