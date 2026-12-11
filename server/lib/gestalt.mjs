@@ -254,6 +254,15 @@ export function dienstartenAngleichen(bestand, vorher = null) {
   return n;
 }
 
+/** Uhrzeiten einer Dienstart: Beginn 00:00–23:59, Ende zusätzlich 24:00. */
+export const DIENSTART_BEGINN = /^([01]\d|2[0-3]):[0-5]\d$/;
+export const DIENSTART_ENDE = /^(([01]\d|2[0-3]):[0-5]\d|24:00)$/;
+/** @type {Array<[string, RegExp, string]>} */
+const DIENSTART_ZEITEN = [["start", DIENSTART_BEGINN, "der Beginn"], ["ende", DIENSTART_ENDE, "das Ende"]];
+/** Leer oder fehlend ist erlaubt (wie bisher); sonst nur eine Zeichenkette in der Form des Musters. */
+const dienstartZeitGueltig = (wert, muster) => wert === undefined || wert === null || wert === ""
+  || (typeof wert === "string" && muster.test(wert));
+
 /**
  * Prüft neue und in `mindest` geänderte Dienstarten. Gibt null oder { grund, feld } zurück.
  * Eine gespeicherte Dienstart mit unverändertem `mindest` (auch einem fehlenden oder alten) wird nicht geprüft.
@@ -264,6 +273,14 @@ export function dienstartenFehler(bestand, vorher = null) {
   for (const { i, j, d, gespeichert } of dienstartenZuordnen(bestand, vorher)) {
     if (!d || typeof d !== "object" || Array.isArray(d))
       return { grund: "Eine Dienstart ist kein Objekt.", feld: `mandanten[${i}].dienstarten[${j}]` };
+    /* Beginn und Ende: Uhrzeit SS:MM (Ende auch 24:00). Nur neue oder geänderte Werte; ein gespeicherter Wert bleibt
+       unverändert speicherbar. Fehlt die Angabe (leer, null), bleibt es wie bisher. */
+    for (const [feldName, muster, wort] of DIENSTART_ZEITEN) {
+      if (gespeichert && gespeichert[feldName] === d[feldName]) continue;
+      if (!dienstartZeitGueltig(d[feldName], muster))
+        return { grund: `Bei Dienstart ${d.name || d.id || j} ist ${wort} keine Uhrzeit (SS:MM).`,
+          feld: `mandanten[${i}].dienstarten[${j}].${feldName}` };
+    }
     if (gespeichert && mindestGleich(gespeichert.mindest, d.mindest)) continue;
     const f = mindestFehler(d.mindest);
     if (f) return { grund: `Bei Dienstart ${d.name || d.id || j} ${f}.`, feld: `mandanten[${i}].dienstarten[${j}].mindest` };

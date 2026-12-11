@@ -10,6 +10,8 @@
      4  Kalenderdatei: Steuerzeichen (außer Tabulator) erscheinen nicht; Zeilenumbrüche bleiben maskiert.
      5  Feed unbekannt: 404 mit cache-control no-store.
      6  Rollenvergabe: Eine fehlende oder unbekannte Rolle wird mit einem eigenen Satz abgewiesen, nie mit „undefined".
+     7  Dienstart-Uhrzeiten: Beim Schreiben nur SS:MM (Ende auch 24:00) für neue oder geänderte Werte; gespeicherte
+        Altwerte bleiben speicherbar. Die Kalenderdatei lässt Termine mit anderer Form aus.
    Der Weg ohne Antwort bei einer Ausnahme nach gelesenem Rumpf (server.mjs) steht in haertung-1112-server.test.js.
    ========================================================================== */
 
@@ -19,7 +21,7 @@ import { aufbauen, WIRT } from "./hilfen/szenario.mjs";
 const LIMIT = 60000;
 const FEST = Date.parse("2026-12-11T09:00:00Z");
 const VERWALTUNG_PRUEF = "verwaltung-nur-zum-pruefen-haertung-1112-7d41";
-let Z, SCH, einrichten, baueICS, darfVergeben, pruefeRollenwechsel;
+let Z, SCH, einrichten, baueICS, darfVergeben, pruefeRollenwechsel, dienstartenFehler;
 let herkunftZaehler = 0;
 const herkunft = () => `10.211.${Math.floor(++herkunftZaehler / 250) + 1}.${(herkunftZaehler % 250) + 1}`;
 
@@ -35,6 +37,7 @@ beforeAll(async () => {
   einrichten = (await import("../server/funktionen/einrichten.mjs")).default;
   ({ baueICS } = await import("../server/funktionen/kalender.mjs"));
   ({ darfVergeben, pruefeRollenwechsel } = await import("../server/lib/rollenvergabe.mjs"));
+  ({ dienstartenFehler } = await import("../server/lib/gestalt.mjs"));
   for (const art of ["lesen", "bestandlesen"]) GRENZEN_VORHER[art] = SCH.GRENZEN[art];
 }, LIMIT);
 
@@ -108,7 +111,7 @@ describe("3 GET /api/bestand: Anteil einer Person an der Raumgrenze", () => {
     expect(SCH.lesenAnteilGrenze(1)).toBe(Math.floor(SCH.lesenGrenze(1) / 2));
     expect(SCH.lesenAnteilGrenze(SCH.LESEN_BYTES_JE_MINUTE * 10)).toBe(1);
     expect(SCH.GRENZEN["lesen-raum-anteil"].sperre).toBeLessThanOrEqual(SCH.GRENZEN["lesen-raum"].sperre);
-    expect(SCH.GRENZEN["lesen-raum-anteil"].failClosed).toBe(true);
+    expect(SCH.GRENZEN["lesen-raum-anteil"].versuche).toBe(Math.floor(SCH.GRENZEN["lesen-raum"].versuche / 2));
   });
 
   it("eine Person erreicht ihren Anteil (429), die anderen Personen des Raums lesen weiter", async () => {
@@ -195,4 +198,65 @@ describe("6 Rollenvergabe: fehlende oder unbekannte Rolle", () => {
     expect(r.ok).toBe(false);
     expect(r.grund).toBe("Unbekannte oder fehlende Rolle.");
   });
+});
+
+describe("7 Dienstart-Uhrzeiten", () => {
+  const MINDEST = { mo_do: 0, fr: 0, sa: 0, so: 0 };
+  const da = (start, ende, id = "F") => ({ id, name: "Früh", start, ende, pause: 30, mindest: MINDEST });
+  const stand = (...liste) => ({ version: 5, mandanten: [{ id: "m1", dienstarten: liste }] });
+
+  it("neue Dienstart: Beginn oder Ende ohne Form SS:MM → Fehler mit Feld", () => {
+    for (const [start, ende, feld] of [["06:00\r\nX-HAERTUNG", "14:00", "start"], ["6 Uhr", "14:00", "start"], ["25:00", "14:00", "start"],
+      ["24:00", "06:00", "start"], ["06:00", "14:00\u0000", "ende"], ["06:00", "24:01", "ende"], ["06:00", 1400, "ende"]]) {
+      const f = dienstartenFehler(stand(da(start, ende)), null);
+      expect(f, `${JSON.stringify(start)}/${JSON.stringify(ende)}`).not.toBeNull();
+      expect(f.feld).toBe(`mandanten[0].dienstarten[0].${feld}`);
+    }
+  });
+
+  it("Gegenprobe: gültige Zeiten, Ende 24:00 und fehlende Angaben bleiben erlaubt", () => {
+    expect(dienstartenFehler(stand(da("06:00", "14:00"), da("22:00", "06:00", "N"), da("16:00", "24:00", "S")), null)).toBeNull();
+    expect(dienstartenFehler(stand(da(undefined, undefined), da("", "", "U"), da(null, null, "V")), null)).toBeNull();
+  });
+
+  it("gespeicherter Altwert bleibt speicherbar; eine Änderung wird geprüft", () => {
+    const alt = stand(da("6:00", "14:00"));
+    expect(dienstartenFehler(stand(da("6:00", "14:00")), alt)).toBeNull();
+    expect(dienstartenFehler(stand(da("6 Uhr", "14:00")), alt)?.feld).toBe("mandanten[0].dienstarten[0].start");
+    expect(dienstartenFehler(stand(da("06:00", "14:00")), alt)).toBeNull();
+  });
+
+  it("Kalenderdatei: Termine mit anderer Form werden ausgelassen, gültige bleiben", () => {
+    const gut = { id: "d-gut-1112", datum: "2026-12-14", von: "06:00", endDatum: "2026-12-14", bisZeit: "14:00", titel: "Gut-1112", text: "", ort: "" };
+    const schlecht = [
+      { ...gut, id: "d-s1-1112", titel: "Schlecht-1112-a", von: "06:00\r\nX-HAERTUNG:1" },
+      { ...gut, id: "d-s2-1112", titel: "Schlecht-1112-b", bisZeit: "6 Uhr" },
+      { ...gut, id: "d-s3-1112", titel: "Schlecht-1112-c", datum: "2026-12-14\nX" },
+      { ...gut, id: "d-s4-1112", titel: "Schlecht-1112-d", ganztags: true, bis: "morgen" },
+    ];
+    const d = baueICS("Haus", [gut, ...schlecht, { ...gut, id: "d-ende-1112", titel: "Ende-1112", bisZeit: "24:00" }], new Date(FEST));
+    expect(d.match(/^BEGIN:VEVENT$/gm)).toHaveLength(2);
+    expect(d).toContain("SUMMARY:Gut-1112");
+    expect(d).toContain("SUMMARY:Ende-1112");
+    expect(d).not.toContain("Schlecht-1112");
+    expect(d).not.toContain("X-HAERTUNG");
+  });
+
+  it("PUT /api/bestand: neue Dienstart mit ungültigem Beginn → 422, gültige → 200", async () => {
+    const raum = Z.raum("dienstart-zeit");
+    await Z.betriebAnlegen(raum, { rolle: "leitung" });
+    const { token } = await Z.legacySitzung(raum, { rolle: "leitung", person: "p_1" });
+    const schreiben = async (dienstart) => {
+      const g = await Z.bearer(Z.daten, "/api/bestand", token);
+      expect(g.status).toBe(200);
+      const b = JSON.parse(JSON.stringify(g.daten.bestand));
+      b.mandanten[0].dienstarten = [...(b.mandanten[0].dienstarten || []), dienstart];
+      return Z.bearer(Z.daten, "/api/bestand", token, { methode: "PUT", rumpf: { bestand: b, etag: g.daten.etag } });
+    };
+    const r1 = await schreiben(da("06:00\r\nX-HAERTUNG", "14:00", "F1112"));
+    expect(r1.status, JSON.stringify(r1.daten)).toBe(422);
+    expect(r1.daten.feld).toMatch(/dienstarten\[\d+\]\.start$/);
+    const r2 = await schreiben(da("06:00", "14:00", "F1112"));
+    expect(r2.status, JSON.stringify(r2.daten)).toBe(200);
+  }, LIMIT);
 });

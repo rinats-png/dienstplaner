@@ -1,5 +1,6 @@
 import { getStore } from "../lib/ablage.mjs";
 import { createHash, randomBytes } from "node:crypto";
+import { DIENSTART_BEGINN, DIENSTART_ENDE } from "../lib/gestalt.mjs";
 import { bremse, kennung, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
 import { bestandLesen, bestandLesenStreng, voruebergehend } from "../lib/bestand.mjs";
@@ -330,6 +331,13 @@ const esc = (s) => String(s || "")
 
 const stempel = (d) => d.toISOString().replace(/[-:]/g, "").split(".")[0] + "Z";
 
+const TAG_FORM = /^\d{4}-\d{2}-\d{2}$/;
+const istForm = (wert, muster) => typeof wert === "string" && muster.test(wert);
+/** Tag(e) und, bei Diensten mit Uhrzeit, Beginn und Ende in der erwarteten Form? */
+const terminFormGueltig = (t) => !!t && (t.ganztags
+  ? istForm(t.datum, TAG_FORM) && istForm(t.bis, TAG_FORM)
+  : istForm(t.datum, TAG_FORM) && istForm(t.endDatum, TAG_FORM) && istForm(t.von, DIENSTART_BEGINN) && istForm(t.bisZeit, DIENSTART_ENDE));
+
 /** Ortszeit als schwebender Wert — der Kalender rechnet mit der Zonenangabe. */
 const lokal = (datum, zeit) => `${datum.replace(/-/g, "")}T${zeit.replace(":", "")}00`;
 
@@ -357,6 +365,8 @@ export function baueICS(betrieb, termine, stempelZeit) {
 
   const jetzt = stempel(stempelZeit);
   for (const t of termine) {
+    /* Nur wohlgeformte Tage und Uhrzeiten gelangen in DTSTART/DTEND; ein Termin mit anderer Angabe wird ausgelassen. */
+    if (!terminFormGueltig(t)) continue;
     z.push("BEGIN:VEVENT");
     z.push(zeile(`UID:${t.id}@centric-dienstplanung`));
     z.push(`DTSTAMP:${jetzt}`);
