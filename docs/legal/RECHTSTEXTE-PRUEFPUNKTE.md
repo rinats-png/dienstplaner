@@ -65,6 +65,9 @@ Diese Punkte stehen nicht mehr als Marke im angezeigten Text; sie sind intern na
 | I-04 | B-10: Maßnahme T-24 (Entwicklungszugriffe vor echten Beschäftigtendaten unterbinden oder regeln) umsetzen und Text anpassen. |
 | I-05 | B-12: IONOS-Vertrag zur Auftragsverarbeitung (V1.4) mit Anhang 1 (Leistungen, u. a. E-Mail-Produkt) und Anhang 2 (Subunternehmen V4.6) nach lokaler Ablage mit den Texten abgleichen; Anhang 2 nicht mit einer TOM-Dokumentation von IONOS verwechseln; ob eine TOM-Dokumentation vorliegt, gesondert klären. |
 | I-06 | B-06: Benennungspflicht und mögliche Interessenkonflikte prüfen (siehe P-08); bis dahin ist der Verantwortliche Ansprechpartner, ohne formelle Benennung. |
+| I-07 | Aus dem früheren S-9-Zweig (`w4-s9-zusagen`, 11.12.2026 abends nicht übernommen, weil es eine Rechtsentscheidung braucht): AGB § 9 der Website sagt „löschen wir die Daten … und bestätigen die Löschung“; S-9 setzte „vorgesehen“, „Verfahren regelt der Vertrag“ und „Kopien in Sicherungen bis zu deren Ablauf“. |
+| I-08 | `rechtliches/datenschutz.md` (produktiv): „In-App-Sicherungen höchstens 90 Tage“ ist laut Rechtsprüfungsbündel [WIDERSPRICHT IST] (die 20 neuesten bleiben länger, das Ausdünnen läuft nur im Modus „an“); Text oder Verhalten angleichen. |
+| I-09 | Entwürfe (nicht angezeigt): `auftragsverarbeitung.md` (Zusage, die Löschung nach Wiederherstellung wieder herzustellen), `data-act-wechsel-export.md` („einschließlich Sicherungen“ gegen restic-Aufbewahrung bis 12 Monate), `loeschkonzept.md` 4.5, RET-003, RET-007 ohne Markierung „Ziel/Sollfall, Nachweis offen“; Abschnitt 8.1 in `RECHTSPRUEFUNG-BUENDEL.md` fehlt. Karte „Sicherungen liegen zusätzlich verschlüsselt außer Haus“ auf der Sicherheitsseite der Website fehlt (Betreiberaussage). |
 
 ## Worauf die Rechtsprüfung besonders achten soll
 
