@@ -433,7 +433,11 @@ export async function selbststartTagReservieren(store, { jetzt = Date.now } = {}
     const ts = selbststartTagSchluessel(new Date(jetzt()).toISOString().slice(0, 10));
     let z;
     try { z = await store.get(ts, { type: "json" }); } catch { return { ok: false, grund: "tagesgrenze-nicht-pruefbar" }; }
-    const n = z && Number.isInteger(z.n) && z.n >= 0 ? z.n : 0;
+    /* Fail-closed (C1): Fehlt der Zähler ganz (null/undefined), beginnt der Tag bei 0. Ist er da, aber unlesbar oder falsch
+       typisiert (kein Objekt mit nichtnegativer ganzer Zahl n), ist die Grenze nicht prüfbar: kein Betrieb, der Zähler bleibt. */
+    if (z !== null && z !== undefined && !(typeof z === "object" && Number.isSafeInteger(z.n) && z.n >= 0))
+      return { ok: false, grund: "tagesgrenze-nicht-pruefbar" };
+    const n = z ? z.n : 0;
     if (n >= selbststartJeTag()) return { ok: false, grund: "tagesgrenze" };
     try { await store.setJSON(ts, { n: n + 1 }); } catch { return { ok: false, grund: "tagesgrenze-nicht-pruefbar" }; }
     return { ok: true };

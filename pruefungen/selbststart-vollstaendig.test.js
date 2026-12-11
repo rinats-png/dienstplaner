@@ -431,13 +431,44 @@ describe("(D) Tagesgrenze des Selbststarts", () => {
     expect(await P.selbststartTagReservieren(kaputtSchreiben, { jetzt: () => t })).toEqual({ ok: false, grund: "tagesgrenze-nicht-pruefbar" });
   });
 
-  it("ein beschädigter Zählerstand zählt als 0, nie als Freibrief über die Grenze hinaus", async () => {
+  it("ein beschädigter oder falsch typisierter Zählerstand ist fail-closed (nicht prüfbar), nur ein fehlender beginnt bei 0 (C1)", async () => {
     const t = Date.parse("2034-01-01T10:00:00Z");
-    const gespeichert = [];
     G.selbststartGrenzeFuerPruefungen(5);
-    const s = { get: async () => ({ n: "viele" }), setJSON: async (k, v) => { gespeichert.push(v); } };
+    for (const roh of [{ n: "viele" }, { n: -1 }, { n: 1.5 }, { n: null }, { n: Infinity }, {}, { m: 3 }, "3", 3, true, [], [1]]) {
+      const gespeichert = [];
+      const s = { get: async () => roh, setJSON: async (k, v) => { gespeichert.push(v); } };
+      expect(await P.selbststartTagReservieren(s, { jetzt: () => t }), JSON.stringify(roh)).toEqual({ ok: false, grund: "tagesgrenze-nicht-pruefbar" });
+      expect(gespeichert, `${JSON.stringify(roh)}: der Zähler bleibt unberührt`).toEqual([]);
+    }
+    for (const fehlt of [null, undefined]) {
+      const gespeichert = [];
+      const s = { get: async () => fehlt, setJSON: async (k, v) => { gespeichert.push(v); } };
+      expect(await P.selbststartTagReservieren(s, { jetzt: () => t })).toEqual({ ok: true });
+      expect(gespeichert).toEqual([{ n: 1 }]);
+    }
+    const s = { get: async () => ({ n: 4 }), setJSON: async () => {} };
     expect(await P.selbststartTagReservieren(s, { jetzt: () => t })).toEqual({ ok: true });
-    expect(gespeichert).toEqual([{ n: 1 }]);
+    G.selbststartGrenzeFuerPruefungen(4);
+    expect(await P.selbststartTagReservieren(s, { jetzt: () => t })).toEqual({ ok: false, grund: "tagesgrenze" });
+    G.selbststartGrenzeFuerPruefungen(100000);
+  });
+
+  it("ein beschädigter Zähler über /starten: 503, es entsteht nichts (C1)", async () => {
+    process.env.CENTRIC_SELBSTSTART = "true";
+    const tag = new Date(T0).toISOString().slice(0, 10);
+    await laden().setJSON(P.selbststartTagSchluessel(tag), { n: "viele" });
+    const raeume = async () => (await dateien()).filter((f) => !/(bremse|takt|rate|limit|zaehler)/i.test(f) && /(^|[\\/])(t-|selbststarts)/.test(f));
+    const vorher = await raeume();
+    const listeVor = (await laden().get("selbststarts", { type: "json" })) || [];
+    try {
+      const r = await start({ ...GUELTIG, einwilligung: EINW });
+      expect(r.status).toBe(503);
+      expect(r.text).not.toMatch(/zugaenge|"raum"/);
+      expect(await raeume()).toEqual(vorher);
+      expect((await laden().get("selbststarts", { type: "json" })) || []).toEqual(listeVor);
+      expect(await laden().get(P.selbststartTagSchluessel(tag), { type: "json" })).toEqual({ n: "viele" });   // unberührt
+    } finally { await laden().delete(P.selbststartTagSchluessel(tag)); }
+    expect((await start({ ...GUELTIG, einwilligung: EINW })).status).toBe(200);
   });
 });
 

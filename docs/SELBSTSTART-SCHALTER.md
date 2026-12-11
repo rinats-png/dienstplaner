@@ -117,17 +117,33 @@ je Herkunft (3 je Stunde) und insgesamt (60 je Stunde).
 1. Rechtliche Freigabe der Texte; Platzhalter und Entwurfsstatus aus `rechtliches/*.md` entfernt; `RECHTSTEXT_PRUEFSUMME`
    nachgezogen (der Test sagt es).
 2. Mailweg, Bestätigung per Mail und Betreiberzugänge nach `docs/BETRIEBSHANDBUCH.md` Abschnitt 7
-   (`werkzeug/registrierung-bereit.mjs` prüft jetzt auch den Rechtstextstand und die Tagesgrenze).
+   (`werkzeug/registrierung-bereit.mjs` prüft jetzt auch den Rechtstextstand).
 3. `FREIGEGEBENER_STAND` auf den Stand der ausgelieferten Oberfläche setzen (`RECHTSTEXT_STAND` in
    `src/lib/rechtstext-stand.js`; der Test `selbststart-oberflaeche` bindet beides aneinander), ausliefern, dann erst `CENTRIC_PUBLIC_REGISTRATION=true` und/oder `CENTRIC_SELBSTSTART=true`.
 4. Notaus wie bisher: Schalter entfernen. Zusätzlich schließt `FREIGEGEBENER_STAND = null` (mit Auslieferung) alles.
 
-### Offen: Anbindung in `src/main.jsx` (nicht in diesem Zweig)
+### Startseite (`src/main.jsx`) und Browserläufe
 
-Die Selbststart-Maske `SelbstStarten` (src/main.jsx) schickt noch keine Zustimmung. Solange sie nicht angebunden ist,
-scheitert „Selbst starten“ bei offener Anlage am Server (400), und alle Browserläufe, die `CENTRIC_SELBSTSTART=true`
-nutzen, brauchen einen freigegebenen Stand (in Prüfläufen der Vorlauf `pruefungen/hilfen/anlage-offen.mjs`, für Kindprozesse `NODE_OPTIONS=--import …` mit `VITEST=true`) und die Zustimmung in der Maske. Nötig: `EinwilligungFeld` und
-`RechtFenster` einbinden (wie in `Registrieren`, `src/konto.jsx`), `einwilligung: { stand: RECHTSTEXT_STAND, texte:
-[...RECHTSTEXTE_PFLICHT] }` im Rumpf senden, Knopf „Betrieb anlegen“ bis zur Zustimmung gesperrt, bei `rechtstextStand`
-aus `GET /starten/modus` ungleich `RECHTSTEXT_STAND` und bei Entwurfstexten (`rechtstexteFreigegeben()`) die Maske nicht
-anbieten; die Pins in `pruefungen/v4-3b-*.test.js` ziehen nach.
+„Selbst starten“ (Startseite) und „Betrieb anlegen und testen“ (Preise) erscheinen nur, wenn `GET /starten/modus` den Selbststart
+mit dem Rechtstextstand der eingebauten Texte anbietet und die Pflichttexte frei von Entwurf und Platzhaltern sind; sonst steht dort
+ein Hinweis. `SelbstStarten` zeigt das Zustimmungsfeld (Kästchen, Beschriftung, Lese-Knöpfe, Rechtsfenster), sperrt das Absenden
+ohne Zustimmung und sendet `einwilligung` mit. `pruefungen/selbststart-oberflaeche.test.js` bindet das an den Quelltext; ist
+`FREIGEGEBENER_STAND` gesetzt, muss er `RECHTSTEXT_STAND` entsprechen, sonst bleibt der Test rot.
+
+Folge für Browserläufe: Solange die Rechtstexte Entwurf sind, bieten Startseite und Maske den Selbststart nie an. Läufe, die
+„Selbst starten“ anklicken (`pruefungen/browser/v4-abnahme.mjs`, `pruefungen/bildersatz.mjs`, `e2e/live/*`), brauchen dafür freie
+Texte (oder eine Attrappe für `GET /starten/modus` samt freier Texte) und gehören erst mit der Freigabe angepasst.
+Serverläufe (`pruefungen/serverlauf.mjs`) laufen ohne offene Anlage wie das Bild; `CENTRIC_PRUEF_ANLAGE=offen` öffnet sie nur
+im lokalen Prüfserver (Vorlauf `pruefungen/hilfen/anlage-offen.mjs`, wirkt nur mit `VITEST=true`).
+`werkzeug/zugaenge-anlegen.sh` meldet den geschlossenen Selbststart und nimmt den Stand als `CENTRIC_EINWILLIGUNG_STAND` an;
+`werkzeug/datenvertraeglichkeit.mjs` nimmt ihn ebenso und meldet einen fehlenden Selbststart-Betrieb als verringerte Abdeckung.
+
+### Bekannte Punkte
+
+- Nachweis beim Weg `/starten`: er steht nur im Vermerk `selbststarts` (auf 500 Einträge gekappt) und verschwindet mit dem
+  Raum. Zielkonflikt Nachweispflicht (Art. 7 Abs. 1 DSGVO) gegen Datenminimierung; **offene Betreiberfrage SELBSTSTART-R2**
+  (Aufbewahrungsdauer, eigener Nachweisbestand).
+- Die Tageszähler `selbststart-tag:JJJJ-MM-TT` werden nicht aufgeräumt (eine kleine Datei je Tag). Unkritisch; ein Aufräumlauf
+  nach 400 Tagen wäre trivial nachzuziehen, wenn gewünscht.
+- Ein unlesbarer oder falsch typisierter Tageszähler gilt als „nicht prüfbar“ (503, nichts entsteht); nur ein fehlender beginnt bei 0.
+
