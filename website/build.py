@@ -311,7 +311,7 @@ def konditionen_zeilen():
     r = block("rabatte")
     jv = zahl(r.get("jahresvorauszahlungProzent"))
     if jv is not None:
-        z.append((r, "Jahresvorauszahlung", f"{jv:g} % Nachlass auf die Jahressumme"))
+        z.append((r, "Jahresvorauszahlung", f"{jv:g} % Nachlass auf die rabattfähigen Bestandteile (Grundtarif, Planer, Standorte, Branchenpakete)"))
     pi = r.get("pilot") if isinstance(r.get("pilot"), dict) else {}
     pp, pm = zahl(pi.get("prozent")), zahl(pi.get("monate"))
     if pp is not None and pm is not None:

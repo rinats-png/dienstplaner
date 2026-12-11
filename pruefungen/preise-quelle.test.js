@@ -7,13 +7,15 @@
 import { describe, it, expect } from "vitest";
 import { paketZustand } from "../server/lib/paketstand.mjs";
 import {
-  PREISVERSIONEN, AKTUELLE_PREISVERSION, ALTE_PREISVERSION, preisversion, preisversionFuer, preisRechnen,
+  PREISVERSIONEN, AKTUELLE_PREISVERSION, ALTE_PREISVERSION, PREISVERSION_1203, preisversion, preisversionFuer, preisRechnen,
   standortZuschlagFuer, pilotrabattZulaessig, testbetriebRegeln, preisstufe, PREISSTUFEN, websitePreise, FREIGABE_STAND, versionWechseln, datumGueltig,
   preisversionImMonat, preisfelderAusGespeichert,
 } from "../server/lib/preise.mjs";
 
 const V = preisversion(AKTUELLE_PREISVERSION);
 const rechne = (e) => preisRechnen(AKTUELLE_PREISVERSION, e);
+/* Die Rabatte der historischen Version 2026-12-03 (10 % Jahresvorauszahlung) bleiben für Bestandsverträge gültig. */
+const rechne1203 = (e) => preisRechnen(PREISVERSION_1203, e);
 const posten = (r, art) => r.posten.filter((p) => p.art === art);
 
 describe("P-2, P-4, P-5: Zahlen der aktuellen Preisversion", () => {
@@ -34,11 +36,15 @@ describe("P-2, P-4, P-5: Zahlen der aktuellen Preisversion", () => {
   it("Intelligence 19/39/89 € mit Credits und hartem API-Budget (nur Preis; Credits baut W6b); Zusatzpaket 500 Credits für 15 € (I-3)", () => {
     expect(V.intelligence.map((t) => [t.id, t.preis, t.credits, t.apiBudget])).toEqual([
       ["intelligence", 19, 1000, 8], ["plus", 39, 2500, 20], ["max", 89, 5000, 35]]);
-    expect(V.creditZusatzpaket).toEqual({ credits: 500, preis: 15 });
+    expect(V.creditZusatzpaket).toEqual({ credits: 500, preis: 15, apiBudgetErhoehung: 4 });
+    expect(preisversion(PREISVERSION_1203).creditZusatzpaket).toEqual({ credits: 500, preis: 15 });
   });
-  it("Rabatte, Einrichtung, Testbetrieb (P-6)", () => {
-    expect(V.rabatte).toEqual({ jahresvorauszahlungProzent: 10, pilot: { prozent: 20, monate: 12, hoechstKunden: 10 }, kumulierbar: false,
+  it("Rabatte, Einrichtung, Testbetrieb (P-6; Version 2026-12-03 unverändert historisch, 2026-12-11 mit 15 %)", () => {
+    expect(preisversion(PREISVERSION_1203).rabatte).toEqual({ jahresvorauszahlungProzent: 10, pilot: { prozent: 20, monate: 12, hoechstKunden: 10 }, kumulierbar: false,
       gilt: ["grund", "planer", "standort", "paket"] });
+    expect(V.rabatte).toEqual({ jahresvorauszahlungProzent: 15, jahresMonate: 12,
+      pilot: { prozent: 20, monate: 12, hoechstKunden: 10, kostenloseTage: 60, monatsgenau: true }, kumulierbar: false,
+      gilt: ["grund", "planer", "standort", "paket"], nichtRabattfaehig: ["intelligence", "creditZusatzpaket", "einrichtung", "migration"] });
     expect(V.einrichtung).toEqual({ selbst: 0, persoenlichAb: 199, migration: "nach Angebot" });
     expect(testbetriebRegeln()).toEqual({ tage: 30, zahlungsdaten: false, automatischeVerlaengerung: false, kosten: 0 });
   });
@@ -151,29 +157,29 @@ describe("Rechnung", () => {
     /* Kleine Zusatzstandorte (unter 15) sind nicht zuschlagspflichtig und zählen nicht zur Grenze. */
     expect(rechne({ tarif: "enterprise", planer: 8, standortPersonen: st(12, 5) }).individuellesAngebot).toBe(false);
   });
-  it("Rabatte: 10 % Jahresvorauszahlung, 20 % Pilot (12 Monate, erste 10), nicht kumulierbar — es gilt der höhere", () => {
+  it("Rabatte (Version 2026-12-03): 10 % Jahresvorauszahlung, 20 % Pilot (12 Monate, erste 10), nicht kumulierbar — es gilt der höhere", () => {
     const basis = { tarif: "pro", planer: 3, standortPersonen: [10] };
-    expect(rechne({ ...basis, zahlweise: "jahr" })).toMatchObject({ zwischensumme: 159, rabatt: { art: "jahresvorauszahlung", prozent: 10, betrag: 15.9 }, gesamt: 143.1 });
+    expect(rechne1203({ ...basis, zahlweise: "jahr" })).toMatchObject({ zwischensumme: 159, rabatt: { art: "jahresvorauszahlung", prozent: 10, betrag: 15.9 }, gesamt: 143.1 });
     const pilot = { seit: "2026-12-01", nummer: 3 };
-    expect(rechne({ ...basis, pilotrabatt: pilot, stichtag: "2027-11-01" })).toMatchObject({ rabatt: { art: "pilot", prozent: 20 }, gesamt: 127.2 });
-    expect(rechne({ ...basis, zahlweise: "jahr", pilotrabatt: pilot, stichtag: "2027-11-01" }).rabatt.art).toBe("pilot");
+    expect(rechne1203({ ...basis, pilotrabatt: pilot, stichtag: "2027-11-01" })).toMatchObject({ rabatt: { art: "pilot", prozent: 20 }, gesamt: 127.2 });
+    expect(rechne1203({ ...basis, zahlweise: "jahr", pilotrabatt: pilot, stichtag: "2027-11-01" }).rabatt.art).toBe("pilot");
     /* nach 12 Monaten: Pilotrabatt endet (kein lebenslanger Rabatt) */
-    expect(rechne({ ...basis, pilotrabatt: pilot, stichtag: "2027-12-01" }).rabatt).toBeNull();
-    expect(rechne({ ...basis, zahlweise: "jahr", pilotrabatt: pilot, stichtag: "2027-12-01" }).rabatt.art).toBe("jahresvorauszahlung");
+    expect(rechne1203({ ...basis, pilotrabatt: pilot, stichtag: "2027-12-01" }).rabatt).toBeNull();
+    expect(rechne1203({ ...basis, zahlweise: "jahr", pilotrabatt: pilot, stichtag: "2027-12-01" }).rabatt.art).toBe("jahresvorauszahlung");
     /* W14 M-1: ohne Stichtag kein Pilotrabatt (sonst lebenslang) */
-    expect(rechne({ ...basis, pilotrabatt: pilot }).rabatt).toBeNull();
-    expect(rechne({ ...basis, pilotrabatt: pilot, stichtag: "2027-13-01" }).rabatt).toBeNull();
+    expect(rechne1203({ ...basis, pilotrabatt: pilot }).rabatt).toBeNull();
+    expect(rechne1203({ ...basis, pilotrabatt: pilot, stichtag: "2027-13-01" }).rabatt).toBeNull();
     /* nur für die ersten 10 */
     expect(pilotrabattZulaessig(10)).toBe(true);
     expect(pilotrabattZulaessig(11)).toBe(false);
-    expect(rechne({ ...basis, pilotrabatt: { seit: "2026-12-01", nummer: 11 }, stichtag: "2027-01-01" }).rabatt).toBeNull();
+    expect(rechne1203({ ...basis, pilotrabatt: { seit: "2026-12-01", nummer: 11 }, stichtag: "2027-01-01" }).rabatt).toBeNull();
   });
   it("Rabatte (Koordinatorauslegung 03.12., Bestätigung des Betreibers offen) gelten nicht auf Intelligence-Tarife", () => {
-    const r = rechne({ tarif: "pro", planer: 3, standortPersonen: [10], intelligence: "max", zahlweise: "jahr" });
+    const r = rechne1203({ tarif: "pro", planer: 3, standortPersonen: [10], intelligence: "max", zahlweise: "jahr" });
     expect(r.zwischensumme).toBe(159 + 89);
     expect(r.rabatt).toMatchObject({ art: "jahresvorauszahlung", prozent: 10, basis: 159, betrag: 15.9 });
     expect(r.gesamt).toBe(159 + 89 - 15.9);
-    expect(preisversion(AKTUELLE_PREISVERSION).rabatte.gilt).toEqual(["grund", "planer", "standort", "paket"]);
+    expect(preisversion(PREISVERSION_1203).rabatte.gilt).toEqual(["grund", "planer", "standort", "paket"]);
   });
   it("Eingaben werden geprüft: unbekannter Tarif, unbekanntes Paket", () => {
     expect(() => rechne({ tarif: "gold", planer: 1, standortPersonen: [] })).toThrow();

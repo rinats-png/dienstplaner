@@ -38,7 +38,7 @@ Zweck: In den Texten `rechtliches/impressum.md`, `datenschutz.md`, `agb.md`, `au
 
 | Nr. | Prüfpunkt |
 |---|---|
-| P-16 | Gesamtkontrolle nach §§ 305 ff. BGB im Unternehmerverkehr; ausdrücklich zu prüfen sind Haftung (§ 8), Änderungsklausel und Zustimmungsfiktion (§ 10), automatische Hochstufung (§ 4 Abs. 3), Freistellung (§ 7 Abs. 7), Verfügbarkeits- und Gewährleistungsklausel (§ 6 Abs. 1). |
+| P-16 | Gesamtkontrolle nach §§ 305 ff. BGB im Unternehmerverkehr; ausdrücklich zu prüfen sind Haftung (§ 8), Änderungsklausel und Zustimmungsfiktion (§ 10), Zustimmung zu kostenpflichtigen Änderungen und Nachlässe (§ 4 Abs. 3 und 5), Freistellung (§ 7 Abs. 7), Verfügbarkeits- und Gewährleistungsklausel (§ 6 Abs. 1). |
 | P-17 | Bestätigung der Unternehmereigenschaft im Bestellformular als Ausschluss von Verbrauchern (§ 1 Abs. 2); Folgen, falls dennoch ein Verbraucher bestellt. |
 | P-18 | Anwendbarkeit des Kapitels VI des Data Act auf CENTRIC (§ 5 Abs. 5, § 11 Abs. 2). |
 | P-19 | Textformklausel für Änderungen und Ergänzungen (§ 13 Abs. 3; einfache Textform, keine doppelte Schriftformklausel); Zulässigkeit in AGB. |

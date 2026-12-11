@@ -14,7 +14,7 @@
 | O-08 | Marketingwebsite: Hosting, Cookies, Analytics, CDN, Formulare | nein | Website-Quellen nicht im Repo (`marketing/` nur Texte) | vollständig |
 | O-09 | Backup-Automation, Ziel, Retention, Restore-Nachweis | teilweise (Plan) | `docs/BETRIEB-SICHERUNG.md:7-8, 25` (Ziel = Entscheidung 1 offen; Retention 7/4/12); B4/B5 offen (`docs/STATUS-FERTIGSTELLUNG.md:38`) | Ziel, Anbieter-AVV, Region, aktiver Cron, Restore-Protokoll; Entscheidung zur Retention vs. Löschzusagen |
 | O-10 | SLA: 99 % ja/nein, Messpunkt, -periode, Wartung, Rechtsfolge | nein | `rechtliches/agb.md:111-121` (widersprüchlich); Uptime-Dienst offen (E-8) | vollständig |
-| O-11 | Preisblatt, automatische Hochstufung, Kündigung | teilweise | AGB § 4–5 (`rechtliches/agb.md:66-107`); Preislogik `src/lib/fachlogik.js` (`preis`) | verbindliches Preisblatt; Bestätigung Hochstufungsregel |
+| O-11 | Preisblatt, Tarifwechsel nur mit Zustimmung, Kündigung | teilweise | AGB § 4–5 (`rechtliches/agb.md`); Preislogik `server/lib/preise.mjs` (`preisRechnen`, Version 2026-12-11), aufgerufen von `src/lib/fachlogik.js` (`preis`) | verbindliches Preisblatt; Bestätigung der Zustimmungsregel (keine automatische Hochstufung) |
 | O-12 | Mail/Push/KI-Anbieter: AVV/DPA, Region, Training/Retention | nein | Resend nur als „nicht aktiviert“ (`rechtliches/auftragsverarbeitung.md:379-397`); KI-Planung `docs/intelligence/CENTRIC-INTELLIGENCE.md:823`; E-9, E-25, E-32 offen | vollständig |
 | O-13 | Branchen-/Tarifverträge, Bundesländer, Betriebsvereinbarungen | nein | Pilotkundenangaben; Fachnachweise FN-01…FN-34 offen (E-22) | vollständig |
 | O-14 | Gewünschte Nutzung Art.-9-Felder und Geo | nein | Geo Vorgabe aus (`server/lib/geo.mjs:21`) | Pilotkundenangabe |

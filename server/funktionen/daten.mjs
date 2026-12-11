@@ -101,6 +101,7 @@ import { SK_HOECHST_TAGE, SK_HOECHSTZAHL, SK_STANDARD_TAGE, SK_WARNUNG_PASSWORT,
   schluesselDerZugaenge, schluesselWiderrufen, schluesselWiderrufenWenn, widerrufText } from "../lib/sicherungsschluessel.mjs";
 import { paketfelderGeprueft } from "../lib/paketstand.mjs";
 import { paketTag } from "../lib/paketstand.mjs";
+import { PREISGESTALTUNG_UNGUELTIG_CODE } from "../lib/intelligence-buchung.mjs";
 import { preisfelderNeu, versionWechseln, buchungPreisversionPruefen, PREISVERSION_CODE, tarifWechseln, tarifwechselAngabenFehler,
   TARIFWECHSEL_CODE } from "../lib/preise.mjs";
 import { rechnungenPruefen, rechnungAltform, altformFehler } from "../lib/rechnungsausgang.mjs";
@@ -2447,6 +2448,11 @@ async function behandeln(req, context, ctx) {
           await protokoll("schreiben", ks, "abgewiesen", "Buchung unter nicht aktueller Preisversion", wer);
           return antwort({ fehler: "Neue Buchungen nur unter der aktuell freigegebenen Preisversion.", text: zuSchreiben.verweigert,
             code: PREISVERSION_CODE }, 422);
+        }
+        if (zuSchreiben.verweigert && zuSchreiben.code === PREISGESTALTUNG_UNGUELTIG_CODE) {
+          /* Review C-3: ungültige Vertragsangabe (Jahresvorauszahlung, Pilotrabatt, Intelligence) — 400 mit klarer Meldung, nichts gespeichert. */
+          await protokoll("schreiben", ks, "abgewiesen", "Preisgestaltung: ungültige Vertragsangabe", wer);
+          return antwort({ fehler: "Die Vertragsangaben sind ungültig.", text: zuSchreiben.verweigert, code: PREISGESTALTUNG_UNGUELTIG_CODE }, 400);
         }
         if (zuSchreiben.verweigert && (zuSchreiben.code === TARIFWECHSEL_CODE.EIGENER_WEG || zuSchreiben.code === TARIFWECHSEL_CODE.UNBEKANNT)) {
           /* W85 F2 (dunkel): kein Rechtefall — der Tarif ändert sich nur über POST /api/tarifwechsel; 422 mit Code. */

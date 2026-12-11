@@ -10,8 +10,9 @@ import { planFreigabeAktiv } from "../../server/lib/planfreigabe.mjs";
 import { vergebbareRollen, RANG as ROLLEN_RANG } from "../../server/lib/rollenvergabe.mjs";
 import { orgSchluessel, orgAnzeigeName, orgNameMerken, orgAnlegen } from "../../server/lib/import/org.mjs";
 import { VERSION as BESTAND_VERSION } from "../migration.js";
-import { STUFEN, stufenFuer as tarifstufenFuer, kontaktEmpfohlenFuer } from "../stufen.js";
-import { preisversion, preisversionImMonat, tarifImMonat } from "../../server/lib/preise.mjs";
+import { STUFEN, stufenFuer as tarifstufenFuer } from "../stufen.js";
+import { preisversionImMonat, tarifImMonat, preisRechnen, rabattEingaben } from "../../server/lib/preise.mjs";
+import { intelligenceRechnungsEingaben } from "../../server/lib/intelligence-buchung.mjs";
 import { eingefrorenerMonat, abschlussLuecke, freezeStatus, feiertagFuer, zuschlagTagAddieren, zuschlagStand, eingefrorenerBetrieb, eingefrorenFuerPerson, datevAusFreeze, datevHinweise, abschlussLuecken, abschlussLueckeText,
   ohneEintrittPrueffaelle, ohneEintrittFallText, OHNE_EINTRITT_TEXT, mindestWerte, mindestVorhanden, mindestLuecken, mindestUngueltig, mindestFeldStatus } from "../../server/lib/isteinfrieren.mjs";
 /* A-4: Mindestbesetzung robust lesen, ohne den Bestand zu verändern. Ein Altstand ohne mindest rechnet als 0
@@ -30,9 +31,9 @@ import { zuschlagsbasisRechnung, zuschlagsbasisZeilen } from "../../server/lib/z
 import { UNGUELTIGER_KALENDERTAG } from "../../server/lib/betriebszeit.mjs";
 import { rechtsquelleTabelle, regelIdFuerBefund } from "../regelregister.js";
 import { darf, krankRolle } from "./berechtigung.js";
-import { jeStandort as aufstellungJeStandort, standortzuschlaege } from "../standorte.js";
+import { jeStandort as aufstellungJeStandort } from "../standorte.js";
 import { mandantPaketkosten, monatsanfang, paketTag, paketPositionen, kannMerkmal } from "../paketlogik.js";
-import { monatspreis } from "../preisgestaltung.js";
+import { monatspreis, nachlassProzentText } from "../preisgestaltung.js";
 /** W9-Lohn 5 Nachtrag: Vermerk am Lohnexport, den die einzige freigabeberechtigte Person selbst bestätigt hat. */
 export const OHNE_ZWEITE_FREIGABE_TEXT = "ohne zweite Freigabe";
 import { monatAbgeschlossen, datevZeilenAbdruck, VORMONAT_KATEGORIEN as VORMONAT_KATEGORIEN_SERVER, monatText, datevReihenfolge, lohnexportVergleich, exportZeilenFuer, ZUSCHLAGSBASIS_HINWEIS } from "../../server/lib/monatsabschluss.mjs";
@@ -922,45 +923,57 @@ export function preis(db, m, ym = null) {
   const gewaehlt = st;
 
   const planerGesamt = planerZugaenge(m);
-  const zusatzPlaner = Math.max(0, planerGesamt - gewaehlt.planerInklusive);
-  const zusatzPlanerPreis = preisversion(versionId).zusatzPlaner;
-  const summePlaner = zusatzPlaner * zusatzPlanerPreis;
 
   const standorte = (m.standorte || []).length ? m.standorte : [{ id: "s1", name: m.name }];
   const standortPersonen = aufstellungJeStandort(m, heuteD).map((z) => z.personen);
-  const zuschlaege = standortzuschlaege(standortPersonen, gewaehlt.standorteInklusive);
-  const summeStandorte = zuschlaege.summe;
 
   /* Branchenpakete werden je Betrieb berechnet, nicht je Standort — und
-     die in der Stufe enthaltenen sind frei. Enterprise trägt zwei; das
-     stand bisher nur in `paketeFrei` und im Leistungstext der Karte, die
-     Rechnung stellte sie trotzdem in Rechnung. */
-  /* Abrechnungsgrund zählt erst für Zeiträume NACH seinem Datum: Stichtag = Beginn des Monats
-     (auch ohne Monatsangabe: der laufende Monat, Review N4). Pilot = ein Pilotzeitraum berührt
+     die in der Stufe enthaltenen sind frei. Abrechnungsgrund zählt erst für Zeiträume NACH seinem Datum: Stichtag = Beginn
+     des Monats (auch ohne Monatsangabe: der laufende Monat, Review N4). Pilot = ein Pilotzeitraum berührt
      diesen Monat (Review M5), nicht der heutige Stand. */
   const paketkosten_ = mandantPaketkosten(m, gewaehlt.paketeFrei || 0, undefined, undefined, ym ? `${ym}-01` : monatsanfang(paketTag()));
   const pilot = paketkosten_.pilot;
   const pakete = paketkosten_.gewaehlt;
-  const summePakete = paketkosten_.summe;
-  const tarifwert = Math.round((gewaehlt.grund + summePlaner + summeStandorte + summePakete) * 100) / 100;
+  const nichtBerechnet = new Set(paketkosten_.nichtBerechnet.map((p) => p.id));
+
+  /* EINE Rechnung: Grundtarif, Planer, Standortstaffel, Pakete, Intelligence und die Rabatte (Jahres-, Pilot-, vereinbarter
+     Nachlass; nie kombiniert, nur auf rabattfähige Posten) kommen aus preisRechnen der Version des Vertrags im Monat. */
+  const rechnung = preisRechnen(versionId, {
+    tarif: st.id, planer: planerGesamt, standortPersonen, pakete: pakete.map((p) => p.id),
+    berechenbar: (id) => !nichtBerechnet.has(id),
+    individuellerRabattProzent: Math.min(1, Math.max(0, Number(m.rabattGrund) || 0)) * 100,
+    ...rabattEingaben(versionId, m, monat),
+    ...intelligenceRechnungsEingaben(versionId, m, monat),
+  });
+  const posten = (art) => rechnung.posten.filter((x) => x.art === art);
+  const planerPosten = posten("planer")[0];
+  const zusatzPlaner = planerPosten ? planerPosten.menge : 0;
+  const zusatzPlanerPreis = planerPosten ? planerPosten.einzel : 0;
+  const summePlaner = planerPosten ? planerPosten.betrag : 0;
+  const zuschlagPosten = posten("standort").map((x) => ({ personen: x.personen, zuschlag: x.betrag }));
+  const zuschlaege = { posten: zuschlagPosten, summe: zuschlagPosten.reduce((a, x) => a + x.zuschlag, 0) };
+  const summeStandorte = zuschlaege.summe;
+  const summePakete = posten("paket").reduce((a, x) => a + x.betrag, 0);
+  const tarifwert = rechnung.zwischensumme;
 
   /* Was der Betreiber vereinbart hat, gilt vor dem, was die Tabelle rechnet.
-     Sonderpreis, Rabatt, kostenlose Zeit, ausgesetzter Monat — die
-     Reihenfolge steht in preisgestaltung.js und ist dort begründet. */
-  const g = monatspreis(m, tarifwert, heuteD.slice(0, 7), heuteD);
+     Sonderpreis, kostenlose Zeit, ausgesetzter Monat — die Reihenfolge steht in preisgestaltung.js und ist dort begründet.
+     Der Tarifwert nach Rabatt kommt aus der Preisquelle. */
+  const g = monatspreis(m, tarifwert, monat, heuteD, rechnung.gesamt, rechnung.rabatt && rechnung.rabatt.art,
+    rechnung.rabatt ? rechnung.rabatt.prozent : 0, rechnung.festbetrag);
   const gesamt = g.netto;
 
   const zahlt = stat(m.status).zahlt;
   const personen = aktive(m, heuteD).length;
   /* Jenseits dieser Größe rechnet die Formel zwar weiter, aber die
      Oberfläche zeigt statt einer Zahl „Sprich uns an" — siehe STUFEN. */
-  const kontaktEmpfohlen = kontaktEmpfohlenFuer(planerGesamt, zuschlaege.posten, versionId);
+  const kontaktEmpfohlen = rechnung.individuellesAngebot;
   return { t: gewaehlt, stufe: st, preisversion: versionId, zusatzPlanerPreis, planerGesamt, zusatzPlaner, summePlaner,
     standorte: standorte.length, standortzuschlaege: zuschlaege, summeStandorte,
     pakete, paketeFrei: paketkosten_.frei, paketeZahlend: paketkosten_.zahlend,
     /* G9: gebucht, aber ohne nutzbare Funktion — nicht berechnet. */
     paketeNichtBerechnet: paketkosten_.nichtBerechnet, paketeEnthalten: paketkosten_.enthalten, paketeOhneGrund: paketkosten_.ohneGrund, pilot,
-    summePakete, grund: gewaehlt.grund, gesamt, tarifwert, gestaltung: g,
+    summePakete, grund: gewaehlt.grund, gesamt, tarifwert, gestaltung: g, rechnung,
     zahlt, wirksam: zahlt ? gesamt : 0, personen, kontaktEmpfohlen,
     jeKopf: personen ? Math.round((gesamt / personen) * 100) / 100 : 0 };
 }
@@ -1121,6 +1134,14 @@ Die Abrechnung erfolgt nach vergebenen Zugängen zum Stichtag der Rechnungsstell
 </body></html>`;
 }
 
+/** Rechnungszeilen der gebuchten Intelligence-Tarife und Zusatzcredits aus der Preisquelle (nie rabattfähig). */
+function intelligencePositionen(p) {
+  return (p.rechnung ? p.rechnung.posten : []).filter((y) => y.art === "intelligence" || y.art === "creditZusatzpaket")
+    .map((x) => ({ text: x.art === "intelligence" ? x.text : `Zusatzcredits (${zahl(x.credits)} Credits)`,
+      menge: x.menge ? `${zahl(x.menge)}×` : "", einzel: eur(x.einzel ?? x.betrag),
+      betrag: eur(Math.round(x.betrag * p.anteil * 100) / 100) }));
+}
+
 /** Stellt die Rechnungsdaten aus dem aktuellen Bestand zusammen. */
 export function baueRechnung(db, m, monatISO) {
   const p = preisAnteilig(db, m, monatISO);
@@ -1133,12 +1154,15 @@ export function baueRechnung(db, m, monatISO) {
        irreführend: Sie summiert sich auf einen Betrag, der nicht in
        Rechnung gestellt wird. Stattdessen eine Zeile mit dem, was
        vereinbart wurde — und darunter, wofür sie gilt. */
+    const sonder = Math.round((g.netto - (g.festbetrag || 0)) * 100) / 100;
     positionen.push({ text: g.text, menge: "monatlich",
-      einzel: eur(g.netto), betrag: eur(Math.round(g.netto * p.anteil * 100) / 100) });
+      einzel: eur(sonder), betrag: eur(Math.round(sonder * p.anteil * 100) / 100) });
     positionen.push({
       text: `Umfasst ${zahl(p.standorte)} ${p.standorte === 1 ? "Standort" : "Standorte"} `
         + `und ${zahl(p.personen)} ${p.personen === 1 ? "Person" : "Personen"}`,
       menge: "", einzel: "", betrag: "" });
+    /* Intelligence und Zusatzcredits ersetzt der Sonderpreis nicht (Beschluss Nr. 56/60): eigene Zeilen, nie rabattiert. */
+    positionen.push(...intelligencePositionen(p));
   } else {
     positionen.push({ text: `Grundgebühr ${p.stufe.name}`,
       menge: `${zahl(p.stufe.planerInklusive)} Planer, ${zahl(p.stufe.standorteInklusive)} Standort${p.stufe.standorteInklusive === 1 ? "" : "e"} inklusive`,
@@ -1160,9 +1184,11 @@ export function baueRechnung(db, m, monatISO) {
        aber mit null — sonst fragt jemand, wo sein Paket geblieben ist. */
     /* G9: nicht berechnete Pakete (Zustand < 5, Pilot) erzeugen keine Position (paketlogik.js). */
     positionen.push(...paketPositionen(p, eur));
+    /* Intelligence und Zusatzcredits (nur mit ausdrücklicher Zustimmung gebucht, nie rabattfähig): aus der Preisquelle. */
+    positionen.push(...intelligencePositionen(p));
     if (g.rabatt > 0)
-      positionen.push({ text: "Vereinbarter Nachlass", menge: "", einzel: "",
-        betrag: `−${Math.round(g.rabatt * 100)} %` });
+      positionen.push({ text: { jahresvorauszahlung: "Jahresvorauszahlung", pilot: "Pilotrabatt" }[g.rabattArt] || "Vereinbarter Nachlass",
+        menge: "", einzel: "", betrag: `−${nachlassProzentText(g.rabatt)}` });
   }
 
   if (p.anteil < 1)
@@ -1388,7 +1414,8 @@ export function preisAnteilig(db, m, ym) {
      übernommen. Ein Betrieb kann im August kostenlos sein und im September
      zahlen — der Rechnungslauf im Oktober darf dann nicht die Augustlage
      verwenden. */
-  const g = monatspreis(m, p.tarifwert, ym, heute());
+  const g = monatspreis(m, p.tarifwert, ym, heute(), p.rechnung.gesamt, p.rechnung.rabatt && p.rechnung.rabatt.art,
+    p.rechnung.rabatt ? p.rechnung.rabatt.prozent : 0, p.rechnung.festbetrag);
   const grund = g.netto;
   const zahlt = p.zahlt && !g.frei && !g.ausgesetzt;
 

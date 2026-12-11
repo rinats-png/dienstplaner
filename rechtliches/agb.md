@@ -40,19 +40,21 @@ Vertragspartner ist die oben genannte natürliche Person; sie handelt im eigenen
 
 ## § 4 Preise und Zahlung
 
-(1) Abgerechnet wird nach dem Altbestand je Standort und Monat nach dem gebuchten Tarif. Alle Preise verstehen sich netto zuzüglich gesetzlicher Umsatzsteuer. [ZU_KLAEREN: B-04 Umsatzsteuerstatus (Kleinunternehmer ja oder nein): bei „ja“ entfällt „zuzüglich gesetzlicher Umsatzsteuer“ zugunsten eines Hinweises nach § 19 UStG; B-15 Preisblatt, Tarife und Abrechnungseinheit.]
+(1) Abgerechnet wird monatlich nach dem gebuchten Tarif (Basis, Business, Enterprise) und der bei Vertragsschluss geltenden Preisversion; nicht je Standort und nicht je Beschäftigten. Der Grundpreis des Tarifs umfasst die im Tarif enthaltenen Planer-Zugänge und Standorte. Alle Preise verstehen sich netto zuzüglich gesetzlicher Umsatzsteuer. [ZU_KLAEREN: B-04 Umsatzsteuerstatus (Kleinunternehmer ja oder nein): bei „ja“ entfällt „zuzüglich gesetzlicher Umsatzsteuer“ zugunsten eines Hinweises nach § 19 UStG; B-15 Preisblatt, Tarife und Abrechnungseinheit.]
 
-(2) Zugänge sind im Standortpreis enthalten; die Zahl der Zugänge wirkt nicht auf den Preis (Altbestand; Preismodell siehe B-15 in Absatz 1).
+(2) Eine Gebühr je Beschäftigten und eine Begrenzung der Beschäftigtenzahl gibt es nicht; wer geplant wird, zahlt nicht. Über den Grundpreis hinaus werden zusätzliche Planer-Zugänge, zusätzliche Standorte über das Kontingent des Tarifs (gestaffelt nach der Größe des jeweiligen zusätzlichen Standorts), Branchenpakete sowie gebuchte Intelligence-Tarife und Zusatzcredits berechnet. Preise und Staffelgrenzen stehen im Preisblatt (B-15). Für größere Konfigurationen kann ein individuelles Angebot vereinbart werden.
 
-(3) Überschreitet ein Standort dauerhaft die Grenzen des gebuchten Tarifs, steigt er nach dem Altbestand mit dem folgenden Abrechnungsmonat in den nächsthöheren Tarif, nachdem der Anbieter in Textform informiert hat. **AGB-rechtlich zu prüfen** (einseitige Preisanpassung); die Klausel darf nur stehen, wenn die Software genau so arbeitet und der Kunde der Hochstufung wirksam zugestimmt hat.
+(3) Es gibt keine automatische kostenpflichtige Hochstufung des Tarifs. Ein Tarifwechsel, zusätzliche Planer-Zugänge, zusätzliche Standorte, Branchenpakete, Intelligence-Tarife, Zusatzcredits und eine Jahresvorauszahlung werden nur nach ausdrücklicher Zustimmung des Kunden kostenpflichtig; der neue Gesamtpreis wird vor der Bestätigung angezeigt. Ein Tarifwechsel wirkt frühestens ab dem Folgemonat. Bereits abgerechnete Zeiträume werden nicht rückwirkend geändert. Buchungsfunktionen stehen erst nach der kommerziellen Freigabe zur Verfügung.
 
-(4) Branchenpakete werden zusätzlich berechnet, soweit sie nicht im Tarif enthalten sind; die Preise der Pakete stehen im Preisblatt (B-15).
+(4) Branchenpakete werden je Betrieb berechnet, nicht je Standort und nicht je Beschäftigten, soweit sie nicht im Tarif enthalten sind; das Paket Klinik enthält das Paket Pflege ohne Doppelberechnung. Die Preise der Pakete stehen im Preisblatt (B-15).
 
-(5) Kommt ein Standort im laufenden Monat hinzu oder entfällt er, wird taggenau anteilig abgerechnet.
+(5) Bei Jahresvorauszahlung (zwölf Monate im Voraus) gilt ein Nachlass von 15 % auf die rabattfähigen Bestandteile: Grundtarif, zusätzliche Planer-Zugänge, zusätzliche Standorte und Branchenpakete. Nicht rabattfähig sind Intelligence-Tarife, Zusatzcredits, persönliche Einrichtung und Datenmigration. Ein abweichend vereinbarter Nachlass (etwa für Pilotunternehmen) ergibt sich aus der Vereinbarung und gilt nur für den dort genannten Zeitraum. Nachlässe werden nicht kombiniert; es gilt der jeweils höhere. Nach Ablauf der zwölf Monate gilt der reguläre Monatspreis; eine erneute Jahresbindung entsteht nur durch ausdrückliche neue Bestellung. [ZU_KLAEREN: B-17 Laufzeit, Kündigung und anteilige Abrechnung bei Jahresvorauszahlung.]
 
-(6) Rechnungen sind innerhalb von [ZU_KLAEREN: B-16 Zahlungsziel in Tagen] ab Zugang ohne Abzug fällig. Bei Verzug gelten die gesetzlichen Regelungen.
+(6) Kommt ein Standort im laufenden Monat hinzu oder entfällt er, wird taggenau anteilig abgerechnet.
 
-(7) Ein Sperrungsrecht besteht nur nach Fristsetzung und Androhung in Textform bei erheblichem Zahlungsverzug und unter Wahrung der Verhältnismäßigkeit. [ZU_KLAEREN: B-16 Schwelle für die Sperrung (Altbestand: mehr als zwei Monatsbeträge, 14 Tage Frist).] Der Bestand bleibt während der Sperrung erhalten; ein Datenexport nach § 11 bleibt möglich.
+(7) Rechnungen sind innerhalb von [ZU_KLAEREN: B-16 Zahlungsziel in Tagen] ab Zugang ohne Abzug fällig. Bei Verzug gelten die gesetzlichen Regelungen.
+
+(8) Ein Sperrungsrecht besteht nur nach Fristsetzung und Androhung in Textform bei erheblichem Zahlungsverzug und unter Wahrung der Verhältnismäßigkeit. [ZU_KLAEREN: B-16 Schwelle für die Sperrung (Altbestand: mehr als zwei Monatsbeträge, 14 Tage Frist).] Der Bestand bleibt während der Sperrung erhalten; ein Datenexport nach § 11 bleibt möglich.
 
 ## § 5 Laufzeit und Kündigung
 
