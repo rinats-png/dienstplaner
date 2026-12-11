@@ -122,6 +122,7 @@ import { abschlussSperre, abschlussWiderspruch, abschliessenSchritte, wiederoeff
   monatAbgeschlossen, MONAT_ABGESCHLOSSEN, korrekturOffen, hatOffeneKorrektur, hatLaufendeKorrektur,
   LOHNEXPORT_AN, LOHNEXPORT_AKTIONEN, LOHNEXPORT_NICHT_FREIGEGEBEN, KLAERUNG_AKTIONEN, klaerung, SELBSTKLAERUNG_HINWEIS } from "../lib/monatsabschluss.mjs";
 import { regelHinweise, uhrDauerAbweichend, spurGrund, spurHinweise, pauseZuLang } from "../lib/zeitregeln.mjs";
+import { schreibwegPruefen } from "../lib/zeitmodell.mjs";
 import { neueServermitteilungen } from "../lib/mitteilungen.mjs";
 import { bestaetigtAm, bestaetigungEntfernen } from "../lib/mailbestaetigung.mjs";
 import { zustellen, pushSchluessel, geraetAbmelden, geraetAusRumpf, personBereinigen, zustellStatusEigene } from "../lib/versand.mjs";
@@ -3316,6 +3317,16 @@ async function behandeln(req, context, ctx) {
              schreibt `zweiterAbschnitt` an die Ist-Zeit (erfassungZweiterAbschnitt; ungültig oder mit Kennzeichen zur
              Prüfung). Ohne wirkendes Modul oder ohne geteilten Plandienst gilt unten weiter „schon gestempelt“. */
           const paar2 = zweitesPaar(m, person, String(datum), alt, art);
+          /* ZEIT-B Schritt 3 (fail-closed, Plan § 3.6): An einen Stempel mit unbekanntem Zeitmodell (oder unerlaubter Zone bei
+             vollständiger Modell-2-Signatur) wird nichts angehängt — weder das Ende noch ein zweites Paar. Nichts gespeichert,
+             Bestand unverändert; Altdaten ohne Kollisionsfelder sind nie betroffen (Rückfallregel in zeitmodell.mjs). */
+          if (paar2 || art === "ende") {
+            const zm = schreibwegPruefen(alt, String(datum));
+            if ("code" in zm) {
+              await protokoll("schreiben", kSt, "abgewiesen", `stempeln ${art}: ${zm.code}`, { ...wer, tag: datum });
+              return antwort({ fehler: zm.grund, code: zm.code, datum: String(datum) }, 409);
+            }
+          }
           if (paar2) {
             const a2alt = alt.abschnitt2 && typeof alt.abschnitt2 === "object" ? alt.abschnitt2 : {};
             const mk2 = [...(Array.isArray(a2alt.markierungen) ? a2alt.markierungen : [])];

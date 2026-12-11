@@ -173,3 +173,93 @@ export function zoneZum(m, zeitpunkt) {
   if (!hat(m, "zeitzonenVerlauf")) return { version: 1, zone: BETRIEBSZONE, implizit: true };
   return { version: null, zone: null, implizit: false, befund: BEFUND.ZEITZONENVERLAUF_UNBEKANNT };
 }
+
+/* ==========================================================================
+   SCHRITT 3 — Fail-closed-Wächter für Schreibwege (Plan § 3.6, § 10 N2–N4)
+
+   Gefährlich sind nur Schreibwege, die an einen bestehenden Stempel anhängen (Ende, Korrektur, Antrag; die
+   Selbstauskunft liest den Vortag). Sie fragen schreibwegPruefen; Lesen und Rechnen aus `erfassung` bleiben unberührt.
+
+   Entscheidung je Datensatz (e = bestehender Stempel, schluesselTag = Schlüsseltag):
+   - Modell 1 (Schlüssel zeitmodell fehlt): ok, Regel 1.
+   - Modell 2 mit vollständiger Signatur und erlaubter Zone: ok, Regel 2.
+   - Modell 2 mit vollständiger Signatur und unerlaubter Zone: abgelehnt (ZEITMODELL_UNBEKANNT, Grund Zone).
+   - Modell 2 ohne vollständige Signatur (N3): NIE abgelehnt; Befund, Regel 1.
+   - zeitmodell unbekannt (3, "2", null, …) MIT vollständiger Signatur: abgelehnt.
+   - zeitmodell unbekannt OHNE vollständige Signatur (Kollisionsfeld eines Altbestands): Rückfallregel. Liegt der
+     Schlüsseltag vor dem Stichtag (N4: CENTRIC_ZEITMODELL_SEIT, erster Start eines Bildes mit Zeitmodell 2) oder gibt es
+     keinen Stichtag, gilt: nur Befund, Regel 1, kein 409. Ab dem Stichtag: abgelehnt.
+   Der Lesekern (stempelLesen) bleibt dafür unverändert streng; die Modell-1-Lesung des Rückfalls ist stempelLesenRueckfall.
+   ========================================================================== */
+
+/** Feldnamen, die ein Altbestand zufällig tragen könnte (Plan § 3.6): Kollisionsscan und Rückfallregel. */
+export const KOLLISIONSFELDER = Object.freeze(["zeitmodell", "zeitzone", "zeitzonenVersion", "startKalendertag",
+  "endeKalendertag", "zeitStart", "zeitEnde"]);
+
+/** Code der Absage (409) aller Schreibwege. */
+export const ZEITMODELL_UNBEKANNT_CODE = "ZEITMODELL_UNBEKANNT";
+/** Text der Absage; ohne Personenbezug. */
+export const ZEITMODELL_UNBEKANNT_TEXT = "Dieser Stempel trägt ein Zeitmodell, das dieser Stand nicht kennt. "
+  + "Er wird nicht verändert — bitte die Betriebsleitung oder den Support ansprechen.";
+/** Befund der Rückfallregel (Hinweis, rechnet weiter). */
+export const BEFUND_KOLLISIONSFELD = "ZEITMODELL_KOLLISIONSFELD_ALTDATEN";
+
+/** Welche Kollisionsfelder trägt der Datensatz (eigene Felder mit Wert ungleich undefined)? @param {unknown} e @returns {string[]} */
+export function kollisionsfelderVon(e) {
+  if (!istDatensatz(e)) return [];
+  return KOLLISIONSFELDER.filter((f) => hat(e, f));
+}
+
+/**
+ * Stichtag der Rückfallregel aus der Betriebsvariable CENTRIC_ZEITMODELL_SEIT (Plan § 10 N4): ein echter Kalendertag
+ * JJJJ-MM-TT, sonst null (= nie ein Bild mit Zeitmodell 2). Wird bei jedem Aufruf gelesen, nicht beim Laden.
+ * @param {Record<string, string|undefined>} [env] @returns {string|null}
+ */
+export function stichtagAusUmgebung(env = process.env) {
+  const w = env.CENTRIC_ZEITMODELL_SEIT;
+  return typeof w === "string" && kalendertagEcht(w.trim()) ? w.trim() : null;
+}
+
+/**
+ * Darf an diesen bestehenden Stempel angehängt werden? Total und fail-closed (siehe Kopf).
+ * @param {unknown} e bestehender Stempel
+ * @param {string} schluesselTag Schlüsseltag „JJJJ-MM-TT“
+ * @param {{stichtag?: string|null}} [opt] stichtag: Vorgabe stichtagAusUmgebung()
+ * @returns {{ok: true, regel: 1|2, rueckfall: boolean, befunde: string[]}
+ *   | {ok: false, code: string, grund: string, befunde: string[]}}
+ */
+export function schreibwegPruefen(e, schluesselTag, opt = {}) {
+  const stichtag = opt.stichtag === undefined ? stichtagAusUmgebung() : opt.stichtag;
+  const ab = (befund) => ({ ok: /** @type {const} */ (false), code: ZEITMODELL_UNBEKANNT_CODE, grund: ZEITMODELL_UNBEKANNT_TEXT, befunde: [befund] });
+  const r = einordnen(e);
+  if (r.regel === 2) return { ok: true, regel: 2, rueckfall: false, befunde: [] };
+  if (r.regel === 1) return { ok: true, regel: 1, rueckfall: false, befunde: r.befunde };
+  /* regel null: unbekanntes Modell, oder Modell 2 vollständig mit unerlaubter Zone. */
+  if (r.modell === 2) return ab(BEFUND.ZONE_UNBEKANNT);
+  if (r.signatur) return ab(BEFUND.ZEITMODELL_UNBEKANNT);
+  const tagOk = kalendertagEcht(schluesselTag);
+  if (stichtag !== null && tagOk && schluesselTag >= stichtag) return ab(BEFUND.ZEITMODELL_UNBEKANNT);
+  /* Rückfall: kein Stichtag, oder der Schlüsseltag liegt davor. Ein unechter Schlüsseltag bei gesetztem Stichtag ist
+     nicht einzuordnen und wird abgelehnt (fail-closed). */
+  if (stichtag !== null && !tagOk) return ab(BEFUND.KALENDERTAG_UNGUELTIG);
+  return { ok: true, regel: 1, rueckfall: true, befunde: [BEFUND_KOLLISIONSFELD] };
+}
+
+/**
+ * Modell-1-Lesung für den Rückfall (Review Schritt 2, A2): Kalendertage nach der Modell-1-Regel (Beginn = Schlüsseltag,
+ * Ende = endeDatum ?? Schlüsseltag, nie aus startAm), Zone BETRIEBSZONE, Kollisionsfelder weder geprüft noch gelesen.
+ * Nur anzuwenden, wenn schreibwegPruefen rueckfall true oder regel 1 meldet; sonst null.
+ * @param {unknown} e @param {string} schluesselTag @param {{stichtag?: string|null}} [opt]
+ * @returns {{zone: string, start: string, ende: string|null, befunde: string[]} | null}
+ */
+export function stempelLesenRueckfall(e, schluesselTag, opt = {}) {
+  const p = schreibwegPruefen(e, schluesselTag, opt);
+  if (!p.ok || p.regel !== 1 || !kalendertagEcht(schluesselTag)) return null;
+  const d = /** @type {Record<string, any>} */ (e);
+  let ende = null;
+  if (hatEnde(d)) {
+    ende = endeModellEins(d, schluesselTag);
+    if (ende === undefined) return null;
+  }
+  return { zone: BETRIEBSZONE, start: schluesselTag, ende, befunde: [...p.befunde] };
+}

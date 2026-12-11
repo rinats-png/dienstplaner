@@ -43,6 +43,7 @@
 import { selbstauskunftPruefen, geplanterDienst, heuteBerlin, tagePlus } from "./zeiterfassung.mjs";
 import { regelHinweise } from "./zeitregeln.mjs";
 import { kalendertagEcht, UNGUELTIGER_KALENDERTAG } from "./betriebszeit.mjs";
+import { schreibwegPruefen, ZEITMODELL_UNBEKANNT_CODE, ZEITMODELL_UNBEKANNT_TEXT } from "./zeitmodell.mjs";
 
 export const SELBSTAUSKUNFT_STATUS = ["offen", "genehmigt", "abgelehnt", "zurueckgezogen"];
 export const SA_GRUND_MIN = 10;
@@ -62,13 +63,17 @@ const berlinTag = (iso) => heuteBerlin(new Date(iso));
 
 /**
  * Stempelabgleich (WP-15): Gibt es zu diesem Tag schon ein Original?
- * @returns {{ok: true} | {ok: false, art: "STEMPEL_VORHANDEN"|"VORTAG_OFFEN"|"VORTAG_REICHT_HINEIN", grund: string}}
+ * @returns {{ok: true} | {ok: false, art: "STEMPEL_VORHANDEN"|"VORTAG_OFFEN"|"VORTAG_REICHT_HINEIN"|"ZEITMODELL_UNBEKANNT", grund: string}}
  */
 export function stempelAbgleich(m, personId, datum) {
   const st = m && objekt(m.einstempeln) ? m.einstempeln : {};
   if (objekt(st[`${personId}|${datum}`]))
     return { ok: false, art: "STEMPEL_VORHANDEN", grund: "Für diesen Tag gibt es einen Stempel. Eine Abweichung davon beantragst du als Korrektur am Stempel." };
   const vor = st[`${personId}|${tagePlus(datum, -1)}`];
+  /* ZEIT-B Schritt 3 (fail-closed): der Vortag wird gelesen (offen / reicht hinein); trägt er ein unbekanntes Zeitmodell,
+     lässt sich nicht sagen, ob er in diesen Tag hineinreicht. */
+  if (objekt(vor) && !schreibwegPruefen(vor, tagePlus(datum, -1)).ok)
+    return { ok: false, art: ZEITMODELL_UNBEKANNT_CODE, grund: ZEITMODELL_UNBEKANNT_TEXT };
   if (objekt(vor) && vor.start && !vor.ende)
     return { ok: false, art: "VORTAG_OFFEN", grund: "Vom Vortag läuft noch ein offener Stempel in diesen Tag. Bitte zuerst den Vortag klären." };
   /* Ein abgeschlossener Nachtdienst vom Vortag, der in diesen Tag hineinreicht (Ende am Folgetag; Review 10). */
