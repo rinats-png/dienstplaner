@@ -344,11 +344,22 @@ const NACHTRAG_W38_PLAN = [
  *  allen älteren Nachträgen, wörtlich zurückgenommen (jedes genau einmal). Prüfung: pruefungen/telefon-bedienung.test.js. */
 const NACHTRAG_BEDIENUNG = JSON.parse(lies("pruefungen/fixtures/telefon-bedienung.json"));
 
+/** Bewusste Abweichung (PUSH-1, 2026-12-11): „Einschalten“ wird bei serverseitig gesperrten neuen Anmeldungen nicht angeboten
+ *  (pushAnmeldung aus /zustellung/schluessel) — eine Stelle in mobil.jsx, kein Radius, keine Farbe, kein Inline-Stil. Die
+ *  Rückrechnung nimmt sie wörtlich zurück (genau einmal), zuerst, weil sie die jüngste Änderung ist. */
+const NACHTRAG_PUSH1 = [
+  ["setPushBereit(!!(w && w.vapid) && !(w && w.pushAnmeldung === false))", "setPushBereit(!!(w && w.vapid))"],
+];
+
 /** Heutiger mobil.jsx-Quelltext mit den alten Werten der Tabelle zurückgesetzt (und dem Nachtrag zurückgenommen). */
 function rueckgerechnetMobil() {
   const stellen = TELEFON_ZUORDNUNG[MOBIL];
   let i = 0;
   let heutig = lies(MOBIL);
+  for (const [neu, alt] of NACHTRAG_PUSH1) {
+    if (heutig.split(neu).length !== 2) throw new Error("Nachtrag PUSH-1 nicht genau einmal: " + neu.slice(0, 60));
+    heutig = heutig.replace(neu, () => alt);
+  }
   for (const [neu, alt] of NACHTRAG_BEDIENUNG) {
     if (heutig.split(neu).length !== 2) throw new Error("Nachtrag Bedienung nicht genau einmal: " + neu.slice(0, 60));
     heutig = heutig.replace(neu, () => alt);

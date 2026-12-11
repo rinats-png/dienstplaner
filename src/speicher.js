@@ -1913,7 +1913,7 @@ export async function pushEinschalten(personId) {
   const a = await fetch("/zustellung/anmelden", { method: "POST", headers: kopf(),
     body: JSON.stringify({ anmeldung: anmeldung.toJSON() }) });
   if (!a.ok) {
-    /* PUSH-1: Der Server sperrt neue Anmeldungen (503, grund push-anmeldung-gesperrt): verständlicher Hinweis, die
+    /* PUSH-1: Der Server sperrt neue Anmeldungen (423, grund push-anmeldung-gesperrt): verständlicher Hinweis, die
        Browser-Anmeldung dieses Geräts wird zurückgenommen, damit sie nicht ohne Eintrag im Server stehen bleibt. */
     let d = null;
     try { d = await a.json(); } catch { /* leer */ }

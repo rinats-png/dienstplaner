@@ -147,9 +147,11 @@ export default async (req) => {
     if ((pfad === "anmelden" || pfad === "abmelden") && req.method === "POST") {
       /* PUSH-1: Neue Anmeldungen (auch Erneuerungen) sind gesperrt, solange der Betreiber es serverseitig verlangt
          (eingeschränkter Betrieb oder Sicherheitsabschaltung). Abmelden bleibt immer möglich. Die Sperre gilt vor
-         jeder Prüfung des Rumpfs und schreibt nichts; die Antwort nennt weder Zustand noch Konfiguration. */
+         jeder Prüfung des Rumpfs und schreibt nichts; die Antwort nennt weder Zustand noch Konfiguration (Status 423, kein 5xx). */
       if (pfad === "anmelden" && pushBetriebBeobachten().anmeldungGesperrt)
-        return antwort({ fehler: "Anmeldung gerade nicht möglich.", text: TEXT_ANMELDUNG_GESPERRT, grund: "push-anmeldung-gesperrt" }, 503);
+        /* 423 (gesperrt), bewusst kein 5xx: Server.mjs zählt jede 5xx-Antwort für die Fehlerwarnung und den Betreiberalarm
+           (CENTRIC_GESUND_5XX_WARNUNG); eine gewollte Sperre darf in einer Störung keine echten 5xx verdecken. */
+        return antwort({ fehler: "Anmeldung gerade nicht möglich.", text: TEXT_ANMELDUNG_GESPERRT, grund: "push-anmeldung-gesperrt" }, 423);
       if (s.person === null || s.person === undefined)
         return pfad === "abmelden" ? antwort({ ok: true })
           : antwort({ fehler: "Dieser Zugang ist keiner Person zugeordnet." }, 400);

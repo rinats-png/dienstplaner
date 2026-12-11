@@ -163,7 +163,7 @@ describe("Zustandsmatrix über die echten Handler", () => {
     describe(zustand, () => {
       beforeEach(() => setzen(belegung));
 
-      it(`Anmelden: ${anmeldungOffen ? "200, gespeichert" : "503 mit Nutzerhinweis, nichts gespeichert, Bestehendes unverändert"}`, async () => {
+      it(`Anmelden: ${anmeldungOffen ? "200, gespeichert" : "423 mit Nutzerhinweis (kein 5xx), nichts gespeichert, Bestehendes unverändert"}`, async () => {
         const schluessel = "push:ph1:m-a:a1";
         await laden().delete(schluessel).catch(() => {});
         setzen({}); // bestehende Anmeldung im Normalbetrieb anlegen
@@ -175,7 +175,8 @@ describe("Zustandsmatrix über die echten Handler", () => {
           expect(r.status, r.text).toBe(200);
           expect(gespeichert.endpoint).toMatch(/\/neu$/);
         } else {
-          expect(r.status, r.text).toBe(503);
+          expect(r.status, r.text).toBe(423);
+          expect(r.status).toBeLessThan(500);   // server.mjs zählt nur Status >= 500 als 5xx (Fehlerwarnung, Betreiberalarm)
           expect(r.grund).toBe("push-anmeldung-gesperrt");
           expect(r.text).toContain("nicht neu einschalten");
           expect(r.text).not.toMatch(/CENTRIC_|SPERRE|Sicherheitsabschaltung|true/);   // kollision-ok: Meldung nennt weder Schalter noch Betriebszustand
@@ -265,7 +266,7 @@ describe("Rechte: keine Selbstbedienung durch Mandanten", () => {
         }
       }
       const a = await anfrage(zustellung, "/zustellung/anmelden", { token, rumpf: { ...gegeben, ...ANM(`recht-${rolle}`) } });
-      expect([503, 400], `${rolle}: ${a.text}`).toContain(a.status);   // gesperrt (503) bzw. ohne Person abgewiesen, nie 200
+      expect([423, 400], `${rolle}: ${a.text}`).toContain(a.status);   // gesperrt (423) bzw. ohne Person abgewiesen, nie 200
       expect(process.env.CENTRIC_PUSH_ANMELDUNG_SPERRE).toBe("true");
     }
     const k = await laden().list({ prefix: "push:ph1:" });
@@ -358,10 +359,23 @@ describe("Betreiberalarmierung (kritische Alarme) ist unabhängig von beiden Spe
       expect(post.pushes).toEqual([]);
     } finally { globalThis.fetch = fetchAlt; }
   });
-  it("lib/gesund.mjs (Alarmweg) importiert weder die Push-Sperre noch den Push-Versand und liest die Sperren nicht", () => {
+  it("Alarmweg in lib/gesund.mjs (Zustandsmaschine, Sender, Start) kennt weder Push-Versand noch die Sperren; nur das Betreiberdetail zeigt den Zustand", () => {
     const text = readFileSync(path.join(WURZEL, "server/lib/gesund.mjs"), "utf8");
-    expect(text).not.toMatch(/push-betrieb|webpush\.mjs|sendePush|PUSH_(ANMELDUNG|ZUSTELLUNG)_SPERRE/);
-    expect(text).toMatch(/export function webhookSender/);
+    const alarm = text.slice(text.indexOf("export function alarmEinstellungen"));
+    expect(alarm).toMatch(/export function webhookSender/);
+    expect(alarm).not.toMatch(/pushBetrieb|push-betrieb|webpush|sendePush|PUSH_(ANMELDUNG|ZUSTELLUNG)_SPERRE/);
+    expect(text).not.toMatch(/webpush\.mjs|sendePush|PUSH_(ANMELDUNG|ZUSTELLUNG)_SPERRE/);
+  });
+  it("Betreiberdetail von /gesund zeigt den Push-Zustand (ohne Werte); die öffentliche Antwort bleibt bei der Stufe; die Stufe ändert sich nicht", async () => {
+    const { zustand, oeffentlich } = await import("../server/lib/gesund.mjs");
+    for (const [z, belegung] of Object.entries(ZUSTAENDE)) {
+      setzen({ ...belegung, CENTRIC_PUSH_ANMELDUNG_SPERRE: belegung.CENTRIC_PUSH_ANMELDUNG_SPERRE ?? "false" });
+      if (!belegung.CENTRIC_PUSH_ANMELDUNG_SPERRE) delete process.env.CENTRIC_PUSH_ANMELDUNG_SPERRE;
+      const e = await zustand({ frisch: true });
+      expect(e.pruefungen.zustellung.pushBetrieb, z).toBe(z);
+      expect(e.pruefungen.zustellung.stufe, z).toBe("ok");
+      expect(JSON.stringify(oeffentlich(e).inhalt)).not.toMatch(/push|sperre|abschaltung/i);
+    }
   });
   it("die Verlustfall-Benachrichtigung bleibt in der Hand von sendePush: gesperrte Zustellung = nicht zugestellt, Mail geht hinaus", async () => {
     setzen(ZUSTAENDE.sicherheitsabschaltung);

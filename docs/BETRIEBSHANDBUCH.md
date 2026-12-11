@@ -170,11 +170,14 @@ nötig); **jede andere Angabe sperrt** (`true`, aber auch `True`, `1`, `ja` — 
 | Sicherheitsabschaltung | beliebig | `true` | gesperrt | deaktiviert |
 
 Ist nur die Zustellung gesperrt, gelten auch neue Anmeldungen als gesperrt (Sicherheitsabschaltung). Gesperrt bedeutet:
-`POST /zustellung/anmelden` antwortet 503 mit verständlichem Text und speichert nichts (auch keine Erneuerung); die Oberfläche
+`POST /zustellung/anmelden` antwortet 423 (bewusst kein 5xx, die Sperre zählt nicht in die 5xx-Warnung und löst keinen Betreiberalarm aus) mit verständlichem Text und speichert nichts (auch keine Erneuerung); die Oberfläche
 bietet die Anmeldung nicht an (`pushAnmeldung: false` in `GET /zustellung/schluessel`). **Abmelden bleibt immer möglich.**
-Bestehende Anmeldungen bleiben gespeichert. Bei gesperrter Zustellung sendet kein Aufrufer Web Push (auch nicht die
-Benachrichtigung bei Verlustfall des zweiten Faktors; deren Mail bleibt); Gerätemitteilungen dieser Zeit werden als
-übersprungen (`push-gesperrt`) vermerkt und nach der Aufhebung nicht nachgeholt, in der Anwendung bleiben sie sichtbar.
+Bestehende Anmeldungen bleiben gespeichert. Bei gesperrter Zustellung (Sicherheitsabschaltung) sendet kein Aufrufer Web Push:
+**auch Notruf-Pushes und die Benachrichtigung beim Verlustfall des zweiten Faktors kommen dann nur per Mail und in der
+Anwendung an** und werden nach der Aufhebung nicht nachgeholt. Gerätemitteilungen dieser Zeit werden als übersprungen
+(`push-gesperrt`) vermerkt, in der Anwendung bleiben sie sichtbar. Der Zustand steht im Betreiberdetail von `/gesund`
+(`?detail=1`, nur von der eigenen Maschine) unter `zustellung.pushBetrieb` (nur `normal`, `eingeschraenkt` oder
+`sicherheitsabschaltung`, nie ein Wert; die Stufe bleibt unberührt, die gewollte Sperre alarmiert nicht).
 Mail und die unabhängige Betreiberalarmierung (`CENTRIC_ALARM_WEBHOOK`, Abschnitt Überwachung) sind nicht betroffen.
 Jede Zustandsänderung steht einmal im Protokoll (Art `zustellen`, Ausgang `push-betrieb-<zustand>`, ohne Werte und ohne
 Empfängerdaten) und im Serverlog. Nicht belegt ist die Zustellung auf echten Geräten (Android, iOS-Startbildschirm-App):
@@ -379,7 +382,7 @@ Ergebnisse dort gehen verloren; Arbeitsverzeichnis daher im Repository.
   `deploy/freigabe-lib.sh`).
   **Keine Test- oder Debug-Haken im Betrieb (Produktionshärtung):** `haertung-soll.json` führt zusätzlich `umgebung_verboten`
   (u. a. `NODE_OPTIONS`, `VITEST`, `VITEST_*`, `NODE_V8_COVERAGE`, `NODE_TLS_REJECT_UNAUTHORIZED`) und `umgebung_werte`
-  (`NODE_ENV` muss `production` sein; im laufenden Container muss die Variable vom Bild gesetzt sein). Die Prüfung gilt vor der
+  (`NODE_ENV` muss `production` sein; im laufenden Container muss die Variable vom Bild gesetzt sein; in der Config-Prüfung gilt auch die Listenform `NODE_ENV` ohne `=` und ohne Wert als Abweichung). Die Prüfung gilt vor der
   Umschaltung (aufgelöste Compose-Konfiguration) wie nach dem Start (Container) und meldet nur Namen, nie Werte. Das Bild und
   `compose.yml` setzen diese Variablen nicht (Test `pruefungen/haertung-produktion-1112.test.js`); wer sie lokal zum Testen braucht,
   setzt sie nur im Prüfprozess, nie in `.env` oder `compose.override.yml`. Fehlen die neuen Felder in einer älteren Sollliste, gilt
