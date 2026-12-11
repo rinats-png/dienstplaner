@@ -1,0 +1,40 @@
+# REL-APP-4 – Auslieferungen 11.12.2026 (Abend)
+
+Zwei Wechsel am selben Abend über den bestehenden Weg (Archiv → Bau auf dem VPS → `ausliefern.sh` mit Digestbindung, Sicherung außer Haus mit Wiederherstellungsprobe, Rückwegsatz). **Produktion läuft jetzt mit `centric-dp:a9863345`.**
+
+| Schritt | Commit | Image-ID (Digest) | Zeit (UTC) | Rückweg auf |
+|---|---|---|---|---|
+| REL-APP-4a | `5fcf6c9d37664e434766841da00fc1fe5064763a` | `sha256:ed3fe96c3f633ce42132f158e894f9e390d2d0202ac98c3b99bb5aff8752d5de` | 19:28 | `centric-dp:73c41fed` (`.vor-20261211T192800Z`) |
+| REL-APP-4b (aktuell) | `a986334598879ae73f418363dfd6de9aef925bcd` (Zweig `rel4/kandidat-1112`) | `sha256:9ae4b71500dcc6771b422f1a80531f4126b9a5fa971499b39ef637e74659bc55` | 19:43 | `centric-dp:5fcf6c9d` (`.vor-20261211T194315Z`) |
+
+Archive: `kandidat-5fcf6c9d.tar.gz` sha256 `47009e9c6682cbaa6788fbb5266b001a5aab5ddc35c0e8b7bea1bbe125b1fccc`; `kandidat-a9863345.tar.gz` sha256 `bd3ab758f1af98ae39d4fe5a1e363b41551324a5e220a38b61f5fb3197aa979a`.
+Skripte: 4a `6a39182bed6863eeb49fd6d2f7488eaa2524b12128c9f0d5f7563c35ea163c5d`, 4b `19e5ecad2e5db989cf58e7f35ad8e5419b3b47992e94914270bb49c9471b11f5` (nur Kennungen, Tags, Digests und Verzeichnisse gegenüber der geprüften Fassung zu `73c41fed` geändert).
+Ablage lokal: `~/development/scripts/centric-infrastruktur/rel-app-4-kandidat/`; auf dem VPS `~/ausliefern-5fcf6c9d.sh`, `~/ausliefern-a9863345.sh`, Protokolle `~/ausl-5fcf6c9d/`, `~/ausl-a9863345/`.
+
+## Betreiberfreigaben
+- Digest `sha256:ed3fe96c…` (4a): ausdrückliche Freigabe des Betreibers; Verzicht auf den manuellen Acronis-Lauf nur für diese Auslieferung, restic-Sicherung mit Wiederherstellungsprobe als Ersatz; Kenntnis, dass der kombinierte Volllauf nicht abgeschlossen wurde.
+- 4b: Auftrag „ABSOLUTER FORCE DEPLOY“ (Lieferumfang alle Zweige, auch unvollständige; kein Acronis-Lauf; keine neuen Tests/Reviews). D-04 (geschützte Pfade) für die Dateien der Zweige im Kandidaten durch denselben Auftrag erweitert. Es wurde kein Acronis-Lauf behauptet.
+
+## Sicherung vor dem Wechsel
+- 4a: Snapshot `f1cd093d…`, 1904 Dateien gleich, 0 abweichend/fehlend/überzählig, 6/6 Bestände.
+- 4b: Snapshot `536f4e1a…`, 1905 Dateien gleich, 0 abweichend/fehlend/überzählig, 6/6 Bestände.
+
+## Nachweise
+- Bau auf dem VPS rc=0; Label `org.opencontainers.image.revision` = Commit; 4a: `server/` byte-gleich mit dem Archiv, keine Datei unter `/app` ohne Leserecht.
+- Start- und Rückwegprobe auf synthetischen Daten ohne Netz (neu → alt → neu, Wegwerfcontainer, nicht privilegiert, read-only): beide Kandidaten healthy, Smoke 11/11, Wiederherstellung 48/48 gleich; der erwartete 403 beim Selbststart (gesperrt) ist kein Fehler.
+- Vorprüfung auf dem VPS (`VORPRUEFUNG OK`, 0 Fehler, Härtungsprüfung gegen die Produktionskonfiguration, Schalter `CENTRIC_LOESCHWEG_KONTROLLIERT`, `CENTRIC_PLAN_NACHTRAG`, `CENTRIC_LOESCHBUCH` nicht gesetzt).
+- Betriebskontrolle nach 4b: Container healthy, 0 Neustarts; Website, Impressum, App und `/gesund` 200 (`{"status":"ok"}`); API ohne Anmeldung 401; ungültiger Zugangscode 401; `/starten/modus` meldet den Selbststart als nicht freigeschaltet; Log ohne kritische Zeilen.
+- Gitleaks über `73c41fed..HEAD`: ein Treffer, Fehlalarm (Kommentartext in `.gitleaksignore`, Fingerprint-Zeile, kein Geheimnis).
+
+## Lieferumfang 4b (Merge auf der Produktionsbasis `73c41fed`)
+Bündel 1112a–e (`origin/acc45/steuerung-archiv`), Preisversion 2026-12-11 und Doku (1112h), ZEIT-Gruppe (Schalter `CENTRIC_ZEITMODELL` aus), Intelligence (dunkel), Produktionshärtung und PUSH-1 (`haertung/prod-push-1112`, `haertung/sec-1112`), Import-Nachzug (Schalter aus), 2FA-Assistent, Zwischenabnahme/Nachbesserung, K4, `fix/fehlerantwort-rumpf`, `fix/modulreste`, `w150`, `w2`, `w10`, `w90`, `w159`, `versuch/doku-a`, `webfd1`, Deploy-Automatisierung (`w226/*`, `edeploy1/*`, `edeploy1a/*`, `n13`; Dateien im Repository, nicht im Image).
+
+Nur als Verlauf verbucht (`-s ours`, Inhalt nicht übernommen, weil der Kandidat eine spätere oder abweichende Fassung enthält): `rueckweg/loeschbuch-vertraeglich`, `w7/module`, `w8/einsatz-zusagen`, `w4-s9-zusagen`, `recht1a/app-rechtstexte`, `recht1a/spur-frist`, `ao6/hostverlust`, `w12/e6-2`. Nachzuprüfen, ob davon funktionale Inhalte fehlen (siehe Abschnitt Offen).
+
+## Gesperrt bzw. aus
+Selbstregistrierung und Buchungen; rechtlich gesperrte Funktionen; ZEIT, Import-Planmuster, Intelligence-Werkstatt/Fragen-an-Daten; Push-Sperren stehen auf Vorgabe (Anmeldung erlaubt, Zustellung aktiv).
+
+## Offen
+- Kein kombinierter Testlauf; Pin-Hashes in `pruefungen/v4-3b-einstieg.test.js` nach dem Merge von Nachbesserung und 2FA nicht nachgeführt; Browserlauf des 2FA-Assistenten und Delta-Review ausstehend; Konfliktauflösungen in `server.mjs`, `kalender.mjs`, Rechtstexten und Preisen nicht fachlich geprüft.
+- Überführung in `release/rel-app-3` (PR); Dependabot-PR #744 (cross-spawn, nur Entwicklungsabhängigkeit; `release/rel-app-3` und der Kandidat tragen bereits 7.1.1).
+- `deploy/FREIGEGEBENE-IMAGES.md` führt nur GHCR-Digests (Stand 02.11.2026) und ist nicht Teil des aktuellen VPS-Wegs; nicht fortgeschrieben.
