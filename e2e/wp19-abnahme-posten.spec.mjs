@@ -91,7 +91,7 @@ test.describe("WP-19.13 PO-8: Abnahme Posten im Browser (Testserver, Räume „a
     await zumBetrieb(page, testInfo);
     await speichern(page, () => zeile(page, "Objektbezogene Posten").getByRole("button", { name: "Einschalten", exact: true }).click());
     await expect(oberflaeche(page, "Posten je Objekt")).toContainText("Noch keine Objekte erfasst.");
-    const m = await serverBetrieb(page);
+    const m = await serverStand(page, (x) => x.einstellungen.branchenmodule.posten.an === true, "Server: Posten an");
     expect(m.einstellungen.branchenmodule.posten.an, "Server: Posten an").toBe(true);
     await ohneQuerscrollen(page);
   });
@@ -128,7 +128,7 @@ test.describe("WP-19.13 PO-8: Abnahme Posten im Browser (Testserver, Räume „a
     await expect(lage).toContainText(`Pforte: 1 von 2 besetzt — es fehlt eine Person (${LERCHE.name})`);
     await expect(lage).toContainText(`Streife: 1 von 1 besetzt (${AHORN.name})`);
     await expect(alleinarbeit, "Hinweis bei Einzelbesetzung").toHaveCount(1);
-    await expect(alleinarbeit.getByRole("note")).toContainText(`${OBJEKT}, Streife: Alleinarbeit: eine Person allein auf dem Posten. Schutzanforderungen laut Gefährdungsbeurteilung des Betriebs prüfen (Verweis: ${VERWEIS}).`);
+    await expect(alleinarbeit.getByRole("listitem")).toContainText(`${OBJEKT}, Streife: Alleinarbeit: eine Person allein auf dem Posten. Schutzanforderungen laut Gefährdungsbeurteilung des Betriebs prüfen (Verweis: ${VERWEIS}).`);
     expect(await alleinarbeit.innerText(), "Hinweis ohne Namen").not.toContain("Testwache");
     expect(await alleinarbeit.innerText(), "keine Zusage zu Notsignal oder Schutzmitteln").not.toMatch(/Notsignal|Notruf|Schutzmittel sind/i);
     await imSichtfenster(page, ober);
