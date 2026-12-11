@@ -95,7 +95,7 @@ export async function moduleTestumgebungStarten({ versatz, weg, projekte = MODUL
   delete seedEnv[MARKER_VAR];
   const geheim = await mkdtemp(path.join(tmpdir(), "centric-e2e-modulcodes-")); weg.push(geheim);
   const codedatei = path.join(geheim, "codes.json");
-  execFileSync(process.execPath, [path.join(WURZEL, "e2e", "module-seed.mjs"), codedatei, ...Object.values(raeume), ...Object.values(restRaeume), ...Object.values(abnahmeRaeume), ...Object.values(pflegeRaeume), ...Object.values(geteiltRaeume), ...Object.values(bereichRaeume), ...Object.values(funktionRaeume), ...Object.values(postenRaeume)], { cwd: WURZEL, env: seedEnv, stdio: "ignore" });
+  execFileSync(process.execPath, [path.join(WURZEL, "e2e", "module-seed.mjs"), codedatei, ...Object.values(raeume), ...Object.values(restRaeume), ...Object.values(abnahmeRaeume), ...Object.values(pflegeRaeume), ...Object.values(geteiltRaeume), ...Object.values(funktionRaeume), ...Object.values(postenRaeume), ...Object.values(bereichRaeume)], { cwd: WURZEL, env: seedEnv, stdio: "ignore" });
   const codes = JSON.parse(readFileSync(codedatei, "utf8"));
   const srv = spawn(process.execPath, moduleServerArgumente(), { cwd: WURZEL, stdio: ["ignore", "ignore", "pipe"], env: umg });
   let fehlerLog = "";

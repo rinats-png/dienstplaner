@@ -14,7 +14,7 @@
      FD-5  Negativ: Aufwertung auf „Achtung“ ohne Quelle und Prüfung unmöglich; nie eine Sperre
      FD-6  parallele Zuordnung zweier Planer: zweiter Schreiber 409, nichts überschrieben
      FD-7  Negativ: Zuordnung auf unbekannten Bereich, auf fremde Person und außerhalb des Tagesfensters → 403
-     FD-8  UI 360 px: nur Browser-Abnahme (pruefungen/modul-abnahme-oberflaeche.test.js rechnet alle zwölf Oberflächen aus den Stilregeln)
+     FD-8  UI 360 px: nur Browser-Abnahme (e2e/wp19-abnahme-funktionsdienst.spec.mjs; modul-abnahme-oberflaeche.test.js rechnet zusätzlich alle zwölf Oberflächen aus den Stilregeln)
    ========================================================================== */
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";

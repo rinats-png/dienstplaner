@@ -18,7 +18,7 @@
            Altbestand auf einen unbekannten Posten blockiert nicht
      PO-6  parallele Änderung zweier Planer → 409, kein stiller Verlust
      PO-7  Alleinarbeit: Hinweis bei Einzelbesetzung ohne Namen und ohne Notsignal-Zusage
-     PO-8  UI 360 px und Tastatur: nur Browser-Abnahme (steht aus)
+     PO-8  UI 360 px und Tastatur: nur Browser-Abnahme (e2e/wp19-abnahme-posten.spec.mjs)
    ========================================================================== */
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
