@@ -83,7 +83,7 @@ die Produktivaktivierung neuer Funktionen. Stufe 4 sind Workflow-Patches, die de
 | H-15 | C | Bildbau auslösen (`deploy.yml`) | 1 | TATSÄCHLICH OFFEN |
 | H-16 | C | Vorlagen-Hashes quittieren und Listen-PR mergen (G3, G4, G10) | 1 | TATSÄCHLICH OFFEN |
 | H-17 | C | Freigabedatei `v4-r1.freigabe.json` committen, Migration freigeben (G5, G10) | 1 | TATSÄCHLICH OFFEN |
-| H-18 | B | VPS vorbereiten, Deploy-Schlüssel, Variablen und Secrets (B-5) | 1 | TATSÄCHLICH OFFEN |
+| H-18 | B | VPS vorbereiten, Deploy-Schlüssel, Variablen und Secrets (B-5) | 1 | TEILWEISE ERLEDIGT (berichtigt 2026-11-30: GitHub-Teil belegt, Server-Teil offen) |
 | H-19 | C | Auslieferung auslösen | 1 | TATSÄCHLICH OFFEN |
 | H-20 | C | Live-Abnahme, 24-h-Beobachtung, Rückweg-Entscheidung | 1 | TATSÄCHLICH OFFEN |
 | H-21 | B | Monitoring und externe Alarmierung (E-8) | 2 | TATSÄCHLICH OFFEN |
@@ -107,7 +107,7 @@ Zahl der Handlungen: B 21, C 8, D 7, zusammen 36.
 
 Reihenfolge der Vollauslieferung auf dem bestehenden Server (V-0 bis V-12, je Schritt Aktion, Ort, Wert, Voraussetzung, Erfolg, Freischaltung, Rückweg, mit Verweis auf H-nn): Abschnitt „Vollauslieferung (Stand 2026-11-29 abends)“ weiter unten. Er ist keine zweite Liste.
 
-Status je Handlung (Stand 2026-11-29, ein Status je Handlung; Beleg jeweils in der Zeile „Status“ der Handlung): ERLEDIGT UND BELEGT 1 (H-12) · ERLEDIGT, AKTUALITÄTSPRÜFUNG NÖTIG 1 (H-04) · ERLEDIGT, FORMALER NACHWEIS FEHLT 2 (H-02, H-05) · TEILWEISE ERLEDIGT 3 (H-01, H-22, H-23) · TATSÄCHLICH OFFEN 28 (H-06 bis H-11, H-13 bis H-21, H-24 bis H-36) · NICHT ERFORDERLICH 1 (H-03). Summe 36. Unterschieden wird zwischen fehlender Einrichtung, fehlendem Nachweis und fehlender Aktualitätsprüfung; bereits Eingerichtetes wird nicht neu geplant. Die bereinigte Kurzliste der wirklich verbleibenden Handlungen steht am Anfang des Abschnitts „Sicherung und G6 (Stand 2026-11-29)“ unmittelbar vor Stufe 1.
+Status je Handlung (Stand 2026-11-29, H-18 berichtigt 2026-11-30; ein Status je Handlung; Beleg jeweils in der Zeile „Status“ der Handlung): ERLEDIGT UND BELEGT 1 (H-12) · ERLEDIGT, AKTUALITÄTSPRÜFUNG NÖTIG 1 (H-04) · ERLEDIGT, FORMALER NACHWEIS FEHLT 2 (H-02, H-05) · TEILWEISE ERLEDIGT 4 (H-01, H-18, H-22, H-23) · TATSÄCHLICH OFFEN 27 (H-06 bis H-11, H-13 bis H-17, H-19 bis H-21, H-24 bis H-36) · NICHT ERFORDERLICH 1 (H-03). Summe 36. Unterschieden wird zwischen fehlender Einrichtung, fehlendem Nachweis und fehlender Aktualitätsprüfung; bereits Eingerichtetes wird nicht neu geplant. Die bereinigte Kurzliste der wirklich verbleibenden Handlungen steht am Anfang des Abschnitts „Sicherung und G6 (Stand 2026-11-29)“ unmittelbar vor Stufe 1.
 
 ---
 
@@ -127,7 +127,7 @@ Diese Liste bleibt die einzige Betreiberliste. Bereits eingerichtete Infrastrukt
 | Nach Vorliegen eines Kandidaten: Staging-Lauf, K0 bis K11, O-1/O-2, Statusdateien ins Repository, Freigabedatei (H-06, H-10, H-11, H-13 bis H-17) | alles; es gibt keinen Kandidaten, keinen Digest, kein `docs/acc45/releases/` | hängt am Kandidaten | ja | neu | keine bekannt | G3 bis G10 |
 | Nach dem V4-Start: Widerrufbuch-Job und -Probe (H-07) | Sicherung der Widerrufbücher, Probe | Produktion läuft noch ohne Widerrufbücher; bis dahin Erstwechsel-Ausnahme E1 bis E15 (bis 2026-12-31 UTC) | ja (Acronis-Plan, lokales restic-Repository) | neu | keine bekannt | G6 |
 
-Alle weiteren Handlungen (H-18 bis H-36 außer den oben genannten) bleiben tatsächlich offen; sie hängen am Kandidaten, an Verträgen oder an externen Prüfungen und sind in den Stufen unten beschrieben. Nicht mehr offen sind H-12 (belegt) und H-03 (in der alten Form nicht erforderlich); für H-02, H-04 und H-05 fehlt nur Nachweis oder Aktualitätsprüfung.
+Alle weiteren Handlungen (H-18 bis H-36 außer den oben genannten; bei H-18 nur noch der Server-Teil) bleiben tatsächlich offen; sie hängen am Kandidaten, an Verträgen oder an externen Prüfungen und sind in den Stufen unten beschrieben. Nicht mehr offen sind H-12 (belegt) und H-03 (in der alten Form nicht erforderlich); für H-02, H-04 und H-05 fehlt nur Nachweis oder Aktualitätsprüfung.
 
 ### (a) Was G6 genau liest
 
@@ -507,7 +507,12 @@ WT-3 und WT-4 (absichtlich rot) nur auf Wegwerf-Branches. Grün auf WT-1 oder WT
 
 ### H-18 · B · VPS vorbereiten, Deploy-Schlüssel, Variablen und Secrets (B-5)
 
-- **Status (Stand 2026-11-29):** TATSÄCHLICH OFFEN. In der Umgebung `produktion` sind keine Variablen und Secrets sichtbar; abhängig von H-16.
+- **Status (berichtigt 2026-11-30):** TEILWEISE ERLEDIGT. **GitHub-Teil erledigt:** In der Umgebung `produktion` sind die Variablen
+  `DEPLOY_HOST`, `DEPLOY_USER` (angelegt 2026-11-29 gegen 22:45 UTC) und die Secrets `DEPLOY_SSH_KEY`, `DEPLOY_KNOWN_HOSTS` (gegen 22:53 UTC)
+  vorhanden. Beleg: lesende Abfrage als `centric-dev-bot` am 2026-11-30 (Release-Manager-Plan, Abschnitt 1.1;
+  `node werkzeug/branchschutz-pruefen.mjs --soll`, wertet nur Namen aus). Werte stehen bewusst nicht hier. **Server-Teil nicht belegt:**
+  Betriebsdateien, `.env`, `zustand/`, Forced-Command-Zeile und Host-Schlüssel sind aus GitHub nicht prüfbar und bleiben offen (abhängig von H-16).
+  Die frühere Angabe „keine Variablen und Secrets sichtbar“ (Stand 2026-11-29) ist überholt.
 - **Tun:** Betriebsdateien des Listen-Commits auf den Server legen (alte Dateien mit Zeitstempel sichern); `.env` ergänzen; `zustand/` anlegen
   (Besitzer uid 1000, beschreibbar); eigenes Schlüsselpaar nur für Deploy, Forced-Command-Zeile, Host-Schlüssel festhalten; Variablen und Secrets
   nur in der Umgebung `produktion` anlegen.
@@ -768,7 +773,10 @@ in den Nachweisen. Die vorläufigen Einträge in `pruefungen/ci-abdeckung-ausnah
 
 ### H-36 · B · Workflow-Härtung `deploy.yml` (REL-2, Anhang A)
 
-- **Status (Stand 2026-11-29):** TATSÄCHLICH OFFEN. Keine Erledigung belegt.
+- **Status (Stand 2026-11-30):** TATSÄCHLICH OFFEN. Neu: A.1, A.2 (mit Digest-Abgleich gegen die Freigabedatei) und A.4 liegen als
+  Patch, Vollfassung, Testplan und Rückbau unter `docs/acc45/workflow-patches/rel-2/` bereit, mit Strukturtest
+  (`pruefungen/workflow-patch-rel2.test.js`, `npm run pruefung:staging-o2`). Nicht übernommen; Übernahme nur durch Sie (Block 1, Nr. 1.1 im
+  Abschnitt „Release-Ablauf ab R2“).
 - **Tun:** Entscheiden, ob und wann der Vorschlag A.1 bis A.5 (Concurrency, Gate-Job `release-gate`, Smoke von außen, Bau nur aus `main`, keine Zeitpläne) als eigener PR mit
   Sicherheitsreview umgesetzt wird.
 - **Wo:** `.github/workflows/deploy.yml`; Vorschlag in `RELEASE-PROZESS.md` Anhang A.
@@ -968,7 +976,7 @@ Dass die Anmeldemaske „Betreiberkonsole“ keinen Einrichtungsknopf zeigt, ist
 
 ### V-9 · Server vorbereiten, Umgebung `produktion` freigeben (H-12, H-18)
 
-- **Aktion:** Betriebsdateien des Listen-Commits auf den Server (alte mit Zeitstempel sichern), `.env` ergänzen, `zustand/` anlegen; Umgebung `produktion`: Variablen `DEPLOY_HOST`, `DEPLOY_USER`, Secrets `DEPLOY_SSH_KEY`, `DEPLOY_KNOWN_HOSTS`; Prüferfreigabe der Umgebung `produktion` bereithalten.
+- **Aktion:** Betriebsdateien des Listen-Commits auf den Server (alte mit Zeitstempel sichern), `.env` ergänzen, `zustand/` anlegen; Umgebung `produktion`: Variablen `DEPLOY_HOST`, `DEPLOY_USER`, Secrets `DEPLOY_SSH_KEY`, `DEPLOY_KNOWN_HOSTS` (laut lesender Abfrage 2026-11-30 schon angelegt, H-18; nur prüfen, ob sie zum Server passen); Prüferfreigabe der Umgebung `produktion` bereithalten.
 - **Wo:** Server; GitHub, Environment `produktion` (Freigabeschutz belegt, H-12). **Voraussetzung:** V-8. **Erfolg:** Workflow kann sich anmelden; Trockenlauf ohne Fehler.
 - **Schaltet frei:** V-10. **Rückweg:** Dateien zurückkopieren, Secrets löschen, `authorized_keys`-Zeile entfernen.
 
@@ -998,6 +1006,42 @@ Dass die Anmeldemaske „Betreiberkonsole“ keinen Einrichtungsknopf zeigt, ist
 - **Wo:** Betreiberkonsole der App; Umgebung des Prüfrechners. **Wert:** Codes nur dort; die Suite prüft, dass jeder Zugang zu einem Betrieb mit dem Präfix `ZZ-E2E-` gehört, und bricht sonst ab.
 - **Voraussetzung:** V-10 und #663 (s. o.). **Erfolg:** `npm run e2e:echtserver -- --trocken` meldet „Umgebung in Ordnung“. **Schaltet frei:** V-11 (3).
 - **Aufräumen:** Der Löschlauf für abgelaufene Testbetriebe (W-7) erfasst nur selbst angelegte Testbetriebe (`t-`-Raum, Status `test`); den Betreiber-angelegten Testbetrieb `ZZ-E2E-…` löschen Sie nach der Abnahme in der Betreiberkonsole (Mandant öffnen, Knopf „Löschen“, zur Bestätigung den Mandantennamen eingeben; der Datenraum wird mitgelöscht) und widerrufen die Codes. **Rückweg:** Codes widerrufen, Raum löschen.
+
+---
+
+## Release-Ablauf ab R2 (Modell B, Ziel-Zustand, noch nicht wirksam)
+
+Grundsatzentscheidung des Betreibers 2026-11-30: Ab R2 führt Claude als Release Manager (`centric-dev-bot`, Skill
+`.claude/skills/centric-release-manager/SKILL.md`) den Release-Weg über die vorhandenen Werkzeuge aus; Sie geben auf GitHub frei.
+Für `v4-r1` gilt unverändert die Ausführungsreihenfolge oben (Schritte 1 bis 13). Rollen und Wirksamkeitsbedingungen:
+`RELEASE-PROZESS.md` §3 und §7 (Fortschreibung 2026-11-30). Die Einzelfragen der Entscheidungsvorlage (E-1 bis E-10 im
+Release-Manager-Plan) sind hier nicht als entschieden dargestellt; E-8 (G10-Verschärfung) ist ausdrücklich offen.
+
+**Einmalig (Block 1, wirksam ab R2; Vorschläge, nichts davon ist ausgeführt):**
+
+| Nr | Was | Wo | Erfolg | Rückweg |
+|---|---|---|---|---|
+| 1.1 | Workflow-Patch REL-2 übernehmen (H-36) | `docs/acc45/workflow-patches/rel-2/README.md` (Weg A Web-Editor oder Weg B `git apply`), PR gegen `integration/release-v4` | CI grün; im PR nur `.github/workflows/deploy.yml` | Revert-PR |
+| 1.2 | `STAGING_GATE_AKTIV` dauerhaft `true` | Repository-Variablen (Inhaber) | Variable steht auf `true` | Variable löschen |
+| 1.3 | Actions-Einstellungen bestätigen: Workflow-Rechte „Read repository contents“, „Allow GitHub Actions to create and approve pull requests“ aus | Settings → Actions → General (für das Maschinenkonto nicht lesbar) | Angabe an Claude | – |
+| 1.4 | Token des Maschinenkontos ohne `gist` neu ausstellen | Arbeitsrechner, als `centric-dev-bot` | `gh auth status` ohne `gist` | Scope wieder hinzufügen |
+| 1.5 | Gate-Änderung G10 (nur falls E-8 = ja) und diese Doku freigeben | PR-Review | gemergt | Revert |
+| 1.6 | Nach `NACHHOL-GO` von `v4-r1`: Entscheidung E-6 (`update`-Regel auf `main`) umsetzen; Pflicht-Checks als `required_status_checks` im `main`-Ruleset | Ruleset bearbeiten | `node werkzeug/branchschutz-pruefen.mjs --soll` Exit 0 | Ruleset-Änderung zurücknehmen |
+| 1.7 | Wirkungstests T-1 bis T-6 einmal begleiten (T-2/T-3 im `TESTPLAN.md` von REL-2) | – | Protokoll | – |
+
+Voraussetzung aus Block 0 (unabhängig von Modell B, schon H-01): Ruleset für `integration/release-v4` (Löschen, Force-Push,
+Pull-Request mit Code-Owner-Review). Lesend am 2026-11-30: `integration/release-v4` hat keine Regeln, die Soll-Prüfung endet mit Exit 1.
+
+**Je Release ab R2 (verbleibend bei Ihnen, geschätzt, nicht gemessen):**
+
+| Sitzung | Handlung | Dauer |
+|---|---|---|
+| A | rc-PR ansehen (Files changed, Bericht über geänderte CODEOWNERS-Pfade), **Approve** am exakten Kopf | 5 bis 15 min |
+| B | drei Statusdateien hochladen; Annahme-Gründe für offene Sicherheitsbefunde, falls vorhanden; Freigabe-PR **Approve**; Server-Freigabeliste ersetzen; Umgebung `produktion` **Approve** | 10 bis 20 min |
+
+Der Ablauf hält an und meldet sich bei Ihnen bei jedem Anhaltepunkt (Skill Abschnitt 3: fehlgeschlagenes Gate, offene Risikoannahme,
+kritischer Sicherheitsbefund, unerwartete Änderung des Release-Inhalts, irreversible Datenoperation, abweichende Sperren). Die
+Entwicklung auf `integration/release-v4` läuft davon unberührt weiter. Rückkehr zum heutigen Verfahren ist jederzeit möglich.
 
 ---
 

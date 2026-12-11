@@ -1,4 +1,4 @@
-# Release-Prozess (REL-1, Stand 2026-11-29)
+# Release-Prozess (REL-1, Stand 2026-11-30)
 
 Diese Richtlinie legt fest, wie ein Stand von `integration/release-v4` in die Produktion kommt. Sie wiederholt
 vorhandene Dokumente nicht, sie verweist darauf. Lückenanalyse: [RELEASE-LUECKENANALYSE-2026-11-20.md](RELEASE-LUECKENANALYSE-2026-11-20.md).
@@ -16,6 +16,10 @@ Beschreibung. Das Titeldatum ist auf 2026-11-27 aktualisiert (der Struktur-Test 
 
 **Ergänzung 2026-11-29 (Testrelease, nur Text, keine Gate-Regel geändert).** Neuer §11 und eine Zeile der Kadenz-Tabelle in §2 für den
 synthetischen Live-Testbetrieb (Betreiberentscheidung 2026-11-29); Titeldatum 2026-11-29.
+
+**Ergänzung 2026-11-30 (Release Manager, Modell B; nur Text, keine Gate-Regel geändert).** Ziel-Zustand ab R2 in §3 und §7 beschrieben;
+er ist **noch nicht wirksam**, die heute gültigen Regeln in §3 und §7 bleiben unverändert stehen. Anhang A verweist auf den
+vorbereiteten Workflow-Patch [`workflow-patches/rel-2/`](workflow-patches/rel-2/README.md). Titeldatum 2026-11-30.
 
 ## 1. Begriffe
 
@@ -119,6 +123,23 @@ getrennt zu halten:
 Nur der Betreiber löst ein Deployment aus. Claude startet nie einen Deploy-Workflow.
 
 Bildbau und Auslieferung liegen im selben Workflow „Auslieferung“ (`deploy.yml`). Deshalb löst auch den Bildbau nur der Betreiber aus. Claude bereitet vor (Kandidat, Prüfungen, fertige Befehlszeile, Unterlagen) und prüft nach dem Lauf Digest, Commit, Label und Provenienz. Quelle: [BETREIBER-ANLEITUNG-ERSTRELEASE.md](BETREIBER-ANLEITUNG-ERSTRELEASE.md) (Zeilen „Nur Betreiber“ und Schritt 8), [STAGING-PLAN-V4.md](STAGING-PLAN-V4.md) (V-2) und die Betreiberanweisung „Bildbau/Deploy startet nie Claude“. Das gilt **heute**. Der Betreiber hat am 2026-11-24 (P2-47, Antwort B) einen Ziel-Zustand genehmigt, in dem das Maschinenkonto den Bildbau in geschützten Workflows selbst auslöst; er ist **noch nicht wirksam** und gilt erst nach technischer Einrichtung und Prüfung (§7). Produktionsdeployments bleiben unter Betreiberkontrolle. Diese Zeile gleicht nur einen Widerspruch in der Rollentabelle an die strengere, gültige Regel an; sie ändert keine Regel.
+
+**Ziel-Zustand Release Manager (Modell B, Grundsatzentscheidung des Betreibers 2026-11-30; noch nicht wirksam).** Ab R2, nicht für
+`v4-r1`. Bis alle Bedingungen unten belegt sind, gilt die Tabelle oben unverändert. Die Einzelfragen der Entscheidungsvorlage
+(E-1 bis E-10 des Release-Manager-Plans vom 2026-11-30) sind hier nicht als entschieden dargestellt; die Verschärfung von G10 (E-8)
+ist ausdrücklich offen.
+
+| Rolle (Modell B) | Aufgabe |
+|---|---|
+| Release Manager (Claude als `centric-dev-bot`, Skill `.claude/skills/centric-release-manager/SKILL.md`) | Schnitt, Vorprüfung, Bericht; Merge des rc-PR **nach** dem Approve des Betreibers am exakten Kopf (Kopf-Pin); Bildbau aus `main`; Staging-Gate am Digest; ein Freigabe-PR (Liste, Freigabedatei-Entwurf, Nachweis-Platzhalter) und dessen Merge **nach** dem Approve des Betreibers; Auslieferungs**antrag** (`deploy.yml`, erst trocken); Außen-Smoke und Live-QA. Nie: eigene Freigabe, Admin-Override, Änderung an Rulesets, Secrets, Umgebungen, Berechtigungen oder Workflows, Datenoperationen außerhalb von `deploy.sh` |
+| Betreiber | Sitzung A: Approve des rc-PR (Inhalt). Sitzung B: Statusdateien von Server/Sicherung, Annahme-Gründe G8/G9, Approve des Freigabe-PR (Digest, Annahmen, Rückweg), Server-Freigabeliste ersetzen, Freigabe der Umgebung `produktion` (Zeitpunkt). Dazu: Migrationsfreigabe (G5), jede Datenoperation, Rückweg-Entscheidung, Workflow-Patches, Rulesets, Secrets, Kosten |
+
+Wirksam erst, wenn belegt: (a) Workflow-Patch REL-2 auf `main` (Job `bild` nur aus `main`, Job `release-gate` mit Endprüfung im
+Runner und Digest-Abgleich mit der Freigabedatei; [`workflow-patches/rel-2/`](workflow-patches/rel-2/README.md)); (b) Repository-Variable
+`STAGING_GATE_AKTIV` dauerhaft `true`; (c) die Einzelentscheidungen zu Modell B; (d) Wirkungstests T-1 bis T-6 des Plans protokolliert;
+(e) `node werkzeug/branchschutz-pruefen.mjs --soll` mit Exit 0. Der Skill ist **keine Sicherung**: Die Bindung von Freigabe an Kandidat,
+Inhalt und Digest setzen Ruleset, `CODEOWNERS`, Umgebung `produktion`, `release-gate` und Forced Command durch, nicht die
+Agentenanweisungen.
 
 ## 4. Ablauf
 
@@ -308,6 +329,24 @@ vor dem Einsatz von `--ausfuehren` genau eine URL einstellen. (2) `gh` löst das
 vor dem Einsatz prüfen. (3) Der Job `bild` in `deploy.yml` ist technisch nicht auf `main` beschränkt; das gilt nur als organisatorische Regel.
 (4) Der Branch-Schutz für `main` ist eine offene Betreiberhandlung (siehe Tabelle).
 
+**Fortschreibung 2026-11-30 (Modell B, Release-Manager-Plan; nur Übersicht, keine Freigabe).** Lesend abgefragt am 2026-11-30 als
+`centric-dev-bot` (`node werkzeug/branchschutz-pruefen.mjs --soll`, nur Namen, keine Werte): `main` hat ein Ruleset mit Löschsperre,
+Force-Push-Sperre und Pull-Request-Pflicht (1 Freigabe, Code-Owner-Review, Freigabe am letzten Push, veraltete Freigaben verfallen),
+**ohne** Pflicht-Checks und **ohne** Regel `update`; `integration/release-v4` hat **keine** Regeln; die Umgebung `produktion` hat einen
+Pflicht-Prüfer, Admin-Bypass aus, Deployment nur von `main`, Variablen `DEPLOY_HOST`/`DEPLOY_USER` und Secrets
+`DEPLOY_SSH_KEY`/`DEPLOY_KNOWN_HOSTS` sind angelegt. Damit sind die Tabellenzeilen „Umgebung `produktion`, Secrets, Schlüssel“ auf
+GitHub-Seite erledigt; der Server-Teil ist davon nicht belegt. Die Zeilen „Branch-Schutz“ und Betreiberhinweis (4) bleiben offen
+(`integration/release-v4`; `CODEOWNERS` noch nicht auf `main`). Ziel-Zustand je Freigabe ab R2 unter Modell B (noch nicht wirksam, §3):
+
+| Freigabe | Modell B ab R2 (Ziel) | Durchgesetzt von |
+|---|---|---|
+| Merge Kandidat nach `main` | Betreiber: Approve am exakten Kopf; Release Manager merged mit Kopf-Pin | `main`-Ruleset (Freigabe am letzten Push, veraltete Freigaben verfallen) |
+| G4 Bildbau | Release Manager startet; wirkt nur aus `main` | REL-2 A.4 (`if: github.ref == 'refs/heads/main'`) |
+| Staging | Release Manager startet und prüft den Nachweis | `STAGING_GATE_AKTIV` dauerhaft `true` (Betreiberhandlung) |
+| G10 Freigabedatei | Release Manager legt den PR an; Betreiber Approve; Release Manager merged | `CODEOWNERS` + Ruleset; Prüfung des Freigebenden im Werkzeug nur als Gate-Änderung (E-8, offen) |
+| Produktionsdeployment | Release Manager stellt den Antrag; Betreiber gibt die Umgebung frei | Umgebung `produktion`; REL-2 A.2 `release-gate` (Eingabe-Digest = Freigabedatei, Endprüfung im Runner) |
+| G5, G6, G8/G9, Datenoperationen, Rückweg | unverändert Betreiber | Gates fail-closed, Forced Command |
+
 Die Wirksamkeit der technischen Berechtigungsgrenzen wird tatsächlich geprüft, bevor der Inhaber-Token aus der Arbeitsumgebung entfernt wird. Der Inhaber-Token dient nie dazu, die neuen Beschränkungen zu umgehen. Die Umsetzung (Konto, Bau-Workflow, Rulesets) folgt als eigene Pakete; dieser Abschnitt ändert keinen Workflow.
 
 ## 8. Erstwechsel v4-r1: Ausnahme der Widerrufbuch-Probe (GATE-EW1, GATE-EW2)
@@ -446,6 +485,9 @@ zusammen (`docs/acc45/work-packages.json`, Feld und Dokument je Zeile genannt); 
 | WP-14c | Restrisiken: Alteintrag mit leerer Pause zählt still mit 0; gespeicherte negative Pause zählt als Mehrarbeit; eigene Ansichten ohne Kennzeichnung; der Prüffall sperrt weder Abschluss noch Lohnexport (DATEV-CSV ohne Marke); 24-h-Einsatz (F6/H4) offen | Kennzeichnung „zur Prüfung“ an vier Stellen, ungültige Pausen beim Speichern abgewiesen (422 `PAUSE_UNGUELTIG`) (PR #368); Entscheidungen 2026-11-29: F6a keine Sonderfunktion in V4.0, F6b und F2 Option A; Textvorschlag für die Annahme in `ENTSCHEIDUNGSLISTE.md` Abschnitt E (keine Betreiberentscheidung) | Annahme ja/nein, einzeln begründet | `work-packages.json` WP-14c (Notiz); `wp14c-nachweis.md` |
 
 ## Anhang A — Vorschlag Workflow-Härtung (REL-2, nur Text)
+
+**Stand 2026-11-30:** A.1, A.2 (mit Digest-Abgleich gegen die Freigabedatei) und A.4 liegen als Patch und Vollfassung mit
+Strukturtest unter [`workflow-patches/rel-2/`](workflow-patches/rel-2/README.md) bereit; der Betreiber übernimmt sie (A.3 nicht enthalten).
 
 Nicht umgesetzt. Umsetzung nur in einem **eigenen PR** mit Sicherheitsreview, weil `.github/workflows/deploy.yml` den
 Produktionsweg steuert. Zeilenangaben: `deploy.yml` auf `integration/release-v4` @ `014c86ab`.
