@@ -327,6 +327,8 @@ html[data-v4-app] .untertitel{max-width:820px;}
    der Farbe seiner Fläche (Paar nacht/akzent4 wie die Referenz). Inline-Stile des gepinnten Bausteins nur hier überstimmt. */
 :root[data-v4-app] .ds-zwei > .karte > div:first-child{border-bottom-color:transparent !important; padding-bottom:4px !important;}
 :root[data-v4-app] .rechtsinhalt > div{max-width:none !important;}
+/* Zwischenabnahme B-2: lange Wörter in Überschriften („Verarbeitungstätigkeiten“ bei 28 px) sprengten bei 360 px die Seitenbreite; umbrechen statt überlaufen (Reflow 1.4.10). */
+:root[data-v4-app] .rechtsinhalt h2, :root[data-v4-app] .rechtsinhalt h3, :root[data-v4-app] .rechtsinhalt h4{overflow-wrap:break-word; hyphens:auto;}
 :root[data-v4-app] .rechtsinhalt [role="note"]{border:0 !important; border-radius:var(--v4-r-mittel) !important; margin-bottom:22px !important;}
 :root[data-v4-app] .rechtsinhalt h2:first-of-type{font-size:28px !important; letter-spacing:-.02em;}
 :root[data-v4-app] .rechtskarte .symbolfeld{color:var(--v4-nacht);}

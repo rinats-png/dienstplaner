@@ -189,7 +189,7 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
         <Scrollbereich label="Personal, Tabelle mit Zugangsart, Qualifikationen und Konten">
         <table style={{ borderCollapse: "collapse", width: "100%", minWidth: 980 }}>
           <thead><tr>{["Person", m.einheitLabel, "Zugangsart", "Qualifikationen", "Resturlaub", "Stundenkonto", `Nacht ${jahr}`, ""].map((h, i) => (
-            <th key={i} style={{ textAlign: i > 3 ? "right" : "left", padding: "14px 18px", borderBottom: `1px solid ${C.lineSoft}` }}><Lab>{h}</Lab></th>))}</tr></thead>
+            <th key={i} style={{ textAlign: i > 3 ? "right" : "left", padding: "14px 18px", borderBottom: `1px solid ${C.lineSoft}` }}><Lab>{h || <span className="nurLeser">Aktionen</span>}</Lab></th>))}</tr></thead>
           <tbody>{zeilen.map(({ p, url, kto, nacht }) => {
             const e = m.einheiten.find((x) => x.id === einheitAm(p, stichtag(p)));
             const r = rolle(p.rolle);

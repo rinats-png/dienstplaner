@@ -1702,7 +1702,7 @@ async function behandeln(req, context, ctx) {
         if (erstleitungAbgelaufen(eintrag)) {
           await protokoll("anmelden", k, "abgewiesen", "Erstanmeldung: abgelaufen");
           return antwort({ fehler: "Dieser Zugang ist abgelaufen.",
-            text: "Bitte wenden Sie sich an den Betreiber." }, 403);
+            text: "Bitte wende dich an den Betreiber." }, 403);
         }
         const el = erstleitungOffen(eintrag)
           ? await erstleitungEinloesen(store, { schluessel: fund.schluessel })

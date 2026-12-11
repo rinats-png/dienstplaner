@@ -165,7 +165,7 @@ export function markdown(quelle) {
          keine Tabelle mit Kopf, sondern eine Aufstellung. */
       const ohneKopf = kopf.every((k) => !k);
       aus.push(
-        <div key={`t${aus.length}`} style={{ overflowX: "auto", margin: "0 0 20px",
+        <div key={`t${aus.length}`} role="region" aria-label="Tabelle, seitlich blätterbar" tabIndex={0} style={{ overflowX: "auto", margin: "0 0 20px",
           border: `1px solid ${C.lineSoft}`, borderRadius: "var(--v4-r-mittel)" }}>
           <table style={{ borderCollapse: "collapse", width: "100%", fontSize: 13.5 }}>
             {!ohneKopf && (
@@ -211,7 +211,7 @@ export function markdown(quelle) {
         block.push(zeilen[i].replace(/^ {4}/, ""));
         i++;
       }
-      aus.push(<pre key={`pre${aus.length}`} style={{ margin: "0 0 18px", padding: "14px 16px",
+      aus.push(<pre key={`pre${aus.length}`} role="region" aria-label="Textblock, seitlich blätterbar" tabIndex={0} style={{ margin: "0 0 18px", padding: "14px 16px",
         background: C.flaecheStill, borderRadius: "var(--v4-r-mittel)", border: `1px solid ${C.lineSoft}`,
         fontSize: 13.5, lineHeight: 1.6, fontFamily: "inherit", whiteSpace: "pre-wrap",
         overflowX: "auto" }}>{block.join("\n").trimEnd()}</pre>);

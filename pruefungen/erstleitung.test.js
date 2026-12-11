@@ -296,7 +296,7 @@ describe("Teil 1: echter Server", { concurrent: false }, () => {
     const alt = await codeAblegen("erstl-a");
     const a = await anmelden(alt);
     expect(a.status).toBe(403);
-    expect(a.fehler).toBe("Ihr Zugang ist keiner Person zugeordnet.");
+    expect(a.fehler).toBe("Dein Zugang ist keiner Person zugeordnet.");
     expect(a.token).toBeUndefined();
     expect(await personenIn("erstl-a")).toHaveLength(1);
     /* Betrieb mit Personen, aber ohne Leitung; ein Erstanmeldecode, nachdem Personen eingespielt wurden: abgewiesen. */
@@ -436,7 +436,7 @@ describe("Teil 1b: streng ab der Anlage (neue Betriebe), Bestandsbetriebe unver√
     expect(z.zugaenge[0].erstanmeldung).toBeUndefined();
     const a = await anmelden(z.zugaenge[0].code);
     expect(a.status).toBe(403);
-    expect(a.fehler).toBe("Ihr Zugang ist keiner Person zugeordnet.");
+    expect(a.fehler).toBe("Dein Zugang ist keiner Person zugeordnet.");
     expect(a.token).toBeUndefined();
     /* Frischer leerer Betrieb, Leitungscode ohne Vermerk (wie ihn kein Endpunkt mehr ausstellt): ebenso. */
     await betriebAnlegen("erstl-neu3");

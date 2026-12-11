@@ -31,8 +31,8 @@ const SPERRE_HINWEIS = "einsatz-regelsperre";
 
 /* F26 (W171): Betriebsratszugang ohne Personenbindung, dessen Geltungsbereich der Server nicht eindeutig bestimmen konnte
    (server/lib/sicht.mjs brGeltung) — ein Hinweis statt einer leeren Tabelle. Keine Erweiterung auf den ganzen Betrieb. */
-export const GELTUNG_UNKLAR_TEXT = "Für Ihren Zugang ist keine Einheit festgelegt, deshalb zeigt der Personaleinsatz niemanden. "
-  + "Bitten Sie die Verwaltung Ihres Betriebs oder den Betreiber, den Zugangscode einer Person oder einer Einheit zuordnen zu lassen.";
+export const GELTUNG_UNKLAR_TEXT = "Für deinen Zugang ist keine Einheit festgelegt, deshalb zeigt der Personaleinsatz niemanden. "
+  + "Lass die Verwaltung deines Betriebs oder den Betreiber den Zugangscode einer Person oder einer Einheit zuordnen.";
 
 /* ============================== EINSATZPLAN ============================== */
 export function Einsatzplan({ sitz, ym, setYm, akt, oeffnePerson }) {

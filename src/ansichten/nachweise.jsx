@@ -50,7 +50,7 @@ export function Nachweise({ sitz, akt }) {
           <Scrollbereich label="Nachweise, Tabelle mit Person, Nachweis und Stand" style={{ padding: "0 12px 12px" }}>
           <table className="raster raster-stapel" style={{ minWidth: 640 }}>
             <thead><tr>{["Person", "Nachweis", "Stand", ""].map((h, i) => (
-              <th key={i} style={{ background: "transparent", textAlign: i === 3 ? "right" : "left" }}>{h}</th>))}</tr></thead>
+              <th key={i} style={{ background: "transparent", textAlign: i === 3 ? "right" : "left" }}>{h || <span className="nurLeser">Aktionen</span>}</th>))}</tr></thead>
             <tbody>{gezeigt.slice(0, 60).map((x, i) => {
               const tone = x.stand === "abgelaufen" ? "danger" : x.stand === "laeuft_ab" ? "warn"
                 : x.stand === "fehlt" ? "warn" : "ok";

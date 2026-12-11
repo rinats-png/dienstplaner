@@ -52,7 +52,7 @@ export const FRAGEN_GRENZEN = Object.freeze({ frage: FRAGE_MAX, zeilen: 100, per
 export const F6_ROLLEN = Object.freeze(["leitung", "planer", "subplaner", "mitarbeiter"]);
 export const F6_TEXT_NICHT_VERFUEGBAR = "nicht verfügbar";
 export const F6_TEXT_ABGELEHNT = "Diese Frage wird nicht beantwortet.";
-export const F6_TEXT_NICHT_ERLAUBT = "Diese Frage kann für Ihre Rolle nicht beantwortet werden.";
+export const F6_TEXT_NICHT_ERLAUBT = "Diese Frage kann für deine Rolle nicht beantwortet werden.";
 export const F6_TEXT_KEIN_TREFFER = "Diese Frage gehört nicht zu den unterstützten Abfragen.";
 export const F6_HINWEIS_AUSFAELLE = "Kurzfristige Ausfälle sind nicht berücksichtigt; bitte im Plan prüfen.";
 

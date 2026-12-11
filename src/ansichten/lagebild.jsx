@@ -178,7 +178,7 @@ export function Lagebild({ sitz, oeffneTag, akt }) {
             <CardHead>Schichtfolge der kommenden zwei Wochen</CardHead>
             <Scrollbereich label="Schichtfolge der kommenden zwei Wochen" style={{ padding: 22 }}>
               <table style={{ borderCollapse: "collapse" }}>
-                <thead><tr><th />{woche.map((d) => (
+                <thead><tr><th><span className="nurLeser">Einheit</span></th>{woche.map((d) => (
                   <th key={d} style={{ padding: "0 4px 11px", minWidth: 40 }}>
                     <div style={{ fontSize: 10.5, color: feiertag(d, m.bundesland) ? C.danger : C.dim }}>{DOW[dow(d)]}</div>
                     <div style={{ fontSize: 12, color: d === d0 ? C.accent : C.dim, fontWeight: 500, ...NUM }}>{pad(pISO(d).getDate())}</div>

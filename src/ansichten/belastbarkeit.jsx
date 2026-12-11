@@ -110,10 +110,10 @@ export function Belastbarkeit({ sitz, akt, oeffneTag }) {
             </div>)}
           {bl.map((w) => w.zeilen.length === 0 ? null : (
             <div key={w.kw} aria-expanded={gewaehlt === w.kw}
-              {...klickbar(() => setGewaehlt(gewaehlt === w.kw ? null : w.kw), `Kalenderwoche ${w.kw}`)}
+              {...klickbar(() => setGewaehlt(gewaehlt === w.kw ? null : w.kw))}
               style={{ marginBottom: 6, borderRadius: "var(--v4-r-mittel)", cursor: "pointer",
                 background: gewaehlt === w.kw ? flaeche(w.stufe) : "transparent",
-                outline: gewaehlt === w.kw ? `1.5px solid ${farbe(w.stufe)}` : "none" }}>
+                outline: gewaehlt === w.kw ? `1.5px solid ${farbe(w.stufe)}` : undefined }}>
               <div style={{ display: "flex", alignItems: "center", gap: 14, padding: "10px 12px" }}>
                 <span style={{ fontSize: 12.5, color: C.dim, minWidth: 76, ...NUM }}>
                   ab {fKurz(w.von)}</span>

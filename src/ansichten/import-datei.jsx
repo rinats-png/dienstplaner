@@ -34,7 +34,7 @@ function Wahl({ z, a }) {
       <div style={{ fontSize: 14, color: C.dim, lineHeight: 1.55 }}>
         Excel-Datei (.xlsx, .xls) oder CSV/TSV-Datei auswählen (höchstens 10 MB). Die Datei wird nur zum Lesen an den Server gesendet
         und nicht gespeichert; die Inhalte werden nach der Übernahme, beim Abbrechen oder nach 30 Minuten ohne Aktivität gelöscht.
-        Nichts wird übernommen, bevor Sie die Vorschau ausdrücklich bestätigt haben.
+        Nichts wird übernommen, bevor du die Vorschau ausdrücklich bestätigt hast.
       </div>
       <label style={{ display: "grid", gap: 6 }}>
         <Lab>Datei</Lab>

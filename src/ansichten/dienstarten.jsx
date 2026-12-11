@@ -321,7 +321,7 @@ export function Dienstarten({ sitz, akt }) {
               geänderte widersprüchliche Dienstart nicht an (bestandRufmerkerFehler). */}
           <Field label="Art des Dienstes"
             hint={rufmerkerOhneForm(f)
-              ? `${dienstform(f.form).hinweis} Achtung: Diese Dienstart ist als Rufbereitschaft markiert, hat aber eine andere Art. Der Merker nimmt sie nicht von Ruhezeit und Tageshöchstarbeitszeit aus; wählen Sie „Rufbereitschaft“, wenn das gemeint ist.`
+              ? `${dienstform(f.form).hinweis} Achtung: Diese Dienstart ist als Rufbereitschaft markiert, hat aber eine andere Art. Der Merker nimmt sie nicht von Ruhezeit und Tageshöchstarbeitszeit aus; wähle „Rufbereitschaft“, wenn das gemeint ist.`
               : dienstform(f.form).hinweis}>
             <Sel value={f.form || "regel"} onChange={(e) => setF({ ...f, form: e.target.value,
               /* Die Vorschläge der Form übernehmen, solange nichts Eigenes

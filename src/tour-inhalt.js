@@ -182,7 +182,7 @@ export const TOUR = {
           text: "Beschäftigte bestätigen ihre Zeiten. Abweichungen laufen bei dir auf.",
           pruefen: "Offene Bestätigungen erscheinen als Karte auf der Startseite." },
         { titel: "Lohnausgabe", ziel: "abrechnung",
-          text: "Eine Datei statt sechs Mails: Alle Stunden und Zuschläge je Person und Lohnart als CSV für die Lohnvorbereitung. Die Lohnartennummern stimmen Sie einmal mit der Lohnbuchhaltung ab.",
+          text: "Eine Datei statt sechs Mails: Alle Stunden und Zuschläge je Person und Lohnart als CSV für die Lohnvorbereitung. Die Lohnartennummern stimmst du einmal mit der Lohnbuchhaltung ab.",
           merke: "CENTRIC rechnet Stunden, keine Beträge. Stundensätze gehören in die Lohnabrechnung." },
       ]},
       { name: "Verwaltung", punkte: [

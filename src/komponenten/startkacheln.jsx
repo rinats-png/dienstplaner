@@ -464,7 +464,7 @@ export function IntelligenceKachel({ sitz, d0, oeffneTag, gehZu, einheit = vorsc
             </button>))}
         </div></>)}
       {v && v.personen.length === 0 && <p className="st-leise" style={{ margin: 0 }}>{einheit ? "Niemand aus deiner Einheit verfügbar" : "Niemand verfügbar"}, der Ruhezeit und Einschränkungen einhält.</p>}
-      <p className="st-leise st-unten" style={{ margin: 0, fontSize: 13 }}>Begründung nur aus Ihren Regeln</p>
+      <p className="st-leise st-unten" style={{ margin: 0, fontSize: 13 }}>Begründung nur aus deinen Regeln</p>
     </section>);
 }
 

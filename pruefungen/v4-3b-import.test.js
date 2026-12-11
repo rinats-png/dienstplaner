@@ -100,7 +100,11 @@ const FRIST_W188 = { datei: "src/ansichten/import-datei.jsx", zeilen: [], ersetz
     pruefungen/anw-desktop-befunde.test.js. */
 const VORSCHAU_ANW = { datei: "src/ansichten/import-datei.jsx", zeilen: [
   '            <div style={{ color: C.dim }}>Eintritt: {wert(n.eintrittAnzeige)} · Wochenstunden: {wert(n.wochenstunden).replace(".", ",")}{n.wochenstundenVorgabe ? " (Vorgabe des Betriebs)" : ""} · Funktion: {wert(n.funktion)}{n.funktionVorgabe ? " (Vorgabe)" : ""}</div>'] };
-const ABWEICHUNGEN = [EINHAENGUNG, DATEI_HINWEISE, LANDEPUNKT_W5, FRIST_W188, VORSCHAU_ANW];
+/* Zwischenabnahme 2026-12-11 (B-1, Anrede Du-Form, D-25): ein Satz im Hinweistext; gleiche Zeilenzahl, weder Radius noch Farbe. */
+const ANREDE_1112 = { datei: "src/ansichten/import-datei.jsx", zeilen: [], ersetzt: [[
+  "Nichts wird übernommen, bevor du die Vorschau ausdrücklich bestätigt hast.",
+  "Nichts wird übernommen, bevor Sie die Vorschau ausdrücklich bestätigt haben."]] };
+const ABWEICHUNGEN = [EINHAENGUNG, DATEI_HINWEISE, LANDEPUNKT_W5, FRIST_W188, VORSCHAU_ANW, ANREDE_1112];
 
 /** Begründete Ausnahmen (V4-3d): rote Tönungen ohne Token, das Kontrast UND Fehlertönung hält. */
 const AUSNAHMEN = [
