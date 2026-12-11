@@ -55,7 +55,7 @@ export function Preisgestaltung({ m, p, akt }) {
               <span style={{ fontSize: 14, fontWeight: 550 }}>Fester Monatspreis statt Tarifrechnung</span>
             </label>
             <div style={{ fontSize: 12.5, color: C.dimmer, marginTop: 6, marginLeft: 26 }}>
-              Ersetzt Standortpreise, Mengenstaffel und Pakete. Der Tarifwert
+              Ersetzt Grundgebühr, Zusatzplaner, Zusatzstandorte und Pakete. Der Tarifwert
               bleibt zum Vergleich sichtbar.
             </div>
             {sonder && (
