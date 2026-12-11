@@ -67,7 +67,7 @@ const antwort = (d, status = 200) => new Response(JSON.stringify(d), {
 export const selbststartAn = () => process.env.CENTRIC_SELBSTSTART === "true";
 
 /* SELBSTSTART-1 (Option B): Offen ist der Selbststart nur, wenn der Schalter an ist UND ein Rechtstextstand
-   freigegeben ist (CENTRIC_RECHTSTEXT_STAND, lib/einwilligung.mjs). Ohne Stand antwortet jeder Weg wie bei „aus“ —
+   freigegeben ist (FREIGEGEBENER_STAND in lib/einwilligung.mjs). Ohne Stand antwortet jeder Weg wie bei „aus“ —
    dieselbe Absage, keine Auskunft über den Grund. Gelesen wird bei jeder Anfrage. */
 export const selbststartOffen = () => selbststartAn() && rechtstextStand() !== null;
 

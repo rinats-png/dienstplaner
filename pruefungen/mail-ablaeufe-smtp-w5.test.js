@@ -235,7 +235,10 @@ async function starten(daten, zustand, smtpPort) {
   let log = "";
   const p = spawn(process.execPath, ["server.mjs"], { cwd: WURZEL, stdio: ["ignore", "pipe", "pipe"],
     env: { ...process.env, CENTRIC_LAUSCHADRESSE: "127.0.0.1", PORT: String(port), CENTRIC_DATEN: daten, CENTRIC_ZUSTAND: zustand, CENTRIC_ABLAGE: "dateien",
-      CENTRIC_PFEFFER: PFEFFER, CENTRIC_ADMIN: "w5-verwalter-geheim-0815", NODE_ENV: "production", NODE_OPTIONS: "",
+      CENTRIC_PFEFFER: PFEFFER, CENTRIC_ADMIN: "w5-verwalter-geheim-0815", NODE_ENV: "production",
+      /* SELBSTSTART-1: Im Code ist die öffentliche Anlage zu (FREIGEGEBENER_STAND = null). Der Kindprozess öffnet sie nur über den
+         Vorlauf der Prüfungen (läuft nur mit VITEST); ohne Vorlauf wäre die Registrierung hier mit Recht 404. */
+      VITEST: "true", NODE_OPTIONS: `--import ${path.join(WURZEL, "pruefungen/hilfen/anlage-offen.mjs")}`,
       CENTRIC_BASIS: APP, CENTRIC_AUFRAEUMEN: "aus", CENTRIC_UEBERWACHUNG: "aus", CENTRIC_ZUSTELL_TAKT: "aus",
       CENTRIC_VERTRAUTE_PROXYS: "127.0.0.1",
       CENTRIC_MAIL_WEG: "smtp", CENTRIC_SMTP_HOST: "localhost", CENTRIC_SMTP_PORT: String(smtpPort), CENTRIC_SMTP_SICHER: "tls",

@@ -433,7 +433,7 @@ export default async (req) => {
       warnungen.push("Die öffentliche Registrierung ist eingeschaltet, aber der Mailweg funktioniert nicht (SMTP oder RESEND_API_KEY mit eigener Absenderadresse fehlt): nicht betriebsbereit.");
     /* SELBSTSTART-1: Ohne freigegebenen Rechtstextstand bleibt die öffentliche Anlage geschlossen (lib/einwilligung.mjs). */
     if ((schalterAn.registrierung || process.env.CENTRIC_SELBSTSTART === "true") && rechtstextStand() === null)
-      warnungen.push("Selbststart oder Registrierung ist eingeschaltet, aber CENTRIC_RECHTSTEXT_STAND fehlt oder ist ungültig: die öffentliche Anlage bleibt geschlossen.");
+      warnungen.push("Selbststart oder Registrierung ist eingeschaltet, aber kein Rechtstextstand ist freigegeben (FREIGEGEBENER_STAND, server/lib/einwilligung.mjs): die öffentliche Anlage bleibt geschlossen.");
     if (schalterAn.kontowiederherstellung && !mailweg)
       warnungen.push("Die Kontowiederherstellung ist eingeschaltet, aber der Mailweg funktioniert nicht: nicht betriebsbereit.");
     if (schalterAn.kontowiederherstellung && !abloesebuchAn)

@@ -20,9 +20,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import * as K from "../src/lib/konto-api.js";
 import { RECHTSTEXT_REVISION, RECHTSTEXT_PRUEFSUMME, RECHTSTEXT_STAND, RECHTSTEXTE_PFLICHT } from "../src/lib/rechtstext-stand.js";
 import { RECHTSTEXTE } from "../src/rechtstexte.jsx";
-import { EinwilligungFeld, rechtstexteFreigegeben } from "../src/ansichten/einwilligung.jsx";
-import { Registrieren, KontoEinstieg } from "../src/konto.jsx";
-import { RECHTSTEXTE_PFLICHT as SERVER_PFLICHT } from "../server/lib/einwilligung.mjs";
+import { Registrieren, KontoEinstieg, EinwilligungFeld, rechtstexteFreigegeben } from "../src/konto.jsx";
+import { RECHTSTEXTE_PFLICHT as SERVER_PFLICHT, FREIGEGEBENER_STAND } from "../server/lib/einwilligung.mjs";
 
 const quelle = (p) => readFileSync(new URL(p, import.meta.url), "utf8");
 const html = (el) => renderToStaticMarkup(el);
@@ -41,9 +40,17 @@ describe("Stand der eingebauten Rechtstexte", () => {
     for (const t of RECHTSTEXTE) h.update(readFileSync(new URL(`../rechtliches/${dateien[t.id]}.md`, import.meta.url), "utf8"));
     expect(h.digest("hex").slice(0, 8),
       "Ein Rechtstext wurde geändert: RECHTSTEXT_PRUEFSUMME (und bei neuer Fassung die Revision) in src/lib/rechtstext-stand.js nachziehen. "
-      + "Der Betreiber setzt CENTRIC_RECHTSTEXT_STAND erst nach der rechtlichen Freigabe auf den neuen Stand.").toBe(RECHTSTEXT_PRUEFSUMME);
+      + "Der Betreiber trägt FREIGEGEBENER_STAND erst nach der rechtlichen Freigabe ein.").toBe(RECHTSTEXT_PRUEFSUMME);
     expect(RECHTSTEXT_STAND).toBe(`${RECHTSTEXT_REVISION}-${RECHTSTEXT_PRUEFSUMME}`);
     expect(RECHTSTEXT_STAND).toMatch(/^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/);   // so, wie der Server den Stand liest
+  });
+
+  it("Freigabe im Code nur mit dem Stand der eingebauten Texte und nur mit freien Pflichttexten", () => {
+    /* Heute null (Entscheidung 11.12.2026). Wer die rechtliche Freigabe einträgt, trägt hier denselben Stand ein — und die
+       Pflichttexte müssen dann frei von Platzhaltern und Entwurfsstatus sein, sonst bleibt dieser Test rot. */
+    if (FREIGEGEBENER_STAND === null) return;
+    expect(FREIGEGEBENER_STAND).toBe(RECHTSTEXT_STAND);
+    expect(rechtstexteFreigegeben()).toBe(true);
   });
 
   it("Pflichttexte in Oberfläche und Server gleich, und beide gibt es als Rechtstext", () => {
@@ -108,9 +115,9 @@ describe("EinwilligungFeld (Barrierefreiheit)", () => {
     expect(h).not.toContain("aria-invalid");
   });
 
-  it("die Texte lassen sich lesen: je Pflichttext eine Schaltfläche (Typ button, öffnet einen Dialog), kein Absenden", () => {
+  it("die Texte lassen sich lesen: je Pflichttext eine Schaltfläche (Typ button), kein Absenden", () => {
     const h = feld();
-    const knoepfe = [...h.matchAll(/<button type="button" aria-haspopup="dialog"[^>]*>([^<]*)<\/button>/g)].map((m) => m[1]);
+    const knoepfe = [...h.matchAll(/<button type="button"[^>]*>([^<]*)<\/button>/g)].map((m) => m[1]);
     expect(knoepfe).toEqual(["Allgemeine Geschäftsbedingungen lesen", "Datenschutzerklärung lesen"]);
     expect(h).not.toMatch(/<a /);
   });

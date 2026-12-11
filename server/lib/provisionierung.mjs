@@ -68,6 +68,7 @@
    Betrieb beweist nichts und wird hier nie gelesen.
    ========================================================================== */
 
+import { selbststartJeTag } from "./selbststart-grenze.mjs";
 import { randomBytes } from "node:crypto";
 import { neueRaumKennung } from "./raumkennung.mjs";
 import { baueLeerenBetrieb } from "./leerbetrieb.mjs";
@@ -412,36 +413,28 @@ export function kontoTestbetriebeJeTag(env = process.env) {
 
    POST /starten bremst je Herkunft (3 je Stunde) und insgesamt (60 je Stunde). Ein verteilter, langsamer Ansturm
    bliebe darunter und legte über Tage beliebig viele Räume an. Deshalb eine Tagesobergrenze (UTC) insgesamt, wie bei
-   den Konto-Testbetrieben: SELBSTSTART_JE_TAG, änderbar über CENTRIC_SELBSTSTART_JE_TAG (ganze Zahl ≥ 0, 0 = keine
-   Anlage). Der Wert 50 ist ein Platzhalter bis zur Betreiberentscheidung (SELBSTSTART-R3). Fail-closed: Ist der Zähler
+   den Konto-Testbetrieben: SELBSTSTART_JE_TAG. Der Wert 50 ist ein Platzhalter bis zur Betreiberentscheidung
+   (SELBSTSTART-R3); er steht im Code, nicht in der Umgebung (kein neuer Umgebungsname vor der Freigabe, deploy/ bleibt
+   unberührt) und ändert sich mit der Entscheidung per Commit. Fail-closed: Ist der Zähler
    nicht lesbar oder nicht schreibbar, entsteht kein Betrieb. Gezählt wird, bevor angelegt wird; ein später
    scheiternder Versuch gibt den Platz nicht zurück (so kann man die Grenze nicht durch Fehlversuche umgehen).
    -------------------------------------------------------------------------- */
-export const SELBSTSTART_JE_TAG = 50;
-
-/** Die geltende Tagesgrenze des Selbststarts. Nur ganze Zahlen ≥ 0; alles andere gilt als Vorgabe. */
-export function selbststartJeTag(env = process.env) {
-  const roh = env.CENTRIC_SELBSTSTART_JE_TAG;
-  if (roh === undefined || roh === "" || !/^\d+$/.test(String(roh).trim())) return SELBSTSTART_JE_TAG;
-  return Number(String(roh).trim());
-}
-
 /** Schlüssel des Tageszählers des Selbststarts für einen UTC-Tag (JJJJ-MM-TT). */
 export const selbststartTagSchluessel = (tag) => `selbststart-tag:${tag}`;
 
 /**
  * Einen Platz der Tagesgrenze belegen.
  * @param {any} store
- * @param {{jetzt?: () => number, env?: Record<string, string|undefined>}} [o]
+ * @param {{jetzt?: () => number}} [o]
  * @returns {Promise<{ok: true}|{ok: false, grund: "tagesgrenze"|"tagesgrenze-nicht-pruefbar"}>}
  */
-export async function selbststartTagReservieren(store, { jetzt = Date.now, env = process.env } = {}) {
+export async function selbststartTagReservieren(store, { jetzt = Date.now } = {}) {
   return nacheinander("selbststart-tag", async () => {
     const ts = selbststartTagSchluessel(new Date(jetzt()).toISOString().slice(0, 10));
     let z;
     try { z = await store.get(ts, { type: "json" }); } catch { return { ok: false, grund: "tagesgrenze-nicht-pruefbar" }; }
     const n = z && Number.isInteger(z.n) && z.n >= 0 ? z.n : 0;
-    if (n >= selbststartJeTag(env)) return { ok: false, grund: "tagesgrenze" };
+    if (n >= selbststartJeTag()) return { ok: false, grund: "tagesgrenze" };
     try { await store.setJSON(ts, { n: n + 1 }); } catch { return { ok: false, grund: "tagesgrenze-nicht-pruefbar" }; }
     return { ok: true };
   });

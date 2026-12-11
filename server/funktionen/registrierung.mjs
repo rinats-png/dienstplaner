@@ -79,7 +79,7 @@ export const oeffentlicheRegistrierungAn = () =>
   process.env.CENTRIC_PUBLIC_REGISTRATION === "true";
 
 /* SELBSTSTART-1 (Option B): Offen ist die öffentliche Registrierung nur, wenn der Schalter an ist UND ein Rechtstextstand
-   freigegeben ist (CENTRIC_RECHTSTEXT_STAND, lib/einwilligung.mjs). Ohne Stand antworten alle Wege wie bei „aus“ —
+   freigegeben ist (FREIGEGEBENER_STAND in lib/einwilligung.mjs). Ohne Stand antworten alle Wege wie bei „aus“ —
    auch Bestätigen und Passwort setzen: Wer die Texte zurückzieht, schließt die ganze Anlage. Gelesen wird bei jeder Anfrage. */
 export const oeffentlicheRegistrierungOffen = () => oeffentlicheRegistrierungAn() && rechtstextStand() !== null;
 

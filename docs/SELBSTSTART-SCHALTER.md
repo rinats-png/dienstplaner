@@ -47,8 +47,9 @@ curl -s -o /dev/null -w '%{http_code}\n' -X POST https://<host>/starten \
 | Pfad | Schreibwirkung ohne Sitzung | Schalter |
 |---|---|---|
 | `POST /starten`, `/starten/neu` | legt Raum, Betrieb, Zugangscodes, Nachfassliste an | `CENTRIC_SELBSTSTART` (Standard aus) |
-| `GET /starten/modus` | keine; sagt nur, ob nur der Leitungscode entsteht (W74) | `CENTRIC_SELBSTSTART` (aus: 403) |
-| `POST /api/registrierung`, `/verifizieren`, `/passwort` | legt Konto und Token an, löst Mail aus | `CENTRIC_PUBLIC_REGISTRATION` (Standard aus) |
+| `GET /starten/modus` | keine; sagt nur, ob nur der Leitungscode entsteht (W74), und nennt den freigegebenen Rechtstextstand | `CENTRIC_SELBSTSTART` und freigegebener Rechtstextstand (sonst 403) |
+| `POST /api/registrierung`, `/verifizieren`, `/passwort` | legt Konto und Token an, löst Mail aus | `CENTRIC_PUBLIC_REGISTRATION` (Standard aus) und freigegebener Rechtstextstand (sonst 404) |
+| `GET /api/registrierung/angebot` | keine; sagt der Oberfläche, ob die Registrierung angeboten wird, und nennt den Rechtstextstand | wie die Registrierung (aus: 404) |
 | `POST /api/demo`, `GET /api/demos` | öffnet eine 12-Stunden-Sitzung für einen vorhandenen Demozugang (nur Räume `demo-*`, keine Betreiberrolle); legt keinen Raum, kein Konto und keine Mail an | `CENTRIC_DEMO` (Standard aus, `docs/DEMO-SCHALTER.md`) |
 | `POST /api/anmelden`, `/api/account/anmelden` | Sitzung bei gültigem Code bzw. Passwort; Fehlversuche werden gebremst und protokolliert | keiner (Anmeldung) |
 | `POST /einrichten*`, `/api/zugaenge`, `/api/bestand-anlegen`, `/lage` | nur mit Verwaltungsschlüssel bzw. Betreibersitzung | Authentifizierung |
@@ -72,3 +73,61 @@ und Datei; Selbststart aus 403 mit derselben Absage, ohne Auskunft über den zwe
 Servers. Ohne Antwort bleibt die bisherige Auswahl; der Server entscheidet ohnehin. Gestaltet nur mit vorhandenen Mitteln
 (Hinweistext wie die bestehenden Erläuterungen, keine neue Komponente); eine eigene Designreferenz fehlt weiter.
 Prüfung: `pruefungen/w74-selbststart-modus.test.js`. Schalter bleiben aus.
+
+## SELBSTSTART-1 (Option B, 11.12.2026): vollständig gebaut, verschlossen
+
+Betreiberentscheidung: Selbstregistrierung und Selbststart werden fertig entwickelt und getestet, bleiben aber bis zur
+rechtlichen Freigabe **aus**. Kein Schalter und kein Standardwert wurde geändert; ohne `CENTRIC_SELBSTSTART=true` bzw.
+`CENTRIC_PUBLIC_REGISTRATION=true` geschieht nichts.
+
+### Zweiter Verschluss: der freigegebene Rechtstextstand
+
+`FREIGEGEBENER_STAND` in `server/lib/einwilligung.mjs` (Kennung, 1 bis 40 Zeichen aus Buchstaben, Ziffern, `.`, `_`, `-`) ist
+**weder Schalter noch Umgebungsvariable**, sondern die Freigabe der Rechtstexte durch den Betreiber, eingetragen im Quelltext (also
+nur mit einer Auslieferung; kein neuer Umgebungsname, `deploy/` bleibt unberührt). Heute `null`. Ohne gültigen Wert ist die öffentliche Anlage auch bei eingeschaltetem Schalter
+geschlossen: `POST /starten`, `/starten/neu`, `GET /starten/modus` antworten wie bei „aus“ (403, dieselbe Absage),
+`/api/registrierung*` einschließlich Bestätigen, Passwort setzen und `GET /api/registrierung/angebot` sowie
+`POST /api/account/testbetrieb` mit 404 `nicht-verfuegbar`. Wer den Stand zurücknimmt (wieder `null`), schließt die ganze Anlage; schneller geht der Notaus über die Schalter.
+
+Mit Stand verlangen `POST /starten` und `POST /api/registrierung` im Rumpf `einwilligung: { stand, texte }`:
+`stand` muss genau der freigegebene Stand sein (sonst 409, „Rechtstexte aktualisiert, Seite neu laden“), `texte` muss alle
+Pflichttexte nennen (heute `agb` und `datenschutz`, `server/lib/einwilligung.mjs`; sonst 400). Die Prüfung steht nach der
+Prüfung der Angaben und vor Tagesgrenze und Anlage: ohne Zustimmung entsteht nichts, kein Raum, kein Konto, kein Zähler.
+Der Nachweis (Stand, Textkennungen, Zeitpunkt vom Server, kein Personenbezug) steht beim Selbststart am Eintrag der
+Nachfassliste (`selbststarts`), bei der Registrierung am Konto (`einwilligung`; erste Zustimmung bleibt), und die Auskunft
+nach Art. 15 (`kontoFuerAuskunft`) nennt ihn. Der Raum-Löschlauf nimmt den Eintrag der Nachfassliste mit, der Aufräumlauf
+für unbestätigte Registrierungen das Konto samt Nachweis.
+
+Die Oberfläche kennt den Stand ihrer eingebauten Texte (`src/lib/rechtstext-stand.js`: Revision plus Prüfsumme der fünf
+ausgespielten Texte). `pruefungen/selbststart-oberflaeche.test.js` rechnet die Prüfsumme nach: Wer einen Text ändert,
+muss die Datei nachziehen und erzeugt damit einen neuen Stand. Die Konto-Oberfläche (`src/konto.jsx`) bietet die
+Registrierung nur an, wenn `GET /api/registrierung/angebot` sie anbietet, zeigt kein Formular, solange ein Pflichttext
+Platzhalter oder den Entwurfsstatus trägt (`hatPlatzhalter`) oder der Stand des Servers vom eingebauten abweicht, und
+schickt die Zustimmung mit.
+
+### Tagesgrenze
+
+`SELBSTSTART_JE_TAG` in `server/lib/selbststart-grenze.mjs` (50, Platzhalter bis zur Betreiberentscheidung, im Code statt in der
+Umgebung): höchstens so viele öffentliche
+Selbststarts je UTC-Tag insgesamt, darüber 429 `tagesgrenze`; Zähler nicht lesbar: 503 (fail-closed). Zusätzlich zur Bremse
+je Herkunft (3 je Stunde) und insgesamt (60 je Stunde).
+
+### Vor dem Einschalten (Reihenfolge, wenn die Freigabe da ist)
+
+1. Rechtliche Freigabe der Texte; Platzhalter und Entwurfsstatus aus `rechtliches/*.md` entfernt; `RECHTSTEXT_PRUEFSUMME`
+   nachgezogen (der Test sagt es).
+2. Mailweg, Bestätigung per Mail und Betreiberzugänge nach `docs/BETRIEBSHANDBUCH.md` Abschnitt 7
+   (`werkzeug/registrierung-bereit.mjs` prüft jetzt auch den Rechtstextstand und die Tagesgrenze).
+3. `FREIGEGEBENER_STAND` auf den Stand der ausgelieferten Oberfläche setzen (`RECHTSTEXT_STAND` in
+   `src/lib/rechtstext-stand.js`; der Test `selbststart-oberflaeche` bindet beides aneinander), ausliefern, dann erst `CENTRIC_PUBLIC_REGISTRATION=true` und/oder `CENTRIC_SELBSTSTART=true`.
+4. Notaus wie bisher: Schalter entfernen. Zusätzlich schließt `FREIGEGEBENER_STAND = null` (mit Auslieferung) alles.
+
+### Offen: Anbindung in `src/main.jsx` (nicht in diesem Zweig)
+
+Die Selbststart-Maske `SelbstStarten` (src/main.jsx) schickt noch keine Zustimmung. Solange sie nicht angebunden ist,
+scheitert „Selbst starten“ bei offener Anlage am Server (400), und alle Browserläufe, die `CENTRIC_SELBSTSTART=true`
+nutzen, brauchen einen freigegebenen Stand (in Prüfläufen der Vorlauf `pruefungen/hilfen/anlage-offen.mjs`, für Kindprozesse `NODE_OPTIONS=--import …` mit `VITEST=true`) und die Zustimmung in der Maske. Nötig: `EinwilligungFeld` und
+`RechtFenster` einbinden (wie in `Registrieren`, `src/konto.jsx`), `einwilligung: { stand: RECHTSTEXT_STAND, texte:
+[...RECHTSTEXTE_PFLICHT] }` im Rumpf senden, Knopf „Betrieb anlegen“ bis zur Zustimmung gesperrt, bei `rechtstextStand`
+aus `GET /starten/modus` ungleich `RECHTSTEXT_STAND` und bei Entwurfstexten (`rechtstexteFreigegeben()`) die Maske nicht
+anbieten; die Pins in `pruefungen/v4-3b-*.test.js` ziehen nach.

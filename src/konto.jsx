@@ -9,8 +9,7 @@ import { C } from "./farben.js";
 import * as K from "./lib/konto-api.js";
 import { CODEFELD, AUSWEISFELD } from "./lib/eingabefelder.js";
 import { HILFE_MAIL } from "./kontakt.js";
-import { RechtFenster } from "./rechtstexte.jsx";
-import { EinwilligungFeld, rechtstexteFreigegeben } from "./ansichten/einwilligung.jsx";
+import { RechtFenster, RECHTSTEXTE, hatPlatzhalter } from "./rechtstexte.jsx";
 import { RECHTSTEXT_STAND, RECHTSTEXTE_PFLICHT } from "./lib/rechtstext-stand.js";
 
 const feldStil = (F, fehler) => ({ width: "100%", padding: "11px 13px", fontSize: 14.5, borderRadius: "var(--v4-r-mittel)",
@@ -32,6 +31,63 @@ const Fehler = ({ text, F }) => text
   ? <div role="alert" style={{ marginTop: 10, fontSize: 13, color: F.danger, lineHeight: 1.45 }}>{text}</div> : null;
 const Hinweis = ({ children, F }) =>
   <div role="status" style={{ marginTop: 12, fontSize: 13.5, color: F.text, lineHeight: 1.6 }}>{children}</div>;
+
+/* ------------------------- Zustimmung zu den Rechtstexten ------------------------- */
+/* SELBSTSTART-1 (Option B): Wer sich öffentlich anlegt (Konto registrieren, Selbst starten), sieht die Rechtstexte und nimmt
+   sie ausdrücklich an. Hier nur Darstellung und eine reine Prüffunktion; entschieden wird im Server
+   (server/lib/einwilligung.mjs), der die Zustimmung nur für den freigegebenen Stand annimmt.
+   Die Stile stehen als Hilfsfunktionen wie feldStil und knopfStil. */
+const einwFeldStil = () => ({ marginTop: 14 });
+const einwZeileStil = () => ({ display: "flex", alignItems: "flex-start", gap: 10 });
+const einwKaestchenStil = (F) => ({ width: 20, height: 20, marginTop: 1, accentColor: F.accent, cursor: "pointer", flexShrink: 0 });
+const einwBeschriftungStil = (F) => ({ fontSize: 13.5, lineHeight: 1.5, color: F.text, cursor: "pointer" });
+const einwLesenZeileStil = () => ({ display: "flex", gap: 18, flexWrap: "wrap", marginLeft: 30 });
+const einwLesenStil = (F) => ({ border: "none", background: "transparent", color: F.accent, fontFamily: "inherit",
+  fontSize: 13.5, fontWeight: 600, cursor: "pointer", padding: "6px 0", minHeight: 24, textDecoration: "underline" });
+const einwFehlerStil = (F) => ({ marginTop: 6, marginLeft: 30, fontSize: 13, color: F.danger, lineHeight: 1.45 });
+
+const EINW_NAME = { agb: "Allgemeine Geschäftsbedingungen", datenschutz: "Datenschutzerklärung" };
+/* Im Satz „Ich habe die …“ steht der Akkusativ. */
+const EINW_IM_SATZ = { agb: "Allgemeinen Geschäftsbedingungen", datenschutz: "Datenschutzerklärung" };
+
+/**
+ * Sind alle Pflichttexte vorhanden und ohne Platzhalter oder Entwurfsstatus? Solange nicht, bietet die Oberfläche die
+ * Anlage gar nicht erst an (zweite Sicherung neben dem Server).
+ * @param {{id: string, text: string}[]} [texte]
+ * @param {readonly string[]} [pflicht]
+ */
+export function rechtstexteFreigegeben(texte = RECHTSTEXTE, pflicht = RECHTSTEXTE_PFLICHT) {
+  return pflicht.every((id) => {
+    const t = texte.find((x) => x.id === id);
+    return !!t && typeof t.text === "string" && t.text.trim() !== "" && !hatPlatzhalter(t.text);
+  });
+}
+
+/**
+ * Kästchen mit Beschriftung, je Pflichttext eine Schaltfläche zum Lesen, Fehler als Hinweis mit Verknüpfung.
+ * @param {{F?: any, id?: string, angenommen: boolean, onAendern: (b: boolean) => void, fehler?: string|null,
+ *   onLesen: (id: string) => void, pflicht?: readonly string[]}} p
+ */
+export function EinwilligungFeld({ F = C, id = "einwilligung", angenommen, onAendern, fehler = null, onLesen,
+  pflicht = RECHTSTEXTE_PFLICHT }) {
+  return (
+    <div data-einwilligung="" style={einwFeldStil()}>
+      <div style={einwZeileStil()}>
+        <input id={id} type="checkbox" checked={angenommen} onChange={(e) => onAendern(e.target.checked)}
+          aria-required="true" aria-invalid={fehler ? "true" : undefined}
+          aria-describedby={fehler ? `${id}-fehler` : undefined} style={einwKaestchenStil(F)} />
+        <label htmlFor={id} style={einwBeschriftungStil(F)}>
+          Ich habe die {pflicht.map((t) => EINW_IM_SATZ[t] || t).join(" und die ")} gelesen und nehme sie an.
+        </label>
+      </div>
+      <div style={einwLesenZeileStil()}>
+        {pflicht.map((t) => (
+          <button key={t} type="button" onClick={() => onLesen(t)} style={einwLesenStil(F)}>
+            {EINW_NAME[t] || t} lesen</button>))}
+      </div>
+      {fehler && <div id={`${id}-fehler`} role="alert" style={einwFehlerStil(F)}>{fehler}</div>}
+    </div>);
+}
 
 /* ------------------------------ Registrierung ------------------------------ */
 export function Registrieren({ F = C, api = K, onAnmelden, angebot = null, texte }) {

@@ -16,7 +16,6 @@ import { zweifaktorStand } from "./zweifaktor.mjs";
 import { betreiberZweifaktorId, betreiberPflicht } from "./betreiber-zweifaktor.mjs";
 import { kontoTestbetriebeJeTag, KONTO_TESTBETRIEBE_JE_TAG } from "./provisionierung.mjs";
 import { rechtstextStand } from "./einwilligung.mjs";
-import { selbststartJeTag, SELBSTSTART_JE_TAG } from "./provisionierung.mjs";
 import { unbestaetigtLoeschenTage, UNBESTAETIGT_LOESCHEN_TAGE } from "./accounts.mjs";
 
 /** Höchstalter aktiver Verwalterschlüssel und Betreibercodes (Tage seit `angelegt`) — sonst erneuern. */
@@ -61,13 +60,8 @@ export async function registrierungBereit(store, { env = process.env, jetzt = Da
     `Konto-Testbetriebe je Tag wirksam ${g} (höchstens ${KONTO_TESTBETRIEBE_JE_TAG}; CENTRIC_KONTO_TESTBETRIEBE_JE_TAG `
     + `${gesetzt(env, "CENTRIC_KONTO_TESTBETRIEBE_JE_TAG") ? "gesetzt" : "ungesetzt"})`);
   /* SELBSTSTART-1: Ohne freigegebenen Rechtstextstand ist die öffentliche Anlage geschlossen (einwilligung.mjs). */
-  p("rechtstexte", rechtstextStand(env) !== null,
-    `Rechtstextstand freigegeben (CENTRIC_RECHTSTEXT_STAND ${rechtstextStand(env) !== null ? "gesetzt" : "ungesetzt oder ungültig"}; `
-    + "ohne ihn bleibt die öffentliche Anlage geschlossen)");
-  const sj = selbststartJeTag(env);
-  p("grenze-selbststart", sj >= 0 && sj <= SELBSTSTART_JE_TAG,
-    `Selbststarts je Tag wirksam ${sj} (höchstens ${SELBSTSTART_JE_TAG}; CENTRIC_SELBSTSTART_JE_TAG `
-    + `${gesetzt(env, "CENTRIC_SELBSTSTART_JE_TAG") ? "gesetzt" : "ungesetzt"})`);
+  p("rechtstexte", rechtstextStand() !== null,
+    "Rechtstextstand freigegeben (FREIGEGEBENER_STAND in server/lib/einwilligung.mjs; ohne ihn bleibt die öffentliche Anlage geschlossen)");
   const f = unbestaetigtLoeschenTage(env);
   p("frist-unbestaetigt", f >= 1 && f <= UNBESTAETIGT_LOESCHEN_TAGE,
     `Unbestätigte Konten werden nach ${f} Tagen gelöscht (höchstens ${UNBESTAETIGT_LOESCHEN_TAGE}; `

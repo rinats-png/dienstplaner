@@ -279,7 +279,9 @@ describe("V4-3b Einstieg: Messung", () => {
     /* W74 (Z14/B3-3): 290 → 292, zwei Hinweisfelder in SelbstStarten (main.jsx). */
     /* W107: 292 → 349, +57 Inline-Stile aus src/konto.jsx (Datei neu in der Zeile, nicht geändert). */
     expect(e.inlineStil).toBe(349);
-    expect(e.dialog).toBe(5);
+    /* SELBSTSTART-1 (Option B): 5 → 6, das Rechtsfenster zum Lesen der Pflichttexte im Registrierungsformular (src/konto.jsx, <RechtFenster>);
+       sonst unverändert (die Stile der Zustimmung stehen als Hilfsfunktionen, keine neuen Inline-Stile, keine neue Datei). */
+    expect(e.dialog).toBe(6);
     expect(inv.eintraege.filter((x) => hauptansicht(x) === SCHNITT).map((x) => x.datei).sort())
       .toEqual([...HAUPTANSICHT_DATEIEN.Einstieg].sort());
     /* Je Datei: übrig nur die begründeten Ausnahmen. */
