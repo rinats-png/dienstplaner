@@ -3,20 +3,20 @@
   "hinweis": "Einzige maßgebliche Quelle für Pakete, Status, Statusstufen, Aufwand und Abhängigkeiten. Ändern nur hier, danach node werkzeug/acc45-backlog.mjs status-schreiben. Kopfzahlen (anzahl … kritischerPfad) werden erzeugt.",
   "anzahl": 336,
   "statusZaehlung": {
-    "BLOCKED": 118,
-    "READY": 28,
+    "BLOCKED": 117,
+    "READY": 27,
     "IN_PROGRESS": 33,
-    "REVIEW": 18,
-    "INTEGRATED": 131,
+    "REVIEW": 14,
+    "INTEGRATED": 137,
     "DONE": 8
   },
   "jeStrang": {
     "acc45": {
       "pakete": 184,
-      "offen": 86,
+      "offen": 81,
       "restPT": {
-        "min": 106.07499999999999,
-        "max": 195.04999999999995
+        "min": 105.625,
+        "max": 193.95
       }
     },
     "wp19": {
@@ -37,10 +37,10 @@
     },
     "folge": {
       "pakete": 62,
-      "offen": 39,
+      "offen": 38,
       "restPT": {
-        "min": 38,
-        "max": 66.4
+        "min": 37,
+        "max": 64.4
       }
     },
     "extern": {
@@ -53,8 +53,8 @@
     }
   },
   "offenerAufwandPT": {
-    "min": 372.5750000000001,
-    "max": 650.9500000000003
+    "min": 371.12500000000006,
+    "max": 647.8500000000001
   },
   "kritischerPfad": {
     "summe": 54,
@@ -541,7 +541,7 @@
         "implementiert": {"wert":true,"beleg":"3c492f3, 7cee8ea (Einbindung), in integration/release-v4 über Merge 1c1a27e"},
         "lokalGetestet": {"wert":true,"beleg":"Lauf 2026-11-12 auf 6c195b66: selbstauskunft 22/22, selbstauskunft-oberflaeche 6/6, einbindung-korrektur-selbstauskunft 10/10; CI-Schritt pruefung:selbstauskunft-ui"},
         "reviewt": {"wert":true,"beleg":"Opus-Review laut docs/acc45/wp15-nachweis.md (Review-Nachträge) und Merge-Commit 1c1a27e0"},
-        "integriert": {"wert":false,"beleg":"Direkt-Merge 1c1a27e0 (Commit liegt in integration/release-v4), Tests grün, Opus-Review dokumentiert (wp15-nachweis.md); Direkt-Merge anerkannt, keine PR-Nummer; Abnahmekriterien offen (Browser-E2E, F15-2), daher nicht INTEGRATED"},
+        "integriert": {"wert":"teilweise","beleg":"Direkt-Merge 1c1a27e0 (Commit liegt in integration/release-v4), Tests grün, Opus-Review dokumentiert (wp15-nachweis.md); Direkt-Merge anerkannt, keine PR-Nummer; Abnahmekriterien offen (Browser-E2E, F15-2), daher nicht INTEGRATED | Statusnachführung 2026-12-11 (Zweig s2/status-1011; Vorfahr-Prüfung gegen acc45 3605605e, Koordinatorprüfung gezielte Tests grün): Direkt-Merge 1c1a27e0 (Feature 3c492f3a, Einbindung 7cee8eaf) ist Vorfahr von acc45; 'Integration offen' und 'Branch lokal fehlt' sind überholt"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
@@ -555,7 +555,7 @@
       "akzeptanz": "Selbstauskunft wird Antrag; Abweichung markiert; erst nach Freigabe Ist",
       "tests": "Unit, E2E",
       "dateien": "server, src",
-      "notiz": "Abhängigkeit WP-14 integriert; Status von BLOCKED auf READY nachgeführt. Stand 2026-11-09: Code steht im Integrationsbranch, aber per Direkt-Merge ohne PR. Status daher REVIEW statt INTEGRATED, bis ein Merge-PR-Beleg nachgetragen oder der Koordinator entschieden hat. Abgleich 2026-11-12 (6c195b66, docs/acc45/BEREITSCHAFTSANALYSE-2026-11-12.md): Code integriert per Direkt-Merge 1c1a27e0 (feature/wp15-wp32d 3c492f3a), Einbindung 7cee8eaf; PR-Beleg fehlt. Offen: Browser-E2E, Selbstfreigabe Einpersonenbetrieb (F15-2, Betreiber). Abgleich 2026-11-13 (docs/acc45/DIREKTMERGE-ABGLEICH-2026-11-13.md, Betreiberentscheidung 2026-11-13 Punkt 2): Direkt-Merge anerkannt (alle fünf Bedingungen belegt, keine PR-Nummer); Status bleibt REVIEW wegen offener Abnahmekriterien. Entscheidung 2026-11-29: F15-2 Option A (keine allgemeine Selbstfreigabe); gekennzeichnete Stempelkorrekturen werden auf Umgehung der Freigabesicherheit geprüft. Entscheidungen siehe BETREIBERAUFGABEN.md."
+      "notiz": "Abhängigkeit WP-14 integriert; Status von BLOCKED auf READY nachgeführt. Stand 2026-11-09: Code steht im Integrationsbranch, aber per Direkt-Merge ohne PR. Status daher REVIEW statt INTEGRATED, bis ein Merge-PR-Beleg nachgetragen oder der Koordinator entschieden hat. Abgleich 2026-11-12 (6c195b66, docs/acc45/BEREITSCHAFTSANALYSE-2026-11-12.md): Code integriert per Direkt-Merge 1c1a27e0 (feature/wp15-wp32d 3c492f3a), Einbindung 7cee8eaf; PR-Beleg fehlt. Offen: Browser-E2E, Selbstfreigabe Einpersonenbetrieb (F15-2, Betreiber). Abgleich 2026-11-13 (docs/acc45/DIREKTMERGE-ABGLEICH-2026-11-13.md, Betreiberentscheidung 2026-11-13 Punkt 2): Direkt-Merge anerkannt (alle fünf Bedingungen belegt, keine PR-Nummer); Status bleibt REVIEW wegen offener Abnahmekriterien. Entscheidung 2026-11-29: F15-2 Option A (keine allgemeine Selbstfreigabe); gekennzeichnete Stempelkorrekturen werden auf Umgehung der Freigabesicherheit geprüft. Entscheidungen siehe BETREIBERAUFGABEN.md. | Statusbegründung 2026-12-11: Code integriert; Status bleibt REVIEW wegen offener Abnahme: Browser-E2E fehlt (F15-2 entschieden, Option A, 2026-11-29)."
     },
     {
       "id": "WP-16",
@@ -570,7 +570,7 @@
         "implementiert": {"wert":true,"beleg":"acc45/time/wp16-pausen-und-monatsabschluss 6e51aa27 (Nachtrag 4), über PR #85 (58432b75)"},
         "lokalGetestet": {"wert":true,"beleg":"wp16-nachweis.md; Lauf 2026-11-12 auf 6c195b66: monatsabschluss-nachtrag 25/25; CI-Schritt pruefung:zeiterfassung"},
         "reviewt": {"wert":"teilweise","beleg":"Opus-Review „integrierbar mit Auflagen“, Auflagen umgesetzt; Opus-Delta-Review nach Merge mit 14b/27b/23b (Stand 2026-11-18: nicht mehr als laufend belegt)"},
-        "integriert": {"wert":false,"beleg":"PR #85 (58432b75, acc45/time/wp16-integration → integration/centric-complete, 2026-11-04), Vorfahr von integration/release-v4; Status-Hebung = Koordinatorentscheidung (Prüfregel: integriert=true nur mit INTEGRATED)"},
+        "integriert": {"wert":"teilweise","beleg":"PR #85 (58432b75, acc45/time/wp16-integration → integration/centric-complete, 2026-11-04), Vorfahr von integration/release-v4; Status-Hebung = Koordinatorentscheidung (Prüfregel: integriert=true nur mit INTEGRATED) | Statusnachführung 2026-12-11 (Zweig s2/status-1011; Vorfahr-Prüfung gegen acc45 3605605e, Koordinatorprüfung gezielte Tests grün): PR #85 (Merge 58432b75) ist Vorfahr von acc45; 'Integration offen' entfällt"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
@@ -584,7 +584,7 @@
       "akzeptanz": "Pausenerfassung, ArbZG-Mindestpause-Warnung; Abschluss sperrt Ist; Wiederöffnen protokolliert",
       "tests": "Unit, E2E; pruefungen/v40-lohnexport-verfuegbar.test.js",
       "dateien": "server, src",
-      "notiz": "Kopf 1e1aac1. Teilumfang: Pausen, Monatsabschluss, vorläufiger Schutz (Wiederöffnen nach bestätigtem Lohnexport abgelehnt) — nur Zwischenlösung. Abnahmefähig erst mit WP-16c (P0). Folgepaket WP-16b (ältere Spur-Zeilen nennen den Tag). Abgleich 2026-11-12 (6c195b66, docs/acc45/BEREITSCHAFTSANALYSE-2026-11-12.md): Korrektur: WP-16 kam nicht per Direkt-Merge 594f32c, sondern über PR #85 (58432b75); der Nachweis liegt im Integrationsstand. Status bleibt REVIEW bis zur Koordinatorentscheidung (Betreibervorgabe: abnahmefähig erst mit WP-16c, dessen Kern ebenfalls im Code ist). Nachtrag 2026-11-18 (SSOT-Klassifizierung): Die Aussage „Delta-Review läuft“ ist veraltet. Der Status bleibt REVIEW wegen der offenen Entscheidung A-6 (wp16-nachweis.md: Lohnart 1200 Mehrarbeit als Kontostand oder als Delta je Monat, Abstimmung mit dem Lohnbüro) sowie der Betreibervorgabe, dass WP-16 erst mit WP-16c abnahmefähig ist. Entscheidung 2026-11-29: V4.0 ohne Lohnexport und ohne Korrekturrevisionen (Option A, Funktion mit V4.1); A-6 vorläufig Kontostand; keine Einzelannahme. Entscheidungen siehe BETREIBERAUFGABEN.md. V4.0-Schnitt (2026-11-29, #647) AUFGEHOBEN durch die Betreiberanweisung vom 2026-11-29 abends (Vollaktivierung): Lohnexport bestätigen, CSV-Lohndatei und Korrekturrevision nach dem Lohnexport sind aktiv (LOHNEXPORT_AN = true, harte Konstante, G3-Sollwert true; Leitung org.edit; die 409-Sperre bleibt als Notschalter im Server). Zuschlagsbasis (WP16C-Q10) vorläufig gekennzeichnet, Prüfung durch das Lohnbüro extern offen. Status bleibt REVIEW (keine Aufwertung). Nachweis: wp16c-nachweis.md, Abschnitt V4.0-Schnitt (aufgehoben); Prüfung pruefungen/v40-lohnexport-verfuegbar.test.js. Abgleich 2026-12-09 (Stand 19b86fb5): Die Frage A-6 (Lohnart 1200) ist durch die Entscheidung vom 2026-12-03 erledigt (wählbar Kontostand oder Zuwachs; lohnarten.mjs, dunkel hinter CENTRIC_LOHN_MEHRARBEIT_WAHL). Der Code ist integriert und hält die Module WP-19.3/.6/.7 technisch nicht mehr auf. Rest: dokumentiertes Delta-Review und Annahme zusammen mit WP-16c; Status bleibt REVIEW."
+      "notiz": "Kopf 1e1aac1. Teilumfang: Pausen, Monatsabschluss, vorläufiger Schutz (Wiederöffnen nach bestätigtem Lohnexport abgelehnt) — nur Zwischenlösung. Abnahmefähig erst mit WP-16c (P0). Folgepaket WP-16b (ältere Spur-Zeilen nennen den Tag). Abgleich 2026-11-12 (6c195b66, docs/acc45/BEREITSCHAFTSANALYSE-2026-11-12.md): Korrektur: WP-16 kam nicht per Direkt-Merge 594f32c, sondern über PR #85 (58432b75); der Nachweis liegt im Integrationsstand. Status bleibt REVIEW bis zur Koordinatorentscheidung (Betreibervorgabe: abnahmefähig erst mit WP-16c, dessen Kern ebenfalls im Code ist). Nachtrag 2026-11-18 (SSOT-Klassifizierung): Die Aussage „Delta-Review läuft“ ist veraltet. Der Status bleibt REVIEW wegen der offenen Entscheidung A-6 (wp16-nachweis.md: Lohnart 1200 Mehrarbeit als Kontostand oder als Delta je Monat, Abstimmung mit dem Lohnbüro) sowie der Betreibervorgabe, dass WP-16 erst mit WP-16c abnahmefähig ist. Entscheidung 2026-11-29: V4.0 ohne Lohnexport und ohne Korrekturrevisionen (Option A, Funktion mit V4.1); A-6 vorläufig Kontostand; keine Einzelannahme. Entscheidungen siehe BETREIBERAUFGABEN.md. V4.0-Schnitt (2026-11-29, #647) AUFGEHOBEN durch die Betreiberanweisung vom 2026-11-29 abends (Vollaktivierung): Lohnexport bestätigen, CSV-Lohndatei und Korrekturrevision nach dem Lohnexport sind aktiv (LOHNEXPORT_AN = true, harte Konstante, G3-Sollwert true; Leitung org.edit; die 409-Sperre bleibt als Notschalter im Server). Zuschlagsbasis (WP16C-Q10) vorläufig gekennzeichnet, Prüfung durch das Lohnbüro extern offen. Status bleibt REVIEW (keine Aufwertung). Nachweis: wp16c-nachweis.md, Abschnitt V4.0-Schnitt (aufgehoben); Prüfung pruefungen/v40-lohnexport-verfuegbar.test.js. Abgleich 2026-12-09 (Stand 19b86fb5): Die Frage A-6 (Lohnart 1200) ist durch die Entscheidung vom 2026-12-03 erledigt (wählbar Kontostand oder Zuwachs; lohnarten.mjs, dunkel hinter CENTRIC_LOHN_MEHRARBEIT_WAHL). Der Code ist integriert und hält die Module WP-19.3/.6/.7 technisch nicht mehr auf. Rest: dokumentiertes Delta-Review und Annahme zusammen mit WP-16c; Status bleibt REVIEW. | Statusbegründung 2026-12-11: Code integriert; Status bleibt REVIEW, weil WP-16 erst mit WP-16c abnahmefähig ist (offen: E-29, A-6, Messung auf dem VPS); Delta-Review und Annahme gemeinsam mit WP-16c."
     },
     {
       "id": "WP-17",
@@ -710,7 +710,7 @@
         "implementiert": {"wert":true,"beleg":"PR #192 in integration/release-v4"},
         "lokalGetestet": {"wert":true,"beleg":"PR #192 in integration/release-v4"},
         "reviewt": {"wert":true,"beleg":"PR #192 in integration/release-v4"},
-        "integriert": {"wert":false,"beleg":"Teilumfang in PR #183, #192, #211 und #258 integriert (Teil 4: Render-Prüfung an allen acht Viewports); Paket nicht vollständig."},
+        "integriert": {"wert":"teilweise","beleg":"Teilumfang in PR #183, #192, #211 und #258 integriert (Teil 4: Render-Prüfung an allen acht Viewports); Paket nicht vollständig. | Statusnachführung 2026-12-11 (Zweig s2/status-1011, Vorfahr-Prüfung gegen acc45 aad7b042): PR #183 (0828783d), #192 (9b9743e2), #211 (b7271fb3), #213 (08053018), #258 (a5abd89b) in acc45 verifiziert; Querformat, echte Geräte, Bedienabläufe, Kartenansicht offen"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
@@ -1244,7 +1244,7 @@
         "implementiert": {"wert":true,"beleg":"Commits 5d114abd, a7c2948b, ba0d846b; pruefungen/wp40-zugaenglichkeit.test.js"},
         "lokalGetestet": {"wert":true,"beleg":"Lauf 2026-11-12 auf 6c195b66: wp40-zugaenglichkeit 28/28 (Quelltext/Render); Browser-Lauf lokal auf 6203b0a laut V4-STAGING-VORAUSSETZUNGEN.md 3.3"},
         "reviewt": {"wert":true,"beleg":"PR #165 Review-Abschnitt in docs/acc45/wp40-nachweis.md (Quelltext-Prüfung bestanden, 12 AA belegt, 7 offen)"},
-        "integriert": {"wert":false,"beleg":null},
+        "integriert": {"wert":"teilweise","beleg":"Statusnachführung 2026-12-11 (Zweig s2/status-1011, Vorfahr-Prüfung gegen acc45 aad7b042): PR #221 (8bb56e41), #345 (5598c0c8), #389 (ee0631c5, WCAG) in acc45 (Merge-Commits sind Vorfahren); Browser-Abnahme-Rest (1.4.12 Textabstand, Zoom, Screenreader, axe, Safari, echte Geräte) offen, daher nicht INTEGRATED"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
@@ -1468,7 +1468,7 @@
         "implementiert": {"wert":true,"beleg":"9bc6967f…ab4e3ba0 (feature/wp16c-stempelkette), Direkt-Merge 594f32c3; Einbindung 7cee8eaf (korrekturen.jsx MonatsKorrektur, app/aktionen/plan.js monatKorrektur)"},
         "lokalGetestet": {"wert":true,"beleg":"Lauf 2026-11-12 auf 6c195b66: wp16c-korrekturrevision 33/33; CI-Schritt pruefung:wp-nachtraege"},
         "reviewt": {"wert":true,"beleg":"drei Opus-Review-Runden laut docs/acc45/wp16c-nachweis.md (Nachtrag Opus-Review, Re-Review, letzte Runde)"},
-        "integriert": {"wert":false,"beleg":"Direkt-Merge 594f32c3 (Commit liegt in integration/release-v4), wp16c-korrekturrevision 33/33, drei Opus-Review-Runden dokumentiert; Direkt-Merge anerkannt, keine PR-Nummer; Abnahmekriterien offen (E-29, Messung HTTP/Offline/Migration/VPS), daher nicht INTEGRATED; Nachtrag 2026-11-29: technische Kriterien HTTP-Pfad, Offline-Stempel bei offener Revision, Altbestand Schema 1/2 und L6 lokal belegt (docs/acc45/WP-16c-MESSUNG.md), offen bleiben E-29, A-6, Fachfragen und VPS"},
+        "integriert": {"wert":"teilweise","beleg":"Direkt-Merge 594f32c3 (Commit liegt in integration/release-v4), wp16c-korrekturrevision 33/33, drei Opus-Review-Runden dokumentiert; Direkt-Merge anerkannt, keine PR-Nummer; Abnahmekriterien offen (E-29, Messung HTTP/Offline/Migration/VPS), daher nicht INTEGRATED; Nachtrag 2026-11-29: technische Kriterien HTTP-Pfad, Offline-Stempel bei offener Revision, Altbestand Schema 1/2 und L6 lokal belegt (docs/acc45/WP-16c-MESSUNG.md), offen bleiben E-29, A-6, Fachfragen und VPS | Statusnachführung 2026-12-11 (Zweig s2/status-1011; Vorfahr-Prüfung gegen acc45 3605605e, Koordinatorprüfung gezielte Tests grün): Code in acc45 (Direkt-Merge 594f32c3 und PR #223 Merge 6b1ccf5d sind Vorfahren); 'Integration offen' entfällt"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
@@ -1482,7 +1482,7 @@
       "akzeptanz": "Originalabschluss bleibt als Revision 1 historisch; neue Revision mit Zeitpunkt, Berechtigtem, Grund und Differenz; Differenzberechnung; gekennzeichneter Korrekturexport (Lohn/DATEV); Berechtigungen und Auditierung; zweite berechtigte Freigabe für lohnrelevante nachträgliche Korrekturen (möglichst); keine starre Wiederöffnungsfrist (maßgeblich Abrechnungs-/Exportstatus); gesetzlich erforderliche Berichtigungen bleiben möglich",
       "tests": "je Prüfpunkt Test rot → grün: nachträgliche Offline-Stempel (WP-07) für Monate mit Revision, parallele Änderungen, alte Monatsabschlüsse ohne Revisionsschema (Migration), Änderung historischer Vertrags-/Tarifparameter (Freeze), Rechtematrix; Abnahme 2026-11-29: HTTP-Korrekturpfad (pruefungen/wp16c-messung.test.js, 12 × 2, alle Statuscodes), Offline-Stempel bei offener Revision und Altbestand Schema 1/2 (pruefungen/wp16c-korrekturrevision.test.js, 35 Tests); pruefungen/v40-lohnexport-verfuegbar.test.js Erkennungslauf Lohnexport und Kennzeichnung der Zuschlags-CSV: pruefungen/erkennungslauf-lohnexport.test.js (pruefung:erkennung).",
       "dateien": "server/lib/monatsabschluss*.mjs, server/funktionen/daten.mjs, server/lib/istdaten.mjs, Export Lohn/DATEV, src/App.jsx, werkzeug/wp16c-messung.mjs (--http), pruefungen/wp16c-messung.test.js, pruefungen/wp16c-korrekturrevision.test.js, werkzeug/erkennung-lohnexport.mjs, src/app/aktionen/ausgaben.js (ZUSCHLAG_HINWEIS)",
-      "notiz": "P0-Produktionsblocker (Betreiberentscheidung 2026-11-03), Sicherheitsklasse kritisch (Opus). Der Schutz in WP-16 (Wiederöffnen nach bestätigtem Lohnexport abgelehnt, Aktion „Lohnexport bestätigen“) ist nur Zwischenlösung; WP-16 ist erst mit WP-16c abnahmefähig. Rechtliche/buchhalterische Detailanforderungen: E-29. SCHÄTZUNG. Abgleich 2026-11-12 (6c195b66, docs/acc45/BEREITSCHAFTSANALYSE-2026-11-12.md): Kern im Code (Revisionen, Differenz, Korrekturexport, zweite Freigabe, verwerfen, keine Frist), Direkt-Merge 594f32c3, PR-Beleg fehlt. Lücke: Laufzeitmessung des Korrekturpfads 60/150/400 × 12/24/36 fehlt (wp16c-fragen.md L6; werkzeug/wp16-messung.mjs misst nur Abschluss/Freeze). Offen als Betreiberentscheidung/E-29: Fragen 1, 3, 5, 6, 7, R2, R7, L5. Stand nach #223 (Teil, docs/acc45/WP-16c-MESSUNG.md): Messung des Korrekturpfads 60/150/400 Personen, alle 9 Zellen auf Bibliotheksebene ohne Befund. Nicht gemessen: HTTP-Pfad, Offline-Stempel, Migration, VPS. Beobachtung: reine Ist-Zeit-Änderung ohne Planwirkung ergibt leere Differenz, weil Mehrarbeit nur bei positivem Konto entsteht – fachlich bestätigen. Status unverändert REVIEW. Abgleich 2026-11-13 (docs/acc45/DIREKTMERGE-ABGLEICH-2026-11-13.md, Betreiberentscheidung 2026-11-13 Punkt 2): Direkt-Merge anerkannt (alle fünf Bedingungen belegt, keine PR-Nummer); Status bleibt REVIEW wegen offener Abnahmekriterien. Technische Abnahme 2026-11-29 (docs/acc45/WP-16c-MESSUNG.md Nachtrag, Celeron-Laptop, keine VPS-Werte): HTTP-Pfad 60×12, 150×24, 400×12 ohne Befund (400×36 auf dem Laptop nicht ausführbar, Speicher); Voll-PUT über RUMPF_MAX (400×12: 413) ⇒ Änderung nur über WP-48-Teilweg (Schalter aus) oder Einzelwege, bekannter WP-48-Blocker; Offline-Stempel bei offener Revision und Altbestand Schema 1/2 (KORREKTUR_BASIS_FEHLT) als HTTP-Tests; L6: Fingerabdruck ~4 s je Aufruf bei ~12 MB (~8 s zusätzlich je Schreibvorgang während offener Korrektur). Offen: E-29, A-6, Fachfragen, VPS-Messung, Prod-Altbestand (G5). Status unverändert REVIEW. Entscheidungen 2026-11-29 (2a–2j, Frage 10 als neue Lohnbüro-Frage in PR #636): Korrekturen erst V4.1, restriktives Verhalten bleibt, externe Bestätigungen offen. Entscheidungen siehe BETREIBERAUFGABEN.md. V4.0-Schnitt (2026-11-29, #647) AUFGEHOBEN durch die Betreiberanweisung vom 2026-11-29 abends (Vollaktivierung): Lohnexport bestätigen, CSV-Lohndatei und Korrekturrevision nach dem Lohnexport sind aktiv (LOHNEXPORT_AN = true, harte Konstante, G3-Sollwert true; Leitung org.edit; die 409-Sperre bleibt als Notschalter im Server). Zuschlagsbasis (WP16C-Q10) vorläufig gekennzeichnet, Prüfung durch das Lohnbüro extern offen. Status bleibt REVIEW (keine Aufwertung). Nachweis: wp16c-nachweis.md, Abschnitt V4.0-Schnitt (aufgehoben); Prüfung pruefungen/v40-lohnexport-verfuegbar.test.js. Nachtrag 2026-11-29: Erkennungslauf-Werkzeug werkzeug/erkennung-lohnexport.mjs (Schnitt C1, nur Kopien; bleibt als Altbestand-Prüfung) und Kennzeichnung der Zuschlags-CSV (Hinweis in Rückmeldung/Titel, seit 2026-11-29 „Zuschlagsbasis vorläufig“; Untertitel in abrechnungsdaten.jsx gepinnt, unverändert)."
+      "notiz": "P0-Produktionsblocker (Betreiberentscheidung 2026-11-03), Sicherheitsklasse kritisch (Opus). Der Schutz in WP-16 (Wiederöffnen nach bestätigtem Lohnexport abgelehnt, Aktion „Lohnexport bestätigen“) ist nur Zwischenlösung; WP-16 ist erst mit WP-16c abnahmefähig. Rechtliche/buchhalterische Detailanforderungen: E-29. SCHÄTZUNG. Abgleich 2026-11-12 (6c195b66, docs/acc45/BEREITSCHAFTSANALYSE-2026-11-12.md): Kern im Code (Revisionen, Differenz, Korrekturexport, zweite Freigabe, verwerfen, keine Frist), Direkt-Merge 594f32c3, PR-Beleg fehlt. Lücke: Laufzeitmessung des Korrekturpfads 60/150/400 × 12/24/36 fehlt (wp16c-fragen.md L6; werkzeug/wp16-messung.mjs misst nur Abschluss/Freeze). Offen als Betreiberentscheidung/E-29: Fragen 1, 3, 5, 6, 7, R2, R7, L5. Stand nach #223 (Teil, docs/acc45/WP-16c-MESSUNG.md): Messung des Korrekturpfads 60/150/400 Personen, alle 9 Zellen auf Bibliotheksebene ohne Befund. Nicht gemessen: HTTP-Pfad, Offline-Stempel, Migration, VPS. Beobachtung: reine Ist-Zeit-Änderung ohne Planwirkung ergibt leere Differenz, weil Mehrarbeit nur bei positivem Konto entsteht – fachlich bestätigen. Status unverändert REVIEW. Abgleich 2026-11-13 (docs/acc45/DIREKTMERGE-ABGLEICH-2026-11-13.md, Betreiberentscheidung 2026-11-13 Punkt 2): Direkt-Merge anerkannt (alle fünf Bedingungen belegt, keine PR-Nummer); Status bleibt REVIEW wegen offener Abnahmekriterien. Technische Abnahme 2026-11-29 (docs/acc45/WP-16c-MESSUNG.md Nachtrag, Celeron-Laptop, keine VPS-Werte): HTTP-Pfad 60×12, 150×24, 400×12 ohne Befund (400×36 auf dem Laptop nicht ausführbar, Speicher); Voll-PUT über RUMPF_MAX (400×12: 413) ⇒ Änderung nur über WP-48-Teilweg (Schalter aus) oder Einzelwege, bekannter WP-48-Blocker; Offline-Stempel bei offener Revision und Altbestand Schema 1/2 (KORREKTUR_BASIS_FEHLT) als HTTP-Tests; L6: Fingerabdruck ~4 s je Aufruf bei ~12 MB (~8 s zusätzlich je Schreibvorgang während offener Korrektur). Offen: E-29, A-6, Fachfragen, VPS-Messung, Prod-Altbestand (G5). Status unverändert REVIEW. Entscheidungen 2026-11-29 (2a–2j, Frage 10 als neue Lohnbüro-Frage in PR #636): Korrekturen erst V4.1, restriktives Verhalten bleibt, externe Bestätigungen offen. Entscheidungen siehe BETREIBERAUFGABEN.md. V4.0-Schnitt (2026-11-29, #647) AUFGEHOBEN durch die Betreiberanweisung vom 2026-11-29 abends (Vollaktivierung): Lohnexport bestätigen, CSV-Lohndatei und Korrekturrevision nach dem Lohnexport sind aktiv (LOHNEXPORT_AN = true, harte Konstante, G3-Sollwert true; Leitung org.edit; die 409-Sperre bleibt als Notschalter im Server). Zuschlagsbasis (WP16C-Q10) vorläufig gekennzeichnet, Prüfung durch das Lohnbüro extern offen. Status bleibt REVIEW (keine Aufwertung). Nachweis: wp16c-nachweis.md, Abschnitt V4.0-Schnitt (aufgehoben); Prüfung pruefungen/v40-lohnexport-verfuegbar.test.js. Nachtrag 2026-11-29: Erkennungslauf-Werkzeug werkzeug/erkennung-lohnexport.mjs (Schnitt C1, nur Kopien; bleibt als Altbestand-Prüfung) und Kennzeichnung der Zuschlags-CSV (Hinweis in Rückmeldung/Titel, seit 2026-11-29 „Zuschlagsbasis vorläufig“; Untertitel in abrechnungsdaten.jsx gepinnt, unverändert). | Statusbegründung 2026-12-11: Code integriert; Status bleibt REVIEW wegen offener Abnahme: E-29 (externe Prüfung Korrekturrevisionen), A-6, Fachfragen, Messung auf dem VPS."
     },
     {
       "id": "WP-32d",
@@ -1580,7 +1580,7 @@
         "implementiert": {"wert":"teilweise","beleg":"50bbe0b0, Direkt-Merge 594f32c3: F2, F4, F5, F7 umgesetzt, F8 festgenagelt; F6 nicht umgesetzt (Fachfrage F6a/F6b)"},
         "lokalGetestet": {"wert":true,"beleg":"Lauf 2026-11-12 auf 6c195b66: wp14c-folgebefunde 18/18; CI-Schritt pruefung:wp-nachtraege"},
         "reviewt": {"wert":"teilweise","beleg":"Unabhängiges Nachholreview 2026-11-13 auf ca25fea9 (docs/acc45/NACHHOLREVIEW-STEMPELKETTE-2026-11-13.md, Abschnitt 4): F4/F5/F7/F8 bestätigt, F2 Lücke M-14c-1 (Pause = Anwesenheit in Altdaten nicht gekennzeichnet), F6 nicht umgesetzt; wp14c-folgebefunde 18/18. Delta-Review 2026-11-22 M-14c-1 (#268) FREIGABE auf 39e0b436, Beleg docs/acc45/REVIEW-NACHWEIS-2026-11-23.md; Wert bleibt teilweise (Grundcode per Direkt-Merge, F6 offen)"},
-        "integriert": {"wert":"teilweise","beleg":"Code per Direkt-Merge 594f32c3 und Nachbesserung PR #368 (Merge 9fd6045f, 2026-11-19); F6 nicht umgesetzt (Fachfrage F6a/F6b), daher nicht INTEGRATED"},
+        "integriert": {"wert":"teilweise","beleg":"Code per Direkt-Merge 594f32c3 und Nachbesserung PR #368 (Merge 9fd6045f, 2026-11-19); F6 nicht umgesetzt (Fachfrage F6a/F6b), daher nicht INTEGRATED | Statusnachführung 2026-12-11 (Zweig s2/status-1011; Vorfahr-Prüfung gegen acc45 3605605e, Koordinatorprüfung gezielte Tests grün): PR #368 (9fd6045f) und Direkt-Merge 594f32c3 sind Vorfahren von acc45; Integration ist nur teilweise, da F6 (F6a/F6b) offen ist"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
@@ -1594,7 +1594,7 @@
       "akzeptanz": "F2 Prüffall bei zu langer Pause/negativem Ist; F4 ZEITUMSTELLUNG nicht umgehbar; F5 gemessene Dauer im Befund; F6 24-h-Einsatz/verwerfen; F7 Oberfläche „überholt“ korrekt; F8 Selbstauskunft Mitternacht + pauseZuLang(…, datum)",
       "tests": "je Befund Test rot → grün",
       "dateien": "server/lib/istdaten.mjs, server/lib/zeiterfassung.mjs, src/App.jsx",
-      "notiz": "SCHÄTZUNG (nicht gemessen). F8 setzt WP-16 (pauseZuLang) voraus. Abgleich 2026-11-12 (6c195b66, docs/acc45/BEREITSCHAFTSANALYSE-2026-11-12.md): Code integriert per Direkt-Merge 594f32c3, PR-Beleg fehlt. F6 (ungeplanter 24-h-Einsatz, Fehlstempel verwerfen) bleibt Fachentscheidung (wp16c-fragen.md F6a/F6b). Abgleich 2026-11-13 (docs/acc45/DIREKTMERGE-ABGLEICH-2026-11-13.md, Betreiberentscheidung 2026-11-13 Punkt 2): Direkt-Merge nicht anerkannt: Review nur durch Aussage im Merge-Commit belegt, nachzuholen: Review. Nachholreview 2026-11-13 (docs/acc45/NACHHOLREVIEW-STEMPELKETTE-2026-11-13.md, Abschnitt 4): mit Auflage bestanden, reviewt teilweise. M-14c-1 (Pause gleich Anwesenheit in Altdaten nicht als Prüffall gekennzeichnet) ist nach dem Review im Integrationsbranch behoben (Merge #268, Pause gleich Anwesenheit wird Prüffall); ein Delta-Review der Behebung ist nicht dokumentiert, daher bleibt reviewt teilweise. Offen: F6 (Fachfrage F6a/F6b), Restrisiko F4 bei Altstempeln (N-14c-2), N-14c-3, Staging. Fragen an den Betreiber aus #268: (a) Soll es einen ausdrücklich bestätigten Tag mit 0 h Arbeitszeit (Pause gleich Anwesenheit) geben? (b) Sollen Altdaten-Prüffälle den Monatsabschluss blockieren? Direkt-Merge nach dem Review nicht als vollständig anerkannt, Status bleibt REVIEW. Nachtrag 2026-11-19 (SSOT-Nachtrag #368 bis #370): PR #368 gemergt (Merge 9fd6045f): Kennzeichnung 'zur Prüfung' an vier Stellen, istAbweichungen inhaltlich statt JSON.stringify, negative/zu lange/leere Pausen beim allgemeinen Speichern 422 PAUSE_UNGUELTIG, Altbestand unverändert. Offene Betreiberfrage P2-16 (siehe ENTSCHEIDUNGSLISTE.md). Restrisiken: Eigene Ansichten der Mitarbeiter zeigen die Kennzeichnung nicht; Pause einer Dienstart nicht geprüft; N-1: Korrektur auf Alteintrag mit pause '' übernimmt '' weiter.  Nachtrag 2026-11-22 (Delta-Review M-14c-1 / #268, Opus, nicht Autor, auf Integration 39e0b436): FREIGABE (Beleg: REVIEW-NACHWEIS-2026-11-23.md). Restrisiken, keine Blocker: A1 Alteintrag mit Pause leer zählt still mit 0 (istdaten.mjs:255; P2-16, N-1); A2 gespeicherte negative Pause zählt als Mehrarbeit; A3 die eigenen Ansichten (meineschichten.jsx:106, personalakte.jsx:221) zeigen keine Kennzeichnung; A4 der Prüffall sperrt weder Abschluss noch Lohnexport (monatsabschluss.mjs:387), gekennzeichnet nur über Freeze p:1, Abschlusszeile und Export-Rückfrage, die DATEV-CSV trägt keine Marke; F6/H4 (24-h-Einsatz) bleibt offen; N3 die Eingabe „8:00“ ergibt std null ohne Prüffall. Vorlage für den G8-Annahmetext: ENTSCHEIDUNGSLISTE.md, Abschnitt E (Textvorschlag, keine Betreiberentscheidung). Status bleibt REVIEW. Entscheidungen 2026-11-29: F6a keine Sonderfunktion in V4.0, F6b und F2 Option A (Prüffall; tatsächlich geleistete Arbeit nie verkürzen). Entscheidungen siehe BETREIBERAUFGABEN.md."
+      "notiz": "SCHÄTZUNG (nicht gemessen). F8 setzt WP-16 (pauseZuLang) voraus. Abgleich 2026-11-12 (6c195b66, docs/acc45/BEREITSCHAFTSANALYSE-2026-11-12.md): Code integriert per Direkt-Merge 594f32c3, PR-Beleg fehlt. F6 (ungeplanter 24-h-Einsatz, Fehlstempel verwerfen) bleibt Fachentscheidung (wp16c-fragen.md F6a/F6b). Abgleich 2026-11-13 (docs/acc45/DIREKTMERGE-ABGLEICH-2026-11-13.md, Betreiberentscheidung 2026-11-13 Punkt 2): Direkt-Merge nicht anerkannt: Review nur durch Aussage im Merge-Commit belegt, nachzuholen: Review. Nachholreview 2026-11-13 (docs/acc45/NACHHOLREVIEW-STEMPELKETTE-2026-11-13.md, Abschnitt 4): mit Auflage bestanden, reviewt teilweise. M-14c-1 (Pause gleich Anwesenheit in Altdaten nicht als Prüffall gekennzeichnet) ist nach dem Review im Integrationsbranch behoben (Merge #268, Pause gleich Anwesenheit wird Prüffall); ein Delta-Review der Behebung ist nicht dokumentiert, daher bleibt reviewt teilweise. Offen: F6 (Fachfrage F6a/F6b), Restrisiko F4 bei Altstempeln (N-14c-2), N-14c-3, Staging. Fragen an den Betreiber aus #268: (a) Soll es einen ausdrücklich bestätigten Tag mit 0 h Arbeitszeit (Pause gleich Anwesenheit) geben? (b) Sollen Altdaten-Prüffälle den Monatsabschluss blockieren? Direkt-Merge nach dem Review nicht als vollständig anerkannt, Status bleibt REVIEW. Nachtrag 2026-11-19 (SSOT-Nachtrag #368 bis #370): PR #368 gemergt (Merge 9fd6045f): Kennzeichnung 'zur Prüfung' an vier Stellen, istAbweichungen inhaltlich statt JSON.stringify, negative/zu lange/leere Pausen beim allgemeinen Speichern 422 PAUSE_UNGUELTIG, Altbestand unverändert. Offene Betreiberfrage P2-16 (siehe ENTSCHEIDUNGSLISTE.md). Restrisiken: Eigene Ansichten der Mitarbeiter zeigen die Kennzeichnung nicht; Pause einer Dienstart nicht geprüft; N-1: Korrektur auf Alteintrag mit pause '' übernimmt '' weiter.  Nachtrag 2026-11-22 (Delta-Review M-14c-1 / #268, Opus, nicht Autor, auf Integration 39e0b436): FREIGABE (Beleg: REVIEW-NACHWEIS-2026-11-23.md). Restrisiken, keine Blocker: A1 Alteintrag mit Pause leer zählt still mit 0 (istdaten.mjs:255; P2-16, N-1); A2 gespeicherte negative Pause zählt als Mehrarbeit; A3 die eigenen Ansichten (meineschichten.jsx:106, personalakte.jsx:221) zeigen keine Kennzeichnung; A4 der Prüffall sperrt weder Abschluss noch Lohnexport (monatsabschluss.mjs:387), gekennzeichnet nur über Freeze p:1, Abschlusszeile und Export-Rückfrage, die DATEV-CSV trägt keine Marke; F6/H4 (24-h-Einsatz) bleibt offen; N3 die Eingabe „8:00“ ergibt std null ohne Prüffall. Vorlage für den G8-Annahmetext: ENTSCHEIDUNGSLISTE.md, Abschnitt E (Textvorschlag, keine Betreiberentscheidung). Status bleibt REVIEW. Entscheidungen 2026-11-29: F6a keine Sonderfunktion in V4.0, F6b und F2 Option A (Prüffall; tatsächlich geleistete Arbeit nie verkürzen). Entscheidungen siehe BETREIBERAUFGABEN.md. | Statusbegründung 2026-12-11: Nur teilweise umgesetzt (F6 offen: F6a/F6b); Status bleibt REVIEW."
     },
     {
       "id": "WP-27c",
@@ -1721,7 +1721,7 @@
         "implementiert": {"wert":"teilweise","beleg":"Teil 1 e88d1c1/5094749 (ENOENT zwischen readdir/stat/readFile); Teil 2 PR #100 (ENOENT beim Store-Verzeichnis, Nachkopieren, Inode, Ruhezeit --ruhe). Kein Erfolg unter Dauerlast: docs/acc45/wp28b2-nachweis.md §6, §8"},
         "lokalGetestet": {"wert":"teilweise","beleg":"wp28b-sicherung-enoent, wp28b-sicherung-last (15), Testfamilie 389 grün, Wiederherstellungsübung 12/12; Ende-zu-Ende (Docker, restic) und Lasttest S2/S5 nicht gelaufen"},
         "reviewt": {"wert":"teilweise","beleg":"Review Teil 1 (Opus), zwei unabhängige Reviews und eine Gegenprüfung zu PR #100 (docs/acc45/wp28b2-nachweis.md §7, §10)"},
-        "integriert": {"wert":"teilweise","beleg":"Teilfix: Teil 1 in integration/release-v4, Teil 2 mit Merge von PR #100, Prüfungslücke Gegenprobe unter Halt geschlossen mit PR #362 (Merge 8895842c, nur Test und Nachweis, keine Codeänderung). Paket bleibt offen (Nachlauf S2/S5, E-20)"},
+        "integriert": {"wert":"teilweise","beleg":"Teilfix: Teil 1 in integration/release-v4, Teil 2 mit Merge von PR #100, Prüfungslücke Gegenprobe unter Halt geschlossen mit PR #362 (Merge 8895842c, nur Test und Nachweis, keine Codeänderung). Paket bleibt offen (Nachlauf S2/S5, E-20) | Statusnachführung 2026-12-11 (Zweig s2/status-1011, Vorfahr-Prüfung gegen acc45 aad7b042): PR #100, #110 (42e83da1), #362 (8895842c) in acc45 verifiziert; Codeseite laut Worker 2026-12-11 erledigt, offen E-20 Nachlauf (Staging/VPS, Betreiber); wegen Befund 'kein Erfolg unter Dauerlast' (wp28b2-nachweis §6/§8) kein INTEGRATED"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
@@ -1777,7 +1777,7 @@
         "implementiert": {"wert":true,"beleg":"kein Codeänderungsbedarf; Prüfung pruefungen/wp07b-stempel-500.test.js (50bbe0b0), Direkt-Merge 594f32c3"},
         "lokalGetestet": {"wert":true,"beleg":"Lauf 2026-11-12 auf 6c195b66: wp07b-stempel-500 9/9 (sechs Szenarien); CI-Schritt pruefung:wp-nachtraege"},
         "reviewt": {"wert":true,"beleg":"Unabhängiges Nachholreview 2026-11-13 auf ca25fea9 (docs/acc45/NACHHOLREVIEW-STEMPELKETTE-2026-11-13.md, Abschnitt 3): Prüfung aus 50bbe0b0, wp07b-stempel-500 9/9, offline-stempeln 38/38, stempelpuffer 22/22, Sonden S1–S6 grün; keine blockierenden Befunde"},
-        "integriert": {"wert":false,"beleg":"Code in integration/release-v4 per Direkt-Merge 594f32c3 (2026-11-07, Vorfahr), ohne Merge-PR; als Direkt-Merge (Teilumfang) anerkannt per Nachholreview (docs/acc45/NACHHOLREVIEW-STEMPELKETTE-2026-11-13.md, PR #266) und Betreiberregel 2026-11-13 Punkt 2 (DIREKTMERGE-ABGLEICH-2026-11-13.md, PR #261); Status bleibt laut Nachholreview REVIEW, daher nicht INTEGRATED"},
+        "integriert": {"wert":"teilweise","beleg":"Code in integration/release-v4 per Direkt-Merge 594f32c3 (2026-11-07, Vorfahr), ohne Merge-PR; als Direkt-Merge (Teilumfang) anerkannt per Nachholreview (docs/acc45/NACHHOLREVIEW-STEMPELKETTE-2026-11-13.md, PR #266) und Betreiberregel 2026-11-13 Punkt 2 (DIREKTMERGE-ABGLEICH-2026-11-13.md, PR #261); Status bleibt laut Nachholreview REVIEW, daher nicht INTEGRATED | Statusnachführung 2026-12-11 (Zweig s2/status-1011; Vorfahr-Prüfung gegen acc45 3605605e, Koordinatorprüfung gezielte Tests grün): Direkt-Merge 594f32c3 ist Vorfahr von acc45; Nachholreview PR #266 (Merge 2f55d243), Regel PR #261 (Merge f36fc89a); 'Integration offen' entfällt"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
@@ -1791,7 +1791,7 @@
       "akzeptanz": "genau ein Stempel in allen Szenarien: (1) Speicherung erfolgreich + Antwort fehlgeschlagen, (2) Wiederholung mit gleicher clientEventId, (3) zwei Tabs, (4) Offline-Sync nach Fehler, (5) gleichzeitige Wiederholungen, (6) Serverneustart dazwischen",
       "tests": "je Szenario Test rot → grün (Renntest, Neustart)",
       "dateien": "server/funktionen/daten.mjs, server/lib/stempelintegritaet.mjs, src/stempelvorgang.js, src/stempelpuffer.js",
-      "notiz": "SCHÄTZUNG; Konfliktzone Stempelpfade: nicht gleichzeitig mit WP-14c/WP-19.7/WP-19.6. Abgleich 2026-11-12 (6c195b66, docs/acc45/BEREITSCHAFTSANALYSE-2026-11-12.md): Prüfung integriert per Direkt-Merge 594f32c3, PR-Beleg fehlt. Abgleich 2026-11-13 (docs/acc45/DIREKTMERGE-ABGLEICH-2026-11-13.md, Betreiberentscheidung 2026-11-13 Punkt 2): Direkt-Merge nicht anerkannt: Review nur durch Aussage im Merge-Commit belegt, nachzuholen: Review. Nachholreview 2026-11-13 (docs/acc45/NACHHOLREVIEW-STEMPELKETTE-2026-11-13.md, Abschnitt 3): Direkt-Merge anerkannt, Status bleibt REVIEW; offen: echter 500 nach dem Schreiben unter Last (Staging/VPS). Nachtrag 2026-11-18 (SSOT-Klassifizierung): Status REVIEW (laut Nachholreview: kein Paket wird INTEGRATED; Präzedenz WP-15 und WP-16c bleiben REVIEW). Direkt-Merge 594f32c3 ist anerkannt (Teilumfang, Betreiberregel 2026-11-13 Punkt 2). Restpunkt N-07b-1: echter 500 nach dem Schreiben unter Last (Last-500) auf Staging/VPS; stagingGeprueft, fachlichFreigegeben, produktiv: nein. Nachtrag 2026-11-29 (Paketabschluss, unabhängige Paketprüfung auf f6b12686, Beleg docs/acc45/wp07b-nachweis.md, Abschnitt Paketabschluss 2026-11-29): alle sechs Szenarien der Akzeptanz einzeln belegt (wp07b-stempel-500 9/9, offline-stempeln 38/38, stempelpuffer 22/22), kein Akzeptanzkriterium offen. Status bleibt REVIEW, weil die Statusleiter INTEGRATED nur mit PR-Beleg in der Stufe integriert zulässt (pruefungen/acc45-status.test.js, Ehrlichkeit) und für den Direkt-Merge 594f32c3 kein PR existiert (keine PR-Nummer wird erfunden). Rest: Entscheidung Koordinator/Betreiber, entweder die Wache um eine ausdrücklich geführte Ausnahme für anerkannte Direkt-Merges zu ergänzen und dann INTEGRATED zu setzen, oder das Paket in G9 per akzeptierteBefunde anzunehmen; N-07b-1 (Last-500 auf Staging/VPS) bleibt Stufe stagingGeprueft. Weiche Stelle: WP-07b hat pr [], daher sieht G8 das Paket im Kandidaten nie über einen PR (G9 erfasst es als offenes folge-P1-Paket)."
+      "notiz": "SCHÄTZUNG; Konfliktzone Stempelpfade: nicht gleichzeitig mit WP-14c/WP-19.7/WP-19.6. Abgleich 2026-11-12 (6c195b66, docs/acc45/BEREITSCHAFTSANALYSE-2026-11-12.md): Prüfung integriert per Direkt-Merge 594f32c3, PR-Beleg fehlt. Abgleich 2026-11-13 (docs/acc45/DIREKTMERGE-ABGLEICH-2026-11-13.md, Betreiberentscheidung 2026-11-13 Punkt 2): Direkt-Merge nicht anerkannt: Review nur durch Aussage im Merge-Commit belegt, nachzuholen: Review. Nachholreview 2026-11-13 (docs/acc45/NACHHOLREVIEW-STEMPELKETTE-2026-11-13.md, Abschnitt 3): Direkt-Merge anerkannt, Status bleibt REVIEW; offen: echter 500 nach dem Schreiben unter Last (Staging/VPS). Nachtrag 2026-11-18 (SSOT-Klassifizierung): Status REVIEW (laut Nachholreview: kein Paket wird INTEGRATED; Präzedenz WP-15 und WP-16c bleiben REVIEW). Direkt-Merge 594f32c3 ist anerkannt (Teilumfang, Betreiberregel 2026-11-13 Punkt 2). Restpunkt N-07b-1: echter 500 nach dem Schreiben unter Last (Last-500) auf Staging/VPS; stagingGeprueft, fachlichFreigegeben, produktiv: nein. Nachtrag 2026-11-29 (Paketabschluss, unabhängige Paketprüfung auf f6b12686, Beleg docs/acc45/wp07b-nachweis.md, Abschnitt Paketabschluss 2026-11-29): alle sechs Szenarien der Akzeptanz einzeln belegt (wp07b-stempel-500 9/9, offline-stempeln 38/38, stempelpuffer 22/22), kein Akzeptanzkriterium offen. Status bleibt REVIEW, weil die Statusleiter INTEGRATED nur mit PR-Beleg in der Stufe integriert zulässt (pruefungen/acc45-status.test.js, Ehrlichkeit) und für den Direkt-Merge 594f32c3 kein PR existiert (keine PR-Nummer wird erfunden). Rest: Entscheidung Koordinator/Betreiber, entweder die Wache um eine ausdrücklich geführte Ausnahme für anerkannte Direkt-Merges zu ergänzen und dann INTEGRATED zu setzen, oder das Paket in G9 per akzeptierteBefunde anzunehmen; N-07b-1 (Last-500 auf Staging/VPS) bleibt Stufe stagingGeprueft. Weiche Stelle: WP-07b hat pr [], daher sieht G8 das Paket im Kandidaten nie über einen PR (G9 erfasst es als offenes folge-P1-Paket). | Statusbegründung 2026-12-11: Code integriert und nachgeprüft; Status bleibt REVIEW wegen offener Abnahme: echter 500 nach dem Schreiben unter Last (Staging/VPS, N-07b-1) und Koordinatorentscheidung zum Direkt-Merge ohne PR-Beleg."
     },
     {
       "id": "WP-S1",
@@ -1943,10 +1943,10 @@
       "abhaengigkeiten": ["WP-19.0"],
       "status": "IN_PROGRESS",
       "stufen": {
-        "implementiert": {"wert":"teilweise","beleg":"Server-Teilumfang #49 (ee38af2); Pflege und Zuordnung #575 (d6ac2089); Änderungsprotokoll im SV-Schreibweg #578 (a437107f) + #581; lokal: Archivierung durch die Leitung (E7 b, POST /api/bereichsprotokoll-archivieren, Export mit Prüfsumme, Vermerk, A1–A12 in Abschnitt 17.1; Oberfläche offen, E8–E11 Entscheidung nötig); lokal: E1 entschieden 2026-11-26 – Änderungsprotokoll auch für Leitung/Planung (gleiche Art mit rolle, fail-open, Verdichtung >100, eigenes Kontingent, L1–L10 in Abschnitt 17.1; E1-a bestätigt; nach Review #590: Bytegrenze 512 KiB der gemeinsamen Modulprotokoll-Einträge, dauerhafter Lückenvermerk bei erschöpftem Kontingent (Periode endet nur durch Archivierung, Höchstzahl sichtbar), Worst Case gemessen ≤ 2,60 MiB = 43 % RUMPF_MAX); offen: Profil Rettungsdienst (B3, nach Marktstart)"},
+        "implementiert": {"wert":"teilweise","beleg":"Server-Teilumfang #49 (ee38af2); Pflege und Zuordnung #575 (d6ac2089); Änderungsprotokoll im SV-Schreibweg #578 (a437107f) + #581; lokal: Archivierung durch die Leitung (E7 b, POST /api/bereichsprotokoll-archivieren, Export mit Prüfsumme, Vermerk, A1–A12 in Abschnitt 17.1; Oberfläche offen, E8–E11 Entscheidung nötig); lokal: E1 entschieden 2026-11-26 – Änderungsprotokoll auch für Leitung/Planung (gleiche Art mit rolle, fail-open, Verdichtung >100, eigenes Kontingent, L1–L10 in Abschnitt 17.1; E1-a bestätigt; nach Review #590: Bytegrenze 512 KiB der gemeinsamen Modulprotokoll-Einträge, dauerhafter Lückenvermerk bei erschöpftem Kontingent (Periode endet nur durch Archivierung, Höchstzahl sichtbar), Worst Case gemessen ≤ 2,60 MiB = 43 % RUMPF_MAX); offen: Profil Rettungsdienst (B3, nach Marktstart) | Statusnachführung 2026-12-11 (Zweig s2/status-1011, Vorfahr-Prüfung gegen acc45 aad7b042): PR #592 (e6064845, feat/wp19-4-archiv-oberflaeche) in acc45"},
         "lokalGetestet": {"wert":"teilweise","beleg":"pruefungen/modul-bereichsplan-pflege.test.js, pruefungen/modul-bereichsplan-protokoll.test.js (58 nach E1 und Review #590 B-1/B-2/B-3, Handler PUT und Teilweg, eigene Grenzen nach Review #578, Mutationen je Schutz und Grenze), pruefungen/modul-bereichsplan-archiv.test.js (14, Archivierung E7, Handler, Mutationen je Schutz) und Regression, siehe docs/acc45/WP19-MODULPLAN.md Abschnitt 17/17.1"},
         "reviewt": {"wert":"teilweise","beleg":"Server-Teilumfang #49 (ee38af2)"},
-        "integriert": {"wert":"teilweise","beleg":"Server-Teilumfang #49 (ee38af2)"},
+        "integriert": {"wert":"teilweise","beleg":"Server-Teilumfang #49 (ee38af2) | Statusnachführung 2026-12-11 (Zweig s2/status-1011, Vorfahr-Prüfung gegen acc45 aad7b042): PR #575 (d6ac2089), #578/#581 (a437107f), #592 (e6064845, Archiv-Oberfläche) in acc45; Review, Staging, Abnahme, Betreiberentscheidungen E8-E11 offen"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
@@ -2172,10 +2172,10 @@
       "abhaengigkeiten": ["WP-19.0"],
       "status": "IN_PROGRESS",
       "stufen": {
-        "implementiert": {"wert":"teilweise","beleg":"Server-Teilumfang #44 (d5b27bd)"},
+        "implementiert": {"wert":"teilweise","beleg":"Server-Teilumfang #44 (d5b27bd) | Statusnachführung 2026-12-11 (Zweig s2/status-1011, Vorfahr-Prüfung gegen acc45 aad7b042): Commit 3eb86478 (nicht eingetragene Vorgaben als vorläufig kennzeichnen) in acc45"},
         "lokalGetestet": {"wert":"teilweise","beleg":"Server-Teilumfang #44 (d5b27bd)"},
         "reviewt": {"wert":"teilweise","beleg":"Server-Teilumfang #44 (d5b27bd)"},
-        "integriert": {"wert":"teilweise","beleg":"Server-Teilumfang #44 (d5b27bd)"},
+        "integriert": {"wert":"teilweise","beleg":"Server-Teilumfang #44 (d5b27bd) | Statusnachführung 2026-12-11 (Zweig s2/status-1011, Vorfahr-Prüfung gegen acc45 aad7b042): Commit 3eb86478 ist Vorfahr von acc45; Review/Staging/Abnahme offen"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
@@ -2315,7 +2315,7 @@
         "implementiert": {"wert":false,"beleg":"Teil 3 lokal (Branch intelligence/wp-i4-teil-3, Entscheidungen 2026-11-25 1.1 bis 1.5 außer Plan-Probelauf; Betriebsratssicht hinter Schalter AUS); Teil 2 lokal (Branch intelligence/wp-i4-teil-2): Bezüge zum eigenen Betrieb, Ausnahmezeiträume in der Oberfläche; Betriebsratssicht und Fragen 1,3,4,5 offen (docs/acc45/WP-I4-nachweis.md)"},
         "lokalGetestet": {"wert":false,"beleg":null},
         "reviewt": {"wert":false,"beleg":null},
-        "integriert": {"wert":false,"beleg":"Teilumfang in PR #256 integriert; der PR-Titel nennt nur einen Teil des Pakets. Koordinator prüft, was noch offen ist."},
+        "integriert": {"wert":"teilweise","beleg":"Teilumfang in PR #256 integriert; der PR-Titel nennt nur einen Teil des Pakets. Koordinator prüft, was noch offen ist. | Statusnachführung 2026-12-11 (Zweig s2/status-1011, Vorfahr-Prüfung gegen acc45 aad7b042): Teil 3 PR #561 (a397bb7a) und PR #256 (3eeee94f) in acc45; Stufe 'implementiert' nicht geändert (Rest nicht untersucht)"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
@@ -2396,10 +2396,10 @@
       "abhaengigkeiten": ["WP-I3","WP-I5","WP-I6"],
       "status": "IN_PROGRESS",
       "stufen": {
-        "implementiert": {"wert":false,"beleg":"Teil 1 (PR #572, in integration/release-v4, Merge f39c9788): Zählregeln über 62 Tage mit vorberechneten Aggregaten (Betreiberentscheidung I5-4), Schalter AUS. Teil 2 (PR #574, in integration/release-v4, Merge 046c3884): Aggregate einmal je Lauf, Tagesnachführung statt Neulesen (auch mit Posten). Teil 3 lokal (Branch intelligence/wp-i7-planer-kern-3): eigener Planer erste Scheibe server/lib/engine/planer.mjs (ganzer Monat, feste Punkte, Bestandspersonen bei Posten gegen den Bestand geprüft, Nacht-/Wochenendblöcke vor Einzeltagen, Verbessern mit fester Zugzahl und Startwert, Rangfolge, Nachprüfung, ein Aufwandsbudget; Schalter PLANER_AN AUS, ohne Oberfläche). Teil 4 lokal: lange Musterregeln mit Aggregaten (Branch intelligence/wp-i7-lange-muster). Rest offen (docs/acc45/WP-I7-nachweis.md)"},
-        "lokalGetestet": {"wert":false,"beleg":"Teil 1: pruefungen/intelligence-planer-aggregate.test.js; Teil 2: pruefungen/intelligence-planer-aggregate-lauf.test.js; Teil 3: pruefungen/intelligence-planer-kern.test.js; Mutationen (lokal); Vollregression in CI offen"},
+        "implementiert": {"wert":"teilweise","beleg":"Teil 1 (PR #572, in integration/release-v4, Merge f39c9788): Zählregeln über 62 Tage mit vorberechneten Aggregaten (Betreiberentscheidung I5-4), Schalter AUS. Teil 2 (PR #574, in integration/release-v4, Merge 046c3884): Aggregate einmal je Lauf, Tagesnachführung statt Neulesen (auch mit Posten). Teil 3 lokal (Branch intelligence/wp-i7-planer-kern-3): eigener Planer erste Scheibe server/lib/engine/planer.mjs (ganzer Monat, feste Punkte, Bestandspersonen bei Posten gegen den Bestand geprüft, Nacht-/Wochenendblöcke vor Einzeltagen, Verbessern mit fester Zugzahl und Startwert, Rangfolge, Nachprüfung, ein Aufwandsbudget; Schalter PLANER_AN AUS, ohne Oberfläche). Teil 4 lokal: lange Musterregeln mit Aggregaten (Branch intelligence/wp-i7-lange-muster). Rest offen (docs/acc45/WP-I7-nachweis.md) | Statusnachführung 2026-12-11 (Zweig s2/status-1011, Vorfahr-Prüfung gegen acc45 aad7b042): PR #572 (f39c9788), PR #574 (046c3884), PR #616 (754127f1) und Commits WP-I7 Rest (b2892e13, 9705b593, 70f55bd9, a568e8ae) sind Vorfahren von acc45; server/lib/engine/planer.mjs vorhanden; Schalter PLANER_AN AUS; Rest/Freigaben offen laut WP-I7-nachweis.md"},
+        "lokalGetestet": {"wert":"teilweise","beleg":"Teil 1: pruefungen/intelligence-planer-aggregate.test.js; Teil 2: pruefungen/intelligence-planer-aggregate-lauf.test.js; Teil 3: pruefungen/intelligence-planer-kern.test.js; Mutationen (lokal); Vollregression in CI offen | Statusnachführung 2026-12-11 (Zweig s2/status-1011, Vorfahr-Prüfung gegen acc45 aad7b042): pruefungen/intelligence-planer-kern.test.js, -aggregate*.test.js im Repo; Volllauf in CI nicht von dieser Nachführung geprüft"},
         "reviewt": {"wert":false,"beleg":null},
-        "integriert": {"wert":false,"beleg":null},
+        "integriert": {"wert":"teilweise","beleg":"Statusnachführung 2026-12-11 (Zweig s2/status-1011, Vorfahr-Prüfung gegen acc45 aad7b042): Code (Teile 1 bis 3, Rest mit Review-Auflagen A1-A6) in acc45 integriert; kein INTEGRATED, da Review, Freigabe und Betreiberentscheidungen offen"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
@@ -2456,7 +2456,7 @@
         "implementiert": {"wert":false,"beleg":null},
         "lokalGetestet": {"wert":false,"beleg":null},
         "reviewt": {"wert":false,"beleg":null},
-        "integriert": {"wert":false,"beleg":null},
+        "integriert": {"wert":"teilweise","beleg":"Statusnachführung 2026-12-11 (Zweig s2/status-1011, Vorfahr-Prüfung gegen acc45 aad7b042): PR #621 (06c19a6b, Engine), #623 (1fbd97e5, Übernahme), #683 (a26e626f) und #689 (1fc2626c, Oberfläche einhängen) in acc45 verifiziert; Stufen implementiert/getestet/Review nicht untersucht (Review-Auflagen laut Notiz), Abnahme und Plan-Freigabe offen"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
@@ -2652,7 +2652,7 @@
         "implementiert": {"wert":true,"beleg":"Branch intelligence/wp-i16-pause (PR #563); Teil 2: Branch intelligence/wp-i16-teil-2 (Betreiberentscheidungen 2026-11-26); Teil 3: Branch intelligence/wp-i16-leitung-ja (PR #576; Leitung-„ja“ = Leitung-Pause, Betreiberentscheidung 2026-11-26 spät); Nachtrag Nr. 1: Branch intelligence/wp-i16-sperre-protokoll (Sicherheitssperre: „begonnen“ vorher, Ergebnis „x von n“ danach, nie Erfolg ohne Sperre; Betreiberentscheidung 2026-11-26); docs/acc45/WP-I16-nachweis.md"},
         "lokalGetestet": {"wert":true,"beleg":"pruefungen/intelligence-steuerung*.test.js (Kern, Handler, Oberfläche, Zugänge inkl. Protokoll der Sicherheitssperre) und angrenzende Rechte-Suiten, Mutationen je Schutz; docs/acc45/WP-I16-nachweis.md"},
         "reviewt": {"wert":false,"beleg":null},
-        "integriert": {"wert":false,"beleg":null},
+        "integriert": {"wert":"teilweise","beleg":"Statusnachführung 2026-12-11 (Zweig s2/status-1011, Vorfahr-Prüfung gegen acc45 aad7b042): PR #563 (51a6dfc0), #568 (4f548e66), #576 (44db2595), #580 (08dabbca), #596 (0b42c9bf) in acc45 verifiziert; Schalter AUS; reviewt nicht belegt, Plan-Freigabe E-21i und Betreiberentscheidungen offen"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
@@ -2737,7 +2737,7 @@
         "implementiert": {"wert":false,"beleg":null},
         "lokalGetestet": {"wert":false,"beleg":null},
         "reviewt": {"wert":false,"beleg":null},
-        "integriert": {"wert":false,"beleg":"Teilumfang in PR #236 integriert; der PR-Titel nennt nur einen Teil des Pakets. Koordinator prüft, was noch offen ist."},
+        "integriert": {"wert":"teilweise","beleg":"Teilumfang in PR #236 integriert; der PR-Titel nennt nur einen Teil des Pakets. Koordinator prüft, was noch offen ist. | Statusnachführung 2026-12-11 (Zweig s2/status-1011, Vorfahr-Prüfung gegen acc45 aad7b042): PR #236 (2f89e610) in acc45 verifiziert; Stufen implementiert/getestet/Review nicht untersucht, Rest und Plan-Freigabe E-21i offen"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
@@ -2765,7 +2765,7 @@
         "implementiert": {"wert":false,"beleg":null},
         "lokalGetestet": {"wert":false,"beleg":null},
         "reviewt": {"wert":false,"beleg":null},
-        "integriert": {"wert":false,"beleg":"Teilumfang in PR #222 integriert; der PR-Titel nennt nur einen Teil des Pakets. Koordinator prüft, was noch offen ist."},
+        "integriert": {"wert":"teilweise","beleg":"Teilumfang in PR #222 integriert; der PR-Titel nennt nur einen Teil des Pakets. Koordinator prüft, was noch offen ist. | Statusnachführung 2026-12-11 (Zweig s2/status-1011, Vorfahr-Prüfung gegen acc45 aad7b042): PR #222 (51ed6416) und Merge p6/wp-i20-ausfall (16c2af3f, Bündel 1012f) in acc45 verifiziert; Rest laut Notiz (DST bei Ruhezeit, Gateway-Text, Golden) und Plan-Freigabe E-21i offen, Stufen implementiert/getestet/Review nicht untersucht"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
@@ -2874,10 +2874,10 @@
       "abhaengigkeiten": ["WP-I12","WP-I13","WP-I17"],
       "status": "IN_PROGRESS",
       "stufen": {
-        "implementiert": {"wert":false,"beleg":null},
+        "implementiert": {"wert":"teilweise","beleg":"Statusnachführung 2026-12-11 (Zweig s2/status-1011, Vorfahr-Prüfung gegen acc45 aad7b042): PR #218 (fb2745fb) und i24/aenderungsuebersicht-rest (Merge 067c60d8) in acc45; Auflage Auskunft Art. 15 im Zweig s3/wp-i24-auskunft in Review"},
         "lokalGetestet": {"wert":false,"beleg":null},
         "reviewt": {"wert":false,"beleg":null},
-        "integriert": {"wert":false,"beleg":"Teilumfang in PR #218 integriert; der PR-Titel nennt nur einen Teil des Pakets. Koordinator prüft, was noch offen ist."},
+        "integriert": {"wert":"teilweise","beleg":"Teilumfang in PR #218 integriert; der PR-Titel nennt nur einen Teil des Pakets. Koordinator prüft, was noch offen ist. | Statusnachführung 2026-12-11 (Zweig s2/status-1011, Vorfahr-Prüfung gegen acc45 aad7b042): PR #218 und Merge 067c60d8 in acc45; Auskunft Art. 15 (s3/wp-i24-auskunft) nicht integriert"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
@@ -3073,7 +3073,7 @@
         "implementiert": {"wert":false,"beleg":null},
         "lokalGetestet": {"wert":false,"beleg":null},
         "reviewt": {"wert":false,"beleg":null},
-        "integriert": {"wert":false,"beleg":"Teilumfang in PR #228 integriert; der PR-Titel nennt nur einen Teil des Pakets. Koordinator prüft, was noch offen ist."},
+        "integriert": {"wert":"teilweise","beleg":"Teilumfang in PR #228 integriert; der PR-Titel nennt nur einen Teil des Pakets. Koordinator prüft, was noch offen ist. | Statusnachführung 2026-12-11 (Zweig s2/status-1011, Vorfahr-Prüfung gegen acc45 aad7b042): PR #228 (40a9945e) in acc45 verifiziert; Rest und Plan-Freigabe E-21i offen, Stufen implementiert/getestet/Review nicht untersucht"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
@@ -3674,7 +3674,7 @@
       "abhaengigkeiten": [],
       "status": "READY",
       "stufen": {
-        "implementiert": {"wert":false,"beleg":null},
+        "implementiert": {"wert":false,"beleg":"Statusnachführung 2026-12-11 (Zweig s2/status-1011, Vorfahr-Prüfung gegen acc45 aad7b042): KEIN Statuswechsel (vermutet, nicht belegt): Commit 65da8edc nennt 'E-15 abgeschlossen', gemeint ist laut ENTSCHEIDUNG-BETREIBER-2026-12-03.md ein Code-/Oberflächenschritt 1-5 (Schritte live, Live-Prüfung W1), nicht belegbar die Betreiber-Code-Rotation Z1-Z7 (EXTERNE-ABNAHMEN-UEBERGABE.md: Checkbox offen); Bestätigung durch den Betreiber nötig"},
         "lokalGetestet": {"wert":false,"beleg":null},
         "reviewt": {"wert":false,"beleg":null},
         "integriert": {"wert":false,"beleg":null},
@@ -4902,7 +4902,7 @@
         "implementiert": {"wert":true,"beleg":"PR #185 in integration/release-v4"},
         "lokalGetestet": {"wert":true,"beleg":"PR #185 in integration/release-v4"},
         "reviewt": {"wert":true,"beleg":"PR #185 in integration/release-v4"},
-        "integriert": {"wert":false,"beleg":"Teilumfang in PR #263 integriert; der PR-Titel nennt nur einen Teil des Pakets. Koordinator prüft, was noch offen ist."},
+        "integriert": {"wert":"teilweise","beleg":"Statusnachführung 2026-12-11 (Zweig s2/status-1011, Vorfahr-Prüfung gegen acc45 aad7b042): PR #185 (2dd947c1) und PR #263 (ca25fea9) in acc45; Rest laut Paketprüfung nicht abgegrenzt, Review/Staging/Abnahme offen"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
@@ -4960,7 +4960,7 @@
         "implementiert": {"wert":true,"beleg":"PR #215 in integration/release-v4"},
         "lokalGetestet": {"wert":true,"beleg":"PR #215 in integration/release-v4"},
         "reviewt": {"wert":false,"beleg":null},
-        "integriert": {"wert":false,"beleg":"Fälle aus IMPORT-VERTRAG/IMP-1 rekonstruiert, Anforderungsliste (IMPORT-PLAN.md) fehlt im Repo: Betreiber/Koordinator muss bestätigen, dass die 20 Fälle die Anforderungsliste abdecken"},
+        "integriert": {"wert":"teilweise","beleg":"Statusnachführung 2026-12-11 (Zweig s2/status-1011, Vorfahr-Prüfung gegen acc45 aad7b042): Alle 20 Fälle im Browser belegt: 4562d901, 75834be9, 32c65dc0 und PR #712 (09e9501d) in acc45; offen nur Bestätigung der Fallliste gegen die Anforderungsliste (Betreiber/Koordinator), Review fehlt"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
@@ -5240,7 +5240,7 @@
         "implementiert": {"wert":true,"beleg":"PR #182 in integration/release-v4"},
         "lokalGetestet": {"wert":true,"beleg":"PR #182 in integration/release-v4"},
         "reviewt": {"wert":true,"beleg":"PR #182 in integration/release-v4"},
-        "integriert": {"wert":false,"beleg":"Teilumfang in PR #182 integriert (Faktorpflicht je Konto, Rollenwechsel, privilegierte Sitzungen, Mandantentrennung). Offen: kontrollierte Migration bestehender Leitungskonten (E1, OPT-2/WR-3), Nachtrag faktorPflicht für ältere Codes (E4)."},
+        "integriert": {"wert":"teilweise","beleg":"Teilumfang in PR #182 integriert (Faktorpflicht je Konto, Rollenwechsel, privilegierte Sitzungen, Mandantentrennung). Offen: kontrollierte Migration bestehender Leitungskonten (E1, OPT-2/WR-3), Nachtrag faktorPflicht für ältere Codes (E4). | Statusnachführung 2026-12-11 (Zweig s2/status-1011, Vorfahr-Prüfung gegen acc45 aad7b042): PR #182 (9831f4e2) in acc45 verifiziert; Migration bestehender Leitungskonten (E1-E4, Betreiberentscheidung) offen"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
@@ -5885,7 +5885,7 @@
         "implementiert": {"wert":true,"beleg":"PR #271 (Merge bbd5e6e0) in integration/release-v4: Tour-Selbststart entfernt, Konflikt des Urlaubshinweis-Laufs still aufgelöst, src/app/oeffnen.js"},
         "lokalGetestet": {"wert":true,"beleg":"pruefungen/wp48-gb-oeffnen.test.js (echter Handler, zwei Sitzungen; laut PR rot vorher); Nachtrag pruefungen/wp48-gb-lesen.test.js 8/8 (2026-11-19, rot vorher auf 899ce304; Auflagen Review #365); Browsernachweis e2e/oeffnen-parallel.spec.mjs (2026-11-19, sechs gleichzeitige Browser-Kontexte, 0 Schreibvorgänge, ETag unverändert; Mutant Tour-Selbststart im Einzellauf rot, Reichweite im Suite-Lauf siehe Analyse §8); 2026-11-22: Suite mit zwei Arbeitern und je Arbeiter eigenem Raum, zwei lokale Läufe --project=390x844 grün, rot vorher im gemeinsamen Raum (Analyse §9)"},
         "reviewt": {"wert":false,"beleg":null},
-        "integriert": {"wert":false,"beleg":"PR #271 (bbd5e6e0) und PR #365 (c177116f, Nachtrag Migration beim Laden) und PR #374 (1d8aacce, speicher.js Sendesperre nach 409, Folgepaket) in integration/release-v4 gemergt (Teilumfang), Akzeptanz nicht vollständig: workers: 1 bleibt, Produktfragen offen"},
+        "integriert": {"wert":"teilweise","beleg":"PR #271 (bbd5e6e0) und PR #365 (c177116f, Nachtrag Migration beim Laden) und PR #374 (1d8aacce, speicher.js Sendesperre nach 409, Folgepaket) in integration/release-v4 gemergt (Teilumfang), Akzeptanz nicht vollständig: workers: 1 bleibt, Produktfragen offen | Statusnachführung 2026-12-11 (Zweig s2/status-1011, Vorfahr-Prüfung gegen acc45 aad7b042): PR #271, #365, #374, #476 (4be21fea) in acc45 verifiziert; Code vollständig, Review fehlt, Produktfragen laut Akzeptanz offen, daher kein INTEGRATED"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
@@ -6053,7 +6053,7 @@
         "implementiert": {"wert":true,"beleg":"PR #281 (Merge 7833f46e, 2026-11-14, Vorfahre von integration/release-v4): Erstanmeldung der Leitung serverseitig, atomar; Regime-Marke; Leitungscode ohne Person: Anmeldung 403"},
         "lokalGetestet": {"wert":true,"beleg":"PR #281: CI 23/23 grün; Prüfungen laut ABNAHME-V4-A3-ERSTLEITUNG.md und pruefungen/em6-rollback-codes.test.js (Block „E-M6 × PR #281“)"},
         "reviewt": {"wert":"teilweise","beleg":"Review-Befunde und Delta-Reviews (e8b9b93d, f69fd931) sind in ABNAHME-V4-A3-ERSTLEITUNG.md dokumentiert; kein formales GitHub-Review am PR"},
-        "integriert": {"wert":"teilweise","beleg":"PR #281 gemergt; Schalter laut ABNAHME-V4-A3-ERSTLEITUNG.md Vorgabe aus: nur neue Betriebe streng, Bestandsbetriebe unverändert; Status BLOCKED, daher nicht „true“"},
+        "integriert": {"wert":"teilweise","beleg":"PR #281 gemergt; Schalter laut ABNAHME-V4-A3-ERSTLEITUNG.md Vorgabe aus: nur neue Betriebe streng, Bestandsbetriebe unverändert; Status BLOCKED, daher nicht „true“ | Statusnachführung 2026-12-11 (Zweig s2/status-1011, Vorfahr-Prüfung gegen acc45 aad7b042): WIDERSPRUCH (nur benannt, nicht aufgelöst): PR #281 ist als Merge 7833f46e in acc45, Notiz nennt zugleich 'PR #281 offen, angehalten'; Status unverändert BLOCKED, F-0 offen"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
@@ -6277,7 +6277,7 @@
         "implementiert": {"wert":"teilweise","beleg":"PR #301 (101989f8, T1: betrieblicher Kalendertag, ZEIT-A/C Kern), PR #303 (df534301, ZEIT-E/E6: Zuschläge in Umstellungsnächten, RECHEN_STAND 3), PR #315 (0ec7ac63, P2: Wanduhr-zu-Zeitpunkt zentral); Vertrag PR #296 (36f5c39b). Offen laut Vertrag: ZEIT-B, ZEIT-D, ICS-Zone, Z56, Z57, Auskunftserläuterung, ZEIT-F, ZEIT-G"},
         "lokalGetestet": {"wert":"teilweise","beleg":"pruefungen/betriebstag.test.js (PR #301, #315), pruefung:zeit-e (PR #303); Browserabnahme B8 siehe QS-ZEIT (#305)"},
         "reviewt": {"wert":false,"beleg":null},
-        "integriert": {"wert":"teilweise","beleg":"PR #296, #301, #303, #315, #337 (Merge 7fb14d03: lokale Berlin-Tagesformeln über die zentrale Zeitbasis), #344 (Merge 57d49e3d: P2-12 Schritte 1+2, unechte Kalendertage abweisen), #354 (Merge 02a3869a: Client meldet 422 UNGUELTIGER_KALENDERTAG klar, Verwerfen-Weg), #356 (Merge dfcd8309: P2-12 Folgepunkte 2 bis 4, Kalendertage in anfragen, ausschreibungen, Krankmeldungsfällen), #357 (Merge a8ce186b: Zeitumrechnung schneller, bitgleich) gemergt in integration/release-v4 (alle Merge-Commits Vorfahren); Paket nicht vollständig: ZEIT-B Zonenverlauf und optionale Datumsvalidierung offen"},
+        "integriert": {"wert":"teilweise","beleg":"PR #296, #301, #303, #315, #337 (Merge 7fb14d03: lokale Berlin-Tagesformeln über die zentrale Zeitbasis), #344 (Merge 57d49e3d: P2-12 Schritte 1+2, unechte Kalendertage abweisen), #354 (Merge 02a3869a: Client meldet 422 UNGUELTIGER_KALENDERTAG klar, Verwerfen-Weg), #356 (Merge dfcd8309: P2-12 Folgepunkte 2 bis 4, Kalendertage in anfragen, ausschreibungen, Krankmeldungsfällen), #357 (Merge a8ce186b: Zeitumrechnung schneller, bitgleich) gemergt in integration/release-v4 (alle Merge-Commits Vorfahren); Paket nicht vollständig: ZEIT-B Zonenverlauf und optionale Datumsvalidierung offen | Statusnachführung 2026-12-11 (Zweig s2/status-1011, Vorfahr-Prüfung gegen acc45 aad7b042): ZEIT-A, -C, -E, -F integriert (PR #301, #303, #315, #512 zeit-f-rest c61a6dba); ZEIT-B Produktentscheidung offen"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
@@ -7199,12 +7199,12 @@
       "aufwandPT": {"min":1,"max":2},
       "steuerung": {"stand":"2026-12-07","rang":null,"blockade":null,"schreibbereich":[],"pruefung":"keine","historisch":"Gebaut (bc59e919)"},
       "abhaengigkeiten": [],
-      "status": "READY",
+      "status": "INTEGRATED",
       "stufen": {
         "implementiert": {"wert":true,"beleg":"Branch acc45/release/abn-s2-de-rst3: werkzeug/review-nachweis.mjs (zeile nur mit Reviewbericht und Positivform, sammelliste mit SHA-256, pruefen), Test pruefungen/review-nachweis.test.js (in pruefung:acc45-werkzeuge); Abgleich und Workflow-Patch-Vorschlag in docs/acc45/RST-3-nachweis.md; G2 und Workflows unveraendert"},
         "lokalGetestet": {"wert":true,"beleg":"lokal 2026-11-25 (Windows, TZ=UTC, --maxWorkers=1): review-nachweis 7/7 (vorher Import rot), release-pruefung 300/301 (1 Artefakt der node_modules-Junction im Worktree, nicht der Aenderung), acc45-werkzeuge, prozess-wachen, verdrahtung, doku gruen; 6 Mutationen je Schutz rot"},
         "reviewt": {"wert":false,"beleg":null},
-        "integriert": {"wert":false,"beleg":null},
+        "integriert": {"wert":true,"beleg":"Commit bc59e919 (Release-Bündel) und PR #567 (Merge 2462f2ea) sind Vorfahren von acc45; werkzeug/review-nachweis.mjs im Repo. Workflow-Patch-Vorschlag bleibt Betreiberanteil (RST-3-nachweis.md); reviewt/Staging nicht belegt"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
@@ -7260,7 +7260,7 @@
         "implementiert": {"wert":true,"beleg":"Teil 1 PR #565 (gemergt): Betriebskennungen am Digest-Bild in widerrufbuch-staging.sh. Teil 2 PR #594: deploy/sicherung/ci/migrationsprobe-staging.mjs/.sh (Migrationsprobe W-1…W-9 am Digest, Fixture vom 274bfa0-Bild, Nachweis mit digest), werkzeug/migrationsprobe-synthetisch.mjs (lokaler Skriptlauf, dieselbe Fixture), Workflow-Patch-Vorschlag docs/acc45/workflow-patches/rst-5/; keine Workflow-Aenderung. Teil 3 (Betreiberentscheidung 2026-11-27, PR #598, Branch acc45/release/rst-5-pflichtnachweis): werkzeug/release-pruefung.mjs verlangt den Migrationsnachweis als notwendigen Nachweis (migrationsnachweisPruefen; G6 E6 Pflichtfeld migrationsprobe am exakten Kandidaten-Digest, Runner-Lauf ueber E7 gebunden; G5 NO-GO fuer Erstwechsel von 274bfa0 ohne diesen Weg; lokaler Nachweis migrationsprobe-lokal nie ausreichend); Freigabe-Checkliste F-4a in PRODUKTIONSWEG-VORBEREITUNG-2026-11-20.md. Wiederholung (Betreiberentscheidung 2026-11-27, PR #600, Branch acc45/release/rst-5-wiederholung): Freigabedatei-Feld wiederholung, G5 WH0–WH8 (eigene ausdrueckliche Betreiberfreigabe im festen Wortlaut, neuer Digest ≠ Vorversuch, Abbruchbeleg, alle Nachweise neu am neuen Digest, verbrauchte Erstwechsel-Ausnahme nie wiederverwendet; nach Review #600: WH7 einmalig je Release-ID, WH8 Vier-Augen wie E14, G6-Rueckhalt nur mit gueltiger Wiederholung); Checkliste F-4b"},
         "lokalGetestet": {"wert":true,"beleg":"Teil 1: 2026-11-25 rst5-staging-probe 10/10, 7 Mutationen rot. Teil 2 lokal 2026-11-27 (Windows, TZ=UTC, --maxWorkers=1), nach Review #594 (B-1 W-6 echte Servertexte + SERVERTEXTE-Abgleich, B-2 W-7 0 geprueft/0 geloescht, B-3 SC2174, C-1..C-3): rst5-migrationsprobe-lauf 1/1; rst5-migrationsprobe, rst5-staging-probe, workflow-patch-ew3, staging-o2, ci-abdeckung, acc45-status, ssot-belege 292/292; 18/18 Mutationen rot; shellcheck lokal nicht verfuegbar (CI); Docker-Teil nur im Runner nach Patch-Uebernahme (GATE-EW3, dann RST-5)"},
         "reviewt": {"wert":false,"beleg":null},
-        "integriert": {"wert":false,"beleg":null},
+        "integriert": {"wert":"teilweise","beleg":"Statusnachführung 2026-12-11 (Zweig s2/status-1011; Vorfahr-Prüfung gegen acc45 3605605e, Koordinatorprüfung gezielte Tests grün): PR #565 (03f9d5e7), #594 (2b9ec544), #598 (c3095015), #600 (ca0bb39e) sind Vorfahren von acc45; Review-Beleg zum Gesamtumfang fehlt, Staging nicht gelaufen"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
@@ -7274,7 +7274,7 @@
       "akzeptanz": "Gate nur im Runner und nur mit synthetischen Daten; Migrationsprobe W-1…W-9 mit synthetischem 274bfa0-Bestand; betriebskennungen-pruefen; Rechte- und Mandanten-Proben; Widerrufbuch-Funktionstest; Nachweis-JSON mit exaktem Digest; Gate grün auf Fixture-Digest im Test; keine Rechte außer contents/packages: read; lokaler Skriptlauf erzeugt dieselbe Fixture; STAGING_GATE_AKTIV nicht gesetzt; Release-Gate (werkzeug/release-pruefung.mjs) verlangt den Migrationsnachweis am exakten Kandidaten-Digest aus einem Runner-Lauf als notwendigen Nachweis, fail-closed; lokaler oder statischer Nachweis ersetzt ihn nie (Betreiberentscheidung 2026-11-27); nach einem abgebrochenen Erstwechsel nur ueber das Feld wiederholung mit eigener ausdruecklicher Betreiberfreigabe und neuen Nachweisen am neuen Digest, nie ueber die verbrauchte Ausnahme (Betreiberentscheidung 2026-11-27)",
       "tests": "Unit (Workflow-Strukturtest), Fixture, lokaler Skriptlauf",
       "dateien": ".github/workflows/staging-gate.yml, werkzeug/, pruefungen/",
-      "notiz": "Umfangsklasse: TECHN-ABHAENGIGKEIT. Prioritätsbegründung: P1: Ohne Probe der Migration W-1…W-9 auf einem alten Bestand und ohne Bindung des Nachweises an den exakten Digest ist der erste V4-Wechsel nicht sicher belegbar (Voraussetzung N-2/N-9 laut Koordinator-Vorgabe). Umfang: Das Gate läuft nur im Runner und nur mit synthetischen Daten: Bild mit synthetischem 274bfa0-Bestand starten, Migrationsprobe W-1…W-9, betriebskennungen-pruefen, Rechte- und Mandanten-Proben, Widerrufbuch-Funktionstest auf Staging, Nachweis-JSON mit exaktem Digest. Enthält auch die synthetische Migrationsprobe lokal als Skript (alten Stand erzeugen, Kandidat starten, Regeln prüfen; Quelle Freigabemodell-Vorschlag S-3, Bezug docs/acc45/EINRICHTUNGSKETTE-IONOS.md Abschnitt 1a); dafür wird kein eigenes Paket FREIGABE-S3 angelegt (gleiche Aufgabe, gleiche Fixture). Aktivierung (STAGING_GATE_AKTIV): Betreiberhandlung nach Stufe 1 (B2 = ja entschieden, noch nicht wirksam; N-9: nur nach belegter Digest-Bindung); wird hier nicht gesetzt. Workflow-Änderung nur als eigener PR mit Sicherheitsreview; Merge durch den Betreiber. Echte Datenkopie (P1-0) bleibt Betreiberhandlung. Reviewbedarf: Opus Sicherheit. Quelle: Release-Stillstand-Analyse 2026-11-24 (Abschnitt 7) und Koordinator-Vorgabe 2026-11-24. Aufwand SCHÄTZUNG, nicht gemessen. Konfliktzone (Dateien, nicht im SSOT-Zonenvokabular): .github/workflows/staging-gate.yml, werkzeug/, pruefungen/.\nNachtrag 2026-11-25 (Betreiber): Verbindlich für v4-r1 (kleinerer Umfang bei Neustart: synthetischer Bestand, kein Altbestandsabgleich). K4 Pfad 0.\nNachtrag 2026-11-27 (Betreiberentscheidung, SSOT-Auftrag zu RST-5-nachweis.md 2.4 Punkt 3): Migrationsnachweis verbindlich an den exakten Kandidaten-Digest gebunden und als notwendiger Nachweis im Release-Gate geprueft (Teil 3: G6 E6 und G5); kein neues Paket. Reviewt bleibt false bis zum Review des PR.\nNachtrag 2026-11-27 (Betreiberentscheidung Wiederholung): erneuter kontrollierter Wechsel nach abgebrochenem Erstwechsel mit Rueckkehr auf 274bfa0 bleibt moeglich, nur ueber das Feld wiederholung (G5 WH0–WH8, G6-Rueckhalt); keine automatische Wiederverwendung der verbrauchten Ausnahme; bis dahin NO-GO. Nachweis docs/acc45/RST-5-nachweis.md 3.4.\nNachtrag 2026-11-27 (Betreiberpraezisierung Versuch ≠ Softwareversion, PR #600): WH2 verlangt eine eigens vergebene, einmalige Versuchskennung (versuch) und einen Beleg der Ursachenbehebung (ursache.behebung); gleicher Kandidat und Digest zulaessig bei ursache.aenderung keine, bei produkt/image/sicherheit anderer Commit und Digest zwingend; Lauf nach dem Abbruch gestartet (WH6); Versuchskennung in keiner anderen Freigabedatei (WH7); Release-ID des Erstwechsels bleibt v4-r1, weitere Versuche mit eigener Ablage-Release-ID. Delta-Review C-c: Abbruchbeleg der Rueckhalt-Kette an Kandidat/Digest/Zeit gebunden; C-a/C-b als Betreiberhinweis/offene Grenze in RST-5-nachweis.md 3.4."
+      "notiz": "Umfangsklasse: TECHN-ABHAENGIGKEIT. Prioritätsbegründung: P1: Ohne Probe der Migration W-1…W-9 auf einem alten Bestand und ohne Bindung des Nachweises an den exakten Digest ist der erste V4-Wechsel nicht sicher belegbar (Voraussetzung N-2/N-9 laut Koordinator-Vorgabe). Umfang: Das Gate läuft nur im Runner und nur mit synthetischen Daten: Bild mit synthetischem 274bfa0-Bestand starten, Migrationsprobe W-1…W-9, betriebskennungen-pruefen, Rechte- und Mandanten-Proben, Widerrufbuch-Funktionstest auf Staging, Nachweis-JSON mit exaktem Digest. Enthält auch die synthetische Migrationsprobe lokal als Skript (alten Stand erzeugen, Kandidat starten, Regeln prüfen; Quelle Freigabemodell-Vorschlag S-3, Bezug docs/acc45/EINRICHTUNGSKETTE-IONOS.md Abschnitt 1a); dafür wird kein eigenes Paket FREIGABE-S3 angelegt (gleiche Aufgabe, gleiche Fixture). Aktivierung (STAGING_GATE_AKTIV): Betreiberhandlung nach Stufe 1 (B2 = ja entschieden, noch nicht wirksam; N-9: nur nach belegter Digest-Bindung); wird hier nicht gesetzt. Workflow-Änderung nur als eigener PR mit Sicherheitsreview; Merge durch den Betreiber. Echte Datenkopie (P1-0) bleibt Betreiberhandlung. Reviewbedarf: Opus Sicherheit. Quelle: Release-Stillstand-Analyse 2026-11-24 (Abschnitt 7) und Koordinator-Vorgabe 2026-11-24. Aufwand SCHÄTZUNG, nicht gemessen. Konfliktzone (Dateien, nicht im SSOT-Zonenvokabular): .github/workflows/staging-gate.yml, werkzeug/, pruefungen/.\nNachtrag 2026-11-25 (Betreiber): Verbindlich für v4-r1 (kleinerer Umfang bei Neustart: synthetischer Bestand, kein Altbestandsabgleich). K4 Pfad 0.\nNachtrag 2026-11-27 (Betreiberentscheidung, SSOT-Auftrag zu RST-5-nachweis.md 2.4 Punkt 3): Migrationsnachweis verbindlich an den exakten Kandidaten-Digest gebunden und als notwendiger Nachweis im Release-Gate geprueft (Teil 3: G6 E6 und G5); kein neues Paket. Reviewt bleibt false bis zum Review des PR.\nNachtrag 2026-11-27 (Betreiberentscheidung Wiederholung): erneuter kontrollierter Wechsel nach abgebrochenem Erstwechsel mit Rueckkehr auf 274bfa0 bleibt moeglich, nur ueber das Feld wiederholung (G5 WH0–WH8, G6-Rueckhalt); keine automatische Wiederverwendung der verbrauchten Ausnahme; bis dahin NO-GO. Nachweis docs/acc45/RST-5-nachweis.md 3.4.\nNachtrag 2026-11-27 (Betreiberpraezisierung Versuch ≠ Softwareversion, PR #600): WH2 verlangt eine eigens vergebene, einmalige Versuchskennung (versuch) und einen Beleg der Ursachenbehebung (ursache.behebung); gleicher Kandidat und Digest zulaessig bei ursache.aenderung keine, bei produkt/image/sicherheit anderer Commit und Digest zwingend; Lauf nach dem Abbruch gestartet (WH6); Versuchskennung in keiner anderen Freigabedatei (WH7); Release-ID des Erstwechsels bleibt v4-r1, weitere Versuche mit eigener Ablage-Release-ID. Delta-Review C-c: Abbruchbeleg der Rueckhalt-Kette an Kandidat/Digest/Zeit gebunden; C-a/C-b als Betreiberhinweis/offene Grenze in RST-5-nachweis.md 3.4. | Statusbegründung 2026-12-11: Code integriert; Status bleibt REVIEW: Review-Beleg fehlt, Lauf der Migrationsprobe auf Staging/Betreiberworkflow offen (Workflow-Patch beim Betreiber)."
     },
     {
       "id": "RST-6",
@@ -7459,7 +7459,7 @@
         "implementiert": {"wert":true,"beleg":"Branch acc45/release/abn-s2-de-rst3: CC-1 Cache-Control no-cache im Snippet von deploy/website/centric-dienstplanung.de.caddy, Klonanweisung Ablauf A und B auf festen Commit <KOPF> mit ERWARTETER_KOPF-Pflicht (docs/DEPLOY-HAUPTWEBSITE.md, dist-bauen.md), Rauchtest website-caddy.sh prueft CC-1, CSP-1 entschieden und unveraendert; Workflow-Punkte (CI-Verdrahtung website-caddy.sh, shellcheck deploy/website) nur als Patch-Vorschlag in docs/acc45/WEBSITE-W3b-nachweis.md (Betreiber, N-1)"},
         "lokalGetestet": {"wert":true,"beleg":"lokal 2026-11-25 (Windows, TZ=UTC, --maxWorkers=1): website-kopfzeilen 22/22 (vorher 5 rot); 6 Mutationen je Schutz rot; Docker-Rauchtest website-caddy.sh nicht lokal gelaufen (nur im Runner/CI nach Betreiber-Patch)"},
         "reviewt": {"wert":false,"beleg":null},
-        "integriert": {"wert":false,"beleg":null},
+        "integriert": {"wert":"teilweise","beleg":"Statusnachführung 2026-12-11 (Zweig s2/status-1011, Vorfahr-Prüfung gegen acc45 aad7b042): Repo-Anteil (CC-1, fester Kopf, Rauchtest) in bc59e919 und PR #567 (Merge 2462f2ea) in acc45; Workflow-Punkte (CI-Verdrahtung, shellcheck) liegen als Patch-Vorschlag beim Betreiber, daher teilweise und Status unverändert"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
@@ -7793,10 +7793,10 @@
       "abhaengigkeiten": [],
       "status": "READY",
       "stufen": {
-        "implementiert": {"wert":false,"beleg":null},
+        "implementiert": {"wert":"teilweise","beleg":"Statusnachführung 2026-12-11 (Zweig s2/status-1011, Vorfahr-Prüfung gegen acc45 aad7b042): Repo-Anteil (Alarmschlüssel, Nachweis ABN-S2-de-nachweis.md) in bc59e919/PR #567 und PR #652 (Merge 0978d398) in acc45; Rest Betreiberhandlung (CENTRIC_VERTRAUTE_PROXYS, Caddy)"},
         "lokalGetestet": {"wert":false,"beleg":null},
         "reviewt": {"wert":false,"beleg":null},
-        "integriert": {"wert":false,"beleg":null},
+        "integriert": {"wert":"teilweise","beleg":"Statusnachführung 2026-12-11 (Zweig s2/status-1011, Vorfahr-Prüfung gegen acc45 aad7b042): PR #567 (2462f2ea) und PR #652 (0978d398) in acc45; Betreiberhandlung offen"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
@@ -8435,12 +8435,12 @@
       "prio": "P1",
       "aufwandPT": {"min":0.25,"max":0.5},
       "abhaengigkeiten": [],
-      "status": "BLOCKED",
+      "status": "INTEGRATED",
       "stufen": {
-        "implementiert": {"wert":false,"beleg":null},
-        "lokalGetestet": {"wert":false,"beleg":null},
+        "implementiert": {"wert":true,"beleg":"Statusnachführung 2026-12-11 (Zweig s2/status-1011): Commit 63cf8d0d (Website W5, 2026-12-01) entfernt die drei Kundenzitate aus website/build.py (Koordinatorprüfung 2026-12-11; keine Treffer für blockquote/Aus dem Betrieb in website/build.py)"},
+        "lokalGetestet": {"wert":true,"beleg":"Statusnachführung 2026-12-11 (Zweig s2/status-1011): pruefungen/website-quelle.test.js (je Seite kein blockquote, kein class=stimmen) und website-pruefsatz: 41/41 grün am 2026-12-11"},
         "reviewt": {"wert":false,"beleg":null},
-        "integriert": {"wert":false,"beleg":null},
+        "integriert": {"wert":true,"beleg":"Statusnachführung 2026-12-11 (Zweig s2/status-1011): PR #721 (Merge 145a8750) enthält 63cf8d0d und ist Vorfahr von acc45; Review- und Produktivnachweis nicht belegt"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
@@ -8454,7 +8454,7 @@
       "akzeptanz": "Der Betreiber entscheidet W8-1: Zitate entfernen oder als Beispiele kennzeichnen (Empfehlung: entfernen oder kennzeichnen); danach Umsetzung und Auslieferung wie W4; Preis-Test und Prüfsatz W2 grün",
       "tests": "Prüfsatz website-pruefsatz, Quelltest",
       "dateien": "website/build.py, website/",
-      "notiz": "Umfangsklasse: SICHERHEIT-QUALITAET.\nPrioritätsbegründung: P1 (Irreführung wie WEBSITE-W4): Drei Zitate ohne Kennzeichnung nennen konkrete Betriebsangaben und Funktionen von Branchenpaketen, die laut WEBSITE-W4 „In Vorbereitung“ sind; vor dem Pilot gibt es keine externen Kunden. Strang acc45, kein G9-Effekt (ID nicht ABN-/V4-); das ist keine Umgehung, die Priorität ist die tatsächliche.\nNichts entschieden. Website ist ein eigenes Release-Produkt und wird nicht an die App-Gates gekoppelt. Quelle: Auftrag SSOT-Pakete 2 und Review PR #540 (2026-11-25). Aufwand SCHÄTZUNG, nicht gemessen."
+      "notiz": "Umfangsklasse: SICHERHEIT-QUALITAET.\nPrioritätsbegründung: P1 (Irreführung wie WEBSITE-W4): Drei Zitate ohne Kennzeichnung nennen konkrete Betriebsangaben und Funktionen von Branchenpaketen, die laut WEBSITE-W4 „In Vorbereitung“ sind; vor dem Pilot gibt es keine externen Kunden. Strang acc45, kein G9-Effekt (ID nicht ABN-/V4-); das ist keine Umgehung, die Priorität ist die tatsächliche.\nNichts entschieden. Website ist ein eigenes Release-Produkt und wird nicht an die App-Gates gekoppelt. Quelle: Auftrag SSOT-Pakete 2 und Review PR #540 (2026-11-25). Aufwand SCHÄTZUNG, nicht gemessen.\nStatusbegründung 2026-12-11: Quelle erledigt (63cf8d0d), Test vorhanden; die frühere Aussage \"Nichts entschieden\" ist überholt. Offen: produktiv zu prüfen (Auslieferung der Website-Quelle), kein unabhängiges Review belegt."
     },
     {
       "id": "W225",
@@ -8669,7 +8669,7 @@
       "abhaengigkeiten": [],
       "status": "READY",
       "stufen": {
-        "implementiert": {"wert":false,"beleg":null},
+        "implementiert": {"wert":"teilweise","beleg":"Statusnachführung 2026-12-11 (Zweig s2/status-1011, Vorfahr-Prüfung gegen acc45 aad7b042): Werkzeuge im Repo: W64 (83d70047, pruefungen/w64-modulpruefung.test.js), W236 (63ac8c0a/52c962d6, pruefungen/w236-modulpruefung-kandidat.test.js); offen: Lauf gegen Kandidatenimage (Docker/VPS)"},
         "lokalGetestet": {"wert":false,"beleg":null},
         "reviewt": {"wert":false,"beleg":null},
         "integriert": {"wert":false,"beleg":null},
@@ -8928,12 +8928,12 @@
       "aufwandPT": {"min":0.25,"max":0.5},
       "steuerung": {"stand":"2026-12-07","rang":null,"blockade":null,"schreibbereich":["docs/acc45/CODE-MODE-PRUEFUNG-2026-12-07.md"],"pruefung":"keine"},
       "abhaengigkeiten": [],
-      "status": "REVIEW",
+      "status": "INTEGRATED",
       "stufen": {
         "implementiert": {"wert":true,"beleg":"23aef95f"},
         "lokalGetestet": {"wert":false,"beleg":null},
         "reviewt": {"wert":false,"beleg":null},
-        "integriert": {"wert":false,"beleg":null},
+        "integriert": {"wert":true,"beleg":"Merge edff3868 auf acc45/steuerung-archiv (W239 Doku-Sammelzweig, Merge 421c4131); Commit 23aef95f ist Vorfahr von acc45 (Dokument CODE-MODE-PRUEFUNG-2026-12-07.md); reine Bewertung/Dokumentation, kein Code-Review, keine Abnahme (H1 backlog-abgleich 2026-12-11)"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
@@ -8947,7 +8947,7 @@
       "akzeptanz": "Prüfung Cloudflare Code Mode (Empfehlung: nicht einführen)",
       "tests": "",
       "dateien": "docs/acc45/CODE-MODE-PRUEFUNG-2026-12-07.md",
-      "notiz": "Nur Dokument; Integration offen."
+      "notiz": "Integriert in acc45 (23aef95f); kein unabhängiges Review (Prüfmodell keine)."
     },
     {
       "id": "W221",
@@ -8957,12 +8957,12 @@
       "aufwandPT": {"min":0.25,"max":0.5},
       "steuerung": {"stand":"2026-12-07","rang":null,"blockade":null,"schreibbereich":["docs/acc45/TOKENECONOMIZER-PRUEFUNG-2026-12-07.md"],"pruefung":"keine"},
       "abhaengigkeiten": [],
-      "status": "REVIEW",
+      "status": "INTEGRATED",
       "stufen": {
         "implementiert": {"wert":true,"beleg":"5f4b9c36"},
         "lokalGetestet": {"wert":false,"beleg":null},
         "reviewt": {"wert":false,"beleg":null},
-        "integriert": {"wert":false,"beleg":null},
+        "integriert": {"wert":true,"beleg":"Merge a764715c auf acc45/steuerung-archiv (W239 Doku-Sammelzweig, Merge 421c4131); Commit 5f4b9c36 ist Vorfahr von acc45 (Dokument TOKENECONOMIZER-PRUEFUNG-2026-12-07.md); reine Bewertung/Dokumentation, kein Code-Review, keine Abnahme (H1 backlog-abgleich 2026-12-11)"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
@@ -8976,7 +8976,7 @@
       "akzeptanz": "Prüfung TokenEconomizer (Empfehlung: nicht installieren)",
       "tests": "",
       "dateien": "docs/acc45/TOKENECONOMIZER-PRUEFUNG-2026-12-07.md",
-      "notiz": "Nur Dokument; Integration offen."
+      "notiz": "Integriert in acc45 (5f4b9c36); kein unabhängiges Review (Prüfmodell keine)."
     },
     {
       "id": "WP48-9-MATRIX",
@@ -9450,12 +9450,12 @@
       "aufwandPT": {"min":0.25,"max":1},
       "steuerung": {"stand":"2026-12-07","rang":null,"blockade":null,"schreibbereich":["docs/acc45/WERKZEUG-PONYTAIL-ECC-2026-12-07.md"],"pruefung":"keine"},
       "abhaengigkeiten": [],
-      "status": "REVIEW",
+      "status": "INTEGRATED",
       "stufen": {
         "implementiert": {"wert":true,"beleg":"dbf86cea"},
         "lokalGetestet": {"wert":false,"beleg":null},
         "reviewt": {"wert":false,"beleg":null},
-        "integriert": {"wert":false,"beleg":null},
+        "integriert": {"wert":true,"beleg":"Merge 2f06ce05 auf acc45/steuerung-archiv (W239 Doku-Sammelzweig, Merge 421c4131); Commit dbf86cea ist Vorfahr von acc45 (Dokument WERKZEUG-PONYTAIL-ECC-2026-12-07.md); reine Bewertung/Dokumentation, kein Code-Review, keine Abnahme (H1 backlog-abgleich 2026-12-11)"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
@@ -9469,7 +9469,7 @@
       "akzeptanz": "Evaluation Ponytail und ECC (kein belegter Nutzen)",
       "tests": "",
       "dateien": "docs/acc45/WERKZEUG-PONYTAIL-ECC-2026-12-07.md",
-      "notiz": "Ohne unabhängige Prüfung bzw. Integration."
+      "notiz": "Integriert in acc45 (dbf86cea); kein unabhängiges Review (Prüfmodell keine)."
     },
     {
       "id": "W231",
@@ -9508,12 +9508,12 @@
       "aufwandPT": {"min":0.25,"max":1},
       "steuerung": {"stand":"2026-12-07","rang":null,"blockade":null,"schreibbereich":["docs/acc45/WERKZEUG-STAND-MESSUNG-2026-12-07.md","werkzeug/paket-messung.py"],"pruefung":"keine"},
       "abhaengigkeiten": [],
-      "status": "REVIEW",
+      "status": "INTEGRATED",
       "stufen": {
         "implementiert": {"wert":true,"beleg":"05810cf5"},
         "lokalGetestet": {"wert":false,"beleg":null},
         "reviewt": {"wert":false,"beleg":null},
-        "integriert": {"wert":false,"beleg":null},
+        "integriert": {"wert":true,"beleg":"Merge 8f81ed1f auf acc45/steuerung-archiv (W239 Doku-Sammelzweig, Merge 421c4131); Commit 05810cf5 ist Vorfahr von acc45 (Dokument WERKZEUG-STAND-MESSUNG-2026-12-07.md und werkzeug/paket-messung.py); reine Bewertung/Dokumentation, kein Code-Review, keine Abnahme (H1 backlog-abgleich 2026-12-11)"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
@@ -9527,7 +9527,7 @@
       "akzeptanz": "Werkzeugstand, Messverfahren, Ausgangsmessung",
       "tests": "",
       "dateien": "docs/acc45/WERKZEUG-STAND-MESSUNG-2026-12-07.md, werkzeug/paket-messung.py",
-      "notiz": "Ohne unabhängige Prüfung bzw. Integration."
+      "notiz": "Integriert in acc45 (05810cf5); kein unabhängiges Review (Prüfmodell keine)."
     },
     {
       "id": "WEB-2",
