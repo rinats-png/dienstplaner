@@ -28,7 +28,7 @@ jobs:
         run: |
           shellcheck --version
           shopt -s nullglob
-          skripte=(deploy/*.sh)
+          skripte=(deploy/*.sh deploy/autonom/*.sh)
           printf 'prüfe: %s\n' "${skripte[@]}"
           shellcheck -x "${skripte[@]}"
 
@@ -104,6 +104,9 @@ jobs:
       # deploy-abgleich.mjs (echte Sicherung).
       - name: Deploy-Automatik gegen Docker-Stub
         run: npx vitest run pruefungen/deploy-automatik.test.js --reporter=verbose
+      # W226: lokal gebaute Bilder (Koordinator und VPS) gegen Attrappen für docker, curl, ssh.
+      - name: Autonomes Deploy gegen Attrappen (W226)
+        run: npx vitest run pruefungen/w226-autonomes-deploy.test.js --reporter=verbose
       # W88/W96: Härtungsprüfung (Sollliste, Prüfer, Skripte), Ablaufblatt, Eingabeweg Verwalterschlüssel.
       - name: Härtung und Ablaufblatt (W88, W96)
         run: npx vitest run pruefungen/w88-f14e-haertung.test.js pruefungen/w88-f14-blatt.test.js pruefungen/w88-f14b-schluessel.test.js --reporter=verbose
