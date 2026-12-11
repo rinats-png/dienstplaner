@@ -28,21 +28,26 @@ import {
   einrichtungsAdresseGueltig,
 } from "../lib/faktor-assistent.js";
 
+/* Schmale Fenster (WCAG 1.4.10, 320 CSS-Pixel): Das Raster der Wiederherstellungscodes bricht auf eine Spalte um, statt zwei feste
+   Spalten (je etwa 130 px) zu erzwingen; lange Werte brechen notfalls mitten im Wort. */
+export const CODES_RASTER = { display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 9.5rem), 1fr))", gap: "4px 24px",
+  minWidth: 0, overflowWrap: "anywhere" };
 const MONO = { fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", wordBreak: "break-all" };
 const kastenStil = (F) => ({ marginTop: 10, padding: "10px 12px", border: `1px solid ${F.line}`, borderRadius: "var(--v4-r-mittel)",
-  fontSize: 13, lineHeight: 1.55, color: F.text });
+  fontSize: 13, lineHeight: 1.55, color: F.text, minWidth: 0, overflowWrap: "anywhere" });
 const kopfStil = () => ({ cursor: "pointer", fontWeight: 600, fontSize: 13.5 });
 const listeStil = () => ({ margin: "6px 0 0", paddingLeft: 20, display: "grid", gap: 4 });
 const absatzStil = (F) => ({ margin: "6px 0 0", color: F.text });
 const knopfStil = (F) => ({ marginTop: 8, padding: "8px 14px", minHeight: 36, fontSize: 13.5, fontWeight: 600, fontFamily: "inherit",
-  cursor: "pointer", borderRadius: "var(--v4-r-pille)", border: `1px solid ${F.line}`, background: "transparent", color: F.text });
+  cursor: "pointer", borderRadius: "var(--v4-r-pille)", border: `1px solid ${F.line}`, background: "transparent", color: F.text,
+  maxWidth: "100%", textAlign: "left" });
 const verweisStil = (F) => ({ color: F.accent, fontWeight: 600 });
 const leiseStil = (F) => ({ color: F.dim, fontSize: 12.5 });
 /* Feste Farben nur hier: Ein QR-Code braucht hellen Grund (mit Ruhezone) und dunkle Module, unabhängig vom Erscheinungsbild;
    in dunklem Thema würden Farben aus der Palette ihn für Scanner unlesbar machen. Alle übrigen Werte stammen aus Palette und Tokens. */
 const QR_HELL = "#fff";
 const QR_DUNKEL = "#000";
-const QR_FLAECHE = { background: QR_HELL, padding: 6, borderRadius: "var(--v4-r-klein)", display: "inline-block", lineHeight: 0 };
+const QR_FLAECHE = { background: QR_HELL, padding: 6, borderRadius: "var(--v4-r-klein)", display: "inline-block", lineHeight: 0, maxWidth: "100%", boxSizing: "border-box" };
 
 /** „Schritt 2 von 4: In der App einrichten“ — für Bildschirmleser als Statusmeldung. */
 export function FaktorSchrittleiste({ F = C, schritt }) {
@@ -109,12 +114,12 @@ export function FaktorSchluessel({ F = C, geheimnis, otpauth, attrGeheimnis = { 
   const gueltig = einrichtungsAdresseGueltig(otpauth);
   const qr = gueltig ? qrSvgPfad(otpauth) : null;
   return (
-    <div data-faktor-schluessel="" style={{ marginTop: 8, fontSize: 13.5, lineHeight: 1.55, color: F.text }}>
+    <div data-faktor-schluessel="" style={{ marginTop: 8, fontSize: 13.5, lineHeight: 1.55, color: F.text, minWidth: 0, overflowWrap: "anywhere" }}>
       <div style={{ fontWeight: 600 }}>Weg 1: Mit dem QR-Code (zweites Gerät oder Kamera am Smartphone)</div>
       {qr
         ? (<div style={{ marginTop: 6 }}>
           <span style={QR_FLAECHE}>
-            <svg data-faktor-qr="" role="img" width={200} height={200} viewBox={`0 0 ${qr.groesse} ${qr.groesse}`} shapeRendering="crispEdges"
+            <svg data-faktor-qr="" role="img" width={200} height={200} style={{ maxWidth: "100%", height: "auto" }} viewBox={`0 0 ${qr.groesse} ${qr.groesse}`} shapeRendering="crispEdges"
               aria-label="QR-Code mit dem Einrichtungsschlüssel für die Authenticator-App">
               <path d={qr.pfad} fill={QR_DUNKEL} />
             </svg>
@@ -191,9 +196,9 @@ export function FaktorCodesVerwahren({ F = C, codes, abgelegt, setAbgelegt, scha
   const [gespeichert, setGespeichert] = useState("");
   const liste = Array.isArray(codes) ? codes : [];
   return (
-    <div data-faktor-verwahren="" style={{ fontSize: 13.5, lineHeight: 1.55, color: F.text }}>
+    <div data-faktor-verwahren="" style={{ fontSize: 13.5, lineHeight: 1.55, color: F.text, minWidth: 0 }}>
       <p style={absatzStil(F)}>{VERWAHRUNG.wofuer}</p>
-      <div {...attrCodes} style={{ ...MONO, display: "grid", gridTemplateColumns: "repeat(2, max-content)", gap: "4px 24px", marginTop: 8 }}>
+      <div {...attrCodes} style={{ ...MONO, ...CODES_RASTER, marginTop: 8 }}>
         {liste.map((w) => <span key={w}>{w}</span>)}
       </div>
       {liste.length > 0 && <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
@@ -223,7 +228,7 @@ export function FaktorNachEinrichtung({ F = C, art = "konto", hilfeMail = HILFE_
   erfolg = "Geschafft: Der zweite Faktor ist eingerichtet. Von jetzt an gilt er bei jeder Anmeldung." }) {
   const a = ANMELDUNG[art] ? art : "konto";
   return (
-    <div data-faktor-nachher={a} style={{ fontSize: 13.5, lineHeight: 1.55, color: F.text }}>
+    <div data-faktor-nachher={a} style={{ fontSize: 13.5, lineHeight: 1.55, color: F.text, minWidth: 0, overflowWrap: "anywhere" }}>
       {!ohneErfolg && <p role="status" data-faktor-erfolg="" style={{ ...absatzStil(F), fontWeight: 600 }}>{erfolg}</p>}
       <div style={kastenStil(F)}>
         <details open>

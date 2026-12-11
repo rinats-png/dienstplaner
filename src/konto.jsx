@@ -11,7 +11,7 @@ import { CODEFELD, AUSWEISFELD } from "./lib/eingabefelder.js";
 import { HILFE_MAIL } from "./kontakt.js";
 import { RechtFenster, RECHTSTEXTE, hatPlatzhalter } from "./rechtstexte.jsx";
 import { RECHTSTEXT_STAND, RECHTSTEXTE_PFLICHT } from "./lib/rechtstext-stand.js";
-import { FaktorEinfuehrung, FaktorSchrittleiste, FaktorSchluessel, FaktorCodeHilfe, FaktorCodesVerwahren, FaktorNachEinrichtung }
+import { CODES_RASTER, FaktorEinfuehrung, FaktorSchrittleiste, FaktorSchluessel, FaktorCodeHilfe, FaktorCodesVerwahren, FaktorNachEinrichtung }
   from "./komponenten/faktor-assistent.jsx";
 
 const feldStil = (F, fehler) => ({ width: "100%", padding: "11px 13px", fontSize: 14.5, borderRadius: "var(--v4-r-mittel)",
@@ -586,8 +586,7 @@ export function WiederherstellungNeu({ F = C, api = K, email }) {
       </form>) : (<div>
         <Hinweis F={F}>Deine neuen Wiederherstellungscodes — jetzt sicher ablegen. Sie erscheinen nur dieses eine Mal; die
           bisherigen gelten nicht mehr.</Hinweis>
-        <div data-konto-wh-neu-codes="" style={{ ...MONO, display: "grid", gridTemplateColumns: "repeat(2, max-content)",
-          gap: "4px 24px", marginTop: 8 }}>
+        <div data-konto-wh-neu-codes="" style={{ ...MONO, ...CODES_RASTER, marginTop: 8 }}>
           {codes.map((w) => <span key={w}>{w}</span>)}</div>
         <label style={{ display: "flex", gap: 8, alignItems: "flex-start", marginTop: 12 }}>
           <input type="checkbox" checked={abgelegt} onChange={(e) => setAbgelegt(e.target.checked)} />

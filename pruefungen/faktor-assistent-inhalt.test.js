@@ -318,6 +318,48 @@ describe("Bausteine als Markup", () => {
   });
 });
 
+describe("Schmale Fenster (WCAG 1.4.10): keine festen Breiten in den Bausteinen", () => {
+  const quelle = lies("src/komponenten/faktor-assistent.jsx");
+  const html = (k, p) => renderToStaticMarkup(h(B[k], { F, ...p }));
+
+  it("das Raster der Wiederherstellungscodes hat keine festen Spalten, bricht um und lässt lange Werte umbrechen", () => {
+    expect(B.CODES_RASTER.gridTemplateColumns).toMatch(/^repeat\(auto-fill, minmax\(min\(100%, [\d.]+rem\), 1fr\)\)$/);
+    expect(B.CODES_RASTER.minWidth).toBe(0);
+    expect(B.CODES_RASTER.overflowWrap).toBe("anywhere");
+    const m = html("FaktorCodesVerwahren", { codes: CODES, abgelegt: false, setAbgelegt: () => {} });
+    expect(m).toContain("repeat(auto-fill, minmax(min(100%, 9.5rem), 1fr))");
+    expect(m).not.toContain("max-content");
+  });
+
+  it("jede Spalte fasst einen Code ohne Umbruch: mindestens 16 Zeichen in Monospace bei 13,5 px (etwa 0,6 em je Zeichen)", () => {
+    const rem = Number(/min\(100%, ([\d.]+)rem\)/.exec(B.CODES_RASTER.gridTemplateColumns)[1]);
+    expect(rem * 16).toBeGreaterThanOrEqual(16 * 0.6 * 13.5 + 8);
+  });
+
+  it("keine festen Breiten außer dem QR-Bild (200, mit maxWidth 100 % und automatischer Höhe); kein max-content, kein nowrap", () => {
+    const q = quelle.replace(/\/\*[\s\S]*?\*\//g, "");
+    expect(/max-content|nowrap|minWidth:\s*[1-9]|[^a-zA-Z]width:\s*\d/.test(q)).toBe(false);
+    expect([...q.matchAll(/\bwidth=\{(\d+)\}/g)].map((m) => m[1])).toEqual(["200"]);
+    expect(q).toContain('style={{ maxWidth: "100%", height: "auto" }}');
+    expect(q).toContain("maxWidth: \"100%\", boxSizing: \"border-box\"");
+  });
+
+  it("die Wurzeln der Bausteine mit langem Text lassen sich schmal machen (minWidth 0, Umbruch überall)", () => {
+    const a = otpauthAdresse(SCHLUESSEL, "konto@example.org");
+    for (const m of [html("FaktorSchluessel", { geheimnis: SCHLUESSEL, otpauth: a }), html("FaktorNachEinrichtung", { art: "konto" }),
+      html("FaktorCodesVerwahren", { codes: CODES, abgelegt: false, setAbgelegt: () => {} })])
+      expect(m).toMatch(/min-width:0/);
+    expect(html("FaktorSchluessel", { geheimnis: SCHLUESSEL, otpauth: a })).toContain("overflow-wrap:anywhere");
+    expect(html("FaktorNachEinrichtung", { art: "konto" })).toContain("overflow-wrap:anywhere");
+    expect(html("FaktorEinfuehrung", {})).toContain("overflow-wrap:anywhere");
+  });
+
+  it("die Codes der Konto-Ansicht „Neue Wiederherstellungscodes“ nutzen dasselbe Raster", () => {
+    expect(lies("src/konto.jsx")).toContain("...MONO, ...CODES_RASTER");
+    expect(lies("src/konto.jsx")).not.toContain("max-content");
+  });
+});
+
 describe("Verdrahtung in den vorhandenen Abläufen", () => {
   const konto = lies("src/konto.jsx");
   const zf = lies("src/betreiber-2fa.jsx");
