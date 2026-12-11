@@ -637,3 +637,7 @@ Betreiberfreigabe des Einschaltens stehen aus. Der Schalter `CENTRIC_ZEITMODELL`
   (flacher Checkout) ist der Test übersprungen und ausdrücklich kein Beleg.
 - **Tests:** `zeitmodell-schreibwege.test.js` (Schritt 3), `zeitmodell-schreiber.test.js` (Schritt 4), `erkennungslauf-zeitmodell-kollision.test.js`,
   `zeitmodell-ruecksprung.test.js`; Golden-Anker Teil A und B unverändert grün; alle in `pruefung:zeiterfassung`.
+
+### 11.1 Nachtrag 2026-12-11: ZEIT-D (P2-38 Rest) nur als reine Regelfunktion
+
+`server/lib/zeitplausibilitaet.mjs` bildet die Regeln aus Vertrag Abschnitt 7.2 ab (technische Plausibilität, Gründe UNLESBAR, ZUKUNFT, VERSATZ, SEHR_ALT, SPAET, VOR_KONTAKT, UHRSPRUNG, REIHENFOLGE; neutrale Texte). Geprüft in `pruefungen/zeitplausibilitaet.test.js`. Sie ist bewusst NICHT in den Schreibweg eingehängt (kein `plaus` im Stempel, keine neue Marke, keine Gerätezeit bei Online-Stempeln). Vor dem Einhängen: Vertretung (§ 87 Abs. 1 Nr. 6 BetrVG) und Informationstexte (E5), Einstellbarkeit (E4), Sichtbarkeitsreview (H8+). Ein eigener Registereintrag für ZEIT-D außer P2-38 und Vertrag Abschnitt 10/11 wurde nicht gefunden.
