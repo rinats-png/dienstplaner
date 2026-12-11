@@ -26,7 +26,7 @@
 #  Rückgabe: 0 erledigt · 2 Aufruf/Eingabe ungültig · 3 abgelehnt · 4 Tor/Umgebung unsicher
 #            · 5 Ausführung gescheitert (alter Stand) · 8 sofort von Hand nachsehen
 # =====================================================================
-# shellcheck disable=SC2317,SC2015,SC1091,SC2174
+# shellcheck disable=SC2317,SC2329,SC2015,SC1091,SC2174
 
 # --- 0. saubere Umgebung: nichts aus dem Aufrufer gilt ------------------
 if [[ "${TOR_SAUBER:-}" != 1 ]]; then

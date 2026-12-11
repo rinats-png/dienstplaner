@@ -842,6 +842,10 @@ root-anmeldung-binden)
   ((MAENGEL == 0)) || { echo "ABBRUCH — nichts verändert"; exit 3; }
   root_eigen "$TOR/tor.sh" x && root_eigen "$TOR/tor.conf" f && root_eigen "$TOR/lib/sshd-stand.sh" f || mangel "Tor nicht (vollständig) installiert"
   reihenfolge_pruefen
+  # F-2: nur ein Hinweis; die Bindung hängt nicht davon ab, ob die Ablage schon geleert ist.
+  if [[ -e "$ABLAGE" || -L "$ABLAGE" ]]; then
+    hinweis "$ABLAGE besteht noch: private Schlüssel liegen noch auf dem Server; nach dem Eintragen der Secrets schluessel-entsorgen ausführen"
+  fi
   STAND_VORHER="$(sshd_stand)" || mangel "$KONTO kann die Orte der sshd-Konfiguration nicht erfassen (lib/sshd-stand.sh)"
   sshd_pruefen "$KONTO"
   sshd_pruefen root

@@ -466,6 +466,25 @@ describe.skipIf(!LINUX)("installieren.sh ausfuehren und rueckbau", () => {
       expect(r.aus).toMatch(/PLAN: ZUGANG_DATEIEN=\S+ \(ohne root\), SSHD_STAND=[0-9a-f]{64}/);
       expect(konf()).toBe(alt);
     });
+    it("F-2: Ablage noch da ⇒ nur Hinweis auf schluessel-entsorgen, Bindung trotzdem möglich; nach dem Entsorgen kein Hinweis", () => {
+      bereit();
+      writeFileSync(path.join(t, "sshd.wirksam"), GESPERRT);
+      expect(existsSync(P.ablage)).toBe(true);
+      const hinweis = "HINWEIS: " + P.ablage + " besteht noch";
+      const r = binden();
+      expect(r.code, r.aus).toBe(0);
+      expect(r.aus).toContain(hinweis);
+      expect(r.aus).toContain("schluessel-entsorgen");
+      const r2 = binden("--ausfuehren", "--root-abgewiesen");
+      expect(r2.code, r2.aus).toBe(0);
+      expect(r2.aus).toContain(hinweis);
+      expect(r2.aus).toContain("Gebunden.");
+      expect(inst("schluessel-entsorgen").code).toBe(0);
+      expect(existsSync(P.ablage)).toBe(false);
+      const r3 = binden();
+      expect(r3.code, r3.aus).toBe(0);
+      expect(r3.aus).not.toContain("HINWEIS: " + P.ablage);
+    });
     it("Ende zu Ende mit dem echten tor.sh: /root unlesbar ⇒ abweichung; nach der Bindung ok; jede Änderung an sshd ⇒ abweichung", () => {
       installieren();
       const zugang = echtesTor();

@@ -278,7 +278,7 @@ describe("M-3: die Prüfungen des Tors laufen in CI", () => {
     for (const f of dateien) expect(tor()).toContain(`pruefungen/${f}`);
     expect(tor()).toContain('[[ "$(id -u)" != 0 ]]');
     const sc = w().jobs.shellcheck.steps.at(-1).run;
-    for (const g of ["tor/*.sh", "tor/lib/*.sh", "tor/werkzeug/*.sh", "tor/tor-ssh"]) expect(sc).toContain(g);
+    for (const g of ["tor/*.sh", "tor/lib/*.sh", "tor/werkzeug/*.sh", "tor/ci/*.sh", "tor/tor-ssh"]) expect(sc).toContain(g);
   });
   it("übersprungene oder fehlende Tests machen den Schritt rot", () => {
     const programm = tor().match(/node -e '([^']*)'/)[1];
@@ -489,5 +489,44 @@ case "$b" in kandidat\\ *) echo "TOR kandidat OK gebaut commit=${C} quelle=${S} 
     expect(lauf2(zwischen).aus).toContain("nicht auf der ersten Elternlinie");
     writeFileSync(path.join(t, "gh.antwort"), "");
     expect(lauf2(m).aus).toContain("CI fehlt pruefen-a");
+  });
+});
+
+/* ------------------------------------------------------------------------------------------------------------------
+   Docker-Erprobung (tor-docker-erprobung.yml, tor/ci/erprobung.sh): nur Wegwerf-Runner, keine Secrets, keine Umgebung.
+   Ob die Erprobung selbst besteht, zeigt nur der Lauf auf GitHub.
+   ------------------------------------------------------------------------------------------------------------------ */
+describe("Docker-Erprobung des Tors", () => {
+  const w = () => laden("tor-docker-erprobung.yml");
+  it("nur Leserechte, kein Secret, keine Umgebung, Auslöser nur von Hand oder auf dem Tor-Zweig, Actions per SHA", () => {
+    const text = lies(WF("tor-docker-erprobung.yml"));
+    expect(w().permissions).toEqual({ contents: "read" });
+    expect(Object.keys(w().on).sort()).toEqual(["push", "workflow_dispatch"]);
+    expect(w().on.push).toEqual({ branches: ["edeploy1a/tor-sauber"] });
+    expect(text).not.toMatch(/secrets\.|environment:|pull_request|schedule|workflow_run/);
+    for (const job of Object.values(w().jobs)) {
+      expect(job.permissions).toBeUndefined();
+      expect(job["runs-on"]).toBe("ubuntu-24.04");
+      for (const s of job.steps.filter((x) => x.uses)) expect(s.uses).toMatch(/^[\w.-]+\/[\w.-]+@[0-9a-f]{40}$/);
+      expect(job.steps.find((s) => s.uses?.startsWith("actions/checkout@")).with["persist-credentials"]).toBe(false);
+    }
+    expect(w().jobs.erprobung.steps.map((s) => s.run).join("\n")).toContain("bash tor/ci/erprobung.sh");
+  });
+  it.skipIf(!LINUX)("erprobung.sh verweigert sich außerhalb eines Runners von GitHub und ändert nichts", () => {
+    for (const env of [{}, { GITHUB_ACTIONS: "true", RUNNER_TEMP: t, GITHUB_WORKSPACE: REPO }, { GITHUB_ACTIONS: "true", RUNNER_ENVIRONMENT: "self-hosted", RUNNER_TEMP: t, GITHUB_WORKSPACE: REPO }]) {
+      const r = lauf("bash", [path.join(REPO, "tor/ci/erprobung.sh")], { env: { PATH: process.env.PATH, ...env } });
+      expect(r.code).toBe(2);
+      expect(r.err).toContain("nur auf einem Wegwerf-Runner von GitHub");
+      expect(readdirSync(t)).toEqual([]);
+    }
+  });
+  it("die Erprobung erreicht weder das echte Repository noch die Produktion: Stellvertreter und Hosts vor jedem Zugriff", () => {
+    const s = lies(path.join(REPO, "tor/ci/erprobung.sh"));
+    const hosts = s.indexOf("sudo tee -a /etc/hosts");
+    expect(hosts).toBeGreaterThan(0);
+    expect(s.indexOf("vorbereitung \"$h zeigt nicht nur auf 127.0.0.1\"")).toBeGreaterThan(hosts);
+    for (const z of ["git clone -q \"$1\"", "tor k1 kandidat", "tor k2 ausliefern", "oeffentlich()"]) expect(s.indexOf(z), z).toBeGreaterThan(hosts);
+    expect(s).toMatch(/printf '127\.0\.0\.1 github\.com %s\\n' "\$APP"/);
+    expect(s).toContain("APP=app.centric-dienstplanung.de");
   });
 });

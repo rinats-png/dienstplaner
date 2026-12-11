@@ -29,7 +29,7 @@ jobs:
         run: |
           shellcheck --version
           shopt -s nullglob
-          skripte=(deploy/*.sh deploy/autonom/*.sh tor/*.sh tor/lib/*.sh tor/werkzeug/*.sh tor/tor-ssh)
+          skripte=(deploy/*.sh deploy/autonom/*.sh tor/*.sh tor/lib/*.sh tor/werkzeug/*.sh tor/ci/*.sh tor/tor-ssh)
           printf 'prüfe: %s\n' "${skripte[@]}"
           shellcheck -x "${skripte[@]}"
 
@@ -113,6 +113,8 @@ jobs:
         run: npx vitest run pruefungen/w88-f14e-haertung.test.js pruefungen/w88-f14-blatt.test.js pruefungen/w88-f14b-schluessel.test.js --reporter=verbose
       # E-DEPLOY-1a (M-3): Freigabetor und Ausführer-Modus gegen Attrappen. Nicht als root (die „ohne root“-Fälle
       # prüften sonst nichts) und ohne übersprungene Tests: Fehlt eine Voraussetzung, ist der Job rot, nicht still grün.
+      # Frist je Test 60 s: Viele Fälle starten das Tor mehrfach als echte Prozesse; auf dem Runner (zwei Kerne, fünf
+      # Dateien parallel) reißt die Vorgabe von 5 s, ohne dass eine Prüfung scheitert. Inhalt der Prüfungen unverändert.
       - name: Tor gegen Attrappen (E-DEPLOY-1a)
         run: |
           set -euo pipefail
@@ -120,5 +122,5 @@ jobs:
           for w in /usr/bin/git /usr/bin/ssh-keygen /usr/bin/python3; do [[ -x "$w" ]] || { echo "::error::$w fehlt"; exit 1; }; done
           npx vitest run pruefungen/edeploy1-freigabetor.test.js pruefungen/edeploy1a-ausfuehrer.test.js \
             pruefungen/edeploy1a-installieren.test.js pruefungen/edeploy1a-tor-ssh.test.js pruefungen/edeploy1a-workflows.test.js \
-            --reporter=verbose --reporter=json --outputFile.json="$RUNNER_TEMP/tor-tests.json"
+            --testTimeout=60000 --reporter=verbose --reporter=json --outputFile.json="$RUNNER_TEMP/tor-tests.json"
           node -e 'const r = require(process.argv[1]); if (!(r.numTotalTests > 0) || r.numPendingTests !== 0 || r.numTodoTests !== 0) { console.log("::error::Prüfungen des Tors übersprungen"); process.exit(1); }' "$RUNNER_TEMP/tor-tests.json"
