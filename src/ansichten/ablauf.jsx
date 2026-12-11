@@ -117,8 +117,7 @@ export function Ablaufdiagramm({ sitz, gehZu, kompakt }) {
                 style={{ minWidth: kompakt ? 132 : 168, padding: kompakt ? "12px 13px" : "15px 16px",
                   borderRadius: "var(--v4-r-gross)", cursor: "pointer", position: "relative",
                   background: st.ok ? C.okLight : aktuell ? `${f}12` : C.bg,
-                  outline: offen === st.id ? `2px solid ${C.accent}` : aktuell ? `2px solid ${f}` : "none",
-                  opacity: st.mein ? 1 : .62 }}>
+                  outline: offen === st.id ? `2px solid ${C.accent}` : aktuell ? `2px solid ${f}` : "none" }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 7 }}>
                   <span style={{ width: 20, height: 20, borderRadius: "var(--v4-r-pille)", flexShrink: 0, display: "flex",
                     alignItems: "center", justifyContent: "center", fontSize: 11, fontWeight: 700, ...NUM,
@@ -351,8 +350,7 @@ export function Ablaufansicht({ sitz, akt, gehZu }) {
         <CardHead right={<Lab>Antippen für Erklärungen</Lab>}>Alle Stationen im Einzelnen</CardHead>
         {stationen.map((st, i) => (
           <div key={st.id} style={{ padding: "18px 22px",
-            borderBottom: i < stationen.length - 1 ? `1px solid ${C.lineSoft}` : "none",
-            opacity: st.mein ? 1 : .68 }}>
+            borderBottom: i < stationen.length - 1 ? `1px solid ${C.lineSoft}` : "none" }}>
             <div style={{ display: "flex", alignItems: "center", gap: 13, flexWrap: "wrap", marginBottom: 9 }}>
               <span style={{ width: 24, height: 24, borderRadius: "var(--v4-r-pille)", flexShrink: 0, display: "flex",
                 alignItems: "center", justifyContent: "center", fontSize: 11.5, fontWeight: 700, ...NUM,
