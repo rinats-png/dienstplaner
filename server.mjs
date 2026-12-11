@@ -41,6 +41,7 @@ import { betreiberSitzungenOhneFaktorBeenden } from "./server/lib/betreiber-zwei
 import { schreibstopp, alleFrei } from "./server/lib/raumsperre.mjs";
 import { testbetriebeAufraeumen } from "./server/lib/aufraeumen.mjs";
 import { datenschutzLauf, modusAusUmgebung } from "./server/lib/datenschutzlauf.mjs";
+import { spurFristLauf } from "./server/lib/spurfrist.mjs";
 import { zustand, oeffentlich, detailErlaubt, ueberwachungStarten } from "./server/lib/gesund.mjs";
 import { nachfassen, zustellungAufraeumen } from "./server/lib/versand.mjs";
 import { pushBetriebBeobachten } from "./server/lib/push-betrieb.mjs";
@@ -702,6 +703,17 @@ if ((process.env.CENTRIC_AUFRAEUMEN || "an").trim().toLowerCase() !== "aus") {
       if (!d.uebersprungen) console.log(`Datenschutzlauf: Regeln vorläufig: ${d.regelnVorlaeufig.join(", ") || "keine"}`);
     } catch (e) {
       console.error("Datenschutzlauf fehlgeschlagen:", e && e.message ? e.message : e);
+    }
+    /* RECHT-1 R-06: Spur und Herkunftskürzel im Vermerk der Nachfassliste nach 30 Tagen — täglich, unabhängig vom
+       Modus des Datenschutzlaufs. Gelöscht wird nur bei bestätigter Löschregel (AUFB-SPUR-01,
+       AUFB-SELBSTSTART-HERKUNFT-01, loeschregeln.mjs); sonst nur gezählt (lib/spurfrist.mjs). */
+    try {
+      const f = await spurFristLauf(getStore({ name: "centric", consistency: "strong" }));
+      console.log(`Spurfrist: Spur ${f.spur.loescht ? `${f.spur.geloescht} gelöscht` : `${f.spur.faellig} fällig (Regel vorläufig)`}, `
+        + `Herkunft ${f.herkunft.loescht ? `${f.herkunft.entfernt} entfernt` : `${f.herkunft.faellig} fällig (Regel vorläufig)`}`
+        + `${f.spur.fehler || f.herkunft.fehler ? `, Fehler: ${f.spur.fehler || f.herkunft.fehler}` : ""}`);
+    } catch (e) {
+      console.error("Spurfrist fehlgeschlagen:", e && e.message ? e.message : e);
     }
     /* B-3 (b): ab Tag 61 nach der Aktivierung je Betrieb ein Hinweis an die Leitung (nur App), kein Entzug
        (lib/b3-uebergang.mjs). Ohne aktivierten Betrieb (Entwurfsmodell aus) schreibt der Lauf nichts. */

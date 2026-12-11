@@ -37,7 +37,7 @@ describe("L1 — Tafel der Löschregeln", () => {
     expect([...gesperrteArten(LOESCHREGELN, HEUTE)]).toEqual(["planerRueckgaengig"]);
     /* W200: + lohnunterlagen (AUFB-LOHN-01) und uebergaben (AUFB-UEBERGABE-01), Regelstatus vorläufig; löschen nichts. */
     /* W205: + testanspruch (AUFB-TESTANSPRUCH-01), vorläufig bis zur Bestätigung; löscht nichts. */
-    expect(vorlaeufigeRegeln(LOESCHREGELN, HEUTE)).toEqual(["inAppSicherungen", "lohnunterlagen", "moduldaten", "modulprotokoll", "planerRueckgaengig", "spur", "testanspruch", "uebergaben"]);
+    expect(vorlaeufigeRegeln(LOESCHREGELN, HEUTE)).toEqual(["inAppSicherungen", "lohnunterlagen", "moduldaten", "modulprotokoll", "planerRueckgaengig", "selbststartHerkunft", "spur", "testanspruch", "uebergaben"]);
     expect(gesperrteArten(alleBestaetigt(), HEUTE).size).toBe(0);
     expect(LOESCHREGELN.plandaten.gesetzlich).toMatch(/§ 16 Abs\. 2 ArbZG/);
   });
@@ -112,7 +112,7 @@ describe("L3/L4 — Datenschutzlauf und Zurückspielen mit der Tafel", () => {
     for (let i = 0; i < 25; i++) expect(nachher, `alt-${i}`).toContain(`sicherung:${R}:alt-${i}`); // In-App: vorläufig
     expect(v.sicherungenGeloescht).toBe(1);
     expect(v.sicherungenZurueckgehalten).toBe(5);
-    expect(v.regelnVorlaeufig).toEqual(["inAppSicherungen", "lohnunterlagen", "moduldaten", "modulprotokoll", "planerRueckgaengig", "spur", "testanspruch", "uebergaben"]);
+    expect(v.regelnVorlaeufig).toEqual(["inAppSicherungen", "lohnunterlagen", "moduldaten", "modulprotokoll", "planerRueckgaengig", "selbststartHerkunft", "spur", "testanspruch", "uebergaben"]);
     expect(v.zurueckgehalten).toEqual(expect.arrayContaining([expect.objectContaining({ raum: R, betrieb: "m1", planerRueckgaengig: 1 })]));
   });
 

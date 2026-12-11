@@ -75,7 +75,7 @@ import { baueLeerenBetrieb } from "./leerbetrieb.mjs";
 import { betriebstag } from "./betriebszeit.mjs";
 import { bestandSchreiben, bestandLesen, raumBelegt, voruebergehend } from "./bestand.mjs";
 import { raumLoeschen } from "./raumloeschung.mjs";
-import { unterRaumsperre } from "./raumsperre.mjs";
+import { unterRaumsperre, SELBSTSTARTS_SPERRE } from "./raumsperre.mjs";
 import { TESTTAGE } from "./aufraeumen.mjs";
 import {
   accountLesenPerId, accountAendern, testbetriebOffen, testbetriebVerbrauchen,
@@ -362,16 +362,18 @@ export const SELBSTSTARTS_MAX = 500;
  *   angelegt: string, laeuftAb: string, herkunft: string, einwilligung?: {stand: string, texte: string[], am: string}|null}} e
  */
 export async function selbststartVermerken(store, { raum, name, branche, email = null, zugaenge, angelegt, laeuftAb, herkunft, einwilligung = null }) {
-  const liste = (await store.get("selbststarts", { type: "json" })) || [];
-  liste.unshift({
-    raum, name: String(name).trim(), branche,
-    email: email ? String(email).trim() : null,
-    zugaenge, angelegt,
-    laeuftAb, herkunft,
-    /* Nachweis der Zustimmung zu den Rechtstexten (einwilligung.mjs): Stand, Textkennungen, Zeitpunkt — kein Personenbezug. */
-    ...(einwilligung ? { einwilligung } : {}),
+  await unterRaumsperre(SELBSTSTARTS_SPERRE, async () => {
+    const liste = (await store.get("selbststarts", { type: "json" })) || [];
+    liste.unshift({
+      raum, name: String(name).trim(), branche,
+      email: email ? String(email).trim() : null,
+      zugaenge, angelegt,
+      laeuftAb, herkunft,
+      /* Nachweis der Zustimmung zu den Rechtstexten (einwilligung.mjs): Stand, Textkennungen, Zeitpunkt — kein Personenbezug. */
+      ...(einwilligung ? { einwilligung } : {}),
+    });
+    await store.setJSON("selbststarts", liste.slice(0, SELBSTSTARTS_MAX));
   });
-  await store.setJSON("selbststarts", liste.slice(0, SELBSTSTARTS_MAX));
 }
 
 /* --------------------------------------------------------------------------
