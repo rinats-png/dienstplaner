@@ -38,13 +38,16 @@ test.describe.serial("Geführte 2FA-Einrichtung (Nr. 47)", () => {
     const bcode = process.env[BETREIBER_VAR];
     if (!bcode) throw new Error("Kein Betreibercode (global-setup.mjs gelaufen?)");
     const bt = (await api("/api/anmelden", { methode: "POST", rumpf: { zugangscode: bcode } })).token;
-    const raum = `faktor-e2e-${Date.now().toString(36)}`;     // zeit-ok: nur eindeutiger Raumname je Lauf
-    const a = await api("/api/bestand-anlegen", { methode: "POST", token: bt, rumpf: { bestand: raum, vorlage: "leer", name: "Haus Faktor E2E" } });
-    if (a.status !== 200) throw new Error(`Betrieb ${a.status}`);
-    const z = await api("/api/zugaenge", { methode: "POST", token: bt, rumpf: { bestand: raum,
-      eintraege: BREITEN.map(() => ({ rolle: "leitung", personId: null })) } });
-    if (z.status !== 200) throw new Error(`Zugang ${z.status}`);
-    BREITEN.forEach(([name], i) => { CODES[name] = z.zugaenge[i].code; });
+    /* Je Breite ein eigener Betrieb: Ein Erstanmeldecode (Leitung ohne Person) legt bei der ersten Anmeldung die erste Leitungsperson
+       des leeren Betriebs an; ein zweiter Code im selben Betrieb gilt danach nicht mehr (erstleitung.mjs, grund „belegt“). */
+    for (const [name] of BREITEN) {
+      const raum = `faktor-e2e-${name}-${Date.now().toString(36)}`;     // zeit-ok: nur eindeutiger Raumname je Lauf
+      const a = await api("/api/bestand-anlegen", { methode: "POST", token: bt, rumpf: { bestand: raum, vorlage: "leer", name: `Haus Faktor E2E ${name}` } });
+      if (a.status !== 200) throw new Error(`Betrieb ${a.status}`);
+      const z = await api("/api/zugaenge", { methode: "POST", token: bt, rumpf: { bestand: raum, eintraege: [{ rolle: "leitung", personId: null }] } });
+      if (z.status !== 200) throw new Error(`Zugang ${z.status}`);
+      CODES[name] = z.zugaenge[0].code;
+    }
   });
 
   test.beforeEach(async ({}, testInfo) => {
