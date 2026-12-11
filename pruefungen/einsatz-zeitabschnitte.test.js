@@ -237,8 +237,17 @@ describe("Ruhezeit ab dem tatsächlichen Dienstende", () => {
     expect(ruheNachEinsatz("2026-12-03T05:00:00Z", "2026-12-03T17:00:00Z", { einstellung: 13 }).unterschritten).toBe(true);
     expect(ruheNachEinsatz("2026-12-03T05:00:00Z", "2026-12-03T17:00:00Z", { einstellung: "kaputt" }).noetigStunden).toBe(11);
   });
-  it("fehlende oder überschneidende Zeiten sind nicht bewertbar, nie „in Ordnung“", () => {
-    for (const [a, b] of [[null, "2026-12-03T17:00:00Z"], ["2026-12-03T05:00:00Z", undefined], ["2026-12-03T05:00", "2026-12-03T17:00:00Z"], ["2026-12-03T18:00:00Z", "2026-12-03T17:00:00Z"]]) {
+  it("Überschneidung: eigener sichtbarer Befund, keine Bewertung (C-2)", () => {
+    const r = ruheNachEinsatz("2026-12-03T18:00:00Z", "2026-12-03T17:00:00Z");
+    expect(r).toMatchObject({ bewertbar: false, befund: { art: "warnung", code: EINSATZ_BEFUND.UEBERSCHNEIDUNG } });
+    expect("unterschritten" in r).toBe(false);
+    expect(ruheNachEinsatz("2026-12-03T18:00:00Z", "2026-12-03T18:00:00Z").bewertbar).toBe(true);   // genau anschließend: Ruhe 0, unterschritten
+    expect(ruheNachEinsatz("2026-12-03T18:00:00Z", "2026-12-03T18:00:00Z").unterschritten).toBe(true);
+    const f = ruheFolge([{ startAm: "2026-12-03T05:00:00Z", endeAm: "2026-12-03T20:00:00Z" }, { startAm: "2026-12-03T18:00:00Z", endeAm: "2026-12-03T23:00:00Z" }]);
+    expect(f[0].befund.code).toBe(EINSATZ_BEFUND.UEBERSCHNEIDUNG);
+  });
+  it("fehlende Zeiten sind nicht bewertbar, nie „in Ordnung“", () => {
+    for (const [a, b] of [[null, "2026-12-03T17:00:00Z"], ["2026-12-03T05:00:00Z", undefined], ["2026-12-03T05:00", "2026-12-03T17:00:00Z"]]) {
       const r = ruheNachEinsatz(a, b);
       expect(r.bewertbar).toBe(false);
       expect("unterschritten" in r).toBe(false);
@@ -279,6 +288,26 @@ describe("Schutz abgeschlossener Monate", () => {
   it("Monat nach Ortszeit, nicht nach UTC: 31.10. 23:30 UTC liegt schon im 01.11. Berlin", () => {
     expect(einsatzAbschlussSperre(zu(["2026-11"]), "2026-10-31T23:30:00Z", "2026-11-01T02:00:00Z")).toMatchObject({ monat: "2026-11" });
     expect(einsatzAbschlussSperre(zu(["2026-10"]), "2026-10-31T23:30:00Z", "2026-11-01T02:00:00Z")).toBeNull();
+  });
+  it("lange Spanne: ein abgeschlossener Monat weit hinten wird gefunden oder die Spanne fail-closed abgewiesen (B-1)", () => {
+    /* 2027-01-01 bis 2027-02-10 (40 Tage): früher null (Deckel nach 16 Tagen), jetzt nie „nicht gesperrt“ */
+    const s = einsatzAbschlussSperre(zu(["2027-02"]), "2026-12-31T23:00:00Z", "2027-02-10T10:00:00Z");
+    expect(s).not.toBeNull();
+    expect(s).toMatchObject({ status: 422, code: EINSATZ_FEHLER.UNPLAUSIBEL });
+    /* 2027-01-20 bis 2027-02-10 (21 Tage) liegt ebenfalls über der Hartgrenze */
+    expect(einsatzAbschlussSperre(zu(["2027-02"]), "2027-01-20T10:00:00Z", "2027-02-10T10:00:00Z")).toMatchObject({ status: 422 });
+    /* innerhalb der Hartgrenze (14 Tage) wird bis zum letzten Tag geprüft */
+    expect(einsatzAbschlussSperre(zu(["2027-02"]), "2027-01-28T10:00:00Z", "2027-02-10T10:00:00Z")).toMatchObject({ status: 409, code: "MONAT_ABGESCHLOSSEN", monat: "2027-02" });
+    expect(einsatzAbschlussSperre(zu(["2027-02"]), "2027-01-27T10:00:00Z", "2027-02-10T09:59:00Z")).toMatchObject({ status: 409, monat: "2027-02" });
+    expect(einsatzAbschlussSperre(zu(["2027-03"]), "2027-02-27T10:00:00Z", "2027-03-01T05:00:00Z")).toMatchObject({ monat: "2027-03" });
+    expect(einsatzAbschlussSperre(zu([]), "2027-01-28T10:00:00Z", "2027-02-10T10:00:00Z")).toBeNull();
+  });
+  it("Grenzfall: genau 14 Tage sind zulässig und werden vollständig geprüft, eine Minute mehr nicht", () => {
+    expect(einsatzAbschlussSperre(zu(["2027-01"]), "2027-01-01T00:00:00Z", "2027-01-15T00:00:00Z")).toMatchObject({ status: 409, monat: "2027-01" });
+    expect(einsatzAbschlussSperre(zu([]), "2027-01-01T00:00:00Z", "2027-01-15T00:00:00Z")).toBeNull();
+    expect(einsatzAbschlussSperre(zu([]), "2027-01-01T00:00:00Z", "2027-01-15T00:01:00Z")).toMatchObject({ status: 422, code: EINSATZ_FEHLER.UNPLAUSIBEL });
+    /* 14 Tage, aber Beginn spät am Abend: 15 angeschnittene Kalendertage, der letzte wird noch geprüft */
+    expect(einsatzAbschlussSperre(zu(["2027-02"]), "2027-01-27T23:30:00Z", "2027-02-10T23:30:00Z")).toMatchObject({ status: 409, monat: "2027-02" });
   });
   it("ungültige Zeitpunkte: keine stille Freigabe", () => {
     expect(einsatzAbschlussSperre(zu([]), "x", "y")).toMatchObject({ status: 422 });

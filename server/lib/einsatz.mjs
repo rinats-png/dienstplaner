@@ -53,6 +53,7 @@ export const EINSATZ_BEFUND = Object.freeze({
   PAUSE_AUSSERHALB: "EINSATZ_PAUSE_AUSSERHALB",
   TAGESGRENZE: "EINSATZ_TAGESGRENZE",
   FEIERTAG_UNBEKANNT: "EINSATZ_FEIERTAG_STANDORT_UNBEKANNT",
+  UEBERSCHNEIDUNG: "EINSATZ_UEBERSCHNEIDUNG",
 });
 
 const ISO_ZEIT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})$/;
@@ -217,12 +218,13 @@ export function einsatzAuswerten(einsatz, opt = {}) {
  * (Opt-out, Tarif, § 5 Abs. 2/3 ArbZG) werden nicht unterstellt; `unterschritten` false heisst nur „Grundregel erfüllt“.
  * @param {string} endeAm tatsächliches Ende des vorigen Einsatzes @param {string} naechsterBeginnAm Beginn des nächsten (Ist oder Plan)
  * @param {{einstellung?: unknown}} [opt] einstellung = einstellungen.ruhezeit des Betriebs (ruhezeitLage: nie unter 11 h)
- * @returns {{bewertbar: false, grund: string} | {bewertbar: true, stunden: number, noetigStunden: number, unterschritten: boolean, hinweis: string}}
+ * @returns {{bewertbar: false, grund: string, befund?: {art: string, code: string, text: string}} | {bewertbar: true, stunden: number, noetigStunden: number, unterschritten: boolean, hinweis: string}}
  */
 export function ruheNachEinsatz(endeAm, naechsterBeginnAm, opt = {}) {
   const e = lesen(endeAm), n = lesen(naechsterBeginnAm);
   if (e === null || n === null) return { bewertbar: false, grund: "Ende oder nächster Beginn fehlt als vollständiger Zeitpunkt." };
-  if (n < e) return { bewertbar: false, grund: "Der nächste Beginn liegt vor dem Ende des vorigen Einsatzes (Überschneidung)." };
+  if (n < e) return { bewertbar: false, grund: "Der nächste Beginn liegt vor dem Ende des vorigen Einsatzes (Überschneidung).",
+    befund: { art: "warnung", code: EINSATZ_BEFUND.UEBERSCHNEIDUNG, text: "Zwei Einsätze derselben Person überschneiden sich; die Ruhezeit lässt sich nicht bewerten. Bitte durch die Leitung klären." } };
   const lage = ruhezeitLage(opt.einstellung);
   const stunden = (n - e) / 3600000;
   return { bewertbar: true, stunden: Math.round(stunden * 100) / 100, noetigStunden: lage.stunden, unterschritten: stunden < lage.stunden,
@@ -249,15 +251,18 @@ export function ruheFolge(einsaetze, opt = {}) {
 export function einsatzAbschlussSperre(m, startAm, endeAm, zone = BETRIEBSZONE) {
   const s = lesen(startAm), e = lesen(endeAm);
   if (s === null || e === null || e < s || !zoneErlaubt(zone)) return { status: 422, code: EINSATZ_FEHLER.ZEIT_UNGUELTIG, grund: "Zeitpunkte des Einsatzes ungültig." };
+  /* Fail-closed: eine Spanne über der Hartgrenze wird nie teilweise geprüft (sonst fielen spätere Monate still durch). */
+  if (e - s > EINSATZ_HARTGRENZE_TAGE * 1440 * MIN) return { status: 422, code: EINSATZ_FEHLER.UNPLAUSIBEL, grund: `Ein Einsatz über ${EINSATZ_HARTGRENZE_TAGE} Tage ist nicht plausibel.` };
   let tag = betriebstag(new Date(s), zone);
   const letzter = betriebstag(new Date(Math.max(s, e - 1)), zone);
-  for (let n = 0; n <= EINSATZ_HARTGRENZE_TAGE + 1; n++) {
+  /* höchstens Hartgrenze + 2 Kalendertage (Anfangs- und Endtag angeschnitten); danach nie „nicht gesperrt“ */
+  for (let n = 0; n <= EINSATZ_HARTGRENZE_TAGE + 2; n++) {
     const sp = abschlussSperre(m, tag);
     if (sp) return sp;
-    if (tag >= letzter) break;
+    if (tag >= letzter) return null;
     tag = addDays(tag, 1);
   }
-  return null;
+  return { status: 422, code: EINSATZ_FEHLER.UNPLAUSIBEL, grund: "Die Tage des Einsatzes ließen sich nicht vollständig prüfen." };
 }
 
 /**
