@@ -81,6 +81,7 @@ import { istProduktion } from "./umgebung.mjs";
 import { sendeMail, anwendungsAdresse } from "./post.mjs";
 import { smtpStatus } from "./post-smtp.mjs";
 import { sendePush } from "./webpush.mjs";
+import { pushBetriebBeobachten } from "./push-betrieb.mjs";
 import { ZUSTELLARTEN, istNotruf } from "./mitteilungen.mjs";
 import { bestandLesenStreng as bestandLesen } from "./bestand.mjs";
 import { hinweis, pushZiel, betrifftEntwurf, backoffPlan, versucheMax, naechsterVersuch,
@@ -472,6 +473,11 @@ async function kanalZustellen(store, { raum, bestand, m, n, p, kanal, jetzt, uhr
   /* E-14: Resturlaub-Hinweise aus Demo- und Prüfbetrieben gehen nie hinaus (Mail und Push), auch nicht mit
      CENTRIC_TESTRAUM_MAIL — keine Nachricht an echte Personen (resturlaub-hinweise.mjs). */
   if (resturlaubHinweisNieHinaus(raum, m, n)) return status("uebersprungen", { grund: "testraum" });
+
+  /* PUSH-1: Zustellung an Geräte gesperrt (Sicherheitsabschaltung): endgültig übersprungen, kein Versuch, keine
+     Wiederholung und kein Nachholen nach der Aufhebung (sonst käme danach ein Schwall alter Hinweise). Die Mitteilung
+     bleibt in der Anwendung; Mail ist nicht betroffen. */
+  if (kanal === "push" && pushBetriebBeobachten().zustellungGesperrt) return status("uebersprungen", { grund: "push-gesperrt" });
 
   let an = null, anmeldung = null;
   if (kanal === "mail") {
