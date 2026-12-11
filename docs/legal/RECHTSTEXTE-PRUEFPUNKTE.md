@@ -1,0 +1,61 @@
+# Rechtstexte R3.2: Prüfpunkte für die externe Rechtsprüfung
+
+Stand 2026-12-11. KI-gestützte Zusammenstellung, keine Rechtsberatung, keine Rechtsfreigabe. Grundlage: Betreiberentscheidung 11.12.2026 (REGEL-1 Option B: alle fünf angezeigten Texte bleiben; A1-G Option B: Gesellschaft nicht beurkundet, Anbieter ist die natürliche Person).
+
+Zweck: In den Texten `rechtliches/impressum.md`, `datenschutz.md`, `agb.md`, `auftragsverarbeitung.md` und `verarbeitungsverzeichnis.md` stehen die Marken „ZU_KLAEREN“ nur noch für Angaben, die der Betreiber liefern oder entscheiden muss (Kennungen B-nn, `rechtliches/PLATZHALTER.md`). Rechtsfragen, die früher als Marke im Text standen, stehen hier gesammelt. Sie sind **nicht geklärt**; ihr Wegfall als Marke bedeutet keine rechtliche Freigabe. Alle fünf Texte tragen weiter den Status ENTWURF und damit den Warnhinweis in der Anwendung.
+
+## Gründungsstand (alle Texte, Website)
+
+| Nr. | Prüfpunkt | Betrifft |
+|---|---|---|
+| P-01 | Anbieter ist die natürliche Person, die Gründung der Unternehmergesellschaft ist „in Vorbereitung“. Prüfen, ob diese Formulierung (beabsichtigte Firma „CENTRIC UG (haftungsbeschränkt)“) vor Beurkundung zulässig und nicht irreführend ist (§ 5a, § 11 GmbHG, Firmen- und Wettbewerbsrecht). | Impressum, Datenschutz, AGB, AVV, VVT, Website |
+| P-02 | Rechtsfolgen des Handelns im eigenen Namen vor Errichtung und Eintragung (unbeschränkte persönliche Haftung); Wechsel auf die Gesellschaft später (Vertragsübernahme mit Zustimmung des Kunden, Neuabschluss, Mitteilung); Verhältnis zu einer möglichen Vorgründungs- oder Vorgesellschaft nach Beurkundung. | AGB § 1, AVV, Impressum |
+| P-03 | Anbieter als natürliche Person: Pflichtangaben nach § 5 DDG (Wirtschafts-Identifikationsnummer, Gewerbeanmeldung), Wegfall des Abschnitts „Aufsichtsbehörde“ (keine zulassungspflichtige Tätigkeit angenommen), Wegfall von „Vertretungsberechtigte“. | Impressum |
+
+## Impressum
+
+| Nr. | Prüfpunkt |
+|---|---|
+| P-04 | Verbraucherstreitbeilegung: Hinweis „nicht bereit und nicht verpflichtet“ (§ 36 VSBG) bei einem Angebot nur für Unternehmer; was gilt, sobald Verbraucher Kunden sein können. |
+| P-05 | Standardabschnitte zur Haftung für Inhalte und Links (aus dem Altbestand; §§ 7 bis 10 DDG), Notwendigkeit und Normverweise. |
+| P-06 | Inhaltlich Verantwortlicher nach § 18 Abs. 2 MStV: ob das Angebot journalistisch-redaktionell gestaltete Inhalte enthält; Normfassung über die Landesmedienanstalt (nicht gegengeprüft). |
+
+## Datenschutzerklärung und Verarbeitungsverzeichnis
+
+| Nr. | Prüfpunkt |
+|---|---|
+| P-07 | Zuständige Aufsichtsbehörde (§ 40 BDSG) bei einer natürlichen Person als Verantwortlichem; Niederlassung nach Anschrift (siehe B-07). |
+| P-08 | Benennungspflicht einer Datenschutzbeauftragten Person (Art. 37 DSGVO, § 38 BDSG), unabhängig von der Betreiberangabe B-06. |
+| P-09 | Rechtsgrundlagen je Prozess; die Interessenabwägungen nach Art. 6 Abs. 1 lit. f DSGVO sind noch nicht dokumentiert. |
+| P-10 | Einordnung der Endgerätezugriffe nach § 25 TDDDG (Abs. 1 oder Abs. 2) für Anwendung und Website (Sitzungs-Cookie, Sitzungsschlüssel, Gerätepuffer, Service Worker, Push, Darstellungswahl). |
+| P-11 | Übermittlungsgrundlage je Push-Dienst der Browserhersteller (Drittland), Art. 44 ff. DSGVO. |
+| P-12 | Gemeinsamer öffentlicher Demobetrieb: Rechtsgrundlage, Erforderlichkeit der Speicherdauer (B-08), Löschzusage erst bei belegtem Datenschutzlauf, Wirkung auf Sicherungskopien; 90 Tage Aufbewahrung der Testbetriebe (Produktentscheidung). |
+| P-13 | Aufbewahrungsfristen nach § 147 AO und § 257 HGB (Fundstellen am 2026-12-11 abgerufen): ob der Anbieter Kaufmann ist und welche Belegarten anfallen. |
+| P-14 | Standortprüfung beim Stempeln: Erforderlichkeit, Mitbestimmung, Datenschutz-Folgenabschätzung (Prüfung im Betrieb des Kunden). |
+| P-15 | Art. 30 Abs. 1 DSGVO: Verzeichnispflicht und Umfang für den Anbieter als natürliche Person. |
+
+## AGB und Einzelvertrag
+
+| Nr. | Prüfpunkt |
+|---|---|
+| P-16 | Gesamtkontrolle nach §§ 305 ff. BGB im Unternehmerverkehr; ausdrücklich zu prüfen sind Haftung (§ 8), Änderungsklausel und Zustimmungsfiktion (§ 10), automatische Hochstufung (§ 4 Abs. 3), Freistellung (§ 7 Abs. 7), Verfügbarkeits- und Gewährleistungsklausel (§ 6 Abs. 1). |
+| P-17 | Bestätigung der Unternehmereigenschaft im Bestellformular als Ausschluss von Verbrauchern (§ 1 Abs. 2); Folgen, falls dennoch ein Verbraucher bestellt. |
+| P-18 | Anwendbarkeit des Kapitels VI des Data Act auf CENTRIC (§ 5 Abs. 5, § 11 Abs. 2). |
+| P-19 | Doppelte Schriftformklausel (§ 13 Abs. 3). |
+| P-20 | Rangfolge der Vertragsbestandteile im Einzelvertrag, insbesondere Vorrang des AVV. |
+
+## Auftragsverarbeitungsvertrag
+
+| Nr. | Prüfpunkt |
+|---|---|
+| P-21 | Vollständigkeit nach Art. 28 Abs. 3 DSGVO; Auditrecht mit Anlassausnahme; Meldefrist als Ziel (24 Stunden nur, wenn belegt, B-11); Genehmigung der Unterauftragsverarbeiter (konkret, Anlage 2). |
+| P-22 | Haftungsregelung im Verhältnis zu AGB § 8 und Art. 82 DSGVO. |
+| P-23 | Natürliche Person als Auftragsverarbeiter im Gründungsstadium; Folgen eines späteren Wechsels auf die Gesellschaft. |
+| P-24 | Drittlandfragen des Hosters (Support- und Konzernzugriffe), soweit die IONOS-Unterlagen sie nicht beantworten (B-12). |
+
+## Worauf die Rechtsprüfung besonders achten soll
+
+1. Ob die Variante B (natürliche Person als Anbieter, Gründung „in Vorbereitung“) in allen fünf Texten und in der Website-Quelle durchgehend und widerspruchsfrei umgesetzt ist und keine bestehende Gesellschaft, keine Registereintragung und keine Umsatzsteuer-Identifikationsnummer behauptet.
+2. Ob der Wegfall der früheren Marken zu den Rechtsfragen P-01 bis P-24 eine unzulässige Abschwächung bedeutet (die Fragen stehen hier, nicht mehr im Text).
+3. Ob die verbliebenen Marken (B-nn) im Text als solche erkennbar sind und der Text dadurch nicht als veröffentlichungsreif gelten kann.
+4. Ob die technischen Aussagen (Sitzungsdauern, Kürzel der Herkunftsadresse, Standortprüfung) als Aussagen über den Quelltext-Stand und nicht über die Produktion formuliert sind.
