@@ -762,6 +762,10 @@ sichtbar. Es gibt keinen externen Dienst.
 
 Registrierungen, die schon bestehen, bleiben erhalten. Unbestätigte Konten löscht der tägliche Lauf nach Ablauf der Frist.
 
+**Grenze der Selbststart-Tagesgrenze.** Der Tageszähler der Selbstregistrierung (`SELBSTSTART_JE_TAG`, UTC-Tag) ist nur innerhalb eines Serverprozesses
+hintereinandergeschaltet. Bei genau einer Container-Instanz (heutiger Betrieb) ist die Grenze damit lückenlos; würden mehrere Instanzen dieselbe
+Ablage nutzen, wäre sie nicht atomar und müsste vorher nachgerüstet werden.
+
 ## 8. Planwirkung der Schichtmodelle einschalten (E-9, P2-27 B, P2-28 B)
 
 Betreiberentscheidung E-9 (2026-12-03): Die Schichtmodelle je Person wirken nur zukünftig, frühestens ab 01.01.2027, ab dem
