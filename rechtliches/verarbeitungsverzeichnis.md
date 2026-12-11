@@ -1,6 +1,6 @@
 # Verzeichnis von Verarbeitungstätigkeiten
 
-**Status: ENTWURF — in der Anwendung öffentlich einsehbar, keine abschließende Fassung.** Funktion: internes Verzeichnis nach Art. 30 DSGVO; keine Datenschutzinformation nach Art. 13 und kein Vertragsbestandteil. Revision R3.1, Stand 2026-12-10 (R3: 2026-12-09, R2: 2026-11-07). KI-gestützt vorbereiteter Arbeitsentwurf: keine Rechtsberatung, kein Kanzleigutachten, keine anwaltliche Prüfung, keine Rechtsfreigabe. Teil A ist das eigene Verzeichnis des Anbieters (Art. 30 Abs. 1), vervollständigt nach den Betreiberangaben vom 09.12.2026. Das Verzeichnis nach Art. 30 DSGVO ist ein internes Dokument des Anbieters; die Anzeige in der Anwendung ist eine Arbeitsfassung. Offene Angaben stehen als `[ZU_KLAEREN: …]`.
+**Status: ENTWURF — in der Anwendung öffentlich einsehbar, keine abschließende Fassung.** Funktion: internes Verzeichnis nach Art. 30 DSGVO; keine Datenschutzinformation nach Art. 13 und kein Vertragsbestandteil. Revision R3.2, Stand 2026-12-11 (R3.1: 2026-12-10, R3: 2026-12-09, R2: 2026-11-07). KI-gestützt vorbereiteter Arbeitsentwurf: keine Rechtsberatung, kein Kanzleigutachten, keine anwaltliche Prüfung, keine Rechtsfreigabe. Teil A ist das eigene Verzeichnis des Anbieters (Art. 30 Abs. 1), vervollständigt nach den Betreiberangaben vom 09.12.2026. Das Verzeichnis nach Art. 30 DSGVO ist ein internes Dokument des Anbieters; die Anzeige in der Anwendung ist eine Arbeitsfassung. `[ZU_KLAEREN: …]` kennzeichnet nur noch Angaben, die der Betreiber liefern oder entscheiden muss; solange eine solche Marke steht, ist der Text nicht veröffentlichungsreif. Offene Rechtsfragen für die externe Prüfung stehen gesammelt in `docs/legal/RECHTSTEXTE-PRUEFPUNKTE.md`.
 
 Der Anbieter tritt in zwei Rollen auf:
 
@@ -13,12 +13,12 @@ Kunden führen für ihre Verarbeitung ein eigenes Verzeichnis. Ein Ausgangspunkt
 
     Rinat Schmidt, Berliner Straße 49, 64839 Münster (die Gründung der CENTRIC UG (haftungsbeschränkt) ist in Vorbereitung)
     E-Mail: info@centric-dienstplanung.de
-    Datenschutzbeauftragte Person: [ZU_KLAEREN: Benennungspflicht prüfen; falls bestellt, Kontakt]
-    [ZU_KLAEREN: Übergang auf die Gesellschaft nach deren Eintragung (`impressum.md`)]
+    Datenschutzbeauftragte Person: [ZU_KLAEREN: B-06 bestellt (Name, Kontakt) oder nicht bestellt?]
+    Die Gesellschaft besteht noch nicht und ist nicht Verantwortliche (`impressum.md`).
 
-**Derzeitiger Stand (Betreiberangabe 09.12.2026):** keine echten Beschäftigtendaten (Angaben aus Testzugängen und Eingaben im öffentlichen Demozugang können von Interessenten stammen, siehe A4); kein Kundenvertrag nach Art. 28 DSGVO; keine Reichweitenmessung, kein Zahlungsdienst, keine Kundenverwaltungssoftware (CRM), kein Newsletterdienst. Mit IONOS besteht nach Betreiberangabe seit dem 09.12.2026 ein Vertrag zur Auftragsverarbeitung (Version 1.4, Stand 10/2026; Unterauftragnehmer siehe AVV Anlage 2). [ZU_KLAEREN: an den Vertragsunterlagen prüfen.]
+**Derzeitiger Stand (Betreiberangabe 09.12.2026):** keine echten Beschäftigtendaten (Angaben aus Testzugängen und Eingaben im öffentlichen Demozugang können von Interessenten stammen, siehe A4); kein Kundenvertrag nach Art. 28 DSGVO; keine Reichweitenmessung, kein Zahlungsdienst, keine Kundenverwaltungssoftware (CRM), kein Newsletterdienst. Mit IONOS besteht nach Betreiberangabe seit dem 09.12.2026 ein Vertrag zur Auftragsverarbeitung (Version 1.4, Stand 10/2026; Unterauftragnehmer siehe AVV Anlage 2). [ZU_KLAEREN: B-12 Abgleich mit den IONOS-Vertragsunterlagen.]
 
-Jeder Eintrag erhält einen Verantwortlichen im Haus, ein Prüfdatum und einen Beleg der Rechtsgrundlage. [ZU_KLAEREN: Zuständigkeiten.]
+Zuständig für jeden Eintrag ist der Anbieter selbst (natürliche Person); als Prüfdatum gilt das Stand-Datum der Revision dieses Dokuments; Belege der Rechtsgrundlage stehen in `datenschutz.md`.
 
 ---
 
@@ -33,8 +33,8 @@ Jeder Eintrag erhält einen Verantwortlichen im Haus, ein Prüfdatum und einen B
 | **Daten** | aufgerufene Adresse, Zeitpunkt, Statuscode, Datenmenge, Browserkennung, IP-Adresse |
 | **Rechtsgrundlage** | Art. 6 Abs. 1 lit. f DSGVO (Interessenabwägung zu dokumentieren) |
 | **Empfänger** | IONOS SE (Hosting, Produktionsserver in Spanien, EU); Unterauftragnehmer von IONOS nach AVV Anlage 2 (u. a. Arsys Internet S.L.U., Acronis Germany GmbH für Cloud Backup). Website ohne Reichweitenmessung und ohne eingebundene Drittdienste |
-| **Drittland** | keines belegt [ZU_KLAEREN: Support- und Konzernzugriffe von IONOS; Speicherregion der Acronis-Sicherung nicht bestätigt] |
-| **Löschfrist** | [ZU_KLAEREN: je Protokollart (Anwendung: Hash der Herkunft 30 Tage laut Quelltext, wirksam im Löschmodus „an“; Proxy, Container, Hoster: Felder und Fristen unbekannt)] |
+| **Drittland** | keines belegt [ZU_KLAEREN: B-12 Support- und Konzernzugriffe von IONOS; B-13 Speicherregion der Acronis-Sicherung nicht bestätigt] |
+| **Löschfrist** | je Protokollart: Anwendungsprotokoll mit Hash der Herkunft 30 Tage laut Quelltext, wirksam im Löschmodus „an“; Container-Protokoll höchstens drei Dateien zu je 10 MB (`deploy/compose.yml`); Proxy und Hoster [ZU_KLAEREN: B-13 Felder und Fristen] |
 | **Maßnahmen** | `tom-register.md` |
 
 ## A2 Anmeldung, Sitzung, Missbrauchsabwehr
@@ -46,7 +46,7 @@ Jeder Eintrag erhält einen Verantwortlichen im Haus, ein Prüfdatum und einen B
 | **Daten** | Code-HMAC oder Kontodaten (E-Mail, Passwort-Hash), Sitzungs-Hash, Zeit, Rolle, Betriebskennung, Hash der Herkunft |
 | **Rechtsgrundlage** | Art. 6 Abs. 1 lit. b (Vertragspartner) oder lit. f (Sicherheit); Art. 32 ist Pflicht, keine Rechtsgrundlage |
 | **Empfänger** | IONOS SE |
-| **Löschfrist** | Sitzung 12 h/30 min Untätigkeit (Betreiber 2 h); Protokoll 30 Tage laut Quelltext [ZU_KLAEREN: wirksam nur im Löschmodus „an“] |
+| **Löschfrist** | Sitzung 12 h/30 min Untätigkeit (Betreiber 2 h); Protokoll 30 Tage laut Quelltext, wirksam nur im Löschmodus „an“ |
 
 ## A3 Anfragen und Support
 
@@ -57,7 +57,7 @@ Jeder Eintrag erhält einen Verantwortlichen im Haus, ein Prüfdatum und einen B
 | **Daten** | Name, E-Mail, Inhalt |
 | **Rechtsgrundlage** | Art. 6 Abs. 1 lit. b (vorvertraglich/Vertrag) oder lit. f |
 | **Empfänger** | IONOS SE als E-Mail-Anbieter (Kontaktpostfach nur bei IONOS, keine Weiterleitung; Unterauftragnehmer 1&1 Mail & Media GmbH, ggf. Open-Xchange GmbH für Webmail); kein Supportdienstleister |
-| **Löschfrist** | [ZU_KLAEREN: nach Abschluss der Bearbeitung; der Altbestand nannte 24 Monate ohne Begründung — nicht übernommen] |
+| **Löschfrist** | nach Abschluss der Bearbeitung der Anfrage, soweit keine Aufbewahrungspflicht entgegensteht (der Altbestand nannte 24 Monate ohne Begründung; nicht übernommen) |
 
 ## A4 Testzugang, Selbststart, Demo, Registrierung
 
@@ -68,7 +68,7 @@ Jeder Eintrag erhält einen Verantwortlichen im Haus, ein Prüfdatum und einen B
 | **Daten** | Betriebsname, Branche, Bundesland, optional E-Mail, Zeitpunkte, Status; Eingaben von Besuchern im gemeinsamen Demobetrieb |
 | **Rechtsgrundlage** | Art. 6 Abs. 1 lit. b bei natürlichen Personen, sonst lit. f |
 | **Empfänger** | IONOS SE (Hosting; Versand der Mails über das IONOS-Postfach per SMTP, Stand Betriebsunterlagen 03./04.12.2026); Resend nicht eingesetzt |
-| **Löschfrist** | Quelltext: 30 Tage Test plus 90 Tage, danach Löschung; Erforderlichkeit der 90 Tage zu begründen [ZU_KLAEREN]. Selbststart, Registrierung und Demo sind im Quelltext standardmäßig aus; Schalterstand der Produktion am 10.12.2026 (geprüft): Demo an, Selbststart und Registrierung aus; Testbetriebe aus früherem Selbststart noch gespeichert [ZU_KLAEREN: Speicherdauer der Eingaben im Demobetrieb] |
+| **Löschfrist** | Quelltext: 30 Tage Test plus 90 Tage, danach Löschung; Zweck der 90 Tage: Übernahme in einen Vertrag (AGB § 3 Abs. 4). Selbststart, Registrierung und Demo sind im Quelltext standardmäßig aus; Schalterstand der Produktion am 10.12.2026 (geprüft): Demo an, Selbststart und Registrierung aus; Testbetriebe aus früherem Selbststart noch gespeichert [ZU_KLAEREN: B-08 Speicherdauer der Eingaben im Demobetrieb] |
 
 ## A5 Vertrags- und Kundenverwaltung
 
@@ -78,7 +78,7 @@ Jeder Eintrag erhält einen Verantwortlichen im Haus, ein Prüfdatum und einen B
 | **Betroffene** | Ansprechpersonen der Kunden |
 | **Daten** | Firma, Anschrift, Ansprechpersonen, Tarif, Standorte, Vertragsstatus |
 | **Rechtsgrundlage** | Art. 6 Abs. 1 lit. b oder lit. f |
-| **Empfänger** | keine Kundenverwaltungssoftware (Betreiberangabe 09.12.2026); [ZU_KLAEREN: Steuerberatung] |
+| **Empfänger** | keine Kundenverwaltungssoftware (Betreiberangabe 09.12.2026); [ZU_KLAEREN: B-05 Steuerberatung] |
 | **Löschfrist** | Vertragsende plus gesetzliche Fristen; siehe A6 |
 
 ## A6 Rechnungsstellung und Buchführung
@@ -89,8 +89,8 @@ Jeder Eintrag erhält einen Verantwortlichen im Haus, ein Prüfdatum und einen B
 | **Betroffene** | Ansprechpersonen und Vertragspartner |
 | **Daten** | Rechnungsdaten, Zahlungsvorgänge |
 | **Rechtsgrundlage** | Art. 6 Abs. 1 lit. c i. V. m. Aufbewahrungsvorschriften der AO und des HGB; daneben lit. b oder f |
-| **Empfänger** | kein Zahlungsdienst (Betreiberangabe 09.12.2026); [ZU_KLAEREN: Steuerberatung]. Derzeit keine entgeltlichen Verträge belegt |
-| **Löschfrist** | Fristen je Belegart durch die Steuerberatung bestätigen lassen (Altbestand: Rechnungen und Buchungsbelege 8 Jahre, Bücher und Abschlüsse 10 Jahre, Geschäftsbriefe 6 Jahre; Normfassung nicht gegengeprüft) |
+| **Empfänger** | kein Zahlungsdienst (Betreiberangabe 09.12.2026); [ZU_KLAEREN: B-05 Steuerberatung]. Derzeit keine entgeltlichen Verträge belegt |
+| **Löschfrist** | nach § 147 Abs. 3 AO: Bücher, Aufzeichnungen und Jahresabschlüsse 10 Jahre, Buchungsbelege (Rechnungen) 8 Jahre, sonstige Unterlagen (Geschäftsbriefe) 6 Jahre; Beginn mit dem Schluss des Kalenderjahres (§ 147 Abs. 4 AO; § 257 HGB entsprechend, soweit Kaufmann); Fundstellen am 2026-12-11 abgerufen (`rechtsquellen.md`) |
 
 ## A7 Betrieb, Überwachung, Sicherheitsvorfälle
 
@@ -100,8 +100,8 @@ Jeder Eintrag erhält einen Verantwortlichen im Haus, ein Prüfdatum und einen B
 | **Betroffene** | Nutzer (mittelbar), Administratoren |
 | **Daten** | Zähler, Statuscodes, Betreiberprotokoll (laut Betriebsdokumentation ohne Adressen und Texte), Verwalter- und Betreiberhandlungen mit Namen |
 | **Rechtsgrundlage** | Art. 6 Abs. 1 lit. f; Art. 32 als Pflicht |
-| **Empfänger** | IONOS SE (Hosting, Sicherung); externer Alarmdienst im Quelltext Vorgabe aus [ZU_KLAEREN: ob eingerichtet] |
-| **Löschfrist** | [ZU_KLAEREN] |
+| **Empfänger** | IONOS SE (Hosting, Sicherung); externer Alarmdienst im Quelltext Vorgabe aus [ZU_KLAEREN: B-09 eingerichtet (Anbieter) oder nicht] |
+| **Löschfrist** | Aufbewahrung nicht festgelegt |
 
 ## A8 Softwareentwicklung (Hinweis, keine Verarbeitung von Kundendaten)
 
@@ -110,13 +110,13 @@ Jeder Eintrag erhält einen Verantwortlichen im Haus, ein Prüfdatum und einen B
 | **Zweck** | Entwicklung, Prüfung und Wartung der Software |
 | **Daten** | Quelltext, Dokumentation, synthetische Test- und Demodaten; im öffentlichen Repository nur die bereits veröffentlichten Anbieterangaben |
 | **Werkzeug** | Claude Code (Anthropic) als Entwicklungswerkzeug; kein produktiver Auftragsverarbeiter der Anwendung |
-| **Abgrenzung** | Nach Betreiberangabe werden nur synthetische Daten bearbeitet. [ZU_KLAEREN: Wartungs- und Entwicklungszugriffe sind vor der Verarbeitung echter Beschäftigtendaten zu regeln; Drittlandbezug bewerten (siehe `tom-register.md` T-24)] |
+| **Abgrenzung** | Nach Betreiberangabe werden nur synthetische Daten bearbeitet. [ZU_KLAEREN: B-10 Wer hat Zugriff auf den Produktionsserver? Wartungs- und Entwicklungszugriffe werden vor der Verarbeitung echter Beschäftigtendaten geregelt; der Drittlandbezug des Entwicklungswerkzeugs ist nicht bewertet (siehe `tom-register.md` T-24)] |
 
 ---
 
 # Teil B — Verarbeitung im Auftrag (Art. 30 Abs. 2)
 
-Verantwortliche: die jeweiligen Kunden. [ZU_KLAEREN: Kundenliste, getrennt geführt und nicht im öffentlichen Repository]
+Verantwortliche: die jeweiligen Kunden. Derzeit gibt es keine Kunden (kein Kundenvertrag, Betreiberangabe 09.12.2026); eine künftige Kundenliste wird getrennt geführt und nicht im öffentlichen Repository abgelegt.
 
 ## B1 Dienstplanung und Personaldaten
 
@@ -125,7 +125,7 @@ Verantwortliche: die jeweiligen Kunden. [ZU_KLAEREN: Kundenliste, getrennt gefü
 | **Kategorien der Verarbeitung** | Speichern, Auslesen, Verändern, Auswerten, Exportieren, Löschen |
 | **Datenkategorien** | Stamm-, Vertrags-, Planungs-, Qualifikations- und Schutzdaten laut AVV § 2 |
 | **Besondere Kategorien** | möglich (Abwesenheitsgründe, Schutzangaben), je Kunde zu klären |
-| **Unterauftrag, Drittland** | IONOS SE und Arsys Internet S.L.U. laut Anlage 2 des AVV; Drittland keines belegt [ZU_KLAEREN] |
+| **Unterauftrag, Drittland** | IONOS SE und Arsys Internet S.L.U. laut Anlage 2 des AVV; Drittland keines belegt (Support- und Konzernzugriffe von IONOS: siehe A1) |
 | **Maßnahmen** | Anlage 1 des AVV, `tom-register.md` |
 
 ## B2 Zeit- und Abwesenheitserfassung
@@ -149,7 +149,7 @@ Verantwortliche: die jeweiligen Kunden. [ZU_KLAEREN: Kundenliste, getrennt gefü
 | | |
 |---|---|
 | **Kategorien der Verarbeitung** | Zustellung von Hinweisen mit Link; Zustellprotokoll (30 Tage) |
-| **Unterauftrag, Drittland** | E-Mail über IONOS (SMTP, laut Betriebsunterlagen eingerichtet); Resend, Inc. (USA) nicht eingesetzt; Browser-Push-Dienste bei Aktivierung durch die Person (Push-Schlüssel laut Betriebsunterlagen gesetzt) [ZU_KLAEREN: Transfergrundlage Push] |
+| **Unterauftrag, Drittland** | E-Mail über IONOS (SMTP, laut Betriebsunterlagen eingerichtet); Resend, Inc. (USA) nicht eingesetzt; Browser-Push-Dienste bei Aktivierung durch die Person (Push-Schlüssel laut Betriebsunterlagen gesetzt); Transfergrundlage je Push-Dienst nicht bewertet |
 
 ## B5 KI-gestützte Funktionen
 

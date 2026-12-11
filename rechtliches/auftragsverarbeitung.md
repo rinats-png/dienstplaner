@@ -1,23 +1,23 @@
 # Vertrag zur Auftragsverarbeitung nach Artikel 28 DSGVO
 
-**Status: ENTWURF — in der Anwendung öffentlich einsehbar; nicht unterzeichnen, keine Vertragsgrundlage.** Funktion: Vertragsmuster nach Art. 28 DSGVO für künftige Kunden. Es wird Kunden nicht als verbindliche Vertragsgrundlage angeboten. Revision R3.1, Stand 2026-12-10 (R3: 2026-12-09, R2: 2026-11-07). KI-gestützt vorbereiteter Arbeitsentwurf: keine Rechtsberatung, kein Kanzleigutachten, keine anwaltliche Prüfung, keine Rechtsfreigabe. Maßnahmen und Dienstleister sind nur so beschrieben, wie sie im Quelltext, in Betreiberunterlagen oder in den Betreiberangaben vom 09.12.2026 belegt sind; alles andere steht als `[ZU_KLAEREN: …]`. Die TOM-Anlage ist die Kurzfassung von `tom-register.md`.
+**Status: ENTWURF — in der Anwendung öffentlich einsehbar; nicht unterzeichnen, keine Vertragsgrundlage.** Funktion: Vertragsmuster nach Art. 28 DSGVO für künftige Kunden. Es wird Kunden nicht als verbindliche Vertragsgrundlage angeboten. Revision R3.2, Stand 2026-12-11 (R3.1: 2026-12-10, R3: 2026-12-09, R2: 2026-11-07). KI-gestützt vorbereiteter Arbeitsentwurf: keine Rechtsberatung, kein Kanzleigutachten, keine anwaltliche Prüfung, keine Rechtsfreigabe. Maßnahmen und Dienstleister sind nur so beschrieben, wie sie im Quelltext, in Betreiberunterlagen oder in den Betreiberangaben vom 09.12.2026 belegt sind; alles andere ist als „nicht belegt“ ausgewiesen. `[ZU_KLAEREN: …]` kennzeichnet nur noch Angaben, die der Betreiber liefern oder entscheiden muss; solange eine solche Marke steht, ist der Text nicht veröffentlichungsreif. Felder des Kunden stehen als `[vom Kunden auszufüllen: …]`. Offene Rechtsfragen für die externe Prüfung stehen gesammelt in `docs/legal/RECHTSTEXTE-PRUEFPUNKTE.md`. Die TOM-Anlage ist die Kurzfassung von `tom-register.md`.
 
 **Derzeitiger Stand (Betreiberangabe 09.12.2026):** Ein Vertrag nach diesem Muster ist mit keinem Kunden geschlossen; die Anwendung verarbeitet keine echten Beschäftigtendaten.
 
 Zwischen
 
-    [ZU_KLAEREN: Firma, Rechtsform, Anschrift und vertretungsberechtigte Person des Kunden]
+    [vom Kunden auszufüllen: Firma, Rechtsform, Anschrift und vertretungsberechtigte Person]
 
 — nachfolgend **Verantwortlicher** —
 
 und
 
     Rinat Schmidt, Berliner Straße 49, 64839 Münster (die Gründung der CENTRIC UG (haftungsbeschränkt) ist in Vorbereitung)
-    [ZU_KLAEREN: Übergang auf die Gesellschaft nach deren Eintragung rechtlich klären (siehe `impressum.md`); keine Registereintragung]
+    Die Gesellschaft besteht noch nicht und ist nicht Vertragspartnerin; Auftragsverarbeiter ist die genannte natürliche Person (siehe `impressum.md`).
 
 — nachfolgend **Auftragsverarbeiter** —
 
-Hauptvertrag: [ZU_KLAEREN: Datum, Version, Leistungsblatt]
+Hauptvertrag: [vom Kunden auszufüllen: Datum, Version, Leistungsblatt]
 
 ## § 1 Gegenstand, Dauer, Art und Zweck
 
@@ -29,7 +29,7 @@ Hauptvertrag: [ZU_KLAEREN: Datum, Version, Leistungsblatt]
 
 (4) Zweck: Planung und Dokumentation von Schichtdiensten, Verwaltung von Abwesenheiten und Qualifikationen, Erfassung von Arbeitszeiten, Prüfung arbeitszeitrechtlicher Grenzen und Auswertung — jeweils nur zu den Zwecken des Verantwortlichen.
 
-(5) Eine Verarbeitung zu eigenen Zwecken des Auftragsverarbeiters, zum Training von Modellen oder zu Marketingzwecken findet nicht statt. [ZU_KLAEREN: Bestätigung, dass auch keine aggregierten Kennzahlen aus Kundendaten erzeugt werden; sonst Zulässigkeit und Anonymisierung eigenständig regeln.]
+(5) Eine Verarbeitung zu eigenen Zwecken des Auftragsverarbeiters, zum Training von Modellen oder zu Marketingzwecken findet nicht statt. [ZU_KLAEREN: B-24 Bestätigung, dass auch keine aggregierten Kennzahlen aus Kundendaten erzeugt werden.]
 
 ## § 2 Datenarten und Betroffene
 
@@ -57,7 +57,7 @@ Hauptvertrag: [ZU_KLAEREN: Datum, Version, Leistungsblatt]
 
 (1) Verarbeitung nur auf dokumentierte Weisung des Verantwortlichen, außer bei gesetzlicher Verpflichtung. Die Bedienung der Anwendung durch berechtigte Nutzer des Verantwortlichen gilt als Weisung.
 
-(2) Weitere Weisungen ergehen in Textform an [ZU_KLAEREN: nachweisbar erreichbarer Datenschutzkontakt]; mündliche Weisungen sind unverzüglich in Textform zu bestätigen.
+(2) Weitere Weisungen ergehen in Textform an die E-Mail-Adresse im Impressum (`impressum.md`); mündliche Weisungen sind unverzüglich in Textform zu bestätigen.
 
 (3) Hält der Auftragsverarbeiter eine Weisung für rechtswidrig, informiert er den Verantwortlichen unverzüglich und darf die Ausführung bis zur Klärung aussetzen.
 
@@ -65,7 +65,7 @@ Hauptvertrag: [ZU_KLAEREN: Datum, Version, Leistungsblatt]
 
 ## § 4 Vertraulichkeit
 
-Mit der Verarbeitung befasste Personen sind zur Vertraulichkeit verpflichtet oder unterliegen einer gesetzlichen Verschwiegenheitspflicht (Art. 28 Abs. 3 lit. b DSGVO); Zugriffe werden nach Erforderlichkeit vergeben und beendet. [ZU_KLAEREN: schriftliche Verpflichtung der tatsächlich zugriffsberechtigten Personen belegen.]
+Mit der Verarbeitung befasste Personen sind zur Vertraulichkeit verpflichtet oder unterliegen einer gesetzlichen Verschwiegenheitspflicht (Art. 28 Abs. 3 lit. b DSGVO); Zugriffe werden nach Erforderlichkeit vergeben und beendet. [ZU_KLAEREN: B-10 Zugriffsberechtigte Personen auf den Produktionsserver und ihre Verpflichtung auf Vertraulichkeit.]
 
 ## § 5 Technische und organisatorische Maßnahmen
 
@@ -79,15 +79,15 @@ Mit der Verarbeitung befasste Personen sind zur Vertraulichkeit verpflichtet ode
 
 (1) Der Verantwortliche genehmigt die in **Anlage 2** namentlich genannten Unterauftragsverarbeiter, soweit dort als „genehmigt“ geführt.
 
-(2) Neue oder ersetzte Unterauftragsverarbeiter kündigt der Auftragsverarbeiter in Textform mit angemessener Frist [ZU_KLAEREN: Vorschlag vier Wochen] unter Angabe von Zweck, Land, Datenarten und Transfergrundlage an. Bei begründetem Widerspruch suchen die Parteien eine zumutbare Lösung; gelingt sie nicht, kann jede Seite den betroffenen Teil des Hauptvertrags kündigen.
+(2) Neue oder ersetzte Unterauftragsverarbeiter kündigt der Auftragsverarbeiter in Textform mit angemessener Frist [ZU_KLAEREN: B-23 Ankündigungsfrist; Vorschlag vier Wochen] unter Angabe von Zweck, Land, Datenarten und Transfergrundlage an. Bei begründetem Widerspruch suchen die Parteien eine zumutbare Lösung; gelingt sie nicht, kann jede Seite den betroffenen Teil des Hauptvertrags kündigen.
 
 (3) Der Auftragsverarbeiter verpflichtet jeden Unterauftragsverarbeiter vertraglich auf dieselben Datenschutzpflichten und haftet für dessen Pflichterfüllung.
 
 ## § 7 Ort der Verarbeitung und Drittländer
 
-(1) Anwendung und Datenbestand liegen auf einem virtuellen Server der IONOS SE; der Produktionsserver steht nach Betreiberangabe vom 09.12.2026 in Spanien (EU). Der Vertrag zur Auftragsverarbeitung mit IONOS (Version 1.4, Stand 10/2026) ist nach Betreiberangabe am 09.12.2026 geschlossen. [ZU_KLAEREN: Version, Datum und Anhänge an den Vertragsunterlagen prüfen.] Die Speicherregion der externen Sicherung (IONOS Cloud Backup, Acronis) ist nicht bestätigt. [ZU_KLAEREN: Speicherregion der Acronis-Sicherung.]
+(1) Anwendung und Datenbestand liegen auf einem virtuellen Server der IONOS SE; der Produktionsserver steht nach Betreiberangabe vom 09.12.2026 in Spanien (EU). Der Vertrag zur Auftragsverarbeitung mit IONOS (Version 1.4, Stand 10/2026) ist nach Betreiberangabe am 09.12.2026 geschlossen. [ZU_KLAEREN: B-12 Abgleich von Version, Datum und Anhängen mit den IONOS-Vertragsunterlagen.] Die Speicherregion der externen Sicherung (IONOS Cloud Backup, Acronis) ist nicht bestätigt. [ZU_KLAEREN: B-13 Speicherregion der Acronis-Sicherung.]
 
-(2) Eine Übermittlung in Drittländer oder an internationale Organisationen erfolgt nur auf dokumentierte Weisung und bei Einhaltung von Art. 44 ff. DSGVO. Der Hinweis „Server in Spanien“ belegt nicht das Fehlen jedes Zugriffs aus Drittländern (z. B. Support, Konzernzugriffe); diese Fragen sind mit IONOS zu klären. [ZU_KLAEREN]
+(2) Eine Übermittlung in Drittländer oder an internationale Organisationen erfolgt nur auf dokumentierte Weisung und bei Einhaltung von Art. 44 ff. DSGVO. Der Hinweis „Server in Spanien“ belegt nicht das Fehlen jedes Zugriffs aus Drittländern (z. B. Support, Konzernzugriffe); diese Fragen sind mit IONOS zu klären. [ZU_KLAEREN: B-12 Support- und Konzernzugriffe aus Drittländern laut IONOS-Unterlagen.]
 
 (3) Optionale Dienste mit möglichem Drittlandbezug (E-Mail-Versand über Resend, Browser-Push-Dienste, KI-Anbieter, weitere Sicherungsziele) sind nur genehmigt, wenn und soweit Anlage 2 sie als aktiv aufführt. Resend ist derzeit nicht eingesetzt (Anlage 2). Vor Aktivierung wird Anlage 2 ergänzt und § 6 Abs. 2 angewandt.
 
@@ -99,9 +99,9 @@ Mit der Verarbeitung befasste Personen sind zur Vertraulichkeit verpflichtet ode
 
 ## § 9 Verletzungen des Schutzes personenbezogener Daten
 
-(1) Der Auftragsverarbeiter meldet dem Verantwortlichen eine ihm bekannt gewordene Verletzung ohne unangemessene Verzögerung (Art. 33 Abs. 2 DSGVO) mit den bekannten Angaben; Meldeweg: [ZU_KLAEREN].
+(1) Der Auftragsverarbeiter meldet dem Verantwortlichen eine ihm bekannt gewordene Verletzung ohne unangemessene Verzögerung (Art. 33 Abs. 2 DSGVO) mit den bekannten Angaben; Meldeweg: [ZU_KLAEREN: B-11 erreichbarer Meldeweg].
 
-(2) Als vertragliches Ziel gilt eine Erstinformation innerhalb von 24 Stunden nach Kenntnis. [ZU_KLAEREN: nur zusagen, wenn das Verfahren (Rufbereitschaft, Meldeweg, Übung) belegt ist; siehe `tom-register.md` T-17.]
+(2) Als vertragliches Ziel gilt eine Erstinformation innerhalb von 24 Stunden nach Kenntnis. [ZU_KLAEREN: B-11 Soll die 24-Stunden-Erstinformation zugesagt werden? Sie ist nur zusagefähig, wenn Rufbereitschaft, Meldeweg und Übung belegt sind (siehe `tom-register.md` T-17).]
 
 (3) Die Meldung an Aufsichtsbehörde und Betroffene liegt beim Verantwortlichen; die Unterstützungspflicht bleibt.
 
@@ -109,7 +109,7 @@ Mit der Verarbeitung befasste Personen sind zur Vertraulichkeit verpflichtet ode
 
 (1) Der Auftragsverarbeiter stellt alle erforderlichen Informationen zum Nachweis der Pflichten aus Art. 28 DSGVO bereit und ermöglicht Überprüfungen einschließlich Inspektionen durch den Verantwortlichen oder einen beauftragten Prüfer und trägt dazu bei (Art. 28 Abs. 3 lit. h DSGVO).
 
-(2) Regelprüfungen werden mit angemessener Frist [ZU_KLAEREN: Vorschlag vier Wochen] abgestimmt. Bei konkretem Anlass — insbesondere einer Verletzung des Schutzes personenbezogener Daten, einer Aufsichtsanordnung oder einem begründeten Verdacht auf Verstoß — sind Prüfungen kurzfristig zu ermöglichen; Fristen und Häufigkeitsgrenzen gelten dafür nicht. Prüfer dürfen nicht Wettbewerber des Auftragsverarbeiters sein und sind zur Verschwiegenheit zu verpflichten.
+(2) Regelprüfungen werden mit angemessener Frist [ZU_KLAEREN: B-23 Prüfungsfrist; Vorschlag vier Wochen] abgestimmt. Bei konkretem Anlass — insbesondere einer Verletzung des Schutzes personenbezogener Daten, einer Aufsichtsanordnung oder einem begründeten Verdacht auf Verstoß — sind Prüfungen kurzfristig zu ermöglichen; Fristen und Häufigkeitsgrenzen gelten dafür nicht. Prüfer dürfen nicht Wettbewerber des Auftragsverarbeiters sein und sind zur Verschwiegenheit zu verpflichten.
 
 (3) Prüfungen sind verhältnismäßig, wahren die Vertraulichkeit anderer Kunden und Geschäftsgeheimnisse (Einsicht in geeigneter Form, z. B. Berichte, Auszüge, begleitete Einsicht) und stören den Betrieb nicht unangemessen. Vorgelegte Prüfberichte und Zertifikate Dritter können zunächst genügen, ersetzen das gesetzliche Kontrollrecht aber nicht.
 
@@ -117,7 +117,7 @@ Mit der Verarbeitung befasste Personen sind zur Vertraulichkeit verpflichtet ode
 
 (1) Nach Abschluss der Verarbeitung gibt der Auftragsverarbeiter die Daten nach Wahl des Verantwortlichen heraus oder löscht sie, soweit keine Rechtspflicht zur Speicherung besteht (Art. 28 Abs. 3 lit. g DSGVO).
 
-(2) Herausgabe- und Löschfristen: [ZU_KLAEREN: Fristen entscheiden. Der Altbestand sah 30 Tage Herausgabe und 60 Tage bis zur Löschung einschließlich Sicherungskopien vor; zusagen nur, wenn die Löschung technisch belegt ist (`loeschkonzept.md`). Wechselrechte nach Data Act sind zu beachten. Eine Zusage „Sicherungskopien binnen 60 Tagen“ ist mit der Aufbewahrung der restic-Sicherung (bis zu 12 monatliche Stände) nicht vereinbar und wird deshalb nicht gegeben, solange Technik und Zusage nicht übereinstimmen.]
+(2) Herausgabe- und Löschfristen: [ZU_KLAEREN: B-20 Fristen entscheiden. Der Altbestand sah 30 Tage Herausgabe und 60 Tage bis zur Löschung einschließlich Sicherungskopien vor; zusagen nur, wenn die Löschung technisch belegt ist (`loeschkonzept.md`). Wechselrechte nach Data Act sind zu beachten. Eine Zusage „Sicherungskopien binnen 60 Tagen“ ist mit der Aufbewahrung der restic-Sicherung (bis zu 12 monatliche Stände) nicht vereinbar und wird deshalb nicht gegeben, solange Technik und Zusage nicht übereinstimmen.]
 
 (3) Sicherungskopien folgen dem dokumentierten Lebenszyklus. Das Zurückspielen einer Sicherung kann bereits gelöschte Angaben wiederherstellen, solange der automatische Löschlauf nicht eingeschaltet ist (bekannte, im Quelltext dokumentierte Grenze); der Auftragsverarbeiter weist darauf hin und stellt bei eingeschaltetem Lauf die Löschung nach Wiederherstellung wieder her.
 
@@ -125,7 +125,7 @@ Mit der Verarbeitung befasste Personen sind zur Vertraulichkeit verpflichtet ode
 
 ## § 12 Haftung, Rangfolge, Schluss
 
-Art. 82 DSGVO bleibt unberührt. [ZU_KLAEREN: Haftungsregelung im Verhältnis zu AGB § 8 anwaltlich abstimmen.] Bei Widerspruch geht dieser Vertrag dem Hauptvertrag hinsichtlich der Auftragsverarbeitung vor. Es gilt deutsches Recht, soweit zulässig. Abschluss und Vertretungsbefugnis: [ZU_KLAEREN].
+Art. 82 DSGVO bleibt unberührt. Die Haftungsregelung ist mit AGB § 8 abzustimmen (Prüfpunkt der externen Rechtsprüfung). Bei Widerspruch geht dieser Vertrag dem Hauptvertrag hinsichtlich der Auftragsverarbeitung vor. Es gilt deutsches Recht, soweit zulässig. Abschluss und Vertretungsbefugnis: Für den Auftragsverarbeiter unterzeichnet die oben genannte natürliche Person; die Vertretungsbefugnis des Verantwortlichen bestätigt der Kunde bei Unterzeichnung.
 
 ---
 
@@ -135,19 +135,19 @@ Beschrieben ist der Stand des Quelltexts (Branch `integration/release-v4`) und d
 
 ## 1. Pseudonymisierung und Verschlüsselung (Art. 32 Abs. 1 lit. a)
 
-- Übertragung über TLS; HSTS ist in der Caddy-Vorlage gesetzt. [ZU_KLAEREN: externer TLS- und Header-Test der Produktivdomains.]
+- Übertragung über TLS; HSTS ist in der Caddy-Vorlage gesetzt. Ein externer TLS- und Header-Test der Produktivdomains liegt nicht vor.
 - Zugangscodes liegen nur als HMAC-SHA-256 mit serverseitigem Pfeffer vor, Vergleich zeitkonstant; Sitzungsschlüssel nur als SHA-256-Hash; Passwörter persönlicher Konten als scrypt-Hash.
-- Die Herkunftsadresse wird in der Anwendung nur als pseudonymisiertes Kürzel verarbeitet; das Kürzel bleibt personenbezogen und ist nicht anonym. [ZU_KLAEREN: Berechnungsverfahren (geschlüsselter Hash) im Produktionsbild bestätigen, solange die Umstellung nicht ausgeliefert ist.] Das gilt nicht für Zugriffsprotokolle des Reverse-Proxys (Caddy), des Containers oder des Hosters; ob dort die Roh-IP protokolliert wird und wie lange, ist nicht belegt. [ZU_KLAEREN: Roh-IP-Inventar je Ebene mit Feldern und Aufbewahrung.]
-- Standortprüfung (nur bei Aktivierung im Betrieb): Die Standortprüfung beim Stempeln speichert laut Quelltext nur das Ergebnis, die grob gerundete Entfernung, die Messgenauigkeit und den Prüfort; fehlt die Position, nur den Grund als Code (keine_freigabe, timeout, nicht_verfuegbar) — keine Koordinate, keine Rohkoordinate. [ZU_KLAEREN: Nachweis durch Netzwerk-, Fehlerlog- und Sicherungsprüfung.]
-- Ruhende Daten: Dateien auf dem Server mit restriktiven Dateirechten und gehärtetem Container; die Anwendung verschlüsselt sie nicht zusätzlich. Eine Datenträgerverschlüsselung durch den Hoster ist nicht belegt. [ZU_KLAEREN]
+- Die Herkunftsadresse wird in der Anwendung nur als pseudonymisiertes Kürzel verarbeitet; das Kürzel bleibt personenbezogen und ist nicht anonym. Nach dem Quelltext wird es als HMAC-SHA-256 mit einem aus dem Serverschlüssel abgeleiteten Schlüssel gebildet (`server/lib/schutz.mjs`). Das gilt nicht für Zugriffsprotokolle des Reverse-Proxys (Caddy), des Containers oder des Hosters; ob dort die Roh-IP protokolliert wird und wie lange, ist nicht belegt. [ZU_KLAEREN: Roh-IP-Inventar je Ebene mit Feldern und Aufbewahrung (B-13: Caddy auf dem Server, Hoster).]
+- Standortprüfung (nur bei Aktivierung im Betrieb): Die Standortprüfung beim Stempeln speichert laut Quelltext nur das Ergebnis, die grob gerundete Entfernung, die Messgenauigkeit und den Prüfort; fehlt die Position, nur den Grund als Code (keine_freigabe, timeout, nicht_verfuegbar) — keine Koordinate, keine Rohkoordinate. Ein Nachweis durch Netzwerk-, Fehlerlog- und Sicherungsprüfung am laufenden System liegt nicht vor.
+- Ruhende Daten: Dateien auf dem Server mit restriktiven Dateirechten und gehärtetem Container; die Anwendung verschlüsselt sie nicht zusätzlich. Eine Datenträgerverschlüsselung durch den Hoster ist nicht belegt.
 
 ## 2. Vertraulichkeit (Art. 32 Abs. 1 lit. b)
 
-- Zutritt: keine eigenen Serverräume; Betrieb auf Infrastruktur des Unterauftragsverarbeiters. Dessen Maßnahmen und Zertifizierungen sind nicht Zertifizierungen des Auftragsverarbeiters. [ZU_KLAEREN: TOM-Dokumentation von IONOS noch zu ergänzen (Betreiberangabe 09.12.2026); Nachweise ablegen.]
+- Zutritt: keine eigenen Serverräume; Betrieb auf Infrastruktur des Unterauftragsverarbeiters. Dessen Maßnahmen und Zertifizierungen sind nicht Zertifizierungen des Auftragsverarbeiters. [ZU_KLAEREN: B-12 Liegt eine TOM-Dokumentation von IONOS vor? Sie wird hier ergänzt.]
 - Zugang: Zugangscode oder persönliches Konto (E-Mail und Passwort); Sitzungen enden laut Quelltext nach 12 Stunden (Betreiber: 2 Stunden) und bei 30 Minuten Untätigkeit; Fehlversuche werden gezählt und gebremst; Zugänge sind einzeln widerrufbar und befristbar.
-- Zweiter Faktor (TOTP): Pflicht für Betreiberzugänge des Auftragsverarbeiters, sobald der Server als Produktion läuft (WP-32d, ohne Abschalter), und für den Verwalterschlüssel ab dem ersten eingerichteten Faktor. **Für Zugänge der Kunden (Leitung, Planung, Schichtverantwortung, Beschäftigte, Betriebsrat) gibt es keinen zweiten Faktor.** [ZU_KLAEREN: Produktivstand von WP-32d und Einrichtung durch den Betreiber bestätigen.]
-- Zugriff: Rollenmodell mit sechs vergebbaren Rollen (Betreiber des Auftragsverarbeiters, Leitung, Planer, Subplaner [Schichtverantwortung], Mitarbeiter [Beschäftigte], Betriebsrat). Die Prüfung erfolgt serverseitig; der Server liefert je Rolle nur zulässige Felder aus. Beschäftigte sehen für andere Personen nur das für den Plan Erforderliche; die Schichtverantwortung sieht Ist-Zeiten anderer nur eingeschränkt; der Betriebsrat erhält keine Stempel- und Zeiterfassungsereignisse einzelner Personen. Die Rolle „kunde“ ist nicht mehr vergebbar; Demo ist ein Konto-Merkmal (`demo: true`) mit eingeschränkten Verwaltungswegen. [ZU_KLAEREN: Migrationsstand bestehender „kunde“-Altkonten in der Produktion.]
-- Trennung: je Betrieb eigener Ablagebereich; Testbetriebe an eigenem Präfix erkennbar; Demo-Sitzungen können keine Vollausgabe, Sicherungsschlüssel oder Zugangssperren auslösen. [ZU_KLAEREN: Cross-Tenant-Nachweistests im Produktionsstand.]
+- Zweiter Faktor (TOTP): Pflicht für Betreiberzugänge des Auftragsverarbeiters, sobald der Server als Produktion läuft (WP-32d, ohne Abschalter), und für den Verwalterschlüssel ab dem ersten eingerichteten Faktor. **Für Zugänge der Kunden (Leitung, Planung, Schichtverantwortung, Beschäftigte, Betriebsrat) gibt es keinen zweiten Faktor.**
+- Zugriff: Rollenmodell mit sechs vergebbaren Rollen (Betreiber des Auftragsverarbeiters, Leitung, Planer, Subplaner [Schichtverantwortung], Mitarbeiter [Beschäftigte], Betriebsrat). Die Prüfung erfolgt serverseitig; der Server liefert je Rolle nur zulässige Felder aus. Beschäftigte sehen für andere Personen nur das für den Plan Erforderliche; die Schichtverantwortung sieht Ist-Zeiten anderer nur eingeschränkt; der Betriebsrat erhält keine Stempel- und Zeiterfassungsereignisse einzelner Personen. Die Rolle „kunde“ ist nicht mehr vergebbar; Demo ist ein Konto-Merkmal (`demo: true`) mit eingeschränkten Verwaltungswegen. Der Migrationsstand bestehender „kunde“-Altkonten in der Produktion ist nicht belegt.
+- Trennung: je Betrieb eigener Ablagebereich; Testbetriebe an eigenem Präfix erkennbar; Demo-Sitzungen können keine Vollausgabe, Sicherungsschlüssel oder Zugangssperren auslösen. Nachweistests zur Mandantentrennung gegen die laufende Produktion liegen nicht vor.
 
 ## 3. Integrität (Art. 32 Abs. 1 lit. b)
 
@@ -158,21 +158,21 @@ Beschrieben ist der Stand des Quelltexts (Branch `integration/release-v4`) und d
 
 - In-App-Sicherungen vor kritischen Vorgängen; Ausdünnung nach festem Plan (20 neueste, danach tägliche und wöchentliche Stände, höchstens 90 Tage), wirksam im Datenschutzlauf-Modus „an“.
 - Vollausgabe des Betriebsbestands als eine Datei, auch über einen reinen Lese-Sicherungsschlüssel.
-- restic-Sicherung, **Ist:** Die Aufbewahrung nach Betriebsanleitung und Skript beträgt 7 tägliche, 4 wöchentliche und 12 monatliche Stände (restic, bis zu rund 12 Monate); gelöschte Daten können in diesen Kopien bis zum Ablauf dieser Aufbewahrung enthalten sein. Skripte (restic, Wiederherstellungsprobe) und Betriebsanleitung liegen im Quelltext; laut Ist-Erhebung vom 03.12.2026 (`docs/acc45/SICHERUNG-IST-2026-12-03.md`) läuft die Sicherung täglich, eine monatliche Wiederherstellungsprobe ist eingerichtet. Das restic-Repository liegt auf dem Produktionsserver selbst (Konfiguration am 10.12.2026 geprüft), nicht außer Haus; außerhalb des Servers liegt nur die Sicherung beim Hoster (unten). [ZU_KLAEREN: aktueller Nachweis einer Wiederherstellung auf getrenntem Host.]
-- Sicherung außer Haus, **Ziel (nach Freigabe, gilt noch nicht):** Variante 1 des Sicherungskonzepts (`docs/BETRIEB-SICHERUNG-KONZEPT.md`): restic höchstens 18 Tage (täglich 14, wöchentlich bis 18), alte Objektversionen am Speicherziel 5 Tage, In-App-Sicherungen 30 Tage, lokale Kopien 7 Tage, Rückwegkopien 14 Tage, Acronis-Sicherung des Servers höchstens 13 Tage. Damit wären gelöschte Daten in allen Sicherungskopien höchstens 60 Tage nach der Löschung enthalten. Werkzeuge liegen bereit, eingeschaltet ist nichts davon; bis zur Freigabe des Betreibers gilt allein das Ist. [ZU_KLAEREN: Freigabe Variante 1; Acronis-Plan; Ausnahme Widerrufbuch.]
-- Sicherung beim Hoster: IONOS Cloud Backup (Acronis) ist eingerichtet und läuft nach Betreiberangabe vom 09.12.2026 regelmäßig erfolgreich; Speicherregion nicht bestätigt. Eine vollständige Wiederherstellbarkeit ist nicht nachgewiesen und wird nicht zugesagt; eine aktuelle externe Wiederherstellungsprobe steht aus. [ZU_KLAEREN: Speicherregion, Plan und Aufbewahrung, Wiederherstellungsprobe.]
-- Wiederanlauf: RPO und RTO nicht festgelegt. [ZU_KLAEREN]
+- restic-Sicherung, **Ist:** Die Aufbewahrung nach Betriebsanleitung und Skript beträgt 7 tägliche, 4 wöchentliche und 12 monatliche Stände (restic, bis zu rund 12 Monate); gelöschte Daten können in diesen Kopien bis zum Ablauf dieser Aufbewahrung enthalten sein. Skripte (restic, Wiederherstellungsprobe) und Betriebsanleitung liegen im Quelltext; laut Ist-Erhebung vom 03.12.2026 (`docs/acc45/SICHERUNG-IST-2026-12-03.md`) läuft die Sicherung täglich, eine monatliche Wiederherstellungsprobe ist eingerichtet. Das restic-Repository liegt auf dem Produktionsserver selbst (Konfiguration am 10.12.2026 geprüft), nicht außer Haus; außerhalb des Servers liegt nur die Sicherung beim Hoster (unten). Ein aktueller Nachweis einer Wiederherstellung auf einem getrennten Host liegt nicht vor.
+- Sicherung außer Haus, **Ziel (nach Freigabe, gilt noch nicht):** Variante 1 des Sicherungskonzepts (`docs/BETRIEB-SICHERUNG-KONZEPT.md`): restic höchstens 18 Tage (täglich 14, wöchentlich bis 18), alte Objektversionen am Speicherziel 5 Tage, In-App-Sicherungen 30 Tage, lokale Kopien 7 Tage, Rückwegkopien 14 Tage, Acronis-Sicherung des Servers höchstens 13 Tage. Damit wären gelöschte Daten in allen Sicherungskopien höchstens 60 Tage nach der Löschung enthalten. Werkzeuge liegen bereit, eingeschaltet ist nichts davon; bis zur Freigabe des Betreibers gilt allein das Ist. Eine Freigabe von Variante 1 liegt nicht vor; Acronis-Plan (B-13) und die Ausnahme für das Widerrufbuch sind offen.
+- Sicherung beim Hoster: IONOS Cloud Backup (Acronis) ist eingerichtet und läuft nach Betreiberangabe vom 09.12.2026 regelmäßig erfolgreich; Speicherregion nicht bestätigt. Eine vollständige Wiederherstellbarkeit ist nicht nachgewiesen und wird nicht zugesagt; eine aktuelle externe Wiederherstellungsprobe steht aus. [ZU_KLAEREN: B-13 Speicherregion, Plan, Aufbewahrung, Verschlüsselung und Wiederherstellungsprobe der Acronis-Sicherung.]
+- Wiederanlauf: RPO und RTO nicht festgelegt und nicht zugesagt.
 
 ## 5. Überprüfung und Bewertung (Art. 32 Abs. 1 lit. d)
 
-- Automatisierte Tests für Rollen, Zugangsprüfung, Ablage und Bremse; Versionierung; Review-Verfahren; Geheimnis- und Abhängigkeitsprüfungen in der CI laut Dokumentation. [ZU_KLAEREN: letzte CI-Ergebnisse und Ausnahmebegründungen.]
-- Ein unabhängiger Penetrationstest oder eine Zertifizierung des Auftragsverarbeiters liegt nicht vor. [ZU_KLAEREN: Planung]
+- Automatisierte Tests für Rollen, Zugangsprüfung, Ablage und Bremse; Versionierung; Review-Verfahren; Geheimnis- und Abhängigkeitsprüfungen in der CI laut Dokumentation.
+- Ein unabhängiger Penetrationstest oder eine Zertifizierung des Auftragsverarbeiters liegt nicht vor; ein Penetrationstest ist derzeit nicht beauftragt (Betreiberstand 10.12.2026).
 
 ## 6. Löschung (Art. 5 Abs. 1 lit. e, Art. 17)
 
 Die folgenden Fristen sind Voreinstellungen im Quelltext und wirken nur bei aktiviertem Datenschutzlauf (Modus „an“); die Vorgabe ist „vorschau“ und löscht nichts. Sie sind je Betrieb einstellbar (Orientierung, keine geprüften Rechtsfristen; Details und offene Punkte in `loeschkonzept.md`): Plan-, Zeit- und Stempeldaten 24 Monate als Untergrenze; Stammdaten ausgeschiedener Personen 6 Monate, dann Anonymisierung; Abwesenheitsgründe und Standortangaben 3 Monate; Anwendungsprotokoll 30 Tage; Testbetriebe 30 Tage Test plus 90 Tage; In-App-Sicherungen höchstens 90 Tage.
 
-**Ist-Stand:** Der automatische Datenschutzlauf steht im Quelltext standardmäßig auf „vorschau“ und löscht dann nichts. Eine Löschzusage gilt erst, wenn der Betreiber den Modus „an“ belegt. Die Anonymisierung ausgeschiedener Personen ist Pseudonymisierung, solange Rückbezüge über andere Daten möglich sind. Branchenmodule (z. B. Wachbuch) haben keine festgelegte Aufbewahrung und löschen nichts. [ZU_KLAEREN: Betriebsmodus des Laufs.]
+**Ist-Stand:** Der automatische Datenschutzlauf steht im Quelltext standardmäßig auf „vorschau“ und löscht dann nichts. Eine Löschzusage gilt erst, wenn der Betreiber den Modus „an“ belegt. Die Anonymisierung ausgeschiedener Personen ist Pseudonymisierung, solange Rückbezüge über andere Daten möglich sind. Branchenmodule (z. B. Wachbuch) haben keine festgelegte Aufbewahrung und löschen nichts.
 
 ## 7. Offene Punkte
 
@@ -188,17 +188,15 @@ Die folgenden Fristen sind Voreinstellungen im Quelltext und wirken nur bei akti
 
 # Anlage 2 — Unterauftragsverarbeiter
 
-| Unternehmen | Leistung | Ort | Stand |
-|---|---|---|---|
-Grundlage (nach Betreiberangabe): Vertrag zur Auftragsverarbeitung mit der IONOS SE, Version 1.4 (Stand 10/2026), geschlossen am 09.12.2026, mit Anhang 1 (Leistungsbeschreibungen; Abschnitt 7: VPS, Cloud Server, Cloud Backup) und Anhang 2 (Subunternehmen, Version 4.6, Stand 11/2026). Die Vertragsunterlagen liegen beim Anbieter. [ZU_KLAEREN: Version, Datum, Anhänge sowie Leistung und Sitz der folgenden Unterauftragnehmer an den Vertragsunterlagen prüfen.] [ZU_KLAEREN: ob und in welcher Form sie Kunden vorgelegt werden.] Weitere Unternehmen aus Anhang 2, die nicht für die genutzten Leistungen tätig sind, sind hier nicht aufgeführt.
+Grundlage (nach Betreiberangabe): Vertrag zur Auftragsverarbeitung mit der IONOS SE, Version 1.4 (Stand 10/2026), geschlossen am 09.12.2026, mit Anhang 1 (Leistungsbeschreibungen; Abschnitt 7: VPS, Cloud Server, Cloud Backup) und Anhang 2 (Subunternehmen, Version 4.6, Stand 11/2026). Die Vertragsunterlagen liegen beim Anbieter. [ZU_KLAEREN: B-12 Abgleich von Version, Datum, Anhängen sowie Leistung und Sitz der folgenden Unterauftragnehmer mit den IONOS-Vertragsunterlagen.] Ob und in welcher Form die Vertragsunterlagen Kunden vorgelegt werden, ist nicht festgelegt. Weitere Unternehmen aus Anhang 2, die nicht für die genutzten Leistungen tätig sind, sind hier nicht aufgeführt.
 
 | Unternehmen | Leistung | Ort | Stand |
 |---|---|---|---|
 | IONOS SE | virtueller Server, Betrieb der Serverinfrastruktur; E-Mail-Postfach; Cloud Backup | Produktionsserver in Spanien (EU) laut Betreiberangabe | Vertrag zur Auftragsverarbeitung geschlossen 09.12.2026 (Betreiberangabe) |
 | Arsys Internet S.L.U. (Spanien) | Plattform, Support, Backup-Integration (laut Anhang 2 des IONOS-Vertrags) | Spanien | Unterauftragnehmer von IONOS |
-| Acronis Germany GmbH | Cloud Backup (laut Anhang 2) | [ZU_KLAEREN: Sitz gegen Anhang 2 bestätigen]; Speicherregion der Sicherung nicht bestätigt [ZU_KLAEREN: Speicherregion] | Unterauftragnehmer von IONOS |
-| 1&1 Mail & Media GmbH | E-Mail (laut Anhang 2); Versand der Systemmails über das IONOS-Postfach (SMTP) und Kontaktpostfach | [ZU_KLAEREN: Sitz und Ort gegen Anhang 2 bestätigen] | Unterauftragnehmer von IONOS [ZU_KLAEREN: ob das genutzte E-Mail-Produkt Leistungsgegenstand nach Anhang 1 ist] |
-| Open-Xchange GmbH | Webmail (laut Anhang 2), nur soweit genutzt | [ZU_KLAEREN: Sitz und Ort gegen Anhang 2 bestätigen] | Unterauftragnehmer von IONOS [ZU_KLAEREN: ob Webmail genutzt wird] |
+| Acronis Germany GmbH | Cloud Backup (laut Anhang 2) | [ZU_KLAEREN: B-12 Sitz laut Anhang 2]; Speicherregion der Sicherung nicht bestätigt [ZU_KLAEREN: B-13 Speicherregion] | Unterauftragnehmer von IONOS |
+| 1&1 Mail & Media GmbH | E-Mail (laut Anhang 2); Versand der Systemmails über das IONOS-Postfach (SMTP) und Kontaktpostfach | [ZU_KLAEREN: B-12 Sitz und Ort laut Anhang 2] | Unterauftragnehmer von IONOS [ZU_KLAEREN: B-12 Ist das genutzte E-Mail-Produkt Leistungsgegenstand nach Anhang 1?] |
+| Open-Xchange GmbH | Webmail (laut Anhang 2), nur soweit genutzt | [ZU_KLAEREN: B-12 Sitz und Ort laut Anhang 2] | Unterauftragnehmer von IONOS [ZU_KLAEREN: B-12 Wird Webmail genutzt?] |
 
 Das restic-Repository der Ablagesicherung liegt auf dem Produktionsserver (Konfiguration am 10.12.2026 geprüft); ein weiterer Dienstleister ist dafür nicht eingebunden.
 
@@ -207,12 +205,12 @@ Optionale Dienste — nur genehmigt, wenn belegt aktiv:
 | Unternehmen | Leistung | Stand |
 |---|---|---|
 | Resend, Inc. (USA) | Versand von Systemmails; übermittelt würden Empfängeradresse, Betreff (enthält Betriebsnamen) und Inhalt der Hinweismail | **nicht eingesetzt.** Der Weg ist im Quelltext nur konfigurierbar (Vorgabe aus) und schließt sich mit dem eingerichteten SMTP-Weg über IONOS aus; die Produktion versendet laut Betriebsunterlagen (03./04.12.2026) über IONOS. Vor einem Einsatz Vertrag, Region und Drittlandgrundlage klären — bis dahin nicht genehmigt |
-| Push-Dienste der Browserhersteller (Google/FCM: `fcm.googleapis.com`, `android.googleapis.com`; Mozilla: `updates.push.services.mozilla.com`, `*.push.services.mozilla.com`; Apple: `web.push.apple.com`, `*.push.apple.com`; Microsoft: `*.notify.windows.com`, `*.wns.windows.com`) | Zustellung von Push-Hinweisen ohne Namen und Zeiten; der Dienst richtet sich nach dem Browser der Person | bei Aktivierung (nur wenn die Person Push einschaltet und der Betreiber Push-Schlüssel gesetzt hat); Drittlandbezug möglich. [ZU_KLAEREN: Produktivstand, Unternehmen und Sitz je Dienst, Drittlandgrundlage, Bewertung] — bis dahin nicht genehmigt |
+| Push-Dienste der Browserhersteller (Google/FCM: `fcm.googleapis.com`, `android.googleapis.com`; Mozilla: `updates.push.services.mozilla.com`, `*.push.services.mozilla.com`; Apple: `web.push.apple.com`, `*.push.apple.com`; Microsoft: `*.notify.windows.com`, `*.wns.windows.com`) | Zustellung von Push-Hinweisen ohne Namen und Zeiten; der Dienst richtet sich nach dem Browser der Person | bei Aktivierung (nur wenn die Person Push einschaltet und der Betreiber Push-Schlüssel gesetzt hat); Drittlandbezug möglich. Produktivstand, Unternehmen und Sitz je Dienst sowie die Drittlandgrundlage sind nicht bewertet — bis dahin nicht genehmigt |
 | KI-Anbieter (Anthropic direkt oder über Cloud-Plattform) | keine Live-Anbindung freigegeben | nicht aktiv, nicht genehmigt; vor Aktivierung `ki-verordnung-intelligence.md` |
 | Externes Speicherziel des restic-Repositorys der Ablagesicherung | verschlüsselte Sicherungen | nicht eingerichtet (das Repository liegt auf dem Produktionsserver, geprüft 10.12.2026); vor einer Einrichtung Anlage 2 ergänzen — bis dahin nicht genehmigt |
-| Überwachung und Alarm (Webhook, Totmannschalter) | Betriebsmeldungen ohne Beschäftigtendaten | im Quelltext Vorgabe aus [ZU_KLAEREN: ob ein Dienst eingerichtet ist; Anbieter und Datenumfang] |
+| Überwachung und Alarm (Webhook, Totmannschalter) | Betriebsmeldungen ohne Beschäftigtendaten | im Quelltext Vorgabe aus [ZU_KLAEREN: B-09 Ist ein Dienst eingerichtet (Anbieter, Datenumfang)?] |
 
-Kein Unterauftragsverarbeiter: Das Entwicklungswerkzeug Claude Code (Anthropic) wird zur Entwicklung der Software eingesetzt, nicht zur Verarbeitung von Kundendaten; nach Betreiberangabe werden damit nur synthetische Daten bearbeitet. [ZU_KLAEREN: Wartungs- und Entwicklungszugriffe sind vor der Verarbeitung echter Beschäftigtendaten zu regeln.]
+Kein Unterauftragsverarbeiter: Das Entwicklungswerkzeug Claude Code (Anthropic) wird zur Entwicklung der Software eingesetzt, nicht zur Verarbeitung von Kundendaten; nach Betreiberangabe werden damit nur synthetische Daten bearbeitet. [ZU_KLAEREN: B-10 Wer hat Zugriff auf den Produktionsserver? Wartungs- und Entwicklungszugriffe werden vor der Verarbeitung echter Beschäftigtendaten geregelt.]
 
 ---
 
@@ -220,9 +218,9 @@ Kein Unterauftragsverarbeiter: Das Entwicklungswerkzeug Claude Code (Anthropic) 
 
 | Modul | Besonderheit | Freigabestatus |
 |---|---|---|
-| Kernplanung | Person, Dienst, Plan, Qualifikation | [ZU_KLAEREN: je Kunde] |
-| Zeiterfassung und Stempeluhr | Stempelereignisse; Standortprüfung nur wenn eingeschaltet | [ZU_KLAEREN: je Kunde; Mitbestimmung und DSFA-Screening] |
-| Abwesenheiten | Art 9 möglich, Freitext minimieren | [ZU_KLAEREN] |
+| Kernplanung | Person, Dienst, Plan, Qualifikation | [vom Kunden festzulegen] |
+| Zeiterfassung und Stempeluhr | Stempelereignisse; Standortprüfung nur wenn eingeschaltet | [vom Kunden festzulegen; Mitbestimmung und DSFA-Screening] |
+| Abwesenheiten | Art 9 möglich, Freitext minimieren | [vom Kunden festzulegen] |
 | Wachbuch und Objektberichte | Drittpersonen möglich; Aufbewahrung nicht festgelegt | Modulstatus und Fachabnahme offen |
 | Pflege, Bereitschaft und weitere Fachmodule | Fachattribute, Schutzdaten | Fachabnahme offen |
 | Mitteilungen per E-Mail und Push | externe Dienstleister | nur nach Anlage 2 |

@@ -1,6 +1,6 @@
 # Rechtstexte CENTRIC — Index
 
-**Status: ENTWURF — nicht veröffentlichen.** Revision R3, Stand 2026-12-09 (R2: 2026-11-07). Alle Dateien sind KI-gestützt vorbereitete Arbeitsentwürfe ohne anwaltliche Prüfung: keine Rechtsberatung, kein Kanzleigutachten, keine Rechtsfreigabe, keine Aussage über DSGVO-Konformität oder Sicherheit des Produkts. Offene Tatsachen stehen als `[ZU_KLAEREN: …]`; sie dürfen nicht erraten werden.
+**Status: ENTWURF — nicht veröffentlichen.** Revision R3.2, Stand 2026-12-11 (R3.1: 2026-12-10, R3: 2026-12-09, R2: 2026-11-07). Alle Dateien sind KI-gestützt vorbereitete Arbeitsentwürfe ohne anwaltliche Prüfung: keine Rechtsberatung, kein Kanzleigutachten, keine Rechtsfreigabe, keine Aussage über DSGVO-Konformität oder Sicherheit des Produkts. Offene Tatsachen stehen als `[ZU_KLAEREN: …]`; sie dürfen nicht erraten werden. Seit R3.2 kennzeichnet die Marke nur noch Angaben, die der Betreiber liefern oder entscheiden muss (Kennungen B-nn in `PLATZHALTER.md`); offene Rechtsfragen stehen gesammelt in `docs/legal/RECHTSTEXTE-PRUEFPUNKTE.md`.
 
 Der Ordner `docs/legal/` enthält Prüf- und Abgleichsunterlagen (u. a. `DATENFLUSSBERICHT.md` mit dem Abgleich vom 09.12.2026).
 
@@ -22,6 +22,14 @@ Der Ordner `docs/legal/` enthält Prüf- und Abgleichsunterlagen (u. a. `DATENFL
 | `branchen-arbeitszeitrecht.md` | Arbeitszeit- und Branchenmatrix, Fachtests | nein | R1 (neu) |
 | `data-act-wechsel-export.md` | Exportfunktionen, Lücken | nein | R1 (neu) |
 | `rechtsquellen.md` | Normen, Fundstellen, Prüfstatus | nein | R3 (Ergänzung GmbHG) |
+
+## Revision R3.2 (2026-12-11): Betreiberentscheidung REGEL-1 B und A1-G B
+
+- Alle fünf angezeigten Texte bleiben; Gründungsstand Variante B: Anbieter ist die natürliche Person, die Gründung der CENTRIC UG (haftungsbeschränkt) ist in Vorbereitung, die Gesellschaft besteht noch nicht (Impressum, Datenschutz, AGB, AVV, VVT, Einzelvertrag, Website-Quelle).
+- `[ZU_KLAEREN`-Marken nur noch für Angaben des Betreibers (Kennungen B-nn, siehe `PLATZHALTER.md`); technische Aussagen als Quelltext-Aussage oder „nicht belegt“ formuliert; Rechtsfragen gesammelt in `docs/legal/RECHTSTEXTE-PRUEFPUNKTE.md`; Kundenfelder als `[vom Kunden auszufüllen: …]`.
+- Begleitdateien (`einzelvertrag.md`, `tom-register.md`, `loeschkonzept.md`) an R3.1 angeglichen: restic liegt auf dem Produktionsserver, nicht außer Haus; Schalterstand 10.12.2026; Entwurfskennzeichnung.
+- Aufbewahrungsfristen nach § 147 AO und § 257 HGB am 2026-12-11 abgerufen (`rechtsquellen.md`).
+- Der Text darf mit gesetzten Marken nicht als veröffentlichungsreif gelten; die Sperren in `src/rechtstexte.jsx` und den Prüfungen bleiben unverändert.
 
 ## Revision R3 (2026-12-09): Betreiberangaben übernommen
 
