@@ -232,6 +232,19 @@ export const bestandStromAn = () => process.env.CENTRIC_BESTAND_STROM === "true"
 export const importAn = () => process.env.CENTRIC_IMPORT_AKTIV === "true";
 
 /* --------------------------------------------------------------------------
+   ANALYSE HISTORISCHER DIENSTPLÄNE (IMP-7) — Vorgabe AUS
+
+   CENTRIC_IMPORT_PLANMUSTER  Importart `planhistorie` in /api/import (nur zusammen mit
+                 CENTRIC_IMPORT_AKTIV): Eine Tabelle Personalnummer | Datum | Dienst wird
+                 hochgeladen und auf wiederkehrende Muster (Zykluslängen, Modellkandidaten)
+                 ausgewertet. Rein lesend: nichts wird gespeichert, kein Plan verändert, die
+                 Übernahme antwortet 422. Aus: die Art ist unbekannt (400 ART_UNBEKANNT), ein
+                 offener Vorgang dieser Art antwortet 404. Gelesen wird bei jeder Anfrage.
+   Nur genau `true` schaltet ein.
+   -------------------------------------------------------------------------- */
+export const planmusterAn = () => process.env.CENTRIC_IMPORT_PLANMUSTER === "true";
+
+/* --------------------------------------------------------------------------
    HILFE-ASSISTENT (WP-I23, F9) — Vorgabe AUS
 
    CENTRIC_HILFE_ASSISTENT  aus (Vorgabe) | suche | an

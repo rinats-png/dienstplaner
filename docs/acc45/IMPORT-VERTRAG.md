@@ -434,3 +434,14 @@ Umsetzung: `server/lib/import/ki-schnittstelle.mjs`. Prüfung: `pruefungen/impor
 - **Nur Vorschlag:** `bestaetigt: false`, `autoAnwenden: false`. Eine Zuordnung entsteht erst mit `vorschlagUebernehmen` und ausdrücklicher Bestätigung je Spalte; danach gilt dieselbe Prüfung wie bei jeder manuellen Zuordnung.
 - Codes: `KI_AUS`, `KI_NICHT_FREIGEGEBEN`, `KI_EINGABE`, `KI_LECK`, `KI_ANBIETER`, `KI_ZEIT`, `KI_GROESSE`, `KI_PRUEFER`, `KI_LIMIT`; feste Texte, keine Anbieter- oder Dateiwerte. Die Funktion F7A des Gateways bleibt gesperrt; E-25/E-26 bleiben Bedingung jeder produktiven Anbindung.
 
+## 14. Historische Dienstpläne: Analyse wiederkehrender Muster (IMP-7, nur lesend, Vorgabe aus)
+
+Umsetzung: `server/lib/import/planmuster.mjs` (rein), eingebunden in `server/funktionen/import.mjs`. Prüfung: `pruefungen/import-planmuster-imp7.test.js` (`npm run pruefung:import-planmuster`). Ausführlich: `docs/acc45/IMP-7-PLANHISTORIE.md`.
+
+- **Schalter:** `CENTRIC_IMPORT_PLANMUSTER` (nur genau `true`, Vorgabe aus) und zusätzlich `CENTRIC_IMPORT_AKTIV`. Aus: `?art=planhistorie` antwortet 400 `ART_UNBEKANNT`; ein offener Vorgang dieser Art antwortet bei allen Schritten 404.
+- **Tabelle** (lange Form, Spalten über Überschriften erkannt oder mitgeschickt): `Personalnummer | Datum | Dienst`; Dienst = Kürzel einer Dienstart des Betriebs oder `-` (frei). Leerer Dienst, ungültiges Datum oder fehlende Personalnummer: fehlerhafte Zeile (gezählt, nie ersetzt, der Tag gilt als unbekannt). Ein Tag ohne Zeile ist unbekannt, nie frei.
+- **Weg:** `upload` (Art `planhistorie`) → `analyse` (200, `nurAnalyse: true`, `bereit` fehlt) → optional `vorschau` mit `von`/`bis` (ausgewählter Zeitraum; ohne beides die ganze Datei; ungültig 422 `ZEITRAUM_UNGUELTIG`; immer `bereit: false`, nie eine Bestätigung) → `uebernahme` antwortet immer 422 `NUR_ANALYSE`. Es wird nichts gespeichert, kein Plan und kein Bestand verändert; der Bestand bleibt byte-gleich.
+- **Nur Vergangenes:** Zeilen mit Datum ab heute (Berlin) werden gezählt (`zaehler.zukunft`), nicht ausgewertet.
+- **Antwort ohne Personendaten:** je Person eine laufende Nummer, die Kennung im eigenen Betrieb (`personId`, sonst `null`/`imBetrieb: false`), Zählwerte, Zykluslänge, Versatz und Abweichungstage; keine Namen, keine Personalnummern, keine Zelltexte, unbekannte Kürzel nur als `?1`, `?2` (Modellkandidat dann `modellFaehig: false`).
+- **Rechte:** wie jeder Import (Leitung und Planung; Subplaner, Beschäftigte, Betriebsrat, Betreiber 403); der Betrieb kommt aus der Sitzung, fremde Vorgänge sind 404.
+- **Protokoll:** `import · analysiert · Planhistorie: n Personen · m mit Muster · t Tage`, keine Namen, Nummern oder Dateinamen.

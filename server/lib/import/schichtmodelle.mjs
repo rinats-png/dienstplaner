@@ -100,7 +100,7 @@ function zuordnungPruefen(roh, felder, spalten) {
   return zu;
 }
 
-function tabelle(zeilen, zuordnung, felder, muster, pflicht) {
+export function tabelle(zeilen, zuordnung, felder, muster, pflicht) {
   const kopf = Array.isArray(zeilen) && zeilen.length && Array.isArray(zeilen[0]) ? zeilen[0] : [];
   const daten = Array.isArray(zeilen) ? zeilen.slice(1).filter(Array.isArray) : [];
   let zu = spaltenVorschlag(kopf, felder, muster);
@@ -129,7 +129,7 @@ export const dienstartZeitenGueltig = (da) => !!da && typeof da.start === "strin
   && ZEIT.test(da.start) && ZEIT.test(da.ende);
 
 /** Kürzel → Dienstart des Betriebs: genau gleich, sonst ohne Groß-/Kleinschreibung; mehrdeutig ist ein Konflikt. */
-function kuerzelIndex(dienstarten) {
+export function kuerzelIndex(dienstarten) {
   const liste = (Array.isArray(dienstarten) ? dienstarten : []).filter((d) => d && typeof d === "object" && d.id !== undefined && d.id !== null);
   return (kurz) => {
     const genau = liste.filter((d) => String(d.kurz ?? "").trim() === kurz);
