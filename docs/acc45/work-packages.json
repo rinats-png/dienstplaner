@@ -3,8 +3,8 @@
   "hinweis": "Einzige maßgebliche Quelle für Pakete, Status, Statusstufen, Aufwand und Abhängigkeiten. Ändern nur hier, danach node werkzeug/acc45-backlog.mjs status-schreiben. Kopfzahlen (anzahl … kritischerPfad) werden erzeugt.",
   "anzahl": 336,
   "statusZaehlung": {
-    "BLOCKED": 117,
-    "READY": 26,
+    "BLOCKED": 105,
+    "READY": 38,
     "IN_PROGRESS": 33,
     "REVIEW": 14,
     "INTEGRATED": 138,
@@ -3059,7 +3059,7 @@
       "akzeptanz": "laut INTELLIGENCE-ENTWICKLUNGSPLAN.md Abschnitt 5 (Block 3)",
       "tests": "pruefungen/ki-*.test.js",
       "dateien": "siehe Plan Abschnitt 5",
-      "notiz": "SCHÄTZUNG laut Plan (nicht belegt); Plan ist Vorschlag zur Freigabe (E-21i). Stand (automatisch): Teilumfang nach #250, Status IN_PROGRESS; Rest offen (Titel nennt nur einen Teil)."
+      "notiz": "UMFANG-2 (Betreiberauftrag 11.12.2026 (UMFANG-2, lokal vertraulich abgelegt)): der Rest ist vor der Markteinführung zu entwickeln und zu testen. SCHÄTZUNG laut Plan (nicht belegt); Plan ist Vorschlag zur Freigabe (E-21i). Stand (automatisch): Teilumfang nach #250, Status IN_PROGRESS; Rest offen (Titel nennt nur einen Teil)."
     },
     {
       "id": "WP-I31",
@@ -3087,7 +3087,7 @@
       "akzeptanz": "laut INTELLIGENCE-ENTWICKLUNGSPLAN.md Abschnitt 5 (Block 3)",
       "tests": "pruefungen/ki-*.test.js",
       "dateien": "siehe Plan Abschnitt 5",
-      "notiz": "SCHÄTZUNG laut Plan (nicht belegt); Plan ist Vorschlag zur Freigabe (E-21i). Stand (automatisch): Teilumfang nach #228, Status IN_PROGRESS; Rest offen (Titel nennt nur einen Teil)."
+      "notiz": "UMFANG-2 (Betreiberauftrag 11.12.2026 (UMFANG-2, lokal vertraulich abgelegt)): der Rest ist vor der Markteinführung zu entwickeln und zu testen. SCHÄTZUNG laut Plan (nicht belegt); Plan ist Vorschlag zur Freigabe (E-21i). Stand (automatisch): Teilumfang nach #228, Status IN_PROGRESS; Rest offen (Titel nennt nur einen Teil)."
     },
     {
       "id": "WP-I32",
@@ -3181,7 +3181,7 @@
       "aufwandPT": {"min":15,"max":28},
       "bedingt": true,
       "abhaengigkeiten": ["WP-I15","E-21i"],
-      "status": "BLOCKED",
+      "status": "READY",
       "stufen": {
         "implementiert": {"wert":false,"beleg":null},
         "lokalGetestet": {"wert":false,"beleg":null},
@@ -3200,7 +3200,7 @@
       "akzeptanz": "laut INTELLIGENCE-ENTWICKLUNGSPLAN.md Abschnitt 5 (Block 3)",
       "tests": "pruefungen/ki-*.test.js",
       "dateien": "siehe Plan Abschnitt 5",
-      "notiz": "Nur nach Phase-3-Entscheidung; in keiner Summe und keiner Prognose enthalten."
+      "notiz": "Frühere Einstufung (Phase-3-Entscheidung) überholt. Seit 11.12.2026 im Umfang (Betreiberauftrag 11.12.2026 (UMFANG-2, lokal vertraulich abgelegt)): vor der Markteinführung entwickeln und testen; Aktivierung und Buchbarkeit nur nach den bestehenden Freigaben, keine buchbaren Pakete vor kommerzieller Freigabe. Die Preisgrundlage ist entschieden (docs/acc45/ENTSCHEIDUNG-PREISE-INTELLIGENCE-2026-12-03.md); die Rechnung läuft über die eine versionierte Preisquelle. Das Feld bedingt bleibt gesetzt, solange die Generatortexte den Ausschluss aus Summe und Prognose festschreiben (werkzeug/acc45-backlog.mjs)."
     },
     {
       "id": "WP-I36",
@@ -4299,7 +4299,7 @@
       "akzeptanz": "Eigenes Paket rettung (Zustand 1 bis Abnahme), Zuordnung Server = Client, Rettungsmittel-Besetzung mit Mindestfunktionen (provisional), Besetzungsnachweis je Rettungsmittel; PT ist Schätzung; Sicherheitsklasse normal",
       "tests": "pruefungen/modul-rettung*.test.js, Vertragstest Pakete, E2E in 19.13",
       "dateien": "stufen.js, paketstand, branchenmodule.mjs, branchen.mjs, src/module/, main.jsx",
-      "notiz": "Schätzung 7–11 PT zusätzlich zu 1–1,5 PT Profil in WP-19.4; Entscheidung BS-3 offen."
+      "notiz": "Schätzung 7–11 PT zusätzlich zu 1–1,5 PT Profil in WP-19.4; BS-3 beantwortet. BS-3 ist entschieden: WP-19.R gehört in den Lieferumfang (SCOPE-1/UMFANG-2, Betreiberauftrag 11.12.2026 (UMFANG-2, lokal vertraulich abgelegt)). Formal offen bleibt die Abhängigkeit WP-19.4 (IN_PROGRESS)."
     },
     {
       "id": "WP-PILOT",
@@ -4924,7 +4924,7 @@
       "strang": "acc45",
       "prio": "P2",
       "aufwandPT": {"min":4,"max":7},
-      "steuerung": {"stand":"2026-12-07","rang":null,"blockade":"Datenmodellentscheidung bzw. bestätigte Fallliste","schreibbereich":[],"pruefung":"sonnet"},
+      "steuerung": {"stand":"2026-12-07","rang":null,"blockade":"Abhängigkeit IMP-6 (IN_PROGRESS); Datenmodell- und Fallfragen entscheidet der Koordinator (UMFANG-2)","schreibbereich":[],"pruefung":"sonnet"},
       "abhaengigkeiten": ["IMP-6"],
       "status": "BLOCKED",
       "stufen": {
@@ -4945,7 +4945,7 @@
       "akzeptanz": "Keine unbeabsichtigte Änderung vorhandener Pläne; Vorschau je Zeitraum; historische Daten klar von künftiger Planung getrennt",
       "tests": "siehe IMPORT-PLAN.md",
       "dateien": "server/lib/import/plan*.mjs, Tests",
-      "notiz": "Unsicherheit hoch. Review Opus vor Übernahme. Betreiberentscheidung 2026-11-13: abhängige Importpakete werden nach IMP-6 (Schreiben der Modelle) freigegeben; bleibt bis dahin BLOCKED. Stand 2026-11-13 (nach #263): bleibt BLOCKED, weil die Abhängigkeit IMP-6 nur IN_PROGRESS ist, nicht INTEGRATED. IMP-7 braucht aus IMP-6: (a) die Bibliothek schichtzuordnung.mjs und das Modellformat (vorhanden, #185 und #263), (b) den Speicherweg für Zuordnungen mit serverseitigen Stempeln (vorhanden, #263), (c) den historischen Schutz abgeschlossener und freigegebener Monate (vorhanden, aber Fragen 1 bis 3 und 8 offen, vor Schreiben in die Vergangenheit zu klären), (d) die Übernahme der Importzuordnungen in den Bestand (fehlt, gehört zu IMP-6 Übernahme), (e) die Wirkung der Zuordnung auf die Planrechnung (fehlt, Frage 6). Punkt (d) und die Fragen 1 bis 3 und 8 müssen vor dem Start geklärt sein; Entscheidung des Koordinators, ob IMP-6 danach INTEGRATED wird. Review Opus bleibt Pflicht."
+      "notiz": "UMFANG-2 (Betreiberauftrag 11.12.2026 (UMFANG-2, lokal vertraulich abgelegt)): vor der Markteinführung zu bearbeiten. Datenmodell- und Fallfragen entscheidet der Koordinator; formal offen bleibt die Abhängigkeit IMP-6. Unsicherheit hoch. Review Opus vor Übernahme. Betreiberentscheidung 2026-11-13: abhängige Importpakete werden nach IMP-6 (Schreiben der Modelle) freigegeben; bleibt bis dahin BLOCKED. Stand 2026-11-13 (nach #263): bleibt BLOCKED, weil die Abhängigkeit IMP-6 nur IN_PROGRESS ist, nicht INTEGRATED. IMP-7 braucht aus IMP-6: (a) die Bibliothek schichtzuordnung.mjs und das Modellformat (vorhanden, #185 und #263), (b) den Speicherweg für Zuordnungen mit serverseitigen Stempeln (vorhanden, #263), (c) den historischen Schutz abgeschlossener und freigegebener Monate (vorhanden, aber Fragen 1 bis 3 und 8 offen, vor Schreiben in die Vergangenheit zu klären), (d) die Übernahme der Importzuordnungen in den Bestand (fehlt, gehört zu IMP-6 Übernahme), (e) die Wirkung der Zuordnung auf die Planrechnung (fehlt, Frage 6). Punkt (d) und die Fragen 1 bis 3 und 8 müssen vor dem Start geklärt sein; Entscheidung des Koordinators, ob IMP-6 danach INTEGRATED wird. Review Opus bleibt Pflicht."
     },
     {
       "id": "IMP-8",
@@ -5226,7 +5226,7 @@
       "akzeptanz": "Dokumentierte Identitätsprüfung; zwei unabhängige Freigaben; keine Selbstfreigabe; sichere Übergabe; einmalig; befristet; revisionsfähig; keine dauerhafte 2FA-Umgehung",
       "tests": "siehe KONTO-WIEDERHERSTELLUNG.md, Testplan",
       "dateien": "server/lib/provisionierung.mjs, Freigabe-Erweiterung, Tests",
-      "notiz": "Genehmigt 2026-11-09. Aufwand NUR der inkrementelle Teil; die Freigabemechanik kommt aus WR-3 und wird nicht doppelt gezählt. Vorab: Anzahl betroffener Konto-Betriebe nur lesend per Betreiberabfrage ermitteln (Repo enthält keine Produktionsdaten). Nachtrag 2026-11-18 (SSOT-Klassifizierung): bleibt BLOCKED. Die Abhängigkeiten SI-P4 und WR-3 sind INTEGRATED, aber die Kopplung an P1-1 (E-M2 Weg für M2 ohne anderen Zugang, E-M4 Kopplung #281, E-M5 kein Wiederaufleben widerrufener Codes; ENTSCHEIDUNGSLISTE.md P1-1, ENTSCHEIDUNGSMATRIX-MIGRATION-EM.md) ist nicht entschieden, und OPT-4 E1 (Migration bestehender Konto-Leitungen) ist offen (OPT-4-WR-2-LUECKEN.md). BACKLOG-PHASEN.md sieht OPT-2 nur hinter ausgeschaltetem Schalter und nach BE-2 A1 vor (gemeinsame Login-Dateien)."
+      "notiz": "MIGRATION-EM C (Betreiberauftrag 11.12.2026 (UMFANG-2, lokal vertraulich abgelegt)): erst nach ZAEHL-1 (lesender Lauf auf isolierter Sicherungskopie); persönliche Erklärungen werden nicht fingiert. Genehmigt 2026-11-09. Aufwand NUR der inkrementelle Teil; die Freigabemechanik kommt aus WR-3 und wird nicht doppelt gezählt. Vorab: Anzahl betroffener Konto-Betriebe nur lesend per Betreiberabfrage ermitteln (Repo enthält keine Produktionsdaten). Nachtrag 2026-11-18 (SSOT-Klassifizierung): bleibt BLOCKED. Die Abhängigkeiten SI-P4 und WR-3 sind INTEGRATED, aber die Kopplung an P1-1 (E-M2 Weg für M2 ohne anderen Zugang, E-M4 Kopplung #281, E-M5 kein Wiederaufleben widerrufener Codes; ENTSCHEIDUNGSLISTE.md P1-1, ENTSCHEIDUNGSMATRIX-MIGRATION-EM.md) ist nicht entschieden, und OPT-4 E1 (Migration bestehender Konto-Leitungen) ist offen (OPT-4-WR-2-LUECKEN.md). BACKLOG-PHASEN.md sieht OPT-2 nur hinter ausgeschaltetem Schalter und nach BE-2 A1 vor (gemeinsame Login-Dateien)."
     },
     {
       "id": "OPT-4",
@@ -5254,7 +5254,7 @@
       "akzeptanz": "Kontogebundene TOTP-Einrichtung; bestehende Rollen und Sitzungen; sichere Ersteinrichtung; verpflichtend bei betroffenen Berechtigungen; kontrollierte Migration bestehender Benutzer ohne unsichere Ausnahme; Tests für Rollenwechsel und privilegierte Sitzungen; Mandantentrennung",
       "tests": "siehe KONTO-WIEDERHERSTELLUNG.md, Testplan",
       "dateien": "server/lib/zweifaktor*.mjs, server/lib/konto*.mjs, server/funktionen/anmeldung.mjs, Migration, Tests",
-      "notiz": "Genehmigt und priorisiert 2026-11-09. Langfristige Zielarchitektur. Die Konto-Wiederherstellung (WR-9) hängt davon ab und zählt ihren Aufwand separat. Stand 2026-11-10: Teilumfang integriert (#182), siehe docs/acc45/OPT-4-WR-2-LUECKEN.md; Migration bestehender Konten offen. Nachtrag 2026-11-18 (SSOT-Klassifizierung): BLOCKED statt IN_PROGRESS: Der Rest ist Migration bestehender Konten und damit die Betreiberfrage OPT-4 E1 bis E4 (OPT-4-WR-2-LUECKEN.md, ENTSCHEIDUNGSLISTE.md Nachtrag (c)). Teilumfang #182 integriert."
+      "notiz": "MIGRATION-EM C (Betreiberauftrag 11.12.2026 (UMFANG-2, lokal vertraulich abgelegt)): Migration bestehender Konten nur nach vollständigem Nachweis (ZAEHL-1, Probelauf, Review, Aussperrschutz). Genehmigt und priorisiert 2026-11-09. Langfristige Zielarchitektur. Die Konto-Wiederherstellung (WR-9) hängt davon ab und zählt ihren Aufwand separat. Stand 2026-11-10: Teilumfang integriert (#182), siehe docs/acc45/OPT-4-WR-2-LUECKEN.md; Migration bestehender Konten offen. Nachtrag 2026-11-18 (SSOT-Klassifizierung): BLOCKED statt IN_PROGRESS: Der Rest ist Migration bestehender Konten und damit die Betreiberfrage OPT-4 E1 bis E4 (OPT-4-WR-2-LUECKEN.md, ENTSCHEIDUNGSLISTE.md Nachtrag (c)). Teilumfang #182 integriert."
     },
     {
       "id": "WR-1",
@@ -5955,7 +5955,7 @@
       "akzeptanz": "Staging-Gate läuft gegen das gebaute Bild (Compose, Caddy, Playwright) ohne Produktionspfad und Produktionsdaten; ST-B bis ST-F reproduzierbar; Ergebnis je Digest dokumentiert",
       "tests": "ST-B bis ST-F laut STAGING-PLAN-V4.md",
       "dateien": "docs/acc45/STAGING-PLAN-V4.md, .github/workflows, deploy/",
-      "notiz": "Plan (PR #279), ursprünglich nichts gebaut; Vorbereitung durch PR #299 (Nachtrag am Ende). BLOCKED auf Betreiberentscheidungen: Staging-Variante (O2 eigene VM empfohlen), VM und DNS beauftragen, Auslöser des Bildbaus 'Auslieferung' (bauen=true, ausliefern=false), Betreiberliste. Schätzung laut Plan: 2/3/5 Arbeitstage. Entscheidungsstand 2026-11-14 (Statusstufe entschieden, keine Freigabe zur Produktion): Betreiber 2026-11-14: Staging O2 (eigene VM) entschieden, Vorbereitung vollständig; Bestellung, DNS und jede Infrastrukturänderung nur mit gesonderter Freigabe. Das GitHub-Runner-Staging-Gate wird über einen unveränderlichen Digest vorbereitet, keine automatische Produktionsauslieferung. Stufe: entschieden (Variante und Gate-Vorbereitung); nichts gebaut, nicht staging-geprüft, nicht produktiv. Nachtrag 2026-11-15 (Abgleich mit GitHub): PR #299 ist in integration/release-v4 (deploy/staging-o2/, Staging-Gate .github/workflows/staging-gate.yml nur workflow_dispatch und ausgeschaltet bis STAGING_GATE_AKTIV=true, Offline-Prüfung pruefung:staging-o2, STAGING-O2-VORBEREITUNG.md). Die Aussage nichts gebaut ist damit überholt: nur Vorbereitung ist integriert. Nicht erreicht: VM bestellt, DNS, Gate aktiviert, Lauf gegen einen Digest, staging-geprüft, produktiv. Review von #299: Quelle prüfen. Status bleibt BLOCKED (Bestellung, DNS und Aktivierung brauchen eine Betreiberfreigabe)."
+      "notiz": "STAGING-1 (Betreiberauftrag 11.12.2026 (UMFANG-2, lokal vertraulich abgelegt)): keine dauerhafte Staging-Umgebung und kein zusätzlicher VPS; stattdessen lokale isolierte Testumgebungen, temporäre Testcontainer und kostenlose GitHub-Actions; ist ein Nachweis so nicht möglich, wird der Blocker dokumentiert. Die Staging-VM-Variante (O2) ist ersetzt. Plan (PR #279), ursprünglich nichts gebaut; Vorbereitung durch PR #299 (Nachtrag am Ende). BLOCKED auf Betreiberentscheidungen: Staging-Variante (O2 eigene VM empfohlen), VM und DNS beauftragen, Auslöser des Bildbaus 'Auslieferung' (bauen=true, ausliefern=false), Betreiberliste. Schätzung laut Plan: 2/3/5 Arbeitstage. Entscheidungsstand 2026-11-14 (Statusstufe entschieden, keine Freigabe zur Produktion): Betreiber 2026-11-14: Staging O2 (eigene VM) entschieden, Vorbereitung vollständig; Bestellung, DNS und jede Infrastrukturänderung nur mit gesonderter Freigabe. Das GitHub-Runner-Staging-Gate wird über einen unveränderlichen Digest vorbereitet, keine automatische Produktionsauslieferung. Stufe: entschieden (Variante und Gate-Vorbereitung); nichts gebaut, nicht staging-geprüft, nicht produktiv. Nachtrag 2026-11-15 (Abgleich mit GitHub): PR #299 ist in integration/release-v4 (deploy/staging-o2/, Staging-Gate .github/workflows/staging-gate.yml nur workflow_dispatch und ausgeschaltet bis STAGING_GATE_AKTIV=true, Offline-Prüfung pruefung:staging-o2, STAGING-O2-VORBEREITUNG.md). Die Aussage nichts gebaut ist damit überholt: nur Vorbereitung ist integriert. Nicht erreicht: VM bestellt, DNS, Gate aktiviert, Lauf gegen einen Digest, staging-geprüft, produktiv. Review von #299: Quelle prüfen. Status bleibt BLOCKED (Bestellung, DNS und Aktivierung brauchen eine Betreiberfreigabe)."
     },
     {
       "id": "QS-4",
@@ -6020,7 +6020,7 @@
       "prio": "P1",
       "aufwandPT": {"min":1,"max":3},
       "abhaengigkeiten": [],
-      "status": "BLOCKED",
+      "status": "READY",
       "stufen": {
         "implementiert": {"wert":true,"beleg":"PR #534 (gemergt, Merge-Commit 84e93879): Rolle vor Zähler, Vorbremse je Person; PR #536 (gemergt, Merge-Commit 087409b2): R-A2-1 behoben"},
         "lokalGetestet": {"wert":true,"beleg":"pruefungen/abn-a2-s2-sicherheit.test.js: A2-1 bis A2-6, A2-5a bis A2-5h, G1 bis G3 (Tabelle in docs/acc45/SICHERHEITSBEWERTUNG-ABN-A2-S2.md Abschnitt 6)"},
@@ -6039,7 +6039,7 @@
       "akzeptanz": "Entscheidung über Grenzwerte und G1 bis G6 liegt vor; danach Merge mit vollem Review",
       "tests": "siehe PR",
       "dateien": "siehe PR",
-      "notiz": "Nachtrag 2026-11-25: PR #534 (gemergt, 84e93879): Kernfehler behoben (Rollenprüfung vor der Einladungsbremse), Sicherheitsbewertung mit Negativtests. PR #536 (gemergt, Merge-Commit 087409b2): R-A2-1 behoben (Einladen und Nachweis je Raum, Person und Betrieb getrennt; Tests A2-5a bis A2-5h, G1 bis G3). Status bleibt BLOCKED und Priorität P1: Die Sicherheitsbewertung ist vom Betreiber nicht bestätigt (Entscheidung 2026-11-14 gilt bis dahin), und der Rest R-A2-1R sowie die Punkte aus PR #277 sind offen (Paket ABN-A2-Folge). G9 gibt ABN-A2 erst bei Status INTEGRATED/DONE oder per Annahme des Betreibers (akzeptierteBefunde) frei; hier wird nichts herabgestuft. ABN-A2 wird nur durch die Bestätigung des Betreibers freigegeben (Bewertung bestätigen oder Annahme), nicht durch den Abschluss von ABN-A2-Folge. PR #277 bleibt offen, Branch fix/einladungsbremse-je-raum nicht löschen. Vorherige Notiz: PR #277 offen, bewusst angehalten, nicht gemergt. Entscheidung ausstehend: Risikobewertung S-1/S-2 (docs/acc45/ABNAHME-V4-A2-RISIKOBEWERTUNG.md, #282), gelockerte Ausgabegrenzen und sechs unbelegte Behauptungen G1 bis G6. Siehe auch ABN-S2. Entscheidungsstand 2026-11-14 (Statusstufe entschieden, keine Freigabe zur Produktion): Betreiber 2026-11-14: PR #277, S-1, S-2 und X1 bleiben gesperrt, bis eine Sicherheitsbewertung mit konkreten Grenzwerten, Angriffsbedingungen, Auswirkung, Alternativen und Negativtests vorgelegt und bestätigt ist. Keine Entscheidung zu den Grenzwerten getroffen."
+      "notiz": "BREMSE-1 C (Betreiberauftrag 11.12.2026 (UMFANG-2, lokal vertraulich abgelegt)): erneute unabhängige Bewertung, technisch behebbare Schwachstellen selbst beseitigen, Regressionstests; nur unvermeidbare Restrisiken gesondert vorlegen. Nachtrag 2026-11-25: PR #534 (gemergt, 84e93879): Kernfehler behoben (Rollenprüfung vor der Einladungsbremse), Sicherheitsbewertung mit Negativtests. PR #536 (gemergt, Merge-Commit 087409b2): R-A2-1 behoben (Einladen und Nachweis je Raum, Person und Betrieb getrennt; Tests A2-5a bis A2-5h, G1 bis G3). Status bleibt BLOCKED und Priorität P1: Die Sicherheitsbewertung ist vom Betreiber nicht bestätigt (Entscheidung 2026-11-14 gilt bis dahin), und der Rest R-A2-1R sowie die Punkte aus PR #277 sind offen (Paket ABN-A2-Folge). G9 gibt ABN-A2 erst bei Status INTEGRATED/DONE oder per Annahme des Betreibers (akzeptierteBefunde) frei; hier wird nichts herabgestuft. ABN-A2 wird nur durch die Bestätigung des Betreibers freigegeben (Bewertung bestätigen oder Annahme), nicht durch den Abschluss von ABN-A2-Folge. PR #277 bleibt offen, Branch fix/einladungsbremse-je-raum nicht löschen. Vorherige Notiz: PR #277 offen, bewusst angehalten, nicht gemergt. Entscheidung ausstehend: Risikobewertung S-1/S-2 (docs/acc45/ABNAHME-V4-A2-RISIKOBEWERTUNG.md, #282), gelockerte Ausgabegrenzen und sechs unbelegte Behauptungen G1 bis G6. Siehe auch ABN-S2. Entscheidungsstand 2026-11-14 (Statusstufe entschieden, keine Freigabe zur Produktion): Betreiber 2026-11-14: PR #277, S-1, S-2 und X1 bleiben gesperrt, bis eine Sicherheitsbewertung mit konkreten Grenzwerten, Angriffsbedingungen, Auswirkung, Alternativen und Negativtests vorgelegt und bestätigt ist. Keine Entscheidung zu den Grenzwerten getroffen."
     },
     {
       "id": "ABN-A3",
@@ -6132,7 +6132,7 @@
       "prio": "P1",
       "aufwandPT": {"min":1,"max":3},
       "abhaengigkeiten": [],
-      "status": "BLOCKED",
+      "status": "READY",
       "stufen": {
         "implementiert": {"wert":false,"beleg":null},
         "lokalGetestet": {"wert":false,"beleg":null},
@@ -6151,7 +6151,7 @@
       "akzeptanz": "Entscheidung des Betreibers; danach Gegenmaßnahme mit Last- und Negativtest",
       "tests": "siehe PR",
       "dateien": "siehe PR",
-      "notiz": "Nachtrag 2026-11-25: Die Sicherheitsbewertung (PR #534, gemergt, Merge-Commit 84e93879) liegt vor und misst die Wirkung mit den Negativtests S2-1 bis S2-3 (Einstufung Mittel, vorbestehend, in Produktion 274bfa0 schwerer). Sie empfiehlt TEILWEISE: Annahme für Pilot Form I nur mit den Auflagen S2-d und S2-e; S2-b vor Pilot Form II; S2-a als eigenes Paket. Das ist ein Vorschlag, keine Betreiberentscheidung. Folgepakete: ABN-S2-b, ABN-S2-de, ABN-S2-H. Status und Priorität unverändert (BLOCKED, P1). Vorherige Notiz: Vorbestehender Befund, nicht durch die Abnahme V4 eingeführt (Risikobewertung #282): Eine Flut aus etwa 45 Herkünften sperrt die erneute Anmeldung des Betreibers und die Einladungseinlösung; bei etwa 134 Herkünften werden auch Leitungen mit gültigem Code gesperrt. BLOCKED auf Betreiberentscheidung (Schutzmaßnahme, Grenzwerte, vgl. ABN-A2). Kein Fix vorhanden. Entscheidungsstand 2026-11-14 (Statusstufe entschieden, keine Freigabe zur Produktion): Betreiber 2026-11-14: S-2 bleibt gesperrt bis zur Sicherheitsbewertung (Grenzwerte, Angriffsbedingungen, Auswirkung, Alternativen, Negativtests); siehe ABN-A2."
+      "notiz": "BREMSE-1 C (Betreiberauftrag 11.12.2026 (UMFANG-2, lokal vertraulich abgelegt)): wie ABN-A2; S2-b und ABN-A2-Folge folgen. Nachtrag 2026-11-25: Die Sicherheitsbewertung (PR #534, gemergt, Merge-Commit 84e93879) liegt vor und misst die Wirkung mit den Negativtests S2-1 bis S2-3 (Einstufung Mittel, vorbestehend, in Produktion 274bfa0 schwerer). Sie empfiehlt TEILWEISE: Annahme für Pilot Form I nur mit den Auflagen S2-d und S2-e; S2-b vor Pilot Form II; S2-a als eigenes Paket. Das ist ein Vorschlag, keine Betreiberentscheidung. Folgepakete: ABN-S2-b, ABN-S2-de, ABN-S2-H. Status und Priorität unverändert (BLOCKED, P1). Vorherige Notiz: Vorbestehender Befund, nicht durch die Abnahme V4 eingeführt (Risikobewertung #282): Eine Flut aus etwa 45 Herkünften sperrt die erneute Anmeldung des Betreibers und die Einladungseinlösung; bei etwa 134 Herkünften werden auch Leitungen mit gültigem Code gesperrt. BLOCKED auf Betreiberentscheidung (Schutzmaßnahme, Grenzwerte, vgl. ABN-A2). Kein Fix vorhanden. Entscheidungsstand 2026-11-14 (Statusstufe entschieden, keine Freigabe zur Produktion): Betreiber 2026-11-14: S-2 bleibt gesperrt bis zur Sicherheitsbewertung (Grenzwerte, Angriffsbedingungen, Auswirkung, Alternativen, Negativtests); siehe ABN-A2."
     },
     {
       "id": "ABN-C1",
@@ -6890,7 +6890,7 @@
       "prio": "P3",
       "aufwandPT": {"min":3,"max":5},
       "abhaengigkeiten": [],
-      "status": "BLOCKED",
+      "status": "READY",
       "stufen": {
         "implementiert": {"wert":false,"beleg":null},
         "lokalGetestet": {"wert":false,"beleg":null},
@@ -6909,7 +6909,7 @@
       "akzeptanz": "Betreiberentscheid und Zeitpunkt nach dem Pilot; react und react-dom gemeinsam gehoben, @vitejs/plugin-react, eslint-plugin-react(-hooks) geprüft, volle Browser-Abnahme und Smartphone-Test; Opus-Review",
       "tests": "Unit, E2E",
       "dateien": "package.json, src/, e2e/",
-      "notiz": "Quelle: Bewertung offener Dependabot-PRs #400 bis #407 vom 2026-11-20 (nur lesend erhoben, Basis integration/release-v4 @ 105f6c83); Aufwand ist eine SCHÄTZUNG der Bewertung, nicht belegt. Der Dependabot-PR wird nicht geschlossen; Schließen entscheidet der Betreiber. Blockiert: Betreiberentscheid offen, nicht vor dem Pilot (Stack ist bewusst React 18). PR #406 hebt nur react-dom auf 19.3.1 (Peer react ^19.3.1), npm ci scheitert mit ERESOLVE, der PR kann so nie grün werden. Der Code nutzt bereits createRoot; ReactDOM.render, defaultProps, propTypes, forwardRef, findDOMNode und react-dom/test-utils kommen nicht vor; Risiko liegt in Laufzeitdetails (StrictMode, Refs, Hydration), e2e und axe. Aufwand SCHÄTZUNG 3 bis 5 PT inklusive voller Browser-Abnahme und Smartphone-Test. Ein dependabot.yml-Ignore oder eine React-Gruppe wäre sinnvoll, Änderung unter .github/ nur mit Freigabe (siehe P3-9)."
+      "notiz": "UMFANG-2 (Betreiberauftrag 11.12.2026 (UMFANG-2, lokal vertraulich abgelegt)): vor der Markteinführung zu bearbeiten; die frühere Einstufung „nicht vor dem Pilot/vor Markteinführung“ ist überholt. Konfliktzone package.json und src/: nicht parallel zu Oberflächenpaketen, in einem ruhigen Fenster und mit Volllauf. Quelle: Bewertung offener Dependabot-PRs #400 bis #407 vom 2026-11-20 (nur lesend erhoben, Basis integration/release-v4 @ 105f6c83); Aufwand ist eine SCHÄTZUNG der Bewertung, nicht belegt. Der Dependabot-PR wird nicht geschlossen; Schließen entscheidet der Betreiber. Blockiert: Betreiberentscheid offen, nicht vor dem Pilot (Stack ist bewusst React 18). PR #406 hebt nur react-dom auf 19.3.1 (Peer react ^19.3.1), npm ci scheitert mit ERESOLVE, der PR kann so nie grün werden. Der Code nutzt bereits createRoot; ReactDOM.render, defaultProps, propTypes, forwardRef, findDOMNode und react-dom/test-utils kommen nicht vor; Risiko liegt in Laufzeitdetails (StrictMode, Refs, Hydration), e2e und axe. Aufwand SCHÄTZUNG 3 bis 5 PT inklusive voller Browser-Abnahme und Smartphone-Test. Ein dependabot.yml-Ignore oder eine React-Gruppe wäre sinnvoll, Änderung unter .github/ nur mit Freigabe (siehe P3-9)."
     },
     {
       "id": "DEP-4",
@@ -6918,7 +6918,7 @@
       "prio": "P3",
       "aufwandPT": {"min":0.5,"max":1},
       "abhaengigkeiten": [],
-      "status": "BLOCKED",
+      "status": "READY",
       "stufen": {
         "implementiert": {"wert":false,"beleg":null},
         "lokalGetestet": {"wert":false,"beleg":null},
@@ -6937,7 +6937,7 @@
       "akzeptanz": "eslint, @eslint/js, Plugins und globals gemeinsam gehoben, neue recommended-Befunde abgearbeitet, Lint grün; Opus-Review",
       "tests": "Lint",
       "dateien": "eslint.config.js, package.json",
-      "notiz": "Quelle: Bewertung offener Dependabot-PRs #400 bis #407 vom 2026-11-20 (nur lesend erhoben, Basis integration/release-v4 @ 105f6c83); Aufwand ist eine SCHÄTZUNG der Bewertung, nicht belegt. Der Dependabot-PR wird nicht geschlossen; Schließen entscheidet der Betreiber. Blockiert durch Upstream: eslint-plugin-react 7.37.5 (aktuelle latest) unterstützt ESLint 10 nicht (Peer eslint bis ^9.7); dazu @eslint/js ^9 und eslint-plugin-react-hooks 5.2.0. PR #407 scheitert mit ERESOLVE bei npm ci. Flat Config ist bereits vorhanden. ESLint 10 bringt viele neue transitive Pakete (cacheable, keyv, hookified, u. a.) mit neuen Maintainer-Kreisen, vor Aufnahme prüfen. Aufwand SCHÄTZUNG 0,5 bis 1 PT. Aufnahme, sobald das Plugin ESLint 10 unterstützt. Dependabot-PR #407; Schließen entscheidet der Betreiber."
+      "notiz": "UMFANG-2 (Betreiberauftrag 11.12.2026 (UMFANG-2, lokal vertraulich abgelegt)): vor der Markteinführung zu bearbeiten (ESLint 10 gehört in denselben Zusammenhang wie DEP-3, im Auftrag nicht namentlich genannt). Quelle: Bewertung offener Dependabot-PRs #400 bis #407 vom 2026-11-20 (nur lesend erhoben, Basis integration/release-v4 @ 105f6c83); Aufwand ist eine SCHÄTZUNG der Bewertung, nicht belegt. Der Dependabot-PR wird nicht geschlossen; Schließen entscheidet der Betreiber. Blockiert durch Upstream: eslint-plugin-react 7.37.5 (aktuelle latest) unterstützt ESLint 10 nicht (Peer eslint bis ^9.7); dazu @eslint/js ^9 und eslint-plugin-react-hooks 5.2.0. PR #407 scheitert mit ERESOLVE bei npm ci. Flat Config ist bereits vorhanden. ESLint 10 bringt viele neue transitive Pakete (cacheable, keyv, hookified, u. a.) mit neuen Maintainer-Kreisen, vor Aufnahme prüfen. Aufwand SCHÄTZUNG 0,5 bis 1 PT. Aufnahme, sobald das Plugin ESLint 10 unterstützt. Dependabot-PR #407; Schließen entscheidet der Betreiber."
     },
     {
       "id": "REL-0",
@@ -7030,7 +7030,7 @@
       "prio": "P1",
       "aufwandPT": {"min":1,"max":2},
       "abhaengigkeiten": ["REL-1"],
-      "status": "BLOCKED",
+      "status": "READY",
       "stufen": {
         "implementiert": {"wert":false,"beleg":null},
         "lokalGetestet": {"wert":false,"beleg":null},
@@ -7049,7 +7049,7 @@
       "akzeptanz": "eigener PR mit Sicherheitsreview; Workflow-Concurrency; Job release-gate vor vps (Exit ≠ 0 bricht ab); Sperre .deploy.lock auch in ruecksprung.sh/abschalten.sh; Smoke über die Domain als Job-Schritt; Bild nur aus main mit provenance mode=max und SBOM; kein schedule/push",
       "tests": "Unit (Workflow-Strukturtest), shellcheck, betrieb-deploy",
       "dateien": ".github/workflows/deploy.yml, deploy/ruecksprung.sh, deploy/abschalten.sh, pruefungen/",
-      "notiz": "Abhängigkeit REL-1 erfüllt (REL-1 INTEGRATED, Delta-Review REVIEW-NACHWEIS-2026-11-29). Status bleibt BLOCKED und ist hier nicht geändert: nicht gestartet, Betreiberanteil Workflow-Härtung H-36 (BETREIBERAUFGABEN.md) offen. Workflow-Änderung = eigener PR, Sicherheitsreview Pflicht (Produktionsweg). Aufwand SCHÄTZUNG."
+      "notiz": "WORKFLOW-PATCHES C+ (Betreiberauftrag 11.12.2026 (UMFANG-2, lokal vertraulich abgelegt)): H-36 und die Workflow-Härtung darf der Koordinator mit unabhängigem Sicherheitsreview selbst vornehmen (eigener PR); Schreibrecht für Workflow-Dateien vorab klären. Abhängigkeit REL-1 erfüllt (REL-1 INTEGRATED, Delta-Review REVIEW-NACHWEIS-2026-11-29). Status bleibt BLOCKED und ist hier nicht geändert: nicht gestartet, Betreiberanteil Workflow-Härtung H-36 (BETREIBERAUFGABEN.md) offen. Workflow-Änderung = eigener PR, Sicherheitsreview Pflicht (Produktionsweg). Aufwand SCHÄTZUNG."
     },
     {
       "id": "REL-3",
@@ -7444,7 +7444,7 @@
       "akzeptanz": "Branchenpakete ohne Preis, gekennzeichnet In Vorbereitung; Preis-Test und Prüfsatz W2 grün",
       "tests": "Preis-Test, e2e/website-pruefsatz.spec.mjs",
       "dateien": "website/",
-      "notiz": "Umfangsklasse: SICHERHEIT-QUALITAET. Prioritätsbegründung: P1: Irreführungsrisiko, die Paketpreise (+79/+89/+129/+59 €) stehen live ohne Kennzeichnung, obwohl kein Modul buchbar ist. BLOCKED: Betreiberentscheidung P2-39. Kette W4 → Auslieferung → W3b (Review #531 A-2): W4 wirkt live erst nach einer Website-Auslieferung, und diese setzt die #519-Nacharbeit (WEBSITE-W3b) voraus; daher Abhängigkeit WEBSITE-W3b. Betreiber 2026-11-24: Option A entschieden; Strang acc45; zügig abschließen und ausliefern. Website und App bleiben getrennte Release-Produkte; keine pauschale oder dauerhafte Annahme des Irreführungsrisikos; die Website-eigenen Sicherheits- und Qualitätsprüfungen bleiben verbindlich (daher W3b als Voraussetzung der Auslieferung). P2-39 und W4 sind kurzfristig abzuschließen und zum frühestmöglichen sicheren Zeitpunkt auszuliefern. Reviewbedarf: Sonnet + Preis-Test. Website ist ein eigenes Release-Produkt (Masterprompt V6 §15, laut Koordinator; Wortlaut nicht im Repo geprüft) und wird nicht an die App-Gates gekoppelt. Strang acc45 statt folge: V4-5 steht in folge, weil es die Website-Umstellung im V4-Integrationsstand führt; für die neuen Website-Pakete gilt der Strang acc45. Das ist kein Mittel gegen Gate G9: Die Pakete bleiben sichtbar und die Priorität bleibt die tatsächliche. Quelle: Release-Stillstand-Analyse 2026-11-24 (Abschnitt 7) und Koordinator-Vorgabe 2026-11-24. Aufwand SCHÄTZUNG, nicht gemessen. Konfliktzone (Dateien, nicht im SSOT-Zonenvokabular): website/."
+      "notiz": "Preise sind seit 11.12.2026 entschieden (Preisarchitektur 03.12. bleibt); Veröffentlichung/Buchbarkeit bleibt an die kommerzielle und rechtliche Freigabe gebunden. Offen bleibt die Abhängigkeit WEBSITE-W3b. Umfangsklasse: SICHERHEIT-QUALITAET. Prioritätsbegründung: P1: Irreführungsrisiko, die Paketpreise (+79/+89/+129/+59 €) stehen live ohne Kennzeichnung, obwohl kein Modul buchbar ist. BLOCKED: Betreiberentscheidung P2-39. Kette W4 → Auslieferung → W3b (Review #531 A-2): W4 wirkt live erst nach einer Website-Auslieferung, und diese setzt die #519-Nacharbeit (WEBSITE-W3b) voraus; daher Abhängigkeit WEBSITE-W3b. Betreiber 2026-11-24: Option A entschieden; Strang acc45; zügig abschließen und ausliefern. Website und App bleiben getrennte Release-Produkte; keine pauschale oder dauerhafte Annahme des Irreführungsrisikos; die Website-eigenen Sicherheits- und Qualitätsprüfungen bleiben verbindlich (daher W3b als Voraussetzung der Auslieferung). P2-39 und W4 sind kurzfristig abzuschließen und zum frühestmöglichen sicheren Zeitpunkt auszuliefern. Reviewbedarf: Sonnet + Preis-Test. Website ist ein eigenes Release-Produkt (Masterprompt V6 §15, laut Koordinator; Wortlaut nicht im Repo geprüft) und wird nicht an die App-Gates gekoppelt. Strang acc45 statt folge: V4-5 steht in folge, weil es die Website-Umstellung im V4-Integrationsstand führt; für die neuen Website-Pakete gilt der Strang acc45. Das ist kein Mittel gegen Gate G9: Die Pakete bleiben sichtbar und die Priorität bleibt die tatsächliche. Quelle: Release-Stillstand-Analyse 2026-11-24 (Abschnitt 7) und Koordinator-Vorgabe 2026-11-24. Aufwand SCHÄTZUNG, nicht gemessen. Konfliktzone (Dateien, nicht im SSOT-Zonenvokabular): website/."
     },
     {
       "id": "WEBSITE-W3b",
@@ -7622,7 +7622,7 @@
       "prio": "P1",
       "aufwandPT": {"min":0.5,"max":1},
       "abhaengigkeiten": [],
-      "status": "BLOCKED",
+      "status": "READY",
       "stufen": {
         "implementiert": {"wert":true,"beleg":"Patch-Datei und Testplan (PR #537, gemergt, Merge-Commit d699e1e8)"},
         "lokalGetestet": {"wert":false,"beleg":null},
@@ -7641,7 +7641,7 @@
       "akzeptanz": "Der Betreiber übernimmt den Patch in .github/workflows/staging-gate.yml (Workflow-Änderungen macht nur der Betreiber, N-1); danach läuft der Testplan; das Staging-Gate bindet den exakten Digest (S1–S6, B-3); ohne die Übernahme bleibt G6 mit Ausnahme (E6/E7) NO-GO",
       "tests": "Unit (Patch-Test, wendet den Patch auf eine Kopie an), Testplan nach Übernahme",
       "dateien": "docs/acc45/workflow-patches/gate-ew3/, pruefungen/",
-      "notiz": "Umfangsklasse: RELEASE-UMFANG.\nPrioritätsbegründung: P1: Release-Pfad v4-r1. Ohne die Erstwechsel-Ausnahme in G6 ist der erste Produktionswechsel mit der Regel widerrufbuchProbePflicht nicht freigabefähig (G6 NO-GO); die Gate-Regel selbst bleibt unverändert. BLOCKED, weil der letzte Schritt eine Betreiberhandlung ist.\nPR #537 ist GEMERGT als Patchvorbereitung (Merge-Commit d699e1e8). Die Anwendung des Patches auf .github/workflows/staging-gate.yml ist eine Betreiberhandlung und offen. Status BLOCKED (nicht INTEGRATED), weil das Ziel des Pakets, das geänderte Staging-Gate, noch nicht besteht. Kein unabhängiges Review in der SSOT belegt (reviewt false). Folge nach der Übernahme: GATE-EW6. Quelle: Auftrag SSOT-Pakete 2 vom 2026-11-25 (Koordinator). Aufwand SCHÄTZUNG, nicht gemessen.\nNachtrag 2026-11-25 (Betreiber): Doppelprüfungen zwischen Staging-Gate und bestehender CI (Browserabnahme im Staging-Gate, Smoke/Geo, Rechte/Mandanten am Digest; S4–S6 bleiben) werden nur dokumentiert, nicht geändert. Keine eigenmächtigen Gate-Änderungen. EW3b zurückgestellt (nur bei nachgewiesener zwingender Anforderung erneut vorlegen)."
+      "notiz": "WORKFLOW-PATCHES C+ (Betreiberauftrag 11.12.2026 (UMFANG-2, lokal vertraulich abgelegt)): notwendige Änderungen geschützter Workflows darf der Koordinator mit unabhängigem Sicherheitsreview selbst vornehmen; vorab klären, ob das Zugangstoken Workflow-Dateien schreiben darf. Umfangsklasse: RELEASE-UMFANG.\nPrioritätsbegründung: P1: Release-Pfad v4-r1. Ohne die Erstwechsel-Ausnahme in G6 ist der erste Produktionswechsel mit der Regel widerrufbuchProbePflicht nicht freigabefähig (G6 NO-GO); die Gate-Regel selbst bleibt unverändert. BLOCKED, weil der letzte Schritt eine Betreiberhandlung ist.\nPR #537 ist GEMERGT als Patchvorbereitung (Merge-Commit d699e1e8). Die Anwendung des Patches auf .github/workflows/staging-gate.yml ist eine Betreiberhandlung und offen. Status BLOCKED (nicht INTEGRATED), weil das Ziel des Pakets, das geänderte Staging-Gate, noch nicht besteht. Kein unabhängiges Review in der SSOT belegt (reviewt false). Folge nach der Übernahme: GATE-EW6. Quelle: Auftrag SSOT-Pakete 2 vom 2026-11-25 (Koordinator). Aufwand SCHÄTZUNG, nicht gemessen.\nNachtrag 2026-11-25 (Betreiber): Doppelprüfungen zwischen Staging-Gate und bestehender CI (Browserabnahme im Staging-Gate, Smoke/Geo, Rechte/Mandanten am Digest; S4–S6 bleiben) werden nur dokumentiert, nicht geändert. Keine eigenmächtigen Gate-Änderungen. EW3b zurückgestellt (nur bei nachgewiesener zwingender Anforderung erneut vorlegen)."
     },
     {
       "id": "GATE-EW4",
@@ -8071,7 +8071,7 @@
       "prio": "P1",
       "aufwandPT": {"min":0.5,"max":1},
       "abhaengigkeiten": [],
-      "status": "BLOCKED",
+      "status": "READY",
       "stufen": {
         "implementiert": {"wert":false,"beleg":null},
         "lokalGetestet": {"wert":false,"beleg":null},
@@ -8090,7 +8090,7 @@
       "akzeptanz": "Wrapper liest die Ausgaben von K4a/K4c/K4d und Startprotokoll, ersetzt Raumschlüssel stabil durch R01…, Zuordnung nur lokal in einer Datei mit Modus 600, kürzt Fehlertexte auf Klassen, entfernt Pfade, Mailadressen und lange Ziffernfolgen, lässt nur Positivlisten-Zeilen zu (sonst [ENTFERNT]); Tests mit Lockvogel-Namen; Review (Opus)",
       "tests": "Unit (Lockvogel-Namen)",
       "dateien": "werkzeug/k4-bericht.mjs, pruefungen/",
-      "notiz": "Umfangsklasse: SICHERHEIT-QUALITAET.\nPrioritätsbegründung: P1: Betreibervorgabe 2026-11-24: keine produktive Migration ohne geprüfte Sicherung, erfolgreiche Migrationsprobe und nachvollziehbare Wiederherstellungsstrategie; ohne Wrapper darf kein K4-Bericht den lokalen Rechner verlassen (Datenschutz).\nReview Opus. K4-Grundregel: Der Betreiber beantwortet die Fragen F-1 bis F-6 selbst; es gelten keine Annahmen. Echtdaten nur in einer gesondert abgesicherten lokalen Umgebung, nie an KI-Dienste, öffentliche Runner, Cloud-Dienste oder öffentliche Repo-Bereiche; öffentliche Runner nur mit synthetischen Daten. Reihenfolge laut Entwurf: P-1, P-3, P-2, P-6, P-4, P-5, P-7/P-8. Strang folge (Review PR #540): Release-Pfad-Pakete stehen einheitlich in folge, gleiche Begründung wie K4-P3/K4-P4 (Betreibervorgabe 2026-11-24: keine produktive Migration ohne Sicherung, Probe, Strategie); offenes P1 blockiert G9 bis INTEGRATED. Quelle: Auftrag SSOT-Pakete 2 vom 2026-11-25 (Koordinator). Aufwand SCHÄTZUNG, nicht gemessen.\nReserviert (2026-11-25): Bearbeitung durch zusätzlichen externen Codex-Cloud-Agenten auf Branch acc45/release/k4-p1-schwaerzungs-wrapper; Auftragstext liegt beim Betreiber; unabhängiger Opus-Review durch den Koordinator vor Merge; keine Produktionsdaten/Secrets an den Agenten.\nNachtrag 2026-11-25 (Betreiber): Reservierung für den externen Agenten freigegeben; Codex ist bis auf Weiteres vollständig zurückgestellt, es wurde keine Sitzung gestartet (kein Branch, kein PR). Paket zurückgestellt für spätere Kundenmigrationen (K4 Pfad 0: kontrollierter Neustart mit sauberem Bestand, kein Altbestandsbericht für v4-r1). Paket bleibt bestehen und wird nicht herabgestuft; G9 meldet es als offenes P1-Paket. Entscheidungstext für `akzeptierteBefunde` (nur Vorschlag, keine Annahme, keine Risikoannahme durch Claude): ENTSCHEIDUNGSLISTE.md, Nachtrag 2026-11-25 (b)."
+      "notiz": "MIGRATION-EM C (Betreiberauftrag 11.12.2026 (UMFANG-2, lokal vertraulich abgelegt)): Migration bestehender Konten eigenständig nach vollständigem Nachweis; Kundenzustimmungen und persönliche Erklärungen werden nicht fingiert. Umfangsklasse: SICHERHEIT-QUALITAET.\nPrioritätsbegründung: P1: Betreibervorgabe 2026-11-24: keine produktive Migration ohne geprüfte Sicherung, erfolgreiche Migrationsprobe und nachvollziehbare Wiederherstellungsstrategie; ohne Wrapper darf kein K4-Bericht den lokalen Rechner verlassen (Datenschutz).\nReview Opus. K4-Grundregel: Der Betreiber beantwortet die Fragen F-1 bis F-6 selbst; es gelten keine Annahmen. Echtdaten nur in einer gesondert abgesicherten lokalen Umgebung, nie an KI-Dienste, öffentliche Runner, Cloud-Dienste oder öffentliche Repo-Bereiche; öffentliche Runner nur mit synthetischen Daten. Reihenfolge laut Entwurf: P-1, P-3, P-2, P-6, P-4, P-5, P-7/P-8. Strang folge (Review PR #540): Release-Pfad-Pakete stehen einheitlich in folge, gleiche Begründung wie K4-P3/K4-P4 (Betreibervorgabe 2026-11-24: keine produktive Migration ohne Sicherung, Probe, Strategie); offenes P1 blockiert G9 bis INTEGRATED. Quelle: Auftrag SSOT-Pakete 2 vom 2026-11-25 (Koordinator). Aufwand SCHÄTZUNG, nicht gemessen.\nReserviert (2026-11-25): Bearbeitung durch zusätzlichen externen Codex-Cloud-Agenten auf Branch acc45/release/k4-p1-schwaerzungs-wrapper; Auftragstext liegt beim Betreiber; unabhängiger Opus-Review durch den Koordinator vor Merge; keine Produktionsdaten/Secrets an den Agenten.\nNachtrag 2026-11-25 (Betreiber): Reservierung für den externen Agenten freigegeben; Codex ist bis auf Weiteres vollständig zurückgestellt, es wurde keine Sitzung gestartet (kein Branch, kein PR). Paket zurückgestellt für spätere Kundenmigrationen (K4 Pfad 0: kontrollierter Neustart mit sauberem Bestand, kein Altbestandsbericht für v4-r1). Paket bleibt bestehen und wird nicht herabgestuft; G9 meldet es als offenes P1-Paket. Entscheidungstext für `akzeptierteBefunde` (nur Vorschlag, keine Annahme, keine Risikoannahme durch Claude): ENTSCHEIDUNGSLISTE.md, Nachtrag 2026-11-25 (b)."
     },
     {
       "id": "K4-P2",
@@ -8267,7 +8267,7 @@
       "prio": "P2",
       "aufwandPT": {"min":0.25,"max":0.25},
       "abhaengigkeiten": [],
-      "status": "BLOCKED",
+      "status": "READY",
       "stufen": {
         "implementiert": {"wert":false,"beleg":null},
         "lokalGetestet": {"wert":false,"beleg":null},
@@ -8286,7 +8286,7 @@
       "akzeptanz": "Nur Text: Vorschlag, welche Felder die Freigabedatei und das Gate für Wiederherstellung und Abbruch führen; Umsetzung erst nach Freigabe; keine Änderung an werkzeug/release-pruefung.mjs",
       "tests": "keine (nur Text)",
       "dateien": "docs/acc45/",
-      "notiz": "Umfangsklasse: TECHN-ABHAENGIGKEIT.\nPrioritätsbegründung: P2: Entscheidungsvorlage; sie ändert kein Gate.\nBLOCKED auf Betreiberentscheidung. K4-Grundregel: Der Betreiber beantwortet die Fragen F-1 bis F-6 selbst; es gelten keine Annahmen. Echtdaten nur in einer gesondert abgesicherten lokalen Umgebung, nie an KI-Dienste, öffentliche Runner, Cloud-Dienste oder öffentliche Repo-Bereiche; öffentliche Runner nur mit synthetischen Daten. Reihenfolge laut Entwurf: P-1, P-3, P-2, P-6, P-4, P-5, P-7/P-8. Quelle: Auftrag SSOT-Pakete 2 vom 2026-11-25 (Koordinator). Aufwand SCHÄTZUNG, nicht gemessen.\nNachtrag 2026-11-25 (Betreiber): Für spätere Kundenmigrationen zurückgestellt (K4 Pfad 0). Nicht gelöscht, nicht herabgestuft."
+      "notiz": "MIGRATION-EM C (Betreiberauftrag 11.12.2026 (UMFANG-2, lokal vertraulich abgelegt)): nur Text, keine Gate-Änderung. Umfangsklasse: TECHN-ABHAENGIGKEIT.\nPrioritätsbegründung: P2: Entscheidungsvorlage; sie ändert kein Gate.\nBLOCKED auf Betreiberentscheidung. K4-Grundregel: Der Betreiber beantwortet die Fragen F-1 bis F-6 selbst; es gelten keine Annahmen. Echtdaten nur in einer gesondert abgesicherten lokalen Umgebung, nie an KI-Dienste, öffentliche Runner, Cloud-Dienste oder öffentliche Repo-Bereiche; öffentliche Runner nur mit synthetischen Daten. Reihenfolge laut Entwurf: P-1, P-3, P-2, P-6, P-4, P-5, P-7/P-8. Quelle: Auftrag SSOT-Pakete 2 vom 2026-11-25 (Koordinator). Aufwand SCHÄTZUNG, nicht gemessen.\nNachtrag 2026-11-25 (Betreiber): Für spätere Kundenmigrationen zurückgestellt (K4 Pfad 0). Nicht gelöscht, nicht herabgestuft."
     },
     {
       "id": "WEBSITE-W7",
@@ -8370,7 +8370,7 @@
       "akzeptanz": "Bildvergleich hell/dunkel in der CI mit Baselines nach Betreiberentscheidung (Ort der Baselines, Schwelle, Flake-Umgang); Workflow-Änderungen nur auf Betreiberauftrag",
       "tests": "E2E (Bildvergleich)",
       "dateien": "e2e/, pruefungen/",
-      "notiz": "Umfangsklasse: RELEASE-UMFANG.\nPrioritätsbegründung: P2: Qualitätsnachweis der Oberfläche; kein Sicherheitsthema, blockiert den Release nicht.\nBLOCKED auf Entscheidung über Baselines (Binärdateien im öffentlichen Repo?). Übernimmt den Teil des V4-4-Akzeptanztexts, den PR #538 bewusst nicht lieferte. Quelle: Auftrag SSOT-Pakete 2 und Review PR #540 (2026-11-25). Aufwand SCHÄTZUNG, nicht gemessen."
+      "notiz": "UMFANG-2 (Betreiberauftrag 11.12.2026 (UMFANG-2, lokal vertraulich abgelegt)): vor der Markteinführung zu bearbeiten. Ort der Bild-Baselines ist technisch zu entscheiden (ohne Binärdateien im öffentlichen Repository); Workflow-Änderungen nur mit unabhängigem Sicherheitsreview; formal offen bleibt die Abhängigkeit V4-4. Umfangsklasse: RELEASE-UMFANG.\nPrioritätsbegründung: P2: Qualitätsnachweis der Oberfläche; kein Sicherheitsthema, blockiert den Release nicht.\nBLOCKED auf Entscheidung über Baselines (Binärdateien im öffentlichen Repo?). Übernimmt den Teil des V4-4-Akzeptanztexts, den PR #538 bewusst nicht lieferte. Quelle: Auftrag SSOT-Pakete 2 und Review PR #540 (2026-11-25). Aufwand SCHÄTZUNG, nicht gemessen."
     },
     {
       "id": "V4-4e",
@@ -8657,7 +8657,7 @@
       "akzeptanz": "Hardwaregestützte Freigabe: Prototyp, Schlüssel, Einrichtung",
       "tests": "",
       "dateien": "docs/acc45/E-DEPLOY-3-SCHLUESSEL-2026-12-07.md",
-      "notiz": ""
+      "notiz": "KEY-1 B (Betreiberauftrag 11.12.2026 (UMFANG-2, lokal vertraulich abgelegt)): keine zusätzlichen Hardware-Sicherheitsschlüssel; das Paket ist auf softwarebasierte Verfahren umzuwidmen (Titel unverändert, bis die Umwidmung erfolgt ist)."
     },
     {
       "id": "MODULPRUEFUNG-AUTO",
@@ -8694,7 +8694,7 @@
       "strang": "acc45",
       "prio": "P1",
       "aufwandPT": {"min":0.25,"max":0.5},
-      "steuerung": {"stand":"2026-12-07","rang":8,"blockade":null,"schreibbereich":["docs/acc45/BETREIBERAUFGABEN.md"],"pruefung":"keine"},
+      "steuerung": {"stand":"2026-12-07","rang":8,"blockade":"Abhängigkeit E-DEPLOY-1 (IN_PROGRESS)","schreibbereich":["docs/acc45/BETREIBERAUFGABEN.md"],"pruefung":"keine"},
       "abhaengigkeiten": ["E-DEPLOY-1","MODULPRUEFUNG-AUTO"],
       "status": "BLOCKED",
       "stufen": {
@@ -8715,7 +8715,7 @@
       "akzeptanz": "Eine gemeinsame Betreibersitzung vorbereiten",
       "tests": "",
       "dateien": "docs/acc45/BETREIBERAUFGABEN.md",
-      "notiz": ""
+      "notiz": "UMFANG-2 (Betreiberauftrag 11.12.2026 (UMFANG-2, lokal vertraulich abgelegt)): vor der Markteinführung zu bearbeiten (Vorbereitung der Unterlagen). Offen ist die Abhängigkeit E-DEPLOY-1 (IN_PROGRESS)."
     },
     {
       "id": "E8-ABNAHME",
@@ -9208,7 +9208,7 @@
       "akzeptanz": "Aktivierung dunkler Schalter und Löschwirkung",
       "tests": "",
       "dateien": "",
-      "notiz": ""
+      "notiz": "AKT-1 B (Betreiberauftrag 11.12.2026 (UMFANG-2, lokal vertraulich abgelegt)): ausgereifte Funktionen darf der Koordinator nach vollständiger Prüfung selbst aktivieren (Vollständigkeit, Tests, Review, keine kritischen Fehler, keine ausstehende rechtliche Freigabe, keine Zusatzkosten, Dokumentation, Rückfall); gesonderte Sperren, Selbstregistrierung und Löschwirkungen ausgenommen."
     },
     {
       "id": "EXTERNE-PRUEFUNG",
@@ -9247,7 +9247,7 @@
       "aufwandPT": {"min":0.25,"max":1},
       "steuerung": {"stand":"2026-12-07","rang":null,"blockade":"Vier offene Fragen und gesonderte Risikoprüfung","schreibbereich":[],"pruefung":"opus"},
       "abhaengigkeiten": [],
-      "status": "BLOCKED",
+      "status": "READY",
       "stufen": {
         "implementiert": {"wert":false,"beleg":null},
         "lokalGetestet": {"wert":false,"beleg":null},
@@ -9266,7 +9266,7 @@
       "akzeptanz": "N-08 c: ungeplante lange Einsätze",
       "tests": "",
       "dateien": "",
-      "notiz": ""
+      "notiz": "Beschlossen am 11.12.2026 (N08C C+, N08C-REST C+; Betreiberauftrag 11.12.2026 (UMFANG-2, lokal vertraulich abgelegt)): ungeplant verlängerte Einsätze bleiben ein zusammenhängender Einsatz, interne zeitabschnittsbezogene Auswertung, Vier-Augen-Prinzip als Standard; vor Änderungen an Ist-Zeit, Monatsabschluss und Lohnexport Risikoprüfung. Rechtsfragen in das Rechtsregister."
     },
     {
       "id": "A-AUSLEGUNG",
@@ -9305,7 +9305,7 @@
       "aufwandPT": {"min":0.25,"max":1},
       "steuerung": {"stand":"2026-12-07","rang":null,"blockade":"Offene Betreiberfrage","schreibbereich":[],"pruefung":"opus"},
       "abhaengigkeiten": [],
-      "status": "BLOCKED",
+      "status": "READY",
       "stufen": {
         "implementiert": {"wert":false,"beleg":null},
         "lokalGetestet": {"wert":false,"beleg":null},
@@ -9324,17 +9324,17 @@
       "akzeptanz": "Betreiberweg zu mehrschichtig",
       "tests": "",
       "dateien": "",
-      "notiz": ""
+      "notiz": "UMFANG-2 (Betreiberauftrag 11.12.2026 (UMFANG-2, lokal vertraulich abgelegt)): vor der Markteinführung zu bearbeiten. Der Gegenstand ist im Register nicht beschrieben und zuerst zu klären."
     },
     {
       "id": "P2-38",
-      "titel": "P2-38",
+      "titel": "Zeitmodell 2 (ZEIT-B) und Plausibilitätsprüfung (ZEIT-D)",
       "strang": "acc45",
       "prio": "P3",
       "aufwandPT": {"min":0.25,"max":1},
       "steuerung": {"stand":"2026-12-07","rang":null,"blockade":"Zurückgestellt bis Kundenbedarf","schreibbereich":[],"pruefung":"opus"},
       "abhaengigkeiten": [],
-      "status": "BLOCKED",
+      "status": "READY",
       "stufen": {
         "implementiert": {"wert":false,"beleg":null},
         "lokalGetestet": {"wert":false,"beleg":null},
@@ -9353,7 +9353,7 @@
       "akzeptanz": "P2-38",
       "tests": "",
       "dateien": "",
-      "notiz": ""
+      "notiz": "Sammelpaket für ZEIT-B (Zeitmodell 2 hinter einem Schalter, Stufe 1; getrennte Review-Stufe) und ZEIT-D (Plausibilitätsprüfung und Infotexte, Produktivsetzung erst nach Betriebsrats- und Rechtsklärung). Seit 11.12.2026 im Umfang (Betreiberauftrag 11.12.2026 (UMFANG-2, lokal vertraulich abgelegt)): die frühere Einstufung „zurückgestellt bis Kundenbedarf“ ist überholt. Stand ZEIT-B: Schritt 1 (PR #494) und Schritt 2 (PR #495) integriert; die Arbeit läuft im Paket WP-ZEIT."
     },
     {
       "id": "BETREIBER-NACHWEISE",
