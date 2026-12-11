@@ -70,7 +70,7 @@ Weiterhin **nicht installiert, nicht produktiv**. Kein ssh, kein sudo, keine Sch
 (Vorgabe `/etc/passwd`, `/etc/group`; root-eigen geprüft). Bei jedem Aufruf fail-closed (`FEHLER konten`): Agent existiert genau
 einmal, ist nicht root und nicht das Betriebskonto, uid ≠ 0, ≠ Dienst-uid, ≠ uid des Betriebskontos, eindeutige uid, Primärgruppe ≠ 0,
 in keiner der Gruppen root, sudo, wheel, admin, adm, docker, lxd, disk, shadow, Betriebskonto, und nicht in der Gruppe des
-Betriebsverzeichnisses. `installieren.sh` prüft dasselbe über `getent`/`id`. Hinweis: admin in `docker` ist root-gleich; die
+Betriebsverzeichnisses. `installieren.sh` prüft dasselbe über `getent`/`id`. Hinweis: Die
 tragende Grenze ist Agent ≠ admin.
 
 ### 2. Betriebsverzeichnis root-eigen, Gruppe admin — je Skript vorher/nachher

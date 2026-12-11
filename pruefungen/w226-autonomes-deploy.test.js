@@ -11,6 +11,7 @@ import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { createRequire } from "node:module";
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const VPS = path.join(WURZEL, "deploy/autonom/vps-deploy.sh");
@@ -34,16 +35,8 @@ case "$1" in
   image)
     ref="\${@: -1}"; d="$z/bilder/\${ref#*:}"; [[ -d "$d" ]] || { echo "No such image" >&2; exit 1; }
     if [[ "$*" == *revision* ]]; then cat "$d/label"; else cat "$d/id"; fi ;;
-  build)
-    f build_fehler && exit 1
-    label=""; tag=""; kontext="\${@: -1}"
-    while (($#)); do case "$1" in --label) label="\${2#*=}"; shift ;; -t) tag="$2"; shift ;; esac; shift; done
-    [[ -f "$kontext/Dockerfile" ]] || exit 1
-    [[ "$(stat -c %a "$kontext/Dockerfile")" == *4 ]] || exit 1   # im Bild muss node lesen können
-    f label_falsch && label=falsch
-    id="${ID_NEU}"; f build_gleich && id="${ID_ALT}"
-    d="$z/bilder/\${tag#*:}"; mkdir -p "$d"; echo "$id" >"$d/id"; echo "$label" >"$d/label" ;;
-  tag) q="$z/bilder/\${2#*:}"; [[ -d "$q" ]] || exit 1; rm -rf "$z/bilder/\${3#*:}"; cp -r "$q" "$z/bilder/\${3#*:}" ;;
+  build) echo 'der Schalter darf nie bauen' >&2; exit 1 ;;
+  tag) f tag_fehler && exit 1; q="$z/bilder/\${2#*:}"; [[ -d "$q" ]] || exit 1; rm -rf "$z/bilder/\${3#*:}"; cp -r "$q" "$z/bilder/\${3#*:}" ;;
   run) n=""; while (($#)); do [[ "$1" == --name ]] && n="$2"; shift; done
     f "run_fehler_\${n##*-}" && exit 1; : ;;
   logs)
@@ -159,7 +152,7 @@ beforeEach(() => {
   verz = path.join(t, "app"); stub = path.join(t, "stub"); heim = path.join(t, "heim");
   schreibe(path.join(verz, "compose.yml"), "services: {}\n");
   schreibe(path.join(verz, "compose.override.yml"), `services:\n  centric-dp-web:\n    image: ${ALT}\n`);
-  schreibe(path.join(verz, ".env"), "CENTRIC_PFEFFER=GEHEIMWERT-pfeffer\nCENTRIC_VERTRAUTE_PROXYS=10.0.0.2\n", 0o600);
+  schreibe(path.join(verz, ".env"), "CENTRIC_PFEFFER=GEHEIMWERT-nur-zum-pruefen\nCENTRIC_VERTRAUTE_PROXYS=10.0.0.2\n", 0o600);
   schreibe(path.join(verz, "FREIGEGEBENE-IMAGES.md"), sperrliste());
   schreibe(path.join(verz, "data/centric/a.json"), "{}");
   schreibe(path.join(verz, "zustand/epoche.json"), "1");
@@ -168,6 +161,9 @@ beforeEach(() => {
   schreibe(path.join(stub, "web/health"), "healthy");
   schreibe(path.join(stub, "bilder/aaaaaaaa/id"), ID_ALT);
   schreibe(path.join(stub, "bilder/aaaaaaaa/label"), "a".repeat(40));
+  /* H2: Der Schalter bekommt immer das vom Tor gebaute Bild; hier liegt es schon lokal. */
+  schreibe(path.join(stub, "bilder", ID_NEU.slice(7), "id"), ID_NEU);
+  schreibe(path.join(stub, "bilder", ID_NEU.slice(7), "label"), COMMIT);
   schreibe(path.join(t, "bin/docker"), DOCKER, 0o755);
   schreibe(path.join(t, "bin/curl"), CURL, 0o755);
   konfig = path.join(heim, ".config/centric-sicherung/env");
@@ -181,7 +177,7 @@ beforeEach(() => {
   execFileSync("tar", ["-cf", archiv, "-C", path.join(t, "quelle"), "Dockerfile"]);
   summe = createHash("sha256").update(readFileSync(archiv)).digest("hex");
   env = {
-    PATH: `${path.join(t, "bin")}:${process.env.PATH}`, HOME: heim, STUB_DIR: stub, CENTRIC_VERZ: verz, CENTRIC_QUELLARCHIV: archiv,
+    PATH: `${path.join(t, "bin")}:${process.env.PATH}`, HOME: heim, STUB_DIR: stub, CENTRIC_VERZ: verz, CENTRIC_QUELLARCHIV: archiv, CENTRIC_BILD_ID: ID_NEU,
     CENTRIC_PROBE_RUHE: "0", CENTRIC_TAKT: "0.05", CENTRIC_MINDEST_FREI: "1", CENTRIC_NACHBEOBACHTUNG: "0",
   };
 });
@@ -204,7 +200,7 @@ describe.skipIf(!LINUX)("vps-deploy.sh: Trockenlauf", () => {
     expect(r.aus).toContain("TROCKENLAUF");
     expect(r.code).toBe(0);
     expect(abbild(t, ["aufrufe.log"])).toEqual(vorher);
-    expect(aufrufe()).not.toMatch(/docker (build|run|stop|rm|exec)|compose .* (up|stop|start) |^sicherung/m);
+    expect(aufrufe()).not.toMatch(/docker (build|tag|run|stop|rm|exec)|compose .* (up|stop|start) |^sicherung/m);
   });
 });
 
@@ -214,7 +210,8 @@ describe.skipIf(!LINUX)("vps-deploy.sh: Erfolg", () => {
     expect(r.aus).toContain("Ausgeliefert");
     expect(r.code).toBe(0);
     const a = aufrufe();
-    const stellen = [/docker build /, /run -d --name centric-probe-neu/, /run -d --name centric-probe-rueck/, /^sicherung /m,
+    expect(a).not.toMatch(/docker build /);
+    const stellen = [/docker tag /, /run -d --name centric-probe-neu/, /run -d --name centric-probe-rueck/, /^sicherung /m,
       /compose .* stop /, /compose .* up -d --pull never --force-recreate/].map((m) => a.search(m));
     expect(stellen.every((s) => s >= 0)).toBe(true);
     expect([...stellen].sort((x, y) => x - y)).toEqual(stellen);
@@ -241,9 +238,10 @@ describe.skipIf(!LINUX)("vps-deploy.sh: Abbruch vor dem Wechsel", () => {
     ["schon vorher nicht erreichbar", () => fehlerfall("gesund_immer")],
     ["Sicherungskonfig zeigt auf anderes Bild", () => schreibe(konfig, "CENTRIC_PROD_IMAGE=sha256:xx\n")],
     ["Sicherungsskript fehlt", () => rmSync(path.join(heim, "centric-sicherung/wiederherstellung-probe.sh"))],
-    ["Bau scheitert", () => fehlerfall("build_fehler")],
-    ["Revision-Label falsch", () => fehlerfall("label_falsch")],
-    ["Tag mit fremder Revision vorhanden", () => { schreibe(path.join(stub, "bilder/cccccccc/id"), ID_NEU); schreibe(path.join(stub, "bilder/cccccccc/label"), "x"); }],
+    ["Bild des Tors fehlt lokal", () => rmSync(path.join(stub, "bilder", ID_NEU.slice(7)), { recursive: true })],
+    ["Bild nicht benennbar", () => fehlerfall("tag_fehler")],
+    ["Revision-Label falsch", () => schreibe(path.join(stub, "bilder", ID_NEU.slice(7), "label"), "falsch")],
+    ["Tag mit fremder Revision vorhanden", () => { schreibe(path.join(stub, "bilder/cccccccc/id"), "sha256:" + "d1".repeat(32)); schreibe(path.join(stub, "bilder/cccccccc/label"), "x"); }],
     ["Probe neu: Start", () => fehlerfall("run_fehler_neu")],
     ["Probe neu: Smoke", () => fehlerfall("smoke_neu")],
     ["Probe neu: Bestand unlesbar", () => fehlerfall("lesen_neu")],
@@ -355,7 +353,9 @@ describe.skipIf(!LINUX)("vps-deploy.sh: Vorprüfung und Bau, je Sperre einzeln",
     ["laufendes Bild passt nicht zur Override-Datei", () => schreibe(path.join(stub, "web/image"), "sha256:" + "b1".repeat(32)), "passt nicht zu compose.override.yml"],
     ["Härtung der laufenden Konfiguration", () => fehlerfall("haertung_config_alt"), "Härtung der aktuellen Konfiguration"],
     ["zu wenig Platz", () => {}, "zu wenig Platz", { CENTRIC_MINDEST_FREI: "999999999999999999" }],
-    ["neues Bild gleicht dem alten", () => fehlerfall("build_gleich"), "gleicht dem alten"],
+    ["neues Bild gleicht dem alten", () => {
+      schreibe(path.join(stub, "bilder", ID_ALT.slice(7), "id"), ID_ALT); schreibe(path.join(stub, "bilder", ID_ALT.slice(7), "label"), COMMIT);
+    }, "gleicht dem alten", { CENTRIC_BILD_ID: ID_ALT }],
     ["Sperrliste fehlt", () => rmSync(path.join(verz, "FREIGEGEBENE-IMAGES.md")), "Sperrliste fehlt"],
     ["Sperrliste leer", () => schreibe(path.join(verz, "FREIGEGEBENE-IMAGES.md"), ""), "Sperrliste fehlt"],
     ["Sperrliste ungültig", () => liste("| sha256:kaputt |"), "ungültig"],
@@ -377,7 +377,7 @@ describe.skipIf(!LINUX)("vps-deploy.sh: Vorprüfung und Bau, je Sperre einzeln",
     const r = spawnSync("bash", [VPS, "64d08a4957c5374e1f04c17be2b75162c07573d2", summe, "--ausfuehren"], { env, encoding: "utf8" });
     expect(r.status).toBe(4);
     expect(r.stdout).toContain("P0-0");
-    expect(aufrufe()).not.toContain("docker build");
+    expect(aufrufe()).not.toMatch(/docker (build|tag|run) /);
   });
 
   it("zweiter Lauf desselben Commits wird auch nach einem Rückweg abgelehnt", () => {
@@ -488,12 +488,12 @@ describe.skipIf(!LINUX)("vps-deploy.sh: Rückwegsatz (F14d)", () => {
 });
 
 describe.skipIf(!LINUX)("vps-deploy.sh: Mutationslücken (W234)", () => {
-  it("deploy-verwendet.txt nicht lesbar: Abbruch vor Bau und Probe", () => {
+  it("deploy-verwendet.txt nicht lesbar: Abbruch vor Benennen und Probe", () => {
     mkdirSync(path.join(verz, "deploy-verwendet.txt")); // grep endet mit 2, nicht mit „nicht gefunden“
     const r = lauf();
     expect(r.code, r.aus).toBe(4);
     expect(r.aus).toContain("nicht lesbar");
-    expect(aufrufe()).not.toMatch(/docker (build|run) |compose .* (up|stop) /);
+    expect(aufrufe()).not.toMatch(/docker (build|tag|run) |compose .* (up|stop) /);
   });
 
   it("nach „sichern“ läuft „pruefen“ gegen den Klartext; scheitert der Vergleich: Exit 3", () => {
@@ -521,8 +521,8 @@ describe.skipIf(!LINUX)("vps-deploy.sh: Mutationslücken (W234)", () => {
   });
 });
 
-describe.skipIf(!LINUX)("koordinator.sh mit ssh-Attrappe", () => {
-  let repo, sha, fern, basisSha;
+describe.skipIf(!LINUX)("koordinator.sh: nur Vorschau, Ausführung stillgelegt (E-DEPLOY-1a, H2)", () => {
+  let repo, sha, fern;
   const tag = (plus = 0) => new Date(Date.now() + plus * 86400_000).toISOString().slice(0, 10);
   const freiZeile = (c = sha, plus = 0) => `DEPLOY-FREIGABE: ${c} bis=${tag(plus)}`;
   const schiebe = (text) => { git("add", "-A"); git("commit", "-qm", text); git("push", "-q", "origin", "HEAD:zweig"); git("fetch", "-q", "origin"); };
@@ -545,12 +545,10 @@ describe.skipIf(!LINUX)("koordinator.sh mit ssh-Attrappe", () => {
     git("remote", "add", "origin", path.join(t, "origin.git"));
     schreibe(path.join(repo, "deploy/FREIGEGEBENE-IMAGES.md"), sperrliste());
     schiebe("basis");
-    basisSha = git("rev-parse", "HEAD");
-    schreibe(path.join(repo, "deploy/autonom/vps-deploy.sh"),
-      `echo "vps $3" >>"$STUB_DIR/aufrufe.log"\n[ "$3" = --trocken ] && { if [ -f "$STUB_DIR/laufend" ]; then cat "$STUB_DIR/laufend"; else echo "LAUFEND ${basisSha}"; fi; }\n[ "$3" = --ausfuehren ] && [ -f "$STUB_DIR/vps_code" ] && exit "$(cat "$STUB_DIR/vps_code")"\n[ "$3" = --trocken ] && [ -f "$STUB_DIR/vps_trocken_fehler" ] && exit 4\nexit 0\n`);
+    schreibe(path.join(repo, "stand.txt"), "stand");
     git("add", "-A"); git("commit", "-qm", "stand"); git("push", "-q", "origin", "HEAD:zweig"); git("fetch", "-q", "origin");
     sha = git("rev-parse", "HEAD");
-    schreibe(path.join(t, "bin/ssh"), `#!/usr/bin/env bash\necho "ssh" >>"$STUB_DIR/aufrufe.log"\n[ -f "$STUB_DIR/ssh_fehler" ] && exit 255\nexec bash -c "\${@: -1}"\n`, 0o755);
+    schreibe(path.join(t, "bin/ssh"), `#!/usr/bin/env bash\necho "ssh" >>"$STUB_DIR/aufrufe.log"\n`, 0o755);
   });
 
   it("Trockenlauf ist Vorgabe: kein ssh, kein fetch, keine Datei", () => {
@@ -561,6 +559,21 @@ describe.skipIf(!LINUX)("koordinator.sh mit ssh-Attrappe", () => {
     expect(abbild(t)).toEqual(vorher);
   });
 
+  it.each(["--ausfuehren", "--pruefen"])("%s endet trotz gültiger Freigabe fest mit „stillgelegt“ (2): kein ssh, keine Datei", (modus) => {
+    freigeben([freiZeile()]);
+    const vorher = abbild(t);
+    const r = k(modus);
+    expect(r.code, r.aus).toBe(2);
+    expect(r.aus).toContain("stillgelegt");
+    expect(aufrufe()).toBe("");
+    expect(abbild(t)).toEqual(vorher);
+  });
+
+  it("das Skript enthält keinen Weg zum VPS mehr (kein ssh, kein archive, kein fetch)", () => {
+    const code = lies(KOORD).split("\n").filter((z) => !z.trimStart().startsWith("#")).join("\n");
+    expect(code).not.toMatch(/\b(ssh|scp|rsync)\b|g (archive|fetch)|CENTRIC_DEPLOY_ZIEL/);
+  });
+
   it.each([
     ["ohne Freigabe", () => []],
     ["abgelaufen", () => [`DEPLOY-FREIGABE: ${sha} bis=2000-01-01`]],
@@ -569,40 +582,30 @@ describe.skipIf(!LINUX)("koordinator.sh mit ssh-Attrappe", () => {
     ["Zeile mit Zusatz", () => [`${freiZeile()} vielleicht`]],
     ["Frist über 72 h", () => [freiZeile(sha, 3)]],
     ["Frist 2999", () => [`DEPLOY-FREIGABE: ${sha} bis=2999-01-01`]],
-  ])("--ausfuehren %s: abgelehnt, kein ssh", (_n, zeilen) => {
+  ])("Anzeige %s: Freigabe nein", (_n, zeilen) => {
     if (zeilen().length) freigeben(zeilen());
-    expect(k("--ausfuehren").code).toBe(4);
+    const r = k("--trocken");
+    expect(r.code, r.aus).toBe(0);
+    expect(r.aus).toContain("Freigabe: nein");
     expect(aufrufe()).toBe("");
   });
 
   it("Commit nicht auf dem Zweig oder Zweigname statt Commit: abgelehnt", () => {
     schreibe(path.join(repo, "neu.txt"), "x"); git("add", "-A"); git("commit", "-qm", "nur lokal");
-    expect(k("--ausfuehren", git("rev-parse", "HEAD")).code).toBe(4);
-    expect(k("--ausfuehren", "main").code).toBe(2);
+    expect(k("--trocken", git("rev-parse", "HEAD")).code).toBe(4);
+    expect(k("--trocken", "main").code).toBe(2);
     expect(aufrufe()).toBe("");
   });
 
   it("Frist übermorgen gilt noch", () => {
     freigeben([freiZeile(sha, 2)]);
-    expect(k("--ausfuehren").code).toBe(0);
+    expect(k("--trocken").aus).toContain(`Freigabe: bis ${tag(2)}`);
   });
 
   it("Freigabe in einem Unterverzeichnis zählt nicht", () => {
     schreibe(path.join(repo, "docs/acc45/ENTSCHEIDUNG-BETREIBER-x/y.md"), freiZeile() + "\n");
     schiebe("unterverzeichnis");
-    expect(k("--ausfuehren").code).toBe(4);
-    expect(aufrufe()).toBe("");
-  });
-
-  it("holt vor der Freigabeprüfung den Stand: ein neuer Widerruf wirkt", () => {
-    freigeben([freiZeile()]);
-    const zweit = path.join(t, "zweit");
-    execFileSync("git", ["clone", "-q", "-b", "zweig", path.join(t, "origin.git"), zweit]);
-    schreibe(path.join(zweit, "docs/acc45/ENTSCHEIDUNG-BETREIBER-2000-01-02.md"), `DEPLOY-FREIGABE-WIDERRUF: ${sha}\n`);
-    const z = (...a) => execFileSync("git", ["-C", zweit, "-c", "user.name=T", "-c", "user.email=t@example.invalid", ...a]);
-    z("add", "-A"); z("commit", "-qm", "widerruf"); z("push", "-q", "origin", "HEAD:zweig");
-    expect(k("--ausfuehren").code).toBe(4);
-    expect(aufrufe()).toBe("");
+    expect(k("--trocken").aus).toContain("Freigabe: nein");
   });
 
   it("freigegebener Commit außerhalb des Zweigs wird abgelehnt", () => {
@@ -610,7 +613,7 @@ describe.skipIf(!LINUX)("koordinator.sh mit ssh-Attrappe", () => {
     const seite = git("rev-parse", "HEAD");
     git("checkout", "-q", "-");
     freigeben([freiZeile(seite)]);
-    const r = k("--ausfuehren", seite);
+    const r = k("--trocken", seite);
     expect(r.code, r.aus).toBe(4);
     expect(r.aus).toContain("liegt nicht auf");
     expect(aufrufe()).toBe("");
@@ -626,52 +629,35 @@ describe.skipIf(!LINUX)("koordinator.sh mit ssh-Attrappe", () => {
     const neu = inhalt();
     if (neu === null) rmSync(datei); else schreibe(datei, neu);
     freigeben([freiZeile()]);
-    for (const modus of ["", "--pruefen", "--ausfuehren"]) {
+    for (const modus of ["", "--trocken"]) {
       const r = k(modus);
       expect(r.code, r.aus).toBe(4);
       expect(r.aus).toContain(meldung);
     }
+    for (const modus of ["--pruefen", "--ausfuehren"]) expect(k(modus).code).toBe(2);
     expect(aufrufe()).toBe("");
   });
+});
 
-  it.each([
-    ["läuft schon", () => `LAUFEND ${sha}`, "Vorfahre"],
-    ["ist Vorfahre des laufenden", () => { freigeben([freiZeile(), "spaeter"]); return `LAUFEND ${git("rev-parse", "HEAD")}`; }, "Vorfahre"],
-    ["laufender unbekannt", () => "LAUFEND unbekannt", "unbekannt"],
-    ["laufender nicht im Repository", () => `LAUFEND ${"d".repeat(40)}`, "unbekannt"],
-  ])("kein Rückschritt: %s", (_n, zeile, meldung) => {
-    freigeben([freiZeile(), "x"]);
-    fehlerfall("laufend", zeile() + "\n");
-    const r = k("--ausfuehren");
-    expect(r.code, r.aus).toBe(4);
-    expect(r.aus).toContain(meldung);
-    expect(aufrufe()).not.toContain("vps --ausfuehren");
+describe("deploy.yml liefert nicht aus (E-DEPLOY-1a, H2)", () => {
+  const yaml = createRequire(import.meta.url)("js-yaml");
+  const text = () => lies(path.join(WURZEL, ".github/workflows/deploy.yml"));
+  const befunde = (quelle) => {
+    const wf = yaml.load(quelle), f = [];
+    for (const [name, job] of Object.entries(wf.jobs)) {
+      if (job.environment) f.push(`${name}: Umgebung`);
+      if (/\bssh\b|DEPLOY_SSH_KEY|DEPLOY_HOST/.test(JSON.stringify(job))) f.push(`${name}: ssh`);
+    }
+    if (!String(wf.jobs.bild?.if).includes("github.ref == 'refs/heads/main'")) f.push("bild: nicht auf main beschränkt");
+    for (const e of Object.keys(wf.on.workflow_dispatch.inputs)) if (e !== "bauen") f.push(`Eingabe ${e}`);
+    return f;
+  };
+  it("kein Auslieferungsjob, kein ssh, Bau nur von main", () => {
+    expect(befunde(text())).toEqual([]);
   });
-
-  it("mit Freigabe: überträgt, Trockenlauf, dann Ausführung", () => {
-    freigeben([`DEPLOY-FREIGABE: ${sha} bis=${tag()}`]);
-    const r = k("--ausfuehren");
-    expect(r.code, r.aus).toBe(0);
-    expect(aufrufe().split("\n").filter((z) => z.startsWith("vps"))).toEqual(["vps --trocken", "vps --ausfuehren"]);
-    expect(readdirSync(fern).filter((n) => n.startsWith(`build-${sha.slice(0, 8)}.`))).toHaveLength(1);
-  });
-
-  it("--pruefen führt nie aus", () => {
-    expect(k("--pruefen").code).toBe(0);
-    expect(aufrufe()).not.toContain("vps --ausfuehren");
-  });
-
-  it.each([
-    ["ssh nicht erreichbar", "ssh_fehler", "", 4],
-    ["Trockenlauf auf dem VPS scheitert", "vps_trocken_fehler", "", 4],
-    ["Rückweg gemeldet", "vps_code", "1", 1],
-    ["Verbindung während der Ausführung verloren", "vps_code", "255", 8],
-  ])("%s", (_n, fall, inhalt, code) => {
-    freigeben([`DEPLOY-FREIGABE: ${sha} bis=${tag()}`]);
-    fehlerfall(fall, inhalt);
-    const r = k("--ausfuehren");
-    expect(r.code, r.aus).toBe(code);
-    if (code === 4) expect(aufrufe()).not.toContain("vps --ausfuehren");
+  it("die Regel fällt bei Rückkehr des Wegs auf", () => {
+    expect(befunde(text().replace(" && github.ref == 'refs/heads/main'", ""))).toHaveLength(1);
+    expect(befunde(text() + "  vps:\n    environment: produktion\n    steps:\n      - run: ssh x y\n")).toHaveLength(2);
   });
 });
 
@@ -692,6 +678,17 @@ describe.skipIf(!LINUX)("vps-deploy.sh: Tor-Modus (CENTRIC_BILD_ID)", () => {
     schreibe(path.join(stub, "bilder", ID_NEU.slice(7), "id"), ID_NEU);
     schreibe(path.join(stub, "bilder", ID_NEU.slice(7), "label"), COMMIT);
   };
+  it.each(["--ausfuehren", "--trocken", ""])("ohne CENTRIC_BILD_ID (%s): Exit 2, nichts angefasst — es gibt keinen Bauweg mehr", (modus) => {
+    const vorher = abbild(t);
+    for (const wert of [undefined, ""]) {
+      const r = lauf(modus, { CENTRIC_BILD_ID: wert });
+      expect(r.code, r.aus).toBe(2);
+      expect(r.aus).toContain("CENTRIC_BILD_ID fehlt");
+    }
+    expect(aufrufe()).toBe("");
+    expect(abbild(t)).toEqual(vorher);
+    expect(lies(VPS)).not.toMatch(/docker (build|buildx)\b|compose [^\n]*build/);
+  });
   it("baut nicht, benennt genau das Bild und nutzt die Compose-Datei des Tors", () => {
     torBild();
     const tc = path.join(t, "tor-compose.yml");
@@ -706,6 +703,7 @@ describe.skipIf(!LINUX)("vps-deploy.sh: Tor-Modus (CENTRIC_BILD_ID)", () => {
     expect(override()).toContain(`image: ${NEU}`);
   });
   it("Bild fehlt lokal: Abbruch vor jedem Eingriff", () => {
+    rmSync(path.join(stub, "bilder", ID_NEU.slice(7)), { recursive: true });
     const r = lauf("--ausfuehren", { CENTRIC_BILD_ID: ID_NEU });
     expect(r.code).toBe(4);
     expect(aufrufe()).not.toMatch(/docker (build|tag) /);
@@ -718,11 +716,31 @@ describe.skipIf(!LINUX)("vps-deploy.sh: Tor-Modus (CENTRIC_BILD_ID)", () => {
     expect(r.code).toBe(4);
     unveraendert();
   });
-  it.each([["kaputte Bild-ID", { CENTRIC_BILD_ID: "sha256:xyz" }], ["Rückweg ohne Bild", { CENTRIC_TOR_RUECKWEG: "1" }],
+  it.each([["kaputte Bild-ID", { CENTRIC_BILD_ID: "sha256:xyz" }], ["Rückweg ohne Bild", { CENTRIC_BILD_ID: "", CENTRIC_TOR_RUECKWEG: "1" }],
     ["Rückweg mit anderem Wert", { CENTRIC_BILD_ID: ID_NEU, CENTRIC_TOR_RUECKWEG: "ja" }]])("Aufruf: %s ⇒ Exit 2", (_n, x) => {
     torBild();
     expect(lauf("--ausfuehren", x).code).toBe(2);
     expect(aufrufe()).toBe("");
+  });
+  it("Quellarchiv: im Wechsel Pflicht, im Rückweg weder verlangt noch gelesen", () => {
+    torBild();
+    rmSync(archiv);
+    expect(lauf("--ausfuehren").code).toBe(4);
+    unveraendert();
+    const r = lauf("--ausfuehren", { CENTRIC_TOR_RUECKWEG: "1" });
+    expect(r.code, r.aus).toBe(0);
+    expect(laeuft().bild).toBe(ID_NEU);
+  });
+  it("Stand vor dem Tor ohne Revision (Nullen): nur im Rückweg", () => {
+    torBild();
+    schreibe(path.join(stub, "bilder", ID_NEU.slice(7), "label"), "");
+    const nullen = "0".repeat(40);
+    const starte = (extra) => spawnSync("bash", [VPS, nullen, summe, "--ausfuehren"], { env: { ...env, ...extra }, encoding: "utf8", timeout: 60_000 });
+    expect(starte({}).status).toBe(4);
+    unveraendert();
+    const r = starte({ CENTRIC_TOR_RUECKWEG: "1" });
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    expect(override()).toContain("image: centric-dp:00000000");
   });
   it("Einmal-Sperre gilt im Tor-Modus, im Rückweg-Modus nicht", () => {
     torBild();

@@ -1,6 +1,8 @@
 # Compose-Datei DES TORS (E-DEPLOY-1, U6). Gehört root; die compose.yml aus dem Quellarchiv wird nie benutzt.
 # Der Schalter (vps-deploy.sh) liest sie über CENTRIC_COMPOSE; das Bild kommt aus compose.override.yml
-# (genau eine image-Zeile centric-dp:<sha8>, vom Schalter gesetzt). Rechte, Mounts und Netz stehen nur hier.
+# (genau eine image-Zeile centric-dp:<sha8>, vom Schalter gesetzt). Rechte, Mounts und Netz sind hier festgelegt;
+# das Override wird aber mit eingemischt und .env geladen. Dass die zusammengeführte Konfiguration nichts erweitert,
+# prüft erst der Schalter (haertung-pruefen) vor dem Umschalten.
 services:
   centric-dp-web:
     container_name: centric-dp-web
