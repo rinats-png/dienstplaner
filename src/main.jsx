@@ -770,7 +770,7 @@ function Einstieg() {
   return (
     <div style={SEITE}>
       <div aria-hidden="true" style={VERLAUF} />
-      <div style={{ width: "min(680px, 100%)", margin: "0 auto" }}>
+      <main style={{ width: "min(680px, 100%)", margin: "0 auto" }}>
 
         <Markenzeile />
 
@@ -982,7 +982,7 @@ function Einstieg() {
           </div>)}
 
         {fuss}
-      </div>
+      </main>
     </div>);
   })();
 

@@ -203,11 +203,13 @@ const ATTRIBUTE_BASIS = {
    abschließenden Fassung“ statt „Vor der Veröffentlichung“. Keine Form-/Farbwerte, Inline-Stile und Attributliste unverändert.
    Pin-Neubasierung 2026-12-11 (Zwischenabnahme, axe scrollable-region-focusable): rechtstexte.jsx — die seitlich blätterbaren Tabellen und
    Textblöcke der Rechtstexte tragen role="region", aria-label und tabIndex={0} (per Tastatur erreichbar, WCAG 2.1.1). Nur Attribute,
-   keine Form-/Farbwerte, Inline-Stile unverändert. */
+   keine Form-/Farbwerte, Inline-Stile unverändert.
+   Pin-Neubasierung 2026-12-11 (Zwischenabnahme C-3, Nachbesserung): main.jsx — die Anmeldeseite hat ein main-Element (<main> statt <div> um den Inhalt,
+   Zeilenzahl gleich). Nur Tag, keine Form-/Farbwerte, Inline-Stile unverändert. */
 const NEUBASIS_SHA256 = {
   "src/rechtstexte.jsx": "1072a7dfed0f22cd282783480173842942168e99308b99967a699c3d3ec2c3d8",
   "src/verlustweg.jsx": "ecd2a9f16d57deca5e25b86e0106a98b16a20e29dc2677d4a2b4bc4732017998",
-  "src/main.jsx": "d3c9b5feeb6f1cadb6728685c78f0daef120974e56196ecc7ff0f235c013edf5",
+  "src/main.jsx": "8fd4ca1ec0b6d9caa13b398c4366eaf63f8b7fdb937e1ecc7e4aea375645c7e7",
   "src/betreiber-2fa.jsx": "63cceaf7965766dc3d13c87c586f0ebc9d9364efddd24e39b8d260b7b023b75c",
 };
 
