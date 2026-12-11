@@ -45,7 +45,7 @@ export function schattenMonat(m, p, ym, opt = {}) {
     const ein = einsatzAusErfassung(e, tag);
     if (!ein) continue;
     const a = einsatzAuswerten(ein, { feiertag: (t) => { const f = feiertagFuer(m, t, p); return f ? String(f) : null; }, pausenAbzug: opt.pausenAbzug });
-    if (!a.ok) { befunde.add(a.fehler); continue; }
+    if ("fehler" in a) { befunde.add(a.fehler); continue; }
     einsaetze++;
     const jm = a.jeMonat[ym];
     if (jm) for (const art of ARTEN) neu[art] += jm.zuschlag.anwesenheit[art] / 60;

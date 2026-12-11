@@ -134,6 +134,7 @@ export function einsatzAuswerten(einsatz, opt = {}) {
   /* ---- Zerlegung an den Mitternachten der Zone ---- */
   const feiertagFn = typeof opt.feiertag === "function" ? opt.feiertag : null;
   if (!feiertagFn) befunde.push({ art: "warnung", code: EINSATZ_BEFUND.FEIERTAG_UNBEKANNT, text: "Kein Standort für die Feiertagsprüfung angegeben: Feiertage werden nicht berücksichtigt." });
+  /** @type {any[]} */
   const abschnitte = [];
   let tag = betriebstag(new Date(s), zone);
   for (let n = 0; n <= EINSATZ_HARTGRENZE_TAGE + 1; n++) {
