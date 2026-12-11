@@ -1964,7 +1964,7 @@ async function behandeln(req, context, ctx) {
       /* Anteil dieser Person an der Raumgrenze (höchstens die Hälfte), vor der Raumgrenze gezählt: Eine Person allein
          sperrt das Lesen der anderen nicht (lib/schutz.mjs, lesen-raum-anteil). */
       const raumGroesseG = raumBytes.get(String(s.bestand))?.bytes;
-      const ba = await bremse("lesen-raum-anteil", kennungPerson(s), undefined, { versuche: lesenAnteilGrenze(raumGroesseG) });
+      const ba = lastbremse("lesen-raum-anteil", kennungPerson(s), lesenAnteilGrenze(raumGroesseG));
       if (!ba.frei) return zuVielAntwort(ba.wartet);
       /* Zusätzlich die Bytegrenze je Raum: unbekannte Größe zählt streng. Kurze Sperre. */
       const bg = await bremse("lesen-raum", kennungRaum(s.bestand), undefined,
