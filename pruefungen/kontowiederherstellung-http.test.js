@@ -157,6 +157,8 @@ beforeAll(async () => {
       /* L1: wechselt am 2026-11-20 (Betriebsdatum Berlin) von e3 nach e1. */
       person("lw", "leitung", [{ ab: "2020-01-01", einheitId: "e3" }, { ab: "2026-11-20", einheitId: "e1" }])]),
     mandant("m2", [person("x1", "leitung", "e1"), person("x2", "leitung", "e2")]),
+    /* WR-5/T19: ein Betrieb mit nur EINER Leitung (und einer Planung) — es gibt keine zwei Berechtigten. */
+    mandant("m3", [person("s1", "leitung", "e1"), person("sp", "planer", "e2")]),
   ] }, { durch: "WR-3" });
   await B.bestandSchreiben(laden(), RAUM2, { version: 9, mandanten: [
     mandant("n1", [person("y1", "leitung", "e1")]) ] }, { durch: "WR-3" });
@@ -181,6 +183,8 @@ beforeAll(async () => {
   zugang("MA", "mitarbeiter", "m0");
   zugang("X1", "leitung", "x1", 1, "m2"); // anderer Mandant im selben Raum
   zugang("Y1", "leitung", "y1", 0, "n1", RAUM2);
+  zugang("S1", "leitung", "s1", 0, "m3");  // WR-5/T19: alleinige Leitung ihres Betriebs
+  zugang("SP", "planer", "sp", 0, "m3");
   zugang("BETR", "betreiber", null, 0, null, "betreiber-wr3");
   for (const z of Object.values(Z)) {
     await K.kontoSchreiben(laden(), CODES.ablageSchluessel(z.code), { name: "Probe", bestand: z.raum, rolle: z.rolle,
@@ -629,5 +633,84 @@ describe("WR-3: Review #191", () => {
     expect(w.status, w.roh).toBe(403);
     expect(w.freigabe).toBeUndefined();
     expect((await freigeben("L2", m.fall)).stand).toBe("freigegeben");
+  }, LIMIT);
+});
+
+/* ==========================================================================
+   WR-5 / T19: weniger als zwei Berechtigte (KONTO-WIEDERHERSTELLUNG.md J.8)
+
+   Stand der Entscheidung: I.5 ist als E-8 entschieden (ein personengebundener
+   Betreiberzugang, servernahes Notfallverfahren; CENTRIC-FUNKTIONEN.md Z11).
+   Der Betreiberprozess D8 über das Netz wird deshalb nicht gebaut und bleibt 403
+   „gesperrt". Geprüft wird die Ergebnis-Eigenschaft der Spezifikation, nicht ein
+   eigenes Kennzeichen: Der Kennzeichen-Datensatz `betreiberprozess` entfällt mit
+   der Entscheidung (kein Betreiberweg, der es auswerten könnte). Es gilt:
+     - Ohne zwei Berechtigte entsteht nie eine Freigabe und nie ein Token.
+     - Der Betreiber kann den Fall nicht freigeben (D8: 403 „gesperrt").
+     - Der Fall bleibt offen und läuft nach F1 (24 h) ab; nie „freigegeben".
+     - Jede Abweisung antwortet gleich (keine Auskunft, kein Zählstand).
+   ========================================================================== */
+describe("WR-5 T19: Betrieb mit weniger als zwei Berechtigten", () => {
+  const fallLesen = async (fall) => laden().get(`verlustfall:${fall}`, { type: "json" });
+
+  it("keine Freigabe möglich, Betreiber 403 gesperrt, Ablauf nach 24 h, nie freigegeben", async () => {
+    /* Vertretungsweg (E7-W) ist ausgeliefert aus: kein anderer Weg für Betriebe mit einer Leitung. */
+    delete process.env.CENTRIC_KONTOWIEDERHERSTELLUNG_VERTRETUNG;
+    uhr(T0 + 40 * 24 * H);
+    const m = await melden("S1");
+    expect(m.status, m.roh).toBe(200);
+    expect(m.vertretung).toBeUndefined();
+    expect(m.token).toBeUndefined();
+    expect(Date.parse(m.gueltigBis) - jetzt).toBe(24 * H);
+
+    /* Alle denkbaren Freigebenden: Planung desselben Betriebs, Leitungen anderer Mandanten/Räume/Betriebe,
+       die Trägerin selbst, der Betreiber. Keine Freigabe, kein Token, gleiche Antwort ohne Auskunft. */
+    const antworten = [];
+    for (const n of ["SP", "L1", "L2", "X1", "Y1", "S1"]) {
+      const r = await freigeben(n, m.fall);
+      expect(r.status, `${n}: ${r.roh}`).toBe(403);
+      expect(r.freigabe, n).toBeUndefined();
+      expect(r.token, n).toBeUndefined();
+      expect(r.stand, n).toBeUndefined();
+      antworten.push(r.roh);
+    }
+    expect(new Set(antworten).size).toBe(1);
+    weiter();
+    const b = await anmelden({ zugangscode: Z.BETR.code, zweifaktorAktion: "verlust-freigeben", zweifaktor: totp(F.BETR.geheimnis),
+      fall: m.fall, verfahren: "persoenlich" });
+    expect(b.status, b.roh).toBe(403);
+    expect(b.zweifaktor).toBe("gesperrt");
+    expect(b.freigabe).toBeUndefined();
+
+    /* Gespeichert: offen, keine Freigabe, kein Token, kein Kennzeichen eines Betreiberwegs. */
+    let f = await fallLesen(m.fall);
+    expect(f.stand).toBe("offen");
+    expect(f.freigaben || []).toHaveLength(0);
+    expect(f.token || null).toBeNull();
+    expect(f.betreiberprozess).toBeUndefined();
+    /* Einlösen ohne Token: abgewiesen, keine Sitzung. */
+    const e = await einloesen("S1", "A".repeat(43));
+    expect(e.status).toBe(401);
+    expect(e.geheimnis).toBeUndefined();
+
+    /* Knapp vor 24 h: weiter offen und weiter nicht freigebbar. Ab 24 h: abgelaufen, Freigabe 403. */
+    uhr(Date.parse(m.gueltigBis) - 60 * 1000);
+    expect((await freigeben("L1", m.fall)).status).toBe(403);
+    uhr(Date.parse(m.gueltigBis));
+    expect((await freigeben("L1", m.fall)).status).toBe(403);
+    /* Ein neuer Antrag schreibt den Ablauf fest; der alte Fall war und bleibt nie „freigegeben". */
+    const m2 = await melden("S1");
+    expect(m2.status, m2.roh).toBe(200);
+    expect(m2.fall).not.toBe(m.fall);
+    f = await fallLesen(m.fall);
+    expect(f.stand).toBe("abgelaufen");
+    expect(f.token || null).toBeNull();
+    expect(f.freigaben || []).toHaveLength(0);
+    expect((await anmelden({ zugangscode: Z.S1.code, zweifaktorAktion: "verlust-zurueckziehen" })).status).toBe(200);
+
+    /* Keine Zeile im Protokoll nennt eine erfolgreiche Freigabe für diesen Fall; keine Geheimnisse. */
+    const spur = await spurText();
+    expect(spur).not.toMatch(new RegExp(`Fall ${m.fall} freigegeben|${m.fall}.*teilfreigegeben`));
+    expect(spur).not.toContain(Z.S1.code);
   }, LIMIT);
 });

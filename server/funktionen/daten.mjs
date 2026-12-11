@@ -125,6 +125,7 @@ import { regelHinweise, uhrDauerAbweichend, spurGrund, spurHinweise, pauseZuLang
 import { neueServermitteilungen } from "../lib/mitteilungen.mjs";
 import { bestaetigtAm, bestaetigungEntfernen } from "../lib/mailbestaetigung.mjs";
 import { zustellen, pushSchluessel, geraetAbmelden, geraetAusRumpf, personBereinigen, zustellStatusEigene } from "../lib/versand.mjs";
+import { standFuerAuskunft } from "../lib/aenderungsstand.mjs";
 import { auskunftBauen, auskunftQuelleLeitung, protokollZurPerson, kontoFuerAuskunft, AUSKUNFT_FUER_ANDERE } from "../lib/auskunft.mjs";
 import { modulProtokollZeilen, bestandOhneModuleinstellungen, BRANCHENMODULE, bestandGrenzenFehler, GRENZE_UNGUELTIG_CODE } from "../lib/branchenmodule.mjs";
 import { bestandTarifbindungFehler, TARIFBINDUNG_UNGUELTIG_CODE } from "../lib/tarifbindung.mjs";
@@ -5632,7 +5633,8 @@ async function behandeln(req, context, ctx) {
         const konto = await kontoFuerAuskunft(store, s);
         const zustellprotokoll = await zustellStatusEigene(store, s.bestand, mA, personA.id).catch(() => []);
         const mailBestaetigtAm = await bestaetigtAm(store, s.bestand, mA.id, personA).catch(() => null);   // E-9
-        zusatz = { protokoll: protokollA, push, kalender, mailBestaetigtAm, konto, eigeneSicht, zustellprotokoll };
+        const aenderungsstand = await standFuerAuskunft(store, s.bestand, personA.id, mA.id).catch(() => null);   // WP-I24
+        zusatz = { protokoll: protokollA, push, kalender, mailBestaetigtAm, konto, eigeneSicht, zustellprotokoll, aenderungsstand };
       }
       /* W81 F9: Mit Schalter wirkt der berichtigte Wert (die Sicht der Leitung trägt ihn schon, bestandFuerRolle); dazu Original
          und Berichtigung der Person aus dem gespeicherten Stand. Ohne Schalter unverändert. */
