@@ -1,7 +1,7 @@
 // ABN-C1: Start in der Auslieferung ohne CENTRIC_PFEFFER wird verweigert.
 import { describe, it, expect } from "vitest";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pfefferStartFehler } from "../server/lib/umgebung.mjs";
@@ -32,6 +32,7 @@ describe("ABN-C1 server.mjs", () => {
       expect(r.status).toBe(1);
       expect(r.stderr).toMatch(/CENTRIC_PFEFFER fehlt.*Start verweigert/);
       expect(r.stdout).not.toMatch(/lauscht|listening/i);
+      expect(readdirSync(d)).toEqual([]);   // Ablage unberührt
     } finally { rmSync(d, { recursive: true, force: true }); }
   });
 });
