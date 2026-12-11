@@ -1,2 +1,2 @@
 # sha256 des Website-Archivs (centric-website-dist.tgz), eine Zeile. Siehe dist-bauen.md.
-efe98ff5f775f3444f7d825a304bbb9b1e13c9c56165b5c4aa54cf9ab4980f88
+3989f762238da173d77dbf65fd5b23f262b24ce9739aec9394dceb7af81d86ee
