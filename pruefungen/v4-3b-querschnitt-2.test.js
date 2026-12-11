@@ -225,7 +225,10 @@ const APP_PIN_ERSETZT = Object.freeze([
   ["      onGespeichert: (b) => { zustellungAnstossen(b); setNichtGespeichert((l) => (l && l.art === \"regel\" ? null : l)); },   // W9-B7: Regelsperre korrigiert und gespeichert",
    "      onGespeichert: (b) => { zustellungAnstossen(b); },"],
   ["          {(m.protokoll || []).length === 0 && <div", "          {m.protokoll.length === 0 && <div"],
-  ["          {(m.protokoll || []).map((l) => (", "          {m.protokoll.map((l) => ("]]);
+  ["          {(m.protokoll || []).map((l) => (", "          {m.protokoll.map((l) => ("],
+  /* Zwischenabnahme 2026-12-11: fehlendes schließendes Anführungszeichen im Hinweis „Für Tablet und Rechner ausgelegt“
+     („Meine Schichten“). Gleiche Zeilenzahl, nur Text, kein Radius, keine Farbe, kein Inline-Stil. */
+  ['{istBetreiber ? " diese Konsole" : " „Meine Schichten“"} die vorgesehene Ansicht', '{istBetreiber ? " diese Konsole" : " „Meine Schichten"} die vorgesehene Ansicht']]);
 function ohneAppPin(datei, text) {
   if (datei !== "src/App.jsx") return text;
   let t = text;

@@ -1948,7 +1948,7 @@ function AppInnen() {
               <div style={{ fontSize: 14.5, fontWeight: 600, marginBottom: 6 }}>Für Tablet und Rechner ausgelegt</div>
               <div style={{ fontSize: 13.5, color: C.dim, lineHeight: 1.5 }}>
                 Planung, Verwaltung und Abrechnung arbeiten mit breiten Tabellen. Auf dem Telefon ist
-                {istBetreiber ? " diese Konsole" : " „Meine Schichten"} die vorgesehene Ansicht — dort ist alles enthalten,
+                {istBetreiber ? " diese Konsole" : " „Meine Schichten“"} die vorgesehene Ansicht — dort ist alles enthalten,
                 was im Dienst gebraucht wird.
               </div>
               {!istBetreiber && <div style={{ marginTop: 14 }}>
