@@ -9,6 +9,9 @@ import { C } from "./farben.js";
 import * as K from "./lib/konto-api.js";
 import { CODEFELD, AUSWEISFELD } from "./lib/eingabefelder.js";
 import { HILFE_MAIL } from "./kontakt.js";
+import { RechtFenster } from "./rechtstexte.jsx";
+import { EinwilligungFeld, rechtstexteFreigegeben } from "./ansichten/einwilligung.jsx";
+import { RECHTSTEXT_STAND, RECHTSTEXTE_PFLICHT } from "./lib/rechtstext-stand.js";
 
 const feldStil = (F, fehler) => ({ width: "100%", padding: "11px 13px", fontSize: 14.5, borderRadius: "var(--v4-r-mittel)",
   boxSizing: "border-box", border: `1px solid ${fehler ? F.danger : F.line}`, fontFamily: "inherit", background: F.bg, color: F.text });
@@ -31,18 +34,27 @@ const Hinweis = ({ children, F }) =>
   <div role="status" style={{ marginTop: 12, fontSize: 13.5, color: F.text, lineHeight: 1.6 }}>{children}</div>;
 
 /* ------------------------------ Registrierung ------------------------------ */
-export function Registrieren({ F = C, api = K, onAnmelden }) {
+export function Registrieren({ F = C, api = K, onAnmelden, angebot = null, texte }) {
   const [w, setW] = useState({ email: "", vorname: "", nachname: "", betriebsname: "" });
+  /* SELBSTSTART-1: Zustimmung zu den Rechtstexten. Gesendet wird der Stand der eingebauten Texte; der Server nimmt
+     ihn nur an, wenn er dem freigegebenen entspricht. */
+  const [angenommen, setAngenommen] = useState(false);
+  const [recht, setRecht] = useState(null);
+  const freigegeben = rechtstexteFreigegeben(texte);
+  const standPasst = !!angebot && angebot.rechtstextStand === RECHTSTEXT_STAND;
   const [laeuft, setLaeuft] = useState(false);
   const [fehler, setFehler] = useState(null);
   const [fertig, setFertig] = useState(null);
   const setze = (k) => (e) => setW((x) => ({ ...x, [k]: e.target.value }));
-  const voll = w.email.trim() && w.vorname.trim() && w.nachname.trim() && w.betriebsname.trim();
+  const voll = w.email.trim() && w.vorname.trim() && w.nachname.trim() && w.betriebsname.trim() && angenommen;
   const senden = async (e) => {
     if (e) e.preventDefault();
-    if (!voll || laeuft) return;
+    if (!voll || laeuft || !freigegeben || !standPasst) return;
     setLaeuft(true); setFehler(null);
-    try { const d = await api.registrieren({ ...w, email: w.email.trim() }); setFertig(d.hinweis || "E-Mail ist unterwegs."); }
+    try {
+      const d = await api.registrieren({ ...w, email: w.email.trim(),
+        einwilligung: { stand: RECHTSTEXT_STAND, texte: [...RECHTSTEXTE_PFLICHT] } });
+      setFertig(d.hinweis || "E-Mail ist unterwegs."); }
     catch (x) { setFehler(x.message); }
     finally { setLaeuft(false); }
   };
@@ -51,17 +63,23 @@ export function Registrieren({ F = C, api = K, onAnmelden }) {
       Kommt nichts an, kannst du dich mit derselben Adresse erneut registrieren — das schickt einen neuen Link.</Hinweis>
     <button type="button" style={verweisStil(F)} onClick={onAnmelden}>Zur Anmeldung</button>
   </>);
+  if (!freigegeben) return (
+    <Hinweis F={F}><span data-konto-hinweis="">Die Registrierung ist erst möglich, wenn die Rechtstexte freigegeben sind.</span></Hinweis>);
+  if (!standPasst) return (
+    <Hinweis F={F}><span data-konto-hinweis="">Die Registrierung ist derzeit nicht verfügbar. Bitte lade die Seite neu, falls sie gerade aktualisiert wurde.</span></Hinweis>);
   return (
     <form onSubmit={senden} noValidate>
       <Feld id="reg-email" label="E-Mail-Adresse" F={F} type="email" autoComplete="email" value={w.email} onChange={setze("email")} />
       <Feld id="reg-vorname" label="Vorname" F={F} autoComplete="given-name" value={w.vorname} onChange={setze("vorname")} />
       <Feld id="reg-nachname" label="Nachname" F={F} autoComplete="family-name" value={w.nachname} onChange={setze("nachname")} />
       <Feld id="reg-betrieb" label="Name des Betriebs" F={F} autoComplete="organization" value={w.betriebsname} onChange={setze("betriebsname")} />
+      <EinwilligungFeld F={F} id="reg-einwilligung" angenommen={angenommen} onAendern={setAngenommen} onLesen={setRecht} />
       <Fehler text={fehler} F={F} />
       <button type="submit" disabled={!voll || laeuft} style={knopfStil(F, voll && !laeuft)}>
         {laeuft ? "Wird gesendet …" : "Registrieren"}</button>
       <div style={{ fontSize: 12, color: F.dim, marginTop: 10, lineHeight: 1.5 }}>
         Du bekommst eine E-Mail mit einem Bestätigungslink. Danach legst du dein Passwort fest.</div>
+      {recht && <RechtFenster start={recht} onClose={() => setRecht(null)} />}
     </form>);
 }
 
@@ -507,23 +525,36 @@ export function WiederherstellungNeu({ F = C, api = K, email }) {
 /* ------------------------------- Anmeldeseite ------------------------------- */
 /** Aufklappbarer Bereich unter der Code-Anmeldung: Anmelden mit E-Mail oder Registrieren. */
 export function KontoEinstieg({ F = C, api = K, start = null }) {
-  const [modus, setModus] = useState(start);   // null | "anmelden" | "registrieren"
+  const [modus, setModus] = useState(start === "registrieren" ? null : start);   // null | "anmelden" | "registrieren"
+  /* SELBSTSTART-1: Die Registrierung wird nur angeboten, wenn der Server sie anbietet (Schalter an UND Rechtstextstand
+     freigegeben). Bis zur Antwort und bei jeder anderen Antwort gibt es weder Verweis noch Formular. */
+  const [angebot, setAngebot] = useState(null);
+  useEffect(() => {
+    let weg = false;
+    const frage = typeof api.registrierungAngebot === "function" ? api.registrierungAngebot() : Promise.resolve(null);
+    Promise.resolve(frage).then((a) => { if (!weg) setAngebot(a || null); }, () => {});
+    return () => { weg = true; };
+  }, [api]);
+  const mitRegistrierung = !!angebot;
   return (
     <div style={{ marginTop: 18, maxWidth: 430 }} data-konto-einstieg="">
       {modus === null ? (
         <div style={{ display: "flex", gap: 18, flexWrap: "wrap" }}>
           <button type="button" style={{ ...verweisStil(F), padding: 0 }} onClick={() => setModus("anmelden")}>
             Mit E-Mail und Passwort anmelden</button>
-          <button type="button" style={{ ...verweisStil(F), padding: 0 }} onClick={() => setModus("registrieren")}>
-            Konto registrieren</button>
+          {mitRegistrierung && (
+            <button type="button" style={{ ...verweisStil(F), padding: 0 }} onClick={() => setModus("registrieren")}>
+              Konto registrieren</button>)}
         </div>
       ) : (
         <div style={{ border: `1px solid ${F.line}`, borderRadius: "var(--v4-r-gross)", padding: "18px 20px" }}>
           <div style={{ fontSize: 16, fontWeight: 640 }}>{modus === "anmelden" ? "Mit E-Mail anmelden" : "Konto registrieren"}</div>
-          {modus === "anmelden" ? <KontoAnmelden F={F} api={api} /> : <Registrieren F={F} api={api} onAnmelden={() => setModus("anmelden")} />}
+          {modus === "anmelden" ? <KontoAnmelden F={F} api={api} />
+            : <Registrieren F={F} api={api} angebot={angebot} onAnmelden={() => setModus("anmelden")} />}
           <div style={{ display: "flex", gap: 18, flexWrap: "wrap" }}>
-            <button type="button" style={verweisStil(F)} onClick={() => setModus(modus === "anmelden" ? "registrieren" : "anmelden")}>
-              {modus === "anmelden" ? "Noch kein Konto? Registrieren" : "Schon registriert? Anmelden"}</button>
+            {(modus === "registrieren" || mitRegistrierung) && (
+              <button type="button" style={verweisStil(F)} onClick={() => setModus(modus === "anmelden" ? "registrieren" : "anmelden")}>
+                {modus === "anmelden" ? "Noch kein Konto? Registrieren" : "Schon registriert? Anmelden"}</button>)}
             <button type="button" style={{ ...verweisStil(F), color: F.dim }} onClick={() => setModus(null)}>Schließen</button>
           </div>
         </div>)}

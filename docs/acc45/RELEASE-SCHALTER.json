@@ -414,6 +414,14 @@
     "CENTRIC_KONTO_TESTBETRIEBE_JE_TAG": {
       "klasse": "konfiguration"
     },
+    "CENTRIC_SELBSTSTART_JE_TAG": {
+      "klasse": "konfiguration",
+      "quelle": "server/lib/provisionierung.mjs (SELBSTSTART-1: Tagesgrenze des öffentlichen Selbststarts, Vorgabe 50)"
+    },
+    "CENTRIC_RECHTSTEXT_STAND": {
+      "klasse": "konfiguration",
+      "quelle": "server/lib/einwilligung.mjs (SELBSTSTART-1: freigegebener Rechtstextstand; ohne ihn bleibt die öffentliche Anlage geschlossen; erst nach rechtlicher Freigabe setzen)"
+    },
     "CENTRIC_ZUSTELLPROTOKOLL_TAGE": {
       "klasse": "konfiguration"
     },

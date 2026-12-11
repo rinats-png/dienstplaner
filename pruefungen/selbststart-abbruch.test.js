@@ -12,6 +12,7 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from "vites
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { mitEinw } from "./hilfen/einwilligung.mjs";
 
 const FEST = "erstleitung-marke:w6-fest";
 vi.mock("../server/lib/erstleitung.mjs", async (original) => {
@@ -59,7 +60,7 @@ const herkunft = () => `10.67.${Math.floor(++n / 250) + 1}.${(n % 250) + 1}`;
 async function starte(name) {
   const a = await starten(new Request("http://127.0.0.1:3000/starten", { method: "POST",
     headers: { "content-type": "application/json", "x-forwarded-for": herkunft() },
-    body: JSON.stringify({ name, branche: "pflege", rollen: ["mitarbeiter", "subplaner"] }) }));
+    body: JSON.stringify(mitEinw({ name, branche: "pflege", rollen: ["mitarbeiter", "subplaner"] })) }));
   return { status: a.status, d: await a.json() };
 }
 const raeume = async () => (await laden().list({ prefix: "kern:" })).blobs.map((b) => b.key).sort();

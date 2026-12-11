@@ -62,7 +62,11 @@ export default defineConfig({
      darum ausdrücklich aus — keine stille Verhaltensänderung beim Update. */
   /* W247: Prüfserver aus Tests lauschen nur auf loopback. */
   test: { exclude: ["**/node_modules/**", "**/.git/**", "e2e/**", ".claude/**"], clearMocks: false,
-    env: { CENTRIC_LAUSCHADRESSE: "127.0.0.1" } },
+    /* SELBSTSTART-1: Die öffentliche Anlage ist ohne freigegebenen Rechtstextstand geschlossen (server/lib/einwilligung.mjs).
+       In den Prüfungen steht ein Teststand; wer die Schließung prüft, löscht den Wert selbst. */
+    env: { CENTRIC_LAUSCHADRESSE: "127.0.0.1", CENTRIC_RECHTSTEXT_STAND: "R3-test",
+      /* Die Tagesgrenze des Selbststarts (Vorgabe 50) soll Prüfungen mit vielen Anlagen nicht stören. */
+      CENTRIC_SELBSTSTART_JE_TAG: "100000" } },
   build: {
     outDir: "dist",
     sourcemap: false,

@@ -36,6 +36,7 @@ import tls from "node:tls";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { hotp, base32Dekodieren, schrittZu } from "../server/lib/zweifaktor.mjs";
+import { mitEinw } from "./hilfen/einwilligung.mjs";
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const PFEFFER = "pfeffer-w5-mailablaeufe-0123456789abcdef";
@@ -262,7 +263,7 @@ async function anfrage(pfad, { methode = "POST", rumpf, token } = {}) {
   const kopf = { origin: s.basisUrl, "x-forwarded-for": `10.55.${Math.floor(nr / 250) % 250}.${nr % 250 + 1}` };
   if (methode !== "GET") kopf["content-type"] = "application/json";
   if (token) kopf.authorization = `Bearer ${token}`;
-  const a = await fetch(`${s.basisUrl}${pfad}`, { method: methode, headers: kopf, ...(methode === "GET" ? {} : { body: JSON.stringify(rumpf || {}) }) });
+  const a = await fetch(`${s.basisUrl}${pfad}`, { method: methode, headers: kopf, ...(methode === "GET" ? {} : { body: JSON.stringify(pfad === "/api/registrierung" ? mitEinw(rumpf || {}) : (rumpf || {})) }) });
   const roh = await a.text();
   let d = {}; try { d = JSON.parse(roh); } catch { /* leer */ }
   return { status: a.status, roh, ...d };

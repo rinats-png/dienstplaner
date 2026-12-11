@@ -338,7 +338,7 @@ async function buchAbsage(store, accountId) {
  *   `protokoll` ist für Protokoll und Prüfung. Niemals ausliefern.
  */
 export async function registrierungStarten(store, { email, vorname, nachname,
-  betriebsname, jetzt = Date.now, versand = sendeMail } = {}) {
+  betriebsname, einwilligung = null, jetzt = Date.now, versand = sendeMail } = {}) {
   const emailNorm = mailNormieren(email);
   /* Eine unbrauchbare Adresse darf man benennen: Das ist eine Aussage über
      die Eingabe, nicht über den Bestand. */
@@ -385,7 +385,7 @@ export async function registrierungStarten(store, { email, vorname, nachname,
      Die Normalform steht daneben und ist der Schlüssel. */
   const anzeige = typeof email === "string" ? email : emailNorm;
   const angelegt = await accountAnlegen(store, { email: anzeige, status: "eingeladen",
-    profil: gepruef.profil, selbstbedienung: true });
+    profil: gepruef.profil, selbstbedienung: true, einwilligung });
   if (!angelegt.ok) {
     /* „belegt" heißt: Zwischen dem Nachsehen und dem Anlegen war jemand
        schneller — dieselbe Adresse, zwei gleichzeitige Versuche. Dann gilt

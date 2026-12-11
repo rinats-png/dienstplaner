@@ -26,6 +26,7 @@ let wurzel, getStore, B, LG, K, BZ, AUF, S;
 const GUT = {
   NODE_ENV: "production", CENTRIC_PFEFFER: "geheimer-pfeffer-w6f-0123456789", CENTRIC_BASIS: "https://app.example.org",
   RESEND_API_KEY: "re_geheim_w6f_abcdef", CENTRIC_ABSENDER: "CENTRIC <noreply@example.org>",
+  CENTRIC_RECHTSTEXT_STAND: "R3-test",
 };
 
 beforeAll(async () => {
@@ -84,6 +85,9 @@ describe("(1) Freischalt-Prüfung", () => {
     await fall({ RESEND_API_KEY: "", CENTRIC_ABSENDER: "" }, "mailweg");
     await fall({ CENTRIC_ABSENDER: "onboarding@resend.dev" }, "mailweg");
     await fall({ CENTRIC_PFEFFER: "" }, "pfeffer");
+    await fall({ CENTRIC_RECHTSTEXT_STAND: "" }, "rechtstexte");
+    await fall({ CENTRIC_RECHTSTEXT_STAND: "mit Leerzeichen und Sonderzeichen!" }, "rechtstexte");
+    await fall({ CENTRIC_SELBSTSTART_JE_TAG: "51" }, "grenze-selbststart");
     await fall({ CENTRIC_BASIS: "" }, "basis");
     await fall({ CENTRIC_KONTO_TESTBETRIEBE_JE_TAG: "100" }, "grenze-testbetriebe");
     await fall({ CENTRIC_UNBESTAETIGT_LOESCHEN_TAGE: "30" }, "frist-unbestaetigt");
