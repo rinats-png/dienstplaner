@@ -121,6 +121,6 @@ jobs:
           [[ "$(id -u)" != 0 ]] || { echo "::error::Die Prüfungen des Tors dürfen nicht als root laufen"; exit 1; }
           for w in /usr/bin/git /usr/bin/ssh-keygen /usr/bin/python3; do [[ -x "$w" ]] || { echo "::error::$w fehlt"; exit 1; }; done
           npx vitest run pruefungen/edeploy1-freigabetor.test.js pruefungen/edeploy1a-ausfuehrer.test.js \
-            pruefungen/edeploy1a-installieren.test.js pruefungen/edeploy1a-tor-ssh.test.js pruefungen/edeploy1a-workflows.test.js \
+            pruefungen/edeploy1a-installieren.test.js pruefungen/edeploy1a-tor-ssh.test.js pruefungen/edeploy1a-workflows.test.js pruefungen/edeploy1a-rueckweg-daten.test.js pruefungen/edeploy1a-codeowners.test.js \
             --testTimeout=60000 --reporter=verbose --reporter=json --outputFile.json="$RUNNER_TEMP/tor-tests.json"
           node -e 'const r = require(process.argv[1]); if (!(r.numTotalTests > 0) || r.numPendingTests !== 0 || r.numTodoTests !== 0) { console.log("::error::Prüfungen des Tors übersprungen"); process.exit(1); }' "$RUNNER_TEMP/tor-tests.json"

@@ -14,8 +14,8 @@
 #    installieren.sh ausfuehren  (dieselben Angaben; nur als root)
 #    installieren.sh schluessel-entsorgen                       (H4a erledigt: private Schlüssel vom Server)
 #    installieren.sh schluessel-rotieren --rolle k1|k2|k3 [--ausfuehren]
-#    installieren.sh alte-zugaenge-entziehen [--ausfuehren --zweite-sitzung-offen]   (H6)
-#    installieren.sh root-anmeldung-binden [--ausfuehren --root-abgewiesen]           (M-2b, nach H6, Rotation, PermitRootLogin no)
+#    installieren.sh alte-zugaenge-entziehen [--ausfuehren --zweite-sitzung-offen --notzugang-geprueft]   (H6)
+#    installieren.sh root-anmeldung-binden [--ausfuehren --root-abgewiesen --notzugang-geprueft]          (M-2b, nach H6, Rotation, PermitRootLogin no)
 #    installieren.sh rueckbau-trocken | rueckbau
 #
 #  Was „ausfuehren“ tut (vorher alles geprüft, vor jeder Änderung ins Journal /var/lib/centric-tor-rueckbau):
@@ -84,11 +84,28 @@ MAENGEL=0
 mangel() { echo "PRUEFUNG NICHT BESTANDEN: $*"; MAENGEL=$((MAENGEL + 1)); }
 ok() { echo "geprüft: $*"; }
 hinweis() { echo "HINWEIS: $*"; }
+# NOTZUGANG: harte Voraussetzung vor jedem Entzug bestehender Administratorzugänge (alter Zugang der Entwicklung in H6,
+# root über SSH in M-2b; ebenso der Betreibertoken auf dem Entwicklungsrechner, den die Entwicklung nicht selbst
+# widerruft). Nur der Ersatzweg des Tors selbst ist hier belegbar (H5a: erfolgreiche Abnahme im Protokoll, unten
+# geprüft); der Rest ist die ausdrückliche Erklärung des Betreibers mit --notzugang-geprueft. Fehlt eine Voraussetzung:
+# Abbruch, nichts entziehen. Der Aufruf ohne --ausfuehren gilt nur als Probe und erklärt nichts.
+notzugang_liste() {
+  cat <<'TEXT'
+VORAUSSETZUNG (hart; fehlt eines, nichts entziehen und nichts binden):
+  1. Unabhängiger Notzugang, tatsächlich benutzt: Anmeldung als root an der Konsole des Anbieters (nicht nur das
+     Passwort bekannt); Termius als Betriebskonto mit Betreiberschlüssel und `sudo -v`; ein dritter Betreiberschlüssel,
+     der nicht auf dem Entwicklungsrechner liegt, ist auffindbar.
+  2. Ersatzweg der Auslieferung bestanden: Kandidat und Abnahme über das Tor mit K1 (belegt das Tor selbst, siehe unten).
+  3. Ersatzwege der Entwicklung bestanden: `status` mit k0 vom Entwicklungsrechner; dort nur noch als eingeschränktes
+     Konto angemeldet (Push, Pull Request, Workflow starten gelingen), danach erst der Betreibertoken widerrufen.
+Mit --notzugang-geprueft erklärt der Betreiber 1 und 3 als erfüllt.
+TEXT
+}
 
 # --- Aufruf: jede Angabe höchstens einmal (außer --betreiber-schluessel), jeder Wert geprüft ---------------------------
 MODUS="${1:-}"
 shift || true
-COMMIT="" KONTO="" STARTBILD="" ENTW="" ENTW_ROLLE="" ROLLE="" AUSFUEHREN=0 ZWEITE=0 ROOT_ABGEWIESEN=0
+COMMIT="" KONTO="" STARTBILD="" ENTW="" ENTW_ROLLE="" ROLLE="" AUSFUEHREN=0 ZWEITE=0 ROOT_ABGEWIESEN=0 NOTZUGANG=0
 BETREIBER_PUB=()
 declare -A GESEHEN=()
 while (($#)); do
@@ -99,6 +116,7 @@ while (($#)); do
     --ausfuehren) AUSFUEHREN=1; shift; continue ;;
     --zweite-sitzung-offen) ZWEITE=1; shift; continue ;;
     --root-abgewiesen) ROOT_ABGEWIESEN=1; shift; continue ;;
+    --notzugang-geprueft) NOTZUGANG=1; shift; continue ;;
     --commit | --konto | --startbild | --entwicklung | --entwicklung-rolle | --rolle | --betreiber-schluessel)
       (($# >= 2)) || aufruf "Wert fehlt: $o" ;;
     *) aufruf "unbekannte Angabe: $o" ;;
@@ -128,12 +146,14 @@ case "$MODUS" in
     ENTW_ROLLE="${ENTW_ROLLE:-k0}" ;;
   schluessel-rotieren) erlaubt --rolle --ausfuehren; [[ -n "$ROLLE" ]] || aufruf "--rolle ist Pflicht" ;;
   alte-zugaenge-entziehen)
-    erlaubt --ausfuehren --zweite-sitzung-offen
-    ((AUSFUEHREN == ZWEITE)) || aufruf "--ausfuehren nur zusammen mit --zweite-sitzung-offen (Termius, zweite Sitzung als Rückweg)" ;;
+    erlaubt --ausfuehren --zweite-sitzung-offen --notzugang-geprueft
+    ((AUSFUEHREN == ZWEITE)) || aufruf "--ausfuehren nur zusammen mit --zweite-sitzung-offen (Termius, zweite Sitzung als Rückweg)"
+    ((AUSFUEHREN == NOTZUGANG)) || aufruf "--ausfuehren nur zusammen mit --notzugang-geprueft (harte Voraussetzung vor dem Entzug, siehe NOTZUGANG)" ;;
   root-anmeldung-binden)
-    erlaubt --ausfuehren --root-abgewiesen
+    erlaubt --ausfuehren --root-abgewiesen --notzugang-geprueft
     ((AUSFUEHREN == ROOT_ABGEWIESEN)) ||
-      aufruf "--ausfuehren nur zusammen mit --root-abgewiesen (eine neue Anmeldung als root mit dem Betreiberschlüssel wurde abgewiesen)" ;;
+      aufruf "--ausfuehren nur zusammen mit --root-abgewiesen (eine neue Anmeldung als root mit dem Betreiberschlüssel wurde abgewiesen)"
+    ((AUSFUEHREN == NOTZUGANG)) || aufruf "--ausfuehren nur zusammen mit --notzugang-geprueft (harte Voraussetzung vor dem Entzug, siehe NOTZUGANG)" ;;
   schluessel-entsorgen | rueckbau-trocken | rueckbau) erlaubt ;;
   *) aufruf "Modus: trocken|ausfuehren|schluessel-entsorgen|schluessel-rotieren|alte-zugaenge-entziehen|root-anmeldung-binden|rueckbau-trocken|rueckbau" ;;
 esac
@@ -778,6 +798,7 @@ alte-zugaenge-entziehen)
   # Ersatz bestanden (H5a): seit der Installation hat das Tor mindestens einmal erfolgreich abgenommen.
   als_konto grep -q ' abnahme OK abgenommen ' "$ZUSTAND/protokoll.log" 2>/dev/null ||
     mangel "noch keine erfolgreiche Abnahme über das Tor (H5a zuerst)"
+  notzugang_liste
   declare -A GEPRUEFT=() # Prüfsumme je beurteilter Datei: nur genau dieser Stand darf umgeschrieben werden (N-3)
   for f in "$AK" "${AK}2"; do
     als_konto test -e "$f" || { [[ "$f" == "$AK" ]] && mangel "$AK fehlt"; continue; }
@@ -842,6 +863,7 @@ root-anmeldung-binden)
   ((MAENGEL == 0)) || { echo "ABBRUCH — nichts verändert"; exit 3; }
   root_eigen "$TOR/tor.sh" x && root_eigen "$TOR/tor.conf" f && root_eigen "$TOR/lib/sshd-stand.sh" f || mangel "Tor nicht (vollständig) installiert"
   reihenfolge_pruefen
+  notzugang_liste
   # F-2: nur ein Hinweis; die Bindung hängt nicht davon ab, ob die Ablage schon geleert ist.
   if [[ -e "$ABLAGE" || -L "$ABLAGE" ]]; then
     hinweis "$ABLAGE besteht noch: private Schlüssel liegen noch auf dem Server; nach dem Eintragen der Secrets schluessel-entsorgen ausführen"

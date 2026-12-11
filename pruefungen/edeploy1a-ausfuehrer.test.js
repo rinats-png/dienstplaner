@@ -83,6 +83,8 @@ const SCHALTER = String.raw`#!/bin/bash
 z="@STUB@"
 { printf 'ARGS %s\n' "$*"; env | LC_ALL=C sort | sed 's/^/ENV /'; } >>"$z/schalter.log"
 c=0; [[ -f "$z/schalter_code" ]] && c="$(cat "$z/schalter_code")"
+# ED-7 A: Ergebnis der Rückweg-Automatik wie der echte Schalter (Vorgabe „ja“; „keine-datei“ schreibt nichts).
+if [[ -n "$CENTRIC_RW_ERGEBNIS" ]]; then r=ja; [[ -f "$z/rw_ergebnis" ]] && r="$(cat "$z/rw_ergebnis")"; [[ "$r" == keine-datei ]] || printf '%s\n' "$r" >"$CENTRIC_RW_ERGEBNIS"; fi
 [[ "$c" == 0 || "$c" == 3 ]] && printf '%s' "$CENTRIC_BILD_ID" >"$z/laeuft"
 exit "$c"
 `;
@@ -686,6 +688,19 @@ describe.skipIf(!LINUX)("ausliefern: genau ein selbst gebautes, abgenommenes Paa
     expect(schalterAufrufe().match(/^ARGS /gm)).toHaveLength(1);
     expect(verlauf()).not.toContain("ausgeliefert");
   });
+  it("Schalter endet mit 7 (ED-7 A: kein automatischer Rückweg): Dienst gestört gemeldet, LAUFEND bleibt, nichts wird als ausgeliefert vermerkt", () => {
+    const c = commit();
+    const b = abgenommen(c);
+    schreibe(path.join(stub, "schalter_code"), "7");
+    const r = liefere(c, b);
+    expect(r.code).toBe(8);
+    expect(r.aus).toBe(`TOR ausliefern FEHLER dienst-gestoert bild=${b}\n`);
+    expect(verlauf()).not.toContain("ausgeliefert");
+    rmSync(path.join(stub, "schalter_code"));
+    /* Bis der Betreiber quittiert hat, schaltet das Tor nichts mehr. */
+    expect(liefere(c, b).aus).toMatch(/FEHLER stand|ABGELEHNT verwendet/);
+    expect(schalterAufrufe().match(/^ARGS /gm)).toHaveLength(1);
+  });
   it("Ausgabe und Protokoll enthalten keine Werkzeugausgaben", () => {
     const c = commit();
     const b = abgenommen(c);
@@ -973,6 +988,42 @@ describe.skipIf(!LINUX)("M3: Rückweg-Vermerk und Startvermerk", () => {
     expect(lauf("rueckweg").aus).toContain(`OK zurueck commit=${a.c}`);
     expect(lauf("rueckweg").aus).toContain("ABGELEHNT");
     expect(schalterAufrufe().match(/^ARGS /gm)).toHaveLength(3);
+  });
+  // ED-7 A: „erlaubt“ nimmt der Server nur an, wenn der Schalter die Datenverträglichkeit des Rückwegs selbst festgestellt hat.
+  it.each([["nein"], ["keine-datei"], ["ja ja"], ["JA"], ["x".repeat(50)], [""]])("Antrag rueckweg=erlaubt, Schalter meldet %j ⇒ vermerkt und gemeldet wird gesperrt; der Rückweg bleibt dem Betreiber", (erg) => {
+    schreibe(path.join(stub, "rw_ergebnis"), erg);
+    const c = commit();
+    const b = abgenommen(c);
+    expect(liefere(c, b, "erlaubt").aus).toBe(`TOR ausliefern OK ausgeliefert commit=${c} bild=${b} rueckweg=gesperrt\n`);
+    expect(verlauf()).toMatch(/ rueckweg=gesperrt\n$/);
+    expect(verlauf()).not.toMatch(/rueckweg=erlaubt/);
+    expect(status()).toContain(`aktiv=${c} rueckweg=gesperrt`);
+    expect(lauf("rueckweg").aus).toBe(`TOR rueckweg ABGELEHNT rueckweg-gesperrt bild=${b}\n`);
+  });
+  it("Antrag rueckweg=erlaubt, Schalter meldet ja ⇒ erlaubt; der Schalter bekommt Spiegel und Ergebnisdatei, nichts anderes dazu", () => {
+    const { b } = ausgeliefert("erlaubt");
+    const s = schalterAufrufe();
+    expect(s).toContain(`ENV CENTRIC_SPIEGEL=${path.join(zustand, "spiegel.git")}\n`);
+    expect(s).toMatch(/^ENV CENTRIC_RW_ERGEBNIS=\/[A-Za-z0-9._/-]+\/arbeit\.[A-Za-z0-9]+\/rw-ergebnis$/m);
+    expect(status()).toContain("rueckweg=erlaubt");
+    expect(b).toMatch(/^sha256:/);
+  });
+  it("eine vorhandene Ergebnisdatei früherer Läufe zählt nicht (der Schalter schreibt sie neu, sonst gesperrt)", () => {
+    schreibe(path.join(stub, "rw_ergebnis"), "keine-datei");
+    const c = commit();
+    const b = abgenommen(c);
+    expect(liefere(c, b, "erlaubt").aus).toContain("rueckweg=gesperrt");
+  });
+  it("Antrag rueckweg=gesperrt bleibt gesperrt, auch wenn der Schalter ja meldet", () => {
+    ausgeliefert("gesperrt");
+    expect(status()).toContain("rueckweg=gesperrt");
+  });
+  it("Mutant: ohne die Prüfung der Ergebnisdatei wird ein nicht belegtes erlaubt vermerkt", () => {
+    mutiere("lib/ausfuehrer.sh", '[[ "$z" == ja ]] || F=gesperrt', ': || F=gesperrt');
+    schreibe(path.join(stub, "rw_ergebnis"), "nein");
+    const c = commit();
+    const b = abgenommen(c);
+    expect(liefere(c, b, "erlaubt").aus).toContain("rueckweg=erlaubt");
   });
   it("quittiertes Fremdbild gilt als gesperrt", () => {
     ausgeliefert();

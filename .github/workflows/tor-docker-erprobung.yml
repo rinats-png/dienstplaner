@@ -7,7 +7,7 @@ name: "Tor: Docker-Erprobung"
 on:
   workflow_dispatch:
   push:
-    branches: ["edeploy1a/tor-sauber"]
+    branches: ["edeploy1a/tor-sauber", "edeploy1a/tor-pr"]
 
 permissions:
   contents: read

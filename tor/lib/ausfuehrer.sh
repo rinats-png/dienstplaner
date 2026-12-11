@@ -381,8 +381,18 @@ ausfuehrer_ausliefern() { # commit bild erlaubt|gesperrt (alle geprüft)
   # Die Freigabe gilt als verbraucht, bevor irgendetwas umgeschaltet wird (auch bei Fehlschlag).
   printf '%s\n' "$B" >>"$VERBRAUCHT" || antwort 8 FEHLER verbraucht "bild=$B"
   printf '%s VERBRAUCHT freigabe commit=%s bild=%s rueckweg=%s\n' "$ST" "$C" "$B" "$F" >>"$PROTOKOLL"
+  # ED-7 A: Der Rückweg-Vermerk „erlaubt“ gilt nur, wenn der Schalter die Datenverträglichkeit des Rückwegs selbst
+  # festgestellt hat (Ergebnisdatei „ja“, nach dem mechanischen Inhaltsvergleich im Spiegel). Sonst wird „gesperrt“
+  # vermerkt: Weg von diesem Stand führt dann nur der Betreiber.
+  RW_ERGEBNIS_DATEI="$ARBEIT/rw-ergebnis"
+  rm -f -- "$RW_ERGEBNIS_DATEI"
   schalter "$C" "$Q" "$B"
   rc=$?
+  if [[ "$F" == erlaubt ]]; then
+    z=""
+    [[ -f "$RW_ERGEBNIS_DATEI" && ! -L "$RW_ERGEBNIS_DATEI" ]] && z="$(head -c 8 -- "$RW_ERGEBNIS_DATEI" 2>/dev/null)"
+    [[ "$z" == ja ]] || F=gesperrt
+  fi
   case "$rc" in
     0 | 3)
       printf 'ausgeliefert 0 %s %s %s %s rueckweg=%s\n' "$C" "$Q" "$B" "$ST" "$F" >>"$VERLAUF" || antwort 8 FEHLER verlauf "bild=$B"
@@ -392,6 +402,7 @@ ausfuehrer_ausliefern() { # commit bild erlaubt|gesperrt (alle geprüft)
       antwort 0 OK ausgeliefert "commit=$C" "bild=$B" "rueckweg=$F" ;;
     1 | 4) rm -f -- "$LAUFEND" || antwort 8 FEHLER laufend "bild=$B"
       antwort 5 GESCHEITERT "schalter-$rc" "bild=$B" ;;
+    7) antwort 8 FEHLER dienst-gestoert "bild=$B" ;; # ED-7 A: kein automatischer Rückweg, LAUFEND bleibt
     *) antwort 8 FEHLER "schalter-$rc" "bild=$B" ;;
   esac
 }

@@ -454,7 +454,7 @@ describe.skipIf(!LINUX)("ausliefern (Stufe C): signierte Sammelfreigabe", () => 
     expect(lauf("ausliefern").aus).toBe("TOR ausliefern ABGELEHNT verwendet nummer=2\n");
     expect(nummer()).toBe("1");
   });
-  it.each([["1", 5, "schalter-1"], ["4", 5, "schalter-4"], ["8", 8, "schalter-8"], ["2", 8, "schalter-2"]])(
+  it.each([["1", 5, "schalter-1"], ["4", 5, "schalter-4"], ["8", 8, "schalter-8"], ["2", 8, "schalter-2"], ["7", 8, "dienst-gestoert"]])(
     "Schalter endet mit %s ⇒ Tor %s, Nummer trotzdem verbraucht, nicht als ausgeliefert vermerkt", (code, torCode, grund) => {
       abgenommen(C1);
       schreibe(path.join(stub, "schalter_code"), code);

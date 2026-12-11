@@ -54,7 +54,11 @@ mkdir -p "$R" "$B/start-quelle" && git -C "$GITHUB_WORKSPACE" archive --format=t
 g() { git -C "$R" -c user.name=Erprobung -c user.email=erprobung@example.invalid -c commit.gpgsign=false "$@"; }
 { g init -q -b main && g add -A && g commit -q -m "Erprobung: Ausgangsstand"; } || vorbereitung "Commit A"
 A="$(g rev-parse HEAD)"
-{ g checkout -q -b seite && printf 'seite\n' >"$R/erprobung-seite.txt" && g add erprobung-seite.txt && g commit -q -m "Erprobung: Seitenzweig"; } || vorbereitung "Commit S"
+# ED-7 A: Der Seitenzweig trägt die Erklärung zur Datenverträglichkeit gegenüber dem laufenden Stand A (Server unverändert).
+{ g checkout -q -b seite && printf 'seite\n' >"$R/erprobung-seite.txt" &&
+    python3 -I -S "$R/deploy/rueckweg-daten.py" schreiben --gegen "$A" --datenumstellung keine --vertraeglich ja \
+      --nachweis docs/acc45/E-DEPLOY-1a-STAND-2026-12-08.md >"$R/deploy/rueckweg-datenstand" &&
+    g add erprobung-seite.txt deploy/rueckweg-datenstand && g commit -q -m "Erprobung: Seitenzweig"; } || vorbereitung "Commit S"
 S="$(g rev-parse HEAD)"
 { g checkout -q main && g merge -q --no-ff -m "Erprobung: Zusammenführung" seite; } || vorbereitung "Commit M"
 M="$(g rev-parse HEAD)"
@@ -300,6 +304,8 @@ pruefe "Sicherungskonfig=neu" sudo grep -qx "CENTRIC_PROD_IMAGE=$NEU" "$HEIM/.co
 pruefe "Fachdaten unverändert" daten_gleich ausliefern
 pruefe "Fachdaten wie im Rückwegsatz" satz_gleich ausliefern
 pruefe "Status aktiv=M" status_hat "aktiv=$M"
+# ED-7 A: Erklärung gegenüber A, Server und Abhängigkeiten gleich (Inhaltsvergleich im Spiegel): Automatik ja, Rückweg erlaubt.
+pruefe "Protokoll: Automatik ja (Inhalt gleich)" sudo grep -qF -- "rueckweg-automatik=ja (datenumstellung=keine)" "$V/betrieb-protokoll.log"
 fall_ende ausliefern
 
 echo "== Fall ausliefern-zweimal (einmalig)"
@@ -336,6 +342,94 @@ pruefe "Rückgabe 3" test "$RC" = 3
 pruefe "verwendet" grep -q "^TOR ausliefern ABGELEHNT verwendet " <<<"$AUS"
 pruefe "Startbild läuft weiter" laeuft "$ALTID"
 fall_ende ausliefern-nach-rueckweg
+
+# ---------------------------------------------------------------- ED-7 A: Rückweg nur mit ausgewiesener Datenverträglichkeit
+# Zwei weitere Commits auf main: Das neue Bild verweigert den Start, sobald es ein Netz außerhalb von lo sieht. Abnahme
+# und Proben des Schalters laufen ohne Netz und bestehen; der Dienst im Netz „proxy“ scheitert erst nach dem Wechsel.
+#   M2 ändert den Server und erklärt das: Datenumstellung ja, Rückweg verträglich, gegenüber dem laufenden Stand A
+#      ⇒ automatischer Rückweg.
+#   M3 ändert den Server ebenso, erklärt aber „keine Datenumstellung“ ⇒ der Server vergleicht den Inhalt im Spiegel des
+#      Tors, findet die Abweichung und erlaubt keinen automatischen Rückweg: Dienst gestört, nichts zurückgesetzt,
+#      Betreiber entscheidet. (Die fehlende Erklärung deckt die Attrappenprüfung ab, derselbe Weg.)
+echo "== Vorbereitung ED-7: M2 (Erklärung: Umstellung ja, verträglich) und M3 (Erklärung: keine Umstellung, aber Server geändert)"
+{
+  g checkout -q main &&
+    { printf '%s\n' 'import { networkInterfaces as erprobungNetz } from "node:os";' \
+      'if (Object.values(erprobungNetz()).flat().some((a) => a && !a.internal)) { console.error("Erprobung: Netz vorhanden"); process.exit(3); }'
+      cat "$R/server.mjs"; } >"$R/server.mjs.neu" && mv -- "$R/server.mjs.neu" "$R/server.mjs" &&
+    python3 -I -S "$R/deploy/rueckweg-daten.py" schreiben --gegen "$A" --datenumstellung ja --vertraeglich ja \
+      --nachweis docs/acc45/E-DEPLOY-1a-STAND-2026-12-08.md >"$R/deploy/rueckweg-datenstand" &&
+    g add -A && g commit -q -m "Erprobung: Netzprüfung und Erklärung" && M2="$(g rev-parse HEAD)" &&
+    python3 -I -S "$R/deploy/rueckweg-daten.py" schreiben --gegen "$A" --datenumstellung keine --vertraeglich ja \
+      --nachweis docs/acc45/E-DEPLOY-1a-STAND-2026-12-08.md >"$R/deploy/rueckweg-datenstand" &&
+    g add -A && g commit -q -m "Erprobung: Erklärung ohne Umstellung" && M3="$(g rev-parse HEAD)" &&
+    git -C "$NACKT" fetch -q "$R" +main:main && git -C "$NACKT" repack -q -a -d && git -C "$NACKT" update-server-info
+} || vorbereitung "Commits M2/M3"
+echo "M2=$M2 M3=$M3"
+
+bild_von() { grep -oE 'bild=sha256:[0-9a-f]{64}' <<<"$1" | cut -d= -f2; }
+protokoll_hat() { sudo grep -qF -- "$1" "$V/betrieb-protokoll.log"; }
+
+echo "== Fall ed7-kandidat-m2 (Server geändert, Umstellung erklärt)"
+tor k1 kandidat "$M2"
+NEU2="$(bild_von "$AUS")"
+pruefe "Rückgabe 0" test "$RC" = 0
+pruefe "gebaut" grep -q "^TOR kandidat OK gebaut commit=$M2 " <<<"$AUS"
+tor k1 abnahme
+pruefe "Abnahme besteht (ohne Netz)" test "$AUS" = "TOR abnahme OK abgenommen commit=$M2 bild=$NEU2"
+pruefe "Dienst unberührt" laeuft "$ALTID"
+fall_ende ed7-kandidat-m2
+
+echo "== Fall ed7-mit-erklaerung (Fehlschlag nach dem Wechsel ⇒ automatischer Rückweg)"
+tor k2 ausliefern "$M2" "$NEU2" rueckweg=erlaubt
+pruefe "Rückgabe 5" test "$RC" = 5
+pruefe "gescheitert, alter Stand" test "$AUS" = "TOR ausliefern GESCHEITERT schalter-1 bild=$NEU2"
+pruefe "Startbild läuft wieder" laeuft "$ALTID"
+pruefe "healthy" test "$(gesund)" = healthy
+pruefe "über $APP erreichbar" test "$(oeffentlich)" = '{"status":"ok"}'
+pruefe "override=alt" sudo grep -qx "    image: centric-dp:${A:0:8}" "$V/compose.override.yml"
+pruefe "Sicherungskonfig=alt" sudo grep -qx "CENTRIC_PROD_IMAGE=$ALTID" "$HEIM/.config/centric-sicherung/env"
+pruefe "Protokoll: Automatik ja" protokoll_hat "rueckweg-automatik=ja (datenumstellung=ja)"
+pruefe "Protokoll: Rückweg erfolgreich" protokoll_hat "rueckweg erfolgreich"
+pruefe "Fachdaten wie im Rückwegsatz" satz_gleich ed7-mit-erklaerung
+pruefe "nicht als ausgeliefert vermerkt" bash -c '! sudo grep -q -- " $1 " "$2"' _ "$M2" "$ZUSTAND/verlauf"
+pruefe "Status aktiv=A, nichts unterbrochen" status_hat "aktiv=$A"
+fall_ende ed7-mit-erklaerung
+
+echo "== Fall ed7-kandidat-m3 (Server geändert, aber keine Datenumstellung erklärt)"
+tor k1 kandidat "$M3"
+NEU3="$(bild_von "$AUS")"
+pruefe "Rückgabe 0" test "$RC" = 0
+tor k1 abnahme
+pruefe "Abnahme besteht (ohne Netz)" test "$AUS" = "TOR abnahme OK abgenommen commit=$M3 bild=$NEU3"
+pruefe "Dienst unberührt" laeuft "$ALTID"
+fall_ende ed7-kandidat-m3
+
+echo "== Fall ed7-ohne-erklaerung (Inhalt weicht von der Erklärung ab; Fehlschlag nach dem Wechsel ⇒ KEIN automatischer Rückweg, Dienst gestört gemeldet)"
+SATZ_VORHER="$(sudo bash -c 'ls -1d "$1"/.vor-* 2>/dev/null | wc -l' _ "$V")"
+tor k2 ausliefern "$M3" "$NEU3" rueckweg=erlaubt
+pruefe "Rückgabe 8" test "$RC" = 8
+pruefe "dienst-gestoert" test "$AUS" = "TOR ausliefern FEHLER dienst-gestoert bild=$NEU3"
+pruefe "neues Bild bleibt (nichts zurückgesetzt)" laeuft "$NEU3"
+pruefe "override=neu" sudo grep -qx "    image: centric-dp:${M3:0:8}" "$V/compose.override.yml"
+pruefe "Sicherungskonfig unverändert" sudo grep -qx "CENTRIC_PROD_IMAGE=$ALTID" "$HEIM/.config/centric-sicherung/env"
+pruefe "Protokoll: kein automatischer Rückweg" protokoll_hat "KEIN automatischer rueckweg (inhalt-abweichend)"
+pruefe "neuer Rückwegsatz liegt vollständig bereit" test "$(sudo bash -c 'ls -1d "$1"/.vor-* 2>/dev/null | wc -l' _ "$V")" -gt "$SATZ_VORHER"
+pruefe "Fachdaten wie im Rückwegsatz (nichts zurückgespielt, nichts gelöscht)" satz_gleich ed7-ohne-erklaerung
+sleep 20
+pruefe "auch nach 20 s kein Rückweg" laeuft "$NEU3"
+pruefe "der Dienst ist tatsächlich gestört" test "$(gesund)" != healthy
+pruefe "Status: unterbrochen=ja" status_hat "unterbrochen=ja"
+fall_ende ed7-ohne-erklaerung
+
+echo "== Fall ed7-nach-stoerung (das Tor schaltet nichts mehr, bis der Betreiber quittiert)"
+tor k2 ausliefern "$M3" "$NEU3" rueckweg=erlaubt
+pruefe "abgewiesen" test "$RC" != 0
+tor k1 rueckweg
+pruefe "Rückweg abgewiesen" test "$RC" != 0
+pruefe "neues Bild bleibt" laeuft "$NEU3"
+pruefe "override=neu" sudo grep -qx "    image: centric-dp:${M3:0:8}" "$V/compose.override.yml"
+fall_ende ed7-nach-stoerung
 
 # ---------------------------------------------------------------- Protokolle
 # Rechte (Namen und Modi, keine Inhalte) für die Fehlersuche

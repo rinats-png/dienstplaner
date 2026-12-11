@@ -64,7 +64,13 @@ jobs:
           ((rc == 0)) || { echo "::error::Commit liegt nicht auf der ersten Elternlinie von main"; exit 1; }
           ci="$(bash tor/werkzeug/ci-status.sh "$REPO" "$COMMIT")" || { echo "::error::$ci"; exit 1; }
           echo "$ci"
-          printf '### Zur Freigabe\n\ncommit=%s\n\nbild=%s\n\nrueckweg=%s\n\n%s\n' "$COMMIT" "$BILD" "$RUECKWEG" "$ci" >>"$GITHUB_STEP_SUMMARY"
+          # ED-7 A: Ohne gültige Erklärung zur Datenverträglichkeit liefert das Tor aus, geht aber bei einem Fehlschlag
+          # NICHT selbst zurück: Der Dienst bleibt gestört, bis der Betreiber entschieden hat. Der Server prüft die
+          # Erklärung beim Ausliefern gegen die dann laufende Revision; hier steht nur die Vorschau.
+          rw="$(git show "$COMMIT:deploy/rueckweg-datenstand" 2>/dev/null | head -c 2000 | python3 -I -S deploy/rueckweg-daten.py pruefen || true)"
+          [[ "$rw" =~ ^RUECKWEG-ERKLAERUNG\ [a-z-]+(\ [a-z]+=[A-Za-z0-9./_-]+)*$ ]] || rw="RUECKWEG-ERKLAERUNG nicht-ermittelbar"
+          echo "$rw"
+          printf '### Zur Freigabe\n\ncommit=%s\n\nbild=%s\n\nrueckweg=%s\n\n%s\n\n%s\n' "$COMMIT" "$BILD" "$RUECKWEG" "$ci" "$rw" >>"$GITHUB_STEP_SUMMARY"
 
   ausliefern:
     needs: pruefen

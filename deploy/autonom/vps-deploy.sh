@@ -13,7 +13,11 @@
 #    4 Sicherung und Wiederherstellungsprobe  5 Dienst anhalten, Rückwegsatz .vor-<ST>  6 Wechsel
 #    7 Nachprüfung  8 Sicherungskonfig umstellen, Sicherung und Probe danach
 #  Scheitert etwas zwischen 5 und 6 vor dem Start: alter Stand wird wieder gestartet.
-#  Scheitert der Start oder irgendeine Nachprüfung: automatischer Rückweg auf das alte Bild.
+#  Scheitert der Start oder irgendeine Nachprüfung: automatischer Rückweg auf das alte Bild — aber NUR, wenn die
+#  Auslieferung ihre Datenverträglichkeit selbst ausweist (ED-7 A, deploy/rueckweg-daten.py: Datei
+#  deploy/rueckweg-datenstand im geprüften Quellarchiv, gegen die laufende Revision, fail-closed). Sonst kein
+#  automatischer Rückweg: Der Dienst bleibt, wie er ist, das Protokoll sagt „DIENST GESTÖRT“, Rückgabe 7, und der
+#  Betreiber entscheidet. Das neue Bild könnte Daten angefasst haben, die das alte nicht liest.
 #  Zurückgesetzt wird NUR compose.override.yml — nie data/, nie zustand/, nie .env.
 #  Gelingt der Rückweg nicht: R0 (abschalten.sh).
 #
@@ -36,12 +40,16 @@
 #
 #  Rückgabe: 0 ausgeliefert / Trockenlauf gut · 1 gescheitert, Rückweg erreicht · 2 Aufruf
 #  · 3 ausgeliefert, aber Sicherung danach offen · 4 abgebrochen, alter Stand unverändert
+#  · 7 gescheitert, KEIN automatischer Rückweg (Datenverträglichkeit nicht ausgewiesen): Dienst gestört, nichts
+#    zurückgesetzt, Entscheidung des Betreibers
 #  · 8 SOFORT von Hand nachsehen (Rückweg nicht sicher)
 #
 #  Umgebung: CENTRIC_BILD_ID (Pflicht), CENTRIC_VERZ, CENTRIC_QUELLARCHIV, CENTRIC_SICHERUNG_VERZ, CENTRIC_SICHERUNG_KONFIG,
 #    CENTRIC_OEFFENTLICH, CENTRIC_WARTEZEIT (150, >= 90),
 #    CENTRIC_PROBE_WARTEZEIT (120, >= 90), CENTRIC_PROBE_RUHE (20), CENTRIC_TAKT (2),
-#    CENTRIC_FREIGABEN, CENTRIC_KOPIEN_SCHLUESSEL, CENTRIC_RUECKWEG_FRIST_TAGE (14, 1..999)
+#    CENTRIC_FREIGABEN, CENTRIC_KOPIEN_SCHLUESSEL, CENTRIC_RUECKWEG_FRIST_TAGE (14, 1..999),
+#    CENTRIC_SPIEGEL (Spiegel des Tors für den Inhaltsvergleich bei „datenumstellung=keine“; ohne ihn gibt es dort keinen
+#    automatischen Rückweg), CENTRIC_RW_ERGEBNIS (Datei, in die „ja“ oder „nein“ der Rückweg-Automatik geschrieben wird)
 # =====================================================================
 # „a && b || abbruch“ ist hier gewollt (abbruch endet immer); Trap-Funktionen gelten shellcheck als unerreichbar.
 # shellcheck disable=SC2015,SC2317,SC2329
@@ -59,6 +67,10 @@ ABSCHALTEN="$HIER/../abschalten.sh"
 SMOKE="$HIER/../deploy-smoke.mjs"
 LESEN="$HIER/bestand-lesen.mjs"
 RUECKWEG_SICHERN="$HIER/../rueckweg-sichern.sh"
+RUECKWEG_DATEN="$HIER/../rueckweg-daten.py"
+# Pfade, die bei „datenumstellung=keine“ zwischen laufender Revision und Commit mechanisch gleich sein müssen.
+INHALT_PFADE=(server.mjs server src package.json package-lock.json)
+DATENSTAND_PFAD="deploy/rueckweg-datenstand"
 RUECKWEG_VORSCHAU="$HIER/../sicherung/rueckweg-loeschvorschau.sh"
 KOPIEN_SCHLUESSEL="${CENTRIC_KOPIEN_SCHLUESSEL:-$HOME/.config/centric-sicherung/kopien.schluessel}"
 FRIST_TAGE="${CENTRIC_RUECKWEG_FRIST_TAGE:-14}"
@@ -78,6 +90,7 @@ LOGMUSTER='error|fehler|EACCES|EROFS|unhandled|WARNUNG: Anfrage mit X-Forwarded-
 
 PHASE="vor"          # vor → angehalten → gewechselt → fertig
 PROTOKOLLDATEI="" LAUFLOG=/dev/null ARBEIT="" V="" GRUND=""
+RW_AUTO=nein RW_GRUND=unbestimmt   # automatischer Rückweg erlaubt? (ED-7 A, rueckweg_daten_bestimmen)
 PROBEN=()
 
 # Ausgaben dürfen den Ablauf nie abbrechen (abgerissene SSH-Verbindung).
@@ -104,6 +117,10 @@ COMMIT="$1" SUMME="$2" MODUS="${3:---trocken}"
 [[ -z "$SICH_BENUTZER" || "$SICH_BENUTZER" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || { fehler "CENTRIC_SICHERUNG_BENUTZER ungültig"; exit 2; }
 [[ "$FRIST_TAGE" =~ ^[1-9][0-9]{0,2}$ ]] || { fehler "CENTRIC_RUECKWEG_FRIST_TAGE 1 bis 999"; exit 2; }
 BILD_ID="${CENTRIC_BILD_ID:-}" TOR_RUECKWEG="${CENTRIC_TOR_RUECKWEG:-}"
+# Vom Tor: sein Spiegel (bare Repository) für den Inhaltsvergleich und eine Datei für das Ergebnis der Rückweg-Automatik.
+RW_SPIEGEL="${CENTRIC_SPIEGEL:-}" RW_ERGEBNIS="${CENTRIC_RW_ERGEBNIS:-}"
+[[ -z "$RW_SPIEGEL" || "$RW_SPIEGEL" =~ ^/[A-Za-z0-9._/-]{1,200}$ ]] || { fehler "CENTRIC_SPIEGEL ungültig"; exit 2; }
+[[ -z "$RW_ERGEBNIS" || "$RW_ERGEBNIS" =~ ^/[A-Za-z0-9._/-]{1,200}$ ]] || { fehler "CENTRIC_RW_ERGEBNIS ungültig"; exit 2; }
 # H2: Es gibt keinen Weg, hier selbst zu bauen. Ohne das vom Tor freigegebene Bild geschieht nichts (auch kein Trockenlauf).
 [[ -n "$BILD_ID" ]] || { fehler "CENTRIC_BILD_ID fehlt: Auslieferung nur über das Tor (tor/tor.sh), eigenes Bauen ist stillgelegt"; exit 2; }
 [[ "$BILD_ID" =~ ^sha256:[0-9a-f]{64}$ ]] || { fehler "CENTRIC_BILD_ID muss sha256:<64 hex> sein"; exit 2; }
@@ -151,6 +168,56 @@ dienst_pruefen() {
   GRUND=""
 }
 
+# ED-7 A: Darf nach einem Fehlschlag des Wechsels automatisch auf das alte Bild zurückgegangen werden? Nur wenn der
+# Commit selbst ausweist, dass das alte Bild mit den Daten des neuen arbeiten kann, gegen genau die laufende Revision.
+# Gelesen wird die Erklärung aus dem Quellarchiv, dessen Prüfsumme die Vorprüfung schon bestätigt hat. Jede Abweichung,
+# jeder Fehler, jede fehlende Angabe: nein. Setzt RW_AUTO (ja|nein) und RW_GRUND (festes Vokabular, keine Werte).
+# Inhalt gleich? „datenumstellung=keine“ ist nur eine Behauptung der Datei; mechanisch belegt wird sie im Spiegel des Tors:
+# Die Pfade des Servers und der Abhängigkeiten dürfen sich zwischen der laufenden Revision und dem Commit nicht
+# unterscheiden. Ohne Spiegel, ohne auflösbare Revision, bei Fehler oder Abweichung: nein (Grund im festen Vokabular).
+inhalt_gleich() {
+  local voll
+  [[ -n "$RW_SPIEGEL" && -d "$RW_SPIEGEL" && ! -L "$RW_SPIEGEL" ]] || { RW_GRUND=inhalt-nicht-pruefbar; return 1; }
+  voll="$(spiegel_git rev-parse --verify --quiet "${ALTREV}^{commit}" 2>/dev/null)" || true
+  [[ "$voll" =~ ^[0-9a-f]{40}$ && "$voll" == "$ALTREV"* ]] || { RW_GRUND=inhalt-nicht-pruefbar; return 1; }
+  spiegel_git cat-file -e "${COMMIT}^{commit}" 2>/dev/null || { RW_GRUND=inhalt-nicht-pruefbar; return 1; }
+  local rc=0
+  spiegel_git diff --quiet "$voll" "$COMMIT" -- "${INHALT_PFADE[@]}" 2>/dev/null || rc=$?
+  ((rc == 0)) && return 0
+  ((rc == 1)) && RW_GRUND=inhalt-abweichend || RW_GRUND=inhalt-nicht-pruefbar
+  return 1
+}
+spiegel_git() {
+  /usr/bin/env -i PATH=/usr/bin:/bin LC_ALL=C HOME=/nonexistent GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
+    GIT_TERMINAL_PROMPT=0 GIT_NO_REPLACE_OBJECTS=1 /usr/bin/timeout 300 git \
+    -c core.hooksPath=/dev/null -c core.attributesFile=/dev/null -c protocol.allow=never -c gc.auto=0 \
+    --git-dir="$RW_SPIEGEL" "$@" </dev/null
+}
+
+rueckweg_daten_bestimmen() {
+  local aus nachweis umstellung
+  RW_AUTO=nein RW_GRUND=unbestimmt
+  if [[ -n "$TOR_RUECKWEG" ]]; then RW_GRUND=rueckweg-ohne-erklaerung; return 0; fi
+  [[ -f "$RUECKWEG_DATEN" ]] || { RW_GRUND=hilfsprogramm-fehlt; return 0; }
+  # Höchstens zwei Kilobyte; tar liest nur dieses eine Mitglied (ein Verweis oder ein Verzeichnis liefert nichts).
+  aus="$(timeout 300 tar -xOf "$ARCHIV" -- "$DATENSTAND_PFAD" 2>/dev/null | head -c 2000 |
+    python3 -I -S "$RUECKWEG_DATEN" pruefen --gegen "$ALTREV" 2>/dev/null)" || true
+  if [[ "$aus" =~ ^RUECKWEG-AUTO\ ja\ datenumstellung=(keine|ja)\ nachweis=([A-Za-z0-9._/-]{1,120})$ ]]; then
+    umstellung="${BASH_REMATCH[1]}" nachweis="${BASH_REMATCH[2]}"
+    # Der Nachweis muss im ausgelieferten Baum liegen (ein Verweis ins Leere gilt nicht).
+    if [[ "$(timeout 300 tar -tf "$ARCHIV" -- "$nachweis" 2>/dev/null | head -n 1)" != "$nachweis" ]]; then
+      RW_GRUND="nachweis-fehlt"
+    elif [[ "$umstellung" == keine ]] && ! inhalt_gleich; then
+      :   # RW_GRUND von inhalt_gleich
+    else
+      RW_AUTO=ja RW_GRUND="datenumstellung=$umstellung"
+    fi
+  elif [[ "$aus" =~ ^RUECKWEG-AUTO\ nein\ (fehlt|ungueltig|widerspruch|nicht-vertraeglich|andere-basis|basis-unbekannt)$ ]]; then
+    RW_GRUND="${BASH_REMATCH[1]}"
+  fi
+  return 0
+}
+
 override_zuruecksetzen() { cat "$V/compose.override.yml" >"$CENTRIC_VERZ/compose.override.yml"; }
 
 # Ende aus alt_starten/rueckweg: räumt selbst auf, weil der EXIT-Trap dort schon abgearbeitet sein kann.
@@ -176,6 +243,14 @@ rueckweg() {
   local anlass="$*"
   trap '' INT TERM
   PHASE="fertig"
+  # ED-7 A: Ohne ausgewiesene Datenverträglichkeit setzt nichts automatisch zurück. Der Dienst bleibt, wie er ist;
+  # weder data/ noch zustand/ noch die Konfiguration werden angefasst, und es wird nichts gestoppt oder gelöscht.
+  if [[ "$RW_AUTO" != ja ]]; then
+    sag "FEHLGESCHLAGEN: $anlass — DIENST GESTÖRT, KEIN automatischer Rückweg (Datenverträglichkeit nicht ausgewiesen: $RW_GRUND)"
+    sag "Nichts zurückgesetzt, nichts gelöscht; data/ und zustand/ unverändert. Entscheidung des Betreibers abwarten (R0, Rückweg von Hand)."
+    protokoll "fehlgeschlagen commit=$COMMIT: $anlass; KEIN automatischer rueckweg ($RW_GRUND); dienst gestoert, betreiberentscheidung noetig"
+    ende 7
+  fi
   sag "FEHLGESCHLAGEN: $anlass — automatischer Rückweg auf $ALT (data/ und zustand/ bleiben)"
   protokoll "fehlgeschlagen commit=$COMMIT: $anlass; rueckweg nach=$ALT"
   if override_zuruecksetzen && compose up -d --pull never --force-recreate "$CENTRIC_DIENST" >>"$LAUFLOG" 2>&1; then
@@ -225,7 +300,7 @@ vorpruefung() {
   fi
   # Rückweg des Tors: das Bild wurde schon ausgeliefert, ein Quellarchiv wird weder verlangt noch gelesen.
   [[ -n "$TOR_RUECKWEG" || -f "$ARCHIV" ]] || abbruch "Datei fehlt: $ARCHIV"
-  for f in "$envdatei" "$ov" "$CENTRIC_VERZ/compose.yml" "$HAERTUNG" "$ABSCHALTEN" "$SMOKE" "$LESEN" \
+  for f in "$envdatei" "$ov" "$CENTRIC_VERZ/compose.yml" "$HAERTUNG" "$ABSCHALTEN" "$SMOKE" "$LESEN" "$RUECKWEG_DATEN" \
     "$SICH_VERZ/sicherung-ausser-haus.sh" "$SICH_VERZ/wiederherstellung-probe.sh" "$SICH_KONFIG"; do
     [[ -f "$f" ]] || abbruch "Datei fehlt: $f"
   done
@@ -246,6 +321,8 @@ vorpruefung() {
   ALTREV="$(revision "$ALT")"
   [[ "$ALTREV" =~ ^[0-9a-f]{40}$ ]] || ALTREV="${ALT#centric-dp:}"
   [[ "$ALTREV" =~ ^[0-9a-f]{7,40}$ ]] || ALTREV=unbekannt
+  rueckweg_daten_bestimmen
+  if [[ -n "$RW_ERGEBNIS" && ! -L "$RW_ERGEBNIS" ]]; then printf '%s\n' "$RW_AUTO" >"$RW_ERGEBNIS" 2>/dev/null || true; fi
   if f="$(gesperrt_grund "$ALTID")" || f="$(commit_gesperrt_grund "$ALTREV")"; then
     abbruch "Rückwegbild $ALT ist gesperrt — kein zulässiger Rückweg: $f"
   fi
@@ -339,6 +416,7 @@ if [[ "$MODUS" == --trocken ]]; then
   printf 'LAUFEND %s\n' "$ALTREV"
   sag "TROCKENLAUF — nichts verändert. Vorprüfung bestanden."
   sag "Plan: Bild $BILD_ID als $NEU (Commit $COMMIT), Probe auf Kopien, Sicherung + Probe, Rückwegsatz, Wechsel $ALT -> $NEU, Nachprüfung; Rückweg auf $ALT"
+  sag "RUECKWEG-AUTOMATIK $RW_AUTO ($RW_GRUND)"
   exit 0
 fi
 
@@ -358,8 +436,9 @@ PROTOKOLLDATEI="$CENTRIC_VERZ/deploy-protokoll-$ST.txt"
 ARBEIT="$(mktemp -d "$HOME/deploy-arbeit.XXXXXX")" || abbruch "Arbeitsverzeichnis nicht anlegbar"
 
 vorpruefung
-protokoll "start commit=$COMMIT von=$ALT nach=$NEU"
+protokoll "start commit=$COMMIT von=$ALT nach=$NEU rueckweg-automatik=$RW_AUTO ($RW_GRUND)"
 sag "1 Vorprüfung bestanden; alt $ALT $ALTID"
+sag "RUECKWEG-AUTOMATIK $RW_AUTO ($RW_GRUND)"
 
 # --- 2. Bild des Tors ---------------------------------------------------
 vorhanden="$(bild_id "$NEU")"

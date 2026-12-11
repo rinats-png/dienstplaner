@@ -470,6 +470,9 @@ schalter() { # commit quelle bild [rueckweg]
     CENTRIC_SICHERUNG_KONFIG="${KONF[SICHERUNG_KONFIG]}" CENTRIC_FREIGABEN="${KONF[FREIGABEN]}")
   # M-3: Der Schalter (docker compose) benutzt dieselbe Docker-Konfiguration wie das Tor, nie die aus dem Heim.
   [[ "$MODUS" != ausfuehrer ]] || umg+=(DOCKER_CONFIG="$DOCKER_CONFIG" BUILDX_CONFIG="$BUILDX_CONFIG" BUILDX_BUILDER="$BUILDX_BUILDER")
+  # ED-7 A: Spiegel für den Inhaltsvergleich und Ergebnisdatei der Rückweg-Automatik (nur gesetzt, wenn der Ausführer sie anlegt).
+  [[ "$MODUS" != ausfuehrer ]] || umg+=(CENTRIC_SPIEGEL="$SPIEGEL")
+  [[ -z "${RW_ERGEBNIS_DATEI:-}" ]] || umg+=(CENTRIC_RW_ERGEBNIS="$RW_ERGEBNIS_DATEI")
   # Nur wenn root ausführt (geparkter Modus): Sicherung als Betriebskonto.
   [[ "$MODUS" == ausfuehrer ]] || umg+=(CENTRIC_SICHERUNG_BENUTZER="${KONF[SICHERUNG_BENUTZER]}")
   if [[ "${4:-}" == rueckweg ]]; then
@@ -617,6 +620,7 @@ ausliefern)
       antwort 0 OK ausgeliefert "nummer=$M_NUMMER" "bild=$M_BILD" ;;
     1 | 4) rm -f -- "$LAUFEND" || antwort 8 FEHLER laufend "nummer=$M_NUMMER"
       antwort 5 GESCHEITERT "schalter-$rc" "nummer=$M_NUMMER" ;;
+    7) antwort 8 FEHLER dienst-gestoert "nummer=$M_NUMMER" ;; # ED-7 A: kein automatischer Rückweg, LAUFEND bleibt
     *) antwort 8 FEHLER "schalter-$rc" "nummer=$M_NUMMER" ;;
   esac
   ;;
@@ -674,6 +678,7 @@ rueckweg)
       antwort 0 OK zurueck "commit=$C" "bild=$B" ;;
     1 | 4) rm -f -- "$LAUFEND" || antwort 8 FEHLER laufend "bild=$B"
       antwort 5 GESCHEITERT "schalter-$rc" "bild=$B" ;;
+    7) antwort 8 FEHLER dienst-gestoert "bild=$B" ;; # ED-7 A: kein automatischer Rückweg, LAUFEND bleibt
     *) antwort 8 FEHLER "schalter-$rc" "bild=$B" ;;
   esac
   ;;
