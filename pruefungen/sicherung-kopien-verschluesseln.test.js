@@ -70,6 +70,7 @@ describe("K1 — Schlüssel", () => {
     expect(await readFile(schluessel, "utf8")).toBe(vorher);
     const offen = path.join(konfig, "config", "offen.schluessel");
     await writeFile(offen, "x".repeat(64), { mode: 0o644 });
+    await chmod(offen, 0o644);   // writeFile maskiert den Modus mit der umask (0077 → 0600); der offene Modus ist hier Prüfgegenstand
     const q = await quelle("q-modus");
     expect(lauf("verschluesseln", "--schluessel", offen, q, path.join(wurzel, "m.tar.gpg")).code).toBe(78);
   });
