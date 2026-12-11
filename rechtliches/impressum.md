@@ -1,6 +1,6 @@
 # Impressum
 
-**Status: ENTWURF — in der Anwendung öffentlich abrufbar, keine abschließende Fassung.** Funktion: Anbieterkennzeichnung nach § 5 DDG für die Anwendung; kein Vertragsbestandteil. Revision R3.2, Stand 2026-12-11 (R3.1: 2026-12-10, R3: 2026-12-09, R2: 2026-11-07). KI-gestützt vorbereiteter Arbeitsentwurf: keine Rechtsberatung, kein Kanzleigutachten, keine anwaltliche Prüfung, keine Rechtsfreigabe. `[ZU_KLAEREN: …]` kennzeichnet nur noch Angaben, die der Betreiber liefern oder entscheiden muss; solange eine solche Marke steht, ist der Text nicht veröffentlichungsreif. Offene Rechtsfragen für die externe Prüfung stehen gesammelt in `docs/legal/RECHTSTEXTE-PRUEFPUNKTE.md`.
+**Status: ENTWURF — in der Anwendung öffentlich abrufbar, keine abschließende Fassung.** Funktion: Anbieterkennzeichnung nach § 5 DDG für die Anwendung; kein Vertragsbestandteil. Revision R3.2, Stand 2026-12-11 (R3.1: 2026-12-10, R3: 2026-12-09, R2: 2026-11-07). KI-gestützt vorbereiteter Arbeitsentwurf: keine Rechtsberatung, kein Kanzleigutachten, keine anwaltliche Prüfung, keine Rechtsfreigabe. Eine eckig geklammerte Marke „ZU_KLAEREN“ kennzeichnet nur noch Angaben, die der Betreiber liefern oder entscheiden muss; solange eine solche Marke steht, ist der Text nicht veröffentlichungsreif. Offene Rechtsfragen für die externe Prüfung stehen gesammelt in `docs/legal/RECHTSTEXTE-PRUEFPUNKTE.md`.
 
 Angaben nach § 5 Digitale-Dienste-Gesetz (DDG; Norm am 2026-11-07 über gesetze-im-internet.de gegengeprüft, siehe `rechtsquellen.md`).
 
@@ -58,6 +58,6 @@ Die von uns erstellten Inhalte und Werke unterliegen dem deutschen Urheberrecht.
 
 - Name und Anschrift des Anbieters gegen die tatsächlichen Verhältnisse abgleichen; nach Errichtung und Eintragung der Gesellschaft Anbieter, Vertretung, Registergericht und Registernummer auf die Gesellschaft umstellen.
 - Erreichbarkeit von E-Mail und Telefon tatsächlich testen (B-02).
-- Alle `[ZU_KLAEREN`-Marken durch belegte Angaben des Betreibers ersetzen.
+- Alle Marken „ZU_KLAEREN“ durch belegte Angaben des Betreibers ersetzen.
 - Rechtliche Prüfung: Anbieterangabe im Gründungsstadium, Standardabschnitte zur Haftung für Inhalte, Entfallen des Abschnitts „Aufsichtsbehörde“, Verbraucherstreitbeilegung (`docs/legal/RECHTSTEXTE-PRUEFPUNKTE.md`).
 - Impressum auf der Marketingwebsite und in der Anwendung getrennt prüfen: beide Flächen brauchen es leicht erkennbar und ständig verfügbar. Das Website-Impressum und dieser Text müssen denselben Anbieter ausweisen.
