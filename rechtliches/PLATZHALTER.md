@@ -37,7 +37,7 @@ Bisherige Einzelplatzhalter (`[BEISPIEL-FIRMA]`, `-STRASSE`, `-PLZ-ORT`, `-VERTR
 
 | Nr. | Stand |
 |---|---|
-| O-01 | teilweise: CENTRIC UG (haftungsbeschränkt) in Gründung, Vertretung Rinat Schmidt (wie Website-Impressum); offen: Anbieter und Vertragspartner vor der Eintragung (§ 11 GmbHG), genaue Schreibweise der Firma |
+| O-01 | teilweise: Anbieter ist die natürliche Person (Gründung der CENTRIC UG (haftungsbeschränkt) in Vorbereitung); offen: Übergang auf die Gesellschaft nach der Eintragung (§ 11 GmbHG) |
 | O-02 | erledigt im Entwurf: Anschrift, E-Mail, Telefon wie Website-Impressum; Postfach nur bei IONOS ohne Weiterleitung; Erreichbarkeitstest offen |
 | O-03 | teilweise: keine Handelsregistereintragung, keine USt-IdNr.; offen: W-IdNr., Steuerstatus |
 | O-04 | offen (Datenschutzbeauftragte Person, Aufsichtsbehörde bestätigen) |

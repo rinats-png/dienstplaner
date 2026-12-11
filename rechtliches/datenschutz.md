@@ -6,11 +6,11 @@ Diese Erklärung ist bewusst in normalem Deutsch geschrieben (Art. 12 DSGVO: ver
 
 ## 1. Wer verantwortlich ist
 
-    CENTRIC UG (haftungsbeschränkt) in Gründung, vertreten durch Rinat Schmidt
+    Rinat Schmidt (die Gründung der CENTRIC UG (haftungsbeschränkt) ist in Vorbereitung)
     Berliner Straße 49, 64839 Münster, Deutschland
     E-Mail: info@centric-dienstplanung.de
 
-Die Gesellschaft ist nicht im Handelsregister eingetragen (Betreiberangabe 09.12.2026). Wer vor der Eintragung rechtlich Verantwortlicher ist, hängt vom Gründungsstand ab (§ 11 GmbHG, siehe `impressum.md`). [ZU_KLAEREN: Verantwortlichen im Gründungsstadium rechtlich bestätigen; genaue Schreibweise der Firma.]
+Verantwortlich ist die oben genannte natürliche Person; eine Gesellschaft besteht noch nicht im Handelsregister (Betreiberangabe 09.12.2026, siehe `impressum.md`). [ZU_KLAEREN: Übergang auf die Gesellschaft nach der Eintragung rechtlich klären.]
 
 Datenschutzbeauftragte Person: [ZU_KLAEREN: Benennungspflicht nach Art. 37 DSGVO und § 38 BDSG prüfen; wenn nicht bestellt, diesen Absatz sachlich streichen und nur die Kontaktstelle nennen]
 

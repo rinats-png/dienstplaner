@@ -4,7 +4,7 @@
 
 ## Teil 1 — Bestellformular
 
-**Anbieter:** CENTRIC UG (haftungsbeschränkt) in Gründung, Berliner Straße 49, 64839 Münster, vertreten durch Rinat Schmidt. [ZU_KLAEREN: Vertragspartner vor der Handelsregistereintragung rechtlich klären (§ 11 GmbHG, `impressum.md`); keine Registereintragung, keine Umsatzsteuer-Identifikationsnummer.]
+**Anbieter:** Rinat Schmidt, Berliner Straße 49, 64839 Münster (die Gründung der CENTRIC UG (haftungsbeschränkt) ist in Vorbereitung). [ZU_KLAEREN: Übergang auf die Gesellschaft nach deren Eintragung rechtlich klären (`impressum.md`); keine Registereintragung, keine Umsatzsteuer-Identifikationsnummer.]
 
 **Kunde:** [ZU_KLAEREN: Firma, Rechtsform, Anschrift, vertretungsberechtigte Person; Bestätigung der Unternehmereigenschaft nach § 14 BGB (AGB § 1 Abs. 2)]
 

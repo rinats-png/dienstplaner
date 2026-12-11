@@ -11,10 +11,10 @@ Kunden führen für ihre Verarbeitung ein eigenes Verzeichnis. Ein Ausgangspunkt
 
 ## Verantwortlicher und Auftragsverarbeiter
 
-    CENTRIC UG (haftungsbeschränkt) in Gründung, Berliner Straße 49, 64839 Münster, vertreten durch Rinat Schmidt
+    Rinat Schmidt, Berliner Straße 49, 64839 Münster (die Gründung der CENTRIC UG (haftungsbeschränkt) ist in Vorbereitung)
     E-Mail: info@centric-dienstplanung.de
     Datenschutzbeauftragte Person: [ZU_KLAEREN: Benennungspflicht prüfen; falls bestellt, Kontakt]
-    [ZU_KLAEREN: Verantwortlicher vor der Handelsregistereintragung (§ 11 GmbHG, `impressum.md`)]
+    [ZU_KLAEREN: Übergang auf die Gesellschaft nach deren Eintragung (`impressum.md`)]
 
 **Derzeitiger Stand (Betreiberangabe 09.12.2026):** keine echten Beschäftigtendaten (Angaben aus Testzugängen und Eingaben im öffentlichen Demozugang können von Interessenten stammen, siehe A4); kein Kundenvertrag nach Art. 28 DSGVO; keine Reichweitenmessung, kein Zahlungsdienst, keine Kundenverwaltungssoftware (CRM), kein Newsletterdienst. Mit IONOS besteht nach Betreiberangabe seit dem 09.12.2026 ein Vertrag zur Auftragsverarbeitung (Version 1.4, Stand 10/2026; Unterauftragnehmer siehe AVV Anlage 2). [ZU_KLAEREN: an den Vertragsunterlagen prüfen.]
 
