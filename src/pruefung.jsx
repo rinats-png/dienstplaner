@@ -175,7 +175,7 @@ const STATUS = [
 const stat = (id) => STATUS.find((s) => s.id === id) || STATUS[0];
 
 /* --------------------------------------------------------------------------
-   PREISMODELL — je Standort, nicht je Kopf
+   PREISMODELL — Testkopie (überholt, Fassung 2026-11-24; maßgeblich: server/lib/preise.mjs)
    Wer einstellt, zahlt nicht mehr. Das ist für Betriebe planbar und für uns
    der Punkt, an dem wir gegen Anbieter mit Kopfpauschale gewinnen: ein
    Pflegedienst mit fünf Touren oder ein Wachdienst mit acht Objekten zahlt
@@ -3411,7 +3411,7 @@ const HANDBUCH = [
       },
       {
         titel: "Zugangsarten vergeben",
-        text: "Wer darf was sehen und ändern. Anders als bei vielen Anbietern kostet das nichts extra — gerechnet wird je Standort, nicht je Kopf.",
+        text: "Wer darf was sehen und ändern. Anders als bei vielen Anbietern zählt die Zahl der Beschäftigten nicht für den Preis: Bezahlt wird, wer plant.",
         schritte: [
           "In der Personalliste steht je Zeile ein Auswahlfeld für die Zugangsart.",
           "Organisationsleitung: alles. Genau eine je Betrieb, kostenfrei.",
@@ -3421,7 +3421,7 @@ const HANDBUCH = [
           "Betriebsrat: rein lesend, kostenfrei.",
         ],
         pruefen: "Die geänderte Zugangsart erscheint sofort in der Liste, und die betroffene Person sieht beim nächsten Anmelden die neuen Ansichten.",
-        merke: "Im Zweifel weniger Rechte vergeben. Nachträglich erweitern ist leicht, entziehen ist unangenehm. Kosten spielen dabei keine Rolle — wer jemanden zur Planung befördert, zahlt keinen Aufpreis.",
+        merke: "Im Zweifel weniger Rechte vergeben. Nachträglich erweitern ist leicht, entziehen ist unangenehm. Beschäftigte, Betriebsrat und Leitung kosten nichts extra; Planer-Zugänge über dem Kontingent des Tarifs werden zusätzlich berechnet.",
       },
     ],
   },
@@ -4446,7 +4446,7 @@ const TOUR = {
           text: "Organisationsleitung, Planung, Schichtverantwortung, Beschäftigte, Betriebsrat.",
           tun: "Vergib je Person die Zugangsart.",
           pruefen: "Die Person sieht beim nächsten Anmelden die neuen Ansichten.",
-          merke: "Zugänge kosten nichts extra — gerechnet wird je Standort. Wer jemanden zur Planung befördert, zahlt keinen Aufpreis." },
+          merke: "Zugänge für Leitung, Schichtverantwortung, Beschäftigte und Betriebsrat kosten nichts extra. Planer-Zugänge sind bis zum Kontingent des Tarifs enthalten; jeder weitere wird zusätzlich berechnet." },
         { titel: "Springer kennzeichnen", ziel: "personal",
           text: "Wer als Springer geführt wird, erscheint in der Ersatzsuche weiter oben und bekommt bei offenen Schichten Vorrang.",
           merke: "Springer sind für kurzfristige Ausfälle da. Wer regelmäßig im Plan steht, ist keiner." },
@@ -4856,13 +4856,13 @@ const TOUR = {
       ]},
       { name: "Abrechnung", punkte: [
         { titel: "Das Preismodell", ziel: "rechner",
-          text: "Gerechnet wird je Standort, nicht je Kopf. Wer einstellt, zahlt nicht mehr.",
-          merke: "Der Punkt, an dem du gegen Anbieter mit Kopfpauschale gewinnst — bei mehreren Standorten deutlich." },
+          text: "Bezahlt wird, wer plant: Grundpreis je Betrieb mit enthaltenen Planern und Standorten, nicht je Kopf. Wer einstellt, zahlt nicht mehr.",
+          merke: "Der Punkt, an dem du gegen Anbieter mit Kopfpauschale gewinnst." },
         { titel: "Tarife pflegen", ziel: "tarife",
-          text: "Preis je Standort und die Personengrenze, ab der ein Standort in den nächsten Tarif steigt.",
-          merke: "Größere Standorte steigen automatisch auf. Ein Betrieb zahlt für die Zentrale mehr als für eine Außenstelle." },
+          text: "Grundpreis je Betrieb mit enthaltenen Planern, Standorten und Branchenpaketen; dazu der Preis für zusätzliche Planer und für Zusatzstandorte nach ihrer Größe.",
+          merke: "Standorte im Kontingent sind frei. Ein zusätzlicher Standort wird nach seiner eigenen Größe berechnet, kleine Außenstellen (bis 14 Beschäftigte) kosten nichts. Ein Standort steigt nicht in einen höheren Tarif auf." },
         { titel: "Rechnungen", ziel: "rechnungen",
-          text: "Je Standort eine Zeile, Mengenstaffel und Branchenpakete getrennt ausgewiesen.",
+          text: "Grundgebühr, zusätzliche Planer, Zusatzstandorte und Branchenpakete getrennt ausgewiesen.",
           pruefen: "Ein unterjährig begonnener Vertrag wird tagesgenau anteilig berechnet." },
         { titel: "Branchenpakete", ziel: "pakete",
           text: "Sicherheit, Pflege, Klinik, Industrie. Jedes schaltet Funktionen und Begriffe frei.",

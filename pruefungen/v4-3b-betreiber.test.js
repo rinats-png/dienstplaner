@@ -275,6 +275,16 @@ const NACHTRAG_W89 = {
   ],
 };
 
+/* Nachtrag Tariftext (Textabgleich 11.12.2026, Beschlusslage 03.12. P-1/P-5): der Hilfetext unter „Fester Monatspreis statt Tarifrechnung“
+   nennt Grundgebühr, Zusatzplaner und Zusatzstandorte statt der abgeschafften Standortpreise und Mengenstaffel. Nur Text, kein Radius,
+   keine Farbe. Rückwärts angewandt ergibt sich der vorherige Stand byte-gleich. */
+const NACHTRAG_TARIFTEXT = {
+  datei: "src/ansichten/preisgestaltung.jsx",
+  stellen: [
+    ["Ersetzt Grundgebühr, Zusatzplaner, Zusatzstandorte und Pakete. Der Tarifwert", "Ersetzt Standortpreise, Mengenstaffel und Pakete. Der Tarifwert"],
+  ],
+};
+
 /** Heutiger Quelltext mit den alten Werten der Tabelle (und dem alten Farbliteral) zurückgesetzt. */
 function rueckgerechnet(datei) {
   const stellen = BETREIBER_ZUORDNUNG[datei];
@@ -287,7 +297,7 @@ function rueckgerechnet(datei) {
   if (datei === FARBE.datei) t = t.replace(FARBE.nachher, FARBE.vorher);
   if (datei === NACHTRAG_PILOT.datei)
     for (const [neu, alt] of NACHTRAG_PILOT.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
-  for (const n of [NACHTRAG_W89, NACHTRAG_S7, NACHTRAG_ANLEGEN, NACHTRAG_RECHNER, NACHTRAG_DETAIL, NACHTRAG_MANDANTEN, NACHTRAG_W52_LAGE, NACHTRAG_W55, NACHTRAG_W71, NACHTRAG_W72]) if (datei === n.datei)
+  for (const n of [NACHTRAG_TARIFTEXT, NACHTRAG_W89, NACHTRAG_S7, NACHTRAG_ANLEGEN, NACHTRAG_RECHNER, NACHTRAG_DETAIL, NACHTRAG_MANDANTEN, NACHTRAG_W52_LAGE, NACHTRAG_W55, NACHTRAG_W71, NACHTRAG_W72]) if (datei === n.datei)
     for (const [neu, alt] of n.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
   t = ohneW215(datei, t);   // W215: zuerst zurück, danach greifen die älteren Nachträge wie bisher
   return { text: t, ersetzt: i };
