@@ -109,7 +109,8 @@ describe("2. Gerätewechsel am Konto", () => {
     expect(q).toContain("api.faktorWechselBeginnen(email, passwort, appCode.trim())");
     expect(q).toContain("api.faktorWechselBestaetigen(email, passwort, neuCode.trim())");
     const teil = q.slice(q.indexOf("export function GeraetWechseln"));
-    expect(teil).toContain("data-konto-wechsel-geheimnis");
+    expect(teil).toContain("data-konto-wechsel-geheimnis");   // Kennzeichen am Schlüssel (Nr. 47: Baustein FaktorSchluessel)
+    expect(teil).toContain("<FaktorSchluessel");
     expect(teil).toContain("Ich habe die neuen Wiederherstellungscodes sicher abgelegt.");
     expect(teil).toContain("onFertig");
   });
