@@ -82,7 +82,7 @@ geprüft, nicht produktiv. In der Produktion AUS: der neue Weg antwortet 404, so
 ## Offen
 
 - Löschung einer Person: ihr Stand (`aenderungsstand:<raum>:<person>`) wird mit dem Raum gelöscht und verfällt sonst nach 60 Tagen. Ein Abräumen bei der Löschung einer einzelnen Person ist nicht verdrahtet: es gibt keine zentrale Stelle für die Personenlöschung (Löschlauf anonymisiert im Bestand, Konten werden getrennt entfernt); das ist nicht klein und bleibt offen. Der Stand enthält nur Kennungen und Dienstart-Kennungen, keine Namen.
-- Auskunft und Export enthalten den Stand noch nicht; er trägt nur Kennungen und Dienstart-Kennungen.
+- Auskunft (Art. 15): umgesetzt (S3). Die Selbstauskunft enthält `aenderungsstand` { art, gemerktAm, loeschtSpaetestensAm } (keine Zellen), nur für die eigene Person und nur, wenn ein gültiger Eintrag vorliegt (`standFuerAuskunft`, Test `pruefungen/wp-i24-auskunft.test.js`); Format-Fassung unverändert, da das Feld sonst fehlt. Der Export der Leitung enthält den Stand weiterhin nicht. Rechtstexte, Löschkonzept und Verzeichnis (siehe Auflagen) bleiben offen.
 - Kein Nachtlauf (Klasse C), kein Gateway im Server verdrahtet (Live-Anbindung gesperrt).
 
 ## Vor einer Aktivierung (Auflagen, nicht umgesetzt)

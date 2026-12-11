@@ -73,6 +73,21 @@ export async function standSchreiben(store, k, zellen, jetzt = Date.now()) {
   return true;
 }
 
+/**
+ * Auskunft nach Art. 15 DSGVO: der eigene Eintrag ohne Zellen (nur Art und Zeit des Merkens, Ablaufzeit), oder null (nichts da,
+ * abgelaufen, beschädigt, fremd). Lesefehler der Ablage gehen nach oben. Der Aufrufer fragt nur den Eintrag der eigenen Sitzung.
+ * @returns {Promise<{ art: string, gemerktAm: string, loeschtSpaetestensAm: string } | null>}
+ */
+export async function standFuerAuskunft(store, raum, person, jetzt = Date.now()) {
+  let d;
+  try { d = await store.get(standSchluessel(raum, person), { type: "json" }); }
+  catch (e) { if (e && (e.name === "SyntaxError")) return null; throw e; }
+  if (!istObj(d) || d.v !== STAND_VERSION || d.raum !== raum || d.person !== String(person) || !STAND_ARTEN.includes(d.art)) return null;
+  const am = typeof d.am === "string" ? Date.parse(d.am) : NaN;
+  if (!Number.isFinite(am) || jetzt - am > STAND_FRIST_TAGE * TAG_MS) return null;
+  return { art: d.art, gemerktAm: new Date(am).toISOString(), loeschtSpaetestensAm: new Date(am + STAND_FRIST_TAGE * TAG_MS).toISOString() };
+}
+
 export async function standLoeschen(store, raum, person) { await store.delete(standSchluessel(raum, person)); }
 
 /**

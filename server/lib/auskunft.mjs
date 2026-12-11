@@ -234,7 +234,7 @@ export function auskunftQuelleLeitung(sichtM, rohM, sitzung, an = undefined) {
  *   aus ihr kommen die Sammlungen mit eigenen Einträgen, ohne Daten Dritter.
  */
 export function auskunftBauen(m, person, { raum, erstellt, umfang, protokoll = [], push = false, kalender = false, mailBestaetigtAm = null,
-  konto = null, eigeneSicht = null, zustellprotokoll = null, berichtigungen = null }) {
+  konto = null, eigeneSicht = null, zustellprotokoll = null, berichtigungen = null, aenderungsstand = null }) {
   const pid = person.id;
   const selbst = umfang === "selbst";
   const abweichungen = Object.entries(m.abweichungen || {}).filter(([k]) => eigenerSchluessel(pid)(k))
@@ -395,6 +395,8 @@ export function auskunftBauen(m, person, { raum, erstellt, umfang, protokoll = [
       /* WP-30: Zustellstatus je eigener Mitteilung und Kanal — ohne Inhalt, ohne Adresse. */
       ...(Array.isArray(zustellprotokoll) ? { zustellprotokoll } : {}),
       kalenderverweis: !!kalender,
+      /* WP-I24: „Seit letztem Besuch“ der Änderungsübersicht — nur Art und Zeit des Merkens (keine Zellen); fehlt, wenn nichts gespeichert ist. */
+      ...(aenderungsstand && typeof aenderungsstand === "object" ? { aenderungsstand } : {}),
       protokoll: [...protokoll].sort((a, b) => String(a.zeit).localeCompare(String(b.zeit))),
     } : {}),
   };
