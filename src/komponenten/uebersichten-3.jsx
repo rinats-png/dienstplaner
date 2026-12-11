@@ -116,7 +116,7 @@ export function ZeitachseWoche({ zeilen, heuteD, jetztMin, oeffneTag, aus }) {
                   <button key={t.key} type="button"
                     className={`uv-za-band${t.ton ? ` ${t.ton}` : ""}${t.fortsetzung ? " weiter" : ""}`}
                     style={{ left: pct(t.von), width: pct(t.bis - t.von), top: t.lage * LAGE_H, "--f": t.da.farbe,
-                      color: lesbar(t.da.farbe) }}
+                      color: lesbar(t.da.farbe, 6) }}
                     aria-label={`${t.text ? `${t.text} · ` : ""}${t.da.name} ${t.da.start}–${t.da.ende}${t.fortsetzung ? " (vom Vortag)" : ""} · ${fKurz(z.datum)} öffnen`}
                     title={`${t.da.name} ${t.da.start}–${t.da.ende}`}
                     onClick={() => oeffneTag(z.datum)}>{t.text}</button>))}
