@@ -15,7 +15,7 @@
          und Vorschau, hell und dunkel; Gegenprobe über die API (Modell vorhanden, Zuordnungen unverändert).
      E0–E8c, T1  Fehlerzustände des Dialogs im Browser (IMPORT-RESTLISTE-2026-12.md O-4), im selben Betrieb, siehe Kommentar ab „A2: Fehlerzustände“.
    Nur Projekt 1024x768 (schreibt Daten). zeit-ok: Prüfzeitraum relativ zu „heute“ (Berlin), Laufkennung nur als eindeutiger Raumname. */
-import { test, expect, geheZu, schreibvorgaengeVerfolgen, axePruefen } from "./hilfen.mjs";
+import { test, expect, geheZu, schreibvorgaengeVerfolgen, axePruefen, zugangscode } from "./hilfen.mjs";
 import { BASIS, BETREIBER_VAR } from "./umgebung.mjs";
 import { abnahmeHeute } from "./zeitbasis.mjs";                       // Berliner Betriebstag nach der gemeinsamen Zeitbasis (Uhr des Testservers)
 import { mappe } from "../pruefungen/import-parser-hilfen.mjs";
@@ -268,8 +268,8 @@ const zeitraumSchritt = (blatt) => blatt.getByRole("region", { name: "Erkannte S
 /** Sitzung ohne neue Anmeldung: Der API-Token der Leitung (C.lT, einmal in Z0 angemeldet) kommt als Sitzung dieses Reiters in die Seite
     (sessionStorage „centric:token“, src/speicher.js). Grund: Die Bremse „anmelden-code“ erlaubt je Code nur 20 gelungene Anmeldungen in 5 Minuten;
     zusammen mit den Fällen Z0–Z3b würden 14 weitere Browser-Anmeldungen sie reißen. */
-async function dialogOeffnen(page, _code) {
-  await page.addInitScript((t) => { try { sessionStorage.setItem("centric:token", t); } catch { /* ohne Speicher */ } }, C.lT);
+async function dialogOeffnen(page, _code, token = C.lT) {
+  await page.addInitScript((t) => { try { sessionStorage.setItem("centric:token", t); } catch { /* ohne Speicher */ } }, token);
   await page.goto("/", { waitUntil: "load" });
   await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
   await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {});
@@ -649,5 +649,150 @@ test.describe.serial("Schicht-Dialog: Fehlerzustände im Browser (1024x768, dazu
     await blatt.getByRole("button", { name: "Abbrechen" }).click();
     await expect(blatt).toBeHidden();
     await seiteZu(page, v);
+  });
+  /* ===== S02 und S06 im Browser (IMP-8-TESTMATRIX.md §7; bisher nur HTTP) =====
+     Geschrieben am 2026-12-11, NOCH NICHT im Browser gelaufen (der Browser-Slot gehört dem Koordinator): vor dem Verlass auf diese Fälle
+     einmal isoliert laufen lassen (werkzeug/isoliert.sh, nur Projekt 1024x768). Keine zusätzlichen Zugangsaufrufe (Bremse „zugaenge“):
+     E11/E12 nutzen die Rollenzugänge des Demo-Betriebs aus global-setup.mjs (zugangscode), je Rolle eine Anmeldung. */
+
+  /** Zweite eigene Beschäftigte (nur für E9/E10, idempotent), damit die Zuordnungen von sf1 aus E2/E3 unberührt bleiben. */
+  const SF2 = "SF-4712";
+  async function zweitePerson() {
+    if ((await mandant(C.lT)).personen.some((p) => p.id === "sf2")) return;
+    await schreiben(C.lT, (m) => { m.personen = [...m.personen, { id: "sf2", vorname: "Svea", nachname: FNACHNAME, personalnummer: SF2,
+      rolle: "mitarbeiter", bereich: C.einheit.id, status: "aktiv", geburtstag: "1991-05-05", qualifikationen: [], eintritt: "2021-01-01",
+      urlaubsanspruch: 30, wochenstunden: 39, zugehoerigkeit: [{ ab: "2021-01-01", einheitId: C.einheit.id }] }]; });
+  }
+  const zuordnungenSf2 = async () => JSON.stringify(((await mandant(C.lT)).personen.find((p) => p.id === "sf2") || {}).schichtmodellZuordnungen || []);
+  /** Sechs Nachtdienste in Folge (mehr als maxNachtFolge = 4: Arbeitszeitbefund „Nachtdienste in Folge“), ein freier Tag; Zuordnung von sf2 ab VON. */
+  async function nachtDatei(modell) {
+    const nacht = (await mandant(C.lT)).dienstarten.find((d) => !d.posten && String(d.start) > String(d.ende));
+    expect(nacht, "Betrieb hat einen Dienst über Mitternacht (Nachtdienst)").toBeTruthy();
+    return mappe({ Modelle: [["Modell", "Tag", "Dienst"], ...[1, 2, 3, 4, 5, 6].map((d) => [modell, d, nacht.kurz]), [modell, 7, "-"]],
+      Zuordnungen: [["Personalnummer", "Modell", "Beginn", "Versatz"], [SF2, modell, VON, 0]] });
+  }
+  async function bisNachtVorschau(page, modell) {
+    const blatt = await dialogOeffnen(page, C.l);
+    await hochladen(blatt, await nachtDatei(modell));
+    await expect(zeitraumSchritt(blatt)).toBeVisible();
+    await zeitraum(blatt, VON, BIS);
+    await pruefen(blatt).click();
+    await expect(vorschau(blatt)).toBeVisible({ timeout: 30000 });
+    return blatt;
+  }
+  const option = (wahl, text) => wahl.locator("option").filter({ hasText: new RegExp(`^${text}$`) });
+
+  test("E9 (S02) unzulässige Wahl 422: die Oberfläche bietet sie nicht an; eine am Netz verfälschte Anfrage lehnt der Server ab, nichts geschrieben", async ({ page }, testInfo) => {
+    const v = await schreibvorgaengeVerfolgen(page);
+    await zweitePerson();
+    const modell = `Nacht9-${FMK}`;
+    const vorher = [await schichtmodelle(C), await zuordnungen(C), await zuordnungenSf2()];
+    const blatt = await bisNachtVorschau(page, modell);
+    /* Modell mit Arbeitszeitbefund: Vorgabe „klären“, „Übernehmen“ nur als ausdrückliche Wahl. */
+    const wahlM = blatt.getByRole("combobox", { name: "Wahl für Modell 1" });
+    await expect(wahlM).toHaveValue("klaeren");
+    await expect(option(wahlM, "Übernehmen"), "ausdrücklich wählbar").toHaveCount(1);
+    /* Die Zeile hängt am nicht übernommenen Modell: „Übernehmen“ wird der Zeile nicht angeboten (unzulässige Wahl). */
+    const wahlZ = blatt.getByRole("combobox", { name: "Wahl für Zeile 1" });
+    await expect(wahlZ).toHaveValue("klaeren");
+    await expect(option(wahlZ, "Übernehmen"), "unzulässige Wahl nicht angeboten").toHaveCount(0);
+    await expect(blatt.getByRole("checkbox"), "nichts zu übernehmen: Bestätigung gesperrt").toBeDisabled();
+    await ohnePersonendaten(blatt, [modell, SF2]);
+    /* Verfälschte Anfrage (Wahl für die Zeile statt für das Modell): der Server antwortet 422 ENTSCHEIDUNG_UNZULAESSIG. */
+    let verfaelscht = false, status = 0;
+    await page.route("**/api/import/vorschau", async (route) => {
+      if (!verfaelscht) return route.fallback();
+      verfaelscht = false;
+      const rumpf = route.request().postDataJSON();
+      const r = await route.fetch({ postData: JSON.stringify({ ...rumpf, modelle: {}, entscheidungen: { 1: "uebernehmen" } }) });
+      status = r.status();
+      return route.fulfill({ response: r });
+    });
+    verfaelscht = true;
+    await wahlM.selectOption("uebernehmen");
+    await expect(meldung(blatt)).toContainText("nicht zulässig");
+    expect(status, "Server lehnt die unzulässige Wahl ab").toBe(422);
+    expect([await schichtmodelle(C), await zuordnungen(C), await zuordnungenSf2()], "nichts geschrieben").toEqual(vorher);
+    await ohnePersonendaten(blatt, [modell, SF2]);
+    await axeBeide(page, testInfo, "wahl-unzulaessig");
+    await blatt.getByRole("button", { name: "Abbrechen" }).click();
+    await expect(blatt).toBeHidden();
+    await seiteZu(page, v);
+  });
+
+  test("E10 (S02) Modell und Zeile mit Arbeitszeitbefund nur ausdrücklich: Vorgabe „klären“, erst die Wahl übernimmt", async ({ page }, testInfo) => {
+    const v = await schreibvorgaengeVerfolgen(page);
+    await zweitePerson();
+    const modell = `Nacht10-${FMK}`;
+    const vorher = [await schichtmodelle(C), await zuordnungenSf2()];
+    const blatt = await bisNachtVorschau(page, modell);
+    expect([await schichtmodelle(C), await zuordnungenSf2()], "Vorschau ändert nichts").toEqual(vorher);
+    /* 1. ausdrücklich das Modell: die Zeile bleibt „klären“, „Übernehmen“ wird ihr jetzt angeboten. */
+    const wahlM = blatt.getByRole("combobox", { name: "Wahl für Modell 1" });
+    const wahlZ = blatt.getByRole("combobox", { name: "Wahl für Zeile 1" });
+    await wahlM.selectOption("uebernehmen");
+    await expect(wahlM).toHaveValue("uebernehmen");
+    await expect(wahlZ, "Zeile mit Befund bleibt Vorgabe klären").toHaveValue("klaeren");
+    await expect(option(wahlZ, "Übernehmen"), "jetzt ausdrücklich wählbar").toHaveCount(1);
+    await expect(blatt.getByText("Zuordnungen neu", { exact: true }).locator("xpath=..")).toContainText("0");
+    /* 2. ausdrücklich die Zeile. */
+    await wahlZ.selectOption("uebernehmen");
+    await expect(wahlZ).toHaveValue("uebernehmen");
+    await expect(blatt.getByText("Zuordnungen neu", { exact: true }).locator("xpath=..")).toContainText("1");
+    await ohnePersonendaten(blatt, [modell, SF2]);
+    await axeBeide(page, testInfo, "befund-ausdruecklich");
+    expect([await schichtmodelle(C), await zuordnungenSf2()], "Wahl ändert nichts").toEqual(vorher);
+    await blatt.getByRole("checkbox").check();
+    await uebernehmen(blatt).click();
+    const status = blatt.getByRole("status").filter({ hasText: "Übernommen" });
+    await expect(status).toBeVisible({ timeout: 30000 });
+    await expect(status).toContainText("1 Schichtmodelle neu, 1 Zuordnungen für 1 Personen");
+    const m = await mandant(C.lT);
+    expect(m.schichtmodelle.some((x) => x.name === modell), "Modell übernommen").toBe(true);
+    expect(m.personen.find((p) => p.id === "sf2").schichtmodellZuordnungen.at(-1)).toMatchObject({ gueltigAb: VON });
+    await blatt.locator(".btn-primary").filter({ hasText: "Fertig" }).click();
+    await expect(blatt).toBeHidden();
+    await seiteZu(page, v);
+  });
+
+  test("E11 (S06) Rollen: Subplaner, Beschäftigte und Betriebsrat des Demo-Betriebs dürfen keine Schichtmodelle hochladen (403), nichts geschrieben", async () => {
+    const leitungT = await anmeldenApi(zugangscode("leitung"));
+    const vorher = JSON.stringify((await mandant(leitungT)).schichtmodelle || []);
+    const datei1 = datei(C, `Rolle-${FMK}`, VON);
+    for (const rolle of ["subplaner", "mitarbeiter", "betriebsrat"]) {
+      const t = await anmeldenApi(zugangscode(rolle));
+      expect(t, `Anmeldung ${rolle}`).toBeTruthy();
+      const up = await upload(t, datei1);
+      expect(up.status, `${rolle} Upload`).toBe(403);
+      expect(up.code, rolle).toBe("KEINE_BERECHTIGUNG");
+      ohneGeheimes(up);
+    }
+    expect(JSON.stringify((await mandant(leitungT)).schichtmodelle || []), "Demo-Betrieb unverändert").toBe(vorher);
+  });
+
+  test("E12 (S06) Mandantentrennung im Browser: die Leitung des Demo-Betriebs kennt die Personalnummer des anderen Betriebs nicht; Zuordnung nur „klären“", async ({ page }, testInfo) => {
+    const v = await schreibvorgaengeVerfolgen(page);
+    const demoT = await anmeldenApi(zugangscode("leitung"));
+    const modell = `Fremd-${FMK}`;
+    const demoVorher = JSON.stringify((await mandant(demoT)).schichtmodelle || []);
+    const eigenVorher = [await schichtmodelle(C), await zuordnungen(C)];
+    const blatt = await dialogOeffnen(page, C.l, demoT);
+    await hochladen(blatt, datei(C, modell, VON));
+    await expect(zeitraumSchritt(blatt)).toBeVisible();
+    await zeitraum(blatt, VON, BIS);
+    await pruefen(blatt).click();
+    await expect(vorschau(blatt)).toBeVisible({ timeout: 30000 });
+    await expect(vorschau(blatt)).toContainText("Personalnummer im Betrieb unbekannt");
+    const wahl = blatt.getByRole("combobox", { name: "Wahl für Zeile 1" });
+    await expect(wahl).toHaveValue("klaeren");
+    await expect(option(wahl, "Übernehmen"), "fremde Person nie übernehmbar").toHaveCount(0);
+    await expect(blatt.getByText("Zuordnungen neu", { exact: true }).locator("xpath=..")).toContainText("0");
+    await ohnePersonendaten(blatt, [modell]);
+    await axeBeide(page, testInfo, "fremde-personalnummer");
+    await blatt.getByRole("button", { name: "Abbrechen" }).click();
+    await expect(blatt).toBeHidden();
+    await seiteZu(page, v);
+    expect(JSON.stringify((await mandant(demoT)).schichtmodelle || []), "Demo-Betrieb unverändert").toBe(demoVorher);
+    expect([await schichtmodelle(C), await zuordnungen(C)], "eigener Betrieb unverändert").toEqual(eigenVorher);
   });
 });

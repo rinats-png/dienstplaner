@@ -35,7 +35,7 @@
 
 import { createHash } from "node:crypto";
 import { getStore } from "../lib/ablage.mjs";
-import { importAn } from "../lib/schalter.mjs";
+import { importAn, planmusterAn } from "../lib/schalter.mjs";
 import { bremse, kennung, herkunft, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
 import { bestandLesenStreng, voruebergehend } from "../lib/bestand.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
@@ -49,12 +49,15 @@ import { besitzAus, vorgangAnlegen, vorgangFuellen, vorgangHolen, vorgangEntfern
   parserPlatzBelegen, _pruefhaken as _importPruefhaken } from "../lib/import/vorgaenge.mjs";
 import { uebernehmen, erledigteAufraeumen } from "../lib/import/uebernahme.mjs";
 import { schichtVorschauMitSpeicher, blaetterErkennen, zeilenGekuerzt, HINWEIS_ZEITRAUM, HINWEIS_GEPRUEFT } from "../lib/import/schichtvorschau.mjs";
+import { planhistorieAnalysieren, HINWEIS_PLANMUSTER } from "../lib/import/planmuster.mjs";
 import { schichtPruefungImFaden } from "../lib/import/schichtpruefung-faden.mjs";
 import { schichtPlanen, schichtUebernehmen, betriebHash, zeitraumGueltig } from "../lib/import/schichtuebernahme.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 
 const laden = () => getStore({ name: "centric", consistency: "strong" });
 const ARTEN = ["personal", "schichtzyklus"];
+/** IMP-7: die Art `planhistorie` (nur Analyse) gibt es nur bei eingeschaltetem CENTRIC_IMPORT_PLANMUSTER. */
+const artenAktiv = () => (planmusterAn() ? [...ARTEN, "planhistorie"] : ARTEN);
 const JSON_MAX = 2 * 1024 * 1024;
 /** Nur Anzeige: Stammt die Datei aus dem Datumssystem 1904, hat der Parser die Werte bereits umgerechnet. */
 const datumHinweis = (v) => v.datumssystemQuelle === "1904" ? { datumHinweis: "Datei im System 1904, Werte umgerechnet" } : {};
@@ -155,7 +158,7 @@ export default async (req) => {
     /* ------------------------------- Upload -------------------------------- */
     if (schritt === "upload") {
       const art = url.searchParams.get("art") || "personal";
-      if (!ARTEN.includes(art)) return fehlerAntwort(400, "ART_UNBEKANNT", "Diese Importart gibt es nicht.");
+      if (!artenAktiv().includes(art)) return fehlerAntwort(400, "ART_UNBEKANNT", "Diese Importart gibt es nicht.");
       const typ = String(req.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
       if (typ !== "application/octet-stream")
         return fehlerAntwort(415, "FORMAT_DER_ANFRAGE", "Die Datei muss als application/octet-stream gesendet werden.");
@@ -240,6 +243,18 @@ export default async (req) => {
       const blatt = rumpf.blatt === undefined ? ERSTES_BLATT(v.blaetter) : rumpf.blatt;
       if (!Number.isInteger(blatt) || blatt < 0 || blatt >= v.blaetter.length) return fehlerAntwort(422, "BLATT_UNGUELTIG", "Dieses Tabellenblatt gibt es nicht.");
       const zeilen = v.blaetter[blatt].zeilen;
+      if (v.art === "planhistorie") {
+        /* IMP-7: nur Analyse wiederkehrender Muster (lesend; planmuster.mjs). Nichts wird gespeichert oder übernommen. */
+        if (!planmusterAn()) return NICHT_GEFUNDEN();
+        const br = await bremse("schreiben", k);
+        if (!br.frei) return zuVielAntwort(br.wartet);
+        const pm = planhistorieAnalysieren({ zeilen, zuordnung: rumpf.zuordnung, mandant: eigener, heute });
+        if (!pm.ok) return fehlerAntwort(422, pm.code, pm.nachricht);
+        v.zeilen = zeilen; v.zuordnung = pm.zuordnung; v.analyse = { art: v.art }; v.plan = null;
+        if (pm.ergebnis) await protokoll("import", k, "analysiert", `Planhistorie: ${pm.ergebnis.zaehler.personen} Personen · ${pm.ergebnis.zaehler.mitMuster} mit Muster · ${pm.ergebnis.zaehler.tageAusgewertet} Tage`, wer);
+        return antwort({ art: v.art, unterstuetzt: true, nurAnalyse: true, hinweis: HINWEIS_PLANMUSTER, blatt, spalten: pm.spalten,
+          zuordnung: pm.zuordnung, fehlendePflicht: pm.fehlendePflicht, ...(pm.ergebnis || {}) });
+      }
       if (v.art === "schichtzyklus") {
         /* IMP-6: Schichtmodelle, nur Analyse und Vorschau (lesend, nichts wird geschrieben; schichtvorschau.mjs). Modelltabelle:
            das gewählte Blatt, sonst das erste Blatt mit Modellspalten; Zuordnungstabelle: `zuordnungBlatt` (null = keine), sonst
@@ -276,6 +291,23 @@ export default async (req) => {
     /* ------------------------------- Vorschau ------------------------------ */
     if (schritt === "vorschau") {
       if (!v.analyse) return fehlerAntwort(409, "ANALYSE_FEHLT", "Bitte zuerst die Analyse ausführen.");
+      if (v.art === "planhistorie") {
+        /* IMP-7: ausgewählter Zeitraum (von, bis) für die Auswertung; nie bereit, nie eine Bestätigung. */
+        if (!planmusterAn()) return NICHT_GEFUNDEN();
+        const br = await bremse("schreiben", k);
+        if (!br.frei) return zuVielAntwort(br.wartet);
+        const mitZeitraum = rumpf.von !== undefined || rumpf.bis !== undefined;
+        if (mitZeitraum && !zeitraumGueltig(rumpf.von, rumpf.bis))
+          return fehlerAntwort(422, "ZEITRAUM_UNGUELTIG", "Der Zeitraum ist ungültig (von und bis als JJJJ-MM-TT, von nicht nach bis).");
+        const pm = planhistorieAnalysieren({ zeilen: v.zeilen, zuordnung: v.zuordnung, mandant: eigener, heute,
+          ...(mitZeitraum ? { von: rumpf.von, bis: rumpf.bis } : {}) });
+        if (!pm.ok) return fehlerAntwort(422, pm.code, pm.nachricht);
+        if (pm.fehlendePflicht.length)
+          return fehlerAntwort(422, "PFLICHTSPALTE_FEHLT", "Nicht alle Pflichtspalten sind zugeordnet.", { fehlendePflicht: pm.fehlendePflicht });
+        v.plan = null;
+        return antwort({ art: v.art, unterstuetzt: true, nurAnalyse: true, bereit: false, hinweis: HINWEIS_PLANMUSTER,
+          zeitraum: mitZeitraum ? { von: rumpf.von, bis: rumpf.bis } : null, ...pm.ergebnis });
+      }
       if (v.art === "schichtzyklus") {
         const br = await bremse("schreiben", k);
         if (!br.frei) return zuVielAntwort(br.wartet);
@@ -352,6 +384,10 @@ export default async (req) => {
 
     /* ------------------------------ Übernahme ------------------------------ */
     if (schritt === "uebernahme") {
+      if (v.art === "planhistorie") {
+        if (!planmusterAn()) return NICHT_GEFUNDEN();
+        return fehlerAntwort(422, "NUR_ANALYSE", "Historische Dienstpläne werden nur analysiert. Es wird nichts übernommen.");
+      }
       if (v.art === "schichtzyklus") return await schichtUebernahme();
       if (!v.plan) return fehlerAntwort(409, "VORSCHAU_FEHLT", "Bitte zuerst die Vorschau erstellen und prüfen.");
       if (typeof rumpf.bestaetigung !== "string" || !rumpf.bestaetigung)

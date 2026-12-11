@@ -98,6 +98,10 @@
       "klasse": "schalter-aus",
       "quelle": "server/lib/schalter.mjs"
     },
+    "CENTRIC_IMPORT_PLANMUSTER": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs (IMP-7: Analyse historischer Dienstpläne, nur lesend; nur zusammen mit CENTRIC_IMPORT_AKTIV; nur genau true)"
+    },
     "CENTRIC_HILFE_ASSISTENT": {
       "klasse": "schalter-aus",
       "werteform": "aus | suche | an (Vorgabe aus)",
