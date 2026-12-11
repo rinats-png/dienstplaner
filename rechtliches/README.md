@@ -25,7 +25,7 @@ Der Ordner `docs/legal/` enthält Prüf- und Abgleichsunterlagen (u. a. `DATENFL
 
 ## Revision R3 (2026-12-09): Betreiberangaben übernommen
 
-- Anbieter: CENTRIC UG (haftungsbeschränkt) in Gründung, keine Registereintragung, keine USt-IdNr.; Rechtsunsicherheit des Gründungsstadiums (§ 11 GmbHG) gekennzeichnet.
+- Anbieter: natürliche Person (Gründung der CENTRIC UG (haftungsbeschränkt) in Vorbereitung), keine Registereintragung, keine USt-IdNr.; Übergang auf die Gesellschaft gekennzeichnet.
 - IONOS-Vertrag zur Auftragsverarbeitung (V1.4, 10/2026) vom 09.12.2026 mit Unterauftragnehmern nach Anhang 2 (V4.6) in AVV Anlage 2, VVT und Datenschutzerklärung; Serverstandort Spanien; Backup-Speicherregion nicht bestätigt; keine Zusage vollständiger Wiederherstellbarkeit.
 - Mailweg: SMTP über IONOS laut Betriebsunterlagen eingerichtet; Resend nur konfigurierbar, nicht eingesetzt.
 - Zustand: nur synthetische Demo- und Testdaten, kein Kundenvertrag; keine Analyse-, Zahlungs-, CRM- oder Newsletterdienste.

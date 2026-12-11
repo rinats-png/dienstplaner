@@ -6,9 +6,9 @@
 
 (1) Diese Bedingungen gelten für die Überlassung der Software CENTRIC zur Nutzung über das Internet (Software as a Service) durch
 
-    CENTRIC UG (haftungsbeschränkt) in Gründung, Berliner Straße 49, 64839 Münster, vertreten durch Rinat Schmidt
+    Rinat Schmidt, Berliner Straße 49, 64839 Münster (die Gründung der CENTRIC UG (haftungsbeschränkt) ist in Vorbereitung)
 
-[ZU_KLAEREN: Die Gesellschaft ist nicht im Handelsregister eingetragen. Wer vor der Eintragung Vertragspartner wird und wie Verträge im Gründungsstadium zu schließen sind (Handelndenhaftung nach § 11 Abs. 2 GmbHG), ist rechtlich zu klären, bevor ein entgeltlicher Vertrag geschlossen wird.]
+Vertragspartner ist die oben genannte natürliche Person. [ZU_KLAEREN: Übergang des Vertrags auf die Gesellschaft nach deren Eintragung (Vertragsübernahme, Information der Kunden) rechtlich klären, bevor ein entgeltlicher Vertrag geschlossen wird.]
 
 — nachfolgend „Anbieter“ — an den Kunden.
 

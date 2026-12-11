@@ -4,22 +4,21 @@
 
 Angaben nach § 5 Digitale-Dienste-Gesetz (DDG; Norm am 2026-11-07 über gesetze-im-internet.de gegengeprüft, siehe `rechtsquellen.md`).
 
-Revision R3 übernimmt die Betreiberangaben vom 09.12.2026: Gesellschaft in Gründung, keine Handelsregistereintragung, keine Umsatzsteuer-Identifikationsnummer. Anschrift, Vertretung und Kontaktwege sind so übernommen, wie sie im veröffentlichten Website-Impressum stehen (`website/build.py`).
+Revision R3 übernimmt die Betreiberangaben vom 09.12.2026: Anbieter ist die natürliche Person (Gründung der Gesellschaft in Vorbereitung), keine Handelsregistereintragung, keine Umsatzsteuer-Identifikationsnummer. Anschrift, Vertretung und Kontaktwege sind so übernommen, wie sie im veröffentlichten Website-Impressum stehen (`website/build.py`).
 
 ## Diensteanbieter
 
-    CENTRIC UG (haftungsbeschränkt) in Gründung
+    Rinat Schmidt
     Berliner Straße 49
     64839 Münster
     Deutschland
+    (die Gründung der CENTRIC UG (haftungsbeschränkt) ist in Vorbereitung)
 
-[ZU_KLAEREN: genaue Schreibweise der Firma laut Gesellschaftsvertrag (Website: „Centric UG (haftungsbeschränkt)“, Betreiberangabe: „CENTRIC UG“).]
-
-**Rechtsunsicherheit „in Gründung“.** Vor der Eintragung in das Handelsregister besteht die Gesellschaft als solche nicht (§ 11 Abs. 1 GmbHG); wer vor der Eintragung in ihrem Namen handelt, haftet persönlich und solidarisch (§ 11 Abs. 2 GmbHG; beide Fundstellen am 2026-12-09 geprüft, siehe `rechtsquellen.md`). Wer heute rechtlich Anbieter dieses Dienstes ist (Vorgesellschaft nach notarieller Errichtung, Vorgründungsgesellschaft oder handelnde Person) und wie das Impressum das korrekt ausweist, hängt vom Gründungsstand ab und ist nicht belegt. [ZU_KLAEREN: Ist der Gesellschaftsvertrag notariell beurkundet (Datum)? Wer ist gegenwärtig Anbieter und Vertragspartner? Rechtlich bestätigen lassen, wie der Zusatz „in Gründung“ und die handelnde Person im Impressum anzugeben sind.] Den Firmenzusatz „UG (haftungsbeschränkt)“ schreibt § 5a Abs. 1 GmbHG vor. [ZU_KLAEREN: Rechtsunsicherheit — ob und mit welchem Zusatz die Firma vor der Eintragung geführt werden darf und dass er vor der Eintragung keine Haftungsbeschränkung bewirkt (§ 11 Abs. 2 GmbHG), rechtlich bestätigen.]
+**Anbieter.** Anbieter dieses Dienstes ist derzeit die oben genannte natürliche Person; die Gründung der CENTRIC UG (haftungsbeschränkt) ist in Vorbereitung. Die Gesellschaft wird erst nach ihrer Errichtung und Eintragung als Anbieter angegeben. [ZU_KLAEREN: Übergang auf die Gesellschaft (Vertragsübernahme, Änderung des Impressums) und Rechtsfolgen (§ 11 GmbHG) rechtlich klären.]
 
 ## Vertretungsberechtigte
 
-Rinat Schmidt [ZU_KLAEREN: Funktion im Gründungsstadium (bestellte Geschäftsführung der Gesellschaft in Gründung oder handelnde Person) belegen.]
+Entfällt: Anbieter ist eine natürliche Person.
 
 ## Kontakt
 
@@ -30,7 +29,7 @@ Das Postfach wird nach Betreiberangabe vom 09.12.2026 ausschließlich bei IONOS 
 
 ## Register und Steuer
 
-Eine Eintragung in das Handelsregister besteht nicht (Gesellschaft in Gründung; Betreiberangabe 09.12.2026). Registergericht und Registernummer entfallen bis zur Eintragung.
+Eine Eintragung in das Handelsregister besteht nicht (Betreiberangabe 09.12.2026; Gründung der Gesellschaft in Vorbereitung). Registergericht und Registernummer entfallen.
 
 Eine Umsatzsteuer-Identifikationsnummer besteht nicht (Betreiberangabe 09.12.2026). [ZU_KLAEREN: Wirtschafts-Identifikationsnummer, falls erteilt; Steuerstatus mit der Steuerberatung klären, keine pauschale Aussage.]
 
@@ -64,7 +63,7 @@ Die von uns erstellten Inhalte und Werke unterliegen dem deutschen Urheberrecht.
 
 ## Prüfliste vor Veröffentlichung
 
-- Firma, Gründungsstand, Anschrift und Vertretung gegen Gesellschaftsvertrag und (nach Eintragung) Register abgleichen; nach der Eintragung Registergericht und Nummer ergänzen und „in Gründung“ entfernen.
+- Name und Anschrift des Anbieters abgleichen; nach Errichtung und Eintragung der Gesellschaft Anbieter, Vertretung, Registergericht und Nummer auf die Gesellschaft umstellen.
 - Erreichbarkeit von E-Mail und Telefon tatsächlich testen.
 - Alle `[ZU_KLAEREN`-Platzhalter entfernen oder mit belegten Fakten füllen.
-- Impressum auf der Marketingwebsite und in der Anwendung getrennt prüfen: beide Flächen brauchen es leicht erkennbar und ständig verfügbar. Das veröffentlichte Website-Impressum weist den Gründungsstand derzeit nicht aus (siehe `docs/legal/DATENFLUSSBERICHT.md`, Abgleich 09.12.2026).
+- Impressum auf der Marketingwebsite und in der Anwendung getrennt prüfen: beide Flächen brauchen es leicht erkennbar und ständig verfügbar. Das veröffentlichte Website-Impressum und dieser Text müssen denselben Anbieter ausweisen.
