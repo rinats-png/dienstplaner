@@ -71,6 +71,9 @@ export default async (req) => {
 
   let body;
   try { body = req.method === "GET" ? {} : await req.json(); } catch { body = {}; }
+  /* Nur ein JSON-Objekt ist ein Rumpf; alles andere (null, Zahl, Liste, Text) zählt wie ein leerer —
+     dann fehlt der Schlüssel, und die Prüfung unten antwortet. */
+  if (!body || typeof body !== "object" || Array.isArray(body)) body = {};
   /* WP-19.5 Nachtrag (Review #505 A1): Tiefendeckel vor jeder Verwendung des Rumpfs. */
   if (zuTief(body)) return antwort(zuTiefRumpf(), 400);
   const { name, bestand: bestandAngabe, rolle, person, betrieb, hinweis, demo, gruppe } = body || {};
