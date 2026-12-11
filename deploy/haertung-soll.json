@@ -1,5 +1,5 @@
 {
-  "hinweis": "Sollliste der Härtung (W88, F14e, docs/acc45/ENTSCHEIDUNG-BETREIBER-2026-12-04-1900.md). Geprüft von deploy/haertung-pruefen.py gegen `docker compose config` (vor der Umschaltung) und `docker inspect` (nach dem Start). umgebung: erlaubte NAMEN aus .env.example, docs/acc45/RELEASE-SCHALTER.json, environment aus compose.yml und dem Basisbild; Werte werden nie ausgegeben. Gepinnt durch pruefungen/w88-f14e-haertung.test.js.",
+  "hinweis": "Sollliste der Härtung (W88, F14e, docs/acc45/ENTSCHEIDUNG-BETREIBER-2026-12-04-1900.md). Geprüft von deploy/haertung-pruefen.py gegen `docker compose config` (vor der Umschaltung) und `docker inspect` (nach dem Start). umgebung: erlaubte NAMEN aus .env.example, docs/acc45/RELEASE-SCHALTER.json, environment aus compose.yml und dem Basisbild; umgebung_verboten: Test- und Debug-Haken (NODE_OPTIONS, VITEST …) sind im Betrieb ausdrücklich verboten, auch wenn die Namensliste je versehentlich erweitert würde; umgebung_werte: feste Werte (NODE_ENV=production); Werte werden nie ausgegeben. Gepinnt durch pruefungen/w88-f14e-haertung.test.js.",
   "dienst": "centric-dp-web",
   "user": "1000:1000",
   "read_only": true,
@@ -24,6 +24,19 @@
       "schreibbar": true
     }
   ],
+  "umgebung_verboten": [
+    "NODE_OPTIONS",
+    "NODE_DEBUG",
+    "NODE_PATH",
+    "NODE_PENDING_DEPRECATION",
+    "NODE_TLS_REJECT_UNAUTHORIZED",
+    "NODE_V8_COVERAGE",
+    "VITEST",
+    "VITEST_*"
+  ],
+  "umgebung_werte": {
+    "NODE_ENV": "production"
+  },
   "umgebung": [
     "CENTRIC_ABDRUCK_SPEICHER_MAX",
     "CENTRIC_ABLAGE",
@@ -104,8 +117,10 @@
     "CENTRIC_PROBECONTAINER",
     "CENTRIC_PRUEFLINK",
     "CENTRIC_PUBLIC_REGISTRATION",
+    "CENTRIC_PUSH_ANMELDUNG_SPERRE",
     "CENTRIC_PUSH_HOSTS",
     "CENTRIC_PUSH_JE_BETRIEB_MAX",
+    "CENTRIC_PUSH_ZUSTELLUNG_SPERRE",
     "CENTRIC_REGELREGISTER_SCHREIBEN",
     "CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT",
     "CENTRIC_SCHICHTMODELL_PFLEGE",

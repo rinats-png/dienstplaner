@@ -43,6 +43,7 @@ import { testbetriebeAufraeumen } from "./server/lib/aufraeumen.mjs";
 import { datenschutzLauf, modusAusUmgebung } from "./server/lib/datenschutzlauf.mjs";
 import { zustand, oeffentlich, detailErlaubt, ueberwachungStarten } from "./server/lib/gesund.mjs";
 import { nachfassen, zustellungAufraeumen } from "./server/lib/versand.mjs";
+import { pushBetriebBeobachten } from "./server/lib/push-betrieb.mjs";
 import { ereignis } from "./server/lib/gesund-zaehler.mjs";
 import { voruebergehend } from "./server/lib/bestand.mjs";
 import { bindungErneuern, zustandPruefen, zustandsVerzeichnis, zustandsVerzeichnisPruefen } from "./server/lib/schluesselepoche.mjs";
@@ -748,6 +749,8 @@ if ((process.env.CENTRIC_AUFRAEUMEN || "an").trim().toLowerCase() !== "aus") {
    Sekunden, höchstens ein Lauf zugleich; ein Fehler nimmt den Server nicht mit.
    Schalter CENTRIC_ZUSTELL_TAKT=aus (nur für Wartung).
    --------------------------------------------------------------------------- */
+/* PUSH-1: Betriebszustand von Web Push beim Start vermerken (nur wenn nicht Normalbetrieb; lib/push-betrieb.mjs). */
+pushBetriebBeobachten();
 if ((process.env.CENTRIC_ZUSTELL_TAKT || "an").trim().toLowerCase() !== "aus") {
   let nachfassenLaeuft = false;
   const takt = async () => {
