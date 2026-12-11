@@ -381,3 +381,73 @@ Mutationsproben (lokal, zurückgenommen): Rolle `subplaner` zugelassen, Modulpr�
 3. Sicht der Rolle: Planung und Leitung haben kein `sichtIstDaten`, also ist jede Ist-Zeit verfügbar; sollte künftig eine Teilrolle den Weg bekommen (R-5, Schichtverantwortung), wirkt `istVerfuegbar` auf der Sicht automatisch — dann aber auch Rollen- und Posten-/Objektzuständigkeit neu entscheiden.
 4. **Bedingung vor jeder Weitergabe (OB-1/3/4):** Der Hinweis zu kleinen Zahlen genügt dafür nicht. Ein Soll von 1 oder 2 legt Anwesenheit oder Abwesenheit einzelner Personen offen; vor einer Weitergabe an Dritte ist Unterdrücken oder Vergröbern (zum Beispiel Zusammenfassen über Posten oder Tage) nötig. Heute ist der Bericht nur für Planung und Leitung, deshalb genügt der Hinweis. Offene fachliche Punkte: Mindestzahl 3 (Modulplan 3 e: fachlich zu entscheiden); Kundenrolle bleibt 403 (wie `berichtZugriffFuer`), obwohl die Matrix sie sonst der Leitung gleichstellt; Demo-Sitzungen (Leitung/Planung) dürfen den Bericht der Demo-Daten lesen (wie die Browser-Ausgabe).
 5. Bekannte Lücken: PDF, Weitergabe an Dritte, Oberflächen-Umstellung auf den Endpunkt, N-OB2, Browser-E2E des Endpunkts (nicht gefahren; der Weg ist eine reine API).
+
+## 7 Abnahme Funktionsdienst (WP-19.8), Teil von WP-19.13 (2026-12-11)
+
+Zweig `sammel/wp19-1112`. Autonome Prüfung gegen die Akzeptanztests (f) in `WP19-MODULPLAN.md` Abschnitt 8; nur synthetische Daten. **Kein Modulstatus geändert:** das Modul steht
+unverändert auf „vorlaeufig“, der Betriebsschalter bleibt Vorgabe aus (nur im Wegwerfbetrieb der Tests an); nichts in der Produktion aktiviert. Dieser Abschnitt ersetzt weder die
+unabhängige Prüfung noch den Prüfbetrieb-Lauf.
+
+**Befund und Behebung (kleiner, eindeutiger Rest laut Paketnotiz).** `funktionsBefunde` (Besetzungs- und Qualifikationshinweise je Funktionsbereich, F2 a) hatte außerhalb von
+Modul und Tests keinen Aufrufer: Die Hinweise erreichten die Einteilungsprüfung nie. Jetzt rechnet `branchenBefunde` (`server/lib/branchenbefunde.mjs`, Andockpunkt A2, drei Zeilen wie
+bei den Posten) sie mit: nur bei wirkendem Modul (Paket, Schalter, Status), nur für eine Person mit Einteilung auf den Tag, nur als Hinweis der Befundart „branche“ (sperrt nie), ohne
+Namen im Text. Die Nachrechnung des Servers (ohne Besetzung des Dienstes) rechnet unverändert keine Branchenbefunde. Keine Änderung an Rechten, Sicht, Schreibweg oder Registry.
+
+**Belege.** `pruefungen/wp19-8-funktionsdienst-anbindung.test.js` (8 Tests, Einteilungsprüfung über `einteilungsBefunde`) und `pruefungen/wp19-abnahme-funktionsdienst.test.js`
+(19 Tests, Kennungen FD-1 bis FD-7 und FD-1b; Server über den echten Handler `server/funktionen/daten.mjs` mit Dateiablage im Wegwerfordner, feste Uhr nur für `Date`). Beide in `npm run pruefung:modulabnahme`.
+
+| Kennung | Kriterium (f) | Ergebnis |
+|---|---|---|
+| FD-1 / FD-1b | OP-Saal mit Soll 3 im Frühdienst, zwei zugeordnet → Hinweis | erfüllt: FD-1 rechnet mit der Besetzung aus dem Funktionsplan (Einteilungsprüfung), FD-1b über `hindernisBefunde` → `besetzung()` mit echter Schichtzuweisung (Abweichungen): nur wer in der Schicht steht und dem Bereich zugeordnet ist, zählt; der Kandidat, der noch nicht in der Schicht steht, zählt mit; Planeintrag ohne Schicht und anderer Bereich zählen nicht. „2 von 3 besetzt“, `FUNKTION-BESETZUNG-01`, Stufe hinweis, Befundart branche, sperrt nie, keine Person im Text; Person ohne Zuordnung und anderer Tag: nichts |
+| FD-2 | Qualifikation „Fachweiterbildung OP“ fehlt → Hinweis mit Regel-ID und Prüfstatus `provisional` | erfüllt: `FUNKTION-QUAL-01`, Quelle „Vorgabe des Betriebs (vorläufig)“; mit Qualifikation und voller Besetzung kein Befund |
+| FD-3 | Tagesaufgaben unverändert | erfüllt im Sinn: das Speichern der Zuordnung ändert außer den Modulfeldern und den Einstellungen nichts im Betrieb (Gleichheit des übrigen Betriebs); die Aufgabenfunktion selbst ist nicht berührt |
+| FD-4 | Beschäftigte sehen eigenen Funktionsbereich; Betriebsrat keine Einzelzuordnung | erfüllt: Beschäftigte nur den eigenen Eintrag (die Bereichsliste mit Namen und Soll erhalten sie nicht, Matrix „nichts“; im Plan steht nur die Kennung des eigenen Bereichs), Betriebsrat keinen und kein Schreibweg (403); Schichtverantwortung und Beschäftigte schreiben wirkungslos oder abgewiesen (Stand unverändert); Bereiche nur durch die Leitung (Planung 403) |
+| FD-5 | Aufwertung ohne Quelle unmöglich | erfüllt: ohne Prüfstatus, Quelle, Fundstelle, Fassung, gültig ab, Prüfzeitpunkt, vor Gültigkeit, zurückgezogen oder „recht“ bleibt es Hinweis; mit vollständig geprüftem Wert „Achtung“ mit Quelle im Befund (Kontrolle), nie eine Sperre |
+| FD-6 | parallele Zuordnung zweier Planer → 409 | erfüllt: zweiter Schreiber mit altem Stand 409 „konflikt“, nichts überschrieben, nach neuem Lesen gehen beide Änderungen durch |
+| FD-7 | Negativfälle des Schreibwegs (Ergänzung) | erfüllt: unbekannter Bereich, fremde Person, Tag außerhalb ±731 Tage, ungültiger Tag je 403; Bereich mit zugeordneten Personen nicht löschbar (Waisenschutz) |
+| FD-8 | UI 360 px | nicht in diesem Lauf: die Zielgrößen und Querscroll-Signale aller zwölf Oberflächen rechnet `modul-abnahme-oberflaeche.test.js` aus den Stilregeln; eine Browser-Abnahme der Funktionsdienst-Oberfläche (Pflege der Bereiche und Zuordnung, `src/module/funktionsdienst-pflege.js`) steht aus |
+
+**Mutationsproben (lokal, zurückgenommen, `git status` danach sauber).** Anbindung in `branchenbefunde.mjs` entfernt: 4 der 15 Tests der ersten Fassung rot (FD-1, FD-2, FD-5 zweimal) bzw. 2 der 8 Tests; Besetzung der Schicht in `hindernisBefunde` (`einsatz.mjs`) ignoriert: 3 FD-1b-Tests rot; Bereichsfilter in `funktionsBefunde` entfernt: FD-1b rot; `ist.push(person)` in `funktionsBefunde` entfernt: der Test „branchenBefunde direkt“ rot; Waisenschutz im Schreibweg
+(`modul-wege.mjs`) aus: FD-7 rot; Prüfung „geprüft“ in `regelwertAnwenden` entfernt: FD-5 rot; `modulAktiv` in `funktionsBefunde` entfernt: Anbindungstest „Modul aus, Paket fehlt, geplant“ rot.
+(Das Anhängen des Kandidaten in `hindernisBefunde` (`[...l, p]`) ist gleichwertig redundant zu `ist.push(person)` in `funktionsBefunde`: ohne eines von beiden bleibt das Ergebnis gleich, deshalb keine Mutation rot — gewollt doppelt. Die zweite Verteidigung `pruefeRegelwert` – „achtung“ nur geprüft – ist durch die erste verdeckt, deshalb dort keine Mutation rot; gewollte Tiefenverteidigung.)
+
+**Verhaltensänderung bei gespeichertem Regelwert (Review, vor Rollout beachten).** Ist für `FUNKTION-QUAL-01` oder `FUNKTION-BESETZUNG-01` ein geprüfter Regelwert mit Stufe „achtung“ gespeichert
+(`regelwertAnwenden`, `branchenmodule.mjs:714`), steigt der Befund jetzt auf „achtung“ (Rang ≥ 2). Damit wählen Automatikplaner und Ersatzvorschläge (`planer.mjs:212-213, 327`;
+`ersatzfakten.mjs:97`) unqualifizierte Personen für den Bereich nicht mehr. Das ist gewollt (F2 a, wie bei den Posten), bisher aber unwirksam, weil die Befunde nie ankamen. Vor dem Rollout prüfen,
+ob ein Produktionsbetrieb `funktionsdienst.an` gesetzt hat und einen Regelwert „achtung“ für diese Regeln führt. Ohne solchen Regelwert bleibt es bei Hinweisen, die nie sperren.
+
+**Registertext und Website (nicht geändert, erst mit dem produktiven Rollout).** Der Text „Qualifikationen je Bereich werden noch nicht geprüft“ (`server/lib/branchenmodule.mjs:249`,
+`website/preise.json:201`) bleibt bis dahin stehen. Mit dem Rollout wären zu ändern: `server/lib/branchenmodule.mjs`, `website/preise.json` (erzeugt über `werkzeug/website-preise.mjs`),
+`website/build.py` (Neubau), dieser Nachweis und gegebenenfalls der Pin in `pruefungen/modul-doku-drift.test.js` sowie die Vergleichsbasen unter `pruefungen/basis/`.
+
+**Offen für die Fertigstellung von WP-19.8 und WP-19.13.**
+- Unabhängige Prüfung (nicht die eigene Abnahme dieses Abschnitts; Schreibweg-Review kurz, Opus laut Plan 8 (g)) und Prüfbetrieb-Lauf (Staging mit synthetischen Daten).
+- Browser-Abnahme der Oberfläche (FD-8); e2e-Seed und -Spec wären analog `wp19-abnahme-pflege` zu ergänzen.
+- Fachvorbehalt FN-23 (Qualifikationsvorgaben je Funktionsbereich, Fachberater/Kunde): kein Blocker für den Hinweisbetrieb; der Code rechnet konservativ (Hinweis, nie Sperre).
+- Registertext und Website: siehe oben (Änderung erst mit dem Rollout).
+
+## 8 Abnahme Posten (WP-19.1), Teil von WP-19.13 (2026-12-11)
+
+Zweig `sammel/wp19-1112`. Autonome Prüfung gegen die Akzeptanztests (f) in `WP19-MODULPLAN.md` Abschnitt 1 und Abschnitt 18 (Postenwechsel); nur synthetische Daten. **Kein Modulstatus
+geändert, kein Produktcode geändert:** das Modul steht unverändert auf „vorlaeufig“, der Betriebsschalter bleibt Vorgabe aus (nur im Wegwerfbetrieb der Tests an). Dieser Abschnitt
+ersetzt weder die unabhängige Prüfung noch den Prüfbetrieb-Lauf; die Einzelregeln belegen weiter `modul-posten*`, `modul-posten-wechsel`, `wp19-1-pw4-wechselzeit`, `modul-b1-schreibweg`.
+
+**Beleg.** `pruefungen/wp19-abnahme-posten.test.js` (21 Tests, Kennungen PO-1 bis PO-7 und PO-1b; Server über den echten Handler `server/funktionen/daten.mjs` mit Dateiablage im Wegwerfordner,
+feste Uhr nur für `Date`), in `npm run pruefung:modulabnahme`.
+
+| Kennung | Kriterium (f) | Ergebnis |
+|---|---|---|
+| PO-1 / PO-1b | Objekt mit drei Posten, Soll je Dienst; Unterbesetzung → Hinweis, speicherbar | erfüllt: PO-1 rechnet mit der Besetzung aus dem Postenplan (Einteilungsprüfung), PO-1b über `hindernisBefunde` → `besetzung()` mit echter Schichtzuweisung: nur wer in der Schicht steht und auf dem Posten eingeteilt ist, zählt, der Kandidat ohne Schicht zählt mit. Leitung legt das Objekt an, Planung teilt ein (200); „Pforte (Objekt Nord): 1 von 2 besetzt“ als Hinweis `POSTEN-BESETZUNG-01`, sperrt nie, ohne Namen; Lage Pforte 1/2, Streife 1/1, Tor 0/1 |
+| PO-2 | Qualifikation abgelaufen → Hinweis mit Name | erfüllt: `POSTEN-QUAL-01` mit „Sachkunde § 34a“; gültiger Nachweis: kein Hinweis |
+| PO-3 | Ablauf „wechselt Posten“ (06–14 Pforte, ab 10 Streife) | erfüllt: Wechsel speicherbar; Abschnitte Pforte 06:00–10:00 und Streife 10:00–14:00 sichtbar, ganzer Dienst und Abschnitt getrennt gezählt, keine Doppelzählung; Wechsel an einem Tag ohne Dienst oder nach Dienstende: 403 (PW-4) |
+| PO-4 | Rollen | erfüllt: Beschäftigte nur eigener Eintrag, Betriebsrat keine Einzelzuordnung und 403 beim Schreiben; Schichtverantwortung und Beschäftigte ändern nichts (Schreibweg bleibt geschlossen, Betreiberentscheidung 26.11.). **Abweichung vom Wortlaut (f):** „SV ändert Postenzuordnung im eigenen Bereich am Tag“ ist nicht umgesetzt; die Betreiberentscheidung hält ihn geschlossen (Plan Abschnitt 1, Rückfrage 2) |
+| PO-5 | Negativ | erfüllt: unbekannter Posten, Tag außerhalb ±731 Tage, ungültiger Tag, Soll über 99: 403; Altbestand auf einen unbekannten Posten bleibt unverändert gespeichert und blockiert neue Einträge nicht; Posten mit eingeteilten Personen nicht entfernbar |
+| PO-6 | parallele Änderung zweier Planer → 409 | erfüllt: zweiter Schreiber 409 „konflikt“, nichts überschrieben, nach neuem Lesen gehen beide Änderungen durch |
+| PO-7 | Alleinarbeit (P4) | erfüllt: Hinweis nur bei Einzelbesetzung, verweist auf die Gefährdungsbeurteilung, ohne Namen und ohne Zusage zu Notsignal oder Schutzmitteln; bei zwei Personen keiner |
+| PO-8 | UI 360 px, Tastatur; E2E „Planung teilt zwei Personen zu, pflegt Alleinarbeit, Hinweis erscheint“ | nicht in diesem Lauf: Browser-Abnahme (Seed, Spec nach dem Muster `wp19-abnahme-pflege`) steht aus; Oberflächen der Posten rechnet `modul-abnahme-oberflaeche.test.js` aus den Stilregeln |
+
+**Mutationsproben (lokal, zurückgenommen, `git status` danach sauber).** Serverprüfung PW-4 aus: PO-3 (Negativfälle) rot; Prüfung „bekannter Posten“ aus: PO-5 rot; Obergrenze Soll aus: PO-5 rot; Anbindung
+der Posten-Befunde in `branchenbefunde.mjs` aus: PO-1 und PO-2 rot; Besetzung der Schicht in `hindernisBefunde` ignoriert und `besetzung()` zählt alle: je ein PO-1b-Test rot.
+
+**Offen für die Fertigstellung von WP-19.1 und WP-19.13.** Unabhängige Prüfung der Abnahme (Opus, Datenmodell/Rechte, Teilreview #604 liegt für den Postenwechsel vor), Browser-Abnahme (PO-8),
+Prüfbetrieb-Lauf; Fachfragen PW-1 bis PW-5 (entschieden 2026-11-29: PW-1/2/3/5 Nein, PW-4 Serverprüfung), FN-09 und FN-10 (Sachkunde je Postenart, Schutzmaßnahmen bei Alleinarbeit; Kunde, Fachberater; kein Blocker für den Hinweisbetrieb).
