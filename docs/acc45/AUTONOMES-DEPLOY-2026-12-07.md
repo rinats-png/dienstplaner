@@ -101,6 +101,14 @@ ausgeliefert wird der genannte Commit.
   passen zusammen (0 Treffer, Exit 0). `bestand-lesen.mjs` läuft gegen die echte Ablage.
 - Der Ablauf selbst wurde am 07.12. von Hand erfolgreich durchgeführt ([E8-PROTOKOLL](E8-PROTOKOLL-2026-12-07.md)).
   Das belegt das Vorgehen, **nicht** diese Skripte.
+- Mit echtem Docker auf einem Wegwerf-Runner (W234, Zweig `w226/docker-erprobung`, synthetische Daten, restic lokal,
+  [Lauf 47778146541](https://github.com/rinats-png/dienstplaner/actions/runs/47778146541)): Trockenlauf; Erfolg; ungesundes
+  Bild mit Rückweg; `SIGTERM` in „angehalten“ und „gewechselt“; gesperrter Commit und gesperrtes Rückwegbild; zweiter Lauf
+  desselben Commits. Fachbestand und `zustand/` blieben gleich; ausgenommen die zwei Laufvermerke, die der Server bei jedem
+  Start selbst schreibt (`aufraeumen:letzter`, `datenschutzlauf:letzter`). Nicht der VPS: kein Caddy, kein `ssh`.
+- Dabei festgestellt: `compose.yml` verlangt `IMAGE_DIGEST` auch bei überschriebenem Bild. Die `.env` muss die Zeile
+  enthalten, sonst bricht schon die Vorprüfung ab. Der Rückweg nach `SIGTERM` in „gewechselt“ dauerte rund 80 s
+  (Ursache nicht untersucht).
 
 ## 5. Weiter beim Betreiber
 
@@ -117,8 +125,7 @@ ausgeliefert wird der genannte Commit.
 2. Mit Freigabe für die VPS-Berührung: `--pruefen` gegen den VPS. Prüft `ssh`-Zugang ohne Rückfrage, Pfade, Werkzeuge und
    die Annahme `CENTRIC_PROD_IMAGE=<Bild-ID>`.
 3. Mit Deploy-Freigabe: ein echter `--ausfuehren`-Lauf ohne Handeingriff, mit Protokoll. Erst damit ist die Auflage belegt.
-4. Ein Rückweg mit echtem Docker (etwa auf einem Staging- oder lokalen Compose-Aufbau mit absichtlich fehlerhaftem Bild);
-   bisher nur mit Attrappen belegt. Ebenso offen: `deploy-smoke.mjs` in der Probe mit der produktiven `.env`.
+4. Offen bleibt: `deploy-smoke.mjs` in der Probe mit der produktiven `.env`.
 
 ## 7. Grenzen
 
