@@ -25,7 +25,7 @@
    - Die Leser schreiben nie zurück und lesen keine Uhr.
    - Es zählen nur eigene Felder (Object.hasOwn); ein Feld mit Wert undefined gilt als fehlend (JSON speichert es nie).
    ========================================================================== */
-import { BETRIEBSZONE, zoneErlaubt, kalendertagEcht } from "./betriebszeit.mjs";
+import { BETRIEBSZONE, zoneErlaubt, kalendertagEcht, betriebstag } from "./betriebszeit.mjs";
 
 /** Ergebnis von zeitmodellVon für jeden Wert außer „fehlt“ und genau 2. */
 export const UNBEKANNT = "UNBEKANNT";
@@ -262,4 +262,66 @@ export function stempelLesenRueckfall(e, schluesselTag, opt = {}) {
     if (ende === undefined) return null;
   }
   return { zone: BETRIEBSZONE, start: schluesselTag, ende, befunde: [...p.befunde] };
+}
+
+/* ==========================================================================
+   SCHRITT 4 — Schreiber (Plan § 2.1, § 2.2 R-S1…R-S4, § 5 Schritt 4)
+
+   Reine Funktion: welche Zeitmodell-Felder bekommt der Stempel, den der Handler gerade anlegt?
+   - Beginn (art "start"): nur bei eingeschaltetem Schalter (schalter true) → Modell 2.
+   - Ende (art "ende") an einen offenen Beginn: das Modell bestimmt der gespeicherte Beginn, nicht der Schalter (R-S2):
+     Beginn Modell 2 (vollständige Signatur, zeitmodell 2, Zone erlaubt) → Ende Modell 2, auch bei Schalter AUS;
+     Beginn Modell 1 → Ende Modell 1, auch bei Schalter AN (T-LEG-3).
+   - Ende ohne Beginn (START_FEHLT, neuer Datensatz; R-S3): bleibt Modell 1, auch bei Schalter AN. Entscheidung D7: Ein
+     solcher Datensatz hätte nie eine vollständige Signatur (startKalendertag und zeitStart fehlen) und trüge dauerhaft
+     den Befund ZEITMODELL_SIGNATUR_UNVOLLSTAENDIG; die Leitung vervollständigt ihn über die Korrektur wie bisher.
+   - Neue Felder entstehen nur im Schreibvorgang, der Beginn bzw. Ende anlegt (R-S1); nie an bestehenden Datensätzen.
+   - Die Kalendertage kommen aus genau dem Zeitpunkt, der startAm/endeAm bekommt (I1, I2): betriebstag(jetzt, zone).
+   - eingegangenAm ist immer der Eingang (E3), online und offline; online gibt es keine Gerätezeit (Plan § 2.3).
+   - Fremder Zonenverlauf (Daten aus einem späteren Bild): kein Schreiben (fail-closed, 409 ZEITMODELL_UNBEKANNT).
+   Die Funktion liest weder Uhr noch Umgebung noch Datei.
+   ========================================================================== */
+
+/** Version der Zonenzuordnung in Stufe 1 (implizit, Plan § 2.4). */
+export const ZEITZONEN_VERSION = 1;
+
+/** Zeitquellen eines Stempels (Plan § 2.1, vollständige Abbildung von stempelEreignis). */
+export const ZEITQUELLEN = Object.freeze(["eingang", "eingang_ersatz", "geraet_ungeprueft", "geraet_berichtigt", "geraet"]);
+
+/**
+ * @param {{
+ *   m: object, alt: unknown, art: "start"|"ende", schalter: boolean, jetzt: Date, eingang: Date,
+ *   ereignis: {quelle: string, info: any}, begrenzt?: boolean }} p
+ *   m: der Betrieb (für zoneZum); alt: der bestehende Stempel des Schlüssels (leer bei Beginn);
+ *   jetzt: der Zeitpunkt, der startAm/endeAm bekommt (nach dem Klemmen); eingang: Serverzeit beim Eintreffen;
+ *   ereignis: Ergebnis von stempelEreignis (quelle, info); begrenzt: das Ende wurde auf den Beginn begrenzt.
+ * @returns {{ok: true, felder: Record<string, any>} | {ok: false, code: string, grund: string}}
+ */
+export function zeitmodellFelder({ m, alt, art, schalter, jetzt, eingang, ereignis, begrenzt = false }) {
+  const keine = { ok: /** @type {const} */ (true), felder: {} };
+  const e = istDatensatz(alt) ? alt : null;
+  const folgtBeginn = art === "ende" && e !== null && Boolean(e.start);
+  if (art === "start" ? !schalter : !(folgtBeginn && beginnModellZwei(e))) return keine;
+  if (!(jetzt instanceof Date) || !Number.isFinite(jetzt.getTime()) || !(eingang instanceof Date) || !Number.isFinite(eingang.getTime()))
+    throw new RangeError("zeitmodellFelder: Zeitpunkte fehlen.");
+  let zone;
+  if (art === "start") {
+    const z = zoneZum(m, jetzt);
+    if (!z.zone) return { ok: false, code: ZEITMODELL_UNBEKANNT_CODE, grund: ZEITMODELL_UNBEKANNT_TEXT };
+    zone = z.zone;
+  } else {
+    zone = /** @type {Record<string, any>} */ (e).zeitzone;                          // R-S4: das Ende nutzt die Zone des Beginns
+  }
+  const quelle = ZEITQUELLEN.includes(ereignis && ereignis.quelle) ? ereignis.quelle : "eingang";
+  const info = ereignis && ereignis.info && typeof ereignis.info === "object" ? ereignis.info : null;
+  const zeitX = {
+    quelle,
+    eingegangenAm: eingang.toISOString(),
+    ...(info ? { geraetAm: info.geraetAm ?? null, gesendetAm: info.gesendetAm ?? null, versatzMs: info.versatzMs ?? null } : {}),
+    ...(art === "ende" && begrenzt ? { aufBeginnBegrenzt: true } : {}),
+  };
+  const tag = betriebstag(jetzt, zone);
+  return art === "start"
+    ? { ok: true, felder: { zeitmodell: 2, zeitzone: zone, zeitzonenVersion: ZEITZONEN_VERSION, startKalendertag: tag, zeitStart: zeitX } }
+    : { ok: true, felder: { endeKalendertag: tag, zeitEnde: zeitX } };
 }

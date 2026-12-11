@@ -216,6 +216,28 @@
         "H-33: ausdrückliche Produktionsfreigabe; Migration je Betrieb nur nach Bestätigung der Leitung, mit Trockenlauf, Wiederherstellung und Rückwärtskompatibilität."
       ],
       "quelle": "server/lib/entwurfsmodell.mjs; docs/acc45/ENTSCHEIDUNGSVORLAGE-VEROEFFENTLICHUNG-ENTWURF.md; docs/acc45/P18-SCHNITT.md"
+    },
+    {
+      "id": "zeitmodell-2",
+      "name": "Zeitmodell 2 für neue Stempel (WP-ZEIT, ZEIT-B Stufe 1)",
+      "variablen": [
+        "CENTRIC_ZEITMODELL"
+      ],
+      "stand": "Im Code (server/lib/schalter.mjs zeitmodellZwei, server/lib/zeitmodell.mjs, server/funktionen/daten.mjs), Vorgabe AUS, nur genau 2 schaltet ein; ein Ende folgt dem Modell seines Beginns (R-S2).",
+      "gruende": [
+        "Betreiberentscheidungen E1 bis E8 (2026-11-14) sind keine Produktionsfreigabe; Stempel sind unveränderlich, Modell-2-Daten bleiben nach dem Einschalten bestehen."
+      ],
+      "vorbedingungen": [
+        "Rücksprungsperre L3 als dauerhafte Invariante (Plan 3.5): Hatte ein Bild je CENTRIC_ZEITMODELL=2, wird kein Bild älter als der Commit dieses Schritts aktiv oder vorherig; .env.vor-deploy-* nicht auf ein solches Bild zurücklegen; S-5 nur auf ein Bild ab diesem Schritt. Das Feld ist Freitext und wird nicht maschinell geprüft.",
+        "T-RB-1 (pruefungen/zeitmodell-ruecksprung.test.js) grün gegen das als vorherig gelistete Bild; Kollisionsscan (werkzeug/erkennung-zeitmodell-kollision.mjs) auf einer Sicherungskopie oder die Rückfallregel mit CENTRIC_ZEITMODELL_SEIT (Plan 3.6, 10 N4); CENTRIC_ZEITMODELL_SEIT wird zusammen mit dem ersten Einschalten gesetzt.",
+        "Unabhängiges Opus-Review des Schreibers (Datenmodell, Integrität, Rücksprung) und Opus-Datenschutzreview (Sicht, Auskunft); Auskunftserläuterung der neuen Felder (ZEIT-E Rest); Staging-Lauf mit 2.",
+        "Betreiberinformation zur Freigabe nennt die dauerhafte Lücke: keine Gerätezeit bei Online-Stempeln bis ZEIT-D (Plan 2.3), keine Migration, Altdaten unverändert.",
+        "Ausdrückliche Betreiberfreigabe des Einschaltens (CENTRIC_ZEITMODELL=2 in der Produktion)."
+      ],
+      "quelle": "docs/acc45/ZEIT-B-STUFE1-PLAN.md; docs/acc45/ZEIT-BETRIEBSTAG-VERTRAG.md",
+      "ssotPakete": [
+        "WP-ZEIT"
+      ]
     }
   ]
 }

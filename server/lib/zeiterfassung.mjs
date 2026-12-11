@@ -453,7 +453,9 @@ const zeitLesen = (x) => {
  * @param {any} rumpf  { clientEventId?, erfasstAm?, gesendetAm?, offline? }
  * @param {Date} eingang  Serverzeit beim Eintreffen
  * @returns {{ fehler: string } | { id: string|null, zeitpunkt: Date, offline: boolean,
- *   markierungen: string[], info: object|null }}
+ *   markierungen: string[], info: object|null, quelle: string }}
+ *   `quelle` (ZEIT-B Schritt 4, Plan § 2.1): woher der maßgebliche Zeitpunkt stammt — eingang | eingang_ersatz |
+ *   geraet_ungeprueft | geraet_berichtigt | geraet. Zusatzfeld außerhalb von `info`; `info` bleibt unverändert.
  */
 export function stempelEreignis(rumpf, eingang = new Date()) {
   const r = rumpf && typeof rumpf === "object" ? rumpf : {};
@@ -468,20 +470,20 @@ export function stempelEreignis(rumpf, eingang = new Date()) {
   const gesendet = zeitLesen(r.gesendetAm);
   const verzug = erfasst !== null && gesendet !== null ? gesendet - erfasst : null;
   const offline = r.offline === true || (verzug !== null && verzug > ONLINE_FENSTER_MS);
-  if (!offline) return { id, zeitpunkt: eingang, offline: false, markierungen: [], info: null };
+  if (!offline) return { id, zeitpunkt: eingang, offline: false, markierungen: [], info: null, quelle: "eingang" };
 
   const markierungen = ["OFFLINE_ERFASST"];
   const abweichend = () => { if (!markierungen.includes("GERAETEZEIT_ABWEICHEND")) markierungen.push("GERAETEZEIT_ABWEICHEND"); };
   const versatz = gesendet !== null ? ein - gesendet : null;
-  let zeit;
-  if (erfasst === null) { abweichend(); zeit = ein; }
-  else if (versatz === null) { abweichend(); zeit = erfasst; }
-  else if (Math.abs(versatz) > UHR_TOLERANZ_MS) { abweichend(); zeit = erfasst + versatz; }
-  else zeit = erfasst;
+  let zeit, quelle;
+  if (erfasst === null) { abweichend(); zeit = ein; quelle = "eingang_ersatz"; }
+  else if (versatz === null) { abweichend(); zeit = erfasst; quelle = "geraet_ungeprueft"; }
+  else if (Math.abs(versatz) > UHR_TOLERANZ_MS) { abweichend(); zeit = erfasst + versatz; quelle = "geraet_berichtigt"; }
+  else { zeit = erfasst; quelle = "geraet"; }
   /* Nie in der Zukunft (Nachprüfung): Was nach dem Eingang liegt, gilt als
      Eingang — ohne Toleranz. Markiert wird erst ab UHR_TOLERANZ_MS; darunter
      ist es ehrlicher Uhrversatz. */
-  if (zeit > ein) { if (zeit > ein + UHR_TOLERANZ_MS) abweichend(); zeit = ein; }
+  if (zeit > ein) { if (zeit > ein + UHR_TOLERANZ_MS) abweichend(); zeit = ein; quelle = "eingang_ersatz"; }
   if (ein - zeit > OFFLINE_MAX_ALTER_MS) markierungen.push("OFFLINE_ALT");
   /* Nur geprüfte Zeitpunkte werden gespeichert, nie die Rohangabe (Review L4). */
   const info = { offline: true,
@@ -489,7 +491,7 @@ export function stempelEreignis(rumpf, eingang = new Date()) {
     gesendetAm: gesendet !== null ? r.gesendetAm : null,
     eingangAm: eingang.toISOString(), versatzMs: versatz,
     zeitAm: new Date(zeit).toISOString() };
-  return { id, zeitpunkt: new Date(zeit), offline: true, markierungen, info };
+  return { id, zeitpunkt: new Date(zeit), offline: true, markierungen, info, quelle };
 }
 
 /**
