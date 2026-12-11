@@ -84,7 +84,7 @@ describe("WP-I24 Auskunft über /api/auskunft", () => {
     ({ sitzungAnlegen } = await import("../server/lib/sitzungen.mjs"));
     const B = await import("../server/lib/bestand.mjs");
     await B.bestandSchreiben(laden(), RAUM, { version: 9, mandanten: [betrieb("m1", [person("a1"), person("l1", "leitung")]), betrieb("m2", [person("a1")])] }, { durch: "Pruefung" });
-    expect(await standSchreiben(laden(), { raum: RAUM, person: "a1", betrieb: "m1", art: "eigen" }, zellen, Date.now())).toBe(true);
+    expect(await standSchreiben(laden(), { raum: RAUM, person: "a1", betrieb: "m1", art: "eigen" }, zellen, Date.parse("2099-05-10T00:00:00Z"))).toBe(true);
   });
   afterAll(async () => { await rm(wurzel, { recursive: true, force: true }); });
 

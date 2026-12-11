@@ -331,13 +331,13 @@ describe("Golden: Ruhegrenze und Dienste in Folge", () => {
       const r = kern(ruhe);
       const ids = [...r.direkt, ...r.nahe].map((k) => k.personId);
       expect(ids, `Ruhegrenze ${ruhe}`).toEqual(expect.arrayContaining(["f5", "f2"]));
-      expect(ids, `Ruhegrenze ${ruhe}`).not.toContain("f6");
-      expect(ids, `Ruhegrenze ${ruhe}`).not.toContain("f6c");
+      expect(ids, `Ruhegrenze ${ruhe}`).not.toContain("f6"); // kollision-ok: feste Personenkennung im Testdatensatz
+      expect(ids, `Ruhegrenze ${ruhe}`).not.toContain("f6c"); // kollision-ok: feste Personenkennung im Testdatensatz
       expect(r.andere, `Ruhegrenze ${ruhe}: f6, f6c und die ausgefallene Person selbst`).toBe(3);
     }
     /* Die Grenze ist die Einstellung des Betriebs: mit 5 ist der Lauf von fünf schon gesperrt, mit 7 der von sechs zulässig. */
     const fuenf = kern(11, 5), sieben = kern(11, 7);
-    expect([...fuenf.direkt, ...fuenf.nahe].map((k) => k.personId)).not.toContain("f5");
+    expect([...fuenf.direkt, ...fuenf.nahe].map((k) => k.personId)).not.toContain("f5"); // kollision-ok: feste Personenkennung im Testdatensatz
     expect(sieben.direkt.map((k) => k.personId)).toContain("f6");
     expect(sieben.nahe.map((k) => k.personId)).toContain("f6c");
   });
