@@ -20,4 +20,4 @@ Es wurde keine Acronis-Sicherung für diesen Wechsel behauptet; die Skriptsicher
 Von außen: App `/`, `/gesund`, `/impressum` und die Website je 200; Auslieferungs-Bundle enthält den neuen Impressumstext und die Anzeigeliste `impressum`+`datenschutz` (AGB/AVV/VVT nicht angezeigt, D-01 A);
 Selbstregistrierung/Selbststart-Schnittstellen ohne Anmeldung 401. Log seit Start ohne kritische Zeilen.
 
-**Offen (intern, kein Livegang-Blocker):** Prüfpunkte I-01 bis I-06 in `docs/legal/RECHTSTEXTE-PRUEFPUNKTE.md`; Mutantenlauf des Skripts mit eingetragenem Digest zur Testgüte lief bei Abschluss noch.
+**Offen (intern, kein Livegang-Blocker):** Prüfpunkte I-01 bis I-06 in `docs/legal/RECHTSTEXTE-PRUEFPUNKTE.md`. Mutantenlauf des Skripts mit eingetragenem Digest: 18/18 erkannt, Attrappentest 74/74.
