@@ -157,9 +157,9 @@ test.describe.serial("Geführte 2FA-Einrichtung (Nr. 47)", () => {
       await expect(nachher).toBeVisible();
       await expect(nachher.locator("[data-faktor-erfolg]")).toContainText("Der zweite Faktor ist eingerichtet");
       await expect(nachher.locator("[data-faktor-anmeldung]")).toContainText("Zugangscode");
-      await nachher.getByText("Neues Smartphone").click();
+      await nachher.locator("summary", { hasText: "Neues Smartphone" }).click();
       await expect(nachher.locator("[data-faktor-wechsel]")).toContainText("Leitung oder den Betreiber");
-      await nachher.getByText("Smartphone verloren oder kaputt").click();
+      await nachher.locator("summary", { hasText: "Smartphone verloren oder kaputt" }).click();
       await expect(nachher.locator("[data-faktor-verlust]")).toContainText("Wiederherstellungscodes");
       await expect(nachher.locator('a[href^="mailto:"]')).toBeVisible();
       await expect(page.locator("[data-faktor-verwahren]"), "Codes nicht mehr im Dokument").toHaveCount(0);
