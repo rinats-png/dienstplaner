@@ -135,6 +135,15 @@ Folge für Browserläufe: Solange die Rechtstexte Entwurf sind, bieten Startseit
 Texte (oder eine Attrappe für `GET /starten/modus` samt freier Texte) und gehören erst mit der Freigabe angepasst.
 Serverläufe (`pruefungen/serverlauf.mjs`) laufen ohne offene Anlage wie das Bild; `CENTRIC_PRUEF_ANLAGE=offen` öffnet sie nur
 im lokalen Prüfserver (Vorlauf `pruefungen/hilfen/anlage-offen.mjs`, wirkt nur mit `VITEST=true`).
+`pruefungen/rechte.mjs` sendet beim Selbststart den freigegebenen Stand aus dem Code (`FREIGEGEBENER_STAND`); solange keiner freigegeben ist,
+einen Teststand (Vorgabe `R3-test`, änderbar über die **reine Prüfvariable `CENTRIC_PRUEF_RECHTSTEXT_STAND`**: sie wirkt nur im Prüfskript,
+nie im Server, und steht in keiner Umgebung des Betriebs). Geschlossen (403, nichts entsteht) gilt dort nur als Soll, wenn nichts
+freigegeben ist; ist ein Stand freigegeben, sind 403, 400 und 409 Fehler der Prüfung.
+Die Löschkette des Selbststarts in `rechte.mjs` (Raum löschen, Codes führen ins Leere, Vorsilbe `t-` wieder frei, Nachfassliste leer)
+läuft gegen das Bild nur bei offener Anlage; sonst steht sie als „ÜBERSPRUNGEN“ im Protokoll und ist serverseitig durch
+`pruefungen/selbststart-vollstaendig.test.js` (F) und `pruefungen/selbststart-abbruch.test.js` gedeckt (beide laufen in
+`npm run pruefung:selbststart-schalter`, also in der CI).
+`pruefungen/sicherung.mjs` legt ihren Prüfbetrieb über `/einrichten` an; ohne `CENTRIC_ADMIN` gilt der feste CI-Prüfschlüssel.
 `werkzeug/zugaenge-anlegen.sh` meldet den geschlossenen Selbststart und nimmt den Stand als `CENTRIC_EINWILLIGUNG_STAND` an;
 `werkzeug/datenvertraeglichkeit.mjs` nimmt ihn ebenso und meldet einen fehlenden Selbststart-Betrieb als verringerte Abdeckung.
 

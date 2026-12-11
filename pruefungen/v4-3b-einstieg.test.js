@@ -130,7 +130,7 @@ const RE_ATTRIBUT = /\b(id|htmlFor|type|name|autoComplete|autoFocus|autoCapitali
 const attributeIn = (text) => [...text.matchAll(RE_ATTRIBUT)].map((m) => `${m[1]}=${m[2]}`);
 /** Basis b9ab081a (git show, LF): Anzahl und SHA-256 der Attributliste je sicherheitsrelevanter Datei. */
 const ATTRIBUTE_BASIS = {
-  [MAIN]: [40, "b822929f4ccf2338ae05bf27c99ef75042ed5cdc5bff407e3876d5e6ee1dd103"],
+  [MAIN]: [40, "73807bc50a0a65ffb80b976a698c12af079713edd8fc6d8a783a1b627f004604"],
   /* Pin-Neubasierung 2026-12-02: Betreiber-Ersteinrichtung des zweiten Faktors in der Anmeldemaske (Betreiberentscheidung),
      nur Logik, keine Form-/Farbwerte. betreiber-2fa.jsx: 9 → 10 Attribute (neues Hinweisfeld, Attributliste neu gemessen). */
   [ZF]: [10, "c13e0662da949ace85c24c639b6c54c0982f97d4a1d53b6561966ca1def2bb9c"],
@@ -204,12 +204,13 @@ const ATTRIBUTE_BASIS = {
    Pin-Neubasierung 2026-12-11 (SELBSTSTART-1, Option B, B1): main.jsx — SelbstStarten und Einstieg fragen GET /starten/modus,
    zeigen „Selbst starten“ / „Betrieb anlegen und testen“ und das Formular nur bei Angebot, passendem Rechtstextstand und freien
    Pflichttexten, ergänzen das Zustimmungsfeld (EinwilligungFeld aus konto.jsx, id selbst-einwilligung: Attribute 39 → 40) samt
-   Rechtsfenster und senden die Zustimmung im Rumpf. Keine Form-/Farbwerte, keine neuen Inline-Stile (die Stile des Felds stehen
+   Rechtsfenster und senden die Zustimmung im Rumpf; Absenden ohne Zustimmung zeigt einen Hinweis am Feld (EINWILLIGUNG_FEHLT) statt eines
+   stumm gesperrten Knopfs (disabled ohne !angenommen). Keine Form-/Farbwerte, keine neuen Inline-Stile (die Stile des Felds stehen
    in konto.jsx). Prüfung: pruefungen/selbststart-oberflaeche.test.js. */
 const NEUBASIS_SHA256 = {
   "src/rechtstexte.jsx": "c05873aed6ae942a84bd9197dc379e5d4fa0b56e496dfa44fa203117c374c396",
   "src/verlustweg.jsx": "ecd2a9f16d57deca5e25b86e0106a98b16a20e29dc2677d4a2b4bc4732017998",
-  "src/main.jsx": "5ff61dc735d303ca4211a1a93a49f43d913d3931a5f9dbb68f0fee0c539bde11",
+  "src/main.jsx": "d6700db9d60678b9b1cc770cfa4a19768ebada1aa7fdb7f3fed38f38745e4e8f",
   "src/betreiber-2fa.jsx": "63cceaf7965766dc3d13c87c586f0ebc9d9364efddd24e39b8d260b7b023b75c",
 };
 

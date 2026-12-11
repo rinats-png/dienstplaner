@@ -453,6 +453,7 @@ function SelbstStarten({ onZurueck, onFertig }) {
      Selbststart anbietet, sein Rechtstextstand zu den eingebauten Texten passt und diese frei von Entwurf und Platzhaltern sind. */
   const [modus, setModus] = useState(undefined);
   const [angenommen, setAngenommen] = useState(false);
+  const [einwFehler, setEinwFehler] = useState(null);
   const [recht, setRecht] = useState(null);
   const bereit = selbststartBereit(modus);
   useEffect(() => {
@@ -476,7 +477,9 @@ function SelbstStarten({ onZurueck, onFertig }) {
     subplaner: "Schichtverantwortung", mitarbeiter: "Beschäftigte", betriebsrat: "Betriebsrat" };
 
   const starten = async () => {
-    if (!name.trim() || !branche || laeuft || !bereit || !angenommen) return;
+    if (!name.trim() || !branche || laeuft || !bereit) return;
+    /* Ohne Zustimmung geht nichts hinaus; der Hinweis steht sichtbar am Feld statt eines stumm gesperrten Knopfs. */
+    if (!angenommen) { setEinwFehler(EINWILLIGUNG_FEHLT); return; }
     setLaeuft(true); setFehler(null);
     try {
       const a = await fetch("/starten", { method: "POST",
@@ -643,18 +646,19 @@ function SelbstStarten({ onZurueck, onFertig }) {
               background: C.bg, color: C.text }} />
         </div>
 
-        <EinwilligungFeld F={C} id="selbst-einwilligung" angenommen={angenommen} onAendern={setAngenommen} onLesen={setRecht} />
+        <EinwilligungFeld F={C} id="selbst-einwilligung" angenommen={angenommen}
+          onAendern={(b) => { setAngenommen(b); if (b) setEinwFehler(null); }} fehler={einwFehler} onLesen={setRecht} />
 
         {fehler && (
           <div role="alert" style={{ padding: "13px 16px", borderRadius: "var(--v4-r-mittel)",
             background: C.dangerLight, color: C.danger, fontSize: 13.5, lineHeight: 1.5 }}>
             {fehler}</div>)}
 
-        <button onClick={starten} disabled={!name.trim() || !branche || laeuft || !angenommen}
+        <button onClick={starten} disabled={!name.trim() || !branche || laeuft}
           style={{ width: "100%", padding: 15, fontSize: 15.5, fontWeight: 600, borderRadius: "var(--v4-r-pille)",
             border: "none", fontFamily: "inherit",
-            cursor: name.trim() && branche && angenommen && !laeuft ? "pointer" : "default",
-            background: name.trim() && branche && angenommen && !laeuft ? C.accent : C.lineStark, color: C.aufAkzent }}>
+            cursor: name.trim() && branche && !laeuft ? "pointer" : "default",
+            background: name.trim() && branche && !laeuft ? C.accent : C.lineStark, color: C.aufAkzent }}>
           {laeuft ? "Wird angelegt …" : "Betrieb anlegen"}</button>
 
         <div style={{ fontSize: 12, color: C.dim, textAlign: "center", lineHeight: 1.5 }}>
@@ -674,7 +678,7 @@ function SelbstStarten({ onZurueck, onFertig }) {
 /* WP-18: Einlösen einer Einladung auf der Anmeldeseite (hier statt oben, fern der Kopfzeilen anderer Arbeit). */
 import { EinladungEinstieg } from "./ansichten/einladungen.jsx";
 /* W5: Konto mit E-Mail und Passwort (Registrierung, Bestätigungslink, erstes Passwort, Arbeitsbereich) — src/konto.jsx. */
-import { KontoEinstieg, VerifizierenSeite, ZuruecksetzenSeite, EinwilligungFeld, Hinweis, selbststartBereit, selbststartEinwilligung } from "./konto.jsx";
+import { KontoEinstieg, VerifizierenSeite, ZuruecksetzenSeite, EinwilligungFeld, Hinweis, selbststartBereit, selbststartEinwilligung, EINWILLIGUNG_FEHLT } from "./konto.jsx";
 import { istVerifizierungsAdresse, istZuruecksetzAdresse } from "./lib/konto-api.js";
 
 function Einstieg() {

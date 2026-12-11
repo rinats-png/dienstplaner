@@ -24,7 +24,12 @@ const pruef = (t, b, z) => { if (b) { ok++; console.log("  BESTANDEN ", t, z ? "
 /* SELBSTSTART-1 (Option B): Die öffentliche Anlage (POST /starten) ist ohne freigegebenen Rechtstextstand geschlossen — auch
    im Bild und im Prüfserver ohne Vorlauf. Der Prüfbetrieb entsteht deshalb wie bei den anderen Serverläufen (vollausgabe.mjs):
    Betreibercode über /einrichten (Verwalterschlüssel), Raum über /api/bestand-anlegen, dann der Leitungscode der Leitungsperson. */
-const ADMIN = process.env.CENTRIC_ADMIN || "testgeheim";
+/* Der Verwalterschlüssel kommt aus CENTRIC_ADMIN. Die CI ruft diese Prüfung gegen den Container ohne diese Variable auf
+   (pruefung.yml, „Sicherung außer Haus“); dessen Schlüssel ist der feste Prüfschlüssel der CI („ci-geheim“, container-neu.sh,
+   deploy.yml). Ohne Angabe gilt deshalb dieser — er steht in der CI-Konfiguration und schützt nichts. Der Vorlauf
+   (werkzeug/betreiber-faktor-vorlauf.mjs) liest CENTRIC_ADMIN erst beim Aufruf und trägt den Wert für den Nachweis des zweiten Faktors. */
+process.env.CENTRIC_ADMIN ||= "ci-geheim";
+const ADMIN = process.env.CENTRIC_ADMIN;
 const RAUM = "sicherung-probe";
 async function zugang(rolle, person) {
   const d = await (await fetch(`${BASIS}/einrichten`, { method: "POST",

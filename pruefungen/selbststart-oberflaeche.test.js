@@ -20,7 +20,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import * as K from "../src/lib/konto-api.js";
 import { RECHTSTEXT_REVISION, RECHTSTEXT_PRUEFSUMME, RECHTSTEXT_STAND, RECHTSTEXTE_PFLICHT } from "../src/lib/rechtstext-stand.js";
 import { RECHTSTEXTE } from "../src/rechtstexte.jsx";
-import { Registrieren, KontoEinstieg, EinwilligungFeld, rechtstexteFreigegeben, selbststartBereit, selbststartEinwilligung } from "../src/konto.jsx";
+import { Registrieren, KontoEinstieg, EinwilligungFeld, rechtstexteFreigegeben, selbststartBereit, selbststartEinwilligung, EINWILLIGUNG_FEHLT } from "../src/konto.jsx";
 import { RECHTSTEXTE_PFLICHT as SERVER_PFLICHT, FREIGEGEBENER_STAND } from "../server/lib/einwilligung.mjs";
 
 const quelle = (p) => readFileSync(new URL(p, import.meta.url), "utf8");
@@ -224,8 +224,10 @@ describe("Selbststart-Maske (src/main.jsx)", () => {
     expect(maske).toContain("einwilligung: selbststartEinwilligung()");
     expect(maske).toContain("<EinwilligungFeld");
     expect(maske).toMatch(/onLesen=\{setRecht\}/);
-    expect(maske).toMatch(/if \(!name\.trim\(\) \|\| !branche \|\| laeuft \|\| !bereit \|\| !angenommen\) return;/);
-    expect(maske).toMatch(/disabled=\{!name\.trim\(\) \|\| !branche \|\| laeuft \|\| !angenommen\}/);
+    expect(maske).toMatch(/if \(!name\.trim\(\) \|\| !branche \|\| laeuft \|\| !bereit\) return;/);
+    /* Ohne Zustimmung: nichts geht hinaus, der Hinweis steht sichtbar am Feld (aria-describedby über `fehler`). */
+    expect(maske).toMatch(/if \(!angenommen\) \{ setEinwFehler\(EINWILLIGUNG_FEHLT\); return; \}[\s\S]*fetch\("\/starten"/);
+    expect(maske).toMatch(/fehler=\{einwFehler\}/);
     expect(maske).toContain("const bereit = selbststartBereit(modus);");
     expect(maske).toMatch(/\{!bereit \? \(\s*<Hinweis/);
     expect(maske).toContain('fetch("/starten/modus")');
@@ -238,6 +240,19 @@ describe("Selbststart-Maske (src/main.jsx)", () => {
     expect(preise).toMatch(/\{onStarten && \(<>\s*<button onClick=\{onStarten\}/);
     /* Es gibt keinen anderen Weg in die Maske. */
     expect([...main.matchAll(/setSelbst\(true\)/g)]).toHaveLength(2);
+  });
+
+  it("Registrieren: ohne Zustimmung geht nichts hinaus, der Hinweis steht am Feld; der Text gleicht dem des Servers", async () => {
+    const q = quelle("../src/konto.jsx");
+    expect(q).toMatch(/if \(!angenommen\) \{ setEinwFehler\(EINWILLIGUNG_FEHLT\); return; \}\s*setLaeuft\(true\)/);
+    expect(q).toMatch(/fehler=\{einwFehler\}/);
+    const h = html(React.createElement(EinwilligungFeld, { id: "t", angenommen: false, onAendern() {}, onLesen() {}, fehler: EINWILLIGUNG_FEHLT }));
+    expect(h).toContain('role="alert"');
+    expect(h).toContain('aria-describedby="t-fehler"');
+    expect(h).toContain("Allgemeinen Geschäftsbedingungen");
+    const { EINWILLIGUNG_HINWEISE } = await import("../server/lib/einwilligung.mjs");
+    /* Dieselbe Aussage wie der Hinweis des Servers (Schluss „und sie annimmst“ statt „und die Bedingungen annimmst“). */
+    expect(EINWILLIGUNG_FEHLT).toBe(EINWILLIGUNG_HINWEISE.fehlt.replace("und die Bedingungen annimmst", "und sie annimmst"));
   });
 
   it("Pin: ist ein Rechtstextstand freigegeben, sendet die Maske die Zustimmung zu genau diesem Stand", () => {

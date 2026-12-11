@@ -63,6 +63,9 @@ export function rechtstexteFreigegeben(texte = RECHTSTEXTE, pflicht = RECHTSTEXT
   });
 }
 
+/** Hinweis, wenn Absenden ohne Zustimmung versucht wird (sichtbar am Feld, role=alert, verknüpft über aria-describedby). */
+export const EINWILLIGUNG_FEHLT = "Bitte bestätige, dass du die Allgemeinen Geschäftsbedingungen und die Datenschutzerklärung gelesen hast und sie annimmst.";
+
 /**
  * Bietet der Server den öffentlichen Selbststart an (Antwort von GET /starten/modus) — und passt der Stand der eingebauten
  * Texte dazu? Sonst gibt es weder Knopf noch Formular. Bei Entwurf oder Platzhaltern in den Pflichttexten ebenso nicht.
@@ -108,6 +111,7 @@ export function Registrieren({ F = C, api = K, onAnmelden, angebot = null, texte
   /* SELBSTSTART-1: Zustimmung zu den Rechtstexten. Gesendet wird der Stand der eingebauten Texte; der Server nimmt
      ihn nur an, wenn er dem freigegebenen entspricht. */
   const [angenommen, setAngenommen] = useState(false);
+  const [einwFehler, setEinwFehler] = useState(null);
   const [recht, setRecht] = useState(null);
   const freigegeben = rechtstexteFreigegeben(texte);
   const standPasst = !!angebot && angebot.rechtstextStand === RECHTSTEXT_STAND;
@@ -115,10 +119,12 @@ export function Registrieren({ F = C, api = K, onAnmelden, angebot = null, texte
   const [fehler, setFehler] = useState(null);
   const [fertig, setFertig] = useState(null);
   const setze = (k) => (e) => setW((x) => ({ ...x, [k]: e.target.value }));
-  const voll = w.email.trim() && w.vorname.trim() && w.nachname.trim() && w.betriebsname.trim() && angenommen;
+  const voll = w.email.trim() && w.vorname.trim() && w.nachname.trim() && w.betriebsname.trim();
   const senden = async (e) => {
     if (e) e.preventDefault();
     if (!voll || laeuft || !freigegeben || !standPasst) return;
+    /* Ohne Zustimmung geht nichts hinaus; der Hinweis steht sichtbar am Feld statt eines stumm gesperrten Knopfs. */
+    if (!angenommen) { setEinwFehler(EINWILLIGUNG_FEHLT); return; }
     setLaeuft(true); setFehler(null);
     try {
       const d = await api.registrieren({ ...w, email: w.email.trim(),
@@ -142,7 +148,8 @@ export function Registrieren({ F = C, api = K, onAnmelden, angebot = null, texte
       <Feld id="reg-vorname" label="Vorname" F={F} autoComplete="given-name" value={w.vorname} onChange={setze("vorname")} />
       <Feld id="reg-nachname" label="Nachname" F={F} autoComplete="family-name" value={w.nachname} onChange={setze("nachname")} />
       <Feld id="reg-betrieb" label="Name des Betriebs" F={F} autoComplete="organization" value={w.betriebsname} onChange={setze("betriebsname")} />
-      <EinwilligungFeld F={F} id="reg-einwilligung" angenommen={angenommen} onAendern={setAngenommen} onLesen={setRecht} />
+      <EinwilligungFeld F={F} id="reg-einwilligung" angenommen={angenommen}
+        onAendern={(b) => { setAngenommen(b); if (b) setEinwFehler(null); }} fehler={einwFehler} onLesen={setRecht} />
       <Fehler text={fehler} F={F} />
       <button type="submit" disabled={!voll || laeuft} style={knopfStil(F, voll && !laeuft)}>
         {laeuft ? "Wird gesendet …" : "Registrieren"}</button>

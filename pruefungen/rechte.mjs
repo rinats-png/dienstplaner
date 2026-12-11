@@ -14,7 +14,13 @@
    Betrieb laufen lassen.
    ========================================================================== */
 
+import { FREIGEGEBENER_STAND } from "../server/lib/einwilligung.mjs";
+
 const BASIS = process.env.CENTRIC_BASIS || "http://localhost:5173";
+/* Stand der Zustimmung beim Selbststart: der freigegebene aus dem Code; solange keiner freigegeben ist, ein Teststand, der nur von
+   einem Prüfserver mit offener Anlage angenommen wird (CENTRIC_PRUEF_ANLAGE=offen in serverlauf.mjs). Reine Prüfvariable
+   CENTRIC_PRUEF_RECHTSTEXT_STAND: wirkt nicht im Server. */
+const STAND_PRUEFUNG = FREIGEGEBENER_STAND ?? (process.env.CENTRIC_PRUEF_RECHTSTEXT_STAND || "R3-test");
 const GEHEIM = process.env.CENTRIC_ADMIN || "testgeheim";
 const RAUM = "probe2";
 /* Herkunftsadresse für die Bremse — wie in den anderen Prüfläufen. Ohne
@@ -702,12 +708,16 @@ let tBetreiber = null;
   const selbst = await fetch(`${BASIS}/starten`, { method: "POST",
     headers: { "content-type": "application/json", ...herkunft() },
     body: JSON.stringify({ name: "Wegwerf Selbststart", branche: "sonstige", land: "HE",
-      einwilligung: { stand: process.env.CENTRIC_PRUEF_RECHTSTEXT_STAND || "R3-test", texte: ["agb", "datenschutz"] } }) });
+      einwilligung: { stand: STAND_PRUEFUNG, texte: ["agb", "datenschutz"] } }) });
   const selbstD = await selbst.json().catch(() => ({}));
   const anlageOffen = selbst.status === 200 && !!selbstD.raum;
   if (!anlageOffen) {
-    pruef("Selbststart ohne Rechtstextfreigabe: geschlossen (403), es entsteht nichts", selbst.status === 403 && !selbstD.raum,
-      `Status ${selbst.status}`);
+    /* Geschlossen (403) ist nur das Soll, solange im Code nichts freigegeben ist. Ist ein Stand freigegeben, muss der Selbststart
+       mit genau diesem Stand gelingen: 400/409 (Zustimmung abgelehnt, Stand passt nicht) und jedes andere Ergebnis sind Fehler. */
+    pruef("Selbststart ohne Rechtstextfreigabe: geschlossen (403), es entsteht nichts",
+      FREIGEGEBENER_STAND === null && selbst.status === 403 && !selbstD.raum,
+      FREIGEGEBENER_STAND === null ? `Status ${selbst.status}`
+        : `Stand ${FREIGEGEBENER_STAND} ist freigegeben, der Selbststart sollte gelingen; Status ${selbst.status} ${selbstD.code || selbstD.fehler || ""}`);
     const lageNach = await (await fetch(`${BASIS}/lage?tage=7`, { headers: kopf(tBetr) })).json();
     pruef("Die Nachfassliste ist unverändert", (lageNach.selbststarts || []).length === (lageVor.selbststarts || []).length);
     console.log("  ÜBERSPRUNGEN  Selbststart löschen (Anlage geschlossen; serverseitig durch selbststart-vollstaendig.test.js F gedeckt)");
