@@ -79,7 +79,7 @@ export function Verteilung({ sitz, ym }) {
               nm: `${z.person.vorname} ${z.person.nachname}`, abw: z.abw.wochenenden }))} />
         </div>
       </Card>) : <>
-      <Card style={{ overflowX: "auto" }}>
+      <Card role="region" aria-label="Verteilung je Person, blätterbar" tabIndex={0} style={{ overflowX: "auto" }}>
         <table style={{ borderCollapse: "collapse", width: "100%", minWidth: 880 }}>
           <thead><tr>
             <th style={{ textAlign: "left", padding: "14px 20px", borderBottom: `1px solid ${C.lineSoft}`, minWidth: 200 }}>
@@ -139,7 +139,7 @@ export function Verteilung({ sitz, ym }) {
       })()}
       <Card>
         <CardHead right={<Lab>Abweichung vom Mittel</Lab>}>Wochenendnächte je Person</CardHead>
-        <div style={{ padding: "22px 24px 18px", maxHeight: 420, overflowY: "auto" }}>
+        <div role="region" aria-label="Wochenendnächte je Person, blätterbar" tabIndex={0} style={{ padding: "22px 24px 18px", maxHeight: 420, overflowY: "auto" }}>
           <AbweichungsDiagramm zeilen={v.zeilen.slice(0, 24).map((z) => ({ ...z, abwWeNacht: z.abw.weNacht }))}
             wert="abwWeNacht" name={(z) => `${z.person.nachname}, ${z.person.vorname}`} />
         </div>
