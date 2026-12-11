@@ -242,19 +242,19 @@ WP-23 (acc45, 21–36 PT offen) · WP-40 (acc45, 1,5–2,25 PT offen) · WP-28b 
 | W219 N-14: Oberflächenbasis der vier Rollen | Merge 0e49e41f auf acc45/steuerung-archiv | unabhängige Prüfung vor Integration, Freigabezeile |
 | W228 N-14: Messlücke aus dem W218-Review schließen (Backlog a1) | Merge 0e49e41f auf acc45/steuerung-archiv | geprüft laut CENTRIC-STAND 07.12. 09:15 |
 | W223 N-05 a: Klärungsbericht in der Lohnausgabe abrufbar, dunkel (Backlog a4) | Merge 0e49e41f auf acc45/steuerung-archiv | geprüft laut CENTRIC-STAND 07.12. 09:15 |
-| W220 Prüfung Cloudflare Code Mode (Empfehlung: nicht einführen) | Commit 23aef95f ist Vorfahr von acc45 (Dokument CODE-MODE-PRUEFUNG-2026-12-07.md); reine Bewertung/Dokumentation, kein Code-Review, keine Abnahme (H1 backlog-abgleich 2026-12-11) | – |
-| W221 Prüfung TokenEconomizer (Empfehlung: nicht installieren) | Commit 5f4b9c36 ist Vorfahr von acc45 (Dokument TOKENECONOMIZER-PRUEFUNG-2026-12-07.md); reine Bewertung/Dokumentation, kein Code-Review, keine Abnahme (H1 backlog-abgleich 2026-12-11) | – |
+| W220 Prüfung Cloudflare Code Mode (Empfehlung: nicht einführen) | Merge edff3868 auf acc45/steuerung-archiv (W239 Doku-Sammelzweig, Merge 421c4131); Commit 23aef95f ist Vorfahr von acc45 (Dokument CODE-MODE-PRUEFUNG-2026-12-07.md); reine Bewertung/Dokumentation, kein Code-Review, keine Abnahme (H1 backlog-abgleich 2026-12-11) | – |
+| W221 Prüfung TokenEconomizer (Empfehlung: nicht installieren) | Merge a764715c auf acc45/steuerung-archiv (W239 Doku-Sammelzweig, Merge 421c4131); Commit 5f4b9c36 ist Vorfahr von acc45 (Dokument TOKENECONOMIZER-PRUEFUNG-2026-12-07.md); reine Bewertung/Dokumentation, kein Code-Review, keine Abnahme (H1 backlog-abgleich 2026-12-11) | – |
 | DOKU-NACHZUG Überholte Zeilen in ABSCHLUSS-ABGLEICH.md nachziehen (Backlog a8, Rest) | Merge 24d495a7 auf acc45/steuerung-archiv (enthält 559b12bc, 1c3533db vom 2026-12-07); ABSCHLUSS-ABGLEICH.md Kopfabsatz „Nachgezogen am 07.12.2026“ | – |
 | W233 Alarmierung bei voller Platte, Neustart/OOM, falsche Entwarnungen (Nachbesserung W227) | Merge 85108b33 auf acc45/steuerung-archiv | geprüft laut CENTRIC-STAND 07.12. 09:15 |
-| W230 Evaluation Ponytail und ECC (kein belegter Nutzen) | Commit dbf86cea ist Vorfahr von acc45 (Dokument WERKZEUG-PONYTAIL-ECC-2026-12-07.md); reine Bewertung/Dokumentation, kein Code-Review, keine Abnahme (H1 backlog-abgleich 2026-12-11) | – |
+| W230 Evaluation Ponytail und ECC (kein belegter Nutzen) | Merge 2f06ce05 auf acc45/steuerung-archiv (W239 Doku-Sammelzweig, Merge 421c4131); Commit dbf86cea ist Vorfahr von acc45 (Dokument WERKZEUG-PONYTAIL-ECC-2026-12-07.md); reine Bewertung/Dokumentation, kein Code-Review, keine Abnahme (H1 backlog-abgleich 2026-12-11) | – |
 | W231 Integration in eigenem Integrations-Worktree | Merge 7797ba8e auf acc45/steuerung-archiv | geprüft laut CENTRIC-STAND 07.12. 09:15 |
-| W232 Werkzeugstand, Messverfahren, Ausgangsmessung | Commit 05810cf5 ist Vorfahr von acc45 (Dokument WERKZEUG-STAND-MESSUNG-2026-12-07.md und werkzeug/paket-messung.py); reine Bewertung/Dokumentation, kein Code-Review, keine Abnahme (H1 backlog-abgleich 2026-12-11) | – |
+| W232 Werkzeugstand, Messverfahren, Ausgangsmessung | Merge 8f81ed1f auf acc45/steuerung-archiv (W239 Doku-Sammelzweig, Merge 421c4131); Commit 05810cf5 ist Vorfahr von acc45 (Dokument WERKZEUG-STAND-MESSUNG-2026-12-07.md und werkzeug/paket-messung.py); reine Bewertung/Dokumentation, kein Code-Review, keine Abnahme (H1 backlog-abgleich 2026-12-11) | – |
 
 ### Statusstufen
 
 ✓ belegt · T teilweise (z. B. nur Server-Teilumfang) · – nicht erreicht oder nicht belegt. „Staging“, „Freigabe“ und
 „prod.“ stehen nur mit Beleg auf ✓. Gezeigt sind alle Pakete mit mindestens einer erreichten Stufe; alle übrigen
-103 offenen Entwicklungspakete stehen auf allen Stufen auf „–“.
+99 offenen Entwicklungspakete stehen auf allen Stufen auf „–“.
 
 | Paket | Status | impl. | lokal | Review | integr. | Staging | Freigabe | prod. |
 |---|---|---|---|---|---|---|---|---|
@@ -278,7 +278,7 @@ WP-23 (acc45, 21–36 PT offen) · WP-40 (acc45, 1,5–2,25 PT offen) · WP-28b 
 | WP-18 | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
 | WP-19 | IN_PROGRESS | T | T | T | T | – | – | – |
 | WP-20 | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
-| WP-21 | BLOCKED | ✓ | ✓ | ✓ | – | – | – | – |
+| WP-21 | BLOCKED | ✓ | ✓ | ✓ | T | – | – | – |
 | WP-22 | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
 | WP-23 | IN_PROGRESS | T | T | T | T | – | – | – |
 | WP-24 | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
@@ -295,7 +295,7 @@ WP-23 (acc45, 21–36 PT offen) · WP-40 (acc45, 1,5–2,25 PT offen) · WP-28b 
 | WP-37 | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
 | WP-38 | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
 | WP-39 | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
-| WP-40 | IN_PROGRESS | ✓ | ✓ | ✓ | – | – | – | – |
+| WP-40 | IN_PROGRESS | ✓ | ✓ | ✓ | T | – | – | – |
 | WP-41 | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
 | WP-43 | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
 | WP-45 | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
@@ -332,16 +332,20 @@ WP-23 (acc45, 21–36 PT offen) · WP-40 (acc45, 1,5–2,25 PT offen) · WP-28b 
 | WP-I5 | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
 | WP-I6 | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
 | WP-I7 | IN_PROGRESS | T | T | – | T | – | – | – |
+| WP-I9 | BLOCKED | – | – | – | T | – | – | – |
 | WP-I10 | INTEGRATED | ✓ | ✓ | – | ✓ | – | – | – |
 | WP-I11 | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
 | WP-I12 | INTEGRATED | ✓ | ✓ | – | ✓ | – | – | – |
 | WP-I13 | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
 | WP-I14 | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
 | WP-I15 | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
-| WP-I16 | IN_PROGRESS | ✓ | ✓ | – | – | – | – | – |
+| WP-I16 | IN_PROGRESS | ✓ | ✓ | – | T | – | – | – |
 | WP-I17 | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
+| WP-I19 | IN_PROGRESS | – | – | – | T | – | – | – |
+| WP-I20 | IN_PROGRESS | – | – | – | T | – | – | – |
 | WP-I23 | BLOCKED | T | T | – | T | – | – | – |
 | WP-I24 | IN_PROGRESS | T | – | – | T | – | – | – |
+| WP-I31 | IN_PROGRESS | – | – | – | T | – | – | – |
 | SI-P1 | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
 | SI-P2 | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
 | SI-P3 | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
@@ -369,7 +373,7 @@ WP-23 (acc45, 21–36 PT offen) · WP-40 (acc45, 1,5–2,25 PT offen) · WP-28b 
 | QS-3 | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
 | OPT-1 | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
 | OPT-1-F | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
-| OPT-4 | BLOCKED | ✓ | ✓ | ✓ | – | – | – | – |
+| OPT-4 | BLOCKED | ✓ | ✓ | ✓ | T | – | – | – |
 | WR-1 | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
 | WR-2 | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
 | WR-3 | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |

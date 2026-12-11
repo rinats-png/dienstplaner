@@ -710,7 +710,7 @@
         "implementiert": {"wert":true,"beleg":"PR #192 in integration/release-v4"},
         "lokalGetestet": {"wert":true,"beleg":"PR #192 in integration/release-v4"},
         "reviewt": {"wert":true,"beleg":"PR #192 in integration/release-v4"},
-        "integriert": {"wert":false,"beleg":"Teilumfang in PR #183, #192, #211 und #258 integriert (Teil 4: Render-Prüfung an allen acht Viewports); Paket nicht vollständig."},
+        "integriert": {"wert":"teilweise","beleg":"Teilumfang in PR #183, #192, #211 und #258 integriert (Teil 4: Render-Prüfung an allen acht Viewports); Paket nicht vollständig. | Statusnachführung 2026-12-11 (Zweig s2/status-1011, Vorfahr-Prüfung gegen acc45 aad7b042): PR #183 (0828783d), #192 (9b9743e2), #211 (b7271fb3), #213 (08053018), #258 (a5abd89b) in acc45 verifiziert; Querformat, echte Geräte, Bedienabläufe, Kartenansicht offen"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
@@ -1244,7 +1244,7 @@
         "implementiert": {"wert":true,"beleg":"Commits 5d114abd, a7c2948b, ba0d846b; pruefungen/wp40-zugaenglichkeit.test.js"},
         "lokalGetestet": {"wert":true,"beleg":"Lauf 2026-11-12 auf 6c195b66: wp40-zugaenglichkeit 28/28 (Quelltext/Render); Browser-Lauf lokal auf 6203b0a laut V4-STAGING-VORAUSSETZUNGEN.md 3.3"},
         "reviewt": {"wert":true,"beleg":"PR #165 Review-Abschnitt in docs/acc45/wp40-nachweis.md (Quelltext-Prüfung bestanden, 12 AA belegt, 7 offen)"},
-        "integriert": {"wert":false,"beleg":null},
+        "integriert": {"wert":"teilweise","beleg":"Statusnachführung 2026-12-11 (Zweig s2/status-1011, Vorfahr-Prüfung gegen acc45 aad7b042): PR #221 (8bb56e41), #345 (5598c0c8), #389 (ee0631c5, WCAG) in acc45 (Merge-Commits sind Vorfahren); Browser-Abnahme-Rest (1.4.12 Textabstand, Zoom, Screenreader, axe, Safari, echte Geräte) offen, daher nicht INTEGRATED"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
@@ -2456,7 +2456,7 @@
         "implementiert": {"wert":false,"beleg":null},
         "lokalGetestet": {"wert":false,"beleg":null},
         "reviewt": {"wert":false,"beleg":null},
-        "integriert": {"wert":false,"beleg":null},
+        "integriert": {"wert":"teilweise","beleg":"Statusnachführung 2026-12-11 (Zweig s2/status-1011, Vorfahr-Prüfung gegen acc45 aad7b042): PR #621 (06c19a6b, Engine), #623 (1fbd97e5, Übernahme), #683 (a26e626f) und #689 (1fc2626c, Oberfläche einhängen) in acc45 verifiziert; Stufen implementiert/getestet/Review nicht untersucht (Review-Auflagen laut Notiz), Abnahme und Plan-Freigabe offen"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
@@ -2652,7 +2652,7 @@
         "implementiert": {"wert":true,"beleg":"Branch intelligence/wp-i16-pause (PR #563); Teil 2: Branch intelligence/wp-i16-teil-2 (Betreiberentscheidungen 2026-11-26); Teil 3: Branch intelligence/wp-i16-leitung-ja (PR #576; Leitung-„ja“ = Leitung-Pause, Betreiberentscheidung 2026-11-26 spät); Nachtrag Nr. 1: Branch intelligence/wp-i16-sperre-protokoll (Sicherheitssperre: „begonnen“ vorher, Ergebnis „x von n“ danach, nie Erfolg ohne Sperre; Betreiberentscheidung 2026-11-26); docs/acc45/WP-I16-nachweis.md"},
         "lokalGetestet": {"wert":true,"beleg":"pruefungen/intelligence-steuerung*.test.js (Kern, Handler, Oberfläche, Zugänge inkl. Protokoll der Sicherheitssperre) und angrenzende Rechte-Suiten, Mutationen je Schutz; docs/acc45/WP-I16-nachweis.md"},
         "reviewt": {"wert":false,"beleg":null},
-        "integriert": {"wert":false,"beleg":null},
+        "integriert": {"wert":"teilweise","beleg":"Statusnachführung 2026-12-11 (Zweig s2/status-1011, Vorfahr-Prüfung gegen acc45 aad7b042): PR #563 (51a6dfc0), #568 (4f548e66), #576 (44db2595), #580 (08dabbca), #596 (0b42c9bf) in acc45 verifiziert; Schalter AUS; reviewt nicht belegt, Plan-Freigabe E-21i und Betreiberentscheidungen offen"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
@@ -2737,7 +2737,7 @@
         "implementiert": {"wert":false,"beleg":null},
         "lokalGetestet": {"wert":false,"beleg":null},
         "reviewt": {"wert":false,"beleg":null},
-        "integriert": {"wert":false,"beleg":"Teilumfang in PR #236 integriert; der PR-Titel nennt nur einen Teil des Pakets. Koordinator prüft, was noch offen ist."},
+        "integriert": {"wert":"teilweise","beleg":"Teilumfang in PR #236 integriert; der PR-Titel nennt nur einen Teil des Pakets. Koordinator prüft, was noch offen ist. | Statusnachführung 2026-12-11 (Zweig s2/status-1011, Vorfahr-Prüfung gegen acc45 aad7b042): PR #236 (2f89e610) in acc45 verifiziert; Stufen implementiert/getestet/Review nicht untersucht, Rest und Plan-Freigabe E-21i offen"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
@@ -2765,7 +2765,7 @@
         "implementiert": {"wert":false,"beleg":null},
         "lokalGetestet": {"wert":false,"beleg":null},
         "reviewt": {"wert":false,"beleg":null},
-        "integriert": {"wert":false,"beleg":"Teilumfang in PR #222 integriert; der PR-Titel nennt nur einen Teil des Pakets. Koordinator prüft, was noch offen ist."},
+        "integriert": {"wert":"teilweise","beleg":"Teilumfang in PR #222 integriert; der PR-Titel nennt nur einen Teil des Pakets. Koordinator prüft, was noch offen ist. | Statusnachführung 2026-12-11 (Zweig s2/status-1011, Vorfahr-Prüfung gegen acc45 aad7b042): PR #222 (51ed6416) und Merge p6/wp-i20-ausfall (16c2af3f, Bündel 1012f) in acc45 verifiziert; Rest laut Notiz (DST bei Ruhezeit, Gateway-Text, Golden) und Plan-Freigabe E-21i offen, Stufen implementiert/getestet/Review nicht untersucht"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
@@ -3073,7 +3073,7 @@
         "implementiert": {"wert":false,"beleg":null},
         "lokalGetestet": {"wert":false,"beleg":null},
         "reviewt": {"wert":false,"beleg":null},
-        "integriert": {"wert":false,"beleg":"Teilumfang in PR #228 integriert; der PR-Titel nennt nur einen Teil des Pakets. Koordinator prüft, was noch offen ist."},
+        "integriert": {"wert":"teilweise","beleg":"Teilumfang in PR #228 integriert; der PR-Titel nennt nur einen Teil des Pakets. Koordinator prüft, was noch offen ist. | Statusnachführung 2026-12-11 (Zweig s2/status-1011, Vorfahr-Prüfung gegen acc45 aad7b042): PR #228 (40a9945e) in acc45 verifiziert; Rest und Plan-Freigabe E-21i offen, Stufen implementiert/getestet/Review nicht untersucht"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
@@ -3674,7 +3674,7 @@
       "abhaengigkeiten": [],
       "status": "READY",
       "stufen": {
-        "implementiert": {"wert":false,"beleg":null},
+        "implementiert": {"wert":false,"beleg":"Statusnachführung 2026-12-11 (Zweig s2/status-1011, Vorfahr-Prüfung gegen acc45 aad7b042): KEIN Statuswechsel (vermutet, nicht belegt): Commit 65da8edc nennt 'E-15 abgeschlossen', gemeint ist laut ENTSCHEIDUNG-BETREIBER-2026-12-03.md ein Code-/Oberflächenschritt 1-5 (Schritte live, Live-Prüfung W1), nicht belegbar die Betreiber-Code-Rotation Z1-Z7 (EXTERNE-ABNAHMEN-UEBERGABE.md: Checkbox offen); Bestätigung durch den Betreiber nötig"},
         "lokalGetestet": {"wert":false,"beleg":null},
         "reviewt": {"wert":false,"beleg":null},
         "integriert": {"wert":false,"beleg":null},
@@ -5240,7 +5240,7 @@
         "implementiert": {"wert":true,"beleg":"PR #182 in integration/release-v4"},
         "lokalGetestet": {"wert":true,"beleg":"PR #182 in integration/release-v4"},
         "reviewt": {"wert":true,"beleg":"PR #182 in integration/release-v4"},
-        "integriert": {"wert":false,"beleg":"Teilumfang in PR #182 integriert (Faktorpflicht je Konto, Rollenwechsel, privilegierte Sitzungen, Mandantentrennung). Offen: kontrollierte Migration bestehender Leitungskonten (E1, OPT-2/WR-3), Nachtrag faktorPflicht für ältere Codes (E4)."},
+        "integriert": {"wert":"teilweise","beleg":"Teilumfang in PR #182 integriert (Faktorpflicht je Konto, Rollenwechsel, privilegierte Sitzungen, Mandantentrennung). Offen: kontrollierte Migration bestehender Leitungskonten (E1, OPT-2/WR-3), Nachtrag faktorPflicht für ältere Codes (E4). | Statusnachführung 2026-12-11 (Zweig s2/status-1011, Vorfahr-Prüfung gegen acc45 aad7b042): PR #182 (9831f4e2) in acc45 verifiziert; Migration bestehender Leitungskonten (E1-E4, Betreiberentscheidung) offen"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
@@ -6053,7 +6053,7 @@
         "implementiert": {"wert":true,"beleg":"PR #281 (Merge 7833f46e, 2026-11-14, Vorfahre von integration/release-v4): Erstanmeldung der Leitung serverseitig, atomar; Regime-Marke; Leitungscode ohne Person: Anmeldung 403"},
         "lokalGetestet": {"wert":true,"beleg":"PR #281: CI 23/23 grün; Prüfungen laut ABNAHME-V4-A3-ERSTLEITUNG.md und pruefungen/em6-rollback-codes.test.js (Block „E-M6 × PR #281“)"},
         "reviewt": {"wert":"teilweise","beleg":"Review-Befunde und Delta-Reviews (e8b9b93d, f69fd931) sind in ABNAHME-V4-A3-ERSTLEITUNG.md dokumentiert; kein formales GitHub-Review am PR"},
-        "integriert": {"wert":"teilweise","beleg":"PR #281 gemergt; Schalter laut ABNAHME-V4-A3-ERSTLEITUNG.md Vorgabe aus: nur neue Betriebe streng, Bestandsbetriebe unverändert; Status BLOCKED, daher nicht „true“"},
+        "integriert": {"wert":"teilweise","beleg":"PR #281 gemergt; Schalter laut ABNAHME-V4-A3-ERSTLEITUNG.md Vorgabe aus: nur neue Betriebe streng, Bestandsbetriebe unverändert; Status BLOCKED, daher nicht „true“ | Statusnachführung 2026-12-11 (Zweig s2/status-1011, Vorfahr-Prüfung gegen acc45 aad7b042): WIDERSPRUCH (nur benannt, nicht aufgelöst): PR #281 ist als Merge 7833f46e in acc45, Notiz nennt zugleich 'PR #281 offen, angehalten'; Status unverändert BLOCKED, F-0 offen"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
@@ -8933,7 +8933,7 @@
         "implementiert": {"wert":true,"beleg":"23aef95f"},
         "lokalGetestet": {"wert":false,"beleg":null},
         "reviewt": {"wert":false,"beleg":null},
-        "integriert": {"wert":true,"beleg":"Commit 23aef95f ist Vorfahr von acc45 (Dokument CODE-MODE-PRUEFUNG-2026-12-07.md); reine Bewertung/Dokumentation, kein Code-Review, keine Abnahme (H1 backlog-abgleich 2026-12-11)"},
+        "integriert": {"wert":true,"beleg":"Merge edff3868 auf acc45/steuerung-archiv (W239 Doku-Sammelzweig, Merge 421c4131); Commit 23aef95f ist Vorfahr von acc45 (Dokument CODE-MODE-PRUEFUNG-2026-12-07.md); reine Bewertung/Dokumentation, kein Code-Review, keine Abnahme (H1 backlog-abgleich 2026-12-11)"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
@@ -8962,7 +8962,7 @@
         "implementiert": {"wert":true,"beleg":"5f4b9c36"},
         "lokalGetestet": {"wert":false,"beleg":null},
         "reviewt": {"wert":false,"beleg":null},
-        "integriert": {"wert":true,"beleg":"Commit 5f4b9c36 ist Vorfahr von acc45 (Dokument TOKENECONOMIZER-PRUEFUNG-2026-12-07.md); reine Bewertung/Dokumentation, kein Code-Review, keine Abnahme (H1 backlog-abgleich 2026-12-11)"},
+        "integriert": {"wert":true,"beleg":"Merge a764715c auf acc45/steuerung-archiv (W239 Doku-Sammelzweig, Merge 421c4131); Commit 5f4b9c36 ist Vorfahr von acc45 (Dokument TOKENECONOMIZER-PRUEFUNG-2026-12-07.md); reine Bewertung/Dokumentation, kein Code-Review, keine Abnahme (H1 backlog-abgleich 2026-12-11)"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
@@ -9455,7 +9455,7 @@
         "implementiert": {"wert":true,"beleg":"dbf86cea"},
         "lokalGetestet": {"wert":false,"beleg":null},
         "reviewt": {"wert":false,"beleg":null},
-        "integriert": {"wert":true,"beleg":"Commit dbf86cea ist Vorfahr von acc45 (Dokument WERKZEUG-PONYTAIL-ECC-2026-12-07.md); reine Bewertung/Dokumentation, kein Code-Review, keine Abnahme (H1 backlog-abgleich 2026-12-11)"},
+        "integriert": {"wert":true,"beleg":"Merge 2f06ce05 auf acc45/steuerung-archiv (W239 Doku-Sammelzweig, Merge 421c4131); Commit dbf86cea ist Vorfahr von acc45 (Dokument WERKZEUG-PONYTAIL-ECC-2026-12-07.md); reine Bewertung/Dokumentation, kein Code-Review, keine Abnahme (H1 backlog-abgleich 2026-12-11)"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
@@ -9513,7 +9513,7 @@
         "implementiert": {"wert":true,"beleg":"05810cf5"},
         "lokalGetestet": {"wert":false,"beleg":null},
         "reviewt": {"wert":false,"beleg":null},
-        "integriert": {"wert":true,"beleg":"Commit 05810cf5 ist Vorfahr von acc45 (Dokument WERKZEUG-STAND-MESSUNG-2026-12-07.md und werkzeug/paket-messung.py); reine Bewertung/Dokumentation, kein Code-Review, keine Abnahme (H1 backlog-abgleich 2026-12-11)"},
+        "integriert": {"wert":true,"beleg":"Merge 8f81ed1f auf acc45/steuerung-archiv (W239 Doku-Sammelzweig, Merge 421c4131); Commit 05810cf5 ist Vorfahr von acc45 (Dokument WERKZEUG-STAND-MESSUNG-2026-12-07.md und werkzeug/paket-messung.py); reine Bewertung/Dokumentation, kein Code-Review, keine Abnahme (H1 backlog-abgleich 2026-12-11)"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
