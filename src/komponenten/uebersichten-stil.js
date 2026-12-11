@@ -148,7 +148,7 @@ button.uv-zelle{cursor:pointer;}
 .uv-chip.violett{background:var(--v4-violet-light, var(--st-still)); color:var(--v4-violet, var(--st-akzent));}
 .uv-schritt{gap:10px; padding:18px;}
 .uv-schritt.jetzt{outline:2px solid var(--st-akzent); outline-offset:-2px;}
-.uv-schritt.fremd{opacity:.72;}
+/* .uv-schritt.fremd: keine Abdunklung mehr (opacity .72 unterschritt 4,5:1, WCAG 1.4.3); die zuständige Rolle steht als Text im Schritt. */
 .uv-eintrag.dunkel{background:var(--st-hero-fl); color:var(--st-hero-ink);}
 .uv-k.dunkel .uv-eintrag small{color:var(--st-hero-leise);}
 .uv-schichtring{display:flex; align-items:center; gap:14px; margin-top:14px;}
