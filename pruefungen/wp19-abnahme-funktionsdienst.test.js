@@ -6,7 +6,7 @@
    Server über den echten Handler server/funktionen/daten.mjs mit Dateiablage im Wegwerfordner. Die Registry bleibt
    unverändert („vorlaeufig“ wie ausgeliefert); der Betriebsschalter für das Modul steht nur in diesem Wegwerfbetrieb an.
 
-     FD-1  OP-Saal mit Soll 3 im Frühdienst, zwei zugeordnet → Hinweis „2 von 3 besetzt“ (über den echten Weg der Einteilungsprüfung)
+     FD-1  OP-Saal mit Soll 3 im Frühdienst, zwei zugeordnet → Hinweis „2 von 3 besetzt“ (Einteilungsprüfung mit der Besetzung aus dem Funktionsplan; die Besetzung aus der echten Schichtzuweisung prüft FD-1b)
      FD-2  Qualifikation „Fachweiterbildung OP“ fehlt → Hinweis mit Regel-ID und Prüfstatus „vorläufig“; vorhanden → keiner
      FD-3  Tagesaufgaben unverändert: das Speichern der Zuordnung berührt nichts außerhalb der Modulfelder
      FD-4  Rollen: Beschäftigte sehen nur den eigenen Funktionsbereich, Betriebsrat keine Einzelzuordnung und keinen Schreibweg;
@@ -14,6 +14,8 @@
      FD-5  Negativ: Aufwertung auf „Achtung“ ohne Quelle und Prüfung unmöglich; nie eine Sperre
      FD-6  parallele Zuordnung zweier Planer: zweiter Schreiber 409, nichts überschrieben
      FD-7  Negativ: Zuordnung auf unbekannten Bereich, auf fremde Person und außerhalb des Tagesfensters → 403
+     FD-1b Besetzung aus der echten Schichtzuweisung (hindernisBefunde → besetzung()): nur wer in der Schicht steht und dem Bereich
+           zugeordnet ist, zählt; der Kandidat, der noch nicht in der Schicht steht, zählt mit
      FD-8  UI 360 px: nur Browser-Abnahme (pruefungen/modul-abnahme-oberflaeche.test.js rechnet alle zwölf Oberflächen aus den Stilregeln)
    ========================================================================== */
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
@@ -21,7 +23,10 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { einteilungsBefunde } from "../server/lib/fachpruefung.mjs";
+import { REGELN_BRANCHEN } from "../server/lib/branchenkatalog.mjs";
 import { sperrtBefund } from "../server/lib/bestaetigungen.mjs";
+import { hindernisBefunde } from "../server/lib/engine/einsatz.mjs";
+import { branchenBefunde } from "../server/lib/branchenbefunde.mjs";
 
 const JETZT = "2026-12-10T12:00:00.000Z";
 const tagPlus = (n) => new Date(Date.parse(JETZT) + n * 86400000).toISOString().slice(0, 10);
@@ -64,7 +69,11 @@ const lesen = (t) => anfrage("/api/bestand", { methode: "GET", token: t });
 const aendern = (d, fn) => { const b = JSON.parse(JSON.stringify(d.bestand)); fn(b.mandanten[0]); return b; };
 const speichern = (t, d, fn) => anfrage("/api/bestand", { methode: "PUT", token: t, rumpf: { bestand: aendern(d, fn), etag: d.etag } });
 const planVon = async (k = "LT") => ((await lesen(T[k])).bestand.mandanten[0].funktionsPlan || {});
-const ohneModul = (m) => { const { funktionsbereiche, funktionsPlan, einstellungen, ...rest } = m; return rest; };  
+const ohneModul = (m) => {
+  const { funktionsbereiche, funktionsPlan, einstellungen, ...rest } = m;
+  const { modulprotokoll, branchenmodule, ...uebrig } = einstellungen || {};
+  return { ...rest, einstellungen: uebrig };
+};  
 
 beforeAll(async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
@@ -115,6 +124,47 @@ describe("FD-1 Besetzung: OP-Saal mit Soll 3, zwei zugeordnet", () => {
   });
 });
 
+describe("FD-1b Besetzung aus der echten Schichtzuweisung (hindernisBefunde → besetzung())", () => {
+  /* Der Weg der Oberfläche und der Ersatzsuche: die Besetzung des Dienstes kommt aus Schichtfolge und Abweichungen, nicht aus dem Funktionsplan. */
+  const kandidat = async (personId, schicht, plan) => {
+    const m = JSON.parse(JSON.stringify((await lesen(T.PL)).bestand.mandanten[0]));
+    m.abweichungen = Object.fromEntries(schicht.map((id) => [`${id}|${T1}`, "F"]));
+    m.funktionsPlan = Object.fromEntries(plan.map((id) => [`${id}|${T1}`, "op"]));
+    const p = m.personen.find((x) => x.id === personId);
+    return hindernisBefunde(m, p, T1, m.dienstarten.find((d) => d.id === "F"), undefined).filter((b) => /^FUNKTION-/.test(b.regelId || ""));
+  };
+  it("Kandidat w2 (noch nicht in der Schicht) kommt zu w1 (Schicht, Bereich OP): 2 von 3 besetzt; w3 mit Planeintrag, aber ohne Schicht, zählt nicht", async () => {
+    const b = await kandidat("w2", ["w1"], ["w1", "w2", "w3"]);
+    const bes = b.filter((x) => x.regelId === "FUNKTION-BESETZUNG-01");
+    expect(bes).toHaveLength(1);
+    expect(bes[0]).toMatchObject({ stufe: "hinweis", art: "branche", sperrt: false });
+    expect(bes[0].text).toBe("Funktionsbereich OP-Saal: 2 von 3 besetzt");
+  });
+  it("mit w3 in der Schicht und im Bereich: 3 von 3, kein Besetzungshinweis; die fehlende Qualifikation des Kandidaten w2 bleibt ein Hinweis", async () => {
+    const b = await kandidat("w2", ["w1", "w3"], ["w1", "w2", "w3"]);
+    expect(b.filter((x) => x.regelId === "FUNKTION-BESETZUNG-01")).toEqual([]);
+    const q = b.filter((x) => x.regelId === "FUNKTION-QUAL-01");
+    expect(q).toHaveLength(1);
+    expect(q[0].text).toMatch(/Fachweiterbildung OP/);
+    expect(q[0].sperrt).toBe(false);
+  });
+  it("in der Schicht, aber einem anderen Bereich zugeordnet (oder keinem): zählt nicht", async () => {
+    const m = JSON.parse(JSON.stringify((await lesen(T.PL)).bestand.mandanten[0]));
+    m.abweichungen = { [`w1|${T1}`]: "F", [`w3|${T1}`]: "F" };
+    m.funktionsPlan = { [`w1|${T1}`]: "op", [`w2|${T1}`]: "op", [`w3|${T1}`]: "endo" };
+    const p = m.personen.find((x) => x.id === "w2");
+    const bes = hindernisBefunde(m, p, T1, m.dienstarten.find((d) => d.id === "F"), undefined).filter((x) => x.regelId === "FUNKTION-BESETZUNG-01");
+    expect(bes.map((x) => x.text)).toEqual(["Funktionsbereich OP-Saal: 2 von 3 besetzt"]);
+  });
+  it("Die Anbindung zählt die geprüfte Person auch dann, wenn die Besetzung des Aufrufers sie nicht enthält (branchenBefunde direkt)", async () => {
+    const m = (await lesen(T.PL)).bestand.mandanten[0];
+    const p = m.personen.find((x) => x.id === "w1");
+    const b = branchenBefunde({ ...m, funktionsPlan: { [`w1|${T1}`]: "op" } }, m.dienstarten.find((d) => d.id === "F"), T1,
+      { personenImDienst: () => [], person: p, qualGueltig: () => true, heute: T1 }).filter((x) => /^FUNKTION-/.test(x.regelId || ""));
+    expect(b.map((x) => x.text)).toEqual(["Funktionsbereich OP-Saal: 1 von 3 besetzt"]);
+  });
+});
+
 describe("FD-2 Qualifikation „Fachweiterbildung OP“", () => {
   it("w2 ohne die Qualifikation: Hinweis mit Regel-ID FUNKTION-QUAL-01 und Prüfstatus „vorläufig“ (Quelle: Vorgabe des Betriebs, vorläufig); w1 mit ihr: keiner", async () => {
     const q2 = (await befundeFuer("w2", T1)).filter((x) => x.regelId === "FUNKTION-QUAL-01");
@@ -122,6 +172,8 @@ describe("FD-2 Qualifikation „Fachweiterbildung OP“", () => {
     expect(q2[0]).toMatchObject({ stufe: "hinweis", art: "branche" });
     expect(q2[0].text).toMatch(/Fachweiterbildung OP/);
     expect(q2[0].quelle).toMatch(/vorläufig/);
+    expect(REGELN_BRANCHEN.find((r) => r.id === "FUNKTION-QUAL-01").pruefstatus, "Katalog: provisional").toBe("provisional");
+    expect(REGELN_BRANCHEN.find((r) => r.id === "FUNKTION-BESETZUNG-01").pruefstatus).toBe("provisional");
     expect(sperrtBefund(q2[0].regel)).toBe(false);
     expect((await befundeFuer("w1", T1)).filter((x) => x.regelId === "FUNKTION-QUAL-01")).toEqual([]);
   });
@@ -140,7 +192,7 @@ describe("FD-2 Qualifikation „Fachweiterbildung OP“", () => {
 });
 
 describe("FD-3 Tagesaufgaben und übrige Daten unverändert", () => {
-  it("das Speichern der Zuordnung ändert außer den Modulfeldern und den Einstellungen (Modulprotokoll) nichts im Betrieb", async () => {
+  it("das Speichern der Zuordnung ändert außer den Modulfeldern und dem Modulprotokoll nichts im Betrieb (übrige Einstellungen eingeschlossen)", async () => {
     const vorher = (await lesen(T.LT)).bestand.mandanten[0];
     const g = await lesen(T.PL);
     expect((await speichern(T.PL, g, (m) => { m.funktionsPlan = { ...m.funktionsPlan, [`w3|${T2}`]: "endo" }; })).status).toBe(200);
@@ -157,6 +209,8 @@ describe("FD-4 Rollen", () => {
     const d = await lesen(T.MA);
     const m = d.bestand.mandanten[0];
     expect(Object.keys(m.funktionsPlan || {})).toEqual([`w1|${T1}`]);
+    expect(m.funktionsbereiche || [], "die Bereichsliste (Namen, Soll) erhalten Beschäftigte nicht (Matrix: nichts); nur die Kennung des eigenen Bereichs steht im Plan").toEqual([]);
+    expect((await lesen(T.LT)).bestand.mandanten[0].funktionsbereiche.map((b) => b.id), "Gegenprobe: die Leitung sieht die Bereiche").toEqual(["op", "endo"]);
     expect(JSON.stringify(d.bestand)).not.toContain(`w2|${T1}`);
   });
   it("Betriebsrat: keine Einzelzuordnung und kein Schreibweg (403), der Stand bleibt", async () => {

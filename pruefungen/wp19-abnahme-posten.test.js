@@ -8,7 +8,10 @@
    (Form, Zeiträume, Zählung, Mutationen) belegen weiter modul-posten*, wp19-1-pw4-wechselzeit und modul-b1-schreibweg
    (Regression, hier nicht wiederholt); diese Abnahme prüft die durchgehenden Wege je Kriterium (f).
 
-     PO-1  Objekt mit drei Posten und Soll je Dienst; Unterbesetzung → Hinweis, speicherbar
+     PO-1  Objekt mit drei Posten und Soll je Dienst; Unterbesetzung → Hinweis, speicherbar (Einteilungsprüfung mit der Besetzung aus dem Postenplan;
+           die Besetzung aus der echten Schichtzuweisung prüft PO-1b)
+     PO-1b Besetzung aus der echten Schichtzuweisung (hindernisBefunde → besetzung()): nur wer in der Schicht steht und auf dem Posten
+           eingeteilt ist, zählt; der Kandidat, der noch nicht in der Schicht steht, zählt mit
      PO-2  Qualifikation abgelaufen → Hinweis mit dem Namen der Qualifikation; gültig → keiner
      PO-3  Ablauf „Sicherheitsmitarbeiter wechselt Posten“: 06–14 erst Pforte, ab 10 Uhr Streife → beide Abschnitte sichtbar,
            Soll/Ist je Posten zeitanteilig, keine Doppelzählung
@@ -27,6 +30,7 @@ import path from "node:path";
 import { einteilungsBefunde } from "../server/lib/fachpruefung.mjs";
 import { sperrtBefund } from "../server/lib/bestaetigungen.mjs";
 import { postenLage } from "../server/lib/modul-posten.mjs";
+import { hindernisBefunde } from "../server/lib/engine/einsatz.mjs";
 
 const JETZT = "2026-12-10T12:00:00.000Z";
 const tagPlus = (n) => new Date(Date.parse(JETZT) + n * 86400000).toISOString().slice(0, 10);
@@ -123,6 +127,30 @@ describe("PO-1 Objekt mit drei Posten, Soll je Dienst, Unterbesetzung", () => {
     const m = await stand("PL");
     const lage = postenLage(m, T1, "F", m.personen.filter((p) => ["p1", "p2"].includes(p.id)));
     expect(lage.map((x) => [x.name, x.soll, x.ist.length, x.fehlt])).toEqual([["Pforte", 2, 1, 1], ["Streife", 1, 1, 0], ["Tor", 1, 0, 1]]);
+  });
+});
+
+describe("PO-1b Besetzung aus der echten Schichtzuweisung (hindernisBefunde → besetzung())", () => {
+  /* Der Weg der Oberfläche und der Ersatzsuche: die Besetzung des Dienstes kommt aus Schichtfolge und Abweichungen, nicht aus dem Postenplan. */
+  const kandidat = async (personId, ohneSchicht, plan) => {
+    const m = JSON.parse(JSON.stringify((await lesen(T.PL)).bestand.mandanten[0]));
+    m.abweichungen = Object.fromEntries(ohneSchicht.map((id) => [`${id}|${T1}`, "-"]));   // Montag: sonst Schichtfolge „Früh“ für alle
+    m.postenPlan = Object.fromEntries(Object.entries(plan).map(([id, posten]) => [`${id}|${T1}`, posten]));
+    const p = m.personen.find((x) => x.id === personId);
+    return hindernisBefunde(m, p, T1, m.dienstarten.find((d) => d.id === "F"), undefined).filter((b) => /^POSTEN-BESETZUNG/.test(b.regelId || ""));
+  };
+  it("Kandidat p3 (noch nicht in der Schicht) kommt zu p1 (Schicht, Pforte): 2 von 2 besetzt, kein Hinweis", async () => {
+    expect(await kandidat("p3", ["p3"], { p1: "pf", p3: "pf" })).toEqual([]);
+  });
+  it("p1 steht nicht in der Schicht (Planeintrag allein zählt nicht): Kandidat p3 allein, „1 von 2 besetzt“ als Hinweis", async () => {
+    const b = await kandidat("p3", ["p1", "p3"], { p1: "pf", p3: "pf" });
+    expect(b).toHaveLength(1);
+    expect(b[0]).toMatchObject({ stufe: "hinweis", art: "branche", sperrt: false });
+    expect(b[0].text).toMatch(/Pforte \(Objekt Nord\): 1 von 2 besetzt/);
+  });
+  it("p1 in der Schicht, aber auf der Streife eingeteilt: zählt für die Pforte nicht", async () => {
+    const b = await kandidat("p3", ["p3"], { p1: "st", p3: "pf" });
+    expect(b.map((x) => x.text)).toEqual(["Posten Pforte (Objekt Nord): 1 von 2 besetzt"]);
   });
 });
 

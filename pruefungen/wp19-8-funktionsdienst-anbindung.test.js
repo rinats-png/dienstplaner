@@ -80,7 +80,7 @@ describe("WP-19.8 — funktionsBefunde ist an die Einteilungsprüfung angebunden
     const alle = einteilungsBefunde(m, mitQual(p), F, MO, k({ branchen: { personenImDienst: () => [mitQual(p), mitQual(q)] } }));
     expect(nurFunktion(alle)).toEqual([]);
   });
-  it("Tagesaufgaben bleiben unberührt: ohne Funktionsbereiche keine Funktionsbefunde, andere Branchenbefunde unverändert", () => {
+  it("ohne Funktionsbereiche und ohne Einteilung: keine Funktionsbefunde", () => {
     const m = { ...betrieb(), funktionsbereiche: [], funktionsPlan: {} };
     const [p] = m._p;
     expect(befunde(m, p, {})).toEqual([]);
