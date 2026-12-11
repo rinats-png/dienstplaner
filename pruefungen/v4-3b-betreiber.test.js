@@ -157,6 +157,12 @@ const NACHTRAG_RECHNER = {
 const NACHTRAG_DETAIL = {
   datei: "src/ansichten/betreiberdetail.jsx",
   stellen: [
+    /* Nachtrag Review C-2 (P-7): der Nachlass trägt seine Art (Jahresvorauszahlung, Pilotrabatt, vereinbart) und zeigt Nachkommastellen (12,3 %). */
+    ["import { preisversionFuer } from \"../../server/lib/preise.mjs\";\nimport { nachlassProzentText } from \"../preisgestaltung.js\";\n",
+      "import { preisversionFuer } from \"../../server/lib/preise.mjs\";\n"],
+    ["<span>{{ jahresvorauszahlung: \"Jahresvorauszahlung\", pilot: \"Pilotrabatt\" }[p.gestaltung.rabattArt] || \"Vereinbarter Nachlass\"}</span>\n"
+      + "                  <span style={NUM}>−{nachlassProzentText(p.gestaltung.rabatt)}</span></div>)}",
+      "<span>Vereinbarter Nachlass</span>\n                  <span style={NUM}>−{Math.round(p.gestaltung.rabatt * 100)} %</span></div>)}"],
     ["import { paketAnzeige, leistungenAnzeige } from \"../stufen.js\";\nimport { preisversionFuer } from \"../../server/lib/preise.mjs\";\n",
       "import { paketAnzeige, leistungenAnzeige } from \"../stufen.js\";\n"],
     ["                {/* Preisquelle (P-1, P-7): Version des Vertrags, nur lesbar — gewechselt wird nur über POST /api/preisversion. */}\n"

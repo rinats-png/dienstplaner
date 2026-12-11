@@ -112,11 +112,13 @@ export function monateZwischen(von, bis) {
  * vereinbarter Nachlass (`rabattGrund`) auf den ganzen Tarifwert. Ein Sonderpreis ersetzt in jedem Fall die Tarifrechnung und
  * kennt nur den vereinbarten Nachlass; Standardrabatte kommen auf ihn nicht hinzu.
  * `rabattArt`/`rabattProzent` (optional): der angewandte Rabatt laut Preisquelle, für Anzeige und Rechnung.
+ * `ausserhalb` (optional): die nicht rabattfähigen Posten (gebuchte Intelligence, Zusatzcredits). Ein Sonderpreis ersetzt nur
+ * Grundtarif, Planer, Standorte und Pakete; diese Posten stehen neben ihm und werden nie rabattiert. Ohne Angabe 0.
  *
  * @returns {{netto: number, herkunft: string, rabatt: number, text: string,
  *   frei: boolean, ausgesetzt: (object|null), tarifwert: number}}
  */
-export function monatspreis(m, berechnet, ym, heuteIso, tarifNetto, rabattArt, rabattProzent) {
+export function monatspreis(m, berechnet, ym, heuteIso, tarifNetto, rabattArt, rabattProzent, ausserhalb) {
   const g = gestaltung(m);
   const tarifwert = Math.round(ZAHL(berechnet) * 100) / 100;
 
@@ -128,7 +130,9 @@ export function monatspreis(m, berechnet, ym, heuteIso, tarifNetto, rabattArt, r
 
   const grundlage = g.sonderpreis ? g.sonderpreis.betrag : tarifwert;
   const herkunft = g.sonderpreis ? "sonderpreis" : "tarif";
-  let netto = ausQuelle ? Math.round(ZAHL(tarifNetto) * 100) / 100 : Math.round(grundlage * (1 - vereinbart) * 100) / 100;
+  const fest = Math.max(0, Math.round(ZAHL(ausserhalb) * 100) / 100);
+  let netto = ausQuelle ? Math.round(ZAHL(tarifNetto) * 100) / 100
+    : Math.round((Math.round(grundlage * (1 - vereinbart) * 100) / 100 + (g.sonderpreis ? fest : 0)) * 100) / 100;
 
   /* Für die kostenlose Zeit zählt der erste Tag des Abrechnungsmonats.
      Wer bis zum 15. frei hat, hat den Monat frei — halbe Monate wären
@@ -148,7 +152,7 @@ export function monatspreis(m, berechnet, ym, heuteIso, tarifNetto, rabattArt, r
         ? g.sonderpreis.bezeichnung
         : "Nach Tarif";
 
-  return { netto, herkunft, rabatt, rabattArt: rabatt > 0 ? (ausQuelle ? (rabattArt || "individuell") : "individuell") : null, text, frei, ausgesetzt, tarifwert,
+  return { netto, festbetrag: frei || ausgesetzt || !g.sonderpreis ? 0 : fest, herkunft, rabatt, rabattArt: rabatt > 0 ? (ausQuelle ? (rabattArt || "individuell") : "individuell") : null, text, frei, ausgesetzt, tarifwert,
     /* Was die Vereinbarung gegenüber dem Tarif ausmacht. Negativ heißt
        günstiger — die übliche Leserichtung bei einem Nachlass. */
     abweichung: Math.round((netto - tarifwert) * 100) / 100,
@@ -185,4 +189,10 @@ export function lagetext(m, heuteIso) {
       ? `Zahlung ausgesetzt ${offen[0].von} bis ${offen[0].bis}`
       : `${offen.length} Aussetzungen vorgemerkt`);
   return teile.length ? teile.join(" · ") : "Nach Tarif, keine Sondervereinbarung";
+}
+
+/** Satz eines Nachlasses für die Anzeige: ganzzahlig ohne Nachkommastelle, sonst mit (12,3 % statt 12 %). Eingabe: Anteil 0…1. */
+export function nachlassProzentText(anteil) {
+  const p = Math.round(ZAHL(anteil) * 10000) / 100;
+  return `${Number.isInteger(p) ? p : String(p).replace(".", ",")} %`;
 }

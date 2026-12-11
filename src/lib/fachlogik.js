@@ -33,7 +33,7 @@ import { rechtsquelleTabelle, regelIdFuerBefund } from "../regelregister.js";
 import { darf, krankRolle } from "./berechtigung.js";
 import { jeStandort as aufstellungJeStandort } from "../standorte.js";
 import { mandantPaketkosten, monatsanfang, paketTag, paketPositionen, kannMerkmal } from "../paketlogik.js";
-import { monatspreis } from "../preisgestaltung.js";
+import { monatspreis, nachlassProzentText } from "../preisgestaltung.js";
 /** W9-Lohn 5 Nachtrag: Vermerk am Lohnexport, den die einzige freigabeberechtigte Person selbst bestätigt hat. */
 export const OHNE_ZWEITE_FREIGABE_TEXT = "ohne zweite Freigabe";
 import { monatAbgeschlossen, datevZeilenAbdruck, VORMONAT_KATEGORIEN as VORMONAT_KATEGORIEN_SERVER, monatText, datevReihenfolge, lohnexportVergleich, exportZeilenFuer, ZUSCHLAGSBASIS_HINWEIS } from "../../server/lib/monatsabschluss.mjs";
@@ -960,7 +960,7 @@ export function preis(db, m, ym = null) {
      Sonderpreis, kostenlose Zeit, ausgesetzter Monat — die Reihenfolge steht in preisgestaltung.js und ist dort begründet.
      Der Tarifwert nach Rabatt kommt aus der Preisquelle. */
   const g = monatspreis(m, tarifwert, monat, heuteD, rechnung.gesamt, rechnung.rabatt && rechnung.rabatt.art,
-    rechnung.rabatt ? rechnung.rabatt.prozent : 0);
+    rechnung.rabatt ? rechnung.rabatt.prozent : 0, rechnung.festbetrag);
   const gesamt = g.netto;
 
   const zahlt = stat(m.status).zahlt;
@@ -1134,6 +1134,14 @@ Die Abrechnung erfolgt nach vergebenen Zugängen zum Stichtag der Rechnungsstell
 </body></html>`;
 }
 
+/** Rechnungszeilen der gebuchten Intelligence-Tarife und Zusatzcredits aus der Preisquelle (nie rabattfähig). */
+function intelligencePositionen(p) {
+  return (p.rechnung ? p.rechnung.posten : []).filter((y) => y.art === "intelligence" || y.art === "creditZusatzpaket")
+    .map((x) => ({ text: x.art === "intelligence" ? x.text : `Zusatzcredits (${zahl(x.credits)} Credits)`,
+      menge: x.menge ? `${zahl(x.menge)}×` : "", einzel: eur(x.einzel ?? x.betrag),
+      betrag: eur(Math.round(x.betrag * p.anteil * 100) / 100) }));
+}
+
 /** Stellt die Rechnungsdaten aus dem aktuellen Bestand zusammen. */
 export function baueRechnung(db, m, monatISO) {
   const p = preisAnteilig(db, m, monatISO);
@@ -1146,12 +1154,15 @@ export function baueRechnung(db, m, monatISO) {
        irreführend: Sie summiert sich auf einen Betrag, der nicht in
        Rechnung gestellt wird. Stattdessen eine Zeile mit dem, was
        vereinbart wurde — und darunter, wofür sie gilt. */
+    const sonder = Math.round((g.netto - (g.festbetrag || 0)) * 100) / 100;
     positionen.push({ text: g.text, menge: "monatlich",
-      einzel: eur(g.netto), betrag: eur(Math.round(g.netto * p.anteil * 100) / 100) });
+      einzel: eur(sonder), betrag: eur(Math.round(sonder * p.anteil * 100) / 100) });
     positionen.push({
       text: `Umfasst ${zahl(p.standorte)} ${p.standorte === 1 ? "Standort" : "Standorte"} `
         + `und ${zahl(p.personen)} ${p.personen === 1 ? "Person" : "Personen"}`,
       menge: "", einzel: "", betrag: "" });
+    /* Intelligence und Zusatzcredits ersetzt der Sonderpreis nicht (Beschluss Nr. 56/60): eigene Zeilen, nie rabattiert. */
+    positionen.push(...intelligencePositionen(p));
   } else {
     positionen.push({ text: `Grundgebühr ${p.stufe.name}`,
       menge: `${zahl(p.stufe.planerInklusive)} Planer, ${zahl(p.stufe.standorteInklusive)} Standort${p.stufe.standorteInklusive === 1 ? "" : "e"} inklusive`,
@@ -1174,13 +1185,10 @@ export function baueRechnung(db, m, monatISO) {
     /* G9: nicht berechnete Pakete (Zustand < 5, Pilot) erzeugen keine Position (paketlogik.js). */
     positionen.push(...paketPositionen(p, eur));
     /* Intelligence und Zusatzcredits (nur mit ausdrücklicher Zustimmung gebucht, nie rabattfähig): aus der Preisquelle. */
-    for (const x of (p.rechnung ? p.rechnung.posten : []).filter((y) => y.art === "intelligence" || y.art === "creditZusatzpaket"))
-      positionen.push({ text: x.art === "intelligence" ? x.text : `Zusatzcredits (${zahl(x.credits)} Credits)`,
-        menge: x.menge ? `${zahl(x.menge)}×` : "", einzel: eur(x.einzel ?? x.betrag),
-        betrag: eur(Math.round(x.betrag * p.anteil * 100) / 100) });
+    positionen.push(...intelligencePositionen(p));
     if (g.rabatt > 0)
       positionen.push({ text: { jahresvorauszahlung: "Jahresvorauszahlung", pilot: "Pilotrabatt" }[g.rabattArt] || "Vereinbarter Nachlass",
-        menge: "", einzel: "", betrag: `−${Math.round(g.rabatt * 100)} %` });
+        menge: "", einzel: "", betrag: `−${nachlassProzentText(g.rabatt)}` });
   }
 
   if (p.anteil < 1)
@@ -1407,7 +1415,7 @@ export function preisAnteilig(db, m, ym) {
      zahlen — der Rechnungslauf im Oktober darf dann nicht die Augustlage
      verwenden. */
   const g = monatspreis(m, p.tarifwert, ym, heute(), p.rechnung.gesamt, p.rechnung.rabatt && p.rechnung.rabatt.art,
-    p.rechnung.rabatt ? p.rechnung.rabatt.prozent : 0);
+    p.rechnung.rabatt ? p.rechnung.rabatt.prozent : 0, p.rechnung.festbetrag);
   const grund = g.netto;
   const zahlt = p.zahlt && !g.frei && !g.ausgesetzt;
 

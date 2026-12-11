@@ -42,3 +42,15 @@ Kandidaten je Monat: Jahresvorauszahlung (`preisgestaltung.jahresvorauszahlung =
 ## Tarifzuordnung (Nr. 55)
 
 `funktionen` der Version (`T6` ab Business, `R7`/`R8` ab Basis), Prüfung `tarifHatFunktion(version, tarif, nr)`. Heute sperrt kein Schreibweg nach Tarif (`docs/acc45/TARIFZUORDNUNG-VORSCHLAG.md`); die Zuordnung wirkt auf Angebot, Website und App-Rechner. Eine technische Sperre (zum Beispiel Betriebsmittel in Basis) würde bestehende Basis-Betriebe beschneiden und braucht eine eigene Entscheidung.
+
+## Nachtrag nach dem Review (11.12.2026)
+
+- Gateway-Zahlen: `server/lib/intelligence/gateway/credits.mjs` behält eigene Konstanten (Modulgrenze, `pruefungen/intelligence-gateway-grenzen.test.js`: keine Importe aus `server/lib/*.mjs`). Der Gleichlauf mit der Preisquelle 2026-12-11 (19/1000/8, 39/2500/20, 89/5000/35, Zusatzpaket 500/15/4) steht in `pruefungen/preise-intelligence-buchung.test.js`; weicht eine Zahl ab, wird er rot. Gebuchte Grenzen je Betrieb und Monat (mit Zusatzpaketen) kommen über den Haken `grenzenFuer(betrieb, monat)` von außen (`intelligenceGrenzen`).
+- Sonderpreis: ersetzt nur Grundtarif, Planer, Standorte und Pakete. Gebuchte Intelligence und Zusatzcredits stehen daneben (nie rabattiert, eigene Rechnungszeilen); der vereinbarte Nachlass wirkt nur auf den Sonderpreis.
+- Eingabeprüfung im Betreiber-PUT: `preisgestaltungVertragFehler` (Jahresvorauszahlung, Pilotrabatt, Intelligence) liefert 400 mit Code `PREISGESTALTUNG_UNGUELTIG`; unveränderte Angaben bleiben unberührt. Pilotnummern werden nur innerhalb des Raums auf Doppelte geprüft.
+
+### Offene Punkte (bewusst nicht umgesetzt)
+
+1. **Eindeutigkeit der Pilotnummer über alle Mandanten:** nicht prüfbar, ohne dass der Schreibweg Räume überblickt (Mandantentrennung). Entscheidung nötig: eine zentrale Vergabe (nur Betreiberbestand) oder Organisationsregel.
+2. **C-4:** `freiBis` und Aussetzung setzen die Intelligence-Rechnung auf 0, das Gateway gewährt über `grenzenFuer` das gebuchte Kontingent weiter. Gewollt oder nicht (kostenfreie Nutzung der API-Budgets) ist offen; vor einer Aktivierung der Buchung zu klären.
+3. **C-5:** Die Tarifzuordnung T6 (ab Business) ist nicht serverseitig erzwungen (`tarifHatFunktion` ist vorhanden, kein Schreibweg wendet sie an); vor der Freigabe der Funktion zu verdrahten.

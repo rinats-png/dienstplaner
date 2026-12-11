@@ -30,6 +30,8 @@
        kostenpflichtig wird nichts ohne ausdrückliche Zustimmung (P-7). Die zugehörige Budgeterhöhung
        ist begrenzt: anteilig zum kleinsten Tarif (8 € je 1.000 Credits → 4 € je 500 Credits).
        Wert vom Betreiber am 11.12.2026 BESTÄTIGT (Preisversion 2026-12-11); buchbar wird das Paket erst mit der kommerziellen Freigabe.
+       Die Zahlen dieses Moduls sind eigene Konstanten (Modulgrenze: keine Importe aus server/lib/*.mjs); pruefungen/preise-intelligence-buchung.test.js
+       gleicht sie mit der Preisquelle ab und wird rot, sobald sie abweichen.
 
    ÜBERFÜHRUNG DER ALTEN EINHEITEN (IE → Credits)
    Die IE (klein 1 / mittel 3 / groß 7 nach Eingabegröße) gibt es nicht mehr. Altzähler werden beim
@@ -38,17 +40,17 @@
    bleiben nur als Sicherheitsgrenze der Eingabe (limits.mjs EINGABE_GRENZEN), nicht als Preis.
    ========================================================================== */
 
-import { preisversion, AKTUELLE_PREISVERSION } from "../../preise.mjs";
-
 const tief = (o) => { for (const v of Object.values(o)) if (v && typeof v === "object") tief(v); return Object.freeze(o); };
 
 /** 1 € in Mikroeuro. */
 export const MIKRO_JE_EURO = 1_000_000;
 
-/** I-2: Tarife (netto je Monat) — abgeleitet aus der versionierten Preisquelle (server/lib/preise.mjs, aktuelle Version);
- *  die Zahlen stehen nur dort. Credits und hartes API-Budget gelten je Betrieb. */
-export const TARIFE = tief(Object.fromEntries(preisversion(AKTUELLE_PREISVERSION).intelligence.map((t) =>
-  [t.id, { preisNettoEuro: t.preis, credits: t.credits, budgetMikroEuro: t.apiBudget * MIKRO_JE_EURO }])));
+/** I-2: Tarife (netto je Monat). */
+export const TARIFE = tief({
+  intelligence: { preisNettoEuro: 19, credits: 1000, budgetMikroEuro: 8 * MIKRO_JE_EURO },
+  plus: { preisNettoEuro: 39, credits: 2500, budgetMikroEuro: 20 * MIKRO_JE_EURO },
+  max: { preisNettoEuro: 89, credits: 5000, budgetMikroEuro: 35 * MIKRO_JE_EURO },
+});
 
 /** I-3: Credits je Analyseart. */
 export const CREDITS_JE_ART = tief({ lokal: 0, einfach: 1, erweitert: 8, tiefenanalyse: 40 });
@@ -58,13 +60,9 @@ export const ART_JE_STUFE = tief({ 1: "einfach", 2: "erweitert", 3: "tiefenanaly
 export const BESTAETIGUNG_AB_CREDITS = CREDITS_JE_ART.erweitert;
 /** I-3: Warnstufen in Prozent des Monatskontingents bzw. -budgets. */
 export const WARNSTUFEN = tief([70, 90, 100]);
-/** C5: Zusatzpaket — vorbereitet, nicht buchbar; Zahlen aus der Preisquelle. Die 4 € Budgeterhöhung je 500 Credits hat der
- *  Betreiber am 11.12.2026 bestätigt. Gebucht wird nur mit ausdrücklicher Zustimmung (server/lib/intelligence-buchung.mjs). */
-export const ZUSATZPAKET = tief((() => {
-  const z = preisversion(AKTUELLE_PREISVERSION).creditZusatzpaket;
-  return { credits: z.credits, preisNettoEuro: z.preis, budgetErhoehungMikroEuro: z.apiBudgetErhoehung * MIKRO_JE_EURO,
-    status: "vorbereitet", buchbar: false, budgetErhoehungBestaetigt: true };
-})());
+/** C5: Zusatzpaket — vorbereitet, nicht buchbar. */
+export const ZUSATZPAKET = tief({ credits: 500, preisNettoEuro: 15, budgetErhoehungMikroEuro: 4 * MIKRO_JE_EURO,
+  status: "vorbereitet", buchbar: false, budgetErhoehungBestaetigt: true });
 /** Überführung der Altzähler: 1 IE = 1 Credit. */
 export const IE_ZU_CREDITS = 1;
 
@@ -91,7 +89,8 @@ export function warnstufe(anteil) {
 export function vorabanzeige(a) {
   const credits = a.credits;
   const bestaetigen = credits >= BESTAETIGUNG_AB_CREDITS;
-  /* `grenzen` (gebuchte Credits und Budget je Betrieb, einschließlich Zusatzpaketen) geht vor dem Klartarif; ohne gültigen Wert kein Tarif. */
+  /* `grenzen` (gebuchte Credits und Budget je Betrieb, einschließlich Zusatzpaketen; von außen aus server/lib/intelligence-buchung.mjs
+     über Limits.grenzenFuer) geht vor dem Klartarif; ohne gültigen Wert kein Tarif. */
   const tarif = a.grenzen !== undefined && a.grenzen !== null ? a.grenzen : (tarifGueltig(a.tarif) ? TARIFE[a.tarif] : null);
   if (!tarif) {
     const lokal = credits === 0 && !(a.kostenMaxMikroEuro > 0);

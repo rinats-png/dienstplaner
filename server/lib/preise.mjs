@@ -531,7 +531,9 @@ export function preisRechnen(versionId, e) {
   const zuschlagspflichtig = posten.filter((p) => p.art === "standort" && p.betrag > 0).length;
   const individuellesAngebot = planer >= v.individuellAb.planer || zuschlagspflichtig >= v.individuellAb.zuschlagspflichtigeStandorte;
   const gesamt = e.testbetrieb ? 0 : runde(zwischensumme - (rabatt ? rabatt.betrag : 0));
-  return { version: v.id, tarif: t.id, posten, zwischensumme, rabatt, gesamt, individuellesAngebot, testbetrieb: !!e.testbetrieb };
+  /* Nicht rabattfähige Posten (Intelligence, Zusatzcredits): bleiben auch neben einem Sonderpreis bestehen (Beschluss Nr. 56/60). */
+  const festbetrag = runde(posten.filter((p) => !rabattfaehig(v, p.art)).reduce((a, p) => a + p.betrag, 0));
+  return { version: v.id, tarif: t.id, posten, zwischensumme, rabatt, festbetrag, gesamt, individuellesAngebot, testbetrieb: !!e.testbetrieb };
 }
 
 /**

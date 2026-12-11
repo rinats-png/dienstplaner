@@ -23,7 +23,7 @@
      Gateways (limits.mjs), nie in einer neuen Buchung.
    - Tarif und Zusatzpaket sind nicht rabattfähig (preise.mjs rabattfaehig).
    ========================================================================== */
-import { preisversion, datumGueltig } from "./preise.mjs";
+import { preisversion, preisversionFuer, datumGueltig, AKTUELLE_PREISVERSION } from "./preise.mjs";
 
 const MONAT = /^\d{4}-(0[1-9]|1[0-2])$/;
 const MIKRO_JE_EURO = 1_000_000;
@@ -111,6 +111,55 @@ export function intelligenceBuchungFehler(b, versionId) {
     }
     if (b.zusatzpakete.length && !(v.creditZusatzpaket && v.creditZusatzpaket.apiBudgetErhoehung > 0))
       return `Die Preisversion ${v.id} kennt kein Zusatzpaket.`;
+  }
+  return null;
+}
+
+/* --------------------------------------------------------------------------
+   EINGABEPRÜFUNG DER VERTRAGSANGABEN IM BETREIBER-PUT (Review C-3)
+   Schreiben darf nur der Betreiber; geprüft wird die Form, bevor etwas gespeichert wird. Unveränderte Angaben (gleich dem
+   gespeicherten Stand) bleiben unberührt: bereits gespeicherte Daten blockieren keine Speicherung anderer Felder.
+   -------------------------------------------------------------------------- */
+export const PREISGESTALTUNG_UNGUELTIG_CODE = "PREISGESTALTUNG_UNGUELTIG";
+const gleich = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const vorhanden = (x) => x !== undefined && x !== null;
+
+/**
+ * Prüft `preisgestaltung.jahresvorauszahlung`, `.pilotrabatt` und `.intelligence` eines Betriebs gegen den gespeicherten Stand.
+ * @param {any} m Betrieb wie übermittelt @param {any} alt gespeicherter Betrieb oder null
+ * @returns {string|null} verständliche Meldung oder null
+ */
+export function preisgestaltungVertragFehler(m, alt) {
+  const pg = istObjekt(m) && istObjekt(m.preisgestaltung) ? m.preisgestaltung : null;
+  if (!pg) return null;
+  const apg = istObjekt(alt) && istObjekt(alt.preisgestaltung) ? alt.preisgestaltung : {};
+  const neu = (feld) => vorhanden(pg[feld]) && !gleich(pg[feld], apg[feld]);
+  if (neu("jahresvorauszahlung")) {
+    const j = pg.jahresvorauszahlung;
+    if (!istObjekt(j) || !datumGueltig(j.ab)) return "Jahresvorauszahlung: Der Beginn (ab) muss ein gültiges Datum JJJJ-MM-TT sein.";
+  }
+  if (neu("pilotrabatt")) {
+    const p = pg.pilotrabatt;
+    const hoechst = (preisversion(AKTUELLE_PREISVERSION).rabatte.pilot || {}).hoechstKunden;
+    if (!istObjekt(p)) return "Pilotrabatt: Die Angabe ist ungültig.";
+    if (!Number.isInteger(p.nummer) || p.nummer < 1 || p.nummer > hoechst) return `Pilotrabatt: Die Pilotnummer muss eine ganze Zahl von 1 bis ${hoechst} sein.`;
+    if (!datumGueltig(p.seit)) return "Pilotrabatt: Der Beginn (seit) muss ein gültiges Datum JJJJ-MM-TT sein.";
+  }
+  if (neu("intelligence")) {
+    const f = intelligenceBuchungFehler(pg.intelligence, preisversionFuer(m));
+    if (f) return `Intelligence-Buchung: ${f}`;
+  }
+  return null;
+}
+
+/** Pilotnummern dürfen innerhalb der übermittelten Betriebe nicht doppelt vergeben sein (über Räume hinweg prüft der Schreibweg nicht: Mandantentrennung). */
+export function pilotNummernDoppelt(mandanten) {
+  const gesehen = new Set();
+  for (const m of Array.isArray(mandanten) ? mandanten : []) {
+    const p = istObjekt(m) && istObjekt(m.preisgestaltung) ? m.preisgestaltung.pilotrabatt : null;
+    if (!istObjekt(p) || !Number.isInteger(p.nummer)) continue;
+    if (gesehen.has(p.nummer)) return p.nummer;
+    gesehen.add(p.nummer);
   }
   return null;
 }

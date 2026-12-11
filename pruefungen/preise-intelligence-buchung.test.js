@@ -20,10 +20,15 @@ const betrieb = (intelligence) => ({ id: "b1", preisgestaltung: { intelligence }
 const plus = (extra = {}) => ({ tarif: "plus", ab: "2027-03", zustimmung: ZU("2027-02-25"), ...extra });
 
 describe("Gleichlauf mit der Preisquelle", () => {
-  it("Gateway-Tarife und Zusatzpaket stammen aus der aktuellen Preisversion (keine zweite Zahlenquelle)", () => {
+  it("Gateway-Konstanten (credits.mjs, eigene Zahlen wegen der Modulgrenze) stimmen mit der Preisquelle 2026-12-11 überein; weicht eine ab, ist dieser Test rot", () => {
+    expect(Object.entries(TARIFE).map(([id, t]) => [id, t.preisNettoEuro, t.credits, t.budgetMikroEuro / MIO]))
+      .toEqual([["intelligence", 19, 1000, 8], ["plus", 39, 2500, 20], ["max", 89, 5000, 35]]);
+    expect([ZUSATZPAKET.credits, ZUSATZPAKET.preisNettoEuro, ZUSATZPAKET.budgetErhoehungMikroEuro / MIO]).toEqual([500, 15, 4]);
     for (const t of preisversion(V).intelligence)
       expect(TARIFE[t.id], t.id).toEqual({ preisNettoEuro: t.preis, credits: t.credits, budgetMikroEuro: t.apiBudget * MIO });
-    expect(Object.keys(TARIFE)).toEqual(["intelligence", "plus", "max"]);
+    expect(Object.keys(TARIFE)).toEqual(preisversion(V).intelligence.map((t) => t.id));
+    const z = preisversion(V).creditZusatzpaket;
+    expect([z.credits, z.preis, z.apiBudgetErhoehung]).toEqual([ZUSATZPAKET.credits, ZUSATZPAKET.preisNettoEuro, ZUSATZPAKET.budgetErhoehungMikroEuro / MIO]);
     expect(ZUSATZPAKET).toMatchObject({ credits: 500, preisNettoEuro: 15, budgetErhoehungMikroEuro: 4 * MIO, budgetErhoehungBestaetigt: true,
       status: "vorbereitet", buchbar: false });
   });

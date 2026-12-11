@@ -149,6 +149,33 @@ describe("Rabattfälle über preis(), preisAnteilig() und baueRechnung()", () =>
     const ohneZustimmung = { intelligence: { tarif: "plus", ab: "2027-03" } };
     expect(preis(db, m(ohneZustimmung), "2027-03").tarifwert).toBe(liste);
   });
+  it("B-1: ein Sonderpreis verschluckt gebuchte Intelligence und Zusatzcredits nicht (nie rabattiert, eigene Rechnungszeilen)", () => {
+    const zu = { von: "Leitung (synthetisch)", datum: "2027-02-20" };
+    const intel = { tarif: "plus", ab: "2027-03", zustimmung: zu, zusatzpakete: [{ monat: "2027-03", anzahl: 1, zustimmung: { von: "Leitung (synthetisch)", datum: "2027-03-02" } }] };
+    const mm = betrieb({ tarif: "pro", version: AKTUELLE_PREISVERSION, groessen: [20], planer: 3, preisgestaltung: { sonderpreis: { betrag: 100, bezeichnung: "Rahmenvertrag" }, intelligence: intel } });
+    const d = { ...db, betreiber: { steuersatz: 19, zahlungsziel: 14 }, mandanten: [mm] };
+    expect(preis(db, mm, "2027-03").gesamt).toBe(100 + 39 + 15);
+    expect(preis(db, mm, "2027-04").gesamt).toBe(100 + 39);
+    const rg = baueRechnung(d, mm, "2027-03");
+    expect(rg.netto).toBe(154);
+    const text = rg.positionen.map((x) => x.text).join("|");
+    expect(text).toMatch(/Intelligence Plus/);
+    expect(text).toMatch(/Zusatzcredits \(500 Credits\)/);
+    expect(rg.positionen.find((x) => x.text === "Rahmenvertrag").betrag).toMatch(/100,00/);
+    /* der vereinbarte Nachlass wirkt nur auf den Sonderpreis, nicht auf Intelligence */
+    const mn = { ...mm, rabattGrund: 0.1 };
+    expect(preis(db, mn, "2027-03").gesamt).toBe(90 + 54);
+    /* frei: alles 0, keine negative Sonderpreiszeile */
+    const mf = { ...mm, preisgestaltung: { ...mm.preisgestaltung, freiBis: "2027-03-31" } };
+    expect(preisAnteilig(db, mf, "2027-03").gesamt).toBe(0);
+  });
+  it("C-2: ein Nachlass mit Nachkommastelle wird mit ihr angezeigt (12,3 % statt 12 %)", () => {
+    const mm = m({}, { rabattGrund: 0.123 });
+    const d = { ...db, betreiber: { steuersatz: 19, zahlungsziel: 14 }, mandanten: [mm] };
+    expect(baueRechnung(d, mm, "2027-03").positionen.map((x) => x.betrag).join("|")).toMatch(/−12,3 %/);
+    const g = { ...mm, rabattGrund: 0.15 };
+    expect(baueRechnung({ ...d, mandanten: [g] }, g, "2027-03").positionen.map((x) => x.betrag).join("|")).toMatch(/−15 %/);
+  });
   it("baueRechnung/preisAnteilig: Betrag der Rechnung = Preisquelle, Nachlasszeile mit Satz", () => {
     const mm = m({ jahresvorauszahlung: { ab: "2027-01-01" } });
     const d = { ...db, betreiber: { steuersatz: 19, zahlungsziel: 14 }, mandanten: [mm] };
