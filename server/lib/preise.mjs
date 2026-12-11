@@ -31,7 +31,16 @@ const STAFFEL = [
 ];
 
 export const ALTE_PREISVERSION = "2026-11-24";
-export const AKTUELLE_PREISVERSION = "2026-12-03";
+/** Preisversion vom 03.12.2026: historisch, bleibt unverändert bestehen (Bestandsregel 04.12.2026, keine Rückwirkung). */
+export const PREISVERSION_1203 = "2026-12-03";
+/** Die aktuell freigegebene Preisversion für neue Verträge und neue Buchungen (Betreiberbeschluss 11.12.2026, Teil L). */
+export const AKTUELLE_PREISVERSION = "2026-12-11";
+
+/** Reihenfolge der Grundtarife (aufsteigend); `pro` ist Business. */
+export const TARIF_RANG = Object.freeze(["basis", "pro", "enterprise"]);
+/** Zuordnung der Funktionen T6, R7, R8 (Nummern aus docs/kennzahlen/funktionen.json) in Versionen ohne eigenes Feld
+ *  `funktionen`: die Koordinatorauslegung vom 03.12.2026 (Mindesttarif Business). */
+const FUNKTIONEN_BIS_1203 = Object.freeze({ T6: "pro", R7: "pro", R8: "pro" });
 
 export const PREISVERSIONEN = tief({
   /* Vorläufiges Preismodell (P2-39, 24.11.2026): Grundlage aller Bestände ohne Versionsangabe. Unverändert übernommen. */
@@ -53,9 +62,11 @@ export const PREISVERSIONEN = tief({
     einrichtung: null,
     testbetrieb: { tage: 30, zahlungsdaten: false, automatischeVerlaengerung: false, kosten: 0 },
   },
-  /* Betreiberentscheidung 03.12.2026, Teil A. */
-  [AKTUELLE_PREISVERSION]: {
-    id: AKTUELLE_PREISVERSION, gueltigAb: "2026-12-03", quelle: "Betreiberentscheidung 03.12.2026, Teil A P-1 … P-7",
+  /* Betreiberentscheidung 03.12.2026, Teil A. HISTORISCH und unverändert: Verträge, die unter dieser Version
+     geschlossen wurden, behalten sie (keine Rückwirkung). Die Rabatte und die Tarifzuordnung vom 11.12.2026 stehen
+     in der Version 2026-12-11. */
+  [PREISVERSION_1203]: {
+    id: PREISVERSION_1203, gueltigAb: "2026-12-03", quelle: "Betreiberentscheidung 03.12.2026, Teil A P-1 … P-7",
     tarife: [
       { id: "basis", name: "Basis", grund: 69, planerInklusive: 1, standorteInklusive: 1, paketeInklusive: 0 },
       { id: "pro", name: "Business", grund: 159, planerInklusive: 3, standorteInklusive: 2, paketeInklusive: 0 },
@@ -81,6 +92,44 @@ export const PREISVERSIONEN = tief({
       gilt: ["grund", "planer", "standort", "paket"] },
     einrichtung: { selbst: 0, persoenlichAb: 199, migration: "nach Angebot" },
     testbetrieb: { tage: TESTTAGE, zahlungsdaten: false, automatischeVerlaengerung: false, kosten: 0 },
+  },
+  /* Betreiberbeschluss 11.12.2026, Teil L Nr. 51–60 und Teil N Nr. 62/65/66. Gleich bleiben Grundpreise, Planer, Standorte,
+     Zusatzstandortstaffel, Branchenpakete, Intelligence-Preise und Einrichtungspreise. Neu: Jahresrabatt 15 % (statt 10 %),
+     Pilotrabatt 20 % für die ersten zwölf Vertragsmonate der ersten zehn Pilotunternehmen (nach 60 kostenlosen Pilottagen;
+     der zwischenzeitlich diskutierte 10-%-Pilotrabatt gilt nicht), keine Kombination (der höhere gilt), Rabattumfang
+     (Grundtarif, Planer, Standorte, Branchenpakete; nicht Intelligence, Zusatzcredits, Einrichtung, Migration), Zusatzpaket
+     mit 4 € API-Budget (bestätigt) und die Tarifzuordnung T6 (ab Business) sowie R7/R8 (in allen Tarifen). */
+  [AKTUELLE_PREISVERSION]: {
+    id: AKTUELLE_PREISVERSION, gueltigAb: "2026-12-11", quelle: "Betreiberbeschluss 11.12.2026, Teil L Nr. 51–60",
+    tarife: [
+      { id: "basis", name: "Basis", grund: 69, planerInklusive: 1, standorteInklusive: 1, paketeInklusive: 0 },
+      { id: "pro", name: "Business", grund: 159, planerInklusive: 3, standorteInklusive: 2, paketeInklusive: 0 },
+      { id: "enterprise", name: "Enterprise", grund: 299, planerInklusive: 8, standorteInklusive: 4, paketeInklusive: 1 },
+    ],
+    pakete: { sicherheit: 79, pflege: 39, klinik: 129, industrie: 59 },
+    paketEnthaelt: { klinik: ["pflege"] },
+    zusatzPlaner: 25,
+    standortStaffel: STAFFEL,
+    individuellAb: { planer: 16, zuschlagspflichtigeStandorte: 9 },
+    intelligence: [
+      { id: "intelligence", name: "Intelligence", preis: 19, credits: 1000, apiBudget: 8 },
+      { id: "plus", name: "Intelligence Plus", preis: 39, credits: 2500, apiBudget: 20 },
+      { id: "max", name: "Intelligence Max", preis: 89, credits: 5000, apiBudget: 35 },
+    ],
+    /* Credits gelten je Betrieb; das Zusatzpaket erweitert Credits und internes API-Budget für den Monat der Buchung
+       (kein Übertrag, keine automatische kostenpflichtige Nachbuchung). 4 € Budgeterhöhung: vom Betreiber bestätigt. */
+    creditZusatzpaket: { credits: 500, preis: 15, apiBudgetErhoehung: 4 },
+    rabatte: {
+      jahresvorauszahlungProzent: 15, jahresMonate: 12,
+      pilot: { prozent: 20, monate: 12, hoechstKunden: 10, kostenloseTage: 60, monatsgenau: true },
+      kumulierbar: false,
+      gilt: ["grund", "planer", "standort", "paket"],
+      nichtRabattfaehig: ["intelligence", "creditZusatzpaket", "einrichtung", "migration"],
+    },
+    einrichtung: { selbst: 0, persoenlichAb: 199, migration: "nach Angebot" },
+    testbetrieb: { tage: TESTTAGE, zahlungsdaten: false, automatischeVerlaengerung: false, kosten: 0 },
+    /* Tarifentscheidung (keine Aktivierung noch ungeprüfter Funktionen): Mindesttarif je Funktion. */
+    funktionen: { T6: "pro", R7: "basis", R8: "basis" },
   },
 });
 
@@ -374,15 +423,72 @@ const monatePlus = (tag, n) => {
   return `${Math.floor(z / 12)}-${String((z % 12) + 1).padStart(2, "0")}-${tag.slice(8, 10)}`;
 };
 
+/** Ist dieser Postenart in der Version rabattfähig? Nur `rabatte.gilt` (Betreiberbeschluss 11.12.2026 Nr. 59: Grundtarif,
+ *  zusätzliche Planer, zusätzliche Standorte, Branchenpakete). Intelligence-Abos, Zusatzcredits, persönliche Einrichtung
+ *  und Datenmigration sind es nie. */
+export const rabattfaehig = (v, art) => Array.isArray(v.rabatte && v.rabatte.gilt) && v.rabatte.gilt.includes(art);
+
 /**
- * Der Monatspreis (netto) aus einer Preisversion.
+ * Die Posten der Branchenpakete eines Betriebs (EINE Rechnung für Rechner, Betreiberkonsole und Abrechnung).
+ * In einem anderen gebuchten Paket enthalten → 0; ohne Abrechnungsgrund → nicht berechnet, belegt keinen Inklusivplatz;
+ * sonst nach Preis absteigend, die ersten `inklusive` (Vorgabe: das teuerste, auf Wunsch ein anderes gebuchtes) frei.
+ * @param {any} v Preisversion @param {string[]} gebucht eindeutige Paketkennungen der Version
+ * @param {{ inklusive?: number, berechenbar?: (id: string) => boolean, inklusivPaket?: string|null }} [o]
+ */
+export function paketPosten(v, gebucht, { inklusive = 0, berechenbar = () => true, inklusivPaket = null } = {}) {
+  /** @type {any[]} */
+  const posten = [];
+  /* W14 L-1: enthalten nur in einem Paket, das selbst berechnet wird. */
+  const enthaltenIn = (id) => gebucht.find((g) => g !== id && berechenbar(g) && (v.paketEnthaelt[g] || []).includes(id)) || null;
+  const zaehlend = gebucht.filter((id) => !enthaltenIn(id) && berechenbar(id)).sort((a, b) => v.pakete[b] - v.pakete[a] || a.localeCompare(b));
+  const wunsch = inklusivPaket && zaehlend.includes(inklusivPaket) ? inklusivPaket : null;
+  const reihe = wunsch ? [wunsch, ...zaehlend.filter((x) => x !== wunsch)] : zaehlend;
+  const frei = new Set(reihe.slice(0, Math.max(0, inklusive)));
+  for (const id of zaehlend) posten.push({ art: "paket", id, preis: v.pakete[id], status: frei.has(id) ? "inklusive" : "berechnet", betrag: frei.has(id) ? 0 : v.pakete[id] });
+  for (const id of gebucht.filter((x) => enthaltenIn(x))) posten.push({ art: "paket", id, preis: v.pakete[id], status: `in ${enthaltenIn(id) === "klinik" ? "Klinik" : enthaltenIn(id)} enthalten`, betrag: 0 });
+  for (const id of gebucht.filter((x) => !enthaltenIn(x) && !berechenbar(x))) posten.push({ art: "paket", id, preis: v.pakete[id], status: "nicht berechnet", betrag: 0 });
+  return posten;
+}
+
+/**
+ * Die zulässigen Rabatte eines Monats (Betreiberbeschluss 11.12.2026 Nr. 58): Jahresvorauszahlung, Pilotrabatt und ein
+ * individuell vereinbarter Nachlass. Sie werden NIE kombiniert; der Aufrufer nimmt den höchsten.
+ */
+function rabattKandidaten(v, e) {
+  const rb = v.rabatte;
+  const k = [];
+  if (e.zahlweise === "jahr" && rb.jahresvorauszahlungProzent) k.push({ art: "jahresvorauszahlung", prozent: rb.jahresvorauszahlungProzent });
+  const pr = e.pilotrabatt;
+  if (rb.pilot && pr && TAG.test(String(pr.seit)) && pilotrabattZulaessig(pr.nummer, v)) {
+    /* W14 M-1: ohne gültigen Stichtag kein Pilotrabatt — sonst gälte er lebenslang. */
+    const stichtag = datumGueltig(e.stichtag) ? e.stichtag : null;
+    if (stichtag && rb.pilot.monatsgenau) {
+      /* ab Version 2026-12-11: ganze Vertragsmonate; der Beginnmonat zählt als erster der zwölf */
+      const m0 = String(pr.seit).slice(0, 7);
+      const bis = monatePlus(`${m0}-01`, rb.pilot.monate).slice(0, 7);
+      if (datumGueltig(pr.seit) && stichtag.slice(0, 7) >= m0 && stichtag.slice(0, 7) < bis)
+        k.push({ art: "pilot", prozent: rb.pilot.prozent, bis: `${bis}-01` });
+    } else if (stichtag && stichtag >= pr.seit && stichtag < monatePlus(pr.seit, rb.pilot.monate))
+      k.push({ art: "pilot", prozent: rb.pilot.prozent, bis: monatePlus(pr.seit, rb.pilot.monate) });
+  }
+  const ind = Number(e.individuellerRabattProzent);
+  if (Number.isFinite(ind) && ind > 0) k.push({ art: "individuell", prozent: Math.min(100, runde(ind)) });
+  return k;
+}
+
+/**
+ * Der Monatspreis (netto) aus einer Preisversion — die EINZIGE Preisrechnung: Rechner, Betreiberkonsole, Abrechnung
+ * (src/lib/fachlogik.js preis) und Website-Ableitung rufen diese Funktion; es gibt keine zweite Arithmetik.
  *
  * @param {string} versionId Preisversion (des Vertrags; für ein Angebot die aktuelle)
  * @param {{ tarif: string, planer: number, standortPersonen: number[], pakete?: string[], inklusivPaket?: string,
- *   intelligence?: string|null, zahlweise?: "monat"|"jahr", pilotrabatt?: { seit: string, nummer: number }|null,
- *   stichtag?: string, berechenbar?: (paketId: string) => boolean, testbetrieb?: boolean }} e
+ *   intelligence?: string|null, creditPakete?: number, zahlweise?: "monat"|"jahr", pilotrabatt?: { seit: string, nummer: number }|null,
+ *   individuellerRabattProzent?: number, stichtag?: string, berechenbar?: (paketId: string) => boolean, testbetrieb?: boolean }} e
  *   berechenbar: ob für ein gebuchtes Paket ein Abrechnungsgrund vorliegt (Zustand 5, ausdrückliche Zustimmung, kein
  *   Pilot). Vorgabe für ein Angebot ohne Betrieb: ja. testbetrieb: alles 0 (P-6).
+ *   creditPakete: Zahl der in diesem Monat ausdrücklich gebuchten Zusatzpakete (500 Credits); nur mit Intelligence-Tarif,
+ *   nie rabattfähig. individuellerRabattProzent: vom Betreiber vereinbarter Nachlass; er konkurriert mit den
+ *   Standardrabatten (der höchste gilt), wirkt nur auf rabattfähige Posten.
  */
 export function preisRechnen(versionId, e) {
   const v = preisversion(versionId);
@@ -392,6 +498,9 @@ export function preisRechnen(versionId, e) {
   for (const id of gebucht) if (!Object.hasOwn(v.pakete, id)) throw new Error(`Unbekanntes Paket: ${id}`);
   const intel = e.intelligence ? v.intelligence.find((x) => x.id === e.intelligence) : null;
   if (e.intelligence && !intel) throw new Error(`Unbekannter Intelligence-Tarif: ${e.intelligence}`);
+  const creditPakete = Math.max(0, Math.round(Number(e.creditPakete) || 0));
+  if (creditPakete && !intel) throw new Error("Zusatzcredits gibt es nur mit einem Intelligence-Tarif.");
+  if (creditPakete && !v.creditZusatzpaket) throw new Error(`Die Preisversion ${v.id} kennt kein Zusatzpaket für Credits.`);
   const berechenbar = typeof e.berechenbar === "function" ? e.berechenbar : () => true;
 
   /** @type {any[]} */
@@ -404,35 +513,17 @@ export function preisRechnen(versionId, e) {
   const zusatzStandorte = sortiert.slice(t.standorteInklusive);
   for (const n of zusatzStandorte) posten.push({ art: "standort", text: `Zusätzlicher Standort (${n} Personen)`, personen: n, betrag: standortZuschlagFuer(v, n) });
 
-  /* Pakete: in einem anderen gebuchten Paket enthalten → 0; ohne Abrechnungsgrund → nicht berechnet, belegt keinen
-     Inklusivplatz; sonst nach Preis absteigend, die ersten `paketeInklusive` (Vorgabe: das teuerste, auf Wunsch ein
-     anderes gebuchtes) inklusive. */
-  /* W14 L-1: enthalten nur in einem Paket, das selbst berechnet wird. */
-  const enthaltenIn = (id) => gebucht.find((g) => g !== id && berechenbar(g) && (v.paketEnthaelt[g] || []).includes(id)) || null;
-  const zaehlend = gebucht.filter((id) => !enthaltenIn(id) && berechenbar(id)).sort((a, b) => v.pakete[b] - v.pakete[a] || a.localeCompare(b));
-  const wunsch = e.inklusivPaket && zaehlend.includes(e.inklusivPaket) ? e.inklusivPaket : null;
-  const reihe = wunsch ? [wunsch, ...zaehlend.filter((x) => x !== wunsch)] : zaehlend;
-  const inklusive = new Set(reihe.slice(0, t.paketeInklusive));
-  for (const id of zaehlend) posten.push({ art: "paket", id, preis: v.pakete[id], status: inklusive.has(id) ? "inklusive" : "berechnet", betrag: inklusive.has(id) ? 0 : v.pakete[id] });
-  for (const id of gebucht.filter((x) => enthaltenIn(x))) posten.push({ art: "paket", id, preis: v.pakete[id], status: `in ${enthaltenIn(id) === "klinik" ? "Klinik" : enthaltenIn(id)} enthalten`, betrag: 0 });
-  for (const id of gebucht.filter((x) => !enthaltenIn(x) && !berechenbar(x))) posten.push({ art: "paket", id, preis: v.pakete[id], status: "nicht berechnet", betrag: 0 });
+  posten.push(...paketPosten(v, gebucht, { inklusive: t.paketeInklusive, berechenbar, inklusivPaket: e.inklusivPaket }));
 
   if (intel) posten.push({ art: "intelligence", id: intel.id, text: intel.name, credits: intel.credits, betrag: intel.preis });
+  if (creditPakete) posten.push({ art: "creditZusatzpaket", text: "Zusatzcredits", menge: creditPakete, einzel: v.creditZusatzpaket.preis,
+    credits: creditPakete * v.creditZusatzpaket.credits, betrag: creditPakete * v.creditZusatzpaket.preis });
 
   const zwischensumme = runde(posten.reduce((a, p) => a + p.betrag, 0));
 
-  /* Rabatte (P-6): nicht kumulierbar — es gilt der höhere. Pilotrabatt nur für die ersten zehn, zwölf Monate ab Beginn. */
-  const kandidaten = [];
-  if (e.zahlweise === "jahr" && v.rabatte.jahresvorauszahlungProzent) kandidaten.push({ art: "jahresvorauszahlung", prozent: v.rabatte.jahresvorauszahlungProzent });
-  const pr = e.pilotrabatt;
-  if (v.rabatte.pilot && pr && TAG.test(String(pr.seit)) && pilotrabattZulaessig(pr.nummer, v)) {
-    /* W14 M-1: ohne gültigen Stichtag kein Pilotrabatt — sonst gälte er lebenslang. */
-    const stichtag = datumGueltig(e.stichtag) ? e.stichtag : null;
-    if (stichtag && stichtag >= pr.seit && stichtag < monatePlus(pr.seit, v.rabatte.pilot.monate)) kandidaten.push({ art: "pilot", prozent: v.rabatte.pilot.prozent, bis: monatePlus(pr.seit, v.rabatte.pilot.monate) });
-  }
-  kandidaten.sort((a, b) => b.prozent - a.prozent);
-  const gilt = v.rabatte.gilt || [];
-  const basis = runde(posten.filter((p) => gilt.includes(p.art)).reduce((a, p) => a + p.betrag, 0));
+  /* Rabatte (P-6, Beschluss 11.12.2026 Nr. 58/59): nicht kumulierbar — es gilt der höchste; er wirkt nur auf rabattfähige Posten. */
+  const kandidaten = rabattKandidaten(v, e).sort((a, b) => b.prozent - a.prozent);
+  const basis = runde(posten.filter((p) => rabattfaehig(v, p.art)).reduce((a, p) => a + p.betrag, 0));
   const rabatt = kandidaten.length ? { ...kandidaten[0], basis, betrag: runde(basis * kandidaten[0].prozent / 100) } : null;
 
   const zuschlagspflichtig = posten.filter((p) => p.art === "standort" && p.betrag > 0).length;
@@ -440,6 +531,24 @@ export function preisRechnen(versionId, e) {
   const gesamt = e.testbetrieb ? 0 : runde(zwischensumme - (rabatt ? rabatt.betrag : 0));
   return { version: v.id, tarif: t.id, posten, zwischensumme, rabatt, gesamt, individuellesAngebot, testbetrieb: !!e.testbetrieb };
 }
+
+/* --------------------------------------------------------------------------
+   TARIFZUORDNUNG DER FUNKTIONEN (Beschluss 11.12.2026 Nr. 55): Mindesttarif je Funktion, versioniert. `tarifHatFunktion`
+   ist die serverseitig nutzbare Prüfung; ob ein Schreibweg sie anwendet, entscheidet der jeweilige Weg (heute sperrt
+   keiner nach Tarif — docs/acc45/TARIFZUORDNUNG-VORSCHLAG.md). Unbekannt (Tarif, Version, Funktion) → false (fail-closed).
+   -------------------------------------------------------------------------- */
+/** @param {string} versionId @param {string} tarifId @param {string} nr Funktionsnummer aus docs/kennzahlen/funktionen.json */
+export function tarifHatFunktion(versionId, tarifId, nr) {
+  const v = preisversion(versionId);
+  const zuordnung = v.funktionen || FUNKTIONEN_BIS_1203;
+  if (!Object.hasOwn(zuordnung, nr)) return false;
+  const ist = TARIF_RANG.indexOf(tarifId);
+  const soll = TARIF_RANG.indexOf(zuordnung[nr]);
+  return ist >= 0 && soll >= 0 && ist >= soll;
+}
+
+/** Die Funktionen mit Mindesttarif einer Version (Kopie). */
+export const funktionenDerVersion = (versionId) => ({ ...(preisversion(versionId).funktionen || FUNKTIONEN_BIS_1203) });
 
 /* --------------------------------------------------------------------------
    STUFEN DER DARSTELLUNG (P-7): geplant, technisch verfügbar, freigegeben, buchbar — aus dem Paketzustand 1–5
@@ -467,7 +576,7 @@ const stufeOder = (x) => (PREISSTUFEN.includes(x) ? x : "geplant");
 
 /**
  * Heutiger Freigabestand der öffentlichen Preisanzeigen (Website und App-Rechner) — die eine zentrale Konstante
- * (Koordinator 03.12.2026): Die Preise der Version 2026-12-03 sind umgesetzt, aber noch nicht rechtlich freigegeben
+ * (Koordinator 03.12.2026): Die Preise der Version 2026-12-11 (Rabatte und Tarifzuordnung vom 11.12.2026 auf der Grundlage der Version 2026-12-03) sind umgesetzt, aber noch nicht rechtlich freigegeben
  * (Vertrag und AGB in der Rechtsprüfung) — „technisch verfügbar“, also mit Stufenhinweis und alsPreis false; das gilt für
  * Grundtarife, Zusatzplaner, Standortstaffel, Rabatte, Einrichtung und Testbetrieb. Intelligence und das Credit-
  * Zusatzpaket sind „geplant“ (W14 Info). Branchenpakete: Stufe aus paketZustand (server/lib/paketstand.mjs).
@@ -502,7 +611,7 @@ export function websitePreise(freigabe = FREIGABE_STAND, zustand = (id) => paket
     standortStaffel: block({ liste: v.standortStaffel }),
     individuellAb: block({ ...v.individuellAb }),
     intelligence: mitStufe(stufeOder(freigabe.intelligence), { liste: v.intelligence.map((t) => ({ id: t.id, name: t.name, preis: t.preis, credits: t.credits })) }),
-    creditZusatzpaket: mitStufe(stufeOder(freigabe.creditZusatzpaket), { ...v.creditZusatzpaket }),
+    creditZusatzpaket: mitStufe(stufeOder(freigabe.creditZusatzpaket), { credits: v.creditZusatzpaket.credits, preis: v.creditZusatzpaket.preis }),
     rabatte: block({ jahresvorauszahlungProzent: v.rabatte.jahresvorauszahlungProzent,
       pilot: v.rabatte.pilot ? { prozent: v.rabatte.pilot.prozent, monate: v.rabatte.pilot.monate } : null, kumulierbar: v.rabatte.kumulierbar }),
     einrichtung: block({ ...v.einrichtung }),
