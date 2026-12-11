@@ -159,8 +159,13 @@ test.describe("WP-19.13 PO-8: Abnahme Posten im Browser (Testserver, Räume „a
     await expect(hinzu, "ohne Uhrzeit und Posten gesperrt").toBeDisabled();
     await zeit.focus();
     await page.keyboard.type("1000");
-    await page.keyboard.press("Tab");
-    expect(await aktiv(page), "Tab: Auswahl des neuen Postens").toBe(`Neuer Posten für ${LERCHE.name}`);
+    /* Die Segmente des Zeitfelds hängen vom Gebietsschema des Browsers ab: mit 12-Stunden-Anzeige fehlt noch AM/PM („A“ = AM). */
+    if ((await zeit.inputValue()) === "") await page.keyboard.type("A");
+    await expect(zeit, "Uhrzeit getippt").toHaveValue("10:00");
+    /* Das Zeitfeld hat Segmente (Stunde, Minute): Tab wandert zuerst durch sie und verlässt es dann; höchstens vier Tabs bis zur Auswahl. */
+    let tabs = 0;
+    for (; tabs < 4 && (await aktiv(page)) !== `Neuer Posten für ${LERCHE.name}`; tabs++) await page.keyboard.press("Tab");
+    expect(await aktiv(page), `Tab (${tabs}x): Auswahl des neuen Postens`).toBe(`Neuer Posten für ${LERCHE.name}`);
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("ArrowDown");
