@@ -36,6 +36,7 @@ import tls from "node:tls";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { hotp, base32Dekodieren, schrittZu } from "../server/lib/zweifaktor.mjs";
+import { mitEinw } from "./hilfen/einwilligung.mjs";
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const PFEFFER = "pfeffer-w5-mailablaeufe-0123456789abcdef";
@@ -234,7 +235,10 @@ async function starten(daten, zustand, smtpPort) {
   let log = "";
   const p = spawn(process.execPath, ["server.mjs"], { cwd: WURZEL, stdio: ["ignore", "pipe", "pipe"],
     env: { ...process.env, CENTRIC_LAUSCHADRESSE: "127.0.0.1", PORT: String(port), CENTRIC_DATEN: daten, CENTRIC_ZUSTAND: zustand, CENTRIC_ABLAGE: "dateien",
-      CENTRIC_PFEFFER: PFEFFER, CENTRIC_ADMIN: "w5-verwalter-geheim-0815", NODE_ENV: "production", NODE_OPTIONS: "",
+      CENTRIC_PFEFFER: PFEFFER, CENTRIC_ADMIN: "w5-verwalter-geheim-0815", NODE_ENV: "production",
+      /* SELBSTSTART-1: Im Code ist die öffentliche Anlage zu (FREIGEGEBENER_STAND = null). Der Kindprozess öffnet sie nur über den
+         Vorlauf der Prüfungen (läuft nur mit VITEST); ohne Vorlauf wäre die Registrierung hier mit Recht 404. */
+      VITEST: "true", NODE_OPTIONS: `--import ${path.join(WURZEL, "pruefungen/hilfen/anlage-offen.mjs")}`,
       CENTRIC_BASIS: APP, CENTRIC_AUFRAEUMEN: "aus", CENTRIC_UEBERWACHUNG: "aus", CENTRIC_ZUSTELL_TAKT: "aus",
       CENTRIC_VERTRAUTE_PROXYS: "127.0.0.1",
       CENTRIC_MAIL_WEG: "smtp", CENTRIC_SMTP_HOST: "localhost", CENTRIC_SMTP_PORT: String(smtpPort), CENTRIC_SMTP_SICHER: "tls",
@@ -262,7 +266,7 @@ async function anfrage(pfad, { methode = "POST", rumpf, token } = {}) {
   const kopf = { origin: s.basisUrl, "x-forwarded-for": `10.55.${Math.floor(nr / 250) % 250}.${nr % 250 + 1}` };
   if (methode !== "GET") kopf["content-type"] = "application/json";
   if (token) kopf.authorization = `Bearer ${token}`;
-  const a = await fetch(`${s.basisUrl}${pfad}`, { method: methode, headers: kopf, ...(methode === "GET" ? {} : { body: JSON.stringify(rumpf || {}) }) });
+  const a = await fetch(`${s.basisUrl}${pfad}`, { method: methode, headers: kopf, ...(methode === "GET" ? {} : { body: JSON.stringify(pfad === "/api/registrierung" ? mitEinw(rumpf || {}) : (rumpf || {})) }) });
   const roh = await a.text();
   let d = {}; try { d = JSON.parse(roh); } catch { /* leer */ }
   return { status: a.status, roh, ...d };

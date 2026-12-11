@@ -17,6 +17,11 @@
 #     CENTRIC_ADMIN='<Wert aus den Umgebungsvariablen>' \
 #       werkzeug/zugaenge-anlegen.sh
 #
+# Der leere Testbetrieb entsteht über den öffentlichen Selbststart (POST /starten). Der ist geschlossen, solange die
+# Rechtstexte nicht freigegeben sind (zweiter Verschluss neben CENTRIC_SELBSTSTART); das Skript meldet das und bricht
+# an dieser Stelle ab, nachdem Betreiber und Demobetriebe angelegt sind. Ist er offen, gibt CENTRIC_EINWILLIGUNG_STAND=<Stand>
+# den freigegebenen Rechtstextstand an (SELBSTSTART-1); ohne die Angabe wird keine Zustimmung mitgeschickt.
+#
 # ---------------------------------------------------------------------------
 # Warum das Skript wiederholbar sein muss
 #
@@ -340,14 +345,24 @@ if [ -n "$VORHANDEN" ]; then
 else
   START=$(curl -sS ${ZF_KOPF[@]+"${ZF_KOPF[@]}"} -X POST "$SITE/starten" \
     -H "content-type: application/json" \
-    -d "$(jq -cn --arg n "$TESTBETRIEB" '{name: $n, branche: "sonstige", land: "HE", rollen: ["mitarbeiter"]}')")
+    -d "$(jq -cn --arg n "$TESTBETRIEB" --arg st "${CENTRIC_EINWILLIGUNG_STAND:-}" \
+      '{name: $n, branche: "sonstige", land: "HE", rollen: ["mitarbeiter"]}
+       + (if $st == "" then {} else {einwilligung: {stand: $st, texte: ["agb", "datenschutz"]}} end)')")
 
   if ! printf '%s' "$START" | jq -e '.ok == true' >/dev/null 2>&1; then
     echo "FEHLGESCHLAGEN: Testbetrieb" >&2
     printf '%s\n' "$START" >&2
     if printf '%s' "$START" | grep -q 'nicht freigeschaltet'; then
-      echo "Der Selbststart ist aus (CENTRIC_SELBSTSTART, docs/SELBSTSTART-SCHALTER.md)." >&2
-      echo "Für diesen Schritt kurz auf true setzen und danach wieder entfernen." >&2
+      echo "Der öffentliche Selbststart ist geschlossen. Zwei Verschlüsse (docs/SELBSTSTART-SCHALTER.md):" >&2
+      echo "  1. Schalter CENTRIC_SELBSTSTART nicht auf true." >&2
+      echo "  2. Kein freigegebener Rechtstextstand (FREIGEGEBENER_STAND, server/lib/einwilligung.mjs) — solange die" >&2
+      echo "     Rechtstexte nicht freigegeben sind, bleibt der Selbststart auch bei Schalter true zu." >&2
+      echo "Ist er offen, muss der freigegebene Stand angegeben werden (CENTRIC_EINWILLIGUNG_STAND=<Stand>); damit wird im" >&2
+      echo "Zustimmung zu AGB und Datenschutz mitgeschickt — das darf nur, wer die freigegebenen Texte gelesen und angenommen hat." >&2
+      echo "Der Rest (Betreiber, Demobetriebe) wurde bereits angelegt; dieser Schritt kann später allein wiederholt werden." >&2
+    fi
+    if printf '%s' "$START" | grep -q 'einwilligung'; then
+      echo "Der Selbststart verlangt die Zustimmung zum Rechtstextstand: CENTRIC_EINWILLIGUNG_STAND=<freigegebener Stand> setzen." >&2
     fi
     exit 1
   fi

@@ -4,7 +4,7 @@ Erzeugt von `werkzeug/acc45-backlog.mjs` aus `docs/acc45/work-packages.json` (ni
 
 **Kritischer Pfad gemeinsam** (offener Entwicklungsaufwand, ohne extern): WP-I4 → WP-I7 → WP-I8 → WP-I9 → WP-I34 → WP-I37 = **39–69 PT**
 **Ohne Intelligence:** WP-23 = **21–36 PT**
-**Offener Entwicklungsaufwand:** 372,13–649,85 PT in 159 Paketen (zuzüglich 32 externe Abnahmen/Entscheidungen)
+**Offener Entwicklungsaufwand:** 371,13–647,35 PT in 157 Paketen (zuzüglich 32 externe Abnahmen/Entscheidungen)
 
 WP-09 ist nur Livegang-Reihenfolge und zählt im Pfad nicht als Abhängigkeit. Der Graph zeigt nur offene Pakete.
 
@@ -45,7 +45,6 @@ flowchart LR
     ABN_A2["ABN-A2<br/>BLOCKED"]
     ABN_A3["ABN-A3<br/>BLOCKED"]
     ABN_S2["ABN-S2<br/>BLOCKED"]
-    ABN_C1["ABN-C1<br/>READY"]
     WP_ZEIT["WP-ZEIT<br/>IN_PROGRESS"]
     BE_3["BE-3<br/>BLOCKED"]
     REL_0c["REL-0c<br/>BLOCKED"]
@@ -72,7 +71,6 @@ flowchart LR
     W226["W226<br/>REVIEW"]
     E_DEPLOY_1["E-DEPLOY-1<br/>IN_PROGRESS"]
     E_DEPLOY_3["E-DEPLOY-3<br/>BLOCKED"]
-    MODULPRUEFUNG_AUTO["MODULPRUEFUNG-AUTO<br/>READY"]
     BETREIBERSITZUNG["BETREIBERSITZUNG<br/>BLOCKED"]
     E8_ABNAHME["E8-ABNAHME<br/>BLOCKED"]
     VARIANTE_C["VARIANTE-C<br/>BLOCKED"]
@@ -393,7 +391,6 @@ flowchart LR
   V4_4 --> V4_4c
   E_DEPLOY_1 --> E_DEPLOY_3
   E_DEPLOY_1 --> BETREIBERSITZUNG
-  MODULPRUEFUNG_AUTO --> BETREIBERSITZUNG
   WP48_9_MATRIX --> VARIANTE_C
   RECHT_1 --> RECHT_1b
 ```
@@ -613,7 +610,7 @@ flowchart LR
 | ABN-A4 | acc45 | P2 | 1–3 | 0 | – | – | opus | INTEGRATED |
 | RB-P217 | folge | P1 | 1–2 | 1–2 | – | – | sonnet + opus | BLOCKED |
 | ABN-S2 | acc45 | P1 | 1–3 | 1–3 | – | – | opus | BLOCKED |
-| ABN-C1 | acc45 | P3 | 0,5–1 | 0,5–1 | – | – | opus | READY |
+| ABN-C1 | acc45 | P3 | 0,5–1 | 0 | – | – | opus | INTEGRATED |
 | ABN-B3 | acc45 | P3 | 0,25–0,5 | 0 | – | – | opus | INTEGRATED |
 | QS-6 | acc45 | P3 | 0,25–0,5 | 0 | – | – | sonnet | INTEGRATED |
 | QS-ZEIT | acc45 | P3 | 0,25–0,5 | 0 | – | – | sonnet | INTEGRATED |
@@ -702,7 +699,7 @@ flowchart LR
 | W226 | acc45 | P1 | 0,5–1 | 0,1–0,2 | – | – | sonnet | REVIEW |
 | E-DEPLOY-1 | acc45 | P1 | 1–2 | 0,5–1 | – | – | opus | IN_PROGRESS |
 | E-DEPLOY-3 | acc45 | P1 | 1–3 | 1–3 | E-DEPLOY-1 | – | sonnet | BLOCKED |
-| MODULPRUEFUNG-AUTO | acc45 | P1 | 0,5–1,5 | 0,5–1,5 | – | – | sonnet | READY |
+| MODULPRUEFUNG-AUTO | acc45 | P1 | 0,5–1,5 | 0 | – | – | sonnet | INTEGRATED |
 | BETREIBERSITZUNG | acc45 | P1 | 0,25–0,5 | 0,25–0,5 | E-DEPLOY-1, MODULPRUEFUNG-AUTO | – | sonnet | BLOCKED |
 | E8-ABNAHME | acc45 | P1 | 0,25–0,5 | 0,25–0,5 | – | – | sonnet | BLOCKED |
 | W204-LIEFERUNG | acc45 | P1 | 0,25–0,5 | 0 | – | – | sonnet | DONE |

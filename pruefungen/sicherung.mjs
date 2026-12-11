@@ -21,14 +21,36 @@ let ok = 0, fehl = 0;
 const pruef = (t, b, z) => { if (b) { ok++; console.log("  BESTANDEN ", t, z ? "— " + z : ""); }
   else { fehl++; console.log("  FEHLT     ", t, z ? "— " + z : ""); } };
 
+/* SELBSTSTART-1 (Option B): Die öffentliche Anlage (POST /starten) ist ohne freigegebenen Rechtstextstand geschlossen — auch
+   im Bild und im Prüfserver ohne Vorlauf. Der Prüfbetrieb entsteht deshalb wie bei den anderen Serverläufen (vollausgabe.mjs):
+   Betreibercode über /einrichten (Verwalterschlüssel), Raum über /api/bestand-anlegen, dann der Leitungscode der Leitungsperson. */
+/* Der Verwalterschlüssel kommt aus CENTRIC_ADMIN. Die CI ruft diese Prüfung gegen den Container ohne diese Variable auf
+   (pruefung.yml, „Sicherung außer Haus“); dessen Schlüssel ist der feste Prüfschlüssel der CI („ci-geheim“, container-neu.sh,
+   deploy.yml). Ohne Angabe gilt deshalb dieser — er steht in der CI-Konfiguration und schützt nichts. Der Vorlauf
+   (werkzeug/betreiber-faktor-vorlauf.mjs) liest CENTRIC_ADMIN erst beim Aufruf und trägt den Wert für den Nachweis des zweiten Faktors. */
+process.env.CENTRIC_ADMIN ||= "ci-geheim";
+const ADMIN = process.env.CENTRIC_ADMIN;
+const RAUM = "sicherung-probe";
+async function zugang(rolle, person) {
+  const d = await (await fetch(`${BASIS}/einrichten`, { method: "POST",
+    headers: { "content-type": "application/json", "x-forwarded-for": HERKUNFT },
+    body: JSON.stringify({ verwaltung: ADMIN, name: "Sicherungsprüfung", bestand: RAUM, rolle, person, betrieb: 0 }) })).json();
+  if (!d.zugangscode) { console.error(`Zugang ${rolle} ließ sich nicht anlegen:`, d); process.exit(1); }
+  return d.zugangscode;
+}
 let code = CODE;
 if (!code) {
-  const st = await (await fetch(`${BASIS}/starten`, { method: "POST",
+  const tb = await (await fetch(`${BASIS}/api/anmelden`, { method: "POST",
     headers: { "content-type": "application/json", "x-forwarded-for": HERKUNFT },
-    body: JSON.stringify({ name: "Sicherungsprüfung", branche: "pflege",
-      email: "pruefung@example.org", land: "HE" }) })).json();
-  if (!st.ok) { console.error("Betrieb ließ sich nicht anlegen:", st); process.exit(1); }
-  code = st.zugaenge.find((z) => z.rolle === "leitung").code;
+    body: JSON.stringify({ zugangscode: await zugang("betreiber", null) }) })).json();
+  if (!tb.token) { console.error("Betreiber-Anmeldung fehlgeschlagen:", tb); process.exit(1); }
+  const an0 = await fetch(`${BASIS}/api/bestand-anlegen`, { method: "POST",
+    headers: { authorization: `Bearer ${tb.token}`, "content-type": "application/json", "x-forwarded-for": HERKUNFT },
+    body: JSON.stringify({ bestand: RAUM, inhalt: { version: 5, stand: 1, mandanten: [{ id: "m1", name: "Sicherungsprüfung", branche: "pflege",
+      personen: [{ id: "l1", vorname: "Lea", nachname: "Leitung", rolle: "leitung", email: "pruefung@example.org" }],
+      dienstarten: [], einheiten: [] }] } }) });
+  if (an0.status !== 200) { console.error("Raum ließ sich nicht einrichten:", an0.status, await an0.text()); process.exit(1); }
+  code = await zugang("leitung", "l1");
 }
 
 const an = await (await fetch(`${BASIS}/api/anmelden`, { method: "POST",

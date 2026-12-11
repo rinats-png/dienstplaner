@@ -728,8 +728,19 @@ async function hauptlauf() {
       if (MODUS === "production") befund(`${art}: Zugänge mit eingerichtetem zweitem Faktor`, ROLLEN.filter((k) => faktoren.has(R[art].codes[k])));
     }
     if (SELBSTSTART) {
-      const st = await http("/starten", { methode: "POST", rumpf: { name: `${MARKE} Selbststart`, branche: "pflege" } });
+      /* SELBSTSTART-1: Der Selbststart verlangt die Zustimmung zum freigegebenen Rechtstextstand und ist ohne ihn geschlossen.
+         CENTRIC_EINWILLIGUNG_STAND=<Stand> gibt sie mit (nur für Prüfstände mit offener Anlage; ein alter Stand ohne die Prüfung
+         nimmt den Zusatz ohne Wirkung an). Bleibt der Selbststart zu, sinkt die Abdeckung (F1, Selbststart-Betrieb): das steht
+         laut im Protokoll und unter den übersprungenen Punkten, nicht nur als Nebensatz. */
+      const stand = process.env.CENTRIC_EINWILLIGUNG_STAND || "";
+      const st = await http("/starten", { methode: "POST", rumpf: { name: `${MARKE} Selbststart`, branche: "pflege",
+        ...(stand ? { einwilligung: { stand, texte: ["agb", "datenschutz"] } } : {}) } });
       befund("Selbststart (/starten) im alten Stand", `Status ${st.status}${st.status === 200 ? ", Raum angelegt" : ` ${st.text}`}`);
+      if (st.status !== 200) {
+        ueberspringe("Selbststart-Betrieb (Anlage, Anmeldung, Lesen, Zurückspielen, F1 Platzhalter-Abschluss)",
+          `/starten antwortet ${st.status}: ${stand ? "Zustimmung abgelehnt oder Anlage zu" : "ohne CENTRIC_EINWILLIGUNG_STAND keine Zustimmung gesendet, Anlage ggf. zu (Rechtstextstand nicht freigegeben)"}`);
+        console.log("  ACHTUNG: Abdeckung verringert — der Selbststart-Betrieb fehlt in diesem Lauf (SELBSTSTART-1).");
+      }
       if (st.status === 200 && (st.d.raum || st.d.bestand)) {
         R.selbst = { bestand: st.d.raum || st.d.bestand };
         const codes = Array.isArray(st.d.zugaenge) ? st.d.zugaenge.map((x) => merken(x.code)) : [merken(st.d.zugangscode || st.d.code)].filter(Boolean);

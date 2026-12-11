@@ -14,7 +14,13 @@
    Betrieb laufen lassen.
    ========================================================================== */
 
+import { FREIGEGEBENER_STAND } from "../server/lib/einwilligung.mjs";
+
 const BASIS = process.env.CENTRIC_BASIS || "http://localhost:5173";
+/* Stand der Zustimmung beim Selbststart: der freigegebene aus dem Code; solange keiner freigegeben ist, ein Teststand, der nur von
+   einem Prüfserver mit offener Anlage angenommen wird (CENTRIC_PRUEF_ANLAGE=offen in serverlauf.mjs). Reine Prüfvariable
+   CENTRIC_PRUEF_RECHTSTEXT_STAND: wirkt nicht im Server. */
+const STAND_PRUEFUNG = FREIGEGEBENER_STAND ?? (process.env.CENTRIC_PRUEF_RECHTSTEXT_STAND || "R3-test");
 const GEHEIM = process.env.CENTRIC_ADMIN || "testgeheim";
 const RAUM = "probe2";
 /* Herkunftsadresse für die Bremse — wie in den anderen Prüfläufen. Ohne
@@ -692,14 +698,31 @@ let tBetreiber = null;
      Bis hierher blieb der Vermerk stehen: Die Konsole zeigte einen
      gelöschten Testbetrieb weiter unter „Selbststarts", mit Zugangszahl
      und Ablaufdatum, als gäbe es ihn noch. */
+  /* SELBSTSTART-1 (Option B): Die öffentliche Anlage (POST /starten) ist ohne freigegebenen Rechtstextstand geschlossen, auch bei
+     CENTRIC_SELBSTSTART=true — so läuft jedes Bild und jeder Server ohne Vorlauf. Dann ist das Soll: 403, und es entsteht nichts
+     (keine neue Zeile in der Nachfassliste). Der Abschnitt zum Löschen eines Selbststarts braucht einen Selbststart; er läuft nur,
+     wenn der Server die Anlage anbietet (lokaler Prüfserver mit Vorlauf, CENTRIC_PRUEF_ANLAGE=offen in serverlauf.mjs). Sonst
+     steht er als ÜBERSPRUNGEN im Protokoll; abgedeckt ist er serverseitig durch pruefungen/selbststart-vollstaendig.test.js (F)
+     und pruefungen/selbststart-abbruch.test.js. */
+  const lageVor = await (await fetch(`${BASIS}/lage?tage=7`, { headers: kopf(tBetr) })).json();
   const selbst = await fetch(`${BASIS}/starten`, { method: "POST",
     headers: { "content-type": "application/json", ...herkunft() },
-    body: JSON.stringify({ name: "Wegwerf Selbststart", branche: "sonstige", land: "HE" }) });
-  const selbstD = await selbst.json();
-  pruef("Ein Selbststart legt einen Testbetrieb an", selbst.status === 200 && !!selbstD.raum,
-    selbstD.raum || selbstD.fehler);
-  const lage1 = await (await fetch(`${BASIS}/lage?tage=7`, { headers: kopf(tBetr) })).json();
-  pruef("Er steht in der Nachfassliste", (lage1.selbststarts || []).some((s) => s.raum === selbstD.raum));
+    body: JSON.stringify({ name: "Wegwerf Selbststart", branche: "sonstige", land: "HE",
+      einwilligung: { stand: STAND_PRUEFUNG, texte: ["agb", "datenschutz"] } }) });
+  const selbstD = await selbst.json().catch(() => ({}));
+  const anlageOffen = selbst.status === 200 && !!selbstD.raum;
+  if (!anlageOffen) {
+    /* Geschlossen (403) ist nur das Soll, solange im Code nichts freigegeben ist. Ist ein Stand freigegeben, muss der Selbststart
+       mit genau diesem Stand gelingen: 400/409 (Zustimmung abgelehnt, Stand passt nicht) und jedes andere Ergebnis sind Fehler. */
+    pruef("Selbststart ohne Rechtstextfreigabe: geschlossen (403), es entsteht nichts",
+      FREIGEGEBENER_STAND === null && selbst.status === 403 && !selbstD.raum,
+      FREIGEGEBENER_STAND === null ? `Status ${selbst.status}`
+        : `Stand ${FREIGEGEBENER_STAND} ist freigegeben, der Selbststart sollte gelingen; Status ${selbst.status} ${selbstD.code || selbstD.fehler || ""}`);
+    const lageNach = await (await fetch(`${BASIS}/lage?tage=7`, { headers: kopf(tBetr) })).json();
+    pruef("Die Nachfassliste ist unverändert", (lageNach.selbststarts || []).length === (lageVor.selbststarts || []).length);
+    console.log("  ÜBERSPRUNGEN  Selbststart löschen (Anlage geschlossen; serverseitig durch selbststart-vollstaendig.test.js F gedeckt)");
+  }
+
   /* Eine zweite Betreibersitzung in einem eigenen Raum: Die Bremse zählt
      je Raum der Sitzung zehn Aufrufe in zehn Minuten, und „probe2" hat
      davon schon einige verbraucht. */
@@ -708,32 +731,37 @@ let tBetreiber = null;
     body: JSON.stringify({ verwaltung: GEHEIM, name: "Zweite Konsole", bestand: "probe-betr2",
       rolle: "betreiber", person: null, betrieb: 0 }) })).json();
   const tBetr2 = await anmelden(betr2.zugangscode);
-  /* W60 (Review Opus): Gegenprobe zur Reihenfolge in daten.mjs — solange der t-Raum belegt ist, antwortet der Server 409
-     („belegt“) und nicht 400 (Vorsilbe). Erst dadurch beweist die 400 unten, dass der Raum frei ist. */
-  const selbstBelegt = await post("bestand-anlegen", tBetr2, JSON.stringify({ bestand: selbstD.raum,
-    inhalt: { version: 5, stand: 1, mandanten: [{ id: "m-frei", name: "Frei" }] } }));
-  pruef("Solange belegt: 409 vor der Kennungsprüfung", selbstBelegt.status === 409, `Status ${selbstBelegt.status}`);
-  const selbstWeg = await post("raum-loeschen", tBetr2,
-    JSON.stringify({ bestand: selbstD.raum, bestaetigung: selbstD.raum }));
-  const selbstWegD = await selbstWeg.json().catch(() => ({}));
-  pruef("Der Testbetrieb lässt sich als Raum löschen", selbstWeg.status === 200 && selbstWegD.geloescht >= 1,
-    `Status ${selbstWeg.status}, ${selbstWegD.geloescht} Einträge`);
-  const lage2 = await (await fetch(`${BASIS}/lage?tage=7`, { headers: kopf(tBetr) })).json();
-  pruef("Danach fehlt er in der Nachfassliste", !(lage2.selbststarts || []).some((s) => s.raum === selbstD.raum));
-  const selbstCode = (selbstD.zugaenge || [])[0]?.code;
-  const selbstAnm = await fetch(`${BASIS}/api/anmelden`, { method: "POST",
-    headers: { "content-type": "application/json", ...herkunft() },
-    body: JSON.stringify({ zugangscode: selbstCode }) });
-  pruef("Seine Zugangscodes führen ins Leere", selbstAnm.status === 401, `Status ${selbstAnm.status}`);
-  const selbstFrei = await post("bestand-anlegen", tBetr2, JSON.stringify({ bestand: selbstD.raum,
-    inhalt: { version: 5, stand: 1, mandanten: [{ id: "m-frei", name: "Frei" }] } }));
-  /* W60: Seit S-7/Review W14 I-1 (8c1d9652, raumkennung.mjs) nimmt der Server die Vorsilbe „t-“ von außen nie an (400). Der
-     Server prüft „belegt“ (409) VOR der Kennung: 400 mit dem Grund der Vorsilbe heißt also, der Raum ist frei. */
-  const selbstFreiD = await selbstFrei.json().catch(() => ({}));
-  pruef("Und der Raum ist wieder frei (nicht belegt; „t-“ bleibt dem Selbststart vorbehalten)",
-    selbstFrei.status === 400 && /Vorsilbe „t-“/.test(String(selbstFreiD.fehler || "")),
-    `Status ${selbstFrei.status} ${selbstFreiD.fehler || ""}`);
-  await post("raum-loeschen", tBetr2, JSON.stringify({ bestand: selbstD.raum, bestaetigung: selbstD.raum }));
+  if (anlageOffen) {
+    const lage1 = await (await fetch(`${BASIS}/lage?tage=7`, { headers: kopf(tBetr) })).json();
+    pruef("Er steht in der Nachfassliste", (lage1.selbststarts || []).some((s) => s.raum === selbstD.raum));
+    /* W60 (Review Opus): Gegenprobe zur Reihenfolge in daten.mjs — solange der t-Raum belegt ist, antwortet der Server 409
+       („belegt“) und nicht 400 (Vorsilbe). Erst dadurch beweist die 400 unten, dass der Raum frei ist. */
+    const selbstBelegt = await post("bestand-anlegen", tBetr2, JSON.stringify({ bestand: selbstD.raum,
+      inhalt: { version: 5, stand: 1, mandanten: [{ id: "m-frei", name: "Frei" }] } }));
+    pruef("Solange belegt: 409 vor der Kennungsprüfung", selbstBelegt.status === 409, `Status ${selbstBelegt.status}`);
+    const selbstWeg = await post("raum-loeschen", tBetr2,
+      JSON.stringify({ bestand: selbstD.raum, bestaetigung: selbstD.raum }));
+    const selbstWegD = await selbstWeg.json().catch(() => ({}));
+    pruef("Der Testbetrieb lässt sich als Raum löschen", selbstWeg.status === 200 && selbstWegD.geloescht >= 1,
+      `Status ${selbstWeg.status}, ${selbstWegD.geloescht} Einträge`);
+    const lage2 = await (await fetch(`${BASIS}/lage?tage=7`, { headers: kopf(tBetr) })).json();
+    pruef("Danach fehlt er in der Nachfassliste", !(lage2.selbststarts || []).some((s) => s.raum === selbstD.raum));
+    const selbstCode = (selbstD.zugaenge || [])[0]?.code;
+    const selbstAnm = await fetch(`${BASIS}/api/anmelden`, { method: "POST",
+      headers: { "content-type": "application/json", ...herkunft() },
+      body: JSON.stringify({ zugangscode: selbstCode }) });
+    pruef("Seine Zugangscodes führen ins Leere", selbstAnm.status === 401, `Status ${selbstAnm.status}`);
+    const selbstFrei = await post("bestand-anlegen", tBetr2, JSON.stringify({ bestand: selbstD.raum,
+      inhalt: { version: 5, stand: 1, mandanten: [{ id: "m-frei", name: "Frei" }] } }));
+    /* W60: Seit S-7/Review W14 I-1 (8c1d9652, raumkennung.mjs) nimmt der Server die Vorsilbe „t-“ von außen nie an (400). Der
+       Server prüft „belegt“ (409) VOR der Kennung: 400 mit dem Grund der Vorsilbe heißt also, der Raum ist frei. */
+    const selbstFreiD = await selbstFrei.json().catch(() => ({}));
+    pruef("Und der Raum ist wieder frei (nicht belegt; „t-“ bleibt dem Selbststart vorbehalten)",
+      selbstFrei.status === 400 && /Vorsilbe „t-“/.test(String(selbstFreiD.fehler || "")),
+      `Status ${selbstFrei.status} ${selbstFreiD.fehler || ""}`);
+    await post("raum-loeschen", tBetr2, JSON.stringify({ bestand: selbstD.raum, bestaetigung: selbstD.raum }));
+
+  }
 
   /* Sperren über die öffentliche Demo-Kennung und die gekürzte Kennung —
      wer darf das, und über welche Räume hinweg?

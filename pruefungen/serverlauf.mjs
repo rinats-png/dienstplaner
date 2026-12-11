@@ -105,7 +105,13 @@ const server = spawn(process.execPath, ["server.mjs"], {
        vertrauten Absender (B-XFF-1) — hier die eigene Maschine. */
     CENTRIC_VERTRAUTE_PROXYS: "127.0.0.1,::1",
     /* Rechte- und Demoprüfung nutzen den Demozugang; er ist ab Werk aus. */
-    CENTRIC_DEMO: "true", CENTRIC_SELBSTSTART: "true", NODE_ENV: "production" },
+    CENTRIC_DEMO: "true", CENTRIC_SELBSTSTART: "true", NODE_ENV: "production",
+    /* SELBSTSTART-1: Der Server läuft wie das Bild — die öffentliche Anlage (POST /starten) ist ohne freigegebenen Rechtstextstand
+       geschlossen, auch bei CENTRIC_SELBSTSTART=true. Die Proben legen ihre Betriebe über /einrichten und /api/bestand-anlegen an.
+       Nur wer den Selbststart-Teil von rechte.mjs mit offener Anlage mitlaufen lassen will, setzt CENTRIC_PRUEF_ANLAGE=offen:
+       dann öffnet der Prüfvorlauf (nur mit VITEST=true wirksam) die Anlage im Serverprozess. Nie gegen ein Bild. */
+    ...(process.env.CENTRIC_PRUEF_ANLAGE === "offen"
+      ? { VITEST: "true", NODE_OPTIONS: `--import ${pathToFileURL(path.join(WURZEL, "pruefungen", "hilfen", "anlage-offen.mjs")).href}` } : {}) },
   stdio: ["ignore", "pipe", "pipe"],
 });
 server.stdout.on("data", (d) => { serverLog += d; });

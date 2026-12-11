@@ -75,8 +75,24 @@ function erfolg({ status, d }, vorgabe) {
   throw e;
 }
 
-export async function registrieren({ email, vorname, nachname, betriebsname }, f) {
-  return erfolg(await rufe("/api/registrierung", { rumpf: { email, vorname, nachname, betriebsname }, f }));
+export async function registrieren({ email, vorname, nachname, betriebsname, einwilligung }, f) {
+  return erfolg(await rufe("/api/registrierung", { rumpf: { email, vorname, nachname, betriebsname,
+    ...(einwilligung ? { einwilligung } : {}) }, f }));
+}
+
+/**
+ * SELBSTSTART-1: Bietet der Server die Registrierung an? Nur dann zeigt die Anmeldeseite den Weg. Jede andere Antwort
+ * (404 bei ausgeschalteter Registrierung oder ohne freigegebenen Rechtstextstand, Fehler, kein Netz) heißt: nein.
+ * @returns {Promise<{rechtstextStand: string, rechtstexte: string[]}|null>}
+ */
+export async function registrierungAngebot(f) {
+  try {
+    const r = await rufe("/api/registrierung/angebot", { methode: "GET", f });
+    if (r.status === 200 && r.d && r.d.ok === true && typeof r.d.rechtstextStand === "string")
+      return { rechtstextStand: r.d.rechtstextStand,
+        rechtstexte: Array.isArray(r.d.rechtstexte) ? r.d.rechtstexte.filter((t) => typeof t === "string") : [] };
+  } catch { /* kein Netz: kein Angebot */ }
+  return null;
 }
 
 export async function verifizieren(token, f) {

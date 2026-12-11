@@ -16,7 +16,7 @@ import {
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { testbetriebFuerAccountAnlegen, selbststartVermerken } from "../lib/provisionierung.mjs";
 import { sitzungsSpeicher } from "../lib/sitzungen.mjs";
-import { oeffentlicheRegistrierungAn } from "./registrierung.mjs";
+import { oeffentlicheRegistrierungOffen } from "./registrierung.mjs";
 import { rollenPflicht } from "../lib/betreiber-zweifaktor.mjs";
 import {
   mitgliedschaftenFuerAuswahl, betriebWaehlen,
@@ -711,7 +711,7 @@ const KEIN_ANSPRUCH = { ok: false, fehler: "kein-anspruch",
 const ANSPRUCH_GRUENDE = new Set(["verbraucht", "kein-vorgang", "nicht-aktiv", "unbestaetigt", "ohne-passwort"]);
 
 async function testbetriebAnlegen(req, k) {
-  if (!oeffentlicheRegistrierungAn())
+  if (!oeffentlicheRegistrierungOffen())
     return antwort({ ok: false, fehler: "nicht-verfuegbar",
       hinweis: "Das Anlegen eines Testbetriebs ist derzeit nicht verfügbar." }, 404);
   const b = await bremse("starten", k);

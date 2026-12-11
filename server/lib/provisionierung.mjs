@@ -68,6 +68,7 @@
    Betrieb beweist nichts und wird hier nie gelesen.
    ========================================================================== */
 
+import { selbststartJeTag } from "./selbststart-grenze.mjs";
 import { randomBytes } from "node:crypto";
 import { neueRaumKennung } from "./raumkennung.mjs";
 import { baueLeerenBetrieb } from "./leerbetrieb.mjs";
@@ -358,15 +359,17 @@ export const SELBSTSTARTS_MAX = 500;
  * gehashte Kennung der Herkunft (schutz.mjs, kennung).
  * @param {any} store  Ablage „centric"
  * @param {{raum: string, name: unknown, branche: string, email?: unknown, zugaenge: number,
- *   angelegt: string, laeuftAb: string, herkunft: string}} e
+ *   angelegt: string, laeuftAb: string, herkunft: string, einwilligung?: {stand: string, texte: string[], am: string}|null}} e
  */
-export async function selbststartVermerken(store, { raum, name, branche, email = null, zugaenge, angelegt, laeuftAb, herkunft }) {
+export async function selbststartVermerken(store, { raum, name, branche, email = null, zugaenge, angelegt, laeuftAb, herkunft, einwilligung = null }) {
   const liste = (await store.get("selbststarts", { type: "json" })) || [];
   liste.unshift({
     raum, name: String(name).trim(), branche,
     email: email ? String(email).trim() : null,
     zugaenge, angelegt,
     laeuftAb, herkunft,
+    /* Nachweis der Zustimmung zu den Rechtstexten (einwilligung.mjs): Stand, Textkennungen, Zeitpunkt — kein Personenbezug. */
+    ...(einwilligung ? { einwilligung } : {}),
   });
   await store.setJSON("selbststarts", liste.slice(0, SELBSTSTARTS_MAX));
 }
@@ -403,6 +406,42 @@ export function kontoTestbetriebeJeTag(env = process.env) {
   const roh = env.CENTRIC_KONTO_TESTBETRIEBE_JE_TAG;
   if (roh === undefined || roh === "" || !/^\d+$/.test(String(roh).trim())) return KONTO_TESTBETRIEBE_JE_TAG;
   return Number(String(roh).trim());
+}
+
+/* --------------------------------------------------------------------------
+   SELBSTSTART-1 (Option B): TAGESGRENZE FÜR DEN ÖFFENTLICHEN SELBSTSTART
+
+   POST /starten bremst je Herkunft (3 je Stunde) und insgesamt (60 je Stunde). Ein verteilter, langsamer Ansturm
+   bliebe darunter und legte über Tage beliebig viele Räume an. Deshalb eine Tagesobergrenze (UTC) insgesamt, wie bei
+   den Konto-Testbetrieben: SELBSTSTART_JE_TAG. Der Wert 50 ist ein Platzhalter bis zur Betreiberentscheidung
+   (SELBSTSTART-R3); er steht im Code, nicht in der Umgebung (kein neuer Umgebungsname vor der Freigabe, deploy/ bleibt
+   unberührt) und ändert sich mit der Entscheidung per Commit. Fail-closed: Ist der Zähler
+   nicht lesbar oder nicht schreibbar, entsteht kein Betrieb. Gezählt wird, bevor angelegt wird; ein später
+   scheiternder Versuch gibt den Platz nicht zurück (so kann man die Grenze nicht durch Fehlversuche umgehen).
+   -------------------------------------------------------------------------- */
+/** Schlüssel des Tageszählers des Selbststarts für einen UTC-Tag (JJJJ-MM-TT). */
+export const selbststartTagSchluessel = (tag) => `selbststart-tag:${tag}`;
+
+/**
+ * Einen Platz der Tagesgrenze belegen.
+ * @param {any} store
+ * @param {{jetzt?: () => number}} [o]
+ * @returns {Promise<{ok: true}|{ok: false, grund: "tagesgrenze"|"tagesgrenze-nicht-pruefbar"}>}
+ */
+export async function selbststartTagReservieren(store, { jetzt = Date.now } = {}) {
+  return nacheinander("selbststart-tag", async () => {
+    const ts = selbststartTagSchluessel(new Date(jetzt()).toISOString().slice(0, 10));
+    let z;
+    try { z = await store.get(ts, { type: "json" }); } catch { return { ok: false, grund: "tagesgrenze-nicht-pruefbar" }; }
+    /* Fail-closed (C1): Fehlt der Zähler ganz (null/undefined), beginnt der Tag bei 0. Ist er da, aber unlesbar oder falsch
+       typisiert (kein Objekt mit nichtnegativer ganzer Zahl n), ist die Grenze nicht prüfbar: kein Betrieb, der Zähler bleibt. */
+    if (z !== null && z !== undefined && !(typeof z === "object" && Number.isSafeInteger(z.n) && z.n >= 0))
+      return { ok: false, grund: "tagesgrenze-nicht-pruefbar" };
+    const n = z ? z.n : 0;
+    if (n >= selbststartJeTag()) return { ok: false, grund: "tagesgrenze" };
+    try { await store.setJSON(ts, { n: n + 1 }); } catch { return { ok: false, grund: "tagesgrenze-nicht-pruefbar" }; }
+    return { ok: true };
+  });
 }
 
 const GMAIL = new Set(["gmail.com", "googlemail.com"]);
