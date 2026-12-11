@@ -40,6 +40,7 @@ export const NICHT_BOOLESCHE_SCHALTER = Object.freeze({
   CENTRIC_PROBECONTAINER: "genau ja (sonst aus)",
   CENTRIC_ZUSTELL_SPERREN_AUFHEBEN: "ja (getrimmt, Kleinschreibung; sonst aus)",
   CENTRIC_KETTE_AUS: "genau 1 schaltet die Kette ab (sonst an)",
+  CENTRIC_ZEITMODELL: "genau 2 (ohne Leerzeichen; sonst Zeitmodell 1, Vorgabe aus)",
   CENTRIC_AUFRAEUMEN: "an | aus (Vorgabe an; nur aus schaltet ab)",
   CENTRIC_UEBERWACHUNG: "an | aus (Vorgabe an; nur aus schaltet ab)",
   CENTRIC_ZUSTELL_TAKT: "an | aus (Vorgabe an; nur aus schaltet ab)",
@@ -50,6 +51,10 @@ export const NICHT_BOOLESCHE_SCHALTER = Object.freeze({
 
 export const demoAn = () => process.env.CENTRIC_DEMO === "true";
 export const teilwegAn = () => process.env.CENTRIC_TEILSPEICHERUNG === "true";
+/* ZEIT-B Stufe 1 (Plan § 6.4): Zeitmodell 2 für NEUE Stempel nur bei genau "2" (keine Trimmung, keine Kleinschreibung;
+   "1", "true", " 2", "2 ", leer = Modell 1). Gelesen bei jeder Anfrage. Ein Ende folgt dem Modell seines Beginns (R-S2),
+   nicht diesem Schalter. Vor dem Einschalten: Vorbedingungen in docs/acc45/RELEASE-UNFERTIG.json (zeitmodell-2). */
+export const zeitmodellZwei = () => process.env.CENTRIC_ZEITMODELL === "2";
 
 /* --------------------------------------------------------------------------
    BETRIEBSRAT-PAUSE DER INTELLIGENCE (WP-I16, Betreiberentscheidung P2-8 Variante A) — Vorgabe AUS

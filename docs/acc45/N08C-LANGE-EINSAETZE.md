@@ -144,3 +144,14 @@ Jeder Schritt hinter eigenem dunklem Schalter, mit Opus-Review; nichts davon ohn
 7. Voraussetzungen vor jeder Aktivierung: Beteiligung der Vertretung je Art, Betriebs- oder Dienstvereinbarung, Verarbeitungsverzeichnis, Aufbewahrungsfrist des neuen Feldes, Rechtsprüfung.
 8. Wer führt die gesonderte Risikoprüfung vor einer Änderung an Ist-Zeit, Abschluss oder Export (Opus plus Betreiber, Prüfstelle)?
 
+
+## 15. Nachtrag 2026-12-11: Auswertungskern umgesetzt (N08C-EINSAETZE, nur lesend)
+
+Stand: implementiert und geprüft, nicht integriert, nicht aktiviert. Es gibt keinen Schreibweg und keinen Schalter.
+
+- `server/lib/einsatz.mjs`: ein zusammenhängender Einsatz (Beginn und Ende als UTC-Zeitpunkte) wird an den Mitternachten der Betriebszone in Abschnitte zerlegt. Je Abschnitt: Anwesenheit, Pause, Arbeitszeit, Vergütungsbasis, Nacht-, Sonntags-, Feiertags- und Samstagsanteil; je Monat Summen (Monats- und Jahreswechsel). Kalendertage mit 23 oder 25 Stunden rechnen mit der wirklich verstrichenen Zeit. Feiertage kommen vom Aufrufer (Standort-Bundesland); ohne Angabe gibt es einen Befund, keinen stillen Feiertag.
+- Befunde zur Höchstarbeitszeit, Mindestpause und Ruhezeit (`ruheNachEinsatz`, ab dem tatsächlichen Ende, nie unter 11 Stunden) werden nie unterdrückt; Ausnahmen werden nicht unterstellt. Fehlen Zeitpunkte, gibt es „nicht bewertbar“.
+- `einsatzAbschlussSperre`: prüft alle Kalendertage des Einsatzes gegen abgeschlossene Monate (gleiche Sperre wie `abschlussSperre`).
+- `server/lib/einsatz-schatten.mjs`: Schattenvergleich einer Person und eines Monats mit der heutigen Monatsrechnung (Abschnitt 13); schreibt nichts.
+- Prüfung: `pruefungen/einsatz-zeitabschnitte.test.js` (Teil von `pruefung:zeiterfassung`). Zuordnung zu den offenen Fällen in `w209-n08c-lange-einsaetze.test.js`: L6a, L6c, L6d, L6e, L6g hier abgedeckt; L6b und L6f gehören zum Schreibweg (N08C-REST).
+- Weiterhin offen (Fachfragen, nicht erfunden): Obergrenze der Einsatzdauer und Behandlung darüber (technische Vorgabe 72 Stunden als Befund, 14 Tage als Plausibilitätsgrenze); Pausenabzug der Vergütung (P2-23; konfigurierbar `unbezahlte` / `alle` / `keine`); Zuschlagssätze und Lohnarten (nicht Teil); weitere Betriebszonen (heute nur Europe/Berlin zugelassen); Zuordnung zum Beginntag oder zum Kalendertag (der Schatten zeigt die Abweichung).

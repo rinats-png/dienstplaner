@@ -606,3 +606,38 @@ Review Schritt 2 bestätigt oder verwirft sie):
   (offen = `start && !ende`, `monatsabschluss.mjs`, `selbstauskunft.mjs`, `daten.mjs`). `null`, `""`, `0`,
   `undefined` und ein `endeDatum` allein sind kein Ende; dann ist `ende` `null` (bei Modell 2 auch kein
   `ZEITMODELL_ENDE_ALT`). Sonst gilt die Regel aus 2.5.
+
+---
+
+## 11. Nachtrag 2026-12-11: Schritte 3 bis 5 umgesetzt (Zweig `zeit/buendel-1112`, nicht integriert)
+
+Stand der Umsetzung, nicht der Freigabe: implementiert und lokal getestet; Review (Opus), Staging, fachliche Freigabe und
+Betreiberfreigabe des Einschaltens stehen aus. Der Schalter `CENTRIC_ZEITMODELL` bleibt Vorgabe AUS.
+
+- **Schritt 3 (Wächter):** `schreibwegPruefen` in `server/lib/zeitmodell.mjs`; Aufrufer: `daten.mjs` (Ende und zweites Paar),
+  `stempelintegritaet.mjs` (`korrekturAnhaengen`, damit auch die Genehmigung), `korrekturworkflow.mjs` (`antragStellen`),
+  `selbstauskunft.mjs` (`stempelAbgleich`, Vortag). Absage: 409 `ZEITMODELL_UNBEKANNT`, nichts gespeichert. Rückfallregel (N4)
+  über `CENTRIC_ZEITMODELL_SEIT` (Klasse konfiguration); Modell-1-Lesung des Rückfalls: `stempelLesenRueckfall` (Review
+  Schritt 2, A2). Kollisionsscan: `werkzeug/erkennung-zeitmodell-kollision.mjs` (lesend, auf einer Sicherungskopie).
+  Ergebnis des Scans auf dem Produktionsbestand liegt nicht vor; ohne ihn gilt die Rückfallregel (3.6).
+- **Schritt 4 (Schreiber):** `zeitmodellFelder` (rein) und `zeitmodellZwei()` (`schalter.mjs`, nur genau `"2"`);
+  `stempelEreignis` liefert `quelle` als Zusatzfeld ausserhalb von `info`.
+  Entscheidungen (technisch [P], das Review bestätigt oder verwirft sie):
+  - **D7 Ende ohne Beginn (R-S3):** bleibt Modell 1, auch bei Schalter AN. Ein solcher Datensatz hätte nie eine vollständige
+    Signatur (`startKalendertag`, `zeitStart` fehlen) und trüge dauerhaft den Befund `ZEITMODELL_SIGNATUR_UNVOLLSTAENDIG`.
+  - **D8 Zweites Paar (geteilter Dienst, `abschnitt2`):** bekommt keine Zeitmodellfelder (Vertrag § 8.1, ausserhalb WP-ZEIT).
+    Der Wächter schützt es trotzdem (kein Anhängen an einen Stempel mit unbekanntem Zeitmodell).
+  - **D9 Fremder Zonenverlauf:** liegt ein gespeicherter `zeitzonenVerlauf` vor (Daten eines späteren Bildes), schreibt Stufe 1
+    keinen Beginn (409 `ZEITMODELL_UNBEKANNT`), nie still Berlin.
+  - Schalterwert wie Plan 6.4; Eintrag in `RELEASE-SCHALTER.json` (schalter-aus, `sicherWerte ["1"]`), in `NICHT_BOOLESCHE_SCHALTER`,
+    im Betriebshandbuch und in `RELEASE-UNFERTIG.json` (`zeitmodell-2`, Vorbedingungen nach 6.4).
+- **Schritt 5 (Rücksprung):** `pruefungen/zeitmodell-ruecksprung.test.js` entpackt das alte Bild per `git archive` (Vorgabe `517993ca`,
+  Lückenszenario N1 (b); mit `CENTRIC_RUECKSPRUNG_BILD=<Commit>` das als `vorherig` gelistete Bild ab Schritt 4, N1 (a)) und prüft
+  `istAbdruck`, `lohnexportVergleich`, Lohnzeilen, `korrektur-beginnen` und PUT in beide Richtungen sowie T-RB-3. Ohne den Commit im Klon
+  (flacher Checkout) ist der Test übersprungen und ausdrücklich kein Beleg.
+- **Tests:** `zeitmodell-schreibwege.test.js` (Schritt 3), `zeitmodell-schreiber.test.js` (Schritt 4), `erkennungslauf-zeitmodell-kollision.test.js`,
+  `zeitmodell-ruecksprung.test.js`; Golden-Anker Teil A und B unverändert grün; alle in `pruefung:zeiterfassung`.
+
+### 11.1 Nachtrag 2026-12-11: ZEIT-D (P2-38 Rest) nur als reine Regelfunktion
+
+`server/lib/zeitplausibilitaet.mjs` bildet die Regeln aus Vertrag Abschnitt 7.2 ab (technische Plausibilität, Gründe UNLESBAR, ZUKUNFT, VERSATZ, SEHR_ALT, SPAET, VOR_KONTAKT, UHRSPRUNG, REIHENFOLGE; neutrale Texte). Geprüft in `pruefungen/zeitplausibilitaet.test.js`. Sie ist bewusst NICHT in den Schreibweg eingehängt (kein `plaus` im Stempel, keine neue Marke, keine Gerätezeit bei Online-Stempeln). Vor dem Einhängen: Vertretung (§ 87 Abs. 1 Nr. 6 BetrVG) und Informationstexte (E5), Einstellbarkeit (E4), Sichtbarkeitsreview (H8+). Ein eigener Registereintrag für ZEIT-D außer P2-38 und Vertrag Abschnitt 10/11 wurde nicht gefunden.

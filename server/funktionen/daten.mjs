@@ -54,7 +54,7 @@ import { kontoLesen, kontoLesenStreng, kontoSchreiben, kontoAendern, alleKonten,
 import { demoAn, teilwegAn, abschlussSegmentweiseAn, abschlussOhneSperreAn, stempelSegmentweiseAn, bestandStromAn, schichtmodellPflegeAn, schichtmodellWirkungWirksam,
   lohnartenEditorAn, lohnSchalterFuer, mehrarbeitWahlAn, zuschlagsbasisAn, klaerungAn,
   zweiteFreigabeAn, zweiteFreigabeFuer, stornoFuer, folgemonateFuer, lohnStichtagRoh, ausnahmeGesetzlichAn, lohnfreigabePersonAn,
-  modulBerichtigungAn, tarifwechselAn, loeschwegKontrolliertAn, planNachtragAn, klaerungsfristAn, brGeltungServerAn, brZustaendigkeitVorbereitungAn, regelregisterSchreibenAn, klaerungsberichtAn, vertragsdatenAn } from "../lib/schalter.mjs";
+  modulBerichtigungAn, tarifwechselAn, loeschwegKontrolliertAn, planNachtragAn, klaerungsfristAn, brGeltungServerAn, brZustaendigkeitVorbereitungAn, regelregisterSchreibenAn, klaerungsberichtAn, vertragsdatenAn, zeitmodellZwei } from "../lib/schalter.mjs";
 import { antragPruefen, auswirkungsvorschau, aenderungAnwenden, registerAnsicht, KARENZ_TAGE, LOESCHWIRKUNG_FREIGEGEBEN } from "../lib/regelregister.mjs";
 import { registerLesen, registerSchreiben } from "../lib/regelregister-ablage.mjs";
 import { vertragAnlegen, statusWechseln, folge as vertragFolge } from "../lib/vertragsstatus.mjs";
@@ -123,6 +123,7 @@ import { abschlussSperre, abschlussWiderspruch, abschliessenSchritte, wiederoeff
   monatAbgeschlossen, MONAT_ABGESCHLOSSEN, korrekturOffen, hatOffeneKorrektur, hatLaufendeKorrektur,
   LOHNEXPORT_AN, LOHNEXPORT_AKTIONEN, LOHNEXPORT_NICHT_FREIGEGEBEN, KLAERUNG_AKTIONEN, klaerung, SELBSTKLAERUNG_HINWEIS } from "../lib/monatsabschluss.mjs";
 import { regelHinweise, uhrDauerAbweichend, spurGrund, spurHinweise, pauseZuLang } from "../lib/zeitregeln.mjs";
+import { schreibwegPruefen, zeitmodellFelder } from "../lib/zeitmodell.mjs";
 import { neueServermitteilungen } from "../lib/mitteilungen.mjs";
 import { bestaetigtAm, bestaetigungEntfernen } from "../lib/mailbestaetigung.mjs";
 import { zustellen, pushSchluessel, geraetAbmelden, geraetAusRumpf, personBereinigen, zustellStatusEigene } from "../lib/versand.mjs";
@@ -3322,6 +3323,16 @@ async function behandeln(req, context, ctx) {
              schreibt `zweiterAbschnitt` an die Ist-Zeit (erfassungZweiterAbschnitt; ungültig oder mit Kennzeichen zur
              Prüfung). Ohne wirkendes Modul oder ohne geteilten Plandienst gilt unten weiter „schon gestempelt“. */
           const paar2 = zweitesPaar(m, person, String(datum), alt, art);
+          /* ZEIT-B Schritt 3 (fail-closed, Plan § 3.6): An einen Stempel mit unbekanntem Zeitmodell (oder unerlaubter Zone bei
+             vollständiger Modell-2-Signatur) wird nichts angehängt — weder das Ende noch ein zweites Paar. Nichts gespeichert,
+             Bestand unverändert; Altdaten ohne Kollisionsfelder sind nie betroffen (Rückfallregel in zeitmodell.mjs). */
+          if (paar2 || art === "ende") {
+            const zm = schreibwegPruefen(alt, String(datum));
+            if ("code" in zm) {
+              await protokoll("schreiben", kSt, "abgewiesen", `stempeln ${art}: ${zm.code}`, { ...wer, tag: datum });
+              return antwort({ fehler: zm.grund, code: zm.code, datum: String(datum) }, 409);
+            }
+          }
           if (paar2) {
             const a2alt = alt.abschnitt2 && typeof alt.abschnitt2 === "object" ? alt.abschnitt2 : {};
             const mk2 = [...(Array.isArray(a2alt.markierungen) ? a2alt.markierungen : [])];
@@ -3429,6 +3440,16 @@ async function behandeln(req, context, ctx) {
           const phase = art === "start" ? "Start" : "Ende";
           if (stEreignis.id) neu[`ereignis${phase}`] = stEreignis.id;
           if (stEreignis.info) neu[`offline${phase}`] = stEreignis.info;
+          /* ZEIT-B Stufe 1 (Schritt 4, zeitmodell.mjs zeitmodellFelder): Zeitmodell 2 nur für diesen neuen Stempel — Beginn bei
+             Schalter AN (genau "2"), ein Ende folgt dem Modell seines Beginns (R-S2), nie nachgetragen an Bestehendes (R-S1).
+             Alle heutigen Felder bleiben bitgleich; die Kalendertage kommen aus genau dem Zeitpunkt, der startAm/endeAm bekommt. */
+          const zmF = zeitmodellFelder({ m, alt, art, schalter: zeitmodellZwei(), jetzt, eingang, ereignis: stEreignis,
+            begrenzt: jetzt.getTime() !== jetzt0.getTime() });
+          if (!zmF.ok) {
+            await protokoll("schreiben", kSt, "abgewiesen", `stempeln ${art}: ${zmF.code}`, { ...wer, tag: datum });
+            return antwort({ fehler: zmF.grund, code: zmF.code, datum: String(datum) }, 409);
+          }
+          Object.assign(neu, zmF.felder);
 
           /* Ein langer Dienst (über geplanter Dauer + 2 h, ohne Plan 12 h;
              zeiterfassung.mjs, langerDienstGrenze) ergibt keine automatisch

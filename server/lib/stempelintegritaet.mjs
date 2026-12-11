@@ -66,6 +66,7 @@ import { ketteAn } from "./kette.mjs";
 import { zweiterAbschnittLage } from "./schutzpruefung.mjs";
 import { geteilterPlanDienst } from "./modul-stempelabschnitt.mjs";
 import { synchron, TAKT } from "./nachgeben.mjs";
+import { schreibwegPruefen } from "./zeitmodell.mjs";
 
 /** Ein Grund sagt, warum — „ok" oder „Test" ist keiner (WP-06, B4). */
 export const KORREKTUR_GRUND_MIN = 10;
@@ -628,6 +629,9 @@ export function korrekturAnhaengen(m, k, wer, jetzt, id, opt = {}) {
   const stempel = (m.einstempeln || {})[schluessel];
   if (!objekt(stempel))
     return { status: 404, grund: "An diesem Tag gibt es keinen Stempel. Eine Zeit ohne Stempel trägt die Leitung in der Zeiterfassung ein." };
+  /* ZEIT-B Schritt 3 (fail-closed): ein Stempel mit einem Zeitmodell, das dieser Stand nicht kennt, wird nicht angehängt. */
+  const zm = schreibwegPruefen(stempel, String(datum));
+  if ("code" in zm) return { status: 409, code: zm.code, grund: zm.grund };
   const bisher = Array.isArray(stempel[KORREKTUREN]) ? stempel[KORREKTUREN] : [];
   if (bisher.length >= KORREKTUREN_MAX
       || bisher.reduce((a, x) => a + String((x && x.grund) || "").length, 0) + grund.length > KORREKTUREN_GRUENDE_MAX)
