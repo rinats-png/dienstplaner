@@ -18,7 +18,7 @@ Kunden führen für ihre Verarbeitung ein eigenes Verzeichnis. Ein Ausgangspunkt
 
 **Derzeitiger Stand (Betreiberangabe 09.12.2026):** keine echten Beschäftigtendaten (Angaben aus Testzugängen und Eingaben im öffentlichen Demozugang können von Interessenten stammen, siehe A4); kein Kundenvertrag nach Art. 28 DSGVO; keine Reichweitenmessung, kein Zahlungsdienst, keine Kundenverwaltungssoftware (CRM), kein Newsletterdienst. Mit IONOS besteht nach Betreiberangabe seit dem 09.12.2026 ein Vertrag zur Auftragsverarbeitung (Version 1.4, Stand 10/2026; Unterauftragnehmer siehe AVV Anlage 2). [ZU_KLAEREN: B-12 Abgleich mit den IONOS-Vertragsunterlagen.]
 
-Zuständig für jeden Eintrag ist der Anbieter selbst (natürliche Person); als Prüfdatum gilt das Stand-Datum der Revision dieses Dokuments; Belege der Rechtsgrundlage stehen in `datenschutz.md`.
+Zuständig für jeden Eintrag ist der Anbieter selbst (natürliche Person); dieser Text ist KI-gestützt erstellt und nicht geprüft; das Stand-Datum der Revision ist kein Prüfdatum; Hinweise zu den Rechtsgrundlagen stehen in `datenschutz.md`.
 
 ---
 
@@ -34,7 +34,7 @@ Zuständig für jeden Eintrag ist der Anbieter selbst (natürliche Person); als 
 | **Rechtsgrundlage** | Art. 6 Abs. 1 lit. f DSGVO (Interessenabwägung zu dokumentieren) |
 | **Empfänger** | IONOS SE (Hosting, Produktionsserver in Spanien, EU); Unterauftragnehmer von IONOS nach AVV Anlage 2 (u. a. Arsys Internet S.L.U., Acronis Germany GmbH für Cloud Backup). Website ohne Reichweitenmessung und ohne eingebundene Drittdienste |
 | **Drittland** | keines belegt [ZU_KLAEREN: B-12 Support- und Konzernzugriffe von IONOS; B-13 Speicherregion der Acronis-Sicherung nicht bestätigt] |
-| **Löschfrist** | je Protokollart: Anwendungsprotokoll mit Hash der Herkunft 30 Tage laut Quelltext, wirksam im Löschmodus „an“; Container-Protokoll höchstens drei Dateien zu je 10 MB (`deploy/compose.yml`); Proxy und Hoster [ZU_KLAEREN: B-13 Felder und Fristen] |
+| **Löschfrist** | je Protokollart: Anwendungsprotokoll mit Hash der Herkunft 30 Tage laut Quelltext, wirksam im Löschmodus „an“; Container-Protokoll nach der Betriebsvorlage (`deploy/compose.yml`) größenbegrenzt auf drei Dateien zu je 10 MB, keine Zeitfrist; Proxy und Hoster [ZU_KLAEREN: B-13 Felder und Fristen] |
 | **Maßnahmen** | `tom-register.md` |
 
 ## A2 Anmeldung, Sitzung, Missbrauchsabwehr

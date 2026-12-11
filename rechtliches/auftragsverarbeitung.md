@@ -166,7 +166,7 @@ Beschrieben ist der Stand des Quelltexts (Branch `integration/release-v4`) und d
 ## 5. Überprüfung und Bewertung (Art. 32 Abs. 1 lit. d)
 
 - Automatisierte Tests für Rollen, Zugangsprüfung, Ablage und Bremse; Versionierung; Review-Verfahren; Geheimnis- und Abhängigkeitsprüfungen in der CI laut Dokumentation.
-- Ein unabhängiger Penetrationstest oder eine Zertifizierung des Auftragsverarbeiters liegt nicht vor; ein Penetrationstest ist derzeit nicht beauftragt (Betreiberstand 10.12.2026).
+- Ein unabhängiger Penetrationstest oder eine Zertifizierung des Auftragsverarbeiters liegt nicht vor.
 
 ## 6. Löschung (Art. 5 Abs. 1 lit. e, Art. 17)
 

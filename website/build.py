@@ -1906,7 +1906,7 @@ seiten["datenschutz.html"] = dict(
 (IP-Adresse, Zeitpunkt, aufgerufene Seite, übermittelter Verweis, Browserkennung). Die
 Verarbeitung erfolgt zur Auslieferung der Seite und zur Abwehr von Angriffen auf Grundlage
 von Artikel 6 Absatz 1 Buchstabe f DSGVO. Diese Daten stehen in den Protokollen des
-Servers und werden nach kurzer Frist gelöscht.</p>
+Servers; die Dauer der Speicherung ist noch nicht festgelegt und wird ergänzt, sobald die Protokolle des Servers eingerichtet und geprüft sind.</p>
 
 <h2 id="cookies">3. Cookies und Reichweitenmessung</h2>
 <p>Diese Website setzt keine Cookies, bindet keine externen Schriften, Karten oder Videos
