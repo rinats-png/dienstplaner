@@ -133,7 +133,9 @@ const ATTRIBUTE_BASIS = {
   [MAIN]: [40, "73807bc50a0a65ffb80b976a698c12af079713edd8fc6d8a783a1b627f004604"],
   /* Pin-Neubasierung 2026-12-02: Betreiber-Ersteinrichtung des zweiten Faktors in der Anmeldemaske (Betreiberentscheidung),
      nur Logik, keine Form-/Farbwerte. betreiber-2fa.jsx: 9 → 10 Attribute (neues Hinweisfeld, Attributliste neu gemessen). */
-  [ZF]: [10, "c13e0662da949ace85c24c639b6c54c0982f97d4a1d53b6561966ca1def2bb9c"],
+  /* Pin-Neubasierung 2026-12-11 (Nr. 47, geführte 2FA-Einrichtung): betreiber-2fa.jsx 10 → 11 Attribute — genau eines neu, `disabled={!abgelegt}`
+     am Knopf „Weiter“ (kein Weiter vor dem Haken „Wiederherstellungscodes abgelegt“); die übrigen zehn unverändert in Reihenfolge. */
+  [ZF]: [11, "bb6ef8839109e18b91fc3f9d9dc6a7162b4166cedffa77b32b0ad121e262a370"],
   /* Pin-Neubasierung 2026-12-03 (W6c, I.11): Hinweis „Träger nicht benachrichtigt" in der Freigabe — 50 → 51 (role="alert"). */
   [VERLUST]: [51, "8be40f89b266ae55e8ec6837269ba0f5f66fb3e232cb0d801eb04a48f33d4e04"],
   [ANMELDUNG]: [1, "1bef8392e6dae3a3727c6548c17c852965d385dd2a019294291344e070c54cb2"],
@@ -215,7 +217,12 @@ const NEUBASIS_SHA256 = {
   "src/rechtstexte.jsx": "2505eb8a0e46ceab956fd9bb3bee9d7e26671d03e37018f8bc29d165103688ce",
   "src/verlustweg.jsx": "ecd2a9f16d57deca5e25b86e0106a98b16a20e29dc2677d4a2b4bc4732017998",
   "src/main.jsx": "d6700db9d60678b9b1cc770cfa4a19768ebada1aa7fdb7f3fed38f38745e4e8f",
-  "src/betreiber-2fa.jsx": "63cceaf7965766dc3d13c87c586f0ebc9d9364efddd24e39b8d260b7b023b75c",
+  /* Pin-Neubasierung 2026-12-11 (Nr. 47, geführte 2FA-Einrichtung): betreiber-2fa.jsx bindet die Bausteine aus src/komponenten/faktor-assistent.jsx ein
+     (Einführung, QR-Code, Fehlerhilfe, Verwahrung der Wiederherstellungscodes, Abschluss) — in den zwei Dateien der Zeile nur Logik und
+     Einbindung, keine Form-/Farbwerte, keine neuen Inline-Stile (Zahl 335 oben: −2), Radiusstufen unverändert. Die Bausteine selbst liegen
+     außerhalb der Zählung (src/komponenten/ wird vom Inventar nicht erfasst) und tragen Inline-Stile; feste Werte dort nur die Farben der
+     QR-Fläche (#fff, #000: ein QR-Code braucht hellen Grund und dunkle Module unabhängig vom Thema), Radien über Tokens. Prüfung: pruefungen/faktor-assistent-inhalt.test.js. */
+  "src/betreiber-2fa.jsx": "6a3eadb03fe29e1f1e57833fa4522d352ebcc01e6c39e77f5035e0380d72ce46",
 };
 
 /** Basis b9ab081a: Anzahl „transition“ je Datei (ohne Kommentare). */
@@ -289,7 +296,9 @@ describe("V4-3b Einstieg: Messung", () => {
     /* W74 (Z14/B3-3): 290 → 292, zwei Hinweisfelder in SelbstStarten (main.jsx). */
     /* W107: 292 → 349, +57 Inline-Stile aus src/konto.jsx (Datei neu in der Zeile, nicht geändert). */
     /* D-01 Vorschlag A (11.12.2026): 349 → 350, Hinweis auf zurückgehaltene Rechtstexte in rechtstexte.jsx. */
-    expect(e.inlineStil).toBe(350);
+    /* Nr. 47 (11.12.2026, geführte 2FA-Einrichtung): 349 → 335 (ohne D-01: +1 → zusammen 336), −12 in src/konto.jsx (45 statt 57) und −2 in src/betreiber-2fa.jsx: die Anzeige von
+       Schlüssel und Wiederherstellungscodes steht jetzt im Baustein src/komponenten/faktor-assistent.jsx (nicht in der Zeile). */
+    expect(e.inlineStil).toBe(336);
     /* SELBSTSTART-1 (Option B): 5 → 7, je ein Rechtsfenster zum Lesen der Pflichttexte im Registrierungsformular (src/konto.jsx) und in der Selbststart-Maske (src/main.jsx);
        sonst unverändert (die Stile der Zustimmung stehen als Hilfsfunktionen, keine neuen Inline-Stile, keine neue Datei). */
     expect(e.dialog).toBe(7);

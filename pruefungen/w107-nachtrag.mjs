@@ -55,7 +55,7 @@ export const INLINE_STIL_W107 = Object.freeze({
   "src/ansichten/resturlaub-hinweise.jsx": 7,
   "src/ansichten/schichtmodelle.jsx": 36,
   "src/ansichten/zugangsuebergang.jsx": 15,
-  "src/konto.jsx": 57,
+  "src/konto.jsx": 45,   // Nr. 47 (11.12.2026): −12, Schlüssel- und Codeanzeige des zweiten Faktors stehen im Baustein src/komponenten/faktor-assistent.jsx
 });
 
 /** Auf der Basis vorhanden und byte-gleich: von den Querschnitt-Schnitten nach Plan/Dienstplan verschoben. */
