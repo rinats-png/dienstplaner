@@ -229,7 +229,7 @@ export function auskunftQuelleLeitung(sichtM, rohM, sitzung, an = undefined) {
  * @param {object} person  der Personendatensatz aus m
  * @param {{ raum: string, erstellt: string, umfang: "selbst"|"leitung", protokoll?: object[],
  *   push?: boolean, kalender?: boolean, mailBestaetigtAm?: string|null, konto?: object|null, eigeneSicht?: object|null, zustellprotokoll?: object[]|null,
- *   berichtigungen?: object[]|null }} o
+ *   berichtigungen?: object[]|null, aenderungsstand?: object|null }} o
  *   `eigeneSicht`: derselbe Betrieb in der Sicht einer Beschäftigten (bestandFuerRolle) —
  *   aus ihr kommen die Sammlungen mit eigenen Einträgen, ohne Daten Dritter.
  */
