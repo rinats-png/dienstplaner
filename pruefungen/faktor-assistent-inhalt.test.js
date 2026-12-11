@@ -332,7 +332,8 @@ describe("Verdrahtung in den vorhandenen Abläufen", () => {
   });
 
   it("Konto: nach der Bestätigung gehen die Codes erst nach dem Haken weg (setCodes([]) nur im Weiter-Knopf), nie in Adresse oder Speicher", () => {
-    expect(konto).toContain('disabled={!abgelegt} onClick={() => { setCodes([]); setSchritt("fertig"); }}');
+    // Genau zwei Stellen (je Komponente eine); das Verhalten prüft pruefungen/faktor-assistent-ablauf.test.js.
+    expect(konto.split('disabled={!abgelegt} onClick={() => { setCodes([]); setSchritt("fertig"); }}').length - 1).toBe(2);
     const neu = [konto, zf, lies("src/komponenten/faktor-assistent.jsx"), lies("src/lib/faktor-assistent.js"), lies("src/lib/qr.js")].join("\n");
     expect(neu).not.toMatch(/localStorage|sessionStorage|indexedDB|document\.cookie|console\.(log|info|debug|warn|error)/);
   });
