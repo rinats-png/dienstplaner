@@ -4,7 +4,9 @@ Koordinator: lokale Claude-Code-Sitzung auf dem Lenovo (`DESKTOP-TO0I59E`)
 
 ## Wiederanlaufstand (maßgeblich, laufend gepflegt)
 
-**Aktuell, Stand 10.12.2026 23:10 MEZ.** Nur dieser Abschnitt bis „Historie“ ist maßgeblich; Produktionsangaben weiter unten sind Geschichte.
+**Aktuell, Stand 11.12.2026 08:45 MEZ (Wiederanlauf, Bericht `docs/berichte/2026-12-11/0845-WIEDERANLAUF.md`).** Nur dieser Abschnitt bis „Historie“ ist maßgeblich; Produktionsangaben weiter unten sind Geschichte.
+
+- **Nachtrag 11.12. 08:45:** Crons 13/19/07 neu angelegt (sitzungsgebunden). Offener Worker-Stand: `s2/status-1011` = WIP `93d592a7` (Paketlisten-Nachführung, unvollständig, ungeprüft). cron-Einträge brauchen den absoluten Pfad `~/.local/bin/claude` (in minimaler Umgebung nicht über PATH auffindbar).
 
 - **Produktion Anwendung:** unverändert `centric-dp:b698166b` (REL-APP-2); Rückweg nur `centric-dp:f0d1e9c5` (Zweig `rueckweg/loeschbuch-vertraeglich`, **nicht** in acc45 zu integrieren; Opus-Review freigegeben). Alle Schalter aus.
 - **Entwicklung: `acc45/steuerung-archiv` = `4171ec19`** (Bündel 1012j, 1012k, 1012l integriert, jeweils Volltest grün). **Nichts davon ist ausgeliefert.**
