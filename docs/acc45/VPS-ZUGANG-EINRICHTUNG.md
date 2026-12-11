@@ -434,7 +434,7 @@ Soll-Werte der Prüfsummen (die Prüfung `pruefungen/inventur-skript.test.js` st
 sie zu den Dateien im Repository passen):
 
 - **SHA-256 von deploy/inventur.sh: `d99207298c121d8af32f7d4bfcf048e6f8f47951305741753d8b5493ff533c21`**
-- **SHA-256 von deploy/inventur-sammler.sh: `10db2a1d6328ba02a169d14662bbfb8d309256957b56c4524d62a35cf87247a6`** (nur Phase 2)
+- **SHA-256 von deploy/inventur-sammler.sh: `6983e623bcfd801992819ba24d919133927eaee7536edbaea97797afd8d94974`** (nur Phase 2)
 - **SHA-256 von deploy/inventur-lesen.sh: `a2454b79eef621accd134b54335a16d788eec8cc3767beb9d44d68cf69f8d2ff`** (nur Phase 2)
 
 ### 3a. Skript holen (Weg 1: fester Commit, ohne Einfügen)
@@ -861,7 +861,7 @@ install -d -o root -g inventur -m 0750 /var/lib/centric-inventur
 # 3 Skripte (Prüfsummen aus Abschnitt 3; Inventur-Skript siehe 3a/3b)
 curl -fsSL -o /tmp/s.sh "https://raw.githubusercontent.com/rinats-png/dienstplaner/<commit>/deploy/inventur-sammler.sh"
 curl -fsSL -o /tmp/l.sh "https://raw.githubusercontent.com/rinats-png/dienstplaner/<commit>/deploy/inventur-lesen.sh"
-sha256sum /tmp/s.sh /tmp/l.sh     # erwartet: 10db2a1d6328ba02a169d14662bbfb8d309256957b56c4524d62a35cf87247a6 und a2454b79eef621accd134b54335a16d788eec8cc3767beb9d44d68cf69f8d2ff
+sha256sum /tmp/s.sh /tmp/l.sh     # erwartet: 6983e623bcfd801992819ba24d919133927eaee7536edbaea97797afd8d94974 und a2454b79eef621accd134b54335a16d788eec8cc3767beb9d44d68cf69f8d2ff
 install -o root -g root -m 0755 /tmp/s.sh /usr/local/sbin/centric-inventur-sammler.sh
 install -o root -g root -m 0755 /tmp/l.sh /usr/local/sbin/centric-inventur-lesen.sh
 rm /tmp/s.sh /tmp/l.sh

@@ -43,6 +43,7 @@ case "$1" in
     f label_falsch && label=falsch
     id="${ID_NEU}"; f build_gleich && id="${ID_ALT}"
     d="$z/bilder/\${tag#*:}"; mkdir -p "$d"; echo "$id" >"$d/id"; echo "$label" >"$d/label" ;;
+  tag) q="$z/bilder/\${2#*:}"; [[ -d "$q" ]] || exit 1; rm -rf "$z/bilder/\${3#*:}"; cp -r "$q" "$z/bilder/\${3#*:}" ;;
   run) n=""; while (($#)); do [[ "$1" == --name ]] && n="$2"; shift; done
     f "run_fehler_\${n##*-}" && exit 1; : ;;
   logs)
@@ -682,5 +683,116 @@ describe.skipIf(!LINUX)("bestand-lesen.mjs gegen die echte Ablage", () => {
       `const {getStore}=await import(process.cwd()+"/server/lib/ablage.mjs");await getStore({name:"centric"}).setJSON("raum:a",{x:1});`], { cwd: WURZEL, env: umgebung });
     const aus = execFileSync("node", ["--input-type=module", "-"], { cwd: WURZEL, env: umgebung, input: lies(path.join(WURZEL, "deploy/autonom/bestand-lesen.mjs")), encoding: "utf8" });
     expect(aus.split("\n").filter((z) => z.startsWith("LESBAR"))).toEqual(["LESBAR 1 0"]);
+  });
+});
+
+/* E-DEPLOY-1: Tor-Modus — das Tor übergibt ein selbst gebautes, abgenommenes Bild; hier wird nicht gebaut. */
+describe.skipIf(!LINUX)("vps-deploy.sh: Tor-Modus (CENTRIC_BILD_ID)", () => {
+  const torBild = () => {
+    schreibe(path.join(stub, "bilder", ID_NEU.slice(7), "id"), ID_NEU);
+    schreibe(path.join(stub, "bilder", ID_NEU.slice(7), "label"), COMMIT);
+  };
+  it("baut nicht, benennt genau das Bild und nutzt die Compose-Datei des Tors", () => {
+    torBild();
+    const tc = path.join(t, "tor-compose.yml");
+    schreibe(tc, "services: {}\n");
+    const r = lauf("--ausfuehren", { CENTRIC_BILD_ID: ID_NEU, CENTRIC_COMPOSE: tc });
+    expect(r.code).toBe(0);
+    const a = aufrufe();
+    expect(a).not.toMatch(/docker build /);
+    expect(a).toContain(`docker tag ${ID_NEU} ${NEU}`);
+    expect(a).toMatch(new RegExp(`compose --project-directory \\S+ -f ${tc} `));
+    expect(a).not.toContain(`-f ${path.join(verz, "compose.yml")}`);
+    expect(override()).toContain(`image: ${NEU}`);
+  });
+  it("Bild fehlt lokal: Abbruch vor jedem Eingriff", () => {
+    const r = lauf("--ausfuehren", { CENTRIC_BILD_ID: ID_NEU });
+    expect(r.code).toBe(4);
+    expect(aufrufe()).not.toMatch(/docker (build|tag) /);
+    unveraendert();
+  });
+  it("Revision des Bilds passt nicht zum Commit: Abbruch", () => {
+    torBild();
+    schreibe(path.join(stub, "bilder", ID_NEU.slice(7), "label"), "d".repeat(40));
+    const r = lauf("--ausfuehren", { CENTRIC_BILD_ID: ID_NEU });
+    expect(r.code).toBe(4);
+    unveraendert();
+  });
+  it.each([["kaputte Bild-ID", { CENTRIC_BILD_ID: "sha256:xyz" }], ["Rückweg ohne Bild", { CENTRIC_TOR_RUECKWEG: "1" }],
+    ["Rückweg mit anderem Wert", { CENTRIC_BILD_ID: ID_NEU, CENTRIC_TOR_RUECKWEG: "ja" }]])("Aufruf: %s ⇒ Exit 2", (_n, x) => {
+    torBild();
+    expect(lauf("--ausfuehren", x).code).toBe(2);
+    expect(aufrufe()).toBe("");
+  });
+  it("Einmal-Sperre gilt im Tor-Modus, im Rückweg-Modus nicht", () => {
+    torBild();
+    schreibe(path.join(verz, "deploy-verwendet.txt"), `${COMMIT} 20261201T000000Z\n`);
+    expect(lauf("--ausfuehren", { CENTRIC_BILD_ID: ID_NEU }).code).toBe(4);
+    unveraendert();
+    expect(lauf("--ausfuehren", { CENTRIC_BILD_ID: ID_NEU, CENTRIC_TOR_RUECKWEG: "1" }).code).toBe(0);
+  });
+});
+
+/* E-DEPLOY-1 Scheibe 3: Sicherung, Probe und Sicherungskonfiguration laufen als Betriebskonto (runuser). */
+describe.skipIf(!LINUX)("vps-deploy.sh: Sicherung als Betriebskonto (CENTRIC_SICHERUNG_BENUTZER)", () => {
+  const RUNUSER = `#!/usr/bin/env bash
+printf '%s\\n' "runuser $*" >>"$STUB_DIR/aufrufe.log"
+ls /proc/$$/fd >"$STUB_DIR/fds.tmp"; fds="$(sort -n "$STUB_DIR/fds.tmp" | xargs)" aus="$(readlink /proc/$$/fd/1)" sid="$(cut -d' ' -f6 /proc/$$/stat)"
+printf 'kind fds=%s aus=%s sitzung=%s\\n' "$fds" "\${aus%%:*}" "$([[ "$sid" == "$$" ]] && echo eigen || echo geerbt)" >>"$STUB_DIR/kind.log"
+while (($#)) && [[ "$1" != -- ]]; do shift; done; shift
+[[ "$1" == env && "$2" == -i ]] && shift 2
+while [[ "$1" == *=* ]]; do shift; done
+exec "$@"
+`;
+  const stubs = (uid = "4243") => {
+    schreibe(path.join(t, "bin/runuser"), RUNUSER, 0o755);
+    schreibe(path.join(t, "bin/getent"), `#!/usr/bin/env bash\n[[ "$1 $2" == "passwd admin" ]] && echo "admin:x:${uid}:${uid}::${heim}:/bin/bash"\n`, 0o755);
+  };
+  it("Sicherung, Probe, Prüfung und Umstellung der Konfiguration nur über runuser", () => {
+    stubs();
+    const r = lauf("--ausfuehren", { CENTRIC_SICHERUNG_BENUTZER: "admin" });
+    expect(r.code).toBe(0);
+    const a = aufrufe();
+    expect(a).toMatch(/runuser -u admin -- env -i HOME=\S+ PATH=\S+ LC_ALL=C.UTF-8 bash \S+sicherung-ausser-haus.sh/);
+    expect(a).toMatch(/runuser -u admin -- env -i .* bash \S+wiederherstellung-probe.sh/);
+    expect(a).toMatch(/runuser -u admin -- env -i .* grep -qx CENTRIC_PROD_IMAGE=/);
+    expect(a).toMatch(/runuser -u admin -- env -i .* bash -c /);
+    expect(lies(konfig)).toContain(`CENTRIC_PROD_IMAGE=${ID_NEU}`);
+  });
+  it.each([["unbekannt", ""], ["root", "0"]])("Betriebskonto %s ⇒ Exit 2, nichts geschieht", (_n, uid) => {
+    stubs(uid);
+    if (uid === "") schreibe(path.join(t, "bin/getent"), "#!/usr/bin/env bash\nexit 2\n", 0o755);
+    expect(lauf("--ausfuehren", { CENTRIC_SICHERUNG_BENUTZER: "admin" }).code).toBe(2);
+    unveraendert();
+  });
+  const kind = () => lies(path.join(stub, "kind.log"));
+  it("Kind erbt keine Deskriptoren (Sperre 9, Ausgabe 7/8), eigene Sitzung, Ausgabe über eine Pipe", () => {
+    stubs();
+    expect(lauf("--ausfuehren", { CENTRIC_SICHERUNG_BENUTZER: "admin" }).code).toBe(0);
+    const z = kind().trim().split("\n");
+    expect(z.length).toBeGreaterThanOrEqual(4);
+    for (const l of z) expect(l).toMatch(/^kind fds=0 1 2( 255)? aus=pipe sitzung=eigen$/);
+  });
+  it.each([
+    ["Schließen der Deskriptoren", " 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-", "", /fds=0 1 2( 255)? aus/],
+    ["setsid", "setsid -w runuser", "runuser", /sitzung=eigen/],
+  ])("Mutant ohne %s fällt auf", (_n, alt, neu, gut) => {
+    stubs();
+    const kopie = path.join(t, "vps-mutant.sh");
+    const text = lies(VPS).replace(alt, neu);
+    expect(text).not.toBe(lies(VPS));
+    writeFileSync(kopie, text.replaceAll('"$HIER/../', `"${path.dirname(VPS)}/../`).replace('LESEN="$HIER/bestand-lesen.mjs"', `LESEN="${path.dirname(VPS)}/bestand-lesen.mjs"`));
+    spawnSync("setsid", ["-w", "bash", kopie, COMMIT, summe, "--ausfuehren"], { env: { ...env, CENTRIC_SICHERUNG_BENUTZER: "admin" }, encoding: "utf8", timeout: 60_000 });
+    expect(kind().trim().split("\n").some((l) => !gut.test(l))).toBe(true);
+  });
+  it("Mutant ohne Kontowechsel ruft die Sicherung direkt (als root) auf", () => {
+    stubs();
+    const kopie = path.join(t, "vps-mutant.sh");
+    const text = lies(VPS).replace('if [[ -z "$SH_BENUTZER_GEPRUEFT" ]]; then "$@"; return; fi', '"$@"; return');
+    expect(text).not.toBe(lies(VPS));
+    writeFileSync(kopie, text.replaceAll('"$HIER/../', `"${path.dirname(VPS)}/../`).replace('LESEN="$HIER/bestand-lesen.mjs"', `LESEN="${path.dirname(VPS)}/bestand-lesen.mjs"`));
+    const r = spawnSync("bash", [kopie, COMMIT, summe, "--ausfuehren"], { env: { ...env, CENTRIC_SICHERUNG_BENUTZER: "admin" }, encoding: "utf8", timeout: 60_000 });
+    expect(r.status).toBe(0);
+    expect(aufrufe()).not.toContain("runuser");
   });
 });

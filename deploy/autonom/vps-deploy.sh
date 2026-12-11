@@ -28,6 +28,12 @@
 #  Protokoll: $CENTRIC_VERZ/deploy-protokoll-<ST>.txt (600) — nur eigene Meldungen, Zahlen, Bild-IDs,
 #  keine Werte der .env, keine Logzeilen. Ausgaben der Unterprogramme stehen in ~/deploy-logs (600).
 #
+#  Tor-Modus (E-DEPLOY-1, nur über tor/tor.sh): CENTRIC_BILD_ID=sha256:<64 hex> ⇒ kein Bau; das Tor hat
+#  das Bild mit seinem eigenen Dockerfile gebaut und abgenommen, hier wird es nur als centric-dp:<sha8> markiert
+#  und geprüft (Revision-Label = Commit). CENTRIC_TOR_RUECKWEG=1 (nur zusammen mit CENTRIC_BILD_ID) ⇒ Stufe-A-Rückweg
+#  auf den vorigen freigegebenen Stand: die Einmal-Sperre deploy-verwendet.txt gilt dann nicht, alles andere schon.
+#  CENTRIC_COMPOSE (freigabe-lib.sh) ersetzt compose.yml durch die Datei des Tors.
+#
 #  Rückgabe: 0 ausgeliefert / Trockenlauf gut · 1 gescheitert, Rückweg erreicht · 2 Aufruf
 #  · 3 ausgeliefert, aber Sicherung danach offen · 4 abgebrochen, alter Stand unverändert
 #  · 8 SOFORT von Hand nachsehen (Rückweg nicht sicher)
@@ -60,6 +66,9 @@ VERWENDET="$CENTRIC_VERZ/deploy-verwendet.txt"
 ARCHIV="${CENTRIC_QUELLARCHIV:-$HIER/../../../quelle.tar}"
 SICH_VERZ="${CENTRIC_SICHERUNG_VERZ:-$HOME/centric-sicherung}"
 SICH_KONFIG="${CENTRIC_SICHERUNG_KONFIG:-$HOME/.config/centric-sicherung/env}"
+# Tor-Modus (E-DEPLOY-1 Scheibe 3): Sicherung, Probe und die eine Sicherungskonfiguration gehören dem Betriebskonto
+# (Cron als admin). root führt sie nur als dieses Konto aus und folgt keinem Pfad in dessen Verzeichnissen.
+SICH_BENUTZER="${CENTRIC_SICHERUNG_BENUTZER:-}"
 OEFFENTLICH="${CENTRIC_OEFFENTLICH:-https://app.centric-dienstplanung.de}"
 URL_ARG="${VITE_ANWENDUNG_URL:-https://app.centric-dienstplanung.de}"
 MAIL_ARG="${VITE_KONTAKT_MAIL:-info@centric-dienstplanung.de}"
@@ -94,7 +103,11 @@ COMMIT="$1" SUMME="$2" MODUS="${3:---trocken}"
 [[ "$MODUS" == --trocken || "$MODUS" == --ausfuehren ]] || { fehler "unbekannter Schalter: $MODUS"; exit 2; }
 [[ "$WARTEZEIT" =~ ^[0-9]+$ ]] && ((WARTEZEIT >= 90)) || { fehler "CENTRIC_WARTEZEIT mindestens 90 s"; exit 2; }
 [[ "$PROBE_WARTEZEIT" =~ ^[0-9]+$ ]] && ((PROBE_WARTEZEIT >= 90)) || { fehler "CENTRIC_PROBE_WARTEZEIT mindestens 90 s"; exit 2; }
+[[ -z "$SICH_BENUTZER" || "$SICH_BENUTZER" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || { fehler "CENTRIC_SICHERUNG_BENUTZER ungültig"; exit 2; }
 [[ "$FRIST_TAGE" =~ ^[1-9][0-9]{0,2}$ ]] || { fehler "CENTRIC_RUECKWEG_FRIST_TAGE 1 bis 999"; exit 2; }
+BILD_ID="${CENTRIC_BILD_ID:-}" TOR_RUECKWEG="${CENTRIC_TOR_RUECKWEG:-}"
+[[ -z "$BILD_ID" || "$BILD_ID" =~ ^sha256:[0-9a-f]{64}$ ]] || { fehler "CENTRIC_BILD_ID muss sha256:<64 hex> sein"; exit 2; }
+[[ -z "$TOR_RUECKWEG" || ( "$TOR_RUECKWEG" == 1 && -n "$BILD_ID" ) ]] || { fehler "CENTRIC_TOR_RUECKWEG nur als 1 und nur mit CENTRIC_BILD_ID"; exit 2; }
 NEU="centric-dp:${COMMIT:0:8}"
 
 # --- Hilfen -----------------------------------------------------------
@@ -205,7 +218,7 @@ vorpruefung() {
   [[ -z "${IMAGE_DIGEST+x}" ]] || abbruch "IMAGE_DIGEST ist in der Shell gesetzt"
   freigaben_pruefen && [[ -n "$(freigaben_lesen)" ]] || abbruch "Sperrliste fehlt, ist leer oder ungültig: $CENTRIC_FREIGABEN"
   if f="$(commit_gesperrt_grund "$COMMIT")"; then abbruch "Commit ist gesperrt: $f"; fi
-  if [[ -e "$VERWENDET" ]]; then
+  if [[ -z "$TOR_RUECKWEG" && -e "$VERWENDET" ]]; then
     n=0
     grep -q "^$COMMIT " "$VERWENDET" || n=$?
     ((n == 1)) || abbruch "auf diesen Commit wurde schon einmal umgeschaltet (oder $VERWENDET ist nicht lesbar)"
@@ -237,7 +250,7 @@ vorpruefung() {
   [[ "$(dienst_wert '{{.State.Health.Status}}')" == healthy ]] || abbruch "laufender Dienst ist nicht healthy"
   [[ "$(dienst_wert '{{.Image}}')" == "$ALTID" ]] || abbruch "laufendes Bild passt nicht zu compose.override.yml"
   oeffentlich_ok || abbruch "schon vor dem Wechsel nicht erreichbar (/gesund oder Startseite)"
-  grep -qx "CENTRIC_PROD_IMAGE=$ALTID" "$SICH_KONFIG" || abbruch "CENTRIC_PROD_IMAGE der Sicherung ist nicht das laufende Bild"
+  als_sicherung grep -qx "CENTRIC_PROD_IMAGE=$ALTID" "$SICH_KONFIG" || abbruch "CENTRIC_PROD_IMAGE der Sicherung ist nicht das laufende Bild"
   "$HAERTUNG" config --trocken >/dev/null 2>&1 || abbruch "Härtung der aktuellen Konfiguration weicht ab"
 
   brauch="$(du -sbc "$CENTRIC_VERZ/data" "$CENTRIC_VERZ/zustand" | awk 'END { print $1 }')"
@@ -281,9 +294,34 @@ probe_starten() { # $1 Bild, $2 Name
   sag "Probe $1 auf Kopien bestanden (lesbar/nicht lesbar: ${lesbar#LESBAR })"
 }
 
+als_sicherung() { # Befehl als Betriebskonto (Tor-Modus), sonst unverändert
+  local heim
+  if [[ -z "$SH_BENUTZER_GEPRUEFT" ]]; then "$@"; return; fi
+  heim="$(getent passwd "$SICH_BENUTZER" | cut -d: -f6)"
+  # Eigene Sitzung (setsid -w), keine geerbten Deskriptoren außer 0-2 (7/8 halten die Aufrufausgabe, das Protokoll
+  # öffnet root): stdin leer, Ausgabe nur über eine Pipe, die root weiterschreibt.
+  setsid -w runuser -u "$SICH_BENUTZER" -- env -i HOME="$heim" PATH=/usr/local/bin:/usr/bin:/bin LC_ALL=C.UTF-8 "$@" \
+    </dev/null 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- 2>&1 | cat
+  return "${PIPESTATUS[0]}"
+}
+SH_BENUTZER_GEPRUEFT=""
+if [[ -n "$SICH_BENUTZER" ]]; then
+  [[ "$(getent passwd "$SICH_BENUTZER" | cut -d: -f3)" =~ ^[1-9][0-9]*$ ]] || { fehler "CENTRIC_SICHERUNG_BENUTZER unbekannt oder root"; exit 2; }
+  SH_BENUTZER_GEPRUEFT=1
+fi
 sicherung_und_probe() {
-  bash "$SICH_VERZ/sicherung-ausser-haus.sh" "$SICH_KONFIG" >>"$LAUFLOG" 2>&1 || return 1
-  bash "$SICH_VERZ/wiederherstellung-probe.sh" "$SICH_KONFIG" >>"$LAUFLOG" 2>&1
+  als_sicherung bash "$SICH_VERZ/sicherung-ausser-haus.sh" "$SICH_KONFIG" >>"$LAUFLOG" 2>&1 || return 1
+  als_sicherung bash "$SICH_VERZ/wiederherstellung-probe.sh" "$SICH_KONFIG" >>"$LAUFLOG" 2>&1
+}
+# CENTRIC_PROD_IMAGE alt → neu in der Sicherungskonfiguration und den *.env daneben (als Betriebskonto).
+konfig_umstellen() {
+  # shellcheck disable=SC2016
+  als_sicherung bash -c 'k="$1" alt="$2" neu="$3" st="$4" offen=0
+    for f in "$k" "$(dirname "$k")"/*.env; do
+      [[ -f "$f" && ! -L "$f" ]] && grep -qx "CENTRIC_PROD_IMAGE=$alt" "$f" || continue
+      cp -p "$f" "$f.vor-$st" && sed -i "s|^CENTRIC_PROD_IMAGE=$alt\$|CENTRIC_PROD_IMAGE=$neu|" "$f" || offen=1
+    done
+    exit "$offen"' _ "$SICH_KONFIG" "$ALTID" "$NEUID" "$ST"
 }
 
 # ======================================================================
@@ -317,20 +355,27 @@ sag "1 Vorprüfung bestanden; alt $ALT $ALTID"
 
 # --- 2. Bau -----------------------------------------------------------
 vorhanden="$(bild_id "$NEU")"
-if [[ -n "$vorhanden" ]]; then
+if [[ -n "$vorhanden" && "$vorhanden" != "$BILD_ID" ]]; then
   [[ "$(revision "$NEU")" == "$COMMIT" ]] || abbruch "$NEU gibt es schon mit anderer Revision"
 fi
-# umask 022: COPY übernimmt die Dateirechte ins Bild; mit 077 könnte der Benutzer node den Code nicht lesen.
-(umask 022 && mkdir "$ARBEIT/quelle" && tar -xf "$ARCHIV" -C "$ARBEIT/quelle") || abbruch "Quellarchiv nicht entpackbar"
-docker build --label "org.opencontainers.image.revision=$COMMIT" --build-arg "VITE_ANWENDUNG_URL=$URL_ARG" \
-  --build-arg "VITE_KONTAKT_MAIL=$MAIL_ARG" -t "$NEU" "$ARBEIT/quelle" >>"$LAUFLOG" 2>&1 || abbruch "Bau scheitert"
+if [[ -n "$BILD_ID" ]]; then
+  # Tor-Modus: kein Bau. Nur das vom Tor gebaute und abgenommene Bild bekommt den Namen.
+  [[ "$(bild_id "$BILD_ID")" == "$BILD_ID" ]] || abbruch "vom Tor freigegebenes Bild fehlt lokal"
+  docker tag "$BILD_ID" "$NEU" >>"$LAUFLOG" 2>&1 || abbruch "Bild nicht benennbar"
+else
+  # umask 022: COPY übernimmt die Dateirechte ins Bild; mit 077 könnte der Benutzer node den Code nicht lesen.
+  (umask 022 && mkdir "$ARBEIT/quelle" && tar -xf "$ARCHIV" -C "$ARBEIT/quelle") || abbruch "Quellarchiv nicht entpackbar"
+  docker build --label "org.opencontainers.image.revision=$COMMIT" --build-arg "VITE_ANWENDUNG_URL=$URL_ARG" \
+    --build-arg "VITE_KONTAKT_MAIL=$MAIL_ARG" -t "$NEU" "$ARBEIT/quelle" >>"$LAUFLOG" 2>&1 || abbruch "Bau scheitert"
+fi
 NEUID="$(bild_id "$NEU")"
+[[ -z "$BILD_ID" || "$NEUID" == "$BILD_ID" ]] || abbruch "Bild-ID weicht von der Freigabe ab"
 [[ "$NEUID" =~ ^sha256:[0-9a-f]{64}$ && "$NEUID" != "$ALTID" ]] || abbruch "neues Bild fehlt oder gleicht dem alten"
 [[ "$(revision "$NEU")" == "$COMMIT" ]] || abbruch "Revision-Label weicht ab"
 if grund="$(gesperrt_grund "$NEUID")"; then abbruch "neues Bild ist gesperrt: $grund"; fi
 rm -rf -- "$ARBEIT/quelle"
 sag "2 Bau: $NEU $NEUID, Quellarchiv sha256 $SUMME, Registry-Digest: keiner (lokal gebaut)"
-sag "Basisbild: $(tar -xOf "$ARCHIV" Dockerfile 2>/dev/null | awk '/^FROM/ { print $2; exit }')"
+[[ -n "$BILD_ID" ]] && sag "Basisbild: Dockerfile des Tors" || sag "Basisbild: $(tar -xOf "$ARCHIV" Dockerfile 2>/dev/null | awk '/^FROM/ { print $2; exit }')"
 
 # --- 3. Probe auf Kopien ------------------------------------------------
 cp -a "$CENTRIC_VERZ/data" "$CENTRIC_VERZ/zustand" "$ARBEIT/" || abbruch "Probekopie scheitert"
@@ -380,10 +425,7 @@ protokoll "erfolgreich commit=$COMMIT bild-id=$NEUID rueckwegsatz=.vor-$ST"
 
 # --- 8. danach: Das Bild bleibt auch bei einem Fehler hier ----------------
 offen=0
-for f in "$SICH_KONFIG" "$(dirname "$SICH_KONFIG")"/*.env; do
-  [[ -f "$f" ]] && grep -qx "CENTRIC_PROD_IMAGE=$ALTID" "$f" || continue
-  cp -p "$f" "$f.vor-$ST" && sed -i "s|^CENTRIC_PROD_IMAGE=$ALTID\$|CENTRIC_PROD_IMAGE=$NEUID|" "$f" || offen=1
-done
+konfig_umstellen || offen=1
 ((offen == 0)) && sicherung_und_probe || offen=1
 
 # Verschlüsselte Fassung des Rückwegsatzes (F14d). Der Schlüssel wird nie angelegt: er braucht eine
