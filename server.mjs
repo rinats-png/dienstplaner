@@ -59,6 +59,7 @@ import { vertrauteListe, herkunftBestimmen, xffOhneVertrauenMelden, adresseFuers
 /* IMP-6 Planwirkung: Quelle der Planrechnung = CENTRIC_SCHICHTMODELL_WIRKUNG (Vorgabe aus; je Aufruf gelesen). */
 import "./server/lib/schichtmodell-wirkung.mjs";
 import { imWirkungsRaum } from "./server/lib/wirkungsraum.mjs";
+import { aufruferAufgelegt } from "./server/lib/aufgelegt.mjs";
 
 const PORT = Number(process.env.PORT) || 3000;
 
@@ -577,8 +578,9 @@ const server = createServer(async (req, res) => {
     await statisch(req, res, pfad);
   } catch (e) {
     /* Hat der Aufrufer selbst aufgelegt, gibt es niemanden mehr, dem eine
-       Antwort oder ein Protokolleintrag nützen würde. */
-    if (req.destroyed || res.destroyed) return;
+       Antwort oder ein Protokolleintrag nützen würde. Nicht req.destroyed:
+       das ist nach jedem gelesenen Rumpf wahr (server/lib/aufgelegt.mjs). */
+    if (aufruferAufgelegt(req, res)) return;
     ereignis("5xx");
     /* Nie die rohe Adresse: Der Pfad eines Kalender-Feeds trägt dessen Geheimnis (WP-24, Befund 9). */
     console.error(`${new Date().toISOString()} ${req.method} ${adresseFuersProtokoll(req.url)}:`, e && e.stack ? e.stack : e);

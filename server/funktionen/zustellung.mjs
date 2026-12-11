@@ -170,7 +170,8 @@ export default async (req) => {
       }
       const rumpfAn = await req.json().catch(() => ({}));
       if (zuTief(rumpfAn)) return antwort(zuTiefRumpf(), 400);   /* WP-19.5 Nachtrag (Review #505 A1): Tiefendeckel vor jeder Verwendung des Rumpfs. */
-      const { anmeldung } = rumpfAn;
+      /* Nur ein JSON-Objekt trägt eine Anmeldung; null, Zahl oder Liste ergeben unten 400. */
+      const { anmeldung } = rumpfAn && typeof rumpfAn === "object" && !Array.isArray(rumpfAn) ? rumpfAn : {};
       /* WP-30: Der Endpunkt, an den der Server später sendet, kommt vom Gerät —
          nur https-Adressen der Push-Dienste (lib/pushziel.mjs, SI-01), Schlüssel in
          Form und Größe begrenzt. Sonst wäre das ein Weg für Anfragen des

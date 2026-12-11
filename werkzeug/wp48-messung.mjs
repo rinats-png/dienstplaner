@@ -485,8 +485,8 @@ export async function teilputMessen(n, anzahlMonate, o = {}) {
   const t00 = performance.now();
   try {
     grenzen = (await import("../server/lib/schutz.mjs")).GRENZEN;
-    const ohne = { "ohne-lesen": ["bestandlesen", "lesen-raum"], "ohne-schreiben": ["teile", "schreiben"],
-      "ohne-alle": ["bestandlesen", "lesen-raum", "teile", "schreiben"], an: [] }[aus.bremsen];
+    const ohne = { "ohne-lesen": ["bestandlesen", "lesen-raum-anteil", "lesen-raum"], "ohne-schreiben": ["teile", "schreiben"],
+      "ohne-alle": ["bestandlesen", "lesen-raum-anteil", "lesen-raum", "teile", "schreiben"], an: [] }[aus.bremsen];
     if (!ohne) throw new Error(`bremsen: unbekannter Wert ${aus.bremsen}`);
     for (const art of ohne) { grenzenAlt.set(art, grenzen[art]); delete grenzen[art]; }
     const { bestandSchreiben } = await import("../server/lib/bestand.mjs");

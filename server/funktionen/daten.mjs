@@ -22,7 +22,7 @@ import { neueRaumKennung, expliziteKennungFehler } from "../lib/raumkennung.mjs"
 import { loeschbuchAn, raumFreigabe, bestandVorFreigabe } from "../lib/loeschbuch.mjs";
 import { createHash, randomBytes } from "node:crypto";
 import { bremse, lastbremse, entlasten, vermerkeZuruecknehmen, kennung, kennungPerson, kennungBetrieb, kennungRaum, kennungCode, stempelDeckel, herkunft, herkunftErlaubt, zuVielAntwort,
-  protokoll, notbremse, notentlasten, lesenGrenze, gueltigeDurchlassen, sperrversuchZaehlen,
+  protokoll, notbremse, notentlasten, lesenGrenze, lesenAnteilGrenze, gueltigeDurchlassen, sperrversuchZaehlen,
   sperrAuswertungBeginnen, sperrAuswertungenAbwarten } from "../lib/schutz.mjs";
 import { ereignis } from "../lib/gesund-zaehler.mjs";
 import { groesseVermerken, bestandGroesseFuer, bestandGroesse, UEBER_GRENZE_TEXT } from "../lib/bestandgroesse.mjs";
@@ -1532,8 +1532,8 @@ async function behandeln(req, context, ctx) {
 
       let eintrag = eintragV;
       if (!eintrag) {
-        // Gleichlange Antwortzeit, damit sich gültige und ungültige Codes
-        // nicht anhand der Dauer unterscheiden lassen.
+        // Verzögerung je unbekanntem Code: verlangsamt Rateversuche zusätzlich zur Bremse. Eine gleiche Dauer
+        // für gültige Codes ist nicht das Ziel (deren Antwort unterscheidet sich ohnehin im Status).
         await new Promise((r) => setTimeout(r, 240));
         await protokoll("anmelden", k, "abgewiesen");
         return antwort({ fehler: "Unbekannter Zugangscode.",
@@ -1963,9 +1963,14 @@ async function behandeln(req, context, ctx) {
       /* Lesen je Person (WP-47b, Review 1): ein Gerät sperrt nur sich selbst. */
       const bp = await bremse("bestandlesen", kennungPerson(s));
       if (!bp.frei) return zuVielAntwort(bp.wartet);
+      /* Anteil dieser Person an der Raumgrenze (höchstens die Hälfte), vor der Raumgrenze gezählt: Eine Person allein
+         sperrt das Lesen der anderen nicht (lib/schutz.mjs, lesen-raum-anteil). */
+      const raumGroesseG = raumBytes.get(String(s.bestand))?.bytes;
+      const ba = lastbremse("lesen-raum-anteil", kennungPerson(s), lesenAnteilGrenze(raumGroesseG));
+      if (!ba.frei) return zuVielAntwort(ba.wartet);
       /* Zusätzlich die Bytegrenze je Raum: unbekannte Größe zählt streng. Kurze Sperre. */
       const bg = await bremse("lesen-raum", kennungRaum(s.bestand), undefined,
-        { versuche: lesenGrenze(raumBytes.get(String(s.bestand))?.bytes) });
+        { versuche: lesenGrenze(raumGroesseG) });
       if (!bg.frei) return zuVielAntwort(bg.wartet);
       if (schichtmodellWirkungWirksam() && s.rolle !== "betreiber" && !s.nurSicherung
         && await wirkungsbeginnBeobachtenEinmal(store, s.bestand)) bestandGelesen = undefined;   // M-6: frisch lesen

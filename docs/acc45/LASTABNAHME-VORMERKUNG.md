@@ -24,7 +24,7 @@ Hinweise zur Einordnung:
 - **Beobachtung (W208):** Mandant B bekam in 2 von 9 Zellen Fehlerantworten: 60 × 36 (42 im Teil-PUT, 6 im Abschluss), 150 × 24 (18 und 9).
 - **Welcher Status (neu erfasst, `--fehler`, `bFehlerStatus`, `bFehlerProben`):** ausschließlich **Teil-PUT 429** (`zu viele Anfragen`, „Bitte in 46 Sekunden erneut versuchen“,
   `wartet` 46). **Kein einziger GET von B** wurde abgewiesen. Das ist die Schreibbremse der Art `teile` (120 je 60 s, Sperre 60 s, je Person), **nicht** die Lesebremse
-  (`bestandlesen`/`lesen-raum`, je 300).
+  (`bestandlesen`/`lesen-raum`, je 300; seit 11.12.2026 zusätzlich `lesen-raum-anteil`, je Person die Hälfte der Raumgrenze, also höchstens 150).
 - **Reproduktion:** im Ablauf von W208 (`--abnahme --personen P --wiederholungen 20`, die Zellen eines Personenwerts in einem Prozess nacheinander, B ununterbrochen):
   60 × 36 mit 67 + 7 Fehlern, 150 × 24 mit 20 + 9 (alle Teil-PUT 429). Ein Einzelzellenlauf von 60 × 36 blieb ohne Fehler (wie W208): Die Zähler der Bremse
   überdauern die Zellen im selben Prozess, B heißt in jeder Zelle gleich, die Raten summieren sich in einem Minutenfenster.

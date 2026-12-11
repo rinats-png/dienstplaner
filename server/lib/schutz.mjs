@@ -405,6 +405,12 @@ export const GRENZEN = {
   /* Bytegrenze je RAUM für Bestandsabrufe (Review 1): kurze Sperre, fail closed.
      Ein Plattenfehler am Sperreintrag sperrt den Raum kurz, nie stumm frei. */
   "lesen-raum": { versuche: 300, fenster: 60, sperre: 15, failClosed: true },
+  /* Anteil EINER Person an der Raumgrenze (Härtung 11.12.2026): höchstens die Hälfte (lesenAnteilGrenze) je Fenster.
+     Gezählt vor der Raumgrenze; was hier abgewiesen wird, zählt im Raum nicht mit. Die Sperre dauert so lang wie das
+     Fenster (60 s): Nach einer Sperre wird der Zähler geleert, eine kürzere Sperre ließe eine Person, die Retry-After
+     befolgt, mehr als die Hälfte je Minute lesen. Damit erreicht eine Person allein die Raumgrenze nicht, und die übrigen
+     Personen des Raums lesen weiter. Gezählt im Prozessspeicher (lastbremse): kein Schreibvorgang je Abruf. */
+  "lesen-raum-anteil": { versuche: 150, fenster: 60, sperre: 60 },
   /* Eigene Arten (Review 2): Vollausgabe mit Sicherungsschlüssel und die
      Betriebsrat-Auswertung dürfen nicht über dieselbe Sperre wie der Bestand laufen. */
   vollausgabe: { versuche: 300, fenster: 60, sperre: 60 },
@@ -560,6 +566,16 @@ export const LESEN_GROESSE_UNBEKANNT = 10_000_000;
 export function lesenGrenze(bytes) {
   const b = Number.isFinite(bytes) && bytes > 0 ? bytes : LESEN_GROESSE_UNBEKANNT;
   return Math.max(1, Math.min(GRENZEN.lesen.versuche, Math.floor(LESEN_BYTES_JE_MINUTE / b)));
+}
+
+/**
+ * Wie viele Bestandsabrufe je Minute EINE Person zur Raumgrenze beitragen darf: die Hälfte von lesenGrenze,
+ * abgerundet, nie unter 1 (Art `lesen-raum-anteil`).
+ * @param {number} [bytes]
+ * @returns {number}
+ */
+export function lesenAnteilGrenze(bytes) {
+  return Math.max(1, Math.floor(lesenGrenze(bytes) / 2));
 }
 
 /**
