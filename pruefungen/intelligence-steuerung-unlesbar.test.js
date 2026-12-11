@@ -28,6 +28,7 @@ import path from "node:path";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { zusammenfuehren, bestandFuerRolle, rollenwechselErlaubt } from "../server/lib/rechte.mjs";
+import { betriebWiederherstellen } from "../server/lib/sicherungen.mjs";
 import {
   kiPauseAktiv, kiBrPauseAktiv, kiSteuerungLesen, kiSteuerungUnlesbar, kiSteuerungProtokollZeilen, kiPauseDurchBetriebsrat,
   intelligenceErlaubt, kiPlanerEntscheidung, betriebsratKontenSperre,
@@ -247,6 +248,92 @@ describe("die Leitung ändert die Steuerung bei unlesbarem Stand: Sperre durch d
       expect(KI(r.bestand).protokoll.some((x) => /^system-sperre/.test(x.art)), name).toBe(false);
       expect(KI(r.bestand).systemSperre, name).toBeUndefined();
     }
+  });
+});
+
+/* Folgepunkte aus dem Delta-Review PR #716 (vor KI_STEUERUNG_PROZESS): C-5 selbst unlesbare Sperre nicht still ersetzen, C-2 Wiederherstellung. */
+describe("Review #716 C-5: eine selbst unlesbare System-Sperre wird bei einem anderen Schreibvorgang nicht still ersetzt", () => {
+  const ARTEN = [["Text", "kaputt", "text"], ["null", null, "null"], ["Zahl", 3, "zahl"], ["Liste", [1], "liste"], ["Wahrheitswert", true, "wahrheitswert"],
+    ["Objekt mit ungültigem aktiv", { aktiv: "ja" }, "objekt"], ["Objekt ohne aktiv", { nr: 1 }, "objekt"]];
+  const kern = (sperre) => ({ betrieb: { an: true, ...ST }, betriebsratFrage: { antwort: "nein", ...ST }, funktionen: { F3: { an: false, ...ST } }, systemSperre: sperre });
+  it("die Leitung ändert etwas anderes: die Sperre bleibt aktiv, genau ein Vermerk „system-sperre“ (Art des Werts, keine Person, kein Inhalt) steht im Protokoll", () => {
+    for (const [name, wert, art] of ARTEN) {
+      const r = schreibe("leitung", bestandMit(kern(wert)), steuere({ funktionen: { F3: { an: true } } }));
+      expect(r.abgewiesen, name).toBe(false);
+      const k = KI(r.bestand);
+      expect(k.systemSperre, name).toMatchObject({ aktiv: true, vonRolle: "system", vonPerson: null });
+      const vermerke = k.protokoll.filter((x) => x.art === "system-sperre");
+      expect(vermerke, name).toHaveLength(1);
+      expect(vermerke[0], name).toMatchObject({ ziel: "betrieb", wert: art, vonRolle: "system", vonPerson: null });
+      expect(JSON.stringify(vermerke[0]), name).not.toMatch(/kaputt|ja"/);
+      expect(kiSteuerungProtokollZeilen(bestandMit(kern(wert)), r.bestand), name).toContain(`system-sperre betrieb (system)`);
+      expect(kiPauseAktiv(r.bestand.mandanten[0].einstellungen), name).toBe(true);
+      expect(kiBrPauseAktiv(r.bestand.mandanten[0].einstellungen), name).toBe(false);
+      expect(intelligenceErlaubt(r.bestand.mandanten[0], "F3", "leitung", { prozess: "an" }), name).toBe(false);
+    }
+  });
+  it("der Vermerk steht vor der eigentlichen Änderung, und ein zweiter Schreibvorgang fügt keinen weiteren hinzu (die Sperre ist jetzt lesbar)", () => {
+    const r1 = schreibe("leitung", bestandMit(kern("kaputt")), steuere({ funktionen: { F3: { an: true } } }));
+    const arten = KI(r1.bestand).protokoll.map((x) => x.art);
+    expect(arten).toEqual(["system-sperre", "funktion-an"]);
+    const r2 = schreibe("leitung", r1.bestand, steuere({ funktionen: { F3: { an: false } } }));
+    expect(KI(r2.bestand).protokoll.filter((x) => x.art === "system-sperre")).toHaveLength(1);
+    expect(KI(r2.bestand).systemSperre).toMatchObject({ aktiv: true, nr: 1 });
+  });
+  it("Aufheben ohne Stempel: Vermerk und Aufhebung stehen beide im Protokoll (der Weg dorthin bleibt nachvollziehbar)", () => {
+    const r = schreibe("leitung", bestandMit(kern("kaputt")), steuere({ systemSperre: { aktiv: false } }));
+    expect(KI(r.bestand).protokoll.map((x) => x.art)).toEqual(["system-sperre", "system-sperre-aufgehoben"]);
+    expect(KI(r.bestand).systemSperre).toMatchObject({ aktiv: false, vonRolle: "leitung" });
+  });
+  it("nichts geändert (nur anderes Feld im Betrieb): der unlesbare Wert bleibt genau so liegen, kein Vermerk", () => {
+    const r = schreibe("leitung", bestandMit(kern("kaputt")), umbenennen);
+    expect(r.abgewiesen).toBe(false);
+    expect(KI(r.bestand).systemSperre).toBe("kaputt");
+    expect(KI(r.bestand).protokoll).toBeUndefined();
+  });
+  it("lesbarer Stand: kein Vermerk (Gegenprobe)", () => {
+    const lesbar = { ...kern({ aktiv: true, nr: 1, ...ST }) };
+    const r = schreibe("leitung", bestandMit(lesbar), steuere({ funktionen: { F3: { an: true } } }));
+    expect(KI(r.bestand).protokoll.map((x) => x.art)).toEqual(["funktion-an"]);
+    expect(KI(r.bestand).systemSperre).toMatchObject({ aktiv: true, nr: 1, vonRolle: "leitung" });
+  });
+});
+
+describe("Review #716 C-2: Wiederherstellen über unlesbare Einstellungen löscht die Steuerung nicht still", () => {
+  const sicherung = () => bestandMit({ betrieb: { an: true, ...ST }, betriebsratFrage: { antwort: "nein", ...ST }, funktionen: { F3: { an: true, ...ST } } });
+  const jetztMit = (einstellungen) => { const b = bestandMit({}); b.mandanten[0].einstellungen = einstellungen; return b; };
+  const UNLESBAR_EINSTELLUNGEN = [["Text", "kaputt"], ["Liste", [{ kiSteuerung: { pause: { aktiv: true } } }]], ["Zahl", 5], ["Wahrheitswert", true]];
+  it("Einstellungen des heutigen Betriebs unlesbar: danach System-Sperre mit Vermerk, nichts aus der Sicherung eingeschaltet, keine Pause des Betriebsrats vorgetäuscht", () => {
+    for (const [name, e] of UNLESBAR_EINSTELLUNGEN) {
+      const aus = betriebWiederherstellen(jetztMit(e), sicherung(), SITZ.leitung, { marke: "t1" });
+      expect(aus.verweigert, `${name}: ${aus.verweigert}`).toBeUndefined();
+      const m = aus.bestand.mandanten[0];
+      expect(kiSteuerungUnlesbar(m.einstellungen), name).toBe(false);
+      expect(kiSteuerungLesen(m.einstellungen).systemSperre, name).toMatchObject({ aktiv: true, vonRolle: "system", vonPerson: null });
+      expect(KI(aus.bestand).protokoll.filter((x) => x.art === "system-sperre"), name).toHaveLength(1);
+      expect(kiPauseAktiv(m.einstellungen), name).toBe(true);
+      expect(kiBrPauseAktiv(m.einstellungen), name).toBe(false);
+      expect(intelligenceErlaubt(m, "F3", "leitung", { prozess: "an" }), name).toBe(false);
+      expect(KI(aus.bestand).betrieb, `${name}: Schalter aus der Sicherung nicht übernommen`).toBeUndefined();
+    }
+  });
+  it("die Leitung kann die Sperre danach mit ihrem Stempel aufheben (kein Dauer-Sperrzustand)", () => {
+    const aus = betriebWiederherstellen(jetztMit("kaputt"), sicherung(), SITZ.leitung, { marke: "t1" });
+    const s = KI(aus.bestand).systemSperre;
+    const r = schreibe("leitung", aus.bestand, steuere({ systemSperre: { aktiv: false, am: s.am, nr: s.nr } }));
+    expect(KI(r.bestand).systemSperre).toMatchObject({ aktiv: false, vonRolle: "leitung" });
+  });
+  it("unveränderte Fälle: lesbarer Stand bleibt wie heute; selbst unlesbares Feld kiSteuerung bleibt unlesbar (gesperrt); fehlende Einstellungen heute: kein Eintrag", () => {
+    const pausiert = bestandMit({ pause: { aktiv: true, nr: 1, ...ST } });
+    const a = betriebWiederherstellen(pausiert, sicherung(), SITZ.leitung, { marke: "t2" });
+    expect(KI(a.bestand)).toEqual(KI(pausiert));
+    const b = betriebWiederherstellen(bestandMit("kaputt"), sicherung(), SITZ.leitung, { marke: "t3" });
+    expect(KI(b.bestand)).toBe("kaputt");
+    expect(kiPauseAktiv(b.bestand.mandanten[0].einstellungen)).toBe(true);
+    const ohne = bestandMit({}); delete ohne.mandanten[0].einstellungen;
+    const c = betriebWiederherstellen(ohne, sicherung(), SITZ.leitung, { marke: "t4" });
+    expect(c.verweigert).toBeUndefined();
+    expect(kiSteuerungLesen(c.bestand.mandanten[0].einstellungen || {})).toBeNull();
   });
 });
 
