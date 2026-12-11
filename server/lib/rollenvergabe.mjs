@@ -68,6 +68,10 @@ export function darfVergeben(vergeber, ziel, bisher) {
   if (!erlaubt.length)
     return { ok: false, grund: "Diese Rolle vergibt keine Zugänge." };
 
+  /* Fehlt die Rolle oder ist sie keine bekannte Bezeichnung, nennt der Satz das — statt „undefined" oder beliebigen
+     Text der Anfrage zu wiederholen. */
+  if (typeof ziel !== "string" || !Object.hasOwn(RANG, ziel))
+    return { ok: false, grund: "Unbekannte oder fehlende Rolle." };
   if (!erlaubt.includes(ziel))
     return { ok: false, grund: `„${ziel}" liegt nicht unterhalb der eigenen Rolle.` };
 
