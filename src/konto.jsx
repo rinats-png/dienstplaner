@@ -29,7 +29,7 @@ function Feld({ id, label, F, fehler, ...rest }) {
 }
 const Fehler = ({ text, F }) => text
   ? <div role="alert" style={{ marginTop: 10, fontSize: 13, color: F.danger, lineHeight: 1.45 }}>{text}</div> : null;
-const Hinweis = ({ children, F }) =>
+export const Hinweis = ({ children, F }) =>
   <div role="status" style={{ marginTop: 12, fontSize: 13.5, color: F.text, lineHeight: 1.6 }}>{children}</div>;
 
 /* ------------------------- Zustimmung zu den Rechtstexten ------------------------- */
@@ -62,6 +62,19 @@ export function rechtstexteFreigegeben(texte = RECHTSTEXTE, pflicht = RECHTSTEXT
     return !!t && typeof t.text === "string" && t.text.trim() !== "" && !hatPlatzhalter(t.text);
   });
 }
+
+/**
+ * Bietet der Server den öffentlichen Selbststart an (Antwort von GET /starten/modus) — und passt der Stand der eingebauten
+ * Texte dazu? Sonst gibt es weder Knopf noch Formular. Bei Entwurf oder Platzhaltern in den Pflichttexten ebenso nicht.
+ * @param {any} modus  Antwort des Servers oder null
+ * @param {{id: string, text: string}[]} [texte]
+ */
+export function selbststartBereit(modus, texte = RECHTSTEXTE) {
+  return !!modus && typeof modus === "object" && modus.rechtstextStand === RECHTSTEXT_STAND && rechtstexteFreigegeben(texte);
+}
+
+/** Zustimmung gesendet: die Angabe im Rumpf von POST /starten. */
+export const selbststartEinwilligung = () => ({ stand: RECHTSTEXT_STAND, texte: [...RECHTSTEXTE_PFLICHT] });
 
 /**
  * Kästchen mit Beschriftung, je Pflichttext eine Schaltfläche zum Lesen, Fehler als Hinweis mit Verknüpfung.

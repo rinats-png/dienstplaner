@@ -20,7 +20,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import * as K from "../src/lib/konto-api.js";
 import { RECHTSTEXT_REVISION, RECHTSTEXT_PRUEFSUMME, RECHTSTEXT_STAND, RECHTSTEXTE_PFLICHT } from "../src/lib/rechtstext-stand.js";
 import { RECHTSTEXTE } from "../src/rechtstexte.jsx";
-import { Registrieren, KontoEinstieg, EinwilligungFeld, rechtstexteFreigegeben } from "../src/konto.jsx";
+import { Registrieren, KontoEinstieg, EinwilligungFeld, rechtstexteFreigegeben, selbststartBereit, selbststartEinwilligung } from "../src/konto.jsx";
 import { RECHTSTEXTE_PFLICHT as SERVER_PFLICHT, FREIGEGEBENER_STAND } from "../server/lib/einwilligung.mjs";
 
 const quelle = (p) => readFileSync(new URL(p, import.meta.url), "utf8");
@@ -195,5 +195,56 @@ describe("KontoEinstieg: kein Verweis auf die Registrierung ohne Angebot des Ser
     expect(q).toMatch(/const mitRegistrierung = !!angebot;/);
     expect(q).toMatch(/\{mitRegistrierung && \(\s*<button[^>]*onClick=\{\(\) => setModus\("registrieren"\)\}/);
     expect(q).toContain('typeof api.registrierungAngebot === "function"');
+  });
+});
+
+/* ----- Die Selbststart-Maske der Startseite (src/main.jsx): Angebot, Zustimmung, Stand ----- */
+describe("Selbststart-Maske (src/main.jsx)", () => {
+  const main = quelle("../src/main.jsx");
+  const von = main.indexOf("function SelbstStarten(");
+  const maske = main.slice(von, main.indexOf("\nfunction ", von + 10));
+  const preise = main.slice(main.indexOf("function Preise("), von);
+
+  it("selbststartBereit: nur mit Angebot des Servers, passendem Stand und freien Pflichttexten", () => {
+    const stand = { rechtstextStand: RECHTSTEXT_STAND };
+    expect(selbststartBereit(stand, FREI)).toBe(true);
+    expect(selbststartBereit({ ...stand, personengebunden: true }, FREI)).toBe(true);
+    for (const kein of [null, undefined, "", 0, [], {}, { rechtstextStand: "R9-fremd" }, { rechtstextStand: null }, { personengebunden: true }])
+      expect(selbststartBereit(kein, FREI), JSON.stringify(kein)).toBe(false);
+    expect(selbststartBereit(stand, RECHTSTEXTE), "heutige Texte sind Entwurf: zu").toBe(rechtstexteFreigegeben(RECHTSTEXTE));
+    expect(selbststartBereit(stand, FREI.map((t) => (t.id === "agb" ? { ...t, text: "Der Preis beträgt [ZU_KLAEREN Betrag] Euro." } : t)))).toBe(false);
+  });
+
+  it("die Zustimmung trägt den eingebauten Stand und genau die Pflichttexte", () => {
+    expect(selbststartEinwilligung()).toEqual({ stand: RECHTSTEXT_STAND, texte: ["agb", "datenschutz"] });
+    expect(selbststartEinwilligung().texte).not.toBe(RECHTSTEXTE_PFLICHT);   // eine Kopie
+  });
+
+  it("SelbstStarten sendet die Zustimmung, zeigt das Feld und sperrt Absenden ohne Zustimmung und ohne Angebot", () => {
+    expect(maske).toContain("einwilligung: selbststartEinwilligung()");
+    expect(maske).toContain("<EinwilligungFeld");
+    expect(maske).toMatch(/onLesen=\{setRecht\}/);
+    expect(maske).toMatch(/if \(!name\.trim\(\) \|\| !branche \|\| laeuft \|\| !bereit \|\| !angenommen\) return;/);
+    expect(maske).toMatch(/disabled=\{!name\.trim\(\) \|\| !branche \|\| laeuft \|\| !angenommen\}/);
+    expect(maske).toContain("const bereit = selbststartBereit(modus);");
+    expect(maske).toMatch(/\{!bereit \? \(\s*<Hinweis/);
+    expect(maske).toContain('fetch("/starten/modus")');
+  });
+
+  it("Knopf „Selbst starten“ und „Betrieb anlegen und testen“ erscheinen nur, wenn der Server den Selbststart anbietet", () => {
+    expect(main).toMatch(/\{selbstOffen \? \(<>\s*<button onClick=\{\(\) => setSelbst\(true\)\}/);
+    expect(main).toContain("onStarten={selbstOffen ? () => { setPreise(false); setSelbst(true); } : null}");
+    expect(main).toContain("setSelbstOffen(selbststartBereit(d))");
+    expect(preise).toMatch(/\{onStarten && \(<>\s*<button onClick=\{onStarten\}/);
+    /* Es gibt keinen anderen Weg in die Maske. */
+    expect([...main.matchAll(/setSelbst\(true\)/g)]).toHaveLength(2);
+  });
+
+  it("Pin: ist ein Rechtstextstand freigegeben, sendet die Maske die Zustimmung zu genau diesem Stand", () => {
+    if (FREIGEGEBENER_STAND === null) return;   // heute zu (Entscheidung 11.12.2026); der Pin greift erst mit der Freigabe
+    expect(FREIGEGEBENER_STAND).toBe(RECHTSTEXT_STAND);
+    expect(maske).toContain("einwilligung: selbststartEinwilligung()");
+    expect(maske).toContain("<EinwilligungFeld");
+    expect(selbststartBereit({ rechtstextStand: FREIGEGEBENER_STAND })).toBe(true);
   });
 });
