@@ -91,9 +91,12 @@ const ABLAUF = "src/ansichten/testablauf.jsx";
  *  und die Kennzeichnung des Preismodells der Testkopie nennen nicht mehr „gerechnet wird je Standort“, Hochstufung und Mengenstaffel,
  *  sondern Grundpreis je Betrieb, Zusatzplaner und Zusatzstandorte (nur Zeichenketten und ein Kommentar; Zeilenzahl unverändert,
  *  zeilenMehr -4 bleibt); Prüfsumme f746605a… → 7b94ab96….
+ *  Zehnte bewusste Abweichung (Betreiberentscheidung 12.12.2026 19:00 Nr. 6): die Handbuch-Kopie nennt bei der
+ *  Organisationsleitung nicht mehr „Genau eine je Betrieb“, sondern mehrere gleichberechtigte Leitungspersonen und die
+ *  Zugangsliste (eine Zeichenkette; Zeilenzahl unverändert, zeilenMehr -4 bleibt); Prüfsumme 7b94ab96… → 881d2939….
  *  Die Datei bleibt byte-genau festgelegt: Prüfsumme der Datei mit diesen Änderungen. Jede weitere
  *  Änderung an der Datei macht die Prüfung rot, wie zuvor gegen die Basis. */
-const NACHTRAG_QS2 = { [PRUEF]: { sha256: "7b94ab964eb9c860c434197db1090b5ab77ab296d9fc4be0f49369e441d00866", zeilenMehr: -4 } };
+const NACHTRAG_QS2 = { [PRUEF]: { sha256: "881d2939a4e80e8fd6a7d3bbcffd3b98caf2622ed59da9390c0881eea547fed0", zeilenMehr: -4 } };
 const erwartetSha = (fx, d) => (NACHTRAG_QS2[d] ? NACHTRAG_QS2[d].sha256 : fx.dateien[d].sha256);
 
 /** Feste Zuordnung je Stelle (Quelltextreihenfolge). alt = Radius vorher (px); keine feste Kante (Höhe aus Inhalt). */

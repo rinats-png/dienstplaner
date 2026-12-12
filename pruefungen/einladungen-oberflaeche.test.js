@@ -183,3 +183,30 @@ describe("B4: der Server liefert /einladung mit Referrer-Policy no-referrer und 
     expect(r.headers.get("referrer-policy")).toBe("strict-origin-when-cross-origin");
   });
 });
+
+describe("Zugangsliste (Entscheidung 12.12.2026 19:00 Nr. 6)", () => {
+  it("zeigt Stand, Rolle, Person, Art und den Vermerk ohne zweite Zustimmung", () => {
+    const html = renderToStaticMarkup(h(V.ZugangslisteTabelle, { zugaenge: [
+      { art: "code", stand: "aktiv", rolle: "leitung", person: { id: "al", name: "Testal Person" }, seit: "2026-01-01T00:00:00.000Z" },
+      { art: "konto", stand: "gesperrt", rolle: "leitung", person: { id: "al2", name: "Testal2 Person" }, entzogen: true },
+      { art: "einladung", stand: "ausstehend", rolle: "planer", person: { id: "ap", name: "Testap Person" }, bis: Date.UTC(2026, 11, 19),
+        ohneZweiteZustimmung: { grund: "Keine weitere Leitung." } },
+    ] }));
+    expect(html).toContain("Testal Person");
+    expect(html).toContain("Organisationsleitung");
+    expect(html).toContain("E-Mail-Konto");
+    expect(html).toContain("gesperrt · entzogen");
+    expect(html).toContain("ausstehend");
+    expect(html).toMatch(/data-ohne-zweite-zustimmung=""[^>]*>Ohne zweite Zustimmung: Keine weitere Leitung\./);
+  });
+  it("leer: Hinweis statt Tabelle; die Karte lädt nur über die Schnittstelle", () => {
+    expect(renderToStaticMarkup(h(V.ZugangslisteTabelle, { zugaenge: [] }))).toContain("data-zugangsliste-leer");
+    const html = renderToStaticMarkup(h(V.Zugangsliste, { api: {} }));
+    expect(html).toContain("Zugänge dieses Betriebs");
+    expect(html).not.toContain("data-zugangsliste=");
+  });
+  it("in App.jsx nur mit Rollenvergabe und nicht im Demozugang eingehängt", async () => {
+    const app = await readFile(new URL("../src/App.jsx", import.meta.url), "utf8");
+    expect(app).toMatch(/darf\(sitz, "roles\.assign"\) && !\(SP\.zugangsdaten\(\) \|\| \{\}\)\.demo\s*&& <Zugangsliste \/>/);
+  });
+});

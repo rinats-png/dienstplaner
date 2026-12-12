@@ -2709,6 +2709,15 @@ export async function einladungenListe() {
   return d;
 }
 
+/* Entscheidung 12.12.2026 19:00 Nr. 6: Zugangsliste des eigenen Betriebs — aktive, gesperrte und ausstehende Zugänge
+   mit Rolle und Person, ohne Codes, Prüfwerte oder Adressen. Der Server entscheidet, wer sie sieht. */
+export async function zugangsliste() {
+  const a = await fetch("/api/einladung/zugaenge", { method: "POST", headers: kopf(), body: "{}" });
+  const d = await a.json().catch(() => ({}));
+  if (!a.ok) throw new Error(d.fehler || "Die Zugangsliste konnte nicht geladen werden.");
+  return d;
+}
+
 export async function einladungWiderrufen(id) {
   return leitungSenden((signal) => fetch("/api/einladung/widerrufen", { method: "POST", headers: kopf(), signal, body: JSON.stringify({ id }) }),
     "Die Einladung konnte nicht widerrufen werden.",

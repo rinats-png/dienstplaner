@@ -201,7 +201,7 @@ import { Bestaetigungsfrage } from "./ansichten/bestaetigungsfrage.jsx";
 import { Testablauf } from "./ansichten/testablauf.jsx";
 import { Personalakte } from "./ansichten/personalakte.jsx";
 import { Personal } from "./ansichten/personal.jsx";
-import { Einladungen } from "./ansichten/einladungen.jsx";
+import { Einladungen, Zugangsliste } from "./ansichten/einladungen.jsx";
 import { EigenenZugangSperren } from "./ansichten/eigenzugang.jsx";
 import { ZugangsUebergang } from "./ansichten/zugangsuebergang.jsx";
 import { Schichtfolge } from "./ansichten/schichtfolge.jsx";
@@ -2015,6 +2015,9 @@ function AppInnen() {
               && <Einladungen sitz={sitz} />}
             {aktiveView === "personal" && sitz.person && sitz.person.rolle === "leitung" && !(SP.zugangsdaten() || {}).demo
               && <EigenenZugangSperren onAbmelden={akt.abmelden} />}
+            {/* Entscheidung 12.12.2026 19:00 Nr. 6: Zugangsliste — dieselbe Sicht wie Einladungen; der Server prüft erneut. */}
+            {aktiveView === "personal" && darf(sitz, "roles.assign") && !(SP.zugangsdaten() || {}).demo
+              && <Zugangsliste />}
             {aktiveView === "planstand" && <div><H1 rubrik="Planung" right={<MonatsKnopf ym={ym} setYm={setYm} />}
               sub="Jede Änderung nach der Freigabe, im Vergleich zum damaligen Stand.">
               Planstand</H1>

@@ -841,6 +841,99 @@ export async function einladungenListe(store, { sitzung: s, bestand, jetzt = Dat
   return { ok: true, einladungen: aus.slice(0, 200), neuEingeloest: neu };
 }
 
+/* --------------------------------------------------------------------------
+   ZUGANGSLISTE DER LEITUNG (Betreiberentscheidung 12.12.2026 19:00 Nr. 6)
+
+   Eine eigene, nur lesende Liste für die Leitung (dieselbe Rechteprüfung wie Einladungen: `roles.assign`, nicht
+   Demo, nicht Betreiber, Sitzung an genau einen Betrieb gebunden): alle Zugänge GENAU DIESES Betriebs —
+   Zugangscodes, E-Mail-Konten (Mitgliedschaften) und offene Einladungen — mit Art, Stand (aktiv, gesperrt,
+   ausstehend), Rolle und Person, dazu der Vermerk „ohne zweite Zustimmung" mit Grund, wo er am Vorgang steht.
+   Nie in der Antwort: Code, Prüfwert oder Ablageschlüssel, Token, Adresse, Passwort- oder Faktorangaben,
+   Mitgliedschaften und Codes anderer Betriebe (auch nicht desselben Raums). Ein Lesefehler ist 503, keine Lücke.
+   Keine Schreibwirkung (anders als die Einladungsliste: kein „gesehen", kein Aufräumen).
+   -------------------------------------------------------------------------- */
+
+/** Höchstzahl der Einträge je Antwort. */
+const ZUGANGSLISTE_MAX = 500;
+
+const vermerkOhneZweite = (v) => {
+  const z = zweitStand(v);
+  return z && z.stand === "entfallen" ? { ohneZweiteZustimmung: { grund: z.grund } } : {};
+};
+
+/**
+ * @returns {Promise<{ok: true, zugaenge: Array<object>, gekuerzt: boolean}
+ *   | {ok: false, status: number, fehler: string, grund: string}>}
+ */
+export async function zugangsliste(store, { sitzung: s, bestand, jetzt = Date.now }) {
+  const v = leitungPruefen(s, bestand);
+  if (!v.ok) return /** @type {Nein} */ (v);
+  const { m } = v;
+  const raum = s.bestand;
+  const nun = jetzt();
+  const personen = Array.isArray(m.personen) ? m.personen : [];
+  const person = (id) => {
+    if (id === null || id === undefined || id === "") return null;
+    const p = personen.find((x) => x && String(x.id) === String(id));
+    return { id: String(id), name: p ? personName(p) : "Nicht mehr in der Personalliste" };
+  };
+  const aus = [];
+
+  /* 1. Zugangscodes: gebunden an diesen Raum UND diesen Betrieb (dieselbe Bindung wie die Anmeldung). */
+  let konten;
+  try { konten = await alleKontenStreng(store); }
+  catch { return nein(503, NICHT_LESBAR, "zugangsliste: konten nicht lesbar"); }
+  for (const k of Object.values(konten)) {
+    if (!k || typeof k !== "object" || k.bestand !== raum || k.rolle === "betreiber" || k.demo === true) continue;
+    /* Ein umgeschlüsseltes Glied ist derselbe Zugang wie sein Nachfolger — nur einmal zeigen. */
+    if (typeof k.ersetztDurch === "string" && k.ersetztDurch) continue;
+    const b = codeBindung(bestand, k);
+    if (!b.ok || b.mandantId !== m.id) continue;
+    aus.push({ art: "code", stand: k.gesperrt ? "gesperrt" : "aktiv", rolle: String(k.rolle || ""),
+      person: person(k.person),
+      ...(typeof k.angelegt === "string" ? { seit: k.angelegt } : {}),
+      ...(k.gesperrt && typeof k.gesperrtAm === "string" ? { gesperrtAm: k.gesperrtAm } : {}),
+      ...(k.gesperrt && k.selbstGesperrt === true ? { selbstGesperrt: true } : {}),
+      ...vermerkOhneZweite(k.einladung && k.einladung.zweiteLeitung) });
+  }
+
+  /* 2. E-Mail-Konten: nur Mitgliedschaften dieses Betriebs. Entzogen zählt als gesperrt. */
+  let mitglieder;
+  try { mitglieder = await mitgliedschaftenDesRaums(store, raum, { streng: true }); }
+  catch { return nein(503, NICHT_LESBAR, "zugangsliste: mitgliedschaften nicht lesbar"); }
+  for (const mi of mitglieder) {
+    if (!mi || mi.mandantId !== m.id || mi.raum !== raum) continue;
+    const a = await accountLesenPerId(store, String(mi.accountId || ""));
+    const stand = mi.status === "entzogen" || (a && a.status === "gesperrt") ? "gesperrt"
+      : mi.status === "eingeladen" || !a || a.status !== "aktiv" ? "ausstehend" : "aktiv";
+    aus.push({ art: "konto", stand, rolle: String(mi.rolle || ""), person: person(mi.person),
+      ...(typeof (mi.aktiviertAm || mi.eingeladenAm) === "string" ? { seit: mi.aktiviertAm || mi.eingeladenAm } : {}),
+      ...(mi.status === "entzogen" ? { entzogen: true, ...(typeof mi.entzogenAm === "string" ? { gesperrtAm: mi.entzogenAm } : {}) } : {}),
+      ...(stand === "gesperrt" && (mi.selbstEntzogen === true || (a && a.selbstGesperrt === true)) ? { selbstGesperrt: true } : {}) });
+  }
+
+  /* 3. Offene Einladungen (noch nicht eingelöst, nicht abgelaufen, nicht widerrufen). */
+  let liste;
+  try { liste = await metaListe(store, raum, m.id); }
+  catch { return nein(503, NICHT_LESBAR, "zugangsliste: einladungen nicht lesbar"); }
+  for (const e of liste) {
+    let vermerk;
+    try { vermerk = await store.get(statusSchluessel(e.id), { type: "json" }); }
+    catch { return nein(503, NICHT_LESBAR, "zugangsliste: status nicht lesbar"); }
+    if (statusVon(e, vermerk, nun) !== "offen") continue;
+    aus.push({ art: "einladung", stand: "ausstehend", rolle: String(e.rolle || ""), person: person(e.person),
+      ...(typeof e.ausgestellt === "string" ? { seit: e.ausgestellt } : {}),
+      ...(Number.isFinite(Number(e.bis)) ? { bis: Number(e.bis) } : {}),
+      ...vermerkOhneZweite(e.zweiteLeitung) });
+  }
+
+  const RANG_STAND = { aktiv: 0, ausstehend: 1, gesperrt: 2 };
+  aus.sort((a, b) => (RANG_STAND[a.stand] - RANG_STAND[b.stand])
+    || String(a.person?.name ?? "").localeCompare(String(b.person?.name ?? ""), "de")
+    || String(a.art).localeCompare(String(b.art)));
+  return { ok: true, zugaenge: aus.slice(0, ZUGANGSLISTE_MAX), gekuerzt: aus.length > ZUGANGSLISTE_MAX };
+}
+
 /**
  * Widerruft eine offene Einladung des eigenen Betriebs. Danach ist sie dauerhaft gesperrt: Der Vermerk
  * „widerrufen" steht, bevor das Token gelöscht wird, und ein Einlösen findet ihn (410).

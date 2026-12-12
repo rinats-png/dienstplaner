@@ -3414,7 +3414,7 @@ const HANDBUCH = [
         text: "Wer darf was sehen und ändern. Anders als bei vielen Anbietern zählt die Zahl der Beschäftigten nicht für den Preis: Bezahlt wird, wer plant.",
         schritte: [
           "In der Personalliste steht je Zeile ein Auswahlfeld für die Zugangsart.",
-          "Organisationsleitung: alles. Genau eine je Betrieb, kostenfrei.",
+          "Organisationsleitung: alles im eigenen Betrieb, kostenfrei. Ein Betrieb kann mehrere Leitungspersonen haben, alle mit denselben Rechten; eine Hauptleitung oder besondere Verantwortungsrolle kennt das Rollenmodell nicht. Jede Leitung sieht unter Personal die Liste aller Zugänge des Betriebs.",
           "Planung: Schichtfolge, Monatsplan, Freigabe, alle Anträge. Sitzt im Geschäftszimmer und fährt keine Schicht.",
           "Schichtverantwortung: nur die eigene Einheit, fährt selbst mit.",
           "Beschäftigte: eigener Plan, Anträge, Zeiterfassung.",
