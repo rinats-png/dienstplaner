@@ -251,6 +251,31 @@ export function selbstauskunftEntscheiden(m, r, durch, jetzt, opt = {}) {
   return { antrag: neuSa, eintrag: ist, hinweise, mandant: { ...m, erfassung: { ...m.erfassung, [k]: ist } } };
 }
 
+/**
+ * GD2-Altbestand, nur lesend: freigegebene „abweichend“-Angaben an einem Tag mit geteiltem Dienst, die nur den ersten
+ * Abschnitt nennen (vor GD2 gestellt: am Vorschlag fehlt das Feld; null heißt dort „nicht gearbeitet“ und ist kein Fall)
+ * und seither nicht korrigiert wurden (Eintrag unverändert gegenüber dem Vorschlag, ohne `korrigiert`). Älteste zuerst.
+ */
+export function zweiterAbschnittNachzuholen(m) {
+  const erf = m && objekt(m.erfassung) ? m.erfassung : {};
+  const faelle = [];
+  for (const [k, e] of Object.entries(erf)) {
+    const sa = objekt(e) ? e.selbstauskunft : null;
+    if (!objekt(sa) || sa.status !== "genehmigt" || sa.wieGeplant === true || !objekt(sa.vorschlag)) continue;
+    const v = sa.vorschlag;
+    if (e.bestaetigt !== true || e.korrigiert === true || e.zweiterAbschnitt || Object.prototype.hasOwnProperty.call(v, "zweiterAbschnitt")) continue;
+    if (!v.start || !v.ende || e.start !== v.start || e.ende !== v.ende) continue;
+    const [personId, datum] = k.split("|");
+    const person = (m.personen || []).find((p) => p && String(p.id) === personId);
+    const id = person ? geplanterDienst(m, person, datum) : null;
+    const da = id ? (m.dienstarten || []).find((x) => x && String(x.id) === String(id)) : null;
+    if (!da || !zweiterAbschnittLage(da)) continue;
+    faelle.push({ personId, datum, start: e.start, ende: e.ende, ...(e.pause !== undefined ? { pause: e.pause } : {}),
+      plan: { start: da.zweiterAbschnitt.start, ende: da.zweiterAbschnitt.ende } });
+  }
+  return faelle.sort((a, b) => a.datum.localeCompare(b.datum) || a.personId.localeCompare(b.personId));
+}
+
 /** Offene Selbstauskünfte (für die Freigabe-Liste der Leitung und den Monatsabschluss), älteste zuerst. */
 export function offeneSelbstauskuenfte(m, monat) {
   const erf = m && objekt(m.erfassung) ? m.erfassung : {};

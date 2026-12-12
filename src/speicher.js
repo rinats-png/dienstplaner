@@ -2159,6 +2159,13 @@ export async function krankmeldung(aktion, angaben) {
   return d;
 }
 
+/** GET /api/zweiter-abschnitt-offen (nur lesend). Ohne Anmeldung oder bei Absage: keine Fälle. */
+export async function zweiterAbschnittOffen() {
+  if (!token) return [];
+  const { status, daten } = await ruf("zweiter-abschnitt-offen");
+  return status === 200 && daten && Array.isArray(daten.faelle) ? daten.faelle : [];
+}
+
 /* W56 D-2: `zweiterAbschnitt` (geteilter Dienst) — { start, ende } ersetzt, null entfernt, undefined lässt ihn, wie er ist. */
 export async function stempelKorrektur(personId, datum, start, ende, grund, pause, zweiterAbschnitt) {
   const a = await fetch("/api/stempel-korrektur", { method: "POST", headers: kopf(),

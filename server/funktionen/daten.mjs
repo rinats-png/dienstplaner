@@ -118,7 +118,7 @@ import { klaerungsfristStand, klaerungFristMonat, klaerungenImMonat, KLAERUNGSFR
   datenrettungVermerken, datenrettungAuftragSetzen } from "../lib/korrektur-klaerungsfrist.mjs";
 import { KRANK_SCHRITTE, krankSchrittErlaubt, krankmeldungMelden, krankmeldungSchritt, krankProtokollZeilen,
   krankmeldungMitteilungen, krankBenachrichtigungZeilen } from "../lib/krankmeldung.mjs";
-import { selbstauskunftStellen, selbstauskunftEntscheiden } from "../lib/selbstauskunft.mjs";
+import { selbstauskunftStellen, selbstauskunftEntscheiden, zweiterAbschnittNachzuholen } from "../lib/selbstauskunft.mjs";
 import { schreibKontext } from "../lib/schreibkontext.mjs";
 import { abschlussSperre, abschlussWiderspruch, abschliessenSchritte, wiederoeffnen, lohnexportBestaetigen, lohnexportFreigeben, korrekturBeginnen, korrekturFreigeben, korrekturVerwerfen, abgewiesenVermerken, letzteWiederoeffnung,
   monatAbgeschlossen, MONAT_ABGESCHLOSSEN, korrekturOffen, hatOffeneKorrektur, hatLaufendeKorrektur,
@@ -4450,6 +4450,21 @@ async function behandeln(req, context, ctx) {
         return antwort({ ok: true, datum, antrag: rZ.antrag, eintrag: rZ.eintrag, etag: ergZ.stand || null,
           ...(fristZ ? { hinweis: KLAERUNGSFRIST_HINWEIS_ANTRAG(fristZ) } : {}) });
       });
+    }
+
+    /* GD2-Altbestand: freigegebene „abweichend“-Angaben ohne zweiten Abschnitt. Nur lesend; dieselben Rechte wie die
+       Stempelkorrektur (staff.edit), nur der eigene Betrieb der Sitzung. Korrigiert wird über die vorhandenen Wege. */
+    if (pfad === "zweiter-abschnitt-offen" && req.method === "GET") {
+      const kN = kennung(req, s);
+      if (schreibumfang(s.rolle) === SCHREIBEN_NEIN || !darf(s.rolle, "staff.edit") || s.rolle === "betreiber") {
+        await protokoll("lesen", kN, "abgewiesen", `Zweiter Abschnitt offen · Rolle ${s.rolle}`, wer);
+        return antwort({ fehler: "Keine Berechtigung.", text: "Diese Liste sehen Leitung und Planung." }, 403);
+      }
+      const bN = await bremse("bestandlesen", kN);
+      if (!bN.frei) return zuVielAntwort(bN.wartet);
+      const mitN = await bestandLesenStreng(store, s.bestand);
+      const mN = mitN ? eigenerMandant(mitN.bestand, s) : null;
+      return antwort({ faelle: mN ? zweiterAbschnittNachzuholen(mN) : [] });
     }
 
     /* ------------- Selbstauskunft entscheiden (WP-15) -------------

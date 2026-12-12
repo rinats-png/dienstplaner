@@ -411,14 +411,21 @@ export function aktionenPlan(k) {
         if (!e || nurKorrekturGrund(e.grund)) return;      // WP-14b: Herbstnacht ebenso
         return akt.stempelKorrigieren(pid, d, e.start, e.ende, bestaetigungsGrund(e));
       },
-      bestaetigeZeit: async (pid, d, start, ende, grund, zweiterAbschnitt) => {
+      bestaetigeZeit: async (pid, d, start, ende, grund, zweiterAbschnitt, pause) => {
         if (!sitz.person || pid !== sitz.person.id) {
           /* Gestempelter Tag: nur als Korrektur (WP-06). */
           if ((sitz.mandant.einstempeln || {})[`${pid}|${d}`])
-            return akt.stempelKorrigieren(pid, d, start, ende, grund || "Zeit durch die Leitung bestätigt", undefined, zweiterAbschnitt);
-          mUpd((m) => ({ ...m,
-            erfassung: { ...(m.erfassung || {}), [`${pid}|${d}`]: { start, ende, bestaetigt: true, grund: grund || "",
-              ...(zweiterAbschnitt ? { zweiterAbschnitt } : {}) } } }), null);
+            return akt.stempelKorrigieren(pid, d, start, ende, grund || "Zeit durch die Leitung bestätigt", pause, zweiterAbschnitt);
+          mUpd((m) => {
+            /* Freigegebene Selbstauskunft: Der Antrag bleibt am Eintrag (der Server lässt ihn nicht entfernen), die Korrektur
+               ist als solche gekennzeichnet; Pause und „ungeplant“ bleiben, soweit nicht neu angegeben. */
+            const alt = (m.erfassung || {})[`${pid}|${d}`] || {};
+            const bleibt = alt.selbstauskunft ? { selbstauskunft: alt.selbstauskunft, korrigiert: true,
+              ...(alt.pause !== undefined ? { pause: alt.pause } : {}), ...(alt.ungeplant === true ? { ungeplant: true } : {}) } : {};
+            return { ...m, erfassung: { ...(m.erfassung || {}), [`${pid}|${d}`]: { ...bleibt, start, ende, bestaetigt: true, grund: grund || "",
+              ...(pause === undefined || pause === null || pause === "" ? {} : { pause: Number(pause) }),
+              ...(zweiterAbschnitt ? { zweiterAbschnitt } : {}) } } };
+          }, null);
           return;
         }
         try {

@@ -17,7 +17,7 @@ import { Monatsabschluss } from "./monatsabschluss.jsx";
 import { KorrekturAntraege } from "./korrekturantraege.jsx";
 import { MonatsKorrektur } from "./monatskorrektur.jsx";
 import { SelbstauskunftFreigabe } from "./selbstauskunft.jsx";
-import { KorrekturOffene } from "./korrekturoffene.jsx";
+import { KorrekturOffene, ZweiterAbschnittOffen } from "./korrekturoffene.jsx";
 import { PLAUS_TEXT_LEITUNG } from "../../server/lib/zeitplausibilitaet.mjs";
 import { zeitPlausibilitaetGemeldet, plausZeilen } from "../lib/zeit-hinweise.js";
 
@@ -254,6 +254,7 @@ export function StempelBefunde({ sitz, ym, akt }) {
         onErgebnis={akt.uebernehmeSelbstauskunft} melde={akt.melde} />}
       <KorrekturAntraege sitz={sitz} akt={akt} />
       <KorrekturOffene sitz={sitz} ym={ym} akt={akt} />
+      <ZweiterAbschnittOffen sitz={sitz} akt={akt} />
       {zeilen.length === 0 ? <div style={{ padding: 22, color: C.dim }}>In diesem Monat wurde nicht gestempelt.</div> : (
         <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
           <thead><tr style={{ textAlign: "left" }}>{["Person", "Tag", "Start", "Befund Start", "Ende", "Befund Ende", "Standort", "Kennzeichen"]
