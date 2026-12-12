@@ -45,6 +45,7 @@ describe("N-13: Actions-Entlastung", () => {
   });
 
   it("die Produktionsgruppe der Auslieferung bleibt (nie abbrechen)", () => {
-    expect(lies("deploy")).toMatch(/group: produktion\s*\n\s*cancel-in-progress: false/);
+    /* E-DEPLOY-1a AP1 (acc62dbb): Ausgeliefert wird nur noch über ausliefern.yml; der Job in deploy.yml ist entfallen. */
+    expect(lies("ausliefern")).toMatch(/group: tor-ausliefern\s*\n\s*cancel-in-progress: false/);
   });
 });
