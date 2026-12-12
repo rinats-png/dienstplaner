@@ -231,7 +231,7 @@
     },
     "CENTRIC_ZUGANG_ZWEITE_LEITUNG": {
       "klasse": "schalter-aus",
-      "quelle": "server/lib/schalter.mjs (Altregister I.10: neue Einladung nach früherem Zugang mit zweitem Faktor nur mit Zustimmung einer weiteren Leitung, falls es eine gibt; nur genau true; Betreiberentscheidung und Oberfläche nötig)"
+      "quelle": "server/lib/schalter.mjs (Altregister I.10: neue Einladung nach früherem Zugang mit zweitem Faktor nur mit Zustimmung einer weiteren Leitung, falls es eine gibt; nur genau true; Betreiberentscheidung nötig)"
     },
     "CENTRIC_EINLADUNG_NACHWEIS_OHNE_GESAMT": {
       "klasse": "schalter-aus",

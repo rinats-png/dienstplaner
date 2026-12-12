@@ -98,7 +98,7 @@ describe("B2: Liste der Einladungen (nur Metadaten)", () => {
     expect(t).toContain("fetch(\"/api/einladung/liste\", { method: \"POST\", headers: kopf()");
     expect(t).toContain("fetch(\"/api/einladung/widerrufen\", { method: \"POST\", headers: kopf()");
     /* B1: die Bestätigung geht im Rumpf mit, die Ansicht fragt nach einem 403 danach. */
-    expect(t).toMatch(/einladungAusstellen\(personId, bestaetigung\)/);
+    expect(t).toMatch(/einladungAusstellen\(personId, bestaetigung, zweiteLeitung\)/);
   });
 });
 

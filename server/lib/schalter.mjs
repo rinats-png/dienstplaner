@@ -103,7 +103,7 @@ export const einladungNachweisOhneGesamt = () => process.env.CENTRIC_EINLADUNG_N
 
 /* I.10: Neuer Zugang (Einladung) für eine Person, deren früherer Zugang einen zweiten Faktor hatte, braucht den
    Zugangscode und frischen Code aus der App einer weiteren Leitung (lib/einladungen.mjs). Nur genau `true` (Vorgabe AUS:
-   Einladung wie bisher). Vor dem Einschalten: Betreiberentscheidung und Eingabefelder in der Oberfläche. */
+   Einladung wie bisher). Vor dem Einschalten: Betreiberentscheidung. */
 export const zugangZweiteLeitungAn = () => process.env.CENTRIC_ZUGANG_ZWEITE_LEITUNG === "true";
 
 /* --------------------------------------------------------------------------

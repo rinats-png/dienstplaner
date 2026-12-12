@@ -2407,13 +2407,13 @@ export async function lage(tage) {
 /* WP-18: Einladungen. Die Leitung stellt für eine Person ihres Betriebs eine Einladung aus (mit Sitzung); die Person
    löst sie ohne Sitzung ein und bekommt dabei einmal ihren persönlichen Zugangscode. Geprüft wird serverseitig
    (server/lib/einladungen.mjs). */
-export async function einladungAusstellen(personId, bestaetigung) {
+export async function einladungAusstellen(personId, bestaetigung, zweiteLeitung) {
   const a = await fetch("/api/einladung", { method: "POST", headers: kopf(), body: JSON.stringify({ personId,
-    ...(bestaetigung ? { bestaetigung } : {}) }) });
+    ...(bestaetigung ? { bestaetigung } : {}), ...(zweiteLeitung ? { zweiteLeitung } : {}) }) });
   const d = await a.json().catch(() => ({}));
   /* B1: 403 mit `bestaetigung` heißt „frische Bestätigung nötig" — die Ansicht fragt danach. */
   if (!a.ok) throw Object.assign(new Error(d.fehler || "Die Einladung konnte nicht ausgestellt werden."),
-    { status: a.status, bestaetigung: d.bestaetigung || null });
+    { status: a.status, bestaetigung: d.bestaetigung || null, zweiteLeitung: d.zweiteLeitung || null });
   return d;
 }
 

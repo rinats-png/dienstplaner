@@ -345,6 +345,15 @@ html[data-v4-app] .untertitel{max-width:820px;}
   :root[data-v4-app] table.raster-stapel td{height:auto; padding:var(--v4-abstand-2) var(--v4-abstand-3);}
 }
 
+/* Einladen (einladungen.jsx): Zustimmung einer weiteren Leitung, nur auf Anforderung des Servers. Nur Tokens. */
+:root[data-v4-app] .zweite-leitung{display:flex; flex-wrap:wrap; gap:var(--v4-abstand-3); min-width:0;
+  margin:var(--v4-abstand-3) 0 0; padding:var(--v4-abstand-3) var(--v4-abstand-4);
+  border:1px solid var(--v4-line); border-radius:var(--v4-r-mittel);}
+:root[data-v4-app] .zweite-leitung legend{font-size:var(--v4-schrift-klein); color:var(--v4-text);}
+:root[data-v4-app] .zweite-leitung p{flex-basis:100%; margin:0; font-size:var(--v4-schrift-klein); color:var(--v4-dim);}
+:root[data-v4-app] .zweite-leitung label{display:flex; flex-direction:column; flex:1 1 220px; min-width:0;
+  gap:var(--v4-abstand-2); font-size:var(--v4-schrift-klein); color:var(--v4-dim);}
+
 /* Bewegung und Transparenz: reduziert, ohne Glas */
 @media (prefers-reduced-motion: reduce){
   html[data-v4-app] .btn, html[data-v4-app] .slink{transition:none;}
