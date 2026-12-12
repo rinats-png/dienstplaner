@@ -2119,12 +2119,14 @@ export function wartezeitMitStreuung(antwort, zufall = Math.random) {
  * Die eigene Zeit für einen vergangenen Diensttag bestätigen — „wie geplant"
  * (start und ende null) oder abweichend. Der Server prüft und antwortet
  * ausdrücklich; eine verworfene Angabe kommt als Fehler mit Grund zurück,
- * statt im allgemeinen Speichern still zu verschwinden.
+ * statt im allgemeinen Speichern still zu verschwinden. Geteilter Dienst (GD2): `zweiterAbschnitt` { start, ende } oder
+ * null (nicht gearbeitet) gehört zu einer abweichenden Zeit; undefined schickt das Feld nicht mit.
  */
-export async function zeitBestaetigen(datum, start, ende, grund, pause) {
+export async function zeitBestaetigen(datum, start, ende, grund, pause, zweiterAbschnitt) {
   const a = await fetch("/api/zeit-bestaetigen", { method: "POST", headers: kopf(),
     body: JSON.stringify({ datum, start: start || null, ende: ende || null, grund: grund || "",
-      ...(pause === undefined || pause === null || pause === "" ? {} : { pause: Number(pause) }) }) });
+      ...(pause === undefined || pause === null || pause === "" ? {} : { pause: Number(pause) }),
+      ...(zweiterAbschnitt === undefined ? {} : { zweiterAbschnitt }) }) });
   let d = {};
   try { d = await a.json(); } catch { /* keine Antwort */ }
   if (!a.ok) throw new Error(d.text || d.fehler || "Die Zeit ließ sich nicht bestätigen.");

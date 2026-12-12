@@ -221,7 +221,7 @@ describe("Zeiten bestätigen", () => {
   const q = APP.slice(i, APP.indexOf("\n      setzeEinschraenkung:", i));
   it("die eigene Zeit geht an POST /api/zeit-bestaetigen", () => {
     expect(i).toBeGreaterThan(0);
-    expect(q).toContain("await SP.zeitBestaetigen(d, start, ende, grund)");
+    expect(q).toContain("await SP.zeitBestaetigen(d, start, ende, grund, undefined, zweiterAbschnitt)");
     const sp = readFileSync(path.join(HIER, "..", "src", "speicher.js"), "utf8");
     expect(sp).toContain('fetch("/api/zeit-bestaetigen"');
   });

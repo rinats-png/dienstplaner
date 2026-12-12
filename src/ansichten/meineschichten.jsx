@@ -8,7 +8,7 @@ import { einheitAm, nachtAnteil, imDienst } from "../../server/lib/fachpruefung.
 import { H1, Btn, Card, CardHead, Pill, Lab, Field, Inp, Sel } from "../ui/bausteine.jsx";
 import { rolle } from "../lib/rollen.js";
 import { darf } from "../lib/berechtigung.js";
-import { SelbstauskunftStatus } from "./selbstauskunft.jsx";
+import { SelbstauskunftStatus, abweichendVorgabe, zweiterWert, ZweitesPaar } from "./selbstauskunft.jsx";
 import { Kennzahlen, Fehlerband } from "../gestalt/ansichten.jsx";
 import { urlaubAntragFehler } from "../lib/antragpruefung.js";
 import { n1Ist, n1, sgn, sgnIst } from "../lib/format.js";
@@ -145,7 +145,7 @@ export function MeineSchichten({ sitz, akt, ym }) {
                   <div style={{ fontSize: 12, color: C.dimmer, ...NUM }}>geplant {da.start}–{da.ende} · {n1(dauer(da))} h</div>
                 </div>
                 <Btn size="sm" kind="ok" onClick={() => akt.bestaetigeZeit(ich.id, d, null, null, "")}>Wie geplant</Btn>
-                <Btn size="sm" onClick={() => setKorrektur({ datum: d, start: da.start, ende: da.ende, grund: "" })}>Abweichend</Btn>
+                <Btn size="sm" onClick={() => setKorrektur(abweichendVorgabe(d, da))}>Abweichend</Btn>
               </div>); })}
         </Card>)}
       </div>
@@ -212,11 +212,12 @@ export function MeineSchichten({ sitz, akt, ym }) {
             <Field label="Ende"><Inp type="time" value={korrektur.ende}
               onChange={(e) => setKorrektur({ ...korrektur, ende: e.target.value })} /></Field>
           </div>
+          <ZweitesPaar wert={korrektur} setWert={setKorrektur} />
           <Field label="Grund" hint="Zum Beispiel verlängerte Übergabe oder Einsatz über die Schicht hinaus.">
             <Inp value={korrektur.grund} onChange={(e) => setKorrektur({ ...korrektur, grund: e.target.value })} /></Field>
           <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
             <Btn kind="quiet" onClick={() => setKorrektur(null)}>Abbrechen</Btn>
-            <Btn kind="primary" onClick={() => { akt.bestaetigeZeit(ich.id, korrektur.datum, korrektur.start, korrektur.ende, korrektur.grund); setKorrektur(null); }}>
+            <Btn kind="primary" onClick={() => { akt.bestaetigeZeit(ich.id, korrektur.datum, korrektur.start, korrektur.ende, korrektur.grund, zweiterWert(korrektur)); setKorrektur(null); }}>
               Bestätigen</Btn>
           </div>
         </div>)}
