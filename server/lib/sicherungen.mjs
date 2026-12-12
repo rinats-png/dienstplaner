@@ -16,7 +16,7 @@
    ========================================================================== */
 
 import { gespeicherterBetrieb, rollenwechselErlaubt, VERTRAGSFELDER, BETREIBERSTAMM, darfPlanFreigeben, anonymWertGueltig } from "./rechte.mjs";
-import { PERSONENFELDER, VOLL_PERSON, VOLL_BETRIEB } from "./sicht.mjs";
+import { PERSONENFELDER, VOLL_PERSON, VOLL_BETRIEB, NUR_LEITUNG_FELDER } from "./sicht.mjs";
 import { stempelBeiWiederherstellung } from "./stempelintegritaet.mjs";
 import { abschlussBeiWiederherstellung } from "./monatsabschluss.mjs";
 import { raeumen, vorschau, berichtstext, aufbewahrungFehler, datenschutzModus } from "./aufbewahrung.mjs";
@@ -608,7 +608,7 @@ export const EXPORT_GEHEIMNISSE = ["kalenderGeheim", "kalenderVerweis", "kalende
 export const EXPORT_BETRIEB = VOLL_BETRIEB;
 export const EXPORT_PERSON = {
   leitung: VOLL_PERSON.filter((x) => !EXPORT_GEHEIMNISSE.includes(x)),
-  sicherung: PERSONENFELDER.filter((x) => !EXPORT_GEHEIMNISSE.includes(x)),
+  sicherung: [...PERSONENFELDER.filter((x) => !EXPORT_GEHEIMNISSE.includes(x)), ...NUR_LEITUNG_FELDER],
 };
 const nimmNur = (o, felder) => Object.fromEntries(Object.entries(o || {}).filter(([k]) => felder.includes(k)));
 

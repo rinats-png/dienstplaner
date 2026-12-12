@@ -1,4 +1,5 @@
 import { arbeitszeitverteilungWertFehler, AZV_UNGUELTIG_CODE } from "../lib/arbeitszeitverteilung.mjs";
+import { urlaubsfelderWertFehler, URLAUB_UNGUELTIG_CODE } from "../lib/urlaubsanspruch.mjs";
 import { isDeepStrictEqual } from "node:util";
 import { getStore } from "../lib/ablage.mjs";
 import { jugendfreizeitAn } from "../lib/jarbschg13.mjs";
@@ -1369,6 +1370,8 @@ async function behandeln(req, context, ctx) {
       if (startA) return antwort({ fehler: "Der Bestand ist ungültig.", text: startA, code: STARTSALDO_UNGUELTIG_CODE }, 422);
       const azvA = arbeitszeitverteilungWertFehler(null, neuerBestand);
       if (azvA) return antwort({ fehler: "Der Bestand ist ungültig.", text: azvA, code: AZV_UNGUELTIG_CODE }, 422);
+      const urlA = urlaubsfelderWertFehler(null, neuerBestand);
+      if (urlA) return antwort({ fehler: "Der Bestand ist ungültig.", text: urlA, code: URLAUB_UNGUELTIG_CODE }, 422);
       const formA = pruefeGestalt(neuerBestand);
       if (!formA.ok) return antwort({ fehler: "Der Bestand ist ungültig.", text: formA.grund }, 422);
       /* Dienstarten (A-4): jede Dienstart braucht eine gültige Mindestbesetzung (ganze Zahlen ab 0) — sonst 422. */

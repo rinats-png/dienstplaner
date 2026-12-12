@@ -124,6 +124,17 @@ export const HANDBUCH = [
         pruefen: "Die Person erscheint im Monatsplan ab dem Eintrittsdatum mit Diensten.",
       },
       {
+        titel: "Urlaubsanspruch bei Ein- und Austritt",
+        text: "Nur Leitung. CENTRIC rechnet nach §§ 3–6 BUrlG und § 208 SGB IX einen Vorschlag mit Herleitung.",
+        schritte: [
+          "Personalakte öffnen → „Urlaubsanspruch berechnen (Vorschlag)“.",
+          "Arbeitstage prüfen, bei Bedarf Urlaub vom früheren Arbeitgeber und den Zeitraum der Schwerbehinderung speichern (nur für die Leitung sichtbar).",
+          "Steht „Mehrurlaub offen“, den Wert nach Vertrag oder Tarif eintragen.",
+          "Erst „übernehmen“ ändert das Urlaubskonto, und nur für dieses Jahr. Vergangene Jahre bleiben unverändert.",
+        ],
+        pruefen: "Das Urlaubskonto zeigt den übernommenen Anspruch.",
+      },
+      {
         titel: "Zugangsarten vergeben",
         text: "Wer darf was sehen und ändern. Anders als bei vielen Anbietern zählt die Zahl der Beschäftigten nicht für den Preis: Bezahlt wird, wer plant.",
         schritte: [

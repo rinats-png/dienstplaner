@@ -105,6 +105,7 @@ export function ArbeitszeitverteilungKarte({ m, p, akt, jahr = Number(heute().sl
               {" "}Hinterlegt: {typeof p.urlaubsanspruch === "number" ? `${n1(p.urlaubsanspruch)} Tage` : "nichts"}.
               {!Number.isInteger(vs.anspruch) && " Bruchteil: eine Rundungsregel ist nicht festgelegt — bitte selbst entscheiden."}
               {vs.wechsel && " Die Arbeitstage ändern sich im Jahr: eine anteilige Rechnung macht CENTRIC nicht, bitte Anspruch prüfen."}
+              {typeof p.urlaubsanspruchJahr?.[jahr] === "number" && ` Für ${jahr} gilt der übernommene Anspruch von ${n1(p.urlaubsanspruchJahr[jahr])} Tagen.`}
             </span>
             {!gleich && <Btn size="sm" onClick={() => akt.setzePerson(p.id, "urlaubsanspruch", vs.anspruch)}>Anspruch übernehmen</Btn>}
           </div>);

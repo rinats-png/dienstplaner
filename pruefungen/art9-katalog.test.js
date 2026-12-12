@@ -10,7 +10,7 @@
 
 import { describe, it, expect } from "vitest";
 import { bestandFuerRolle } from "../server/lib/rechte.mjs";
-import { ART9_FELDER, ABWESENHEITSARTEN_SV } from "../server/lib/sicht.mjs";
+import { ART9_FELDER, ABWESENHEITSARTEN_SV, NUR_LEITUNG_FELDER } from "../server/lib/sicht.mjs";
 
 const tagPlus = (n) => { const d = new Date(); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 const MARKE = (f) => `MK-ART9-${f}`;
@@ -161,7 +161,10 @@ describe("Planung: sieht alles (gewollt)", () => {
   const m = sicht({ rolle: "planer", person: "pl", betrieb: 0 });
   const x = (m.personen || []).find((p) => p && p.id === "x");
   it("Rohfelder, Freitexte und Nachweise der fremden Person sind da", () => {
-    for (const { feld } of ART9_FELDER.person) expect(holen(x, feld), feld).toBeDefined();
+    /* Ausnahme (Entscheidung 2026-12-12, 19:00): die Urlaubsangaben zur Schwerbehinderung liest nur die Leitung. */
+    for (const { feld } of ART9_FELDER.person)
+      if (NUR_LEITUNG_FELDER.includes(feld)) expect(holen(x, feld), feld).toBeUndefined();
+      else expect(holen(x, feld), feld).toBeDefined();
     expect((x.qualNachweise || []).some((n) => n.qualId === "msg")).toBe(true);
     const a = (m.abwesenheiten || []).find((a) => a && a.personId === "x");
     expect(a.notiz).toBeDefined();
