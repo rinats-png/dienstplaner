@@ -59,6 +59,7 @@ import { textimportOrgVerweigert } from "./import/org.mjs";
 import { anlagenZusammen, anlagenWaisenschutz } from "./modul-anlagen.mjs";
 import { maschinenqualZusammen } from "./modul-maschinenqual.mjs";
 import { rotationEinheitenSchutz } from "./modul-rotation.mjs";
+import { betriebMitEinsatz } from "./einsatz-ueberlagerung.mjs";
 import { geteilterdienstZusammen } from "./modul-geteilterdienst.mjs";
 import { postenZusammen, postenWechselZusammen, postenAusnahmePruefungen, objektEinheitenSchutz } from "./modul-posten.mjs";
 import { dienstAm } from "./fachpruefung.mjs";
@@ -2336,9 +2337,11 @@ export function schichtBereich(altM, sitzung) {
   const personen = new Map((Array.isArray(altM.personen) ? altM.personen : []).filter(Boolean).map((p) => [String(p.id), p]));
   const ich = sitzung.person === null || sitzung.person === undefined ? null : personen.get(String(sitzung.person));
   const eigene = ich ? eigeneEinheit(altM, ich) : null;
+  /* Rotation (WP-19.9): Einsatz und bestätigter Wechsel gelten am Tag wie die Lesesicht (einsatz-ueberlagerung.mjs). */
+  const amTag = new Map((betriebMitEinsatz(altM).personen || []).filter(Boolean).map((p) => [String(p.id), p]));
   return (pid, tag) => {
     if (ich && String(pid) === String(ich.id)) return true;
-    const p = personen.get(String(pid));
+    const p = amTag.get(String(pid));
     return !!p && !!eigene && einheitAm(p, tag) === eigene;
   };
 }
@@ -3152,7 +3155,7 @@ export function imEigenenBereich(altM, ichId, pid) {
   const personen = (altM && Array.isArray(altM.personen) ? altM.personen : []).filter(Boolean);
   const ich = personen.find((p) => String(p.id) === String(ichId));
   const eigene = eigeneEinheit(altM, ich);
-  const p = personen.find((x) => String(x.id) === String(pid));
+  const p = (betriebMitEinsatz(altM).personen || []).filter(Boolean).find((x) => String(x.id) === String(pid));
   return !!(eigene && p && einheitAm(p, heuteBerlin()) === eigene);
 }
 
@@ -3396,8 +3399,10 @@ export function einheitZusammen(altM, neuM, sitzung, { einsatzVerborgen = null }
       (WP-43, wie die Lesesicht) — bis dahin galt dann der heutige Tag, und
       ein Notruf oder Antrag ohne Datum ließ sich für eine Person quittieren
       oder entscheiden, deren Eintrag die Schichtverantwortung nicht sieht. */
+  /* Rotation (WP-19.9): Einsatz und bestätigter Wechsel gelten am Tag wie die Lesesicht (einsatz-ueberlagerung.mjs). */
+  const personenAmTag = new Map((betriebMitEinsatz(altM).personen || []).filter(Boolean).map((p) => [String(p.id), p]));
   const imBereich = (pid, tag) => {
-    const p = personen.get(String(pid));
+    const p = personenAmTag.get(String(pid));
     if (!p) return false;
     return einheitAm(p, tag) === eigene;
   };
@@ -3405,7 +3410,7 @@ export function einheitZusammen(altM, neuM, sitzung, { einsatzVerborgen = null }
 
   /* Ohne Zugehörigkeit an diesem Tag (vor dem ersten Abschnitt, WP-43 N1c) eine eigene, klare Meldung. */
   const ohneEinheit = (pid, tag) => {
-    const p = personen.get(String(pid));
+    const p = personenAmTag.get(String(pid));
     return !!p && typeof tag === "string" && TAG.test(tag) && einheitAm(p, tag) === null;
   };
   const OHNE_EINHEIT = "Person ist an diesem Tag keiner Einheit zugeordnet – Zugehörigkeit prüfen.";
@@ -3471,7 +3476,7 @@ export function einheitZusammen(altM, neuM, sitzung, { einsatzVerborgen = null }
         const bekannteEinheiten = new Set((altM.einheiten || []).filter(Boolean).map((x) => String(x.id)));
         /* Wie die Sicht (Fall B): eigener Bereich, Springer und Pool am Tag. */
         const zeigeAnders = (pid, tag) => {
-          const p = personen.get(String(pid));
+          const p = personenAmTag.get(String(pid));
           return !!p && (imBereich(pid, tag) || p.springer === true || pool.has(String(einheitAm(p, tag))));
         };
         const urteil = einsatzbereicheSchicht(a, n, { eigene: String(eigene), ab: heuteBerlin(), zeigeAnders,

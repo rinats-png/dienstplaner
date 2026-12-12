@@ -38,6 +38,7 @@ import { RUECKBLICK_TAGE } from "./zeiterfassung.mjs";
 import { istBetriebsSchluessel, istMonatsSchluessel } from "./isteinfrieren.mjs";
 import { anheftungenLesen } from "./engine/anheften.mjs";
 import { postenIdsVon } from "./modul-posten.mjs";
+import { EINSATZ_UEBER, abschnitteUeberlagern, betriebMitEinsatz } from "./einsatz-ueberlagerung.mjs";
 import { KLEINGRUPPE_K, kleingruppeK } from "./kleingruppe.mjs";
 import { ENTWURFSMODELL_AN, betriebMarkiert } from "./entwurfsmodell.mjs";
 import { entwurfMarke } from "./entwurfsmarke.mjs";
@@ -332,8 +333,11 @@ export function zugehoerigkeitsAbschnitte(p) {
   const z = liste(p && p.zugehoerigkeit).filter((x) => x && x.einheitId !== undefined)
     .map((x) => ({ ab: typeof x.ab === "string" && x.ab ? x.ab : "0000-01-01", einheitId: String(x.einheitId) }))
     .sort((a, b) => a.ab.localeCompare(b.ab));
-  if (!z.length) return null;
-  return z.map((x, i) => ({ von: x.ab, bis: z[i + 1] ? tagPlus(z[i + 1].ab, -1) : "9999-12-31", einheitId: x.einheitId }));
+  const basis = z.length ? z.map((x, i) => ({ von: x.ab, bis: z[i + 1] ? tagPlus(z[i + 1].ab, -1) : "9999-12-31", einheitId: x.einheitId })) : null;
+  /* Rotation (WP-19.9, einsatz-ueberlagerung.mjs): Einsatz und bestätigter Wechsel überlagern die Zugehörigkeit am Tag — nur an
+     einer Kopie im Speicher (Symbol), nie an der gespeicherten Person. */
+  const ueber = p && typeof p === "object" ? /** @type {any} */ (p)[EINSATZ_UEBER] : undefined;
+  return ueber ? abschnitteUeberlagern(basis, p.bereich, ueber) : basis;
 }
 
 /** War die Person im Fenster [von, bis] irgendwann einer dieser Einheiten zugeordnet? */
@@ -1420,6 +1424,7 @@ const schichtRegelKontext = (m, ctx) => ({ ...ctx, betrieb: m,
 /** Der Betrieb in der Sicht der Schichtverantwortung. ctx aus schichtKontext. */
 export function betriebSichtSchicht(m, ctx) {
   if (!m || typeof m !== "object") return m;
+  m = betriebMitEinsatz(m);                                  // Rotation: Einsatz und bestätigter Wechsel am Tag (WP-19.9)
   const c = schichtRegelKontext(m, ctx);
   const aus = {};
   for (const [feld, wert] of Object.entries(m)) {

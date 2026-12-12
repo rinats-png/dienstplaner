@@ -21,7 +21,8 @@ import { RotationUebersicht } from "../src/module/rotation.jsx";
 const EINHEITEN = [{ id: "ch", name: "Chirurgie" }, { id: "in", name: "Innere" }, { id: "nt", name: "Notaufnahme" }];
 const K = (liste) => Object.fromEntries(liste.map((e) => [`${e.id}|${e.von}`, e]));
 const EIN = (extra = {}) => ({ id: "r1", personId: "pers-anna", art: "einsatz", einheitId: "in", von: "2026-11-02", bis: "2026-11-10", ...extra });
-const ZUG = (extra = {}) => ({ id: "z1", personId: "pers-anna", art: "zugehoerigkeit", einheitId: "ch", von: "2026-01-01", bis: null, ...extra });
+const ZUG = (extra = {}) => ({ id: "z1", personId: "pers-anna", art: "zugehoerigkeit", einheitId: "ch", von: "2026-01-01", bis: null,
+  bestaetigt: "2025-12-20", vermerk: "Bestätigt durch die Leitung", ...extra });
 const AKTIV = BRANCHENMODULE.map((x) => (x.id === "rotation" ? { ...x, status: "vorlaeufig" } : x));
 const betrieb = ({ an = true, rot = [] } = {}) => ({
   id: "b1", pakete: ["klinik"], einheiten: EINHEITEN, rotationen: K(rot),

@@ -463,6 +463,18 @@ Client/Server gleich (1–2), Checkliste (0,5), UI/E2E (1). Unsicherheit hoch: d
 **(i) Freigabevoraussetzungen.** Kanzlei: § 95 Abs. 3/§ 99 BetrVG bei Zugehörigkeitsänderung (X2) – kein Blocker, da
 nie automatisch; Fachberater: Weiterbildungsordnung (X3) – kein Blocker.
 
+**Nachtrag 2026-12-12 (WP-19.9, M-RO1/RO-3, Zweig `fertig/wp19-1212`).** Gebaut: Ein Einsatz und ein von der Leitung bestätigter Wechsel
+(`bestaetigt` = Tag der Bestätigung, `vermerk` 3 bis 200 Zeichen, nur bei Art „zugehoerigkeit“) überlagern die Zugehörigkeit am Tag
+(Einsatz vor bestätigtem Wechsel vor gespeicherter Zugehörigkeit), und zwar in der Lesesicht der Schichtverantwortung
+(`sicht.mjs`: `zugehoerigkeitsAbschnitte`) und in ihren Schreibgrenzen (`rechte.mjs`: `einheitZusammen`, `schichtBereich`, `imEigenenBereich`)
+mit denselben Abschnitten (`server/lib/einsatz-ueberlagerung.mjs`). Die Überlagerung liegt nur an einer flachen Kopie der Person im Speicher
+(Symbol, nicht aus Daten einschleusbar); die gespeicherte `zugehoerigkeit` ändert sich nie, ein Wechsel wirkt statt eines Umschreibens
+ab dem Tag. Ein Wechsel ohne Bestätigung wirkt weder auf Sicht und Schreibgrenzen noch auf die Bereichsrechnung (`einheitAm` in
+`modul-rotation.mjs`); die Maske (`rotation-pflege.js`) zeigt fällige, nicht bestätigte Wechsel als Hinweis und bietet „Wechsel bestätigen“
+mit Vermerk. Spanne höchstens fünf Jahre (N-RO2). Nachweis: `pruefungen/wp19-9-rotation-wirkung.test.js`. **Offen, nur mit Entscheidung:**
+RO-1/RO-2 (Kanzlei, § 99 BetrVG: ob ein bestätigter Wechsel ohne Umschreiben genügt oder `zugehoerigkeit` selbst geschrieben werden soll),
+Geltung des Betriebsrats (`brGeltung` folgt der gespeicherten Zugehörigkeit), Browser-E2E, Prüfbetrieb-Lauf.
+
 ---
 
 ## 10. Anlagen (Industrie) – `anlagen`
