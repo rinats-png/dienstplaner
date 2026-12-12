@@ -440,3 +440,9 @@ Inhalt: Arbeitszeitverteilung je Person (Gutschrift bei Urlaub und Krank ohne Sc
 
 Sicherung vor dem Wechsel mit Wiederherstellungsprobe (1911 gleich, 0 abweichend), Probe neu → alt → neu, Betriebskontrolle healthy, 200/200/200, API ohne Anmeldung 401. Vorab: 496 Testdateien in drei Teilen grün.
 Inhalt: § 34a GewO – neue Sicherheits- und Leitstellenbetriebe prüfen Bewachungsaufgaben verbindlich; Pflege der Nachweise unter Team → Nachweise; Bestandsbetriebe zuerst mit Bestandsprüfung und bewusster Aktivierung; Schichtfolge nach Erfassen der Nachweise erst ab diesem Tag.
+
+## 4am — 12.12.2026, 16:43 Uhr (MEZ)
+- Bild `centric-dp:2f007224`, Commit `2f00722496140755a80f1608f9efc46df16f55d4`, Digest `sha256:751f662cce634e9ebd6827c662a27959f3ac74a52cd91e82b23e84d502a3681c`; Rückweg `centric-dp:9aea7009`, Satz `.vor-20261212T154302Z`.
+- Inhalt: verbindliche zweite Leitungsfreigabe (vom Betreiber freigegeben, Vorgabe an; Schaltername in Härtungs-Sollliste und Konsolen-Inventur), Serverfelder beim Anlegen eines Betriebs, § 34a-Gutschrift früherer Abwesenheiten, Höchstzahl Dienste je Woche in der Selbstplanung samt Markierung bei der Übernahme, neu angelegter Betrieb in der Mandantenliste, Fokus und Abstände, Gruppennamen in der Personalakte.
+- Prüfungen: Typen 0, Bau, Verdrahtung, Lint 0 Fehler; 745 betroffene Testdateien (eine Zeitmessung unter Last rot, allein 9/9 grün); die 96 in der CI nach dem roten Schritt ausgelassenen Schritte aus `pruefen-b` lokal grün. Docker-Schritte aus `pruefen-c` nur durch CI belegbar.
+- Vorprüfung 0 Fehler, Wiederherstellungsprobe 1911 gleich / 0 abweichend, healthy, 200/200/200, API ohne Anmeldung 401.
