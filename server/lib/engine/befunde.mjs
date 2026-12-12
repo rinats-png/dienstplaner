@@ -86,6 +86,13 @@ export function pruefen(m, von, bis) {
           push({ art: "entgelt", schwere: "warn", datum: `${ym}-01`, ref: `${p.id}|${ym}`, personId: p.id,
             titel: `${p.nachname}: Entgeltstatus der Abwesenheit nicht geklärt`,
             text: `${n} geplante Abwesenheitstag(e) im ${ym} haben keinen geprüften Entgeltstatus. Das Stundenkonto schreibt dafür nichts gut; bitte Lohnbuchhaltung oder Tarif klären.` });
+        /* Entscheidung 2026-12-12 Nr. 1: ohne Schichtfolge und ohne Arbeitszeitverteilung keine stillen 0 h, sondern ein Befund
+           mit dem Konfigurationsweg (Personalakte → Arbeitszeitverteilung). */
+        const vo = istStunden(m, p, ym).verteilungOffen;
+        if (vo > 0)
+          push({ art: "arbeitszeitverteilung", schwere: "warn", datum: `${ym}-01`, ref: `${p.id}|${ym}|verteilung`, personId: p.id,
+            titel: `${p.nachname}: Arbeitszeitverteilung nicht hinterlegt`,
+            text: `${vo} Abwesenheitstag(e) im ${ym} ohne Schichtfolge: Ohne hinterlegte Arbeitstage ist offen, ob und wie viele Stunden gutzuschreiben sind. Bitte in der Personalakte unter „Arbeitszeitverteilung“ hinterlegen.` });
       }
     }
     const vor = addDays(von, -10);

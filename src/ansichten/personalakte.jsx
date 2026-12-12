@@ -21,6 +21,7 @@ import { LinienDiagramm } from "../ui/diagramme.jsx";
 import { entgeltHinweis, entgeltZusatz } from "../abwesenheitsarten.js";
 import { EinsatzregelListe } from "./einsatzregelliste.jsx";
 import { EinsatzAuswertungKarte } from "../komponenten/einsatz-auswertung.jsx";
+import { ArbeitszeitverteilungKarte } from "./arbeitszeitverteilung.jsx";
 
 
 
@@ -71,7 +72,7 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
           <Kpi label="Resturlaub" value={url.rest} unit="Tage" tone={url.rest < 5 ? "warn" : "ok"} sub={`${url.genommen} von ${url.anspruch} genommen`} />
           <Kpi label={`Stunden ${MON[Number(ym.slice(5)) - 1]}`} value={ist.nichtVerfuegbar ? "–" : sgn(ist.gesamt - soll)} unit="h"
             tone={ist.nichtVerfuegbar ? undefined : Math.abs(ist.gesamt - soll) < 7 ? "ok" : "warn"}
-            sub={ist.nichtVerfuegbar ? ISTDATEN_TEXT : `${n1(ist.gesamt)} von ${n1(soll)} h`} />
+            sub={ist.nichtVerfuegbar ? ISTDATEN_TEXT : `${n1(ist.gesamt)} von ${n1(soll)} h${ist.verteilungOffen ? ` · ${ist.verteilungOffen} Abwesenheitstag(e) ohne Arbeitszeitverteilung` : ""}`} />
           <Kpi label="Konto kumuliert" value={sgnIst(kto)} unit="h" tone={kto === null ? undefined : Math.abs(kto) < 18 ? "ok" : "warn"}
             sub={kto === null && kontoZeitraum(m, p, ym).begonnen ? ISTDATEN_TEXT : kontoStandText(m, p, ym)} />
           <Kpi label={`Nachtstunden ${jahr}`} value={n1Ist(nacht.stunden)} unit="h" sub={`${stundenText(nacht.anzahl, String)} Nachtdienste`} />
@@ -220,6 +221,8 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
                       ? `Leistet ${prof.dienste} von ${prof.gesamt} Diensten je Zyklus — das entspricht ${Math.round(prof.quote * 100)} Prozent. Die Dienste werden gleichmäßig über den Zyklus verteilt.`
                       : "Volle Rotation nach der Schichtfolge der Einheit."}
                 </div>); })()}
+            {/* Entscheidung 2026-12-12 Nr. 1: Konfigurationsweg für Beschäftigte ohne feste Schichtfolge (nur staff.edit). */}
+            {darf(sitz, "staff.edit") && <ArbeitszeitverteilungKarte m={m} p={p} akt={akt} />}
           </div>
         </div>
 

@@ -16,6 +16,7 @@ import { gewertet } from "../lohnrechnung.mjs";
 import { heute } from "./zeit.mjs";
 import { kontoAbAus, kontobasis, kontobeginn, monatsende } from "../stundenkonto-beginn.mjs";
 import { jahresAnfang, geraeumtVor } from "../stundenkonto-uebertrag.mjs";
+import { gutschriftGrundlage } from "../arbeitszeitverteilung.mjs";
 
 export const ABW = [
   { id: "urlaub", label: "Urlaub", kurz: "U", farbe: "#2E6B4F", urlaub: true, bezahlt: true, rang: 3 },
@@ -150,16 +151,19 @@ export function istStunden(m, p, ym) {
   if (abschlussLuecke(m, p, ym)) return { ...IST_NICHT_VERFUEGBAR, abschlussLuecke: true };
   return memo(m, `ist|${p.id}|${ym}`, () => {
     const [y, mo] = ym.split("-").map(Number); const n = dim_(y, mo - 1);
-    let g = 0, gg = 0, nacht = 0, dienste = 0, naechte = 0, erfasst = 0, ungeklaert = 0, pruefFaelle = 0, ungeplantTage = 0;
+    let g = 0, gg = 0, nacht = 0, dienste = 0, naechte = 0, erfasst = 0, ungeklaert = 0, pruefFaelle = 0, ungeplantTage = 0, verteilungOffen = 0;
     for (let i = 1; i <= n; i++) {
       /* istTag: im abgeschlossenen Monat nur das eingefrorene Ist (WP-16, Review H1). */
-      const d = `${ym}-${pad(i)}`; const t = istTag(m, p, d);
+      const d = `${ym}-${pad(i)}`; const t = /** @type {any} */ (istTag(m, p, d));
       if (t.abwesenheit) {
         /* Ungeklärt ist nicht unbezahlt: nichts gutschreiben, aber zählen, damit
            die Prüfansicht sagen kann, dass das Konto dort unvollständig ist. */
         const es = entgeltStatus(abwArt(t.abwesenheit.art));
-        if (es === "bezahlt" && t.plan) gg += t.wochenstunden / 5;
-        else if (es === "ungeklaert" && t.plan) ungeklaert++;
+        const h = gutschriftStunden(t);
+        if (es === "bezahlt" && h > 0) gg += h;
+        else if (es === "ungeklaert" && (t.plan || h > 0)) ungeklaert++;
+        /* Ohne Schichtfolge und ohne Arbeitszeitverteilung (Entscheidung 2026-12-12 Nr. 1): nicht still 0 h — gezählt. */
+        if (es !== "unbezahlt" && t.verteilungOffen) verteilungOffen++;
         continue;
       }
       /* Ohne geplanten Dienst zählt nur ein gestempelter und von der Leitung
@@ -177,13 +181,15 @@ export function istStunden(m, p, ym) {
     }
     /* Abgeschlossener Monat: Nachtstunden und Nachtdienste wie zum Abschluss (Nachtfenster von damals, M-neu-2). */
     const fm = eingefrorenerMonat(m, p, ym);
+    /* Kennzeichen „Arbeitszeitverteilung ungeklärt“ (2026-12-12) nur, wo es Tage gibt — sonst bleibt das Ergebnis wie bisher. */
+    const vo = verteilungOffen ? { verteilungOffen } : {};
     if (fm && Array.isArray(fm.z)) { nacht = Number(fm.z[0]) || 0; naechte = Number(fm.nn) || 0; }
     /* Schema 3 (WP-16, Nachtrag dritter Review N-d): die Summen wie zum Abschluss gerechnet — eine spätere Änderung an
        Anrechnungsfaktor oder Entgeltstatus (Code-Konstanten) ändert den abgeschlossenen Monat nicht. */
     if (fm && Number.isFinite(fm.g) && Number.isFinite(fm.gg) && Number.isFinite(fm.ig))
-      return { geleistet: fm.g, gutgeschrieben: fm.gg, gesamt: fm.ig, nacht: Math.round(nacht * 100) / 100, dienste, naechte, erfasst, ungeklaert,
+      return { ...vo, geleistet: fm.g, gutgeschrieben: fm.gg, gesamt: fm.ig, nacht: Math.round(nacht * 100) / 100, dienste, naechte, erfasst, ungeklaert,
         zurPruefung: pruefFaelle, ungeplant: ungeplantTage };
-    return { geleistet: Math.round(g * 100) / 100, gutgeschrieben: Math.round(gg * 100) / 100,
+    return { ...vo, geleistet: Math.round(g * 100) / 100, gutgeschrieben: Math.round(gg * 100) / 100,
       gesamt: Math.round((g + gg) * 100) / 100, nacht: Math.round(nacht * 100) / 100, dienste, naechte, erfasst, ungeklaert, zurPruefung: pruefFaelle, ungeplant: ungeplantTage };
   });
 }
@@ -221,7 +227,7 @@ export function istZeitraum(m, p, von, bis) {
     let g = 0;
     for (let d = von; d <= bis; d = addDays(d, 1)) {
       const t = istTag(m, p, d);
-      if (t.abwesenheit) { if (entgeltStatus(abwArt(t.abwesenheit.art)) === "bezahlt" && t.plan) g += t.wochenstunden / 5; continue; }
+      if (t.abwesenheit) { if (entgeltStatus(abwArt(t.abwesenheit.art)) === "bezahlt") g += gutschriftStunden(t); continue; }
       if (t.da) g += gewertet(t.da, t.idn.std);
     }
     return Math.round(g * 100) / 100;
@@ -356,7 +362,9 @@ export function istTag(m, p, d) {
     if (Array.isArray(fz.a) && fz.a.length) {
       const art = fz.a.reduce((best, x) => (best === null || abwArt(x).rang > abwArt(best).rang ? x : best), null);
       return { abwesenheit: { art }, plan: fz.pl ? true : null, da: null, idn: null,
-        wochenstunden: Number.isFinite(Number(fz.w)) ? Number(fz.w) : p.wochenstunden, eingefroren: true };
+        wochenstunden: Number.isFinite(Number(fz.w)) ? Number(fz.w) : p.wochenstunden, eingefroren: true,
+        /* Arbeitszeitverteilung (2026-12-12): Gutschrift und Kennzeichen, wie der Abschluss sie festhielt; Altabschlüsse ohne sie wie bisher. */
+        ...(typeof fz.gs === "number" && Number.isFinite(fz.gs) ? { gs: fz.gs } : {}), ...(fz.vo === 1 ? { verteilungOffen: true } : {}) };
     }
     const da = eingefrorenerDienst(fz);
     return { abwesenheit: null, plan: null, da, eingefroren: true, wochenstunden: p.wochenstunden,
@@ -364,7 +372,19 @@ export function istTag(m, p, d) {
   }
   const t = personTag(m, p, d);
   const da = t.dienstId ? m.dienstarten.find((x) => x.id === t.dienstId) : ungeplantAm(m, p, d);
-  return { abwesenheit: t.abwesenheit, plan: t.plan, da: da || null, idn: da ? istDauer(m, p, d, da) : null, wochenstunden: p.wochenstunden };
+  /* Ohne Schichtfolge (Entscheidung 2026-12-12 Nr. 1): Gutschrift aus der Arbeitszeitverteilung oder Kennzeichen „ungeklärt“. */
+  const gr = t.abwesenheit ? gutschriftGrundlage(m, p, d) : null;
+  return { abwesenheit: t.abwesenheit, plan: t.plan, da: da || null, idn: da ? istDauer(m, p, d, da) : null, wochenstunden: p.wochenstunden,
+    ...(gr && typeof gr.stunden === "number" ? { gs: gr.stunden } : {}), ...(gr && gr.offen ? { verteilungOffen: true } : {}) };
+}
+/**
+ * Stunden, die ein Abwesenheitstag gutschreiben würde (bei bezahltem Entgeltstatus): nach der Arbeitszeitverteilung (gs),
+ * sonst wie bisher Wochenstunden / 5 an Tagen mit Dienst nach der Schichtfolge, sonst 0.
+ * @param {{ plan: any, wochenstunden: any, gs?: number }} t
+ */
+export function gutschriftStunden(t) {
+  if (typeof t.gs === "number") return t.gs;
+  return t.plan ? t.wochenstunden / 5 : 0;
 }
 /* --------------------------- Nachweise und Ablauf ------------------------ */
 /* Gültigkeitsstand eines Nachweises: server/lib/fachpruefung.mjs (WP-22),

@@ -42,6 +42,7 @@ import { feiertag } from "./feiertage.mjs";
 import { kontoAbAus, kontobasis, monatsende } from "./stundenkonto-beginn.mjs";
 import { jahresAnfang, kontoImJahr, regelFuer, regelKurz, geraeumtVor, ERSTES_UEBERTRAG_JAHR } from "./stundenkonto-uebertrag.mjs";
 import { zuschlagsbasisRechnung, mitArbeitszeit, arbeitszeitAnteil } from "./zuschlagsbasis.mjs";
+import { gutschriftGrundlage } from "./arbeitszeitverteilung.mjs";
 import { istZeitFuer, ungeplanterDienst, istVerfuegbar, UNGEPLANT_NAME, zeitraumMonat } from "./istdaten.mjs";
 
 export const IST_EINGEFROREN = "istEingefroren";
@@ -595,7 +596,11 @@ function personMonat(m, p, monat, tage, merk, ctx, ref) {
     const uT = eid !== u ? { u: eid } : {};
     const k = `${p.id}|${d}`;
     if (t.arten.length) {
-      tageAus[k] = { a: t.arten, ...(t.plan ? { pl: 1 } : {}), w: Number.isFinite(Number(p.wochenstunden)) ? Number(p.wochenstunden) : 0, ...uT };
+      /* Ohne Schichtfolge (Entscheidung 2026-12-12 Nr. 1): gs = Gutschrift nach der Arbeitszeitverteilung, vo = ungeklärt.
+         Mit Schichtfolge fehlen beide — der Eintrag bleibt byte-gleich wie bisher. */
+      const gr = gutschriftGrundlage(m, p, d);
+      tageAus[k] = { a: t.arten, ...(t.plan ? { pl: 1 } : {}), w: Number.isFinite(Number(p.wochenstunden)) ? Number(p.wochenstunden) : 0,
+        ...(typeof gr.stunden === "number" ? { gs: gr.stunden } : {}), ...(gr.offen ? { vo: 1 } : {}), ...uT };
       continue;
     }
     const x = t.dienstId ? ctx.da.get(t.dienstId) : ungeplanterDienst(ctx.voll, p, d);
@@ -630,7 +635,8 @@ function summeAusTagen(w, monat, pid, ab = null) {
     const e = w[`${pid}|${d}`];
     if (!objekt(e)) continue;
     if (Array.isArray(e.a) && e.a.length) {
-      if (abwBezahlt(abwHoechste(e.a)) && e.pl) gg += (Number.isFinite(Number(e.w)) ? Number(e.w) : 0) / 5;
+      if (abwBezahlt(abwHoechste(e.a)) && typeof e.gs === "number" && Number.isFinite(e.gs)) gg += e.gs;   // Arbeitszeitverteilung
+      else if (abwBezahlt(abwHoechste(e.a)) && e.pl) gg += (Number.isFinite(Number(e.w)) ? Number(e.w) : 0) / 5;
       continue;
     }
     const x = aufgeloest(w, monat, pid, e).da;

@@ -34,6 +34,9 @@
    Sicht wie die Erfassung: Beschäftigte die eigenen, Betriebsrat keine,
    Schichtverantwortung eigene und Bereich (sicht.mjs).
    ========================================================================== */
+/* Nachgezogen 2026-12-12 (Arbeitszeitverteilung, gs/vo am Abwesenheitstag): dieselbe fachliche Änderung wie in
+   server/lib/isteinfrieren.mjs — der Vergleich prüft die Häppchen-Fassung, nicht die Fachregel. */
+import { gutschriftGrundlage } from "../../../server/lib/arbeitszeitverteilung.mjs";
 import { einheitAm, imDienst, einheitDienst, teilzeitDienst, landFuerEinheit, nachtAnteil, nachtschwelle, eintrittFehlt,
   planDienst, schichtmodellWirkungAm } from "../../../server/lib/fachpruefung.mjs";
 import { between, dow, addDays, toMin, fenster, uhrversatz, dim_, pad, dauerAm } from "../../../server/lib/regelwerk.mjs";
@@ -513,7 +516,9 @@ function personMonat(m, p, monat, tage, merk, ctx, ref) {
     const uT = eid !== u ? { u: eid } : {};
     const k = `${p.id}|${d}`;
     if (t.arten.length) {
-      tageAus[k] = { a: t.arten, ...(t.plan ? { pl: 1 } : {}), w: Number.isFinite(Number(p.wochenstunden)) ? Number(p.wochenstunden) : 0, ...uT };
+      const gr = gutschriftGrundlage(m, p, d);
+      tageAus[k] = { a: t.arten, ...(t.plan ? { pl: 1 } : {}), w: Number.isFinite(Number(p.wochenstunden)) ? Number(p.wochenstunden) : 0,
+        ...(typeof gr.stunden === "number" ? { gs: gr.stunden } : {}), ...(gr.offen ? { vo: 1 } : {}), ...uT };
       continue;
     }
     const x = t.dienstId ? ctx.da.get(t.dienstId) : ungeplanterDienst(ctx.voll, p, d);
@@ -547,7 +552,8 @@ function summeAusTagen(w, monat, pid) {
     const e = w[`${pid}|${d}`];
     if (!objekt(e)) continue;
     if (Array.isArray(e.a) && e.a.length) {
-      if (abwBezahlt(abwHoechste(e.a)) && e.pl) gg += (Number.isFinite(Number(e.w)) ? Number(e.w) : 0) / 5;
+      if (abwBezahlt(abwHoechste(e.a)) && typeof e.gs === "number" && Number.isFinite(e.gs)) gg += e.gs;
+      else if (abwBezahlt(abwHoechste(e.a)) && e.pl) gg += (Number.isFinite(Number(e.w)) ? Number(e.w) : 0) / 5;
       continue;
     }
     const x = aufgeloest(w, monat, pid, e).da;

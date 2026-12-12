@@ -23,6 +23,7 @@ import { UEBERTRAG_FELD, ERSTES_UEBERTRAG_JAHR, regelFehler, regelText, startsal
   STARTSALDO_FELD, STARTSALDO_MAX, startsaldoEintrag, startsaldoSperre, startsaldoWirkung, STARTSALDO_WIRKT_NICHT_TEXT } from "./stundenkonto-uebertrag.mjs";
 import { RANG, pruefeRollenwechsel } from "./rollenvergabe.mjs";
 import { ABGELEITETE_PERSONENFELDER } from "./planungsregeln.mjs";
+import { arbeitszeitverteilungWertFehler, AZV_UNGUELTIG_CODE } from "./arbeitszeitverteilung.mjs";
 import { vorlaeufigAufgaben } from "./plan-vorlaeufig.mjs";
 import { urlaubshinweiseSchuetzen, resturlaubEinstellungZusammen } from "./resturlaub-hinweise.mjs";
 import { betriebstag as betriebstagHeute } from "./betriebszeit.mjs";
@@ -2295,6 +2296,9 @@ export function zusammenfuehren(gespeichert, uebermitteltRoh, sitzung, optionen 
   /* Ebenso die Wertform des Stundenübertrags (E-KONTO-3, Review R4). */
   const startform = ergebnis && !ergebnis.verweigert ? startsaldoWertFehler(gespeichert, ergebnis) : null;
   if (startform) ergebnis = { verweigert: startform, code: STARTSALDO_UNGUELTIG_CODE, status: 422 };
+  /* Ebenso die Wertform der Arbeitszeitverteilung (Entscheidung 2026-12-12 Nr. 1, arbeitszeitverteilung.mjs). */
+  const azvform = ergebnis && !ergebnis.verweigert ? arbeitszeitverteilungWertFehler(gespeichert, ergebnis) : null;
+  if (azvform) ergebnis = { verweigert: azvform, code: AZV_UNGUELTIG_CODE, status: 422 };
   if (offenePruefung && ergebnis && typeof ergebnis === "object" && !ergebnis.verweigert) OFFENE_PRUEFUNG.set(ergebnis, offenePruefung);
   offenePruefung = null;
   return ergebnis;

@@ -120,7 +120,7 @@ function qualifikationenFremd(p, ctx) {
    Mutterschutz und Schwerbehinderung, die keine Ansicht der Person braucht. */
 const EIGENE_PERSON = [...PLAN, "bereich", "qualNachweise", "kompetenzNachweise",
   "einschraenkungen", "verfuegbarkeit", "wunschfrei", "stundenuebertrag", "startsaldo",
-  "urlaubsanspruch", "urlaubsuebertrag", "email", "telefon", "mobil", "anschrift",
+  "urlaubsanspruch", "urlaubsuebertrag", "arbeitszeitverteilung", "email", "telefon", "mobil", "anschrift",
   "notfallkontakt", "zustellung", "pushSchluessel", "kalenderVerweis",
   "kalenderGeheim", "kalenderStand", "weckzeit", "benachrichtigung",
   "kontrastmodus", "feldmodus", "thema", "dichte", "tour", "einfuehrung",
@@ -309,7 +309,7 @@ export const ART9_FELDER = Object.freeze({
 export const SICHTFENSTER = { vorTage: 60, nachTage: 90 };
 
 const BEREICH_PERSON = [...PLAN, "bereich", "kompetenzNachweise", "einschraenkungen",
-  "verfuegbarkeit", "wunschfrei", "stundenuebertrag", "startsaldo", "urlaubsanspruch", "urlaubsuebertrag",
+  "verfuegbarkeit", "wunschfrei", "stundenuebertrag", "startsaldo", "urlaubsanspruch", "urlaubsuebertrag", "arbeitszeitverteilung",
   "einarbeitung", "telefon", "mobil"];
 const POOL_PERSON = [...PLAN, "bereich", "kompetenzNachweise", "einschraenkungen",
   "verfuegbarkeit", "telefon", "mobil"];

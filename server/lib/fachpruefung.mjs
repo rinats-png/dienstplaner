@@ -395,6 +395,31 @@ export function planDienst(m, p, d, eid = einheitAm(p, d)) {
 }
 
 /**
+ * Folgt die Person an diesem Tag KEINER Schichtfolge (Betreiberentscheidung 2026-12-12 Nr. 1)? Wahr für Springer,
+ * Beschäftigte außerhalb des Schichtdienstes (Geschäftszimmer, Verwaltung), ohne Einheit, in einem Pool, im Betrieb
+ * ohne Schichtfolge und — bei wirkender Planwirkung — ohne Modell an dem Tag. Dann sagt planDienst nichts über die
+ * Arbeitspflicht; sie kommt aus der Arbeitszeitverteilung (arbeitszeitverteilung.mjs) oder ist ungeklärt.
+ * Ein Tag „frei“ in einer Schichtfolge ist KEIN solcher Tag. Dieselben Bedingungen wie planDienst.
+ * @param {any} m @param {any} p @param {string} d @param {any} [eid]
+ */
+export function ohneSchichtfolge(m, p, d, eid = einheitAm(p, d)) {
+  const ohneBetriebsfolge = () => {
+    if (!eid || p.springer || p.imSchichtdienst === false) return true;
+    const e = finde(m.einheiten, (x) => x.id === eid);
+    const tage = (m.zyklus && m.zyklus.tage) || null;
+    return !e || !!e.pool || !tage || !tage.length || typeof m.anker !== "string";
+  };
+  if (!schichtmodellWirkungAm(d, m)) {
+    if (serverFolgeAm(p, d)) return false;   // Teilrollen: Die Folge rechnet der Server
+    return ohneBetriebsfolge();
+  }
+  const l = schichtmodellLageAm(m, p, d);
+  /* „uneindeutig“ und „ungueltig“ sind Klärungsfälle der Zuordnung, keine fehlende Folge — dort bleibt es wie bisher. */
+  if (l.art === "ohne" || l.art === "keine") return true;
+  return l.art === "dienst" && l.quelle === "betrieb" ? ohneBetriebsfolge() : false;
+}
+
+/**
  * Die rohe Schichtfolge einer Person an einem Tag (vor Teilzeit, Abweichung, Abwesenheit) für Aktionen und Auswertungen
  * der Oberfläche, die bisher die Folge der Einheit selbst rechneten (setzeAbweichung, mehrfachDienst, urlaubskonto,
  * planVergleich, Ersatzvorschlag). `alt` ist genau der bisherige Ausdruck des Aufrufers.
