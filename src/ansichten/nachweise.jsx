@@ -8,6 +8,8 @@ import { Scrollbereich } from "../ui/scrollbereich.jsx";
 import { Kennzahlen } from "../gestalt/ansichten.jsx";
 import { C } from "../farben.js";
 import { darf } from "../lib/berechtigung.js";
+import { s34aAktiv, s34aBranche } from "../../server/lib/s34a.mjs";
+import { Bewachung34a } from "./s34a.jsx";
 
 /* =============================== NACHWEISE ============================== */
 export function Nachweise({ sitz, akt }) {
@@ -35,6 +37,8 @@ export function Nachweise({ sitz, akt }) {
           sub: `in den nächsten ${NACHWEIS_VORLAUF} Tagen` },
         { label: "Fehlen", wert: nl.fehlt.length, ton: nl.fehlt.length ? "warn" : "ok", sub: "pflichtig, aber nicht hinterlegt" },
         { label: "Gültig", wert: alleZeilen.filter((x) => x.stand === "gueltig").length, ton: "ok" }]} />
+
+      {(s34aAktiv(m) || s34aBranche(m.branche)) && <Bewachung34a sitz={sitz} akt={akt} />}
 
       {/* W155 (Design 24): Filter in der Listenkarte, darunter die Liste als Tabelle Person / Nachweis / Stand wie die
           Referenz — dieselben Zeilen, Texte und Knöpfe wie vorher; bis 480 px stapelt raster-stapel jede Zeile (WP-35). */}
@@ -76,7 +80,7 @@ export function Nachweise({ sitz, akt }) {
                       {x.nurStatus && <Pill size="sm">nur Status</Pill>}
                     </span></td>
                   <td style={{ textAlign: "right" }}>
-                    {darf(sitz, "staff.edit") && (
+                    {darf(sitz, "staff.edit") && (!x.qual.s34a || !s34aAktiv(m) || darf(sitz, "org.edit")) && (
                       <Btn size="sm" onClick={() => akt.oeffneNachweis(x.person.id, x.qual.id)}>
                         {x.nurStatus ? (x.stand === "gueltig" ? "Ändern" : "Bestätigen")
                           : x.stand === "gueltig" && x.unbefristet ? "Ansehen" : "Erneuern"}</Btn>)}</td>

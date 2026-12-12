@@ -2,6 +2,8 @@
    Der Kontext k kommt aus AppInnen (useMemo von akt) und traegt dieselben Werte wie vorher der Abschluss. */
 import * as SP from "../../speicher.js";
 import { stempelFehlen, stempelWarteMeldung } from "../../stempelvorgang.js";
+import { s34aEinrichten } from "../../../server/lib/s34a.mjs";
+import { heute } from "../../lib/datum.js";
 
 export function aktionenZeiterfassung(k) {
   const { mUpd, melde, ref, serverstandNachladen, setNwDlg, setVerfDlg, sitz, stempelUebernehmen } = k;
@@ -81,6 +83,20 @@ export function aktionenZeiterfassung(k) {
         p.id === pid ? { ...p, verfuegbarkeit: v } : p) }), "Verfügbarkeit gespeichert"),
       oeffneVerfuegbarkeit: (pid) => setVerfDlg(pid || sitz.person.id),
       oeffneNachweis: (pid, qid) => setNwDlg({ pid, qid }),
+      /* § 34a GewO (server/lib/s34a.mjs): aktivieren, einordnen, Nachweise — der Server prüft das Leitungsrecht. */
+      aktiviereS34a: () => mUpd((m) => s34aEinrichten(m, { seit: heute(), von: sitz.person.id }), "Prüfung nach § 34a GewO aktiv"),
+      setzeS34aEinordnung: (daId, art) => mUpd((m) => ({ ...m, dienstarten: m.dienstarten.map((d) => {
+        if (d.id !== daId) return d;
+        const { s34a: _alt, ...ohne } = d;
+        return art ? { ...ohne, s34a: art } : ohne;
+      }) }), "Einordnung gespeichert"),
+      setzeS34aNachweis: (pid, qid, an, fundstelle) => mUpd((m) => ({ ...m, personen: m.personen.map((p) => {
+        if (p.id !== pid) return p;
+        const quals = (p.qualifikationen || []).filter((x) => x !== qid);
+        const nachweise = (p.qualNachweise || []).filter((x) => x.qualId !== qid);
+        return { ...p, qualifikationen: an ? [...quals, qid] : quals,
+          qualNachweise: an ? [...nachweise, { qualId: qid, ablauf: null, datei: fundstelle || null, vorhanden: true }] : nachweise };
+      }) }), "Nachweis gespeichert"),
       setzeNachweis: (pid, qid, ablauf, datei, vorhanden) => mUpd((m) => ({ ...m, personen: m.personen.map((p) => {
         if (p.id !== pid) return p;
         const liste = (p.qualNachweise || []).filter((x) => x.qualId !== qid);
