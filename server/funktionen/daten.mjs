@@ -34,7 +34,7 @@ import { schutzKonfliktMitteilungen, schutzEntferntAnzahl } from "../lib/bestaet
 import { fachpruefungUebermittlungAsync, sperreAntwort, strukturAenderung, strukturBremse, letzteLaufzeit,
   wiederherstellungsPruefung, wiederherstellungsBerichtZeile, WIEDERHERSTELLEN_GRENZEN } from "../lib/schutzdurchsetzung.mjs";
 import { pruefeGestalt, schrumpfung, SICHERUNGSSCHWELLE, mandantenKennungenGeprueft, uebergabenAngleichen,
-  personenAngleichen, personenFehler, dienstartenFehler, dienstartenAngleichen, kalendertagFehlerSchritte, erfassungPauseFehlerSchritte,
+  personenAngleichen, personenFehler, dienstartenFehler, dienstartenAngleichen, kalendertagFehlerSchritte, erfassungPauseFehlerSchritte, erfassungZweiterAbschnittFehler,
   pruefeGestaltSchritte } from "../lib/gestalt.mjs";
 import { einheitenBedarfAngleichen, einheitenBedarfFehler } from "../lib/einheitsbedarf.mjs";
 import { einsatzbereicheAngleichen } from "../lib/einsatzbereiche.mjs";
@@ -2672,6 +2672,13 @@ async function behandeln(req, context, ctx) {
           await protokoll("schreiben", ks, "abgewiesen", `Gestalt: ${paS.code}`, wer);
           return antwort({ fehler: "Die Pause einer Ist-Zeit ist ungültig.", code: paS.code,
             text: `${paS.grund} Es wurde nichts geändert.`, feld: paS.feld }, 422);
+        }
+        /* GD2: Lage eines neuen oder geänderten zweiten Abschnitts wie beim Antrag — bisher prüfte sie nur die Oberfläche. */
+        const zaS = erfassungZweiterAbschnittFehler(zuSchreiben, jetzt ? jetzt.bestand : null);
+        if (zaS) {
+          await protokoll("schreiben", ks, "abgewiesen", `Gestalt: ${zaS.code}`, wer);
+          return antwort({ fehler: "Der zweite Abschnitt einer Ist-Zeit ist ungültig.", code: zaS.code,
+            text: `${zaS.grund} Es wurde nichts geändert.`, feld: zaS.feld }, 422);
         }
         /* IMP-6, Vorbedingung vor P2-4 Punkt 6 (Review #369): Ein verkürztes Schichtmodell, an dem eine Zuordnung einen
            Versatz ≥ neue Länge trägt, ist 422 MODELL_VERKUERZT_VERSATZ — kein stilles „ungültig“, kein Modulo, kein

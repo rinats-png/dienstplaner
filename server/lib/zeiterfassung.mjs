@@ -46,6 +46,22 @@ const GRUND_MAX = 500;
 const FELDER = ["start", "ende", "bestaetigt", "grund", "pause", "zweiterAbschnitt"];
 /** GD2: Am geteilten Dienst nennt eine abweichende Angabe beide Abschnitte — sonst fiele der zweite still aus dem Ist. */
 export const ZWEITER_ABSCHNITT_FEHLT = "Bei geteiltem Dienst beide Abschnitte angeben: den zweiten mit Beginn und Ende — oder ausdrücklich „nicht gearbeitet“.";
+/**
+ * Lage eines zweiten Abschnitts (Format HH:MM, hinter dem ersten, ohne Überschneidung, höchstens 24 Stunden; über
+ * Mitternacht nur, wenn der geplante geteilte Dienst dorthin reicht) — eine Regel für Antrag und allgemeines Speichern.
+ * @param {any} start  Beginn des ersten Abschnitts
+ * @param {any} ende   Ende des ersten Abschnitts
+ * @param {any} z2     der zweite Abschnitt { start, ende }
+ * @param {{bis: number}|null} planZ2  Lage des geplanten zweiten Abschnitts (zweiterAbschnittLage) oder null
+ * @returns {string|null} der Abweisungsgrund oder null
+ */
+export function zweiterAbschnittFehler(start, ende, z2, planZ2) {
+  const lage = zweiterAbschnittLage({ start, ende, zweiterAbschnitt: z2 });
+  if (!lage) return "Der zweite Abschnitt braucht Beginn und Ende (HH:MM) hinter dem ersten, ohne Überschneidung, höchstens 24 Stunden insgesamt.";
+  /* Wie beim ersten: über Mitternacht nur, wenn der geplante Dienst dorthin reicht. */
+  if (lage.bis > 1440 && !(planZ2 && planZ2.bis > 1440)) return "Der zweite Abschnitt reicht über Mitternacht, der geplante Dienst aber nicht.";
+  return null;
+}
 /** Höchste Pause in Minuten (wie Korrektur und Antrag, WP-14; Stempeln und Selbstauskunft, WP-16). */
 export const PAUSE_MAX = 180;
 /** Beginn = Ende (0 oder 24 Stunden): eine Meldung für Selbstauskunft, Korrektur und Antrag (WP-14b M4, F8). */
@@ -212,12 +228,8 @@ export function selbstauskunftPruefen(m, person, datum, wert, heute = heuteBerli
   if (dauer > 24 * 60) return { grund: "Unplausible Dauer." };
   if (planZ2) {
     if (z2 === undefined) return { grund: ZWEITER_ABSCHNITT_FEHLT };
-    if (z2 !== null) {
-      const lage = zweiterAbschnittLage({ start, ende, zweiterAbschnitt: z2 });
-      if (!lage) return { grund: "Der zweite Abschnitt braucht Beginn und Ende (HH:MM) hinter dem ersten, ohne Überschneidung, höchstens 24 Stunden insgesamt." };
-      /* Wie beim ersten: über Mitternacht nur, wenn der geplante Dienst dorthin reicht. */
-      if (lage.bis > 1440 && planZ2.bis <= 1440) return { grund: "Der zweite Abschnitt reicht über Mitternacht, der geplante Dienst aber nicht." };
-    }
+    const lageFehler = z2 === null ? null : zweiterAbschnittFehler(start, ende, z2, planZ2);
+    if (lageFehler) return { grund: lageFehler };
   }
   if (pause !== undefined && pauseZuLang(start, ende, pause, datum, z2)) return { grund: "Die Pause muss kürzer sein als die Anwesenheit." };
   const mitZ2 = planZ2 ? { zweiterAbschnitt: z2 === null ? null : { start: z2.start, ende: z2.ende } } : {};

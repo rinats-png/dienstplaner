@@ -18,7 +18,8 @@
 import { aufbewahrungFehler, aufbewahrungGeaendert } from "./aufbewahrung.mjs";
 import { kalendertagEcht, UNGUELTIGER_KALENDERTAG } from "./betriebszeit.mjs";
 import { FAELLE_TAGESFELDER } from "./krankmeldung.mjs";
-import { pauseAngabe, PAUSE_MAX } from "./zeiterfassung.mjs";
+import { pauseAngabe, PAUSE_MAX, zweiterAbschnittFehler, geplanterDienst } from "./zeiterfassung.mjs";
+import { zweiterAbschnittLage } from "./schutzpruefung.mjs";
 import { pauseZuLang } from "./zeitregeln.mjs";
 import { einheitenBedarfFehler } from "./einheitsbedarf.mjs";
 import { einsatzbereicheBestandFehler } from "./einsatzbereiche.mjs";
@@ -455,6 +456,43 @@ export function* erfassungPauseFehlerSchritte(bestand, vorher = null) {
       if (UHR_ERFASSUNG.test(String(e.start)) && UHR_ERFASSUNG.test(String(e.ende)) && pauseZuLang(e.start, e.ende, pause, tag, e.zweiterAbschnitt))
         return { code: PAUSE_UNGUELTIG, feld: `mandanten[${i}].erfassung`,
           grund: `Die Pause einer Ist-Zeit (${tag}) muss kürzer sein als die Anwesenheit von ${e.start} bis ${e.ende} Uhr.` };
+    }
+  }
+  return null;
+}
+
+/* --- GD2: zweiter Abschnitt einer Ist-Zeit im allgemeinen Speichern ---
+   Die Leitung trägt einen fehlenden zweiten Abschnitt über das allgemeine Speichern nach (Aktion bestaetigeZeit); Lage
+   prüfte dort nur die Oberfläche. Ein NEU geschriebener oder GEÄNDERTER zweiter Abschnitt — auch: geänderte Zeiten des
+   ersten daneben — folgt denselben Regeln wie beim Antrag (zweiterAbschnittFehler), sonst 422. Die Pause prüft
+   erfassungPauseFehler, abgeschlossene Monate abschlussWiderspruch. Stehen Beginn, Ende und zweiter Abschnitt wie
+   gespeichert, wird nichts geprüft; Einträge ohne zweiten Abschnitt (auch null: nicht gearbeitet) bleiben außer Betracht. */
+export const ZWEITER_ABSCHNITT_UNGUELTIG = "ZWEITER_ABSCHNITT_UNGUELTIG";
+
+/**
+ * Gibt null oder { grund, feld, code } zurück.
+ * @param {any} bestand  der zu schreibende Stand
+ * @param {any} [vorher] der gespeicherte Stand (null: alles ist neu)
+ */
+export function erfassungZweiterAbschnittFehler(bestand, vorher = null) {
+  const mandanten = bestand && Array.isArray(bestand.mandanten) ? bestand.mandanten : [];
+  const altNachId = new Map((vorher && Array.isArray(vorher.mandanten) ? vorher.mandanten : [])
+    .filter((x) => x && typeof x === "object").map((x) => [x.id, x]));
+  for (let i = 0; i < mandanten.length; i++) {
+    const m = mandanten[i];
+    if (!m || typeof m !== "object" || !m.erfassung || typeof m.erfassung !== "object" || Array.isArray(m.erfassung)) continue;
+    const a = altNachId.get(m.id)?.erfassung;
+    for (const [k, e] of Object.entries(m.erfassung)) {
+      if (!e || typeof e !== "object" || e.zweiterAbschnitt === undefined || e.zweiterAbschnitt === null) continue;
+      const alt = a && typeof a === "object" && Object.hasOwn(a, k) ? a[k] : null;
+      const zeiten = (/** @type {any} */ x) => stabil([x.start ?? null, x.ende ?? null, x.zweiterAbschnitt ?? null]);
+      if (alt && typeof alt === "object" && zeiten(alt) === zeiten(e)) continue;               // unverändert
+      const [personId, tag = ""] = String(k).split("|");
+      const person = (Array.isArray(m.personen) ? m.personen : []).find((p) => p && String(p.id) === personId);
+      const id = person ? geplanterDienst(m, person, tag) : null;
+      const da = id ? (m.dienstarten || []).find((x) => x && String(x.id) === String(id)) : null;
+      const grund = zweiterAbschnittFehler(e.start, e.ende, e.zweiterAbschnitt, da ? zweiterAbschnittLage(da) : null);
+      if (grund) return { code: ZWEITER_ABSCHNITT_UNGUELTIG, feld: `mandanten[${i}].erfassung`, grund: `${grund} (Ist-Zeit ${tag})` };
     }
   }
   return null;
