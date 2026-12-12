@@ -78,7 +78,9 @@ import { createHash } from "node:crypto";
 import { fallAusAbwesenheit, svZustaendig, krankSchrittErlaubt, krankmeldungMitteilungen } from "./krankmeldung.mjs";
 import { klaerungFuerRolle, KLAERUNG_ROLLEN } from "./klaerung.mjs";
 import { ausschreibungDerEinheit, eintragDerEinheit, bestandSichtBetreiber, bestandSicht, SICHT_ROLLEN, schichtKontext, schichtPersonSicht, betriebSichtSchicht, betriebsmittelGekuerzt, OBEN_FELDER,
-  betriebSichtVoll, VOLL_BETRIEB, PERSONENFELDER, VOLL_PERSON, zugehoerigkeitsAbschnitte, entwurfLesesicht } from "./sicht.mjs";
+  betriebSichtVoll, VOLL_BETRIEB, PERSONENFELDER, VOLL_PERSON, zugehoerigkeitsAbschnitte, entwurfLesesicht,
+  NUR_LEITUNG_FELDER, siehtLeitungsfelder } from "./sicht.mjs";
+import { urlaubsfelderWertFehler, URLAUB_UNGUELTIG_CODE, JAHRESANSPRUCH_FELD } from "./urlaubsanspruch.mjs";
 import { ENTWURFSMODELL_AN } from "./entwurfsmodell.mjs";
 
 /* Die Rechtetabelle. Wortgleich zu MATRIX_STD in src/App.jsx — Änderungen
@@ -1336,7 +1338,11 @@ export function vollRueckfuellen(altM, neuM, sitzung) {
     aus.personen = neuM.personen.map((n) => {
       if (!n || typeof n !== "object") return n;
       const sichtbar = String(n.id) === String(sitzung.person) ? PERSONENFELDER : VOLL_PERSON;
-      return zusammenlegen(gespeichert.get(String(n.id)), n, (k) => sichtbar.includes(k));
+      /* Urlaubsangaben (urlaubsanspruch.mjs): SBV-Zeitraum und Vorarbeitgeber liest und schreibt nur die Leitung; den je
+         Jahr übernommenen Anspruch liest auch die Planung, schreiben kann ihn nur die Leitung. */
+      const leitung = siehtLeitungsfelder(sitzung.rolle);
+      return zusammenlegen(gespeichert.get(String(n.id)), n, (k) => (NUR_LEITUNG_FELDER.includes(k) ? leitung
+        : sichtbar.includes(k) && (leitung || k !== JAHRESANSPRUCH_FELD)));
     });
   }
   return aus;
@@ -2302,6 +2308,9 @@ export function zusammenfuehren(gespeichert, uebermitteltRoh, sitzung, optionen 
   /* Ebenso die Wertform der Arbeitszeitverteilung (Entscheidung 2026-12-12 Nr. 1, arbeitszeitverteilung.mjs). */
   const azvform = ergebnis && !ergebnis.verweigert ? arbeitszeitverteilungWertFehler(gespeichert, ergebnis) : null;
   if (azvform) ergebnis = { verweigert: azvform, code: AZV_UNGUELTIG_CODE, status: 422 };
+  /* Urlaubsangaben: Wertform; übernommene Ansprüche vergangener Jahre bleiben. */
+  const urlform = ergebnis && !ergebnis.verweigert ? urlaubsfelderWertFehler(gespeichert, ergebnis, Number(heuteBerlin().slice(0, 4))) : null;
+  if (urlform) ergebnis = { verweigert: urlform, code: URLAUB_UNGUELTIG_CODE, status: 422 };
   /* Selbstplanung: neue oder geänderte eigene Einträge mit den sperrenden Regeln des Browsers — für jede Rolle und
      jeden Speicherweg (selbstplanung-sperre.mjs). */
   const selbst = ergebnis && !ergebnis.verweigert ? selbstSperre(gespeichert, ergebnis, sitzung) : null;

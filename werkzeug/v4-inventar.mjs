@@ -170,6 +170,7 @@ export const ZUORDNUNG = {
   "src/ansichten/personal.jsx": ["personal", "Personal"],
   "src/ansichten/personalakte.jsx": ["personal", "Personalakte"],
   "src/ansichten/arbeitszeitverteilung.jsx": ["personal", "Personalakte: Arbeitszeitverteilung (Entscheidung 2026-12-12)"],
+  "src/ansichten/urlaubsanspruch.jsx": ["personal", "Personalakte: Urlaubsanspruch berechnen (Entscheidung 2026-12-12, 19:00)"],
   "src/ansichten/s34a.jsx": ["personal", "Nachweise: Bewachung nach § 34a GewO (Entscheidung 2026-12-12)"],
   "src/ansichten/planfreigabeschalter.jsx": ["einstellung", "Schalter Planfreigabe"],
   "src/ansichten/planstand.jsx": ["plan", "Planstand"],

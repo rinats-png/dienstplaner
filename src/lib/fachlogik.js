@@ -4,6 +4,7 @@ import { kontiKennzahlen } from "../../server/lib/modul-kontimodelle.mjs";
 import { uid, n1, eur, zahl, n2, sgn, zweiterZeiten } from "./format.js";
 import { nachtAnteil, imDienst, einheitenImZeitraum, einheitAm, einheitDienst, nachtschwelle, zyklusLaenge, versatzTageVon, schichtfolgeAm, teilzeitImModell, ohneSchichtfolge, imSchichtdienstAm } from "../../server/lib/fachpruefung.mjs";
 import { azvTag, anspruchVorschlag } from "../../server/lib/arbeitszeitverteilung.mjs";
+import { anspruchImJahr } from "../../server/lib/urlaubsanspruch.mjs";
 import { addDays, montag, toMin, dim_, pad, AUSGLEICH_WOCHEN, ausgleichszeitraum, DURCHSCHNITT_TAG, EBENEN, fenster, arbeitsEnde, dauer, stundengrenzeHinweis, REGELSTAND, between, kompetenzStand, dauerAm, ruhezeitWirksam } from "../regelwerk.js";
 import { heute, fKurz, fDatum, MON, fLang, zeitpunktText } from "./datum.js";
 import { MATRIX_STD, ROLLEN, rollenName, anzahlWort } from "./rollen.js";
@@ -754,7 +755,8 @@ export function urlaubskonto(m, p, jahr) {
       genommen += tage; zeilen.push({ ...a, tage });
     }
     /* WP-27: Ohne Kontoangaben (Betriebsrat) kein Anspruch — nicht NaN. */
-    const anspruch = typeof p.urlaubsanspruch === "number" ? p.urlaubsanspruch + (p.urlaubsuebertrag || 0) : null;
+    const basis = anspruchImJahr(p, jahr);   // übernommener Jahresanspruch, sonst der hinterlegte
+    const anspruch = basis === null ? null : basis + (p.urlaubsuebertrag || 0);
     /* Vorbelegung nach Arbeitstagen nur als Vorschlag — der gespeicherte Anspruch bleibt (Entscheidung Nr. 2). */
     const vs = anspruchVorschlag(m, p, jahr);
     return { anspruch, genommen, rest: anspruch === null ? null : anspruch - genommen, zeilen,

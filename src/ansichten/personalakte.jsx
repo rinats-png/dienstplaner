@@ -23,6 +23,7 @@ import { entgeltHinweis, entgeltZusatz } from "../abwesenheitsarten.js";
 import { EinsatzregelListe } from "./einsatzregelliste.jsx";
 import { EinsatzAuswertungKarte } from "../komponenten/einsatz-auswertung.jsx";
 import { ArbeitszeitverteilungKarte, OhneGutschriftHinweis } from "./arbeitszeitverteilung.jsx";
+import { UrlaubsanspruchKarte } from "./urlaubsanspruch.jsx";
 
 
 
@@ -238,6 +239,8 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
                 </div>); })()}
             {/* Entscheidung 2026-12-12 Nr. 1: Konfigurationsweg für Beschäftigte ohne feste Schichtfolge (nur staff.edit). */}
             {darf(sitz, "staff.edit") && <ArbeitszeitverteilungKarte m={m} p={p} akt={akt} jahr={jahr} />}
+            {/* Entscheidung 2026-12-12 (19:00) Abschnitt 4: Teil-, Mindest- und Zusatzurlaub, nur Leitung (auch serverseitig). */}
+            <UrlaubsanspruchKarte key={`${p.id}|${jahr}`} sitz={sitz} m={m} p={p} akt={akt} jahr={jahr} />
           </div>
         </div>
 

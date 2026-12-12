@@ -23,6 +23,7 @@
 import { einheitenOhneBedarf, einheitenBedarfNurEigene } from "./einheitsbedarf.mjs";
 import { einsatzbereicheSchichtSicht } from "./einsatzbereiche.mjs";
 import { planungsregelnAbleiten } from "./planungsregeln.mjs";
+import { SBV_FELD, VORURLAUB_FELD } from "./urlaubsanspruch.mjs";
 import { meldendePerson } from "./krankmeldung.mjs";
 import { RUNDENKOPF, nichtUebernommenNormal } from "./selbstplanung.mjs";
 import { BEFUND_KATALOG } from "./bestaetigungen.mjs";
@@ -120,7 +121,7 @@ function qualifikationenFremd(p, ctx) {
    Mutterschutz und Schwerbehinderung, die keine Ansicht der Person braucht. */
 const EIGENE_PERSON = [...PLAN, "bereich", "qualNachweise", "kompetenzNachweise",
   "einschraenkungen", "verfuegbarkeit", "wunschfrei", "stundenuebertrag", "startsaldo",
-  "urlaubsanspruch", "urlaubsuebertrag", "arbeitszeitverteilung", "email", "telefon", "mobil", "anschrift",
+  "urlaubsanspruch", "urlaubsanspruchJahr", "urlaubsuebertrag", "arbeitszeitverteilung", "email", "telefon", "mobil", "anschrift",
   "notfallkontakt", "zustellung", "pushSchluessel", "kalenderVerweis",
   "kalenderGeheim", "kalenderStand", "weckzeit", "benachrichtigung",
   "kontrastmodus", "feldmodus", "thema", "dichte", "tour", "einfuehrung",
@@ -230,6 +231,8 @@ export const ART9_FELDER = Object.freeze({
     Object.freeze({ feld: "mutterschutz", kategorie: "schwangerschaft" }),
     Object.freeze({ feld: "mutterschutzEinwilligungen", kategorie: "schwangerschaft" }),
     Object.freeze({ feld: "schwerbehindert", kategorie: "gesundheit" }),
+    /* Zeitraum der Schwerbehinderung für den Zusatzurlaub (§ 208 SGB IX): nur die Leitung (NUR_LEITUNG_FELDER). */
+    Object.freeze({ feld: "zusatzurlaubSbv", kategorie: "gesundheit" }),
     Object.freeze({ feld: "nachtvorsorge", kategorie: "gesundheit" }),
     Object.freeze({ feld: "einschraenkungen.wiedereingliederung", kategorie: "gesundheit" }),
     /* „keine Nacht“ kann eine Erkrankung verraten; hinaus geht es nur als neutrale Einsatzregel. */
@@ -309,7 +312,7 @@ export const ART9_FELDER = Object.freeze({
 export const SICHTFENSTER = { vorTage: 60, nachTage: 90 };
 
 const BEREICH_PERSON = [...PLAN, "bereich", "kompetenzNachweise", "einschraenkungen",
-  "verfuegbarkeit", "wunschfrei", "stundenuebertrag", "startsaldo", "urlaubsanspruch", "urlaubsuebertrag", "arbeitszeitverteilung",
+  "verfuegbarkeit", "wunschfrei", "stundenuebertrag", "startsaldo", "urlaubsanspruch", "urlaubsanspruchJahr", "urlaubsuebertrag", "arbeitszeitverteilung",
   "einarbeitung", "telefon", "mobil"];
 const POOL_PERSON = [...PLAN, "bereich", "kompetenzNachweise", "einschraenkungen",
   "verfuegbarkeit", "telefon", "mobil"];
@@ -1635,17 +1638,24 @@ export const VOLL_BETRIEB_WEG = ["tarif", "preisgestaltung", "preisversion", "pr
     sie beim Ändern der eigenen Anmeldeadresse fort). */
 export const VOLL_BETRIEB = Object.keys(BETRIEB).filter((f) => !VOLL_BETRIEB_WEG.includes(f));
 
+/** Urlaubsangaben, die ausschließlich die Leitung liest und schreibt (Entscheidung 2026-12-12, 19:00, Abschnitt 4). Bewusst
+    nicht in PERSONENFELDER: weder Planung noch Schichtverantwortung, Beschäftigte (auch die eigene Person; sie steht in ihrer
+    Auskunft nach Art. 15), Betriebsrat, Planer oder Export der Leitung bekommen sie. */
+export const NUR_LEITUNG_FELDER = Object.freeze([SBV_FELD, VORURLAUB_FELD]);
+export const siehtLeitungsfelder = (rolle) => rolle === "leitung" || rolle === "kunde";
+
 /** Eine Person in der Sicht von Planung und Leitung. */
-export function vollPersonSicht(p, ich) {
+export function vollPersonSicht(p, ich, rolle) {
   if (!p || typeof p !== "object") return p;
-  return nimm(p, gleich(p.id, ich) ? PERSONENFELDER : VOLL_PERSON);
+  const felder = gleich(p.id, ich) ? PERSONENFELDER : VOLL_PERSON;
+  return nimm(p, siehtLeitungsfelder(rolle) ? [...felder, ...NUR_LEITUNG_FELDER] : felder);
 }
 
 /** Der Betrieb in der Sicht von Planung und Leitung. */
 export function betriebSichtVoll(m, sitzung) {
   if (!m || typeof m !== "object") return m;
   const aus = nimm(m, VOLL_BETRIEB);
-  if (Array.isArray(m.personen)) aus.personen = m.personen.map((p) => vollPersonSicht(p, sitzung.person));
+  if (Array.isArray(m.personen)) aus.personen = m.personen.map((p) => vollPersonSicht(p, sitzung.person, sitzung.rolle));
   if (aus.einstellungen) aus.einstellungen = kiSteuerungSichtVoll(aus.einstellungen);
   return aus;
 }

@@ -690,6 +690,8 @@ export function anonymisiere(p) {
        ausgeschiedenen Menschen ohne jeden Zweck. */
     einschraenkungen: {},
     schutz: undefined,
+    zusatzurlaubSbv: undefined,
+    urlaubVorarbeitgeber: undefined,
     anonym: true,
     anonymSeit: undefined,
   };
