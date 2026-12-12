@@ -122,3 +122,14 @@ Inhalt: Korrekturen aus den Durchsichten WP-15/16 (Regelhinweise bei geteiltem D
 
 Sicherung vor dem Wechsel: Snapshot `3797c939…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
 Inhalt: „abweichend“ am geteilten Dienst erfasst beide Abschnitte (bereits freigegebene Angaben werden nicht umgeschrieben; Nachtrag per Korrektur durch die Leitung); ZEIT-Geräteangaben und Hinweise für die Leitung (nur mit Zeitmodell 2 und Plausibilitätsschalter, beide aus).
+
+## REL-APP-4j – Auslieferung 12.12.2026 07:13 UTC (aktuell produktiv)
+| Feld | Wert |
+|---|---|
+| Commit | `430366337f79be7fc672c9fe8c20c87b9654eccd` |
+| Image-ID (Digest) | `sha256:29a97cf028499a3b6728fb1a294c16e3ca51b185d0c2d208aa8590598619324f` |
+| Skript sha256 | `9295b10158cced6da426b47e81117e272e2a0dbc20d74b1049dae611979c189b` |
+| Rückweg | `centric-dp:ede4c80c` (`sha256:083a851c…`), Rückwegsatz `.vor-20261212T071311Z` |
+
+Sicherung vor dem Wechsel: Snapshot `5b0633f3…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
+Inhalt: Themenwechsel in „Prüfung“ rund 0,15 s statt mehrerer Sekunden (Prüfergebnisse byte-gleich); geleertes Tagesfeld in den Branchenmodulen reicht kein leeres Datum mehr weiter.
