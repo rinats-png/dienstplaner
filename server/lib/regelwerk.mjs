@@ -276,12 +276,20 @@ export function pausenAnwesenheit(d) {
 /* --------------------------------------------------------------------------
    § 5 ArbZG — RUHEZEIT
 
-   Elf Stunden ununterbrochen nach Beendigung der täglichen Arbeitszeit. In
-   Krankenhäusern und Pflegeeinrichtungen darf auf zehn verkürzt werden, wenn
-   der Ausgleich innerhalb eines Kalendermonats oder von vier Wochen erfolgt
-   (§ 5 Abs. 2) — aber nur als belegte Ausnahme mit Voraussetzungen und
-   Ausgleich. Dafür gibt es noch kein Datenmodell (eigenes Konzept:
-   docs/acc45/KONZEPT-ARBEITSZEIT-AUSNAHMEN.md, Freigabe offen). Darum gilt
+   Elf Stunden ununterbrochen nach Beendigung der täglichen Arbeitszeit —
+   beim geteilten Dienst ab Ende des letzten Abschnitts (ruhezeitStunden,
+   die eine Rechnung für alle Wege, Betreiberentscheidung 12.12.2026).
+   § 5 Abs. 2 erlaubt in den dort genannten Bereichen (Krankenhäuser und
+   andere Einrichtungen zur Behandlung, Pflege und Betreuung von Personen,
+   Gaststätten und andere Einrichtungen zur Bewirtung und Beherbergung,
+   Verkehrsbetriebe, Rundfunk, Landwirtschaft, Tierhaltung) eine Verkürzung
+   um höchstens eine Stunde, wenn jede Verkürzung innerhalb eines
+   Kalendermonats oder von vier Wochen durch eine andere Ruhezeit von
+   mindestens zwölf Stunden ausgeglichen wird — keine pauschale
+   Zehn-Stunden-Regel. Die Prüfung der Voraussetzungen steht in
+   ruhezeit-ausnahme.mjs (hinterlegt am Betrieb, nur org.edit) und wirkt
+   nur auf die Einordnung bei der Planfreigabe; die Grenze unten senkt sie
+   nicht (Konzept: docs/acc45/KONZEPT-ARBEITSZEIT-AUSNAHMEN.md). Darum gilt
    (Betreiberentscheidung 2026-11-29) für JEDE Ruhezeitprüfung die eine
    Rechnung ruhezeitLage: Die Einstellung des Betriebs darf die Grenze nur
    anheben, nie senken; fehlt sie oder ist sie ungültig, gelten die 11 h

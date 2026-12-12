@@ -159,7 +159,9 @@ export function pruefErgebnis(d) {
   const zahl = (v) => (Number.isInteger(v) && v >= 0 ? v : 0);
   const sperrend = Number.isInteger(b.sperrend) ? b.sperrend : 1;   // ohne Befunde: nicht freigebbar
   const e = { aenderungen: zahl(x.aenderungen), betroffene: zahl(x.betroffene), konflikte: zahl(x.konflikte), sperrend,
-    warnend: zahl(b.warnend), stammdatenGeaendert: x.stammdatenGeaendert === true };
+    warnend: zahl(b.warnend), stammdatenGeaendert: x.stammdatenGeaendert === true,
+    /* Bekannte Ruhezeitunterschreitungen (Betreiberentscheidung 12.12.2026, Abschnitt 3), vom Server gezählt. */
+    ruheUnter: zahl(istObjekt(x.ruhezeit) ? x.ruhezeit.unterschreitungen : 0), ruheAbs2: zahl(istObjekt(x.ruhezeit) ? x.ruhezeit.ausnahmenAbs2 : 0) };
   return { ...e, freigebbar: x.ok === true && e.sperrend === 0 && e.konflikte === 0 };
 }
 
