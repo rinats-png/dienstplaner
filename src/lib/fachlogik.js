@@ -738,17 +738,17 @@ export function urlaubskonto(m, p, jahr) {
         const eid = einheitAm(p, d);
         const nachFolge = () => !!schichtfolgeAm(m, p, d, () => eid && einheitDienst(m, eid, d));
         /* Entscheidung 2026-12-12 Nr. 2: Ein Urlaubstag nur, wo ohne Urlaub Arbeitspflicht bestanden hätte — sofern sie
-           hinterlegt ist (Arbeitszeitverteilung). Abgeschlossene Monate zählen wie bisher (keine rückwirkende Änderung).
+           hinterlegt ist (Arbeitszeitverteilung). Abgeschlossene Monate zählen nach der beim Abschluss festgehaltenen
+           Verteilung (az) — der Abschluss ändert den Stand nicht; ohne sie (Altabschluss) wie bisher nach der Folge.
            Ohne Schichtfolge und ohne Verteilung: wie bisher, die so vorläufig gezählten Tage gekennzeichnet (verteilungOffen). */
         let zaehlt;
-        if (freezeStatus(m, d.slice(0, 7))) zaehlt = nachFolge();
-        else {
-          const v = azvTag(p, d);
-          if (ohneSchichtfolge(m, p, d, eid)) {
-            if (v) zaehlt = v.arbeitstag;
-            else { zaehlt = nachFolge(); if (zaehlt) verteilungOffen++; }   // vorläufig gezählt
-          } else zaehlt = nachFolge() && (!v || v.arbeitstag);
-        }
+        const zu = !!freezeStatus(m, d.slice(0, 7));
+        const fm = zu ? (m.istEingefroren || {})[`${p.id}|${d.slice(0, 7)}`] : null;
+        const v = azvTag(zu ? { arbeitszeitverteilung: fm ? fm.az : null } : p, d);
+        if (ohneSchichtfolge(m, p, d, eid)) {
+          if (v) zaehlt = v.arbeitstag;
+          else { zaehlt = nachFolge(); if (zaehlt && !zu) verteilungOffen++; }   // vorläufig gezählt
+        } else zaehlt = nachFolge() && (!v || v.arbeitstag);
         if (zaehlt) { tage++; gezaehlt.add(d); }
       }
       genommen += tage; zeilen.push({ ...a, tage });

@@ -8,9 +8,9 @@
    ========================================================================== */
 import { ABW_WEITERE, entgeltStatus } from "./abwesenheitsarten.mjs";
 import { imDienst, imDienstZeitraum, einheitAm, planDienst, nachtschwelle, nachweisStand as fpNachweisStand, qualGueltig as fpQualGueltig } from "../fachpruefung.mjs";
-import { postenBesatzung as postenBesatzungRechnen, mindestFuer, mindestTagOffen, eingefrorenerMonat, abschlussLuecke, freezeStatus, sollMonat, sollZeitraum, nachtAnteilAm, eingefrorenerTag, eingefrorenerDienst } from "../isteinfrieren.mjs";
+import { postenBesatzung as postenBesatzungRechnen, mindestFuer, mindestTagOffen, eingefrorenerMonat, abschlussLuecke, freezeStatus, sollMonat, sollZeitraum, nachtAnteilAm, eingefrorenerTag, eingefrorenerDienst, feiertagFuer } from "../isteinfrieren.mjs";
 import { istEntwurfstag } from "../planfreigabe.mjs";
-import { dim_, pad, addDays, istNachtdienst } from "../regelwerk.mjs";
+import { dim_, pad, addDays, dow, istNachtdienst } from "../regelwerk.mjs";
 import { istVerfuegbar, zeitraumMonat, IST_NICHT_VERFUEGBAR, zeitraumBisMonat, istZeitFuer, ungeplanterDienst } from "../istdaten.mjs";
 import { gewertet } from "../lohnrechnung.mjs";
 import { heute } from "./zeit.mjs";
@@ -163,7 +163,8 @@ export function istStunden(m, p, ym) {
         if (es === "bezahlt" && h > 0) gg += h;
         else if (es === "ungeklaert" && (t.plan || h > 0)) ungeklaert++;
         /* Ohne Schichtfolge und ohne Arbeitszeitverteilung (Entscheidung 2026-12-12 Nr. 1): nicht still 0 h — gezählt. */
-        if (es !== "unbezahlt" && t.verteilungOffen) verteilungOffen++;
+        /* Wochenende und Feiertag zählen nicht mit: Das Soll kennt dort keine Stunden. */
+        if (es !== "unbezahlt" && t.verteilungOffen && dow(d) < 5 && !feiertagFuer(m, d, p)) verteilungOffen++;
         continue;
       }
       /* Ohne geplanten Dienst zählt nur ein gestempelter und von der Leitung

@@ -36,7 +36,7 @@
    ========================================================================== */
 /* Nachgezogen 2026-12-12 (Arbeitszeitverteilung, gs/vo am Abwesenheitstag): dieselbe fachliche Änderung wie in
    server/lib/isteinfrieren.mjs — der Vergleich prüft die Häppchen-Fassung, nicht die Fachregel. */
-import { gutschriftGrundlage } from "../../../server/lib/arbeitszeitverteilung.mjs";
+import { gutschriftGrundlage, azvEintraege } from "../../../server/lib/arbeitszeitverteilung.mjs";
 import { einheitAm, imDienst, einheitDienst, teilzeitDienst, landFuerEinheit, nachtAnteil, nachtschwelle, eintrittFehlt,
   planDienst, schichtmodellWirkungAm } from "../../../server/lib/fachpruefung.mjs";
 import { between, dow, addDays, toMin, fenster, uhrversatz, dim_, pad, dauerAm } from "../../../server/lib/regelwerk.mjs";
@@ -530,8 +530,11 @@ function personMonat(m, p, monat, tage, merk, ctx, ref) {
   }
   if (!im) return null;
   const s = sollMonat(m, p, monat);
+  /* Arbeitstage der Verteilung wie zum Abschluss (urlaubskonto): Der Abschluss ändert den Urlaubsstand nicht, eine spätere
+     Änderung erreicht den Monat nicht. Ohne Verteilung fehlt das Feld. */
+  const az = azvEintraege(p).map((e) => ({ ab: e.ab, tage: [...e.tage] }));
   return { tage: tageAus, monat: { ...(Number.isFinite(s) ? { s } : {}), z: [r2(z.nacht), r2(z.sonntag), r2(z.feiertag), r2(z.samstag)],
-    nn: naechte, i: imDienst(p, `${monat}-28`) ? 1 : 0, u: u ?? null } };
+    nn: naechte, i: imDienst(p, `${monat}-28`) ? 1 : 0, u: u ?? null, ...(az.length ? { az } : {}) } };
 }
 
 /** Die Monate des Jahres vor diesem ("2026-10" → "2026-01" … "2026-09"). */

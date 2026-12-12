@@ -13,6 +13,7 @@
    ========================================================================== */
 import { describe, it, expect } from "vitest";
 import { urlaubskonto } from "../src/lib/fachlogik.js";
+import { istEinfrieren } from "../server/lib/isteinfrieren.mjs";
 import { anspruchNachArbeitstagen, urlaubsReferenz, azvWertFehler } from "../server/lib/arbeitszeitverteilung.mjs";
 import { aktionenPlan } from "../src/app/aktionen/plan.js";
 import { neuePersonFormular } from "../src/ansichten/personal.jsx";
@@ -71,12 +72,39 @@ describe("Bestandsschutz", () => {
     expect(k.anspruch).toBe(30);
     expect(k.anspruchVorschlag).toBe(18);
   });
-  it("Tage in abgeschlossenen Monaten zählen wie zum Abschluss (alte Regel)", () => {
+  it("Altabschluss ohne festgehaltene Verteilung zählt wie bisher nach der Folge", () => {
     const azv = { arbeitszeitverteilung: [{ ab: "2026-01-01", tage: [0, 1, 2] }] };
     const offen = betrieb(WOCHE, azv);
     expect(urlaubskonto(offen.m, offen.p, 2026).genommen).toBe(3);
     const zu = betrieb(WOCHE, azv, { monatsabschluss: { "2026-03": { abgeschlossen: true } }, istEingefroren: { "*|2026-03": { v: 3, da: {} } } });
     expect(urlaubskonto(zu.m, zu.p, 2026).genommen).toBe(5);
+  });
+});
+
+describe("Monatsabschluss ändert den Urlaubsstand nicht", () => {
+  const MOFR = [{ ab: "2026-01-01", tage: [0, 1, 2, 3, 4] }];
+  const abschliessen = ({ m }) => {
+    const zu = { ...structuredClone(m), monatsabschluss: { "2026-03": { abgeschlossen: true, schema: 3 } } };
+    zu.istEingefroren = JSON.parse(JSON.stringify(istEinfrieren(zu, "2026-03")));
+    return { m: zu, p: zu.personen[0] };
+  };
+  const genommen = ({ m, p }) => urlaubskonto(m, p, 2026).genommen;
+  const folgeMoMi = { zyklus: { tage: ["F", "F", "F", "-", "-", "-", "-"] }, dienstarten: [{ id: "F", start: "06:00", ende: "14:00", pause: 30 }] };
+  it.each([
+    ["Verwaltung Mo–Fr", { imSchichtdienst: false, arbeitszeitverteilung: MOFR }, 5],
+    ["Schichtfolge, Verteilung nur Montag", { arbeitszeitverteilung: [{ ab: "2026-01-01", tage: [0] }] }, 1],
+    ["ohne Verteilung, Geschäftszimmer", { imSchichtdienst: false }, 3],
+    ["ohne Verteilung, Schichtfolge", {}, 3],
+  ])("%s: offen wie abgeschlossen", (_n, person, tage) => {
+    const offen = betrieb(WOCHE, person, folgeMoMi);
+    expect(genommen(offen)).toBe(tage);
+    expect(genommen(abschliessen(offen))).toBe(tage);
+  });
+  it("eine spätere Änderung der Verteilung erreicht den abgeschlossenen Monat nicht; ohne Verteilung kein Feld im Freeze", () => {
+    const zu = abschliessen(betrieb(WOCHE, { imSchichtdienst: false, arbeitszeitverteilung: MOFR }, folgeMoMi));
+    zu.m = { ...zu.m, personen: [{ ...zu.p, arbeitszeitverteilung: [{ ab: "2026-01-01", tage: [0] }] }] };
+    expect(genommen({ m: zu.m, p: zu.m.personen[0] })).toBe(5);
+    expect(abschliessen(betrieb(WOCHE, {}, folgeMoMi)).m.istEingefroren["p1|2026-03"]).not.toHaveProperty("az");
   });
 });
 

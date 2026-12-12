@@ -87,6 +87,10 @@ describe("ohne Verteilung: gekennzeichnet statt still 0 h", () => {
     expect(b).toHaveLength(1);
     expect(b[0].text).toContain("Arbeitszeitverteilung");
   });
+  it("Wochenende und Feiertag zählen nicht als Abwesenheitstage", () => {
+    /* 11.–17.05.2026: Mo–So mit Christi Himmelfahrt am 14.05. */
+    expect(ist(betrieb({ abwesenheiten: [["urlaub", "2026-05-11", "2026-05-17"]] })).verteilungOffen).toBe(4);
+  });
   it("ungültiger Altwert zählt als nicht hinterlegt (kein unterstelltes Modell)", () => {
     const x = betrieb({ person: { arbeitszeitverteilung: [{ ab: "kaputt", tage: [9] }] }, abwesenheiten: [["urlaub", ...WOCHE]] });
     expect(ist(x)).toMatchObject({ gutgeschrieben: 0, verteilungOffen: 5 });

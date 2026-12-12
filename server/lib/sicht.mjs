@@ -62,8 +62,8 @@ const liste = (w) => (Array.isArray(w) ? w : []);
 export const VERZEICHNIS_FELDER_EINGESCHRAENKT = Object.freeze(["v", "da", "zs", "rv"]);
 const verzeichnisEingeschraenkt = (v) => nimm(v, VERZEICHNIS_FELDER_EINGESCHRAENKT);
 /* Monatseintrag einer anderen Person im Bereich der Schichtverantwortung: Soll, Zuschläge, Nachtdienste,
-   Zugehörigkeit, Einheit — wie vor Schema 3. */
-export const MONAT_FELDER_BEREICH = Object.freeze(["s", "z", "nn", "i", "u"]);
+   Zugehörigkeit, Einheit — wie vor Schema 3; az: Arbeitstage zum Abschluss (wie arbeitszeitverteilung in BEREICH_PERSON). */
+export const MONAT_FELDER_BEREICH = Object.freeze(["s", "z", "nn", "i", "u", "az"]);
 /* Eingefrorenes Ist für Beschäftigte: eigene Einträge und das Verzeichnis des Betriebs („*|JJJJ-MM", gekürzt). */
 function eigenesIstEingefroren(w, ctx) {
   if (!w || typeof w !== "object" || Array.isArray(w)) return {};

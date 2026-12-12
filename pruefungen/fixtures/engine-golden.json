@@ -47,12 +47,12 @@
      "regelsatz": 1,
      "vorsorge": 76
     },
-    "sha": "e271446bf8e77257"
+    "sha": "defe37488a6685d8"
    },
    "besetzung": "3b27e98572263e5b",
    "personTag": "68fc13e0d925ebe4",
    "soll": "f64a703c52a56666",
-   "ist": "4c965b8547764942",
+   "ist": "88e4c524b68a1150",
    "konto": "0cb7415989c96655",
    "nachtTage": "ff06619d35fc3755",
    "kontoWerte": [
@@ -97,12 +97,12 @@
      "sonntagsfrei": 42,
      "vorsorge": 49
     },
-    "sha": "8c0ac9f7508b5e7f"
+    "sha": "ba5d87760d7608ab"
    },
    "besetzung": "1da4c9a899ed1689",
    "personTag": "3d10dfd98d7b7b29",
    "soll": "1e8e145f7f712dcf",
-   "ist": "fb48fbd933a1f098",
+   "ist": "1a4ec189ccaac2de",
    "konto": "1ad2f50c83522009",
    "nachtTage": "ba4779540a4a4aba",
    "kontoWerte": [
@@ -149,12 +149,12 @@
      "sonntagsfrei": 34,
      "vorsorge": 40
     },
-    "sha": "d0988a1d21399e40"
+    "sha": "fe7a9b6f0e5633af"
    },
    "besetzung": "26efd3d37aed229e",
    "personTag": "a9f1d5eedf8497ec",
    "soll": "c099602caeed3838",
-   "ist": "7983d03897de56be",
+   "ist": "62c68c67f6830c81",
    "konto": "f188435360ba9d2d",
    "nachtTage": "8938aed5a79df576",
    "kontoWerte": [

@@ -42,7 +42,7 @@ import { feiertag } from "./feiertage.mjs";
 import { kontoAbAus, kontobasis, monatsende } from "./stundenkonto-beginn.mjs";
 import { jahresAnfang, kontoImJahr, regelFuer, regelKurz, geraeumtVor, ERSTES_UEBERTRAG_JAHR } from "./stundenkonto-uebertrag.mjs";
 import { zuschlagsbasisRechnung, mitArbeitszeit, arbeitszeitAnteil } from "./zuschlagsbasis.mjs";
-import { gutschriftGrundlage } from "./arbeitszeitverteilung.mjs";
+import { gutschriftGrundlage, azvEintraege } from "./arbeitszeitverteilung.mjs";
 import { istZeitFuer, ungeplanterDienst, istVerfuegbar, UNGEPLANT_NAME, zeitraumMonat } from "./istdaten.mjs";
 
 export const IST_EINGEFROREN = "istEingefroren";
@@ -612,8 +612,11 @@ function personMonat(m, p, monat, tage, merk, ctx, ref) {
   }
   if (!im) return null;
   const s = sollMonat(m, p, monat);
+  /* Arbeitstage der Verteilung wie zum Abschluss (urlaubskonto): Der Abschluss ändert den Urlaubsstand nicht, eine spätere
+     Änderung erreicht den Monat nicht. Ohne Verteilung fehlt das Feld. */
+  const az = azvEintraege(p).map((e) => ({ ab: e.ab, tage: [...e.tage] }));
   return { tage: tageAus, monat: { ...(Number.isFinite(s) ? { s } : {}), z: [r2(z.nacht), r2(z.sonntag), r2(z.feiertag), r2(z.samstag)],
-    nn: naechte, i: imDienst(p, `${monat}-28`) ? 1 : 0, u: u ?? null } };
+    nn: naechte, i: imDienst(p, `${monat}-28`) ? 1 : 0, u: u ?? null, ...(az.length ? { az } : {}) } };
 }
 
 /** Die Monate des Jahres vor diesem ("2026-10" → "2026-01" … "2026-09"). */
