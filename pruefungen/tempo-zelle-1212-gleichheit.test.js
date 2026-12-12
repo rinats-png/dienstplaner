@@ -27,7 +27,8 @@ describe("Tempo Zelle 1212: gleiche Ergebnisse", () => {
     ["2026-11-03", "2026-11-16", 290, "9dcd0b2fb19f96bc"],
     ["2026-12-28", "2027-01-10", 256, "fb45ff2cbec28197"],
   ])("Planprüfung %s bis %s unverändert", (von, bis, anzahl, pruefsumme) => {
-    const b = mitTagesdatum("2026-11-03", () => pruefen(betrieb(), von, bis));
+    /* Sollwerte vor der Arbeitszeitverteilung (12.12.2026): deren neue Befunde gehören nicht zum Vergleich. */
+    const b = mitTagesdatum("2026-11-03", () => pruefen(betrieb(), von, bis)).filter((x) => x.art !== "arbeitszeitverteilung");
     expect([b.length, summe(b)]).toEqual([anzahl, pruefsumme]);
   });
 

@@ -42,7 +42,8 @@ describe("Tempo 1212: gleiche Ergebnisse", () => {
     expect(ruheWarnungen(ohne, zellen(ohne))).toEqual([]);
   });
   it("Planprüfung eines Monats unverändert (Befundtexte mit Zahlen)", () => {
-    const b = pruefen(betrieb(true), "2026-11-01", "2026-11-30");
+    /* Sollwerte vor der Arbeitszeitverteilung (12.12.2026): deren neue Befunde gehören nicht zum Vergleich. */
+    const b = pruefen(betrieb(true), "2026-11-01", "2026-11-30").filter((x) => x.art !== "arbeitszeitverteilung");
     expect([b.length, summe(b)]).toEqual([860, "f3195215ab4bffc5"]);
   });
 });
