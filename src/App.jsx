@@ -603,9 +603,11 @@ kbd.taste{display:inline-flex; align-items:center; justify-content:center; min-w
 /* Rechtstexte: auf dem Telefon steht die Auswahl über dem Text, nicht daneben */
 @media (max-width: 900px){ .rechtsraster{grid-template-columns:1fr !important; gap:16px !important;}
   .rechtsraster > nav{flex-direction:row !important; position:static !important; overflow-x:auto;} }
+/* transition-property:none: allein mit der kurzen Dauer startete jeder Themenwechsel an jedem Element einen Übergang
+   (Vorgabe transition-property:all) — in „Prüfung“ (~19 600 Elemente) sekundenlange Stilberechnung. */
 @media (prefers-reduced-motion: reduce){
   *{animation-duration:.01ms !important; animation-iteration-count:1 !important;
-    transition-duration:.01ms !important;}
+    transition-property:none !important; transition-duration:.01ms !important;}
   .toast-uhr i{animation:none; opacity:.5;}
   .toast{animation:none;}
   .sheet-back{animation:none;}

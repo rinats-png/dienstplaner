@@ -100,3 +100,36 @@ Inhalt: drei Karten für die Leitung (Probelauf, Hinweise, Einsätze im Monat; n
 
 Sicherung vor dem Wechsel: Snapshot `745d63a8…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
 Inhalt: Korrekturen aus den Durchsichten WP-16c (Monatsabschluss, Korrekturrevisionen) und WP-I8/I19 (Datumsgrenzen).
+
+## REL-APP-4h – Auslieferung 12.12.2026 06:49 UTC (aktuell produktiv)
+| Feld | Wert |
+|---|---|
+| Commit | `dfb9d971424f54bbe47cc8ae375fb22fb5fba267` |
+| Image-ID (Digest) | `sha256:78a5cd3e90718a6622a01524b511e5939488bc2a56e9788dac339fed11cf6b0c` |
+| Skript sha256 | `0a8e42dfc92850f86868b1bf4146cc9db87fafcbf524389e8c82cb2c2fdce7a6` |
+| Rückweg | `centric-dp:2188f5a2` (`sha256:db5b1d1a…`), Rückwegsatz `.vor-20261212T064843Z` |
+
+Vorher: 167 Testdateien (3610 Tests) grün, Typprüfung und Lint ohne Fehler. Sicherung vor dem Wechsel: Snapshot `03781c6e…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
+Inhalt: Korrekturen aus den Durchsichten WP-15/16 (Regelhinweise bei geteiltem Dienst, Ruhezeit, Schutz offener Anträge) und WP-07b/14c; keine hängenden Anfragen mehr beim Laden; Personalansicht ohne Überbreite; Altplan-Prüfkarte und Anmeldebremsen-Alarm (Schalter aus).
+
+## REL-APP-4i – Auslieferung 12.12.2026 07:08 UTC (aktuell produktiv)
+| Feld | Wert |
+|---|---|
+| Commit | `ede4c80c736d7e87ad25e36a4fbe5357b83541a1` |
+| Image-ID (Digest) | `sha256:083a851cc2fce249cea6c588bcd37a3372576b2eeb9ea1a20593aa1befdc7054` |
+| Skript sha256 | `10185b3e69000572136d18dc2a5051572ef957c14f950adeaed029939b60ba3e` |
+| Rückweg | `centric-dp:dfb9d971` (`sha256:78a5cd3e…`), Rückwegsatz `.vor-20261212T070808Z` |
+
+Sicherung vor dem Wechsel: Snapshot `3797c939…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
+Inhalt: „abweichend“ am geteilten Dienst erfasst beide Abschnitte (bereits freigegebene Angaben werden nicht umgeschrieben; Nachtrag per Korrektur durch die Leitung); ZEIT-Geräteangaben und Hinweise für die Leitung (nur mit Zeitmodell 2 und Plausibilitätsschalter, beide aus).
+
+## REL-APP-4j – Auslieferung 12.12.2026 07:13 UTC (aktuell produktiv)
+| Feld | Wert |
+|---|---|
+| Commit | `430366337f79be7fc672c9fe8c20c87b9654eccd` |
+| Image-ID (Digest) | `sha256:29a97cf028499a3b6728fb1a294c16e3ca51b185d0c2d208aa8590598619324f` |
+| Skript sha256 | `9295b10158cced6da426b47e81117e272e2a0dbc20d74b1049dae611979c189b` |
+| Rückweg | `centric-dp:ede4c80c` (`sha256:083a851c…`), Rückwegsatz `.vor-20261212T071311Z` |
+
+Sicherung vor dem Wechsel: Snapshot `5b0633f3…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
+Inhalt: Themenwechsel in „Prüfung“ rund 0,15 s statt mehrerer Sekunden (Prüfergebnisse byte-gleich); geleertes Tagesfeld in den Branchenmodulen reicht kein leeres Datum mehr weiter.

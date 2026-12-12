@@ -581,6 +581,7 @@ Umfang: nur Tests, keine Änderung an Zeitlogik in `server/` oder `src/`, an `.g
 
 - **ZEIT-B (Stufe 1):** Schritte 1 bis 5 im Code (Plan § 11); Schalter `CENTRIC_ZEITMODELL` genau 2, Vorgabe aus.
 - **ZEIT-D:** im Stempelweg hinter `CENTRIC_ZEIT_PLAUSIBILITAET` (Plan § 11.2), Vorgabe aus, nur an Stempeln mit Zeitmodell 2; Rest: Client-Hinweise (`monotonMs`, `letzterKontaktAm`), Anzeige für die Leitung, Informationstexte (E5), Beteiligung der Vertretung.
+- **ZEIT-D Rest (Zweig `fertig/zeit3-1212`):** Client-Hinweise und Anzeige für die Leitung gebaut, nur mit beiden Schaltern. Offen: Informationstexte (E5), Beteiligung der Vertretung; vor dem Einschalten Fehlalarme `UHRSPRUNG` prüfen (monotone Uhr steht auf manchen Geräten im Ruhezustand); das zweite Paar des geteilten Dienstes wird nicht geprüft.
 - **ZEIT-E Rest:** Auskunftserläuterung gebaut (`auskunft.mjs`); ICS-Zone (Z55) ohne Wirkung bei E1 und nicht gebaut.
 - **Matrix:** T-OFF-KONTAKT und T-OFF-SPRUNG serverseitig belegt (`zeit-d-plausibilitaet-stempelweg.test.js`, Handler, Zeitmodell 2 mit Schalter); T-PRIV-1 belegt (derselbe Test, `plaus` nur für Person und Leitung); T-LEG-3, T-ABS-1 und T-INV-7 sind in `zeitmodell-schreiber.test.js` benannt. T-RB-1 (a) braucht das als `vorherig` gelistete Bild (`CENTRIC_RUECKSPRUNG_BILD`) und bleibt Betreiberschritt; T-ZW/T-HIST/T-EXP-2/T-IDEM-2 bleiben offen (Zonenwechsel nicht in Release 1, E1). ZEIT-G (Opus-Review) steht aus.
 

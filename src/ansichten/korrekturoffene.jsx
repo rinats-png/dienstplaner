@@ -1,5 +1,5 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { darf } from "../lib/berechtigung.js";
 import { istUngeplant } from "../istdaten.js";
 import { personTag } from "../lib/fachlogik.js";
@@ -9,7 +9,10 @@ import { fKurz } from "../lib/datum.js";
 import { Pill, Btn } from "../ui/bausteine.jsx";
 import { MARKIERUNG_TEXT } from "../stempelvorgang.js";
 import { zweitesPaarFehltPruefer } from "../../server/lib/modul-stempelabschnitt.mjs";
-import { ZeitFormular } from "./korrekturen.jsx";
+import { ZeitFormular, monatGesperrt } from "./korrekturen.jsx";
+import { zweiterAbschnittLage } from "../../server/lib/schutzpruefung.mjs";
+import { pauseZuLang } from "../../server/lib/zeitregeln.mjs";
+import * as SP from "../speicher.js";
 
 /** Hinweis im Formular beim fehlenden zweiten Paar (GD-B2): was die Leitung tun kann. */
 export const ZWEITES_FEHLT_HINWEIS = "Das zweite Stempelpaar fehlt. Beginn und Ende des zweiten Abschnitts eintragen — oder beide Felder leer lassen, wenn bewusst nur ein Paar gewollt war: "
@@ -97,5 +100,74 @@ export function KorrekturOffene({ sitz, ym, akt, offenStart = null }) {
           Diese Tage wurden früher ohne Prüfung als bestätigt angelegt und zählen nicht im Stundenkonto. Mit der Prüfung — Pause und
           Grund — zählt der Dienst mit der gestempelten Dauer.</div>
         {altbestand.map((z) => zeile(z, "altbestand"))}</>)}
+    </div>);
+}
+
+/** Prüfung vor der Korrektur eines Falls aus dem Altbestand: null oder der Fehlertext (der allgemeine Speicherweg prüft die Lage nicht). */
+export function nachholFehler(datum, v) {
+  const z = v.zweiterAbschnitt;
+  if (z && !zweiterAbschnittLage({ start: v.start, ende: v.ende, zweiterAbschnitt: z }))
+    return "Der zweite Abschnitt muss hinter dem ersten liegen, ohne Überschneidung, höchstens 24 Stunden insgesamt.";
+  if (v.pause !== "" && v.pause !== undefined) {
+    const p = Number(v.pause);
+    if (!(Number.isInteger(p) && p >= 0 && p <= 180) || pauseZuLang(v.start, v.ende, p, datum, z))
+      return "Die Pause in Minuten angeben (0 bis 180), kürzer als die Anwesenheit.";
+  }
+  return null;
+}
+
+/**
+ * GD2-Altbestand für Leitung und Planung: freigegebene „abweichend“-Angaben, denen der zweite Abschnitt fehlt. Die Fälle
+ * erkennt der Server (nur lesend, alle Monate); korrigiert wird über `bestaetigeZeit` (mit Stempel: Stempelkorrektur).
+ * Ohne Fälle erscheint nichts.
+ */
+export function ZweiterAbschnittOffen({ sitz, akt, start = [] }) {
+  const m = sitz.mandant;
+  const [faelle, setFaelle] = useState(start);      // start: nur für die Prüfung der Liste
+  const [offen, setOffen] = useState(null);
+  const darfKorrigieren = darf(sitz, "staff.edit") && !!akt && !!akt.bestaetigeZeit;
+  useEffect(() => {
+    if (!darfKorrigieren) return undefined;
+    let da = true;
+    SP.zweiterAbschnittOffen().then((f) => { if (da) setFaelle(f); }).catch(() => {});
+    return () => { da = false; };
+  }, [darfKorrigieren, m.id]);
+  /* Was inzwischen hier korrigiert wurde, fällt sofort weg (der Stand des Servers folgt mit dem Speichern). */
+  const zeigen = !darfKorrigieren ? [] : faelle.filter((f) => {
+    const e = (m.erfassung || {})[`${f.personId}|${f.datum}`];
+    return !!e && e.korrigiert !== true && !e.zweiterAbschnitt;
+  });
+  if (!zeigen.length) return null;
+  return (
+    <div className="zeilenkacheln">
+      <b>{zeigen.length === 1 ? "1 freigegebene Zeit ohne zweiten Abschnitt" : `${zeigen.length} freigegebene Zeiten ohne zweiten Abschnitt`}</b>
+      <div className="plaus-hinweis">Geteilter Dienst: Diese abweichenden Angaben wurden mit nur einem Abschnitt freigegeben, die Ist-Stunden
+        sind womöglich zu niedrig. Beim Korrigieren den zweiten Abschnitt eintragen — beide Felder leer lassen, wenn er nicht gearbeitet wurde.</div>
+      {zeigen.map((f) => {
+        const person = m.personen.find((q) => String(q.id) === f.personId);
+        const kennung = `${f.personId}|${f.datum}`;
+        const zu = monatGesperrt(m, f.datum);
+        const eigen = !!sitz.person && String(sitz.person.id) === f.personId;
+        return (
+          <div key={kennung}>
+            <div className="zeilenkachel">
+              <span>{person ? `${person.vorname} ${person.nachname}` : f.personId} · {fKurz(f.datum)} · erfasst {f.start}–{f.ende}
+                {" "}· zweiter Abschnitt laut Plan {f.plan.start}–{f.plan.ende}</span>
+              {zu ? <Pill size="sm" tone="neutral">Monat abgeschlossen — Korrektur nur nach Wiederöffnen durch die Leitung</Pill>
+                : eigen ? <Pill size="sm" tone="neutral">Eigene Zeit — korrigiert eine andere Person</Pill>
+                  : offen !== kennung && <Btn size="sm" onClick={() => setOffen(kennung)}>Korrigieren</Btn>}
+            </div>
+            {offen === kennung && !zu && !eigen && (
+              <ZeitFormular start={f.start} ende={f.ende} pause={f.pause === undefined ? "" : f.pause} zweiter={{ start: "", ende: "" }}
+                knopf="Korrektur speichern" onAbbrechen={() => setOffen(null)}
+                onSenden={async (v) => {
+                  const fehler = nachholFehler(f.datum, v);
+                  if (fehler) return { fehler };
+                  if (await akt.bestaetigeZeit(person ? person.id : f.personId, f.datum, v.start, v.ende, v.grund, v.zweiterAbschnitt, v.pause) !== false)
+                    setOffen(null);
+                  return undefined;
+                }} />)}
+          </div>);
+      })}
     </div>);
 }

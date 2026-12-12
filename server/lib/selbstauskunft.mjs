@@ -27,6 +27,9 @@
         Pausencheck wie beim Stellen. Erst dann wird die Zeit Ist
         (bestaetigt: true) — mit Regelhinweisen (§ 3, § 4, § 5 ArbZG, MuSchG,
         JArbSchG), die nur Hinweise sind.
+     Geteilter Dienst (GD2): Eine abweichende Angabe nennt beide Abschnitte — `vorschlag.zweiterAbschnitt` { start, ende }
+     oder null (nicht gearbeitet) —, und die Abweichung zählt beide. Gespeicherte Anträge ohne dieses Feld werden nicht
+     umgeschrieben; ein offener abweichender lässt sich nicht mehr freigeben (nur ablehnen oder zurückziehen).
      5. Ablehnen (Begründung Pflicht) und Zurückziehen (nur die Person) lassen
         den Tag ohne Ist; die Entscheidung bleibt am Eintrag sichtbar, ein neuer
         Antrag ist möglich (der alte wandert in `verlauf`).
@@ -40,7 +43,8 @@
    Speichern weder anlegen noch ändern (erfassungZusammen übergeht Kopien).
    ========================================================================== */
 
-import { selbstauskunftPruefen, geplanterDienst, heuteBerlin, tagePlus } from "./zeiterfassung.mjs";
+import { selbstauskunftPruefen, geplanterDienst, heuteBerlin, tagePlus, ZWEITER_ABSCHNITT_FEHLT } from "./zeiterfassung.mjs";
+import { zweiterAbschnittLage } from "./schutzpruefung.mjs";
 import { regelHinweise } from "./zeitregeln.mjs";
 import { kalendertagEcht, UNGUELTIGER_KALENDERTAG } from "./betriebszeit.mjs";
 import { schreibwegPruefen, ZEITMODELL_UNBEKANNT_CODE, ZEITMODELL_UNBEKANNT_TEXT } from "./zeitmodell.mjs";
@@ -85,7 +89,8 @@ export function stempelAbgleich(m, personId, datum) {
 /**
  * Die Abweichung der Angabe vom geplanten Dienst — vom Server gerechnet.
  * @returns {{abweichend: boolean, marken: string[], beginnMin: number, endeMin: number, dauerMin: number,
- *   pauseMin: (number|null), plan: {dienst: string, start: string, ende: string, pause: number}} | null}  null: kein Plan
+ *   pauseMin: (number|null), plan: {dienst: string, start: string, ende: string, pause: number,
+ *   zweiterAbschnitt?: {start: string, ende: string}}} | null}  null: kein Plan; zweiterAbschnitt nur am geteilten Dienst
  */
 export function abweichungVomPlan(m, person, datum, eintrag) {
   const id = geplanterDienst(m, person, datum);
@@ -95,15 +100,20 @@ export function abweichungVomPlan(m, person, datum, eintrag) {
   const start = eintrag.start || da.start, ende = eintrag.ende || da.ende;
   const anw = (s, e) => ((min(e) - min(s) + 1440) % 1440) || 1440;
   const beginnMin = diff(start, da.start), endeMin = diff(ende, da.ende);
-  const dauerMin = anw(start, ende) - anw(da.start, da.ende);
+  /* GD2: Am geteilten Dienst zählt die Dauer beide Abschnitte; „wie geplant“ (beide leer) übernimmt auch den zweiten. */
+  const dz = zweiterAbschnittLage(da) ? da.zweiterAbschnitt : null;
+  const iz = dz && (eintrag.start || eintrag.ende ? eintrag.zweiterAbschnitt : dz);
+  const dauerMin = anw(start, ende) - anw(da.start, da.ende) + (dz ? (iz ? anw(iz.start, iz.ende) : 0) - anw(dz.start, dz.ende) : 0);
   const pauseMin = eintrag.pause === undefined ? null : Number(eintrag.pause) - planPause;
   const marken = [];
   if (beginnMin !== 0) marken.push("BEGINN");
   if (endeMin !== 0) marken.push("ENDE");
+  if (dz && (!iz || iz.start !== dz.start || iz.ende !== dz.ende)) marken.push("ABSCHNITT2");
   if (dauerMin !== 0) marken.push("DAUER");
   if (pauseMin !== null && pauseMin !== 0) marken.push("PAUSE");
   return { abweichend: marken.length > 0, marken, beginnMin, endeMin, dauerMin, pauseMin,
-    plan: { dienst: String(da.kurz || da.name || da.id), start: da.start, ende: da.ende, pause: planPause } };
+    plan: { dienst: String(da.kurz || da.name || da.id), start: da.start, ende: da.ende, pause: planPause,
+      ...(dz ? { zweiterAbschnitt: { start: dz.start, ende: dz.ende } } : {}) } };
 }
 
 /**
@@ -112,7 +122,7 @@ export function abweichungVomPlan(m, person, datum, eintrag) {
  * @param {any} person  die Person (aus m.personen)
  * @param {{personId: (string|number), name?: (string|null), rolle?: (string|null)}} von
  * @param {string} datum
- * @param {any} wert  { start, ende, grund, pause } wie bei selbstauskunftPruefen (ohne bestaetigt)
+ * @param {any} wert  { start, ende, grund, pause, zweiterAbschnitt } wie bei selbstauskunftPruefen (ohne bestaetigt)
  * @param {Date} jetzt
  * @param {string} id  Kennung des Antrags
  * @param {string} [heute]
@@ -138,7 +148,8 @@ export function selbstauskunftStellen(m, person, von, datum, wert, jetzt, id, he
   const abgleich = stempelAbgleich(m, person.id, String(datum));
   if (abgleich.ok === false) return { status: 409, grund: abgleich.grund, art: abgleich.art };
   const e = u.eintrag;
-  const vorschlag = { start: e.start, ende: e.ende, ...(e.pause !== undefined ? { pause: e.pause } : {}) };
+  const vorschlag = { start: e.start, ende: e.ende, ...(e.pause !== undefined ? { pause: e.pause } : {}),
+    ...(e.zweiterAbschnitt !== undefined ? { zweiterAbschnitt: e.zweiterAbschnitt } : {}) };
   const antrag = {
     id, status: "offen", gestellt: jetzt.toISOString(), von: wer(von),
     wieGeplant: e.start === null && e.ende === null,
@@ -213,22 +224,56 @@ export function selbstauskunftEntscheiden(m, r, durch, jetzt, opt = {}) {
   /* Plan und Angaben erneut prüfen, gemessen an dem Tag, an dem sie gestellt wurden (Rückblick-Frist). */
   const v = sa.vorschlag || {};
   const u = selbstauskunftPruefen(m, person, String(datum), { start: v.start ?? null, ende: v.ende ?? null, bestaetigt: true,
-    grund: sa.grund || "", ...(v.pause !== undefined ? { pause: v.pause } : {}) }, berlinTag(sa.gestellt));
+    grund: sa.grund || "", ...(v.pause !== undefined ? { pause: v.pause } : {}),
+    ...(v.zweiterAbschnitt !== undefined ? { zweiterAbschnitt: v.zweiterAbschnitt } : {}) }, berlinTag(sa.gestellt));
+  if (u.grund === ZWEITER_ABSCHNITT_FEHLT)
+    return { status: 409, art: "ZWEITER_ABSCHNITT_FEHLT", grund: "Der Antrag nennt nur einen Abschnitt des geteilten Dienstes — der zweite fiele weg. "
+      + "Er lässt sich nur noch ablehnen oder zurückziehen; danach beide Abschnitte angeben." };
   if (u.grund) return { status: 409, grund: `Der Antrag passt nicht mehr zum Plan: ${u.grund}`, art: "PLAN_GEAENDERT" };
   /* Der Plan, an dem die Abweichung markiert wurde, muss noch derselbe sein — auch bei „wie geplant“, wo sonst
      still der heutige Plan übernommen würde (Review 7). */
   const planJetzt = abweichungVomPlan(m, person, String(datum), u.eintrag);
-  if (!sa.abweichung || !planJetzt || JSON.stringify(sa.abweichung.plan) !== JSON.stringify(planJetzt.plan))
+  /* GD2: Vor GD2 gestellte Anträge haben den zweiten Abschnitt nicht am Plan — dort wird wie bisher nur der erste verglichen. */
+  const { zweiterAbschnitt: planZweiter, ...planErster } = planJetzt ? planJetzt.plan : {};
+  const planVergleich = planZweiter && sa.abweichung?.plan?.zweiterAbschnitt ? planJetzt.plan : planErster;
+  if (!sa.abweichung || !planJetzt || JSON.stringify(sa.abweichung.plan) !== JSON.stringify(planVergleich))
     return { status: 409, grund: "Der Antrag passt nicht mehr zum Plan: Der Plan dieses Tages hat sich seit dem Antrag geändert.", art: "PLAN_GEAENDERT" };
-  const e = u.eintrag;
+  /* „Nicht gearbeitet“ (null) steht nur am Antrag — an der Ist-Zeit fehlt das Feld, wie bei Stempel und Korrektur. */
+  const { zweiterAbschnitt: z2, ...erster } = u.eintrag;
+  const e = z2 ? u.eintrag : erster;
   const ist = { ...e, selbstauskunft: neuSa };
   const da = (m.dienstarten || []).find((d) => d && String(d.id) === String(geplanterDienst(m, person, String(datum))));
   const istZ = { start: e.start || (da && da.start), ende: e.ende || (da && da.ende),
     pause: e.pause !== undefined ? e.pause : (da && Number(da.pause)) || 0,
     /* „Wie geplant“ am geteilten Dienst: auch der zweite Abschnitt wird Ist — die Hinweise zählen ihn mit. */
-    ...(!e.start && !e.ende && da && da.zweiterAbschnitt ? { zweiterAbschnitt: da.zweiterAbschnitt } : {}) };
+    ...(z2 ? { zweiterAbschnitt: z2 } : (!e.start && !e.ende && da && da.zweiterAbschnitt ? { zweiterAbschnitt: da.zweiterAbschnitt } : {})) };
   const hinweise = regelHinweise(m, person.id, String(datum), istZ);
   return { antrag: neuSa, eintrag: ist, hinweise, mandant: { ...m, erfassung: { ...m.erfassung, [k]: ist } } };
+}
+
+/**
+ * GD2-Altbestand, nur lesend: freigegebene „abweichend“-Angaben an einem Tag mit geteiltem Dienst, die nur den ersten
+ * Abschnitt nennen (vor GD2 gestellt: am Vorschlag fehlt das Feld; null heißt dort „nicht gearbeitet“ und ist kein Fall)
+ * und seither nicht korrigiert wurden (Eintrag unverändert gegenüber dem Vorschlag, ohne `korrigiert`). Älteste zuerst.
+ */
+export function zweiterAbschnittNachzuholen(m) {
+  const erf = m && objekt(m.erfassung) ? m.erfassung : {};
+  const faelle = [];
+  for (const [k, e] of Object.entries(erf)) {
+    const sa = objekt(e) ? e.selbstauskunft : null;
+    if (!objekt(sa) || sa.status !== "genehmigt" || sa.wieGeplant === true || !objekt(sa.vorschlag)) continue;
+    const v = sa.vorschlag;
+    if (e.bestaetigt !== true || e.korrigiert === true || e.zweiterAbschnitt || Object.prototype.hasOwnProperty.call(v, "zweiterAbschnitt")) continue;
+    if (!v.start || !v.ende || e.start !== v.start || e.ende !== v.ende) continue;
+    const [personId, datum] = k.split("|");
+    const person = (m.personen || []).find((p) => p && String(p.id) === personId);
+    const id = person ? geplanterDienst(m, person, datum) : null;
+    const da = id ? (m.dienstarten || []).find((x) => x && String(x.id) === String(id)) : null;
+    if (!da || !zweiterAbschnittLage(da)) continue;
+    faelle.push({ personId, datum, start: e.start, ende: e.ende, ...(e.pause !== undefined ? { pause: e.pause } : {}),
+      plan: { start: da.zweiterAbschnitt.start, ende: da.zweiterAbschnitt.ende } });
+  }
+  return faelle.sort((a, b) => a.datum.localeCompare(b.datum) || a.personId.localeCompare(b.personId));
 }
 
 /** Offene Selbstauskünfte (für die Freigabe-Liste der Leitung und den Monatsabschluss), älteste zuerst. */

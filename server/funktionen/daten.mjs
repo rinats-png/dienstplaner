@@ -118,7 +118,7 @@ import { klaerungsfristStand, klaerungFristMonat, klaerungenImMonat, KLAERUNGSFR
   datenrettungVermerken, datenrettungAuftragSetzen } from "../lib/korrektur-klaerungsfrist.mjs";
 import { KRANK_SCHRITTE, krankSchrittErlaubt, krankmeldungMelden, krankmeldungSchritt, krankProtokollZeilen,
   krankmeldungMitteilungen, krankBenachrichtigungZeilen } from "../lib/krankmeldung.mjs";
-import { selbstauskunftStellen, selbstauskunftEntscheiden } from "../lib/selbstauskunft.mjs";
+import { selbstauskunftStellen, selbstauskunftEntscheiden, zweiterAbschnittNachzuholen } from "../lib/selbstauskunft.mjs";
 import { schreibKontext } from "../lib/schreibkontext.mjs";
 import { abschlussSperre, abschlussWiderspruch, abschliessenSchritte, wiederoeffnen, lohnexportBestaetigen, lohnexportFreigeben, korrekturBeginnen, korrekturFreigeben, korrekturVerwerfen, abgewiesenVermerken, letzteWiederoeffnung,
   monatAbgeschlossen, MONAT_ABGESCHLOSSEN, korrekturOffen, hatOffeneKorrektur, hatLaufendeKorrektur,
@@ -2044,6 +2044,9 @@ async function behandeln(req, context, ctx) {
         ...(schichtmodellPflegeAn() ? { schichtmodellPflege: true } : {}),
         /* W205 (A-7, § 13 JArbSchG, dunkel): Hinweis „Freizeit unter 12 h“ für Jugendliche in der Planprüfung der Oberfläche. */
         ...(jugendfreizeitAn() ? { jugendFreizeitHinweis: true } : {}),
+        /* ZEIT-D: Nur dann erfasst die Oberfläche die Hinweise zur Gerätezeit und zeigt der Leitung die Gründe. Nur mit
+           beiden Schaltern (plaus entsteht nur an Stempeln mit Zeitmodell 2); AUS: keine Angabe. */
+        ...(s.rolle !== "betreiber" && zeitPlausibilitaetAn() && zeitmodellZwei() ? { zeitPlausibilitaet: true } : {}),
         /* Auswertungskarten der Oberfläche: nur Kennzeichen für die Leitung; Inhalt und Rechte beim jeweiligen Weg. */
         ...(s.rolle === "leitung" && s.demo !== true && vorgabenProbelaufAn() ? { vorgabenProbelauf: true } : {}),
         ...(s.rolle === "leitung" && s.demo !== true && leitstandHinweiseAn() ? { leitstandHinweise: true } : {}),
@@ -4394,7 +4397,7 @@ async function behandeln(req, context, ctx) {
       if (!bZ.frei) return zuVielAntwort(bZ.wartet);
       if (s.person === null || s.person === undefined)
         return antwort({ fehler: "Dieser Zugang ist keiner Person zugeordnet." }, 400);
-      const { datum, start = null, ende = null, grund = "", pause } = rumpf || {};
+      const { datum, start = null, ende = null, grund = "", pause, zweiterAbschnitt } = rumpf || {};
 
       /* Lesen, Prüfen und Schreiben unter der Sperre des Raums, aus dem
          frisch gelesenen Stand (WP-02) — wie beim Stempeln: Eine
@@ -4428,7 +4431,8 @@ async function behandeln(req, context, ctx) {
         const fristZ = klaerungsfristAn() && /^\d{4}-\d{2}-\d{2}$/.test(String(datum ?? ""))
           && (await klaerungNoetig(store, mZ, personZ.id, heuteBerlin(), s.bestand)) ? klaerungFristMonat(String(datum)) : null;
         const rZ = selbstauskunftStellen(mZ, personZ, { personId: personZ.id, name: s.name || null, rolle: s.rolle }, String(datum),
-          { start, ende, grund, ...(pause === undefined || pause === null || pause === "" ? {} : { pause }) },
+          { start, ende, grund, ...(pause === undefined || pause === null || pause === "" ? {} : { pause }),
+            ...(zweiterAbschnitt === undefined ? {} : { zweiterAbschnitt }) },
           new Date(), `sa-${randomBytes(6).toString("hex")}`, heuteBerlin(), fristZ ? { selbstKlaerung: true, klaerungBis: fristZ } : {});
         if ("status" in rZ) {
           await protokoll("schreiben", kZ, "abgewiesen", `Zeit bestätigen: ${rZ.art ? rZ.art : rZ.status === 409 ? "schon erfasst" : spurGrund(rZ.grund)}`, { ...wer, tag: datum });
@@ -4446,6 +4450,21 @@ async function behandeln(req, context, ctx) {
         return antwort({ ok: true, datum, antrag: rZ.antrag, eintrag: rZ.eintrag, etag: ergZ.stand || null,
           ...(fristZ ? { hinweis: KLAERUNGSFRIST_HINWEIS_ANTRAG(fristZ) } : {}) });
       });
+    }
+
+    /* GD2-Altbestand: freigegebene „abweichend“-Angaben ohne zweiten Abschnitt. Nur lesend; dieselben Rechte wie die
+       Stempelkorrektur (staff.edit), nur der eigene Betrieb der Sitzung. Korrigiert wird über die vorhandenen Wege. */
+    if (pfad === "zweiter-abschnitt-offen" && req.method === "GET") {
+      const kN = kennung(req, s);
+      if (schreibumfang(s.rolle) === SCHREIBEN_NEIN || !darf(s.rolle, "staff.edit") || s.rolle === "betreiber") {
+        await protokoll("lesen", kN, "abgewiesen", `Zweiter Abschnitt offen · Rolle ${s.rolle}`, wer);
+        return antwort({ fehler: "Keine Berechtigung.", text: "Diese Liste sehen Leitung und Planung." }, 403);
+      }
+      const bN = await bremse("bestandlesen", kN);
+      if (!bN.frei) return zuVielAntwort(bN.wartet);
+      const mitN = await bestandLesenStreng(store, s.bestand);
+      const mN = mitN ? eigenerMandant(mitN.bestand, s) : null;
+      return antwort({ faelle: mN ? zweiterAbschnittNachzuholen(mN) : [] });
     }
 
     /* ------------- Selbstauskunft entscheiden (WP-15) -------------

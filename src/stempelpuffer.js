@@ -123,7 +123,7 @@ export async function speicherWaehlen(umgebung = globalThis) {
  * (stempelvorgang.js, positionHolen) — sonst null; mehr wird nicht abgelegt.
  */
 export async function erfassen(speicher, { art, datum = null, koord = null, positionGrund = null, inhaber, jetzt = new Date(), kennung = neueKennung,
-  offline = false, pause = null }) {
+  offline = false, pause = null, kontakt = null }) {
   if (art !== "start" && art !== "ende") throw new Error("Nur start oder ende.");
   if (!inhaber) throw new Error("Ohne Inhaber wird kein Stempel abgelegt.");
   const alle = await speicher.alle();
@@ -136,6 +136,8 @@ export async function erfassen(speicher, { art, datum = null, koord = null, posi
     zustand: "wartet", versuche: 0, naechsterVersuchAm: 0, fehler: null, quittung: null };
   /* Ohne Position nur der Grund als Code (Spezifikation B4) — nie ein Freitext, nie neben einer Koordinate. */
   if (!ev.koord && POSITION_GRUENDE.includes(positionGrund)) ev.positionGrund = positionGrund;
+  /* ZEIT-D: nur, wenn der Server die Plausibilitätsprüfung meldet (lib/zeit-hinweise.js); sonst fehlen die Felder. */
+  if (kontakt) { ev.letzterKontaktAm = kontakt.letzterKontaktAm; ev.monotonMs = kontakt.monotonMs; }
   await speicher.setzen(ev);
   return ev;
 }
@@ -160,6 +162,9 @@ export function antwortArt(status, daten) {
   if (status === 400 || status === 404 || status === 409 || status === 403 || status === 422) return "endgueltig";
   return "voruebergehend";                      // 0 (Netz), 408, 429, 5xx, 200 ohne ok
 }
+
+/** Quittiert oder abgesagt: Die Hinweise zur Gerätezeit (ZEIT-D) werden wie der Standort nicht mehr gebraucht. */
+const ohneHinweise = ({ letzterKontaktAm, monotonMs, ...rest }) => rest;
 
 /**
  * Die wartenden Ereignisse eines Inhabers senden — streng der Reihe nach.
@@ -193,7 +198,7 @@ export async function abarbeiten(speicher, inhaber, senden, { jetzt = () => Date
       const d = r.daten;
       /* Quittiert: Der Standort (nur im Geo-Modus abgelegt) wird nicht mehr
          gebraucht und bleibt nicht auf dem Gerät (Review A2, H8+). */
-      const neu = { ...versuch, koord: null, positionGrund: null, zustand: "bestaetigt", bestaetigtAm: new Date(jetzt()).toISOString(), fehler: null,
+      const neu = { ...ohneHinweise(versuch), koord: null, positionGrund: null, zustand: "bestaetigt", bestaetigtAm: new Date(jetzt()).toISOString(), fehler: null,
         quittung: { datum: d.datum || null, zeit: d.zeit || null, offline: !!d.offline, wiederholt: !!d.wiederholt,
           markierungen: Array.isArray(d.markierungen) ? d.markierungen : [] } };
       await speicher.setzen(neu);
@@ -201,7 +206,7 @@ export async function abarbeiten(speicher, inhaber, senden, { jetzt = () => Date
       if (beiQuittung) { try { beiQuittung(neu, d); } catch { /* Anzeige darf das Senden nicht stören */ } }
     } else if (art === "endgueltig") {
       const grund = (r.daten && (r.daten.text || r.daten.fehler)) || `Abgelehnt (Status ${r.status}).`;
-      await speicher.setzen({ ...versuch, koord: null, positionGrund: null, zustand: "abgelehnt", fehler: { grund: String(grund), code: (r.daten && r.daten.code) || null, status: r.status } });
+      await speicher.setzen({ ...ohneHinweise(versuch), koord: null, positionGrund: null, zustand: "abgelehnt", fehler: { grund: String(grund), code: (r.daten && r.daten.code) || null, status: r.status } });
       ergebnisse[ev.id] = { art: "abgelehnt", grund: String(grund) };
     } else if (art === "halt") {
       /* Der Versuch zählt nicht: Es lag an der Sitzung, nicht am Ereignis. */
@@ -266,13 +271,15 @@ export async function verwerfen(speicher, id, inhaber) {
 }
 
 /** Der Rumpf für /api/stempeln. `gesendetAm` ist die Uhr des Geräts beim Absenden. */
-export function rumpfFuer(ev, gesendet = new Date()) {
+export function rumpfFuer(ev, gesendet = new Date(), { mitHinweisen = true } = {}) {
   return { art: ev.art, datum: ev.datum || null, clientEventId: ev.id, erfasstAm: ev.erfasstAm,
     gesendetAm: gesendet.toISOString(), offline: !!ev.offline, inhaber: ev.inhaber,
     lat: ev.koord ? ev.koord.lat : null, lon: ev.koord ? ev.koord.lon : null,
     accuracy: ev.koord && typeof ev.koord.accuracy === "number" ? ev.koord.accuracy : null,
     ...(ev.art === "ende" && typeof ev.pause === "number" ? { pause: ev.pause } : {}),
-    ...(!ev.koord && POSITION_GRUENDE.includes(ev.positionGrund) ? { positionGrund: ev.positionGrund } : {}) };
+    ...(!ev.koord && POSITION_GRUENDE.includes(ev.positionGrund) ? { positionGrund: ev.positionGrund } : {}),
+    ...(mitHinweisen && typeof ev.letzterKontaktAm === "string"
+      ? { letzterKontaktAm: ev.letzterKontaktAm, monotonMs: ev.monotonMs } : {}) };
 }
 
 /** Wartezeit aus Retry-After (Sekunden oder HTTP-Datum) — oder null. */
