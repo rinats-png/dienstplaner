@@ -19,7 +19,9 @@ export function FreigabeKnopf({ sitz, ym, akt }) {
   const offen = offeneImMonat(m, ym);
   const offenRecht = offen.filter((b) => b.stufe === "recht").length;
   return (
-    <Btn kind={f ? "plain" : "primary"} onClick={() => {
+    <Btn kind={f ? "plain" : "primary"} onClick={(ev) => {
+      /* Der zweite Klick eines Doppelklicks trifft „Erneut freigeben“: sonst Stand 2 und jede Mitteilung doppelt. */
+      if (ev && ev.detail > 1) return;
       if (offen.length && typeof window !== "undefined" && !window.confirm(
         `Im Plan stehen ${offen.length} bewusst bestätigte Abweichungen${offenRecht ? `, davon ${offenRecht} gegen gesetzliche Vorgaben` : ""}. `
         + "Sie sind in der Prüfung einzeln aufgeführt. Plan trotzdem freigeben?")) return;
