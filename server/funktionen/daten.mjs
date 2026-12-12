@@ -785,7 +785,9 @@ async function behandeln(req, context, ctx) {
       return antwort({ ok: true, ...gemeinsameZugaenge(gebundenG, sB.bestand, ortG, Date.now()),
         ...(brGeltungServerAn() ? { brGeltung: brZugangsInventur(gebundenG, sB.bestand, ortG, Date.now()) } : {}),
         /* W213 (N-04): Inventur der Geltungsbereiche mit Vorher-/Nachher-Vergleich, nur mit dem Vorbereitungsschalter; lesend. */
-        ...(brZustaendigkeitVorbereitungAn() ? { vertretung: vertretungInventur(gebundenG, sB.bestand, ortG, Date.now()) } : {}) });
+        ...(brZustaendigkeitVorbereitungAn() ? { vertretung: vertretungInventur(gebundenG, sB.bestand, ortG, Date.now()) } : {}),
+        /* E7W-LISTE: nur ein Kennzeichen für die Oberfläche (Liste der Benennungen, POST /api/vertretung/liste); Inhalt und Rechte beim Weg. */
+        ...(vertretungswegAn() ? { vertretungListe: true } : {}) });
     }
 
     /* ------ W213 (N-04 b): Die Kundenleitung legt die Zuständigkeit eines Betriebsratszugangs ohne Person VOR der Aktivierung fest ------
