@@ -34,9 +34,10 @@ let jetzt = Date.UTC(2026, 10, 10, 9, 0, 15);
 const weiter = (s = 30) => { jetzt += s * 1000; vi.setSystemTime(jetzt); };
 const totp = (b32) => hotp(base32Dekodieren(b32), schrittZu(jetzt));
 
+let ohneKlaerung = false;
 const anfrage = async (handler, pfad, rumpf, token) => {
   /* Variante A: Identitäten geklärt wie durch den Betreiber (Prüfhilfe); die Klärung prüft identitaetsklaerung.test.js. */
-  if (pfad === "/api/einladung") await alleKlaeren(RAUM);
+  if (pfad === "/api/einladung" && !ohneKlaerung) await alleKlaeren(RAUM);
   nr += 1;
   const kopf = { host: WIRT, origin: `http://${WIRT}`, "content-type": "application/json",
     "x-forwarded-for": `10.67.${Math.floor(nr / 250) % 250}.${nr % 250}` };
@@ -211,6 +212,41 @@ describe("1. Leitung mit E-Mail-Konto als zweite Leitung (m1)", () => {
       expect(r.status, r.roh).toBe(403);
       expect(r.einladung).toBeUndefined();
     }
+  });
+
+  it("Variante A: E-Mail-Konto einer ungeklärten Leitung stimmt mit richtigen Angaben zu — zählt nicht", async () => {
+    const t = await angemeldet("a");
+    await alleKlaeren(RAUM);
+    const IK = await import("../server/lib/identitaetsklaerung.mjs");
+    const BS = await import("../server/lib/bestand.mjs");
+    const bestand = (await BS.bestandLesenStreng(laden(), RAUM, { merken: false })).bestand;
+    const m1 = bestand.mandanten.find((x) => x.id === "m1");
+    expect((await IK.klaerungZuruecknehmen(laden(), { raum: RAUM, m: m1, person: "b", von: "pruefung" })).ok).toBe(true);
+    ohneKlaerung = true;
+    try {
+      /* Keine andere geklärte Leitung: Absage vorab mit Klartext, bevor Angaben geprüft werden. */
+      const vorab = await einladen(t, "a", "p", perKonto("b"));
+      expect(vorab.status, vorab.roh).toBe(403);
+      expect(vorab.zweiteLeitung).toBe("klaerung");
+      expect(vorab.fehler).toContain("V Nb (Bestätigung vom Betreiber zurückgenommen)");
+      expect(vorab.einladung).toBeUndefined();
+      /* Mit einer weiteren, geklärten Konto-Leitung (c): b stimmt mit richtigen Angaben zu — zählt trotzdem nicht. */
+      await konto("c", { person: "c" });
+      ohneKlaerung = false; await alleKlaeren(RAUM); ohneKlaerung = true;
+      await IK.klaerungZuruecknehmen(laden(), { raum: RAUM, m: m1, person: "b", von: "pruefung" });
+      const r = await einladen(t, "a", "p", perKonto("b"));
+      expect(r.status, r.roh).toBe(403);
+      expect(r.zweiteLeitung).toBe("klaerung");
+      expect(r.fehler).toContain("deren Identität der Betreiber (noch) nicht bestätigt hat");
+      expect(r.einladung).toBeUndefined();
+      /* Die geklärte Leitung c kann zustimmen. */
+      const ok = await einladen(t, "a", "p", perKonto("c"));
+      expect(ok.status, ok.roh).toBe(200);
+    } finally {
+      ohneKlaerung = false;
+      await A.mitgliedschaftEntziehen(laden(), KO.c.id, RAUM).catch(() => {});
+    }
+    weiter(60);
   });
 
   it("mit Adresse, Passwort und Code aus der App entsteht die Einladung; am Vorgang steht die Zustimmung", async () => {

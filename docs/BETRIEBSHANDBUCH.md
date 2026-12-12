@@ -309,7 +309,14 @@ Rücksicherung des Bestands und die Kopie eines Betriebs setzen oder übertragen
 denselben Namen, zeigt die Konsole einen Hinweis.
 *Verfall:* Name (Vor- oder Nachname) geändert; neuer Zugang der Person (Code, Konto oder Kontoeinladung — er könnte von
 jemand anderem eingelöst sein; technische Umschlüsselung zählt nicht); Zurücknahme durch den Betreiber bei begründetem
-Zweifel. Personalnummer ändern oder entfernen, Rolle, Sperren eines Zugangs: kein Verfall. *Leitung:* Die Zugangsliste
+Zweifel. Personalnummer ändern oder entfernen, Rolle, Sperren eines Zugangs: kein Verfall.
+*Personalnummer und Pflicht:* Einträge mit gleicher Personalnummer gelten als dieselbe Person; diese Verknüpfung hält der
+Server außerhalb des Bestands fest (`server/lib/personenverknuepfung.mjs`, nur Kennungspaare) — bei jedem Schreiben des
+Bestands aus dem alten und dem neuen Stand (PUT, Import, Rücksicherung, alle Serverwege) und bei jeder Prüfung der zweiten
+Leitung. Spätere Änderung oder Entfernung der Nummer, ein neu gespeicherter oder importierter Eintrag hebt sie nicht auf:
+Die Pflicht für die eingeladene Person bleibt, und ein verknüpfter Eintrag der handelnden Leitung zählt nie als weitere
+Leitung. Bestandsfälle: Für Verknüpfungen, die bei Auslieferung bestehen, gilt das ab dem ersten Schreiben bzw. der ersten
+Prüfung; eine schon vor der Auslieferung entfernte Nummer ist nicht mehr zu sehen. *Leitung:* Die Zugangsliste
 zeigt je Leitungsperson „Identität vom Betreiber bestätigt“ oder „Identität offen: Grund“ und darüber die offenen Klärungen.
 *Ab Auslieferung für bestehende Betriebe:* Es gibt noch keine Bestätigung; bis der Betreiber klärt, scheitert jede
 Neueinladung, die eine Zustimmung braucht, mit dem Klartext oben. Betriebe ohne weitere Leitung und alle anderen Wege sind

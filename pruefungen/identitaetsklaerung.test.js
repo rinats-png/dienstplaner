@@ -333,3 +333,101 @@ describe("5. Betreiberweg und Zugangsliste", () => {
     expect(z.zugaenge.find((x) => x.person && x.person.id === "l2").identitaet).toEqual({ stand: "offen", grund: IK.GRUND.nie });
   });
 });
+
+describe("6. Personalnummer ändern oder entfernen hebt die Zustimmungspflicht nicht auf", () => {
+  const R = "ik-nummer";
+  let l1, l2b;
+  const ohneNummer = async (id, neu = "") => {
+    const b = await bestandVon(R);
+    b.mandanten[0].personen = b.mandanten[0].personen.map((p) => (p.id === id ? { ...p, personalnummer: neu } : p));
+    await schreiben(R, b.mandanten);
+  };
+  const pflicht = async (personId = "p1") => {
+    const r = await L.einladungAusstellen(laden(), { sitzung: sitzung(R, "l1", l1.schl), bestand: await bestandVon(R),
+      personId, jetzt: () => ms });
+    return r;
+  };
+  beforeAll(async () => {
+    ROLLE.p1alt = "planer";
+    /* p1alt: früherer Eintrag derselben Person (gleiche Nummer) mit gesperrtem Zugang mit Faktor; p1 hat noch keinen. */
+    await schreiben(R, [betrieb("m1", [person("l1"), person("l2"), person("l1b", { personalnummer: "PN-l1" }),
+      person("p1", { personalnummer: "PN-X" }), person("p1alt", { personalnummer: "PN-X" })])]);
+    l1 = await zugang(R, "m1", "l1");
+    await zugang(R, "m1", "l2");
+    l2b = await zugang(R, "m1", "l1b");
+    await zugang(R, "m1", "p1alt", { gesperrt: true });
+    for (const id of ["l1", "l2", "l1b"]) await klaeren(R, id);
+  });
+
+  it("Ausgang: gleiche Nummer — p1 braucht die Zustimmung", async () => {
+    const r = await pflicht();
+    expect(r.ok).toBe(false);
+    expect(r.zweiteLeitung).toBe("erforderlich");
+  });
+
+  it("Nummer bei der eingeladenen und der früheren Person entfernt bzw. geändert: Pflicht bleibt", async () => {
+    await ohneNummer("p1");
+    expect((await pflicht()).zweiteLeitung).toBe("erforderlich");
+    await ohneNummer("p1alt", "PN-ANDERS");
+    expect((await pflicht()).zweiteLeitung).toBe("erforderlich");
+  });
+
+  it("Person neu gespeichert bzw. importiert (ganzer Eintrag ersetzt, ohne Nummer): Pflicht bleibt", async () => {
+    const b = await bestandVon(R);
+    b.mandanten[0].personen = b.mandanten[0].personen.map((p) => (p.id === "p1"
+      ? { id: "p1", vorname: "Vera", nachname: "Muster-p1", rolle: "planer", bereich: "e1", status: "aktiv",
+        zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }] } : p));
+    await B.bestandSchreiben(laden(), R, { version: 9, mandanten: b.mandanten }, { durch: "Import" });
+    expect((await pflicht()).zweiteLeitung).toBe("erforderlich");
+  });
+
+  it("zweiter Eintrag der handelnden Leitung: auch nach Entfernen der Nummer (und Klärung) keine Zustimmung", async () => {
+    await ohneNummer("l1b");
+    await klaeren(R, "l1b");
+    const r = await L.einladungAusstellen(laden(), { sitzung: sitzung(R, "l1", l1.schl), bestand: await bestandVon(R),
+      personId: "p1", zweiteLeitung: { zugangscode: "IRRELEVANT-0000", zweifaktor: l2b.code() }, jetzt: () => ms });
+    expect(r.ok).toBe(false);
+    /* l1b ist keine weitere Leitung; zählt auch nicht in der Klärungsliste der Kandidaten. */
+    const p = await import("../server/lib/personenverknuepfung.mjs");
+    expect([...(await p.verknuepfte(laden(), R, "m1", ["l1"]))].sort()).toEqual(["l1", "l1b"]);
+  });
+
+  it("Bestandsfall ab Auslieferung: ohne Vermerk hält die erste Prüfung den heutigen Stand fest", async () => {
+    const R2 = "ik-bestandsfall";
+    await schreiben(R2, [betrieb("m1", [person("l1"), person("l2"), person("p1", { personalnummer: "PN-Y" }),
+      person("p1alt", { personalnummer: "PN-Y" })])]);
+    const a = await zugang(R2, "m1", "l1");
+    await zugang(R2, "m1", "l2");
+    await zugang(R2, "m1", "p1alt", { gesperrt: true });
+    for (const id of ["l1", "l2"]) await klaeren(R2, id);
+    /* Wie vor der Auslieferung: kein Vermerk. */
+    for (const b of (await laden().list({ prefix: "personenverknuepfung:" })).blobs) await laden().delete(b.key);
+    const erst = await L.einladungAusstellen(laden(), { sitzung: sitzung(R2, "l1", a.schl), bestand: await bestandVon(R2),
+      personId: "p1", jetzt: () => ms });
+    expect(erst.zweiteLeitung).toBe("erforderlich");
+    const b = await bestandVon(R2);
+    b.mandanten[0].personen = b.mandanten[0].personen.map((p) => (p.id === "p1" ? { ...p, personalnummer: "" } : p));
+    await schreiben(R2, b.mandanten);
+    const dann = await L.einladungAusstellen(laden(), { sitzung: sitzung(R2, "l1", a.schl), bestand: await bestandVon(R2),
+      personId: "p1", jetzt: () => ms });
+    expect(dann.zweiteLeitung).toBe("erforderlich");
+  });
+
+  it("Bestandsfall ohne vorherige Prüfung: das Schreiben selbst hält den alten Stand fest", async () => {
+    const R3 = "ik-bestandsfall-2";
+    await schreiben(R3, [betrieb("m1", [person("l1"), person("l2"), person("p1", { personalnummer: "PN-Z" }),
+      person("p1alt", { personalnummer: "PN-Z" })])]);
+    const a = await zugang(R3, "m1", "l1");
+    await zugang(R3, "m1", "l2");
+    await zugang(R3, "m1", "p1alt", { gesperrt: true });
+    for (const id of ["l1", "l2"]) await klaeren(R3, id);
+    for (const b of (await laden().list({ prefix: "personenverknuepfung:" })).blobs) await laden().delete(b.key);
+    const b = await bestandVon(R3);
+    b.mandanten[0].personen = b.mandanten[0].personen.map((p) => (p.id === "p1" ? { ...p, personalnummer: "" } : p));
+    await schreiben(R3, b.mandanten);
+    const r = await L.einladungAusstellen(laden(), { sitzung: sitzung(R3, "l1", a.schl), bestand: await bestandVon(R3),
+      personId: "p1", jetzt: () => ms });
+    expect(r.zweiteLeitung).toBe("erforderlich");
+  });
+});
+

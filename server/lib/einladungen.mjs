@@ -99,6 +99,7 @@ import { kontoZugangPruefen } from "./accountanmeldung.mjs";
 import { mailNormieren, mailBrauchbar } from "./adressen.mjs";
 import { kontofaktorBenachrichtigen } from "./kontofaktor-benachrichtigung.mjs";
 import { klaerungStand, klaerungenDesBetriebs } from "./identitaetsklaerung.mjs";
+import { verknuepfungenMerken, verknuepfte } from "./personenverknuepfung.mjs";
 import { ERSTEINRICHTUNG_ROLLEN, ersteinrichtungscodeAnlegen, ersteinrichtungscodesDesKontosWiderrufen }
   from "./zugangscode-ersteinrichtung.mjs";
 
@@ -289,7 +290,11 @@ async function zweiteLeitungPruefen(store, { sitzung: s, bestand, m, ziel, zweit
   /* Dieselbe Personalnummer ist dieselbe Person, auch unter zweiter Kennung. */
   const nummer = (id) => String(satz(id)?.personalnummer || "").trim();
   const zielNummer = nummer(ziel.person);
-  const zielIds = new Set([ziel.person, ...(zielNummer
+  /* Variante A: Die Verknüpfung über die Nummer ist serverseitig festgehalten (personenverknuepfung.mjs) — eine später
+     geänderte oder entfernte Nummer, ein neu gespeicherter oder importierter Eintrag hebt sie nicht auf. Zuerst den
+     heutigen Stand festhalten (Räume, die seit der Auslieferung nicht geschrieben wurden), dann die Verknüpften lesen. */
+  await verknuepfungenMerken(store, ziel.raum, bestand);
+  const zielIds = await verknuepfte(store, ziel.raum, m.id, [ziel.person, ...(zielNummer
     ? (m.personen || []).filter((x) => x && nummer(String(x.id)) === zielNummer).map((x) => String(x.id)) : [])]);
   let hatte = (await zugaengeMitFaktor(store, konten,
     (x) => [...zielIds].some((id) => kontoDerPerson(x, ziel.raum, bestand, m.id, id)))).size > 0;
@@ -304,7 +309,9 @@ async function zweiteLeitungPruefen(store, { sitzung: s, bestand, m, ziel, zweit
   const eigene = s.person === null || s.person === undefined || s.person === "" ? null : String(s.person);
   const tag = heuteBerlin(new Date(jetzt()));
   const gesperrteNummern = new Set([ziel.person, eigene].filter(Boolean).map(nummer).filter(Boolean));
-  const weitere = (person) => !zielIds.has(person) && person !== eigene
+  /* Festgehalten mit der handelnden Person verknüpfte Einträge zählen ebenso wenig als weitere Leitung. */
+  const eigeneIds = eigene ? await verknuepfte(store, ziel.raum, m.id, [eigene]) : new Set();
+  const weitere = (person) => !zielIds.has(person) && person !== eigene && !eigeneIds.has(person)
     && satz(person)?.rolle === "leitung" && !gesperrteNummern.has(nummer(person));
   const leitungen = await zugaengeMitFaktor(store, konten, (x) => !!x
     && x.person !== null && x.person !== undefined && weitere(String(x.person))
