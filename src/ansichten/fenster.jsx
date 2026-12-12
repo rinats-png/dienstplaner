@@ -1,5 +1,6 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
-import { useRef, useEffect } from "react";
+import { useRef } from "react";
+import { useDialogFokus } from "../ui/dialogfokus.js";
 
 /* ==========================================================================
    KONFLIKT
@@ -34,12 +35,9 @@ import { useRef, useEffect } from "react";
  */
 export function Fenster({ titel, breit = 520, onClose, children }) {
   const rahmen = useRef(null);
-  useEffect(() => {
-    const f = (e) => { if (e.key === "Escape") onClose(); };
-    window.addEventListener("keydown", f);
-    if (rahmen.current) rahmen.current.focus();
-    return () => window.removeEventListener("keydown", f);
-  }, [onClose]);
+  /* Fokus hinein, Tab bleibt darin, Escape schließt, Fokus zurück. Nur beim Öffnen: Ein neues onClose je Darstellung
+     darf den Fokus nicht aus einem Feld des Fensters zurück auf den Rahmen ziehen. */
+  useDialogFokus(rahmen, true, onClose, true);
 
   return (
     <div role="dialog" aria-modal="true" aria-label={titel}

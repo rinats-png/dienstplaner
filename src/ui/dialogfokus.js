@@ -14,7 +14,8 @@ import { useEffect, useRef } from "react";
 const FOKUSIERBAR = 'button:not([disabled]), [href], input:not([disabled]):not([type="hidden"]), '
   + 'select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-export function useDialogFokus(ref, offen, onClose) {
+/* zuoberst: für Fenster, die über einem offenen Blatt liegen — Escape schließt dann nur das Fenster, nicht auch das Blatt. */
+export function useDialogFokus(ref, offen, onClose, zuoberst = false) {
   const schliessen = useRef(onClose);
   schliessen.current = onClose;
 
@@ -37,12 +38,12 @@ export function useDialogFokus(ref, offen, onClose) {
       const letzte = felder[felder.length - 1];
       const innen = ref.current.contains(document.activeElement);
       if (!innen) { e.preventDefault(); (e.shiftKey ? letzte : erste).focus(); return; }
-      if (e.shiftKey && document.activeElement === erste) { e.preventDefault(); letzte.focus(); }
+      if (e.shiftKey && (document.activeElement === erste || document.activeElement === ref.current)) { e.preventDefault(); letzte.focus(); }
       else if (!e.shiftKey && document.activeElement === letzte) { e.preventDefault(); erste.focus(); }
     };
-    document.addEventListener("keydown", taste);
+    document.addEventListener("keydown", taste, zuoberst);
     return () => {
-      document.removeEventListener("keydown", taste);
+      document.removeEventListener("keydown", taste, zuoberst);
       if (vorher && typeof vorher.focus === "function" && document.contains(vorher)) vorher.focus();
     };
   }, [offen]); // eslint-disable-line react-hooks/exhaustive-deps -- ref und onClose werden über Refs gelesen

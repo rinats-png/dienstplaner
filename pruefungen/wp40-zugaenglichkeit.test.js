@@ -105,3 +105,27 @@ describe("Einrichtung und Konto", () => {
     expect(quelle).toContain('<input type="email" aria-label="E-Mail-Adresse"');
   });
 });
+
+/* 12.12.2026: Fokusführung, Tastenkürzel und Statusmeldungen der häufigen Abläufe (Verdrahtung über den Quelltext). */
+const quelleLf = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
+
+describe("Fokus und Meldungen", () => {
+  it("Bestätigungsfrage und Fenster führen den Fokus über den gemeinsamen Hook, als oberste Ebene", () => {
+    expect(quelleLf("src/ansichten/bestaetigungsfrage.jsx")).toContain("useDialogFokus(rahmen, true, onSchliessen, true)");
+    expect(quelleLf("src/ansichten/fenster.jsx")).toContain("useDialogFokus(rahmen, true, onClose, true)");
+    expect(quelleLf("src/ui/dialogfokus.js")).toContain('addEventListener("keydown", taste, zuoberst)');
+  });
+
+  it("Anträge: Kürzel entscheiden nicht mit Strg/Cmd/Alt, bei gehaltener Taste oder hinter einem Dialog", () => {
+    const q = quelleLf("src/ansichten/antraegegeteilt.jsx");
+    const sperre = q.indexOf("if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;");
+    expect(sperre).toBeGreaterThan(0);
+    expect(q.indexOf(`if (document.querySelector('[aria-modal="true"]')) return;`)).toBeGreaterThan(sperre);
+    expect(q.indexOf("akt.entscheideAntrag(aktueller.id, true)")).toBeGreaterThan(sperre);
+  });
+
+  it("Schnellsuche gibt den Fokus zurück; die Meldungsregion steht immer im Dokument", () => {
+    expect(quelleLf("src/ansichten/kommandoleiste.jsx")).toContain("vorher.focus()");
+    expect(quelleLf("src/App.jsx")).toContain('<div role="status" aria-live="polite">{hinweis && (\n        <div className="toast">');
+  });
+});

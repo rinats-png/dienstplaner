@@ -42,6 +42,9 @@ export function AntraegeGeteilt({ sitz, akt }) {
   useEffect(() => {
     const taste = (e) => {
       if (e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+      /* Strg+A, Cmd+G und gehaltene Tasten entscheiden nichts; hinter einem offenen Dialog auch kein Buchstabe. */
+      if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+      if (document.querySelector('[aria-modal="true"]')) return;
       const k = e.key.toLowerCase();
       if (k === "j" || e.key === "ArrowDown") { e.preventDefault(); setZeiger((z) => Math.min(alle.length - 1, z + 1)); }
       else if (k === "k" || e.key === "ArrowUp") { e.preventDefault(); setZeiger((z) => Math.max(0, z - 1)); }

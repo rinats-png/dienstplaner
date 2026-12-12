@@ -18,7 +18,12 @@ export function Kommandoleiste({ sitz, nav, akt, offen, onClose, gehZu, oeffneTa
   const feld = useRef(null);
   const treffer = useMemo(() => kommandoSuche(sitz, nav, q), [sitz.mandant, q, nav]);
 
-  useEffect(() => { if (offen && feld.current) { feld.current.focus(); setQ(""); setI(0); } }, [offen]);
+  useEffect(() => {
+    if (!offen || !feld.current) return undefined;
+    const vorher = document.activeElement;
+    feld.current.focus(); setQ(""); setI(0);
+    return () => { if (vorher && vorher.focus && document.contains(vorher)) vorher.focus(); };
+  }, [offen]);
   useEffect(() => { setI(0); }, [q]);
 
   const waehlen = (t) => {
@@ -77,6 +82,7 @@ export function Kommandoleiste({ sitz, nav, akt, offen, onClose, gehZu, oeffneTa
               else if (e.key === "ArrowUp") { e.preventDefault(); setI(Math.max(0, i - 1)); }
               else if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229) { e.preventDefault(); waehlen(treffer[i]); }
               else if (e.key === "Escape") onClose();
+              else if (e.key === "Tab") e.preventDefault();   // einziges Bedienfeld: der Fokus bleibt im Dialog
             }}
             placeholder="Ansicht, Person, Datum oder Aktion …"
             style={{ flex: 1, border: "none", outline: "none", background: "transparent",
