@@ -33,10 +33,15 @@ const ZU_GROSS = { ok: false, status: 413, code: "DATEI_ZU_GROSS", fehler: "Die 
 const IMPORT_AUS = { ok: false, status: 404, code: "IMPORT_AUS", fehler: "Der Dateiimport ist für diese Installation noch nicht freigeschaltet. Es wurde nichts übernommen. Die Tabelle lässt sich weiter als Text einfügen." };
 const NETZFEHLER = { ok: false, status: 0, code: "NETZ", fehler: "Keine Verbindung zum Server. Es wurde nichts übernommen." };
 
+const OHNE_INHALT = { code: "OHNE_INHALT", fehler: "Unvollständige Antwort des Servers. Bitte noch einmal versuchen." };
+/** Während der Übernahme lässt sich das Blatt nicht schließen: Ohne Zeitgrenze hielte eine hängende Antwort es für immer offen. */
+export const UEBERNAHME_ZEITGRENZE = 120000;
+
 async function antwortLesen(r) {
   let d = null;
   try { d = await r.json(); } catch { d = null; }
-  if (r.ok) return { ok: true, daten: d || {} };
+  /* 2xx ohne Inhalt (Proxy, Fangportal) ist keine Bestätigung. */
+  if (r.ok) return d && typeof d === "object" ? { ok: true, daten: d } : { ok: false, status: r.status, ...OHNE_INHALT };
   return { ok: false, status: r.status, code: (d && d.code) || "FEHLER",
     fehler: (d && d.fehler) || "Der Import ist fehlgeschlagen.", mehr: d || {} };
 }
@@ -71,7 +76,14 @@ export function erzeugeImportSchnittstelle({ fetchFn } = {}) {
     /** A2, Art schichtzyklus: Vorschau mit Prüfzeitraum (arbeitszeitrechtliche Prüfung am Server) und Wahlen je Modell und Zeile. */
     schichtVorschau: ({ vorgang, von, bis, modelle, entscheidungen }) =>
       json(IMPORT_PFADE.vorschau, { vorgang, von, bis, modelle, entscheidungen }),
-    uebernahme: ({ vorgang, bestaetigung }) => json(IMPORT_PFADE.uebernahme, { vorgang, bestaetigung }),
+    uebernahme: async ({ vorgang, bestaetigung }) => {
+      const abbruch = new AbortController();
+      const uhr = setTimeout(() => abbruch.abort(), UEBERNAHME_ZEITGRENZE);
+      try {
+        return await senden(IMPORT_PFADE.uebernahme, { headers: { "content-type": "application/json" },
+          body: JSON.stringify({ vorgang, bestaetigung }), signal: abbruch.signal });
+      } finally { clearTimeout(uhr); }
+    },
     verwerfen: ({ vorgang }) => json(IMPORT_PFADE.verwerfen, { vorgang }),
   };
 }

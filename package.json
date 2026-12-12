@@ -215,7 +215,7 @@
     "pruefung:sammelpruefung": "node werkzeug/sammelpruefung.mjs --trocken && vitest run pruefungen/sammelpruefung.test.js",
     "sammelpruefung": "node werkzeug/sammelpruefung.mjs",
     "pruefung:app-aufbau": "vitest run pruefungen/wp39-app-aufbau.test.js --testTimeout=60000",
-    "pruefung:einladungen": "vitest run pruefungen/zugangstoer-weg-ins-konto.test.js pruefungen/einladungen.test.js pruefungen/einladungen-oberflaeche.test.js pruefungen/abn-a2-s2-sicherheit.test.js pruefungen/stoerung-verwaltung.test.js",
+    "pruefung:einladungen": "vitest run pruefungen/zugangstoer-weg-ins-konto.test.js pruefungen/einladungen.test.js pruefungen/einladungen-oberflaeche.test.js pruefungen/abn-a2-s2-sicherheit.test.js pruefungen/stoerung-verwaltung.test.js pruefungen/stoerung-stammdaten.test.js",
     "pruefung:b3-zugaenge": "vitest run pruefungen/b3-1-zugangsinventur.test.js pruefungen/w74-selbststart-modus.test.js pruefungen/b3-3-selbststart-personengebunden.test.js pruefungen/b3-platzhalter-p18-wege-ist.test.js pruefungen/w57-b3-platzhalter.test.js pruefungen/w79-f1-abschluss-platzhalter.test.js pruefungen/w61-b3-2-zugangsuebergang.test.js pruefungen/n04-ui-zustaendigkeiten.test.js pruefungen/e7w-liste-ui.test.js",
     "pruefung:modulpruefung": "vitest run pruefungen/w64-modulpruefung.test.js pruefungen/w236-modulpruefung-kandidat.test.js",
     "pruefung:schreibhalt-last": "vitest run pruefungen/schreibhalt-last.test.js --testTimeout=120000",

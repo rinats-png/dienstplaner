@@ -1797,7 +1797,15 @@ if (typeof window !== "undefined") {
 /* --------------------------- Sicherungskopien ---------------------------- */
 const SICHERUNG_OFFEN = "Keine Antwort vom Server — ob die Sicherung angelegt wurde, ist offen. Bitte vor einem neuen Versuch "
   + "in der Liste „Sicherungen“ nachsehen.";
-export async function sicherung() {
+/* Doppelklick: Solange eine Sicherung läuft, hängt sich jeder weitere Aufruf an sie. */
+let sicherungLaeuft = null;
+export function sicherung() {
+  if (!sicherungLaeuft) sicherungLaeuft = sicherungSenden().finally(() => { sicherungLaeuft = null; });
+  return sicherungLaeuft;
+}
+async function sicherungSenden() {
+  /* Eine noch wartende Eingabe gehört in die Kopie des „heutigen Standes“. */
+  try { await schreibenAbschliessen(); } catch { /* bleibt ausstehend und wird gemeldet */ }
   let r;
   try { r = await ruf("sicherung", { method: "POST" }); }
   catch (e) {
@@ -1805,7 +1813,8 @@ export async function sicherung() {
       ? "Deine Sitzung ist beendet — es wurde keine Sicherung angelegt. Bitte erneut anmelden." : SICHERUNG_OFFEN);
   }
   const { status, daten } = r;
-  if (status === 502 || status === 504) throw new Error(SICHERUNG_OFFEN);
+  /* 5xx ohne die ausdrückliche Absage kann nach dem Anlegen gekommen sein; 200 ohne ok bestätigt nichts. */
+  if ((status >= 500 && daten?.code !== "SICHERUNG_FEHLGESCHLAGEN") || (status === 200 && daten?.ok !== true)) throw new Error(SICHERUNG_OFFEN);
   /* Eine Absage ist keine angelegte Sicherung — vorher meldete die
      Oberfläche „Sicherung angelegt“, gleich was der Server sagte. */
   if (status !== 200) throw new Error(daten?.fehler || "Die Sicherung wurde nicht angelegt.");
