@@ -1827,7 +1827,7 @@ function AppInnen() {
   /* B-P3: Die Leiste „Nicht gespeichert“ (mit Ausweg: Datei sichern, neu anmelden, neu laden) und das Konfliktfenster
      gelten in beiden Schalen — vorher nur in der Rechneransicht, am Telefon scheiterte Speichern ohne stehenden Hinweis. */
   const nichtGespeichertLeiste = (
-    <NichtGespeichert lage={nichtGespeichert} melde={melde}
+    <NichtGespeichert lage={nichtGespeichert} melde={melde} personen={sitz.mandant && sitz.mandant.personen}
       aufGeloest={() => setNichtGespeichert(null)}
       onKonflikt={() => { const d = SP.konfliktLage(); if (d) setKonflikt({ ...d, meiner: ref.current }); else if (SP.konfliktOhneAbsage()) verwerfenMitRueckfrage(); }} />);
   const konfliktBlock = konflikt ? (

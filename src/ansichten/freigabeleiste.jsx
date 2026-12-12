@@ -16,9 +16,18 @@ const offeneImMonat = (m, ym) => {
 export const ruheImMonat = (m, ym) => ruhezeitUnterschreitungen(m, ym,
   { dienstAm: (p, d) => (abwesenheitAm(m, p.id, d) ? null : personTag(m, p, d).dienstId || null) });
 
+/** Ist im ganzen Monat niemand für einen Dienst eingeteilt? */
+export const ohneBesetzung = (m, ym) => {
+  const [y, mo] = ym.split("-").map(Number);
+  const tage = Array.from({ length: dim_(y, mo - 1) }, (_, i) => `${ym}-${pad(i + 1)}`);
+  return !m.personen.some((p) => tage.some((d) => personTag(m, p, d).dienstId));
+};
+
 /** Text der Rückfrage vor der Freigabe; null, wenn nichts zu nennen ist. Eine Bestätigung hier ist keine rechtliche Ausnahme. */
-export function freigabeRueckfrage(offen, offenRecht, ruhe) {
+export function freigabeRueckfrage(offen, offenRecht, ruhe, leer = false) {
   const teile = [];
+  if (leer) teile.push("In diesem Monat ist noch niemand für einen Dienst eingeteilt. Mit der Freigabe wird der leere Plan "
+    + "verbindlich, und alle werden benachrichtigt.");
   if (ruhe.unterschreitungen) teile.push(`Im Plan stehen ${ruhe.unterschreitungen} Ruhezeit${ruhe.unterschreitungen === 1 ? "" : "en"} unter 11 Stunden (§ 5 ArbZG, `
     + "beim geteilten Dienst ab Ende des letzten Abschnitts). Sie werden an der Freigabe vermerkt und gelten nicht als regelkonform. "
     + "Eine Bestätigung hier ist keine rechtliche Ausnahme; eine Verkürzung nach § 5 Abs. 2 ArbZG zählt nur mit hinterlegten Voraussetzungen und nachgewiesenem Ausgleich.");
@@ -40,7 +49,7 @@ export function FreigabeKnopf({ sitz, ym, akt }) {
     <Btn kind={f ? "plain" : "primary"} onClick={(ev) => {
       /* Der zweite Klick eines Doppelklicks trifft „Erneut freigeben“: sonst Stand 2 und jede Mitteilung doppelt. */
       if (ev && ev.detail > 1) return;
-      const frage = freigabeRueckfrage(offen.length, offenRecht, ruheImMonat(m, ym));
+      const frage = freigabeRueckfrage(offen.length, offenRecht, ruheImMonat(m, ym), ohneBesetzung(m, ym));
       if (frage && typeof window !== "undefined" && !window.confirm(frage)) return;
       akt.freigeben(ym); }}>
       {f ? "Erneut freigeben" : "Plan freigeben"}</Btn>);

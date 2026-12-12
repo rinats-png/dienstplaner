@@ -5,7 +5,7 @@ import { C } from "../farben.js";
 import { klickbar, Card, CardHead, Lab, Rubrik, Btn, H1, Pill } from "../ui/bausteine.jsx";
 import { NUM } from "../ui/thema.js";
 import { heute } from "../lib/datum.js";
-import { n1 } from "../lib/format.js";
+import { n1, istPlatzhalterName } from "../lib/format.js";
 import { Icon } from "../gestalt/icons.jsx";
 import { Kennzahlen } from "../gestalt/ansichten.jsx";
 import { darf } from "../lib/berechtigung.js";
@@ -33,7 +33,7 @@ export const ABLAUF = [
     kurz: "Menschen erfassen, Zugangsarten vergeben",
     was: "Wer im Betrieb arbeitet — einzeln angelegt oder aus einer Liste eingelesen. Danach bekommt jede Person eine Zugangsart, die bestimmt, was sie sehen und ändern darf.",
     warum: "Ohne Personal bleibt der Plan leer. Die Zugangsart entscheidet über Rechte und wirkt auf die monatlichen Kosten.",
-    fertig: (m) => m.personen.filter((p) => imDienst(p, heute()) && p.imSchichtdienst !== false).length >= 2,
+    fertig: (m) => m.personen.filter((p) => imDienst(p, heute()) && p.imSchichtdienst !== false && !istPlatzhalterName(p)).length >= 2,
     stand: (m) => {
       const n = m.personen.filter((p) => imDienst(p, heute())).length;
       const pl = m.personen.filter((p) => ["planer", "subplaner"].includes(p.rolle)).length;

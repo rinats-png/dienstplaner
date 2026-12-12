@@ -32,6 +32,12 @@ test.describe("Weg ins Konto unter Störung", () => {
     da = true;
     await page.getByRole("button", { name: "Einladung einlösen" }).click();
     await expect(page.locator("[data-zugangscode]")).toHaveText("PROB-EPRO-BEPR");
+    /* 12.12.: Der Code lässt sich ins Anmeldefeld übernehmen; angemeldet wird erst mit „Anmelden“. */
+    await expect(page.getByRole("button", { name: "Code kopieren" })).toBeVisible();
+    await page.getByRole("button", { name: "Zur Anmeldung" }).click();
+    await expect(page.locator("#code")).toHaveValue("PROB-EPRO-BEPR");
+    await expect(page.locator("#code")).toBeFocused();
+    await expect(page.locator("[data-zugangscode]")).toBeVisible();
     page.removeAllListeners("dialog");   // hilfen.mjs bestätigt sonst jede Rückfrage
     page.once("dialog", (d) => d.dismiss());
     await page.getByRole("button", { name: "Einladung schließen" }).click();

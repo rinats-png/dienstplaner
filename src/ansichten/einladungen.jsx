@@ -280,6 +280,7 @@ export function Einladungen({ sitz, api = SP }) {
   return (
     <Card style={{ marginTop: 16 }}>
       <CardHead>Zugang einladen</CardHead>
+      <div style={{ padding: "16px 24px 20px" }}>
       <p style={{ fontSize: 13.5, color: C.dim, lineHeight: 1.6, margin: "0 0 12px", maxWidth: "70ch" }}>
         Eine Person aus der Personalliste einladen. Sie löst die Einladung auf der Anmeldeseite ein (oder öffnet den
         Link) und bekommt dabei ihren persönlichen Zugangscode — mit der Rolle, die in der Personalliste steht.
@@ -330,6 +331,7 @@ export function Einladungen({ sitz, api = SP }) {
       {hinweis && <p role="status" className="leise">{hinweis}</p>}
       {liste && <EinladungsListe liste={liste.einladungen} neu={liste.neuEingeloest} onWiderrufen={widerrufen}
         onSperren={api.zugangSperren ? sperren : null} laeuft={laeuft} />}
+      </div>
     </Card>);
 }
 
@@ -352,7 +354,7 @@ export function FaktorcodeErgebnis({ ergebnis, onVerbergen }) {
 
 /** Auf der Anmeldeseite: ein Verweis, der das Einlösen aufklappt. Eigener Zustand, damit die Anmeldeseite keinen braucht.
     Kam die Seite über einen Einladungslink, ist das Feld schon offen und gefüllt. */
-export function EinladungEinstieg({ api = SP, F = C }) {
+export function EinladungEinstieg({ api = SP, F = C, onAnmelden = null }) {
   const [vorgabe] = useState(() => mitgebrachteEinladung());
   const [offen, setOffen] = useState(!!vorgabe);
   /* Schließen verwirft die Ansicht samt Code: während des Einlösens gar nicht, danach erst nach Rückfrage. */
@@ -368,7 +370,8 @@ export function EinladungEinstieg({ api = SP, F = C }) {
         style={{ border: "none", background: "transparent", color: F.accent, fontFamily: "inherit",
           fontSize: 13.5, fontWeight: 600, cursor: "pointer", padding: 0 }}>
         {offen ? "Einladung schließen" : "Ich habe eine Einladung"}</button>
-      {offen && <EinladungAnnehmen api={api} F={F} vorgabe={vorgabe || ""} onLage={(l) => { lage.current = l; }} />}
+      {offen && <EinladungAnnehmen api={api} F={F} vorgabe={vorgabe || ""} onLage={(l) => { lage.current = l; }}
+        onAnmelden={onAnmelden} />}
     </div>);
 }
 
@@ -382,7 +385,24 @@ export function darfSchliessen(lage, win) {
 /* Eine Einladung gilt genau einmal: Ging die Antwort mit dem Code verloren, hilft nur eine neue von der Leitung. */
 export const VERLORENE_ANTWORT = " Brach beim Einlösen die Verbindung ab, bitte die Leitung, den Zugang zu sperren und dich neu einzuladen.";
 
-export function EinladungAnnehmen({ api = SP, F = C, vorgabe = "", onLage = (_lage) => {} }) {
+/** Nach dem Einlösen: den Code kopieren oder gleich in das Feld der Anmeldung übernehmen. Meldet nie den Inhalt. */
+export function CodeAktionen({ code, F = C, onAnmelden = null }) {
+  const [stand, setStand] = useState("");
+  const kopiere = async () => {
+    try { await navigator.clipboard.writeText(code); setStand("Code kopiert."); }
+    catch { setStand("Kopieren ging nicht. Bitte den Code markieren oder abschreiben."); }
+  };
+  return (
+    <div style={{ marginTop: 10 }}>
+      <div style={{ display: "flex", gap: 9, flexWrap: "wrap" }}>
+        <Btn size="sm" onClick={kopiere}>Code kopieren</Btn>
+        {onAnmelden && <Btn size="sm" kind="primary" onClick={() => onAnmelden(code)}>Zur Anmeldung</Btn>}
+      </div>
+      <div role="status" style={{ marginTop: stand ? 6 : 0, fontSize: 12.5, color: F.dim }}>{stand}</div>
+    </div>);
+}
+
+export function EinladungAnnehmen({ api = SP, F = C, vorgabe = "", onLage = (_lage) => {}, onAnmelden = null }) {
   const [einladung, setEinladung] = useState(vorgabe);
   const [laeuft, setLaeuft] = useState(false);
   const [fehler, setFehler] = useState(null);
@@ -406,6 +426,7 @@ export function EinladungAnnehmen({ api = SP, F = C, vorgabe = "", onLage = (_la
         {ergebnis.zugangscode}</code>
       <div style={{ color: F.dim }}>Er wird nur dieses eine Mal angezeigt. Bitte jetzt notieren und damit
         oben anmelden. Gib ihn an niemanden weiter — er gehört nur dir.</div>
+      <CodeAktionen code={ergebnis.zugangscode} F={F} onAnmelden={onAnmelden} />
     </div>);
 
   return (

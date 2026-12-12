@@ -760,6 +760,11 @@ function Einstieg() {
         if (lage.codeFeld) { setZfNoetig(true); setZfCode(""); }
         if (lage.einrichtungOffen) setZfVerwalten(true); });
   };
+  /* Nach dem Einlösen einer Einladung: den Code ins Anmeldefeld übernehmen — angemeldet wird erst mit „Anmelden“. */
+  const zurAnmeldung = (neu) => {
+    setMitCode(true); setBetreiber(false); setFehler(null); setCode(String(neu).toUpperCase());
+    setTimeout(() => { const feld = document.getElementById("code"); if (feld) feld.focus(); }, 0);
+  };
   const senden = () => { if (code.trim() && !laeuft)
     oeffne(SP.anmelden(code.trim().toUpperCase(), merken, zfNoetig ? zfCode.trim() : undefined)); };
 
@@ -1001,7 +1006,7 @@ function Einstieg() {
           Bitte auch keine echten Personaldaten eingeben.
         </p>
         {/* WP-18: Einladung der Organisationsleitung einlösen → persönlicher Zugangscode. */}
-        {!begruessung && !verifizieren && <EinladungEinstieg F={C} />}
+        {!begruessung && !verifizieren && <EinladungEinstieg F={C} onAnmelden={zurAnmeldung} />}
         {!begruessung && !verifizieren && <KontoEinstieg key={kontoStart || "zu"} F={C} start={kontoStart} />}
 
         {/* Der Betreiberzugang steht bewusst nicht bei den Testzugängen: Wer
