@@ -3,7 +3,7 @@
 import { faelligePersonen, faelligeText } from "../../../server/lib/austritt.mjs";
 import { anonymisiere as anonymPerson, vorschau as loeschVorschau, berichtstext as loeschBericht, raeumen as loeschlaufAusfuehren } from "../../aufbewahrung.js";
 import { heute, fKurz } from "../../lib/datum.js";
-import { datenauskunft, lohnWarnung, zuschlagWert, aktiveImZeitraum, personTag, abwArt, kontoSichtbar } from "../../lib/fachlogik.js";
+import { datenauskunft, lohnWarnung, planAnteilHinweis, zuschlagWert, aktiveImZeitraum, personTag, abwArt, kontoSichtbar } from "../../lib/fachlogik.js";
 import { lade } from "../../lib/download.js";
 import { dateiTeil } from "../../lib/dateiname.js";
 import { kalenderDatei } from "../../lib/kalenderdatei.js";
@@ -151,10 +151,13 @@ export function aktionenAusgaben(k) {
         const s2 = ref.current; const m = s2.mandanten.find((x) => x.id === s2.session.mandantId);
         /* Dieselbe Rückfrage wie bei der Lohnausgabe (Nachprüfung WP-17, A1):
            Auch hier zählen Ist-Zeiten zur Prüfung vorläufig mit der Planzeit. */
-        const warnung = lohnWarnung(m, ym2, exportWarnung(m, ym2));
+        /* Laufender oder künftiger Monat: Die Zahlen enthalten Planzeit — in Spaltenkopf, Rückfrage und Meldung. */
+        const plan = planAnteilHinweis(m, ym2);
+        const roh = lohnWarnung(m, ym2, exportWarnung(m, ym2));
+        const warnung = roh && plan ? `${plan}\n\n${roh}` : roh;
         if (warnung && !window.confirm(warnung)) return;
         const regeln = (m.zuschlaege || []).filter((z) => z.aktiv);
-        const kopf = ["Nachname", "Vorname", "Personalnummer", "Gearbeitet", "Nacht", "Sonntag", "Feiertag", "Samstag",
+        const kopf = ["Nachname", "Vorname", "Personalnummer", plan ? "Gearbeitet und geplant" : "Gearbeitet", "Nacht", "Sonntag", "Feiertag", "Samstag",
           ...regeln.map((z) => `${z.name} (${z.prozent}%)`), "Zuschlagswert gesamt"];
         const z = [kopf.map(csvText).join(";")];   // Freitext gegen Formel-Injection (SI-02)
         /* ANW-T03-10: Die Spalte trägt die Personalnummer des Betriebs, nie die interne Kennung; ohne Nummer bleibt sie
@@ -168,7 +171,7 @@ export function aktionenAusgaben(k) {
         }
         const inhalt = "\uFEFF" + z.join("\n");
         const fehlt = ohneNummer ? ` Ohne Personalnummer: ${ohneNummer} (Spalte bleibt leer).` : "";
-        if (lade(`zuschlaege_${ym2}.csv`, inhalt, "text/csv;charset=utf-8")) melde(`${ZUSCHLAG_HINWEIS}. Datei erstellt.${fehlt}`);
+        if (lade(`zuschlaege_${ym2}.csv`, inhalt, "text/csv;charset=utf-8")) melde(`${ZUSCHLAG_HINWEIS}. Datei erstellt.${fehlt}${plan ? ` ${plan}` : ""}`);
         else setAusgabe({ titel: `Zuschläge – ${ZUSCHLAG_HINWEIS}${fehlt}`, inhalt });
       },
 

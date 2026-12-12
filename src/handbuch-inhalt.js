@@ -330,7 +330,8 @@ export const HANDBUCH = [
         text: "Was tatsächlich gearbeitet wurde.",
         schritte: [
           "Beschäftigte bestätigen ihre Zeiten in der Telefonansicht — „wie geplant\" oder mit Abweichung.",
-          "Prüfung → Abrechnungsdaten zeigt Zuschläge tagesgenau zerlegt.",
+          "Prüfung → Abrechnungsdaten zeigt Zuschläge tagesgenau zerlegt. Solange ein Monat noch nicht vorbei ist, "
+            + "enthalten die Stunden auch geplante Dienste; die Spalte heißt dann „Gearbeitet und geplant“.",
           "Lohnausgabe erzeugt eine CSV-Datei mit Stunden je Person und Lohnart — kein amtliches "
             + "DATEV-Importformat, sondern eine Spaltenliste zum Einlesen oder Übernehmen. "
             + "Die Lohnartennummern vorher mit der Lohnbuchhaltung abstimmen. Die Zuschlagsbasis ist vorläufig: "

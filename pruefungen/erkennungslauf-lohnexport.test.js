@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
+import { planAnteilHinweis } from "../src/lib/fachlogik.js";
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 let basis, L, W, zaehler = 0;
@@ -130,8 +131,25 @@ describe("Zuschlags-CSV (Lohnexport aktiv; Zuschlagsbasis vorläufig)", () => {
     expect(quelle).not.toContain("Export für die Lohnstelle");
   });
   it("Spaltenstruktur und Dateiname unverändert", () => {
-    expect(quelle).toContain('["Nachname", "Vorname", "Personalnummer", "Gearbeitet", "Nacht", "Sonntag", "Feiertag", "Samstag",');
+    expect(quelle).toContain('["Nachname", "Vorname", "Personalnummer", plan ? "Gearbeitet und geplant" : "Gearbeitet", "Nacht", "Sonntag", "Feiertag", "Samstag",');
     expect(quelle).toContain('"Zuschlagswert gesamt"]');
     expect(quelle).toContain("`zuschlaege_${ym2}.csv`");
+  });
+});
+
+describe("Zuschlagsausgabe: Planzeit im laufenden Monat wird benannt", () => {
+  it("laufender und künftiger Monat mit Hinweis, vergangener ohne", () => {
+    for (const ym of ["2026-12", "2027-01"]) expect(planAnteilHinweis({}, ym, "2026-12-12")).toMatch(/auch geplante.*Planzeit/);
+    expect(planAnteilHinweis({}, "2026-11", "2026-12-12")).toBeNull();
+  });
+  it("Ansicht, Zuschläge-CSV und Lohnausgabe fragen denselben Hinweis ab", () => {
+    for (const f of ["src/ansichten/abrechnungsdaten.jsx", "src/app/aktionen/ausgaben.js", "src/app/aktionen/stammdaten.js"])
+      expect(readFileSync(path.join(WURZEL, f), "utf8")).toContain("planAnteilHinweis(");
+  });
+});
+
+describe("Anträge: Weg zur Krankmeldung", () => {
+  it("nutzt die vorhandene Krankmeldefunktion", () => {
+    expect(readFileSync(path.join(WURZEL, "src/ansichten/antraegegeteilt.jsx"), "utf8")).toContain("akt.oeffneKrankmeldung(null)");
   });
 });

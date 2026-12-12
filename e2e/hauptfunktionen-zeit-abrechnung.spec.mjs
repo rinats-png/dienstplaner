@@ -199,7 +199,7 @@ test.describe.serial("Lokale E2E-Abnahme Hauptfunktionen 2: Stempeln mit Pause, 
        Nach fachlicher Klärung ggf. umkehren (dann 7,5 hier und in Z4). */
     await expect(zelle(`Stempel-${MK}`, "Sonntag")).toHaveText("8,0");
     await expect(zelle(`Gegen-${MK}`, "Sonntag")).toHaveText("0,0");
-    await expect(zelle(`Gegen-${MK}`, "Gearbeitet"), "06:00–14:00 mit 60 min Pause").toHaveText("7,0");
+    await expect(zelle(`Gegen-${MK}`, "Gearbeitet und geplant"), "06:00–14:00 mit 60 min Pause").toHaveText("7,0");
     /* Prüffall von a1 ist sichtbar gekennzeichnet, nicht still mitgerechnet */
     await expect(page.getByText(/Ist-Zeit zur Prüfung · November 2026/).first()).toBeVisible();
     await seiteZu(page, v);
@@ -227,7 +227,7 @@ test.describe.serial("Lokale E2E-Abnahme Hauptfunktionen 2: Stempeln mit Pause, 
     const [datei] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Export", exact: true }).click()]);
     expect(datei.suggestedFilename()).toBe(`zuschlaege_${YM}.csv`);
     const csv = (await readFile(await datei.path(), "utf8")).replace(/^\uFEFF/, "").split("\n");
-    expect(csv[0].split(";").slice(0, 8)).toEqual(["Nachname", "Vorname", "Personalnummer", "Gearbeitet", "Nacht", "Sonntag", "Feiertag", "Samstag"]);
+    expect(csv[0].split(";").slice(0, 8)).toEqual(["Nachname", "Vorname", "Personalnummer", "Gearbeitet und geplant", "Nacht", "Sonntag", "Feiertag", "Samstag"]);
     const zeileVon = (n) => (csv.find((z) => z.startsWith(`${n};`)) || "").split(";");
     const a1 = zeileVon(`Stempel-${MK}`), a2 = zeileVon(`Gegen-${MK}`);
     expect(a1.slice(0, 3), "Personalnummer, nicht die interne Kennung").toEqual([`Stempel-${MK}`, "Ada", "PN-9001"]);
