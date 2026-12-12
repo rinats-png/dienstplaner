@@ -97,7 +97,8 @@ describe("W68 Schalter der Auslieferung", () => {
     const getter = Object.entries(s).filter(([k, f]) => /An$/.test(k) && typeof f === "function" && f.length === 0);
     expect(getter.length).toBeGreaterThan(15);
     const an = getter.filter(([, f]) => f() !== false).map(([k]) => k);
-    expect(an).toEqual([]);
+    /* Einzige Ausnahme (Betreiberentscheidung 12.12.2026): die zweite Leitung beim neuen Zugang ist verbindlich (nur „aus“). */
+    expect(an).toEqual(["zugangZweiteLeitungAn"]);
     expect(s.lohnStichtagRoh()).toBe(null);
   });
 

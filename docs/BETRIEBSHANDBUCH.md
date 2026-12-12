@@ -233,6 +233,7 @@ Schalter gelten nur bei genau `true`. Ausnahmen lesen eine andere Werteform. Die
 | `CENTRIC_AUFRAEUMEN` | an | aus (Vorgabe an; nur aus schaltet ab) |
 | `CENTRIC_UEBERWACHUNG` | an | aus (Vorgabe an; nur aus schaltet ab) |
 | `CENTRIC_ZUSTELL_TAKT` | an | aus (Vorgabe an; nur aus schaltet ab) |
+| `CENTRIC_ZUGANG_ZWEITE_LEITUNG` | an | aus (Vorgabe an; nur aus schaltet ab) |
 | `CENTRIC_ZWEIFAKTOR_PFLICHT` | genau 1 (getrimmt; sonst aus, in der Produktion immer an) |
 | `CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT` | genau 1 (getrimmt; sonst aus) |
 | `CENTRIC_BETREIBER_ZWEIFAKTOR_PFLICHT` | genau 1 (getrimmt; sonst aus) |
@@ -257,6 +258,7 @@ Schalter gelten nur bei genau `true`. Ausnahmen lesen eine andere Werteform. Die
 | `CENTRIC_SICHERUNG_STATUS` | Pfad zur Statusdatei der Sicherung im Container (mit dem Mount in `deploy/compose.yml`) | leer (Prüfung „nicht eingerichtet“) | ja (auskommentiert) |
 | `CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS` | BE-3: Pfad zur Statusdatei der Sicherung der Widerrufbücher (`widerrufbuch-status.json`, derselbe Mount). Warnung bei gescheitertem Lauf, Rücksprung, älter als 3 h oder ungesicherter Änderung nach 90 min (feste Grenzen, `server/lib/widerrufbuchsicherung.mjs`); sperrt nie eine Anmeldung | leer (Prüfung „nicht eingerichtet“) | ja (auskommentiert) |
 | `CENTRIC_ALARM_WEBHOOK` | Alarmkanal (nur https); Geheimnis | aus | ja (auskommentiert) |
+| `CENTRIC_ZUGANG_ZWEITE_LEITUNG` | Zweite Leitung beim neuen Zugang (nur `aus` schaltet ab). `POST /api/einladung` für eine Person, die schon einen Zugang mit zweitem Faktor hatte, braucht zusätzlich `zweiteLeitung: {zugangscode, zweifaktor}` einer weiteren Leitung des Betriebs, sofern es eine gibt; sie gibt beides selbst am Gerät der einladenden Leitung ein. Betrieb mit nur einer Leitung: wie bisher, mit Protokollvermerk. Zustimmen kann nur eine aktive Leitung mit nicht gesperrtem Zugang; nach dem Ausscheiden einer Leitung ihren Zugang sperren und sie als ausgeschieden führen. Kann eine aktive weitere Leitung nicht zustimmen (Gerät und Zugang verloren): Identität und Auftrag des Betriebs prüfen, `aus` setzen, Container neu starten, einladen lassen, die Zeile wieder entfernen und neu starten | an | ja (auskommentiert) |
 | `CENTRIC_ALARM_ANMELDEBREMSE` | ABN-S2 S2-d: nur genau `true`. `/gesund` prüft zusätzlich `anmeldebremse`: Warnung (nie kritisch), solange in den letzten 15 Minuten eine Anmeldung mit Zugangscode an der Gesamtgrenze abgewiesen wurde; der Alarm nennt nur `anmeldebremse`. Öffentlich steht dann `{"status":"warnung"}`. Ändert keine Bremsgrenze. Zähler im Prozessspeicher (nach Neustart leer; die Protokollzeile `anmelden · gebremst` bleibt) | nicht gesetzt (aus) | ja (auskommentiert) |
 | `CENTRIC_GESUND_ZEITGRENZE_MS` | Zeitgrenze einer Zustandsprüfung (danach „Ablage kritisch: Zeitgrenze“) | 15000 | ja (auskommentiert) |
 | `CENTRIC_ALARM_ENTPRELLUNG_S` | Entprellung des Alarms | 120 | ja (auskommentiert) |

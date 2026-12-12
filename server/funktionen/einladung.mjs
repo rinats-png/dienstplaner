@@ -1,6 +1,6 @@
 import { getStore } from "../lib/ablage.mjs";
 import { bremse, vermerkeZuruecknehmen, eigeneVermerkeZuruecknehmen, kennung, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
-import { einladungNachweisOhneGesamt } from "../lib/schalter.mjs";
+import { einladungNachweisOhneGesamt, zugangZweiteLeitungAn } from "../lib/schalter.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
 import { bestandLesenStreng } from "../lib/bestand.mjs";
 import { wirksameRolle } from "../lib/rechte.mjs";
@@ -14,7 +14,11 @@ import { einladungAusstellen, einladungEinloesen, einladungenListe, einladungWid
    EINLADUNGEN (WP-18)
 
      POST /api/einladung             Leitung: Einladung für eine Person des eigenen Betriebs
-                                     { personId, rolle?, bestaetigung } → { id, einladung, bis, person, rolle }
+                                     { personId, rolle?, bestaetigung, zweiteLeitung? } → { id, einladung, bis,
+                                       person, rolle, ohneZweiteLeitung? }
+                                     zweiteLeitung: { zugangscode, zweifaktor } — Zustimmung einer weiteren
+                                       Leitung, wenn die Person schon einen Zugang mit zweitem Faktor hatte
+                                       (lib/einladungen.mjs); fehlt sie: 403 mit zweiteLeitung: "erforderlich"
                                      bestaetigung (B1, höchstens fünf Minuten alt):
                                        { zweifaktor } | { zugangscode } | { passwort } — siehe
                                        lib/einladungen.mjs, frischeBestaetigung; fehlt sie: 403
@@ -144,8 +148,11 @@ export default async (req) => {
            mehr; die Gesamtgrenze von `zugaenge` (Betreiberwege, Zurückziehen durch den Betreiber) sehen sie nie. */
         const best = rumpf.bestaetigung && typeof rumpf.bestaetigung === "object" ? rumpf.bestaetigung : {};
         /* Streng: Jede nicht leere Zeichenkette gilt als Nachweis und zählt als Versuch (aus PR #277). */
+        /* Auch der Zugangscode einer zweiten Leitung wird verglichen und zählt als Versuch. */
+        const mitZweit = zugangZweiteLeitungAn() && pfad === "/api/einladung"
+          && typeof rumpf.zweiteLeitung?.zugangscode === "string";
         const mitNachweis = ["zweifaktor", "zugangscode", "passwort"]
-          .some((x) => typeof best[x] === "string" && best[x] !== "");
+          .some((x) => typeof best[x] === "string" && best[x] !== "") || mitZweit;
         let bn = null;
         if (mitNachweis) {
           /* ABN-A2-Folge (R-A2-1R): hinter dem Schalter zählt der Nachweis nur je Raum, nicht installationsweit. */
@@ -170,7 +177,7 @@ export default async (req) => {
         const f = await frischeBestaetigung(ablage, { sitzung: s, bestaetigung: rumpf.bestaetigung, k });
         /* Stimmt der Nachweis, war es kein Rateversuch: nur den eigenen Gesamtvermerk dieses Aufrufs zurücknehmen. Die
            Raumzähler bleiben (Rateschutz je Raum unverändert); falsche Nachweise bleiben überall gezählt. */
-        if (f.ok) await vermerkeZuruecknehmen(bn);
+        if (f.ok && !mitZweit) await vermerkeZuruecknehmen(bn);
         if (!f.ok) {
           await protokoll("einladung", k, "abgewiesen", f.grund, wer);
           return antwort({ fehler: f.fehler, ...("bestaetigung" in f ? { bestaetigung: f.bestaetigung } : {}) },
@@ -189,15 +196,19 @@ export default async (req) => {
               + "und ihrem Passwort, den zweiten Faktor am Konto ein. Persönlich übergeben, nicht per E-Mail." });
         }
         const e = await einladungAusstellen(ablage, { sitzung: s, bestand,
-          personId: rumpf.personId, rolle: rumpf.rolle });
+          personId: rumpf.personId, rolle: rumpf.rolle, zweiteLeitung: rumpf.zweiteLeitung, k });
+        /* Mit Angaben einer zweiten Leitung erst jetzt: Ein abgewiesener zweiter Nachweis bleibt gezählt. */
+        if (mitZweit && (e.ok || e.grund !== "zweite leitung fehlt")) await vermerkeZuruecknehmen(bn);
         if (!e.ok) {
           await protokoll("einladung", k, "abgewiesen", e.grund, wer);
-          return antwort({ fehler: e.fehler }, e.status);
+          return antwort({ fehler: e.fehler, ...("zweiteLeitung" in e ? { zweiteLeitung: e.zweiteLeitung } : {}) }, e.status);
         }
         /* Im Protokoll nur die Kennung der Einladung, keine Angaben zur eingeladenen Person. */
-        await protokoll("einladung", k, "erfolg", `ausgestellt (${e.rolle}) · ${e.id}`, wer);
+        await protokoll("einladung", k, "erfolg",
+          `ausgestellt (${e.rolle}) · ${e.id}${e.zweiteLeitung ? " · zweite Leitung" : ""}`
+          + `${e.ohneZweiteLeitung ? " · früherer zweiter Faktor, keine weitere Leitung" : ""}`, wer);
         return antwort({ ok: true, id: e.id, einladung: e.einladung, bis: e.bis, ausgestellt: e.ausgestellt,
-          person: e.person, rolle: e.rolle });
+          person: e.person, rolle: e.rolle, ...(e.ohneZweiteLeitung ? { ohneZweiteLeitung: true } : {}) });
       }
 
       /* ------------------------------ Liste ---------------------------------- */

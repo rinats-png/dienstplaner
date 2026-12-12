@@ -29,6 +29,7 @@ const GEPINNT = [
   "CENTRIC_TESTRAUM_MAIL",
   "CENTRIC_UEBERWACHUNG",
   "CENTRIC_ZEITMODELL",                     // ZEIT-B Stufe 1: Zeitmodell 2 nur bei genau 2
+  "CENTRIC_ZUGANG_ZWEITE_LEITUNG",          // I.10 (Entscheidung 12.12.2026): verbindlich, nur aus schaltet ab
   "CENTRIC_ZUSTELL_SPERREN_AUFHEBEN",
   "CENTRIC_ZUSTELL_TAKT",
   "CENTRIC_ZWEIFAKTOR_PFLICHT",

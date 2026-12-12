@@ -29,7 +29,9 @@ const NACH_E8 = Object.freeze(["CENTRIC_ALARM_ANMELDEBREMSE", "CENTRIC_ALTPLAN_V
 /* W247: Konfigurationsnamen (keine Schalter), die nach dem E-8-Bündel dazukamen. */
 const NACH_E8_KONFIGURATION = Object.freeze(["CENTRIC_LAUSCHADRESSE", "CENTRIC_ZEITMODELL_SEIT"]);
 /* PUSH-1 (11.12.2026): Notschalter mit Vorgabe „nicht gesperrt“, nur von Hand in der .env (Klasse standard-an, in Vorlagen nur false). */
-const NACH_E8_STANDARD_AN = Object.freeze(["CENTRIC_PUSH_ANMELDUNG_SPERRE", "CENTRIC_PUSH_ZUSTELLUNG_SPERRE"]);
+/* I.10 (Betreiberentscheidung 12.12.2026): die zweite Leitung beim neuen Zugang ist verbindlich, nur „aus“ schaltet ab. */
+const NACH_E8_STANDARD_AN = Object.freeze(["CENTRIC_PUSH_ANMELDUNG_SPERRE", "CENTRIC_PUSH_ZUSTELLUNG_SPERRE",
+  "CENTRIC_ZUGANG_ZWEITE_LEITUNG"]);
 const E8_REGISTERZAHL = Object.keys(REGISTER).filter((n) => !NACH_E8.includes(n) && !NACH_E8_KONFIGURATION.includes(n) && !NACH_E8_STANDARD_AN.includes(n)).length;
 const FUNKTIONEN = JSON.parse(lies("docs", "kennzahlen", "funktionen.json")).funktionen;
 

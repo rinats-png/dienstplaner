@@ -167,7 +167,7 @@ describe("Review W14 zu dbc39e5a: L-3 Faktorcode nicht stehen lassen, L-4 Wechse
     expect(html).toContain("Code verbergen");
     expect(html).toContain("data-faktorcode-verbergen");
     const q = lies("src/ansichten/einladungen.jsx");
-    expect(q).toContain("onChange={(e) => { setWahl(e.target.value); setFaktorcode(null); }}");
+    expect(q).toContain("onChange={(e) => { setWahl(e.target.value); setFaktorcode(null); setZweit(null); }}");
     expect(q).toContain("<FaktorcodeErgebnis ergebnis={faktorcode} onVerbergen={() => setFaktorcode(null)} />");
     expect(q).toContain("useEffect(() => () => setFaktorcode(null), [])");
   });

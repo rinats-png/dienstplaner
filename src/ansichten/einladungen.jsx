@@ -154,6 +154,27 @@ export function EinladungsListe({ liste, neu = 0, onWiderrufen, onSperren = null
     </div>);
 }
 
+const ZWEIT_LEER = { zugangscode: "", zweifaktor: "" };
+
+/** Zustimmung einer weiteren Leitung: Sie gibt selbst ihren Zugangscode und den aktuellen Code aus ihrer App ein.
+    Sichtbar erst, wenn der Server sie verlangt (403 mit `zweiteLeitung`). */
+export function ZweiteLeitung({ werte, onAendern, eigenerCodeNoetig = false, fuer = "" }) {
+  return (
+    <fieldset className="zweite-leitung" data-zweite-leitung="">
+      <legend>Zustimmung einer weiteren Leitung</legend>
+      <p>{fuer || "Diese Person"} hatte schon einen Zugang mit zweitem Faktor. Mit der Zustimmung entsteht eine neue
+        Einladung, die ihn ersetzt. Eine weitere Leitung dieses Betriebs gibt hier selbst ihren Zugangscode und den
+        aktuellen Code aus ihrer App ein — nur für diese eine Einladung.
+        {eigenerCodeNoetig ? " Gib auch deinen eigenen Code neu ein: Jeder Code aus der App gilt nur einmal." : ""}</p>
+      <label>Zugangscode der weiteren Leitung
+        <Inp type="password" value={werte.zugangscode} autoComplete="off"
+          onChange={(e) => onAendern({ ...werte, zugangscode: e.target.value })} /></label>
+      <label>Code aus der App der weiteren Leitung
+        <Inp type="text" inputMode="numeric" value={werte.zweifaktor} autoComplete="off"
+          onChange={(e) => onAendern({ ...werte, zweifaktor: e.target.value })} /></label>
+    </fieldset>);
+}
+
 export function Einladungen({ sitz, api = SP }) {
   const personen = einladbarePersonen(sitz);
   const [wahl, setWahl] = useState("");
@@ -165,6 +186,7 @@ export function Einladungen({ sitz, api = SP }) {
   const [liste, setListe] = useState(null);
   const [hinweis, setHinweis] = useState(null);
   const [faktorcode, setFaktorcode] = useState(null);   // E-16: einmal gezeigt, nur im Zustand der Maske
+  const [zweit, setZweit] = useState(null);             // null: der Server verlangt keine zweite Leitung
 
   const laden = async () => {
     if (!api.einladungenListe) return;
@@ -176,6 +198,8 @@ export function Einladungen({ sitz, api = SP }) {
 
   if (!personen.length) return null;
 
+  const zweitFehlt = !!zweit && !(zweit.zugangscode.trim() && zweit.zweifaktor.trim());
+
   /* Einladung oder (E-16) Code für den zweiten Faktor: derselbe Bestätigungsweg (B1). */
   const ausstellen = async (art = "einladung") => {
     if (!wahl || laeuft) return;
@@ -183,10 +207,16 @@ export function Einladungen({ sitz, api = SP }) {
     try {
       const best = frage && antwort.trim() ? { [frage]: antwort.trim() } : undefined;
       if (art === "faktor") setFaktorcode({ ...await api.faktorcodeAusstellen(wahl, best), fuer: wahl });
-      else { setErgebnis({ ...await api.einladungAusstellen(wahl, best), fuer: wahl }); laden(); }
+      else {
+        const zweite = zweit && !zweitFehlt
+          ? { zugangscode: zweit.zugangscode.trim(), zweifaktor: zweit.zweifaktor.trim() } : undefined;
+        setErgebnis({ ...await api.einladungAusstellen(wahl, best, zweite), fuer: wahl }); setZweit(null); laden();
+      }
       setFrage(null); setAntwort("");
     } catch (e) {
       if (e && e.status === 403 && e.bestaetigung && BESTAETIGUNG[e.bestaetigung]) setFrage(e.bestaetigung);
+      /* Die Eingaben der zweiten Leitung bleiben nach keinem Versuch stehen. */
+      if (art === "einladung" && ((e && e.zweiteLeitung === "erforderlich") || zweit)) setZweit(ZWEIT_LEER);
       setFehler(String((e && e.message) || e));
       (art === "faktor" ? setFaktorcode : setErgebnis)((gezeigt) => nachFehlschlag(gezeigt, wahl, e));
       if (e && e.offen) laden();
@@ -226,7 +256,7 @@ export function Einladungen({ sitz, api = SP }) {
         Link) und bekommt dabei ihren persönlichen Zugangscode — mit der Rolle, die in der Personalliste steht.
         Die Einladung gilt sieben Tage und genau einmal. Wer sie hat, kann sie einlösen: nur der Person selbst geben.</p>
       <div style={{ display: "flex", gap: 9, flexWrap: "wrap", alignItems: "center" }}>
-        <Sel value={wahl} onChange={(e) => { setWahl(e.target.value); setFaktorcode(null); }} aria-label="Person für die Einladung">
+        <Sel value={wahl} onChange={(e) => { setWahl(e.target.value); setFaktorcode(null); setZweit(null); }} aria-label="Person für die Einladung">
           <option value="">Person wählen …</option>
           {personen.map((p) => (
             <option key={p.id} value={p.id}>{personName(p)} · {ROLLENBEZEICHNUNG[p.rolle] || p.rolle}</option>))}
@@ -234,7 +264,8 @@ export function Einladungen({ sitz, api = SP }) {
         {frage && (
           <Inp type={BESTAETIGUNG[frage].typ} value={antwort} onChange={(e) => setAntwort(e.target.value)}
             aria-label={BESTAETIGUNG[frage].label} placeholder={BESTAETIGUNG[frage].label} autoComplete="off" />)}
-        <Btn kind="primary" size="sm" disabled={!wahl || laeuft || (frage && !antwort.trim())} onClick={() => ausstellen()}>
+        <Btn kind="primary" size="sm" disabled={!wahl || laeuft || (frage && !antwort.trim()) || zweitFehlt}
+          onClick={() => ausstellen()}>
           {laeuft ? "Wird ausgestellt …" : "Einladung ausstellen"}</Btn>
         <Btn size="sm" disabled={!wahl || laeuft || (frage && !antwort.trim())} onClick={() => ausstellen("faktor")}
           data-faktorcode-ausstellen="">Code für den zweiten Faktor ausstellen</Btn>
@@ -243,6 +274,8 @@ export function Einladungen({ sitz, api = SP }) {
         Der Code für den zweiten Faktor ist für Personen, die schon ein Konto in diesem Betrieb haben: Damit richten sie
         die Authenticator-App am Konto ein. Deinen eigenen Code stellt der Betreiber aus.</div>
       {frage && <div style={{ marginTop: 8, fontSize: 12.5, color: C.dim }}>{BESTAETIGUNG[frage].hinweis}</div>}
+      {zweit && <ZweiteLeitung werte={zweit} onAendern={setZweit} eigenerCodeNoetig={frage === "zweifaktor"}
+        fuer={personen.filter((p) => String(p.id) === String(wahl)).map(personName)[0]} />}
       {fehler && <div role="alert" style={{ marginTop: 10, fontSize: 13, color: C.danger }}>{fehler}</div>}
       {ergebnis && (
         <div role="status" style={{ marginTop: 14 }}>
@@ -258,6 +291,10 @@ export function Einladungen({ sitz, api = SP }) {
           <div style={{ marginTop: 6, fontSize: 12.5, color: C.dim }}>
             Gültig bis {bisText(ergebnis.bis)}. Nur an diese Person weitergeben — sie erscheint hier nur jetzt.
             Eine neue Einladung für dieselbe Person macht diese ungültig.</div>
+          {ergebnis.ohneZweiteLeitung && (
+            <div data-ohne-zweite-leitung="" style={{ marginTop: 6, fontSize: 12.5, color: C.dim }}>
+              Diese Person hatte schon einen Zugang mit zweitem Faktor. Eine weitere Leitung, die zustimmen könnte, gibt es
+              nicht; das steht im Protokoll.</div>)}
         </div>)}
       {faktorcode && <FaktorcodeErgebnis ergebnis={faktorcode} onVerbergen={() => setFaktorcode(null)} />}
       {hinweis && <p role="status" className="leise">{hinweis}</p>}

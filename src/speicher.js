@@ -2608,12 +2608,14 @@ async function leitungSenden(anfrage, vorgabe, offenText) {
     throw Object.assign(new Error(`Zu viele Versuche. ${(d && d.text) || "Bitte warte einen Moment."}`), { status: 429 });
   /* B1: 403 mit `bestaetigung` heißt „frische Bestätigung nötig" — die Ansicht fragt danach. */
   throw Object.assign(new Error((d && d.fehler) || vorgabe),
-    { status: a.status, offen: a.status === 500, bestaetigung: (d && d.bestaetigung) || null });
+    { status: a.status, offen: a.status === 500, bestaetigung: (d && d.bestaetigung) || null,
+      zweiteLeitung: (d && d.zweiteLeitung) || null });
 }
 
-export async function einladungAusstellen(personId, bestaetigung) {
+/* `zweiteLeitung`: Zustimmung einer weiteren Leitung, nur wenn der Server sie verlangt (403 mit `zweiteLeitung`). */
+export async function einladungAusstellen(personId, bestaetigung, zweiteLeitung) {
   return leitungSenden((signal) => fetch("/api/einladung", { method: "POST", headers: kopf(), signal,
-    body: JSON.stringify({ personId, ...(bestaetigung ? { bestaetigung } : {}) }) }),
+    body: JSON.stringify({ personId, ...(bestaetigung ? { bestaetigung } : {}), ...(zweiteLeitung ? { zweiteLeitung } : {}) }) }),
   "Die Einladung konnte nicht ausgestellt werden.",
   "Keine Antwort vom Server — ob eine Einladung ausgestellt wurde, ist offen. Bitte erneut ausstellen: "
     + "Eine neue Einladung macht eine frühere ungültig.");
