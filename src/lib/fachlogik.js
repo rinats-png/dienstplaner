@@ -2571,7 +2571,7 @@ export function tagesaufgaben(sitz) {
       const da = m.dienstarten.find((x) => x.id === t.dienstId);
       const st = stempelStand(m, p, d0);
       if (da && !st) push({ art: "stempel", dringend: true, ziel: "meine",
-        titel: `Heute ${da.name}`, text: `${da.start}–${da.ende} · noch nicht eingestempelt`, aktion: "Einstempeln" });
+        titel: `Heute ${da.name}`, text: `${da.start}–${da.ende}${zweiterZeiten(da)} · noch nicht eingestempelt`, aktion: "Einstempeln" });
       else if (da && st && !st.ende && !vorgang.veraltet) push({ art: "stempel", dringend: false, ziel: "meine",
         titel: `Im Dienst seit ${st.start}`, text: da.name, aktion: "Ausstempeln" });
     }
@@ -3205,7 +3205,7 @@ export function briefingText(sitz) {
   const t = p.imSchichtdienst !== false ? personTag(m, p, heute()) : null;
   if (t && t.dienstId) {
     const da = m.dienstarten.find((x) => x.id === t.dienstId);
-    if (da) z.push(`Dein Dienst: ${da.name}, ${da.start}–${da.ende} Uhr`, "");
+    if (da) z.push(`Dein Dienst: ${da.name}, ${da.start}–${da.ende}${zweiterZeiten(da)} Uhr`, "");
   }
   if (!auf.length) z.push("Es liegt nichts an.");
   else { z.push(`${auf.length} ${auf.length === 1 ? "Vorgang" : "Vorgänge"}:`);

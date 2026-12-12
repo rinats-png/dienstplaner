@@ -63,11 +63,13 @@ function Kandidaten({ titel, liste, nahe }) {
     </div>);
 }
 
+const paar = (z) => (z && text(z.beginn) && text(z.ende) ? `${text(z.beginn)}–${text(z.ende)}` : "");
+const zeit = (d) => (paar(d) ? ` ${paar(d)}${paar(d.zweiter) ? ` · ${paar(d.zweiter)}` : ""}` : "");
+
 /** Lösungswege (Tauschketten) des Servers; jeder Schritt ist vom Rechenkern als zulässig bestätigt. Nur Text, nichts Klickbares. */
 function Wege({ liste }) {
   const wege = liste.filter((w) => w && typeof w === "object" && Array.isArray(w.schritte) && w.schritte.length > 0);
   if (!wege.length) return null;
-  const zeit = (d) => (d && text(d.beginn) && text(d.ende) ? ` ${text(d.beginn)}–${text(d.ende)}` : "");
   return (
     <div>
       <h5>{AUSFALL_TEXTE.wege}</h5>
@@ -97,7 +99,7 @@ export function AusfallVorschlag({ rolle, ergebnis }) {
         const kopf = `${datumDe(x.datum)}${text(x.name) ? ` ${text(x.name)}` : ""}`;
         return (
           <section key={`${text(x.personId)}|${text(x.datum)}|${i}`} aria-label={kopf} style={{ marginTop: 10 }}>
-            <h4 style={{ margin: "0 0 4px" }}>{kopf}{x.dienst && text(x.dienst.kurz) ? ` – ${text(x.dienst.kurz)}${x.dienst.beginn && x.dienst.ende ? ` ${text(x.dienst.beginn)}–${text(x.dienst.ende)}` : ""}` : ""}</h4>
+            <h4 style={{ margin: "0 0 4px" }}>{kopf}{x.dienst && text(x.dienst.kurz) ? ` – ${text(x.dienst.kurz)}${zeit(x.dienst)}` : ""}</h4>
             {x.status === "ok" ? (
               <>
                 <Kandidaten titel={AUSFALL_TEXTE.direkt} liste={Array.isArray(x.direkt) ? x.direkt : []} />

@@ -11,7 +11,7 @@ import { fLang, fDatum, fKurz } from "../lib/datum.js";
 import { C } from "../farben.js";
 import { Ablage, Ziehbar } from "../ui/ziehen.jsx";
 import { NUM } from "../ui/thema.js";
-import { n1, dienstZeiten } from "../lib/format.js";
+import { n1, dienstZeiten, zweiterZeiten } from "../lib/format.js";
 import { dauer } from "../regelwerk.js";
 import { Pill, Btn, Lab } from "../ui/bausteine.jsx";
 import { darf } from "../lib/berechtigung.js";
@@ -148,7 +148,7 @@ export function Tagesdetail({ sitz, datum, onClose, akt }) {
                   aktiv={darfEinheit(sitz, eid)}
                   nutzlast={{ art: "person", personId: p.id, dienstId: t.dienstId,
                     beschriftung: `${p.vorname} ${p.nachname}`, farbe: eh ? eh.farbe : C.accentDeep,
-                    zeit: e.da ? `${e.da.start}–${e.da.ende}` : null }}
+                    zeit: e.da ? `${e.da.start}–${e.da.ende}${zweiterZeiten(e.da)}` : null }}
                   style={{ display: "flex", alignItems: "center",
                   justifyContent: "space-between", gap: 9, padding: "10px 12px", marginBottom: 7 }}>
                   <div style={{ minWidth: 0 }}>

@@ -110,7 +110,8 @@ const name = (p) => `${p.vorname ?? ""} ${p.nachname ?? ""}`.trim();
 
 
 const dienstInfo = (da) => ({ id: String(da.id), kurz: typeof da.kurz === "string" ? da.kurz : (typeof da.name === "string" ? da.name : String(da.id)),
-  beginn: da.start ?? null, ende: da.ende ?? null });
+  beginn: da.start ?? null, ende: da.ende ?? null,
+  ...(da.zweiterAbschnitt && da.zweiterAbschnitt.start && da.zweiterAbschnitt.ende ? { zweiter: { beginn: da.zweiterAbschnitt.start, ende: da.zweiterAbschnitt.ende } } : {}) });
 
 /**
  * Tauschketten der Tiefe 2 für den ausgefallenen Dienst `da` am Tag `d` (nur im Speicher auf Kopien gerechnet):

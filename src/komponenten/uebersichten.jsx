@@ -15,7 +15,7 @@
    ========================================================================== */
 import { Icon } from "../gestalt/icons.jsx";
 import { klickbar } from "../ui/bausteine.jsx";
-import { n1 } from "../lib/format.js";
+import { n1, zweiterZeiten } from "../lib/format.js";
 import { fKurz, DOW, MON } from "../lib/datum.js";
 import { dow } from "../regelwerk.js";
 import { ersatzVorschlaege } from "../lib/fachlogik.js";
@@ -307,7 +307,7 @@ export function BereitschaftUebersicht({ m, plan, ab, darfEinteilen, oeffneTag }
             <div key={`${e.da.id}|${p.id}`} className="person">
               <span className="uv-ava">{kuerzelVon(p)}</span>
               <span><b>{`${p.vorname} ${p.nachname}`}</b>
-                <small>{k === 0 ? `erreichbar ${e.da.start || ""}–${e.da.ende || ""}` : "Rückfallebene"}</small></span>
+                <small>{k === 0 ? `erreichbar ${e.da.start || ""}–${e.da.ende || ""}${zweiterZeiten(e.da)}` : "Rückfallebene"}</small></span>
             </div>)))}
           {!t.besetzt && darfEinteilen && (
             <button type="button" className="uv-knopf" onClick={(ev) => { ev.stopPropagation(); oeffneTag(t.datum); }}>

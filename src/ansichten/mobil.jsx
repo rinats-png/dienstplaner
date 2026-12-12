@@ -516,7 +516,7 @@ export function MAnliegen({ sitz, akt, oeffnen, zumKonto, kontoGezeigt }) {
             <MKarte key={a.id} ton="danger">
               <div style={{ fontSize: 16, fontWeight: 620 }}>{fLang(a.von)}</div>
               <div style={{ fontSize: 14, color: C.dim, marginTop: 4, ...NUM }}>
-                {da ? `${da.name} · ${da.start}–${da.ende} · ${n1(dauer(da))} h` : a.dienstId}</div>
+                {da ? `${da.name} · ${da.start}–${da.ende}${zweiterZeiten(da)} · ${n1(dauer(da))} h` : a.dienstId}</div>
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginTop: 14 }}>
                 <Btn kind="ok" style={{ height: 46, borderRadius: "var(--v4-r-gross)" }}
                   onClick={() => akt.beantworteEinsatz(a.id, true)}>Zusagen</Btn>
@@ -857,7 +857,7 @@ export function MobilSchale({ sitz, akt: aktRoh, aufRechner, dialoge, startTab, 
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ fontSize: 15, fontWeight: 600 }}>{fLang(e.datum)}</div>
                         <div style={{ fontSize: 13.5, color: C.dim, marginTop: 3 }}>
-                          {da ? `${da.name} · ${da.start}–${da.ende}` : e.dienstId}</div>
+                          {da ? `${da.name} · ${da.start}–${da.ende}${zweiterZeiten(da)}` : e.dienstId}</div>
                       </div>
                       <button onClick={() => akt.selbstAustragen(e.datum)}
                         style={{ padding: "9px 14px", borderRadius: "var(--v4-r-mittel)", minHeight: 44,
@@ -892,7 +892,7 @@ export function MobilSchale({ sitz, akt: aktRoh, aufRechner, dialoge, startTab, 
                           <span style={{ display: "block", fontSize: 14, fontWeight: 600 }}>
                             {da.name}</span>
                           <span style={{ display: "block", fontSize: 12, color: C.dim,
-                            marginTop: 2 }}>{da.start}–{da.ende}
+                            marginTop: 2 }}>{da.start}–{da.ende}{zweiterZeiten(da)}
                             {pruef.offen ? ` · ${pruef.offen} frei` : ""}</span>
                           {(pruef.hinweise || []).length > 0 && (
                             <span style={{ display: "flex", gap: 5, alignItems: "flex-start", fontSize: 12, color: C.warn,
@@ -962,7 +962,7 @@ export function MobilSchale({ sitz, akt: aktRoh, aufRechner, dialoge, startTab, 
                     <div style={{ fontSize: 16, fontWeight: 620 }}>
                       {fLang(a.datum)}</div>
                     <div style={{ fontSize: 14.5, color: C.dim, marginTop: 4 }}>
-                      {da ? `${da.name} · ${da.start}–${da.ende}` : a.dienstId}</div>
+                      {da ? `${da.name} · ${da.start}–${da.ende}${zweiterZeiten(da)}` : a.dienstId}</div>
                     <div style={{ fontSize: 13, color: C.dim, marginTop: 8 }}>
                       {anzahl === 1 ? "Du bist bisher die einzige Meldung."
                         : `${anzahl} haben sich gemeldet. Die Planung entscheidet.`}</div>
@@ -985,7 +985,7 @@ export function MobilSchale({ sitz, akt: aktRoh, aufRechner, dialoge, startTab, 
                   <MKarte key={a.id} style={{ marginBottom: 10 }}>
                     <div style={{ fontSize: 16, fontWeight: 620 }}>{fLang(a.datum)}</div>
                     <div style={{ fontSize: 14.5, color: C.dim, marginTop: 4 }}>
-                      {da ? `${da.name} · ${da.start}–${da.ende}` : a.dienstId}
+                      {da ? `${da.name} · ${da.start}–${da.ende}${zweiterZeiten(da)}` : a.dienstId}
                       {da ? ` · ${n1(dauer(da))} h` : ""}</div>
                     {a.hinweis && <div style={{ fontSize: 13.5, color: C.dim, marginTop: 8,
                       lineHeight: 1.5, fontStyle: "italic" }}>„{a.hinweis}"</div>}
