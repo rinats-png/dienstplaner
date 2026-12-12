@@ -67,7 +67,7 @@ import { betriebMitEinsatz } from "./einsatz-ueberlagerung.mjs";
 import { geteilterdienstZusammen } from "./modul-geteilterdienst.mjs";
 import { postenZusammen, postenWechselZusammen, postenAusnahmePruefungen, objektEinheitenSchutz } from "./modul-posten.mjs";
 import { dienstAm } from "./fachpruefung.mjs";
-import { s34aBranche, s34aEinrichten } from "./s34a.mjs";
+import { GEO_SCHALTER, OFFLINE_SCHALTER, serverfelderBeiAnlage } from "./anlage-felder.mjs";
 import { s34aZusammen } from "./s34a-rechte.mjs";
 import { s34aSchichtfolge } from "./s34a-bestand.mjs";
 import { REGEL_SPERRE_CODE } from "./regelwerk.mjs";
@@ -1377,8 +1377,6 @@ function einzigerEigenerBetrieb(uebermittelt, id) {
    Anfrage und wird nie gespeichert. Ausschalten und „bleibt an" brauchen
    keine Bestätigung. Eine juristische Einwilligung ist das nicht — nur der
    technische Nachweis, dass die Leitung die Freigabe bestätigt hat. */
-const GEO_SCHALTER = ["geoPruefung", "geoPruefungAktiviertAm", "geoPruefungAktiviertVon",
-  "geoModus", "geoModusGeaendertAm", "geoModusGeaendertVon"];
 export const GEO_BESTAETIGUNG_TEXT = "Datenschutz und gegebenenfalls Mitbestimmung für diese Funktion wurden betrieblich geprüft.";
 function geoSchalterZusammen(altM, neuM, sitzung, rolle) {
   if (!neuM || typeof neuM !== "object" || !neuM.einstellungen || typeof neuM.einstellungen !== "object") return { mandant: neuM };
@@ -1422,7 +1420,6 @@ function geoSchalterZusammen(altM, neuM, sitzung, rolle) {
    bestätigt (sonst zur Prüfung durch die Leitung). Er lockert eine
    Schutzprüfung — schalten darf nur org.edit (Leitung, Kundenrolle), Wann
    und Wer setzt der Server, mitgeschickte Werte zählen nicht. Vorgabe: aus. */
-const OFFLINE_SCHALTER = ["offlineStempelVertrauen", "offlineStempelVertrauenAm", "offlineStempelVertrauenVon"];
 function offlineSchalterZusammen(altM, neuM, sitzung, rolle) {
   if (!neuM || typeof neuM !== "object" || !neuM.einstellungen || typeof neuM.einstellungen !== "object") return neuM;
   const altE = altM && altM.einstellungen && typeof altM.einstellungen === "object" ? altM.einstellungen : {};
@@ -2865,9 +2862,9 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
             });
           /* Entwurfsmodell (P18, Review M-1): weder Marke noch Versionen, Entwürfe oder Entwurfszellen. */
           /* Preisversion (W14 M-2): ein neuer Vertrag hat die aktuelle Version, keine Wechsel — nie, was der Client schickt. */
-          /* § 34a GewO: auch ein über die Betreiberkonsole neu angelegter Sicherheitsbetrieb prüft von Anfang an. */
+          /* Serverfelder (Wann/Wer, Merker, bestätigungspflichtige Schalter) und § 34a: Stand und Beginn setzt der Server. */
           const geprueft = paketeGeprueft(preisfelderNeu(lohnfreigabeVerwerfen(entwurfsmodellVerwerfen(kiSteuerungVerwerfen(neuerBetrieb)))), null);
-          return s34aBranche(geprueft.branche) ? s34aEinrichten(geprueft, { seit: betriebstagHeute(), von: "anlage" }) : geprueft;
+          return serverfelderBeiAnlage(geprueft, { heute: betriebstagHeute() });
         }
         const zusammen = { ...alt };
         for (const feld of KAUFMAENNISCHE_FELDER) {

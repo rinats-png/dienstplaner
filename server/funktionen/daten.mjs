@@ -147,6 +147,7 @@ import { ENTWURFSMODELL_AN } from "../lib/entwurfsmodell.mjs";
 import { veroeffentlichenAktion } from "../lib/plan-veroeffentlichen.mjs";
 import { entwurfSchreibenAktion, direkteAenderungGesperrt, nachtragVermerken } from "../lib/plan-entwurf.mjs";
 import { betriebstag } from "../lib/betriebszeit.mjs";
+import { serverfelderBeiAnlage } from "../lib/anlage-felder.mjs";
 import { sofortAktion } from "../lib/plan-sofort.mjs";
 import { aufgabeEntscheidenAktion } from "../lib/plan-vorlaeufig-aktion.mjs";
 import { zusagenAktion, absagenAktion } from "../lib/einsatz-zusagen.mjs";
@@ -1403,6 +1404,11 @@ async function behandeln(req, context, ctx) {
         const demoGrund = demoGestaltPruefen(neuerBestand);
         if (demoGrund) return antwort({ fehler: "Das ist nicht die Demo.", text: demoGrund }, 422);
       }
+      /* Übermittelter Inhalt: Serverfelder und § 34a-Stand setzt der Server („leer"/„test" baut er ohnehin selbst).
+         Die Demo behält ihre Beispielpläne ohne Pflichtprüfung. */
+      if (vorlage !== "leer" && vorlage !== "test")
+        neuerBestand = { ...neuerBestand, mandanten: neuerBestand.mandanten.map((m) =>
+          serverfelderBeiAnlage(m, { heute: betriebstag(), s34aPflicht: vorlage !== "demo" })) };
       /* „Noch nicht belegt" und das Anlegen gehören unter eine Sperre: Zwei
          gleichzeitige Anlagen desselben Raums sahen sonst beide einen freien
          Raum, und die zweite überschrieb die erste. Die Prüfung oben bleibt
