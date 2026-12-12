@@ -280,8 +280,8 @@
     "pruefung:wcag-wp40-browser": "node pruefungen/browser/wcag-wp40.mjs"
   },
   "dependencies": {
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "web-push": "^4.0.0"
   },
   "devDependencies": {
