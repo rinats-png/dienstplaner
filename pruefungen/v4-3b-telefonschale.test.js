@@ -37,6 +37,7 @@ import { ohneW164Texte } from "./w164-nachtrag.mjs";   // W164 (Koordinator 05.1
 import { ohneWp19Gd } from "./wp19-gd-nachtrag.mjs";   // WP-19.7 GD-B1 (Review-Auflage): mobil.jsx Pausenfeld beim zweiten Ausstempeln, 3 Stellen, Kommentar dort
 import { ohneVerwerfen1212 } from "./verwerfen-1212-nachtrag.mjs";   // Rückfrage „Eingaben verwerfen?“ (Kommentar dort)
 import { ohneStoerungAntrag } from "./stoerung-antrag-nachtrag.mjs";   // 12.12.: mobil.jsx „Frei beantragen“ bleibt bis zur Bestätigung offen, 4 Stellen, Kommentar dort
+import { ohneHoechst1212 } from "./hoechst-1212-nachtrag.mjs";   // 12.12.: Höchstzahl mit Begründung, vergangene Tauschgesuche
 import { ohneTausch1212 } from "./tausch-1212-nachtrag.mjs";   // 12.12.: Tauschbörse am Telefon, Zähler offene Schichten, „ohne Uhrzeit“
 import { ohneZeittext } from "./zeittext-nachtrag.mjs";   // 12.12.: zweiter Abschnitt in Zeittexten, Kommentar dort
 import { ohneAbschnitt2 } from "./abschnitt2-nachtrag.mjs";   // 12.12.: mobil.jsx zweiter Abschnitt hinter Beginn und Ende, 7 Zeilen, Kommentar dort
@@ -384,7 +385,7 @@ const NACHTRAG_POSTFACH = [
 function rueckgerechnetMobil() {
   const stellen = TELEFON_ZUORDNUNG[MOBIL];
   let i = 0;
-  let heutig = ohneAbschnitt2(MOBIL, ohneStoerungAntrag(MOBIL, ohneZeittext(MOBIL, ohneVerwerfen1212(MOBIL, ohneAbweichend(MOBIL, ohneTausch1212(MOBIL, lies(MOBIL)))))));   // jüngste Änderung: vor allen älteren Nachträgen
+  let heutig = ohneAbschnitt2(MOBIL, ohneStoerungAntrag(MOBIL, ohneZeittext(MOBIL, ohneVerwerfen1212(MOBIL, ohneAbweichend(MOBIL, ohneTausch1212(MOBIL, ohneHoechst1212(MOBIL, lies(MOBIL))))))));   // jüngste Änderung: vor allen älteren Nachträgen
   for (const [neu, alt] of NACHTRAG_KONTOBEGINN) {
     if (heutig.split(neu).length !== 2) throw new Error("Nachtrag Kontobeginn nicht genau einmal: " + neu.slice(0, 60));
     heutig = heutig.replace(neu, () => alt);

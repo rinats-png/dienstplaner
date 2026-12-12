@@ -14,6 +14,7 @@ import { Zelle, Sheet } from "../ui/leisten.jsx";
 import { useEntwurf } from "../ui/dialogfokus.js";
 import { Icon } from "../gestalt/icons.jsx";
 import { NUM } from "../ui/thema.js";
+import { offeneGesuche } from "../lib/tauschgesuche.js";
 
 /* ==========================================================================
    TAUSCHBÖRSE — offene Gesuche ohne festen Partner
@@ -25,7 +26,7 @@ export function Tauschboerse({ sitz, akt }) {
   const map = Object.fromEntries(m.dienstarten.map((d) => [d.id, d]));
   const [neu, setNeu] = useState(false);
   const [f, setF, leeren] = useEntwurf({ datum: "", partnerId: "", text: "" });
-  const boerse = m.anfragen.filter((a) => a.typ === "tausch" && a.status === "offen" && !a.partnerId);
+  const boerse = offeneGesuche(m.anfragen, heute());
   /* Wer über Anträge der Einheit entscheiden darf, sieht auch deren
      Tauschvorgänge — nicht nur die eigenen (Entscheidung C7). Es ist eine
      Frage der Anzeige: m.anfragen liefert der Server allen Rollen ohnehin

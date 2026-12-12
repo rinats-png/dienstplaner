@@ -307,10 +307,11 @@ export function pruefen(m, von, bis) {
         for (let d = montag(von); d <= bis; d = addDays(d, 7)) {
           let n = 0;
           for (let i = 0; i < 7; i++) if (tagVon(addDays(d, i)).dienstId) n++;
+          const betrieblich = ein.maxDiensteWocheBetrieblich === true;
           if (n > ein.maxDiensteWoche)
-            push({ art: "einschraenkung", schwere: EINSCHRAENKUNG_BEWERTUNG.maxDiensteWoche.schwere, datum: d < von ? von : d, ref: `${p.id}|w`, personId: p.id,
+            push({ art: "einschraenkung", schwere: betrieblich ? "warn" : EINSCHRAENKUNG_BEWERTUNG.maxDiensteWoche.schwere, datum: d < von ? von : d, ref: `${p.id}|w`, personId: p.id,
               titel: `${n} Dienste in der Woche — ${p.nachname}`,
-              text: `vereinbart sind höchstens ${ein.maxDiensteWoche}` });
+              text: betrieblich ? `betriebliche Höchstzahl ${ein.maxDiensteWoche} überschritten` : `vereinbart sind höchstens ${ein.maxDiensteWoche}` });
         }
       }
       // Dienst mit abgelaufenem Pflichtnachweis

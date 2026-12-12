@@ -170,7 +170,7 @@ export function hindernisBefunde(m, p, d, da, opt) {
   const tz = p.teilzeit;
   if (tz && tz.aktiv && tz.modus === "wochentage" && !(tz.wochentage || []).includes(dow(d)))
     push("achtung", "arbeitet an diesem Wochentag nicht", "Teilzeitvereinbarung", "regel", "teilzeit");
-  for (const b of bis(["ruhezeitGesetz", "ruhezeitAbs2", "ruhezeitBetrieb", "maxDiensteWoche", "keinAlleindienst", "tagesgrenze"])) fachPush(b);
+  for (const b of bis(["ruhezeitGesetz", "ruhezeitAbs2", "ruhezeitBetrieb", "maxDiensteWoche", "maxDiensteWocheBetrieb", "keinAlleindienst", "tagesgrenze"])) fachPush(b);
   for (const b of fach.filter(istRuheGeteilt)) {
     fachPush(b);
     Object.assign(g[g.length - 1], { tag: b.tag, entspricht: b.entspricht });

@@ -55,6 +55,10 @@ export const BEFUND_KATALOG = Object.freeze({
   keineNacht: { text: "keine Nachtdienste zugelassen", quelle: "Einsatzeinschränkung", stufe: "recht", sperrt: true, schutz: true },
   keinAlleindienst: { text: "darf nicht allein eingeteilt werden", quelle: "Einsatzeinschränkung", stufe: "recht", sperrt: true, schutz: true },
   maxDiensteWoche: { text: "Höchstzahl Dienste je Woche erreicht", quelle: "Einsatzeinschränkung", stufe: "recht", sperrt: true, schutz: true },
+  /* Betreiberentscheidung 12.12.2026 (19:00, Abschnitt 3): nur eine an der Person ausdrücklich als rein betrieblich
+     gekennzeichnete Höchstzahl (HOECHSTZAHL_MARKE). Warnt statt zu sperren; bestätigen darf nur die Leitung mit Begründung
+     (rechte.mjs, bestaetigungenZusammen). Ohne Kennzeichen ist die Herkunft offen — dann gilt `maxDiensteWoche` (sperrt). */
+  maxDiensteWocheBetrieb: { text: "Betriebliche Höchstzahl Dienste je Woche überschritten", quelle: "Vorgabe des Betriebs", stufe: "achtung", sperrt: false, schutz: true },
   qualifikationGesetzlich: { text: "gesetzlich verbindliche Qualifikation fehlt", quelle: "Rechtsvorschrift", stufe: "recht", sperrt: true },
   /* § 34a GewO (Betreiberentscheidung 12.12.2026): Bewachungsaufgabe ohne erforderlichen Nachweis (server/lib/s34a.mjs). */
   bewachungNachweis: { text: "Nachweis nach § 34a GewO für die Bewachungsaufgabe fehlt", quelle: "§ 34a GewO", stufe: "recht", sperrt: true },
@@ -94,7 +98,7 @@ export const BEFUND_KATALOG = Object.freeze({
     schutzWeich (Nachprüfung WP-11): etwa ein Einsatz 20–23 Uhr ab 16 Jahren
     ohne Einstellung „mehrschichtig" — Achtung, bestätigungspflichtig. */
 export const SERVER_REGELN = Object.freeze(["bestand", "schutz", "schutzWeich", "keineNacht", "keinAlleindienst", "maxDiensteWoche",
-  "qualifikationGesetzlich", "qualifikationBetrieblich", "bewachungNachweis", "kompetenz", "ruhezeitGesetz", "ruhezeitBetrieb",
+  "maxDiensteWocheBetrieb", "qualifikationGesetzlich", "qualifikationBetrieblich", "bewachungNachweis", "kompetenz", "ruhezeitGesetz", "ruhezeitBetrieb",
   "ruhezeitAbs2", "untergrenze"]);                                                            // lange Dienste: nur ein Hinweis (Nutzerentscheidung)
 /** Setzt der Server diesen Befund durch (sperrend oder nur mit Bestätigung)? Wie `zaehlt` in schutzdurchsetzung.mjs. */
 export const serverSetztDurch = (regel) => SERVER_REGELN.includes(regel)
@@ -103,6 +107,31 @@ export const serverSetztDurch = (regel) => SERVER_REGELN.includes(regel)
 export const sperrtBefund = (regel) => (Object.prototype.hasOwnProperty.call(BEFUND_KATALOG, regel) ? BEFUND_KATALOG[regel].sperrt : true);
 /** Anzeigetext eines Befunds aus dem Katalog. */
 export const befundText = (regel) => (BEFUND_KATALOG[regel] || { text: "Befund" }).text;
+
+/* ---- Rein betriebliche Höchstzahl Dienste je Woche (Betreiberentscheidung 12.12.2026) ---- */
+export const HOECHSTZAHL_BETRIEB = "maxDiensteWocheBetrieb";
+/** Feld in `person.einschraenkungen`: nur `true` macht die Höchstzahl überschreitbar. */
+export const HOECHSTZAHL_MARKE = "maxDiensteWocheBetrieblich";
+export const BEGRUENDUNG_MIN = 10;
+/** Überschreiten und das Kennzeichen setzen: nur die Leitung (und die wie sie behandelte Kundenrolle). */
+export const darfHoechstzahlUeberschreiten = (rolle) => rolle === "leitung" || rolle === "kunde";
+/**
+ * Das Kennzeichen lockert eine Sperre: Wer nicht Leitung ist, darf es weder neu setzen noch die gekennzeichnete Zahl ändern
+ * (sonst würde eine neue Zahl anderer Herkunft als „betrieblich“ weitergeführt). Entfernen darf jede Rolle (strenger).
+ * @returns {string | null} Grund der Absage
+ */
+export function hoechstzahlMarkeFehler(altM, neuM, rolle) {
+  if (darfHoechstzahlUeberschreiten(rolle) || !neuM || !Array.isArray(neuM.personen)) return null;
+  const alt = new Map((Array.isArray(altM && altM.personen) ? altM.personen : []).filter(Boolean).map((p) => [String(p.id), p.einschraenkungen || {}]));
+  for (const p of neuM.personen) {
+    const e = (p && p.einschraenkungen) || {};
+    if (e[HOECHSTZAHL_MARKE] !== true) continue;
+    const a = alt.get(String(p.id)) || {};
+    if (a[HOECHSTZAHL_MARKE] !== true || a.maxDiensteWoche !== e.maxDiensteWoche)
+      return "Eine Höchstzahl Dienste je Woche als rein betrieblich kennzeichnen oder ändern darf nur die Leitung.";
+  }
+  return null;
+}
 
 /** Höchstens so viele neue Einträge je Speichern, so viele insgesamt (N1) —
     über der Gesamtgrenze werden neue abgewiesen, nie alte verdrängt (B1) —,

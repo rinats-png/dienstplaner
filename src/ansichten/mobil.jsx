@@ -44,6 +44,7 @@ import { KalenderAbo, kalenderAboErlaubt } from "../komponenten/kalender-abo.jsx
 import { PlanWoche } from "../komponenten/uebersichten-3.jsx";
 import { planWoche, wocheAb } from "../komponenten/uebersichten-daten.js";
 import { standHinweis } from "../lib/entwurfsansicht.js";
+import { offeneGesuche, gesuchVorbei } from "../lib/tauschgesuche.js";
 
 /* „Fest eingeplant“ (WP-I7 Teil 7): sichtbarer Text, keine Aktion; nur an eigenen Einteilungen (Kennzeichen des Servers, anheftungen.jsx). */
 const MFest = () => (
@@ -487,8 +488,7 @@ export function MAnliegen({ sitz, akt, oeffnen, zumKonto, kontoGezeigt }) {
   const meine = m.anfragen.filter((a) => a.personId === ich.id)
     .sort((a, b) => (a.erstellt < b.erstellt ? 1 : -1));
   const einsatz = meine.filter((a) => a.typ === "einsatz" && a.status === "offen");
-  const boerse = m.anfragen.filter((a) => a.typ === "tausch" && a.status === "offen"
-    && !a.partnerId && a.personId !== ich.id);
+  const boerse = offeneGesuche(m.anfragen, heute()).filter((a) => a.personId !== ich.id);
   const ktoV = useMemo(() => kontoVerlauf(m, ich, heute().slice(0, 7), 6), [m, ich.id]);
   const ktoJetzt = ktoV.length ? ktoV[ktoV.length - 1].kto : 0;
   const ktoTrend = ktoV.length > 1 ? ktoJetzt - ktoV[0].kto : 0;
@@ -578,7 +578,8 @@ export function MAnliegen({ sitz, akt, oeffnen, zumKonto, kontoGezeigt }) {
           {zeilen.map((a) => (
             <MZeile key={a.id}
               links={`${a.typ === "tausch" ? "Tausch" : abwArt(a.art).label} ${fKurz(a.von)}`}
-              unten={a.bis !== a.von ? `bis ${fKurz(a.bis)}` : a.antwort || null}
+              unten={a.typ === "tausch" && a.status === "offen" && gesuchVorbei(a, heute()) ? "Tag vorbei — wird nicht mehr angeboten"
+                : a.bis !== a.von ? `bis ${fKurz(a.bis)}` : a.antwort || null}
               rechts={<span className="th-zeilenende"><Pill size="sm" tone={a.status === "offen" ? "warn" : a.status === "genehmigt" ? "ok" : "danger"}>
                 {a.status}</Pill>
                 {a.typ === "tausch" && a.status === "offen" && (

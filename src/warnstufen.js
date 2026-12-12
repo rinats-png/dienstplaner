@@ -15,6 +15,7 @@
 import { addDays } from "./regelwerk.js";
 import { BEFUND_KATALOG, sperrtBefund, befundText, protokollFuellstand } from "../server/lib/bestaetigungen.mjs";
 export { BEFUND_KATALOG, befundText, protokollFuellstand };
+export { HOECHSTZAHL_BETRIEB, BEGRUENDUNG_MIN, darfHoechstzahlUeberschreiten } from "../server/lib/bestaetigungen.mjs";
 
 export const WARNSTUFEN = {
   hinweis: { rang: 1, label: "Hinweis", ton: "neutral" },

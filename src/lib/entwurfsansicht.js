@@ -172,11 +172,11 @@ export function pruefErgebnis(d) {
  * @param {any} m @param {{ fachbefunde?: any[], sammelVorschlag?: any[] }} lage @param {boolean} gelesen
  * @param {boolean} sammel @param {any} wer
  */
-export function bestaetigungenFuer(m, lage, gelesen, sammel, wer) {
+export function bestaetigungenFuer(m, lage, gelesen, sammel, wer, begruendung = "") {
   if (sammel) return (Array.isArray(lage.sammelVorschlag) ? lage.sammelVorschlag : []).map((g) => ({ id: uid("bs"), art: "sammel",
     regel: g.regel, einheitId: g.einheitId, von: g.von, bis: g.bis, aktion: "veroeffentlichen", gelesen }));
   const best = { eintraege: (Array.isArray(lage.fachbefunde) ? lage.fachbefunde : []).map((f) => ({ personId: f.personId, datum: f.datum,
-    dienstId: f.dienstId, befunde: f.befunde })), gelesen, grundArt: null };
+    dienstId: f.dienstId, befunde: f.befunde })), gelesen, grundArt: begruendung ? "sonstiges" : null, grundText: begruendung };
   const bekannt = new Set((istObjekt(m) && Array.isArray(m.bestaetigungen) ? m.bestaetigungen : []).map((e) => e && e.id));
   const neu = bestaetigungVermerken(istObjekt(m) ? m : {}, best, wer, "veroeffentlichen");
   return (neu.bestaetigungen || []).filter((e) => e && !bekannt.has(e.id));

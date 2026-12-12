@@ -91,8 +91,11 @@ export function selbstEintragPruefen(m, runde, personId, datum, dienstId) {
      und die Übernahme prüft jede nur gegen den Plan. Einträge ohne bekannte Dienstart werden nie übernommen. */
   const belegt = new Set(eigene.filter((e) => m.dienstarten.some((x) => x.id === e.dienstId)).map((e) => e.datum));
   const bef = hindernisBefunde(m, p, datum, da, { vorgemerkt: (_p, t) => belegt.has(t) });
+  /* Die Höchstzahl bleibt in der Selbstplanung verbindlich, auch die rein betriebliche (Betreiberentscheidung 12.12.2026). */
   const sperre = bef.find((b) => b.sperrt);
   if (sperre) return { grund: sperre.text };
+  const hoechstzahl = bef.find((b) => b.regel === "maxDiensteWocheBetrieb");
+  if (hoechstzahl) return { grund: hoechstzahl.text };
   /* Betreiberentscheidung 12.12.2026 (Abschnitt 3): In der Selbstplanung bleibt Unzulässiges gesperrt — auch die
      Ruhezeit unter 11 h, die nur wegen des zweiten Abschnitts eines geteilten Dienstes fehlt (ruhezeitGeteilt; bei der
      Leitung nur Warnung). Eine Ausnahme nach § 5 Abs. 2 ArbZG gilt in der Selbstplanung nicht: Sie braucht die Bestätigung der Planung

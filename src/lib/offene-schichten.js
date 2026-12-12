@@ -65,6 +65,9 @@ export function darfSichBewerben(m, personId, a) {
   const bef = da ? hindernisBefunde(m, p, a.datum, da) : [];
   const sperre = bef.find((b) => b.sperrt);
   if (sperre) return { darf: false, grund: sperre.text, hindernisse: [sperre.text] };
+  /* Die Höchstzahl bindet auch die eigene Bewerbung; überschreiten kann nur die Leitung beim Einteilen. */
+  const hoechstzahl = bef.find((b) => b.regel === "maxDiensteWocheBetrieb");
+  if (hoechstzahl) return { darf: false, grund: hoechstzahl.text, hindernisse: [hoechstzahl.text] };
   const h = bef.map((b) => b.text);
   return h.length ? { darf: true, hinweise: h } : { darf: true };
 }
