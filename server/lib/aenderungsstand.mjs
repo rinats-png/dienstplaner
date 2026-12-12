@@ -91,6 +91,25 @@ export async function standFuerAuskunft(store, raum, person, betrieb, jetzt = Da
 export async function standLoeschen(store, raum, person) { await store.delete(standSchluessel(raum, person)); }
 
 /**
+ * Räumt den Stand einer Person ab, die gelöscht oder anonymisiert wird (Art. 17 DSGVO): nur ein Eintrag dieses Betriebs oder ein
+ * unlesbarer; der Eintrag eines anderen Betriebs mit gleicher Personenkennung bleibt. Ein Fehler hält die Löschung der Person nicht
+ * auf (der tägliche Aufräumlauf fängt den Rest, spätestens nach STAND_FRIST_TAGE); er wird nicht verschluckt, sondern als false gemeldet.
+ * @returns {Promise<boolean>} true, wenn nichts mehr zu dieser Person und diesem Betrieb liegt
+ */
+export async function standEntfernen(store, raum, person, betrieb) {
+  const schluessel = standSchluessel(raum, person);
+  try {
+    let d, unlesbar = false;
+    try { d = await store.get(schluessel, { type: "json" }); }
+    catch (e) { if (e && e.name === "SyntaxError") unlesbar = true; else return false; }
+    if (!unlesbar && (d === null || d === undefined)) return true;
+    if (!unlesbar && istObj(d) && d.v === STAND_VERSION && String(d.betrieb) !== String(betrieb)) return true;
+    await store.delete(schluessel);
+    return true;
+  } catch { return false; }
+}
+
+/**
  * Entfernt abgelaufene oder unlesbare Einträge (eines Raums oder, ohne Raum, aller). Löscht nur erfolgreich Gelesenes, das
  * abgelaufen oder beschädigt ist; ein Lesefehler wird gezählt, löscht nie.
  * @returns {Promise<{ geprueft: number, geloescht: number, fehler: number }>}

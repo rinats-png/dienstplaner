@@ -127,6 +127,7 @@ import { regelHinweise, uhrDauerAbweichend, spurGrund, spurHinweise, pauseZuLang
 import { schreibwegPruefen, zeitmodellFelder } from "../lib/zeitmodell.mjs";
 import { neueServermitteilungen } from "../lib/mitteilungen.mjs";
 import { bestaetigtAm, bestaetigungEntfernen } from "../lib/mailbestaetigung.mjs";
+import { standEntfernen } from "../lib/aenderungsstand.mjs";
 import { zustellen, pushSchluessel, geraetAbmelden, geraetAusRumpf, personBereinigen, zustellStatusEigene } from "../lib/versand.mjs";
 import { standFuerAuskunft } from "../lib/aenderungsstand.mjs";
 import { auskunftBauen, auskunftQuelleLeitung, protokollZurPerson, kontoFuerAuskunft, AUSKUNFT_FUER_ANDERE } from "../lib/auskunft.mjs";
@@ -3095,12 +3096,16 @@ async function behandeln(req, context, ctx) {
              Aufräumen. Ohne Schalter gibt es keine solchen Einträge; das Entfernen ist dann leer. */
           const anonymNeu = new Set(mNeu.personen.filter((p) => p && p.anonym === true).map((p) => String(p.id)));
           for (const p of mAlt.personen) {
-            if (p && p.anonym !== true && anonymNeu.has(String(p.id))) await bestaetigungEntfernen(store, s.bestand, mAlt.id, p.id);
+            if (p && p.anonym !== true && anonymNeu.has(String(p.id))) {
+              await bestaetigungEntfernen(store, s.bestand, mAlt.id, p.id);
+              await standEntfernen(store, s.bestand, p.id, mAlt.id);   // WP-I24: Stand „zuletzt gesehen“ der Änderungsübersicht
+            }
           }
           for (const p of mAlt.personen) {
             if (!p || da.has(String(p.id))) continue;
             const ids = (Array.isArray(mAlt.nachrichten) ? mAlt.nachrichten : []).filter((n) => n && String(n.personId) === String(p.id)).map((n) => String(n.id));
             await personBereinigen(store, s.bestand, mAlt.id, p.id, ids);
+            await standEntfernen(store, s.bestand, p.id, mAlt.id);   // WP-I24
           }
         }
       } catch (e) {
