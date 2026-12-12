@@ -9,6 +9,8 @@ import { EXPORT_PERSON } from "../server/lib/sicherungen.mjs";
 import { PLANER_PERSONENFELDER } from "../server/lib/engine/planer-uebernahme.mjs";
 import { urlaubskonto } from "../src/lib/fachlogik.js";
 import { UrlaubsanspruchKarte } from "../src/ansichten/urlaubsanspruch.jsx";
+import { betriebWiederherstellen, betriebsSicherung, eigenerBetrieb } from "../server/lib/sicherungen.mjs";
+import { berichtstext, vorschau } from "../server/lib/aufbewahrung.mjs";
 
 globalThis.React = React;
 const rechne = (e) => urlaubsBerechnung({ jahr: 2026, eintritt: "2020-01-01", arbeitstage: 5, referenz: 30, ...e });
@@ -190,5 +192,45 @@ describe("Zusatzurlaubsangaben sieht und schreibt nur die Leitung", () => {
     expect(html("subplaner")).toBe("");
     expect(html("leitung")).toContain("§ 208");
     expect(html("leitung")).toContain("für 2099 übernehmen");
+  });
+});
+
+/* Bediendurchgang Sicherung 12.12.2026: Die Angaben nur für die Leitung gehen beim Zurückspielen mit auf den Stand der
+   Sicherung; Vorschau und Rückfrage des Löschlaufs melden Fälliges nicht als schon gelöscht. */
+const sicherPerson = (id, mehr = {}) => ({ id, vorname: "Test", nachname: id, status: "aktiv", eintritt: "2020-01-01", ...mehr });
+const sicherBestand = (a1) => ({ mandanten: [{ id: "m1", name: "Testhaus", status: "aktiv", personen: [sicherPerson("l1", { rolle: "leitung" }), a1] }] });
+const sicherSitzung = { rolle: "leitung", person: "l1", mandantId: "m1", betrieb: 0, bestand: "r1" };
+const angaben = { zusatzurlaubSbv: { ab: "2025-01-01" }, urlaubVorarbeitgeber: { 2026: 5 } };
+
+function zurueck(damals, jetzt, wer = sicherSitzung) {
+  const alt = sicherBestand(damals);
+  const sicherung = betriebsSicherung(alt, eigenerBetrieb(alt, sicherSitzung));
+  const r = betriebWiederherstellen(sicherBestand(jetzt), sicherung, wer, { marke: "2026-12-12-10-00-00" });
+  expect(r.verweigert).toBeUndefined();
+  return r.bestand.mandanten[0].personen.find((p) => p.id === "a1");
+}
+
+describe("Zurückspielen: Urlaubsangaben nur für die Leitung", () => {
+  it("seit der Sicherung gelöschte Angaben kommen zurück", () => {
+    expect(zurueck(sicherPerson("a1", angaben), sicherPerson("a1"))).toMatchObject(angaben);
+  });
+  it("seit der Sicherung eingetragene Angaben gehen auf den Stand der Sicherung zurück", () => {
+    const p = zurueck(sicherPerson("a1"), sicherPerson("a1", angaben));
+    expect(p).not.toHaveProperty("zusatzurlaubSbv");
+    expect(p).not.toHaveProperty("urlaubVorarbeitgeber");
+  });
+  it("eine anonymisierte Person bekommt sie nicht zurück", () => {
+    const p = zurueck(sicherPerson("a1", angaben), sicherPerson("a1", { anonym: true }));
+    expect(p).not.toHaveProperty("zusatzurlaubSbv");
+    expect(p).not.toHaveProperty("urlaubVorarbeitgeber");
+  });
+});
+
+describe("Bericht der Vorschau: noch nichts geschehen", () => {
+  const m = { personen: [sicherPerson("a1")], abweichungen: { "a1|2020-01-02": "F" } };
+  const plan = vorschau(m, "2026-12-12");
+  it("Vorschau sagt „zu löschen“, der ausgeführte Lauf „gelöscht“", () => {
+    expect(berichtstext(plan, { faellig: true })).toBe("1 Plan- oder Zeiteintrag zu löschen.");
+    expect(berichtstext(plan)).toBe("1 Plan- oder Zeiteintrag gelöscht.");
   });
 });

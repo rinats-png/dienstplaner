@@ -16,7 +16,7 @@
    ========================================================================== */
 
 import { gespeicherterBetrieb, rollenwechselErlaubt, VERTRAGSFELDER, BETREIBERSTAMM, darfPlanFreigeben, anonymWertGueltig } from "./rechte.mjs";
-import { PERSONENFELDER, VOLL_PERSON, VOLL_BETRIEB, NUR_LEITUNG_FELDER } from "./sicht.mjs";
+import { PERSONENFELDER, VOLL_PERSON, VOLL_BETRIEB, NUR_LEITUNG_FELDER, siehtLeitungsfelder } from "./sicht.mjs";
 import { stempelBeiWiederherstellung } from "./stempelintegritaet.mjs";
 import { abschlussBeiWiederherstellung } from "./monatsabschluss.mjs";
 import { raeumen, vorschau, berichtstext, aufbewahrungFehler, datenschutzModus } from "./aufbewahrung.mjs";
@@ -329,7 +329,10 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
       else delete rein[f];
     }
     if (heute2) {
-      const sichtbar = String(p.id) === String(sitzung.person) ? PERSONENFELDER : VOLL_PERSON;
+      /* Was die zurückspielende Leitung selbst liest und schreibt, geht auf den Stand der Sicherung zurück — auch die
+         Urlaubsangaben nur für die Leitung (sie stehen bewusst in keinem der beiden Kataloge). */
+      const sichtbar = [...(String(p.id) === String(sitzung.person) ? PERSONENFELDER : VOLL_PERSON),
+        ...(siehtLeitungsfelder(sitzung.rolle) ? NUR_LEITUNG_FELDER : [])];
       for (const f of new Set([...Object.keys(rein), ...Object.keys(heute2)])) {
         if (sichtbar.includes(f)) continue;
         if (f in heute2) rein[f] = heute2[f];
@@ -564,7 +567,7 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
   } else {
     const plan = vorschau(mitFristen, heuteIso, { gesperrt });
     fristen = { modus: datenschutz, geloescht: false, faellig: plan.gesamt,
-      text: plan.gesamt ? `Nach den Fristen fällig, aber nicht gelöscht (Datenschutzlauf „${datenschutz}"): ${berichtstext(plan)}`
+      text: plan.gesamt ? `Nach den Fristen fällig, aber nicht gelöscht (Datenschutzlauf „${datenschutz}"): ${berichtstext(plan, { faellig: true })}`
         : berichtstext(plan) };
   }
   ergebnis = berichtigungenBereinigen(ergebnis);
