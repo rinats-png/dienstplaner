@@ -78,3 +78,14 @@ Nicht vorausgegangen: ein vollständig grüner kombinierter CI-Lauf; die bekannt
 
 Sicherung vor dem Wechsel: Snapshot `4a727db2…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber (Smoke 11/11). Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401, Einsatzauswertung (Schalter aus) 404.
 Inhalt: N08C-Einsatzauswertung, Vorgaben-Probelauf, Erfüllungsbericht Wünsche, Leitstand-Hinweise (alle Schalter aus), Intelligence-Nachbesserungen I16/I19/I30/I31, Pilot-Seeds, Antragstext folgt der Gründe-Frist (RECHT-1; wirkt nur bei Löschlauf von Hand, `CENTRIC_DATENSCHUTZLAUF=an` oder nach Wiederherstellung), Pin-/Prüfsummen-Korrekturen. Gezielter Datenschutz-Review der Intelligence-/Einsatz-Änderungen: freigegeben nach einer Korrektur.
+
+## REL-APP-4f – Auslieferung 12.12.2026 05:10 UTC (aktuell produktiv)
+| Feld | Wert |
+|---|---|
+| Commit | `a6c236cd70b8748d0ac5415c38b4fae280b98f42` |
+| Image-ID (Digest) | `sha256:eb7ecd291165d93b64323a6c1301dd93fc48ae8e0ae8e54eac0082dc20969f15` |
+| Skript sha256 | `6f34e0feccbd2d39caa977fa16f4333d5df3e47d7084ccade231d8119a5133f8` |
+| Rückweg | `centric-dp:5815d3be` (`sha256:a7043371…`), Rückwegsatz `.vor-20261212T050941Z` |
+
+Sicherung vor dem Wechsel: Snapshot `8c81b5d2…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
+Inhalt: drei Karten für die Leitung (Probelauf, Hinweise, Einsätze im Monat; nur bei eingeschalteten Schaltern sichtbar), WP-I8/I9, Altplan-Vorschauweg (`CENTRIC_ALTPLAN_VORSCHAU`, aus), T20-Protokolltest.
