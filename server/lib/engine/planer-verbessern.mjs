@@ -286,7 +286,7 @@ function entfernenVorgaben(m, p, d) {
     const par = istObjekt(v.parameter) ? v.parameter : {};
     if (!(v.regelart === "blockregel" || (v.regelart === "musterregel" && musterregelWirktBeimEntfernen(m, par))
       || (v.regelart === "zaehlregel" && zaehlregelWirktBeimEntfernen(m, par)))) continue;
-    if ((typeof v.gueltigAb === "string" && d < v.gueltigAb) || (typeof v.gueltigBis === "string" && d > v.gueltigBis)) continue;
+    if ((v.gueltigAb && d < v.gueltigAb) || (v.gueltigBis && d > v.gueltigBis)) continue;   // leer = unbegrenzt (vorgabenwirkung.mjs)
     const aus = istObjekt(v.ausnahmen) ? v.ausnahmen : {};
     if (Array.isArray(aus.personen) && aus.personen.map(String).includes(String(p.id))) continue;
     const g = istObjekt(v.geltung) ? v.geltung : {};
