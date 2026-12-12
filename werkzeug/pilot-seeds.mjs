@@ -30,6 +30,7 @@ import { existsSync, statSync, realpathSync, readFileSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { baueLeerenBetrieb } from "../server/lib/leerbetrieb.mjs";
 import { antragStellen, antragEntscheiden } from "../server/lib/korrekturworkflow.mjs";
+import { wachbuchZusammen } from "../server/lib/modul-wachbuch.mjs";
 import { betriebstag, zeitpunktAusWanduhr } from "../server/lib/betriebszeit.mjs";
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -70,7 +71,8 @@ export const montagVon = (tag) => tagPlus(tag, -wochentag(tag));
 
 /** Ruhezeit in Stunden zwischen einem Dienst am Tag t und einem Dienst am Tag t+1. */
 export function ruheStunden(vor, nach) {
-  const start = hm(vor.start), ende = hm(vor.ende);
+  /* Geteilter Dienst: Die Ruhezeit beginnt am Ende des zweiten Abschnitts. */
+  const start = hm(vor.start), ende = hm((vor.zweiterAbschnitt || vor).ende);
   const endeAbs = ende <= start ? 24 + ende : ende;
   return 24 + hm(nach.start) - endeAbs;
 }
@@ -226,6 +228,16 @@ function zeitenP(m, start) {
   });
 }
 
+/** PS-P-12: im Referenzmonat eine dokumentierte Unterdeckung (Tag 4, Spätdienst, siehe PS-P-01) mit Warnbestätigung. */
+function nachweisP(m, start) {
+  const tag = tagPlus(start, 3), zeit = `${tagPlus(start, 2)}T12:00:00.000Z`;
+  const durch = "Testkonto Planung P", grund = "Synthetische Testbegründung: Unterdeckung bewusst belassen";
+  m.unterschreitungen = [{ id: "u-seed-p1", datum: tag, dienstId: "S", grund, durch, zeit }];
+  m.bestaetigungen = [{ id: "b-seed-p1", personId: "MA-P10", datum: tag, dienstId: "S", aktion: "einteilen", stufe: "achtung",
+    befunde: [{ regel: "untergrenze", stufe: "achtung" }], regelIds: [], grundArt: "sonstiges", grund, ohneGrund: false, gelesen: true,
+    durch, durchId: "PLA-P01", rolle: "planer", zeit, regelstand: null, behoben: null }];
+}
+
 /** PS-S-09 (28 von 30 Postenschichten an OBJ-1 bestätigt), PS-S-10 (drei Anträge, ein 12-h-Dienst mit zu kurzer Pause). */
 function zeitenS(m, start) {
   m.einstempeln = {}; m.erfassung = {};
@@ -266,6 +278,8 @@ function satzP(opt) {
     { ...da("F", "Frühdienst", "06:00", "14:30", 30, "#3C7C8C", { mo_do: 9, fr: 9, sa: 6, so: 6 }), mindestQual: { [q.PFK]: 3 } },
     { ...da("S", "Spätdienst", "13:30", "22:00", 30, "#A8621B", { mo_do: 9, fr: 9, sa: 6, so: 6 }), mindestQual: { [q.PFK]: 3 } },
     { ...da("N", "Nachtdienst", "21:30", "06:30", 45, "#43507E", { mo_do: 3, fr: 3, sa: 3, so: 3 }), mindestQual: { [q.PFK]: 2 } },
+    /* PS-P-10: geteilter Dienst (zweiter Abschnitt); ohne Pause laut Szenariendokument, keine Mindestbesetzung. */
+    { ...da("G", "Geteilter Dienst", "06:00", "10:00", 0, "#878C93", { mo_do: 0, fr: 0, sa: 0, so: 0 }), zweiterAbschnitt: { start: "16:00", ende: "20:00" } },
   ];
   /* Testparameter, Status provisional — keine geltende Quote, keine Rechtsaussage. */
   Object.assign(m.einstellungen, { ruhezeit: 11, maxFolge: 5, maxNachtFolge: 3, quote: { tag: 0.5, nacht: 0.5 } });
@@ -327,18 +341,29 @@ function satzP(opt) {
 
   const dz = Object.fromEntries(m.dienstarten.map((d) => [d.id, d]));
   const t = (i) => tagPlus(start, i - 1); // Tag 1 = Montag der Referenzwoche
+  /* PS-P-02 gegen PS-P-06: MA-P03 hat Tag 3 frei (PS-P-06, spezieller); dritte Kraft im Frühdienst ist eine andere Assistenz aus WB-A. */
+  const dritte = personen.find((p) => p.id !== "MA-P03" && p.id !== "MA-P05" && p.funktion === "Assistenz" && p.zugehoerigkeit[0].einheitId === "WB-A");
   anker(zuteilung, dz, tage, [
-    { tag: t(3), dienst: "F", einheit: "WB-A", ersetzen: true, personen: ["MA-P01", "MA-P02", "MA-P03"] },     // PS-P-02: Frühdienst voll besetzt
+    { tag: t(3), dienst: "F", einheit: "WB-A", ersetzen: true, personen: ["MA-P01", "MA-P02", dritte ? dritte.id : "MA-P04"] },     // PS-P-02: Frühdienst voll besetzt
+    { tag: t(2), dienst: "S", einheit: "WB-A", personen: ["MA-P03"] },                                            // PS-P-06: Tag 2 S bis 22:00
     { tag: t(3), dienst: "F", einheit: "WB-B", ersetzen: true, personen: ["MA-P07", "MA-P08", "MA-P10"] },      // PS-P-07/08: MA-P07 hat Tag 3 F
     { tag: t(2), dienst: "S", einheit: "SP", personen: ["MA-P20"] },                                              // PS-P-02: Springer mit Ruhezeitkonflikt
     { tag: t(4), dienst: "S", einheit: "WB-B", ersetzen: true, personen: ["MA-P10", "MA-P11"] },                  // PS-P-01: Unterbesetzung (Soll 3)
     { tag: t(2), dienst: "N", alleLoeschen: true, personen: ["MA-P13", "MA-P14", "MA-P15"] },                      // PS-P-03: Nacht, je Bereich eine Person
     { tag: t(5), dienst: "F", alleLoeschen: true, personen: ["MA-P01", "MA-P02", "MA-P07", "MA-P08", "MA-P13", "MA-P14"] },
+    { tag: t(4), dienst: "G", einheit: "WB-C", personen: ["MA-P18"] },                                            // PS-P-10: geteilter Dienst
   ]);
-  for (const k of [`MA-P21|${t(3)}`, `MA-P22|${t(3)}`]) zuteilung.delete(k);
+  for (const k of [`MA-P03|${t(3)}`, `MA-P21|${t(3)}`, `MA-P22|${t(3)}`]) zuteilung.delete(k);
 
   m.abweichungen = {};
   for (const [k, v] of [...zuteilung].sort((a, b) => (a[0] < b[0] ? -1 : 1))) m.abweichungen[k] = v.dienst;
+  /* PS-P-11: Die Betriebsratsauswertung gruppiert nach Einheit. Zwei Testgruppen (2 und 5 Auffüllpersonen), erst nach der
+     Planung zugeordnet: Die Einteilungen bleiben gleich. Nur wenn alle sieben Personen vorhanden sind (Größe ab 37). */
+  const gruppen = [["GR-2", "Testgruppe 2", ["MA-P25", "MA-P26"]], ["GR-5", "Testgruppe 5", ["MA-P27", "MA-P28", "MA-P29", "MA-P30", "MA-P31"]]];
+  if (personen.some((p) => p.id === "MA-P31")) for (const [id, name, ids] of gruppen) {
+    m.einheiten.push({ id, name, farbe: "#878C93", versatz: 0, pool: false, standortId: "st1" });
+    for (const p of personen.filter((x) => ids.includes(x.id))) { p.zugehoerigkeit = [{ ab: EINTRITT, einheitId: id }]; p.bereich = id; }
+  }
   /* Planfreigabe ist monatsweise: freigegeben werden nur Monate, die ausschließlich Tage der Wochen 1 und 2 enthalten. */
   m.freigaben = freigabeMonate(tage);
   m.anker = start;
@@ -373,7 +398,7 @@ function satzS(opt) {
   const kapazitaet = ((groesse - 5) * 3.2) / 7;
   const weitere = Math.max(0, Math.floor((kapazitaet - 3) / 4));
   const objekte = [
-    { id: "OBJ-1", name: "Objekt 1 Handel (Testobjekt)", posten: [
+    { id: "OBJ-1", name: "Objekt 1 Handel (Testobjekt)", einheitId: "SG-1", posten: [
       { id: "P1-Eingang", name: "Posten Eingang", soll: { T: 1 }, qualifikationen: [QS1] },
       { id: "P1-Streife", name: "Posten Streife", soll: { T: 1 }, qualifikationen: [QS1] }] },
     { id: "OBJ-2", name: "Objekt 2 Baustelle (Testobjekt)", posten: [
@@ -458,6 +483,7 @@ function satzS(opt) {
     { tag: t(1), dienst: "N", einheit: "OBJ-2", posten: "P2-Tor", ersetzen: true, personen: ["MA-S02"] },          // PS-S-05
     { tag: t(4), dienst: "N", einheit: "OBJ-2", posten: "P2-Tor", ersetzen: true, personen: ["MA-S09"] },          // PS-S-11
     { tag: t(4), dienst: "T", einheit: "OBJ-1", posten: "P1-Eingang", ersetzen: true, personen: ["MA-S05"] },
+    { tag: t(2), dienst: "T", einheit: "OBJ-1", posten: "P1-Eingang", ersetzen: true, personen: ["SV-S1"] },       // PS-S-07: Schichtverantwortung am Objekt
   ]);
   for (const k of [`MA-S15|${t(3)}`, `MA-S16|${t(3)}`, `MA-S15|${t(2)}`, `MA-S16|${t(2)}`]) zuteilung.delete(k);
 
@@ -468,7 +494,32 @@ function satzS(opt) {
   }
   m.freigaben = freigabeMonate(tage);
   m.anker = start;
+  einsatzortS(m);
+  wachbuchS(m, start);
   return basis;
+}
+
+/** PS-S-06: Einsatzort am Testort 0/0 (keine echte Adresse). Der Ortsbezug hängt am Produkt an der Dienstart, hier T;
+    die Prüfung selbst bleibt aus, Schritt 1 schaltet sie ein (Modus „hinweis" = Warnung). */
+function einsatzortS(m) {
+  m.einsatzorte = [{ id: "EO-OBJ-1", name: "Einsatzort Objekt 1 (Testort)", lat: 0, lon: 0, radius: 200, aktiv: true }];
+  Object.assign(m.dienstarten.find((d) => d.id === "T"), { ortModus: "einsatzort", einsatzortId: "EO-OBJ-1" });
+  m.einstellungen.geoModus = "hinweis";
+}
+
+/** PS-S-07: Wachbuch eingeschaltet (Paket und Mitbestimmung als Testwerte). PS-S-08: ein Eintrag mit Klarnamen im Freitext. */
+function wachbuchS(m, start) {
+  const am = `${tagPlus(start, -1)}T12:00:00.000Z`;
+  m.pakete = ["sicherheit"];
+  m.einstellungen.branchenmodule = { wachbuch: { an: true, eingeschaltetAm: am, geaendertAm: am, geaendertVon: "LEI-S01",
+    mitbestimmung: { grundlage: "Synthetischer Testwert, keine Vereinbarung", bestaetigtAm: am, bestaetigtVon: "LEI-S01" } } };
+  const person = Object.keys(m.postenPlan).find((k) => m.postenPlan[k] === "P1-Streife" && k.endsWith(`|${start}`)).split("|")[0];
+  const eintrag = { id: "wb-seed-1", datum: start, uhrzeit: "10:00", objektId: "OBJ-1", art: "hinweis",
+    text: "Rundgang ohne Befund, Übergabe an Testperson S09 (synthetischer Testeintrag)." };
+  const r = wachbuchZusammen(m, { ...m, wachbuch: { [`${eintrag.id}|${start}`]: eintrag } },
+    { person, jetzt: `${start}T08:05:00.000Z`, heute: start, rolle: "mitarbeiter", darfEintragen: () => true, einheiten: m.einheiten });
+  if (r.grund !== undefined) throw new Error(`Seed-Wachbuch: ${r.grund}`);
+  m.wachbuch = r.mandant.wachbuch;
 }
 
 /* ------------------------------ Öffentliche Erzeugung --------------------- */
@@ -491,6 +542,7 @@ export function erzeugeSatz(satz, opt = {}) {
   m.seedMarke = { satz, version: SEED_VERSION, synthetisch: true, namensraum: SEED_MARKE, start };
   m.protokoll = []; m.dienstbuch = [];
   if (opt.zeiten) (satz === "SD-P" ? zeitenP : zeitenS)(m, start);
+  if (opt.zeiten && satz === "SD-P") nachweisP(m, start);
   return bestand;
 }
 
