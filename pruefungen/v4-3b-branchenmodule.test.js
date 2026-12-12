@@ -112,6 +112,14 @@ const WP191_RUECK = {
       "          auf Planung und Prüfungen. Der Löschlauf entfernt Zuordnungen ausgeschiedener Personen und Einträge hinter der\n          Plandatenfrist; Berichtigung und Löschung nach Art. 16/17 DSGVO veranlasst die Leitung über den Ausnahmeweg.</p>)}"],
     ["Aktenzeichen (optional — keine Namen; Ziffern, wahlweise mit 2 bis 5 Großbuchstaben davor, z. B. DS-2026-014)",
       "Aktenzeichen (optional — keine Namen; 2 bis 5 Großbuchstaben, dann Ziffern, z. B. DS-2026-014)"],
+    /* Bewusste Abweichung WP-19.13 (e2e/modul-bedienung.spec.mjs): Ein geleertes Datumsfeld „Tag“ reichte ein leeres Datum an alle
+       Tagesoberflächen (Bereitschaft eintragbar „am “ ohne Datum, Anlagen „steht“). Jetzt bleibt der letzte Tag, mit Hinweis.
+       Drei Zeilen, Zeilenzahl unverändert; Rollen, Attribute und Inline-Stile unverändert; Basis-Fixture unverändert. */
+    ["  const [{ feld, tag }, setTagWahl] = useState(() => ({ feld: heuteTag(), tag: heuteTag() }));   // geleertes Datumsfeld: letzter Tag bleibt (keine Masken ohne Datum)\n",
+      "  const [tag, setTag] = useState(heuteTag());\n"],
+    ["<input type=\"date\" value={feld} onChange={(e) => { const v = e.target.value; setTagWahl((w) => ({ feld: v, tag: v || w.tag })); }} />",
+      "<input type=\"date\" value={tag} onChange={(e) => setTag(e.target.value)} />"],
+    ["          </div>{!feld && <p>Kein Tag gewählt — angezeigt wird weiter der {datum(tag)}.</p>}\n", "          </div>\n"],
   ],
   /* Bewusste Abweichung E6-6 (2026-12-03, W15, docs/acc45/E6-MODULSTAND.md, pruefungen/modul-e6-anlagen-text.test.js): Der leere
      Zustand verwies auf „Betriebsmittel der Art Anlage anlegen“; die Betriebsmittelansicht bietet die Art nicht an (MITTEL_ARTEN).
