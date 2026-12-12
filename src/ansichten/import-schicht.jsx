@@ -154,7 +154,7 @@ export function ImportSchicht({ schnittstelle, onClose, nachUebernahme }) {
   useEffect(() => a.abonnieren(setZ), [a]);
   const schliessen = () => { a.verwerfen(); onClose(); };
   return (
-    <Sheet open onClose={schliessen} titel="Schichtmodelle aus Datei importieren" width={900}>
+    <Sheet open onClose={schliessen} titel="Schichtmodelle aus Datei importieren" width={900} erledigt={z.schritt === "fertig"}>
       <ImportSchichtAnsicht z={z} a={a} onClose={onClose} nachUebernahme={nachUebernahme} />
       {z.schritt !== "fertig" && <p><Btn kind="quiet" onClick={schliessen}>Abbrechen</Btn></p>}
     </Sheet>);

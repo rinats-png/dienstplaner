@@ -35,6 +35,7 @@ import { ohneW161Entwurf } from "./w161-nachtrag.mjs";   // W161 (Koordinator 05
 import { ohneW162NurFrei } from "./w162-nachtrag.mjs";   // W162 (Koordinator 05.12., Folge aus W161): mobil.jsx Liste „Nur frei“ ohne Absturz, 3 Stellen, Kommentar dort
 import { ohneW164Texte } from "./w164-nachtrag.mjs";   // W164 (Koordinator 05.12., Opus-Befunde zu W162): mobil.jsx leere Liste bei Entwurf, „nicht beschäftigt“, 4 Stellen, Kommentar dort
 import { ohneWp19Gd } from "./wp19-gd-nachtrag.mjs";   // WP-19.7 GD-B1 (Review-Auflage): mobil.jsx Pausenfeld beim zweiten Ausstempeln, 3 Stellen, Kommentar dort
+import { ohneVerwerfen1212 } from "./verwerfen-1212-nachtrag.mjs";   // Rückfrage „Eingaben verwerfen?“ (Kommentar dort)
 import { ohneStoerungAntrag } from "./stoerung-antrag-nachtrag.mjs";   // 12.12.: mobil.jsx „Frei beantragen“ bleibt bis zur Bestätigung offen, 4 Stellen, Kommentar dort
 import { ohneAbschnitt2 } from "./abschnitt2-nachtrag.mjs";   // 12.12.: mobil.jsx zweiter Abschnitt hinter Beginn und Ende, 7 Zeilen, Kommentar dort
 import { ohneW168Leertext } from "./w168-nachtrag.mjs";   // W168 (Koordinator 05.12., Opus zu W164): mobil.jsx Leertext ganz/teilweise Entwurf, 1 Stelle, Kommentar dort
@@ -358,7 +359,7 @@ const NACHTRAG_PUSH1 = [
 function rueckgerechnetMobil() {
   const stellen = TELEFON_ZUORDNUNG[MOBIL];
   let i = 0;
-  let heutig = ohneAbschnitt2(MOBIL, ohneStoerungAntrag(MOBIL, lies(MOBIL)));   // jüngste Änderung: vor allen älteren Nachträgen
+  let heutig = ohneAbschnitt2(MOBIL, ohneStoerungAntrag(MOBIL, ohneVerwerfen1212(MOBIL, lies(MOBIL))));   // jüngste Änderung: vor allen älteren Nachträgen
   for (const [neu, alt] of NACHTRAG_PUSH1) {
     if (heutig.split(neu).length !== 2) throw new Error("Nachtrag PUSH-1 nicht genau einmal: " + neu.slice(0, 60));
     heutig = heutig.replace(neu, () => alt);
