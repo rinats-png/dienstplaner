@@ -69,6 +69,10 @@ export const zeitPlausibilitaetAn = () => process.env.CENTRIC_ZEIT_PLAUSIBILITAE
    zu prüfen) und Betreiberfreigabe. */
 export const einsatzAuswertungAn = () => process.env.CENTRIC_EINSATZ_AUSWERTUNG === "true";
 
+/* WP-I19 Teil 3: Vorschau einer Altplan-Tabelle (POST /api/altplan-vorschau, server/funktionen/altplan.mjs), nur genau `true`
+   (Vorgabe AUS: den Weg gibt es nicht). Nur Leitung, nur lesen, keine Übernahme, kein Modell. */
+export const altplanVorschauAn = () => process.env.CENTRIC_ALTPLAN_VORSCHAU === "true";
+
 /* WP-I4: Plan-Probelauf einer internen Vorgabe (POST /api/vorgaben-probelauf, lib/vorgaben-probelauf.mjs), nur genau `true`
    (Vorgabe AUS: den Weg gibt es nicht). Nur Leitung (org.edit), nur lesen, deterministisch, kein Modell. */
 export const vorgabenProbelaufAn = () => process.env.CENTRIC_VORGABEN_PROBELAUF === "true";

@@ -460,6 +460,8 @@ export const GRENZEN = {
   hilfe:      { versuche: 20,  fenster: 60,   sperre: 60 },
   /* Änderungsübersicht (WP-I24): je PERSON; Anzeigen und Quittieren von Hand, 30 je Minute reichen weit. */
   planaenderungen: { versuche: 30, fenster: 60, sperre: 60 },
+  /* Altplan-Vorschau (WP-I19): je PERSON; eine Tabelle von Hand, jede Anfrage prüft den Plan, 20 je Minute reichen weit. */
+  altplanvorschau: { versuche: 20, fenster: 60, sperre: 60 },
   /* Einsatzauswertung (N08C): je PERSON; die Leitung ruft Person und Monat von Hand ab. */
   einsatzauswertung: { versuche: 60, fenster: 60, sperre: 60 },
   /* Ausfall-Vorschlag (WP-I20): je PERSON; jede Anfrage rechnet die Ersatzsuche, von Hand ausgelöst, 20 je Minute reichen weit. */
