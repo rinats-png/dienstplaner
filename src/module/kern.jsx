@@ -344,7 +344,7 @@ function RegelwertZeile({ m, regel, darfSchalten, setzeRegelwert }) {
 function Oberflaechen({ m, sitz, darf, kontext, liste, akt }) {
   const dienstarten = (Array.isArray(m.dienstarten) ? m.dienstarten : []).filter((d) => d && d.id);
   const einheiten = (Array.isArray(m.einheiten) ? m.einheiten : []).filter((e) => e && e.id);
-  const [tag, setTag] = useState(heuteTag());
+  const [{ feld, tag }, setTagWahl] = useState(() => ({ feld: heuteTag(), tag: heuteTag() }));   // geleertes Datumsfeld: letzter Tag bleibt (keine Masken ohne Datum)
   const [dienstId, setDienstId] = useState(dienstarten[0] ? dienstarten[0].id : "");
   const [einheitId, setEinheitId] = useState(einheiten[0] ? einheiten[0].id : "");
   const o = { darf, liste };
@@ -368,12 +368,12 @@ function Oberflaechen({ m, sitz, darf, kontext, liste, akt }) {
       {tagE.length > 0 && (
         <div style={{ display: "grid", gap: 8 }}>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            <label style={FELD}>Tag<input type="date" value={tag} onChange={(e) => setTag(e.target.value)} /></label>
+            <label style={FELD}>Tag<input type="date" value={feld} onChange={(e) => { const v = e.target.value; setTagWahl((w) => ({ feld: v, tag: v || w.tag })); }} /></label>
             <label style={FELD}>Dienst<select value={dienstId} onChange={(e) => setDienstId(e.target.value)}>
               {dienstarten.map((d) => <option key={d.id} value={d.id}>{d.name || d.id}</option>)}</select></label>
             <label style={FELD}>Einheit<select value={einheitId} onChange={(e) => setEinheitId(e.target.value)}>
               {einheiten.map((e) => <option key={e.id} value={e.id}>{e.name || e.id}</option>)}</select></label>
-          </div>
+          </div>{!feld && <p>Kein Tag gewählt — angezeigt wird weiter der {datum(tag)}.</p>}
           {tagE.map((x) => rahmen(x, x.eintrag.ansicht({ ...basis, datum: tag, dienstId, einheitId, personenImDienst: personen }), `t-${x.eintrag.modul}`))}
         </div>)}
       {da.map((x) => rahmen(x, dienstarten.map((d) => <div key={d.id}>{x.eintrag.ansicht({ ...basis, da: d })}</div>), `d-${x.eintrag.modul}`))}
