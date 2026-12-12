@@ -57,11 +57,14 @@ export function MeineSchichten({ sitz, akt, ym }) {
     if (r && r.fehler) return setFehler(r.fehler);
     setAntrag((x) => (x === "abwesenheit" ? null : x)); setForm({ art: "urlaub", von: heute(), bis: heute(), text: "" });
   };
-  const sendeTausch = () => {
+  const sendeTausch = async () => {
     setFehler(null);
     if (!tausch.datum || !tausch.partnerId) return setFehler("Datum und Tauschpartner werden benötigt.");
-    akt.stelleAntrag({ typ: "tausch", von: tausch.datum, bis: tausch.datum, partnerId: tausch.partnerId, text: tausch.text });
-    setAntrag(null); setTausch({ datum: "", partnerId: "", text: "" });
+    setSendet(true);
+    const r = await akt.stelleAntrag({ typ: "tausch", von: tausch.datum, bis: tausch.datum, partnerId: tausch.partnerId, text: tausch.text });
+    setSendet(false);
+    if (r && r.fehler) return setFehler(r.fehler);
+    setAntrag((x) => (x === "tausch" ? null : x)); setTausch({ datum: "", partnerId: "", text: "" });
   };
 
   return (
@@ -268,7 +271,7 @@ export function MeineSchichten({ sitz, akt, ym }) {
             </div>
             <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
               <Btn kind="quiet" onClick={() => setAntrag(null)}>Abbrechen</Btn>
-              <Btn kind="primary" onClick={sendeTausch}>Absenden</Btn></div>
+              <Btn kind="primary" disabled={sendet} onClick={sendeTausch}>Absenden</Btn></div>
           </div>)}
       </Sheet>
     </div>);

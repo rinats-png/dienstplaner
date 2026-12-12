@@ -52,6 +52,10 @@ export function aktionenPlan(k) {
   const { jetzt, mUpd, melde, ref, serverstandNachladen, setKrank, setView, setVorbelegung, sitz, upd, wer } = k;
   /* `akt` ist beim Aufbau noch nicht fertig: Glieder erst beim Aufruf aus k lesen. */
   const akt = { get stempelKorrigieren() { return k.akt.stempelKorrigieren; } };
+  /* „genehmigt“, „abgelehnt“, „freigegeben“ erst, wenn der Server den Stand mit der Änderung angenommen hat. Bis dahin
+     meldet bei einem Fehlschlag nur die Leiste „Nicht gespeichert“; gelingt ein erneutes Senden, folgt die Meldung. */
+  const meldeNachSpeichern = (text, mid, erkennt) => SP.bestaetigungErwarten(
+    (b) => (b.mandanten || []).some((m) => m.id === mid && erkennt(m)), () => melde(text), () => {});
   /* RB-2: Krankmeldung ohne Recht zur endgültigen Bestätigung — über den Server, Status „eingegangen“. */
   const krankMeldenServer = async (pid, von, bis, notiz) => {
     /* clientEventId (Review RB-2, L1): eine Netzwiederholung liefert denselben Fall statt eines zweiten. */
@@ -236,6 +240,7 @@ export function aktionenPlan(k) {
             `${da ? da.name : dienstId} · ${da ? `${da.start}–${da.ende}` : ""} · als Ersatz eingeteilt`, "meine", d), ...(m.nachrichten || [])].slice(0, 400) };
       }, "Ersatz eingeteilt")),
       freigeben: (ym2) => mUpd((m) => {
+        const zeit = new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" });
         const alt = freigabeStand(m, ym2);
         const stand = (alt ? alt.stand : 0) + 1;
         const wer = `${sitz.person.vorname} ${sitz.person.nachname}`;
@@ -245,8 +250,10 @@ export function aktionenPlan(k) {
             stand === 1 ? "Der Plan ist ab sofort verbindlich."
               : `Stand ${stand} — der Plan wurde nach Änderungen erneut freigegeben.`,
             "meine")).filter(Boolean);
-        melde(`Plan freigegeben · Stand ${stand}.`);
-        return { ...m, freigaben: { ...(m.freigaben || {}), [ym2]: { stand, zeit: new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" }), durch: wer } },
+        meldeNachSpeichern(`Plan freigegeben · Stand ${stand}.`, m.id, (x) => {
+          const f = (x.freigaben || {})[ym2];
+          return !!f && f.stand === stand && f.zeit === zeit && f.durch === wer; });
+        return { ...m, freigaben: { ...(m.freigaben || {}), [ym2]: { stand, zeit, durch: wer } },
           planstaende: { ...(m.planstaende || {}), [ym2]: planAbbild(m, ym2) },
           nachrichten: [...nachr, ...(m.nachrichten || [])].slice(0, 400) };
       }, "Plan freigegeben"),
@@ -693,23 +700,26 @@ export function aktionenPlan(k) {
         const a = m.anfragen.find((x) => x.id === id); if (!a || a.status !== "offen") return m;
         const wer = `${sitz.person.vorname} ${sitz.person.nachname}`;
         const jetzt = new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" });
+        const entschieden = (status) => (x) => (x.anfragen || []).some((y) => y.id === id && y.status === status
+          && y.entschieden === jetzt && y.durch === wer);
         // Mehrstufige Genehmigung: erst wenn alle Stufen erteilt sind, gilt der
         // Antrag als genehmigt. Eine Ablehnung beendet den Vorgang sofort.
         if (ja) {
           const freigaben = [...(a.freigaben || []), { von: wer, zeit: jetzt }];
           const st = genehmigungsStand(m, { ...a, freigaben });
           if (!st.fertig) {
-            melde(`Mitgezeichnet. Es fehlt noch ${st.offen === 1 ? "eine Freigabe" : `${st.offen} Freigaben`} durch ${st.naechste}.`);
+            meldeNachSpeichern(`Mitgezeichnet. Es fehlt noch ${st.offen === 1 ? "eine Freigabe" : `${st.offen} Freigaben`} durch ${st.naechste}.`,
+              m.id, (x) => (x.anfragen || []).some((y) => y.id === id && (y.freigaben || []).some((f) => f.von === wer && f.zeit === jetzt)));
             return { ...m, anfragen: m.anfragen.map((x) => x.id === id ? { ...x, freigaben } : x) };
           }
           const erg = antragUmsetzen(m, a);
-          melde(`Antrag genehmigt${(a.freigaben || []).length ? " — alle Stufen erteilt" : ""}.`);
+          meldeNachSpeichern(`Antrag genehmigt${(a.freigaben || []).length ? " — alle Stufen erteilt" : ""}.`, m.id, entschieden("genehmigt"));
           return { ...erg, anfragen: erg.anfragen.map((x) => x.id === id
             ? { ...x, status: "genehmigt", freigaben, entschieden: jetzt, durch: wer, antwort: text || "" } : x),
             nachrichten: [baueMitteilung(m, a.personId, "antragEntschieden", "Antrag genehmigt", `${abwArt(a.art).label} ${fKurz(a.von)} wurde genehmigt.`, "meine"),
               ...(erg.nachrichten || [])].slice(0, 400) };
         }
-        melde("Antrag abgelehnt.");
+        meldeNachSpeichern("Antrag abgelehnt.", m.id, entschieden("abgelehnt"));
         return { ...m, anfragen: m.anfragen.map((x) => x.id === id
           ? { ...x, status: "abgelehnt", entschieden: jetzt, durch: wer, antwort: text || "" } : x),
           /* W8 (2026-12-03): wie die Genehmigung antragEntschieden — nicht planGeaendert (dringend, Betreff „Dienstplan geändert“, E-13). */
