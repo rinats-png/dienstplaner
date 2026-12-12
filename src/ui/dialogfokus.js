@@ -9,7 +9,7 @@
 
    Der Hook trägt die Rückgabe an die Stelle, von der aus geöffnet wurde. Der Aufrufer
    setzt role="dialog", aria-modal und tabIndex={-1} auf das Blatt selbst. */
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 const FOKUSIERBAR = 'button:not([disabled]), [href], input:not([disabled]):not([type="hidden"]), '
   + 'select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -47,4 +47,31 @@ export function useDialogFokus(ref, offen, onClose, zuoberst = false) {
       if (vorher && typeof vorher.focus === "function" && document.contains(vorher)) vorher.focus();
     };
   }, [offen]); // eslint-disable-line react-hooks/exhaustive-deps -- ref und onClose werden über Refs gelesen
+}
+
+/* Getippte Eingaben nicht ungefragt verwerfen: Hat der Nutzer im Blatt etwas eingegeben oder geändert, fragen Escape
+   und Hintergrundklick erst nach; unberührte Blätter schließen wie bisher. erledigt: Das Blatt zeigt nach dem Absenden
+   noch ein Ergebnis — dann gibt es nichts mehr zu verwerfen. */
+export function verwerfMerker() {
+  let geaendert = false;
+  return {
+    merke: () => { geaendert = true; },
+    zuruecksetzen: () => { geaendert = false; },
+    fragt: () => geaendert,
+  };
+}
+
+export function useVerwerfSchutz(offen, onClose, erledigt = false, onVerwerfen = null) {
+  const merker = useRef(null);
+  if (!merker.current) merker.current = verwerfMerker();
+  const [frage, setFrage] = useState(false);
+  if (!offen || erledigt) merker.current.zuruecksetzen();
+  useEffect(() => { if (!offen || erledigt) setFrage(false); }, [offen, erledigt]);
+  return {
+    frage: frage && offen && !erledigt,
+    merke: merker.current.merke,
+    schliessen: () => { if (merker.current.fragt()) setFrage(true); else onClose(); },
+    weiter: () => setFrage(false),
+    verwerfen: () => { setFrage(false); merker.current.zuruecksetzen(); (onVerwerfen || onClose)(); },
+  };
 }

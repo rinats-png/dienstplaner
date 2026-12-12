@@ -9,6 +9,8 @@ import { NUM, lesbar } from "./thema.js";
 import { zahl, zweiterZeiten } from "../lib/format.js";
 import { anzahlWort } from "../lib/rollen.js";
 import { Icon } from "../gestalt/icons.jsx";
+import { useVerwerfSchutz } from "./dialogfokus.js";
+import { VerwerfFrage } from "../ansichten/fenster.jsx";
 
 /** Die Auswahl selbst. Gibt `null` zurück, wenn es nichts zu wählen gibt. */
 export function Standortwahl({ m, wert, setWert, breit = 220 }) {
@@ -116,7 +118,7 @@ export const BlattHinweis = createContext(/** @type {any} */ (null));
 export const BLATT_ZU = "centric-blatt-zu";
 const BLATT_STAPEL = "centric-blatt-stapel";   // ANW-T03-1 (B1): der Hinweis steht nur im obersten Blatt
 
-export function Sheet({ open, onClose, titel, children, width = 700 }) {
+export function Sheet({ open, onClose, titel, children, width = 700, erledigt = false, onVerwerfen = null }) {
   const blatt = useRef(null);
   const vorher = useRef(null);
   /* onClose steht in einer Ref, nicht in den Abhängigkeiten des Effekts.
@@ -125,8 +127,9 @@ export function Sheet({ open, onClose, titel, children, width = 700 }) {
      in einem Feld des Blatts neu: Aufräumen gab den Fokus zurück, der neue
      Lauf setzte ihn auf das erste Element — „Fertig". Wer „Ömer" tippte,
      bekam „Ö". */
-  const schliessen = useRef(onClose);
-  schliessen.current = onClose;
+  const schutz = useVerwerfSchutz(!!open, onClose, erledigt, onVerwerfen);
+  const schliessen = useRef(schutz.schliessen);
+  schliessen.current = schutz.schliessen;   // Escape: mit Eingaben erst fragen
   const hinweis = useContext(BlattHinweis);
   const [oben, setOben] = useState(true);
   /* ANW-T03-1 (B1): Der Auslöser wird beim Darstellen festgehalten, vor den Effekten der Kinder — die Leiste im Blatt
@@ -203,15 +206,16 @@ export function Sheet({ open, onClose, titel, children, width = 700 }) {
   }, [open]);
 
   if (!open) return null;
-  return (<div className="sheet-back" onClick={onClose}>
+  return (<><div className="sheet-back" onClick={schutz.schliessen}>
     <div className="blatt" ref={blatt} tabIndex={-1} role="dialog" aria-modal="true"
       aria-label={typeof titel === "string" ? titel : undefined}
-      onClick={(e) => e.stopPropagation()} style={{ maxWidth: width }}>
+      onClick={(e) => e.stopPropagation()} onChange={schutz.merke} style={{ maxWidth: width }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "20px 24px",
         borderBottom: `1px solid ${C.lineSoft}` }}>
         <div style={{ fontSize: 18, fontWeight: 650, letterSpacing: "-.02em" }}>{titel}</div>
         <Btn size="sm" kind="quiet" onClick={onClose}>Fertig</Btn>
       </div>
       <div style={{ padding: 24 }}>{oben ? hinweis : null}{children}</div>
-    </div></div>);
+    </div></div>
+    {schutz.frage && <VerwerfFrage onWeiter={schutz.weiter} onVerwerfen={schutz.verwerfen} />}</>);
 }

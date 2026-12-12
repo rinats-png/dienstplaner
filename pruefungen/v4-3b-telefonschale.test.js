@@ -35,6 +35,7 @@ import { ohneW161Entwurf } from "./w161-nachtrag.mjs";   // W161 (Koordinator 05
 import { ohneW162NurFrei } from "./w162-nachtrag.mjs";   // W162 (Koordinator 05.12., Folge aus W161): mobil.jsx Liste „Nur frei“ ohne Absturz, 3 Stellen, Kommentar dort
 import { ohneW164Texte } from "./w164-nachtrag.mjs";   // W164 (Koordinator 05.12., Opus-Befunde zu W162): mobil.jsx leere Liste bei Entwurf, „nicht beschäftigt“, 4 Stellen, Kommentar dort
 import { ohneWp19Gd } from "./wp19-gd-nachtrag.mjs";   // WP-19.7 GD-B1 (Review-Auflage): mobil.jsx Pausenfeld beim zweiten Ausstempeln, 3 Stellen, Kommentar dort
+import { ohneVerwerfen1212 } from "./verwerfen-1212-nachtrag.mjs";   // Rückfrage „Eingaben verwerfen?“ (Kommentar dort)
 import { ohneStoerungAntrag } from "./stoerung-antrag-nachtrag.mjs";   // 12.12.: mobil.jsx „Frei beantragen“ bleibt bis zur Bestätigung offen, 4 Stellen, Kommentar dort
 import { ohneZeittext } from "./zeittext-nachtrag.mjs";   // 12.12.: zweiter Abschnitt in Zeittexten, Kommentar dort
 import { ohneAbschnitt2 } from "./abschnitt2-nachtrag.mjs";   // 12.12.: mobil.jsx zweiter Abschnitt hinter Beginn und Ende, 7 Zeilen, Kommentar dort
@@ -374,7 +375,7 @@ const NACHTRAG_POSTFACH = [
 function rueckgerechnetMobil() {
   const stellen = TELEFON_ZUORDNUNG[MOBIL];
   let i = 0;
-  let heutig = ohneAbschnitt2(MOBIL, ohneStoerungAntrag(MOBIL, ohneZeittext(MOBIL, lies(MOBIL))));   // jüngste Änderung: vor allen älteren Nachträgen
+  let heutig = ohneAbschnitt2(MOBIL, ohneStoerungAntrag(MOBIL, ohneZeittext(MOBIL, ohneVerwerfen1212(MOBIL, lies(MOBIL)))));   // jüngste Änderung: vor allen älteren Nachträgen
   for (const [neu, alt] of NACHTRAG_POSTFACH) {
     if (heutig.split(neu).length !== 2) throw new Error("Nachtrag Postfach nicht genau einmal: " + neu.slice(0, 60));
     heutig = heutig.replace(neu, () => alt);

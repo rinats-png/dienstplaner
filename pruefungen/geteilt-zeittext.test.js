@@ -117,7 +117,7 @@ describe("Entwurfstexte und Antwortlisten (dieselbe Dienstzeit stand schon darin
     expect((await entwurf(false)).entwurf.text).toContain("(06:00 bis 14:00 Uhr)");
     const en = (await entwurf(true, { sprache: "en" })).entwurf.text;
     expect(en).toContain("15:00"); expect(en).toContain("19:00");
-    expect((await entwurf(false, { sprache: "en" })).entwurf.text).not.toContain("·");
+    expect((await entwurf(false, { sprache: "en" })).entwurf.text).not.toContain("·"); // kollision-ok: kurzes Zeitfragment, bewusst im ganzen Text ausgeschlossen
   });
   it("Fragen an Daten: zweiter Abschnitt nur beim geteilten Dienst", async () => {
     const lauf = (geteilt) => frageAnDaten({ sitzung: S.leitung, frage: "Wie ist die Besetzung am 04.11.2026?", heute: KI_HEUTE,

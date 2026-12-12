@@ -1,6 +1,7 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { useRef } from "react";
 import { useDialogFokus } from "../ui/dialogfokus.js";
+import { Btn } from "../ui/bausteine.jsx";
 
 /* ==========================================================================
    KONFLIKT
@@ -50,4 +51,15 @@ export function Fenster({ titel, breit = 520, onClose, children }) {
         {children}
       </div>
     </div>);
+}
+
+/** Rückfrage über einem Blatt mit Eingaben (useVerwerfSchutz). Escape heißt „Weiter bearbeiten“. */
+export function VerwerfFrage({ onWeiter, onVerwerfen }) {
+  return (
+    <Fenster titel="Eingaben verwerfen?" breit={400} onClose={onWeiter}>
+      <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "flex-end", gap: 10, padding: 24 }}>
+        <Btn kind="quiet" onClick={onWeiter}>Weiter bearbeiten</Btn>
+        <Btn kind="danger" onClick={onVerwerfen}>Verwerfen</Btn>
+      </div>
+    </Fenster>);
 }

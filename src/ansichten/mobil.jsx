@@ -10,7 +10,8 @@ import { pad, addDays, dow, between, dim_, dauer } from "../regelwerk.js";
 import { C } from "../farben.js";
 import { klickbar, Rubrik, Schalter, Btn, Inp, Sel, Field, Seg, Pill } from "../ui/bausteine.jsx";
 import { lesbar, NUM } from "../ui/thema.js";
-import { useDialogFokus } from "../ui/dialogfokus.js";
+import { useDialogFokus, useVerwerfSchutz } from "../ui/dialogfokus.js";
+import { VerwerfFrage } from "./fenster.jsx";
 import { DOW, MON, heute, fLang, fKurz, fDatum } from "../lib/datum.js";
 import { n1, zweiterZeiten } from "../lib/format.js";
 import { Icon } from "../gestalt/icons.jsx";
@@ -86,19 +87,23 @@ export const MTitel = ({ children, rubrik, rechts }) => (
   </div>);
 
 /** Blatt, das von unten hereinfährt — auf dem Telefon die übliche Form. */
-export const MBlatt = ({ offen, onClose, titel, children }) => {
+export const MBlatt = ({ offen, onClose: zumachen, titel, children, schutz = false }) => {
   /* WP-40: Fokus hinein, Tab bleibt darin, Escape schließt, Fokus zurück. */
   const blattRef = useRef(null);
+  /* schutz: nur für Blätter, deren Eingaben erst beim Absenden gespeichert werden. */
+  const frage = useVerwerfSchutz(offen, zumachen);
+  const onClose = schutz ? frage.schliessen : zumachen;
   useDialogFokus(blattRef, offen, onClose);
   if (!offen) return null;
-  return (
+  return (<>
     <div onClick={onClose} className="m-blattrahmen" role="dialog" aria-modal="true" aria-label={titel || "Blatt"}>
-      <div ref={blattRef} tabIndex={-1} style={{ outline: "none" }} onClick={(e) => e.stopPropagation()} className="m-blatt">
+      <div ref={blattRef} tabIndex={-1} style={{ outline: "none" }} onClick={(e) => e.stopPropagation()} onChange={frage.merke} className="m-blatt">
         <div className="m-griff" aria-hidden="true" />
         {titel && <div className="m-blatttitel">{titel}</div>}
         {children}
       </div>
-    </div>);
+    </div>
+    {frage.frage && <VerwerfFrage onWeiter={frage.weiter} onVerwerfen={frage.verwerfen} />}</>);
 };
 
 /* ================================ HEUTE ================================= */
@@ -1158,7 +1163,7 @@ export function MobilSchale({ sitz, akt: aktRoh, aufRechner, dialoge, startTab, 
         <MWuensche sitz={sitz} akt={akt} />
       </MBlatt>
 
-      <MBlatt offen={!!antrag} onClose={() => { setAntrag(null); setAntragFehler(""); }} titel="Frei beantragen">
+      <MBlatt offen={!!antrag} onClose={() => { setAntrag(null); setAntragFehler(""); }} titel="Frei beantragen" schutz>
         {antrag && (
           <div style={{ display: "grid", gap: 14 }}>
             <Field label="Art">

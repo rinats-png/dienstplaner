@@ -233,7 +233,8 @@ export function MeineSchichten({ sitz, akt, ym }) {
       </Sheet>
 
       <Sheet open={!!antrag} onClose={() => { setAntrag(null); setFehler(null); }}
-        titel={antrag === "tausch" ? "Tausch anfragen" : "Antrag stellen"} width={560}>
+        titel={antrag === "tausch" ? "Tausch anfragen" : "Antrag stellen"} width={560}
+        onVerwerfen={() => { setAntrag(null); setFehler(null); setForm({ art: "urlaub", von: heute(), bis: heute(), text: "" }); setTausch({ datum: "", partnerId: "", text: "" }); }}>
         {antrag === "abwesenheit" ? (
           <div style={{ display: "grid", gap: 15 }}>
             <Field label="Art"><Sel value={form.art} onChange={(e) => setForm({ ...form, art: e.target.value })}>
