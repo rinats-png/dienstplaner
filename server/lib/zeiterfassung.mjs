@@ -36,13 +36,16 @@
 import { pauseZuLang } from "./zeitregeln.mjs";
 import { dienstAm, imDienst } from "./fachpruefung.mjs";
 import { betriebstag, wanduhr, zeitpunktAusWanduhr, kalendertagEcht, BETRIEBSZONE } from "./betriebszeit.mjs";
+import { zweiterAbschnittLage } from "./schutzpruefung.mjs";
 
 const TAG_MS = 86400000;
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
 const UHRZEIT = /^(([01]\d|2[0-3]):[0-5]\d|24:00)$/;
 export const RUECKBLICK_TAGE = 14;
 const GRUND_MAX = 500;
-const FELDER = ["start", "ende", "bestaetigt", "grund", "pause"];
+const FELDER = ["start", "ende", "bestaetigt", "grund", "pause", "zweiterAbschnitt"];
+/** GD2: Am geteilten Dienst nennt eine abweichende Angabe beide Abschnitte — sonst fiele der zweite still aus dem Ist. */
+export const ZWEITER_ABSCHNITT_FEHLT = "Bei geteiltem Dienst beide Abschnitte angeben: den zweiten mit Beginn und Ende — oder ausdrücklich „nicht gearbeitet“.";
 /** Höchste Pause in Minuten (wie Korrektur und Antrag, WP-14; Stempeln und Selbstauskunft, WP-16). */
 export const PAUSE_MAX = 180;
 /** Beginn = Ende (0 oder 24 Stunden): eine Meldung für Selbstauskunft, Korrektur und Antrag (WP-14b M4, F8). */
@@ -160,7 +163,8 @@ const minuten = (z) => Number(z.slice(0, 2)) * 60 + Number(z.slice(3, 5));
 
 /**
  * Eine neue Selbstauskunft prüfen. Gibt den bereinigten Eintrag zurück
- * oder { grund }.
+ * oder { grund }. Geteilter Dienst (GD2): Zu einer abweichenden Zeit gehört `zweiterAbschnitt` — { start, ende } oder null
+ * (nicht gearbeitet); der Eintrag trägt dann dasselbe Feld.
  */
 export function selbstauskunftPruefen(m, person, datum, wert, heute = heuteBerlin()) {
   /* P2-12 (Variante B): auch ein Tag in richtiger Form, den es nicht gibt (2026-02-30), ist kein gültiges Datum. */
@@ -181,8 +185,12 @@ export function selbstauskunftPruefen(m, person, datum, wert, heute = heuteBerli
   const mitPause = pause === undefined ? {} : { pause };
   const da = (m.dienstarten || []).find((x) => x && String(x.id) === String(dienstId));
   const anwesend = (s, e) => (minuten(e) - minuten(s) + 1440) % 1440 || 1440;
-  const { start = null, ende = null } = wert;
+  const { start = null, ende = null, zweiterAbschnitt: z2 } = wert;
+  /* GD2: geteilt ist, was die Rechnung auch bei „wie geplant“ als zweiten Abschnitt zählt (Dienstart, gültiger zweiter). */
+  const planZ2 = da ? zweiterAbschnittLage(da) : null;
+  if (!planZ2 && z2 !== undefined && z2 !== null) return { grund: "Einen zweiten Abschnitt gibt es nur beim geteilten Dienst." };
   if (start === null && ende === null) {                       // „wie geplant"
+    if (planZ2 && z2 !== undefined) return { grund: "„Wie geplant“ gilt für beide Abschnitte — Abweichungen mit den Zeiten beider Abschnitte angeben." };
     /* Gemessen an der wirklichen Dauer des Tages (Zeitumstellung, WP-14b M2) — dieselbe Regel wie die Korrektur. */
     if (pause !== undefined && da && UHRZEIT.test(String(da.start)) && UHRZEIT.test(String(da.ende)) && pauseZuLang(da.start, da.ende, pause, datum, da.zweiterAbschnitt))
       return { grund: "Die Pause muss kürzer sein als der Dienst." };
@@ -202,8 +210,18 @@ export function selbstauskunftPruefen(m, person, datum, wert, heute = heuteBerli
   if (minuten(ende) <= minuten(start) && !uebernacht(da))
     return { grund: "Das Ende liegt vor dem Beginn, der geplante Dienst läuft aber nicht über Mitternacht." };
   if (dauer > 24 * 60) return { grund: "Unplausible Dauer." };
-  if (pause !== undefined && pauseZuLang(start, ende, pause, datum)) return { grund: "Die Pause muss kürzer sein als die Anwesenheit." };
-  return { eintrag: { start, ende, bestaetigt: true, grund, ...mitPause } };
+  if (planZ2) {
+    if (z2 === undefined) return { grund: ZWEITER_ABSCHNITT_FEHLT };
+    if (z2 !== null) {
+      const lage = zweiterAbschnittLage({ start, ende, zweiterAbschnitt: z2 });
+      if (!lage) return { grund: "Der zweite Abschnitt braucht Beginn und Ende (HH:MM) hinter dem ersten, ohne Überschneidung, höchstens 24 Stunden insgesamt." };
+      /* Wie beim ersten: über Mitternacht nur, wenn der geplante Dienst dorthin reicht. */
+      if (lage.bis > 1440 && planZ2.bis <= 1440) return { grund: "Der zweite Abschnitt reicht über Mitternacht, der geplante Dienst aber nicht." };
+    }
+  }
+  if (pause !== undefined && pauseZuLang(start, ende, pause, datum, z2)) return { grund: "Die Pause muss kürzer sein als die Anwesenheit." };
+  const mitZ2 = planZ2 ? { zweiterAbschnitt: z2 === null ? null : { start: z2.start, ende: z2.ende } } : {};
+  return { eintrag: { start, ende, bestaetigt: true, grund, ...mitPause, ...mitZ2 } };
 }
 
 /**
