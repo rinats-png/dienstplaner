@@ -27,6 +27,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { serverStarten } from "./hilfen/port.mjs";
 import { regimeAusBuchEntfernen } from "./hilfen/bestandsbetrieb-regime.mjs";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { mandantAnlegen } from "../src/lib/mandant-anlage.js";
+import { Testablauf } from "../src/ansichten/testablauf.jsx";
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const ADMIN = "erstleitung-" + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
@@ -584,5 +588,23 @@ describe("Teil 2: Schreibfehler mitten im Vorgang (in-process, echte Ablage)", {
     for (const falsch of [{ demo: true }, { gesperrt: true }, { rolle: "planer" }, { mandantId: "m2" }, { erstleitung: { mandantId: "m2" } },
       { erstleitung: true }, { erstleitungVerbraucht: { grund: "angelegt" } }, { bestand: "" }])
       expect(erstleitungOffen({ ...e, ...falsch }, JETZT), JSON.stringify(falsch)).toBe(false);
+  });
+});
+
+/* Erststart (12.12.2026): Ein vom Betreiber neu angelegter Betrieb trug `stichtag: 1`; jede Seite meldete
+   „Noch NaN Tage im Testzeitraum … Bis zum 1 … Danach werden die Zugänge abgewiesen“. */
+describe("Testablauf-Leiste nach dem Anlegen durch den Betreiber", () => {
+  const leiste = (mandant) => renderToStaticMarkup(createElement(Testablauf, { mandant, darfEinrichten: true }));
+
+  it("neuer Betrieb: kein erfundenes Testende und keine Leiste", () => {
+    const m = mandantAnlegen({ name: "Probe GmbH", branche: "sicherheit" });
+    expect(m.status).toBe("test");
+    expect(m.stichtag).toBeNull();
+    expect(leiste(m)).toBe("");
+  });
+
+  it("Bestand mit der Zahl 1: keine Leiste; gesetztes Datum: Leiste wie bisher", () => {
+    expect(leiste({ status: "test", stichtag: 1 })).toBe("");
+    expect(leiste({ status: "test", stichtag: "2000-01-01" })).toContain("abgelaufen");
   });
 });

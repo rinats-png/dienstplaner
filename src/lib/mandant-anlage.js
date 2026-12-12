@@ -18,7 +18,9 @@ export function leererMandant(name, branche, anschrift, kontakt) {
   return {
     id: uid("m"), name, branche: branche || "sonstige",
     anschrift: anschrift || "", kontakt: kontakt || "",
-    status: "test", seit: jetzt, bis: null, stichtag: 1,
+    /* `stichtag` ist das ENDE der Testphase (Datum) und wird erst vom Betreiber gesetzt. Kein Platzhalter: Eine
+       Zahl stand als „Noch NaN Tage im Testzeitraum“ in jedem neu angelegten Betrieb. */
+    status: "test", seit: jetzt, bis: null, stichtag: null,
     tarif: "basis", pakete: [], rabattGrund: 0,
     version: 5, stand: 1,
 

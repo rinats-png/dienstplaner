@@ -136,6 +136,13 @@ export const SPEICHERLAGE = {
       + "dem letzten Speichern. Plane die Einteilung so um, dass die Regel eingehalten ist — das nächste Speichern nimmt "
       + "dann alle Änderungen mit. Sonst: die nicht gespeicherten Änderungen verwerfen und neu laden; vorher bei Bedarf als "
       + "Datei sichern.",
+    /* § 34a: „umplanen" hilft nicht, wenn noch niemand einen Nachweis hat (neuer Betrieb, erste Schichtfolge) — den Weg
+       dorthin nennen. Erst verwerfen: Solange die Änderung aussteht, scheitert auch das Speichern der Nachweise. */
+    textS34a: "Der Server hat die Einteilung geprüft und abgewiesen, weil ein Nachweis nach § 34a GewO fehlt. Das liegt "
+      + "nicht an deiner Rolle. Gespeichert wurde nichts, auch keine andere Änderung seit dem letzten Speichern. So geht es "
+      + "weiter: zuerst die Änderungen verwerfen und neu laden. Dann erfasst die Leitung unter Team → Nachweise die Nachweise "
+      + "der betroffenen Personen oder ordnet dort eine Dienstart ohne Bewachung als „Keine Bewachungsaufgabe“ ein. "
+      + "Danach die Änderung wiederholen.",
     verwerfen: true,
   },
   /* W1-Livelauf 2026-12-03: 403 UEBERGABE_UNVERAENDERLICH / DIENSTBUCH_… — der Eintrag ist fest (E-11, M-8), nicht die Rolle. */
@@ -304,7 +311,7 @@ export function NichtGespeichert({ lage, melde, aufGeloest, onKonflikt = null })
       background: C.dangerLight, border: `1px solid ${C.danger}44` }} ref={kasten} tabIndex={-1}>
       <div style={{ fontSize: 15, fontWeight: 650, marginBottom: 6 }}>{l.titel}</div>
       <p style={{ fontSize: 13.5, color: C.dim, lineHeight: 1.6, margin: "0 0 14px", maxWidth: "72ch" }}>
-        {l.text}</p>
+        {l.textS34a && String(lage.text || "").includes("§ 34a") ? l.textS34a : l.text}</p>
       {ohneAbsage && <p style={{ fontSize: 13.5, lineHeight: 1.6, margin: "0 0 14px", maxWidth: "72ch" }}>
         {OHNE_ABSAGE_TEXT}</p>}
       {/* E1 (Review #397): Begründung des Servers zu einer 403 (speicher.js `grund`) — als Text, nie als Markup. */}

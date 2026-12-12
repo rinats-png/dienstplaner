@@ -155,11 +155,21 @@ const ATTRIBUTE_BASIS = {
 /** Inline-Stufen (borderRadius: "var(--v4-r-…)") im Quelltext ohne Kommentare. */
 const inlineStufen = (text) => [...ohneKommentare(text).matchAll(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g)].map((m) => m[1]);
 
+/* Erststart 12.12.2026: testablauf.jsx zeigt ohne gültiges Datum nichts (stichtag 1 → „Noch NaN Tage“). Zwei Zeilen,
+   wörtlich zurückgenommen (genau einmal, sonst Fehler). */
+const ERSTSTART_ZEILEN = "  /* Bestandsbetriebe tragen aus der früheren Anlage noch die Zahl 1: kein Datum, also kein angekündigtes Ende. */\n"
+  + "  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(tag)) return null;\n";
+const ohneErststart = (datei, text) => {
+  if (datei !== ABLAUF) return text;
+  if (text.split(ERSTSTART_ZEILEN).length !== 2) throw new Error("Erststart-Nachtrag in testablauf.jsx nicht genau einmal");
+  return text.replace(ERSTSTART_ZEILEN, "");
+};
+
 /** Heutiger Quelltext einer Datei mit den alten Werten der Tabelle zurückgesetzt. */
 function rueckgerechnet(datei, tabelle = SELBSTTEST_ZUORDNUNG, text = lies(datei)) {
   const stellen = tabelle[datei] || [];
   let i = 0, ersetzt = 0;
-  const aus = text.replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
+  const aus = ohneErststart(datei, text).replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
     if (!stellen.length) return m;
     const st = stellen[i++];
     if (!(st && st.stufe === stufe)) return m;   // Fehler fällt über die Prüfsumme auf
@@ -182,7 +192,7 @@ describe("V4-3b Selbsttest: Messung", () => {
   it("Zeile: Form-Literale 1 → 0, Farbliterale 77 (alle pruefung.jsx), Form 1/2, „voll V4“ 0/2 → 1/2; Inline-Stile 5", async () => {
     const inv = await inventar();
     const e = jeHauptansicht(inv)[ZEILE];
-    expect([e.dateien, e.sichtbar, e.zeilen]).toEqual([2, 2, 7843 + NACHTRAG_QS2[PRUEF].zeilenMehr]);
+    expect([e.dateien, e.sichtbar, e.zeilen]).toEqual([2, 2, 7843 + NACHTRAG_QS2[PRUEF].zeilenMehr + 2]);
     expect(HAUPTANSICHT_DATEIEN[ZEILE]).toEqual([PRUEF, ABLAUF]);
     expect(e.formLiterale).toBe(0);
     expect(e.farbLiterale).toBe(77);
