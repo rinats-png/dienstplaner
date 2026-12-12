@@ -184,9 +184,10 @@ export async function aktiverZugangVorhanden(store, { raum, bestand, mandantId, 
 
    Hatte eine Person schon einen Zugang mit zweitem Faktor, ersetzt eine neue Einladung auch diesen Faktor. Mit dem
    Schalter braucht sie dann den Zugangscode und einen frischen Code aus der App einer WEITEREN Leitung des Betriebs
-   (nicht die ausstellende, nicht die Zielperson). „Weitere Leitung" heißt: in der Personalliste aktiv und mit einem —
-   auch inzwischen gesperrten — Zugang mit zweitem Faktor, damit vorheriges Sperren die Bedingung nicht aufhebt. Gibt es
-   keine, bleibt der bisherige Weg. Lesefehler bei Konten und Faktoren werden weitergereicht (fail-closed).
+   (nicht die ausstellende, nicht die Zielperson). „Weitere Leitung" heißt: laut Personalliste Leitung (die Person zählt,
+   nicht die Rolle am Zugang) mit einem Zugang mit zweitem Faktor, der nicht gesperrt ist ODER zu einer aktiven Person
+   gehört. Zustimmen kann nur, wer beides ist: aktiv und nicht gesperrt. Gibt es keine weitere Leitung, bleibt der
+   bisherige Weg. Lesefehler bei Konten und Faktoren werden weitergereicht (fail-closed).
    -------------------------------------------------------------------------- */
 
 /** Alle Zugänge (auch gesperrte) mit eingerichtetem zweitem Faktor: Schlüssel → Konto. */
@@ -216,13 +217,15 @@ async function zweiteLeitungPruefen(store, { sitzung: s, bestand, m, ziel, zweit
 
   const eigene = s.person === null || s.person === undefined || s.person === "" ? null : String(s.person);
   const tag = heuteBerlin(new Date(jetzt()));
+  const satz = (id) => (Array.isArray(m.personen) ? m.personen : []).find((x) => x && String(x.id) === id);
   /* Dieselbe Personalnummer ist dieselbe Person, auch unter zweiter Kennung. */
-  const nummer = (id) => String(aktivePerson(m, id, tag)?.personalnummer || "").trim();
+  const nummer = (id) => String(satz(id)?.personalnummer || "").trim();
   const gesperrteNummern = new Set([ziel.person, eigene].filter(Boolean).map(nummer).filter(Boolean));
   const weitere = (person) => person !== ziel.person && person !== eigene
-    && aktivePerson(m, person, tag)?.rolle === "leitung" && !gesperrteNummern.has(nummer(person));
-  const leitungen = await zugaengeMitFaktor(store, konten, (x) => !!x && x.rolle === "leitung"
+    && satz(person)?.rolle === "leitung" && !gesperrteNummern.has(nummer(person));
+  const leitungen = await zugaengeMitFaktor(store, konten, (x) => !!x
     && x.person !== null && x.person !== undefined && weitere(String(x.person))
+    && (!x.gesperrt || !!aktivePerson(m, x.person, tag))
     && kontoDerPerson(x, ziel.raum, bestand, m.id, x.person));
   if (!leitungen.size) return { noetig: false };
 
@@ -231,8 +234,12 @@ async function zweiteLeitungPruefen(store, { sitzung: s, bestand, m, ziel, zweit
   /* Ohne eigene Person lässt sich nicht zeigen, dass die zweite Leitung jemand anderes ist. */
   if (!eigene || !code) return { noetig: true, erfuellt: false };
   const schl = [ablageSchluessel(code), altHash(code)].find((h) => leitungen.has(h));
-  if (!schl || schl === s.konto || leitungen.get(schl).gesperrt) return { noetig: true, erfuellt: false };
-  const f = await rollenFaktorFrisch({ store, k, sitzung: { konto: schl }, code: z.zweifaktor });
+  if (!schl || schl === s.konto || leitungen.get(schl).gesperrt
+    || !aktivePerson(m, leitungen.get(schl).person, tag)) return { noetig: true, erfuellt: false };
+  /* Nur ein Code aus der App (sechs Ziffern), kein Wiederherstellungscode — wie kontoFaktorFrisch. */
+  const app = typeof z.zweifaktor === "string" ? z.zweifaktor.replace(/\s/g, "") : "";
+  if (!/^\d{6}$/.test(app)) return { noetig: true, erfuellt: false };
+  const f = await rollenFaktorFrisch({ store, k, sitzung: { konto: schl }, code: app });
   return { noetig: true, erfuellt: f.ok === true };
 }
 

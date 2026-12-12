@@ -42,12 +42,27 @@ const anfrage = async (handler, pfad, rumpf, token) => {
   return { status: a.status, roh, ...d };
 };
 
-const ROLLE = { p: "planer", y: "planer", m: "mitarbeiter" };
+const ROLLE = { p: "planer", y: "planer", m: "mitarbeiter", w: "planer" };
 const person = (id) => ({ id, vorname: "V", nachname: `N${id}`, rolle: ROLLE[id] || "leitung",
   bereich: "e1", status: "aktiv", personalnummer: `PN-${id}`, zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }] });
 const betrieb = (id, personen) => ({ id, name: `Haus ${id}`, status: "aktiv", einheiten: [{ id: "e1" }],
   standorte: [], dienstarten: [{ id: "F", name: "F" }], personen: personen.map(person),
   abweichungen: {}, anfragen: [], notrufe: [], nachrichten: [], dienstbuch: [], abwesenheiten: [] });
+/* Änderungen an der Personalliste über den echten Schreibweg der Ausstellerin; `aendern` erhält den eigenen Betrieb. */
+const lesen = async (token) => {
+  const a = await daten(new Request(`http://${WIRT}/api/bestand`, { headers: { host: WIRT, authorization: `Bearer ${token}` } }), {});
+  expect(a.status).toBe(200);
+  return a.json();
+};
+async function speichern(token, aendern) {
+  const g = await lesen(token);
+  aendern(g.bestand.mandanten.find((x) => x.id === "m3"));
+  nr += 1;
+  const a = await daten(new Request(`http://${WIRT}/api/bestand`, { method: "PUT", headers: { host: WIRT,
+    origin: `http://${WIRT}`, "content-type": "application/json", authorization: `Bearer ${token}`,
+    "x-forwarded-for": `10.66.0.${nr % 250}` }, body: JSON.stringify({ bestand: g.bestand, etag: g.etag }) }), {});
+  return { status: a.status, roh: await a.text() };
+}
 
 /* m1: drei Leitungen, Planung, Beschäftigte; m2: eine Leitung und eine Planung (keine weitere Leitung). */
 const Z = {
@@ -55,6 +70,9 @@ const Z = {
   c: { person: "c", betrieb: 0, mandantId: "m1" }, p: { person: "p", betrieb: 0, mandantId: "m1" },
   m: { person: "m", betrieb: 0, mandantId: "m1" },
   x: { person: "x", betrieb: 1, mandantId: "m2" }, y: { person: "y", betrieb: 1, mandantId: "m2" },
+  /* m3: zwei Leitungen und eine Planung, für Änderungen an der Personalliste. */
+  u: { person: "u", betrieb: 2, mandantId: "m3" }, v: { person: "v", betrieb: 2, mandantId: "m3" },
+  w: { person: "w", betrieb: 2, mandantId: "m3" },
 };
 const F = {};
 
@@ -66,6 +84,7 @@ async function einrichten(name) {
     { zugangscode: code, zweifaktorAktion: "bestaetigen", zweifaktor: totp(b.geheimnis) });
   expect(f.status, f.roh).toBe(200);
   F[name] = b.geheimnis;
+  if (name === "v") F.wiederherstellungV = f.wiederherstellung[0];
 }
 async function angemeldet(name) {
   weiter();
@@ -107,7 +126,7 @@ beforeAll(async () => {
   CODES = await import("../server/lib/codes.mjs");
   const B = await import("../server/lib/bestand.mjs");
   await B.bestandSchreiben(laden(), RAUM, { version: 9, stand: 1, session: null,
-    mandanten: [betrieb("m1", ["a", "b", "c", "p", "m"]), betrieb("m2", ["x", "y"])] }, { durch: "Pruefung" });
+    mandanten: [betrieb("m1", ["a", "b", "c", "p", "m"]), betrieb("m2", ["x", "y"]), betrieb("m3", ["u", "v", "w"])] }, { durch: "Pruefung" });
   let i = 0;
   for (const [name, z] of Object.entries(Z)) {
     i += 1;
@@ -116,7 +135,7 @@ beforeAll(async () => {
       rolle: ROLLE[name] || "leitung", person: z.person, betrieb: z.betrieb, mandantId: z.mandantId, demo: false,
       angelegt: "2026-01-01T00:00:00.000Z" });
   }
-  for (const name of ["a", "b", "c", "p", "x", "y"]) await einrichten(name);
+  for (const name of ["a", "b", "c", "p", "x", "y", "u", "v", "w"]) await einrichten(name);
 });
 afterEach(() => { delete process.env.CENTRIC_ZUGANG_ZWEITE_LEITUNG; });
 afterAll(async () => { vi.useRealTimers(); await rm(wurzel, { recursive: true, force: true }); });
@@ -185,5 +204,113 @@ describe("neuer Zugang und zweite Leitung", () => {
     const t = await angemeldet("a");
     const r = await einladen(t, "a", "p");
     expect(r.status, r.roh).toBe(200);
+  });
+});
+
+describe("Änderungen an der Personalliste durch die ausstellende Leitung", () => {
+  const v = (m) => m.personen.find((x) => x.id === "v");
+  const zurueck = async (t) => {
+    const r = await speichern(t, (m) => { m.personen = ["u", "v", "w"].map(person); });
+    expect(r.status, r.roh).toBe(200);
+  };
+  it.each([
+    ["ausgeschieden", (m) => { v(m).status = "ausgeschieden"; }],
+    ["Austritt", (m) => { v(m).austritt = "2020-01-31"; }],
+    ["doppelte Kennung", (m) => { m.personen.push({ ...v(m), personalnummer: "PN-v2" }); }],
+    ["andere Rolle", (m) => { v(m).rolle = "planer"; }],
+    ["gelöscht", (m) => { m.personen = m.personen.filter((x) => x.id !== "v"); }],
+    ["Personalnummer der Ausstellerin", (m) => { v(m).personalnummer = "PN-u"; }],
+  ])("weitere Leitung %s: die Bedingung bleibt", async (_, aendern) => {
+    process.env.CENTRIC_ZUGANG_ZWEITE_LEITUNG = "true";
+    const t = await angemeldet("u");
+    await zurueck(t);
+    await speichern(t, aendern);
+    const w = (await K.alleKontenStreng(laden()))[CODES.ablageSchluessel(Z.w.code)];
+    if (!w.gesperrt) await sperren(t, "w");
+    const r = await einladen(t, "u", "w");
+    expect(r.status, r.roh).toBe(403);
+    expect(r.zweiteLeitung).toBe("erforderlich");
+    await zurueck(t);
+  });
+});
+
+describe("wer als weitere Leitung zählt", () => {
+  const rolleAmZugang = async (rolle) => {
+    const schl = CODES.ablageSchluessel(Z.v.code);
+    await K.kontoAendern(laden(), schl, (k) => ({ ...k, rolle }));
+  };
+
+  it.each(["planer", "kunde"])("die Person zählt, nicht die Rolle am Zugang (%s)", async (rolle) => {
+    process.env.CENTRIC_ZUGANG_ZWEITE_LEITUNG = "true";
+    await rolleAmZugang(rolle);
+    const t = await angemeldet("u");
+    const ohne = await einladen(t, "u", "w");
+    expect(ohne.status, ohne.roh).toBe(403);
+    const mit = await einladen(t, "u", "w", zweiteVon("v"));
+    expect(mit.status, mit.roh).toBe(200);
+    await rolleAmZugang("leitung");
+  });
+
+  it("die zweite Leitung braucht einen Code aus der App, kein Wiederherstellungscode", async () => {
+    process.env.CENTRIC_ZUGANG_ZWEITE_LEITUNG = "true";
+    const t = await angemeldet("u");
+    const r = await einladen(t, "u", "w", { zugangscode: Z.v.code, zweifaktor: F.wiederherstellungV });
+    expect(r.status, r.roh).toBe(403);
+    expect(r.einladung).toBeUndefined();
+  });
+
+  it("ein abgewiesener Nachweis der zweiten Leitung bleibt in der Gesamtzählung, ein stimmender nicht", async () => {
+    process.env.CENTRIC_ZUGANG_ZWEITE_LEITUNG = "true";
+    const { getStore } = await import("../server/lib/ablage.mjs");
+    const gezaehlt = async () => (await getStore({ name: "centric-takt", consistency: "strong" }).list({ prefix: "" }))
+      .blobs.filter((x) => x.key.startsWith("v:einladung-nachweis:gesamt:")).length;
+    /* Kein beiläufiges Aufräumen alter Fenster während der Zählung. */
+    const zufall = vi.spyOn(Math, "random").mockReturnValue(0.5);
+    const t = await angemeldet("u");
+    const vorher = await gezaehlt();
+    const falsch = await einladen(t, "u", "w", { zugangscode: "NICHT-DA00-0000", zweifaktor: "000000" });
+    expect(falsch.status, falsch.roh).toBe(403);
+    expect(await gezaehlt()).toBe(vorher + 1);
+    const richtig = await einladen(t, "u", "w", zweiteVon("v"));
+    expect(richtig.status, richtig.roh).toBe(200);
+    expect(await gezaehlt()).toBe(vorher + 1);
+    zufall.mockRestore();
+  });
+
+  it("nach dem Ausscheiden mit gesperrtem Zugang zählt eine Leitung nicht mehr (keine Aussperrung)", async () => {
+    process.env.CENTRIC_ZUGANG_ZWEITE_LEITUNG = "true";
+    const t = await angemeldet("u");
+    await sperren(t, "v");
+    const s = await speichern(t, (m) => { m.personen.find((x) => x.id === "v").status = "ausgeschieden"; });
+    expect(s.status, s.roh).toBe(200);
+    const r = await einladen(t, "u", "w");
+    expect(r.status, r.roh).toBe(200);
+  });
+
+  it("weder Zugangscodes noch App-Codes der zweiten Leitung stehen in der Ablage des Protokolls", async () => {
+    const { getStore } = await import("../server/lib/ablage.mjs");
+    const spur = getStore({ name: "centric-spur" });
+    const alles = JSON.stringify(await Promise.all((await spur.list({ prefix: "" })).blobs
+      .map((x) => spur.get(x.key, { type: "json" }))));
+    expect(alles).toContain("zweite Leitung");
+    for (const z of Object.values(Z)) expect(alles).not.toContain(z.code);
+    expect(alles).not.toContain(F.wiederherstellungV);
+  });
+
+  /* Zuletzt: Eine Anonymisierung lässt sich nicht zurücknehmen. */
+  it("eine nachträglich anonymisierte weitere Leitung mit nutzbarem Zugang zählt weiter", async () => {
+    process.env.CENTRIC_ZUGANG_ZWEITE_LEITUNG = "true";
+    const g = await (await import("../server/lib/bestand.mjs")).bestandLesenStreng(laden(), RAUM);
+    const m3 = g.bestand.mandanten.find((x) => x.id === "m3");
+    m3.personen = ["u", "v", "w"].map(person);
+    m3.personen[1].anonym = true;
+    await (await import("../server/lib/bestand.mjs")).bestandSchreiben(laden(), RAUM, g.bestand, { durch: "Pruefung" });
+    const schl = CODES.ablageSchluessel(Z.v.code);
+    await K.kontoAendern(laden(), schl, (k) => ({ ...k, gesperrt: false }));
+    const t = await angemeldet("u");
+    const w = (await K.alleKontenStreng(laden()))[CODES.ablageSchluessel(Z.w.code)];
+    if (!w.gesperrt) await sperren(t, "w");
+    const r = await einladen(t, "u", "w");
+    expect(r.status, r.roh).toBe(403);
   });
 });
