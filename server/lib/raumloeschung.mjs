@@ -295,6 +295,20 @@ export async function raumLoeschen(store, sitzungen, raum, opt = undefined) {
      gehört zum Raum. */
   await praefixWeg(`aenderungsstand:${encodeURIComponent(raum)}:`);
 
+  /* Variante A (Entscheidung 12.12.2026 19:00 Nr. 6): Identitätsklärungen und festgehaltene Personenverknüpfungen
+     gehören zum Raum. Ihr Schlüssel ist ein Hash (Raum nicht im Präfix) — daher je Eintrag am Feld `raum` erkannt. */
+  for (const praefix of ["identitaetsklaerung:", "personenverknuepfung:"]) {
+    try {
+      const { blobs } = await store.list({ prefix: praefix });
+      for (const b of blobs) {
+        let v = null;
+        try { v = await store.get(b.key, { type: "json" }); }
+        catch (e) { fehler.push({ schluessel: b.key, grund: grundVon(e) }); continue; }
+        if (v && v.raum === raum) await weg(b.key);
+      }
+    } catch (e) { fehler.push({ schluessel: praefix + "*", grund: grundVon(e) }); }
+  }
+
   /* 5. Der Vermerk in der Nachfassliste */
   try {
     await unterRaumsperre(SELBSTSTARTS_SPERRE, async () => {
