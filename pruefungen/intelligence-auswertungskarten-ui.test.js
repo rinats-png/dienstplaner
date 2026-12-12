@@ -1,5 +1,6 @@
 /* ==========================================================================
-   Auswertungskarten der Leitung (nur lesend bzw. probeweise): Vorgaben-Probelauf, Leitstand-Hinweise.
+   Auswertungskarten der Leitung (nur lesend bzw. probeweise): Vorgaben-Probelauf, Leitstand-Hinweise,
+   Einsatzauswertung.
    Dunkel: ohne Kennzeichen des Servers (GET /api/bestand) bleibt die Oberfläche unverändert. Rechte liegen bei den Wegen
    (intelligence-vorgaben-probelauf.test.js). Hier: Rendern, Rolle, Kennzeichen, Client. Synthetische Daten.
    ========================================================================== */
@@ -10,7 +11,9 @@ import { readFileSync } from "node:fs";
 import { auswertungSchalterSetzen, auswertungAn } from "../src/lib/auswertung-schalter.js";
 import { VorgabenProbelauf } from "../src/komponenten/vorgaben-probelauf.jsx";
 import { LeitstandHinweise, NICHT_BEWERTET } from "../src/komponenten/leitstand-hinweise.jsx";
-import { vorgabenProbelauf, leitstandHinweise } from "../src/speicher.js";
+import { EinsatzAuswertungKarte } from "../src/komponenten/einsatz-auswertung.jsx";
+import { einsatzUebersicht } from "../server/lib/einsatz-uebersicht.mjs";
+import { vorgabenProbelauf, leitstandHinweise, einsatzAuswertung } from "../src/speicher.js";
 
 const lies = (p) => readFileSync(new URL(p, import.meta.url), "utf8");
 const sitz = (rolle = "leitung") => ({ person: { id: "l1", rolle }, mandant: { personen: [], vorgaben: [{ id: "vg-1", name: "Ruhiges Wochenende" }] } });
@@ -102,5 +105,46 @@ describe("Karte Leitstand-Hinweise", () => {
     await leitstandHinweise({ art: "abschluss", ym: "2026-11" });
     expect(aufrufe.map((a) => a[0])).toEqual(["/api/leitstand-hinweise", "/api/leitstand-hinweise"]);
     expect(aufrufe.map((a) => JSON.parse(a[1].body))).toEqual([{ art: "briefing" }, { art: "abschluss", ym: "2026-11" }]);
+  });
+});
+
+describe("Karte Einsatzauswertung", () => {
+  const props = () => ({ sitz: sitz(), personId: "p_2", ym: "2026-11" });
+  /* Echte Rechnung des Servers auf synthetischem Stand: die Karte liest dieselben Felder. */
+  const stand = () => einsatzUebersicht({ einstellungen: {}, erfassung: {}, einstempeln: {
+    "p_2|2026-11-10": { start: "07:00", ende: "19:30", startAm: "2026-11-10T06:00:00.000Z", endeAm: "2026-11-10T18:30:00.000Z", pause: 30 } } },
+  { id: "p_2" }, "2026-11");
+
+  it("Schalter aus: nichts; an: nur die Leitung, ohne Abruf vor dem Knopf", () => {
+    expect(zeig(EinsatzAuswertungKarte, props())).toBe("");
+    auswertungSchalterSetzen({ einsatzAuswertung: true });
+    expect(zeig(EinsatzAuswertungKarte, { ...props(), sitz: sitz("planer") })).toBe("");
+    const api = { einsatzAuswertung: vi.fn() };
+    const html = zeig(EinsatzAuswertungKarte, { ...props(), api });
+    expect(html).toContain("data-einsatz-auswertung");
+    expect(html).toContain("Jeder Abruf wird protokolliert.");
+    expect(api.einsatzAuswertung).not.toHaveBeenCalled();
+    expect(lies("../server/funktionen/daten.mjs")).toContain("? { einsatzAuswertung: true } : {}),");
+    expect(lies("../src/ansichten/personalakte.jsx")).toContain("<EinsatzAuswertungKarte sitz={sitz} personId={p.id} ym={ym} />");
+  });
+
+  it("zeigt Einsätze der Serverrechnung; fremde Person oder anderer Monat wird nicht gezeigt", () => {
+    auswertungSchalterSetzen({ einsatzAuswertung: true });
+    const d = stand();
+    const html = zeig(EinsatzAuswertungKarte, { ...props(), start: d });
+    expect(html).toMatch(/data-einsatz="2026-11-10"/);
+    expect(html).toContain("noch nicht bestätigt");
+    expect(html).toContain("12 h (Pause 30 min)");
+    expect(zeig(EinsatzAuswertungKarte, { ...props(), start: { ...d, person: "p_9" } })).not.toContain("data-einsatz=");
+    expect(zeig(EinsatzAuswertungKarte, { ...props(), ym: "2026-12", start: d })).not.toContain("data-einsatz=");
+  });
+
+  it("Client: GET mit Person und Monat, ohne Rumpf", async () => {
+    const aufrufe = [];
+    vi.stubGlobal("fetch", async (u, o) => { aufrufe.push([u, o]); return { ok: false, status: 403, json: async () => ({ fehler: "Keine Berechtigung." }) }; });
+    await expect(einsatzAuswertung({ person: "p_2", monat: "2026-11" })).rejects.toMatchObject({ status: 403, message: "Keine Berechtigung." });
+    expect(aufrufe[0][0]).toBe("/api/einsatzauswertung?person=p_2&monat=2026-11");
+    expect(aufrufe[0][1].method).toBeUndefined();
+    expect(aufrufe[0][1].body).toBeUndefined();
   });
 });

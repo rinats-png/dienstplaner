@@ -2481,6 +2481,15 @@ export async function leitstandHinweise({ art, ym }) {
   return d;
 }
 
+/* N08C: Einsätze einer Person je Monat — nur lesend, jeder Abruf wird protokolliert (nur mit
+   CENTRIC_EINSATZ_AUSWERTUNG; der Server prüft Rolle und Betrieb). */
+export async function einsatzAuswertung({ person, monat }) {
+  const a = await fetch(`/api/einsatzauswertung?${new URLSearchParams({ person: String(person), monat })}`, { headers: kopf() });
+  const d = await a.json().catch(() => ({}));
+  if (!a.ok) { const f = new Error(d.text || d.fehler || "Die Auswertung ist gerade nicht verfügbar."); f.status = a.status; throw f; }
+  return d;
+}
+
 /* WP-18 (B2): Liste der Einladungen des eigenen Betriebs — nur Metadaten, nie das Token. */
 export async function einladungenListe() {
   const a = await fetch("/api/einladung/liste", { method: "POST", headers: kopf(), body: "{}" });
