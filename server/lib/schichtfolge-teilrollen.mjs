@@ -70,7 +70,7 @@ const betriebsLage = (l) => l.art === "ohne" || (l.art === "dienst" && l.quelle 
  * @param {any} roh gespeicherter eigener Betrieb (mit Zuordnungen und Modellen)
  * @param {any} sicht derselbe Betrieb in der Sicht der Rolle (bestimmt, welche Personen vorkommen dürfen)
  * @param {string} heute JJJJ-MM-TT (Europe/Berlin)
- * @param {{ rolle?: string, tagSichtbar?: (pid: any, tag: string) => boolean }} [o] Rolle der Sitzung; tagSichtbar: W186 Geltungsbereich
+ * @param {{ rolle?: string, tagSichtbar?: (pid: any, tag: string) => boolean, brVerbergen?: boolean }} [o] Rolle der Sitzung; tagSichtbar: W186 Geltungsbereich
  * @returns {null | { von: string, bis: string, personen: Record<string, any[]> }}
  */
 export function schichtfolgeFuerSicht(roh, sicht, heute, fenster = SICHTFENSTER, o = {}) {
