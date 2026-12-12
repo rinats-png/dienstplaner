@@ -1,5 +1,6 @@
 /* WP-39: Aktionen aus dem Aktionsobjekt `akt` in src/App.jsx (AppInnen), Text unveraendert.
    Der Kontext k kommt aus AppInnen (useMemo von akt) und traegt dieselben Werte wie vorher der Abschluss. */
+import * as SP from "../../speicher.js";
 import { handbuchLaden, handbuchDruck } from "../../lib/handbuch.js";
 import { heute, fLang } from "../../lib/datum.js";
 import { uid } from "../../lib/format.js";
@@ -54,8 +55,11 @@ export function aktionenBegleitung(k) {
       tauschAusPlan: (d) => ((sitz.mandant.anfragen || []).some((x) => x.personId === sitz.person.id && x.typ === "tausch"
         && x.status === "offen" && x.von === d) ? melde("Für diesen Tag liegt dein Tauschgesuch bereits offen vor.") : mUpd((m) => {
         const jetzt = new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" });
-        melde("Tauschgesuch eingestellt. Alle im Betrieb sehen es.");
-        return { ...m, anfragen: [{ id: uid("r"), personId: sitz.person.id, typ: "tausch", status: "offen",
+        const id = uid("r");
+        /* Erfolg erst, wenn der Server den Stand mit dem Gesuch angenommen hat; sonst meldet die Leiste „Nicht gespeichert“. */
+        SP.bestaetigungErwarten((bestand) => (bestand.mandanten || []).some((x) => x.id === m.id && (x.anfragen || []).some((y) => y.id === id)),
+          () => melde("Tauschgesuch eingestellt. Alle im Betrieb sehen es."), () => {});
+        return { ...m, anfragen: [{ id, personId: sitz.person.id, typ: "tausch", status: "offen",
           partnerId: null, interessenten: [], von: d, bis: d, text: "", erstellt: jetzt }, ...m.anfragen] };
       }, "Tauschgesuch eingestellt")),
       oeffneKommando: () => setKmd(true),

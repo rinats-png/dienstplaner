@@ -14,6 +14,7 @@ vi.mock("react", async (echt) => ({ ...(await echt()), useState: (start) => {
 
 import * as SP from "../src/speicher.js";
 import { aktionenPlan } from "../src/app/aktionen/plan.js";
+import { aktionenBegleitung } from "../src/app/aktionen/begleitung.js";
 import { MeineSchichten } from "../src/ansichten/meineschichten.jsx";
 import { heute } from "../src/lib/datum.js";
 
@@ -61,12 +62,13 @@ describe.each([
   ["Mitzeichnung", { art: "sonder" }, (a) => a.entscheideAntrag("r1", true), expect.stringMatching(/^Mitgezeichnet\./)],
   ["Ablehnung", {}, (a) => a.entscheideAntrag("r1", false), "Antrag abgelehnt."],
   ["Planfreigabe", {}, (a) => a.freigeben("2027-03"), "Plan freigegeben · Stand 1."],
+  ["Tausch per Klick", {}, (_, k) => aktionenBegleitung(k).tauschAusPlan("2027-03-05"), "Tauschgesuch eingestellt. Alle im Betrieb sehen es."],
 ])("%s: Meldung erst nach bestätigtem Speichern", (_, x, tun, text) => {
   it("Netzfehler: keine Meldung; nach gelungenem erneutem Senden genau eine", async () => {
     vi.useFakeTimers();
     const s = server();
     const { k, lagen } = anwendung(betrieb({ anfragen: [antrag(x)] }), person("l1", { rolle: "leitung" }), "leitung");
-    tun(k.akt);
+    tun(k.akt, k);
     expect(k.melde).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(2000);
     expect(lagen).toHaveLength(1);
