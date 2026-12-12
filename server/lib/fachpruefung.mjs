@@ -26,7 +26,7 @@
    Rein: keine Ablage, kein Datum von außen außer `heute`.
    ========================================================================== */
 import { schutzEinsatz, nachtFenster, nachtschwelle, nachtAnteil } from "./schutzpruefung.mjs";
-import { pad, pISO, addDays, dow, between, montag, fenster, arbeitsEnde, verbindlichkeit, fehlendeKompetenzen,
+import { pad, pISO, addDays, dow, between, montag, fenster, verbindlichkeit, fehlendeKompetenzen,
   HOECHST_TAG, RUHEZEIT_GESETZ, ruhezeitLage, ruhezeitWirksam, ruhezeitAusgenommen, uhrversatz, dauerAm } from "./regelwerk.mjs";
 import { BEFUND_KATALOG } from "./bestaetigungen.mjs";
 import { anzuwendendesModell, modellLage, modellVerzeichnisGemerkt, modellTageAm, BETRIEB_MODELL, ZUORDNUNG_FELD, WIRKUNG_FELDER } from "./schichtmodell-kern.mjs";
@@ -705,15 +705,14 @@ export function einteilungsBefunde(m, p, da, d, k) {
      Zeitumstellung (2026-11-29): Ruhe wie die Planprüfung (befunde.mjs) mit
      uhrversatz — im März ist die Nacht eine Stunde kürzer, im Oktober länger,
      als die Uhr zeigt. Vorher rechnete die Sperre nach der Uhr. */
-  /* Geteilter Dienst: Die Ruhezeit läuft ab dem letzten Abschnitt (arbeitsEnde, § 5 Abs. 1 ArbZG). */
-  const [nStart] = fenster(d, da), nEnde = arbeitsEnde(d, da);
+  const [nStart, nEnde] = fenster(d, da);
   for (const off of rufbereitschaft(da) ? [] : [-2, -1, 1, 2]) {
     const dd = addDays(d, off);
     const id = k.dienstAm(p, dd);
     if (!id) continue;
     const other = finde(m.dienstarten, (x) => x.id === id);
     if (!other || !other.start || !other.ende || rufbereitschaft(other)) continue;
-    const [oStart] = fenster(dd, other), oEnde = arbeitsEnde(dd, other);
+    const [oStart, oEnde] = fenster(dd, other);
     const ruhe = oStart > nStart ? (oStart - nEnde + uhrversatz(nEnde, oStart)) / 60 : (nStart - oEnde + uhrversatz(oEnde, nStart)) / 60;
     const rs = ruhezeitStufe(ruhe, einst.ruhezeit);
     if (rs) {

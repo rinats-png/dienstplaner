@@ -1,14 +1,13 @@
 /* ==========================================================================
    Geteilter Dienst: Vorschläge und Warnungen für NEUE Einteilungen rechnen die Ruhezeit ab dem letzten Abschnitt
    (12.12.2026, § 5 Abs. 1 ArbZG). Ersatzkandidaten (engine/ersatzfakten.mjs), Folgenwarnung beim Einteilen
-   (lib/planhilfen.js) und Selbstplanung (lib/selbstplanung.js). Auch die Einteilungsprüfung (fachpruefung.mjs) rechnet so;
-   gesperrt werden dort nur neu geschriebene Einteilungen.
+   (lib/planhilfen.js) und Selbstplanung (lib/selbstplanung.js). Die Einteilungssperre (fachpruefung.mjs) ist bewusst
+   NICHT geändert: ob sie beim geteilten Dienst sperrt, ist eine offene Betreiberentscheidung.
    ========================================================================== */
 import { describe, it, expect } from "vitest";
 import { ersatzKandidaten, ruheZuNachbarn } from "../server/lib/engine/ersatzfakten.mjs";
 import { folgenPruefen } from "../src/lib/planhilfen.js";
 import { ruhezeitVerletzt, darfSelbstEintragen } from "../src/lib/selbstplanung.js";
-import { einteilungsBefunde } from "../server/lib/fachpruefung.mjs";
 
 const G = { id: "GZ", name: "Geteilt", kurz: "GT", start: "06:00", ende: "10:00", pause: 0, zweiterAbschnitt: { start: "17:00", ende: "22:00" } };
 const OHNE = { ...G, zweiterAbschnitt: null };
@@ -49,19 +48,5 @@ describe("Warnung beim Einteilen und Selbstplanung", () => {
     const aus = darfSelbstEintragen(betrieb(G, { abweichungen: {} }), runde, "p1", TAG, "FZ");
     expect(aus).toMatchObject({ darf: false });
     expect(aus.grund).toMatch(/Ruhezeit/);
-  });
-});
-
-describe("Einteilungsprüfung (kann Speichern sperren)", () => {
-  const befunde = (m, da, tag) => einteilungsBefunde(m, p, da, tag, { heute: VOR, dienstAm: (_, d) => (m.abweichungen[`p1|${d}`] || null) })
-    .filter((x) => x.regel === "ruhezeitGesetz");
-  it("Frühdienst nach geteiltem Dienst bis 22:00 ist ein Verstoß (8 h Ruhe); ohne zweiten Abschnitt nicht", () => {
-    expect(befunde(betrieb(), F, TAG).map((x) => x.text)).toEqual([expect.stringMatching(/Ruhezeit 8,0 h/)]);
-    expect(befunde(betrieb(OHNE), F, TAG)).toEqual([]);
-  });
-  it("Gegenrichtung: der geteilte Dienst vor einem schon eingeteilten Frühdienst", () => {
-    const m = betrieb(G, { abweichungen: { [`p1|${TAG}`]: "FZ" } });
-    expect(befunde(m, G, VOR)).toHaveLength(1);
-    expect(befunde(m, OHNE, VOR)).toEqual([]);
   });
 });
