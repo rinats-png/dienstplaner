@@ -13,7 +13,7 @@
 import { Icon } from "../gestalt/icons.jsx";
 import { Seg } from "../ui/bausteine.jsx";
 import { fKurz, DOW } from "../lib/datum.js";
-import { zweiterZeiten } from "../lib/format.js";
+import { zweiterZeiten, zeitText } from "../lib/format.js";
 import { abwArt } from "../lib/fachlogik.js";
 import { addDays, dow, pad } from "../regelwerk.js";
 import { lesbar } from "../ui/thema.js";
@@ -112,7 +112,7 @@ export function ZeitachseWoche({ zeilen, heuteD, jetztMin, oeffneTag, aus }) {
           return (
             <div key={z.datum} className={`uv-za-tag${heute ? " heute" : ""}${aus && aus(z.datum) ? " aus" : ""}`}>
               <div className="datum"><small>{DOW[dow(z.datum)]}</small><b>{Number(z.datum.slice(8))}</b></div>
-              <div className="spur" style={{ height: z.lagen * LAGE_H }}>
+              <div className="spur" style={{ height: (z.lagen + (z.ohne ? 1 : 0)) * LAGE_H }}>
                 {z.teile.map((t) => (
                   <button key={t.key} type="button"
                     className={`uv-za-band${t.ton ? ` ${t.ton}` : ""}${t.fortsetzung ? " weiter" : ""}`}
@@ -121,6 +121,13 @@ export function ZeitachseWoche({ zeilen, heuteD, jetztMin, oeffneTag, aus }) {
                     aria-label={`${t.text ? `${t.text} · ` : ""}${t.da.name} ${t.da.start}–${t.da.ende}${zweiterZeiten(t.da)}${t.fortsetzung ? " (vom Vortag)" : ""} · ${fKurz(z.datum)} öffnen`}
                     title={`${t.da.name} ${t.da.start}–${t.da.ende}${zweiterZeiten(t.da)}`}
                     onClick={() => oeffneTag(z.datum)}>{t.text}</button>))}
+                {z.ohne && <div className="uv-za-ohne">
+                  {z.ohne.map((t) => (
+                    <button key={t.key} type="button" className={`uv-za-band${t.ton ? ` ${t.ton}` : ""}`}
+                      style={{ "--f": t.da.farbe, color: lesbar(t.da.farbe, 6) }}
+                      aria-label={`${t.da.name} · ${zeitText(t.da)} · ${t.text} · ${fKurz(z.datum)} öffnen`}
+                      onClick={() => oeffneTag(z.datum)}>{t.da.name} · {zeitText(t.da)} · {t.text}</button>))}
+                </div>}
                 {heute && zeigtJetzt && <span className="uv-za-jetzt" style={{ left: pct(jetztMin) }} />}
               </div>
             </div>);

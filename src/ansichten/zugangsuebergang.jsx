@@ -42,10 +42,13 @@ function useFokusZurueck(laeuft) {
 function BrGeltung({ br, api, nachher }) {
   const [laeuft, setLaeuft] = useState(false);
   const [fehler, setFehler] = useState(null);
-  const setzen = async (c, wert) => {
+  const ziel = useFokusZurueck(laeuft);
+  const setzen = async (c, wert, auswahl) => {
     if (laeuft || !wert || !c.kennung) return;
     if (typeof window !== "undefined" && window.confirm
       && !window.confirm(`Geltungsbereich des Betriebsratszugangs …${c.kennung} festlegen? Wer ihn gerade nutzt, wird abgemeldet.`)) return;
+    /* Die Auswahl ist während des Laufs deaktiviert: danach geht der Fokus an sie zurück. */
+    ziel.current = () => (auswahl.isConnected ? auswahl : null);
     setLaeuft(true); setFehler(null);
     try { await api.brEinheitSetzen({ kennung: c.kennung, einheit: wert }); if (nachher) await nachher(); }
     catch (e) { setFehler(String((e && e.message) || e)); }
@@ -69,7 +72,7 @@ function BrGeltung({ br, api, nachher }) {
               <td>{c.seit ? fDatum(c.seit) : "—"}</td>
               <td>
                 {c.kennung ? <Sel aria-label={`Geltungsbereich …${c.kennung}`} disabled={laeuft} value=""
-                  onChange={(e) => setzen(c, e.target.value)}>
+                  onChange={(e) => setzen(c, e.target.value, e.target)}>
                   <option value="">Festlegen …</option>
                   {br.einheiten.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
                   <option value="ALLE">Alle Einheiten</option>

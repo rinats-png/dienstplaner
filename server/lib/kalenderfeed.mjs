@@ -103,13 +103,21 @@ export function feedTermine(m, personId, heute, tage = 180, brVerbergen = undefi
     const id = dienstAm(m, p, d);
     if (!id || id === "F0") continue;                                  // „F0": wie bisher in der Oberfläche kein Dienst
     const da = daNach.get(String(id));
-    if (!da || typeof da.start !== "string" || typeof da.ende !== "string") continue;
+    if (!da) continue;
+    const ort = String(da.ort || (m.standorte && m.standorte[0] ? m.standorte[0].name : "") || "").slice(0, 200);
+    /* Dienstart ohne Uhrzeiten: Ganztagstermin, nie erfundene Zeiten. */
+    if (!da.start || !da.ende) {
+      out.push({ id: sicher(`d-${p.id}-${d}`), datum: d, bis: tagePlus(d, 1), ganztags: true,
+        titel: `${String(da.name || id).slice(0, 180)} (ohne Uhrzeit)`, text: "ohne Uhrzeit", ort });
+      continue;
+    }
+    if (typeof da.start !== "string" || typeof da.ende !== "string") continue;
     const termin = (kennung, tag, von, bis) => out.push({
       id: sicher(kennung), datum: tag, von,
       endDatum: bis <= von ? tagePlus(tag, 1) : tag, bisZeit: bis, ganztags: false,   // über Mitternacht: Ende am Folgetag
       titel: String(da.name || id).slice(0, 200),
       text: `${stunden(dauer(da))} Stunden${da.pause ? ` · ${da.pause} Min Pause` : ""}`,
-      ort: String(da.ort || (m.standorte && m.standorte[0] ? m.standorte[0].name : "") || "").slice(0, 200),
+      ort,
     });
     termin(`d-${p.id}-${d}`, d, da.start, da.ende);
     /* Geteilter Dienst: der zweite Abschnitt als eigener Termin (er kann erst nach Mitternacht beginnen); die Kennung des ersten bleibt. */

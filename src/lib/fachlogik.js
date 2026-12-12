@@ -2721,7 +2721,7 @@ export function tagesband(m, datum) {
       const b = besetzung(m, datum)[da.id];
       const s = toMin(da.start);
       let e = toMin(da.ende); if (e <= s) e += 1440;
-      spuren.push({ da, von: s, bis: e, ueberNacht: e > 1440,
+      spuren.push({ da, von: s, bis: e, ueberNacht: e > 1440, ...(!da.start || !da.ende ? { ohneUhrzeit: true } : {}),
         anzahl: b.anzahl, soll: b.soll, status: b.status, personen: b.personen, ...(b.bedarfOffen ? { bedarfOffen: true } : {}) });
     }
     return spuren.sort((a, b) => a.von - b.von);
