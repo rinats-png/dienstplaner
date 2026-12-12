@@ -189,7 +189,7 @@ export function PlanWoche({ m, woche, heuteD, blaettern, waehle, fest }) {
             onClick={() => waehle(x.datum, x.t)}>
             <span className="datum"><small>{DOW[dow(x.datum)]}</small><b>{Number(x.datum.slice(8))}</b></span>
             {da ? (<>
-              <span className="uv-pw-dienst" style={{ "--f": da.farbe, color: lesbar(da.farbe) }}>{da.name}</span>
+              <span className="uv-pw-dienst" style={{ "--f": da.farbe, color: lesbar(da.farbe, 5.2) }}>{da.name}</span>
               <span className="uv-leise">{zeitText(da)}{da.ort ? ` · ${da.ort}` : ""}</span>
             </>) : <span className="uv-leise">{x.abwesenheit ? abwArt(x.abwesenheit.art).label
               : x.t && x.t.quelle === "entwurf" ? "noch nicht veröffentlicht" : "frei"}</span>}

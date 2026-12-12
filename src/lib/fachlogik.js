@@ -473,7 +473,7 @@ export function demoAnlage() {
 function demoBewachung(m) {
   const e = s34aEinrichten(m, { seit: heute(), von: "anlage" });
   const qid = Object.fromEntries(e.qualifikationen.filter((q) => q.s34a).map((q) => [q.s34a, q.id]));
-  const [ohne, nurUnterrichtung] = e.personen.filter((p) => p.rolle === "mitarbeiter" && !p.springer && p.funktion === "Fachkraft");
+  const [ohne, nurUnterrichtung] = e.personen.filter((p) => p.rolle === "mitarbeiter" && !p.springer && p.funktion === "Fachkraft").slice(-2); // vom Ende: die ersten Beschäftigten bleiben frei einplanbar
   const nachweis = (id) => ({ qualId: id, ablauf: null, datei: null, vorhanden: true });
   const personen = e.personen.map((p) => {
     const testfall = p === ohne || p === nurUnterrichtung;
