@@ -173,6 +173,7 @@ html[data-v4-app] .btn-ok:hover{background:var(--v4-accent-hi); border-color:var
 /* WP-40 (1.4.10): Der Rollbereich ist Bezugsrahmen seiner absolut gesetzten Kinder. Sonst entkommt ein nur für
    Vorlesesoftware sichtbarer Spaltenkopf (.nurLeser) dem Beschnitt und verbreitert die Seite (Personal bei 320 px: 676 px). */
 :root[data-v4-app] .scrollbereich{position:relative;}
+:root[data-v4-app] .plaus-hinweis{flex-basis:100%; font-size:12.5px; color:var(--v4-dim); line-height:1.45; margin-top:4px;}
 /* Auswertungskarten der Leitung: Abstand zu den Nachbarkarten ohne Inline-Stil. */
 :root[data-v4-app] .auswertung-karte{margin-top:16px; margin-bottom:16px;}
 /* Altplan-Vorschau (WP-I19): Formular untereinander, Ergebnistabellen rollen in sich statt die Seite zu verbreitern. */

@@ -18,14 +18,25 @@ import { KorrekturAntraege } from "./korrekturantraege.jsx";
 import { MonatsKorrektur } from "./monatskorrektur.jsx";
 import { SelbstauskunftFreigabe } from "./selbstauskunft.jsx";
 import { KorrekturOffene } from "./korrekturoffene.jsx";
-import { PlausHinweise } from "./plausibilitaet-hinweise.jsx";
-import { zeitPlausibilitaetGemeldet } from "../lib/zeit-hinweise.js";
+import { PLAUS_TEXT_LEITUNG } from "../../server/lib/zeitplausibilitaet.mjs";
+import { zeitPlausibilitaetGemeldet, plausZeilen } from "../lib/zeit-hinweise.js";
 
 /* Die Befundkennung aus geoAnzeige (stempelvorgang.js) ist Daten; das
    Häkchen zeigt die Oberfläche als Icon aus dem Satz, nicht als Textzeichen. */
 export const GEO_SYMBOL_ICON = { "\u2713": "haken" };
 
 /** Die Meldung nach einer Korrektur: Hinweis zu vielen Korrekturen oder die Regelhinweise (C3/C4), sonst der Standardsatz. */
+/* Ob angezeigt wird, entscheidet der Aufrufer (Schalter des Servers und Recht); welche Stempel ankommen, der Server. */
+function PlausHinweise({ stempel }) {
+  const zeilen = plausZeilen(stempel);
+  if (!zeilen.length) return null;
+  return (
+    <div className="plaus-hinweis">
+      {zeilen.map((z) => <div key={z.phase}>{z.phase}: {z.text}</div>)}
+      <div>{PLAUS_TEXT_LEITUNG}</div>
+    </div>);
+}
+
 export function korrekturMeldung(erg) {
   const h = (erg && Array.isArray(erg.hinweise) ? erg.hinweise : []).map((x) => x.text);
   const kopf = (erg && erg.hinweis) || "Korrektur gespeichert — der Stempel bleibt unverändert.";

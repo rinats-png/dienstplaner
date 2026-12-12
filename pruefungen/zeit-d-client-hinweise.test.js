@@ -18,7 +18,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import * as PUF from "../src/stempelpuffer.js";
 import * as Z from "../src/lib/zeit-hinweise.js";
 import { StempelBefunde } from "../src/ansichten/korrekturen.jsx";
-import { plausZeilen, abweichungText, PLAUS_GRUND_TEXT } from "../src/ansichten/plausibilitaet-hinweise.jsx";
+import { plausZeilen, abweichungText, PLAUS_GRUND_TEXT } from "../src/lib/zeit-hinweise.js";
 import { PLAUS_GRUENDE, PLAUS_TEXT_LEITUNG } from "../server/lib/zeitplausibilitaet.mjs";
 
 const DATE = "Wed, 04 Nov 2026 04:55:00 GMT";
