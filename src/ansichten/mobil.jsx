@@ -13,7 +13,7 @@ import { lesbar, NUM } from "../ui/thema.js";
 import { useDialogFokus, useVerwerfSchutz } from "../ui/dialogfokus.js";
 import { VerwerfFrage } from "./fenster.jsx";
 import { DOW, MON, heute, fLang, fKurz, fDatum } from "../lib/datum.js";
-import { n1, zweiterZeiten } from "../lib/format.js";
+import { n1, zweiterZeiten, ohneUhrzeit, zeitText } from "../lib/format.js";
 import { Icon } from "../gestalt/icons.jsx";
 import { feiertag } from "../../server/lib/feiertage.mjs";
 import { SelbstauskunftStatus, blattAbsenden, abweichendVorgabe, zweiterWert, ZweitesPaar } from "./selbstauskunft.jsx";
@@ -143,7 +143,7 @@ export function MHeute({ sitz, akt, setTab, oeffnen, zeige = (z) => setTab(z.tab
       {da ? (
         <section className="th-held" aria-label="Dein Dienst heute">
           <div className="th-oben"><span className="th-rubrik">Dein Dienst heute</span><span className="th-marke">{da.name}</span></div>
-          <div className="th-zeit">{da.start} – {da.ende}{zweiterZeiten(da, " – ")}</div>
+          <div className="th-zeit">{ohneUhrzeit(da) ? "ohne Uhrzeit" : `${da.start} – ${da.ende}${zweiterZeiten(da, " – ")}`}</div>
           <div className="th-ort">{heldOrt(m, p, d0, da)}</div>
           {pauseText(da) && <div className="th-ort">{pauseText(da)}</div>}
           {festEingeplant(m, p.id, d0) && <MFest />}
@@ -198,7 +198,7 @@ export function MHeute({ sitz, akt, setTab, oeffnen, zeige = (z) => setTab(z.tab
           <div style={{ flex: 1 }}>
             <div style={{ fontSize: 12.5, color: C.dimmer }}>Morgen</div>
             <div style={{ fontSize: 15, fontWeight: 500, ...NUM }}>
-              {morgenDa.name} · {morgenDa.start}–{morgenDa.ende}{zweiterZeiten(morgenDa)}</div>
+              {morgenDa.name} · {zeitText(morgenDa)}</div>
           </div>
         </MKarte>)}
 
@@ -381,7 +381,7 @@ export function MPlan({ sitz, akt, oeffnen, startTag, startGenutzt }) {
                   <div style={{ fontSize: 16.5, fontWeight: 600, letterSpacing: "-.015em" }}>
                     {da ? da.name : t.abwesenheit ? abwArt(t.abwesenheit.art).label : t.quelle === "extern" ? "nicht beschäftigt" : t.quelle === "entwurf" ? "noch nicht veröffentlicht" : "frei"}</div>
                   <div style={{ fontSize: 14, color: C.dim, marginTop: 3, ...NUM }}>
-                    {da ? `${da.start} – ${da.ende}${zweiterZeiten(da, " – ")} · ${dauerText(da)}` : t.abwesenheit ? `bis ${fDatum(t.abwesenheit.bis)}` : ""}
+                    {da ? (ohneUhrzeit(da) ? "ohne Uhrzeit" : `${da.start} – ${da.ende}${zweiterZeiten(da, " – ")} · ${dauerText(da)}`) : t.abwesenheit ? `bis ${fDatum(t.abwesenheit.bis)}` : ""}
                   </div>
                   {da && da.ort && <div style={{ fontSize: 12.5, color: C.dimmer, marginTop: 2 }}>{da.ort}</div>}
                   {da && festEingeplant(m, ich.id, d) && <MFest />}
@@ -432,7 +432,7 @@ export function MPlan({ sitz, akt, oeffnen, startTag, startGenutzt }) {
               <MKarte style={{ background: `${da.farbe}0E`, border: `1px solid ${da.farbe}33` }}>
                 <div style={{ fontSize: 20, fontWeight: 650 }}>{da.name}</div>
                 <div style={{ fontSize: 15.5, color: C.dim, marginTop: 4, ...NUM }}>
-                  {da.start} – {da.ende}{zweiterZeiten(da, " – ")} · {dauerText(da)}</div>
+                  {ohneUhrzeit(da) ? "ohne Uhrzeit" : `${da.start} – ${da.ende}${zweiterZeiten(da, " – ")} · ${dauerText(da)}`}</div>
                 {da.ort && <div style={{ fontSize: 13.5, color: C.dimmer, marginTop: 4 }}>{da.ort}</div>}
                 {festEingeplant(m, ich.id, gewaehlt.datum) && <MFest />}
                 {nachtAnteil(da, m.einstellungen) > 0 && <div style={{ fontSize: 13, color: C.violet, marginTop: 8, ...NUM }}>
@@ -543,6 +543,7 @@ export function MAnliegen({ sitz, akt, oeffnen, zumKonto, kontoGezeigt }) {
           const t = p && personTag(m, p, a.von);
           const da = t && map[t.dienstId];
           const gemeldet = (a.interessenten || []).includes(ich.id);
+          const meinDienst = map[personTag(m, ich, a.von).dienstId];
           return (
             <MKarte key={a.id}>
               <div style={{ display: "flex", gap: 13, alignItems: "center" }}>
@@ -550,10 +551,14 @@ export function MAnliegen({ sitz, akt, oeffnen, zumKonto, kontoGezeigt }) {
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontSize: 15.5, fontWeight: 600 }}>{fKurz(a.von)}{da ? ` · ${da.name}` : ""}</div>
                   <div style={{ fontSize: 13, color: C.dim, marginTop: 3 }}>
-                    {p ? `${p.vorname} ${p.nachname}` : "?"} sucht Tausch</div>
+                    {p ? `${p.vorname} ${p.nachname}` : "?"} sucht Tausch{da ? ` · ${zeitText(da)}` : ""}</div>
                 </div>
               </div>
               {a.text && <div style={{ fontSize: 13, color: C.dimmer, marginTop: 9 }}>„{a.text}"</div>}
+              {meinDienst && <div className="hinweisfeld warn" style={{ marginTop: 9 }}>
+                <Icon n="warnung" size={15} />
+                <span>Du hast an diesem Tag bereits {meinDienst.name} ({zeitText(meinDienst)}) — bei einer Meldung würden die Dienste getauscht.</span>
+              </div>}
               <Btn kind={gemeldet ? "quiet" : "primary"} style={{ width: "100%", height: 46, marginTop: 13, borderRadius: "var(--v4-r-gross)" }}
                 onClick={() => gemeldet ? akt.tauschAbmelden(a.id) : akt.tauschMelden(a.id)}>
                 {gemeldet ? "Meldung zurücknehmen" : "Ich übernehme"}</Btn>

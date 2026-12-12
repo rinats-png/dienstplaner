@@ -228,6 +228,7 @@ import { JugendschutzSchalter } from "./ansichten/jugendschutz-schalter.jsx";
 import { VertretungArt } from "./app/vertretung-art.jsx";
 import { GeoSchalter } from "./ansichten/geo-schalter.jsx";
 import { darf } from "./lib/berechtigung.js";
+import { wartendeVergaben } from "./lib/offene-schichten.js";
 import { ROLLEN, rolle, mehrzahl, ROLLEN_VORGABE, rollenName, vertretungText, RECHTE_GRUPPEN, ALLE_RECHTE, FESTE_RECHTE, rechteDerRolle } from "./lib/rollen.js";
 import { urlaubshinweiseFaellig, urlaubshinweisAblauf, zustellungAusstehend } from "./lib/zustellung.js";
 import { ResturlaubBand, ResturlaubSchalter } from "./ansichten/resturlaub-hinweise.jsx";
@@ -1702,6 +1703,9 @@ function AppInnen() {
       if (offen) z.antraege = offen;
       const boerse = m.anfragen.filter((a) => a.typ === "tausch" && a.status === "offen" && !a.partnerId).length;
       if (boerse) z.boerse = boerse;
+      /* Meldungen auf offene Schichten erzeugen keine Mitteilung: Wer vergibt, sieht sie sonst erst beim Nachsehen. */
+      const vergaben = darf(sitz, "plan.edit.unit") || darf(sitz, "plan.edit.all") ? wartendeVergaben(m, heute()) : 0;
+      if (vergaben) z.offene = vergaben;
       const nl = nachweisLage(m);
       if (nl.abgelaufen.length) { z.nachweise = nl.abgelaufen.length; w.nachweise = true; }
       const bef = befundeFuer(sitz, pruefen(m, heute(), addDays(heute(), 13))).filter((b) => b.schwere === "danger").length;
