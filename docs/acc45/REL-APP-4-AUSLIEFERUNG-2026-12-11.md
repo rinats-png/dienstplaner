@@ -494,3 +494,9 @@ Inhalt: § 34a GewO – neue Sicherheits- und Leitstellenbetriebe prüfen Bewach
 - Inhalt: Ruhezeitausnahme § 5 Abs. 2 ArbZG mit Ausgleichszuständen (Jugendliche und Mutterschutz ausgenommen); Urlaubsanspruch nach §§ 3–6 BUrlG und § 208 SGB IX als Vorschlag; Zugangsliste für Leitungen; sieben kleine Bedienlücken.
 - Prüfungen: Typen 0, Bau, Verdrahtung, Lint 0 Fehler, 834 betroffene Testdateien (ein Inventareintrag ergänzt, eine Zeitmessung unter Last allein 6/6 grün), unabhängige Gegenprüfung der Ruhezeitausnahme.
 - Vorprüfung 0 Fehler, Wiederherstellungsprobe 1911 gleich / 0 abweichend, healthy, 200/200/200, API ohne Anmeldung 401.
+
+## 4av — 12.12.2026, 20:29 Uhr (MEZ)
+- Bild `centric-dp:6efe2654`, Commit `6efe2654`; Rückweg `centric-dp:c953c8ae`, Satz `.vor-20261212T192905Z`.
+- Inhalt: § 34a in der Demo vorführbar (Demo-Ausnahme entfallen); rein betriebliche Höchstzahl mit Begründung überschreitbar; vergangene Tauschgesuche ausgeblendet; Korrekturen aus der Browserabnahme (Ruhezeitausnahme ohne Neuladen, Urlaubsangaben, Zugangsliste); Hinweis beim Verlust eines Ruhezeitausgleichs.
+- Prüfungen: Typen 0, Bau, Verdrahtung, Lint 0 Fehler, 736 betroffene Testdateien; zwei Wächterbefunde (feste Uhr) behoben, drei Testdateien unter Last rot und allein 46/46 grün.
+- Vorprüfung 0 Fehler, Wiederherstellungsprobe 1911 gleich / 0 abweichend, healthy, 200/200/200, API ohne Anmeldung 401.
