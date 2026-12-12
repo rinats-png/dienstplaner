@@ -1332,7 +1332,7 @@ function AppInnen() {
       onFachbefunde: (d) => setFachFrage(d),
       onNachtrag: (lage) => setNachtragFrage(lage),
       onFehler: (lage) => setNichtGespeichert(lage),
-      onGespeichert: (b) => { zustellungAnstossen(b); setNichtGespeichert((l) => (l && l.art === "regel" ? null : l)); },   // W9-B7: Regelsperre korrigiert und gespeichert
+      onGespeichert: (b) => { zustellungAnstossen(b); setNichtGespeichert(SP.lageNachSpeichern); },   // W9-B7: Regelsperre; auch Störung nach erneutem Senden
       onServerstand: (st) => setDb((s) => vertragsstandUebernehmen(s, st)),
       /* WP-48.5 Teil 2 (nur Teilweg): Frage je Zelle/Feld bzw. „neu laden". Bestand der Schreibvorgang nur aus dem
          automatischen Lauf beim Öffnen (Urlaubshinweis, WP-48-GB) und hat die Person seitdem nichts geändert, wird

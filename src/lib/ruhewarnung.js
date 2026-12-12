@@ -118,5 +118,8 @@ export function mitRuheWarnung(akt, stand, setze) {
       return aktion(...args);
     };
   }
+  /* „Rückgängig“ stellt einen früheren Stand her; die Warnungen gehören zum verworfenen. */
+  const zurueck = akt.zurueck;
+  if (typeof zurueck === "function") akt.zurueck = (...args) => { setze(() => []); return zurueck(...args); };
   return akt;
 }
