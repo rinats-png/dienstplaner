@@ -175,6 +175,16 @@ html[data-v4-app] .btn-ok:hover{background:var(--v4-accent-hi); border-color:var
 :root[data-v4-app] .scrollbereich{position:relative;}
 /* Auswertungskarten der Leitung: Abstand zu den Nachbarkarten ohne Inline-Stil. */
 :root[data-v4-app] .auswertung-karte{margin-top:16px; margin-bottom:16px;}
+/* Altplan-Vorschau (WP-I19): Formular untereinander, Ergebnistabellen rollen in sich statt die Seite zu verbreitern. */
+:root[data-v4-app] .altplan-formular{display:flex; flex-direction:column; align-items:flex-start; gap:var(--v4-abstand-3); margin-top:var(--v4-abstand-3);}
+:root[data-v4-app] .altplan-formular > div{align-self:stretch; min-width:0;}
+:root[data-v4-app] .altplan-text{width:100%; box-sizing:border-box;}
+:root[data-v4-app] .altplan-ergebnis{display:flex; flex-direction:column; gap:var(--v4-abstand-3); min-width:0;}
+:root[data-v4-app] .altplan-rollfeld{overflow:auto; max-height:420px; min-width:0;}
+:root[data-v4-app] .altplan-tabelle{width:100%; border-collapse:collapse; text-align:left; font-size:13px;}
+:root[data-v4-app] .altplan-tabelle caption{text-align:left; font-weight:640; padding-bottom:var(--v4-abstand-2);}
+:root[data-v4-app] .altplan-tabelle th, :root[data-v4-app] .altplan-tabelle td{text-align:left; vertical-align:top;
+  padding:var(--v4-abstand-2); border-bottom:1px solid var(--v4-line-soft);}
 :root[data-v4-app] .zeilenkacheln{display:flex; flex-direction:column; gap:8px; padding:0 22px 22px;}
 :root[data-v4-app] .zeilenkachel{display:flex; align-items:center; gap:12px; padding:12px 14px; border-radius:var(--v4-r-mittel);
   background:var(--v4-flaeche-still); min-width:0; flex-wrap:wrap;}

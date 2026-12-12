@@ -18,6 +18,7 @@ import { n2, n1 } from "../lib/format.js";
 import { darf } from "../lib/berechtigung.js";
 import { KrankmeldungenOffen } from "./krankmeldungen-offen.jsx";
 import { LeitstandHinweise } from "../komponenten/leitstand-hinweise.jsx";
+import { AltplanVorschau } from "../komponenten/altplan-vorschau.jsx";
 import { SchichtRing } from "../komponenten/uebersichten-2.jsx";
 import { StartBereich, bereichsAuswahl, bereichAusWahl, KeinBereich } from "../komponenten/startkacheln.jsx";
 import { besetzungsVerlaufEinheit, pruefenEinheit, einheitVon } from "../../server/lib/engine/bereich.mjs";
@@ -113,6 +114,7 @@ export function Lagebild({ sitz, oeffneTag, akt }) {
       {/* RB-2: eingegangene und vorläufig bestätigte Krankmeldungen mit dem Schritt, den diese Rolle gehen darf. */}
       <KrankmeldungenOffen sitz={sitz} akt={akt} oeffneTag={oeffneTag} />
       <LeitstandHinweise sitz={sitz} />
+      <AltplanVorschau sitz={sitz} />
       <StartBereich auswahl={auswahl} wert={bereich} setWert={setBereich} />
       {bereich && <BereichsVerlauf m={m} einheit={bereich} d0={d0} />}
 

@@ -2476,6 +2476,14 @@ export async function vorgabenProbelauf({ id, ym }) {
   return d;
 }
 
+/* WP-I19: Altplan-Vorschau — nur lesend, nichts gespeichert (nur mit CENTRIC_ALTPLAN_VORSCHAU; der Server prüft). */
+export async function altplanVorschau({ tabelle, jahr }) {
+  const a = await fetch("/api/altplan-vorschau", { method: "POST", headers: kopf(), body: JSON.stringify({ tabelle, ...(jahr ? { jahr } : {}) }) });
+  const d = await a.json().catch(() => ({}));
+  if (!a.ok) { const f = new Error(d.text || d.fehler || "Die Vorschau ist gerade nicht möglich."); f.status = a.status; throw f; }
+  return d;
+}
+
 /* WP-I29: Frühwarnungen, Abschluss-Prüfliste, Wochenbriefing ohne KI — nur lesend (nur mit CENTRIC_LEITSTAND_HINWEISE;
    der Server prüft). `ym` nur für die Abschluss-Prüfliste. */
 export async function leitstandHinweise({ art, ym }) {

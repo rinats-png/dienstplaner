@@ -1,0 +1,172 @@
+/* ==========================================================================
+   Altplan-Vorschau, Oberfläche (WP-I19). Dunkel: ohne Kennzeichen des Servers (GET /api/bestand) entsteht nichts. Rechte
+   und Inhalt liegen beim Weg (intelligence-altplan-http.test.js). Hier: Lesen im Browser, Rendern, Rolle, Kennzeichen,
+   Client. Die Antwort der Anzeige stammt aus dem echten Handler. Synthetische Daten.
+   ========================================================================== */
+import { describe, it, expect, afterEach, beforeAll, afterAll, vi } from "vitest";
+import { createElement as h } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { umgebung, stab } from "./hilfen/auswertung-raum.mjs";
+import { baueLeerenBetrieb } from "../server/lib/leerbetrieb.mjs";
+import { auswertungSchalterSetzen } from "../src/lib/auswertung-schalter.js";
+import { altplanDekodieren, altplanTabelleAusText, altplanStelle, ALTPLAN_LESEGRENZEN } from "../src/lib/altplan-datei.js";
+import { AltplanVorschau, altplanGruppen, NICHT_ERKANNT } from "../src/komponenten/altplan-vorschau.jsx";
+import { altplanVorschau } from "../src/speicher.js";
+
+const zeig = (props) => renderToStaticMarkup(h(AltplanVorschau, props));
+const mandant = { personen: [{ id: "p1", vorname: "Vera", nachname: "Beispiel" }], dienstarten: [{ id: "F", kurz: "F", name: "Frueh" }] };
+const sitz = (rolle = "leitung") => ({ person: { id: "l1", rolle }, mandant });
+
+afterEach(() => { auswertungSchalterSetzen(null); vi.unstubAllGlobals(); delete process.env.CENTRIC_ALTPLAN_VORSCHAU; });
+
+describe("Altplan im Browser lesen", () => {
+  it("CSV mit Semikolon, Anführungszeichen und Leerzeile: Zeilennummern bleiben", () => {
+    const r = altplanTabelleAusText('\uFEFFName;Datum;Dienst;\r\n\r\n"Beispiel; Vera";01.11.2026;F\r\n\r\n');
+    expect(r.tabelle).toEqual([["Name", "Datum", "Dienst"], [], ["Beispiel; Vera", "01.11.2026", "F"]]);
+  });
+
+  it("aus einer Tabelle kopiert: Tabulator gilt auch bei Kommas in Namen", () => {
+    expect(altplanTabelleAusText("Name\t01.11.2026\nBeispiel, Vera\tF").tabelle[1]).toEqual(["Beispiel, Vera", "F"]);
+    expect(altplanTabelleAusText("Name,Datum,Dienst\nx,01.11.2026,F").tabelle[0]).toHaveLength(3);
+  });
+
+  it("Fehler statt Teilergebnis", () => {
+    expect(altplanTabelleAusText("  \n ")).toEqual({ fehler: "leer" });
+    expect(altplanTabelleAusText('a;"b')).toEqual({ fehler: "anfuehrung" });
+    expect(altplanTabelleAusText("a\n".repeat(ALTPLAN_LESEGRENZEN.zeilen + 1))).toEqual({ fehler: "zu_gross" });
+    expect(altplanTabelleAusText("x".repeat(ALTPLAN_LESEGRENZEN.zelle + 1))).toEqual({ fehler: "zelle" });
+  });
+
+  it("Zeichensatz: UTF-8, Windows-1252, UTF-16; Excel-Pakete werden abgelehnt", () => {
+    expect(altplanDekodieren(new TextEncoder().encode("Früh"))).toBe("Früh");
+    expect(altplanDekodieren(Uint8Array.from([0x46, 0x72, 0xfc, 0x68]))).toBe("Früh");
+    expect(altplanDekodieren(Uint8Array.from([0xff, 0xfe, 0x46, 0x00]))).toBe("F");
+    expect(altplanDekodieren(Uint8Array.from([0x50, 0x4b, 3, 4]))).toBeNull();
+  });
+
+  it("Stelle: nur Person und Datum, nie das Schichtkürzel", () => {
+    const liste = [["Nachname", "Vorname", "Datum", "Dienst"], ["Beispiel", "Vera", "01.11.2026", "krank"]];
+    expect(altplanStelle(liste, { zeile: 2 })).toEqual({ person: "Beispiel, Vera", datum: "01.11.2026" });
+    const matrix = [["Name", "01.11.", "02.11."], ["Beispiel", "krank", "U"]];
+    expect(altplanStelle(matrix, { zeile: 2, spalte: 3 })).toEqual({ person: "Beispiel", datum: "02.11." });
+  });
+});
+
+describe("Karte", () => {
+  it("Schalter aus: nichts; an: nur die Leitung", () => {
+    expect(zeig({ sitz: sitz() })).toBe("");
+    auswertungSchalterSetzen({ altplanVorschau: "true" });
+    expect(zeig({ sitz: sitz() })).toBe("");
+    auswertungSchalterSetzen({ altplanVorschau: true });
+    for (const rolle of ["planer", "subplaner", "mitarbeiter", "betriebsrat"]) expect(zeig({ sitz: sitz(rolle) })).toBe("");
+    const html = zeig({ sitz: sitz() });
+    expect(html).toContain("data-altplan-vorschau");
+    expect(html).toContain("Nur Vorschau");
+    expect(html).toContain('type="file"');
+    expect(html).toContain("<textarea");
+    /* Beschriftungen sind mit ihren Feldern verbunden. */
+    for (const [, id] of html.matchAll(/<label for="([^"]+)"/g)) expect(html).toContain(`id="${id}"`);
+    expect([...html.matchAll(/<label for=/g)]).toHaveLength(3);
+    expect(html).not.toContain("Übernehmen");
+  });
+
+  it("nicht erkannt: verständlicher Satz als Hinweis", () => {
+    auswertungSchalterSetzen({ altplanVorschau: true });
+    const html = zeig({ sitz: sitz(), start: { tabelle: [], antwort: { status: "nicht_erkannt", grund: "jahr_fehlt" } } });
+    expect(html).toContain(NICHT_ERKANNT.jahr_fehlt);
+    expect(html).toContain('role="alert"');
+  });
+
+  it("Client: POST mit Tabelle und Jahr; der Fehlertext des Servers bleibt", async () => {
+    const aufrufe = [];
+    vi.stubGlobal("fetch", async (...a) => { aufrufe.push(a); return new Response(JSON.stringify({ status: "ok" }), { status: 200 }); });
+    await altplanVorschau({ tabelle: [["Name"]], jahr: 2026 });
+    expect(aufrufe[0][0]).toBe("/api/altplan-vorschau");
+    expect(aufrufe[0][1].method).toBe("POST");
+    expect(JSON.parse(aufrufe[0][1].body)).toEqual({ tabelle: [["Name"]], jahr: 2026 });
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ fehler: "Ungültig.", text: "Zu groß." }), { status: 400 }));
+    await expect(altplanVorschau({ tabelle: [] })).rejects.toMatchObject({ message: "Zu groß.", status: 400 });
+  });
+});
+
+describe("Mit dem echten Handler", () => {
+  const CSV = [
+    "Personalnummer;Datum;Dienst",
+    "900001;03.03.2099;F",        // sicher
+    "900001;05.03.2099;F",        // doppelt im Altplan
+    "900001;05.03.2099;F",
+    "999999;06.03.2099;F",        // unbekannte Person
+    "900001;07.03.2099;ZEBRA",    // unbekanntes Kürzel
+    "900001;09.03.2099;krank",    // Abwesenheit
+    "900001;kein Datum;F",
+  ].join("\n");
+  let U, r, daten, altplan, antwort, betrieb;
+  const tabelle = altplanTabelleAusText(CSV).tabelle;
+  const anfrage = (handler, weg, token, rumpf) => handler(new Request(`http://127.0.0.1:3000${weg}`, {
+    method: rumpf ? "POST" : "GET", body: rumpf ? JSON.stringify(rumpf) : undefined,
+    headers: { host: "127.0.0.1:3000", origin: "http://127.0.0.1:3000", "content-type": "application/json", authorization: `Bearer ${token}` } }), {});
+
+  beforeAll(async () => {
+    U = await umgebung();
+    daten = (await import("../server/funktionen/daten.mjs")).default;
+    altplan = (await import("../server/funktionen/altplan.mjs")).default;
+    const g = baueLeerenBetrieb({ name: "T", branche: "pflege", email: "x@example.org", land: "HE", raum: "r" });
+    const personen = stab(g.mandanten[0].einheiten[0].id);
+    personen.push({ ...personen[0], id: "p1", rolle: "mitarbeiter", vorname: "Vera", nachname: "Beispiel", personalnummer: "900001", bereich: "ALLE" });
+    betrieb = g.mandanten[0] = { ...g.mandanten[0], id: "m1", status: "aktiv", personen,
+      dienstarten: [{ id: "F", kurz: "F", name: "Frueh", start: "06:00", ende: "14:00" }] };
+    r = await U.raum("altplanoberflaeche", g);
+  }, 180000);
+  afterAll(async () => { await U?.aufraeumen(); });
+
+  it("GET /api/bestand meldet altplanVorschau nur der Leitung, nie der Demo, nur bei genau true", async () => {
+    const meldet = async (wer) => (await (await anfrage(daten, "/api/bestand", r.t[wer])).json()).altplanVorschau === true;
+    expect(await meldet("LT")).toBe(false);
+    process.env.CENTRIC_ALTPLAN_VORSCHAU = "1";
+    expect(await meldet("LT")).toBe(false);
+    process.env.CENTRIC_ALTPLAN_VORSCHAU = "true";
+    expect(await meldet("LT")).toBe(true);
+    for (const wer of ["PL", "SV", "MA", "BR", "DLT"]) expect(await meldet(wer), wer).toBe(false);
+  });
+
+  it("Zeilen als sicher, unklar, Konflikt und Abwesenheit, mit Stelle in der Datei; nichts wird geschrieben", async () => {
+    process.env.CENTRIC_ALTPLAN_VORSCHAU = "true";
+    const vorher = await U.abdruck(r.name);
+    const a = await anfrage(altplan, "/api/altplan-vorschau", r.t.LT, { tabelle });
+    expect(a.status).toBe(200);
+    antwort = await a.json();
+    expect(await U.abdruck(r.name)).toBe(vorher);
+    const g = altplanGruppen(antwort, tabelle);
+    expect(g.sicher.map((z) => z.zeile)).toEqual([2]);
+    expect(g.konflikt.map((z) => z.zeile)).toEqual([3, 4]);
+    expect(g.konflikt[0].gruende).toContain("Person an diesem Tag doppelt im Altplan");
+    expect(g.unklar.map((z) => [z.zeile, z.gruende[0]])).toEqual([
+      [5, "Person nicht gefunden"], [6, "unbekanntes Schichtkürzel Nr. 1"], [8, "Datum nicht lesbar"]]);
+    expect(g.abwesend.map((z) => z.zeile)).toEqual([7]);
+
+    auswertungSchalterSetzen({ altplanVorschau: true });
+    const html = zeig({ sitz: { person: { id: "l1", rolle: "leitung" }, mandant: betrieb }, start: { tabelle, antwort } });
+    expect(html).toContain("nichts übernommen");
+    expect(html).toContain("1 sicher, 3 unklar, 2 mit Konflikt, 1 Abwesenheit.");
+    expect(html).toContain("<caption>Konflikt</caption>");
+    expect(html).toContain("<caption>Unklar</caption>");
+    expect(html).toContain("<caption>Sicher</caption>");
+    expect(html).toContain("Vera Beispiel");
+    expect(html).toContain("Zeile 2");
+    expect(html).not.toContain("ZEBRA");
+    expect(html).not.toContain("krank");
+    expect(html).not.toContain("style=\"margin-top");
+  });
+
+  it("Befund der Prüfung: die Zeile steht bei Konflikt, ohne Person im Befund zählt der Tag", () => {
+    const basis = structuredClone(antwort);
+    basis.vorschau.einstufung = { sicher: [], bittePruefen: [1], nichtErkannt: [] };
+    const d = basis.vorschau.unterschied.zeilen.find((x) => x.zeile === 1);
+    for (const personId of [d.personId, null]) {
+      basis.vorschau.konflikte = [{ art: "ruhezeit", datum: d.datum, personId, ref: null, schwere: "hoch" }];
+      expect(altplanGruppen(basis, tabelle).konflikt[0].gruende).toEqual(["Ruhezeit unterschritten"]);
+    }
+    basis.vorschau.konflikte = [];
+    expect(altplanGruppen(basis, tabelle).unklar.map((z) => z.nr)).toContain(1);
+  });
+});
