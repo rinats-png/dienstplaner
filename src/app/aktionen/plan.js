@@ -8,7 +8,7 @@ import { baueMitteilung } from "../../lib/zustellung.js";
 import { fKurz, heute, MON } from "../../lib/datum.js";
 import * as SP from "../../speicher.js";
 import { sofortOderKlassisch } from "../../lib/sofortweg.js";
-import { genehmigungVeraltet } from "../../lib/veraltet.js";
+import { genehmigungVeraltet, abwesenheitHinweis, bewusstBestaetigt } from "../../lib/veraltet.js";
 import { einsatzBeantworten, zelleSetzen } from "../../lib/entwurfsweg.js";
 import { einteilungenImZeitraum, mitFreigabeSchreiben, vorGestern, HINDERNIS_TEXT } from "../../lib/abwesenheit-einteilungen.js";
 import { korrekturMeldung } from "../../ansichten/korrekturen.jsx";
@@ -701,9 +701,12 @@ export function aktionenPlan(k) {
         if (!a0 || a0.status !== "offen") { melde("Der Antrag ist inzwischen entschieden. Nichts geändert."); return; }
         const veraltet = ja ? genehmigungVeraltet(m0, a0) : null;
         if (veraltet) { melde(veraltet); return; }
-        if (ja && !wahl && a0 && a0.typ === "abwesenheit" && a0.status === "offen"
-          && genehmigungsStand(m0, { ...a0, freigaben: [...(a0.freigaben || []), {}] }).fertig
-          && erstFragen({ antragId: id, pid: a0.personId, art: a0.art, von: a0.von, bis: a0.bis, text })) return;
+        if (ja && !wahl && a0.typ === "abwesenheit"
+          && genehmigungsStand(m0, { ...a0, freigaben: [...(a0.freigaben || []), {}] }).fertig) {
+          const hinweis = abwesenheitHinweis(m0, a0);
+          if (hinweis && !bewusstBestaetigt(hinweis)) { melde("Nicht genehmigt, der Antrag bleibt offen."); return; }
+          if (erstFragen({ antragId: id, pid: a0.personId, art: a0.art, von: a0.von, bis: a0.bis, text })) return;
+        }
         mitFreigabeSchreiben(k, (m) => {
         const a = m.anfragen.find((x) => x.id === id); if (!a || a.status !== "offen") return m;
         const wer = `${sitz.person.vorname} ${sitz.person.nachname}`;

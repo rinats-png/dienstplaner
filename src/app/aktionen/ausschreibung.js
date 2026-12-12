@@ -8,12 +8,12 @@ import { fKurz } from "../../lib/datum.js";
 import { REGELSTAND } from "../../regelwerk.js";
 import * as SP from "../../speicher.js";
 import { sofortOderKlassisch } from "../../lib/sofortweg.js";
-import { vergabeVeraltet } from "../../lib/veraltet.js";
+import { vergabeVeraltet, vergabeHinweis, bewusstBestaetigt, betriebJetzt } from "../../lib/veraltet.js";
 import { behalten } from "../../lib/mitteilungsliste.js";
 
 export function aktionenAusschreibung(k) {
   const { mUpd, melde, ref, sitz, wer } = k;
-  return {
+  const akt = {
       /* --- Offene Schichten --- */
       schreibeAus: (datum, dienstId, hinweis) => mUpd((m) => {
         if ((m.ausschreibungen || []).some((a) => a.datum === datum
@@ -140,4 +140,13 @@ export function aktionenAusschreibung(k) {
       },
 
   };
+  /* Inzwischen anderweitig gedeckt: Überbesetzen bleibt möglich, aber nur bestätigt — vor beiden Wegen (sofort und bisher). */
+  const vergeben = akt.vergibSchicht;
+  akt.vergibSchicht = (asId, personId, best) => {
+    const m = betriebJetzt(k);
+    const hinweis = m && !vergabeVeraltet(m, asId, personId, best) && vergabeHinweis(m, asId);
+    if (hinweis && !bewusstBestaetigt(hinweis)) { melde("Nicht eingeteilt, die Ausschreibung bleibt offen."); return undefined; }
+    return vergeben(asId, personId, best);
+  };
+  return akt;
 }
