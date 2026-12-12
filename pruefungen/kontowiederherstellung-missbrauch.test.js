@@ -391,3 +391,56 @@ describe("WR-5 M6 (T9): Protokoll ohne Geheimnisse", () => {
     expect(alles).not.toContain("Probe");
   });
 });
+
+describe("WR-5 M7 (T20): Vier-Augen-Ablauf, jeder Zustandswechsel im Protokoll", () => {
+  it("melden → Teilfreigabe → Freigabe → Einlösen → Bestätigung: je Wechsel eine Protokollzeile, in dieser Reihenfolge, ohne Geheimnisse", async () => {
+    const m = await melden("T2");
+    expect(m.status, m.roh).toBe(200);
+    const fall = m.fall;
+    const a = await freigeben("L1", fall);
+    expect(a, a.roh).toMatchObject({ status: 200, stand: "teilfreigegeben" });
+    const b = await freigeben("L2", fall);
+    expect(b, b.roh).toMatchObject({ status: 200, stand: "freigegeben" });
+    expect(b.freigabe).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    const e = await einloesen("T2", b.freigabe);
+    expect(e.status, e.roh).toBe(200);
+    expect(e.geheimnis).toMatch(/^[A-Z2-7]+$/);
+    weiter();
+    const best = await anmelden({ zugangscode: Z.T2.code, zweifaktorAktion: "bestaetigen", zweifaktor: totp(e.geheimnis) });
+    expect(best.status, best.roh).toBe(200);
+    expect(best.wiederherstellung).toHaveLength(10);
+
+    const texte = [];
+    const gehe = async (d) => {
+      for (const e of await readdir(d, { withFileTypes: true }).catch(() => [])) {
+        const p = path.join(d, e.name);
+        if (e.isDirectory()) await gehe(p);
+        else if (/centric-spur/i.test(p)) texte.push(await readFile(p, "utf8").catch(() => ""));
+      }
+    };
+    await gehe(wurzel);
+    const text = texte.join("\n");
+    const schritte = [
+      `Verlust · Fall eröffnet ${fall}`,
+      `Verlust · Fall teilfreigegeben ${fall}`,
+      `Verlust · Fall freigegeben ${fall}`,
+      `Verlust · Fall eingelöst ${fall}`,
+    ];
+    const stellen = schritte.map((s) => text.indexOf(s));
+    schritte.forEach((s, i) => expect(stellen[i], `fehlt im Protokoll: ${s}`).toBeGreaterThan(-1));
+    /* Die Einrichtung vor dem Fall steht auch im Protokoll; gezählt wird die letzte (nach dem Einlösen). */
+    const bestaetigt = [...text.matchAll(/· eingerichtet · \d+ Sitzungen beendet/g)].map((x) => x.index).pop() ?? -1;
+    expect(bestaetigt, "Bestätigung der neuen Einrichtung fehlt im Protokoll").toBeGreaterThan(-1);
+    /* Reihenfolge der Zustandswechsel entspricht dem Ablauf. */
+    for (let i = 1; i < stellen.length; i++) expect(stellen[i], schritte[i]).toBeGreaterThan(stellen[i - 1]);
+    expect(bestaetigt).toBeGreaterThan(stellen[stellen.length - 1]);
+
+    /* Keine Geheimnisse: kein Token, kein Geheimnis, keine Codes, kein Zugangscode. */
+    expect(text).not.toMatch(/[A-Za-z0-9_-]{43}/);
+    expect(text).not.toContain(b.freigabe);
+    expect(text).not.toContain(e.geheimnis);
+    expect(text).not.toContain(Z.T2.code);
+    for (const c of best.wiederherstellung) expect(text).not.toContain(c.replace(/[^A-Za-z0-9]/g, ""));
+    expect(text).not.toContain("Probe");
+  }, LIMIT);
+});
