@@ -5,6 +5,7 @@ import { platzhalterZugang, platzhalterPersonen } from "../lib/zugangsinventur.m
 import { abschlussPersonFehlt, ABSCHLUSS_PERSON_FEHLT, ABSCHLUSS_PERSON_TEXT } from "../lib/platzhalter.mjs";
 import { aktivePerson as aktivePersonF1 } from "../lib/personengueltig.mjs";
 import { gemeinsameZugaenge, gebundeneKonten, imBetrieb } from "../lib/b3-assistent.mjs";
+import { anderesLeitungszugangBleibt, anmeldungNachweisen, zugangssperreSchluessel } from "../lib/eigensperre.mjs";
 import { brZugangsInventur, brEinheitWert, brZielFinden, brKontoEinheit, brEinheitSetzen, brVorbereitungSetzen, brKontenGebunden, BR_EINHEIT_UNGUELTIG } from "../lib/br-einheit.mjs";
 import { vertretungInventur, brVorbereiteteEinheit } from "../lib/br-inventur.mjs";
 import { aufgabenOhnePlatzhalter } from "../lib/plan-vorlaeufig.mjs";
@@ -926,12 +927,22 @@ async function behandeln(req, context, ctx) {
       if (!bS.frei) { await protokoll("zugaenge", kS, "gebremst", bS.grund);
         return zuVielAntwort(bS.wartet); }
 
-      const { code, pruefsumme, id, kennung: kurz, alleDesBetriebs } = rumpf;
+      const { code, pruefsumme, id, kennung: kurz, alleDesBetriebs, einladung } = rumpf;
+      /* Eigener Zugang (Betreiberentscheidung 12.12.2026, lib/eigensperre.mjs): nur die Leitung und nur mit genau `true`. */
+      const eigenenSperren = sB.rolle === "leitung" && rumpf.eigenenSperren === true;
+      /* Der Zugang, der beim Einlösen dieser Einladung entstand — auch wenn sein Code nie ankam (verlorene Antwort). */
+      const einladungGueltig = typeof einladung === "string" && /^[A-Za-z0-9_-]{16,48}$/.test(einladung);
       const kurzGueltig = !!kurz && /^[0-9a-f]{8}$/i.test(String(kurz));
       /* Ob etwas angegeben wurde, entscheidet die Eingabe — nicht, ob es
          gefunden wurde. Sonst verriete die Antwort, ob eine Kennung existiert. */
-      if (!code && !pruefsumme && !id && !kurzGueltig && !alleDesBetriebs)
+      if (!code && !pruefsumme && !id && !kurzGueltig && !alleDesBetriebs && !einladungGueltig && !eigenenSperren)
         return antwort({ fehler: "Kein Zugang angegeben." }, 400);
+      /* Die Leitung sperrt je Raum nacheinander: Zwei gleichzeitige Sperrungen zweier Leitungen dürfen nicht beide vom
+         Zugang der jeweils anderen ausgehen. Der Betreiber (der Wiederherstellungsweg) braucht die Reihe nicht. */
+      const sperrLauf = async () => {
+      /* Erst jetzt, in der Reihe: Gilt die Sitzung noch? Wer inzwischen selbst gesperrt wurde, sperrt niemanden mehr. */
+      if (sB.rolle !== "betreiber" && !(await arbeitssitzungLesen(req, { store })).sitzung)
+        return antwort({ fehler: "Nicht angemeldet." }, 401);
       const konten = await alleKonten(store);
       const ziele = [];
 
@@ -975,12 +986,20 @@ async function behandeln(req, context, ctx) {
       /* Die gekürzte Kennung aus /einrichten/uebersicht — die letzten acht
          Zeichen der Prüfsumme, wie bei den Verwalterkonten. Nur genau acht
          Hexzeichen; ein leerer oder kürzerer Wert träfe sonst alles. */
+      /* Der eigene Zugang samt Nachfolger (`ersetztDurch`: umgeschlüsselt, die Sitzung trägt noch den alten). */
+      const eigeneKette = new Set(sB.konto ? [sB.konto, ...kettenHuelle(konten, [sB.konto])] : []);
+      if (eigenenSperren && sB.konto) ziele.push(sB.konto);
+      if (einladungGueltig) {
+        for (const [h, k] of Object.entries(konten))
+          if (k && k.bestand === sB.bestand && k.einladung && k.einladung.id === einladung) ziele.push(h);
+      }
       if (kurzGueltig) {
         const ende = String(kurz).toLowerCase();
         /* Nicht den eigenen. Die Konsole bietet ihn nicht an, aber die
            Kennung steht in derselben Liste wie alle anderen — ein Tippfehler
-           darf nicht die Sitzung beenden, aus der man gerade sperrt. */
-        if (sB.konto && String(sB.konto).endsWith(ende))
+           darf nicht die Sitzung beenden, aus der man gerade sperrt. Für die
+           Leitung prüft das die gemeinsame Stelle unten. */
+        if (sB.rolle === "betreiber" && sB.konto && String(sB.konto).endsWith(ende))
           return antwort({ fehler: "Der eigene Zugang lässt sich nicht sperren. "
             + "Sonst steht am Ende niemand mehr bereit." }, 400);
         for (const h of Object.keys(konten)) if (h.endsWith(ende)) ziele.push(h);
@@ -989,9 +1008,9 @@ async function behandeln(req, context, ctx) {
          Fall, dass Codes in falsche Hände geraten sind. Der eigene Zugang
          bleibt bestehen, sonst sperrt man sich selbst aus. */
       if (alleDesBetriebs) {
-        const eigenerHash = sB.konto || null;
         for (const [h, k] of Object.entries(konten)) {
-          if (k && k.bestand === sB.bestand && k.rolle !== "betreiber" && h !== eigenerHash) ziele.push(h);
+          if (k && k.bestand === sB.bestand && k.rolle !== "betreiber" && !eigeneKette.has(h)
+            && ![...kettenHuelle(konten, [h])].some((x) => eigeneKette.has(x))) ziele.push(h);
         }
       }
 
@@ -1004,6 +1023,35 @@ async function behandeln(req, context, ctx) {
         if (sB.rolle === "betreiber") return true;
         return imEigenenBetrieb(k);
       });
+      /* Eigene Aussperrung: nur bewusst, und nur, wenn nachweislich ein anderer nutzbarer Leitungszugang bleibt — geprüft
+         vor jeder Wirkung, für jeden Weg hierher (eigener Code, Prüfsumme, Kennung, Einladung). */
+      const gesperrtWuerden = [...erlaubt, ...kettenHuelle(konten, erlaubt)];
+      const eigenerBetroffen = sB.rolle !== "betreiber" && gesperrtWuerden.some((h) => eigeneKette.has(h));
+      if (eigenenSperren && !eigenerBetroffen)
+        return antwort({ fehler: "Hier gibt es keinen eigenen Zugangscode zu sperren.",
+          text: "Diese Sitzung stammt nicht aus einem Zugangscode dieses Betriebs. Es wurde nichts gesperrt." }, 409);
+      if (eigenerBetroffen) {
+        if (!eigenenSperren) {
+          await protokoll("zugaenge", kS, "abgewiesen", "Eigener Zugang ohne Bestätigung");
+          return antwort({ fehler: "Der eigene Zugang lässt sich nicht nebenbei sperren.",
+            text: "Das ist dein eigener Zugang. Ihn sperrst du nur bewusst unter „Eigenen Zugang sperren“. Es wurde nichts gesperrt.",
+            bestaetigung: "eigener-zugang" }, 400);
+        }
+        let bleibt;
+        try {
+          bleibt = await anderesLeitungszugangBleibt(store, { raum: sB.bestand, bestand: eigenerBestand, ort: eigenerOrt,
+            ohne: new Set([...gesperrtWuerden, ...eigeneKette]) });
+        } catch {
+          return antwort({ fehler: "Gerade nicht prüfbar. Es wurde nichts gesperrt.", text: "Bitte später erneut versuchen." }, 503);
+        }
+        if (!bleibt) {
+          await protokoll("zugaenge", kS, "abgewiesen", "Eigener Zugang: kein anderer nutzbarer Leitungszugang");
+          return antwort({ fehler: "Dein Zugang bleibt bestehen: Es gibt keinen anderen nutzbaren Leitungszugang.",
+            text: "Dein Zugang bleibt bestehen, sonst käme niemand mehr in die Verwaltung. Zuerst braucht eine zweite Leitung "
+              + "einen persönlichen Zugang und muss sich einmal damit angemeldet haben. Es wurde nichts gesperrt.",
+            grund: "kein-anderer-zugang" }, 409);
+        }
+      }
       /* WP-I16: Bei aktiver Pause der Intelligence-Funktionen lassen sich Betriebsrat-Zugänge nicht zurückziehen — auch nicht
          über „alle des Betriebs“ (dann die ganze Anfrage, nichts wird gesperrt). Wie die Rollenvergabe
          (betriebsratKontenSperre): unabhängig vom Betreiberschalter; ein nicht lesbarer Bestand oder Pausenstand zählt als
@@ -1174,7 +1222,10 @@ async function behandeln(req, context, ctx) {
           widerrufWirksam: !sicherheitssperre.unvollstaendig || brWirksam() > 0, protokollVollstaendig: !sicherheitssperre.protokollLuecke,
           vorgang: sicherheitssperre.vorgang, betriebsratGesperrt: brWirksam(), betriebsratAngefragt: sicherheitssperre.ziele.length,
           gesperrt, sitzungenBeendet: beendet, schluesselBeendet }, 503);
-      return antwort({ ok: true, gesperrt, sitzungenBeendet: beendet, schluesselBeendet });
+      return antwort({ ok: true, gesperrt, sitzungenBeendet: beendet, schluesselBeendet,
+        ...(eigenerBetroffen ? { eigenerZugangGesperrt: true } : {}) });
+      };
+      return sB.rolle === "betreiber" ? sperrLauf() : unterRaumsperre(zugangssperreSchluessel(sB.bestand), sperrLauf);
     }
 
     /* --------------- Bestand für einen anderen Raum schreiben --------- */
@@ -1779,6 +1830,9 @@ async function behandeln(req, context, ctx) {
         /* B-3 (Entscheidung 04.12. Nr. 6 a): ein Platzhaltercode ist nicht personengebunden (lib/platzhalter.mjs). */
         ...(platzhalterZugang(eintrag) ? { platzhalter: true } : {}),
       }, dauerFuer(eintrag.rolle));
+      /* Nachweis, dass dieser Code wirklich jemandem vorliegt (lib/eigensperre.mjs) — vor dem Umschlüsseln, damit er
+         mitwandert. */
+      await anmeldungNachweisen(store, fund.schluessel, eintrag);
       /* Über den alten Schlüssel gefunden und ein Pfeffer ist da: still
          umschlüsseln. So wandert der Bestand ohne Sammelvorgang hinüber —
          jeder Code beim ersten Anmelden nach der Umstellung. */

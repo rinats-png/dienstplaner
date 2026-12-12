@@ -202,6 +202,7 @@ import { Testablauf } from "./ansichten/testablauf.jsx";
 import { Personalakte } from "./ansichten/personalakte.jsx";
 import { Personal } from "./ansichten/personal.jsx";
 import { Einladungen } from "./ansichten/einladungen.jsx";
+import { EigenenZugangSperren } from "./ansichten/eigenzugang.jsx";
 import { ZugangsUebergang } from "./ansichten/zugangsuebergang.jsx";
 import { Schichtfolge } from "./ansichten/schichtfolge.jsx";
 import { Tagesdetail } from "./ansichten/tagesdetail.jsx";
@@ -2004,6 +2005,8 @@ function AppInnen() {
               && <ZugangsUebergang sitz={sitz} oeffnePerson={setPerson} />}
             {aktiveView === "personal" && darf(sitz, "roles.assign") && !(SP.zugangsdaten() || {}).demo
               && <Einladungen sitz={sitz} />}
+            {aktiveView === "personal" && sitz.person && sitz.person.rolle === "leitung" && !(SP.zugangsdaten() || {}).demo
+              && <EigenenZugangSperren onAbmelden={akt.abmelden} />}
             {aktiveView === "planstand" && <div><H1 rubrik="Planung" right={<MonatsKnopf ym={ym} setYm={setYm} />}
               sub="Jede Änderung nach der Freigabe, im Vergleich zum damaligen Stand.">
               Planstand</H1>

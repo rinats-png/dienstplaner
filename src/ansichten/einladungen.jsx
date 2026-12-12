@@ -123,7 +123,7 @@ export const nachFehlschlag = (gezeigt, wahl, fehler) =>
   (gezeigt && !(fehler && fehler.offen && gezeigt.fuer === wahl) ? gezeigt : null);
 
 /** Die Liste der Einladungen — nur Metadaten. */
-export function EinladungsListe({ liste, neu = 0, onWiderrufen, laeuft }) {
+export function EinladungsListe({ liste, neu = 0, onWiderrufen, onSperren = null, laeuft }) {
   if (!Array.isArray(liste) || !liste.length) return null;
   return (
     <div style={{ marginTop: 18 }}>
@@ -145,7 +145,9 @@ export function EinladungsListe({ liste, neu = 0, onWiderrufen, laeuft }) {
               <td>{STATUS_TEXT[e.status] || e.status}{e.am && e.status !== "offen" ? ` (${bisText(Date.parse(e.am))})` : ""}
                 {e.neu ? " · neu" : ""}{e.ersetzt ? " · durch neuere ersetzt" : ""}</td>
               <td>{e.status === "offen" && onWiderrufen && (
-                <Btn size="sm" disabled={laeuft} onClick={() => onWiderrufen(e.id)}>Widerrufen</Btn>)}</td>
+                <Btn size="sm" disabled={laeuft} onClick={() => onWiderrufen(e.id)}>Widerrufen</Btn>)}
+                {e.status === "eingeloest" && onSperren && (
+                  <Btn size="sm" disabled={laeuft} onClick={() => onSperren(e)}>Zugang sperren</Btn>)}</td>
             </tr>))}
         </tbody>
       </table>
@@ -161,6 +163,7 @@ export function Einladungen({ sitz, api = SP }) {
   const [frage, setFrage] = useState(null);          // B1: welche Bestätigung der Server verlangt
   const [antwort, setAntwort] = useState("");
   const [liste, setListe] = useState(null);
+  const [hinweis, setHinweis] = useState(null);
   const [faktorcode, setFaktorcode] = useState(null);   // E-16: einmal gezeigt, nur im Zustand der Maske
 
   const laden = async () => {
@@ -195,6 +198,21 @@ export function Einladungen({ sitz, api = SP }) {
     setLaeuft(true); setFehler(null);
     try { await api.einladungWiderrufen(id); await laden(); }
     catch (e) { setFehler(String((e && e.message) || e)); await laden(); }
+    finally { setLaeuft(false); }
+  };
+
+  /* Auch für den Fall, dass der Code beim Einlösen nie ankam: sperren, dann neu einladen. */
+  const sperren = async (e) => {
+    if (laeuft) return;
+    if (typeof window !== "undefined" && window.confirm && !window.confirm(`Den Zugang sperren, der mit der Einladung für ${
+      (e.person && e.person.name) || "diese Person"} entstanden ist? Der Code gilt danach nie wieder und die Person wird `
+      + "abgemeldet. Anschließend kannst du sie neu einladen.")) return;
+    setLaeuft(true); setFehler(null); setHinweis(null);
+    try {
+      const r = await api.zugangSperren({ einladung: e.id });
+      setHinweis(r && r.gesperrt ? "Zugang gesperrt. Du kannst die Person jetzt neu einladen."
+        : "Kein Zugang gesperrt — vielleicht war er schon gesperrt.");
+    } catch (x) { setFehler(String((x && x.message) || x)); }
     finally { setLaeuft(false); }
   };
 
@@ -242,7 +260,9 @@ export function Einladungen({ sitz, api = SP }) {
             Eine neue Einladung für dieselbe Person macht diese ungültig.</div>
         </div>)}
       {faktorcode && <FaktorcodeErgebnis ergebnis={faktorcode} onVerbergen={() => setFaktorcode(null)} />}
-      {liste && <EinladungsListe liste={liste.einladungen} neu={liste.neuEingeloest} onWiderrufen={widerrufen} laeuft={laeuft} />}
+      {hinweis && <p role="status" className="leise">{hinweis}</p>}
+      {liste && <EinladungsListe liste={liste.einladungen} neu={liste.neuEingeloest} onWiderrufen={widerrufen}
+        onSperren={api.zugangSperren ? sperren : null} laeuft={laeuft} />}
     </Card>);
 }
 
@@ -292,6 +312,9 @@ export function darfSchliessen(lage, win) {
   return win.confirm("Hast du den Zugangscode notiert? Er wird nicht noch einmal angezeigt.");
 }
 
+/* Eine Einladung gilt genau einmal: Ging die Antwort mit dem Code verloren, hilft nur eine neue von der Leitung. */
+export const VERLORENE_ANTWORT = " Brach beim Einlösen die Verbindung ab, bitte die Leitung, den Zugang zu sperren und dich neu einzuladen.";
+
 export function EinladungAnnehmen({ api = SP, F = C, vorgabe = "", onLage = (_lage) => {} }) {
   const [einladung, setEinladung] = useState(vorgabe);
   const [laeuft, setLaeuft] = useState(false);
@@ -303,7 +326,7 @@ export function EinladungAnnehmen({ api = SP, F = C, vorgabe = "", onLage = (_la
     if (!e || laeuft) return;
     setLaeuft(true); setFehler(null); onLage("laeuft");
     try { setErgebnis(await api.einladungAnnehmen(e)); setEinladung(""); onLage("code"); }
-    catch (x) { setFehler(String((x && x.message) || x)); onLage(null); }
+    catch (x) { setFehler(String((x && x.message) || x) + VERLORENE_ANTWORT); onLage(null); }
     finally { setLaeuft(false); }
   };
 

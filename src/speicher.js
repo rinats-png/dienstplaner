@@ -2406,9 +2406,9 @@ export async function selbstauskunftEntscheiden(personId, datum, antragId, entsc
  * Verwalterübersicht, oder mit alleDesBetriebs sämtliche Zugänge des
  * Betriebs auf einmal — der eigene bleibt dabei bestehen.
  */
-export async function zugangSperren({ code, pruefsumme, id, kennung, alleDesBetriebs } = {}) {
+export async function zugangSperren({ code, pruefsumme, id, kennung, alleDesBetriebs, einladung, eigenenSperren } = {}) {
   const a = await fetch("/api/zugang-sperren", { method: "POST", headers: kopf(),
-    body: JSON.stringify({ code, pruefsumme, id, kennung, alleDesBetriebs: !!alleDesBetriebs }) });
+    body: JSON.stringify({ code, pruefsumme, id, kennung, alleDesBetriebs: !!alleDesBetriebs, einladung, eigenenSperren }) });
   const d = await a.json();
   /* `text` trägt den Satz, der weiterhilft — etwa, dass die Anmeldung
      jünger als zwanzig Minuten sein muss. */
