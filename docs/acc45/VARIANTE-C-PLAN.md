@@ -306,7 +306,7 @@ selbst aufrufen, wird nicht verfolgt; dafür steht die Klasse der aufrufenden Fu
   `uebertragProtokollZeilen`, `vertretungArtProtokollZeilen`.
 - **M, Monatsdaten der Änderung** (Auswahl, I4): `abschlussWiderspruch`, `abweichungenTeilrollen`,
   `aenderungAusserhalbFenster`, `anonymeKennungen`, `beruehrteVersionenSchritte`, `direkteAenderungGesperrt`,
-  `erfassungPauseFehlerSchritte`, `kalendertagFehlerSchritte`, `nachtraegeKuerzen`, `nachtragFormFehler`,
+  `erfassungPauseFehlerSchritte`, `erfassungZweiterAbschnittFehler`, `kalendertagFehlerSchritte`, `nachtraegeKuerzen`, `nachtragFormFehler`,
   `nachtragVermerken`, `nachtragsfeldSetzen`, `planNachtragPruefen`, `selbstErfassungWiderspruchSchritte`,
   `sichtBetrieb`, `antragTagFehltSchritte`, `stempelSichernSchritte`, `stempelWiderspruchSchritte`, `teileAnwenden`, `teileVersionenSchritte`.
 - **U, Umfeld der Fachprüfung** (Auswahl enthält ± 7 Tage bzw. Strukturhorizont): `fachpruefungOffen`,
