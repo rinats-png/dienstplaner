@@ -8,7 +8,7 @@ import { einheitAm, nachtAnteil, imDienst } from "../../server/lib/fachpruefung.
 import { H1, Btn, Card, CardHead, Pill, Lab, Field, Inp, Sel } from "../ui/bausteine.jsx";
 import { rolle } from "../lib/rollen.js";
 import { darf } from "../lib/berechtigung.js";
-import { SelbstauskunftStatus, abweichendVorgabe, zweiterWert, ZweitesPaar } from "./selbstauskunft.jsx";
+import { SelbstauskunftStatus, abweichendVorgabe, zweiterWert, ZweitesPaar, zeitAbsenden } from "./selbstauskunft.jsx";
 import { Kennzahlen, Fehlerband } from "../gestalt/ansichten.jsx";
 import { urlaubAntragFehler } from "../lib/antragpruefung.js";
 import { n1Ist, n1, sgn, sgnIst } from "../lib/format.js";
@@ -215,9 +215,11 @@ export function MeineSchichten({ sitz, akt, ym }) {
           <ZweitesPaar wert={korrektur} setWert={setKorrektur} />
           <Field label="Grund" hint="Zum Beispiel verlängerte Übergabe oder Einsatz über die Schicht hinaus.">
             <Inp value={korrektur.grund} onChange={(e) => setKorrektur({ ...korrektur, grund: e.target.value })} /></Field>
+          {korrektur.fehler && <Fehlerband>{korrektur.fehler}</Fehlerband>}
           <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
             <Btn kind="quiet" onClick={() => setKorrektur(null)}>Abbrechen</Btn>
-            <Btn kind="primary" onClick={() => { akt.bestaetigeZeit(ich.id, korrektur.datum, korrektur.start, korrektur.ende, korrektur.grund, zweiterWert(korrektur)); setKorrektur(null); }}>
+            <Btn kind="primary" disabled={!!korrektur.sendet} onClick={() => zeitAbsenden(korrektur,
+              (w) => akt.bestaetigeZeit(ich.id, w.datum, w.start, w.ende, w.grund, zweiterWert(w)), setKorrektur)}>
               Bestätigen</Btn>
           </div>
         </div>)}

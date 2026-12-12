@@ -30,18 +30,25 @@ const abSchluessel = (z) => (z && typeof z.ab === "string" ? z.ab : "");
 const zugehoerigkeitSortiert = (liste) => [...liste]
   .sort((a, b) => (abSchluessel(a) < abSchluessel(b) ? -1 : abSchluessel(a) > abSchluessel(b) ? 1 : 0));
 
+/* Der erneute Versuch nach einem Fehler trägt dieselbe clientEventId (war die erste Meldung doch gespeichert, kommt
+   derselbe Fall zurück statt eines zweiten); erst der Erfolg verbraucht sie. Nur im Speicher des Reiters. */
+const krankKennungen = new Map();
+
 export function aktionenPlan(k) {
   const { jetzt, mUpd, melde, ref, serverstandNachladen, setKrank, setView, setVorbelegung, sitz, upd, wer } = k;
   /* `akt` ist beim Aufbau noch nicht fertig: Glieder erst beim Aufruf aus k lesen. */
   const akt = { get stempelKorrigieren() { return k.akt.stempelKorrigieren; } };
   /* RB-2: Krankmeldung ohne Recht zur endgültigen Bestätigung — über den Server, Status „eingegangen“. */
   const krankMeldenServer = async (pid, von, bis, notiz) => {
+    /* clientEventId (Review RB-2, L1): eine Netzwiederholung liefert denselben Fall statt eines zweiten. */
+    const angabe = JSON.stringify([sitz.mandant.id, sitz.person && sitz.person.id, pid, von, bis, notiz || ""]);
+    if (!krankKennungen.has(angabe)) krankKennungen.set(angabe, uid("km"));
     try {
-      /* clientEventId (Review RB-2, L1): eine Netzwiederholung liefert denselben Fall statt eines zweiten. */
-      const erg = await SP.krankmeldung("melden", { personId: pid, von, bis, ...(notiz ? { notiz } : {}), clientEventId: uid("km") });
+      const erg = await SP.krankmeldung("melden", { personId: pid, von, bis, ...(notiz ? { notiz } : {}), clientEventId: krankKennungen.get(angabe) });
+      krankKennungen.delete(angabe);
       await serverstandNachladen((s2) => ({ ...s2, mandanten: s2.mandanten.map((m) => m.id !== (s2.session || {}).mandantId ? m
         : { ...m, krankmeldungen: [{ id: erg.fall.id, personId: pid, von, bis, ...(notiz ? { notiz } : {}), status: erg.fall.status },
-          ...(m.krankmeldungen || [])] }) }));
+          ...(m.krankmeldungen || []).filter((f) => !f || f.id !== erg.fall.id)] }) }));
       melde("Krankmeldung eingegangen · wirksam, sobald Planung oder Leitung sie endgültig bestätigt.");
       return true;
     } catch (e) {
@@ -434,8 +441,11 @@ export function aktionenPlan(k) {
             : { ...m, erfassung: { ...(m.erfassung || {}), [`${pid}|${d}`]: erg.eintrag } }) }));
           /* W193 Nacharbeit: den Hinweis des Servers zeigen (Klärungsfall, Frist), sonst den festen Text. */
           melde(erg && typeof erg.hinweis === "string" && erg.hinweis ? erg.hinweis : "Zeit beantragt — sie zählt nach der Freigabe durch die Leitung (WP-15).");
+          return true;
         } catch (e) {
           melde(e.message || "Die Zeit ließ sich nicht bestätigen.");
+          /* Der Grund auch zurück ins Blatt „Tatsächliche Zeit“, damit die Angaben dort stehen bleiben. */
+          return { fehler: e.message || "Die Zeit ließ sich nicht bestätigen." };
         }
       },
       setzeEinschraenkung: (pid, k, v) => mUpd((m) => ({ ...m, personen: m.personen.map((p) => p.id === pid

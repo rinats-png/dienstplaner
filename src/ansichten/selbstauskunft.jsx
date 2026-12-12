@@ -158,6 +158,13 @@ export function abweichendVorgabe(datum, da) {
 /** Was an den Server geht: undefined (kein geteilter Dienst), null (nicht gearbeitet) oder { start, ende }. */
 export const zweiterWert = (w) => (!w.zweiter ? undefined : w.ohneZweiten ? null : w.zweiter);
 
+/** „Tatsächliche Zeit“ senden: Das Blatt schließt erst bei Erfolg; bei einer Absage bleiben die Angaben, der Grund steht im Blatt. */
+export async function zeitAbsenden(wert, senden, setWert) {
+  setWert({ ...wert, sendet: true, fehler: null });
+  const r = await senden(wert);
+  setWert((x) => (!x || x.datum !== wert.datum ? x : r && r.fehler ? { ...x, sendet: false, fehler: r.fehler } : null));
+}
+
 export function ZweitesPaar({ wert, setWert }) {
   if (!wert.zweiter) return null;
   const setze = (feld, v) => setWert({ ...wert, zweiter: { ...wert.zweiter, [feld]: v } });

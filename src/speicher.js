@@ -2130,14 +2130,36 @@ export function wartezeitMitStreuung(antwort, zufall = Math.random) {
  * null (nicht gearbeitet) gehört zu einer abweichenden Zeit; undefined schickt das Feld nicht mit.
  */
 export async function zeitBestaetigen(datum, start, ende, grund, pause, zweiterAbschnitt) {
-  const a = await fetch("/api/zeit-bestaetigen", { method: "POST", headers: kopf(),
-    body: JSON.stringify({ datum, start: start || null, ende: ende || null, grund: grund || "",
-      ...(pause === undefined || pause === null || pause === "" ? {} : { pause: Number(pause) }),
-      ...(zweiterAbschnitt === undefined ? {} : { zweiterAbschnitt }) }) });
-  let d = {};
-  try { d = await a.json(); } catch { /* keine Antwort */ }
-  if (!a.ok) throw new Error(d.text || d.fehler || "Die Zeit ließ sich nicht bestätigen.");
-  return d;
+  const body = JSON.stringify({ datum, start: start || null, ende: ende || null, grund: grund || "",
+    ...(pause === undefined || pause === null || pause === "" ? {} : { pause: Number(pause) }),
+    ...(zweiterAbschnitt === undefined ? {} : { zweiterAbschnitt }) });
+  return meldungSenden(`zeit|${body}`, "Die Zeit ließ sich nicht bestätigen.",
+    (signal) => fetch("/api/zeit-bestaetigen", { method: "POST", headers: kopf(), signal, body }));
+}
+
+/* Die eigenen Meldewege (Zeit, Korrekturantrag, Krankmeldung) bei Störungen: Wartezeit begrenzt wie beim Speichern; ohne
+   lesbare Antwort eine verständliche Meldung statt „Failed to fetch“ oder eines scheinbaren Erfolgs; dieselbe Angabe
+   ist nie zweimal gleichzeitig unterwegs (Doppelklick) — beide Aufrufer erhalten dieselbe Antwort. */
+const OHNE_ANTWORT = "Keine Antwort vom Server — ob gespeichert wurde, ist offen. Bitte erneut senden; doppelt angelegt wird nichts.";
+const meldungenUnterwegs = new Map();
+/** @param {string} angabe @param {string} ersatz @param {(signal: AbortSignal) => Promise<Response>} anfrage @returns {Promise<any>} */
+function meldungSenden(angabe, ersatz, anfrage) {
+  const schluessel = `${token}|${angabe}`;
+  const laeuft = meldungenUnterwegs.get(schluessel);
+  if (laeuft) return laeuft;
+  const lauf = (async () => {
+    const abbruch = new AbortController();
+    const zeitgeber = setTimeout(() => abbruch.abort(), SCHREIBEN_ZEITGRENZE);
+    let a, d = {};
+    try {
+      a = await anfrage(abbruch.signal);
+      try { d = await a.json(); } catch (e) { if (a.ok || abbruch.signal.aborted) throw e; }
+    } catch { throw new Error(OHNE_ANTWORT); } finally { clearTimeout(zeitgeber); }
+    if (!a.ok) throw new Error(d.text || d.fehler || ersatz);
+    return d;
+  })().finally(() => meldungenUnterwegs.delete(schluessel));
+  meldungenUnterwegs.set(schluessel, lauf);
+  return lauf;
 }
 
 /**
@@ -2151,12 +2173,9 @@ export async function zeitBestaetigen(datum, start, ende, grund, pause, zweiterA
  * "endgueltig" ({ id }). Der Server prüft Rolle, Bereich und Status; die Antwort nennt Kennung und Status.
  */
 export async function krankmeldung(aktion, angaben) {
-  const a = await fetch("/api/krankmeldung", { method: "POST", headers: kopf(),
-    body: JSON.stringify({ ...(angaben || {}), aktion }) });
-  let d = {};
-  try { d = await a.json(); } catch { /* keine Antwort */ }
-  if (!a.ok) throw new Error(d.text || d.fehler || "Die Krankmeldung ließ sich nicht speichern.");
-  return d;
+  const body = JSON.stringify({ ...(angaben || {}), aktion });
+  return meldungSenden(`krank|${body}`, "Die Krankmeldung ließ sich nicht speichern.",
+    (signal) => fetch("/api/krankmeldung", { method: "POST", headers: kopf(), signal, body }));
 }
 
 /** GET /api/zweiter-abschnitt-offen (nur lesend). Ohne Anmeldung oder bei Absage: keine Fälle. */
@@ -2183,13 +2202,10 @@ export async function stempelKorrektur(personId, datum, start, ende, grund, paus
  * gewünschter Beginn, gewünschtes Ende, Pause (optional) und Grund.
  */
 export async function korrekturAntrag(datum, start, ende, pause, grund) {
-  const a = await fetch("/api/korrektur-antrag", { method: "POST", headers: kopf(),
-    body: JSON.stringify({ datum, start, ende, grund: grund || "",
-      ...(pause === undefined || pause === null || pause === "" ? {} : { pause: Number(pause) }) }) });
-  let d = {};
-  try { d = await a.json(); } catch { /* keine Antwort */ }
-  if (!a.ok) throw new Error(d.text || d.fehler || "Der Antrag ließ sich nicht stellen.");
-  return d;
+  const body = JSON.stringify({ datum, start, ende, grund: grund || "",
+    ...(pause === undefined || pause === null || pause === "" ? {} : { pause: Number(pause) }) });
+  return meldungSenden(`korrektur|${body}`, "Der Antrag ließ sich nicht stellen.",
+    (signal) => fetch("/api/korrektur-antrag", { method: "POST", headers: kopf(), signal, body }));
 }
 
 /**
