@@ -841,34 +841,36 @@ function raeumenKern(m, heuteIso, { module = BRANCHENMODULE, regeln = {}, gesper
 const zahlwort = (n, eins, viele) => `${n} ${n === 1 ? eins : viele}`;
 
 /** Ein Satz für die Oberfläche und fürs Protokoll. */
-export function berichtstext(b) {
+export function berichtstext(b, { faellig = false } = {}) {
+  /* Vorschau und Rückfrage: Es ist noch nichts geschehen — „zu löschen“ statt „gelöscht“. */
+  const tat = (getan, offen) => (faellig ? offen : getan);
   if (!b) return "Nichts fällig — alle Fristen eingehalten.";
   if (b.gesamt === 0) return b.pruefhinweis || "Nichts fällig — alle Fristen eingehalten.";
   const teile = [];
   if (b.personen.length)
-    teile.push(`${zahlwort(b.personen.length, "Person", "Personen")} anonymisiert`);
+    teile.push(`${zahlwort(b.personen.length, "Person", "Personen")} ${tat("anonymisiert", "zu anonymisieren")}`);
   if (b.planSumme)
-    teile.push(`${zahlwort(b.planSumme, "Plan- oder Zeiteintrag", "Plan- und Zeiteinträge")} gelöscht`);
+    teile.push(`${zahlwort(b.planSumme, "Plan- oder Zeiteintrag", "Plan- und Zeiteinträge")} ${tat("gelöscht", "zu löschen")}`);
   if (b.aenderungen)
-    teile.push(`${zahlwort(b.aenderungen, "Änderungsvermerk", "Änderungsvermerke")} gelöscht`);
+    teile.push(`${zahlwort(b.aenderungen, "Änderungsvermerk", "Änderungsvermerke")} ${tat("gelöscht", "zu löschen")}`);
   if (b.planNachtraege)
-    teile.push(`${zahlwort(b.planNachtraege, "Eintrag", "Einträge")} im Nachtragsprotokoll gelöscht oder geleert`);
+    teile.push(`${zahlwort(b.planNachtraege, "Eintrag", "Einträge")} im Nachtragsprotokoll ${tat("gelöscht oder geleert", "zu löschen oder zu leeren")}`);
   if (b.standort)
-    teile.push(`${zahlwort(b.standort, "Standort-Ergebnis", "Standort-Ergebnisse")} entfernt`);
+    teile.push(`${zahlwort(b.standort, "Standort-Ergebnis", "Standort-Ergebnisse")} ${tat("entfernt", "zu entfernen")}`);
   if (b.gruende)
-    teile.push(`${zahlwort(b.gruende, "Abwesenheitsgrund", "Abwesenheitsgründe")} entfernt`);
+    teile.push(`${zahlwort(b.gruende, "Abwesenheitsgrund", "Abwesenheitsgründe")} ${tat("entfernt", "zu entfernen")}`);
   if (b.krankmeldungen)
-    teile.push(`${zahlwort(b.krankmeldungen, "Krankmeldungsfall", "Krankmeldungsfälle")} bereinigt`);
+    teile.push(`${zahlwort(b.krankmeldungen, "Krankmeldungsfall", "Krankmeldungsfälle")} ${tat("bereinigt", "zu bereinigen")}`);
   if (b.abgewiesen)
-    teile.push(`${zahlwort(b.abgewiesen, "abgewiesener Stempel", "abgewiesene Stempel")} am Monatsabschluss entfernt`);
+    teile.push(`${zahlwort(b.abgewiesen, "abgewiesener Stempel", "abgewiesene Stempel")} am Monatsabschluss ${tat("entfernt", "zu entfernen")}`);
   if (b.moduldaten)
-    teile.push(`${zahlwort(b.moduldaten, "Modulzuordnung", "Modulzuordnungen")} entfernt`);
+    teile.push(`${zahlwort(b.moduldaten, "Modulzuordnung", "Modulzuordnungen")} ${tat("entfernt", "zu entfernen")}`);
   if (b.uebergaben)
-    teile.push(`${zahlwort(b.uebergaben, "Übergabe- oder Dienstbucheintrag", "Übergabe- und Dienstbucheinträge")} gelöscht`);
+    teile.push(`${zahlwort(b.uebergaben, "Übergabe- oder Dienstbucheintrag", "Übergabe- und Dienstbucheinträge")} ${tat("gelöscht", "zu löschen")}`);
   if (b.planerRueckgaengig)
-    teile.push(`${zahlwort(b.planerRueckgaengig, "Rückgängig-Datensatz", "Rückgängig-Datensätze")} der Planvorschlag- und Verbessern-Übernahme entfernt`);
+    teile.push(`${zahlwort(b.planerRueckgaengig, "Rückgängig-Datensatz", "Rückgängig-Datensätze")} der Planvorschlag- und Verbessern-Übernahme ${tat("entfernt", "zu entfernen")}`);
   if (b.modulprotokoll)
-    teile.push(`${zahlwort(b.modulprotokoll, "Eintrag", "Einträge")} im Modulprotokoll entfernt`
+    teile.push(`${zahlwort(b.modulprotokoll, "Eintrag", "Einträge")} im Modulprotokoll ${tat("entfernt", "zu entfernen")}`
       + (b.bereichsprotokoll ? ` (davon ${zahlwort(b.bereichsprotokoll, "Eintrag", "Einträge")} des Bereichsprotokolls)` : ""));
   if (!teile.length) return b.pruefhinweis || "Nichts fällig — alle Fristen eingehalten.";
   return `${teile.join(", ")}.${b.pruefhinweis ? ` ${b.pruefhinweis}` : ""}`;
