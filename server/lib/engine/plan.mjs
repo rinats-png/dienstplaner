@@ -198,10 +198,11 @@ export function istStunden(m, p, ym) {
    kennt. Die betriebliche Nachtschwelle aus den Einstellungen ist etwas
    anderes und gilt hier ausdrücklich nicht.
    -------------------------------------------------------------------------- */
-export function nachtTageImJahr(m, p, jahr) {
-  return memo(m, `nt|${p.id}|${jahr}`, () => {
+/** `genug`: höchstens bis zu dieser Zahl zählen (die Vorsorgeprüfung fragt nur, ob die Schwelle erreicht ist). */
+export function nachtTageImJahr(m, p, jahr, genug = Infinity) {
+  return memo(m, `nt|${p.id}|${jahr}|${genug}`, () => {
     let n = 0;
-    for (let d = `${jahr}-01-01`; d <= `${jahr}-12-31`; d = addDays(d, 1)) {
+    for (let d = `${jahr}-01-01`; d <= `${jahr}-12-31` && n < genug; d = addDays(d, 1)) {
       const t = personTag(m, p, d);
       if (t.abwesenheit || !t.dienstId) continue;
       const da = m.dienstarten.find((x) => x.id === t.dienstId);
