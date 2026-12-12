@@ -641,3 +641,30 @@ Betreiberfreigabe des Einschaltens stehen aus. Der Schalter `CENTRIC_ZEITMODELL`
 ### 11.1 Nachtrag 2026-12-11: ZEIT-D (P2-38 Rest) nur als reine Regelfunktion
 
 `server/lib/zeitplausibilitaet.mjs` bildet die Regeln aus Vertrag Abschnitt 7.2 ab (technische Plausibilität, Gründe UNLESBAR, ZUKUNFT, VERSATZ, SEHR_ALT, SPAET, VOR_KONTAKT, UHRSPRUNG, REIHENFOLGE; neutrale Texte). Geprüft in `pruefungen/zeitplausibilitaet.test.js`. Sie ist bewusst NICHT in den Schreibweg eingehängt (kein `plaus` im Stempel, keine neue Marke, keine Gerätezeit bei Online-Stempeln). Vor dem Einhängen: Vertretung (§ 87 Abs. 1 Nr. 6 BetrVG) und Informationstexte (E5), Einstellbarkeit (E4), Sichtbarkeitsreview (H8+). Ein eigener Registereintrag für ZEIT-D außer P2-38 und Vertrag Abschnitt 10/11 wurde nicht gefunden.
+
+### 11.2 Nachtrag 2026-12-12: ZEIT-D im Stempelweg hinter `CENTRIC_ZEIT_PLAUSIBILITAET` (Zweig `fertig/zeit-1212`, nicht integriert)
+
+Stand der Umsetzung, nicht der Freigabe: implementiert und lokal getestet; Review (Opus), Staging und Betreiberfreigabe stehen aus.
+Neuer Schalter `CENTRIC_ZEIT_PLAUSIBILITAET` (`schalter.mjs` `zeitPlausibilitaetAn`, nur genau `true`, Vorgabe AUS; Register, Betriebshandbuch,
+`RELEASE-UNFERTIG.json` `zeit-plausibilitaet`). Ohne den Schalter ist der Stempelweg bitgleich; mit dem Schalter, aber ohne Zeitmodell 2,
+ebenfalls (beides im Handler belegt).
+
+- **Wirkung nur mit Zeitmodell 2:** `plaus` gehört zum Original `zeitStart`/`zeitEnde` (Vertrag 7.3); ein Stempel ohne Zeitmodell-2-Felder
+  bekommt weder `plaus` noch die Marke (D10, technisch [P]). Gespeichert wird nur bei Auffälligkeit: `plaus = {gruende, deltaMs}`.
+- **Marke `GERAETEZEIT_PRUEFEN`** nur bei den neuen Gründen `VOR_KONTAKT`, `UHRSPRUNG`, `REIHENFOLGE`; die übrigen Gründe haben ihre
+  bestehenden Marken (`GERAETEZEIT_ABWEICHEND`, `OFFLINE_ALT`, Verspätung). Die Marke steht in `OFFLINE_PRUEF_MARKIERUNGEN`: die Ist-Zeit ist unbestätigt
+  (`OFFLINE_PRUEFEN`), nie eine Absage wegen der Zeit (7.1).
+- **Eingaben** (`plausibilitaetFuerStempel`): online ist die Ereigniszeit der Eingang; offline die vom Server berichtigte Geräteangabe (vor dem Kappen auf den
+  Eingang, damit `ZUKUNFT` messbar bleibt); `REIHENFOLGE` gegen den Beginn desselben Stempels bzw. das späteste Ereignis der Person der drei Vortage;
+  `letzterKontaktAm`/`monotonMs` aus dem Rumpf nur nach Prüfung (gültig, nicht in der Zukunft, höchstens ein Jahr), nicht gespeichert (E5).
+- **Auskunft:** `STEMPEL_ZEITFELDER_LEGENDE` (`auskunft.mjs`) erläutert die Felder, nur wenn die Person Stempel mit Zeitmodell 2 hat.
+- **Sicht (T-PRIV-1):** `plaus` liegt im Stempel und folgt den Regeln von `einstempeln` (nur eigene bzw. Leitung und Planung); im Handler geprüft.
+- **Nicht gebaut, Grund:** (1) Der Client erfasst und sendet `letzterKontaktAm`/`monotonMs` noch nicht (ZEIT-C Rest, Oberfläche, byte-genaue Pins): ohne sie
+  bleiben `VOR_KONTAKT`/`UHRSPRUNG` ohne Messung, `REIHENFOLGE` und die bestehenden Gründe wirken. (2) Gerätezeit bei Online-Stempeln (Plan 2.3) bleibt aus.
+  (3) Anzeige für die Leitung (Code und Messwert, Vertrag 7.6) und neutrale Texte in der Stempeluhr: nur die Markentexte (`MARKIERUNG_TEXT`) sind ergänzt;
+  die Oberfläche der Leitung gehört zur Freigabe von E5. (4) ICS-Zone (Z55): bei E1 (nur Europe/Berlin) ohne Wirkung, entfällt bis zum Zonenwechsel.
+- **Betreiber- und Rechtsentscheidung nötig vor dem Einschalten:** Beteiligung der Vertretung (§ 87 Abs. 1 Nr. 6 BetrVG), Informationstexte für Beschäftigte und
+  Mitbestimmung (E5). Der Schalter bleibt AUS.
+- **Tests:** `pruefungen/zeit-d-plausibilitaet-stempelweg.test.js` (17 Fälle, Mutationen rot: Schalter ignoriert, Marke ohne Grund), `pruefungen/zeit-auskunft-erlaeuterung.test.js`,
+  `pruefungen/zeitplausibilitaet.test.js` unverändert; in `pruefung:zeiterfassung`.
+
