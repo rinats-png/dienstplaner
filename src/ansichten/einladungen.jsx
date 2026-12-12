@@ -116,6 +116,12 @@ const BESTAETIGUNG = {
   passwort: { label: "Passwort", typ: "password", hinweis: "Zur Bestätigung dein Passwort eingeben." },
 };
 
+/** Was nach einem Fehlschlag stehen bleibt: Ein nur einmal gezeigter Code geht nicht verloren, wenn der Server
+    abgelehnt hat oder es um eine andere Person ging. Ist der Ausgang für dieselbe Person offen (`fehler.offen`),
+    kann er schon ungültig sein und verschwindet. */
+export const nachFehlschlag = (gezeigt, wahl, fehler) =>
+  (gezeigt && !(fehler && fehler.offen && gezeigt.fuer === wahl) ? gezeigt : null);
+
 /** Die Liste der Einladungen — nur Metadaten. */
 export function EinladungsListe({ liste, neu = 0, onWiderrufen, laeuft }) {
   if (!Array.isArray(liste) || !liste.length) return null;
@@ -170,15 +176,17 @@ export function Einladungen({ sitz, api = SP }) {
   /* Einladung oder (E-16) Code für den zweiten Faktor: derselbe Bestätigungsweg (B1). */
   const ausstellen = async (art = "einladung") => {
     if (!wahl || laeuft) return;
-    setLaeuft(true); setFehler(null); setErgebnis(null); setFaktorcode(null);
+    setLaeuft(true); setFehler(null);
     try {
       const best = frage && antwort.trim() ? { [frage]: antwort.trim() } : undefined;
-      if (art === "faktor") setFaktorcode(await api.faktorcodeAusstellen(wahl, best));
-      else { setErgebnis(await api.einladungAusstellen(wahl, best)); laden(); }
+      if (art === "faktor") setFaktorcode({ ...await api.faktorcodeAusstellen(wahl, best), fuer: wahl });
+      else { setErgebnis({ ...await api.einladungAusstellen(wahl, best), fuer: wahl }); laden(); }
       setFrage(null); setAntwort("");
     } catch (e) {
       if (e && e.status === 403 && e.bestaetigung && BESTAETIGUNG[e.bestaetigung]) setFrage(e.bestaetigung);
       setFehler(String((e && e.message) || e));
+      (art === "faktor" ? setFaktorcode : setErgebnis)((gezeigt) => nachFehlschlag(gezeigt, wahl, e));
+      if (e && e.offen) laden();
     } finally { setLaeuft(false); setAntwort(""); }
   };
 
@@ -186,7 +194,7 @@ export function Einladungen({ sitz, api = SP }) {
     if (laeuft) return;
     setLaeuft(true); setFehler(null);
     try { await api.einladungWiderrufen(id); await laden(); }
-    catch (e) { setFehler(String((e && e.message) || e)); }
+    catch (e) { setFehler(String((e && e.message) || e)); await laden(); }
     finally { setLaeuft(false); }
   };
 

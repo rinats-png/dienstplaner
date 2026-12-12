@@ -1784,8 +1784,17 @@ if (typeof window !== "undefined") {
 }
 
 /* --------------------------- Sicherungskopien ---------------------------- */
+const SICHERUNG_OFFEN = "Keine Antwort vom Server — ob die Sicherung angelegt wurde, ist offen. Bitte vor einem neuen Versuch "
+  + "in der Liste „Sicherungen“ nachsehen.";
 export async function sicherung() {
-  const { status, daten } = await ruf("sicherung", { method: "POST" });
+  let r;
+  try { r = await ruf("sicherung", { method: "POST" }); }
+  catch (e) {
+    throw new Error(e && e.message === "nicht-angemeldet"
+      ? "Deine Sitzung ist beendet — es wurde keine Sicherung angelegt. Bitte erneut anmelden." : SICHERUNG_OFFEN);
+  }
+  const { status, daten } = r;
+  if (status === 502 || status === 504) throw new Error(SICHERUNG_OFFEN);
   /* Eine Absage ist keine angelegte Sicherung — vorher meldete die
      Oberfläche „Sicherung angelegt“, gleich was der Server sagte. */
   if (status !== 200) throw new Error(daten?.fehler || "Die Sicherung wurde nicht angelegt.");
@@ -2486,25 +2495,42 @@ export async function lage(tage) {
 /* WP-18: Einladungen. Die Leitung stellt für eine Person ihres Betriebs eine Einladung aus (mit Sitzung); die Person
    löst sie ohne Sitzung ein und bekommt dabei einmal ihren persönlichen Zugangscode. Geprüft wird serverseitig
    (server/lib/einladungen.mjs). */
-export async function einladungAusstellen(personId, bestaetigung) {
-  const a = await fetch("/api/einladung", { method: "POST", headers: kopf(), body: JSON.stringify({ personId,
-    ...(bestaetigung ? { bestaetigung } : {}) }) });
-  const d = await a.json().catch(() => ({}));
+/* Wege der Leitung unter Störung: Wartezeit begrenzt; ohne lesbare Antwort gilt nichts als gelungen (sonst stünde
+   eine leere Einladung da) und `offen` sagt der Maske, dass der Server schon geschrieben haben kann. */
+async function leitungSenden(anfrage, vorgabe, offenText) {
+  const offen = (text, status) => Object.assign(new Error(text), { status, offen: true, bestaetigung: null });
+  const abbruch = new AbortController();
+  const zeitgeber = setTimeout(() => abbruch.abort(), SCHREIBEN_ZEITGRENZE);
+  let a, d = null;
+  try {
+    a = await anfrage(abbruch.signal);
+    try { d = await a.json(); } catch { /* keine JSON-Antwort */ }
+  } catch { throw offen(offenText, 0); } finally { clearTimeout(zeitgeber); }
+  if (a.ok && d) return d;
+  if (!d && (a.ok || a.status >= 500)) throw offen(offenText, a.status);
+  if (a.status === 429)
+    throw Object.assign(new Error(`Zu viele Versuche. ${(d && d.text) || "Bitte warte einen Moment."}`), { status: 429 });
   /* B1: 403 mit `bestaetigung` heißt „frische Bestätigung nötig" — die Ansicht fragt danach. */
-  if (!a.ok) throw Object.assign(new Error(d.fehler || "Die Einladung konnte nicht ausgestellt werden."),
-    { status: a.status, bestaetigung: d.bestaetigung || null });
-  return d;
+  throw Object.assign(new Error((d && d.fehler) || vorgabe),
+    { status: a.status, offen: a.status === 500, bestaetigung: (d && d.bestaetigung) || null });
+}
+
+export async function einladungAusstellen(personId, bestaetigung) {
+  return leitungSenden((signal) => fetch("/api/einladung", { method: "POST", headers: kopf(), signal,
+    body: JSON.stringify({ personId, ...(bestaetigung ? { bestaetigung } : {}) }) }),
+  "Die Einladung konnte nicht ausgestellt werden.",
+  "Keine Antwort vom Server — ob eine Einladung ausgestellt wurde, ist offen. Bitte erneut ausstellen: "
+    + "Eine neue Einladung macht eine frühere ungültig.");
 }
 
 /* E-16: Ersteinrichtungscode für den zweiten Faktor am Konto einer Person des Betriebs (nie für sich selbst; der
    Server entscheidet). Frische Bestätigung wie beim Einladen (B1). Der Code erscheint nur in dieser Antwort. */
 export async function faktorcodeAusstellen(personId, bestaetigung) {
-  const a = await fetch("/api/einladung/faktorcode", { method: "POST", headers: kopf(), body: JSON.stringify({ personId,
-    ...(bestaetigung ? { bestaetigung } : {}) }) });
-  const d = await a.json().catch(() => ({}));
-  if (!a.ok) throw Object.assign(new Error(d.fehler || "Der Code konnte nicht ausgestellt werden."),
-    { status: a.status, bestaetigung: d.bestaetigung || null });
-  return d;
+  return leitungSenden((signal) => fetch("/api/einladung/faktorcode", { method: "POST", headers: kopf(), signal,
+    body: JSON.stringify({ personId, ...(bestaetigung ? { bestaetigung } : {}) }) }),
+  "Der Code konnte nicht ausgestellt werden.",
+  "Keine Antwort vom Server — ob ein Code ausgestellt wurde, ist offen. Bitte erneut ausstellen: "
+    + "Ein neuer Code macht einen früheren ungültig.");
 }
 
 /* B3-2 (Entscheidung 04.12.2026 11:00 Nr. 4): gemeinsame Zugangscodes des eigenen Betriebs — nur lesend, nur die Leitung.
@@ -2586,10 +2612,10 @@ export async function einladungenListe() {
 }
 
 export async function einladungWiderrufen(id) {
-  const a = await fetch("/api/einladung/widerrufen", { method: "POST", headers: kopf(), body: JSON.stringify({ id }) });
-  const d = await a.json().catch(() => ({}));
-  if (!a.ok) throw new Error(d.fehler || "Die Einladung konnte nicht widerrufen werden.");
-  return d;
+  return leitungSenden((signal) => fetch("/api/einladung/widerrufen", { method: "POST", headers: kopf(), signal, body: JSON.stringify({ id }) }),
+    "Die Einladung konnte nicht widerrufen werden.",
+    "Keine Antwort vom Server — ob widerrufen wurde, ist offen. Steht die Einladung in der Liste noch auf „offen“, "
+      + "bitte erneut widerrufen.");
 }
 
 /* Kommt die Antwort nicht an, kann die Einladung schon eingelöst sein — der Code ließe sich nicht noch einmal zeigen. */
