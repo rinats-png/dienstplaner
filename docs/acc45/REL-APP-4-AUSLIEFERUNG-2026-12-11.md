@@ -476,3 +476,9 @@ Inhalt: § 34a GewO – neue Sicherheits- und Leitstellenbetriebe prüfen Bewach
 - Inhalt: Hinweis am Stundenkonto ohne Kontobeginn; Dienstarten ohne Uhrzeit in Zeitachse und Kalender; Fokus bei der Zuständigkeitsauswahl.
 - Prüfungen: Typen 0, Bau, Verdrahtung, Lint 0 Fehler, 260 betroffene Testdateien grün.
 - Vorprüfung 0 Fehler, Wiederherstellungsprobe 1911 gleich / 0 abweichend, healthy, 200/200/200, API ohne Anmeldung 401.
+
+## 4as — 12.12.2026, 19:30 Uhr (MEZ)
+- Bild `centric-dp:9662698c`, Commit `9662698c`, Digest `sha256:186cdf6a43af6d95cb1b1272c4bfa954b1ec2ca1dbc1365f5d2f6784ccda4f72`; Rückweg `centric-dp:93f607d0`, Satz `.vor-20261212T182934Z`.
+- Inhalt: Gutschrift über die Arbeitszeitverteilung bei Schichtfolge nur aus freien Tagen (Datenzugriff vom Betreiber freigegeben; keine Übermittlung an externe KI-Anbieter).
+- Prüfungen: Typen 0, Bau, Verdrahtung, Lint 0 Fehler, 227 betroffene Testdateien grün.
+- Vorprüfung 0 Fehler, Wiederherstellungsprobe 1911 gleich / 0 abweichend, healthy, 200/200/200, API ohne Anmeldung 401.
