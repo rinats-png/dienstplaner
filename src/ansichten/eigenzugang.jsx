@@ -5,9 +5,8 @@
    geraten ist. Bewusst zweistufig: erst aufklappen, dann das Wort „SPERREN"
    tippen. Ob ein anderer nutzbarer Leitungszugang bleibt, entscheidet allein
    der Server (server/lib/eigensperre.mjs); ohne ihn wird nichts gesperrt.
-   Ohne Inline-Stile (W109).
    ========================================================================== */
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import * as SP from "../speicher.js";
 import { Btn, Card, CardHead, Inp } from "../ui/bausteine.jsx";
 
@@ -22,6 +21,17 @@ export function EigenenZugangSperren({ api = SP, onAbmelden, vorgabeOffen = fals
   const [fehler, setFehler] = useState(null);
   const [fertig, setFertig] = useState(false);
 
+  /* Das Bedienelement mit dem Fokus verschwindet beim Auf- und Zuklappen: Der Fokus geht auf das, was an seine Stelle tritt
+     (Bestätigungsfeld, Aufklappknopf, „Zur Anmeldung“) statt an den Seitenanfang. */
+  const rumpf = useRef(null);
+  const vorher = useRef({ offen, fertig });
+  useEffect(() => {
+    if (vorher.current.offen === offen && vorher.current.fertig === fertig) return;
+    vorher.current = { offen, fertig };
+    const ziel = rumpf.current && rumpf.current.querySelector(offen && !fertig ? "input" : "button");
+    if (ziel) ziel.focus();
+  }, [offen, fertig]);
+
   const sperren = async () => {
     if (laeuft || wort.trim() !== SPERRWORT) return;
     setLaeuft(true); setFehler(null);
@@ -33,6 +43,7 @@ export function EigenenZugangSperren({ api = SP, onAbmelden, vorgabeOffen = fals
   return (
     <Card data-eigenzugang>
       <CardHead>Eigenen Zugang sperren</CardHead>
+      <div ref={rumpf} style={{ display: "grid", gap: 12, justifyItems: "start", padding: "18px 24px", fontSize: 13.5, lineHeight: 1.55 }}>
       {fertig ? (<>
         <p role="status">Dein Zugangscode ist gesperrt und du bist abgemeldet. Er lässt sich nicht wieder öffnen.</p>
         {onAbmelden && <Btn size="sm" onClick={onAbmelden}>Zur Anmeldung</Btn>}
@@ -44,12 +55,15 @@ export function EigenenZugangSperren({ api = SP, onAbmelden, vorgabeOffen = fals
         <p role="alert"><strong>Du sperrst den Zugang, mit dem du gerade angemeldet bist.</strong> Du wirst sofort auf allen
           Geräten mit diesem Code abgemeldet. Der Code gilt danach nie wieder; einen neuen kann dir nur eine andere Leitung
           per Einladung geben.</p>
-        <label>Zur Bestätigung {SPERRWORT} eingeben{" "}
-          <Inp type="text" value={wort} autoComplete="off" onChange={(e) => setWort(e.target.value)} /></label>{" "}
-        <Btn size="sm" kind="danger" disabled={laeuft || wort.trim() !== SPERRWORT} onClick={sperren}>
-          {laeuft ? "Wird gesperrt …" : "Meinen Zugang endgültig sperren"}</Btn>{" "}
-        <Btn size="sm" disabled={laeuft} onClick={() => { setOffen(false); setWort(""); setFehler(null); }}>Abbrechen</Btn>
+        <label style={{ display: "grid", gap: 6, width: "100%", maxWidth: 320 }}>Zur Bestätigung {SPERRWORT} eingeben
+          <Inp type="text" value={wort} autoComplete="off" onChange={(e) => setWort(e.target.value)} /></label>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <Btn size="sm" kind="danger" disabled={laeuft || wort.trim() !== SPERRWORT} onClick={sperren}>
+            {laeuft ? "Wird gesperrt …" : "Meinen Zugang endgültig sperren"}</Btn>
+          <Btn size="sm" disabled={laeuft} onClick={() => { setOffen(false); setWort(""); setFehler(null); }}>Abbrechen</Btn>
+        </div>
       </>)}
       {fehler && <p role="alert">{fehler}</p>}
+      </div>
     </Card>);
 }
