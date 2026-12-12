@@ -99,7 +99,7 @@ export function Schnellbesetzung({ sitz, datum, dienstId, akt, onClose }) {
               onClick={() => akt.mitWarnung(m, { titel: "Dienst besetzen",
                 eintraege: [{ personId: gewaehlt.id, datum, dienstId }], knopf: "Eintragen",
                 alternative: (pid) => { akt.setzeEinsprung(pid, datum, dienstId); onClose(); },
-                ausfuehren: (best) => { akt.setzeEinsprung(gewaehlt.id, datum, dienstId, best); onClose(); } })}>
+                ausfuehren: (best) => { akt.setzeEinsprung(gewaehlt.id, datum, dienstId, best, true); onClose(); } })}>
               {folgen.hindernisse.length ? "Trotzdem eintragen …" : "Eintragen"}</Btn>
           </div>
         </div>)}
