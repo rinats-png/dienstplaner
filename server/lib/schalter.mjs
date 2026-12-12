@@ -224,6 +224,20 @@ export const planNachtragAn = () => process.env.CENTRIC_PLAN_NACHTRAG === "true"
 export const bestandStromAn = () => process.env.CENTRIC_BESTAND_STROM === "true";
 
 /* --------------------------------------------------------------------------
+   LESEFENSTER (WP-48.8, docs/acc45/WP48-TEILSPEICHERUNG.md 2.5 und 7.13) — Vorgabe AUS
+
+   CENTRIC_BESTAND_FENSTER  GET /api/bestand?von=JJJJ-MM&bis=JJJJ-MM liefert den Kern und von den Monatsfeldern nur
+                 die Monate im Fenster (dazu `fenster` und die Versionen ALLER Segmente in `teile`);
+                 GET /api/bestand/monat/JJJJ-MM lädt einen Monat nach. Nur für Rollen, die den Teilweg nutzen, und nur
+                 zusammen mit CENTRIC_TEILSPEICHERUNG (sonst ist die Antwort der volle Bestand und trägt kein `fenster`).
+                 Der ETag einer Fensterantwort ist kein gültiger Voll-PUT-Stand (Endung „-fenster“).
+                 Aus: von und bis werden ignoriert, /api/bestand/monat/… antwortet wie jeder unbekannte Pfad (404);
+                 alles byte-gleich zum bisherigen Weg.
+   Nur genau `true` schaltet ein. Eingeschaltet wird erst nach Messung und Betreiberfreigabe.
+   -------------------------------------------------------------------------- */
+export const bestandFensterAn = () => process.env.CENTRIC_BESTAND_FENSTER === "true";
+
+/* --------------------------------------------------------------------------
    PERSONALIMPORT (IMP-1…IMP-4) — Vorgabe AUS
 
    CENTRIC_IMPORT_AKTIV  alle Wege /api/import/* (upload, analyse, vorschau,

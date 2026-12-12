@@ -51,7 +51,7 @@ import { raumLage, ersteinrichtungVermerken, neueZugaengeErlaubt, KUNDENRAUM_TEX
 import { herkunftsloseFeedsWiderrufen } from "../lib/feedwiderruf.mjs";
 import { kontoLesen, kontoLesenStreng, kontoSchreiben, kontoAendern, alleKonten, kontoVereinzeln, raumUebersicht }
   from "../lib/konten.mjs";
-import { demoAn, teilwegAn, abschlussSegmentweiseAn, abschlussOhneSperreAn, stempelSegmentweiseAn, bestandStromAn, schichtmodellPflegeAn, schichtmodellWirkungWirksam,
+import { demoAn, teilwegAn, abschlussSegmentweiseAn, abschlussOhneSperreAn, stempelSegmentweiseAn, bestandStromAn, bestandFensterAn, schichtmodellPflegeAn, schichtmodellWirkungWirksam,
   lohnartenEditorAn, lohnSchalterFuer, mehrarbeitWahlAn, zuschlagsbasisAn, klaerungAn,
   zweiteFreigabeAn, zweiteFreigabeFuer, stornoFuer, folgemonateFuer, lohnStichtagRoh, ausnahmeGesetzlichAn, lohnfreigabePersonAn,
   modulBerichtigungAn, tarifwechselAn, loeschwegKontrolliertAn, planNachtragAn, klaerungsfristAn, brGeltungServerAn, brZustaendigkeitVorbereitungAn, regelregisterSchreibenAn, klaerungsberichtAn, vertragsdatenAn, zeitmodellZwei } from "../lib/schalter.mjs";
@@ -83,6 +83,7 @@ import { loeschlaufRecht, loeschlaufFormFehler, loeschlaufVorbereiten, ohneWirku
 import { stichtage } from "../lib/aufbewahrung.mjs";
 import { standortLoeschen } from "../lib/standortloeschung.mjs";
 import { nachgeben, inHaeppchen, jsonStrom, jsonBytesSchritte } from "../lib/nachgeben.mjs";
+import { fensterAusAnfrage, sichtImFenster, monatAusSicht, FENSTER_ETAG_ENDUNG } from "../lib/lesefenster.mjs";
 import { TEILWEG_FORMAT, teileFormFehler, teileAnwenden, teileVersionenSchritte, sichtBetrieb, beruehrteVersionenSchritte, rumpfAbdruck, anfragePruefen, anfrageMerken, anfragenAufraeumen } from "../lib/teilweg.mjs";
 import { bestandLesen, bestandLesenStreng, bestandKernLesenStreng, bestandLesenAuswahlStreng, bestandSchreiben, teileSchreiben, raumBelegt, unterRaumsperre, unveraenderteScherben,
   bestandSchnappschussAuswahl, standUnveraendert, SPERRE_ZEITGRENZE, SPERRE_GESTOPPT, BESTAND_UNLESBAR, wirkungsbeginnBeobachten } from "../lib/bestand.mjs";
@@ -1959,7 +1960,10 @@ async function behandeln(req, context, ctx) {
     /* Was hinausgeht, hängt an der Rolle. Eine Pflegekraft bekommt den Plan,
        aber nicht die Anschriften und Krankheitsgründe ihrer Kolleginnen —
        siehe lib/rechte.mjs. */
-    if (pfad === "bestand" && req.method === "GET") {
+    /* WP-48.8 (lib/lesefenster.mjs, Schalter CENTRIC_BESTAND_FENSTER, Vorgabe aus): einen Monat nachladen. Aus: der Pfad
+       passt nie, die Anfrage endet unten wie jeder unbekannte Pfad (404). */
+    const lesenMonat = bestandFensterAn() && req.method === "GET" ? /^bestand\/monat\/(\d{4}-(?:0[1-9]|1[0-2]))$/.exec(pfad) : null;
+    if ((pfad === "bestand" && req.method === "GET") || lesenMonat) {
       /* Lesen je Person (WP-47b, Review 1): ein Gerät sperrt nur sich selbst. */
       const bp = await bremse("bestandlesen", kennungPerson(s));
       if (!bp.frei) return zuVielAntwort(bp.wartet);
@@ -1972,6 +1976,10 @@ async function behandeln(req, context, ctx) {
       const bg = await bremse("lesen-raum", kennungRaum(s.bestand), undefined,
         { versuche: lesenGrenze(raumGroesseG) });
       if (!bg.frei) return zuVielAntwort(bg.wartet);
+      /* WP-48.8: das Fenster der Anfrage (nur mit Schalter; aus: von und bis werden nicht einmal gelesen). Eine
+         unvollständige oder ungültige Angabe ist ein Fehler, nie ein stiller Vollabruf. */
+      const fensterG = bestandFensterAn() && pfad === "bestand" ? fensterAusAnfrage(url.searchParams) : null;
+      if (fensterG && "fehler" in fensterG) return antwort({ fehler: "Ungültiges Fenster.", text: fensterG.fehler, code: "FENSTER_UNGUELTIG" }, 422);
       if (schichtmodellWirkungWirksam() && s.rolle !== "betreiber" && !s.nurSicherung
         && await wirkungsbeginnBeobachtenEinmal(store, s.bestand)) bestandGelesen = undefined;   // M-6: frisch lesen
       const mit = await bestandJetzt();
@@ -1983,6 +1991,7 @@ async function behandeln(req, context, ctx) {
          Die Oberfläche (src/app/zugangssitzung.js) richtet sich danach: nicht streng = bisheriger Ablauf. Nur ein
          Wahrheitswert, keine personenbezogene Angabe; am Server ermittelt, nie aus der Anfrage. */
       const strengG = s.rolle !== "betreiber" && !s.nurSicherung ? await erstleitungStreng(store, s.bestand, s.mandantId) : false;
+      if (!mit && lesenMonat) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
       if (!mit) return antwort({ bestand: null, etag: null,
         rolle: s.rolle, person: s.person, betrieb: s.betrieb, name: s.name,
         einheit: s.einheit ?? null, demo: s.demo === true, schreiben: schreibumfang(s.rolle), inhaber: stempelInhaber(s),
@@ -1991,6 +2000,16 @@ async function behandeln(req, context, ctx) {
          nur in der Antwort angeglichen — kein Schreibvorgang beim Lesen. */
       const angeglichenG = personenAngleichen(mit.bestand);
       const sichtG = bestandFuerAntwort(angeglichenG, s);
+      /* WP-48.8: ein Monat der Sicht dieser Rolle mit seiner Version (nur für Rollen des Teilwegs, nur mit Epoche).
+         Ohne Teilweg gibt es keine Versionen, mit denen sich der Monat schreiben ließe: 404, nie ein Teilergebnis. */
+      if (lesenMonat) {
+        const rohM = teilwegNutzbar(s) && mit.epoche ? eigenerMandant(angeglichenG, s) : null;
+        if (!rohM || typeof rohM.id !== "string") return antwort({ fehler: "Dieser Weg steht nicht zur Verfügung.", code: "FENSTER_NICHT_VERFUEGBAR" }, 404);
+        const monatM = lesenMonat[1];
+        return antwort({ format: TEILWEG_FORMAT, monat: monatM, mandantId: rohM.id, epoche: mit.epoche,
+          felder: monatAusSicht(sichtBetrieb(sichtG, rohM.id), monatM),
+          versionen: await inHaeppchen(beruehrteVersionenSchritte(sichtG, rohM.id, { kern: [], monate: [monatM] })) });
+      }
       /* WP-48.3: Fähigkeit der Teilspeicherung — nur mit Schalter, nur mit Epoche (ein Altbestand ohne Epoche
          bekommt sie beim nächsten vollen Schreiben), nur für Rollen, die den Teilweg nutzen dürfen. Versionen
          über die SICHT dieser Rolle, nie über verborgene Daten. */
@@ -2000,7 +2019,12 @@ async function behandeln(req, context, ctx) {
         return roh && typeof roh.id === "string"
           ? { format: TEILWEG_FORMAT, epoche: mit.epoche, versionen: await inHaeppchen(teileVersionenSchritte(sichtG, roh.id)) } : undefined;
       })() : undefined;
-      return (strom ? antwortStrom : antwort)({ bestand: sichtG, etag: mit.stand, ...(teileG ? { teile: teileG } : {}),
+      /* WP-48.8: Das Fenster gilt nur, wenn die Antwort Versionen über ALLE Segmente trägt (teileG); sonst der volle Bestand
+         ohne `fenster`. Der ETag einer Fensterantwort ist für den Voll-PUT ungültig (409 statt Monate zu verlieren). */
+      const fensterAktiv = fensterG && teileG ? fensterG : null;
+      return (strom ? antwortStrom : antwort)({ bestand: fensterAktiv ? sichtImFenster(sichtG, fensterAktiv) : sichtG,
+        etag: fensterAktiv ? `${mit.stand}${FENSTER_ETAG_ENDUNG}` : mit.stand, ...(teileG ? { teile: teileG } : {}),
+        ...(fensterAktiv ? { fenster: { von: fensterAktiv.von, bis: fensterAktiv.bis } } : {}),
         rolle: s.rolle, person: s.person, betrieb: s.betrieb, name: s.name,
         einheit: s.einheit ?? null, demo: s.demo === true, schreiben: schreibumfang(s.rolle), inhaber: stempelInhaber(s),
         /* WP-48 Frühwarnung: nur Leitung/Planer/Betreiber, nur der eigene Raum, nur Prozent und Ja/Nein. */

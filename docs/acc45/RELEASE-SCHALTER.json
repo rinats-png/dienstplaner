@@ -94,6 +94,10 @@
       "klasse": "schalter-aus",
       "quelle": "server/lib/schalter.mjs"
     },
+    "CENTRIC_BESTAND_FENSTER": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs (WP-48.8: Lesefenster GET /api/bestand?von=&bis= und GET /api/bestand/monat/JJJJ-MM, server/lib/lesefenster.mjs; nur mit CENTRIC_TEILSPEICHERUNG und nur für Rollen des Teilwegs; nur genau true)"
+    },
     "CENTRIC_IMPORT_AKTIV": {
       "klasse": "schalter-aus",
       "quelle": "server/lib/schalter.mjs"
