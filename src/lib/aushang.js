@@ -6,6 +6,7 @@ import { MON, DOW } from "./datum.js";
 import { feiertag } from "../../server/lib/feiertage.mjs";
 import { landFuerEinheit, einheitDienst, abweichendVomBetriebsmodell } from "../../server/lib/fachpruefung.mjs";
 import { schichtmodellHinweis } from "./schichtmodell-schalter.js";
+import { zweiterZeiten } from "./format.js";
 
 /** Meta-CSP der Druckseite: nur eingebettete Styles, keine Skripte, keine Verbindungen. */
 export const DRUCK_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:";
@@ -62,7 +63,7 @@ ${woch.map((w) => `<tr>${w.map((d) => {
   const id = einheitDienst(m, einheitId, d);
   const da = id && map[id];
   return `<td class="${fei ? "fei" : we ? "we" : ""}"><div class="tag">${Number(d.slice(8))}${fei ? " · Feiertag" : ""}</div>
-${da ? `<div class="d" style="color:${farbeSicher(da.farbe)}">${h(da.kurz)}</div><div class="z">${h(da.start)}–${h(da.ende)}</div>` : ""}</td>`;
+${da ? `<div class="d" style="color:${farbeSicher(da.farbe)}">${h(da.kurz)}</div><div class="z">${h(da.start)}–${h(da.ende)}${h(zweiterZeiten(da))}</div>` : ""}</td>`;
 }).join("")}</tr>`).join("")}
 </tbody></table>
 <div class="fuss"><span>CENTRIC · ${h(m.name)}</span><span>Zum Aushang bestimmt. Änderungen werden gesondert bekanntgegeben.</span></div>

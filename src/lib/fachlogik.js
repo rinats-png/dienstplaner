@@ -4130,6 +4130,7 @@ export function vollExport(m0) {
       tabellen.dienstplan.push({ personId: p.id, nachname: p.nachname, vorname: p.vorname, datum: d,
         dienst: da ? da.name : "", kurz: da ? da.kurz : "",
         start: da ? da.start : "", ende: da ? da.ende : "",
+        zweiterStart: (zweiterZeiten(da) && da.zweiterAbschnitt.start) || "", zweiterEnde: (zweiterZeiten(da) && da.zweiterAbschnitt.ende) || "",
         stunden: da ? n2(dauer(da)) : "",
         abwesenheit: t.abwesenheit ? abwArt(t.abwesenheit.art).label : "",
         quelle: t.quelle });
@@ -4162,6 +4163,9 @@ export function vollExport(m0) {
       status: a.status, erstellt: a.erstellt, entschieden: a.entschieden || "",
       durch: a.durch || "", antwort: a.antwort || "" };
   });
+
+  /* Spalten für den zweiten Abschnitt nur, wenn ein Dienst im Plan einen hat — sonst wie bisher. */
+  if (!tabellen.dienstplan.some((z) => z.zweiterStart)) for (const z of tabellen.dienstplan) { delete z.zweiterStart; delete z.zweiterEnde; }
 
   tabellen.qualifikationen = m.personen.flatMap((p) =>
     (p.qualifikationen || []).map((q) => {
