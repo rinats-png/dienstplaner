@@ -70,4 +70,3 @@ describe("Plausibilität der Gerätezeit (technisch, nie ablehnend)", () => {
     expect(daten).toMatch(/if \(zeitPlausibilitaetAn\(\)\) \{\s+plausErg = plausibilitaetFuerStempel\(/);
   });
 });
-});
