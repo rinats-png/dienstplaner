@@ -500,3 +500,10 @@ Inhalt: § 34a GewO – neue Sicherheits- und Leitstellenbetriebe prüfen Bewach
 - Inhalt: § 34a in der Demo vorführbar (Demo-Ausnahme entfallen); rein betriebliche Höchstzahl mit Begründung überschreitbar; vergangene Tauschgesuche ausgeblendet; Korrekturen aus der Browserabnahme (Ruhezeitausnahme ohne Neuladen, Urlaubsangaben, Zugangsliste); Hinweis beim Verlust eines Ruhezeitausgleichs.
 - Prüfungen: Typen 0, Bau, Verdrahtung, Lint 0 Fehler, 736 betroffene Testdateien; zwei Wächterbefunde (feste Uhr) behoben, drei Testdateien unter Last rot und allein 46/46 grün.
 - Vorprüfung 0 Fehler, Wiederherstellungsprobe 1911 gleich / 0 abweichend, healthy, 200/200/200, API ohne Anmeldung 401.
+
+## 4aw — 12.12.2026, 20:48 Uhr (MEZ)
+- Bild `centric-dp:f12d4cd6` (`sha256:d26bb037dfc265eaca5b55366f04af53fdad091cdc2e5fb128e984567d773c2c`); Rückweg `centric-dp:6efe2654`, Satz `.vor-20261212T194734Z`.
+- Inhalt: Identitätsklärung durch den Betreiber (Variante A) samt Trennweg für verknüpfte Einträge; Ruhezeit-Hinweis aus erfassten Zeiten; Korrekturen beim Zurückspielen und in Löschlauf-Texten.
+- Prüfungen: Typen 0, Bau, Verdrahtung, Lint 0 Fehler, 732 betroffene Testdateien in drei Teilen grün.
+- Vorprüfung 0 Fehler, Wiederherstellungsprobe 1911 gleich / 0 abweichend, healthy, 200/200/200, API ohne Anmeldung 401.
+- Betrieb: Bestehende Betriebe gelten bis zur Bestätigung in der Betreiberkonsole als ungeklärt.
