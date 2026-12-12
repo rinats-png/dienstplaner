@@ -139,6 +139,18 @@ function personenstempel(szenario, x) {
   expect(JSON.stringify(x), `${szenario}: B-6 nur an Personen`).not.toContain("\"angelegtAm\"");
 }
 
+/** B-7 (Betreiberentscheidung 12.12.2026): Die Anmeldung einer Leitung vermerkt `angemeldetAm` an ihrem Code
+ *  (lib/eigensperre.mjs). Genau dieses Feld an Leitungscodes fällt aus dem Vergleich; anderswo darf es nicht stehen. */
+function anmeldevermerk(szenario, x) {
+  const gehe = (o) => {
+    if (!o || typeof o !== "object") return;
+    if (o.rolle === "leitung") delete o.angemeldetAm;
+    Object.values(o).forEach(gehe);
+  };
+  gehe(x.ablage);
+  expect(JSON.stringify(x), `${szenario}: B-7 nur an Leitungscodes`).not.toContain("\"angemeldetAm\"");
+}
+
 function bereinigt(szenario, ist) {
   const x = kopie(ist);
   personenstempel(szenario, x);
@@ -146,6 +158,7 @@ function bereinigt(szenario, ist) {
   ohneStrengAngabe(szenario, x);
   bindungBeimUmschluesseln(szenario, x);
   fachpruefungsbericht(szenario, x);
+  anmeldevermerk(szenario, x);
   return x;
 }
 
@@ -164,6 +177,7 @@ function ohneRegime(x) {
   for (const s of y.schritte) if (s.rumpf && Array.isArray(s.rumpf.zugaenge))
     for (const z of s.rumpf.zugaenge) delete z.erstanmeldung;
   ohneStrengAngabe("kipp", y);
+  anmeldevermerk("kipp", y);
   return y;
 }
 
