@@ -31,6 +31,7 @@ import { mitteilungenVorfiltern, mitteilungenErzeugen, NOTRUF_ARTEN as NOTRUF_NA
 import { ABWEICHUNG_GRUENDE, bestaetigungMitteilungen, BEFUND_KATALOG, sperrtBefund,
   BESTAETIGUNGEN_JE_SPEICHERN, BESTAETIGUNGEN_GESAMT, BESTAETIGUNGEN_JE_TAG, schutzKonfliktMitteilungen, schutzEntferntMitteilungen } from "./bestaetigungen.mjs";
 import { nichtUebernommenNormal } from "./selbstplanung.mjs";
+import { selbstEintragSperre } from "./selbstplanung-sperre.mjs";
 import { angebotsmarken, angeboteVerfallen } from "./einsatzangebot.mjs";
 import { freigegebeneMonate, planFreigabePflicht } from "./planfreigabe.mjs";
 import { fachpruefungUebermittlung, sperrendeBefunde, letzteLaufzeit, DIENSTART_VERWENDET_CODE } from "./schutzdurchsetzung.mjs";
@@ -2295,9 +2296,20 @@ export function zusammenfuehren(gespeichert, uebermitteltRoh, sitzung, optionen 
   /* Ebenso die Wertform des Stundenübertrags (E-KONTO-3, Review R4). */
   const startform = ergebnis && !ergebnis.verweigert ? startsaldoWertFehler(gespeichert, ergebnis) : null;
   if (startform) ergebnis = { verweigert: startform, code: STARTSALDO_UNGUELTIG_CODE, status: 422 };
+  /* Selbstplanung: neue oder geänderte eigene Einträge mit den sperrenden Regeln des Browsers — für jede Rolle und
+     jeden Speicherweg (selbstplanung-sperre.mjs). */
+  const selbst = ergebnis && !ergebnis.verweigert ? selbstSperre(gespeichert, ergebnis, sitzung) : null;
+  if (selbst) ergebnis = { verweigert: selbst.text, code: REGEL_SPERRE_CODE };
   if (offenePruefung && ergebnis && typeof ergebnis === "object" && !ergebnis.verweigert) OFFENE_PRUEFUNG.set(ergebnis, offenePruefung);
   offenePruefung = null;
   return ergebnis;
+}
+
+function selbstSperre(gespeichert, ergebnis, sitzung) {
+  if (!sitzung || !Array.isArray(ergebnis.mandanten) || !gespeichert || typeof gespeichert !== "object") return null;
+  const altM = eigenerMandant(gespeichert, sitzung);
+  const neuM = altM ? ergebnis.mandanten.find((x) => x && x.id === altM.id) : null;
+  return neuM ? selbstEintragSperre(altM, neuM, sitzung) : null;
 }
 
 /* Review W10 H-3, L-24 (einsatzangebot.mjs): Herkunftsmarke der Einsatzanfragen (nur Sitzungen mit plan.edit, nie vom

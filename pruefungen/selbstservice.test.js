@@ -29,7 +29,7 @@ const bestand = () => ({
     personen: [person(0, "Andrea", "mitarbeiter"), person(1, "Miriam", "mitarbeiter"),
       person(2, "Britta", "betriebsrat"), person(3, "Paula", "planer"),
       person(4, "Lea", "leitung"), person(5, "Sami", "subplaner")],
-    dienstarten: [{ id: "F", name: "Früh" }, { id: "S", name: "Spät" }],
+    dienstarten: [{ id: "F", name: "Früh", start: "06:00", ende: "14:00", pause: 30 }, { id: "S", name: "Spät", start: "14:00", ende: "22:00", pause: 30 }],
     abweichungen: {},
     abwesenheiten: [
       { id: "a-b", personId: 1, art: "krank", von: "2026-10-12", bis: "2026-10-14", notiz: "Migräne" },
