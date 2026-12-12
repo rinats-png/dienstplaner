@@ -1,9 +1,11 @@
 /* ==========================================================================
    Ruhezeit beim geteilten Dienst: reine WARNUNG nach dem Einteilen (12.12.2026, § 5 Abs. 1 ArbZG).
 
-   Die Einteilungsprüfung (server/lib/fachpruefung.mjs einteilungsBefunde) rechnet ab dem Ende des ersten Abschnitts und
-   bleibt so (eine Umstellung sperrte das Speichern, Commit ff9712c8). Hier wird ab dem letzten Abschnitt gerechnet und
-   nur angezeigt: kein Befund, keine Stufe, keine Bestätigung — nichts wird gesperrt, abgelehnt oder gefiltert.
+   Seit der Betreiberentscheidung 12.12.2026 (Abschnitt 3) rechnet auch die Einteilungsprüfung (server/lib/fachpruefung.mjs
+   einteilungsBefunde) ab dem letzten Abschnitt und meldet die Unterschreitung im Warndialog (ruhezeitGeteilt, ohne Sperre).
+   Diese Liste bleibt die Anzeige NACH der Aktion — für Wege ohne Warndialog (Mehrfachplanung, Tausch, Löschen); was der
+   Dialog schon gemeldet hat, wiederholt sie nicht. Gerechnet wird mit derselben Funktion (ruhezeitStunden); nichts wird
+   gesperrt, abgelehnt oder gefiltert.
    ========================================================================== */
 import { addDays, arbeitsEnde, fenster, ruhezeitStunden, ruhezeitAusgenommen } from "../regelwerk.js";
 import { ruhezeitStufe } from "../warnstufen.js";

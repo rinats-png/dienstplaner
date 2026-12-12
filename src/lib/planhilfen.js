@@ -1,7 +1,7 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { ISTDATEN_TEXT } from "../istdaten.js";
 import { einheitAm, imDienst } from "../../server/lib/fachpruefung.mjs";
-import { addDays, montag, dauer, fenster, arbeitsEnde, stundengrenzeHinweis, istNachtdienst } from "../regelwerk.js";
+import { addDays, montag, dauer, ruhezeitStunden, ruhezeitAusgenommen, stundengrenzeHinweis, istNachtdienst } from "../regelwerk.js";
 import { heute, fLang, fKurz } from "./datum.js";
 import { n1, sgn, zweiterZeiten } from "./format.js";
 import { stufeRang, ruhezeitStufe } from "../warnstufen.js";
@@ -118,10 +118,10 @@ export function folgenPruefen(m, person, datum, dienstId) {
      weichen Schutzregeln, wie im Warndialog —, als Hinweis nur nicht
      Bewertbares und die Wochenstundengrenze. Kein Befund doppelt. */
   const bef = hindernisBefunde(m, person, datum, da);
-  const hind = bef.filter((b) => stufeRang(b.stufe) >= 2).map((b) => b.text);
-  /* Die Nachbartage nennt die Schleife unten selbst (ab dem zweiten Abschnitt): kein doppelter Ruhezeit-Hinweis. */
-  const hinweise = bef.filter((b) => b.stufe === "hinweis"
-    && !(b.regel === "ruhezeitGeteilt" && (b.tag === addDays(datum, -1) || b.tag === addDays(datum, 1)))).map((b) => ({ art: "warn", text: b.text }));
+  /* Die Nachbartage nennt die Schleife unten selbst (ab dem letzten Abschnitt): kein doppelter Ruhezeitbefund des geteilten Dienstes. */
+  const nachbar = (b) => (b.regel === "ruhezeitGeteilt" || b.regel === "ruhezeitGeteiltBetrieb") && (b.tag === addDays(datum, -1) || b.tag === addDays(datum, 1));
+  const hind = bef.filter((b) => stufeRang(b.stufe) >= 2 && !nachbar(b)).map((b) => b.text);
+  const hinweise = bef.filter((b) => b.stufe === "hinweis" && !nachbar(b)).map((b) => ({ art: "warn", text: b.text }));
   const grenze = stundengrenzeHinweis(person, da, datum, () => wochenStundenGeplant(m, person, datum));
   if (grenze) hinweise.push({ art: "warn", text: grenze.text });
   const map = Object.fromEntries(m.dienstarten.map((x) => [x.id, x]));
@@ -133,10 +133,10 @@ export function folgenPruefen(m, person, datum, dienstId) {
     if (!t.dienstId) continue;
     const other = map[t.dienstId];
     if (!other) continue;
-    /* Ruhezeit ab Ende der täglichen Arbeitszeit (geteilter Dienst: letzter Abschnitt) bis zum Beginn des ersten. */
-    const [nS] = fenster(datum, da), nE = arbeitsEnde(datum, da);
-    const [oS] = fenster(dd, other), oE = arbeitsEnde(dd, other);
-    const ruhe = off > 0 ? (oS - nE) / 60 : (nS - oE) / 60;
+    /* Ruhezeit ab Ende der täglichen Arbeitszeit (geteilter Dienst: letzter Abschnitt) bis zum Beginn des ersten — die eine
+       Rechnung ruhezeitStunden (mit Zeitumstellung, Betreiberentscheidung 12.12.2026). Rufbereitschaft zählt nicht. */
+    if (!other.start || !other.ende || ruhezeitAusgenommen(other) || ruhezeitAusgenommen(da)) continue;
+    const ruhe = off > 0 ? ruhezeitStunden(datum, da, other, 1) : ruhezeitStunden(dd, other, da, 1);
     /* Dieselbe Bewertung wie in hindernisBefunde (ruhezeitStufe): Gesetz
        unterschritten → danger, nur Betriebsgrenze → warn. Bis WP-11 rechnete
        folgenPruefen mit eigener Grenze und meldete beides als danger. */
