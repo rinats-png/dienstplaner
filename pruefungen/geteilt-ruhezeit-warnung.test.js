@@ -66,6 +66,16 @@ describe("Ruhezeit-Warnung beim geteilten Dienst", () => {
     expect(rufe).toHaveLength(3);
   });
 
+  it("„Rückgängig“ räumt die Warnung weg; die Aktion läuft weiter", () => {
+    let gezeigt = [], zurueckgenommen = 0;
+    const akt = mitRuheWarnung({ setzeAbweichung: () => {}, zurueck: () => { zurueckgenommen += 1; return "zurück"; } }, () => betrieb(),
+      (f) => { gezeigt = f(gezeigt); });
+    akt.setzeAbweichung("p1", TAG, "FZ");
+    expect(gezeigt).toHaveLength(1);
+    expect(akt.zurueck()).toBe("zurück");
+    expect([gezeigt, zurueckgenommen]).toEqual([[], 1]);
+  });
+
   it("jeder Einteilungsweg: Einspringen, Vergabe, Mehrfach, Tausch, Selbstplanung", () => {
     const tauschAntrag = { id: "t", typ: "tausch", status: "offen", personId: "p2", partnerId: "p1", von: TAG };
     const m = betrieb({ [`p1|${VOR}`]: "GZ", [`p2|${TAG}`]: "FZ" }, {

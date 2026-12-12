@@ -16,6 +16,8 @@ const NACHTRAG = Object.freeze({
     ["import { csvFeld, csvText, csvDatei } from \"./csvfeld.js\";", "import { csvFeld, csvText } from \"./csvfeld.js\";"],
     ["csvDatei([kopf, ...reihen]), \"text/csv;charset=utf-8\")", "[kopf, ...reihen].join(\"\\n\"), \"text/csv;charset=utf-8\")"],
     ["aktRef.current.stempelQuittung(ev, d); },\n    (liste) => { if (aktRef.current) aktRef.current.stempelFremd(liste); }), []);", "aktRef.current.stempelQuittung(ev, d); }), []);"],
+    /* 12.12.2026: Leiste „Nicht gespeichert“ auch nach gelungenem erneutem Senden räumen (speicher.js lageNachSpeichern), Zeilenzahl gleich. */
+    ["      onGespeichert: (b) => { zustellungAnstossen(b); setNichtGespeichert(SP.lageNachSpeichern); },   // W9-B7: Regelsperre; auch Störung nach erneutem Senden\n", "      onGespeichert: (b) => { zustellungAnstossen(b); setNichtGespeichert((l) => (l && l.art === \"regel\" ? null : l)); },   // W9-B7: Regelsperre korrigiert und gespeichert\n"],
   ],
   /* 12.12.2026: Handbuch bietet bei fehlendem Nachladeteil „Seite neu laden“ (+1 Zeile). */
   "src/ansichten/handbuch.jsx": [

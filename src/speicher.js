@@ -1053,6 +1053,12 @@ let gescheitert = null;
 /** Gibt es Arbeit, die nicht durchkam? */
 export const ausstehend = () => (gescheitert ? { ...gescheitert.lage } : null);
 
+/** Was nach einem gelungenen Speichern von der Leiste „Nicht gespeichert“ bleibt. Eine Regelsperre ist damit korrigiert
+    (W9-B7). Eine Netz- oder Serverstörung ist erledigt, sobald nichts mehr aussteht — auch wenn das erneute Senden nicht
+    aus der Leiste kam (Antrag im Blatt). Andere Lagen bleiben. */
+export const lageNachSpeichern = (lage) => (lage && (lage.art === "regel"
+  || (["netz", "server", "unbekannt"].includes(lage.art) && !gescheitert)) ? null : lage);
+
 /** Nimmt den letzten gescheiterten Versuch noch einmal auf. */
 export async function nochmalSchreiben() {
   if (vorgaengerVerworfen && !gescheitert) { vorgaengerVerworfen = false; return { ok: false, fremd: true }; }
