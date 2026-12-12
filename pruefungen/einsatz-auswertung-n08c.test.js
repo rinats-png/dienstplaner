@@ -125,7 +125,8 @@ describe("F Auswertung", () => {
     expect(a.befunde.map((b) => b.code)).toContain("EINSATZ_TAGESGRENZE");
     expect(u.einsaetze[1].auswertung.arbeitMin).toBe(8 * 60);
     expect(u.ausgelassen).toBe(1);
-    expect(u.ruhe).toHaveLength(1);
+    /* Der ausgelassene geteilte Tag (07.12.) begrenzt die Ruhezeit davor. */
+    expect(u.ruhe.map((r) => r.vor)).toEqual(["2026-12-03T05:00:00.000Z", "2026-12-07T05:00:00.000Z"]);
     expect(u.ruhe[0].nach).toBe("2026-12-01T07:00:00.000Z");
     expect(u.schatten.monat).toBe("2026-12");
   });

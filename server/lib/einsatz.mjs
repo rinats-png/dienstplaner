@@ -54,6 +54,7 @@ export const EINSATZ_BEFUND = Object.freeze({
   TAGESGRENZE: "EINSATZ_TAGESGRENZE",
   FEIERTAG_UNBEKANNT: "EINSATZ_FEIERTAG_STANDORT_UNBEKANNT",
   UEBERSCHNEIDUNG: "EINSATZ_UEBERSCHNEIDUNG",
+  RUHE_UNBEKANNT: "EINSATZ_RUHE_UNBEKANNT",
 });
 
 const ISO_ZEIT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})$/;
@@ -233,12 +234,20 @@ export function ruheNachEinsatz(endeAm, naechsterBeginnAm, opt = {}) {
 
 /**
  * Ruhezeiten zwischen aufeinanderfolgenden Einsätzen einer Person (nach Beginn sortiert).
- * @param {Array<{startAm: string, endeAm: string}>} einsaetze @param {{einstellung?: unknown}} [opt]
+ * Ein Eintrag mit `endeUnbekannt`/`beginnUnbekannt` (Text in `unbekannt`) macht die Ruhezeit auf dieser Seite sichtbar unbekannt.
+ * @param {Array<{startAm: string, endeAm: string|null, beginnUnbekannt?: boolean, endeUnbekannt?: boolean, unbekannt?: string}>} einsaetze
+ * @param {{einstellung?: unknown}} [opt]
  */
 export function ruheFolge(einsaetze, opt = {}) {
   const l = (Array.isArray(einsaetze) ? einsaetze : []).filter((x) => objekt(x) && lesen(x.startAm) !== null).sort((a, b) => lesen(a.startAm) - lesen(b.startAm));
   const aus = [];
-  for (let i = 0; i + 1 < l.length; i++) aus.push({ nach: l[i].endeAm, vor: l[i + 1].startAm, ...ruheNachEinsatz(l[i].endeAm, l[i + 1].startAm, opt) });
+  for (let i = 0; i + 1 < l.length; i++) {
+    const a = l[i], b = l[i + 1], text = a.endeUnbekannt ? a.unbekannt : b.beginnUnbekannt ? b.unbekannt : null;
+    aus.push(text
+      ? { nach: a.endeUnbekannt ? null : a.endeAm, vor: b.beginnUnbekannt ? null : b.startAm, bewertbar: false, grund: "Ende oder nächster Beginn unbekannt.",
+        befund: { art: "hinweis", code: EINSATZ_BEFUND.RUHE_UNBEKANNT, text } }
+      : { nach: a.endeAm, vor: b.startAm, ...ruheNachEinsatz(a.endeAm, b.startAm, opt) });
+  }
   return aus;
 }
 

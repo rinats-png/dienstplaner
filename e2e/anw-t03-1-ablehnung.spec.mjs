@@ -9,6 +9,9 @@
         Antwort (page.route, Wortlaut und Form wie der Server), weil die Oberfläche den echten Fall vorher abfängt.
         Nach dem Schließen steht die Leiste in der Hauptansicht im Bild, der Monatsplan nennt die Einteilung;
         „Zurücknehmen“ speichert (echter Server) und räumt die Leiste.
+   Der Raum ist der des Arbeiters (e2e/umgebung.mjs) und wird von anderen Specs mitbenutzt. Die Spec stellt ihre
+   Ausgangslage deshalb selbst her (auch wenn keine Person um den Tag frei ist) und nimmt sie nach jedem Test wieder
+   zurück, auch nach einem Fehlschlag; sonst verbrauchte jede Wiederholung eine der wenigen freien Personen.
    Gegen den Prüfserver aus e2e/global-setup.mjs (127.0.0.1, Wegwerfdaten, feste Abnahmeuhr). Nur erfundene Daten.
    Aufruf isoliert: werkzeug/isoliert.sh -- npx playwright test e2e/anw-t03-1-ablehnung.spec.mjs --trace off */
 import { test, expect, anmelden, geheZu, zugangscode } from "./hilfen.mjs";
@@ -42,34 +45,57 @@ const dienstAm = (m, p, d) => {
   return planDienst(m, p, d, einheitAm(p, d)) || null;
 };
 
-/** Ausgangslage über die API (vor der Anmeldung im Browser): eine Person ohne Dienst an D und am Vortag bekommt den
-    Spätdienst am Vortag. Gegenprobe: Frühdienst an D weist der Server ab. */
+/** Setzt das Gesetzte wieder auf den Stand davor (test.afterEach); null, solange nichts zu räumen ist. */
+let zuruecksetzen = null;
+
+/** Liest frisch, ändert die Abweichungen des Betriebs und speichert. */
+async function abweichungenSchreiben(token, aendern) {
+  const g = await api("/api/bestand", { token });
+  const b = JSON.parse(JSON.stringify(g.bestand));
+  const a = { ...b.mandanten[0].abweichungen };
+  aendern(a);
+  b.mandanten[0].abweichungen = a;
+  return api("/api/bestand", { methode: "PUT", token, rumpf: { bestand: b, etag: g.etag } });
+}
+
+test.afterEach(async () => {
+  const z = zuruecksetzen;
+  zuruecksetzen = null;
+  if (z) await z();
+});
+
+/** Ausgangslage über die API (vor der Anmeldung im Browser): eine Person ohne Dienst an D bekommt den Spätdienst am
+    Vortag. Gegenprobe: Frühdienst an D weist der Server ab. */
 async function ausgangslage(D) {
   const anm = await api("/api/anmelden", { methode: "POST", rumpf: { zugangscode: zugangscode("planer") } });
   const token = anm.token;
   const g = await api("/api/bestand", { token });
   const m = g.bestand.mandanten[0];
   const tage = [-2, -1, 0].map((n) => tagPlus(D, n));
-  /* Frei an D und am Vortag, am Tag davor kein Nachtdienst (sonst wiese schon der Spätdienst am Vortag ab), ohne
-     Einschränkungen und Abwesenheit. */
-  const p = m.personen.find((x) => x.rolle === "mitarbeiter" && x.imSchichtdienst !== false && tage.every((t) => imDienst(x, t))
-    && !dienstAm(m, x, tage[1]) && !dienstAm(m, x, D) && dienstAm(m, x, tage[0]) !== "N"
+  /* Ohne Einschränkungen und Abwesenheit. Bevorzugt frei an D und am Vortag, am Tag davor kein Nachtdienst (sonst wiese
+     schon der Spätdienst am Vortag ab); ist niemand so frei, räumt die Spec diese Tage selbst frei. */
+  const geeignet = m.personen.filter((x) => x.rolle === "mitarbeiter" && x.imSchichtdienst !== false && tage.every((t) => imDienst(x, t))
     && !Object.values(x.einschraenkungen || {}).some(Boolean)
     && !(m.abwesenheiten || []).some((a) => a.personId === x.id && a.von <= D && a.bis >= tage[0]));
-  expect(p, "Person ohne Dienst um den Tag").toBeTruthy();
-  const b = JSON.parse(JSON.stringify(g.bestand));
-  b.mandanten[0].abweichungen = { ...b.mandanten[0].abweichungen, [`${p.id}|${tagPlus(D, -1)}`]: "S" };
-  const w = await api("/api/bestand", { methode: "PUT", token, rumpf: { bestand: b, etag: g.etag } });
+  const stoert = (x) => [dienstAm(m, x, tage[0]) === "N" && tage[0], dienstAm(m, x, tage[1]) && tage[1], dienstAm(m, x, D) && D].filter(Boolean);
+  const p = geeignet.find((x) => !stoert(x).length) || geeignet[0];
+  expect(p, "geeignete Person im Demo-Bestand").toBeTruthy();
+  const setzen = { ...Object.fromEntries(stoert(p).map((t) => [`${p.id}|${t}`, "-"])), [`${p.id}|${tage[1]}`]: "S" };
+  const vorher = Object.keys(setzen).map((k) => [k, (m.abweichungen || {})[k]]);
+  const w = await abweichungenSchreiben(token, (a) => Object.assign(a, setzen));
   expect(w.status, `Ausgangslage gespeichert: ${w.text || w.fehler || ""}`).toBe(200);
+  /* Die Seite des Tests ist beim Zurücksetzen noch offen und kann gerade schreiben: bei 409 frisch lesen und erneut. */
+  zuruecksetzen = () => expect(async () => {
+    const r = await abweichungenSchreiben(token, (a) => { for (const [k, v] of vorher) { if (v === undefined) delete a[k]; else a[k] = v; } });
+    expect(r.status, `Ausgangslage zurückgesetzt: ${r.text || r.fehler || ""}`).toBe(200);
+  }).toPass({ timeout: 20000 });
   /* Gegenprobe: dieselbe Regel auf dem Server, unverändert streng. */
-  const g2 = await api("/api/bestand", { token });
-  const b2 = JSON.parse(JSON.stringify(g2.bestand));
-  b2.mandanten[0].abweichungen = { ...b2.mandanten[0].abweichungen, [`${p.id}|${D}`]: "F" };
-  const w2 = await api("/api/bestand", { methode: "PUT", token, rumpf: { bestand: b2, etag: g2.etag } });
+  const w2 = await abweichungenSchreiben(token, (a) => { a[`${p.id}|${D}`] = "F"; });
   expect(w2.status).toBe(403);
   expect(w2.code).toBe("REGEL_SPERRE");
   expect(String(w2.text)).toContain(`Einteilung am ${D} nicht möglich: Ruhezeit unter 11 Stunden.`);
-  return { token, p, personen: m.personen };
+  const amTag = setzen[`${p.id}|${D}`] ?? (m.abweichungen || {})[`${p.id}|${D}`];   // Stand an D, der so bleiben muss
+  return { token, p, amTag, personen: m.personen };
 }
 
 async function tagOeffnen(page, D) {
@@ -87,7 +113,7 @@ for (const breite of [null, { width: 1440, height: 900 }]) {
     test.skip(!PROJEKTE.includes(testInfo.project.name) || (breite && testInfo.project.name !== "1024x768"), "Telefon, Tablet, Rechner");
     test.setTimeout(150_000);
     const D = tagPlus(abnahmeHeute(), 3);
-    const { token, p, personen } = await ausgangslage(D);
+    const { token, p, amTag, personen } = await ausgangslage(D);
     const name = `${p.vorname} ${p.nachname}`;
     const schreibend = [];
     page.on("request", (r) => { if (r.method() !== "GET" && new URL(r.url()).pathname.startsWith("/api/bestand")) schreibend.push(r.postData() || ""); });
@@ -189,6 +215,6 @@ for (const breite of [null, { width: 1440, height: 900 }]) {
     await expect(blatt.locator(".karte").filter({ hasText: nameB }).getByRole("button", { name: "+ F" })).toBeVisible();
     const m = (await api("/api/bestand", { token })).bestand.mandanten[0];
     expect((m.abweichungen || {})[`${pB.id}|${D}`], "abgewiesene Einteilung nicht gespeichert").not.toBe("F");
-    expect((m.abweichungen || {})[`${p.id}|${D}`], "gesperrte Person nicht eingeteilt").toBeUndefined();
+    expect((m.abweichungen || {})[`${p.id}|${D}`], "gesperrte Person nicht eingeteilt").toBe(amTag);
   });
 }

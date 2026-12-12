@@ -233,16 +233,25 @@ export function ImportDateiAnsicht({ z, a, onClose, nachUebernahme }) {
   </>);
 }
 
+/** Fußzeile der Importblätter. Eine laufende Übernahme lässt sich nicht abbrechen — dann wird das auch nicht angeboten. */
+export function ImportFuss({ z, onSchliessen }) {
+  if (z.schritt === "fertig") return null;
+  return (<>
+    {z.uebernimmt && <p role="status">Die Übernahme läuft auf dem Server und lässt sich nicht mehr abbrechen. Bitte auf das Ergebnis warten.</p>}
+    <p><Btn kind="quiet" disabled={!!z.uebernimmt} onClick={onSchliessen}>
+      {z.ausgangOffen && !z.uebernimmt ? "Schließen und Stand neu laden" : "Abbrechen"}</Btn></p>
+  </>);
+}
+
 /** Blatt mit Ablauf. `schnittstelle` kommt aus erzeugeImportSchnittstelle() (im Test: Testdouble). */
 export function ImportDatei({ schnittstelle, onClose, nachUebernahme }) {
   const a = useMemo(() => erzeugeAblauf(schnittstelle), [schnittstelle]);
   const [z, setZ] = useState(a.zustand());
   useEffect(() => a.abonnieren(setZ), [a]);
-  const schliessen = () => { a.verwerfen(); onClose(); };
+  const schliessen = () => { const r = a.beenden(); if (!r.zu) return; onClose(); if (r.neuLaden && nachUebernahme) nachUebernahme(); };
   return (
     <Sheet open onClose={schliessen} titel="Personal aus Datei importieren" width={900}>
       <ImportDateiAnsicht z={z} a={a} onClose={onClose} nachUebernahme={nachUebernahme} />
-      {z.schritt !== "fertig" && <div style={{ display: "flex", justifyContent: "flex-start", marginTop: 16 }}>
-        <Btn kind="quiet" onClick={schliessen}>Abbrechen</Btn></div>}
+      <ImportFuss z={z} onSchliessen={schliessen} />
     </Sheet>);
 }

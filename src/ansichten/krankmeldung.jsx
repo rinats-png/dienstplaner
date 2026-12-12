@@ -37,7 +37,7 @@ export function Krankmeldung({ sitz, akt, onClose, vorauswahl }) {
       if (t.dienstId) offen.push({ datum: d, dienstId: t.dienstId });
     }
     const ok = await akt.krankmelden(f.personId, f.von, f.bis, f.notiz);
-    if (vorlaeufig && ok === false) { setFehler("Die Krankmeldung wurde nicht gespeichert. Die Meldung oben nennt den Grund."); return; }
+    if (vorlaeufig && ok === false) { setFehler("Die Krankmeldung ist nicht bestätigt. Die Meldung oben nennt den Grund."); return; }
     /* Wer nur die eigene Abwesenheit melden darf, teilt keinen Ersatz ein —
        das ist Sache der Planung, und der Server nähme es ohnehin nicht an. */
     setLuecken(offen); setIdx(0); setSchritt(offen.length && !eigene ? 3 : 4);
@@ -47,7 +47,7 @@ export function Krankmeldung({ sitz, akt, onClose, vorauswahl }) {
     (darf(sitz, "staff.edit") || darfEinheit(sitz, einheitAm(p, heute())) || p.id === sitz.person.id));
 
   return (
-    <Sheet open onClose={onClose} titel="Krankmeldung" width={720}>
+    <Sheet open onClose={onClose} titel="Krankmeldung" width={720} erledigt={schritt > 2}>
       {schritt <= 2 && (
         <div style={{ display: "grid", gap: 15 }}>
           <Field label="Person">

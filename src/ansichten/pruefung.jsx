@@ -249,7 +249,7 @@ export function Pruefung({ sitz, ym, setYm, oeffneTag, akt }) {
             {gez.length === 0
               ? <Leer titel="Keine Befunde" text="Der Monat erfüllt in dieser Kategorie alle hinterlegten Regeln." />
               : gez.map((b, i) => (<Fragment key={b.id + i}>
-                <div className="listenzeile klick" {...klickbar(() => oeffneTag(b.datum))}
+                <div className="listenzeile klick befund-zeile" {...klickbar(() => oeffneTag(b.datum))}
                   style={{ alignItems: "flex-start", gap: 15 }}>
                   <span style={{ paddingTop: 5 }}><Punkt ton={b.schwere === "danger" ? "danger" : "warn"} gross /></span>
                   <div style={{ minWidth: 84 }}>

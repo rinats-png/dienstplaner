@@ -33,6 +33,7 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from "vites
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { rateverzoegerungVerkuerzen } from "./hilfen/rateverzoegerung.mjs";
 
 vi.setConfig({ testTimeout: 180000, hookTimeout: 120000 });
 
@@ -252,6 +253,14 @@ describe("ABN-A2: Einladungsbremse — Rollen ohne Rollenvergabe sperren niemand
 });
 
 describe("R-A2-1 behoben: Leitungen anderer Betriebe sperren weder Einladen noch Zurückziehen noch Betreiberwege", () => {
+  /* einladungen.mjs wartet 400 ms je falschem Nachweis; hier geht es um Zähler und Sperren (über 300 falsche Nachweise
+     nacheinander). Die übrigen Blöcke (gleichzeitige Anfragen, Anmeldeflut) laufen mit der echten Dauer. */
+  let verzoegerung;
+  beforeAll(() => { verzoegerung = rateverzoegerungVerkuerzen(400); });
+  afterAll(() => {
+    verzoegerung.ende();
+    expect(verzoegerung.anzahl, "die Verzögerung je falschem Nachweis (400 ms) wurde angefordert").toBeGreaterThan(0);
+  });
   /** Vier Räume mit je einer Leitung; `alt`: Anmeldung älter als fünf Minuten (Ausstellen verlangt dann einen Nachweis). */
   async function vierLeitungen(praefix) {
     const l = [];

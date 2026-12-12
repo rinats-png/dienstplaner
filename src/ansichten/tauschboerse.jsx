@@ -1,4 +1,5 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
+import { zweiterZeiten } from "../lib/format.js";
 import { useState } from "react";
 import { darfEntscheiden, hindernisse, personTag } from "../lib/fachlogik.js";
 import { einheitAm, imDienst } from "../../server/lib/fachpruefung.mjs";
@@ -69,7 +70,7 @@ export function Tauschboerse({ sitz, akt }) {
                       {fLang(a.von)}{da ? ` · ${da.name}` : ""}</div>
                     <div style={{ fontSize: 12.5, color: C.dim, marginTop: 2 }}>
                       {p ? `${p.vorname} ${p.nachname}` : "?"} sucht Tausch
-                      {da ? ` · ${da.start}–${da.ende}` : ""}
+                      {da ? ` · ${da.start}–${da.ende}${zweiterZeiten(da)}` : ""}
                     </div>
                   </div>
                   <Pill size="sm" tone={(a.interessenten || []).length ? "accent" : "neutral"}>
@@ -162,7 +163,7 @@ export function Tauschboerse({ sitz, akt }) {
           <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
             <Btn kind="quiet" onClick={() => setNeu(false)}>Abbrechen</Btn>
             <Btn kind="primary" disabled={!f.datum} onClick={() => {
-              akt.stelleAntrag({ typ: "tausch", von: f.datum, bis: f.datum,
+              akt.stelleAntrag({ typ: "tausch", von: f.datum, bis: f.datum, dienstId: personTag(m, ich, f.datum).dienstId,
                 partnerId: f.partnerId || null, text: f.text, interessenten: [] });
               setF({ datum: "", partnerId: "", text: "" }); setNeu(false); }}>Einstellen</Btn>
           </div>

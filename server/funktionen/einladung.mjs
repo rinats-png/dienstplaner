@@ -14,7 +14,11 @@ import { einladungAusstellen, einladungEinloesen, einladungenListe, einladungWid
    EINLADUNGEN (WP-18)
 
      POST /api/einladung             Leitung: Einladung für eine Person des eigenen Betriebs
-                                     { personId, rolle?, bestaetigung } → { id, einladung, bis, person, rolle }
+                                     { personId, rolle?, bestaetigung, zweiteLeitung? } → { id, einladung, bis,
+                                       person, rolle, ohneZweiteLeitung? }
+                                     zweiteLeitung: { zugangscode, zweifaktor } — Zustimmung einer weiteren
+                                       Leitung, wenn die Person schon einen Zugang mit zweitem Faktor hatte
+                                       (lib/einladungen.mjs); fehlt sie: 403 mit zweiteLeitung: "erforderlich"
                                      bestaetigung (B1, höchstens fünf Minuten alt):
                                        { zweifaktor } | { zugangscode } | { passwort } — siehe
                                        lib/einladungen.mjs, frischeBestaetigung; fehlt sie: 403
@@ -144,7 +148,7 @@ export default async (req) => {
            mehr; die Gesamtgrenze von `zugaenge` (Betreiberwege, Zurückziehen durch den Betreiber) sehen sie nie. */
         const best = rumpf.bestaetigung && typeof rumpf.bestaetigung === "object" ? rumpf.bestaetigung : {};
         /* Streng: Jede nicht leere Zeichenkette gilt als Nachweis und zählt als Versuch (aus PR #277). */
-        /* Auch der Zugangscode einer zweiten Leitung wird verglichen und zählt als Versuch (nur mit dem Schalter). */
+        /* Auch der Zugangscode einer zweiten Leitung wird verglichen und zählt als Versuch. */
         const mitZweit = zugangZweiteLeitungAn() && pfad === "/api/einladung"
           && typeof rumpf.zweiteLeitung?.zugangscode === "string";
         const mitNachweis = ["zweifaktor", "zugangscode", "passwort"]
@@ -201,9 +205,10 @@ export default async (req) => {
         }
         /* Im Protokoll nur die Kennung der Einladung, keine Angaben zur eingeladenen Person. */
         await protokoll("einladung", k, "erfolg",
-          `ausgestellt (${e.rolle}) · ${e.id}${e.zweiteLeitung ? " · zweite Leitung" : ""}`, wer);
+          `ausgestellt (${e.rolle}) · ${e.id}${e.zweiteLeitung ? " · zweite Leitung" : ""}`
+          + `${e.ohneZweiteLeitung ? " · früherer zweiter Faktor, keine weitere Leitung" : ""}`, wer);
         return antwort({ ok: true, id: e.id, einladung: e.einladung, bis: e.bis, ausgestellt: e.ausgestellt,
-          person: e.person, rolle: e.rolle });
+          person: e.person, rolle: e.rolle, ...(e.ohneZweiteLeitung ? { ohneZweiteLeitung: true } : {}) });
       }
 
       /* ------------------------------ Liste ---------------------------------- */

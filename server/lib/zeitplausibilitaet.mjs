@@ -68,8 +68,10 @@ export function plausibilitaet(e, schwellen = PLAUS_SCHWELLEN) {
   if (e.offline === true && e.offlineSofortAus !== true && ereignis !== null && eingang - ereignis >= schwellen.spaetMs) melden("SPAET", eingang - ereignis);
   const kontakt = e.letzterKontaktAm === undefined || e.letzterKontaktAm === null ? null : zeit(e.letzterKontaktAm);
   if (ereignis !== null && kontakt !== null && ereignis < kontakt - schwellen.vorKontaktMs) melden("VOR_KONTAKT", ereignis - kontakt);
+  /* UHRSPRUNG nur in EINE Richtung: performance.now steht im Ruhezustand still, monotonMs ist darum nur eine Untergrenze der
+     verstrichenen Zeit. Sicher ist nur eine Ereigniszeit, die FRÜHER liegt als letzter Kontakt plus gemessene Dauer. */
   if (ereignis !== null && kontakt !== null && typeof e.monotonMs === "number" && Number.isFinite(e.monotonMs)
-    && Math.abs((ereignis - kontakt) - e.monotonMs) > schwellen.uhrsprungMs) melden("UHRSPRUNG", (ereignis - kontakt) - e.monotonMs);
+    && e.monotonMs - (ereignis - kontakt) > schwellen.uhrsprungMs) melden("UHRSPRUNG", (ereignis - kontakt) - e.monotonMs);
   const vorher = e.vorherigerStempelAm === undefined || e.vorherigerStempelAm === null ? null : zeit(e.vorherigerStempelAm);
   if (ereignis !== null && vorher !== null && ereignis < vorher - schwellen.reihenfolgeMs) melden("REIHENFOLGE", ereignis - vorher);
   const uniq = PLAUS_GRUENDE.filter((g) => gr.includes(g));
@@ -106,7 +108,8 @@ export function plausHinweise(rumpf, eingangMs) {
 
 /**
  * Zeitpunkt des vorherigen Stempelereignisses derselben Person (für REIHENFOLGE): bei einem Ende der Beginn desselben Stempels,
- * bei einem Beginn das späteste Ereignis der Stempel dieser Person an den drei Tagen davor und am Tag selbst. Nur lesend.
+ * bei einem Beginn das späteste Ereignis der Stempel dieser Person (beide Paare eines geteilten Dienstes) an den drei Tagen
+ * davor und am Tag selbst. Nur lesend.
  * @param {Record<string, any>|undefined} einstempeln @param {string} personId @param {string} datum @param {"start"|"ende"} art @param {any} alt
  * @returns {string|null}
  */
@@ -119,7 +122,7 @@ export function vorherigerStempelAm(einstempeln, personId, datum, art, alt) {
     if (!e || typeof e !== "object" || !k.startsWith(`${personId}|`)) continue;
     const tag = k.slice(String(personId).length + 1);
     if (tag < ab || tag > String(datum)) continue;
-    for (const f of [e.startAm, e.endeAm]) {
+    for (const f of [e.startAm, e.endeAm, e.abschnitt2?.startAm, e.abschnitt2?.endeAm]) {
       const t = typeof f === "string" ? Date.parse(f) : NaN;
       if (Number.isFinite(t) && (spaet === null || t > spaet)) spaet = t;
     }

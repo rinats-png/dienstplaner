@@ -21,7 +21,7 @@ import { createElement as h, useState } from "react";
 import { pruefeFunktionsbereiche, FUNKTION_GRENZEN } from "../../server/lib/modul-funktionsdienst.mjs";
 import { FunktionsUebersicht } from "./funktionsdienst.jsx";
 import { RAHMEN, FELD, EINGABE, ZEILE, UEBERSCHRIFT, knopf, liste, istObjekt, personName, neueKennung, meldungZeile, statusZeile,
-  modulSchreibeVon, NUR_LEITUNG, NUR_PLANUNG } from "./modul-pflege.js";
+  modulSchreibeVon, NUR_LEITUNG, NUR_PLANUNG, useSpeicherStatus } from "./modul-pflege.js";
 
 /** Schreibweg der Einteilung: Leitung und Planung, nur funktionsPlan. @param {any} k @param {readonly any[]} [register] */
 export const funktionsPlanSchreibeVon = (k, register) => modulSchreibeVon(k, ["funktionsPlan"], { modul: "funktionsdienst", stufe: "planung", liste: register });
@@ -68,7 +68,7 @@ export function FunktionsbereichePflege({ m, schreibe }) {
   const gespeichert = liste(m && m.funktionsbereiche);
   const [entwurf, setEntwurf] = useState(gespeichert);
   const [meldung, setMeldung] = useState("");
-  const [status, setStatus] = useState("");
+  const [status, setStatus, warte] = useSpeicherStatus();
   if (!schreibe) return h("p", { style: { margin: 0 } }, `Funktionsbereiche: ${NUR_LEITUNG}`);
   const dienstarten = liste(m.dienstarten).filter((d) => d.id);
   const quals = liste(m.qualifikationen).filter((q) => q.id);
@@ -109,9 +109,9 @@ export function FunktionsbereichePflege({ m, schreibe }) {
       knopf("Funktionsbereich hinzufügen", () => setEntwurf([...entwurf, { id: neueKennung("fb", entwurf.map((x) => x.id)), name: "" }]),
         { disabled: entwurf.length >= FUNKTION_GRENZEN.bereiche })),
     meldungZeile(meldung || (geaendert ? fehler : "")),
-    statusZeile(status),
+    statusZeile(geaendert ? "" : status),
     h("div", { style: ZEILE },
-      knopf("Funktionsbereiche übernehmen", () => { schreibe("funktionsbereiche", entwurf); setMeldung(""); setStatus("Funktionsbereiche übernommen — wird gespeichert."); },
+      knopf("Funktionsbereiche übernehmen", () => { schreibe("funktionsbereiche", entwurf); setMeldung(""); warte("Funktionsbereiche übernommen — wird gespeichert.", m, "funktionsbereiche", entwurf); },
         { disabled: !geaendert || !!fehler }),
       knopf("Funktionsbereiche verwerfen", () => { setEntwurf(gespeichert); setMeldung(""); setStatus(""); }, { disabled: !geaendert })));
 }

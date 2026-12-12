@@ -67,6 +67,7 @@ const tagGueltig = (s) => typeof s === "string" && TAG.test(s) && !Number.isNaN(
 const nachKennung = (a, b) => (String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0);
 const name = (p) => `${p.vorname ?? ""} ${p.nachname ?? ""}`.trim();
 const dienstKurz = (da) => (typeof da.kurz === "string" ? da.kurz : (typeof da.name === "string" ? da.name : String(da.id)));
+const zweiterTeil = (da) => (da.zweiterAbschnitt && da.zweiterAbschnitt.start && da.zweiterAbschnitt.ende ? { zweiter: { beginn: da.zweiterAbschnitt.start, ende: da.zweiterAbschnitt.ende } } : {});
 const falt = (s) => String(s).normalize("NFC").toLowerCase().replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/ß/g, "ss")
   .replace(/[^a-z0-9.\-\s]+/g, " ").replace(/\s+/g, " ").trim();
 const wort = (t, w) => new RegExp(`(^|[^a-z0-9])${w}([^a-z0-9]|$)`).test(t);
@@ -159,7 +160,7 @@ const ABFRAGEN = Object.freeze([
         /* W79 F7: ohne festgelegten Bedarf kein Soll und keine Differenz (nie als erfüllt), aber gekennzeichnet. */
         const offen = c.rolle !== "subplaner" && e.bedarfOffen === true;
         const soll = c.rolle === "subplaner" || offen ? null : e.soll;
-        return { dienstId: String(da.id), dienst: dienstKurz(da), beginn: da.start ?? null, ende: da.ende ?? null, ist: e.anzahl, soll,
+        return { dienstId: String(da.id), dienst: dienstKurz(da), beginn: da.start ?? null, ende: da.ende ?? null, ...zweiterTeil(da), ist: e.anzahl, soll,
           differenz: soll === null ? null : e.anzahl - soll, ...(offen ? { bedarfOffen: true } : {}) };
       }).filter((z) => z && (z.ist > 0 || z.bedarfOffen === true || (z.soll !== null && z.soll > 0)));
       return { geltung: sc.art, parameter: { datum: c.tag, dienstId: c.dienst }, antwort: { datum: c.tag, dienste: zeilen },
@@ -224,7 +225,7 @@ const ABFRAGEN = Object.freeze([
         if (!t.dienstId || abwesenheitAm(c.sicht, p.id, d)) continue;
         const da = liste(c.sicht.dienstarten).find((x) => gleich(x.id, t.dienstId));
         if (!da) continue;
-        zeilen.push({ datum: d, dienstId: String(da.id), dienst: dienstKurz(da), beginn: da.start ?? null, ende: da.ende ?? null, entwurf: istEntwurfstag(c.sicht, d, c.heute) });
+        zeilen.push({ datum: d, dienstId: String(da.id), dienst: dienstKurz(da), beginn: da.start ?? null, ende: da.ende ?? null, ...zweiterTeil(da), entwurf: istEntwurfstag(c.sicht, d, c.heute) });
       }
       return { geltung: "eigene", parameter: { von: c.heute, bis: addDays(c.heute, FRAGEN_GRENZEN.dienstTage - 1) },
         antwort: { dienste: zeilen }, quellen: [{ rechnung: "plan", von: c.heute, bis: addDays(c.heute, FRAGEN_GRENZEN.dienstTage - 1) }] };

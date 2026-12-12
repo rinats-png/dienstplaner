@@ -103,7 +103,8 @@ describe("10 Jahresansicht", () => {
       const u = F.urlaubskonto(m, p, 2026);
       if (u.anspruch !== null) expect(html).toContain(`Urlaub ${u.genommen}/${u.anspruch}`);
     }
-    expect(html.match(/role="button"/g)).toHaveLength(leute.length);
+    /* Nur Elemente zählen: React 19 gibt den Inhalt von <style> unmaskiert aus, dort steht auch der Selektor [role="button"]. */
+    expect(html.replace(/<style>[\s\S]*?<\/style>/g, "").match(/role="button"/g)).toHaveLength(leute.length);
     const q = lies("src/ansichten/jahresansicht.jsx");
     expect(q).toContain("<JahresKarten");
     expect(q).toContain('{ id: "abweichung", label: "Abweichung" }');

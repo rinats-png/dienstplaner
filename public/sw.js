@@ -77,32 +77,53 @@ GERUEST.push(...WORTMARKEN);
  * Ohne diesen Schritt war die Schale zwar gespeichert, die Bauteile aber
  * nicht: Beim allerersten Aufruf holt der Browser sie, bevor der
  * Dienstarbeiter die Kontrolle hat. Ohne Netz blieb die Seite dann leer.
+ *
+ * Die Startseite wird erst abgelegt, wenn alle ihre Bauteile im Speicher
+ * liegen. Sonst stünde nach einer Auslieferung mit abgerissener Verbindung
+ * eine neue Seite ohne ihre Skripte da — offline eine weiße Seite.
  */
-async function bauteileAusStartseite() {
-  try {
-    const a = await fetch("/", { cache: "reload" });
-    if (!a.ok) return [];
-    const html = await a.text();
-    const aus = new Set();
-    for (const m of html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)) aus.add(m[1]);
-    return [...aus];
-  } catch { return []; }
+async function geruestSpeichern(c, antwort) {
+  const html = await antwort.clone().text();
+  const bauteile = new Set();
+  for (const m of html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)) bauteile.add(m[1]);
+  await Promise.all([...bauteile].map(async (u) => { if (!(await c.match(u))) await c.add(u); }));
+  await c.put("/", antwort);
 }
 
 self.addEventListener("install", (e) => {
   e.waitUntil((async () => {
     const c = await caches.open(SCHALE);
-    /* Einzeln, nicht als addAll: Fehlt eine Datei, soll nicht die ganze
+    /* Einzeln, nicht als addAll: Fehlt ein Bild, soll nicht die ganze
        Einrichtung scheitern. */
-    const alles = [...GERUEST, ...(await bauteileAusStartseite())];
-    await Promise.all(alles.map((u) => c.add(u).catch(() => {})));
+    await Promise.all(GERUEST.filter((u) => u !== "/").map((u) => c.add(u).catch(() => {})));
+    try {
+      const a = await fetch("/", { cache: "reload" });
+      if (!a.ok) throw new Error("Startseite nicht erreichbar");
+      await geruestSpeichern(c, a);
+    } catch (fehler) {
+      /* Beim Update zählt Vollständigkeit: Die Einrichtung scheitert, der alte
+         Dienstarbeiter samt Speicher bleibt, der Browser versucht es wieder.
+         Beim ersten Mal gibt es nichts zu bewahren. */
+      if (self.registration.active) { await caches.delete(SCHALE); throw fehler; }
+    }
     await self.skipWaiting();
   })());
 });
 
 self.addEventListener("activate", (e) => {
   e.waitUntil((async () => {
-    for (const name of await caches.keys())
+    const namen = await caches.keys();
+    /* Der letzte Bestand zieht in die neue Fassung um (er bleibt an seine
+       Sitzung gebunden). Sonst wäre nach jeder Auslieferung offline kein
+       Plan mehr lesbar. */
+    for (const name of namen) {
+      if (!name.startsWith("centric-daten-") || name === DATEN) continue;
+      const alt = await (await caches.open(name)).match("bestand");
+      if (!alt) continue;
+      const neu = await caches.open(DATEN);
+      if (!(await neu.match("bestand"))) await neu.put("bestand", alt);
+    }
+    for (const name of namen)
       if (name.startsWith("centric-") && name !== SCHALE && name !== DATEN)
         await caches.delete(name);
     await self.clients.claim();
@@ -155,8 +176,14 @@ self.addEventListener("fetch", (e) => {
         /* Nur eine erfolgreiche, unveränderte HTML-Antwort wird zum Gerüst —
            keine Fehlerseite, keine Weiterleitung. */
         if (netz.ok && !netz.redirected && /text\/html/i.test(netz.headers.get("content-type") || "")) {
-          const c = await caches.open(SCHALE);
-          c.put("/", netz.clone()).catch(() => {});
+          const kopie = netz.clone();
+          e.waitUntil(caches.open(SCHALE).then((c) => geruestSpeichern(c, kopie)).catch(() => {}));
+        }
+        /* Während einer Auslieferung antwortet der Vorschaltrechner kurz mit
+           502/503/504 und leerer Seite. Dann die gespeicherte Anwendung. */
+        if (netz.status >= 502 && netz.status <= 504) {
+          const da = await (await caches.open(SCHALE)).match("/");
+          if (da) return da;
         }
         return netz;
       } catch {

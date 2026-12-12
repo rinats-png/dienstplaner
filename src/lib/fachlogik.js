@@ -1,9 +1,9 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { branchenListe } from "../../server/lib/branchen.mjs";
 import { kontiKennzahlen } from "../../server/lib/modul-kontimodelle.mjs";
-import { uid, n1, eur, zahl, n2, sgn } from "./format.js";
+import { uid, n1, eur, zahl, n2, sgn, zweiterZeiten } from "./format.js";
 import { nachtAnteil, imDienst, einheitenImZeitraum, einheitAm, einheitDienst, nachtschwelle, zyklusLaenge, versatzTageVon, schichtfolgeAm, teilzeitImModell } from "../../server/lib/fachpruefung.mjs";
-import { addDays, montag, toMin, dim_, pad, AUSGLEICH_WOCHEN, ausgleichszeitraum, DURCHSCHNITT_TAG, EBENEN, fenster, dauer, stundengrenzeHinweis, REGELSTAND, between, kompetenzStand, dauerAm, ruhezeitWirksam } from "../regelwerk.js";
+import { addDays, montag, toMin, dim_, pad, AUSGLEICH_WOCHEN, ausgleichszeitraum, DURCHSCHNITT_TAG, EBENEN, fenster, arbeitsEnde, dauer, stundengrenzeHinweis, REGELSTAND, between, kompetenzStand, dauerAm, ruhezeitWirksam } from "../regelwerk.js";
 import { heute, fKurz, fDatum, MON, fLang, zeitpunktText } from "./datum.js";
 import { MATRIX_STD, ROLLEN, rollenName, anzahlWort } from "./rollen.js";
 import { planFreigabeAktiv } from "../../server/lib/planfreigabe.mjs";
@@ -51,7 +51,7 @@ import { pruefen } from "../../server/lib/engine/befunde.mjs";
 export { verteilung, planKennzahlen } from "../../server/lib/engine/kennzahlen.mjs";
 /* WP-I12a: Einsatzprüfung und Ersatzsuche stehen ebenfalls im Rechenkern. Der Client hängt die Regelkennung des Regelregisters ein (Frage 6). */
 export { SCHUTZ_QUELLE_NEUTRAL, SCHUTZ_QUELLE_EINSCHRAENKUNG, einschr, nachtJahr, FENSTER, fensterVon, verfuegbarFuer, wochenStundenGeplant, hindernisBefunde, ersatzVorschlaege } from "../../server/lib/engine/einsatz.mjs";
-import { SCHUTZ_QUELLE_NEUTRAL, nachtJahr, wochenStundenGeplant, hindernisBefunde, ersatzVorschlaege, regelIdHakenSetzen, verdraengt, folgeVorwaerts, planbefundeNeu, PLANBEFUND_GRENZE } from "../../server/lib/engine/einsatz.mjs";
+import { SCHUTZ_QUELLE_NEUTRAL, nachtJahr, wochenStundenGeplant, hindernisBefunde, ersatzVorschlaege, regelIdHakenSetzen, verdraengt, folgeVorwaerts, planbefundeNeu, PLANBEFUND_GRENZE, hindertVorschlag } from "../../server/lib/engine/einsatz.mjs";
 import { neuesVorgabenBudget, vorgabenPlanFortschreiben } from "../../server/lib/vorgabenwirkung.mjs";
 import { krankSchrittErlaubt } from "../../server/lib/krankmeldung.mjs";
 import { dateiTeil } from "./dateiname.js";
@@ -727,13 +727,14 @@ export function ausgleichVerstoesse(m, bis) {
 export function urlaubskonto(m, p, jahr) {
   return memo(m, `url|${p.id}|${jahr}`, () => {
     let genommen = 0; const zeilen = [];
+    const gezaehlt = new Set();   // Überschneiden sich zwei Urlaube, kostet der Kalendertag nur einen Urlaubstag.
     for (const a of absIdx(m).get(p.id) || []) {
       if (!abwArt(a.art).urlaub) continue;
       let tage = 0;
       for (let d = a.von; d <= a.bis; d = addDays(d, 1)) {
-        if (d.slice(0, 4) !== String(jahr) || feiertagFuer(m, d, p) || !imDienst(p, d)) continue;
+        if (d.slice(0, 4) !== String(jahr) || gezaehlt.has(d) || feiertagFuer(m, d, p) || !imDienst(p, d)) continue;
         /* IMP-6 Planwirkung (Vorgabe aus): bei AN zählt der Tag nach dem Modell der Person (Lücke: kein Urlaubstag); aus wie bisher. */
-        const eid = einheitAm(p, d); if (schichtfolgeAm(m, p, d, () => eid && einheitDienst(m, eid, d))) tage++;
+        const eid = einheitAm(p, d); if (schichtfolgeAm(m, p, d, () => eid && einheitDienst(m, eid, d))) { tage++; gezaehlt.add(d); }
       }
       genommen += tage; zeilen.push({ ...a, tage });
     }
@@ -856,7 +857,7 @@ export function simulation(m) {
           nl++; maxNacht = Math.max(maxNacht, nl); } else nl = 0;
         if ((!pv || pv === "-") && (!nx || nx === "-")) einzel++;
         if (nx && nx !== "-" && map[c] && map[nx]) {
-          const [, e1] = fenster("2024-01-01", map[c]); const [s2] = fenster("2024-01-02", map[nx]);
+          const e1 = arbeitsEnde("2024-01-01", map[c]); const [s2] = fenster("2024-01-02", map[nx]);
           const ruhe = (s2 - e1) / 60;
           if (ruhe < ruhezeitWirksam((m.einstellungen || {}).ruhezeit)) konflikte.push({ von: c, nach: nx, ruhe: Math.round(ruhe * 10) / 10, tag: i });
         }
@@ -1685,7 +1686,7 @@ export function planeMonat(m, ym, grenzen = {}) {
   const ohneVorgaben = () => ({ vorgabenBudget: leeresVorgabenBudget(), vorgabenAutomatisch: false });
   /** Befunde ab Achtung ohne Vorgaben als Schlüssel (Regel und Text). */
   const harte = (st, p, d, dx) => new Set(hindernisBefunde(st, p, d, dx, ohneVorgaben())
-    .filter((x) => stufeRang(x.stufe) >= 2 && !String(x.regel).startsWith("vorgabe")).map((x) => `${x.regel}|${x.text}`));
+    .filter((x) => hindertVorschlag(x) && !String(x.regel).startsWith("vorgabe")).map((x) => `${x.regel}|${x.text}`));
   const verdraengungPruefen = (stand, vorher, d, hinweise) => {
     const liste = [];
     if (!verdraengt(bestand, stand, d, eigene, liste)) return null;
@@ -1710,7 +1711,7 @@ export function planeMonat(m, ym, grenzen = {}) {
       if (!daN) return "verdraengung";               // ohne Dienst danach (oder unbekannter Dienst): ungeprüft, nicht setzen
       if (!leisten(1)) return "aufwand";
       const bef = hindernisBefunde(stand, v.person, d, daN, { vorgabenBudget: ctx.vorgabenBudget, vorgabenAutomatisch: true });
-      if (bef.some((x) => stufeRang(x.stufe) >= 2)) return bef.some((x) => x.regel === "vorgabeOffen") && ctx.vorgabenBudget.ausgeschoepft ? "vorgabe" : "verdraengung";
+      if (bef.some(hindertVorschlag)) return bef.some((x) => x.regel === "vorgabeOffen") && ctx.vorgabenBudget.ausgeschoepft ? "vorgabe" : "verdraengung";
       /* Vorwärts: wer an d neu einen Dienst bekommt (vorher frei, hineingezogen), verlängert ggf. eine Folge danach wie eine Einteilung. */
       if (!v.vorher) {
         const f = folgeVorwaerts(vorher, v.person, d, daN, folgeLeisten, stand);
@@ -1834,7 +1835,7 @@ export function datenauskunft(m, personId) {
     : z.push("  —");
   z.push("", "ERFASSTE ZEITEN");
   const erf = Object.entries(m.erfassung || {}).filter(([k]) => k.startsWith(personId + "|"));
-  erf.length ? erf.forEach(([k, v]) => z.push(`  ${fDatum(k.split("|")[1])}: ${v.start || "wie geplant"}–${v.ende || ""}${v.grund ? ` (${v.grund})` : ""}`))
+  erf.length ? erf.forEach(([k, v]) => z.push(`  ${fDatum(k.split("|")[1])}: ${v.start || "wie geplant"}–${v.ende || ""}${zweiterZeiten(v)}${v.grund ? ` (${v.grund})` : ""}`))
     : z.push("  —");
   /* Monatsabschluss (WP-16, Nachtrag N6): wie die Auskunft des Servers (auskunft.mjs) — das eingefrorene Ist
      abgeschlossener Monate und die nach dem Abschluss abgewiesenen eigenen Stempel. */
@@ -2571,7 +2572,7 @@ export function tagesaufgaben(sitz) {
       const da = m.dienstarten.find((x) => x.id === t.dienstId);
       const st = stempelStand(m, p, d0);
       if (da && !st) push({ art: "stempel", dringend: true, ziel: "meine",
-        titel: `Heute ${da.name}`, text: `${da.start}–${da.ende} · noch nicht eingestempelt`, aktion: "Einstempeln" });
+        titel: `Heute ${da.name}`, text: `${da.start}–${da.ende}${zweiterZeiten(da)} · noch nicht eingestempelt`, aktion: "Einstempeln" });
       else if (da && st && !st.ende && !vorgang.veraltet) push({ art: "stempel", dringend: false, ziel: "meine",
         titel: `Im Dienst seit ${st.start}`, text: da.name, aktion: "Ausstempeln" });
     }
@@ -3205,7 +3206,7 @@ export function briefingText(sitz) {
   const t = p.imSchichtdienst !== false ? personTag(m, p, heute()) : null;
   if (t && t.dienstId) {
     const da = m.dienstarten.find((x) => x.id === t.dienstId);
-    if (da) z.push(`Dein Dienst: ${da.name}, ${da.start}–${da.ende} Uhr`, "");
+    if (da) z.push(`Dein Dienst: ${da.name}, ${da.start}–${da.ende}${zweiterZeiten(da)} Uhr`, "");
   }
   if (!auf.length) z.push("Es liegt nichts an.");
   else { z.push(`${auf.length} ${auf.length === 1 ? "Vorgang" : "Vorgänge"}:`);
@@ -4130,6 +4131,7 @@ export function vollExport(m0) {
       tabellen.dienstplan.push({ personId: p.id, nachname: p.nachname, vorname: p.vorname, datum: d,
         dienst: da ? da.name : "", kurz: da ? da.kurz : "",
         start: da ? da.start : "", ende: da ? da.ende : "",
+        zweiterStart: (zweiterZeiten(da) && da.zweiterAbschnitt.start) || "", zweiterEnde: (zweiterZeiten(da) && da.zweiterAbschnitt.ende) || "",
         stunden: da ? n2(dauer(da)) : "",
         abwesenheit: t.abwesenheit ? abwArt(t.abwesenheit.art).label : "",
         quelle: t.quelle });
@@ -4143,11 +4145,15 @@ export function vollExport(m0) {
       tage: between(a.von, a.bis) + 1, notiz: a.notiz || "" };
   });
 
+  /* Geteilter Dienst: eigene Spalten für den zweiten Abschnitt der Ist-Zeit — nur wenn es einen gibt, sonst wie bisher. */
+  const geteilt = Object.values(m.erfassung || {}).some((v) => zweiterZeiten(v));
   tabellen.erfassung = Object.entries(m.erfassung || {}).map(([k, v]) => {
     const [pid, datum] = k.split("|");
     const p = m.personen.find((x) => x.id === pid);
     return { personId: pid, nachname: p ? p.nachname : "", datum,
-      start: v.start || "", ende: v.ende || "", stunden: v.stunden != null ? n2(v.stunden) : "",
+      start: v.start || "", ende: v.ende || "",
+      ...(geteilt ? { zweiterStart: v.zweiterAbschnitt?.start || "", zweiterEnde: v.zweiterAbschnitt?.ende || "" } : {}),
+      stunden: v.stunden != null ? n2(v.stunden) : "",
       notiz: v.notiz || "", status: zurPruefung(v) ? pruefFallText(istUngeplant(v) ? "ungeplant" : "lang") : v.bestaetigt ? (istUngeplant(v) ? UNGEPLANT_TEXT + ", bestätigt" : "bestätigt") : "offen" };
   });
 
@@ -4158,6 +4164,9 @@ export function vollExport(m0) {
       status: a.status, erstellt: a.erstellt, entschieden: a.entschieden || "",
       durch: a.durch || "", antwort: a.antwort || "" };
   });
+
+  /* Spalten für den zweiten Abschnitt nur, wenn ein Dienst im Plan einen hat — sonst wie bisher. */
+  if (!tabellen.dienstplan.some((z) => z.zweiterStart)) for (const z of tabellen.dienstplan) { delete z.zweiterStart; delete z.zweiterEnde; }
 
   tabellen.qualifikationen = m.personen.flatMap((p) =>
     (p.qualifikationen || []).map((q) => {

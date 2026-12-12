@@ -5,7 +5,7 @@ import { addDays, between } from "../regelwerk.js";
 import { C } from "../farben.js";
 import { Leer, Card, CardHead, Lab, Rubrik, Avatar, Btn, Inp, Field, H1, Pill } from "../ui/bausteine.jsx";
 import { heute, fLang, fKurz } from "../lib/datum.js";
-import { zahl } from "../lib/format.js";
+import { zahl, zweiterZeiten } from "../lib/format.js";
 import { Icon } from "../gestalt/icons.jsx";
 import { Sheet } from "../ui/leisten.jsx";
 import { besetzung, hindernisse } from "../lib/fachlogik.js";
@@ -116,7 +116,7 @@ export function OffeneSchichten({ sitz, akt, gehZu }) {
                     {darfVergeben && l.dringend && <Pill size="sm" tone="danger">dringend</Pill>}
                   </span>
                   <span style={{ display: "block", fontSize: 12.5, color: C.dim }}>
-                    {da ? `${da.start}–${da.ende}` : ""}</span>
+                    {da ? `${da.start}–${da.ende}${zweiterZeiten(da)}` : ""}</span>
                 </button>);
             })}
           </div>
@@ -132,7 +132,7 @@ export function OffeneSchichten({ sitz, akt, gehZu }) {
                     <h2 style={{ fontSize: 20, fontWeight: 660, letterSpacing: "-.02em", margin: 0 }}>
                       {da ? da.name : a.dienstId} · {fLang(a.datum)}</h2>
                     <div className="punktreihe" style={{ fontSize: 13, color: C.dim, marginTop: 4, display: "flex", flexWrap: "wrap", gap: "0 8px" }}>
-                      {da && <span>{da.start}–{da.ende}</span>}
+                      {da && <span>{da.start}–{da.ende}{zweiterZeiten(da)}</span>}
                       {darfVergeben && <span>{zahl(lage.moeglich)} kämen infrage</span>}
                       {darfVergeben && <span>{zahl(lage.anzahl)} {lage.anzahl === 1 ? "Meldung" : "Meldungen"}</span>}
                       <span>{lage.tage <= 0 ? "heute" : `in ${zahl(lage.tage)} Tagen`}</span></div>
@@ -236,7 +236,7 @@ export function OffeneSchichten({ sitz, akt, gehZu }) {
                   <div style={{ fontSize: 20, fontWeight: 620, marginTop: 8 }}>
                     {da ? da.name : neu.dienstId}
                     {da && <span style={{ fontSize: 15, color: C.dim, fontWeight: 400 }}>
-                      {" "}· {da.start}–{da.ende}</span>}</div>
+                      {" "}· {da.start}–{da.ende}{zweiterZeiten(da)}</span>}</div>
                 </div>
 
                 <div style={{ padding: "14px 16px", borderRadius: "var(--v4-r-mittel)",

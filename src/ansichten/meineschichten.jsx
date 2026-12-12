@@ -8,10 +8,10 @@ import { einheitAm, nachtAnteil, imDienst } from "../../server/lib/fachpruefung.
 import { H1, Btn, Card, CardHead, Pill, Lab, Field, Inp, Sel } from "../ui/bausteine.jsx";
 import { rolle } from "../lib/rollen.js";
 import { darf } from "../lib/berechtigung.js";
-import { SelbstauskunftStatus } from "./selbstauskunft.jsx";
+import { SelbstauskunftStatus, abweichendVorgabe, zweiterWert, ZweitesPaar, blattAbsenden } from "./selbstauskunft.jsx";
 import { Kennzahlen, Fehlerband } from "../gestalt/ansichten.jsx";
 import { urlaubAntragFehler } from "../lib/antragpruefung.js";
-import { n1Ist, n1, sgn, sgnIst } from "../lib/format.js";
+import { n1Ist, n1, sgn, sgnIst, zweiterZeiten } from "../lib/format.js";
 import { ISTDATEN_TEXT, pruefHinweis, pruefFallText, vormonateMitPruefung } from "../istdaten.js";
 import { C } from "../farben.js";
 import { Zelle, Sheet } from "../ui/leisten.jsx";
@@ -46,18 +46,25 @@ export function MeineSchichten({ sitz, akt, ym }) {
   const frei = freigabeStand(m, ym);
   const einheit = m.einheiten.find((e) => e.id === einheitAm(ich, heute()));
 
-  const sendeUrlaub = () => {
+  const [sendet, setSendet] = useState(false);
+  const sendeUrlaub = async () => {
     setFehler(null);
     const fe = urlaubAntragFehler(m, ich.id, form);
     if (fe) return setFehler(fe);
-    akt.stelleAntrag({ typ: "abwesenheit", art: form.art, von: form.von, bis: form.bis, text: form.text });
-    setAntrag(null); setForm({ art: "urlaub", von: heute(), bis: heute(), text: "" });
+    setSendet(true);
+    const r = await akt.stelleAntrag({ typ: "abwesenheit", art: form.art, von: form.von, bis: form.bis, text: form.text });
+    setSendet(false);
+    if (r && r.fehler) return setFehler(r.fehler);
+    setAntrag((x) => (x === "abwesenheit" ? null : x)); setForm({ art: "urlaub", von: heute(), bis: heute(), text: "" });
   };
-  const sendeTausch = () => {
+  const sendeTausch = async () => {
     setFehler(null);
     if (!tausch.datum || !tausch.partnerId) return setFehler("Datum und Tauschpartner werden benötigt.");
-    akt.stelleAntrag({ typ: "tausch", von: tausch.datum, bis: tausch.datum, partnerId: tausch.partnerId, text: tausch.text });
-    setAntrag(null); setTausch({ datum: "", partnerId: "", text: "" });
+    setSendet(true);
+    const r = await akt.stelleAntrag({ typ: "tausch", von: tausch.datum, bis: tausch.datum, partnerId: tausch.partnerId, text: tausch.text });
+    setSendet(false);
+    if (r && r.fehler) return setFehler(r.fehler);
+    setAntrag((x) => (x === "tausch" ? null : x)); setTausch({ datum: "", partnerId: "", text: "" });
   };
 
   return (
@@ -99,7 +106,7 @@ export function MeineSchichten({ sitz, akt, ym }) {
                 <div style={{ flex: 1, minWidth: 150 }}>
                   <div style={{ fontSize: 14, fontWeight: 500 }}>{fLang(a.von)}</div>
                   <div style={{ fontSize: 12.5, color: C.dimmer, ...NUM }}>
-                    {da ? `${dienstartAnzeige(da)} · ${da.start}–${da.ende} · ${n1(dauer(da))} h` : a.dienstId}</div>
+                    {da ? `${dienstartAnzeige(da)} · ${da.start}–${da.ende}${zweiterZeiten(da)} · ${n1(dauer(da))} h` : a.dienstId}</div>
                 </div>
                 <Btn size="sm" kind="ok" onClick={() => akt.beantworteEinsatz(a.id, true)}>Zusagen</Btn>
                 <Btn size="sm" kind="quiet" onClick={() => akt.beantworteEinsatz(a.id, false)}>Absagen</Btn>
@@ -142,10 +149,10 @@ export function MeineSchichten({ sitz, akt, ym }) {
                 <Zelle da={da} size={30} />
                 <div style={{ flex: 1, minWidth: 130 }}>
                   <div style={{ fontSize: 13.5, fontWeight: 500, ...NUM }}>{fKurz(d)} · {dienstartAnzeige(da)}</div>
-                  <div style={{ fontSize: 12, color: C.dimmer, ...NUM }}>geplant {da.start}–{da.ende} · {n1(dauer(da))} h</div>
+                  <div style={{ fontSize: 12, color: C.dimmer, ...NUM }}>geplant {da.start}–{da.ende}{zweiterZeiten(da)} · {n1(dauer(da))} h</div>
                 </div>
                 <Btn size="sm" kind="ok" onClick={() => akt.bestaetigeZeit(ich.id, d, null, null, "")}>Wie geplant</Btn>
-                <Btn size="sm" onClick={() => setKorrektur({ datum: d, start: da.start, ende: da.ende, grund: "" })}>Abweichend</Btn>
+                <Btn size="sm" onClick={() => setKorrektur(abweichendVorgabe(d, da))}>Abweichend</Btn>
               </div>); })}
         </Card>)}
       </div>
@@ -193,7 +200,7 @@ export function MeineSchichten({ sitz, akt, ym }) {
                 <div style={{ fontSize: 15, fontWeight: 500, color: t.quelle === "entwurf" && !t.abwesenheit ? C.dimmer : undefined }}>
                   {t.abwesenheit ? abwArt(t.abwesenheit.art).label
                     : t.quelle === "entwurf" ? "noch nicht veröffentlicht" : da ? dienstartAnzeige(da) : "frei"}</div>
-                {da && <div style={{ fontSize: 12.5, color: C.dimmer, ...NUM }}>{da.start}–{da.ende} · {n1(dauer(da))} h · {da.ort}</div>}
+                {da && <div style={{ fontSize: 12.5, color: C.dimmer, ...NUM }}>{da.start}–{da.ende}{zweiterZeiten(da)} · {n1(dauer(da))} h · {da.ort}</div>}
               </div>
               {da && nachtAnteil(da, m.einstellungen) >= nachtschwelle(m.einstellungen)
                 && <Pill size="sm" tone="violet">Nacht</Pill>}
@@ -212,18 +219,22 @@ export function MeineSchichten({ sitz, akt, ym }) {
             <Field label="Ende"><Inp type="time" value={korrektur.ende}
               onChange={(e) => setKorrektur({ ...korrektur, ende: e.target.value })} /></Field>
           </div>
+          <ZweitesPaar wert={korrektur} setWert={setKorrektur} />
           <Field label="Grund" hint="Zum Beispiel verlängerte Übergabe oder Einsatz über die Schicht hinaus.">
             <Inp value={korrektur.grund} onChange={(e) => setKorrektur({ ...korrektur, grund: e.target.value })} /></Field>
+          {korrektur.fehler && <Fehlerband>{korrektur.fehler}</Fehlerband>}
           <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
             <Btn kind="quiet" onClick={() => setKorrektur(null)}>Abbrechen</Btn>
-            <Btn kind="primary" onClick={() => { akt.bestaetigeZeit(ich.id, korrektur.datum, korrektur.start, korrektur.ende, korrektur.grund); setKorrektur(null); }}>
+            <Btn kind="primary" disabled={!!korrektur.sendet} onClick={() => blattAbsenden(korrektur,
+              (w) => akt.bestaetigeZeit(ich.id, w.datum, w.start, w.ende, w.grund, zweiterWert(w)), setKorrektur)}>
               Bestätigen</Btn>
           </div>
         </div>)}
       </Sheet>
 
       <Sheet open={!!antrag} onClose={() => { setAntrag(null); setFehler(null); }}
-        titel={antrag === "tausch" ? "Tausch anfragen" : "Antrag stellen"} width={560}>
+        titel={antrag === "tausch" ? "Tausch anfragen" : "Antrag stellen"} width={560}
+        onVerwerfen={() => { setAntrag(null); setFehler(null); setForm({ art: "urlaub", von: heute(), bis: heute(), text: "" }); setTausch({ datum: "", partnerId: "", text: "" }); }}>
         {antrag === "abwesenheit" ? (
           <div style={{ display: "grid", gap: 15 }}>
             <Field label="Art"><Sel value={form.art} onChange={(e) => setForm({ ...form, art: e.target.value })}>
@@ -240,7 +251,7 @@ export function MeineSchichten({ sitz, akt, ym }) {
             </div>
             <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
               <Btn kind="quiet" onClick={() => setAntrag(null)}>Abbrechen</Btn>
-              <Btn kind="primary" onClick={sendeUrlaub}>Absenden</Btn></div>
+              <Btn kind="primary" disabled={sendet} onClick={sendeUrlaub}>Absenden</Btn></div>
           </div>) : (
           <div style={{ display: "grid", gap: 15 }}>
             <Field label="Dienst am" hint="Nur Tage, an denen du eingeteilt bist.">
@@ -261,7 +272,7 @@ export function MeineSchichten({ sitz, akt, ym }) {
             </div>
             <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
               <Btn kind="quiet" onClick={() => setAntrag(null)}>Abbrechen</Btn>
-              <Btn kind="primary" onClick={sendeTausch}>Absenden</Btn></div>
+              <Btn kind="primary" disabled={sendet} onClick={sendeTausch}>Absenden</Btn></div>
           </div>)}
       </Sheet>
     </div>);

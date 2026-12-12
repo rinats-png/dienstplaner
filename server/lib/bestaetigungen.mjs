@@ -58,6 +58,8 @@ export const BEFUND_KATALOG = Object.freeze({
   qualifikationGesetzlich: { text: "gesetzlich verbindliche Qualifikation fehlt", quelle: "Rechtsvorschrift", stufe: "recht", sperrt: true },
   kompetenz: { text: "Einweisung am Gerät fehlt", quelle: "§ 4 MPBetreibV / § 12 BetrSichV", stufe: "recht", sperrt: true },
   ruhezeitGesetz: { text: "Ruhezeit unter 11 Stunden", quelle: "§ 5 ArbZG", stufe: "recht", sperrt: true },
+  /* Geteilter Dienst: Ruhezeit ab dem zweiten Abschnitt — nur Hinweis (engine/einsatz.mjs), die Einsatzprüfung bleibt unberührt. */
+  ruhezeitGeteilt: { text: "Ruhezeit nach geteiltem Dienst unterschritten", quelle: "§ 5 ArbZG", stufe: "hinweis", sperrt: false },
   qualifikationBetrieblich: { text: "betrieblich verbindliche Qualifikation fehlt", quelle: "Vorgabe des Betriebs", stufe: "achtung", sperrt: false },
   ruhezeitBetrieb: { text: "Ruhezeit unter der Vorgabe von Tarif oder Betrieb", quelle: "Tarif oder Betrieb", stufe: "achtung", sperrt: false },
   verfuegbarkeit: { text: "nicht verfügbar", quelle: "Verfügbarkeit der Person", stufe: "achtung", sperrt: false },

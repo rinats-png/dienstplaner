@@ -170,8 +170,22 @@ html[data-v4-app] .btn-ok:hover{background:var(--v4-accent-hi); border-color:var
 :root[data-v4-app] .hinweisfeld.warn{background:var(--v4-warn-light); color:var(--v4-warn);}
 :root[data-v4-app] .hinweisfeld.danger{background:var(--v4-danger-light); color:var(--v4-danger);}
 :root[data-v4-app] .hinweisfeld svg{flex-shrink:0; margin-top:2px;}
+/* WP-40 (1.4.10): Der Rollbereich ist Bezugsrahmen seiner absolut gesetzten Kinder. Sonst entkommt ein nur für
+   Vorlesesoftware sichtbarer Spaltenkopf (.nurLeser) dem Beschnitt und verbreitert die Seite (Personal bei 320 px: 676 px). */
+:root[data-v4-app] .scrollbereich{position:relative;}
+:root[data-v4-app] .plaus-hinweis{flex-basis:100%; font-size:12.5px; color:var(--v4-dim); line-height:1.45; margin-top:4px;}
 /* Auswertungskarten der Leitung: Abstand zu den Nachbarkarten ohne Inline-Stil. */
 :root[data-v4-app] .auswertung-karte{margin-top:16px; margin-bottom:16px;}
+/* Altplan-Vorschau (WP-I19): Formular untereinander, Ergebnistabellen rollen in sich statt die Seite zu verbreitern. */
+:root[data-v4-app] .altplan-formular{display:flex; flex-direction:column; align-items:flex-start; gap:var(--v4-abstand-3); margin-top:var(--v4-abstand-3);}
+:root[data-v4-app] .altplan-formular > div{align-self:stretch; min-width:0;}
+:root[data-v4-app] .altplan-text{width:100%; box-sizing:border-box;}
+:root[data-v4-app] .altplan-ergebnis{display:flex; flex-direction:column; gap:var(--v4-abstand-3); min-width:0;}
+:root[data-v4-app] .altplan-rollfeld{overflow:auto; max-height:420px; min-width:0;}
+:root[data-v4-app] .altplan-tabelle{width:100%; border-collapse:collapse; text-align:left; font-size:13px;}
+:root[data-v4-app] .altplan-tabelle caption{text-align:left; font-weight:640; padding-bottom:var(--v4-abstand-2);}
+:root[data-v4-app] .altplan-tabelle th, :root[data-v4-app] .altplan-tabelle td{text-align:left; vertical-align:top;
+  padding:var(--v4-abstand-2); border-bottom:1px solid var(--v4-line-soft);}
 :root[data-v4-app] .zeilenkacheln{display:flex; flex-direction:column; gap:8px; padding:0 22px 22px;}
 :root[data-v4-app] .zeilenkachel{display:flex; align-items:center; gap:12px; padding:12px 14px; border-radius:var(--v4-r-mittel);
   background:var(--v4-flaeche-still); min-width:0; flex-wrap:wrap;}
@@ -361,7 +375,7 @@ html[data-v4-app] .untertitel{max-width:820px;}
 /* Persönliche Einstellung „Bewegung reduzieren“ (src/app/persoenliche-wirkung.js, Wurzelklasse an <html>): dieselben
    Regeln wie die beiden prefers-reduced-motion-Blöcke (App.jsx und oben); die Systemeinstellung wirkt unabhängig davon. */
 html.weniger-bewegung *{animation-duration:.01ms !important; animation-iteration-count:1 !important;
-  transition-duration:.01ms !important;}
+  transition-property:none !important; transition-duration:.01ms !important;}
 html.weniger-bewegung .toast-uhr i{animation:none; opacity:.5;}
 html.weniger-bewegung .toast{animation:none;}
 html.weniger-bewegung .sheet-back{animation:none;}

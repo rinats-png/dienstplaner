@@ -32,14 +32,15 @@ const text = (w) => (typeof w === "string" ? w : "");
 const zahl = (w) => (Number.isFinite(w) ? w : null);
 const datumDe = (d) => (typeof d === "string" && TAG.test(d) ? `${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)}` : "");
 const zeit = (a, b) => (text(a) && text(b) ? `${text(a)}–${text(b)}` : "");
+const zeiten = (z) => { const y = z.zweiter ? zeit(z.zweiter.beginn, z.zweiter.ende) : ""; return `${zeit(z.beginn, z.ende)}${y ? ` · ${y}` : ""}`; };
 
 /* Je Abfrage: wo die Zeilen stehen und welche Spalten gezeigt werden. Andere Felder erscheinen nie. */
 const TABELLEN = Object.freeze({
-  besetzung_tag: { zeilen: "dienste", spalten: [["Dienst", (z) => text(z.dienst)], ["Zeit", (z) => zeit(z.beginn, z.ende)], ["Ist", (z) => String(zahl(z.ist) ?? "")], ["Soll", (z) => (zahl(z.soll) === null ? "" : String(z.soll))]] },
+  besetzung_tag: { zeilen: "dienste", spalten: [["Dienst", (z) => text(z.dienst)], ["Zeit", zeiten], ["Ist", (z) => String(zahl(z.ist) ?? "")], ["Soll", (z) => (zahl(z.soll) === null ? "" : String(z.soll))]] },
   frei_am_tag: { zeilen: "personen", spalten: [["Person", (z) => text(z.name)]] },
   stundenkonto: { zeilen: "personen", spalten: [["Person", (z) => text(z.name)], ["Stunden", (z) => (zahl(z.stunden) === null ? FRAGEN_TEXTE.nichtVerfuegbar : String(z.stunden))]] },
   urlaub_uebersicht: { zeilen: "eintraege", spalten: [["Person", (z) => text(z.name)], ["Von", (z) => datumDe(z.von)], ["Bis", (z) => datumDe(z.bis)]] },
-  eigene_dienste: { zeilen: "dienste", spalten: [["Tag", (z) => datumDe(z.datum)], ["Dienst", (z) => text(z.dienst)], ["Zeit", (z) => zeit(z.beginn, z.ende)], ["", (z) => (z.entwurf === true ? FRAGEN_TEXTE.entwurf : "")]] },
+  eigene_dienste: { zeilen: "dienste", spalten: [["Tag", (z) => datumDe(z.datum)], ["Dienst", (z) => text(z.dienst)], ["Zeit", zeiten], ["", (z) => (z.entwurf === true ? FRAGEN_TEXTE.entwurf : "")]] },
   qualifikation_ablauf: { zeilen: "eintraege", spalten: [["Person", (z) => text(z.name)], ["Nachweis", (z) => text(z.qualifikation)], ["Ablauf", (z) => datumDe(z.ablauf)],
     ["Stand", (z) => (z.stand === "abgelaufen" ? FRAGEN_TEXTE.abgelaufen : FRAGEN_TEXTE.laeuftAb)]] },
 });

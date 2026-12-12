@@ -14,7 +14,8 @@
 
    Nur synthetische Daten. Aufruf: TZ=UTC npx vitest run pruefungen/w2-regelsperre-meldung.test.js
    ========================================================================== */
-import { describe, it, expect, vi, afterEach } from "vitest";
+import { describe, it, expect, vi, afterEach, afterAll } from "vitest";
+import { readFile } from "node:fs/promises";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { demobestand } from "../src/lib/fachlogik.js";
@@ -86,5 +87,44 @@ describe("Oberfläche: Lage „regel“ statt „keinRecht“", () => {
     expect(html).not.toMatch(/mit deiner Rolle nicht zulässig/);
     expect(html).toContain("Ruhezeit &lt;b&gt;unter&lt;/b&gt; 11 Stunden.");
     expect(html).not.toContain("Noch einmal senden");
+  });
+});
+
+/* 12.12.2026: Antrag scheitert am Netz, „erneut senden“ im Blatt gelingt — die Leiste geht mit. Echter Client und echte Aktion. */
+const ablage = () => { const m = new Map([["centric:token", "t"]]); return { getItem: (k) => (m.has(k) ? m.get(k) : null),
+  setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) }; };
+
+describe("Leiste „Nicht gespeichert“ nach erneutem Senden", () => {
+  afterAll(() => vi.unstubAllGlobals());
+
+  it("verschwindet, sobald der Antrag angenommen ist", async () => {
+    let netzWeg = true;
+    vi.stubGlobal("sessionStorage", ablage());
+    vi.stubGlobal("localStorage", ablage());
+    vi.stubGlobal("window", { addEventListener: () => {} });
+    vi.stubGlobal("document", { visibilityState: "visible", addEventListener: () => {} });
+    vi.stubGlobal("fetch", async () => {
+      if (netzWeg) throw new TypeError("fetch failed");
+      return new Response(JSON.stringify({ ok: true, etag: "2" }), { status: 200, headers: { "content-type": "application/json" } });
+    });
+    const SP = await import("../src/speicher.js");
+    const { aktionenPlan } = await import("../src/app/aktionen/plan.js");
+
+    let m = { id: "m1", anfragen: [] }, leiste = null;
+    const meldungen = [];
+    const mUpd = (f) => { m = f(m); SP.schreib({ mandanten: [m] }, { sofort: true, onFehler: (l) => { leiste = l; },
+      onGespeichert: () => { leiste = SP.lageNachSpeichern(leiste); } }); };
+    const akt = aktionenPlan({ sitz: { mandant: m, person: { id: "a1" } }, mUpd, melde: (t) => meldungen.push(t), jetzt: () => "2026-12-12" });
+    const antrag = { typ: "abwesenheit", art: "urlaub", von: "2027-01-04", bis: "2027-01-05" };
+
+    expect(await akt.stelleAntrag(antrag)).toHaveProperty("fehler");
+    expect(leiste && leiste.art).toBe("netz");
+    netzWeg = false;
+    expect(await akt.stelleAntrag(antrag)).toBe(true);
+    expect(meldungen).toContain("Antrag abgesendet.");
+    expect(leiste).toBeNull();
+    /* Andere Lagen bleiben stehen. */
+    expect(SP.lageNachSpeichern({ art: "ausnahmeZurueck" })).toEqual({ art: "ausnahmeZurueck" });
+    expect(await readFile(new URL("../src/App.jsx", import.meta.url), "utf8")).toContain("setNichtGespeichert(SP.lageNachSpeichern)");
   });
 });

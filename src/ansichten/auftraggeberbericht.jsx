@@ -61,8 +61,9 @@ export function Auftraggeberbericht({ sitz, akt }) {
     ].filter((x) => x !== null).join("\n");
   };
 
-  const kopieren = () => {
-    try { navigator.clipboard.writeText(alsText()); } catch { /* egal */ }
+  const kopieren = async () => {
+    try { await navigator.clipboard.writeText(alsText()); akt.melden("Bericht kopiert."); }
+    catch { akt.melden("Kopieren nicht möglich. Bitte „Herunterladen“ verwenden."); }
   };
   const herunterladen = () => {
     const blob = new Blob([alsText()], { type: "text/plain;charset=utf-8" });

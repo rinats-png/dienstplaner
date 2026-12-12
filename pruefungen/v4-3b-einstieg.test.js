@@ -32,6 +32,7 @@ import { RechtFenster } from "../src/rechtstexte.jsx";
 import { kontrastVon } from "../src/gestalt/lesbar.js";
 import { v4AlsAltePalette, V4_UEBERLAGERUNG, V4_SCHATTEN } from "../src/v4/tokens.js";
 import { regelStufe, stufenIn, ladeBasisFixture, abgleichMitFixture, gitGegenprobe, sha256 } from "./v4-radiusstufen.mjs";
+import { ohneZugangstoer } from "./zugangstoer-nachtrag.mjs";
 import { neuW107, ohneNeuW107, befundeNeuW107 } from "./w107-nachtrag.mjs";   // W107: Zuordnung nach dem ersten Navigationsweg
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -212,11 +213,14 @@ const ATTRIBUTE_BASIS = {
    Pflichttexten, ergänzen das Zustimmungsfeld (EinwilligungFeld aus konto.jsx, id selbst-einwilligung: Attribute 39 → 40) samt
    Rechtsfenster und senden die Zustimmung im Rumpf; Absenden ohne Zustimmung zeigt einen Hinweis am Feld (EINWILLIGUNG_FEHLT) statt eines
    stumm gesperrten Knopfs (disabled ohne !angenommen). Keine Form-/Farbwerte, keine neuen Inline-Stile (die Stile des Felds stehen
-   in konto.jsx). Prüfung: pruefungen/selbststart-oberflaeche.test.js. */
+   in konto.jsx). Prüfung: pruefungen/selbststart-oberflaeche.test.js.
+   Pin-Neubasierung 2026-12-12 (WP-40, Zweig fertig/a11y-1212): main.jsx — beide Abfragen von GET /starten/modus lesen auch den
+   Rumpf einer Absage (403 bei geschlossenem Selbststart); ungelesen blieb die Anfrage offen. Nur Logik, keine Form-/Farbwerte,
+   keine Inline-Stile, Attributliste unverändert. Prüfung: pruefungen/wcag-wp40.test.js. */
 const NEUBASIS_SHA256 = {
   "src/rechtstexte.jsx": "2505eb8a0e46ceab956fd9bb3bee9d7e26671d03e37018f8bc29d165103688ce",
   "src/verlustweg.jsx": "ecd2a9f16d57deca5e25b86e0106a98b16a20e29dc2677d4a2b4bc4732017998",
-  "src/main.jsx": "d6700db9d60678b9b1cc770cfa4a19768ebada1aa7fdb7f3fed38f38745e4e8f",
+  "src/main.jsx": "afab057b3c4849d07a0067ead8f2bd06d4dd1e6bd27732a96565a28d84f755e4",
   /* Pin-Neubasierung 2026-12-11 (Nr. 47, geführte 2FA-Einrichtung): betreiber-2fa.jsx bindet die Bausteine aus src/komponenten/faktor-assistent.jsx ein
      (Einführung, QR-Code, Fehlerhilfe, Verwahrung der Wiederherstellungscodes, Abschluss) — in den zwei Dateien der Zeile nur Logik und
      Einbindung, keine Form-/Farbwerte, keine neuen Inline-Stile (Zahl 335 oben: −2), Radiusstufen unverändert. Die Bausteine selbst liegen
@@ -275,7 +279,7 @@ const RE_STUFE = /borderTopRightRadius: "var\(--v4-r-([a-z]+)\)", borderBottomRi
 function rueckgerechnet(datei, tabelle = EINSTIEG_ZUORDNUNG, farben = FARB_ZUORDNUNG) {
   const stellen = tabelle[datei] || [];
   let i = 0;
-  let text = ohneSchriftNachtrag(ohneImeNachtrag(datei, ohneAnwNachtrag(datei, ohneC3Landmarke(datei, ohneBlaetterbar(datei, lies(datei)))))).replace(RE_STUFE, (m, oben, unten, inhalt) => {
+  let text = ohneSchriftNachtrag(ohneImeNachtrag(datei, ohneAnwNachtrag(datei, ohneC3Landmarke(datei, ohneBlaetterbar(datei, ohneZugangstoer(datei, lies(datei))))))).replace(RE_STUFE, (m, oben, unten, inhalt) => {
     if (oben) {
       const a = stellen[i++], b = stellen[i++];
       return a && b && a.stufe === oben && b.stufe === unten ? `borderRadius: "0 ${a.alt}px ${b.alt}px 0"` : m;
@@ -391,7 +395,7 @@ describe("V4-3b Einstieg: Messung", () => {
        autoCapitalize, inputMode, role, aria-*, placeholder, disabled, required, pattern, maxLength, minLength,
        tabIndex, onSubmit, onKeyDown), auf der Basis b9ab081a mit git show gemessen und hier fest eingetragen. */
     for (const [d, [n, summe]] of Object.entries(ATTRIBUTE_BASIS)) {
-      const a = attributeIn(ohneImeNachtrag(d, lies(d)));   // IME-sicheres Enter (W3) genau einmal zurück, v4-rahmen-nachtrag.mjs
+      const a = attributeIn(ohneImeNachtrag(d, ohneZugangstoer(d, lies(d))));   // IME-sicheres Enter (W3) genau einmal zurück, v4-rahmen-nachtrag.mjs
       expect(a, d).toHaveLength(n);
       expect(sha256(JSON.stringify(a)), `${d}: Attribute gleich der Basis`).toBe(summe);
     }

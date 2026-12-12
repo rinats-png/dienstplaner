@@ -1,10 +1,10 @@
 /* WP-39: Aktionen aus dem Aktionsobjekt `akt` in src/App.jsx (AppInnen), Text unveraendert.
    Der Kontext k kommt aus AppInnen (useMemo von akt) und traegt dieselben Werte wie vorher der Abschluss. */
 import * as SP from "../../speicher.js";
-import { stempelWarteMeldung } from "../../stempelvorgang.js";
+import { stempelFehlen, stempelWarteMeldung } from "../../stempelvorgang.js";
 
 export function aktionenZeiterfassung(k) {
-  const { mUpd, melde, ref, setNwDlg, setVerfDlg, sitz, stempelUebernehmen } = k;
+  const { mUpd, melde, ref, serverstandNachladen, setNwDlg, setVerfDlg, sitz, stempelUebernehmen } = k;
   return {
       /* --- Stempeluhr: der Server entscheidet ---
 
@@ -42,7 +42,13 @@ export function aktionenZeiterfassung(k) {
              Höchstens fünf Sekunden gewartet; der Stempel hängt nicht davon ab. */
           await Promise.race([SP.schreibenAbschliessen(), new Promise((ok) => setTimeout(ok, 5000))]);
           const lauf = await SP.stempelSenden({ sofort: true });
-          const r = lauf.ergebnisse[ev.id];
+          let r = lauf.ergebnisse[ev.id];
+          /* Ein anderer Lauf (Vordergrund, Netz, Zeitgeber, zweiter Reiter) war schneller: Dann gilt der Puffer. */
+          if (!r) {
+            const da = (await SP.stempelEreignisse()).find((e) => e.id === ev.id);
+            if (da && da.zustand === "bestaetigt") return;
+            if (da && da.zustand === "abgelehnt") r = { art: "abgelehnt", grund: (da.fehler && da.fehler.grund) || "ohne Angabe" };
+          }
           if (r && r.art === "ok") { pauseHinweis(r.daten); return; }
           if (r && r.art === "abgelehnt") { melde(`Stempel abgelehnt: ${r.grund}`); return; }
           if (lauf.angehalten === "abgemeldet" || lauf.angehalten === "fremde-sitzung") {
@@ -62,6 +68,12 @@ export function aktionenZeiterfassung(k) {
         if (!pid || !Array.isArray(liste)) return;
         stempelUebernehmen(pid, liste.filter((q) => q && q.daten)
           .map((q) => ({ datum: q.ev.datum, art: q.ev.art, erg: q.daten }))).catch(() => {});
+      },
+      /* Stempel, die ein anderer Reiter bestätigt hat: Bestand nachladen, wenn sie hier fehlen. */
+      stempelFremd: (liste) => {
+        const s = ref.current;
+        const m = s && s.session ? (s.mandanten || []).find((x) => x.id === s.session.mandantId) : null;
+        if (m && stempelFehlen(m, s.session.personId, liste)) serverstandNachladen((x) => x).catch(() => {});
       },
       stempelErneut: (id) => SP.stempelErneut(id),
       stempelVerwerfen: (id) => SP.stempelVerwerfen(id),
@@ -100,7 +112,7 @@ export function aktionenZeiterfassung(k) {
           if (roh === "") delete neu[feld];
           else {
             const n = Number(roh);
-            if (!Number.isFinite(n) || n < 0) return m;
+            if (!Number.isFinite(n) || n < 0) { melde("Nicht gespeichert: Bitte eine Zahl ab 0 eingeben."); return m; }
             neu[feld] = Math.round(n);
           }
         }

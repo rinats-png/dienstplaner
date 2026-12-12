@@ -80,6 +80,7 @@ export const INVENTAR = {
   "/api/krankmeldung": ["rb2-krankmeldung.test.js"],                // RB-2: melden, vorläufig (SV), endgültig (Planung/Leitung)
   "/api/wachbuch": ["wachbuch-endpunkt.test.js", "wachbuch-endpunkt-registry.test.js"],   // WB-1: nur anhängen; LT/PL/MA mit Posten am Tag; Modul „geplant“ → 403
   "/api/objektbericht": ["objektbericht-endpunkt.test.js"],   // WP-19.3 M-OB1: nur lesend; nur Leitung und Planung (wirksame Rolle), nur bei wirkendem Modul (sonst 403), Betrieb aus der Sitzung; keine Personenfelder, kein Text; PDF/Weitergabe nicht
+  "/api/zweiter-abschnitt-offen": ["gdalt-zweiter-abschnitt.test.js"],   // GD2-Altbestand: nur lesend, staff.edit, eigener Betrieb
   "/api/selbstauskunft-entscheiden": ["rollen-failclosed.test.js", "selbstauskunft.test.js"],   // WP-15
   "/api/bereichsprotokoll-archivieren": ["modul-bereichsplan-archiv.test.js", "modul-bereichsplan-archiv-sperre.test.js"],   // WP-19.4 E7: nur Leitung, frisch, nach Export (Prüfsumme); Entfernen gesperrt (423), solange ARCHIV_ENTFERNEN_FREIGEGEBEN nicht true
   "/api/lohnfreigabe-recht": ["s7-person-lohnfreigabe.test.js"],   // S7, W52: Einzelrecht Lohnfreigabe nur durch die Leitung (Person, zweiter Faktor, frisch), nur mit Schalter (sonst 404)

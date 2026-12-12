@@ -11,7 +11,7 @@ import { Erklaerkasten } from "../gestalt/bausteine.jsx";
 import { Sheet } from "../ui/leisten.jsx";
 import { darf } from "../lib/berechtigung.js";
 import { SelbstplanRunde } from "../komponenten/uebersichten.jsx";
-import { SELBSTPLAN_STATUS, laufendeRunde, selbstplanFortschritt, selbstplanLage, rundeSperre } from "../lib/selbstplanung.js";
+import { SELBSTPLAN_STATUS, laufendeRunde, selbstplanFortschritt, selbstplanLage, rundeSperre, belegtDurch } from "../lib/selbstplanung.js";
 import { istArchiviert } from "../lib/dienstart-archiv.js";
 
 
@@ -94,11 +94,16 @@ export function Selbstplanung({ sitz, akt, gehZu }) {
                   {r.status === "offen" && (
                     <Btn size="sm" onClick={() => akt.rundeSchliessen(r.id)}>Schließen</Btn>)}
                   {r.status === "geschlossen" && (
-                    <Btn size="sm" kind="primary" onClick={() => akt.mitWarnung(m, { titel: "Selbstplanung übernehmen",
-                      eintraege: (r.eintraege || []).map((e, idx) => ({ personId: e.personId, datum: e.datum, dienstId: e.dienstId, idx })),
-                      knopf: "Übernehmen",
-                      fussnote: "Was du nicht auswählst, wird nicht übernommen und bleibt mit Grund an der Runde sichtbar.",
-                      ausfuehren: (best) => akt.rundeUebernehmen(r.id, best) })}>
+                    <Btn size="sm" kind="primary" onClick={() => {
+                      const eintraege = (r.eintraege || []).map((e, idx) => ({ personId: e.personId, datum: e.datum, dienstId: e.dienstId, idx,
+                        belegt: belegtDurch(m, e)?.name }));
+                      akt.mitWarnung(m, { titel: "Selbstplanung übernehmen", eintraege,
+                        /* Ein Konflikt muss vor der Übernahme zu sehen sein, auch ohne sonstigen Befund. */
+                        immerZeigen: eintraege.some((e) => e.belegt),
+                        knopf: "Übernehmen",
+                        fussnote: "Was du nicht auswählst, wird nicht übernommen und bleibt mit Grund an der Runde sichtbar.",
+                        ausfuehren: (best) => akt.rundeUebernehmen(r.id, best) });
+                    }}>
                       In den Plan übernehmen</Btn>)}
                   {r.status === "uebernommen" && (
                     <div style={{ fontSize: 13, color: C.ok }}>

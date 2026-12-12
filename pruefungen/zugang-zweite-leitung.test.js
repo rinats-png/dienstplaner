@@ -1,15 +1,17 @@
 /* ==========================================================================
    NEUER ZUGANG NACH EINGERICHTETEM ZWEITEM FAKTOR — ZWEITE LEITUNG
-   (I.10, Schalter CENTRIC_ZUGANG_ZWEITE_LEITUNG, Vorgabe aus)
+   (I.10, Schalter CENTRIC_ZUGANG_ZWEITE_LEITUNG, Vorgabe AN, nur „aus“ schaltet ab)
 
    Echte Handler (einladung.mjs, daten.mjs), Wegwerfablage, erfundene Daten.
 
-     - ohne Schalter: Sperren und neu Einladen wie bisher
-     - mit Schalter: Gab es für die Person schon einen Zugang mit zweitem
+     - „aus“: Sperren und neu Einladen wie früher
+     - Vorgabe (ohne Angabe): Gab es für die Person schon einen Zugang mit zweitem
        Faktor und gibt es eine weitere Leitung, braucht die Einladung deren
        Zugangscode und frischen Code aus der App
      - legitime Wege bleiben: Personen ohne früheren Faktor, Betrieb ohne
-       weitere Leitung
+       weitere Leitung, gewöhnliche Vorgänge
+     - Zustimmung gilt einmal und nur im Zeitfenster; verlorene Antworten
+     - andere Wege zum selben Zugang öffnen sich nicht
 
    Aufruf: npx vitest run pruefungen/zugang-zweite-leitung.test.js
    ========================================================================== */
@@ -42,7 +44,7 @@ const anfrage = async (handler, pfad, rumpf, token) => {
   return { status: a.status, roh, ...d };
 };
 
-const ROLLE = { p: "planer", y: "planer", m: "mitarbeiter", w: "planer" };
+const ROLLE = { p: "planer", y: "planer", m: "mitarbeiter", w: "planer", q: "planer" };
 const person = (id) => ({ id, vorname: "V", nachname: `N${id}`, rolle: ROLLE[id] || "leitung",
   bereich: "e1", status: "aktiv", personalnummer: `PN-${id}`, zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }] });
 const betrieb = (id, personen) => ({ id, name: `Haus ${id}`, status: "aktiv", einheiten: [{ id: "e1" }],
@@ -73,8 +75,19 @@ const Z = {
   /* m3: zwei Leitungen und eine Planung, für Änderungen an der Personalliste. */
   u: { person: "u", betrieb: 2, mandantId: "m3" }, v: { person: "v", betrieb: 2, mandantId: "m3" },
   w: { person: "w", betrieb: 2, mandantId: "m3" },
+  /* m4: zwei Leitungen und eine Planung (Ablauf, verlorene Antworten, andere Wege); n ist ein Leitungszugang ohne Person. */
+  d: { person: "d", betrieb: 3, mandantId: "m4" }, e: { person: "e", betrieb: 3, mandantId: "m4" },
+  q: { person: "q", betrieb: 3, mandantId: "m4" }, n: { person: null, betrieb: 3, mandantId: "m4" },
 };
 const F = {};
+
+const protokollText = async () => {
+  const { getStore } = await import("../server/lib/ablage.mjs");
+  const spur = getStore({ name: "centric-spur" });
+  return JSON.stringify(await Promise.all((await spur.list({ prefix: "" })).blobs
+    .map((x) => spur.get(x.key, { type: "json" }))));
+};
+const annehmen = (token) => anfrage(einladung, "/api/einladung/annehmen", { einladung: token });
 
 async function einrichten(name) {
   const code = Z[name].code;
@@ -126,7 +139,8 @@ beforeAll(async () => {
   CODES = await import("../server/lib/codes.mjs");
   const B = await import("../server/lib/bestand.mjs");
   await B.bestandSchreiben(laden(), RAUM, { version: 9, stand: 1, session: null,
-    mandanten: [betrieb("m1", ["a", "b", "c", "p", "m"]), betrieb("m2", ["x", "y"]), betrieb("m3", ["u", "v", "w"])] }, { durch: "Pruefung" });
+    mandanten: [betrieb("m1", ["a", "b", "c", "p", "m"]), betrieb("m2", ["x", "y"]), betrieb("m3", ["u", "v", "w"]),
+      betrieb("m4", ["d", "e", "q"])] }, { durch: "Pruefung" });
   let i = 0;
   for (const [name, z] of Object.entries(Z)) {
     i += 1;
@@ -135,14 +149,13 @@ beforeAll(async () => {
       rolle: ROLLE[name] || "leitung", person: z.person, betrieb: z.betrieb, mandantId: z.mandantId, demo: false,
       angelegt: "2026-01-01T00:00:00.000Z" });
   }
-  for (const name of ["a", "b", "c", "p", "x", "y", "u", "v", "w"]) await einrichten(name);
+  for (const name of ["a", "b", "c", "p", "x", "y", "u", "v", "w", "d", "e", "q", "n"]) await einrichten(name);
 });
 afterEach(() => { delete process.env.CENTRIC_ZUGANG_ZWEITE_LEITUNG; });
 afterAll(async () => { vi.useRealTimers(); await rm(wurzel, { recursive: true, force: true }); });
 
 describe("neuer Zugang und zweite Leitung", () => {
-  it("mit Schalter: eine Leitung allein bekommt keine Einladung für eine Person mit früherem Faktor", async () => {
-    process.env.CENTRIC_ZUGANG_ZWEITE_LEITUNG = "true";
+  it("Vorgabe: eine Leitung allein bekommt keine Einladung für eine Person mit früherem Faktor", async () => {
     const t = await angemeldet("a");
     await sperren(t, "p");
     const r = await einladen(t, "a", "p");
@@ -151,8 +164,7 @@ describe("neuer Zugang und zweite Leitung", () => {
     expect(r.einladung).toBeUndefined();
   });
 
-  it("mit Schalter: eigene Person, Zielperson, gesperrter Zugang, falscher Code aus der App zählen nicht", async () => {
-    process.env.CENTRIC_ZUGANG_ZWEITE_LEITUNG = "true";
+  it("Vorgabe: eigene Person, Zielperson, gesperrter Zugang, falscher Code aus der App zählen nicht", async () => {
     const t = await angemeldet("a");
     for (const zweite of [zweiteVon("a"), zweiteVon("p"), zweiteVon("x"),
       { zugangscode: Z.c.code, zweifaktor: "000000" }, { zugangscode: "NICHT-DA00-0000", zweifaktor: "000000" }]) {
@@ -162,8 +174,7 @@ describe("neuer Zugang und zweite Leitung", () => {
     }
   });
 
-  it("mit Schalter: mit der zweiten Leitung entsteht die Einladung und lässt sich einlösen", async () => {
-    process.env.CENTRIC_ZUGANG_ZWEITE_LEITUNG = "true";
+  it("Vorgabe: mit der zweiten Leitung entsteht die Einladung und lässt sich einlösen", async () => {
     const t = await angemeldet("a");
     const r = await einladen(t, "a", "p", zweiteVon("c"));
     expect(r.status, r.roh).toBe(200);
@@ -173,8 +184,7 @@ describe("neuer Zugang und zweite Leitung", () => {
     await einrichten("p");
   });
 
-  it("mit Schalter: das Sperren der anderen Leitungen hebt die Bedingung nicht auf", async () => {
-    process.env.CENTRIC_ZUGANG_ZWEITE_LEITUNG = "true";
+  it("Vorgabe: das Sperren der anderen Leitungen hebt die Bedingung nicht auf", async () => {
     const t = await angemeldet("a");
     await sperren(t, "b");
     await sperren(t, "c");
@@ -184,26 +194,39 @@ describe("neuer Zugang und zweite Leitung", () => {
     expect(r.zweiteLeitung).toBe("erforderlich");
   });
 
-  it("mit Schalter: Person ohne früheren Faktor wie bisher", async () => {
-    process.env.CENTRIC_ZUGANG_ZWEITE_LEITUNG = "true";
+  it("Vorgabe: Person ohne früheren Faktor wie bisher", async () => {
     const t = await angemeldet("a");
     await sperren(t, "m");
     const r = await einladen(t, "a", "m");
     expect(r.status, r.roh).toBe(200);
+    expect(r.ohneZweiteLeitung).toBeUndefined();
   });
 
-  it("mit Schalter: gibt es keine weitere Leitung, bleibt der bisherige Weg", async () => {
-    process.env.CENTRIC_ZUGANG_ZWEITE_LEITUNG = "true";
+  it("Vorgabe: gibt es keine weitere Leitung, bleibt der bisherige Weg", async () => {
     const t = await angemeldet("x");
     await sperren(t, "y");
     const r = await einladen(t, "x", "y");
     expect(r.status, r.roh).toBe(200);
+    expect(r.ohneZweiteLeitung).toBe(true);
+    const z = await anfrage(einladung, "/api/einladung/annehmen", { einladung: r.einladung });
+    expect(z.status, z.roh).toBe(200);
+    expect(await protokollText()).toContain("keine weitere Leitung");
   });
 
-  it("ohne Schalter: Sperren und neu Einladen wie bisher", async () => {
+  it.each(["", "false", "true", "0", "AUS", "aus "])("nur genau „aus“ schaltet ab (%j bleibt an)", async (wert) => {
+    process.env.CENTRIC_ZUGANG_ZWEITE_LEITUNG = wert;
+    const t = await angemeldet("a");
+    const r = await einladen(t, "a", "p");
+    expect(r.status, r.roh).toBe(403);
+    expect(r.zweiteLeitung).toBe("erforderlich");
+  });
+
+  it("mit „aus“: Sperren und neu Einladen wie früher", async () => {
+    process.env.CENTRIC_ZUGANG_ZWEITE_LEITUNG = "aus";
     const t = await angemeldet("a");
     const r = await einladen(t, "a", "p");
     expect(r.status, r.roh).toBe(200);
+    expect(r.ohneZweiteLeitung).toBeUndefined();
   });
 });
 
@@ -221,7 +244,6 @@ describe("Änderungen an der Personalliste durch die ausstellende Leitung", () =
     ["gelöscht", (m) => { m.personen = m.personen.filter((x) => x.id !== "v"); }],
     ["Personalnummer der Ausstellerin", (m) => { v(m).personalnummer = "PN-u"; }],
   ])("weitere Leitung %s: die Bedingung bleibt", async (_, aendern) => {
-    process.env.CENTRIC_ZUGANG_ZWEITE_LEITUNG = "true";
     const t = await angemeldet("u");
     await zurueck(t);
     await speichern(t, aendern);
@@ -241,7 +263,6 @@ describe("wer als weitere Leitung zählt", () => {
   };
 
   it.each(["planer", "kunde"])("die Person zählt, nicht die Rolle am Zugang (%s)", async (rolle) => {
-    process.env.CENTRIC_ZUGANG_ZWEITE_LEITUNG = "true";
     await rolleAmZugang(rolle);
     const t = await angemeldet("u");
     const ohne = await einladen(t, "u", "w");
@@ -252,7 +273,6 @@ describe("wer als weitere Leitung zählt", () => {
   });
 
   it("die zweite Leitung braucht einen Code aus der App, kein Wiederherstellungscode", async () => {
-    process.env.CENTRIC_ZUGANG_ZWEITE_LEITUNG = "true";
     const t = await angemeldet("u");
     const r = await einladen(t, "u", "w", { zugangscode: Z.v.code, zweifaktor: F.wiederherstellungV });
     expect(r.status, r.roh).toBe(403);
@@ -260,7 +280,6 @@ describe("wer als weitere Leitung zählt", () => {
   });
 
   it("ein abgewiesener Nachweis der zweiten Leitung bleibt in der Gesamtzählung, ein stimmender nicht", async () => {
-    process.env.CENTRIC_ZUGANG_ZWEITE_LEITUNG = "true";
     const { getStore } = await import("../server/lib/ablage.mjs");
     const gezaehlt = async () => (await getStore({ name: "centric-takt", consistency: "strong" }).list({ prefix: "" }))
       .blobs.filter((x) => x.key.startsWith("v:einladung-nachweis:gesamt:")).length;
@@ -278,7 +297,6 @@ describe("wer als weitere Leitung zählt", () => {
   });
 
   it("nach dem Ausscheiden mit gesperrtem Zugang zählt eine Leitung nicht mehr (keine Aussperrung)", async () => {
-    process.env.CENTRIC_ZUGANG_ZWEITE_LEITUNG = "true";
     const t = await angemeldet("u");
     await sperren(t, "v");
     const s = await speichern(t, (m) => { m.personen.find((x) => x.id === "v").status = "ausgeschieden"; });
@@ -299,7 +317,6 @@ describe("wer als weitere Leitung zählt", () => {
 
   /* Zuletzt: Eine Anonymisierung lässt sich nicht zurücknehmen. */
   it("eine nachträglich anonymisierte weitere Leitung mit nutzbarem Zugang zählt weiter", async () => {
-    process.env.CENTRIC_ZUGANG_ZWEITE_LEITUNG = "true";
     const g = await (await import("../server/lib/bestand.mjs")).bestandLesenStreng(laden(), RAUM);
     const m3 = g.bestand.mandanten.find((x) => x.id === "m3");
     m3.personen = ["u", "v", "w"].map(person);
@@ -312,5 +329,148 @@ describe("wer als weitere Leitung zählt", () => {
     if (!w.gesperrt) await sperren(t, "w");
     const r = await einladen(t, "u", "w");
     expect(r.status, r.roh).toBe(403);
+  });
+});
+
+/* Die folgenden Fälle bauen aufeinander auf (Betrieb m4, Zielperson q). */
+describe("Zustimmung: einmalig, befristet, verlorene Antworten", () => {
+  it("falsche und fehlende Angaben: je ein fester Satz, der nicht verrät, was nicht stimmt", async () => {
+    const t = await angemeldet("d");
+    await sperren(t, "q");
+    const ohne = await einladen(t, "d", "q");
+    expect(ohne.fehler).toContain("weitere Leitung mit ihrem Zugangscode");
+    const falsch = [];
+    for (const z of [{ zugangscode: "NICHT-DA00-0000", zweifaktor: "000000" }, { zugangscode: Z.e.code, zweifaktor: "000000" },
+      zweiteVon("d")]) falsch.push(await einladen(t, "d", "q", z));
+    for (const r of falsch) {
+      expect(r.status, r.roh).toBe(403);
+      expect(r.zweiteLeitung).toBe("erforderlich");
+    }
+    expect(new Set(falsch.map((r) => r.fehler)).size).toBe(1);
+    expect(falsch[0].fehler).toContain("nicht angenommen");
+  });
+
+  it("ein Code der weiteren Leitung aus einem früheren Zeitfenster gilt nicht", async () => {
+    const t = await angemeldet("d");
+    const alt = zweiteVon("e");
+    weiter(150);
+    const r = await einladen(t, "d", "q", alt);
+    expect(r.status, r.roh).toBe(403);
+    expect(r.zweiteLeitung).toBe("erforderlich");
+    expect(r.einladung).toBeUndefined();
+  });
+
+  it("Antwort verloren: erneut ausstellen braucht eine neue Zustimmung; die erste Einladung ist ungültig", async () => {
+    /* Frische Anmeldung mit Faktor: Die Ausstellerin braucht keinen eigenen Code, es zählt allein die Zustimmung. */
+    const t = await angemeldet("d");
+    const zweite = zweiteVon("e");
+    const rufen = (mit) => anfrage(einladung, "/api/einladung", { personId: "q", ...(mit ? { zweiteLeitung: mit } : {}) }, t);
+    const verloren = await rufen(zweite);
+    expect(verloren.status, verloren.roh).toBe(200);
+    for (const [r, satz] of [[await rufen(), "mit ihrem Zugangscode"], [await rufen(zweite), "nicht angenommen"]]) {
+      expect(r.status, r.roh).toBe(403);
+      expect(r.zweiteLeitung).toBe("erforderlich");
+      expect(r.fehler).toContain(satz);
+    }
+    const neu = await rufen(zweiteVon("e"));
+    expect(neu.status, neu.roh).toBe(200);
+    expect((await annehmen(verloren.einladung)).status).toBe(410);
+    const z = await annehmen(neu.einladung);
+    expect(z.status, z.roh).toBe(200);
+    expect((await annehmen(neu.einladung)).status).toBe(410);
+  });
+
+  it("Antwort beim Einlösen verloren: sperren und neu einladen verlangt wieder die Zustimmung", async () => {
+    const t = await angemeldet("d");
+    const belegt = await einladen(t, "d", "q", zweiteVon("e"));
+    expect(belegt.status, belegt.roh).toBe(409);
+    const s = await anfrage(daten, "/api/zugang-sperren", { alleDesBetriebs: false, pruefsumme: (Object.entries(
+      await K.alleKontenStreng(laden())).find(([, k]) => k.person === "q" && !k.gesperrt) || [])[0] }, t);
+    expect(s.gesperrt, s.roh).toBe(1);
+    const ohne = await einladen(t, "d", "q");
+    expect(ohne.status, ohne.roh).toBe(403);
+    const mit = await einladen(t, "d", "q", zweiteVon("e"));
+    expect(mit.status, mit.roh).toBe(200);
+  });
+
+  it("eine Einladung mit Zustimmung läuft wie jede andere nach sieben Tagen ab", async () => {
+    const t = await angemeldet("d");
+    const r = await einladen(t, "d", "q", zweiteVon("e"));
+    expect(r.status, r.roh).toBe(200);
+    weiter(8 * 24 * 3600);
+    expect((await annehmen(r.einladung)).status).toBe(410);
+  });
+});
+
+describe("Umgehungsversuche und andere Wege", () => {
+  it("dieselbe Personalnummer unter neuer Kennung zählt wie die Person mit früherem Faktor", async () => {
+    const B = await import("../server/lib/bestand.mjs");
+    const g = await B.bestandLesenStreng(laden(), RAUM);
+    const m4 = g.bestand.mandanten.find((x) => x.id === "m4");
+    m4.personen.push({ ...person("q2"), rolle: "planer", personalnummer: "PN-q" });
+    await B.bestandSchreiben(laden(), RAUM, g.bestand, { durch: "Pruefung" });
+    const t = await angemeldet("d");
+    const r = await einladen(t, "d", "q2");
+    expect(r.status, r.roh).toBe(403);
+    expect(r.zweiteLeitung).toBe("erforderlich");
+  });
+
+  it("der Code für den zweiten Faktor (Konto) entsteht ohne Konto nicht", async () => {
+    const t = await angemeldet("d");
+    weiter();
+    const r = await anfrage(einladung, "/api/einladung/faktorcode",
+      { personId: "q", bestaetigung: { zweifaktor: totp(F.d) } }, t);
+    expect(r.status, r.roh).toBe(404);
+    expect(r.code).toBeUndefined();
+  });
+
+  it("die Betreiberwege legen für den bestehenden Betrieb keinen Zugang an", async () => {
+    const t = await angemeldet("d");
+    const vorher = Object.keys(await K.alleKontenStreng(laden())).length;
+    const r = await anfrage(daten, "/api/zugaenge",
+      { bestand: RAUM, eintraege: [{ rolle: "planer", personId: "q" }] }, t);
+    expect(r.status, r.roh).toBe(403);
+    const S = await import("../server/lib/kundenraumschutz.mjs");
+    const lage = await S.raumLage(laden(), RAUM);
+    expect(S.neueZugaengeErlaubt(lage, false)).toBe(false);
+    expect(Object.keys(await K.alleKontenStreng(laden())).length).toBe(vorher);
+  });
+
+  it("ein Leitungszugang ohne Person kann die Zustimmung nicht nutzen und erfährt den Weg", async () => {
+    const t = await angemeldet("n");
+    const r = await einladen(t, "n", "q", zweiteVon("e"));
+    expect(r.status, r.roh).toBe(403);
+    expect(r.fehler).toContain("persönlichen Leitungszugang");
+    expect(r.zweiteLeitung).toBeUndefined();
+    expect(r.einladung).toBeUndefined();
+  });
+
+  it("ein Zugang ohne Person (auch einer Leitung) zählt nicht als Zustimmung", async () => {
+    const t = await angemeldet("d");
+    const r = await einladen(t, "d", "q", zweiteVon("n"));
+    expect(r.status, r.roh).toBe(403);
+    expect(r.zweiteLeitung).toBe("erforderlich");
+    expect(r.einladung).toBeUndefined();
+  });
+
+  it("gewöhnliche Vorgänge brauchen keine zweite Leitung", async () => {
+    const t = await angemeldet("d");
+    const g = await lesen(t);
+    nr += 1;
+    const a = await daten(new Request(`http://${WIRT}/api/bestand`, { method: "PUT", headers: { host: WIRT,
+      origin: `http://${WIRT}`, "content-type": "application/json", authorization: `Bearer ${t}`,
+      "x-forwarded-for": `10.66.1.${nr % 250}` }, body: JSON.stringify({ bestand: g.bestand, etag: g.etag }) }), {});
+    expect(a.status).toBe(200);
+    await sperren(t, "n");
+  });
+
+  it("Notweg: Kann die einzige weitere Leitung nicht zustimmen, bleibt es zu — bis der Betreiber „aus“ setzt", async () => {
+    const t = await angemeldet("d");
+    await sperren(t, "e");
+    const zu = await einladen(t, "d", "q");
+    expect(zu.status, zu.roh).toBe(403);
+    process.env.CENTRIC_ZUGANG_ZWEITE_LEITUNG = "aus";
+    const auf = await einladen(t, "d", "q");
+    expect(auf.status, auf.roh).toBe(200);
   });
 });

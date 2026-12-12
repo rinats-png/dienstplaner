@@ -58,7 +58,8 @@ export function einleitung(rolle, ids, einheit) {
 export function ModulArbeitsplatz({ sitz, akt, liste = BRANCHENMODULE, ohneTitel = false }) {
   const m = sitz && sitz.mandant;
   const dienstarten = (m && Array.isArray(m.dienstarten) ? m.dienstarten : []).filter((d) => d && d.id);
-  const [tag, setTag] = useState(betriebstag());
+  /* Wie in kern.jsx: Ein geleertes Datumsfeld behält den letzten Tag. */
+  const [{ feld, tag }, setTagWahl] = useState(() => ({ feld: betriebstag(), tag: betriebstag() }));
   const [dienstId, setDienstId] = useState(dienstarten[0] ? dienstarten[0].id : "");
   const ids = arbeitsplatzModule(sitz, liste);
   if (!m || !ids.length)
@@ -75,10 +76,11 @@ export function ModulArbeitsplatz({ sitz, akt, liste = BRANCHENMODULE, ohneTitel
     !ohneTitel && h("h2", { style: { margin: 0, fontSize: 18 } }, "Branchenmodule"),
     h("p", { style: { margin: 0 } }, einleitung(sitzungsRolle(sitz), ids, einheit)),
     h("div", { style: { display: "flex", gap: 8, flexWrap: "wrap" } },
-      h("label", { style: FELD }, "Tag", h("input", { type: "date", value: tag, onChange: (e) => setTag(e.target.value) })),
+      h("label", { style: FELD }, "Tag", h("input", { type: "date", value: feld, onChange: (e) => { const v = e.target.value; setTagWahl((w) => ({ feld: v, tag: v || w.tag })); } })),
       mitBereichen && dienstarten.length > 0 && h("label", { style: FELD }, "Dienst",
         h("select", { value: dienstId, onChange: (e) => setDienstId(e.target.value) },
           dienstarten.map((d) => h("option", { key: d.id, value: d.id }, d.name || d.id))))),
+    !feld && h("p", { role: "status", style: { margin: 0 } }, `Kein Tag gewählt — angezeigt wird weiter der ${tag.split("-").reverse().join(".")}.`),
     oberflaechen.map((x) => h("section", { key: x.modul, style: RAHMEN, "aria-label": x.titel },
       !(ohneTitel && oberflaechen.length === 1) && h("h3", { style: { margin: 0, fontSize: 15 } }, x.titel),
       x.ansicht(basis))));

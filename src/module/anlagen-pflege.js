@@ -18,7 +18,7 @@
 import { createElement as h, useState } from "react";
 import { istAnlage, pruefeAnlage, ANLAGE_ART, ANLAGEN_GRENZEN, anlageVerweise } from "../../server/lib/modul-anlagen.mjs";
 import { AnlagenUebersicht } from "./anlagen.jsx";
-import { RAHMEN, FELD, EINGABE, ZEILE, UEBERSCHRIFT, knopf, liste, neueKennung, meldungZeile, statusZeile, modulSchreibeVon, NUR_PLANUNG } from "./modul-pflege.js";
+import { RAHMEN, FELD, EINGABE, ZEILE, UEBERSCHRIFT, knopf, liste, neueKennung, meldungZeile, statusZeile, modulSchreibeVon, NUR_PLANUNG, useSpeicherStatus } from "./modul-pflege.js";
 
 const WOCHENTAGE = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"];
 const NAME_MAX = 80;
@@ -100,7 +100,7 @@ export function AnlagenPflege({ m, datum, schreibe }) {
   const gespeichert = liste(m && m.betriebsmittel).filter(istAnlage);
   const [entwurf, setEntwurf] = useState(gespeichert);
   const [meldung, setMeldung] = useState("");
-  const [status, setStatus] = useState("");
+  const [status, setStatus, warte] = useSpeicherStatus();
   if (!schreibe) return h("p", null, `Anlagen: ${NUR_PLANUNG}`);
   const dienstarten = liste(m.dienstarten).filter((d) => d.id);
   const fehler = anlagenFehler(entwurf);
@@ -125,9 +125,9 @@ export function AnlagenPflege({ m, datum, schreibe }) {
     h("div", { style: ZEILE },
       knopf("Anlage hinzufügen", () => setEntwurf([...entwurf, { id: neueKennung("anl", liste(m.betriebsmittel).map((x) => x.id)), art: ANLAGE_ART, name: "" }]))),
     meldungZeile(meldung || (geaendert ? fehler : "")),
-    statusZeile(status),
+    statusZeile(geaendert ? "" : status),
     h("div", { style: ZEILE },
-      knopf("Anlagen übernehmen", () => { schreibe("betriebsmittel", betriebsmittelMitAnlagen(m.betriebsmittel, entwurf)); setMeldung(""); setStatus("Anlagen übernommen — wird gespeichert."); },
+      knopf("Anlagen übernehmen", () => { const neu = betriebsmittelMitAnlagen(m.betriebsmittel, entwurf); schreibe("betriebsmittel", neu); setMeldung(""); warte("Anlagen übernommen — wird gespeichert.", m, "betriebsmittel", neu); },
         { disabled: !geaendert || !!fehler }),
       knopf("Anlagen verwerfen", () => { setEntwurf(gespeichert); setMeldung(""); setStatus(""); }, { disabled: !geaendert })));
 }

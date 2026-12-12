@@ -1,9 +1,9 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { ISTDATEN_TEXT } from "../istdaten.js";
 import { einheitAm, imDienst } from "../../server/lib/fachpruefung.mjs";
-import { addDays, montag, dauer, fenster, stundengrenzeHinweis, istNachtdienst } from "../regelwerk.js";
+import { addDays, montag, dauer, fenster, arbeitsEnde, stundengrenzeHinweis, istNachtdienst } from "../regelwerk.js";
 import { heute, fLang, fKurz } from "./datum.js";
-import { n1, sgn } from "./format.js";
+import { n1, sgn, zweiterZeiten } from "./format.js";
 import { stufeRang, ruhezeitStufe } from "../warnstufen.js";
 import { pruefeSchicht as ppugvPruefen } from "../ppugv.js";
 import { abwesenheitAm, personTag, kontoPrognose, pruefen, wochenStundenGeplant, hindernisBefunde, istFachkraft } from "./fachlogik.js";
@@ -119,7 +119,9 @@ export function folgenPruefen(m, person, datum, dienstId) {
      Bewertbares und die Wochenstundengrenze. Kein Befund doppelt. */
   const bef = hindernisBefunde(m, person, datum, da);
   const hind = bef.filter((b) => stufeRang(b.stufe) >= 2).map((b) => b.text);
-  const hinweise = bef.filter((b) => b.stufe === "hinweis").map((b) => ({ art: "warn", text: b.text }));
+  /* Die Nachbartage nennt die Schleife unten selbst (ab dem zweiten Abschnitt): kein doppelter Ruhezeit-Hinweis. */
+  const hinweise = bef.filter((b) => b.stufe === "hinweis"
+    && !(b.regel === "ruhezeitGeteilt" && (b.tag === addDays(datum, -1) || b.tag === addDays(datum, 1)))).map((b) => ({ art: "warn", text: b.text }));
   const grenze = stundengrenzeHinweis(person, da, datum, () => wochenStundenGeplant(m, person, datum));
   if (grenze) hinweise.push({ art: "warn", text: grenze.text });
   const map = Object.fromEntries(m.dienstarten.map((x) => [x.id, x]));
@@ -131,8 +133,9 @@ export function folgenPruefen(m, person, datum, dienstId) {
     if (!t.dienstId) continue;
     const other = map[t.dienstId];
     if (!other) continue;
-    const [nS, nE] = fenster(datum, da);
-    const [oS, oE] = fenster(dd, other);
+    /* Ruhezeit ab Ende der täglichen Arbeitszeit (geteilter Dienst: letzter Abschnitt) bis zum Beginn des ersten. */
+    const [nS] = fenster(datum, da), nE = arbeitsEnde(datum, da);
+    const [oS] = fenster(dd, other), oE = arbeitsEnde(dd, other);
     const ruhe = off > 0 ? (oS - nE) / 60 : (nS - oE) / 60;
     /* Dieselbe Bewertung wie in hindernisBefunde (ruhezeitStufe): Gesetz
        unterschritten → danger, nur Betriebsgrenze → warn. Bis WP-11 rechnete
@@ -140,8 +143,8 @@ export function folgenPruefen(m, person, datum, dienstId) {
     const rs = ruhezeitStufe(ruhe, m.einstellungen.ruhezeit);
     hinweise.push({ art: rs === "recht" ? "danger" : rs ? "warn" : "info",
       text: off > 0
-        ? `Am Folgetag ${fKurz(dd)} bereits ${other.name} (${other.start}–${other.ende}) — Ruhezeit ${n1(Math.max(0, ruhe))} h`
-        : `Am Vortag ${fKurz(dd)} bereits ${other.name} (${other.start}–${other.ende}) — Ruhezeit ${n1(Math.max(0, ruhe))} h` });
+        ? `Am Folgetag ${fKurz(dd)} bereits ${other.name} (${other.start}–${other.ende}${zweiterZeiten(other)}) — Ruhezeit ${n1(Math.max(0, ruhe))} h`
+        : `Am Vortag ${fKurz(dd)} bereits ${other.name} (${other.start}–${other.ende}${zweiterZeiten(other)}) — Ruhezeit ${n1(Math.max(0, ruhe))} h` });
   }
   // Dienste in Folge nach der Einteilung
   let serie = 1;
@@ -173,7 +176,7 @@ export function anfrageText(m, datum, dienstId, fehlt) {
     `${m.name} — kurzfristige Dienstanfrage`,
     ``,
     `${fLang(datum)}`,
-    `${da ? `${da.name}, ${da.start} bis ${da.ende} Uhr` : dienstId}`,
+    `${da ? `${da.name}, ${da.start} bis ${da.ende}${zweiterZeiten(da, " bis ")} Uhr` : dienstId}`,
     da && da.ort ? `Ort: ${da.ort}` : ``,
     fehlt > 0 ? `Es fehlen ${fehlt} Personen.` : `Verstärkung gesucht.`,
     ``,

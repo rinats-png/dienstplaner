@@ -49,9 +49,10 @@ export function Handbuch({ sitz, akt, gehZu }) {
       <H1>Handbuch</H1>
       <Card>
         <Leer titel="Das Handbuch ließ sich nicht nachladen" symbol="offline"
-          text="Der Inhalt wird beim Öffnen geholt; dabei ist die Verbindung abgebrochen. Alles andere in der Anwendung ist davon nicht betroffen."
-          aktion={<Btn kind="primary" onClick={() => { setLadefehler(null); handbuchLaden()
-            .then(setAlle).catch(() => setLadefehler(true)); }}>Erneut versuchen</Btn>} />
+          text="Der Inhalt wird beim Öffnen geholt. Entweder ist die Verbindung abgebrochen, oder inzwischen gibt es eine neue Fassung der Anwendung – dann hilft „Seite neu laden“. Alles andere ist davon nicht betroffen."
+          aktion={<><Btn kind="primary" onClick={() => { setLadefehler(null); handbuchLaden()
+            .then(setAlle).catch(() => setLadefehler(true)); }}>Erneut versuchen</Btn>{" "}
+            <Btn onClick={() => window.location.reload()}>Seite neu laden</Btn></>} />
       </Card>
     </div>);
 

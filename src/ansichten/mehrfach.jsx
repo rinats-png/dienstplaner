@@ -87,7 +87,7 @@ export function Mehrfach({ sitz, akt, onClose }) {
         <Btn kind="quiet" onClick={onClose}>Abbrechen</Btn>
         <Btn kind="primary" disabled={!betroffen} onClick={() => {
           if (art === "dienst") akt.mehrfachDienst(f.personen, f.von, f.bis, f.dienstId);
-          else akt.mehrfachAbwesenheit(f.personen, f.von, f.bis, abwArtId);
+          else if (akt.mehrfachAbwesenheit(f.personen, f.von, f.bis, abwArtId) === false) return;
           onClose(); }}>
           {betroffen} Einträge ändern</Btn>
       </div>

@@ -50,6 +50,20 @@ export function mitVorlaeufigen(tab, pid, ereignisse) {
   return t;
 }
 
+/**
+ * Fehlt im geladenen Bestand ein Stempel, den der Server schon quittiert hat? So bei einem zweiten Reiter desselben
+ * Geräts: Bestätigt der andere, liegt hier noch der alte Stand — die Stempeluhr böte „Einstempeln“ erneut an.
+ */
+export function stempelFehlen(m, pid, ereignisse) {
+  return (Array.isArray(ereignisse) ? ereignisse : []).some((ev) => {
+    const q = ev && ev.zustand === "bestaetigt" ? ev.quittung : null;
+    if (!pid || !q || !q.datum || !q.zeit) return false;
+    const e = ((m && m.einstempeln) || {})[`${pid}|${q.datum}`];
+    const feld = ev.art === "start" ? "start" : "ende";
+    return !(e && (e[feld] === q.zeit || (e.abschnitt2 && e.abschnitt2[feld] === q.zeit)));
+  });
+}
+
 /** Eine frische, möglichst genaue Messung je Stempelereignis (Geo-Spezifikation B4). */
 export const POSITION_OPTIONEN = Object.freeze({ enableHighAccuracy: true, timeout: 10000, maximumAge: 0 });
 

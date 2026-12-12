@@ -278,6 +278,10 @@ button.kachel{cursor:pointer; display:block; width:100%;}
 .listenzeile:last-child{border-bottom:0;}
 .listenzeile.klick{cursor:pointer; transition:background .14s;}
 .listenzeile.klick:hover{background:${C.bg};}
+/* Lange Befundliste (Prüfung, weit über 1 000 Zeilen): Zeilen außerhalb des Bildes nicht gestalten und umbrechen.
+   Sie bleiben im DOM (Tastatur, Vorlesesoftware, Seitensuche); gedruckt wird alles. */
+.listenzeile.befund-zeile{content-visibility:auto; contain-intrinsic-size:auto 90px;}
+@media print{ .listenzeile.befund-zeile{content-visibility:visible;} }
 .zeit-ziffern{font-variant-numeric:tabular-nums;}
 
 /* Startseite: Einrichtung und Untergrenzen nebeneinander */

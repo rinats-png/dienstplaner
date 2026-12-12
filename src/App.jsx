@@ -13,7 +13,7 @@ import { addDays } from "./regelwerk.js";
 
 
 
-import { csvFeld, csvText } from "./csvfeld.js";
+import { csvFeld, csvText, csvDatei } from "./csvfeld.js";
 import { v4ThemaMerken, v4ThemaGemerkt, v4SystemthemaBeobachten } from "./v4/thema.js";
 import { v4AppStil } from "./v4/app-stil.js";
 import { v4AppVariablen, v4RadienVariablen } from "./v4/stil.js";
@@ -264,6 +264,8 @@ import { Dienstbuch } from "./ansichten/dienstbuch.jsx";
 import { Schnellbesetzung } from "./ansichten/schnellbesetzung.jsx";
 import { Warndialog } from "./ansichten/warndialog.jsx";
 import { Einteilungsfragen } from "./app/einteilungsfrage.jsx";
+import { mitRuheWarnung } from "./lib/ruhewarnung.js";
+import { RuheWarnung } from "./app/ruhewarnung.jsx";
 import { Betriebsmittel } from "./ansichten/betriebsmittel.jsx";
 import { Kommandoleiste } from "./ansichten/kommandoleiste.jsx";
 import { Untergrenzen } from "./ansichten/untergrenzen.jsx";
@@ -603,9 +605,11 @@ kbd.taste{display:inline-flex; align-items:center; justify-content:center; min-w
 /* Rechtstexte: auf dem Telefon steht die Auswahl über dem Text, nicht daneben */
 @media (max-width: 900px){ .rechtsraster{grid-template-columns:1fr !important; gap:16px !important;}
   .rechtsraster > nav{flex-direction:row !important; position:static !important; overflow-x:auto;} }
+/* transition-property:none: allein mit der kurzen Dauer startete jeder Themenwechsel an jedem Element einen Übergang
+   (Vorgabe transition-property:all) — in „Prüfung“ (~19 600 Elemente) sekundenlange Stilberechnung. */
 @media (prefers-reduced-motion: reduce){
   *{animation-duration:.01ms !important; animation-iteration-count:1 !important;
-    transition-duration:.01ms !important;}
+    transition-property:none !important; transition-duration:.01ms !important;}
   .toast-uhr i{animation:none; opacity:.5;}
   .toast{animation:none;}
   .sheet-back{animation:none;}
@@ -1002,7 +1006,7 @@ function BetriebsratAuswertung({ sitz, melde }) {
     const kopf = ["Monat", "Einheit", ...SPALTEN.map(([, l]) => l)].map(csvFeld).join(";");
     /* Einheitsnamen sind frei benennbar: maskiert und gegen Formel-Injection geschützt (WP-27b, B6). */
     const reihen = a.zeilen.map((z) => [csvFeld(z.monat), csvText(einheit(z.einheitId)), ...SPALTEN.map(([k]) => csvFeld(zelle(z, k)))].join(";"));
-    if (lade(`auswertung-betriebsrat-${a.stand}.csv`, [kopf, ...reihen].join("\n"), "text/csv;charset=utf-8")) melde("Auswertung als CSV gespeichert.");
+    if (lade(`auswertung-betriebsrat-${a.stand}.csv`, csvDatei([kopf, ...reihen]), "text/csv;charset=utf-8")) melde("Auswertung als CSV gespeichert.");
   };
   return (
     <div>
@@ -1042,6 +1046,7 @@ function AppInnen() {
   const [assist, setAssist] = useState(false);
   const [eskal, setEskal] = useState(null);
   const [warnung, setWarnung] = useState(null);
+  const [ruheWarnungen, setRuheWarnungen] = useState([]); // geteilter Dienst: reine Anzeige (lib/ruhewarnung.js)
   const [einteilungsfragen, setEinteilungsfragen] = useState([]);   // Abwesenheit trifft Einteilungen
   const [ausgl, setAusgl] = useState(null);
   const [konflikt, setKonflikt] = useState(false);
@@ -1327,7 +1332,7 @@ function AppInnen() {
       onFachbefunde: (d) => setFachFrage(d),
       onNachtrag: (lage) => setNachtragFrage(lage),
       onFehler: (lage) => setNichtGespeichert(lage),
-      onGespeichert: (b) => { zustellungAnstossen(b); setNichtGespeichert((l) => (l && l.art === "regel" ? null : l)); },   // W9-B7: Regelsperre korrigiert und gespeichert
+      onGespeichert: (b) => { zustellungAnstossen(b); setNichtGespeichert(SP.lageNachSpeichern); },   // W9-B7: Regelsperre; auch Störung nach erneutem Senden
       onServerstand: (st) => setDb((s) => vertragsstandUebernehmen(s, st)),
       /* WP-48.5 Teil 2 (nur Teilweg): Frage je Zelle/Feld bzw. „neu laden". Bestand der Schreibvorgang nur aus dem
          automatischen Lauf beim Öffnen (Urlaubshinweis, WP-48-GB) und hat die Person seitdem nichts geändert, wird
@@ -1495,7 +1500,7 @@ function AppInnen() {
            bestandFuerRolle). Ohne den Rückfall auf die leere Liste brach
            hier jede Änderung einer beschäftigten Person — „next.protokoll
            is not iterable" — und am Telefon ging kein Antrag mehr hinaus. */
-        return text ? { ...next, protokoll: [{ id: uid("l"), zeit: new Date().toLocaleString("de-DE"), text }, ...(next.protokoll || [])].slice(0, 200) } : next;
+        return text && next !== m ? { ...next, protokoll: [{ id: uid("l"), zeit: new Date().toLocaleString("de-DE"), text }, ...(next.protokoll || [])].slice(0, 200) } : next;   // abgewiesen: kein Eintrag
       }) };
     });
     const bLog = (s, text) => ({ ...s, protokoll: [{ id: uid("l"), zeit: new Date().toLocaleString("de-DE"), text }, ...(s.protokoll || [])].slice(0, 300) });
@@ -1611,7 +1616,7 @@ function AppInnen() {
     const aktKontext = { bLog, db, jetzt, mUpd, melde, ref, serverstandNachladen, setAntragVon, setAssist, setAusgabe, setAusgl, setDetail, setEinf, setEinteilungsfragen, setEskal, setImp, setKmd, setKrank, setMehrfach, setNotizDlg, setNwDlg, setSchnell, setVerfDlg, setView, setVorbelegung, setWarnung, setWizard, setWunschDlg, sitz, stempelUebernehmen, upd, wer, ym,
       /* akt entsteht erst mit diesem useMemo: beim Aufruf lesen, nicht beim Aufbau. */
       get akt() { return akt; } };
-    return {
+    return mitRuheWarnung({
       /* Kurze Rückmeldung am unteren Rand. Bausteine, die selbst mit dem
          Server reden, brauchen sie — bisher hatte nur AppInnen sie. */
       melde,
@@ -1650,7 +1655,7 @@ function AppInnen() {
       ...aktionenBranchen(aktKontext),
       ...aktionenAssistenz(aktKontext),
       ...aktionenAusgaben(aktKontext), entwurfKontext: () => aktKontext, /* P18-10: Kontext der EntwurfAnsicht (Monatsplan) */
-    };
+    }, () => ((ref.current || {}).mandanten || []).find((x) => x.id === ref.current.session.mandantId) || null, setRuheWarnungen);
   }, [melde, ym, sitz]);
 
   /* WP-07: Stempelpuffer — senden beim Start, bei Netz und im Vordergrund;
@@ -1659,7 +1664,8 @@ function AppInnen() {
   aktRef.current = akt;
   const [, setPufferStand] = useState(0);
   useEffect(() => SP.stempelBeobachten(() => setPufferStand((n) => n + 1)), []);
-  useEffect(() => SP.stempelSyncEinrichten((ev, d) => { if (aktRef.current) aktRef.current.stempelQuittung(ev, d); }), []);
+  useEffect(() => SP.stempelSyncEinrichten((ev, d) => { if (aktRef.current) aktRef.current.stempelQuittung(ev, d); },
+    (liste) => { if (aktRef.current) aktRef.current.stempelFremd(liste); }), []);
   usePersoenlicheWirkung(sitz, setView);
 
   /* WP-37: Verknüpfungen des Manifests (/?ansicht=meine, /?ansicht=krank).
@@ -2095,6 +2101,7 @@ function AppInnen() {
       {warnung && !istBetreiber && <Warndialog sitz={sitz} vorgang={warnung} onClose={() => setWarnung(null)} />}
       {!istBetreiber && <Einteilungsfragen fragen={einteilungsfragen} setFragen={setEinteilungsfragen}
         m={sitz.mandant} akt={akt} />}
+      {!istBetreiber && <RuheWarnung warnungen={ruheWarnungen} onClose={() => setRuheWarnungen([])} />}
 
       <Sheet open={!!ausgabe} onClose={() => setAusgabe(null)} titel={ausgabe ? ausgabe.titel : ""} width={740}>
         {/* W153: Ein Hinweis (z. B. Löschlauf „Nicht ausführbar“) ist Lesetext, keine Datei zum Kopieren — ohne Feld, ohne Knopf. */}
@@ -2192,14 +2199,15 @@ function AppInnen() {
         </Fenster>)}
       {/* W196 Ende */}
 
-      {hinweis && (
-        <div className="toast" role="status" aria-live="polite">
+      {/* Die Live-Region steht immer im Dokument (wie in der Telefonschale): eine erst mit dem Text entstehende wird oft überhört. */}
+      <div role="status" aria-live="polite">{hinweis && (
+        <div className="toast">
           <span style={{ flex: 1 }}>{hinweis}</span>
           {verlauf.current.length > 0 && (<>
             <button onClick={() => { akt.zurueck(); setHinweis(null); }}>Rückgängig</button>
             <span className="toast-uhr"><i /></span>
           </>)}
-        </div>)}
+        </div>)}</div>
     </div></BlattHinweis.Provider>);
 }
 

@@ -145,7 +145,7 @@ export function aktionenStammdaten(k) {
         melde(`${neue.length} Personen übernommen.`
           + (neuE || neuQ ? ` Neu angelegt: ${neuE} Einheiten, ${neuQ} Qualifikationen.` : "")
           + (uebersprungen.length ? ` Übersprungen: ${uebersprungen.map((u) => u.fehler).join("; ")}.` : ""));
-        return { ...org.mandant, personen: [...m.personen, ...neue] };
+        return neue.length || neuE || neuQ ? { ...org.mandant, personen: [...m.personen, ...neue] } : m;
       }, "Personal importiert"),
       /* M-8: bezug = Kennung des berichtigten Eintrags (Art „berichtigung“); Wer und Wann setzt der Server. */
       dienstbuchEintrag: (datum, art, text, einheitId = null, bezug = null) => mUpd((m) => ({ ...m, dienstbuch: [

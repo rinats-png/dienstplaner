@@ -5,7 +5,7 @@
    unverändert herausgelöst. Die Frage „ist dieses Merkmal gebucht und nutzbar?“ (Pakete) steht in server/lib/paketliste.mjs; der
    Rechenkern nutzt sie als Vorgabe und lässt sie über einen Haken ersetzen (merkmalPruefungSetzen / mitMerkmalen).
    ========================================================================== */
-import { addDays, aufgabeGedeckt, aufgabeSchwere, ersatzruhetage, fenster, uhrversatz, alterAm, pauseGenuegt, pausenAnwesenheit, pausenLuecke, brutto, tagesgrenzeVerletzt, bruttoAm, pausePflicht, HOECHST_TAG, dow, freieSonntage, FREIE_SONNTAGE_MIN, vorsorgeFaellig, stundengrenzeAusRegeln, dauer, montag, schutzEinsatz, regelMaengel, ruhezeitLage, ruhezeitAusgenommen, RUHEZEIT_GESETZ } from "../regelwerk.mjs";
+import { addDays, aufgabeGedeckt, aufgabeSchwere, ersatzruhetage, alterAm, pauseGenuegt, pausenAnwesenheit, pausenLuecke, brutto, tagesgrenzeVerletzt, bruttoAm, pausePflicht, HOECHST_TAG, dow, freieSonntage, FREIE_SONNTAGE_MIN, vorsorgeFaellig, stundengrenzeAusRegeln, dauer, montag, schutzEinsatz, regelMaengel, ruhezeitLage, ruhezeitAusgenommen, RUHEZEIT_GESETZ, ruhezeitStunden, between } from "../regelwerk.mjs";
 import { kannMerkmal } from "../paketliste.mjs";
 import { geteiltInaktivZusammenfassung, geteiltSpanneBefund } from "../modul-geteilterdienst.mjs";
 import { regelwertAnwenden } from "../branchenmodule.mjs";
@@ -102,12 +102,15 @@ export function pruefen(m, von, bis) {
           if (da && !ruhezeitAusgenommen(da)) reihe.push({ d, da }); }
       }
       for (let i = 1; i < reihe.length; i++) {
-        const [, e1] = fenster(reihe[i - 1].d, reihe[i - 1].da); const [s2] = fenster(reihe[i].d, reihe[i].da);
-        /* Über die Zeitumstellung hinweg ist die Ruhezeit eine Stunde kürzer
+        /* § 5 Abs. 1 ArbZG: Die Ruhezeit beginnt am Ende der täglichen Arbeitszeit — beim geteilten Dienst am Ende des letzten
+           Abschnitts, sie endet mit dem Beginn des ersten (ruhezeitStunden, wie die Ist-Zeit-Hinweise). Im abgeschlossenen
+           Monat bleibt die Prüfung, wie sie war (nur erster Abschnitt).
+           Über die Zeitumstellung hinweg ist die Ruhezeit eine Stunde kürzer
            oder länger, als die Uhr zeigt. Im März wurden aus elf Stunden auf
            dem Plan zehn in Wirklichkeit — ein Verstoß gegen § 5 Abs. 1 ArbZG,
            den die Prüfung nicht sah. */
-        const ruhe = (s2 - e1 + uhrversatz(e1, s2)) / 60;
+        const davor = eingefrorenerTag(m, p, reihe[i].d) === undefined ? reihe[i - 1].da : { ...reihe[i - 1].da, zweiterAbschnitt: null };
+        const ruhe = ruhezeitStunden(reihe[i - 1].d, davor, reihe[i].da, between(reihe[i - 1].d, reihe[i].d));
         if (ruhe < ruheLage.stunden && reihe[i].d >= von && reihe[i].d <= bis)
           /* Schwere = Rechtsstufe der Einsatzprüfung (ruhezeitStufe): unter 11 h gesetzlich → „danger" (die Einteilung sperrt,
              ruhezeitGesetz); ab 11 h unter einer strengeren Betriebsgrenze → „warn" (ruhezeitBetrieb, sperrt nicht). Bis

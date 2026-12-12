@@ -87,3 +87,10 @@ entschieden, die Restrisiken A1 bis A4 und N3 (Notiz in `work-packages.json`) si
 - **Weiter offen (Entscheidung oder Daten nötig, nicht gebaut):** A1/A2 (Alteinträge mit leerer oder negativer Pause kennzeichnen): P2-16 Variante A ist
   entschieden, verlangt aber vorab einen Erkennungslauf auf einer Sicherungskopie (nur mit Produktivdaten möglich); A3 (Kennzeichnung in den eigenen
   Ansichten der Beschäftigten, Oberfläche, nicht ohne Browserprüfung); A4 (Abschlusssperre: P2-6 b / P2-12 Schritt 3 offen).
+
+## Unabhängige Durchsicht 2026-12-12 (Zweig `fertig/rev07-1212`, Basis `rel4/kandidat-1112` 88e50c2f)
+
+Korrektur- und Antragskette durchgesehen (Rechte, Mandant, eigene Zeit, überholte Anträge, Sperren). Ein kleiner Fehler belegt und behoben: Beginn oder
+Ende, die nicht als Text ankamen, führten in `korrekturAnhaengen` und `antragStellen` zu einer Ausnahme (Serverfehler) statt zu 422; gespeichert wurde
+dabei nichts. Test in `wp14c-folgebefunde.test.js` (rot ohne, grün mit Änderung). `wp14c-folgebefunde`, `wp14c-nachbesserung` und die Korrekturprüfungen
+(`pruefungen/*korrektur*`) grün, `npm run lint` ohne Fehler. Status unverändert.

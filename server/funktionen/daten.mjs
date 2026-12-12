@@ -34,7 +34,7 @@ import { schutzKonfliktMitteilungen, schutzEntferntAnzahl } from "../lib/bestaet
 import { fachpruefungUebermittlungAsync, sperreAntwort, strukturAenderung, strukturBremse, letzteLaufzeit,
   wiederherstellungsPruefung, wiederherstellungsBerichtZeile, WIEDERHERSTELLEN_GRENZEN } from "../lib/schutzdurchsetzung.mjs";
 import { pruefeGestalt, schrumpfung, SICHERUNGSSCHWELLE, mandantenKennungenGeprueft, uebergabenAngleichen,
-  personenAngleichen, personenFehler, dienstartenFehler, dienstartenAngleichen, kalendertagFehlerSchritte, erfassungPauseFehlerSchritte,
+  personenAngleichen, personenFehler, dienstartenFehler, dienstartenAngleichen, kalendertagFehlerSchritte, erfassungPauseFehlerSchritte, erfassungZweiterAbschnittFehler,
   pruefeGestaltSchritte } from "../lib/gestalt.mjs";
 import { einheitenBedarfAngleichen, einheitenBedarfFehler } from "../lib/einheitsbedarf.mjs";
 import { einsatzbereicheAngleichen } from "../lib/einsatzbereiche.mjs";
@@ -54,7 +54,7 @@ import { kontoLesen, kontoLesenStreng, kontoSchreiben, kontoAendern, alleKonten,
 import { demoAn, teilwegAn, abschlussSegmentweiseAn, abschlussOhneSperreAn, stempelSegmentweiseAn, bestandStromAn, bestandFensterAn, schichtmodellPflegeAn, schichtmodellWirkungWirksam,
   lohnartenEditorAn, lohnSchalterFuer, mehrarbeitWahlAn, zuschlagsbasisAn, klaerungAn,
   zweiteFreigabeAn, zweiteFreigabeFuer, stornoFuer, folgemonateFuer, lohnStichtagRoh, ausnahmeGesetzlichAn, lohnfreigabePersonAn,
-  modulBerichtigungAn, tarifwechselAn, loeschwegKontrolliertAn, planNachtragAn, klaerungsfristAn, brGeltungServerAn, brZustaendigkeitVorbereitungAn, regelregisterSchreibenAn, klaerungsberichtAn, vertragsdatenAn, zeitmodellZwei, zeitPlausibilitaetAn, einsatzAuswertungAn, vorgabenProbelaufAn, leitstandHinweiseAn } from "../lib/schalter.mjs";
+  modulBerichtigungAn, tarifwechselAn, loeschwegKontrolliertAn, planNachtragAn, klaerungsfristAn, brGeltungServerAn, brZustaendigkeitVorbereitungAn, regelregisterSchreibenAn, klaerungsberichtAn, vertragsdatenAn, zeitmodellZwei, zeitPlausibilitaetAn, einsatzAuswertungAn, vorgabenProbelaufAn, leitstandHinweiseAn, altplanVorschauAn } from "../lib/schalter.mjs";
 import { antragPruefen, auswirkungsvorschau, aenderungAnwenden, registerAnsicht, KARENZ_TAGE, LOESCHWIRKUNG_FREIGEGEBEN } from "../lib/regelregister.mjs";
 import { registerLesen, registerSchreiben } from "../lib/regelregister-ablage.mjs";
 import { vertragAnlegen, statusWechseln, folge as vertragFolge } from "../lib/vertragsstatus.mjs";
@@ -110,7 +110,7 @@ import { vertragsstandVon, paketAenderungen } from "../lib/paketstand.mjs";
 import { auswertungHolen } from "../lib/br-auswertung.mjs";
 import { bestandKleingruppeFehler, KLEINGRUPPE_UNGUELTIG_CODE } from "../lib/kleingruppe.mjs";
 import { korrekturAnhaengen, SELBSTKORREKTUR,
-  stempelWiderspruchSchritte, stempelSichernSchritte, selbstErfassungWiderspruchSchritte } from "../lib/stempelintegritaet.mjs";
+  stempelWiderspruchSchritte, antragTagFehltSchritte, stempelSichernSchritte, selbstErfassungWiderspruchSchritte } from "../lib/stempelintegritaet.mjs";
 import { antragStellen, antragEntscheiden, KORREKTUR_BETREIBER_GRUND } from "../lib/korrekturworkflow.mjs";
 import { klaerungsbericht } from "../lib/klaerungsbericht.mjs";
 import { klaerungsfristStand, klaerungFristMonat, klaerungenImMonat, KLAERUNGSFRIST_ABGELAUFEN, BETREIBERWEG_GESPERRT, NOTWEG_DATENRETTUNG, NOTWEG_GRUND,
@@ -118,13 +118,13 @@ import { klaerungsfristStand, klaerungFristMonat, klaerungenImMonat, KLAERUNGSFR
   datenrettungVermerken, datenrettungAuftragSetzen } from "../lib/korrektur-klaerungsfrist.mjs";
 import { KRANK_SCHRITTE, krankSchrittErlaubt, krankmeldungMelden, krankmeldungSchritt, krankProtokollZeilen,
   krankmeldungMitteilungen, krankBenachrichtigungZeilen } from "../lib/krankmeldung.mjs";
-import { selbstauskunftStellen, selbstauskunftEntscheiden } from "../lib/selbstauskunft.mjs";
+import { selbstauskunftStellen, selbstauskunftEntscheiden, zweiterAbschnittNachzuholen } from "../lib/selbstauskunft.mjs";
 import { schreibKontext } from "../lib/schreibkontext.mjs";
 import { abschlussSperre, abschlussWiderspruch, abschliessenSchritte, wiederoeffnen, lohnexportBestaetigen, lohnexportFreigeben, korrekturBeginnen, korrekturFreigeben, korrekturVerwerfen, abgewiesenVermerken, letzteWiederoeffnung,
   monatAbgeschlossen, MONAT_ABGESCHLOSSEN, korrekturOffen, hatOffeneKorrektur, hatLaufendeKorrektur,
   LOHNEXPORT_AN, LOHNEXPORT_AKTIONEN, LOHNEXPORT_NICHT_FREIGEGEBEN, KLAERUNG_AKTIONEN, klaerung, SELBSTKLAERUNG_HINWEIS } from "../lib/monatsabschluss.mjs";
 import { regelHinweise, uhrDauerAbweichend, spurGrund, spurHinweise, pauseZuLang } from "../lib/zeitregeln.mjs";
-import { schreibwegPruefen, zeitmodellFelder } from "../lib/zeitmodell.mjs";
+import { schreibwegPruefen, zeitmodellFelder, beginnModellZwei } from "../lib/zeitmodell.mjs";
 import { plausibilitaetFuerStempel, vorherigerStempelAm, brauchtMarke, PLAUS_MARKE } from "../lib/zeitplausibilitaet.mjs";
 import { neueServermitteilungen } from "../lib/mitteilungen.mjs";
 import { bestaetigtAm, bestaetigungEntfernen } from "../lib/mailbestaetigung.mjs";
@@ -2044,11 +2044,16 @@ async function behandeln(req, context, ctx) {
         ...(schichtmodellPflegeAn() ? { schichtmodellPflege: true } : {}),
         /* W205 (A-7, § 13 JArbSchG, dunkel): Hinweis „Freizeit unter 12 h“ für Jugendliche in der Planprüfung der Oberfläche. */
         ...(jugendfreizeitAn() ? { jugendFreizeitHinweis: true } : {}),
+        /* ZEIT-D: Nur dann erfasst die Oberfläche die Hinweise zur Gerätezeit und zeigt der Leitung die Gründe. Nur mit
+           beiden Schaltern (plaus entsteht nur an Stempeln mit Zeitmodell 2); AUS: keine Angabe. */
+        ...(s.rolle !== "betreiber" && zeitPlausibilitaetAn() && zeitmodellZwei() ? { zeitPlausibilitaet: true } : {}),
         /* Auswertungskarten der Oberfläche: nur Kennzeichen für die Leitung; Inhalt und Rechte beim jeweiligen Weg. */
         ...(s.rolle === "leitung" && s.demo !== true && vorgabenProbelaufAn() ? { vorgabenProbelauf: true } : {}),
         ...(s.rolle === "leitung" && s.demo !== true && leitstandHinweiseAn() ? { leitstandHinweise: true } : {}),
         ...(s.rolle === "leitung" && s.demo !== true && s.person !== null && s.person !== undefined && einsatzAuswertungAn()
           ? { einsatzAuswertung: true } : {}),
+        ...(s.rolle === "leitung" && s.demo !== true && s.person !== null && s.person !== undefined && altplanVorschauAn()
+          ? { altplanVorschau: true } : {}),
         /* W9-Lohn: eingeschaltete Lohnschalter (Vorgabe aus); fehlt die Angabe, bleibt die Oberfläche wie bisher. */
         /* W52: der Standard gilt je Betrieb — die Angabe sieht nur den eigenen Betrieb der Sitzung. */
         ...(lohnSchalterFuer(s.rolle, eigenerMandant(angeglichenG, s)) ? { lohn: lohnSchalterFuer(s.rolle, eigenerMandant(angeglichenG, s)) } : {}),
@@ -2372,7 +2377,8 @@ async function behandeln(req, context, ctx) {
         for (const [id, gesendet] of gesendetNachId) {
           await nachgeben();                                                // W128: Phasengrenze
           /* W131: in Häppchen (lib/nachgeben.mjs) — dieselbe Prüfung, die Ereignisschleife bleibt dazwischen frei. */
-          const w = await inHaeppchen(stempelWiderspruchSchritte(altNachId.get(id) || null, gesendet, voll ? stempelO : { ...stempelO, sichtbar: sichtbarIn(id) }));
+          const w = await inHaeppchen(stempelWiderspruchSchritte(altNachId.get(id) || null, gesendet, voll ? stempelO : { ...stempelO, sichtbar: sichtbarIn(id) }))
+            || await inHaeppchen(antragTagFehltSchritte(altNachId.get(id) || null, gesendet, stempelO));
           if (w) {
             /* WP-16b: Der Schlüssel (Person|Tag) steht nicht im Text der Spur; der Tag steht im eigenen Feld (nur
                Auskunft nach Art. 15), die Betreiber-Lage zeigt ihn nicht (spurFuerBetreiber). */
@@ -2666,6 +2672,13 @@ async function behandeln(req, context, ctx) {
           await protokoll("schreiben", ks, "abgewiesen", `Gestalt: ${paS.code}`, wer);
           return antwort({ fehler: "Die Pause einer Ist-Zeit ist ungültig.", code: paS.code,
             text: `${paS.grund} Es wurde nichts geändert.`, feld: paS.feld }, 422);
+        }
+        /* GD2: Lage eines neuen oder geänderten zweiten Abschnitts wie beim Antrag — bisher prüfte sie nur die Oberfläche. */
+        const zaS = erfassungZweiterAbschnittFehler(zuSchreiben, jetzt ? jetzt.bestand : null);
+        if (zaS) {
+          await protokoll("schreiben", ks, "abgewiesen", `Gestalt: ${zaS.code}`, wer);
+          return antwort({ fehler: "Der zweite Abschnitt einer Ist-Zeit ist ungültig.", code: zaS.code,
+            text: `${zaS.grund} Es wurde nichts geändert.`, feld: zaS.feld }, 422);
         }
         /* IMP-6, Vorbedingung vor P2-4 Punkt 6 (Review #369): Ein verkürztes Schichtmodell, an dem eine Zuordnung einen
            Versatz ≥ neue Länge trägt, ist 422 MODELL_VERKUERZT_VERSATZ — kein stilles „ungültig“, kein Modulo, kein
@@ -3433,6 +3446,13 @@ async function behandeln(req, context, ctx) {
                 pause: pause2, zweiterAbschnitt: { start: a2.start, ende: zeit } }) : [];
             if (pauseMin2 !== undefined && hinweise2.some((x) => x.code === "PAUSE")) mk2setzen("PAUSE_ZU_KURZ");
             if (pauseMin2 !== undefined) a2.pause = pauseMin2;
+            /* ZEIT-D wie beim ersten Paar (nur mit Schalter und an einem Stempel mit Zeitmodell 2): plaus am Abschnitt selbst. */
+            if (zeitPlausibilitaetAn() && beginnModellZwei(alt)) {
+              const p2 = plausibilitaetFuerStempel({ eingang, ereignis: stEreignis, rumpf, offlineSofortAus: offlineVertrauen(m),
+                vorherigerStempelAm: vorherigerStempelAm(m.einstempeln, person.id, String(datum), art, art === "start" ? alt : a2alt) });
+              if (p2.stufe === "pruefen") a2[`zeit${ph2}`] = { plaus: { gruende: [...p2.gruende], deltaMs: p2.deltaMs } };
+              if (brauchtMarke(p2)) mk2setzen(PLAUS_MARKE);
+            }
             if (mk2.length) a2.markierungen = mk2;
             const neu2 = { ...alt, abschnitt2: a2 };
             let mandant2 = { ...m, einstempeln: { ...(m.einstempeln || {}), [k]: neu2 } };
@@ -4391,7 +4411,7 @@ async function behandeln(req, context, ctx) {
       if (!bZ.frei) return zuVielAntwort(bZ.wartet);
       if (s.person === null || s.person === undefined)
         return antwort({ fehler: "Dieser Zugang ist keiner Person zugeordnet." }, 400);
-      const { datum, start = null, ende = null, grund = "", pause } = rumpf || {};
+      const { datum, start = null, ende = null, grund = "", pause, zweiterAbschnitt } = rumpf || {};
 
       /* Lesen, Prüfen und Schreiben unter der Sperre des Raums, aus dem
          frisch gelesenen Stand (WP-02) — wie beim Stempeln: Eine
@@ -4425,7 +4445,8 @@ async function behandeln(req, context, ctx) {
         const fristZ = klaerungsfristAn() && /^\d{4}-\d{2}-\d{2}$/.test(String(datum ?? ""))
           && (await klaerungNoetig(store, mZ, personZ.id, heuteBerlin(), s.bestand)) ? klaerungFristMonat(String(datum)) : null;
         const rZ = selbstauskunftStellen(mZ, personZ, { personId: personZ.id, name: s.name || null, rolle: s.rolle }, String(datum),
-          { start, ende, grund, ...(pause === undefined || pause === null || pause === "" ? {} : { pause }) },
+          { start, ende, grund, ...(pause === undefined || pause === null || pause === "" ? {} : { pause }),
+            ...(zweiterAbschnitt === undefined ? {} : { zweiterAbschnitt }) },
           new Date(), `sa-${randomBytes(6).toString("hex")}`, heuteBerlin(), fristZ ? { selbstKlaerung: true, klaerungBis: fristZ } : {});
         if ("status" in rZ) {
           await protokoll("schreiben", kZ, "abgewiesen", `Zeit bestätigen: ${rZ.art ? rZ.art : rZ.status === 409 ? "schon erfasst" : spurGrund(rZ.grund)}`, { ...wer, tag: datum });
@@ -4443,6 +4464,21 @@ async function behandeln(req, context, ctx) {
         return antwort({ ok: true, datum, antrag: rZ.antrag, eintrag: rZ.eintrag, etag: ergZ.stand || null,
           ...(fristZ ? { hinweis: KLAERUNGSFRIST_HINWEIS_ANTRAG(fristZ) } : {}) });
       });
+    }
+
+    /* GD2-Altbestand: freigegebene „abweichend“-Angaben ohne zweiten Abschnitt. Nur lesend; dieselben Rechte wie die
+       Stempelkorrektur (staff.edit), nur der eigene Betrieb der Sitzung. Korrigiert wird über die vorhandenen Wege. */
+    if (pfad === "zweiter-abschnitt-offen" && req.method === "GET") {
+      const kN = kennung(req, s);
+      if (schreibumfang(s.rolle) === SCHREIBEN_NEIN || !darf(s.rolle, "staff.edit") || s.rolle === "betreiber") {
+        await protokoll("lesen", kN, "abgewiesen", `Zweiter Abschnitt offen · Rolle ${s.rolle}`, wer);
+        return antwort({ fehler: "Keine Berechtigung.", text: "Diese Liste sehen Leitung und Planung." }, 403);
+      }
+      const bN = await bremse("bestandlesen", kN);
+      if (!bN.frei) return zuVielAntwort(bN.wartet);
+      const mitN = await bestandLesenStreng(store, s.bestand);
+      const mN = mitN ? eigenerMandant(mitN.bestand, s) : null;
+      return antwort({ faelle: mN ? zweiterAbschnittNachzuholen(mN) : [] });
     }
 
     /* ------------- Selbstauskunft entscheiden (WP-15) -------------

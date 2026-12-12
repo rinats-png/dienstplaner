@@ -180,14 +180,17 @@ export async function aktiverZugangVorhanden(store, { raum, bestand, mandantId, 
 }
 
 /* --------------------------------------------------------------------------
-   ZWEITE LEITUNG BEIM NEUEN ZUGANG (I.10, Schalter CENTRIC_ZUGANG_ZWEITE_LEITUNG, Vorgabe aus)
+   ZWEITE LEITUNG BEIM NEUEN ZUGANG (I.10; Betreiberentscheidung 12.12.2026: verbindlich; Schalter
+   CENTRIC_ZUGANG_ZWEITE_LEITUNG, Vorgabe AN, nur `aus` schaltet ab)
 
-   Hatte eine Person schon einen Zugang mit zweitem Faktor, ersetzt eine neue Einladung auch diesen Faktor. Mit dem
-   Schalter braucht sie dann den Zugangscode und einen frischen Code aus der App einer WEITEREN Leitung des Betriebs
-   (nicht die ausstellende, nicht die Zielperson). „Weitere Leitung" heißt: laut Personalliste Leitung (die Person zählt,
-   nicht die Rolle am Zugang) mit einem Zugang mit zweitem Faktor, der nicht gesperrt ist ODER zu einer aktiven Person
-   gehört. Zustimmen kann nur, wer beides ist: aktiv und nicht gesperrt. Gibt es keine weitere Leitung, bleibt der
-   bisherige Weg. Lesefehler bei Konten und Faktoren werden weitergereicht (fail-closed).
+   Hatte eine Person schon einen Zugang mit zweitem Faktor, ersetzt eine neue Einladung auch diesen Faktor. Dann braucht
+   sie den Zugangscode und einen frischen Code aus der App einer WEITEREN Leitung des Betriebs (nicht die ausstellende,
+   nicht die Zielperson). „Weitere Leitung" heißt: laut Personalliste Leitung (die Person zählt, nicht die Rolle am
+   Zugang) mit einem Zugang mit zweitem Faktor, der nicht gesperrt ist ODER zu einer aktiven Person gehört. Zustimmen
+   kann nur, wer beides ist: aktiv und nicht gesperrt. Gibt es keine weitere Leitung (Betrieb mit nur einer Leitung),
+   bleibt der bisherige Weg — Antwort und Protokoll sagen es. Gemerkt wird nichts: Die Zustimmung gilt genau für diesen
+   einen Aufruf, der Code aus der App nur einmal und nur in seinem Zeitfenster. Lesefehler bei Konten und Faktoren werden
+   weitergereicht (fail-closed). Alle anderen Wege der Leitung (Sperren, Planen, Verwalten) brauchen keine Zustimmung.
    -------------------------------------------------------------------------- */
 
 /** Alle Zugänge (auch gesperrte) mit eingerichtetem zweitem Faktor: Schlüssel → Konto. */
@@ -201,47 +204,64 @@ async function zugaengeMitFaktor(store, konten, passt) {
 }
 
 /**
- * @returns {Promise<{noetig: false}|{noetig: true, erfuellt: boolean}>}
+ * `hatte`: Die Person hatte schon einen Zugang mit zweitem Faktor. `noetig`: Dann gibt es auch eine weitere Leitung.
+ * @returns {Promise<{hatte: boolean, noetig: boolean, erfuellt?: boolean, ohnePerson?: boolean}>}
  */
 async function zweiteLeitungPruefen(store, { sitzung: s, bestand, m, ziel, zweite, k, jetzt }) {
   const konten = await alleKontenStreng(store);
-  const dieser = (person) => (x) => kontoDerPerson(x, ziel.raum, bestand, m.id, person);
-  let zielHatte = (await zugaengeMitFaktor(store, konten, dieser(ziel.person))).size > 0;
-  if (!zielHatte) {
-    for (const mi of await mitgliedschaftenDesRaums(store, ziel.raum, { nurAktive: false })) {
-      if (!mi || mi.mandantId !== m.id || String(mi.person || "") !== ziel.person) continue;
-      if (await kontoFaktorAktiv(store, String(mi.accountId))) { zielHatte = true; break; }
-    }
-  }
-  if (!zielHatte) return { noetig: false };
-
-  const eigene = s.person === null || s.person === undefined || s.person === "" ? null : String(s.person);
-  const tag = heuteBerlin(new Date(jetzt()));
   const satz = (id) => (Array.isArray(m.personen) ? m.personen : []).find((x) => x && String(x.id) === id);
   /* Dieselbe Personalnummer ist dieselbe Person, auch unter zweiter Kennung. */
   const nummer = (id) => String(satz(id)?.personalnummer || "").trim();
+  const zielNummer = nummer(ziel.person);
+  const zielIds = new Set([ziel.person, ...(zielNummer
+    ? (m.personen || []).filter((x) => x && nummer(String(x.id)) === zielNummer).map((x) => String(x.id)) : [])]);
+  let hatte = (await zugaengeMitFaktor(store, konten,
+    (x) => [...zielIds].some((id) => kontoDerPerson(x, ziel.raum, bestand, m.id, id)))).size > 0;
+  if (!hatte) {
+    for (const mi of await mitgliedschaftenDesRaums(store, ziel.raum, { nurAktive: false })) {
+      if (!mi || mi.mandantId !== m.id || !zielIds.has(String(mi.person || ""))) continue;
+      if (await kontoFaktorAktiv(store, String(mi.accountId))) { hatte = true; break; }
+    }
+  }
+  if (!hatte) return { hatte: false, noetig: false };
+
+  const eigene = s.person === null || s.person === undefined || s.person === "" ? null : String(s.person);
+  const tag = heuteBerlin(new Date(jetzt()));
   const gesperrteNummern = new Set([ziel.person, eigene].filter(Boolean).map(nummer).filter(Boolean));
-  const weitere = (person) => person !== ziel.person && person !== eigene
+  const weitere = (person) => !zielIds.has(person) && person !== eigene
     && satz(person)?.rolle === "leitung" && !gesperrteNummern.has(nummer(person));
   const leitungen = await zugaengeMitFaktor(store, konten, (x) => !!x
     && x.person !== null && x.person !== undefined && weitere(String(x.person))
     && (!x.gesperrt || !!aktivePerson(m, x.person, tag))
     && kontoDerPerson(x, ziel.raum, bestand, m.id, x.person));
-  if (!leitungen.size) return { noetig: false };
+  if (!leitungen.size) return { hatte: true, noetig: false };
 
+  const nicht = { hatte: true, noetig: true, erfuellt: false };
+  /* Ohne eigene Person lässt sich nicht zeigen, dass die zweite Leitung jemand anderes ist. */
+  if (!eigene) return { ...nicht, ohnePerson: true };
   const z = zweite && typeof zweite === "object" ? /** @type {any} */ (zweite) : {};
   const code = typeof z.zugangscode === "string" ? z.zugangscode.trim() : "";
-  /* Ohne eigene Person lässt sich nicht zeigen, dass die zweite Leitung jemand anderes ist. */
-  if (!eigene || !code) return { noetig: true, erfuellt: false };
+  if (!code) return nicht;
   const schl = [ablageSchluessel(code), altHash(code)].find((h) => leitungen.has(h));
   if (!schl || schl === s.konto || leitungen.get(schl).gesperrt
-    || !aktivePerson(m, leitungen.get(schl).person, tag)) return { noetig: true, erfuellt: false };
+    || !aktivePerson(m, leitungen.get(schl).person, tag)) return nicht;
   /* Nur ein Code aus der App (sechs Ziffern), kein Wiederherstellungscode — wie kontoFaktorFrisch. */
   const app = typeof z.zweifaktor === "string" ? z.zweifaktor.replace(/\s/g, "") : "";
-  if (!/^\d{6}$/.test(app)) return { noetig: true, erfuellt: false };
+  if (!/^\d{6}$/.test(app)) return nicht;
   const f = await rollenFaktorFrisch({ store, k, sitzung: { konto: schl }, code: app });
-  return { noetig: true, erfuellt: f.ok === true };
+  if (f.ok !== true && f.status === 503) throw new Error("Einladung: zweiter Faktor nicht prüfbar");
+  return { hatte: true, noetig: true, erfuellt: f.ok === true };
 }
+
+/* Die Absage, wenn die Zustimmung fehlt. Bei falschen Angaben immer derselbe Satz — er verrät nicht, was nicht stimmt. */
+const ZWEITE_ANFANG = "Diese Person hatte schon einen Zugang mit zweitem Faktor. ";
+const ZWEITE_FEHLT = `${ZWEITE_ANFANG}Für einen neuen muss eine weitere Leitung mit ihrem Zugangscode und einem frischen `
+  + "Code aus der App zustimmen.";
+const ZWEITE_FALSCH = "Die Zustimmung der weiteren Leitung wurde nicht angenommen. Bitte Zugangscode und den nächsten Code "
+  + "aus ihrer App eingeben (jeder Code gilt nur einmal). Zustimmen kann nur eine aktive Leitung mit nicht gesperrtem "
+  + "Zugang, nicht du selbst und nicht die eingeladene Person.";
+const ZWEITE_OHNE_PERSON = `${ZWEITE_ANFANG}Dafür muss eine weitere Leitung zustimmen. Dein Anmeldezugang ist keiner `
+  + "Person zugeordnet: Bitte mit deinem persönlichen Leitungszugang anmelden und erneut einladen.";
 
 /* --------------------------------------------------------------------------
    PRÜFEN, OB EINE SITZUNG FÜR DIESEN BETRIEB EINLADEN DARF
@@ -535,7 +555,7 @@ function jeKonto(accountId, arbeit) {
  * @param {{sitzung: any, bestand: any, personId: unknown, rolle?: unknown, zweiteLeitung?: unknown, k?: string,
  *   jetzt?: () => number}} o
  * @returns {Promise<{ok: true, id: string, einladung: string, bis: number, ausgestellt: string,
- *   person: {id: string, name: string}, rolle: string, zweiteLeitung: boolean}
+ *   person: {id: string, name: string}, rolle: string, zweiteLeitung: boolean, ohneZweiteLeitung: boolean}
  *   | {ok: false, status: number, fehler: string, grund: string, zweiteLeitung?: string}>}
  */
 export async function einladungAusstellen(store, { sitzung: s, bestand, personId, rolle, zweiteLeitung, k = "",
@@ -568,16 +588,18 @@ export async function einladungAusstellen(store, { sitzung: s, bestand, personId
           + "für einen neuen bitte den alten zuerst sperren.", "zugang vorhanden");
     } catch { return nein(503, NICHT_LESBAR, "konten nicht lesbar"); }
 
-    let bestaetigtZweit = false;
+    let bestaetigtZweit = false, ohneZweite = false;
     if (zugangZweiteLeitungAn()) {
       let z;
       try { z = await zweiteLeitungPruefen(store, { sitzung: s, bestand, m, ziel, zweite: zweiteLeitung, k, jetzt }); }
       catch { return nein(503, NICHT_LESBAR, "zweite leitung nicht prüfbar"); }
-      if (z.noetig && !z.erfuellt)
-        return { ...nein(403, "Diese Person hatte schon einen Zugang mit zweitem Faktor. Für einen neuen muss eine weitere "
-          + "Leitung mit ihrem Zugangscode und einem frischen Code aus der App zustimmen.", "zweite leitung fehlt"),
-          zweiteLeitung: "erforderlich" };
+      if (z.noetig && !z.erfuellt) {
+        const angegeben = typeof /** @type {any} */ (zweiteLeitung)?.zugangscode === "string";
+        return { ...nein(403, z.ohnePerson ? ZWEITE_OHNE_PERSON : angegeben ? ZWEITE_FALSCH : ZWEITE_FEHLT,
+          "zweite leitung fehlt"), ...(z.ohnePerson ? {} : { zweiteLeitung: "erforderlich" }) };
+      }
       bestaetigtZweit = z.noetig;
+      ohneZweite = z.hatte && !z.noetig;
     }
 
     const am = new Date(jetzt()).toISOString();
@@ -602,7 +624,8 @@ export async function einladungAusstellen(store, { sitzung: s, bestand, personId
         mandantId: ziel.mandantId, betrieb: ziel.betrieb, person: ziel.person, rolle: p.rolle,
         von: s.person ?? null, ausgestellt: am, bis, nr, tokenSchluessel: schluessel });
       return { ok: true, id, einladung: token, bis, ausgestellt: am,
-        person: { id: ziel.person, name: personName(p) }, rolle: p.rolle, zweiteLeitung: bestaetigtZweit };
+        person: { id: ziel.person, name: personName(p) }, rolle: p.rolle, zweiteLeitung: bestaetigtZweit,
+        ohneZweiteLeitung: ohneZweite };
     } catch { return nein(503, NICHT_LESBAR, "ablage beim ausstellen"); }
   });
 }

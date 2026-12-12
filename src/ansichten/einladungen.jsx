@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import * as SP from "../speicher.js";
 import { Btn, Card, CardHead, Inp, Lab, Sel } from "../ui/bausteine.jsx";
 import { C } from "../farben.js";
@@ -77,6 +77,13 @@ export function einladungAusAdresse(win) {
   } catch { return null; }
 }
 
+/** Aus der Eingabe das Token: Wer den ganzen Link ins Feld einfügt, meint die Einladung darin. */
+export function einladungAusEingabe(eingabe) {
+  const t = String(eingabe || "").trim();
+  const i = t.indexOf(`#${FRAGMENT}`);
+  return (i >= 0 && tokenAusFragment(t.slice(i))) || t;
+}
+
 /** Einmal abholen: Danach ist das mitgebrachte Token aus dem Speicher der Seite. */
 export function mitgebrachteEinladung() {
   const t = mitgebracht;
@@ -108,6 +115,12 @@ const BESTAETIGUNG = {
   zugangscode: { label: "Eigener Zugangscode", typ: "password", hinweis: "Zur Bestätigung den eigenen Zugangscode eingeben, mit dem du angemeldet bist." },
   passwort: { label: "Passwort", typ: "password", hinweis: "Zur Bestätigung dein Passwort eingeben." },
 };
+
+/** Was nach einem Fehlschlag stehen bleibt: Ein nur einmal gezeigter Code geht nicht verloren, wenn der Server
+    abgelehnt hat oder es um eine andere Person ging. Ist der Ausgang für dieselbe Person offen (`fehler.offen`),
+    kann er schon ungültig sein und verschwindet. */
+export const nachFehlschlag = (gezeigt, wahl, fehler) =>
+  (gezeigt && !(fehler && fehler.offen && gezeigt.fuer === wahl) ? gezeigt : null);
 
 /** Die Liste der Einladungen — nur Metadaten. */
 export function EinladungsListe({ liste, neu = 0, onWiderrufen, laeuft }) {
@@ -142,13 +155,14 @@ export function EinladungsListe({ liste, neu = 0, onWiderrufen, laeuft }) {
 const ZWEIT_LEER = { zugangscode: "", zweifaktor: "" };
 
 /** Zustimmung einer weiteren Leitung: Sie gibt selbst ihren Zugangscode und den aktuellen Code aus ihrer App ein.
-    Sichtbar erst, wenn der Server sie verlangt (403 mit `zweiteLeitung`) — das tut er nur bei eingeschaltetem Schalter. */
-export function ZweiteLeitung({ werte, onAendern, eigenerCodeNoetig = false }) {
+    Sichtbar erst, wenn der Server sie verlangt (403 mit `zweiteLeitung`). */
+export function ZweiteLeitung({ werte, onAendern, eigenerCodeNoetig = false, fuer = "" }) {
   return (
     <fieldset className="zweite-leitung" data-zweite-leitung="">
       <legend>Zustimmung einer weiteren Leitung</legend>
-      <p>Diese Person hatte schon einen Zugang mit zweitem Faktor. Eine weitere Leitung dieses Betriebs gibt hier selbst
-        ihren Zugangscode und den aktuellen Code aus ihrer App ein.
+      <p>{fuer || "Diese Person"} hatte schon einen Zugang mit zweitem Faktor. Mit der Zustimmung entsteht eine neue
+        Einladung, die ihn ersetzt. Eine weitere Leitung dieses Betriebs gibt hier selbst ihren Zugangscode und den
+        aktuellen Code aus ihrer App ein — nur für diese eine Einladung.
         {eigenerCodeNoetig ? " Gib auch deinen eigenen Code neu ein: Jeder Code aus der App gilt nur einmal." : ""}</p>
       <label>Zugangscode der weiteren Leitung
         <Inp type="password" value={werte.zugangscode} autoComplete="off"
@@ -186,14 +200,14 @@ export function Einladungen({ sitz, api = SP }) {
   /* Einladung oder (E-16) Code für den zweiten Faktor: derselbe Bestätigungsweg (B1). */
   const ausstellen = async (art = "einladung") => {
     if (!wahl || laeuft) return;
-    setLaeuft(true); setFehler(null); setErgebnis(null); setFaktorcode(null);
+    setLaeuft(true); setFehler(null);
     try {
       const best = frage && antwort.trim() ? { [frage]: antwort.trim() } : undefined;
-      if (art === "faktor") setFaktorcode(await api.faktorcodeAusstellen(wahl, best));
+      if (art === "faktor") setFaktorcode({ ...await api.faktorcodeAusstellen(wahl, best), fuer: wahl });
       else {
         const zweite = zweit && !zweitFehlt
           ? { zugangscode: zweit.zugangscode.trim(), zweifaktor: zweit.zweifaktor.trim() } : undefined;
-        setErgebnis(await api.einladungAusstellen(wahl, best, zweite)); setZweit(null); laden();
+        setErgebnis({ ...await api.einladungAusstellen(wahl, best, zweite), fuer: wahl }); setZweit(null); laden();
       }
       setFrage(null); setAntwort("");
     } catch (e) {
@@ -201,6 +215,8 @@ export function Einladungen({ sitz, api = SP }) {
       /* Die Eingaben der zweiten Leitung bleiben nach keinem Versuch stehen. */
       if (art === "einladung" && ((e && e.zweiteLeitung === "erforderlich") || zweit)) setZweit(ZWEIT_LEER);
       setFehler(String((e && e.message) || e));
+      (art === "faktor" ? setFaktorcode : setErgebnis)((gezeigt) => nachFehlschlag(gezeigt, wahl, e));
+      if (e && e.offen) laden();
     } finally { setLaeuft(false); setAntwort(""); }
   };
 
@@ -208,7 +224,7 @@ export function Einladungen({ sitz, api = SP }) {
     if (laeuft) return;
     setLaeuft(true); setFehler(null);
     try { await api.einladungWiderrufen(id); await laden(); }
-    catch (e) { setFehler(String((e && e.message) || e)); }
+    catch (e) { setFehler(String((e && e.message) || e)); await laden(); }
     finally { setLaeuft(false); }
   };
 
@@ -240,7 +256,8 @@ export function Einladungen({ sitz, api = SP }) {
         Der Code für den zweiten Faktor ist für Personen, die schon ein Konto in diesem Betrieb haben: Damit richten sie
         die Authenticator-App am Konto ein. Deinen eigenen Code stellt der Betreiber aus.</div>
       {frage && <div style={{ marginTop: 8, fontSize: 12.5, color: C.dim }}>{BESTAETIGUNG[frage].hinweis}</div>}
-      {zweit && <ZweiteLeitung werte={zweit} onAendern={setZweit} eigenerCodeNoetig={frage === "zweifaktor"} />}
+      {zweit && <ZweiteLeitung werte={zweit} onAendern={setZweit} eigenerCodeNoetig={frage === "zweifaktor"}
+        fuer={personen.filter((p) => String(p.id) === String(wahl)).map(personName)[0]} />}
       {fehler && <div role="alert" style={{ marginTop: 10, fontSize: 13, color: C.danger }}>{fehler}</div>}
       {ergebnis && (
         <div role="status" style={{ marginTop: 14 }}>
@@ -256,6 +273,10 @@ export function Einladungen({ sitz, api = SP }) {
           <div style={{ marginTop: 6, fontSize: 12.5, color: C.dim }}>
             Gültig bis {bisText(ergebnis.bis)}. Nur an diese Person weitergeben — sie erscheint hier nur jetzt.
             Eine neue Einladung für dieselbe Person macht diese ungültig.</div>
+          {ergebnis.ohneZweiteLeitung && (
+            <div data-ohne-zweite-leitung="" style={{ marginTop: 6, fontSize: 12.5, color: C.dim }}>
+              Diese Person hatte schon einen Zugang mit zweitem Faktor. Eine weitere Leitung, die zustimmen könnte, gibt es
+              nicht; das steht im Protokoll.</div>)}
         </div>)}
       {faktorcode && <FaktorcodeErgebnis ergebnis={faktorcode} onVerbergen={() => setFaktorcode(null)} />}
       {liste && <EinladungsListe liste={liste.einladungen} neu={liste.neuEingeloest} onWiderrufen={widerrufen} laeuft={laeuft} />}
@@ -284,28 +305,42 @@ export function FaktorcodeErgebnis({ ergebnis, onVerbergen }) {
 export function EinladungEinstieg({ api = SP, F = C }) {
   const [vorgabe] = useState(() => mitgebrachteEinladung());
   const [offen, setOffen] = useState(!!vorgabe);
+  /* Schließen verwirft die Ansicht samt Code: während des Einlösens gar nicht, danach erst nach Rückfrage. */
+  const lage = useRef(null);
+  const umschalten = () => {
+    if (offen && !darfSchliessen(lage.current, typeof window !== "undefined" ? window : null)) return;
+    lage.current = null;
+    setOffen((o) => !o);
+  };
   return (
     <div style={{ marginTop: 18, maxWidth: 430 }}>
-      <button onClick={() => setOffen((o) => !o)} aria-expanded={offen}
+      <button onClick={umschalten} aria-expanded={offen}
         style={{ border: "none", background: "transparent", color: F.accent, fontFamily: "inherit",
           fontSize: 13.5, fontWeight: 600, cursor: "pointer", padding: 0 }}>
         {offen ? "Einladung schließen" : "Ich habe eine Einladung"}</button>
-      {offen && <EinladungAnnehmen api={api} F={F} vorgabe={vorgabe || ""} />}
+      {offen && <EinladungAnnehmen api={api} F={F} vorgabe={vorgabe || ""} onLage={(l) => { lage.current = l; }} />}
     </div>);
 }
 
-export function EinladungAnnehmen({ api = SP, F = C, vorgabe = "" }) {
+/** Darf der aufgeklappte Bereich zu? `lage`: null | "laeuft" | "code". */
+export function darfSchliessen(lage, win) {
+  if (lage === "laeuft") return false;
+  if (lage !== "code" || !win || typeof win.confirm !== "function") return true;
+  return win.confirm("Hast du den Zugangscode notiert? Er wird nicht noch einmal angezeigt.");
+}
+
+export function EinladungAnnehmen({ api = SP, F = C, vorgabe = "", onLage = (_lage) => {} }) {
   const [einladung, setEinladung] = useState(vorgabe);
   const [laeuft, setLaeuft] = useState(false);
   const [fehler, setFehler] = useState(null);
   const [ergebnis, setErgebnis] = useState(null);
 
   const annehmen = async () => {
-    const e = einladung.trim();
+    const e = einladungAusEingabe(einladung);
     if (!e || laeuft) return;
-    setLaeuft(true); setFehler(null);
-    try { setErgebnis(await api.einladungAnnehmen(e)); setEinladung(""); }
-    catch (x) { setFehler(String((x && x.message) || x)); }
+    setLaeuft(true); setFehler(null); onLage("laeuft");
+    try { setErgebnis(await api.einladungAnnehmen(e)); setEinladung(""); onLage("code"); }
+    catch (x) { setFehler(String((x && x.message) || x)); onLage(null); }
     finally { setLaeuft(false); }
   };
 

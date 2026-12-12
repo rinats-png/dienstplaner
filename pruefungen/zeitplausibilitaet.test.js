@@ -36,7 +36,11 @@ describe("Plausibilität der Gerätezeit (technisch, nie ablehnend)", () => {
     expect(pl({ geraetAm: iso(-3 * MIN), letzterKontaktAm: iso(-1 * MIN) }).gruende).toEqual([]);   // genau an der Toleranz
     expect(pl({ geraetAm: iso(-2 * MIN), letzterKontaktAm: iso(-1 * MIN) }).gruende).toEqual([]);
     expect(pl({ geraetAm: iso(0), letzterKontaktAm: iso(-60 * MIN), monotonMs: 60 * MIN }).gruende).toEqual([]);
-    expect(pl({ geraetAm: iso(0), letzterKontaktAm: iso(-60 * MIN), monotonMs: 50 * MIN })).toMatchObject({ gruende: ["UHRSPRUNG"], deltaMs: 10 * MIN });
+    expect(pl({ geraetAm: iso(0), letzterKontaktAm: iso(-60 * MIN), monotonMs: 70 * MIN })).toMatchObject({ gruende: ["UHRSPRUNG"], deltaMs: -10 * MIN });
+    expect(pl({ geraetAm: iso(0), letzterKontaktAm: iso(-60 * MIN), monotonMs: 62 * MIN }).gruende).toEqual([]);   // genau an der Toleranz
+    /* Ruhezustand: die monotone Uhr steht still und misst zu wenig — das ist kein sicherer Uhrsprung. */
+    expect(pl({ geraetAm: iso(0), letzterKontaktAm: iso(-60 * MIN), monotonMs: 50 * MIN }).gruende).toEqual([]);
+    expect(pl({ geraetAm: iso(0), letzterKontaktAm: iso(-600 * MIN), monotonMs: 0 }).gruende).toEqual([]);
     expect(pl({ geraetAm: iso(0), letzterKontaktAm: iso(-60 * MIN) }).gruende).toEqual([]);   // ohne monotonMs keine Aussage
     expect(pl({ geraetAm: iso(0), monotonMs: 1 }).gruende).toEqual([]);                      // ohne Kontakt keine Aussage
   });

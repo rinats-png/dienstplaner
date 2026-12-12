@@ -6,7 +6,7 @@ import { uid } from "../../lib/format.js";
 import { addDays } from "../../regelwerk.js";
 import { imDienst } from "../../../server/lib/fachpruefung.mjs";
 import { baueMitteilung } from "../../lib/zustellung.js";
-import { laufendeRunde, darfSelbstEintragen, rundeSperre } from "../../lib/selbstplanung.js";
+import { laufendeRunde, darfSelbstEintragen, rundeSperre, belegtDurch } from "../../lib/selbstplanung.js";
 import { bestaetigungVermerken, hindernisBefunde, abwesenheitTagAufheben, personTag } from "../../lib/fachlogik.js";
 import { stufeRang } from "../../warnstufen.js";
 import { grundKennung } from "../../../server/lib/selbstplanung.mjs";
@@ -16,6 +16,7 @@ import * as SP from "../../speicher.js";
 import { rundeUmleiten } from "../../lib/entwurfsweg.js";
 import { WECK_STD, verfuegbarkeitsBild } from "../../lib/verfuegbarkeit.js";
 import { sondereinsatzLoeschbar } from "../../lib/belastung.js";
+import { behalten } from "../../lib/mitteilungsliste.js";
 
 export function aktionenPlanung(k) {
   const { mUpd, melde, ref, sitz, upd, wer } = k;
@@ -94,7 +95,7 @@ export function aktionenPlanung(k) {
             "selbstplan")).filter(Boolean);
         melde(`Runde offen · ${nachr.length} Personen unterrichtet.`);
         return { ...m, selbstplanung: [r, ...(m.selbstplanung || [])].slice(0, 24),
-          nachrichten: [...nachr, ...(m.nachrichten || [])].slice(0, 400) };
+          nachrichten: [...nachr, ...(m.nachrichten || [])].filter(behalten) };
       }, "Selbstplanung geöffnet"),
 
       selbstEintragen: (datum, dienstId) => mUpd((m) => {
@@ -105,7 +106,13 @@ export function aktionenPlanung(k) {
         if (!pruef.darf) { melde(`Nicht möglich: ${pruef.grund}.`); return m; }
         /* Mit Hinweis eintragen ist erlaubt (E-19). Der Eintrag trägt den
            Hinweis, die Planung entscheidet bei der Übernahme. */
-        if ((pruef.hinweise || []).length) melde(`Eingetragen, mit Hinweis: ${pruef.hinweise[0]}. Die Planung entscheidet.`);
+        if ((pruef.hinweise || []).length) {
+          /* „Eingetragen“ erst, wenn der Server den Stand mit dem Eintrag angenommen hat. */
+          const mid = m.id;
+          SP.bestaetigungErwarten((b) => (b.mandanten || []).some((x) => x.id === mid && (x.selbstplanung || []).some((y) => y.id === r.id
+              && (y.eintraege || []).some((e) => e.personId === pid && e.datum === datum && e.dienstId === dienstId))),
+            () => melde(`Eingetragen, mit Hinweis: ${pruef.hinweise[0]}. Die Planung entscheidet.`), () => {});
+        }
         return { ...m, selbstplanung: m.selbstplanung.map((x) => x.id !== r.id ? x
           : { ...x, eintraege: [...(x.eintraege || []),
               { personId: pid, datum, dienstId, zeit: new Date().toISOString(),
@@ -130,6 +137,7 @@ export function aktionenPlanung(k) {
         let m = m0;
         const r = (m.selbstplanung || []).find((x) => x.id === id);
         if (!r) return m;
+        if (r.status === "uebernommen") { melde("Die Runde ist bereits übernommen. Nichts geändert."); return m; }
         /* Jeder Eintrag wird zur Abweichung. Vor dem Übernehmen wird noch
            einmal geprüft — zwischen Eintragung und Übernahme können Tage
            liegen. Nichts wird mehr still verworfen: Was die Planung im
@@ -153,6 +161,8 @@ export function aktionenPlanung(k) {
           const p = m.personen.find((x) => x.id === e.personId);
           const da = m.dienstarten.find((x) => x.id === e.dienstId);
           if (!p || !da) { nicht.push(nichtEintrag(e, "fehlt")); return; }
+          /* Seit dem Eintrag ausdrücklich anders eingeteilt (Einspringen, Tausch, Planung): nicht überschreiben. */
+          if (belegtDurch(m, e)) { nicht.push(nichtEintrag(e, "belegt")); return; }
           const bef = hindernisBefunde(m, p, e.datum, da, { vorgabenBudget, vorgabenAutomatisch: !gewaehlt });
           const ernst = bef.filter((b) => stufeRang(b.stufe) >= 2);
           const sperre = bef.find((b) => b.sperrt);
@@ -206,7 +216,7 @@ export function aktionenPlanung(k) {
       kalenderEinrichten: async () => {
         const mm = ref.current.mandanten.find((x) => x.id === (ref.current.session || {}).mandantId);
         const pid = (ref.current.session || {}).personId;
-        if (!mm || !pid) return;
+        if (!mm || !pid) return false;
         const pp = mm.personen.find((x) => x.id === pid);
         try {
           const d = await SP.kalenderEinrichten(pid, pp && pp.kalenderGeheim);
@@ -215,21 +225,24 @@ export function aktionenPlanung(k) {
           mUpd((m) => ({ ...m, personen: m.personen.map((x) => x.id === pid
             ? { ...x, kalenderVerweis: d.verweis, kalenderGeheim: d.geheim,
                 kalenderStand: new Date().toISOString() } : x) }), null);
-        } catch (e) { melde(e.message); }
+          return true;                  // Erfolg meldet die Ansicht nur dann
+        } catch (e) { melde(e.message); return false; }
       },
       kalenderLoeschen: async () => {
         const pid = (ref.current.session || {}).personId;
         const mm = ref.current.mandanten.find((x) => x.id === (ref.current.session || {}).mandantId);
         const pp = mm && mm.personen.find((x) => x.id === pid);
+        /* Ohne Bestätigung des Servers bleibt der Verweis gültig — dann bleibt er sichtbar, „Entfernen“ lässt sich wiederholen. */
         try { if (pp && pp.kalenderGeheim) await SP.kalenderLoeschen(pp.kalenderGeheim); }
-        catch (e) { /* auch bei Fehler lokal entfernen */ }
+        catch (e) { melde("Der Kalender ist noch nicht abgeschaltet, der Verweis bleibt gültig. Bitte erneut versuchen."); return false; }
         mUpd((m) => ({ ...m, personen: m.personen.map((x) => x.id === pid
           ? { ...x, kalenderVerweis: null, kalenderGeheim: null } : x) }), null);
+        return true;
       },
       setzeWeckzeit: (teil) => mUpd((m) => ({ ...m, personen: m.personen.map((x) =>
         x.id === sitz.person.id
           ? { ...x, weckzeit: { ...WECK_STD, ...(x.weckzeit || {}), ...teil } } : x) }), null),
-      verfuegbarkeitTeilen: (tage) => {
+      verfuegbarkeitTeilen: async (tage) => {
         const mm = ref.current.mandanten.find((x) => x.id === (ref.current.session || {}).mandantId);
         const pid = (ref.current.session || {}).personId;
         if (!mm || !pid) return;
@@ -237,7 +250,13 @@ export function aktionenPlanung(k) {
         const zeilen = bild.map((t) => `${fKurz(t.datum)}  ${t.frei ? "frei" : t.lage}`);
         const text = ["Wann ich Zeit habe:", "", ...zeilen, "",
           "Erstellt mit CENTRIC · zeigt nur frei oder belegt"].join("\n");
-        try { navigator.clipboard.writeText(text); } catch { /* egal */ }
+        try {
+          await navigator.clipboard.writeText(text);
+          melde("Übersicht in die Zwischenablage kopiert.");
+        } catch {
+          k.setAusgabe({ titel: "Verfügbarkeit", inhalt: text });
+          melde("Kopieren nicht möglich — die Übersicht steht im Fenster.");
+        }
       },
 
       /* --- Betreiber: Mandanten --- */

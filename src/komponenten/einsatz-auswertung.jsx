@@ -43,7 +43,7 @@ function Ergebnis({ d }) {
           <thead><tr><th scope="col">Tag</th><th scope="col">Zeitraum</th><th scope="col">Arbeitszeit im Monat</th><th scope="col">Zuschlagszeiten</th><th scope="col">Hinweise</th></tr></thead>
           <tbody>{d.einsaetze.map((e) => <Zeile key={e.tag} e={e} monat={d.monat} />)}</tbody>
         </table>) : <p>Keine erfassten Einsätze in diesem Monat.</p>}
-      {ruhe.map((r) => <p key={r.vor}>{r.befund ? r.befund.text
+      {ruhe.map((r, i) => <p key={r.vor || `offen-${i}`}>{r.befund ? r.befund.text
         : `Ruhezeit unterschritten vor dem Einsatz ab ${zeitpunktText(r.vor)}: ${r.stunden.toLocaleString("de-DE")} h statt ${r.noetigStunden} h.`}</p>)}
       {d.ausgelassen > 0 && <p>{`Geteilte Dienste werden hier nicht ausgewertet: ${d.ausgelassen}.`}</p>}
       {d.vorschlaege.length > 0 && <p>{`Getrennt gestempelt, möglicherweise ein Einsatz: ${d.vorschlaege.map((v) => `${fKurz(v.beginnTag)} und ${fKurz(v.endeTag)}`).join(", ")}.`}</p>}

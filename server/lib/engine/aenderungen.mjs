@@ -19,7 +19,8 @@
             ereignis { personId, datum, art, von, nach, zeiten? }
               von/nach  Dienstart-Kennung oder null (frei)
               zeiten    nur bei gleicher Dienstart mit geänderten Zeiten:
-                        { vorher: {beginn, ende}, nachher: {beginn, ende} }
+                        { vorher: {beginn, ende, zweiter?}, nachher: {beginn, ende, zweiter?} }
+                        (zweiter: {beginn, ende} nur beim geteilten Dienst)
 
    Nur Personen, die in BEIDEN Ständen stehen, werden verglichen (neu eingetretene oder
    entfernte Personen sind kein Planereignis; sie zählen in ohneVergleich).
@@ -28,6 +29,7 @@
    ========================================================================== */
 import { personTag } from "./plan.mjs";
 import { mitTagesdatum } from "./zeit.mjs";
+import { zweiterAbschnittLage } from "../schutzpruefung.mjs";
 
 export const AENDERUNGEN_VERSION = "aenderungen-0.1";
 export const AENDERUNGEN_GRENZEN = Object.freeze({ tage: 62, personen: 400, ereignisse: 5000 });
@@ -71,8 +73,16 @@ function stand(sicht) {
 
 function dienstZeiten(m, id) {
   const d = id === null ? null : m.dienstarten.find((x) => istObj(x) && String(x.id) === id);
-  return d ? { beginn: zeitOderNull(d.start), ende: zeitOderNull(d.ende) } : null;
+  if (!d) return null;
+  /* Geteilter Dienst: nur ein gültiger zweiter Abschnitt; ohne ihn fehlt das Feld (Form wie bisher). */
+  const z = zweiterAbschnittLage(d) ? { zweiter: { beginn: d.zweiterAbschnitt.start, ende: d.zweiterAbschnitt.ende } } : {};
+  return { beginn: zeitOderNull(d.start), ende: zeitOderNull(d.ende), ...z };
 }
+
+/* Ältere Schnappschüsse kennen `zweiter` nicht: fehlt es im früheren Stand, wird es nicht verglichen (sonst meldete jeder
+   alte Eintrag eine Änderung). Ein geänderter oder entfallener zweiter Abschnitt zählt. */
+const zweiterAnders = (a, b) => !!a.zweiter && (a.zweiter.beginn !== b.zweiter?.beginn || a.zweiter.ende !== b.zweiter?.ende);
+const zeitenVon = (d) => ({ beginn: d.beginn, ende: d.ende, ...(d.zweiter ? { zweiter: d.zweiter } : {}) });
 
 const tageListe = (von, bis) => { const l = []; for (let d = von; d <= bis; d = tagePlus(d, 1)) l.push(d); return l; };
 const kurzVon = (d) => (typeof d.kurz === "string" ? d.kurz : (typeof d.name === "string" ? d.name : String(d.id)));
@@ -105,7 +115,7 @@ export function planZellen(sicht, optionen) {
   for (const d of a.dienstarten) {
     if (!istObj(d) || d.id === undefined || d.id === null) continue;
     const z = dienstZeiten(a, String(d.id));
-    dienste[String(d.id)] = { kurz: kurzVon(d), beginn: z ? z.beginn : null, ende: z ? z.ende : null };
+    dienste[String(d.id)] = { kurz: kurzVon(d), ...(z || { beginn: null, ende: null }) };
   }
   return { version: AENDERUNGEN_VERSION, von: o.von, bis: o.bis, personen: ids, zellen: { ...zellen }, dienste: { ...dienste } };
 }
@@ -120,7 +130,8 @@ export function zellenGueltig(z) {
     && z.zellen[id].every((x) => typeof x === "string" && x.length <= 64))) return false;
   if (Object.keys(z.zellen).length !== z.personen.length) return false;
   return Object.values(z.dienste).every((d) => istObj(d) && typeof d.kurz === "string" && d.kurz.length <= 64
-    && (d.beginn === null || zeitOderNull(d.beginn) !== null) && (d.ende === null || zeitOderNull(d.ende) !== null));
+    && (d.beginn === null || zeitOderNull(d.beginn) !== null) && (d.ende === null || zeitOderNull(d.ende) !== null)
+    && (d.zweiter === undefined || (istObj(d.zweiter) && zeitOderNull(d.zweiter.beginn) !== null && zeitOderNull(d.zweiter.ende) !== null)));
 }
 
 /**
@@ -151,8 +162,8 @@ export function zellenVergleichen(vorher, nachher, optionen) {
         if (von0 !== nach0) ev = { personId: id, datum: d, art: "geaendert", von: von0, nach: nach0 };
         else {
           const zA = vorher.dienste[von0], zB = nachher.dienste[nach0];
-          if (zA && zB && (zA.beginn !== zB.beginn || zA.ende !== zB.ende))
-            ev = { personId: id, datum: d, art: "geaendert", von: von0, nach: nach0, zeiten: { vorher: { beginn: zA.beginn, ende: zA.ende }, nachher: { beginn: zB.beginn, ende: zB.ende } } };
+          if (zA && zB && (zA.beginn !== zB.beginn || zA.ende !== zB.ende || zweiterAnders(zA, zB)))
+            ev = { personId: id, datum: d, art: "geaendert", von: von0, nach: nach0, zeiten: { vorher: zeitenVon(zA), nachher: zeitenVon(zB) } };
         }
       }
       if (ev) {

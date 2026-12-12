@@ -89,3 +89,302 @@ Inhalt: N08C-Einsatzauswertung, Vorgaben-Probelauf, Erfüllungsbericht Wünsche,
 
 Sicherung vor dem Wechsel: Snapshot `8c81b5d2…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
 Inhalt: drei Karten für die Leitung (Probelauf, Hinweise, Einsätze im Monat; nur bei eingeschalteten Schaltern sichtbar), WP-I8/I9, Altplan-Vorschauweg (`CENTRIC_ALTPLAN_VORSCHAU`, aus), T20-Protokolltest.
+
+## REL-APP-4g – Auslieferung 12.12.2026 06:15 UTC (aktuell produktiv)
+| Feld | Wert |
+|---|---|
+| Commit | `2188f5a291fad1f24cc1cdbd670d545704587ecb` |
+| Image-ID (Digest) | `sha256:db5b1d1a7f1549253c4d594bf4c9c01cd5a9ae0c71d7ff7d06e2cc0ca6db1179` |
+| Skript sha256 | `7407b7c53a36983f84392fdcc612173a7d49b51f71ca467761ed466c5859c1be` |
+| Rückweg | `centric-dp:a6c236cd` (`sha256:eb7ecd29…`), Rückwegsatz `.vor-20261212T061516Z` |
+
+Sicherung vor dem Wechsel: Snapshot `745d63a8…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
+Inhalt: Korrekturen aus den Durchsichten WP-16c (Monatsabschluss, Korrekturrevisionen) und WP-I8/I19 (Datumsgrenzen).
+
+## REL-APP-4h – Auslieferung 12.12.2026 06:49 UTC (aktuell produktiv)
+| Feld | Wert |
+|---|---|
+| Commit | `dfb9d971424f54bbe47cc8ae375fb22fb5fba267` |
+| Image-ID (Digest) | `sha256:78a5cd3e90718a6622a01524b511e5939488bc2a56e9788dac339fed11cf6b0c` |
+| Skript sha256 | `0a8e42dfc92850f86868b1bf4146cc9db87fafcbf524389e8c82cb2c2fdce7a6` |
+| Rückweg | `centric-dp:2188f5a2` (`sha256:db5b1d1a…`), Rückwegsatz `.vor-20261212T064843Z` |
+
+Vorher: 167 Testdateien (3610 Tests) grün, Typprüfung und Lint ohne Fehler. Sicherung vor dem Wechsel: Snapshot `03781c6e…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
+Inhalt: Korrekturen aus den Durchsichten WP-15/16 (Regelhinweise bei geteiltem Dienst, Ruhezeit, Schutz offener Anträge) und WP-07b/14c; keine hängenden Anfragen mehr beim Laden; Personalansicht ohne Überbreite; Altplan-Prüfkarte und Anmeldebremsen-Alarm (Schalter aus).
+
+## REL-APP-4i – Auslieferung 12.12.2026 07:08 UTC (aktuell produktiv)
+| Feld | Wert |
+|---|---|
+| Commit | `ede4c80c736d7e87ad25e36a4fbe5357b83541a1` |
+| Image-ID (Digest) | `sha256:083a851cc2fce249cea6c588bcd37a3372576b2eeb9ea1a20593aa1befdc7054` |
+| Skript sha256 | `10185b3e69000572136d18dc2a5051572ef957c14f950adeaed029939b60ba3e` |
+| Rückweg | `centric-dp:dfb9d971` (`sha256:78a5cd3e…`), Rückwegsatz `.vor-20261212T070808Z` |
+
+Sicherung vor dem Wechsel: Snapshot `3797c939…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
+Inhalt: „abweichend“ am geteilten Dienst erfasst beide Abschnitte (bereits freigegebene Angaben werden nicht umgeschrieben; Nachtrag per Korrektur durch die Leitung); ZEIT-Geräteangaben und Hinweise für die Leitung (nur mit Zeitmodell 2 und Plausibilitätsschalter, beide aus).
+
+## REL-APP-4j – Auslieferung 12.12.2026 07:13 UTC (aktuell produktiv)
+| Feld | Wert |
+|---|---|
+| Commit | `430366337f79be7fc672c9fe8c20c87b9654eccd` |
+| Image-ID (Digest) | `sha256:29a97cf028499a3b6728fb1a294c16e3ca51b185d0c2d208aa8590598619324f` |
+| Skript sha256 | `9295b10158cced6da426b47e81117e272e2a0dbc20d74b1049dae611979c189b` |
+| Rückweg | `centric-dp:ede4c80c` (`sha256:083a851c…`), Rückwegsatz `.vor-20261212T071311Z` |
+
+Sicherung vor dem Wechsel: Snapshot `5b0633f3…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
+Inhalt: Themenwechsel in „Prüfung“ rund 0,15 s statt mehrerer Sekunden (Prüfergebnisse byte-gleich); geleertes Tagesfeld in den Branchenmodulen reicht kein leeres Datum mehr weiter.
+
+## REL-APP-4k – Auslieferung 12.12.2026 07:38 UTC (aktuell produktiv)
+| Feld | Wert |
+|---|---|
+| Commit | `500f4688f2677d8bd70537a7e25bbdd639870824` |
+| Image-ID (Digest) | `sha256:5f5b53b89094c09262b22d71a738353d8fa5a3df88d270910d25b5b1a39dde70` |
+| Skript sha256 | `68a7cd1782a693fe7a65f0e1d129f558ea0204a3e80add9e6f7d0005fe734787` |
+| Rückweg | `centric-dp:43036633` (`sha256:29a97cf0…`), Rückwegsatz `.vor-20261212T073808Z` |
+
+Sicherung vor dem Wechsel: Snapshot `b10a3331…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
+Inhalt: Leitung und Planung sehen in den Stempelbefunden früher freigegebene Angaben am geteilten Dienst, denen der zweite Abschnitt fehlt, und können sie nachtragen (nur lesende Erkennung, keine Datenänderung ohne Eingabe). Grenze: Auf diesem Nachtragsweg prüft nur die Oberfläche Lage und Pause des zweiten Abschnitts.
+
+## REL-APP-4l – Auslieferung 12.12.2026 07:51 UTC (aktuell produktiv)
+| Feld | Wert |
+|---|---|
+| Commit | `2ada31540e06540030c358417583651a1d455d64` |
+| Image-ID (Digest) | `sha256:f3108384bb3b6d4026b68f60ee88c66a3cc0dbd26602839e3c35144837fedf30` |
+| Skript sha256 | `d32c29983f133c1136b339123634d7848d58e649fdfd62e3be5c11d147adb785` |
+| Rückweg | `centric-dp:500f4688` (`sha256:5f5b53b8…`), Rückwegsatz `.vor-20261212T075107Z` |
+
+Sicherung vor dem Wechsel: Snapshot `37670f8e…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
+Inhalt: Der Server prüft neu geschriebene zweite Abschnitte (geteilter Dienst) auch im allgemeinen Speichern (422). CI: Stand `bbc27502` war mit allen Jobs grün.
+
+## REL-APP-4m – Auslieferung 12.12.2026 08:19 UTC (aktuell produktiv)
+| Feld | Wert |
+|---|---|
+| Commit | `709d5b15ab3663a3dc97a3c3d952a810a39de186` |
+| Image-ID (Digest) | `sha256:228c157462bdef9b396421861f20af67c3e9ad51f2dcf8475e33c7e6e2609166` |
+| Skript sha256 | `509f205624285d549cf99ce2a0b8da00e7df4ae1f9f6a05322140334a9742b96` |
+| Rückweg | `centric-dp:2ada3154` (`sha256:f3108384…`), Rückwegsatz `.vor-20261212T081912Z` |
+
+Sicherung vor dem Wechsel: Snapshot `6a181dcb…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401, ausgelieferte Programmdateien laden (200).
+Inhalt: **React 19.3.1** (DEP-3), vom Betreiber freigegeben. Vorher: volle Browser-Abnahme (637 bestanden, 1 Testdatenfehler, der mit React 18 genauso auftritt), Opus-Review ohne Befund, auf dem zusammengeführten Stand 154 Testdateien (4025 Tests) grün.
+**Zurückgestellter Prüfpunkt:** Test auf einem physischen Smartphone – erfolgt in der späteren umfassenden Produktprüfung.
+
+## REL-APP-4n – Auslieferung 12.12.2026 08:39 UTC (aktuell produktiv)
+| Feld | Wert |
+|---|---|
+| Commit | `98403aede0555c0c62bc6a995a9bef1a6f722432` |
+| Image-ID (Digest) | `sha256:c5163687d8d2ad5b2e9d7702fc94056bc012f95df05b5a3fc9b124d9a83ffb79` |
+| Skript sha256 | `78035c753007fde7bdacbe80a449f3880eff712eaa068118978abcd131d8b705` |
+| Rückweg | `centric-dp:709d5b15` (`sha256:228c1574…`), Rückwegsatz `.vor-20261212T083909Z` |
+
+Sicherung vor dem Wechsel: Snapshot `179f6ad6…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
+Inhalt: Zeitplausibilität (Schalter weiterhin aus): kein `UHRSPRUNG` mehr durch Ruhezustand, zweites Dienstpaar wird geprüft. Ohne Schalter keine Verhaltensänderung.
+
+## REL-APP-4o – Auslieferung 12.12.2026 08:49 UTC (aktuell produktiv)
+| Feld | Wert |
+|---|---|
+| Commit | `87866711ee0f0876a46ee9a415345cfacbd8f835` |
+| Image-ID (Digest) | `sha256:6e0177f817441c92b8e6517da60a4af3f42361e79c4a18e90f9b65a5732e6ad1` |
+| Skript sha256 | `549bfea9f6c0cc464a352b0bcf337dc6a7ec5c289c43011c781d952c2b37bb32` |
+| Rückweg | `centric-dp:98403aed` (`sha256:c5163687…`), Rückwegsatz `.vor-20261212T084903Z` |
+
+Sicherung vor dem Wechsel: Snapshot `49887c5f…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
+Inhalt: Die Meldung zum unvollständigen zweiten Abschnitt ist mit ihren Feldern verbunden (WCAG 3.3.1).
+
+## REL-APP-4p – Auslieferung 12.12.2026 09:47 UTC (aktuell produktiv)
+| Feld | Wert |
+|---|---|
+| Commit | `63d1702e55e96870b6f19a0d4b5b87db78b32239` |
+| Image-ID (Digest) | `sha256:4d2a6bfd1445babc3b4cd5a4e89f7c1e2bab68c7b00ff2d7ca2870c5245fa9d0` |
+| Skript sha256 | `31026119f13ee6cb86da17764f91659a4de8149938afac8bc39a868f6b7382dd` |
+| Rückweg | `centric-dp:87866711` (`sha256:6e0177f8…`), Rückwegsatz `.vor-20261212T094702Z` |
+
+Sicherung vor dem Wechsel: Snapshot `93a10e88…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
+Inhalt: Meldewege bei Störungen (Ist-Zeit, Korrektur, Krankmeldung): Eingaben bleiben bei Fehlern erhalten, kein doppelter Krankfall durch Doppelklick, Wartezeit begrenzt mit deutscher Meldung.
+
+## REL-APP-4q – Auslieferung 12.12.2026 09:51 UTC (aktuell produktiv)
+| Feld | Wert |
+|---|---|
+| Commit | `b9d9356474a56ed191cbcd889e0c908615a58092` |
+| Image-ID (Digest) | `sha256:77426aab5d8e28e74fd57d6fa87f328cd552915453def28c41c71f43fbf38a10` |
+| Skript sha256 | `66305bd323d1e5eec31207b89b81a8dbb5df1744a47cf56a280436a5e46b1278` |
+| Rückweg | `centric-dp:63d1702e` (`sha256:4d2a6bfd…`), Rückwegsatz `.vor-20261212T095104Z` |
+
+Sicherung vor dem Wechsel: Snapshot `ea6961c3…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
+Inhalt: Ist-Zeit des zweiten Abschnitts (geteilter Dienst) in CSV der Ist-Zeiten, Datenauskunft, „Mein Plan“, Dienstkarte und Korrekturen. Ohne zweiten Abschnitt unveränderte Ausgabe.
+
+## REL-APP-4r – Auslieferung 12.12.2026 10:04 UTC
+| Feld | Wert |
+|---|---|
+| Commit | `dcc8153dbe692991616f7867b220fe16ebd8a8d6` |
+| Image-ID (Digest) | `sha256:95bdd404a922fee7736664995bbca09a4115227371943d4108abe65a8e1a0409` |
+| Skript sha256 | `db93ede46230d5e9f34b4f4dc5d7f300e720b9d30ed123732c1b80905f5f813a` |
+| Rückweg | `centric-dp:b9d93564` (`sha256:77426aab…`), Rückwegsatz `.vor-20261212T100403Z` |
+
+Sicherung vor dem Wechsel: Snapshot `c535b739…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
+Inhalt: Ruhezeit (Befundliste, BR-Zahl `ruhezeitUnter11`) ab Ende des letzten Abschnitts; Dienstplan-CSV, Aushang und Kalender nennen beide Abschnitte. Abgeschlossene Monate unverändert.
+
+## REL-APP-4s – Auslieferung 12.12.2026 10:08 UTC (aktuell produktiv)
+| Feld | Wert |
+|---|---|
+| Commit | `8eae27b618ba9c2ed167da8ad58d2bb65e82ec31` |
+| Image-ID (Digest) | `sha256:146587270a076f1dd8cb504b5604fbe92d6128d5e6cc41f095440419c908f5bb` |
+| Skript sha256 | `e7a11f2a78a2bbafa1a7de30127fa2ca47f95f7b6970da794ed15cc6c903bb0a` |
+| Rückweg | `centric-dp:dcc8153d` (`sha256:95bdd404…`), Rückwegsatz `.vor-20261212T100732Z` |
+
+Sicherung vor dem Wechsel: Snapshot `3af46f33…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
+Inhalt: Störungsfälle der Entscheidungen (keine doppelte Entscheidung per Sammelauswahl oder Doppelklick, kein falscher Erfolg), „Antrag abgesendet“ erst nach Speichern, abgelaufene Sitzung führt bei den Meldewegen zur Anmeldung.
+
+## REL-APP-4t – Auslieferung 12.12.2026 10:17 UTC (aktuell produktiv)
+| Feld | Wert |
+|---|---|
+| Commit | `a51482120b75552142a76c630001e328a74b0202` |
+| Image-ID (Digest) | `sha256:7050611fe87370d7c8ced37f7133bff39526229e571581cd7d72fdaebc43e282` |
+| Skript sha256 | `be51e0254ab899ff0dcd387c0acc1ec7733332492992e6d39951a1f11abb916c` |
+| Rückweg | `centric-dp:8eae27b6` (`sha256:14658727…`), Rückwegsatz `.vor-20261212T101702Z` |
+
+Sicherung vor dem Wechsel: Snapshot `c38abca4…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
+Inhalt: Einteilungsprüfung, Ersatzfakten, Folgenwarnung, Selbstplanung und Schichtfolge-Warnung rechnen die Ruhezeit beim geteilten Dienst ab dem letzten Abschnitt (§ 5 ArbZG). **Wirkung:** neu geschriebene Einteilungen mit zu kurzer Ruhe werden jetzt gesperrt; bestehende Stände bleiben speicherbar. Ein unveröffentlichter Entwurf mit einem solchen Paar würde beim Veröffentlichen gesperrt (laut Code, nicht nachgestellt).
+
+## REL-APP-4u – Auslieferung 12.12.2026 10:35 UTC (aktuell produktiv)
+| Feld | Wert |
+|---|---|
+| Commit | `ff9712c81dcc0ce7883e4f3f81a17ab9a986c2a0` |
+| Image-ID (Digest) | `sha256:e9f0741b36d5c23d9dcda1b17f865077e822286ffdd731d9e9e2f44f2624e9a6` |
+| Skript sha256 | `b3487b460da1df728b6344950787f5ef7d3bd90b0eedfb40a7b96ee9db3b3700` |
+| Rückweg | `centric-dp:a5148212` (`sha256:7050611f…`, enthält die Sperre), Rückwegsatz `.vor-20261212T103433Z` |
+
+Sicherung vor dem Wechsel: Snapshot `ed9a37cc…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
+Inhalt: **Korrektur zu REL-APP-4t.** Die dort eingeführte Sperre in der Einteilungsprüfung traf auch Änderungen an Dienstarten in bestehenden Plänen (die Aussage „bestehende Stände bleiben speicherbar“ galt nicht allgemein). Sie war von 10:17 bis 10:35 UTC produktiv und ist zurückgenommen; die Einteilungsprüfung entspricht wieder dem Stand davor. Befundliste, BR-Zahl, Folgenwarnung, Ersatzfakten und Selbstplanung rechnen weiter ab dem letzten Abschnitt.
+**Offene Betreiberentscheidung:** Soll die Einteilungsprüfung beim geteilten Dienst sperren oder nur warnen? Ausnahmen nach § 5 Abs. 2 ArbZG (u. a. Klinik/Pflege) bildet die Prüfung nicht ab.
+
+## REL-APP-4v – Auslieferung 12.12.2026 10:47 UTC (aktuell produktiv)
+| Feld | Wert |
+|---|---|
+| Commit | `52af66917f3d42aef7c04848bf63df459489e1db` |
+| Image-ID (Digest) | `sha256:3552539a4206f20595f3bfe4709af9878bccd47eb85e25233b69a1b2cc437c6c` |
+| Skript sha256 | `919d7789b858ee3aa833e1529204d5db1fc83355367cffeb006ef667de4bb432` |
+| Rückweg | `centric-dp:ff9712c8` (`sha256:e9f0741b…`), Rückwegsatz `.vor-20261212T104634Z` |
+
+Sicherung vor dem Wechsel: Snapshot `c3321b31…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
+Inhalt: Einladung, Code-Anmeldung und zweiter Faktor bei Störungen (verständliche Meldungen, Eingaben bleiben, Bestätigungs-/Rücksetzlink geht nicht verloren); „Abmelden“ meldet auch vom Konto ab. Bremsen, Einmaligkeit und Rechte unverändert.
+
+## REL-APP-4w – Auslieferung 12.12.2026 11:00 UTC
+| Feld | Wert |
+|---|---|
+| Commit | `70426905a64e2a7b7746dcf6eafd395e5b18fce6` |
+| Image-ID (Digest) | `sha256:207a4869ea99d9568e2c5ad67f851a5d301ff53155bb86e50e4cd2a99800b8ab` |
+| Skript sha256 | `b357a8f4570e58a9cd73bfa4d14240f9ef96f08f85134eb7c8ae184242380dff` |
+| Rückweg | `centric-dp:52af6691` (`sha256:3552539a…`), Rückwegsatz `.vor-20261212T105929Z` |
+
+Sicherung vor dem Wechsel: Snapshot `3e229c98…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
+Inhalt: Entscheidungs-, Planfreigabe- und Tauschmeldungen erst nach bestätigtem Speichern; Tauschformular bleibt bei Fehler samt Eingaben offen.
+
+## REL-APP-4x – Auslieferung 12.12.2026 11:04 UTC
+| Feld | Wert |
+|---|---|
+| Commit | `ecb765c82f9ccf96fea5dbe9e4a7bdfe44ea5e4f` |
+| Image-ID (Digest) | `sha256:0347a72a9c2dc24a15c6fc9c0559cbe0faafcf38540daced3453ee0dc6aee45e` |
+| Skript sha256 | `161e6e46aa4719fddb11cc9f45632133efb55342a88f6fcdeb3e00b4b50768f0` |
+| Rückweg | `centric-dp:70426905` (`sha256:207a4869…`), Rückwegsatz `.vor-20261212T110403Z` |
+
+Sicherung vor dem Wechsel: Snapshot `b1b47b9d…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
+Inhalt: Beim Einteilen erscheint beim geteilten Dienst eine ausblendbare Ruhezeit-Warnung (keine Sperre, keine Pflichtbestätigung; `server/` unverändert); Selbstplanungs- und Tauschmeldungen erst nach bestätigtem Speichern.
+
+## REL-APP-4y – Auslieferung 12.12.2026 11:11 UTC
+| Feld | Wert |
+|---|---|
+| Commit | `9a56859bb6f67a53f846c8b78f239c339b0b7d9b` |
+| Image-ID (Digest) | `sha256:919a492702dbec1a6bba6ab0b3697041dad116db1e69717a545a062a711798c7` |
+| Skript sha256 | `d38590fd1665dae427d48d937637092b9f66b2b90bc71edf49838e9b5305c87f` |
+| Rückweg | `centric-dp:ecb765c8` (`sha256:0347a72a…`), Rückwegsatz `.vor-20261212T111101Z` |
+
+Sicherung vor dem Wechsel: Snapshot `519504c9…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
+Inhalt: Stempeln bei Störungen (keine falsche Meldung „offline gespeichert“, keine Sendeschleife nach abgelaufener Sitzung, kein hängender Knopf, Nachsenden nach Start); Personalimport, Sicherung und Einladungen melden offene Ergebnisse statt falscher Aussagen.
+
+## REL-APP-4z – Auslieferung 12.12.2026 11:20 UTC
+| Feld | Wert |
+|---|---|
+| Commit | `20ae125a677a318ea701e99d8843626841a77978` |
+| Image-ID (Digest) | `sha256:308f6c074d50840889ae4f886177a09e61961a25ed9ea1a4b62e171a79100f02` |
+| Skript sha256 | `6666e99bb3c36c332d38a4f71a11d139e11e83438e6279d980ad39dfaf22fe26` |
+| Rückweg | `centric-dp:9a56859b` (`sha256:919a4927…`), Rückwegsatz `.vor-20261212T111959Z` |
+
+Sicherung vor dem Wechsel: Snapshot `5db025c5…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
+Inhalt: Ersatzsuche, Lückenursache, Planer und „Monat füllen“ berücksichtigen den zweiten Dienstabschnitt (nur Hinweis, `ruhezeitGeteilt`, sperrt nicht).
+
+## REL-APP-4aa – Auslieferung 12.12.2026 11:29 UTC
+| Feld | Wert |
+|---|---|
+| Commit | `36ce613a7a1bad20ebbca01ca9a997ab9aad80b1` |
+| Image-ID (Digest) | `sha256:ec4dabe925d14fe5cf9e84885cdde2430d2054b1b47f49cfa1463dcda0e402a6` |
+| Skript sha256 | `620c009c7514699238f5e20293926bf7717f299dc68026439ae46412fd56fbbb` |
+| Rückweg | `centric-dp:20ae125a` (`sha256:308f6c07…`), Rückwegsatz `.vor-20261212T112831Z` |
+
+Sicherung vor dem Wechsel: Snapshot `3485898e…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
+Inhalt: Stempel aus einem zweiten Reiter wird nachgeladen; Nachtstunden beim geteilten Dienst an Zeitumstellungstagen; Import/Export mit Excel- und LibreOffice-Dateien; Ruhezeit in der Einsatzübersicht bei geteilten Tagen; überlappende Urlaube kosten jeden Tag nur einmal.
+
+## REL-APP-4ab – Auslieferung 12.12.2026 11:36 UTC
+| Feld | Wert |
+|---|---|
+| Commit | `35d1d176419b3f9e6a2403ca8a66aed2387e415c` |
+| Image-ID (Digest) | `sha256:c6e2506447db2bf5422713e994b40c69aea627daf197afd0c4cfea995113cbcd` |
+| Skript sha256 | `6ef1fe2729990a39f76a844d7d3b126c04221256813489f699337c7b11b923a7` |
+| Rückweg | `centric-dp:36ce613a` (`sha256:ec4dabe9…`), Rückwegsatz `.vor-20261212T113604Z` |
+
+Sicherung vor dem Wechsel: Snapshot `ccfc9038…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
+Inhalt: Offene Apps behalten beim Update den Offline-Plan und bleiben während des Wechsels nutzbar; Import, „Jetzt sichern“ und Branchenmodul-Masken unter Störungen; Ruhezeit über bestätigte „wie geplant“-Tage in der Einsatzübersicht.
+
+## REL-APP-4ac – Auslieferung 12.12.2026 11:43 UTC
+| Feld | Wert |
+|---|---|
+| Commit | `3f6676905c89528c91218399ce9b104f64565d26` |
+| Image-ID (Digest) | `sha256:0694c286df97d4b8dcc40097c5dc68e0b2fd905dec9fee6618423f1b769e6d3d` |
+| Skript sha256 | `db75ad34eafdfc69ae8efaf8f15f422ac48f79262f55f2daaadc49cf769510d6` |
+| Rückweg | `centric-dp:35d1d176` (`sha256:c6e25064…`), Rückwegsatz `.vor-20261212T114258Z` |
+
+Sicherung vor dem Wechsel: Snapshot `503d0381…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401. Brotli live: Hauptskript 599.535 B (`br`) statt 821.990 B (`zstd`).
+Inhalt: Brotli-Auslieferung; veraltete Entscheidungen (Tausch, Vergabe, Wunsch) werden mit Grund abgelehnt; Fokusführung der Dialoge und Tastenkürzel; Telefondarstellung der Leitung; zweiter Abschnitt über Mitternacht; Hilfetexte berichtigt; unerwartete Anfragerümpfe werden mit 400 beantwortet.
+
+## REL-APP-4ad – Auslieferung 12.12.2026 11:52 UTC
+| Feld | Wert |
+|---|---|
+| Commit | `77cee3f291121b269a7fbd0071143a112b59520c` |
+| Image-ID (Digest) | `sha256:36a53c4c8cfa1515d1dc6c0b9ac19da4440712480a48f9c5642fdfc1d7505dee` |
+| Skript sha256 | `d746ecf30410b03d79a8316d8c36b662eeb8811ca0b8f344ec9ea3cc9c417fa3` |
+| Rückweg | `centric-dp:3f667690` (`sha256:0694c286…`), Rückwegsatz `.vor-20261212T115202Z` |
+
+Sicherung vor dem Wechsel: Snapshot `d469f0a7…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
+Inhalt: Ungelesene Mitteilungen werden nicht mehr verdrängt oder verborgen; keine Krankmeldung an Ausgeschiedene; stumme Aktionen melden ihr Ergebnis; zweiter Dienstabschnitt in Mitteilungen und Listen; Rückfrage „Eingaben verwerfen?“.
+
+## REL-APP-4ae – Auslieferung 12.12.2026 12:02 UTC
+| Feld | Wert |
+|---|---|
+| Commit | `a3d2b57e53c2239af739d82f49c7b977b5a051b8` |
+| Image-ID (Digest) | `sha256:e56b6c559532cdd8b13117ce8872697baa5e1d3a5a4a2a53c524c8a561ca993d` |
+| Skript sha256 | `d592dccd2cccd804db0d42d0723729864f08800abc883b7dc4c6c015499a4381` |
+| Rückweg | `centric-dp:77cee3f2` (`sha256:36a53c4c…`), Rückwegsatz `.vor-20261212T120201Z` |
+
+Sicherung vor dem Wechsel: Snapshot `55638bf0…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
+Inhalt: Rückfrage bei Vergabe auf gedeckte Ausschreibung und bei Genehmigung über bestehende Abwesenheit; Protokolleintrag nur bei tatsächlicher Änderung.
+
+## REL-APP-4af – Auslieferung 12.12.2026 12:09 UTC
+| Feld | Wert |
+|---|---|
+| Commit | `64c31d36a1d0d6b5ec44c5e95918d61df8f06f88` |
+| Image-ID (Digest) | `sha256:1fd4bdbf824835e864071d2f8a012fed01b48da5ab6d78c4870606542eb6d672` |
+| Skript sha256 | `1edbf4727c8a62c0b17d36ed3d83e84d351bc6d6b7c2053c1a336ba9c1682655` |
+| Rückweg | `centric-dp:a3d2b57e` (`sha256:e56b6c55…`), Rückwegsatz `.vor-20261212T120830Z` |
+
+Sicherung vor dem Wechsel: Snapshot `31736abd…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
+Inhalt: „Jetzt sichern“ mit Zeitgrenze; Konflikte der Selbstplanung vor der Übernahme sichtbar; Rückfrage beim Sammeleintrag über bestehende Abwesenheiten.
+
+## REL-APP-4ag – Auslieferung 12.12.2026 12:15 UTC
+| Feld | Wert |
+|---|---|
+| Commit | `5f6dd91dc7ad41e00fe352435527122049c29a95` |
+| Image-ID (Digest) | `sha256:1d436c7c914848780a2f35bc72e492bb0027da08a40e50c3beefd8ce04961e6c` |
+| Skript sha256 | `c5d5fa3a0425ff2327be9fbd87681ea6bffb268529ef864118f02c2b1065f894` |
+| Rückweg | `centric-dp:64c31d36` (`sha256:1fd4bdbf…`), Rückwegsatz `.vor-20261212T121435Z` |
+
+Sicherung vor dem Wechsel: Snapshot `f5b39661…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
+Inhalt: Personalakte fragt nach sofort gespeicherten Änderungen nicht mehr „Eingaben verwerfen?“; zweiter Dienstabschnitt in Ruhezeitkonflikten, Änderungsübersicht und Postenwechsel-Meldung.

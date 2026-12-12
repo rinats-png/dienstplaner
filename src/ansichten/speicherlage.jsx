@@ -6,6 +6,7 @@ import { Btn, Inp, Pill } from "../ui/bausteine.jsx";
 import { NUM } from "../ui/thema.js";
 import { hilfeVerweis } from "../kontakt.js";
 import { blattStapel, BLATT_ZU } from "../ui/leisten.jsx";
+import { CODEFELD } from "../lib/eingabefelder.js";
 import { lade } from "../lib/download.js"; import { standHinweis } from "../lib/entwurfsansicht.js";
 
 
@@ -241,6 +242,8 @@ export function NichtGespeichert({ lage, melde, aufGeloest, onKonflikt = null })
   /* Review #381 (1): Enter im Codefeld und der Knopf dürfen keinen zweiten Vorgang starten, solange einer läuft. */
   const laeuftJetzt = useRef(false);
   const [code, setCode] = useState("");
+  /* Zweiter Faktor: null, bis der Server ihn verlangt — ohne das Feld käme man hier nie wieder hinein. */
+  const [zf, setZf] = useState(null);
   const automatisch = !!(lage && SPEICHERLAGE[lage.art] && SPEICHERLAGE[lage.art].automatischNeuladen);
   useEffect(() => { if (automatisch) window.location.reload(); }, [automatisch]);
   if (!lage) return null;
@@ -272,12 +275,16 @@ export function NichtGespeichert({ lage, melde, aufGeloest, onKonflikt = null })
     laeuftJetzt.current = true;
     setLaeuft(true);
     try {
-      await SP.anmelden(c, SP.wirdGemerkt());
+      await SP.anmelden(c, SP.wirdGemerkt(), zf && zf.trim() ? zf.trim() : undefined);
+      setZf(null);
       const erg = await SP.nochmalSchreiben();
       if (erg.fremd) { fremdVerworfen(melde); return; }
       if (erg.ok) { aufGeloest(); melde("Angemeldet und gespeichert."); }
       else melde("Angemeldet — das Speichern hat trotzdem nicht geklappt.");
-    } catch (e) { melde(String(e.message || e)); }
+    } catch (e) {
+      if (e && (e.zweifaktor === "erforderlich" || e.zweifaktor === "falsch")) setZf("");
+      melde(String(e.message || e));
+    }
     finally { laeuftJetzt.current = false; setLaeuft(false); }
   };
 
@@ -317,6 +324,9 @@ export function NichtGespeichert({ lage, melde, aufGeloest, onKonflikt = null })
             onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229 && !laeuft) anmeldenUndSenden(); }}
             placeholder="Zugangscode" aria-label="Zugangscode"
             style={{ width: 190, textTransform: "uppercase", letterSpacing: ".05em" }} />
+          {zf !== null && <Inp value={zf} {...CODEFELD} onChange={(e) => setZf(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229 && !laeuft) anmeldenUndSenden(); }}
+            placeholder="Code aus der App" aria-label="Code aus der App" />}
           <Btn kind="primary" size="sm" disabled={laeuft || !code.trim()} onClick={anmeldenUndSenden}>
             {laeuft ? "Läuft …" : "Anmelden und senden"}</Btn>
         </>)}

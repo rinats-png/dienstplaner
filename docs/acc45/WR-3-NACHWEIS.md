@@ -105,6 +105,9 @@ Nachtrag Review #191: Rot auf 0e8b26de (`server/` des Vorstands, neue Prüfungen
   Zugangscode" umgeht Vier-Augen weiterhin; J.5 Betreiberprozess.
 - Grenzwerte `GRENZEN.verlust` (I.12) bestätigen.
 
+Nachtrag 12.12.2026 (I.10): Die neue Einladung nach einem früheren Zugang mit zweitem Faktor braucht jetzt die
+Zustimmung einer weiteren Leitung, sofern es eine gibt (BETRIEBSHANDBUCH, `CENTRIC_ZUGANG_ZWEITE_LEITUNG`).
+
 ## 6. Restrisiken
 
 - **Gestohlener Zugangscode + Token ergibt einen neuen Faktor.** Das Einlösen verlangt nur den ersten Faktor und das

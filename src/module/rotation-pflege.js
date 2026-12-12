@@ -17,7 +17,7 @@ import { createElement as h, useState } from "react";
 import { pruefeRotationEintrag, rotationListe, rotationUnbestaetigt, rotationWirksam, ROTATION_ARTEN } from "../../server/lib/modul-rotation.mjs";
 import { RotationUebersicht } from "./rotation.jsx";
 import { RAHMEN, FELD, EINGABE, ZEILE, UEBERSCHRIFT, knopf, liste, istObjekt, personName, neueKennung, meldungZeile, statusZeile,
-  modulSchreibeVon, NUR_LEITUNG } from "./modul-pflege.js";
+  modulSchreibeVon, NUR_LEITUNG, useSpeicherStatus } from "./modul-pflege.js";
 
 const ART_TEXT = Object.freeze({ einsatz: "Einsatz (befristet)", zugehoerigkeit: "Wechsel der Zugehörigkeit", ziel: "Ziel (Pflichtstation)" });
 
@@ -63,7 +63,7 @@ export function RotationPflege({ m, heute, schreibe }) {
   const leerF = { person: "", art: "einsatz", einheit: einheiten[0] ? einheiten[0].id : "", von: heute || "", bis: "", pflicht: true };
   const [f, setF] = useState(leerF);
   const [meldung, setMeldung] = useState("");
-  const [status, setStatus] = useState("");
+  const [status, setStatus, warte] = useSpeicherStatus();
   const [vermerke, setVermerke] = useState(/** @type {Record<string, string>} */ ({}));
   if (!schreibe) return h("p", { style: { margin: 0 } }, `Rotation eintragen: ${NUR_LEITUNG}`);
   const personen = liste(m.personen).filter((p) => p.status !== "ausgetreten");
@@ -74,7 +74,7 @@ export function RotationPflege({ m, heute, schreibe }) {
   const eintragen = () => {
     const r = rotationEintragen(m, { ...f, einheit: einheitGewaehlt });
     if ("grund" in r) { setMeldung(r.grund); setStatus(""); return; }
-    setMeldung(""); setStatus("Rotation eingetragen — wird gespeichert.");
+    setMeldung(""); warte("Rotation eingetragen — wird gespeichert.", m, "rotationen", r.rotationen);
     schreibe("rotationen", r.rotationen);
     setF({ ...leerF, einheit: einheitGewaehlt });
   };
@@ -91,7 +91,7 @@ export function RotationPflege({ m, heute, schreibe }) {
       const bestaetigen = () => {
         const r = rotationBestaetigen(m, k, vermerke[k], heute);
         if ("grund" in r) { setMeldung(r.grund); setStatus(""); return; }
-        setMeldung(""); setStatus("Wechsel bestätigt — wird gespeichert.");
+        setMeldung(""); warte("Wechsel bestätigt — wird gespeichert.", m, "rotationen", r.rotationen);
         schreibe("rotationen", r.rotationen);
       };
       return h("li", { key: k, style: { display: "grid", gap: 4 } }, text,
@@ -105,7 +105,7 @@ export function RotationPflege({ m, heute, schreibe }) {
           : h("span", null, `Bestätigt am ${e.bestaetigt}: ${e.vermerk}`)),
         h("div", null, knopf(`Rotation entfernen: ${text}`, () => {
           const neu = { ...w }; delete neu[k];
-          setMeldung(""); setStatus("Entfernt — wird gespeichert.");
+          setMeldung(""); warte("Entfernt — wird gespeichert.", m, "rotationen", neu);
           schreibe("rotationen", neu);
         })));
     })),

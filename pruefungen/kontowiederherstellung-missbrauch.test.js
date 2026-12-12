@@ -22,6 +22,17 @@
          „gesperrt“; nie eine Auskunft über den Fall.
      M6  Protokoll (T9): nach allen Abläufen steht kein Code, Token, Zugangs-
          code oder Geheimnis in den Protokollzeilen.
+     M7  Protokoll eines Vier-Augen-Ablaufs (T20).
+     M8  Einlösen ohne Lücke (T13): vom Einlösen bis zur Bestätigung — auch
+         nach Ablauf der Einrichtungsfrist und bei gleichzeitigen Aufrufen —
+         gibt der Zugangscode allein weder Sitzung noch Einrichtung.
+     M9  Träger gibt nicht frei und lehnt nicht ab (T15), auch nicht über ein
+         zweites Konto derselben Person. Antragsteller ist immer der Träger
+         (ein stellvertretender Antrag ist nicht gebaut).
+     M10 Unberechtigte Freigebende (T16): anderer Mandant, Rolle unter
+         Leitung, Wiederherstellungscode oder kein frischer Code aus der App.
+     M11 Verliert die erste Freigebende vor der zweiten Freigabe ihre
+         Berechtigung, verfällt ihre Freigabe (T17).
    ========================================================================== */
 
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
@@ -157,7 +168,10 @@ beforeAll(async () => {
     mandant("m1", [person("t1", "leitung", "e4"), person("t2", "leitung", "e4"), person("t3", "leitung", "e4"),
       person("t4", "leitung", "e4"), person("r1", "leitung", "e4"),
       person("l1", "leitung", "e1"), person("l2", "leitung", "e2"),
-      person("p1", "planer", "e2"), person("m0", "mitarbeiter", "e2")]),
+      person("p1", "planer", "e2"), person("m0", "mitarbeiter", "e2"),
+      person("t5", "leitung", "e4"), person("t6", "leitung", "e4"), person("t7", "leitung", "e4"),
+      person("t8", "leitung", "e4"), person("t9", "leitung", "e4"), person("l3", "leitung", "e4"),
+      person("l4", "leitung", "e4")]),
     mandant("m2", [person("x1", "leitung", "e1")]),
   ] }, { durch: "WR-5" });
   await B.bestandSchreiben(laden(), RAUM2, { version: 9, mandanten: [
@@ -166,6 +180,10 @@ beforeAll(async () => {
   for (const t of ["T1", "T2", "T3", "T4", "R1"]) zugang(t, "leitung", t.toLowerCase());
   zugang("L1", "leitung", "l1");
   zugang("L2", "leitung", "l2");
+  for (const t of ["T5", "T6", "T7", "T8", "T9"]) zugang(t, "leitung", t.toLowerCase());
+  zugang("T6B", "leitung", "t6");                   // zweites Konto der Person t6
+  zugang("L3", "leitung", "l3");
+  zugang("L4", "leitung", "l4");
   zugang("P1", "planer", "p1");
   zugang("MA", "mitarbeiter", "m0");
   zugang("X1", "leitung", "x1", 1, "m2");           // anderer Mandant im selben Raum
@@ -445,5 +463,176 @@ describe("WR-5 M7 (T20): Vier-Augen-Ablauf, jeder Zustandswechsel im Protokoll",
     expect(text).not.toContain(Z.T2.code);
     for (const c of best.wiederherstellung) expect(text).not.toContain(c.replace(/[^A-Za-z0-9]/g, ""));
     expect(text).not.toContain("Probe");
+  }, LIMIT);
+});
+
+/** Fall eröffnen, zweimal freigeben, Token zurück. */
+async function bisToken(name) {
+  const m = await melden(name);
+  expect(m.status, m.roh).toBe(200);
+  expect((await freigeben("L1", m.fall)).stand).toBe("teilfreigegeben");
+  const zwei = await freigeben("L2", m.fall);
+  expect(zwei.stand, zwei.roh).toBe("freigegeben");
+  return zwei.freigabe;
+}
+const ablehnen = (name, fall) => { weiter(); return anmelden({ zugangscode: Z[name].code, zweifaktorAktion: "verlust-ablehnen",
+  zweifaktor: totp(F[name].geheimnis), fall, grund: "identitaet-zweifelhaft" }); };
+
+/** Mit dem Zugangscode (und allem Alten) darf weder eine Sitzung noch eine neue Einrichtung entstehen. */
+async function keineLuecke(name, wann) {
+  const code = Z[name].code;
+  expect(await stand(name), wann).toMatchObject({ aktiv: false, pflicht: true });
+  const nurCode = await anmelden({ zugangscode: code });
+  expect(nurCode.status, `${wann}: ${nurCode.roh}`).toBe(403);
+  expect(nurCode.token, wann).toBeUndefined();
+  const neu = await anmelden({ zugangscode: code, zweifaktorAktion: "beginnen" });
+  expect(neu.status, `${wann}: ${neu.roh}`).toBe(409);
+  expect(neu.geheimnis, wann).toBeUndefined();
+  weiter();
+  for (const alt of [F[name].wiederherstellung[0], totp(F[name].geheimnis)]) {
+    const r = await anmelden({ zugangscode: code, zweifaktor: alt });
+    expect(r.status, `${wann}: ${r.roh}`).not.toBe(200);
+    expect(r.token, wann).toBeUndefined();
+  }
+  const best = await anmelden({ zugangscode: code, zweifaktorAktion: "bestaetigen", zweifaktor: totp(F[name].geheimnis) });
+  expect([401, 409], `${wann}: ${best.roh}`).toContain(best.status);
+  expect((await anmelden({ zugangscode: code, zweifaktorAktion: "abschalten", zweifaktor: totp(F[name].geheimnis) })).status,
+    wann).toBe(409);
+}
+
+describe("WR-5 M8 (T13): Einlösen ohne Lücke", () => {
+  it("nach dem Einlösen nie „kein Faktor, Einrichtung frei“ — auch nach Ablauf der Einrichtungsfrist", async () => {
+    const e = await einloesen("T5", await bisToken("T5"));
+    expect(e.status, e.roh).toBe(200);
+    expect(await stand("T5")).toMatchObject({ ausstehend: true, wiederherstellungUebrig: 0 });
+    await keineLuecke("T5", "ausstehend");
+    process.env.CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT = "1";
+    try { await keineLuecke("T5", "ausstehend, Pflichtschalter an"); }
+    finally { delete process.env.CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT; }
+
+    weiter(ZF.EINRICHTUNG_FRIST_MS / 1000 + 60);
+    expect(await stand("T5")).toMatchObject({ ausstehend: false });
+    await keineLuecke("T5", "Einrichtung abgelaufen");
+    const zuSpaet = await anmelden({ zugangscode: Z.T5.code, zweifaktorAktion: "bestaetigen", zweifaktor: totp(e.geheimnis) });
+    expect(zuSpaet.status, zuSpaet.roh).toBe(409);
+
+    /* Der Weg heraus ist allein ein neuer Fall mit zwei neuen Freigaben. */
+    const neu = await einloesen("T5", await bisToken("T5"));
+    expect(neu.status, neu.roh).toBe(200);
+    expect(neu.geheimnis).not.toBe(e.geheimnis);
+    weiter();
+    const ok = await anmelden({ zugangscode: Z.T5.code, zweifaktorAktion: "bestaetigen", zweifaktor: totp(neu.geheimnis) });
+    expect(ok.status, ok.roh).toBe(200);
+  }, LIMIT);
+
+  it("gleichzeitig zum Einlösen: keine Sitzung, kein zweites Geheimnis", async () => {
+    const token = await bisToken("T9");
+    const code = Z.T9.code;
+    const [e, ...andere] = await Promise.all([einloesen("T9", token),
+      ...Array.from({ length: 5 }, () => anmelden({ zugangscode: code })),
+      ...Array.from({ length: 5 }, () => anmelden({ zugangscode: code, zweifaktorAktion: "beginnen" }))]);
+    expect(e.status, e.roh).toBe(200);
+    for (const r of andere) {
+      expect(r.status, r.roh).not.toBe(200);
+      expect(r.token).toBeUndefined();
+      expect(r.geheimnis).toBeUndefined();
+    }
+    await keineLuecke("T9", "nach dem Rennen");
+  }, LIMIT);
+});
+
+describe("WR-5 M9 (T15): Der Träger gibt seinen eigenen Fall nicht frei", () => {
+  it("weder mit dem eigenen noch mit einem zweiten Konto — Fall unverändert", async () => {
+    const m = await melden("T6");
+    expect(m.status, m.roh).toBe(200);
+    const unbekannt = await freigeben("L1", FALL_UNBEKANNT);
+    for (const n of ["T6", "T6B"]) {
+      for (const r of [await freigeben(n, m.fall), await ablehnen(n, m.fall)]) {
+        expect(r.status, `${n}: ${r.roh}`).toBe(403);
+        expect(r.roh, n).toBe(unbekannt.roh);
+      }
+    }
+    /* Auch nach einer echten ersten Freigabe kommt vom Träger keine zweite. */
+    expect((await freigeben("L1", m.fall)).stand).toBe("teilfreigegeben");
+    for (const n of ["T6", "T6B"]) {
+      const r = await freigeben(n, m.fall);
+      expect(r.status, `${n}: ${r.roh}`).toBe(403);
+      expect(r.freigabe).toBeUndefined();
+    }
+    const zwei = await freigeben("L2", m.fall);
+    expect(zwei.stand, zwei.roh).toBe("freigegeben");
+  }, LIMIT);
+});
+
+describe("WR-5 M10 (T16): Unberechtigte Freigebende", () => {
+  it("fremder Mandant oder Rolle unter Leitung: abgewiesen wie bei unbekanntem Fall", async () => {
+    const m = await melden("T7");
+    expect(m.status, m.roh).toBe(200);
+    const unbekannt = await freigeben("L1", FALL_UNBEKANNT);
+    for (const n of ["X1", "Y1", "P1"]) {
+      const r = await freigeben(n, m.fall);
+      expect(r.status, `${n}: ${r.roh}`).toBe(403);
+      expect(r.roh, n).toBe(unbekannt.roh);
+    }
+    const ma = await anmelden({ zugangscode: Z.MA.code, zweifaktorAktion: "verlust-freigeben", zweifaktor: "123456",
+      fall: m.fall, verfahren: "persoenlich" });
+    expect(ma.status, ma.roh).toBe(400);
+    expect((await freigeben("L1", m.fall)).stand).toBe("teilfreigegeben");
+  }, LIMIT);
+
+  it("Wiederherstellungscode oder kein frischer Code aus der App: keine Freigabe, keine Auskunft über den Fall", async () => {
+    const m = await melden("T8");
+    expect(m.status, m.roh).toBe(200);
+    /* L3 meldet sich mit einem Wiederherstellungscode an — das ersetzt für eine Freigabe nie den frischen Code. */
+    const an = await anmelden({ zugangscode: Z.L3.code, zweifaktor: F.L3.wiederherstellung[0] });
+    expect(an.status, an.roh).toBe(200);
+    weiter();
+    const verbraucht = totp(F.L3.geheimnis);
+    expect((await anmelden({ zugangscode: Z.L3.code, zweifaktor: verbraucht })).status).toBe(200);
+    for (const [was, zweifaktor] of [["ohne Code", undefined], ["Wiederherstellungscode", F.L3.wiederherstellung[1]],
+      ["schon verwendet", verbraucht], ["veraltet", totp(F.L3.geheimnis, -3)]]) {
+      for (const aktion of ["verlust-freigeben", "verlust-ablehnen"]) {
+        const versuch = (fall) => anmelden({ zugangscode: Z.L3.code, zweifaktorAktion: aktion, zweifaktor, fall,
+          verfahren: "persoenlich", grund: "identitaet-zweifelhaft", personalnummer: PN("t8") });
+        const echt = await versuch(m.fall);
+        expect(echt.status, `${was} ${aktion}: ${echt.roh}`).toBe(401);
+        expect(echt.freigabe, was).toBeUndefined();
+        expect(echt.roh, `${was} ${aktion}`).toBe((await versuch(FALL_UNBEKANNT)).roh);
+      }
+    }
+    expect(await stand("L3")).toMatchObject({ wiederherstellungUebrig: 9 });
+    /* Fall unverändert: die nächste echte Freigabe ist die erste. */
+    expect((await freigeben("L1", m.fall)).stand).toBe("teilfreigegeben");
+  }, LIMIT);
+});
+
+describe("WR-5 M11 (T17): Die erste Freigebende verliert ihre Berechtigung", () => {
+  const rolleEntziehen = async () => {
+    const g = await B.bestandLesenStreng(laden(), RAUM);
+    const bestand = structuredClone(g.bestand);
+    bestand.mandanten.find((x) => x.id === "m1").personen.find((p) => p.id === "l4").rolle = "mitarbeiter";
+    await B.bestandSchreiben(laden(), RAUM, bestand, { durch: "WR-5" });
+  };
+  const zugangSperren = async () => {
+    const schluessel = CODES.ablageSchluessel(Z.L3.code);
+    await K.kontoSchreiben(laden(), schluessel, { ...(await K.kontoLesenStreng(laden(), schluessel)), gesperrt: true });
+  };
+
+  it.each([["L4", "Person ist nicht mehr Leitung", rolleEntziehen, "T7"],
+    ["L3", "Zugang gesperrt", zugangSperren, "T8"]])("%s — %s: Freigabe verfällt, kein Token", async (erste, _was, entziehen, traeger) => {
+    /* Eigener Fall: den aus M10 zurückziehen und neu eröffnen. */
+    weiter();
+    expect((await anmelden({ zugangscode: Z[traeger].code, zweifaktorAktion: "verlust-zurueckziehen" })).status).toBe(200);
+    const m = await melden(traeger);
+    expect(m.status, m.roh).toBe(200);
+    expect((await freigeben(erste, m.fall)).stand).toBe("teilfreigegeben");
+    await entziehen();
+    const zweite = await freigeben("L1", m.fall);
+    expect(zweite, zweite.roh).toMatchObject({ status: 200, stand: "teilfreigegeben" });
+    expect(zweite.freigabe).toBeUndefined();
+    expect((await einloesen(traeger, "A".repeat(43))).status).toBe(401);
+    /* Erst eine zweite noch Berechtigte ergibt das Token. */
+    const dritte = await freigeben("L2", m.fall);
+    expect(dritte, dritte.roh).toMatchObject({ status: 200, stand: "freigegeben" });
   }, LIMIT);
 });

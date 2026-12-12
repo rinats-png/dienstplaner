@@ -322,6 +322,19 @@ function json(res, status, inhalt) {
    Statische Dateien und der Rückfall auf index.html
    --------------------------------------------------------------------------- */
 
+/* Für diese Endungen legt der Bau Brotli-Zwillinge an (werkzeug/br-vorkomprimieren.mjs).
+   API-Antworten laufen nie hier durch und werden nicht komprimiert. */
+const VORKOMPRIMIERT = new Set([".js", ".css", ".svg", ".html"]);
+
+/** Nennt `Accept-Encoding` br mit einem Gewicht über null? @param {string|string[]|undefined} kopf */
+function nimmtBr(kopf) {
+  return String(kopf || "").toLowerCase().split(",").some((teil) => {
+    const [name, ...angaben] = teil.split(";").map((t) => t.trim());
+    const q = angaben.find((a) => a.startsWith("q="));
+    return name === "br" && (!q || Number(q.slice(2)) > 0);
+  });
+}
+
 /** @param {string} rel  Pfad relativ zu dist/, beginnt mit "/" */
 function zwischenspeicher(rel) {
   if (rel === "/index.html" || rel === "/sw.js") return "no-cache";
@@ -348,6 +361,8 @@ async function statisch(req, res, pfad) {
 
   let datei = path.normalize(path.join(DIST, rel));
   if (datei !== DIST && !datei.startsWith(DIST + path.sep)) { json(res, 404, { fehler: "Nicht gefunden." }); return; }
+  /* Die Zwillinge sind keine eigenen Adressen. */
+  if (datei.toLowerCase().endsWith(".br")) { json(res, 404, { fehler: "Nicht gefunden." }); return; }
 
   let info = await stat(datei).catch(() => null);
   if (info && info.isDirectory()) { datei = path.join(datei, "index.html"); info = await stat(datei).catch(() => null); }
@@ -365,7 +380,15 @@ async function statisch(req, res, pfad) {
     rel = "/index.html";
   }
 
-  const etag = `W/"${info.size.toString(16)}-${Math.floor(info.mtimeMs).toString(16)}"`;
+  /* Brotli-Zwilling: nur eine Datei, die nicht älter ist als ihr Original. Bei Range bleibt es beim
+     Original — Teilbereiche einer kodierten Antwort meinen andere Bytes. */
+  const zwilling = VORKOMPRIMIERT.has(path.extname(datei).toLowerCase())
+    ? await stat(`${datei}.br`).catch(() => null) : null;
+  const hatBr = !!zwilling && zwilling.isFile() && zwilling.mtimeMs >= info.mtimeMs;
+  const alsBr = hatBr && !req.headers.range && nimmtBr(req.headers["accept-encoding"]);
+
+  const etag = `W/"${info.size.toString(16)}-${Math.floor(info.mtimeMs).toString(16)}${alsBr ? "-br" : ""}"`;
+  /** @type {import("node:http").OutgoingHttpHeaders} */
   const kopf = {
     ...SICHERHEIT,
     "content-type": INHALT[path.extname(datei).toLowerCase()] || "application/octet-stream",
@@ -373,17 +396,20 @@ async function statisch(req, res, pfad) {
     "last-modified": info.mtime.toUTCString(),
     etag,
   };
+  /* Beide Fassungen tragen Vary, sonst gäbe ein Zwischenspeicher die eine für die andere aus. */
+  if (hatBr) kopf.vary = "Accept-Encoding";
   /* WP-18 (B4): Die Einlöseseite einer Einladung gibt ihre Adresse nirgends weiter. Das Token steht im Fragment
      (nie im Referrer), die Seite wird es sofort los — und ein Referrer wird hier gar nicht erst gesendet. Caddy
      ergänzt nur fehlende Köpfe (`?Referrer-Policy`), dieser bleibt. */
   if (pfad === "/einladung") kopf["referrer-policy"] = "no-referrer";
   const gesehen = String(req.headers["if-none-match"] || "").split(",").map((e) => e.trim());
   if (gesehen.includes(etag) || gesehen.includes("*")) { res.writeHead(304, kopf); res.end(); return; }
-  kopf["content-length"] = info.size;
+  if (alsBr) kopf["content-encoding"] = "br";
+  kopf["content-length"] = alsBr ? zwilling.size : info.size;
   res.writeHead(200, kopf);
   if (req.method === "HEAD") { res.end(); return; }
   await new Promise((erfuellt, verworfen) => {
-    const strom = createReadStream(datei);
+    const strom = createReadStream(alsBr ? `${datei}.br` : datei);
     strom.on("error", verworfen);
     res.on("close", () => { strom.destroy(); erfuellt(); });
     strom.pipe(res);

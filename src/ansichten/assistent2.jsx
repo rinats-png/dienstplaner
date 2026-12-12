@@ -1,12 +1,12 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { useState, useMemo } from "react";
 import { nachtAnteil } from "../../server/lib/fachpruefung.mjs";
-import { montag, toMin, dauer } from "../regelwerk.js";
+import { montag, toMin, dauer, arbeitsEnde } from "../regelwerk.js";
 import { C } from "../farben.js";
 import { klickbar, Card, CardHead, Lab, Btn, Inp, Sel, Field, Kpi, Pill } from "../ui/bausteine.jsx";
 import { lesbar, NUM } from "../ui/thema.js";
 import { DOW, heute, fDatum } from "../lib/datum.js";
-import { n1, n2, uid } from "../lib/format.js";
+import { n1, n2, uid, zweiterZeiten } from "../lib/format.js";
 import { Icon } from "../gestalt/icons.jsx";
 import { Schritte, ModellVorschau } from "../ui/diagramme.jsx";
 import { Ziehbar, Ablage } from "../ui/ziehen.jsx";
@@ -16,6 +16,8 @@ import { BRANCHEN, PALETTE, DIENST_VORLAGEN, MODELLE, modellFuerBranche, modellP
 /* Mindestbesetzung (A-4): nur ganze Zahlen 0..999 — anderes (Komma, negativ, leer) ändert den Wert nicht. */
 const ganzeMindest = (v, alt) => (/^\d{1,3}$/.test(String(v).trim()) ? Number(String(v).trim()) : alt);
 
+/** Ruhezeit im Muster zwischen zwei Folgetagen unter elf Stunden? Ab arbeitsEnde (geteilter Dienst: letzter Abschnitt); nur Anzeige. */
+export const ruheImMusterZuKurz = (davor, danach) => (1440 + toMin(danach.start) - arbeitsEnde("2000-01-01", davor)) / 60 < 11;
 
 export function Assistent2({ sitz, akt, onClose }) {
   /* Der Einrichtungsassistent zeigt Nachtanteile, bevor der Betrieb steht.
@@ -105,8 +107,7 @@ export function Assistent2({ sitz, akt, onClose }) {
         if (nach(c) >= 2) { ns++; maxNacht = Math.max(maxNacht, ns); } else ns = 0;
         if (pv === "-" && nx === "-") einzel++;
         if (nx !== "-" && map[c] && map[nx]) {
-          let e = toMin(map[c].ende); if (e <= toMin(map[c].start)) e += 1440;
-          if ((1440 + toMin(map[nx].start) - e) / 60 < 11) ruhe++;
+          if (ruheImMusterZuKurz(map[c], map[nx])) ruhe++;
         }
       } else { serie = 0; ns = 0; }
     }
@@ -327,7 +328,7 @@ export function Assistent2({ sitz, akt, onClose }) {
             <div className="reiterreihe" style={{ padding: "0 22px", marginBottom: 0 }}>
               {dienste.map((d) => (
                 <Ziehbar key={d.id} onClick={() => setPinsel(d.id)}
-                  nutzlast={{ art: "dienstart", dienstId: d.id, beschriftung: d.name, farbe: d.farbe, zeit: `${d.start}–${d.ende}` }}>
+                  nutzlast={{ art: "dienstart", dienstId: d.id, beschriftung: d.name, farbe: d.farbe, zeit: `${d.start}–${d.ende}${zweiterZeiten(d)}` }}>
                   <span className="btn btn-sm"
                     style={{ background: pinsel === d.id ? `${d.farbe}22` : C.bg,
                       color: pinsel === d.id ? d.farbe : C.dim, fontWeight: 600 }}>{d.kurz}</span>

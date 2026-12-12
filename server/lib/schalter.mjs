@@ -44,6 +44,7 @@ export const NICHT_BOOLESCHE_SCHALTER = Object.freeze({
   CENTRIC_AUFRAEUMEN: "an | aus (Vorgabe an; nur aus schaltet ab)",
   CENTRIC_UEBERWACHUNG: "an | aus (Vorgabe an; nur aus schaltet ab)",
   CENTRIC_ZUSTELL_TAKT: "an | aus (Vorgabe an; nur aus schaltet ab)",
+  CENTRIC_ZUGANG_ZWEITE_LEITUNG: "an | aus (Vorgabe an; nur aus schaltet ab)",
   CENTRIC_ZWEIFAKTOR_PFLICHT: "genau 1 (getrimmt; sonst aus, in der Produktion immer an)",
   CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT: "genau 1 (getrimmt; sonst aus)",
   CENTRIC_BETREIBER_ZWEIFAKTOR_PFLICHT: "genau 1 (getrimmt; sonst aus)",
@@ -101,10 +102,11 @@ export const leitstandHinweiseAn = () => process.env.CENTRIC_LEITSTAND_HINWEISE 
    -------------------------------------------------------------------------- */
 export const einladungNachweisOhneGesamt = () => process.env.CENTRIC_EINLADUNG_NACHWEIS_OHNE_GESAMT === "true";
 
-/* I.10: Neuer Zugang (Einladung) für eine Person, deren früherer Zugang einen zweiten Faktor hatte, braucht den
-   Zugangscode und frischen Code aus der App einer weiteren Leitung (lib/einladungen.mjs). Nur genau `true` (Vorgabe AUS:
-   Einladung wie bisher). Vor dem Einschalten: Betreiberentscheidung. */
-export const zugangZweiteLeitungAn = () => process.env.CENTRIC_ZUGANG_ZWEITE_LEITUNG === "true";
+/* I.10 (Betreiberentscheidung 12.12.2026: verbindlich): Neuer Zugang (Einladung) für eine Person, deren früherer Zugang
+   einen zweiten Faktor hatte, braucht den Zugangscode und frischen Code aus der App einer weiteren Leitung, falls es eine
+   gibt (lib/einladungen.mjs). Vorgabe AN; nur genau `aus` schaltet ab (Betreiberweg, wenn keine weitere Leitung mehr
+   zustimmen kann — Betriebshandbuch). */
+export const zugangZweiteLeitungAn = () => process.env.CENTRIC_ZUGANG_ZWEITE_LEITUNG !== "aus";
 
 /* --------------------------------------------------------------------------
    BETRIEBSRAT-PAUSE DER INTELLIGENCE (WP-I16, Betreiberentscheidung P2-8 Variante A) — Vorgabe AUS

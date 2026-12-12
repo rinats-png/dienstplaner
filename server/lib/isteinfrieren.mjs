@@ -237,7 +237,9 @@ export function sollZeitraum(m, p, von, bis) {
  */
 export function nachtAnteilAm(datum, d, einst) {
   const [von, bis] = fenster(datum, d);
-  const versatz = uhrversatz(von, bis);
+  /* Geteilter Dienst: auch ein Uhrsprung im zweiten Abschnitt zählt (wie dauerAm) — nachtAnteil rechnet ihn mit. */
+  const z = zweiterAbschnittLage(d), basis = von - toMin(d.start);
+  const versatz = uhrversatz(von, bis) + (z ? uhrversatz(basis + z.von, basis + z.bis) : 0);
   if (!versatz) return nachtAnteil(d, einst);
   return Math.max(0, Math.round((nachtAnteil(d, einst) + versatz / 60) * 100) / 100);
 }

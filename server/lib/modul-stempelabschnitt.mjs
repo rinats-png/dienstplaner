@@ -27,7 +27,8 @@ export const GETEILT_PRUEFEN = "GETEILT_PRUEFEN";
 /** Kennzeichen eines ersten Paars, nach dem kein zweites beginnt (unvollständig oder ungeklärt). */
 const ERSTES_PAAR_UNKLAR = ["START_FEHLT", "START_VERALTET", "KONFLIKT", "DAUER_NULL"];
 /** Kennzeichen am zweiten Paar, die die Ist-Zeit zur Prüfung stellen. */
-const ZWEITES_PAAR_PRUEFEN = ["START_VERALTET", "GERAETEZEIT_ABWEICHEND", "OFFLINE_ALT", "DAUER_NULL"];
+/* GERAETEZEIT_PRUEFEN (ZEIT-D) wird nur mit CENTRIC_ZEIT_PLAUSIBILITAET gesetzt; sonst nie vorhanden. */
+const ZWEITES_PAAR_PRUEFEN = ["START_VERALTET", "GERAETEZEIT_ABWEICHEND", "OFFLINE_ALT", "DAUER_NULL", "GERAETEZEIT_PRUEFEN"];
 
 /** Die geplante geteilte Dienstart der Person an dem Tag — nur, wenn das Modul wirkt; sonst null. */
 export function geteilterPlanDienst(m, person, datum) {

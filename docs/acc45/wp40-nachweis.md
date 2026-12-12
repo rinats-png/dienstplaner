@@ -158,3 +158,14 @@ Prüfung: `e2e/wcag-textabstand.spec.mjs` (`npm run e2e:textabstand`, in der CI 
 - **Mutationsprobe:** Im Selbsttest macht eine feste Höhe mit verdecktem Überlauf die Messung rot (und eine übersprungene Überschriftenebene die 1.3.1-Prüfung); der Grundzustand ist grün.
 - **Ergebnis:** 1.3.1 ohne Befund. 1.4.12: ein Befund, in `src/ansichten/antraegegeteilt.jsx` (Auslastungsbalken `height: 22` mit `overflow: hidden`, Beschriftung „n % abwesend“ wurde bei 320 px abgeschnitten, 38 gegen 22 px). Behoben: `minHeight: 22`, Füllung absolut, Beschriftung im Fluss. Keine Stilbefunde in `src/v4/app-stil.js`. Die Liste `BEKANNT` der Spec ist leer; danach 32 Paare ohne Befund.
 - **Nicht geprüft:** Dialoge und Blätter, Zustände mit Daten außerhalb des Demo-Bestands, dunkles Erscheinungsbild, Ansichten außerhalb der Hauptansichten (Hilfe, Rechtliches, Tauschbörse), Vorlesesoftware.
+
+## Browserprüfung 12.12.2026 (Zweig `fertig/a11y-1212`, Basis `rel4/kandidat-1112` 88e50c2f)
+
+Isoliert (`werkzeug/isoliert.sh`, Chromium, synthetischer Demo-Bestand).
+
+- **1.4.10, behoben:** Ansicht Personal bei 320 px um 676 px breiter als das Fenster. Ursache: der nur für Vorlesesoftware sichtbare Spaltenkopf (`.nurLeser`, absolut gesetzt) entkam dem Rollbereich; `.scrollbereich` ist jetzt Bezugsrahmen (`src/v4/app-stil.js`).
+- **Hängende Anfragen, behoben:** `GET /starten/modus` und `GET /kalender/umstellung` lasen bei einer Absage den Rumpf nicht; `networkidle` wurde nie erreicht (Testgrenzen in `wcag-matrix` und `wcag-320`). Nachmessung 30 s: keine offene, keine wiederholte Anfrage.
+- **Neue Karten** (Probelauf, Hinweise auf Abruf, Einsätze im Monat, Benennungen) bei 320, 390, 768 und 1280 px mit gestellten Server-Antworten: nach der Korrektur kein Querscrollen und kein neuer Verlust durch Textabstand. Einmalige Messung, keine dauerhafte Spec.
+- **1.4.12:** `e2e/wcag-textabstand.spec.mjs` 32 Ansicht/Breite-Paare ohne Befund.
+- **Vier Rollen, 320 bis 768 px** (`pruefungen/browser/wcag-wp40.mjs`): 69 Ansichten, 0 Befunde, 9 Punkte nicht erreicht (Mitarbeit „Mein Plan“, Leitung „Betrieb“, Stempel und Korrektur bei 768 px).
+- **Weiterhin offen:** 200 % Zoom, Vorlesesoftware, Safari und echte Geräte.

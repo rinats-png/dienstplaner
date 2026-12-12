@@ -22,6 +22,7 @@
                    Planung, nur die Felder objekte und postenPlan.
    ========================================================================== */
 import { createElement as h, useState, Fragment } from "react";
+import { statusZeile, useSpeicherStatus } from "./modul-pflege.js";
 import {
   postenLage, pruefeObjekte, einteilungSetzen, objektHinzufuegen, postenHinzufuegen, postenAendern, sollSetzen,
   objektEntfernen, postenEntfernen, objekteAusDienstarten, postenIndex, postenAbschnitte, POSTEN_GRENZEN,
@@ -137,6 +138,7 @@ export function PostenPflege({ m, schreibe }) {
   const gespeichert = Array.isArray(m && m.objekte) ? m.objekte : [];
   const [entwurf, setEntwurf] = useState(gespeichert);
   const [meldung, setMeldung] = useState("");
+  const [status, setStatus, warte] = useSpeicherStatus();
   if (!schreibe) return h("p", null, "Objekte und Posten pflegt die Leitung oder die Planung.");
   const dienstarten = (Array.isArray(m.dienstarten) ? m.dienstarten : []).filter((d) => d && d.id && !d.posten);
   const qualifikationen = (Array.isArray(m.qualifikationen) ? m.qualifikationen : []).filter((q) => q && q.id);
@@ -169,9 +171,10 @@ export function PostenPflege({ m, schreibe }) {
         setMeldung(r.neu ? `${r.neu} Posten aus den Posten-Dienstarten vorgeschlagen — bitte prüfen und übernehmen.` : "Keine neuen Posten-Dienstarten zum Übernehmen.");
       })),
     (meldung || fehler) && h("p", { role: "alert", style: { margin: 0 } }, fehler || meldung),
+    statusZeile(geaendert ? "" : status),
     h("div", { style: ZEILE },
-      knopf("Änderungen übernehmen", () => { schreibe("objekte", entwurf); setMeldung("Übernommen — wird gespeichert."); }, { disabled: !geaendert || !!fehler }),
-      knopf("Verwerfen", () => { setEntwurf(gespeichert); setMeldung(""); }, { disabled: !geaendert })));
+      knopf("Änderungen übernehmen", () => { schreibe("objekte", entwurf); setMeldung(""); warte("Übernommen — wird gespeichert.", m, "objekte", entwurf); }, { disabled: !geaendert || !!fehler }),
+      knopf("Verwerfen", () => { setEntwurf(gespeichert); setMeldung(""); setStatus(""); }, { disabled: !geaendert })));
 }
 
 /** Die eine Oberfläche des Moduls am Ort „tag": Hinweise, Einteilung, Pflege (index.js). */

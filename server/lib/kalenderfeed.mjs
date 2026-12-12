@@ -1,5 +1,5 @@
 import { dienstAm, imDienst } from "./fachpruefung.mjs";
-import { dauer } from "./schutzpruefung.mjs";
+import { dauer, zweiterAbschnittLage } from "./schutzpruefung.mjs";
 import { tagePlus } from "./zeiterfassung.mjs";
 import { istEntwurfstag, entwurfVerbergenFuer } from "./planfreigabe.mjs";
 
@@ -104,14 +104,17 @@ export function feedTermine(m, personId, heute, tage = 180, brVerbergen = undefi
     if (!id || id === "F0") continue;                                  // „F0": wie bisher in der Oberfläche kein Dienst
     const da = daNach.get(String(id));
     if (!da || typeof da.start !== "string" || typeof da.ende !== "string") continue;
-    const ueberNacht = da.ende <= da.start;                            // über Mitternacht: Ende am Folgetag
-    out.push({
-      id: sicher(`d-${p.id}-${d}`), datum: d, von: da.start,
-      endDatum: ueberNacht ? tagePlus(d, 1) : d, bisZeit: da.ende, ganztags: false,
+    const termin = (kennung, tag, von, bis) => out.push({
+      id: sicher(kennung), datum: tag, von,
+      endDatum: bis <= von ? tagePlus(tag, 1) : tag, bisZeit: bis, ganztags: false,   // über Mitternacht: Ende am Folgetag
       titel: String(da.name || id).slice(0, 200),
       text: `${stunden(dauer(da))} Stunden${da.pause ? ` · ${da.pause} Min Pause` : ""}`,
       ort: String(da.ort || (m.standorte && m.standorte[0] ? m.standorte[0].name : "") || "").slice(0, 200),
     });
+    termin(`d-${p.id}-${d}`, d, da.start, da.ende);
+    /* Geteilter Dienst: der zweite Abschnitt als eigener Termin (er kann erst nach Mitternacht beginnen); die Kennung des ersten bleibt. */
+    const zweiter = zweiterAbschnittLage(da);
+    if (zweiter) termin(`d-${p.id}-${d}-2`, zweiter.von >= 1440 ? tagePlus(d, 1) : d, da.zweiterAbschnitt.start, da.zweiterAbschnitt.ende);
   }
   return out;
 }

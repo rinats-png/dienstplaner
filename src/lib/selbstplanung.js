@@ -1,6 +1,6 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { imDienst } from "../../server/lib/fachpruefung.mjs";
-import { pad, addDays, dim_, dauer, fenster, ruhezeitWirksam } from "../regelwerk.js";
+import { pad, addDays, dim_, dauer, fenster, arbeitsEnde, ruhezeitWirksam } from "../regelwerk.js";
 import { heute, MON } from "./datum.js";
 import { sperrtArt, ruhezeitStufe } from "../warnstufen.js";
 import { mindestFuer, mindestTagOffen } from "../../server/lib/isteinfrieren.mjs";
@@ -40,7 +40,7 @@ export const SELBSTPLAN_STATUS = {
 export function ruhezeitVerletzt(m, davor, danach, datumDavor) {
   const d1 = datumDavor || heute();
   const d2 = addDays(d1, 1);
-  const [, ende1] = fenster(d1, davor);
+  const ende1 = arbeitsEnde(d1, davor);   // geteilter Dienst: Ende des letzten Abschnitts
   const [start2] = fenster(d2, danach);
   const ruhe = (start2 - ende1) / 60;
   return ruhe < ruhezeitWirksam((m.einstellungen || {}).ruhezeit);   // nie unter 11 h (regelwerk.mjs)
@@ -69,6 +69,15 @@ function sollTag(m, da, datum) {
   const n = mindestFuer(m, da, datum);
   return Number.isFinite(n) && n > 0 ? n : 0;
 }
+
+/**
+ * Die andere Dienstart, mit der die Person an dem Tag des Eintrags ausdrücklich eingeteilt ist (Einspringen, Tausch,
+ * Planung), sonst null. Die Übernahme überschreibt das nicht; der Warndialog zeigt es vorher.
+ */
+export const belegtDurch = (m, e) => {
+  const w = (m.abweichungen || {})[`${e.personId}|${e.datum}`];
+  return w && w !== e.dienstId ? m.dienstarten.find((x) => x.id === w) || null : null;
+};
 
 /** Die laufende Selbstplanungsrunde, falls es eine gibt. */
 export const laufendeRunde = (m) =>
@@ -159,7 +168,7 @@ export function darfSelbstEintragen(m, runde, personId, datum, dienstId) {
      Review H1): Bei der Übernahme wird gegen den Plan geprüft, nicht gegen die
      übrigen Eintragungen derselben Runde. */
   const ruheGesetz = (dA, daA, daB) => {
-    const [, aEnde] = fenster(dA, daA);
+    const aEnde = arbeitsEnde(dA, daA);
     const [bStart] = fenster(addDays(dA, 1), daB);
     return ruhezeitStufe((bStart - aEnde) / 60, m.einstellungen.ruhezeit) === "recht";
   };

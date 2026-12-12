@@ -45,7 +45,7 @@ function Vergleichshinweis({ u }) {
   if (!seit && !teil) return null;
   return <p role="status">{seit ? `${AENDERUNG_TEXTE.seit} (${seit}). ` : ""}{teil ? `${AENDERUNG_TEXTE.teil} ${teil}.` : ""}</p>;
 }
-const zeit = (z) => (z && z.beginn && z.ende ? `${z.beginn}–${z.ende}` : "");
+const zeit = (z) => (z && z.beginn && z.ende ? `${z.beginn}–${z.ende}${z.zweiter ? ` · ${z.zweiter.beginn}–${z.zweiter.ende}` : ""}` : "");
 
 /** @param {{ rolle: string, uebersicht?: any }} props */
 export function Aenderungsuebersicht({ rolle, uebersicht }) {
