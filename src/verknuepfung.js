@@ -83,6 +83,12 @@ export function verknuepfungFuerKunde(sitz, ziel) {
   return verknuepfungAnwenden({ betreiber: false, navIds, personId: sitz.person.id, mobil }, ziel);
 }
 
+/** Wohin führt eine Mitteilung des Postfachs? Dasselbe Ziel wie der Klick auf die Push-Mitteilung; null: kein Sprung. */
+export function mitteilungsSprung(sitz, n) {
+  const z = n && typeof n.ziel === "string" ? verknuepfungsZiel(`?ansicht=${n.ziel}`) : null;
+  return z && z.art === "ansicht" ? verknuepfungFuerKunde(sitz, z) : null;
+}
+
 /* Nachricht des Dienstarbeiters (public/sw.js, notificationclick bei offenem Fenster). */
 export const VERKNUEPFUNG_NACHRICHT = "verknuepfung-oeffnen";
 

@@ -16,6 +16,7 @@ import * as SP from "../../speicher.js";
 import { rundeUmleiten } from "../../lib/entwurfsweg.js";
 import { WECK_STD, verfuegbarkeitsBild } from "../../lib/verfuegbarkeit.js";
 import { sondereinsatzLoeschbar } from "../../lib/belastung.js";
+import { behalten } from "../../lib/mitteilungsliste.js";
 
 export function aktionenPlanung(k) {
   const { mUpd, melde, ref, sitz, upd, wer } = k;
@@ -94,7 +95,7 @@ export function aktionenPlanung(k) {
             "selbstplan")).filter(Boolean);
         melde(`Runde offen · ${nachr.length} Personen unterrichtet.`);
         return { ...m, selbstplanung: [r, ...(m.selbstplanung || [])].slice(0, 24),
-          nachrichten: [...nachr, ...(m.nachrichten || [])].slice(0, 400) };
+          nachrichten: [...nachr, ...(m.nachrichten || [])].filter(behalten) };
       }, "Selbstplanung geöffnet"),
 
       selbstEintragen: (datum, dienstId) => mUpd((m) => {

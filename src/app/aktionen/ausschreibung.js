@@ -9,6 +9,7 @@ import { REGELSTAND } from "../../regelwerk.js";
 import * as SP from "../../speicher.js";
 import { sofortOderKlassisch } from "../../lib/sofortweg.js";
 import { vergabeVeraltet } from "../../lib/veraltet.js";
+import { behalten } from "../../lib/mitteilungsliste.js";
 
 export function aktionenAusschreibung(k) {
   const { mUpd, melde, ref, sitz, wer } = k;
@@ -38,7 +39,7 @@ export function aktionenAusschreibung(k) {
             "offene")).filter(Boolean);
         melde(`Ausgeschrieben · ${nachr.length} Personen unterrichtet.`);
         return { ...m, ausschreibungen: [a, ...(m.ausschreibungen || [])].slice(0, 500),
-          nachrichten: [...nachr, ...(m.nachrichten || [])].slice(0, 400) };
+          nachrichten: [...nachr, ...(m.nachrichten || [])].filter(behalten) };
       }, "Schicht ausgeschrieben"),
 
       bewirbDich: (asId, text) => mUpd((m) => {
@@ -103,7 +104,7 @@ export function aktionenAusschreibung(k) {
             zeit: jetzt, regelstand: REGELSTAND.version, vorlauf: vorlauf(a.datum) }, ...(m.aenderungen || [])].slice(0, 800),
           ausschreibungen: m.ausschreibungen.map((x) => x.id !== asId ? x
             : { ...x, status: "vergeben", vergebenAn: personId, vergebenZeit: jetzt }),
-          nachrichten: [...nachr, ...(m.nachrichten || [])].slice(0, 400) };
+          nachrichten: [...nachr, ...(m.nachrichten || [])].filter(behalten) };
       }, "Offene Schicht vergeben")),
 
       ziehAusschreibungZurueck: (asId) => mUpd((m) => {
