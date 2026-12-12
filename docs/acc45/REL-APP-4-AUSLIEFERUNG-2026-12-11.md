@@ -256,3 +256,14 @@ Inhalt: Einteilungsprüfung, Ersatzfakten, Folgenwarnung, Selbstplanung und Schi
 Sicherung vor dem Wechsel: Snapshot `ed9a37cc…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
 Inhalt: **Korrektur zu REL-APP-4t.** Die dort eingeführte Sperre in der Einteilungsprüfung traf auch Änderungen an Dienstarten in bestehenden Plänen (die Aussage „bestehende Stände bleiben speicherbar“ galt nicht allgemein). Sie war von 10:17 bis 10:35 UTC produktiv und ist zurückgenommen; die Einteilungsprüfung entspricht wieder dem Stand davor. Befundliste, BR-Zahl, Folgenwarnung, Ersatzfakten und Selbstplanung rechnen weiter ab dem letzten Abschnitt.
 **Offene Betreiberentscheidung:** Soll die Einteilungsprüfung beim geteilten Dienst sperren oder nur warnen? Ausnahmen nach § 5 Abs. 2 ArbZG (u. a. Klinik/Pflege) bildet die Prüfung nicht ab.
+
+## REL-APP-4v – Auslieferung 12.12.2026 10:47 UTC (aktuell produktiv)
+| Feld | Wert |
+|---|---|
+| Commit | `52af66917f3d42aef7c04848bf63df459489e1db` |
+| Image-ID (Digest) | `sha256:3552539a4206f20595f3bfe4709af9878bccd47eb85e25233b69a1b2cc437c6c` |
+| Skript sha256 | `919d7789b858ee3aa833e1529204d5db1fc83355367cffeb006ef667de4bb432` |
+| Rückweg | `centric-dp:ff9712c8` (`sha256:e9f0741b…`), Rückwegsatz `.vor-20261212T104634Z` |
+
+Sicherung vor dem Wechsel: Snapshot `c3321b31…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
+Inhalt: Einladung, Code-Anmeldung und zweiter Faktor bei Störungen (verständliche Meldungen, Eingaben bleiben, Bestätigungs-/Rücksetzlink geht nicht verloren); „Abmelden“ meldet auch vom Konto ab. Bremsen, Einmaligkeit und Rechte unverändert.
