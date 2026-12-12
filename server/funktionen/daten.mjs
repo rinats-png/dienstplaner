@@ -3317,8 +3317,11 @@ async function behandeln(req, context, ctx) {
              Abschluss und Stempel kommen nacheinander, nie durcheinander. */
           const sperreM = abschlussSperre(m, String(datum));
           if (sperreM) {
+            /* GD-B3: Gehört der Stempel zum zweiten Paar eines geteilten Dienstes, nennt der Vermerk den Abschnitt (Leitung). */
+            const abschnittM = zweitesPaar(m, person, String(datum), (m.einstempeln || {})[`${person.id}|${datum}`], art) ? 2 : null;
             const vermerkt = abgewiesenVermerken(m, sperreM.monat, { personId: person.id, datum: String(datum), art, zeit: uhrzeitBerlin(jetzt),
-              zeitAm: jetzt.toISOString(), offline: !!stEreignis.offline, ereignis: stEreignis.id || null, am: eingang.toISOString() });
+              zeitAm: jetzt.toISOString(), offline: !!stEreignis.offline, ereignis: stEreignis.id || null, am: eingang.toISOString(),
+              ...(abschnittM ? { abschnitt: abschnittM } : {}) });
             if (vermerkt !== m) {
               const ergV = await stempelSchreiben(vermerkt);
               if (!ergV.ok) continue;                                   // aus dem frischen Stand noch einmal

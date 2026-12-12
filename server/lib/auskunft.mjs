@@ -106,7 +106,7 @@ function abgewieseneStempel(w, pid) {
     if (!e || typeof e !== "object") continue;
     for (const x of eigene(e.abgewiesen, pid))
       aus.push({ monat, datum: x.datum, art: x.art, zeit: x.zeit ?? null, zeitAm: x.zeitAm ?? null, offline: !!x.offline,
-        eingegangen: x.am ?? null, anzahl: Number(x.anzahl) || 1 });
+        eingegangen: x.am ?? null, anzahl: Number(x.anzahl) || 1, ...(x.abschnitt === 2 ? { abschnitt: 2 } : {}) });
     const z = e.abgewiesenGezaehlt && typeof e.abgewiesenGezaehlt === "object" ? e.abgewiesenGezaehlt[String(pid)] : undefined;
     if (Number(z) > 0) aus.push({ monat, nurGezaehlt: Number(z) });
   }

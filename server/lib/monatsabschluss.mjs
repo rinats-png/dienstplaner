@@ -34,7 +34,7 @@
 
    Form: m.monatsabschluss["JJJJ-MM"] = { abgeschlossen, am, wer, abdruck?,
    verlauf: [{ id, art: "abschluss"|"wiederoeffnung", am, wer, grund, … }],
-   abgewiesen?: [{ personId, datum, art, zeit, zeitAm, offline, ereignis, am, anzahl? }],
+   abgewiesen?: [{ personId, datum, art, zeit, zeitAm, offline, ereignis, am, anzahl?, abschnitt? }],
    abgewiesenGezaehlt?: { personId: Anzahl } }.
    `abdruck` ist eine Prüfsumme der Ist-Daten des Monats zum Abschluss —
    eine Änderungsanzeige (wer direkt auf die Ablage schreibt, kann sie
@@ -1402,7 +1402,11 @@ export function abgewiesenVermerken(m, monat, v) {
     return setze({ ...e, abgewiesenGezaehlt: { ...z, [pid]: n + 1 } });
   };
   const alt = !!v.offline && Date.parse(v.am) - Date.parse(v.zeitAm) > ABGEWIESEN_ALT_MS;
-  const i = liste.findIndex((x) => objekt(x) && String(x.personId) === pid && x.datum === v.datum && x.art === v.art);
+  /* GD-B3: Das zweite Paar eines geteilten Dienstes trägt `abschnitt: 2`; das erste (und jeder Altbestand) kein Feld. Je
+     Abschnitt ein eigener Eintrag, sonst ginge der zweite Stempel desselben Tages in der Zählung des ersten unter. */
+  const abschnitt = v.abschnitt === 2 ? 2 : null;
+  const i = liste.findIndex((x) => objekt(x) && String(x.personId) === pid && x.datum === v.datum && x.art === v.art
+    && (x.abschnitt === 2 ? 2 : null) === abschnitt);
   if (i >= 0) {
     const n = Number(liste[i].anzahl) || 1;
     if (n >= ABGEWIESEN_ANZAHL_MAX) return m;
@@ -1413,7 +1417,7 @@ export function abgewiesenVermerken(m, monat, v) {
      Person) — vorher schob slice(-ABGEWIESEN_MAX) still die ältesten Einträge anderer Personen hinaus. */
   if (liste.length >= ABGEWIESEN_MAX) return zaehlen();
   const neu = { personId: v.personId, datum: v.datum, art: v.art, zeit: v.zeit || null, zeitAm: v.zeitAm || null,
-    offline: !!v.offline, ...(alt ? { alt: true } : {}), ereignis: v.ereignis || null, am: v.am };
+    offline: !!v.offline, ...(alt ? { alt: true } : {}), ...(abschnitt ? { abschnitt } : {}), ereignis: v.ereignis || null, am: v.am };
   return setze({ ...e, abgewiesen: [...liste, neu] });
 }
 
