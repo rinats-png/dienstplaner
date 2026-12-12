@@ -8,7 +8,7 @@ import { baueMitteilung } from "../../lib/zustellung.js";
 import { fKurz, heute, MON } from "../../lib/datum.js";
 import * as SP from "../../speicher.js";
 import { sofortOderKlassisch } from "../../lib/sofortweg.js";
-import { genehmigungVeraltet, abwesenheitHinweis, bewusstBestaetigt } from "../../lib/veraltet.js";
+import { genehmigungVeraltet, abwesenheitHinweis, eintragHinweis, bewusstBestaetigt } from "../../lib/veraltet.js";
 import { einsatzBeantworten, zelleSetzen } from "../../lib/entwurfsweg.js";
 import { einteilungenImZeitraum, mitFreigabeSchreiben, vorGestern, HINDERNIS_TEXT } from "../../lib/abwesenheit-einteilungen.js";
 import { korrekturMeldung } from "../../ansichten/korrekturen.jsx";
@@ -634,6 +634,9 @@ export function aktionenPlan(k) {
         ? { ...p, qualifikationen: p.qualifikationen.includes(qid) ? p.qualifikationen.filter((x) => x !== qid) : [...p.qualifikationen, qid] } : p) }), null),
       /* `wahl` kommt aus der Rückfrage (einteilungsfrage.jsx): `freigeben` = die freizugebenden Einteilungen, [] = stehen lassen. */
       neueAbwesenheit: (pid, art, von, bis, wahl) => {
+        /* Doppelabwesenheit nur bewusst; mit `wahl` ist die Frage schon beantwortet. */
+        const hinweis = !wahl && eintragHinweis(stand(), [pid], art, von, bis);
+        if (hinweis && !bewusstBestaetigt(hinweis)) { melde("Abwesenheit nicht eingetragen."); return; }
         if (!wahl && erstFragen({ pid, art, von, bis })) return;
         mitFreigabeSchreiben(k, (m) => ({ ...m, abwesenheiten: [...m.abwesenheiten,
           { id: uid("a"), personId: pid, art, von, bis, notiz: "" }] }), gewaehlt(wahl), "Abwesenheit eingetragen");
