@@ -4,11 +4,12 @@
    Nichts wird still überschrieben, nichts verschwindet. Alles synthetisch.
    ========================================================================== */
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from "vitest";
-import { tauschVeraltet, zuteilungVeraltet, vergabeVeraltet, genehmigungVeraltet, abwesenheitHinweis } from "../src/lib/veraltet.js";
+import { tauschVeraltet, zuteilungVeraltet, vergabeVeraltet, genehmigungVeraltet, abwesenheitHinweis, eintragHinweis } from "../src/lib/veraltet.js";
 import { aktionenPlan } from "../src/app/aktionen/plan.js";
 import { aktionenAssistenz } from "../src/app/aktionen/assistenz.js";
 import { aktionenAusschreibung } from "../src/app/aktionen/ausschreibung.js";
 import { aktionenPlanung } from "../src/app/aktionen/planung.js";
+import { aktionenBegleitung } from "../src/app/aktionen/begleitung.js";
 
 beforeAll(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2099-05-10T10:00:00Z")); });
 afterAll(() => { vi.useRealTimers(); });
@@ -168,5 +169,44 @@ describe("Hinweis mit bewusster Bestätigung", () => {
     fenster(true);
     aktionenAssistenz(k).wunschEntscheiden("w", true);
     expect(k.stand.abwesenheiten).toHaveLength(2);
+  });
+});
+
+describe("Direkt- und Sammeleintrag über bestehende Abwesenheit", () => {
+  const fenster = (antwort) => { const confirm = vi.fn(() => antwort); vi.stubGlobal("window", { confirm }); return confirm; };
+  afterEach(() => { vi.unstubAllGlobals(); });
+  const wege = [
+    ["Direkteintrag", (k, art) => aktionenPlan(k).neueAbwesenheit("c", art, TAG, TAG)],
+    ["Sammeleintrag", (k, art) => aktionenBegleitung(k).mehrfachAbwesenheit(["a", "c"], TAG, TAG, art)],
+  ];
+  /* ohne Einteilung am TAG, damit die Rückfrage zu den Diensten nicht dazwischenkommt */
+  const frei = (mehr) => betrieb({ abweichungen: {}, ...mehr });
+
+  it.each(wege)("%s: erst bestätigen, dann bleiben beide Einträge", (_n, trage) => {
+    const m = frei({ abwesenheiten: [krank("c")] }), k = kontext(m);
+    const nein = fenster(false);
+    trage(k, "urlaub");
+    expect(nein.mock.calls[0][0]).toMatch(/Vc Nc ist in diesem Zeitraum schon abwesend: Krank[\s\S]*Trotzdem eintragen\?/);
+    expect(nein.mock.calls[0][0]).not.toMatch(/Va Na/);
+    expect(k.stand).toBe(m);
+    fenster(true);
+    trage(k, "urlaub");
+    expect(k.stand.abwesenheiten.filter((a) => a.personId === "c")).toHaveLength(2);
+  });
+  it.each(wege)("%s: Krank über Urlaub und freier Zeitraum ohne Rückfrage", (_n, trage) => {
+    const frage = fenster(false);
+    for (const [abwesenheiten, art] of [[[{ ...krank("c"), art: "urlaub" }], "krank"], [[], "urlaub"]]) {
+      const k = kontext(frei({ abwesenheiten }));
+      trage(k, art);
+      expect(k.stand.abwesenheiten.length).toBeGreaterThan(abwesenheiten.length);
+    }
+    expect(frage).not.toHaveBeenCalled();
+  });
+  it("viele Betroffene: acht Namen, der Rest gezählt", () => {
+    const ids = Array.from({ length: 11 }, (_, i) => `p${i}`);
+    const m = frei({ personen: ids.map((id) => person(id)), abwesenheiten: ids.map((id) => krank(id)) });
+    const text = eintragHinweis(m, ids, "urlaub", TAG, TAG);
+    expect(text.match(/schon abwesend/g)).toHaveLength(8);
+    expect(text).toMatch(/und 3 weitere/);
   });
 });

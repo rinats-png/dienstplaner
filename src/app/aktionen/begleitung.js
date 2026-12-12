@@ -13,6 +13,7 @@ import { zellenSetzen, FOLGE_MEHRFACH } from "../../lib/entwurfsweg.js";
 /* W5: Die Kalenderdatei (TEXT-Werte nach RFC 5545 §3.3.11 maskiert, Zeilen gefaltet) baut src/lib/kalenderdatei.js. */
 import { kalenderDatei } from "../../lib/kalenderdatei.js";
 import { dateiTeil } from "../../lib/dateiname.js";
+import { eintragHinweis, bewusstBestaetigt, betriebJetzt } from "../../lib/veraltet.js";
 
 /* P18-9b-3: die Zellen einer Mehrfachänderung (Personen × Tage), Reihenfolge wie im bisherigen Rumpf. */
 const mehrfachZellen = (ids, von, bis, dienstId) => ids.flatMap((pid) => {
@@ -115,11 +116,17 @@ export function aktionenBegleitung(k) {
         melde(`${aend.length} Einträge geändert.`);
         return { ...m, abweichungen: ab, aenderungen: [...aend, ...(m.aenderungen || [])].slice(0, 1200) };
       }, "Mehrere Tage geändert"), FOLGE_MEHRFACH),
-      mehrfachAbwesenheit: (ids, von, bis, art) => mUpd((m) => {
-        const neu = ids.map((pid) => ({ id: uid("a"), personId: pid, art, von, bis, notiz: "Sammeleintrag" }));
-        melde(`${neu.length}× ${abwArt(art).label} eingetragen.`);
-        return { ...m, abwesenheiten: [...m.abwesenheiten, ...neu] };
-      }, "Abwesenheit für mehrere eingetragen"),
+      /* false = bei Doppelabwesenheit nicht bestätigt, nichts eingetragen (der Dialog bleibt offen). */
+      mehrfachAbwesenheit: (ids, von, bis, art) => {
+        const hinweis = eintragHinweis(betriebJetzt(k), ids, art, von, bis);
+        if (hinweis && !bewusstBestaetigt(hinweis)) { melde("Nichts eingetragen."); return false; }
+        mUpd((m) => {
+          const neu = ids.map((pid) => ({ id: uid("a"), personId: pid, art, von, bis, notiz: "Sammeleintrag" }));
+          melde(`${neu.length}× ${abwArt(art).label} eingetragen.`);
+          return { ...m, abwesenheiten: [...m.abwesenheiten, ...neu] };
+        }, "Abwesenheit für mehrere eingetragen");
+        return true;
+      },
 
       /* --- Kalenderabo --- */
       kalenderAbo: (pid) => {

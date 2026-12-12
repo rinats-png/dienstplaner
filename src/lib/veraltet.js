@@ -88,14 +88,30 @@ export function vergabeHinweis(m, asId) {
     + `${b.qualFehlt ? " Eine geforderte Qualifikation fehlt noch." : ""} Trotzdem zusätzlich einteilen?`;
 }
 
-/** Genehmigen über einer bestehenden Abwesenheit oder in einem abgeschlossenen Monat. `x`: { personId, art, von, bis }. */
-export function abwesenheitHinweis(m, x) {
-  const saetze = [];
+/** Satz zur Doppelabwesenheit oder null. `x`: { personId, art, von, bis }. */
+function doppeltSatz(m, x) {
   /* Krank über Urlaub ist der Regelfall (§ 9 BUrlG) — nur krank über krank ist doppelt. */
   const schon = (m.abwesenheiten || []).filter((y) => y.personId === x.personId && y.von <= x.bis && y.bis >= x.von
     && (x.art !== "krank" || y.art === "krank"));
-  if (schon.length) saetze.push(`${wer(person(m, x.personId))} ist in diesem Zeitraum schon abwesend: `
-    + `${schon.map((y) => `${abwArt(y.art).label} ${fKurz(y.von)} bis ${fKurz(y.bis)}`).join(", ")}. Beide Einträge blieben nebeneinander bestehen.`);
+  return schon.length ? `${wer(person(m, x.personId))} ist in diesem Zeitraum schon abwesend: `
+    + `${schon.map((y) => `${abwArt(y.art).label} ${fKurz(y.von)} bis ${fKurz(y.bis)}`).join(", ")}.` : null;
+}
+
+/** Direkt- und Sammeleintrag der Planung: nur bei Doppelabwesenheit. null = ohne Rückfrage eintragen. */
+export function eintragHinweis(m, ids, art, von, bis) {
+  const saetze = ids.map((personId) => doppeltSatz(m, { personId, art, von, bis })).filter(Boolean);
+  if (!saetze.length) return null;
+  /* Das Fenster rollt nicht überall: höchstens acht Personen nennen. */
+  const rest = saetze.length - 8;
+  return `${saetze.slice(0, 8).join("\n")}${rest > 0 ? `\n… und ${rest} weitere.` : ""}`
+    + "\n\nDie Einträge blieben nebeneinander bestehen. Trotzdem eintragen?";
+}
+
+/** Genehmigen über einer bestehenden Abwesenheit oder in einem abgeschlossenen Monat. `x`: { personId, art, von, bis }. */
+export function abwesenheitHinweis(m, x) {
+  const saetze = [];
+  const doppelt = doppeltSatz(m, x);
+  if (doppelt) saetze.push(`${doppelt} Beide Einträge blieben nebeneinander bestehen.`);
   const zu = abgeschlosseneMonate(m).filter((mon) => mon >= x.von.slice(0, 7) && mon <= x.bis.slice(0, 7));
   if (zu.length) saetze.push(`Abgeschlossen ist ${zu.map(monatText).join(", ")}: `
     + "Stundenkonto und Lohnausgabe dort ändern sich dadurch nicht.");
