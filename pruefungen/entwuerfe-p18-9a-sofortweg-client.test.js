@@ -430,6 +430,7 @@ describe("P18-9a Quelltext", () => {
       "src/lib/planer-aktionen.js",         // Planer-Übernahme (Server, P18-12)
       "src/lib/planer-oberflaeche.js",      // Planer-Übernahme (Server, P18-12)
       "src/lib/ruhewarnung.js",          // Lesen: rechnet die Ruhezeit auf einer Kopie, schreibt nicht
+      "src/lib/selbstplanung.js",           // Lesen (belegtDurch: Konflikt vor der Übernahme)
       "src/lib/sofortweg.js",               // P18-9a
       "src/pruefung.jsx",                   // Lesen (Prüfansicht)
       "src/speicher.js",                    // Transport

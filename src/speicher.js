@@ -1827,12 +1827,16 @@ export function sicherung() {
 async function sicherungSenden() {
   /* Eine noch wartende Eingabe gehört in die Kopie des „heutigen Standes“. */
   try { await schreibenAbschliessen(); } catch { /* bleibt ausstehend und wird gemeldet */ }
+  /* Zeitgrenze wie beim Speichern: ohne Antwort bliebe „Wird gesichert …“ stehen, und jeder weitere Aufruf hinge an
+     dieser Anfrage. Der Abbruch sagt nichts über den Server — der Ausgang ist offen. */
+  const abbruch = new AbortController();
+  const zeitgeber = setTimeout(() => abbruch.abort(), SCHREIBEN_ZEITGRENZE);
   let r;
-  try { r = await ruf("sicherung", { method: "POST" }); }
+  try { r = await ruf("sicherung", { method: "POST", signal: abbruch.signal }); }
   catch (e) {
     throw new Error(e && e.message === "nicht-angemeldet"
       ? "Deine Sitzung ist beendet — es wurde keine Sicherung angelegt. Bitte erneut anmelden." : SICHERUNG_OFFEN);
-  }
+  } finally { clearTimeout(zeitgeber); }
   const { status, daten } = r;
   /* 5xx ohne die ausdrückliche Absage kann nach dem Anlegen gekommen sein; 200 ohne ok bestätigt nichts. */
   if ((status >= 500 && daten?.code !== "SICHERUNG_FEHLGESCHLAGEN") || (status === 200 && daten?.ok !== true)) throw new Error(SICHERUNG_OFFEN);

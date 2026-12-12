@@ -6,7 +6,7 @@ import { uid } from "../../lib/format.js";
 import { addDays } from "../../regelwerk.js";
 import { imDienst } from "../../../server/lib/fachpruefung.mjs";
 import { baueMitteilung } from "../../lib/zustellung.js";
-import { laufendeRunde, darfSelbstEintragen, rundeSperre } from "../../lib/selbstplanung.js";
+import { laufendeRunde, darfSelbstEintragen, rundeSperre, belegtDurch } from "../../lib/selbstplanung.js";
 import { bestaetigungVermerken, hindernisBefunde, abwesenheitTagAufheben, personTag } from "../../lib/fachlogik.js";
 import { stufeRang } from "../../warnstufen.js";
 import { grundKennung } from "../../../server/lib/selbstplanung.mjs";
@@ -162,8 +162,7 @@ export function aktionenPlanung(k) {
           const da = m.dienstarten.find((x) => x.id === e.dienstId);
           if (!p || !da) { nicht.push(nichtEintrag(e, "fehlt")); return; }
           /* Seit dem Eintrag ausdrücklich anders eingeteilt (Einspringen, Tausch, Planung): nicht überschreiben. */
-          const belegt = m.abweichungen[`${e.personId}|${e.datum}`];
-          if (belegt && belegt !== e.dienstId && m.dienstarten.some((x) => x.id === belegt)) { nicht.push(nichtEintrag(e, "belegt")); return; }
+          if (belegtDurch(m, e)) { nicht.push(nichtEintrag(e, "belegt")); return; }
           const bef = hindernisBefunde(m, p, e.datum, da, { vorgabenBudget, vorgabenAutomatisch: !gewaehlt });
           const ernst = bef.filter((b) => stufeRang(b.stufe) >= 2);
           const sperre = bef.find((b) => b.sperrt);

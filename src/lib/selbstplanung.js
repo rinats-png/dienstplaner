@@ -70,6 +70,15 @@ function sollTag(m, da, datum) {
   return Number.isFinite(n) && n > 0 ? n : 0;
 }
 
+/**
+ * Die andere Dienstart, mit der die Person an dem Tag des Eintrags ausdrücklich eingeteilt ist (Einspringen, Tausch,
+ * Planung), sonst null. Die Übernahme überschreibt das nicht; der Warndialog zeigt es vorher.
+ */
+export const belegtDurch = (m, e) => {
+  const w = (m.abweichungen || {})[`${e.personId}|${e.datum}`];
+  return w && w !== e.dienstId ? m.dienstarten.find((x) => x.id === w) || null : null;
+};
+
 /** Die laufende Selbstplanungsrunde, falls es eine gibt. */
 export const laufendeRunde = (m) =>
   (m.selbstplanung || []).find((r) => r.status === "offen") || null;
