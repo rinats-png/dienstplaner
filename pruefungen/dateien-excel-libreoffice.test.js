@@ -6,6 +6,7 @@ import { analysieren } from "../server/lib/import/personen.mjs";
 import { baueICS } from "../server/funktionen/kalender.mjs";
 import { icsText } from "../src/lib/kalenderdatei.js";
 import { csvDatei } from "../src/csvfeld.js";
+import { objektberichtCsv } from "../server/lib/modul-objektbericht.mjs";
 import * as XLSX from "../vendor/sheetjs/xlsx.mjs";
 
 const lies = (buffer, name = "personen.csv") => parseKern({ buffer, name });
@@ -73,5 +74,12 @@ describe("Exporte", () => {
       expect(gesendet.replace(/\r\n /g, "")).toContain(`SUMMARY:${titel}`);
       for (const z of gesendet.split("\r\n")) expect(Buffer.byteLength(z)).toBeLessThanOrEqual(75);
     }
+  });
+});
+
+describe("Objektbericht-CSV", () => {
+  it("Text mit Komma oder Tabulator bleibt auch bei automatischer Trennzeichenerkennung eine Zelle", () => {
+    const csv = objektberichtCsv({ objekt: "Lager,=1+1", von: "2026-12-01", bis: "2026-12-02", tage: [], ereignisse: [] });
+    expect(csv).toContain('Objekt;"Lager,=1+1"');
   });
 });

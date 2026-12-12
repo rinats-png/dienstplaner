@@ -97,7 +97,7 @@ export function objektberichtDaten(m, { objektId, von, bis, zugriff, dienstzeit 
 function zelle(v) {
   let s = v === null || v === undefined ? "" : String(v);
   if (/^[\s=+\-@]/.test(s)) s = `'${s}`;
-  return /[;"\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  return /[;,\t"\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;   // auch Komma/Tab, wie csvText
 }
 
 /**
