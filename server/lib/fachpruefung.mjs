@@ -704,7 +704,7 @@ const stufeVon = (regel, sonst) => (BEFUND_KATALOG[regel] && BEFUND_KATALOG[rege
  *   ohne Angabe gilt dienstAm). eingefroren: Tag in einem abgeschlossenen Zeitraum (dort kein neuer Befund
  *   ruhezeitGeteilt; ohne Angabe: keiner abgeschlossen)
  * @returns {{ regel: string, stufe: string, text: string, quelle: string, art: string, offen?: boolean, neutral?: boolean,
- *   tag?: string, stunden?: number, entspricht?: string }[]}
+ *   tag?: string, stunden?: number, entspricht?: string, ausgleichFehlt?: string }[]}
  */
 export function einteilungsBefunde(m, p, da, d, k) {
   const g = [];
@@ -778,6 +778,7 @@ export function einteilungsBefunde(m, p, da, d, k) {
     const zusatz = lage.hinweis ? ` — ${lage.hinweis}` : "";
     const erster = davor.zweiterAbschnitt ? ruhezeitStunden(tagDavor, { ...davor, zweiterAbschnitt: null }, danach, Math.abs(off)) : ruhe;
     if (ruhezeitStufe(erster, einst.ruhezeit) === rs) {
+      let ausgleichFehlt = "";   // § 5 Abs. 2: Sperre nur, weil der Ausgleich fehlt — das sagt der Befund dazu
       /* § 5 Abs. 2 ArbZG (Entscheidung 12.12.2026 ab 19:00, Abschnitt 2): Bei hinterlegter Ausnahme, höchstens einer
          Stunde Verkürzung und erfülltem oder eingeplantem Ausgleich (mit dieser Einteilung gerechnet) hebt die Ausnahme
          die Sperre auf — es bleibt ein bestätigungspflichtiger Befund (ruhezeitAbs2). Sonst bleibt die Sperre. */
@@ -798,12 +799,14 @@ export function einteilungsBefunde(m, p, da, d, k) {
           }
           continue;
         }
+        if (a2 && a2.zustand) ausgleichFehlt = `Ausgleich nach § 5 Abs. 2 ArbZG fehlt (keine freie Ruhezeit ab 12 h im Kalendermonat oder in vier Wochen, Frist ${a2.zustand === "versaeumt" ? "war" : "bis"} ${fKurz(/** @type {string} */ (a2.fristende))})`;
       }
       const regel = rs === "recht" ? "ruhezeitGesetz" : "ruhezeitBetrieb";
       if (ruheGemeldet.has(regel)) continue;
       ruheGemeldet.add(regel);
-      push(regel, `Ruhezeit ${n1(Math.max(0, ruhe))} h zum Dienst am ${fKurz(dd)}${zusatz}`,
+      push(regel, `Ruhezeit ${n1(Math.max(0, ruhe))} h zum Dienst am ${fKurz(dd)}${zusatz}${ausgleichFehlt ? ` — ${ausgleichFehlt}` : ""}`,
         rs === "recht" ? "§ 5 ArbZG" : `Ruhezeit ${n1(lage.stunden)} h laut Tarif oder Betrieb`, "ruhezeit", rs);
+      if (ausgleichFehlt) Object.assign(g[g.length - 1], { ausgleichFehlt });
       if (regel === "ruhezeitGesetz") break;
       continue;
     }

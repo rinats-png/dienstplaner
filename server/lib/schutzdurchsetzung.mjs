@@ -766,7 +766,8 @@ function* pruefen(altM, neuM, heute, zaehler, opt, ausgabe = { konflikte: [] }) 
       if (neu.some((b) => !vorher.has(b.regel))) ausgabe.konflikte.push({ personId: p.id, datum: d, dienstId: id });
       return null;
     }
-    for (const b of neu) if (!vorher.has(b.regel)) dazu(pid, d, id, { regel: b.regel, stufe: BEFUND_KATALOG[b.regel].stufe, text: b.regel === ABS2_ENTFAELLT_REGEL ? b.text : neutralerText(b.regel) });   // dort: welcher Ausgleich (nur Tage)
+    for (const b of neu) if (!vorher.has(b.regel)) dazu(pid, d, id, { regel: b.regel, stufe: BEFUND_KATALOG[b.regel].stufe, text: b.regel === ABS2_ENTFAELLT_REGEL ? b.text   // dort: welcher Ausgleich (nur Tage)
+      : neutralerText(b.regel) + (b.ausgleichFehlt ? ` — ${b.ausgleichFehlt}` : "") });
     /* Review M2: dieselbe Einteilung wie vorher, die Person hat sich (nicht nur im Schutz) geändert. */
     if (pA && String(idA) === String(id) && !gleich(pA, p) && funde.has(`${pid}|${d}`)) funde.get(`${pid}|${d}`).bestehend = true;
     return null;

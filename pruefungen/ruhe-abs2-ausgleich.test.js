@@ -17,6 +17,9 @@ import { hindertVorschlag } from "../server/lib/engine/einsatz.mjs";
 import { darfSelbstEintragen } from "../src/lib/selbstplanung.js";
 import { freigabeRueckfrage, abs2Teile } from "../src/ansichten/freigabeleiste.jsx";
 import { pruefErgebnis } from "../src/lib/entwurfsansicht.js";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { Warndialog } from "../src/ansichten/warndialog.jsx";
 
 const H = { bereich: "krankenhaus", nachweis: "Krankenhaus, § 5 Abs. 2 ArbZG", am: "2027-01-01T00:00:00.000Z", von: "l1" };
 const HG = abs2Hinterlegung({ [ABS2_FELD]: H });
@@ -292,5 +295,33 @@ describe("entfallender Ausgleich", () => {
       const alt = mit(betrieb(), "2027-02-10", "m");
       expect(fachpruefungUebermittlung(alt, { ...alt, erfassung: { "p1|2027-02-10": { start: "08:30", ende: "20:00", pause: 0 } } }, "2027-02-01")).toBeNull();
     });
+  });
+});
+
+describe("fehlender Ausgleich und Dialogtext", () => {
+  const OHNE = { "p1|2027-02-08": "s" };
+  it("die Sperre nennt den fehlenden Ausgleich samt Frist — auch in der Antwort des Servers", () => {
+    expect(ruhe(betrieb(OHNE), F, "2027-02-09")[0].text).toMatch(/Ausgleich nach § 5 Abs\. 2 ArbZG fehlt .*Frist bis 09\.03\./);
+    const alt = betrieb(OHNE);
+    expect(fachpruefungUebermittlung(alt, { ...alt, abweichungen: { ...OHNE, "p1|2027-02-09": "f" } }, "2027-02-01").sperre).toMatch(/Ausgleich .* fehlt/);
+    expect(ruhe(betrieb(OHNE, {}), F, "2027-02-09")[0].text).not.toMatch(/Ausgleich/);                // ohne Hinterlegung
+    expect(ruhe(betrieb(OHNE), F6, "2027-02-09")[0].text).not.toMatch(/Ausgleich/);                   // über eine Stunde
+  });
+  const dialog = (m) => {
+    const befunde = ruhe(m, F, "2027-02-09").map((b) => ({ ...b, sperrt: sperrtBefund(b.regel) }));
+    return renderToStaticMarkup(createElement(Warndialog, { sitz: { rolle: "leitung", mandant: m }, onClose() {},
+      vorgang: { titel: "Einteilung prüfen", knopf: "Einteilen", geprueft: [{ personId: "p1", person: p, datum: "2027-02-09", dienstId: "f", befunde }] } }));
+  };
+  it("sperrend: der Dialog behauptet nicht, CENTRIC sperre nicht", () => {
+    const t = dialog(betrieb(OHNE));
+    expect(t).toMatch(/Diese Einteilung ist gesperrt\. Lies/);
+    expect(t).toMatch(/Ausgleich nach § 5 Abs\. 2 ArbZG fehlt/);
+    expect(t).not.toMatch(/sperrt nicht|sperrt hier nicht|dennoch|Dennoch/);
+  });
+  it("bestätigbar: ändern oder dennoch fortfahren", () => {
+    const t = dialog(betrieb(MIT_AUSGLEICH));
+    expect(t).toMatch(/CENTRIC sperrt hier nicht/);
+    expect(t).toMatch(/Dennoch übernehmen/);
+    expect(t).not.toMatch(/ist gesperrt/);
   });
 });

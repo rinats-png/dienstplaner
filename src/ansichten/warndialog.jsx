@@ -47,8 +47,10 @@ export function Warndialog({ sitz, vorgang, onClose }) {
   /* Rechte bleiben (E-19, Grenzen): Eine Abwesenheit hebt nur auf, wer
      Abwesenheiten pflegen darf — die Schichtverantwortung nicht. */
   const abwesenheitGesperrt = abwesend && sitz.rolle === "subplaner";
+  const gesperrt = technisch.length > 0 || geschuetzt.length > 0 || abwesenheitGesperrt;   // lässt sich nicht bestätigen
   const kann = (gewaehlt.length > 0 || allesBelegt) && !technisch.length && !geschuetzt.length && !abwesenheitGesperrt && (!recht || gelesen);
-  const knopf = recht ? "Dennoch fortfahren" : stufe === "achtung" ? "Dennoch übernehmen" : (vorgang.knopf || "Übernehmen");
+  const knopf = gesperrt ? (vorgang.knopf || "Übernehmen")
+    : recht ? "Dennoch fortfahren" : stufe === "achtung" ? "Dennoch übernehmen" : (vorgang.knopf || "Übernehmen");
   const grund = ABWEICHUNG_GRUENDE.find((g) => g.id === grundArt);
   const einzel = !mehrere ? eintraege[0] : null;
   const folgen = einzel && einzel.person && einzel.da ? folgenPruefen(m, einzel.person, einzel.datum, einzel.dienstId).hinweise : [];
@@ -82,7 +84,9 @@ export function Warndialog({ sitz, vorgang, onClose }) {
       <div style={{ fontSize: 13.5, color: C.dim, lineHeight: 1.55, marginBottom: 16 }}>
         {mehrere
           ? `${eintraege.filter((e) => !ernst(e) && !e.belegt && !e.ueber).length} von ${eintraege.length} Einträgen sind regelkonform und vorausgewählt. Einträge mit Befund kannst du einzeln dazunehmen.`
-          : "CENTRIC sperrt nicht. Lies, was gegen die Einteilung spricht, und entscheide: ändern oder dennoch fortfahren."}
+          : gesperrt
+            ? "Diese Einteilung ist gesperrt. Lies, was dagegen spricht, und ändere sie."
+            : "CENTRIC sperrt hier nicht. Lies, was gegen die Einteilung spricht, und entscheide: ändern oder dennoch fortfahren."}
       </div>
 
       {eintraege.map((e, i) => (!mehrere || ernst(e) || e.befunde.length > 0 || e.belegt || e.ueber) && (
