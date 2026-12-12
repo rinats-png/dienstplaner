@@ -366,3 +366,14 @@ Inhalt: Ungelesene Mitteilungen werden nicht mehr verdrängt oder verborgen; kei
 
 Sicherung vor dem Wechsel: Snapshot `55638bf0…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
 Inhalt: Rückfrage bei Vergabe auf gedeckte Ausschreibung und bei Genehmigung über bestehende Abwesenheit; Protokolleintrag nur bei tatsächlicher Änderung.
+
+## REL-APP-4af – Auslieferung 12.12.2026 12:09 UTC
+| Feld | Wert |
+|---|---|
+| Commit | `64c31d36a1d0d6b5ec44c5e95918d61df8f06f88` |
+| Image-ID (Digest) | `sha256:1fd4bdbf824835e864071d2f8a012fed01b48da5ab6d78c4870606542eb6d672` |
+| Skript sha256 | `1edbf4727c8a62c0b17d36ed3d83e84d351bc6d6b7c2053c1a336ba9c1682655` |
+| Rückweg | `centric-dp:a3d2b57e` (`sha256:e56b6c55…`), Rückwegsatz `.vor-20261212T120830Z` |
+
+Sicherung vor dem Wechsel: Snapshot `31736abd…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
+Inhalt: „Jetzt sichern“ mit Zeitgrenze; Konflikte der Selbstplanung vor der Übernahme sichtbar; Rückfrage beim Sammeleintrag über bestehende Abwesenheiten.
