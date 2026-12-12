@@ -222,6 +222,16 @@ export const HANDBUCH = [
         merke: "Gelbe Befunde müssen nicht verschwinden. Rote sollten es, bevor freigegeben wird.",
       },
       {
+        titel: "Ruhezeit beim geteilten Dienst",
+        text: "Die Ruhezeit wird ab dem Ende des letzten Abschnitts bis zum Beginn des nächsten Dienstes gerechnet.",
+        schritte: [
+          "Planst du von Hand und fehlt Ruhezeit erst durch den zweiten Abschnitt, warnt CENTRIC, sperrt aber nicht. Du änderst oder fährst dennoch fort; unter elf Stunden bestätigst du vorher, dass du den Hinweis gelesen hast.",
+          "In der Selbstplanung ist die Eintragung gesperrt, wenn dadurch weniger als elf Stunden Ruhe bleiben.",
+          "Ersatzsuche und Planungsvorschläge schlagen solche Einsätze nicht vor.",
+        ],
+        merke: "Die Bestätigung ändert nichts an der gesetzlichen Vorgabe. Besser ist es, den Dienst zu ändern.",
+      },
+      {
         titel: "Lücken schließen",
         text: "Wenn ein Dienst unterbesetzt ist.",
         schritte: [
@@ -328,6 +338,16 @@ export const HANDBUCH = [
         ],
         pruefen: "Die Summe je Lohnart stimmt mit der Zuschlagsübersicht überein.",
         merke: "CENTRIC rechnet Stunden, keine Beträge. Stundensätze und Steuerfreibeträge gehören in die Lohnabrechnung.",
+      },
+      {
+        titel: "Korrektur nach dem Lohnexport",
+        text: "Ist der Lohnexport eines Monats bestätigt, ändert die Organisationsleitung ihn nur noch über eine Korrektur. Die Differenz gibt eine zweite, unbeteiligte Person frei.",
+        schritte: [
+          "Prüfung → Abrechnungsdaten → „Korrektur beginnen“, Anlass und Grund angeben.",
+          "„Korrektur verwerfen“ macht die Freigabe ungültig. Geänderte Ist-Zeiten bleiben stehen.",
+          "Danach geht „Korrektur neu beginnen“. Wer mitgewirkt hat, wird dabei nur zurückgesetzt, wenn der Stand wieder genau der exportierten Revision entspricht.",
+          "Wirken die Änderungen noch, gelten die Mitwirkenden weiter: Sie dürfen die Differenz nicht freigeben. Wer die verworfene Korrektur nur begonnen und nichts geändert hat, zählt nicht mehr dazu.",
+        ],
       },
       {
         titel: "Belastbarkeit im Blick behalten",
@@ -628,6 +648,17 @@ export const HANDBUCH = [
           "Einsatzeinschränkung — keine Nacht, kein Alleindienst, Wiedereingliederung.",
         ],
         merke: "Steht dort nichts, ist die Person schlicht schon eingeteilt.",
+      },
+      {
+        titel: "Eigenen Leitungszugang sperren",
+        text: "Zum Beispiel, wenn dein Zugangscode in falsche Hände geraten ist.",
+        schritte: [
+          "Team → Personal, Karte „Eigenen Zugang sperren“. Zur Bestätigung SPERREN eintippen.",
+          "Du wirst sofort auf allen Geräten mit diesem Code abgemeldet. Der Code gilt nie wieder; einen neuen gibt dir eine andere Leitung per Einladung.",
+          "Es geht nur, wenn eine andere Leitung des Betriebs einen nutzbaren Zugang hat, mit dem sie sich schon angemeldet hat. Der Betreiber und eine hinterlegte Vertretung zählen nicht.",
+          "Nach der Umstellung auf diese Fassung muss sich die zweite Leitung mit ihrem Zugangscode einmal neu anmelden. Frühere Anmeldungen mit Code sind nicht vermerkt.",
+        ],
+        merke: "Erst prüfen, ob die zweite Leitung hineinkommt, dann sperren.",
       },
       {
         titel: "Zwei Personen haben gleichzeitig gespeichert",
