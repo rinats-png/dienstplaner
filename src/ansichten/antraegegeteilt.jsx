@@ -35,6 +35,9 @@ export function AntraegeGeteilt({ sitz, akt }) {
   const wochen = useMemo(() => wochenKapazitaet(m, 8, probe), [m, probe]);
   const aktueller = alle[zeiger];
 
+  /* Der zweite Klick eines Doppelklicks trifft die nächste Stufe oder die nachgerückte Zeile: nicht entscheiden. */
+  const einmal = (ev, id, ja) => { if (ev) ev.stopPropagation(); if (!ev || !(ev.detail > 1)) akt.entscheideAntrag(id, ja); };
+
   /* --- Tastatur: J/K blättern, G genehmigen, A ablehnen, Leertaste wählt --- */
   useEffect(() => {
     const taste = (e) => {
@@ -154,11 +157,9 @@ export function AntraegeGeteilt({ sitz, akt }) {
                               <Pill size="sm" tone={st.erteilt ? "accent" : "warn"}>
                                 Stufe {st.erteilt + 1} von {st.noetig}</Pill>)}
                             {darfIch ? (<>
-                              <Btn size="sm" kind="ok" onClick={(ev) => { if (ev) ev.stopPropagation();
-                                akt.entscheideAntrag(a.id, true); }}>
+                              <Btn size="sm" kind="ok" onClick={(ev) => einmal(ev, a.id, true)}>
                                 {st.noetig > 1 && st.offen > 1 ? "Mitzeichnen" : "Genehmigen"}</Btn>
-                              <Btn size="sm" onClick={(ev) => { if (ev) ev.stopPropagation();
-                                akt.entscheideAntrag(a.id, false); }}>Ablehnen</Btn>
+                              <Btn size="sm" onClick={(ev) => einmal(ev, a.id, false)}>Ablehnen</Btn>
                             </>) : (
                               <span style={{ fontSize: 12, color: C.dim }}>wartet auf {st.naechste}</span>)}
                           </div>);

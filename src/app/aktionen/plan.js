@@ -683,13 +683,14 @@ export function aktionenPlan(k) {
         /* Erst die letzte Stufe trägt die Abwesenheit ein — nur dann wird nach Einteilungen gefragt. */
         const m0 = stand();
         const a0 = (m0.anfragen || []).find((x) => x.id === id);
+        /* Entschieden wird nur ein offener Antrag: ein zweites Mal (Sammelauswahl, Rückfrage offen) trüge die Abwesenheit
+           doppelt ein, tauschte Dienste zurück oder ließe sie trotz „abgelehnt“ stehen. */
+        if (!a0 || a0.status !== "offen") { melde("Der Antrag ist inzwischen entschieden. Nichts geändert."); return; }
         if (ja && !wahl && a0 && a0.typ === "abwesenheit" && a0.status === "offen"
           && genehmigungsStand(m0, { ...a0, freigaben: [...(a0.freigaben || []), {}] }).fertig
           && erstFragen({ antragId: id, pid: a0.personId, art: a0.art, von: a0.von, bis: a0.bis, text })) return;
-        /* Inzwischen anders entschieden, während die Frage offen war. */
-        if (wahl && (!a0 || a0.status !== "offen")) { melde("Der Antrag ist inzwischen entschieden. Nichts geändert."); return; }
         mitFreigabeSchreiben(k, (m) => {
-        const a = m.anfragen.find((x) => x.id === id); if (!a || (wahl && a.status !== "offen")) return m;
+        const a = m.anfragen.find((x) => x.id === id); if (!a || a.status !== "offen") return m;
         const wer = `${sitz.person.vorname} ${sitz.person.nachname}`;
         const jetzt = new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" });
         // Mehrstufige Genehmigung: erst wenn alle Stufen erteilt sind, gilt der

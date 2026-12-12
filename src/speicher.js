@@ -2208,14 +2208,10 @@ export async function zweiterAbschnittOffen() {
 
 /* W56 D-2: `zweiterAbschnitt` (geteilter Dienst) — { start, ende } ersetzt, null entfernt, undefined lässt ihn, wie er ist. */
 export async function stempelKorrektur(personId, datum, start, ende, grund, pause, zweiterAbschnitt) {
-  const a = await fetch("/api/stempel-korrektur", { method: "POST", headers: kopf(),
-    body: JSON.stringify({ personId, datum, start, ende, grund: grund || "",
+  return entscheidungSenden("stempel-korrektur", "Die Korrektur ließ sich nicht speichern.",
+    { personId, datum, start, ende, grund: grund || "",
       ...(pause === undefined || pause === null || pause === "" ? {} : { pause: Number(pause) }),
-      ...(zweiterAbschnitt === undefined ? {} : { zweiterAbschnitt }) }) });
-  let d = {};
-  try { d = await a.json(); } catch { /* keine Antwort */ }
-  if (!a.ok) throw new Error(d.text || d.fehler || "Die Korrektur ließ sich nicht speichern.");
-  return d;
+      ...(zweiterAbschnitt === undefined ? {} : { zweiterAbschnitt }) });
 }
 
 /**
@@ -2227,6 +2223,28 @@ export async function korrekturAntrag(datum, start, ende, pause, grund) {
     ...(pause === undefined || pause === null || pause === "" ? {} : { pause: Number(pause) }) });
   return meldungSenden(`korrektur|${body}`, "Der Antrag ließ sich nicht stellen.",
     (signal) => fetch("/api/korrektur-antrag", { method: "POST", headers: kopf(), signal, body }));
+}
+
+/* Entscheidungen der Leitung und Planung (Korrektur, Antrag, Monatsabschluss) über den Weg der Meldungen: begrenzte
+   Wartezeit, 2xx ohne lesbare Antwort ist kein Erfolg, Doppelklick sendet nur einmal. Der Fehler trägt die Angaben der Absage. */
+async function entscheidungSenden(weg, ersatz, rumpf) {
+  const body = JSON.stringify(rumpf);
+  let absage = null;
+  try {
+    return await meldungSenden(`${weg}|${body}`, ersatz, async (signal) => {
+      const a = await fetch(`/api/${weg}`, { method: "POST", headers: kopf(), signal, body });
+      if (a.ok) return a;
+      const d = await a.json().catch(() => ({}));
+      absage = d;
+      return /** @type {any} */ ({ ok: false, status: a.status, json: async () => d });
+    });
+  } catch (e) {
+    if (e.message === OHNE_ANTWORT)
+      throw new Error("Keine Antwort vom Server — ob gespeichert wurde, ist offen. Bitte die Seite neu laden und den Stand prüfen.");
+    const f = e, d = absage;
+    if (d) { f.code = d.code || null; f.offen = d.offen || null; f.vormonate = d.vormonate || null; f.differenz = d.differenz || null; }
+    throw f;
+  }
 }
 
 /**
@@ -2243,23 +2261,15 @@ export async function monatsabschluss(aktion, monat, { grund = "", trotzPrueffae
     ? { abdruck: exportStand.abdruck, stand: exportStand.stand, revision: exportStand.revision, zeilen: exportStand.zeilen } : {};
   const trotz = trotzVormonat && typeof trotzVormonat === "object"
     ? { trotzVormonat: true, vormonatKategorie: trotzVormonat.kategorie, vormonatGrund: trotzVormonat.grund } : {};
-  const a = await fetch("/api/monatsabschluss", { method: "POST", headers: kopf(),
-    body: JSON.stringify({ aktion, monat, grund: grund || "", ...(trotzPrueffaellen ? { trotzPrueffaellen: true } : {}), ...stand, ...trotz,
+  return entscheidungSenden("monatsabschluss", "Der Monatsabschluss ließ sich nicht speichern.",
+    { aktion, monat, grund: grund || "", ...(trotzPrueffaellen ? { trotzPrueffaellen: true } : {}), ...stand, ...trotz,
       /* Korrekturrevision (WP-16c): Anlass und die gesehene Differenz (Prüfsumme). */
       ...(anlass ? { anlass } : {}), ...(differenz ? { differenz } : {}),
       /* W9-Lohn 6: Exportform der Korrektur (nur mit Schalter; der Server prüft). */
       ...(exportform ? { exportform } : {}),
       /* W9-Lohn 5 Nachtrag: Ausnahmeweg der einzigen freigabeberechtigten Person (der Server zählt selbst). */
       ...(ohneZweiteFreigabe && typeof ohneZweiteFreigabe.grund === "string"
-        ? { ohneZweiteFreigabe: true, ohneZweiteFreigabeGrund: ohneZweiteFreigabe.grund } : {}) }) });
-  let d = {};
-  try { d = await a.json(); } catch { /* keine Antwort */ }
-  if (!a.ok) {
-    const f = new Error(d.text || d.fehler || "Der Monatsabschluss ließ sich nicht speichern.");
-    f.code = d.code || null; f.offen = d.offen || null; f.vormonate = d.vormonate || null; f.differenz = d.differenz || null;
-    throw f;
-  }
-  return d;
+        ? { ohneZweiteFreigabe: true, ohneZweiteFreigabeGrund: ohneZweiteFreigabe.grund } : {}) });
 }
 
 /**
@@ -2299,12 +2309,8 @@ export async function zuschlagsbasisSetzen(zuschlagsbasis) {
  * gesendet); der Fehler trägt `code` (z. B. KLAERUNGSFRIST_ABGELAUFEN), damit die Oberfläche den Weg anbietet.
  */
 export async function korrekturEntscheiden(personId, datum, antragId, entscheidung, begruendung, nachklaerung) {
-  const a = await fetch("/api/korrektur-entscheiden", { method: "POST", headers: kopf(),
-    body: JSON.stringify({ personId, datum, antragId, entscheidung, begruendung: begruendung || "", ...(nachklaerung ? { nachklaerung } : {}) }) });
-  let d = {};
-  try { d = await a.json(); } catch { /* keine Antwort */ }
-  if (!a.ok) throw Object.assign(new Error(d.text || d.fehler || "Die Entscheidung ließ sich nicht speichern."), d.code ? { code: d.code } : {});
-  return d;
+  return entscheidungSenden("korrektur-entscheiden", "Die Entscheidung ließ sich nicht speichern.",
+    { personId, datum, antragId, entscheidung, begruendung: begruendung || "", ...(nachklaerung ? { nachklaerung } : {}) });
 }
 
 /**
@@ -2313,12 +2319,8 @@ export async function korrekturEntscheiden(personId, datum, antragId, entscheidu
  * erfassung[Person|Tag]) und bei der Freigabe die Regelhinweise.
  */
 export async function selbstauskunftEntscheiden(personId, datum, antragId, entscheidung, begruendung, nachklaerung) {
-  const a = await fetch("/api/selbstauskunft-entscheiden", { method: "POST", headers: kopf(),
-    body: JSON.stringify({ personId, datum, antragId, entscheidung, begruendung: begruendung || "", ...(nachklaerung ? { nachklaerung } : {}) }) });
-  let d = {};
-  try { d = await a.json(); } catch { /* keine Antwort */ }
-  if (!a.ok) throw Object.assign(new Error(d.text || d.fehler || "Die Entscheidung ließ sich nicht speichern."), d.code ? { code: d.code } : {});
-  return d;
+  return entscheidungSenden("selbstauskunft-entscheiden", "Die Entscheidung ließ sich nicht speichern.",
+    { personId, datum, antragId, entscheidung, begruendung: begruendung || "", ...(nachklaerung ? { nachklaerung } : {}) });
 }
 
 /**
