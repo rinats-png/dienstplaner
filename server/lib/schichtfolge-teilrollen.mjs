@@ -46,7 +46,7 @@ import { schichtmodellWirkungAktiv, schichtmodellWirkungAm, schichtmodellLageAm,
 import { schreibumfang, darf, SCHREIBEN_VOLL, eigeneEinheit, einheitAm as einheitAmRechte } from "./rechte.mjs";
 import { SICHTFENSTER } from "./sicht.mjs";
 import { addDays } from "./regelwerk.mjs";
-import { planFreigabeAktiv, istEntwurfstag } from "./planfreigabe.mjs";
+import { istEntwurfstag, entwurfVerbergenFuer } from "./planfreigabe.mjs";
 
 const liste = (w) => (Array.isArray(w) ? w : []).filter((x) => x && typeof x === "object");
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
@@ -78,7 +78,7 @@ export function schichtfolgeFuerSicht(roh, sicht, heute, fenster = SICHTFENSTER,
   /* W186 (F32 b): Betriebsrat ohne Person — nur Tage im Geltungsbereich (sicht.mjs brGeltungTagFuer); sonst kein Prädikat. */
   const tagSichtbar = o && typeof o === "object" && typeof o.tagSichtbar === "function" ? o.tagSichtbar : null;
   if (!schichtmodellWirkungAktiv() || !roh || !sicht || typeof heute !== "string" || !TAG.test(heute)) return null;
-  const entwurfVerbergen = rolle === "mitarbeiter" && planFreigabeAktiv(roh);
+  const entwurfVerbergen = entwurfVerbergenFuer(roh, rolle, o && typeof o === "object" ? o.brVerbergen : undefined);
   const von = addDays(heute, -fenster.vorTage), bis = addDays(heute, fenster.nachTage);
   const sichtbar = new Set(liste(sicht.personen).filter((p) => p.id !== undefined && p.id !== null).map((p) => String(p.id)));
   /** @type {Record<string, any[]>} */

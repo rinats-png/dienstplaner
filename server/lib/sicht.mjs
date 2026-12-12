@@ -26,7 +26,8 @@ import { planungsregelnAbleiten } from "./planungsregeln.mjs";
 import { meldendePerson } from "./krankmeldung.mjs";
 import { RUNDENKOPF, nichtUebernommenNormal } from "./selbstplanung.mjs";
 import { BEFUND_KATALOG } from "./bestaetigungen.mjs";
-import { planFreigabeAktiv, istEntwurfstag, laufenderTag } from "./planfreigabe.mjs";
+import { istEntwurfstag, laufenderTag, entwurfVerbergenFuer } from "./planfreigabe.mjs";
+import { betrifftEntwurf } from "./zustellregeln.mjs";
 import { moduleinstellungenSicht } from "./branchenmodule.mjs";
 import { vorgabenBetriebsratSicht, VORGABEN_BETRIEBSRAT_LESEN } from "./vorgaben.mjs";
 import { kiSteuerungSicht, kiSteuerungSichtVoll } from "./ki-steuerung.mjs";
@@ -457,15 +458,26 @@ function ausschreibungen(w, ctx) {
     /* Wer die Schicht bekam (und wann), gehört der Planung — für Beschäftigte nur, wenn sie es selbst waren
        (WP-23b, M1: sonst verriet „vergeben an“ die Einteilung eines Entwurfstags, die abweichungen verbergen). */
     const rein = { ...a, bewerbungen: liste(a.bewerbungen).filter((b) => eigen(b, ctx.ich)) };
-    if (!gleich(a.vergebenAn, ctx.ich)) {
+    /* WP-23 Option C: An einem Entwurfstag auch die eigene Vergabe nicht (sie ist eine Einteilung, die abweichungen verbergen). */
+    if (!gleich(a.vergebenAn, ctx.ich) || vergabeEntwurf(a, ctx)) {
       if (Object.prototype.hasOwnProperty.call(a, "vergebenAn")) rein.vergebenAn = null;
       if (Object.prototype.hasOwnProperty.call(a, "vergebenZeit")) rein.vergebenZeit = null;
     }
     return rein;
   });
 }
-function ausschreibungenOhneMeldungen(w) {
-  return liste(w).map((a) => (a && typeof a === "object" ? { ...a, bewerbungen: [] } : a));
+/* Ist die Vergabe einer Ausschreibung eine Einteilung an einem Entwurfstag? (nur wo der Entwurfsfilter für die Rolle gilt) */
+const vergabeEntwurf = (a, ctx) => !!ctx.entwurfVerbergen && istEntwurfstag(ctx.betrieb, a && a.datum, ctx.laufenderTag);
+function ausschreibungenOhneMeldungen(w, ctx) {
+  return liste(w).map((a) => {
+    if (!a || typeof a !== "object") return a;
+    const rein = { ...a, bewerbungen: [] };
+    if (vergabeEntwurf(a, ctx)) {
+      if (Object.prototype.hasOwnProperty.call(a, "vergebenAn")) rein.vergebenAn = null;
+      if (Object.prototype.hasOwnProperty.call(a, "vergebenZeit")) rein.vergebenZeit = null;
+    }
+    return rein;
+  });
 }
 
 /* Jahresurlaubsrunde: Kopf für alle, Wünsche nur die eigenen. */
@@ -541,6 +553,8 @@ function betriebsmittelEigen(w, ctx) {
    Kostenstelle. */
 function sondereinsaetzeEigen(w, ctx) {
   return liste(w)
+    /* WP-23 Option C: Die Zuteilung zu einem Sondereinsatz an einem Entwurfstag ist eine Einteilung des Entwurfs. */
+    .filter((s) => !(s && typeof s === "object" && typeof s.datum === "string" && ctx.entwurfVerbergen && istEntwurfstag(ctx.betrieb, s.datum, ctx.laufenderTag)))
     .filter((s) => s && liste(s.zugeteilt).some((x) => gleich(x && x.personId !== undefined ? x.personId : x, ctx.ich)))
     /* zugeteilt: nur die eigene Person (WP-23b, N1): die übrigen Zugeteilten sind fremde Einteilungen. */
     .map((s) => { const r = { ...s }; delete r.auftraggeber; delete r.kostenstelle;
@@ -714,6 +728,18 @@ function planOhneEntwurf(w, ctx) {
    konservativ): nur Objekte, auf deren Posten die Person selbst eingeteilt ist. */
 const objekteMitPosten = (objekte, postenIds) => liste(objekte)
   .filter((o) => o && typeof o === "object" && liste(o.posten).some((p) => p && postenIds.has(p.id)));
+/* Planänderungen (aenderungen, `datum`) und Mitteilungen: ohne die Einträge eines Entwurfstags (WP-23 Option C). */
+const ohneEntwurfstage = (w, ctx, tagVon) => (ctx.entwurfVerbergen
+  ? liste(w).filter((e) => !(e && typeof e === "object") || !istEntwurfstag(ctx.betrieb, tagVon(e), ctx.laufenderTag)) : liste(w));
+/* Eigene Mitteilungen: die zu einem Entwurf gehören nicht in die Sicht — dieselbe Regel wie die Zustellung (zustellregeln.mjs). */
+function nachrichtenEigeneOhneEntwurf(w, ctx) {
+  const eigene = liste(w).filter((e) => eigen(e, ctx.ich));
+  if (!ctx.entwurfVerbergen) return eigene;
+  return eigene.filter((n) => !(n && typeof n === "object") || !betrifftEntwurf(ctx.betrieb, n, { rolle: ctx.rolle }, ctx.laufenderTag));
+}
+/* Betriebsrat: der Plan wie er ist, solange der Entwurfsfilter für ihn nicht gilt (BR_ENTWURF_VERBERGEN, planfreigabe.mjs). */
+const brPlanOhneEntwurf = (w, ctx) => (ctx.entwurfVerbergen ? planOhneEntwurf(w, ctx) : w);
+
 /* Posten- und Bereichsplan („Person|Tag“) für Beschäftigte: nur die eigenen Einteilungen, und Entwurfsmonate
    gehen wie bei den Abweichungen nicht hinaus (WP-23, Review M1). */
 function eigenOhneEntwurf(w, ctx) {
@@ -761,8 +787,8 @@ export const BETRIEB = {
   status: [VOLL, VOLL], stichtag: [VOLL, VOLL], laeuftAb: [VOLL, VOLL],
 
   /* Der Plan selbst. */
-  abweichungen: [R(planOhneEntwurf), VOLL], planstaende: [VOLL, VOLL], freigaben: [VOLL, VOLL],
-  unterschreitungen: [R(unterschreitungenOhneEntwurf), VOLL], belegung: [VOLL, VOLL], therapie: [VOLL, VOLL],
+  abweichungen: [R(planOhneEntwurf), R(brPlanOhneEntwurf)], planstaende: [VOLL, VOLL], freigaben: [VOLL, VOLL],
+  unterschreitungen: [R(unterschreitungenOhneEntwurf), R(unterschreitungenOhneEntwurf)], belegung: [VOLL, VOLL], therapie: [VOLL, VOLL],
   aushang: [VOLL, VOLL],
   standorte: [R(standorte), R(standorte)],
   /* Einsatzorte (WP-20): Koordinaten und Umkreis gehen nur an Planung und Leitung; ob ein Stempel am
@@ -784,7 +810,7 @@ export const BETRIEB = {
   ausschreibungen: [R(ausschreibungen), R(ausschreibungenOhneMeldungen)],
   urlaubsrunde: [R(urlaubsrunde), WEG],
   selbstplanung: [R(selbstplanung), WEG],
-  nachrichten: [NUR_EIGENE, NUR_EIGENE],
+  nachrichten: [R(nachrichtenEigeneOhneEntwurf), R(nachrichtenEigeneOhneEntwurf)],
   notrufe: [NUR_EIGENE, NUR_EIGENE],
   /* Ist-Zeiten und Stempelereignisse sind personenbezogen (E1): Beschäftigte
      nur die eigenen, der Betriebsrat keine — die Mitbestimmung betrifft das
@@ -826,7 +852,7 @@ export const BETRIEB = {
   bereichsPlan: [R(eigenOhneEntwurf), WEG],
   /* Tageszuordnung zum Einsatzbereich (E-15, einsatzbereiche.mjs): Beschäftigte die eigenen, der Betriebsrat wie den Plan
      (abweichungen), die Schichtverantwortung die Einträge ihrer Einheit (SCHICHT). Außerhalb des Entwurfsmodells (P18). */
-  einsatzbereiche: [NUR_EIGENE, VOLL],
+  einsatzbereiche: [R(eigenOhneEntwurf), R(brPlanOhneEntwurf)],
   /* Wachbuch (WP-19, modul-wachbuch.mjs, W4 a+b): Beschäftigte nur die selbst verfassten Einträge (keine Namen Dritter),
      die Schichtverantwortung nur Einträge der eigenen Einheit (SCHICHT unten), der Betriebsrat nichts; Planung und Leitung alles. */
   wachbuch: [R(wachbuchEigene), WEG],
@@ -866,7 +892,7 @@ export const BETRIEB = {
   /* Freigabeleiste und Verteilung zeigen Planänderungen mit Vorlauf. Betriebsrat: nur die Felder, die jeder
      Schreiber setzt (AENDERUNG, wie die Schichtverantwortung) — Zusatzfelder (Freitexte) gingen vorher VOLL hinaus
      (T-11, Opus-Review N1). */
-  aenderungen: [WEG, R((w) => liste(w).map((e) => (e && typeof e === "object" ? nimm(e, AENDERUNG) : e)))],
+  aenderungen: [WEG, R((w, ctx) => ohneEntwurfstage(w, ctx, (e) => e.datum).map((e) => (e && typeof e === "object" ? nimm(e, AENDERUNG) : e)))],
   /* Bestätigungsprotokoll (WP-10 d.1): Beschäftigte nicht, Betriebsrat ohne Namen. */
   bestaetigungen: [WEG, R(bestaetigungenBetriebsrat)],
 
@@ -910,14 +936,14 @@ function leerFuer(feld, wert) {
 }
 
 /** Der Betrieb in der Sicht der Rolle. Unbekannte Felder fallen weg. */
-/** @param {any} m @param {any} sitzung @param {{ vorgabenBetriebsrat?: boolean }} [optionen] nur für Tests: den Schalter der Betriebsrat-Sicht der Vorgaben setzen */
+/** @param {any} m @param {any} sitzung @param {{ vorgabenBetriebsrat?: boolean, betriebsratEntwurfVerbergen?: boolean }} [optionen] nur für Tests: den Schalter der Betriebsrat-Sicht der Vorgaben und BR_ENTWURF_VERBERGEN setzen */
 export function betriebSicht(m, sitzung, optionen) {
   if (!m || typeof m !== "object") return m;
   const rolle = sitzung.rolle;
   const spalte = rolle === "betriebsrat" ? 1 : 0;
   const ctx = {
     rolle, ich: sitzung.person,
-    entwurfVerbergen: rolle === "mitarbeiter" && planFreigabeAktiv(m), betrieb: m, laufenderTag: laufenderTag(),
+    entwurfVerbergen: entwurfVerbergenFuer(m, rolle, optionen && typeof optionen.betriebsratEntwurfVerbergen === "boolean" ? optionen.betriebsratEntwurfVerbergen : undefined), betrieb: m, laufenderTag: laufenderTag(),
     nurStatus: new Set(liste(m.qualifikationen).filter((q) => q && q.nurStatus).map((q) => q.id)),
     vorgabenBetriebsrat: optionen && typeof optionen.vorgabenBetriebsrat === "boolean" ? optionen.vorgabenBetriebsrat : VORGABEN_BETRIEBSRAT_LESEN,
   };
@@ -942,10 +968,10 @@ export function betriebSicht(m, sitzung, optionen) {
 
 /** Der Bestand in der Sicht der Rolle: oben nur das Nötigste, darunter der
     eigene Betrieb. */
-export function bestandSicht(bestand, sitzung, eigener) {
+export function bestandSicht(bestand, sitzung, eigener, optionen) {
   const aus = nimm(bestand, OBEN);
   if (eigener) {
-    aus.mandanten = [betriebSicht(eigener, sitzung)];
+    aus.mandanten = [betriebSicht(eigener, sitzung, optionen)];
     /* Der Oberfläche sagen, dass Ist-Daten aus Datenschutzgründen fehlen (E1):
        Sonst hielte sie eine fehlende Erfassung für „nicht erfasst" und rechnete
        mit der Planzeit, als wäre sie die tatsächliche (src/istdaten.js). Das
@@ -958,7 +984,7 @@ export function bestandSicht(bestand, sitzung, eigener) {
        Monate nach `heute` fehlen. Sonst rechnete personTag für diese Tage die Schichtfolge und
        zeigte einen Regeldienst, den die Planung vielleicht längst geändert hat. Das Feld entsteht
        nur in der Antwort (wie sichtIstDaten), ein gespeichertes zählt nie. */
-    if (sitzung && sitzung.rolle === "mitarbeiter" && planFreigabeAktiv(eigener))
+    if (sitzung && entwurfVerbergenFuer(eigener, sitzung.rolle, optionen && typeof optionen.betriebsratEntwurfVerbergen === "boolean" ? optionen.betriebsratEntwurfVerbergen : undefined))
       aus.mandanten[0].sichtEntwuerfe = { heute: laufenderTag() };
     /* W211 (N-09 a): Standardsicht der Vertretung — Auswertungen aggregiert, operative Einzelinformationen nach den eingeräumten
        Rechten. Nur Kennzeichen in der Antwort, nie gespeichert; hinter CENTRIC_VERTRETUNG_AGGREGIERT (Vorgabe aus). */

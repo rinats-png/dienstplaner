@@ -63,6 +63,7 @@ import { istZeitFuer, ungeplanterDienst } from "./istdaten.mjs";
 import { eingefrorenerTag } from "./isteinfrieren.mjs";
 import { unterRaumsperre } from "./raumsperre.mjs";
 import { kernSchluessel } from "./scherben.mjs";
+import { istEntwurfstag, entwurfVerbergenFuer } from "./planfreigabe.mjs";
 
 /** Untergrenze der Mindestgruppe für Zählwerte an den Betriebsrat (kleingruppe.mjs; wirksam je Betrieb: kleingruppeK). */
 export const BR_MINDESTGRUPPE = KLEINGRUPPE_K;
@@ -89,6 +90,7 @@ const ZAHLEN = ["dienste", "nachtdienste", "sonntagsdienste", "langeDienste", "r
  * höchstens BR_HAEPPCHEN_MS am Stück nach.
  * @param {any} m Betrieb (vollständig)
  * @param {string} heute JJJJ-MM-TT
+ * @param {boolean} [brVerbergen] nur für Prüfungen: BR_ENTWURF_VERBERGEN (planfreigabe.mjs)
  * @returns {Generator<void, Auswertung, void>}
  *
  * @typedef {{ stand: string, von: string, bis: string, mindestgruppe: number,
@@ -96,7 +98,8 @@ const ZAHLEN = ["dienste", "nachtdienste", "sonntagsdienste", "langeDienste", "r
  *     dienste?: number, nachtdienste?: number, sonntagsdienste?: number, langeDienste?: number,
  *     ruhezeitUnter11?: number, istStunden?: number | null, istErfasst?: number | null }[] }} Auswertung
  */
-export function* auswertungSchritte(m, heute) {
+export function* auswertungSchritte(m, heute, brVerbergen = undefined) {
+  const entwurfBr = entwurfVerbergenFuer(m, "betriebsrat", brVerbergen);
   const von = `${monatPlus(monatVon(heute), -BR_MONATE_ZURUECK)}-01`;
   const bisMonat = monatPlus(monatVon(heute), BR_MONATE_VORAUS);
   const bis = addDays(`${monatPlus(bisMonat, 1)}-01`, -1);
@@ -153,7 +156,8 @@ export function* auswertungSchritte(m, heute) {
         }
       }
       if (!imDienst(p, d)) { vorher = null; continue; }
-      const id = dienstAm(m, p, d);
+      /* WP-23 Option C: Gilt der Entwurfsfilter für den Betriebsrat (BR_ENTWURF_VERBERGEN), zählt ein Entwurfstag nicht. */
+      const id = entwurfBr && istEntwurfstag(m, d, heute) ? null : dienstAm(m, p, d);
       const ist = fz === undefined ? erfassung[`${p.id}|${d}`] : null;     // abgeschlossen: oben aus dem eingefrorenen Ist
       if (!id) {
         vorher = null;
@@ -211,8 +215,8 @@ export function* auswertungSchritte(m, heute) {
 }
 
 /** Synchron zu Ende rechnen (Prüfungen, kleine Betriebe). Im Betrieb: auswertungHolen. */
-export function betriebsratAuswertung(m, heute) {
-  const it = auswertungSchritte(m, heute);
+export function betriebsratAuswertung(m, heute, brVerbergen = undefined) {
+  const it = auswertungSchritte(m, heute, brVerbergen);
   let r = it.next();
   while (!r.done) r = it.next();
   return r.value;

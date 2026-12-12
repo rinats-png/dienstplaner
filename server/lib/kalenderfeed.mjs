@@ -1,7 +1,7 @@
 import { dienstAm, imDienst } from "./fachpruefung.mjs";
 import { dauer } from "./schutzpruefung.mjs";
 import { tagePlus } from "./zeiterfassung.mjs";
-import { planFreigabeAktiv, istEntwurfstag } from "./planfreigabe.mjs";
+import { istEntwurfstag, entwurfVerbergenFuer } from "./planfreigabe.mjs";
 
 /* ==========================================================================
    DIE TERMINE EINES KALENDER-FEEDS, LIVE AUS DEM BESTAND (WP-24)
@@ -42,16 +42,16 @@ const NEUTRAL = "abwesend";
    entscheiden: server/lib/planfreigabe.mjs (planFreigabeAktiv, istEntwurfstag).
 
    Wer den Entwurf sieht, entscheidet wie in der Sicht die Rolle: nur
-   Beschäftigte nicht (sicht.mjs: entwurfVerbergen = rolle === "mitarbeiter"
-   && planFreigabeAktiv). Betriebsrat (Mitbestimmung vor der Freigabe),
-   Schichtverantwortung, Planung und Leitung sehen ihn. Die Rolle im Feed ist
+   Beschäftigte nicht (planfreigabe.mjs entwurfVerbergenFuer, dieselbe Entscheidung wie in der Sicht), der
+   Betriebsrat nur, wenn BR_ENTWURF_VERBERGEN gilt (Rechtsfrage offen). Schichtverantwortung, Planung und
+   Leitung sehen ihn. Die Rolle im Feed ist
    die der Person im Bestand (p.rolle); ohne Angabe „mitarbeiter" — gleich
    oder strenger als die Sitzung, die dieselbe Person bekäme.
    pruefungen/kalender-feed-live.test.js hält die Gleichheit mit der Sicht
    (bestandFuerRolle) je Betriebsform, Rolle und Tag fest.
    -------------------------------------------------------------------------- */
 /** Wirkt der Entwurfsfilter in diesem Betrieb für diese Rolle? (wie sicht.mjs, entwurfVerbergen) */
-export const entwurfVerbergen = (m, rolle) => rolle === "mitarbeiter" && planFreigabeAktiv(m);
+export const entwurfVerbergen = (m, rolle, brVerbergen) => entwurfVerbergenFuer(m, rolle, brVerbergen);
 /** Hinweis statt leerer Zukunft: ein ganztägiger Termin am ersten verborgenen Tag je Monat. */
 export const HINWEIS_ENTWURF = "Plan noch nicht veröffentlicht";
 
@@ -64,9 +64,10 @@ const stunden = (v) => v.toLocaleString("de-DE", { minimumFractionDigits: 1, max
  * @param {string|number} personId
  * @param {string} heute Tag JJJJ-MM-TT (Berlin)
  * @param {number} [tage] Vorschau in Tagen
+ * @param {boolean} [brVerbergen] nur für Prüfungen: BR_ENTWURF_VERBERGEN
  * @returns {object[]} Termine in der Form von terminFehler (kalender.mjs)
  */
-export function feedTermine(m, personId, heute, tage = 180) {
+export function feedTermine(m, personId, heute, tage = 180, brVerbergen = undefined) {
   if (!m || !Array.isArray(m.personen)) return [];
   const p = m.personen.find((x) => x && String(x.id) === String(personId));
   if (!p || p.anonym) return [];
@@ -76,7 +77,7 @@ export function feedTermine(m, personId, heute, tage = 180) {
   const out = [];
   const rolle = typeof p.rolle === "string" ? p.rolle : "mitarbeiter";
   const hinweisMonate = new Set();
-  const verbergen = entwurfVerbergen(m, rolle);
+  const verbergen = entwurfVerbergen(m, rolle, brVerbergen);
   for (let n = 0; n <= tage; n++) {
     const d = tagePlus(heute, n);
     if (!imDienst(p, d)) continue;
