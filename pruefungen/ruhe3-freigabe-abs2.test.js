@@ -11,6 +11,7 @@ import { ABS2_BEREICHE, abs2Hinterlegung, istAbs2Verkuerzung, abs2Zuordnung, abs
 import { ruhezeitUnterschreitungen, freigabeRuhezeitVermerken } from "../server/lib/ruhezeit-freigabe.mjs";
 import { darf, zusammenfuehren } from "../server/lib/rechte.mjs";
 import { freigabeRueckfrage } from "../src/ansichten/freigabeleiste.jsx";
+import { aktionenPlan } from "../src/app/aktionen/plan.js";
 
 const HINTERLEGT = { bereich: "krankenhaus", frist: "kalendermonat", nachweis: "Krankenhaus nach § 107 SGB V", am: "2027-01-01T00:00:00.000Z", von: "l1" };
 
@@ -110,5 +111,24 @@ describe("Planfreigabe: bekannte Unterschreitungen gezählt", () => {
     expect(t).toMatch(/2 Ruhezeiten unter 11 Stunden/);
     expect(t).toMatch(/keine rechtliche Ausnahme/);
     expect(t).toMatch(/nicht als regelkonform/);
+  });
+});
+
+describe("Planfreigabe in der Oberfläche: Vermerk steht sofort an der Freigabe (nicht erst nach Neuladen)", () => {
+  const dienst = (id, start, ende) => ({ id, name: id, start, ende, pause: 30 });
+  const betrieb = (abweichungen) => ({ id: "m1", einheiten: [], dienstarten: [dienst("F", "08:00", "16:00"), dienst("S", "14:00", "22:00")],
+    einstellungen: { [ABS2_FELD]: HINTERLEGT }, abwesenheiten: [], nachrichten: [], freigaben: {}, abweichungen,
+    personen: [{ id: "p1", vorname: "Rita", nachname: "Ruhe", zugehoerigkeit: [] }] });
+  const freigeben = (m) => {
+    let neu = m;
+    aktionenPlan({ sitz: { mandant: m, person: { vorname: "Lea", nachname: "Leitung" } }, mUpd: (fn) => { neu = fn(neu); }, melde: () => {} }).freigeben("2027-03");
+    return neu.freigaben["2027-03"];
+  };
+  it("mit Verkürzung: wie der Server gezählt; ohne: kein Vermerk", () => {
+    const m = betrieb({ "p1|2027-03-01": "S", "p1|2027-03-02": "F", "p1|2027-03-04": "F" });
+    const f = freigeben(m);
+    expect(f.ruhezeit).toMatchObject({ unterschreitungen: 0, ausnahmenAbs2: 1 });
+    expect(freigabeRuhezeitVermerken(m, { ...m, freigaben: { "2027-03": f } }).freigaben["2027-03"].ruhezeit.ausnahmenAbs2).toBe(1);
+    expect(freigeben(betrieb({ "p1|2027-03-01": "F" }))).not.toHaveProperty("ruhezeit");
   });
 });

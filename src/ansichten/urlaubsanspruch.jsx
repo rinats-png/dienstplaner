@@ -5,7 +5,7 @@
    (server/lib/urlaubsanspruch.mjs) samt Herleitung als Vorschlag. Am Urlaubskonto
    ändert sich erst etwas durch „übernehmen“ — und nur für dieses Jahr.
    ========================================================================== */
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { heute, fKurz } from "../lib/datum.js";
 import { urlaubsBerechnung, anspruchImJahr, SBV_FELD, VORURLAUB_FELD, JAHRESANSPRUCH_FELD } from "../../server/lib/urlaubsanspruch.mjs";
 import { anspruchVorschlag, urlaubsReferenz } from "../../server/lib/arbeitszeitverteilung.mjs";
@@ -17,7 +17,7 @@ const zahlOderNull = (s) => { const t = String(s).trim().replace(",", "."); cons
 const tage = (x) => String(Math.round(x * 100) / 100).replace(".", ",");
 const ohneSchluessel = (o, k) => { const r = { ...(o || {}) }; delete r[k]; return Object.keys(r).length ? r : null; };
 
-export function UrlaubsanspruchKarte({ sitz, m, p, akt, jahr }) {
+export function UrlaubsanspruchKarte({ sitz, m, p, akt, jahr, onOffen = null }) {
   const vs = anspruchVorschlag(m, p, jahr);
   const sbv = p[SBV_FELD] || null;
   const vorher = p[VORURLAUB_FELD] ? p[VORURLAUB_FELD][String(jahr)] : undefined;
@@ -27,6 +27,9 @@ export function UrlaubsanspruchKarte({ sitz, m, p, akt, jahr }) {
   const [ab, setAb] = useState((sbv && sbv.ab) || "");
   const [bis, setBis] = useState((sbv && sbv.bis) || "");
   const [fehler, setFehler] = useState(/** @type {string | null} */ (null));
+  /* Getippt, aber nicht gespeichert: Die Rechnung kennt es noch nicht — nicht übernehmen, beim Schließen nachfragen. */
+  const offen = vor.trim().replace(",", ".") !== String(vorher ?? "") || ab !== ((sbv && sbv.ab) || "") || bis !== ((sbv && sbv.bis) || "");
+  useEffect(() => { if (onOffen) onOffen(offen); }, [offen]);   // eslint-disable-line react-hooks/exhaustive-deps
   if (!sitz || !sitz.person || !["leitung", "kunde"].includes(sitz.person.rolle)) return null;
 
   const n = arbeitstage.trim() ? zahlOderNull(arbeitstage) : vs ? vs.tage : null;
@@ -41,6 +44,12 @@ export function UrlaubsanspruchKarte({ sitz, m, p, akt, jahr }) {
     if (!ab) return setFehler("Bitte angeben, seit wann die Schwerbehinderung anerkannt ist.");
     if (bis && bis < ab) return setFehler("„Bis“ liegt vor „seit“.");
     setFehler(null); akt.setzePerson(p.id, SBV_FELD, bis ? { ab, bis } : { ab });
+  };
+  const vorSpeichern = () => {
+    const x = zahlOderNull(vor);
+    if (vor.trim() && x === null) return setFehler("Urlaub vom früheren Arbeitgeber: bitte eine Zahl von 0 bis 366 angeben.");
+    setFehler(null); setVor(x === null ? "" : String(x));
+    akt.setzePerson(p.id, VORURLAUB_FELD, x === null ? ohneSchluessel(p[VORURLAUB_FELD], String(jahr)) : { ...(p[VORURLAUB_FELD] || {}), [jahr]: x });
   };
   const text = { fontSize: 12.5, color: C.dim, lineHeight: 1.5 };
 
@@ -57,13 +66,12 @@ export function UrlaubsanspruchKarte({ sitz, m, p, akt, jahr }) {
             <Inp inputMode="decimal" value={mehr} onChange={(e) => setMehr(e.target.value)} /></Field>
         </div>
         {(imJahrEingetreten || typeof vorher === "number") && (
-          <div style={{ display: "grid", gridTemplateColumns: "1fr auto", gap: 12, alignItems: "end" }}>
+          <div data-entwurf="" style={{ display: "grid", gridTemplateColumns: "1fr auto", gap: 12, alignItems: "end" }}>
             <Field label={`Urlaub ${jahr} vom früheren Arbeitgeber (Tage)`} hint="Laut Urlaubsbescheinigung, in Tagen der hiesigen Arbeitswoche (§ 6 BUrlG).">
               <Inp inputMode="decimal" value={vor} onChange={(e) => setVor(e.target.value)} /></Field>
-            <Btn size="sm" onClick={() => akt.setzePerson(p.id, VORURLAUB_FELD, zahlOderNull(vor) === null
-              ? ohneSchluessel(p[VORURLAUB_FELD], String(jahr)) : { ...(p[VORURLAUB_FELD] || {}), [jahr]: zahlOderNull(vor) })}>Angabe speichern</Btn>
+            <Btn size="sm" onClick={vorSpeichern}>Angabe speichern</Btn>
           </div>)}
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr auto", gap: 12, alignItems: "end" }}>
+        <div data-entwurf="" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(150px,1fr))", gap: 12, alignItems: "end" }}>
           <Field label="Schwerbehinderung anerkannt seit"><Inp type="date" value={ab} onChange={(e) => { setFehler(null); setAb(e.target.value); }} /></Field>
           <Field label="bis (falls befristet)"><Inp type="date" value={bis} onChange={(e) => { setFehler(null); setBis(e.target.value); }} /></Field>
           <Btn size="sm" onClick={sbvSpeichern}>Zeitraum speichern</Btn>
@@ -89,11 +97,12 @@ export function UrlaubsanspruchKarte({ sitz, m, p, akt, jahr }) {
         <div style={text}>
           Im Urlaubskonto {jahr}: {stand === null ? "nichts hinterlegt" : `${n1(stand)} Tage`}
           {typeof uebernommen === "number" ? " (für dieses Jahr übernommen)" : " (allgemein hinterlegter Anspruch)"}, ohne Übertrag.
+          {!vergangen && offen && <b role="status"> Noch nicht gespeicherte Angabe: erst speichern, dann übernehmen.</b>}
           {vergangen && ` Vergangene Jahre bleiben unverändert (heute: ${fKurz(heute())}).`}
         </div>
         {!vergangen && (
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-            <Btn size="sm" disabled={!!r.fehlt || r.gesamt === null || r.gesamt === uebernommen}
+            <Btn size="sm" disabled={offen || !!r.fehlt || r.gesamt === null || r.gesamt === uebernommen}
               onClick={() => akt.setzePerson(p.id, JAHRESANSPRUCH_FELD, { ...(p[JAHRESANSPRUCH_FELD] || {}), [jahr]: r.gesamt })}>
               {!r.fehlt && r.gesamt !== null ? `${tage(r.gesamt)} Tage für ${jahr} übernehmen` : "Für das Jahr übernehmen"}</Btn>
             {typeof uebernommen === "number" && <Btn size="sm" kind="quiet"

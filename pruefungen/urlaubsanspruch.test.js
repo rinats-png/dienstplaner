@@ -110,6 +110,12 @@ describe("§ 208 SGB IX", () => {
     expect(rechne({ sbv: { ab: "2026-03-01" }, eintritt: "2026-07-01" }).zusatz).toBe(3);
     expect(rechne({ sbv: { ab: "2027-01-01" } }).zusatz).toBe(0);
   });
+  it("die Herleitung zeigt das Runden statt einer falschen Gleichung", () => {
+    const zeile = (e) => rechne(e).schritte.find((t) => t.startsWith("Zusatzurlaub"));
+    expect(zeile({ sbv: { ab: "2026-09-01" } })).toContain("5 × 4/12 = 1,67, aufgerundet 2 Tage");
+    expect(zeile({ sbv: { ab: "2020-01-01" }, eintritt: "2026-07-01" })).toContain("× 6/12 = 2,5, aufgerundet 3 Tage");
+    expect(zeile({ sbv: { ab: "2020-01-01", bis: "2026-01-31" } })).toContain("5 × 1/12 = 0,42 Tage");
+  });
 });
 
 describe("Übernahme, Wertform, Konto", () => {
