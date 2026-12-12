@@ -9,7 +9,7 @@
 import { imDienst, imDienstZeitraum } from "../../server/lib/fachpruefung.mjs";
 import { personTag, abwesenheitAm, abwesenheitTagAufheben, besetzung, abwArt } from "./fachlogik.js";
 import { abgeschlosseneMonate, monatText } from "../../server/lib/monatsabschluss.mjs";
-import { vorGestern } from "./abwesenheit-einteilungen.js";
+import { vorGestern } from "./vorgestern.js";
 import { fKurz } from "./datum.js";
 
 const wer = (p) => (p ? `${p.vorname} ${p.nachname}` : "Die Person");
