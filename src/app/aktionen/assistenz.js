@@ -1,7 +1,7 @@
 /* WP-39: Aktionen aus dem Aktionsobjekt `akt` in src/App.jsx (AppInnen), Text unveraendert.
    Der Kontext k kommt aus AppInnen (useMemo von akt) und traegt dieselben Werte wie vorher der Abschluss. */
 import { REGELSTAND } from "../../regelwerk.js";
-import { freigabeStand, vorlauf, schutzSperre, bestaetigungVermerken, personTag, istFreigegeben, befundeFuerEinteilung } from "../../lib/fachlogik.js";
+import { freigabeStand, vorlauf, schutzSperre, bestaetigungVermerken, personTag, istFreigegeben, befundeFuerEinteilung, abwesenheitAm, abwesenheitTagAufheben } from "../../lib/fachlogik.js";
 import { fKurz, heute, fDatum } from "../../lib/datum.js";
 import { einheitAm } from "../../../server/lib/fachpruefung.mjs";
 import { uid } from "../../lib/format.js";
@@ -10,6 +10,8 @@ import { aushangHtml } from "../../lib/aushang.js";
 import { stufeRang } from "../../warnstufen.js";
 import { sofortOderKlassisch } from "../../lib/sofortweg.js";
 import * as SP from "../../speicher.js";
+import { zuteilungVeraltet } from "../../lib/veraltet.js";
+import { imDienstZeitraum } from "../../../server/lib/fachpruefung.mjs";
 
 export function aktionenAssistenz(k) {
   const { mUpd, melde, ref, setAssist, setAusgabe, setAusgl, setEskal, setSchnell, setWarnung, setWizard, sitz, wer } = k;
@@ -48,13 +50,17 @@ export function aktionenAssistenz(k) {
         ? { ...x, interessenten: (x.interessenten || []).filter((p) => p !== sitz.person.id) } : x) }), null),
       /* P18-9a: im aktivierten Betrieb über den Sofortweg (src/lib/sofortweg.js); sonst unverändert. */
       tauschZuteilen: (id, interessentId, best) => sofortOderKlassisch(k, "tausch", { id, interessentId, best }, () => mUpd((m0) => {
-        const a0 = m0.anfragen.find((x) => x.id === id); if (!a0) return m0;
+        const veraltet = zuteilungVeraltet(m0, id, interessentId, best);
+        if (veraltet) { melde(veraltet); return m0; }
+        const a0 = m0.anfragen.find((x) => x.id === id);
         /* Harte Schutzbefunde sperren auch beim Tausch (Kette B), in beide Richtungen. */
         const pA = m0.personen.find((x) => x.id === a0.personId), pI = m0.personen.find((x) => x.id === interessentId);
         const daVon = (p) => p ? m0.dienstarten.find((x) => x.id === personTag(m0, p, a0.von).dienstId) : null;
         const sperre = schutzSperre(m0, pI, a0.von, daVon(pA)) || schutzSperre(m0, pA, a0.von, daVon(pI));
         if (sperre) { melde(`Nicht möglich: ${sperre.text}.`); return m0; }
-        const m = bestaetigungVermerken(m0, best, wer(), "tausch");
+        let m = bestaetigungVermerken(m0, best, wer(), "tausch");
+        if (abwesenheitAm(m, interessentId, a0.von))
+          m = { ...m, abwesenheiten: abwesenheitTagAufheben(m, interessentId, a0.von).abwesenheiten };
         const a = m.anfragen.find((x) => x.id === id); if (!a) return m;
         const t1 = personTag(m, m.personen.find((x) => x.id === a.personId), a.von);
         const t2 = personTag(m, m.personen.find((x) => x.id === interessentId), a.von);
@@ -184,7 +190,9 @@ export function aktionenAssistenz(k) {
         wuensche: m.urlaubsrunde.wuensche.filter((x) => x.id !== id) } }), null),
       wunschEntscheiden: (id, ja) => mUpd((m) => {
         const w = m.urlaubsrunde.wuensche.find((x) => x.id === id);
+        if (!w || w.status !== "offen") { melde("Der Wunsch ist inzwischen entschieden oder zurückgezogen. Nichts geändert."); return m; }
         const p = m.personen.find((x) => x.id === w.personId);
+        if (ja && !(p && imDienstZeitraum(p, w.von, w.bis))) { melde("Die Person ist in diesem Zeitraum nicht beschäftigt. Nichts geändert."); return m; }
         const jetzt = new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" });
         let next = { ...m, urlaubsrunde: { ...m.urlaubsrunde,
           wuensche: m.urlaubsrunde.wuensche.map((x) => x.id === id ? { ...x, status: ja ? "genehmigt" : "abgelehnt" } : x),

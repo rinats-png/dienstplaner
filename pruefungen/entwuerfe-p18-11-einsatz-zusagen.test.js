@@ -228,6 +228,13 @@ describe("Review W10 H-3: Herkunftsmarke des Angebots", () => {
     expect({ status: e.status, code: e.daten.code }).toEqual({ status: 409, code: "luecke-geschlossen" });
     expect((await lesen(r)).stand).toBe(stand);
   });
+  it("inzwischen anders eingeteilt: die Zusage überschreibt den Dienst nicht", async () => {
+    const r = await raum([betrieb({ extra: { abweichungen: { "a1|2099-05-12": "F" } } })]);
+    const stand = (await lesen(r)).stand;
+    const e = await zusagen(r, "r1");
+    expect({ status: e.status, code: e.daten.code }).toEqual({ status: 409, code: "planung-entscheidet" });
+    expect((await lesen(r)).stand).toBe(stand);
+  });
   it("L-24: ändert die Planung die Zelle (PUT), verfallen die offenen Angebote dazu", () => {
     const m = put(S("planer", "p1"), (x) => { x.abweichungen["a1|2099-05-12"] = "M"; });   // Planung trägt selbst ein
     expect(m.anfragen.find((a) => a.id === "r1")).toMatchObject({ status: "abgelehnt", antwort: "Plan geändert" });

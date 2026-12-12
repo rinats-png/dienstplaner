@@ -162,7 +162,7 @@ export function Tauschboerse({ sitz, akt }) {
           <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
             <Btn kind="quiet" onClick={() => setNeu(false)}>Abbrechen</Btn>
             <Btn kind="primary" disabled={!f.datum} onClick={() => {
-              akt.stelleAntrag({ typ: "tausch", von: f.datum, bis: f.datum,
+              akt.stelleAntrag({ typ: "tausch", von: f.datum, bis: f.datum, dienstId: personTag(m, ich, f.datum).dienstId,
                 partnerId: f.partnerId || null, text: f.text, interessenten: [] });
               setF({ datum: "", partnerId: "", text: "" }); setNeu(false); }}>Einstellen</Btn>
           </div>

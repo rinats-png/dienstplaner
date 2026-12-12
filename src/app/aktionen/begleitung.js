@@ -4,7 +4,7 @@ import * as SP from "../../speicher.js";
 import { handbuchLaden, handbuchDruck } from "../../lib/handbuch.js";
 import { heute, fLang } from "../../lib/datum.js";
 import { uid } from "../../lib/format.js";
-import { waehltEinheit, eigeneEinheitVon, vorlauf, abwArt, briefingText, tagesaufgaben } from "../../lib/fachlogik.js";
+import { waehltEinheit, eigeneEinheitVon, vorlauf, abwArt, briefingText, tagesaufgaben, personTag } from "../../lib/fachlogik.js";
 import { addDays, REGELSTAND } from "../../regelwerk.js";
 import { einheitAm, planDienst, schichtfolgeOffen } from "../../../server/lib/fachpruefung.mjs";
 import { lade } from "../../lib/download.js";
@@ -60,7 +60,9 @@ export function aktionenBegleitung(k) {
         SP.bestaetigungErwarten((bestand) => (bestand.mandanten || []).some((x) => x.id === m.id && (x.anfragen || []).some((y) => y.id === id)),
           () => melde("Tauschgesuch eingestellt. Alle im Betrieb sehen es."), () => {});
         return { ...m, anfragen: [{ id, personId: sitz.person.id, typ: "tausch", status: "offen",
-          partnerId: null, interessenten: [], von: d, bis: d, text: "", erstellt: jetzt }, ...m.anfragen] };
+          partnerId: null, interessenten: [], von: d, bis: d, text: "", erstellt: jetzt,
+          /* der angebotene Dienst: ändert er sich, wird nicht mehr getauscht (lib/veraltet.js) */
+          dienstId: ((ich) => (ich ? personTag(m, ich, d).dienstId : null))(m.personen.find((x) => x.id === sitz.person.id)) }, ...m.anfragen] };
       }, "Tauschgesuch eingestellt")),
       oeffneKommando: () => setKmd(true),
       oeffneWunsch: (pid) => setWunschDlg(pid || sitz.person.id),
